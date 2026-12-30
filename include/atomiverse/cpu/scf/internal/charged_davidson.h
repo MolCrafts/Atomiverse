@@ -88,6 +88,23 @@ class DavidsonBasis
         }
         return {std::move(x), std::move(image)};
     }
+    /// @brief Retain the first count orthonormal Ritz columns of a symmetric solve.
+    /// For orthonormal Q, VQ remains orthonormal and A(VQ) = (AV)Q.
+    /// Rotating the cached images saves one operator application per retained column.
+    void restart_orthonormal(const linalg::RealMatrix& coefficients, int count)
+    {
+        std::vector<Vector> vectors;
+        std::vector<Vector> images;
+        for (int k = 0; k < count; ++k)
+        {
+            auto [x, image] = combine(xt::view(coefficients, xt::all(), k));
+            vectors.push_back(std::move(x));
+            images.push_back(std::move(image));
+        }
+        vectors_ = std::move(vectors);
+        images_ = std::move(images);
+        cached_ = 0;
+    }
     /// @brief The operator in this basis. Only new rows and columns are computed.
     /// @param store Square buffer that holds them, at least `size()` wide.
     linalg::RealMatrix project(linalg::RealMatrix& store)
@@ -206,7 +223,6 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
     DavidsonBasis<Action> basis(apply);
     constexpr auto dot = DavidsonBasis<Action>::dot;
     const auto seeds = charged_seeds(diagonal, roots, limit, singles);
-    const int guesses = Hermitian ? roots : static_cast<int>(seeds.size());
     for (int index : seeds)
     {
         Vector x(n);
@@ -277,10 +293,17 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
             break;
         if (m + corrections.size() > static_cast<size_t>(limit))
         {
-            // Dropping close neighbours can repeatedly interchange the
-            // target roots after a restart in a dense excitation band.
-            const int keep = guesses + (!Hermitian && wi(order[guesses - 1]) > 0 ? 1 : 0);
-            basis.restart(right, order, keep);
+            if constexpr (Hermitian)
+            {
+                basis.restart_orthonormal(right, roots);
+            }
+            else
+            {
+                // Retain neighbouring Ritz pairs together across a dense excitation band.
+                const int guesses = static_cast<int>(seeds.size());
+                const int keep = guesses + (wi(order[guesses - 1]) > 0 ? 1 : 0);
+                basis.restart(right, order, keep);
+            }
         }
         const int before = basis.size();
         for (auto& x : corrections)

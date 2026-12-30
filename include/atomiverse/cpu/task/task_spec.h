@@ -98,7 +98,7 @@ inline bool same_rows(const std::vector<R4TypeCoeff>& a, const std::vector<R4Typ
 /// both be 0 — the materializer refuses a payload that states both a
 /// system-wide pair and a table. `r4` mirrors `set_r4_attraction` and needs
 /// `coeffs`. The codec writes the six scalars, then the LJ rows, then the r⁻⁴
-/// rows, then the tail and energy-shift bytes.
+/// rows, then the tail, energy-shift and mixing bytes.
 struct PairLJCutParams
 {
     double epsilon{}; ///< Single-type well depth [energy]; 0 with a table.
@@ -116,6 +116,7 @@ struct PairLJCutParams
     bool tail = false;
     /// Energy shift (`set_energy_shift`): subtract V(r_c) per pair. Default on, as in `cpu::PairLJCut`.
     bool energy_shift = true;
+    LJCutMix mix = LJCutMix::arithmetic; ///< Mixing of unlisted LJ pairs.
 
     /// @brief Which constructor this mirror selects (one rule for every
     ///        backend that materializes it).
@@ -130,6 +131,8 @@ struct PairLJCutParams
                                         "epsilon/sigma were both given; with a table, epsilon and "
                                         "sigma must be 0");
         }
+        if (coeffs.empty() && mix != LJCutMix::arithmetic)
+            throw std::invalid_argument("PairLJCut: a mixing rule needs a per-type coefficient table");
         if (coeffs.empty() && !r4.empty())
         {
             throw std::invalid_argument("PairLJCut: r^-4 attraction rows need a per-type coefficient "
@@ -142,7 +145,7 @@ inline bool operator==(const PairLJCutParams& a, const PairLJCutParams& b)
 {
     return a.epsilon == b.epsilon && a.sigma == b.sigma && a.cutoff == b.cutoff && a.s12 == b.s12 && a.s13 == b.s13 &&
            a.s14 == b.s14 && detail::same_rows(a.coeffs, b.coeffs) && detail::same_rows(a.r4, b.r4) &&
-           a.tail == b.tail && a.energy_shift == b.energy_shift;
+           a.tail == b.tail && a.energy_shift == b.energy_shift && a.mix == b.mix;
 }
 
 /// @brief Wire mirror of `cpu::PairLJCutCoulLong(coeffs, alpha, cutoff)` /
@@ -150,8 +153,7 @@ inline bool operator==(const PairLJCutParams& a, const PairLJCutParams& b)
 ///
 /// The real-space half of an Ewald split like `CoulLongParams`: it needs a
 /// `KSpacePmeParams` partner at the same α in the same task. Field defaults
-/// are the C++ defaults: Amber specials and a shifted LJ. Not mirrored:
-/// `set_tail_correction` (CPU-only) — a launcher run gets no LJ tail.
+/// are the C++ defaults: Amber specials and a shifted LJ.
 struct PairLJCutCoulLongParams
 {
     /// LJ type rows (ε [energy], σ [length], optional per-pair LJ cutoff [length]).
@@ -168,14 +170,15 @@ struct PairLJCutCoulLongParams
     std::vector<R4TypeCoeff> r4 = {};
     /// Analytic tail correction (`set_tail_correction`).
     bool tail = false;
-    double switch_inner = 0; ///< Start of the LJ force switch [Å], zero disables it.
+    double switch_inner = 0;             ///< Start of the LJ force switch [Å], zero disables it.
+    LJCutMix mix = LJCutMix::arithmetic; ///< Mixing of unlisted LJ pairs.
 };
 inline bool operator==(const PairLJCutCoulLongParams& a, const PairLJCutCoulLongParams& b)
 {
     return detail::same_rows(a.coeffs, b.coeffs) && a.alpha == b.alpha && a.cutoff == b.cutoff && a.lj12 == b.lj12 &&
            a.lj13 == b.lj13 && a.lj14 == b.lj14 && a.c12 == b.c12 && a.c13 == b.c13 && a.c14 == b.c14 &&
            a.energy_shift == b.energy_shift && a.switch_inner == b.switch_inner && detail::same_rows(a.r4, b.r4) &&
-           a.tail == b.tail;
+           a.tail == b.tail && a.mix == b.mix;
 }
 
 struct NeighborListParams

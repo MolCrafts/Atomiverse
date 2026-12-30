@@ -1,3 +1,7 @@
+::: ATV::LJCutMix
+::: ATV::LJTypeCoeff
+::: ATV::LJTypeTable
+::: ATV::LJTypeTable::build
 ::: ATV::cpu::ADP
 ::: ATV::cpu::AGNI
 ::: ATV::cpu::AngleCharmm
@@ -11,6 +15,7 @@
 ::: ATV::cpu::bias::ABF
 ::: ATV::cpu::AsphericalIon
 ::: ATV::cpu::bias::AngleCV
+::: ATV::cpu::bias::CoordinationCV
 ::: ATV::cpu::bias::DihedralCV
 ::: ATV::cpu::bias::DistanceCV
 ::: ATV::cpu::bias::HarmonicBias
@@ -30,6 +35,7 @@
 ::: ATV::cpu::CapacitanceChargeFluctuation
 ::: ATV::cpu::ChargeChargeAutocorr
 ::: ATV::cpu::ChargeSites
+::: ATV::cpu::DihedralHelix
 ::: ATV::cpu::DihedralCosineSquaredRestricted
 ::: ATV::cpu::DihedralTable
 ::: ATV::cpu::DipolarShape
@@ -131,6 +137,8 @@
 ::: ATV::cpu::MultilevelSummation
 ::: ATV::cpu::NeighborList
 ::: ATV::cpu::md::NVELimit
+::: ATV::cpu::md::NvtSllod
+::: ATV::cpu::md::NvtSllod::psllod
 ::: ATV::cpu::md::PressureSeries
 ::: ATV::cpu::md::RigidNVT
 ::: ATV::cpu::md::TempRescale
@@ -156,6 +164,9 @@
 ::: ATV::cpu::PairLJCubic::sigma
 ::: ATV::cpu::PairLJCubic::special
 ::: ATV::cpu::PairLJCut
+::: ATV::cpu::PairLJCut::mix
+::: ATV::cpu::PairLJCutCoulLong
+::: ATV::cpu::PairLJCutCoulLong::mix
 ::: ATV::cpu::PairLJCutSoft
 ::: ATV::cpu::PairLJCutTip4pCut
 ::: ATV::cpu::PairLJCutTip4pLong
@@ -202,6 +213,7 @@
 ::: ATV::cpu::PimInducedDipole::force_revision
 ::: ATV::cpu::ReaxFFBonds
 ::: ATV::cpu::Tersoff
+::: ATV::cpu::TersoffModified
 ::: ATV::cpu::ThreeBodyTable
 ::: ATV::cpu::UF3
 ::: ATV::cpu::VoronoiVolume

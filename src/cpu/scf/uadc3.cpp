@@ -127,11 +127,7 @@ ADC3Result davidson(const internal::NeutralADC3& matrix, int n_states)
         }
         if (m + corrections.size() > static_cast<std::size_t>(limit))
         {
-            // eigh already orders the Ritz vectors by increasing energy.
-            const int keep = std::min(m, guesses);
-            std::vector<int> order(keep);
-            std::iota(order.begin(), order.end(), 0);
-            basis.restart(u, order, keep);
+            basis.restart_orthonormal(u, std::min(m, guesses));
         }
         const int start = basis.size();
         for (auto& r : corrections)

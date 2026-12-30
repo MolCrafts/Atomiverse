@@ -9,6 +9,7 @@
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
+#include <nanobind/stl/variant.h>
 #include <nanobind/stl/vector.h>
 
 #include "bind_modules.h"
@@ -19,6 +20,7 @@
 #include "atomiverse/cpu/bias/abf.h"
 #endif
 #include "atomiverse/cpu/bias/angle_cv.h"
+#include "atomiverse/cpu/bias/coordination_cv.h"
 #include "atomiverse/cpu/bias/dihedral_cv.h"
 #include "atomiverse/cpu/bias/distance_cv.h"
 #include "atomiverse/cpu/bias/harmonic_bias.h"
@@ -45,6 +47,13 @@ void bind_bias(nb::module_& m)
     using ATV::TagInt;
     using namespace nb::literals;
     nb::class_<CollectiveVariable>(m, "_CollectiveVariable");
+    nb::class_<CoordinationCV>(
+        m, "CoordinationCV",
+        "Smooth contact count for HarmonicBias on one rank. Use uint64 atoms.group_mask bits 1 and 2 "
+        "and a NeighborList covering cutoff. Distances use run length units.")
+        .def(nb::init<double, double>(), "switch_distance"_a, "cutoff"_a)
+        .def_prop_ro("switch_distance", &CoordinationCV::switch_distance)
+        .def_prop_ro("cutoff", &CoordinationCV::cutoff);
     nb::class_<DistanceCV, CollectiveVariable>(m, "DistanceCV",
                                                "Minimum-image distance between two atom tags in run length units.")
         .def(nb::init<TagInt, TagInt>(), "tag_i"_a, "tag_j"_a);
@@ -94,7 +103,7 @@ void bind_bias(nb::module_& m)
         "Own a copy of cv. Supply center or keyword bounds lower and/or upper. "
         "The energy is k/2 times the squared distance outside the allowed interval. "
         "Use finite positive k in run energy per squared CV unit. Torsion bounds use direct differences. "
-        "Use angstroms for RMSD.");
+        "Use angstroms for RMSD. Coordination requires a point center.");
     auto bind_window = [&harmonic]<class CV> {
         using Bound = std::optional<double>;
         if constexpr (std::is_same_v<CV, DihedralCV>)
@@ -115,11 +124,18 @@ void bind_bias(nb::module_& m)
     bind_window.operator()<AngleCV>();
     bind_window.operator()<DihedralCV>();
     bind_window.operator()<RmsdCV>();
-    harmonic.def_prop_ro("k", &HarmonicBias::k)
+    harmonic
+        .def(nb::init<CoordinationCV, double, double>(), "cv"_a, "k"_a, "center"_a,
+             "For coordination use dimensionless center and k in run energy units.")
+        .def_prop_ro("cv", &HarmonicBias::cv, nb::rv_policy::copy, "Independent copy of the collective variable.")
+        .def_prop_ro("k", &HarmonicBias::k, "Stiffness in run energy per squared CV unit.")
+        .def_prop_ro("center", &HarmonicBias::center,
+                     "Point target in CV units. Raises ValueError for an interval or wall.")
         .def_prop_ro("lower", &HarmonicBias::lower)
         .def_prop_ro("upper", &HarmonicBias::upper)
         .def_prop_ro("periodic", &HarmonicBias::periodic, "Whether torsion differences wrap.")
-        .def("last_cv", &HarmonicBias::last_cv, "Return the last coordinate in length units or radians.")
+        .def("last_cv", &HarmonicBias::last_cv,
+             "Return the last coordinate in length units, radians or dimensionless contacts.")
         .def("last_bias_energy", &HarmonicBias::last_bias_energy, "Return this window's last energy in run units.")
         .def_prop_ro("device", [](const HarmonicBias&) { return "cpu"; });
     nb::class_<HarmonicWindows, ATV::cpu::Component>(

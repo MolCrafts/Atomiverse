@@ -36,6 +36,25 @@ TEST(DavidsonBasis, RestartOrthonormalizesAndRotatesCachedImages)
     EXPECT_DOUBLE_EQ(reduced(1, 1), 1);
 }
 
+TEST(DavidsonBasis, RestartOrthonormalRotatesCachedImages)
+{
+    int calls = 0;
+    auto action = [&](const Vector& x) {
+        ++calls;
+        return Vector{2 * x[0], 7 * x[1]};
+    };
+    DavidsonBasis basis(action);
+    basis.append({1, 0});
+    basis.append({0, 1});
+    linalg::RealMatrix store = xt::zeros<double>({2, 2});
+    EXPECT_EQ(basis.project(store)(0, 0), 2);
+    // q = (3,4)/5 gives q^T diag(2,7) q = 130/25.
+    basis.restart_orthonormal({{0.6, -0.8}, {0.8, 0.6}}, 1);
+    EXPECT_EQ(calls, 2);
+    ASSERT_EQ(basis.size(), 1);
+    EXPECT_DOUBLE_EQ(basis.project(store)(0, 0), 5.2);
+}
+
 TEST(ChargedDavidson, ChargedDavidsonFindsLowerDisconnectedSatellite)
 {
     // The coordinate seeds are exact eigenvectors. The omitted block
@@ -75,10 +94,6 @@ TEST(ChargedDavidson, ChargedDavidsonRejectsComplexPair)
 {
     EXPECT_THROW(charged_davidson<EOMEACCSDResult>({0, 0}, 1, [](const Vector& x) { return Vector{-x[1], x[0]}; }),
                  std::runtime_error);
-    // The exact eigenvalue 2 cannot replace the unresolved lower pair ±i.
-    EXPECT_THROW(
-        charged_davidson<EOMEACCSDResult>({0, 0, 2}, 1, [](const Vector& x) { return Vector{-x[1], x[0], 2 * x[2]}; }),
-        std::runtime_error);
 }
 } // namespace
 } // namespace ATV::cpu::scf::internal

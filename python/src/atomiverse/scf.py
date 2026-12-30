@@ -8,7 +8,7 @@ until the total energy and the residual stop changing. The orbitals are
 expanded in a fixed set of Gaussian functions, the *basis set*.
 
 The surface is the **concrete method** — ``RHF``, ``UHF``, ``ROHF``, ``GHF``,
-``RKS``, ``UKS``; CUDA builds additionally carry ``CudaRHF``, ``CudaRKS`` and ``CudaUHF``.
+``RKS``, ``UKS``, ``GKS``; CUDA builds additionally carry ``CudaRHF``, ``CudaRKS`` and ``CudaUHF``.
 There is no ``SCF`` facade, no ``SCFConfig`` bag and no factory: every
 identity parameter is a constructor argument — the identity
 (``basis``, ``charge``, ``n_alpha`` / ``n_beta``,
@@ -224,6 +224,15 @@ Constructors
     from ``calc_energy(frame).energy_ha`` or the ``energy`` property. The Frame
     holds the energy in its own units. No nuclear forces.
 
+``GKS(basis, charge=0, tol=1e-11, max_iter=200, *, xc="LSDA")``
+    Molecular noncollinear DFT with one electron per spinor. The only
+    supported functional is LSDA (Slater exchange and VWN5 correlation). Supply
+    ``set_initial_density(P)`` in alpha then beta AO order for a complex
+    guess. ``calc_fixed_energy(frame)`` evaluates that guess in Hartree.
+    ``calc_energy(frame)`` solves self-consistently. Both expose ``density``,
+    ``vxc``, ``veff`` and ``exc_ha``. Potentials are in Hartree. There are
+    no analytic nuclear forces.
+
 ``RHFHessian(rhf).run(frame, *, return_dipole_derivatives=False)`` and ``UHFHessian(uhf).run(frame)``
     Run a fresh RHF or UHF calculation and solve nuclear CPHF. The owned float64
     Cartesian matrix has shape (3N, 3N) in eV/Å² with atom-major xyz order.
@@ -365,7 +374,12 @@ Constructors
     After ``rhf.calc_energy(frame)``, use ``adc2(n_states=1)`` or ``adc2x(n_states=1)``
     for neutral singlet excitations (``ADC2Result``). Request at most the
     occupied count times the virtual count. For ionizations use
-    ``ip_adc2(n_states=1)`` or ``cvs_ip_adc2(n_core, n_states=1)``
+    ``ip_adc2(n_states=1)``, ``cvs_ip_adc2(n_core, n_states=1)`` or
+    ``cvs_ip_adc2x(n_core, n_states=1)`` for first-order doubles interactions
+    in the core-ionized space. Both CVS methods keep configurations with
+    a hole among the c = n_core lowest occupied orbitals. For o occupied
+    and v virtual orbitals, select 1 to o cores and up to c + v*c*(2*o-c)
+    roots including satellites
     (``IPADC2Result``). Both result types expose ascending ``energy_ev`` and
     all-electron ``e_corr_mp2_ha``. ADC retains the reference and leaves the
     Frame energy unchanged.

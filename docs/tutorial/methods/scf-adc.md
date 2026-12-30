@@ -7,7 +7,8 @@ intermediate-state representation (ISR). For [open-shell neutral excitations](#n
 For a closed-shell RHF reference, use `cpu::scf::ADC<RHF>`, constructed from an `RHF` that has
 already run on the Frame: `adc2(n_states)` (strict ADC(2) excitation
 energies), `adc2x(n_states)` (extended ADC(2)-x), `ip_adc2(n_states)`
-(ionization potentials) and `ea_adc2(n_states)` (electron attachment). The
+(ionization potentials), `cvs_ip_adc2(n_core, n_states)` and
+`cvs_ip_adc2x(n_core, n_states)` (core ionizations), and `ea_adc2(n_states)` (electron attachment). The
 method is chosen by the member name; the basis and the SCF settings stay on the `RHF`.
 
 For [ionizations on canonical UHF](#unrestricted-core-ionization), use
@@ -168,7 +169,7 @@ of virtual orbitals (32 here).
 ```python
 import molpy
 import numpy as np
-from atomiverse.scf import ADC, RHF
+import atomiverse as atv
 
 frame = molpy.Frame()
 atoms = molpy.Block()
@@ -181,11 +182,11 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(30.0)
 frame.meta["units_style"] = "electronic"
 
-rhf = RHF("STO-3G", charge=0, tol=1e-12, max_iter=200)
+rhf = atv.scf.RHF("STO-3G", charge=0, tol=1e-12, max_iter=200)
 rhf.set_convergence(rhf.tol, residual=1e-12)
 rhf.calc_energy(frame)
 assert rhf.converged()
-adc = ADC(rhf)
+adc = atv.scf.ADC(rhf)
 for result in (adc.adc2(n_states=3), adc.adc2x(n_states=3)):
     print(result.energy_ev, result.e_corr_mp2_ha)
 ```
@@ -273,7 +274,8 @@ small systems do not show how ADC scales in a large basis.
 ### Limitations of the RHF methods
 
 - The neutral ADC(2) and ADC(2)-x solvers target closed-shell singlets.
-- CVS is limited to IP-ADC(2).
+- Core–valence separation (CVS) applies to IP-ADC(2) and IP-ADC(2)-x.
+  The RHF methods do not cover neutral core excitations or ADC(3).
 - Energies, and pole strengths for EA: no oscillator strengths, Dyson orbitals,
   densities, or analytic gradients.
 - No frozen-core option.
@@ -336,8 +338,8 @@ strict-ADC(2) singles block and first-order singles–doubles coupling, and adds
 **first-order** doubles–doubles two-electron terms (vvvv, oovv/ovvo, oooo) —
 the extension that defines ADC(2)-x. Same Davidson eigenproblem and `n_states`
 range as [adc2-h2co-sto3g](#adc2-h2co-sto3g). Reference: PySCF
-`method='adc(2)-x'`, `method_type='ee'`. ADC(2)-x is EE only on this surface;
-the IP/EA channels (`ip_adc2` / `ea_adc2`) are strict ADC(2).
+`method='adc(2)-x'`, `method_type='ee'`. For extended core ionization use
+`cvs_ip_adc2x`. The methods `ip_adc2` and `ea_adc2` give strict ADC(2) energies.
 
 ### System and oracle
 
@@ -380,7 +382,7 @@ second-order intermediate \(M_{ij}\); 1h–**2h1p** coupling is first order via
 \(D_{ajk} = \varepsilon_j + \varepsilon_k - \varepsilon_a\). Eigenvalues of the
 sign-flipped ISR matrix are the ionization potentials, sorted ascending. Reference:
 PySCF `method='adc(2)'`, `method_type='ip'`. `n_states` must lie in
-\([1,\,n_{\mathrm{occ}}]\). No IP-ADC(2)-x.
+\([1,\,n_{\mathrm{occ}}]\).
 
 For core ionizations, `adc.cvs_ip_adc2(n_core, n_states)` keeps the
 lowest-energy occupied orbitals as one-hole states. Each two-hole state
@@ -397,7 +399,7 @@ The same reference gives both valence and core ionizations.
 ```python
 import molpy
 import numpy as np
-from atomiverse.scf import ADC, RHF
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -410,28 +412,72 @@ atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
 atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
 frame["atoms"] = atoms
 
-rhf = RHF("STO-3G", tol=1e-12, max_iter=200)
+rhf = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
 rhf.set_convergence(rhf.tol, residual=1e-12)
 rhf.calc_energy(frame)
 if not rhf.converged():
     raise RuntimeError("RHF did not converge")
-adc = ADC(rhf)
+adc = atv.scf.ADC(rhf)
 ordinary = adc.ip_adc2(n_states=5)
 core = adc.cvs_ip_adc2(n_core=1)
 print(ordinary.energy_ev[0], core.energy_ev[0])  # about 8.277 and 542.551 eV
-print(core.e_corr_mp2_ha)  # about -0.035546 Ha
+extended = adc.cvs_ip_adc2x(n_core=1, n_states=2)
+print(extended.energy_ev)  # about 541.645 and 568.364 eV
+print(extended.e_corr_mp2_ha)  # about -0.035546 Ha
 ```
 
-Both calls return an `IPADC2Result` with read-only fields. The energies
+All three calls return an `IPADC2Result` with read-only fields. The energies
 are in ascending order. `ADC` keeps the reference alive and reads its most
-recent calculation. Finish each call before rerunning RHF. Neither projection
-reruns RHF or changes `frame.meta["energy"]`.
+recent calculation. Finish each call before rerunning RHF. The ADC calls preserve the RHF orbitals
+and `frame.meta["energy"]`.
 
-Both methods default to one root. For o occupied and v virtual
+Each method defaults to one root. For o occupied and v virtual
 orbitals, choose a core count c (`n_core`) between 1 and o. The CVS root
 count ranges from 1 through `c + v*c*(2*o - c)`. Selecting all occupied orbitals
-recovers ordinary IP for the same requested roots. Large spectra can require
-a dense matrix of this dimension.
+removes the CVS restriction at the chosen order. Full spectra require
+quadratic storage in this dimension.
+
+### Extended core ionization
+
+In `cvs_ip_adc2x`, the one-hole block and its coupling to two-hole,
+one-particle configurations are the same as in strict CVS-IP-ADC(2).
+The extension adds first-order interactions between those configurations.
+With positive ionization energies and ordered holes \(j,k\), the additional
+action on amplitudes \(R\) is
+
+\[
+\sum_{il}(ji|kl)R_{ail}
+-\sum_{bl}\left[(jl|ba)R_{blk}+(kl|ba)R_{bjl}\right]
++\sum_{bl}(ja|bl)(2R_{blk}-R_{bkl}).
+\]
+
+Set amplitudes without a core hole to zero and retain both orders of
+each mixed pair. Exchanging holes with \(P\) gives the metric \(2I-P\).
+Using its square root on the doubles gives a symmetric Davidson problem.
+The initial trial vectors are ranked by the diagonal of this symmetric
+matrix, including the first-order interactions. These terms can lower a
+satellite below a one-hole state even when the two states do not couple.
+When the initial subspace includes satellites, the solver also represents
+each one-hole state and its first Davidson correction. This lets a relaxed
+core ionization fall below a satellite of different symmetry.
+The solver also adds reproducible mixtures of all two-hole, one-particle
+configurations and refines extra roots beyond the requested cutoff. This
+lets satellites of different symmetries compete for the last place in
+the returned spectrum, even when the lowest diagonal entries miss one
+of those symmetries. When restarting a search that includes satellites,
+the solver retains the lower half of the Ritz space. This preserves
+nearby states when the requested spectrum ends inside a cluster.
+The normalized right residual in the original coordinates is bounded by
+\(10^{-9}\) Ha. A failed solve raises an exception.
+
+For the formaldehyde geometry above, selecting one core orbital
+includes only the oxygen 1s one-hole state. The first root is 541.76028 eV.
+Selecting two admits the carbon 1s state and lowers the first root to
+294.12299 eV. Both selections give the same all-electron MP2 correlation
+of −0.11721403 Ha. The full spectra (61 and 114 roots) and the 19 water
+roots agree with PySCF 2.15.1 to 1e-5 eV, with MP2 within 1e-8 Ha.
+These comparisons use Cartesian STO-3G, RHF energy tolerance 1e-11 Ha
+and residual tolerance 1e-9, with ADC properties disabled.
 
 ### Unrestricted core ionization
 
@@ -538,7 +584,7 @@ spin-summed pole strength of the corresponding entry of `energy_ev`.
 ```python
 import molpy
 import numpy as np
-from atomiverse.scf import ADC, RHF
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -550,9 +596,9 @@ atoms.insert("x", np.zeros(2))
 atoms.insert("y", np.zeros(2))
 atoms.insert("z", np.array([0.0, 0.74]))
 frame["atoms"] = atoms
-rhf = RHF("STO-3G", tol=1e-12)
+rhf = atv.scf.RHF("STO-3G", tol=1e-12)
 rhf.calc_energy(frame)
-result = ADC(rhf).ea_adc2(n_states=2)
+result = atv.scf.ADC(rhf).ea_adc2(n_states=2)
 for energy, strength in zip(result.energy_ev, result.spec_factor):
     print(f"{energy:.6f} eV  {strength:.6f}")
 print("MP2 correlation (Ha)", result.e_corr_mp2_ha)

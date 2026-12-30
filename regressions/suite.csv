@@ -320,3 +320,14 @@ path.metad-history,sampling/well-tempered-metad-1d
 scf.casci-gradient,post-hf/casci-analytic-gradient
 potentials.lj-sf-dipole-sf,force-fields/force-shifted-point-dipoles-with-lennard-jones-sites
 potentials.bond-table-spline,force-fields/tabulated-bond
+minimizer.constrained-angle,optimization/constrained-opt
+path.coordination-cv,sampling/umbrella-smooth-coordination-number
+potentials.lj-mixing-geometric,force-fields/geometric-and-sixth-power-mixing-for-cutoff-lj
+potentials.lj-mixing-long-geometric,force-fields/geometric-and-sixth-power-mixing-for-cutoff-lj
+potentials.lj-mixing-long-sixthpower,force-fields/geometric-and-sixth-power-mixing-for-cutoff-lj
+potentials.lj-mixing-sixthpower,force-fields/geometric-and-sixth-power-mixing-for-cutoff-lj
+scf.cvs-ip-adc2x,excited-states/cvs-ip-adc-2-x
+md.sllod-psllod,molecular-dynamics/nvt-p-sllod-laboratory-velocity-coupling
+potentials.dihedral-helix,force-fields/helical-torsion-harmonics
+scf.gks,dft/molecular-dft-u-δscf-dft-gks
+potentials.tersoff-mod,force-fields/modified-tersoff-bond-order

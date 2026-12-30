@@ -146,9 +146,17 @@ class Rotation(Case):
 ROTATIONS = [Rotation("fix-move-rotate", (0.1, 5, 5), (1, 2, 2), 0.64)]
 
 
+@dataclass(frozen=True)
 class SllodContinuation(Case):
-    name = "sllod-continuation"
-    needs = ("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS", "ATV_BUILD_NEIGHBOR")
+    name: str
+    psllod: bool
+    needs: tuple[str, ...] = ("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS", "ATV_BUILD_NEIGHBOR")
+
+
+SLLOD_CONTINUATIONS = [
+    SllodContinuation("sllod-continuation", psllod=False),
+    SllodContinuation("sllod-psllod", psllod=True),
+]
 
 
 class ConfigTemperatureEquilibrium(Case):
@@ -334,6 +342,15 @@ def _ti_window(frame, want):
     if FORCE in want:
         classical(8, lambda: term)(frame, want)
     frame.meta["energy"] = record.energy
+
+
+def _constrained_angle(frame, want):
+    driver = atv.minimizer.Minimize(device="cpu", units="metal")
+    driver.set_optimizer(atv.minimizer.ProjectedGradient(angle_targets={1: np.pi / 2}))
+    driver.add_criterion(atv.minimizer.DistanceConverged(force=1e-10))
+    driver.set_evaluator(atv.potentials.bond.Harmonic([0, 2], [0, 1.53]))
+    driver.set_evaluator(atv.potentials.angle.Harmonic([0, 1], [0, np.pi / 2 - 0.25]))
+    assert driver.run(frame, 500).converged
 
 
 def minimize(optimizer: Callable[[], object]):
@@ -560,6 +577,13 @@ def dftb2(boundary: str):
     method.set_convergence(1e-11)
     method.set_max_iter(200)
     return method
+
+
+def _cvs_ip_adc2x(frame):
+    rhf = atv.scf.RHF("STO-3G", tol=1e-12)
+    rhf.set_convergence(rhf.tol, residual=1e-12)
+    rhf.calc_energy(frame)
+    return atv.scf.ADC(rhf).cvs_ip_adc2x(1).energy_ev[0]
 
 
 def _uhf_x2c():
@@ -2055,6 +2079,25 @@ def switching_work(frame, _want):
     frame.meta["energy"] = result.total_work
 
 
+def _lj_salt():
+    system = salt()
+    return replace(system, types=np.where(system.numbers == 11, 1, 2))
+
+
+def _lj_mixture(rule, fused):
+    def pair():
+        row = atv.potentials.pair.LJTypeCoeff
+        # Keep both mixed cutoffs between the second and third salt shells.
+        rows = [row(1, 1, 0.012, 2.4, 4.35), row(2, 2, 0.021, 2.9, 4.6)]
+        if fused:
+            return atv.potentials.pair.LJCutCoulLong(rows, 0.7, 5.25, mix=rule)
+        return atv.potentials.pair.LJCut(rows, 5.0, mix=rule)
+
+    if fused:
+        return classical(5.25, pair, lambda: atv.longrange.KSpaceEwald(0.7, 1e-12))
+    return classical(4.6, pair)
+
+
 def _cell_pressure(target):
     def solve(frame, want):
         driver = atv.minimizer.Minimize(device="cpu", units="metal")
@@ -2195,6 +2238,11 @@ def _mechanical_rks():
 _SOFT_CUT = 1.75 ** (1 / 6) * 3.4
 # J. Tersoff, Phys. Rev. B 38, 9902 (1988), the set Si(C).
 _TERSOFF = "Si Si Si 3.0 1.0 1.3258 4.8381 2.0417 0.0 22.956 0.33675 1.3258 95.373 3.0 0.2 3.2394 3264.7"
+# Kumagai et al., Comput. Mater. Sci. 39, 457 (2007).
+_TERSOFF_MOD = (
+    "Si Si Si 1 2.3890327 -.365 1 1 1.345797 121.00047 3.0 0.3 3.2300135 "
+    "3281.5905 .93810551 0.20173476 730418.72 1000000 1 26"
+)
 
 
 # Illustrative elemental predictor, with no energy or momentum constraint.
@@ -2321,6 +2369,11 @@ METHODS = [
     Method("triclinic-stress-target", lambda: rigid_waters(side=2), _cell_pressure((100, -50, 20, None, 35, -70)), frozenset({SYMMETRY}), ("ATV_BUILD_MINIMIZER",)),
     Method("phonon-harmonic-thermodynamics", lambda: argon(1), energy_only(_phonon_free_energy), frozenset({SIZE}), ("ATV_BUILD_VIB",)),
     Method("fixed-axes", chain, _relax_free_axes, frozenset({FORCE}), ("ATV_BUILD_MINIMIZER",)),
+    Method("coordination-cv", lambda: System(
+        np.full(4, 18), np.array([[1.25, 5., 5.], [27.5, 6.25, 6.875], [3.75, 8.125, 6.25], [26.25, 7.5, 3.75]]),
+        cell=30 * np.eye(3), units="metal", columns={"group_mask": np.array([1, 3, 3, 2], dtype=np.uint64)},
+    ), classical(7.5, lambda: atv.bias.HarmonicBias(atv.bias.CoordinationCV(2.5, 7.5), 2.5, 1.25)),
+        frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PATH", "ATV_BUILD_EVALUATE", *_PAIRS)),
     Method("dimer", lambda: System(
         np.array([1, 1]), np.array([[0., 0., 0.], [1., 0., 0.]]),
         units="metal", topology={"bonds": np.array([[0, 1]])},
@@ -2335,6 +2388,7 @@ METHODS = [
         atv.bias.DihedralCV(1, 2, 3, 4), 2, -3, periodic=True)), frozenset({FORCE}), ("ATV_BUILD_PATH",)),
     # Finite optimization maps preserve independent copies. The final forces
     # differentiate the final geometry, not the input to the map.
+    Method("constrained-angle", chain, _constrained_angle, frozenset({SIZE}), ("ATV_BUILD_MINIMIZER",)),
     Method("fletcher-reeves", chain, minimize(lambda: atv.minimizer.CG(formula=atv.minimizer.CGFormula.fletcher_reeves, line_search=atv.minimizer.LineSearchMode.armijo)), frozenset({SIZE}), ("ATV_BUILD_MINIMIZER",)),
     Method("lbfgs", chain, minimize(lambda: atv.minimizer.LBFGS(line_search=atv.minimizer.LineSearchMode.armijo)), frozenset({SIZE}), ("ATV_BUILD_MINIMIZER",)),
     Method("polak-ribiere", chain, minimize(lambda: atv.minimizer.CG(c2=0.25)), frozenset({SIZE}), ("ATV_BUILD_MINIMIZER",)),
@@ -2433,6 +2487,7 @@ METHODS = [
     Method("agni", silicon, classical(5, lambda: atv.potentials.AGNI(_AGNI, {14: "Si"})), frozenset({FORCE_SYMMETRY}), _PAIRS),
     Method("adp", salt, classical(5.0, lambda: atv.potentials.ADP(_ADP, {11: "A", 17: "B"})), _CRYSTAL, _PAIRS),
     Method("tersoff", silicon, classical(3.2, lambda: atv.potentials.Tersoff(_TERSOFF, {14: "Si"})), _CRYSTAL, _PAIRS),
+    Method("tersoff-mod", silicon, classical(3.3, lambda: atv.potentials.TersoffModified(_TERSOFF_MOD, {14: "Si"})), _CRYSTAL, _PAIRS),
     Method("three-body-table", silicon, classical(3.2, lambda: atv.potentials.pair.ThreeBodyTable(
         {0: "Si"}, {("Si", "Si", "Si"): (3.2, 2, 2., 3., [
             (0.1, 0.1, -0.1, h * 0.01, -0.1, -h * 0.01, 0.05 * (h + 1)) for h in range(12)
@@ -2461,6 +2516,10 @@ METHODS = [
             "dpd": lambda: atv.potentials.pair.Dpd(0.2, 1e-30, 1e-30, 5.0, 0.001),  # without its friction and noise
         }.items()
     ),
+    Method("lj-mixing-geometric", _lj_salt, _lj_mixture("geometric", False), _CRYSTAL, _PAIRS),
+    Method("lj-mixing-sixthpower", _lj_salt, _lj_mixture("sixthpower", False), _CRYSTAL, _PAIRS),
+    Method("lj-mixing-long-geometric", _lj_salt, _lj_mixture("geometric", True), _CRYSTAL, _PAIRS),
+    Method("lj-mixing-long-sixthpower", _lj_salt, _lj_mixture("sixthpower", True), _CRYSTAL, _PAIRS),
     Method("lj-cubic", _sdk_mixture, classical(6.1, lambda: atv.potentials.pair.LJCubic([
         atv.potentials.pair.LJTypeCoeff(i, j, eps, sigma)
         for i, j, eps, sigma in [(0, 0, 0.0104, 3.4), (1, 1, 0.012, 3.3), (2, 2, 0.010, 3.2), (0, 2, 0.009, 3.5)]
@@ -2488,6 +2547,7 @@ METHODS = [
             "angle-cosine-delta": lambda: atv.potentials.angle.CosineShift([0.0, 0.75], [0.0, 1.8], "delta"),
             "angle-cosine-shift": lambda: atv.potentials.angle.CosineShift([0.0, 1.5], [0.0, 1.8]),
             "dihedral-charmm": lambda: atv.potentials.dihedral.Charmm([0.0, 0.06], [1, 3], [0.0, 0.4]),
+            "dihedral-helix": lambda: atv.potentials.dihedral.Helix([0, 0.73], [0, -0.28], [0, 0.41]),
             "dihedral-cosine-squared-restricted": lambda: atv.potentials.dihedral.CosineSquaredRestricted([0.0, 0.06], [0.0, 0.4]),
             "dihedral-multi-harmonic": lambda: atv.potentials.dihedral.MultiHarmonic([[], [0.05, 0.04, -0.03, 0.06]]),
             "improper-harmonic": lambda: atv.potentials.improper.Harmonic([0.0, 0.8], [0.0, 0.2]),
@@ -2648,6 +2708,8 @@ METHODS = [
     Method("rohf-stability", _oxygen, energy_only(_rohf_stability), frozenset({SYMMETRY}), (_HF,)),
     Method("uhf-stability", water, energy_only(_uhf_stability), frozenset({SYMMETRY}), (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
+    Method("cvs-ip-adc2x", water, energy_only(_cvs_ip_adc2x), frozenset({SYMMETRY}), (_HF,)),
+    Method("gks", water, energy_only(lambda frame: atv.scf.GKS("STO-3G").calc_energy(frame).energy_ha * HARTREE), frozenset({SYMMETRY, SIZE}), (_HF,), grid=3e-4),
     Method("ccsd-density", water, energy_only(_ccsd_density), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("krhf", _periodic_dimer, evaluator(_krhf), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("kuhf", _periodic_dimer, evaluator(lambda: atv.scf.KUHF("STO-3G", 2, 0, tol=1e-11)), frozenset({FORCE, SYMMETRY}), (_HF,)),
