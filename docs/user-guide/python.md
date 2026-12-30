@@ -3636,8 +3636,12 @@ zero force at both collinear geometries. At π a fractional mode with
 nonzero K and C has no unique Cartesian gradient, so requesting forces
 or a virial raises `RuntimeError`. Its energy remains defined. For a bend
 close to π, a nonzero cross product still defines the bending plane even
-when the cosine rounds to −1. The evaluator uses the sine from that cross
-product and `atan2(sin θ, cos θ)` to retain the angle and its gradient.
+when the cosine rounds to −1. The evaluator compensates for rounding in
+the cross product so exactly opposite legs are detected in any orientation.
+It uses the same bending plane for `atan2(sin θ, cos θ)`, forces and the
+virial. For example, with K = C = 1, n = 0.5 and legs (1, 0, 0) and
+(−1, δ, 0), the first atom's y force approaches −0.5 as δ approaches
+zero from above. At δ = 0 the energy is 1 and the gradient is undefined.
 
 For integer orders the evaluator differentiates the Chebyshev polynomial
 in x = cos θ by binary doubling, with cost logarithmic in the order.

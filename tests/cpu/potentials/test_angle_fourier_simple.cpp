@@ -111,6 +111,26 @@ TEST_F(AngleFourierSimple, LaunchFractionalModeDistinguishesEndpointsAndRequests
     EXPECT_THROW(angle.launch({ctx, f, 4, 0, true, true}), std::runtime_error);
 }
 
+TEST_F(AngleFourierSimple, LaunchFractionalModeResolvesOneUlpFromStraight)
+{
+    f.span(kAtom_x)[0] = 1.1;
+    f.span(kAtom_y)[0] = 1.3;
+    f.span(kAtom_x)[2] = -1.1;
+    f.span(kAtom_y)[2] = -1.3;
+    cpu::AngleFourierSimple angle({1}, {1}, {0.5});
+    angle.build({ctx, f});
+    angle.launch({ctx, f, 0, 0, false, false});
+    EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 1);
+    EXPECT_THROW(angle.launch({ctx, f, 1, 0, true, false}), std::runtime_error);
+    EXPECT_THROW(angle.launch({ctx, f, 2, 0, false, true}), std::runtime_error);
+
+    // For a normal along +z, fi = (uy, -ux, 0)/(2 |u|²) at the limit.
+    f.span(kAtom_y)[2] = std::nextafter(f.span(kAtom_y)[2], StorageReal{0});
+    angle.launch({ctx, f, 3, 0, true, true});
+    EXPECT_NEAR(f.span(kAtom_fx)[0], 1.3 / 5.8, 1e-14);
+    EXPECT_NEAR(f.span(kAtom_fy)[0], -1.1 / 5.8, 1e-14);
+}
+
 TEST_F(AngleFourierSimple, LaunchFractionalModeResolvesNearlyOppositeLegs)
 {
     // At θ = π - atan(δ), E = 1 + sin(atan(δ)/2) and -dE/dθ = cos(atan(δ)/2)/2.

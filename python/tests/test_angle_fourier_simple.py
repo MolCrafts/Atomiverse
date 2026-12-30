@@ -1,5 +1,6 @@
 """Real-order bending through the two local Python drivers."""
 
+import math
 from pathlib import Path
 
 import atomiverse as atv
@@ -37,14 +38,7 @@ _CASES = [
 ]
 
 
-@pytest.mark.parametrize("md", [False, True])
-@pytest.mark.parametrize(
-    "index", range(len(_CASES)), ids=["mixed", "high", "real", "bulk", "near-pi", "low", "constant"]
-)
-@pytest.mark.parametrize("copies", [1, 9])
-def test_run_matches_periodic_bends(index, md, copies):
-    # Independent triples exercise the scalar tail and batches of uniform or mixed types.
-    rows = _CASES[index]
+def _run_bends(rows, md, copies):
     xyz = np.vstack([np.array([u, (0, 0, 0), v]) + p for p, u, v, *_ in rows * copies]) % 20
     frame = molpy.Frame()
     frame.box = molpy.Box.cube(20.0)
@@ -72,6 +66,18 @@ def test_run_matches_periodic_bends(index, md, copies):
     else:
         driver.run(frame)
 
+    return frame
+
+
+@pytest.mark.parametrize("md", [False, True])
+@pytest.mark.parametrize(
+    "index", range(len(_CASES)), ids=["mixed", "high", "real", "bulk", "near-pi", "low", "constant"]
+)
+@pytest.mark.parametrize("copies", [1, 9])
+def test_run_matches_periodic_bends(index, md, copies):
+    # Independent triples exercise the scalar tail and batches of uniform or mixed types.
+    rows = _CASES[index]
+    frame = _run_bends(rows, md, copies)
     energy = [frame.meta["energy"], frame.meta["energy_angle"]]
     forces = np.column_stack([frame["atoms"]["f" + key] for key in "xyz"])
     actual = np.r_[energy, energy, frame.meta["stress"], forces.ravel()]
@@ -79,6 +85,32 @@ def test_run_matches_periodic_bends(index, md, copies):
     expected = np.r_[copies * pin[:10], np.tile(pin[10 : 10 + 9 * len(rows)], copies)]
     np.testing.assert_array_equal(actual[expected == 0], 0.0)
     np.testing.assert_allclose(actual, expected, rtol=1e-8, atol=0.0)
+
+
+@pytest.mark.parametrize("md", [False, True])
+@pytest.mark.parametrize("copies", [1, 9])
+@pytest.mark.parametrize("delta", [1e-7, 1e-5, 1e-4])
+def test_run_fractional_mode_near_pi(delta, copies, md):
+    rows = [((1, 0, 0), (1, 0, 0), (-1, delta, 0), 1, 1, 0.5)]
+    frame = _run_bends(rows, md, copies)
+    # θ = π - atan(δ). The angular force is cos(atan(δ)/2)/2.
+    half = math.atan(delta) / 2
+    q = math.cos(half) / 2
+    r = q / (1 + delta**2)
+    expected = [[0, -q, 0], [delta * r, q + r, 0], [-delta * r, -r, 0]]
+    forces = np.column_stack([frame["atoms"]["f" + key] for key in "xyz"])
+    np.testing.assert_allclose(forces, np.tile(expected, (copies, 1)), rtol=1e-8, atol=0)
+    stress = copies * delta * r * np.array([1, -1, 0, -delta, 0, 0])
+    np.testing.assert_allclose(frame.meta["stress"], stress, rtol=1e-8, atol=0)
+    assert frame.meta["energy_angle"] == pytest.approx(copies * (1 + math.sin(half)), rel=1e-12)
+
+
+@pytest.mark.parametrize("md", [False, True])
+@pytest.mark.parametrize("copies", [1, 9])
+def test_run_rejects_fractional_mode_at_oblique_pi(copies, md):
+    leg = (1.1, 1.3, 0)
+    with pytest.raises(RuntimeError, match="no gradient at pi"):
+        _run_bends([(leg, (-1.1, -1.3, 0), leg, 1, 1, 0.5)], md, copies)
 
 
 def test_rows_preserve_signed_coefficients():
