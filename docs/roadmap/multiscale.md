@@ -44,7 +44,7 @@ link cuts derived from mask × bonds.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Mechanical embedding | ✓ | ○ | `QmmmMechanical` RHF, link projection and OpenMM cross forces [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/qmmm) |
+| Mechanical embedding | ✓ | ○ | `QmmmMechanical` RHF, link projection and OpenMM cross forces [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/qmmm) Python Evaluate with capped vacuum RKS/PBE, projected link forces and independent classical cross charges. [evidence](../../python/tests/test_qmmm_mechanical.py) |
 | Three-layer mechanical ONIOM | ✓ | ○ | Nonperiodic QmmmOniom with nested RHF regions, link forces and classical subtraction [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/oniom_three) |
 | Electrostatic embedding | ✓ | ○ | `QmmmElectrostatic` Python Evaluate with RHF, RKS or nuclear charges [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/qmmm_electrostatic) UHF and PBE UKS doublet energies and forces on QM atoms and MM sites checked against PySCF. [evidence](../../python/tests/test_qmmm_electrostatic.py) |
 | Polarizable embedding | ✓ | ○ | `QmmmPolarizable` [evidence](../../python/tests/test_qmmm_polarizable.py) |

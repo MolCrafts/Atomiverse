@@ -273,15 +273,34 @@ print(term.last_qm_energy(), term.last_mm_energy(), term.last_coul_energy())
 
 Supply a `uint64` mask with 1 for QM and 0 for MM, including at least one
 QM atom. Use a single rank and build with HF, SEMIEMPIRICAL, EVALUATE,
-POTENTIALS and PYTHON. The Python coupling borrows and retains an RHF method.
+POTENTIALS and PYTHON. The Python coupling borrows and retains an RHF or RKS method.
 Use the frame's `atomic_number` for species and `type_id` for LJ coefficients.
+
+For a closed-shell PBE calculation, replace the RHF line above with this
+block before constructing the driver. Choose the charge and spin state for
+the capped molecule. For this example it is a neutral singlet.
+
+```python
+ks = atv.scf.RKS("STO-3G", "PBE", tol=1e-11, max_iter=100)
+ks.set_init_guess("minao")
+ks.set_convergence(1e-11, residual=1e-8)
+ks.set_grid("Fine")
+term.set_evaluator(ks)
+```
+
+Mechanical embedding clears any point charges left on the method by an
+earlier electrostatic calculation before each vacuum solve. The classical
+cross terms use the original frame charges even when the density changes.
+Use separate methods for concurrent evaluations. The coupling supplies
+energy and forces only. Keep the cell fixed and omit pressure and stress
+criteria.
 
 The cross terms walk the neighbor list of the driver. `build()` fails without
 one, or when it is shorter than `lj_cutoff`. A pair counts through its nearest image.
 
 Coordinates and classical charges must be finite on both sides, even outside
 the cutoff. A NaN or infinity raises `ValueError` with the field name and
-zero-based row before RHF prepares the molecule.
+zero-based row before the method prepares the molecule.
 
 If a QM site and an MM site coincide, including after periodic wrapping,
 the evaluator reports their zero-based frame rows and rejects the pair
@@ -290,7 +309,7 @@ with neither interaction may coincide only if they are unbonded. A bond
 crossing the QM/MM boundary must have nonzero length after minimum imaging.
 The evaluator checks the displacement between the original frame rows,
 even when the QM host moves to another periodic image. A zero-length bond
-raises `ValueError` with both row numbers before RHF prepares the capped molecule.
+raises `ValueError` with both row numbers before the method prepares the capped molecule.
 
 For a periodic frame, choose a compact QM region. Each real QM atom must
 lie in its unique nearest image relative to the first QM row when the

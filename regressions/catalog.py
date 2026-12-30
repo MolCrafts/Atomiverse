@@ -2041,6 +2041,29 @@ def _polarizable():
     return term
 
 
+def _capped_water():
+    return System(
+        np.array([8, 1, 6, 6]),
+        np.array([[0.0, 0.0, 0.0], [0.91, 0.23, -0.14], [-0.42, 1.36, 0.37], [2.54, -1.26, 1.13]]),
+        cell=20 * np.eye(3),
+        units="metal",
+        types=np.ones(4, np.uint64),
+        columns={"charge": [-0.38, 0.21, 0.29, -0.17], "qm": np.array([1, 1, 0, 0], np.uint64)},
+        topology={"bonds": [[0, 2]]},
+    )
+
+
+def _mechanical_rks():
+    term = atv.scf.QmmmMechanical([atv.potentials.pair.LJTypeCoeff(1, 1, 0.0017, 1.24)], 5.0)
+    term.set_link_scale(0.65)
+    ks = atv.scf.RKS("STO-3G", "PBE", tol=1e-11, max_iter=100)
+    ks.set_init_guess("minao")
+    ks.set_convergence(1e-11, residual=1e-8)
+    ks.set_grid("Fine")
+    term.set_evaluator(ks)
+    return term
+
+
 # The minimum of the pair energy at half coupling: a pair that crosses the cutoff there feels no force.
 _SOFT_CUT = 1.75 ** (1 / 6) * 3.4
 # J. Tersoff, Phys. Rev. B 38, 9902 (1988), the set Si(C).
@@ -2451,6 +2474,7 @@ METHODS = [
     Method("ghf-cfmm", hydrogen, _ghf_cfmm, frozenset({SIZE}), (_HF,)),
     Method("qmmm-electrostatic", _embedded_hydrogen, classical(4.0, _electrostatic), frozenset({FORCE, SYMMETRY}), (_HF, *_PAIRS)),
     Method("qmmm-polarizable", _polarizable_cluster, classical(6.0, _polarizable), frozenset({FORCE, SYMMETRY}), (_HF, _SQM, *_PAIRS)),
+    Method("qmmm-mechanical-rks", _capped_water, classical(5.0, _mechanical_rks), frozenset({FORCE, SYMMETRY}), (_HF, _SQM, *_PAIRS, "ATV_BUILD_EVALUATE")),
     Method("hf-3c", water, energy_only(lambda frame: atv.scf.HF3c(tol=1e-12).calc_energy(frame).e_tot * HARTREE), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
     Method("rhf-symmetry", lambda: System(

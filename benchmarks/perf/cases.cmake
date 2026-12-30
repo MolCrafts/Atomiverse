@@ -99,6 +99,7 @@ atv_perf_cases(SOURCES multiscale/qmmm_mechanical.cpp REQUIRES SEMIEMPIRICAL FP6
 atv_perf_cases(SOURCES multiscale/qmmm_opt_electrostatic.cpp REQUIRES HF MINIMIZER FP64)
 atv_perf_cases(SOURCES multiscale/qmmm_oniom.cpp REQUIRES HF SEMIEMPIRICAL POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES multiscale/qmmm_open_shell.cpp REQUIRES HF EVALUATE NEIGHBOR FP64)
+atv_perf_cases(SOURCES multiscale/qmmm_mechanical_rks.cpp REQUIRES HF SEMIEMPIRICAL POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES observe/hirshfeld_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES observe/resp_two_stage_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES observe/widom_mixture_cpu.cpp REQUIRES MC NEIGHBOR)
