@@ -492,6 +492,8 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 
 ## Displaced cosine angles
 
+::: ATV::cpu::AngleCosinePeriodic
+
 ::: ATV::cpu::AngleCosineShift
 
 ## Squared cosine angles
