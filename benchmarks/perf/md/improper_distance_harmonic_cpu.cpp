@@ -1,3 +1,11 @@
+// atv_perf run --case md.improper-{distance,squared-distance}-harmonic-cpu
+// --size 37 --steps 10 --threads 1 --warmup 1 --repeats 1 --artifacts snapshots
+// 50,653 beads, 46,546 impropers, density 0.8, unshifted LJ cutoff 2.5, skin 0.3,
+// unit special weights. Best of five alternating batches of ten calls on one
+// AMD EPYC 9655 thread. LAMMPS 22 Jul 2025 Update 4 used run 0 pre yes post no.
+// Signed distance, native 0.133390 s, Python Evaluate.run 0.131450 s, LAMMPS 0.735130 s.
+// Squared distance, native 0.176576 s, Python Evaluate.run 0.201986 s, LAMMPS 1.065136 s.
+
 #include "atomiverse/cpu/potentials/improper_distance_harmonic.h"
 #include "chain_melt.h"
 #include "snapshot.h"
