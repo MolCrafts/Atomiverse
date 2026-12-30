@@ -63,6 +63,14 @@ def test_projected_roots(reference, binding, case):
     np.testing.assert_allclose(result.energy_ev, pin[:, 0], atol=1e-5, rtol=0)
     np.testing.assert_allclose(result.oscillator_strength, pin[:, 1], atol=1e-6, rtol=0)
     assert mf.energy() == before
+    x, y = result.x, result.y
+    if case == "core":
+        for block in (*x, *y):
+            assert not block[:, 1:].any()
+    if case == "beta":
+        assert not x[0].any() and not y[0].any()
+    forward, backward = (np.hstack([block.reshape(n, -1) for block in pair]) for pair in (x, y))
+    np.testing.assert_allclose(forward @ forward.T - backward @ backward.T, np.eye(n), atol=1e-9, rtol=0)
     if case == "all":
         full = td.solve(n)
         np.testing.assert_allclose(result.energy_ev, full.energy_ev, atol=1e-10, rtol=0)

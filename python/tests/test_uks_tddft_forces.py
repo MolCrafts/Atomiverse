@@ -130,11 +130,19 @@ def test_spectra_and_retained_solution(water_ion):
         rtol=0,
         atol=1e-8,
     )
+    result = td.solve(3)
     np.testing.assert_allclose(
-        td.solve(3).energy_ev / HARTREE,
+        result.energy_ev / HARTREE,
         [0.08016197867779656, 0.26021148431721286, 0.5158492061217403],
         rtol=0,
         atol=1e-8,
+    )
+    # PySCF 2.15.1 CasidaTDDFT.oscillator_strength(gauge="length"), same water ion and grid.
+    np.testing.assert_allclose(
+        result.oscillator_strength,
+        [0.0013697774122605833, 5.108393545989842e-09, 0.0012354088627669728],
+        rtol=0,
+        atol=1e-9,
     )
     shifted = _make_frame([8, 1, 1], [15.999, 1.008, 1.008], np.array(RADICALS[0][1]) + np.array([0.37, -0.21, 0.53]))
     f = td.calc_forces(shifted)

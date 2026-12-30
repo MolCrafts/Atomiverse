@@ -21,18 +21,14 @@ using namespace atv_perf;
 using namespace ATV;
 using G = cpu::gpw::GapwAugmentation;
 
-ATV_PERF_CASE(s, {"gpw.gapw-augmentation-cpu",
-                  Backend::cpu,
-                  Scope::warm_e2e,
-                  "Frozen one-center Hartree correction on periodic water",
-                  {"energy"},
-                  0.1,
-                  1e-5})
+void measure_augmentation(Session& s, cpu::gpw::GapwTerm term)
 {
-    const int copies = s.size(128);
+    const bool pbe = term == cpu::gpw::GapwTerm::pbe_xc;
+    const int copies = s.size(pbe ? 80 : 128);
     if (copies <= 0 || copies > 4096)
         throw UsageError("Set --size to 1..4096 copies of the periodic cell");
-    const auto data = xt::load_npy<double>(source_path("tests/data/reference/gapw_bulk.npy"));
+    const auto data = xt::load_npy<double>(
+        source_path(pbe ? "tests/data/reference/gapw_xc_bulk.npy" : "tests/data/reference/gapw_bulk.npy"));
     std::size_t pos = 0;
     const auto next = [&] { return data.at(pos++); };
     const auto integer = [&] { return static_cast<int>(next()); };
@@ -40,8 +36,8 @@ ATV_PERF_CASE(s, {"gpw.gapw-augmentation-cpu",
     const double alpha = next();
     const int nk = integer();
     const int atoms = integer();
-    if (nk != 2 || atoms != 192)
-        throw std::runtime_error("Expected a 64-water projection");
+    if (nk != 2 || atoms != (pbe ? 24 : 192))
+        throw std::runtime_error("Unexpected periodic water projection size");
     std::vector<cpu::gpw::GapwKind> kinds;
     std::vector<int> counts(nk);
     for (int k = 0; k < nk; ++k)
@@ -57,10 +53,11 @@ ATV_PERF_CASE(s, {"gpw.gapw-augmentation-cpu",
             counts[k] += 2 * ell + 1;
         }
     }
-    G method(kinds);
+    G method(kinds, 160, term);
     const auto first = pos;
-    // One kind index and eight independent pins precede each pair of triangles.
-    const auto rows = static_cast<int>((data.size() - first - 9 * static_cast<std::size_t>(atoms)) / 2);
+    // Kind index followed by four XC pins (two energies and traces) or eight Hartree pins.
+    const int pins = pbe ? 4 : 8;
+    const auto rows = static_cast<int>((data.size() - first - (1 + pins) * static_cast<std::size_t>(atoms)) / 2);
     cpu::Frame frame(atoms * copies);
     auto& block = frame.blocks.emplace("gapw", cpu::Block(rows * copies)).first->second;
     const auto insert = [&](auto key) { block.insert(key.key, {.dtype = key.dtype}); };
@@ -87,7 +84,7 @@ ATV_PERF_CASE(s, {"gpw.gapw-augmentation-cpu",
             const int index = cell * atoms + atom;
             tags[index] = index + 1;
             numbers[index] = kinds.at(kind).atomic_number;
-            pos += 8;
+            pos += pins;
             const int pairs = n * (n + 1) / 2;
             for (int i = 0; i < n; ++i)
             {
@@ -110,6 +107,35 @@ ATV_PERF_CASE(s, {"gpw.gapw-augmentation-cpu",
     s.metric("atoms", frame.nlocal(), "count");
     s.metric("energy_ha", energy, "Ha");
     s.check_oracle("energy_per_cell", energy / copies, reference, 1e-5, 0, "Ha",
-                   "CP2K 2026.2 GAPW local Eh per 64 waters");
+                   pbe ? "CP2K 2026.2 GAPW exc1 per 8 waters" : "CP2K 2026.2 GAPW local Eh per 64 waters");
+}
+
+ATV_PERF_CASE(s, {"gpw.gapw-augmentation-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Frozen one-center Hartree correction on periodic water",
+                  {"energy"},
+                  0.1,
+                  1e-5})
+{
+    measure_augmentation(s, cpu::gpw::GapwTerm::hartree);
+}
+
+// CP2K 2026.2, same grid and basis as above, EPS_SCF 1e-10. Periodic
+// 2x2x2 lattice from (1.55,1.55,1.55) Å, same spacing and H offsets.
+// Frozen cpc_h/s after 34 iterations. Compare calculate_rho_atom and
+// calculate_vxc_atom with both potential matrices, excluding SCF and I/O.
+// atv_perf run --case gpw.gapw-xc-cpu --size 80 --threads 1 --warmup 1 --repeats 1
+// AMD EPYC 9655, 640 waters, one thread, best of five alternating warm calls.
+// Native 3.54240 s, Python calc_energy 3.37495 s, CP2K 2026.2 77.1227 s.
+ATV_PERF_CASE(s, {"gpw.gapw-xc-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Restricted PBE energy and primitive potentials on frozen periodic water",
+                  {"energy"},
+                  0.1,
+                  1e-5})
+{
+    measure_augmentation(s, cpu::gpw::GapwTerm::pbe_xc);
 }
 } // namespace

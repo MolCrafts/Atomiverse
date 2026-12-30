@@ -11,6 +11,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <random>
 #include <set>
 #include <span>
@@ -448,6 +449,16 @@ TEST(Frame, AcquireTagSeedsPastLiveMaximum)
     frame.span(ATV::kAtom_tag)[1] = 41; // a restart-style sparse tag
     EXPECT_EQ(frame.acquire_tag(), 42);
     EXPECT_EQ(frame.acquire_tag(), 43); // monotonic thereafter
+}
+
+TEST(Frame, AcquireTagNeverWrapsAfterLastRepresentableTag)
+{
+    cpu::Frame frame(1);
+    constexpr auto last = std::numeric_limits<TagInt>::max();
+    frame.span(kAtom_tag)[0] = last - 1;
+    EXPECT_EQ(frame.acquire_tag(), last);
+    frame.set_nlocal(0);
+    EXPECT_THROW(frame.acquire_tag(), std::overflow_error);
 }
 
 TEST(Frame, AcquireTagStaysUniqueAcrossInsertDeleteCycles)

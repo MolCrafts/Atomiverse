@@ -16,7 +16,7 @@
 #include <variant>
 #include <vector>
 
-#include <xtensor/containers/xtensor.hpp>
+#include "atomiverse/cpu/scf/dense_matrix.h"
 
 namespace ATV::cpu
 {
@@ -25,6 +25,10 @@ namespace scf
 {
 class RKS;
 class UKS;
+namespace internal
+{
+struct CisSnapshot;
+}
 
 namespace internal
 {
@@ -33,7 +37,7 @@ using TransitionSelection = std::variant<std::monostate, int, std::array<double,
 
 /// @brief Spin symmetry of the excitation out of a closed-shell reference
 ///        (dimensionless selector): `singlet` (spin-conserving, dipole-
-///        allowed) or `triplet` (spin-flip manifold, dipole-forbidden from
+///        allowed) or `triplet` (Mₛ = 0 triplet, dipole-forbidden from
 ///        a singlet ground state).
 enum class ExcitationChannel
 {
@@ -49,7 +53,7 @@ struct ExcitedStatesResult
     std::vector<double> energy_ev;
 
     /// @brief Length-gauge transition dipole moments μ_0n [a.u., e·Bohr],
-    ///        shape [n_states, 3]. Singlet channel:
+    ///        shape [n_states, 3]. In spin-adapted singlet coordinates:
     ///        μ_0n = √2 Σ_ia (X+Y)_ia ⟨φ_i|r|φ_a⟩ (overall sign is the
     ///        arbitrary eigenvector phase); triplet channel: exactly zero
     ///        (spin-forbidden from the singlet ground state). Unrestricted
@@ -73,6 +77,22 @@ struct ExcitedStatesResult
     /// @brief true when full MO-product ALDA \(f^{\mathrm{xc}}\) was applied
     ///        to the Casida A matrix (RKS LSDA TDA path).
     bool alda = false;
+
+    /// @brief Dimensionless spin-conserving amplitudes in the reference MO basis.
+    /// Each pair holds α then β in row-major [root, occupied, virtual] order.
+    /// Each root has Σ_spin,ia (X² − Y²) = 1. Restricted α is the spin-adapted
+    /// vector divided by √2, with β equal for singlets and opposite for triplets.
+    /// Orbital and root phases are arbitrary, as are bases within degenerate spaces.
+    struct Amplitudes
+    {
+        /// @brief Forward amplitudes.
+        std::array<xt::xtensor<double, 3>, 2> x;
+        /// @brief Backward amplitudes, exactly zero in TDA.
+        std::array<xt::xtensor<double, 3>, 2> y;
+    };
+
+    /// @brief Owned X and Y, absent for producers without spin-conserving amplitudes.
+    std::optional<Amplitudes> amplitudes;
 };
 
 /// @brief Tamm–Dancoff (CIS on HF) excitations of a converged closed-shell
@@ -132,6 +152,9 @@ class TDA
     double nac_strength(cpu::Frame& frame, int state_i = 0, int state_j = 1) const;
 
   private:
+    friend class AdiabaticPropagation;
+    internal::CisSnapshot snapshot(Frame& frame, int highest, const internal::CisSnapshot* center = nullptr) const;
+    static RealMatrix overlap(const internal::CisSnapshot& left, const internal::CisSnapshot& right);
     const Method* mf_ = nullptr;
 };
 
