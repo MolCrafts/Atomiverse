@@ -400,3 +400,5 @@ pw.berry,dft/berry-polarization,Quantum ESPRESSO,--size 2 --threads 1
 scf.rhf,hartree-fock/superposition-of-atomic-potentials-sap-initial-guess,PySCF,--variant sap-631g --size 18 --threads 1
 scf.almo-eda,multiscale/sapt-eda-families,PySCF,--threads 1
 scf.uks-lsda-hessian,dft/rks-uks-hessian,PySCF,--size 3 --threads 1
+scf.sf-tda,excited-states/spin-flip-tda-tddft,PySCF,--threads 1
+scf.sf-tdhf,excited-states/spin-flip-tda-tddft,PySCF,--threads 1

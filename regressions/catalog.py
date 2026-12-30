@@ -863,8 +863,10 @@ def _methylene():
     return System(np.array([6, 1, 1]), np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.4], [-1.0, 0.0, 0.4]]))
 
 
-def _spin_flip(frame, solver, count):
-    mf = atv.scf.UHF("STO-3G", 5, 3, max_iter=200)
+def _spin_flip(frame, solver, count, populations=(5, 3), memory_mb=None):
+    mf = atv.scf.UHF("STO-3G", *populations, max_iter=200)
+    if memory_mb is not None:
+        mf.set_max_memory_mb(memory_mb)
     mf.set_init_guess("minao")
     mf.set_convergence(1e-11, residual=1e-10)
     mf.calc_energy(frame)
@@ -3165,7 +3167,9 @@ METHODS = [
     Method("romp2-gradient", water, evaluator(_romp2_gradient), frozenset({FORCE}), (_HF,)),
     Method("ueom-ea-ccsd", water, energy_only(_ueom_ea_ccsd), frozenset({SYMMETRY}), (_HF,)),
     Method("sf-tda", _methylene, energy_only(lambda frame: _spin_flip(frame, atv.scf.SfTDA, 3)), frozenset({SYMMETRY}), (_HF,)),
+    Method("sf-tda-direct", _oxygen, energy_only(lambda f: _spin_flip(f, atv.scf.SfTDA, 4, (9, 7), 0)), frozenset({SYMMETRY}), (_HF,)),
     Method("sf-tdhf", _methylene, energy_only(lambda frame: _spin_flip(frame, atv.scf.SfTDHF, 2)), frozenset({SYMMETRY}), (_HF,)),
+    Method("sf-tdhf-direct", _oxygen, energy_only(lambda f: _spin_flip(f, atv.scf.SfTDHF, 3, (9, 7), 0)), frozenset({SYMMETRY}), (_HF,)),
     Method("local-cc", water_pair, energy_only(_local_cc), frozenset({SYMMETRY}), (_HF,)),
     Method("wb97m", water, evaluator(lambda: atv.scf.RKS("6-31G*", "WB97M", tol=1e-11)), frozenset({SYMMETRY, SIZE}), (_HF,), grid=3e-4),
     Method("wb97m-cation", water, evaluator(lambda: atv.scf.UKS("6-31G*", 5, 4, "WB97M", charge=1, tol=1e-11)), frozenset({SYMMETRY}), (_HF,), grid=3e-4),

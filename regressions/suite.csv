@@ -402,3 +402,5 @@ scf.rhf-huckel,hartree-fock/extended-hückel-initial-guess
 scf.rhf-sap,hartree-fock/superposition-of-atomic-potentials-sap-initial-guess
 scf.almo-eda,multiscale/sapt-eda-families
 scf.uks-lsda-hessian,dft/rks-uks-hessian
+scf.sf-tda-direct,excited-states/spin-flip-tda-tddft
+scf.sf-tdhf-direct,excited-states/spin-flip-tda-tddft

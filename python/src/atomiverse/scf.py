@@ -317,6 +317,9 @@ Constructors
     positive norm above 1e-8 Hartree. The retained reference must converge.
     Both return ``ExcitedStatesResult`` with energies in eV. The triplet
     tag indicates zero transition moments and strengths for either direction.
+    Large spaces use block Davidson. Each entry of ``residual_norm_ha``
+    is the norm of the full eigenpair residual in Hartree, below 1e-9.
+    This array is empty for solvers that omit residual diagnostics.
 
 ``Stability(rhf).run()``
     Read the latest converged RHF determinant. The returned ``StabilityResult``

@@ -1602,6 +1602,9 @@ void bind_scf(nb::module_& m)
         .def_ro("channel", &ExcitedStatesResult::channel,
                 "For unrestricted response, singlet labels spin conservation and triplet labels "
                 "dark spin flips. Neither specifies spin purity or flip direction.")
+        .def_prop_ro(
+            "residual_norm_ha", [](const ExcitedStatesResult& r) { return to_vector_array(r.residual_norm_ha); },
+            nb::rv_policy::move, "Owned full residual norms in Hartree, empty when unavailable.")
         .def_ro("tda", &ExcitedStatesResult::tda, "Whether the Tamm-Dancoff approximation was used.")
         .def_ro("alda", &ExcitedStatesResult::alda, "Whether the ALDA kernel was applied.")
         .def_prop_ro(
@@ -2467,7 +2470,7 @@ void bind_scf(nb::module_& m)
             "__init__", [](SfTDA* self, const MethodHandle<UHF>& mf) { new (self) SfTDA(mf.method); }, nb::arg("mf"),
             nb::keep_alive<1, 2>())
         .def("solve", &SfTDA::solve, nb::arg("n_states"), nb::call_guard<nb::gil_scoped_release>(),
-             "Return the lowest signed energies in eV, including zero. Dense limit of 512 forward singles.");
+             "Return the lowest signed energies in eV, including zero. Above 512 forward singles use block Davidson.");
 
     using SfTDHF = ATV::cpu::scf::SfTDHF<UHF>;
     nb::class_<SfTDHF>(m, "SfTDHF",
@@ -2476,7 +2479,7 @@ void bind_scf(nb::module_& m)
             "__init__", [](SfTDHF* self, const MethodHandle<UHF>& mf) { new (self) SfTDHF(mf.method); }, nb::arg("mf"),
             nb::keep_alive<1, 2>())
         .def("solve", &SfTDHF::solve, nb::arg("n_states"), nb::call_guard<nb::gil_scoped_release>(),
-             "Return positive, real, positive-norm forward poles in eV. Dense limit of 256 forward singles.");
+             "Return positive, real, positive-norm forward poles in eV. Above 256 forward singles use block Davidson.");
 
     using ATV::cpu::scf::CCSDResult;
     using Uccsd = ATV::cpu::scf::CCSD<UHF>;
