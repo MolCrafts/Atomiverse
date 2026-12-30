@@ -1,8 +1,26 @@
 #pragma once
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
+#include <array>
+#include <vector>
 
 namespace atv_test
 {
+// X2C reference geometries in Å, with hydrogens following the first atom.
+inline ATV::cpu::Frame x2c_hessian_frame(int element, const std::vector<std::array<double, 3>>& xyz)
+{
+    using namespace ATV;
+    cpu::Frame frame(static_cast<int>(xyz.size()));
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = i == 0 ? element : 1;
+        frame.span(kAtom_x)[i] = xyz[i][0];
+        frame.span(kAtom_y)[i] = xyz[i][1];
+        frame.span(kAtom_z)[i] = xyz[i][2];
+    }
+    frame.box = cpu::Box::cubic(20.);
+    return frame;
+}
+
 inline ATV::cpu::Frame hessian_water()
 {
     using namespace ATV;

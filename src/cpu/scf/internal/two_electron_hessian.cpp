@@ -157,8 +157,7 @@ void convolve_axis(AxisTerm* out, const HermitePair::Term* bra, int left, const 
 class QuartetCurvature
 {
   public:
-    void add(const AxisTerm (&f)[3][4 * kMaxLOrbital + 3], const int* orders, const double* coulomb, int dim,
-             double weight)
+    void add(const std::array<const AxisTerm*, 3>& f, const int* orders, const double* coulomb, int dim, double weight)
     {
         const std::ptrdiff_t stride[3] = {static_cast<std::ptrdiff_t>(dim) * dim, dim, 1};
         for (int x = 0; x < 3; ++x)
@@ -224,7 +223,8 @@ class QuartetCurvature
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the primitives, Cartesian components and Hermite indices of one quartet
 void quartet_second_derivatives(const native::ShellBlock& A, const native::ShellBlock& B, const native::ShellBlock& C,
                                 const native::ShellBlock& D, const HermitePair& bra, const HermitePair& ket,
-                                const std::vector<double>& weights, double* M, std::vector<double>& R_scratch)
+                                const std::vector<double>& weights, double* M, std::vector<double>& R_scratch,
+                                std::vector<AxisTerm>& axis_scratch)
 {
     QuartetCurvature curvature;
     const int na = A.n_cart;
@@ -245,6 +245,13 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
     const int Ldim = Ltot + 3;  // per-axis + m dimension of the R table
     const std::size_t Rsz = static_cast<std::size_t>(Ldim) * Ldim * Ldim * Ldim;
     R_scratch.resize(Rsz);
+    // F only depends on the four powers along its own axis. Per primitive
+    // quartet, convolve at most 3 ∏(l+1) rows instead of 3 ∏ n_cart(l).
+    // Each row needs at most Ltot + 3 terms including the two raises.
+    const std::size_t rows = std::size_t{3} * (A.l + 1) * (B.l + 1) * (C.l + 1) * (D.l + 1);
+    if (axis_scratch.size() < rows * Ldim)
+        axis_scratch.resize(rows * Ldim);
+    std::vector<const AxisTerm*> cache(rows);
     const auto Rat = [&](int m, int t, int u, int v) -> double& {
         return R_scratch[((static_cast<std::size_t>(m) * Ldim + t) * Ldim + u) * Ldim + v];
     };
@@ -335,6 +342,7 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                         }
                     }
 
+                    std::ranges::fill(cache, nullptr);
                     for (int ia = 0; ia < na; ++ia)
                     {
                         for (int ib = 0; ib < nb; ++ib)
@@ -348,7 +356,7 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                     if (weight == 0.)
                                         continue;
 
-                                    AxisTerm f[3][4 * kMaxLOrbital + 3];
+                                    std::array<const AxisTerm*, 3> f;
                                     int orders[3];
                                     for (int d = 0; d < 3; ++d)
                                     {
@@ -357,8 +365,16 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                         const int c = compsC[ic][d];
                                         const int e = compsD[id][d];
                                         orders[d] = a + b + c + e;
-                                        convolve_axis(f[d], bra(p * B.n_prim + q, d, a, b), a + b,
-                                                      ket(r * D.n_prim + s, d, c, e), c + e);
+                                        const int bra_index = a * (B.l + 1) + b;
+                                        const int row = 3 * ((bra_index * (C.l + 1) + c) * (D.l + 1) + e) + d;
+                                        if (!cache[row])
+                                        {
+                                            auto* terms = axis_scratch.data() + static_cast<std::ptrdiff_t>(row) * Ldim;
+                                            convolve_axis(terms, bra(p * B.n_prim + q, d, a, b), a + b,
+                                                          ket(r * D.n_prim + s, d, c, e), c + e);
+                                            cache[row] = terms;
+                                        }
+                                        f[d] = cache[row];
                                     }
                                     curvature.add(f, orders, R_scratch.data(), Ldim, weight);
                                 }
@@ -436,6 +452,7 @@ void accumulate_quartets(xt::xtensor<double, 2>& hess, const internal::IntegralV
         auto& Hl = hess_local[omp_get_thread_num()];
         std::vector<double> weights;
         std::vector<double> R_scratch;
+        std::vector<AxisTerm> axis_scratch;
         const auto& bra = bpl.pairs[left];
         const auto& BA = bpl.blocks[bra.si];
         const auto& BB = bpl.blocks[bra.sj];
@@ -466,7 +483,8 @@ void accumulate_quartets(xt::xtensor<double, 2>& hess, const internal::IntegralV
             if (std::ranges::all_of(weights, [](double w) { return w == 0.; }))
                 continue;
             double block[kSuper * kSuper] = {};
-            quartet_second_derivatives(BA, BB, BC, BD, hermite[left], hermite[right], weights, block, R_scratch);
+            quartet_second_derivatives(BA, BB, BC, BD, hermite[left], hermite[right], weights, block, R_scratch,
+                                       axis_scratch);
             scatter(Hl, atoms, block);
         }
     }

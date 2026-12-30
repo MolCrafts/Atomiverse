@@ -25,7 +25,9 @@ class UHF;
 /// @brief Nuclear Hessian of a mean-field or correlated method.
 ///
 /// `run` drives a fresh SCF. RHF and UHF solve nuclear CPHF with Cartesian
-/// or real spherical all-electron AOs, without RI or X2C. The nuclear axes
+/// or real spherical all-electron AOs, without RI. RHF includes the first
+/// and second derivatives of the contracted spin-free X2C-1e core when
+/// selected. UHF requires a nonrelativistic core. The nuclear axes
 /// always follow atom-major Cartesian xyz order. Stationary all-electron
 /// UKS with built-in LSDA, Cartesian functions, direct Coulomb and no
 /// additional interactions solves coupled spin response including moving-grid

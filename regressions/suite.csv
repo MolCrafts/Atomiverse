@@ -422,3 +422,5 @@ potentials.angle-cross,force-fields/stretch-stretch-and-stretch-bend-angle-cross
 potentials.bond-nonlinear,force-fields/nonlinear-bond
 scf.mbd-forces,dft/molecular-mbd-rsscs
 scf.ea-adc3,excited-states/ea-adc-3
+scf.rhf-x2c,hartree-fock/x2c-one-electron
+scf.rhf-x2c-analytic,hartree-fock/rhf-analytic-hessian

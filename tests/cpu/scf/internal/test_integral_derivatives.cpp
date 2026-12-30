@@ -319,3 +319,26 @@ TEST(IntegralSecondDerivPack, ConstructorProjectsMixedDerivativesOfPureDAndF)
     check(BasisSet::Def2SVP, 11, 14, -0.08561263931068819, 0.5518154001595765);
     check(BasisSet::Def2TZVP, 27, 31, 0.20148939794575205, -0.9834256011127238);
 }
+
+// PySCF 2.15.1, H at 0 and 1 bohr along x, Cartesian primitive
+// x^4 exp(-r²/2) at the origin, second nucleus as rinv centre.
+// -2 (int1e_ipipprinvp + int1e_ipprinvpip)[xx,0,0] / gto_norm(4,.5)^2.
+// Both basis legs move together. Two momentum and two nuclear derivatives
+// require degree 12 and seven quadrature roots.
+TEST(IntegralSecondDerivPack, ConstructorAccumulatesBothGFunctionsOnOneOwner)
+{
+    cpu::scf::internal::IntegralWorkspace ints;
+    ints.atoms = {{1, {0, 0, 0}}, {1, {1, 0, 0}}};
+    ints.n_basis = ints.n_basis_cart = 1;
+    const double alpha = 0.5;
+    const double coeff = 1.;
+    ints.shells = {{1, &alpha, &coeff, {0, 0, 0}, 4, 0}};
+    ints.shell_atom = {0};
+    EXPECT_EQ(cpu::scf::IntegralSecondDerivPack{ints}.d2W.size(), 0U);
+    ints.W = xt::zeros<double>({1, 1});
+    const cpu::scf::IntegralSecondDerivPack d{ints};
+    constexpr double xx = 14.03759469474087;
+    EXPECT_NEAR(d.d2W(0, 0, 0, 0, 0, 0), xx, 1e-10);
+    EXPECT_NEAR(d.d2W(1, 0, 1, 0, 0, 0), xx, 1e-10);
+    EXPECT_NEAR(d.d2W(0, 0, 1, 0, 0, 0), -xx, 1e-10);
+}

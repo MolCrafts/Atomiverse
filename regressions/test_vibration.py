@@ -19,6 +19,7 @@ from catalog import (
     evaluator,
     method,
     pw_mp3,
+    rhf_x2c,
     silicon_pw,
     spherical_hf,
     uks_lsda,
@@ -29,6 +30,10 @@ from systems import MASS, System, argon_crystal, chain, silicon_cell, water
 
 def _rhf(system):
     return atv.scf.RHFHessian(atv.scf.RHF("6-31G*", tol=1e-12)).run(system.frame())
+
+
+def _rhf_x2c(system):
+    return atv.scf.RHFHessian(rhf_x2c()).run(system.frame())
 
 
 def _rhf_svp(system):
@@ -239,6 +244,7 @@ ROWS = [
     Curvature("phonon", _phonon_silicon, _pw_phonon, method("pw"), ("ATV_BUILD_VIB",), 1e-3),
     Curvature("rhf-analytic", water, _rhf, method("rhf"), (), 1e-4),
     Curvature("rhf-svp-analytic", water, _rhf_svp, method("rhf-svp"), (), 1e-4),
+    Curvature("rhf-x2c-analytic", water, _rhf_x2c, method("rhf-x2c"), (), 1e-4),
     Curvature("uhf-svp-analytic", water, _uhf_svp, method("uhf-svp"), (), 1e-4),
     Curvature(
         "uhf-triplet-analytic",

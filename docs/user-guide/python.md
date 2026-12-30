@@ -2614,8 +2614,12 @@ to change the stopping criteria before another calculation.
 For scalar relativity in RHF or UHF, pass `x2c=True` and read the choice
 from the method's `x2c` property. The [water cation example](../tutorial/ch04-basis-sets.md#open-shell-x2c)
 uses the contracted, spin-free one-electron Hamiltonian for energy and
-analytic forces. Use an all-electron basis. ECP centers and Hessians
-are incompatible with this option.
+analytic forces. Use an all-electron basis. For RHF, `atv.scf.RHFHessian(rhf).run(frame)`
+uses that same core and includes orbital relaxation. It returns a float64
+`(3N, 3N)` matrix in eV/Å² with atom-major xyz order and writes the energy
+in Frame units. See the [HCl example](../tutorial/ch04-basis-sets.md#practice).
+The Hessian requires occupied and virtual orbitals and excludes density
+fitting. UHF Hessians and ECP centers remain incompatible with X2C.
 
 Examples of `basis` names include `STO-3G`, `6-31G`, `6-31G*`, `6-31+G*`,
 `def2-SVP`, `def2-mTZVP`, `def2-TZVP` and `aug-cc-pVDZ`.
@@ -2762,10 +2766,11 @@ print(neutral_h.shape, ion_h.shape, frame.meta["energy"])  # (9, 9) twice, then 
 
 Only the last reference energy is written back in the Frame's units. Force
 columns stay unchanged. Use an isolated all-electron molecule with occupied
-and virtual orbitals, without density fitting or X2C. For UHF, each spin
-channel (alpha and beta) must have at least one occupied and one virtual
-orbital. A failed SCF raises an exception. The basis selects Cartesian or
-real spherical atomic orbitals.
+and virtual orbitals. Both analytic Hessians exclude density fitting.
+For contracted spin-free X2C-1e, pass `x2c=True` to `atv.scf.RHF`.
+The UHF Hessian rejects X2C and requires at least one occupied and one
+virtual orbital in each spin channel. A failed SCF raises an exception.
+The basis selects Cartesian or real spherical atomic orbitals.
 Nuclear coordinates remain Cartesian in both cases. This matrix is unweighted
 and includes translations and rotations.
 Frequency analysis is a separate operation.

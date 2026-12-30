@@ -55,6 +55,21 @@ using namespace atv_perf;
 using cpu::Frame;
 using cpu::xc::XCType;
 
+Frame hcl_chain(int count)
+{
+    Frame frame(2 * count);
+    frame.box = cpu::Box::cubic(20.0 + 4.0 * count);
+    for (int i = 0; i < 2 * count; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = i % 2 ? 1 : 17;
+        const int molecule = i / 2;
+        frame.span(kAtom_x)[i] = 4.0 * molecule;
+        frame.span(kAtom_y)[i] = 0;
+        frame.span(kAtom_z)[i] = i % 2 ? 1.35 : 0.;
+    }
+    return frame;
+}
+
 Frame waters(int count) { return water_chain::make(count); }
 
 Frame methanols(int count)
@@ -759,6 +774,17 @@ ATV_CALL("hf-ecp", iodine, 1, {
     auto hf = rhf(BasisSet::Def2SVP);
     hf.set_ecp("def2-ECP");
     return energy(std::move(hf), frame);
+});
+// atv_perf run --case scf.hf-x2c-hessian-cpu --size 5 --threads 1 --repeats 1
+// Five HCl (10 atoms, 75 Cartesian 6-31G AOs), AMD EPYC 9655, one busy thread.
+// Best of five alternating fresh solves: native 18.2088 s, Python 17.7891 s,
+// PySCF 2.15.1 RHF.sfx2c1e + Hessian 57.9975 s, xuncontract=False,
+// opposite-leg pVp axes in bra,ket order, SCF 1e-11/1e-8 and CPHF 1e-12.
+ATV_CALL("hf-x2c-hessian", hcl_chain, 5, {
+    RHF hf{BasisSet::Pople631G, 0, 1e-11, 200};
+    hf.set_convergence(1e-11, 1e-8);
+    hf.set_x2c(true);
+    return magnitude(Hessian{hf}.run(frame).hessian);
 });
 ATV_CALL("hf-x2c", waters, 16, {
     auto hf = rhf();

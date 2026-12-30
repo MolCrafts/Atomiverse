@@ -421,3 +421,4 @@ component.angle.cross,force-fields/stretch-stretch-and-stretch-bend-angle-cross,
 md.bond-nonlinear,force-fields/nonlinear-bond,LAMMPS,--size 37 --steps 500 --threads 1
 scf.mbd-forces,dft/molecular-mbd-rsscs,PySCF,--size 9 --threads 1
 scf.ea-adc3,excited-states/ea-adc-3,PySCF,--size 14 --threads 1
+scf.hf-x2c-hessian,hartree-fock/x2c-one-electron,PySCF,--size 5 --threads 1

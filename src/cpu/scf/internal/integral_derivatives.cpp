@@ -545,6 +545,9 @@ IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& i
     d2S = xt::zeros<double>({natm, 3, natm, 3, n, n});
     d2T = xt::zeros<double>({natm, 3, natm, 3, n, n});
     d2V = xt::zeros<double>({natm, 3, natm, 3, n, n});
+    const bool x2c = ipack.W.size() != 0;
+    if (x2c)
+        d2W = xt::zeros<double>({natm, 3, natm, 3, n, n});
     d2V_nuc = xt::zeros<double>({natm, 3, natm, 3});
 
     const auto& shells = ipack.shells;
@@ -624,9 +627,16 @@ IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& i
             //    invariance of each derivative slot.
             for (int c = 0; c < natm; ++c)
             {
-                double AA[3][3] = {};
-                double BB[3][3] = {};
-                double AB[3][3] = {};
+                if (atoms[c].Z == 0 || (atom_a == c && atom_b == c))
+                    continue;
+                struct Curvature
+                {
+                    double AA[3][3]{};
+                    double BB[3][3]{};
+                    double AB[3][3]{};
+                };
+                Curvature attraction;
+                Curvature momentum;
                 for (int p = 0; p < shells[mu].n_prim; ++p)
                 {
                     for (int q = 0; q < shells[nu].n_prim; ++q)
@@ -641,70 +651,105 @@ IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& i
                         const double r2 = (A[0] - B[0]) * (A[0] - B[0]) + (A[1] - B[1]) * (A[1] - B[1]) +
                                           (A[2] - B[2]) * (A[2] - B[2]);
                         const double K_AB = std::exp(-m * r2);
-                        double PA[3];
-                        double PB[3];
-                        double PC[3];
+                        double center[3];
                         for (int d = 0; d < 3; ++d)
-                        {
-                            const double Pd = (aa * A[d] + ab * B[d]) / gamma;
-                            PA[d] = Pd - A[d];
-                            PB[d] = Pd - B[d];
-                            PC[d] = Pd - atoms[c].pos[d];
-                        }
-                        const double w = cc * (-static_cast<double>(atoms[c].Z));
-                        const auto eval_ab = [&](const int a[3], const int b[3]) {
-                            return native::nuclear_prim(a, b, gamma, PA, PB, PC, K_AB);
-                        };
-                        for (int di = 0; di < 3; ++di)
-                        {
-                            for (int dj = 0; dj < 3; ++dj)
-                            {
-                                if (dj >= di)
-                                {
-                                    AA[di][dj] += w * d2_same_center([&](const int a[3]) { return eval_ab(a, b_ang); },
-                                                                     a_ang, di, dj, aa);
-                                    BB[di][dj] += w * d2_same_center([&](const int b[3]) { return eval_ab(a_ang, b); },
-                                                                     b_ang, di, dj, ab);
-                                }
-                                AB[di][dj] += w * d2_cross_center(eval_ab, a_ang, b_ang, di, dj, aa, ab);
-                            }
-                        }
-                    }
-                }
-                // Symmetric completion of the same-center blocks.
-                for (int di = 0; di < 3; ++di)
-                {
-                    for (int dj = 0; dj < di; ++dj)
-                    {
-                        AA[di][dj] = AA[dj][di];
-                        BB[di][dj] = BB[dj][di];
-                    }
-                }
+                            center[d] = (aa * A[d] + ab * B[d]) / gamma;
 
-                for (int di = 0; di < 3; ++di)
-                {
-                    for (int dj = 0; dj < 3; ++dj)
-                    {
-                        const double aa_v = AA[di][dj];
-                        const double bb_v = BB[di][dj];
-                        const double ab_v = AB[di][dj];
-                        const double ba_v = AB[dj][di]; // ∂²/∂B_i∂A_j
-                        const double ac_v = -(aa_v + ab_v);
-                        const double ca_v = -(aa_v + ba_v);
-                        const double bc_v = -(ba_v + bb_v);
-                        const double cb_v = -(ab_v + bb_v);
-                        const double cc_v = aa_v + ab_v + ba_v + bb_v;
-                        scatter(d2V, atom_a, di, atom_a, dj, mu, nu, aa_v);
-                        scatter(d2V, atom_b, di, atom_b, dj, mu, nu, bb_v);
-                        scatter(d2V, atom_a, di, atom_b, dj, mu, nu, ab_v);
-                        scatter(d2V, atom_b, di, atom_a, dj, mu, nu, ba_v);
-                        scatter(d2V, atom_a, di, c, dj, mu, nu, ac_v);
-                        scatter(d2V, c, di, atom_a, dj, mu, nu, ca_v);
-                        scatter(d2V, atom_b, di, c, dj, mu, nu, bc_v);
-                        scatter(d2V, c, di, atom_b, dj, mu, nu, cb_v);
-                        scatter(d2V, c, di, c, dj, mu, nu, cc_v);
+                        const auto accumulate = [&](Curvature& block, const auto& eval) {
+                            for (int di = 0; di < 3; ++di)
+                            {
+                                for (int dj = 0; dj < 3; ++dj)
+                                {
+                                    if (dj >= di)
+                                    {
+                                        block.AA[di][dj] += d2_same_center([&](const int* a) { return eval(a, b_ang); },
+                                                                           a_ang, di, dj, aa);
+                                        block.BB[di][dj] += d2_same_center([&](const int* b) { return eval(a_ang, b); },
+                                                                           b_ang, di, dj, ab);
+                                    }
+                                    block.AB[di][dj] += d2_cross_center(eval, a_ang, b_ang, di, dj, aa, ab);
+                                }
+                            }
+                        };
+                        if (!x2c)
+                        {
+                            double pa[3];
+                            double pb[3];
+                            double pc[3];
+                            for (int d = 0; d < 3; ++d)
+                            {
+                                pa[d] = center[d] - A[d];
+                                pb[d] = center[d] - B[d];
+                                pc[d] = center[d] - atoms[c].pos[d];
+                            }
+                            accumulate(attraction, [&](const int* a, const int* b) {
+                                return -atoms[c].Z * cc * native::nuclear_prim(a, b, gamma, pa, pb, pc, K_AB);
+                            });
+                            continue;
+                        }
+                        // One quadrature for V and all shifted pVp moments.
+                        using namespace internal::nuclear;
+                        const double factor = -atoms[c].Z * cc * 2 * units::pi / gamma * K_AB;
+                        const int lb = shells[nu].l;
+                        integrate(lb + 3, shells[mu].l + lb + 4, gamma, center, A, B, atoms[c].pos, factor,
+                                  [&](const Recurrence& root) {
+                                      accumulate(attraction, [&](const int* a, const int* b) {
+                                          const auto v = root.moments(a, b);
+                                          return v[0] * v[1] * v[2];
+                                      });
+                                      accumulate(momentum, [&](const int* a, const int* b) {
+                                          const auto v = root.moments(a, b);
+                                          double value = 0;
+                                          for (int t = 0; t < 3; ++t)
+                                          {
+                                              value +=
+                                                  didj(root.g[t], a[t], b[t], aa, ab) * v[(t + 1) % 3] * v[(t + 2) % 3];
+                                          }
+                                          return value;
+                                      });
+                                  });
                     }
                 }
+                const auto publish = [&](Curvature& block, auto& tensor) {
+                    auto& [AA, BB, AB] = block;
+                    // Symmetric completion of the same-center blocks.
+                    for (int di = 0; di < 3; ++di)
+                    {
+                        for (int dj = 0; dj < di; ++dj)
+                        {
+                            AA[di][dj] = AA[dj][di];
+                            BB[di][dj] = BB[dj][di];
+                        }
+                    }
+
+                    for (int di = 0; di < 3; ++di)
+                    {
+                        for (int dj = 0; dj < 3; ++dj)
+                        {
+                            const double aa_v = AA[di][dj];
+                            const double bb_v = BB[di][dj];
+                            const double ab_v = AB[di][dj];
+                            const double ba_v = AB[dj][di]; // ∂²/∂B_i∂A_j
+                            const double ac_v = -(aa_v + ab_v);
+                            const double ca_v = -(aa_v + ba_v);
+                            const double bc_v = -(ba_v + bb_v);
+                            const double cb_v = -(ab_v + bb_v);
+                            const double cc_v = aa_v + ab_v + ba_v + bb_v;
+                            scatter(tensor, atom_a, di, atom_a, dj, mu, nu, aa_v);
+                            scatter(tensor, atom_b, di, atom_b, dj, mu, nu, bb_v);
+                            scatter(tensor, atom_a, di, atom_b, dj, mu, nu, ab_v);
+                            scatter(tensor, atom_b, di, atom_a, dj, mu, nu, ba_v);
+                            scatter(tensor, atom_a, di, c, dj, mu, nu, ac_v);
+                            scatter(tensor, c, di, atom_a, dj, mu, nu, ca_v);
+                            scatter(tensor, atom_b, di, c, dj, mu, nu, bc_v);
+                            scatter(tensor, c, di, atom_b, dj, mu, nu, cb_v);
+                            scatter(tensor, c, di, c, dj, mu, nu, cc_v);
+                        }
+                    }
+                };
+                publish(attraction, d2V);
+                if (x2c)
+                    publish(momentum, d2W);
             }
         }
     }
@@ -714,6 +759,8 @@ IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& i
         d2S = internal::deriv_to_spherical(d2S, ipack.c2s);
         d2T = internal::deriv_to_spherical(d2T, ipack.c2s);
         d2V = internal::deriv_to_spherical(d2V, ipack.c2s);
+        if (x2c)
+            d2W = internal::deriv_to_spherical(d2W, ipack.c2s);
     }
 
     // ── Nuclear repulsion second derivative ─────────────────────────
