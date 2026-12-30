@@ -33,6 +33,7 @@
 #include "atomiverse/cpu/component/constraint.h"
 #include "atomiverse/cpu/component/constraint_protocol.h"
 #include "atomiverse/cpu/component/criterion.h"
+#include "atomiverse/cpu/dynamics/berendsen.h"
 #include "atomiverse/cpu/dynamics/fix_addforce.h"
 #include "atomiverse/cpu/dynamics/fix_move.h"
 #include "atomiverse/cpu/dynamics/md.h"
@@ -568,6 +569,31 @@ TEST(MD, SetIntegratorBindsNoseHooverNHLikeRawAddPath)
     const auto sa = signature_of(via_setters);
     const auto sr = signature_of(via_raw);
     EXPECT_EQ(sa, sr) << "categorical setters:\n" << render(sa) << "raw add() path:\n" << render(sr);
+}
+
+TEST(MD, BuildOrdersBorrowedNphByFinalCoupling)
+{
+    using namespace ATV;
+    cpu::md::NoseHooverNH nph{0.9, 0, 0.002, 0.5, 0.002};
+    cpu::md::Berendsen bath{0.8, 0.04, 0.002};
+    cpu::md::MD sim;
+    sim.set_evaluator(NoOpForce{});
+    nph.set_couple_xy(true);
+    sim.set_integrator_ref(nph);
+    nph.set_couple_xy(false);
+    sim.set_integrator_ref(nph);
+    sim.set_thermostat_ref(bath);
+    sim.build();
+
+    // Isotropic pressure uses pre-bath kinetic energy. Switching back to
+    // lateral coupling restores the ordinary end-of-step order.
+    const auto end = slot_of(md::Phase::end_of_step);
+    EXPECT_EQ(slot_names(sim.plan(), end),
+              (std::vector<std::string>{"zero_kinetic", "kinetic_energy", "reduce", nph.name(), bath.name()}));
+    nph.set_couple_xy(true);
+    sim.build();
+    EXPECT_EQ(slot_names(sim.plan(), end),
+              (std::vector<std::string>{"zero_kinetic", "kinetic_energy", "reduce", bath.name(), nph.name()}));
 }
 
 TEST(MD, OnAddPlacesCustomHookBesideSetterComponents)

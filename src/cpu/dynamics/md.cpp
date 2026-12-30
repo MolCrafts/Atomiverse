@@ -12,6 +12,30 @@
 namespace ATV::cpu::md
 {
 
+bool MD::refresh_pressure_order_()
+{
+    // Only the categorical integrator slot uses defaults. Leave explicit
+    // on(end_of_step) orders alone, even when they match an old default.
+    if (!integrator_set_)
+        return false;
+    for (auto& binding : pending_)
+    {
+        if (binding.phase != slot_of(ATV::md::Phase::end_of_step))
+            continue;
+        const auto* nh = dynamic_cast<const NoseHooverNH*>(binding.component);
+        if (!nh)
+            continue;
+        const auto defaults = nh->default_bindings();
+        const auto current = std::ranges::find(defaults, binding.phase, &DefaultBinding::phase);
+        if (current == defaults.end() || current->order == binding.order)
+            return false;
+        this->require_mutable_();
+        binding.order = current->order;
+        return true;
+    }
+    return false;
+}
+
 void MD::compile_schedule_(const Plan<cpu::Component>& schedule)
 {
     using ATV::md::Phase;

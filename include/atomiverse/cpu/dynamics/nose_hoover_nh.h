@@ -155,6 +155,9 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider
     }
 
     /// @brief Enable x-y coupling (lockstep \f$L_x,L_y\f$).
+    /// With MD::set_integrator_ref, the coupling at setup determines the
+    /// default order. Turning xy coupling off for three-axis NPH places
+    /// the pressure update before Berendsen, without re-registering.
     /// @param on When true, average lateral pressures and force
     ///           \f$\dot\varepsilon_x=\dot\varepsilon_y\f$.
     void set_couple_xy(bool on) noexcept { couple_xy_ = on; }
