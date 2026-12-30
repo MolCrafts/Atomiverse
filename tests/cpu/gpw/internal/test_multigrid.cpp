@@ -237,7 +237,8 @@ TEST(Multigrid, MultigridDensityCenterGradientClipsIsolatedTail)
     const auto products = build_products(mg, {s_gauss(0.5, 0.2, 2, 2)}, cell, 50, 1e-12, false);
     ASSERT_EQ(products.cells.size(), 1u);
     ASSERT_FALSE(products.by_level.front().empty());
-    EXPECT_FALSE(products.by_level.front().front().periodic);
+    ASSERT_FALSE(products.tasks_by_level.front().empty());
+    EXPECT_FALSE(products.tasks_by_level.front().front().geometry.periodic);
     const auto& grid = mg.levels.front();
     std::vector<double> potential(grid.npts());
     double expected = 0;
@@ -591,17 +592,31 @@ TEST(Multigrid, BuildProductsImageCellIndexIsConsistent)
     ASSERT_GT(ps.cells.size(), 1u) << "diffuse periodic products stayed home";
     for (std::size_t c = 1; c < ps.cells.size(); ++c)
         EXPECT_LT(ps.cells[c - 1], ps.cells[c]) << "cells not sorted/unique";
-    for (const auto& lev : ps.by_level)
+    std::vector<ATV::cpu::gpw::GridProduct> group;
+    for (std::size_t level = 0; level < ps.by_level.size(); ++level)
     {
-        for (const auto& prod : lev)
+        std::size_t count = 0;
+        for (const auto& task : ps.tasks_by_level[level])
         {
-            ASSERT_GE(prod.tcell, 0);
-            ASSERT_LT(static_cast<std::size_t>(prod.tcell), ps.cells.size());
-            const auto& t = ps.cells[static_cast<std::size_t>(prod.tcell)];
-            EXPECT_EQ(t[0], prod.t[0]);
-            EXPECT_EQ(t[1], prod.t[1]);
-            EXPECT_EQ(t[2], prod.t[2]);
+            ASSERT_EQ(static_cast<std::size_t>(task.beg), count);
+            task.expand(ps.by_level[level], ps.prims, group);
+            for (const auto& prod : group)
+            {
+                ASSERT_GE(prod.tcell, 0);
+                ASSERT_LT(static_cast<std::size_t>(prod.tcell), ps.cells.size());
+                const auto& t = ps.cells[static_cast<std::size_t>(prod.tcell)];
+                const auto& pair = ps.by_level[level].at(count++);
+                EXPECT_EQ(prod.ua, pair.ua);
+                EXPECT_EQ(prod.ub, pair.ub);
+                for (int d = 0; d < 3; ++d)
+                {
+                    EXPECT_EQ(t[d], prod.t[d]);
+                    EXPECT_EQ(prod.la[d], ps.prims.at(pair.ua).l[d]);
+                    EXPECT_EQ(prod.lb[d], ps.prims.at(pair.ub).l[d]);
+                }
+            }
         }
+        EXPECT_EQ(count, ps.by_level[level].size());
     }
 }
 
@@ -1000,4 +1015,25 @@ TEST(Multigrid, IntegrateProductsIsThreadIndependent)
             << "thread count " << w;
     }
     thr::set_width(1);
+}
+
+TEST(Multigrid, MultigridIntegrateVeffCellsIsThreadIndependent)
+{
+    const double cell[3] = {6.0, 6.0, 6.0};
+    const auto mg = make_multigrid(cell, 60.0, 2, 5.0);
+    const auto basis = cells_toy_basis(cell[0]);
+    const int nb = static_cast<int>(basis.size());
+    const auto field = thr::pseudo_field(mg.levels.front());
+    for (bool screened : {false, true})
+    {
+        const auto ps = build_products(mg, basis, cell, 12.0, 1e-12, true, screened);
+        ASSERT_GT(ps.cells.size(), 1u);
+        const auto serial = multigrid_integrate_veff_cells(mg, ps, nb, field, 1e-12);
+        for (int width : thr::kWidths)
+        {
+            thr::set_width(width);
+            EXPECT_EQ(multigrid_integrate_veff_cells(mg, ps, nb, field, 1e-12), serial) << "thread count " << width;
+        }
+        thr::set_width(1);
+    }
 }

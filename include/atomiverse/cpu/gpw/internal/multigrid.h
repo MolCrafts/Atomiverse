@@ -160,6 +160,13 @@ struct PrimRef
     double maxc = 0.0; ///< max |coeff| over contributors (for the build screen).
 };
 
+/// @brief Indices of the two Cartesian primitives in a shell product.
+struct ProductPair
+{
+    int ua;
+    int ub;
+};
+
 /// @brief Geometry-fixed collint shell task — contiguous monoms in
 ///        `ProductSet::by_level[l]` that share one collint pol table (p, ra,
 ///        rb, pc). Built once in `build_products` (a task list beyond a flat
@@ -168,24 +175,25 @@ struct PrimRef
 ///        pair × angular products × image).
 struct CollintTask
 {
+    GridProduct geometry;    ///< Common center, exponent, prefactor and lattice image.
     int transpose_cell = -1; ///< Reverse image sharing this periodic integral.
     bool transposed = false; ///< Visited through its transpose except for center derivatives.
     double radius = -1;      ///< Fixed shell window [Bohr], negative for adaptive windows.
     int beg = 0;             ///< inclusive start index into `by_level[l]`.
     int end = 0;             ///< exclusive end index into `by_level[l]`.
-    int lpx = 0;             ///< max monom (la_x + lb_x) in the task.
-    int lpy = 0;             ///< max monom (la_y + lb_y).
-    int lpz = 0;             ///< max monom (la_z + lb_z).
-    int Ltot = 0;            ///< max |la|+|lb| over monoms (window / radius).
     /// max_i maxc(ua)·maxc(ub)·|k| — geometry magnitude for integrate screen.
     double geom_mag = 0.0;
+
+    /// @brief Expand just this shell into reusable local storage in contraction order.
+    void expand(std::span<const ProductPair> pairs, std::span<const PrimRef> prims,
+                std::vector<GridProduct>& group) const;
 };
 
 /// @brief Products partitioned by grid level, plus the unique cartesian-primitive
 ///        table and the flat contributor pool the products index into.
 struct ProductSet
 {
-    std::vector<std::vector<GridProduct>> by_level; ///< products per level (index ua/ub into prims).
+    std::vector<std::vector<ProductPair>> by_level; ///< products per level (index ua/ub into prims).
     /// Per-level shell tasks (geometry batches). Parallel to `by_level`; each
     /// task's [beg, end) indexes a contiguous monom run of one geometry.
     std::vector<std::vector<CollintTask>> tasks_by_level;
@@ -226,7 +234,7 @@ ProductSet build_products(const MultiGrid& mg, const std::vector<GridBasisFuncti
 /// @param nb Basis size (row stride of `P`).
 /// @param P Density matrix, row-major nb×nb.
 /// @param eps Collocation-window screening tolerance.
-std::vector<double> collocate_products(const UniformGrid& grid, const std::vector<GridProduct>& prods,
+std::vector<double> collocate_products(const UniformGrid& grid, const std::vector<ProductPair>& prods,
                                        const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
                                        const std::vector<PrimContrib>& contribs, int nb, const std::vector<double>& P,
                                        double eps, std::vector<double> rho = {});
@@ -237,7 +245,7 @@ std::vector<double> collocate_products(const UniformGrid& grid, const std::vecto
 ///        exp(−p|r_g−P_ab|²)·V_level(r_g). Adjointness keeps the KS matrix the
 ///        exact gradient of the collocated energy.
 /// @return Row-major nb×nb KS contribution from this level.
-std::vector<double> integrate_products(const UniformGrid& grid, const std::vector<GridProduct>& prods,
+std::vector<double> integrate_products(const UniformGrid& grid, const std::vector<ProductPair>& prods,
                                        const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
                                        const std::vector<PrimContrib>& contribs, int nb,
                                        const std::vector<double>& V_level, double eps, std::vector<double> V = {});
@@ -270,7 +278,7 @@ std::vector<std::array<double, 3>> multigrid_density_center_gradient_cells(
 ///        shift), which reduces to the Γ path when every D[c] is the same P.
 /// @param D One row-major nb×nb real matrix per `ProductSet::cells` entry.
 /// @return Level density ρ_level, length grid.npts().
-std::vector<double> collocate_products_cells(const UniformGrid& grid, const std::vector<GridProduct>& prods,
+std::vector<double> collocate_products_cells(const UniformGrid& grid, const std::vector<ProductPair>& prods,
                                              const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
                                              const std::vector<PrimContrib>& contribs, int nb,
                                              const std::vector<std::vector<double>>& D, double eps);
@@ -283,7 +291,7 @@ std::vector<double> collocate_products_cells(const UniformGrid& grid, const std:
 /// @param ncells Number of image cells (`ProductSet::cells.size()`).
 /// @return One row-major nb×nb real matrix per image cell.
 std::vector<std::vector<double>> integrate_products_cells(
-    const UniformGrid& grid, const std::vector<GridProduct>& prods, const std::vector<CollintTask>& tasks,
+    const UniformGrid& grid, const std::vector<ProductPair>& prods, const std::vector<CollintTask>& tasks,
     const std::vector<PrimRef>& prims, const std::vector<PrimContrib>& contribs, int nb,
     const std::vector<double>& V_level, std::size_t ncells, double eps);
 

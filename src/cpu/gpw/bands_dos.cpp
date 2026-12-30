@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -21,6 +22,7 @@
 #include "atomiverse/cpu/gpw/internal/gpw_workspace.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 #include "atomiverse/cpu/gpw/internal/multigrid.h"
+#include "atomiverse/cpu/gpw/internal/shell_projection.h"
 #include "atomiverse/cpu/units/frame.h"
 
 namespace ATV::cpu::gpw
@@ -294,38 +296,82 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const
 namespace
 {
 
-std::vector<std::vector<double>> cap_bands(const std::vector<std::vector<double>>& evals, int n_bands)
+void project_shells(const GpwDft& method, const GpwResult& scf, DosResult& out)
 {
-    if (n_bands <= 0)
-        return evals;
-    std::vector<std::vector<double>> out(evals.size());
-    for (std::size_t ik = 0; ik < evals.size(); ++ik)
-    {
-        const int m = static_cast<int>(evals[ik].size());
-        const int take = std::min(n_bands, m);
-        out[ik].assign(evals[ik].begin(), evals[ik].begin() + static_cast<std::ptrdiff_t>(take));
-    }
-    return out;
+    const auto& atoms = internal::GpwDftAccess::geometry(method).atoms;
+    const internal::ShellProjection projection(atoms);
+    auto overlaps = internal::GpwDftAccess::overlap_k(method, atoms);
+    if (overlaps.size() != out.k_weights.size() || scf.C_k.size() != overlaps.size() ||
+        (out.nspin == 2 && scf.C_k_beta.size() != overlaps.size()))
+        throw std::runtime_error("gpw::Dos: incomplete Bloch orbitals or overlaps");
+
+    out.shell_channels = projection.channels();
+    out.shell_weights.resize(out.nspin);
+    for (auto& spin : out.shell_weights)
+        spin.resize(overlaps.size());
+    internal::for_each_k(0, out.n_kpts, 1, [&](int k) {
+        std::size_t columns = 0;
+        for (const auto& spin : out.eigenvalues_ha)
+            columns += spin[k].size();
+        const auto n = overlaps[k].shape(0);
+        auto panel = CplxMatrix::from_shape({n, columns});
+        std::size_t first = 0;
+        for (int s = 0; s < out.nspin; ++s)
+        {
+            const auto& c = (s == 0 ? scf.C_k : scf.C_k_beta)[k];
+            const auto count = out.eigenvalues_ha[s][k].size();
+            if (c.shape(0) != n || c.shape(1) < count)
+                throw std::runtime_error("gpw::Dos: missing Bloch coefficients for retained levels");
+            for (std::size_t i = 0; i < n; ++i)
+                std::copy_n(&c(i, 0), count, &panel(i, first));
+            first += count;
+        }
+        auto weights = projection.weights(std::move(overlaps[k]), std::move(panel));
+        first = 0;
+        for (int s = 0; s < out.nspin; ++s)
+        {
+            auto& rows = out.shell_weights[s][k];
+            rows.resize(out.eigenvalues_ha[s][k].size());
+            for (auto& row : rows)
+                row = std::move(weights[first++]);
+        }
+    });
+    out.shell_dos.resize(out.nspin);
 }
 
-void flatten_spectrum(const std::vector<std::vector<double>>& evals, const std::vector<double>& k_weights,
-                      int n_bands_use, std::vector<double>& flat_e, std::vector<double>& flat_w)
+void broaden_spectrum(DosResult& out, double emin, double emax, int bins, double sigma)
 {
-    const int nk = static_cast<int>(evals.size());
-    flat_e.clear();
-    flat_w.clear();
-    flat_e.reserve(evals.size() * std::max(n_bands_use, 1));
-    flat_w.reserve(flat_e.capacity());
-    for (int ik = 0; ik < nk; ++ik)
+    const bool uks = out.nspin == 2;
+    for (int s = 0; s < out.nspin; ++s)
     {
-        const double w = k_weights[static_cast<std::size_t>(ik)];
-        const int m = static_cast<int>(evals[static_cast<std::size_t>(ik)].size());
-        const int take = (n_bands_use > 0) ? std::min(n_bands_use, m) : m;
-        for (int b = 0; b < take; ++b)
+        std::vector<double> energies;
+        std::vector<double> weights;
+        for (int k = 0; k < out.n_kpts; ++k)
         {
-            flat_e.push_back(evals[static_cast<std::size_t>(ik)][static_cast<std::size_t>(b)]);
-            flat_w.push_back(w);
+            const auto& row = out.eigenvalues_ha[s][k];
+            energies.insert(energies.end(), row.begin(), row.end());
+            weights.insert(weights.end(), row.size(), out.k_weights[k]);
         }
+        auto broaden = [&](std::vector<double>& curve) {
+            electronic::gaussian_dos(energies, weights, emin, emax, bins, sigma, out.energy_ha, curve, uks ? 1.0 : 2.0);
+        };
+        broaden(uks ? (s == 0 ? out.dos_alpha : out.dos_beta) : out.dos);
+        for (std::size_t ch = 0; ch < out.shell_channels.size(); ++ch)
+        {
+            std::size_t b = 0;
+            for (int k = 0; k < out.n_kpts; ++k)
+            {
+                for (const auto& row : out.shell_weights[s][k])
+                    weights[b++] = out.k_weights[k] * row[ch];
+            }
+            broaden(out.shell_dos[s].emplace_back());
+        }
+    }
+    if (uks)
+    {
+        out.dos.resize(bins);
+        for (int i = 0; i < bins; ++i)
+            out.dos[i] = out.dos_alpha[i] + out.dos_beta[i];
     }
 }
 
@@ -374,7 +420,7 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const
         mesh.emplace(method, *k_points_);
     if (is_gamma_mesh(method))
     {
-        throw std::invalid_argument("gpw::Dos::compute: needs more than one k point, from Dos::set_k_points or "
+        throw std::invalid_argument("gpw::Dos::compute: needs a multi-point mesh or an explicit list from "
                                     "GpwDft::set_k_points");
     }
     internal::GpwDftAccess::require_built(method, "gpw::Dos::compute");
@@ -399,88 +445,42 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const
     const bool use_smear = (method.smearing() != ATV::electronic::Smearing::none);
     out.nspin = uks ? 2 : 1;
 
-    // Cap band count; GPW diagonalizes the full AO spectrum.
-    const int m0 = static_cast<int>(scf.eps_k[0].size());
-    const int n_use = std::min(n_bands_.value_or(m0), m0);
-    if (n_use < 1)
-        throw std::runtime_error("gpw::Dos::compute: no bands in eps_k");
-    out.n_bands = n_use;
-
-    auto evals = cap_bands(scf.eps_k, n_use);
-
-    if (!uks)
-    {
-        // ── Restricted (RKS) ───────────────────────────────────────────
-        if (n_use < method.n_occ())
-        {
-            throw std::invalid_argument("gpw::Dos::compute: n_bands (" + std::to_string(n_use) + ") < n_occ (" +
-                                        std::to_string(method.n_occ()) + ")");
-        }
-
-        electronic::BandEdges edges;
-        edges.scan(evals, method.n_occ());
-        publish(edges, out);
-
-        std::vector<double> flat_e;
-        std::vector<double> flat_w;
-        flatten_spectrum(evals, scf.k_weights, n_use, flat_e, flat_w);
-
-        const auto [emin, emax] = window_ha_.value_or(std::array{*std::ranges::min_element(flat_e) - 4.0 * sigma_ha_,
-                                                                 *std::ranges::max_element(flat_e) + 4.0 * sigma_ha_});
-
-        electronic::gaussian_dos(flat_e, flat_w, emin, emax, n_bins_, sigma_ha_, out.energy_ha, out.dos,
-                                 /*spin_degeneracy=*/2.0);
-
-        const double e_cut = use_smear ? out.e_fermi_ha : out.e_vbm_ha;
-        out.n_elec_to_vbm = electronic::integrate_dos_to(out.energy_ha, out.dos, e_cut);
-        if (mesh)
-            mesh->keep();
-        return out;
-    }
-
-    // ── Collinear UKS multi-k ───────────────────────────────────────────
-    if (scf.eps_k_beta.empty() || static_cast<int>(scf.eps_k_beta.size()) != scf.n_kpts)
+    if (uks && scf.eps_k_beta.size() != scf.eps_k.size())
         throw std::runtime_error("gpw::Dos::compute: UKS multi-k missing eps_k_beta payload");
-    if (method.n_alpha() < 1 || method.n_beta() < 1)
+    if (uks && (method.n_alpha() < 1 || method.n_beta() < 1))
         throw std::invalid_argument("gpw::Dos::compute: UKS requires n_alpha, n_beta >= 1");
+    if (n_bands_ && *n_bands_ < occupied_bands(method))
+        throw std::invalid_argument("gpw::Dos::compute: n_bands must cover all occupied orbitals");
 
-    auto evals_b = cap_bands(scf.eps_k_beta, n_use);
-    if (n_use < method.n_alpha() || n_use < method.n_beta())
-        throw std::invalid_argument("gpw::Dos::compute: n_bands must cover max(n_alpha, n_beta)");
-
+    out.k_weights = scf.k_weights;
     electronic::BandEdges edges;
-    edges.scan(evals, method.n_alpha());
-    edges.scan(evals_b, method.n_beta(), 1);
-    publish(edges, out);
-
-    std::vector<double> flat_a;
-    std::vector<double> flat_b;
-    std::vector<double> flat_w;
-    std::vector<double> flat_all;
-    std::vector<double> flat_w_all;
-    flatten_spectrum(evals, scf.k_weights, n_use, flat_a, flat_w);
-    flatten_spectrum(evals_b, scf.k_weights, n_use, flat_b, flat_w);
-    flat_all.reserve(flat_a.size() + flat_b.size());
-    flat_w_all.reserve(flat_a.size() + flat_b.size());
-    for (std::size_t i = 0; i < flat_a.size(); ++i)
+    double low = std::numeric_limits<double>::infinity();
+    double high = -low;
+    for (int s = 0; s < out.nspin; ++s)
     {
-        flat_all.push_back(flat_a[i]);
-        flat_w_all.push_back(flat_w[i]);
-        flat_all.push_back(flat_b[i]);
-        flat_w_all.push_back(flat_w[i]);
+        auto& levels = out.eigenvalues_ha.emplace_back(s == 0 ? scf.eps_k : scf.eps_k_beta);
+        for (auto& row : levels)
+        {
+            if (row.empty())
+                throw std::runtime_error("gpw::Dos::compute: empty band spectrum");
+            if (n_bands_ && std::cmp_greater(row.size(), *n_bands_))
+                row.resize(*n_bands_);
+            out.n_bands = std::max(out.n_bands, static_cast<int>(row.size()));
+            low = std::min(low, row.front());
+            high = std::max(high, row.back());
+        }
+        edges.scan(levels, uks ? (s == 0 ? method.n_alpha() : method.n_beta()) : method.n_occ(), s);
+    }
+    publish(edges, out);
+    if (shell_projection_)
+    {
+        if (!scf.converged)
+            throw std::runtime_error("gpw::Dos: shell projection requires a converged SCF");
+        project_shells(method, scf, out);
     }
 
-    const auto [emin, emax] = window_ha_.value_or(std::array{*std::ranges::min_element(flat_all) - 4.0 * sigma_ha_,
-                                                             *std::ranges::max_element(flat_all) + 4.0 * sigma_ha_});
-
-    electronic::gaussian_dos(flat_a, flat_w, emin, emax, n_bins_, sigma_ha_, out.energy_ha, out.dos_alpha,
-                             /*spin_degeneracy=*/1.0);
-    std::vector<double> e_beta;
-    electronic::gaussian_dos(flat_b, flat_w, emin, emax, n_bins_, sigma_ha_, e_beta, out.dos_beta,
-                             /*spin_degeneracy=*/1.0);
-    electronic::gaussian_dos(flat_all, flat_w_all, emin, emax, n_bins_, sigma_ha_, out.energy_ha, out.dos,
-                             /*spin_degeneracy=*/1.0);
-
+    const auto [emin, emax] = window_ha_.value_or(std::array{low - 4 * sigma_ha_, high + 4 * sigma_ha_});
+    broaden_spectrum(out, emin, emax, n_bins_, sigma_ha_);
     const double e_cut = use_smear ? out.e_fermi_ha : out.e_vbm_ha;
     out.n_elec_to_vbm = electronic::integrate_dos_to(out.energy_ha, out.dos, e_cut);
     if (mesh)

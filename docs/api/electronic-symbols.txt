@@ -4,6 +4,8 @@
 ::: ATV::cpu::gpw::BerryPolarization
 ::: ATV::cpu::gpw::BerryPolarizationResult
 ::: ATV::cpu::gpw::Dos
+::: ATV::cpu::gpw::Dos::set_shell_projection
+::: ATV::cpu::gpw::Dos::shell_projection
 ::: ATV::cpu::gpw::DosResult
 ::: ATV::cpu::gpw::G0W0Exchange
 ::: ATV::cpu::gpw::G0W0Result

@@ -11,6 +11,9 @@ echo "deb [signed-by=/etc/apt/keyrings/llvm.asc] https://apt.llvm.org/${codename
     >/etc/apt/sources.list.d/llvm.list
 apt-get update
 apt-get install -y --no-install-recommends "clang-${CLANG_VERSION}" "lld-${CLANG_VERSION}" "libomp-${CLANG_VERSION}-dev"
+# clang and clang-tidy take the headers of the newest GCC, and Open MPI brings a gfortran newer than g++, without a C++ library.
+newest=$(find /usr/lib/gcc/*-linux-gnu -mindepth 1 -maxdepth 1 -name '[0-9]*' -printf '%f\n' | sort -n | tail -n 1)
+apt-get install -y --no-install-recommends "libstdc++-${newest}-dev"
 for tool in clang clang++ lld ld.lld; do
     update-alternatives --install "/usr/bin/${tool}" "${tool}" "/usr/bin/${tool}-${CLANG_VERSION}" 50
 done

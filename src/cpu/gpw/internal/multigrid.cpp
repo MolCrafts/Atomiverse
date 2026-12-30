@@ -495,7 +495,7 @@ struct ProductBatch
     std::array<double, 3> rb{};
     std::array<int, 3> t{};
     int level = 0;
-    std::vector<std::pair<int, int>> pairs; ///< Sorted primitives (ua, ub).
+    std::vector<ProductPair> pairs; ///< Sorted primitives (ua, ub).
 
     /// Geometry order, so that products with equal geometry are neighbors.
     bool operator<(const ProductBatch& o) const
@@ -548,7 +548,7 @@ void pair_groups(const std::vector<PrimRef>& prims, const PrimitiveGroup& a, con
             for (int ub : b.prims)
             {
                 if (prims[ua].maxc * prims[ub].maxc * batch.k >= eps)
-                    batch.pairs.emplace_back(ua, ub);
+                    batch.pairs.push_back({ua, ub});
             }
         }
         if (!batch.pairs.empty())
@@ -556,46 +556,37 @@ void pair_groups(const std::vector<PrimRef>& prims, const PrimitiveGroup& a, con
     }
 }
 
-/// Write the products of a batch behind those of the level, as one task.
-/// @param cell Index of the image in the cells of the set.
-CollintTask expand_batch(const std::vector<PrimRef>& prims, const ProductBatch& batch, int cell, bool wrapped,
-                         std::vector<GridProduct>& products)
+/// Keep the geometry once per shell, with just two primitive indices per
+/// monomial. The grid kernels consume one expanded shell at a time, so the
+/// working set for its coordinates is independent of the number of images.
+CollintTask append_batch(const std::vector<PrimRef>& prims, const ProductBatch& batch, int cell, bool wrapped,
+                         std::vector<ProductPair>& products)
 {
     CollintTask task;
+    auto& prod = task.geometry;
+    prod.periodic = wrapped;
+    prod.p = batch.p;
+    prod.k = batch.k;
+    prod.level = batch.level;
+    prod.tcell = cell;
+    std::ranges::copy(batch.pc, prod.pc);
+    std::ranges::copy(batch.ra, prod.ra);
+    std::ranges::copy(batch.rb, prod.rb);
+    std::ranges::copy(batch.t, prod.t);
     task.beg = static_cast<int>(products.size());
-    for (const auto& [ua, ub] : batch.pairs)
+    for (const auto& pair : batch.pairs)
     {
-        const PrimRef& A = prims[ua];
-        const PrimRef& B = prims[ub];
-        GridProduct& prod = products.emplace_back();
-        prod.periodic = wrapped;
-        prod.p = batch.p;
-        prod.k = batch.k;
-        prod.ua = ua;
-        prod.ub = ub;
-        prod.level = batch.level;
-        prod.tcell = cell;
-        for (int d = 0; d < 3; ++d)
-        {
-            prod.pc[d] = batch.pc[d];
-            prod.ra[d] = batch.ra[d];
-            prod.rb[d] = batch.rb[d];
-            prod.la[d] = A.l[d];
-            prod.lb[d] = B.l[d];
-            prod.t[d] = batch.t[d];
-        }
-        task.lpx = std::max(task.lpx, A.l[0] + B.l[0]);
-        task.lpy = std::max(task.lpy, A.l[1] + B.l[1]);
-        task.lpz = std::max(task.lpz, A.l[2] + B.l[2]);
-        task.Ltot = std::max(task.Ltot, A.l[0] + A.l[1] + A.l[2] + B.l[0] + B.l[1] + B.l[2]);
-        task.geom_mag = std::max(task.geom_mag, A.maxc * B.maxc * std::abs(batch.k));
+        products.push_back(pair);
+        task.geom_mag = std::max(task.geom_mag, prims[pair.ua].maxc * prims[pair.ub].maxc * std::abs(batch.k));
     }
     task.end = static_cast<int>(products.size());
     return task;
 }
 
-// Integrals of one group, shared across the levels visited by this worker.
-thread_local std::vector<double> group_integrals;
+// Collocation and integration visit one shell at a time. Reuse its
+// expanded geometry and density weights or integrals across levels.
+thread_local std::vector<GridProduct> group_products;
+thread_local std::vector<double> group_values;
 
 /// Window that all angular products of a batch share.
 double shared_radius(const std::vector<PrimRef>& prims, const ProductBatch& batch, const GridProduct& product,
@@ -612,6 +603,20 @@ double shared_radius(const std::vector<PrimRef>& prims, const ProductBatch& batc
 }
 
 } // namespace
+
+void CollintTask::expand(std::span<const ProductPair> pairs, std::span<const PrimRef> prims,
+                         std::vector<GridProduct>& group) const
+{
+    group.assign(static_cast<std::size_t>(end - beg), geometry);
+    for (int i = beg; i < end; ++i)
+    {
+        auto& prod = group[i - beg];
+        prod.ua = pairs[i].ua;
+        prod.ub = pairs[i].ub;
+        std::ranges::copy(prims[prod.ua].l, prod.la);
+        std::ranges::copy(prims[prod.ub].l, prod.lb);
+    }
+}
 
 ProductSet build_products(const MultiGrid& mg, const std::vector<GridBasisFunction>& basis, const double L[3],
                           double rel_cutoff, double eps, bool periodic, bool screen_orbitals, bool mt_wrap_products)
@@ -675,10 +680,10 @@ ProductSet build_products(const MultiGrid& mg, const std::vector<GridBasisFuncti
         for (const ProductBatch& batch : batches)
         {
             const int cell = cell_of.at(batch.t);
-            CollintTask task = expand_batch(ps.prims, batch, cell, periodic || mt_wrap_products, products);
+            CollintTask task = append_batch(ps.prims, batch, cell, periodic || mt_wrap_products, products);
             if (screen_orbitals)
             {
-                task.radius = shared_radius(ps.prims, batch, products[task.beg], eps);
+                task.radius = shared_radius(ps.prims, batch, task.geometry, eps);
                 max_radius = std::max(max_radius, task.radius);
                 max_group = std::max(max_group, task.end - task.beg);
             }
@@ -704,7 +709,8 @@ ProductSet build_products(const MultiGrid& mg, const std::vector<GridBasisFuncti
             {
                 preparation.run(omp_get_thread_num(), [&] {
                     internal::prepare_collint(mg.levels[level], max_radius);
-                    group_integrals.reserve(static_cast<std::size_t>(max_group));
+                    group_products.reserve(static_cast<std::size_t>(max_group));
+                    group_values.reserve(static_cast<std::size_t>(max_group));
                 });
             }
             preparation.rethrow();
@@ -763,11 +769,11 @@ struct FlatChunkPool
 };
 
 /// Density weight w = K · Σ P[μ,ν] coeff_μ coeff_ν for one product shape.
-inline double product_density_weight(const GridProduct& prod, const std::vector<PrimRef>& prims,
+inline double product_density_weight(int ua, int ub, double prefactor, const std::vector<PrimRef>& prims,
                                      const std::vector<PrimContrib>& contribs, int nb, const std::vector<double>& P)
 {
-    const PrimRef& A = prims[static_cast<std::size_t>(prod.ua)];
-    const PrimRef& B = prims[static_cast<std::size_t>(prod.ub)];
+    const PrimRef& A = prims[ua];
+    const PrimRef& B = prims[ub];
     double s = 0.0;
     for (int i = 0; i < A.cn; ++i)
     {
@@ -781,59 +787,49 @@ inline double product_density_weight(const GridProduct& prod, const std::vector<
         }
         s += ca.coeff * rs;
     }
-    return s * prod.k;
+    return s * prefactor;
 }
 
-/// Collocate one shell task, index-filtering monoms whose live weight is below
-/// `eps_drop` (no GridProduct copy) so Ltot/radius track live density weight
-/// only. `keep_i`/`keep_w` are caller-owned per-thread scratch, grown once per
-/// thread. A task that loses nothing takes the contiguous path; the indexed
-/// entry point is only paid when the filter actually dropped a monom.
-inline void collocate_task_live(const UniformGrid& grid, const std::vector<GridProduct>& prods,
-                                const std::vector<double>& wts, const CollintTask& task, double eps_drop,
-                                double eps_win, std::vector<int>& keep_i, std::vector<double>& keep_w, double* loc)
+/// Form the weights in the same local order as the expanded shell. Keep
+/// only live monomials for an adaptive window, preserving their sum order.
+template <class Weight>
+void collocate_task_live(const UniformGrid& grid, const std::vector<ProductPair>& pairs,
+                         const std::vector<PrimRef>& prims, const CollintTask& task, double eps_drop, double eps_win,
+                         std::vector<GridProduct>& group, std::vector<double>& weights, std::vector<int>& live,
+                         double* loc, Weight weight)
 {
-    const int n = task.end - task.beg;
-    if (n <= 0)
+    if (task.end <= task.beg || task.radius == 0)
         return;
-    if (task.radius >= 0)
+    task.expand(pairs, prims, group);
+    weights.clear();
+    live.clear();
+    double mag = task.radius >= 0 ? task.geom_mag : 0.0;
+    for (int i = 0; i < task.end - task.beg; ++i)
     {
-        internal::collint_collocate_group(grid, prods.data() + task.beg, wts.data() + task.beg, n, task.geom_mag,
-                                          eps_win, loc, task.radius);
-        return;
+        const double value = weight(group[i]);
+        if (task.radius < 0)
+        {
+            if (std::abs(value) < eps_drop)
+                continue;
+            mag = std::max(mag, std::abs(value));
+            live.push_back(i);
+        }
+        weights.push_back(value);
     }
-    // A failed allocation can leave only one of the two buffers grown.
-    if (static_cast<int>(keep_i.size()) < n)
-        keep_i.resize(static_cast<std::size_t>(n));
-    if (static_cast<int>(keep_w.size()) < n)
-        keep_w.resize(static_cast<std::size_t>(n));
-    int nk = 0;
-    double mag = 0.0;
-    for (int i = task.beg; i < task.end; ++i)
+    const int count = static_cast<int>(weights.size());
+    if (weights.size() == group.size())
     {
-        const double ww = wts[static_cast<std::size_t>(i)];
-        const double aw = std::abs(ww);
-        if (aw < eps_drop)
-            continue;
-        keep_i[static_cast<std::size_t>(nk)] = i;
-        keep_w[static_cast<std::size_t>(nk)] = ww;
-        mag = std::max(mag, aw);
-        ++nk;
+        internal::collint_collocate_group(grid, group.data(), weights.data(), count, mag, eps_win, loc, task.radius);
     }
-    if (nk <= 0)
-        return;
-    // A zero/NaN mag yields radius 0 and the collint entry points return
-    // without writing, so no extra guard is needed here.
-    if (nk == n)
+    else if (count > 0)
     {
-        internal::collint_collocate_group(grid, prods.data() + task.beg, wts.data() + task.beg, n, mag, eps_win, loc);
-        return;
+        internal::collint_collocate_group_idx(grid, group.data(), live.data(), weights.data(), count, mag, eps_win,
+                                              loc);
     }
-    internal::collint_collocate_group_idx(grid, prods.data(), keep_i.data(), keep_w.data(), nk, mag, eps_win, loc);
 }
 } // namespace
 
-std::vector<double> collocate_products(const UniformGrid& grid, const std::vector<GridProduct>& prods,
+std::vector<double> collocate_products(const UniformGrid& grid, const std::vector<ProductPair>& prods,
                                        const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
                                        const std::vector<PrimContrib>& contribs, int nb, const std::vector<double>& P,
                                        double eps, std::vector<double> rho)
@@ -845,19 +841,7 @@ std::vector<double> collocate_products(const UniformGrid& grid, const std::vecto
     const double eps_win = eps * kProductWindowEps;
     const auto npts = static_cast<std::size_t>(grid.npts());
     rho.resize(npts);
-    const long np = static_cast<long>(prods.size());
     const long nt = static_cast<long>(tasks.size());
-    // Shell task list (built once in build_products): density weights →
-    // task-parallel collocation on contiguous monomial ranges, reduced over private grids.
-    static thread_local std::vector<double> weights;
-    auto& wts = weights;
-    wts.resize(static_cast<std::size_t>(np));
-#pragma omp parallel for schedule(dynamic, 64)
-    for (long ip = 0; ip < np; ++ip)
-    {
-        const GridProduct& prod = prods[static_cast<std::size_t>(ip)];
-        wts[static_cast<std::size_t>(ip)] = product_density_weight(prod, prims, contribs, nb, P);
-    }
     // One accumulator per *chunk* of the task list, folded in ascending chunk
     // order: both the grouping and the order of summands at a grid point are
     // then a function of `nt` alone, so the result is bitwise identical at any
@@ -876,14 +860,17 @@ std::vector<double> collocate_products(const UniformGrid& grid, const std::vecto
     {
         failure.run(c, [&] {
             double* loc = g_rho_scatter.chunk(c);
-            static thread_local std::vector<int> keep_i;
-            static thread_local std::vector<double> keep_w;
+            auto& group = group_products;
+            auto& weights = group_values;
+            static thread_local std::vector<int> live;
             const long glo = range.begin(c);
             const long ghi = range.end(c);
             for (long g = glo; g < ghi; ++g)
             {
-                collocate_task_live(grid, prods, wts, tasks[static_cast<std::size_t>(g)], eps_drop, eps_win, keep_i,
-                                    keep_w, loc);
+                collocate_task_live(grid, prods, prims, tasks[g], eps_drop, eps_win, group, weights, live, loc,
+                                    [&](const GridProduct& prod) {
+                                        return product_density_weight(prod.ua, prod.ub, prod.k, prims, contribs, nb, P);
+                                    });
             }
         });
     }
@@ -934,7 +921,7 @@ inline double integrate_window_mag(const UniformGrid& grid, const std::vector<do
 
 } // namespace
 
-std::vector<double> integrate_products(const UniformGrid& grid, const std::vector<GridProduct>& prods,
+std::vector<double> integrate_products(const UniformGrid& grid, const std::vector<ProductPair>& prods,
                                        const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
                                        const std::vector<PrimContrib>& contribs, int nb,
                                        const std::vector<double>& V_level, double eps, std::vector<double> V)
@@ -963,7 +950,8 @@ std::vector<double> integrate_products(const UniformGrid& grid, const std::vecto
     {
         failure.run(c, [&] {
             double* Vloc = g_ks_scatter.chunk(c);
-            auto& gacc = group_integrals;
+            auto& group = group_products;
+            auto& gacc = group_values;
             const long glo = range.begin(c);
             const long ghi = range.end(c);
             for (long g = glo; g < ghi; ++g)
@@ -972,19 +960,19 @@ std::vector<double> integrate_products(const UniformGrid& grid, const std::vecto
                 const int n = task.end - task.beg;
                 if (n <= 0)
                     continue;
-                const double mag =
-                    integrate_window_mag(grid, V_level, prods[static_cast<std::size_t>(task.beg)], task.geom_mag);
+                const double mag = integrate_window_mag(grid, V_level, task.geometry, task.geom_mag);
                 if (task.radius < 0 && mag < eps_drop)
                     continue;
                 gacc.resize(static_cast<std::size_t>(n));
-                internal::collint_integrate_group(grid, prods.data() + task.beg, n, mag, eps_win, V_level.data(),
-                                                  gacc.data(), task.radius);
+                task.expand(prods, prims, group);
+                internal::collint_integrate_group(grid, group.data(), n, mag, eps_win, V_level.data(), gacc.data(),
+                                                  task.radius);
                 for (int gi = 0; gi < n; ++gi)
                 {
                     const double ig = gacc[static_cast<std::size_t>(gi)];
                     if (std::abs(ig) < eps_drop)
                         continue;
-                    const GridProduct& prod = prods[task.beg + gi];
+                    const GridProduct& prod = group[gi];
                     const PrimRef& A = prims[static_cast<std::size_t>(prod.ua)];
                     const PrimRef& B = prims[static_cast<std::size_t>(prod.ub)];
                     const double sw = prod.k * w * ig;
@@ -1015,7 +1003,7 @@ std::vector<double> integrate_products(const UniformGrid& grid, const std::vecto
     return V;
 }
 
-std::vector<double> collocate_products_cells(const UniformGrid& grid, const std::vector<GridProduct>& prods,
+std::vector<double> collocate_products_cells(const UniformGrid& grid, const std::vector<ProductPair>& prods,
                                              const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
                                              const std::vector<PrimContrib>& contribs, int nb,
                                              const std::vector<std::vector<double>>& D, double eps)
@@ -1026,27 +1014,7 @@ std::vector<double> collocate_products_cells(const UniformGrid& grid, const std:
     // w = K · Σ D[tcell][μ,ν]·coeff. Shell-task collint (shared pol).
     const auto npts = static_cast<std::size_t>(grid.npts());
     std::vector<double> rho(npts, 0.0);
-    const long np = static_cast<long>(prods.size());
     const long nt = static_cast<long>(tasks.size());
-    std::vector<double> wts(static_cast<std::size_t>(np), 0.0);
-#pragma omp parallel for schedule(dynamic, 64)
-    for (long g = 0; g < nt; ++g)
-    {
-        const auto& task = tasks[g];
-        if (task.transposed)
-            continue;
-        for (int ip = task.beg; ip < task.end; ++ip)
-        {
-            const auto& prod = prods[ip];
-            wts[ip] = product_density_weight(prod, prims, contribs, nb, D[prod.tcell]);
-            if (task.transpose_cell >= 0)
-            {
-                auto swapped = prod;
-                std::swap(swapped.ua, swapped.ub);
-                wts[ip] += product_density_weight(swapped, prims, contribs, nb, D[task.transpose_cell]);
-            }
-        }
-    }
     // Tasks are sorted by exponent. Stripe them across the fixed accumulators
     // so the diffuse products with large grid spheres do not all land in the
     // first chunks. Assignment and fold order remain independent of team size.
@@ -1061,15 +1029,24 @@ std::vector<double> collocate_products_cells(const UniformGrid& grid, const std:
     for (long c = 0; c < nc; ++c)
     {
         double* loc = g_rho_scatter.chunk(c);
-        std::vector<int> keep_i;
-        std::vector<double> keep_w;
+        std::vector<GridProduct> group;
+        std::vector<double> weights;
+        std::vector<int> live;
         for (long g = c; g < nt; g += nc)
         {
-            if (!tasks[g].transposed)
-            {
-                collocate_task_live(grid, prods, wts, tasks[static_cast<std::size_t>(g)], eps_drop, eps_win, keep_i,
-                                    keep_w, loc);
-            }
+            const auto& task = tasks[g];
+            if (task.transposed)
+                continue;
+            collocate_task_live(
+                grid, prods, prims, task, eps_drop, eps_win, group, weights, live, loc, [&](const GridProduct& prod) {
+                    double value = product_density_weight(prod.ua, prod.ub, prod.k, prims, contribs, nb, D[prod.tcell]);
+                    if (task.transpose_cell >= 0)
+                    {
+                        value += product_density_weight(prod.ub, prod.ua, prod.k, prims, contribs, nb,
+                                                        D[task.transpose_cell]);
+                    }
+                    return value;
+                });
         }
     }
 #pragma omp parallel for schedule(static)
@@ -1083,62 +1060,63 @@ std::vector<double> collocate_products_cells(const UniformGrid& grid, const std:
     return rho;
 }
 
-std::vector<std::vector<double>> integrate_products_cells(
-    const UniformGrid& grid, const std::vector<GridProduct>& prods, const std::vector<CollintTask>& tasks,
-    const std::vector<PrimRef>& prims, const std::vector<PrimContrib>& contribs, int nb,
-    const std::vector<double>& V_level, std::size_t ncells, double eps)
+namespace
+{
+void accumulate_image_potential(const UniformGrid& grid, const std::vector<ProductPair>& prods,
+                                const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
+                                const std::vector<PrimContrib>& contribs, int nb, const std::vector<double>& V_level,
+                                double eps, std::vector<std::vector<double>>& V)
 {
     const double eps_drop = eps * kProductMassMargin;
     const double eps_win = eps * kProductWindowEps;
-    // KS scatter per image cell; shell-task monom integrate.
-    const std::size_t nn = static_cast<std::size_t>(nb) * nb;
-    const std::size_t nnall = nn * ncells;
-    std::vector<std::vector<double>> V(ncells, std::vector<double>(nn, 0.0));
     const double w = grid.weight();
     const long nt = static_cast<long>(tasks.size());
-    // Stripe diffuse products as in collocate_products_cells and fold the
-    // nb²·ncells accumulators in ascending chunk order.
-    const device::ChunkedRange range(nt, scatter_chunks(nnall * sizeof(double)));
-    const long nc = range.chunks();
-    // Concurrent solvers own separate pools. Capture the calling thread's
-    // pool by reference so the entire OpenMP team shares that allocation.
-    static thread_local FlatChunkPool pool;
-    auto& g_ks_cell_scatter = pool;
-    g_ks_cell_scatter.prepare_zeroed(nc, nnall);
-    // Shell integrals own disjoint product ranges. Let the full team gather
-    // them before the memory-limited image scatter, keeping its summation order.
+    // Each shell task owns a disjoint range of integrals.
     std::vector<double> integrals(prods.size());
-#pragma omp parallel for schedule(dynamic, 8)
-    for (long g = 0; g < nt; ++g)
+#pragma omp parallel
     {
-        const CollintTask& task = tasks[static_cast<std::size_t>(g)];
-        if (task.end <= task.beg || task.transposed)
-            continue;
-        const double mag =
-            integrate_window_mag(grid, V_level, prods[static_cast<std::size_t>(task.beg)], task.geom_mag);
-        if (task.radius < 0 && mag < eps_drop)
-            continue;
-        internal::collint_integrate_group(grid, prods.data() + task.beg, task.end - task.beg, mag, eps_win,
-                                          V_level.data(), integrals.data() + task.beg, task.radius);
-    }
-#pragma omp parallel for schedule(dynamic, 1)
-    for (long c = 0; c < nc; ++c)
-    {
-        double* Vloc = g_ks_cell_scatter.chunk(c);
-        for (long g = c; g < nt; g += nc)
+        std::vector<GridProduct> group;
+#pragma omp for schedule(dynamic, 8)
+        for (long g = 0; g < nt; ++g)
         {
             const CollintTask& task = tasks[static_cast<std::size_t>(g)];
-            const int n = task.end - task.beg;
-            if (n <= 0 || task.transposed)
+            if (task.end <= task.beg || task.transposed)
                 continue;
+            const double mag = integrate_window_mag(grid, V_level, task.geometry, task.geom_mag);
+            if (task.radius < 0 && mag < eps_drop)
+                continue;
+            task.expand(prods, prims, group);
+            internal::collint_integrate_group(grid, group.data(), task.end - task.beg, mag, eps_win, V_level.data(),
+                                              integrals.data() + task.beg, task.radius);
+        }
+    }
+    // Each batch has a single image t. For screened pairs build_products
+    // visits only the lesser of t and -t, so that writer also owns the
+    // transpose. Unscreened tasks update only their own image. Preserve task
+    // order per image and accumulate levels directly into V: O(tasks) indices
+    // replace O(chunks * images * nb²) private matrices and their reduction.
+    std::vector<std::vector<const CollintTask*>> by_image(V.size());
+    for (const auto& task : tasks)
+    {
+        if (!task.transposed && task.beg < task.end)
+            by_image[task.geometry.tcell].push_back(&task);
+    }
+#pragma omp parallel for schedule(dynamic, 1)
+    for (std::size_t c = 0; c < by_image.size(); ++c)
+    {
+        double* Vcell = V[c].data();
+        for (const auto* entry : by_image[c])
+        {
+            const auto& task = *entry;
+            double* reverse = task.transpose_cell < 0 ? nullptr : V[task.transpose_cell].data();
+            const int n = task.end - task.beg;
             const double* gacc = integrals.data() + task.beg;
             for (int gi = 0; gi < n; ++gi)
             {
-                const GridProduct& prod = prods[task.beg + gi];
+                const auto& prod = prods[task.beg + gi];
                 const PrimRef& A = prims[static_cast<std::size_t>(prod.ua)];
                 const PrimRef& B = prims[static_cast<std::size_t>(prod.ub)];
-                const double sw = prod.k * w * gacc[static_cast<std::size_t>(gi)];
-                double* Vcell = Vloc + static_cast<std::size_t>(prod.tcell) * nn;
+                const double sw = task.geometry.k * w * gacc[static_cast<std::size_t>(gi)];
                 for (int i = 0; i < A.cn; ++i)
                 {
                     const PrimContrib& ca = contribs[A.cbeg + i];
@@ -1149,21 +1127,23 @@ std::vector<std::vector<double>> integrate_products_cells(
                         const PrimContrib& cb = contribs[B.cbeg + j];
                         const double value = cas * cb.coeff;
                         Vcell[row + static_cast<std::size_t>(cb.mu)] += value;
-                        if (task.transpose_cell >= 0)
-                            Vloc[task.transpose_cell * nn + static_cast<std::size_t>(cb.mu) * nb + ca.mu] += value;
+                        if (reverse != nullptr)
+                            reverse[static_cast<std::size_t>(cb.mu) * nb + ca.mu] += value;
                     }
                 }
             }
         }
     }
-#pragma omp parallel for schedule(static)
-    for (long kk = 0; kk < static_cast<long>(nnall); ++kk)
-    {
-        double s = 0.0;
-        for (long c = 0; c < nc; ++c)
-            s += g_ks_cell_scatter.chunk(c)[static_cast<std::size_t>(kk)];
-        V[static_cast<std::size_t>(kk) / nn][static_cast<std::size_t>(kk) % nn] = s;
-    }
+}
+} // namespace
+
+std::vector<std::vector<double>> integrate_products_cells(
+    const UniformGrid& grid, const std::vector<ProductPair>& prods, const std::vector<CollintTask>& tasks,
+    const std::vector<PrimRef>& prims, const std::vector<PrimContrib>& contribs, int nb,
+    const std::vector<double>& V_level, std::size_t ncells, double eps)
+{
+    std::vector<std::vector<double>> V(ncells, std::vector<double>(static_cast<std::size_t>(nb) * nb));
+    accumulate_image_potential(grid, prods, tasks, prims, contribs, nb, V_level, eps, V);
     return V;
 }
 
@@ -1261,13 +1241,8 @@ std::vector<std::vector<double>> multigrid_integrate_veff_cells(const MultiGrid&
             V_l = restrict_fft(mg.levels[0], mg.levels[l], veff,
                                /*spectral*/ true);
         }
-        const auto Vt_l = integrate_products_cells(mg.levels[l], products.by_level[l], products.tasks_by_level[l],
-                                                   products.prims, products.contribs, nb, V_l, n_tcells, eps);
-        for (std::size_t c = 0; c < n_tcells; ++c)
-        {
-            for (std::size_t e = 0; e < Vt[c].size(); ++e)
-                Vt[c][e] += Vt_l[c][e];
-        }
+        accumulate_image_potential(mg.levels[l], products.by_level[l], products.tasks_by_level[l], products.prims,
+                                   products.contribs, nb, V_l, eps, Vt);
     }
     return Vt;
 }
@@ -1346,18 +1321,19 @@ std::vector<std::array<double, 3>> product_center_gradient(const MultiGrid& mg, 
 #pragma omp parallel for schedule(dynamic, 1)
         for (long chunk = 0; chunk < range.chunks(); ++chunk)
         {
+            std::vector<GridProduct> prods;
             std::vector<GridProduct> derivatives;
             std::vector<double> integrals;
             auto& accum = partial[static_cast<std::size_t>(chunk)];
             for (long task_index = range.begin(chunk); task_index < range.end(chunk); ++task_index)
             {
                 const auto& task = tasks[static_cast<std::size_t>(task_index)];
-                const std::span prods(products.by_level[level].data() + task.beg, task.end - task.beg);
+                task.expand(products.by_level[level], products.prims, prods);
                 double magnitude = 0;
                 for (const GridProduct& prod : prods)
                 {
-                    const double weight =
-                        std::abs(product_density_weight(prod, products.prims, products.contribs, nb, density(prod)));
+                    const double weight = std::abs(product_density_weight(prod.ua, prod.ub, prod.k, products.prims,
+                                                                          products.contribs, nb, density(prod)));
                     magnitude =
                         std::max(magnitude, weight * vmax *
                                                 std::max({1.0, 2 * products.prims[prod.ua].alpha,

@@ -984,7 +984,8 @@ def _ip_adc2_density(frame):
 def _gmp2(frame):
     mf = atv.scf.GHF("STO-3G", 3, max_iter=2500, spin_rotation=2 * np.pi / 3)
     mf.set_damping(0.0)
-    mf.set_diis(8, start=0)
+    # A longer history follows rounding near the solution: some orientations then stall or end in a higher state.
+    mf.set_diis(4, start=0)
     mf.set_convergence(1e-12, residual=1e-10)
     result = atv.scf.MP2(mf).calc_energy(frame)
     z = mf.spin_density_block("alpha", "alpha") - mf.spin_density_block("beta", "beta")
@@ -2627,6 +2628,22 @@ def _sdk_mixture():
     return replace(system, types=np.arange(len(system.numbers)) % 3)
 
 
+def _gpw_pdos(frame):
+    """First moment of the occupied hydrogen s spectrum, in eV per cell."""
+    method = _gpw()
+    method.set_k_points(atv.gpw.KPointList([(0, 0, 0)], weights=[1]))
+    method.build(frame)
+    dos = atv.gpw.Dos()
+    dos.set_k_points(None)
+    dos.set_shell_projection(True)
+    dos.set_n_bands(method.n_occ)
+    result = dos.compute(method, frame)
+    assert result.shell_channels == [[1, 0]]
+    np.testing.assert_allclose(result.shell_weights, 1, atol=1e-10, rtol=0)
+    assert np.all(abs(np.array(result.shell_dos[0][0]) - result.dos) <= 1e-10 * np.maximum(1, result.dos))
+    return 2 * HARTREE * float(np.dot(result.eigenvalues_ha[0][0], np.array(result.shell_weights[0][0])[:, 0]))
+
+
 def _gpw_g0w0(frame):
     method = _gpw()
     method.set_k_points(atv.gpw.KPointList([(0, 0, 0), (0, 1 / 3, 0), (0, -1 / 3, 0)], [1, 1, 1]))
@@ -3444,6 +3461,7 @@ METHODS = [
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
     Method("gpw-xdm", hydrogen_cell, energy_only(_gpw_xdm), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-custom-kind", hydrogen_cell, evaluator(_gpw_custom_kind), frozenset({FORCE, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
+    Method("pdos", hydrogen_cell, energy_only(_gpw_pdos), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("mlwf", hydrogen_cell, _gpw_mlwf, frozenset({CENTER_SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-g0w0", hydrogen_cell, energy_only(_gpw_g0w0), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-scs-mp2", lambda: _hydrogen_cluster(4), energy_only(_gpw_scs_mp2), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),

@@ -310,8 +310,8 @@ TEST_F(DihedralQuadratic, LaunchPreservesForceSignAndMomentsAcrossSineFloor)
         torsion.build({ctx, atoms});
         torsion.launch({ctx, atoms, 0, 0, true, true});
         torsion.destroy({ctx, atoms});
-        const auto check = [](double value, double expected) {
-            EXPECT_NEAR(value, copies * expected, 1e-8 * std::abs(copies * expected));
+        const auto check = [](double value, double expected, double relative = 1e-8) {
+            EXPECT_NEAR(value, copies * expected, relative * std::abs(copies * expected));
         };
         check(atoms.meta.get(kEnergyDihedral), pin.energy);
         check(atoms.span(kAtom_fz)[0], pin.first_z);
@@ -319,7 +319,8 @@ TEST_F(DihedralQuadratic, LaunchPreservesForceSignAndMomentsAcrossSineFloor)
         check(atoms.span(kAtom_fz)[3], pin.last_z);
         check(atoms.meta.get(kStress)[0], pin.xx);
         check(atoms.meta.get(kStress)[2], pin.zz);
-        check(atoms.meta.get(kStress)[4], pin.xz);
+        // What is left of terms 1e11 times larger: whether the compiler fuses multiply and add decides its sixth digit.
+        check(atoms.meta.get(kStress)[4], pin.xz, 1e-5);
     }
 }
 } // namespace

@@ -909,7 +909,13 @@ void bind_gpw(nb::module_& m)
         .def_ro("scf_converged", &DosResult::scf_converged)
         .def_ro("scf_energy_ha", &DosResult::scf_energy_ha)
         .def_ro("n_kpts", &DosResult::n_kpts)
-        .def_ro("n_bands", &DosResult::n_bands);
+        .def_ro("n_bands", &DosResult::n_bands, "Largest retained band count on the mesh.")
+        .def_ro("eigenvalues_ha", &DosResult::eigenvalues_ha, "Retained levels [Ha] by spin, k point and band.")
+        .def_ro("k_weights", &DosResult::k_weights, "Normalized SCF mesh weights.")
+        .def_ro("shell_channels", &DosResult::shell_channels, "Pairs of atomic number and angular momentum.")
+        .def_ro("shell_weights", &DosResult::shell_weights, "Unweighted populations by spin, k, band and channel.")
+        .def_ro("shell_dos", &DosResult::shell_dos,
+                "States per Ha per cell by spin, channel and bin, including spin degeneracy.");
     nb::class_<Bands>(m, "GpwBands", "Frozen bands on a fractional k path.")
         .def(nb::init<>())
         .def("set_n_bands", &Bands::set_n_bands, nb::arg("count"), "Lowest bands reported at each point (default 12).")
@@ -933,6 +939,9 @@ void bind_gpw(nb::module_& m)
         .def("set_n_bands", &Dos::set_n_bands, nb::arg("count").none(),
              "Lowest bands per k point; None (default) takes the full spectrum.")
         .def_prop_ro("n_bands", &Dos::n_bands)
+        .def("set_shell_projection", &Dos::set_shell_projection, nb::arg("enabled"),
+             "Resolve converged DOS by element and angular momentum with Löwdin weights (default off).")
+        .def_prop_ro("shell_projection", &Dos::shell_projection)
         .def("set_broadening", &Dos::set_broadening, nb::arg("sigma_ha"), "Gaussian width [Ha] (default 0.025).")
         .def_prop_ro("sigma_ha", &Dos::sigma_ha)
         .def("set_energy_axis", &Dos::set_energy_axis, nb::arg("n_bins"), nb::arg("window_ha") = nb::none(),
