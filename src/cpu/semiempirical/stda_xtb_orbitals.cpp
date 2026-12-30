@@ -2,6 +2,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
+#include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/neighbor/nearest_pairs.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -241,21 +242,47 @@ void solve_basis(Orbitals& ref, const NearestPairs& pairs, const std::vector<Poi
         }
         coefficients = h;
         solver.diagonalize(coefficients, eps, select);
-        const int columns = ref.virtual_end;
-        solver.backtransform(coefficients, columns);
-        sc.resize({size, static_cast<std::size_t>(columns)});
-        hc.resize(sc.shape());
-        gemm('N', 'N', m, columns, m, 1, overlap.data(), m, coefficients.data(), m, 0, sc.data(), m);
-        gemm('N', 'N', m, columns, m, 1, h.data(), m, coefficients.data(), m, 0, hc.data(), m);
-        for (int j = 0; j < columns; ++j)
-        {
-            double norm2 = 0;
-            for (int i = 0; i < m; ++i)
+        solver.backtransform(coefficients, ref.virtual_end);
+        auto accurate = [&] {
+            const int columns = ref.virtual_end;
+            sc.resize({size, static_cast<std::size_t>(columns)});
+            hc.resize(sc.shape());
+            gemm('N', 'N', m, columns, m, 1, overlap.data(), m, coefficients.data(), m, 0, sc.data(), m);
+            gemm('N', 'N', m, columns, m, 1, h.data(), m, coefficients.data(), m, 0, hc.data(), m);
+            for (int j = 0; j < columns; ++j)
             {
-                const double diff = hc(i, j) - eps(j) * sc(i, j);
-                norm2 += diff * diff;
+                double norm2 = 0;
+                for (int i = 0; i < m; ++i)
+                {
+                    const double diff = hc(i, j) - eps(j) * sc(i, j);
+                    norm2 += diff * diff;
+                }
+                if (!(norm2 <= 1e-22))
+                    return false;
             }
-            if (!(norm2 <= 1e-22))
+            return true;
+        };
+        if (!accurate())
+        {
+            // Diffuse functions can put the largest eigenvalue many orders of
+            // magnitude above the occupied band. Compress the spectrum with
+            // S u = lambda (H - shift S) u, shift one Ha below its lower edge.
+            // Then eps = shift + 1/lambda and u^T S u = lambda.
+            const double shift = eps(0) - 1.;
+            linalg::GeneralizedEigenSolver reciprocal(m);
+            reciprocal.solve(overlap, h - shift * overlap);
+            const auto& lambda = reciprocal.eigenvalues();
+            for (int j = 0; j < m; ++j)
+                eps(j) = shift + 1 / lambda(m - 1 - j);
+            select(eps);
+            for (int j = 0; j < ref.virtual_end; ++j)
+            {
+                const int k = m - 1 - j;
+                const double scale = 1 / std::sqrt(lambda(k));
+                for (int i = 0; i < m; ++i)
+                    coefficients(i, j) = scale * reciprocal.eigenvectors()(i, k);
+            }
+            if (!accurate())
                 throw std::runtime_error("StdaXtb: orbital residual exceeds 1e-11 Ha");
         }
         if (!extended)
