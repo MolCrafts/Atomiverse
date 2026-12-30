@@ -34,11 +34,13 @@ std::string_view resolve_impropers(const LaunchContext& ctx, md::BondedTupleCach
     cache = std::move(fresh);
     cache.flat.clear();
     // A spatial sort permutes even consecutive tags. Bucket the owned rows in one pass
-    // and verify each hit against the live tags. Collisions, incomplete indices and halos
+    // and verify each hit against the live tags. Collisions, incomplete indices and remote ghosts
     // still use the authoritative map. A stale bucket cannot match an absent tag.
     const auto tags = std::as_const(ctx.frame).span(kAtom_tag);
     const int n = view.n_local();
-    const bool local = !tag_rows.empty() && !multi_rank_dd(ctx.runtime) && n == view.n_force() &&
+    const auto& runtime = ctx.runtime.md;
+    const bool self_images = runtime.image_owner && runtime.image_owner_rows == view.n_force();
+    const bool local = !tag_rows.empty() && !multi_rank_dd(ctx.runtime) && (n == view.n_force() || self_images) &&
                        ctx.frame.meta.get(kTagIndex).size() == static_cast<std::size_t>(n);
     const auto bucket = [mask = tag_rows.size() - 1](TagInt tag) { return static_cast<std::size_t>(tag) & mask; };
     if (local)
