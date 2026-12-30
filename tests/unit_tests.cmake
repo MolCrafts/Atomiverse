@@ -734,6 +734,7 @@ atv_unit_test(cpu/semiempirical/test_dftb2_dispersion.cpp REQUIRES SEMIEMPIRICAL
 atv_unit_test(cpu/semiempirical/test_dftb2_forces.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_dftb2_hamiltonian.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_dftb2_hubbard.cpp REQUIRES SEMIEMPIRICAL)
+atv_unit_test(cpu/semiempirical/test_dftb2_onsite.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_dftb2_scc.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_dftb2_scc_kmesh.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_dftb3.cpp REQUIRES SEMIEMPIRICAL)

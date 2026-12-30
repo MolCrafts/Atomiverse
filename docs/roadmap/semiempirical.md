@@ -56,7 +56,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | DFTB-D3 three-body (ATM) | ✓ | ○ | DFTB2 option, molecular and orthorhombic energy, forces and strain against DFTB+ and simple-dftd3 [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb2) Also verified for triclinic cells with repeated atom images. [evidence](../../python/tests/test_dftb2.py) |
 | DFTB-D3 triclinic cell | ✓ | ○ | The periodic D3 sum of DFTB2 throws unless the box is orthorhombic (former restriction, now removed). BJ and ATM energies, charges, forces and stress agree with DFTB+ 26.1 in skew cells. [evidence](../../python/tests/test_dftb2.py) |
 | SK beyond H/C/N/O | ○ | ○ | mio-1-1 ships P and S; in-tree tables are H/C/N/O and throw |
-| On-site correction | ○ | ○ | DFTB+ `OnSiteCorrection` |
+| On-site correction | ✓ | ○ | DFTB+ `OnSiteCorrection` Restricted mio-1-1 clusters at 0 K, energy, charges and analytic forces against DFTB+ 26.1 [evidence](../../python/tests/test_dftb2_onsite.py) |
 | Γ-point periodic DFTB2 | ✓ | ○ | Ewald γ energy pinned vs DFTB+; analytic F/σ on MioSketch (periodic σ unit-gated); ThreeOb is molecular only (DFTB+ 26.1 polar water pins for forces and all nine stress entries use mio-1-1). [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb2) Update superseding the molecular restriction above. ThreeOb now covers neutral closed-shell Γ cells at 0 K. DFTB+ 26.1 pins cover energy, gross charges, signed forces and nine stress entries for 6- and 12-atom skew formamide cells. [evidence](../../python/tests/test_dftb2_3ob_lattice.py) |
 | DFTB0 periodic | ✓ | ○ | Neutral insulating mio-1-1 cells at Γ and on Monkhorst–Pack meshes. DFTB+ 26.1 pins cover energies, bands, Mulliken charges, forces and tensor stress. [evidence](../../python/tests/test_dftb0_periodic.py) |
 | Multi-k periodic DFTB2 | ✓ | ○ | DFTB+ 26.1 polar mio-1-1 cell, folded and full 3×1×1 meshes, energy, forces and tensor stress; displaced 512-carbon diamond on a folded 2×2×2 mesh. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb2) |
@@ -213,7 +213,8 @@ separately from the OpenMOPAC comparison.
   xtb's all-element tables; GFN2 also has F, AM1 NDDO rows are broader).
 - DFTB3 with ThreeOb has DampXH (γ^h) and Ewald γ. DFTB3 with MioSketch
   truncates γ at the Slater–Koster cutoff.
-- The on-site correction (DFTB+ `OnSiteCorrection`) is open.
+- The molecular on-site correction
+  excludes periodic, spin-polarized and finite-temperature calculations.
 - TD-DFTB Casida supports closed-shell MioSketch at Γ and on insulating
   k-point meshes. DFTB3 supports neutral closed-shell molecular 3ob
   singlets. Mesh optical properties and open-shell references remain open,

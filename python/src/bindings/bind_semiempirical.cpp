@@ -278,6 +278,7 @@ void bind_semiempirical(nb::module_& m)
     using cpu::semiempirical::DFTB0;
     using cpu::semiempirical::DFTB2;
     using cpu::semiempirical::DftbBoundary;
+    using cpu::semiempirical::DftbOnsiteIntegral;
     using cpu::semiempirical::DftbSkSet;
     using cpu::semiempirical::GFN0;
     using cpu::semiempirical::TdDftbChannel;
@@ -409,6 +410,15 @@ void bind_semiempirical(nb::module_& m)
         .value("threeob", DftbSkSet::ThreeOb,
                "DFTB.org 3ob-3-1 organic CHNO. DFTB2 accepts closed-shell molecules and ions, "
                "and neutral closed-shell Gamma cells at zero temperature.");
+
+    nb::class_<DftbOnsiteIntegral>(
+        m, "DftbOnsiteIntegral",
+        "Symmetric on-site shell matrices [Hartree], flattened ss, sp, ps, pp or just ss for H.")
+        .def(nb::init<int, std::vector<double>, std::vector<double>>(), nb::arg("z"), nb::arg("uu_ha"),
+             nb::arg("ud_ha"))
+        .def_ro("z", &DftbOnsiteIntegral::z, "Atomic number.")
+        .def_ro("uu_ha", &DftbOnsiteIntegral::uu_ha, "Parallel-spin integrals [Hartree].")
+        .def_ro("ud_ha", &DftbOnsiteIntegral::ud_ha, "Opposite-spin integrals [Hartree].");
 
     nb::class_<DftbSpinConstant>(m, "DftbSpinConstant",
                                  "One element's shell-resolved collinear spin constants W^A_ll' "
@@ -575,6 +585,12 @@ void bind_semiempirical(nb::module_& m)
                      "Spin multiplicity 2S+1. Anything but 1 runs the collinear "
                      "spin-polarized path and needs the constants of set_spin.")
         .def_prop_ro("electronic_temperature", &DFTB2::electronic_temperature, "Electronic temperature [K].")
+        .def("set_onsite_correction", &DFTB2::set_onsite_correction, nb::arg("rows").none(),
+             "Supply DftbOnsiteIntegral rows for every element or None to disable. Restricted mio clusters at 0 K "
+             "without U, periodic D3, stress or TD response. Both ss entries must be zero. "
+             "The SCC tolerance applies to each block entry and each atomic charge (block trace change).")
+        .def_prop_ro("onsite_correction", &DFTB2::onsite_correction, nb::rv_policy::copy,
+                     "Copy of the on-site integral rows [Hartree], or None.")
         .def("set_spin", &DFTB2::set_spin, nb::arg("w_ha") = std::vector<DftbSpinConstant>{},
              nb::arg("shell_resolved") = false, nb::arg("u_eff") = std::array<double, 96>{},
              "Set the on-site spin and Hubbard parameters together. w_ha are the "
