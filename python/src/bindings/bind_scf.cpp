@@ -633,6 +633,28 @@ struct ScfHessian
 };
 
 template <typename Method>
+void bind_dispersion(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
+{
+    using Handle = MethodHandle<Method>;
+    using ATV::cpu::scf::D4;
+    cls.def(
+           "set_dispersion",
+           [](Handle& self, std::optional<D4> dispersion) {
+               self.method.set_dispersion(dispersion);
+               self.completed = false;
+           },
+           nb::arg("dispersion").none(),
+           "Copy a D4 correction into subsequent energies and forces, or pass None to clear it. "
+           "Use D4.set_charge to match the molecular charge [e]. Incompatible with VV10.")
+        .def_prop_ro(
+            "dispersion", [](const Handle& self) { return self.method.dispersion(); },
+            "Independent snapshot of the attached D4 parameters, or None.")
+        .def(
+            "energy_disp", [](const Handle& self) { return self.method.energy_disp(); },
+            "D4 contribution to the last run's total energy [Hartree], zero if that run omitted D4.");
+}
+
+template <typename Method>
 void bind_vv10(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
 {
     using Handle = MethodHandle<Method>;
@@ -2400,6 +2422,7 @@ void bind_scf(nb::module_& m)
         "PW92 selects LDA_C_PW correlation alone without exchange. "
         "WB97X selects the original range-separated hybrid for energies and analytic forces. "
         "WB97M omits VV10 unless set_vv10(True) selects the complete wB97M-V.");
+    bind_dispersion(rks);
     bind_vv10(rks);
     bind_tkatchenko_scheffler<MethodHandle<RHF>>(m);
     bind_xdm<MethodHandle<RKS>>(m);
@@ -2522,6 +2545,7 @@ void bind_scf(nb::module_& m)
         "PW92 selects LDA_C_PW correlation alone without exchange. "
         "WB97X selects the original range-separated hybrid for energies and analytic forces. "
         "WB97M omits VV10 unless set_vv10(True) selects the complete wB97M-V.");
+    bind_dispersion(uks);
     bind_vv10(uks);
     uks.def(
         "__init__",

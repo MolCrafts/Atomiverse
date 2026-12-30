@@ -202,6 +202,33 @@ TEST(MeanFieldMethod, CalcEnergyRefusesWhatVv10DoesNotSupport)
     EXPECT_THROW(uks.delta_scf(frame, 0, 1), std::invalid_argument);
 }
 
+TEST(MeanFieldMethod, SetDispersionCopiesReplacesAndClears)
+{
+    RKS method{BasisSet::STO3G, cpu::xc::XCType::PBE};
+    D4 d4;
+    method.set_dispersion(d4);
+    d4.set_three_body(1);
+    ASSERT_TRUE(method.dispersion());
+    EXPECT_EQ(method.dispersion()->s9(), 0);
+    method.set_dispersion(d4);
+    ASSERT_TRUE(method.dispersion());
+    EXPECT_EQ(method.dispersion()->s9(), 1);
+    method.set_dispersion(std::nullopt);
+    EXPECT_FALSE(method.dispersion());
+}
+
+TEST(MeanFieldMethod, SetDispersionRejectsChargeMismatchWithoutReplacement)
+{
+    UKS method{BasisSet::STO3G, 5, 4, cpu::xc::XCType::PBE, 1};
+    D4 d4;
+    d4.set_charge(1);
+    method.set_dispersion(d4);
+    d4.set_charge(0.5);
+    EXPECT_THROW(method.set_dispersion(d4), std::invalid_argument);
+    ASSERT_TRUE(method.dispersion());
+    EXPECT_EQ(method.dispersion()->charge(), 1);
+}
+
 // A standalone energy may stop early: the caller reads converged().
 TEST(MeanFieldMethod, RunReturnsUnconvergedEnergy)
 {
