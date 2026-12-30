@@ -62,8 +62,9 @@ struct D2
 };
 
 /// @brief Periodic self-consistent Tkatchenko–Scheffler dispersion for
-/// restricted PBE at Gamma with Fermi–Dirac occupations and UPF atomic
-/// densities (Z = 1..18).
+/// PBE with norm-conserving UPF atomic densities (Z = 1..18).
+/// The total valence density determines a common local potential for
+/// every occupied spin channel and k point.
 struct TS
 {
     /// @brief Absolute convergence threshold per translation shell [Ha].

@@ -262,11 +262,23 @@ xdm = atv.scf.XDM(ks, a1=0.754, a2=1.102)
 print(xdm.basis, xdm.a1, xdm.a2)
 correction = xdm.calc_energy(frame)
 print(correction, xdm.atoms[0].volume, xdm.pair(0, 1).c6)
+forces = xdm.fixed_forces  # (N, 3), Ha/Bohr, in Frame order
+print(forces[0])  # explicit dispersion force on oxygen
 ```
 
 The return value is the dispersion correction alone in Hartree. The Frame
-retains its SCF energy. XDM keeps the RKS object alive and reads its latest
-result. Keep the geometry and atom order fixed between the SCF and XDM calls.
+retains its SCF energy and any force columns. XDM keeps the RKS object alive
+and reads its latest result. It checks that the unwrapped geometry and atom
+order match the RKS solve and rejects ghost atoms.
+
+The read-only property `fixed_forces` returns an independent copy of the
+forces from the last successful `calc_energy` call. Reading it before the
+first success raises `RuntimeError`. Each row is the negative derivative of
+the pair energy with respect to that atom's position, holding $C_6$, $C_8$,
+$C_{10}$ and the BJ radius fixed. These forces exclude the SCF forces and
+the response of the orbitals, density and Hirshfeld partition. Repeating
+the SCF solve at displaced positions changes those parameters, so the
+resulting energy differences measure a different derivative.
 
 To supply the reference at evaluation time, construct
 `xdm = atv.scf.XDM("STO-3G", 0.754, 1.102)` and call `xdm.calc_energy(frame, ks)`.
@@ -274,14 +286,14 @@ For a saved determinant, use `xdm.calc_energy(frame, occupied, energies)` with
 one column per doubly occupied spatial orbital and its energy in Hartree.
 Use the raw STO-3G contractions in Frame order, with O rows 1s, 2s, 2px,
 2py, 2pz and one H 1s row. Each column must be normalized and orthogonal
-to the others in the AO overlap metric.
+to the others in the AO overlap metric. The arrays carry no geometry.
+Supply the same coordinates and atom order used to generate them.
 
 The atomic snapshots give squared moments (`m1`, `m2`, `m3` in Bohr², Bohr⁴,
 Bohr⁶), volume and polarizability (`alpha`) in Bohr³ and population in
 electrons. Pair indices start at zero. Each pair reports `c6`, `c8`, `c10`
 in Ha Bohrⁿ and the damping `radius` in Bohr. Only distinct pairs contribute
-to the energy. The correction excludes density response and supplies no
-relaxed forces.
+to the energy and explicit forces.
 
 Hirshfeld partitioning uses natural cubic interpolation of $r^2 \rho^0$
 on a compact radial mesh. The H and O shell populations come from the
@@ -311,6 +323,72 @@ const double energy = frame.meta.get(kEnergy);
 The spin counts play the same role they did in UHF. The new ingredient is the
 choice of exchange-correlation functional and the numerical grid used to
 evaluate it. The example uses LSDA because it is the clearest first step.
+
+## Noncollinear spin with molecular GKS
+
+A spinor can point in any direction. This hydrogen atom starts with its
+spin along $+y$, so the off-diagonal density is imaginary.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.zeros(1))
+atoms.insert("atomic_number", np.array([1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+ks = atv.scf.GKS("STO-3G", xc="LSDA")
+spinor = np.array([1.0, 1.0j]) / np.sqrt(2)
+ks.set_initial_density(np.outer(spinor, spinor.conj()))
+print(ks.calc_fixed_energy(frame), ks.vxc[0, 1])
+result = ks.calc_energy(frame)
+print(result.energy_ha, ks.exc_ha, ks.veff)
+```
+
+The optional `xc` keyword defaults to `"LSDA"`, the only supported functional.
+Other names raise `ValueError`.
+
+Use a Hermitian complex matrix of shape $(2N,2N)$ for $N$ spatial AOs.
+All alpha AOs precede all beta AOs. The trace with the spinor overlap
+must equal the electron count. The method copies the seed and reuses
+it on each call. Without a seed, SCF starts from the core Hamiltonian.
+`calc_fixed_energy` requires a seed and leaves the Frame unchanged.
+Both calls expose independent NumPy copies of `density`, `vxc` and
+`veff` at the evaluated density. Energies and potentials are in Hartree.
+SCF also writes the total energy in Frame units.
+
+At a grid point write the spin density as
+$(nI+\mathbf m\cdot\boldsymbol\sigma)/2$. The lower-left element is
+$(m_x+i m_y)/2$. Contracting four real symmetric AO matrices suffices
+because the antisymmetric part cancels between real basis functions.
+Each block of $g$ points and $b$ active AOs costs $O(gb^2)$.
+Slater exchange and VWN5 correlation on the Fine grid use the eigenvalues
+$(n\pm |\mathbf m|)/2$. For a fully polarized spinor, $|\mathbf m|=n$.
+GKS treats a minority eigenvalue within roundoff of zero as empty so
+that rotating the spin rotates the potential without changing its eigenvalues.
+With $v_\pm$ the two density derivatives,
+
+$$
+V_{\rm xc}=\tfrac12(v_++v_-)I+
+\tfrac12(v_+-v_-)\,\hat{\mathbf m}\cdot\boldsymbol\sigma.
+$$
+
+The spin term vanishes for $|\mathbf m|<10^{-20}$ in atomic units.
+The effective potential adds the same Coulomb matrix to both diagonal
+blocks. The energy includes half the Hartree trace and the full integrated
+XC energy. The method occupies one spinor per electron and checks both
+the energy change (default $10^{-11}$ Ha) and the occupied–virtual
+gradient norm ($10^{-8}$ Ha). It raises an error after `max_iter`
+unsuccessful steps (default 200). This nonrelativistic LSDA method
+uses normalized STO-3G contractions when that basis is selected.
+It supplies no analytic nuclear forces.
 
 ## Questions for reflection
 

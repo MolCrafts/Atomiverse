@@ -21,6 +21,13 @@ TEST(UKS, DeltaScfRejectsInvalidPromotionAndRestoresStateOnGroundError)
     const ATV::cpu::linalg::RealVector eps = {-0.5, 0.5};
     const ATV::cpu::linalg::RealVector full = {1., 0.};
     const ATV::cpu::linalg::RealVector none = {0., 0.};
+    using Spin = ATV::cpu::scf::SlaterDeterminant::Spin;
+    EXPECT_THROW(method.delta_scf(frame, 0, 1, static_cast<Spin>(2)), std::invalid_argument);
+    EXPECT_THROW(method.delta_scf(frame, 0, 1, Spin::beta), std::invalid_argument);
+    UKS cation{BasisSet::STO3G, 5, 4, XCType::LSDA, 1};
+    EXPECT_THROW(cation.delta_scf(frame, 4, 5, Spin::beta), std::invalid_argument);
+    EXPECT_THROW(cation.delta_scf(frame, 3, 3, Spin::beta), std::invalid_argument);
+    EXPECT_THROW(cation.delta_scf(frame, 3, 4, Spin::alpha), std::invalid_argument);
     method.set_mom(MomStyle::MOM, {c, eps, full, 1, c, eps, none, 0});
     EXPECT_THROW(method.delta_scf(frame, -1, 1), std::invalid_argument);
     EXPECT_THROW(method.delta_scf(frame, 1, 2), std::invalid_argument);

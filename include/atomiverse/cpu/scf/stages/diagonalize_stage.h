@@ -23,6 +23,7 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/eigen_solver.h"
+#include "atomiverse/cpu/scf/internal/rhf_symmetry.h"
 #include "atomiverse/cpu/scf/internal/soscf.h"
 
 namespace ATV::cpu::scf
@@ -58,13 +59,14 @@ class DiagonalizeStage : public cpu::Component
     /// @param soscf_active Method-owned SOSCF activation latch [read]: while
     ///        true, `launch()` calls `soscf->step()` instead of the
     ///        eigensolve.
+    /// @param symmetry Borrowed RHF symmetry workspace, if enabled.
     DiagonalizeStage(bool restricted, const RealMatrix& F_alpha, const RealMatrix& F_beta, const RealMatrix& S,
                      const RealMatrix& X, const int& n_dropped, RealMatrix& C_alpha, RealMatrix& C_beta,
                      RealVector& eig_alpha, RealVector& eig_beta, internal::SOSCFStepper* soscf,
-                     const bool& soscf_active)
+                     const bool& soscf_active, internal::RhfSymmetry* symmetry = nullptr)
         : restricted_(restricted), F_alpha_(F_alpha), F_beta_(F_beta), S_(S), X_(X), n_dropped_(n_dropped),
           C_alpha_(C_alpha), C_beta_(C_beta), eig_alpha_(eig_alpha), eig_beta_(eig_beta), soscf_(soscf),
-          soscf_active_(soscf_active)
+          soscf_active_(soscf_active), symmetry_(symmetry)
     {
     }
 
@@ -107,7 +109,14 @@ class DiagonalizeStage : public cpu::Component
         auto diagonalize = [&](const RealMatrix& F) {
             return (n_dropped_ > 0) ? eigen_.step_orthogonal(F, X_) : eigen_.step(F, S_);
         };
-        std::tie(eig_alpha_, C_alpha_) = diagonalize(F_alpha_);
+        if (symmetry_)
+        {
+            symmetry_->solve(F_alpha_, eig_alpha_, C_alpha_);
+        }
+        else
+        {
+            std::tie(eig_alpha_, C_alpha_) = diagonalize(F_alpha_);
+        }
         if (!restricted_)
         {
             std::tie(eig_beta_, C_beta_) = diagonalize(F_beta_);
@@ -132,7 +141,8 @@ class DiagonalizeStage : public cpu::Component
     RealVector& eig_beta_;          ///< β orbital energies [Hartree] (write).
     internal::SOSCFStepper* soscf_; ///< Borrowed CIAH stepper (may be null).
     const bool& soscf_active_;      ///< SOSCF latch (read; method-owned).
-    internal::EigenSolver eigen_;   ///< Closed numeric kernel (NOT a Component).
+    internal::RhfSymmetry* symmetry_;
+    internal::EigenSolver eigen_; ///< Closed numeric kernel (NOT a Component).
 };
 
 } // namespace ATV::cpu::scf
