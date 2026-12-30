@@ -115,7 +115,7 @@ scf.casscf-gradient,cpu,,,,,PySCF,,9.86,,2026-12-28
 scf.cc2,cpu,16 waters,,,,PySCF,,16.93,,2026-12-27
 scf.ccsd,cpu,,,,,PySCF,,1.41,,2026-12-27
 scf.ccsd-t,cpu,16 waters,,,,PySCF,,1.44,,2026-12-28
-scf.ccsd-t-gradient,cpu,"9 waters, 27 atoms, 63 AOs, STO-3G",1,AMD EPYC 9655 96-Core Processor,29.5021,PySCF 2.15.1,54.3559,1.84,07e044d22,2026-12-30
+scf.ccsd-t-gradient,cpu,"9 waters, 27 atoms, 63 AOs, STO-3G",1,AMD EPYC 9655 96-Core Processor,28.6418,PySCF 2.15.1,54.1803,1.89,180e5a820,2026-12-30
 scf.cis,cpu,48 atoms,8,,,PySCF 2.15.1,,160.34,,2026-12-28
 scf.cis-gradient,cpu,48 atoms,8,,,PySCF 3.3992,,1.72,,2026-12-27
 scf.cvs-eom-ip-ccsd,cpu,,,,,PySCF,,2.71,,2026-12-28
