@@ -1,9 +1,9 @@
 /// @file benchmarks/perf/semiempirical/dftb3_kmesh_cpu.cpp
 /// @brief Periodic 3ob forces on a displaced diamond supercell.
 /// atv_perf run --case semiempirical.dftb3-kmesh-cpu --size 4 --threads 1 --warmup 0 --repeats 1
-/// AMD EPYC 9655, 384 C, folded 3×1×1, SCC 1e-10, one thread each. After one warm-up,
-/// best of five alternating calls was 31.3356 s native, 31.2608 s via Python calc_forces
-/// and 57.2677 s for DFTB+ 26.1 (3ob-3-1, full third order, zero temperature).
+/// AMD EPYC 9655, 384 C, folded 3×1×1, SCC 1e-10, one thread each on the same core.
+/// After one warm-up, best of five alternating calls was 29.5709 s native, 29.2085 s via Python calc_forces
+/// and 57.8204 s for DFTB+ 26.1 (3ob-3-1, full third order, zero temperature).
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/semiempirical/dftb3.h"
