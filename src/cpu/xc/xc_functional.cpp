@@ -91,6 +91,18 @@ struct SpinPowers
     }
 };
 
+// f(zeta) - f(1) near full polarization. Use the minority fraction q
+// and log_majority = log1p(-q) to avoid subtracting two nearly equal
+// spin powers. The epsilon floor applies to the empty reference spin too.
+double spin_interpolation_difference(double q, double log_majority)
+{
+    constexpr double eps = std::numeric_limits<double>::epsilon();
+    const double minority = std::max(2 * q, eps);
+    return (2 * electronic::internal::kCubeRootTwo * std::expm1((4.0 / 3) * log_majority) +
+            minority * std::cbrt(minority) - eps * std::cbrt(eps)) /
+           electronic::internal::kSpinInterpolationDenominator;
+}
+
 // ── Slater exchange ─────────────────────────────────────────────────────
 
 // Spin-polarized Slater exchange:
@@ -356,14 +368,9 @@ double m06_opposite(const M06Spin& a, const M06Spin& b, double& va, double& vb)
     if (q >= 0.01)
         return n * ec - (majority.local + minority.local);
 
-    // Split off F = G_polarized(rs) before mixing. Compute f(zeta)-f(1)
-    // with the same lower bound on the empty spin fraction at the endpoint.
-    constexpr double floor = std::numeric_limits<double>::epsilon();
+    // Split off F = G_polarized(rs) before mixing.
     const double log_majority = std::log1p(-q);
-    const double fraction = std::max(2 * q, floor);
-    const double df = (2 * electronic::internal::kCubeRootTwo * std::expm1((4.0 / 3) * log_majority) +
-                       fraction * std::cbrt(fraction) - floor * std::cbrt(floor)) /
-                      electronic::internal::kSpinInterpolationDenominator;
+    const double df = spin_interpolation_difference(q, log_majority);
     const double dz4 = -4 * q * (1 - q) * (1 + spin.zeta * spin.zeta);
     const double gap = pw.polarized - pw.unpolarized;
     double mixing = df * gap + (1 + df) * dz4 * (gap - pw.stiffness / kFppZero);
@@ -1237,7 +1244,6 @@ XCOutput wb97x_semilocal(double ra, double rb, double aa, double bb)
     const double small = std::min(n.alpha, n.beta);
     if (small < 1e-7 * rho)
     {
-        constexpr double eps = std::numeric_limits<double>::epsilon();
         const double t = small / rho;
         const double rs = radius / std::cbrt(rho);
         const double mid = radius / std::cbrt(rho - 0.5 * small);
@@ -1250,12 +1256,7 @@ XCOutput wb97x_semilocal(double ra, double rb, double aa, double bb)
         pw92_G<true>(rs, kPW92_F, f, radial);
         pw92_G<true>(rs, kPW92_A, stiffness, radial);
         pw92_G<true>(mid, kPW92_F, fm, radial);
-        // The fractional spin powers are clipped at epsilon, including
-        // the absent channel of the fully polarized reference.
-        const double minority = std::max(2 * t, eps);
-        const double delta = (2 * electronic::internal::kCubeRootTwo * std::expm1((4.0 / 3.0) * std::log1p(-t)) +
-                              minority * std::cbrt(minority) - eps * std::cbrt(eps)) /
-                             electronic::internal::kSpinInterpolationDenominator;
+        const double delta = spin_interpolation_difference(t, std::log1p(-t));
         const double z = 1 - 2 * t;
         const double weight = 2 * t * (1 + z) * (1 + z * z);
         pair = small * (fm - mid * radial / 3) +
