@@ -395,6 +395,9 @@ TEST(FrozenFunctionalVirial, AssembleFrozenFunctionalVirialMatchesBlypStress)
     using Density = std::vector<std::array<double, 7>>;
     const auto densities = atv_test::Reference::load<std::vector<Density>>("pw_blyp_density");
     ASSERT_EQ(densities.size(), std::size(pins));
+    // Si2 needs the SCF trial orbitals for the final solve. Each wfc1.hdf5 row
+    // holds MillerIndices followed by the real and imaginary parts of evc for each band.
+    const auto trials = atv_test::Reference::load<std::vector<xt::xarray<double>>>("pw_blyp_trials");
     for (std::size_t index = 0; index < densities.size(); ++index)
     {
         SCOPED_TRACE(index);
@@ -447,6 +450,30 @@ TEST(FrozenFunctionalVirial, AssembleFrozenFunctionalVirialMatchesBlypStress)
             {
                 ws.rho_spin_G[0][i] = (rho + mag) * 0.5;
                 ws.rho_spin_G[1][i] = (rho - mag) * 0.5;
+            }
+        }
+        if (!spin)
+        {
+            const auto& trial = trials.at(index);
+            const auto& gv = p.mesh.gv_k.front();
+            const std::size_t count = pin.filling == Smearing::none ? 4 : 6;
+            ASSERT_EQ(trial.shape(1), 3 + 2 * count);
+            ASSERT_EQ(2 * trial.shape(0) - 1, gv.g.size());
+            std::map<std::array<int, 3>, int> rows;
+            for (int i = 0; i < gv.count(); ++i)
+                rows[{gv.h[i], gv.k[i], gv.l[i]}] = i;
+            ws.wfc.resize({count, gv.g.size()});
+            for (std::size_t i = 0; i < trial.shape(0); ++i)
+            {
+                const int h = static_cast<int>(trial(i, 0));
+                const int k = static_cast<int>(trial(i, 1));
+                const int l = static_cast<int>(trial(i, 2));
+                for (std::size_t b = 0; b < count; ++b)
+                {
+                    const C value{trial(i, 3 + 2 * b), trial(i, 4 + 2 * b)};
+                    ws.wfc(b, rows.at({h, k, l})) = value;
+                    ws.wfc(b, rows.at({-h, -k, -l})) = std::conj(value);
+                }
             }
         }
         const auto bands = extract_final_bands(p.grid(), p.ions, p.mesh, ws.density(), ws.wfc, method, {});
