@@ -271,3 +271,4 @@ scf.rhf-svp,hartree-fock/rhf-analytic-gradient
 scf.rhf-svp-analytic,hartree-fock/rhf-analytic-hessian
 scf.uhf-svp,hartree-fock/uhf-analytic-gradient
 scf.uhf-svp-analytic,hartree-fock/uhf-analytic-hessian
+potentials.lj-heavy-modes,molecular-dynamics/normal-modes
