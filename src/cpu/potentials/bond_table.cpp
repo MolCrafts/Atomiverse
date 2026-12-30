@@ -25,93 +25,95 @@ BondTable::BondTable(const std::vector<std::vector<double>>& radii, const std::v
         throw std::invalid_argument("BondTable: supply matching tables per "
                                     "type and at least three lookup points");
     }
+    grids_.reserve(radii.size());
     for (std::size_t t = 0; t < radii.size(); ++t)
     {
-        const auto& x = radii[t];
-        const auto& e = energies[t];
-        const auto& f = forces[t];
-        const auto n = x.size();
-        if (n < 2 || e.size() != n || f.size() != n)
-            throw std::invalid_argument("BondTable: supply at least two matching samples");
-        for (std::size_t i = 0; i < n; ++i)
-        {
-            if (!std::isfinite(x[i]) || x[i] < 0 || (i && x[i] <= x[i - 1]) || !std::isfinite(e[i]) ||
-                !std::isfinite(f[i]))
-            {
-                throw std::invalid_argument("BondTable: use finite samples and strictly increasing "
-                                            "nonnegative radii");
-            }
-        }
-        double step = (x.back() - x.front()) / (points - 1);
-        if (!(step > 0) || !std::isfinite(1 / step) || x.front() + step == x.front())
-            throw std::invalid_argument("BondTable: invalid grid spacing");
-        const auto ends = fp.empty() ? std::nullopt : fp[t];
-        const auto slopes =
-            ends ? *ends : std::array{(f[1] - f[0]) / (x[1] - x[0]), (f.back() - f[n - 2]) / (x.back() - x[n - 2])};
-        if (!std::isfinite(slopes[0]) || !std::isfinite(slopes[1]))
-            throw std::invalid_argument("BondTable: use finite endpoint derivatives");
-        const auto checked_curvature = [](const auto& knots, const auto& values, double left, double right) {
-            auto d = internal::curvature(knots, values, left, right);
-            if (!std::ranges::all_of(d, [](double value) { return std::isfinite(value); }))
-                throw std::invalid_argument("BondTable: nonfinite spline curvature");
-            return d;
-        };
-        auto de = checked_curvature(x, e, -f.front(), -f.back());
-        auto df = checked_curvature(x, f, slopes[0], slopes[1]);
-        Grid grid{x.front(), step, 1 / step, std::max(0., x.front() - step), x.back() + step, {}, {}};
-        std::vector<double> knots(points);
-        std::vector<double> energy(points);
-        std::vector<double> force(points);
-        std::size_t i = 0;
-        for (int k = 0; k < points; ++k)
-        {
-            knots[k] = k == points - 1 ? x.back() : grid.lo + k * step;
-            if (k && !(knots[k] > knots[k - 1]))
-                throw std::invalid_argument("BondTable: lookup radii must increase");
-            const auto sample = internal::sample_spline(x, e, f, de, df, knots[k], i);
-            if (!std::isfinite(sample.first) || !std::isfinite(sample.second))
-                throw std::invalid_argument("BondTable: resampling overflow");
-            energy[k] = sample.first;
-            force[k] = sample.second;
-        }
-        if (spline_)
-        {
-            de = checked_curvature(knots, energy, -force.front(), -force.back());
-            df = checked_curvature(knots, force, slopes[0], slopes[1]);
-            grid.cubic.reserve(points - 1);
-            for (int k = 0; k < points - 1; ++k)
-            {
-                // Expand the second-derivative formula in b = (r - r_k)/step.
-                // One cache line holds both cubics for a constant-time lookup.
-                const auto coefficients = [&](const auto& y, const auto& d) {
-                    const double l = d[k] * step * step / 6;
-                    const double r = d[k + 1] * step * step / 6;
-                    std::array c{y[k], y[k + 1] - y[k] - 2 * l - r, 3 * l, r - l};
-                    if (!std::ranges::all_of(c, [](double v) { return std::isfinite(v); }))
-                        throw std::invalid_argument("BondTable: nonfinite spline coefficients");
-                    return c;
-                };
-                grid.cubic.push_back({coefficients(energy, de), coefficients(force, df)});
-            }
-        }
-        else
-        {
-            grid.linear.reserve(points);
-            for (int k = 0; k < points; ++k)
-            {
-                const auto line = [k, points](const auto& y) {
-                    const double delta =
-                        k < points - 1 ? y[k + 1] - y[k] : 2 * (y[k] - y[k - 1]) - (y[k - 1] - y[k - 2]);
-                    if (!std::isfinite(delta))
-                        throw std::invalid_argument("BondTable: resampling overflow");
-                    return std::array{y[k], delta};
-                };
-                grid.linear.push_back({line(energy), line(force)});
-            }
-        }
-        grids_.push_back(std::move(grid));
+        append(radii[t], energies[t], forces[t], points, fp.empty() ? std::nullopt : fp[t]);
     }
 }
+
+void BondTable::append(const std::vector<double>& x, const std::vector<double>& e, const std::vector<double>& f,
+                       int points, std::optional<std::array<double, 2>> ends)
+{
+    const auto n = x.size();
+    if (n < 2 || e.size() != n || f.size() != n)
+        throw std::invalid_argument("BondTable: supply at least two matching samples");
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        if (!std::isfinite(x[i]) || x[i] < 0 || (i && x[i] <= x[i - 1]) || !std::isfinite(e[i]) || !std::isfinite(f[i]))
+        {
+            throw std::invalid_argument("BondTable: use finite samples and strictly increasing "
+                                        "nonnegative radii");
+        }
+    }
+    double step = (x.back() - x.front()) / (points - 1);
+    if (!(step > 0) || !std::isfinite(1 / step) || x.front() + step == x.front())
+        throw std::invalid_argument("BondTable: invalid grid spacing");
+    const auto slopes =
+        ends ? *ends : std::array{(f[1] - f[0]) / (x[1] - x[0]), (f.back() - f[n - 2]) / (x.back() - x[n - 2])};
+    if (!std::isfinite(slopes[0]) || !std::isfinite(slopes[1]))
+        throw std::invalid_argument("BondTable: use finite endpoint derivatives");
+    const auto checked_curvature = [](const auto& knots, const auto& values, double left, double right) {
+        auto d = internal::curvature(knots, values, left, right);
+        if (!std::ranges::all_of(d, [](double value) { return std::isfinite(value); }))
+            throw std::invalid_argument("BondTable: nonfinite spline curvature");
+        return d;
+    };
+    auto de = checked_curvature(x, e, -f.front(), -f.back());
+    auto df = checked_curvature(x, f, slopes[0], slopes[1]);
+    Grid grid{x.front(), step, 1 / step, std::max(0., x.front() - step), x.back() + step, {}, {}};
+    std::vector<double> knots(points);
+    std::vector<double> energy(points);
+    std::vector<double> force(points);
+    std::size_t i = 0;
+    for (int k = 0; k < points; ++k)
+    {
+        knots[k] = k == points - 1 ? x.back() : grid.lo + k * step;
+        if (k && !(knots[k] > knots[k - 1]))
+            throw std::invalid_argument("BondTable: lookup radii must increase");
+        const auto sample = internal::sample_spline(x, e, f, de, df, knots[k], i);
+        if (!std::isfinite(sample.first) || !std::isfinite(sample.second))
+            throw std::invalid_argument("BondTable: resampling overflow");
+        energy[k] = sample.first;
+        force[k] = sample.second;
+    }
+    if (spline_)
+    {
+        de = checked_curvature(knots, energy, -force.front(), -force.back());
+        df = checked_curvature(knots, force, slopes[0], slopes[1]);
+        grid.cubic.reserve(points - 1);
+        for (int k = 0; k < points - 1; ++k)
+        {
+            // Expand the second-derivative formula in b = (r - r_k)/step.
+            // One cache line holds both cubics for a constant-time lookup.
+            const auto coefficients = [&](const auto& y, const auto& d) {
+                const double l = d[k] * step * step / 6;
+                const double r = d[k + 1] * step * step / 6;
+                std::array c{y[k], y[k + 1] - y[k] - 2 * l - r, 3 * l, r - l};
+                if (!std::ranges::all_of(c, [](double v) { return std::isfinite(v); }))
+                    throw std::invalid_argument("BondTable: nonfinite spline coefficients");
+                return c;
+            };
+            grid.cubic.push_back({coefficients(energy, de), coefficients(force, df)});
+        }
+    }
+    else
+    {
+        grid.linear.reserve(points);
+        for (int k = 0; k < points; ++k)
+        {
+            const auto line = [k, points](const auto& y) {
+                const double delta = k < points - 1 ? y[k + 1] - y[k] : 2 * (y[k] - y[k - 1]) - (y[k - 1] - y[k - 2]);
+                if (!std::isfinite(delta))
+                    throw std::invalid_argument("BondTable: resampling overflow");
+                return std::array{y[k], delta};
+            };
+            grid.linear.push_back({line(energy), line(force)});
+        }
+    }
+    grids_.push_back(std::move(grid));
+}
+
 void BondTable::build(const BuildContext& ctx)
 {
     cache_.flat.reserve(std::size_t{3} * ctx.frame.capacity() * ctx.frame.meta.get(kBondPerAtom));
@@ -230,9 +232,13 @@ void BondTable::launch(const LaunchContext& ctx)
             });
     };
     if (spline_)
+    {
         traverse(&Grid::cubic);
+    }
     else
+    {
         traverse(&Grid::linear);
+    }
     int bad = static_cast<int>(invalid.load(std::memory_order_relaxed));
 #ifdef ATV_HAS_MPI
     if (multi_rank_dd(ctx.runtime))

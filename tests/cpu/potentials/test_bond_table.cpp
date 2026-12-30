@@ -97,7 +97,7 @@ TEST_F(BondTable, ConstructorRejectsUnknownLookupAndUnrepresentableSplines)
 }
 TEST_F(BondTable, LaunchRejectsInvalidBondCounts)
 {
-    const int slots = f.meta.get(kBondPerAtom);
+    const int slots = static_cast<int>(f.meta.get(kBondPerAtom));
     for (int count : {-1, slots + 1})
     {
         f.span(kAtom_num_bond)[0] = count;

@@ -65,6 +65,8 @@ class BondTable final : public Potential
         std::vector<Interval<2>> linear;
         std::vector<Interval<4>> cubic;
     };
+    void append(const std::vector<double>& x, const std::vector<double>& e, const std::vector<double>& f, int points,
+                std::optional<std::array<double, 2>> ends);
     bool spline_;
     std::vector<Grid> grids_;
     md::BondedTupleCache cache_;
