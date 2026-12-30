@@ -3,6 +3,7 @@
 
 #include "atomiverse/cpu/potentials/angle.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
+#include <span>
 #include <string>
 #include <vector>
 
@@ -45,6 +46,9 @@ class AngleCross final : public Angle
     /// @brief Identify the component.
     /// @return The cross angle style name.
     [[nodiscard]] std::string name() const override { return "cross_angle"; }
+    /// @brief Declare ghost positions and tags for angle endpoints and return forces to their owners.
+    /// @return The engine halo fields.
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override { return base_fields::kEngine; }
 
     /// @brief Reserve angle tuples and force buffers.
     /// @param ctx Build context.

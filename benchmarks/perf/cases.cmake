@@ -2,6 +2,7 @@
 # nothing else. CMakeLists.txt defines the function and its gates.
 # .gitattributes merges this file line by line (merge=union).
 atv_perf_cases(SOURCES components/adp_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR)
+atv_perf_cases(SOURCES components/angle_cross_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES components/angle_mm3_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES components/catalog_cpu.cpp REQUIRES MD MINIMIZER POTENTIALS NEIGHBOR)
 atv_perf_cases(SOURCES components/catalog_cuda.cu REQUIRES CUDA MD MINIMIZER POTENTIALS NEIGHBOR)
@@ -21,7 +22,6 @@ atv_perf_cases(SOURCES gpw/mp2_cpu.cpp REQUIRES GPW)
 atv_perf_cases(SOURCES md/berendsen_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/adaptive_timestep_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/agni_cpu.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE MOLPY)
-atv_perf_cases(SOURCES md/angle_cross_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES md/bond_harmonic_restrain_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES md/config_temperature_equilibrium_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/bond_mm3_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)
