@@ -922,6 +922,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/hf3c_corrections.cpp
             src/cpu/scf/internal/one_electron.cpp
             src/cpu/scf/internal/core_derivatives.cpp
+            src/cpu/scf/internal/rhf_symmetry.cpp
             src/cpu/scf/internal/scf_moments.cpp
             src/cpu/scf/two_electron.cpp
             src/cpu/scf/internal/integrals.cpp

@@ -26,6 +26,7 @@ Binary SHA-256 `a06ae2d12356e89862eda4c767d4c89c65ab9fa34aa82bbc99c281006c6d8e4b
 | Capability ID | Capability | CPU | CUDA | Evidence |
 | --- | --- | :---: | :---: | --- |
 | `hf.rhf.energy` | RHF molecular energy | ⚡ | ◐ | CPU numerical pass; CUDA outside this campaign |
+|  | RHF symmetry occupations | ✓ | ○ | [evidence](../../python/tests/test_rhf_symmetry.py) |
 |  | Molecular STO-3G H through Ar | ✓ | ○ | Cartesian contractions and RHF hydride energies and forces for F through Ar pinned to PySCF 2.15.1. [evidence](../../python/tests/test_scf.py) |
 | `hf.rhf.gradient` | RHF analytic gradient | ⚡ | ◐ | CPU numerical pass; CUDA outside this campaign |
 | `hf.uhf.energy` | UHF molecular energy | ⚡ | ◐ | CPU numerical pass; CUDA outside this campaign |

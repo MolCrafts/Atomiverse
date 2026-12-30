@@ -599,6 +599,18 @@ def _td_dftb_mesh(frame):
     return method.td_casida(frame, 1).energy_ev[0]
 
 
+def _rhf_symmetry(frame, want):
+    method = atv.scf.RHF("6-31G", tol=1e-11, max_iter=200)
+    method.set_convergence(1e-11, residual=1e-8)
+    method.set_symmetry("C2v", {"A1": 8, "B1": 0})
+    result = method.calc_energy(frame)
+    assert result.converged
+    if FORCE in want:
+        method.calc_forces(frame)
+    assert method.converged()
+    assert method.irrep_populations == {"A1": 8, "B1": 0, "B2": 2}
+
+
 def _dmet_dimer():
     return replace(hydrogen(), columns={"group_mask": np.array([1, 2], dtype=np.uint64)}, topology={"bonds": [[0, 1]]})
 
@@ -2435,6 +2447,9 @@ METHODS = [
     Method("qmmm-polarizable", _polarizable_cluster, classical(6.0, _polarizable), frozenset({FORCE, SYMMETRY}), (_HF, _SQM, *_PAIRS)),
     Method("hf-3c", water, energy_only(lambda frame: atv.scf.HF3c(tol=1e-12).calc_energy(frame).e_tot * HARTREE), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
+    Method("rhf-symmetry", lambda: System(
+        np.array([8, 1, 1]), np.array([[0., 0., .1173], [0., .7572, -.4692], [0., -.7572, -.4692]])
+    ), _rhf_symmetry, frozenset({SYMMETRY}), (_HF,)),
     Method("rhf-svp", water, evaluator(lambda: spherical_hf(False)), _ISOLATED, (_HF,)),
     Method("uhf-svp", water, evaluator(lambda: spherical_hf(True)), _ISOLATED - {SIZE}, (_HF,)),
     Method("rhf-ri-jk", water, evaluator(lambda: _ri_jk(False)), frozenset({FORCE, SYMMETRY}), (_HF,)),

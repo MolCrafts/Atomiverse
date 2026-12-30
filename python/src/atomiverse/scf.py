@@ -148,6 +148,11 @@ Constructors
     X2C-1e core in energies and analytic forces. The read-only ``x2c``
     property reports the choice. ECP centers and Hessians are incompatible
     with X2C. Property operators remain untransformed.
+    For isolated exact all-electron RHF, use
+    ``rhf.set_symmetry("C2v", {"A1": 8, "B1": 0})`` to fix even electron
+    counts. Omit the mapping for free filling. Read ``irrep_populations``,
+    ``orbital_irreps`` and ``irrep_projector(name, occupied_only=False)``
+    after convergence. Use ``clear_symmetry()`` to disable the constraint.
     For energies use ``rhf.set_density_fitting("J")`` to fit
     Coulomb only, ``"JK"`` to fit Coulomb and exchange, or ``"none"`` (default)
     for exact integrals. The supported ``rhf.aux_basis`` is

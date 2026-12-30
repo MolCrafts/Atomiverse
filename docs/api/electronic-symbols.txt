@@ -149,6 +149,13 @@
 ::: ATV::cpu::scf::QDNEVPT2
 ::: ATV::cpu::scf::QDNEVPT2Result
 ::: ATV::cpu::scf::RHF
+::: ATV::cpu::scf::RHF::clear_symmetry
+::: ATV::cpu::scf::RHF::irrep_electrons
+::: ATV::cpu::scf::RHF::irrep_populations
+::: ATV::cpu::scf::RHF::irrep_projector
+::: ATV::cpu::scf::RHF::orbital_irreps
+::: ATV::cpu::scf::RHF::set_symmetry
+::: ATV::cpu::scf::RHF::symmetry_group
 ::: ATV::cpu::scf::RHF::initial_density
 ::: ATV::cpu::scf::RKS
 ::: ATV::cpu::scf::RKS::grid_electrons
