@@ -767,7 +767,7 @@ MP2Result internal::gmp2_energy(const IntegralView& ints, const SlaterDeterminan
                 dest[k] += values[k];
         });
     };
-    Matrix half;
+    xt::xtensor<double, 3> half;
     {
         auto pairs = Matrix::from_shape({np, nov});
         std::vector<std::size_t> offsets;
@@ -777,13 +777,13 @@ MP2Result internal::gmp2_energy(const IntegralView& ints, const SlaterDeterminan
             for (std::size_t q = 0; q <= p; ++q)
                 offsets.push_back(p * n + q);
         }
-        xt::xtensor<double, 3> packed;
-        if (cached_jk && cached_jk->expand_unscreened_coulomb(packed, ints.spherical()))
+
+        if (cached_jk && cached_jk->expand_unscreened_coulomb(half, ints.spherical()))
         {
-            if (packed.shape() != std::array{n, n, np})
+            if (half.shape() != std::array{n, n, np})
                 throw std::invalid_argument("GMP2: inconsistent Coulomb cache dimensions");
             transform(pairs,
-                      [&](std::size_t row, double* ao) { restore_pair_row(n, packed.data() + offsets[row] * np, ao); });
+                      [&](std::size_t row, double* ao) { restore_pair_row(n, half.data() + offsets[row] * np, ao); });
         }
         else
         {
@@ -796,7 +796,9 @@ MP2Result internal::gmp2_energy(const IntegralView& ints, const SlaterDeterminan
             transform(pairs,
                       [&](std::size_t row, double* ao) { std::copy_n(eri.data() + offsets[row] * n * n, n * n, ao); });
         }
-        half.resize({nov, np});
+        // The expanded Coulomb rows are dead. Reuse their storage for (i,a,pair)
+        // after both spin transforms have finished reading them.
+        half.resize({no, nv, np});
         transpose_pairs(pairs.data(), half.data(), np, nov);
     }
 
