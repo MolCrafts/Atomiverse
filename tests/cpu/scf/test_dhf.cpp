@@ -1,6 +1,6 @@
 /// @file tests/cpu/scf/test_dhf.cpp
 /// @brief Unit tests of `cpu::scf::DHF` (cpu/scf/dhf.h): what the
-///        constructor stores, the plan the constructor builds, and the refusal of `calc_forces()`,
+///        constructor stores, the plan the constructor builds, and the contract of `calc_forces()`,
 ///        and a hydrogen molecule cut by the cell faces.
 
 #include <array>
@@ -53,19 +53,14 @@ TEST(DHF, PlanHoldsOneStagePerScfPhaseAndEnergyCriterion)
         "dhf_energy_delta");
 }
 
-TEST(DHF, ForcesThrowsNamingTheMissingKernel)
+TEST(DHF, ProvidesForceOnlyForPointNuclei)
 {
-    cpu::scf::DHF dhf{cpu::scf::BasisSet::STO3G, 0, 1e-10, 80};
+    cpu::scf::DHF point{cpu::scf::BasisSet::STO3G};
+    cpu::scf::DHF finite{cpu::scf::BasisSet::STO3G, 0, 1e-10, 80, {{1, 2e9}}};
+    EXPECT_TRUE(point.provides_force());
+    EXPECT_FALSE(finite.provides_force());
     cpu::Frame frame;
-    try
-    {
-        dhf.calc_forces(frame);
-        FAIL() << "forces must throw";
-    }
-    catch (const std::runtime_error& e)
-    {
-        EXPECT_NE(std::string(e.what()).find("dhf_nuclear_forces"), std::string::npos);
-    }
+    EXPECT_THROW(finite.calc_forces(frame), std::runtime_error);
 }
 
 TEST(DHF, CalcEnergyOfAWrappedMoleculeEqualsTheWholeOne)

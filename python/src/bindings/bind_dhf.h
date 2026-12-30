@@ -3,7 +3,7 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/scf/dhf.h"
 #include "basis_names.h"
-#include "molpy_frame_bridge.h"
+#include "method_entry.h"
 #include "owned_buffer.h"
 #include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
@@ -15,7 +15,8 @@ inline void bind_dhf(nb::module_& m)
     using Exponents = std::map<int, double>;
     nb::class_<DHF, ATV::cpu::DriverNode>(
         m, "DHF",
-        "Four-component Dirac–Coulomb HF with s and p shells. Includes LL|LL and SS|LL. "
+        "Four-component Dirac–Coulomb HF with s and p shells. Point nuclei include SS|SS. Gaussian nuclei retain LL|LL "
+        "and SS|LL. "
         "nuclear_exponents maps atomic numbers to positive Gaussian exponents in Bohr^-2. "
         "Unlisted elements are point nuclei. residual optionally bounds the occupied–virtual Fock norm in Hartree.")
         .def(
@@ -33,19 +34,11 @@ inline void bind_dhf(nb::module_& m)
         .def_prop_ro("nuclear_exponents", &DHF::nuclear_exponents)
         .def_prop_ro("residual", &DHF::residual)
         .def("energy", &DHF::energy, "Last total energy in Hartree.")
-        .def(
-            "calc_energy",
-            [](DHF& self, nb::handle frame) {
-                auto ref = borrow_molpy_frame(frame);
-                auto work = ATV::cpu::from_molpy(*ref);
-                nb::gil_scoped_release release;
-                auto result = self.calc_energy(work);
-                ATV::cpu::to_molpy(work, *ref);
-                return result;
-            },
-            nb::arg("frame"),
-            "Return the converged EnergyResult and write total energy in Frame units. Raises RuntimeError on "
-            "nonconvergence.")
+        .def("calc_energy", &method_energy<DHF>, nb::arg("frame"),
+             "Return the converged EnergyResult and write total energy in Frame units. Raises RuntimeError on "
+             "nonconvergence.")
+        .def("calc_forces", &method_forces<DHF>, nb::arg("frame"),
+             "Return point-nucleus forces (N,3) in Frame units and publish energy and forces after convergence.")
         .def(
             "nuclear_attraction",
             [](const DHF& self, nb::handle frame) {

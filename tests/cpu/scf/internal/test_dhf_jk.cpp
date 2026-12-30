@@ -11,7 +11,7 @@ TEST(DhfJK, ComputeMatchesComplexCoreDensityContraction)
     using namespace ATV::cpu::scf;
     atv_test::Reference in("dhf_jk");
     const internal::IntegralWorkspace ints{atv_test::scf::hcl(), BasisSet::Pople631G};
-    internal::DhfJK jk(ints.view(), internal::dhf_spinors(ints.view()));
+    internal::DhfJK jk(ints.view(), internal::dhf_spinors(ints.view()), false);
     auto density = atv_test::scf::spinor_matrix(in, 60);
     const auto& [j, k] = jk.compute(density);
     for (const auto* block : {&j, &k})

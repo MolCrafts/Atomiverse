@@ -1,4 +1,4 @@
-/// @brief Dirac–Coulomb contractions with one differentiated pair at most.
+/// @brief Dirac–Coulomb contractions with kinetic balance.
 #pragma once
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/complex_ghf.h"
@@ -27,10 +27,11 @@ inline void spinor_product(auto& out, const auto& a, const auto& b, char left = 
            reinterpret_cast<double*>(out.data() + out.data_offset()), &ldc);
 }
 
+class DhfSmall;
 class DhfJK
 {
   public:
-    DhfJK(const IntegralView& ints, ComplexMatrix u);
+    DhfJK(const IntegralView& ints, ComplexMatrix u, bool include_small);
     ~DhfJK();
     /// Separate Hermitian Coulomb and exchange matrices for a four-component density.
     /// The next call overwrites both matrices.
@@ -51,11 +52,12 @@ class DhfJK
     void mixed_row(const Bra& bra, std::vector<Mixed>& row) const;
     void large_pair();
     ComplexMatrix u_, cart_;
-    ComplexMatrix work_, pll_, ss_, sl_, jl_, kl_, js_, jc_, ks_;
+    ComplexMatrix work_, pll_, ss_, sl_, jl_, kl_, js_, jc_, ks_, ks_small_;
     std::pair<ComplexMatrix, ComplexMatrix> result_;
     std::array<RealMatrix, 6> density_, exchange_;
     std::array<RealMatrix, 2> coulomb_;
     std::vector<Mixed> scratch_;
+    std::unique_ptr<DhfSmall> small_;
     ExactJK ll_;
     ShellBlockPairList pairs_;
     std::vector<Derivative> derivatives_;

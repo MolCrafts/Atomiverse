@@ -159,11 +159,13 @@ struct DHF::Loop
     {
         Loop* loop = nullptr;
 
-        Hold(Loop& loop_in, const Frame& frame, const DHF& method) : loop(&loop_in)
+        Hold(Loop& loop_in, const Frame& frame, const DHF& method, bool forces) : loop(&loop_in)
         {
+            if (forces && !method.provides_force())
+                throw std::runtime_error("DHF: forces require point nuclei");
             loop->criterion.reset_history();
             loop->cycle = std::make_unique<Cycle>(frame, method.basis(), method.charge(), method.nuclear_exponents(),
-                                                  method.residual().has_value());
+                                                  method.residual().has_value(), forces);
         }
 
         ~Hold()
@@ -238,13 +240,31 @@ void DHF::destroy_on(cpu::Runtime& rt)
     cpu::Driver<ATV::scf::Phase>::destroy_on(rt);
 }
 
-void DHF::commit(Frame& frame, int executed, int cap, Write write)
+void DHF::commit(Frame& frame, int executed, int cap, Write write, GradientResult* result)
 {
     const double last = loop_->cycle->energy();
     if (!this->converged())
     {
         throw std::runtime_error("DHF: SCF did not converge in " + std::to_string(cap) +
                                  " iterations (last |energy| = " + std::to_string(last) + " Ha)");
+    }
+    if (result)
+    {
+        *result = GradientResult{FromHartreeBohr{}, loop_->cycle->nuclear_gradient(), last};
+        int d = 0;
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        {
+            auto column = frame.span(key);
+            for (int i = 0; i < frame.nlocal(); ++i)
+            {
+                const double f = result->forces(i, d);
+                if (write == Write::Accumulate)
+                    column[i] += f;
+                else
+                    column[i] = f;
+            }
+            ++d;
+        }
     }
     energy_ha_ = last;
     iterations_ = executed;
@@ -263,18 +283,18 @@ void DHF::commit(Frame& frame, int executed, int cap, Write write)
     }
 }
 
-void DHF::solve(Frame& frame, Write write)
+void DHF::solve(Frame& frame, Write write, GradientResult* result)
 {
     if (units::needs_conversion(frame, "electronic"))
     {
-        units::evaluate_in(frame, "electronic", [&](Frame& native) { solve(native, write); });
+        units::evaluate_in(frame, "electronic", [&](Frame& native) { solve(native, write, result); });
         return;
     }
     const cpu::internal::OpenPositions open(frame);
     this->setup_pass(frame);
     try
     {
-        Loop::Hold hold(*loop_, frame, *this);
+        Loop::Hold hold(*loop_, frame, *this, result != nullptr);
         int executed = 0;
         for (int it = 0; it < max_iter_; ++it)
         {
@@ -284,7 +304,7 @@ void DHF::solve(Frame& frame, Write write)
             if (this->poll_criteria_(it) != ATV::Verdict::Continue)
                 break;
         }
-        commit(frame, executed, max_iter_, write);
+        commit(frame, executed, max_iter_, write, result);
         this->teardown_pass();
     }
     catch (...)
@@ -319,10 +339,11 @@ BigInt DHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budge
     if (!ctx.exec.runtime)
         throw std::runtime_error("cpu::scf::DHF: nested run has no Runtime");
     const cpu::internal::OpenPositions open(frame);
-    Loop::Hold hold(*loop_, frame, *this);
+    Loop::Hold hold(*loop_, frame, *this, ctx.exec.forces_requested);
     const int cap = budget > 0 ? ATV::detail::iteration_cap(budget) : max_iter_;
     const auto executed = static_cast<int>(cpu::Driver<ATV::scf::Phase>::run_nested(ctx, frame, cap));
-    commit(frame, executed, cap, Write::Accumulate);
+    GradientResult result;
+    commit(frame, executed, cap, Write::Accumulate, ctx.exec.forces_requested ? &result : nullptr);
     return executed;
 }
 
@@ -330,15 +351,16 @@ std::pair<linalg::CplxMatrix, linalg::CplxMatrix> DHF::nuclear_attraction(const 
 {
     auto native = units::needs_conversion(frame, "electronic") ? units::convert(frame, "electronic") : Frame(frame);
     const cpu::internal::OpenPositions open(native);
-    const internal::IntegralWorkspace pack{native, basis_, charge_, false};
+    const internal::IntegralWorkspace pack{native, basis_, charge_, false, {}, {}, false, true};
     const auto u = internal::dhf_spinors(pack.view());
     return internal::dhf_attraction(pack.view(), u, nuclear_exponents_);
 }
 
-GradientResult DHF::calc_forces(Frame& /*frame*/)
+GradientResult DHF::calc_forces(Frame& frame)
 {
-    throw std::runtime_error("DHF::calc_forces: analytic Dirac–Hartree–Fock nuclear forces are not "
-                             "implemented (missing kernel dhf_nuclear_forces)");
+    GradientResult result;
+    solve(frame, Write::Overwrite, &result);
+    return result;
 }
 
 } // namespace ATV::cpu::scf

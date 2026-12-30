@@ -2,12 +2,13 @@
 /// @brief Four-component Dirac–Hartree–Fock cycle (private).
 ///
 /// One Dirac–Hartree–Fock cycle on l ≤ 1 shells: core Hamiltonian, metric,
-/// occupation, energy and the (LL|LL) and (SS|LL) Coulomb blocks. The j-adapted
+/// occupation, energy and Coulomb blocks. The j-adapted
 /// coefficients are tabulated for l = 0 and l = 1. The driver walks the cycle;
 /// this type does not decide convergence.
 #pragma once
 
 #include "atomiverse/cpu/scf/internal/dhf_jk.h"
+#include "atomiverse/cpu/scf/internal/integrals.h"
 #include <map>
 #include <memory>
 
@@ -26,16 +27,20 @@ namespace ATV::cpu::scf::internal
 class DhfCycle
 {
   public:
-    /// @brief Assemble `get_hcore`, `get_ovlp`, the (LL|LL)+(SS|LL)
+    /// @brief Assemble `get_hcore`, `get_ovlp`, the Coulomb
     ///        integrals, and the core-Hamiltonian density.
     /// @param frame Geometry [Å], species in `kAtom_atomic_number`.
     /// @param basis Gaussian basis (l ≤ 1).
     /// @param charge Molecular charge [e].
     /// @throws std::runtime_error naming `dhf_ao_lgt1` when a shell has l > 1.
     /// @param exponents Nuclear exponents by element [Bohr⁻²].
+    /// @param forces Retain the unmixed state for nuclear derivatives.
     /// @param check_gradient Compute the occupied–virtual Fock norm on each iterate.
     DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::map<int, double>& exponents,
-             bool check_gradient);
+             bool check_gradient, bool forces);
+
+    /// @brief Stationary nuclear gradient of the last tested iterate [Hartree/Bohr].
+    [[nodiscard]] RealMatrix nuclear_gradient() const;
 
     /// @brief `get_jk_coulomb` and `energy_elec` + `energy_tot` for the
     ///        current density. Stores the total energy [Hartree].
@@ -61,6 +66,8 @@ class DhfCycle
     [[nodiscard]] double gradient() const { return gradient_; }
 
   private:
+    IntegralWorkspace pack;
+    ComplexMatrix tested_p, tested_f;
     ComplexMatrix H;
     ComplexMatrix S4;
     ComplexMatrix P;
