@@ -355,6 +355,8 @@ constexpr double chain_cm = 521.4709003339824;
 void check_chain_block(const PhononDispersionResult& modes, std::size_t q, bool transverse, double sign)
 {
     using Complex = std::complex<double>;
+    ASSERT_TRUE(modes.dynamical_matrices);
+    ASSERT_TRUE(modes.polarizations);
     const auto& D = *modes.dynamical_matrices;
     const auto& V = *modes.polarizations;
     const auto& w = modes.frequencies_cm.at(q);

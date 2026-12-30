@@ -1,6 +1,9 @@
 // Alternating C/Si chain with 64 and 68 Å bonds, eight repeats and 201 q points.
 // atv_perf run --case vibration.phonon-polarizations-cpu --threads 1 --warmup 1 --repeats 5 --json -
 // Use --variant frequencies for the same path without matrices or modes.
+// AMD EPYC 9655, one thread, load 65, best of five for 16 sites (128 after expansion).
+// Modes / frequencies only: native 37.171 / 19.407 ms, Python including array copies 43.702 / 19.277 ms.
+// The analytic two-site spring reference has no comparison time.
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
