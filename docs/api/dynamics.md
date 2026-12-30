@@ -500,6 +500,10 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 
 ::: ATV::cpu::AngleCosineSquared
 
+## Cosine-squared impropers
+
+::: ATV::cpu::ImproperCosineSquared
+
 ## Harmonic impropers
 
 ::: ATV::cpu::ImproperHarmonic

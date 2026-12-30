@@ -115,7 +115,7 @@ void ImproperCosineSquared::compute(const LaunchContext& ctx)
                 const Vec3 b = offset(l, j) - offset(k, j);
                 const double aa = a.norm_squared(), bb = b.norm_squared(), ab = a.dot(b);
                 const double norm = std::sqrt(aa) * std::sqrt(bb);
-                double c = ab / norm;
+                double c = norm > 0 ? ab / norm : 0;
                 if (!(norm > 0 && std::isfinite(norm) && std::abs(c) <= 1.05))
                 {
                     invalid.store(true, std::memory_order_relaxed);
