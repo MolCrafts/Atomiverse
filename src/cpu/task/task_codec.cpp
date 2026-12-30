@@ -1154,6 +1154,26 @@ MinimizeComponentParams read_minimize_params(Reader& r, ComponentId id)
     }
 }
 
+StressConvergedParams read_stress_converged(Reader& r)
+{
+    StressConvergedParams p;
+    switch (r.u8())
+    {
+    case 0:
+        break;
+    case 1:
+        p.target = read_uniform(r);
+        break;
+    case 2:
+        p.target = read_pressures<StressTarget::Components>(r);
+        break;
+    default:
+        throw std::runtime_error("task_codec: unknown stress target");
+    }
+    p.stol = r.f64();
+    return p;
+}
+
 /// @brief Read the `MinimizeTask` stop policy written by `write_criterion`.
 ///
 /// Dispatches on the leading `u16`: `PressureConverged` and the first two
@@ -1174,17 +1194,7 @@ MinimizeCriterionParams read_criterion(Reader& r)
     case 1:
         return PressureConvergedParams{r.f64(), r.f64()};
     case 2:
-        switch (r.u8())
-        {
-        case 0:
-            return StressConvergedParams{std::monostate{}, r.f64()};
-        case 1:
-            return StressConvergedParams{read_uniform(r), r.f64()};
-        case 2:
-            return StressConvergedParams{read_pressures<StressTarget::Components>(r), r.f64()};
-        default:
-            throw std::runtime_error("task_codec: unknown stress target");
-        }
+        return read_stress_converged(r);
     default:
         throw std::runtime_error("task_codec: unknown minimize criterion_id " + std::to_string(raw));
     }

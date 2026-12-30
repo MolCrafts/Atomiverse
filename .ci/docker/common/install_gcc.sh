@@ -4,7 +4,8 @@ set -euo pipefail
 [[ -n "${GCC_VERSION:-}" ]] || exit 0
 
 apt-get update
-if ! apt-cache show "g++-${GCC_VERSION}" >/dev/null 2>&1; then
+# Asked of the installer: apt-cache also knows the names of packages that no source has.
+if ! apt-get install --simulate "g++-${GCC_VERSION}" "gfortran-${GCC_VERSION}" >/dev/null 2>&1; then
     apt-get install -y --no-install-recommends software-properties-common
     add-apt-repository -y ppa:ubuntu-toolchain-r/test
 fi
