@@ -311,16 +311,16 @@ ATV_COMPONENT("pair.lj-cut-soft", kSoftDimers,
 // atv_perf run --case component.pair.lj-dipole-cut-cpu --size 36 --steps 10 --threads 1 --repeats 1
 // Best of five alternating trials on AMD EPYC 9655, one thread each, 46,656 sites at density 0.8.
 // Ten NVE steps after ten warm-up steps, dt 0.002, skin 0.3, thermo every step. Pair time was
-// 0.322463 s here and 1.0819 s in LAMMPS 22 Jul 2025 Update 4 (one-minute load 208–235).
-// On one core with the same cutoffs and a common liquid snapshot after 320 steps at dt 0.003, Python
-// Evaluate.run(frame) took 0.0972765 s and run 0 took 0.279397 s including setup (load 131).
+// 0.404247 s here and 1.5607 s in LAMMPS 22 Jul 2025 Update 4 (one-minute load 128–148).
+// On one core with the same cutoffs and a common 48,668-site liquid after 125 steps at dt 0.003, Python
+// Evaluate.run(frame) took 0.0481358 s and run 0 took 0.260297 s including setup (load 111).
 ATV_COMPONENT("pair.lj-dipole-cut", kDipolarLiquid, backend::PairLJDipoleCut{{{0, 0, 1, 1}}, 2.5, 3.4});
 // atv_perf run --case component.pair.lj-sf-dipole-sf-cpu --size 36 --steps 10 --threads 1 --warmup 1 --repeats 1
 // AMD EPYC 9655, one thread each, best of five alternating trials vs LAMMPS 22 Jul 2025 Update 4.
 // Density 0.8, skin 0.3, L=2.5, C=3. Ten NVE steps after ten warm-up steps, dt 0.002, thermo 1.
-// 46,656 sites, component vs Pair 0.266413 s vs 0.76242 s (one-minute load 136–146).
+// 46,656 sites, component vs Pair 0.284415 s vs 1.2832 s (one-minute load 146–160).
 // Python Evaluate.run(frame) vs run 0 on a common 48,668-site liquid after 125 steps at dt 0.003
-// took 0.0653333 s vs 0.249734 s with forces, torques and all six virials (load 188).
+// took 0.0434068 s vs 0.231478 s with forces, torques and all six virials (load 167).
 ATV_COMPONENT("pair.lj-sf-dipole-sf", kDipolarLiquid, backend::PairLJSFDipoleSF{{{0, 0, 1, 1}}, 2.5, 3.0});
 ATV_COMPONENT("pair.lj-expand", kLattice, backend::PairLJExpand{1, 1, 0.1, 2.5});
 // atv_perf run --case component.pair.lj-pirani-cpu --size 36 --threads 1
