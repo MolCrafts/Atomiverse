@@ -163,8 +163,8 @@ void shell_block(const Shell& left, const Shell& right, const std::vector<Point>
 
 // Pair damping and selection depend on individual transition charges. Fix
 // the freedom to mix tied orbitals by projecting molecular-frame AO rows
-// into the remaining subspace. Givens rotations align the first substantial
-// projection with column k. Only orbital signs remain arbitrary.
+// into the remaining subspace. Givens rotations align the largest projection
+// with column k, breaking numerical ties by row order. Only orbital signs remain arbitrary.
 void orient_orbitals(Orbitals& ref)
 {
     auto& c = ref.coefficients;
@@ -206,6 +206,77 @@ void orient_orbitals(Orbitals& ref)
             }
         }
         first = end;
+    }
+}
+
+void solve_orbitals(Orbitals& ref, FactoredOrbitals& solver, std::optional<double> window_ha, const RealMatrix& h,
+                    RealMatrix& sc, RealMatrix& hc)
+{
+    const auto size = ref.eps.size();
+    const int m = static_cast<int>(size);
+    const auto& overlap = ref.overlap;
+    auto& coefficients = ref.coefficients;
+    auto& eps = ref.eps;
+    // Select before backtransformation. High-energy diffuse orbitals outside
+    // the response window can amplify roundoff in H C - S C eps.
+    auto select = [&](const auto& spectrum) {
+        ref.virtual_end = ref.occupied;
+        if (window_ha)
+        {
+            const double upper = spectrum(ref.occupied - 1) + *window_ha;
+            while (ref.virtual_end < m && spectrum(ref.virtual_end) + virtual_shift < upper &&
+                   spectrum(ref.virtual_end) + virtual_shift <= 3.)
+                ++ref.virtual_end;
+        }
+        return ref.virtual_end;
+    };
+    coefficients = h;
+    solver.diagonalize(coefficients, eps, select);
+    solver.backtransform(coefficients, ref.virtual_end);
+    auto orient_and_check = [&] {
+        orient_orbitals(ref);
+        const int columns = ref.virtual_end;
+        sc.resize({size, static_cast<std::size_t>(columns)});
+        hc.resize(sc.shape());
+        gemm('N', 'N', m, columns, m, 1, overlap.data(), m, coefficients.data(), m, 0, sc.data(), m);
+        gemm('N', 'N', m, columns, m, 1, h.data(), m, coefficients.data(), m, 0, hc.data(), m);
+        for (int j = 0; j < columns; ++j)
+        {
+            double norm2 = 0;
+            for (int i = 0; i < m; ++i)
+            {
+                const double diff = hc(i, j) - eps(j) * sc(i, j);
+                norm2 += diff * diff;
+            }
+            if (!(norm2 <= 1e-22))
+                return false;
+        }
+        return true;
+    };
+    if (!orient_and_check())
+    {
+        // Diffuse functions can put the largest eigenvalue many orders of
+        // magnitude above the occupied band. Compress the spectrum with
+        // S u = lambda (H - shift S) u, shift one Ha below its lower edge.
+        // Then eps = shift + 1/lambda and u^T S u = lambda.
+        const double shift = eps(0) - 1.;
+        linalg::GeneralizedEigenSolver reciprocal(m);
+        reciprocal.solve(overlap, h - shift * overlap);
+        const auto& lambda = reciprocal.eigenvalues();
+        if (!(lambda(0) > 0))
+            throw std::runtime_error("StdaXtb: nonpositive reciprocal eigenvalue");
+        for (int j = 0; j < m; ++j)
+            eps(j) = shift + 1 / lambda(m - 1 - j);
+        select(eps);
+        for (int j = 0; j < ref.virtual_end; ++j)
+        {
+            const int k = m - 1 - j;
+            const double scale = 1 / std::sqrt(lambda(k));
+            for (int i = 0; i < m; ++i)
+                coefficients(i, j) = scale * reciprocal.eigenvectors()(i, k);
+        }
+        if (!orient_and_check())
+            throw std::runtime_error("StdaXtb: orbital residual exceeds 1e-11 Ha");
     }
 }
 
@@ -261,19 +332,6 @@ void solve_basis(Orbitals& ref, const NearestPairs& pairs, const std::vector<Poi
         pairs.for_each(a, [&](int b, double, double, double, double) { block(b); });
     }
     solver.factor(overlap);
-    // Select before backtransformation. High-energy diffuse orbitals outside
-    // the response window can amplify roundoff in H C - S C eps.
-    auto select = [&](const auto& spectrum) {
-        ref.virtual_end = ref.occupied;
-        if (window_ha)
-        {
-            const double upper = spectrum(ref.occupied - 1) + *window_ha;
-            while (ref.virtual_end < m && spectrum(ref.virtual_end) + virtual_shift < upper &&
-                   spectrum(ref.virtual_end) + virtual_shift <= 3.)
-                ++ref.virtual_end;
-        }
-        return ref.virtual_end;
-    };
     RealMatrix sc;
     RealMatrix hc;
     for (int pass = 0; pass < (extended ? 1 : 2); ++pass)
@@ -289,54 +347,7 @@ void solve_basis(Orbitals& ref, const NearestPairs& pairs, const std::vector<Poi
                     h(i, j) -= .5 * overlap(i, j) * (potential[owner[i]] + potential[owner[j]]);
             }
         }
-        coefficients = h;
-        solver.diagonalize(coefficients, eps, select);
-        solver.backtransform(coefficients, ref.virtual_end);
-        auto orient_and_check = [&] {
-            orient_orbitals(ref);
-            const int columns = ref.virtual_end;
-            sc.resize({size, static_cast<std::size_t>(columns)});
-            hc.resize(sc.shape());
-            gemm('N', 'N', m, columns, m, 1, overlap.data(), m, coefficients.data(), m, 0, sc.data(), m);
-            gemm('N', 'N', m, columns, m, 1, h.data(), m, coefficients.data(), m, 0, hc.data(), m);
-            for (int j = 0; j < columns; ++j)
-            {
-                double norm2 = 0;
-                for (int i = 0; i < m; ++i)
-                {
-                    const double diff = hc(i, j) - eps(j) * sc(i, j);
-                    norm2 += diff * diff;
-                }
-                if (!(norm2 <= 1e-22))
-                    return false;
-            }
-            return true;
-        };
-        if (!orient_and_check())
-        {
-            // Diffuse functions can put the largest eigenvalue many orders of
-            // magnitude above the occupied band. Compress the spectrum with
-            // S u = lambda (H - shift S) u, shift one Ha below its lower edge.
-            // Then eps = shift + 1/lambda and u^T S u = lambda.
-            const double shift = eps(0) - 1.;
-            linalg::GeneralizedEigenSolver reciprocal(m);
-            reciprocal.solve(overlap, h - shift * overlap);
-            const auto& lambda = reciprocal.eigenvalues();
-            if (!(lambda(0) > 0))
-                throw std::runtime_error("StdaXtb: nonpositive reciprocal eigenvalue");
-            for (int j = 0; j < m; ++j)
-                eps(j) = shift + 1 / lambda(m - 1 - j);
-            select(eps);
-            for (int j = 0; j < ref.virtual_end; ++j)
-            {
-                const int k = m - 1 - j;
-                const double scale = 1 / std::sqrt(lambda(k));
-                for (int i = 0; i < m; ++i)
-                    coefficients(i, j) = scale * reciprocal.eigenvectors()(i, k);
-            }
-            if (!orient_and_check())
-                throw std::runtime_error("StdaXtb: orbital residual exceeds 1e-11 Ha");
-        }
+        solve_orbitals(ref, solver, window_ha, h, sc, hc);
         if (!extended)
         {
             charge = baseline;

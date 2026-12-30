@@ -2,6 +2,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include <gtest/gtest.h>
+#include <numbers>
 #include <numeric>
 
 namespace ATV::cpu::semiempirical::internal::stda
@@ -12,7 +13,7 @@ TEST(StdaXtbOrbitals, ConstructorResolvesDiffuseAceneBasis)
     // Check the orbital solve alone, before building the response matrix.
     Frame frame(96);
     int atom = 0;
-    const double dx = std::sqrt(3.) * .7;
+    const double dx = std::numbers::sqrt3 * .7;
     auto pair = [&](int z, double x, double y) {
         for (int sign : {-1, 1})
         {
@@ -27,8 +28,8 @@ TEST(StdaXtbOrbitals, ConstructorResolvesDiffuseAceneBasis)
         pair(6, i * dx, (1 + i % 2) * .7);
     for (int i = 1; i < 30; i += 2)
         pair(1, i * dx, 2.49);
-    pair(1, -std::sqrt(3.) * .545, 1.245);
-    pair(1, 30 * dx + std::sqrt(3.) * .545, 1.245);
+    pair(1, -std::numbers::sqrt3 * .545, 1.245);
+    pair(1, 30 * dx + std::numbers::sqrt3 * .545, 1.245);
 
     const Orbitals ref(frame, 2.8 * 12 * units::kEvInHartree);
     EXPECT_EQ(ref.occupied, (62 * 4 + 34) / 2);
@@ -39,8 +40,10 @@ TEST(StdaXtbOrbitals, ConstructorResolvesDiffuseAceneBasis)
     {
         double norm2 = 0;
         for (int i = 0; i < m; ++i)
+        {
             norm2 += ref.coefficients(i, j) *
                      std::inner_product(&ref.overlap(0, i), &ref.overlap(0, i) + m, &ref.coefficients(0, j), 0.);
+        }
         EXPECT_NEAR(norm2, 1., 1e-11);
     }
 }
