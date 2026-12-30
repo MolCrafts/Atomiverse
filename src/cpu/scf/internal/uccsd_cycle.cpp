@@ -278,7 +278,7 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
     for (int m = 0; m < no; ++m)
     {
         for (int e = 0; e < nv; ++e)
-            sectors[1 + (m >= na) - (e >= nva)].pairs.emplace_back(m, e);
+            sectors[1 + static_cast<int>(m >= na) - static_cast<int>(e >= nva)].pairs.emplace_back(m, e);
     }
     singles_in.resize(sectors[1].pairs.size());
     singles_out.resize(singles_in.size());
