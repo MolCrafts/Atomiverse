@@ -108,8 +108,38 @@ and a 0.001 ps step. Bias the distance between tags 1 and 2 with width 0.25 Å, 
 barrier 0.25 eV, factor 10 and pace 2. The reference is the closed form of Invernizzi
 and Parrinello (2020), Eqs. 5, 7, 8 and SI 9–10, for accuracy only.
 
-`atv_perf run --case md.rmsd-metadynamics-cpu --size 37 --steps 100 --threads 1 --warmup 1 --repeats 5 --json -`
-took 0.466973 s at best on one AMD EPYC 9655 thread for 50,653 atoms (6,859 fitted, 49 hills).
+Use `atv_perf run --case md.rmsd-metadynamics-cpu --variant short-blocks --size 37 --steps 100 --threads 1 --warmup 1 --repeats 1 --json -`
+to time 100 one-step calls. Use `--variant rmsd` for one 100-step call.
+Each sample starts with empty history and retains it between calls. The 50,653-atom
+metal-unit LJ liquid at 0.0177 Å⁻³ uses an 8.5 Å cutoff, 2 Å skin and 0.001 ps step.
+Fit the central 19³ atoms (6,859) with a 0.1 eV initial hill, 0.25 Å width,
+300 K and bias factor 10. Pace 2 deposits 49 hills on steps 3, 5, …, 99.
+This closed-form check has no reference runtime.
+
+Best seconds in five alternating rounds on one AMD EPYC 9655 thread, with
+profiling off and setup excluded. One-minute load ranged from 160 to 193
+for native runs, 134 to 173 for Python LJ and 153 to 238 for Python dimers.
+
+| System and calls | dev `7662a33a89` | Before `6f48c518fd` | After `1392a02013` |
+| --- | ---: | ---: | ---: |
+| LJ, 50,653 atoms, native `short-blocks` | 0.918628 | 0.909760 | 0.813567 |
+| LJ, 50,653 atoms, native `rmsd` | 0.590954 | 0.516742 | 0.524968 |
+| LJ, 50,653 atoms, Python 100 × 1 | 1.578462 | 1.493016 | 1.464528 |
+| LJ, 50,653 atoms, Python 1 × 100 | 0.955347 | 1.090502 | 0.918936 |
+| Dimers, 50,000 atoms, Python 500 × 1 | 5.907449 | 6.150126 | 5.317145 |
+| Dimers, 50,000 atoms, Python 1 × 500 | 0.345253 | 0.334758 | 0.282824 |
+
+For Python, set `md.enable_profiling("off")` and warm up for five steps on a
+separate Frame. After `md.run(frame, 0)`, time `for _ in range(n): md.run(frame, 1)`
+or `md.run(frame, n)` with `time.perf_counter()`, including Frame conversion.
+Use the same interior tags for LJ. For both systems use the 240 K velocity recipe below with the corresponding atom count.
+
+For dimers, pair consecutive rows of a 25 × 40 × 50 lattice (z fastest, LJ
+spacing, cubic box 50 spacings wide). Set each initial bond to 3.45 Å along z
+and use only harmonic bonds with K = 0.1 eV/Å² and r₀ = 3.4 Å. Use the same
+mass, timestep and hill parameters as above with one `Metadynamics1D` on
+each of the first 32 bond distances. Both schedules gave 249 hills per bias
+and identical final CVs, bias energies, total energy, positions, velocities and forces.
 
 For a warm history in Python, use the same 37³ liquid and bias parameters with
 240 K velocities from NumPy `default_rng(20261029).normal(size=(50653, 3))` and remove the mean.
@@ -133,7 +163,7 @@ Python `sim.run(frame, 100)` took 0.497696 s versus 1.06051 s for `run 100`.
 | `md.agni-cpu` | `md/agni_cpu.cpp` | MOLPY, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One liquid Al evaluation. Pass `--param model=Al_Batra_2019.agni --param input=liquid.data` (molecular data file, metal). For another snapshot set `--param fx=VALUE` to the first input atom’s reference x force in eV/Å. |
 | `md.metad-multi-cpu` | `md/metad_multi_cpu.cpp` | PATH, MD, POTENTIALS, NEIGHBOR, FP64 | `metadynamics`, `two-distances` | Time Verlet with joint metadynamics from empty history, excluding setup. Check finite energies and 49 hills after 100 steps or 500 after 1,001 steps, respectively. |
 | `md.opes-1d-cpu` | `md/opes_1d_cpu.cpp` | PATH, MD, POTENTIALS, NEIGHBOR, FP64 | `opes` | Time Verlet with fixed-width distance OPES from empty history, excluding setup. Check 49 kernels after 100 steps, positive normalization and finite energy. |
-| `md.rmsd-metadynamics-cpu` | `md/rmsd_metadynamics_cpu.cpp` | PATH, MD, POTENTIALS, NEIGHBOR, FP64 | `rmsd` | Wall time for `--steps` (100) velocity Verlet steps of a metal-unit LJ liquid with well-tempered RMSD metadynamics on the tagged interior, `--size`³ atoms (37). Each sample starts with the same coordinates and empty history. Setup is untimed. |
+| `md.rmsd-metadynamics-cpu` | `md/rmsd_metadynamics_cpu.cpp` | PATH, MD, POTENTIALS, NEIGHBOR, FP64 | `rmsd`, `short-blocks` | Wall time for `--steps` (100) velocity Verlet steps of a metal-unit LJ liquid with well-tempered RMSD metadynamics on the tagged interior, `--size`³ atoms (37). Run the full interval once (default) or one step per call. Each sample starts with the same coordinates and empty history. Setup is untimed. |
 | `md.pair-table-spline-cpu` | `md/pair_table_spline_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One warm Evaluate call on a binary liquid of `--size`³ atoms (37), 0.0177 atoms/Å³, 0.3 Å skin. Checks net force and pair energy. Artifact `snapshot.csv`. |
 | `md.three-body-table-cpu` | `md/three_body_table_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | Warm Evaluate on a binary liquid of `--size`³ atoms (37), 0.0177 atoms/Å³, 5.5 Å cutoff and 0.3 Å skin. Checks net force and pair energy. Artifact `snapshot.csv`. |
 | `md.sw-cpu` | `md/sw_cpu.cpp` | MOLPY, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One warm Si evaluation at 0.055 atoms/Å³ with a 0.3 Å skin, `--size`³ atoms (37). Checks net force. |

@@ -279,3 +279,4 @@ scf.dhf,hartree-fock/dhf-gaussian-nuclei,PySCF,--threads 1 --size 8
 semiempirical.gfn2-stress,semiempirical/gfn2-periodic-stress,tblite,--size 5 --threads 1
 sampling.mixture-gcmc,sampling/gcmc-μvt,Closed form (Frenkel and Smit 2002 §5.6.1),--size 37 --steps 100 --threads 1 --warmup 1 --repeats 5
 multiscale.qmmm-opt-electrostatic,multiscale/qm-mm-geometry-opt,PySCF,--threads 1
+md.rmsd-metadynamics,sampling/well-tempered-metad-1d,Closed form,--variant short-blocks --size 37 --steps 100 --threads 1
