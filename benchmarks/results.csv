@@ -83,7 +83,7 @@ minimize.cell,cpu,"32,768 atoms",,,,OpenMM,,2.62,,2026-12-28
 minimize.cell,cuda,"32,768 atoms",,,,OpenMM,,28.78,,2026-12-28
 minimize.cell-triclinic,cpu,,,,,OpenMM,,1.05,,2026-12-27
 minimize.internal-coordinates,cpu,24 sites,1,,,OpenMM,,1.65,,2026-12-28
-multiscale.pb-molecular,cpu,"2IAH chain A, 11641 atoms, 1 Å, 150 mM, grounded",1,AMD EPYC 9655 96-Core Processor,1.18992,AmberTools 26.0 Sander,11.9658,10.06,73280f6ba,2026-12-29
+multiscale.pb-molecular,cpu,"2IAH chain A, 11641 atoms, 1 Å, 150 mM, grounded",1,AMD EPYC 9655 96-Core Processor,0.997632,AmberTools 26.0 Sander,11.429,11.46,25121edf4,2026-12-30
 multiscale.qeq,cpu,,,,,LAMMPS,,1.88,,2026-12-28
 multiscale.qeq,cuda,,,,,LAMMPS,,18.53,,2026-12-28
 multiscale.qmmm-mechanical,cpu,"32,768 MM atoms",,,,OpenMM,,1.06,,2026-12-27
