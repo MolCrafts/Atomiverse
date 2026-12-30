@@ -198,6 +198,24 @@ Shift also replaces $\sin\theta$ by $h$ in the energy term
 $-U\sin\theta\sin\theta_0/2$. Delta keeps the true sine in its energy.
 Below the floor, the regularized forces need not equal the energy gradient.
 
+Use `atv.potentials.angle.CosineShiftExp(Umin, theta0, a)` to change the
+stiffness at fixed well depth. Supply three finite, nonempty tables of
+the same length, indexed by raw angle type as above. Give $U_{\min}$ in
+run energy units, $\theta_0$ in radians and signed, dimensionless $a$.
+With $c=\cos\theta$ and $p=c\cos\theta_0+h\sin\theta_0$, the energy is
+
+$$
+E = \begin{cases}
+-U_{\min}(1+p)[4+a(p-1)]/8 & |a|<0.001,\\
+-U_{\min}\dfrac{\exp[a(1+p)/2]-1}{\exp(a)-1} & |a|\ge 0.001.
+\end{cases}
+$$
+
+At $a=0$ this gives the shift convention. Positive $a$ narrows the well
+and negative $a$ broadens it. The same sine floor $h$ applies to the
+energy and the angular force projection. Below the floor the regularized
+force need not equal the energy gradient. A collapsed leg raises an error.
+
 The first leg in this example crosses the periodic boundary. The angle is
 $90^\circ$, so each evaluation gives the energy at the minimum.
 
@@ -227,6 +245,12 @@ for mode, scale in (("shift", 5.0), ("delta", 2.5)):
     driver.set_evaluator(term)
     driver.run(frame)
     print(mode, frame.meta["energy_angle"])  # -5 and 0 to roundoff
+
+term = atv.potentials.angle.CosineShiftExp(Umin=[5.0], theta0=[np.pi / 2], a=[8.0])
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_evaluator(term)
+driver.run(frame)
+print(frame.meta["energy_angle"])  # -5 to roundoff
 ```
 
 For dynamics, pass the same term to `atv.md.MD.set_evaluator` and set a
@@ -634,7 +658,8 @@ PM3, DFTB0, GFN0 and GFN1.
   the converged density. Convergence requires both the density and the energy
   tolerance.
 - **DFTB** — `DFTB0` (non-SCC), `DFTB2` (SCC) and `DFTB3` (third order) on the
-  shipped Slater-Koster tables for H/C/N/O. For insulating cells, see
+  shipped Slater-Koster tables for H/C/N/O. [Molecular DFTB0](../tutorial/methods/semiempirical-dftb0.md)
+  accepts mio-1-1 (default) and 3ob-3-1 for neutral closed shells. For insulating cells, see
   [periodic DFTB0 and bands](../tutorial/methods/semiempirical-dftb0.md#periodic-cells-and-bands).
   DFTB2 supports mio-1-1 and
   [3ob-3-1 for molecules and crystals](../tutorial/methods/semiempirical-dftb2.md#periodic-3ob).
@@ -706,6 +731,49 @@ Python, pass `device="cuda"` to the same constructors.
 See [Chapter 17](../tutorial/ch17-semiempirical-am1.md) for usage and the
 [method-by-method roadmap](../roadmap/semiempirical.md) for coverage and
 variant limits.
+
+### Vertical singlet absorption with sTDA-xTB
+
+For an isolated neutral closed-shell molecule of H, C, N and O, prepare the
+zero-temperature reference once. This water example uses Å.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame(
+    {
+        "atoms": {
+            "atomic_number": np.array([8, 1, 1], dtype=np.uint32),
+            "x": np.zeros(3),
+            "y": np.array([0.0, 0.757, -0.757]),
+            "z": np.array([0.0, 0.587, 0.587]),
+        }
+    }
+)
+frame.meta["units_style"] = "electronic"
+spectrum = atv.semiempirical.StdaXtb(frame, energy_cutoff_ev=18.0)
+print(spectrum.energy_cutoff_ev, spectrum.pt_threshold_ha)
+sticks = spectrum.solve(3)
+for energy, strength in zip(sticks.energy_ev, sticks.oscillator_strength):
+    print(energy, strength)
+```
+
+Each stick has a positive excitation energy in eV and a dimensionless
+oscillator strength, which can be zero. The cutoff controls both the
+[configuration selection](../tutorial/electronic-excitations.md#stda-xtb-singlets)
+and the highest root returned. Changing it can move the lower roots.
+The optional `pt_threshold_ha` defaults to 0.0001 Ha. Both settings are
+read-only. Construct a new solver to change either value.
+An empty selection or a request for more roots than the window contains raises `ValueError`.
+Use `pair_occ` and `pair_virt` as zero-based MO indices into the full
+extended basis. The first `n_primary` pairs are primary. Each `gap_ev`
+includes the virtual shift. Check `residual_ha` per root.
+
+The solver leaves the Frame unchanged. Construct a new solver after moving
+atoms. The calculation uses open molecular positions and provides sticks
+without broadening, nuclear gradients or a total energy.
 
 ### AM1-BCC charges (GAFF / GAFF2)
 

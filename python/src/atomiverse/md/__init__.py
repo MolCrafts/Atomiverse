@@ -238,7 +238,8 @@ class MD:
         ``NoseHooverNH`` and ``ParrinelloRahmanNPT``
         (the same scheme with a full, shearable cell matrix) *replace* the
         plain integrator — they integrate, thermostat and barostat in one
-        step, so do not add a separate thermostat or barostat with them.
+        step. With ``NoseHooverNH(tau_T=0)`` the particle thermostat is off.
+        An optional Berendsen bath then acts after the isotropic pressure step.
         ``RigidNVT`` integrates all sites as rigid bodies in a fixed cell.
         It has its own thermostat and uses the Frame's ``atoms.body_id``.
         ``NvtSllod`` likewise replaces the plain integrator and already
@@ -446,6 +447,16 @@ class MD:
         """Read-only interval limits, or None for fixed steps. Omitted limits remain None."""
         self._require_same_device("adaptive timestep", "cpu")
         return self._cpp.adaptive_timestep
+
+    @property
+    def barostat_reference_temperature(self) -> float:
+        """Temperature used by the local NoseHooverNH barostat in run units.
+
+        Read after run(frame, 0) or a positive run. NPH keeps its initial
+        reference across chunks, while NPT reports the live target.
+        """
+        self._require_same_device("barostat_reference_temperature", "cpu")
+        return self._cpp.barostat_reference_temperature
 
     @property
     def timestep(self) -> float:
@@ -1069,6 +1080,7 @@ _MD_EVALUATORS = (
     _cpp.FixSetForce,
     _cpp.FixSMD,
     _cpp.FixSpringSelf,
+    _cpp.FixSpringCouple,
     _cpp.FixSpringTether,
     _cpp.FixViscous,
     _cpp.FixWallHarmonic,
@@ -1091,6 +1103,7 @@ _MD_EVALUATORS = (
     _cpp.StillingerWeber,
     _cpp.DispersionD3,
     _cpp.ADP,
+    _cpp.EAM,
     _cpp.AGNI,
     _cpp.ReaxFFBonds,
     _cpp.Tersoff,

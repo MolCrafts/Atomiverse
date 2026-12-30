@@ -930,6 +930,64 @@ $v\,dt$ to give `next_target`, which can be negative. Keep the same MD and
 Frame for a split trajectory so the direction history, target and work
 carry over. Refreshing the same step leaves the clock and work unchanged.
 
+## Couple two groups with a spring
+
+Use two distinct positive single-bit selectors in `atoms.group_mask`.
+A mask of 3 belongs to both groups below and receives both contributions.
+Zero selects neither. Each group needs members with finite positive mass.
+
+```python
+import molpy
+import numpy as np
+import atomiverse as atv
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(16)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.ones(2, dtype=np.uint64))
+atoms.insert("group_mask", np.array([1, 2], dtype=np.uint64))
+atoms.insert("mass", np.array([1.0, 2.0]))
+atoms.insert("x", np.array([7.0, 2.0]))
+for key in ("y", "z", "vx", "vy", "vz"):
+    atoms.insert(key, np.zeros(2))
+frame["atoms"] = atoms
+sim = atv.md.MD(device="cpu", units="lj")
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
+spring = atv.md.FixSpringCouple(2, 1, 2, (0, None, 0), r0=1)
+sim.set_evaluator(spring)
+sim.run(frame, 0)
+print(spring.last_energy, spring.force)  # 16 and (-8, 0, 0)
+sim.run(frame, 1)
+frame["atoms"]["group_mask"][1] = 3  # add the second atom to A and keep it in B
+sim.run(frame, 1)  # continue to step two
+```
+
+The spring subtracts the offset from the unwrapped center of mass of B
+minus that of A. A `None` coordinate drops that axis. Image counters include
+lattice tilt, with no minimum-image reduction. For projected distance
+`r` (floored at 1e-10 in run lengths), the potential includes
+`K * (r - r0)**2 / 2` exactly once. Use finite positive stiffness in energy
+per squared length, finite offsets and a finite nonnegative rest length.
+Read the unwrapped centers from `com_a` and `com_b`. For projected displacement
+`d`, the load on A is `force = K * (r - r0) * d / r`. The floor leaves the
+numerator's displacement unchanged, so coincident centers exert zero force.
+Group B receives `reaction = -force`. Each member receives its mass fraction
+of its group's load. The magnitude `signed_force` is negative in compression.
+The latest contribution `last_energy` is included in `frame.meta["energy"]`
+without a virial term.
+
+Use single-rank velocity Verlet and one spring instance per live driver.
+Repeated calls on the same frame continue the motion. You can edit
+`group_mask` or `mass` between calls if every component accepts the change.
+Verlet recomputes the spring force before the next half-kick. This example
+needs no neighbor list. With a `NeighborList` attached, use a fresh frame
+for membership or mass changes.
+
+In C++, supply a populated integer mask column with the `kColMigrate` flag
+so it follows atoms through sorting. Marking the column unset invalidates its stored bits.
+
 ## Rotate atoms about a fixed line
 
 Use `atv.md.FixMove` with `MD.set_observer` and velocity Verlet to prescribe

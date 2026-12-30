@@ -100,21 +100,24 @@ void NoseHooverNH::build(const cpu::BuildContext& ctx)
     nktv2p_ = ctx.runtime.units.pressure.scale();
     // Without a thermostat the masses use t0, set once from ptemp or the
     // current temperature and kept across runs.
-    if (!thermostat_ && t0_ == 0.0)
+    if (!thermostat_ && !t0_)
     {
-        t0_ = T_target_;
-        if (t0_ <= 0.0)
+        double reference = T_target_;
+        if (reference <= 0.0)
         {
-            t0_ = 2.0 * compute_global_KE(ctx.runtime, ctx.frame, owned_count(ctx)) /
-                  (static_cast<double>(n_dof_) * boltz_);
-            if (!(t0_ >= 1e-6))
+            reference = 2.0 * compute_global_KE(ctx.runtime, ctx.frame, owned_count(ctx)) /
+                        (static_cast<double>(n_dof_) * boltz_);
+            if (!(reference >= 1e-6))
             {
                 throw std::runtime_error("NoseHooverNH: current temperature too close to zero; "
                                          "give T_target as the barostat reference temperature");
             }
         }
+        if (!std::isfinite(reference))
+            throw std::invalid_argument("NoseHooverNH: barostat reference temperature must be finite");
+        t0_ = reference;
     }
-    kT_ = boltz_ * (thermostat_ ? T_target_ : t0_);
+    kT_ = boltz_ * (thermostat_ ? T_target_ : *t0_);
 
     // Standard MTK masses (Tuckerman 2006 §III).
     //   Q_t[0] = N_f kT tau_T^2 drives the full KE reservoir;
@@ -154,9 +157,8 @@ void NoseHooverNH::build(const cpu::BuildContext& ctx)
     tdrag_factor_ = thermostat_ ? 1.0 - drag_ * dt_ / tau_T_ : 1.0;
     pdrag_factor_ = barostat_ ? 1.0 - drag_ * dt_ / tau_P_ : 1.0;
 
-    // Initial KE at equipartition — used in step 0's first NHC update
-    // before any velocity update has produced a real KE_global_.
-    KE_global_ = 0.5 * static_cast<double>(n_dof_) * kT_;
+    // initialize_forces publishes the globally reduced starting kinetic energy.
+    KE_global_ = ctx.frame.meta.get(kKinetic);
 }
 
 /// Linear ramp of the target:
@@ -291,12 +293,25 @@ void NoseHooverNH::nhc_baro_half(double half_dt)
 ///
 /// The MTK correction is twice the kinetic energy of the active axes
 /// divided by the product of the number of active axes and the atom count.
-void NoseHooverNH::update_eps_dot(const cpu::LaunchContext& ctx, double half_dt)
+void NoseHooverNH::update_eps_dot(const cpu::LaunchContext& ctx, double half_dt, double mtk_kinetic)
 {
     const auto& f = ctx.frame;
     const double V = f.box.volume();
     if (V <= 0.0)
         return;
+
+    const auto& vir = f.meta.get(kStress);
+    if (isotropic_nph())
+    {
+        // All three edges share one rate. The pressure uses the live trace,
+        // while the MTK term uses the temperature at the last integration
+        // boundary (before any external velocity rescaling).
+        const double pv = (vir[0] + vir[1] + vir[2] + 2 * KE_global_) / 3;
+        const double mtk = 2 * mtk_kinetic / (3.0 * n_atoms_global_);
+        const double kick = half_dt * (pv - V * P_target_ / nktv2p_ + mtk) / axis_mass_;
+        eps_dot_.fill((eps_dot_[0] + kick) * pdrag_factor_);
+        return;
+    }
 
     // Standard MTK sign convention (Tuckerman 2006): pressure positive ⇔
     // compressive. `frame.meta.get(kStress)[0..2]` holds the per-axis
@@ -314,7 +329,6 @@ void NoseHooverNH::update_eps_dot(const cpu::LaunchContext& ctx, double half_dt)
 
     // Reduce has published the global virial before the end-of-step NPT
     // update. The next initial_integrate reads the same global tensor.
-    const auto& vir = f.meta.get(kStress);
     // Per-axis virial + kinetic diagonal, with the averaging of coupled axes:
     //   * couple_xy  → average (xx,yy) only; z independent (semi-isotropic)
     //   * pdim==3 and not couple_xy → isotropic average of all three
@@ -663,6 +677,9 @@ void NoseHooverNH::launch(const cpu::LaunchContext& ctx)
     }
     else if (ctx.at(ATV::md::Phase::initial_integrate))
     {
+        // Setup seeds the first kick from measured K, independent of the
+        // reference temperature used for the barostat masses.
+        const double previous_kinetic = KE_global_;
         // Read actual velocities, including changes between run segments.
         KE_global_ = compute_global_KE(ctx.runtime, ctx.frame, n);
         // Interpolate the live thermostat setpoint for this step before the
@@ -689,7 +706,7 @@ void NoseHooverNH::launch(const cpu::LaunchContext& ctx)
             nhc_atoms_half(ctx, half_dt); // P2
         if (barostat_)
         {
-            update_eps_dot(ctx, half_dt); // uses prev step's reduced stress
+            update_eps_dot(ctx, half_dt, previous_kinetic);
             scale_v_by_baro(ctx, half_dt);
         }
         kick_v_by_force(ctx, 0.5 * step, drift);
@@ -709,8 +726,8 @@ void NoseHooverNH::launch(const cpu::LaunchContext& ctx)
 
         if (barostat_)
         {
-            scale_v_by_baro(ctx, half_dt); // P8
-            update_eps_dot(ctx, half_dt);  // P9 -- new pressure
+            scale_v_by_baro(ctx, half_dt);            // P8
+            update_eps_dot(ctx, half_dt, KE_global_); // P9 -- new pressure
         }
         // Outer-NHC order reverses to atoms-then-baro on the back-half to keep
         // the full step symmetric Trotter.
