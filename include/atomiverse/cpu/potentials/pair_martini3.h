@@ -24,6 +24,12 @@ class PairMartini3 final : public PairPotential
     /// @param ratio Exterior to interior dielectric ratio, positive or infinity.
     PairMartini3(const std::vector<LJTypeCoeff>& coeffs, double cutoff, double coulomb, double ratio);
     [[nodiscard]] std::string name() const override { return "martini3"; }
+    /// @brief Report storage for the resolved coefficients and filtered neighbor rows.
+    /// @return Bytes occupied by the pair table and exclusion cache.
+    [[nodiscard]] std::size_t memory_bytes() const override
+    {
+        return table_.pairs().size() * sizeof(LJPairCoeff) + special_.memory_bytes();
+    }
     [[nodiscard]] bool trial_invariant() const override { return true; }
     [[nodiscard]] std::span<const GhostField> declare_ghosts() const override
     {

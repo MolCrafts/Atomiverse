@@ -1674,9 +1674,11 @@ the typed frame.
 shifted 12–6 and reaction-field pair evaluator, harmonic stretches and
 squared-cosine bends. Supply a fully periodic box wider than twice the cutoff
 in each direction, positions, masses, fixed charges (including zeros), and
-either `type` labels or integer `type_id` values. Labels take precedence when
-both columns occur. The compiler renumbers active types on a copy and
-preserves atom tags and order.
+either `type` labels or nonnegative integer `type_id` values. Only the
+`atoms`, `bonds` and `angles` blocks may contain rows. Within each block
+that supplies both columns, each label must map to exactly one ID and each
+ID to exactly one label. Use the labels as parameter keys in that case.
+The compiler renumbers active types on a copy and preserves atom tags and order.
 
 Here are two W beads from the [Martini 3.0.0 tables](https://github.com/marrink-lab/martini-forcefields/tree/main/martini_forcefields/regular/v3.0.0/gmx_files).
 

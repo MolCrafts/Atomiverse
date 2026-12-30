@@ -319,6 +319,11 @@ def compile_martini3(
 ) -> Compiled:
     """Compile a periodic Martini 3 bead Frame with direct-bond exclusions.
 
+    Only atoms, bonds and angles may contain rows. In each block, supply
+    type labels or nonnegative integer type_id values. If both columns
+    are present, they must correspond one to one within that block.
+    Use the labels as parameter keys whenever present.
+
     Map each unordered pair of bead labels (or integer type IDs) to
     (sigma in nm, epsilon in kJ/mol). Map bond types to (r0 in nm, k in
     kJ/mol/nm²) and angle types to (theta0 in degrees, k in kJ/mol).
