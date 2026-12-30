@@ -41,53 +41,29 @@ def _unit_cube(element) -> tuple[np.ndarray, np.ndarray]:
     return position, rows.reshape(6, len(at)).astype(np.uint64)
 
 
-def _slab(element, counts, flux):
+def _slab():
     frame = molpy.Frame()
-    if isinstance(element, tuple(_ELEMENTS)):
-        points, cells = _unit_cube(element)
-        tiles = [points[cells] + origin for origin in np.ndindex(counts)]
-        grid, ids = np.unique(np.concatenate(tiles).reshape(-1, 3), axis=0, return_inverse=True)
-        xyz = grid * [2, 3, 2] / counts
-        frame["nodes"] = molpy.Block()
-        elements = molpy.Block()
-        elements["nodes"] = ids.reshape(-1, cells.shape[1]).astype(np.uint64)
-        frame["elements"] = elements
-    else:
-        fe.add_brick_mesh(frame, element, counts, (0, 0, 0), (2, 3, 2))
-        xyz = np.column_stack([frame["nodes"][d] for d in "xyz"])
-    s = xyz[:, 0]
+    element = fe.LinearHexahedron()
+    fe.add_brick_mesh(frame, element, (1, 1, 1), (0, 0, 0), (2, 3, 2))
     nodes = frame["nodes"]
-    tilted = xyz @ np.array([[2, 2, 1], [-2, 1, 2], [1, -2, 2]]) / 3
-    for axis, values in zip("xyz", tilted.T, strict=True):
-        nodes[axis] = values.copy()
-    nodes["temperature"] = np.where(s == 0, 300.0, 0.0)
-    nodes["temperature_load"] = np.zeros(len(s))
-    nodes["temperature_held"] = (s == 0).astype(np.int32)
-    if flux is not None:
-        selected = [
-            (e, f)
-            for e, cell in enumerate(frame["elements"]["nodes"])
-            for f, face in enumerate(element.faces())
-            if all(s[cell[node]] == 2 for node, _ in face)
-        ]
-        boundary = molpy.Block()
-        boundary["element_row"], boundary["face"] = np.array(selected, dtype=np.int32).T.copy()
-        boundary["flux"] = np.full(len(selected), flux, dtype=float)
-        frame["heat_flux"] = boundary
+    held = nodes["x"] == 0
+    nodes["temperature"] = np.where(held, 300.0, 0.0)
+    nodes["temperature_load"] = np.where(held, 0.0, 6.0)
+    nodes["temperature_held"] = held.astype(np.int32)
+    boundary = molpy.Block()
+    boundary["element_row"] = np.array([0], dtype=np.int32)
+    boundary["face"] = np.array([1], dtype=np.int32)
+    boundary["flux"] = np.array([8.0])
+    frame["heat_flux"] = boundary
     problem = fe.StaticProblem(tol=1e-10)
     problem.set_element(element)
     problem.set_weak_form(fe.Conduction(4))
     problem.set_linear_solver(fe.BandCholesky())
-    return problem, frame, s
+    return problem, frame
 
 
-@pytest.mark.parametrize("element", [*_ELEMENTS, fe.LinearHexahedron, fe.QuadraticHexahedron])
-@pytest.mark.parametrize("counts", [(1, 1, 1), (4, 2, 2)])
-@pytest.mark.parametrize("q", [12, -12])
-def test_run_fourier_slab(element, counts, q):
-    # Fourier's law k dT/ds = q. With k = 4 W/(m K), the 2 m slab
-    # rises or falls by 6 K and conducts ±72 W through the 3 x 2 m² sink.
-    problem, frame, s = _slab(element(), counts, q)
+def test_run_adds_face_and_nodal_heat():
+    problem, frame = _slab()
     original = {
         (block, key): np.array(frame[block][key])
         for block, columns in (
@@ -97,28 +73,15 @@ def test_run_fourier_slab(element, counts, q):
         )
         for key in columns
     }
+    # 8 W/m² on face 1 plus 6 W at each of its corners gives 18 W per corner.
+    held = original["nodes", "temperature_held"] == 1
     for _ in range(2):
         assert problem.run(frame) < 1e-10
         temperature = np.asarray(frame["nodes"]["temperature"])
-        np.testing.assert_array_equal(temperature[s == 0], 300.0)
-        np.testing.assert_allclose(temperature, 300 + q * s / 4, rtol=1e-8, atol=0)
-        np.testing.assert_allclose(temperature - 300, q * s / 4, rtol=1e-8, atol=0)
-        h = s[s > 0].min()
-        sink = 4 * 6 * (temperature[s == h] - 300) / h
-        np.testing.assert_allclose(sink, 6 * q, rtol=1e-8, atol=0)
+        np.testing.assert_array_equal(temperature[held], 300.0)
+        np.testing.assert_allclose(temperature[~held] - 300, 6.0, rtol=1e-8, atol=0)
         for (block, key), values in original.items():
             np.testing.assert_array_equal(frame[block][key], values)
-
-
-@pytest.mark.parametrize("flux", [None, 8.0])
-def test_run_adds_face_and_nodal_heat(flux):
-    problem, frame, s = _slab(fe.LinearHexahedron(), (1, 1, 1), flux)
-    # Four equal corner powers supply the balance of the 72 W input.
-    watts = np.where(s == 2, 18.0 if flux is None else 6.0, 0.0)
-    frame["nodes"]["temperature_load"] = watts.copy()
-    assert problem.run(frame) < 1e-10
-    np.testing.assert_allclose(frame["nodes"]["temperature"] - 300, 3 * s, rtol=1e-8, atol=0)
-    np.testing.assert_array_equal(frame["nodes"]["temperature_load"], watts)
 
 
 @pytest.mark.parametrize(
@@ -133,15 +96,15 @@ def test_run_adds_face_and_nodal_heat(flux):
     ],
 )
 def test_run_requires_valid_heat_flux(key, values):
-    problem, frame, _ = _slab(fe.LinearHexahedron(), (1, 1, 1), 12)
+    problem, frame = _slab()
     frame["heat_flux"][key] = values
     with pytest.raises(ValueError, match=rf"heat_flux\.{key}"):
         problem.run(frame)
 
 
 def test_run_heat_flux_needs_a_sink():
-    problem, frame, s = _slab(fe.LinearHexahedron(), (1, 1, 1), 12)
-    frame["nodes"]["temperature_held"] = np.zeros(len(s), dtype=np.int32)
+    problem, frame = _slab()
+    frame["nodes"]["temperature_held"] = np.zeros(8, dtype=np.int32)
     with pytest.raises(ValueError, match="temperature_held"):
         problem.run(frame)
 

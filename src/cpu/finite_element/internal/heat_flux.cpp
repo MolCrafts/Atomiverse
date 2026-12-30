@@ -43,14 +43,11 @@ double affine_area(const Face& face, std::span<const Vec3> reference, std::span<
     const Vec3 normal = u.cross(v);
     const Vec3 dual_u = v.cross(normal) / normal.norm_squared();
     const Vec3 dual_v = normal.cross(u) / normal.norm_squared();
-    // A large translation affects the rounding of only that coordinate.
+    // Both the residual and its roundoff scale are local to the stored
+    // face. A translation must not enlarge the allowed distortion.
     Vec3 tolerance;
     for (int d = 0; d < 3; ++d)
-    {
-        const double scale = std::max({std::abs(position[a][d]), std::abs(position[b][d]), std::abs(position[c][d]),
-                                       std::abs(edge[d]), std::abs(other[d])});
-        tolerance[d] = 64 * std::numeric_limits<double>::epsilon() * scale;
-    }
+        tolerance[d] = 64 * std::numeric_limits<double>::epsilon() * std::max(std::abs(edge[d]), std::abs(other[d]));
     for (std::size_t i = 3; i < face.size(); ++i)
     {
         const int node = face[i].node;
