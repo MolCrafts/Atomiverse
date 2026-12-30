@@ -8,11 +8,10 @@
 
 namespace atv_perf
 {
-inline void alkyl_forces(Session& s, double scale)
+inline ATV::cpu::Frame alkyl(int n)
 {
     using namespace ATV;
     // Planar zigzag backbone with one terminal H omitted, C_n H_(2n+1).
-    const int n = s.size(80);
     cpu::Frame frame(3 * n + 1);
     frame.box = cpu::Box::cubic(4. * n + 30.);
     auto atom = [&](int i, int number, double x, double y, double z) {
@@ -34,6 +33,12 @@ inline void alkyl_forces(Session& s, double scale)
         if (i == n - 1)
             atom(3 * n, 1, x + 0.89, y - 0.63 * sign, 0.);
     }
+    return frame;
+}
+
+inline void radical_forces(Session& s, ATV::cpu::Frame frame, double scale)
+{
+    using namespace ATV;
     cpu::semiempirical::GFN2 model{0, 2, cpu::semiempirical::DftbBoundary::cluster, scale};
     model.set_convergence(2e-9);
     model.set_max_iter(500);

@@ -1,4 +1,4 @@
-#include "gfn2_alkyl.h"
+#include "gfn2_radical.h"
 
 namespace
 {
@@ -19,6 +19,6 @@ ATV_PERF_CASE(s, {"semiempirical.gfn2-open-shell-cpu",
                   0.03,
                   1e-5})
 {
-    alkyl_forces(s, 0.);
+    radical_forces(s, alkyl(s.size(80)), 0.);
 }
 } // namespace

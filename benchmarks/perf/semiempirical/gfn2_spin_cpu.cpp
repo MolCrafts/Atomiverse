@@ -1,4 +1,5 @@
-#include "gfn2_alkyl.h"
+#include "../polyglycine_geometry.h"
+#include "gfn2_radical.h"
 
 namespace
 {
@@ -13,11 +14,11 @@ using namespace atv_perf;
 ATV_PERF_CASE(s, {"semiempirical.gfn2-spin-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
-                  "Spin-polarized GFN2 radical forces, size in carbons",
-                  {"alkyl"},
+                  "Spin-polarized GFN2 forces on alkyl (carbons) or peptide (glycine residues) radicals",
+                  {"alkyl", "peptide"},
                   0.03,
                   1e-5})
 {
-    alkyl_forces(s, 1.);
+    radical_forces(s, s.variant() == "peptide" ? polyglycine::geometry(s.size(32), true) : alkyl(s.size(80)), 1.);
 }
 } // namespace
