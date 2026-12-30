@@ -5,6 +5,8 @@
 ::: ATV::cpu::AngleMM3
 ::: ATV::cpu::AngleMM3::K
 ::: ATV::cpu::AngleMM3::theta0
+::: ATV::cpu::AngleNanotubeBend
+::: ATV::cpu::AngleNanotubeBend::rows
 ::: ATV::cpu::AngleSDK
 ::: ATV::cpu::AngleTable
 ::: ATV::cpu::AngleWormLikeChain
