@@ -134,11 +134,6 @@ class ElasticVibration(Case):
         return np.linalg.norm(leakage, axis=0), 1e-10, "1"
 
 
-class Psllod(Case):
-    name = "sllod-psllod"
-    needs = ("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS", "ATV_BUILD_NEIGHBOR")
-
-
 @dataclass(frozen=True)
 class Rotation(Case):
     name: str
@@ -151,9 +146,17 @@ class Rotation(Case):
 ROTATIONS = [Rotation("fix-move-rotate", (0.1, 5, 5), (1, 2, 2), 0.64)]
 
 
+@dataclass(frozen=True)
 class SllodContinuation(Case):
-    name = "sllod-continuation"
-    needs = ("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS", "ATV_BUILD_NEIGHBOR")
+    name: str
+    psllod: bool
+    needs: tuple[str, ...] = ("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS", "ATV_BUILD_NEIGHBOR")
+
+
+SLLOD_CONTINUATIONS = [
+    SllodContinuation("sllod-continuation", psllod=False),
+    SllodContinuation("sllod-psllod", psllod=True),
+]
 
 
 class ConfigTemperatureEquilibrium(Case):

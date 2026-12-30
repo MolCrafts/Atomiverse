@@ -29,11 +29,37 @@ def test_psllod_is_read_only():
         bath.psllod = True
 
 
+@pytest.fixture
+def sim():
+    sim = atv.md.MD(device="cpu", units="lj")
+    sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    sim.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5, energy_shift=True))
+    return sim
+
+
+@pytest.mark.parametrize("n_atoms", [1])
+@pytest.mark.parametrize("psllod", [False, True])
+def test_run_free_particle_extension(sim, argon_frame, psllod):
+    dt, rate = 0.002, 0.5
+    argon_frame.box = molpy.Box.cube(8.0)
+    atoms = argon_frame["atoms"]
+    for axis, position in zip("xyz", (6.0, 2.0, 4.0), strict=True):
+        atoms[axis] = np.array([position])
+        atoms["v" + axis] = np.zeros(1)
+    sim.set_integrator(atv.md.integrator.NvtSllod(1, 0.1, dt, rate, 0, tchain=3, psllod=psllod))
+    sim.run(argon_frame, 1)
+    # No thermostat degrees of freedom. Both half-kicks use the old edge.
+    # p-SLLOD scales the initial lab vx=1 twice. Plain SLLOD starts at cx=0,
+    # then the drift gives cx=-rate*dt for the second kick.
+    expected = (1 - rate * dt / 2) ** 2 if psllod else 1 + (rate * dt) ** 2 / 2
+    assert argon_frame["atoms"]["vx"][0] == pytest.approx(expected, rel=0, abs=1e-12)
+
+
 @pytest.mark.parametrize("direction", range(6), ids=["x", "y", "z", "yz", "xz", "xy"])
 @pytest.mark.parametrize("links", [1, 3])
 @pytest.mark.parametrize("steps", [1, 7])
 @pytest.mark.parametrize("mode", [True, False, None], ids=["p", "plain", "default"])
-def test_run_psllod(direction, links, steps, mode, tmp_path):
+def test_run_psllod(sim, direction, links, steps, mode, tmp_path):
     i, j = ((0, 0), (1, 1), (2, 2), (1, 2), (0, 2), (0, 1))[direction]
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
@@ -48,9 +74,6 @@ def test_run_psllod(direction, links, steps, mode, tmp_path):
     atoms.insert("type_id", np.ones(3, dtype=np.uint32))
     atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
     frame["atoms"] = atoms
-    sim = atv.md.MD(device="cpu", units="lj")
-    sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
-    sim.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5, energy_shift=True))
     options = {} if mode is None else {"psllod": mode}
     bath = atv.md.integrator.NvtSllod(1, 0.1, 0.002, 0.5, direction, tchain=links, **options)
     assert bath.psllod is bool(mode)

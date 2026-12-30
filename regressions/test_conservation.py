@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 import atomiverse as atv
 import molpy
 import numpy as np
-from catalog import ROTATIONS, AdiabaticPath, Case, Psllod, SllodContinuation, cases, dftb2
+from catalog import ROTATIONS, SLLOD_CONTINUATIONS, AdiabaticPath, Case, cases, dftb2
 from systems import System, argon, rigid_waters, three_atoms, water
 
 KB = 8.617333262e-5  # [eV/K]
@@ -291,42 +291,18 @@ def test_rotation_preserves_rigid_geometry(row, check):
     check("split_velocity", abs(endpoints[0][1] - endpoints[1][1]), 1e-12, "lj")
 
 
-@cases("row", [Psllod()])
-def test_psllod_free_particle(row, check):
-    """One atom has no thermostat degrees of freedom and no pair forces."""
-    dt, rate = 0.002, 0.5
-    system = System(
+@cases("row", SLLOD_CONTINUATIONS)
+def test_sllod_preserves_peculiar_velocity_and_split_state(row, check):
+    """Compare split and continuous extension and shear, including shear flips."""
+    free = System(
         np.array([1]),
         np.array([[6.0, 2.0, 4.0]]),
         8 * np.eye(3),
         "lj",
         types=np.ones(1, dtype=np.uint32),
+        columns={"vx": np.zeros(1), **{"i" + k: np.zeros(1, dtype=np.int32) for k in "xyz"}},
     )
-    for direction in (0, 5):
-        states = []
-        for chunks in ((1, 6), (7,)):
-            sim = atv.md.MD(device="cpu", units="lj")
-            sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
-            sim.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5, energy_shift=True))
-            sim.set_integrator(atv.md.integrator.NvtSllod(1, 0.1, dt, rate, direction, tchain=3, psllod=True))
-            frame = system.frame()
-            for count in chunks:
-                sim.run(frame, count)
-                atoms = frame["atoms"]
-                # Both flows start with lab vx=1 and zero peculiar velocity.
-                if direction == 0 and count == 1:
-                    # Two half-kicks at the old edge length before deformation.
-                    check("edge_velocity", abs(atoms["vx"][0] - (1 - rate * dt / 2) ** 2), 1e-12, "lj")
-                elif direction == 5:
-                    check("shear_peculiar", abs(atoms["vx"][0] - rate * atoms["y"][0]), 1e-12, "lj")
-            states.append(np.array([atoms["x"][0], atoms["vx"][0]]))
-        check("split_position", abs(states[0][0] - states[1][0]), 1e-12, "sigma")
-        check("split_velocity", abs(states[0][1] - states[1][1]), 1e-12, "lj")
-
-
-@cases("row", [SllodContinuation()])
-def test_sllod_preserves_peculiar_velocity_and_split_state(row, check):
-    """A free particle at fixed y has constant peculiar vx through a shear flip."""
+    flows = [(free, direction, 0.5, 0.002, (1, 6)) for direction in (0, 5)]
     dt = 1 / 512
     for rate in (-1, 1):
         tilt = rate * (5 - 16 * dt)
@@ -346,32 +322,39 @@ def test_sllod_preserves_peculiar_velocity_and_split_state(row, check):
                     "iz": np.zeros(n, dtype=np.int32),
                 },
             )
-            endpoints = []
-            for chunks in ((2, 1, 0, 1, 3), (7,)):
-                frame = system.frame()
-                sim = atv.md.MD(device="cpu", units="lj")
-                sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
-                sim.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5, energy_shift=True))
-                sim.set_integrator(atv.md.integrator.NvtSllod(1, 0.1, dt, rate, 5, 3))
-                step = 0
-                for count in chunks:
-                    sim.run(frame, count)
-                    step += count
-                    h = np.asarray(frame.box.matrix)
-                    expected = tilt + 8 * rate * dt * step - (10 * rate if step >= 4 else 0)
-                    check("engineering_tilt", abs(h[0, 1] - expected), 1e-12, "sigma")
-                    atoms = frame["atoms"]
-                    order = np.argsort(atoms["tag"])
-                    r, v, image, force = (
-                        np.column_stack([atoms[p + k] for k in "xyz"])[order] for p in ("", "v", "i", "f")
-                    )
-                    unwrapped = r + image @ h.T
-                    if n == 1:
-                        stream = rate * (xyz[0, 1] + 8)
-                        trajectory = xyz[0, 0] + tilt + dt * step * (0.25 + stream)
-                        check("free_drift", abs(unwrapped[0, 0] - trajectory), 1e-12, "sigma")
-                        check("peculiar_velocity", abs(v[0, 0] - rate * r[0, 1] - 0.25), 1e-12, "lj")
-                endpoints.append(
-                    np.r_[unwrapped.ravel(), v.ravel(), image.ravel(), force.ravel(), frame.meta["energy"]]
+            flows.append((system, 5, rate, dt, (2, 1, 0, 1, 3)))
+
+    for system, direction, rate, dt, split in flows:
+        endpoints = []
+        for chunks in (split, (7,)):
+            frame = system.frame()
+            sim = atv.md.MD(device="cpu", units="lj")
+            sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+            sim.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5, energy_shift=True))
+            sim.set_integrator(atv.md.integrator.NvtSllod(1, 0.1, dt, rate, direction, 3, psllod=row.psllod))
+            step = 0
+            for count in chunks:
+                sim.run(frame, count)
+                step += count
+                h = np.asarray(frame.box.matrix)
+                atoms = frame["atoms"]
+                order = np.argsort(atoms["tag"])
+                r, v, image, force = (
+                    np.column_stack([atoms[p + k] for k in "xyz"])[order] for p in ("", "v", "i", "f")
                 )
-            check("split_state", abs(endpoints[0] - endpoints[1]), 1e-12, "lj")
+                unwrapped = r + image @ h.T
+                if direction == 5:
+                    tilt = system.cell[0, 1]
+                    expected = tilt + 8 * rate * dt * step
+                    if tilt and step >= 4:
+                        expected -= 10 * rate
+                    check("engineering_tilt", abs(h[0, 1] - expected), 1e-12, "sigma")
+                    if len(r) == 1:
+                        cx = system.columns["vx"][0]
+                        initial = system.xyz[0] + system.columns["iy"][0] * system.cell[:, 1]
+                        trajectory = initial[0] + dt * step * (cx + rate * initial[1])
+                        check("free_drift", abs(unwrapped[0, 0] - trajectory), 1e-12, "sigma")
+                        check("peculiar_velocity", abs(v[0, 0] - rate * r[0, 1] - cx), 1e-12, "lj")
+            state = np.r_[h.ravel(), r.ravel(), unwrapped.ravel(), v.ravel(), image.ravel(), force.ravel()]
+            endpoints.append(np.r_[state, frame.meta["energy"]])
+        check("split_state", abs(endpoints[0] - endpoints[1]), 1e-12, "lj")
