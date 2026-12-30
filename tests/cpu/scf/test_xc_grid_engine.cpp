@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstddef>
 #include <gtest/gtest.h>
+#include <omp.h>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -349,6 +350,8 @@ constexpr int density_ng = 6;
 
 class FailingXc final : public electronic::XcFunctional
 {
+    mutable int calls_ = 0;
+
   public:
     [[nodiscard]] electronic::XcIngredients ingredients() const noexcept override
     {
@@ -363,6 +366,8 @@ class FailingXc final : public electronic::XcFunctional
     void evaluate_batch(const electronic::XcBatch& /*in*/, electronic::XcOrder /*order*/,
                         electronic::XcOutput& /*out*/) const override
     {
+        if (++calls_ > 1)
+            throw std::logic_error("called again after failure");
         throw std::domain_error("functional");
     }
 };
@@ -573,5 +578,8 @@ TEST(XcGridEngine, EvaluateXcBatchedReportsAnExceptionOfTheFunctional)
     internal::IntegralWorkspace pack{frame, BasisSet::STO3G};
     const auto P = make_density(pack.n_ao_cart());
     MolecularGrid grid(pack.atoms.data(), static_cast<int>(pack.atoms.size()), GridLevel::SG0, 30, 50);
+    const int previous = omp_get_max_threads();
+    omp_set_num_threads(1);
     EXPECT_THROW((void)evaluate_xc_batched(grid, pack.shells, pack.n_ao_cart(), P, P, FailingXc{}), std::domain_error);
+    omp_set_num_threads(previous);
 }

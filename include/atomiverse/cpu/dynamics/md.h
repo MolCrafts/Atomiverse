@@ -373,8 +373,11 @@ class MD : public Driver<ATV::md::Phase>
 
     void publish_schedule_(cpu::Context& context) override
     {
+        if (respa_ && !driven_types_.empty())
+            throw std::invalid_argument("FixMove: use ordinary VelocityVerlet without rRESPA");
         if (respa_ && context.mpi_size > 1)
             throw std::runtime_error("run_style respa runs on a single rank only");
+        context.md.driven_types = driven_types_;
         context.md.clock = {};
         context.md.setup_only = setup_only_;
         context.md.respa = respa_ ? &*respa_ : nullptr;
@@ -404,6 +407,8 @@ class MD : public Driver<ATV::md::Phase>
     }
 
   private:
+    void compile_schedule_(const Plan<cpu::Component>& schedule) override;
+    std::vector<int> driven_types_;
     void prepare_adaptive_step_(cpu::Frame& frame);
     std::optional<std::string> integrator_set_;
     int scalar_reduce_every_ = 1;

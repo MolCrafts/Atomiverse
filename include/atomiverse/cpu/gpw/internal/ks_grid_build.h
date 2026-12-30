@@ -9,11 +9,10 @@
 /// Used by Γ RKS/UKS and multi-k RKS/UKS energy builders (DIIS + OT).
 #pragma once
 
-#include <optional>
 #include <vector>
 
-#include "atomiverse/core/gpw/dispersion.h"
 #include "atomiverse/cpu/gpw/internal/collocate.h"
+#include "atomiverse/cpu/gpw/internal/vdw_df.h"
 #include "atomiverse/cpu/gpw/internal/xc_grid.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
@@ -66,11 +65,11 @@ XcOnGridSpin evaluate_xc_uks(const UniformGrid& grid, const std::vector<double>&
 ///         e_self at the call site).
 KsGridRks ks_grid_build_rks(const UniformGrid& grid, const std::vector<double>& rho, const std::vector<double>& n_ion,
                             const std::vector<double>& v_locsr, xc::XCType xc, bool nonperiodic,
-                            std::optional<ATV::gpw::NonlocalCorrelation> nonlocal = {});
+                            NonlocalGrid* nonlocal = nullptr);
 
 /// @brief Dual-spin variant: Poisson on ρ=ρα+ρβ; spin XC; V_nl on total ρ.
 KsGridUks ks_grid_build_uks(const UniformGrid& grid, const std::vector<double>& rho_a, const std::vector<double>& rho_b,
                             const std::vector<double>& n_ion, const std::vector<double>& v_locsr, xc::XCType xc,
-                            bool nonperiodic, std::optional<ATV::gpw::NonlocalCorrelation> nonlocal = {});
+                            bool nonperiodic, NonlocalGrid* nonlocal = nullptr);
 
 } // namespace ATV::cpu::gpw::internal

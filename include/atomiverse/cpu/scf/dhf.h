@@ -11,7 +11,11 @@
 /// `dhf_nuclear_forces`.
 #pragma once
 
+#include "atomiverse/cpu/linalg/matrix.h"
+#include <map>
 #include <memory>
+#include <optional>
+#include <utility>
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/hf.h"
@@ -49,7 +53,20 @@ class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
     /// @param charge_in Molecular charge [e].
     /// @param tol_in Energy change [Hartree].
     /// @param max_iter_in Iteration cap.
-    explicit DHF(BasisSet basis_in, int charge_in = 0, double tol_in = 1e-10, int max_iter_in = 80);
+    /// @param nuclear_exponents_in Gaussian exponent [Bohr⁻²] by atomic number. Unlisted elements are point charges.
+    /// @param residual_in Optional occupied–virtual Fock norm threshold [Hartree].
+    explicit DHF(BasisSet basis_in, int charge_in = 0, double tol_in = 1e-10, int max_iter_in = 80,
+                 std::map<int, double> nuclear_exponents_in = {}, std::optional<double> residual_in = std::nullopt);
+
+    /// @brief Gaussian nuclear charge exponents [Bohr⁻²] by atomic number.
+    [[nodiscard]] const std::map<int, double>& nuclear_exponents() const { return nuclear_exponents_; }
+    /// @brief Optional occupied–virtual Fock norm threshold [Hartree].
+    [[nodiscard]] std::optional<double> residual() const { return residual_; }
+
+    /// @brief Evaluate the electronic attraction without an SCF or two-electron integrals.
+    /// @param frame Positions in Frame units and atomic numbers.
+    /// @return Normalized j-spinor V [Hartree] and raw σ·p V σ·p [Hartree/Bohr²], in shell order.
+    [[nodiscard]] std::pair<linalg::CplxMatrix, linalg::CplxMatrix> nuclear_attraction(const Frame& frame) const;
 
     /// @brief Release a live SCF workspace. Defined in the .cpp where the
     ///        stage loop is complete.
@@ -138,6 +155,8 @@ class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
     int charge_;
     double tol_;
     int max_iter_;
+    std::map<int, double> nuclear_exponents_;
+    std::optional<double> residual_;
     std::unique_ptr<Loop> loop_;
     double energy_ha_ = 0.0;
     int iterations_ = 0;

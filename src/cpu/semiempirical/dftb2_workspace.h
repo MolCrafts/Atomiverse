@@ -33,6 +33,7 @@
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_stages.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
+#include "atomiverse/cpu/units/frame.h"
 
 namespace ATV::cpu::semiempirical::internal::dftb2
 {
@@ -69,6 +70,7 @@ struct DFTB2::Workspace
     using Base = cpu::Driver<ATV::scc::Phase>;
     DFTB2* owner;
     gpw::AtmWorkspace atm;
+    gpw::D3PeriodicWorkspace periodic_d3;
     const dispersion::D3Params* dispersion_params = nullptr;
     void prepare_dispersion(const Frame& frame)
     {
@@ -100,17 +102,24 @@ struct DFTB2::Workspace
             }
             return p;
         }();
-        dispersion_params = &params;
+        double heights[3]{};
+        if (d3.periodic)
+        {
+            const Box box = cell_in_angstrom(frame);
+            for (int a = 0; a < 3; ++a)
+            {
+                heights[a] = box.face_height(a) * units::kAngstromInBohr;
+                if (!box.periodic()[a] || !(heights[a] > 0) || !std::isfinite(heights[a]))
+                    throw std::invalid_argument("DFTB2 D3 requires a finite fully periodic cell");
+            }
+            periodic_d3.resize(frame.nlocal());
+        }
         if (d3.three_body)
         {
-            double cell[3]{};
-            if (d3.periodic)
-            {
-                for (int a = 0; a < 3; ++a)
-                    cell[a] = frame.box.length(a) * units::kAngstromInBohr;
-            }
-            atm.resize(frame.nlocal(), d3.periodic ? cell : nullptr);
+            atm.resize(frame.nlocal(), d3.periodic ? heights : nullptr,
+                       std::min(40., d3.cutoff * units::kAngstromInBohr));
         }
+        dispersion_params = &params;
     }
 
     std::optional<internal::Gfn1Filling> filling;
@@ -159,6 +168,26 @@ struct DFTB2::Workspace
     }
     std::array<std::vector<AccReal>, 3> force;
     std::array<std::vector<StorageReal>, 3> probe_positions;
+    void copy_positions(const Frame& frame)
+    {
+        const int n = frame.nlocal();
+        for (auto& axis : probe_positions)
+            axis.resize(n);
+        const auto x = frame.span(kAtom_x);
+        const auto y = frame.span(kAtom_y);
+        const auto z = frame.span(kAtom_z);
+        for (int i = 0; i < n; ++i)
+        {
+            double a = x[i];
+            double b = y[i];
+            double c = z[i];
+            if (owner->boundary_ == DftbBoundary::lattice)
+                frame.box.wrap_into(a, b, c, nullptr);
+            probe_positions[0][i] = static_cast<StorageReal>(a);
+            probe_positions[1][i] = static_cast<StorageReal>(b);
+            probe_positions[2][i] = static_cast<StorageReal>(c);
+        }
+    }
     std::vector<int> predictor_species;
     std::vector<double> shell_in, shell_out;
     // Fixed slots of [atomic charges, active spins], newest weight first.
@@ -328,7 +357,8 @@ struct DFTB2::Workspace
     void record(bool predicted);
     [[nodiscard]] double hubbard_energy(const Frame& f, const std::vector<double>& dq) const;
     void hubbard_forces(const Frame& f, const std::vector<double>& spin_w_ev, Runtime* host);
-    double add_dispersion(Frame& f, const DftbD3& d3, bool want_forces, bool want_stress);
+    double add_dispersion(Frame& f, const DftbD3& d3, bool want_forces, bool want_stress,
+                          const LaunchContext* image_ctx);
     void require_finite(bool want_forces, bool want_stress) const;
 
     template <class Shift, class Diagonalize, class Charges, class Accept, class Mix>
@@ -436,7 +466,7 @@ struct DFTB2::Workspace
     double launch_3ob(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
                       bool with_stress, std::vector<double>& out_dq, std::array<double, 6>& out_stress,
                       double& out_residual, int& out_iterations, internal::dftb2::EnergyTerms& out_terms, Runtime* host,
-                      const LaunchContext* launch_ctx, const double* guess);
+                      const internal::DftbImages* images, const double* guess);
 };
 
 } // namespace ATV::cpu::semiempirical
