@@ -662,7 +662,9 @@ TEST(MD, RunMatchesNphTrajectoryByTagAcrossChunks)
     atv_test::Reference pins("nph");
     constexpr std::array<BigInt, 4> steps{0, 1, 3, 8};
     for (int chain : {3, 0})
+    {
         for (double reference : {0., 0.9})
+        {
             for (bool bath : {false, true})
             {
                 std::array<std::array<double, 27>, 4> rows{};
@@ -684,6 +686,8 @@ TEST(MD, RunMatchesNphTrajectoryByTagAcrossChunks)
                     }
                 }
             }
+        }
+    }
 }
 
 TEST(MD, RunAppliesOneExternalRescaleAfterNph)
