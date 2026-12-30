@@ -43,7 +43,7 @@ void BondNonlinear::build(const BuildContext& ctx)
     }
 }
 
-void BondNonlinear::compute(const LaunchContext& ctx)
+std::size_t BondNonlinear::revalidate_bonds(const LaunchContext& ctx)
 {
     // Compare the owned columns in storage order instead of gathering a tag per
     // tuple. Equal tags fix the row mapping, and equal counts, partners and types
@@ -76,6 +76,14 @@ void BondNonlinear::compute(const LaunchContext& ctx)
         if (cache_.stale(ctx))
             tags_.clear();
     }
+    return save_entries;
+}
+
+void BondNonlinear::compute(const LaunchContext& ctx)
+{
+    const auto& frame = ctx.frame;
+    const std::size_t n = frame.nlocal();
+    const auto save_entries = revalidate_bonds(ctx);
     const bool gradient = ctx.forces_requested || ctx.stress_requested;
     std::atomic<bool> invalid{false};
     // Factoring q keeps an exact pole at s = ±λ even with fused arithmetic.
@@ -125,7 +133,7 @@ void BondNonlinear::compute(const LaunchContext& ctx)
         {
             const int count = std::min(block, (end - begin) / width * width);
             const int* bonds = tuples + 3 * std::ptrdiff_t{begin};
-            for (int k = 0; k < count; ++k)
+            for (std::ptrdiff_t k = 0; k < count; ++k)
             {
                 const int i = bonds[3 * k];
                 const int j = bonds[3 * k + 1];
@@ -172,7 +180,7 @@ void BondNonlinear::compute(const LaunchContext& ctx)
             }
             if (ctx.forces_requested)
             {
-                for (int k = 0; k < done; ++k)
+                for (std::ptrdiff_t k = 0; k < done; ++k)
                 {
                     const int i = bonds[3 * k];
                     const int j = bonds[3 * k + 1];
@@ -192,8 +200,10 @@ void BondNonlinear::compute(const LaunchContext& ctx)
         // the same 1e-8 relative reference tolerance as scalar tuples.
         energy = xsimd::reduce_add(sum);
         if (ctx.stress_requested)
+        {
             for (int k = 0; k < 6; ++k)
                 virial.v[k] = xsimd::reduce_add(stress[k]);
+        }
         return begin;
     };
     internal::radial_bonds(ctx, cache_, epsilon_.size(), "BondNonlinear", scalar, batches);

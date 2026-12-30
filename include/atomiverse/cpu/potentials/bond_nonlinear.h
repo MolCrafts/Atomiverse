@@ -62,6 +62,7 @@ class BondNonlinear final : public Bond
     std::vector<TagInt> partners_;
     std::vector<int> types_;
 
+    std::size_t revalidate_bonds(const LaunchContext& ctx);
     void compute(const LaunchContext& ctx) override;
 };
 } // namespace ATV::cpu
