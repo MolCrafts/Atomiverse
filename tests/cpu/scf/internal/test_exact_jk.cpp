@@ -177,6 +177,23 @@ TEST(ExactJK, ExpandUnscreenedCoulombRestoresWorkingBasis)
     }
 }
 
+TEST(ExactJK, ExpandUnscreenedCoulombKeepsNonzeroPairsWithUnderflowedSelfIntegral)
+{
+    auto frame = separated_water(36.);
+    frame.span(kAtom_atomic_number)[0] = 1;
+    internal::IntegralWorkspace ints(frame, BasisSet::STO3G, 1, false);
+    internal::ExactJK engine;
+    engine.prepare(ints.view());
+    xt::xtensor<double, 3> packed;
+    ASSERT_TRUE(engine.expand_unscreened_coulomb(packed, false));
+    // For two H 1s functions the slowest Gaussian decays as
+    // exp(-0.1688554 R²/2) with R in Bohr. At 36 Å the product is
+    // positive but its square underflows. At 72 Å the product vanishes.
+    EXPECT_GT(packed(1, 0, 0), 0.);
+    EXPECT_DOUBLE_EQ(packed(1, 0, 1), 0.);
+    EXPECT_DOUBLE_EQ(packed(2, 1, 0), 0.);
+}
+
 TEST(ExactJK, ExpandUnscreenedCoulombRejectsScreenedSphericalCache)
 {
     internal::IntegralWorkspace ints(separated_water(), BasisSet::Def2SVP, 0, false);
