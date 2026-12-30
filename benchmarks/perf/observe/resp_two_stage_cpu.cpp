@@ -26,9 +26,9 @@ double sample(double value)
 }
 
 // atv_perf run --case observe.resp-two-stage-cpu --size 220 --threads 1 --warmup 1 --repeats 1
-// C220H442O, 663 atoms, 23841 MK probes, 663 then 440 free groups. Best of five alternating
-// samples after warm-up on AMD EPYC 9655, one busy thread each (one-minute load 151–180).
-// Native 0.171469 s, Python fit_two_stage 0.176855 s, AmberTools 26.0 resp 76.720292 s.
+// C220H442O, 663 atoms, 23841 MK probes, 663 then 440 free groups. Warm, alternating runs
+// on AMD EPYC 9655 with one busy thread each (one-minute load 103–275). Best of five for
+// native (0.145088 s) and AmberTools 26.0 resp (62.344796 s), three for Python fit_two_stage (0.159743 s).
 // Two resp -O invocations (iqopt 1 then 2, qwt .0005 then .001, ihfree 1) include file I/O
 // and the -t to -q handoff. All three exclude grid and sample generation.
 ATV_PERF_CASE(s, {"observe.resp-two-stage-cpu",
