@@ -921,14 +921,19 @@ class TestPeriodicWannier:
     # with the occupied vectors after projection onto symmetric H pairs.
     # This avoids non-adjoint reverse links in the direct overlap export.
     # Wannier90 3.1.0, num_iter=1000, conv_tol=1e-12, conv_window=8.
-    # Final State "WF centre and spread" centers [Å] and "Omega Total" [Å²].
+    # Final State "WF centre and spread" centers [Å], orbital spreads [Å²] and "Omega Total" [Å²].
     @pytest.mark.parametrize("projected", [False, True])
     @pytest.mark.parametrize(
         "side, expected, total, uks",
         [
-            (6, [[3.150000, 2.850000, 2.450000]], 0.735172738, False),
-            (6, [[3.150000, 2.850000, 2.450000]], 0.735172738, True),
-            (7, [[3.150511, 2.850346, 2.450442], [5.199677, 5.049398, 5.199572]], 1.446310571, False),
+            (6, [[3.150000, 2.850000, 2.450000, 0.73517274]], 0.735172738, False),
+            (6, [[3.150000, 2.850000, 2.450000, 0.73517274]], 0.735172738, True),
+            (
+                7,
+                [[3.150511, 2.850346, 2.450442, 0.74419899], [5.199677, 5.049398, 5.199572, 0.70211158]],
+                1.446310571,
+                False,
+            ),
         ],
     )
     def test_compute_isolated_manifold(self, h, side, expected, total, uks, projected):
@@ -972,11 +977,15 @@ class TestPeriodicWannier:
         assert r.total_spread == pytest.approx(sum(r.spreads), abs=1e-12)
         assert abs(r.total_spread - (2 if uks else 1) * total) <= 1e-4
         for channel in range(2 if uks else 1):
-            centers = np.asarray(r.centers)[np.array(r.spin or [0] * r.n_wann) == channel]
+            selected = np.array(r.spin or [0] * r.n_wann) == channel
             # Exhaust both bijections for two bands. Representatives can differ by a lattice vector.
-            delta = centers - np.asarray(list(permutations(expected)))
+            pairs = np.asarray(list(permutations(expected)))
+            delta = np.asarray(r.centers)[selected] - pairs[:, :, :3]
             delta -= side * np.rint(delta / side)
-            assert np.linalg.norm(delta, axis=2).max(axis=1).min() <= 1e-4
+            distances = np.linalg.norm(delta, axis=2).max(axis=1)
+            match = distances.argmin()
+            assert distances[match] <= 1e-4
+            np.testing.assert_allclose(np.asarray(r.spreads)[selected], pairs[match, :, 3], atol=1e-4, rtol=0)
         with pytest.raises(AttributeError):
             r.total_spread = 0
 

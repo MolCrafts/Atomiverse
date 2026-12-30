@@ -122,7 +122,7 @@ class State:
 class Method(Case):
     name: str
     system: Callable[[], System]
-    solve: Callable[[object, set], None]  # (frame, what is wanted of FORCE, STRESS)
+    solve: Callable[[object, set], tuple[np.ndarray, float] | None]  # Optional center [Å] and spread [Å²].
     claims: frozenset
     needs: tuple[str, ...]  # ATV_BUILD_* flags
     noise: float = 1e-9  # reproducibility of the energy under a small change [eV]
@@ -1091,23 +1091,17 @@ def _gpw(dispersion=None):
     return method
 
 
-class GpwWannier(Case):
-    name = "mlwf"
-    needs = ("ATV_BUILD_GPW",)
-    system = staticmethod(hydrogen_cell)
-
-    def localize(self, system):
-        frame = system.frame()
-        method = _gpw()
-        method.set_grid(1, 40)
-        method.set_local_pp_on_grid(False)
-        method.set_eps_default(1e-12)
-        method.build(frame)
-        w = atv.gpw.PeriodicWannier()
-        w.set_projection(1.0, [system.xyz.mean(axis=0).tolist()])
-        result = w.compute(method, frame)
-        assert result.scf_converged and result.converged and result.n_wann == 1
-        return np.array(result.centers[0]), result.total_spread
+def _gpw_mlwf(frame, _want):
+    method = _gpw()
+    method.set_grid(1, 40)
+    method.set_local_pp_on_grid(False)
+    method.set_eps_default(1e-12)
+    method.build(frame)
+    w = atv.gpw.PeriodicWannier()
+    w.set_projection(1.0, [[np.mean(frame["atoms"][axis]) for axis in "xyz"]])
+    result = w.compute(method, frame)
+    assert result.scf_converged and result.converged and result.n_wann == 1
+    return np.array(result.centers[0]), result.total_spread
 
 
 def _gpw_custom_kind():
@@ -1328,6 +1322,7 @@ endVar
 -0.45 0.1 0 -0.8
 """
 FORCE_SYMMETRY = "force-symmetry"
+CENTER_SYMMETRY = "center-symmetry"
 # Smooth synthetic ADP channels for the two labels of the salt lattice.
 _ADP = """Synthetic
 UNITS: metal
@@ -1671,6 +1666,7 @@ METHODS = [
     Method("gapw-augmentation", water, energy_only(_gapw), frozenset({SIZE}), ("ATV_BUILD_GPW",)),
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
     Method("gpw-custom-kind", hydrogen_cell, evaluator(_gpw_custom_kind), frozenset({FORCE, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
+    Method("mlwf", hydrogen_cell, _gpw_mlwf, frozenset({CENTER_SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-rpa", hydrogen_cell, energy_only(_gpw_rpa), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-d2", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.pw.D2())), frozenset({FORCE, STRESS}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
     Method("gpw-vv10", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.gpw.NonlocalCorrelation.vv10)), frozenset({FORCE}), ("ATV_BUILD_GPW",)),
@@ -1705,9 +1701,9 @@ def cases(argument: str, rows: Iterable[Case]):
     return pytest.mark.parametrize(argument, [pytest.param(row, id=row.id, marks=needs(*row.needs)) for row in rows])
 
 
-def claiming(principle: str):
-    """Parametrize a test over the methods that claim ``principle``."""
-    return cases("method", (m for m in METHODS if principle in m.claims))
+def claiming(*principles: str):
+    """Parametrize a test over the methods that claim any of ``principles``."""
+    return cases("method", (m for m in METHODS if not m.claims.isdisjoint(principles)))
 
 
 def rigid_nvt_samples(rotation):
