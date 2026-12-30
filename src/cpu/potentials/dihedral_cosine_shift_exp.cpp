@@ -17,6 +17,10 @@ namespace
 {
 // Beyond this point evaluate the normalized ratio with negative exponents only.
 constexpr double scaled_shape = 40;
+// For h = (1+c)/2 and x = a*h, use the cancellation-safe forms only near
+// zero. At h >= 2^-6, forming 1+c amplifies absolute cosine error by at
+// most 32 in relative terms. At |x| >= 2^-6, exp(x)/|expm1(x)| < 65.
+constexpr double cancellation_limit = 1.0 / 64;
 } // namespace
 
 DihedralCosineShiftExp::DihedralCosineShiftExp(std::vector<double> umin, std::vector<double> phi0,
@@ -88,7 +92,8 @@ void DihedralCosineShiftExp::compute(const LaunchContext& ctx)
                 const double c = std::clamp(g.cos_phi * coeff.cosine + g.sin_phi * coeff.sine, -1.0, 1.0);
                 const double s = g.sin_phi * coeff.cosine - g.cos_phi * coeff.sine;
                 // Rationalize 1+c near the energy zero and 1-c near a narrow minimum.
-                const double h = c < -0.5 ? 0.5 * s * s / (1 - c) : 0.5 * (1 + c);
+                const double half_cosine = 0.5 * (1 + c);
+                const double h = half_cosine < cancellation_limit ? 0.5 * s * s / (1 - c) : half_cosine;
                 const double a = coeff.shape;
                 double value = h;
                 double slope = 1;
@@ -104,7 +109,7 @@ void DihedralCosineShiftExp::compute(const LaunchContext& ctx)
                 {
                     // Keep the derivative accurate even when expm1 rounds to -1.
                     const double exponent = a * h;
-                    const bool near_zero = std::abs(exponent) < 0.5;
+                    const bool near_zero = std::abs(exponent) < cancellation_limit;
                     const double result = near_zero ? std::expm1(exponent) : std::exp(exponent);
                     value = (near_zero ? result : result - 1) * coeff.inv_denominator;
                     slope = a * (near_zero ? result + 1 : result) * coeff.inv_denominator;
