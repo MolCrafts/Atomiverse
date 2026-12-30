@@ -7,6 +7,7 @@ atv_perf_cases(SOURCES components/catalog_cuda.cu REQUIRES CUDA MD MINIMIZER POT
 atv_perf_cases(SOURCES components/rebo_cpu.cpp REQUIRES EVALUATE NEIGHBOR POTENTIALS FP64)
 atv_perf_cases(SOURCES components/pppm_charge_subset.cpp REQUIRES MD MINIMIZER POTENTIALS NEIGHBOR KSPACE)
 atv_perf_cases(SOURCES components/reaxff_bonds_cpu.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE MOLPY)
+atv_perf_cases(SOURCES gpw/bands_cpu.cpp REQUIRES GPW)
 atv_perf_cases(SOURCES gpw/gapw_augmentation_cpu.cpp REQUIRES GPW)
 atv_perf_cases(SOURCES gpw/correlation_cpu.cpp REQUIRES GPW)
 atv_perf_cases(SOURCES gpw/gpw_cpu.cpp REQUIRES GPW)

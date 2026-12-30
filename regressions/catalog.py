@@ -1393,7 +1393,16 @@ def _gpw(dispersion=None):
 
 
 def _gpw_u_gap(frame):
-    method = _gpw()
+    shell = atv.gpw.GaussianBasisSet(
+        1,
+        0,
+        [1],
+        [8.3744350009, 1.8058681460, 0.4852531032, 0.1658235797],
+        [[-0.0238943732], [-0.1397943259], [-0.2530970874], [-0.6955307423]],
+    )
+    h = atv.gpw.Kind(1, atv.gpw.GaussianBasis(1, "SZV-GTH-PADE", [shell]), "GTH-PBE-q1")
+    method = atv.gpw.GpwDft([h], 400, "PBE")
+    method.set_convergence(1e-9, residual=1e-8)
     method.set_spin(1, 1)
     method.set_plus_u([atv.gpw.PlusU(1, 0, 1.0, atv.gpw.PlusUProjector.NetMulliken)])
     method.set_local_pp_on_grid(False)

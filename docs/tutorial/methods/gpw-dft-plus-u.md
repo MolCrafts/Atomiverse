@@ -117,7 +117,14 @@ for axis in "yz":
     atoms.insert(axis, np.full(2, 3.0))
 frame["atoms"] = atoms
 
-h = atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")
+shell = atv.gpw.GaussianBasisSet(
+    1,
+    0,
+    [1],
+    [8.3744350009, 1.8058681460, 0.4852531032, 0.1658235797],
+    [[-0.0238943732], [-0.1397943259], [-0.2530970874], [-0.6955307423]],
+)
+h = atv.gpw.Kind(1, atv.gpw.GaussianBasis(1, "SZV-GTH-PADE", [shell]), "GTH-PBE-q1")
 method = atv.gpw.GpwDft([h], 150, "PBE")
 method.set_grid(1)
 method.set_local_pp_on_grid(False)
@@ -125,7 +132,7 @@ method.set_spin(1, 1)
 method.set_plus_u([atv.gpw.PlusU(1, 0, 1.0, atv.gpw.PlusUProjector.NetMulliken)])
 method.build(frame)
 bands = atv.gpw.Bands()
-bands.set_n_bands(4)
+bands.set_n_bands(2)
 bands.set_path([(i / 22, 0, 0) for i in range(12)])
 path = bands.compute(method, frame)
 assert path.scf_converged

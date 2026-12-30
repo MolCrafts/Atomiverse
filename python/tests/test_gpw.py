@@ -549,6 +549,18 @@ def test_spectral_mesh_snapshot(h, grid_local):
     assert mesh.k_weights == [0.25, 0.75]
 
 
+@pytest.fixture
+def szv_h():
+    shell = gpw.GaussianBasisSet(
+        1,
+        0,
+        [1],
+        [8.3744350009, 1.8058681460, 0.4852531032, 0.1658235797],
+        [[-0.0238943732], [-0.1397943259], [-0.2530970874], [-0.6955307423]],
+    )
+    return Kind(1, gpw.GaussianBasis(1, "SZV-GTH-PADE", [shell]), PP)
+
+
 # CP2K 2026.2, Quickstep UKS doublet, GGA_X_PBE + GGA_C_PBE (PW derivatives,
 # no smoothing), analytic local GTH, one 100 Ry grid, REL_CUTOFF 40. Explicit
 # 1x1x1 Monkhorst-Pack, ATOMIC, ADDED_MOS 1 2, EPS_SCF 1e-10, EPS_DEFAULT,
@@ -564,7 +576,7 @@ def test_spectral_mesh_snapshot(h, grid_local):
         (2, None, 0.0),  # omitting DFT_PLUS_U gives identical printed levels
     ],
 )
-def test_spectral_hubbard_levels(index, projector, u):
+def test_spectral_hubbard_levels(szv_h, index, projector, u):
     bohr = 1 / 1.8897261245650618
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
@@ -575,15 +587,7 @@ def test_spectral_hubbard_levels(index, projector, u):
     for axis in "yz":
         atoms.insert(axis, np.full(3, 8 * bohr))
     frame["atoms"] = atoms
-    shell = gpw.GaussianBasisSet(
-        1,
-        0,
-        [1],
-        [8.3744350009, 1.8058681460, 0.4852531032, 0.1658235797],
-        [[-0.0238943732], [-0.1397943259], [-0.2530970874], [-0.6955307423]],
-    )
-    h = Kind(1, gpw.GaussianBasis(1, "SZV-GTH-PADE", [shell]), PP)
-    method = GpwDft([h], 100, "PBE")
+    method = GpwDft([szv_h], 100, "PBE")
     method.set_spin(2, 1)
     method.set_grid(1, 40)
     method.set_local_pp_on_grid(False)
@@ -611,9 +615,10 @@ def test_spectral_hubbard_levels(index, projector, u):
 
 
 @pytest.mark.parametrize("projector", [gpw.PlusUProjector.NetMulliken, gpw.PlusUProjector.GrossMulliken])
-def test_spectral_hubbard_path_preserves_reference(h, projector):
+def test_spectral_hubbard_path_preserves_reference(h, szv_h, projector):
     frame = hydrogen()
-    method = GpwDft([h], 60, "PADE")
+    kind = szv_h if projector == gpw.PlusUProjector.NetMulliken else h
+    method = GpwDft([kind], 60, "PADE")
     method.set_local_pp_on_grid(False)
     method.set_convergence(1e-10, 1e-9)
     method.set_max_iter(150)

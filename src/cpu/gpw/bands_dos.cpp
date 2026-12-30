@@ -169,9 +169,13 @@ class PathHamiltonian
         if (!plus_u_.empty())
         {
             if (net_)
+            {
                 H += plus_u_[spin];
+            }
             else
+            {
                 internal::add_dftu_potential_cplx(H, plus_u_[spin], S_[k]);
+            }
         }
         return H;
     }

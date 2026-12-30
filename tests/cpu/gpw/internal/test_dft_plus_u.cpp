@@ -71,8 +71,10 @@ TEST(DftPlusU, AddDftuPotentialCplxWeightsThePathOverlap)
     EXPECT_NEAR(std::abs(h(0, 2) - C(1.05, -0.15)), 0., 1e-15);
     EXPECT_NEAR(std::abs(h(1, 2) - C(-0.2, -0.15)), 0., 1e-15);
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             EXPECT_NEAR(std::abs(h(i, j) - std::conj(h(j, i))), 0., 1e-15);
+    }
 }
 
 TEST(DftPlusU, AddDftuPotentialCplxLeavesZeroCorrectionUnchanged)
