@@ -1,8 +1,8 @@
-// atv_perf run --case md.improper-cosine-squared-cpu --size 36 --threads 1 --steps 10
+// atv_perf run --case md.improper-cosine-squared-cpu --size 36 --threads 1 --steps 20
 // Add --warmup 1 --repeats 1 --artifacts snapshots. Alternate five warmed samples.
 // 46,656 beads, 1,296 chains, 42,768 impropers, density 0.8, unshifted LJ cutoff 2.5,
 // skin 0.3, unit pair weights. LAMMPS 22 Jul 2025 Update 4, run 0 pre yes post no.
-// Best batch of ten calls on one AMD EPYC 9655 thread, 0.0768635 s vs 0.620498 s.
+// Best batch of 20 calls on one AMD EPYC 9655 thread, 0.15825 s vs 1.26278 s.
 
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/potentials/improper_cosine_squared.h"
@@ -37,7 +37,7 @@ ATV_PERF_CASE(s, {"md.improper-cosine-squared-cpu",
     attach_lj(eval);
     eval.set_evaluator(cpu::ImproperCosineSquared{{2, 3.25}, {0, 27 * std::numbers::pi / 180}});
     eval.build();
-    Timer timer(s, eval, frame, s.steps(10));
+    Timer timer(s, eval, frame, s.steps(20));
     timer.warmup();
     timer.measure();
     s.artifact("melt.csv", [&](std::ostream& out) { write_snapshot(out, frame); });
