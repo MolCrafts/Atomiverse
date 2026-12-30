@@ -127,6 +127,17 @@ def test_run_metal_single_peak_tail():
     _check(frame, thermal * (2048 + 0.5 * math.log(math.pi / 2)), [[fx, 0, 0], [-fx, 0, 0]], [-2 * fx, 0, 0, 0, 0, 0])
 
 
+def test_run_two_underflowed_peaks():
+    # At r=2 both exponentials are exp(-2048). The common factor cancels,
+    # leaving signed slopes +1024 and -1024 weighted in the ratio 1 to 3.
+    frame = _chain([(0.0, 0.0, 0.0), (2.0, 0.0, 0.0)])
+    driver = atv.Evaluate(device="cpu", units="lj")
+    driver.set_evaluator(atv.potentials.bond.Gaussian([(1.0, [(1 / 32, 1 / 32, 1.0), (3 / 32, 1 / 32, 3.0)])]))
+    driver.run(frame)
+    energy = 2048 + 0.5 * math.log(math.pi / 2) - math.log(4)
+    _check(frame, energy, [[-2048, 0, 0], [2048, 0, 0]], [4096, 0, 0, 0, 0, 0])
+
+
 def test_rows_are_read_only_snapshots():
     bond = atv.potentials.bond.Gaussian(rows=[(0.75, MIX)])
     rows = bond.rows

@@ -55,7 +55,7 @@ class BondGaussian final : public Bond
     std::vector<Mixture> mixtures_;
     md::BondedTupleCache cache_;
 
-    std::pair<double, double> scaled_sum(int type, double r, bool derivative) const;
+    [[nodiscard]] std::pair<double, double> scaled_sum(int type, double r, bool derivative) const;
     void compute(const LaunchContext& ctx) override;
 };
 } // namespace ATV::cpu

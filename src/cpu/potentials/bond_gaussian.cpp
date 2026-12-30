@@ -7,7 +7,6 @@
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
-#include <tuple>
 
 namespace ATV::cpu
 {
@@ -61,7 +60,8 @@ std::pair<double, double> BondGaussian::scaled_sum(int type, double r, bool deri
     long double largest = log_weight(0);
     for (std::size_t k = 1; k < peaks.size(); ++k)
         largest = std::max(largest, log_weight(k));
-    long double sum = 0, moment = 0;
+    long double sum = 0;
+    long double moment = 0;
     for (std::size_t k = 0; k < peaks.size(); ++k)
     {
         const long double h = std::exp(log_weight(k) - largest);
@@ -88,7 +88,8 @@ void BondGaussian::compute(const LaunchContext& ctx)
     internal::bond_loop(ctx, cache_, [&](int type, double rsq) {
         const auto& mixture = mixtures_[type];
         const double r = std::sqrt(rsq);
-        double sum = 0, moment = 0;
+        double sum = 0;
+        double moment = 0;
         for (const auto& peak : mixture.peaks)
         {
             const double delta = r - peak.center;
@@ -105,14 +106,9 @@ void BondGaussian::compute(const LaunchContext& ctx)
             if (derivative)
                 moment += g * slope;
         }
-        double log_sum, ratio;
-        if (std::isnormal(sum) && std::isfinite(moment / sum))
-        {
-            log_sum = std::log(sum);
-            ratio = moment / sum;
-        }
-        else
-            std::tie(log_sum, ratio) = scaled_sum(type, r, derivative);
+        const auto [log_sum, ratio] = std::isnormal(sum) && std::isfinite(moment / sum)
+                                          ? std::pair{std::log(sum), moment / sum}
+                                          : scaled_sum(type, r, derivative);
         const double tau = mixture.thermal_energy;
         return std::pair{-tau * log_sum, r > 0 ? -4 * tau * ratio / r : 0.0};
     });
