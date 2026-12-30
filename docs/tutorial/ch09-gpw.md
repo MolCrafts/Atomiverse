@@ -836,3 +836,67 @@ to check convergence for very tight or diffuse shells.
 ## Questions for reflection
 
 Why are basis size and density cutoff independent convergence variables? What can a rigid-translation test expose that a single energy comparison cannot?
+
+## Self-consistent all-electron GAPW
+
+Use `atv.gpw.GapwRks` for a neutral, closed-shell PBE energy in a periodic
+orthorhombic cell at Γ. Every atom uses the DZVP-ALL orbital basis and a
+Gaussian nuclear charge with an analytic short-range correction. The
+available elements are H, C and O. The method requires an even electron
+count and linearly independent orbitals. It supplies energy and occupied
+levels only. It has no forces, stress, spin polarization or k-point sampling.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+xyz = np.array([[5.05, 5.02, 5.11], [5.03, 5.80, 4.53], [4.94, 4.28, 4.49]])
+for key, column in zip("xyz", xyz.T):
+    atoms.insert(key, column.copy())
+frame["atoms"] = atoms
+
+method = atv.gpw.GapwRks(cutoff_ry=600, tol=1e-10, max_iter=100)
+method.build(frame)
+result = method.calc_energy(frame)
+print(result.energy_ha, result.trace_ps, result.electrons_grid)
+print(np.diff(result.occupied_ha))
+```
+
+Coordinates and cell lengths here are in Å. The Frame receives eV in this
+unit style. The returned snapshot gives Hartree for the energy and the
+doubly occupied levels. Compare level differences across calculations
+because a constant potential shifts every level equally. Check the
+integral of the reconstructed density alongside the overlap trace.
+Increase the density cutoff to check grid convergence. Rebuild after
+changing the species or their order. Each solve refreshes the geometry.
+A failed SCF raises an exception before publishing an energy.
+
+The four grids use a relative cutoff of 60 Ry. At each center the
+orbital expansion uses dual Gaussian projectors for neighboring orbitals
+and the original contraction coefficients on site. Local quadrature uses
+160 radial points and 302 angular directions. With $P=2 C_o C_o^T$ the
+projected densities are $B_x P B_x^T$ for the hard and soft maps $B_x$.
+The reconstructed density is the smooth grid density plus the sum of
+the hard minus soft local densities. Compensation through quadrupoles
+enters only the electrostatic terms. Differentiating the moments adds
+the difference of the smooth and local electrostatic potentials against
+each compensation profile. The transpose projections then return the
+local operators to the orbital basis. DIIS uses the commutator in the
+orthogonal basis. Energy change, commutator and density change must
+all fall below `tol` in atomic units.
+
+Finite projector support introduces a small monopole error when neighboring
+orbital tails overlap. The smooth density $r$ is normalized before both
+Poisson and PBE to conserve the analytic charge. With $Q$ the sum of the
+local electronic monopoles, the scale is
+$a=(\mathrm{Tr}(PS)-Q)/\int r$. The derivative uses
+$a(v-\bar v)$ on the smooth grid and adds
+$\bar v[\mathrm{Tr}(S\,dP)-dQ]$, where $\bar v=\int rv/\int r$.
+Thus `electrons_grid` integrates the normalized grid plus the numerical
+radial populations. It checks quadrature accuracy after normalization.

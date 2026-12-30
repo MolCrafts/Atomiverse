@@ -407,6 +407,15 @@ class DensityMixing
           diis_(use_diis_ ? problem.cfg.diis_history() : 1,
                 problem.spins == 1 && problem.cfg.ngrids() > 1 ? ATV::gpw::internal::multigrid_diis_shift : 0.)
     {
+        const auto rank = X_.shape(1);
+        diis_.prepare(p_.nb, rank);
+        if (use_diis_)
+            diis_.prepare_history(p_.nb, rank, p_.spins);
+        for (int s = 0; s < p_.spins; ++s)
+        {
+            error_[s].resize({rank, rank});
+            mixed_[s].resize(p_.m.S.shape());
+        }
     }
 
     void run(const ScfDrive& scf);
@@ -478,18 +487,17 @@ double DensityMixing::residual_()
 
 void DensityMixing::extrapolate_()
 {
+    for (int s = 0; s < p_.spins; ++s)
+        std::copy_n(H_[s].data(), H_[s].size(), mixed_[s].data());
     if (!use_diis_)
+        return;
+    if (p_.spins == 1)
     {
-        mixed_ = H_;
-    }
-    else if (p_.spins == 1)
-    {
-        mixed_[0] = diis_.step(H_[0], error_[0]);
+        diis_.step_in_place(mixed_[0], error_[0]);
     }
     else
     {
-        // Both spins form one fixed point, so they share the coefficients.
-        std::tie(mixed_[0], mixed_[1]) = diis_.step(H_[0], error_[0], H_[1], error_[1]);
+        diis_.step_in_place(mixed_[0], error_[0], &mixed_[1], &error_[1]);
     }
 }
 
@@ -590,6 +598,8 @@ class ClosedShellOt
           C_(linalg::lowdin_orthonormalize(first_columns(C, n_), problem.m.S)),
           mixer_(std::max(problem.cfg.diis_history(), 1)), directions_(kDiisDepth, kDiisStep)
     {
+        if (p_.cfg.diis_history() > 0)
+            mixer_.prepare_history(p_.nb, p_.orthogonalizer().shape(1), 1);
     }
 
     void run(const OtDrive& ot);

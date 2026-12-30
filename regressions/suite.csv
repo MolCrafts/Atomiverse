@@ -430,3 +430,4 @@ scf.dhf-point,hartree-fock/dirac-coulomb-hf
 gpw.berry,dft/berry-polarization
 gpw.mlwf,dft/mlwf
 pw.bare-coulomb-ions,dft/pw-bare-coulomb-ions
+gpw.gapw-rks,dft/self-consistent-gapw-γ-rks-pbe-energy

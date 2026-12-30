@@ -1,0 +1,63 @@
+"""Public all-electron restricted GAPW boundary."""
+
+import atomiverse as atv
+import molpy
+import numpy as np
+import pytest
+from _domains import skip_module_unless
+
+skip_module_unless("ATV_BUILD_GPW")
+
+
+def hydrogen(numbers=(1, 1)):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    frame.box = molpy.Box.cube(3.5)
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.array(numbers, dtype=np.uint32))
+    for key, values in zip("xyz", ([1.25, 2.0], [1.7, 1.7], [1.75, 1.75]), strict=True):
+        atoms.insert(key, np.array(values))
+    frame["atoms"] = atoms
+    return frame
+
+
+@pytest.mark.parametrize("args", [(0,), (np.inf,), (600.0, 0.0), (600.0, 1e-10, 0)])
+def test_constructor_rejects_invalid_limits(args):
+    with pytest.raises(ValueError, match="positive"):
+        atv.gpw.GapwRks(*args)
+
+
+def test_build_invalidates_composition_on_failure():
+    m = atv.gpw.GapwRks()
+    f = hydrogen()
+    m.build(f)
+    with pytest.raises(ValueError, match="even"):
+        m.build(hydrogen((8, 1)))
+    with pytest.raises(ValueError, match="build"):
+        m.calc_energy(f)
+    with pytest.raises(ValueError, match="H, C or O"):
+        m.build(hydrogen((7, 7)))
+
+
+def test_calc_energy_preserves_frame_on_failed_scf():
+    f = hydrogen()
+    f.meta["energy"] = 42.0
+    m = atv.gpw.GapwRks(600, max_iter=1)
+    m.build(f)
+    with pytest.raises(RuntimeError, match="converge"):
+        m.calc_energy(f)
+    assert f.meta["energy"] == 42.0
+
+
+def test_calc_energy_counts_closed_shell_and_publishes_ev():
+    f = hydrogen()
+    m = atv.gpw.GapwRks(600)
+    m.build(f)
+    result = m.calc_energy(f)
+    assert result.converged
+    assert len(result.occupied_ha) == 1
+    assert abs(result.trace_ps - 2.0) < 1e-10
+    assert abs(result.electrons_grid - 2.0) < 1e-6
+    assert f.meta["energy"] == pytest.approx(27.211386 * result.energy_ha, rel=1e-7)
+    with pytest.raises(AttributeError):
+        result.trace_ps = 0

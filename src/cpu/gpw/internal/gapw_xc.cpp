@@ -126,7 +126,7 @@ double GapwXc::evaluate(std::span<const double> density, std::span<double> poten
     gemm('N', 'N', modes_, 2 * points, terms_, 1, c, modes_, radial_.data(), terms_, 0, moments, modes_);
     // Both mu and beta scale with beta', including the correlation denominator.
     // Use the rounded PW92 fit. The flux acquires a second chain-rule factor.
-    const double q = std::sqrt(0.066725 / electronic::kPbeParameters.beta);
+    const double q = std::sqrt(gradient_scale_squared);
     double sum = 0;
     for (int first = 0; first < points; first += tile)
     {

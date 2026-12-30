@@ -12,6 +12,8 @@
 ::: ATV::cpu::gpw::GapwAugmentation
 ::: ATV::cpu::gpw::GapwCenter
 ::: ATV::cpu::gpw::GapwKind
+::: ATV::cpu::gpw::GapwResult
+::: ATV::cpu::gpw::GapwRks
 ::: ATV::cpu::gpw::GapwTerm
 ::: ATV::cpu::gpw::GapwXcCenter
 ::: ATV::cpu::gpw::GpwDft

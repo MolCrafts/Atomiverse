@@ -429,3 +429,4 @@ scf.dhf-point,hartree-fock/dirac-coulomb-hf,PySCF,--threads 1 --size 10
 gpw.berry,dft/berry-polarization,CP2K,--threads 8
 gpw.mlwf,dft/mlwf,CP2K,--threads 1
 pw.bare-coulomb-ions,dft/pw-bare-coulomb-ions,Quantum ESPRESSO,--size 4 --threads 1
+gpw.gapw-rks,dft/self-consistent-gapw-γ-rks-pbe-energy,CP2K,--threads 8

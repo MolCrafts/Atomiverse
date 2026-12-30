@@ -1243,12 +1243,15 @@ if(ATV_BUILD_GPW)
         PRIVATE
             src/cpu/gpw/internal/local_pp.cpp
             src/cpu/gpw/gapw_augmentation.cpp
+            src/cpu/gpw/gapw_rks.cpp
             src/cpu/gpw/gaussian_basis.cpp
             src/cpu/gpw/internal/gth_integrals.cpp
             src/cpu/gpw/internal/ot.cpp
             src/cpu/gpw/internal/collocate.cpp
             src/cpu/gpw/internal/multigrid.cpp
             src/cpu/gpw/internal/xc_grid.cpp
+            src/cpu/gpw/internal/gapw_ks.cpp
+            src/cpu/gpw/internal/gapw_projection.cpp
             src/cpu/gpw/internal/gapw_xc.cpp
             src/cpu/gpw/internal/one_electron.cpp
         # The propagators of GPWEvaluator (cpu/electronic/) and the D3 engine
