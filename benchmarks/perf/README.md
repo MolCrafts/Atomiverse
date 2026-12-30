@@ -87,6 +87,9 @@ from what the component declares.
 Use `atv_perf list` to see the compiled cases. Most liquid and lattice cases
 use reduced units, density 0.8 and `--size`³ atoms. The water case counts
 molecules and the cylindrical pore takes the number of axial layers.
+For `md.wall-region-cpu`, every sample starts a fresh trajectory from the
+same pore. The timer includes neighbor construction and the full Verlet run.
+Use `component.wall.region-cpu` for the wall force alone.
 
 - For a shared case, include the component headers in
   [`catalog_cpu.cpp`](components/catalog_cpu.cpp) and
