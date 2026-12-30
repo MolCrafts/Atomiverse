@@ -2243,6 +2243,11 @@ METHODS = [
     Method("bond-harmonic-restrain", lambda: replace(
         chain(), cell=np.diag([12., 13., 14.]), xyz=chain().xyz * [1.1, 0.9, 1.2] + 2,
     ), _bond_harmonic_restrain, frozenset({FORCE, STRESS}), (_FF,)),
+    *(Method("bond-harmonic-shift" + ("-cut" if cut else ""), lambda: replace(
+        chain(), cell=np.diag([12., 13., 14.]), xyz=chain().xyz + 2,
+    ), classical(None, lambda cut=cut: atv.potentials.bond.HarmonicShift(
+        [0., 2.], [0., 1.3], [1., 1.55], truncate=cut,
+    )), frozenset({FORCE, STRESS}), (_FF,)) for cut in (False, True)),
     Method("angle-mm3", chain, classical(None, lambda: atv.potentials.angle.MM3([0.0, 2.5], [0.0, 1.95])), frozenset({SYMMETRY, SIZE}), (_FF,)),
     Method("bond-mm3", chain, classical(None, lambda: atv.potentials.bond.MM3([2.0, 3.5], [1.5, 1.6])), _ISOLATED, (_FF,)),
     Method("bond-squared-distance", chain, classical(None, lambda: atv.potentials.bond.SquaredDistance([0.0, 2.0], [0.0, 1.53])), _ISOLATED, (_FF,)),

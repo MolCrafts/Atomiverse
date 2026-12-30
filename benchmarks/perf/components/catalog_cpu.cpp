@@ -341,6 +341,12 @@ ATV_COMPONENT("pair.sdk", kSdkLiquid,
 ATV_COMPONENT("pair.table", kNoGradientLattice, tabulated_pair());
 
 // Bonded terms
+// atv_perf run --case component.bond.harmonic-shift[-cut]-cpu --size 36 --steps 2000 --threads 1 --warmup 1 --repeats 5
+// 46,656 atoms, 23,328 dimers, density 0.8, Verlet dt=1e-5. AMD EPYC 9655, one thread each.
+// Best of five alternating groups of five vs LAMMPS 22 Jul 2025 Update 4 (Bond, thermo 1, energy and virial).
+// Uncut 0.244173 vs 0.30126 s, cut 0.312628 vs 0.32368 s. Both use rc=1.125.
+// Python MD.run vs run 2000, best of five alternating calls after warm-up. Uncut 0.965834 vs 1.35746 s,
+// cut at 1.077 (11,380 initially active) 0.812866 vs 1.17913 s.
 ATV_COMPONENT("bond.harmonic-shift", kLattice, backend::BondHarmonicShift{{0.125}, {0.875}, {1.125}});
 ATV_COMPONENT("bond.harmonic-shift-cut", kLattice, backend::BondHarmonicShift{{0.125}, {0.875}, {1.125}, true});
 ATV_COMPONENT("bond.morse", kLattice, backend::BondMorse{{10.}, {2.}, {1.}});

@@ -4267,6 +4267,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `pair.WCA(epsilon, sigma)` | Purely repulsive LJ, cut and shifted at `2^(1/6)·σ` — the cutoff is **derived**, not an argument. `epsilon` [eV], `sigma` [Å] |
 | `set_evaluator` | `pair.Dpd(a, gamma, temperature, cutoff, dt, seed=1)` | Groot-Warren DPD supplies a pairwise thermostat for `gamma > 0`. Set `gamma=0` to disable drag and noise. Stress carries the conservative virial only and the random force is redrawn every step. `a` [eV/Å] (a force), `gamma` [eV·ps/Å²], `temperature` [K], `cutoff` [Å], `dt` [ps] and must equal the integrator's |
 | `set_evaluator` | `bond.Harmonic(K, r0)` | Bond stretching `K(r − r₀)²`. `K` [eV/Å²], `r0` [Å], per bond type |
+| `set_evaluator` | `bond.HarmonicShift(Umin, r0, rc, truncate=False)` | Shift the parabola to zero at `rc` and optionally deactivate bonds beyond it. |
 | `set_evaluator` | `bond.SquaredDistance(K, r0)` | Harmonic in squared distance, `K(r² − r₀²)²`. Supply one coefficient [energy/length⁴] and one equilibrium length per bond type. |
 | `set_evaluator` | [`bond.MM3(K, r0)`](#mm3-bond-stretching) | Anharmonic stretch with per-type stiffness [energy/length²] and equilibrium distance [length]. Requires a physical length scale. |
 | `set_evaluator` | `bond.Morse(D0, alpha, r0)` | Unshifted Morse bond `D0 (1 − exp(−alpha (r − r0)))²`. Supply one positive, finite value per type for each parameter in run units of energy, inverse length and length, respectively. |
@@ -5969,6 +5970,58 @@ driver.run(frame)  # capture r0 = 1.25
 frame["atoms"].insert("x", np.array([3.0, 4.375]))
 driver.run(frame)
 assert frame.meta["energy_bond"] == 0.03125
+```
+
+#### Shifted harmonic bonds
+
+Use `atv.potentials.bond.HarmonicShift(Umin, r0, rc, truncate=False)`
+in `Evaluate` or `MD` to set a bond's energy to zero at a chosen length.
+For the nearest periodic image distance $r$, the active potential is
+
+$$
+g = (r_0-r_c)^2, \qquad K = U_{\min}/g, \qquad
+E = K[(r-r_0)^2-g].
+$$
+
+Supply three nonempty, equal-length lists of finite values in run units.
+Each bond's zero-based `type_id` indexes all three lists. The signed energy
+parameter `Umin` includes any prefactor. At $r_0$ the active energy is
+$-U_{\min}$. The lengths `r0` and `rc` must differ, with finite nonzero
+$g$ and finite $K$. Either length can be larger, and `r0` can be zero.
+All four properties are read-only.
+
+By default the parabola continues past `rc`. With `truncate=True`, energy
+and force vanish for $r>r_c$. The bond remains in the Frame and becomes
+active again when it shortens. At exactly $r_c$ the active radial force
+$-2K(r_c-r_0)$ still applies, so truncation introduces a force discontinuity.
+Coincident endpoints have zero force and retain the active energy.
+
+This dimer spans the periodic boundary at exactly the cutoff.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.5, 11.0]))
+atoms.insert("y", np.full(2, 4.0))
+atoms.insert("z", np.full(2, 5.0))
+atoms.insert("mass", np.ones(2))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_evaluator(atv.potentials.bond.HarmonicShift([2.0], [1.0], [1.5], truncate=True))
+driver.run(frame)
+assert frame.meta["energy_bond"] == 0.0
+np.testing.assert_array_equal(frame["atoms"]["fx"], [-8.0, 8.0])
 ```
 
 #### Bonds harmonic in squared distance

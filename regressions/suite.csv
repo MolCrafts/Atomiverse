@@ -299,6 +299,8 @@ md.sllod-continuation,molecular-dynamics/nvt-sllod-fix-nvt-sllod-fix-deform-erat
 scf.ump2,post-hf/ump2
 scf.ump2-hessian,post-hf/mp2-hessian
 potentials.dihedral-cosine-squared-restricted,force-fields/restricted-squared-cosine-torsion
+potentials.bond-harmonic-shift,force-fields/shifted-harmonic-bonds-with-optional-truncation
+potentials.bond-harmonic-shift-cut,force-fields/shifted-harmonic-bonds-with-optional-truncation
 potentials.bond-mm3,force-fields/anharmonic-mm3-bond-stretching
 scf.ghf-direct-spinor,hartree-fock/direct-scf-spinor-ghf
 fem.j2-plasticity,finite-elements/plasticity-large-strain-contact
