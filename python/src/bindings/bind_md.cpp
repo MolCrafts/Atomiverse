@@ -441,7 +441,7 @@ class MdHandle
             attach_exclusive_(wall, wall.name());
         }
         driver_.on(ATV::md::Phase::post_force).add_ref(wall, wall.default_bindings().front().order);
-        if constexpr (std::is_same_v<Wall, cpu::md::FixWallHarmonic>)
+        if constexpr (std::is_same_v<Wall, cpu::md::FixWallHarmonic> || std::is_same_v<Wall, cpu::md::FixWallLJ93>)
             open_axes_[wall.axis()] = true;
         unmirrored_.push_back(wall.name());
     }
@@ -2289,7 +2289,7 @@ void bind_md(nb::module_& m)
     md.def("set_evaluator", &MdHandle::set_wall<Region>, nb::arg("wall"), nb::keep_alive<1, 2>());
     auto bind_wall = [&]<typename Wall>(const char* name) {
         nb::class_<Wall> wall(m, name,
-                              "Fixed planar wall in run units. Axis 0/1/2, "
+                              "Planar wall in run units. Axis 0/1/2, "
                               "side -1 low or +1 high.");
         if constexpr (std::is_same_v<Wall, cpu::md::FixWallHarmonic>)
         {
@@ -2315,6 +2315,14 @@ void bind_md(nb::module_& m)
             wall.def(nb::init<int, int, double, double, double, double>(), nb::arg("axis"), nb::arg("side"),
                      nb::arg("wall_pos"), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"));
         }
+        if constexpr (std::is_same_v<Wall, cpu::md::FixWallLJ93>)
+        {
+            wall.def(nb::init<int, int, double, double, double, double, double, BigInt, BigInt>(), nb::arg("axis"),
+                     nb::arg("side"), nb::arg("wall_pos"), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"),
+                     nb::arg("stop"), nb::arg("first"), nb::arg("last"),
+                     "Move the face to stop over inclusive Verlet steps [first, last].")
+                .def_prop_ro("axis", &Wall::axis, "Normal axis (0=x, 1=y, 2=z).");
+        }
         if constexpr (std::is_same_v<Wall, cpu::md::FixWallLJ1043>)
         {
             wall.def_prop_ro("last_energy", &Wall::last_energy);
@@ -2325,7 +2333,7 @@ void bind_md(nb::module_& m)
             wall.def_prop_ro("device", [](const Wall&) { return "cpu"; });
             md.def("set_evaluator", &MdHandle::set_wall<Wall>, nb::arg("wall"), nb::keep_alive<1, 2>());
         }
-        if constexpr (std::is_same_v<Wall, cpu::md::FixWallHarmonic>)
+        if constexpr (std::is_same_v<Wall, cpu::md::FixWallHarmonic> || std::is_same_v<Wall, cpu::md::FixWallLJ93>)
         {
             md.def("set_observer", &MdHandle::set_wall<Wall>, nb::arg("comp"), nb::keep_alive<1, 2>());
         }

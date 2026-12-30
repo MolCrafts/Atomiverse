@@ -392,6 +392,51 @@ on local atoms. It starts at zero and updates after each successful
 face evaluation. Drivers retain registered faces. Use a single rank
 without the MPI launcher.
 
+## Compress a slab with moving LJ 9-3 walls
+
+Give each face a `ramp=(stop, first, last)` to move it linearly from
+`wall_pos` to `stop` in run length units. The example moves both faces
+inward by 0.2 over four Verlet steps and leaves the box unchanged.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12, pbc=[False, True, True])
+atoms = molpy.Block()
+atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+atoms.insert("mass", np.ones(2))
+for key, values in zip("xyz", ([2.95, 8.8], [3.0, 6.0], [3.0, 6.0])):
+    atoms.insert(key, np.array(values))
+    atoms.insert("v" + key, np.zeros(2))
+frame["atoms"] = atoms
+
+md = atv.md.MD(units="lj")
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
+low = atv.md.FixWallLJ93(0, -1, 2, 0.5, 1, 2.5, ramp=(2.2, 0, 4))
+high = atv.md.FixWallLJ93(0, 1, 10, 0.75, 1, 2.5, ramp=(9.8, 0, 4))
+md.set_evaluator(low)
+md.set_evaluator(high)
+for steps in (0, 2, 2):
+    md.run(frame, steps)
+    print(frame.meta["energy"], low.last_reaction, high.last_reaction)
+```
+
+Use a single rank and integer steps with `0 <= first < last`. The face
+holds its initial position through `first` and its final position from
+`last` onward. A zero-step run evaluates the current position. Successive
+runs on the same frame continue the schedule. A fresh frame starts at
+step zero and `Evaluate` uses the starting plane. Keep the other axes
+periodic unless they also have confinement. Choose the timestep and wall
+speed so no atom touches or crosses either face.
+
+Only the plane position changes. The reported potential includes the
+instantaneous shifted wall energy. It excludes accumulated compression
+work, so the driven system need not conserve energy.
+
 ## Fixed harmonic wall
 
 Use `atv.md.FixWallHarmonic` to repel atoms near a fixed plane. For example,

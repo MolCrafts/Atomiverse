@@ -755,6 +755,9 @@ class MD:
         each face alive, applies it before the first kick and after each
         force evaluation, and updates its signed ``last_reaction`` in run
         force units. Run without the MPI launcher.
+        With ``FixWallLJ93``, ``ramp=(stop, first, last)`` uses cumulative Verlet
+        steps across runs on the same frame. Potential energy includes the
+        instantaneous wall interaction and excludes accumulated work.
 
         ``ChargingWork`` reads ``type_id`` and ``charge`` [e] on each evaluation.
         Use metal units without the MPI launcher. The work [eV] contributes

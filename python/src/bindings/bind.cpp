@@ -456,6 +456,8 @@ NB_MODULE(_atomiverse, m)
                 {
                     if (const auto* wall = dynamic_cast<const ATV::cpu::md::FixWallHarmonic*>(c))
                         views.open_axes[wall->axis()] = true;
+                    if (const auto* wall = dynamic_cast<const ATV::cpu::md::FixWallLJ93*>(c))
+                        views.open_axes[wall->axis()] = true;
                 }
 #endif
 #ifdef ATV_HAS_KSPACE
