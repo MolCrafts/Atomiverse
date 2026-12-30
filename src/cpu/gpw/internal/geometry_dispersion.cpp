@@ -78,12 +78,12 @@ auto d4_pbe(Kernel kernel, const Sites& sites, const std::array<double, 3>& cell
 }
 
 /// Evaluate `mbd_rsscs_pbe` or `mbd_rsscs_energy` with the PBE parameters.
-template <class Kernel>
+template <class Kernel, class... Outputs>
 auto mbd_pbe(Kernel kernel, const Sites& sites, const std::array<double, 3>& cell, const ATV::gpw::MBD& model,
-             const std::vector<double>& volume_ratios)
+             const std::vector<double>& volume_ratios, Outputs... outputs)
 {
     return kernel(sites.z, sites.pos, cell.data(), /*periodic=*/model.k_mesh.has_value(), /*beta=*/0.83,
-                  /*a_fermi=*/6.0, volume_ratios, model.k_mesh ? model.k_mesh->data() : nullptr);
+                  /*a_fermi=*/6.0, volume_ratios, model.k_mesh ? model.k_mesh->data() : nullptr, outputs...);
 }
 
 TsResult ts_pair(const Sites& sites, const std::array<double, 3>& cell, bool periodic,
@@ -129,7 +129,9 @@ double geometry_dispersion_energy(const std::vector<GpwAtom>& atoms, const std::
             [&](const ATV::gpw::XDM&) {
                 return xdm_pbe(sites.z, sites.pos, cell.data(), periodic, kPairCutoffBohr).energy;
             },
-            [&](const ATV::gpw::MBD& model) { return mbd_pbe(mbd_rsscs_energy, sites, cell, model, volume_ratios); },
+            [&](const ATV::gpw::MBD& model) {
+                return mbd_pbe(mbd_rsscs_energy, sites, cell, model, volume_ratios, /*screened_alpha=*/nullptr);
+            },
             [](const auto&) { return 0.0; }},
         dispersion);
 }
