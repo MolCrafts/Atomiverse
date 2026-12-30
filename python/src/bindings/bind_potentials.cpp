@@ -1344,12 +1344,15 @@ void bind_bonds_and_torsions(nb::module_& m)
                                                    "(centered for linear).")
         .def(nb::init<Samples, Samples, Samples, int, bool>(), nb::arg("angles"), nb::arg("energies"),
              nb::arg("torques"), nb::arg("points"), nb::arg("spline") = false);
-    nb::class_<cpu::BondTable, cpu::Component>(m, "BondTable",
-                                               "Linear lookup of spline-resampled energies and outward forces. "
-                                               "Supply rows per zero-based type in run units and optional endpoint "
-                                               "force derivatives (None per row uses secants).")
-        .def(nb::init<Samples, Samples, Samples, int, Slopes>(), nb::arg("radii"), nb::arg("energies"),
-             nb::arg("forces"), nb::arg("points"), nb::arg("fp") = Slopes{});
+    nb::class_<cpu::BondTable, cpu::Component>(
+        m, "BondTable",
+        "Independent linear or clamped spline lookup of energy and outward force in distance. "
+        "Supply rows per zero-based type in run units and optional endpoint "
+        "force derivatives (None per row uses secants).")
+        .def(nb::init<Samples, Samples, Samples, int, Slopes, const std::string&>(), nb::arg("radii"),
+             nb::arg("energies"), nb::arg("forces"), nb::arg("points"), nb::arg("fp") = Slopes{},
+             nb::arg("interpolation") = "linear")
+        .def_prop_ro("interpolation", &cpu::BondTable::interpolation, "Distance lookup mode, linear or spline.");
 
     nb::class_<cpu::BondHarmonicRestrain, cpu::Component>(
         m, "BondHarmonicRestrain",
