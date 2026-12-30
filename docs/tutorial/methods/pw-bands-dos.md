@@ -89,6 +89,97 @@ mesh across both spin channels. Read `mesh.dos` in states/Ry/cell at
 the mesh Fermi level or, for fixed filling, the highest occupied energy
 across spins. It can differ from the occupation count when bands overlap.
 
+## Projected bands and Löwdin populations
+
+Use `atv.pw.ProjectedBands().compute(method, frame)` to ask which atomic
+orbitals contribute to each band on the SCF integration mesh. The call
+converges a private copy of the method and solves the bands once more at
+the converged density. It leaves the original method and Frame unchanged.
+
+Run this example from the repository root with the PW extension.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box(molpy.core.Cell.matrix(((1 - np.eye(3)) * 2.715).tolist()))
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([0.0, 1.3575]))
+atoms.insert("atomic_number", np.array([14, 14], dtype=np.uint32))
+frame["atoms"] = atoms
+si = atv.pw.UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
+method = atv.pw.PW(potentials=[si], ecut_ry=15, xc="PZ81")
+method.set_grid([32] * 3)
+method.set_mixing(0.4)
+method.set_convergence(1e-9)
+method.set_max_iter(200)
+result = atv.pw.ProjectedBands().compute(method, frame)
+print(result.spins, result.kfrac, result.harmonics)
+print(result.weights[0, 0, 0])  # first band at Gamma
+print(result.populations, result.energy_ha)
+atoms_out = frame["atoms"]
+atoms_out.insert("projected_electrons", result.populations.sum(axis=0))
+```
+
+The last line attaches the spin sum to the molpy Frame in atom order.
+Use molpy for storage and further analysis. For a degenerate group,
+sum the weights over its bands at fixed spin, k and orbital before
+comparison. Individual eigenvectors can rotate within the group.
+
+- `spins` is `["restricted"]` or `["up", "down"]`. `kfrac` gives fractional
+  reciprocal coordinates and `k_weights` sums to one. A time-reversal
+  reduced mesh returns its representative points with their combined weights.
+- `eigenvalues_ha` and `occupations` have axes (spin, k, band). Use
+  `band_counts[s]` valid bands in spin channel `s`. A fixed empty spin
+  has zero bands, NaN energy padding and zero occupations, weights and population.
+  The SCF free energy `energy_ha` already includes `e_entropy_ha` (−TS), both in Ha per cell.
+- `weights` adds an orbital axis. Each entry has a zero-based Frame row
+  (`atom_indices`), species (`atomic_numbers`), one-based radial channel
+  (`radial_ordinals`), \(l\) (`angular_momenta`) and a global real harmonic
+  (`harmonics`). Component order is s, or pz, px, py, or dz2, dxz, dyz,
+  dx2-y2, dxy. No symmetry averaging is applied.
+- `populations[s, i]` counts projected electrons on atom `i`. The difference
+  between the electron count and their sum measures spilling outside the
+  atomic subspace.
+
+Use one process and scalar norm-conserving potentials with independent atomic
+orbitals through d on every selected species. Zero-occupation radial channels
+are included. Missing orbitals (for example a potential without `PP_CHI`),
+a rank-deficient basis and unconverged solves raise errors. PAW and TS
+dispersion are outside this calculation.
+
+### Projection on the integration mesh
+
+For each \(q=k+G\), form the columns of \(\Phi\) in Frame order from
+\(\chi=rR\), with the radial quadrature ending at the first point past
+10 Bohr or the mesh end, shortened to an odd number of samples.
+
+\[
+\Phi_{Ga} = i^l e^{-i q\cdot R_I} Y_{lm}(\hat q)
+\frac{4\pi}{\sqrt{\Omega}} \int r\chi_{In}(r) j_l(|q|r)\,dr .
+\]
+
+With the full complex plane-wave sphere, the cell-wide overlap is
+\(O=\Phi^\dagger\Phi=U\Lambda U^\dagger\). The symmetric Löwdin orbitals
+\(\Phi O^{-1/2}\) are orthonormal. Apply the inverse square root to the
+small overlap panel \(P=\Phi^\dagger\Psi_s\) as
+\(U[\Lambda^{-1/2}(U^\dagger P)]\). This shares one factorization across
+spins and avoids rotating a second plane-wave panel. For \(G\) modes,
+\(A\) atomic orbitals and \(B\) bands the cost is
+\(O(GA^2+A^3)\) per k and \(O(GAB+A^2B)\) per spin and k.
+
+\[
+W_{skba}=|(O^{-1/2}P)_{ab}|^2,\qquad
+N_{sI}=\sum_{kb}w_k f_{skb}\sum_{a\in I}W_{skba}.
+\]
+
+The signed occupations include the restricted factor of two. The orbital
+weights have no filling factor or renormalization.
+
 ## Method
 
 **SCF.** Periodic plane-wave Kohn–Sham DFT from the same PW stack as

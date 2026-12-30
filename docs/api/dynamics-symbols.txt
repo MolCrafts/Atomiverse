@@ -216,6 +216,7 @@
 ::: ATV::cpu::path::Remd
 ::: ATV::cpu::path::Remd::assignment
 ::: ATV::cpu::path::Remd::replica
+::: ATV::cpu::PbMolecular
 ::: ATV::cpu::PbSphere
 ::: ATV::cpu::path::Rpmd
 ::: ATV::cpu::path::Rpmd::pile_seed
