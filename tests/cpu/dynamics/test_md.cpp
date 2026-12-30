@@ -707,7 +707,9 @@ TEST(MD, RunAppliesOneExternalRescaleAfterNph)
     EXPECT_GT(std::abs(scale - scale * scale), 0.01);
     for (int i = 0; i < 2; ++i)
     {
-        for (const auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_fx, kAtom_fy, kAtom_fz})
+        for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
+            EXPECT_EQ(first.span(key)[i], second.span(key)[i]);
+        for (const auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
             EXPECT_EQ(first.span(key)[i], second.span(key)[i]);
         for (const auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
         {
