@@ -13,8 +13,8 @@ class Dftb3Lattice
   public:
     struct Bond
     {
-        int b;
-        double x, y, z, r;
+        int b{};
+        double x{}, y{}, z{}, r{};
         std::array<int, 3> translation{};
     };
     static constexpr double ewald_cutoff = 24.;
