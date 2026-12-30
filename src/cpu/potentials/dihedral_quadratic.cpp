@@ -168,20 +168,25 @@ void project_planar(const dihedral_geom::Geometry& g, double derivative, double&
     balance(f1z, f4z, f2z, f3z);
 }
 
-// Near a straight bond the floor changes the cosine itself. Replace each
-// |normal| by |bond| |central bond| max(sin(angle), 0.001) in both the
-// normalized dot product and its Cartesian projection.
-double guarded_angle(dihedral_geom::Geometry& g, double first_sq, double middle_sq, double last_sq)
+// The same rounded angle sets the displacement and selects the sign
+// of the sine denominator at the positive floor.
+double cosine_angle(dihedral_geom::Geometry& g, bool guarded, double first_sq, double middle_sq, double last_sq)
 {
-    const auto inverse = [middle_sq](double end_sq, double x, double y, double z) {
-        return 1.0 / std::sqrt(std::max(x * x + y * y + z * z, angle_floor * angle_floor * middle_sq * end_sq));
-    };
-    g.n1_inv = inverse(first_sq, g.n1x, g.n1y, g.n1z);
-    g.n2_inv = inverse(last_sq, g.n2x, g.n2y, g.n2z);
-    const double cosine = (g.n1x * g.n2x + g.n1y * g.n2y + g.n1z * g.n2z) * g.n1_inv * g.n2_inv;
-    if (!(std::abs(cosine) <= 1.05))
-        return std::numeric_limits<double>::quiet_NaN();
-    g.cos_phi = std::clamp(cosine, -1.0, 1.0);
+    if (guarded)
+    {
+        // Near a straight bond the floor changes the cosine itself. Replace each
+        // |normal| by |bond| |central bond| max(sin(angle), 0.001) in both the
+        // normalized dot product and its Cartesian projection.
+        const auto inverse = [middle_sq](double end_sq, double x, double y, double z) {
+            return 1.0 / std::sqrt(std::max(x * x + y * y + z * z, angle_floor * angle_floor * middle_sq * end_sq));
+        };
+        g.n1_inv = inverse(first_sq, g.n1x, g.n1y, g.n1z);
+        g.n2_inv = inverse(last_sq, g.n2x, g.n2y, g.n2z);
+        const double cosine = (g.n1x * g.n2x + g.n1y * g.n2y + g.n1z * g.n2z) * g.n1_inv * g.n2_inv;
+        if (!(std::abs(cosine) <= 1.05))
+            return std::numeric_limits<double>::quiet_NaN();
+        g.cos_phi = std::clamp(cosine, -1.0, 1.0);
+    }
     const double phi = std::acos(g.cos_phi);
     return g.n1x * g.b3x + g.n1y * g.b3y + g.n1z * g.b3z < 0 ? -phi : phi;
 }
@@ -265,15 +270,9 @@ void DihedralQuadratic::compute(const LaunchContext& ctx)
                 const double scale = std::max(first * g.n1_inv * g.n1_inv, last * g.n2_inv * g.n2_inv);
                 const bool guarded = !regular || angle_floor * angle_floor * middle * scale > 1;
                 const bool planar = std::abs(g.sin_phi) <= planar_sine;
-                // The same rounded angle sets the displacement and selects the
-                // sign of the sine denominator at the positive floor.
-                double phi;
-                if (guarded)
-                    phi = guarded_angle(g, first, middle, last);
-                else if (planar)
-                    phi = g.sin_phi < 0 ? -std::acos(g.cos_phi) : std::acos(g.cos_phi);
-                else
-                    phi = std::atan2(g.sin_phi, g.cos_phi);
+                const bool use_cosine = guarded || planar;
+                const double phi =
+                    use_cosine ? cosine_angle(g, guarded, first, middle, last) : std::atan2(g.sin_phi, g.cos_phi);
                 if (!std::isfinite(phi))
                 {
                     invalid.store(true, std::memory_order_relaxed);
@@ -292,7 +291,7 @@ void DihedralQuadratic::compute(const LaunchContext& ctx)
                 if (!ctx.forces_requested && !ctx.stress_requested)
                     continue;
                 const double derivative = 2 * stiffness * delta;
-                if (!guarded && !planar)
+                if (!use_cosine)
                 {
                     internal::tally_dihedral(ctx, g, derivative, rows, virial, tuple);
                     continue;
@@ -304,10 +303,14 @@ void DihedralQuadratic::compute(const LaunchContext& ctx)
                 // Cancel the moments of each tuple before adding its small virial.
                 md::Voigt6 moment;
                 if (guarded)
+                {
                     internal::tally_dihedral<dihedral_geom::forces_from_dV_dcos>(ctx, g, -derivative * inverse, rows,
                                                                                  moment, tuple);
+                }
                 else
+                {
                     internal::tally_dihedral<project_planar>(ctx, g, -derivative * inverse, rows, moment, tuple);
+                }
                 virial += moment;
             }
             forces.store(chunk, energy, virial);
