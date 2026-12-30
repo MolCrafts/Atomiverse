@@ -305,3 +305,78 @@ quadrature, Hirshfeld weights and RHF orbitals. Inspect `correction().atoms`
 for scaled atomic parameters and `correction().fixed_forces` for the pair forces at frozen volumes
 (Ha/Bohr). The CUDA response requires a stable RHF solution. It stops at a relative residual of 1e-12 and throws if it fails to converge within 400 iterations. The AO integral storage grows as the
 fourth power of the AO count. Point charges and periodic boxes are unsupported.
+
+## Molecular MBD@rsSCS at fixed volumes
+
+Use `atv.scf.MBD` for the many-body dispersion energy of an isolated
+molecule or cluster. Supply one positive finite Hirshfeld ratio
+$V_i/V_i^{\rm free}$ per atom as a float64 column in Frame order.
+Use distinct positions, no box and atomic numbers 1 through 102.
+The result is a correction in Hartree. The call leaves the Frame unchanged
+and reports no forces, stress or density response.
+
+This example uses a converged RHF density to obtain H₂ volumes. Only the
+ratios pass to MBD. The TS calculation also writes an RHF + TS total to the
+Frame. To avoid counting dispersion twice, add MBD to the bare RHF energy.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = None
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))  # Å
+frame["atoms"] = atoms
+
+rhf = atv.scf.RHF("STO-3G", charge=0, max_iter=150)
+rhf.set_convergence(1e-11, residual=1e-12)
+ts = atv.scf.TkatchenkoScheffler(rhf, sr=0.94, damping=20)
+ts.calc_forces(frame)
+assert rhf.converged()
+ratios = np.array([atom.volume for atom in ts.correction.atoms], dtype=np.float64)
+frame["atoms"].insert("hirshfeld_ratio", ratios)
+
+mbd = atv.scf.MBD(beta=0.83, damping=6.0)
+dispersion = mbd.calc_energy(frame)
+print(dispersion, rhf.energy() + dispersion)  # Ha
+print(mbd.screened_alpha)  # Bohr³ in Frame order
+```
+
+The default damping follows the PBE convention even for ratios obtained
+from RHF. The read-only `screened_alpha` property returns a copy from the
+last successful call and is empty before the first one. For an interaction
+energy subtract the energies of the individual fragments at their frozen
+ratios. At large separation the interaction vanishes while each polyatomic
+fragment retains its internal dispersion.
+
+Following [Ambrosetti et al. (2014)](https://doi.org/10.1063/1.4865104),
+scale the free-atom polarizability, dispersion coefficient and radius by
+$v$, $v^2$ and $v^{1/3}$ respectively. In atomic units,
+$\omega_i=4C_{6i}/(3\alpha_i^2)$ and
+$\alpha_i(iu)=\alpha_i/[1+(u/\omega_i)^2]$.
+At each frequency the inverse response has diagonal blocks
+$I/\alpha_i(iu)$ and off-diagonal Gaussian dipole tensors weighted by
+$1-f$, where $f=[1+\exp(-a(r/[\beta(R_i+R_j)]-1))]^{-1}$.
+
+Solving $AX=\mathbf{1}_N\otimes I_3$ sums the blocks of $A^{-1}$ along
+each atom row. Thus $s_i(u)=\mathrm{Tr}(X_i)/3$ includes the response
+of all other atoms. The three right-hand sides avoid a full inverse
+while retaining cubic time and quadratic storage. Use $\bar\alpha_i=s_i(0)$
+and integrate $\bar C_{6i}=(3/\pi)\int_0^\infty s_i(u)^2\,du$ with
+15 Gauss–Legendre points mapped by $u=0.6(1+x)/(1-x)$.
+Recompute the frequencies and use screened radii
+$\bar R_i=R_i(\bar\alpha_i/\alpha_i)^{1/3}$ for the long-range damping.
+
+The coupled matrix has diagonal blocks $\bar\omega_i^2 I$ and
+off-diagonal blocks $\bar\omega_i\bar\omega_j\sqrt{\bar\alpha_i\bar\alpha_j}
+f(I-3\hat r\hat r^T)/r^3$. Its eigenvalues give
+$E_{\rm disp}=\frac12\sum_p\sqrt{\lambda_p}-\frac32\sum_i\bar\omega_i$.
+A failed solve, nonpositive or nonfinite screened polarizability, or unstable
+mode raises an error.

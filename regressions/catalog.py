@@ -639,6 +639,11 @@ def _uks_tddft(frame, want):
             frame["atoms"].insert("f" + k, column.copy())
 
 
+def _mbd(frame):
+    frame.box = None
+    return atv.scf.MBD().calc_energy(frame) * HARTREE
+
+
 def _mol_ts(frame, _want):
     # Even the displaced energy reads use the joint energy and force solve.
     frame.box = None
@@ -1845,6 +1850,7 @@ METHODS = [
     Method("uks-tddft-forces", water, _uks_tddft, frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("d3", water_pair, classical(None, lambda: atv.scf.D3Zero()), _ISOLATED, (_HF,)),
     Method("d4", water_pair, _d4, _ISOLATED, (_HF,)),
+    Method("mbd", lambda: replace(water(), columns={"hirshfeld_ratio": np.array([0.28, 0.39, 0.34])}), energy_only(_mbd), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("mol-ts", water, _mol_ts, frozenset({FORCE}), (_HF,)),
     Method("xdm", water, energy_only(_xdm), frozenset({SIZE}), (_HF,)),
     # plane waves

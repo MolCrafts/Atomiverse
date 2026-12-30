@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/core/field_units.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/hirshfeld_ratio.h"
 #include "atomiverse/cpu/frame/induced_dipole.h"
 #ifdef ATV_HAS_HF
 #include "atomiverse/cpu/scf/npa_columns.h"
@@ -106,6 +107,9 @@ void scale_columns(cpu::Frame& out, const PhysicalUnits& from, const PhysicalUni
         for (const auto& col : block.resolve_columns())
         {
             if (col.dtype != ColDType::Storage && col.dtype != ColDType::Acc)
+                continue;
+            if (block_name == "atoms" && col.wire_id == kDynamicFieldId && col.dtype == ColDType::Acc &&
+                col.cols == 1 && col.key == cpu::kAtomHirshfeldRatio.key)
                 continue;
             auto wire_id = col.wire_id;
 #ifdef ATV_HAS_HF
