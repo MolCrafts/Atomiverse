@@ -20,6 +20,7 @@ md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale
 montecarlo.grand-canonical,sampling/gcmc-μvt
 montecarlo.isobaric,sampling/npt-mc
 montecarlo.metropolis,sampling/nvt-metropolis-with-shifted-pairljcut
+montecarlo.rigid-dimer,sampling/rigid-molecule-translations-and-rotations
 montecarlo.widom-mixtures,sampling/widom-insertion-in-lj-mixtures
 path.fixed-neb,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 path.fixed-string,optimization/fixed-substrate-atoms-in-neb-and-string-paths
@@ -189,7 +190,6 @@ md.pressure-series,observables/pressureseries-sllod-p
 potentials.pppm-absolute,force-fields/pppm-hockney-eastwood-ik
 scf.ghf-cfmm,hartree-fock/cfmm-j
 vib.phonon-harmonic-thermodynamics,dft/harmonic-crystal-free-energy-and-heat-capacity
-montecarlo.rigid-dimer,sampling/rigid-molecule-translations-and-rotations
 scf.rks-def2-msvp,dft/hf-3c-pbeh-3c
 potentials.uf3,force-fields/uf3
 gpw.gpw-vv10,dft/vv10-stock
