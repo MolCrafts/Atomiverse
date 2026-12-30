@@ -3,6 +3,8 @@
 // 50,653 beads in 1,369 periodic chains, 47,915 alternating bends, density 0.8,
 // unshifted LJ cutoff 2.5, skin 0.3, unit special weights. Five alternating
 // samples on one AMD EPYC 9655 thread against LAMMPS 22 Jul 2025 Update 4.
+// With global energy and virial, 100 angle launches took 0.101697 s vs 0.132002 s
+// for 100 calls to the cosine/shift/exp angle compute(1, 1) on the frozen melt.
 // Separately, ten Python Evaluate.run calls took 0.279687 s vs 0.773161 s
 // for ten run 0 pre yes post no calls on the same frozen melt.
 
