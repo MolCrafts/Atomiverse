@@ -6,6 +6,7 @@
 #include "support/reference.h"
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <gtest/gtest.h>
 #include <utility>
 #include <xtensor-blas/xlinalg.hpp>
@@ -116,15 +117,16 @@ TEST(IpAdc, IpAdcSpectrumMatchesWaterDensitiesAndIonizations)
     // approx_trans_moments=False, compute_properties=False. RADCIP.gen_matvec
     // Davidson (1e-11 Ha, residual 1e-9), two lowest roots, make_rdm1(ao_repr=False).
     // Five row-major matrices: C, S, energies (rows 0 and 1 are MOs and IPs in Ha), D0, D1.
-    const auto data = atv_test::Reference::load<std::array<double, 5 * 7 * 7>>("ip_adc2_water");
-    const auto pin = xt::adapt(data, std::array<std::size_t, 3>{5, 7, 7});
+    constexpr std::size_t n_mo = 7;
+    const auto data = atv_test::Reference::load<std::array<double, 5 * n_mo * n_mo>>("ip_adc2_water");
+    const auto pin = xt::adapt(data, std::array<std::size_t, 3>{5, n_mo, n_mo});
     const RealMatrix coeff = xt::view(pin, 0, xt::all(), xt::all());
     const RealMatrix overlap = xt::view(pin, 1, xt::all(), xt::all());
     RealVector eps = xt::view(pin, 2, 0, xt::all());
 
     // Change a phase and exchange the two virtuals to exercise alignment without an SCF solve.
     RealMatrix orbitals = coeff;
-    for (int i = 0; i < 7; ++i)
+    for (std::size_t i = 0; i < n_mo; ++i)
     {
         orbitals(i, 1) *= -1.;
         std::swap(orbitals(i, 5), orbitals(i, 6));
@@ -137,11 +139,11 @@ TEST(IpAdc, IpAdcSpectrumMatchesWaterDensitiesAndIonizations)
     ASSERT_EQ(spectrum.energy_ev.size(), 2u);
     ASSERT_EQ(result.residual_norm_ha.size(), 2u);
     ASSERT_EQ(result.mo_coeff.shape(), coeff.shape());
-    ASSERT_EQ(result.density_mo.shape(), (std::array<std::size_t, 3>{2, 7, 7}));
+    ASSERT_EQ(result.density_mo.shape(), (std::array<std::size_t, 3>{2, n_mo, n_mo}));
 
     const RealMatrix q = xt::linalg::dot(xt::transpose(coeff), xt::linalg::dot(overlap, result.mo_coeff));
-    constexpr std::array<int, 7> order{0, 1, 2, 3, 4, 6, 5};
-    for (int i = 0; i < 7; ++i)
+    constexpr std::array<std::size_t, n_mo> order{0, 1, 2, 3, 4, 6, 5};
+    for (std::size_t i = 0; i < n_mo; ++i)
         EXPECT_NEAR(q(i, order[i]), i == 1 ? -1. : 1., 1e-7);
     for (int root = 0; root < 2; ++root)
     {
@@ -152,10 +154,10 @@ TEST(IpAdc, IpAdcSpectrumMatchesWaterDensitiesAndIonizations)
         const RealMatrix dm = xt::view(result.density_mo, root, xt::all(), xt::all());
         const RealMatrix aligned = xt::linalg::dot(q, xt::linalg::dot(dm, xt::transpose(q)));
         double trace = 0.;
-        for (int i = 0; i < 7; ++i)
+        for (std::size_t i = 0; i < n_mo; ++i)
         {
             trace += dm(i, i);
-            for (int j = 0; j < 7; ++j)
+            for (std::size_t j = 0; j < n_mo; ++j)
             {
                 EXPECT_NEAR(dm(i, j), dm(j, i), 1e-10);
                 EXPECT_NEAR(aligned(i, j), pin(3 + root, i, j), 1e-6) << i << ", " << j;

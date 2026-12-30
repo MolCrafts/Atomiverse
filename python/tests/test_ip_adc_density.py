@@ -21,6 +21,7 @@ def test_ip_adc2_density_water():
     gc.collect()
     result = adc.ip_adc2_density(n_states=2)
     assert isinstance(result, atv.scf.IPADC2DensityResult)
+    assert len(result.spectrum.energy_ev) == 2
     # First ionization in eV, pinned in IpAdc.IpAdcSpectrumMatchesWaterDensitiesAndIonizations.
     assert result.spectrum.energy_ev[0] == pytest.approx(8.27718349883444, abs=1e-4)
     assert len(result.residual_norm_ha) == 2
