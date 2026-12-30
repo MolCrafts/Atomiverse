@@ -1,9 +1,7 @@
 /// @file cpu/scf/internal/dhf.cpp
 /// @brief Dirac–Hartree–Fock for l ≤ 1.
 ///
-/// Point and Gaussian nuclei use (LL|LL), (SS|LL) and (SS|SS) by default.
-/// Disabling (SS|SS) omits it without a correction. Gaunt is optional.
-/// The driver judges convergence.
+/// The driver selects the Coulomb blocks and optional magnetic terms.
 
 #include "atomiverse/cpu/scf/internal/dhf.h"
 
@@ -16,7 +14,7 @@
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/orbital_tangent.h"
 #include "atomiverse/cpu/scf/internal/dhf_attraction.h"
-#include "atomiverse/cpu/scf/internal/integrals.h"
+#include "atomiverse/cpu/scf/internal/dhf_gradient.h"
 #include "atomiverse/cpu/scf/internal/x2c.h"
 #include "energy_sum.h"
 
@@ -25,13 +23,11 @@ namespace ATV::cpu::scf::internal
 using linalg::c_dagger_mul;
 using linalg::c_mul;
 
-DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::map<int, double>& exponents,
-                   bool check_gradient, bool with_ssss, bool gaunt)
-    : measure_gradient(check_gradient)
+DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::map<int, double>& exponents, bool forces,
+                   bool with_ssss, bool gaunt)
+    : pack(frame, basis, charge, false, {}, {}, false, true), n2(2 * pack.n_basis)
 {
-    IntegralWorkspace pack{frame, basis, charge, false};
     auto u = dhf_spinors(pack.view());
-    n2 = 2 * pack.n_basis;
     const auto [Vs, Ws] = dhf_attraction(pack.view(), u, exponents);
     const auto Ts = c_dagger_mul(u, c_mul(block_diag_real(pack.T), u));
     const auto Ss = c_dagger_mul(u, c_mul(block_diag_real(pack.S), u));
@@ -66,6 +62,11 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::ma
     orth = orbitals.V;
     P.resize(H.shape());
     F.resize(H.shape());
+    if (forces)
+    {
+        tested_p.resize(H.shape());
+        tested_f.resize(H.shape());
+    }
     diis.reset(n4);
     fps.resize(H.shape());
     transformed.resize(H.shape());
@@ -77,41 +78,53 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::ma
     jk = std::make_unique<DhfJK>(pack.view(), std::move(u), with_ssss, gaunt);
 }
 
-double DhfCycle::build_fock(const ComplexMatrix& density_matrix)
+void DhfCycle::build_fock(const ComplexMatrix& density)
 {
-    const auto& [j, k] = jk->compute(density_matrix);
+    if (density.shape() != H.shape())
+        throw std::invalid_argument("DHF: density shape must match the four-component Hamiltonian");
+    const auto& [j, k] = jk->compute(density);
     // A long naive trace can lose more than the energy gate between
     // successive iterates. Hermiticity makes P_ji = conj(P_ij).
     EnergySum total;
     total.add(v_nuc);
-    for (std::size_t i = 0; i < density_matrix.size(); ++i)
+    for (std::size_t i = 0; i < density.size(); ++i)
     {
         const auto v = j.data()[i] - k.data()[i];
-        total.add(std::real((H.data()[i] + .5 * v) * std::conj(density_matrix.data()[i])));
+        total.add(std::real((H.data()[i] + .5 * v) * std::conj(density.data()[i])));
         F.data()[i] = H.data()[i] + v;
     }
+    energy_ = total.value();
     hermitize(F);
-    return total.value();
+    if (tested_p.size())
+    {
+        std::ranges::copy(density, tested_p.begin());
+        std::ranges::copy(F, tested_f.begin());
+    }
 }
 
 void DhfCycle::fock()
 {
-    energy_ = build_fock(P);
+    build_fock(P);
     // Both the residual and the following CDIIS step need F Cocc.
     spinor_product(f_occ, F, occupied);
-    if (measure_gradient)
+    spinor_product(left, orbitals.V, f_occ, 'C');
+    double sum = 0;
+    for (int i = 0; i < 2 * n2; ++i)
     {
-        spinor_product(left, orbitals.V, f_occ, 'C');
-        double sum = 0;
-        for (int i = 0; i < 2 * n2; ++i)
-        {
-            if (i >= first_occupied && i < first_occupied + n_elec)
-                continue;
-            for (int a = 0; a < n_elec; ++a)
-                sum += std::norm(left(i, a));
-        }
-        gradient_ = std::sqrt(sum);
+        if (i >= first_occupied && i < first_occupied + n_elec)
+            continue;
+        for (int a = 0; a < n_elec; ++a)
+            sum += std::norm(left(i, a));
     }
+    gradient_ = std::sqrt(sum);
+}
+
+RealMatrix DhfCycle::nuclear_gradient() const
+{
+    // At stationarity PFP = Cocc εocc Cocc†, even after occupied rotations.
+    const auto q = c_mul(c_mul(tested_p, tested_f), tested_p);
+    const DhfGradient g(pack.view(), tested_p, q);
+    return g.core + g.coulomb_exchange + g.nuclear - g.metric;
 }
 
 void DhfCycle::mix()

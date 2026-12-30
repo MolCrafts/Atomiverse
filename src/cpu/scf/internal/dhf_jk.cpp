@@ -342,11 +342,8 @@ const std::pair<Matrix, Matrix>& DhfJK::compute(const Matrix& density)
         for (int b = 0; b < m; ++b)
             k(a, m + b) = std::conj(k(m + b, a));
     }
-    if (gaunt_)
-    {
-        hermitize(j);
-        hermitize(k);
-    }
+    hermitize(j);
+    hermitize(k);
     return result_;
 }
 } // namespace ATV::cpu::scf::internal

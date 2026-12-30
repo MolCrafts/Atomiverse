@@ -96,6 +96,15 @@ if has_domain("hf"):
         with pytest.raises(RuntimeError, match="did not converge"):
             method.calc_energy(hcl)
 
+    def test_coulomb_override():
+        method = atv.scf.DHF("STO-3G", nuclear_exponents={17: 4e8}, with_ssss=True)
+        method.set_gaunt(True)
+        assert method.with_ssss
+        with pytest.raises(AttributeError):
+            method.with_ssss = False
+        with pytest.raises(RuntimeError, match=r"require the \(SS\|SS\)"):
+            atv.scf.DHF("STO-3G", with_ssss=False).calc_forces(_diatomic(9, [0.4, 0.65, 1.55]))
+
     def test_point_energy():
         # The off-axis HF pin in DhfCycle.BuildFockMatchesPointNucleusTotals.
         reference = -100.07404902071546

@@ -31,10 +31,13 @@ Distance = _cpp.ImproperDistance
 #: Harmonic in the signed height of I above JKL or in its square.
 DistanceHarmonic = _cpp.ImproperDistanceHarmonic
 
+#: Mean of three harmonic inversion energies about the first atom.
+InversionHarmonic = _cpp.ImproperInversionHarmonic
+
 #: Ordered I,J,K,L umbrella. IL leaves the IJK plane about I.
 Umbrella = _cpp.ImproperUmbrella
 
-__all__ = ["Cvff", "Distance", "DistanceHarmonic", "Harmonic", "Umbrella"]
+__all__ = ["Cvff", "Distance", "DistanceHarmonic", "Harmonic", "InversionHarmonic", "Umbrella"]
 
 if hasattr(_cpp, "ImproperClass2"):
     Class2 = _cpp.ImproperClass2

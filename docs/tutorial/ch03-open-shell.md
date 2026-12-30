@@ -681,12 +681,14 @@ each has shape (2N, 2N). Restricted kinetic balance gives the small
 Hamiltonian block \(W/(4c^2)-T\).
 
 The core guess and CDIIS iterations retain all four components. Two successive
-energy changes must fall below `tol`. If supplied, `residual` also bounds the
+energy changes must fall below `tol`. The `residual` threshold bounds the
 Frobenius norm of the unmixed virtual–occupied Fock block in Hartree,
-including negative-energy virtuals. The default `with_ssss=True` includes
-(LL|LL), (SS|LL) and (SS|SS) for either nuclear model. Setting it to
-`False` omits (SS|SS) from Coulomb and exchange without an energy correction.
-Either choice allows the optional Gaunt term. There are no analytic forces.
+including negative-energy virtuals. It defaults to the square root of
+`tol`. By default, point nuclei without Gaunt include (LL|LL), (SS|LL)
+and (SS|SS). A nonempty exponent map or enabling Gaunt omits (SS|SS).
+Pass `with_ssss=True` to include it in either model or `with_ssss=False`
+to omit it without an energy correction. The read-only `with_ssss`
+property reports the choice for the next solve.
 
 `result.energy_ha` is the total energy in Hartree. On convergence, the
 Frame receives the same total in `energy` and `energy_electronic`.
@@ -694,7 +696,34 @@ Use `electronic` for Å and eV or `electron` for Bohr and Hartree.
 If the iteration cap is reached without convergence, `calc_energy`
 raises `RuntimeError` and leaves the Frame energies unchanged.
 
-#### Magnetic interaction
+### Point-nucleus forces
+
+Analytic forces require an empty exponent map, Gaunt disabled and (SS|SS) included. The [hydrogen fluoride example](../user-guide/python.md#four-component-forces-on-point-nuclei)
+uses `calc_forces(frame)` to solve once and publish both energy and forces.
+Use a tight orbital residual because energy changes alone can conceal
+orbital errors that affect the force.
+
+For the tested density \(P=C_{\rm occ} C_{\rm occ}^\dagger\), stationarity
+of the occupied spinors in the metric \(S_4=\mathrm{diag}(S,T/(2c^2))\)
+gives the gradient
+
+\[
+dE = \operatorname{Re}\operatorname{Tr}
+\big[P\,dH + \tfrac12 P\,dG[P] - P F[P] P\,dS_4\big] + dE_{\rm nuc}.
+\]
+
+Here \(G=J-K\) and \(dG[P]\) holds the density fixed. The derivative uses
+the unmixed Fock matrix of that same iterate. Each small-component pair
+contributes a scalar dot product and three spin-dependent cross products.
+Hermite expansions of these four terms and the large-component pair share
+one Coulomb recurrence per primitive quartet. A joint translation raises
+the Hermite index, so only one center per pair needs an explicit Gaussian
+derivative. The same rule includes the moving nuclear center in the
+small-component attraction. Contracting with the density as each quartet
+is visited takes quartic work before screening and avoids a derivative
+tensor for every nucleus. Forces are the negative gradient.
+
+### Magnetic interaction
 
 The Gaunt operator \(-\boldsymbol{\alpha}_1\cdot\boldsymbol{\alpha}_2/r_{12}\)
 adds instantaneous magnetic coupling between the two electron currents.
@@ -713,7 +742,9 @@ dhf.set_gaunt(False)
 
 The read-only property `dhf.gaunt` defaults to `False`. Change it between
 solves with `set_gaunt`. Each solve starts from the core guess. Changing
-the setting leaves the last energy and the Frame untouched.
+the setting leaves the last energy and the Frame untouched. Gaunt calculations
+reject force requests. To isolate the magnetic contribution, set `with_ssss`
+explicitly so both solves use the same Coulomb blocks, as in the HCl example.
 
 ### When the extra freedom matters
 
@@ -756,7 +787,8 @@ lands on the former; PySCF’s MINAO often lands on the latter. The non-collinea
 GHF minimum lies below both ([record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/ghf)).
 
 `ghf.calc_forces(frame)` gives analytic nuclear forces; see the
-[GHF page](methods/scf-ghf.md#ghf-grad-h3-sto3g). MP2, FCI, SOSCF, MOM, a level shift,
+[GHF page](methods/scf-ghf.md#ghf-grad-h3-sto3g). Use [GMP2](methods/scf-mp2.md#gmp2-with-noncollinear-spins)
+for a correlated energy. FCI, SOSCF, MOM, a level shift,
 EDIIS/ADIIS and guesses other than Hcore throw for GHF.
 
 | System | Quantity | Engine | PySCF 2.14.0 |

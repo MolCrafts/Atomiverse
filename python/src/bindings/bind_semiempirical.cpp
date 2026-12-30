@@ -26,6 +26,7 @@
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/string_view.h>
+#include <nanobind/stl/variant.h>
 #include <nanobind/stl/vector.h>
 
 #include "atomiverse/core/frame_schema.h"
@@ -505,18 +506,24 @@ void bind_semiempirical(nb::module_& m)
         .def_ro("channel", &TdDftbResult::channel)
         .def_ro("coupling_scale", &TdDftbResult::coupling_scale);
 
+    bind_monkhorst_pack(m);
+    bind_k_point_list(m);
     using cpu::semiempirical::DFTB3;
     m.attr("k3obHubbardDerivsHa") = nb::cast(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
     nb::class_<DFTB3> dftb3(m, "DFTB3",
                             "Neutral closed-shell CHNO. Choose threeob for cluster "
-                            "(default) or lattice Γ Ewald and call set_hubbard_derivatives. "
+                            "(default) or lattice Ewald (Gamma by default) and call set_hubbard_derivatives. "
                             "Both use hydrogen damping with exponent 4.0 by default. "
                             "Call set_hydrogen_damping(3.5) or set_hydrogen_damping(None). Pass the "
                             "method to Evaluate.set_evaluator for a driver run.");
     dftb3.def(nb::init<DftbSkSet>(), nb::arg("sk_set"))
         .def(nb::init<DftbSkSet, DftbBoundary>(), nb::arg("sk_set"), nb::arg("boundary"))
         .def_prop_ro("sk_set", &DFTB3::sk_set, "Slater-Koster parameter set.")
-        .def_prop_ro("boundary", &DFTB3::boundary, "Cluster or periodic Γ lattice. MioSketch is always a lattice.")
+        .def_prop_ro("boundary", &DFTB3::boundary, "Cluster or periodic lattice. MioSketch requires Gamma.")
+        .def_prop_ro("neighbor_cutoff", &DFTB3::neighbor_cutoff, "Required periodic mesh neighbor cutoff [Å].")
+        .def("set_k_points", &DFTB3::set_k_points, nb::arg("sampling"),
+             "Sample periodic threeob at 0 K with a MonkhorstPack mesh or a KPointList of nonnegative weights.")
+        .def_prop_ro("k_points", &DFTB3::k_points, nb::rv_policy::copy, "Configured sampling, Gamma by default.")
         .def("set_hydrogen_damping", &DFTB3::set_hydrogen_damping, nb::arg("exponent").none(),
              "Set a finite positive exponent for 3ob X-H and H-H screening (default 4.0) in clusters or lattices. "
              "Pass None to keep full third order without damping. MioSketch accepts only None.")
@@ -566,7 +573,6 @@ void bind_semiempirical(nb::module_& m)
         .def_ro("s8", &DftbD3::s8, "C8 scale (dimensionless).")
         .def_ro("a1", &DftbD3::a1, "BJ radius scale (dimensionless).")
         .def_ro("a2", &DftbD3::a2, "BJ radius offset [Bohr].");
-    bind_monkhorst_pack(m);
     nb::class_<DFTB0, cpu::Component> dftb0(
         m, "DFTB0",
         "Neutral closed-shell tight binding with mio-1-1 (default) or 3ob-3-1 (clusters only). "

@@ -17,8 +17,10 @@ identity parameter is a constructor argument — the identity
 
 ``DHF("6-31G", nuclear_exponents={17: 4e8}, residual=1e-8)`` uses a Gaussian
 chlorine nucleus and point charges for other species. Exponents are in Bohr⁻².
-The default includes the full Dirac–Coulomb interaction. Pass
-``with_ssss=False`` to omit the pure small-component term without correction.
+Point nuclei without Gaunt include the pure small-component term by default.
+Gaussian nuclei or Gaunt omit it by default. Set ``with_ssss=True`` to include
+it or ``False`` to omit it without correction. Analytic forces require the full
+point-nucleus interaction without Gaunt.
 The optional residual bounds the occupied–virtual Fock norm in Hartree.
 ``nuclear_attraction(frame)`` returns independent complex V and raw W arrays.
 
@@ -341,9 +343,12 @@ Constructors
     below -1e-5 Ha indicates instability. The orbitals remain unchanged.
 
 ``MP2(rhf)`` / ``CudaMP2(rhf)``
-    Pass an RHF, UHF, ROHF or CudaRHF reference to ``MP2``.
+    Pass an RHF, UHF, ROHF, real GHF or CudaRHF reference to ``MP2``.
     For open shells, use ``UMP2(uhf)`` or ``ROMP2(rohf)`` directly.
-    Both correlate all electrons. ROHF defaults to doubles with diagonal
+    For real canonical GHF use ``GMP2(ghf)`` for an all-electron energy
+    without fitting, freezing or spin scaling. Its OS and SS fields are
+    unassigned (zero). UHF and ROHF also correlate all electrons.
+    ROHF defaults to doubles with diagonal
     spin-Fock denominators. With ``set_semicanonical(True)``, it rotates
     each spin's occupied and virtual orbitals and includes singles.
     ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each
@@ -718,7 +723,7 @@ class CASSCF(_cpp.CASSCF):
 
 
 class MP2(_cpp.MP2):
-    """MP2 on RHF, UHF or ROHF. Open shells correlate all electrons.
+    """MP2 on RHF, UHF, ROHF or real GHF. Open shells correlate all electrons.
 
     On ROHF, call set_semicanonical(True) for rotated doubles and unscaled
     singles. The default uses diagonal spin-Fock energies and zero singles.
@@ -734,9 +739,11 @@ class MP2(_cpp.MP2):
             return _cpp.UMP2(rhf)
         if isinstance(rhf, _cpp.ROHF):
             return _cpp.ROMP2(rhf)
+        if isinstance(rhf, _cpp.GHF):
+            return _cpp.GMP2(rhf)
         if hasattr(_cpp, "CudaRHF") and isinstance(rhf, CudaRHF):
             return CudaMP2(rhf)
-        raise TypeError("MP2 requires an RHF, UHF, ROHF or CudaRHF reference")
+        raise TypeError("MP2 requires an RHF, UHF, ROHF, real GHF or CudaRHF reference")
 
 
 if hasattr(_cpp, "CudaRHF"):

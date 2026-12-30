@@ -14,7 +14,16 @@ namespace ATV::cpu::scf
 namespace internal
 {
 class ExactJK;
-}
+
+/// @brief All-electron canonical MP2 on real generalized spinors.
+/// @param ints Spatial working-basis integrals.
+/// @param det Occupied-first GHF spinors.
+/// @param e_scf_ha Reference total energy [Hartree].
+/// @param cached_jk Optional spatial Coulomb cache for this geometry and basis.
+/// @return Correlation and total energies [Hartree], with no spin decomposition.
+MP2Result gmp2_energy(const IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
+                      const ExactJK* cached_jk = nullptr);
+} // namespace internal
 
 /// @brief Closed-shell canonical MP2 energy from a converged reference.
 /// @param ints     Integral pack with the ERI tensor or shells for a dense fallback.

@@ -2,7 +2,8 @@
 /// @brief Canonical MP2 correlation energy and unrelaxed densities.
 ///
 /// User path: `MP2{rhf}.calc_energy(frame)` (closed-shell RMP2 / RI-MP2),
-/// `MP2{uhf}.calc_energy(frame)` (UMP2 / RI-UMP2), or `MP2{rohf}.calc_energy(frame)` (ROMP2). Scales live
+/// `MP2{uhf}.calc_energy(frame)` (UMP2 / RI-UMP2),
+/// `MP2{ghf}.calc_energy(frame)` (GMP2), or `MP2{rohf}.calc_energy(frame)` (ROMP2). Scales live
 /// on `MP2`, not on the mean-field method. This header exposes the
 /// result types; the AO→MO transform kernels are private workspace
 /// declared in `internal/ao2mo.h`.
@@ -15,9 +16,11 @@
 namespace ATV::cpu::scf
 {
 
-/// @brief Canonical or density-fitted MP2 energy (RMP2 / UMP2 / ROMP2 / RI-MP2 / SCS).
+/// @brief Canonical or density-fitted MP2 energy (RMP2 / UMP2 / ROMP2 / GMP2 / RI-MP2 / SCS).
 ///
-/// Spin-component channels `e_corr_os` / `e_corr_ss` are the **unscaled**
+/// GMP2 reports only the full correlation and total. Its spin components
+/// remain zero because real generalized spinors have no fixed spin labels.
+/// For collinear references the spin-component channels `e_corr_os` / `e_corr_ss` are the **unscaled**
 /// opposite-spin and same-spin pieces of the doubles sum. The reported `e_corr`
 /// applies optional Grimme scales from `MP2::set_spin_scaling`:
 ///
