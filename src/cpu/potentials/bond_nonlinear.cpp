@@ -34,6 +34,8 @@ void BondNonlinear::compute(const LaunchContext& ctx)
     internal::radial_bonds(ctx, cache_, epsilon_.size(), "BondNonlinear", [&](int type, double rsq) {
         const double r = std::sqrt(rsq);
         const double s = r - r0_[type];
+        if (s == 0 && r > 0) // Even a representable λ² can have an overflowing reciprocal.
+            return std::pair{0., 0.};
         // Factoring q keeps an exact pole at s = ±λ even with fused arithmetic.
         const double q = (lambda_[type] - s) * (lambda_[type] + s);
         if (r > 0 && q != 0 && std::isfinite(q))

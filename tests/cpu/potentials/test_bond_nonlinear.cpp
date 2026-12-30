@@ -55,4 +55,62 @@ TEST_F(BondNonlinear, LaunchHonorsIndependentForceAndStressRequests)
         }
     }
 }
+
+TEST_F(BondNonlinear, ConstructorRejectsInvalidTables)
+{
+    EXPECT_THROW(cpu::BondNonlinear({}, {}, {}), std::invalid_argument);
+    EXPECT_THROW(cpu::BondNonlinear({1}, {1, 2}, {1}), std::invalid_argument);
+    EXPECT_THROW(cpu::BondNonlinear({1}, {1}, {}), std::invalid_argument);
+    EXPECT_THROW(cpu::BondNonlinear({1}, {-1}, {1}), std::invalid_argument);
+    for (double bad : {0., -1., 1e-200, 1e200})
+        EXPECT_THROW(cpu::BondNonlinear({1}, {1}, {bad}), std::invalid_argument);
+    for (double bad : {std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+    {
+        EXPECT_THROW(cpu::BondNonlinear({bad}, {1}, {1}), std::invalid_argument);
+        EXPECT_THROW(cpu::BondNonlinear({1}, {bad}, {1}), std::invalid_argument);
+        EXPECT_THROW(cpu::BondNonlinear({1}, {1}, {bad}), std::invalid_argument);
+    }
+}
+
+TEST_F(BondNonlinear, LaunchRetriesInvalidTopologyWithoutRevisionChange)
+{
+    for (int type : {-1, 1})
+    {
+        f.span(kAtom_bond_type)(0, 0) = type;
+        EXPECT_THROW(bond.launch({ctx, f, 0, 0}), std::runtime_error);
+    }
+    f.span(kAtom_bond_type)(0, 0) = 0;
+    auto partners = f.span(kAtom_bond_atom);
+    const auto partner = partners(0, 0);
+    partners(0, 0) = 99;
+    EXPECT_THROW(bond.launch({ctx, f, 0, 0}), std::runtime_error);
+    EXPECT_EQ(f.meta.get(kEnergyBond), 0);
+    partners(0, 0) = partner;
+    bond.launch({ctx, f, 0, 0});
+    EXPECT_EQ(f.meta.get(kEnergyBond), 0.4375);
+}
+
+TEST_F(BondNonlinear, LaunchRejectsCoincidencePolesAndNonfiniteDistances)
+{
+    for (double r : {0., 0.5, 2., std::numeric_limits<double>::quiet_NaN()})
+    {
+        f.span(kAtom_x)[1] = static_cast<StorageReal>(3 + r);
+        EXPECT_THROW(bond.launch({ctx, f, 0, 0}), std::runtime_error);
+    }
+    EXPECT_EQ(f.span(kAtom_fx)[0], 0);
+    f.span(kAtom_x)[1] = 4.25;
+    bond.launch({ctx, f, 0, 0});
+    EXPECT_EQ(f.meta.get(kEnergyBond), 0);
+}
+
+TEST_F(BondNonlinear, LaunchKeepsExactEquilibriumForTinyExtensionLimits)
+{
+    // At r = r0 > 0 both U and its derivative vanish for any positive limit.
+    cpu::BondNonlinear tiny({1}, {1}, {1e-155});
+    tiny.build({ctx, f});
+    tiny.launch({ctx, f, 0, 0});
+    EXPECT_EQ(f.meta.get(kEnergyBond), 0);
+    EXPECT_EQ(f.span(kAtom_fx)[0], 0);
+    tiny.destroy({ctx, f});
+}
 } // namespace

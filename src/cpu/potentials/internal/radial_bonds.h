@@ -77,6 +77,8 @@ void radial_bonds(const LaunchContext& ctx, md::BondedTupleCache& cache, std::si
                 }
                 const auto [value, g] = law(type, rsq);
                 energy += value;
+                if (g == 0) // A rejected geometry must not multiply zero by nonfinite displacements.
+                    continue;
                 const double fx = g * dx;
                 const double fy = g * dy;
                 const double fz = g * dz;
