@@ -88,6 +88,35 @@ def test_setters_name_the_refused_parameter(h, call, name):
         call(GpwDft([h], 80, "PBE"))
 
 
+def test_vv10_grid_snapshot(h):
+    import atomiverse as atv
+
+    frame = hydrogen()
+    method = atv.gpw.GpwDft([h], 8, "PBE")
+    method.set_max_iter(1)
+    method.set_dispersion(atv.gpw.NonlocalCorrelation.vv10)
+    assert method.dispersion == atv.gpw.NonlocalCorrelation.vv10
+    method.build(frame)
+    result = method.calc_energy(frame)
+    density = result.vv10_density
+    potential = result.vv10_potential
+    assert density.shape == potential.shape == tuple(result.vv10_shape)
+    assert np.shares_memory(density, result.vv10_density)
+    assert np.shares_memory(potential, result.vv10_potential)
+    for field in (density, potential):
+        assert field.flags.c_contiguous and np.isfinite(field).all()
+        with pytest.raises(ValueError, match="read-only"):
+            field[0, 0, 0] = 0
+    saved = density.copy(), potential.copy()
+    method.set_dispersion(atv.gpw.NonlocalCorrelation.rvv10)
+    method.build(frame)
+    revised = method.calc_energy(frame)
+    assert revised.vv10_density is revised.vv10_potential is revised.vv10_shape is None
+    assert revised.e_disp != result.e_disp
+    np.testing.assert_array_equal(density, saved[0])
+    np.testing.assert_array_equal(potential, saved[1])
+
+
 def test_parameters_read_back(h):
     method = GpwDft([h], 80, "PBE", subgrid_cutoffs_ry=[20])
     assert (method.cutoff_ry, method.subgrid_cutoffs_ry, method.ngrids) == (80, [20], 2)
@@ -568,6 +597,168 @@ def test_occupied_only_spectral_edges(h, polarized):
         assert result.gap_ha == 0
 
 
+def periodic_hydrogen(xyz, box):
+    bohr = 1 / 1.8897261245650618
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    frame.box = molpy.Box(molpy.core.Cell.matrix(np.diag(box) * bohr))
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.ones(len(xyz), dtype=np.uint32))
+    atoms.insert("mass", np.full(len(xyz), 1.008))
+    for axis, positions in zip("xyz", xyz.T, strict=True):
+        atoms.insert(axis, positions * bohr)
+    frame["atoms"] = atoms
+    return frame
+
+
+# PySCF 2.15.1, periodic KRKS/KUKS PBE, DZV-GTH-PADE contractions from
+# BASIS_SET, GTH-PBE-q1, 8 Bohr cube, 45^3 FFTDF, exxdiv=None. Same
+# positions (Bohr), thresholds, fixed occupations and full k meshes below.
+# e_tot, e_corr_os, e_corr_ss and minimum direct gaps by spin [Ha].
+# KMP2.kernel with KS energies, no frozen orbitals. For KUKS, k2gamma
+# without refitting, UMP2.kernel with FFTDF integrals on (45*K,45,45),
+# then divide both correlation components by K.
+@pytest.mark.parametrize(
+    "n, nk, energy, os, ss, gaps",
+    [
+        (4, 0, -2.33005727373046, -0.05174107477900, -0.00024740355945, ()),
+        (4, 1, -2.33005727373046, -0.05174107477900, -0.00024740355945, (0.4499291526,)),
+        (4, 3, -2.32629270128148, -0.05769520582463, -0.00042988143963, (0.4301231380,)),
+        (3, 0, -1.66923047925199, -0.02654115171777, -0.00005670430368, ()),
+        (3, 1, -1.66923047925199, -0.02654115171777, -0.00005670430368, (0.3890996500, 0.3519276018)),
+        (3, 3, -1.66510447981826, -0.02999501305868, -0.00022807556160, (0.3504659243, 0.3338155513)),
+    ],
+)
+def test_mp2_periodic_hydrogen(h, n, nk, energy, os, ss, gaps):
+    xyz = np.array([[2, 2, 2], [3.3, 2.4, 2.2], [5.2, 5.1, 4.7], [6.3, 5.6, 5.1]])[:n]
+    frame = periodic_hydrogen(xyz, [8, 8, 8])
+    method = GpwDft([h], 320, "PBE")
+    if n == 3:
+        method.set_spin(2, 1)
+    if nk:
+        points = [(0, 0, 0), (1 / 3, 0, 0), (-1 / 3, 0, 0)]
+        method.set_k_points(KPointList(points[:nk], weights=[1] * nk))
+    method.set_convergence(1e-10, residual=1e-10)
+    method.set_eps_default(1e-11)
+    method.set_max_iter(200)
+    method.build(frame)
+    scf = method.calc_energy(frame)
+    assert scf.converged
+    if n == 3:
+        assert (method.n_alpha, method.n_beta) == (2, 1)
+    else:
+        assert method.n_occ == 2
+    for levels, occ, gap in zip((scf.eps_k, scf.eps_k_beta), (2, 1), gaps, strict=False):
+        assert np.shape(levels) == (nk, 2 * n)
+        assert min(row[occ] - row[occ - 1] for row in levels) == pytest.approx(gap, abs=1e-5)
+    result = method.mp2()
+    assert result.ri and result.n_kpts == nk
+    assert (result.n_occ, result.n_virt) == ((3, 9) if n == 3 else (2, 6))
+    assert result.e_scf == scf.energy_ha
+    assert result.e_scf == pytest.approx(energy, abs=1e-5)
+    assert result.e_corr_os == pytest.approx(os, abs=1e-5)
+    assert result.e_corr_ss == pytest.approx(ss, abs=1e-5)
+    assert result.e_corr == pytest.approx(os + ss, abs=1e-5)
+    assert result.e_total == pytest.approx(energy + os + ss, abs=1e-5)
+    if nk:
+        with pytest.raises(ValueError, match="ri = true"):
+            method.mp2(ri=False)
+    if not nk:
+        assert method.mp2(max_virt=1).n_virt == (2 if n == 3 else 1)
+        for x, y in [(1, 0), (0, 1), (0, 0), (1.2, 1 / 3)]:
+            scaled = method.mp2(os_scale=x, ss_scale=y)
+            assert scaled.e_corr_os == pytest.approx(result.e_corr_os, abs=1e-12)
+            assert scaled.e_corr_ss == pytest.approx(result.e_corr_ss, abs=1e-12)
+            assert scaled.e_corr == pytest.approx(x * result.e_corr_os + y * result.e_corr_ss, abs=1e-12)
+            assert scaled.e_corr == pytest.approx(x * os + y * ss, abs=1e-5)
+            assert scaled.e_total == pytest.approx(energy + x * os + y * ss, abs=1e-5)
+
+
+def test_mp2_snapshot_and_scales(h):
+    frame = hydrogen()
+    method = GpwDft([h], 80, "PBE")
+    with pytest.raises(RuntimeError, match="build"):
+        method.mp2()
+    method.build(frame)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.mp2()
+    scf = method.calc_energy(frame)
+    assert scf.converged
+    energy = frame.meta["energy"]
+    result = method.mp2()
+    assert isinstance(result, gpw.GpwMp2Result)
+    assert result.ri and result.n_kpts == 0
+    assert (result.n_occ, result.n_virt) == (1, 3)
+    assert result.e_scf == scf.energy_ha
+    assert result.e_corr < 0
+    saved = result.e_total
+    with pytest.raises(AttributeError):
+        result.e_corr = 0
+    direct = method.mp2(ri=False)
+    assert not direct.ri
+    assert direct.e_corr == pytest.approx(result.e_corr, abs=1e-12, rel=1e-12)
+    assert method.mp2(max_virt=1).n_virt == 1
+    assert method.mp2(os_scale=0, ss_scale=0).e_total == result.e_scf
+    assert frame.meta["energy"] == energy
+    frame["atoms"]["x"][0] += 0.02
+    assert method.calc_energy(frame).converged
+    assert method.mp2().e_total != saved
+    del method
+    assert result.e_total == saved
+
+
+def test_mp2_rejects_invalid_parameters(h):
+    frame = hydrogen()
+    method = GpwDft([h], 80, "PBE")
+    method.build(frame)
+    for value in (np.nan, np.inf, -np.inf):
+        with pytest.raises(ValueError, match="finite"):
+            method.mp2(os_scale=value)
+        with pytest.raises(ValueError, match="finite"):
+            method.mp2(ss_scale=value)
+    for cap in (0, -1):
+        with pytest.raises(ValueError, match="max_virt"):
+            method.mp2(max_virt=cap)
+    method.set_orbital_transformation(True)
+    method.build(frame)
+    with pytest.raises(ValueError, match="OT"):
+        method.mp2()
+
+
+def test_mp2_requires_current_reference(h):
+    frame = hydrogen()
+    method = GpwDft([h], 80, "PBE")
+    method.build(frame)
+    assert method.calc_energy(frame).converged
+    method.set_eps_default(1e-10)
+    method.set_max_iter(1)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.mp2()
+    frame.box = molpy.Box.cube(7.0)
+    method.build(frame)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.mp2()
+    assert not method.calc_energy(frame).converged
+    with pytest.raises(RuntimeError, match="converged"):
+        method.mp2()
+    method.set_max_iter(200)
+    assert method.calc_energy(frame).converged
+    frame["atoms"]["atomic_number"][0] = 8
+    with pytest.raises(ValueError, match="Atomic numbers changed"):
+        method.calc_energy(frame)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.mp2()
+    frame["atoms"]["atomic_number"][0] = 1
+    assert method.calc_energy(frame).converged
+    assert method.mp2().e_corr < 0
+    for axis in "xyz":
+        frame["atoms"][axis][1] = frame["atoms"][axis][0]
+    with pytest.raises(ValueError, match="coincident charged sites"):
+        method.calc_energy(frame)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.mp2()
+
+
 @pytest.mark.parametrize(
     "extra, e_scf, e_corr",
     [
@@ -580,17 +771,7 @@ def test_direct_rpa_periodic_hydrogen(h, extra, e_scf, e_corr):
     # Total energy and RI-RPA energy, Γ, CORE_PPL GRID, 320 Ry throughout.
     # Coulomb metric, RI_63_7_7_7_0_0_0_0_4.6e-07, 32 Clenshaw-Curtis nodes.
     xyz = np.array([[5.45, 5.15, 4.4], [6.55, 5.65, 4.8], *extra])
-    bohr = 1 / 1.8897261245650618
-    frame = molpy.Frame()
-    frame.meta["units_style"] = "electronic"
-    frame.box = molpy.Box(molpy.core.Cell.matrix(np.diag([12, 11, 10]) * bohr))
-    atoms = molpy.Block()
-    atoms.insert("atomic_number", np.ones(len(xyz), dtype=np.uint32))
-    atoms.insert("mass", np.full(len(xyz), 1.008))
-    for axis, positions in zip("xyz", xyz.T, strict=True):
-        atoms.insert(axis, positions * bohr)
-    frame["atoms"] = atoms
-
+    frame = periodic_hydrogen(xyz, [12, 11, 10])
     method = GpwDft([h], 320, "PBE")
     method.set_convergence(1e-11, residual=1e-11)
     method.set_eps_default(1e-10)
@@ -669,7 +850,8 @@ def test_direct_rpa_rejects_failed_cell_change(h):
         method.direct_rpa()
 
 
-def test_direct_rpa_rejects_smearing(h):
+@pytest.mark.parametrize("correlation", ["direct_rpa", "mp2"])
+def test_correlation_rejects_smearing(h, correlation):
     frame = hydrogen()
     method = GpwDft([h], 80, "PBE")
     method.set_k_points(KPointList([(0, 0, 0)], weights=[1.0]))
@@ -678,7 +860,7 @@ def test_direct_rpa_rejects_smearing(h):
     result = method.calc_energy(frame)
     assert result.converged and 0 < result.f_k[0][0] < 2
     with pytest.raises(ValueError, match="fixed occupations"):
-        method.direct_rpa()
+        getattr(method, correlation)()
 
 
 def test_isolated_multigrid(h):
@@ -693,3 +875,158 @@ def test_isolated_multigrid(h):
         method.calc_energy(frame)
         energy[grids] = frame.meta["energy"]
     assert energy[2] == pytest.approx(energy[1], abs=1e-5)
+
+
+def test_kind_accepts_names_and_values_independently(h):
+    exps = [1.0, 0.5]
+    coef = [[1, 0], [0, 1]]
+    coupling = [[0.25]]
+    shell = gpw.GaussianBasisSet(1, 0, [1, 1], exps, coef)
+    channel = gpw.GthNonlocalChannel(0, 0.35, coupling)
+    basis = gpw.GaussianBasis(1, BASIS, [shell])
+    potential = gpw.GthPotential(1, PP, 1, 0.2, [], [channel])
+    exps.clear()
+    coef[0][0] = 5
+    coupling[0][0] = 3
+    assert (shell.nexp, shell.ncoef, shell.lmax) == (2, 2, 1)
+    assert channel.nproj == 1
+    assert h.basis.name == BASIS and h.potential.name == PP
+    assert Kind(1, basis, PP).basis.sets[0].coef == [[1, 0], [0, 1]]
+    assert Kind(1, BASIS, potential).potential.channels[0].h == [[0.25]]
+    kind = Kind(1, basis, potential)
+    kind.basis.sets[0].exps.clear()
+    assert kind.basis.sets[0].exps == [1, 0.5]
+    with pytest.raises(AttributeError):
+        kind.potential.rloc = 1
+
+
+def test_kind_rejects_inconsistent_species(h):
+    with pytest.raises(ValueError, match="element"):
+        Kind(1, gpw.GaussianBasis(2, "wrong", h.basis.sets), PP)
+    with pytest.raises(ValueError, match="element"):
+        Kind(1, BASIS, gpw.GthPotential(2, "wrong", 1, 0.2, [], []))
+    with pytest.raises(ValueError, match="atomic_number"):
+        gpw.GaussianBasis(257, "wrong", [])
+    with pytest.raises(ValueError, match="atomic_number"):
+        gpw.GthPotential(257, "wrong", 1, 0.2, [], [])
+
+
+@pytest.mark.parametrize(
+    "lmin,counts,coef",
+    [
+        (-1, [1], [[1], [1]]),
+        (6, [1, 1], [[1, 1], [1, 1]]),
+        (0, [], [[], []]),
+        (0, [-1], [[], []]),
+        (0, [0], [[], []]),
+        (0, [2], [[1], [1, 1, 1]]),
+        (0, [1], [[1]]),
+        (0, [2**31 - 1, 1], [[1], [1]]),
+    ],
+)
+def test_basis_set_rejects_invalid_shape(lmin, counts, coef):
+    with pytest.raises(ValueError, match=r"shell|columns"):
+        gpw.GaussianBasisSet(1, lmin, counts, [1, 2], coef)
+
+
+@pytest.mark.parametrize("matrix", [[[1, 2]], [[1, 2], [1]], [[1], [1, 2, 3]]])
+def test_channel_rejects_invalid_shape(matrix):
+    with pytest.raises(ValueError, match="columns"):
+        gpw.GthNonlocalChannel(0, 0.2, matrix)
+
+
+@pytest.mark.parametrize("exponent,weight", [(0, 1), (-1, 1), (np.nan, 1), (1, np.inf), (1, 0)])
+def test_kind_rejects_invalid_contraction(exponent, weight):
+    shell = gpw.GaussianBasisSet(1, 0, [1], [exponent], [[weight]])
+    with pytest.raises(ValueError, match=r"exponent|contraction"):
+        Kind(1, gpw.GaussianBasis(1, "invalid", [shell]), PP)
+
+
+def test_kind_rejects_invalid_potential():
+    channel = gpw.GthNonlocalChannel
+    active = channel(0, 0.35, [[0.2]])
+    for zion, rloc, cloc, channels in [
+        (0, 0.2, [], []),
+        (2, 0.2, [], []),
+        (1, 0, [], []),
+        (1, np.nan, [], []),
+        (1, 0.2, [np.inf], []),
+        (1, 0.2, [], [active, active]),
+        (1, 0.2, [], [channel(1, 0, []), active]),
+        (1, 0.2, [], [channel(7, 0.35, [[1]])]),
+        (1, 0.2, [], [channel(0, 0, [[1]])]),
+        (1, 0.2, [], [channel(0, 0.35, [[np.nan]])]),
+        (1, 0.2, [], [channel(0, 0.35, [[1, 0], [1, 1]])]),
+    ]:
+        with pytest.raises(ValueError, match=r"zion|rloc|polynomial|projector|h must"):
+            Kind(1, BASIS, gpw.GthPotential(1, "invalid", zion, rloc, cloc, channels))
+
+
+def custom_hydrogen(coefficient, h12):
+    orbitals = gpw.GaussianBasisSet(
+        1,
+        0,
+        [2],
+        [8.3744350009, 1.8058681460, 0.4852531032, 0.1658235797],
+        [[-0.0238943732, 0], [coefficient, 0], [-0.2530970874, 0], [-0.6955307423, 1]],
+    )
+    basis = gpw.GaussianBasis(1, "custom", [orbitals])
+    channel = gpw.GthNonlocalChannel(0, 0.35, [[0.20, h12], [h12, 0.10]])
+    potential = gpw.GthPotential(1, "custom", 1, 0.2, [-4.17890044, 0.72446331], [channel])
+    return Kind(1, basis, potential)
+
+
+# CP2K 2026.2 Quickstep ENERGY_FORCE, periodic singlet, Gamma, PBE, CORE_PPL ANALYTIC.
+# Inline &BASIS (1 set, 1 0 0 4 2) and &POTENTIAL (GTH, one s channel) as above.
+# CORE guess, standard diagonalization, ADDED_MOS -1, EPS_SCF 1e-10, EPS_DEFAULT 1e-12.
+# One 400 Ry grid (80 x 72 x 64), REL_CUTOFF 40. ENERGY| Total FORCE_EVAL [Ha]
+# and FORCES| rows 1 and 2 [Ha/Bohr]. Vary the primitive weight, then only h12=h21.
+@pytest.mark.parametrize(
+    "coefficient,h12,energy,forces",
+    [
+        (
+            -0.1397943259,
+            0.025,
+            -0.878567899138599,
+            [
+                [-0.220405444010458, -0.100222983474761, -0.0802723169305863],
+                [0.220405446019137, 0.100223256052757, 0.0802721916478502],
+            ],
+        ),
+        (
+            -0.185,
+            0.025,
+            -0.876198273606582,
+            [
+                [-0.219681143057700, -0.0998966698923837, -0.0800177840359690],
+                [0.219681144128645, 0.0998967790910623, 0.0800176707578766],
+            ],
+        ),
+        (
+            -0.185,
+            -0.075,
+            -1.035880701147471,
+            [
+                [-0.123999950386005, -0.0563945024168925, -0.0451879641968005],
+                [0.123999951764538, 0.0563947720312177, 0.0451878388179084],
+            ],
+        ),
+    ],
+)
+def test_calc_forces_explicit_kind(coefficient, h12, energy, forces):
+    frame = hydrogen()
+    bohr = 1 / 1.8897261245650618
+    frame.box = molpy.Box(molpy.core.Cell.matrix(np.diag([12, 11, 10]) * bohr))
+    for axis, positions in zip("xyz", ([5.45, 6.55], [5.15, 5.65], [4.4, 4.8]), strict=True):
+        frame["atoms"][axis][:] = np.array(positions) * bohr
+    method = GpwDft([custom_hydrogen(coefficient, h12)], 400, "PBE")
+    method.set_grid(1, 40)
+    method.set_local_pp_on_grid(False)
+    method.set_eps_default(1e-12)
+    method.set_convergence(1e-10, residual=1e-10)
+    method.set_max_iter(200)
+    method.build(frame)
+    actual = method.calc_forces(frame) * bohr / 27.211386245988
+    assert method.last_result.converged
+    assert method.last_result.energy_ha == pytest.approx(energy, abs=3e-6, rel=0)
+    np.testing.assert_allclose(actual, forces, atol=1e-5, rtol=0)

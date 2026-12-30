@@ -16,15 +16,18 @@ namespace ATV::cpu::bias
 class RmsdCV;
 
 /// @brief Harmonic restraint. Built-in distance, angle, dihedral and RMSD CVs also
-/// contribute the requested virial. The signed torsion displacement is unwrapped.
+/// contribute the requested virial. Torsion differences are direct by default.
 class HarmonicBias : public cpu::Bias
 {
   public:
-    /// @param cv Owned CV (must outlive only via ownership here).
-    /// @param k Force constant [eV / CV-unit²].
+    /// @param cv Owned collective variable.
+    /// @param k Force constant [run energy / CV-unit²].
     /// @param center Bias centre ξ0 [CV unit].
-    HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k, double center);
+    /// @param periodic For DihedralCV only, use the nearest displacement in (−π, π] radians.
+    HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k, double center, bool periodic = false);
 
+    /// @brief Whether the bias wraps torsion differences. The measured CV stays signed.
+    [[nodiscard]] bool periodic() const { return periodic_; }
     [[nodiscard]] std::string name() const override { return "harmonic_bias"; }
     /* role via Potential/kind base */
 
@@ -38,6 +41,7 @@ class HarmonicBias : public cpu::Bias
     std::unique_ptr<CollectiveVariable> cv_;
     double k_;
     double center_;
+    bool periodic_;
     std::vector<double> grad_;
     template <class CV>
     void launch_impl(const LaunchContext& ctx);

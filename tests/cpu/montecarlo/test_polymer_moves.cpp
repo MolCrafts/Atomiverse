@@ -7,13 +7,18 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <limits>
+#include <numbers>
 #include <numeric>
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/core/vec3.h"
@@ -21,6 +26,7 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/group_mask.h"
 #include "atomiverse/cpu/montecarlo/mc.h"
 #include "atomiverse/cpu/montecarlo/polymer_moves.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
@@ -312,7 +318,24 @@ TEST(AtomIdentityExchangeMove, LaunchIsInvolutionAtFixedComposition)
         {
             frame.add_bond(17, 50, 1);
             frame.add_bond(50, 83, 1);
-            frame.add_angle(116, 149, 182, 0);
+            frame.add_angle(116, 149, 182, 0); // unrelated
+            frame.add_angle(17, 50, 83, 1);    // maps to its own reversal
+            frame.add_angle(17, 50, 116, 2);
+            frame.add_angle(116, 50, 83, 2);
+            for (int copy = 0; copy < 2; ++copy)
+            {
+                frame.add_dihedral(17, 50, 116, 149, 3);
+                frame.add_dihedral(149, 116, 50, 83, 3);
+            }
+            frame.add_dihedral(17, 50, 116, 182, 4);
+            frame.add_dihedral(83, 50, 116, 182, 4);
+            frame.add_improper(17, 50, 116, 182, 5);
+            frame.add_improper(83, 50, 116, 182, 5);
+            frame.add_improper(17, 50, 83, 116, 6);
+            frame.add_improper(83, 50, 17, 116, 6);
+            // Simulate a stale partial index after row compaction.
+            frame.meta.get(cpu::kTagIndex)[17] = 3;
+            frame.meta.get(cpu::kTagIndex).erase(116);
         }
         const cpu::Frame before = frame;
         auto check = [&](bool swapped) {
@@ -330,8 +353,25 @@ TEST(AtomIdentityExchangeMove, LaunchIsInvolutionAtFixedComposition)
             }
             if (bonded)
             {
-                EXPECT_EQ(frame.span(kAtom_bond_atom)(0, 0), 50);
-                EXPECT_EQ(frame.span(kAtom_bond_atom)(1, 0), 83);
+                const auto unchanged = [&](const auto& key) {
+                    const auto saved = before.span(key);
+                    const auto live = std::as_const(frame).span(key);
+                    ASSERT_EQ(live.cols(), saved.cols());
+                    EXPECT_EQ(std::memcmp(live.data(), saved.data(), frame.nlocal() * saved.cols() * sizeof(saved[0])),
+                              0);
+                };
+                unchanged(kAtom_num_bond);
+                unchanged(kAtom_bond_type);
+                unchanged(kAtom_bond_atom);
+                unchanged(kAtom_num_angle);
+                unchanged(kAtom_angle_type);
+                unchanged(kAtom_angle_atom);
+                unchanged(kAtom_num_dihedral);
+                unchanged(kAtom_dihedral_type);
+                unchanged(kAtom_dihedral_atom);
+                unchanged(kAtom_num_improper);
+                unchanged(kAtom_improper_type);
+                unchanged(kAtom_improper_atom);
             }
         };
         move.launch(launch);
@@ -373,6 +413,9 @@ TEST(AtomIdentityExchangeMove, LaunchRejectsInvalidSitesBeforeTouchingRows)
             EXPECT_EQ(frame.span(kAtom_image)(i, 1), i);
         }
     };
+    auto unbonded = base;
+    unbonded.add_angle(11, 12, 13, 0);
+    reject(unbonded);
     auto direct = base;
     direct.add_bond(11, 13, 0);
     reject(direct);
@@ -399,6 +442,45 @@ TEST(AtomIdentityExchangeMove, LaunchRejectsInvalidSitesBeforeTouchingRows)
     reject(dihedral);
     auto improper = base;
     improper.add_improper(12, 14, 11, 15, 0);
+    reject(improper);
+    auto angle_type = angle;
+    angle_type.add_angle(13, 12, 14, 1);
+    reject(angle_type);
+    angle.add_angle(13, 12, 14, 0);
+    angle.add_angle(11, 12, 14, 0);
+    reject(angle);
+    auto centered = base;
+    centered.add_angle(12, 11, 14, 0);
+    centered.add_angle(12, 13, 14, 0);
+    reject(centered);
+    auto repeated = base;
+    repeated.add_angle(11, 12, 11, 0);
+    repeated.add_angle(13, 12, 13, 0);
+    reject(repeated);
+    auto interior = base;
+    interior.add_dihedral(12, 14, 11, 15, 0);
+    interior.add_dihedral(12, 14, 13, 15, 0);
+    reject(interior);
+    auto path = base;
+    path.add_dihedral(11, 12, 14, 15, 0);
+    auto wrong_partner = path;
+    wrong_partner.add_dihedral(13, 12, 15, 14, 0);
+    reject(wrong_partner);
+    path.add_dihedral(15, 14, 12, 13, 0);
+    path.add_dihedral(13, 12, 14, 15, 0);
+    reject(path);
+    auto owner = base;
+    owner.add_improper(12, 11, 14, 15, 0);
+    reject(owner);
+    auto reordered = improper;
+    reordered.add_improper(15, 14, 13, 12, 0);
+    reject(reordered);
+    improper.add_improper(12, 14, 13, 15, 0);
+    auto missing = improper;
+    missing.span(kAtom_improper_atom)(3, 2) = 99;
+    missing.span(kAtom_improper_atom)(3, 5) = 99;
+    reject(missing);
+    improper.add_improper(12, 14, 13, 15, 0);
     reject(improper);
     base.span(kAtom_bond_atom)(0, 0) = 99;
     cpu::LaunchContext launch{context, base, 0, 0};
@@ -583,4 +665,220 @@ TEST(GeneralizedReptationMove, LaunchTransfersBendingCenterAndRestoresTouchedRow
     EXPECT_GT(transfers, 10);
     EXPECT_TRUE(dimer);
     EXPECT_TRUE(positive && negative);
+}
+
+namespace
+{
+using atv_test::montecarlo::limit_for_angle;
+using atv_test::montecarlo::MoverHarness;
+
+void label_interphase(cpu::Frame& frame)
+{
+    frame.block("atoms").insert(cpu::kAtomGroupMask.key,
+                                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
+    auto mask = frame.span(cpu::kAtomGroupMask);
+    for (int i = 0; i < frame.nlocal(); ++i)
+        mask[i] = i < 2 ? 1 : (i < frame.nlocal() - 2 ? 0 : 2);
+}
+} // namespace
+
+// Cartesian distance elimination, SymPy 1.14.0, b8e7e3a61c7e:regressions/mc/metropolis/
+// complete_closure/pins.jsonl, local. Six screw axes give D=(1+s-s^2)/(1+s^2).
+TEST(InterphaseRotationMove, LaunchRecoversBothDirectedClosuresByTag)
+{
+    for (double s : {.125, -.125})
+    {
+        const std::vector<Vec3> points{{4, 4, 4}, {5, 4, 4}, {5, 5, 4 + s}, {6, 5, 4},
+                                       {6, 6, 4}, {6, 6, 5}, {7, 6, 5},     {7, 7, 5}};
+        MoverHarness h(8);
+        initialize_polymer(h.frame, points);
+        label_interphase(h.frame);
+        const int forward = s > 0 ? 10 : 8;
+        const int reverse = s > 0 ? 8 : 10;
+        cpu::mc::InterphaseRotationMove move(limit_for_angle(h.rng, -2 * std::atan(s), forward, s > 0 ? 7 : 5));
+        move.build({h.ctx, h.frame});
+        const std::array<TagInt, 8> shuffled{18, 16, 14, 12, 17, 15, 13, 11};
+        ASSERT_TRUE(h.frame.restore_import_order(shuffled.data(), 8));
+        move.launch(h.launch());
+        ASSERT_EQ(h.txn.size(), 4u);
+        EXPECT_EQ(move.forward_count(), forward);
+        EXPECT_EQ(move.reverse_count(), reverse);
+        const auto log_ratio = move.log_proposal_ratio();
+        ASSERT_TRUE(log_ratio);
+        const double correction = std::exp(*log_ratio);
+        EXPECT_NEAR(correction, s > 0 ? 71. / 44 : 44. / 71, 1e-9);
+        EXPECT_NEAR(correction * reverse / forward, s > 0 ? 71. / 55 : 55. / 71, 1e-9);
+        const std::array<TagInt, 8> ordered{11, 12, 13, 14, 15, 16, 17, 18};
+        ASSERT_TRUE(h.frame.restore_import_order(ordered.data(), 8));
+        atv_test::montecarlo::check_closed_backbone(h.frame, points, s, false);
+    }
+}
+
+TEST(InterphaseRotationMove, MaxAngleReturnsConfiguredRadians)
+{
+    const cpu::mc::InterphaseRotationMove move(.35);
+    EXPECT_EQ(move.max_angle(), .35);
+}
+
+TEST(InterphaseRotationMove, ConstructorRejectsInvalidAngularRange)
+{
+    for (double angle :
+         {0., -1., 3.15, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_THROW(cpu::mc::InterphaseRotationMove{angle}, std::invalid_argument);
+}
+
+TEST(InterphaseRotationMove, BuildCountsLongSegmentsOnce)
+{
+    MoverHarness h(15);
+    initialize_polymer(h.frame, std::vector<Vec3>(15));
+    label_interphase(h.frame);
+    auto mask = h.frame.span(cpu::kAtomGroupMask);
+    mask[7] = mask[8] = 1;
+    cpu::mc::InterphaseRotationMove move(.35);
+    move.build({h.ctx, h.frame});
+    EXPECT_EQ(move.loop_count(), 1);
+    EXPECT_EQ(move.tie_count(), 1);
+}
+
+TEST(InterphaseRotationMove, BuildRejectsMissingAmbiguousAndUnanchoredLabels)
+{
+    MoverHarness h(8);
+    initialize_polymer(h.frame, std::vector<Vec3>(8));
+    cpu::mc::InterphaseRotationMove move(.35);
+    EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+    label_interphase(h.frame);
+    auto mask = h.frame.span(cpu::kAtomGroupMask);
+    for (int label : {0, 2, 3, -1})
+    {
+        mask[0] = label;
+        EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+    }
+    mask[0] = mask[2] = 1;
+    EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+    std::fill_n(mask.data(), 8, 1);
+    EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+}
+
+TEST(InterphaseRotationMove, BuildRejectsRingsBranchesAndDuplicateBonds)
+{
+    for (int target : {18, 15, 12})
+    {
+        MoverHarness h(8);
+        initialize_polymer(h.frame, std::vector<Vec3>(8));
+        label_interphase(h.frame);
+        h.frame.add_bond(11, target, 0);
+        cpu::mc::InterphaseRotationMove move(.35);
+        EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+    }
+}
+
+TEST(InterphaseRotationMove, BuildRejectsInvalidBondCountsAndDuplicateTags)
+{
+    MoverHarness h(8);
+    initialize_polymer(h.frame, std::vector<Vec3>(8));
+    label_interphase(h.frame);
+    cpu::mc::InterphaseRotationMove move(.35);
+    h.frame.span(kAtom_num_bond)[0] = h.frame.span(kAtom_bond_atom).cols() + 1;
+    EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+    h.frame.span(kAtom_num_bond)[0] = 1;
+    h.frame.span(kAtom_tag)[1] = 11;
+    EXPECT_THROW(move.build({h.ctx, h.frame}), std::runtime_error);
+}
+
+TEST(InterphaseRotationMove, LaunchRejectsChangedConnectivityOrPopulation)
+{
+    MoverHarness h(8);
+    initialize_polymer(h.frame, std::vector<Vec3>(8));
+    label_interphase(h.frame);
+    cpu::mc::InterphaseRotationMove move(.35);
+    move.build({h.ctx, h.frame});
+    h.frame.span(kAtom_num_bond)[0] = 0;
+    EXPECT_THROW(move.launch(h.launch()), std::invalid_argument);
+    h.frame.set_nlocal(7);
+    EXPECT_THROW(move.launch(h.launch()), std::invalid_argument);
+}
+
+TEST(InterphaseRotationMove, LaunchLeavesNoProposalForSingularOrEmptyClosure)
+{
+    // A planar zigzag is singular. On the regular branch a pi/2 rotation
+    // gives |P2'-P6|^2 = 545/64 > (sqrt(129/64) + sqrt(2))^2 through P4.
+    for (bool singular : {false, true})
+    {
+        MoverHarness h(8);
+        std::vector<Vec3> p{{4, 4, 4}, {5, 4, 4}, {5, 5, 4.125}, {6, 5, 4}, {6, 6, 4}, {6, 6, 5}, {7, 6, 5}, {7, 7, 5}};
+        if (singular)
+        {
+            for (int i = 1; i < 8; ++i)
+                p[i] = p[i - 1] + (i % 2 == 1 ? Vec3::unit_x() : Vec3::unit_y());
+        }
+        initialize_polymer(h.frame, p);
+        label_interphase(h.frame);
+        cpu::mc::InterphaseRotationMove move(limit_for_angle(h.rng, std::numbers::pi / 2, 0, 0));
+        move.build({h.ctx, h.frame});
+        move.launch(h.launch());
+        EXPECT_EQ(h.txn.verb(), cpu::mc::Transaction::Verb::None);
+        EXPECT_FALSE(move.forward_count());
+        EXPECT_FALSE(move.reverse_count());
+        EXPECT_FALSE(move.log_proposal_ratio());
+        for (int i = 0; i < 8; ++i)
+            EXPECT_EQ((polymer_point(h.frame, i) - p[i]).norm(), 0.);
+    }
+}
+
+// SymPy 1.14.0, same elimination as the local pin, record "images".
+// At half-width 1.003 one root on each side violates the bond image.
+TEST(InterphaseRotationMove, LaunchFiltersPeriodicRootsAndRestoresImages)
+{
+    MoverHarness h(8);
+    const std::vector<Vec3> p{{.25, .25, 0},   {1.25, .25, 0},  {1.25, 1.25, .125}, {2.25, 1.25, 0},
+                              {2.25, 2.25, 0}, {2.25, 2.25, 1}, {3.25, 2.25, 1},    {3.25, 3.25, 1}};
+    initialize_polymer(h.frame, p);
+    label_interphase(h.frame);
+    h.frame.box = cpu::Box::cubic(2.006);
+    for (int i = 0; i < 8; ++i)
+    {
+        auto v = p[i];
+        h.frame.box.wrap_into(v.x(), v.y(), v.z(), &h.frame.span(kAtom_image)(i, 0));
+        h.frame.span(kAtom_x)[i] = v.x();
+        h.frame.span(kAtom_y)[i] = v.y();
+    }
+    const cpu::Frame before(h.frame);
+    cpu::mc::InterphaseRotationMove move(limit_for_angle(h.rng, -2 * std::atan(.125), 9, 7));
+    move.build({h.ctx, h.frame});
+    move.launch(h.launch());
+    ASSERT_EQ(move.forward_count(), 9);
+    EXPECT_EQ(move.reverse_count(), 7);
+    EXPECT_EQ(h.frame.span(kAtom_image)(2, 2), -1);
+    EXPECT_NEAR(h.frame.span(kAtom_z)[2], 2.006 - .125, sizeof(StorageReal) == 8 ? 1e-10 : 1e-6);
+    h.txn.rollback(h.frame);
+    for (int i = 0; i < 8; ++i)
+    {
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            EXPECT_EQ(h.frame.span(key)[i], before.span(key)[i]);
+        for (int j = 0; j < 3; ++j)
+            EXPECT_EQ(h.frame.span(kAtom_image)(i, j), before.span(kAtom_image)(i, j));
+    }
+}
+
+// Replay complete_closure/draws.cpp with seed 17. The second window is
+// the local pin, with the first mobile bead itself serving as an anchor.
+TEST(InterphaseRotationMove, LaunchShiftsTheWindowAlongALongerTie)
+{
+    MoverHarness h(9);
+    const std::vector<Vec3> p{{4, 3, 4}, {4, 4, 4}, {5, 4, 4}, {5, 5, 4.125}, {6, 5, 4},
+                              {6, 6, 4}, {6, 6, 5}, {7, 6, 5}, {7, 7, 5}};
+    initialize_polymer(h.frame, p);
+    label_interphase(h.frame);
+    h.rng.seed(17);
+    cpu::mc::InterphaseRotationMove move(.26231095886105216);
+    move.build({h.ctx, h.frame});
+    ASSERT_EQ(move.tie_count(), 1);
+    move.launch(h.launch());
+    ASSERT_EQ(h.txn.size(), 4u);
+    EXPECT_EQ(move.forward_count(), 10);
+    EXPECT_EQ(move.reverse_count(), 8);
+    for (int i = 0; i < 4; ++i)
+        EXPECT_EQ(h.txn.patch().span(kAtom_tag)[i], 14 + i);
+    EXPECT_EQ((polymer_point(h.frame, 2) - p[2]).norm(), 0.);
+    EXPECT_NEAR(h.frame.span(kAtom_z)[3], 3.875, 1e-10);
 }

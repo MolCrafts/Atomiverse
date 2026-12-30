@@ -2,6 +2,7 @@
 #include "atomiverse/core/field_units.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/induced_dipole.h"
+#include "atomiverse/cpu/frame/point_dipole.h"
 #ifdef ATV_HAS_HF
 #include "atomiverse/cpu/scf/npa_columns.h"
 #endif
@@ -118,17 +119,25 @@ void scale_columns(cpu::Frame& out, const PhysicalUnits& from, const PhysicalUni
                     wire_id = kAtom_charge.wire_id;
             }
 #endif
-            const bool induced = wire_id == kDynamicFieldId && col.dtype == ColDType::Acc && col.cols == 1 &&
-                                 cpu::internal::is_induced_dipole(col.key);
-            if (block_name != "atoms" || (wire_id == kDynamicFieldId && !induced))
+            const auto matches = [&](auto key) {
+                return wire_id == kDynamicFieldId && col.key == key.key && col.dtype == key.dtype && col.cols == 1;
+            };
+            const bool moment = std::ranges::any_of(cpu::kPointMoments, matches) ||
+                                std::ranges::any_of(cpu::kAtomInducedDipole, matches);
+            const bool torque = std::ranges::any_of(cpu::kPointTorques, matches);
+            if (block_name != "atoms" || (wire_id == kDynamicFieldId && !moment && !torque))
             {
                 throw std::invalid_argument("Frame unit conversion: no units for floating column '" + block_name + "." +
                                             std::string(col.key) + "'");
             }
-            const auto field = static_cast<AtomFieldId>(wire_id);
-            const double ratio = induced
-                                     ? units::convert(1., from.charge() * from.length(), to.charge() * to.length())
-                                     : units::convert(1., units::field_unit(field, from), units::field_unit(field, to));
+            const auto unit = [&](const PhysicalUnits& profile) {
+                if (moment)
+                    return profile.charge() * profile.length();
+                if (torque)
+                    return profile.energy();
+                return units::field_unit(static_cast<AtomFieldId>(wire_id), profile);
+            };
+            const double ratio = units::convert(1., unit(from), unit(to));
             const std::size_t count = static_cast<std::size_t>(std::min(block.rows(), out.n_total())) * col.cols;
             auto scale = [count, ratio]<class T>(T* values) {
                 for (std::size_t i = 0; i < count; ++i)

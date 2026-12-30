@@ -28,7 +28,16 @@ TEST(AsphericalIon, ConstructorRejectsInvalidParameters)
     EXPECT_THROW(Ion(4, 0, oxygen, oxygen_pair, {{1, bad}}), std::invalid_argument);
 }
 
-TEST(AsphericalIon, LaunchExcludesBoundaryAndAddsAbsoluteSelfEnergy)
+TEST(AsphericalIon, ConstructorRejectsInvalidQuadrupolarExponent)
+{
+    for (double eta : {0.0, -1.0, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+    {
+        EXPECT_THROW(cpu::AsphericalIon(4, 0, oxygen, oxygen_pair, {{1, silicon}}, 1e-13, 50, eta),
+                     std::invalid_argument);
+    }
+}
+
+void check_cutoff(std::optional<double> eta)
 {
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(24);
@@ -43,12 +52,19 @@ TEST(AsphericalIon, LaunchExcludesBoundaryAndAddsAbsoluteSelfEnergy)
     frame.meta.get(kEnergyPair) = 1;
     test::ListedFrame listed(frame, 4);
     listed.context.units = units::from_style("electron");
-    cpu::AsphericalIon ion(4, 0, oxygen, oxygen_pair, {{1, silicon}});
+    cpu::AsphericalIon ion(4, 0, oxygen, oxygen_pair, {{1, silicon}}, 1e-13, 50, eta);
     ion.build({listed.context, frame});
     ion.launch({listed.context, frame, 0, 0, false, false});
     // At r = cutoff the minimum is exactly s = ν = 0, leaving 2D (Serva et al., Eq. 10).
     EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), 3 + 2 * oxygen.D);
     EXPECT_DOUBLE_EQ(frame.meta.get(kEnergyPair), 1 + 2 * oxygen.D);
     EXPECT_DOUBLE_EQ(ion.radius_changes()[0], 0);
+    ASSERT_EQ(ion.shape_tensors().size(), 12U);
+    for (double component : ion.shape_tensors())
+        EXPECT_DOUBLE_EQ(component, 0);
 }
+
+TEST(AsphericalIon, LaunchExcludesBoundaryAndAddsAbsoluteSelfEnergy) { check_cutoff(std::nullopt); }
+
+TEST(AsphericalIon, LaunchLeavesQuadrupoleZeroAtCutoff) { check_cutoff(2.0); }
 } // namespace

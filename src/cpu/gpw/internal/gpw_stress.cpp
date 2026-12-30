@@ -138,8 +138,8 @@ GridEnergy grid_energy(const GpwGeometry& geometry, const GpwDft& cfg, const Gri
     e.electrostatic = es.e_hartree - core_self_energy(geometry.atoms) +
                       core_overlap_energy(geometry.atoms, geometry.cell.data(), periodic);
     e.xc = xc_energy(grid, density, cfg.xc());
-    const auto nonlocal = nonlocal_correlation(cfg.dispersion());
-    e.dispersion = nonlocal ? nonlocal_vdw_on_grid(grid, rho, *nonlocal, /*potential=*/false).energy
+    NonlocalGrid nonlocal(grid, nonlocal_correlation(cfg.dispersion()));
+    e.dispersion = nonlocal ? nonlocal.evaluate(rho, /*potential=*/false).energy
                             : geometry_dispersion_energy(geometry.atoms, geometry.cell, periodic, cfg.dispersion());
     return e;
 }

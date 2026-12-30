@@ -17,6 +17,8 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #ifdef ATV_HAS_HF
 #include "atomiverse/cpu/multiscale/qmmm_electrostatic.h"
+#include "atomiverse/cpu/scf/krhf.h"
+#include "atomiverse/cpu/scf/kuhf.h"
 #endif
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
 #include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
@@ -254,7 +256,14 @@ NB_MODULE(_atomiverse, m)
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::REBO& method) { self.driver.set_evaluator_ref(method); },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::Tersoff& method) { self.driver.set_evaluator_ref(method); },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator", [](EvaluateHandle& self, ATV::cpu::UF3& method) { self.driver.set_evaluator_ref(method); },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
@@ -262,6 +271,10 @@ NB_MODULE(_atomiverse, m)
                 self.driver.set_evaluator_ref(method);
                 self.requires_charge = true;
             },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::ThreeBodyTable& method) { self.driver.set_evaluator_ref(method); },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
@@ -308,6 +321,15 @@ NB_MODULE(_atomiverse, m)
             nb::arg("method"))
 #endif
 #ifdef ATV_HAS_HF
+        // DriverNode is a secondary base. Let C++ adjust the concrete method pointer.
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::scf::KRHF& method) { self.driver.set_evaluator_ref(method); },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::scf::KUHF& method) { self.driver.set_evaluator_ref(method); },
+            nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_rhf_multipoles",
             [](EvaluateHandle& self, ATV::cpu::DriverNode& method) { mount_rhf_multipoles(self.driver, method); },
@@ -551,6 +573,13 @@ NB_MODULE(_atomiverse, m)
     evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, ATV::cpu::PairLJCutTip4pCut& pair) {
+            self.driver.set_evaluator_ref(pair);
+            self.requires_charge = true;
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::PairLJDipoleCut& pair) {
             self.driver.set_evaluator_ref(pair);
             self.requires_charge = true;
         },
