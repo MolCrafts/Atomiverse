@@ -841,7 +841,7 @@ void DavidsonSolver::expand_orbitals_(PWWorkspace& ws)
 // Ritz order. QR preserves each prefix span of the updated orbitals.
 // For small R the Rayleigh shifts are second order, so keep the trial
 // energies. One O(width * nb²) QR replaces a second H application and
-// an enlarged eigensolve. Only non-accepting smeared trials use this.
+// an enlarged eigensolve. Only provisional densities use this.
 bool DavidsonSolver::predict_density_(PWWorkspace& ws, std::span<const AccReal> kinetic)
 {
     const int width = static_cast<int>(kinetic.size());
@@ -954,12 +954,11 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         if (check_trial)
         {
             const bool improved = trial_improved(residual_norm2_, occupations, initial_block2);
-            // A first density has no filling yet. Carry its corrected
-            // Ritz vectors into the next sweep. For smeared trials add
-            // one ordered QR step after the weighted orbital residual
-            // falls, or directly if every root is near stationary.
-            const bool refine = !occupations.empty() && idavid + 1 < max_iter_;
-            const bool stationary = refine && idavid == 0 && worst <= kPoorWarmStart2;
+            // Refine a first density or a smeared trial after the
+            // orbital residual falls. Only a near-stationary block
+            // with a previous filling may skip the variational step.
+            const bool refine = (!warm || !occupations.empty()) && idavid + 1 < max_iter_;
+            const bool stationary = refine && warm && idavid == 0 && worst <= kPoorWarmStart2;
             if (stationary || improved)
             {
                 reseed = refine && !predict_density_(ws, kinetic);
