@@ -1,9 +1,11 @@
 /// @brief Single-mode angle energy and its derivative in cos θ.
 #include "atomiverse/cpu/potentials/angle_fourier_simple.h"
 #include "atomiverse/cpu/potentials/internal/angle_loop.h"
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 namespace ATV::cpu
@@ -14,32 +16,32 @@ namespace
 // pairs formed by T_2m = 2 T_m² - 1 and T_(2m+1) = 2 T_m T_(m+1) - x.
 // Differentiate alongside the values, so even at ±1 there is no sine divisor.
 // Reading the exact binary fraction avoids narrowing large orders to integers.
-template <bool Gradient>
-std::pair<double, double> harmonic(double order, double x)
+template <bool Gradient, class T>
+std::pair<T, T> harmonic(double order, T x)
 {
     int bits = 0;
-    double digits = 2 * std::frexp(order, &bits) - 1;
-    double a = x, b = 2 * x * x - 1;
-    double da = 1, db = 4 * x;
+    double digits = 2 * std::frexp(order, &bits) - 1.;
+    T a = x, b = 2. * x * x - 1.;
+    T da = T(1.), db = 4. * x;
     while (--bits > 0)
     {
         digits *= 2;
         const bool odd = digits >= 1;
         digits -= static_cast<double>(odd);
-        const double middle = 2 * a * b - x;
-        const double outer = odd ? b : a;
-        const double even = 2 * outer * outer - 1;
+        const T middle = 2. * a * b - x;
+        const T outer = odd ? b : a;
+        const T even = 2. * outer * outer - 1.;
         if constexpr (Gradient)
         {
-            const double d_middle = 2 * (da * b + a * db) - 1;
-            const double d_even = 4 * outer * (odd ? db : da);
+            const T d_middle = 2. * (da * b + a * db) - 1.;
+            const T d_even = 4. * outer * (odd ? db : da);
             da = odd ? d_middle : d_even;
             db = odd ? d_even : d_middle;
         }
         a = odd ? middle : even;
         b = odd ? even : middle;
     }
-    return {a, Gradient ? da : 0.};
+    return {a, Gradient ? da : T(0.)};
 }
 } // namespace
 
@@ -67,26 +69,58 @@ void AngleFourierSimple::build(const BuildContext& ctx)
 void AngleFourierSimple::compute(const LaunchContext& ctx)
 {
     std::atomic<bool> singular{false};
-    internal::angle_loop(ctx, cache_, rows_.size(), "AngleFourierSimple", [&]<bool Gradient>(int type, double x) {
+    auto mode = [&]<bool Gradient, class T>(int type, T x) {
         const auto [scale, amplitude, n] = rows_[type];
         const double order = std::abs(n);
         if (scale == 0 || amplitude == 0 || order == 0)
-            return std::pair{scale * (1 + amplitude), 0.};
+            return std::pair{T(scale * (1 + amplitude)), T(0.)};
         if (order == std::trunc(order))
         {
             const auto [value, slope] = harmonic<Gradient>(order, x);
-            return std::pair{scale * (1 + amplitude * value), scale * amplitude * slope};
+            return std::pair{scale * (1. + amplitude * value), scale * amplitude * slope};
         }
-        const double phase = order * std::acos(x);
-        double slope = 0;
+        using std::acos;
+        using std::cos;
+        using std::sin;
+        using std::sqrt;
+        const T phase = order * acos(x);
+        T slope(0.);
         if constexpr (Gradient)
         {
-            if (x == -1)
-                singular.store(true, std::memory_order_relaxed);
-            else
-                slope = order * (x == 1 ? order : std::sin(phase) / std::sqrt((1 - x) * (1 + x)));
+            // The angle loop sends batches touching either endpoint to the scalar path.
+            if constexpr (std::is_same_v<T, double>)
+            {
+                if (x == -1)
+                    singular.store(true, std::memory_order_relaxed);
+                if (std::abs(x) == 1)
+                    return std::pair{scale * (1 + amplitude * cos(phase)),
+                                     x == 1 ? scale * amplitude * order * order : 0.};
+            }
+            slope = order * sin(phase) / sqrt((1. - x) * (1. + x));
         }
-        return std::pair{scale * (1 + amplitude * std::cos(phase)), scale * amplitude * slope};
+        return std::pair{scale * (1. + amplitude * cos(phase)), scale * amplitude * slope};
+    };
+    internal::angle_loop(ctx, cache_, rows_.size(), "AngleFourierSimple", [&]<bool Gradient, class T>(auto type, T x) {
+        if constexpr (std::is_same_v<T, double>)
+        {
+            return mode.template operator()<Gradient>(type, x);
+        }
+        else
+        {
+            // Equal types share the entire binary walk. For mixed batches
+            // keep vector geometry and evaluate each lane's own order.
+            if (std::all_of(type + 1, type + T::size, [type](int t) { return t == type[0]; }))
+                return mode.template operator()<Gradient>(type[0], x);
+            alignas(T) double values[T::size], slopes[T::size];
+            x.store_aligned(values);
+            for (std::size_t lane = 0; lane < T::size; ++lane)
+            {
+                const auto [e, a] = mode.template operator()<Gradient>(type[lane], values[lane]);
+                values[lane] = e;
+                slopes[lane] = a;
+            }
+            return std::pair{T::load_aligned(values), T::load_aligned(slopes)};
+        }
     });
     if (singular.load(std::memory_order_relaxed))
         throw std::runtime_error(
