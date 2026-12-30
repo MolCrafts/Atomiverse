@@ -3274,6 +3274,7 @@ METHODS = [
         np.array([6, 1, 1, 1]),
         np.array([[0, 0, 0], [1.09, 0.03, 0.02], [-0.56, 0.94, -0.04], [-0.51, -0.96, 0.05]]),
     ), evaluator(lambda: atv.semiempirical.GFN2(multiplicity=2)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("gfn2-spin", _methylene, evaluator(lambda: atv.semiempirical.GFN2(multiplicity=3, spin_scale=1.0)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     # The H3PS dipole interaction falls as R^-3 and still exceeds the energy bound at 400 Å.
     Method("gfn2-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,), separation=800.0),
     Method("gfn2-field", water, evaluator(gfn2_field), frozenset({FORCE}), (_SQM,)),

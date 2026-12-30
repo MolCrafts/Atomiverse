@@ -29,6 +29,7 @@
 #include "atomiverse/cpu/scf/internal/fixed_charge_dispersion.h"
 #include "atomiverse/cpu/semiempirical/basis_data/gfn2_xtb_tables.h"
 #include "atomiverse/cpu/semiempirical/basis_data/xtb_units.h"
+#include "atomiverse/cpu/semiempirical/internal/gfn2_spin.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_stages.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
@@ -590,10 +591,17 @@ struct GFN2::Evaluation
 
     linalg::RealMatrix& S = m.overlap_;
     linalg::RealMatrix& H0 = m.core_;
-    linalg::RealMatrix& H = m.fock_;
+    struct Channel
+    {
+        linalg::RealMatrix fock, orbitals, reference;
+        linalg::RealVector energies;
+    };
+    Channel alpha_channel, beta_channel;
+    linalg::RealMatrix difference;
+    std::vector<double> spin_shift;
+    [[nodiscard]] bool polarized() const { return m.spin_scale_ != 0.; }
+    double spin_energy(std::span<const double> populations);
     linalg::RealMatrix& P = m.density_;
-    linalg::RealMatrix& Cmat = m.orbitals_;
-    linalg::RealVector& eps_mo = m.energies_;
     std::vector<std::array<double, 3>>& dip = m.dip_;
     std::vector<std::array<double, 6>>& quad = m.quad_;
     std::vector<double>& dn_in = m.dn_in_;
@@ -606,7 +614,7 @@ struct GFN2::Evaluation
     std::vector<std::array<double, 6>>& vth = m.vth_;
     std::vector<double>& dEdq_d4 = m.dEdq_d4_;
 
-    /// SCC input: Δn, μ and Θ in one vector.
+    /// SCC input: Δn, μ, Θ and (for separate orbitals) shell magnetizations.
     std::vector<double> x_in;
     static constexpr double local_residual = 0.1;
     double previous = 1.0;
@@ -673,10 +681,10 @@ struct GFN2::Evaluation
     void unpack();
     void build_fock();
     void factor_overlap();
-    void diagonalize(int columns);
+    void diagonalize(Channel& channel, int columns);
     template <class Contract>
     void tiles(Contract contract) const;
-    void predict();
+    void predict(Channel& channel, int occupied);
     void shift(bool trial);
     void update_density();
     [[nodiscard]] double residual_of_step() const;
@@ -1043,6 +1051,8 @@ double GFN2::Evaluation::aes_eval(const Moments& q)
 
 void GFN2::Evaluation::moments_of_density()
 {
+    auto spin = std::span(m.packed_).last(spin_shift.size());
+    std::ranges::fill(spin, 0.);
     dn.assign(U(n_sh), 0.0);
     mom.q.assign(nat, 0.0);
     mom.mu.assign(nat, std::array<double, 3>{0, 0, 0});
@@ -1062,6 +1072,13 @@ void GFN2::Evaluation::moments_of_density()
                 mom.th[U(a)][U(k)] -= p * quad[pair_index(mu, nu)][U(k)];
         }
         dn[U(ao_shell[U(mu)])] += pop;
+        if (polarized())
+        {
+            double magnetization = 0.;
+            for (int nu = shell.partner_begin; nu < shell.partner_end; ++nu)
+                magnetization += difference(mu, nu) * S(mu, nu);
+            spin[U(ao_shell[U(mu)])] += magnetization;
+        }
     }
     for (int ish = 0; ish < n_sh; ++ish)
     {
@@ -1150,11 +1167,30 @@ void GFN2::Evaluation::unpack()
     }
 }
 
+/// Only the on-site spin term depends on the density difference.
+/// The packed vector ends with one Mulliken magnetization per shell.
+double GFN2::Evaluation::spin_energy(std::span<const double> populations)
+{
+    const auto spin = populations.last(spin_shift.size());
+    double result = 0.;
+    for (std::size_t a = 0; a < nat; ++a)
+    {
+        const auto first = U(sh0[a]);
+        const auto count = U(el[a]->n_shell);
+        result += internal::gfn2_spin(*el[a], m.spin_scale_, spin.subspan(first, count),
+                                      std::span(spin_shift).subspan(first, count));
+    }
+    return result;
+}
+
 /// Fock matrix F = ∂E/∂P (symmetrised) for the current potentials.
 void GFN2::Evaluation::build_fock()
 {
     // The previous eigensolve overwrote even the screened entries.
+    auto& H = alpha_channel.fock;
     H.fill(0.0);
+    if (polarized())
+        beta_channel.fock.fill(0.);
     for (int mu = 0; mu < n_ao; ++mu)
     {
         const int a = ao_atom[U(mu)];
@@ -1175,7 +1211,14 @@ void GFN2::Evaluation::build_fock()
                 multipole +=
                     vth[U(a)][U(k)] * quad[pair_index(mu, nu)][U(k)] + vth[U(b)][U(k)] * quad[pair_index(nu, mu)][U(k)];
             }
-            H(mu, nu) = H(nu, mu) = H0(mu, nu) + (h - 0.5 * multipole);
+            const double common = H0(mu, nu) + (h - 0.5 * multipole);
+            double split = 0.;
+            if (polarized())
+            {
+                split = 0.5 * S(mu, nu) * (spin_shift[U(ao_shell[U(mu)])] + spin_shift[U(ao_shell[U(nu)])]);
+                beta_channel.fock(mu, nu) = beta_channel.fock(nu, mu) = common - split;
+            }
+            H(mu, nu) = H(nu, mu) = common + split;
         }
     }
 }
@@ -1195,8 +1238,11 @@ void GFN2::Evaluation::factor_overlap()
     check_lapack(info, "dtrtri");
 }
 
-void GFN2::Evaluation::diagonalize(int columns)
+void GFN2::Evaluation::diagonalize(Channel& channel, int columns)
 {
+    auto& H = channel.fock;
+    auto& Cmat = channel.orbitals;
+    auto& eps_mo = channel.energies;
     int info = 0;
     const int lwork = static_cast<int>(m.work_.size());
     const int liwork = static_cast<int>(m.iwork_.size());
@@ -1251,18 +1297,21 @@ void GFN2::Evaluation::tiles(Contract contract) const
 /// Besides occupied-to-virtual mixing, rotate pairs into singles and
 /// singles back into pairs, using the same ΔH C_occ in P. The extra work
 /// for b pairs and u singles is O(n_ao b u), reusing the LAPACK workspace.
-void GFN2::Evaluation::predict()
+void GFN2::Evaluation::predict(Channel& channel, int occupied)
 {
+    auto& H = channel.fock;
+    const auto& Cmat = channel.orbitals;
+    const auto& eps_mo = channel.energies;
     using linalg::internal::gemm;
     for (std::size_t i = 0; i < H.size(); ++i)
-        H.data()[i] -= m.reference_fock_.data()[i];
+        H.data()[i] -= channel.reference.data()[i];
     const double* occ = Cmat.data();
     double* rotation = m.work_.data();
     tiles([&](int i, int rows, int lo, int width) {
-        gemm('N', 'N', rows, n_occ, width, 1., &H(i, lo), n_ao, occ + lo, n_ao, 0., P.data() + i, n_ao);
+        gemm('N', 'N', rows, occupied, width, 1., &H(i, lo), n_ao, occ + lo, n_ao, 0., P.data() + i, n_ao);
     });
     // Apply each block to H using only unchanged columns of Cmat.
-    std::copy_n(occ, U(n_occ) * U(n_ao), H.data());
+    std::copy_n(occ, U(occupied) * U(n_ao), H.data());
     const auto rotate = [&](int first, int count, int columns) {
         const double* target = occ + U(first) * U(n_ao);
         gemm('T', 'N', count, columns, n_ao, 1., target, n_ao, P.data(), n_ao, 0., rotation, count);
@@ -1273,9 +1322,12 @@ void GFN2::Evaluation::predict()
         }
         gemm('N', 'N', n_ao, columns, count, 1., target, n_ao, rotation, count, 1., H.data(), n_ao);
     };
-    if (n_virt > 0)
-        rotate(n_occ, n_virt, n_occ);
-    const int singles = n_occ - n_paired;
+    if ((n_ao - occupied) > 0)
+        rotate(occupied, (n_ao - occupied), occupied);
+    // Each separate channel has unit occupations.
+    if (polarized())
+        return;
+    const int singles = occupied - n_paired;
     if (n_paired > 0 && singles > 0)
     {
         rotate(n_paired, singles, n_paired);
@@ -1299,6 +1351,8 @@ void GFN2::Evaluation::shift(bool trial)
     for (int a = 0; a < n_at; ++a)
         vq[U(a)] += dEdq_d4[U(a)];
     shell_potential(dn_in);
+    if (polarized())
+        spin_energy(x_in);
     build_fock();
 }
 
@@ -1307,9 +1361,25 @@ void GFN2::Evaluation::shift(bool trial)
 void GFN2::Evaluation::update_density()
 {
     using linalg::internal::gemm;
-    const double* c = predicting ? H.data() : Cmat.data();
+    const double* c = predicting ? alpha_channel.fock.data() : alpha_channel.orbitals.data();
     const int singles = n_occ - n_paired;
     tiles([&](int i, int rows, int lo, int width) {
+        if (polarized())
+        {
+            // Form Pα and Pβ only where the overlap or its derivatives survive.
+            const double* d = predicting ? beta_channel.fock.data() : beta_channel.orbitals.data();
+            gemm('N', 'T', rows, width, n_occ, 1., c + i, n_ao, c + lo, n_ao, 0., &P(i, lo), n_ao);
+            gemm('N', 'T', rows, width, n_paired, 1., d + i, n_ao, d + lo, n_ao, 0., &difference(i, lo), n_ao);
+            for (int col = lo; col < lo + width; ++col)
+                for (int row = i; row < i + rows; ++row)
+                {
+                    const double a = P(row, col);
+                    const double b = difference(row, col);
+                    P(row, col) = a + b;
+                    difference(row, col) = a - b;
+                }
+            return;
+        }
         if (n_paired || !singles)
             gemm('N', 'T', rows, width, n_paired, 2., c + i, n_ao, c + lo, n_ao, 0., &P(i, lo), n_ao);
         if (singles)
@@ -1345,13 +1415,30 @@ void GFN2::Evaluation::solve_density()
         const bool reference = !predicting && previous < local_residual && n_occ > 0 && (n_virt > 0 || split);
         if (predicting)
         {
-            predict();
+            predict(alpha_channel, n_occ);
+            if (polarized() && n_paired)
+                predict(beta_channel, n_paired);
         }
         else
         {
             if (reference)
-                std::copy_n(H.data(), H.size(), m.reference_fock_.data());
-            diagonalize(reference ? n_ao : n_occ);
+            {
+                std::copy_n(alpha_channel.fock.data(), alpha_channel.fock.size(), alpha_channel.reference.data());
+                if (polarized())
+                    std::copy_n(beta_channel.fock.data(), beta_channel.fock.size(), beta_channel.reference.data());
+            }
+            diagonalize(alpha_channel, reference ? n_ao : n_occ);
+            if (polarized() && n_paired)
+            {
+                const int columns = reference ? n_ao : n_paired;
+                if (std::ranges::all_of(spin_shift, [](double x) { return x == 0.; }))
+                {
+                    std::copy_n(alpha_channel.orbitals.data(), U(columns) * U(n_ao), beta_channel.orbitals.data());
+                    std::copy_n(alpha_channel.energies.data(), n_ao, beta_channel.energies.data());
+                }
+                else
+                    diagonalize(beta_channel, columns);
+            }
         }
         update_density();
         const double residual = residual_of_step();
@@ -1364,8 +1451,11 @@ void GFN2::Evaluation::solve_density()
             continue;
         }
         // Only unequal occupations require a gap (Hartree).
-        const auto separated = [&](int i) { return eps_mo(i) - eps_mo(i - 1) > 0.01; };
-        if (reference && (!n_virt || separated(n_occ)) && (!split || separated(n_paired)))
+        const auto separated = [&](const Channel& channel, int i) {
+            return i == 0 || i == n_ao || channel.energies(i) - channel.energies(i - 1) > 0.01;
+        };
+        if (reference && separated(alpha_channel, n_occ) &&
+            separated(polarized() ? beta_channel : alpha_channel, n_paired))
         {
             refresh = std::max(m.tol(), residual * residual);
             predicting = residual < local_residual;
@@ -1401,7 +1491,7 @@ double GFN2::Evaluation::energy()
     }
     const double e_rep = lattice ? rep : repulsion();
 
-    return e_h0 + e_ies + e3 + e_rep + d4.energy + e_aes + e_field;
+    return e_h0 + e_ies + e3 + e_rep + d4.energy + e_aes + e_field + (polarized() ? spin_energy(m.packed_) : 0.);
 }
 
 /// ∂CN_c/∂R_moved, stored at [moved * n_at + c].
@@ -1561,7 +1651,10 @@ void GFN2::Evaluation::band_pair(int a, int b, const double* Ai, const double* A
                         shell_sdq_grad(si, Ai, u, sj, Aj, v, sij, ds, Dip, dDip, Qint, dQint);
                     }
                     const double pij = P(mu, nu);
-                    const double sval = 2.0 * (pij * (hij + vscale) - W(mu, nu));
+                    double sval = 2.0 * (pij * (hij + vscale) - W(mu, nu));
+                    // The two symmetric off-site entries cancel the half in the spin potential.
+                    if (polarized())
+                        sval += difference(mu, nu) * (spin_shift[U(ish)] + spin_shift[U(jsh)]);
                     const double dRa[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
                     const double dRb[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
                     double tq[6];
@@ -1678,18 +1771,24 @@ void GFN2::Evaluation::add_multipole_gradient()
 /// dE/dR = ∂E/∂R|_P − Tr(W ∂S/∂R), W = Σ_occ f_i ε_i c_i c_iᵀ.
 void GFN2::Evaluation::gradient()
 {
-    // Reuse the last Fock buffer for the energy-weighted occupied columns.
-    for (int o = 0; o < n_occ; ++o)
-    {
-        const double weight = (o < n_paired ? 2. : 1.) * eps_mo(o);
-        for (int mu = 0; mu < n_ao; ++mu)
-            H(mu, o) = weight * Cmat(mu, o);
-    }
-    auto& W = m.core_; // H0 is dead after the energy contraction.
-    tiles([&](int i, int rows, int lo, int width) {
-        linalg::internal::gemm('N', 'T', rows, width, n_occ, 1., H.data() + i, n_ao, Cmat.data() + lo, n_ao, 0.,
-                               &W(i, lo), n_ao);
-    });
+    // X = Σσ Cσ diag(fσ εσ) Cσᵀ. Reuse the Focks for weighted columns
+    // and the dead core Hamiltonian for the sum.
+    auto& W = m.core_;
+    const auto accumulate = [&](Channel& channel, int occupied, double prior) {
+        for (int o = 0; o < occupied; ++o)
+        {
+            const double weight = (!polarized() && o < n_paired ? 2. : 1.) * channel.energies(o);
+            for (int mu = 0; mu < n_ao; ++mu)
+                channel.fock(mu, o) = weight * channel.orbitals(mu, o);
+        }
+        tiles([&](int i, int rows, int lo, int width) {
+            linalg::internal::gemm('N', 'T', rows, width, occupied, 1., channel.fock.data() + i, n_ao,
+                                   channel.orbitals.data() + lo, n_ao, prior, &W(i, lo), n_ao);
+        });
+    };
+    accumulate(alpha_channel, n_occ, 0.);
+    if (polarized() && n_paired)
+        accumulate(beta_channel, n_paired, 1.);
 
     g.assign(nat, Grad3{0, 0, 0});
     dEdcn.assign(nat, 0.0);
@@ -2234,7 +2333,23 @@ void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::si
     for (auto* buffer : {&selfe, &hardness, &gam3, &n0sh})
         buffer->resize(nsh);
     gamma.resize(nsh * nsh);
-    x_in.resize(nsh + 9 * nat);
+    const std::array shape{nbf, nbf};
+    for (auto* channel : {&alpha_channel, &beta_channel})
+    {
+        if (channel == &beta_channel && !polarized())
+            break;
+        channel->fock.resize(shape);
+        channel->orbitals.resize(shape);
+        channel->reference.resize(shape);
+        channel->energies.resize({nbf});
+    }
+    if (polarized())
+    {
+        difference.resize(shape);
+        spin_shift.resize(nsh);
+    }
+    x_in.resize(nsh + 9 * nat + spin_shift.size());
+    m.packed_.resize(x_in.size());
     g.resize(nat);
     mixer.reset(x_in.size(), m.mix_beta());
     if (units::needs_conversion(ctx.frame, "electronic"))
@@ -2357,9 +2472,14 @@ void GFN2::destroy(const DestroyContext& ctx)
     evaluation_.reset();
 }
 
-GFN2::GFN2(int charge, int multiplicity, DftbBoundary boundary)
-    : SccControls("GFN2", 50, 0.4), charge_(charge), multiplicity_(multiplicity), boundary_(boundary)
+GFN2::GFN2(int charge, int multiplicity, DftbBoundary boundary, double spin_scale)
+    : SccControls("GFN2", 50, 0.4), charge_(charge), multiplicity_(multiplicity), boundary_(boundary),
+      spin_scale_(spin_scale)
 {
+    if (!std::isfinite(spin_scale))
+        throw std::invalid_argument("GFN2: spin_scale must be finite");
+    if (boundary == DftbBoundary::lattice && spin_scale != 0.)
+        throw std::invalid_argument("GFN2 lattice requires zero spin_scale");
     if (multiplicity < 1)
         throw std::invalid_argument("GFN2: multiplicity must be positive");
     if (boundary != DftbBoundary::cluster && boundary != DftbBoundary::lattice)
@@ -2444,16 +2564,12 @@ void GFN2::build(const BuildContext& ctx)
         throw std::invalid_argument("GFN2: invalid basis dimension");
     const std::array<std::size_t, 2> shape{nbf, nbf};
     inverse_cholesky_.resize(shape);
-    orbitals_.resize(shape);
-    reference_fock_.resize(shape);
-    energies_.resize({nbf});
     off_diagonal_.resize(nbf);
     reflectors_.resize(nbf);
     work_.resize(std::max(1 + 4 * nbf + nbf * nbf, 64 * nbf));
     iwork_.resize(3 + 5 * nbf);
     overlap_.resize(shape);
     core_.resize(shape);
-    fock_.resize(shape);
     density_.resize(shape);
     dip_.resize(nbf * nbf);
     quad_.resize(nbf * nbf);
@@ -2470,7 +2586,6 @@ void GFN2::build(const BuildContext& ctx)
     dn_in_.resize(shells);
     dn_.resize(shells);
     vsh_.resize(shells);
-    packed_.resize(shells + 9 * static_cast<std::size_t>(n));
     mutable_charges_().reserve(n);
     evaluation_ = std::make_shared<Evaluation>(*this, ctx.frame);
     evaluation_->prepare(ctx, shells, nbf);

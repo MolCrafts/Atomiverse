@@ -21,7 +21,7 @@ namespace ATV::cpu::semiempirical
 /// @brief GFN2-xTB energy and analytic nuclear forces for H/C/N/O/F/P/S
 ///        (Bannwarth, Ehlert, Grimme, JCTC 2019).
 ///
-/// Restricted molecular energy with integer occupations at 0 K: STO-*n*G valence basis, CN'-shifted H⁰
+/// Molecular energy with integer occupations at 0 K: STO-*n*G valence basis, CN'-shifted H⁰
 /// (double-exponential CN), shell-resolved isotropic SCC, on-site
 /// third-order, anisotropic electrostatics (charge–dipole, dipole–dipole,
 /// charge–quadrupole) + dipole/quadrupole AXC on cumulative atomic
@@ -47,14 +47,20 @@ class GFN2 : public cpu::Semiempirical,
   public:
     /// @brief GFN2-xTB.
     /// @param charge Net molecular charge [e].
-    /// @param multiplicity Spin multiplicity 2S+1 (dimensionless). The lowest
-    ///        orbitals are paired, then multiplicity − 1 are singly occupied.
+    /// @param multiplicity Spin multiplicity 2S+1 (dimensionless). The alpha and beta
+    ///        populations differ by multiplicity − 1.
     /// @param boundary Isolated cluster or neutral three-dimensional singlet lattice at Gamma.
-    /// @throws std::invalid_argument for a nonpositive multiplicity, or a
-    ///         lattice with a net charge or a multiplicity other than one.
-    explicit GFN2(int charge = 0, int multiplicity = 1, DftbBoundary boundary = DftbBoundary::cluster);
+    /// @param spin_scale Finite, dimensionless shell spin coupling. Zero shares spatial orbitals.
+    /// @throws std::invalid_argument for invalid multiplicity or scale, or a lattice
+    ///         with charge, unpaired electrons or nonzero spin coupling.
+    explicit GFN2(int charge = 0, int multiplicity = 1, DftbBoundary boundary = DftbBoundary::cluster,
+                  double spin_scale = 0.);
 
-    /// @brief Spin multiplicity of the common spatial orbitals.
+    /// @brief Scale of the collinear spin interaction on isolated molecules.
+    /// @return Dimensionless multiplier of the shell spin constants.
+    [[nodiscard]] double spin_scale() const { return spin_scale_; }
+
+    /// @brief Spin multiplicity.
     /// @return 2S+1 (dimensionless).
     [[nodiscard]] int multiplicity() const { return multiplicity_; }
 
@@ -111,11 +117,10 @@ class GFN2 : public cpu::Semiempirical,
     struct Evaluation;
     std::shared_ptr<Evaluation> evaluation_;
 
-    linalg::RealMatrix inverse_cholesky_, orbitals_, reference_fock_;
-    linalg::RealVector energies_;
+    linalg::RealMatrix inverse_cholesky_;
     std::vector<double> off_diagonal_, reflectors_, work_;
     std::vector<int> iwork_;
-    linalg::RealMatrix overlap_, core_, fock_, density_;
+    linalg::RealMatrix overlap_, core_, density_;
     struct Moments
     {
         std::vector<double> q;                 // physical charge [e]
@@ -130,6 +135,7 @@ class GFN2 : public cpu::Semiempirical,
     int charge_;
     int multiplicity_;
     DftbBoundary boundary_;
+    double spin_scale_;
     std::array<double, 3> electric_field_{};
 };
 
