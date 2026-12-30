@@ -10,7 +10,6 @@
 #include <stdexcept>
 
 #include "atomiverse/cpu/gpw/internal/one_electron.h"
-#include "atomiverse/cpu/gpw/internal/plus_u_shells.h"
 #include "atomiverse/cpu/linalg/orbital_tangent.h"
 
 namespace ATV::cpu::gpw::internal
@@ -18,7 +17,8 @@ namespace ATV::cpu::gpw::internal
 
 ShellProjection::ShellProjection(const std::vector<GpwAtom>& atoms)
 {
-    const auto shells = plus_u_shells(atoms, {});
+    if (atoms.empty())
+        throw std::invalid_argument("GPW shell projection requires a tagged basis");
     std::map<int, std::vector<double>> norms;
     for (const auto& atom : atoms)
     {
@@ -41,18 +41,16 @@ ShellProjection::ShellProjection(const std::vector<GpwAtom>& atoms)
         if (kind.size() != atom.basis.size())
             throw std::invalid_argument("GPW shell projection requires a consistent basis per kind");
         norm_.insert(norm_.end(), kind.begin(), kind.end());
-    }
-    if (norm_.empty() || norm_.size() != shells.tags.size())
-        throw std::invalid_argument("GPW shell projection requires a tagged basis");
-    for (const auto& tag : shells.tags)
-    {
-        if (tag.l < 0 || tag.l > GaussianBasisSet::kMaxL)
-            throw std::invalid_argument("GPW shell projection requires a valid angular momentum");
-        const std::array key{shells.z_of_atom[tag.atom], tag.l};
-        const auto it = std::ranges::find(channels_, key);
-        channel_.push_back(static_cast<std::size_t>(it - channels_.begin()));
-        if (it == channels_.end())
-            channels_.push_back(key);
+        for (const int angular : atom.basis_l)
+        {
+            if (angular < 0 || angular > GaussianBasisSet::kMaxL)
+                throw std::invalid_argument("GPW shell projection requires a valid angular momentum");
+            const std::array key{atom.z, angular};
+            const auto it = std::ranges::find(channels_, key);
+            channel_.push_back(static_cast<std::size_t>(it - channels_.begin()));
+            if (it == channels_.end())
+                channels_.push_back(key);
+        }
     }
 }
 
