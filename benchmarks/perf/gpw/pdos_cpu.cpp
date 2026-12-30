@@ -46,6 +46,7 @@ ATV_PERF_CASE(s, {"gpw.pdos-cpu",
     std::array positions{frame.span(kAtom_x), frame.span(kAtom_y), frame.span(kAtom_z)};
     for (int row = 0; row < atoms; ++row)
     {
+        const int cell = row / 24;
         const int i = row % 24;
         frame.span(kAtom_atomic_number)[row] = i < 8 ? 14 : 8;
         for (int d = 0; d < 3; ++d)
@@ -53,7 +54,7 @@ ATV_PERF_CASE(s, {"gpw.pdos-cpu",
             const int site = i < 8 ? i % 4 : (i - 8) / 4;
             const double offset = i < 8 ? (i < 4 ? 0.0 : 0.25) : 0.125 * bond[i % 4][d];
             const double x = 0.5 * fcc[site][d] + offset;
-            positions[d][row] = a * (x - std::floor(x)) + (d == 0 ? a * (row / 24) : 0.0);
+            positions[d][row] = a * (x - std::floor(x)) + (d == 0 ? a * cell : 0.0);
         }
     }
     constexpr auto si = molrs::Element::Si;
