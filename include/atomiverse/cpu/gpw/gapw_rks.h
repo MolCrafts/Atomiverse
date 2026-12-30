@@ -8,7 +8,7 @@ class Frame;
 namespace gpw
 {
 /// @brief A single restricted Gamma-point solution in atomic units.
-struct GapwResult : electronic::EnergyResult
+struct GapwResult : ATV::electronic::EnergyResult
 {
     std::vector<double> occupied_ha; ///< Doubly occupied eigenvalues [Ha].
     double trace_ps = 0;             ///< Overlap-weighted electron count.
