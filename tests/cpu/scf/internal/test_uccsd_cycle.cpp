@@ -3,7 +3,7 @@
 #include "atomiverse/cpu/scf/internal/mean_field_energy.h"
 #include "atomiverse/cpu/scf/internal/uccsd_cycle.h"
 #include "atomiverse/cpu/scf/spin_analysis.h"
-#include "cpu/scf/pins/ueom_ip.h"
+#include "test_ueom_ip_helpers.h"
 #include <gtest/gtest.h>
 
 namespace
@@ -137,7 +137,10 @@ TEST_F(UccsdCycle, EnergyMatchesIonizationParentsAtFixedAmplitudes)
         const auto pb = parent.density(Spin::beta);
         internal::ExactJK jk;
         jk.prepare(ao.view());
-        RealMatrix ja, jb, ka, kb;
+        RealMatrix ja;
+        RealMatrix jb;
+        RealMatrix ka;
+        RealMatrix kb;
         jk.compute(pa, ja, ka);
         jk.compute(pb, jb, kb);
         const RealMatrix h = ao.Hcore + ja + jb;

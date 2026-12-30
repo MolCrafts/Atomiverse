@@ -1,6 +1,6 @@
 #include "atomiverse/cpu/scf/internal/charged_davidson.h"
 #include "atomiverse/cpu/scf/internal/ueom_ip.h"
-#include "cpu/scf/pins/ueom_ip.h"
+#include "test_ueom_ip_helpers.h"
 #include <gtest/gtest.h>
 #include <numeric>
 

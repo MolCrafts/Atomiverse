@@ -1,9 +1,9 @@
 #pragma once
 
+#include "../../../support/reference.h"
+#include "../mean_field_helpers.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/uccsd_cycle.h"
-#include "cpu/scf/mean_field_helpers.h"
-#include "support/reference.h"
 #include <array>
 #include <xtensor/containers/xadapt.hpp>
 
