@@ -19,6 +19,7 @@ class MulticollinearPbe
     };
 
     explicit MulticollinearPbe(int spin_samples);
+    [[nodiscard]] int spin_samples() const { return 2 * static_cast<int>(directions_.size()); }
     [[nodiscard]] Point evaluate(const Fields& fields) const;
 
   private:

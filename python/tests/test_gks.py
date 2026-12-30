@@ -28,7 +28,7 @@ def test_lsda_keyword_reaches_calc_energy():
     assert abs(result.energy_ha - _REFERENCE[98]) < 1e-8
 
 
-@pytest.mark.parametrize("xc", ["PBE", "unknown"])
+@pytest.mark.parametrize("xc", ["PBE0", "unknown"])
 def test_constructor_rejects_unsupported_xc(xc):
     with pytest.raises(ValueError, match="LSDA"):
         atv.scf.GKS("STO-3G", xc=xc)

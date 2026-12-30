@@ -14,6 +14,7 @@ using internal::GksCycle;
 struct GKS::Loop
 {
     explicit Loop(double tol) : criterion(tol) {}
+    std::unique_ptr<internal::MulticollinearPbe> pbe;
     std::unique_ptr<GksCycle> cycle;
     std::optional<linalg::CplxMatrix> seed;
     std::optional<internal::GksResult> last;
@@ -33,12 +34,20 @@ struct GKS::Loop
     }
 };
 
-GKS::GKS(BasisSet basis, int charge, double tol, int max_iter)
+GKS::GKS(BasisSet basis, int charge, double tol, int max_iter, xc::XCType functional, std::optional<int> spin_samples)
     : basis_(basis), charge_(charge), tol_(tol), max_iter_(max_iter), loop_(std::make_unique<Loop>(tol))
 {
     if (!(tol > 0) || !std::isfinite(tol) || max_iter < 1)
     {
         throw std::invalid_argument("GKS: tol must be positive and finite and max_iter at least one");
+    }
+    if (functional == xc::XCType::PBE)
+    {
+        loop_->pbe = std::make_unique<internal::MulticollinearPbe>(spin_samples.value_or(770));
+    }
+    else if (functional != xc::XCType::LSDA || spin_samples)
+    {
+        throw std::invalid_argument("GKS: choose LSDA without spin_samples or PBE with optional spin_samples");
     }
     on(Phase::fock).add_ref(loop_->fock);
     on(Phase::mix).add_ref(loop_->mix);
@@ -54,6 +63,15 @@ GKS::GKS(BasisSet basis, int charge, double tol, int max_iter)
 GKS::~GKS() { shutdown(); }
 // NOLINTNEXTLINE(bugprone-exception-escape): a runtime-bound driver cannot be moved
 GKS::GKS(GKS&&) noexcept = default;
+
+xc::XCType GKS::xc() const { return loop_->pbe ? xc::XCType::PBE : xc::XCType::LSDA; }
+
+std::optional<int> GKS::spin_samples() const
+{
+    if (loop_->pbe)
+        return loop_->pbe->spin_samples();
+    return std::nullopt;
+}
 
 void GKS::set_initial_density(const linalg::CplxMatrix& density)
 {
@@ -92,7 +110,7 @@ double GKS::calc_fixed_energy(const Frame& frame)
     }
     Frame native = units::needs_conversion(frame, "electronic") ? units::convert(frame, "electronic") : frame;
     const cpu::internal::OpenPositions open(native);
-    GksCycle cycle(native, basis_, charge_, &*loop_->seed);
+    GksCycle cycle(native, basis_, charge_, &*loop_->seed, loop_->pbe.get());
     cycle.fock();
     loop_->last = cycle.take_result();
     return loop_->last->energy;
@@ -126,7 +144,8 @@ ATV::electronic::EnergyResult GKS::solve(Frame& frame, cpu::Context* parent, int
             teardown_pass();
         }
     });
-    loop_->cycle = std::make_unique<GksCycle>(frame, basis_, charge_, loop_->seed ? &*loop_->seed : nullptr);
+    loop_->cycle =
+        std::make_unique<GksCycle>(frame, basis_, charge_, loop_->seed ? &*loop_->seed : nullptr, loop_->pbe.get());
     loop_->cycle->prepare_scf();
     int steps = 0;
     if (parent)
