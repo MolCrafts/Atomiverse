@@ -209,9 +209,13 @@ class AngleChunk
             {
                 const int type = tup[4 * t + 3];
                 if constexpr (requires { law.template operator()<Gradient>(type, cosine, endpoint_sine); })
+                {
                     return law.template operator()<Gradient>(type, cosine, endpoint_sine);
+                }
                 else
+                {
                     return law.template operator()<Gradient>(type, cosine);
+                }
             }
         };
         const auto [energy, a] = evaluate.template operator()<Force || Virial>();
