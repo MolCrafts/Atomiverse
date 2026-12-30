@@ -2205,6 +2205,7 @@ METHODS = [
     Method("mbar-reduced", chain, _mbar_reduced, frozenset({FORCE, SIZE}), (_FF,)),
     Method("ti-window-records", polar_water, _ti_window, frozenset({SIZE}), _PAIRS),
     Method("tip4p", tip4p_pair, classical(12.3, lambda: atv.potentials.pair.LJCutTip4pCut(0, 1, 0.15, 0.9572, 1.8242, 0.0067, 3.154, 12.0)), frozenset({FORCE, SYMMETRY}), _PAIRS),
+    Method("born-solvent-hct", polar_water, classical(12.0, lambda: atv.potentials.GbHct([1.5, 1.2], [0.85, 0.85])), frozenset({FORCE, SYMMETRY}), _PAIRS),
     Method("born-solvent-gbn2", polar_water, classical(12.0, lambda: atv.potentials.GbN2([1.5, 1.2], [1.061039, 1.425952], [0.867814, 0.788440], [0.876635, 0.798699], [0.387882, 0.437334], atv.potentials.GbN2.Mode.CutoffNonPeriodic, 12.0)), _ISOLATED, _PAIRS),
     Method("born-solvent-gbn", polar_water, classical(12.0, lambda: atv.potentials.GbN([1.5, 1.2], [0.85, 0.85])), frozenset({FORCE, SYMMETRY}), _PAIRS),
     Method("born-solvent-obc1", polar_water, classical(None, lambda: atv.potentials.GbObc1([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),

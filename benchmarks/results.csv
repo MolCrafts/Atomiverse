@@ -300,3 +300,4 @@ scf.uhf-x2c,cpu,"Cl·(HCl)5, 11 atoms, UHF X2C-1e Cartesian 6-31G* forces",1,AMD
 observe.resp-two-stage,cpu,"C220H442O, 663 atoms, 23841 MK probes, 663 then 440 free groups",1,AMD EPYC 9655 96-Core Processor,0.145088,AmberTools 26.0 resp,62.3448,429.70,21ea26461,2026-12-30
 semiempirical.dftb2-3ob-charge,cpu,"NH4+ with 460 waters, 1385 atoms, 3ob-3-1, 0 K, SCC 1e-11 e, forces",1,AMD EPYC 9655 96-Core Processor,43.3174,DFTB+ 26.1,55.712,1.29,4ba1248d0,2026-12-29
 md.ewald-slab,cpu,"50000 ions, 50x50x20 film, slab 3",1,AMD EPYC 9655 96-Core Processor,6.92239,LAMMPS 2025.7.22.4.0,46.6611,6.74,5d99d03fa,2026-12-29
+md.gb-hct,cpu,"50653 atoms, displaced periodic HCT with ACE, 10 Å cutoff",1,AMD EPYC 9655 96-Core Processor,0.237627,OpenMM 8.6.1.dev-b399af4 Reference,1.99649,8.40,d4b1f03de,2026-12-29

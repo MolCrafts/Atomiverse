@@ -31,6 +31,7 @@
 #include "atomiverse/cpu/potentials/dihedral_table.h"
 #include "atomiverse/cpu/potentials/dispersion_d3.h"
 #include "atomiverse/cpu/potentials/ewald_2d.h"
+#include "atomiverse/cpu/potentials/gb_hct.h"
 #include "atomiverse/cpu/potentials/gb_n2.h"
 #include "atomiverse/cpu/potentials/gb_n.h"
 #include "atomiverse/cpu/potentials/gb_obc1.h"
