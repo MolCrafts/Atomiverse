@@ -13,13 +13,13 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-// atv_perf run --case pw.bare-coulomb-ions-cpu --size 3 --threads 1
+// atv_perf run --case pw.bare-coulomb-ions-cpu --size 4 --threads 1 --warmup 0 --repeats 1
 // QE 7.6 pw.x, PBE Gamma, is_coulomb, no beta functions, nosym, noinv,
 // fixed occupations, conv_thr=1e-8 Ry, mixing_beta=.35, tprnfor and tstress.
 // AMD EPYC 9655, one active thread each, 30/120 Ry. Minima of five
-// alternating runs after warm-up, three calls sharing one SCF vs pw.x -in verify.in.
-// --size 3, 54 H, 27 bands, 96³ FFT, load 71–111: 6.74699 s vs 10.0037 s.
-// --size 4, 128 H, 64 bands, 128³ FFT, load 52–173: 23.9765 s vs 68.1983 s.
+// alternating runs after warm-up, three calls sharing one SCF vs pw.x -in <input>.
+// --size 3, 54 H, 27 bands, 96³ FFT, load 25–35, h.in, 6.40101 s vs 9.86664 s.
+// --size 4, 128 H, 64 bands, 128³ FFT, load 34–119, verify.in, 21.3242 s vs 65.0454 s.
 ATV_PERF_CASE(s, {"pw.bare-coulomb-ions-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
