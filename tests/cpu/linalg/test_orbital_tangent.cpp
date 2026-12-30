@@ -36,8 +36,10 @@ TEST(OrbitalTangent, CMulContractsEveryRowInTeam)
     ASSERT_EQ(result.shape(0), rows);
     ASSERT_EQ(result.shape(1), cols);
     for (std::size_t i = 0; i < rows; ++i)
+    {
         for (std::size_t j = 0; j < cols; ++j)
             EXPECT_EQ(result(i, j), static_cast<double>(depth) * Complex(i, 1) * Complex(1, j));
+    }
 }
 
 TEST(OrbitalTangent, CDaggerMulConjugatesEveryColumnInTeam)
@@ -60,7 +62,9 @@ TEST(OrbitalTangent, CDaggerMulConjugatesEveryColumnInTeam)
     ASSERT_EQ(result.shape(0), rows);
     ASSERT_EQ(result.shape(1), cols);
     for (std::size_t i = 0; i < rows; ++i)
+    {
         for (std::size_t j = 0; j < cols; ++j)
             EXPECT_EQ(result(i, j), static_cast<double>(depth) * Complex(i, -1) * Complex(1, j));
+    }
 }
 } // namespace
