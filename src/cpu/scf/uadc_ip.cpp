@@ -1,6 +1,6 @@
-#include "atomiverse/cpu/scf/internal/uadc_ip.h"
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/internal/spin_orbital_integrals.h"
+#include "atomiverse/cpu/scf/internal/uadc3_ip.h"
 #include "atomiverse/cpu/scf/uhf.h"
 #include <limits>
 
@@ -75,7 +75,7 @@ UIPADC3Result ADC<UHF>::ip_adc3(int n_states) const
     const auto matrix = [&] {
         const auto g = ints.ERI.size() ? internal::SpinOrbitalIntegrals(ints.ERI, ca, cb, na, nb)
                                        : internal::SpinOrbitalIntegrals(ints.eri_working(), ca, cb, na, nb);
-        return internal::UadcIp(g, o, eps);
+        return internal::Uadc3Ip(g, o, eps);
     }();
     return matrix.solve(n_states);
 }

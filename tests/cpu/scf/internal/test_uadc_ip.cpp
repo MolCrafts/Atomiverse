@@ -1,74 +1,61 @@
-#include "atomiverse/core/units.h"
-#include "atomiverse/cpu/scf/internal/spin_orbital_integrals.h"
 #include "atomiverse/cpu/scf/internal/uadc_ip.h"
+#include <cmath>
 #include <gtest/gtest.h>
 
 namespace ATV::cpu::scf::internal
 {
-namespace
+TEST(UadcIp, DoublesCountsOnlyPairsWithACoreHole)
 {
-using Vector = UadcIp::Vector;
-struct UadcIpFixture : testing::Test
-{
-    xt::xtensor<double, 2> identity = {{1., 0.}, {0., 1.}};
-    xt::xtensor<double, 4> eri = xt::zeros<double>({2, 2, 2, 2});
-    Vector eps = {.25, .25, 1.25, 1.25};
-};
+    // Three alpha and two beta holes, one core each. Alpha removal
+    // has two unordered alpha pairs and 3*2 - 2*1 mixed pairs.
+    EXPECT_EQ(UadcIp::doubles(3, 1, 3, 1, 2, true), 4);
+    EXPECT_EQ(UadcIp::doubles(3, 1, 2, 1, 3, false), 12);
+    EXPECT_EQ(UadcIp::doubles(3, 3, 3, 3, 2, true), 6);
+    EXPECT_EQ(UadcIp::doubles(2, 2, 3, 3, 2, false), 12);
+    EXPECT_THROW(UadcIp::doubles(50000, 50000, 50000, 50000, 2, false), std::overflow_error);
+}
 
-TEST_F(UadcIpFixture, ApplyCouplesBothDirectionsWithHolePermutationSign)
+TEST(UadcIp, ReducedKeepsBothMixedOrientationsAndSignedExchange)
 {
-    // Two spatial orbitals. (01|01)=0 kills T, so B contains just
-    // -<beta alpha || a i>. Exchanging the spins reverses its sign.
-    eri(0, 0, 0, 0) = .5;
-    eri(0, 0, 1, 1) = eri(1, 1, 0, 0) = .25;
-    eri(0, 1, 0, 0) = eri(1, 0, 0, 0) = eri(0, 0, 0, 1) = eri(0, 0, 1, 0) = .125;
-    const SpinOrbitalIntegrals g(eri, identity, identity, 1, 1);
-    UadcIp matrix(g, 2, eps);
-    for (int s = 0; s < 2; ++s)
+    const UadcIp::Vector eps = {-4., -1., 2.};
+    UadcIp::Tensor g = xt::zeros<double>({2, 1, 2, 1});
+    g(0, 0, 1, 0) = 3.;
+    g(1, 0, 0, 0) = 7.;
+    g(1, 0, 1, 0) = 9.;
+    UadcIp sector({{5.}}, 4);
+    sector.append(g, eps, eps, 1, true);
+    sector.append(g, eps, eps, 1, false);
+    UadcIp::Matrix scaled = xt::empty<double>({4, 1});
+    const auto h = sector.reduced(11., 0., scaled);
+    ASSERT_EQ(h.shape(0), 5u);
+    // Same-spin pair gives -(3-7). Mixed pairs (0,0), (1,0), (0,1)
+    // contribute direct terms only. Valence-valence (1,1) is absent.
+    EXPECT_EQ(h(0, 1), 4.);
+    EXPECT_EQ(h(0, 2), 0.);
+    EXPECT_EQ(h(0, 3), -7.);
+    EXPECT_EQ(h(0, 4), -3.);
+    EXPECT_EQ(h(2, 2), 10.);
+    for (int r : {1, 3, 4})
     {
-        const double coupling = s == 0 ? -.125 : .125;
-        EXPECT_EQ(matrix.apply(s, {1., 0.}), (Vector{-.25, coupling}));
-        // Satellite gap 1.25 - 2(.25), hole repulsion .5, two attractions -.25.
-        EXPECT_EQ(matrix.apply(s, {0., 1.}), (Vector{coupling, .75}));
+        EXPECT_EQ(h(r, r), 7.);
+        EXPECT_EQ(h(r, 0), h(0, r));
     }
 }
 
-TEST_F(UadcIpFixture, DimensionCountsEachLikeSpinPairOnce)
+TEST(UadcIp, SolveIncludesUncoupledRepeatedPoles)
 {
-    xt::xtensor<double, 2> c = xt::zeros<double>({4, 4});
-    for (int i = 0; i < 4; ++i)
-    {
-        c(i, i) = 1.;
-    }
-    eri = xt::zeros<double>({4, 4, 4, 4});
-    const SpinOrbitalIntegrals g(eri, c, c, 2, 1);
-    UadcIp matrix(g, 3, {-1., -1., -1., 1., 1., 1., 1., 1.});
-    EXPECT_EQ(matrix.dimension(0), 2 + 2 + 3 * 2);
-    EXPECT_EQ(matrix.dimension(1), 1 + 2 * 2);
+    // D = 3,3,5,6,7,8. Coupling only to 5 gives the two roots
+    // 3 +/- sqrt(5) of the block with diagonals 1 and 5.
+    const UadcIp::Vector eps = {-1., 1., 1., 3., 4., 5., 6.};
+    UadcIp::Tensor g = xt::zeros<double>({1, 6, 1, 1});
+    g(0, 2, 0, 0) = 1.;
+    UadcIp sector({{1.}}, 6);
+    sector.append(g, eps, eps, 1, false);
+    const auto roots = sector.solve(3);
+    EXPECT_NEAR(roots.at(0), 3. - std::sqrt(5.), 1e-10);
+    EXPECT_NEAR(roots.at(1), 3., 1e-10);
+    EXPECT_NEAR(roots.at(2), 3., 1e-10);
+    EXPECT_NEAR(sector.solve(7).at(3), 3. + std::sqrt(5.), 1e-12);
+    EXPECT_THROW((void)sector.solve(8), std::invalid_argument);
 }
-
-TEST_F(UadcIpFixture, SolvePreservesNegativeDegenerateRemovalEnergies)
-{
-    // Noninteracting limit. One positive occupied energy for each spin.
-    const SpinOrbitalIntegrals g(eri, identity, identity, 1, 1);
-    const auto roots = UadcIp(g, 2, eps).solve(2);
-    EXPECT_EQ(roots.energy_ev, Vector(2, -.25 * units::kHartreeInEv));
-    EXPECT_EQ(roots.removed_spin, (std::vector<std::string>{"alpha", "beta"}));
-    EXPECT_EQ(roots.residual_norm_ha, Vector(2, 0.));
-}
-
-TEST_F(UadcIpFixture, ConstructorRejectsDegenerateReference)
-{
-    const SpinOrbitalIntegrals g(eri, identity, identity, 1, 1);
-    eps[2] = eps[0];
-    EXPECT_THROW((UadcIp{g, 2, eps}), std::invalid_argument);
-}
-
-TEST_F(UadcIpFixture, ApplyRejectsWrongDimension)
-{
-    const SpinOrbitalIntegrals g(eri, identity, identity, 1, 1);
-    UadcIp matrix(g, 2, eps);
-    EXPECT_THROW((void)matrix.apply(1, {1.}), std::invalid_argument);
-}
-} // namespace
 } // namespace ATV::cpu::scf::internal

@@ -68,4 +68,5 @@ class SpinOrbitalIntegrals
     xt::xtensor<double, 4> eri_aa_, eri_bb_, eri_ab_;
     std::vector<SpinOrbital> so_;
 };
+
 } // namespace ATV::cpu::scf::internal

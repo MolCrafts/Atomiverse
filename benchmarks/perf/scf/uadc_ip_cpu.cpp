@@ -1,55 +1,56 @@
-/// @brief Fresh UHF followed by five IP-ADC(3) roots of H_N+ in STO-3G.
-/// atv_perf run --case scf.uadc3-ip-cpu --size 80 --threads 1 --repeats 5
-/// PySCF 2.15.1, MINAO UHF, 1e-11 thresholds, exact IP-ADC(3), 1e-9 Ha residuals.
-/// AMD EPYC 9655, one thread, best of five alternating H80+ calls.
-/// Native 14.7712 s and public Python 14.2985 s vs PySCF 39.0946 s.
+/// Fresh UHF + three CVS-IP-ADC(2) roots, aligned water cation, STO-3G.
+/// atv_perf run --case scf.uadc-cvs-ip-cpu --size 23 --threads 1 --warmup 0 --repeats 1
+/// PySCF 2.15.1 UHF + UADC.kernel(nroots=3), MINAO, one core per water.
+/// No transition properties, approximate transition moments enabled.
+/// UHF thresholds 1e-11 Ha and 1e-10, ADC residual threshold 1e-11 Ha.
+/// Best of five alternating runs after warm-up on AMD EPYC 9655 (69 atoms, one thread).
+/// Native 11.6942 s, public Python 10.8898 s, PySCF 97.9641 s.
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/uhf.h"
-#include "uhf_tda.h"
-#include <array>
-#include <string>
+#include "water_chain.h"
 
 namespace
 {
 using namespace atv_perf;
 using namespace ATV::cpu::scf;
 
-ATV_PERF_CASE(s,
-              {"scf.uadc3-ip-cpu", Backend::cpu, Scope::warm_e2e, "UHF and five IP-ADC(3) roots on H_N+ / STO-3G", {}})
+ATV_PERF_CASE(
+    s, {"scf.uadc-cvs-ip-cpu", Backend::cpu, Scope::warm_e2e, "UHF and three core ionizations of (H2O)n+", {"cold"}})
 {
-    const int n = s.size(80);
-    if (n < 4 || n % 2 != 0)
-    {
-        throw UsageError("--size must be even and at least 4");
-    }
-    const auto prototype = uhf_tda::hydrogen_chain(n);
-    UIPADC3Result result;
-    auto sample = [&] {
+    const int waters = s.size(23);
+    if (waters < 1 || waters > 32)
+        throw UsageError("choose 1 to 32 waters for the in-core benchmark");
+    const auto prototype = water_chain::aligned(waters);
+    IPADC2Result result;
+    const auto sample = [&] {
         auto frame = prototype;
-        UHF mf(BasisSet::STO3G, n / 2, n / 2 - 1, 1, 1e-11, 300);
+        UHF mf(BasisSet::STO3G, 5 * waters, 5 * waters - 1, 1, 1e-11, 300);
         mf.set_init_guess(InitGuess::MINAO);
-        mf.set_convergence(1e-11, 1e-11);
+        mf.set_convergence(1e-11, 1e-10);
         mf.calc_energy(frame);
-        result = ADC<UHF>{mf}.ip_adc3(5);
+        result = ADC<UHF>{mf}.cvs_ip_adc2(waters, 3);
     };
     s.warmup(sample);
     s.measure(1, "call", sample);
-    const auto& energies = result.energy_ev;
-    const bool valid = energies.size() == 5 && std::ranges::is_sorted(energies) &&
-                       std::ranges::all_of(energies, [](double x) { return std::isfinite(x); });
-    s.check_invariant("signed_spectrum", valid ? 0. : 1., 0., "1", "Five ordered finite roots");
-    s.check_invariant("max_residual", std::ranges::max(result.residual_norm_ha), 1e-9, "Ha", "Normalized residual");
-    s.metric("first_root", energies.at(0), "eV");
-    if (n == 80)
+    const auto& e = result.energy_ev;
+    const bool valid = e.size() == 3 && e[0] > 0 && e[0] <= e[1] && e[1] <= e[2] && std::isfinite(e[2]) &&
+                       std::isfinite(result.e_corr_mp2_ha) && result.e_corr_mp2_ha < 0;
+    s.check_invariant("spectrum", valid ? 0. : 1., 0., "1", "Ordered positive roots and finite MP2 correlation");
+    s.metric("first_ip", e.at(0), "eV");
+    s.metric("second_ip", e.at(1), "eV");
+    s.metric("third_ip", e.at(2), "eV");
+    s.metric("mp2", result.e_corr_mp2_ha, "Ha");
+    if (waters == 22)
     {
-        // PySCF 2.15.1, UADCIP.gen_matvec, Hermitian Davidson, energies in eV.
-        constexpr std::array roots{15.913928067508149, 15.91392806750844, 15.944784742057958, 15.944784742058033,
-                                   15.974541143312779};
-        for (std::size_t i = 0; i < roots.size(); ++i)
-        {
-            s.check_oracle("root_" + std::to_string(i + 1), energies.at(i), roots[i], 1e-5, 0., "eV",
-                           "PySCF 2.15.1, H80+");
-        }
+        s.check_oracle("ip_1", e.at(0), 542.6364862554486, 1e-5, 0., "eV", "PySCF 2.15.1, (H2O)22+");
+        s.check_oracle("ip_2", e.at(1), 542.6364862554506, 1e-5, 0., "eV", "PySCF 2.15.1, (H2O)22+");
+        s.check_oracle("ip_3", e.at(2), 542.638482385007, 1e-5, 0., "eV", "PySCF 2.15.1, (H2O)22+");
+    }
+    if (waters == 23)
+    {
+        s.check_oracle("ip_1", e.at(0), 542.6244729940394, 1e-5, 0., "eV", "PySCF 2.15.1, (H2O)23+");
+        s.check_oracle("ip_2", e.at(1), 542.6244729952018, 1e-5, 0., "eV", "PySCF 2.15.1, (H2O)23+");
+        s.check_oracle("ip_3", e.at(2), 542.6268628743253, 1e-5, 0., "eV", "PySCF 2.15.1, (H2O)23+");
     }
 }
 } // namespace

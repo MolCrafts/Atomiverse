@@ -16,6 +16,7 @@
 #include <xtensor/views/xview.hpp>
 
 #include "atomiverse/cpu/linalg/linear_solve.h"
+#include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
 
 namespace ATV::cpu::scf::internal
@@ -107,21 +108,9 @@ CphfPack::CphfPack(const SlaterDeterminant& det, const OrbitalHessian& oh, const
             Cv_(mu, a) = C(mu, virt[static_cast<std::size_t>(a)]);
     }
 
-    // (ai|kl) MO block — reshape/dot quarter transforms (transform_block_
-    // pattern), one round per index, rotating the transformed axis front.
-    {
-        xt::xtensor<double, 4> cur = eri_;
-        const RealMatrix* Cs[4] = {&Co_, &Co_, &Co_, &Cv_}; // l, k, i, a
-        for (const RealMatrix* coefficients : Cs)
-        {
-            const auto sh = cur.shape();
-            auto flat = xt::reshape_view(cur, {sh[0] * sh[1] * sh[2], sh[3]});
-            xt::xtensor<double, 2> h = xt::linalg::dot(flat, *coefficients);
-            xt::xtensor<double, 4> next = xt::reshape_view(h, {sh[0], sh[1], sh[2], coefficients->shape()[1]});
-            cur = xt::transpose(next, {3, 0, 1, 2});
-        }
-        vooo_ = cur; // [a, i, k, l]
-    }
+    // Convert only the coefficient blocks to the row-major transform layout.
+    const xt::xtensor<double, 2> occ_coeff = Co_;
+    vooo_ = ao2mo_block(eri_, Cv_, occ_coeff, occ_coeff, occ_coeff); // (ai|kl)
 
     // Skeleton derivative MO blocks + the right-hand sides B^x.
     const int n3 = 3 * natm_;

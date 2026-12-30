@@ -67,7 +67,9 @@ def GFN1(
     *,
     device: str = "cpu",
 ):
-    """GFN1-xTB for isolated H/C/N/O molecules.
+    """GFN1-xTB for isolated H/C/N/O molecules, also P and S on CPU.
+
+    P and S each contribute nine orbitals (3s, 3p, 3d).
 
     Set multiplicity to one plus the unpaired count. Above 0.1 K CPU
     open shells use separate Fermi levels on shared orbitals and the
@@ -210,7 +212,9 @@ DFTB3 = _cpp.DFTB3
 #: Published 3ob-3-1 Hubbard derivatives [Ha], indexed by atomic number.
 k3obHubbardDerivsHa = _cpp.k3obHubbardDerivsHa
 
-#: Closed-shell GFN2-xTB for isolated H/C/N/O/F molecules.
+#: Closed-shell GFN2-xTB for H/C/N/O/F. The default is an isolated molecule.
+#: For a neutral periodic cell, use boundary=DftbBoundary.lattice and
+#: calc_stress(frame) for compression-positive tensor stress at Gamma.
 GFN2 = _cpp.GFN2
 
 #: Cluster vs lattice Hamiltonian of the frame. These are
