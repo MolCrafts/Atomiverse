@@ -23,6 +23,9 @@ Fene = _cpp.BondFene
 #: Expanded FENE with a built-in repulsive LJ core at signed r - delta.
 FeneExpand = _cpp.BondFeneExpand
 
+#: FENE with an unshifted n–m core truncated at its minimum.
+FeneNM = _cpp.BondFeneNM
+
 #: Gaussian-mixture free energy, one (T, [(A, w, r0), ...]) row per raw bond type.
 Gaussian = _cpp.BondGaussian
 
@@ -45,6 +48,7 @@ __all__ = [
     "MM3",
     "Fene",
     "FeneExpand",
+    "FeneNM",
     "Gaussian",
     "Harmonic",
     "HarmonicRestrain",

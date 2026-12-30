@@ -2,13 +2,12 @@
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
-#include "internal/local_partner.h"
+#include "internal/resolve_impropers.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
-#include <limits>
 #include <numbers>
 #include <stdexcept>
 #include <utility>
@@ -47,53 +46,9 @@ void ImproperUmbrella::build(const BuildContext& ctx)
         arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
-std::string_view ImproperUmbrella::resolve(const LaunchContext& ctx)
-{
-    // Invalidate the old identity even on failure, keeping the reserved storage.
-    md::BondedTupleCache fresh;
-    fresh.flat.swap(cache_.flat);
-    cache_ = std::move(fresh);
-    cache_.flat.clear();
-    const auto& f = ctx.frame;
-    const auto count = f.span(kAtom_num_improper);
-    const auto partners = f.span(kAtom_improper_atom);
-    const auto types = f.span(kAtom_improper_type);
-    const md::ResolveView view(ctx);
-    const auto partner = internal::local_partner(ctx, view);
-    const auto slots = f.meta.get(kImproperPerAtom);
-    const auto limit = std::min<std::size_t>(cache_.flat.capacity() / 5, std::numeric_limits<int>::max());
-    for (int j = 0; j < view.n_local(); ++j)
-    {
-        if (count[j] < 0 || count[j] > slots || count[j] > types.cols() || count[j] > partners.cols() / 3)
-            return "invalid improper count, reserve topology on the Frame";
-        if (cache_.flat.size() / 5 + count[j] > limit)
-            return "improper topology exceeds reserved storage, start a new run after expanding the Frame";
-        for (int m = 0; m < count[j]; ++m)
-        {
-            const int type = types(j, m);
-            if (type < 0 || static_cast<std::size_t>(type) >= coeff_.size())
-                return "supply K and w0 for every zero-based improper type";
-            const int i = partner(partners(j, 3 * m));
-            const int k = partner(partners(j, 3 * m + 1));
-            const int l = partner(partners(j, 3 * m + 2));
-            if (i < 0 || k < 0 || l < 0)
-            {
-                ++cache_.dropped_at_build;
-                continue;
-            }
-            cache_.flat.insert(cache_.flat.end(), {i, j, k, l, type});
-        }
-    }
-    return {};
-}
-
 void ImproperUmbrella::compute(const LaunchContext& ctx)
 {
-    const bool rebuild = cache_.stale(ctx);
-    const auto error = rebuild ? resolve(ctx) : std::string_view{};
-    cache_.require_complete(ctx, "ImproperUmbrella", error);
-    if (rebuild)
-        cache_.mark_built(ctx);
+    internal::resolve_impropers(ctx, cache_, coeff_.size(), "ImproperUmbrella");
     auto& f = ctx.frame;
     const double interior = 0.49 * std::min({f.box.face_height(0), f.box.face_height(1), f.box.face_height(2)});
     const int n_tuples = static_cast<int>(cache_.flat.size() / 5);
