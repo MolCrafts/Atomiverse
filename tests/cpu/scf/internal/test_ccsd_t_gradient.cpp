@@ -39,7 +39,7 @@ TEST(CcsdTGradient, CcsdTGradientContractsFixedDensitiesAndResponse)
     // + .02 (eps_u - eps_g) + .04 (uu|gg).
     const auto result =
         internal::ccsd_t_gradient(frame, ints.view(), det, std::move(density), response, -1.0407151855719408);
-    constexpr double force = ATV::units::kHartreeInEv / ATV::units::kBohrInAngstrom;
+    constexpr double force = ATV::units::kHartreePerBohrInEvPerAngstrom;
     EXPECT_NEAR(result.forces(0, 2) / force, -.06445128537927818, 1e-8);
     EXPECT_NEAR(result.forces(1, 2) / force, .06445128537927818, 1e-8);
 }
