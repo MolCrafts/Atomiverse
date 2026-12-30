@@ -37,8 +37,9 @@
 
 namespace ATV::cpu
 {
+struct LaunchContext;
 class NearestPairs;
-}
+} // namespace ATV::cpu
 
 namespace ATV::cpu::gpw
 {
@@ -83,8 +84,29 @@ struct AtmWorkspace
     std::vector<std::vector<AtmImage>> images;
     std::vector<Partial> partials;
     /// @brief Reserve forward images and reduction buffers.
-    /// @param n Atom count. @param cell Periodic lengths [Bohr], null for molecules.
-    void resize(int n, const double* cell);
+    /// @param n Atom count. @param cell Face heights [Bohr], null for molecules.
+    /// @param cutoff Maximum triangle edge [Bohr].
+    void resize(int n, const double* cell, double cutoff = 40.);
+    /// @brief Add triangles through the squared edge cutoff [Bohr²] and optionally their derivatives.
+    void accumulate(double cutoff2, D3Result& result, std::vector<double>& adjoint, bool gradients);
+};
+
+/// @brief Grimme D3(BJ) over a full periodic neighbor list.
+class D3PeriodicWorkspace
+{
+  public:
+    /// @brief Allocate per-atom storage before evaluating a geometry.
+    void resize(int n);
+    /// @brief Use explicit images in Å and owned atomic numbers. Cutoff and a2 are in Bohr.
+    /// @return Energy, forces and strain virial in atomic units, valid until the next call.
+    const D3Result& evaluate(const LaunchContext& ctx, std::span<const int> species, const dispersion::D3Params& params,
+                             double cutoff, double s6, double s8, double a1, double a2, AtmWorkspace* atm,
+                             bool gradients);
+
+  private:
+    D3Result result;
+    std::vector<std::array<double, 7>> weight, derivative;
+    std::vector<double> dedcn;
 };
 
 /// @brief Largest atomic number of the complete reference set.

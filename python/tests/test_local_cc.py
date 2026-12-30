@@ -103,7 +103,7 @@ def test_repeated_energy_and_controls():
     assert method.calc_energy(frame).e_corr == pytest.approx(-0.09921688158107093, abs=1e-8, rel=0)
 
 
-@pytest.mark.parametrize("operation", ["ccsd_t", "eom_ip_ccsd", "eom_ea_ccsd"])
+@pytest.mark.parametrize("operation", ["calc_density", "ccsd_t", "eom_ip_ccsd", "eom_ea_ccsd"])
 def test_unsupported_operations(operation):
     method = atv.scf.CCSD(atv.scf.RHF("STO-3G"))
     method.set_pno_threshold(0.0)

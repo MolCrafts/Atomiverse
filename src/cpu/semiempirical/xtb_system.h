@@ -59,13 +59,15 @@ struct ShellOverlap
     double second = 0, d_second = 0;
     double d_radial = 0, d_diagonal = 0; // twice the derivatives w.r.t. |D|²
 
-    ShellOverlap(const basis::Shell& a, const basis::Shell& b, double r2) : la(a.l), lb(b.l)
+    ShellOverlap(const basis::Shell& a, const basis::Shell& b, double r2,
+                 double limit = electronic::internal::kPrimitiveExponent)
+        : la(a.l), lb(b.l)
     {
         for (const auto& p : a.prim)
         {
             for (const auto& q : b.prim)
             {
-                if (electronic::internal::screen_primitive(p.a, q.a, r2))
+                if (electronic::internal::screen_primitive(p.a, q.a, r2, limit))
                     continue;
                 const double g = p.a + q.a;
                 const double mu = p.a * q.a / g;
