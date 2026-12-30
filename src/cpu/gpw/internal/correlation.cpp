@@ -556,8 +556,10 @@ void add_poles(const CorrelationOrbitals<T>& orbitals, const Transfer& transfer,
         if (poles.front().front().max_size() / n_orb / transfer.steps.size() < pairs.size())
             throw std::overflow_error("GPW G0W0: pole count exceeds vector capacity");
         for (auto& row : poles)
+        {
             for (auto& list : row)
                 list.reserve(n_orb * transfer.steps.size() * pairs.size());
+        }
     }
 
     // Project before mixing modes. J[mp,t] = <rho_t|v|rho_mp>/nk, so
@@ -583,26 +585,24 @@ void add_poles(const CorrelationOrbitals<T>& orbitals, const Transfer& transfer,
                 const auto [m, p] = indices[j];
                 const double sign = m < channel.n_occ ? -1.0 : 1.0;
                 for (std::size_t s = 0; s < pairs.size(); ++s)
+                {
                     poles[to][p].push_back({channel.energies[from][m] + sign * excitations.energies[s],
                                             squared_norm(elements[j * pairs.size() + s])});
+                }
             }
             indices.clear();
         };
         // The first channel comes first within each step of transitions().
-        std::size_t t = first_pair;
-        for (int i = 0; i < channel.n_occ; ++i)
+        for (int j = 0; j < channel.pairs(); ++j)
         {
-            for (int a = channel.n_occ; a < channel.n_occ + channel.n_virt; ++a, ++t)
-            {
-                indices.push_back({i, a});
-                if (periodic_exchange != nullptr)
-                    (*periodic_exchange)[to][a] -= real_part(gram[t * pairs.size() + t]);
-                if (indices.size() == panel)
-                    project(gram.data() + (t + 1 - panel) * pairs.size());
-            }
+            const int a = channel.n_occ + j % channel.n_virt;
+            indices.push_back({j / channel.n_virt, a});
+            const auto t = first_pair + j;
+            if (periodic_exchange != nullptr)
+                (*periodic_exchange)[to][a] -= real_part(gram[t * pairs.size() + t]);
+            if (indices.size() == panel || j + 1 == channel.pairs())
+                project(gram.data() + (t + 1 - indices.size()) * pairs.size());
         }
-        if (!indices.empty())
-            project(gram.data() + (t - indices.size()) * pairs.size());
         first_pair += pairs.size() / transfer.steps.size();
 
         const auto integrate = [&] {
@@ -747,7 +747,9 @@ double exchange_diagonal(const CorrelationOrbitals<T>& orbitals, const std::opti
         {
             Pair<T>{channel.orbital(k, p), channel.orbital(from, i), 0.0}.density(npts, rho.data());
             if (crystal)
+            {
                 sum -= (*crystal)(rho, q);
+            }
             else
             {
                 const auto potential = coulomb_potential(orbitals.grid, rho, q);
@@ -858,7 +860,9 @@ Quasiparticles quasiparticles(const CorrelationOrbitals<T>& orbitals, const std:
     const std::vector<Transfer> transfers = momentum_transfers(orbitals.k_frac);
     std::optional<CrystalRepulsion> crystal;
     if (exchange == G0W0Exchange::crystal)
+    {
         crystal.emplace(orbitals);
+    }
     else
     {
         if (orbitals.isolated)
