@@ -1392,6 +1392,18 @@ void bind_bonds_and_torsions(nb::module_& m)
                                                    "(centered for linear).")
         .def(nb::init<Samples, Samples, Samples, int, bool>(), nb::arg("angles"), nb::arg("energies"),
              nb::arg("torques"), nb::arg("points"), nb::arg("spline") = false);
+    nb::class_<cpu::DihedralTableCut, cpu::DihedralTable>(
+        m, "DihedralTableCut",
+        "Periodic Table times two quadratic bend weights. Supply dimensionless K per bend, "
+        "onset theta_lo and zero theta_hi in radians per type. The quadratic continues above theta_hi. "
+        "The torsional force scales by min(1, abs(sin(phi)) / 1e-7) near planar tuples.")
+        .def(nb::init<Samples, Samples, Samples, int, std::vector<double>, std::vector<double>, std::vector<double>,
+                      bool>(),
+             nb::arg("angles"), nb::arg("energies"), nb::arg("torques"), nb::arg("points"), nb::arg("K"),
+             nb::arg("theta_lo"), nb::arg("theta_hi"), nb::arg("spline") = false)
+        .def_prop_ro("K", &cpu::DihedralTableCut::K)
+        .def_prop_ro("theta_lo", &cpu::DihedralTableCut::theta_lo)
+        .def_prop_ro("theta_hi", &cpu::DihedralTableCut::theta_hi);
     nb::class_<cpu::BondTable, cpu::Component>(
         m, "BondTable",
         "Independent linear or clamped spline lookup of energy and outward force in distance. "

@@ -17,6 +17,7 @@ atv_perf_cases(SOURCES components/catalog_cpu/periodic_coulomb.cpp REQUIRES MD M
 atv_perf_cases(SOURCES components/catalog_cpu/semiflexible_chain.cpp REQUIRES MD MINIMIZER POTENTIALS NEIGHBOR)
 atv_perf_cases(SOURCES components/catalog_cpu/wall_region.cpp REQUIRES MD MINIMIZER POTENTIALS NEIGHBOR)
 atv_perf_cases(SOURCES components/catalog_cuda.cu REQUIRES CUDA MD MINIMIZER POTENTIALS NEIGHBOR)
+atv_perf_cases(SOURCES components/dihedral_table_cut_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES components/dihedral_helix_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES components/dispersion_d3_cpu.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE MOLPY)
 atv_perf_cases(SOURCES components/rebo_cpu.cpp REQUIRES EVALUATE NEIGHBOR POTENTIALS FP64)

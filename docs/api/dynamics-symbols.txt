@@ -38,6 +38,7 @@
 ::: ATV::cpu::DihedralHelix
 ::: ATV::cpu::DihedralCosineSquaredRestricted
 ::: ATV::cpu::DihedralTable
+::: ATV::cpu::DihedralTableCut
 ::: ATV::cpu::DipolarShape
 ::: ATV::cpu::DispersionD3
 ::: ATV::cpu::ElastanceObserver
