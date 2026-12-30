@@ -165,7 +165,9 @@ UCphfPack::UCphfPack(const SlaterDeterminant& det, const internal::IntegralView&
             cache = &refined.emplace(pack, jk, std::numeric_limits<double>::min());
     }
     else if (!pack.ERI.size())
+    {
         working = pack.eri_working();
+    }
     const auto transform = [&](const auto& p, const auto& q, const auto& r, const auto& s) {
         if (cache)
             return ao2mo_cached_ov(*cache, p, q, r, s);
