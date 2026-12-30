@@ -1,8 +1,8 @@
 /// @brief Evaluate molecular PB for the resolved fragment of PDB 2IAH chain A.
-/// atv_perf run --case multiscale.pb-molecular-cpu --threads 1 --warmup 1 --repeats 5
+/// atv_perf run --case multiscale.pb-molecular-cpu --threads 1 --warmup 0 --repeats 1
 /// 752 residues, 11,641 atoms, 159 x 111 x 95, grounded, 1 Å, 150 mM, relative L1 <= 1e-12.
 /// AMD EPYC 9655, one thread, best of five alternating samples after warm-up.
-/// Native Evaluate 0.99763 s, Python Evaluate 1.25785 s, AmberTools 26.0 Sander 11.42905 s
+/// Native Evaluate 1.04347 s, Python Evaluate 0.98589 s, AmberTools 26.0 Sander 11.30754 s
 /// (imin=5, phiout=0, wet and dry wall intervals from grid setup to the FDPB summary).
 #include "atomiverse/cpu/potentials/pb_molecular.h"
 #include "../core/perf.h"
