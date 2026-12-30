@@ -36,6 +36,9 @@ TEST(GaussianChargeKernel, GreensRecoversCoulombInPointLimit)
     EXPECT_NEAR(cpu::GaussianChargeKernel::greens(r, 0.0, 0.0), 1.0 / r, 1e-15);
     // Large η → erf→1 → 1/r
     EXPECT_NEAR(cpu::GaussianChargeKernel::greens(r, 50.0, 50.0), 1.0 / r, 1e-12);
+    // Reed et al., JCP 126, 084704 (2007): a point partner gives erf(eta*r)/r.
+    EXPECT_EQ(cpu::GaussianChargeKernel::greens(2.0, 2.75, 0.0), std::erf(5.5) / 2.0);
+    EXPECT_EQ(cpu::GaussianChargeKernel::greens(2.0, 3.0, 0.0), 0.5);
 }
 
 TEST(GaussianChargeKernel, DgreensDrMatchesFiniteDifference)

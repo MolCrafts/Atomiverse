@@ -19,6 +19,8 @@
 
 #include <cmath>
 #include <memory>
+#include <numbers>
+#include <span>
 #include <string>
 
 #include "../core/perf.h"
@@ -40,11 +42,16 @@ constexpr double kEminRyPerAtom = -16.916316 / 2;
 /// regression's 0.75 Ry/atom and rejects unit and free-atom-scale errors.
 constexpr double kHeadroomRyPerAtom = 0.75;
 
-inline cpu::Frame make_si_supercell(int n)
+inline cpu::Frame make_si_supercell(int n, bool tetragonal = false)
 {
-    constexpr double frac[8][3] = {{0.00, 0.00, 0.00}, {0.00, 0.50, 0.50}, {0.50, 0.00, 0.50}, {0.50, 0.50, 0.00},
+    constexpr double cube[8][3] = {{0.00, 0.00, 0.00}, {0.00, 0.50, 0.50}, {0.50, 0.00, 0.50}, {0.50, 0.50, 0.00},
                                    {0.25, 0.25, 0.25}, {0.25, 0.75, 0.75}, {0.75, 0.25, 0.75}, {0.75, 0.75, 0.25}};
-    cpu::Frame f(8 * n * n * n);
+    // The [110], [-110], [001] cell spans half the conventional volume.
+    constexpr double half[4][3] = {{0, 0, 0}, {0.5, 0.5, 0.5}, {0.5, 0, 0.25}, {0, 0.5, 0.75}};
+    using Sites = std::span<const double[3]>;
+    const auto frac = tetragonal ? Sites(half) : Sites(cube);
+    const double width = tetragonal ? kA / std::numbers::sqrt2 : kA;
+    cpu::Frame f(static_cast<int>(frac.size()) * n * n * n);
     int i = 0;
     for (int ix = 0; ix < n; ++ix)
     {
@@ -56,15 +63,15 @@ inline cpu::Frame make_si_supercell(int n)
                 {
                     f.span(kAtom_atomic_number)[i] = 14;
                     f.span(kAtom_mass)[i] = 28.0855;
-                    f.span(kAtom_x)[i] = (ix + b[0]) * kA;
-                    f.span(kAtom_y)[i] = (iy + b[1]) * kA;
+                    f.span(kAtom_x)[i] = (ix + b[0]) * width;
+                    f.span(kAtom_y)[i] = (iy + b[1]) * width;
                     f.span(kAtom_z)[i] = (iz + b[2]) * kA;
                     ++i;
                 }
             }
         }
     }
-    f.box.set_cell(Mat3::cubic(kA * n));
+    f.box.set_cell(Mat3::diagonal(width * n, width * n, kA * n));
     return f;
 }
 

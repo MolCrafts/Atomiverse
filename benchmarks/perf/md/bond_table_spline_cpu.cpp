@@ -5,7 +5,7 @@
 // Native (20 calls, alternating --repeats 1) 0.211546 s vs 1.592960 s.
 // Python Evaluate.run (10 calls) 0.140832 s vs 0.774871 s.
 #include "atomiverse/cpu/potentials/bond_table.h"
-#include "polymer_melt.h"
+#include "chain_melt.h"
 #include "snapshot.h"
 
 #include <array>
@@ -31,7 +31,8 @@ ATV_PERF_CASE(s, {"md.bond-table-spline-cpu",
     cpu::Frame frame(n);
     cpu::md::MD melt;
     cpu::Evaluate eval;
-    equilibrate_chains(frame, side, melt, eval);
+    prepare_chain_melt(melt, frame, side);
+    attach_lj(eval);
 
     frame.rebuild_tag_index(0, n);
     const auto& rows = frame.meta.get(cpu::kTagIndex);

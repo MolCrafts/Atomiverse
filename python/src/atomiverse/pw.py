@@ -35,7 +35,12 @@ rounding of PW92 correlation in the PBE family and ``xc="PW86PBE"``.
 The default uses higher-precision coefficients except for
 spin-polarized first-order Methfessel–Paxton (MP1) calculations with
 PBE, PBEsol, RevPBE or RPBE. Those use the published rounding regardless of
-``rounded_pw92``. Other functionals reject this option.
+``rounded_pw92``. For these four functionals, rounding also retains signed
+density samples and clips local polarization with fixed or Gaussian spin
+occupations. This matters when the minority channel contains only a
+Fourier-truncated core density. PW86PBE accepts coefficient rounding but
+still projects negative spin densities to zero. Other functionals reject
+this option.
 
 With unchanged geometry and settings these calls share one SCF. Use
 ``pw.calc_energy(frame)`` for energy alone. The energy includes the entropy term
@@ -58,10 +63,13 @@ To include periodic Grimme D2 with PBE on the same frame::
 
 CudaPW requires CUDA 12.4+. It takes fixed
 occupations or ``set_smearing("fermi_dirac")``, closed-shell or spin-polarized, on
-any k mesh. CUDA TS needs the Gamma point alone with Fermi-Dirac and is standalone only.
+any k mesh. CUDA TS requires standalone restricted Gamma calculations
+with Fermi–Dirac occupations.
 
-Use ``dispersion=TS()`` with PW or CudaPW for restricted Gamma PBE,
-Fermi–Dirac smearing and UPF atomic densities (H through Ar). PWResult
+Use ``dispersion=TS()`` with PBE and norm-conserving UPF atomic densities
+(H through Ar). PW accepts fixed or Fermi–Dirac occupations on any supported
+k mesh, restricted or collinear. TS uses the total valence density, and
+both spin channels see the same dispersion potential. PWResult
 includes the explicit correction in ``ts_energy_ha``, site volumes in Bohr³
 in ``ts_volumes`` and dimensionless effective/free ratios in ``ts_ratios``.
 

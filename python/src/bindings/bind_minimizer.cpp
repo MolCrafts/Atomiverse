@@ -18,6 +18,9 @@
 #include "bind_eigenvector_following.h"
 #include "bind_modules.h"
 #endif
+#ifdef ATV_HAS_HF
+#include "atomiverse/cpu/multiscale/qmmm_electrostatic.h"
+#endif
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
 #include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
 #endif
@@ -208,10 +211,14 @@ struct MinimizeHandle
     void set_local_evaluator(Evaluator& evaluator, const char* name)
     {
         require_configurable_("set_evaluator");
-#if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+#ifdef ATV_HAS_HF
         if constexpr (std::is_same_v<Evaluator, cpu::Component>)
         {
-            if (dynamic_cast<cpu::QmmmMechanical*>(&evaluator))
+            bool coupling = dynamic_cast<cpu::QmmmElectrostatic*>(&evaluator) != nullptr;
+#if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+            coupling = coupling || dynamic_cast<cpu::QmmmMechanical*>(&evaluator) != nullptr;
+#endif
+            if (coupling)
             {
                 qm_mask = true;
                 unmirrored_coulomb = true;
