@@ -261,6 +261,7 @@ template <class Weight>
 void contract_derivatives(const IntegralView& pack, xt::xtensor<double, 2>& de, Weight weight)
 {
     const ShellBlockPairList list{pack, 1e-14};
+    const native::internal::RysDerivativePairs derivatives{list};
     const int pairs = static_cast<int>(list.pairs.size());
     const int size = static_cast<int>(de.size());
     double* grad = de.data();
@@ -310,9 +311,8 @@ void contract_derivatives(const IntegralView& pack, xt::xtensor<double, 2>& de, 
                 if (peak * bra.schwarz * ket.schwarz < 1e-18)
                     continue;
                 deriv.assign(std::size_t{9} * stride, 0.);
-                native::internal::rys_eri_block_deriv_abc(A, B, C, D, deriv.data(),
-                                                          deriv.data() + std::ptrdiff_t{3} * stride,
-                                                          deriv.data() + std::ptrdiff_t{6} * stride);
+                derivatives.accumulate_abc(left, right, deriv.data(), deriv.data() + std::ptrdiff_t{3} * stride,
+                                           deriv.data() + std::ptrdiff_t{6} * stride);
                 for (int axis = 0; axis < 3; ++axis)
                 {
                     double da = 0.;
