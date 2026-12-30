@@ -66,11 +66,17 @@ void project_charges(const internal::stda::Orbitals& ref, int first, int nv, std
         {
             double* q = nullptr;
             if (u < no)
+            {
                 q = ij.data() + atoms * packed(u, v);
+            }
             else if (v < no)
+            {
                 q = ia.data() + atoms * (v * nv + u - no);
+            }
             else
+            {
                 q = ab.data() + atoms * packed(u - no, v - no);
+            }
             for (int a = 0; a < n; ++a)
             {
                 q[a] = std::inner_product(lowdin.data() + static_cast<std::size_t>(u) * m + ref.offset[a],
@@ -136,7 +142,7 @@ StdaXtb::StdaXtb(const Frame& frame, double energy_cutoff_ev, double pt_threshol
     }
     if (selected.empty())
         throw std::invalid_argument("StdaXtb: no primary configurations within cutoff");
-    std::stable_sort(selected.begin(), selected.end(), [&](int p, int q) { return diag[p] < diag[q]; });
+    std::ranges::stable_sort(selected, [&](int p, int q) { return diag[p] < diag[q]; });
     const int primary = static_cast<int>(selected.size());
     pairs_.primary_ = primary;
     std::vector<double> original(primary);
