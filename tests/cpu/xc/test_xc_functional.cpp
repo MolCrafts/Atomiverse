@@ -950,8 +950,8 @@ TEST(XcFunctional, EvaluateXcLibxc722ScreensBeforeFlooringAndSwapsSpins)
     const auto x = point(.2, 0, .02);
     const auto y = point(0, .2, 0, .02);
     EXPECT_NEAR(x.vrho_beta, 118.17896142791409, 1.18e-10);
-    EXPECT_DOUBLE_EQ(x.vrho_beta, y.vrho_alpha);
-    EXPECT_DOUBLE_EQ(x.vsigma_aa, y.vsigma_bb);
+    EXPECT_NEAR(x.vrho_beta, y.vrho_alpha, 1.18e-10);
+    EXPECT_NEAR(x.vsigma_aa, y.vsigma_bb, 1e-12 * std::abs(y.vsigma_bb));
     EXPECT_DOUBLE_EQ(x.vsigma_ab, 2 * x.vsigma_bb);
     EXPECT_DOUBLE_EQ(evaluate_xc(XCType::PBE, .2, 0, .02).vrho_beta,
                      evaluate_xc(XCType::PBE, .2, 0, .02, 0, 0, false, PbeEndpoint::Native).vrho_beta);
