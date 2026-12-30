@@ -177,6 +177,8 @@
 ::: ATV::cpu::scf::SpinType
 ::: ATV::cpu::scf::TDDFT
 ::: ATV::cpu::scf::TDDFT::calc_forces
+::: ATV::cpu::scf::TDDFT::cvs
+::: ATV::cpu::scf::TDDFT::rew
 ::: ATV::cpu::scf::TDHF
 ::: ATV::cpu::scf::TkatchenkoScheffler
 ::: ATV::cpu::scf::UBSEResult

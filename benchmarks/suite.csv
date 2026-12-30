@@ -344,3 +344,5 @@ scf.eom-ee-ccsd,excited-states/eom-ee-ccsd,PySCF,
 pw.dfpt,dft/dfpt,Quantum ESPRESSO,--variant mp3 --threads 6
 md.gb-obc1,multiscale/obc-i-generalized-born-with-ace,OpenMM,--variant salt --size 37 --threads 1 --warmup 1 --repeats 5
 md.gb-obc2,multiscale/obc-ii-generalized-born-with-ace,OpenMM,--variant salt --size 37 --threads 1 --warmup 1 --repeats 5
+scf.uks-cvs,excited-states/cvs-tddft,PySCF,--threads 1
+scf.uks-rew,excited-states/rew-tddft,PySCF,--threads 1

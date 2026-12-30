@@ -2815,6 +2815,25 @@ result = scf.UKSTDDFT(mf).solve(5)
 print(result.energy_ev)  # approximately 7.621, 7.642, 7.642, 8.386, 8.386 eV
 ```
 
+For a converged, integer-occupied LSDA reference, both
+`atv.scf.TDDFT(mf)` and `atv.scf.UKSTDDFT(mf)` can
+[select a smaller response space](../tutorial/methods/scf-tddft.md#select-core-excitations-or-an-orbital-energy-window).
+
+- `td.cvs(n_states, n_core)` retains all virtual partners of the
+  lowest `n_core` occupied orbitals **in each spin**. Ties follow orbital
+  index. Use `1 <= n_core <= min(n_alpha, n_beta)`.
+- `td.rew(n_states, min_ev, max_ev)` retains pairs with orbital gaps
+  inside the inclusive finite bounds in eV. One spin may contribute zero
+  pairs. The excitation energies can lie outside the window.
+
+The combined retained count must be between `n_states` and 512, with
+at least one requested root. Invalid counts, empty windows and reversed
+bounds raise `ValueError`. A failed or unconverged latest solve raises
+`RuntimeError`, as do nonpositive gaps and unstable or zero modes.
+The channel argument is ignored. Each call uses the original reference
+and leaves `solve` and `calc_forces` in the full space. These selections
+apply only to full response, and provide no projected forces.
+
 ### Total forces on an excited radical
 
 Use `calc_forces` to differentiate the sum of the ground energy and one
