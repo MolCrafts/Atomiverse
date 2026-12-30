@@ -46,13 +46,14 @@ ATV_PERF_CASE(s, {"md.qeq-shielded-single-cpu",
     constexpr double mass[] = {15.999, 1.008, 12.011};
     for (int i = 0; i < frame.nlocal(); ++i)
     {
+        const int layer = i / side / side;
         frame.span(kAtom_tag)[i] = i + 1;
         frame.span(kAtom_type)[i] = 1 + i % 3;
         frame.span(kAtom_mass)[i] = mass[i % 3];
         frame.span(kAtom_charge)[i] = 0;
         frame.span(kAtom_x)[i] = spacing * (i % side + .5) + .18 * std::sin(.7 * i);
         frame.span(kAtom_y)[i] = spacing * (i / side % side + .5) + .18 * std::cos(.29 * i);
-        frame.span(kAtom_z)[i] = spacing * (i / side / side + .5) + .18 * std::sin(.37 * i);
+        frame.span(kAtom_z)[i] = spacing * (layer + .5) + .18 * std::sin(.37 * i);
     }
 
     cpu::md::QEq model(10.);
