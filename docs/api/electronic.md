@@ -243,6 +243,20 @@ int main() {
 
 ::: ATV::cpu::scf::kNpaSpin
 
+## Singlet BSE on RHF
+
+After `rhf.calc_energy(frame)`, call `atv.scf.BSE(rhf).solve(n_states=1, tda=False)`
+or `BSE<RHF>{rhf}.solve(1, false)` in C++. The solver retains the Python
+reference. In C++, keep the reference alive for the solver's lifetime.
+Choose one through the number of occupied–virtual pairs. Set `tda=True`
+to omit de-excitations. The [water example](../tutorial/methods/scf-green-function.md#bse-intensities)
+shows the two spectra.
+
+`BSEResult` gives ascending `energy_ev`, dimensionless `oscillator_strength`
+and Cartesian `transition_dipole_au` in e·Bohr with one row per root.
+The `gw` field contains the spectral quasiparticle energies used for
+static screening. The RHF energy stays on the Frame.
+
 ## Spin-conserving UHF excitations
 
 For [neutral ADC(3)](../tutorial/methods/scf-adc.md#neutral-adc3-on-uhf),

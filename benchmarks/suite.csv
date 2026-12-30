@@ -109,6 +109,7 @@ scf.ee-adc2,excited-states/adc-2,PySCF,
 scf.eom-ip-ea-ccsd,excited-states/eom-ip-ea-ccsd,PySCF,
 scf.esp-charges,multiscale/merz-kollman-chelpg,PySCF,
 scf.fci,post-hf/fci-determinant-driven,PySCF,
+scf.bse,excited-states/bse-g0w0,PySCF,--size 15 --threads 1
 scf.g0w0,excited-states/g0w0-spectral,PySCF,
 scf.g0w0-cd,excited-states/g0w0-contour-deformation,PySCF,--size 6 --threads 1
 scf.hf-damping,hartree-fock/linear-damping,PySCF,

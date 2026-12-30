@@ -70,6 +70,7 @@ potentials.zbl,force-fields/zbl-screened-nuclear-repulsion
 pw.cutoff,dft/plane-wave-dft
 pw.pw,dft/plane-wave-dft
 scf.basis,hartree-fock/rhf-molecular-energy
+scf.bse,excited-states/bse-g0w0
 scf.configurations,post-hf/casscf
 scf.d3,
 scf.d4,

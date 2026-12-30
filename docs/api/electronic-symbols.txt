@@ -77,6 +77,7 @@
 ::: ATV::cpu::scf::ADC3Result
 ::: ATV::cpu::scf::BasisSet
 ::: ATV::cpu::scf::BSE
+::: ATV::cpu::scf::BSEResult
 ::: ATV::cpu::scf::CC2
 ::: ATV::cpu::scf::CC2Result
 ::: ATV::cpu::scf::CASCI

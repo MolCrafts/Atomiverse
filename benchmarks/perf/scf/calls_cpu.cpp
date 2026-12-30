@@ -25,6 +25,7 @@
 #include "atomiverse/cpu/observe/esp_charges.h"
 #include "atomiverse/cpu/observe/lowdin.h"
 #include "atomiverse/cpu/scf/adc.h"
+#include "atomiverse/cpu/scf/bse.h"
 #include "atomiverse/cpu/scf/counterpoise.h"
 #include "atomiverse/cpu/scf/dmet.h"
 #include "atomiverse/cpu/scf/g0w0.h"
@@ -994,6 +995,14 @@ ATV_CALL("eom-ip-ea-ccsd", waters, 2, {
 ATV_CALL("cvs-eom-ip-ccsd", waters, 2, {
     auto hf = rhf();
     return CCSD{hf}.cvs_eom_ip_ccsd(frame, frame.nlocal() / 3).energy_ev.front();
+});
+ATV_CALL("bse", waters, 15, {
+    auto reference = rhf();
+    reference.set_convergence(1e-11, 1e-9);
+    const auto hf = solved(std::move(reference), frame);
+    const auto states = BSE<RHF>{hf}.solve(5);
+    const auto& f = states.oscillator_strength;
+    return std::sqrt(std::inner_product(f.begin(), f.end(), f.begin(), 0.));
 });
 ATV_CALL("g0w0", waters, 4, {
     const auto hf = solved(rhf(), frame);

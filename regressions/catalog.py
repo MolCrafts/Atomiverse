@@ -882,6 +882,20 @@ def _uadc_cvs_ip(frame):
     return atv.scf.UADC(mf).cvs_ip_adc2(1).energy_ev[0]
 
 
+def _bse(frame):
+    """Recover the first bright transition energy [eV] from the length-gauge strength."""
+    mf = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=200)
+    mf.set_convergence(1e-11, 1e-9)
+    mf.calc_energy(frame)
+    result = atv.scf.BSE(mf).solve()
+    mu = result.transition_dipole_au[0]
+    norm2 = mu @ mu
+    assert norm2 > 1e-12
+    energy = 1.5 * result.oscillator_strength[0] * HARTREE / norm2
+    assert abs(energy - result.energy_ev[0]) <= 1e-12
+    return energy
+
+
 def _ubse(frame):
     """First spin-conserving excited total energy of the water cation in eV."""
     mf = atv.scf.UHF("STO-3G", 5, 4, charge=1, tol=1e-11, max_iter=300)
@@ -2471,6 +2485,7 @@ METHODS = [
     Method("wb97m-triplet", _methylene, _wb97m_triplet, frozenset({SIZE}), (_HF,), grid=3e-4),
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
     Method("uadc-cvs-ip", water, energy_only(_uadc_cvs_ip), frozenset({SYMMETRY}), (_HF,)),
+    Method("bse", water, energy_only(_bse), frozenset({SYMMETRY}), (_HF,)),
     Method("ubse", water, energy_only(_ubse), frozenset({SYMMETRY}), (_HF,)),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("uks-tddft-forces", water, _uks_tddft, frozenset({FORCE, SYMMETRY}), (_HF,)),
