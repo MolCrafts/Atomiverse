@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <numeric>
 #include <stdexcept>
@@ -56,11 +57,8 @@ void add_brick_mesh(Frame& frame, const Element& element, std::array<int, 3> cou
             if (order == 2)
                 axis[i - 1] = std::midpoint(axis[i - 2], axis[i]);
         }
-        for (int i = 1; i <= intervals; ++i)
-        {
-            if (!(axis[i] > axis[i - 1]))
-                throw std::invalid_argument("add_brick_mesh needs distinct coordinates along each axis");
-        }
+        if (std::ranges::adjacent_find(axis, std::greater_equal{}) != axis.end())
+            throw std::invalid_argument("add_brick_mesh needs distinct coordinates along each axis");
     }
 
     // Number slabs along the longest axis to keep the matrix bandwidth
