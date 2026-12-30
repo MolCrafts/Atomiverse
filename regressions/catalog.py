@@ -2677,6 +2677,7 @@ METHODS = [
     Method("eam-cd", salt, classical(5.25, lambda: atv.potentials.EAM(_CD_EAM, {11: "A", 17: "B"}, "cdeam")), _CRYSTAL, _PAIRS),
     Method("tersoff", silicon, classical(3.2, lambda: atv.potentials.Tersoff(_TERSOFF, {14: "Si"})), _CRYSTAL, _PAIRS),
     Method("tersoff-mod", silicon, classical(3.3, lambda: atv.potentials.TersoffModified(_TERSOFF_MOD, {14: "Si"})), _CRYSTAL, _PAIRS),
+    Method("tersoff-mod-c", silicon, classical(3.3, lambda: atv.potentials.TersoffModified(_TERSOFF_MOD + " -0.35", {14: "Si"})), _CRYSTAL, _PAIRS),
     Method("three-body-table", silicon, classical(3.2, lambda: atv.potentials.pair.ThreeBodyTable(
         {0: "Si"}, {("Si", "Si", "Si"): (3.2, 2, 2., 3., [
             (0.1, 0.1, -0.1, h * 0.01, -0.1, -h * 0.01, 0.05 * (h + 1)) for h in range(12)

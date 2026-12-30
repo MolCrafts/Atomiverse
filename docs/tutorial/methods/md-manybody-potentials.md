@@ -188,10 +188,29 @@ The independent exponents $\eta$ and $n=1/(2\delta)$ must be positive
 on bond records $(i,j,j)$. Use $c_3>0$ and $R\ge D>0$ throughout.
 Comments start with `#` and records can span lines.
 
-Each pair contributes the repulsion $A e^{-\lambda_1 r_j} f(r_j)$ once.
+For `tersoff/mod/c` (MODC), append a signed constant $c_0$ in eV to
+every record. The 17-coefficient form sets $c_0=0$. Use one width
+throughout the table. The reader infers the width from the entire
+token stream before matching element labels. It rejects even a uniform
+table if the tokens fit both the 17- and 18-coefficient formats.
+Use nonnumeric labels such as `Si` and `C` to avoid this ambiguity.
+
+To apply an illustrative offset to the silicon example,
+replace the line that constructs `term` with
+
+```python
+term = atv.potentials.TersoffModified(text + " -0.35", {14: "Si"})
+```
+
+Each pair contributes the repulsion $(A e^{-\lambda_1 r_j}+c_0)f(r_j)$ once.
+The offset changes the force on $j$ by $-c_0 f'(r_j)\hat{r}_{ij}$,
+where the unit vector points from $i$ to $j$. Inside the plateau it
+changes only the energy. It applies to every mapped species and leaves
+the bond order and neighbour range unchanged.
+
 For unlike species, the atom tags determine which record supplies it,
 $(i,j,j)$ or $(j,i,i)$. Give both records the same repulsive function,
-usually by matching $A$, $\lambda_1$, $R$ and $D$. Otherwise, renumbering
+usually by matching $A$, $\lambda_1$, $c_0$, $R$ and $D$. Otherwise, renumbering
 the atoms can change the repulsion.
 
 The attraction and environment terms are directional. Each directed bond

@@ -470,7 +470,9 @@ void bind_manybody_and_solvent(nb::module_& m)
     nb::class_<cpu::TersoffModified, cpu::Component>(
         m, "TersoffModified",
         "Kumagai modified Tersoff in metal units. Supply table text with 17 coefficients per ordered "
-        "triple, an atomic_number to label mapping and an optional radial shift in angstrom.")
+        "triple, an atomic_number to label mapping and an optional radial shift in angstrom. "
+        "For MODC append a signed offset c0 (eV) to every triple. It adds c0 times the cutoff per pair. "
+        "The reader rejects tables that fit both widths. Use nonnumeric labels to avoid ambiguity.")
         .def(nb::init<const std::string&, const std::map<int, std::string>&, double>(), nb::arg("text"),
              nb::arg("mapping"), nb::arg("shift") = 0.0)
         .def_prop_ro("neighbor_cutoff", &cpu::TersoffModified::neighbor_cutoff,
