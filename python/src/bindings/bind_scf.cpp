@@ -938,23 +938,31 @@ void bind_scf(nb::module_& m)
 
     nb::class_<ATV::cpu::scf::D3BJ, ATV::cpu::Component>(
         m, "D3BJ",
-        "Isolated two-body D3(BJ) with PBE defaults. Mount on Evaluate to add energy "
+        "Isolated D3(BJ) with PBE defaults. Mount on Evaluate to add energy "
         "and analytic forces in run units. Requires atomic_number (Z=1..103). "
-        "s6, s8 and a1 are dimensionless. a2, cn_cutoff (coordination) and "
-        "pair_cutoff (dispersion) are in Bohr. All six arguments must be finite. "
-        "s6, s8, a1 and a2 must be nonnegative. At least one of a1 and a2 must "
-        "be positive. Both cutoffs must be positive. No ATM, periodic images or stress.")
-        .def(nb::init<double, double, double, double, double, double>(), nb::arg("s6") = 1.0, nb::arg("s8") = 0.7875,
-             nb::arg("a1") = 0.4289, nb::arg("a2") = 4.4407, nb::arg("cn_cutoff") = 40.0, nb::arg("pair_cutoff") = 60.0)
+        "s6, s8, a1 and s9 are dimensionless. a2, cn_cutoff (coordination) and "
+        "pair_cutoff (dispersion) are in Bohr. All arguments must be finite. "
+        "s6, s8, a1, a2 and s9 must be nonnegative. At least one of a1 and a2 must "
+        "be positive. Both cutoffs must be positive. Positive s9 scales the ATM "
+        "correction (40 Bohr per edge) and requires a NeighborList covering all "
+        "cutoffs with positive skin at equality or a larger cutoff. No periodic images or stress.")
+        .def(nb::init<double, double, double, double, double, double, double>(), nb::arg("s6") = 1.0,
+             nb::arg("s8") = 0.7875, nb::arg("a1") = 0.4289, nb::arg("a2") = 4.4407, nb::arg("cn_cutoff") = 40.0,
+             nb::arg("pair_cutoff") = 60.0, nb::arg("s9") = 0.0)
+        .def_prop_ro("s9", &ATV::cpu::scf::D3BJ::s9)
         .def_prop_ro("device", [](const ATV::cpu::scf::D3BJ&) { return "cpu"; });
 
     nb::class_<ATV::cpu::scf::D3Zero, ATV::cpu::Component>(
         m, "D3Zero",
-        "Isolated two-body PBE-D3(0) energy and analytic forces in physical "
-        "run units. Requires atomic_number (Z=1..103). Hard cutoffs of 40 "
-        "Bohr for coordination and 60 Bohr for dispersion. No ATM, periodic "
-        "images or stress.")
-        .def(nb::init<>())
+        "Isolated D3(0) energy and analytic forces in physical run units. "
+        "PBE defaults, elemental Z=1..103, cutoffs in Bohr. Nonnegative s9 scales "
+        "the optional ATM correction (40 Bohr per edge), which requires a "
+        "NeighborList covering all cutoffs. Use positive skin at equality or a larger cutoff. "
+        "No periodic images or stress.")
+        .def(nb::init<double, double, double, double, double, double, double>(), nb::arg("s6") = 1.0,
+             nb::arg("s8") = 0.722, nb::arg("rs6") = 1.217, nb::arg("rs8") = 1.0, nb::arg("cn_cutoff") = 40.0,
+             nb::arg("pair_cutoff") = 60.0, nb::arg("s9") = 0.0)
+        .def_prop_ro("s9", &ATV::cpu::scf::D3Zero::s9)
         .def_prop_ro("device", [](const ATV::cpu::scf::D3Zero&) { return "cpu"; });
 
     nb::class_<ATV::cpu::RESPCharges>(m, "RESPCharges",
