@@ -248,8 +248,7 @@ void bind_remd(nb::module_& m)
              "Write back cold coordinates and metadata, preserving velocities, forces and box. "
              "The same unchanged Frame continues the schedule and streams. A different Frame starts fresh. "
              "Set continue_run to True to require continuation or False to restart. A successful setter resets the "
-             "trajectory. A rejected setter preserves the "
-             "trajectory.")
+             "trajectory. A rejected setter preserves it.")
         .def("replica", &RemdHandle::replica, nb::arg("index"),
              "Return a detached Frame for a zero-based temperature slot in input order and units, with velocities and "
              "forces.")

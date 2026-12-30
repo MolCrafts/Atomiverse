@@ -88,7 +88,7 @@ pw.si2-bands-dos,dft/bands-dos-post-process,Quantum ESPRESSO,
 sampling.cbmc,sampling/cbmc-fixed-endpoint-cbmc,OpenMM,
 sampling.fep,sampling/fep-same-soft-core-path,OpenMM,
 sampling.generalized-reptation,sampling/generalized-reptation,OpenMM,
-sampling.hremd-slots,sampling/h-remd-λ-ladder,closed form,--size 37 --steps 16 --threads 1 --warmup 1 --repeats 5
+sampling.hremd-slots,sampling/h-remd-λ-ladder,closed form,--size 37 --steps 48 --threads 1 --warmup 1 --repeats 5
 sampling.identity-exchange,sampling/atom-identity-exchange,OpenMM,
 sampling.rigid-molecule,sampling/rigid-molecule-translations-and-rotations,Closed form,--size 23 --threads 1
 sampling.umbrella,sampling/umbrella-distance-angle,OpenMM,
@@ -244,7 +244,7 @@ component.kspace.pppm-stagger,force-fields/staggered-pppm-ik,LAMMPS,--size 36 --
 component.pair.lj-cubic,force-fields/cubic-lennard-jones-lj-cubic,LAMMPS,--size 36 --steps 100 --threads 1
 vibration.phonon-polar,dft/directional-γ-lo-to-splitting-from-supplied-born-tensors,Closed-form spring spectrum,--size 66 --threads 1
 sampling.remd,sampling/t-remd,closed form,--variant composite --size 50 --steps 50 --threads 1
-sampling.remd-slots,sampling/t-remd,closed form,--size 37 --steps 16 --threads 1 --warmup 1 --repeats 5
+sampling.remd-slots,sampling/t-remd,closed form,--size 37 --steps 48 --threads 1 --warmup 1 --repeats 5
 md.brownian-lj,molecular-dynamics/brownian-dynamics,LAMMPS,--size 37 --steps 100 --threads 1
 scf.dmet,multiscale/fde-dmet-pbe-embedding,PySCF,--size 92 --threads 1
 scf.wb97m-point,dft/ωb97m-v-ωb97m-no-vv10,PySCF,--size 4096 --threads 1

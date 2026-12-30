@@ -1700,8 +1700,8 @@ Calling `run` on the same unchanged output Frame continues the thermostat
 states, random streams, alternating schedule, assignment and cumulative
 counters. Edits to simulation inputs raise `ValueError`. A different Frame
 starts from the seed with an identity assignment. Use `continue_run=True`
-to require continuation or `continue_run=False` to force a fresh start. A successful setter or a failure while continuing requires a fresh
-start. A rejected setter leaves the settings, slots and counters intact.
+to require continuation or `continue_run=False` to force a fresh start. A successful setter or a propagation failure during
+continuation requires a fresh start. A rejected setter leaves the settings, slots and counters intact.
 For example, `set_neighbor` raises `ValueError` for a negative skin and
 `RuntimeError` for a negative or nonfinite cutoff or a nonfinite sum of
 cutoff and skin. For scalar `LJCut`, `set_evaluator` requires nonnegative

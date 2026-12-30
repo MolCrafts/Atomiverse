@@ -19,7 +19,7 @@ template <class Ladder>
 void measure_snapshots(Session& s, Ladder& ladder)
 {
     const int side = s.size(37);
-    const auto reads = s.steps(16);
+    const auto reads = s.steps(48);
     if (side < 5 || side > 1024 || reads < 1)
         throw UsageError("Use a side in [5,1024] and a positive number of reads");
     const int n = side * side * side;
@@ -33,15 +33,18 @@ void measure_snapshots(Session& s, Ladder& ladder)
         frame.span(kAtom_tag)[i] = i + 1;
         frame.span(kAtom_mass)[i] = 39.948;
         frame.span(kAtom_type)[i] = 0;
-        frame.span(kAtom_x)[i] = spacing * (.5 + i / side / side) + jitter(rng);
+        const int layer = i / side / side;
+        frame.span(kAtom_x)[i] = spacing * (.5 + layer) + jitter(rng);
         frame.span(kAtom_y)[i] = spacing * (.5 + i / side % side) + jitter(rng);
         frame.span(kAtom_z)[i] = spacing * (.5 + i % side) + jitter(rng);
     }
     frame.clear_tag_index();
     frame.rebuild_tag_index(0, n);
     for (int row = 0; row < n; row += side)
+    {
         for (int j = 0; j + 1 < side; j += 2)
             frame.add_bond(row + j + 1, row + j + 2, 1);
+    }
     frame.build_special_list();
     ladder.set_units("metal");
     ladder.set_thermostat_tau(.1);
@@ -49,7 +52,7 @@ void measure_snapshots(Session& s, Ladder& ladder)
     auto read = [&] {
         for (BigInt i = 0; i < reads; ++i)
         {
-            const auto labels = ladder.assignment();
+            const auto& labels = ladder.assignment();
             const std::array slots{ladder.replica(0), ladder.replica(1), ladder.replica(2)};
             if (labels.size() != slots.size() || slots[0].nlocal() != n)
                 throw std::runtime_error("Incomplete replica read");
@@ -58,7 +61,8 @@ void measure_snapshots(Session& s, Ladder& ladder)
     s.warmup(read);
     s.measure(reads, "read", read);
     s.metric("atoms_per_replica", n, "count");
-    s.metric("bonds_per_replica", (side / 2) * side * side, "count");
+    const int bonds = (side / 2) * side * side;
+    s.metric("bonds_per_replica", bonds, "count");
     auto labels = ladder.assignment();
     std::sort(labels.begin(), labels.end());
     s.check_invariant("permutation", labels == std::vector<int>{0, 1, 2} ? 0 : 1, 0, "count",
@@ -66,7 +70,7 @@ void measure_snapshots(Session& s, Ladder& ladder)
     s.check_oracle("attempts", ladder.exchange_attempts(), 6, 0, 0, "count", "One edge per three-slot round");
 }
 
-// atv_perf run --case sampling.remd-slots-cpu --size 37 --steps 16 --threads 1 --warmup 1 --repeats 5
+// atv_perf run --case sampling.remd-slots-cpu --size 37 --steps 48 --threads 1 --warmup 1 --repeats 5
 ATV_PERF_CASE(s, {"sampling.remd-slots-cpu", Backend::cpu, Scope::warm_e2e, "Temperature ladder snapshots", {"argon"}})
 {
     cpu::path::Remd ladder({120., 180., 270.}, .001, 5, 11);
@@ -75,7 +79,7 @@ ATV_PERF_CASE(s, {"sampling.remd-slots-cpu", Backend::cpu, Scope::warm_e2e, "Tem
     measure_snapshots(s, ladder);
 }
 
-// atv_perf run --case sampling.hremd-slots-cpu --size 37 --steps 16 --threads 1 --warmup 1 --repeats 5
+// atv_perf run --case sampling.hremd-slots-cpu --size 37 --steps 48 --threads 1 --warmup 1 --repeats 5
 ATV_PERF_CASE(s, {"sampling.hremd-slots-cpu", Backend::cpu, Scope::warm_e2e, "Hamiltonian ladder snapshots", {"argon"}})
 {
     cpu::path::HRemd ladder({.2, .6, 1.}, 120., .001, 5, 11);
