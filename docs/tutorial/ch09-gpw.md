@@ -628,8 +628,9 @@ calculation `spin` is empty. The result owns its data, including the SCF
 energy in `energy_ha` and the spread of the unrotated bands in
 `total_spread_initial`.
 
-Use an orthorhombic cell, one grid, no smearing and at least two points on
-every axis of the full mesh. SCF must converge. Each channel needs an empty
+Use a periodic orthorhombic cell without smearing and at least two points
+on every axis of the full mesh. The example uses one grid. Multigrid SCF
+works too. SCF must converge. Each channel needs an empty
 band at every point, and the indirect gap across all channels must exceed
 both SCF thresholds in Hartree. Entangled bands cannot be disentangled here.
 
