@@ -19,6 +19,7 @@
 #include "atomiverse/core/binding.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/mover.h"
+#include "atomiverse/cpu/montecarlo/transaction.h"
 #include "atomiverse/cpu/montecarlo/transmutation_move.h"
 
 namespace ATV::cpu::mc
@@ -111,13 +112,21 @@ class MoveSelector : public cpu::Mover
         if (changes_connectivity() && std::ranges::any_of(seen, &Mover::requires_fixed_connectivity))
             throw std::invalid_argument("MoveSelector: cannot mix fixed and changing bond graphs");
         std::size_t built = 0;
+        auto* proposal = ctx.runtime.mc.proposal;
+        int reserved_rows = 0;
         try
         {
             for (const auto& entry : children_)
             {
                 entry.second->build(ctx);
                 ++built;
+                if (proposal)
+                    reserved_rows = std::max(reserved_rows, proposal->patch().capacity());
             }
+            // A later child can widen topology columns or reserve a smaller
+            // patch on that new layout. Keep the largest request on the final layout.
+            if (proposal && reserved_rows > 0)
+                proposal->reserve_rows(ctx.frame, reserved_rows);
         }
         catch (...)
         {
@@ -182,6 +191,13 @@ class MoveSelector : public cpu::Mover
         active_ = false;
         if (failure)
             std::rethrow_exception(failure);
+    }
+
+    /// @brief Check all children, including nested selectors.
+    /// @return True if any child can insert or delete atoms.
+    [[nodiscard]] bool changes_population() const override
+    {
+        return std::ranges::any_of(children_, [](const auto& entry) { return entry.second->changes_population(); });
     }
 
     [[nodiscard]] bool changes_connectivity() const override

@@ -14,7 +14,7 @@
 ///   Polak & Ribière, ESAIM Math. Modelling Numer. Anal. 3, 35 (1969)
 ///   Nocedal & Wright, Numerical Optimization, Ch. 5
 #pragma once
-#include "atomiverse/cpu/minimize/internal/search_axes.h"
+#include "atomiverse/cpu/frame/internal/search_axes.h"
 
 #include <cstdint>
 #include <optional>
@@ -77,7 +77,7 @@ class CG : public cpu::Optimizer
     [[nodiscard]] const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
 
   private:
-    internal::SearchAxes mask_;
+    cpu::internal::SearchAxes mask_;
     internal::FixedReactions reactions_;
     double alpha0_;
     ATV::minimizer::CGFormula formula_;

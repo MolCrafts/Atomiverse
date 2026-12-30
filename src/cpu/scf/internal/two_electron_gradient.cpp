@@ -183,7 +183,8 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const intern
                                       const xt::xtensor<double, 2>& P_total_sph,
                                       const xt::xtensor<double, 2>& P_alpha_in, const xt::xtensor<double, 2>& P_beta_in,
                                       MeanFieldType method, SpinType spin, xc::XCType xc_type,
-                                      const internal::ResponseDerivative* response)
+                                      const internal::ResponseDerivative* response,
+                                      std::optional<double> exact_exchange)
 {
     const auto t_total = LogClock::now();
     const int natm = static_cast<int>(integrals.atoms.size());
@@ -247,14 +248,13 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const intern
     //
     //   dE_2e/dR = dJ/dR - alpha_hf * dK/dR (vk *= hyb).
     //
-    // alpha_hf is 1.0 for pure HF, 0.0 for a pure (semi-local) functional —
-    // in which case the exchange-matrix derivative is skipped entirely — and
-    // the functional's global-hybrid admixture (0.20 for B3LYP, 0.25 for
-    // PBE0) for a KS hybrid. It enters as a pure scalar multiplier on top of
+    // The override scales only the full-range exchange derivative. The
+    // long-range correction keeps its own weight and screening parameter.
+    // The full-range coefficient is a scalar multiplier on top of
     // the existing closed-shell exchange prefactors and the
     // 0.5*[P(i,k)P(j,l)+P(j,k)P(i,l)] symmetrization, which are unchanged.
     const xc::RshExchangeParams rsh = xc::rsh_exchange_params(xc_type);
-    const double alpha_hf = is_ks ? rsh.alpha : 1.0;
+    const double alpha_hf = is_ks ? exact_exchange.value_or(rsh.alpha) : 1.0;
     const double beta_lr = is_ks ? rsh.beta : 0.0;
     const bool do_exchange = alpha_hf != 0.0 || beta_lr != 0.0;
 

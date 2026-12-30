@@ -189,8 +189,9 @@ TEST(DensityStage, LaunchUsesOldDensityEnergyForUnrestrictedHf)
 
     EXPECT_TRUE(MatBitEqual(got.Pa_out, Pa_new));
     EXPECT_TRUE(MatBitEqual(got.Pb_out, Pb_new));
-    EXPECT_TRUE(ScalarBitEqual(got.e_total, e_total));
-    EXPECT_TRUE(ScalarBitEqual(got.e_one, e_one));
+    // The stage sums the traces in extended precision, so the last bits differ.
+    EXPECT_DOUBLE_EQ(got.e_total, e_total);
+    EXPECT_DOUBLE_EQ(got.e_one, e_one);
 }
 
 TEST(DensityStage, LaunchUsesInputDensityEnergyForUnrestrictedKs)

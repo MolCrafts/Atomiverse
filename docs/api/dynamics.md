@@ -7,8 +7,6 @@ Rendered from the header comments by the C++ handler of
 
 --8<-- "dynamics-symbols.txt"
 
-::: ATV::cpu::electrodes::ChargingWork
-
 For [fixed-geometry charges](../tutorial/ch20-hf-properties-environment.md#qeq-charges-at-fixed-geometry),
 call `QEq::run(frame, "metal")` after registering the atom types. In MD,
 attach the component at `pre_force` to refresh charges as atoms move. It then
@@ -127,11 +125,37 @@ units. See the [example and wrapping limits](../tutorial/ch12-geometry-optimizat
 Use the cell optimizers with a periodic Frame, a positive volume and
 an evaluator that supplies the extensive virial. Omit `atoms.fixed` and `fixed_axes`.
 `IsotropicCellRelax` scales all edges together. `AnisotropicCellRelax`
-requires an orthorhombic box and at least one active axis. Use the same
-axes in `StressConverged`. `JointIsotropicRelax` takes a force step
+requires an orthorhombic box and at least one active axis. With scalar
+pressure the `StressConverged` mask is independent of the relaxed axes.
+`JointIsotropicRelax` takes a force step
 normalized by the largest atomic force before scaling the displaced atoms.
 
-All three optimizers require finite coordinates, energy and virial components
+For a component objective, construct `ATV::cpu::StressTarget` with
+`StressTarget::Components` in xx, yy, zz, xy, xz, yz order. Use
+`std::nullopt` to freeze a strain. Pass it to `TriclinicCellRelax`, or
+pass `StressTarget::Diagonal` directly to `AnisotropicCellRelax`.
+The default stress criterion follows the selected pressures. An explicit
+stress criterion must match every selected component and pressure. A uniform
+diagonal criterion therefore conflicts with any active shear. To choose
+a tolerance in the run's pressure units, add
+`ATV::cpu::StressConverged{std::nullopt, stol}`. The triclinic
+`stress_residual()` is the maximum selected absolute pressure error.
+`applied_strain()` reports the largest absolute strain entry after clipping.
+
+For a component target, `Minimize::unfix("stress_converged")` restores the
+default stress check even if a mean pressure check remains. Removing another
+criterion preserves the selected components and the tolerance of a retained
+stress check. The next `run()` needs no explicit `build()`.
+
+::: ATV::cpu::StressTarget
+
+::: ATV::cpu::StressConverged
+
+::: ATV::cpu::minimizer::AnisotropicCellRelax
+
+::: ATV::cpu::minimizer::TriclinicCellRelax
+
+All four optimizers require finite coordinates, energy and virial components
 and a finite, positive volume. On CPU, a cell step throws if any of these
 checks fail, even with `StopOnNaN`. On CUDA, invalid geometry, forces or
 virial make the step fail and `run()` throws on retrieval. If only the energy
@@ -195,11 +219,31 @@ has its own optimizer bindings.
 
 ::: ATV::cpu::minimizer::ProjectedGradient
 
+::: ATV::cpu::minimizer::ProjectedGradient::targets
+
+::: ATV::cpu::minimizer::ProjectedGradient::angle_targets
+
+::: ATV::cpu::minimizer::ProjectedGradient::scale
+
+::: ATV::cpu::minimizer::ProjectedGradient::max_step
+
+::: ATV::cpu::minimizer::ProjectedGradient::tolerance
+
+::: ATV::cpu::minimizer::ProjectedGradient::projections
+
+::: ATV::cpu::minimizer::ProjectedGradient::trials
+
 ::: ATV::cpu::minimizer::DistanceConverged
+
+::: ATV::cpu::minimizer::DistanceConverged::force
+
+::: ATV::cpu::minimizer::DistanceConverged::tolerance
 
 ::: ATV::cuda::minimizer::ProjectedGradient
 
 ::: ATV::cuda::minimizer::DistanceConverged
+
+::: ATV::cpu::minimizer::kAngleReaction
 
 ::: ATV::minimizer::kDistanceReaction
 
@@ -219,6 +263,22 @@ opt.build();
 opt.run(frame, 500);
 ```
 
+For bends, pass the angle type map as the final argument, for example
+`ATV::cpu::minimizer::ProjectedGradient step({}, 0.1, 0.2, 1e-12, 32, 32, {{1, 1.57}});`.
+Targets are interior angles in radians. The middle atom is the vertex.
+Use three distinct atoms, nonzero legs and a normalized cross product
+with magnitude above `1e-12`. Reversing the endpoints selects the same
+bend. A fully fixed bend must already satisfy the target. Each component
+with a bend supports up to 24 independent active rows, counting bonds
+and bends together.
+
+For the mobile Cartesian mask $W$ and constraint Jacobian $J$, each
+Newton correction solves $JWJ^T \lambda = c$ and subtracts
+$WJ^T \lambda$ from the coordinates. The residuals are half the difference
+of squared lengths and the angle minus its target. Projection of physical
+forces uses $JWF$ on the right instead. Disconnected components solve
+independently, then one backtracking decision uses the total energy.
+
 Each selected pair must occur once. Use unambiguous minimum images.
 Components with up to 24 active bonds need independent constraint rows.
 Larger components must be trees with at most one fixed atom. A bond
@@ -226,24 +286,26 @@ between two fixed atoms must already have its target length within the
 specified relative tolerance. Three fixed atoms may be collinear when
 all three distances satisfy that check.
 Even a zero-step run projects the starting geometry and evaluates forces.
-The criterion checks maximum relative length error and maximum projected
-atomic force together. If you also register `ATV::cpu::ForceConverged`,
+The criterion checks maximum relative length error, absolute angle error
+in radians and maximum projected atomic force together. If you also register `ATV::cpu::ForceConverged`,
 it checks the absolute energy change and the maximum absolute and RMS
 Cartesian displacement components of mobile atoms between consecutive
 accepted geometries. The initial projected geometry supplies the baseline.
 Periodic wrapping does not count as motion.
 
-For CUDA use the same constructors in `ATV::cuda::minimizer` with
+For CUDA distance constraints use the bond-only constructors in `ATV::cuda::minimizer` with
 `DistanceConverged` as the sole criterion. Choose a distance tolerance
 attainable at the coordinate precision. The device freezes the first
 terminal state. The driver stops submitting bounded batches as soon as a
 completed batch reports termination. The returned
 count includes only iterations through that state.
 
-Physical forces stay in `fx`, `fy`, `fz`. Read `kDistanceReaction` and
-`kProjectedGradient` as three-component columns in force units. The
-gradient is zero on fixed rows. The reaction includes only distance
-constraints. `kStress` includes their virial in energy units.
+Physical forces stay in `fx`, `fy`, `fz`. Read `kDistanceReaction` and,
+when angles are selected, `kAngleReaction` as three-component columns
+in force units. Reactions on active rows include fixed endpoints.
+`kProjectedGradient` is the negative sum of physical force and both
+reactions on mobile atoms and zero on fixed atoms. `kStress` includes
+both reaction virials in energy units. Reactions add no penalty energy.
 
 Use `Minimize::set_optimizer_ref` with `InternalCoordinates` to minimize in
 Frame bond lengths, angles and signed proper torsions. Use `atoms.fixed`
@@ -277,6 +339,27 @@ for the units, search constants and launcher restrictions.
 `ATV::cuda::minimizer::CG` takes the same arguments, defaults and
 `set_line_search(...)` policy as the CPU class.
 
+## Periodic torsion biases
+
+For a signed `atv.bias.DihedralCV`, pass the keyword `periodic=True` to
+`atv.bias.HarmonicBias(cv, k, center, periodic=True)` or
+`atv.bias.Metadynamics1D(cv, height, sigma, temperature, periodic=True)`.
+The C++ constructors take the same option as the last argument, after
+`center` or `pace`. The read-only `periodic` property reports the choice.
+
+Both biases subtract directly by default. Periodic mode uses the shortest
+signed difference in (−π, π] radians, with +π at a tie. Periodic windows
+reduce the finite center modulo 2π. For example, at a torsion of π/4,
+centers of −3π/4 and 5π/4 both give a displacement of +π and the same force.
+Specify the center and Gaussian width in radians, the
+spring constant in run energy per radian squared and the height in run
+energy. The signed measurement returned by `last_cv()` is unchanged.
+
+In single-rank MD, setup and trial calls read the old hills. Each
+deposit uses their periodic energy for tempering. Continue with the same
+driver and Frame to retain history. See the
+[example crossing trans](../tutorial/sampling.md#restrain-a-coordinate-with-a-harmonic-window).
+
 ## Adaptive biasing force
 
 Attach `atv.bias.ABF(cv, lower, upper, bins, temperature, full_samples)` once
@@ -284,6 +367,33 @@ with `md.set_evaluator(bias)`. In C++ borrow it with
 `md.on(ATV::md::Phase::post_force).add_ref(bias, 50)` so it sees complete forces.
 See the [tagged pair example](../tutorial/sampling.md#estimate-the-radial-mean-force)
 for the sign convention, units and sampling window.
+
+## Harmonic restraints
+
+Use `atv.bias.HarmonicBias(cv, k, center)` for a point or
+`atv.bias.HarmonicBias(cv, k, *, lower=None, upper=None)` for a flat
+bottom. Supply at least one finite bound. Two bounds must satisfy
+`lower < upper`. The center must also be finite. Use a finite positive
+`k` in run energy per squared CV unit. Distance uses run length, angle
+and signed dihedral use radians, and fitted RMSD uses Å. The read-only
+properties `k`, `lower` and `upper` describe the restraint. Both bounds
+equal the center for a point, reduced modulo 2π in periodic mode.
+Read `center` only for a point. For an interval or wall, it raises
+`ValueError` in Python and `std::domain_error` in C++.
+Coordination requires a point. Only a dihedral point accepts `periodic=True`. Interval and single-wall bounds
+always compare directly with the signed torsion. In C++, pass `std::nullopt`
+for an absent bound and a `bool` for the periodic flag. A numeric fourth
+argument specifies an upper bound.
+
+Attach a window with `set_evaluator`. For a nonempty sequence of distance,
+angle or dihedral windows, `atv.bias.HarmonicWindows(windows)` retains
+and evaluates all entries in order. Each entry contributes once, including
+repeated entries. The read-only `group.windows` tuple and the C++ const
+accessor `group.windows()` expose the original objects in that order.
+The group calls built-in kernels directly, so it rejects C++ subclasses
+of `HarmonicBias` and of the supported CVs. Register custom windows separately.
+Use the [sampling example](../tutorial/sampling.md#restrain-a-coordinate-with-a-harmonic-window)
+to read individual energies and the combined Frame result.
 
 ## Fixed-width OPES
 
@@ -299,6 +409,61 @@ a run for the updated energy and slope in energy per CV unit.
 See the [distance example](../tutorial/sampling.md#estimate-a-density-with-fixed-width-opes)
 for normalization, the deposition clock and continuation.
 Use `md.set_evaluator(bias)` in Python or `md.set_evaluator_ref(bias)` in C++.
+
+## Coordination windows
+
+`atv.bias.CoordinationCV(switch_distance, cutoff)` defines a dimensionless
+contact count for `atv.bias.HarmonicBias(cv, k, center)`. The read-only
+distances use run length units with \(0\le a<b\). A distinct pair contributes
+one through \(a\), zero from \(b\) and \(1-10t^3+15t^4-6t^5\) between them,
+where \(t=(r-a)/(b-a)\) uses the nearest image distance.
+
+Supply nonnegative integer (`numpy.uint64` through $2^{31}-1$) `atoms.group_mask` values. Bits of value 1 and
+2 select two nonempty groups, 3 selects both and 0 neither. Higher bits are
+ignored. Overlap counts an unordered pair once. Use one rank with a registered
+neighbor list whose cutoff reaches \(b\) independently of its skin.
+Give a finite dimensionless center and finite positive `k` in run energy units.
+Inspect the read-only properties `window.cv.switch_distance`, `window.cv.cutoff`,
+`window.k` and `window.center` even if you constructed the window with a temporary switch.
+Read the count with `last_cv()` and the window energy with `last_bias_energy()`.
+
+In C++, supply one integer per atom in `kAtomGroupMask` with the `kColMigrate`
+flag so the mask follows atoms during sorting. Pass the switch by value to
+the window. The const getters are `cv()`, `k()` and `center()`.
+
+```cpp
+ATV::cpu::bias::CoordinationCV contacts{2.5, 7.5};
+ATV::cpu::bias::HarmonicBias window{contacts, 2.5, 1.25};
+const auto* cv = std::get<const ATV::cpu::bias::CoordinationCV*>(window.cv());
+ATV::cpu::Evaluate driver;
+driver.set_units("real");
+driver.set_neighbor(ATV::cpu::NeighborList<>{cv->cutoff(), 0.6});
+driver.set_evaluator_ref(window);
+```
+
+See the [complete Python example](../tutorial/sampling.md#restrain-a-smooth-contact-count)
+for Frame construction, evaluation and integration with Velocity Verlet.
+
+## Joint metadynamics
+
+Register `atv.bias.Metadynamics(cvs, height, sigma, temperature, bias_factor=10, pace=10)`
+with `md.set_evaluator(bias)` in top-level, single-rank Verlet MD without rRESPA.
+In C++ use `md.set_evaluator_ref(bias)`. The bias copies a nonempty Python
+sequence of `DistanceCV`, `AngleCV`, `DihedralCV` or `RmsdCV` objects.
+Give one positive finite width per coordinate in order, in run lengths for distances,
+radians for angles and torsions, and Å for aligned RMSD. Use whole coordinates
+and an Å run style for RMSD. Torsion differences are unwrapped.
+Use finite positive height and temperature in run units, a finite bias factor
+of at least one (one for constant heights), and positive integer pace.
+
+Python exposes read-only constructor parameters, `ndim` and `device`.
+Read `n_hills()`, `last_cv()` and `last_bias_energy()` after a run.
+The energy includes any new hill. Python returns independent snapshots from
+`centers()` (one CV vector per hill) and `heights()` (run energies), both in
+deposition order. C++ stores centers consecutively with stride `ndim()`.
+Deposits start at production call `pace + 1` and repeat every `pace` calls.
+Use `md.run(frame, 0)` on the same Frame to probe without depositing.
+A new Frame resets history. See the [joint hill example](../tutorial/sampling.md#deposit-joint-hills-on-a-distance-and-an-angle).
 
 ## Aligned RMSD biases
 
@@ -398,6 +563,10 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 ::: ATV::cpu::md::NoseHooverNH
 
 ::: ATV::cuda::md::NoseHooverNH
+
+## Displaced cosine angles
+
+::: ATV::cpu::AngleCosineShift
 
 ## Squared cosine angles
 
@@ -519,12 +688,13 @@ This nonempty sequence of Frames runs from the first interior image to
 the last. The total count is `len(interior_images) + 2`. Construction
 snapshots the final Frame and any supplied interiors.
 
-Append force terms with `set_evaluator`, then call `run(initial_frame, max_iter)`.
+Each `set_evaluator(evaluator)` adds a term to every image. Supply at least
+one term before `run(initial_frame, max_iter)`.
 All Frames need the same nonempty set of unique atom tags, declared units
 (including any reduced reference), cell and periodicity. Atom types and
 species must agree by tag wherever supplied, including column presence.
-Bonds are optional unless a bond evaluator requires them. When present,
-their tag pairs, types and multiplicities must match across all images.
+Bonds are optional unless a bond term is registered. Absent and empty
+bond tables are equivalent. Match bond tag pairs, types and multiplicities.
 Angles, dihedrals and impropers are unsupported.
 Rows and bond orientations may differ. The initial Frame provides the
 common state and output tag order.
@@ -540,14 +710,17 @@ images have equal energies or the weighted displacements cancel.
 
 To anchor a substrate, put the same scalar int32 `atoms.fixed` on all
 Frames, matched by tag (0 mobile, 1 locked). Locked Cartesian positions
-must be finite and bit-identical. Use one rank, a fixed cell and at least
+must be finite and bit-identical. With a neighbor list, locked positions
+must also be unchanged by wrapping into the cell.
+Use one rank, a fixed cell and at least
 one mobile atom. Per-axis locks are unsupported. Only mobile rows enter
 the tangent, spring distances, L-BFGS history and force criterion.
 Energies include every atom. Locked rows have zero projected force.
 
 - Pass a parameter object such as `atv.potentials.pair.LJCut` once for
   the whole band. Per-image lists of parameter objects are unsupported.
-  A single harmonic or Class2 bond term supplies coefficients to all images.
+  A single `atv.potentials.bond.Harmonic` or `atv.potentials.bond.Class2`
+  (with `ATV_BUILD_CLASS2`) supplies coefficients to all images.
 - For pair terms, call
   `set_neighbor(atv.neighbor.NeighborList(cutoff, skin))` once. Each
   image maintains its own list covering all pair cutoffs. The skin adds
@@ -558,18 +731,25 @@ Energies include every atom. Locked rows have zero projected force.
 - Each callback receives a fresh copy of the initial Frame with the working
   positions used for force evaluation. Write finite `meta["energy"]` and `atoms`
   columns `fx`, `fy`, `fz` in Frame units, optionally a six-component
-  `meta["stress"]`. Preserve positions, atom identities, row order and
+  extensive virial `meta["stress"]` in xx, yy, zz, xy, xz, yz order.
+  Preserve positions, atom identities, row order and
   units. Write forces on every site, including anchors and endpoints.
 
-When a neighbor list rebuilds, all terms see positions wrapped into
+By default, when a neighbor list rebuilds, callbacks see positions wrapped into
 the periodic cell. A callable can therefore see coordinates that differ
 from the continuous positions in `band.images` by a lattice vector.
 Any `ix`, `iy`, `iz` flags in the callback Frame retain their initial
 values and cannot track this wrapping.
 
+Use `band.set_evaluator(function, continuous=True)` for a shared Python
+callable that needs the continuous coordinates in `band.images`. This
+callable runs after the per-image terms. The band sums energies, forces
+and virials before projection. Callback return values are ignored.
+
 See [callable and pair examples](../user-guide/methods.md#using-a-callable-or-a-pair-potential).
 The energy is the sum of physical terms without spring work. A callable
-adds to the total. Native terms also retain their energy breakdown.
+adds only to the total. Native terms retain their energy breakdown in
+`energy_pair`, `energy_bond` and the other energy components.
 A failed run leaves the previous successful snapshots available.
 
 The spring constant has units of energy per squared length. Band L-BFGS
@@ -691,7 +871,8 @@ must match row by row or be absent from both Frames. A Python function gets a
 fresh copy of the start Frame with the current coordinates and with energy
 and forces reset to NaN. The start Frame also supplies the template for
 exported images.
-Read `converged` for the force criterion and `n_images` for the fixed count.
+Read `converged` for the force criterion. The fixed count `n_images` is
+available even inside an evaluator callback.
 After a successful run, `image(i)` copies a final Frame with physical forces,
 `energy(i)` reads its energy and `max_energy()` returns the largest energy
 including both endpoints. Indices start at zero.
@@ -711,3 +892,26 @@ See the [fixed substrate example](../user-guide/methods.md#locking-a-substrate) 
 [string example](../user-guide/methods.md#following-a-fixed-image-string).
 
 ::: ATV::cpu::path::StringMethod
+
+## Growing string
+
+`atv.path.GrowingString(spacing, step=0.01, max_iter=200, f_tol=0.05)`
+uses the same endpoint, evaluator, neighbor and fixed-row conventions as
+`StringMethod`. Supply a finite positive `spacing` in run length units.
+Read the four constructor arguments through the read-only properties
+`spacing`, `step`, `max_iter` and `f_tol`.
+The [growing string example](../user-guide/methods.md#growing-a-string-from-both-ends)
+shows how to choose the growth distance and read a barrier.
+
+`run(start_frame, end_frame)` returns the number of paired growth and
+joined sweeps. Read `joined` before treating the images as a continuous
+path and `converged` for the final force test. `n_images` counts both
+endpoints and all inserted images, even on a partial path. It is zero
+before a run or after a failed run. Reading it during a run raises
+`RuntimeError`. Use zero-based `image(i)`, `energy(i)`
+and `max_energy()` for physical results. After joining, `projected_force(i)`
+returns the **final** normal force in atom-major xyz order for each
+interior index. Fixed rows have zero projection and retain their physical
+reactions in `image(i)`.
+
+::: ATV::cpu::path::GrowingString

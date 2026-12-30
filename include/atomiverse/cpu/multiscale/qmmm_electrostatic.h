@@ -36,6 +36,9 @@ namespace ATV::cpu
 class QmmmElectrostatic : public Potential, public NeighborConsumer
 {
   public:
+    /// @brief An accepted force probe can stand only if the engine also allows it.
+    /// @return False if an ordinary launch would reset the electronic history.
+    [[nodiscard]] bool trial_invariant() const override;
     bool requires_full_frame() const override { return true; }
     const NeighborConsumer* as_neighbor_consumer() const override { return this; }
     AccReal neighbor_cutoff() const override { return std::max(vdw_.cutoff(), sub_.embed_cutoff()); }

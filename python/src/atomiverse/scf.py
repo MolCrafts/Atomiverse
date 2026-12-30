@@ -8,12 +8,21 @@ until the total energy and the residual stop changing. The orbitals are
 expanded in a fixed set of Gaussian functions, the *basis set*.
 
 The surface is the **concrete method** — ``RHF``, ``UHF``, ``ROHF``, ``GHF``,
-``RKS``, ``UKS``; CUDA builds additionally carry ``CudaRHF``, ``CudaRKS`` and ``CudaUHF``.
+``RKS``, ``UKS``, ``GKS``; CUDA builds additionally carry ``CudaRHF``, ``CudaRKS`` and ``CudaUHF``.
 There is no ``SCF`` facade, no ``SCFConfig`` bag and no factory: every
 identity parameter is a constructor argument — the identity
 (``basis``, ``charge``, ``n_alpha`` / ``n_beta``,
 ``xc``) is read-only afterwards, and the only I/O currency is a
 ``molpy.Frame``.
+
+``DHF("6-31G", nuclear_exponents={17: 4e8}, residual=1e-8)`` uses a Gaussian
+chlorine nucleus and point charges for other species. Exponents are in Bohr⁻².
+The optional residual bounds the occupied–virtual Fock norm in Hartree.
+``nuclear_attraction(frame)`` returns independent complex V and raw W arrays.
+
+Periodic ``KRHF`` and ``KUHF`` take a full ``MonkhorstPack`` mesh through
+``set_k_points``. Use ``time_reversal=False`` and an orthorhombic Frame.
+``calc_forces(frame)`` gives fixed-cell forces in eV/Å for integer filling.
 
 For isolated HF-3c energies, ``HF3c().calc_energy(frame)`` returns the
 HF/MINIX, D3(BJ), geometric counterpoise and short-range basis contributions
@@ -23,6 +32,12 @@ After a converged molecular ``RHF`` or ``UHF`` call to ``calc_energy(frame)`` or
 ``calc_forces(frame)``, ``charges, spins = method.mulliken()`` returns independent
 float64 arrays in Frame order. Charges are in e and spins count alpha
 minus beta electrons. An unavailable result raises ``RuntimeError``.
+
+For neutral isolated H/C/O molecules, use a Fine-grid PBE/STO-3G RKS
+reference with ``ts = atv.scf.TkatchenkoScheffler(ks, 0.94, 20.)``.
+``ts.calc_energy(frame).energy_ha`` includes the post-SCF correction.
+``ks.energy()`` retains the bare total. Read ``ts.correction_ha``,
+``ts.volume_ratios`` and ``ts.c6`` (Hartree Bohr⁶) after convergence.
 
 By default CPU HF uses automatic exact J/K with eightfold integral caching
 within ``max_memory_mb`` (4000 MB by default). OpenMP uses the runtime thread
@@ -50,9 +65,13 @@ leaves the Frame and previous result unchanged. Projection preserves
 neutral atomic occupations even for ions, without rescaling the trace.
 
 For RHF, UHF, ROHF, GHF, RKS and UKS, call ``method.set_ecp("def2-ECP")``
-before ``calc_energy(frame)`` to replace the tabulated cores. Atoms without an
-entry keep all electrons. The default empty string uses the orbital
-basis default (automatic def2-ECP for MINIX, def2-mSVP and both def2-TZVPPD variants).
+before ``calc_energy(frame)`` to replace the tabulated cores. The empty string
+restores the basis default. MINIX, def2-mSVP and both def2-TZVPPD variants select def2-ECP.
+Spherical ``def2-mTZVP`` selects ``def2-ECP+Stuttgart-RSC``. H–Kr retain all
+electrons, Rb–La and Hf–Rn use def2-ECP, Ce–Yb and Th–Lr use Stuttgart
+RSC 1997 cores of 28 and 60 electrons. Lu and Fr–Ac are unavailable.
+A real heavy center requires its core even with an explicit override.
+``RKS("def2-mTZVP", "PBE")`` uses the orbitals alone from B97-3c.
 ``method.electron_count`` is zero before the first solve and reports
 the last determinant's electron count, including the effect of charge.
 
@@ -101,38 +120,72 @@ Constructors
     gives the total, both in Hartree. The Frame stores the total in run units.
     Check ``converged()`` before reading either energy. Both raise
     ``RuntimeError`` unless the latest run completed and converged.
+    ``set_convergence(tol, residual=None)`` sets the energy threshold in
+    Hartree and the orbital-gradient threshold (default square root of tol).
+    For a vertical energy, call ``target.set_nonequilibrium(reference, eps_optical)``
+    with a distinct converged equilibrium CPCM and ``1 <= eps_optical <= eps``.
+    Read-only ``eps_optical`` is ``None`` at equilibrium.
+    The target retains the slow charges and their preparation work while
+    the optical response relaxes in ``target.calc_energy(frame)``. Match the
+    ordered geometry, static dielectric and radii scale. Charge and basis
+    may differ. Vertical calculations reject forces and scale changes.
 
 ``UHFCPCM(basis, n_alpha, n_beta, eps=78.4, charge=0, tol=1e-11, max_iter=200)``
     Molecular unrestricted Hartree-Fock energies in the same cavity as
     ``CPCM``. Both spins see the reaction field of the total density.
     The nonnegative spin counts must sum to the molecular electron count.
     Use ``calc_energy(frame)`` and read ``energy()`` and ``e_solvent()``
-    in Hartree after convergence. Forces are unavailable. Both C-PCM
+    in Hartree after convergence. Forces are unavailable. All C-PCM
     methods accept ``set_convergence(tol, residual=None)``, ``set_damping(fraction)``
     and ``set_diis(history, start=1)``. Changing a setting clears the result.
-    Both expose the constructor arguments and ``radii_scale``, ``residual_tol``,
+    All expose the constructor arguments and ``radii_scale``, ``residual_tol``,
     ``damping``, ``diis_history`` and ``diis_start`` as read-only properties.
     Omitting ``residual`` restores ``residual_tol = sqrt(tol)``.
+
+``RKSCPCM(basis, xc, eps=78.4, charge=0, tol=1e-11, max_iter=200)``
+``UKSCPCM(basis, n_alpha, n_beta, xc, eps=78.4, charge=0, tol=1e-11, max_iter=200)``
+    Restricted and unrestricted Kohn-Sham energies with the same cavity,
+    settings and result accessors as ``CPCM``. Use an even electron count
+    for ``RKSCPCM``. For ``UKSCPCM`` the spin counts must sum to the
+    molecular electron count. Both spin channels see the field of the total density.
+    Select a molecular functional such as ``"PBE"``. The read-only
+    ``xc`` and ``grid`` report the functional and XC grid. Use
+    ``set_grid(level)`` with ``"Fine"`` (default), ``"SG0"`` or ``"SG1"``.
+    For an unpruned grid, call ``set_grid(n_radial, n_angular)``. After a
+    grid change, repeat ``calc_energy(frame)`` before reading ``energy()``
+    and ``e_solvent()`` in Hartree.
+    Neither Kohn-Sham solvent method provides forces.
 
 ``RHF(basis, charge=0, tol=1e-9, max_iter=100, x2c=False)``
     Closed-shell Hartree-Fock. Set ``x2c=True`` for the contracted spin-free
     X2C-1e core in energies and analytic forces. The read-only ``x2c``
     property reports the choice. ECP centers and Hessians are incompatible
     with X2C. Property operators remain untransformed.
-    For energies set ``rhf.ri`` to ``"J"`` to fit
+    For isolated exact all-electron RHF, use
+    ``rhf.set_symmetry("C2v", {"A1": 8, "B1": 0})`` to fix even electron
+    counts. Omit the mapping for free filling. Read ``irrep_populations``,
+    ``orbital_irreps`` and ``irrep_projector(name, occupied_only=False)``
+    after convergence. Use ``clear_symmetry()`` to disable the constraint.
+    For energies use ``rhf.set_density_fitting("J")`` to fit
     Coulomb only, ``"JK"`` to fit Coulomb and exchange, or ``"none"`` (default)
     for exact integrals. The supported ``rhf.aux_basis`` is
     ``"def2-universal-jkfit"``. With Cartesian g shells, force calculations
     use the tighter of the configured orbital tolerance and 1e-11.
 
-``UHF(basis, n_alpha, n_beta, charge=0, tol=1e-8, max_iter=100)``
+``UHF(basis, n_alpha, n_beta, charge=0, tol=1e-8, max_iter=100, x2c=False)``
     Open-shell Hartree-Fock with ``n_alpha`` spin-up and ``n_beta``
     spin-down electrons. For spin multiplicity M = 2S + 1 (S the total spin —
     1 singlet, 2 doublet, 3 triplet) and electron count
     N_e = sum(Z - N_core) - charge: n_alpha = (N_e + M - 1)/2 and
     n_beta = (N_e - M + 1)/2. ``n_alpha + n_beta`` must equal the frame's
     N_e; a mismatch raises ``ValueError`` at ``calc_energy`` / ``calc_forces``, once the
-    frame fixes N_e.
+    frame fixes N_e. Use ``uhf.set_density_fitting("JK")`` for fitted
+    Coulomb and spin exchange or ``"J"`` to keep exact exchange.
+    Read the selection from ``density_fitting`` and ``aux_basis``.
+    With ``x2c=True``, both spins share the contracted spin-free X2C-1e
+    core for energies and analytic forces. Read the choice from ``uhf.x2c``.
+    Use all-electron basis sets without ECP centers. Two-electron integrals
+    and property operators are unchanged. X2C Hessians are unavailable.
     ``polarizability(frame)`` runs the zero-field SCF and returns an owned
     3 by 3 array in atomic units, indexed by dipole and field axes.
     Use stable, integer-occupation all-electron UHF in vacuum with exact
@@ -165,15 +218,36 @@ Constructors
     and ``energy()`` gives the same solve's total in Hartree. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
-``RHFHessian(rhf).run(frame, *, return_dipole_derivatives=False)``
-    Run a fresh closed-shell SCF and solve nuclear CPHF. The owned float64
+``ComplexGHF(basis, charge=0, tol=1e-10, max_iter=80, x2c=True, residual=None)``
+    Direct complex spinor energy with a contracted all-electron X2C-1e
+    core or a nonrelativistic core with ``x2c=False``. The X2C integral
+    accepts shells through g (l=4). Total energies with g shells have
+    not been validated. Two successive energy changes and the current
+    occupied–virtual Fock norm must meet
+    ``tol`` and ``residual`` (default sqrt(tol)) in Hartree. Read the total
+    from ``calc_energy(frame).energy_ha`` or the ``energy`` property. The Frame
+    holds the energy in its own units. No nuclear forces.
+
+``GKS(basis, charge=0, tol=1e-11, max_iter=200, *, xc="LSDA")``
+    Molecular noncollinear DFT with one electron per spinor. The only
+    supported functional is LSDA (Slater exchange and VWN5 correlation). Supply
+    ``set_initial_density(P)`` in alpha then beta AO order for a complex
+    guess. ``calc_fixed_energy(frame)`` evaluates that guess in Hartree.
+    ``calc_energy(frame)`` solves self-consistently. Both expose ``density``,
+    ``vxc``, ``veff`` and ``exc_ha``. Potentials are in Hartree. There are
+    no analytic nuclear forces.
+
+``RHFHessian(rhf).run(frame, *, return_dipole_derivatives=False)`` and ``UHFHessian(uhf).run(frame)``
+    Run a fresh RHF or UHF calculation and solve nuclear CPHF. The owned float64
     Cartesian matrix has shape (3N, 3N) in eV/Å² with atom-major xyz order.
-    Request dipole derivatives to receive ``(H, D)`` from that solve.
+    For RHF, request dipole derivatives to receive ``(H, D)`` from that solve.
     The independent float64 array ``D[3*A+j, a]`` gives the derivative
     of dipole component a with respect to atom A's coordinate j in e.
     Only the reference energy is written to the Frame, in its energy units.
-    Requires convergence, virtual orbitals and a Cartesian all-electron
-    basis without RI or X2C. No frequency analysis is performed.
+    Requires convergence, occupied and virtual orbitals and an all-electron
+    basis (Cartesian or real spherical) without RI or X2C. UHF needs at least
+    one occupied and one virtual orbital in each spin channel (alpha and beta).
+    The matrix is unweighted.
 
 ``Hessian(ks).run(frame)``
     Keep an RKS or UKS reference and return its symmetric Cartesian energy
@@ -198,10 +272,27 @@ Constructors
     force units. No Frame fields change. With analytic=False the central
     difference step h uses Frame length units.
 
+``AdiabaticPropagation(evaluator, initial_amplitudes).run(frames, times_fs)``
+    Return an owned complex array with one row per sample, starting in the first
+    Frame's gauge. Supply ordered atoms with velocities and a normalized vector.
+    Use ``TDA(rhf)`` for isolated singlet excitations or a callable returning
+    energies in eV, a skew velocity coupling in inverse fs and real orthonormal
+    state columns in a fixed basis. Each root must have a unique absolute overlap
+    above 0.8. The path is prescribed and no surface hops occur. The read-only
+    properties ``evaluator`` and ``initial_amplitudes`` return the supplied evaluator
+    and an independent copy of the starting vector, respectively.
+
 ``TDHF(rhf).solve(n_states, channel=ExcitationChannel.singlet)``
     Full response including de-excitations on the retained RHF reference.
     Request 1 through the number of occupied–virtual pairs. The result uses
     the same units as CIS. An unstable channel raises ``RuntimeError``.
+
+``ExcitedStatesResult.x`` and ``ExcitedStatesResult.y``
+    For spin-conserving TDA, TDHF and TDDFT, unpack ``xa, xb = roots.x``
+    and ``ya, yb = roots.y``. Each read copies the dimensionless forward
+    or backward blocks in (root, occupied, virtual) order. The squared
+    X norm minus the squared Y norm sums to one across spins per root.
+    TDA has zero Y. Both properties are None if amplitudes are absent.
 
 ``SfTDA(uhf).solve(n_states)`` / ``SfTDHF(uhf).solve(n_states)``
     After ``uhf.calc_energy(frame)``, flip from majority to minority spin
@@ -215,6 +306,11 @@ Constructors
     Read the latest converged RHF determinant. The returned ``StabilityResult``
     gives the lowest singlet and triplet roots in Hartree, stability flags
     and an owned alpha orbital seed in ``rotated_C``.
+
+``Stability(rohf).run()`` / ``ROHFStability(rohf).run()``
+    Read the latest converged ROHF determinant with exact Coulomb and
+    exchange and no continuum solvent. The minimum over real shared spatial
+    rotations is unstable below -1e-5 Ha. The orbitals remain unchanged.
 
 ``Stability(uhf).run()`` / ``UHFStability(uhf).run()``
     Read the latest converged real UHF determinant with integer occupations,
@@ -234,18 +330,38 @@ Constructors
     ``set_spin_scaling(os_scale, ss_scale)`` weights the raw channels as
     ``e_corr = os_scale * e_corr_os + ss_scale * e_corr_ss + e_corr_singles``.
     Use (1.2, 1/3) for SCS or (1.3, 0) for SOS.
-    On CPU both fitted RHF modes reuse the same auxiliary basis for RI-MP2
+    Fitted RHF and UHF reuse their J or JK fit for MP2 energies only
     and set ``result.ri`` to true. The fit is rebuilt for each new geometry.
     The total, correlation, opposite-spin and same-spin energies in
-    ``MP2Result`` and the reference energy from ``rhf.energy()`` are in Hartree.
+    ``MP2Result`` and the reference energy from ``mf.energy()`` are in Hartree.
     ``frame.meta["energy"]`` holds the correlated total in the Frame's declared
     units (eV for ``electronic``, kcal/mol for ``real``). ``set_frozen(n)`` excludes the
     ``n`` lowest occupied orbitals from the correlation sum.
 
+``MP2(mf).calc_density(frame, order=1)``
+    Return an ``MP2DensityResult`` for molecular, all-electron canonical RHF
+    or UHF without fitting or scaling. Its ``energy`` is an ``MP2Result`` in Hartree.
+    The dimensionless AO ``rdm1`` is a spin sum or an (alpha, beta) tuple.
+    Order 2 also returns ``rdm2`` in (pq|rs) order, spin-summed or (aa, ab, bb),
+    using 8 n_AO^4 bytes per block. Order 1 leaves it as None. This unrelaxed
+    energy density lacks the full fixed-particle-number pair contraction.
+
 ``MP2Hessian(mp2).run(frame)``
-    Differentiate canonical all-electron RHF-MP2 forces at ±0.0001 Bohr
+    Differentiate canonical all-electron RHF-MP2 or UHF-MP2 forces at ±0.0001 Bohr
     in a Cartesian basis. Return an unweighted (3N, 3N) matrix in eV/Å²
     and write the original geometry's total energy in Frame units.
+    UHF uses fixed spin populations and seeds each displaced solve from
+    both original densities. Each spin channel needs at least one virtual
+    orbital for the Hessian, even when the UMP2 energy is available.
+    Use unscaled molecular MP2 without fitting.
+
+``DMET(rhf)`` and ``HubbardDMET(t, u)``
+    Call ``calc_energy(frame)`` for one-shot interacting-bath embedding with
+    one ``atoms.group_mask`` bit per atom (bits 0 through 30, up to 31 fragments).
+    Use isolated all-electron RHF with direct Coulomb and no density fitting
+    or a gapped half-filled bond graph with hopping and interaction in Hartree.
+    ``DMETResult`` gives the total and electronic shares in Hartree.
+    The Frame receives the total in its own units.
 
 ``SelectedCI(rhf)``
     Run fresh molecular RHF and one adaptive variational ground state.
@@ -262,12 +378,39 @@ Constructors
     After ``rhf.calc_energy(frame)``, use ``adc2(n_states=1)`` or ``adc2x(n_states=1)``
     for neutral singlet excitations (``ADC2Result``). Request at most the
     occupied count times the virtual count. For ionizations use
-    ``ip_adc2(n_states=1)`` or ``cvs_ip_adc2(n_core, n_states=1)``
+    ``ip_adc2(n_states=1)``, ``cvs_ip_adc2(n_core, n_states=1)`` or
+    ``cvs_ip_adc2x(n_core, n_states=1)`` for first-order doubles interactions
+    in the core-ionized space. Both CVS methods keep configurations with
+    a hole among the c = n_core lowest occupied orbitals. For o occupied
+    and v virtual orbitals, select 1 to o cores and up to c + v*c*(2*o-c)
+    roots including satellites
     (``IPADC2Result``). Both result types expose ascending ``energy_ev`` and
     all-electron ``e_corr_mp2_ha``. ADC retains the reference and leaves the
     Frame energy unchanged.
     Use ``ea_adc2(n_states=1)`` for signed attachment energies and paired
     spin-summed pole strengths in ``EAADC2Result.spec_factor``.
+
+``UADC(uhf).cvs_ip_adc2(n_core, n_states=1)``
+    ``UADC`` and ``UADC3`` name the same solver. Both accept ``mf=`` or ``uhf=``.
+    Use the latest converged canonical UHF with direct Coulomb and no fitting.
+    Select the lowest ``n_core`` occupied orbitals per spin or pass ``None`` for
+    all occupied orbitals, including unpaired ones. The ``IPADC2Result`` gives
+    ascending ``energy_ev`` across both spins, including satellites, and
+    all-electron ``e_corr_mp2_ha``. The Frame retains its UHF energy.
+
+``UADC(uhf).ip_adc3(n_states=1)``
+    Compute signed ionization energies after ``uhf.calc_energy(frame)`` with
+    all-electron direct UHF and integer Aufbau occupations. The result
+    ``UIPADC3Result`` owns ascending ``energy_ev``, ``removed_spin`` (alpha
+    or beta) and ``residual_norm_ha``. Repeat the UHF calculation after
+    changing settings. The ionization calculation leaves the Frame unchanged.
+
+``CCSD(rhf).eom_ee_ccsd(frame, n_states=1)``
+    Run all-electron molecular RHF with exact integrals and solve CCSD.
+    The lowest real singlet excitations are in ``EOMEECCSDResult.energy_ev``.
+    Normalized right residuals and ground-state energies are in Hartree.
+    Success writes the neutral CCSD total in Frame units. An invalid count,
+    unsupported reference or failure to converge raises an exception.
 
 ``CC2(rhf)``
     Each ``calc_energy(frame)`` repeats closed-shell RHF and returns a ``CC2Result``
@@ -283,6 +426,14 @@ Constructors
     total correlation energy and its second- and third-order contributions
     in Hartree. The correlated total is written to ``frame.meta["energy"]``
     in eV. ``set_frozen(n)`` excludes the lowest occupied orbitals as in ``MP2``.
+
+``MP4(rhf)``
+    Run fresh closed-shell RHF and canonical MP4(SDTQ) with ``calc_energy(frame)``.
+    Use full integrals. ``set_frozen(n)`` excludes the lowest n occupied spatial
+    orbitals after RHF (default 0). The read-only ``MP4Result`` reports total,
+    correlation, order increments and S, D, T, Q channels in Hartree. Q includes
+    normalization. The Frame receives the correlated total in its own units.
+    ``rhf.energy()`` retains the reference energy. No gradients are computed.
 
 ``CASSCF(rhf, ncas, nelecas[, weights])``
     Optimize common spatial orbitals and active-space CI coefficients.
@@ -327,10 +478,29 @@ Constructors
     and ``qp_energy_ha`` (alpha and beta rows in reference orbital order).
     Dense spectral G0W0 uses def2-universal-jkfit and eta = 0.005 Hartree.
 
+``GF2(rhf)``
+    After a converged ``rhf.calc_energy(frame)``, call ``GF2(rhf).solve()`` for
+    a one-shot ``GF2Result`` without changing the Frame. All Dyson poles,
+    MO energies, ``e_corr`` and ``e_tot`` are in Hartree. IP (minus HOMO),
+    addition energy (plus LUMO) and gap are in eV. The signed
+    ``electron_count_error`` is the target minus the removal weight in electrons.
+    A failed Dyson eigensolve raises ``RuntimeError``. The spectrum remains
+    available when the absolute count error reaches or exceeds 1e-6 electrons,
+    in which case ``converged`` is false.
+
 ``NEVPT2(rhf).calc_energy(frame, ncas, nelecas)``
     Strongly contracted NEVPT2 on closed-shell CASSCF. Supply spatial
-    orbitals and an even electron count. Returned energies are in Hartree,
+    orbitals and an even electron count. The orbital gradient tolerance
+    is ``max(rhf.tol, 1e-10)`` Hartree. Returned energies are in Hartree,
     with e_corr relative to e_casscf. Frame retains the RHF energy.
+
+``QDNEVPT2(rhf, ncas, nelecas, weights).calc_energy(frame)``
+    Hermitian strongly contracted QD-NEVPT2 with common closed-shell
+    CASSCF orbitals. Nonnegative weights summing to one optimize the
+    orbitals. Read-only ``ncas``, ``nelecas`` and ``weights`` preserve the input,
+    including zeros for roots omitted from the model. Read selected
+    ``root_energies``, ``effective_hamiltonian`` and sorted ``energies``
+    in Hartree. The Frame retains the RHF total.
 
 ``FCI(rhf)`` / ``CudaFCI(rhf)``
     ``FCI`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
@@ -351,12 +521,15 @@ Constructors
     doubly occupied core and places an even number of electrons in the
     next ncas orbitals. Each call leaves the RHF energy on the Frame.
     Choose one through the determinant count, subject to the same dense
-    limits as full CI.
+    limits as full CI. With ``rhf.set_density_fitting("J")`` or
+    ``rhf.set_density_fitting("JK")``, CASCI uses the same auxiliary
+    factors for both Coulomb and exchange, including in the frozen core.
+    Mode ``"J"`` retains exact exchange during RHF. Use ``"none"`` for exact CASCI.
 
-``CudaRHF`` / ``CudaUHF`` take the same constructor arguments as ``RHF`` /
-``UHF``. They forward the existing public CUDA methods; unsupported basis,
-element or force envelopes raise without a CPU fallback. ``calc_energy`` computes
-energy only, ``forces`` explicitly computes analytic forces, and both complete
+``CudaRHF(basis, charge=0, tol=1e-9, max_iter=100)`` and
+``CudaUHF(basis, n_alpha, n_beta, charge=0, tol=1e-8, max_iter=100)``
+raise for unsupported bases, elements or forces without a CPU fallback.
+``calc_energy`` computes energy only, ``calc_forces`` computes analytic forces, and both complete
 ``cudaDeviceSynchronize`` before returning. CUDA nonconvergence raises and
 does not publish the failed candidate to the supplied Frame.
 
@@ -372,7 +545,7 @@ Cartesian ``STO-3G`` covers H through Ar (Z = 1–18). See the
 `HCl example <https://molcrafts.github.io/Atomiverse/tutorial/ch04-basis-sets/#hcl-in-sto-3g>`_.
 
 ``basis`` is one of ``MINIX``, ``STO-3G``, ``6-31G``, ``6-31G*``, ``6-31+G*``,
-``def2-SVP``, ``def2-mSVP``, ``def2-TZVP``, ``def2-TZVPPD`` (spherical), ``def2-TZVPPD-Cartesian``,
+``def2-SVP``, ``def2-mSVP``, ``def2-mTZVP``, ``def2-TZVP``, ``def2-TZVPPD`` (spherical), ``def2-TZVPPD-Cartesian``,
 ``aug-cc-pVDZ``, ``cc-pVDZ``. Spherical ``def2-mSVP`` covers H–Kr with all electrons
 and Rb–La and Hf–Rn with def2-ECP. It selects only the orbital basis and
 its core treatment. The functional and dispersion are separate choices.
@@ -383,6 +556,17 @@ its core treatment. The functional and dispersion are separate choices.
 also accept ``PW86PBE``, ``WB97X`` and ``WB97M`` (without dispersion corrections; ``set_vv10(True)`` adds the VV10 term of the complete functional). An unsupported name raises
 ``ValueError`` listing the supported ones — there is no fallback basis or
 functional.
+
+On molecular ``RKS`` and ``UKS``, ``set_exact_exchange(fraction)`` changes
+the full-range HF exchange coefficient in energies and analytic forces.
+For example, ``ks = atv.scf.RKS("STO-3G", "PBE0")`` followed by
+``ks.set_exact_exchange(0.40)`` gives 0.40 HF exchange + 0.75 PBE exchange
++ full PBE correlation. Zero removes full-range HF exchange. Semilocal
+weights and any additional long-range term stay fixed. The dimensionless
+fraction must be finite and nonnegative. ``ks.set_exact_exchange(None)``
+restores the functional default and clears the read-only override
+``ks.exact_exchange``. VV10 rejects any override at solve time and custom
+XC providers reject positive overrides.
 
 For the original 2008 range-separated hybrid use
 ``atv.scf.RKS("def2-SVP", xc="WB97X")`` or pass ``xc="WB97X"`` to UKS.
@@ -448,10 +632,16 @@ if hasattr(_cpp, "QmmmMechanical"):
     QmmmMechanical = _cpp.QmmmMechanical
     __all__.append("QmmmMechanical")
 
+if hasattr(_cpp, "QmmmPolarizable"):
+    QmmmPolarizable = _cpp.QmmmPolarizable
+    __all__.append("QmmmPolarizable")
+
 
 class Stability(_cpp.Stability):
-    """Analyze the latest converged RHF or UHF determinant without rerunning SCF.
+    """Analyze the latest converged RHF, ROHF or UHF determinant without rerunning SCF.
 
+    For ROHF, run() returns ROHFStabilityResult with the internal minimum
+    in Hartree and its stability flag.
     For UHF, run() returns UHFStabilityResult with the real, complex and
     spin-mixing minima in Hartree and their stability flags.
     """
@@ -459,6 +649,8 @@ class Stability(_cpp.Stability):
     def __new__(cls, rhf):
         if isinstance(rhf, _cpp.UHF):
             return _cpp.UHFStability(rhf)
+        if isinstance(rhf, _cpp.ROHF):
+            return _cpp.ROHFStability(rhf)
         return super().__new__(cls)
 
 
