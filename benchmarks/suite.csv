@@ -31,9 +31,9 @@ component.kspace.ewald,force-fields/direct-ewald-pme-spme,LAMMPS,
 component.kspace.fmm,force-fields/periodic-fmm-as-md-kspace,LAMMPS,
 component.kspace.pme,force-fields/direct-ewald-pme-spme,LAMMPS,
 component.kspace.pppm,force-fields/pppm-hockney-eastwood-ik,LAMMPS,
+component.martini3-python,force-fields/martini-ibi,OpenMM,--size 32 --threads 1 --warmup 1 --repeats 5
 component.optimizer.cg-fletcher-reeves,optimization/fletcher-reeves-cg,OpenMM,
 component.optimizer.steepest-descent,optimization/steepest-descent,OpenMM,
-component.martini3-python,force-fields/martini-ibi,OpenMM,--size 32 --threads 1 --warmup 1 --repeats 5
 component.pair.coul-dsf,force-fields/damped-shifted-force-coulomb,LAMMPS,
 component.pair.e3b,force-fields/e3b-explicit-three-body-water-correction,LAMMPS,--threads 1 --steps 10 --repeats 5
 component.pair.lj-class2-soft,force-fields/soft-core-class-ii-lj-9-6,LAMMPS,--size 36 --steps 50 --threads 1

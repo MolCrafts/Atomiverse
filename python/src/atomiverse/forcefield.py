@@ -105,8 +105,8 @@ class Compiled(NamedTuple):
 
 
 def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
-    forcefield: Any,
-    frame: Any,
+    forcefield: Any = None,
+    frame: Any = None,
     units: str | None = None,
     *,
     reference: Any = None,
@@ -114,8 +114,15 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
     kspace_order: int | None = None,
     kspace_alpha: float | None = None,
     kspace_mesh: tuple[int, int, int] | None = None,
+    pairs: dict | None = None,
+    **martini3: Any,
 ) -> Compiled:
-    """Translate ``forcefield`` against the typed ``frame``, style by style.
+    """Compile a molpy force field or explicit Martini 3 bead tables.
+
+    Use ``compile(forcefield, frame, ...)`` for molpy styles. For Martini 3
+    use ``compile(frame, pairs=..., bonds=..., angles=...)`` with no force
+    field or kspace settings. See :func:`compile_martini3` for the table
+    formats, Frame requirements and dielectric and cutoff options.
 
     Parameters
     ----------
@@ -128,7 +135,12 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         ``Atomistic.to_frame()`` writes a typed molecule. It is not modified.
     units : str, optional
         Unit style of the run the evaluators are for; default
-        :func:`atomiverse.units.units_style`. Parameters are converted from the force field's declared units.
+        :func:`atomiverse.units.units_style` for molpy styles or ``"real"`` for Martini 3.
+    pairs : dict, optional
+        Explicit Martini 3 pair table keyed by unordered bead pairs.
+    **martini3
+        Optional ``bonds``, ``angles``, ``cutoff_nm``, ``dielectric_in`` and
+        ``dielectric_out`` for the explicit pair table.
 
     kspace_accuracy, kspace_order
         Required relative force accuracy and interpolation order for the class2
@@ -150,6 +162,21 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         is present.
     """
     import molpy
+
+    if pairs is not None:
+        if forcefield is not None and frame is not None:
+            raise ForceFieldError("supply a Martini 3 Frame and pairs without a force field")
+        beads = frame if frame is not None else forcefield
+        if not isinstance(beads, molpy.Frame):
+            raise TypeError("compile(frame, pairs=...) requires a molpy.Frame")
+        if any(x is not None for x in (kspace_accuracy, kspace_order, kspace_alpha, kspace_mesh)):
+            raise ForceFieldError("kspace settings require a reciprocal pair style")
+        return compile_martini3(
+            beads, pairs=pairs, units="real" if units is None else units, reference=reference, **martini3
+        )
+    if martini3 or forcefield is None or frame is None:
+        raise TypeError("use compile(forcefield, frame) or compile(frame, pairs=...)")
+
     from molpy.ff import style_registry
 
     run_units = _resolve_units(units)
@@ -200,9 +227,9 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         indices = np.asarray(atoms["type_id"])
         if np.any(indices > np.iinfo(np.int32).max):
             raise ForceFieldError("atoms.type_id exceeds the engine integer range")
-        pairs = set(zip(labels, map(int, indices), strict=True))
-        atom_types = dict(pairs)
-        if len(pairs) != len(atom_types) or len(pairs) != len(set(atom_types.values())):
+        identities = set(zip(labels, map(int, indices), strict=True))
+        atom_types = dict(identities)
+        if len(identities) != len(atom_types) or len(identities) != len(set(atom_types.values())):
             raise ForceFieldError("each atoms.type label must correspond to exactly one type_id and vice versa")
     else:
         atom_types = {name: i for i, name in enumerate(sorted(set(labels)))}

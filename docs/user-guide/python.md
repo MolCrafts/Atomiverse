@@ -1670,7 +1670,12 @@ the typed frame.
 
 ## Martini 3 beads
 
-`atv.forcefield.compile_martini3` translates explicit bead parameters into a
+Use `atv.forcefield.compile(frame, pairs=..., bonds=..., angles=...)` for
+Martini 3. The `pairs` table selects `compile_martini3` and accepts the same
+keyword options. Omit the molpy force field and all `kspace_*` settings.
+Supply `bonds` and `angles` only for topology present in the Frame.
+
+The compiler translates explicit bead parameters into a
 shifted 12–6 and reaction-field pair evaluator, harmonic stretches and
 squared-cosine bends. Supply a fully periodic box wider than twice the cutoff
 in each direction, positions, masses, fixed charges (including zeros), and
@@ -1699,7 +1704,7 @@ atoms["y"] = np.zeros(2)
 atoms["z"] = np.zeros(2)
 frame["atoms"] = atoms
 
-model = atv.forcefield.compile_martini3(frame, pairs={("W", "W"): (0.47, 4.65)})
+model = atv.forcefield.compile(frame, pairs={("W", "W"): (0.47, 4.65)})
 driver = atv.Evaluate(units=model.units)
 driver.set_neighbor(atv.neighbor.NeighborList(model.cutoff, 2.75))
 for term in model.evaluators:

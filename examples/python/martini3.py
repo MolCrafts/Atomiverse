@@ -102,7 +102,7 @@ def fragment():
 
 
 if __name__ == "__main__":
-    model = atv.forcefield.compile_martini3(fragment(), pairs=PAIRS, bonds=BONDS, angles=ANGLES)
+    model = atv.forcefield.compile(fragment(), pairs=PAIRS, bonds=BONDS, angles=ANGLES)
     driver = atv.Evaluate(units=model.units)
     driver.set_neighbor(atv.neighbor.NeighborList(model.cutoff, 2.75))
     for evaluator in model.evaluators:
