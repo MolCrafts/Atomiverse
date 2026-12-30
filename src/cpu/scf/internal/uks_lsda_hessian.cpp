@@ -230,9 +230,13 @@ void integrate_tile(const IntegralView& pack, const Block& block, std::span<cons
     }
     Matrix dw = Matrix::from_shape({n, d});
     if (becke)
+    {
         becke->response(points.data(), n, dw.data());
+    }
     else
+    {
         dw.fill(0.);
+    }
     std::vector<double> energy(n);
     std::vector<Derivative> deriv(m);
     for (int g = 0; g < block.ng; ++g)

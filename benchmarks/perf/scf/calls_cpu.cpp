@@ -416,7 +416,10 @@ ATV_CALL("ks-hessian", waters, 2, {
 });
 
 // atv_perf run --case scf.uks-lsda-hessian-cpu --size 2 --threads 1 (doublet OH + 2 waters, 8 atoms, 20 AOs).
-// Fix points and weights for comparison with the analytic reference.
+// AMD EPYC 9655, one busy thread each, best of five alternating warm runs, LSDA/STO-3G, Fine/level 3, MINAO.
+// Analytic SCF + Hessian with points and weights fixed: native 7.60180 s, Python 7.45610 s, PySCF 2.15.1
+// UKS LDA_X,LDA_C_VWN Newton SCF + Hessian.kernel (0.1 Ha response shift) 66.14462 s.
+// The reference lacks analytic point and weight response. Its three-water calculation exceeded 120 s.
 ATV_CALL("uks-lsda-hessian", hydrated_oh, 2, {
     const int up = 5 + 5 * ((frame.nlocal() - 2) / 3);
     UKS ks(BasisSet::STO3G, up, up - 1, XCType::LSDA);
