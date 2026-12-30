@@ -334,27 +334,39 @@ struct LJCutSimdKernel : LJCutKernel
         }
     }
 
+    enum class Coefficients
+    {
+        Uniform,
+        Weighted,
+        Gather,
+        Broadcast
+    };
+
     template <bool Virial, bool Forces>
     void walk_chunk(const md::PairRows& L, int ii_begin, int ii_end, md::ForceRows rows, md::PairAcc& acc) const
     {
         if (tab)
         {
             if (constant_lj)
-                walk_rows<Virial, Forces, true, false, true>(L, ii_begin, ii_end, rows, acc);
+            {
+                walk_rows<Virial, Forces, Coefficients::Broadcast>(L, ii_begin, ii_end, rows, acc);
+            }
             else
-                walk_rows<Virial, Forces, true>(L, ii_begin, ii_end, rows, acc);
+            {
+                walk_rows<Virial, Forces, Coefficients::Gather>(L, ii_begin, ii_end, rows, acc);
+            }
             return;
         }
         // Fractional weights are contiguous in the filtered rows. With uniform
         // coefficients they need one vector load, no type-table gather.
         if (scales)
         {
-            walk_rows<Virial, Forces, false, true>(L, ii_begin, ii_end, rows, acc);
+            walk_rows<Virial, Forces, Coefficients::Weighted>(L, ii_begin, ii_end, rows, acc);
             return;
         }
         if (!offsets)
         {
-            walk_rows<Virial, Forces, false>(L, ii_begin, ii_end, rows, acc);
+            walk_rows<Virial, Forces, Coefficients::Uniform>(L, ii_begin, ii_end, rows, acc);
             return;
         }
         // Keep PairLoop's chunk ownership. Within each chunk, run full
@@ -365,7 +377,7 @@ struct LJCutSimdKernel : LJCutKernel
         {
             auto full = inner ? md::PairRows::of(*inner) : L;
             full.ilist = full_rows;
-            walk_rows<Virial, Forces, false>(full, first, last, rows, acc);
+            walk_rows<Virial, Forces, Coefficients::Uniform>(full, first, last, rows, acc);
         }
         double* __restrict fx_rows = rows.fx;
         double* __restrict fy_rows = rows.fy;
@@ -444,10 +456,13 @@ struct LJCutSimdKernel : LJCutKernel
 
     // Dispatch once per chunk. A runtime guard inside the SIMD reduction
     // lost virial terms with GCC 14.3 at -O3 -march=native.
-    template <bool Virial, bool Forces, bool Gather, bool Weighted = false, bool Constant = false>
+    template <bool Virial, bool Forces, Coefficients Mode>
     // NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the pair rows
     void walk_rows(const md::PairRows& L, int ii_begin, int ii_end, md::ForceRows rows, md::PairAcc& acc) const
     {
+        constexpr bool Constant = Mode == Coefficients::Broadcast;
+        constexpr bool Gather = Mode == Coefficients::Gather || Constant;
+        constexpr bool Weighted = Mode == Coefficients::Weighted;
         // Restrict-qualified locals: the scatter must not alias the
         // coordinates for the loads to stay hoisted.
         const StorageReal* __restrict x = px;
