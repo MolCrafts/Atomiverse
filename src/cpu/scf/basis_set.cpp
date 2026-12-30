@@ -15,6 +15,7 @@
 #include "atomiverse/cpu/scf/basis_data/aug_ccpvdz.h"
 #include "atomiverse/cpu/scf/basis_data/ccpvdz.h"
 #include "atomiverse/cpu/scf/basis_data/def2_jkfit.h"
+#include "atomiverse/cpu/scf/basis_data/def2_msvp.h"
 #include "atomiverse/cpu/scf/basis_data/def2_svp.h"
 #include "atomiverse/cpu/scf/basis_data/def2_tzvp.h"
 #include "atomiverse/cpu/scf/basis_data/def2_tzvppd.h"
@@ -46,6 +47,8 @@ const char* basis_set_name(BasisSet basis)
         return "6-31+G*";
     case BasisSet::Def2SVP:
         return "def2-SVP";
+    case BasisSet::Def2MSVP:
+        return "def2-mSVP";
     case BasisSet::Def2TZVPPD:
         return "def2-TZVPPD";
     case BasisSet::Def2TZVPPDCartesian:
@@ -74,6 +77,7 @@ basis_data::AngularConvention angular_convention(BasisSet basis)
         return basis_data::AngularConvention::Cartesian;
     case BasisSet::MINIX:
     case BasisSet::Def2SVP:
+    case BasisSet::Def2MSVP:
     case BasisSet::Def2TZVP:
     case BasisSet::Def2TZVPPD:
     case BasisSet::AugCcPVDZ:
@@ -319,6 +323,8 @@ const std::vector<basis_data::AtomBasis>& basis_table(BasisSet basis)
         return basis_data::pople_631pgs();
     case BasisSet::Def2SVP:
         return basis_data::def2_svp();
+    case BasisSet::Def2MSVP:
+        return basis_data::def2_msvp();
     case BasisSet::Def2TZVPPD:
     case BasisSet::Def2TZVPPDCartesian:
         return basis_data::def2_tzvppd();

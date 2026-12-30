@@ -503,6 +503,18 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view, const SlaterDetermi
         return;
     }
     bfgs.emplace(pairs.size(), ncas, std::get<Nevpt2Reference>(source).energy_tol);
+    if (!weights.empty())
+    {
+        // Start from canonical RHF gaps, which include the screening
+        // of the nuclei by the other electrons. The first CI solve
+        // supplies the fractional occupations for the curvature.
+        const auto& eps = det.orbital_energies(Spin::alpha);
+        for (std::size_t i = 0; i < pairs.size(); ++i)
+        {
+            const auto [p, q] = pairs[i];
+            bfgs->inverse(i, i) = eps(q) - eps(p);
+        }
+    }
     const auto packed = packed_eri;
     const auto m = static_cast<std::size_t>(ncore) + ncas;
     const auto ao = C.shape(0);
@@ -687,12 +699,11 @@ void CasscfCycle::follow_accepted_roots()
     const auto dim = ci.ground.c.size();
     for (std::size_t r = 0; r < weights.size(); ++r)
     {
-        const double gap = 64 * std::numeric_limits<double>::epsilon() * std::max(1.0, std::abs(ci.eigenvalues[r]));
         auto* v = ci.matrix.data() + r * dim;
         const auto* prev = accepted_ci.data() + r * dim;
         for (std::size_t j = r + 1; j < dim; ++j)
         {
-            if (ci.eigenvalues[j] - ci.eigenvalues[r] > gap)
+            if (!ci.tied(r, j))
                 break;
             auto* u = ci.matrix.data() + j * dim;
             const double a = std::inner_product(v, v + dim, prev, 0.0);
@@ -714,7 +725,7 @@ void CasscfCycle::follow_accepted_roots()
 void CasscfCycle::casci()
 {
     ci.assemble(h_eff, g_act, mo ? active_hamiltonian(*mo) : transformed_active_hamiltonian());
-    ci.diagonalize();
+    ci.diagonalize(weights.empty() ? ci.ground.c.size() : weights.size());
     root_energies[0] = e_cas = ci.ground.energy;
     if (weights.empty())
         return;
@@ -722,7 +733,7 @@ void CasscfCycle::casci()
     const auto dim = ci.ground.c.size();
     if (have_accepted && !accepted_ci.empty())
         follow_accepted_roots();
-    // DSYEVD leaves each eigenvector contiguous. Contract each independently
+    // Each eigenvector is contiguous. Contract each independently
     // so that the ensemble contains no transition density terms.
     make_rdm12(ci.ground, ncas, active_density, active_pair_density);
     e_cas *= weights[0];
@@ -1039,8 +1050,17 @@ void internal::CasscfBfgs::update(CasscfCycle& cycle)
         for (std::size_t i = 0; i < m; ++i)
         {
             auto [p, q] = cycle.pairs[i];
-            const double gap = cycle.h_mo(q, q) - cycle.h_mo(p, p);
-            inverse(i, i) = 1.0 / std::max(0.5, 4 * std::abs(gap));
+            if (cycle.weights.empty())
+            {
+                const double gap = cycle.h_mo(q, q) - cycle.h_mo(p, p);
+                inverse(i, i) = 1.0 / std::max(0.5, 4 * std::abs(gap));
+            }
+            else
+            {
+                // d²E/dκ² ≈ 2 (n_p - n_q) (ε_q - ε_p) at the reference.
+                const double curvature = 2 * (cycle.density(p, p) - cycle.density(q, q)) * inverse(i, i);
+                inverse(i, i) = 1 / std::max(0.1, std::abs(curvature));
+            }
         }
     }
     else

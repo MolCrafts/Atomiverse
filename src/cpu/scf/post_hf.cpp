@@ -5,11 +5,13 @@
 ///        only moves the dispatch off MeanFieldMethod.
 
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
+#include "atomiverse/cpu/scf/internal/dmet.h"
 #include "atomiverse/cpu/scf/internal/selected_ci.h"
 #include "atomiverse/cpu/scf/post_hf.h"
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -30,6 +32,7 @@
 #include "atomiverse/cpu/scf/internal/eom_sf_ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/fci_pack.h"
+#include "atomiverse/cpu/scf/internal/mp2_density.h"
 #include "atomiverse/cpu/scf/internal/mp2_gradient.h"
 #include "atomiverse/cpu/scf/internal/mp2_pack.h"
 #include "atomiverse/cpu/scf/internal/mp3_pack.h"
@@ -42,6 +45,9 @@ namespace ATV::cpu::scf
 {
 namespace
 {
+
+// The PT2 correction is not stationary with respect to CAS orbital rotations.
+constexpr double nevpt2_orbital_tol = 1e-10;
 
 void refuse_ks(MeanFieldType method, const char* entry)
 {
@@ -304,7 +310,7 @@ class OrbitalGradientConverged : public cpu::Criterion
     {
         if (cycle_->rejected)
             return ATV::Verdict::Continue;
-        if (!cycle_->weights.empty() && !cycle_->pairs.empty() &&
+        if (!cycle_->bfgs && !cycle_->weights.empty() && !cycle_->pairs.empty() &&
             !(cycle_->energy_change < 1e-12 && cycle_->density_change < 3 * tol_))
             return ATV::Verdict::Continue;
         if (cycle_->bfgs && !cycle_->pairs.empty())
@@ -385,6 +391,54 @@ MP2Result MP2<Method>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
             mp2_energy(mf.integral_view_(), mf.determinant(), mf.energy(), frozen_, os_scale_, ss_scale_, cached_jk);
     }
     frame.meta.get(kEnergy) = result.e_tot * units::kHartreeInEv;
+    return result;
+}
+
+template <typename Method>
+MP2DensityResult MP2<Method>::calc_density(Frame& frame, int order, const SCFInitialGuess* guess)
+    requires(std::is_same_v<Method, RHF> || std::is_same_v<Method, UHF>)
+{
+    if (units::needs_conversion(frame, "electronic"))
+    {
+        return units::evaluate_in(frame, "electronic",
+                                  [&](Frame& native) { return calc_density(native, order, guess); });
+    }
+    Method& mf = *mf_;
+    if (order != 1 && order != 2)
+        throw std::invalid_argument("MP2::calc_density: order must be 1 or 2");
+    if (mf.density_fitting() != RI::None || frozen_ != 0 || os_scale_ != 1. || ss_scale_ != 1. ||
+        mf.mom() != MomStyle::Off)
+    {
+        throw std::invalid_argument(
+            "MP2::calc_density requires canonical all-electron HF without RI, MOM or spin scaling");
+    }
+    if constexpr (std::is_same_v<Method, RHF>)
+    {
+        if (mf.periodic())
+            throw std::invalid_argument("MP2::calc_density requires a molecular reference");
+    }
+    drive_converged(mf, frame, guess, "MP2::calc_density");
+    const auto& det = mf.determinant();
+    using Spin = SlaterDeterminant::Spin;
+    for (auto spin : {Spin::alpha, Spin::beta})
+    {
+        const auto& occupations = det.occupations(spin);
+        for (std::size_t i = 0; i < occupations.size(); ++i)
+        {
+            if (occupations(i) != (i < static_cast<std::size_t>(det.n_electrons(spin)) ? 1. : 0.))
+                throw std::invalid_argument("MP2::calc_density requires integer Aufbau occupations");
+        }
+    }
+    // The densest BLAS panel spans three AO axes. Check before n^4 allocation.
+    const auto n = det.coefficients(Spin::alpha).shape(0);
+    if (n == 0 || n > std::numeric_limits<int>::max() / n / n ||
+        n > std::numeric_limits<std::size_t>::max() / sizeof(double) / n / n / n)
+        throw std::overflow_error("MP2::calc_density: AO dimensions exceed dense tensor limits");
+    const auto* cache = mf.post_hf_coulomb_cache_();
+    if (!cache)
+        mf.materialize_eri_();
+    auto result = internal::mp2_density(mf.integral_view_(), det, mf.energy(), order, cache);
+    frame.meta.get(kEnergy) = result.energy.e_tot * units::kHartreeInEv;
     return result;
 }
 
@@ -499,6 +553,30 @@ MP4Result MP4<Method>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
     drive_converged(mf, frame, guess, "MP4::calc_energy");
     mf.materialize_eri_();
     return mp4_energy(mf.integral_view_(), mf.determinant(), mf.energy(), frozen_);
+}
+
+DMETResult DMET::calc_energy(Frame& frame)
+{
+    if (units::needs_conversion(frame, "electronic"))
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return calc_energy(native); });
+    if (rhf_.periodic() || rhf_.density_fitting() != RI::None || rhf_.coulomb() != Coulomb::Direct ||
+        rhf_.dispersion() || rhf_.x2c() || !rhf_.point_charges().empty() ||
+        rhf_.external_field() != std::array<double, 3>{} || rhf_.solvent_eps_ != 0 || !rhf_.ecp().empty() ||
+        !rhf_.ghost_atoms().empty() || rhf_.exact_exchange().value_or(1.0) != 1.0)
+    {
+        throw std::invalid_argument("DMET requires isolated all-electron molecular RHF with direct Coulomb, no density "
+                                    "fitting and no extra energy terms");
+    }
+    if (frame.nlocal() == 0)
+        throw std::invalid_argument("DMET requires at least one atom");
+    drive_converged(rhf_, std::as_const(frame), nullptr, "DMET::calc_energy");
+    using Spin = SlaterDeterminant::Spin;
+    const auto& det = rhf_.determinant();
+    if (rhf_.n_dropped_ || det.n_electrons(Spin::alpha) != det.n_electrons(Spin::beta) ||
+        !std::ranges::all_of(det.occupations(Spin::alpha), [](double f) { return f == 0 || f == 1; }))
+        throw std::invalid_argument("DMET requires full-rank RHF with integral occupations");
+    const auto occupied = internal::gather_occupied_columns(det, Spin::alpha);
+    return internal::molecular_dmet(frame, rhf_.integral_view_(), rhf_.X_, occupied, rhf_.post_hf_coulomb_cache_());
 }
 
 void SelectedCIResult::publish(Frame& frame, double reference_energy)
@@ -931,45 +1009,49 @@ NEVPT2<Method>::NEVPT2(Method& mf) : mf_(&mf)
 template <typename Method>
 NEVPT2Result NEVPT2<Method>::calc_energy(Frame& frame, int ncas, int nelecas)
 {
+    CASSCF<Method> reference(*mf_, ncas, nelecas);
+    reference.set_convergence(std::max(mf_->tol(), nevpt2_orbital_tol));
+    return reference.template perturb<NEVPT2Result>(frame, nevpt2_energy);
+}
+
+template <typename Method>
+QDNEVPT2<Method>::QDNEVPT2(Method& mf, int ncas, int nelecas, std::vector<double> weights)
+    : reference_(mf, ncas, nelecas, std::move(weights))
+{
+    reference_.set_convergence(nevpt2_orbital_tol);
+    reference_.set_max_iter(200);
+}
+
+template <typename Method>
+QDNEVPT2Result QDNEVPT2<Method>::calc_energy(Frame& frame)
+{
+    return reference_.template perturb<QDNEVPT2Result>(frame, internal::qd_nevpt2_energy);
+}
+
+template <typename Method>
+template <typename Result, typename Action>
+Result CASSCF<Method>::perturb(Frame& frame, Action contract)
+{
     if (units::needs_conversion(frame, "electronic"))
-    {
         return units::evaluate_in(frame, "electronic",
-                                  [&](Frame& native) { return calc_energy(native, ncas, nelecas); });
-    }
+                                  [&](Frame& native) { return perturb<Result>(native, contract); });
     Method& mf = *mf_;
     refuse_ks(mf.method_, "NEVPT2::calc_energy");
-    if (mf.spin_ == SpinType::RestrictedOpen)
-    {
-        throw std::invalid_argument("NEVPT2::calc_energy: an ROHF reference is "
-                                    "not supported — closed-shell "
-                                    "SC-NEVPT2 requires RHF.");
-    }
-    if (mf.spin_ == SpinType::Generalized)
-    {
-        throw std::invalid_argument("NEVPT2::calc_energy: a GHF (spinor) reference is not supported — "
-                                    "closed-shell SC-NEVPT2 requires RHF.");
-    }
     if (mf.spin_ != SpinType::Restricted)
-    {
-        throw std::invalid_argument("NEVPT2::calc_energy: closed-shell RHF "
-                                    "reference only — UHF NEVPT2 is not "
-                                    "implemented (no fallback). Use RHF.");
-    }
+        throw std::invalid_argument("NEVPT2::calc_energy: a closed-shell RHF reference is required");
     drive_converged(mf, frame, nullptr, "NEVPT2::calc_energy");
     const auto* cache = mf.post_hf_coulomb_cache_();
     xt::xtensor<double, 3> packed;
     if (!cache || !cache->expand_unscreened_coulomb(packed, mf.integral_view_().spherical()))
         mf.materialize_eri_();
-    using Reference = CASSCF<Method>;
-    Reference reference(mf, ncas, nelecas);
-    typename Reference::Loop::Hold hold(*reference.loop_, mf.integral_view_(), mf.determinant(), mf.energy(), ncas,
-                                        nelecas, CasscfCycle::Nevpt2Reference{packed.storage(), mf.tol()});
-    auto& cycle = *reference.loop_->cycle;
+    typename Loop::Hold hold(*loop_, mf.integral_view_(), mf.determinant(), mf.energy(), ncas_, nelecas_,
+                             CasscfCycle::Nevpt2Reference{packed.storage(), mf.tol()}, weights_);
+    auto& cycle = *loop_->cycle;
     if (cycle.n_mo > 64)
         throw std::invalid_argument("NEVPT2: determinant strings support at most 64 spatial orbitals");
-    const auto cas = reference.iterate(frame, Reference::Write::None, reference.max_iter(), nullptr, {});
+    const auto cas = iterate(frame, Write::None, max_iter(), nullptr, {});
     ATV_INFO("[nevpt2] macro={} gradient={:.3e}", cas.iterations, cycle.residual());
-    return nevpt2_energy(cycle);
+    return contract(cycle);
 }
 
 template <typename Method>
@@ -1756,6 +1838,7 @@ EOMCC2Result CC2<Method>::eom_cc2(Frame& frame, int n_states)
     template class FCI<T>;                                                                                             \
     template class CASCI<T>;                                                                                           \
     template class CASSCF<T>;                                                                                          \
+    template class QDNEVPT2<T>;                                                                                        \
     template class NEVPT2<T>;                                                                                          \
     template class CCSD<T>;                                                                                            \
     template class CC2<T>;
