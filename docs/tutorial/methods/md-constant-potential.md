@@ -1319,12 +1319,16 @@ Order zero disables prediction and recording on `ConstPotBO`. A standalone
 At positive order CG and Cholesky both record the converged vector
 after each successful physical step. Initialization and trial
 evaluations leave the history alone. Consecutive runs on the same unedited
-Frame continue the history. A new Frame or a different order clears it.
-Setting the same order preserves it. In slabs, external edits to the
-trajectory (including positions, charges or cell) restart prediction.
+Frame continue the history. A new Frame clears it. In slabs, external
+edits to positions, charges or the cell also restart prediction.
 Sorting and matrix refresh during integration preserve the history.
-To restart prediction in place,
-call `bo.set_predictor(0)` and then restore the desired order.
+
+In both finite cells and slabs, changing \(K\) immediately clears the
+history, sets `bo.last_used_predictor` to `False` and empties
+`bo.last_slab_guess`. The iteration count `bo.last_iters` stays unchanged.
+This also applies when you disable prediction with `bo.set_predictor(0)`.
+Restore the desired order to restart prediction with an empty history.
+Setting the current order again preserves the history and all three diagnostics.
 
 The standalone `ChargeASPC` defaults to order 2 and has independent history.
 Supply nonempty vectors in consistent site order and units (charges in e).

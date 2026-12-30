@@ -221,14 +221,17 @@ class ConstPotBO : public cpu::Component
     /// @brief CG iterations used on the last launch (0 if dense Cholesky).
     /// @return Primary CG count, zero for a single slab site. The slab retains
     /// the last successful count after driver release until the next build.
+    /// Changing the predictor order leaves this count unchanged.
     [[nodiscard]] int last_iters() const { return last_iters_; }
 
     /// @brief Whether the last CG launch used an ASPC warm-start guess.
-    /// @return True if `predict()` succeeded before the last solve.
+    /// @return True if ASPC seeded the solve. Changing the predictor order
+    /// immediately resets this flag to false.
     [[nodiscard]] bool last_used_predictor() const { return last_used_predictor_; }
 
     /// @brief Physical ASPC guess supplied to the last slab CG solve.
     /// @return Charges [e] in ascending tag order, empty without a warm slab solve.
+    /// Changing the predictor order immediately clears the guess.
     [[nodiscard]] std::vector<double> last_slab_guess() const
     {
         return alpha_ != 0.0 && last_used_predictor_ ? aspc_record_ : std::vector<double>{};
@@ -340,8 +343,10 @@ class ConstPotBO : public cpu::Component
     /// @brief Kolafa ASPC predictor for the start vector of the conjugate
     ///        gradient. The history is collected with either solver.
     /// Slabs project predicted physical charges onto the current compensating total.
-    /// @param order \(K\) from 1 to 30 uses \(K+1\) physical steps. Zero disables
-    /// prediction. Changing the order resets the history.
+    /// Changing the order, including disabling prediction, immediately clears
+    /// history, last_used_predictor() and last_slab_guess() but preserves last_iters().
+    /// Setting the current order again preserves history and all diagnostics.
+    /// @param order \(K\) from 1 to 30 uses \(K+1\) physical steps. Zero disables prediction.
     void set_predictor(int order);
     /// @brief ASPC order, 0 without prediction.
     [[nodiscard]] int predictor_order() const noexcept { return aspc_.order(); }

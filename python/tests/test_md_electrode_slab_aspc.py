@@ -88,8 +88,14 @@ def test_last_slab_guess_tracks_moving_ion(order, reset):
     count = 0
     for step, charges in enumerate(CHARGES, 1):
         if step == reset:
+            assert bo.last_used_predictor and bo.last_iters > 0
+            guess, iters = bo.last_slab_guess, bo.last_iters
+            bo.set_predictor(order)
+            assert bo.last_used_predictor and bo.last_slab_guess == guess
+            assert bo.last_iters == iters
             bo.set_predictor(0)
             assert not bo.last_used_predictor and bo.last_slab_guess == []
+            assert bo.last_iters == iters
             count = 0
         bo.set_predictor(order)
         md.run(frame, 1)

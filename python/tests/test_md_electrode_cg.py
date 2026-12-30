@@ -173,8 +173,10 @@ def test_set_predictor_order_transitions(solver, order):
     for step in range(13):
         if step == 8:
             bo.set_predictor(2 if order else 0)
+            assert not bo.last_used_predictor
         if step == 12:
             bo.set_predictor(0)
+            assert not bo.last_used_predictor
         bo.set_predictor(bo.predictor_order)
         md.run(frame, int(step > 0))
         predicted = order > 0 and step in (7, 11)
