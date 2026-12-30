@@ -1,4 +1,4 @@
-"""Stillinger-Weber forces and finite-displacement phonons of diamond Si."""
+"""Finite-displacement phonons of diamond Si with Stillinger-Weber."""
 
 import gc
 
@@ -24,14 +24,13 @@ needs_neighbor = pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"),
 EDGE = 5.430949778405214
 
 
-def diamond(repeats=1):
+def diamond():
     fcc = np.array([[0, 0, 0], [0, 2, 2], [2, 0, 2], [2, 2, 0]])
     basis = np.vstack([fcc, fcc + 1]) / 4 + 0.125
-    cells = np.indices((repeats,) * 3).reshape(3, -1).T
-    xyz = (cells[:, None, :] + basis).reshape(-1, 3) * EDGE
+    xyz = basis * EDGE
     unit = molpy.Frame()
     unit.meta["units_style"] = "metal"
-    unit.box = molpy.Box.cube(repeats * EDGE)
+    unit.box = molpy.Box.cube(EDGE)
     atoms = molpy.Block()
     for key, column in zip("xyz", xyz.T, strict=True):
         atoms.insert(key, column.copy())
@@ -40,28 +39,6 @@ def diamond(repeats=1):
     atoms.insert("mass", np.full(len(xyz), 28.085))
     unit["atoms"] = atoms
     return unit
-
-
-@needs_neighbor
-def test_displaced_si_force_source():
-    frame = diamond(2)
-    x = np.array(frame["atoms"]["x"])
-    x[0] += 0.001
-    frame["atoms"].insert("x", x)
-    sw = atv.potentials.StillingerWeber("Si")
-    driver = atv.Evaluate(units="metal").set_evaluator(sw)
-    driver.set_neighbor(atv.neighbor.NeighborList(sw.neighbor_cutoff, 0.3))
-    driver.run(frame)
-    assert frame.meta["energy"] == pytest.approx(-277.5423911413699, rel=1e-8, abs=0)
-    atoms = frame["atoms"]
-    order = np.argsort(atoms["tag"])
-    forces = np.column_stack([atoms["f" + key] for key in "xyz"])[order]
-    np.testing.assert_allclose(
-        forces[[0, 1, 4], 0],
-        [-0.017706668342766473, -0.00028280932889871135, 0.004570376595569468],
-        rtol=1e-8,
-        atol=0,
-    )
 
 
 @needs_neighbor

@@ -1,4 +1,4 @@
-"""Point contact on a moving square pyramid, through the public MD entry point."""
+"""Point contact on a square pyramid, through the public MD entry point."""
 
 import atomiverse as atv
 import molpy
@@ -23,10 +23,9 @@ def _vectors(block, prefix):
     return np.column_stack([block[prefix + axis] for axis in "xyz"])
 
 
-def test_contact_slides_across_seam_and_releases():
+def test_contact_pushes_atom_and_face():
     # Exact harmonic gradient (rational arithmetic, Python 3.12.3 fractions).
-    # The surface z=10-(x+y)/8 in local coordinates moves by h*N/64.
-    # The atom starts N/64 below the projection in the unshifted plane.
+    # The atom sits N/64 below its projection on the surface z=10-(x+y)/8.
     frame = molpy.Frame()
     atoms, nodes, elements = molpy.Block(), molpy.Block(), molpy.Block()
     for d, axis in enumerate("xyz"):
@@ -52,28 +51,18 @@ def test_contact_slides_across_seam_and_releases():
     sim.set_observer(solid)
     sim.set_observer(contact)
 
-    for x, h, energy, fz, eighths in (
-        (3, 0, 33 / 512, 1, [2, 2, 4, 0, 0]),
-        (2.5, 0, 33 / 512, 1, [3, 1, 4, 0, 0]),
-        (2, 0, 33 / 512, 1, [4, 0, 4, 0, 0]),
-        (1.5, 0, 33 / 512, 1, [4, 0, 3, 1, 0]),
-        (1.5, 1, 33 / 128, 2, [4, 0, 3, 1, 0]),
-        (1.5, -1, 0, 0, [4, 0, 3, 1, 0]),
-        (1.5, -2, 0, 0, [4, 0, 3, 1, 0]),
-    ):
-        atoms, nodes = frame["atoms"], frame["nodes"]
-        point = np.array([4 + x, 6, 10 - (x + 2) / 8]) - _NORMAL / 64
-        u = np.tile(h * _NORMAL / 64, (5, 1))
-        u[:, 2] -= (_X[:, 0] + _X[:, 1] - 8) / 8
-        for d, axis in enumerate("xyz"):
-            atoms[axis] = point[d : d + 1]
-            nodes["u" + axis] = u[:, d].copy()
-        frame["atoms"], frame["nodes"] = atoms, nodes
-        sim.run(frame, 0)
-        force = fz * _NORMAL / 8
-        loads = -np.outer(eighths, force) / 8
-        atol = 1e-14 if fz else 0.0
-        assert contact.last_energy == pytest.approx(energy, rel=1e-8, abs=atol)
-        assert frame.meta["energy"] - solid.last_energy == pytest.approx(energy, rel=1e-8, abs=atol)
-        np.testing.assert_allclose(_vectors(frame["atoms"], "f")[0], force, rtol=1e-8, atol=atol)
-        np.testing.assert_allclose(_vectors(frame["nodes"], "f"), loads, rtol=1e-8, atol=atol)
+    atoms, nodes = frame["atoms"], frame["nodes"]
+    point = np.array([7, 6, 10 - 5 / 8]) - _NORMAL / 64
+    u = np.zeros((5, 3))
+    u[:, 2] = -(_X[:, 0] + _X[:, 1] - 8) / 8
+    for d, axis in enumerate("xyz"):
+        atoms[axis] = point[d : d + 1]
+        nodes["u" + axis] = u[:, d].copy()
+    frame["atoms"], frame["nodes"] = atoms, nodes
+    sim.run(frame, 0)
+    energy, force = 33 / 512, _NORMAL / 8
+    assert contact.last_energy == pytest.approx(energy, rel=1e-8, abs=1e-14)
+    assert frame.meta["energy"] - solid.last_energy == pytest.approx(energy, rel=1e-8, abs=1e-14)
+    np.testing.assert_allclose(_vectors(frame["atoms"], "f")[0], force, rtol=1e-8, atol=1e-14)
+    loads = -np.outer([2, 2, 4, 0, 0], force) / 8
+    np.testing.assert_allclose(_vectors(frame["nodes"], "f"), loads, rtol=1e-8, atol=1e-14)

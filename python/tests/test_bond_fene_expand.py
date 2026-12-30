@@ -1,4 +1,4 @@
-"""Public expanded FENE constructor and signed force."""
+"""Public FENE constructors and per-type coefficients."""
 
 import math
 
@@ -10,8 +10,6 @@ skip_module_unless("ATV_BUILD_POTENTIALS", "ATV_BUILD_MD")
 
 import atomiverse as atv
 from atomiverse.driver import Evaluate
-from atomiverse.md import MD
-from atomiverse.md.integrator import VelocityVerlet
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.bond import FeneExpand
 from test_pair_mirrors import DEVICES, _frame
@@ -20,22 +18,6 @@ from test_pair_mirrors import DEVICES, _frame
 def test_constructor_requires_matching_types():
     with pytest.raises(ValueError, match="equal nonempty"):
         FeneExpand([30], [1.5], [1], [1], [])
-
-
-@pytest.mark.parametrize("driver", [MD, Evaluate])
-@pytest.mark.parametrize("device", DEVICES)
-def test_run_uses_signed_shift(driver, device):
-    frame = _frame([(0, 0, 0), (0.5, 0, 0)], [0, 0], None, bonds=[(0, 1)])
-    sim = driver(device=device, units="lj")
-    sim.set_neighbor(NeighborList(3.0, 0.3))
-    sim.set_evaluator(FeneExpand([30], [1.5], [1], [1], [1.5]))
-    if driver is MD:
-        sim.set_integrator(VelocityVerlet(1e-5))
-        sim.run(frame, 0)
-    else:
-        sim.run(frame)
-    assert frame.meta["energy"] == pytest.approx(1 - 33.75 * math.log(5 / 9), rel=1e-12)
-    np.testing.assert_allclose(frame["atoms"]["fx"], [-30, 30], rtol=1e-12)
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -51,17 +33,12 @@ def test_evaluate_selects_per_type_coefficients(device):
     np.testing.assert_allclose(frame["atoms"]["fx"], [30, -14, -16], rtol=1e-12)
 
 
-@pytest.mark.parametrize("driver", [atv.Evaluate, atv.md.MD])
-def test_run_bonded_wca(driver):
+def test_run_bonded_wca():
     frame = _frame([(0, 0, 0), (1, 0, 0)], [0, 0], None, bonds=[(0, 1)])
-    sim = driver(device="cpu", units="lj")
+    sim = Evaluate(device="cpu", units="lj")
     sim.set_neighbor(NeighborList(2.5, 0.3))
     sim.set_evaluator(atv.potentials.bond.Fene(K=[30], R0=[1.5], epsilon=[0.8], sigma=[1]))
-    if driver is MD:
-        sim.set_integrator(VelocityVerlet(1e-5))
-        sim.run(frame, 0)
-    else:
-        sim.run(frame)
+    sim.run(frame)
 
     # Axial dimer from Evaluate.RunSeparatesBondedFeneCoreFromNonbondedRepulsion.
     assert frame.meta["energy_bond"] == pytest.approx(20.637799940446516, rel=1e-8, abs=0)

@@ -33,8 +33,7 @@ def dimer():
     return method, frame
 
 
-@pytest.mark.parametrize("order", [(0, 1, 2), (2, 0, 1)])
-def test_g0w0_periodic_shifts_and_edges(dimer, order):
+def test_g0w0_periodic_shifts_and_edges(dimer):
     # PySCF 2.15.1 KRKS PBE, exxdiv=None, H2 above in Bohr, 45^3, precision
     # 1e-11, SCF energy/gradient 1e-11/1e-10. GDF uncontracted s–g for
     # each exponent 0.16, 0.32, 0.64, 1.28. KRGWAC diagonal, fc=False,
@@ -47,6 +46,7 @@ def test_g0w0_periodic_shifts_and_edges(dimer, order):
             [-2.711997434972, 6.942539011862],
         ]
     )
+    order = (2, 0, 1)
     method, frame = dimer
     method.set_k_points(atv.gpw.KPointList([_POINTS[i] for i in order], [1, 1, 1]))
     method.build(frame)

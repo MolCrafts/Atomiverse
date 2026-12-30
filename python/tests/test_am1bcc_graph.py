@@ -54,11 +54,10 @@ def _snapshot(mol: mp.Atomistic):
     )
 
 
-@pytest.mark.parametrize("correction", ["bcc", "abcg2"])
-def test_methane_charges_follow_graph_order_without_modifying_chemistry(correction):
+def test_methane_charges_follow_graph_order_without_modifying_chemistry():
     mol = _tetrahedron(6)
     before = _snapshot(mol)
-    model = atv.semiempirical.AM1BCCCharges(method=atv.semiempirical.AM1(charge=0), correction=correction)
+    model = atv.semiempirical.AM1BCCCharges(method=atv.semiempirical.AM1(charge=0), correction="bcc")
 
     charges = model.assign(mol)
 
@@ -74,11 +73,10 @@ def test_methane_charges_follow_graph_order_without_modifying_chemistry(correcti
     assert abs(float(charges.sum())) < 1e-10
 
 
-@pytest.mark.parametrize("correction", ["bcc", "abcg2"])
-def test_charged_graph_keeps_formal_and_existing_partial_charges(correction):
+def test_charged_graph_keeps_formal_and_existing_partial_charges():
     mol = _tetrahedron(7, formal_charge=1)
     before = _snapshot(mol)
-    model = atv.semiempirical.AM1BCCCharges(method=atv.semiempirical.AM1(charge=1, device="cpu"), correction=correction)
+    model = atv.semiempirical.AM1BCCCharges(method=atv.semiempirical.AM1(charge=1, device="cpu"), correction="abcg2")
 
     charges = model.assign(mol)
 
@@ -169,9 +167,8 @@ def test_charge_model_converts_declared_geometry_and_charge_units():
     np.testing.assert_allclose(si / 1.602176634e-19, native, rtol=1.0e-10, atol=1.0e-12)
 
 
-@pytest.mark.parametrize("correction", ["bcc", "abcg2"])
-def test_borrowed_am1_result_tracks_successful_assignments(correction):
-    model = atv.semiempirical.AM1BCCCharges(atv.semiempirical.AM1(device="cpu"), correction)
+def test_borrowed_am1_result_tracks_successful_assignments():
+    model = atv.semiempirical.AM1BCCCharges(atv.semiempirical.AM1(device="cpu"))
     model.assign(_tetrahedron(6))
     result = model.last_am1_result()
     before = np.array(result.mulliken_charges)
@@ -189,7 +186,6 @@ def test_borrowed_am1_result_tracks_successful_assignments(correction):
     np.testing.assert_array_equal(result.mulliken_charges, saved)
 
 
-@pytest.mark.parametrize("correction", ["bcc", "abcg2"])
 @pytest.mark.parametrize(
     "species, charge, message",
     [
@@ -199,10 +195,10 @@ def test_borrowed_am1_result_tracks_successful_assignments(correction):
         (6, 8, "electron count"),
     ],
 )
-def test_invalid_electronic_input_preserves_graph(correction, species, charge, message):
+def test_invalid_electronic_input_preserves_graph(species, charge, message):
     molecule = _tetrahedron(species)
     before = _snapshot(molecule)
-    model = atv.semiempirical.AM1BCCCharges(atv.semiempirical.AM1(charge=charge), correction)
+    model = atv.semiempirical.AM1BCCCharges(atv.semiempirical.AM1(charge=charge))
     with pytest.raises(RuntimeError, match=message):
         model.assign(molecule)
     assert _snapshot(molecule) == before

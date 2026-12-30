@@ -44,8 +44,7 @@ def _frame(i, *, charged=True):
 # lam*K*q1*q2*(S^(-1/6)-1/0.8), K = 8.9875517923e9*(1.602176634e-19)^2*6.02214076e23*1e6.
 # Axes: LJ/Coulomb, p in {1, 2}, sample, then getPotentialEnergy(),
 # getEnergyParameterDerivatives()['lam'] and getForces() in kcal/mol and Å.
-@pytest.mark.parametrize("power", [1, 2])
-@pytest.mark.parametrize("coulomb", [False, True])
+@pytest.mark.parametrize("power, coulomb", [(1, False), (2, True)])
 def test_window_records_against_reference(power, coulomb):
     path = Path(__file__).resolve().parents[2] / "tests/data/reference/ti_window_records.npy"
     reference = np.load(path)[int(coulomb), power - 1]

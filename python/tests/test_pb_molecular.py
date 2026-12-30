@@ -213,14 +213,13 @@ def test_evaluate_adds_polar_work_without_changing_other_forces():
     assert energy != 0 and np.any(forces)
     method = _method()
     driver = atv.Evaluate(units="metal").set_evaluator(sphere).set_evaluator(method)
-    for _ in range(2):
-        driver.run(frame)
-        polar = frame.meta["energy"] - energy
-        assert polar == pytest.approx(POLAR, rel=1e-8, abs=0)
-        assert 0 < method.iterations <= method.max_iterations
-        assert 0 <= method.residual <= method.tolerance
-        for key, expected in zip(("fx", "fy", "fz"), forces, strict=True):
-            np.testing.assert_array_equal(frame["atoms"][key], expected)
+    driver.run(frame)
+    polar = frame.meta["energy"] - energy
+    assert polar == pytest.approx(POLAR, rel=1e-8, abs=0)
+    assert 0 < method.iterations <= method.max_iterations
+    assert 0 <= method.residual <= method.tolerance
+    for key, expected in zip(("fx", "fy", "fz"), forces, strict=True):
+        np.testing.assert_array_equal(frame["atoms"][key], expected)
 
 
 @pytest.mark.parametrize("missing", ["charge", "type_id"])

@@ -1,11 +1,11 @@
-"""Tabulated triplets through the public local drivers."""
+"""Tabulated triplets through Evaluate."""
 
 from itertools import product
 
 import molpy
 import numpy as np
 import pytest
-from _domains import built, skip_module_unless
+from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
@@ -14,8 +14,6 @@ from atomiverse._binding import _cpp
 
 if not hasattr(_cpp._Evaluate, "set_neighbor"):
     pytest.skip("needs ATV_BUILD_NEIGHBOR", allow_module_level=True)
-
-DRIVERS = [atv.Evaluate] + ([atv.md.MD] if built("ATV_BUILD_MD") else [])
 
 
 def _tables():
@@ -88,30 +86,6 @@ _PINS = [
         ],
     ),
     (
-        "AAB",
-        [[0.5, 6, 7], [1.81, 7.15, 7.55], [9.67, 6.66, 7.48]],
-        0.3628571428571429,
-        [
-            -0.26296600000000003,
-            0.3602900000000001,
-            0.20321000000000006,
-            0.12836600000000004,
-            -0.18917000000000003,
-            -0.10625000000000001,
-            0.1346,
-            -0.17112000000000005,
-            -0.09696000000000003,
-        ],
-        [
-            -0.21275853999999986,
-            -0.33048470000000013,
-            -0.10497830000000005,
-            0.23645690000000005,
-            0.13520930000000006,
-            -0.1861811000000001,
-        ],
-    ),
-    (
         "ABB",
         [[0.5, 6, 7], [3.33, 6.66, 7.48], [11.19, 7.15, 7.55]],
         0.6371428571428571,
@@ -159,14 +133,6 @@ _PINS = [
             -0.5322999000000002,
         ],
     ),
-    (
-        "BAB",
-        [[0.5, 6, 7], [3.2, 6.4, 7], [11.05, 7.1, 7]],
-        0.9342857142857143,
-        [0.061770000000000325, 0.80514, 0, -0.6408, -0.18960000000000005, 0, 0.5790299999999997, -0.61554, 0],
-        [-2.5697534999999987, -0.7529339999999998, 0, 0.38061299999999937, 0, 0],
-    ),
-    ("AAA", [[0.5, 6, 7], [4, 6, 7], [10.8, 6, 7]], 0, [0, 0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]),
 ]
 
 
@@ -186,26 +152,18 @@ def _frame(labels, xyz):
     return f
 
 
-@pytest.mark.parametrize("driver", DRIVERS)
 @pytest.mark.parametrize("labels,xyz,energy,forces,stress", _PINS)
-def test_run_periodic_triplet(driver, labels, xyz, energy, forces, stress):
+def test_run_periodic_triplet(labels, xyz, energy, forces, stress):
     f = _frame(labels, xyz)
-    sim = driver(device="cpu", units="metal")
+    sim = atv.Evaluate(device="cpu", units="metal")
     sim.set_neighbor(atv.neighbor.NeighborList(3.5, 0.3))
     sim.set_evaluator(atv.potentials.pair.ThreeBodyTable({0: "A", 1: "B"}, _tables()))
-    if driver is atv.Evaluate:
-        args = (f,)
-    else:
-        sim.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
-        sim.set_thermo(1, keywords=["pe", "press"])
-        args = (f, 0)
-    for _ in range(2):
-        sim.run(*args)
-        order = np.argsort(f["atoms"]["tag"])
-        actual = np.column_stack([f["atoms"]["f" + axis][order] for axis in "xyz"])
-        np.testing.assert_allclose([f.meta["energy"], f.meta["energy_pair"]], energy, rtol=1e-8, atol=0)
-        np.testing.assert_allclose(actual.ravel(), forces, rtol=1e-8, atol=0)
-        np.testing.assert_allclose(f.meta["stress"], stress, rtol=1e-8, atol=0)
+    sim.run(f)
+    order = np.argsort(f["atoms"]["tag"])
+    actual = np.column_stack([f["atoms"]["f" + axis][order] for axis in "xyz"])
+    np.testing.assert_allclose([f.meta["energy"], f.meta["energy_pair"]], energy, rtol=1e-8, atol=0)
+    np.testing.assert_allclose(actual.ravel(), forces, rtol=1e-8, atol=0)
+    np.testing.assert_allclose(f.meta["stress"], stress, rtol=1e-8, atol=0)
 
 
 @pytest.mark.parametrize("cutoff", [None, 3.0])

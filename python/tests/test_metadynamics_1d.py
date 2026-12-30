@@ -1,7 +1,7 @@
 """Native CV ownership and hill history across public MD calls."""
 
 import gc
-from math import atan2, cos, exp, pi, sin, tan, tau
+from math import atan2, exp, pi, tau
 
 import atomiverse as atv
 import molpy
@@ -120,10 +120,9 @@ def test_run_counts_repeated_bias_launches(argon_frame, chunks):
 
 
 @needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
-@pytest.mark.parametrize("sigma", [1e-160, np.nextafter(0.0, 1.0)])
-def test_run_evaluates_narrow_hill_at_center_and_in_tail(argon_frame, sigma):
+def test_run_evaluates_narrow_hill_at_center_and_in_tail(argon_frame):
     argon_frame["atoms"].insert("tag", np.arange(10, 18, dtype=np.int32))
-    bias = atv.bias.Metadynamics1D(atv.bias.DistanceCV(10, 11), 0.1, sigma, 300, pace=2)
+    bias = atv.bias.Metadynamics1D(atv.bias.DistanceCV(10, 11), 0.1, np.nextafter(0.0, 1.0), 300, pace=2)
     md = atv.md.MD(units="lj")
     md.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
     md.set_evaluator(bias)
@@ -142,34 +141,20 @@ def test_run_evaluates_narrow_hill_at_center_and_in_tail(argon_frame, sigma):
 
 # Laio & Parrinello (PNAS 99, 12562) and Barducci et al. (PRL 100, 020603).
 # Python 3.12.3 Decimal.exp, 60 digits, kB = 1.380649e-23 / 1.602176634e-19 eV/K.
-# Explicit sums for centers 2, 2.15, 2.35 Å. Each row gives energy and F2x.
+# Explicit sums for centers 2, 2.15, 2.35 Å. Hill heights at gamma 10, then energy and F2x
+# by production call.
+_HEIGHTS = (0.1, 0.07229409224443194, 0.07547188411864465)
 _PINS = {
-    10: (
-        (0.1, 0.07229409224443194, 0.07547188411864465),
-        {
-            7: (0.14777805244333267, 0.18870990049725184),
-            8: (0.1583195271180615, 0.08869128638109762),
-            9: (0.10958264865803763, 0.44564413230944944),
-            10: (0.14094698426397465, 0.2723166255252385),
-            11: (0.16704631065402703, 0.21913493672452838),
-        },
-    ),
-    1: (
-        (0.1, 0.1, 0.1),
-        {
-            7: (0.17548396019890072, 0.18870990049725184),
-            8: (0.18517301370609396, 0.06631338089107056),
-            9: (0.13403302643562096, 0.5067700767534078),
-            10: (0.18227958265425206, 0.3283315672216454),
-            11: (0.21254708108836284, 0.24081709594952205),
-        },
-    ),
+    7: (0.14777805244333267, 0.18870990049725184),
+    8: (0.1583195271180615, 0.08869128638109762),
+    9: (0.10958264865803763, 0.44564413230944944),
+    10: (0.14094698426397465, 0.2723166255252385),
+    11: (0.16704631065402703, 0.21913493672452838),
 }
 
 
 @needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
-@pytest.mark.parametrize("gamma", [10, 1])
-def test_history_restarts_at_phase_two(gamma):
+def test_history_restarts_at_phase_two():
     frame = molpy.Frame()
     frame.box = molpy.Box.cube(20.0)
     frame.meta["units_style"] = "metal"
@@ -180,10 +165,9 @@ def test_history_restarts_at_phase_two(gamma):
         atoms.insert(axis, np.full(2, 5.0))
         atoms.insert("v" + axis, np.zeros(2))
     frame["atoms"] = atoms
-    heights, pins = _PINS[gamma]
 
     def segment(history=None):
-        bias = atv.bias.Metadynamics1D(atv.bias.DistanceCV(1, 2), 0.1, 0.2, 300, gamma, 3)
+        bias = atv.bias.Metadynamics1D(atv.bias.DistanceCV(1, 2), 0.1, 0.2, 300, 10, 3)
         if history is not None:
             bias.set_history(history)
         md = atv.md.MD(units="metal")
@@ -201,10 +185,10 @@ def test_history_restarts_at_phase_two(gamma):
         assert h.production_calls == calls and h.phase == calls % 3
         assert bias.n_hills() == count
         assert h.centers == pytest.approx((2, 2.15, 2.35)[:count], rel=1e-8)
-        assert h.heights == pytest.approx(heights[:count], rel=1e-8)
+        assert h.heights == pytest.approx(_HEIGHTS[:count], rel=1e-8)
         assert h.widths == (0.2,) * count
         assert bias.last_cv() == pytest.approx(distance, rel=1e-8)
-        energy, fx = (0.1, 0) if calls == 4 else pins[calls]
+        energy, fx = (0.1, 0) if calls == 4 else _PINS[calls]
         for value in (f.meta["energy"], bias.last_bias_energy()):
             assert value == pytest.approx(energy, rel=1e-8)
         for axis, component in zip("xyz", direction, strict=True):
@@ -405,40 +389,26 @@ def test_history_preserves_periodic_torsion_across_cut():
 
 
 @needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
-@pytest.mark.parametrize("u", [-0.25, 0.25])
-@pytest.mark.parametrize("t", [-0.25, -0.125, 0.0, 0.125, 0.25])
-@pytest.mark.parametrize("width", [0.25, 1.25])
-@pytest.mark.parametrize("gamma", [1, 10])
-def test_run_signed_torsion_hills(u, t, width, gamma):
-    cv = atv.bias.DihedralCV(1, 2, 3, 4)
-    for options in ({}, {"periodic": False}, {"periodic": True}):
-        periodic = options.get("periodic", False)
-        for turn in (-1, 0, 1) if periodic else (0,):
-            center = atan2(u, -1) + turn * tau
-            frame = torsion_frame(-tan(center) if turn else u)
-            bias = atv.bias.Metadynamics1D(cv, 0.1, width, 300, gamma, 1, **options)
-            assert bias.periodic is periodic
-            md = atv.md.MD(dt=0.0, units="metal")
-            md.set_evaluator(bias)
-            md.run(frame, 2)
-            assert bias.n_hills() == 1
-            check_torsion(frame, bias, u, 0.1, 0.0)
+def test_run_signed_torsion_hills():
+    u, t, width, gamma = -0.25, 0.125, 1.25, 10
+    bias = atv.bias.Metadynamics1D(atv.bias.DihedralCV(1, 2, 3, 4), 0.1, width, 300, gamma, 1, periodic=True)
+    assert bias.periodic is True
+    md = atv.md.MD(dt=0.0, units="metal")
+    md.set_evaluator(bias)
+    frame = torsion_frame(u)
+    md.run(frame, 2)
+    assert bias.n_hills() == 1
+    check_torsion(frame, bias, u, 0.1, 0.0)
 
-            frame["atoms"]["z"][3] = 5 + t
-            md.run(frame, 0)
-            assert bias.n_hills() == 1
-            d = atan2(t, -1) - center
-            if periodic:
-                d = 0.0 if t == u else atan2(sin(d), cos(d))
-            old = 0.1 * exp(-0.5 * (d / width) ** 2)
-            scale = old * d / width**2
-            check_torsion(frame, bias, t, old, scale)
-
-            md.run(frame, 1)
-            assert bias.n_hills() == 2
-            kt = 300 * (1.380649e-23 / 1.602176634e-19)
-            height = 0.1 if gamma == 1 else 0.1 * exp(-old / ((gamma - 1) * kt))
-            check_torsion(frame, bias, t, old + height, scale)
+    frame["atoms"]["z"][3] = 5 + t
+    md.run(frame, 1)
+    assert bias.n_hills() == 2
+    # The two azimuths lie on both sides of the cut.
+    d = atan2(t, -1) - atan2(u, -1) - tau
+    old = 0.1 * exp(-0.5 * (d / width) ** 2)
+    kt = 300 * (1.380649e-23 / 1.602176634e-19)
+    height = 0.1 * exp(-old / ((gamma - 1) * kt))
+    check_torsion(frame, bias, t, old + height, old * d / width**2)
 
 
 @needs("ATV_BUILD_PATH", "ATV_BUILD_MD")

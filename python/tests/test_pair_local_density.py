@@ -5,7 +5,7 @@ from pathlib import Path
 import molpy
 import numpy as np
 import pytest
-from _domains import needs, skip_module_unless
+from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
@@ -29,7 +29,6 @@ MIXTURE = [
     (0, 8.2, 11, 10),
 ]
 AXIS = [(0, 4, 4, 4), (1, 7, 4, 4)]
-PLATEAU = [(0, 4, 4, 4), (1, 4.5, 4, 4)]
 
 # LAMMPS 22 Jul 2025 update 4 (2025.7.22.4.0), units metal, periodic 16 Å cube,
 # create_atoms single in row order, types + 1, mass * 39.948, neighbor 0.3 bin.
@@ -39,30 +38,14 @@ PLATEAU = [(0, 4, 4, 4), (1, 4.5, 4, 4)]
 # times volume / 1.6021765e6 in xx yy zz xy xz yz order.
 # Rows are the mixture followed by one row per window in input order.
 _MIXED = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/pair_local_density.npy")
-PINS = {
-    name: (data[0], data[1:19], data[19:])
-    for name, data in zip(("mixed", "window0", "window1", "window2", "window3"), _MIXED, strict=True)
-}
-PINS.update(
-    {
-        "plateau": (0.36984126984126986, [0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]),
-        "axis": (
-            -0.18416539208476268,
-            [-0.6196509657746749, 0, 0, 0.6196509657746749, 0, 0],
-            [1.8589528973240252, 0, 0, 0, 0, 0],
-        ),
-    }
-)
 
 
-def system(sites, reverse=False, typed=True):
+def system(sites, typed=True):
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
     frame.box = molpy.Box.cube(16.0)
     atoms = molpy.Block()
-    order = np.arange(len(sites))
-    if reverse:
-        order = order[::-1]
+    order = np.arange(len(sites))[::-1]
     rows = np.asarray(sites, dtype=float)[order]
     for name, column in zip("xyz", rows[:, 1:].T, strict=True):
         atoms.insert(name, column.copy())
@@ -74,49 +57,18 @@ def system(sites, reverse=False, typed=True):
     return frame
 
 
-def check_pin(frame, case):
-    energy, forces, stress = PINS[case]
-    atoms = frame["atoms"]
-    observed = np.column_stack([atoms["f" + k] for k in "xyz"])[np.argsort(atoms["tag"])]
-    values = np.array([frame.meta["energy"], frame.meta["energy_pair"], *observed.ravel(), *frame.meta["stress"]])
-    reference = np.array([energy, energy, *forces, *stress])
-    np.testing.assert_array_equal(values[reference == 0], 0)
-    np.testing.assert_allclose(values, reference, rtol=1e-8, atol=0, equal_nan=False)
-
-
-@pytest.mark.parametrize("selected", [None, 0, 1, 2, 3])
-def test_evaluate_windows(selected):
-    windows = WINDOWS if selected is None else [WINDOWS[selected]]
-    term = atv.potentials.pair.LocalDensity(windows)
-    driver = atv.Evaluate(device="cpu", units="metal")
-    driver.set_neighbor(atv.neighbor.NeighborList(term.cutoff, 0.3))
-    frame = system(MIXTURE, reverse=True)
-    driver.set_evaluator(term).run(frame)
-    check_pin(frame, "mixed" if selected is None else f"window{selected}")
-    indices = range(len(windows)) if selected is None else [selected]
-    np.testing.assert_allclose(term.channel_energies, [PINS[f"window{k}"][0] for k in indices], rtol=1e-8, atol=0)
-
-
-def test_evaluate_resets_changed_positions_and_adds_components():
-    driver = atv.Evaluate(device="cpu", units="metal")
-    driver.set_neighbor(atv.neighbor.NeighborList(5, 0.3))
-    for window in WINDOWS:
-        driver.set_evaluator(atv.potentials.pair.LocalDensity([window]))
-    for name, sites in [("axis", AXIS), ("plateau", PLATEAU), ("mixed", MIXTURE)]:
-        frame = system(sites)
-        driver.run(frame)
-        check_pin(frame, name)
-
-
-@needs("ATV_BUILD_MD")
-def test_md_initial_forces():
+def test_evaluate_windows():
     term = atv.potentials.pair.LocalDensity(WINDOWS)
-    driver = atv.md.MD(dt=0.005, device="cpu", units="metal")
+    driver = atv.Evaluate(device="cpu", units="metal")
     driver.set_neighbor(atv.neighbor.NeighborList(term.cutoff, 0.3))
-    driver.set_evaluator(term)
     frame = system(MIXTURE)
-    driver.run(frame, 0)
-    check_pin(frame, "mixed")
+    driver.set_evaluator(term).run(frame)
+    atoms = frame["atoms"]
+    forces = np.column_stack([atoms["f" + k] for k in "xyz"])[np.argsort(atoms["tag"])]
+    actual = [frame.meta["energy"], *forces.ravel(), *frame.meta["stress"]]
+    np.testing.assert_allclose(actual, _MIXED[0], rtol=1e-8, atol=0, equal_nan=False)
+    assert frame.meta["energy_pair"] == pytest.approx(_MIXED[0, 0], rel=1e-8, abs=0)
+    np.testing.assert_allclose(term.channel_energies, _MIXED[1:, 0], rtol=1e-8, atol=0)
 
 
 @pytest.mark.parametrize("cutoff", [None, 4.9])

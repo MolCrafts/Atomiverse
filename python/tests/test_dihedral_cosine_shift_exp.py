@@ -8,8 +8,7 @@ import numpy as np
 import pytest
 
 
-@pytest.mark.parametrize("driver_type", [atv.Evaluate, atv.md.MD])
-def test_run_torsion(driver_type):
+def test_run_torsion():
     # The planar four-atom case in DihedralCosineShiftExp.LaunchMatchesPeriodicEnergiesForcesAndVirials.
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
@@ -27,13 +26,9 @@ def test_run_torsion(driver_type):
     torsions.insert("type_id", np.array([0], dtype=np.uint32))
     frame["dihedrals"] = torsions
 
-    driver = driver_type(device="cpu", units="lj")
+    driver = atv.Evaluate(device="cpu", units="lj")
     driver.set_evaluator(atv.potentials.dihedral.CosineShiftExp(umin=[2], phi0=[radians(37)], a=[2.5]))
-    if driver_type is atv.md.MD:
-        driver.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
-        driver.run(frame, 0)
-    else:
-        driver.run(frame)
+    driver.run(frame)
 
     assert frame.meta["energy_dihedral"] == pytest.approx(-1.515148098171862, rel=1e-8, abs=0)
     assert frame.meta["energy"] == frame.meta["energy_dihedral"]

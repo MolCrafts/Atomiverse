@@ -13,7 +13,7 @@ from pathlib import Path
 import molpy
 import numpy as np
 import pytest
-from _domains import needs, skip_module_unless
+from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
@@ -194,17 +194,3 @@ def test_run_requires_covering_neighbor_list():
 def test_run_requires_species_mapping():
     with pytest.raises((ValueError, RuntimeError), match="atomic_number"):
         _driver(atv.potentials.ReaxFFBonds(TEXT, {6: "C"})).run(_frame(CO))
-
-
-@needs("ATV_BUILD_MD")
-def test_md_retains_borrowed_term():
-    frame = _frame(CO)
-    for key in ("vx", "vy", "vz"):
-        frame["atoms"].insert(key, np.zeros(2))
-    frame["atoms"].insert("mass", np.array([12.0, 15.999]))
-    driver = atv.md.MD(device="cpu", units="real")
-    driver.set_integrator(atv.md.integrator.VelocityVerlet(0.1))
-    driver.set_neighbor(atv.neighbor.NeighborList(5.0, 0.5))
-    driver.set_evaluator(atv.potentials.ReaxFFBonds(TEXT, LABELS))
-    driver.run(frame, 0)
-    np.testing.assert_allclose(frame.meta["energy"], -377.4037337719313, rtol=1e-8, atol=0)

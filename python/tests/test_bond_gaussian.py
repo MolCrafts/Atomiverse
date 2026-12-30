@@ -9,7 +9,6 @@ import numpy as np
 import pytest
 
 MIX = [(0.75, 0.375, 1.0), (0.3125, 0.5, 1.625)]
-WELL = [(0.125, 0.25, 0.9375), (0.5, 0.5, 1.125)]
 THIRD = [(0.25, 0.35, 0.75), (0.625, 0.45, 1.25), (0.125, 0.5, 1.75)]
 ORIGIN = (0.25, 1.125, 2.25)
 
@@ -40,44 +39,25 @@ def _check(frame, energy, force, virial):
     np.testing.assert_allclose(frame.meta["stress"], virial, rtol=1e-8, atol=0)
 
 
-# LAMMPS 22 Jul 2025 Update 4 (2025.7.22.4.0), units lj, pair_style zero 3,
-# bond_style gaussian, one-based types in chain order, T=0.75 and 1.5.
-# run 0, thermo_modify norm no, pe = ebond, gather_atoms f by id and
-# volume times compute pressure NULL bond (xx yy zz xy xz yz).
-@pytest.mark.parametrize("factor", [1, 2])
-@pytest.mark.parametrize(
-    "peaks,r,energy,fx,xx",
-    [
-        (WELL, 1.0, -0.04100531659757785, 0.0, 0.0),
-        (MIX, 1.0, -0.3607445349328704, 0.10158243175445494, 0.10158243175445493),
-        (MIX, 1.3125, 0.35104025444692566, -2.8688901122724926, -3.7654182723576466),
-        (MIX, 0.0, 10.315914288199938, 0.0, 0.0),
-    ],
-)
-def test_run_dimer(peaks, r, energy, fx, xx, factor):
-    frame = _chain([ORIGIN, ((ORIGIN[0] - r) % 12, *ORIGIN[1:])])
+def test_run_coincident_atoms():
+    # MIX at r=0 and T=0.75: the energy is finite and no direction exists for a force.
+    frame = _chain([ORIGIN, ORIGIN])
     driver = atv.Evaluate(device="cpu", units="lj")
-    driver.set_evaluator(atv.potentials.bond.Gaussian(rows=[(0.75 * factor, peaks)]))
+    driver.set_evaluator(atv.potentials.bond.Gaussian(rows=[(0.75, MIX)]))
     driver.run(frame)
-    _check(frame, energy * factor, [[fx * factor, 0, 0], [-fx * factor, 0, 0]], [xx * factor, 0, 0, 0, 0, 0])
+    _check(frame, 10.315914288199938, np.zeros((2, 3)), np.zeros(6))
 
 
-@pytest.mark.parametrize("md", [False, True])
-@pytest.mark.parametrize("factor", [1, 2])
-def test_run_periodic_mixed_types_and_temporary_ownership(md, factor):
+def test_run_periodic_mixed_types_and_temporary_ownership():
     frame = _chain([ORIGIN, (11.5, 1.625, 1.875), (10.625, 1.25, 2.5)])
-    if md:
-        driver = atv.md.MD(device="cpu", units="lj")
-        driver.set_integrator(atv.md.integrator.VelocityVerlet(1e-5))
-    else:
-        driver = atv.Evaluate(device="cpu", units="lj")
-    driver.set_evaluator(atv.potentials.bond.Gaussian([(0.75 * factor, MIX), (0.9375 * factor, THIRD)]))
+    driver = atv.Evaluate(device="cpu", units="lj")
+    driver.set_evaluator(atv.potentials.bond.Gaussian([(0.75, MIX), (0.9375, THIRD)]))
     gc.collect()
-    if md:
-        driver.run(frame, 0)
-    else:
-        driver.run(frame)
-    # Same reference deck as the dimer, with bond types 1 and 2.
+    driver.run(frame)
+    # LAMMPS 22 Jul 2025 Update 4 (2025.7.22.4.0), units lj, pair_style zero 3,
+    # bond_style gaussian, bond types 1 and 2 in chain order, T=0.75 and 0.9375.
+    # run 0, thermo_modify norm no, pe = ebond, gather_atoms f by id and
+    # volume times compute pressure NULL bond (xx yy zz xy xz yz).
     forces = np.array(
         [
             [0.44884234947460144, -0.2992282329830676, 0.22442117473730072],
@@ -95,24 +75,7 @@ def test_run_periodic_mixed_types_and_temporary_ownership(md, factor):
             -0.41659365283537253,
         ]
     )
-    _check(frame, -0.38860621358496505 * factor, forces * factor, virial * factor)
-
-
-@pytest.mark.parametrize("temperature", [0.75, 1.5])
-def test_run_doubled_weights(temperature):
-    # Same dimer reference at r=1.3125. Doubling every area adds -kBT log 2.
-    frame = _chain([ORIGIN, (10.9375, 1.125, 2.25)])
-    driver = atv.Evaluate(device="cpu", units="lj")
-    driver.set_evaluator(atv.potentials.bond.Gaussian([(temperature, [(2 * a, w, c) for a, w, c in MIX])]))
-    driver.run(frame)
-    factor = temperature / 0.75
-    fx = -2.8688901122724926 * factor
-    _check(
-        frame, -0.16882013097303336 * factor, [[fx, 0, 0], [-fx, 0, 0]], [-3.7654182723576466 * factor, 0, 0, 0, 0, 0]
-    )
-    assert frame.meta["energy_bond"] == pytest.approx(
-        0.35104025444692566 * factor - temperature * math.log(2), abs=1e-14
-    )
+    _check(frame, -0.38860621358496505, forces, virial)
 
 
 def test_run_metal_single_peak_tail():

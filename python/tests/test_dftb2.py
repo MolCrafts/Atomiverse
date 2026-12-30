@@ -48,22 +48,6 @@ def test_periodic_results(hydrogen):
     np.testing.assert_array_equal(stress, method.last_stress())
 
 
-def test_gamma_tensor_shear(hydrogen):
-    hydrogen["atoms"]["y"][1] = -0.4
-    hydrogen["atoms"]["z"][1] = 0.2
-    method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
-    stress = method.calc_stress(hydrogen)
-    assert abs(stress[0]) > 1e-6
-    # The isolated bond virial is proportional to (1, -1/2, 1/4) outer itself.
-    np.testing.assert_allclose(
-        stress,
-        stress[0] * np.array([1, 0.25, 0.0625, -0.5, 0.25, -0.125]),
-        atol=1e-12,
-        rtol=0,
-    )
-    np.testing.assert_array_equal(stress, method.last_stress())
-
-
 def test_thermal_restrictions_and_failed_solve(hydrogen):
     with pytest.raises(ValueError, match="closed shell"):
         atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, multiplicity=3, electronic_temperature=30000)
@@ -301,38 +285,11 @@ def test_triclinic_d3_reference():
         np.testing.assert_allclose(high[3] - low[3], ref[13:].reshape(3, 3).T, atol=1e-8, rtol=0)
 
 
-@pytest.mark.parametrize("mode", ["bj", "atm"])
-def test_triclinic_d3_equivalent_cells(mode):
-    shear = _SKEW @ np.array([[1, 4, 0], [0, 1, 0], [0, 0, 1]])
-    rotation = np.array([[1, 2, 2], [2, 1, -2], [-2, 2, -1]]) / 3
-    shifted = _WATER.copy()
-    shifted[1] += shear @ [5, -2, 1]
-    e, q, f, s, disp = _periodic_water(_SKEW, _WATER, 22, mode)
-    for cell, xyz, r in (
-        (shear, _WATER, np.eye(3)),
-        (shear, shifted, np.eye(3)),
-        (rotation @ shear, _WATER @ rotation.T, rotation),
-    ):
-        energy, charges, forces, stress, d3 = _periodic_water(cell, xyz, 22, mode)
-        np.testing.assert_allclose(energy, e, atol=1e-5, rtol=0)
-        np.testing.assert_allclose(charges, q, atol=1e-5, rtol=0)
-        np.testing.assert_allclose(forces, f @ r.T, atol=1e-4, rtol=0)
-        np.testing.assert_allclose(stress, r @ s @ r.T, atol=1e-5, rtol=0)
-        np.testing.assert_allclose(d3, disp, atol=1e-7, rtol=0)
-
-
-# Same deck with a diagonal cell or with CutoffCN capped at 40 Bohr.
-@pytest.mark.parametrize(
-    "cell, cutoff, pair, triple",
-    [
-        (np.diag([5.1, 5.45, 5.8]), 22, -0.017908490458779625, 0.00006593141331734387),
-        (_SKEW, 43, -0.018095306741486183, 0.000073349264710032),
-    ],
-)
-def test_periodic_d3_cutoffs(cell, cutoff, pair, triple):
-    bj = _periodic_water(cell, _WATER, cutoff, "bj")[-1]
-    atm = _periodic_water(cell, _WATER, cutoff, "atm")[-1]
-    np.testing.assert_allclose([bj, atm - bj], [pair, triple], atol=1e-7, rtol=0)
+def test_periodic_d3_cutoffs():
+    # Same deck with CutoffCN capped at 40 Bohr.
+    bj = _periodic_water(_SKEW, _WATER, 43, "bj")[-1]
+    atm = _periodic_water(_SKEW, _WATER, 43, "atm")[-1]
+    np.testing.assert_allclose([bj, atm - bj], [-0.018095306741486183, 0.000073349264710032], atol=1e-7, rtol=0)
 
 
 @needs("ATV_BUILD_POTENTIALS")

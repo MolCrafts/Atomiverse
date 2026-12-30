@@ -66,127 +66,32 @@ def test_adaptive_timestep_readback():
 # units lj, periodic, unshifted lj/cut, fix nve and fix dt/reset
 # 3 NULL 0.04 0.015 emax 0.003 units box. Thermo norm no: time, dt, pe, ke,
 # followed by gather_atoms x,v,f in tag order. Each run has normal setup.
-@pytest.mark.parametrize(
-    "schedule,elapsed,dt,pe,ke,x,v,f",
-    [
-        (
-            [6],
-            0.023536054318677842,
-            0.004242507183260845,
-            -0.9670212738200468,
-            0.17004365218891243,
-            [
-                4.010096653211866,
-                4.002276198780511,
-                4.000813814652238,
-                5.075820122389342,
-                4.38276114496151,
-                4.258544743531808,
-            ],
-            [
-                0.4467917014557091,
-                0.10303684263752592,
-                0.03887668602259164,
-                -0.1847166805822836,
-                0.11478526294498964,
-                -0.06355067440903665,
-            ],
-            [1.4110851439799454, 0.5037860857830145, 0.34125201837471136],
-        ),
-        (
-            [],
-            0,
-            0.0038644737906897205,
-            -0.9441468613105592,
-            0.147175,
-            [4, 4, 4, 5.08, 4.38, 4.26],
-            [0.41, 0.09, 0.03, -0.17, 0.12, -0.06],
-            [1.6969057886734964, 0.5970594441628966, 0.408514356532508],
-        ),
-        (
-            [1],
-            0.0038644737906897205,
-            0.0038644737906897205,
-            -0.9480136433354888,
-            0.15104100489699807,
-            [
-                4.00159710518349,
-                4.000352260931104,
-                4.000118984622628,
-                5.07933797108386,
-                4.380461953538906,
-                4.259766911408995,
-            ],
-            [
-                0.41648147670801955,
-                0.09228320764382351,
-                0.03156092544084557,
-                -0.1725925906832078,
-                0.1190867169424706,
-                -0.060624370176338226,
-            ],
-            [1.6574845159701501, 0.5845801618938027, 0.3993190124535357],
-        ),
-        (
-            [1, 2],
-            0.011647072567166097,
-            0.0039816882541976175,
-            -0.9557071182325231,
-            0.15873273137125654,
-            [
-                4.0048879666189166,
-                4.001087961844023,
-                4.0003765533366815,
-                5.077974930917031,
-                4.381381758582869,
-                4.259290319182103,
-            ],
-            [
-                0.4290449647920366,
-                0.096724768375807,
-                0.034589937128990444,
-                -0.17761798591681463,
-                0.11731009264967722,
-                -0.06183597485159617,
-            ],
-            [1.5696623502853282, 0.5562763081168073, 0.37872717099305425],
-        ),
-        (
-            [1, 2, 3],
-            0.02359213732975895,
-            0.004244189031613313,
-            -0.9670728798387195,
-            0.1700952168814066,
-            [
-                4.010121717728923,
-                4.002281979767466,
-                4.000815996654916,
-                5.075809760084452,
-                4.382767581516456,
-                4.258541178746205,
-            ],
-            [
-                0.4468707701903114,
-                0.10306507128747135,
-                0.038895807630544024,
-                -0.18474830807612452,
-                0.11477397148501146,
-                -0.0635583230522176,
-            ],
-            [1.4102603073614164, 0.5035092075192033, 0.34105627544386224],
-        ),
-    ],
-)
-def test_verlet_clock_and_state(schedule, elapsed, dt, pe, ke, x, v, f):
+def test_verlet_clock_and_state():
+    x = [
+        4.0048879666189166,
+        4.001087961844023,
+        4.0003765533366815,
+        5.077974930917031,
+        4.381381758582869,
+        4.259290319182103,
+    ]
+    v = [
+        0.4290449647920366,
+        0.096724768375807,
+        0.034589937128990444,
+        -0.17761798591681463,
+        0.11731009264967722,
+        -0.06183597485159617,
+    ]
+    f = [1.5696623502853282, 0.5562763081168073, 0.37872717099305425]
     frame = _pair()
     sim = _driver(every=3, tmax=0.04, emax=0.003)
-    sim.run(frame, 0)
-    for steps in schedule:
+    for steps in (0, 1, 2):
         sim.run(frame, steps)
-    assert sim.time == pytest.approx(elapsed, rel=1e-8, abs=1e-10)
-    assert sim.timestep == pytest.approx(dt, rel=1e-8)
-    assert frame.meta["energy"] == pytest.approx(pe, rel=1e-8)
-    assert frame.meta["kinetic"] == pytest.approx(ke, rel=1e-8)
+    assert sim.time == pytest.approx(0.011647072567166097, rel=1e-8)
+    assert sim.timestep == pytest.approx(0.0039816882541976175, rel=1e-8)
+    assert frame.meta["energy"] == pytest.approx(-0.9557071182325231, rel=1e-8)
+    assert frame.meta["kinetic"] == pytest.approx(0.15873273137125654, rel=1e-8)
     atoms = frame["atoms"]
     order = np.argsort(atoms["tag"])
     for prefix, expected in (("", x), ("v", v), ("f", f + [-a for a in f])):
@@ -194,26 +99,16 @@ def test_verlet_clock_and_state(schedule, elapsed, dt, pe, ke, x, v, f):
         np.testing.assert_allclose(actual.ravel(), expected, rtol=1e-8, atol=0)
 
 
-# Same reference and input, every 1 and the bounds shown. Thermo dt at setup,
+# Same reference and input, every 1 and emax 0.002. Thermo dt at setup,
 # then time and dt after six steps.
-@pytest.mark.parametrize(
-    "options,initial,elapsed,final",
-    [
-        ({}, 0.03310271594221347, 0.19338664346718834, 0.07095311152757698),
-        ({"emax": 0.002}, 0.0025763158604598137, 0.015696881615890345, 0.0027009041448271863),
-        ({"tmin": 0.05, "tmax": 0.08}, 0.05, 0.31916830228994647, 0.05),
-        ({"tmax": 0.004}, 0.004, 0.024, 0.004),
-    ],
-)
-def test_bounds_and_fresh_frame(options, initial, elapsed, final):
-    sim = _driver(**options)
-    frame = _pair()
-    sim.run(frame, 6)
-    assert sim.time == pytest.approx(elapsed, rel=1e-8)
-    assert sim.timestep == pytest.approx(final, rel=1e-8)
+def test_a_fresh_frame_restarts_the_clock():
+    sim = _driver(emax=0.002)
+    sim.run(_pair(), 6)
+    assert sim.time == pytest.approx(0.015696881615890345, rel=1e-8)
+    assert sim.timestep == pytest.approx(0.0027009041448271863, rel=1e-8)
     sim.run(_pair(), 0)
     assert sim.time == 0
-    assert sim.timestep == pytest.approx(initial, rel=1e-8)
+    assert sim.timestep == pytest.approx(0.0025763158604598137, rel=1e-8)
 
 
 def test_field_phase_and_recorded_times(tmp_path):

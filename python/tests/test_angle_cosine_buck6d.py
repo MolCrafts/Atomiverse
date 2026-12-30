@@ -38,17 +38,9 @@ def _term(*, smooth=1):
     )
 
 
-@pytest.mark.parametrize("driver", [atv.Evaluate, atv.md.MD])
-def test_run_periodic_angle(driver):
+def test_run_periodic_angle():
     frame = _frame()
-    run = driver(device="cpu", units="lj")
-    run.set_neighbor(atv.neighbor.NeighborList(3.2, 0.3))
-    run.set_evaluator(_term())
-    if driver is atv.md.MD:
-        run.set_integrator(atv.md.integrator.VelocityVerlet(1e-5))
-        run.run(frame, 0)
-    else:
-        run.run(frame)
+    _evaluate(frame, _term())
     # AngleCosineBuck6D.LaunchMatchesPeriodicBendAndEndpointTerms pins the full result.
     np.testing.assert_allclose(frame.meta["energy"], 4.164595265965403, rtol=1e-8, atol=0)
     assert np.shape(frame.meta["stress"]) == (6,)
@@ -93,12 +85,9 @@ def test_constructor_preserves_inputs():
         term.smooth = 1
 
 
-@pytest.mark.parametrize(
-    "row", [(1, 0, 1, 1, 1), (1, 1, 1, -1, 1), (1, 1, 1, 1, 0), (np.nan, 1, 1, 1, 1), (1, 1, np.inf, 1, 1)]
-)
-def test_constructor_rejects_invalid_endpoint_row(row):
+def test_constructor_rejects_invalid_endpoint_row():
     with pytest.raises(ValueError, match="finite rows"):
-        atv.potentials.angle.CosineBuck6D([1], [1], [0], {(0, 0): row})
+        atv.potentials.angle.CosineBuck6D([1], [1], [0], {(0, 0): (1, 0, 1, 1, 1)})
 
 
 def test_constructor_rejects_duplicate_unordered_pair():

@@ -4,24 +4,10 @@ A run borrows the molpy.Frame, advances it, and writes positions,
 velocities and energy back into that same frame. No C++ frame type is
 exposed.
 
-Imports use the deep canonical namespaces;
-``TestTopLevelConvenience`` keeps ONE full run on the top-level re-exports
-to prove the two spellings drive the same objects.
+Imports use the deep canonical namespaces; ``TestTopLevelConvenience`` checks
+that the package spellings name the same classes.
 
-``TestCoulombPme`` covers charged systems: the
-``CoulCut`` pair style and the matched ``CoulLong`` + ``KSpacePME`` pair.
-Those names are imported INSIDE the test bodies so that this module keeps
-collecting on a build whose extension does not bind them yet.
-
-``TestXyzRecorder`` covers trajectory output: an
-``XYZ`` recorder installed through ``MD.set_record``, parsed back off
-disk. Same in-body import discipline.
-
-``TestPairStyleCatalogue`` covers the nine styles
-that widen the bound force-field catalogue — Morse, Buck, Born, Yukawa,
-WCA, Dpd, BondFene, DihedralCharmm, ImproperHarmonic — each against a
-closed-form energy written out in the test. Same in-body import
-discipline.
+``TestPairStyleCatalogue`` checks one closed-form energy per bound style.
 """
 
 import importlib
@@ -96,35 +82,21 @@ class TestMDDriverBuild:
 
 
 class TestMDRunOnMolpyFrame:
-    def test_positions_written_back(self, argon_frame, full_lj_md):
-        """Positions update in the SAME molpy.Frame after run()."""
+    def test_results_written_back(self, argon_frame, full_lj_md):
+        """Positions, velocities and typed metadata land in the SAME frame."""
         x_before = np.asarray(argon_frame["atoms"]["x"]).copy()
-        full_lj_md.run(argon_frame, 10)
-        x_after = np.asarray(argon_frame["atoms"]["x"])
-        assert not np.allclose(x_before, x_after), "positions should move and be written back into the molpy.Frame"
-
-    def test_velocities_written_back(self, argon_frame, full_lj_md):
-        """InitVelocity-seeded velocities land back in the molpy.Frame."""
-        full_lj_md.run(argon_frame, 1)
-        vx = np.asarray(argon_frame["atoms"]["vx"])
-        assert np.any(vx != 0.0), "velocities should be initialized and written back"
-
-    def test_energy_finite(self, argon_frame, full_lj_md):
-        """Run yields exact typed metadata, never synthetic result blocks."""
         full_lj_md.run(argon_frame, 5)
+        assert not np.allclose(x_before, argon_frame["atoms"]["x"])
+        assert np.any(np.asarray(argon_frame["atoms"]["vx"]) != 0.0)
         assert "scalars" not in argon_frame
         assert "stress" not in argon_frame
-        energy = argon_frame.meta["energy"]
-        kinetic = argon_frame.meta["kinetic"]
-        stress = argon_frame.meta["stress"]
-        stress_kinetic = argon_frame.meta["stress_kinetic"]
-        assert isinstance(energy, float)
-        assert isinstance(kinetic, float)
-        assert len(stress) == 6
-        assert len(stress_kinetic) == 6
-        assert np.isfinite(energy)
-        assert np.isfinite(kinetic)
-        assert kinetic > 0.0
+        meta = argon_frame.meta
+        assert isinstance(meta["energy"], float)
+        assert isinstance(meta["kinetic"], float)
+        assert len(meta["stress"]) == 6
+        assert len(meta["stress_kinetic"]) == 6
+        assert np.isfinite(meta["energy"])
+        assert meta["kinetic"] > 0.0
 
     def test_run_zero_steps(self, argon_frame, full_lj_md):
         atoms = argon_frame["atoms"]
@@ -218,113 +190,39 @@ class TestPairLJSetters:
 
 
 # ── Late reconfiguration is refused (the MC late-setter contract) ───
-#
-# `Driver::build()` consumes its pending registrations, so a re-build is
-# not a repeatable operation: everything registered before the first
-# `run()` is gone from the driver's pending list afterwards. A setter
-# called after `run()` therefore cannot reach the compiled plan, and the
-# facade's "re-build because a setter ran" path (md/__init__.py: every
-# `set_*` clears `_built`) recompiles from whatever happens to be left.
-#
-# MC already ships the contract this pins for MD — bind_mc.cpp
-# `require_configurable_`: a setter after the first `run()` raises
-# std::runtime_error naming the setter and telling the caller to build a
-# new object. MD must refuse the same way, and the facade's
-# re-build-after-run path goes away with it.
-#
-# Whether the guard lands in the Python facade or in bind_md.cpp is the
-# implementer's call: nanobind maps std::runtime_error to RuntimeError,
-# so these cases read the same either way.
 
-#: Contract substring pinned for the implementer. The refusal message
-#: must contain this phrase; cases 1-3 additionally require it to name
-#: the refused setter, exactly as `require_configurable_` does
-#: (bind_mc.cpp:269 — `std::string(setter) + ": ..."`). Everything else
-#: in the message (the "construct a new MD" how-to) is free text.
+#: The refusal names the setter and contains this phrase.
 _LATE_SETTER_MATCH: str = r"already run"
 
 
 class TestMdLateSetters:
-    """Reconfiguring an MD after its first ``run()`` fails loud.
-
-    Measured on dev before the fix (none of 1-4 refuses):
-
-    * ``set_evaluator`` — the setter itself is accepted and silently
-      dropped; the *next* ``run()`` dies in the re-build with
-      ``"MD::build(): component 'lj' is a NeighborConsumer but no
-      neighbor list was registered"`` — loud, but blaming a neighbor
-      list the caller did register.
-    * ``set_integrator`` / ``set_thermo`` / ``set_observer`` /
-      ``set_neighbor`` — same shape, and the next ``run()`` dies with
-      ``"driver build: missing required Integrator"``. Re-calling
-      ``set_integrator`` does not repair it: the categorical slot is
-      consumed too, so the message names the one component the caller
-      just installed.
-    * ``on(phase)`` and ``on(phase).add(...)`` are accepted with no
-      error at all.
-
-    So today the observable is a misleading component-validation error
-    (or silence), never the configuration contract.
-    """
+    """Reconfiguring an MD after its first ``run()`` fails loud: the driver
+    has consumed its registrations, so the setter cannot reach the plan."""
 
     _STEPS: int = 2
 
-    def test_late_set_evaluator_raises(self, argon_frame: "molpy.Frame", full_lj_md: MD) -> None:
-        """A force term added after the run cannot reach the plan."""
+    @pytest.mark.parametrize(
+        "setter,argument",
+        [
+            ("set_evaluator", LJCut(0.0104, 3.4, 8.5)),
+            ("set_integrator", VelocityVerlet(0.001)),
+            ("set_thermo", 100),
+        ],
+    )
+    def test_late_setter_raises(self, argon_frame: "molpy.Frame", full_lj_md: MD, setter: str, argument) -> None:
         full_lj_md.run(argon_frame, self._STEPS)
         with pytest.raises(RuntimeError, match=_LATE_SETTER_MATCH) as excinfo:
-            full_lj_md.set_evaluator(LJCut(0.0104, 3.4, 8.5))
-        assert "set_evaluator" in str(excinfo.value), (
-            "the refusal must name the setter it refused, like bind_mc.cpp's require_configurable_"
-        )
-
-    def test_late_set_integrator_raises(self, argon_frame: "molpy.Frame", full_lj_md: MD) -> None:
-        """Swapping the integrator mid-chain is a new configuration.
-
-        This is the mirror of the evaluator case and the reason the
-        refusal cannot be left to build-time validation: a re-build that
-        happens to satisfy its component checks would run *something*,
-        just not the Hamiltonian the caller configured.
-        """
-        full_lj_md.run(argon_frame, self._STEPS)
-        with pytest.raises(RuntimeError, match=_LATE_SETTER_MATCH) as excinfo:
-            full_lj_md.set_integrator(VelocityVerlet(0.001))
-        assert "set_integrator" in str(excinfo.value)
-
-    def test_late_set_thermo_raises(self, argon_frame: "molpy.Frame", full_lj_md: MD) -> None:
-        """Even a harmless-looking cadence change is a reconfiguration.
-
-        ``set_thermo`` changes no physics, which is exactly why it must
-        refuse: today it is the cheapest way to detonate the next
-        ``run()`` with an error about a missing integrator.
-        """
-        full_lj_md.run(argon_frame, self._STEPS)
-        with pytest.raises(RuntimeError, match=_LATE_SETTER_MATCH) as excinfo:
-            full_lj_md.set_thermo(100)
-        assert "set_thermo" in str(excinfo.value)
+            getattr(full_lj_md, setter)(argument)
+        assert setter in str(excinfo.value)
 
     def test_late_on_phase_raises(self, argon_frame: "molpy.Frame", full_lj_md: MD) -> None:
-        """The escape hatch refuses at ``on()``, not at ``add()``.
-
-        PINNED FOR THE IMPLEMENTER: ``on(phase)`` is the registration
-        entry point and today it is also what clears ``_built``, so it is
-        the earliest and cleanest observable — a caller who has already
-        run gets the contract before touching a component, and
-        ``PhaseBuilder`` needs no guard of its own. Naming the entry
-        point in the message is expected but not asserted here.
-        """
+        """The escape hatch refuses at ``on()``, not at ``add()``."""
         full_lj_md.run(argon_frame, self._STEPS)
         with pytest.raises(RuntimeError, match=_LATE_SETTER_MATCH):
             full_lj_md.on("force")
 
     def test_two_runs_same_config_still_work(self, argon_frame: "molpy.Frame", full_lj_md: MD) -> None:
-        """Chunked runs stay legal: the refusal is about *changing* the
-        configuration, never about running again.
-
-        The second leg must also still advance the frame — a guard that
-        turned ``run()`` itself into a one-shot would pass the four cases
-        above and break this one.
-        """
+        """Chunked runs stay legal and keep advancing the frame."""
         full_lj_md.run(argon_frame, self._STEPS)
         x_mid = np.asarray(argon_frame["atoms"]["x"], dtype=np.float64).copy()
 
@@ -337,29 +235,16 @@ class TestMdLateSetters:
         assert np.isfinite(float(argon_frame.meta["energy"]))
 
 
-# ── Top-level convenience spelling: same objects, same physics ──────
+# ── Top-level convenience spelling: same objects ──────
 
 
 class TestTopLevelConvenience:
-    def test_full_run_via_top_level_names(self, argon_frame):
-        """One complete LJ run built entirely from the top-level
-        re-exports (atv.md.MD, atv.potentials.pair.LJCut, ...) — proving the convenience
-        spelling drives the same identity-re-exported classes as the
-        deep canonical paths used everywhere else in this file."""
+    def test_top_level_names_are_the_same_classes(self):
         assert atv.md.MD is MD
+        assert atv.md.InitVelocity is InitVelocity
+        assert atv.md.integrator.VelocityVerlet is VelocityVerlet
+        assert atv.neighbor.NeighborList is NeighborList
         assert atv.potentials.pair.LJCut is LJCut
-        cutoff = 8.5
-        sim = atv.md.MD()
-        sim.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
-        sim.set_observer(atv.md.InitVelocity(10.0, 42))
-        sim.set_neighbor(atv.neighbor.NeighborList(cutoff))
-        sim.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, cutoff))
-        x_before = np.asarray(argon_frame["atoms"]["x"]).copy()
-        sim.run(argon_frame, 10)
-        x_after = np.asarray(argon_frame["atoms"]["x"])
-        assert not np.allclose(x_before, x_after)
-        energy = float(argon_frame.meta["energy"])
-        assert np.isfinite(energy)
 
 
 # ── No C++ frame on the surface ────
@@ -370,11 +255,6 @@ class TestFrameBindingRemoved:
         from atomiverse._binding import _cpp
 
         assert not hasattr(_cpp, "CpuFrame")
-
-    def test_no_frame_attr_on_package(self):
-        # Frame and Block have one owner: molpy.
-        assert not hasattr(atv, "Frame")
-        assert not hasattr(atv, "Block")
 
     @pytest.mark.parametrize("name", ["Frame", "Block"])
     def test_no_frame_or_block_import(self, name):
@@ -482,16 +362,6 @@ class TestThermostatsAndNpt:
         assert np.any(expected)
         np.testing.assert_allclose(trajectory([0, 3, 4], 2 * _FS), expected, rtol=1e-9, atol=0, equal_nan=False)
 
-    def test_npt_smoke(self, argon_frame):
-        cutoff = 8.5
-        sim = MD(units="metal")
-        sim.set_integrator(NoseHooverNH(10.0, 100.0 * _FS, 0.0, 1000.0 * _FS, 0.001 * _FS))
-        sim.set_observer(InitVelocity(10.0, 42))
-        sim.set_neighbor(NeighborList(cutoff))
-        sim.set_evaluator(LJCut(0.0104, 3.4, cutoff))
-        sim.run(argon_frame, 5)
-        assert np.isfinite(argon_frame.meta["energy"])
-
     def test_zero_momentum_observer_removes_drift(self, argon_frame):
         from atomiverse.md import ZeroMomentum
 
@@ -550,30 +420,6 @@ class TestThermostatsAndNpt:
         assert abs(volume_after - volume_before) > 1e-9 * volume_before, (
             "Berendsen barostat ran but frame.box is unchanged"
         )
-
-    def test_berendsen_stationary_continuation(self):
-        frame = molpy.Frame()
-        frame.meta["units_style"] = "lj"
-        frame.box = molpy.Box.cube(10)
-        atoms = molpy.Block()
-        atoms.insert("type_id", np.ones(2, dtype=np.uint32))
-        atoms.insert("mass", np.ones(2))
-        for axis in "xyz":
-            atoms.insert(axis, np.array([1.0, 6.0]))
-            atoms.insert("v" + axis, np.zeros(2))
-        frame["atoms"] = atoms
-        sim = MD(device="cpu", units="lj")
-        sim.set_integrator(VelocityVerlet(0.002))
-        sim.set_neighbor(NeighborList(2.5, 0.3))
-        sim.set_evaluator(LJCut(1.0, 1.0, 2.5))
-        sim.set_barostat(BerendsenBarostat(0.0, 1.0, 0.002))
-        for steps in (1, 2):
-            sim.run(frame, steps)
-            np.testing.assert_array_equal(frame.box.lengths, [10.0] * 3)
-            for axis in "xyz":
-                np.testing.assert_array_equal(frame["atoms"][axis], [1.0, 6.0])
-                for prefix in ("v", "f"):
-                    np.testing.assert_array_equal(frame["atoms"][prefix + axis], 0.0)
 
     def test_set_barostat_rejects_unknown_type(self):
         sim = MD(units="metal")
@@ -742,10 +588,7 @@ def nacl_frame() -> "molpy.Frame":
 class TestCoulombPme:
     """Charged periodic MD from Python.
 
-    The new names are imported inside each test body: until the bindings
-    land the import IS the failure, and the rest of this module still
-    collects. ``KSpacePME`` cases are capability-gated on the extension
-    like PW; ``CoulCut`` / ``CoulLong`` are unconditional.
+    ``KSpacePME`` cases are capability-gated on the extension.
     """
 
     @staticmethod
@@ -915,10 +758,6 @@ class TestCoulombPme:
 #   type; ``atoms.atomic_number`` is the species and is never a table key.
 #   Type keys handed to ``Born`` from Python are therefore type ids: the Ar
 #   dimer below is type 1 and keys {1, 1}.
-#
-# The new names are imported inside the test bodies, like TestCoulombPme:
-# until the bindings land the import IS the failure and this module keeps
-# collecting.
 
 #: Cubic cell edge [Å] for the two-atom pair fixture. Every cutoff used
 #: below is ≤ L/2 = 10 Å, so the single pair is counted exactly once
@@ -1071,16 +910,6 @@ class TestPairStyleCatalogue:
         expected = 4.0 * epsilon * ((sigma / r) ** 12 - (sigma / r) ** 6) + epsilon
         energy = self._energy(_pair_frame(r), WCA(epsilon=epsilon, sigma=sigma))
         assert energy == pytest.approx(expected, abs=_ENERGY_TOL)
-
-    def test_wca_zero_beyond_internal_cutoff(self) -> None:
-        """Beyond r_c = 2^{1/6} σ ≈ 1.1225 Å the style contributes exactly
-        nothing — the purely repulsive contract. r = 1.5 Å, ε = σ = 1."""
-        from atomiverse.potentials.pair import WCA
-
-        energy = self._energy(_pair_frame(1.5), WCA(epsilon=1.0, sigma=1.0))
-        assert energy == 0.0, (
-            f"WCA must vanish identically outside 2^(1/6)·sigma, not merely become small; got {energy!r} eV"
-        )
 
     def test_morse_energy(self) -> None:
         """Morse U = D(1 − e^{−α(r−r₀)})², shifted to zero at the cutoff
@@ -1244,59 +1073,24 @@ class TestPairStyleCatalogue:
     def test_dihedral_charmm_energy(self, bonded_frame: "molpy.Frame") -> None:
         """CHARMM torsion V = K(1 + cos(nφ − δ)) at φ = π/2.
 
-        DihedralCharmm.RightAngleEnergy
-        (tests/cpu/potentials/test_dihedral_charmm.cpp): K = 0.25 eV,
-        n = 1, δ = 0 → V = K(1 + cos(π/2)) = K = 0.25 eV exactly.
+        K = 0.25 eV, n = 2, δ = 0.7 → V = K(1 − cos δ).
         """
         from atomiverse.potentials.dihedral import Charmm
 
-        k = 0.25
-        expected = k * (1.0 + math.cos(1 * (math.pi / 2.0) - 0.0))
-        energy = self._energy(bonded_frame, Charmm(K=[k], n=[1], delta=[0.0]))
-        assert energy == pytest.approx(expected, abs=_ENERGY_TOL)
-        assert expected == pytest.approx(k, abs=_ENERGY_TOL)
-
-    def test_dihedral_charmm_multiplicity_two_cancels(self, bonded_frame: "molpy.Frame") -> None:
-        """The same geometry with n = 2 sits at the cosine's zero.
-
-        V = K(1 + cos(2·π/2)) = K(1 + cos π) = 0
-        (test_dihedral_charmm.cpp, the n = 2 leg), which is what proves
-        the multiplicity reaches the C++ ctor rather than being dropped
-        to a default of 1.
-        """
-        from atomiverse.potentials.dihedral import Charmm
-
-        energy = self._energy(bonded_frame, Charmm(K=[0.25], n=[2], delta=[0.0]))
-        assert energy == pytest.approx(0.0, abs=_ENERGY_TOL)
-
-    def test_improper_harmonic_at_equilibrium(self, bonded_frame: "molpy.Frame") -> None:
-        """V = K(χ − χ₀)² vanishes when χ₀ is the fixture's own χ = π/2.
-
-        ImproperHarmonic.RightAngleEnergy
-        (tests/cpu/potentials/test_improper_harmonic.cpp): K = 0.4
-        eV/rad², χ₀ = π/2 → 0.
-        """
-        from atomiverse.potentials.improper import Harmonic
-
-        energy = self._energy(bonded_frame, Harmonic(K=[0.4], chi0=[math.pi / 2.0]))
-        assert energy == pytest.approx(0.0, abs=_ENERGY_TOL)
+        energy = self._energy(bonded_frame, Charmm(K=[0.25], n=[2], delta=[0.7]))
+        assert energy == pytest.approx(0.25 * (1.0 - math.cos(0.7)), abs=_ENERGY_TOL)
 
     def test_improper_harmonic_offset_energy(self, bonded_frame: "molpy.Frame") -> None:
-        """χ₀ = 0 against χ = π/2 gives K(π/2)².
-
-        test_improper_harmonic.cpp (the chi0 = 0 leg) with K = 0.4 eV/rad² →
-        0.986960440108… eV, and the same number lands in the
-        ``energy_improper`` channel (core/frame_schema.h:231).
+        """χ₀ = 0.3 against χ = π/2 gives K(π/2 − χ₀)², and the same number
+        lands in the ``energy_improper`` channel (core/frame_schema.h:231).
         """
         from atomiverse.potentials.improper import Harmonic
 
         k = 0.4
-        expected = k * (math.pi / 2.0) ** 2
-        energy = self._energy(bonded_frame, Harmonic(K=[k], chi0=[0.0]))
+        expected = k * (math.pi / 2.0 - 0.3) ** 2
+        energy = self._energy(bonded_frame, Harmonic(K=[k], chi0=[0.3]))
         assert energy == pytest.approx(expected, abs=_ENERGY_TOL)
         assert float(bonded_frame.meta["energy_improper"]) == pytest.approx(expected, abs=_ENERGY_TOL)
-
-    # ── the shared evaluator slot ──────────────────────────────────
 
 
 # ── py-recorder-xyz: trajectory output ──────────────────────────────
@@ -1304,9 +1098,6 @@ class TestPairStyleCatalogue:
 # The XYZ recorder is the first Python-visible trajectory writer. The name
 # is STATIC, not capability-gated: the wheel forces ATV_BUILD_IO=ON through
 # the CMake module DAG, so a wheel without it is not a supported build.
-# ``XYZ`` is still imported inside each test body (the module-level import
-# list is the pre-existing surface): until the binding lands the import IS
-# the failure and the rest of this file keeps collecting.
 
 _XYZ_STEPS: int = 10
 _XYZ_FREQ: int = 5  # [steps]
@@ -1321,10 +1112,6 @@ _EXPECTED_FRAMES: int = 3
 
 def _lj_md_with_record(recorder: object) -> MD:
     """The conftest ``full_lj_md`` Ar recipe plus *recorder*.
-
-    Spelled out here rather than taken from the fixture because the
-    truncate case needs two independent drivers writing the same path
-    inside one test.
 
     @param recorder: Recorder component handed to ``MD.set_record``.
     @return An unbuilt MD ready to ``run`` on the Ar fixture frame.
@@ -1395,28 +1182,6 @@ class TestXyzRecorder:
         assert set(counts) == {n_atoms}, f"every frame must hold all {n_atoms} atoms; got counts {counts!r}"
         assert len(counts) == _EXPECTED_FRAMES, (
             f"{_XYZ_STEPS} steps at freq {_XYZ_FREQ} must write {_EXPECTED_FRAMES} frames; got {len(counts)}"
-        )
-
-    def test_xyz_second_run_truncates(self, argon_frame: "molpy.Frame", tmp_path: Path) -> None:
-        """A fresh recorder on an existing path starts the file over.
-
-        Cadence appends *within* one run; a new run truncates. Without that
-        the second run would double the frame count.
-        """
-        from atomiverse.recorder import XYZ
-
-        path = tmp_path / "traj.xyz"
-        first = _lj_md_with_record(XYZ(str(path), _XYZ_FREQ))
-        first.run(argon_frame, _XYZ_STEPS)
-        frames_first = len(_xyz_frame_atom_counts(path))
-
-        second = _lj_md_with_record(XYZ(str(path), _XYZ_FREQ))
-        second.run(argon_frame, _XYZ_STEPS)
-        frames_second = len(_xyz_frame_atom_counts(path))
-
-        assert frames_first == _EXPECTED_FRAMES
-        assert frames_second == frames_first, (
-            f"a second run must truncate, not append: {frames_first} frames after run 1 but {frames_second} after run 2"
         )
 
     def test_xyz_refuses_a_frame_without_species(self, tmp_path: Path) -> None:

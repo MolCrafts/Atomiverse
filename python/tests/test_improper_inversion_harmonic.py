@@ -3,15 +3,14 @@
 import molpy
 import numpy as np
 import pytest
-from _domains import needs, skip_module_unless
+from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
 
 
-@pytest.mark.parametrize("driver", ["evaluate", pytest.param("md", marks=needs("ATV_BUILD_MD"))])
-def test_inversion(bonded_frame, driver):
+def test_inversion(bonded_frame):
     # The unreflected 17-degree case in ImproperInversionHarmonic.LaunchMatchesAsymmetricInversion.
     frame = bonded_frame
     frame.box = molpy.Box.cube(12.0)
@@ -20,14 +19,7 @@ def test_inversion(bonded_frame, driver):
     atoms["y"][:] = [0.25, 0.625, 1.375, 11.375]
     atoms["z"][:] = [11.625, 11.375, 0.125, 0.375]
     term = atv.potentials.improper.InversionHarmonic(K=[3.75], omega0=[np.deg2rad(17)])
-    if driver == "evaluate":
-        atv.Evaluate(units="lj").set_evaluator(term).run(frame)
-    else:
-        md = atv.md.MD(units="lj")
-        md.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
-        md.set_neighbor(atv.neighbor.NeighborList(4.0, 0.3))
-        md.set_evaluator(term)
-        md.run(frame, 0)
+    atv.Evaluate(units="lj").set_evaluator(term).run(frame)
     assert frame.meta["energy_improper"] == pytest.approx(2.459084800959136, rel=1e-8)
     assert frame.meta["energy"] == frame.meta["energy_improper"]
     assert np.shape(frame.meta["stress"]) == (6,)

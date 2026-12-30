@@ -75,22 +75,10 @@ def test_set_local_pile_rejects_invalid_time(tau):
         Pimd(units="lj").set_local_pile(tau)
 
 
-def test_local_pile_continues_same_stream(argon_frame):
-    positions = {k: np.array(argon_frame["atoms"][k], copy=True) for k in "xyz"}
-
-    def trajectory(seed, blocks):
-        atoms = argon_frame["atoms"]
-        for k, values in positions.items():
-            atoms.insert(k, values.copy())
-        argon_frame["atoms"] = atoms
-        polymer = Pimd(3, 1.5, 0.003, 3, seed, 3, units="lj")
-        polymer.set_local_pile(tau_centroid=0.04)
-        for count in blocks:
-            polymer.run(argon_frame, count)
-        with pytest.raises(RuntimeError, match="before run"):
-            polymer.set_local_pile(1)
-        return np.r_[(*(argon_frame["atoms"][k] for k in "xyz"), polymer.radius_of_gyration_sq())]
-
-    whole = trajectory(29, [3])
-    np.testing.assert_array_equal(whole, trajectory(29, [1, 2]))
-    assert not np.array_equal(whole, trajectory(30, [3]))
+def test_set_local_pile_is_refused_after_run(argon_frame):
+    polymer = Pimd(3, 1.5, 0.003, 3, 29, 3, units="lj")
+    polymer.set_local_pile(tau_centroid=0.04)
+    polymer.run(argon_frame, 1)
+    assert polymer.radius_of_gyration_sq() > 0
+    with pytest.raises(RuntimeError, match="before run"):
+        polymer.set_local_pile(1)

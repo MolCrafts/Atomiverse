@@ -1,4 +1,4 @@
-"""Signed periodic helix torsions through the public evaluators."""
+"""Signed periodic helix torsions through Evaluate."""
 
 from pathlib import Path
 
@@ -37,8 +37,13 @@ _CASES += [
 ]
 
 
-def _evaluate(driver, xyz, order, md, box=12.0):
-    n = len(order)
+@pytest.mark.parametrize("case", range(len(_CASES)))
+def test_run_matches_helix_pin(case):
+    xyz, rows, box = _CASES[case]
+    n = len(xyz)
+    order = np.arange(n)[::-1]
+    driver = atv.Evaluate(device="cpu", units="lj")
+    driver.set_evaluator(atv.potentials.dihedral.Helix(*zip(*rows, strict=True)))
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.cube(box)
@@ -55,31 +60,15 @@ def _evaluate(driver, xyz, order, md, box=12.0):
         block.insert("atom" + key, np.argsort(order)[ids + axis].astype(np.uint32))
     block.insert("type_id", ids)
     frame["dihedrals"] = block
-    if md:
-        driver.run(frame, 0)
-    else:
-        driver.run(frame)
+    driver.run(frame)
     forces = np.column_stack([frame["atoms"]["f" + key] for key in "xyz"])
     forces = forces[np.argsort(frame["atoms"]["tag"])]
     np.testing.assert_allclose(forces.sum(axis=0), 0, atol=1e-12)
-    return np.r_[frame.meta["energy"], frame.meta["energy_dihedral"], frame.meta["stress"], forces.ravel()]
-
-
-@pytest.mark.parametrize("md", [False, True])
-@pytest.mark.parametrize("case", range(len(_CASES)))
-def test_run_matches_helix_pin(case, md):
-    xyz, rows, box = _CASES[case]
-    driver = (atv.md.MD if md else atv.Evaluate)(device="cpu", units="lj")
-    driver.set_evaluator(atv.potentials.dihedral.Helix(*zip(*rows, strict=True)))
-    if md:
-        driver.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
-        driver.set_thermo(1, keywords=["pe", "press"])
-    for order in (np.arange(len(xyz)), np.arange(len(xyz))[::-1]):
-        actual = _evaluate(driver, xyz, order, md, box)
-        expected = _PINS[case, : len(actual)]
-        zero = expected == 0
-        np.testing.assert_allclose(actual[zero], 0, atol=1e-12)
-        np.testing.assert_allclose(actual[~zero], expected[~zero], rtol=1e-8, atol=0)
+    actual = np.r_[frame.meta["energy"], frame.meta["energy_dihedral"], frame.meta["stress"], forces.ravel()]
+    expected = _PINS[case, : len(actual)]
+    zero = expected == 0
+    np.testing.assert_allclose(actual[zero], 0, atol=1e-12)
+    np.testing.assert_allclose(actual[~zero], expected[~zero], rtol=1e-8, atol=0)
 
 
 def test_constructor_preserves_signed_coefficients():
@@ -89,16 +78,3 @@ def test_constructor_preserves_signed_coefficients():
         term.A = [0]
     with pytest.raises(ValueError, match="non-finite"):
         atv.potentials.dihedral.Helix([1], [np.nan], [3])
-
-
-def test_run_superposes_harmonics_and_distinguishes_reflection():
-    def result(row, sign):
-        driver = atv.Evaluate(device="cpu", units="lj")
-        driver.set_evaluator(atv.potentials.dihedral.Helix(*([value] for value in row)))
-        xyz = np.array([[5.0, 6, 5], [5, 5, 5], [6, 5, 5], [6, 5, 5 + sign]])
-        return _evaluate(driver, xyz, np.arange(4), False)
-
-    positive = result(_A, 1)
-    components = [result(row, 1) for row in np.eye(3)]
-    np.testing.assert_allclose(positive, np.dot(_A, components), rtol=1e-12, atol=1e-12)
-    assert positive[0] - result(_A, -1)[0] == pytest.approx(-np.sqrt(2) * _A[2], abs=1e-12)

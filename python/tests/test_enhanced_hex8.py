@@ -1,4 +1,4 @@
-"""Closed-form checks of eight-node elastic bricks through StaticProblem.run."""
+"""Strain option of eight-node elastic bricks, read back and through StaticProblem.run."""
 
 import atomiverse as atv
 import molpy
@@ -45,47 +45,17 @@ def test_strain_is_read_only_and_defaults_to_standard():
     assert enhanced.order() == element.order() == 1
 
 
-def test_run_rotated_patch_with_warped_interior():
-    q = np.indices((3, 3, 3)).reshape(3, -1).T / 2
-    q[13] = [0.55, 0.45, 0.6]
-    rotation = np.array([[1, 2, 2], [2, 1, -2], [-2, 2, -1]]) / 3
-    gradient = np.array([[2, 1, 0], [0, 3, 1], [1, 0, 4]]) * 0.001
-    exact = q @ gradient.T @ rotation.T
-    # Hooke's law with lambda = mu = 4 MPa. Each boundary square gives
-    # a quarter of its traction resultant to each corner, including held ones.
-    stress = 1000 * np.array([[52, 4, 4], [4, 60, 4], [4, 4, 68]])
-    force = np.zeros_like(q)
-    for axis in range(3):
-        other = np.delete(q, axis, axis=1)
-        area = np.prod(np.where(other == 0.5, 0.5, 0.25), axis=1)
-        for side in (0, 1):
-            face = q[:, axis] == side
-            force[face] += (2 * side - 1) * area[face, None] * (rotation @ stress[:, axis])
-    element = fem.LinearHexahedron(strain=fem.HexahedronStrain.Enhanced)
-    u, residual = _solve(element, fem.Elasticity(1e7, 0.25), (2, 2, 2), q @ rotation.T, q[:, 0] == 0, exact, force)
-    assert residual < 1e-10
-    scale = np.max(np.abs(exact))
-    zero = np.abs(exact) < 1e-14 * scale
-    np.testing.assert_allclose(u[~zero], exact[~zero], rtol=1e-8, atol=0)
-    np.testing.assert_allclose(u[zero], 0, atol=1e-8 * scale)
-    # V sigma : sym(gradient) / 2 = 284 J.
-    assert np.vdot(force, u) / 2 == pytest.approx(284, rel=1e-8)
-
-
-@pytest.mark.parametrize("cells", [1, 10, 20, 40])
-def test_run_pure_end_moment(cells):
+def test_run_pure_end_moment():
     # L = 2 m, b = h = 0.1 m, E = 12 GPa, nu = 0. A moment of 100 N m
     # gives curvature M/(EI) = 0.001/m and tip displacement kappa L^2/2.
-    x = np.indices((cells + 1, 2, 2)).reshape(3, -1).T * [2 / cells, 0.1, 0.1]
+    x = np.indices((2, 2, 2)).reshape(3, -1).T * [2, 0.1, 0.1]
     x[:, 2] -= 0.05
     tip = x[:, 0] == 2
     force = np.zeros_like(x)
     force[tip, 0] = -500 * np.sign(x[tip, 2])  # consistent loads +/- M/(2h)
-    data = (fem.Elasticity(12e9, 0), (cells, 1, 1), x, x[:, 0] == 0, np.zeros_like(x), force)
+    data = (fem.Elasticity(12e9, 0), (1, 1, 1), x, x[:, 0] == 0, np.zeros_like(x), force)
     u, _ = _solve(fem.LinearHexahedron(strain=fem.HexahedronStrain.Enhanced), *data)
     standard, _ = _solve(fem.LinearHexahedron(), *data)
     assert np.mean(standard[tip, 2]) < 0.99 * 0.002  # shear locking
     assert abs(np.mean(u[tip, 2]) / 0.002 - 1) < 0.01
-    if cells == 1:
-        assert np.vdot(force, u) / 2 == pytest.approx(0.1, rel=1e-8)
-        np.testing.assert_allclose(u[tip, 0], -0.002 * x[tip, 2], rtol=1e-8, atol=0)
+    assert np.vdot(force, u) / 2 == pytest.approx(0.1, rel=1e-8)

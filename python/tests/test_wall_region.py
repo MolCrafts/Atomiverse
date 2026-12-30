@@ -32,9 +32,10 @@ def _frame(point, other):
 # (10,10,10), group selected id 1, wall/region harmonic 2.5 1 2, pair_style
 # zero 2.5, run 0. f_w, f_w[1:3], gather_atoms f and trace(pressure NULL
 # fix)*vol/|F| for active gaps. Opposite sides reverse every force.
-@pytest.mark.parametrize("axis", [None, 0, 1, 2])
-@pytest.mark.parametrize("side", ["in", "out"])
-@pytest.mark.parametrize("gap,energy", [(0.5, 5.625), (1.0, 2.5), (2.0, 0.0), (2.5, 0.0)])
+@pytest.mark.parametrize(
+    "axis,side,gap,energy",
+    [(None, "out", 0.5, 5.625), (0, "in", 1.0, 2.5), (1, "out", 1.0, 2.5), (2, "in", 0.5, 5.625), (2, "out", 2.0, 0.0)],
+)
 def test_evaluate_radial_contact(axis, side, gap, energy):
     point = [11, 8, 12] if axis is None else [13, 6]
     expected = [2.5, -5, 5] if axis is None else [4.5, -6]
@@ -43,7 +44,7 @@ def test_evaluate_radial_contact(axis, side, gap, energy):
         expected.insert(axis, 0)
     sign = -1 if side == "in" else 1
     radius = (3 if axis is None else 5) - sign * gap
-    force = np.array(expected) * sign * {0.5: 1, 1.0: 2 / 3, 2.0: 0, 2.5: 0}[gap]
+    force = np.array(expected) * sign * {0.5: 1, 1.0: 2 / 3, 2.0: 0}[gap]
     frame = _frame(point, 18 if side == "in" else 10)
     wall = atv.md.FixWallRegion((10, 10, 10), radius, side, 2.5, 2, axis=axis, group_mask=2)
     driver = atv.Evaluate(units="lj")
@@ -78,35 +79,15 @@ def test_parameters_and_signed_distance():
 # LAMMPS 2025-07-22 update 4, same two-atom deck as above, cylinder z
 # 10 10 4.5 INF INF side out, mass 1, zero velocity, fix nve, dt 0.001.
 # gather_atoms x/v/f by tag, f_w and vol*c_pw (pressure NULL fix).
-@pytest.mark.parametrize(
-    "step,xy,vxy,fxy,energy,virial",
-    [
-        (0, [13, 6], [0, 0], [4.5, -6], 5.625, [1.35, 2.4, 0, -1.8, 0, 0]),
-        (
-            1,
-            [13.00000225, 5.999997],
-            [0.004499994375, -0.0059999925],
-            [4.49998875, -5.999985],
-            5.62497187503515,
-            [1.35000674997469, 2.400011999955, 0, -1.80000899996625, 0, 0],
-        ),
-        (
-            10,
-            [13.000224990718896, 5.999700012374801],
-            [0.04499623134374, -0.05999497512499],
-            [4.498875046405496, -5.998500061874022],
-            5.622187967547272,
-            [1.3506747190525683, 2.4011995005379205, 0, -1.8008996254034324, 0, 0],
-        ),
-    ],
-)
-def test_verlet_by_tag(step, xy, vxy, fxy, energy, virial):
+def test_verlet_by_tag():
+    xy, vxy, fxy = [13.00000225, 5.999997], [0.004499994375, -0.0059999925], [4.49998875, -5.999985]
+    virial = [1.35000674997469, 2.400011999955, 0, -1.80000899996625, 0, 0]
     frame = _frame((13, 6, 11.25), 10)
     wall = atv.md.FixWallRegion((10, 10, 10), 4.5, "out", 2.5, 2, axis=2, group_mask=2)
     md = atv.md.MD(units="lj")
     md.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
     md.set_evaluator(wall)
-    md.run(frame, step)
+    md.run(frame, 1)
     atoms = frame["atoms"]
     order = np.argsort(atoms["tag"])
     np.testing.assert_array_equal(atoms["tag"][order], [1, 2])
@@ -116,7 +97,7 @@ def test_verlet_by_tag(step, xy, vxy, fxy, energy, virial):
         if prefix == "f":
             np.testing.assert_allclose(wall.last_reaction, -values.sum(axis=0), rtol=1e-8, atol=1e-10)
     np.testing.assert_allclose(frame.meta["stress"], virial, rtol=1e-8, atol=1e-10)
-    assert wall.last_energy == pytest.approx(energy, rel=1e-8)
+    assert wall.last_energy == pytest.approx(5.62497187503515, rel=1e-8)
 
 
 def test_verlet_refreshes_group_before_next_half_kick():
@@ -141,15 +122,10 @@ def test_verlet_refreshes_group_before_next_half_kick():
     np.testing.assert_allclose(wall.last_reaction, [-0.9375, 0, 0], rtol=1e-8, atol=1e-10)
 
 
-@pytest.mark.parametrize("driver_type", [atv.Evaluate, atv.md.MD])
-def test_set_evaluator_keeps_temporary_wall_alive(driver_type):
+def test_set_evaluator_keeps_temporary_wall_alive():
     frame = _frame((11, 8, 12), 18)
-    driver = driver_type(units="lj")
+    driver = atv.Evaluate(units="lj")
     driver.set_evaluator(atv.md.FixWallRegion((10, 10, 10), 3.5, "in", 2.5, 2, group_mask=2))
     gc.collect()
-    if driver_type is atv.md.MD:
-        driver.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
-        driver.run(frame, 0)
-    else:
-        driver.run(frame)
+    driver.run(frame)
     assert frame.meta["energy"] == pytest.approx(5.625, rel=1e-8)

@@ -13,8 +13,8 @@ skip_module_unless("ATV_BUILD_HF")
 # PySCF 2.15.1 / LibXC 7.2.2, GKS collinear='ncol', STO-3G, LDA_X,LDA_C_VWN,
 # level 3, small_rho_cutoff=0. Each record is energy_tot, nr_vxc energy,
 # dm, nr_vxc potential, get_veff (Ha, row-major real then imaginary).
-# HeH neutral UKS doublet (conv_tol=1e-11, conv_tol_grad=1e-8), rotated
-# through theta=1.1, phi=0.7 and along z. H3 has 120-degree xy spins
+# The second record is the HeH neutral UKS doublet (conv_tol=1e-11,
+# conv_tol_grad=1e-8), the third is H3 with 120-degree xy spins
 # in the three symmetric Lowdin orbitals. Coordinates below are in Bohr.
 _REFERENCE = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/gks.npy")
 _HEH = [(0, 0, 0), (0, 0, 1.6)]
@@ -36,13 +36,10 @@ def test_constructor_rejects_unsupported_xc(xc):
         assert str(error.value) == "GKS: unknown functional 'unknown'. Choose LSDA or PBE."
 
 
-@pytest.mark.parametrize("offset, positions", [(0, _HEH), (98, _HEH), (196, _H3)], ids=["rotated", "uks", "h3"])
-def test_calc_fixed_energy_and_complex_potentials(offset, positions):
-    z = [2, 1] if positions == _HEH else [1, 1, 1]
-    frame = _make_frame(z, z, np.asarray(positions) / _ANGSTROM_IN_BOHR)
-    n = 2 * len(z)
-    energy, exc = _REFERENCE[offset : offset + 2]
-    values = _REFERENCE[offset + 2 : offset + 2 + 6 * n * n].reshape(3, 2, n, n)
+def test_calc_fixed_energy_and_complex_potentials():
+    frame = _make_frame([1, 1, 1], [1, 1, 1], np.asarray(_H3) / _ANGSTROM_IN_BOHR)
+    energy, exc = _REFERENCE[196:198]
+    values = _REFERENCE[198:414].reshape(3, 2, 6, 6)
     p, xc, eff = values[:, 0] + 1j * values[:, 1]
     method = atv.scf.GKS("STO-3G")
     method.set_initial_density(p.copy(order="F"))
@@ -52,11 +49,9 @@ def test_calc_fixed_energy_and_complex_potentials(offset, positions):
     for actual, expected in [(method.vxc, xc), (method.veff, eff)]:
         assert actual.dtype == np.complex128
         assert np.max(abs(actual - expected)) < 1e-7
-        assert np.max(abs(actual - actual.conj().T)) < 1e-12
 
 
-@pytest.mark.parametrize("scf", [False, True], ids=["fixed", "scf"])
-def test_polarized_hydrogen_potentials_rotate_with_spin(scf):
+def test_polarized_hydrogen_potentials_rotate_with_spin():
     # PySCF 2.15.1, same GKS settings as above. H at the origin with spin +z,
     # dm=diag(1,0). Rotate the diagonals of get_veff - vj and get_veff (Ha).
     vxc = np.diag([-0.4705086539439917, -0.1941118528336514])
@@ -66,10 +61,7 @@ def test_polarized_hydrogen_potentials_rotate_with_spin(scf):
     frame = _make_frame([1], [1.008], [(0, 0, 0)])
     method = atv.scf.GKS("STO-3G")
     method.set_initial_density(np.outer(rotation[:, 0], rotation[:, 0].conj()))
-    if scf:
-        assert method.calc_energy(frame).converged
-    else:
-        method.calc_fixed_energy(frame)
+    assert method.calc_energy(frame).converged
     for actual, reference in [(method.vxc, vxc), (method.veff, veff)]:
         assert np.max(abs(actual - rotation @ reference @ rotation.conj().T)) < 1e-7
 

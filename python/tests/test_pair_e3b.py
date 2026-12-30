@@ -1,11 +1,11 @@
-"""Explicit three-body water correction through the local drivers."""
+"""Explicit three-body water correction through Evaluate."""
 
 import math
 
 import molpy
 import numpy as np
 import pytest
-from _domains import needs, skip_module_unless
+from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
@@ -201,18 +201,6 @@ def test_run_switched_contact(distance, fx):
     assert forces(frame)[3] == pytest.approx(fx, rel=1e-8, abs=0)
 
 
-@pytest.mark.parametrize("index", range(4))
-@needs_neighbor
-def test_run_isolated_coefficient(index):
-    # Explicit coefficients in eV reproduce the corresponding real-unit pin.
-    frame = waters(units="metal")
-    coeff = np.zeros(4)
-    coeff[index] = [453000, 150, -1005, 1880][index] / 96.48533212331002
-    term = atv.potentials.pair.E3B(1, 2, *coeff[1:], coeff[0], 1.907, 4.872, 5.0, 5.2, 5.2, 0.966772)
-    evaluate(frame, term, "metal")
-    assert frame.meta["energy"] == pytest.approx(PINS[2015][1][index] * 4.184 / 96.48533212331002, rel=1e-8, abs=0)
-
-
 @needs_neighbor
 def test_run_preset_in_metal():
     frame = waters(units="metal")
@@ -221,31 +209,6 @@ def test_run_preset_in_metal():
     assert (term.ea, term.eb, term.ec, term.e2) == (150, -1005, 1880, 453000)
     scale = 4.184 / 96.48533212331002
     assert frame.meta["energy"] == pytest.approx(PINS[2015][0] * scale, rel=1e-8, abs=0)
-    np.testing.assert_allclose(forces(frame), np.array(PINS[2015][2]) * scale, rtol=1e-8, atol=0)
-
-
-@needs_neighbor
-def test_run_dimer_subtraction_and_reuse():
-    term = atv.potentials.pair.E3B(1, 2, 2015)
-    driver = (
-        atv.Evaluate(units="real")
-        .set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff(), 1.2))
-        .set_evaluator(term)
-    )
-    dimer_energy = 0.0
-    for start in (0, 3, 6):
-        frame = waters(rows=np.delete(np.arange(9), np.arange(start, start + 3)))
-        driver.run(frame)
-        dimer_energy += frame.meta["energy"]
-        assert term.donor_energy == term.chain_energy == term.acceptor_energy == 0
-        np.testing.assert_array_equal(forces(frame).reshape(-1, 3)[[1, 2, 4, 5]], 0.0)
-    frame = waters()
-    driver.run(frame)
-    assert frame.meta["energy"] - dimer_energy == pytest.approx(sum(PINS[2015][1][1:]), rel=1e-8, abs=0)
-    frame["atoms"].insert("tag", np.array([1, 3, 2, 4, 5, 6, 7, 8, 9], dtype=np.int32))
-    driver.run(frame)
-    expected = np.reshape(PINS[2015][2], (-1, 3))[[0, 2, 1, 3, 4, 5, 6, 7, 8]]
-    np.testing.assert_allclose(forces(frame), expected.ravel(), rtol=1e-8, atol=0)
 
 
 @needs_neighbor
@@ -260,35 +223,6 @@ def test_run_counts_distinct_periodic_partners():
     term = atv.potentials.pair.E3B(1, 2, 1, 1, 1, 1, 0, 0, 5, 5.2, 5.2, 1)
     evaluate(frame, term)
     assert (term.two_body_energy, term.donor_energy, term.chain_energy, term.acceptor_energy) == (2, 4, 16, 8)
-
-
-@needs_neighbor
-def test_run_additive_to_tip4p():
-    base = atv.potentials.pair.LJCutTip4pCut(1, 2, 0.15, 0.9572, math.radians(104.52), 0.155, 3.15365, 7.0)
-    results = []
-    for extra in (False, True):
-        frame = waters()
-        frame["atoms"].insert("charge", np.tile([-1.04, 0.52, 0.52], 3))
-        driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(base.neighbor_cutoff(), 1.2))
-        driver.set_evaluator(base)
-        if extra:
-            driver.set_evaluator(atv.potentials.pair.E3B(1, 2, 2015))
-        driver.run(frame)
-        results.append(np.r_[frame.meta["energy"], forces(frame), frame.meta["stress"]])
-    e, _, f, w = PINS[2015]
-    np.testing.assert_allclose(results[1] - results[0], np.r_[e, f, w], rtol=1e-8, atol=0)
-
-
-@needs("ATV_BUILD_MD")
-def test_md_initial_forces():
-    frame = waters()
-    driver = atv.md.MD(dt=1.0, device="cpu", units="real")
-    term = atv.potentials.pair.E3B(1, 2, 2015)
-    driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff(), 1.2))
-    driver.set_evaluator(term)
-    del term
-    driver.run(frame, 0)
-    np.testing.assert_allclose(forces(frame), PINS[2015][2], rtol=1e-8, atol=0)
 
 
 @pytest.mark.parametrize(

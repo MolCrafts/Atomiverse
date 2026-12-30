@@ -10,18 +10,13 @@ import pytest
 dihedral = atv.potentials.dihedral
 
 
-@pytest.mark.parametrize("driver_type", [atv.Evaluate, atv.md.MD])
-def test_run_spherical(bonded_frame, driver_type):
+def test_run_spherical(bonded_frame):
     # Same -2 cos(phi) as DihedralSpherical.LaunchHonorsIndependentForceAndVirialRequests.
     term = dihedral.SphericalTerm(2, -1, 0, 0, 0, 1, 2, 0, 2, 2)
-    driver = driver_type(device="cpu", units="lj")
+    driver = atv.Evaluate(device="cpu", units="lj")
     driver.set_evaluator(dihedral.Spherical([[term]]))
     gc.collect()
-    if driver_type is atv.md.MD:
-        driver.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
-        driver.run(bonded_frame, 0)
-    else:
-        driver.run(bonded_frame)
+    driver.run(bonded_frame)
     assert bonded_frame.meta["energy_dihedral"] == bonded_frame.meta["energy"] == 0
     assert np.shape(bonded_frame.meta["stress"]) == (6,)
     assert bonded_frame["atoms"]["fz"][0] == 2

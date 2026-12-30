@@ -1,4 +1,4 @@
-"""Oriented point-to-plane impropers through both public drivers."""
+"""Oriented point-to-plane impropers through Evaluate."""
 
 import atomiverse as atv
 import molpy
@@ -6,8 +6,11 @@ import numpy as np
 import pytest
 
 
-@pytest.mark.parametrize("use_md", [False, True])
-def test_run_ordered_distance(use_md):
+@pytest.mark.parametrize(
+    "coordinate,target,expected",
+    [("distance", 0.375, 0.09250320386956533), ("squared_distance", 0.140625, 0.0888239042987473)],
+)
+def test_run_ordered_distance(coordinate, target, expected):
     frame = molpy.Frame()
     frame.box = molpy.Box.cube(32.0)
     frame.meta["units_style"] = "lj"
@@ -24,18 +27,9 @@ def test_run_ordered_distance(use_md):
         block.insert(name, np.array([row], dtype=np.uint32))
     frame["impropers"] = block
 
-    if use_md:
-        driver = atv.md.MD(dt=0.001, units="lj")
-        driver.set_evaluator(
-            atv.potentials.improper.DistanceHarmonic(K=[1.75], target=[0.140625], coordinate="squared_distance")
-        )
-        driver.run(frame, 0)
-        expected = 0.0888239042987473
-    else:
-        driver = atv.Evaluate(units="lj")
-        driver.set_evaluator(atv.potentials.improper.DistanceHarmonic(K=[1.75], target=[0.375]))
-        driver.run(frame)
-        expected = 0.09250320386956533
+    driver = atv.Evaluate(units="lj")
+    driver.set_evaluator(atv.potentials.improper.DistanceHarmonic(K=[1.75], target=[target], coordinate=coordinate))
+    driver.run(frame)
 
     assert frame.meta["units_style"] == "lj"
     for key in ("energy", "energy_improper"):

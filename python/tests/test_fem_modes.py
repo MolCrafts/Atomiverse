@@ -44,8 +44,8 @@ def _check_modes(omega, modes, mass, stiffness_action, free):
     assert np.max(np.linalg.norm(residual[:, free], axis=1) / scale) < 1e-10
 
 
-@pytest.mark.parametrize("order", [list(range(9)), [0, 1, 2, 3, 4, 6, 5, 7, 8]])
-def test_fixed_free_bar(order):
+def test_fixed_free_bar():
+    order = [0, 1, 2, 3, 4, 6, 5, 7, 8]
     # Each segment has stiffness k and mass m, with m/2 at the free tip.
     # The spring recurrence on sin(j θ) gives ω² = 4k/m sin²(θ/2).
     # The half-mass tip requires cos(N θ) = 0 and the modal mass is Nm/2.

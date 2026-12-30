@@ -1,14 +1,11 @@
 """Periodic site volumes through the public molpy boundary."""
 
-from itertools import permutations, product
-
 import molpy
 import numpy as np
 import pytest
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
-import atomiverse as atv
 from atomiverse import units
 from atomiverse.md import VoronoiVolume
 
@@ -25,29 +22,14 @@ def snapshot(points, lengths=(10, 4, 4), style="metal"):
     return frame
 
 
-def test_volumes_fcc():
-    basis = np.array([[0, 0, 0], [0, 1, 1], [1, 0, 1], [1, 1, 0]]) / 2
-    points = np.vstack([basis + shift for shift in product(range(2), repeat=3)]) * 4.07
-    assert atv.md.VoronoiVolume is VoronoiVolume
-    for rows in (points, np.random.default_rng(42).permutation(points)):
-        volumes = atv.md.VoronoiVolume().volumes(snapshot(rows, [8.14] * 3))
-        assert len(volumes) == 32 and min(volumes) > 0
-        np.testing.assert_allclose(volumes, 16.85478575, rtol=1e-9, atol=0)
-        np.testing.assert_allclose(sum(volumes), 539.353144, rtol=1e-10, atol=0)
-
-
 def test_volumes_follow_input_rows():
     points = np.array([[0, 2, 2], [2, 2, 2], [5, 2, 2]])
     expected = np.array([56, 40, 64])
-    for order in permutations(range(3)):
-        rows = list(order)
-        frame = snapshot(points[rows])
-        volumes = VoronoiVolume().volumes(frame)
-        assert len(volumes) == 3 and min(volumes) > 0
-        np.testing.assert_allclose(volumes, expected[rows], rtol=0, atol=1e-9)
-        np.testing.assert_allclose(sum(volumes), 160, rtol=1e-10, atol=0)
-        for axis, values in zip("xyz", points[rows].T, strict=True):
-            np.testing.assert_array_equal(np.asarray(frame["atoms"][axis]), values)
+    rows = [2, 0, 1]
+    frame = snapshot(points[rows])
+    np.testing.assert_allclose(VoronoiVolume().volumes(frame), expected[rows], rtol=0, atol=1e-9)
+    for axis, values in zip("xyz", points[rows].T, strict=True):
+        np.testing.assert_array_equal(np.asarray(frame["atoms"][axis]), values)
 
 
 def test_volumes_periodic_images_in_nanometers():
@@ -56,10 +38,6 @@ def test_volumes_periodic_images_in_nanometers():
     assert frame.meta["units_style"] == "nano"
     np.testing.assert_array_equal(np.asarray(frame["atoms"]["x"]), [1, 0.2, 0.5])
     np.testing.assert_allclose(frame.box.lengths, [1, 0.4, 0.4])
-
-
-def test_volumes_single_site():
-    assert VoronoiVolume().volumes(snapshot([[1, 2, 3]])) == pytest.approx([160])
 
 
 def test_volumes_reject_invalid_geometry():

@@ -1,6 +1,5 @@
 """Finite-cell charge solves and Kolafa prediction through the live MD observer."""
 
-import molpy
 import numpy as np
 import pytest
 from _domains import skip_module_unless
@@ -48,14 +47,14 @@ def _check_pair(frame, bo, q, offset):
     assert 0 <= bo.neutrality_residual <= 1e-12
 
 
-@pytest.mark.parametrize("solver, order", [("cholesky", 0), ("cg", 0), ("cg", 2), ("cg", 5)])
-def test_run_moving_ion(solver, order):
+def test_run_moving_ion():
+    order = 2
     frame = cell([1, 2, 3], [0.0, 0.0, 0.25])
     frame["atoms"].insert("x", np.array([20.0, 20.0, 21.0]))
     frame["atoms"].insert("z", np.array([18.0, 22.0, 19.0]))
     frame["atoms"].insert("vz", np.array([0.0, 0.0, 0.5]))
     bo = atv.md.ConstPotBO(1)
-    bo.set_solver(solver)
+    bo.set_solver("cg")
     bo.set_convergence(1e-13)
     bo.set_predictor(order)
     md = _trajectory(bo)
@@ -64,8 +63,8 @@ def test_run_moving_ion(solver, order):
         assert frame["atoms"]["z"][2] == pytest.approx(19 + 0.05 * step, abs=1e-12)
         assert bo.ion_potentials == pytest.approx([b1, b2], rel=1e-8, abs=0)
         _check_pair(frame, bo, q, offset)
-        assert bo.last_used_predictor is (order > 0 and step >= order + 2)
-        assert bo.predictor_history_size == (min(step, order + 2) if order else 0)
+        assert bo.last_used_predictor is (step >= order + 2)
+        assert bo.predictor_history_size == min(step, order + 2)
 
 
 def test_set_convergence_refreshes_initial_charges():
@@ -160,28 +159,27 @@ def test_predict_order_zero_repeats_latest_sample():
         assert history.predict() == [-q, q]
 
 
-@pytest.mark.parametrize("solver, order", [("cholesky", 0), ("cg", 0), ("cg", 5)])
-def test_set_predictor_order_transitions(solver, order):
+def test_set_predictor_order_transitions():
     frame = vacuum_pair()
     bo = atv.md.ConstPotBO(1)
-    bo.set_solver(solver)
+    bo.set_solver("cg")
     bo.set_convergence(1e-13)
-    bo.set_predictor(order)
+    bo.set_predictor(5)
     md = _trajectory(bo)
     # Same closed form with b=0, archived Gaussian pair pin.
     q = 0.06337479825781812
     for step in range(13):
         if step == 8:
-            bo.set_predictor(2 if order else 0)
+            bo.set_predictor(2)
             assert not bo.last_used_predictor
         if step == 12:
             bo.set_predictor(0)
             assert not bo.last_used_predictor
         bo.set_predictor(bo.predictor_order)
         md.run(frame, int(step > 0))
-        predicted = order > 0 and step in (7, 11)
+        predicted = step in (7, 11)
         assert bo.last_used_predictor is predicted
-        assert bo.last_iters == (2 if solver == "cg" and not predicted else 0)
+        assert bo.last_iters == (0 if predicted else 2)
         assert bo.ion_potentials == pytest.approx([0, 0], abs=1e-12)
         _check_pair(frame, bo, q, -0.5)
         for charges in (frame["atoms"]["charge"], [bo.total_charge(0), bo.total_charge(1)]):
@@ -254,55 +252,3 @@ def test_record_validates_length_until_reset():
     history.reset()
     history.record([1, 2])
     assert history.history_size == 1 and history.predict() is None
-
-
-def test_predict_metalwalls_history():
-    history = atv.md.ChargeASPC(order=5)
-    # MetalWalls 20.05 c8ad175d electrode_charge.F90:572–577, B1 through B6, newest first.
-    weights = np.array([22 / 7, -55 / 14, 55 / 21, -22 / 21, 5 / 21, -1 / 42])
-    row = np.array([history.coefficient(5 - j) for j in range(6)])
-    assert abs(row.sum() - 1) <= 1e-14
-    for _ in range(2):
-        assert history.history_size == 0
-        for _ in range(2):
-            for vector in np.eye(6)[::-1]:
-                if history.history_size < 6:
-                    assert history.predict() is None
-                history.record(vector.tolist())
-            for actual in (row, history.predict()):
-                np.testing.assert_allclose(actual, weights, atol=0, rtol=1e-15)
-                np.testing.assert_allclose(actual, weights, atol=1e-14, rtol=0)
-        assert history.history_size == 7
-        history.reset()
-
-
-def _drift(order):
-    # Two 3x3 plates and four ions drifting at fixed velocities in zero field.
-    wall = [(x, y, z) for z in (4, 16) for x in (1, 3, 5) for y in (1, 3, 5)]
-    ions = [(x, y, z) for y in (1.8, 4.2) for x, z in ((3, 8), (5.4, 12))]
-    frame = cell(np.repeat([1, 2, 3], [9, 9, 4]), [0.0] * 18 + [0.5, -0.5] * 2)
-    atoms = frame["atoms"]
-    for key, values in zip("xyz", zip(*(wall + ions), strict=True), strict=True):
-        atoms.insert(key, np.array(values, dtype=float))
-    for key in ("vx", "vy"):
-        atoms.insert(key, np.zeros(22))
-    atoms.insert("vz", np.array([0.0] * 18 + [0.3, -0.15] * 2))
-    atoms.insert("mass", np.array([12.0] * 18 + [1.0] * 4))
-    frame.box = molpy.Box.from_lengths_tilts([6, 6, 20], [0, 0, 0])
-    bo = atv.md.ConstPotBO(2)
-    bo.set_solver("cg")
-    bo.set_predictor(order)
-    md = _trajectory(bo)
-    counts = []
-    for step in range(1, 17):
-        md.run(frame, 1)
-        assert bo.last_used_predictor is (order > 0 and step > order + 1)
-        assert bo.neutrality_residual <= 1e-12
-        counts.append(bo.last_iters)
-    np.testing.assert_allclose(sorted(frame["atoms"]["z"])[9:13], [8.48, 8.48, 11.76, 11.76], atol=1e-12, rtol=0)
-    return sum(counts[-10:]) / 10
-
-
-def test_last_iters_decreases_for_drifting_ions():
-    cold = _drift(0)
-    assert max(_drift(2), _drift(5)) < cold

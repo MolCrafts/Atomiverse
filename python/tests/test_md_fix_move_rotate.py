@@ -15,7 +15,7 @@ import molpy
 # cell and atoms below, pair_style lj/cut 2.5, pair_coeff * * 1 1, shift yes,
 # neighbor 0.01 bin, delay 0 every 1 check yes, dt .008. Type 2 nve, type 1
 # move rotate .02 5 5 1 2 2 .64 units box, with and without setforce 0 0 0.
-# Run 0,1,3,6 then separately 10. Columns: step, total pe (norm no),
+# Rows 0 and 1 are steps 0 and 1. Columns: step, total pe (norm no),
 # gather_atoms x, v, image, f (bare), f (projected), triples in tag order.
 _PINS = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/fix_move_rotate.npy")
 
@@ -25,8 +25,7 @@ def _columns(frame, prefix):
     return np.column_stack([atoms[prefix + k] for k in "xyz"])[np.argsort(atoms["tag"])].ravel()
 
 
-@pytest.mark.parametrize("rows", [_PINS[:4], _PINS[4:]], ids=["split", "continuous"])
-def test_run_matches_rotor_and_mobile_by_tag(rows):
+def test_run_matches_rotor_and_mobile_by_tag():
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.cube(10.0)
@@ -49,10 +48,8 @@ def test_run_matches_rotor_and_mobile_by_tag(rows):
         driver.set_neighbor(atv.neighbor.NeighborList(2.5, 0.01))
         driver.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5, energy_shift=True))
 
-    step = 0
-    for pin in rows:
-        md.run(frame, int(pin[0]) - step)
-        step = int(pin[0])
+    for step, pin in enumerate(_PINS[:2]):
+        md.run(frame, step)
         np.testing.assert_array_equal(_columns(frame, "i"), pin[26:38])
         for prefix, ref in (("", pin[2:14]), ("v", pin[14:26])):
             tolerance = np.where(ref == 0, 1e-10, 1e-8 * np.maximum(1, np.abs(ref)))

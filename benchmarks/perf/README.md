@@ -533,8 +533,6 @@ the best of five after warm-up was 68.8326 s for Atomiverse and 72.4271 s for xt
 See [`semiempirical/nddo_forces/README.md`](semiempirical/nddo_forces/README.md)
 and [`semiempirical/nddo_energy/README.md`](semiempirical/nddo_energy/README.md)
 for the timing boundaries and the Nsight captures.
-`semiempirical/nddo_forces/run.py` times the same CPU force calls through the
-Python package.
 
 How to measure, compare and capture is in
 [docs/developer/profiling.md](../../docs/developer/profiling.md).

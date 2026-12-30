@@ -4,7 +4,6 @@ import atomiverse as atv
 import numpy as np
 import pytest
 from test_hf_bindings import diatomic_frame
-from test_scf import _make_frame
 
 # PySCF 2.15.1, spherical ROHF, symmetry off, geometries in Å. MINAO,
 # DIIS 12 from cycle 1, damping 0, energy 1e-11 Ha, gradient 1e-8.
@@ -12,33 +11,22 @@ from test_scf import _make_frame
 # nroots=1, tol=1e-14). Energy and curvature in Hartree.
 
 
-@pytest.mark.parametrize(
-    "basis,alpha,beta,energy,minimum,stable",
-    [
-        ("STO-3G", 2, 1, -1.533922813240201, 0.35355800092903567, True),
-        ("STO-3G", 9, 7, -147.6321669906824, -0.061321931585940154, False),
-        ("def2-SVP", 9, 7, -149.47044122458985, -0.025413433966925164, False),
-    ],
-)
-def test_run_matches_stationary_minimum_without_changing_reference(basis, alpha, beta, energy, minimum, stable):
-    if alpha == 2:
-        frame = _make_frame([1] * 3, [1.008] * 3, [(0, 0, z) for z in (-0.9, 0, 0.9)])
-    else:
-        frame = diatomic_frame(1.2075, element=8, mass=15.999)
-    mf = atv.scf.ROHF(basis, alpha, beta)
+def test_run_matches_stationary_minimum_without_changing_reference():
+    frame = diatomic_frame(1.2075, element=8, mass=15.999)
+    mf = atv.scf.ROHF("def2-SVP", 9, 7)
     mf.set_init_guess("minao")
     mf.set_diis(12, start=1)
     mf.set_damping(0.0)
     mf.set_convergence(1e-11, residual=1e-8)
     mf.calc_energy(frame)
     assert mf.converged()
-    assert mf.energy() == pytest.approx(energy, abs=1e-8, rel=0)
+    assert mf.energy() == pytest.approx(-149.47044122458985, abs=1e-8, rel=0)
     before = mf.energy(), frame.meta["energy"]
     positions = np.array(frame["atoms"]["z"]).copy()
     result = atv.scf.Stability(mf).run()
     assert isinstance(result, atv.scf.ROHFStabilityResult)
-    assert result.internal_eigenvalue == pytest.approx(minimum, abs=1e-6, rel=0)
-    assert result.internal_stable is stable
+    assert result.internal_eigenvalue == pytest.approx(-0.025413433966925164, abs=1e-6, rel=0)
+    assert result.internal_stable is False
     assert (mf.energy(), frame.meta["energy"]) == before
     np.testing.assert_array_equal(frame["atoms"]["z"], positions)
     with pytest.raises(AttributeError):

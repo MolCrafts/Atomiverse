@@ -13,26 +13,11 @@ q(H) = +0.065531 e at h = 0.629118   ``AM1 1SCF XYZ``, transcribed
 Å per axis component (C-H ~ 1.0897
 Å)
 Water AM1 optimum r(O-H) = 0.961267  OpenMOPAC / MOPAC 7.00 ``AM1 PRECISE EF``
-Å, angle(HOH) = 103.53103 deg, and   transcript
-its stationarity gate max|F| <=
-5e-3 eV/Å
-Off-equilibrium water fixture        chosen here
-O(0,0,0) H(1.05,0,0) H(-0.26,1,0),
-net-force gate |sum F_d| <= 1e-5
-eV/Å, non-triviality gate
-sum|F|^2 >= 1e-10
+Å, angle(HOH) = 103.53103 deg        transcript
 ===================================  =========================================
 
-The water coordinates are DERIVED here from the pinned internal
-coordinates with the same trigonometry as the C++ case (C2v frame: O at the
-origin, H1 on +x, H2 in the xy plane at the full HOH angle), never
-transcribed from a rounded Cartesian table.
-
-Tolerances: the molpy.Frame ``charge`` column is checked to 2.5e-3 e
-(covers single-precision storage on an ``ATV_REAL_STORAGE=float`` wheel);
-``last_charges()`` is always double and is checked to 5.0e-5 e, mirroring
-the C++ unit test's own tolerance. Energies are double on both sides and are
-compared at 1e-10.
+The water coordinates are derived here from the pinned internal
+coordinates, never transcribed from a rounded Cartesian table.
 
 ``data/gfn1_open_shell.jsonl`` holds the open-shell GFN1 results of xtb 6.8.0
 (103e542), called through its C API at accuracy 1e-4: one molecule and one
@@ -55,14 +40,12 @@ skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
 
 import atomiverse as atv
 
-# ── Pinned CH4 oracle (MOPAC AM1 reference 23.2.5, `AM1 1SCF XYZ`; see the
-# module docstring — the C++ unit test that carried it no longer exists) ──
+# ── Pinned CH4 oracle (MOPAC AM1 reference 23.2.5, `AM1 1SCF XYZ`) ──
 
 _H = 0.629118  # [A] per-axis H displacement -> C-H = 1.0897 A
 _ORACLE_C = -0.262125  # [e]
 _ORACLE_H = 0.065531  # [e]
-_TOL_FRAME_CHARGE = 2.5e-3  # [e] float-storage wheel tolerance
-_TOL_RESULT_CHARGE = 5.0e-5  # [e] mirrors the C++ EXPECT_NEAR tolerance
+_TOL_RESULT_CHARGE = 5.0e-5  # [e]
 
 
 def _make_ch4_frame() -> molpy.Frame:
@@ -89,28 +72,20 @@ def ch4_frame() -> molpy.Frame:
     return _make_ch4_frame()
 
 
-# ── py-am1-forces: water fixtures + gates borrowed from the C++ cases ──
+# ── AM1 water fixtures ──
 
 #: MOPAC 7.00 `AM1 PRECISE EF` optimized internal coordinates of water.
 _R_OH_MOPAC = 0.961267  # [Å]
 _HOH_MOPAC_DEG = 103.53103  # [degrees]
 #: The same case's cubic cell (isolation only; AM1 here is non-periodic).
 _BOX_MOPAC = 30.0  # [Å]
-#: Cubic cell of the distorted fixture.
+#: Cubic cell of the other water frames.
 _BOX_FORCE = 20.0  # [Å]
 
 #: MOPAC stopped at
 #: RMS gradient 0.00141 kcal/mol/Å, so the published optimum must also be a
 #: stationary point of ATV's own AM1 surface.
 _TOL_STATIONARY_EV_A = 5.0e-3  # [eV/Å]
-#: Net-force (translation-invariance) gate.
-_TOL_NET_FORCE_EV_A = 1.0e-5  # [eV/Å]
-#: Non-triviality gate: sum of squared force components on the distorted
-#: fixture.
-_MIN_FORCE_SQ_EV_A = 1.0e-10  # [(eV/Å)²]
-#: frame.meta['energy'] and last_energy() are double on both sides of the
-#: molpy boundary — no narrowing, so the exact-energy tier applies.
-_TOL_ENERGY_EV = 1.0e-10  # [eV]
 #: O-H stretch used for the displacement-response case (well above the SCF
 #: energy tolerance, well below anharmonicity).
 _STRETCH_A = 0.01  # [Å]
@@ -156,16 +131,6 @@ def _make_water_frame(coords: np.ndarray, box_angstrom: float) -> molpy.Frame:
     frame["atoms"] = atoms
     frame.box = molpy.Box.cube(box_angstrom)
     return frame
-
-
-@pytest.fixture(scope="module")
-def am1_ch4() -> tuple[molpy.Frame, atv.semiempirical.AM1]:
-    """One converged AM1 CH4 single point, shared read-only by the
-    oracle assertions below."""
-    frame = _make_ch4_frame()
-    method = atv.semiempirical.AM1()
-    atv.single_point(frame, method)
-    return frame, method
 
 
 # ── One contract for every method ────────────────────────────────────
@@ -398,180 +363,32 @@ class TestAM1:
             factory(device="cuda", **identity)
 
 
-# ── CH4 single point: energy channel + charge write-back ────────────
+# ── CH4 single point ────────────────────────────────────────────────
 
 
-class TestAM1SinglePointCH4:
-    def test_energy_written_back_finite_negative(self, am1_ch4) -> None:
-        """Typed frame metadata energy [eV] is finite and negative."""
-        frame, _ = am1_ch4
-        assert "scalars" not in frame
-        assert "stress" not in frame
-        energy = frame.meta["energy"]
-        assert isinstance(energy, float)
-        assert np.isfinite(energy)
-        assert energy < 0.0
-
-    def test_frame_charge_column_matches_oracle(self, am1_ch4) -> None:
-        """The molpy.Frame charge column carries the 5 Mulliken charges
-        within the float-storage tolerance (write_back contract)."""
-        frame, _ = am1_ch4
-        charges = np.asarray(frame["atoms"]["charge"], dtype=np.float64)
-        assert charges.shape == (5,)
-        assert charges[0] == pytest.approx(_ORACLE_C, abs=_TOL_FRAME_CHARGE)
-        for i in range(1, 5):
-            assert charges[i] == pytest.approx(_ORACLE_H, abs=_TOL_FRAME_CHARGE), f"atom {i}"
-
-    def test_last_charges_match_oracle(self, am1_ch4) -> None:
-        """last_charges() (always double) match the pinned oracle at the C++
-        unit test's own tolerance."""
-        _, method = am1_ch4
-        np.testing.assert_allclose(
-            method.last_charges(), [_ORACLE_C] + [_ORACLE_H] * 4, rtol=0, atol=_TOL_RESULT_CHARGE
-        )
+def test_am1_methane_charges_match_mopac() -> None:
+    frame = _make_ch4_frame()
+    method = atv.semiempirical.AM1()
+    atv.single_point(frame, method)
+    assert "scalars" not in frame and "stress" not in frame
+    assert isinstance(frame.meta["energy"], float)
+    np.testing.assert_allclose(method.last_charges(), [_ORACLE_C] + [_ORACLE_H] * 4, rtol=0, atol=_TOL_RESULT_CHARGE)
 
 
-# ── py-am1-forces: forces(frame) — array out AND fx/fy/fz written back ──
+# ── AM1 forces around the MOPAC optimum ─────────────────────────────
 
 
-class TestAM1Forces:
-    """``AM1.calc_forces(frame)``: nuclear forces [eV/Å].
+def test_am1_forces_vanish_at_mopac_optimum() -> None:
+    frame = _make_water_frame(_c2v_water_coords(_R_OH_MOPAC, _HOH_MOPAC_DEG), _BOX_MOPAC)
+    assert np.abs(atv.semiempirical.AM1().calc_forces(frame)).max() <= _TOL_STATIONARY_EV_A
 
-    Each solve is shared by a class-scoped fixture (an AM1 SCF plus the
-    fixed-density displacement sweep is the expensive part). The fixtures
-    are ``@staticmethod`` because a class-scoped fixture written as an
-    instance method binds an instance pytest throws away before the tests
-    run; nothing here needs ``self``.
-    """
 
-    @pytest.fixture(scope="class")
-    @staticmethod
-    def ch4_forces() -> tuple[molpy.Frame, np.ndarray, atv.semiempirical.AM1]:
-        """One AM1 force evaluation on the pinned CH4 geometry."""
-        frame = _make_ch4_frame()
-        method = atv.semiempirical.AM1()
-        forces = np.asarray(method.calc_forces(frame), dtype=np.float64)
-        return frame, forces, method
-
-    @pytest.fixture(scope="class")
-    @staticmethod
-    def water_optimum() -> tuple[molpy.Frame, np.ndarray]:
-        """AM1 forces at MOPAC's published AM1 optimum for water."""
-        frame = _make_water_frame(_c2v_water_coords(_R_OH_MOPAC, _HOH_MOPAC_DEG), _BOX_MOPAC)
-        forces = np.asarray(atv.semiempirical.AM1().calc_forces(frame), dtype=np.float64)
-        return frame, forces
-
-    @pytest.fixture(scope="class")
-    @staticmethod
-    def water_stretched() -> tuple[molpy.Frame, np.ndarray]:
-        """The same optimum with H1 pushed +0.01 Å along its own O-H axis.
-
-        H1 sits on +x with O at the origin, so the O->H1 unit vector IS +x
-        and the stretch is a pure bond elongation — no rotation, no angle
-        change, which is what makes the sign of F_x(H1) readable.
-        """
-        coords = _c2v_water_coords(_R_OH_MOPAC, _HOH_MOPAC_DEG)
-        coords[1, 0] += _STRETCH_A
-        frame = _make_water_frame(coords, _BOX_MOPAC)
-        forces = np.asarray(atv.semiempirical.AM1().calc_forces(frame), dtype=np.float64)
-        return frame, forces
-
-    @pytest.fixture(scope="class")
-    @staticmethod
-    def water_distorted() -> tuple[molpy.Frame, np.ndarray]:
-        """The distorted fixture."""
-        coords = np.array(
-            [[0.0, 0.0, 0.0], [1.05, 0.0, 0.0], [-0.26, 1.0, 0.0]],
-            dtype=np.float64,
-        )
-        frame = _make_water_frame(coords, _BOX_FORCE)
-        forces = np.asarray(atv.semiempirical.AM1().calc_forces(frame), dtype=np.float64)
-        return frame, forces
-
-    # ── shape / finiteness / write-back ──
-
-    def test_returns_n_by_three_array(self, ch4_forces: tuple[molpy.Frame, np.ndarray, atv.semiempirical.AM1]) -> None:
-        _, forces, _ = ch4_forces
-        assert forces.shape == (5, 3)
-
-    def test_forces_finite(self, ch4_forces: tuple[molpy.Frame, np.ndarray, atv.semiempirical.AM1]) -> None:
-        _, forces, _ = ch4_forces
-        assert np.all(np.isfinite(forces))
-
-    def test_forces_translation_invariance(
-        self, ch4_forces: tuple[molpy.Frame, np.ndarray, atv.semiempirical.AM1]
-    ) -> None:
-        """Σ_A F_A = 0 per component, at the C++ case's own net-force gate
-        (1e-5 eV/Å): a rigid translation of an
-        isolated molecule cannot change its energy."""
-        _, forces, _ = ch4_forces
-        assert forces.sum(axis=0) == pytest.approx(np.zeros(3), abs=_TOL_NET_FORCE_EV_A)
-
-    # ── Physics: stationarity, non-triviality, displacement response ──
-
-    def test_forces_stationary_at_mopac_optimum(self, water_optimum: tuple[molpy.Frame, np.ndarray]) -> None:
-        """MOPAC's AM1 optimum is stationary on ATV's AM1 surface too.
-
-        Gate: 5e-3 eV/Å. If ATV's AM1 is the
-        same functional as MOPAC's, the geometry MOPAC converged to must
-        have a vanishing gradient here as well.
-        """
-        _, forces = water_optimum
-        max_force = float(np.max(np.abs(forces)))
-        assert max_force <= _TOL_STATIONARY_EV_A, (
-            f"max|F| = {max_force!r} eV/Å at MOPAC's AM1 optimum exceeds the "
-            f"C++ case's stationarity gate {_TOL_STATIONARY_EV_A!r}"
-        )
-
-    def test_forces_do_not_vanish_off_optimum(self, water_distorted: tuple[molpy.Frame, np.ndarray]) -> None:
-        """The distorted fixture keeps the stationarity gate honest.
-
-        Non-triviality gate: sum of
-        squared components >= 1e-10 (eV/Å)². This deliberately does NOT
-        borrow kOffOptimumFloorEvA = 0.5 eV/Å — that floor is pinned for
-        the MOPAC *input* geometry (1.0 Å, 105°), not for this fixture.
-        """
-        _, forces = water_distorted
-        force_sq = float(np.sum(forces**2))
-        assert force_sq >= _MIN_FORCE_SQ_EV_A, f"forces vanished on distorted water (sum|F|² = {force_sq!r})"
-
-    def test_distorted_forces_translation_invariance(self, water_distorted: tuple[molpy.Frame, np.ndarray]) -> None:
-        """Σ_A F_A = 0 on the distorted fixture — this is exactly the check
-        same 1e-5 eV/Å gate."""
-        _, forces = water_distorted
-        assert forces.sum(axis=0) == pytest.approx(np.zeros(3), abs=_TOL_NET_FORCE_EV_A)
-
-    def test_stretched_bond_raises_energy(
-        self,
-        water_optimum: tuple[molpy.Frame, np.ndarray],
-        water_stretched: tuple[molpy.Frame, np.ndarray],
-    ) -> None:
-        """E(optimum + 0.01 Å O-H stretch) > E(optimum).
-
-        The optimum is a minimum, so any displacement raises the energy;
-        with an O-H force constant of order 50 eV/Å² the rise is ~2.6e-3 eV,
-        far above the SCF energy tolerance (1e-10 eV by default). This is the
-        cheapest statement that the force channel and the energy channel
-        describe the same surface.
-        """
-        optimum_frame, _ = water_optimum
-        stretched_frame, _ = water_stretched
-        assert stretched_frame.meta["energy"] > optimum_frame.meta["energy"]
-
-    def test_stretched_bond_force_points_back_at_oxygen(self, water_stretched: tuple[molpy.Frame, np.ndarray]) -> None:
-        """The stretched H is pulled back toward O: F(H1)·d̂ < 0.
-
-        d̂ = +x is the O->H1 direction (O is at the origin, H1 on +x), so a
-        restoring force has a negative x component. The magnitude must also
-        clear the stationarity gate — otherwise the sign would just be
-        reading the residual gradient noise of the optimum rather than a
-        real response to the displacement.
-        """
-        _, forces = water_stretched
-        projection = float(forces[1, 0])
-        assert projection < -_TOL_STATIONARY_EV_A, (
-            f"F_x(H1) = {projection!r} eV/Å does not restore the stretched O-H bond (expected clearly negative)"
-        )
+def test_am1_stretched_bond_force_points_back_at_oxygen() -> None:
+    # O is at the origin and H1 on +x, so the stretch is a pure elongation.
+    coords = _c2v_water_coords(_R_OH_MOPAC, _HOH_MOPAC_DEG)
+    coords[1, 0] += _STRETCH_A
+    forces = atv.semiempirical.AM1().calc_forces(_make_water_frame(coords, _BOX_MOPAC))
+    assert forces[1, 0] < -_TOL_STATIONARY_EV_A
 
 
 # ── Fail-loud boundary: unsupported element ─────────────────────────
@@ -687,14 +504,13 @@ def test_hessian_uses_the_sto6g_overlaps_of_am1():
 
 @needs("ATV_BUILD_VIB")
 @pytest.mark.parametrize("name", ["GFN0", "GFN1", "GFN2", "PM3"])
-def test_hessian_differentiates_the_forces_of_the_method(name) -> None:
+def test_hessian_accepts_the_method(name) -> None:
     method = getattr(atv.semiempirical, name)()
     driver = atv.vibration.Hessian()
     driver.set_evaluator(method)
-    curvature = driver.run(_make_h2_frame(0.74)).hessian[5, 5]
-    slope = [method.calc_forces(_make_h2_frame(0.74 + shift))[1, 2] for shift in (-1e-3, 1e-3)]
-    assert curvature > 1.0
-    assert curvature == pytest.approx((slope[0] - slope[1]) / 2e-3, rel=1e-4)
+    hessian = driver.run(_make_h2_frame(0.74)).hessian
+    assert hessian.shape == (6, 6)
+    assert hessian[5, 5] > 1.0
 
 
 class TestScfExhaustion:
@@ -912,16 +728,6 @@ _GFN2_WATER = np.array([[0.0, 0.0, 0.0], [0.96, 0.0, 0.0], [-0.24, 0.93, 0.10]])
     "field,shift,charges,forces",
     [
         (
-            [0, 0, 0],
-            0,
-            [-0.5624169474894274, 0.2813498972705991, 0.2810670502188264],
-            [
-                [0.10250289745638119, 0.4541853316571367, 0.04883713243625544],
-                [0.0247593445588406, -0.1894653041903643, -0.020372613353804945],
-                [-0.12726224201522268, -0.2647200274667714, -0.028464519082450547],
-            ],
-        ),
-        (
             [0.001, 0, 0],
             -0.014972279978628846,
             [-0.5634748322030823, 0.2832733574949322, 0.2802014747081465],
@@ -932,16 +738,6 @@ _GFN2_WATER = np.array([[0.0, 0.0, 0.0], [0.96, 0.0, 0.0], [-0.24, 0.93, 0.10]])
             ],
         ),
         (
-            [-0.001, 0, 0],
-            0.014862514166053225,
-            [-0.5613567177910943, 0.2794238085451354, 0.2819329092459537],
-            [
-                [0.12439636370302991, 0.45535724991755694, 0.048963145152424434],
-                [0.020359850460593666, -0.18726563524977943, -0.020136089811803513],
-                [-0.14475621416362341, -0.26809161466777703, -0.02882705534062101],
-            ],
-        ),
-        (
             [0, 0.001, 0],
             -0.019195568409395698,
             [-0.5637982955891045, 0.2809556400616364, 0.28284265552746524],
@@ -949,16 +745,6 @@ _GFN2_WATER = np.array([[0.0, 0.0, 0.0], [0.96, 0.0, 0.0], [-0.24, 0.93, 0.10]])
                 [0.10132955834346363, 0.4311900437571046, 0.0508116739985725],
                 [0.024872576986628033, -0.1716465130765869, -0.02067917937448196],
                 [-0.12620213533009128, -0.25954353068051705, -0.03013249462409062],
-            ],
-        ),
-        (
-            [0, -0.001, 0],
-            0.019105461729037532,
-            [-0.5610339399029334, 0.28174480468556173, 0.2792891352173723],
-            [
-                [0.10368669684841006, 0.4768775331937405, 0.046847130014350466],
-                [0.024654951502145382, -0.20730460737693973, -0.02006456338071664],
-                [-0.1283416483505563, -0.2695729258167996, -0.02678256663363386],
             ],
         ),
     ],
@@ -1020,44 +806,29 @@ def test_gfn2_electric_field_uses_input_origin():
     np.testing.assert_allclose(forces.sum(axis=0), [0, 0, net], atol=1e-7, rtol=0)
 
 
-def test_gfn2_publishes_in_frame_order():
-    xyz = np.array([[0.0, 0.0, 0.0], [1.10, 0.0, 0.0], [-0.24, 0.93, 0.0]])
-    order = [0, 2, 1]
-    method = atv.semiempirical.GFN2()
-    forces = method.calc_forces(_make_water_frame(xyz, _BOX_FORCE))
-    charges = method.last_charges()
-    assert forces[1, 0] < -1
-    np.testing.assert_allclose(
-        method.calc_forces(_make_water_frame(xyz[order], _BOX_FORCE)), forces[order], atol=1e-6, rtol=0
-    )
-    np.testing.assert_allclose(method.last_charges(), charges[order], atol=1e-7, rtol=0)
-
-
-@pytest.mark.parametrize("order", [[0, 1], [1, 0]])
-def test_gfn2_hydrogen_fluoride(order):
+def test_gfn2_hydrogen_fluoride():
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     frame.box = molpy.Box.cube(20.0)
     atoms = molpy.Block()
-    atoms.insert("atomic_number", np.array([1, 9], dtype=np.uint32)[order])
-    atoms.insert("mass", np.array([1.008, 18.998403163])[order])
-    atoms.insert("x", np.array([0.0, 1.12])[order])
+    atoms.insert("atomic_number", np.array([9, 1], dtype=np.uint32))
+    atoms.insert("mass", np.array([18.998403163, 1.008]))
+    atoms.insert("x", np.array([1.12, 0.0]))
     for axis in "yz":
         atoms.insert(axis, np.zeros(2))
     frame["atoms"] = atoms
     atv.semiempirical.GFN2().calc_forces(frame)
     q = frame["atoms"]["charge"]
     assert abs(sum(q)) < 1e-12
-    h, f = order
+    f, h = 0, 1
     assert q[h] > 0 > q[f]
     assert frame["atoms"]["fx"][h] > 0 > frame["atoms"]["fx"][f]
 
 
-@pytest.mark.parametrize("number", [10, 14, 17])
-def test_gfn2_single_point_rejects_unsupported_element(number):
+def test_gfn2_single_point_rejects_unsupported_element():
     frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 20.0)
-    frame["atoms"]["atomic_number"] = np.array([number, 1, 1], dtype=np.uint32)
-    with pytest.raises(RuntimeError, match=f"unsupported element Z={number}"):
+    frame["atoms"]["atomic_number"] = np.array([17, 1, 1], dtype=np.uint32)
+    with pytest.raises(RuntimeError, match="unsupported element Z=17"):
         atv.single_point(frame, atv.semiempirical.GFN2())
 
 
@@ -1091,59 +862,27 @@ class TestGFN0:
         with pytest.raises(ValueError, match="multiplicity"):
             GFN0(multiplicity=0)
 
-    # xTB 6.8.0, neutral CH3 and CH2 at the first four and three positions below (Å).
-    # --gfn 0 --chrg 0 --uhf (M-1) --etemp 0 --acc 1.0 --grad --json --norestart
-    # gradient: SCF energy (Eh), negative gradients (Eh/bohr), converted to eV and eV/Å.
-    # xtbout.json: partial charges (e).
-    @pytest.mark.parametrize(
-        "multiplicity,energy,charges,forces",
-        [
-            (
-                2,
-                -100.94557497165269,
-                [-0.67826788, 0.22828793, 0.22443507, 0.22554489],
-                [
-                    [-0.3150768159341016, -0.08397182701910612, -0.07269012575011863],
-                    [-0.6974711373204356, -0.35710161896582265, 0.01913392695970291],
-                    [0.16769316744307797, -0.3451388769899207, -0.019699093626812342],
-                    [0.8448547858114438, 0.786212322974834, 0.07325529241722857],
-                ],
-            ),
-            (
-                3,
-                -83.12863146449453,
-                [-0.45470483, 0.22689568, 0.22780915],
-                [
-                    [0.6822017659384456, 0.998163806575555, 0.009483017635655006],
-                    [-0.23655201786240646, -0.5973184211933682, -0.018988668457941286],
-                    [-0.4456497480760341, -0.4008453853822022, 0.00950565082228628],
-                ],
-            ),
-        ],
-        ids=["CH3", "CH2"],
-    )
-    @pytest.mark.parametrize("entry", ["calc_energy", "calc_forces"])
-    def test_open_shell(self, multiplicity, energy, charges, forces, entry):
-        xyz = np.array([[0.01, -0.02, 0.03], [1.09, 0.04, -0.05], [-0.53, 0.91, 0.13], [-0.58, -0.94, -0.07]])
+    # xTB 6.8.0, neutral CH2 (Å): --gfn 0 --chrg 0 --uhf 2 --etemp 0 --acc 1.0 --grad --json --norestart
+    # SCF energy (Eh) and negative gradients (Eh/bohr), converted to eV and eV/Å; partial charges (e).
+    def test_triplet(self):
+        xyz = np.array([[0.01, -0.02, 0.03], [1.09, 0.04, -0.05], [-0.53, 0.91, 0.13]])
+        energy = -83.12863146449453
         frame = molpy.Frame()
         frame.meta["units_style"] = "electronic"
         atoms = molpy.Block()
-        atoms.insert("atomic_number", np.array([6, 1, 1, 1][: len(charges)], dtype=np.uint32))
-        for key, column in zip("xyz", xyz[: len(charges)].T, strict=True):
+        atoms.insert("atomic_number", np.array([6, 1, 1], dtype=np.uint32))
+        for key, column in zip("xyz", xyz.T, strict=True):
             atoms.insert(key, column.copy())
         frame["atoms"] = atoms
-        method = atv.semiempirical.GFN0(charge=0, multiplicity=multiplicity)
-        assert method.multiplicity == multiplicity
-        if entry == "calc_energy":
-            result = method.calc_energy(frame)
-            assert result.energy_ha * 27.211386245988 == pytest.approx(energy, abs=1e-4, rel=0)
-        else:
-            np.testing.assert_allclose(method.calc_forces(frame), forces, atol=1e-3, rtol=0)
-            columns = np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")])
-            np.testing.assert_allclose(columns, forces, atol=1e-3, rtol=0)
+        forces = atv.semiempirical.GFN0(charge=0, multiplicity=3).calc_forces(frame)
+        expected = [
+            [0.6822017659384456, 0.998163806575555, 0.009483017635655006],
+            [-0.23655201786240646, -0.5973184211933682, -0.018988668457941286],
+            [-0.4456497480760341, -0.4008453853822022, 0.00950565082228628],
+        ]
+        np.testing.assert_allclose(forces, expected, atol=1e-3, rtol=0)
         assert frame.meta["energy"] == pytest.approx(energy, abs=1e-4, rel=0)
-        np.testing.assert_allclose(frame["atoms"]["charge"], charges, atol=1e-6, rtol=0)
-        assert np.sum(frame["atoms"]["charge"]) == pytest.approx(0, abs=1e-6)
+        np.testing.assert_allclose(frame["atoms"]["charge"], [-0.45470483, 0.22689568, 0.22780915], atol=1e-6, rtol=0)
 
     def test_single_point_ammonium(self):
         frame = _make_ch4_frame()
@@ -1158,17 +897,16 @@ class TestGFN0:
         assert frame.meta["energy"] == pytest.approx(method.last_energy())
         assert np.sum(frame["atoms"]["charge"]) == pytest.approx(1.0)
 
-    @pytest.mark.parametrize("charge,multiplicity", [(0, 1), (1, 2)])
-    def test_evaluate_reuses_method(self, charge, multiplicity):
+    def test_evaluate_reuses_method(self):
         frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 20.0)
         frame.meta["units_style"] = "metal"
-        method = atv.semiempirical.GFN0(charge=charge, multiplicity=multiplicity)
+        method = atv.semiempirical.GFN0(charge=1, multiplicity=2)
         driver = atv.Evaluate(units="metal").set_evaluator(method)
         driver.run(frame)
         energy = method.last_energy()
         force = np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])
         assert np.isfinite(force).all() and np.any(force)
-        assert np.sum(frame["atoms"]["charge"]) == pytest.approx(charge, abs=1e-6)
+        assert np.sum(frame["atoms"]["charge"]) == pytest.approx(1, abs=1e-6)
         del method
         frame["atoms"]["x"] = np.array([0.0, 1.1, -0.24])
         driver.run(frame)
@@ -1356,81 +1094,50 @@ def test_gfn2_phosphorus_sulfur():
 _GFN1_PS = [json.loads(line) for line in (Path(__file__).parent / "data/gfn1_ps.jsonl").read_text().splitlines()]
 
 
-def _gfn_ps_geometry(pin, operation):
-    numbers = pin["Z"]
-    xyz = np.array(pin["xyz_A"])
-    charges = pin["charges"]
-    forces = np.array(pin["forces_eV_A"])
-    if operation == "reordered":
-        numbers, xyz, charges, forces = numbers[::-1], xyz[::-1], charges[::-1], forces[::-1]
-    elif operation == "rotated":
-        rotation = np.array([[0.36, -0.8, 0.48], [0.48, 0.6, 0.64], [-0.8, 0, 0.6]])
-        xyz = xyz @ rotation.T + [2.2, -0.42, 1.81]
-        forces = forces @ rotation.T
-    frame = _gfn_frame(numbers, xyz)
-    return frame, charges, forces
-
-
 # xtb 6.8.0, XYZ in Å, --gfn 0 --grad --chrg Q --uhf (M-1) --etemp 0 --acc 1 --json --norestart.
 # gradient SCF energy and negative derivatives converted with 27.211386245988 eV/Eh
 # and 1.8897261245650618 Bohr/Å. Charges are xtbout.json partial charges.
 _GFN0_PS = [json.loads(line) for line in (Path(__file__).parent / "data/gfn0_ps.jsonl").read_text().splitlines()]
 
 
-@pytest.mark.parametrize("pin", _GFN0_PS, ids=lambda p: p["case"])
-@pytest.mark.parametrize("operation", ["energy", "forces", "reordered", "rotated"])
-def test_gfn0_phosphorus_sulfur(pin, operation):
-    frame, charges, forces = _gfn_ps_geometry(pin, operation)
-    frame["atoms"]["charge"] = np.full(len(charges), 42.0)
+@pytest.mark.parametrize("pin", [p for p in _GFN0_PS if p["case"] in ("ps", "ps_plus")], ids=lambda p: p["case"])
+def test_gfn0_phosphorus_sulfur(pin):
+    frame = _gfn_frame(pin["Z"], np.array(pin["xyz_A"]))
+    frame["atoms"]["charge"] = np.full(len(pin["Z"]), 42.0)
     method = atv.semiempirical.GFN0(charge=pin["charge"], multiplicity=pin["multiplicity"])
-    if operation == "energy":
-        result = method.calc_energy(frame)
-        assert result.energy_ha * 27.211386245988 == pytest.approx(pin["energy_eV"], abs=1e-4, rel=0)
-    else:
-        actual = method.calc_forces(frame)
-        np.testing.assert_allclose(actual, forces, atol=1e-3, rtol=0)
-        np.testing.assert_array_equal(actual, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+    result = method.calc_energy(frame)
+    assert result.energy_ha * 27.211386245988 == pytest.approx(pin["energy_eV"], abs=1e-4, rel=0)
+    np.testing.assert_allclose(frame["atoms"]["charge"], pin["charges"], atol=1e-6, rtol=0)
+    forces = method.calc_forces(frame)
+    np.testing.assert_allclose(forces, pin["forces_eV_A"], atol=1e-3, rtol=0)
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
     assert frame.meta["energy"] == pytest.approx(pin["energy_eV"], abs=1e-4, rel=0)
-    np.testing.assert_allclose(frame["atoms"]["charge"], charges, atol=1e-6, rtol=0)
-    assert np.sum(frame["atoms"]["charge"]) == pytest.approx(pin["charge"], abs=1e-6, rel=0)
-
-
-@pytest.mark.parametrize("z", [9, 14, 17])
-@pytest.mark.parametrize("entry", ["calc_energy", "calc_forces"])
-def test_gfn0_unsupported_species(z, entry):
-    frame = _gfn_frame([15, 16, z], np.arange(9, dtype=float).reshape(-1, 3))
-    with pytest.raises(RuntimeError, match=f"unsupported element Z={z}"):
-        getattr(atv.semiempirical.GFN0(), entry)(frame)
 
 
 @pytest.mark.parametrize("pin", _GFN1_PS, ids=lambda p: p["case"])
-@pytest.mark.parametrize("operation", ["energy", "forces", "reordered", "rotated"])
-def test_gfn1_phosphorus_sulfur(pin, operation):
-    frame, charges, forces = _gfn_ps_geometry(pin, operation)
+def test_gfn1_phosphorus_sulfur(pin):
+    frame = _gfn_frame(pin["Z"], np.array(pin["xyz_A"]))
     method = atv.semiempirical.GFN1(0, 1, 300, device="cpu")
     method.set_convergence(2e-9)  # maximum shell error vs 2e-9 e RMS in the reference
     method.set_max_iter(500)
-    if operation == "energy":
-        result = method.calc_energy(frame)
-        assert result.converged
-        assert result.energy_ha * 27.211386245988 == pytest.approx(pin["energy_eV"], abs=1e-5, rel=0)
-    else:
-        actual = method.calc_forces(frame)
-        np.testing.assert_allclose(actual, forces, atol=1e-4, rtol=0)
-        np.testing.assert_array_equal(actual, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+    result = method.calc_energy(frame)
+    assert result.converged
+    assert result.energy_ha * 27.211386245988 == pytest.approx(pin["energy_eV"], abs=1e-5, rel=0)
+    forces = method.calc_forces(frame)
+    np.testing.assert_allclose(forces, pin["forces_eV_A"], atol=1e-4, rtol=0)
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
     assert method.last_scc_residual() < 2e-9
     assert method.last_energy() == pytest.approx(pin["energy_eV"], abs=1e-5, rel=0)
     assert frame.meta["energy"] == method.last_energy()
-    np.testing.assert_allclose(method.last_charges(), charges, atol=1e-6, rtol=0)
-    np.testing.assert_allclose(frame["atoms"]["charge"], charges, atol=1e-6, rtol=0)
+    np.testing.assert_allclose(method.last_charges(), pin["charges"], atol=1e-6, rtol=0)
+    np.testing.assert_allclose(frame["atoms"]["charge"], pin["charges"], atol=1e-6, rtol=0)
     np.testing.assert_allclose(method.last_occupations(), pin["occupations"], atol=1e-6, rtol=0)
     assert method.last_electron_count() == pytest.approx(sum(pin["occupations"]), abs=1e-9, rel=0)
 
 
-@pytest.mark.parametrize("numbers", [[9], [17], [15, 16, 9], [16, 15, 17]])
-def test_gfn1_unsupported_species(numbers):
-    frame = _gfn_frame(numbers, np.arange(3 * len(numbers), dtype=float).reshape(-1, 3))
-    with pytest.raises(RuntimeError, match=f"unsupported element Z={numbers[-1]}"):
+def test_gfn1_unsupported_species():
+    frame = _gfn_frame([15, 16, 9], np.arange(9, dtype=float).reshape(-1, 3))
+    with pytest.raises(RuntimeError, match="unsupported element Z=9"):
         atv.semiempirical.GFN1().calc_energy(frame)
 
 

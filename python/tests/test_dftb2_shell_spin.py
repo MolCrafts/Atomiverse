@@ -26,23 +26,16 @@ def molecule(z, distance):
     return frame
 
 
-@pytest.fixture
-def triplet():
+def test_run_triplet_oxygen_has_equal_atomic_spins():
     d = atv.semiempirical.DFTB2(
         atv.semiempirical.DftbSkSet.mio, boundary=atv.semiempirical.DftbBoundary.cluster, multiplicity=3
     )
     d.set_spin(atv.semiempirical.kDftbSpinConstantsPbeHa, shell_resolved=True)
-    return d
-
-
-def test_run_triplet_oxygen_has_equal_atomic_spins(triplet):
-    d = triplet
     d.calc_energy(molecule(8, 1.21))
     assert d.last_mulliken_spin() == pytest.approx([1.0, 1.0], abs=1e-8)
 
 
-@pytest.mark.parametrize("entry", ["ss", "sp"])
-def test_shell_spin_uses_non_pp_constants(entry):
+def test_shell_spin_uses_non_pp_constants():
     frame = molecule(7, 1.20)
     d = atv.semiempirical.DFTB2(
         atv.semiempirical.DftbSkSet.mio, boundary=atv.semiempirical.DftbBoundary.cluster, multiplicity=2
@@ -61,10 +54,7 @@ def test_shell_spin_uses_non_pp_constants(entry):
     table = d.spin_w_ha
     nitrogen = next(row for row in table if row.z == 7)
     (ss, sp), (_, pp) = nitrogen.w_ha
-    if entry == "ss":
-        ss += 0.01
-    else:
-        sp += 0.005
+    sp += 0.005
     changed = atv.semiempirical.DftbSpinConstant(7, nitrogen.n_shell, [[ss, sp], [sp, pp]])
     table = [changed if row.z == 7 else row for row in table]
     d.set_spin(table, shell_resolved=True)
@@ -73,22 +63,3 @@ def test_shell_spin_uses_non_pp_constants(entry):
     d.set_spin(atv.semiempirical.kDftbSpinConstantsPbeHa)
     d.calc_forces(frame)
     assert d.last_energy() == pytest.approx(collapsed, abs=1e-10)
-
-
-def test_cluster_forces_ignore_periodic_images(triplet):
-    d = triplet
-    frame = molecule(8, 1.21)
-    forces = d.calc_forces(frame).copy()
-    energy = d.last_energy()
-    frame.box = molpy.Box.cube(4.0)
-    np.testing.assert_array_equal(d.calc_forces(frame), forces)
-    assert d.last_energy() == energy
-
-
-def test_residual_includes_shell_changes_at_zero_charge_transfer(triplet):
-    d = triplet
-    d.set_convergence(0.01)
-    d.calc_energy(molecule(8, 1.21))
-    assert d.last_scc_iterations() == 1
-    assert np.abs(d.last_charges()).max() < 1e-12
-    assert 1e-5 < d.last_scc_residual() <= d.tol

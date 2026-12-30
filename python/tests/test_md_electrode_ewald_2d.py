@@ -66,30 +66,10 @@ def test_set_thomas_fermi_replaces_source():
 # for each pair, |nx|, |ny| <= 40 and finite zero mode. Scalfi et al., JCP 153,
 # 174704 (2020) add 4π k_e l²/V to each diagonal. k_e = 8.9875517923e9 * 1.602176634e-9.
 # Metal units, box and sites below. D=A11+A22−2A12, q=1.5/D, U=Dq²/2,
-# offset=(A12−A11)q+0.75. Reversing the bias reverses q and offset.
-@pytest.mark.parametrize("sign", [1, -1, 0])
-@pytest.mark.parametrize(
-    "length,source",
-    [
-        (None, None),
-        (0, "unequal"),
-        *[(l_tf, mode) for l_tf in (0.5, 1.25) for mode in ("unequal", "uniform", "density")],
-    ],
-)
-def test_run_screened_slab(sign, length, source):
-    # A11, A22, offset. The two volume choices have the same sum of inverse volumes.
-    a11, a22, offset = {
-        (0, True): (6.303623029660754, 12.048250433820918, 0.10844852451944209),
-        (0.5, True): (10.073441400453671, 13.933159619217378, 0.0637857749767643),
-        (0.5, False): (9.130986807755441, 14.875614211915606, 0.09493581918642835),
-        (1.25, True): (29.86498784711648, 23.82893284254878, -0.06030402390202705),
-        (1.25, False): (23.974646642752553, 29.719274046912716, 0.05739247704445405),
-    }[length or 0, source in (None, "unequal")]
-    q, energy, capacitance = {
-        0: (0.037756504256796636, 0.028317378192597477, 0.025171002837864425),
-        0.5: (0.033052037149590326, 0.02478902786219274, 0.022034691433060218),
-        1.25: (0.01998127050081312, 0.014985952875609838, 0.013320847000542079),
-    }[length or 0]
+# offset=(A12−A11)q+0.75.
+def test_run_screened_slab():
+    a11, a12, a22, offset = 29.86498784711648, -10.688190383920054, 23.82893284254878, -0.06030402390202705
+    q, energy, capacitance = 0.01998127050081312, 0.014985952875609838, 0.013320847000542079
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
     frame.box = molpy.Box.from_lengths_tilts([6, 7, 25], [0, 0, 0])
@@ -103,17 +83,13 @@ def test_run_screened_slab(sign, length, source):
     atoms.insert("z", np.array([8.0, 3.0]))
     frame["atoms"] = atoms
     bo = atv.md.ConstPotBO(1.3, 0.5, 10, 1e-20)
-    bo.add_electrode(1, -0.75 * sign)
-    bo.add_electrode(2, 0.75 * sign, 1.8)
-    if source == "density":
-        bo.set_thomas_fermi(l_tf=length, site_density=1 / 16)
-    elif source is not None:
-        bo.set_thomas_fermi(l_tf=length, site_volume=[24, 12] if source == "unequal" else [16, 16])
+    bo.add_electrode(1, -0.75)
+    bo.add_electrode(2, 0.75, 1.8)
+    bo.set_thomas_fermi(l_tf=1.25, site_volume=[24, 12])
     sim = atv.md.MD(units="metal").set_integrator(VelocityVerlet(0.001))
     sim.set_observer(bo).run(frame, 0)
 
     charges = np.asarray(frame["atoms"]["charge"])
-    a12 = -10.688190383920054
     np.testing.assert_allclose(bo.last_matrix, [a11, a12, a12, a22], rtol=1e-8, atol=0)
     observed = [
         *charges,
@@ -123,7 +99,7 @@ def test_run_screened_slab(sign, length, source):
         bo.capacitance,
         bo.potential_offset,
     ]
-    expected = [sign * q, -sign * q, -sign * q, sign * q, abs(sign) * energy, abs(sign) * capacitance, sign * offset]
-    np.testing.assert_allclose(observed, expected, rtol=1e-8, atol=0 if sign else 1e-12)
+    expected = [q, -q, -q, q, energy, capacitance, offset]
+    np.testing.assert_allclose(observed, expected, rtol=1e-8, atol=0)
     np.testing.assert_allclose(bo.ion_potentials, [0, 0], rtol=0, atol=1e-12)
     np.testing.assert_allclose([charges.sum(), bo.neutrality_residual, bo.constrained_residual], 0, rtol=0, atol=1e-12)

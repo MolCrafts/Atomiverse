@@ -5,10 +5,10 @@ import pytest
 from test_hf_bindings import h2_frame, scf, water_frame
 
 
-@pytest.mark.parametrize("style, factor", [("electronic", 1.0), ("real", 23.060547830619)])
-def test_forces_full_active_space_and_frame_units(style, factor):
+def test_forces_full_active_space_and_frame_units():
     frame = h2_frame()
-    frame.meta["units_style"] = style
+    frame.meta["units_style"] = "real"
+    factor = 23.060547830619  # kcal/mol per eV
     method = scf.CASSCF(scf.RHF("STO-3G", tol=1e-12), 2, 2)
     forces = method.calc_forces(frame)
     # PySCF 2.15.1

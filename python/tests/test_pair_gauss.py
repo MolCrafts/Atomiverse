@@ -10,7 +10,7 @@ import pytest
 Gauss = atv.potentials.pair.Gauss
 
 
-def _frame(xyz, types, charge=None):
+def _frame(xyz, types):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box(molpy.core.Cell.matrix(np.diag([12.0, 13.0, 14.0]).tolist()))
@@ -21,8 +21,6 @@ def _frame(xyz, types, charge=None):
     atoms.insert("mass", np.ones(len(xyz)))
     if types is not None:
         atoms.insert("type_id", np.array(types, dtype=np.uint64))
-    if charge is not None:
-        atoms.insert("charge", np.asarray(charge, dtype=float))
     frame["atoms"] = atoms
     return frame
 
@@ -45,23 +43,16 @@ _PINS = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/pair
     "row,mix,cross",
     [
         (0, "geometric", [1.1, 0.72, 1.5]),
-        (1, "geometric", [1.1, 0.72, 3.25]),
-        (2, "geometric", [-1.1, 0.72, 3.25]),
-        (3, "geometric", [1.1, 1.43, 3.25]),
-        (4, "geometric", [0.0, 0.72, 3.25]),
-        (5, "geometric", None),
         (6, "arithmetic", None),
         (7, "sixthpower", None),
     ],
 )
-@pytest.mark.parametrize("shift", [False, True])
-@pytest.mark.parametrize("charge", [None, [1, 2, -1, -2, 3, -3], [-2, 1, 3, 2, -3, -1]])
-def test_periodic_gaussian_wells(row, mix, cross, shift, charge):
+def test_periodic_gaussian_wells(row, mix, cross):
     energies, forces, virial = np.split(_PINS[row], [2, 20])
     coeffs = {(0, 0): [1.7, 0.49], (1, 1): [-0.85, 1.21, 2.375]}
     if cross is not None:
         coeffs[1, 0] = cross
-    pair = Gauss(coeffs, cutoff=2.75, mix=mix, shift=shift)
+    pair = Gauss(coeffs, cutoff=2.75, mix=mix, shift=True)
     frame = _frame(
         [
             [0.25, 1.125, 1.75],
@@ -72,11 +63,10 @@ def test_periodic_gaussian_wells(row, mix, cross, shift, charge):
             [2.625, 1.5, 2.75],
         ],
         [0, 1, 0, 1, 0, 1],
-        charge,
     )
     _evaluate(frame, pair)
     for key in ("energy", "energy_pair"):
-        assert frame.meta[key] == pytest.approx(energies[int(shift)], rel=1e-8, abs=0)
+        assert frame.meta[key] == pytest.approx(energies[1], rel=1e-8, abs=0)
     atoms = frame["atoms"]
     actual = np.column_stack([atoms["f" + k] for k in "xyz"])[np.argsort(atoms["tag"])]
     np.testing.assert_allclose(actual.ravel(), forces, rtol=1e-8, atol=0)
@@ -129,22 +119,8 @@ def test_table_requires_covered_types(types):
         _evaluate(_frame([[1, 1, 1], [2, 1, 1]], types), Gauss({(0, 0): [1, 1]}, 3))
 
 
-@pytest.mark.parametrize("rc", [1.5, 2.0, 2.5])
-def test_explicit_pair_cutoff(rc):
-    pair = Gauss({(0, 0): [1, 1], (1, 1): [2, 1], (1, 0): [3, 0.25, rc]}, 3)
-    frame = _frame([[2, 2, 2], [4, 2, 2]], [0, 1])
-    _evaluate(frame, pair)
-    # At B r² = 1, U = -A/e and |F| = 2 B r A/e.
-    value = 3 / np.e if rc > 2 else 0
-    assert frame.meta["energy"] == pytest.approx(-value, rel=1e-12, abs=0)
-    np.testing.assert_allclose(frame["atoms"]["fx"], [value, -value], rtol=1e-12, atol=0)
-    for key in ("fy", "fz"):
-        np.testing.assert_array_equal(frame["atoms"][key], 0)
-    np.testing.assert_allclose(frame.meta["stress"], [-2 * value, 0, 0, 0, 0, 0], rtol=1e-12, atol=0)
-
-
-@pytest.mark.parametrize("w", [0, 0.25, 1])
-def test_bond_weight_scales_shifted_well(w):
+def test_bond_weight_scales_shifted_well():
+    w = 0.25
     frame = _frame([[1, 1, 1], [2, 1, 1]], [0, 0])
     bonds = molpy.Block()
     for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):

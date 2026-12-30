@@ -5,7 +5,7 @@ from pathlib import Path
 import molpy
 import numpy as np
 import pytest
-from _domains import needs, skip_module_unless
+from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
@@ -36,24 +36,16 @@ def _frame(numbers):
     return f
 
 
-@pytest.mark.parametrize("md", [False, pytest.param(True, marks=needs("ATV_BUILD_MD"))])
 @needs_neighbor
-def test_run_concentration_dimer(md):
+def test_run_concentration_dimer():
     p = atv.potentials.EAM(TEXT, MAPPING, format="cdeam")
     assert p.neighbor_cutoff == 5.5
     assert p.device == "cpu"
-    if md:
-        driver = atv.md.MD(device="cpu", units="metal")
-        driver.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
-    else:
-        driver = atv.Evaluate(units="metal")
+    driver = atv.Evaluate(units="metal")
     driver.set_neighbor(atv.neighbor.NeighborList(p.neighbor_cutoff, 0.3))
     driver.set_evaluator(p)
     f = _frame([26, 24, 26])
-    if md:
-        driver.run(f, 0)
-    else:
-        driver.run(f)
+    driver.run(f)
     # Same cell as EAM.LaunchConcentrationDimerAcrossBoxForIndependentRequests.
     for key in ("energy", "energy_pair"):
         assert f.meta[key] == pytest.approx(0.05736140724089467, abs=0, rel=1e-8)

@@ -1,4 +1,4 @@
-"""Signed proper torsions via the two local drivers."""
+"""Signed proper torsions through Evaluate."""
 
 import gc
 
@@ -6,14 +6,13 @@ import numpy as np
 import pytest
 from _domains import skip_module_unless
 
-skip_module_unless("ATV_BUILD_POTENTIALS", "ATV_BUILD_MD")
+skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
 import molpy
 
 
-@pytest.mark.parametrize("driver", [atv.Evaluate, atv.md.MD])
-def test_run_signed_torsion(driver):
+def test_run_signed_torsion():
     xyz = [[3, 4, 4], [4, 4, 4], [4, 5, 4], [4, 5, 5]]
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
@@ -31,16 +30,11 @@ def test_run_signed_torsion(driver):
         tuples.insert(name, types + offset)
     tuples.insert("type_id", types)
     frame["dihedrals"] = tuples
-    sim = driver(device="cpu", units="lj")
+    sim = atv.Evaluate(device="cpu", units="lj")
     sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
     sim.set_evaluator(atv.potentials.dihedral.Quadratic(K=[1.5], phi0=[-np.pi / 2]))
     gc.collect()
-    if driver is atv.md.MD:
-        sim.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
-        sim.set_thermo(1, keywords=["pe", "press"])
-        sim.run(frame, 0)
-    else:
-        sim.run(frame)
+    sim.run(frame)
     atoms = frame["atoms"]
     forces = np.column_stack([atoms["f" + axis] for axis in "xyz"])[np.argsort(atoms["tag"])]
     assert forces.shape == (4, 3)

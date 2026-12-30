@@ -5,7 +5,7 @@ import gc
 import molpy
 import numpy as np
 import pytest
-from _domains import needs, skip_module_unless
+from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
@@ -54,30 +54,6 @@ MIXED = {
         1.0420976926709813,
     ],
 }
-# Unit weights isolate each kernel. Log differences with centres +/-0.5
-# along a feature recover that feature for sigma=1. Pins below are for tag 1.
-KERNEL = {
-    1: [
-        [0.9365340254918395, 0.900493898112179, 0.9205397160045847],
-        [0.8997121997067886, 0.9504881449717749, 0.9276976692309633],
-        [0.9682708622747696, 0.9496386682907006, 0.961350493271004],
-    ],
-    2: [
-        [0.9405710273633162, 0.9446638058222087, 0.9428515969267831],
-        [0.8953918420764135, 0.9005973184925694, 0.8982556039383217],
-        [0.9665103958560155, 0.9570772545513736, 0.9617990935994583],
-    ],
-}
-FEATURE = {
-    1: [
-        [-0.0009952600167743852, -0.14840334685133846, -0.07595326038261101],
-        [0.0012304030825999873, -0.0029496862438017912, -0.0009346821824599005],
-    ],
-    2: [
-        [0.007625572308304851, -0.01408912827474415, -0.0036268789089159287],
-        [-0.0075477747610145085, -0.03919701536085082, -0.023904258705459702],
-    ],
-}
 
 
 def _term(gen, centres=CENTRES, weights=(1.25, -0.8, 0.43), bias=0.17):
@@ -117,22 +93,16 @@ def _frame(xyz=XYZ, number=13, units="metal", length=20):
     return f
 
 
-def _forces(driver, f, md=False):
-    if md:
-        driver.run(f, 0)
-    else:
-        driver.run(f)
+def _forces(driver, f):
+    driver.run(f)
     a = f["atoms"]
     return np.column_stack([a["f" + key] for key in "xyz"])[np.argsort(a["tag"])]
 
 
 @needs_neighbor
 @pytest.mark.parametrize("gen", [1, 2])
-@pytest.mark.parametrize("md", [False, pytest.param(True, marks=needs("ATV_BUILD_MD"))])
-def test_set_evaluator_retains_model_and_matches_periodic_forces(gen, md):
-    driver = atv.md.MD(device="cpu", units="metal") if md else atv.Evaluate(units="metal")
-    if md:
-        driver.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+def test_set_evaluator_retains_model_and_matches_periodic_forces(gen):
+    driver = atv.Evaluate(units="metal")
     term = _term(gen)
     assert term.device == "cpu"
     assert term.neighbor_cutoff == 5
@@ -140,24 +110,7 @@ def test_set_evaluator_retains_model_and_matches_periodic_forces(gen, md):
     driver.set_evaluator(term)
     del term
     gc.collect()
-    np.testing.assert_allclose(_forces(driver, _frame(), md).ravel(), MIXED[gen], rtol=1e-8, atol=0)
-
-
-@needs_neighbor
-@pytest.mark.parametrize("gen", [1, 2])
-def test_run_isolates_kernels_and_directional_features(gen):
-    def probe(centres, index):
-        driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(5, 0.3))
-        driver.set_evaluator(_term(gen, centres, np.eye(3)[index], 0))
-        return _forces(driver, _frame())[0]
-
-    for t, expected in enumerate(KERNEL[gen]):
-        np.testing.assert_allclose(probe(CENTRES, t), expected, rtol=1e-8, atol=0)
-    for k, expected in enumerate(FEATURE[gen]):
-        h = 0.5 * np.eye(2)[k]
-        centres = [h, -h, (0, 0)]
-        value = np.log(probe(centres, 0)) - np.log(probe(centres, 1))
-        np.testing.assert_allclose(value, expected, rtol=1e-8, atol=0)
+    np.testing.assert_allclose(_forces(driver, _frame()).ravel(), MIXED[gen], rtol=1e-8, atol=0)
 
 
 @needs_neighbor

@@ -1,19 +1,18 @@
-"""CosineShiftExp coefficient tables and public driver calls."""
+"""CosineShiftExp coefficient tables and one Evaluate call."""
 
 import math
 
 import molpy
 import numpy as np
 import pytest
-from _domains import needs, skip_module_unless
+from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
 
 
-@pytest.mark.parametrize("md", [False, pytest.param(True, marks=needs("ATV_BUILD_MD"))])
-def test_run_periodic_bend(md):
+def test_run_periodic_bend():
     # Same three-atom bend as C++ LaunchMatchesSignedShapesAcrossMinimum, row 2.
     frame = molpy.Frame()
     frame.box = molpy.Box.cube(10.0)
@@ -30,15 +29,10 @@ def test_run_periodic_bend(md):
         angles.insert(field, np.array([value], dtype=np.uint64))
     frame["angles"] = angles
 
-    driver = (atv.md.MD if md else atv.Evaluate)(device="cpu", units="lj")
+    driver = atv.Evaluate(device="cpu", units="lj")
     term = atv.potentials.angle.CosineShiftExp(Umin=[0, 5], theta0=[0, math.radians(107)], a=[0, 0.0009])
     driver.set_evaluator(term)
-    if md:
-        driver.set_integrator(atv.md.integrator.VelocityVerlet(1e-5))
-        driver.set_thermo(1, keywords=["pe", "press"])
-        driver.run(frame, 0)
-    else:
-        driver.run(frame)
+    driver.run(frame)
     forces = np.column_stack([frame["atoms"]["f" + key] for key in "xyz"])
     assert forces.shape == (3, 3)
     assert np.shape(frame.meta["stress"]) == (6,)

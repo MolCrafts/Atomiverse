@@ -5,9 +5,9 @@ The CUDA handle takes the CPU parameter objects unchanged —
 ``set_integrator(NoseHooverNH(...))`` — so these tests drive both devices
 through one Python surface:
 
-* parity: one step from the same state on CPU and CUDA agrees to the
-  stated tolerance (64-bit fixed-point forces resolve 2.4e-13 eV/Å; an
-  FP32 build widens it by the rounding of ``_state_bounds``);
+* parity where tests/cuda has none: a few steps from the same state on CPU
+  and CUDA agree to the stated tolerance (64-bit fixed-point forces resolve
+  2.4e-13 eV/Å; an FP32 build widens it by the rounding of ``_state_bounds``);
 * refusals: combinations the CUDA backend cannot run (or that make no
   sense on either device) raise with a how-to.
 
@@ -164,26 +164,6 @@ class TestCudaNoseHooverNvt:
         assert math.isfinite(_temperature(frame))
 
 
-@needs_cuda
-class TestCudaInitVelocity:
-    def test_seeds_the_target_temperature_with_zero_momentum(self) -> None:
-        """InitVelocity on MD(device="cuda") replaces the frame's velocities
-        before step 0: a zero-velocity box leaves a zero-step run at the
-        seeded temperature (3N-3 DOF) with no net momentum."""
-        frame = _ar_frame(3.8, 1.0)
-        for key in ("vx", "vy", "vz"):
-            frame["atoms"][key] = np.zeros(_SIDE**3)
-        sim = _lj_md("cuda")
-        sim.set_integrator(VelocityVerlet(0.002))
-        sim.set_observer(InitVelocity(120.0, 5))
-        sim.run(frame, 0)
-        assert _temperature(frame) == pytest.approx(120.0, rel=1e-6)
-        m = _columns(frame, "mass")
-        bound = tolerance("cuda", 1e-9, _momentum_size(frame), "integration")
-        for key in ("vx", "vy", "vz"):
-            assert abs(float(np.sum(m * _columns(frame, key)))) < bound
-
-
 @pytest.mark.parametrize("device", ["cpu", "cuda"])
 def test_set_run_span_spans_chunked_runs(device: str) -> None:
     """An explicit span over 50 steps run as two chunks of 25 heats less
@@ -315,18 +295,6 @@ def test_velocities_are_drawn_once_per_trajectory(device: str) -> None:
 
 @needs_cuda
 class TestCudaNoseHooverNh:
-    def test_t_stop_ramp_heats_over_the_first_run(self) -> None:
-        """T_stop ramps the setpoint across the first run's span (as on
-        CPU); T_stop == T_target holds it. Near-rigid cell (τ_P = 1e5 fs)."""
-        flat_frame, ramp_frame = _ar_frame(3.8, 10.0), _ar_frame(3.8, 10.0)
-        flat = _lj_md("cuda")
-        flat.set_integrator(NoseHooverNH(10.0, 0.06, 0.0, 100.0, 0.004, T_stop=10.0))
-        flat.run(flat_frame, 25)
-        ramp = _lj_md("cuda")
-        ramp.set_integrator(NoseHooverNH(10.0, 0.06, 0.0, 100.0, 0.004, T_stop=1000.0))
-        ramp.run(ramp_frame, 25)
-        assert _temperature(ramp_frame) > _temperature(flat_frame)
-
     def test_couple_axis_freezes_z(self) -> None:
         frame = _ar_frame(3.5, 50.0)
         lz = float(np.asarray(frame.box.lengths)[2])
@@ -533,65 +501,9 @@ class TestCudaCsvr:
             atol=atol,
         )
 
-    @pytest.mark.parametrize("steps", [1, 5])
-    def test_species_groups_with_com_bias_parity(self, steps: int) -> None:
-        """Two CSVR instances, one per type, each with the COM bias and its
-        own seed: CPU and CUDA agree."""
-        frames = {}
-        for device in ("cpu", "cuda"):
-            frame = _two_species(_ar_frame(3.8, 120.0))
-            sim = _lj_md(device)
-            sim.set_integrator(VelocityVerlet(0.002))
-            sim.set_thermostat(CSVR(40.0, 0.01, 0.002, 11, types=[1], bias="com"))
-            sim.set_thermostat(CSVR(60.0, 0.01, 0.002, 12, types=[2], bias="com"))
-            sim.run(frame, steps)
-            frames[device] = frame
-        _assert_same_state(frames["cpu"], frames["cuda"], box=False, steps=steps)
-
-    def test_com_bias_keeps_the_group_drift(self) -> None:
-        """A strongly coupled (τ = 1 fs) COM-biased thermostat on the drifting
-        species leaves that species' momentum to the forces alone: with the
-        same forces (one step, same state) the type-2 momentum after the step
-        matches an unthermostatted NVE step, while its peculiar KE moved."""
-        momenta = {}
-        for label, thermostat in (
-            ("nve", None),
-            ("csvr", CSVR(10.0, 0.001, 0.002, 5, types=[2], bias="com")),
-        ):
-            frame = _two_species(_ar_frame(3.8, 120.0))
-            sim = _lj_md("cuda")
-            sim.set_integrator(VelocityVerlet(0.002))
-            if thermostat is not None:
-                sim.set_thermostat(thermostat)
-            sim.run(frame, 1)
-            momenta[label] = (_group_momentum(frame, 2), _group_momentum(frame, 1))
-            momenta[label + "_v"] = _velocities(frame)
-        # Removing the drift, scaling and restoring it round a velocity three times.
-        atol = tolerance("cuda", 1e-10, 3 * _momentum_size(frame), "integration")
-        np.testing.assert_allclose(momenta["csvr"][0], momenta["nve"][0], rtol=1e-10, atol=atol)
-        # The other species is not touched at all.
-        np.testing.assert_allclose(momenta["csvr"][1], momenta["nve"][1], rtol=1e-12, atol=1e-12)
-        assert not np.allclose(momenta["csvr_v"], momenta["nve_v"])
-
 
 @needs_cuda
 class TestCpuCudaParity:
-    @pytest.mark.parametrize("steps", [1, 5])
-    def test_nose_hoover_nvt(self, steps: int) -> None:
-        """The thermostat's own dt (99 fs) is replaced by the integrator's
-        2 fs on both devices — a mismatch would show here at once."""
-        frames = {}
-        for device in ("cpu", "cuda"):
-            frame = _ar_frame(3.8, 120.0)
-            sim = _lj_md(device)
-            sim.set_integrator(VelocityVerlet(0.002))
-            sim.set_thermostat(NoseHoover(40.0, 0.03, 0.099))
-            sim.run(frame, steps)
-            frames[device] = frame
-        before = _ar_frame(3.8, 120.0)
-        assert not np.allclose(_velocities(frames["cpu"]), _velocities(before))
-        _assert_same_state(frames["cpu"], frames["cuda"], box=False, steps=steps)
-
     @pytest.mark.parametrize("steps", [1, 5])
     def test_nose_hoover_nh(self, steps: int) -> None:
         frames = {}

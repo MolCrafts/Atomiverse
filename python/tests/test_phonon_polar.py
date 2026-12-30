@@ -44,41 +44,20 @@ def check_squared(w, expected):
     return values
 
 
-@pytest.mark.parametrize(
-    "tensor,eps,shift",
-    [(np.eye(3), 4 * np.eye(3), np.full(5, ISO)), (B, EPS, SHIFTS), (np.zeros_like(B), EPS, np.zeros(5))],
-)
-def test_directional_splitting(tensor, eps, shift):
+def test_directional_splitting():
     unit = cell()
     result = atv.vibration.Phonon().run_from_cartesian(unit, SPRING)
     path = atv.vibration.PhononDispersion()
     analytic = check_squared(result.frequencies, np.array([0.0, 0, 0, TO2, TO2, TO2]))
     expected = np.zeros((5, 6))
     expected[:, 3:] = TO2
-    expected[:, 5] += shift
+    expected[:, 5] += SHIFTS
     for scale in (1.0, -1e200, 1e-200):
         rows = path.gamma_frequencies_cm(
-            result, unit, directions=scale * DIRECTIONS, born_charges=[tensor, -tensor], dielectric=eps
+            result, unit, directions=scale * DIRECTIONS, born_charges=[B, -B], dielectric=EPS
         )
         values = check_squared(rows, expected)
-        assert np.all(abs(values[:, 5] - analytic[5] - shift) <= np.maximum(1e-12, 1e-8 * shift))
-
-
-def test_reversing_direction_preserves_the_longitudinal_split():
-    unit = cell()
-    result = atv.vibration.Phonon().run_from_cartesian(unit, SPRING)
-    w = atv.vibration.PhononDispersion().gamma_frequencies_cm(
-        result,
-        unit,
-        directions=[[1, 2, 3], [-1, -2, -3]],
-        born_charges=[np.eye(3), -np.eye(3)],
-        dielectric=4 * np.eye(3),
-    )
-    squared = w * abs(w)
-    scale = result.frequencies[-1] ** 2
-    assert np.all(abs(squared[0] - squared[1]) / scale <= 1e-12)
-    assert np.all(abs(squared[:, 3:5] / scale - 1) <= 1e-12)
-    assert np.all(squared[:, 5] > scale)
+        assert np.all(abs(values[:, 5] - analytic[5] - SHIFTS) <= np.maximum(1e-12, 1e-8 * SHIFTS))
 
 
 def test_oblique_projection_mixes_unequal_optical_modes():

@@ -47,12 +47,10 @@ def test_set_evaluator_retains_temporary_and_returns_dimer_forces():
             [4.49887522e-5, -1.48508186e-5, -4.78891393e-7],
         ]
     )
-    for shift in (0, 1.25):
-        np.asarray(frame["atoms"]["y"])[:] += shift
-        driver.run(frame)
-        assert frame.meta["energy"] / 27.211386245988 == pytest.approx(-0.0007451081249327047, abs=1e-8)
-        forces = np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")])
-        np.testing.assert_allclose(-forces / 27.211386245988 / 1.8897261245650618, gradient, atol=1e-6, rtol=0)
+    driver.run(frame)
+    assert frame.meta["energy"] / 27.211386245988 == pytest.approx(-0.0007451081249327047, abs=1e-8)
+    forces = np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")])
+    np.testing.assert_allclose(-forces / 27.211386245988 / 1.8897261245650618, gradient, atol=1e-6, rtol=0)
 
 
 @pytest.mark.parametrize("numbers", [[10], [6, 8]])

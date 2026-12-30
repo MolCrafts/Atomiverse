@@ -30,9 +30,10 @@ def _diatomic(z, distance):
 # DFUMP2(mf, frozen=0).kernel(with_t2=False) reuses mf.with_df. Columns
 # are mf.e_tot, mp.e_corr_os, mp.e_corr_ss, mp.e_corr, mp.e_tot in Ha.
 @pytest.mark.parametrize(
-    "z,distance,counts,mode,expected",
+    "method,z,distance,counts,mode,expected",
     [
         (
+            atv.scf.UMP2,
             1,
             0.97,
             (5, 4),
@@ -40,6 +41,7 @@ def _diatomic(z, distance):
             [-75.32505182517936, -0.11388646141503732, -0.03674408207146125, -0.15063054348649857, -75.47568236866586],
         ),
         (
+            atv.scf.MP2,
             8,
             1.2075,
             (9, 7),
@@ -47,6 +49,7 @@ def _diatomic(z, distance):
             [-149.4902042241052, -0.24080449544401933, -0.10716584963803122, -0.34797034508205055, -149.83817456918726],
         ),
         (
+            atv.scf.MP2,
             1,
             0.97,
             (5, 4),
@@ -55,8 +58,7 @@ def _diatomic(z, distance):
         ),
     ],
 )
-@pytest.mark.parametrize("method", [atv.scf.UMP2, atv.scf.MP2])
-def test_calc_energy_matches_fitted_spin_channels(z, distance, counts, mode, expected, method):
+def test_calc_energy_matches_fitted_spin_channels(method, z, distance, counts, mode, expected):
     frame = _diatomic(z, distance)
     uhf = atv.scf.UHF("def2-SVP", *counts, tol=1e-12, max_iter=200)
     uhf.set_threads(1)

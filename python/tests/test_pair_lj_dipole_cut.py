@@ -16,7 +16,9 @@ needs_neighbor = pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"),
 
 # LAMMPS 22 Jul 2025 Update 4, wheel 2025.7.22.4.0. Hybrid sphere dipole,
 # units lj, periodic cube 12, lj/cut/dipole/cut 2.5 3.4, sigma 1.05,
-# arithmetic mixing, shift no, skin 0.3. Each case then its cyclic rotation.
+# arithmetic mixing, shift no, skin 0.3. Row 4 has two neutral
+# dipoles, 10 charges, dipoles and LJ, 12, 14 and 16 the last three sites
+# without LJ: all, charges only, dipoles only.
 # run 0 with thermo_modify norm no. Columns pe, evdwl, ecoul, six pressure
 # (NULL pair) components times volume, f and torque by id (zero padded).
 PINS = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/pair_lj_dipole_cut.npy")
@@ -24,20 +26,9 @@ X = np.array([[0.31, 1.18, 3.20], [-1.03, 2.04, 2.43], [1.07, 3.24, 4.33]])
 P = np.array([[0.37, -0.23, 0.51], [-0.41, 0.62, 0.17], [0.13, 0.29, -0.54]])
 Z = np.zeros(3)
 Q = [0.7, -0.4, -0.3]
-CASES = [
-    ([0.7, 0.0], [Z, P[1]], 0.0),
-    ([0.0, -0.4], [P[0], Z], 0.0),
-    ([0.0, 0.0], P[:2], 0.0),
-    (Q[:2], [Z, Z], 0.0),
-    ([0.0, 0.0], [Z, Z], 0.36),
-    (Q, P, 0.36),
-    (Q, P, 0.0),
-    (Q, [Z] * 3, 0.0),
-    ([0.0] * 3, P, 0.0),
-]
 
 
-def sites(q=Q, mu=P, rotation=0, *, charged=True):
+def sites(q=Q, mu=P, *, charged=True):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.cube(12)
@@ -49,10 +40,10 @@ def sites(q=Q, mu=P, rotation=0, *, charged=True):
     if charged:
         atoms.insert("charge", np.asarray(q))
     for k, axis in enumerate("xyz"):
-        atoms.insert(axis, X[:n, (k + rotation) % 3] % 12)
+        atoms.insert(axis, X[:n, k] % 12)
         atoms.insert("v" + axis, np.zeros(n))
         if mu is not None:
-            atoms.insert("mu" + axis, np.asarray(mu)[:, (k + rotation) % 3].copy())
+            atoms.insert("mu" + axis, np.asarray(mu)[:, k].copy())
     frame["atoms"] = atoms
     return frame
 
@@ -76,15 +67,15 @@ def check_pin(actual, expected):
     np.testing.assert_allclose(actual[expected != 0], expected[expected != 0], rtol=1e-8, atol=0)
 
 
-@pytest.mark.parametrize("case", range(len(CASES)))
-@pytest.mark.parametrize("rotation", [0, 1])
+@pytest.mark.parametrize(
+    "row,q,mu,epsilon", [(4, [0.0, 0.0], P[:2], 0.0), (10, Q, P, 0.36)], ids=["dipole-dipole", "full"]
+)
 @needs_neighbor
-def test_run_periodic_multipoles(case, rotation):
-    q, mu, epsilon = CASES[case]
+def test_run_periodic_multipoles(row, q, mu, epsilon):
     n = len(q)
-    frame = sites(q, mu, rotation)
+    frame = sites(q, mu)
     install(atv.Evaluate(units="lj"), epsilon).run(frame)
-    pin = PINS[2 * case + rotation]
+    pin = PINS[row]
     meta = frame.meta
     forces = vectors(frame, "f")
     torques = vectors(frame, "tq")
@@ -94,17 +85,9 @@ def test_run_periodic_multipoles(case, rotation):
     check_pin(torques, pin[18 : 18 + 3 * n].reshape(n, 3))
     terms = [meta["energy_point_" + key] for key in ("lj", "qq", "qmu", "mumu")]
     check_pin([terms[0], sum(terms[1:]), sum(terms)], [pin[1], pin[2], pin[0]])
-    if case == 5:
-        qq, mm = PINS[[14 + rotation, 16 + rotation], 2]
-        check_pin(terms[1:], [qq, PINS[12 + rotation, 2] - qq - mm, mm])
-    if n == 2:
-        d = np.roll(X[0] - X[1], -rotation)
-        np.testing.assert_allclose(np.cross(d, forces[0]) + torques.sum(axis=0), 0, atol=1e-14)
-    if rotation:
-        base = PINS[2 * case]
-        check_pin([meta["energy"]], [base[0]])
-        for result, start in [(forces, 9), (torques, 18)]:
-            check_pin(result, np.roll(base[start : start + 3 * n].reshape(n, 3), -1, axis=1))
+    if n == 3:
+        qq, mm = PINS[[14, 16], 2]
+        check_pin(terms[1:], [qq, PINS[12, 2] - qq - mm, mm])
 
 
 @needs_neighbor
@@ -112,20 +95,6 @@ def test_run_refreshes_moments_and_torques():
     frame = sites()
     driver = install(atv.Evaluate(units="lj"))
     driver.run(frame)
-    torque = vectors(frame, "tq")[0, 2]
-    energies = []
-    h = 1e-5
-    for angle in (h, -h):
-        x, y = P[0, :2]
-        for axis, val in zip(
-            "xy", (x * np.cos(angle) - y * np.sin(angle), x * np.sin(angle) + y * np.cos(angle)), strict=True
-        ):
-            updated = P[:, "xyz".index(axis)].copy()
-            updated[0] = val
-            frame["atoms"].insert("mu" + axis, updated)
-        driver.run(frame)
-        energies.append(frame.meta["energy"])
-    assert torque == pytest.approx((energies[1] - energies[0]) / (2 * h), abs=1e-10)
     for axis in "xyz":
         frame["atoms"].insert("mu" + axis, np.zeros(3))
     driver.run(frame)

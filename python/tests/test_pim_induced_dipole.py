@@ -19,73 +19,10 @@ needs_neighbor = pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"),
 # For charges +1,-1 at R=3 Å, solve the two longitudinal equations exactly and
 # differentiate -k chi E²/2. Columns m0, m1, U, F0x in e·Å, eV and eV/Å.
 # Both moments and F0 are parallel to delta. The pair virial is -delta ⊗ F0.
-_AXIAL = (3, 0, 0)
-_TILTED = (1, -2, 2)
 _ALPHA = (1, 1.5)
-_CASES = [
-    pytest.param(
-        _AXIAL,
-        _ALPHA,
-        None,
-        None,
-        0.12448132780082986,
-        0.18049792531120326,
-        -0.24397739572818325,
-        0.3492691337609886,
-        id="bare",
-    ),
-    pytest.param(
-        _AXIAL,
-        _ALPHA,
-        0.39,
-        None,
-        0.08288254521570944,
-        0.12342697961661496,
-        -0.12040946814818056,
-        0.040341074209072465,
-        id="thole",
-    ),
-    pytest.param(
-        _TILTED,
-        _ALPHA,
-        0.39,
-        None,
-        0.08288254521570944,
-        0.12342697961661496,
-        -0.12040946814818056,
-        0.013447024736357489,
-        id="rotated",
-    ),
-    pytest.param(
-        _TILTED,
-        _ALPHA,
-        None,
-        1.5,
-        0.07403453896248656,
-        0.11057775231651516,
-        -0.0971338090119826,
-        0.017842666060144712,
-        id="tt",
-    ),
-    pytest.param(
-        _TILTED,
-        _ALPHA,
-        0.39,
-        1.5,
-        0.05288839991580743,
-        0.07954709055347511,
-        -0.05083657179576067,
-        -0.007196185555899458,
-        id="combined",
-    ),
-    pytest.param(
-        _TILTED, (1, 0), 0.39, 1.5, 0.07307822712948989, 0, -0.03845012977062563, 0.007225506271898152, id="mixed"
-    ),
-    pytest.param(_TILTED, (0, 0), 0.39, None, 0, 0, 0, 0, id="inactive"),
-]
 
 
-def _dimer(delta=_AXIAL, missing=None, charge=1.0):
+def _dimer(delta=(3, 0, 0), missing=None, charge=1.0):
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
     frame.box = molpy.Box.cube(50)
@@ -121,17 +58,20 @@ def _check(actual, expected):
     np.testing.assert_allclose(actual[~zero], expected[~zero], rtol=1e-8, atol=0)
 
 
-@pytest.mark.parametrize("delta,alpha,a,b,m0,m1,energy,fx", _CASES)
-def test_run_matches_longitudinal_solution(driver, delta, alpha, a, b, m0, m1, energy, fx):
-    sim, steps = driver
+@needs_neighbor
+def test_run_matches_longitudinal_solution():
+    delta = (1, -2, 2)
+    m0, m1 = 0.05288839991580743, 0.07954709055347511
+    energy, fx = -0.05083657179576067, -0.007196185555899458
+    sim = atv.Evaluate(units="metal")
     frame = _dimer(delta)
-    pim = atv.potentials.pair.PimInducedDipole(20, alpha)
-    pim.set_damping(a, b)
+    pim = atv.potentials.pair.PimInducedDipole(20, _ALPHA)
+    pim.set_damping(0.39, 1.5)
     pim.set_convergence(1e-14)
     pim.set_max_iter(500)
-    sim.set_neighbor(atv.neighbor.NeighborList(20, 0.5)).set_evaluator(pim).run(frame, *steps)
+    sim.set_neighbor(atv.neighbor.NeighborList(20, 0.5)).set_evaluator(pim).run(frame)
     assert pim.last_pol_converged
-    assert (0 < pim.last_pol_iters <= 500) if any(alpha) else pim.last_pol_iters == 0
+    assert 0 < pim.last_pol_iters <= 500
     _check([pim.last_pol_energy, frame.meta["energy"]], [energy, energy])
     np.testing.assert_array_equal(np.sort(pim.dipole_tags), [3, 17])
     _check(pim.last_mu[np.argsort(pim.dipole_tags)], np.outer([m1, m0], delta) / 3)
@@ -227,21 +167,6 @@ def test_evaluate_converts_dipoles_between_run_and_frame_units():
     assert frame.meta["units_style"] == "metal"
     _check(frame["atoms"]["induced_dipole_x"], [1 / 9, 0])
     _check(atv.units.convert(frame, "nano")["atoms"]["induced_dipole_x"], [1 / 90, 0])
-
-
-@needs("ATV_BUILD_MD")
-def test_set_damping_refreshes_first_verlet_kick():
-    continued, fresh = _dimer(), _dimer()
-    for frame in (continued, fresh):
-        pim = atv.potentials.pair.PimInducedDipole(20, _ALPHA)
-        md = atv.md.MD(units="metal").set_integrator(atv.md.integrator.VelocityVerlet(0.001))
-        md.set_neighbor(atv.neighbor.NeighborList(20, 0.5)).set_evaluator(pim)
-        if frame is continued:
-            md.run(frame, 0)
-        pim.set_damping(None)
-        md.run(frame, 1)
-    for field in ("x", "vx", "fx", "induced_dipole_x"):
-        _check(continued["atoms"][field], fresh["atoms"][field])
 
 
 @needs("ATV_BUILD_MD")

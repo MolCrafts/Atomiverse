@@ -47,71 +47,26 @@ def test_constructor_exposes_read_only_parameters():
             setattr(bias, name, getattr(bias, name))
 
 
-@pytest.mark.parametrize("k,first", [(0, True), (2, True), (2, False)])
-def test_run_radial_shell_law(k, first):
-    frame = _pair(bonded=bool(k))
+def test_run_returns_bias_state_and_resets_on_new_frame():
+    frame = _pair(bonded=True)
     bias = atv.bias.ABF(atv.bias.DistanceCV(1, 2), 2, 5, 3, 1.5, 4)
     md = atv.md.MD(units="lj")
     md.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
-    if first:
-        md.set_evaluator(bias)
-    if k:
-        md.set_evaluator(atv.potentials.bond.Harmonic([2.0], [2.0]))
-    if not first:
-        md.set_evaluator(bias)
-    # Exact shell derivative -2K(r-2)+3/r. The first five radii are 3,
-    # then 15/4 in the same bin. Six-sample means are 29/30 and -53/15.
-    for n, weight in enumerate([0, 0, 0.5, 1, 1, 1], 1):
-        if n == 6:
-            for key, offset in zip("xyz", [1.25, 2.5, 2.5], strict=True):
-                frame["atoms"].insert(key, np.array([6.0 + offset, 6.0]))
-            md.run(frame, 0)
-            assert bias.counts() == [0, 5, 0]
-            _check(bias.last_bias_force(), 2 * k - 1)
-        md.run(frame, 1)
-        r = 3 if n < 6 else 3.75
-        mean = 1 - 2 * k if n < 6 else (29 / 30 if not k else -53 / 15)
-        b = -weight * mean
-        radial = -2 * k * (r - 2) + b
-        assert bias.counts() == [0, n, 0]
-        _check(bias.mean_forces(), [0, mean, 0])
-        _check(bias.last_cv(), r)
-        _check(bias.last_bias_force(), b)
-        _check(frame.meta["energy"], k * (r - 2) ** 2)
-        _check(frame.meta["stress"], np.array([1, 4, 4, 2, 2, 4]) * (r * radial / 9))
-        for key, factor in zip("xyz", [1, 2, 2], strict=True):
-            _check(frame["atoms"]["f" + key], np.array([1, -1]) * (radial * factor / 3))
-
-
-@pytest.mark.parametrize("dt", [0.0, 0.01])
-def test_run_split_continuation_and_fresh_frame(dt):
-    def trajectory(chunks):
-        frame = _pair()
-        md = atv.md.MD(units="lj")
-        md.set_integrator(atv.md.integrator.VelocityVerlet(dt))
-        bias = atv.bias.ABF(atv.bias.DistanceCV(1, 2), 1, 5, 1, 1.5, 4)
-        md.set_evaluator(bias)
-        for steps in chunks:
-            md.run(frame, steps)
-        return frame, bias, md
-
-    full, reference, _ = trajectory([8])
-    split, bias, md = trajectory([2, 0, 2, 0, 4])
-    assert reference.counts() == bias.counts() == [8]
-    _check(bias.mean_forces(), reference.mean_forces())
-    _check(bias.last_bias_force(), reference.last_bias_force())
-    for prefix in ("", "v", "f"):
-        for key in "xyz":
-            _check(split["atoms"][prefix + key], full["atoms"][prefix + key])
-    saved = bias.counts()
-    fresh = _pair()
-    md.run(fresh, 0)
-    assert bias.counts() == [0] and saved == [8]
-    _check(bias.mean_forces(), [0])
-    md.run(fresh, 1)
-    assert bias.counts() == [1]
-    _check(bias.mean_forces(), [1])
-    _check(bias.last_bias_force(), 0)
+    md.set_evaluator(bias)
+    md.set_evaluator(atv.potentials.bond.Harmonic([2.0], [2.0]))
+    md.run(frame, 1)
+    md.run(frame, 2)
+    # Exact shell derivative -2K(r-2)+3/r = -3 at K = 2, r = 3, half of it
+    # applied at the third of four full samples.
+    assert bias.counts() == [0, 3, 0]
+    _check(bias.mean_forces(), [0, -3, 0])
+    _check(bias.last_cv(), 3)
+    _check(bias.last_bias_force(), 1.5)
+    _check(frame.meta["energy"], 2)
+    for key, factor in zip("xyz", [1, 2, 2], strict=True):
+        _check(frame["atoms"]["f" + key], np.array([1, -1]) * (-2.5 * factor / 3))
+    md.run(_pair(bonded=True), 1)
+    assert bias.counts() == [0, 1, 0]
 
 
 def test_run_metal_thermal_energy():

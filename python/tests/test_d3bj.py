@@ -1,17 +1,12 @@
-"""Molecular D3(BJ) through Evaluate, with simple-dftd3 1.7.0 pins.
+"""Molecular D3(BJ) through Evaluate. The C++ D3BJ tests cover the geometries.
 
-Atomiverse b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7,
-regressions/scf/dispersion/molecular-d3-bj/{pbe,wb97m}.jsonl:
-s-dftd3 INPUT.xyz --bj FUNCTIONAL --grad gradient.txt --json result.json --noedisp.
-The 22 records retain energy (Ha) and gradient (Ha/Bohr), with xyz_angstrom
-converted to Bohr using _ANGSTROM_IN_BOHR. The 404 additional geometries
-in tests/cpu/scf/pins/wb97m_d3bj.h use the same ωB97M parameters.
-PBE (s6, s8, a1, a2) = (1, 0.7875, 0.4289, 4.4407), ωB97M below.
+One water with simple-dftd3 1.7.0, s-dftd3 INPUT.xyz --bj FUNCTIONAL --grad
+gradient.txt --json result.json --noedisp. Bohr, Ha and Ha/Bohr.
+PBE (s6, s8, a1, a2) = (1, 0.7875, 0.4289, 4.4407) are the defaults, ωB97M below.
 Both use s9 = 0 and coordination/pair cutoffs of 40/60 Bohr.
 """
 
 import gc
-from pathlib import Path
 
 import atomiverse as atv
 import molpy
@@ -22,36 +17,11 @@ from test_scf import _ANGSTROM_IN_BOHR, _HARTREE_IN_EV, _HARTREE_PER_BOHR_IN_EV_
 
 skip_module_unless("ATV_BUILD_HF")
 
-_WB97M = (1.0, 0.3908, 0.5660, 3.1280)
-
-
-def _cases(table, count):
-    # tests/support/reference.h stores lengths for strings and vectors, not fixed XYZ triples.
-    values = np.load(Path(__file__).resolve().parents[2] / f"tests/data/reference/{table}.npy")
-    assert values.ndim == 1 and values.dtype == np.float64 and values[0] == count
-    values = values[1:]
-    for _ in range(count):
-        size = int(values[0])
-        assert values[0] == size and 0 < size < len(values)
-        name = "".join(map(chr, values[1 : size + 1].astype(int)))
-        values = values[size + 1 :]
-        n = int(values[0])
-        assert values[0] == n and n > 0
-        numbers = values[1 : n + 1].astype(np.uint32)
-        values = values[n + 1 :]
-        assert values[0] == n
-        xyz = values[1 : 3 * n + 1].reshape(n, 3)
-        energy = values[3 * n + 1]
-        values = values[3 * n + 2 :]
-        assert values[0] == n
-        gradient = values[1 : 3 * n + 1].reshape(n, 3)
-        yield name, (numbers, xyz, energy, gradient)
-        values = values[3 * n + 1 :]
-    assert values.size == 0
-
-
-_MOLECULAR = dict(_cases("d3bj_molecular", 22))
-assert len(_MOLECULAR) == 22
+_WATER = [
+    [0.0, 0.0, 0.0],
+    [1.8708288633194112, 0.0944863062282531, -0.07558904498260248],
+    [-0.6047123598608198, 1.7007535121085557, 0.2645616574391087],
+]
 
 
 def _frame(numbers, xyz, units="electron"):
@@ -69,61 +39,37 @@ def _forces(frame):
 
 
 @pytest.mark.parametrize(
-    "name,case",
-    [pytest.param(name, case, id=name) for name, case in _MOLECULAR.items()]
-    + [pytest.param(name, case, id=name) for name, case in _cases("wb97m_d3bj", 404)],
+    "params, energy, gradient",
+    [
+        (
+            (),
+            -0.000359373321943368,
+            [
+                [2.059668302480735e-06, 1.4526618011668008e-06, 1.0383585179725684e-07],
+                [-5.877696876339325e-07, -1.3885106977993862e-06, -1.6471945889184528e-07],
+                [-1.4718986148468029e-06, -6.415110336741444e-08, 6.08836070945885e-08],
+            ],
+        ),
+        (
+            (1.0, 0.3908, 0.5660, 3.1280),
+            -0.0007539674135172252,
+            [
+                [3.7976982769343622e-06, 2.3918223357143405e-06, 1.516981520669091e-07],
+                [7.063016147560387e-06, -7.776240703889957e-06, -1.4134076900710623e-06],
+                [-1.0860714424494748e-05, 5.384418368175616e-06, 1.2617095380041528e-06],
+            ],
+        ),
+    ],
+    ids=["pbe", "wb97m"],
 )
-def test_run_matches_energy_and_negative_gradient(name, case):
-    numbers, xyz, energy, gradient = case
-    frame = _frame(numbers, xyz)
-    params = () if name.startswith("pbe_") else _WB97M
-    atv.Evaluate(device="cpu", units="electron").set_evaluator(atv.scf.D3BJ(*params)).run(frame)
-    assert frame.meta["energy"] == pytest.approx(energy, abs=1e-10, rel=0)
-    forces = _forces(frame)
-    np.testing.assert_allclose(forces, -gradient, atol=1e-9, rtol=0)
-    if name.endswith(("_atom", "_cut60_outside")):
-        assert frame.meta["energy"] == 0
-        np.testing.assert_array_equal(forces, 0)
-    if name.endswith("_cut60_inside"):
-        assert frame.meta["energy"] < 0
-        assert forces[0, 0] != 0
-
-
-@pytest.mark.parametrize("xc", ["pbe", "wb97m"])
-def test_run_retains_temporary_and_converts_translated_water(xc):
-    numbers, xyz, energy, gradient = _MOLECULAR[f"{xc}_pyscf_water"]
-    frame = _frame(numbers, xyz, "metal")
-    params = () if xc == "pbe" else _WB97M
+def test_run_retains_temporary_and_converts_metal_units(params, energy, gradient):
+    frame = _frame([8, 1, 1], _WATER, "metal")
     driver = atv.Evaluate(units="metal").set_evaluator(atv.scf.D3BJ(*params))
     gc.collect()
-    for shift in (0, 1.25):
-        np.asarray(frame["atoms"]["y"])[:] += shift
-        driver.run(frame)
-        assert frame.meta["energy"] / _HARTREE_IN_EV == pytest.approx(energy, abs=1e-10, rel=0)
-        forces = _forces(frame) / _HARTREE_PER_BOHR_IN_EV_PER_ANGSTROM
-        np.testing.assert_allclose(forces, -gradient, atol=1e-9, rtol=0)
-        assert abs(forces[0, 1]) <= 1e-14
-
-
-def test_run_adds_one_correction_to_rks_on_each_call():
-    numbers, xyz, energy, gradient = _MOLECULAR["pbe_pyscf_water"]
-    bare = _frame(numbers, xyz, "metal")
-    combined = _frame(numbers, xyz, "metal")
-
-    def pbe():
-        rks = atv.scf.RKS("STO-3G", "PBE", tol=1e-12)
-        rks.set_grid("SG1")
-        return atv.Evaluate(units="metal").set_evaluator(rks)
-
-    plain = pbe()
-    corrected = pbe().set_evaluator(atv.scf.D3BJ())
-    for _ in range(2):
-        plain.run(bare)
-        corrected.run(combined)
-        delta = (combined.meta["energy"] - bare.meta["energy"]) / _HARTREE_IN_EV
-        assert delta == pytest.approx(energy, abs=1e-10, rel=0)
-        forces = (_forces(combined) - _forces(bare)) / _HARTREE_PER_BOHR_IN_EV_PER_ANGSTROM
-        np.testing.assert_allclose(forces, -gradient, atol=1e-9, rtol=0)
+    driver.run(frame)
+    assert frame.meta["energy"] / _HARTREE_IN_EV == pytest.approx(energy, abs=1e-10, rel=0)
+    forces = _forces(frame) / _HARTREE_PER_BOHR_IN_EV_PER_ANGSTROM
+    np.testing.assert_allclose(forces, -np.array(gradient), atol=1e-9, rtol=0)
 
 
 def test_run_includes_coordination_only_neighbor():

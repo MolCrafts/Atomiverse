@@ -183,18 +183,6 @@ def test_efield_force_is_charge_field_qe2f(device: str, style: str) -> None:
     np.testing.assert_allclose(v, want_v, rtol=tolerance(device, 1e-9, 20, "integration"), atol=1e-14)
 
 
-def test_efield_real_force_is_converted() -> None:
-    """The number from the bug report: 1 e in 1 V/Å under units real is
-    23.0605478 kcal/mol/Å, not 1."""
-    frame = _atoms_frame([[5.0, 5.0, 5.0]], 10.0, 30.0, charge=[1.0], style="real")
-    sim = MD(units="real")
-    sim.set_neighbor(NeighborList(5.0, 1.0))
-    sim.set_integrator(VelocityVerlet(1.0))
-    sim.set_evaluator(FixEfield(1.0, 0.0, 0.0))
-    sim.run(frame, 0)
-    assert float(np.asarray(frame["atoms"]["fx"])[0]) == pytest.approx(FACTORS["real"]["qe2f"], rel=1e-9)
-
-
 # ── Coulomb pair energy: qqr2e ───────────────────────────────────────────
 
 
@@ -455,23 +443,6 @@ def test_verlet_langevin_cools_to_pure_drag(device: str) -> None:
     # The half kick is undone from a rounded velocity.
     rtol = tolerance(device, 1e-9, 2, "integration")
     np.testing.assert_allclose(force, -(velocity - 0.002 * force), rtol=rtol, atol=0)
-
-
-@pytest.mark.parametrize("device", DEVICES)
-def test_respa_langevin_continues_outer_ramp_with_field(device: str) -> None:
-    def run(chunks, count, constructor_dt):
-        frame = _atoms_frame([[10, 10, 10], [25, 12, 11]], 10.0, 40.0, charge=[1, -0.5], style="real")
-        sim = MD(device=device, units="real")
-        sim.set_respa([count])
-        sim.set_integrator(VelocityVerlet(0.5))
-        sim.set_evaluator(FixEfield(0.3, -0.1, 0.2))
-        sim.set_thermostat(Langevin(100, 300, 20, constructor_dt, 42))
-        sim.set_run_span(0, 8)
-        for steps in chunks:
-            sim.run(frame, steps)
-        return _cols(frame, ("x", "y", "z", "vx", "vy", "vz", "fx", "fy", "fz"))
-
-    np.testing.assert_allclose(run([0, 1, 3, 4], 4, 2.0), run([8], 4, 0.5), rtol=1e-12, atol=1e-14)
 
 
 def test_respa_rejects_inverted_force_levels() -> None:

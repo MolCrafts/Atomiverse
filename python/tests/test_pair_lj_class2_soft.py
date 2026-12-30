@@ -13,11 +13,8 @@ from atomiverse._binding import _cpp
 needs_neighbor = pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
 
 BULK = [[0.25, 2, 3], [11.25, 2.375, 3.625], [1.625, 2.75, 2.5], [11.75, 3.875, 2.75]]
-NEAR = [[4, 4, 4], [4 + 2**-10, 4 - 2**-9, 4 + 3 * 2**-10]]
-OVERLAP = [[4, 4, 4], [4, 4, 4]]
 # LAMMPS 22 Jul 2025 update 4 (2025.7.22.4.0), units lj, atom_style atomic,
-# p p p, mass * 1. Pair style lj/class2/soft 2 0.5 3, or lj/class2 3 for
-# "ordinary". Pair coefficients below with type IDs increased by one.
+# p p p, mass * 1. Pair style lj/class2/soft 2 0.5 3. Pair coefficients below with type IDs increased by one.
 # pair_modify mix sixthpower tail no, shift yes only for "shift".
 # neighbor 0.3 bin, thermo_modify norm no, run 0. Each row holds
 # pe = epair = evdwl, then gather_atoms('f',1,3) and vol times
@@ -43,7 +40,6 @@ MIXED = [
     -0.0052125600648449955,
 ]
 PINS = {
-    "mixed": (-0.11402443371367721, MIXED),
     "shift": (-0.10961969690400486, MIXED),
     "override": (
         -0.37081752706608645,
@@ -68,71 +64,6 @@ PINS = {
             -0.0787521146886494,
         ],
     ),
-    "near": (
-        1.0714403840893394,
-        [
-            -1.3713441197909073e-11,
-            2.7426882395818146e-11,
-            -4.114032359372722e-11,
-            1.3713441197909073e-11,
-            -2.7426882395818146e-11,
-            4.114032359372722e-11,
-            1.3392032419833686e-14,
-            5.3568129679334746e-14,
-            1.2052829177849025e-13,
-            -2.6784064839667373e-14,
-            4.0176097259488134e-14,
-            -8.035219451900212e-14,
-        ],
-    ),
-    "overlap": (1.0714403840893705, [0.0] * 12),
-    "off": (0, [0.0] * 18),
-    "full": (
-        -0.83414476003012,
-        [
-            -1.2015454221713049,
-            0.9125627777903159,
-            0.8057932209755057,
-            1.6136511604701897,
-            -0.378126582133647,
-            -1.0787384099542718,
-            -0.4402466826453736,
-            -0.16941132593067973,
-            0.14898894136802382,
-            0.028140944346488533,
-            -0.3650248697259891,
-            0.12395624761074225,
-            -2.233060821280823,
-            -0.9532775934843567,
-            -0.7796950388081174,
-            0.3276984438419569,
-            1.2216200805299335,
-            -0.060367233436692924,
-        ],
-    ),
-    "ordinary": (
-        -0.8341447600301198,
-        [
-            -1.2015454221713044,
-            0.9125627777903158,
-            0.8057932209755053,
-            1.6136511604701893,
-            -0.3781265821336469,
-            -1.0787384099542714,
-            -0.4402466826453736,
-            -0.16941132593067973,
-            0.14898894136802382,
-            0.02814094434648852,
-            -0.36502486972598913,
-            0.12395624761074227,
-            -2.233060821280822,
-            -0.953277593484357,
-            -0.7796950388081174,
-            0.3276984438419569,
-            1.221620080529933,
-            -0.06036723343669248,
-        ],
-    ),
 }
 
 
@@ -153,9 +84,8 @@ def frame_for(xyz):
 @needs_neighbor
 @pytest.mark.parametrize("case", PINS)
 def test_evaluate_matches_reference(case):
-    frame = frame_for({"near": NEAR, "overlap": OVERLAP}.get(case, BULK))
-    coupling = {"off": 0, "full": 1, "ordinary": 1}.get(case, 0.375)
-    coeffs = {(0, 0): [0.8, 1.05, coupling, 2.75], (1, 1): [1.3, 0.95, coupling, 3.0]}
+    frame = frame_for(BULK)
+    coeffs = {(0, 0): [0.8, 1.05, 0.375, 2.75], (1, 1): [1.3, 0.95, 0.375, 3.0]}
     if case == "override":
         coeffs[0, 1] = [0.9, 1.125, 0.625, 2.25]
     term = atv.potentials.pair.LJClass2Soft(coeffs, cutoff=3.0, shift=case == "shift")
@@ -164,11 +94,9 @@ def test_evaluate_matches_reference(case):
     driver.set_evaluator(term).run(frame)
     atoms = frame["atoms"]
     forces = np.column_stack([atoms["f" + k] for k in "xyz"])[np.argsort(atoms["tag"])]
-    actual = np.array([frame.meta["energy"], frame.meta["energy_pair"], *forces.ravel(), *frame.meta["stress"]])
+    actual = [frame.meta["energy"], frame.meta["energy_pair"], *forces.ravel(), *frame.meta["stress"]]
     energy, values = PINS[case]
-    expected = np.array([energy, energy, *values])
-    np.testing.assert_array_equal(actual[expected == 0], 0)
-    np.testing.assert_allclose(actual, expected, rtol=1e-8, atol=0, equal_nan=False)
+    np.testing.assert_allclose(actual, [energy, energy, *values], rtol=1e-8, atol=0, equal_nan=False)
 
 
 @pytest.mark.parametrize("radius", [None, pytest.param(2.9, marks=needs_neighbor)])

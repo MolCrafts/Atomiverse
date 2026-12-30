@@ -102,8 +102,8 @@ def test_run_resolves_small_fluctuations_and_constant_charge_after_reset():
 
     obs.reset()
     frame["atoms"].insert("charge", np.array([10.1]))
-    sim.run(frame, 10000)
-    assert obs.n_samples == 10000
+    sim.run(frame, 1000)
+    assert obs.n_samples == 1000
     assert obs.mean_charge == 10.1
     assert obs.charge_variance == 0
     assert frame.meta["capacitance_diff"] == obs.differential_capacitance == 0

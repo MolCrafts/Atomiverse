@@ -1,4 +1,4 @@
-"""Public drivers and coefficient tables for restricted squared-cosine bends."""
+"""Evaluate and coefficient tables for restricted squared-cosine bends."""
 
 import atomiverse as atv
 import molpy
@@ -31,24 +31,18 @@ def _frame(xyz):
     return frame
 
 
-@pytest.fixture(params=[pytest.param("evaluate", marks=_evaluate), pytest.param("md", marks=needs("ATV_BUILD_MD"))])
-def driver(request):
-    if request.param == "md":
-        run = atv.md.MD(device="cpu", units="lj")
-        run.set_integrator(atv.md.integrator.VelocityVerlet(1e-5))
-        args = (0,)
-    else:
-        run = atv.Evaluate(device="cpu", units="lj")
-        args = ()
+@pytest.fixture
+def driver():
+    run = atv.Evaluate(device="cpu", units="lj")
     run.set_evaluator(atv.potentials.angle.CosineSquaredRestricted([5.0], [np.deg2rad(107)]))
-    return run, args
+    return run
 
 
+@_evaluate
 def test_run_periodic_bend(driver):
     # First periodic triple in AngleCosineSquaredRestricted.LaunchMatchesPeriodicBends.
     frame = _frame([[9.25, 0.25, 0.75], [0.25, 9.75, 0.5], [0.125, 1, 9.875]])
-    run, args = driver
-    run.run(frame, *args)
+    driver.run(frame)
     for key in ("energy", "energy_angle"):
         assert frame.meta[key] == pytest.approx(2.5354051684130923, rel=1e-8, abs=0)
     for key in ("fx", "fy", "fz"):
@@ -56,10 +50,10 @@ def test_run_periodic_bend(driver):
     assert np.shape(frame.meta["stress"]) == (6,)
 
 
+@_evaluate
 def test_run_rejects_singular_geometry(driver):
-    run, args = driver
     with pytest.raises(RuntimeError, match="singular bend"):
-        run.run(_frame([[2, 1, 1], [1, 1, 1], [0, 1, 1]]), *args)
+        driver.run(_frame([[2, 1, 1], [1, 1, 1], [0, 1, 1]]))
 
 
 def test_constructor_preserves_read_only_tables():

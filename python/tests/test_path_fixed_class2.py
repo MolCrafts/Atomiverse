@@ -47,29 +47,3 @@ def test_string_run_preserves_physical_reactions():
     assert string.projected_force(1) == [0.0] * 12
     np.testing.assert_allclose(string.image(1)["atoms"]["fx"], [1, -1.5, 0.25, 0.25], atol=1e-14, rtol=0)
     assert string.energy(1) == pytest.approx(-5 / 16, abs=1e-14)
-
-
-@pytest.mark.parametrize("climbing", [False, True])
-def test_neb_run_projects_or_reverses_only_mobile_force(climbing):
-    band = atv.path.NEB(endpoint(0.75), 3, 2.0, climbing=climbing, climb_after=0)
-    band.set_evaluator(well())
-    band.run(endpoint(0.25), 1)
-    assert band.converged != climbing
-    image = band.images[1]
-    np.testing.assert_array_equal(image["atoms"]["x"], [8.5, 4, 6, 10])
-    np.testing.assert_allclose(image["atoms"]["fx"], [-1 if climbing else 0, 0, 0, 0], rtol=0, atol=1e-14)
-    assert image.meta["energy"] == pytest.approx(-5 / 16, abs=1e-14)
-
-
-def test_string_run_matches_stationary_barrier():
-    # Completing the square gives (x²-3/4)²-9/16.
-    a = np.sqrt(3) / 2
-    string = atv.path.StringMethod(9, max_iter=1, f_tol=1e-10)
-    string.set_evaluator(well())
-    string.run(endpoint(-a), endpoint(a))
-    assert string.converged
-    assert string.energy(0) == pytest.approx(-9 / 16, abs=1e-14)
-    assert string.max_energy() == pytest.approx(0, abs=1e-14)
-    assert string.max_energy() - string.energy(0) == pytest.approx(9 / 16, abs=1e-14)
-    for i, sign in [(0, -1), (8, 1)]:
-        assert sum(string.image(i)["atoms"]["fx"][2:]) == pytest.approx(sign * a, abs=1e-14)

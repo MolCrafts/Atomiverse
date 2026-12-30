@@ -5,7 +5,7 @@ from pathlib import Path
 import molpy
 import numpy as np
 import pytest
-from _domains import needs, skip_module_unless
+from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
@@ -55,18 +55,13 @@ def _frame(index, repeat=1):
     return frame
 
 
-@pytest.mark.parametrize("index", range(len(_CASES)))
-@pytest.mark.parametrize("md,repeat", [(False, 1), pytest.param(True, 1, marks=needs("ATV_BUILD_MD")), (False, 17)])
-def test_bending_matches_pin(index, md, repeat):
+# 17 copies of one bend fill a batch and leave a tail.
+@pytest.mark.parametrize("index,repeat", [*((i, 1) for i in range(len(_CASES))), (0, 17)])
+def test_bending_matches_pin(index, repeat):
     frame = _frame(index, repeat)
-    driver = (atv.md.MD if md else atv.Evaluate)(device="cpu", units="metal")
+    driver = atv.Evaluate(device="cpu", units="metal")
     driver.set_evaluator(_Bend(_CASES[index]))
-    if md:
-        driver.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
-        driver.set_thermo(1, keywords=["pe", "press"])
-        driver.run(frame, 0)
-    else:
-        driver.run(frame)
+    driver.run(frame)
     forces = np.column_stack([frame["atoms"]["f" + key] for key in "xyz"]).ravel()
     actual = np.r_[frame.meta["energy"], frame.meta["energy_angle"], forces, frame.meta["stress"]]
     expected = repeat * np.r_[_PINS[index, 12 : 14 + forces.size], _PINS[index, -6:]]

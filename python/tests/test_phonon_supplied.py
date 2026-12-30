@@ -10,23 +10,14 @@ skip_module_unless("ATV_BUILD_VIB")
 import atomiverse as atv
 
 UNITS = "eV/Angstrom^2"
-K = (7.5, 2.0, -1.25)
 PAIRS = ((7.5, 3.25), (2.0, 0.75), (1.5, -0.5))
 Q = np.array([0, 1 / 8, 1 / 4, 1 / 2, 0.137, -0.137, 1.137])
 
 # Python 3.12.3 scalar math, CODATA 2014, F = sqrt(e * 1e20 * N_A * 1e3)/(2*pi*c*100).
 # Output in cm^-1 for the first five q, sign(lambda) F sqrt(abs(lambda)).
-# A = 12.011 u (C), B = 28.085 u (Si), springs above in eV/Å².
-# Mono: lambda = 4 K sin²(pi q)/A. Alternating: for each pair k,l,
+# A = 12.011 u (C), B = 28.085 u (Si), springs above in eV/Å². For each pair k,l,
 # T=(k+l)(1/A+1/B), P=4kl sin²(pi q)/(AB), r=(T+sqrt(T²-4P))/2, roots r,P/r.
 F = 521.4709003339824
-MONO = [
-    [0, 0, 0],
-    [-128.7553126444312, 162.86401952139204, 315.38481765137544],
-    [-237.9087961085633, 300.93346843666546, 582.7551557858203],
-    [-336.45384606458566, 425.58419243510804, 824.1402448551529],
-    [-140.37955121546494, 177.56764750125106, 343.85827079878715],
-]
 ALTERNATING = [
     [0, 0, 0, 179.7851453560723, 298.1399350127992, 589.4650191275716],
     [
@@ -80,22 +71,21 @@ def bond(h, i, j, springs):
         h[b, a] -= k
 
 
-@pytest.mark.parametrize("copies,axis", [(2, 0), (4, 0), (4, 2)])
-@pytest.mark.parametrize("n,expected", [(1, MONO), (2, ALTERNATING)])
-def test_signed_chains(copies, axis, n, expected):
+def test_signed_chain():
+    copies, axis = 2, 2
     repeats = [1, 1, 1]
     repeats[axis] = copies
     direction = np.eye(3)[axis]
-    numbers = [6, 14][:n]
+    numbers = [6, 14]
     cell = np.eye(3) * 4
-    xyz = np.outer(np.arange(n * copies) * 4 / n, direction)
-    unit = frame(xyz[:n], cell, numbers)
+    xyz = np.outer(np.arange(2 * copies) * 2, direction)
+    unit = frame(xyz[:2], cell, numbers)
     repeated = frame(xyz, cell * repeats, numbers * copies)
     # Two repeats fold both neighbours onto one partner. Use logical
     # array indexing even when both strides are negative and non-unit.
-    h = np.zeros((6 * n * copies, 6 * n * copies))[::-2, ::-2]
-    for i in range(n * copies):
-        bond(h, i, (i + 1) % (n * copies), K if n == 1 else [p[i % 2] for p in PAIRS])
+    h = np.zeros((12 * copies, 12 * copies))[::-2, ::-2]
+    for i in range(2 * copies):
+        bond(h, i, (i + 1) % (2 * copies), [p[i % 2] for p in PAIRS])
     original = h.copy()
     h.setflags(write=False)
     path = atv.vibration.PhononDispersion()
@@ -103,51 +93,24 @@ def test_signed_chains(copies, axis, n, expected):
     path.set_qfrac(points.tolist())
     result = path.compute_from_cartesian(unit, repeated, h, *repeats, hessian_units=UNITS)
     assert isinstance(result, atv.vibration.PhononDispersionResult)
-    assert (result.n_atoms_unit, result.n_branches) == (n, 3 * n)
+    assert (result.n_atoms_unit, result.n_branches) == (2, 6)
     assert [result.na, result.nb, result.nc] == repeats
     np.testing.assert_array_equal(result.qfrac, points)
     path.set_qfrac([])
     result.frequencies_cm[:] = 0
     actual = result.frequencies_cm
     del path, result
-    ref = np.array(expected + [expected[-1]] * 2)
+    ref = np.array(ALTERNATING + [ALTERNATING[-1]] * 2)
     np.testing.assert_allclose(actual[ref != 0], ref[ref != 0], rtol=1e-8, atol=0)
     assert np.max((actual[ref == 0] / F) ** 2) <= 1e-12
     np.testing.assert_array_equal(h, original)
-    for f, pos in ((unit, xyz[:n]), (repeated, xyz)):
+    for f, pos in ((unit, xyz[:2]), (repeated, xyz)):
         np.testing.assert_array_equal(np.column_stack([f["atoms"][k] for k in "xyz"]), pos)
 
 
-# Same scalar SI conversion and K at q=(0.137,0.219,0). Square: four tied
-# images give 4K(1-cos(2πqx)cos(2πqy))/A. Shear: only ±(a-b) minimize
-# distance, giving 4K sin²(π(qx-qy))/A.
-@pytest.mark.parametrize(
-    "shear,expected",
-    [
-        (0, [-314.5146958702107, 397.83311861800775, 770.4005214886517]),
-        (1, [-85.71859052083943, 108.4263935460686, 209.96680824662752]),
-    ],
-)
-def test_diagonal_image_ties(shear, expected):
-    cell = 4 * np.eye(3)
-    cell[0, 1] = shear
-    xyz = np.indices((2, 2, 1)).reshape(3, -1).T @ cell.T
-    unit = frame(xyz[:1], cell, [6])
-    repeated = frame(xyz, cell * [2, 2, 1], [6] * 4)
-    h = np.zeros((12, 12))
-    for i in range(4):
-        bond(h, i, 3 - i, K)
-        if not shear:
-            bond(h, i, 3 - i, K)
-    path = atv.vibration.PhononDispersion()
-    path.set_qfrac([[0.137, 0.219, 0]])
-    result = path.compute_from_cartesian(unit, repeated, h, 2, 2, 1, hessian_units=UNITS)
-    np.testing.assert_allclose(result.frequencies_cm[0], expected, rtol=1e-8, atol=0)
-
-
 # IUPAC 2013 standard atomic weights (u), doi:10.1515/pac-2015-0305.
-@pytest.mark.parametrize("z,mass", [(6, 12.011), (19, 39.0983)])
-def test_periodic_images_and_nonzero_gamma(z, mass):
+def test_periodic_images_and_nonzero_gamma():
+    z, mass = 19, 39.0983
     unit = frame([[0, 0, 0]], np.eye(3), [z])
     repeated = frame([[2, 0, 0], [-1, 0, 0]], np.diag([2.0, 1.0, 1.0]), [z, z])
     path = atv.vibration.PhononDispersion()

@@ -9,7 +9,7 @@ are energy-only native timings; forces belong to
 ## System and controls
 
 The distorted water geometry and grid spacing are those of
-`../nddo_forces/run.py`: O `(0,0,0)`, H `(.96,0,0)`, H `(-.24,.93,.1)`, with
+`../nddo_water.h`: O `(0,0,0)`, H `(.96,0,0)`, H `(-.24,.93,.1)`, with
 4 Å between waters. Both backends use an isolated default Box, because CUDA
 molecular NDDO rejects periodic cells. The charge is zero and the multiplicity
 is one. Coordinates stay fixed across calls, and the accepted density is

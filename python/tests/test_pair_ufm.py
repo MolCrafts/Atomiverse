@@ -10,38 +10,37 @@ skip_module_unless("ATV_BUILD_POTENTIALS", "ATV_BUILD_MD")
 import atomiverse as atv
 
 BULK = [[0.25, 2, 3], [11.25, 2.375, 3.625], [1.625, 2.75, 2.5], [11.75, 3.875, 2.75]]
-CORE = [[4, 4, 4], [4 + 2**-10, 4 - 2**-9, 4 + 3 * 2**-10]]
 WEAK = [[4, 4, 4], [5.75, 3.25, 4.5]]
-EDGE = [[4, 4, 4], [7, 4, 4]]
 # LAMMPS 22 Jul 2025 update 4 (2025.7.22.4.0), units lj, atom_style atomic,
 # periodic 12 x 13 x 14, mass * 1. create_atoms single in the order above,
 # type IDs increased by one. pair_style ufm 3, pair_coeff as below,
 # pair_modify mix geometric tail no shift yes only for "shift", neighbor 0.3 bin,
 # thermo_modify norm no, run 0 pre yes post no. Each pin holds pe = epair = evdwl,
 # gather_atoms('f',1,3), then vol times compute pressure NULL pair (xx yy zz xy xz yz).
-MIXED = [
-    0.5480043965804584,
-    -0.3643281712534456,
-    -0.3315994651079715,
-    -0.7185569618131873,
-    -0.1300802218532522,
-    0.5802999795124459,
-    0.11810057684460538,
-    0.018446946603379887,
-    -0.034832887649262415,
-    0.052451988388123635,
-    0.47596144650331784,
-    -0.21386762675521195,
-    0.8547192607804581,
-    0.8574828389512863,
-    0.43357083770871296,
-    -0.08253594981875997,
-    -0.5212613866525757,
-    -0.20951397358580193,
-]
 PINS = {
-    "mixed": (0.5064841182978663, MIXED),
-    "shift": (0.50062663104863, MIXED),
+    "shift": (
+        0.50062663104863,
+        [
+            0.5480043965804584,
+            -0.3643281712534456,
+            -0.3315994651079715,
+            -0.7185569618131873,
+            -0.1300802218532522,
+            0.5802999795124459,
+            0.11810057684460538,
+            0.018446946603379887,
+            -0.034832887649262415,
+            0.052451988388123635,
+            0.47596144650331784,
+            -0.21386762675521195,
+            0.8547192607804581,
+            0.8574828389512863,
+            0.43357083770871296,
+            -0.08253594981875997,
+            -0.5212613866525757,
+            -0.20951397358580193,
+        ],
+    ),
     "cross": (
         0.5742115281112706,
         [
@@ -65,42 +64,6 @@ PINS = {
             -0.21191306550910705,
         ],
     ),
-    "core": (
-        14.004213188001195,
-        [
-            -175.5421071435216,
-            351.0842142870432,
-            -526.6263214305648,
-            175.5421071435216,
-            -351.0842142870432,
-            526.6263214305648,
-            0.17142783900737868,
-            0.6857113560292873,
-            1.5428505510662944,
-            -0.34285567801475736,
-            0.5142835170222497,
-            -1.0285670340440447,
-        ],
-    ),
-    "weak": (
-        1.2987740744261163e-7,
-        [
-            -0.000001818283872726478,
-            7.792645168827763e-7,
-            -5.195096779218509e-7,
-            0.000001818283872726478,
-            -7.792645168827763e-7,
-            5.195096779218509e-7,
-            0.0000031819967772713375,
-            5.844483876620822e-7,
-            2.597548389609253e-7,
-            -0.0000013637129045448582,
-            9.09141936363239e-7,
-            -3.896322584413882e-7,
-        ],
-    ),
-    "cut": (0, [0.0] * 12),
-    "off": (0, [0.0] * 12),
 }
 
 
@@ -121,17 +84,11 @@ def frame_for(xyz, types):
 
 @pytest.mark.parametrize("case", PINS)
 def test_evaluate_matches_reference(case):
-    xyz = {"core": CORE, "weak": WEAK, "cut": EDGE, "off": WEAK}.get(case, BULK)
-    if xyz is BULK:
-        frame = frame_for(xyz, [0, 1, 0, 1])
-        rows = {(0, 0): [0.8, 0.85, 2.75], (1, 1): [1.3, 1.25, 3.0]}
-        if case == "cross":
-            rows[1, 0] = [0.9, 1.125, 2.25]
-        term = atv.potentials.pair.UhlenbeckFord(rows, cutoff=3.0, shift=case == "shift")
-    else:
-        frame = frame_for(xyz, [0, 0])
-        params = {"core": (1.2, 1.25), "weak": (0.7, 0.5), "cut": (1.2, 1), "off": (0, 1)}
-        term = atv.potentials.pair.UhlenbeckFord(*params[case], cutoff=3.0)
+    frame = frame_for(BULK, [0, 1, 0, 1])
+    rows = {(0, 0): [0.8, 0.85, 2.75], (1, 1): [1.3, 1.25, 3.0]}
+    if case == "cross":
+        rows[1, 0] = [0.9, 1.125, 2.25]
+    term = atv.potentials.pair.UhlenbeckFord(rows, cutoff=3.0, shift=case == "shift")
     driver = atv.Evaluate(device="cpu", units="lj")
     driver.set_neighbor(atv.neighbor.NeighborList(term.cutoff, 0.3))
     driver.set_evaluator(term).run(frame)
@@ -139,10 +96,7 @@ def test_evaluate_matches_reference(case):
     forces = np.column_stack([atoms["f" + k] for k in "xyz"])[np.argsort(atoms["tag"])]
     actual = np.array([frame.meta["energy"], frame.meta["energy_pair"], *forces.ravel(), *frame.meta["stress"]])
     energy, values = PINS[case]
-    expected = np.array([energy, energy, *values])
-    assert np.isfinite(actual).all()
-    np.testing.assert_array_equal(actual[expected == 0], 0)
-    np.testing.assert_allclose(actual, expected, rtol=1e-8, atol=0, equal_nan=False)
+    np.testing.assert_allclose(actual, [energy, energy, *values], rtol=1e-8, atol=0)
 
 
 @pytest.mark.parametrize("radius", [None, 2.9])

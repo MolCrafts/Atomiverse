@@ -58,40 +58,6 @@ def test_run_periodic_shared_endpoint():
     )
 
 
-@pytest.mark.parametrize("rest", [1.0, 0.0])
-def test_run_dimer_after_geometry_change(rest):
-    # Same LAMMPS 22 Jul 2025 Update 4 deck, one type K=2, varying r0 and r.
-    # Columns are r, ebond, force on atom 2 and pressure_xx * volume.
-    samples = (
-        [(0.5, 1.125, 3, 1.4999999999999998), (1, 0, 0, 0), (1.5, 3.125, -15, -22.5), (0, 2, 0, 0)]
-        if rest
-        else [(1.5, 10.125, -27, -40.5)]
-    )
-    frame = molpy.Frame()
-    frame.meta["units_style"] = "lj"
-    frame.box = molpy.Box(molpy.core.Cell.matrix(np.diag([12.0, 13.0, 14.0]).tolist()))
-    atoms = molpy.Block()
-    atoms.insert("y", np.full(2, 4.0))
-    atoms.insert("z", np.full(2, 5.0))
-    atoms.insert("mass", np.ones(2))
-    frame["atoms"] = atoms
-    bonds = molpy.Block()
-    for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
-        bonds.insert(key, np.array([value], dtype=np.uint32))
-    frame["bonds"] = bonds
-    driver = atv.Evaluate(device="cpu", units="lj")
-    driver.set_evaluator(atv.potentials.bond.SquaredDistance([2], [rest]))
-    for r, energy, force, virial in samples:
-        frame["atoms"].insert("x", np.array([3.0, 3.0 + r]))
-        driver.run(frame)
-        for key in ("energy", "energy_bond"):
-            assert frame.meta[key] == pytest.approx(energy, rel=1e-8, abs=0)
-        np.testing.assert_allclose(frame["atoms"]["fx"], [-force, force], rtol=1e-8, atol=0)
-        for axis in ("fy", "fz"):
-            np.testing.assert_array_equal(frame["atoms"][axis], [0, 0])
-        np.testing.assert_allclose(frame.meta["stress"], [virial, 0, 0, 0, 0, 0], rtol=1e-8, atol=0)
-
-
 def test_md_retains_temporary_evaluator(bonded_frame):
     driver = atv.md.MD(device="cpu", units="lj")
     driver.set_integrator(atv.md.integrator.VelocityVerlet(1e-5))

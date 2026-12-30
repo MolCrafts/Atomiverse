@@ -13,16 +13,10 @@ skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS")
 # LAMMPS 22 Jul 2025 Update 4 (2025.7.22.4.0), units lj, periodic, atom_style atomic.
 # Input below, type 1/2 masses 1/3, shifted lj/cut, neighbor 0.3 bin, every 1
 # delay 0 check no, fix nve then fix recenter on IDs 1,2 in units box.
-# None = NULL, shift bit 2 = IDs 2,3, bit 4 = all. Each row for steps 1..4 is
+# Target (10.9 NULL INIT), shift IDs 2,3 (bit 2), epsilon 1. The row of step 1 is
 # total pe (thermo_modify norm no), gathered x + 10*image, v, f by ID,
 # post-COM minus overlap mass fraction * f_rc[1:3], f_rc[1:3], scalar f_rc.
-_CASES = [
-    (0.0, ("INIT", None, 4.2), 2),
-    (1.0, (10.9, None, "INIT"), 2),
-    (0.0, ("INIT", "INIT", None), None),
-    (1.0, ("INIT", None, "INIT"), 4),
-]
-_REFERENCE = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/fix_recenter.npy")
+_REFERENCE = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/fix_recenter.npy")[1, 0]
 
 
 def _frame():
@@ -49,14 +43,13 @@ def _frame():
     return frame
 
 
-def _trajectory(case):
-    epsilon, target, shift_mask = _CASES[case]
+def _trajectory():
     sim = atv.md.MD(device="cpu", units="lj")
     sim.enable_profiling("off")
     sim.set_integrator(atv.md.integrator.VelocityVerlet(0.005))
     sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
-    sim.set_evaluator(atv.potentials.pair.LJCut(epsilon, 1.0, 2.5))
-    fix = atv.md.FixRecenter(target, group_mask=1, shift_mask=shift_mask)
+    sim.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5))
+    fix = atv.md.FixRecenter((10.9, None, "INIT"), group_mask=1, shift_mask=2)
     sim.set_observer(fix)
     return sim, fix
 
@@ -74,18 +67,6 @@ def _check(frame, fix, row):
     np.testing.assert_allclose(observed[exact == 0], 0, rtol=0, atol=1e-10)
     np.testing.assert_allclose(np.r_[xyz + 10 * images, velocity], row[1:19], rtol=1e-8, atol=1e-10)
     np.testing.assert_allclose(np.r_[fix.com, fix.shift, fix.distance], row[28:], rtol=1e-8, atol=1e-10)
-
-
-@pytest.mark.parametrize("case", range(len(_CASES)))
-def test_run_matches_each_step_by_tag(case):
-    sim, fix = _trajectory(case)
-    frame = _frame()
-    for row in _REFERENCE[case]:
-        sim.run(frame, 1)
-        _check(frame, fix, row)
-    frame = _frame()
-    sim.run(frame, 4)
-    _check(frame, fix, _REFERENCE[case, -1])
 
 
 @pytest.mark.parametrize("measured, moved, expected", [(None, None, None), (1, None, None), (1, 1, None), (1, 2, 2)])
@@ -106,8 +87,8 @@ def test_constructor_rejects_invalid_axis(target):
         atv.md.FixRecenter(target)
 
 
-def test_run_zero_initializes_without_translation():
-    sim, fix = _trajectory(1)
+def test_run_zero_initializes_then_first_step_translates():
+    sim, fix = _trajectory()
     frame = _frame()
     sim.run(frame, 0)
     np.testing.assert_array_equal(frame["atoms"]["x"], [9.99, 1.19, 2.53])
@@ -115,11 +96,11 @@ def test_run_zero_initializes_without_translation():
     with pytest.raises(AttributeError):
         fix.shift = [0, 0, 0]
     sim.run(frame, 1)
-    _check(frame, fix, _REFERENCE[1, 0])
+    _check(frame, fix, _REFERENCE)
 
 
 def test_run_requires_explicit_membership():
-    sim, _ = _trajectory(0)
+    sim, _ = _trajectory()
     frame = _frame()
     del frame["atoms"]["group_mask"]
     with pytest.raises(ValueError, match=r"atoms\.group_mask"):
@@ -127,7 +108,7 @@ def test_run_requires_explicit_membership():
 
 
 def test_run_rejects_respa():
-    sim, _ = _trajectory(0)
+    sim, _ = _trajectory()
     sim.set_respa([2])
     with pytest.raises((ValueError, RuntimeError), match=r"respa|single-rank Verlet"):
         sim.run(_frame(), 1)

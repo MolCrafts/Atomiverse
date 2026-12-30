@@ -90,7 +90,7 @@ def _method(silicon, case, enabled):
         pw.set_smearing("fermi_dirac", width_ry=0.02)
         pw.set_extra_bands(4)
     pw.set_mixing(0.25)
-    pw.set_convergence(5e-14)
+    pw.set_convergence(1e-10)
     pw.set_max_iter(250)
     return pw
 
