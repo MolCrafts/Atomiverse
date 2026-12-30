@@ -325,14 +325,19 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                     const int braP[3] = {a[0] + b[0], a[1] + b[1], a[2] + b[2]};
                                     const int ketP[3] = {c[0] + dd[0], c[1] + dd[1], c[2] + dd[2]};
 
+                                    // Each derivative raises at most one Cartesian power. The sum of
+                                    // positive excesses over the base powers is therefore at most two
+                                    // for Gket and Hbra, and one for the free ket indices of K.
                                     // Ket-contracted partial (plain ket,
                                     // sign folded in): Gket[t][u][v].
                                     double Gket[kSideDim][kSideDim][kSideDim];
                                     for (int t = 0; t <= braP[0] + 2; ++t)
                                     {
-                                        for (int u = 0; u <= braP[1] + 2; ++u)
+                                        const int yz = 2 - std::max(0, t - braP[0]);
+                                        for (int u = 0; u <= braP[1] + yz; ++u)
                                         {
-                                            for (int v = 0; v <= braP[2] + 2; ++v)
+                                            const int z = yz - std::max(0, u - braP[1]);
+                                            for (int v = 0; v <= braP[2] + z; ++v)
                                             {
                                                 double acc = 0.0;
                                                 for (int tau = 0; tau <= ketP[0]; ++tau)
@@ -359,9 +364,11 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                     double Hbra[kSideDim][kSideDim][kSideDim];
                                     for (int tau = 0; tau <= ketP[0] + 2; ++tau)
                                     {
-                                        for (int nu = 0; nu <= ketP[1] + 2; ++nu)
+                                        const int yz = 2 - std::max(0, tau - ketP[0]);
+                                        for (int nu = 0; nu <= ketP[1] + yz; ++nu)
                                         {
-                                            for (int ph = 0; ph <= ketP[2] + 2; ++ph)
+                                            const int z = yz - std::max(0, nu - ketP[1]);
+                                            for (int ph = 0; ph <= ketP[2] + z; ++ph)
                                             {
                                                 double acc = 0.0;
                                                 for (int t = 0; t <= braP[0]; ++t)
@@ -407,9 +414,11 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                             const int bz = braP[2] + (i == 2 ? 1 : 0);
                                             for (int tau = 0; tau <= ketP[0] + 1; ++tau)
                                             {
-                                                for (int nu = 0; nu <= ketP[1] + 1; ++nu)
+                                                const int yz = 1 - std::max(0, tau - ketP[0]);
+                                                for (int nu = 0; nu <= ketP[1] + yz; ++nu)
                                                 {
-                                                    for (int ph = 0; ph <= ketP[2] + 1; ++ph)
+                                                    const int z = yz - std::max(0, nu - ketP[1]);
+                                                    for (int ph = 0; ph <= ketP[2] + z; ++ph)
                                                     {
                                                         double acc = 0.0;
                                                         for (int t = 0; t <= bx; ++t)
