@@ -21,7 +21,7 @@ skip_module_unless("ATV_BUILD_MD")
 PINS = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/nph.npy")
 
 
-def _pair(reference, chain, bath, cold=False):
+def _pair(reference, chain, bath, *, cold=False, replace_npt=False):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.cube(8.0)
@@ -36,6 +36,8 @@ def _pair(reference, chain, bath, cold=False):
     md = atv.md.MD(device="cpu", units="lj")
     md.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
     md.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5))
+    if replace_npt:
+        md.set_integrator(atv.md.integrator.NoseHooverNH(reference, 0.1, 0.002, 0.5, 0.002, mpchain=chain))
     md.set_integrator(atv.md.integrator.NoseHooverNH(reference, 0, 0.002, 0.5, 0.002, mpchain=chain))
     if bath:
         md.set_thermostat(atv.md.thermostat.Berendsen(0.8, 0.04, 0.002))
@@ -76,6 +78,18 @@ def test_nph_run_by_tag(chain, reference, bath, chunks):
         )
         if bath:
             assert meta["thermostat_energy"] == pytest.approx(row[8], rel=1e-8, abs=1e-10)
+
+
+def test_set_integrator_replaces_npt_pressure_order_before_berendsen():
+    direct, first = _pair(0.9, 3, True)
+    replaced, second = _pair(0.9, 3, True, replace_npt=True)
+    # The first pressure kick after the bath affects the next step's volume.
+    for _ in range(2):
+        direct.run(first, 1)
+        replaced.run(second, 1)
+        assert second.meta["thermostat_energy"] == first.meta["thermostat_energy"]
+        assert second.box.volume() == first.box.volume()
+        assert second.meta["conserved"] == first.meta["conserved"]
 
 
 def test_nph_one_external_rescale():

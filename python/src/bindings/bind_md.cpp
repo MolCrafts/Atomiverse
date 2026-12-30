@@ -258,7 +258,7 @@ class MdHandle
     // span, exactly as the launcher path gets it from the task materializer.
     // Declared BEFORE `driver_`: members are destroyed in reverse declaration
     // order, so a borrowed component outlives the driver that references it.
-    std::optional<cpu::md::NoseHooverNH> npt_owned_;
+    std::unique_ptr<cpu::md::NoseHooverNH> npt_owned_;
     std::unique_ptr<cpu::md::Berendsen> berendsen_;
     std::vector<std::unique_ptr<cpu::md::TempRescale>> rescale_owned_;
     std::vector<std::unique_ptr<cpu::md::FixLangevin>> langevin_owned_;
@@ -705,13 +705,11 @@ class MdHandle
         }
         else if constexpr (std::is_same_v<P, cpu::task::NoseHooverNhParams>)
         {
-            // Borrowed, not transferred: `run()` re-installs the `[0,
-            // n_steps]` span before every launch. A second NPT replaces the
-            // first in place (setters are refused once the driver has run,
-            // so nothing is built from the old one yet); the slot then
-            // already holds this address.
-            npt_owned_.emplace(std::forward<Component>(comp));
-            driver_.set_integrator_ref(*npt_owned_);
+            // Keep the old instance alive until the driver has registered the
+            // replacement's mode-dependent phase order at a distinct address.
+            auto owned = std::make_unique<cpu::md::NoseHooverNH>(std::forward<Component>(comp));
+            driver_.set_integrator_ref(*owned);
+            npt_owned_ = std::move(owned);
         }
         else if constexpr (std::is_same_v<P, cpu::task::NoseHooverParams> ||
                            std::is_same_v<P, cpu::task::FixCsvrParams>)
