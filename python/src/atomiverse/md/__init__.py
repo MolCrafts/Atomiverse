@@ -1096,6 +1096,7 @@ _MD_EVALUATORS = (
     _cpp.StillingerWeber,
     _cpp.DispersionD3,
     _cpp.ADP,
+    _cpp.EAM,
     _cpp.AGNI,
     _cpp.ReaxFFBonds,
     _cpp.Tersoff,

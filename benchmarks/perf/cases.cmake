@@ -23,6 +23,7 @@ atv_perf_cases(SOURCES components/catalog_cuda.cu REQUIRES CUDA MD MINIMIZER POT
 atv_perf_cases(SOURCES components/dihedral_helix_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES components/dihedral_table_cut_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES components/dispersion_d3_cpu.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE MOLPY)
+atv_perf_cases(SOURCES components/eam_cd_cpu.cpp REQUIRES EVALUATE IO MOLPY NEIGHBOR POTENTIALS)
 atv_perf_cases(SOURCES components/improper_umbrella_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES components/multilevel_summation_cpu.cpp REQUIRES KSPACE POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES components/pppm_charge_subset.cpp REQUIRES MD MINIMIZER POTENTIALS NEIGHBOR KSPACE)

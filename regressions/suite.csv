@@ -362,3 +362,4 @@ md.nph,molecular-dynamics/nph-lammps-fix-nph
 md.nph-bath,molecular-dynamics/nph-lammps-fix-nph
 potentials.angle-class2-p6,force-fields/sixth-order-class-ii-bend-with-bondbond-and-bondangle
 scf.uks-beta-imom,dft/uks-δks-frozen-imom
+potentials.eam-cd,force-fields/one-site-concentration-dependent-eam-cd-eam

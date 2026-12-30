@@ -358,3 +358,4 @@ component.angle.cosine-shift-exp,cpu,"50,653 beads, 47,915 alternating angles, 1
 md.nph,cpu,"46,656 LJ atoms at density 0.8, isotropic NPH with Berendsen, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.489512,LAMMPS 22 Jul 2025 Update 4,1.821,3.72,873e81071,2026-12-30
 component.angle.class2-p6,cpu,"46,656 atoms, 23,328 class-II bends, 600 steps",1,AMD EPYC 9655 96-Core Processor,0.543213,LAMMPS 22 Jul 2025 Update 4,0.61451,1.13,c1032d05e,2026-12-30
 scf.uks-beta-imom,cpu,"7 aligned waters (+1), wB97X/STO-3G, beta 33 to 34",1,AMD EPYC 9655 96-Core Processor,13.0178,PySCF 2.15.1,62.3525,4.79,845ec1fa8,2026-12-30
+component.eam-cd,cpu,50000 molten Fe80Cr20 atoms at 2000 K and 0.076 atoms/A^3 (10 evaluations),1,AMD EPYC 9655 96-Core Processor,0.470766,LAMMPS 22 Jul 2025 update 4,0.58574,1.24,eab741296,2026-12-30

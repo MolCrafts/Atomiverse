@@ -44,6 +44,7 @@
 ::: ATV::cpu::DihedralTable
 ::: ATV::cpu::DihedralTableCut
 ::: ATV::cpu::DipolarShape
+::: ATV::cpu::EAM
 ::: ATV::cpu::DispersionD3
 ::: ATV::cpu::ElastanceObserver
 ::: ATV::cpu::electrodes::ChargeASPC

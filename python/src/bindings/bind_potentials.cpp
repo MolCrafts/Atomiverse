@@ -122,6 +122,20 @@ void bind_angle_cosine_shift(nb::module_& m)
                      [](const Shift& p) { return p.convention() == Shift::Convention::shift ? "shift" : "delta"; });
 }
 
+void bind_eam(nb::module_& m)
+{
+    nb::class_<cpu::EAM>(m, "EAM",
+                         "One-site concentration-dependent EAM for Evaluate and MD in metal units. "
+                         "Pass complete cdeam text, an atomic_number to label mapping including the first "
+                         "two labels A and B, and format='cdeam'. The B density fraction weights A-B pairs "
+                         "only when both densities are nonzero. Embedding continues linearly above the density grid. "
+                         "Donor densities and r*phi stay constant beyond the last radial knot up to the cutoff.")
+        .def(nb::init<const std::string&, const std::map<int, std::string>&, std::string_view>(), nb::arg("text"),
+             nb::arg("mapping"), nb::arg("format"))
+        .def_prop_ro("neighbor_cutoff", &cpu::EAM::neighbor_cutoff, "Interaction cutoff in angstrom, excluding skin.")
+        .def_prop_ro("device", [](const cpu::EAM&) { return "cpu"; });
+}
+
 void bind_rebo(nb::module_& m)
 {
     nb::class_<cpu::REBO>(m, "REBO",
@@ -424,6 +438,7 @@ void bind_manybody_and_solvent(nb::module_& m)
         .def_prop_ro("neighbor_cutoff", &cpu::ADP::neighbor_cutoff,
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const cpu::ADP&) { return "cpu"; });
+    bind_eam(m);
     nb::class_<cpu::ReaxFFBonds>(m, "ReaxFFBonds",
                                  "Corrected reactive bond orders and bond energy only. Supply real parameter text "
                                  "and an atomic number to label mapping. Use real or metal units on one rank.")
