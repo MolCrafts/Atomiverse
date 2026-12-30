@@ -71,6 +71,8 @@ void subtract_population(std::span<double> charge, std::span<const int> owner, c
 
 namespace
 {
+constexpr double virtual_shift = 3.1 / basis_data::kStdaFitEvPerHa;
+
 struct Expansion
 {
     int nprim[4], pqn[4], ang[4];
@@ -162,7 +164,6 @@ void solve_basis(Orbitals& ref, const NearestPairs& pairs, const std::vector<Poi
                  std::vector<double>& charge, std::optional<double> window_ha)
 {
     const bool extended = window_ha.has_value();
-    constexpr double shift = 3.1 / basis_data::kStdaFitEvPerHa;
     const int n = static_cast<int>(xyz.size());
     std::vector<double> potential(n);
     auto& overlap = ref.overlap;
@@ -210,7 +211,21 @@ void solve_basis(Orbitals& ref, const NearestPairs& pairs, const std::vector<Poi
         pairs.for_each(a, [&](int b, double, double, double, double) { block(b); });
     }
     solver.factor(overlap);
-    RealMatrix sc, hc;
+    // Select before backtransformation. High-energy diffuse orbitals outside
+    // the response window can amplify roundoff in H C - S C eps.
+    auto select = [&](const auto& spectrum) {
+        ref.virtual_end = ref.occupied;
+        if (window_ha)
+        {
+            const double upper = spectrum(ref.occupied - 1) + *window_ha;
+            while (ref.virtual_end < m && spectrum(ref.virtual_end) + virtual_shift < upper &&
+                   spectrum(ref.virtual_end) + virtual_shift <= 3.)
+                ++ref.virtual_end;
+        }
+        return ref.virtual_end;
+    };
+    RealMatrix sc;
+    RealMatrix hc;
     for (int pass = 0; pass < (extended ? 1 : 2); ++pass)
     {
         for (int a = 0; a < n; ++a)
@@ -225,21 +240,8 @@ void solve_basis(Orbitals& ref, const NearestPairs& pairs, const std::vector<Poi
             }
         }
         coefficients = h;
-        // Select before backtransformation. High-energy diffuse orbitals outside
-        // the response window can amplify roundoff in H C - S C eps.
-        int columns = ref.occupied;
-        solver.diagonalize(coefficients, eps, [&](const auto& spectrum) {
-            if (extended)
-            {
-                const double upper = spectrum(ref.occupied - 1) + *window_ha;
-                while (columns < m && spectrum(columns) + shift < upper && spectrum(columns) + shift <= 3.)
-                    ++columns;
-                if (columns == ref.occupied)
-                    throw std::invalid_argument("StdaXtb: empty orbital window");
-                ref.virtual_end = columns;
-            }
-            return columns;
-        });
+        solver.diagonalize(coefficients, eps, select);
+        const int columns = ref.virtual_end;
         solver.backtransform(coefficients, columns);
         sc.resize({size, static_cast<std::size_t>(columns)});
         hc.resize(sc.shape());
@@ -256,12 +258,7 @@ void solve_basis(Orbitals& ref, const NearestPairs& pairs, const std::vector<Poi
             if (!(norm2 <= 1e-22))
                 throw std::runtime_error("StdaXtb: orbital residual exceeds 1e-11 Ha");
         }
-        if (extended)
-        {
-            for (int i = ref.occupied; i < columns; ++i)
-                eps(i) += shift;
-        }
-        else
+        if (!extended)
         {
             charge = baseline;
             subtract_population(charge, owner, coefficients, sc, ref.occupied);
@@ -364,5 +361,9 @@ Orbitals::Orbitals(const Frame& frame, double window_ha)
 
     solve_basis(*this, pairs, xyz, index, cn, g, baseline, charge, std::nullopt);
     solve_basis(*this, pairs, xyz, index, cn, g, baseline, charge, window_ha);
+    if (virtual_end == occupied)
+        throw std::invalid_argument("StdaXtb: empty orbital window");
+    for (int i = occupied; i < virtual_end; ++i)
+        eps(i) += virtual_shift;
 }
 } // namespace ATV::cpu::semiempirical::internal::stda
