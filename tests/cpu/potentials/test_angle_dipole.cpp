@@ -1,3 +1,4 @@
+#include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/potentials/angle_dipole.h"
 #include "atomiverse/cpu/potentials/pair_lj_dipole_cut.h"
 #include "cpu/neighbor/all_pairs_list.h"
@@ -61,7 +62,7 @@ TEST_F(AngleDipole, LaunchMatchesOrderedDipoleForcesAndTorques)
     // run 0, norm no: pe, eangle, epair, volume * pressure NULL pair angle, then f and torque by id.
     // pair zero 3.4 except mixed: lj/cut/dipole/cut 2.5 3.4, epsilon .36 sigma 1.05, shift no.
     // The final row is run 1 from rest with fix nve, dt .001 and unit masses.
-    enum Case
+    enum class Case
     {
         one,
         two,
@@ -72,6 +73,7 @@ TEST_F(AngleDipole, LaunchMatchesOrderedDipoleForcesAndTorques)
         rotated,
         step
     };
+    using enum Case;
     const auto pins = atv_test::Reference::load<std::array<std::array<double, 33>, 8>>("angle_dipole");
     constexpr double xyz[4][3] = {{.31, 1.18, 3.2}, {10.97, 2.04, 2.43}, {1.07, 3.24, 4.33}, {.72, 2.37, 2.86}};
     constexpr double mu[4][3] = {{.37, -.23, .51}, {-.41, .62, .17}, {.13, .29, -.54}, {-.19, .12, .27}};
@@ -93,7 +95,7 @@ TEST_F(AngleDipole, LaunchMatchesOrderedDipoleForcesAndTorques)
             for (int k = 0; k < 3; ++k)
             {
                 // First Verlet drift from the independently pinned shared-site forces.
-                const double drift = row == step ? 0.5e-6 * pins[shared][9 + 3 * i + k] : 0;
+                const double drift = row == step ? 0.5e-6 * pins[static_cast<int>(shared)][9 + 3 * i + k] : 0;
                 sites.span(position[k])[i] = xyz[i][k] + drift;
                 sites.span(cpu::kPointMoments[k])[i] = mu[i][k];
             }
@@ -134,7 +136,7 @@ TEST_F(AngleDipole, LaunchMatchesOrderedDipoleForcesAndTorques)
         }
         restraint.launch({ctx, sites, 0, 0, true, true});
         const auto check = [&](double actual, int column) {
-            const double expected = pins[row][column];
+            const double expected = pins[static_cast<int>(row)][column];
             EXPECT_NEAR(actual, expected, expected == 0 ? 1e-14 : 1e-8 * std::abs(expected)) << column;
         };
         check(sites.meta.get(kEnergy), 0);
@@ -142,13 +144,27 @@ TEST_F(AngleDipole, LaunchMatchesOrderedDipoleForcesAndTorques)
         check(sites.meta.get(kEnergyPair), 2);
         for (int k = 0; k < 6; ++k)
             check(sites.meta.get(kStress)[k], 3 + k);
+        Vec3 net_force = Vec3::zeros();
+        Vec3 net_torque = Vec3::zeros();
         for (int i = 0; i < 4; ++i)
         {
+            Vec3 arm, df, tau;
             for (int k = 0; k < 3; ++k)
             {
-                check(sites.span(force[k])[i], 9 + 3 * i + k);
-                check(sites.span(cpu::kPointTorques[k])[i], 21 + 3 * i + k);
+                arm[k] = sites.span(position[k])[i] - sites.span(position[k])[0];
+                df[k] = sites.span(force[k])[i];
+                tau[k] = sites.span(cpu::kPointTorques[k])[i];
+                check(df[k], 9 + 3 * i + k);
+                check(tau[k], 21 + 3 * i + k);
             }
+            sites.box.min_image(arm.x(), arm.y(), arm.z());
+            net_force = net_force + df;
+            net_torque = net_torque + (arm.cross(df) + tau);
+        }
+        for (int k = 0; k < 3; ++k)
+        {
+            EXPECT_NEAR(net_force[k], 0, 1e-14);
+            EXPECT_NEAR(net_torque[k], 0, 1e-14);
         }
     }
 }
