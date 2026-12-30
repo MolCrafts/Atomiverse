@@ -237,9 +237,12 @@ Constructors
     from ``calc_energy(frame).energy_ha`` or the ``energy`` property. The Frame
     holds the energy in its own units. No nuclear forces.
 
-``GKS(basis, charge=0, tol=1e-11, max_iter=200, *, xc="LSDA")``
-    Molecular noncollinear DFT with one electron per spinor. The only
-    supported functional is LSDA (Slater exchange and VWN5 correlation). Supply
+``GKS(basis, charge=0, tol=1e-11, max_iter=200, *, xc="LSDA", spin_samples=None)``
+    Molecular noncollinear DFT with one electron per spinor. Choose LSDA
+    (Slater exchange and VWN5 correlation) or multi-collinear PBE. Other names
+    raise ``ValueError`` listing both choices. For PBE, ``spin_samples`` counts
+    the full Lebedev sphere (default 770).
+    Omit it for LSDA. Both choices are read-only after construction. Supply
     ``set_initial_density(P)`` in alpha then beta AO order for a complex
     guess. ``calc_fixed_energy(frame)`` evaluates that guess in Hartree.
     ``calc_energy(frame)`` solves self-consistently. Both expose ``density``,
