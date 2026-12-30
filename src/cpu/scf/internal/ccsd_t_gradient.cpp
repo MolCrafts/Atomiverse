@@ -27,6 +27,7 @@ GradientResult ccsd_t_gradient(const Frame& frame, const IntegralView& pack, con
         }
     }
     for (int p = 0; p < n; ++p)
+    {
         for (int q = 0; q < n; ++q)
         {
             const double x = d(p, q);
@@ -39,12 +40,16 @@ GradientResult ccsd_t_gradient(const Frame& frame, const IntegralView& pack, con
             }
             d(p, q) = (p < o) == (q < o) ? x + .5 * (response.fock(p, q) + response.fock(q, p)) : 0.;
         }
+    }
     // Gamma = 2 dL/d(pq|rs). Average within pairs and across them
     // before the AO transform so a single shell quartet suffices.
     gamma += 2. * response.integral;
     for (int p = 0; p < n; ++p)
+    {
         for (int q = 0; q <= p; ++q)
+        {
             for (int r = 0; r <= p; ++r)
+            {
                 for (int s = 0; s <= (r == p ? q : r); ++s)
                 {
                     const double g =
@@ -53,6 +58,9 @@ GradientResult ccsd_t_gradient(const Frame& frame, const IntegralView& pack, con
                     gamma(p, q, r, s) = gamma(q, p, r, s) = gamma(p, q, s, r) = gamma(q, p, s, r) = g;
                     gamma(r, s, p, q) = gamma(s, r, p, q) = gamma(r, s, q, p) = gamma(s, r, q, p) = g;
                 }
+            }
+        }
+    }
     const xt::xtensor<double, 2> ct = xt::transpose(orbitals.C);
     return restricted_gradient(frame, pack, det, orbitals, d, ao2mo_block(gamma, ct, ct, ct, ct), total_ha);
 }

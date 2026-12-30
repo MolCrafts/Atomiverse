@@ -79,9 +79,12 @@ double CcsdSpatialCycle::triples(internal::TriplesResponse* response) const
         std::vector<double> w(cube);
         std::vector<double> z(cube);
         std::vector<double> tmp(cube);
-        std::vector<double> ustack(response ? Nv * cube : 0), pw(ustack.size());
-        std::vector<double> goo(response ? oo : 0), gvv(response ? Nv * Nv : 0);
-        std::vector<double> particle(response ? No * Nv : 0), hole(response ? cube : 0);
+        std::vector<double> ustack(response ? Nv * cube : 0);
+        std::vector<double> pw(ustack.size());
+        std::vector<double> goo(response ? oo : 0);
+        std::vector<double> gvv(response ? Nv * Nv : 0);
+        std::vector<double> particle(response ? No * Nv : 0);
+        std::vector<double> hole(response ? cube : 0);
         std::vector<double> source(response ? Nv * oo : 0);
 #pragma omp for schedule(dynamic)
         for (int group = 0; group < (response ? nv : nv * nv); ++group)
@@ -177,7 +180,8 @@ double CcsdSpatialCycle::triples(internal::TriplesResponse* response) const
                     // w[k,i,j] = tmp[i,j,k] for the hole term.
                     for (std::size_t l = 0; l < cube; ++l)
                         w[l] = tmp[offsets[l][3]];
-                    gemm('N', 'T', no, no, oo, -1., &ovoo[c * cube], no, w.data(), no, 1., &source[b * oo], no);
+                    gemm('N', 'T', no, no, oo, -1., &ovoo[c * cube], no, w.data(), no, 1.,
+                         &source[static_cast<std::size_t>(b) * oo], no);
                     gemm('T', 'N', no, no, oo, -1., pw.data() + c * cube, oo, ustack.data() + c * cube, oo, 1.,
                          goo.data(), no);
                 }
@@ -186,13 +190,16 @@ double CcsdSpatialCycle::triples(internal::TriplesResponse* response) const
                     gemm('T', 'N', nv, nv, static_cast<int>(cube), 1., pw.data(), static_cast<int>(cube), ustack.data(),
                          static_cast<int>(cube), 1., gvv.data(), nv);
                     for (int i = 0; i < no; ++i)
+                    {
                         for (int f = 0; f < nv; ++f)
                             response->integral(i, no + a, no + f, no + b) = particle[i * Nv + f];
+                    }
                 }
             }
             if (response)
             {
                 for (int i = 0; i < no; ++i)
+                {
                     for (int j = 0; j < no; ++j)
                     {
                         for (int m = 0; m < no; ++m)
@@ -200,6 +207,7 @@ double CcsdSpatialCycle::triples(internal::TriplesResponse* response) const
                         for (int f = 0; f < nv; ++f)
                             response->doubles(i, j, a, f) = source[(f * no + j) * no + i];
                     }
+                }
             }
         }
         if (response)
@@ -207,11 +215,15 @@ double CcsdSpatialCycle::triples(internal::TriplesResponse* response) const
 #pragma omp critical(ccsd_triples_fock)
             {
                 for (int i = 0; i < no; ++i)
+                {
                     for (int j = 0; j < no; ++j)
                         response->fock(i, j) += goo[i * no + j];
+                }
                 for (int a = 0; a < nv; ++a)
+                {
                     for (int b = 0; b < nv; ++b)
                         response->fock(no + a, no + b) += gvv[a * nv + b];
+                }
             }
         }
     }

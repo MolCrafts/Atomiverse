@@ -1490,8 +1490,10 @@ GradientResult CCSD<Method>::triples_gradient_(Frame& frame, const PriorEnergy& 
     if (mf.periodic() || mf.coulomb() != Coulomb::Direct || !mf.ecp().empty() || mf.x2c() || mf.level_shift() != 0 ||
         mf.dispersion() || mf.external_field() != std::array<double, 3>{} || !mf.ghost_atoms().empty() ||
         mf.exact_exchange().value_or(1.) != 1.)
+    {
         throw std::invalid_argument(
             "CCSD(T) forces require canonical isolated all-electron molecular RHF with exact integrals");
+    }
     drive_converged(mf, static_cast<const Frame&>(frame), nullptr, "CCSD(T) forces");
     if (mf.integral_view_().spherical())
         throw std::invalid_argument("CCSD(T) forces require Cartesian basis functions");
@@ -1499,8 +1501,10 @@ GradientResult CCSD<Method>::triples_gradient_(Frame& frame, const PriorEnergy& 
     using Spin = SlaterDeterminant::Spin;
     const auto& occ = det.occupations(Spin::alpha);
     for (std::size_t i = 0; i < occ.size(); ++i)
+    {
         if (occ(i) != (i < static_cast<std::size_t>(det.n_electrons(Spin::alpha)) ? 1. : 0.))
             throw std::invalid_argument("CCSD(T) forces require integer Aufbau occupations");
+    }
     mf.materialize_eri_();
     typename Loop::Hold hold(*this, mf.integral_view_(), det, mf.energy());
     double norm = 0;
