@@ -288,9 +288,11 @@ void add_projectors(const Complex* psi_g, Complex* Hpsi_g, int ng, int columns, 
     }
 }
 
+} // namespace
+
 void apply_hamiltonian(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::complex<AccReal>* Hpsi_g,
                        fftw_complex* work_buf, int columns, const WaveFFT& fft, ProjectorPanel& panel,
-                       std::span<const int> partner = {}, int workers = 1, int first = 0)
+                       std::span<const int> partner, int workers, int first)
 {
     const int ng = ws.n_g;
     const int nr = ws.nr;
@@ -347,8 +349,6 @@ void apply_hamiltonian(const PWWorkspace& ws, const std::complex<AccReal>* psi_g
 
     add_projectors(psi_g, Hpsi_g, ng, columns, panel, !partner.empty());
 }
-
-} // namespace
 
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::complex<AccReal>* hpsi_g,
                 fftw_complex* work_buf)

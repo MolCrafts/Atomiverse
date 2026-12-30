@@ -1,12 +1,12 @@
 #pragma once
 
+#include "atomiverse/cpu/frame/internal/search_frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "atomiverse/cpu/vibration/hessian_result.h"
 #include "cartesian_hessian.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
-#include "search_frame.h"
 #include <nanobind/stl/string.h>
 
 namespace ATV::python
@@ -45,7 +45,7 @@ struct HessianHandle
         if constexpr (requires(Driver& d, cpu::Frame& f) { d.run_partial(f); })
         {
             if (has_molpy_column(ref, "atoms", "fixed") || molrs::frame_has_block(ref, "fixed_axes"))
-                return import_search_frame(ref);
+                return cpu::internal::import_search_frame(ref);
         }
         return cpu::from_molpy_for_run(ref, driver_.units().name());
     }
@@ -56,7 +56,7 @@ struct HessianHandle
         auto fref = borrow_molpy_frame(frame_obj);
         if (requires_charge_ && !has_molpy_column(*fref, "atoms", "charge"))
             throw std::runtime_error("Coulomb Hessian requires atoms.charge");
-        auto work = Partial ? import_search_frame(*fref) : molecular_frame_(*fref);
+        auto work = Partial ? cpu::internal::import_search_frame(*fref) : molecular_frame_(*fref);
         nb::gil_scoped_release release;
         if (!built_)
         {
@@ -79,7 +79,7 @@ struct HessianHandle
     /// @brief Project and diagonalize supplied curvature without building the force plan.
     /// @param frame_obj Geometry and atomic numbers on a molpy.Frame.
     /// @param input Symmetric Cartesian Hessian [eV/Å²], xyz per atom.
-    /// @return Modes and signed frequencies with zero thermochemistry fields.
+    /// @return Modes and signed frequencies with zero energy and entropy fields.
     cpu::vib::HessianResult run_from_cartesian(const nb::object& frame_obj, const CartesianInput& input)
     {
         auto fref = borrow_molpy_frame(frame_obj);
@@ -170,6 +170,8 @@ void bind_hessian_ewald(nb::class_<Handle>& cls)
         "set_evaluator",
         [](Handle& self, const cpu::task::KSpaceEwaldParams& p) {
             self.require_configurable_("set_evaluator");
+            if (p.slab_factor)
+                throw nb::value_error("Slab Ewald requires local CPU Evaluate or MD");
             self.driver().set_evaluator(Ewald{p.alpha, p.accuracy});
             self.require_charge();
         },

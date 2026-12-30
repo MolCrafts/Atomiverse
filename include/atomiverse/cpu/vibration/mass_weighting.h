@@ -5,7 +5,7 @@
 /// finalize pass it (a) converts the workspace Hessian from the
 /// working units (eV/Angstrom^2) to atomic units (Hartree/Bohr^2), and
 /// (b) divides element-wise by `sqrt(m_i * m_j)` to form the
-/// mass-weighted Hessian `H^mw` in place.
+/// mass-weighted Hessian in `hessian_mw`. The Cartesian result stays in eV/Angstrom^2.
 ///
 /// Masses are the IUPAC-2013 standard atomic weights from
 /// `atomic_masses.h`, looked up from each atom's atomic number
@@ -39,7 +39,6 @@ class MassWeighting : public cpu::Component
     explicit MassWeighting(HessianWorkspace* ws) : ws_(ws) {}
 
     [[nodiscard]] std::string name() const override { return "vib_mass_weighting"; }
-    /* role default default role 0 */
 
     /// @brief Default binding: `vib::Phase::diagonalize` @ 0.
     ///

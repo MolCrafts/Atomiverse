@@ -36,8 +36,6 @@ struct HessianWorkspace
 
     /// @brief Empty for a full Cartesian calculation, otherwise the sorted free xyz offsets.
     std::vector<std::size_t> mobile;
-    /// @brief Inverse square roots of masses by Frame row, in amu^(-1/2).
-    std::vector<double> inv_sqrt_mass;
     /// @brief Scratch for the compact symmetric eigensolve.
     std::vector<double> lapack_work;
 
@@ -59,6 +57,7 @@ struct HessianWorkspace
     ///        current coordinate, flattened length `D` in run force units.
     ///        `HessianAccumulator` stores the `+h` forces here, then pairs
     ///        them with the next `-h` forces to write one Hessian row.
+    ///        Finalization reuses the full 3N capacity for mass factors, QR and XYZ output.
     std::vector<double> f_plus;
 
     // ── Vibrational frequencies ──────────────
@@ -78,7 +77,7 @@ struct HessianWorkspace
     bool mass_weighted = false;
 
     /// @brief Per-atom masses [amu] used for mass-weighting, length `N`.
-    ///        Populated by `MassWeighting` from `mass_amu(frame type)`.
+    ///        Populated by `MassWeighting` from `mass_amu(atomic_number)`.
     std::vector<double> mass_amu;
 
     /// @brief Vibrational wavenumbers [cm^-1] produced by `HessianDiagonalizer`,
@@ -151,11 +150,10 @@ struct HessianWorkspace
             throw std::invalid_argument("Partial Hessian exceeds the eigensolver workspace limit");
         // DSYEV requires at least 3D-1 entries. Use the documented bound (see internal/lapack.h).
         lapack_work.resize(std::size_t{3} * modes);
-        inv_sqrt_mass.resize(n);
         r0.assign(std::size_t{3} * n, 0.0);
         r0_ready = false;
         hessian = xt::zeros<double>({dim, dim});
-        f_plus.assign(dim, 0.0);
+        f_plus.assign(r0.size(), 0.0);
         hessian_mw = xt::zeros<double>({dim, dim});
         mass_weighted = false;
         mass_amu.assign(n, 0.0);

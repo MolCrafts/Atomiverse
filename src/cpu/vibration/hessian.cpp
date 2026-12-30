@@ -46,15 +46,15 @@ void wire_zeroing(Driver& driver)
     driver.on(ATV::vib::Phase::force).add(cpu::ZeroForces{}, -1000).add(cpu::ZeroEnergy{}, -999);
 }
 
+} // namespace
+
 /// @brief Register the full vibrational-analysis component chain.
 ///
-/// Components share a driver-owned workspace. On
+/// The components share the driver-owned workspace. On
 /// `vib::Phase::diagonalize` the ordering is Symmetrize (-1) ->
 /// MassWeighting (0) -> HessianDiagonalizer (+1); on `vib::Phase::thermochem`
 /// the Thermochem Observer runs; on `vib::Phase::end_of_step` the
 /// FrequencyReport (0) and NormalModeWriter (+1) Recorders run.
-} // namespace
-
 void Hessian::wire_full_chain_(HessianWorkspace* ws, double temperature, double pressure, int multiplicity,
                                int symmetry_number, const std::string& frequency_tsv,
                                const std::string& mode_xyz_prefix)
@@ -219,6 +219,7 @@ HessianResult Hessian::run(cpu::Frame& frame)
     last_result_.units = "eV/Angstrom^2";
     last_result_.frequencies = workspace_->frequencies;
     last_result_.normal_modes = workspace_->normal_modes;
+    last_result_.mass_amu = workspace_->mass_amu;
     last_result_.n_imaginary = workspace_->n_imaginary;
     last_result_.is_linear = workspace_->is_linear;
     last_result_.zpe = workspace_->zpe;
@@ -271,6 +272,7 @@ HessianResult Hessian::run_from_cartesian(cpu::Frame& frame, xt::xtensor<double,
     last_result_.hessian = ws.hessian;
     last_result_.frequencies = ws.frequencies;
     last_result_.normal_modes = ws.normal_modes;
+    last_result_.mass_amu = ws.mass_amu;
     last_result_.n_imaginary = ws.n_imaginary;
     last_result_.is_linear = ws.is_linear;
     // Thermo not run on this path.

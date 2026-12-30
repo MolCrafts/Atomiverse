@@ -627,44 +627,54 @@ fields by broken symmetries. The real-algebra GHF implemented here corresponds
 to a torsional spin-density-wave sector: magnetisation lies in one spin plane
 (\(\sigma_x,\sigma_z\) real; \(\sigma_y\) imaginary).
 
-Complex coefficients and one-electron spin–orbit coupling are a separate
-method, `cpu::scf::ComplexGHF` : `cpu::Driver<scf::Phase>` + `cpu::HF`,
-not a `MeanFieldMethod` and not a member of real `GHF`. The SCF stages
-are fock, mix (CDIIS), diagonalize, density, and check. A Criterion
-judges two successive energy changes; the method does not assign
-convergence. Constructor argument `x2c` defaults to true: the core is
-the spin-orbital X2C-1e Hamiltonian (PySCF `GHF.x2c1e`, contracted
-basis). `x2c = false` is non-relativistic complex GHF (block-diagonal
-T+V). Two-electron integrals stay non-relativistic. `provides_force()`
-is false; `calc_forces` throws. On the X2C path,
-shells with l > 3 throw. There is no device path.
-The CPU call is Frame in / Frame out:
+For complex coefficients use [direct spinor GHF](methods/scf-ghf.md#direct-complex-spinor-energy).
+The default contracted X2C-1e core includes one-electron spin–orbit
+coupling. With `x2c=False` the core is block diagonal in spin. Both
+choices stream the real spatial integrals for Coulomb and exchange.
+The convergence criterion checks two successive energy changes and
+the current occupied–virtual Fock norm before mixing. Only energies
+are available for complex spinors.
 
-```cpp
-cpu::Frame frame(2); // positions [Å], species in kAtom_atomic_number
-cpu::scf::ComplexGHF ghf{cpu::scf::BasisSet::STO3G}; // charge 0, tol 1e-10, max_iter 80, x2c true
-ghf.calc_energy(frame);   // kEnergy and kEnergyElectronic [eV]; ghf.energy() [Ha]
+### Dirac–Hartree–Fock with Gaussian nuclei
+
+Use `atv.scf.DHF` or `ATV::cpu::scf::DHF` for four-component Dirac–Coulomb
+energies in an all-electron s and p basis. This example places hydrogen
+1.2746 Å from chlorine.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([17, 1], dtype=np.uint32))
+for axis, distance in zip("xyz", (0.0, 0.0, 1.2746)):
+    atoms.insert(axis, np.array([0.0, distance]))
+frame["atoms"] = atoms
+
+dhf = atv.scf.DHF("6-31G", tol=1e-11, residual=1e-8, nuclear_exponents={17: 4e8, 1: 2e9})
+v, w = dhf.nuclear_attraction(frame)
+print(dhf.calc_energy(frame).energy_ha)
 ```
 
-Four-component Dirac–Hartree–Fock is `cpu::scf::DHF` :
-`cpu::Driver<scf::Phase>` + `cpu::HF`, not a `MeanFieldMethod` and not a
-member of `ComplexGHF`. The SCF stages are fock, mix (CDIIS),
-diagonalize, density, and check. A Criterion judges two successive
-energy changes; the method does not assign convergence. It follows
-PySCF `scf.DHF`: complex j-adapted spinors, a kinetically balanced
-large/small metric, and Dirac–Coulomb (LL|LL)+(SS|LL). The (SS|SS)
-block is not assembled, and there is no Gaunt or Breit term. Shells
-with l > 1 throw. `provides_force()` is false; `calc_forces`
-throws. There is no device path.
-The CPU call is Frame in / Frame out. `calc_energy(Frame&)` overwrites
-`kEnergy` and `kEnergyElectronic` [eV]; `calc_energy(const Frame&)` writes
-nothing; `energy()` is the total in Hartree.
+Each key is an atomic number. Its positive exponent \(\zeta\) in Bohr⁻²
+gives the electronic potential \(-Z\,\mathrm{erf}(\sqrt{\zeta}r)/r\).
+Omitted elements retain point charges. Nuclear repulsion always uses
+\(Z_A Z_B/R_{AB}\). The independent complex matrices are the attraction
+\(V\) in Hartree and raw \(W=\sigma\cdot p\,V\,\sigma\cdot p\) in Hartree/Bohr².
+Both use normalized j-spinors in shell order. For N spatial functions
+each has shape (2N, 2N). Restricted kinetic balance gives the small
+Hamiltonian block \(W/(4c^2)-T\).
 
-```cpp
-cpu::Frame frame(1); // positions [Å], species in kAtom_atomic_number
-cpu::scf::DHF dhf{cpu::scf::BasisSet::CcPVDZ}; // hydrogen example, charge 0, tol 1e-10, max_iter 80
-dhf.calc_energy(frame);   // kEnergy and kEnergyElectronic [eV]; dhf.energy() [Ha]
-```
+The core guess and CDIIS iterations retain all four components. Two successive
+energy changes must fall below `tol`. If supplied, `residual` also bounds the
+Frobenius norm of the unmixed virtual–occupied Fock block in Hartree,
+including negative-energy virtuals. The calculation uses (LL|LL) and
+(SS|LL), omitting (SS|SS), its energy correction, Gaunt and Breit terms.
+There are no analytic forces. The returned energy is in Hartree and the
+Frame receives the energy in its own units.
 
 ### When the extra freedom matters
 
@@ -718,6 +728,50 @@ EDIIS/ADIIS and guesses other than Hcore throw for GHF.
 | equilateral H₃ | \(\|P^{\alpha\beta}\|_F\) GHF | 0.978059 | 0.978059 |
 | equilateral H₃ | max \|g\| GHF / Ha·Bohr⁻¹ | 0.109386 | 0.109386 |
 | H₂ (\(R=0.74\)) | \(E_{\mathrm{GHF}}-E_{\mathrm{UHF}}\) / Ha | \(<10^{-15}\) | 0 (theorem) |
+
+### Spin-summed Coulomb matrix in real GHF
+
+The default `direct` calculation uses analytic two-electron integrals.
+With `cfmm`, the [far-field expansion](ch19-hf-large-systems.md#cfmm-for-the-hf-j-matrix)
+acts on the sum of the two diagonal spin densities. All four exchange
+blocks still use analytic integrals, including the two that mix spins.
+Density fitting, continuum solvent and distributed J/K are unavailable
+with this choice.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+# Two equilateral H3 radicals, 40 Å apart.
+xyz = np.array([(x, y, z) for z in (0.0, 40.0) for x, y in ((0.0, 0.0), (1.4, 0.0), (0.7, 0.7 * np.sqrt(3)))])
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+for key, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(key, column.copy())
+atoms.insert("atomic_number", np.ones(6, dtype=np.uint32))
+atoms.insert("mass", np.full(6, 1.008))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(200.0)
+ghf = atv.scf.GHF("6-31G", 6, max_iter=1000, spin_rotation=np.pi / 3)
+ghf.set_coulomb("cfmm", cfmm_order=10, cfmm_threshold=1e-9)
+ghf.set_convergence(1e-11, residual=1e-10)
+ghf.set_diis(8, start=0)
+ghf.set_damping(0.0)
+ghf.set_max_memory_mb(0.0)
+ghf.calc_energy(frame)
+print(ghf.energy(), ghf.coulomb_matrix().shape)
+```
+
+`coulomb_matrix()` returns an owned spatial AO matrix in Hartree (12 × 12
+here). It uses the input density of the last physical Fock build, before
+the last orbital update. A failed solve makes the result unavailable.
+Read the settings through `coulomb`, `cfmm_order` and `cfmm_threshold`.
+Use `ghf.set_coulomb("direct")` to restore the default.
+The analytic force contraction uses exact integral derivatives and the
+converged spinors. It omits derivatives of the far-field approximation,
+so check forces against direct GHF before using low expansion orders.
 
 The next chapter keeps the spin-resolved structure of UHF but changes the mean
 field itself. Instead of explicit Hartree–Fock exchange, it uses an

@@ -130,12 +130,13 @@ def test_run_partial_projectors_across_coordinate_precision_boundary():
         np.testing.assert_allclose(actual, projector, rtol=1e-8, atol=1e-11)
 
 
-def test_run_partial_uses_original_atom_masses():
-    r = driver().run_partial(chain(2, numbers=[6, 1, 8, 6], transverse=True))
-    # Characteristic roots of [[8/mH,-4/sqrt(mH*mO)],[-4/sqrt(mH*mO),8/mO]].
-    h, o = 1.008, 15.999
-    center = 4 / h + 4 / o
-    delta = math.hypot(4 / h - 4 / o, 4 / math.sqrt(h * o))
+@pytest.mark.parametrize("numbers,m1,m2", [([6, 1, 8, 6], 1.008, 15.999), ([6, 26, 79, 6], 55.845, 196.966569)])
+def test_run_partial_uses_original_atom_masses(numbers, m1, m2):
+    r = driver().run_partial(chain(2, numbers=numbers, transverse=True))
+    # Two mobile sites with IUPAC 2013 weights. The diagonal is 8/m_i
+    # and the off-diagonal coupling is -4/sqrt(m1*m2).
+    center = 4 / m1 + 4 / m2
+    delta = math.hypot(4 / m1 - 4 / m2, 4 / math.sqrt(m1 * m2))
     conversion = math.sqrt(1.6021766208e-19 * 1e20 * 6.022140857e26) / (2 * math.pi * 29979245800)
     np.testing.assert_allclose(r.frequencies, conversion * np.sqrt([center - delta, center + delta]), rtol=1e-8, atol=0)
 

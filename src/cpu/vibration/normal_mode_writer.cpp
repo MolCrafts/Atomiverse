@@ -25,7 +25,6 @@ void NormalModeWriter::build(const cpu::BuildContext& ctx)
     symbols_.resize(ws_->n_atoms);
     for (int i = 0; i < ws_->n_atoms; ++i)
         symbols_[i] = element_symbol(numbers[i]);
-    displacement_.resize(ws_->r0.size());
     file_buffer_.resize(BUFSIZ);
     // The full calculation projects out rigid modes only after setup.
     const int dim = ws_->dimension();
@@ -38,12 +37,8 @@ void NormalModeWriter::launch(const cpu::LaunchContext& ctx)
     if (ws_ == nullptr || prefix_.empty() || ctx.step < ws_->final_step())
         return;
     const int n = ws_->n_atoms;
-    auto& disp = displacement_;
-
-    // Per-atom inverse-sqrt mass: the workspace eigenvectors are
-    // mass-weighted, so the Cartesian displacement is dx_i = q_i / sqrt(m_i).
-    const auto& inv_sqrt_m = ws_->inv_sqrt_mass;
-
+    // The diagonalizer has finished with the 3N force scratch.
+    auto& disp = ws_->f_plus;
     const int n_modes = static_cast<int>(ws_->frequencies.size());
     for (int k = 0; k < n_modes; ++k)
     {
@@ -57,9 +52,10 @@ void NormalModeWriter::launch(const cpu::LaunchContext& ctx)
         double max_norm = 0.0;
         for (int i = 0; i < n; ++i)
         {
+            const double weight = 1.0 / std::sqrt(ws_->mass_amu[i]);
             auto* comp = disp.data() + std::size_t{3} * i;
             for (int d = 0; d < 3; ++d)
-                comp[d] = ws_->normal_modes(3 * i + d, k) * inv_sqrt_m[i];
+                comp[d] = ws_->normal_modes(3 * i + d, k) * weight;
             const double nrm = std::sqrt(comp[0] * comp[0] + comp[1] * comp[1] + comp[2] * comp[2]);
             max_norm = std::max(nrm, max_norm);
         }

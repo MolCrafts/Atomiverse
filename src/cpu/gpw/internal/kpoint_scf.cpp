@@ -294,6 +294,7 @@ class KpointScf
     const GpwDft& cfg_;
     const IonicTerms& ions_;
     GpwWorkspace& ws_;
+    NonlocalGrid nonlocal_{geometry_.grid, nonlocal_correlation(cfg_.dispersion())};
     KRanks ranks_ = KRanks::world();
     int nb_;
     int nk_;
@@ -539,7 +540,6 @@ CplxMatrix KpointScf::grid_matrix_(int s, int ik, const std::vector<std::vector<
 double KpointScf::build_hamiltonian_(const SpinMatrices& P)
 {
     StageTimer timer("[gpw prof k]", ranks_.rank == 0);
-    const auto nonlocal = nonlocal_correlation(cfg_.dispersion());
     const std::vector<double> rho = density_on_grid_(P[0]);
     const std::vector<double> rho_beta = spins_ == 2 ? density_on_grid_(P[1]) : std::vector<double>{};
     timer.mark("collocate");
@@ -548,19 +548,20 @@ double KpointScf::build_hamiltonian_(const SpinMatrices& P)
         e_local = ks.e_locgrid;
         res_.e_es = ks.e_hartree - ions_.self_energy + ions_.overlap_energy;
         res_.e_xc = ks.e_xc;
+        res_.e_disp = ks.e_nl_vdw;
         ws_.v_es = std::move(ks.v_es);
     };
     if (spins_ == 1)
     {
         auto ks = ks_grid_build_rks(geometry_.grid, rho, ions_.density, ions_.local_potential, cfg_.xc(),
-                                    /*nonperiodic=*/false, nonlocal);
+                                    /*nonperiodic=*/false, &nonlocal_);
         take(ks);
         ws_.veff = std::move(ks.veff);
     }
     else
     {
         auto ks = ks_grid_build_uks(geometry_.grid, rho, rho_beta, ions_.density, ions_.local_potential, cfg_.xc(),
-                                    /*nonperiodic=*/false, nonlocal);
+                                    /*nonperiodic=*/false, &nonlocal_);
         take(ks);
         ws_.veff_a = std::move(ks.veff_a);
         ws_.veff_b = std::move(ks.veff_b);
@@ -589,7 +590,7 @@ double KpointScf::build_hamiltonian_(const SpinMatrices& P)
     res_.e_loc_sr = one_electron[1] + e_local;
     res_.e_entropy = smear_ ? -width_ha_ * entropy_ : 0.0;
     const double e_ks = res_.e_kinetic + res_.e_loc_sr + res_.e_es + res_.e_xc + res_.e_dftu;
-    return e_ks + res_.e_entropy;
+    return e_ks + res_.e_entropy + res_.e_disp;
 }
 
 /// Add the +U potential to the Hamiltonians and return its energy.
@@ -1077,27 +1078,30 @@ void KpointScf::finish_()
     res_.e_entropy = smear_ ? -width_ha_ * entropy_ : 0.0;
     res_.n_elec_occ = smear_ ? n_filled_ : n_electrons_;
 
-    const auto total_density = [&] {
-        std::vector<double> rho = density_on_grid_(P_[0]);
+    const auto total_density = [&](const auto& alpha_density, const auto& beta_density) {
+        std::vector<double> rho = density_on_grid_(alpha_density);
         if (spins_ == 2)
         {
-            const std::vector<double> beta = density_on_grid_(P_[1]);
+            const std::vector<double> beta = density_on_grid_(beta_density);
             for (std::size_t g = 0; g < rho.size(); ++g)
                 rho[g] += beta[g];
         }
         return rho;
     };
-    res_.e_disp = ions_.dispersion;
-    if (const auto nonlocal = nonlocal_correlation(cfg_.dispersion()))
+    if (nonlocal_)
     {
-        res_.e_disp = nonlocal_vdw_on_grid(geometry_.grid, total_density(), *nonlocal, /*potential=*/false).energy;
+        nonlocal_.finish(res_, total_density(res_.P_k, res_.P_k_beta));
     }
-    else if (needs_volumes(cfg_.dispersion()))
+    else
     {
-        res_.e_disp = hirshfeld_dispersion_energy(geometry_.grid, total_density(), geometry_.atoms, /*periodic=*/true,
-                                                  cfg_.dispersion(), res_.volume_ratios);
+        res_.e_disp = ions_.dispersion;
+        if (needs_volumes(cfg_.dispersion()))
+        {
+            res_.e_disp = hirshfeld_dispersion_energy(geometry_.grid, total_density(P_[0], P_.back()), geometry_.atoms,
+                                                      /*periodic=*/true, cfg_.dispersion(), res_.volume_ratios);
+        }
+        res_.energy_ha += res_.e_disp;
     }
-    res_.energy_ha += res_.e_disp;
 
     // The forces read the density that built the last Hamiltonian. An
     // unconverged solve gives them the density of its final orbitals. A closed

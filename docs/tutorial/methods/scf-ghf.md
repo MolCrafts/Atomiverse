@@ -47,6 +47,79 @@ and its `fx`, `fy`, `fz` columns match the returned forces in eV/Å.
 Multiply those forces by 0.529177210903 / 27.211386245988 to obtain
 Ha/Bohr. The nuclear gradient has the opposite sign.
 
+## Direct complex spinor energy
+
+Use `atv.scf.ComplexGHF` for one-electron spin–orbit coupling in a
+contracted Gaussian basis. This example computes the total energy of
+neutral HCl at 1.275 Å.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([17, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([35.45, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 1.275]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+method = atv.scf.ComplexGHF("6-31G*", charge=0, tol=1e-11, max_iter=100, x2c=True, residual=1e-8)
+result = method.calc_energy(frame)
+print(result.energy_ha, result.iterations, frame.meta["energy"])
+```
+
+The result and the read-only `method.energy` are in Hartree, including
+nuclear repulsion. The Frame receives the energy in its own units (eV
+above). Supply the whole molecule. Each call starts from the core
+Hamiltonian and clears the J/K and mixing histories. The method provides
+energy only. X2C-1e requires an all-electron basis and a full-rank
+metric. The spinor integral accepts shells through g (l = 4) and rejects
+higher angular momenta. The HCl energy check uses shells through d.
+The g-shell check covers the integral alone. Set `x2c=False` to use the nonrelativistic core \(T+V\) in both
+spin channels.
+
+The overlap is \(\operatorname{diag}(S,S)\). Each of the lowest occupied
+spinors contributes one electron. With all alpha AOs first, write
+\(P=\begin{pmatrix}A&B\\ B^\dagger&D\end{pmatrix}\).
+The spatial Coulomb interaction remains nonrelativistic for both cores.
+For real integrals \(g=(ij|kl)\),
+
+\[
+ J[X]_{kl}=\sum_{ij}g X_{ji},\qquad K[X]_{il}=\sum_{jk}g X_{jk}.
+\]
+
+The two diagonal Coulomb blocks equal \(J[A+D]\) and the other two
+vanish. Exchange acts on each block separately. Pair interchange gives
+\(K[X^T]=K[X]^T\), while \(J[X^T]=J[X]\). For Hermitian \(H\), the
+symmetric and antisymmetric parts of \(K[\Re H+\Im H]\) therefore recover
+the real and imaginary parts of \(K[H]\). One screened integral pass
+contracts four real densities from \(A+D,A-D,\Re B,\Im B\). The first two
+use this packing. The last two retain both orientations of \(B\).
+
+After the first build the direct engine contracts density changes and adds
+them to the previous potentials. For fixed shell size and thread count,
+pair data, density histories, eight CDIIS pairs and X2C matrices require
+quadratic storage in the spatial AO count. A bounded queue feeds worker
+tiles. The engine retains frequently needed shell quartets within a byte
+budget equal to the eight CDIIS pairs. It ranks shell pairs by primitive
+work per Cartesian value, weighted by the Schwarz bound, and evaluates
+each retained quartet on first use. Other quartets stream from the shells
+on each pass. The unscreened contraction can still take quartic work.
+
+With the spinor matrices \(F=h+J-K\), the energy is
+\(E=E_{\rm nuc}+\frac12\Re\operatorname{Tr}[P(h+F)]\).
+Convergence requires two successive energy changes below `tol` and
+\(\|C_{\rm virt}^\dagger F C_{\rm occ}\|_F\) below `residual`, both in
+Hartree. The residual uses the unmixed Fock and the orbitals that produced
+its density. Omitting `residual` sets it to the square root of `tol`.
+Exhausting `max_iter` raises `RuntimeError`.
+
 ## References
 
 - H. Fukutome, Int. J. Quantum Chem. **20**, 955 (1981), DOI 10.1002/qua.560200502

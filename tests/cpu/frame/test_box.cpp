@@ -710,7 +710,7 @@ TEST(Box, MinImageBatchMatchesScalarMinImage)
             double sy = yb[lane];
             double sz = zb[lane];
             bx.min_image(sx, sy, sz);
-            // Both paths use the same division and nearest-integer reduction.
+            // Both paths use the same reciprocal and nearest-integer reduction.
             EXPECT_EQ(bxr[lane], sx) << "trial=" << trial << " lane=" << lane;
             EXPECT_EQ(byr[lane], sy);
             EXPECT_EQ(bzr[lane], sz);

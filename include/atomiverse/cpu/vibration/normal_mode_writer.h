@@ -100,7 +100,6 @@ class NormalModeWriter : public cpu::Recorder
     double amplitude_;     ///< Sweep peak amplitude [Angstrom].
     int n_frames_;         ///< Frames per animation period.
     std::vector<std::string_view> symbols_;
-    std::vector<double> displacement_;
     std::vector<std::string> paths_;
     std::vector<char> file_buffer_;
 };

@@ -45,11 +45,14 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/vibration/hessian.h"
 #include "atomiverse/cpu/vibration/hessian_result.h"
+#include "atomiverse/cpu/vibration/ir_intensities.h"
+#include "atomiverse/cpu/vibration/nist_constants.h"
 #include "atomiverse/cpu/vibration/thermochem.h"
 
 #ifdef ATV_HAS_NEIGHBOR
@@ -186,6 +189,26 @@ void bind_vib(nb::module_& m)
             },
             nb::rv_policy::move, "Mass-weighted [3N,D] columns with zero rows on fixed coordinates.");
 
+    using Matrix = nb::ndarray<nb::numpy, const double, nb::ndim<2>, nb::c_contig, nb::device::cpu>;
+    m.def(
+        "ir_intensities",
+        [](const nb::object& frame, const Matrix& modes, const Matrix& derivatives) {
+            auto fref = borrow_molpy_frame(frame);
+            const auto work = cpu::from_molpy(*fref);
+            std::vector<double> intensities;
+            {
+                nb::gil_scoped_release release;
+                intensities = cpu::vib::ir_intensities(
+                    work, {modes.data(), modes.size()}, {modes.shape(0), modes.shape(1)},
+                    {derivatives.data(), derivatives.size()}, {derivatives.shape(0), derivatives.shape(1)});
+            }
+            return to_vector_array(intensities);
+        },
+        nb::arg("frame"), nb::arg("normal_modes").noconvert(), nb::arg("dipole_derivatives").noconvert(),
+        "Return harmonic IR intensities [km/mol] in mode order. Supply C-contiguous float64 arrays "
+        "of orthonormal mass-weighted columns (3N, p) and dipole derivatives (3N, 3) [e] "
+        "in the same atom-major xyz frame. Uses standard masses from atomic numbers.");
+
     // ── Result ──
 
     nb::class_<HessianResult>(m, "HessianResult",
@@ -250,6 +273,28 @@ void bind_vib(nb::module_& m)
             "MASS-WEIGHTED, so the Cartesian displacement of atom i along "
             "mode k is column[3i:3i+3] / sqrt(m_i) with m_i [amu] — the same "
             "un-weighting the XYZ animations apply.")
+        .def_prop_ro(
+            "reduced_masses",
+            [](const HessianResult& r) {
+                const auto& modes = r.normal_modes;
+                // Keep the snapshot alive while NumPy reads its columns without copying the matrix.
+                nb::ndarray<nb::numpy, const double, nb::ndim<2>, nb::c_contig> view(
+                    modes.data(), {modes.shape(0), modes.shape(1)}, nb::cast(&r, nb::rv_policy::reference));
+                return nb::module_::import_("atomiverse.vibration")
+                    .attr("_reduced_masses")(view, to_vector_array(r.mass_amu));
+            },
+            "Reduced masses [amu] for unit Cartesian displacements, in frequency order. "
+            "Includes zero and imaginary modes. Empty for one atom.")
+        .def_prop_ro(
+            "force_constants",
+            [](const HessianResult& r) {
+                namespace nist = cpu::vib::nist;
+                return nb::module_::import_("atomiverse.vibration")
+                    .attr("_force_constants")(nb::cast(&r, nb::rv_policy::reference), nist::au2wavenumber(),
+                                              nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2);
+            },
+            "Harmonic curvatures [eV/Å²] along unit Cartesian displacements, in frequency order. "
+            "Negative for imaginary modes and zero at zero frequency. Empty for one atom.")
         .def_prop_ro(
             "n_atoms", [](const HessianResult& r) { return r.n_atoms; },
             "Number of atoms N in the analysed frame (the Hessian is "
@@ -373,17 +418,15 @@ void bind_vib(nb::module_& m)
                                   "the semiempirical methods. There is "
                                   "no default — a run with nothing registered raises RuntimeError, "
                                   "because a Hessian of no potential is not a physical zero.\n\n"
-                                  "MASSES COME FROM THE ATOMIC NUMBER, not from the frame's `mass` "
-                                  "column: the analysis reads the `atomic_number` column [Z] and looks "
-                                  "the IUPAC-2013 standard atomic weight up per element, so editing "
-                                  "`mass` cannot move a frequency. The table covers Z = 1..18 (H..Ar) "
-                                  "and has no fallback; anything else raises ValueError naming the "
-                                  "atomic number.\n\n"
+                                  "Mass weighting ignores `mass` and uses isotope-averaged IUPAC 2013 "
+                                  "weights from `atomic_number` (Z = 1–42, 44–60, 62–83 or 90–92). "
+                                  "Unsupported numbers raise ValueError naming Z. Force models may "
+                                  "cover fewer elements.\n\n"
                                   "The first run() or run_partial() that builds the force plan locks "
                                   "all setters, even if mask validation later fails. Calling "
                                   "run_from_cartesian() alone leaves the driver configurable.\n\n"
                                   "run_partial(frame) keeps every mobile mode of an anchored system. "
-                                  "Use Phonon for "
+                                  "The molecular calls project out translations and rotations. Use Phonon for "
                                   "periodic crystals.");
     python::bind_cartesian_modes(hessian);
     hessian.def("set_units", [](VibHandle& self, const std::string& style) {
@@ -490,7 +533,7 @@ void bind_vib(nb::module_& m)
              "RuntimeError. You can repeat the analysis on another frame.\n\n"
              "Raises RuntimeError when no force source was registered, and "
              "ValueError naming the atomic number when an atom's Z is outside "
-             "the mass table's 1..18 range.")
+             "the IUPAC 2013 standard weight table.")
         .def("last_result", &VibHandle::last_result,
              "The HessianResult of the most recent run or run_from_cartesian — the same values, "
              "returned as an independent copy. Raises RuntimeError before the "

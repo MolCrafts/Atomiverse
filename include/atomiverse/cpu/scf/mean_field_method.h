@@ -27,6 +27,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include <xtensor/containers/xtensor.hpp>
@@ -81,6 +82,7 @@ namespace scf
 
 namespace internal
 {
+struct FrozenPolarization;
 class Pcm; // continuum solvent private workspace (pcm.h)
 
 // Pack occupied MOs in determinant order for MOM references and spin analysis.
@@ -97,7 +99,10 @@ template <typename Method>
 class MP4;
 template <typename Method>
 class FCI;
+class DMET;
 class SelectedCI;
+class ROHF;
+class UHF;
 template <typename Method>
 class CASCI;
 template <typename Method>
@@ -210,6 +215,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     friend struct ATV::cpu::internal::Mulliken;
     template <typename Method>
     friend class MP2;
+    friend class F12Pairs;
     friend class RKS;
     template <typename Method>
     friend class NPA;
@@ -219,6 +225,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     friend class MP4;
     template <typename Method>
     friend class FCI;
+    friend class DMET;
     friend class SelectedCI;
     template <typename Method>
     friend class CASCI;
@@ -288,7 +295,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// semi-local U in the core Hamiltonian); the others keep all electrons
     /// (def2 convention: Z ≤ 36).
     /// @param family "def2-ECP" (Weigend–Ahlrichs, Rb–Rn), or empty for the
-    ///        default of the basis set (Def2TZVPPD has "def2-ECP").
+    ///        default of the basis set (MINIX, Def2MSVP and both Def2TZVPPD variants use "def2-ECP").
     /// @throws std::runtime_error for an unknown family.
     void set_ecp(std::string family);
     /// @brief ECP family set by the caller; empty means the default of the basis set.
@@ -306,7 +313,12 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// values of property operators (dipole, ESP, multipoles) are not picture-change
     /// transformed.
     /// @param enabled Use h^X2C.
-    void set_x2c(bool enabled) { x2c_ = enabled; }
+    void set_x2c(bool enabled)
+    {
+        if (x2c_ != enabled)
+            invalidate_open_shell_reference_();
+        x2c_ = enabled;
+    }
     /// @brief Whether the core Hamiltonian is h^X2C.
     [[nodiscard]] bool x2c() const { return x2c_; }
 
@@ -450,7 +462,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
 
     // ── Fock build ────────────────────────────────────────────────────
     /// @brief Fit the two-electron integrals (RI). RHF / UHF / RKS / UKS energies;
-    ///        ROHF, GHF, SOSCF and analytic forces throw.
+    ///        molecular RHF/UHF analytic forces require RI::JK and include the
+    ///        auxiliary basis response. ROHF, GHF and SOSCF reject fitting.
     /// @param mode `RI::None` is the exact integrals, `RI::J` fits the Coulomb
     ///        matrix, `RI::JK` also the exchange.
     /// @param aux_basis Auxiliary basis; an element without a row throws in
@@ -737,7 +750,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @return SOSCF macro iteration count (dimensionless).
     int soscf_iterations() const { return soscf_stepper_ ? soscf_stepper_->macro_steps() : 0; }
     /// @brief The latest call converged and completed every requested epilogue.
-    /// Failed calls invalidate readiness; the determinant retains its last iterate.
+    /// A failed call or a change to the UHF Hamiltonian or occupation rule
+    /// invalidates readiness. The determinant retains its last iterate.
     bool has_result() const { return *has_result_sp_; }
 
     /// @brief Observer handle (shared_ptrs survive driver ownership moves).
@@ -763,6 +777,14 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @brief Take over every setting that the caller of `other` tuned, for a solve
     ///        at another geometry. Guess histories and the MOM reference stay behind.
     void copy_settings_(const MeanFieldMethod& other);
+
+    // UHF and ROHF responses combine the retained determinant with the current Hamiltonian.
+    // Keep this separate from stage rewiring because mixer changes leave the reference valid.
+    void invalidate_open_shell_reference_()
+    {
+        if constexpr (std::is_same_v<Derived, UHF> || std::is_same_v<Derived, ROHF>)
+            *has_result_sp_ = false;
+    }
 
     /// @brief Set a value that the wired stages hold a copy of.
     template <typename Value>
@@ -918,6 +940,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     double e_xc_grid_ = 0;         ///< Grid XC energy [Hartree].
     double e_exact_exchange_ = 0;  ///< Hybrid exact-exchange energy [Hartree].
     /// Bound by `WithSolvent` only. Vacuum is eps 0.
+    std::shared_ptr<const internal::FrozenPolarization> frozen_polarization_;
     double solvent_eps_ = 0.0;
     double solvent_radii_scale_ = 1.2;
     double solvent_x_ = 0.0;
@@ -1030,8 +1053,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @param opts  Which shared behaviors apply on this entry.
     void drive_scf_(Frame& frame, const SCFInitialGuess* guess, const DriveOpts& opts);
 
-    /// @brief Throw for a request that the VV10 term does not support.
-    void check_vv10_(const DriveOpts& opts) const;
+    /// @brief Validate solvent and nonlocal correlation requests before the SCF starts.
+    void check_drive_options_(const DriveOpts& opts) const;
 
     /// @brief The guess ladder of drive_scf_: the highest rung that is available wins.
     /// @param storage Receives a density that comes from this method's history.
@@ -1060,6 +1083,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @param dropped Optional count of the linearly dependent columns that were removed.
     [[nodiscard]] RealMatrix orthogonalizer_(const RealMatrix& S, int* dropped) const;
     [[nodiscard]] std::pair<RealVector, RealMatrix> diagonalize_(const RealMatrix& F) const;
+    void initialize_orbitals_(const internal::IntegralView& ints, const SCFInitialGuess* guess,
+                              internal::RhfSymmetry* symmetry, bool projection_only, bool seed_only);
     void seed_spinor_density_(const internal::IntegralView& ints, const SCFInitialGuess* guess);
     void seed_density_(const internal::IntegralView& ints, const SCFInitialGuess* guess, bool seed_only);
     /// @param host Parent runtime of a nested solve, null for a standalone one.
@@ -1224,6 +1249,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @param advance_electrons False for force preparation: evaluate a copy
     ///        of the electronic state without transport/history mutations.
     void cpmd_step_(Frame& frame, bool advance_electrons);
+
+    void clear_density_history_();
 
     // ASPC (density extrapolation across outer MD steps)
     bool use_predictor_ = false;
