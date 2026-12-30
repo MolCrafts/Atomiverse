@@ -6,12 +6,31 @@ from functools import partial
 
 import atomiverse as atv
 import numpy as np
-from catalog import FORCE, Case, ElasticVibration, Method, PolarSpectrum, cases, evaluator, method, silicon_pw
+from catalog import (
+    FORCE,
+    Case,
+    ElasticVibration,
+    Method,
+    PolarSpectrum,
+    cases,
+    evaluator,
+    method,
+    silicon_pw,
+    spherical_hf,
+)
 from systems import MASS, System, argon_crystal, chain, silicon_cell, water
 
 
 def _rhf(system):
     return atv.scf.RHFHessian(atv.scf.RHF("6-31G*", tol=1e-12)).run(system.frame())
+
+
+def _rhf_svp(system):
+    return atv.scf.RHFHessian(spherical_hf(False)).run(system.frame())
+
+
+def _uhf_svp(system):
+    return atv.scf.UHFHessian(spherical_hf(True)).run(system.frame())
 
 
 def _mp2(system):
@@ -46,6 +65,11 @@ def _phonon(system, *, acoustic_sum_rule=False):
 
 def _lj_dimer():
     return System(np.array([1, 8]), np.array([[0.0, 0, 0], [3.2, 2.1, 1.3]]), units="metal")
+
+
+def _heavy_dimer():
+    r = 2 ** (1 / 6) * _LJ_SIGMA
+    return System(np.array([26, 79]), np.array([[0.0, 0, 0], [r, 0, 0]]), units="metal")
 
 
 def _mode_properties(system):
@@ -143,6 +167,8 @@ ROWS = [
     Curvature("dfpt", _silicon_pair, _dfpt, _dfpt_forces, (), 1e-3),
     Curvature("phonon", _phonon_silicon, _pw_phonon, method("pw"), ("ATV_BUILD_VIB",), 1e-3),
     Curvature("rhf-analytic", water, _rhf, method("rhf"), (), 1e-4),
+    Curvature("rhf-svp-analytic", water, _rhf_svp, method("rhf-svp"), (), 1e-4),
+    Curvature("uhf-svp-analytic", water, _uhf_svp, method("uhf-svp"), (), 1e-4),
     Curvature("mp2-analytic", water, _mp2, method("mp2"), (), 1e-4),
     Curvature("am1-displacements", water, _am1, method("am1"), ("ATV_BUILD_VIB",), 1e-3),
     Curvature("rrho-springs", chain, _rrho_springs, method("rrho-springs"), ("ATV_BUILD_VIB",), 1e-8),
@@ -154,6 +180,7 @@ ROWS = [
     # and directional stencils together cost h² (√6 + (√2)^3) / 6
     # < 9e-7 eV/Å² for h = 0.001 Å.
     Curvature("mode-properties", _lj_dimer, _mode_properties, method("lj"), ("ATV_BUILD_VIB",), 1.5e-6),
+    Curvature("lj-heavy-modes", _heavy_dimer, _mode_properties, method("lj"), ("ATV_BUILD_VIB",), 1e-5),
     Curvature("lj-phonon", argon_crystal, _phonon, method("lj"), ("ATV_BUILD_VIB",), 1e-5),
     Curvature(
         "lj-phonon-asr",

@@ -570,6 +570,7 @@ if(ATV_BUILD_FEM)
         src/cpu/finite_element/thin_shell.cpp
         src/cpu/finite_element/sparse_matrix.cpp
         src/cpu/finite_element/linear_solver.cpp
+        src/cpu/finite_element/rigid_plane.cpp
         src/cpu/finite_element/sparse_cholesky.cpp
         src/cpu/finite_element/assembly.cpp
         src/cpu/finite_element/elastic_modes.cpp
@@ -1044,6 +1045,8 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/uccsd_cycle.cpp
             src/cpu/scf/internal/unrestricted_gw.cpp
             src/cpu/scf/ccsd_spatial.cpp
+            src/cpu/scf/internal/ccsd_density.cpp
+            src/cpu/scf/internal/ccsd_lambda.cpp
             src/cpu/scf/ccsd_triples.cpp
             src/cpu/scf/eom_ee_ccsd.cpp
             src/cpu/scf/eom_ea_ccsd.cpp

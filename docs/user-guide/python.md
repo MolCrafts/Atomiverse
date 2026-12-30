@@ -1150,7 +1150,7 @@ For local MD, replace the `atv.Evaluate` line with
 the same neighbor list. For positive step counts, supply the bonded
 forces or constraints needed to maintain the water geometry.
 
-Use a fully periodic box, including tilted cells. Supply the splitting
+By default the box is fully periodic and may be tilted. Supply the splitting
 `g` in inverse run lengths and the mesh in grid points. The LJ shift
 defaults to true. Each weight tuple defaults to three ones and controls
 1–2, 1–3 and 1–4 interactions separately. A zero Coulomb weight keeps the
@@ -1159,6 +1159,149 @@ as for cutoff water applies. Each oxygen keeps its charge column and its
 two consecutive hydrogen tags. No massless atom is added. For diagnostics
 only, set `isolated=True` on the pair and register just the pair or just
 the mesh to obtain that part's energy, forces and virial.
+
+## Coordination-dependent D3 dispersion
+
+Use `atv.potentials.DispersionD3` for the two-body dispersion contribution
+to a PBE model. The term reads `atomic_number` for each atom (H through Pu).
+Atoms can share a force-field type and still have different D3 coefficients.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(28)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("atomic_number", np.array([6, 8], dtype=np.uint64))
+for axis, values in zip("xyz", ([1.0, 2.4], [2.0, 2.0], [3.0, 3.0])):
+    atoms.insert(axis, np.array(values))
+frame["atoms"] = atoms
+
+term = atv.potentials.DispersionD3(damping="bj", functional="pbe", cutoff=12.0, cn_cutoff=6.0)
+sim = atv.Evaluate(units="metal")
+sim.set_neighbor(atv.neighbor.NeighborList(term.cutoff, 0.5))
+sim.set_evaluator(term)
+sim.run(frame)
+print(frame.meta["energy_pair"], frame["atoms"]["fx"], frame.meta["stress"])
+```
+
+Choose `"bj"` for Becke–Johnson damping, `"zero"` for zero damping,
+or `"bjm"` and `"zerom"` for the corresponding modified fits.
+Use one rank and metal units. Both cutoffs are in Å and must satisfy
+`0 < cn_cutoff <= cutoff`. A pair exactly at `cn_cutoff` counts toward
+the coordination numbers that set the dispersion coefficients, but its
+coordination derivative is zero. The neighbor list excludes its own
+outer boundary. If the two cutoffs coincide, use a positive skin or
+set the list cutoff above `cn_cutoff` (for example, `NeighborList(2.5, 0.0)`
+for two 2 Å cutoffs).
+
+The dispersion energy includes pairs strictly inside `cutoff`.
+Both the explicit radial force
+and the coordination response contribute to the forces (eV/Å) and
+virial (`stress`, eV). The term uses unit weights for all listed pairs
+and hard cutoffs, with no switching, tail correction or three-body term.
+
+For local dynamics, pass the same term to `atv.md.MD.set_evaluator` with a
+covering neighbor list. Include the other forces of your model before
+integrating. D3 supplies only the dispersion correction.
+
+### Neutral TIP4P films
+
+For a water film, keep the physical cell orthorhombic, periodic in x and y
+and open in z. Reuse the bonded frame and screened pair above. This example
+triples the reciprocal period to 90 Å while keeping the physical height
+at 30 Å and the grid spacing unchanged.
+
+```python
+frame.box = molpy.Box.cube(30, pbc=[True, True, False])
+film = atv.Evaluate(device="cpu", units="real")
+film.set_neighbor(atv.neighbor.NeighborList(pair.neighbor_cutoff(), 1.0))
+film.set_evaluator(pair)
+mesh = atv.longrange.KSpacePPPMTip4p(pair, (32, 32, 96), order=5, slab_factor=3.0)
+film.set_evaluator(mesh)
+film.run(frame)
+print(mesh.slab_factor, frame.meta["energy"], frame["atoms"]["fz"])
+```
+
+The read-only `slab_factor` is dimensionless and must be finite and greater
+than one. Omit it for 3D periodicity. Increase the z mesh with the padding
+and check convergence for your film. Real-space neighbors and O–H images
+use the physical box. The film must be neutral. The Yeh–Berkowitz energy
+$2\pi k (\sum_i q_i z_i)^2/(L_x L_y L_z f)$ uses the charge positions
+M, H and H and the run's Coulomb constant $k$. The normal force on M
+is shared by the oxygen and both hydrogens. Energies and forces here
+are in kcal/mol and kcal/(mol Å). The same mesh option works for local
+fixed-cell MD. Open z adds no confining force. The reported mesh virial
+omits the slab correction, so do not use it for slab stress or pressure.
+
+### Local-density embedding
+
+Use `atv.potentials.pair.LocalDensity(windows)` to assign each selected
+atom an energy that depends on the weighted number of neighbors of
+specified types. For example, this window counts type 1 neighbors of
+type 0 centers in a periodic cell.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(16.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("mass", np.full(2, 39.948))
+atoms.insert("x", np.array([4.0, 7.0]))
+atoms.insert("y", np.array([4.0, 4.0]))
+atoms.insert("z", np.array([4.0, 4.0]))
+frame["atoms"] = atoms
+
+windows = [(1.2, 4.6, [0], [1], 0, 4, [0.03, -0.20, 0.17, 0.09, 0.34])]
+term = atv.potentials.pair.LocalDensity(windows)
+run = atv.Evaluate(device="cpu", units="metal")
+run.set_neighbor(atv.neighbor.NeighborList(term.cutoff, 0.3))
+run.set_evaluator(term)
+run.run(frame)
+print(frame.meta["energy_pair"], term.channel_energies, frame["atoms"]["fx"])
+```
+
+Each tuple contains `(inner, outer, center_types, neighbor_types,
+rho_min, rho_max, energies)`. Give radii in run lengths with
+$0 \le R_{in} < R_{out}$, and at least two energies in run units on a
+uniform dimensionless grid including both bounds. The spacing is
+$(\rho_{max}-\rho_{min})/(M-1)$ for $M$ samples. Each type list contains
+distinct nonnegative `atoms.type_id` values. The two lists can overlap.
+Unlisted types are spectators. Any positive number of windows is valid.
+A warning flags a count different from the square of the number of
+participating types.
+
+For each window, $\rho_i=\sum_{j\in B} w(r_{ij}^2)$ counts neighbors
+of types $B$ using the registered half list and its periodic images.
+The weight is one inside the inner radius and zero beyond the outer
+radius. In the shell, $t=(r^2-R_{in}^2)/(R_{out}^2-R_{in}^2)$ and
+$w=1-3t^2+2t^3$. Special-bond weights do not scale these counts.
+
+The [Sanyal–Shell model](https://doi.org/10.1063/1.4958629) adds
+$\sum_{i\in A} F(\rho_i)$ for center types $A$, including isolated
+centers. The clamped cubic spline $F$ has zero endpoint slopes and
+constant extensions. In the shell each allowed direction contributes
+$12 t(1-t) F'(\rho_i)/(R_{out}^2-R_{in}^2)$ to the force multiplier
+on $\mathbf r_i-\mathbf r_j$. The two directions contribute to one
+pair virial. Read `term.windows` for the inputs and `term.channel_energies`
+for the latest sums in input order.
+
+Each rank needs a complete Frame. The driver rejects spatial decomposition
+before partitioning the atoms, leaving the input rows intact. The list must cover
+`term.cutoff`, the largest outer radius, before skin. For initial MD
+forces use `atv.md.MD(dt=0.005, device="cpu", units="metal")` with the
+same registrations and call `run.run(frame, 0)`.
 
 ### E3B water correction
 
@@ -1889,7 +2032,7 @@ self-consistent with the field it generates. Hitting `max_iter` first ends
 the loop with `converged()` `False` rather than raising, so check the flag
 before trusting the energy.
 
-**Analytic RHF Hessians.** `RHFHessian` keeps its RHF reference alive.
+**Analytic RHF and UHF Hessians.** Each driver keeps its reference alive.
 Each call runs a fresh SCF and solves the coupled-perturbed Hartree–Fock
 equations for nuclear displacements. The result is an independent float64
 array in eV/Å². Entry `[3*a+i, 3*b+j]` couples axis `i` of atom `a` to
@@ -1903,28 +2046,48 @@ import numpy as np
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
 atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.array([0.05, 0.03, -0.06]))
+atoms.insert("y", np.array([0.02, 0.80, -0.72]))
+atoms.insert("z", np.array([0.11, -0.47, -0.51]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+water = atv.scf.RHF("def2-SVP", max_iter=200)
+ion = atv.scf.UHF("def2-SVP", 5, 4, charge=1, max_iter=200)
+for reference in (water, ion):
+    reference.set_convergence(1e-11, 1e-8)
+    reference.set_init_guess("minao")
+neutral_h = atv.scf.RHFHessian(water).run(frame)
+ion_h = atv.scf.UHFHessian(ion).run(frame)
+print(neutral_h.shape, ion_h.shape, frame.meta["energy"])  # (9, 9) twice, then ion energy in eV
+```
+
+Only the last reference energy is written back in the Frame's units. Force
+columns stay unchanged. Use an isolated all-electron molecule with occupied
+and virtual orbitals, without density fitting or X2C. For UHF, each spin
+channel (alpha and beta) must have at least one occupied and one virtual
+orbital. A failed SCF raises an exception. The basis selects Cartesian or
+real spherical atomic orbitals.
+Nuclear coordinates remain Cartesian in both cases. This matrix is unweighted
+and includes translations and rotations.
+Frequency analysis is a separate operation.
+
+**Infrared intensities from the same RHF response.** The keyword-only
+`return_dipole_derivatives` defaults to `False`. Set it to `True` to obtain
+both the Cartesian Hessian and the atomic polar tensor in one solve.
+The homonuclear stretch of H₂ is infrared inactive.
+
+```python
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
 atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
 atoms.insert("x", np.zeros(2))
 atoms.insert("y", np.zeros(2))
 atoms.insert("z", np.array([0.0, 0.74]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
-h = atv.scf.RHFHessian(atv.scf.RHF("STO-3G")).run(frame)
-print(h.shape, h[2, 5], frame.meta["energy"])  # (6, 6), zz coupling, eV
-```
-
-Only the reference energy is written back in the Frame's units. Use a
-closed-shell molecule with a Cartesian all-electron basis, at least one
-virtual orbital, no density fitting and no X2C. A failed SCF raises an
-exception. This matrix is unweighted and includes translations and rotations.
-Frequency analysis is a separate operation.
-
-**Infrared intensities from the same RHF response.** The keyword-only
-`return_dipole_derivatives` defaults to `False`. Set it to `True` to obtain
-both the Cartesian Hessian and the atomic polar tensor in one solve.
-Using the H₂ frame above, the homonuclear stretch is infrared inactive.
-
-```python
 rhf = atv.scf.RHF("STO-3G", tol=1e-12)
 h, d = atv.scf.RHFHessian(rhf).run(frame, return_dipole_derivatives=True)
 modes = atv.vibration.Hessian().run_from_cartesian(frame, h)
@@ -3089,12 +3252,41 @@ stretch is `ν̃ = √(k/μ) / (2πc) = 26.456348 cm⁻¹`. The only error budge
 between that closed form and the printed number is the central-difference
 truncation at h = 1e-3 Å, which is 2.1 × 10⁻⁶ relative.
 
-**Masses come from Z, not from the `mass` column.** The analysis reads each
-atom's `atomic_number` [Z] and looks the IUPAC-2013 standard atomic weight up
-per element, so editing a per-atom `mass` cannot move a frequency (a mass
-mismatch shifts every wavenumber, ν ~ m^−1/2). The table covers **Z = 1..18**
-(H..Ar) and has no fallback: anything else raises `ValueError` naming the
-atomic number.
+**Masses come from atomic numbers.** The driver uses isotope-averaged
+[IUPAC 2013](https://doi.org/10.1515/pac-2015-0305) weights for
+**Z = 1–42, 44–60, 62–83 or 90–92**. It uses the conventional value
+for an interval and the full central value otherwise. Editing `mass`
+cannot select an isotope. Tc, Pm, Po through Ac and elements beyond U
+lack standard weights. Unsupported numbers raise `ValueError` naming Z.
+Check your force model separately for parameters for each element.
+
+For example, model an Fe–Au dimer with a spring of stiffness 4 eV/Å².
+The bond energy is \(2(r-2)^2\) eV for a separation \(r\) in Å.
+Only the stretch survives projection of the five rigid motions.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.0, 2.0]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+atoms.insert("atomic_number", np.array([26, 79], dtype=np.uint32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+driver = atv.vibration.Hessian(device="cpu")
+driver.set_evaluator(atv.potentials.bond.Harmonic([2.0], [2.0]))
+print(driver.run(frame).frequencies)  # [158.11393187] cm^-1
+```
 
 If you already have a Cartesian Hessian, pass it directly to
 `atv.vibration.Hessian(device="cuda").run_from_cartesian(frame, hessian_ev_ang2)`
@@ -3167,14 +3359,14 @@ agree on an electronic energy first.
 This is *molecular* vibrational analysis — free-molecule translations and
 rotations are projected out. For a crystal use `atv.vibration.Phonon` and
 `PhononDispersion`. Hartree-Fock has an analytic Hessian in
-`atv.scf.RHFHessian`.
+`atv.scf.RHFHessian` and `atv.scf.UHFHessian`.
 
 ### Crystal phonons with plane-wave forces
 
 Pass a configured `atv.pw.PW` to `atv.vibration.Phonon(na, nb, nc).set_evaluator`
 before the first run. The driver keeps the evaluator alive. Use a periodic
-frame with atomic numbers 1–18 and choose the FFT grid and electronic k
-mesh for the repeated cell. The lattice stays fixed. All 6N displaced
+frame with `atomic_number` and matching pseudopotentials. Choose the FFT grid
+and electronic k mesh for the repeated cell. The lattice stays fixed. All 6N displaced
 SCFs must converge. The [silicon example](../tutorial/methods/response-phonons.md#plane-wave-forces-in-python)
 returns force constants in eV/Å² and all supercell Γ frequencies in cm⁻¹,
 including translations.
@@ -3182,7 +3374,7 @@ including translations.
 ### Crystal phonons
 
 `atv.vibration.Phonon(na=1, nb=1, nc=1, *, acoustic_sum_rule=False)`
-accepts a unit frame with atomic numbers 1–18. Choose `run(frame)` for
+uses the same atomic weights as the molecular Hessian. Choose `run(frame)` for
 finite displacements with an evaluator and neighbor list, or
 `run_from_cartesian(frame, hessian_ev_ang2)` for supplied supercell
 force constants without either component. Supply a finite symmetric
@@ -3220,7 +3412,7 @@ to omit exactly three translations at each Γ. See the
 
 Call `path.compute_from_cartesian(unit, supercell, hessian, na, nb, nc, hessian_units="eV/Angstrom^2")`
 on an `atv.vibration.PhononDispersion` path. Use fully periodic frames
-with atomic numbers 1–18 and a dense symmetric `float64` energy Hessian.
+with `atomic_number` as for `Phonon` and a dense symmetric `float64` energy Hessian.
 Order atoms by image then basis, with xyz together for each atom.
 The [carbon chain example](../tutorial/methods/response-phonons.md#supplying-cartesian-force-constants)
 shows the diagonal repeats, units and shortest-image convention.
@@ -3970,6 +4162,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `angle.Harmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
 | `set_evaluator` | `angle.Charmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
 | `set_evaluator` | `angle.Fourier(K, C0, C1, C2)` | Three-term Fourier bending energy |
+| `set_evaluator` | `angle.MM3(K, theta0)` | Sixth-order bending energy and independent angular force. Supply K in energy/rad² and theta0 in radians. |
 | `set_evaluator` | `angle.WormLikeChain(K1, K2, mu, temperature)` | Meltable wormlike chain bending at a fixed reference temperature |
 | `set_evaluator` | `angle.Table(angles_deg, energies, forces_per_degree, points, interpolation="linear", fp=[])` | Tabulated bending with independent signed forces. |
 | `set_evaluator` | `angle.Cosine(K)` | LAMMPS `angle_style cosine` `K(1 + cos θ)`, minimum at θ = π (Kremer–Grest bending). `K` [eV], per angle type. Also on `MD(device="cuda")`, where the angle slot holds one style |
@@ -4368,6 +4561,65 @@ driver.set_evaluator(
 )
 driver.run(frame)
 print(frame.meta["energy_angle"])
+```
+
+#### MM3 anharmonic angles
+
+Use `atv.potentials.angle.MM3(K, theta0)` with local `Evaluate` or `MD`.
+Supply two nonempty, equally long lists of finite values. Each angle's
+`type_id` indexes both lists directly, starting at zero. Give `K` in run
+energy units per radian squared, with the factor of one half already
+included, and `theta0` in radians. The read-only properties `term.K` and
+`term.theta0` return copies in the same type order. Editing a copy leaves
+the bend unchanged. The three columns `atomi`, `atomj`
+and `atomk` hold zero-based atom rows. Both minimum-image legs from
+the center `atomj` must have nonzero length.
+
+For the angular displacement $d=\theta-\theta_0$, the bend contributes
+energy $E$ and signed angular force $q$ given by
+
+$$
+\begin{aligned}
+E &= K d^2 (1 - 0.802141d + 0.183837d^2 - 0.131664d^3 + 0.237090d^4), \\
+q &= -2 K d (1 - 1.203211d + 0.367674d^2 - 0.3239159d^3 + 0.711270d^4).
+\end{aligned}
+$$
+
+These independent polynomials make the force **nonconservative**.
+Use this convention to reproduce MM3 bending forces. Avoid it when
+you need energy gradients, stress from energy derivatives or exact
+energy conservation. Cartesian forces and the virial use
+$q/\max(0.001,\sin\theta)$, including near straight and folded angles.
+
+Here the first leg crosses the periodic boundary. The resulting right
+angle is compressed relative to its 107.5 degree equilibrium value.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("x", np.array([19.0, 0.0, 0.0]))
+atoms.insert("y", np.array([0.0, 0.0, 1.0]))
+atoms.insert("z", np.zeros(3))
+atoms.insert("mass", np.full(3, 12.0))
+atoms.insert("type_id", np.ones(3, dtype=np.uint64))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for i, key in enumerate(("atomi", "atomj", "atomk")):
+    angles.insert(key, np.array([i], dtype=np.uint64))
+angles.insert("type_id", np.array([0], dtype=np.uint64))
+frame["angles"] = angles
+
+term = atv.potentials.angle.MM3(K=[4.125], theta0=[107.5 / 180 * np.pi])
+print(term.K[0], term.theta0[0])
+driver = atv.Evaluate(units="metal")
+driver.set_evaluator(term).run(frame)
+print(frame.meta["energy_angle"], frame["atoms"]["fy"], frame.meta["stress"])
 ```
 
 #### Meltable wormlike chain angles

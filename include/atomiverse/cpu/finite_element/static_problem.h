@@ -4,10 +4,13 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <span>
+#include <utility>
 
 #include "atomiverse/cpu/finite_element/element.h"
 #include "atomiverse/cpu/finite_element/linear_solver.h"
+#include "atomiverse/cpu/finite_element/rigid_plane.h"
 #include "atomiverse/cpu/finite_element/weak_form.h"
 #include "atomiverse/cpu/frame/frame.h"
 
@@ -44,6 +47,15 @@ class StaticProblem
     /// @param linear_solver The solver of K u = f; not null.
     void set_linear_solver(std::shared_ptr<const LinearSolver> linear_solver);
 
+    /// @brief Enable frictionless contact on nodes marked by contact_candidate.
+    /// @param plane Obstacle for 3D Elasticity or an x-normal plane for AxialBar.
+    ///              Pass std::nullopt to disable contact.
+    void set_contact(std::optional<RigidPlane> plane) { contact_ = std::move(plane); }
+
+    /// @brief Read the optional obstacle.
+    /// @return The current plane, empty by default.
+    [[nodiscard]] const std::optional<RigidPlane>& contact() const { return contact_; }
+
     /// @return The unknowns of the weak form.
     /// @throws std::logic_error without a weak form.
     [[nodiscard]] std::span<const Unknown> unknowns() const;
@@ -52,7 +64,9 @@ class StaticProblem
     ///        Frame. Held unknowns keep the value the Frame gives them.
     /// @param frame The mesh, with the columns of every unknown.
     /// @return ‖f − K u‖ / ‖f‖ of the reduced system, computed here and not by
-    ///         the solver.
+    ///         the solver. With contact, the maximum scaled equilibrium, force
+    ///         balance, penetration, tension and complementarity error instead.
+    ///         This also writes kContactResults. Supports must stabilize the open body.
     /// @throws std::logic_error if a part is missing.
     /// @throws std::invalid_argument for an unusable mesh.
     /// @throws std::runtime_error if the residual exceeds the tolerance.
@@ -62,6 +76,7 @@ class StaticProblem
     friend class internal::ReducedEquations;
     [[nodiscard]] std::span<const Unknown> require_parts_() const;
 
+    std::optional<RigidPlane> contact_;
     double tol_;
     std::shared_ptr<const Element> element_;
     std::shared_ptr<const WeakForm> weak_form_;

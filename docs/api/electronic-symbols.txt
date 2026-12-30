@@ -65,6 +65,7 @@
 ::: ATV::cpu::QmmmElectrostatic
 ::: ATV::cpu::QmmmMechanical
 ::: ATV::cpu::QmmmOniom
+::: ATV::cpu::QmmmPolarizable
 ::: ATV::cpu::RESPCharges
 ::: ATV::cpu::scf::ADC
 ::: ATV::cpu::scf::ADC< UHF >
@@ -86,6 +87,8 @@
 ::: ATV::cpu::scf::CASSCF::calc_forces
 ::: ATV::cpu::scf::CASSCFResult
 ::: ATV::cpu::scf::CCSD
+::: ATV::cpu::scf::CCSD::calc_density
+::: ATV::cpu::scf::CCSDDensityResult
 ::: ATV::cpu::scf::CCSDResult
 ::: ATV::cpu::scf::Counterpoise
 ::: ATV::cpu::scf::CounterpoiseResult

@@ -35,8 +35,8 @@ struct AtomViews
     // Local direct bonded passes only read positions and topology. Existing
     // spectator columns can stay on the caller's Frame in the same units.
     bool qm_intermediate = false;
-    // A wall or slab evaluator can permit a nonperiodic cell axis.
-    std::array<bool, 3> allowed_open_axes{};
+    // Axes allowed to be open by a wall potential or a slab solver.
+    std::array<bool, 3> open_axes{};
     bool direct_bonded = false;
     // A topology-free evaluation may need only proof of tag uniqueness.
     bool defer_tag_index = false;

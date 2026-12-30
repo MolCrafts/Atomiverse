@@ -2,6 +2,9 @@
 ::: ATV::cpu::AGNI
 ::: ATV::cpu::AngleCharmm
 ::: ATV::cpu::AngleFourier
+::: ATV::cpu::AngleMM3
+::: ATV::cpu::AngleMM3::K
+::: ATV::cpu::AngleMM3::theta0
 ::: ATV::cpu::AngleSDK
 ::: ATV::cpu::AngleTable
 ::: ATV::cpu::AngleWormLikeChain
@@ -11,6 +14,7 @@
 ::: ATV::cpu::bias::DihedralCV
 ::: ATV::cpu::bias::DistanceCV
 ::: ATV::cpu::bias::HarmonicBias
+::: ATV::cpu::bias::HarmonicWindows
 ::: ATV::cpu::bias::Metadynamics
 ::: ATV::cpu::bias::Metadynamics1D
 ::: ATV::cpu::bias::OPES1D
@@ -26,6 +30,7 @@
 ::: ATV::cpu::ChargeSites
 ::: ATV::cpu::DihedralTable
 ::: ATV::cpu::DipolarShape
+::: ATV::cpu::DispersionD3
 ::: ATV::cpu::ElastanceObserver
 ::: ATV::cpu::electrodes::ChargingWork
 ::: ATV::cpu::ElectrodeChargeObserver
@@ -139,6 +144,7 @@
 ::: ATV::cpu::PairLJPirani
 ::: ATV::cpu::PairLJSmooth
 ::: ATV::cpu::PairLJSoft
+::: ATV::cpu::PairLocalDensity
 ::: ATV::cpu::PairMieCut
 ::: ATV::cpu::PairMorseSmoothLinear
 ::: ATV::cpu::PairSDK

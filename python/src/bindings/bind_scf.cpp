@@ -76,6 +76,7 @@
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
 #include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
 #include "atomiverse/cpu/multiscale/qmmm_oniom.h"
+#include "atomiverse/cpu/multiscale/qmmm_polarizable.h"
 #endif
 #include "atomiverse/cpu/observe/multipole.h"
 #include "atomiverse/cpu/observe/resp_charges.h"
@@ -283,7 +284,7 @@ void bind_density_fitting(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>
            "Fitted matrices: 'none', 'J' or 'JK'.")
         .def_prop_ro(
             "aux_basis", [](const Handle& self) { return aux_basis_name(self.method.aux_basis()); },
-            "Auxiliary basis of fitted HF.")
+            "Auxiliary basis of fitted HF and RI-MP2.")
         .def(
             "set_density_fitting",
             [](Handle& self, const std::string& mode, const std::string& aux_basis) {
@@ -312,7 +313,7 @@ void bind_density_fitting(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>
             nb::arg("mode"), nb::arg("aux_basis") = aux_basis_name(AuxBasis::Def2JKFIT),
             "Use exact integrals ('none', default), fit Coulomb ('J') or fit "
             "Coulomb and exchange ('JK'). Analytic fitted forces require 'JK'. Both fits enable RI-MP2 energies "
-            "for RHF.");
+            "for RHF and UHF.");
 }
 
 /// @brief Bind the concrete methods' shared single-point surface.
@@ -653,15 +654,31 @@ void bind_vv10(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
 
 /// Named quadrature policy shared by the Python Kohn–Sham methods.
 /// Keep the native defaults; callers can explicitly match an oracle grid.
-template <typename Method>
-void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
+template <typename Handle, typename... Bases>
+void bind_ks_grid(nb::class_<Handle, Bases...>& cls)
 {
-    using Handle = MethodHandle<Method>;
+    constexpr auto method = [](auto& self) -> auto& {
+        if constexpr (requires { self.solvent.mf(); })
+        {
+            return self.solvent.mf();
+        }
+        else
+        {
+            return self.method;
+        }
+    };
+    const auto set_grid = [method](Handle& self, auto... args) {
+        method(self).set_grid(args...);
+        if constexpr (requires { self.solvent.mf(); })
+        {
+            self.completed = false;
+        }
+    };
     using ATV::cpu::scf::GridLevel;
     cls.def_prop_ro(
            "grid",
-           [](const Handle& self) {
-               switch (self.method.grid_level())
+           [method](const Handle& self) {
+               switch (method(self).grid_level())
                {
                case GridLevel::SG0:
                    return "SG0";
@@ -675,18 +692,18 @@ void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
            "Name of the XC quadrature: SG0, SG1 or Fine (the default).")
         .def(
             "set_grid",
-            [](Handle& self, const std::string& level) {
+            [set_grid](Handle& self, const std::string& level) {
                 if (level == "SG0")
                 {
-                    self.method.set_grid(GridLevel::SG0);
+                    set_grid(self, GridLevel::SG0);
                 }
                 else if (level == "SG1")
                 {
-                    self.method.set_grid(GridLevel::SG1);
+                    set_grid(self, GridLevel::SG1);
                 }
                 else if (level == "Fine")
                 {
-                    self.method.set_grid(GridLevel::Fine);
+                    set_grid(self, GridLevel::Fine);
                 }
                 else
                 {
@@ -698,17 +715,17 @@ void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
             "(level-3 grid with angular pruning and the Treutler "
             "radial/partition policy).")
         .def(
-            "set_grid", [](Handle& self, int radial, int angular) { self.method.set_grid(radial, angular); },
+            "set_grid", [set_grid](Handle& self, int radial, int angular) { set_grid(self, radial, angular); },
             nb::arg("n_radial"), nb::arg("n_angular"),
             "Use an unpruned SG0 grid with n_radial >= 1 shells per atom and exactly n_angular "
             "Lebedev points per shell (6, 38, 50, 86, 110, 194, 266, 302, 350, 434, 590, 770 or 1454). "
             "Invalid counts raise ValueError and leave the grid unchanged. "
             "Changing the grid requires a fresh SCF before response solves.")
         .def_prop_ro(
-            "n_radial", [](const Handle& self) { return self.method.n_radial(); },
+            "n_radial", [method](const Handle& self) { return method(self).n_radial(); },
             "Number of radial shells per atom for SG0.")
         .def_prop_ro(
-            "n_angular", [](const Handle& self) { return self.method.n_angular(); },
+            "n_angular", [method](const Handle& self) { return method(self).n_angular(); },
             "Number of Lebedev points per shell for SG0.");
 }
 
@@ -1166,7 +1183,7 @@ void bind_scf(nb::module_& m)
                     "Solve self-consistently and return the forces of the total free energy, "
                     "an (n_atoms, 3) array [eV/Å]. They are also written to fx/fy/fz of the frame.");
         }
-        else
+        else if constexpr (std::is_same_v<Method, UHF>)
         {
             cls.def(
                 "__init__",
@@ -1177,6 +1194,47 @@ void bind_scf(nb::module_& m)
                 },
                 nb::arg("basis"), nb::arg("n_alpha"), nb::arg("n_beta"), nb::arg("eps") = 78.4, nb::arg("charge") = 0,
                 nb::arg("tol") = 1e-11, nb::arg("max_iter") = 200);
+        }
+        else
+        {
+            const auto init = [](CPCM* self, Method method, double eps, double tol, int max_iter) {
+                method.set_convergence(tol);
+                method.set_max_iter(max_iter);
+                new (self) CPCM{{std::move(method), ATV::cpu::scf::SolventModel::CPCM, eps}};
+            };
+            if constexpr (std::is_same_v<Method, RKS>)
+            {
+                cls.def(
+                    "__init__",
+                    [init](CPCM* self, const std::string& basis, const std::string& xc, double eps, int charge,
+                           double tol, int max_iter) {
+                        init(self, RKS{basis_from_name(basis), xc_from_name(xc, XCScope::CpuMolecular), charge}, eps,
+                             tol, max_iter);
+                    },
+                    nb::arg("basis"), nb::arg("xc"), nb::arg("eps") = 78.4, nb::arg("charge") = 0,
+                    nb::arg("tol") = 1e-11, nb::arg("max_iter") = 200);
+            }
+            else
+            {
+                cls.def(
+                    "__init__",
+                    [init](CPCM* self, const std::string& basis, int n_alpha, int n_beta, const std::string& xc,
+                           double eps, int charge, double tol, int max_iter) {
+                        init(self,
+                             UKS{basis_from_name(basis), n_alpha, n_beta, xc_from_name(xc, XCScope::CpuMolecular),
+                                 charge},
+                             eps, tol, max_iter);
+                    },
+                    nb::arg("basis"), nb::arg("n_alpha"), nb::arg("n_beta"), nb::arg("xc"), nb::arg("eps") = 78.4,
+                    nb::arg("charge") = 0, nb::arg("tol") = 1e-11, nb::arg("max_iter") = 200);
+            }
+            cls.def_prop_ro(
+                "xc", [](const CPCM& self) { return xc_name(self.solvent.mf().xc(), XCScope::CpuMolecular); },
+                "Exchange-correlation functional name.");
+            bind_ks_grid(cls);
+        }
+        if constexpr (std::is_same_v<Method, UHF> || std::is_same_v<Method, UKS>)
+        {
             cls.def_prop_ro(
                    "n_alpha", [](const CPCM& self) { return self.solvent.mf().n_alpha(); }, "Spin-up electron count.")
                 .def_prop_ro(
@@ -1275,6 +1333,14 @@ void bind_scf(nb::module_& m)
         "UHFCPCM", "Molecular UHF energies in equilibrium C-PCM (x=0). "
                    "Both spins see the field of the total density. n_alpha + n_beta must equal the electron count. "
                    "Uses the same Gaussian cavity and element limits as CPCM. No forces.");
+
+    bind_cpcm.operator()<RKS>("RKSCPCM",
+                              "Restricted Kohn-Sham energies in the Gaussian cavity of CPCM. "
+                              "Select the molecular functional with xc and its quadrature with set_grid. No forces.");
+    bind_cpcm.operator()<UKS>(
+        "UKSCPCM", "Unrestricted Kohn-Sham energies in the Gaussian cavity of CPCM. "
+                   "Both spins see the reaction field of the total density. n_alpha + n_beta must equal the "
+                   "electron count. Select the functional with xc and its quadrature with set_grid. No forces.");
 
     using ATV::cpu::scf::ExcitationChannel;
     using ATV::cpu::scf::ExcitedStatesResult;
@@ -1389,7 +1455,9 @@ void bind_scf(nb::module_& m)
              "transition dipoles in atomic units and dimensionless strengths. "
              "An unstable channel raises RuntimeError.");
     using RHFHessian = ScfHessian<RHF>;
-    nb::class_<RHFHessian>(m, "RHFHessian", "Analytic Cartesian Hessian. Keeps the RHF reference alive.")
+    nb::class_<RHFHessian>(
+        m, "RHFHessian",
+        "Analytic nuclear Hessian for Cartesian or spherical all-electron AOs. Keeps the RHF reference alive.")
         .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
         .def("run", &RHFHessian::run, nb::arg("frame"), nb::kw_only(), nb::arg("return_dipole_derivatives") = false,
              "Run fresh RHF and nuclear CPHF. Return an independent float64 "
@@ -1939,6 +2007,19 @@ void bind_scf(nb::module_& m)
     });
     bind_npa<ATV::cpu::scf::NPA>(uhf);
 
+    using UHFHessian = ScfHessian<UHF>;
+    nb::class_<UHFHessian>(
+        m, "UHFHessian",
+        "Analytic nuclear Hessian for Cartesian or spherical all-electron AOs. Keeps the UHF reference alive. "
+        "Each spin channel (alpha and beta) needs at least one occupied and one virtual orbital.")
+        .def(nb::init<MethodHandle<UHF>&>(), nb::arg("uhf"), nb::keep_alive<1, 2>())
+        .def(
+            "run", [](const UHFHessian& self, const nb::object& frame) { return self.run(frame, false); },
+            nb::arg("frame"),
+            "Run fresh UHF and nuclear UCPHF. Return an independent float64 "
+            "(3N, 3N) array in eV/Å², atom-major xyz order. Write the UHF "
+            "energy to frame.meta['energy'] in the Frame units.");
+
     using ATV::cpu::scf::ADC3Result;
     using Uadc = ATV::cpu::scf::ADC<UHF>;
     nb::class_<ADC3Result>(m, "ADC3Result", "Neutral spin-conserving ADC(3) spectrum.")
@@ -2008,6 +2089,30 @@ void bind_scf(nb::module_& m)
              "ExcitedStatesResult. Dense limit of 512 singles across both "
              "spins.");
 
+    using ATV::cpu::scf::CCSDDensityResult;
+    nb::class_<CCSDDensityResult>(m, "CCSDDensityResult", "Fixed-orbital CCSD densities and energies in Hartree.")
+        .def_ro("e_tot", &CCSDDensityResult::e_tot)
+        .def_ro("e_corr", &CCSDDensityResult::e_corr)
+        .def_ro("t_residual", &CCSDDensityResult::t_residual, "Packed norm of the final unmixed T increment.")
+        .def_ro("lambda_residual", &CCSDDensityResult::lambda_residual,
+                "Packed norm of the final unmixed Lambda increment.")
+        .def_prop_ro(
+            "rdm1",
+            [](const CCSDDensityResult& r) {
+                const auto n = r.rdm1.shape(0);
+                return to_matrix_array({r.rdm1.data(), r.rdm1.size()}, n, n);
+            },
+            nb::rv_policy::move, "Owned spin-summed AO density D[p,q], including frozen electrons.")
+        .def_prop_ro(
+            "rdm2",
+            [](const CCSDDensityResult& r) {
+                const auto n = r.rdm1.shape(0);
+                if (r.rdm2.shape() != std::array<std::size_t, 4>{n, n, n, n})
+                    throw std::invalid_argument("Inconsistent two-body density dimensions");
+                using Array = nb::ndarray<nb::numpy, double, nb::ndim<4>>;
+                return to_owned_array<Array, double>({r.rdm2.data(), r.rdm2.size()}, {n, n, n, n});
+            },
+            nb::rv_policy::move, "Owned spin-summed AO pair density in chemist order (pq|rs).");
     using SfTDA = ATV::cpu::scf::SfTDA<UHF>;
     nb::class_<SfTDA>(m, "SfTDA", "Majority-to-minority spin-flip CIS on a retained, converged UHF reference.")
         .def(
@@ -2080,6 +2185,15 @@ void bind_scf(nb::module_& m)
             "set_frozen", [](RestrictedCCSD& self, int frozen) { self.solver.set_frozen(frozen); }, nb::arg("frozen"),
             "Exclude the lowest occupied orbitals from the correlation (>= 0, 0). EOM needs 0.")
         .def_prop_ro("frozen", [](const RestrictedCCSD& self) { return self.solver.frozen(); })
+        .def(
+            "calc_density",
+            [](RestrictedCCSD& self, const nb::object& frame) {
+                return self.invoke(frame, [&](auto& work) { return self.solver.calc_density(work); });
+            },
+            nb::arg("frame"),
+            "Solve restricted CCSD and Lambda at fixed molecular RHF orbitals. Return both full AO densities "
+            "and energies in Ha. Publish the total in Frame units only on success. Requires quartic storage "
+            "and disabled pair domains (set_pno_threshold(None)).")
         .def(
             "ccsd_t",
             [](RestrictedCCSD& self, const nb::object& frame) {
@@ -2261,8 +2375,8 @@ void bind_scf(nb::module_& m)
     bind_casscf.operator()<RHF>("CASSCF");
     bind_casscf.operator()<ROHF>("_OpenCASSCF");
 
-    bind_restricted_mp<ATV::cpu::scf::MP2<UHF>, MethodHandle<UHF>>(m, "UMP2", "All-electron MP2 on a UHF reference.",
-                                                                   "uhf");
+    bind_restricted_mp<ATV::cpu::scf::MP2<UHF>, MethodHandle<UHF>>(
+        m, "UMP2", "All-electron UMP2 on UHF. J and JK reuse the fit for energies only [Hartree].", "uhf");
     bind_restricted_mp<ATV::cpu::scf::MP2<ROHF>, MethodHandle<ROHF>>(
         m, "ROMP2",
         "ROHF MP2 with diagonal doubles by default. Use set_semicanonical(True) for rotated doubles and singles.",
@@ -2455,11 +2569,31 @@ void bind_scf(nb::module_& m)
 
     using ATV::cpu::NuclearSiteEvaluator;
     using ATV::cpu::QmmmElectrostatic;
-    nb::class_<NuclearSiteEvaluator>(m, "NuclearSiteEvaluator",
-                                     "Bare nuclear Z times MM charge over distance, including reciprocal "
-                                     "forces. No electrons, QM internal energy or MM self energy.")
+    nb::class_<NuclearSiteEvaluator>(
+        m, "NuclearSiteEvaluator",
+        "Bare nuclear Z times MM charge over distance, including reciprocal "
+        "forces. Publishes private charges Z in e. No electrons, QM internal energy or MM self energy.")
         .def(nb::init<>());
-    nb::class_<QmmmElectrostatic, ATV::cpu::Component> embedding(
+    const auto bind_embedding = []<class Coupling>(nb::class_<Coupling, ATV::cpu::Component>& cls) {
+        cls.def(nb::init<std::vector<ATV::LJTypeCoeff>, double, double>(), nb::arg("cross_lj"), nb::arg("lj_cutoff"),
+                nb::arg("embed_cutoff"))
+            .def(
+                "set_evaluator",
+                [](Coupling& self, MethodHandle<RHF>& engine) { self.set_evaluator_ref(engine.method); },
+                nb::arg("engine"), nb::keep_alive<1, 2>(), "Retain an RHF engine for relaxed embedding.")
+            .def(
+                "set_evaluator",
+                [](Coupling& self, MethodHandle<RKS>& engine) { self.set_evaluator_ref(engine.method); },
+                nb::arg("engine"), nb::keep_alive<1, 2>(), "Retain an RKS engine for relaxed embedding.")
+            .def(
+                "set_evaluator", [](Coupling& self, NuclearSiteEvaluator& engine) { self.set_evaluator_ref(engine); },
+                nb::arg("engine"), nb::keep_alive<1, 2>(), "Retain a nuclear-only cross interaction engine.")
+            .def_prop_ro("link_scale", &Coupling::link_scale)
+            .def("set_link_scale", &Coupling::set_link_scale, nb::arg("g"),
+                 "Place each link hydrogen the fraction g (0 < g < 1) from its QM atom to its MM partner.");
+    };
+
+    nb::class_<QmmmElectrostatic, ATV::cpu::Component> electrostatic(
         m, "QmmmElectrostatic",
         "Embedded QM energy and optional shifted cross LJ for Evaluate or fixed-cell Minimize "
         "with a NeighborList that covers both cutoffs. "
@@ -2472,30 +2606,44 @@ void bind_scf(nb::module_& m)
         "Minimize honors atoms.fixed independently of atoms.qm and requires a local run without stress. "
         "For UHF and UKS set both spin counts on the engine for the capped QM region. "
         "The electronic site forces use the sum of both spin densities.");
-    embedding
-        .def(nb::init<std::vector<ATV::LJTypeCoeff>, double, double>(), nb::arg("cross_lj"), nb::arg("lj_cutoff"),
-             nb::arg("embed_cutoff"))
-        .def(
-            "set_evaluator",
-            [](QmmmElectrostatic& self, MethodHandle<RHF>& engine) { self.set_evaluator_ref(engine.method); },
-            nb::arg("engine"), nb::keep_alive<1, 2>(), "Retain an RHF engine for relaxed embedding.")
-        .def(
-            "set_evaluator",
-            [](QmmmElectrostatic& self, MethodHandle<RKS>& engine) { self.set_evaluator_ref(engine.method); },
-            nb::arg("engine"), nb::keep_alive<1, 2>(), "Retain an RKS engine for relaxed embedding.")
-        .def(
-            "set_evaluator",
-            [](QmmmElectrostatic& self, NuclearSiteEvaluator& engine) { self.set_evaluator_ref(engine); },
-            nb::arg("engine"), nb::keep_alive<1, 2>(), "Retain a nuclear-only cross interaction engine.")
-        .def_prop_ro("link_scale", &QmmmElectrostatic::link_scale)
-        .def("set_link_scale", &QmmmElectrostatic::set_link_scale, nb::arg("g"),
-             "Place each link hydrogen the fraction g (0 < g < 1) from its QM atom to its MM partner.")
-        .def("last_qm_energy", &QmmmElectrostatic::last_qm_energy, "Engine energy in run units.")
+    bind_embedding(electrostatic);
+    electrostatic.def("last_qm_energy", &QmmmElectrostatic::last_qm_energy, "Engine energy in run units.")
         .def("last_vdw_energy", &QmmmElectrostatic::last_vdw_energy, "Cross LJ energy in run units.")
         .def("last_n_links", &QmmmElectrostatic::last_n_links, "Number of link hydrogens.")
         .def("last_force_residual", &QmmmElectrostatic::last_force_residual,
              "Frame force sum after embedding scatter, before cross LJ, in run "
              "units.");
+
+#if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+    using ATV::cpu::QmmmPolarizable;
+    nb::class_<QmmmPolarizable, ATV::cpu::Component> polarizable(
+        m, "QmmmPolarizable",
+        "Embedded QM energy, shifted cross LJ and mutually induced MM dipoles. "
+        "Supply atoms.qm, zero classical QM charges and a NeighborList covering "
+        "both cutoffs and every MM partner. With induction enabled, each MM site "
+        "needs a positive, finite nearest-image distance to every other atom, "
+        "even uncharged sites. MM pairs also need positive, finite distances in "
+        "the supplied images. Polarization forces hold the engine "
+        "charges fixed. Evaluate writes atoms.induced_dipole_x/y/z in run units.");
+    bind_embedding(polarizable);
+    polarizable
+        .def("set_polarization", &QmmmPolarizable::set_polarization, nb::arg("alpha"), nb::arg("thole_a") = 0.39,
+             "Set MM polarizability in cubed run lengths and dimensionless damping. Zero disables each.")
+        .def("set_convergence", &QmmmPolarizable::set_convergence, nb::arg("tol"),
+             "Set the component tolerance in charge times length.")
+        .def("set_max_iter", &QmmmPolarizable::set_max_iter, nb::arg("max_iter"), "Bound the number of dipole updates.")
+        .def("set_reset_history_each_launch", &QmmmPolarizable::set_reset_history_each_launch, nb::arg("reset"),
+             "Discard electronic history before each ordinary evaluation.")
+        .def_prop_ro("alpha", &QmmmPolarizable::alpha)
+        .def_prop_ro("thole_a", &QmmmPolarizable::thole_a)
+        .def_prop_ro("tol", &QmmmPolarizable::tol)
+        .def_prop_ro("max_iter", &QmmmPolarizable::max_iter)
+        .def_prop_ro("reset_history_each_launch", &QmmmPolarizable::reset_history_each_launch)
+        .def("last_qm_energy", &QmmmPolarizable::last_qm_energy, "Engine energy in run units.")
+        .def("last_mm_energy", &QmmmPolarizable::last_mm_energy, "Cross LJ energy in run units.")
+        .def("last_pol_energy", &QmmmPolarizable::last_pol_energy, "Polarization energy in run units.")
+        .def("last_pol_iters", &QmmmPolarizable::last_pol_iters, "Dipole updates, zero if disabled or unsuccessful.");
+#endif
 
     using RestrictedTDA = ATV::cpu::scf::TDA<RKS>;
     nb::class_<RestrictedTDA>(m, "RKSTDA",
@@ -2566,7 +2714,7 @@ void bind_scf(nb::module_& m)
             nb::rv_policy::move, "Snapshot of the converged spin occupations in MO order.");
     }
 
-    embedding
+    electrostatic
         .def(
             "set_evaluator",
             [](QmmmElectrostatic& self, MethodHandle<UHF>& engine) { self.set_evaluator_ref(engine.method); },

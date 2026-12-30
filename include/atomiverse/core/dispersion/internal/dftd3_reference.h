@@ -1,7 +1,7 @@
 // clang-format off
 // Published reference table. Do not edit.
 #pragma once
-namespace ATV::cpu::gpw::basis_data {
+namespace ATV::dispersion::internal {
 inline constexpr int kD3ReferenceCount[103] = {
 2, 1, 2, 3, 5, 5, 4, 3, 2, 1, 2, 3, 4, 5, 4, 3, 2, 1, 2, 3, 3, 3, 3, 3, 3, 3, 4, 4, 2, 2, 4, 5, 4, 3, 2, 1, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 2, 4, 5, 4, 3, 2, 1, 2, 3, 3, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 2, 2, 4, 5, 4, 3, 2, 1, 2, 3, 7, 5, 7, 6, 7, 7, 6, 6, 5, 6, 7, 7, 6, 7, 7
 };
@@ -6148,5 +6148,5 @@ inline constexpr double kD3ReferenceR0[5356] = {
     4.2571, 4.2714, 4.2857, 4.2000, 4.2000, 4.2285, 4.2285, 4.1857,
     4.2143, 4.3000, 4.3286, 4.1429,
 };
-} // namespace ATV::cpu::gpw::basis_data
+} // namespace ATV::dispersion::internal
 // clang-format on

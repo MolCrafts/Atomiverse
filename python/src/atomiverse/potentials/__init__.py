@@ -17,6 +17,7 @@ require_domain(__name__, "potentials")
 
 from atomiverse.potentials import angle, bond, dihedral, improper, pair
 
+DispersionD3 = _cpp.DispersionD3
 ADP = _cpp.ADP
 AGNI = _cpp.AGNI
 GbN = _cpp.GbN
@@ -35,6 +36,7 @@ __all__ = [
     "AGNI",
     "REBO",
     "UF3",
+    "DispersionD3",
     "GbN",
     "GbN2",
     "GbObc1",
