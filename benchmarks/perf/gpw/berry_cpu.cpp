@@ -6,11 +6,11 @@
 /// OPENBLAS_NUM_THREADS=1 and OMP_WAIT_POLICY=PASSIVE for both programs.
 /// Omit the suite's --threads 8 because it would also give BLAS eight threads.
 /// 128 H, PBE 160 Ry, 1x1x2, EPS_SCF 1e-8, 64 occupied bands.
-/// atv_perf run --case gpw.berry-cpu --repeats 1 --warmup 0 took 5.893 s.
-/// CP2K 2026.2 cp2k.psmp -i pin.inp took 16.159 s (complex Wannier90 links).
+/// atv_perf run --case gpw.berry-cpu --repeats 1 --warmup 0 took 4.800 s.
+/// CP2K 2026.2 cp2k.psmp -i pin.inp took 14.903 s (complex Wannier90 links).
 /// Polar water from test_gpw_berry.py, 5x4x4 (240 atoms), PBE 240 Ry, 1x1x2,
-/// EPS_SCF 1e-9. BerryPolarization.compute(method, frame) took 28.638 s.
-/// CP2K 2026.2 cp2k.psmp -i pin.inp took 59.478 s (MOMENTS PERIODIC, doubled z).
+/// EPS_SCF 1e-9. BerryPolarization.compute(method, frame) took 22.911 s.
+/// CP2K 2026.2 cp2k.psmp -i pin.inp took 58.000 s (MOMENTS PERIODIC, doubled z).
 
 #include <cmath>
 
