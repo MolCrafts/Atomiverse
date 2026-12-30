@@ -14,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <numeric>
 #include <string>
@@ -857,14 +858,15 @@ ATV_PERF_CASE(s, {"scf.ueom-ip-ccsd-cpu",
         session.check_invariant("spectrum", valid ? 0. : 1., 0., "1",
                                 "Four ordered roots with normalized residuals below 1e-9 Ha");
         session.metric("first_ip", first_ip, "eV");
-        if (count == 5 || count == 6)
+        constexpr double roots[][4] = {{8.830492624597817, 8.830492624654415, 9.423793153478936, 9.423793153486454},
+                                       {8.635868484025329, 8.635868484181326, 9.100963937055528, 9.100963937087533},
+                                       {8.5058903330176, 8.505890333324064, 8.906549170538186, 8.906549170614335}};
+        const int row = count - 5;
+        if (row >= 0 && row < std::ssize(roots))
         {
-            constexpr double roots[][4] = {
-                {8.830492624597817, 8.830492624654415, 9.423793153478936, 9.423793153486454},
-                {8.635868484025329, 8.635868484181326, 9.100963937055528, 9.100963937087533}};
             for (int k = 0; k < 4; ++k)
             {
-                session.check_oracle("ip_" + std::to_string(k + 1), e.at(k), roots[count - 5][k], 1e-5, 0., "eV",
+                session.check_oracle("ip_" + std::to_string(k + 1), e.at(k), roots[row][k], 1e-5, 0., "eV",
                                      "PySCF 2.15.1, (H2O)" + std::to_string(count) + "+");
             }
         }
