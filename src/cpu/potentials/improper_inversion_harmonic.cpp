@@ -130,9 +130,13 @@ void scatter(const int* tuples, const Legs<T>& r, const Legs<T>& force, T value,
     using Lanes = std::array<double, width>;
     auto store = [](T v, Lanes& out) {
         if constexpr (std::is_same_v<T, Batch>)
+        {
             v.store_unaligned(out.data());
+        }
         else
+        {
             out[0] = v;
+        }
     };
     Lanes energies;
     Legs<Lanes> f;
@@ -141,17 +145,19 @@ void scatter(const int* tuples, const Legs<T>& r, const Legs<T>& force, T value,
     if constexpr (Force || Stress)
     {
         for (int i = 0; i < 3; ++i)
+        {
             for (int d = 0; d < 3; ++d)
             {
                 store(force[i][d], f[i][d]);
                 if constexpr (Stress)
                     store(r[i][d], legs[i][d]);
             }
+        }
     }
     for (int lane = 0; lane < width; ++lane)
     {
         energy += energies[lane];
-        const auto* tuple = tuples + 5 * lane;
+        const auto* tuple = tuples + 5ULL * lane;
         for (int i = 0; i < 3; ++i)
         {
             if constexpr (Force)
@@ -162,8 +168,10 @@ void scatter(const int* tuples, const Legs<T>& r, const Legs<T>& force, T value,
                 rows.fz[atom] += f[i][2][lane];
             }
             if constexpr (Stress)
+            {
                 virial.add_pair(legs[i][0][lane], legs[i][1][lane], legs[i][2][lane], f[i][0][lane], f[i][1][lane],
                                 f[i][2][lane]);
+            }
         }
         if constexpr (Force)
         {
@@ -214,22 +222,23 @@ void ImproperInversionHarmonic::compute(const LaunchContext& ctx)
     md::ForcePass pass(ctx);
     auto evaluate = [&]<bool Force, bool Stress> {
         constexpr bool gradient = Force || Stress;
-        pass.for_each_chunk(static_cast<int>(cache_.flat.size() / 5), [&](int chunk, int begin, int end,
-                                                                          md::ForceRows rows) {
-            double energy = 0;
-            md::Voigt6 virial;
-            int t = begin;
-            if (frame.box.is_orthorhombic())
-            {
+        pass.for_each_chunk(
+            static_cast<int>(cache_.flat.size() / 5), [&](int chunk, int begin, int end, md::ForceRows rows) {
+                double energy = 0;
+                md::Voigt6 virial;
+                int t = begin;
+                const int batch_end = frame.box.is_orthorhombic() ? end : begin;
                 constexpr int width = Batch::size;
                 using Index = xsimd::batch<std::int64_t>;
-                for (; end - t >= width; t += width)
+                for (; batch_end - t >= width; t += width)
                 {
                     const auto* tuples = cache_.flat.data() + 5ULL * t;
                     int index[5][width];
                     for (int lane = 0; lane < width; ++lane)
+                    {
                         for (int col = 0; col < 5; ++col)
                             index[col][lane] = tuples[5 * lane + col];
+                    }
                     const auto centre = Index::load_unaligned(index[0]);
                     const auto type = Index::load_unaligned(index[4]);
                     Legs<Batch> r;
@@ -252,31 +261,30 @@ void ImproperInversionHarmonic::compute(const LaunchContext& ctx)
                     }
                     scatter<Force, Stress>(tuples, r, force, value, rows, energy, virial);
                 }
-            }
-            for (; t < end; ++t)
-            {
-                const auto* tuple = cache_.flat.data() + 5ULL * t;
-                const int centre = tuple[0];
-                const int type = tuple[4];
-                Legs<double> r;
-                Legs<double> force;
-                for (int i = 0; i < 3; ++i)
+                for (; t < end; ++t)
                 {
-                    const int atom = tuple[i + 1];
-                    r[i] = {static_cast<double>(x[atom]) - x[centre], static_cast<double>(y[atom]) - y[centre],
-                            static_cast<double>(z[atom]) - z[centre]};
-                    frame.box.min_image(r[i][0], r[i][1], r[i][2]);
+                    const auto* tuple = cache_.flat.data() + 5ULL * t;
+                    const int centre = tuple[0];
+                    const int type = tuple[4];
+                    Legs<double> r;
+                    Legs<double> force;
+                    for (int i = 0; i < 3; ++i)
+                    {
+                        const int atom = tuple[i + 1];
+                        r[i] = {static_cast<double>(x[atom]) - x[centre], static_cast<double>(y[atom]) - y[centre],
+                                static_cast<double>(z[atom]) - z[centre]};
+                        frame.box.min_image(r[i][0], r[i][1], r[i][2]);
+                    }
+                    double value = 0;
+                    if (!inversion<gradient>(r, k_[type] / 3., omega0_[type], value, force))
+                    {
+                        pass.store(chunk, energy, virial, 1);
+                        return;
+                    }
+                    scatter<Force, Stress>(tuple, r, force, value, rows, energy, virial);
                 }
-                double value;
-                if (!inversion<gradient>(r, k_[type] / 3., omega0_[type], value, force))
-                {
-                    pass.store(chunk, energy, virial, 1);
-                    return;
-                }
-                scatter<Force, Stress>(tuple, r, force, value, rows, energy, virial);
-            }
-            pass.store(chunk, energy, virial);
-        });
+                pass.store(chunk, energy, virial);
+            });
     };
     if (ctx.forces_requested && ctx.stress_requested)
     {
