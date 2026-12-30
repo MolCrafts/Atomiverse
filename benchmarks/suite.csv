@@ -283,3 +283,4 @@ md.rmsd-metadynamics,sampling/well-tempered-metad-1d,Closed form,--variant short
 scf.rks-ts,dft/molecular-pbe-rks-tkatchenko-scheffler-energy,PySCF,--size 28 --threads 1
 scf.cpcm-rks,multiscale/c-pcm-cosmo-ief-pcm,PySCF,--threads 1
 scf.cpcm-uks,multiscale/c-pcm-cosmo-ief-pcm,PySCF,--threads 1
+sampling.flat-bottom-bias,sampling/flat-bottom-and-one-sided-cv-restraints,OpenMM,--size 36 --steps 100 --threads 1

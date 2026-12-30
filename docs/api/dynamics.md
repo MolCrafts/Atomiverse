@@ -332,6 +332,31 @@ with `md.set_evaluator(bias)`. In C++ borrow it with
 See the [tagged pair example](../tutorial/sampling.md#estimate-the-radial-mean-force)
 for the sign convention, units and sampling window.
 
+## Harmonic restraints
+
+Use `atv.bias.HarmonicBias(cv, k, center)` for a point or
+`atv.bias.HarmonicBias(cv, k, *, lower=None, upper=None)` for a flat
+bottom. Supply at least one finite bound. Two bounds must satisfy
+`lower < upper`. The center must also be finite. Use a finite positive
+`k` in run energy per squared CV unit. Distance uses run length, angle
+and signed dihedral use radians, and fitted RMSD uses Å. The read-only
+properties `k`, `lower` and `upper` describe the restraint. Both bounds
+equal the center for a point, reduced modulo 2π in periodic mode. Only
+a dihedral point accepts `periodic=True`. Interval and single-wall bounds
+always compare directly with the signed torsion. In C++, pass `std::nullopt`
+for an absent bound and a `bool` for the periodic flag. A numeric fourth
+argument specifies an upper bound.
+
+Attach a window with `set_evaluator`. For a nonempty sequence of distance,
+angle or dihedral windows, `atv.bias.HarmonicWindows(windows)` retains
+and evaluates all entries in order. Each entry contributes once, including
+repeated entries. The read-only `group.windows` tuple and the C++ const
+accessor `group.windows()` expose the original objects in that order.
+The group calls built-in kernels directly, so it rejects C++ subclasses
+of `HarmonicBias` and of the supported CVs. Register custom windows separately.
+Use the [sampling example](../tutorial/sampling.md#restrain-a-coordinate-with-a-harmonic-window)
+to read individual energies and the combined Frame result.
+
 ## Fixed-width OPES
 
 Attach `atv.bias.OPES1D(cv, sigma, temperature, barrier, bias_factor=10, pace=10)`
