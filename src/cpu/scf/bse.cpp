@@ -14,8 +14,8 @@
 #include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/scf/internal/bse.h"
 #include "atomiverse/cpu/scf/internal/excited_states_result.h"
+#include "atomiverse/cpu/scf/internal/fitted_mo.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
-#include "atomiverse/cpu/scf/internal/unrestricted_gw.h"
 #include "atomiverse/cpu/scf/rhf.h"
 
 namespace ATV::cpu::scf

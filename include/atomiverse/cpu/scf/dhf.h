@@ -33,7 +33,7 @@ namespace ATV::cpu::scf
 /// The Coulomb interaction contains the (LL|LL) and (SS|LL) blocks. `calc_energy`
 /// writes `kEnergy` and `kEnergyElectronic` [eV]. `energy()` is Hartree. Shells
 /// with l > 1 throw `dhf_ao_lgt1`. The (SS|SS) block shifts H2 by about 1e-11
-/// Ha and is not assembled. No Gaunt or Breit term. No device path. The method
+/// Ha and is not assembled. The optional Gaunt interaction omits retardation. The method
 /// does not assign convergence.
 class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
 {
@@ -62,6 +62,15 @@ class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
     [[nodiscard]] const std::map<int, double>& nuclear_exponents() const { return nuclear_exponents_; }
     /// @brief Optional occupied–virtual Fock norm threshold [Hartree].
     [[nodiscard]] std::optional<double> residual() const { return residual_; }
+
+    /// @brief Include instantaneous magnetic direct and exchange terms in the next solve.
+    /// @param enabled Use the Gaunt operator −α₁·α₂/r₁₂ (default false).
+    /// @throws std::logic_error During an active SCF cycle.
+    /// The last energy and iteration count stay available until the next solve.
+    void set_gaunt(bool enabled);
+    /// @brief Magnetic interaction for the next solve.
+    /// @return True when Gaunt terms are enabled.
+    [[nodiscard]] bool gaunt() const { return gaunt_; }
 
     /// @brief Evaluate the electronic attraction without an SCF or two-electron integrals.
     /// @param frame Positions in Frame units and atomic numbers.
@@ -157,6 +166,7 @@ class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
     int max_iter_;
     std::map<int, double> nuclear_exponents_;
     std::optional<double> residual_;
+    bool gaunt_ = false;
     std::unique_ptr<Loop> loop_;
     double energy_ha_ = 0.0;
     int iterations_ = 0;

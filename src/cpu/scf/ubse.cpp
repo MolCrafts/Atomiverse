@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/scf/internal/bse.h"
+#include "atomiverse/cpu/scf/internal/fitted_mo.h"
 #include "atomiverse/cpu/scf/internal/ubse.h"
 #include "atomiverse/cpu/scf/internal/unrestricted_gw.h"
 #include "atomiverse/cpu/scf/uhf.h"

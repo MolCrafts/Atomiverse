@@ -160,6 +160,46 @@ quadratic storage per thread and cubic diagonalization cost. The orbital
 integral transform still uses the full reference. Selecting every pair
 uses the ordinary `solve` path.
 
+For a water doublet cation, reuse the geometry above with five alpha
+and four beta electrons. The oxygen 1s hole has two alpha and three beta
+virtual partners. The beta space includes the empty partner of the
+singly occupied alpha orbital.
+
+```python
+import atomiverse as atv
+
+ion = atv.scf.UKS("STO-3G", 5, 4, "LSDA", charge=1, max_iter=200)
+ion.set_init_guess("minao")
+ion.set_convergence(1e-11, 1e-9)
+ion.set_grid(99, 770)
+ion.calc_energy(frame)
+if not ion.converged():
+    raise RuntimeError("The water cation did not converge")
+td = atv.scf.TDDFT(ion)
+core = td.cvs(n_states=5, n_core=1)
+band = td.rew(n_states=5, min_ev=200, max_ev=800)
+np.testing.assert_allclose(core.energy_ev, band.energy_ev, rtol=0, atol=1e-8)
+print(core.energy_ev, core.oscillator_strength)
+```
+
+For `TDDFT<UKS>`, select the pairs independently in each spin and keep
+the complete ground-state densities in the LSDA kernel. Let \(P\) contain
+the selected columns of the identity, ordered by spin, occupied orbital
+and virtual orbital. The gap matrix \(D'=P^T D P\) is diagonal.
+With \(K'=P^T(J+F_{\rm xc})P\), the projected equations are
+
+\[
+ A'=D'+K',\qquad B'=K',\qquad
+ \sqrt{D'}(D'+2K')\sqrt{D'}z=\omega^2z .
+\]
+
+The mixed block \(P_\alpha^T K_{\alpha\beta}P_\beta\) couples the two
+spins. Both contribute to the same transition dipole with amplitudes
+\(X+Y=\sqrt{D'/\omega}\,z\). Diagonal gap scaling commutes with selection,
+so forming only the retained transition columns gives the projected
+spectrum. Filtering full-space roots would keep couplings to excluded pairs.
+The dense diagonalization costs \(O(m^3)\) for \(m\) retained pairs.
+
 ### Isolated UKS forces
 
 For an isolated root \(I\), [`calc_forces(frame, state=I)`](../../user-guide/python.md#total-forces-on-an-excited-radical)

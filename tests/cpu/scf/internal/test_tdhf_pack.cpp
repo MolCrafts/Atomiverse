@@ -731,14 +731,37 @@ TEST(TDHFPack, PackSplitsUnrestrictedRowsWithoutRescaling)
     roots.X = {{1., 2., 3., 4., 5.}, {6., 7., 8., 9., 10.}};
     roots.Y = {{10., 9., 8., 7., 6.}, {5., 4., 3., 2., 1.}};
     cpu::scf::ExcitedStatesResult result;
-    roots.pack(result, {2, 1}, {1, 3});
+    using cpu::scf::internal::Transition;
+    const Transition alpha[] = {{0, 0, 1.}, {0, 1, 1.}};
+    const Transition beta[] = {{0, 0, 1.}, {1, 0, 1.}, {2, 0, 1.}};
+    roots.pack(result, {2, 1}, {1, 3}, {alpha, beta});
     ASSERT_TRUE(result.amplitudes.has_value());
     const auto& [x, y] = *result.amplitudes;
     EXPECT_EQ(x[0](1, 1, 0), 7.);
     EXPECT_EQ(x[1](0, 0, 2), 5.);
     EXPECT_EQ(y[0](0, 1, 0), 9.);
     EXPECT_EQ(y[1](1, 0, 0), 3.);
-    roots.pack(result, {1, 0}, {5, 6});
+    const Transition all[] = {{0, 0, 1.}, {1, 0, 1.}, {2, 0, 1.}, {3, 0, 1.}, {4, 0, 1.}};
+    roots.pack(result, {1, 0}, {5, 6}, {all, {}});
     ASSERT_TRUE(result.amplitudes.has_value());
     EXPECT_EQ(result.amplitudes->x[1].shape(), (std::array<std::size_t, 3>{2, 0, 6}));
+}
+
+TEST(TDHFPack, PackRestoresSelectedBetaIndicesWithEmptyAlpha)
+{
+    TDHFPack::Roots roots;
+    roots.omega = {1., 2.};
+    roots.X = {{1., 2.}, {3., 4.}};
+    roots.Y = {{5., 6.}, {7., 8.}};
+    const cpu::scf::internal::Transition beta[] = {{2, 0, 1.}, {0, 1, 2.}};
+    cpu::scf::ExcitedStatesResult result;
+    roots.pack(result, {3, 2}, {2, 3}, {std::span<const cpu::scf::internal::Transition>{}, beta});
+    ASSERT_TRUE(result.amplitudes.has_value());
+    const auto& [x, y] = *result.amplitudes;
+    EXPECT_EQ(xt::sum(xt::abs(x[0]))(), 0.);
+    EXPECT_EQ(xt::sum(xt::abs(y[0]))(), 0.);
+    EXPECT_EQ(x[1](1, 0, 2), 3.);
+    EXPECT_EQ(y[1](0, 1, 0), 6.);
+    EXPECT_EQ(x[1](0, 0, 0), 0.);
+    EXPECT_EQ(y[1](1, 1, 2), 0.);
 }

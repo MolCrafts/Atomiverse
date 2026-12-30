@@ -12,6 +12,7 @@
 #ifdef ATV_HAS_HF
 #include "../cpu/xc/oracle/cam_extremes.h"
 #include "../cpu/xc/oracle/libxc_parity_helpers.h"
+#include <xsimd/xsimd.hpp>
 #endif
 #include "atomiverse/electronic/vwn5_endpoint.h"
 
@@ -183,6 +184,37 @@ TEST(Vwn5Endpoint, SignedLsdaPointContinuesBoundaryLinearlyInEitherChannel)
 }
 
 #ifdef ATV_HAS_HF
+TEST(VwnSpinBlend, CorrelationMatchesInteriorPins)
+{
+    // PySCF 2.15.1 / LibXC 7.2.2 LDA_C_VWN, both spin channels populated.
+    using Batch = xsimd::batch<double>;
+    constexpr std::array indices{0, 1, 2, 3, 4, 5, 6, 10};
+    for (std::size_t i = 0; i < indices.size(); i += Batch::size)
+    {
+        std::array<double, Batch::size> a;
+        std::array<double, Batch::size> b;
+        for (std::size_t j = 0; j < Batch::size; ++j)
+        {
+            const auto& p = cam_extremes::points[indices[(i + j) % indices.size()]];
+            a[j] = p.input[0];
+            b[j] = p.input[1];
+        }
+        Batch va;
+        Batch vb;
+        const auto ec = VwnSpinBlend<Batch>::correlation<true>(Batch::load_unaligned(a.data()),
+                                                               Batch::load_unaligned(b.data()), va, vb);
+        for (std::size_t j = 0; j < Batch::size; ++j)
+        {
+            const auto& p = cam_extremes::points[indices[(i + j) % indices.size()]];
+            ATV::cpu::xc::XCOutput v{};
+            v.energy_density = (a[j] + b[j]) * ec.get(j);
+            v.vrho_alpha = va.get(j);
+            v.vrho_beta = vb.get(j);
+            atv_test::xc::compare_pin(v, p.vwn, "vwn", a[j] + b[j]);
+        }
+    }
+}
+
 TEST(VwnSpin, CorrelationMatchesPolarizedPins)
 {
     for (const auto& p : cam_extremes::points)

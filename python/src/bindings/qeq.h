@@ -13,14 +13,21 @@ namespace ATV::python
 template <class QEq>
 void bind_qeq(nb::module_& m, const char* class_name)
 {
-    nb::class_<QEq>(m, class_name,
-                    "Fixed-geometry point charges with an inclusive cutoff "
-                    "[length] and constrained qtot [charge].")
-        .def(nb::init<double, double>(), nb::arg("cutoff"), nb::arg("qtot") = 0.)
-        .def("set_type", &QEq::set_type, nb::arg("type"), nb::arg("chi"), nb::arg("eta"),
-             "Register type_id, electronegativity [energy/charge] and positive "
-             "hardness [energy/charge²].")
-        .def("set_total_charge", &QEq::set_total_charge, nb::arg("qtot"), "Set the constrained total charge [charge].")
+    nb::class_<QEq> cls(m, class_name, "Charge equilibration within a cutoff [length] at fixed qtot [charge].");
+    cls.def(nb::init<double, double>(), nb::arg("cutoff"), nb::arg("qtot") = 0.);
+    if constexpr (requires(QEq& model) { model.set_type(1, 0., 1., 1.); })
+    {
+        cls.def("set_type", &QEq::set_type, nb::arg("type"), nb::arg("chi"), nb::arg("eta"),
+                nb::arg("gamma") = nb::none(),
+                "Register chi [energy/charge], full hardness [energy/charge²] and optional gamma [1/length]. "
+                "Positive gamma on every type selects neutral shielded charges.");
+    }
+    else
+    {
+        cls.def("set_type", &QEq::set_type, nb::arg("type"), nb::arg("chi"), nb::arg("eta"),
+                "Register electronegativity [energy/charge] and hardness [energy/charge²].");
+    }
+    cls.def("set_total_charge", &QEq::set_total_charge, nb::arg("qtot"), "Set the constrained total charge [charge].")
         .def_prop_ro("cutoff", &QEq::cutoff, "Inclusive cutoff [length].")
         .def_prop_ro("qtot", &QEq::qtot, "Constrained total charge [charge].")
         .def(
