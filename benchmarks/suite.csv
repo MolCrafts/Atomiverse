@@ -61,6 +61,7 @@ md.gb-obc2,multiscale/obc-ii-generalized-born-with-ace,OpenMM,--size 37
 md.lj-pme,force-fields/lj-pme,LAMMPS,
 md.nanotube-stretch,force-fields/carbon-nanotube-axial-stretch-from-chirality,LAMMPS,--size 36 --steps 100 --threads 1
 md.pair-colloid,force-fields/integrated-colloid-interactions,LAMMPS,--threads 1
+md.pressure-series,observables/pressureseries-sllod-p,LAMMPS,--size 36 --steps 100 --threads 1
 md.sw,force-fields/stillinger-weber,LAMMPS,
 md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale,LAMMPS,--size 36 --steps 100 --threads 1
 md.virtual-sites,molecular-dynamics/virtual-sites,LAMMPS,--size 37
@@ -86,6 +87,7 @@ sampling.cbmc,sampling/cbmc-fixed-endpoint-cbmc,OpenMM,
 sampling.fep,sampling/fep-same-soft-core-path,OpenMM,
 sampling.generalized-reptation,sampling/generalized-reptation,OpenMM,
 sampling.identity-exchange,sampling/atom-identity-exchange,OpenMM,
+sampling.rigid-molecule,sampling/rigid-molecule-translations-and-rotations,Closed form,--size 23 --threads 1
 sampling.umbrella,sampling/umbrella-distance-angle,OpenMM,
 sampling.umbrella-rmsd,sampling/umbrella-aligned-rmsd,OpenMM,
 sampling.widom,sampling/widom-insertion,OpenMM,
@@ -106,6 +108,7 @@ scf.eom-ip-ea-ccsd,excited-states/eom-ip-ea-ccsd,PySCF,
 scf.esp-charges,multiscale/merz-kollman-chelpg,PySCF,
 scf.fci,post-hf/fci-determinant-driven,PySCF,
 scf.g0w0,excited-states/g0w0-spectral,PySCF,
+scf.g0w0-cd,excited-states/g0w0-contour-deformation,PySCF,--size 6 --threads 1
 scf.hf-damping,hartree-fock/linear-damping,PySCF,
 scf.hf-ecp,hartree-fock/effective-core-potentials,PySCF,
 scf.hf-level-shift,hartree-fock/level-shift,PySCF,
@@ -150,6 +153,7 @@ scf.uks-tda,excited-states/tda-tddft-uks,PySCF,
 scf.ump2,post-hf/ump2,PySCF,--variant warm --size 13
 semiempirical.dftb-d3-atm,semiempirical/dftb-d3-three-body-atm,DFTB+,
 semiempirical.dftb2,semiempirical/dftb2-scc,DFTB+,
+semiempirical.dftb2-3ob-charge,semiempirical/dftb2-scc,DFTB+,--size 460 --threads 1
 semiempirical.dftb2-kpoints,semiempirical/multi-k-periodic-dftb2,DFTB+,
 semiempirical.gfn0-forces,semiempirical/gfn0,xtb,--size 256
 semiempirical.gfn1,semiempirical/gfn1,xtb,--size 88
@@ -181,7 +185,6 @@ md.rigid-nvt,molecular-dynamics/general-rigid-bodies,LAMMPS,--size 40 --steps 10
 scf.wb97x,dft/molecular-ωb97x,PySCF,--size 14 --threads 4
 md.wall-harmonic,force-fields/fixed-harmonic-wall-wall-harmonic,LAMMPS,
 component.bond.reaxff,force-fields/reaxff-corrected-bond-orders-and-bond-energy,LAMMPS,--threads 1
-semiempirical.dftb2-3ob-charge,semiempirical/dftb2-scc,DFTB+,--size 460 --threads 1
 semiempirical.dftb2-3ob-lattice,semiempirical/γ-point-periodic-dftb2,DFTB+,--size 5 --threads 1
 md.adaptive-timestep,molecular-dynamics/adaptive-timestep,LAMMPS,--threads 1
 md.pair-born-gauss,force-fields/born-mayer-with-gaussian-attraction,LAMMPS,--threads 1
@@ -217,9 +220,6 @@ md.deform-wiggle,molecular-dynamics/sinusoidal-cell-deformation-wiggle-flip-free
 sampling.gibbs,sampling/gibbs,Closed form (Panagiotopoulos 1987),--threads 1 --warmup 1 --repeats 5
 sampling.interphase-rotation,sampling/intra-chain-inter-chain-concerted-rotation-for-semicrystalline-interphases,Closed-form constrained measure,--threads 1 --steps 200 --warmup 1 --repeats 5
 path.neb-evaluators,optimization/ci-neb,Closed form,--size 23 --threads 1 --warmup 1 --repeats 5
-md.pressure-series,observables/pressureseries-sllod-p,LAMMPS,--size 36 --steps 100 --threads 1
-sampling.rigid-molecule,sampling/rigid-molecule-translations-and-rotations,Closed form,--size 23 --threads 1
-scf.g0w0-cd,excited-states/g0w0-contour-deformation,PySCF,--size 6 --threads 1
 component.pair.gauss,force-fields/short-range-gaussian-wells,LAMMPS,--size 36 --steps 100 --threads 1
 vibration.phonon-supplied,dft/fd-phonons-ω-q,Closed form,--threads 1 --repeats 5
 md.bond-harmonic-restrain,force-fields/restrained-harmonic-bonds,LAMMPS,--size 36 --threads 1
