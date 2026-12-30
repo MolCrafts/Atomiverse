@@ -19,6 +19,8 @@
 ::: ATV::cpu::ChargeChargeAutocorr
 ::: ATV::cpu::ChargeSites
 ::: ATV::cpu::DihedralQuadratic
+::: ATV::cpu::DihedralQuadratic::K
+::: ATV::cpu::DihedralQuadratic::phi0
 ::: ATV::cpu::DihedralTable
 ::: ATV::cpu::DipolarShape
 ::: ATV::cpu::ElastanceObserver
