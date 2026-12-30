@@ -87,6 +87,26 @@ Frame hydrated_oh(int count)
 }
 
 Frame oxygen(int count) { return diatomic(8, 1.207, count); } ///< triplet
+// Hydrogen-bonded chain with one O-H directed at the next oxygen (2.8 Å).
+// The triplet starts with an O2 molecule, which stays in place.
+template <Frame (*molecule)(int)>
+Frame bonded_waters(int count)
+{
+    auto frame = molecule(count);
+    const int first_water = frame.nlocal() - 3 * count;
+    for (int i = first_water; i < frame.nlocal(); i += 3)
+    {
+        const double x = 2.8 * ((i - first_water) / 3);
+        frame.span(kAtom_x)[i] = x;
+        frame.span(kAtom_x)[i + 1] = x + 0.9572;
+        frame.span(kAtom_x)[i + 2] = x - 0.2399872;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_y)[i + 1] = 0;
+        frame.span(kAtom_y)[i + 2] = 0.927297;
+        frame.span(kAtom_z)[i] = frame.span(kAtom_z)[i + 1] = frame.span(kAtom_z)[i + 2] = 0;
+    }
+    return frame;
+}
+
 Frame stretched_oxygen(int count)
 {
     if (count > 32)
@@ -306,9 +326,6 @@ ATV_CALL("uhf-polarizability", hydrated_oh, 1, {
 // Density functionals
 ATV_CALL("rks", waters, 16, { return energy(rks(XCType::PBE), frame); });
 ATV_CALL("rks-pbesol", waters, 16, { return energy(rks(XCType::PBEsol), frame); });
-// atv_perf run --case scf.rks-pbe0-cpu --variant exchange --size 48 --threads 1 --warmup 0 --repeats 1
-// 48 waters (144 atoms), STO-3G, Fine, MINAO. Best of five alternating calls after warm-up on AMD EPYC 9655:
-// 20.7442 s versus PySCF 2.15.1 RKS.kernel() 57.0804 s for 0.40 HF + 0.75 PBE-X + PBE-C.
 ATV_PERF_CASE(s, {"scf.rks-pbe0-cpu", Backend::cpu, Scope::warm_e2e, "waters", {"default", "exchange"}, 0.03, 1e-4})
 {
     if (s.variant() == "default")
@@ -316,20 +333,20 @@ ATV_PERF_CASE(s, {"scf.rks-pbe0-cpu", Backend::cpu, Scope::warm_e2e, "waters", {
         measure(s, waters, 16, [](Frame& frame) { return energy(rks(XCType::PBE0), frame); });
         return;
     }
-    measure(s, waters, 16, [](Frame& frame) {
-        auto ks = rks(XCType::PBE0);
+    measure(s, bonded_waters<waters>, 15, [](Frame& frame) {
+        RKS ks(BasisSet::Def2SVP, XCType::PBE0);
         ks.set_exact_exchange(0.40);
+        ks.set_max_iter(200);
         ks.set_convergence(1e-11, 1e-8);
         return energy(std::move(ks), frame);
     });
 }
-// atv_perf run --case scf.uks-pbe0-cpu --size 26 --threads 1 --warmup 0 --repeats 1
-// Triplet O2 and 26 waters (80 atoms), STO-3G, Fine, MINAO. Best of five alternating calls after warm-up
-// on AMD EPYC 9655: 11.7437 s versus PySCF 2.15.1 UKS.kernel() 46.0701 s for 0.40 HF + 0.75 PBE-X + PBE-C.
-ATV_CALL("uks-pbe0", oxygen, 16, {
-    auto ks = uks(frame, XCType::PBE0);
+ATV_CALL("uks-pbe0", bonded_waters<oxygen>, 8, {
+    const auto [up, down] = triplet(frame);
+    UKS ks(BasisSet::Def2SVP, up, down, XCType::PBE0);
     ks.set_init_guess(InitGuess::MINAO);
     ks.set_exact_exchange(0.40);
+    ks.set_max_iter(200);
     ks.set_convergence(1e-11, 1e-8);
     return energy(std::move(ks), frame);
 });

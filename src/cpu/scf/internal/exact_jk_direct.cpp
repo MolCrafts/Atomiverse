@@ -567,15 +567,16 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
     pack(pk, tiled_pk_, true);
     if (profile)
         profile->reorder_s = elapsed_ms(start) * .001;
-    const auto bound = [&](const auto& bra, const auto& ket, const auto& dj, const auto& dk, int n) {
+    const auto exchange_bound = [&](const auto& bra, const auto& ket, const auto& dk, int n) {
         const int a = bra.a;
         const int b = bra.b;
         const int c = ket.a;
         const int d = ket.b;
-        double value = mj ? std::max(dj[a * n + b], dj[c * n + d]) : 0.;
-        if (mk)
-            value = std::max({value, dk[a * n + c], dk[a * n + d], dk[b * n + c], dk[b * n + d]});
-        return value;
+        return mk ? std::max({dk[a * n + c], dk[a * n + d], dk[b * n + c], dk[b * n + d]}) : 0.;
+    };
+    const auto block_bound = [&](const auto& bra, const auto& ket) {
+        const double j = mj ? std::max(block_dj_[bra.a * nb + bra.b], block_dj_[ket.a * nb + ket.b]) : 0.;
+        return std::max(j, exchange_bound(bra, ket, block_dk_, nb));
     };
     start = LogClock::now();
     direct_tasks_.clear();
@@ -588,7 +589,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
                 ++profile->block_candidates;
             const auto& bra = pair_buckets_[a];
             const auto& ket = pair_buckets_[b];
-            if (!(bra.schwarz * ket.schwarz * bound(bra, ket, block_dj_, block_dk_, nb) < cutoff))
+            if (!(bra.schwarz * ket.schwarz * block_bound(bra, ket) < cutoff))
                 direct_tasks_.push_back({a, b});
         }
     }
@@ -670,7 +671,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
             }
             if (stats)
                 stats->tile_worker_s += elapsed_ms(tile_start) * .001;
-            const double block_density = bound(bra_bucket, ket_bucket, block_dj_, block_dk_, nb);
+            const double block_density = block_bound(bra_bucket, ket_bucket);
             for (std::size_t left = 0; left < bra_bucket.pairs.size(); ++left)
             {
                 const auto& bra = pairs_.pairs[bra_bucket.pairs[left]];
@@ -686,7 +687,13 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
                     {
                         int a, b;
                     } b{bra.si, bra.sj}, k{ket.si, ket.sj};
-                    if (bra.schwarz * ket.schwarz * bound(b, k, shell_dj_, shell_dk_, ns) < cutoff)
+                    // Distant shell pairs can contribute to J through a local density even
+                    // when every cross-pair density screens K. Apply the same Schwarz
+                    // cutoff to both operators before gathering the exchange tiles.
+                    const double schwarz = bra.schwarz * ket.schwarz;
+                    const bool skip_k = schwarz * exchange_bound(b, k, shell_dk_, ns) < cutoff;
+                    const double j_bound = mj ? std::max(shell_dj_[b.a * ns + b.b], shell_dj_[k.a * ns + k.b]) : 0.;
+                    if (skip_k && schwarz * j_bound < cutoff)
                         continue;
                     if (stats)
                         ++stats->accepted;
@@ -742,25 +749,26 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
                         }
                     };
                     locate(j, j_base, p_j, tiled_pj_, mj, j_orientations);
+                    const int nk = skip_k ? 0 : mk;
                     if (symmetric)
                     {
-                        locate(k_out, k_base, p_k, tiled_pk_, mk, forward);
+                        locate(k_out, k_base, p_k, tiled_pk_, nk, forward);
                     }
                     else
                     {
-                        locate(k_out, k_base, p_k, tiled_pk_, mk, k_orientations);
+                        locate(k_out, k_base, p_k, tiled_pk_, nk, k_orientations);
                     }
 #define DIGEST(MJ, MK, ...)                                                                                            \
-    digest_shell<MJ, MK __VA_OPT__(, ) __VA_ARGS__>(integral, dim, sh, j, k_out, p_j, p_k, mj, mk, w.coulomb.data())
-                    if (mj == 1 && mk == 2)
+    digest_shell<MJ, MK __VA_OPT__(, ) __VA_ARGS__>(integral, dim, sh, j, k_out, p_j, p_k, mj, nk, w.coulomb.data())
+                    if (mj == 1 && nk == 2)
                     {
                         DIGEST(1, 2);
                     }
-                    else if (mj == 0 && mk == 2)
+                    else if (mj == 0 && nk == 2)
                     {
                         DIGEST(0, 2);
                     }
-                    else if (mj == 1 && mk == 1)
+                    else if (mj == 1 && nk == 1)
                     {
                         if (symmetric)
                         {
@@ -771,11 +779,11 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
                             DIGEST(1, 1);
                         }
                     }
-                    else if (mj == 1 && mk == 0)
+                    else if (mj == 1 && nk == 0)
                     {
                         DIGEST(1, 0);
                     }
-                    else if (mj == 0 && mk == 1)
+                    else if (mj == 0 && nk == 1)
                     {
                         if (symmetric)
                         {
