@@ -670,11 +670,11 @@ ATV_CALL("gks", hydrogen_triangle, 8, {
     set_triangle_density(method, frame, 0.);
     return method.calc_energy(frame).energy_ha;
 });
-// H3 (azimuth offset 0.23 rad) in water, STO-3G, multi-collinear PBE, Fine/level 3,
+// H3 (azimuth offset 15 degrees) in water, STO-3G, multi-collinear PBE, Fine/level 3,
 // 770 spin directions, no density pruning, energy 1e-11 Ha, gradient 1e-8 Ha.
-ATV_CALL("gks-multicollinear-pbe", hydrogen_triangle, 2, {
+ATV_CALL("gks-multicollinear-pbe", hydrogen_triangle, 1, {
     GKS method(BasisSet::STO3G, 0, 1e-11, 200, XCType::PBE, 770);
-    set_triangle_density(method, frame, 0.23);
+    set_triangle_density(method, frame, std::numbers::pi / 12);
     return method.calc_energy(frame).energy_ha;
 });
 // atv_perf run --case scf.rks-cpu --variant def2-msvp --size 32 --threads 8

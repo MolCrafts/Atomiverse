@@ -23,7 +23,7 @@ inline void bind_gks(nb::module_& m)
            "__init__",
            [](GKS* self, const std::string& basis, int charge, double tol, int max_iter, const std::string& xc,
               std::optional<int> spin_samples) {
-               ATV::cpu::xc::XCType functional;
+               ATV::cpu::xc::XCType functional{};
                try
                {
                    functional = xc_from_name(xc);
