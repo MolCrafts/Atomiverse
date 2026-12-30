@@ -44,11 +44,19 @@ void bind_tkatchenko_scheffler(nb::module_& m)
             },
             nb::rv_policy::move, "TS forces at fixed volume ratios [Ha/Bohr].");
     ts.def(nb::init<RHFHandle&, double, double>(), nb::arg("rhf"), nb::arg("sr"), nb::arg("damping"),
-           nb::keep_alive<1, 2>(), "Retain the RHF reference for subsequent force calculations.")
+           nb::keep_alive<1, 2>(), "Retain the RHF reference for subsequent volume and force calculations.")
         .def_prop_ro(
             "sr", [](const Handle& self) { return self.solver.sr(); }, "Dimensionless radius scale.")
         .def_prop_ro(
             "damping", [](const Handle& self) { return self.solver.damping(); }, "Dimensionless Fermi steepness.")
+        .def(
+            "calc_volumes",
+            [](Handle& self, const nb::object& frame) {
+                return to_vector_array(self.invoke(frame, [&](auto& work) { return self.solver.calc_volumes(work); }));
+            },
+            nb::arg("frame"), nb::rv_policy::move,
+            "Solve vacuum STO-3G RHF for unboxed H/C/O and return dimensionless Hirshfeld volume ratios "
+            "in Frame order. Writes the bare RHF energy in Frame units and leaves the TS force snapshot unchanged.")
         .def(
             "calc_forces",
             [](Handle& self, const nb::object& frame) {

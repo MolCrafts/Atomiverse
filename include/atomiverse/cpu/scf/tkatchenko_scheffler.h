@@ -18,6 +18,10 @@ class TkatchenkoScheffler
     /// @brief Steepness of the Fermi damping function.
     /// @return Dimensionless steepness.
     [[nodiscard]] double damping() const { return damping_; }
+    /// @brief Solve RHF and integrate Hirshfeld volumes without computing forces or a TS correction.
+    /// @param frame Isolated H/C/O molecule in run units. Receives the bare RHF energy in run units.
+    /// @return Dimensionless third-moment ratios in Frame order.
+    std::vector<double> calc_volumes(Frame& frame);
     /// @brief Solve RHF and publish the corrected energy and forces.
     /// @param frame Isolated molecule in run units (default Å).
     /// @return RHF + TS energy [eV] and forces [eV/Å].
@@ -43,6 +47,7 @@ class TkatchenkoScheffler
     [[nodiscard]] const Correction& correction() const { return correction_; }
 
   private:
+    std::vector<std::size_t> species_indices(const Frame& frame) const;
     RHF& hf_;
     double sr_, damping_;
     Correction correction_;

@@ -261,7 +261,7 @@ print([atom.volume for atom in correction.atoms])
 totals to `energy`, `energy_electronic` and the `fx`, `fy`, `fz` columns in
 Frame units. `rhf.energy()` remains the bare RHF energy in Hartree.
 
-`ts.correction` returns a snapshot of the last successful calculation and
+`ts.correction` returns a snapshot of the last successful `calc_forces` call and
 raises `RuntimeError` before the first success. Its `grid_points` counts
 quadrature points before screening. Each entry of `atoms` gives the
 dimensionless Hirshfeld volume ratio, scaled `alpha` (Bohr³), `c6`
@@ -316,8 +316,12 @@ The result is a correction in Hartree. The call leaves the Frame unchanged
 and reports no forces, stress or density response.
 
 This example uses a converged RHF density to obtain H₂ volumes. Only the
-ratios pass to MBD. The TS calculation also writes an RHF + TS total to the
-Frame. To avoid counting dispersion twice, add MBD to the bare RHF energy.
+ratios pass to MBD. For isolated H, C and O molecules, `ts.calc_volumes(frame)`
+solves vacuum RHF/STO-3G and integrates the signed grid once. It returns
+dimensionless ratios in Frame order and writes the bare RHF energy in Frame
+units. TS damping parameters do not enter this integral. The call leaves
+`ts.correction` unchanged and avoids the moving-grid derivatives and coupled
+RHF response needed for forces. Add MBD to the bare RHF energy in Hartree.
 
 ```python
 import atomiverse as atv
@@ -338,9 +342,8 @@ frame["atoms"] = atoms
 rhf = atv.scf.RHF("STO-3G", charge=0, max_iter=150)
 rhf.set_convergence(1e-11, residual=1e-12)
 ts = atv.scf.TkatchenkoScheffler(rhf, sr=0.94, damping=20)
-ts.calc_forces(frame)
+ratios = ts.calc_volumes(frame)
 assert rhf.converged()
-ratios = np.array([atom.volume for atom in ts.correction.atoms], dtype=np.float64)
 frame["atoms"].insert("hirshfeld_ratio", ratios)
 
 mbd = atv.scf.MBD(beta=0.83, damping=6.0)
