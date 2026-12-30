@@ -2,7 +2,7 @@
 /// @brief Dirac–Hartree–Fock for l ≤ 1.
 ///
 /// The j-coefficients are tabulated for l = 0 and l = 1. (SS|SS) is omitted: on
-/// H2 it changes the total by ~1e-11 Ha. No Gaunt or Breit term. This
+/// H2 it changes the total by ~1e-11 Ha. Gaunt is optional. This
 /// translation unit does not decide convergence.
 
 #include "atomiverse/cpu/scf/internal/dhf.h"
@@ -26,7 +26,7 @@ using linalg::c_dagger_mul;
 using linalg::c_mul;
 
 DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::map<int, double>& exponents,
-                   bool check_gradient)
+                   bool check_gradient, bool gaunt)
     : measure_gradient(check_gradient)
 {
     IntegralWorkspace pack{frame, basis, charge, false};
@@ -73,7 +73,7 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::ma
     left.resize(occupied.shape());
     right.resize(occupied.shape());
     density();
-    jk = std::make_unique<DhfJK>(pack.view(), std::move(u));
+    jk = std::make_unique<DhfJK>(pack.view(), std::move(u), gaunt);
 }
 
 void DhfCycle::fock()
