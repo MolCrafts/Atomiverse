@@ -1,5 +1,10 @@
 // atv_perf run --case md.improper-cosine-squared-cpu --size 36 --threads 1 --steps 10
-// 46,656 beads in 1,296 chains, 42,768 impropers, density 0.8, LJ cutoff 2.5, skin 0.3.
+// Add --warmup 1 --repeats 1 --artifacts snapshots. Alternate five warmed samples.
+// 46,656 beads, 1,296 chains, 42,768 impropers, density 0.8, unshifted LJ cutoff 2.5,
+// skin 0.3, unit pair weights. LAMMPS 22 Jul 2025 Update 4, run 0 pre yes post no.
+// Best ten calls on one AMD EPYC 9655 thread, native 0.105018 s vs 0.766268 s,
+// Python Evaluate.run 0.332561 s vs 0.762895 s.
+
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/potentials/improper_cosine_squared.h"
 #include "chain_melt.h"
