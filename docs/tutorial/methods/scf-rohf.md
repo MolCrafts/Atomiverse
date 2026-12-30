@@ -35,7 +35,7 @@ for this example.
 ```python
 import molpy
 import numpy as np
-from atomiverse.scf import ROHF
+import atomiverse as atv
 
 # Triplet O₂ beside four waters, in Å.
 water = np.array([[0, 0, 0.1173], [0, 0.7572, -0.4692], [0, -0.7572, -0.4692]])
@@ -51,7 +51,7 @@ atoms.insert("mass", np.where(z == 8, 15.999, 1.008))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
 
-method = ROHF(basis="def2-SVP", n_alpha=29, n_beta=27, tol=1e-12, max_iter=200)
+method = atv.scf.ROHF(basis="def2-SVP", n_alpha=29, n_beta=27, tol=1e-12, max_iter=200)
 method.set_init_guess("minao")
 method.set_damping(0.0)
 method.set_diis(12, start=1)
@@ -62,8 +62,58 @@ if not method.converged():
 print(method.energy(), forces)  # Hartree and eV/Å
 ```
 
+## Internal orbital stability
+
+A converged SCF can be a saddle point. Test whether a small real rotation
+of the shared spatial orbitals can lower the energy while keeping the
+numbers of closed, open and virtual orbitals fixed.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 8], dtype=np.uint32))
+atoms.insert("mass", np.full(2, 15.999))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 1.2075]))  # Å
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+mf = atv.scf.ROHF("def2-SVP", 9, 7)
+mf.set_init_guess("minao")
+mf.set_convergence(1e-11, residual=1e-8)
+mf.set_damping(0.0)
+mf.set_diis(12, start=1)
+mf.calc_energy(frame)
+result = atv.scf.Stability(mf).run()
+print(result.internal_eigenvalue, result.internal_stable)
+```
+
+For this triplet, expect about −0.02541 Ha and `False`. The flag is false
+only below −1e-5 Ha. Each call reads the latest converged solution and
+leaves the orbitals and Frame unchanged. After changing the Hamiltonian,
+converge `mf.calc_energy(frame)` again before calling `run()`, even if
+you restore the previous settings. The analysis requires exact
+Coulomb and exchange, no continuum solvent and at least one rotation
+between differently occupied orbitals. It imposes no point-group
+constraint and does not test external instabilities.
+
+The eigenvalue is the minimum second derivative along
+\(C\exp(t\kappa)\). Each closed–open, open–virtual or closed–virtual
+pair contributes one independent amplitude to \(\sum_{ai} x_{ai}^2=1\).
+A closed–virtual rotation enters both spin responses with the same
+amplitude. The Hessian uses the two physical spin Focks. The effective
+Fock only selects orbitals during SCF. Davidson iteration targets a
+residual norm of \(10^{-7}\) Ha.
+
 ## References
 
+- R. Seeger & J. A. Pople, *J. Chem. Phys.* **66**, 3045 (1977) — orbital stability.
 - C. C. J. Roothaan, *Rev. Mod. Phys.* **32**, 179 (1960) — ROHF.
 - Guest & Saunders, *Mol. Phys.* **28**, 819 (1974) — coupling convention.
 - J. A. Pople et al., *Int. J. Quantum Chem. Symp.* **13**, 225 (1979) — analytic HF second derivatives.

@@ -8,12 +8,11 @@
 /// matrices).
 ///
 /// `calc_energy(Frame&)` overwrites `kEnergy` [eV]. `energy()` returns Hartree.
-/// Analytic nuclear gradients are not this product — `forces` throws
-/// `complex_ghf_nuclear_forces` (`GHF.nuc_grad_method` /
-/// `x2c.SCF.nuc_grad_method` raise NotImplementedError).
+/// `calc_forces` throws because analytic spinor nuclear gradients are unavailable.
 #pragma once
 
 #include <memory>
+#include <optional>
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/hf.h"
@@ -32,9 +31,11 @@ namespace ATV::cpu::scf
 /// `SpinOrbitalX2CHelper.get_hcore` / `_x2c1e_get_hcore` (scalar
 /// relativity and spin–orbit). `x2c == false` is non-relativistic
 /// complex GHF (`get_hcore` = block-diagonal T+V). Two-electron
-/// integrals stay non-relativistic (`ghf.get_jk` on the dense ERI).
+/// integrals stay non-relativistic and stream directly from AO shells.
 /// `calc_energy` writes `kEnergy` and `kEnergyElectronic` [eV]. `energy()` is
-/// Hartree. l > 3 on the X2C path throws `complex_ghf_ao_lgt3`.
+/// Hartree. X2C-1e requires an all-electron basis with full-rank overlap.
+/// The spinor integral accepts shells through g (`kMaxLOrbital` = 4).
+/// The total energy has not been validated for g shells.
 class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF
 {
   public:
@@ -45,6 +46,8 @@ class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF
     [[nodiscard]] int charge() const { return charge_; }
     /// @brief |ΔE| convergence threshold [Hartree], two successive steps.
     [[nodiscard]] double tol() const { return tol_; }
+    /// @brief Occupied–virtual Fock norm threshold [Ha].
+    [[nodiscard]] double residual_tol() const { return residual_tol_; }
     /// @brief Maximum SCF iterations.
     [[nodiscard]] int max_iter() const { return max_iter_; }
     /// @brief Exact-two-component one-electron core when true.
@@ -58,8 +61,9 @@ class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF
     /// @param tol_in Energy change [Hartree].
     /// @param max_iter_in Iteration cap.
     /// @param x2c_in True: `GHF.x2c1e`. False: non-relativistic `GHF`.
+    /// @param residual Occupied–virtual Fock norm threshold [Ha], defaults to sqrt(tol_in).
     explicit ComplexGHF(BasisSet basis_in, int charge_in = 0, double tol_in = 1e-10, int max_iter_in = 80,
-                        bool x2c_in = true);
+                        bool x2c_in = true, std::optional<double> residual = {});
 
     /// @brief Release a live SCF workspace. Defined in the .cpp where the
     ///        stage loop is complete.
@@ -149,6 +153,7 @@ class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF
     double tol_;
     int max_iter_;
     bool x2c_;
+    double residual_tol_;
     std::unique_ptr<Loop> loop_;
     double energy_ha_ = 0.0;
     int iterations_ = 0;

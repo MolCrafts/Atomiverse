@@ -314,11 +314,11 @@ std::vector<linalg::CplxMatrix> GpwDft::overlap_k_atoms_(const std::vector<GpwAt
 
 // ── GpwDft — Frame entries ──────────────────────────────────────────────────
 
-void GpwDft::set_gapw_augmentation(std::vector<GapwKind> kinds, int radial_points)
+void GpwDft::set_gapw_augmentation(std::vector<GapwKind> kinds, int radial_points, GapwTerm term)
 {
     if (treatment_ != DensityTreatment::GAPW)
         throw std::invalid_argument("Select density_treatment='GAPW' for frozen one-center projections");
-    gapw_ = GapwAugmentation(std::move(kinds), radial_points);
+    gapw_ = GapwAugmentation(std::move(kinds), radial_points, term);
     built_ = false;
     result_ = {};
 }
@@ -326,12 +326,17 @@ void GpwDft::set_gapw_augmentation(std::vector<GapwKind> kinds, int radial_point
 template <class Input>
 GpwResult& GpwDft::calc_gapw_(Input& frame)
 {
+    if (ATV::gpw::xdm_references(dispersion()))
+        throw std::invalid_argument("Density-derived XDM needs orbitals unavailable in frozen GAPW");
     if (!built_ || !gapw_)
         throw std::logic_error("Call build(frame) before evaluating frozen GAPW");
     if (uses_kpath() || is_uks())
         throw std::invalid_argument("Frozen GAPW needs a spin-summed Gamma projection");
     result_.energy_ha = gapw_->calc_energy(frame);
     result_.gapw_centers = gapw_->centers();
+    result_.xc_centers = gapw_->xc_centers();
+    if (gapw_->term() == GapwTerm::pbe_xc)
+        result_.e_xc = result_.energy_ha;
     return result_;
 }
 
