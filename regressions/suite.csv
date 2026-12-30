@@ -165,6 +165,7 @@ md.rpmd-pile,molecular-dynamics/rpmd-pile-contraction
 potentials.ufm,force-fields/uhlenbeck-ford-reference-fluid
 potentials.lj-cut-soft,force-fields/pair-specific-soft-core-lennard-jones-lj-cut-soft
 minimizer.fixed-axes,optimization/fixed-cartesian-components
+scf.uks-beta-imom,dft/uks-δks-frozen-imom
 scf.uks-tddft-forces,excited-states/uks-lsda-tddft-total-forces
 scf.xdm,dft/molecular-xdm-h-o-free-atoms
 fem.euler-bernoulli-beam,finite-elements/shells-beams
