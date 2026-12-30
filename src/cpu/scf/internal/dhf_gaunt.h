@@ -48,6 +48,15 @@ struct DhfJK::Gaunt
   private:
     friend class DhfJK;
     ComplexMatrix jls, kll, kss;
+    // X = s I + i σ·v. Both s and v are complex for a general spin density.
+    struct Spin
+    {
+        std::complex<double> s;
+        std::complex<double> v[3];
+    };
+    static Spin read_spin(const ComplexMatrix& p, int n, int i, int j);
+    static void add_spin(ComplexMatrix& p, int n, int i, int j, const Spin& x);
+    std::vector<Spin> psl, pss, pll, direct_ls, exchange_ls, exchange_ll, exchange_ss;
     struct Current
     {
         std::vector<RysPair> shifts;
