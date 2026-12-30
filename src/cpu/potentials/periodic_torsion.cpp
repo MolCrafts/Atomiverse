@@ -81,6 +81,7 @@ std::string_view PeriodicTorsionSet::rebuild_tuples_(const LaunchContext& ctx)
     const int nlocal = rv.n_local();
     const int ntypes = table_.n_types();
 
+    cache_.invalidate();
     cache_.flat.clear();
     cache_.dropped_at_build = 0;
     // Layout {i1, i2, i3, i4, type}; owner = i2 for both topologies.
@@ -94,7 +95,10 @@ std::string_view PeriodicTorsionSet::rebuild_tuples_(const LaunchContext& ctx)
         }
         for (int m = 0; m < count[i2]; ++m)
         {
-            const int t = type(i2, m);
+            const auto key = cache_.coefficient(type(i2, m));
+            if (!key)
+                continue;
+            const int t = *key;
             if (t < 0 || t >= ntypes)
             {
                 issue = "supply coefficients for every zero-based topology type";

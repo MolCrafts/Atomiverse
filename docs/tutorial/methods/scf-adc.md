@@ -7,8 +7,9 @@ intermediate-state representation (ISR). For [open-shell neutral excitations](#n
 For a closed-shell RHF reference, use `cpu::scf::ADC<RHF>`, constructed from an `RHF` that has
 already run on the Frame: `adc2(n_states)` (strict ADC(2) excitation
 energies), `adc2x(n_states)` (extended ADC(2)-x), `ip_adc2(n_states)`
-(ionization potentials), `cvs_ip_adc2(n_core, n_states)` and
-`cvs_ip_adc2x(n_core, n_states)` (core ionizations), and `ea_adc2(n_states)` (electron attachment). The
+(ionization potentials), `ip_adc2_density(n_states)` (ionizations and state densities),
+`cvs_ip_adc2(n_core, n_states)` and `cvs_ip_adc2x(n_core, n_states)` (core ionizations),
+and `ea_adc2(n_states)` and [`ea_adc3(n_states)`](#ea-adc3) (electron attachment). The
 method is chosen by the member name; the basis and the SCF settings stay on the `RHF`.
 
 For [ionizations on canonical UHF](#unrestricted-core-ionization), use
@@ -228,7 +229,7 @@ requested states must meet the Davidson residual threshold of 1e-8.
   t_{ij}^{ab}
   = \frac{(ia|bj)}{\varepsilon_i + \varepsilon_j - \varepsilon_a - \varepsilon_b},
   \]
-  whose MP2 correlation energy is returned with the roots.
+  whose MP2 correlation energy is returned with second-order roots.
 - **Units:** roots are reported in eV via `units::kHartreeInEv` (CODATA
   \(1\,\mathrm{Ha}=27.211386245988\,\mathrm{eV}\)).
 
@@ -236,8 +237,9 @@ requested states must meet the Davidson residual threshold of 1e-8.
 
 Public surface: `cpu::Frame` + concrete `cpu::scf::RHF` (headers
 `atomiverse/cpu/frame/frame.h`, `atomiverse/cpu/scf/methods.h`; `ADC`,
-`ADC2Result`, `IPADC2Result`, `EAADC2Result` in `adc.h`; implementation
-`src/cpu/scf/adc.cpp`). Results hold `energy_ev` (ascending roots
+`ADC2Result`, `IPADC2Result`, `IPADC2DensityResult`, `EAADC2Result` and `EAADC3Result`
+in `adc.h`; implementation
+`src/cpu/scf/adc.cpp`). Second-order spectra hold `energy_ev` (ascending roots
 [eV]) and `e_corr_mp2_ha` (MP2 \(E_{\mathrm{corr}}\) [Ha]); `EAADC2Result` adds `spec_factor`. `ADC2Result` is
 shared by `adc2` and `adc2x`.
 
@@ -275,9 +277,13 @@ small systems do not show how ADC scales in a large basis.
 
 - The neutral ADC(2) and ADC(2)-x solvers target closed-shell singlets.
 - Core–valence separation (CVS) applies to IP-ADC(2) and IP-ADC(2)-x.
-  The RHF methods do not cover neutral core excitations or ADC(3).
-- Energies, and pole strengths for EA: no oscillator strengths, Dyson orbitals,
-  densities, or analytic gradients.
+  The RHF methods do not cover neutral core excitations.
+- On RHF, third order is available only for [electron attachment (EA-ADC(3))](#ea-adc3).
+  Neutral excitations and ionization are limited to second order.
+- Ordinary RHF IP-ADC(2) provides unrelaxed, spin-summed ionized-state
+  densities. CVS densities and orbital relaxation are unavailable.
+- EA-ADC(2) and EA-ADC(3) provide pole strengths. None of these methods provides
+  oscillator strengths, Dyson orbitals or analytic gradients.
 - No frozen-core option.
 - The dense MO integrals limit the size of the molecule.
 - Backends: [excited-state roadmap](../../roadmap/excited-states.md).
@@ -340,6 +346,7 @@ the extension that defines ADC(2)-x. Same Davidson eigenproblem and `n_states`
 range as [adc2-h2co-sto3g](#adc2-h2co-sto3g). Reference: PySCF
 `method='adc(2)-x'`, `method_type='ee'`. For extended core ionization use
 `cvs_ip_adc2x`. The methods `ip_adc2` and `ea_adc2` give strict ADC(2) energies.
+For third-order attachment use `ea_adc3`.
 
 ### System and oracle
 
@@ -430,6 +437,22 @@ All three calls return an `IPADC2Result` with read-only fields. The energies
 are in ascending order. `ADC` keeps the reference alive and reads its most
 recent calculation. Finish each call before rerunning RHF. The ADC calls preserve the RHF orbitals
 and `frame.meta["energy"]`.
+
+To inspect the ionized states, continue with the same converged RHF reference.
+
+```python
+states = adc.ip_adc2_density(n_states=2)
+for ip, dm in zip(states.spectrum.energy_ev, states.density_mo):
+    print(ip, np.trace(dm))  # eV, 9 electrons for ionized water
+```
+
+`IPADC2DensityResult` pairs each IP with its unrelaxed, spin-summed one-particle
+density in the canonical spatial MO basis. The arrays `density_mo[root, p, q]`
+and `mo_coeff[ao, p]` are read-only copies. Each full right residual in
+`residual_norm_ha` is at most 1e-9 Ha. Use all electrons, occupied-first integer
+occupations and a positive RHF gap. The ordinary IP root limit applies. CVS
+densities and orbital relaxation are excluded. Within a degenerate state
+subspace, individual densities depend on the chosen eigenvectors.
 
 Each method defaults to one root. For o occupied and v virtual
 orbitals, choose a core count c (`n_core`) between 1 and o. The CVS root
@@ -558,6 +581,86 @@ On this minimal basis the lowest IP is ~8.28 eV
 
 - J. Schirmer, L. S. Cederbaum, O. Walter, *Phys. Rev. A* **28**, 1237 (1983).
   DOI [10.1103/PhysRevA.28.1237](https://doi.org/10.1103/PhysRevA.28.1237)
+
+## Electron attachment at third order {#ea-adc3}
+
+For a converged real canonical RHF reference, `ea_adc3(n_states=1)` returns
+the lowest signed differences \(E(N+1)-E(N)\). A negative value indicates a
+bound attachment. Read the dimensionless spin-summed pole strength at the
+same index as the energy. A satellite can have almost zero strength.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+mf = atv.scf.RHF("STO-3G", max_iter=200)
+mf.set_init_guess("minao")
+mf.set_convergence(1e-11, 1e-9)
+mf.calc_energy(frame)
+roots = atv.scf.ADC(mf).ea_adc3(n_states=4)
+for ev, strength, residual in zip(roots.energy_ev, roots.spec_factor, roots.residual_norm_ha):
+    print(ev, strength, residual)
+```
+
+The first water root is about 16.30522 eV with strength 1.93106.
+The third lies at 27.43664 eV with strength 0.000606. The calculation
+leaves the RHF energy on the Frame. In C++, use
+`ADC<RHF>{mf}.ea_adc3(4)` and keep the reference alive.
+
+Use direct Coulomb integrals without density fitting. EA-ADC(3) correlates
+all electrons represented explicitly in the RHF reference. If RHF uses an
+effective core potential (ECP), the ECP continues to represent the replaced
+core electrons. They do not enter the correlation calculation.
+
+The \(o\) occupied and \(v\) virtual spatial orbitals
+must be nonempty, have integer occupations in occupied-first order and
+have a positive gap. Even with a positive gap, `ea_adc3` raises
+`RuntimeError` if any MP2 doubles denominator has magnitude below
+\(10^{-12}\) Ha. For two HOMO and two LUMO indices, that magnitude is
+twice the HOMO–LUMO gap.
+
+Request from one to \(v+ov^2\) roots. Each full
+residual norm must be at most \(10^{-9}\) Ha or the solve raises an error.
+
+### Secular matrix and pole strengths
+
+Following Schirmer, Cederbaum and Walter
+([Phys. Rev. A 28, 1237](https://doi.org/10.1103/PhysRevA.28.1237)),
+the one-particle, coupling and two-particle–one-hole blocks retain terms
+through third, second and first order respectively. Both orders of a
+particle pair are present, including equal indices. For particle exchange
+\(P\), let \(G=2I-P\) and \(S=(I+P)/2+\sqrt{3}(I-P)/2\). In coordinates
+\((p,Sr)\) the metric norm \(p^T p+r^T G r\) becomes Euclidean and the
+Davidson iteration uses the symmetric matrix
+
+\[
+\begin{pmatrix}A & B^T S \\ S B & S C S^{-1}\end{pmatrix}.
+\]
+
+The particle ladder and the sum of both hole exchange interactions commute
+with \(S\). The direct interaction \(J_yG\) becomes \(S J_y S\).
+The full transition operator includes third-order singles and the cross
+terms between first- and second-order doubles. Contracting it with each
+normalized root gives orbital amplitudes \(X_q\) and strength
+\(2\sum_q X_q^2\). Ground-state correlation does not shift the roots.
+
+With \(n=o+v\), the in-memory integral blocks use \(O(n^4)\) storage.
+The amplitude and density contractions cost \(O(n^6)\) once. Applying
+the interacting doubles block costs \(O(ov^4+o^2v^3)\) per trial.
+The solver stores trial vectors and their images instead of the full
+doubles matrix.
 
 ## ea-adc2-h2-sto3g — EA-ADC(2), H₂ / STO-3G {#ea-adc2-h2-sto3g}
 

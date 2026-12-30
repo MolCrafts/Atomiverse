@@ -6,12 +6,14 @@
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
+#include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/electronic/energy_result.h"
+#include <optional>
 
 namespace ATV::cpu::scf
 {
-/// @brief Nonrelativistic molecular generalized Kohn–Sham, Slater exchange
-/// and VWN5 correlation on the Fine grid. Spinors use all alpha AOs first.
+/// @brief Nonrelativistic molecular generalized Kohn–Sham with LSDA
+/// or multi-collinear PBE on the Fine grid. Spinors use all alpha AOs first.
 class GKS : public cpu::Driver<ATV::scf::Phase>, public HF
 {
   public:
@@ -20,7 +22,10 @@ class GKS : public cpu::Driver<ATV::scf::Phase>, public HF
     /// @param charge Molecular charge [e].
     /// @param tol Absolute energy change threshold [Ha].
     /// @param max_iter Maximum number of SCF steps.
-    explicit GKS(BasisSet basis, int charge = 0, double tol = 1e-11, int max_iter = 200);
+    /// @param functional Slater exchange with VWN5 correlation or PBE.
+    /// @param spin_samples Full Lebedev spin sphere size for PBE (default 770). Omit for LSDA.
+    explicit GKS(BasisSet basis, int charge = 0, double tol = 1e-11, int max_iter = 200,
+                 xc::XCType functional = xc::XCType::LSDA, std::optional<int> spin_samples = {});
     ~GKS() override;
     GKS(GKS&&) noexcept;
     GKS(const GKS&) = delete;
@@ -35,6 +40,12 @@ class GKS : public cpu::Driver<ATV::scf::Phase>, public HF
     double tol() const { return tol_; }
     /// @brief Maximum SCF iterations.
     int max_iter() const { return max_iter_; }
+    /// @brief Exchange–correlation functional.
+    /// @return LSDA or PBE.
+    xc::XCType xc() const;
+    /// @brief Angular resolution of the spin projection.
+    /// @return Full sphere point count for PBE, empty for LSDA.
+    std::optional<int> spin_samples() const;
     /// @brief Replace the core guess and invalidate all results.
     /// @param density Hermitian spinor AO density, Tr(PS) = electron count.
     void set_initial_density(const linalg::CplxMatrix& density);

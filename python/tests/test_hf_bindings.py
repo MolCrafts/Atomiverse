@@ -549,8 +549,9 @@ def test_mp2_reference_dispatch():
     for mf in (scf.RHF("STO-3G"), scf.UHF("STO-3G", 1, 1)):
         assert not hasattr(scf.MP2(mf), "set_semicanonical")
     assert isinstance(scf.MP2(rhf=scf.RHF("STO-3G")), scf.MP2)
+    assert isinstance(scf.MP2(scf.GHF("STO-3G", 2)), scf.GMP2)
     with pytest.raises(TypeError, match="requires"):
-        scf.MP2(scf.GHF("STO-3G", 2))
+        scf.MP2(scf.ComplexGHF("STO-3G"))
 
 
 def test_cpu_mp3_publishes_correlated_total_and_retains_rhf_energy():
@@ -749,6 +750,64 @@ def water_frame():
     frame["atoms"] = atoms
     frame.box = molpy.Box.cube(40.0)
     return frame
+
+
+@pytest.mark.parametrize("guess", ["hcore", "minao", "huckel", "sap"])
+def test_init_guess_round_trip_and_invalid_name(guess):
+    method = atv.scf.RHF("6-31G")
+    method.set_init_guess(guess)
+    assert method.init_guess == guess
+    with pytest.raises(ValueError, match="init_guess"):
+        method.set_init_guess("hueckel")
+    assert method.init_guess == guess
+    with pytest.raises(AttributeError):
+        method.init_guess = guess
+
+
+def test_sap_explicit_grid_and_rhf_initial_density():
+    method = atv.scf.RHF("STO-3G", max_iter=1)
+    method.set_init_guess("sap")
+    method.set_grid(150, 770)
+    assert (method.grid, method.n_radial, method.n_angular) == ("SG0", 150, 770)
+    frame = h2_frame()
+    density, overlap = method.initial_density(frame, with_overlap=True)
+    assert density.shape == overlap.shape == (2, 2)
+    result = method.calc_energy(frame)
+    assert method.iterations() == 1
+    # H2 reference determinant from SelectedSpace.ApplyGivesH2ReferenceResidual.
+    assert result.energy_ha == pytest.approx(-1.1167593073964255, abs=1e-8, rel=0)
+
+
+def test_huckel_uhf_initial_density():
+    method = atv.scf.UHF("STO-3G", 1, 1)
+    method.set_init_guess("huckel")
+    assert method.init_guess == "huckel"
+    alpha, beta, overlap = method.initial_density(h2_frame(), with_overlap=True)
+    assert alpha.shape == beta.shape == overlap.shape == (2, 2)
+
+
+def test_huckel_rejects_missing_vsip():
+    method = atv.scf.RHF("6-31G")
+    method.set_init_guess("huckel")
+    with pytest.raises(ValueError, match=r"VSIP.*Z=20"):
+        method.initial_density(diatomic_frame(4.0, element=20, mass=40.078))
+
+
+@pytest.mark.parametrize("guess", ["huckel", "sap"])
+def test_initial_guess_rejects_ghost_centers(guess):
+    method = atv.scf.RHF("6-31G")
+    method.set_init_guess(guess)
+    method.set_ghost_atoms([1, 2])
+    with pytest.raises(ValueError, match="ghost atoms"):
+        method.initial_density(water_frame())
+
+
+@pytest.mark.parametrize("guess", ["huckel", "sap"])
+def test_ghf_rejects_spin_balanced_guess(guess):
+    method = atv.scf.GHF("STO-3G", n_electrons=2)
+    method.set_init_guess(guess)
+    with pytest.raises(ValueError, match="GHF supports InitGuess::Hcore"):
+        method.calc_energy(h2_frame())
 
 
 def test_cpu_casscf_keeps_reference_alive_and_recomputes_geometry():

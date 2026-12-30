@@ -17,6 +17,10 @@ identity parameter is a constructor argument — the identity
 
 ``DHF("6-31G", nuclear_exponents={17: 4e8}, residual=1e-8)`` uses a Gaussian
 chlorine nucleus and point charges for other species. Exponents are in Bohr⁻².
+Point nuclei without Gaunt include the pure small-component term by default.
+Gaussian nuclei or Gaunt omit it by default. Set ``with_ssss=True`` to include
+it or ``False`` to omit it without correction. Analytic forces require the full
+point-nucleus interaction without Gaunt.
 The optional residual bounds the occupied–virtual Fock norm in Hartree.
 ``nuclear_attraction(frame)`` returns independent complex V and raw W arrays.
 
@@ -45,7 +49,7 @@ within ``max_memory_mb`` (4000 MB by default). OpenMP uses the runtime thread
 count by default; ``set_threads(n)`` overrides it. Other controls include
 ``set_convergence(tol, residual=None)``, ``set_max_iter(n)``,
 ``set_diis(history, start=1)``, ``set_damping(fraction)``,
-``set_level_shift(shift)`` and ``set_init_guess`` (``"hcore"`` or ``"minao"``).
+``set_level_shift(shift)`` and ``set_init_guess`` (``"hcore"``, ``"minao"``, ``"huckel"`` or ``"sap"``).
 Read-only properties return the current values. A value out of range raises
 ``ValueError`` in the setter; unsupported method/control combinations raise in
 the native solver. CUDA controls retain their native
@@ -58,6 +62,14 @@ all centers, including ghosts. Spherical targets such as def2-SVP must
 retain full rank. Unsupported projections use the core Hamiltonian.
 RHF defaults to MINAO and UHF to Hcore. Set ``method.set_init_guess("hcore")``
 to request the latter explicitly.
+
+For a fresh molecular calculation, ``method.set_init_guess("huckel")``
+diagonalizes an extended Hückel matrix in the full AO basis (H through Ar,
+s, p and d functions). ``method.set_init_guess("sap")`` uses a superposition
+of atomic potentials on the molecular grid (Z up to 86). Use
+``method.set_grid(150, 770)`` for an unpruned SAP grid. Both guesses require
+real, all-electron centers. GHF accepts only Hcore. A compatible saved
+density takes priority over the selected cold start.
 
 ``method.initial_density(frame)`` returns an owned total AO density for
 RHF and an (alpha, beta) pair for UHF. With ``with_overlap=True`` it returns
@@ -159,8 +171,8 @@ Constructors
 
 ``RHF(basis, charge=0, tol=1e-9, max_iter=100, x2c=False)``
     Closed-shell Hartree-Fock. Set ``x2c=True`` for the contracted spin-free
-    X2C-1e core in energies and analytic forces. The read-only ``x2c``
-    property reports the choice. ECP centers and Hessians are incompatible
+    X2C-1e core in energies, analytic forces and RHF Hessians. The read-only ``x2c``
+    property reports the choice. ECP centers are incompatible
     with X2C. Property operators remain untransformed.
     For isolated exact all-electron RHF, use
     ``rhf.set_symmetry("C2v", {"A1": 8, "B1": 0})`` to fix even electron
@@ -186,7 +198,7 @@ Constructors
     With ``x2c=True``, both spins share the contracted spin-free X2C-1e
     core for energies and analytic forces. Read the choice from ``uhf.x2c``.
     Use all-electron basis sets without ECP centers. Two-electron integrals
-    and property operators are unchanged. X2C Hessians are unavailable.
+    and property operators are unchanged. UHF Hessians exclude X2C.
     ``polarizability(frame)`` runs the zero-field SCF and returns an owned
     3 by 3 array in atomic units, indexed by dipole and field axes.
     Use stable, integer-occupation all-electron UHF in vacuum with exact
@@ -229,9 +241,12 @@ Constructors
     from ``calc_energy(frame).energy_ha`` or the ``energy`` property. The Frame
     holds the energy in its own units. No nuclear forces.
 
-``GKS(basis, charge=0, tol=1e-11, max_iter=200, *, xc="LSDA")``
-    Molecular noncollinear DFT with one electron per spinor. The only
-    supported functional is LSDA (Slater exchange and VWN5 correlation). Supply
+``GKS(basis, charge=0, tol=1e-11, max_iter=200, *, xc="LSDA", spin_samples=None)``
+    Molecular noncollinear DFT with one electron per spinor. Choose LSDA
+    (Slater exchange and VWN5 correlation) or multi-collinear PBE. Other names
+    raise ``ValueError`` listing both choices. For PBE, ``spin_samples`` counts
+    the full Lebedev sphere (default 770).
+    Omit it for LSDA. Both choices are read-only after construction. Supply
     ``set_initial_density(P)`` in alpha then beta AO order for a complex
     guess. ``calc_fixed_energy(frame)`` evaluates that guess in Hartree.
     ``calc_energy(frame)`` solves self-consistently. Both expose ``density``,
@@ -246,14 +261,22 @@ Constructors
     of dipole component a with respect to atom A's coordinate j in e.
     Only the reference energy is written to the Frame, in its energy units.
     Requires convergence, occupied and virtual orbitals and an all-electron
-    basis (Cartesian or real spherical) without RI or X2C. UHF needs at least
+    basis (Cartesian or real spherical) without RI. RHF supports contracted spin-free
+    X2C-1e. UHF requires a nonrelativistic core and at least
     one occupied and one virtual orbital in each spin channel (alpha and beta).
     The matrix is unweighted.
 
 ``Hessian(ks).run(frame)``
     Keep an RKS or UKS reference and return its symmetric Cartesian energy
     Hessian as a (3N, 3N) float64 array in eV/Å². Only the reference energy
-    is written to the frame. Both signs of every displacement inherit
+    is written to the frame. Pure Cartesian all-electron UKS LSDA in vacuum
+    with direct Coulomb uses analytic moving-grid response. Only this case
+    accepts ``Hessian(ks, grid_response=False)`` to hold the points and weights
+    fixed. The read-only property ``grid_response`` reports the constructor
+    setting (default ``True``). For gaps below 0.001 Hartree the analytic response requires dense
+    workspace. If it exceeds 5% of ``ks.max_memory_mb``, a ``RuntimeError``
+    reports the required bytes. Raise the budget with ``ks.set_max_memory_mb(mb)``.
+    On the finite-difference path, both signs of each displacement inherit
     the core potential ``ks.ecp`` and the orbital shift ``ks.level_shift``
     (default zero Hartree). An unconverged SCF raises ``RuntimeError``. For UKS, both spin diagnostics describe the restored
     reference after success and raise ``RuntimeError`` after a failed call.
@@ -302,6 +325,9 @@ Constructors
     positive norm above 1e-8 Hartree. The retained reference must converge.
     Both return ``ExcitedStatesResult`` with energies in eV. The triplet
     tag indicates zero transition moments and strengths for either direction.
+    Large spaces use block Davidson. Each entry of ``residual_norm_ha``
+    is the norm of the full eigenpair residual in Hartree, below 1e-9.
+    This array is empty for solvers that omit residual diagnostics.
 
 ``Stability(rhf).run()``
     Read the latest converged RHF determinant. The returned ``StabilityResult``
@@ -321,9 +347,12 @@ Constructors
     below -1e-5 Ha indicates instability. The orbitals remain unchanged.
 
 ``MP2(rhf)`` / ``CudaMP2(rhf)``
-    Pass an RHF, UHF, ROHF or CudaRHF reference to ``MP2``.
+    Pass an RHF, UHF, ROHF, real GHF or CudaRHF reference to ``MP2``.
     For open shells, use ``UMP2(uhf)`` or ``ROMP2(rohf)`` directly.
-    Both correlate all electrons. ROHF defaults to doubles with diagonal
+    For real canonical GHF use ``GMP2(ghf)`` for an all-electron energy
+    without fitting, freezing or spin scaling. Its OS and SS fields are
+    unassigned (zero). UHF and ROHF also correlate all electrons.
+    ROHF defaults to doubles with diagonal
     spin-Fock denominators. With ``set_semicanonical(True)``, it rotates
     each spin's occupied and virtual orbitals and includes singles.
     ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each
@@ -388,8 +417,18 @@ Constructors
     (``IPADC2Result``). Both result types expose ascending ``energy_ev`` and
     all-electron ``e_corr_mp2_ha``. ADC retains the reference and leaves the
     Frame energy unchanged.
+    Use ``ip_adc2_density(n_states=1)`` for the paired ``spectrum``, full
+    ``residual_norm_ha``, reference ``mo_coeff`` and unrelaxed spin-summed
+    N-1 state densities ``density_mo[root, p, q]`` on converged integer RHF.
     Use ``ea_adc2(n_states=1)`` for signed attachment energies and paired
     spin-summed pole strengths in ``EAADC2Result.spec_factor``.
+    For third order, ``ea_adc3(n_states=1)`` returns ``EAADC3Result`` with
+    ascending ``energy_ev`` (negative for bound attachment), spin-summed
+    ``spec_factor`` and ``residual_norm_ha`` at most 1e-9. Use molecular RHF
+    with integer occupations, a positive gap and direct Coulomb without
+    fitting. If any MP2 doubles denominator has magnitude below 1e-12 Ha,
+    ``ea_adc3`` raises ``RuntimeError``. All o occupied and v virtual orbitals
+    contribute to the v + o*v*v roots and full transition moments.
 
 ``UADC(uhf).cvs_ip_adc2(n_core, n_states=1)``
     ``UADC`` and ``UADC3`` name the same solver. Both accept ``mf=`` or ``uhf=``.
@@ -563,9 +602,17 @@ its core treatment. The functional and dispersion are separate choices.
 ``xc`` is one of
 ``LSDA``, ``PBE``, ``PBEsol``, ``RevPBE``, ``RPBE``, ``BLYP``,
 ``OptB88VdW``, ``B3LYP``, ``PBE0``, ``B2PLYP``, ``CAMB3LYP``, ``PADE``. Molecular RKS and UKS
-also accept ``PW86PBE``, ``WB97X`` and ``WB97M`` (without dispersion corrections; ``set_vv10(True)`` adds the VV10 term of the complete functional). An unsupported name raises
+also accept ``M06-2X`` (54% exact exchange, analytic forces), ``PW86PBE``, ``WB97X`` and
+``WB97M`` (without dispersion corrections). For ``WB97M``, ``set_vv10(True)`` adds
+the VV10 term of the complete functional. An unsupported name raises
 ``ValueError`` listing the supported ones — there is no fallback basis or
 functional.
+
+For the angular convergence of M06-2X, compare ``method.set_grid("Fine")``
+with an unpruned grid such as ``method.set_grid(100, 770)``. The integers
+specify radial shells per atom and the exact number of Lebedev points
+per shell. Unsupported counts raise ``ValueError`` and leave the grid
+unchanged. After a grid change, repeat the SCF before a response solve.
 
 On molecular ``RKS`` and ``UKS``, ``set_exact_exchange(fraction)`` changes
 the full-range HF exchange coefficient in energies and analytic forces.
@@ -695,7 +742,7 @@ class CASSCF(_cpp.CASSCF):
 
 
 class MP2(_cpp.MP2):
-    """MP2 on RHF, UHF or ROHF. Open shells correlate all electrons.
+    """MP2 on RHF, UHF, ROHF or real GHF. Open shells correlate all electrons.
 
     On ROHF, call set_semicanonical(True) for rotated doubles and unscaled
     singles. The default uses diagonal spin-Fock energies and zero singles.
@@ -711,9 +758,11 @@ class MP2(_cpp.MP2):
             return _cpp.UMP2(rhf)
         if isinstance(rhf, _cpp.ROHF):
             return _cpp.ROMP2(rhf)
+        if isinstance(rhf, _cpp.GHF):
+            return _cpp.GMP2(rhf)
         if hasattr(_cpp, "CudaRHF") and isinstance(rhf, CudaRHF):
             return CudaMP2(rhf)
-        raise TypeError("MP2 requires an RHF, UHF, ROHF or CudaRHF reference")
+        raise TypeError("MP2 requires an RHF, UHF, ROHF, real GHF or CudaRHF reference")
 
 
 if hasattr(_cpp, "CudaRHF"):

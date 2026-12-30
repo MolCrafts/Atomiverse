@@ -502,6 +502,7 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, doub
         if (from_dense)
         {
             compress_eri(ints.ERI, n_, values.get());
+            screened_.prepare(pairs_, n_);
         }
         else
         {
@@ -525,10 +526,10 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, doub
 ExactJK::ExactJK(const IntegralView& ints, const ExactJK& source, double threshold)
 {
     if (!source.coulomb_cache_screening_bound() || source.pairs_.blocks.empty() || source.n_ != ints.n_basis ||
-        ints.shells.empty() || !(threshold > 0 && threshold < source.pairs_.threshold))
+        ints.shells.empty() || !(threshold >= 0 && threshold < source.pairs_.threshold))
     {
         throw std::invalid_argument("ExactJK: expected a screened Coulomb "
-                                    "cache and a smaller positive threshold");
+                                    "cache and a smaller nonnegative threshold");
     }
     n_ = source.n_;
     pairs_ = ShellBlockPairList(ints, threshold);
@@ -676,6 +677,25 @@ bool ExactJK::expand_unscreened_coulomb(xt::xtensor<double, 3>& eri, bool spheri
     }
     for (const auto& pair : pairs_.pairs)
         all.pairs[pair_index(pair.si, pair.sj)] = pair;
+    // The cache already supplied zeros for absent pairs. The Gaussian
+    // product exponent ab/(a+b) increases in both arguments. If even the
+    // most diffuse product underflows, every quartet with this pair is
+    // zero. Test once per missing pair before the quadratic quartet walk.
+    std::erase_if(all.pairs, [&](const ShellBlockPair& pair) {
+        if (pair.schwarz != 0.)
+            return false;
+        const auto& a = all.blocks[pair.si];
+        const auto& b = all.blocks[pair.sj];
+        const double alpha = *std::min_element(a.alpha, a.alpha + a.n_prim);
+        const double beta = *std::min_element(b.alpha, b.alpha + b.n_prim);
+        double r2 = 0.;
+        for (int d = 0; d < 3; ++d)
+        {
+            const double dx = a.center[d] - b.center[d];
+            r2 += dx * dx;
+        }
+        return std::exp(-alpha * beta / (alpha + beta) * r2) == 0.;
+    });
     const auto omitted = [&](const ShellBlockPair& a, const ShellBlockPair& b) {
         return a.schwarz == 0 || b.schwarz == 0 || a.schwarz * b.schwarz < pairs_.threshold;
     };
@@ -895,9 +915,21 @@ void ExactJK::compute(std::span<const JKRequest> requests, Profile* profile) con
     const auto* dk = packed_k_.data();
     const auto* scale = scales_.data();
     const std::span<const double> eri{eri_.get(), eri_count_};
+    // Both cached workers and all exchange panels share one folded Coulomb density.
+    if (mj == 1 && mk > 0)
+    {
+        auto& p = screened_.p;
+        std::size_t index = 0;
+        for (int a = 0; a < n_; ++a)
+        {
+            for (int b = 0; b < a; ++b, ++index)
+                p[index] = dj[a + b * n_] + dj[b + a * n_];
+            p[index++] = dj[a + a * n_];
+        }
+    }
     if (!screened_.contract(n_, rank_, ranks_, eri, mj, mk, dj, dk, scale, partial_j_, partial_k_) &&
-        !exact_jk_detail::try_contract_dense_cache(n_, rank_, ranks_, eri, screened_.bounds, mj, mk, dj, dk, scale,
-                                                   partial_j_, partial_k_))
+        !exact_jk_detail::try_contract_dense_cache(n_, rank_, ranks_, eri, screened_.bounds, mj, mk, screened_.p, dk,
+                                                   scale, partial_j_, partial_k_))
     {
         contract_packed_rows(n_, rank_, ranks_, eri.data(), mj, mk, dj, dk, scale, partial_j_, partial_k_);
     }

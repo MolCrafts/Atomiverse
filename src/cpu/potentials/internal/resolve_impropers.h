@@ -30,10 +30,12 @@ inline void resolve_impropers(const LaunchContext& ctx, md::BondedTupleCache& ca
         const md::ResolveView view(ctx);
         const auto partner = local_partner(ctx, view);
         const auto slots = f.meta.get(kImproperPerAtom);
+        if (slots < 0 || slots > types.cols() || slots > partners.cols() / 3)
+            return "reserve the declared improper slots on the Frame";
         const auto limit = std::min<std::size_t>(cache.flat.capacity() / 5, std::numeric_limits<int>::max());
         for (int j = 0; j < view.n_local(); ++j)
         {
-            if (count[j] < 0 || count[j] > slots || count[j] > types.cols() || count[j] > partners.cols() / 3)
+            if (count[j] < 0 || count[j] > slots)
                 return "invalid improper count, reserve topology on the Frame";
             if (cache.flat.size() / 5 + count[j] > limit)
                 return "improper topology exceeds reserved storage, start a new run after expanding the Frame";
@@ -51,6 +53,7 @@ inline void resolve_impropers(const LaunchContext& ctx, md::BondedTupleCache& ca
                     continue;
                 }
                 cache.flat.insert(cache.flat.end(), {i, j, k, l, type});
+                cache.rows = std::max({cache.rows, i + 1, j + 1, k + 1, l + 1});
             }
         }
         return {};

@@ -50,7 +50,7 @@ ATV_PERF_CASE(s, {"scf.dhf-cpu",
         std::map<int, double> exponents;
         if (!gaunt)
             exponents = {{17, 4e8}, {1, 2e9}};
-        DHF method{gaunt ? BasisSet::STO3G : BasisSet::Pople631G, 0, 1e-11, 200, std::move(exponents), 1e-8};
+        DHF method{gaunt ? BasisSet::STO3G : BasisSet::Pople631G, 0, 1e-11, 200, std::move(exponents), 1e-8, false};
         method.set_gaunt(gaunt);
         energy = method.calc_energy(frame).energy_ha;
     };

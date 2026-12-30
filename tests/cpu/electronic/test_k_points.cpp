@@ -110,3 +110,11 @@ TEST(KPoints, SampleKpointsKeepsPointsWithZeroAndSignedWeights)
     EXPECT_THROW(sample_kpoints(KPointList{points, {0.0, 0.0}}), std::invalid_argument);
     EXPECT_THROW(sample_kpoints(KPointList{points, {-1.0, 1.0}}), std::invalid_argument);
 }
+
+TEST(KPoints, SampleKpointsRetainsSmallWeightBetweenCancellingTerms)
+{
+    // Exact sum = 1 even when the unit term is below the accumulator spacing.
+    const KPointList list{{{0, 0, 0}, {.25, 0, 0}, {.5, 0, 0}}, {1e40, 1., -1e40}};
+    const auto points = sample_kpoints(list);
+    EXPECT_DOUBLE_EQ(points[1].weight, 1.);
+}

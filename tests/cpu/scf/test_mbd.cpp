@@ -7,6 +7,13 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/unit_constants.h"
+#include "atomiverse/cpu/gpw/internal/mbd_dispersion.h"
+#include "atomiverse/cpu/scf/internal/integrals.h"
+#include "atomiverse/cpu/scf/internal/ts_grid.h"
+#include "atomiverse/cpu/scf/internal/ts_host.h"
+#include "atomiverse/cpu/scf/rhf.h"
+#include "atomiverse/cpu/units/frame.h"
+#include "cpu/scf/mbd_helpers.h"
 
 namespace
 {
@@ -133,5 +140,72 @@ TEST(MBD, CalcEnergyRejectsEmptyOrGhostAtoms)
     frame.set_nlocal(1);
     frame.set_nghost(1);
     EXPECT_THROW(model.calc_energy(frame), std::invalid_argument);
+}
+
+TEST(MBD, CalcForcesRequiresNeutralRHF)
+{
+    Frame frame(1);
+    frame.span(kAtom_atomic_number)[0] = 1;
+    cpu::scf::RHF charged(cpu::scf::BasisSet::STO3G, -1);
+    EXPECT_THROW(MBD{}.calc_forces(frame), std::invalid_argument);
+    EXPECT_THROW(MBD{charged}.calc_forces(frame), std::invalid_argument);
+    EXPECT_FALSE(charged.has_result());
+}
+
+TEST(MBD, ApplyTsCorrectionPublishesRelaxedTrimerForces)
+{
+    constexpr double force_unit = units::kHartreeInEv * units::kAngstromInBohr;
+    for (const auto& pin : atv_test::Reference::load<std::array<atv_test::MbdTrimer, 2>>("molecular_mbd_forces"))
+    {
+        Frame frame(9);
+        const auto det = atv_test::scf::load_mbd_trimer(pin, frame);
+        const cpu::scf::internal::IntegralWorkspace ints(frame, cpu::scf::BasisSet::STO3G);
+        const auto density = det.density_total();
+        const cpu::scf::internal::TsGrid grid(ints, density);
+        const auto z = frame.span(kAtom_atomic_number);
+        cpu::gpw::internal::MbdDerivatives partials;
+        const double energy = cpu::gpw::internal::mbd_rsscs_energy({z.data(), z.data() + frame.nlocal()},
+                                                                   {pin.xyz.begin(), pin.xyz.end()}, nullptr, false,
+                                                                   .83, 6, grid.volumes(), nullptr, nullptr, &partials);
+        cpu::scf::RealMatrix gradient = xt::empty<double>({9, 3});
+        cpu::scf::RealMatrix bare = xt::empty<double>({9, 3});
+        for (int i = 0; i < 9; ++i)
+        {
+            EXPECT_NEAR(partials.adjoint[i], pin.adjoint[i], 1e-8);
+            for (int d = 0; d < 3; ++d)
+            {
+                gradient(i, d) = partials.gradient[i][d];
+                bare(i, d) = pin.rhf_gradient[i][d];
+            }
+        }
+        grid.add_rhf_response(det, partials.adjoint, gradient);
+        const cpu::scf::GradientResult correction{cpu::scf::FromHartreeBohr{}, gradient, energy};
+        cpu::scf::GradientResult result{cpu::scf::FromHartreeBohr{}, bare, pin.rhf};
+        Frame work(frame);
+        cpu::scf::internal::apply_ts_correction(work, result, correction);
+        units::publish_electronic_results(work, frame);
+        EXPECT_NEAR(correction.energy / units::kHartreeInEv, pin.energy, 1e-8);
+        EXPECT_NEAR(result.energy / units::kHartreeInEv, pin.rhf + pin.energy, 1e-8);
+        EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), result.energy);
+        EXPECT_DOUBLE_EQ(frame.meta.get(kEnergyElectronic), result.energy);
+        int d = 0;
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        {
+            double net = 0;
+            for (int i = 0; i < 9; ++i)
+            {
+                EXPECT_EQ(frame.span(key)[i], static_cast<StorageReal>(result.forces(i, d)));
+                net += result.forces(i, d) / force_unit;
+                for (int h = 0; h < 2; ++h)
+                {
+                    EXPECT_NEAR(-partials.gradient[i][d], pin.fixed_fd[h][i][d], 2e-6);
+                    EXPECT_NEAR(correction.forces(i, d) / force_unit, pin.relaxed[h][i][d], 2e-6);
+                    EXPECT_NEAR(result.forces(i, d) / force_unit, pin.total[h][i][d], 2e-6);
+                }
+            }
+            EXPECT_NEAR(net, 0, 2e-6);
+            ++d;
+        }
+    }
 }
 } // namespace

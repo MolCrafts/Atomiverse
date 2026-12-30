@@ -257,6 +257,62 @@ For dynamics, pass the same term to `atv.md.MD.set_evaluator` and set a
 time integrator. See the [bonded roadmap](../roadmap/force-fields.md#1-bonded)
 for backend support.
 
+### Coupled stretches and bends
+
+Use `atv.potentials.angle.Cross(Kss, Kbs0, Kbs1, r00, r01, theta0)` when
+stretching one leg changes the force along the other or the bending torque.
+For an ordered angle $i,j,k$, let $r$ and $s$ be the minimum-image lengths
+of $i-j$ and $k-j$, and let $\theta$ be the angle at $j$. With
+$p=r-r_{00}$, $q=s-r_{01}$ and $d=\theta-\theta_0$, the contribution is
+
+$$
+E=K_{ss}pq+(K_{bs0}p+K_{bs1}q)d.
+$$
+
+Supply six nonempty, finite tables of equal length indexed by raw
+`angles.type_id`, starting at zero. The signed couplings have units of
+energy/length² for `Kss` and energy/(length rad) for `Kbs0` and `Kbs1`.
+Use run lengths for `r00` and `r01` and radians for `theta0`. Reversing
+the endpoints requires swapping both reference lengths and both stretch–bend
+couplings to preserve the interaction. There is no separate endpoint spring.
+
+Both legs must be nonzero. The angular force divides by
+$\max(\sin\theta,0.001)$, so near collinearity the force can differ from
+the exact gradient. The energy and radial derivatives use the true angle.
+Exactly straight legs still transmit radial forces.
+
+Evaluate the coupling on a wrapped right angle with leg lengths 1 and 1.5.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(10.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("x", np.array([9.25, 0.25, 0.25]))
+atoms.insert("y", np.array([9.75, 9.75, 1.25]))
+atoms.insert("z", np.full(3, 0.5))
+atoms.insert("mass", np.ones(3))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("atomk", 2), ("type_id", 0)):
+    angles.insert(key, np.array([value], dtype=np.uint64))
+frame["angles"] = angles
+
+term = atv.potentials.angle.Cross([3.25], [-1.75], [2.625], [1.05], [1.37], [np.deg2rad(107)])
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_evaluator(term)
+driver.run(frame)
+print(frame.meta["energy_angle"])  # approximately -0.148338
+```
+
+The same term works with `atv.md.MD.set_evaluator`. See the
+[bonded roadmap](../roadmap/force-fields.md#1-bonded) for backend support.
+
 ### Cosine angles with damped Buckingham endpoints
 
 For a MOF-FF angle, `CosineBuck6D` adds $K[1+\cos(n\theta-\phi)]$ to
@@ -726,7 +782,10 @@ PM3, DFTB0, GFN0 and GFN1.
   by default. Call `method.set_hydrogen_damping(3.5)` to change it or
   `method.set_hydrogen_damping(None)` to keep full third order without
   damping. Read `method.hydrogen_damping` to check the setting. The
-  mixed-set MioSketch calculation accepts only `None`.
+  mixed-set MioSketch calculation accepts only `None`. For periodic 3ob at
+  zero temperature, pass `atv.semiempirical.MonkhorstPack((3, 1, 1))` or
+  an explicit `atv.semiempirical.KPointList` to `method.set_k_points`.
+  The default samples Γ alone.
 - **Extended tight binding** — `GFN0`, `GFN1`, `GFN2` and `IPEA`, each with
   analytic forces and an FD Hessian. GFN0 accepts isolated molecules containing H, C, N, O, P and S.
   See the [phosphine sulfide example](../tutorial/methods/semiempirical-gfn0-xtb.md#phosphine-sulfide).

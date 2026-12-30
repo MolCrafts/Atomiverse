@@ -1,6 +1,8 @@
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/ts_grid.h"
+#include "atomiverse/cpu/scf/slater_determinant.h"
+#include "cpu/scf/mbd_helpers.h"
 #include "support/reference.h"
 #include <array>
 #include <gtest/gtest.h>
@@ -103,4 +105,38 @@ TEST(TsGrid, ReverseContractsMovingGridAndDensityResponse)
     double h = 1e-5;
     EXPECT_NEAR(grad(0, 2) + grad(1, 2), 0, 1e-12);
     EXPECT_NEAR(grad(1, 2) + potential(0, 0), (displaced(h) - displaced(-h)) / (2 * h), 1e-8);
+}
+
+TEST(TsGrid, AddRhfResponseRelaxesMbdForces)
+{
+    constexpr double tolerance = 2e-6;
+    for (const auto& pin : atv_test::Reference::load<std::array<atv_test::MbdTrimer, 2>>("molecular_mbd_forces"))
+    {
+        cpu::Frame frame(9);
+        RealMatrix gradient = xt::zeros<double>({9, 3});
+        const auto det = atv_test::scf::load_mbd_trimer(pin, frame);
+        for (int i = 0; i < 9; ++i)
+        {
+            for (int d = 0; d < 3; ++d)
+                gradient(i, d) = -pin.fixed[i][d];
+        }
+
+        internal::IntegralWorkspace ints(frame, BasisSet::STO3G);
+        const auto density = det.density_total();
+        const internal::TsGrid grid(ints, density);
+        grid.add_rhf_response(det, pin.adjoint, gradient);
+        for (const auto& forces : pin.relaxed)
+        {
+            double frozen_error = 0;
+            for (int i = 0; i < 9; ++i)
+            {
+                for (int d = 0; d < 3; ++d)
+                {
+                    EXPECT_NEAR(-gradient(i, d), forces[i][d], tolerance);
+                    frozen_error = std::max(frozen_error, std::abs(pin.fixed[i][d] - forces[i][d]));
+                }
+            }
+            EXPECT_GT(frozen_error, tolerance);
+        }
+    }
 }

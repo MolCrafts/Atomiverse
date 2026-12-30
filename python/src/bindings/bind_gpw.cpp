@@ -459,17 +459,8 @@ void bind_method(nb::module_& m, const char* name)
 void bind_values(nb::module_& m)
 {
     using namespace ATV::gpw;
-    using ATV::electronic::KPointList;
     bind_monkhorst_pack(m);
-    nb::class_<KPointList>(m, "KPointList", "Explicit k points of a periodic calculation.")
-        .def(
-            "__init__",
-            [](KPointList* self, std::vector<std::array<double, 3>> points, std::vector<double> weights) {
-                new (self) KPointList{std::move(points), std::move(weights)};
-            },
-            nb::arg("points"), nb::arg("weights"))
-        .def_ro("points", &KPointList::points, "Fractional coordinates.")
-        .def_ro("weights", &KPointList::weights, "Relative weights, one per point.");
+    bind_k_point_list(m);
 
     nb::enum_<PlusUProjector>(m, "GpwPlusUProjector", "Projector of the DFT+U occupation.")
         .value("GrossMulliken", PlusUProjector::GrossMulliken)

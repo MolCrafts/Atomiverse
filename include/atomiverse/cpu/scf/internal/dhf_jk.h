@@ -30,7 +30,7 @@ inline void spinor_product(auto& out, const auto& a, const auto& b, char left = 
 class DhfJK
 {
   public:
-    DhfJK(const IntegralView& ints, ComplexMatrix u, bool gaunt = false,
+    DhfJK(const IntegralView& ints, ComplexMatrix u, bool with_ssss, bool gaunt = false,
           std::size_t cache_bytes = 512ULL * 1024 * 1024);
     ~DhfJK();
     /// Separate Hermitian Coulomb and exchange matrices for a four-component density.
@@ -43,6 +43,11 @@ class DhfJK
         int a, b, c, d;
         double s, x, y, z;
     };
+    struct Small
+    {
+        int a, b, c, d;
+        double t[4][4];
+    };
     struct Derivative
     {
         native::ShellBlock raised, lowered;
@@ -52,9 +57,11 @@ class DhfJK
     struct Gaunt;
     std::unique_ptr<Gaunt> gaunt_;
     void mixed_row(const Bra& bra, std::vector<Mixed>& row) const;
+    void small_row(std::size_t index, std::vector<Small>& row) const;
+    void small_pair();
     void large_pair();
     ComplexMatrix u_, cart_;
-    ComplexMatrix work_, pll_, ss_, sl_, jl_, kl_, js_, jc_, ks_;
+    ComplexMatrix work_, pll_, ss_, sl_, jl_, kl_, js_, jc_, ks_, kss_;
     std::pair<ComplexMatrix, ComplexMatrix> result_;
     std::array<RealMatrix, 6> density_, exchange_;
     std::array<RealMatrix, 2> coulomb_;
@@ -65,5 +72,7 @@ class DhfJK
     std::unique_ptr<const RysProducts> ket_;
     std::vector<Bra> bra_;
     std::vector<std::vector<Mixed>> cache_;
+    std::vector<std::vector<Small>> small_cache_;
+    std::vector<Small> small_scratch_;
 };
 } // namespace ATV::cpu::scf::internal

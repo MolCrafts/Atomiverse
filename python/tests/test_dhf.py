@@ -37,7 +37,7 @@ if has_domain("hf"):
         # Point nuclei, STO-3G, SSLL, no SSSS correction or Breit, metric cutoff 1e-9,
         # two changes < 1e-11 Ha and orbital norm < 1e-8 Ha, conv_check=False.
         frame = _diatomic(9, [0.35, 0.48, 1.62])
-        method = atv.scf.DHF("STO-3G", tol=1e-11, residual=1e-8, max_iter=200)
+        method = atv.scf.DHF("STO-3G", tol=1e-11, residual=1e-8, max_iter=200, with_ssss=False)
         assert method.gaunt is False
         with pytest.raises(AttributeError):
             method.gaunt = True
@@ -58,7 +58,8 @@ if has_domain("hf"):
     def test_finite_energy(hcl):
         # PySCF 2.15.1 DHF/6-31G, hcl() in Bohr, core guess, SSLL only,
         # ssss_approx=None, full metric (1e-9), conv_check=False, same thresholds.
-        method = atv.scf.DHF("6-31G", tol=1e-11, residual=1e-8, nuclear_exponents={17: 4e8, 1: 2e9})
+        method = atv.scf.DHF("6-31G", tol=1e-11, residual=1e-8, nuclear_exponents={17: 4e8, 1: 2e9}, with_ssss=False)
+        assert not method.with_ssss
         assert method.residual == 1e-8
         result = method.calc_energy(hcl)
         assert result.converged
@@ -94,3 +95,32 @@ if has_domain("hf"):
         method = atv.scf.DHF("6-31G", tol=100.0, max_iter=3, residual=1e-8)
         with pytest.raises(RuntimeError, match="did not converge"):
             method.calc_energy(hcl)
+
+    def test_coulomb_override():
+        method = atv.scf.DHF("STO-3G", nuclear_exponents={17: 4e8}, with_ssss=True)
+        method.set_gaunt(True)
+        assert method.with_ssss
+        with pytest.raises(AttributeError):
+            method.with_ssss = False
+        with pytest.raises(RuntimeError, match=r"require the \(SS\|SS\)"):
+            atv.scf.DHF("STO-3G", with_ssss=False).calc_forces(_diatomic(9, [0.4, 0.65, 1.55]))
+
+    def test_point_energy():
+        # The off-axis HF pin in DhfCycle.BuildFockMatchesPointNucleusTotals.
+        reference = -100.07404902071546
+        frame = _diatomic(9, [0.4, 0.65, 1.55])
+        method = atv.scf.DHF("6-31G", tol=1e-11, residual=1e-8, max_iter=200)
+        assert method.with_ssss
+        result = method.calc_energy(frame)
+        assert result.converged
+        assert result.energy_ha == pytest.approx(reference, abs=1e-8, rel=0)
+        for key in ("energy", "energy_electronic"):
+            assert frame.meta[key] / 27.211386245988 == pytest.approx(reference, abs=1e-8, rel=0)
+
+    def test_nonconvergence_preserves_energies(hcl):
+        hcl.meta["energy"] = 7.0
+        hcl.meta["energy_electronic"] = -11.0
+        with pytest.raises(RuntimeError, match="did not converge"):
+            atv.scf.DHF("6-31G", max_iter=1).calc_energy(hcl)
+        assert hcl.meta["energy"] == 7.0
+        assert hcl.meta["energy_electronic"] == -11.0

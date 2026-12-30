@@ -28,8 +28,9 @@ void product(ComplexMatrix& out, const ComplexMatrix& a, const ComplexMatrix& b,
 }
 } // namespace
 
-GksCycle::GksCycle(const Frame& frame, BasisSet basis, int charge, const ComplexMatrix* seed)
-    : ints_(frame, basis, charge, false, {}, {}, false, true), coulomb_(ints_.view(), 4000., 1e-16)
+GksCycle::GksCycle(const Frame& frame, BasisSet basis, int charge, const ComplexMatrix* seed,
+                   const MulticollinearPbe* pbe)
+    : pbe_(pbe), ints_(frame, basis, charge, false, {}, {}, false, true), coulomb_(ints_.view(), 4000., 1e-16)
 {
     const int n = ints_.n_basis;
     const int d = 2 * n;
@@ -59,7 +60,7 @@ GksCycle::GksCycle(const Frame& frame, BasisSet basis, int charge, const Complex
     const auto atoms = view.elemental_atoms();
     grid_ = MolecularGrid(atoms.data(), static_cast<int>(atoms.size()), GridLevel::Fine);
     const int nc = view.n_ao_cart();
-    ao_.build(grid_, view.shells, nc, false);
+    ao_.build(grid_, view.shells, nc, pbe_ != nullptr);
     workers_.resize(omp_get_max_threads());
     for (auto& p : pauli_)
     {
@@ -114,28 +115,10 @@ void GksCycle::prepare_scf()
     }
 }
 
-void GksCycle::integrate_block(const XCGridBasis::Block& block, Workspace& w, EnergySum& sum) const
+void GksCycle::evaluate_lsda(const XCGridBasis::Block& block, Workspace& w, EnergySum& sum) const
 {
-    const auto& fields = ints_.spherical() ? cart_ : pauli_;
-    const int m = static_cast<int>(block.ao.size());
-    const int ng = block.ng;
-    if (m == 0 || ng == 0)
-    {
-        return;
-    }
-    const auto* phi = block.phi.data();
     auto& v = w.values;
-    for (int k = 0; k < 4; ++k)
-    {
-        for (int j = 0; j < m; ++j)
-        {
-            for (int i = 0; i < m; ++i)
-            {
-                w.compact[i + m * j] = fields[k](block.ao[i], block.ao[j]);
-            }
-        }
-        contract_xc_density(ng, m, phi, nullptr, w.compact.data(), w.product.data(), v[k].data(), nullptr, nullptr);
-    }
+    const int ng = block.ng;
     // Eigenvalues of (n I + m.sigma)/2. Differentiate the norm
     // only away from the unpolarized limit. Reuse rho as w*dE/dP.
     namespace xc = ATV::electronic::internal;
@@ -211,13 +194,82 @@ void GksCycle::integrate_block(const XCGridBasis::Block& block, Workspace& w, En
         }
         ++g;
     }
+}
+
+void GksCycle::evaluate_pbe(const XCGridBasis::Block& block, Workspace& w, EnergySum& sum) const
+{
+    auto& v = w.values;
+    const int ng = block.ng;
+    for (int g = 0; g < ng; ++g)
+    {
+        MulticollinearPbe::Fields rho{};
+        for (int k = 0; k < 4; ++k)
+        {
+            rho[k][0] = v[k][g];
+            for (int d = 0; d < 3; ++d)
+                rho[k][d + 1] = w.gradients[k][d * ng + g];
+        }
+        const auto point = pbe_->evaluate(rho);
+        const double weight = grid_.points[block.g0 + g].weight;
+        sum.add(weight * point.energy_density);
+        // X = w (v_rho phi / 2 + v_grad . grad phi). Add both
+        // derivatives of the AO product via phi^T X + X^T phi below.
+        for (int k = 0; k < 4; ++k)
+        {
+            v[k][g] = 0.5 * weight * point.potential[k][0];
+            for (int d = 0; d < 3; ++d)
+                w.gradients[k][d * ng + g] = weight * point.potential[k][d + 1];
+        }
+    }
+}
+
+template <bool Gga>
+void GksCycle::integrate_block(const XCGridBasis::Block& block, Workspace& w, EnergySum& sum) const
+{
+    const auto& fields = ints_.spherical() ? cart_ : pauli_;
+    const int m = static_cast<int>(block.ao.size());
+    const int ng = block.ng;
+    if (m == 0 || ng == 0)
+    {
+        return;
+    }
+    const auto* phi = block.phi.data();
+    const double* dao[] = {block.dx.data(), block.dy.data(), block.dz.data()};
+    auto& v = w.values;
+    for (int k = 0; k < 4; ++k)
+    {
+        for (int j = 0; j < m; ++j)
+        {
+            for (int i = 0; i < m; ++i)
+            {
+                w.compact[i + m * j] = fields[k](block.ao[i], block.ao[j]);
+            }
+        }
+        contract_xc_density(ng, m, phi, dao, w.compact.data(), w.product.data(), v[k].data(),
+                            Gga ? w.gradients[k].data() : nullptr, nullptr);
+    }
+    if constexpr (Gga)
+    {
+        evaluate_pbe(block, w, sum);
+    }
+    else
+    {
+        evaluate_lsda(block, w, sum);
+    }
     for (int k = 0; k < 4; ++k)
     {
         for (int i = 0; i < m; ++i)
         {
             for (int g = 0; g < ng; ++g)
             {
-                w.product[i * ng + g] = phi[i * ng + g] * v[k][g];
+                const int index = i * ng + g;
+                double value = phi[index] * v[k][g];
+                if constexpr (Gga)
+                {
+                    for (int d = 0; d < 3; ++d)
+                        value += dao[d][index] * w.gradients[k][d * ng + g];
+                }
+                w.product[index] = value;
             }
         }
         linalg::internal::gemm('T', 'N', m, m, ng, 1., phi, ng, w.product.data(), ng, 0., w.compact.data(), m);
@@ -225,7 +277,7 @@ void GksCycle::integrate_block(const XCGridBasis::Block& block, Workspace& w, En
         {
             for (int i = 0; i <= j; ++i)
             {
-                w.potential[k](block.ao[i], block.ao[j]) += w.compact[i + m * j];
+                w.potential[k](block.ao[i], block.ao[j]) += w.compact[i + m * j] + (Gga ? w.compact[j + m * i] : 0.);
             }
         }
     }
@@ -249,7 +301,14 @@ void GksCycle::integrate()
 #pragma omp for schedule(static)
         for (const auto& block : ao_.blocks)
         {
-            integrate_block(block, w, sum);
+            if (pbe_)
+            {
+                integrate_block<true>(block, w, sum);
+            }
+            else
+            {
+                integrate_block<false>(block, w, sum);
+            }
         }
         w.energy = sum.value();
     }

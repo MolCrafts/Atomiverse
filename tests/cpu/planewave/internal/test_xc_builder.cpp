@@ -852,6 +852,8 @@ TEST(XCBuilder, StepRejectsMolecularFunctionals)
     XCBuilder builder;
     builder.prepare(ws);
     EXPECT_THROW(builder.step(ws, cpu::xc::XCType::PW92), std::invalid_argument);
+    EXPECT_THROW(builder.step(ws, cpu::xc::XCType::M062X), std::invalid_argument);
+    EXPECT_THROW(builder.step(ws, cpu::xc::XCType::WB97M), std::invalid_argument);
     EXPECT_THROW(builder.step(ws, cpu::xc::XCType::WB97X), std::invalid_argument);
 }
 

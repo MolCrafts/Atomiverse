@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/scf/internal/complex_ghf.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
+#include "atomiverse/cpu/scf/internal/multicollinear_pbe.h"
 #include "atomiverse/cpu/scf/xc_grid_engine.h"
 #include <array>
 #include <limits>
@@ -23,7 +24,8 @@ struct GksResult
 class GksCycle
 {
   public:
-    GksCycle(const Frame& frame, BasisSet basis, int charge, const ComplexMatrix* seed);
+    GksCycle(const Frame& frame, BasisSet basis, int charge, const ComplexMatrix* seed,
+             const MulticollinearPbe* pbe = nullptr);
     void prepare_scf();
     void fock();
     void mix();
@@ -41,11 +43,16 @@ class GksCycle
     {
         Fields potential;
         std::array<std::array<double, XCGridBasis::kBlockSize>, 4> values{};
+        std::array<std::array<double, std::size_t{3} * XCGridBasis::kBlockSize>, 4> gradients{};
         std::vector<double> compact, product;
         double energy = 0;
     };
+    void evaluate_pbe(const XCGridBasis::Block& block, Workspace& w, EnergySum& sum) const;
+    void evaluate_lsda(const XCGridBasis::Block& block, Workspace& w, EnergySum& sum) const;
+    template <bool Gga>
     void integrate_block(const XCGridBasis::Block& block, Workspace& w, EnergySum& sum) const;
     void integrate();
+    const MulticollinearPbe* pbe_;
     IntegralWorkspace ints_;
     ExactJK::CoulombStep coulomb_;
     MolecularGrid grid_;

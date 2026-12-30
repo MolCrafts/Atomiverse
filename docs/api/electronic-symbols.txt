@@ -116,6 +116,9 @@
 ::: ATV::cpu::scf::DirectRPA
 ::: ATV::cpu::scf::DirectRPAResult
 ::: ATV::cpu::scf::EAADC2Result
+::: ATV::cpu::scf::EAADC3Result
+::: ATV::cpu::scf::EDA
+::: ATV::cpu::scf::EDAResult
 ::: ATV::cpu::scf::EOMEACCSDResult
 ::: ATV::cpu::scf::EOMEECCSDResult
 ::: ATV::cpu::scf::EOMIPCCSDResult
@@ -140,12 +143,15 @@
 ::: ATV::cpu::scf::GHF
 ::: ATV::cpu::scf::GHF::coulomb_matrix
 ::: ATV::cpu::scf::GKS
+::: ATV::cpu::scf::GKS::spin_samples
+::: ATV::cpu::scf::GKS::xc
 ::: ATV::cpu::scf::GradientResult
 ::: ATV::cpu::scf::HF3c
 ::: ATV::cpu::scf::HF3cResult
 ::: ATV::cpu::scf::Hessian
 ::: ATV::cpu::scf::HubbardDMET
 ::: ATV::cpu::scf::InitGuess
+::: ATV::cpu::scf::IPADC2DensityResult
 ::: ATV::cpu::scf::IPADC2Result
 ::: ATV::cpu::scf::KRHF
 ::: ATV::cpu::scf::KRHF::calc_stress
@@ -169,6 +175,7 @@
 ::: ATV::cpu::scf::Polarizability
 ::: ATV::cpu::scf::NEVPT2
 ::: ATV::cpu::scf::NEVPT2Result
+::: ATV::cpu::scf::OrbitalProjection
 ::: ATV::cpu::scf::QDNEVPT2
 ::: ATV::cpu::scf::QDNEVPT2Result
 ::: ATV::cpu::scf::RHF
@@ -200,6 +207,7 @@
 ::: ATV::cpu::scf::UBSEResult
 ::: ATV::cpu::scf::UHF
 ::: ATV::cpu::scf::UHF::initial_density
+::: ATV::cpu::scf::UHF::occupied_coefficients
 ::: ATV::cpu::scf::UIPADC3Result
 ::: ATV::cpu::scf::UKS
 ::: ATV::cpu::scf::WithSolvent

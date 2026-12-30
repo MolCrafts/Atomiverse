@@ -83,6 +83,15 @@ class GpwBerry(Case):
         return berry.compute(method, frame)
 
 
+class OrbitalTransfer(Case):
+    """Occupied neutral water orbitals in two different AO spaces."""
+
+    name = "ao-cross-overlap"
+    needs = ("ATV_BUILD_HF",)
+    source = "6-31G"
+    target = "def2-SVP"
+
+
 class AdiabaticPath(Case):
     """Tully simple avoided crossing at a prescribed speed of 0.02 Bohr per atomic time."""
 
@@ -513,6 +522,16 @@ def rhf_sto3g():
     return method
 
 
+def dftb3_kmesh():
+    se = atv.semiempirical
+    method = se.DFTB3(se.DftbSkSet.threeob, boundary=se.DftbBoundary.lattice)
+    method.set_hubbard_derivatives(se.k3obHubbardDerivsHa)
+    method.set_k_points(se.MonkhorstPack((3, 1, 1)))
+    method.set_convergence(1e-11)
+    method.set_max_iter(200)
+    return method
+
+
 def gfn2_field():
     method = atv.semiempirical.GFN2()
     method.set_electric_field((0.001, -0.001, 0.0005))
@@ -694,6 +713,19 @@ def dftb2(boundary: str):
     return method
 
 
+def rhf_x2c():
+    method = atv.scf.RHF("6-31G", max_iter=200, x2c=True)
+    method.set_convergence(1e-11, 1e-8)
+    return method
+
+
+def _dftb2_fermi_periodic():
+    method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, electronic_temperature=30000)
+    method.set_convergence(1e-11)
+    method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
+    return method
+
+
 def _cvs_ip_adc2x(frame):
     rhf = atv.scf.RHF("STO-3G", tol=1e-12)
     rhf.set_convergence(rhf.tol, residual=1e-12)
@@ -719,12 +751,12 @@ def dftb2_3ob_charge():
 
 
 def _dhf(frame):
-    method = atv.scf.DHF("6-31G", tol=1e-11, residual=1e-8, nuclear_exponents={1: 2e9})
+    method = atv.scf.DHF("6-31G", tol=1e-11, residual=1e-8, nuclear_exponents={1: 2e9}, with_ssss=False)
     return method.calc_energy(frame).energy_ha * HARTREE
 
 
 def _dhf_gaunt(frame):
-    method = atv.scf.DHF("STO-3G", tol=1e-11, residual=1e-8, max_iter=200)
+    method = atv.scf.DHF("STO-3G", tol=1e-11, residual=1e-8, max_iter=200, with_ssss=False)
     method.set_gaunt(True)
     return method.calc_energy(frame).energy_ha * HARTREE
 
@@ -850,9 +882,33 @@ def _rhf_cdiis(frame, want):
     assert method.converged() and 0 <= method.diis_error < method.residual_tol
 
 
+def _rhf_guess(frame, want, guess):
+    method = atv.scf.RHF("6-31G", max_iter=200)
+    method.set_init_guess(guess)
+    method.set_diis(8, start=1)
+    method.set_damping(0.0)
+    method.set_convergence(1e-11, residual=1e-8)
+    if FORCE in want:
+        method.calc_forces(frame)
+    else:
+        method.calc_energy(frame)
+    assert method.converged()
+
+
 def _ccsd_density(frame):
     method = atv.scf.CCSD(atv.scf.RHF("STO-3G", tol=1e-12))
     return method.calc_density(frame).e_tot * HARTREE
+
+
+def _ccsd_t_gradient(frame, want):
+    reference = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+    reference.set_convergence(1e-12, residual=1e-10)
+    method = atv.scf.CCSD(reference)
+    method.set_convergence(1e-11)
+    if FORCE in want:
+        method.calc_forces(frame, triples=True)
+    else:
+        method.ccsd_t(frame)
 
 
 def _counterpoise(frame):
@@ -866,8 +922,10 @@ def _methylene():
     return System(np.array([6, 1, 1]), np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.4], [-1.0, 0.0, 0.4]]))
 
 
-def _spin_flip(frame, solver, count):
-    mf = atv.scf.UHF("STO-3G", 5, 3, max_iter=200)
+def _spin_flip(frame, solver, count, populations=(5, 3), memory_mb=None):
+    mf = atv.scf.UHF("STO-3G", *populations, max_iter=200)
+    if memory_mb is not None:
+        mf.set_max_memory_mb(memory_mb)
     mf.set_init_guess("minao")
     mf.set_convergence(1e-11, residual=1e-10)
     mf.calc_energy(frame)
@@ -896,6 +954,38 @@ def _uhf_stability(frame):
 
 def _mp2(frame):
     return atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
+
+
+def _m06_2x():
+    method = atv.scf.RKS("6-31G*", "M06-2X", tol=1e-11)
+    # The high-order kinetic density fit needs dense angular quadrature
+    # to resolve the torque under a general rotation.
+    method.set_grid(100, 770)
+    method.set_convergence(1e-11, residual=1e-8)
+    return method
+
+
+def _ip_adc2_density(frame):
+    mf = atv.scf.RHF("STO-3G", max_iter=200)
+    mf.set_convergence(1e-11, 1e-10)
+    mf.calc_energy(frame)
+    state = atv.scf.ADC(mf).ip_adc2_density()
+    dm = state.density_mo[0]
+    np.testing.assert_allclose(dm, dm.T, atol=1e-10, rtol=0)
+    np.testing.assert_allclose(dm.trace(), 9, atol=1e-10, rtol=0)
+    return state.spectrum.energy_ev[0]
+
+
+def _gmp2(frame):
+    mf = atv.scf.GHF("STO-3G", 3, max_iter=2500, spin_rotation=2 * np.pi / 3)
+    mf.set_damping(0.0)
+    mf.set_diis(8, start=0)
+    mf.set_convergence(1e-12, residual=1e-10)
+    result = atv.scf.MP2(mf).calc_energy(frame)
+    z = mf.spin_density_block("alpha", "alpha") - mf.spin_density_block("beta", "beta")
+    moments = np.stack([2 * mf.spin_density_block().diagonal(), z.diagonal()])
+    assert np.linalg.svd(moments, compute_uv=False)[1] > 1e-3
+    return result.e_tot * HARTREE
 
 
 def _mp4(frame):
@@ -994,6 +1084,14 @@ def _contour_gap(frame):
     return (lumo - homo) * HARTREE
 
 
+def _ea_adc3(frame):
+    mf = atv.scf.RHF("STO-3G", max_iter=200)
+    mf.set_init_guess("minao")
+    mf.set_convergence(1e-11, 1e-9)
+    mf.calc_energy(frame)
+    return atv.scf.ADC(mf).ea_adc3().energy_ev[0]
+
+
 def _uadc3(frame):
     mf = atv.scf.UHF("STO-3G", 5, 4, charge=1, max_iter=200)
     mf.set_init_guess("minao")
@@ -1063,6 +1161,13 @@ def _linearized_gap(frame):
 
 def _oxygen():
     return System(np.array([8, 8]), np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 1.2075]]))
+
+
+def uks_lsda():
+    ks = atv.scf.UKS("STO-3G", 9, 7, "LSDA", max_iter=200)
+    ks.set_init_guess("minao")
+    ks.set_convergence(1e-11, 1e-9)
+    return ks
 
 
 def _df_uccsd(frame):
@@ -1285,6 +1390,11 @@ def _mbd(frame):
     return atv.scf.MBD().calc_energy(frame) * HARTREE
 
 
+def _mbd_forces(frame, _want):
+    frame.box = None
+    atv.scf.MBD(rhf_sto3g()).calc_forces(frame)
+
+
 def _mol_ts(frame, _want):
     # Even the displaced energy reads use the joint energy and force solve.
     frame.box = None
@@ -1394,6 +1504,52 @@ def _neb_initial_band(frame, want):
     frame.meta["energy"] = peak.meta["energy"]
     for key in ("fx", "fy", "fz"):
         frame["atoms"].insert(key, peak["atoms"][key].copy())
+
+
+def _hybrid_bonded(frame, want):
+    """Recompile the perturbed geometry, retaining the two source types per block."""
+    ff = molpy.ff.forcefield.ForceField(units="metal")
+    a = ff.def_style("atom", "full").def_type("0", mass=12.0)
+    ff.def_style("bond", "harmonic").def_type("one", a, a, k=42.0, r0=1.19, lammps_type_id=1)
+    ff.def_style("bond", "class2").def_type("two", a, a, r0=1.34, k2=32.0, k3=-2.0, k4=1.5, lammps_type_id=2)
+    ff.def_style("angle", "harmonic").def_type("one", a, a, a, k=8.0, theta0=106.0, lammps_type_id=1)
+    ff.def_style("angle", "class2").def_type(
+        "two",
+        a,
+        a,
+        a,
+        theta0=111.0,
+        k2=11.0,
+        k3=-1.0,
+        k4=0.7,
+        bb_m=1.2,
+        bb_r1=1.21,
+        bb_r2=1.38,
+        ba_n1=0.8,
+        ba_n2=-0.35,
+        ba_r1=1.24,
+        ba_r2=1.32,
+        lammps_type_id=2,
+    )
+    ff.def_style("dihedral", "multi/harmonic").def_type(
+        "one", a, a, a, a, a1=0.3, a2=-0.8, a3=0.25, a4=0.5, a5=-0.11, lammps_type_id=1
+    )
+    ff.def_style("dihedral", "charmm").def_type(
+        "two", a, a, a, a, k=0.72, periodicity=3, phase=37.0, w=0.0, lammps_type_id=2
+    )
+    ff.def_style("improper", "harmonic").def_type("one", a, a, a, a, k=0.83, chi0=0.0, lammps_type_id=1)
+    ff.def_style("improper", "cvff").def_type("two", a, a, a, a, k=0.41, sign=-1, periodicity=2, lammps_type_id=2)
+    for block in ("bonds", "angles", "dihedrals", "impropers"):
+        frame[block].insert("type_id", 1 + np.arange(frame[block].n_rows, dtype=np.uint64) % 2)
+    system = atv.forcefield.compile(ff, frame, units="metal")
+    driver = atv.Evaluate(units="metal")
+    for term in system.evaluators:
+        driver.set_evaluator(term)
+    driver.run(system.frame)
+    for key in ("energy", "stress"):
+        frame.meta[key] = system.frame.meta[key]
+    for key in ("fx", "fy", "fz"):
+        frame["atoms"].insert(key, system.frame["atoms"][key].copy())
 
 
 def _class2():
@@ -2810,6 +2966,11 @@ METHODS = [
     Method("bond-harmonic-restrain", lambda: replace(
         chain(), cell=np.diag([12., 13., 14.]), xyz=chain().xyz * [1.1, 0.9, 1.2] + 2,
     ), _bond_harmonic_restrain, frozenset({FORCE, STRESS}), (_FF,)),
+    *(Method("bond-harmonic-shift" + ("-cut" if cut else ""), lambda: replace(
+        chain().moved([2, 2, 2]), cell=np.diag([12., 13., 14.]),
+    ), classical(None, lambda cut=cut: atv.potentials.bond.HarmonicShift(
+        [0., 2.], [0., 1.3], [1., 1.55], truncate=cut,
+    )), frozenset({FORCE, STRESS}), (_FF,)) for cut in (False, True)),
     Method("angle-dipole", lambda: replace(point_dipoles(), topology={"angles": np.array([[0, 1, 2]])}),
            classical(None, lambda: atv.potentials.angle.Dipole([0.0, 2.1], [0.0, np.deg2rad(63)])), frozenset({FORCE}), (_FF,)),
     Method("angle-mm3", chain, classical(None, lambda: atv.potentials.angle.MM3([0.0, 2.5], [0.0, 1.95])), frozenset({SYMMETRY, SIZE}), (_FF,)),
@@ -2818,6 +2979,7 @@ METHODS = [
         [[], []], 128, [.8, .73], [1.2, 1.4], [2.7, 2.9], spline=True),
     ), frozenset({FORCE, STRESS}), (_FF,)),
     Method("bond-mm3", chain, classical(None, lambda: atv.potentials.bond.MM3([2.0, 3.5], [1.5, 1.6])), _ISOLATED, (_FF,)),
+    Method("bond-nonlinear", chain, classical(None, lambda: atv.potentials.bond.Nonlinear([2.0, 3.5], [1.5, 1.6], [1.5, 1.75])), _ISOLATED, (_FF,)),
     Method("bond-squared-distance", chain, classical(None, lambda: atv.potentials.bond.SquaredDistance([0.0, 2.0], [0.0, 1.53])), _ISOLATED, (_FF,)),
     Method("bond-table-spline", lambda: replace(
         chain(), cell=np.diag([12., 13., 14.]), xyz=chain().xyz + 2,
@@ -2903,6 +3065,7 @@ METHODS = [
         Method(name, branched_chain, classical(4.0, term), _ISOLATED, _PAIRS)
         for name, term in {
             "angle-cosine": lambda: atv.potentials.angle.Cosine([0.0, 1.5]),
+            "angle-cross": lambda: atv.potentials.angle.Cross([0., 3.25], [0., -1.75], [0., 2.625], [0., 1.05], [0., 1.37], [0., 1.87]),
             "angle-fourier-simple": lambda: atv.potentials.angle.FourierSimple([0, 2], [0, -0.375], [0, 3]),
             "angle-gaussian": lambda: atv.potentials.angle.Gaussian([300., 310.], [[(1., .6, 1.5)], [(.43, .51, 1.54), (.78, .74, 2.08)]]),
             "angle-mwlc": lambda: atv.potentials.angle.WormLikeChain([0., 0.12], [0., 0.02], [0., 0.1], [300., 300.]),
@@ -2911,15 +3074,18 @@ METHODS = [
             "angle-cosine-delta": lambda: atv.potentials.angle.CosineShift([0.0, 0.75], [0.0, 1.8], "delta"),
             "angle-cosine-periodic": lambda: atv.potentials.angle.CosinePeriodic([0.0, 1.5], [1, -1], [1, 3]),
             "angle-cosine-shift": lambda: atv.potentials.angle.CosineShift([0.0, 1.5], [0.0, 1.8]),
+            "angle-cosine-squared-restricted": lambda: atv.potentials.angle.CosineSquaredRestricted([0.0, 1.5], [0.0, 1.8]),
             "angle-cosine-shift-exp": lambda: atv.potentials.angle.CosineShiftExp([0.0, 1.5], [0.0, 1.8], [0.0, 8.0]),
             "dihedral-charmm": lambda: atv.potentials.dihedral.Charmm([0.0, 0.06], [1, 3], [0.0, 0.4]),
             "dihedral-cosine-shift-exp": lambda: atv.potentials.dihedral.CosineShiftExp([0., 0.06], [0., 0.4], [0., 2.]),
             "dihedral-helix": lambda: atv.potentials.dihedral.Helix([0, 0.73], [0, -0.28], [0, 0.41]),
             "dihedral-cosine-squared-restricted": lambda: atv.potentials.dihedral.CosineSquaredRestricted([0.0, 0.06], [0.0, 0.4]),
             "dihedral-multi-harmonic": lambda: atv.potentials.dihedral.MultiHarmonic([[], [0.05, 0.04, -0.03, 0.06]]),
+            "improper-cosine-squared": lambda: atv.potentials.improper.CosineSquared([0., 0.8], [0., 0.]),
             "dihedral-quadratic": lambda: atv.potentials.dihedral.Quadratic([0.0, 0.8], [0.0, 0.4]),
             "dihedral-spherical": lambda: atv.potentials.dihedral.Spherical([[], [atv.potentials.dihedral.SphericalTerm(0.06, 2, 0.4, 1.2, 1, 0.3, 0.6, 3, -0.2, 1.1)]]),
             "improper-harmonic": lambda: atv.potentials.improper.Harmonic([0.0, 0.8], [0.0, 0.2]),
+            "improper-inversion-harmonic": lambda: atv.potentials.improper.InversionHarmonic([0.0, 0.8], [0.0, 0.2]),
             "improper-cvff": lambda: atv.potentials.improper.Cvff([0.0, 0.3], [1, -1], [1, 2]),
             "improper-distance": lambda: atv.potentials.improper.Distance([0.0, 2.75], [0.0, 1.125]),
             "improper-distance-harmonic": lambda: atv.potentials.improper.DistanceHarmonic([1.75, 2.25], [0.375, -0.25]),
@@ -2929,6 +3095,7 @@ METHODS = [
             "improper-umbrella": lambda: atv.potentials.improper.Umbrella([1.5, 2.25], [0.0, 0.6]),
         }.items()
     ),
+    Method("hybrid-bonded", lambda: replace(branched_chain(), cell=np.eye(3)*20), _hybrid_bonded, frozenset({FORCE, STRESS}), (_FF, "ATV_BUILD_CLASS2")),
     Method("angle-class2-p6", branched_chain, classical(
         None,
         lambda: atv.potentials.angle.Class2([atv.potentials.angle.Class2Coeff(
@@ -3050,6 +3217,7 @@ METHODS = [
     Method("dftb2-3ob-periodic", water_box, evaluator(dftb2_3ob_periodic), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("stda-xtb", water, differenced(lambda frame: atv.semiempirical.StdaXtb(frame, 12.0).solve(1).energy_ev[0], step=0.00125), frozenset({SYMMETRY}), (_SQM,)),
     Method("td-dftb-kpoints", hydrogen_cell, energy_only(_td_dftb_mesh), frozenset({SYMMETRY}), (_SQM,)),
+    Method("dftb2-fermi-periodic", hydrogen_cell, evaluator(_dftb2_fermi_periodic), frozenset({FORCE, STRESS}), (_SQM,)),
     # The third singlet is coupled.
     Method("td-dftb3", water, energy_only(lambda frame: dftb3().td_casida(frame, 3).energy_ev[2]), frozenset({SYMMETRY}), (_SQM,)),
     Method("dftb2-onsite", water, evaluator(dftb2_onsite), _ISOLATED, (_SQM,)),
@@ -3058,6 +3226,7 @@ METHODS = [
     Method("dftb2-d3-atm", _skew_water, evaluator(lambda: _dftb_d3(True)), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb3", water, evaluator(dftb3), _ISOLATED, (_SQM,)),
     Method("dftb3-fractional", water, evaluator(lambda: dftb3(3.5)), _ISOLATED, (_SQM,)),
+    Method("dftb3-kmesh", water_box, evaluator(dftb3_kmesh), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb3-undamped", water, evaluator(lambda: dftb3(None)), _ISOLATED, (_SQM,)),
     Method("gfn0", water, evaluator(lambda: atv.semiempirical.GFN0()), _ISOLATED, (_SQM,)),
     Method("gfn0-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN0()), frozenset({FORCE, SYMMETRY}), (_SQM,)),
@@ -3074,7 +3243,12 @@ METHODS = [
     Method("ipea-open-shell", water, evaluator(lambda: atv.semiempirical.IPEA(charge=1, multiplicity=2)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     # molecular orbitals and densities
     Method("ghf-direct-spinor", water, energy_only(lambda frame: atv.scf.ComplexGHF("STO-3G", tol=1e-11, residual=1e-8).calc_energy(frame).energy_ha * HARTREE), frozenset({SYMMETRY}), (_HF,)),
+    Method("dhf-forces", lambda: System(
+        np.array([9, 1, 9, 1]),
+        np.array([[0., 0., 0.], [.31, -.42, .79], [2.96, .32, -.12], [3.2, .98, .52]])),
+        evaluator(lambda: atv.scf.DHF("STO-3G", tol=1e-11, residual=1e-8, max_iter=200)), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("dhf", hydrogen, energy_only(_dhf), frozenset({SYMMETRY, SIZE}), (_HF,)),
+    Method("dhf-point", water, energy_only(lambda frame: atv.scf.DHF("6-31G", tol=1e-11, residual=1e-8, max_iter=200).calc_energy(frame).energy_ha * HARTREE), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("dhf-gaunt", water, energy_only(_dhf_gaunt), frozenset({SYMMETRY}), (_HF,)),
     Method("periodic-oniom", _wrapped_oniom, classical(5.5, _periodic_oniom), frozenset({FORCE, SYMMETRY}), (_HF, _SQM, *_PAIRS)),
     Method("ghf-cfmm", hydrogen, _ghf_cfmm, frozenset({SIZE}), (_HF,)),
@@ -3089,6 +3263,7 @@ METHODS = [
     Method("rhf-svp", water, evaluator(lambda: spherical_hf(False)), _ISOLATED, (_HF,)),
     Method("uhf-svp", water, evaluator(lambda: spherical_hf(True)), _ISOLATED - {SIZE}, (_HF,)),
     Method("rhf-ri-jk", water, evaluator(lambda: _ri_jk(False)), frozenset({FORCE, SYMMETRY}), (_HF,)),
+    Method("rhf-x2c", water, evaluator(rhf_x2c), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("uhf-x2c", water, evaluator(_uhf_x2c), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("uhf-ri-jk", water, evaluator(lambda: _ri_jk(True)), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("rhf-minao", water, evaluator(lambda: atv.scf.RHF("def2-SVP", tol=1e-11)), _ISOLATED, (_HF,)),
@@ -3096,6 +3271,11 @@ METHODS = [
     Method("rhf-sto3g-hcl", lambda: System(
         np.array([17, 1]), np.array([[0.0, 0.0, 0.0], [0.27, -0.19, 1.26]])
     ).doubled([4.0, 1.0, 0.0]), evaluator(rhf_sto3g), _ISOLATED, (_HF,)),
+    Method("almo-eda", lambda: System(
+        np.ones(4, dtype=int),
+        np.array([[0., 0., 0.], [.74, 0., 0.], [.25, .31, 2.11], [.25, 1.05, 2.11]]),
+        columns={"group_mask": np.array([1, 1, 2, 2], dtype=np.uint64)},
+    ), energy_only(lambda f: atv.scf.EDA("STO-3G").calc_energy(f).polarization * HARTREE), frozenset({SYMMETRY}), (_HF,)),
     # Exchange of the two oxygens must carry the hydronium and hydroxide labels with them.
     Method("counterpoise", lambda: System(
         np.array([8, 1, 1] * 2),
@@ -3104,15 +3284,20 @@ METHODS = [
         columns={"group_mask": np.array([1, 1, 1, 2, 1, 2], dtype=np.uint64)},
     ), energy_only(_counterpoise), frozenset({SYMMETRY}), (_HF,)),
     Method("rhf-cdiis", displaced_water_chain, _rhf_cdiis, frozenset({FORCE}), (_HF,)),
+    Method("rhf-huckel", water, lambda frame, want: _rhf_guess(frame, want, "huckel"), frozenset({FORCE}), (_HF,)),
+    Method("rhf-sap", water, lambda frame, want: _rhf_guess(frame, want, "sap"), frozenset({FORCE}), (_HF,)),
     Method("wb97x", water, evaluator(_wb97x), _ISOLATED, (_HF,), grid=3e-4),
     Method("rohf-stability", _oxygen, energy_only(_rohf_stability), frozenset({SYMMETRY}), (_HF,)),
     Method("uhf-stability", water, energy_only(_uhf_stability), frozenset({SYMMETRY}), (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
+    Method("m06-2x", water, evaluator(_m06_2x), _ISOLATED, (_HF,), grid=3e-4),
     Method("cvs-ip-adc2x", water, energy_only(_cvs_ip_adc2x), frozenset({SYMMETRY}), (_HF,)),
     Method("gks", water, energy_only(lambda frame: atv.scf.GKS("STO-3G").calc_energy(frame).energy_ha * HARTREE), frozenset({SYMMETRY, SIZE}), (_HF,), grid=3e-4),
+    Method("gks-multicollinear-pbe", water, energy_only(lambda frame: atv.scf.GKS("STO-3G", xc="PBE", spin_samples=6).calc_energy(frame).energy_ha * HARTREE), frozenset({SYMMETRY, SIZE}), (_HF,), grid=3e-4),
     Method("rks-def2-mtzvp", water, evaluator(lambda: atv.scf.RKS("def2-mTZVP", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("rks-exchange", water, evaluator(_pbe0_exchange), _ISOLATED, (_HF,), grid=3e-4),
     Method("ccsd-density", water, energy_only(_ccsd_density), frozenset({SYMMETRY, SIZE}), (_HF,)),
+    Method("ccsd-t-gradient", water, _ccsd_t_gradient, frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("krhf", _periodic_dimer, evaluator(_krhf), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("krhf-stress", _periodic_dimer, evaluator(lambda: _periodic_stress(False)), frozenset({STRESS}), (_HF,), strain="any"),
     Method("kuhf", _periodic_dimer, evaluator(lambda: atv.scf.KUHF("STO-3G", 2, 0, tol=1e-11)), frozenset({FORCE, SYMMETRY}), (_HF,)),
@@ -3125,12 +3310,15 @@ METHODS = [
     Method("uks-qmmm", _embedded_water_ion, classical(5.0, lambda: _embedded_ion(atv.scf.UKS("6-31G", 5, 4, xc="PBE", charge=1))), frozenset({FORCE}), (_HF, *_PAIRS)),
     Method("rks-d4", water, evaluator(lambda: _ks_d4(0)), _ISOLATED - {SIZE}, (_HF,), grid=3e-4),
     Method("rks-provider", water, evaluator(lambda: _provider_ks(False)), _ISOLATED, (_HF,), grid=3e-4),
+    Method("uks-lsda-hessian", _oxygen, evaluator(uks_lsda), frozenset({FORCE}), (_HF,)),
     Method("uks-d4", water, evaluator(lambda: _ks_d4(1)), _ISOLATED - {SIZE}, (_HF,), grid=3e-4),
     Method("uks-provider", water, evaluator(lambda: _provider_ks(True)), _ISOLATED - {SIZE}, (_HF,), grid=3e-4),
     Method("casci-roots", water, energy_only(_casci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("df-casci", water, energy_only(_df_casci), frozenset({SYMMETRY}), (_HF,)),
     Method("fci-roots", hydrogen, energy_only(_fci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
+    Method("ip-adc2-density", water, energy_only(_ip_adc2_density), frozenset({SYMMETRY}), (_HF,)),
+    Method("gmp2", lambda: System(np.array([1, 1, 1]), np.array([[0., 0., 0.], [1., 0., 0.], [0.5, np.sqrt(3) / 2, 0.]])), energy_only(_gmp2), frozenset({SYMMETRY}), (_HF,)),
     Method("mp4", water, energy_only(_mp4), frozenset({SYMMETRY, SIZE}), (_HF,)),
     # Halving the displacement twice reduces the excited-state force truncation error by two orders.
     Method("eom-ee-ccsd", water, differenced(_eom_ee_ccsd, step=0.00125), frozenset({SYMMETRY}), (_HF,)),
@@ -3143,6 +3331,7 @@ METHODS = [
     Method("qd-nevpt2", water, energy_only(_qd_nevpt2), frozenset({SYMMETRY}), (_HF,)),
     Method("gf2", water, energy_only(_gf2_gap), frozenset({SYMMETRY}), (_HF,)),
     Method("g0w0-cd-gap", water, energy_only(_contour_gap), frozenset({SYMMETRY}), (_HF,)),
+    Method("ea-adc3", water, energy_only(_ea_adc3), frozenset({SYMMETRY}), (_HF,)),
     Method("uadc3-ee", water, energy_only(_uadc3), frozenset({SYMMETRY}), (_HF,)),
     Method("mp2-density", water, energy_only(_mp2_density), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("g0w0-linearized-gap", water, energy_only(_linearized_gap), frozenset({SYMMETRY}), (_HF,)),
@@ -3153,7 +3342,9 @@ METHODS = [
     Method("romp2-gradient", water, evaluator(_romp2_gradient), frozenset({FORCE}), (_HF,)),
     Method("ueom-ea-ccsd", water, energy_only(_ueom_ea_ccsd), frozenset({SYMMETRY}), (_HF,)),
     Method("sf-tda", _methylene, energy_only(lambda frame: _spin_flip(frame, atv.scf.SfTDA, 3)), frozenset({SYMMETRY}), (_HF,)),
+    Method("sf-tda-direct", _oxygen, energy_only(lambda f: _spin_flip(f, atv.scf.SfTDA, 4, (9, 7), 0)), frozenset({SYMMETRY}), (_HF,)),
     Method("sf-tdhf", _methylene, energy_only(lambda frame: _spin_flip(frame, atv.scf.SfTDHF, 2)), frozenset({SYMMETRY}), (_HF,)),
+    Method("sf-tdhf-direct", _oxygen, energy_only(lambda f: _spin_flip(f, atv.scf.SfTDHF, 3, (9, 7), 0)), frozenset({SYMMETRY}), (_HF,)),
     Method("local-cc", water_pair, energy_only(_local_cc), frozenset({SYMMETRY}), (_HF,)),
     Method("wb97m", water, evaluator(lambda: atv.scf.RKS("6-31G*", "WB97M", tol=1e-11)), frozenset({SYMMETRY, SIZE}), (_HF,), grid=3e-4),
     Method("wb97m-cation", water, evaluator(lambda: atv.scf.UKS("6-31G*", 5, 4, "WB97M", charge=1, tol=1e-11)), frozenset({SYMMETRY}), (_HF,), grid=3e-4),
@@ -3174,6 +3365,7 @@ METHODS = [
     Method("d3bj", lambda: replace(water().doubled([2.8, 0.0, 0.5]), units="metal"), classical(None, lambda: atv.scf.D3BJ()), _ISOLATED, (_HF,)),
     Method("d4", water_pair, _d4, _ISOLATED, (_HF,)),
     Method("mbd", lambda: replace(water(), columns={"hirshfeld_ratio": np.array([0.28, 0.39, 0.34])}), energy_only(_mbd), frozenset({SYMMETRY, SIZE}), (_HF,)),
+    Method("mbd-forces", water, _mbd_forces, frozenset({FORCE}), (_HF,)),
     Method("hf3c-gcp", water_pair, classical(32.0, lambda: atv.scf.GCP(atv.scf.GCP.Method.HF3c)), _ISOLATED, (_HF,)),
     Method("pbeh3c-gcp", water_pair, classical(32.0, lambda: atv.scf.GCP(atv.scf.GCP.Method.PBEh3c)), _ISOLATED, (_HF,)),
     Method("mol-ts", water, _mol_ts, frozenset({FORCE}), (_HF,)),

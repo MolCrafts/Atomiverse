@@ -13,6 +13,7 @@
 #include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
+#include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/string_view.h>
 #include <nanobind/stl/tuple.h>
@@ -1603,6 +1604,18 @@ void bind_bonds_and_torsions(nb::module_& m)
         .def(nb::init<std::vector<double>>(), nb::arg("K"))
         .def_prop_ro("K", &cpu::BondHarmonicRestrain::K, "Per-type energy/length**2 including the half factor.");
 
+    nb::class_<cpu::BondHarmonicShift, cpu::Component>(
+        m, "BondHarmonicShift",
+        "Shifted harmonic energy Umin*((r-r0)**2/(r0-rc)**2 - 1) per zero-based bond type. "
+        "Supply distinct r0 and rc. Truncation sets energy and force to zero only for r > rc. "
+        "At coincidence the force is zero.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, bool>(), nb::arg("Umin"),
+             nb::arg("r0"), nb::arg("rc"), nb::arg("truncate") = false)
+        .def_prop_ro("Umin", &cpu::BondHarmonicShift::Umin, "Signed well depths in run energy units.")
+        .def_prop_ro("r0", &cpu::BondHarmonicShift::r0, "Stationary distances in run length units.")
+        .def_prop_ro("rc", &cpu::BondHarmonicShift::rc, "Zero crossings in run length units.")
+        .def_prop_ro("truncate", &cpu::BondHarmonicShift::truncate, "Whether r > rc disables the bond.");
+
     nb::class_<cpu::BondGaussian, cpu::Component>(
         m, "BondGaussian",
         "Gaussian-mixture bond free energy -kBT log(sum A exp(-2((r-r0)/w)**2)/(w sqrt(pi/2))). "
@@ -1647,6 +1660,17 @@ void bind_bonds_and_torsions(nb::module_& m)
         "a physical unit scale. The force is zero at overlap.")
         .def(nb::init<const std::vector<cpu::BondNanotubeStretch::Row>&>(), nb::arg("rows"));
 
+    nb::class_<cpu::BondNonlinear, cpu::Component>(
+        m, "BondNonlinear",
+        "Nonlinear spring epsilon*s**2/(lambda_**2-s**2), s=r-r0. Supply finite epsilon [energy], "
+        "nonnegative r0 and positive lambda_ [length] per zero-based type. Use abs(s) < lambda_ "
+        "for physical springs. The law continues beyond the poles. Coincidence and poles raise RuntimeError.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>>(), nb::arg("epsilon"),
+             nb::arg("r0"), nb::arg("lambda_"))
+        .def_prop_ro("epsilon", &cpu::BondNonlinear::epsilon, "Per-type energy scales in run energy units.")
+        .def_prop_ro("r0", &cpu::BondNonlinear::r0, "Per-type equilibrium distances in run length units.")
+        .def_prop_ro("lambda_", &cpu::BondNonlinear::lambda, "Per-type extension limits in run length units.");
+
     // Keep the pure spring on its two-vector task wire. The bonded core
     // uses the local expanded component at zero offset, including its stretch limits.
     nb::class_<cpu::task::BondFeneParams>(
@@ -1670,6 +1694,33 @@ void bind_bonds_and_torsions(nb::module_& m)
         .def_ro("K", &TorsionTerm::K)
         .def_ro("n", &TorsionTerm::n)
         .def_ro("delta", &TorsionTerm::delta);
+    // Mixed compiler output borrows live components. Ordinary constructors
+    // below still return the transportable parameter mirrors.
+    using Values = std::vector<double>;
+    nb::class_<cpu::BondHarmonic, cpu::Component>(m, "_BondHarmonic").def(nb::init<Values, Values>());
+    nb::class_<cpu::AngleHarmonic, cpu::Component>(m, "_AngleHarmonic").def(nb::init<Values, Values>());
+    nb::class_<cpu::DihedralMultiHarmonic, cpu::Component>(m, "_DihedralMultiHarmonic")
+        .def(nb::init<std::vector<Values>>());
+    nb::class_<cpu::DihedralFourier, cpu::Component>(m, "_DihedralFourier")
+        .def(nb::init<std::vector<std::vector<TorsionTerm>>>());
+    nb::class_<cpu::ImproperHarmonic, cpu::Component>(m, "_ImproperHarmonic").def(nb::init<Values, Values>());
+    nb::class_<cpu::ImproperCvff, cpu::Component>(m, "_ImproperCvff")
+        .def(nb::init<Values, std::vector<int>, std::vector<int>>());
+    using Types = cpu::internal::BondedTypes;
+    nb::class_<Types>(m, "_BondedTypes")
+        .def(nb::init<std::vector<std::array<int, 3>>>())
+        .def("assign", &Types::assign<cpu::BondHarmonic>)
+        .def("assign", &Types::assign<cpu::AngleHarmonic>)
+        .def("assign", &Types::assign<cpu::DihedralMultiHarmonic>)
+        .def("assign", &Types::assign<cpu::DihedralFourier>)
+        .def("assign", &Types::assign<cpu::ImproperHarmonic>)
+#ifdef ATV_HAS_CLASS2
+        .def("assign", &Types::assign<cpu::BondClass2>)
+        .def("assign", &Types::assign<cpu::AngleClass2>)
+        .def("assign", &Types::assign<cpu::DihedralClass2>)
+        .def("assign", &Types::assign<cpu::ImproperClass2>)
+#endif
+        .def("assign", &Types::assign<cpu::ImproperCvff>);
     nb::class_<python::DihedralFourierParams>(m, "DihedralFourier",
                                               "Sum K(1 + cos(n phi - delta)) over TorsionTerm rows indexed by "
                                               "dihedral type_id. An empty row disables that type.")
@@ -1712,6 +1763,17 @@ void bind_bonds_and_torsions(nb::module_& m)
             "Positive weights require charges and a three-bond path. The "
             "total weight for each endpoint pair must be at most one.");
 
+    nb::class_<cpu::ImproperCosineSquared, cpu::Component>(
+        m, "ImproperCosineSquared",
+        "Ordered I→J and K→L bonds with unsigned angle theta. Supply K in run energy units and chi0 "
+        "in radians per zero-based type. For q = cos(theta - chi0), U = K*q*q/2 and forces are "
+        "-K*q times the gradient of cos(theta). For nonzero chi0 these forces are generally nonconservative. "
+        "If roundoff takes |cos(theta)| above 1, its magnitude is reduced by 0.001 before computing q. "
+        "Even at chi0=0 this can change U from K/2 to about 0.998001*K/2.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("chi0"))
+        .def_prop_ro("K", &cpu::ImproperCosineSquared::K)
+        .def_prop_ro("chi0", &cpu::ImproperCosineSquared::chi0);
+
     nb::class_<cpu::ImproperDistance, cpu::Component>(
         m, "ImproperDistance",
         "K2*d^2 + K4*d^4 for the distance from A to the plane BCD. Supply finite coefficients by raw type in run "
@@ -1735,6 +1797,14 @@ void bind_bonds_and_torsions(nb::module_& m)
             nb::arg("K"), nb::arg("chi0"),
             "Construct with force constants K [energy/rad^2] and equilibrium "
             "angles chi0 [rad] per improper type.");
+
+    nb::class_<cpu::ImproperInversionHarmonic, cpu::Component>(
+        m, "ImproperInversionHarmonic",
+        "K times the mean squared deviation of three unsigned elevations about the first atom. "
+        "Supply K [energy/rad²] and omega0 [rad] by zero-based improper type.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("omega0"))
+        .def_prop_ro("K", &cpu::ImproperInversionHarmonic::K)
+        .def_prop_ro("omega0", &cpu::ImproperInversionHarmonic::omega0);
 }
 
 void bind_coulomb(nb::module_& m)
@@ -2178,11 +2248,35 @@ void bind_list_and_angles(nb::module_& m)
         .def_prop_ro("theta0", &cpu::AngleCosineShiftExp::theta0)
         .def_prop_ro("a", &cpu::AngleCosineShiftExp::a);
 
+    nb::class_<cpu::AngleCross, cpu::Component>(
+        m, "AngleCross",
+        "Stretch–stretch and stretch–bend coupling on ordered nonzero i-j and k-j legs. "
+        "Supply six finite tables by raw angle type in run units. Kss has energy/length², "
+        "Kbs0 and Kbs1 energy/(length rad), r00 and r01 length, theta0 radians. "
+        "Only the angular force uses a sine floor of 0.001.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, std::vector<double>,
+                      std::vector<double>, std::vector<double>>(),
+             nb::arg("Kss"), nb::arg("Kbs0"), nb::arg("Kbs1"), nb::arg("r00"), nb::arg("r01"), nb::arg("theta0"))
+        .def_prop_ro("Kss", &cpu::AngleCross::Kss)
+        .def_prop_ro("Kbs0", &cpu::AngleCross::Kbs0)
+        .def_prop_ro("Kbs1", &cpu::AngleCross::Kbs1)
+        .def_prop_ro("r00", &cpu::AngleCross::r00)
+        .def_prop_ro("r01", &cpu::AngleCross::r01)
+        .def_prop_ro("theta0", &cpu::AngleCross::theta0);
+
     nb::class_<cpu::AngleCosineSquared, cpu::Component>(
         m, "AngleCosineSquared",
         "K (cos(theta) - cos(theta0))^2. Supply K in run energy units and "
         "theta0 in radians per angle type.")
         .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("theta0"));
+    nb::class_<cpu::AngleCosineSquaredRestricted, cpu::Component>(
+        m, "AngleCosineSquaredRestricted",
+        "K (cos(theta) - cos(theta0))^2 / sin(theta)^2 on minimum-image legs. "
+        "Index K (run energy units, half factor included) and theta0 (radians) by raw angle type. "
+        "Zero-length or collinear legs and cosines rounded to +/-1 raise RuntimeError.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("theta0"))
+        .def_prop_ro("K", &cpu::AngleCosineSquaredRestricted::K)
+        .def_prop_ro("theta0", &cpu::AngleCosineSquaredRestricted::theta0);
     nb::class_<cpu::AngleDipole, cpu::Component>(
         m, "AngleDipole",
         "Ordered (dipole, reference, dummy) angles. K in energy units and gamma0 in radians per raw type. "
