@@ -33,6 +33,19 @@ struct BondNonlinear : testing::Test
     void TearDown() override { bond.destroy({ctx, f}); }
 };
 
+TEST_F(BondNonlinear, DeclareGhostsCoversPartnerReadsAndForceReturns)
+{
+    GhostContract contract;
+    contract.declare(bond.declare_ghosts());
+    for (const auto& field : base_fields::kEngine)
+    {
+        const auto* declared = contract.find(field.name);
+        ASSERT_NE(declared, nullptr) << field.name;
+        EXPECT_EQ(declared->access, field.access);
+        EXPECT_EQ(declared->freshness, field.freshness);
+    }
+}
+
 TEST_F(BondNonlinear, LaunchHonorsIndependentForceAndStressRequests)
 {
     // LAMMPS 22 Jul 2025 Update 4, units lj, pair_style zero 3, bond_style nonlinear,
