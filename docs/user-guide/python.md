@@ -2568,6 +2568,49 @@ write-back contract as MD. `calc_energy()` computes **no** forces: after it, a
 frame's `fx`/`fy`/`fz` are whatever they were on the way in (zeros for a
 fresh frame), so call `calc_forces()` when you want them.
 
+**Choosing an initial density.**
+
+Use `set_init_guess` on a fresh method to compare cold starts. The read-only
+`init_guess` property reports the choice. RHF defaults to `"minao"` and UHF
+to `"hcore"`. A compatible density from a converged call takes precedence.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+
+for guess in ("huckel", "sap"):
+    method = atv.scf.RHF("6-31G", max_iter=200)
+    method.set_init_guess(guess)
+    method.set_convergence(1e-11, residual=1e-8)
+    method.set_diis(8, start=1)
+    method.set_damping(0.0)
+    density, overlap = method.initial_density(frame, with_overlap=True)
+    result = method.calc_energy(frame)
+    assert result.converged
+    print(method.init_guess, np.trace(density @ overlap), result.energy_ha)
+```
+
+Both starts give ten electrons and about −75.98397447 Ha for this water geometry.
+`"huckel"` uses full-basis extended Hückel parameters for H through Ar and
+s, p and d functions. `"sap"` uses the superposition of atomic potentials
+on the Fine grid by default. The molecular grid covers Z up to 86, subject
+to orbital basis availability. For a uniform SAP grid, call
+`method.set_grid(150, 770)` before inspecting the density. In Kohn–Sham
+calculations this also changes the exchange–correlation grid.
+Both guesses exclude ghosts and effective core potentials. GHF accepts
+only `"hcore"`.
+
 **Closed-shell B2PLYP energy.** Call `b2plyp(frame)` directly. It solves
 the hybrid KS reference once, then computes all-electron canonical MP2 on
 those orbitals. A different functional or an unconverged reference raises

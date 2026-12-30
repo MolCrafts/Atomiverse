@@ -45,7 +45,7 @@ within ``max_memory_mb`` (4000 MB by default). OpenMP uses the runtime thread
 count by default; ``set_threads(n)`` overrides it. Other controls include
 ``set_convergence(tol, residual=None)``, ``set_max_iter(n)``,
 ``set_diis(history, start=1)``, ``set_damping(fraction)``,
-``set_level_shift(shift)`` and ``set_init_guess`` (``"hcore"`` or ``"minao"``).
+``set_level_shift(shift)`` and ``set_init_guess`` (``"hcore"``, ``"minao"``, ``"huckel"`` or ``"sap"``).
 Read-only properties return the current values. A value out of range raises
 ``ValueError`` in the setter; unsupported method/control combinations raise in
 the native solver. CUDA controls retain their native
@@ -58,6 +58,14 @@ all centers, including ghosts. Spherical targets such as def2-SVP must
 retain full rank. Unsupported projections use the core Hamiltonian.
 RHF defaults to MINAO and UHF to Hcore. Set ``method.set_init_guess("hcore")``
 to request the latter explicitly.
+
+For a fresh molecular calculation, ``method.set_init_guess("huckel")``
+diagonalizes an extended Hückel matrix in the full AO basis (H through Ar,
+s, p and d functions). ``method.set_init_guess("sap")`` uses a superposition
+of atomic potentials on the molecular grid (Z up to 86). Use
+``method.set_grid(150, 770)`` for an unpruned SAP grid. Both guesses require
+real, all-electron centers. GHF accepts only Hcore. A compatible saved
+density takes priority over the selected cold start.
 
 ``method.initial_density(frame)`` returns an owned total AO density for
 RHF and an (alpha, beta) pair for UHF. With ``with_overlap=True`` it returns

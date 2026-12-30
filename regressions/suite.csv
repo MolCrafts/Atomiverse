@@ -398,3 +398,5 @@ scf.uhf-triplet-analytic,hartree-fock/uhf-analytic-hessian
 scf.krhf-stress,hartree-fock/k-point-rhf
 scf.kuhf-stress,hartree-fock/k-point-uhf
 pw.berry,dft/berry-polarization
+scf.rhf-huckel,hartree-fock/extended-hückel-initial-guess
+scf.rhf-sap,hartree-fock/superposition-of-atomic-potentials-sap-initial-guess

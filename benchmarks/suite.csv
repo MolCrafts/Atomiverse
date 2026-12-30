@@ -172,7 +172,6 @@ scf.romp2,post-hf/romp2,PySCF,--size 29 --threads 1
 vibration.phonon-asr,dft/translational-acoustic-sum-rule-for-supercell-ifcs,Closed-form spring spectrum,--threads 1
 vibration.phonon-dispersion,dft/translational-acoustic-sum-rule-for-supercell-ifcs,Closed-form spring spectrum,--threads 1
 md.rpmd,molecular-dynamics/periodic-lennard-jones-rpmd,OpenMM,--size 25 --param depth=5 --param beads=16 --threads 1 --warmup 3
-scf.rhf,hartree-fock/molecular-sto-3g-h-through-ar,PySCF,--variant chloroalkane-sto3g --size 13 --param forces=1 --threads 1
 md.ewald-group-group,force-fields/ewald-group-interaction-energy-and-force,LAMMPS,--threads 1
 component.kspace.pppm-charge-subset,force-fields/pppm-with-charge-threshold-mesh-assignment,LAMMPS,--threads 1 --size 36 --steps 100 --repeats 5
 md.rigid-nvt,molecular-dynamics/general-rigid-bodies,LAMMPS,--size 40 --steps 100 --threads 1
@@ -398,3 +397,4 @@ scf.uhf-hessian-sto3g,hartree-fock/uhf-analytic-hessian,PySCF,--size 10 --thread
 scf.krhf-stress,hartree-fock/k-point-rhf,PySCF,
 scf.kuhf-stress,hartree-fock/k-point-uhf,PySCF,
 pw.berry,dft/berry-polarization,Quantum ESPRESSO,--size 2 --threads 1
+scf.rhf,hartree-fock/superposition-of-atomic-potentials-sap-initial-guess,PySCF,--variant sap-631g --size 18 --threads 1
