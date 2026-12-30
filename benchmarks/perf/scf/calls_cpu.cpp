@@ -724,6 +724,23 @@ ATV_CALL("ea-adc2", waters, 4, {
     const auto hf = solved(rhf(), frame);
     return ADC{hf}.ea_adc2().energy_ev.front();
 });
+ATV_CALL("ea-adc3", waters, 15, {
+    auto mf = rhf();
+    mf.set_init_guess(InitGuess::MINAO);
+    mf.set_convergence(1e-11, 1e-9);
+    mf.calc_energy(frame);
+    const auto result = ADC{mf}.ea_adc3(4);
+    if (result.energy_ev.size() != 4 || !std::ranges::is_sorted(result.energy_ev) || result.spec_factor.size() != 4 ||
+        result.residual_norm_ha.size() != 4)
+        throw std::runtime_error("incomplete EA-ADC(3) spectrum");
+    for (std::size_t i = 0; i < 4; ++i)
+    {
+        if (!std::isfinite(result.energy_ev[i]) || !std::isfinite(result.spec_factor[i]) || result.spec_factor[i] < 0 ||
+            !(result.residual_norm_ha[i] <= 1e-9))
+            throw std::runtime_error("invalid EA-ADC(3) root");
+    }
+    return result.energy_ev.front();
+});
 ATV_CALL("ee-adc2", waters, 4, {
     const auto hf = solved(rhf(), frame);
     return ADC{hf}.adc2().energy_ev.front();

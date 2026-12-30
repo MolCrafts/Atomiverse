@@ -7,7 +7,7 @@ intermediate-state representation (ISR). For [open-shell neutral excitations](#n
 For a closed-shell RHF reference, use `cpu::scf::ADC<RHF>`, constructed from an `RHF` that has
 already run on the Frame: `adc2(n_states)` (strict ADC(2) excitation
 energies), `adc2x(n_states)` (extended ADC(2)-x), `ip_adc2(n_states)`
-(ionization potentials) and `ea_adc2(n_states)` (electron attachment). The
+(ionization potentials), `ea_adc2(n_states)` and [`ea_adc3(n_states)`](#ea-adc3) (electron attachment). The
 method is chosen by the member name; the basis and the SCF settings stay on the `RHF`.
 
 For [ionizations on canonical UHF](#unrestricted-core-ionization), use
@@ -155,7 +155,7 @@ requested states must meet the Davidson residual threshold of 1e-8.
   t_{ij}^{ab}
   = \frac{(ia|bj)}{\varepsilon_i + \varepsilon_j - \varepsilon_a - \varepsilon_b},
   \]
-  whose MP2 correlation energy is returned with the roots.
+  whose MP2 correlation energy is returned with second-order roots.
 - **Units:** roots are reported in eV via `units::kHartreeInEv` (CODATA
   \(1\,\mathrm{Ha}=27.211386245988\,\mathrm{eV}\)).
 
@@ -163,8 +163,8 @@ requested states must meet the Davidson residual threshold of 1e-8.
 
 Public surface: `cpu::Frame` + concrete `cpu::scf::RHF` (headers
 `atomiverse/cpu/frame/frame.h`, `atomiverse/cpu/scf/methods.h`; `ADC`,
-`ADC2Result`, `IPADC2Result`, `EAADC2Result` in `adc.h`; implementation
-`src/cpu/scf/adc.cpp`). Results hold `energy_ev` (ascending roots
+`ADC2Result`, `IPADC2Result`, `EAADC2Result`, `EAADC3Result` in `adc.h`; implementation
+`src/cpu/scf/adc.cpp`). Second-order results hold `energy_ev` (ascending roots
 [eV]) and `e_corr_mp2_ha` (MP2 \(E_{\mathrm{corr}}\) [Ha]); `EAADC2Result` adds `spec_factor`. `ADC2Result` is
 shared by `adc2` and `adc2x`.
 
@@ -265,7 +265,7 @@ strict-ADC(2) singles block and first-order singles–doubles coupling, and adds
 the extension that defines ADC(2)-x. Same Davidson eigenproblem and `n_states`
 range as [adc2-h2co-sto3g](#adc2-h2co-sto3g). Reference: PySCF
 `method='adc(2)-x'`, `method_type='ee'`. ADC(2)-x is EE only on this surface;
-the IP/EA channels (`ip_adc2` / `ea_adc2`) are strict ADC(2).
+`ip_adc2` and `ea_adc2` are strict ADC(2). For third-order attachment use `ea_adc3`.
 
 ### System and oracle
 
@@ -440,6 +440,77 @@ On this minimal basis the lowest IP is ~8.28 eV
 
 - J. Schirmer, L. S. Cederbaum, O. Walter, *Phys. Rev. A* **28**, 1237 (1983).
   DOI [10.1103/PhysRevA.28.1237](https://doi.org/10.1103/PhysRevA.28.1237)
+
+## Electron attachment at third order {#ea-adc3}
+
+For a converged real canonical RHF reference, `ea_adc3(n_states=1)` returns
+the lowest signed differences \(E(N+1)-E(N)\). A negative value indicates a
+bound attachment. Read the dimensionless spin-summed pole strength at the
+same index as the energy. A satellite can have almost zero strength.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+mf = atv.scf.RHF("STO-3G", max_iter=200)
+mf.set_init_guess("minao")
+mf.set_convergence(1e-11, 1e-9)
+mf.calc_energy(frame)
+roots = atv.scf.ADC(mf).ea_adc3(n_states=4)
+for ev, strength, residual in zip(roots.energy_ev, roots.spec_factor, roots.residual_norm_ha):
+    print(ev, strength, residual)
+```
+
+The first water root is about 16.30522 eV with strength 1.93106.
+The third lies at 27.43664 eV with strength 0.000606. The calculation
+leaves the RHF energy on the Frame. In C++, use
+`ADC<RHF>{mf}.ea_adc3(4)` and keep the reference alive.
+
+Use direct Coulomb integrals without density fitting. All occupied
+orbitals participate. The \(o\) occupied and \(v\) virtual spatial orbitals
+must be nonempty, have integer occupations in occupied-first order and
+have a positive gap. Request from one to \(v+ov^2\) roots. Each full
+residual norm must be at most \(10^{-9}\) Ha or the solve raises an error.
+
+### Secular matrix and pole strengths
+
+Following Schirmer, Cederbaum and Walter
+([Phys. Rev. A 28, 1237](https://doi.org/10.1103/PhysRevA.28.1237)),
+the one-particle, coupling and two-particle–one-hole blocks retain terms
+through third, second and first order respectively. Both orders of a
+particle pair are present, including equal indices. For particle exchange
+\(P\), let \(G=2I-P\) and \(S=(I+P)/2+\sqrt{3}(I-P)/2\). In coordinates
+\((p,Sr)\) the metric norm \(p^T p+r^T G r\) becomes Euclidean and the
+Davidson iteration uses the symmetric matrix
+
+\[
+\begin{pmatrix}A & B^T S \\ S B & S C S^{-1}\end{pmatrix}.
+\]
+
+The particle ladder and the sum of both hole exchange interactions commute
+with \(S\). The direct interaction \(J_yG\) becomes \(S J_y S\).
+The full transition operator includes third-order singles and the cross
+terms between first- and second-order doubles. Contracting it with each
+normalized root gives orbital amplitudes \(X_q\) and strength
+\(2\sum_q X_q^2\). Ground-state correlation does not shift the roots.
+
+With \(n=o+v\), the in-memory integral blocks use \(O(n^4)\) storage.
+The amplitude and density contractions cost \(O(n^6)\) once. Applying
+the interacting doubles block costs \(O(ov^4+o^2v^3)\) per trial.
+The solver stores trial vectors and their images instead of the full
+doubles matrix.
 
 ## ea-adc2-h2-sto3g — EA-ADC(2), H₂ / STO-3G {#ea-adc2-h2-sto3g}
 

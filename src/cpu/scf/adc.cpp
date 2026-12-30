@@ -43,6 +43,44 @@
 
 namespace ATV::cpu::scf
 {
+double internal::adc_cache_error(const internal::IntegralView& ints, const SlaterDeterminant& det,
+                                 const internal::ExactJK*& cache, std::optional<internal::ExactJK>& refined)
+{
+    using Spin = SlaterDeterminant::Spin;
+    using Matrix = xt::xtensor<double, 2>;
+    // Refine screened quartets once. If the Cartesian Frobenius bound
+    // amplified by four MO transforms is significant, use exact ERIs.
+    double error = 0;
+    if (cache)
+    {
+        auto bound = cache->coulomb_cache_frobenius_bound();
+        if (bound && *bound > 1e-20)
+        {
+            refined.emplace(ints, *cache, 1e-26);
+            cache = &*refined;
+            bound = cache->coulomb_cache_frobenius_bound();
+        }
+        if (bound && *bound > 0)
+        {
+            double norm = 0;
+            for (Spin spin : {Spin::alpha, Spin::beta})
+            {
+                Matrix coeff = det.coefficients(spin);
+                if (ints.spherical())
+                    coeff = xt::linalg::dot(ints.c2s, coeff);
+                norm = std::max(norm, coefficient_norm_squared(coeff));
+            }
+            error = *bound * norm * norm;
+        }
+        if (!bound || !(error <= 1e-16))
+        {
+            cache = nullptr;
+            error = 0;
+        }
+    }
+    return error;
+}
+
 namespace
 {
 
@@ -1292,8 +1330,8 @@ EAADC3Result ADC<Method>::ea_adc3(int n_states) const
     const auto& mf = *mf_;
     if (!mf.has_result() || !mf.converged() || mf.stages_stale_)
         throw std::runtime_error("EA-ADC(3) requires converged RHF. Call calc_energy(frame) first.");
-    if (mf.coulomb() != Coulomb::Direct || mf.density_fitting() != RI::None)
-        throw std::invalid_argument("EA-ADC(3) requires direct Coulomb without density fitting");
+    if (mf.periodic() || mf.coulomb() != Coulomb::Direct || mf.density_fitting() != RI::None)
+        throw std::invalid_argument("EA-ADC(3) requires molecular RHF and direct Coulomb without density fitting");
     constexpr auto spin = SlaterDeterminant::Spin::alpha;
     const auto& det = mf.determinant();
     const auto& c = det.coefficients(spin);
@@ -1317,6 +1355,11 @@ EAADC3Result ADC<Method>::ea_adc3(int n_states) const
         throw std::invalid_argument("EA-ADC(3) requires finite orbitals and a positive gap");
     const auto pack = mf.integral_view_();
     const auto blocks = [&] {
+        const auto* cache = mf.post_hf_coulomb_cache_();
+        std::optional<internal::ExactJK> refined;
+        internal::adc_cache_error(pack, det, cache, refined);
+        if (cache)
+            return mo_blocks_(ao2mo_full(*cache, c), o, v, true);
         const auto eri = pack.ERI.size() ? ao2mo_full(pack.ERI, c, n) : ao2mo_full(pack.eri_working(), c, n);
         return mo_blocks_(eri, o, v, true);
     }();

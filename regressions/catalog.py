@@ -633,6 +633,14 @@ def _contour_gap(frame):
     return (lumo - homo) * HARTREE
 
 
+def _ea_adc3(frame):
+    mf = atv.scf.RHF("STO-3G", max_iter=200)
+    mf.set_init_guess("minao")
+    mf.set_convergence(1e-11, 1e-9)
+    mf.calc_energy(frame)
+    return atv.scf.ADC(mf).ea_adc3().energy_ev[0]
+
+
 def _uadc3(frame):
     mf = atv.scf.UHF("STO-3G", 5, 4, charge=1, max_iter=200)
     mf.set_init_guess("minao")
@@ -2103,6 +2111,7 @@ METHODS = [
     Method("qd-nevpt2", water, energy_only(_qd_nevpt2), frozenset({SYMMETRY}), (_HF,)),
     Method("gf2", water, energy_only(_gf2_gap), frozenset({SYMMETRY}), (_HF,)),
     Method("g0w0-cd-gap", water, energy_only(_contour_gap), frozenset({SYMMETRY}), (_HF,)),
+    Method("ea-adc3", water, energy_only(_ea_adc3), frozenset({SYMMETRY}), (_HF,)),
     Method("uadc3-ee", water, energy_only(_uadc3), frozenset({SYMMETRY}), (_HF,)),
     Method("mp2-density", water, energy_only(_mp2_density), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("g0w0-linearized-gap", water, energy_only(_linearized_gap), frozenset({SYMMETRY}), (_HF,)),
