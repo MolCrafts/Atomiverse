@@ -45,7 +45,9 @@ void AngleCosineShiftExp::compute(const LaunchContext& ctx)
         ctx, cache_, coeffs_.size(), "AngleCosineShiftExp", [this]<bool Gradient, class T>(auto type, T c) {
             auto coefficient = [&](double Coefficients::* field) {
                 if constexpr (std::is_same_v<T, double>)
+                {
                     return coeffs_[type].*field;
+                }
                 else
                 {
                     alignas(T) double values[T::size];

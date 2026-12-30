@@ -43,8 +43,10 @@ ATV_PERF_CASE(s, {"md.angle-cosine-shift-exp-cpu",
     }
     frame.rebuild_tag_index(0, n);
     for (int i = 0; i < n; ++i)
+    {
         if (i % side + 2 < side)
             frame.add_angle(i, i + 1, i + 2, i % 2);
+    }
 
     cpu::Evaluate eval;
     attach_lj(eval);
