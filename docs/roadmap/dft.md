@@ -383,7 +383,7 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | Periodic dRPA / URPA | ◐ | ○ | Restricted Γ PBE H₂, H₄ and water pinned to CP2K 2026.2 RI-RPA. URPA, multi-k and finite-q validation remains open. [evidence](../../python/tests/test_gpw.py) |
 | Periodic G0W0 / UGW | ◐ | ○ | Γ, multi-k, finite-q reachable; no external pin, self-pinned cases removed |
 | Periodic GPW Python energy and forces | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/pbe-family) Python energy and forces for H₂ and displaced Si₄, including full and folded ordinary and Γ-centered meshes against CP2K 2026.2. One Γ RKS solver also reproduces independently pinned translated and displaced PBEsol H₂ energies, forces and diagonal stresses before restoration. Shear is unsupported. |
-| GAPW / PAW / USPP | ◐ | ○ | NC-UPF or GTH only for derivatives. Restricted scalar PBE PAW energies accept resolved UPF v2 augmentation and fixed or Fermi–Dirac occupations. No PAW spin polarization, GAPW or generic USPP. [evidence](../../python/tests/test_pw_paw.py) NC-UPF or GTH only for derivatives. Restricted scalar PBE PAW energies accept resolved UPF v2 augmentation and fixed or Fermi–Dirac occupations. See the separate Γ RKS row for GAPW. No PAW spin polarization or generic USPP. |
+| GAPW / PAW / USPP | ◐ | ○ | NC-UPF or GTH only for derivatives. Restricted scalar PBE PAW energies accept resolved UPF v2 augmentation and fixed or Fermi–Dirac occupations. No PAW spin polarization, GAPW or generic USPP. [evidence](../../python/tests/test_pw_paw.py) This restriction concerns the plane-wave evaluator. For all-electron GAPW energies see the separate Γ RKS row. |
 
 ### Plane-wave depth (CPU)
 
