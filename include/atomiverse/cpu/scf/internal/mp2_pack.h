@@ -36,6 +36,15 @@ MP2Result mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant
                      int n_frozen = 0, double os_scale = 1.0, double ss_scale = 1.0,
                      const internal::ExactJK* cached_jk = nullptr, xt::xtensor<double, 4>* doubles = nullptr);
 
+/// @brief All-electron canonical MP2 on real generalized spinors.
+/// @param ints Spatial working-basis integrals.
+/// @param det Occupied-first GHF spinors.
+/// @param e_scf_ha Reference total energy [Hartree].
+/// @param cached_jk Optional spatial Coulomb cache for this geometry and basis.
+/// @return Correlation and total energies [Hartree], with no spin decomposition.
+MP2Result gmp2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
+                      const internal::ExactJK* cached_jk = nullptr);
+
 /// @brief Unrestricted canonical MP2 (UMP2) on a UHF/UKS-style reference.
 ///
 /// Spin-orbital second-order energy decomposed into same-spin αα/ββ

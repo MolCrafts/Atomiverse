@@ -454,8 +454,9 @@ def test_mp2_reference_dispatch():
     for mf in (scf.RHF("STO-3G"), scf.UHF("STO-3G", 1, 1)):
         assert not hasattr(scf.MP2(mf), "set_semicanonical")
     assert isinstance(scf.MP2(rhf=scf.RHF("STO-3G")), scf.MP2)
+    assert isinstance(scf.MP2(scf.GHF("STO-3G", 2)), scf.GMP2)
     with pytest.raises(TypeError, match="requires"):
-        scf.MP2(scf.GHF("STO-3G", 2))
+        scf.MP2(scf.ComplexGHF("STO-3G"))
 
 
 def test_cpu_mp3_publishes_correlated_total_and_retains_rhf_energy():

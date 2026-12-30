@@ -442,12 +442,9 @@ MP2Result MP2<Method>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
                                     "(RKS). UKS and ROKS are not that product — use RKS or an HF "
                                     "reference.");
     }
-    if (mf.spin_ == SpinType::Generalized)
-    {
-        throw std::invalid_argument("MP2::calc_energy: a GHF (spinor) reference is not supported — the "
-                                    "MP2 "
-                                    "pack has no spinor transformation. Use RHF or UHF.");
-    }
+    if (mf.spin_ == SpinType::Generalized &&
+        (mf.density_fitting() != RI::None || !mf.ecp().empty() || mf.mom() != MomStyle::Off))
+        throw std::invalid_argument("GMP2 requires an unfitted all-electron Aufbau GHF reference");
     drive_converged(mf, frame, guess, "MP2::calc_energy");
     const auto* cached_jk = mf.post_hf_coulomb_cache_();
     if (mf.density_fitting() == RI::None && !cached_jk)
@@ -469,6 +466,10 @@ MP2Result MP2<Method>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
             throw std::invalid_argument("MP2::calc_energy: RI-MP2 requires a restricted or UHF reference.");
         result = ri_mp2_energy(mf.integral_view_(), mf.determinant(), mf.energy(), mf.post_hf_fitted_pairs_(), frozen_,
                                os_scale_, ss_scale_);
+    }
+    else if (mf.spin_ == SpinType::Generalized)
+    {
+        result = gmp2_energy(mf.integral_view_(), mf.determinant(), mf.energy(), cached_jk);
     }
     else if (mf.spin_ == SpinType::RestrictedOpen)
     {
@@ -554,7 +555,7 @@ GradientResult MP2<Method>::calc_forces(Frame& frame, const SCFInitialGuess* gue
     {
         throw std::invalid_argument("MP2::calc_forces: RMP2 (RHF) or UMP2 "
                                     "(UHF) analytic gradient only — "
-                                    "ROHF/ROMP2 gradients are a follow-up");
+                                    "ROMP2 and GMP2 do not provide gradients");
     }
     if (mf.density_fitting() != RI::None)
     {

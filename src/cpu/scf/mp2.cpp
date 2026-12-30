@@ -1,5 +1,5 @@
 /// @file cpu/scf/mp2.cpp
-/// @brief Implementation of ao2mo_ovov + closed-shell / UMP2 / RI MP2.
+/// @brief Implementation of ao2mo_ovov + closed-shell / UMP2 / GMP2 / RI MP2.
 
 #include "atomiverse/cpu/scf/mp2.h"
 #include "atomiverse/core/log.h"
@@ -217,7 +217,7 @@ double channel_gap(const RealVector& left, std::size_t no, const RealVector& rig
         for (double e : *eps)
         {
             if (!std::isfinite(e))
-                throw std::invalid_argument("UMP2: nonfinite orbital energy");
+                throw std::invalid_argument("MP2: nonfinite orbital energy");
         }
     }
     const auto [ilo, ihi] = std::minmax_element(l, l + no);
@@ -724,6 +724,109 @@ MP2Result mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant
     if (ints.ERI.size() != 0)
         return evaluate(ao2mo_ovov(ints.ERI, C, n_active, n_mo - n_frozen));
     return evaluate(ao2mo_ovov(ints.eri_working(), C, n_active, n_mo - n_frozen));
+}
+
+MP2Result gmp2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
+                      const internal::ExactJK* cached_jk)
+{
+    if (!det.generalized())
+        throw std::invalid_argument("GMP2 requires a generalized determinant");
+    constexpr auto spinor = SlaterDeterminant::Spin::alpha;
+    const auto& C = det.coefficients(spinor);
+    const auto& eps = det.orbital_energies(spinor);
+    const auto& occ = det.occupations(spinor);
+    const auto n = static_cast<std::size_t>(ints.n_basis);
+    const auto no = static_cast<std::size_t>(det.n_electrons_total());
+    const auto nm = C.shape(1);
+    if (ints.n_basis <= 0 || C.shape(0) != 2 * n || nm > 2 * n || no > nm)
+        throw std::invalid_argument("GMP2: inconsistent spinor dimensions");
+    for (std::size_t k = 0; k < nm; ++k)
+    {
+        if (occ(k) != (k < no ? 1. : 0.) || !std::isfinite(eps(k)))
+            throw std::invalid_argument("GMP2 requires occupied-first canonical spinors with finite energies");
+    }
+    const auto nv = nm - no;
+    if (no < 2 || nv < 2)
+        return {0., e_scf_ha};
+    channel_gap(eps, no, eps, no);
+
+    // Each spatial pair contributes X = Co(alpha) Cv(alpha) + Co(beta) Cv(beta).
+    // Sum the two transforms before changing pair axes, retaining both cross terms
+    // in X^T V X at the cost of two transforms per half.
+    const Matrix oa = xt::view(C, xt::range(0, n), xt::range(0, no));
+    const Matrix va = xt::view(C, xt::range(0, n), xt::range(no, nm));
+    const Matrix ob = xt::view(C, xt::range(n, 2 * n), xt::range(0, no));
+    const Matrix vb = xt::view(C, xt::range(n, 2 * n), xt::range(no, nm));
+    const auto nov = no * nv;
+    const auto np = n * (n + 1) / 2;
+    const auto transform = [&](Matrix& out, const auto& load) {
+        transform_pair_rows(out.shape(0), oa, va, out.data(), load);
+        transform_pair_rows(out.shape(0), ob, vb, nullptr, load, [&](std::size_t row, const double* values) {
+            auto* dest = out.data() + row * nov;
+            for (std::size_t k = 0; k < nov; ++k)
+                dest[k] += values[k];
+        });
+    };
+    Matrix half;
+    {
+        auto pairs = Matrix::from_shape({np, nov});
+        std::vector<std::size_t> offsets;
+        offsets.reserve(np);
+        for (std::size_t p = 0; p < n; ++p)
+            for (std::size_t q = 0; q <= p; ++q)
+                offsets.push_back(p * n + q);
+        xt::xtensor<double, 3> packed;
+        if (cached_jk && cached_jk->expand_unscreened_coulomb(packed, ints.spherical()))
+        {
+            if (packed.shape() != std::array{n, n, np})
+                throw std::invalid_argument("GMP2: inconsistent Coulomb cache dimensions");
+            transform(pairs,
+                      [&](std::size_t row, double* ao) { restore_pair_row(n, packed.data() + offsets[row] * np, ao); });
+        }
+        else
+        {
+            Tensor dense;
+            if (!ints.ERI.size())
+                dense = ints.eri_working();
+            const auto& eri = ints.ERI.size() ? ints.ERI : dense;
+            if (eri.shape() != std::array{n, n, n, n})
+                throw std::invalid_argument("GMP2: inconsistent spatial ERI dimensions");
+            transform(pairs,
+                      [&](std::size_t row, double* ao) { std::copy_n(eri.data() + offsets[row] * n * n, n * n, ao); });
+        }
+        half.resize({nov, np});
+        transpose_pairs(pairs.data(), half.data(), np, nov);
+    }
+
+    // Keep all a for one i so exchange is local. Unique occupied and virtual
+    // pairs absorb the 1/4 symmetry factor without storing doubles amplitudes.
+    auto slab = Matrix::from_shape({nv, nov});
+    double corr = 0.;
+    for (std::size_t i = 0; i + 1 < no; ++i)
+    {
+        transform(slab, [&](std::size_t a, double* ao) { restore_pair_row(n, half.data() + (i * nv + a) * np, ao); });
+#pragma omp parallel for reduction(+ : corr) schedule(static) if (nov >= 64)
+        for (std::size_t j = i + 1; j < no; ++j)
+        {
+            constexpr std::size_t tile = 32;
+            for (std::size_t start = 0; start < nv; start += tile)
+            {
+                const auto end = std::min(nv, start + tile);
+                for (std::size_t a = 0; a < end; ++a)
+                {
+                    const double base = eps(i) + eps(j) - eps(no + a);
+                    for (std::size_t b = std::max(start, a + 1); b < end; ++b)
+                    {
+                        const double diff = slab(a, j * nv + b) - slab(b, j * nv + a);
+                        corr += diff * diff / (base - eps(no + b));
+                    }
+                }
+            }
+        }
+    }
+    if (!std::isfinite(e_scf_ha + corr))
+        throw std::invalid_argument("GMP2: nonfinite energy");
+    return {corr, e_scf_ha + corr};
 }
 
 MP2Result ump2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
