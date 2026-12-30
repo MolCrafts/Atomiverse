@@ -186,6 +186,7 @@ enum class BasisSet {
     Def2TZVPPDCartesian, // the same contractions with Cartesian functions
     MINIX,       // spherical minimal basis for HF-3c
     Def2MSVP,    // def2-mSVP modified split-valence basis
+    Def2mTZVP,   // spherical def2-mTZVP orbitals
 };
 ```
 
@@ -227,12 +228,61 @@ Each header in `cpu/scf/basis_data/` lists its elements:
 | def2-TZVP, aug-cc-pVDZ | H, C–F, Na–Ar |
 | cc-pVDZ | H, O |
 | def2-TZVPPD | H–Rn (without Ce–Lu) |
+| def2-mTZVP | H–Yb, Hf–Rn, Th–Lr |
 
 If you ask for a
 basis/element combination that is not tabulated, the shell-list build inside
 `calc_energy(frame)` **throws** `std::runtime_error` rather than
 silently substituting a nearby basis. There are *no fallback values* by
 design — a wrong answer that runs is worse than an exception that stops you.
+
+### def2-mTZVP orbitals
+
+The modified triple-zeta basis of [Brandenburg et al. (2018)](https://doi.org/10.1063/1.5012601)
+uses three s contractions on each hydrogen. Oxygen has five s, three p and
+two d contractions. With spherical harmonics that gives water 30 orbitals.
+Selecting this basis supplies only the orbitals of B97-3c. The example
+computes a PBE energy without the composite method's corrections.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+
+ks = atv.scf.RKS("def2-mTZVP", "PBE", tol=1e-11, max_iter=200)
+ks.set_init_guess("hcore")
+ks.set_grid("Fine")
+ks.set_convergence(1e-11, residual=1e-8)
+result = ks.calc_energy(frame)
+assert ks.converged() and ks.electron_count == 10
+print(result.energy_ha)  # about -76.369659 Ha
+```
+
+The Basis Set Exchange v1 orbital table contains no core potentials.
+The default `def2-ECP+Stuttgart-RSC` pairs H–Kr with all electrons,
+Rb–La and Hf–Rn with def2-ECP, and Ce–Yb and Th–Lr with Stuttgart RSC
+1997 small cores of 28 and 60 electrons, respectively. Lu lacks a matched
+core here and Fr–Ac lack orbital rows. A real center above Kr requires
+its matching core even when you call `set_ecp` explicitly. X2C would count
+scalar relativity twice and is rejected for such centers. Ghosts carry
+only basis functions.
+
+For example, Th⁴⁺ has 26 electrons after core removal and charge adjustment.
+Its 29 contractions yield 99 spherical functions, including nine g functions.
+The Fine grid uses elemental Z, with 105 radial points and up to 434 angular
+points for period seven. For Th the Bragg radius is 1.80 Å and the
+Treutler–Ahlrichs scale is 1.5.
 
 ### HCl in STO-3G
 
@@ -657,7 +707,7 @@ when constructing RHF. The read-only `rhf.x2c` flag defaults to `False`.
 ```python
 import molpy
 import numpy as np
-from atomiverse import scf
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -670,7 +720,7 @@ atoms.insert("y", np.zeros(2))
 atoms.insert("z", np.array([0.0, 1.35]))
 frame["atoms"] = atoms
 
-rhf = scf.RHF("6-31G", tol=1e-12, max_iter=200, x2c=True)
+rhf = atv.scf.RHF("6-31G", tol=1e-12, max_iter=200, x2c=True)
 forces = rhf.calc_forces(frame)
 print(rhf.x2c, rhf.converged(), rhf.energy(), forces)
 ```
@@ -689,12 +739,51 @@ rhf.set_x2c(true);
 rhf.calc_energy(ar_frame); // kEnergy [eV]; rhf.energy() [Hartree]
 ```
 
+### Open-shell X2C
+
+Removing one electron from water leaves nine electrons. For a doublet
+with positive spin projection, put five in the alpha channel and four in
+the beta channel. The orbitals can relax independently while both spins
+see the same scalar core. The read-only `uhf.x2c` flag defaults to `False`.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([16.0, 1.008, 1.008]))
+atoms.insert("x", np.array([0.05, 0.03, -0.06]))
+atoms.insert("y", np.array([0.02, 0.80, -0.72]))
+atoms.insert("z", np.array([0.11, -0.47, -0.51]))
+frame["atoms"] = atoms
+
+uhf = atv.scf.UHF("6-31G*", 5, 4, charge=1, max_iter=200, x2c=True)
+uhf.set_init_guess("minao")
+uhf.set_damping(0.0)
+uhf.set_diis(8, 1)
+uhf.set_convergence(1e-11, residual=1e-8)
+forces = uhf.calc_forces(frame)
+print(uhf.x2c, uhf.converged(), uhf.energy(), forces)
+```
+
+The total energy is about −75.667313 Ha. For energy alone, read
+`uhf.calc_energy(frame).energy_ha`. With electronic units the Frame stores
+the total in eV and the force components in eV/Å. This calculation uses
+point nuclei and the contracted Cartesian 6-31G* basis throughout.
+It omits spin–orbit coupling and leaves property operators unchanged.
+
 ### Nuclear forces
 
-`RHF::calc_forces(Frame&)` after `set_x2c(true)` runs that same SCF and
-replaces the core derivative: the trace is \(\mathrm{Tr}[P\,dh^{\mathrm{X2C}}]\),
-not \(\mathrm{Tr}[P\,(dT+dV)]\). Two-electron integrals and the overlap
-Pulay term stay non-relativistic. The call returns `GradientResult`
+For RHF and UHF, `calc_forces(Frame&)` after `set_x2c(true)` runs the SCF and
+uses \(\mathrm{Tr}[P\,dh^{\mathrm{X2C}}]\) for the core derivative.
+In UHF, \(P=P_\alpha+P_\beta\). Exchange and the overlap Pulay term
+include contributions from each spin separately. Two-electron integrals
+stay non-relativistic. The call returns `GradientResult`
 (`forces` [eV/Å], `energy` [eV]) and writes the same numbers onto the
 Frame (`kAtom_fx/fy/fz`, `kEnergy`). `energy()` remains Hartree.
 `Hessian<RHF>::run` and `Hessian<UHF>::run` throw with X2C.

@@ -1,11 +1,24 @@
 """Moving or turning a system, or renaming equal atoms, changes no physics."""
 
 from dataclasses import dataclass
+from pathlib import Path
 
 import atomiverse as atv
 import numpy as np
-from catalog import FORCE, FORCE_SYMMETRY, POLARIZABILITIES, SYMMETRY, Case, OrbitalTransfer, cases, claiming
-from systems import water
+from catalog import (
+    CHARGE_FITS,
+    FORCE,
+    FORCE_SYMMETRY,
+    POLARIZABILITIES,
+    SYMMETRY,
+    Case,
+    ChargeFit,
+    OrbitalTransfer,
+    cases,
+    claiming,
+)
+from catalog import method as lookup_method
+from systems import System, water
 
 
 def _rotation():
@@ -20,27 +33,30 @@ def test_energy_and_forces_follow_the_symmetry_of_space(method, baseline, check)
     system = method.system()
     start = baseline(method)
     numbers = system.numbers
-    size = np.linalg.norm(start.forces)
-    allowed = 1e-6 * size + 1e-7 + method.grid
+    has_forces = start.forces is not None
+    allowed = 1e-6 * np.linalg.norm(start.forces) + 1e-7 + method.grid if has_forces else None
 
-    def same(state, forces, what):
+    def same(state, what, forces):
         bound = 10 * method.noise + 1e-12 * abs(start.energy) + method.grid
         check(f"{what}_energy", abs(state.energy - start.energy), bound, "eV")
-        check(f"{what}_forces", abs(state.forces - forces), allowed, "eV/A")
+        if has_forces:
+            check(f"{what}_forces", abs(state.forces - forces()), allowed, "eV/A")
 
-    check("net_force", abs(start.forces.sum(axis=0)), allowed, "eV/A")
-    same(method(system.moved([0.37, -0.21, 0.53]), FORCE), start.forces, "translation")
+    if has_forces:
+        check("net_force", abs(start.forces.sum(axis=0)), allowed, "eV/A")
+    same(method(system.moved([0.37, -0.21, 0.53]), FORCE), "translation", lambda: start.forces)
 
     i, j = next((i, j) for i in range(len(numbers)) for j in range(len(numbers) - 1, i, -1) if numbers[i] == numbers[j])
     order = np.arange(len(numbers))
     order[[i, j]] = j, i
-    same(method(system.swapped(i, j), FORCE), start.forces[order], "exchange")
+    same(method(system.swapped(i, j), FORCE), "exchange", lambda: start.forces[order])
 
     if system.cell is None:
-        torque = np.cross(system.xyz, start.forces).sum(axis=0)
-        check("torque", abs(torque), allowed * max(1, abs(system.xyz).max()), "eV")
+        if has_forces:
+            torque = np.cross(system.xyz, start.forces).sum(axis=0)
+            check("torque", abs(torque), allowed * max(1, abs(system.xyz).max()), "eV")
         turn = _rotation()
-        same(method(system.rotated(turn), FORCE), start.forces @ turn.T, "rotation")
+        same(method(system.rotated(turn), FORCE), "rotation", lambda: start.forces @ turn.T)
 
 
 @cases("row", [OrbitalTransfer()])
@@ -67,15 +83,60 @@ def test_orbital_projection_is_translation_invariant(row, check):
     check("translated_coefficients", abs(shifted - y), 1e-10, "1")
 
 
-@cases("row", POLARIZABILITIES)
-def test_polarizability_follows_the_symmetry_of_space(row, check):
+@cases("row", [lookup_method("projected-bands")])
+def test_projected_bands_follow_translated_site_permutation(row, check):
+    half = 2.18
+    system = System(np.array([14, 6]), np.array([[0.0] * 3, [half / 2] * 3]), (1 - np.eye(3)) * half)
+    # Translate by exact FFT-grid steps to avoid aliasing the sampled XC potential.
+    shift = np.array([1, 2, 3]) * half / 16
+    data = Path(__file__).resolve().parents[1] / "tests/data/pw"
+    providers = [atv.pw.UpfPseudopotential(str(data / name)) for name in ("Si_no_f.upf", "C.pbe-hgh.UPF")]
+    pw = atv.pw.PW(potentials=providers, ecut_ry=20, xc="PBE", rounded_pw92=True)
+    pw.set_grid([32] * 3)
+    pw.set_mixing(0.4)
+    pw.set_convergence(1e-9)
+    pw.set_max_iter(100)
+    projection = atv.pw.ProjectedBands()
+    original = projection.compute(pw, system.frame())
+    moved = projection.compute(pw, system.swapped(0, 1).moved(shift).frame())
+    assert moved.atomic_numbers == [6] * 4 + [14] * 4
+    check("site_populations", abs(moved.populations - original.populations[:, ::-1]), 1e-4, "e")
+    # The Gamma valence triplet can rotate. Sum its weights at fixed site and harmonic.
+    for result in (original, moved):
+        assert np.ptp(result.eigenvalues_ha[0, 0, 1:]) < 5e-7
+    expected = np.add.reduceat(original.weights[0, 0], [0, 1], axis=0).reshape(2, 2, 4)
+    actual = np.add.reduceat(moved.weights[0, 0], [0, 1], axis=0).reshape(2, 2, 4)
+    check("orbital_weights", abs(actual - expected[:, ::-1]), 1e-4, "1")
+
+
+@cases("row", [*POLARIZABILITIES, *CHARGE_FITS])
+def test_molecular_properties_follow_the_symmetry_of_space(row, check):
     system = row.system()
-    alpha = row.tensor(system)
-    check("reciprocity", abs(alpha - alpha.T), 1e-8, "a.u.")
-    check("translation", abs(row.tensor(system.moved([0.37, -0.21, 0.53])) - alpha), 1e-5, "a.u.")
-    check("exchange", abs(row.tensor(system.swapped(1, 2)) - alpha), 1e-5, "a.u.")
+    shift = np.array([0.37, -0.21, 0.53])
     turn = _rotation()
-    check("rotation", abs(row.tensor(system.rotated(turn)) - turn @ alpha @ turn.T), 1e-5, "a.u.")
+    moved = system.moved(shift)
+    rotated = system.rotated(turn)
+    if isinstance(row, ChargeFit):
+        bound, unit = 1e-10, "e"
+        probes = row.probes
+        start = row.charges(system, probes)
+        translation = row.charges(moved, probes + shift) - start
+        turned = probes @ turn.T
+        rotation = np.stack([row.charges(rotated, turned), row.charges(rotated.moved(shift), turned + shift)]) - start
+        permuted = system
+        for i in range(len(system.numbers) - 1, 0, -1):
+            permuted = permuted.swapped(i - 1, i)
+        exchange = row.charges(permuted, probes) - np.roll(start, 1, axis=-1)
+    else:
+        bound, unit = 1e-5, "a.u."
+        alpha = row.tensor(system)
+        check("reciprocity", abs(alpha - alpha.T), 1e-8, unit)
+        translation = row.tensor(moved) - alpha
+        rotation = row.tensor(rotated) - turn @ alpha @ turn.T
+        exchange = row.tensor(system.swapped(1, 2)) - alpha
+    check("translation", abs(translation), bound, unit)
+    check("exchange", abs(exchange), bound, unit)
+    check("rotation", abs(rotation), bound, unit)
 
 
 @dataclass(frozen=True)

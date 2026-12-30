@@ -42,9 +42,12 @@ ParrinelloRahmanNPT = _cpp.ParrinelloRahmanNPT
 
 #: NVT SLLOD at a constant engineering strain rate.
 #: ``NvtSllod(temperature [temperature], tau [time], dt [time], rate [1/time], direction,
-#: tchain=1)``. ``direction`` is 0..5 for x, y, z, yz, xz, xy; ``tchain`` is
-#: the Nose-Hoover chain length. A tilt
-#: beyond half its box length flips the cell. Replaces
+#: tchain=1, psllod=False)``. ``direction`` is 0..5 for x, y, z, yz, xz, xy.
+#: ``tchain`` sets the Nosé–Hoover chain length. Supply peculiar velocities
+#: on a fresh Frame. After the first step velocities are laboratory values.
+#: With ``psllod=True`` the velocity gradient acts on laboratory velocities.
+#: Reuse the same Frame to preserve strain, chain and pending flips across
+#: blocks. A tilt beyond half its box length flips after the next drift. Replaces
 #: ``VelocityVerlet`` and includes the peculiar-velocity thermostat, so do not
 #: add another thermostat. The MPI launcher cannot carry this integrator.
 NvtSllod = _cpp.NvtSllod

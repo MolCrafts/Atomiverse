@@ -24,9 +24,10 @@ Response and many-body methods on HF/KS references. Legend:
 | UKS LSDA TDDFT total forces | ✓ | ○ | [evidence](../../python/tests/test_uks_tddft_forces.py) |
 | TDA NAC vectors | ✓ | ○ | RHF singlet vectors and norms through `TDA<RHF>::nac_vectors` and Python `TDA.nac_vectors` / `TDA.nac_strength`. No FSSH uses them. PySCF 2.15.1 spin determinant overlaps for water and formaldehyde. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/tddft/tda-nac) |
 | Real-time TDHF (RHF) | ◐ | ◐ | `RTTDHF::run(frame)` with fixed nuclei and an electric impulse. Frozen and self-consistent evolution. CUDA requires conditional graphs, unshifted molecular RHF through g and a dense ERI tensor with at most 215 Cartesian orbitals. H₂ and water STO-3G pins in [`scf/rt-td`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rt-td). |
+| Real-time TDHF (UHF) | ✓ | ○ | [evidence](../../python/tests/test_rt_td_uhf.py) |
 | Real-time TDDFT | ○ | ○ | |
-| CVS TDDFT | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/tddft/cvs-rew) |
-| REW TDDFT | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/tddft/cvs-rew) |
+| CVS TDDFT | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/tddft/cvs-rew) LSDA UKS selects the lowest occupied orbitals per spin. [evidence](../../python/tests/test_uks_core_window.py) |
+| REW TDDFT | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/tddft/cvs-rew) LSDA UKS retains coupled pairs by inclusive gap in eV, including single-spin windows. [evidence](../../python/tests/test_uks_core_window.py) |
 
 ## 2. ADC
 
@@ -36,6 +37,8 @@ Response and many-body methods on HF/KS references. Legend:
 | ADC(2)-x | ✓ | ○ | `ADC<RHF>::adc2x` and Python `ADC(rhf).adc2x(n_states=1)` after `rhf.calc_energy(frame)`. Three formaldehyde singlet roots in Cartesian STO-3G checked against PySCF 2.15.1. [record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/adc/ee_adc2.py) |
 | IP-ADC(2) | ✓ | ✓ | Closed-shell RHF, Cartesian STO-3G. The five lowest ionizations of water and formaldehyde match PySCF 2.15.1. Use `ADC<RHF>::ip_adc2(count)` or `cuda::scf::ADC::ip_adc2(frame, count)`. After `rhf.calc_energy(frame)`, Python exposes `ADC(rhf).ip_adc2(n_states)` on CPU. [record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/adc/ip_adc2.py) |
 | CVS-IP-ADC(2) | ✓ | ✓ | `cvs_ip_adc2` selects the lowest occupied orbitals and retains all-electron MP2. PySCF pins in [`scf/adc/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/adc/REFERENCE.md) cover one core in water and formaldehyde and all 114 roots for two formaldehyde cores. CUDA supports up to 16 roots when the IP space exceeds 215 configurations. After `rhf.calc_energy(frame)`, Python exposes `ADC(rhf).cvs_ip_adc2(n_core, n_states)` on CPU. [record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/adc/ip_adc2.py) |
+| CVS-IP-ADC(2)-x | ✓ | ○ | [evidence](../../python/tests/test_hf_bindings.py) |
+| Unrestricted IP-ADC(3) on UHF | ✓ | ○ | After direct UHF, `ADC<UHF>::ip_adc3` and `atv.scf.UADC(mf).ip_adc3(n_states)` give signed all-electron roots and removal spins. OH and H₂O⁺ in STO-3G agree with PySCF 2.15.1 within 1e-5 eV. [evidence](../../python/tests/test_uadc_ip.py) |
 | Unrestricted CVS-IP-ADC(2) | ✓ | ○ | [evidence](../../python/tests/test_uadc.py) |
 | EA-ADC(2) | ✓ | ○ | `ADC<RHF>::ea_adc2` and Python `ADC(rhf).ea_adc2(n_states)`: signed energies and spin-summed pole strengths. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/adc) |
 | ADC(3) / other CVS channels / ADC gradient | ○ | ○ | |
@@ -45,8 +48,9 @@ Response and many-body methods on HF/KS references. Legend:
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| EOM-EE-CCSD | ✓ | ○ | `CCSD<RHF>::eom_ee_ccsd` (singlet). Not an `RHF` member |
+| EOM-EE-CCSD | ✓ | ○ | `CCSD<RHF>::eom_ee_ccsd` (singlet). Not an `RHF` member · Restricted spatial singlets in C++ and Python with right residuals. [evidence](../../python/tests/test_eom_ee_ccsd.py) |
 | EOM-IP / EA-CCSD | ✓ | ○ | `CCSD<RHF>::eom_ip_ccsd` / `eom_ea_ccsd`, also in Python, return spatial roots and right residuals. [evidence](../../python/tests/test_charged_eom.py) |
+| Unrestricted EOM-EA-CCSD | ✓ | ○ | Signed vertical attachment to a molecular UHF parent with exact integrals and both spin projections. [evidence](../../python/tests/test_ueom_ea_ccsd.py) |
 | CVS-EOM-IP-CCSD | ✓ | ○ | Restricted core-hole ionization with all-electron CCSD amplitudes. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/eom-cc/cvs-ip) |
 | EOM-SF-CCSD | ✓ | ○ | `CCSD<UHF>::eom_sf_ccsd` |
 | EOM-CC2 | ✓ | ○ | `CC2<RHF>::eom_cc2` |
@@ -58,7 +62,7 @@ Response and many-body methods on HF/KS references. Legend:
 | ---------- | :-: | :--: | ----- |
 | TD-DFTB | ✓ | ○ | DFTB2.td_casida on closed-shell Γ mio. H₄ and H₂O singlet and triplet energies pinned to DFTB+ 26.1 within 1e-4 eV. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/td-dftb) Beyond Γ, CPU mio singlets and triplets on insulating C₂ and C₄ meshes agree within 1e-4 eV with weighted Niehaus response from DFTB+ 26.1 orbitals and charge probes. Mesh optics remain open. [evidence](../../python/tests/test_td_dftb2_kmesh.py) DFTB3.td_casida covers neutral closed-shell 3ob cluster singlets. Water and formaldehyde match the projected full charge response of DFTB+ 26.1 orbitals and frozen shifts within 1e-4 eV. [evidence](../../python/tests/test_td_dftb3.py) |
 | TD-DFTB excited gradient / NAC | ○ | ○ | |
-| sTDA / sTDDFT / sTDA-xTB | ○ | ○ | |
+| sTDA / sTDDFT / sTDA-xTB | ◐ | ○ | sTDA-xTB isolated neutral closed-shell H/C/N/O singlets only. sTDA and sTDDFT remain open. [evidence](../../python/tests/test_stda_xtb.py) |
 
 ## 5. Green’s function and many-body
 

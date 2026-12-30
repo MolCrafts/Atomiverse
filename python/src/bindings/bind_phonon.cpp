@@ -6,6 +6,8 @@
 #include "result_array.h"
 
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/complex.h>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
@@ -90,6 +92,16 @@ cpu::Frame dispersion_frame(const PhononResult& result, const nb::object& unit)
     return frame;
 }
 
+using ModeArray = nb::ndarray<nb::numpy, std::complex<double>, nb::ndim<3>>;
+
+std::optional<ModeArray> mode_array(const std::optional<xt::xtensor<std::complex<double>, 3>>& data)
+{
+    if (!data)
+        return std::nullopt;
+    return to_owned_array<ModeArray, std::complex<double>>({data->data(), data->size()},
+                                                           {data->shape(0), data->shape(1), data->shape(2)});
+}
+
 MatrixArray rows_array(const auto& rows, std::size_t columns)
 {
     std::vector<double> data;
@@ -140,11 +152,11 @@ void bind_phonon(nb::module_& m)
         .def("run_from_cartesian", &PhononHandle::run_from_cartesian, nb::arg("frame"),
              nb::arg("hessian_ev_ang2").noconvert(),
              "Return all 3N modes from a finite symmetric float64 [3N,3N] supercell matrix in eV/Å². "
-             "Order by ia, ib, ic, unit atom, xyz. Masses follow atomic_number (Z=1..18). "
+             "Order by ia, ib, ic, unit atom, xyz. Masses follow atomic_number (Z = 1–42, 44–60, 62–83 or 90–92). "
              "No evaluator or neighbor list is needed.")
         .def("run", &PhononHandle::run, nb::arg("frame"),
              "Return a PhononResult without modifying the molpy unit cell. "
-             "Masses follow atomic_number (Z=1..18).");
+             "Masses follow atomic_number (Z = 1–42, 44–60, 62–83 or 90–92).");
 #ifdef ATV_HAS_POTENTIALS
     phonon.def(
         "set_evaluator",
@@ -186,7 +198,14 @@ void bind_phonon(nb::module_& m)
             "Fractional reciprocal coordinates (Q, 3).")
         .def_prop_ro(
             "frequencies_cm", [](const Bands& r) { return rows_array(r.frequencies_cm, r.n_branches); },
-            nb::rv_policy::move, "Ascending signed wavenumbers (Q, 3n) in cm^-1.");
+            nb::rv_policy::move, "Ascending signed wavenumbers (Q, 3n) in cm^-1.")
+        .def_prop_ro(
+            "dynamical_matrices", [](const Bands& r) { return mode_array(r.dynamical_matrices); }, nb::rv_policy::move,
+            "Hermitian complex128 (Q, 3n, 3n) in Hartree/Bohr²/amu, or None.")
+        .def_prop_ro(
+            "normal_modes", [](const Bands& r) { return mode_array(r.normal_modes); }, nb::rv_policy::move,
+            "Dimensionless orthonormal mass-weighted complex128 columns (Q, 3n, 3n) "
+            "in signed frequency order, or None. Phases and degenerate bases are arbitrary.");
 
     using Path = PhononDispersion;
     nb::class_<Path>(m, "PhononDispersion", "Interpolate a supercell Hessian using shortest periodic images.")
@@ -222,18 +241,19 @@ void bind_phonon(nb::module_& m)
             "Invalid values raise ValueError. The fractional path is unchanged.")
         .def(
             "compute",
-            [](const Path& path, const R& result, const nb::object& unit) {
+            [](const Path& path, const R& result, const nb::object& unit, bool with_modes) {
                 auto frame = dispersion_frame(result, unit);
                 // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): set_qfrac may run without our GIL.
                 const auto snapshot = path;
                 nb::gil_scoped_release release;
                 return snapshot.compute(result.hessian, frame, result.na, result.nb, result.nc,
-                                        result.acoustic_sum_rule);
+                                        result.acoustic_sum_rule, with_modes);
             },
-            nb::arg("result"), nb::arg("unit"),
+            nb::arg("result"), nb::arg("unit"), nb::kw_only(), nb::arg("with_modes") = false,
             "Return PhononDispersionResult using the original unit frame and "
             "atom order. Projected results average equivalent cell origins before "
-            "interpolation. Raw results use only the home cell.")
+            "interpolation. Raw results use only the home cell. Set with_modes=True for dynamical_matrices and "
+            "normal_modes with phase exp(+2πi q·R) and no nonanalytic LO–TO correction.")
         .def(
             "compute_from_cartesian",
             [](const Path& path, const nb::object& unit, const nb::object& supercell,
@@ -256,6 +276,6 @@ void bind_phonon(nb::module_& m)
             nb::arg("unit"), nb::arg("supercell"), nb::arg("hessian").noconvert(), nb::arg("na"), nb::arg("nb"),
             nb::arg("nc"), nb::kw_only(), nb::arg("hessian_units"),
             "Interpolate a full symmetric float64 Cartesian Hessian in eV/Angstrom^2. "
-            "Supply periodic frames with atomic_number (1..18), ordered by ia, ib, ic, basis, then xyz. "
+            "Supply periodic frames with atomic_number as for Phonon, ordered by ia, ib, ic, basis, then xyz. "
             "Return all signed branches in cm^-1 without forces or acoustic correction.");
 }

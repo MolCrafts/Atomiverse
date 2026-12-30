@@ -1,29 +1,34 @@
 /// @file cpu/semiempirical/basis_data/gfn2_xtb_tables.h
-/// @brief Static GFN2-xTB element parameters (H/C/N/O/F). Bannwarth, Ehlert,
+/// @brief Static GFN2-xTB element parameters (H/C/N/O/F/P/S). Bannwarth, Ehlert,
 ///        Grimme, JCTC 2019.
 #pragma once
 
 #include <cstddef>
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
-namespace basis_data {
+namespace ATV
+{
+namespace cpu
+{
+namespace semiempirical
+{
+namespace basis_data
+{
 
-/// @brief One GFN2-xTB element row (valence shells ≤ 2).
-struct Gfn2ElementRow {
+/// @brief One GFN2-xTB element row (valence shells ≤ 3).
+struct Gfn2ElementRow
+{
     int z = 0;            ///< Atomic number.
     int n_shell = 0;      ///< Number of valence shells.
-    int l[2]{};           ///< Angular momentum per shell (0=s, 1=p).
-    int pqn[2]{};         ///< Principal quantum number per shell.
-    int n_prim[2]{};      ///< STO-nG primitive count per shell.
-    double zeta[2]{};     ///< Slater exponent per shell (dimensionless).
-    double level[2]{};    ///< Atomic level ε [eV] (converted to Eh at use).
-    double kcn[2]{};      ///< CN shift of ε [eV].
-    double shpoly[2]{};   ///< Distance polynomial.
-    double refocc[2]{};   ///< Reference occupation per shell [e].
+    int l[3]{};           ///< Angular momentum per shell (0=s, 1=p, 2=d).
+    int pqn[3]{};         ///< Principal quantum number per shell.
+    int n_prim[3]{};      ///< STO-nG primitive count per shell.
+    double zeta[3]{};     ///< Slater exponent per shell (dimensionless).
+    double level[3]{};    ///< Atomic level ε [eV] (converted to Eh at use).
+    double kcn[3]{};      ///< CN shift of ε [eV].
+    double shpoly[3]{};   ///< Distance polynomial.
+    double refocc[3]{};   ///< Reference occupation per shell [e].
     double hubbard = 0;   ///< Isotropic hardness [Eh].
-    double lgam[2]{};     ///< Shell Hubbard scale (1 + Δ).
+    double lgam[3]{};     ///< Shell Hubbard scale (1 + Δ).
     double gam3 = 0;      ///< Third-order Hubbard derivative [Eh] (s-scale).
     double alpha_rep = 0; ///< Repulsion exponent α.
     double zeff = 0;      ///< Effective nuclear charge for repulsion.
@@ -33,12 +38,11 @@ struct Gfn2ElementRow {
     double mpvcn = 0;     ///< AES valence CN.
     double en = 0;        ///< Pauling electronegativity.
     double rcov = 0;      ///< Pyykkö covalent radius [Å] (CN', ×4/3).
-    /// H⁰ polynomial radius [Å]; differs from the CN radius for O
-    /// and F.
+    /// H⁰ polynomial radius [Å]; differs from the CN radius for O, F, P and S.
     double rpoly = 0;
 };
 
-/// @brief GFN2-xTB H/C/N/O/F.
+/// @brief GFN2-xTB H/C/N/O/F/P/S.
 inline constexpr Gfn2ElementRow kGfn2Elements[] = {
     // H
     {1,
@@ -155,11 +159,56 @@ inline constexpr Gfn2ElementRow kGfn2Elements[] = {
      3.98,
      0.64,
      0.60},
+    // P and S. KCN and GAM3 scaled by 0.1, POLY and AXC by 0.01.
+    {15,
+     3,
+     {0, 1, 2},
+     {3, 3, 3},
+     {4, 4, 3},
+     {1.816945, 1.903247, 1.167533},
+     {-17.518756, -9.842286, -0.444893},
+     {0.0547610, -0.0489930, 0.2429507},
+     {-0.19831771, -0.05515577, 0.26397535},
+     {1.5, 3.5, 0},
+     0.297739,
+     {1, 0.844194, 0.65},
+     0.0711291,
+     1.143343,
+     19.683502,
+     0.02110225,
+     0.00028679,
+     2.1,
+     3,
+     2.19,
+     1.10,
+     1.09},
+    {16,
+     3,
+     {0, 1, 2},
+     {3, 3, 3},
+     {4, 4, 3},
+     {1.981333, 2.025643, 1.702555},
+     {-20.029654, -11.377694, -0.420282},
+     {-0.0256951, -0.0098465, 0.2007690},
+     {-0.25855520, -0.08048064, 0.25993857},
+     {2, 4, 0},
+     0.339971,
+     {1, 0.8914134, 0.75},
+     -0.0501722,
+     1.214553,
+     14.995090,
+     -0.00151117,
+     0.00442859,
+     3.1,
+     3,
+     2.58,
+     1.02,
+     1.04},
 };
 
 /// @brief Global GFN2 Hamiltonian scales.
-inline constexpr double kGfn2Ks = 1.85;
-inline constexpr double kGfn2Kp = 2.23;
+inline constexpr double kGfn2Coupling[3][3] = {{1.85, 2.04, 2.0}, {2.04, 2.23, 2.0}, {2.0, 2.0, 2.23}};
+inline constexpr double kGfn2ThirdOrder[3] = {1, 0.5, 0.25};
 inline constexpr double kGfn2Wexp = 0.5;
 inline constexpr double kGfn2Enscale = 0.02;
 inline constexpr double kGfn2Gexp = 2.0;
