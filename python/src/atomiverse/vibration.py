@@ -90,7 +90,7 @@ dimensionless mass-weighted columns of ``result.normal_modes`` directly.
 The (3N, 3) tensor in e has nuclear xyz rows in Frame order and three
 dipole columns. Both inputs must be finite, C-contiguous float64 arrays
 in the same axes. The caller supplies orthonormal modes using standard
-atomic weights (H through Ar). With a compatible closed-shell reference::
+atomic weights as described below. With a compatible closed-shell reference::
 
     h, d = atv.scf.RHFHessian(rhf).run(frame, return_dipole_derivatives=True)
     result = atv.vibration.Hessian().run_from_cartesian(frame, h)
@@ -145,15 +145,14 @@ electronic energy ``E0`` is carried as ZERO. ``u_tot``, ``h_tot`` and
 electronic energy (in Hartree) for an absolute one — and ``g_tot`` and
 ``g_thermal`` come back holding the same number.
 
-Masses come from Z, and Z ≤ 18
-------------------------------
-The analysis reads each atom's ``atomic_number`` column [Z] and looks the
-IUPAC-2013 standard atomic weight up per element — the frame's per-atom
-``mass`` column is IGNORED here, so editing it cannot move a frequency
-(a mass mismatch shifts every wavenumber, ``ν ~ m^-1/2``, which is why the
-lookup is not left to the caller). The table covers ``Z = 1..18`` (H..Ar)
-and has no fallback: anything else raises ``ValueError`` naming the atomic
-number.
+Masses from atomic numbers
+--------------------------
+The analysis uses isotope-averaged IUPAC 2013 weights from
+``atomic_number`` (Z = 1–42, 44–60, 62–83 or 90–92). For an interval it
+uses the conventional value. Editing ``mass`` cannot select an isotope.
+Tc, Pm, Po through Ac and elements beyond U lack a standard weight.
+Unsupported numbers raise ``ValueError`` naming Z. Check the element
+coverage of your force model separately.
 
 No files unless you ask
 -----------------------
@@ -184,7 +183,7 @@ coordinate by ±0.001 Å.
 To supply force constants, pass a finite symmetric float64 supercell
 matrix in eV/Å² to ``run_from_cartesian(frame, hessian_ev_ang2)``.
 Order both axes by ia, ib, ic, unit atom, then xyz. Both calls derive
-masses from the unit frame's atomic numbers (Z = 1–18) and return a
+masses from the same IUPAC 2013 table using the unit frame's atomic numbers and return a
 ``PhononResult`` with all 3N supercell modes, including translations.
 With ``acoustic_sum_rule=True`` the driver projects translations out of
 the Cartesian matrix before mass weighting. Pass unit reciprocal coordinates to
@@ -197,8 +196,21 @@ harmonic Helmholtz energies and heat capacities per unit cell.
 With a full symmetric float64 Hessian in eV/Å², use
 ``path.compute_from_cartesian(unit, supercell, hessian, na, nb, nc, hessian_units="eV/Angstrom^2")``.
 Supply periodic frames in image (ia, ib, ic) then basis order with xyz per atom.
-Masses follow atomic numbers 1–18. The method checks translated blocks, shares
+Masses follow the same IUPAC 2013 table. The method checks translated blocks, shares
 force constants among shortest images and keeps all signed branches in cm⁻¹.
+
+For a 3D insulator with analytic zero-field force constants, call
+``path.gamma_frequencies_cm(result, frame, directions=d, born_charges=z, dielectric=eps)``.
+Supply nonzero Cartesian vectors (Q, 3), neutral Born charges (N, 3, 3)
+in e indexed by unit atom, polarization and displacement, and symmetric
+positive definite electronic relative permittivity (3, 3). The signed
+Γ limits (Q, 3N) in cm⁻¹ leave the fractional path unchanged.
+
+For plane-wave forces, pass a configured ``atv.pw.PW`` to
+``Phonon.set_evaluator`` before the first run. The driver keeps it alive.
+Use a periodic frame and set the electronic grid and k points for the
+expanded cell. Each displaced SCF must converge. The fixed-cell result
+contains supercell Γ wavenumbers in cm⁻¹ and force constants in eV/Å².
 
 These names exist on an extension built with the ``vib`` module
 (``ATV_BUILD_VIB=ON``); on one built without it, importing this module raises
@@ -238,7 +250,7 @@ def Hessian(
     for unit Cartesian displacements in frequency order, including zero and
     unstable modes. Both arrays are empty for a lone atom. Values in a
     degenerate subspace depend on the chosen basis. The masses come from
-    atomic_number (Z = 1–18).
+    atomic_number (Z = 1–42, 44–60, 62–83 or 90–92). The mass column is ignored.
     Both paths provide result.cv_tot and result.cp_tot in Hartree/K per molecule at the
     configured positive temperature. Use result.heat_capacities(temperature) to vary it.
     """

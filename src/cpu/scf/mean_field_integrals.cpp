@@ -194,6 +194,19 @@ bool MeanFieldMethod<D>::prepare_projection_(const Frame& frame)
 template <typename D>
 void MeanFieldMethod<D>::refuse_unsupported_(const internal::IntegralView& ints) const
 {
+    if constexpr (std::is_same_v<D, RHF>)
+    {
+        const auto& self = static_cast<const D&>(*this);
+        if (self.symmetry_ &&
+            (self.periodic() || mom_ != MomStyle::Off || soscf_ || ri_ != RI::None || coulomb_ != Coulomb::Direct ||
+             !point_charges_.empty() || external_field_ != std::array<double, 3>{} || solvent_eps_ != 0 || x2c_ ||
+             ints.has_ecp || dispersion_ || cpmd_ ||
+             (init_guess_ != InitGuess::MINAO && init_guess_ != InitGuess::Hcore)))
+        {
+            throw std::invalid_argument("RHF symmetry requires isolated all-electron exact HF, MINAO or Hcore and no "
+                                        "orbital rotations, fields or embedding");
+        }
+    }
     // SOSCF is HF-only: the CIAH Hessian products carry no XC
     // second-order kernel, so a Kohn-Sham run would silently Newton-step the
     // wrong surface. Refuse.

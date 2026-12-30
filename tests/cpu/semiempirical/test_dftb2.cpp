@@ -55,7 +55,8 @@ TEST(DFTB2, ConstructorRejectsUnsupportedThreeObSystem)
     EXPECT_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::lattice, 1), std::invalid_argument);
     EXPECT_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::lattice, 0, 3), std::invalid_argument);
     EXPECT_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::lattice, 0, 1, 300), std::invalid_argument);
-    EXPECT_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::cluster, 1), std::invalid_argument);
+    EXPECT_NO_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::cluster, 1));
+    EXPECT_NO_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::cluster, -1));
     EXPECT_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::cluster, 0, 3), std::invalid_argument);
 }
 

@@ -10,6 +10,7 @@
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/dynamics/internal/masses.h"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -65,6 +66,21 @@ void VelocityVerlet::launch(const cpu::LaunchContext& ctx)
         }
     };
 
+    // Keep the ordinary SIMD loop independent of the optional type column.
+    const auto driven = ctx.runtime.md.driven_types;
+    const auto for_mobile = [&](auto update) {
+        if (driven.empty())
+        {
+            for_rows(update);
+            return;
+        }
+        const auto types = f.span(kAtom_type);
+        for_rows([&](int i) {
+            if (std::ranges::find(driven, types[i]) == driven.end())
+                update(i);
+        });
+    };
+
     const auto kick = [&](int i) {
         const double dtfm = dtf / sp_mass[i];
         sp_vx[i] += dtfm * sp_fx[i];
@@ -78,7 +94,7 @@ void VelocityVerlet::launch(const cpu::LaunchContext& ctx)
         StorageReal* __restrict sp_y = f.span(kAtom_y);
         StorageReal* __restrict sp_z = f.span(kAtom_z);
 
-        for_rows([&](int i) {
+        for_mobile([&](int i) {
             if (sp_mass[i] == 0)
                 return;
             kick(i);
@@ -89,7 +105,7 @@ void VelocityVerlet::launch(const cpu::LaunchContext& ctx)
     }
     else if (ctx.at(ATV::md::Phase::initial_integrate) || ctx.at(ATV::md::Phase::final_integrate))
     {
-        for_rows([&](int i) {
+        for_mobile([&](int i) {
             if (sp_mass[i] != 0)
                 kick(i);
         });
