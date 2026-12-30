@@ -36,6 +36,7 @@ component.kspace.fmm,cpu,,,,,LAMMPS,,1.75,,2026-12-28
 component.kspace.pme,cpu,"46,656 atoms",,,,LAMMPS,,17.77,,2026-12-28
 component.kspace.pppm,cpu,,,,,LAMMPS,,2.46,,2026-12-28
 component.kspace.pppm,cuda,,,,,LAMMPS,,41.20,,2026-12-28
+component.martini3-python,cpu,6 snapshots of 49152 beads (2048 DPPC and 24576 W),1,AMD EPYC 9655 96-Core Processor,0.218174,OpenMM 8.6.1.dev-b399af4 CPU,1.34612,6.17,d71bd37c6,2026-12-30
 component.optimizer.cg-fletcher-reeves,cpu,,,,,OpenMM,,5.44,,2026-12-27
 component.optimizer.cg-fletcher-reeves,cuda,,,,,OpenMM,,6.93,,2026-12-27
 component.optimizer.steepest-descent,cpu,"50,001 atoms",,,,OpenMM,,25.70,,2026-12-27
