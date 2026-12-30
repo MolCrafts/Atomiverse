@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
@@ -91,12 +92,12 @@ void ImproperDistance::compute(const LaunchContext& ctx)
     const StorageReal* x = f.span(kAtom_x);
     const StorageReal* y = f.span(kAtom_y);
     const StorageReal* z = f.span(kAtom_z);
-    const auto leg = [&](int i, int j) {
-        Vec3 delta{static_cast<double>(x[i]) - x[j], static_cast<double>(y[i]) - y[j],
-                   static_cast<double>(z[i]) - z[j]};
-        f.box.min_image(delta.x(), delta.y(), delta.z());
-        return delta;
+    const auto displacement = [&](int i, int j) {
+        return Vec3{static_cast<double>(x[i]) - x[j], static_cast<double>(y[i]) - y[j],
+                    static_cast<double>(z[i]) - z[j]};
     };
+    const auto image = [&](Vec3& r) { f.box.min_image(r.x(), r.y(), r.z()); };
+    const double interior = 0.49 * std::min({f.box.face_height(0), f.box.face_height(1), f.box.face_height(2)});
 
     md::ForcePass pass(ctx);
     const int count = static_cast<int>(cache_.flat.size() / 5);
@@ -119,9 +120,19 @@ void ImproperDistance::compute(const LaunchContext& ctx)
             const int c = tuple[2];
             const int d = tuple[3];
             const int type = tuple[4];
-            const Vec3 p = leg(b, a);
-            const Vec3 u = leg(c, b);
-            const Vec3 v = leg(d, b);
+            Vec3 p = displacement(b, a);
+            Vec3 u = displacement(c, b);
+            Vec3 v = displacement(d, b);
+            // Every lattice translation spans at least one face height. Bound all five legs at once:
+            // |p+u|² and |p+v|² are at most twice the sum below, so even the virial legs are interior.
+            const bool interior_tuple =
+                p.norm_squared() + u.norm_squared() + v.norm_squared() < 0.5 * interior * interior;
+            if (!interior_tuple)
+            {
+                image(p);
+                image(u);
+                image(v);
+            }
             const Vec3 m = u.cross(v);
             const double h = m.norm_squared();
             const double g = p.dot(m);
@@ -154,8 +165,15 @@ void ImproperDistance::compute(const LaunchContext& ctx)
             if (ctx.stress_requested)
             {
                 tally(p, fb);
-                tally(leg(c, a), fc);
-                tally(leg(d, a), fd);
+                Vec3 ca = displacement(c, a);
+                Vec3 da = displacement(d, a);
+                if (!interior_tuple)
+                {
+                    image(ca);
+                    image(da);
+                }
+                tally(ca, fc);
+                tally(da, fd);
             }
         }
         pass.store(chunk, energy, virial);
