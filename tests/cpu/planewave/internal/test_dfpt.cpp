@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/ewald.h"
+#include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/norm_conserving_potential.h"
 
 #include "cpu/planewave/nc_gauge_fixture.h"
@@ -29,6 +30,34 @@
 using ATV::cpu::device::FftBuffer;
 using namespace ATV;
 using namespace ATV::cpu::pw::internal;
+
+TEST(Dfpt, GammaTranslationsPreserveSpeciesGridAndDensity)
+{
+    cpu::Box box;
+    box.set_cell(Mat3::cubic(6));
+    PWIons ions;
+    // Two interleaved sublattices. Translation by a/3 cycles each species
+    // separately, even when one site is in the neighbouring cell.
+    ions.positions = {{0, 0, 0}, {1, 0, 0}, {2, 0, 0}, {3, 0, 0}, {-2, 0, 0}, {5, 0, 0}};
+    ions.atom_species = {0, 1, 0, 1, 0, 1};
+    GVectorList modes;
+    modes.nx = modes.ny = modes.nz = 12;
+    modes.g = {Vec3::zeros(), box.recip_cell() * Vec3(1, 0, 0)};
+    modes.h = {0, 1};
+    modes.k = modes.l = {0, 0};
+    std::vector<std::complex<AccReal>> rho = {1, 0};
+    const std::vector<std::vector<int>> expected{{2, 3, 4, 5, 0, 1}, {4, 5, 0, 1, 2, 3}};
+    EXPECT_EQ(gamma_translations(box, ions, modes, false, rho, 1e-10), expected);
+    // A density component at G = 2π/a breaks both fractional translations.
+    rho[1] = 1e-5;
+    EXPECT_TRUE(gamma_translations(box, ions, modes, false, rho, 1e-10).empty());
+    rho[1] = 0;
+    modes.nx = 10;
+    EXPECT_TRUE(gamma_translations(box, ions, modes, false, rho, 1e-10).empty());
+    modes.nx = 12;
+    ions.atom_species.back() = 0;
+    EXPECT_TRUE(gamma_translations(box, ions, modes, false, rho, 1e-10).empty());
+}
 
 TEST(Dfpt, SternheimerCgAcceptsAlreadySolvedProjectedInitialGuess)
 {

@@ -41,6 +41,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include "atomiverse/cpu/planewave/internal/response_mixer.h"
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
+#include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
 #include "atomiverse/cpu/planewave/rounded_units.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/electronic/smearing.h"
@@ -586,6 +587,73 @@ std::vector<std::complex<AccReal>> ewald_dynamical_matrix_q(const std::vector<Ve
     return C.values;
 }
 
+std::vector<std::vector<int>> gamma_translations(const cpu::Box& box_bohr, const PWIons& ions, const GVectorList& modes,
+                                                 bool gga, std::span<const Cx> density, AccReal tol)
+{
+    const int atoms = static_cast<int>(ions.positions.size());
+    std::vector<Vec3> sites;
+    for (const auto& position : ions.positions)
+        sites.push_back(box_bohr.to_fractional(position));
+
+    // A translation must send site 0 to a site of the same species. Test
+    // fractional coordinates modulo lattice vectors, including tilted cells.
+    constexpr AccReal roundoff = 64 * std::numeric_limits<AccReal>::epsilon();
+    const auto integral = [](AccReal x) { return std::abs(x - std::round(x)) <= roundoff; };
+    const std::array grid{modes.nx, modes.ny, modes.nz};
+    std::vector<std::vector<int>> translations;
+    for (int target = 1; target < atoms; ++target)
+    {
+        if (ions.atom_species[target] != ions.atom_species[0])
+            continue;
+        const Vec3 shift = sites[target] - sites[0];
+        bool compatible = true;
+        for (int d = 0; d < 3; ++d)
+        {
+            const int n = grid[d];
+            compatible =
+                compatible && integral(shift[d] * n) && integral(shift[d] * xc_quadrature_dimension(n, gga, modes));
+        }
+        if (!compatible)
+            continue;
+
+        std::vector<int> permutation;
+        std::vector<bool> used(sites.size());
+        for (int i = 0; i < atoms; ++i)
+        {
+            const Vec3 moved = sites[i] + shift;
+            for (int j = 0; j < atoms; ++j)
+            {
+                if (used[j] || ions.atom_species[j] != ions.atom_species[i])
+                    continue;
+                const Vec3 delta = moved - sites[j];
+                if (integral(delta[0]) && integral(delta[1]) && integral(delta[2]))
+                {
+                    permutation.push_back(j);
+                    used[j] = true;
+                    break;
+                }
+            }
+            if (static_cast<int>(permutation.size()) <= i)
+                break;
+        }
+        if (permutation.size() != sites.size())
+            continue;
+
+        // A symmetry-broken SCF solution need not follow the ions. Test
+        // ||T rho - rho||_2 in the same Fourier norm as SCF convergence.
+        AccReal error2 = 0;
+        for (int ig = 0; ig < modes.count(); ++ig)
+        {
+            const auto phase = modes.h[ig] * shift[0] + modes.k[ig] * shift[1] + modes.l[ig] * shift[2];
+            const auto difference = 2 * std::sin(units::pi * phase);
+            error2 += difference * difference * std::norm(density[ig]);
+        }
+        if (error2 <= tol * tol)
+            translations.push_back(std::move(permutation));
+    }
+    return translations;
+}
+
 // ── Sternheimer conduction-space CG ─────────────────────────────────
 
 int sternheimer_cg(const PWWorkspace& ws, const Cx* occ_wfc, int n_occ, AccReal eps, const Cx* rhs, Cx* x, AccReal tol,
@@ -1114,6 +1182,9 @@ class FrozenGroundState
         cpu::Box box;
         box.set_cell(frame.box.cell() * static_cast<AccReal>(units::kAngstromInBohr));
         const Vec3 q = cartesian_q(box, q_frac);
+        if (at_gamma && channels == 1 && ground.scf.converged)
+            translations = gamma_translations(box, ground.setup->ions, modes(), cpu::xc::is_gga(method.xc()),
+                                              ws.density().total, method.tol());
         // Δψ at q = 0 also stands for its time-reversed partner. At finite q
         // the partner is the separate perturbation −q.
         partner = q.norm_squared() < static_cast<AccReal>(1e-20) ? 2 : 1;
@@ -1185,6 +1256,7 @@ class FrozenGroundState
     /// Transitions between the bands of each block; empty unless a restricted
     /// calculation at Γ has smearing.
     std::vector<MetallicResponse> metallic;
+    std::vector<std::vector<int>> translations;
     GVectorList shifted; ///< G + q on the density sphere.
     std::vector<std::vector<AccReal>> form_factors;
     std::vector<std::vector<Scalar>> bare;
@@ -1590,14 +1662,44 @@ bool add_all_responses(CoordinateMatrix<Scalar>& C, const FrozenGroundState<Scal
     // writes only its own column, on scratch of the worker. The others leave
     // the threads to the transforms.
     const bool parallel = std::is_same_v<Scalar, AccReal> && state.channels == 1;
-    const int workers = parallel ? std::min(C.dim, device::max_team()) : 1;
+    // At q = 0 a lattice translation T leaves each k unchanged. The
+    // common Bloch phase cancels in the response, so C(Ti,Tj) = C(i,j)
+    // for Cartesian 3x3 blocks. Solve three columns per orbit, then scatter
+    // the translated columns in O(N²) without imposing a sum rule.
+    const int atoms = C.dim / 3;
+    std::vector<int> representatives;
+    std::vector<const std::vector<int>*> image(atoms);
+    for (int i = 0; i < atoms; ++i)
+    {
+        if (image[i])
+            continue;
+        representatives.push_back(i);
+        for (const auto& permutation : state.translations)
+        {
+            const int j = permutation[i];
+            if (j > i && !image[j])
+                image[j] = &permutation;
+        }
+    }
+    const int columns = 3 * static_cast<int>(representatives.size());
+    const int workers = parallel ? std::min(columns, device::max_team()) : 1;
     const auto solve_columns = [&](int worker, PWWorkspace& ws) {
         PerturbationSolver<Scalar> solver(state, ws, method, limits, mix_beta);
         bool converged = true;
-        for (int mu = worker; mu < C.dim; mu += workers)
+        for (int column = worker; column < columns; column += workers)
         {
+            const int atom = representatives[column / 3];
+            const int mu = 3 * atom + column % 3;
             converged = solver.solve(mu) && converged;
             solver.add_response(C, mu);
+            for (const auto& permutation : state.translations)
+            {
+                const int j = permutation[atom];
+                if (image[j] != &permutation)
+                    continue;
+                for (int nu = 0; nu < C.dim; ++nu)
+                    C(3 * permutation[nu / 3] + nu % 3, 3 * j + mu % 3) = C(nu, mu);
+            }
         }
         return converged;
     };
