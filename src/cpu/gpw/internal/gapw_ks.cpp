@@ -7,13 +7,18 @@
 #include <numbers>
 #include <numeric>
 
+#include "atomiverse/core/internal/environment.h"
+#include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/gpw/internal/core_overlap.h"
 #include "atomiverse/cpu/gpw/internal/gamma_matrices.h"
-#include "atomiverse/cpu/gpw/internal/ks_grid_build.h"
+#include "atomiverse/cpu/gpw/internal/grid_fft.h"
 #include "atomiverse/cpu/gpw/internal/one_electron.h"
+#include "atomiverse/cpu/gpw/internal/poisson_fft.h"
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/xc/xc_internal.h"
+#include <xsimd/xsimd.hpp>
 
 namespace ATV::cpu::gpw::internal
 {
@@ -129,6 +134,54 @@ void project_image(const GpwAtom& atom, const GpwAtom& other, const GapwSpecies&
             center.soft(a, nu) += c;
         }
     }
+}
+// Match the rounded PW92 fit and PBE gradient constants of the atomic
+// quadrature. Padded tiles let the same SIMD kernel handle any grid size.
+double add_smooth_xc(const UniformGrid& grid, const std::vector<double>& rho, std::vector<double>& potential)
+{
+    auto flux = gradient(grid, rho);
+    constexpr int tile = 512;
+    constexpr int width = xsimd::batch<double>::size;
+    const auto tiles = (rho.size() + tile - 1) / tile;
+    std::vector<double> energies(tiles);
+    const double scale = std::sqrt(GapwXc::gradient_scale_squared);
+#pragma omp parallel for schedule(static)
+    for (std::size_t t = 0; t < tiles; ++t)
+    {
+        const auto start = t * tile;
+        const int n = static_cast<int>(std::min<std::size_t>(tile, rho.size() - start));
+        double values[tile] = {};
+        double derivatives[3][tile] = {};
+        double* g[] = {derivatives[0], derivatives[1], derivatives[2]};
+        double e[tile];
+        for (int k = 0; k < n; ++k)
+        {
+            if (rho[start + k] > 1e-10)
+            {
+                values[k] = rho[start + k];
+                for (int d = 0; d < 3; ++d)
+                {
+                    g[d][k] = scale * flux[d][start + k];
+                }
+            }
+        }
+        xc::restricted_pbe_batches((n + width - 1) / width * width, values, g, e, values, g, true);
+        energies[t] = std::accumulate(e, e + n, 0.);
+        for (int k = 0; k < n; ++k)
+        {
+            potential[start + k] += values[k];
+            for (int d = 0; d < 3; ++d)
+            {
+                flux[d][start + k] = scale * g[d][k];
+            }
+        }
+    }
+    const auto div = divergence(grid, flux);
+    for (std::size_t i = 0; i < rho.size(); ++i)
+    {
+        potential[i] -= div[i];
+    }
+    return grid.weight() * std::accumulate(energies.begin(), energies.end(), 0.);
 }
 } // namespace
 
@@ -310,19 +363,27 @@ double GapwKs::evaluate(const linalg::RealMatrix& density, linalg::RealMatrix& h
         population += c.hard - c.soft;
         energy += c.e_h + c.e_z - c.e_s - c.e_0 + site.exc;
     }
-    // The signed compensation already includes the nuclei. The shared
-    // grid builder subtracts its second density and applies PBE only to rho.
-    std::vector<double> negative(rho.size());
+    // The signed compensation already includes the nuclei.
+    auto total = rho;
     for (std::size_t i = 0; i < compensation.gidx.size(); ++i)
     {
         for (auto k = compensation.off[i]; k < compensation.off[i + 1]; ++k)
         {
-            negative[compensation.gidx[i]] -= compensation.fv[k] * q[compensation.fu[k]];
+            total[compensation.gidx[i]] += compensation.fv[k] * q[compensation.fu[k]];
         }
     }
-    const auto grid = ks_grid_build_rks(fine, rho, negative, {}, xc::XCType::PBE, false);
-    energy += grid.e_hartree + grid.e_xc;
-    const auto smooth = multigrid_integrate_veff(grids, products, nb, grid.veff, eps);
+    auto grid = solve_poisson(fine, total);
+    for (std::size_t i = 0; i < compensation.gidx.size(); ++i)
+    {
+        const double v = fine.weight() * grid.v_r[compensation.gidx[i]];
+        for (auto k = compensation.off[i]; k < compensation.off[i + 1]; ++k)
+        {
+            dual[compensation.fu[k]] += compensation.fv[k] * v;
+        }
+    }
+    const double exc = add_smooth_xc(fine, rho, grid.v_r);
+    energy += grid.e_hartree + exc;
+    const auto smooth = multigrid_integrate_veff(grids, products, nb, grid.v_r, eps);
     hamiltonian = core;
     for (int i = 0; i < nb; ++i)
     {
@@ -331,17 +392,26 @@ double GapwKs::evaluate(const linalg::RealMatrix& density, linalg::RealMatrix& h
             hamiltonian(i, j) += smooth[i * nb + j];
         }
     }
-    for (std::size_t i = 0; i < compensation.gidx.size(); ++i)
-    {
-        const double v = fine.weight() * grid.v_es[compensation.gidx[i]];
-        for (auto k = compensation.off[i]; k < compensation.off[i + 1]; ++k)
-        {
-            dual[compensation.fu[k]] += compensation.fv[k] * v;
-        }
-    }
     for (std::size_t i = 0; i < centers.size(); ++i)
     {
         centers[i].integrate(std::span(dual).subspan(modes * i, modes), hamiltonian);
+    }
+    // The density varies in the symmetric subspace. The derivative
+    // there is (F+F^T)/2 even when the two windows differ by screening.
+    double skew = 0.;
+    for (int i = 0; i < nb; ++i)
+    {
+        for (int j = 0; j < i; ++j)
+        {
+            skew = std::max(skew, std::abs(hamiltonian(i, j) - hamiltonian(j, i)));
+            const double v = 0.5 * (hamiltonian(i, j) + hamiltonian(j, i));
+            hamiltonian(i, j) = hamiltonian(j, i) = v;
+        }
+    }
+    if (ATV::detail::environment("ATV_GPW_TRACE"))
+    {
+        ATV_INFO_CAT("gpw", "GAPW core={:.12f} grid J={:.12f} XC={:.12f} asymmetry={:.3e}",
+                     std::inner_product(core.begin(), core.end(), density.begin(), 0.), grid.e_hartree, exc, skew);
     }
     return energy;
 }
