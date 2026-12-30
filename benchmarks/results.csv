@@ -341,3 +341,4 @@ md.gb-obc1,cpu,"50,653 atoms, periodic OBC-1 with ACE, kappa 0.125 Å⁻¹, 10 �
 md.gb-obc2,cpu,"50,653 atoms, periodic OBC-2 with ACE, kappa 0.125 Å⁻¹, 10 Å cutoff",1,AMD EPYC 9655 96-Core Processor,0.293925,OpenMM 8.6.1.dev-b399af4 CPU,1.23327,4.20,8599c7498,2026-12-30
 scf.uks-cvs,cpu,"Pentanal cation, 16 atoms, STO-3G LSDA 99x770, one core per spin, four roots",1,AMD EPYC 9655 96-Core Processor,38.6684,PySCF 2.15.1,81.623,2.11,461a854dd,2026-12-30
 scf.uks-rew,cpu,"Butanal cation, 13 atoms, STO-3G LSDA 99x770, 275-292 eV, four roots",1,AMD EPYC 9655 96-Core Processor,24.0392,PySCF 2.15.1,41.289,1.72,7242607a4,2026-12-30
+component.angle.nanotube-bend,cpu,"46656 sites, 23328 bends, 200 calls",1,AMD EPYC 9655 96-Core Processor,0.151923,LAMMPS 22 Jul 2025 Update 4,0.225426,1.48,4e8f3fcb6,2026-12-30

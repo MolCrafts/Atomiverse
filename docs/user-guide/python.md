@@ -4525,6 +4525,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `angle.Charmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
 | `set_evaluator` | `angle.Fourier(K, C0, C1, C2)` | Three-term Fourier bending energy |
 | `set_evaluator` | `angle.MM3(K, theta0)` | Sixth-order bending energy and independent angular force. Supply K in energy/rad² and theta0 in radians. |
+| `set_evaluator` | `angle.NanotubeBend(rows)` | Carbon or custom nanotube bending, optionally with buckling |
 | `set_evaluator` | `angle.WormLikeChain(K1, K2, mu, temperature)` | Meltable wormlike chain bending at a fixed reference temperature |
 | `set_evaluator` | `angle.Table(angles_deg, energies, forces_per_degree, points, interpolation="linear", fp=[])` | Tabulated bending with independent signed forces. |
 | `set_evaluator` | `angle.Cosine(K)` | LAMMPS `angle_style cosine` `K(1 + cos θ)`, minimum at θ = π (Kremer–Grest bending). `K` [eV], per angle type. Also on `MD(device="cuda")`, where the angle slot holds one style |
@@ -5122,6 +5123,69 @@ term = atv.potentials.angle.MM3(K=[4.125], theta0=[107.5 / 180 * np.pi])
 print(term.K[0], term.theta0[0])
 driver = atv.Evaluate(units="metal")
 driver.set_evaluator(term).run(frame)
+print(frame.meta["energy_angle"], frame["atoms"]["fy"], frame.meta["stress"])
+```
+
+#### Nanotube bending and buckling
+
+Use `atv.potentials.angle.NanotubeBend` with local `Evaluate` or `MD`.
+Each zero-based `angles.type_id` selects a row. Both minimum-image legs
+about `atomj` must be nonzero. The bend $b=\pi-\theta$ is zero for a
+straight chain. The energy in run units is
+
+$$
+E(b)=\begin{cases}
+H b^2 & \text{harmonic mode or } b<\beta,\\
+B b+\beta(H\beta-B) & b\geq\beta \text{ in buckling mode}.
+\end{cases}
+$$
+
+Energy is continuous at the switch. The moment changes from $2H\beta$
+to $B$, with $B$ used at equality. There is no hysteresis or stored
+buckling flag. Forces use $\max(0.001,\sin\theta)$ in the denominator,
+so very close to collinearity they are regularized.
+
+- A positive scalar $H$ gives harmonic bending. A tuple `(H, B, beta)`
+  enables buckling. Supply positive finite $H$ in energy/rad² and $B$
+  in energy/rad, with $0<\beta\leq\pi$ in radians. Custom rows also
+  work in reduced units.
+- For carbon, use `(n, m, L, mode)` with nonnegative integer chiral
+  indices (at least one positive), a positive segment rest length $L$
+  in physical run units, and `NanotubeBend.Mode.harmonic` or
+  `NanotubeBend.Mode.buckling`. The numerical radius in Å is
+  $R=1.421\sqrt{3(n^2+nm+m^2)}/(2\pi)$. The rigidity
+  $D=63.80 R^{2.93}$ eV Å gives $H=D/(2L)$, $B=0.7D/(275\,\text{Å})$
+  and $\beta=\arctan(L/(275\,\text{Å}))$ after unit conversion.
+  See [Zhigilei, Wei and Srivastava (2005)](https://doi.org/10.1103/PhysRevB.71.165417)
+  and Volkov and Zhigilei, *ACS Nano* **4**, 6187 (2010).
+
+This example bends a (10,10) tube with 14 Å segments. Add
+`bond.NanotubeStretch` separately for axial elasticity.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(64.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("x", np.array([8.0, 22.0, 36.0]))
+atoms.insert("y", np.array([8.0, 8.0, 10.0]))
+atoms.insert("z", np.full(3, 8.0))
+atoms.insert("mass", np.full(3, 3000.0))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for i, key in enumerate(("atomi", "atomj", "atomk")):
+    angles.insert(key, np.array([i], dtype=np.uint64))
+angles.insert("type_id", np.zeros(1, dtype=np.uint64))
+frame["angles"] = angles
+
+Bend = atv.potentials.angle.NanotubeBend
+term = Bend([(10, 10, 14.0, Bend.Mode.buckling)])
+atv.Evaluate(device="cpu", units="metal").set_evaluator(term).run(frame)
 print(frame.meta["energy_angle"], frame["atoms"]["fy"], frame.meta["stress"])
 ```
 

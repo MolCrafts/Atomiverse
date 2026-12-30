@@ -346,3 +346,4 @@ md.gb-obc1,multiscale/obc-i-generalized-born-with-ace,OpenMM,--variant salt --si
 md.gb-obc2,multiscale/obc-ii-generalized-born-with-ace,OpenMM,--variant salt --size 37 --threads 1 --warmup 1 --repeats 5
 scf.uks-cvs,excited-states/cvs-tddft,PySCF,--threads 1
 scf.uks-rew,excited-states/rew-tddft,PySCF,--threads 1
+component.angle.nanotube-bend,force-fields/carbon-nanotube-bending-and-buckling,LAMMPS,--size 36 --threads 1 --steps 200
