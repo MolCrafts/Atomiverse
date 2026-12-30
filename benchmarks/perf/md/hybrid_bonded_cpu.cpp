@@ -2,8 +2,8 @@
 // 2,000 chains of 25 beads, reduced density 0.8, LJ cutoff 2.5, skin 0.3.
 // Five steps before the timed trajectory, unshifted pairs, special weights 0/0/0.5.
 // Best of five alternating samples on an AMD EPYC 9655, one thread each.
-// Native 1.208247 s, Python MD.run 1.246943 s (compile separately 0.045109 s).
-// LAMMPS 22 Jul 2025 Update 4, fix nve, dt 0.0002, run 100 post no, 1.236410 s.
+// Native 1.062275 s, Python MD.run 1.144650 s (compile separately 0.052510 s).
+// LAMMPS 22 Jul 2025 Update 4, fix nve, dt 0.0002, run 100 post no, 1.208751 s.
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
@@ -127,8 +127,8 @@ ATV_PERF_CASE(s, {"md.hybrid-bonded-cpu",
 // atv_perf run --case md.hybrid-bonded-evaluate-cpu --threads 1 --warmup 1 --repeats 1
 // Same 50,000 beads at their initial positions, LJ cutoff 2.5, skin 0.3, weights 0/0/0.5.
 // Best of five warmed alternating trials, one AMD EPYC 9655 thread per engine.
-// Native 0.024268 s, Python Evaluate.run(frame) 0.040356 s after force-field compilation.
-// LAMMPS 22 Jul 2025 Update 4, run 0 pre yes post no, 0.048119 s.
+// Native 0.022115 s, Python Evaluate.run(frame) 0.039815 s after force-field compilation.
+// LAMMPS 22 Jul 2025 Update 4, run 0 pre yes post no, 0.046543 s.
 ATV_PERF_CASE(s, {"md.hybrid-bonded-evaluate-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
