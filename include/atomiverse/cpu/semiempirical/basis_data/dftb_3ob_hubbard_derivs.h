@@ -15,8 +15,8 @@
 ///     Theory Comput.* **9**, 338–354 (2013), DOI 10.1021/ct300849w.
 ///     These are distinct papers; the author lists must not be merged.
 ///   * Units: Hartree (atomic units).
-///   * ζ = 4.00 (the γ^h X–H damping exponent) is applied by molecular ThreeOb
-///     to all pairs containing H, including H–H. MioSketch uses undamped
+///   * ζ = 4.00 (the γ^h X–H damping exponent) is the ThreeOb default
+///     for all pairs containing H, including H–H. MioSketch uses undamped
 ///     interactions.
 ///   * No published mio-1-1 \(U^{\mathrm d}\) set exists; 3ob supersedes MIO
 ///     and ships its own derivatives.
@@ -39,8 +39,8 @@ namespace basis_data
 ///        NOT eV), index = atomic number \(Z\).
 ///
 /// Only \(Z = 1, 6, 7, 8\) are nonzero (H −0.1857, C −0.1492, N −0.1535,
-/// O −0.1575). All other entries are 0.0 = unset. Assign explicitly onto
-/// `DFTB3::hubbard_du_ha`; never applied by default.
+/// O −0.1575). All other entries are 0.0 = unset. Pass explicitly to
+/// DFTB3::set_hubbard_derivatives even when using the default damping.
 inline constexpr std::array<double, 96> k3obHubbardDerivsHa = [] {
     std::array<double, 96> u{};
     u[1] = -0.1857;

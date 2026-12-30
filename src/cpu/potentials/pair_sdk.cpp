@@ -18,7 +18,7 @@ PairSDK::PairSDK(double epsilon, double sigma, double cutoff, bool shift, std::a
     width_ = 0;
 }
 
-PairSDK::PairSDK(const std::map<std::pair<int, int>, std::vector<double>>& coeffs, double cutoff, bool shift,
+PairSDK::PairSDK(const std::map<std::pair<int, int>, Coefficient>& coeffs, double cutoff, bool shift,
                  std::array<double, 3> special)
     : weights_(special)
 {
@@ -36,8 +36,8 @@ PairSDK::PairSDK(const std::map<std::pair<int, int>, std::vector<double>>& coeff
             throw std::invalid_argument("lj/spica requires unique unordered nonnegative type pairs");
         width_ = std::max(width_, static_cast<std::size_t>(std::max(i, j)) + 1);
 
-        if ((v.size() != 2 && v.size() != 3) || !(v[0] >= 0 && v[1] > 0) || (v.size() == 3 && !(v[2] > 0)) ||
-            !std::ranges::all_of(v, [](double x) { return std::isfinite(x); }))
+        if (!(v.epsilon >= 0 && std::isfinite(v.epsilon) && v.sigma > 0 && std::isfinite(v.sigma)) ||
+            (v.cutoff && !(*v.cutoff > 0 && std::isfinite(*v.cutoff))))
         {
             throw std::invalid_argument("lj/spica needs finite epsilon >= 0, "
                                         "sigma > 0 and optional cutoff > 0");
@@ -53,18 +53,20 @@ PairSDK::PairSDK(const std::map<std::pair<int, int>, std::vector<double>>& coeff
     for (const auto& [key, v] : coeffs)
     {
         const auto [i, j] = key;
-        const double rc = v.size() == 3 ? v[2] : cutoff;
-        const double a = 6.75 * v[0] * std::pow(v[1], 9);
-        const double b = 6.75 * v[0] * std::pow(v[1], 6);
-        Entry e{rc * rc, a, b, 9 * a, 6 * b, 0};
-        if (shift && v[0] > 0)
-        {
-            const double inv = 1 / rc;
-            e.offset = e.radial(inv * inv, inv * inv * inv, 1).energy;
-        }
-        if (!std::isnormal(e.rc2) || !std::isfinite(e.offset) || !std::isfinite(e.na) || !std::isfinite(e.mb) ||
-            (v[0] > 0 && (!std::isnormal(a) || !std::isnormal(b))))
+        const auto [power, n, m, scale] = internal::SDKForm::lookup(v.label);
+        const double rc = v.cutoff.value_or(cutoff);
+        const double a = scale * v.epsilon * std::pow(v.sigma, n);
+        const double b = scale * v.epsilon * std::pow(v.sigma, m);
+        Entry e{rc * rc, a, b, n * a, m * b, 0, power};
+        if (!std::isnormal(e.rc2) || !std::isfinite(e.na) || !std::isfinite(e.mb) ||
+            (v.epsilon > 0 && (!std::isnormal(a) || !std::isnormal(b))))
             throw std::invalid_argument("lj/spica cannot represent derived coefficients");
+        if (shift && v.epsilon > 0)
+        {
+            e.offset = e.radial(1 / e.rc2, 1).energy;
+            if (!std::isfinite(e.offset))
+                throw std::invalid_argument("lj/spica cannot represent the energy shift");
+        }
         table_[i * width_ + j] = table_[j * width_ + i] = e;
         cutoff_ = std::max(cutoff_, rc);
     }
@@ -120,7 +122,6 @@ void PairSDK::launch(const LaunchContext& ctx)
             {
                 const B q = B(1.) / B::load_unaligned(r2 + k);
                 q.store_aligned(c.a + k);
-                (q * xsimd::sqrt(q)).store_aligned(c.b + k);
             }
         }
         md::PairTerm operator()(const Entry* row, const md::PairSite& p, const md::PairChunk& c) const
@@ -128,7 +129,7 @@ void PairSDK::launch(const LaunchContext& ctx)
             const auto& e = coeff(row, p.j);
             if (p.r2 >= e.rc2 || e.a == 0)
                 return {};
-            return e.radial(c.a[p.k], c.b[p.k], scales ? scales[p.entry] : 1);
+            return e.radial(c.a[p.k], scales ? scales[p.entry] : 1);
         }
         md::PairTerm term(const Entry* row, int j, double w, double r2) const
         {
@@ -136,7 +137,7 @@ void PairSDK::launch(const LaunchContext& ctx)
             if (r2 >= e.rc2 || e.a == 0)
                 return {};
             const double q = 1 / r2;
-            return e.radial(q, q * std::sqrt(q), w);
+            return e.radial(q, w);
         }
     };
     const Kernel kernel{table_.data(), width_, types, rc2, view.scales};
@@ -254,7 +255,7 @@ void PairSDK::launch(const LaunchContext& ctx)
                                 continue;
                             }
                             const double q = 1 / r2;
-                            const auto value = e.radial(q, q * std::sqrt(q), 1);
+                            const auto value = e.radial(q, 1);
                             const double u = dx * value.fpair;
                             const double v = dy * value.fpair;
                             const double w = dz * value.fpair;

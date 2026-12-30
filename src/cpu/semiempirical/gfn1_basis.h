@@ -13,7 +13,7 @@ inline const Gfn1Element& element_row(int z)
             return kGfn1Element;
     }
     throw std::runtime_error("GFN1: unsupported element Z=" + std::to_string(z) +
-                             " (static organic tables cover H/C/N/O only; add a row to "
+                             " (tables cover H/C/N/O/P/S only; add a row to "
                              "basis_data/gfn1_tables.h)");
 }
 
@@ -21,9 +21,10 @@ inline double kshell(int la, int lb)
 {
     if ((la == 0 && lb == 1) || (la == 1 && lb == 0))
         return kGfn1Ksp;
-    const double ka = (la == 0) ? kGfn1Ks : kGfn1Kp;
-    const double kb = (lb == 0) ? kGfn1Ks : kGfn1Kp;
-    return 0.5 * (ka + kb);
+    constexpr double factors[] = {kGfn1Ks, kGfn1Kp, kGfn1Kd};
+    if (la < 0 || la > 2 || lb < 0 || lb > 2)
+        throw std::invalid_argument("GFN1: expected s, p or d shells");
+    return 0.5 * (factors[la] + factors[lb]);
 }
 
 inline double hscale_pair(const Gfn1Element& ea, int ish, const Gfn1Element& eb, int jsh)

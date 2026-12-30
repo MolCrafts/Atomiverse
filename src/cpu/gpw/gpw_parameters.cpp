@@ -10,6 +10,7 @@
 
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 #include "atomiverse/cpu/planewave/internal/dispersion_term.h"
+#include "atomiverse/cpu/scf/internal/xdm.h"
 
 namespace ATV::cpu::gpw
 {
@@ -44,6 +45,93 @@ int at_least(const std::string& parameter, int minimum, int value)
     return value;
 }
 
+void check_potential(const GthPotential& pot, int z)
+{
+    constexpr int limit = std::numeric_limits<int>::max();
+    if (pot.zion < 1 || pot.zion > z)
+        reject("zion", "in 1..Z", std::to_string(pot.zion));
+    positive("rloc [Bohr]", pot.rloc);
+    if (pot.cloc.size() > limit / 2 || !std::ranges::all_of(pot.cloc, [](double c) { return std::isfinite(c); }))
+        throw std::invalid_argument("Kind: invalid local polynomial coefficients");
+    int previous = -1;
+    for (const auto& channel : pot.channels)
+    {
+        if (channel.l <= previous || channel.l > GthNonlocalChannel::kMaxL)
+            throw std::invalid_argument("Kind: projector channels must have increasing l in 0..6");
+        previous = channel.l;
+        const int n = channel.nproj;
+        if (n < 0 || (n > 0 && n > limit / n) || channel.h.size() != static_cast<std::size_t>(n) * n)
+            throw std::invalid_argument("Kind: h must be nproj by nproj");
+        if (n > 0)
+        {
+            positive("projector radius [Bohr]", channel.r);
+        }
+        else
+        {
+            nonnegative("inactive projector radius [Bohr]", channel.r);
+        }
+        for (int i = 0; i < n; ++i)
+        {
+            for (int j = i; j < n; ++j)
+            {
+                if (!std::isfinite(channel.hij(i, j)) || channel.hij(i, j) != channel.hij(j, i))
+                    throw std::invalid_argument("Kind: h must be finite and symmetric");
+            }
+        }
+    }
+}
+
+// C++ callers can edit the value after construction. Check it again when
+// the method takes ownership, before any shell or projector indexing.
+void check_kind(const Kind& kind)
+{
+    const int z = static_cast<int>(kind.element);
+    const auto& pot = kind.pot;
+    if (z < 1 || z > 118 || kind.basis.element != kind.element || pot.element != kind.element)
+        throw std::invalid_argument("Kind: basis and potential must match the element (Z in 1..118)");
+    if (kind.basis.sets.empty())
+        throw std::invalid_argument("Kind: supply at least one basis set");
+
+    constexpr int limit = std::numeric_limits<int>::max();
+    int orbitals = 0;
+    for (const auto& set : kind.basis.sets)
+    {
+        if (set.lmin < 0 || set.lmax < set.lmin || set.lmax > GaussianBasisSet::kMaxL ||
+            !std::cmp_equal(set.nshell.size(), set.lmax - set.lmin + 1))
+            throw std::invalid_argument("Kind: nshell must span the angular momenta in 0..6");
+        int columns = 0;
+        for (int l = set.lmin; l <= set.lmax; ++l)
+        {
+            const int shells = set.nshell_l(l);
+            const int width = 2 * l + 1;
+            if (shells < 0 || shells > (limit - orbitals) / width)
+                throw std::invalid_argument("Kind: invalid or overflowing shell count");
+            orbitals += shells * width;
+            columns += shells;
+        }
+        if (columns == 0 || columns != set.ncoef || set.exps.empty() ||
+            set.exps.size() > static_cast<std::size_t>(limit / columns) || set.coef.size() != set.exps.size() * columns)
+            throw std::invalid_argument("Kind: coef must have one row per exponent and one column per shell");
+        for (double exponent : set.exps)
+            positive("Gaussian exponent", exponent);
+        for (int col = 0; col < columns; ++col)
+        {
+            bool nonzero = false;
+            for (int row = 0; row < set.nexp(); ++row)
+            {
+                const double value = set.coef_at(row, col);
+                if (!std::isfinite(value))
+                    reject("contraction coefficient", "finite", std::to_string(value));
+                nonzero = nonzero || value != 0;
+            }
+            if (!nonzero)
+                throw std::invalid_argument("Kind: zero contraction column");
+        }
+    }
+
+    check_potential(pot, z);
+}
+
 /// Descending cutoffs below the finest grid [Ry].
 void check_subgrids(double cutoff_ry, const std::vector<double>& subgrids)
 {
@@ -60,6 +148,12 @@ void check_subgrids(double cutoff_ry, const std::vector<double>& subgrids)
 
 } // namespace
 
+Kind::Kind(molrs::Element species, GaussianBasis orbitals, GthPotential core)
+    : element(species), basis(std::move(orbitals)), pot(std::move(core))
+{
+    check_kind(*this);
+}
+
 GpwParameters::GpwParameters(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc,
                              std::vector<double> subgrid_cutoffs_ry, std::optional<int> levels)
     : kinds_(std::move(kinds)), subgrid_cutoffs_ry_(std::move(subgrid_cutoffs_ry)),
@@ -70,6 +164,7 @@ GpwParameters::GpwParameters(std::vector<Kind> kinds, double cutoff_ry, xc::XCTy
     check_subgrids(cutoff_ry_, subgrid_cutoffs_ry_);
     for (auto kind = kinds_.begin(); kind != kinds_.end(); ++kind)
     {
+        check_kind(*kind);
         if (std::any_of(kinds_.begin(), kind, [&](const Kind& other) { return other.element == kind->element; }))
         {
             throw std::invalid_argument("GpwDft: duplicate Kind for Z=" +
@@ -160,6 +255,8 @@ bool GpwParameters::uses_kpath() const
 
 void GpwParameters::set_dispersion(ATV::gpw::Dispersion dispersion)
 {
+    if (const auto* refs = ATV::gpw::xdm_references(dispersion))
+        scf::internal::validate_references(*refs);
     if (const auto* d2 = std::get_if<ATV::pw::D2>(&dispersion))
         pw::internal::validate_dispersion(*d2, xc_);
     if (const auto* d3 = std::get_if<ATV::gpw::D3>(&dispersion))
@@ -256,6 +353,12 @@ void GpwParameters::set_stress_axes(std::array<bool, 3> axes)
 
 void GpwParameters::validate_combination() const
 {
+    if (ATV::gpw::xdm_references(dispersion_) &&
+        (!nonperiodic_ || mt_wrap_products_ || uses_kpath() || is_uks() || xc_ != xc::XCType::PBE || max_iter_ == 0))
+    {
+        throw std::invalid_argument("Density-derived XDM requires an isolated restricted PBE Gamma solve "
+                                    "without wrapping, smearing or fixed density");
+    }
     if (nonperiodic_)
     {
         const auto* mbd = std::get_if<ATV::gpw::MBD>(&dispersion_);
@@ -306,8 +409,13 @@ void GpwParameters::derive_occupation(const std::vector<internal::GpwAtom>& atom
     if (is_uks())
         return;
     double valence = 0.0;
+    const auto* refs = ATV::gpw::xdm_references(dispersion_);
     for (const auto& atom : atoms)
+    {
+        if (refs && std::ranges::find(*refs, atom.z, &dispersion::XDMReference::z) == refs->end())
+            throw std::invalid_argument("XDM missing neutral reference for Z=" + std::to_string(atom.z));
         valence += atom.z_val;
+    }
     const long electrons = std::lround(valence);
     if (electrons % 2 != 0)
     {

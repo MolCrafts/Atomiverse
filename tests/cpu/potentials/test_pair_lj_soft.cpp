@@ -12,11 +12,12 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
+#include "cpu/neighbor/all_pairs_list.h"
 
 #include "cpu/potentials/pair_virial_helpers.h"
+#include "cpu/potentials/soft_cross_helpers.h"
 
 using namespace ATV;
 
@@ -40,19 +41,6 @@ cpu::Frame dimer(double r)
     f.span(kAtom_tag)[1] = 2;
     f.box = cpu::Box::cubic(50.0);
     return f;
-}
-
-cpu::PairList half_list()
-{
-    cpu::PairList pairs;
-    pairs.inum = 1;
-    pairs.ilist = {0};
-    pairs.numneigh = {1, 0};
-    pairs.firstneigh = {0, 0};
-    pairs.neighbors = {1};
-    pairs.total_pairs = 1;
-    pairs.version = 1;
-    return pairs;
 }
 
 void zero_ef(cpu::Frame& f)
@@ -133,7 +121,7 @@ TEST(PairLJSoft, LaunchAtLambdaOneMatchesPairLJCut)
     const double sigma = 3.0;
     const double rc = 8.0;
     const double r = sigma;
-    auto pairs = half_list();
+    auto pairs = atv_test::all_pairs_half(2);
 
     cpu::Frame f_hard = dimer(r);
     cpu::Frame f_soft = dimer(r);
@@ -168,7 +156,7 @@ TEST(PairLJSoft, LaunchGivesFiniteClosedFormEnergyNearContact)
     const double lam = 0.5;
     const double alpha = 0.5;
     const double p = 1.0;
-    auto pairs = half_list();
+    auto pairs = atv_test::all_pairs_half(2);
     auto f = dimer(r);
     zero_ef(f);
 
@@ -192,7 +180,7 @@ TEST(PairLJSoft, LaunchAtLambdaZeroGivesZeroEnergyAndForce)
     const double sigma = 3.0;
     const double rc = 8.0;
     const double r = 3.0;
-    auto pairs = half_list();
+    auto pairs = atv_test::all_pairs_half(2);
     auto f = dimer(r);
     zero_ef(f);
 
@@ -219,7 +207,7 @@ TEST(PairLJSoft, LaunchForceMatchesFiniteDifference)
     const double alpha = 0.5;
     const double p = 1.0;
     const double h = 1e-5;
-    auto pairs = half_list();
+    auto pairs = atv_test::all_pairs_half(2);
 
     auto energy_at = [&](double r) {
         auto f = dimer(r);
@@ -257,7 +245,7 @@ TEST(PairLJSoft, LaunchForceMatchesFiniteDifference)
 
 TEST(PairLJSoft, DUDlambdaMatchesFiniteDifference)
 {
-    auto pairs = half_list();
+    auto pairs = atv_test::all_pairs_half(2);
     auto f = dimer(3.0);
     f.meta.get(kEnergy) = 0;
     f.meta.get(kEnergyPair) = 0;
@@ -280,7 +268,7 @@ TEST(PairLJSoft, DUDlambdaMatchesFiniteDifference)
 
 TEST(PairLJSoft, DUDlambdaIntegratesToEnergyDifference)
 {
-    auto pairs = half_list();
+    auto pairs = atv_test::all_pairs_half(2);
     const double U0 = energy_at_lambda(0.0, dimer(3.0), pairs);
     const double U1 = energy_at_lambda(1.0, dimer(3.0), pairs);
     // Composite trapezoid with dense λ grid (Beutler ∂U/∂λ is smooth on (0,1]).
@@ -311,4 +299,59 @@ TEST(PairLJSoft, DUDlambdaIntegratesToEnergyDifference)
 TEST(PairLJSoft, LaunchAppliesForceAndStressRequestsIndependently)
 {
     pot_test::expect_force_and_stress_requests_independent(cpu::PairLJSoft{0.01, 1.0, pot_test::kVirialCutoff});
+}
+
+TEST(PairLJSoft, DeclareGhostsIncludesGroupsOnlyForCrossCoupling)
+{
+    const cpu::PairLJSoft soft(1, 1, 3, 0.5, 1, true);
+    EXPECT_TRUE(soft.cross_only());
+    EXPECT_TRUE(soft.requires_full_frame());
+    GhostContract contract;
+    contract.declare(soft.declare_ghosts());
+    ASSERT_TRUE(contract.contains("group_mask"));
+    EXPECT_EQ(contract.find("group_mask")->access, GhostAccess::read);
+    EXPECT_EQ(contract.find("group_mask")->freshness, Freshness::stable);
+
+    const cpu::PairLJSoft all(1, 1, 3);
+    GhostContract ordinary;
+    ordinary.declare(all.declare_ghosts());
+    EXPECT_FALSE(ordinary.contains("group_mask"));
+    EXPECT_FALSE(all.requires_full_frame());
+}
+
+TEST(PairLJSoft, BuildRequiresRegisteredHalfList)
+{
+    auto frame = dimer(1);
+    cpu::Context ctx;
+    cpu::PairLJSoft soft(1, 1, 3);
+    EXPECT_THROW(soft.build({ctx, frame}), std::runtime_error);
+}
+
+TEST(PairLJSoft, LaunchRequiresCutoffCoverage)
+{
+    auto frame = dimer(1);
+    cpu::Context ctx;
+    auto list = atv_test::all_pairs_half(2);
+    list.cutoff = 2.9;
+    ctx.md.pair_list = &list;
+    cpu::PairLJSoft soft(1, 1, 3);
+    soft.build({ctx, frame});
+    EXPECT_THROW(soft.launch({ctx, frame, 0, 0}), std::runtime_error);
+}
+
+TEST(PairLJSoft, BuildRejectsNonmigratingGroupMask)
+{
+    pot_test::expect_nonmigrating_mask_rejected(cpu::PairLJSoft{1, 1, 3, 0.5, 1, true});
+}
+
+TEST(PairLJSoft, InvalidateInputsRejectsChangedGroupLabels)
+{
+    pot_test::expect_changed_groups_rejected(cpu::PairLJSoft{1, 1, 3, 0.5, 1, true}, dimer(1));
+}
+
+TEST(PairLJSoft, LaunchKeepsHardPairAfterSpatialSort)
+{
+    // Shifted LJ with unit epsilon and sigma at r = 2 and cutoff 3.
+    const double energy = 4 * (1.0 / 4096 - 1.0 / 64 - 1.0 / 531441 + 1.0 / 729);
+    pot_test::expect_sorted_groups(cpu::PairLJSoft{1, 1, 3, 0.5, 1, true}, energy);
 }

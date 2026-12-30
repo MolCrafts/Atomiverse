@@ -299,3 +299,35 @@ TEST(PppmAccuracy, PppmFromAccuracyRejectsInvalidRequests)
     bad.natoms = 0;
     EXPECT_THROW(longrange::pppm_from_accuracy(bad), std::invalid_argument);
 }
+
+TEST(PppmAccuracy, PppmFromAccuracyUsesAbsoluteForceInRunUnits)
+{
+    // LAMMPS 20250722, metal, 4 alternating unit charges in 16 x 17 x 18,
+    // coul/long 6, table 0, order 5, diff ik force .001, dielectric
+    // 14.399645 / 14.399645478487878. Read g_ewald, grid and final_accuracy().
+    longrange::PppmAccuracyRequest req;
+    req.cell[0] = 16;
+    req.cell[4] = 17;
+    req.cell[8] = 18;
+    req.natoms = 4;
+    req.qsqsum = 4;
+    req.cutoff = 6;
+    req.order = 5;
+    req.unit_system = units::from_style("metal");
+    req.kind = longrange::PppmAccuracyKind::absolute;
+    req.accuracy = 1e-3;
+    const auto selected = longrange::pppm_from_accuracy(req);
+    EXPECT_EQ(selected.mesh[0], 12);
+    EXPECT_EQ(selected.mesh[1], 15);
+    EXPECT_EQ(selected.mesh[2], 15);
+    EXPECT_NEAR(selected.alpha, 0.4267029228804522, 4e-9);
+    EXPECT_NEAR(selected.accuracy_absolute, 0.0006741266919886291, 6e-12);
+
+    req.kind = longrange::PppmAccuracyKind::relative;
+    req.accuracy /= req.unit_system.two_charge_force();
+    const auto relative = longrange::pppm_from_accuracy(req);
+    for (int d = 0; d < 3; ++d)
+        EXPECT_EQ(relative.mesh[d], selected.mesh[d]);
+    EXPECT_DOUBLE_EQ(relative.alpha, selected.alpha);
+    EXPECT_DOUBLE_EQ(relative.accuracy_absolute, selected.accuracy_absolute);
+}

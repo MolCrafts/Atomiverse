@@ -13,8 +13,10 @@
 #include <utility>
 #include <vector>
 
+#include <cblas.h>
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/containers/xtensor.hpp>
+#include <xtensor/views/xstrided_view.hpp>
 
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
@@ -306,23 +308,39 @@ RealVector OrbitalHessian::sigma_plus(const RealVector& v, Channel ch, double al
     }
     const double cw = coulomb_weight(ch);
     RealVector y = xt::zeros<double>({v.size()});
-    // The stability precheck applies this operator repeatedly.
-#pragma omp parallel for collapse(2) schedule(static) if (n_ov() > 512)
-    for (int a = 0; a < nv_; ++a)
+    // Contract the two row-major integral blocks in storage order. Each
+    // (ij|ab) slice acts on v(b,j), contiguous after one O(n_ov) transpose.
+    // Only vectors are packed, never the O(n_ov²) orbital Hessian.
+    const RealMatrix trial = xt::reshape_view(v, {nv_, no_});
+    RealMatrix exchange = xt::zeros<double>({nv_, no_});
+    const int n = n_ov();
+#pragma omp parallel if (n > 512)
     {
+#pragma omp for schedule(static)
         for (int i = 0; i < no_; ++i)
         {
-            const int p = a * no_ + i;
-            double acc = (eps_virt_(a) - eps_occ_(i)) * v(p);
-            for (int b = 0; b < nv_; ++b)
+            for (int j = 0; j < no_; ++j)
             {
-                for (int j = 0; j < no_; ++j)
-                {
-                    const int q = b * no_ + j;
-                    acc += (cw * ovov_(a, i, b, j) - alpha_hf * (oovv_(i, j, a, b) + ovov_(a, j, b, i))) * v(q);
-                }
+                cblas_dgemv(CblasRowMajor, CblasNoTrans, nv_, nv_, -alpha_hf, &oovv_(i, j, 0, 0), nv_, &trial(0, j), 1,
+                            1., &exchange(0, i), 1);
             }
-            y(p) = acc;
+        }
+#pragma omp for schedule(static)
+        for (int a = 0; a < nv_; ++a)
+        {
+            double* row = &y(a * no_);
+            for (int i = 0; i < no_; ++i)
+                row[i] = (eps_virt_(a) - eps_occ_(i)) * trial(a, i) + exchange(a, i);
+
+            // At fixed a, (ai|bj) contracts over bj. At fixed a,j, read
+            // (aj|bi) as a b-by-i matrix and contract its transpose over b.
+            if (cw != 0.)
+                cblas_dgemv(CblasRowMajor, CblasNoTrans, no_, n, cw, &ovov_(a, 0, 0, 0), n, v.data(), 1, 1., row, 1);
+            for (int j = 0; j < no_; ++j)
+            {
+                cblas_dgemv(CblasRowMajor, CblasTrans, nv_, no_, -alpha_hf, &ovov_(a, j, 0, 0), no_, &trial(0, j), 1,
+                            1., row, 1);
+            }
         }
     }
     return y;

@@ -125,6 +125,236 @@ the same clock as the integrator, so pass the same `dt`.
 See [Chapter 10](../tutorial/ch10-classical-md.md) and
 [Chapter 11](../tutorial/ch11-ensembles.md).
 
+### Periodic cosine angles
+
+Use `atv.potentials.angle.CosinePeriodic(C, B, n)` to give a bend multiple
+preferred angles. For each raw `angles.type_id`, supply a finite scale $C$
+in run energy units, a sign $B$ of $+1$ or $-1$, and a positive integer
+multiplicity $n$. Give all three tables the same nonzero length, including
+valid entries for unused indices. The energy is
+
+$$
+E = \frac{2C}{n^2}\left[1-B(-1)^n\cos(n\theta)\right].
+$$
+
+At a straight angle, $B=+1$ gives zero energy and $B=-1$ gives $4C/n^2$.
+The middle atom is the vertex. Both minimum-image legs must have nonzero
+length. With $c=\cos\theta$, one Chebyshev recurrence of $n-1$ steps gives
+$T_n=cU_{n-1}-U_{n-2}$ and $T'_n=nU_{n-1}$. This evaluates the energy and
+its derivative in $c$ without dividing by $\sin\theta$, even at linear angles.
+
+Here the first leg wraps across the box and the angle is $90^\circ$.
+With $n=3$ the cosine term vanishes, giving $E=10/9$.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(10.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("x", np.array([9.25, 0.25, 0.25]))
+atoms.insert("y", np.array([9.75, 9.75, 1.25]))
+atoms.insert("z", np.full(3, 0.5))
+atoms.insert("mass", np.ones(3))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for field, value in (("atomi", 0), ("atomj", 1), ("atomk", 2), ("type_id", 0)):
+    angles.insert(field, np.array([value], dtype=np.uint64))
+frame["angles"] = angles
+
+bend = atv.potentials.angle.CosinePeriodic(C=[5.0], B=[1], n=[3])
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_evaluator(bend)
+driver.run(frame)
+print(frame.meta["energy_angle"])  # 1.1111111111111112
+```
+
+For dynamics, register the bend with `atv.md.MD.set_evaluator` and choose
+an integrator. See the [bonded roadmap](../roadmap/force-fields.md#1-bonded)
+for backend support.
+
+### Displaced cosine angles
+
+Use `atv.potentials.angle.CosineShift(scale, theta0, convention="shift")` for
+a bend centered at $\theta_0$. Give one finite scale in run energy units
+and one reference angle in radians for every raw `angles.type_id`. The two
+tables must have the same nonzero length. For types 1 and 3, include unused
+entries at 0 and 2. The middle atom is the vertex. Each minimum-image leg
+must have nonzero length.
+
+| Convention | Scale | Energy away from collinearity | Energy at an interior minimum |
+| --- | --- | --- | --- |
+| `shift` | Well depth $U$ | $-U[1+\cos(\theta-\theta_0)]/2$ | $-U$ |
+| `delta` | Amplitude $K$ | $K[1-\cos(\theta-\theta_0)]$ | $0$ |
+
+For $U=2K$ the forces agree. When $\sin\theta\ge 0.001$, the delta energy
+exceeds the shift energy by $U$. Near a straight or folded angle, both
+conventions use $h=\max(\sin\theta,0.001)$ in the force denominator.
+Shift also replaces $\sin\theta$ by $h$ in the energy term
+$-U\sin\theta\sin\theta_0/2$. Delta keeps the true sine in its energy.
+Below the floor, the regularized forces need not equal the energy gradient.
+
+Use `atv.potentials.angle.CosineShiftExp(Umin, theta0, a)` to change the
+stiffness at fixed well depth. Supply three finite, nonempty tables of
+the same length, indexed by raw angle type as above. Give $U_{\min}$ in
+run energy units, $\theta_0$ in radians and signed, dimensionless $a$.
+With $c=\cos\theta$ and $p=c\cos\theta_0+h\sin\theta_0$, the energy is
+
+$$
+E = \begin{cases}
+-U_{\min}(1+p)[4+a(p-1)]/8 & |a|<0.001,\\
+-U_{\min}\dfrac{\exp[a(1+p)/2]-1}{\exp(a)-1} & |a|\ge 0.001.
+\end{cases}
+$$
+
+At $a=0$ this gives the shift convention. Positive $a$ narrows the well
+and negative $a$ broadens it. The same sine floor $h$ applies to the
+energy and the angular force projection. Below the floor the regularized
+force need not equal the energy gradient. A collapsed leg raises an error.
+
+The first leg in this example crosses the periodic boundary. The angle is
+$90^\circ$, so each evaluation gives the energy at the minimum.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(10.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("x", np.array([9.25, 0.25, 0.25]))
+atoms.insert("y", np.array([9.75, 9.75, 1.25]))
+atoms.insert("z", np.full(3, 0.5))
+atoms.insert("mass", np.ones(3))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for field, value in (("atomi", 0), ("atomj", 1), ("atomk", 2), ("type_id", 0)):
+    angles.insert(field, np.array([value], dtype=np.uint64))
+frame["angles"] = angles
+
+for mode, scale in (("shift", 5.0), ("delta", 2.5)):
+    term = atv.potentials.angle.CosineShift([scale], [np.pi / 2], convention=mode)
+    driver = atv.Evaluate(device="cpu", units="lj")
+    driver.set_evaluator(term)
+    driver.run(frame)
+    print(mode, frame.meta["energy_angle"])  # -5 and 0 to roundoff
+
+term = atv.potentials.angle.CosineShiftExp(Umin=[5.0], theta0=[np.pi / 2], a=[8.0])
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_evaluator(term)
+driver.run(frame)
+print(frame.meta["energy_angle"])  # -5 to roundoff
+```
+
+For dynamics, pass the same term to `atv.md.MD.set_evaluator` and set a
+time integrator. See the [bonded roadmap](../roadmap/force-fields.md#1-bonded)
+for backend support.
+
+### Coupled stretches and bends
+
+Use `atv.potentials.angle.Cross(Kss, Kbs0, Kbs1, r00, r01, theta0)` when
+stretching one leg changes the force along the other or the bending torque.
+For an ordered angle $i,j,k$, let $r$ and $s$ be the minimum-image lengths
+of $i-j$ and $k-j$, and let $\theta$ be the angle at $j$. With
+$p=r-r_{00}$, $q=s-r_{01}$ and $d=\theta-\theta_0$, the contribution is
+
+$$
+E=K_{ss}pq+(K_{bs0}p+K_{bs1}q)d.
+$$
+
+Supply six nonempty, finite tables of equal length indexed by raw
+`angles.type_id`, starting at zero. The signed couplings have units of
+energy/length² for `Kss` and energy/(length rad) for `Kbs0` and `Kbs1`.
+Use run lengths for `r00` and `r01` and radians for `theta0`. Reversing
+the endpoints requires swapping both reference lengths and both stretch–bend
+couplings to preserve the interaction. There is no separate endpoint spring.
+
+Both legs must be nonzero. The angular force divides by
+$\max(\sin\theta,0.001)$, so near collinearity the force can differ from
+the exact gradient. The energy and radial derivatives use the true angle.
+Exactly straight legs still transmit radial forces.
+
+Evaluate the coupling on a wrapped right angle with leg lengths 1 and 1.5.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(10.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("x", np.array([9.25, 0.25, 0.25]))
+atoms.insert("y", np.array([9.75, 9.75, 1.25]))
+atoms.insert("z", np.full(3, 0.5))
+atoms.insert("mass", np.ones(3))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("atomk", 2), ("type_id", 0)):
+    angles.insert(key, np.array([value], dtype=np.uint64))
+frame["angles"] = angles
+
+term = atv.potentials.angle.Cross([3.25], [-1.75], [2.625], [1.05], [1.37], [np.deg2rad(107)])
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_evaluator(term)
+driver.run(frame)
+print(frame.meta["energy_angle"])  # approximately -0.148338
+```
+
+The same term works with `atv.md.MD.set_evaluator`. See the
+[bonded roadmap](../roadmap/force-fields.md#1-bonded) for backend support.
+
+### Cosine angles with damped Buckingham endpoints
+
+For a MOF-FF angle, `CosineBuck6D` adds $K[1+\cos(n\theta-\phi)]$ to
+`energy_angle` and a damped Buckingham term to `energy_pair`. Each listed
+angle contributes once, even when two angles share their endpoints.
+Use the two nonzero minimum-image legs from the central atom to locate
+the endpoints. Their separation $r$ in that image determines the interaction
+
+$$
+U(r)=A e^{-\kappa r} - \frac{C r^8}{r^{14}+D},\qquad 0<r<r_c.
+$$
+
+Index $K$, positive integer $n$ and phase $\phi$ (radians) by angle type.
+Provide every unordered pair of atom types from zero, including diagonals.
+Each row gives $A,\kappa,C,D,r_c$ in run units of energy, inverse length,
+energy times length⁶, length¹⁴ and length. Use positive $\kappa,r_c$ and
+nonnegative $D$. Register a neighbor list covering the largest cutoff.
+Each replica needs a complete Frame. Run `CosineBuck6D` on a single rank
+or use serial execution per replica with spatial decomposition disabled.
+When adding ordinary dispersion, supply the bonds and set its 1–3 weight
+to zero to avoid double counting. The angle adds no charge term.
+
+Reuse the periodic three-atom Frame from the preceding example.
+
+```python
+term = atv.potentials.angle.CosineBuck6D([2.75], [3], [np.deg2rad(37)], {(0, 0): (1030, 3.061, 457.179, 4.521, 3.2)})
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_neighbor(atv.neighbor.NeighborList(term.cutoff, 0.3))
+driver.set_evaluator(term)
+driver.run(frame)
+print(frame.meta["energy_angle"], frame.meta["energy_pair"])
+```
+
+At the default `smooth=1`, `energy_shift=True` subtracts $U(r_c)$ inside
+the cutoff. For $0\le\mathrm{smooth}<1$, switching replaces the shift.
+Between $r_s=\mathrm{smooth}\,r_c$ and $r_c$, set $x=(r-r_s)/(r_c-r_s)$
+and $S=1-10x^3+15x^4-6x^5$. The angle convention uses energy $US$ and
+scaled radial force $-rU'S+US'$ with derivatives taken in $r$.
+This force is nonconservative. The bend also floors only the force
+denominator at $\sin\theta=0.001$. For energy conservation studies,
+disable switching and keep angles away from collinearity.
+
 ## Gaussian-basis SCF
 
 Hartree-Fock and Kohn-Sham DFT for molecules, with analytic gradients. Basis
@@ -172,6 +402,116 @@ uks.calc_energy(frame);
 
 Chapters [2](../tutorial/ch02-rhf.md)–[7](../tutorial/ch07-correlation.md)
 cover this arc, from a bare fixed-point loop to hybrid functionals.
+
+### Molecular geometrical counterpoise
+
+Use `atv.scf.GCP` to compute the [geometrical counterpoise correction](https://doi.org/10.1063/1.3700154)
+for basis set superposition error. Select `GCP.Method.HF3c` for the undamped
+[HF/MINIX fit](https://doi.org/10.1002/jcc.23317) or `GCP.Method.PBEh3c` for
+the damped [modified def2-mSVP fit](https://doi.org/10.1063/1.4927476).
+The example evaluates the correction on two carbon atoms 3 Bohr apart.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+atoms = {
+    "atomic_number": np.array([6, 6], dtype=np.uint32),
+    "x": np.array([0.0, 3.0]),
+    "y": np.zeros(2),
+    "z": np.zeros(2),
+}
+frame = molpy.Frame({"atoms": atoms}, meta={"units_style": "electron"}, box=molpy.Box.cube(150))
+term = atv.scf.GCP(atv.scf.GCP.Method.PBEh3c)
+driver = atv.Evaluate(units="electron")
+driver.set_neighbor(atv.neighbor.NeighborList(60.0, 0.3))
+driver.set_evaluator(term).run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+```
+
+The energy and Cartesian forces use the run's physical units (Hartree and
+Hartree/Bohr here). The neighbor cutoff must cover 60 Bohr in run units
+with positive skin or extra reach. For `metal`, for example, use a 32 Å
+cutoff and 0.3 Å skin. Only the original molecular separations count,
+even across a cell face. No lattice sum or stress is evaluated.
+
+Supply real nuclei with distinct positions. The fit tabulates H through Kr.
+For heavier elements it uses lower homologues, subtracting 18 from Z for
+Rb–Xe, 36 for Cs–La and 50 for Hf–Rn. Ce–Lu and Th–Pu use Sc.
+Fr–Ac and elements above Pu have no valid table index.
+
+Mount the term once alongside an electronic evaluator to add its energy
+and forces. It needs no SCF solution or ghost basis functions and excludes
+dispersion and the HF-3c short-range correction. It covers both intra-
+and intermolecular pairs. For an interaction correction, subtract the
+two isolated fragment energies from the combined energy at fixed geometry.
+
+### HF-3c molecular energies
+
+[Sure and Grimme's HF-3c](https://doi.org/10.1002/jcc.23317) adds three
+geometry terms to exact Hartree–Fock in the spherical MINIX basis. The
+following example evaluates an isolated water molecule.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.array([0.0, 0.757, -0.757]))
+atoms.insert("y", np.zeros(3))
+atoms.insert("z", np.array([0.0, 0.586, 0.586]))
+frame["atoms"] = atoms
+result = atv.scf.HF3c(tol=1e-10).calc_energy(frame)
+print(result.e_hf, result.e_d3, result.e_gcp, result.e_srb, result.e_tot)
+print(result.iterations, frame.meta["energy"])
+```
+
+The five result energies are in Hartree. On success, `calc_energy` writes the
+same total to `frame.meta["energy"]` and `frame.meta["energy_electronic"]`
+in Frame units (eV for `electronic`). The reference includes nuclear
+repulsion. The corrections are pairwise
+D3 with Becke–Johnson damping, geometric counterpoise (gCP) and the short-range
+basis correction (SRB). Compare a combined gCP/SRB value with
+`result.e_gcp + result.e_srb`. For frozen binding, subtract the two isolated
+fragment energies from the dimer energy, keeping the fragment coordinates
+fixed and using each fragment's own basis.
+
+The dispersion and counterpoise terms retain the original fit’s rounded
+element tables and coordinate conversion of 0.52917726 Å per Bohr. The
+short-range pair radii use 0.5291772083 Å per Bohr. These conventions
+can affect the last digits compared with standalone corrections.
+
+For comparisons with archived gCP output, use the coordinates that the
+XYZ reader actually read. The legacy reader truncates each coordinate
+toward zero after ten decimal places in Å. For example, in the centered
+S22-16 acetylene fragment this shortens the C–C distance from 1.207263 Å
+to 1.2072629999 Å and changes the last printed digit of gCP + SRB.
+`HF3c` uses the coordinates supplied in the Frame without this truncation.
+
+HF-3c uses fixed distance cutoffs of 40 Bohr for D3 coordination numbers,
+60 Bohr for gCP and SRB, and $\sqrt{9000}$ Bohr (about 94.87 Bohr) for
+D3 pair energies. If every distance between atoms on different fragments
+exceeds the last cutoff, the interfragment dispersion is exactly zero.
+The cutoffs do not truncate the HF/MINIX energy.
+
+Use `charge` in elementary charges. The default reference is restricted.
+For an unrestricted doublet water cation use
+`atv.scf.HF3c(charge=1, occupations=(5, 4))`, where the counts are alpha
+and beta electrons. The method covers H through Xe, uses def2 effective
+cores for Rb through Xe and the lighter homologues for their gCP parameters.
+Only H through Ar contribute to SRB. The basis is also available separately
+as `atv.scf.RHF("MINIX")`.
+
+HF-3c evaluates energies only, with no periodic images, ghost centers,
+density fitting or adjustable corrections. A failed SCF raises an exception
+and leaves both Frame energies unchanged. Set `tol` in Hartree and `max_iter`
+to control convergence.
 
 ## Ab-initio MD
 
@@ -416,30 +756,70 @@ PM3, DFTB0, GFN0 and GFN1.
   the converged density. Convergence requires both the density and the energy
   tolerance.
 - **DFTB** — `DFTB0` (non-SCC), `DFTB2` (SCC) and `DFTB3` (third order) on the
-  shipped Slater-Koster tables for H/C/N/O. DFTB2 supports mio-1-1 and
-  molecular 3ob-3-1. Its implemented variants carry
-  analytic forces and analytic cell stress for closed and open shell, at Gamma
-  and on a k-mesh. Additional capabilities include two-body D3 dispersion,
+  shipped Slater-Koster tables for H/C/N/O. [Molecular DFTB0](../tutorial/methods/semiempirical-dftb0.md)
+  accepts mio-1-1 (default) and 3ob-3-1 for neutral closed shells. For insulating cells, see
+  [periodic DFTB0 and bands](../tutorial/methods/semiempirical-dftb0.md#periodic-cells-and-bands).
+  DFTB2 supports mio-1-1 and
+  [3ob-3-1 for molecules and crystals](../tutorial/methods/semiempirical-dftb2.md#periodic-3ob).
+  For [3ob molecular ions](../tutorial/methods/semiempirical-dftb2.md#ionic-3ob),
+  use the cluster boundary and an integer `charge` that leaves an even electron
+  count. Positive values remove electrons. At positive electronic temperature
+  the forces follow the free energy. Periodic 3ob requires a neutral closed
+  shell and Γ at 0 K for energy, charges, analytic forces and cell stress. Use mio for open
+  shells or a k mesh. Additional capabilities include two-body D3 dispersion,
   DFTB+U (forces by finite differences, no stress), and
   [TD-DFTB excitation energies and oscillator strengths](../tutorial/methods/semiempirical-td-dftb.md)
-  through `DFTB2.td_casida(frame, n_states)`.
-  For [molecular DFTB3](../tutorial/methods/semiempirical-dftb3.md),
+  through `DFTB2.td_casida(frame, n_states)`. For a closed-shell mio insulator,
+  call `set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))` first to
+  couple vertical transitions across the grid. Oscillator strengths and
+  dipoles are available only at Γ.
+  For [DFTB3](../tutorial/methods/semiempirical-dftb3.md),
   select `DftbSkSet.threeob` and supply `k3obHubbardDerivsHa` for neutral
-  closed-shell energy, gross charges and nuclear forces. The separate
-  mixed-set MioSketch calculation remains undamped.
+  closed-shell energy, gross charges and nuclear forces. For an isolated
+  molecule, call [`method.td_casida(frame, n_states)`](../tutorial/methods/semiempirical-td-dftb.md#third-order-singlets)
+  for vertical singlets with the full charge Hessian. Cluster and periodic
+  3ob calculations damp short-range H–X and H–H screening with exponent 4.0
+  by default. Call `method.set_hydrogen_damping(3.5)` to change it or
+  `method.set_hydrogen_damping(None)` to keep full third order without
+  damping. Read `method.hydrogen_damping` to check the setting. The
+  mixed-set MioSketch calculation accepts only `None`. For periodic 3ob at
+  zero temperature, pass `atv.semiempirical.MonkhorstPack((3, 1, 1))` or
+  an explicit `atv.semiempirical.KPointList` to `method.set_k_points`.
+  The default samples Γ alone.
 - **Extended tight binding** — `GFN0`, `GFN1`, `GFN2` and `IPEA`, each with
-  analytic forces and an FD Hessian. For an isolated closed-shell H/C/N/O
+  analytic forces and an FD Hessian. GFN0 accepts isolated molecules containing H, C, N, O, P and S.
+  See the [phosphine sulfide example](../tutorial/methods/semiempirical-gfn0-xtb.md#phosphine-sulfide).
+  For a radical with one
+  unpaired electron, use `GFN0{0, 2}` for a neutral doublet. See the
+  [charged doublet example](../tutorial/methods/semiempirical-gfn0-xtb.md#integer-open-shells).
+  For vertical gaps of a neutral doublet, use `atv.semiempirical.IPEA(multiplicity=2)`.
+  Enable removal and addition independently with `set_compute_vip(True)` and
+  `set_compute_vea(True)`. Both default to singlet ions. Pass
+  `daughter_multiplicity=3` to either setter to select a triplet.
+  See [IPEA spin and charge selection](../tutorial/methods/semiempirical-ipea-xtb.md#python-single-point).
+  For an isolated closed-shell H/C/N/O
   molecule, `GFN1{0, 1, 10000}` sets a 10000 K electronic temperature.
   The default is 0 K. The device constructor uses the same arguments.
   For GFN1, `mix_beta` controls the net atomic charge update. Neutral
   redistribution between shells uses a fraction `1 - (1 - mix_beta)²`.
   The stopping test still uses the largest unmixed shell residual.
   Pair `cuda::semiempirical::GFN1` with `cuda::Evaluate` for a device-resident SCC loop.
-  Read free energy from the Frame and internal energy
-  in eV from `last_internal_energy()`. See the [thermal example](../tutorial/methods/semiempirical-gfn1-xtb.md#electronic-temperature).
-  GFN2 also accepts fluorine in isolated, closed-shell molecules with
-  integer occupations. See the [hydrogen fluoride example](../tutorial/methods/semiempirical-gfn2-xtb.md#single-point-with-forces)
-  for energy, charges and signed forces in input order.
+  Read free energy from the Frame and internal energy from `last_internal_energy()`
+  in the same units. For the [GFN1 orbital spectrum](../tutorial/methods/semiempirical-gfn1-xtb.md#open-shells),
+  call `last_orbital_energies()` and `last_homo_lumo_gap()` after evaluation.
+  Both use eV even when the Frame uses another energy unit.
+  GFN2 also accepts fluorine, phosphorus and sulfur. It uses common spatial
+  orbitals with integer occupations at 0 K. The default is an isolated singlet.
+  Choose `atv.semiempirical.GFN2(multiplicity=2)` for a doublet or
+  `multiplicity=3` for a triplet, as in the
+  [methyl radical example](../tutorial/methods/semiempirical-gfn2-xtb.md#open-shell-molecules). See the [phosphine sulfide example](../tutorial/methods/semiempirical-gfn2-xtb.md#single-point-with-forces)
+  for energy, charges and signed forces in input order. For isolated molecules, apply a
+  [static electric field](../tutorial/methods/semiempirical-gfn2-xtb.md#static-electric-field)
+  with `method.set_electric_field((0.001, 0.0, 0.0))` in atomic units.
+  The origin is the input coordinate origin. Pass `(0, 0, 0)` to remove the field.
+  For a neutral three-dimensional periodic cell, select
+  `boundary=atv.semiempirical.DftbBoundary.lattice` and call
+  `method.calc_stress(frame)`. See the [triclinic example](../tutorial/methods/semiempirical-gfn2-xtb.md#periodic-stress).
 
 Mount an NDDO method directly in the parent phase; its SCF uses the parent's
 Runtime. Standalone `calc_energy(Frame&)` overwrites energy and charges and
@@ -460,6 +840,49 @@ Python, pass `device="cuda"` to the same constructors.
 See [Chapter 17](../tutorial/ch17-semiempirical-am1.md) for usage and the
 [method-by-method roadmap](../roadmap/semiempirical.md) for coverage and
 variant limits.
+
+### Vertical singlet absorption with sTDA-xTB
+
+For an isolated neutral closed-shell molecule of H, C, N and O, prepare the
+zero-temperature reference once. This water example uses Å.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame(
+    {
+        "atoms": {
+            "atomic_number": np.array([8, 1, 1], dtype=np.uint32),
+            "x": np.zeros(3),
+            "y": np.array([0.0, 0.757, -0.757]),
+            "z": np.array([0.0, 0.587, 0.587]),
+        }
+    }
+)
+frame.meta["units_style"] = "electronic"
+spectrum = atv.semiempirical.StdaXtb(frame, energy_cutoff_ev=18.0)
+print(spectrum.energy_cutoff_ev, spectrum.pt_threshold_ha)
+sticks = spectrum.solve(3)
+for energy, strength in zip(sticks.energy_ev, sticks.oscillator_strength):
+    print(energy, strength)
+```
+
+Each stick has a positive excitation energy in eV and a dimensionless
+oscillator strength, which can be zero. The cutoff controls both the
+[configuration selection](../tutorial/electronic-excitations.md#stda-xtb-singlets)
+and the highest root returned. Changing it can move the lower roots.
+The optional `pt_threshold_ha` defaults to 0.0001 Ha. Both settings are
+read-only. Construct a new solver to change either value.
+An empty selection or a request for more roots than the window contains raises `ValueError`.
+Use `pair_occ` and `pair_virt` as zero-based MO indices into the full
+extended basis. The first `n_primary` pairs are primary. Each `gap_ev`
+includes the virtual shift. Check `residual_ha` per root.
+
+The solver leaves the Frame unchanged. Construct a new solver after moving
+atoms. The calculation uses open molecular positions and provides sticks
+without broadening, nuclear gradients or a total energy.
 
 ### AM1-BCC charges (GAFF / GAFF2)
 
@@ -571,7 +994,7 @@ serves only for exchange.
 ```python
 import molpy
 import numpy as np
-from atomiverse.path import StringMethod
+import atomiverse as atv
 
 
 def well(x, y):
@@ -596,7 +1019,7 @@ def muller_brown(frame):
     atoms["fz"] = np.zeros(1)
 
 
-path = StringMethod(n_images=21, step=0.002, max_iter=80, f_tol=0.2)
+path = atv.path.StringMethod(n_images=21, step=0.002, max_iter=80, f_tol=0.2)
 path.set_evaluator(muller_brown)
 updates = path.run(well(-0.558, 1.442), well(0.623, 0.028))
 peak = max(range(path.n_images), key=path.energy)
@@ -620,7 +1043,144 @@ stationary point requires further refinement.
 capture. Python functions require the CPU class. The product of image and
 particle counts must fit within 715827882 entries on CUDA.
 
+## Growing a string from both ends
+
+Use `atv.path.GrowingString` when you know a useful distance between new
+images but want the path to determine the image count. This example needs
+`ATV_BUILD_PATH`. In metal units the potential is
+$V=(x^2-1)^2+(y^2+z^2)/2$. Any continuous path between the minima must
+cross $x=0$, where $V$ is at least 1 eV. The straight string passes through
+the origin and reaches exactly that barrier.
+
+```python
+import molpy
+import numpy as np
+
+import atomiverse as atv
+
+
+def endpoint(x):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    atoms = molpy.Block()
+    atoms.insert("x", np.array([x], dtype=float))
+    for key in ("y", "z"):
+        atoms.insert(key, np.zeros(1))
+    frame["atoms"] = atoms
+    return frame
+
+
+def well(frame):
+    atoms = frame["atoms"]
+    x, y, z = (np.asarray(atoms[k]) for k in "xyz")
+    frame.meta["energy"] = float(np.sum((x**2 - 1) ** 2 + (y**2 + z**2) / 2))
+    atoms["fx"], atoms["fy"], atoms["fz"] = 4 * x * (1 - x**2), -y, -z
+
+
+band = atv.path.GrowingString(spacing=0.3, step=0.01, max_iter=100, f_tol=1e-9)
+band.set_evaluator(well)
+sweeps = band.run(endpoint(-1), endpoint(1))
+if not band.joined or not band.converged:
+    raise RuntimeError("Increase the sweep budget or inspect the images")
+print(sweeps, band.n_images, band.max_energy() - band.energy(0))  # 4, 9, 1 eV
+```
+
+This Cartesian variant of the double-ended growing string (Peters, Heyden,
+Bell and Chakraborty, *J. Chem. Phys.* **120**, 7877, 2004) works on mobile
+coordinates. Supply distinct endpoints in the same continuous Cartesian
+coordinate system and row order. To lock whole atoms, give both Frames
+the same int32 `atoms.fixed` flags and bit-identical locked positions.
+For pair interactions, register a neighbor list with `set_neighbor`.
+
+Let $h$ be `spacing`, $L,R$ the current tips, $d=\|R-L\|$ and $t=(R-L)/d$.
+While $d>2h$, each sweep inserts $L+ht$ and $R-ht$ using the same tips.
+Only the new images relax, once each. For normal force
+$P=F-t(t\cdot F)$, the displacement is
+$P\min(\mathrm{step},h/(2\|P\|))$ or zero when $P=0$.
+Together the two relaxations can restore at most $h$ of the $2h$ closed
+by insertion. Earlier images stay frozen during growth.
+
+The next sweep joins the chains with one midpoint and redistributes
+the images at equal arc intervals along the polyline. As in the simplified
+string method (E, Ren and Vanden-Eijnden, *J. Chem. Phys.* **126**, 164103,
+2007), all interior images then use the same snapshot. Each tangent follows
+the chord between neighboring images. A step along the normal force is
+limited to a quarter of the chord length. A zero chord retains the whole
+mobile force without that limit. Each update redistributes and reevaluates
+the string. The growth distance need not equal the final chord lengths.
+For $M$ images of $N$ atoms the band uses $O(MN)$ storage. Each joined
+force check costs $M$ evaluations plus $O(MN)$ work for the geometry.
+
+`max_iter` counts paired insertions and joined sweeps. The first joined
+sweep checks the redistributed band and takes one step if needed.
+Convergence requires every interior normal force norm strictly below
+`f_tol` on the returned images. Zero disables early convergence. If the
+budget expires during growth, `joined` and `converged` are both false.
+The images then describe two evaluated chains in path order, with a gap
+between their tips. Their maximum energy can miss the barrier.
+
 ## Finding a barrier with climbing-image NEB
+
+A band can follow a potential supplied by Python with no bonds. Here
+two callbacks add the terms of \(V=(x^2-1)^2+y^2\). Six images miss the
+saddle in the initial interpolation. After five ordinary steps the
+highest interior image climbs to \(x=0\).
+
+```python
+import molpy
+import numpy as np
+
+import atomiverse as atv
+
+
+def site(x):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    frame.box = molpy.Box.cube(20.0)
+    atoms = molpy.Block()
+    atoms.insert("tag", np.array([1], dtype=np.int32))
+    atoms.insert("mass", np.ones(1))
+    atoms.insert("x", np.array([x], dtype=float))
+    atoms.insert("y", np.zeros(1))
+    atoms.insert("z", np.zeros(1))
+    frame["atoms"] = atoms
+    return frame
+
+
+def well(frame):
+    a = frame["atoms"]
+    x = a["x"]
+    frame.meta["energy"] = float(np.sum((x**2 - 1) ** 2))
+    a["fx"] = 4 * x * (1 - x**2)
+    a["fy"] = np.zeros_like(x)
+    a["fz"] = np.zeros_like(x)
+
+
+def transverse(frame):
+    a = frame["atoms"]
+    y = a["y"]
+    frame.meta["energy"] = float(np.sum(y**2))
+    a["fx"] = np.zeros_like(y)
+    a["fy"] = -2 * y
+    a["fz"] = np.zeros_like(y)
+
+
+band = atv.path.NEB(site(1), 6, 2.0, climb_after=5, ftol=1e-13)
+band.set_evaluator(well, continuous=True)
+band.set_evaluator(transverse, continuous=True)
+band.run(site(-1), 500)
+assert band.converged
+print(band.images[band.climbing_image].meta["energy"] - band.images[0].meta["energy"])  # 1 eV
+```
+
+With `continuous=True` each function sees continuous coordinates in a fresh Frame. Keep the
+atoms, order, positions and units unchanged. Supply energy and all force
+components every time. A six-component virial is optional. For a system
+with LJ interactions, append `atv.potentials.pair.LJCut` with
+`set_evaluator` and call `band.set_neighbor(atv.neighbor.NeighborList(2.5, 0.1))`
+for cutoffs up to 2.5 Å. Wrapping for the list leaves these callbacks
+unchanged. The total energy includes the callbacks, while `energy_pair`
+and `energy_bond` report the native terms alone.
 
 This quartic bond has minima at lengths of 1 and 3 Å. Stretch it about its center
 using six images. The initial interpolation misses the saddle at 2 Å.
@@ -631,18 +1191,17 @@ import molpy
 import numpy as np
 
 import atomiverse as atv
-from atomiverse.path import NEB
 
 
-def endpoint(r):
+def endpoint(r, y=0.0):
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
     frame.box = molpy.Box.cube(20.0)
     atoms = molpy.Block()
     atoms.insert("tag", np.array([41, 7], dtype=np.int32))
-    atoms.insert("x", np.array([-r / 2, r / 2]))
-    atoms.insert("y", np.zeros(2))
-    atoms.insert("z", np.zeros(2))
+    atoms.insert("x", 10 + np.array([-r / 2, r / 2]))
+    atoms.insert("y", 10 + np.array([-y / 2, y / 2]))
+    atoms.insert("z", np.full(2, 10.0))
     atoms.insert("mass", np.ones(2))
     frame["atoms"] = atoms
     bonds = molpy.Block()
@@ -652,8 +1211,10 @@ def endpoint(r):
     return frame
 
 
-band = NEB(endpoint(3), n_images=6, spring_k=2.0, ftol=1e-8)
-band.set_evaluator(atv.potentials.bond.Class2([atv.potentials.bond.Class2Coeff(1, 2.0, -2.0, 0.0, 1.0)]))
+band = atv.path.NEB(endpoint(3), n_images=6, spring_k=2.0, ftol=1e-8)
+bond = atv.potentials.bond
+potential = bond.Class2([bond.Class2Coeff(1, 2.0, -2.0, 0.0, 1.0)])
+band.set_evaluator(potential)
 band.run(endpoint(1), max_iter=250)
 if not band.converged:
     raise RuntimeError("The band needs more iterations")
@@ -661,7 +1222,156 @@ saddle = band.images[band.climbing_image]
 print(saddle.meta["energy"] - band.images[0].meta["energy"])  # 1 eV
 ```
 
+To steer the starting path away from the straight line, use the same
+bond and supply three interior Frames in path order. The band now has
+five images. Inspect the first evaluation with a budget of one iteration.
+
+```python
+interior = [endpoint(1, 0.75), endpoint(1.875, 1), endpoint(2, 1.5)]
+curved = atv.path.NEB(endpoint(2.875), interior_images=interior, spring_k=2.0, climbing=False)
+curved.set_evaluator(potential)
+curved.run(endpoint(1), max_iter=1)
+print(curved.images[2].meta["energy"])  # -0.031005859375 eV
+print(curved.images[2]["atoms"]["fx"])  # projected forces in eV/Å
+```
+
+The constructor copies the final and interior Frames. Each run starts
+from those coordinates and the supplied initial Frame. Use finite Cartesian
+positions in Å for `metal` units and a spring constant in eV/Å². Choose the
+periodic copies yourself and keep adjacent images distinct. Match tags,
+types, species, bond topology, cell and units throughout. Atom rows can
+change order because the band follows tags.
+
 The endpoints stay fixed. Each image contains the physical energy and
 **projected** forces at the last evaluated positions. Inspect `converged`
 even when `run` returns the full budget. With `climbing=False` the band
 can converge with the saddle between images, underestimating the barrier.
+
+### Using a callable or a pair potential
+
+A band can also start from tagged Frames without bonds. In the first
+example a function evaluates the double well $V=(x^2-1)^2$ on the
+$x$ axis. It writes the physical energy and all three force components
+to a private Frame on every call. The second example uses a periodic
+Lennard-Jones pair potential. Two anchors remain fixed as the mobile
+atom passes between them. The energy at the saddle includes the
+interaction between the anchors.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+
+def sites(xyz, fixed=None):
+    f = molpy.Frame()
+    f.meta["units_style"] = "metal"
+    f.box = molpy.Box.cube(8.0)
+    atoms = molpy.Block()
+    n = len(xyz)
+    atoms.insert("tag", np.arange(1, n + 1, dtype=np.int32))
+    atoms.insert("type_id", np.zeros(n, dtype=np.uint32))
+    atoms.insert("mass", np.ones(n))
+    for key, values in zip("xyz", np.asarray(xyz, float).T, strict=True):
+        atoms.insert(key, values.copy())
+    if fixed is not None:
+        atoms.insert("fixed", np.array(fixed, np.int32))
+    f["atoms"] = atoms
+    return f
+
+
+def well(frame):
+    atoms = frame["atoms"]
+    x = np.asarray(atoms["x"])
+    frame.meta["energy"] = float(np.sum((x**2 - 1) ** 2))
+    atoms["fx"] = 4 * x * (1 - x**2)
+    atoms["fy"] = np.zeros_like(x)
+    atoms["fz"] = np.zeros_like(x)
+
+
+def barrier(band, start):
+    band.run(start, max_iter=10)
+    if not band.converged:
+        raise RuntimeError("Band did not converge")
+    return band.images[band.climbing_image].meta["energy"] - band.images[0].meta["energy"]
+
+
+band = atv.path.NEB(sites([[1, 0, 0]]), 5, spring_k=2.0, climb_after=0)
+band.set_evaluator(well)
+print(barrier(band, sites([[-1, 0, 0]])))  # 1 eV
+
+a = np.sqrt(2 ** (1 / 3) - 1)
+start, end = [sites([[0.25, 3, 4], [0.25, 5, 4], [0.25 + t, 4, 4]], [1, 1, 0]) for t in (-a, a)]
+band = atv.path.NEB(end, 5, spring_k=2.0, climb_after=0)
+band.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5))
+band.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+print(barrier(band, start))  # 2 eV
+```
+
+Each mobile–anchor distance changes from $2^{1/6}$ Å to 1 Å.
+The energy shift cancels in the difference. Choose continuous endpoint
+coordinates for interpolation, even across a periodic boundary.
+By default, a callable added to the pair example sees the same working
+positions as the pair term. When the neighbor list rebuilds, the callback
+sees the first image’s mobile atom at `8.25 - a` Å, while `band.images[0]`
+keeps `0.25 - a` Å. The callback inherits any `ix`, `iy`, `iz` flags from
+the initial Frame. Use a periodic function of position here because
+those flags do not record the wrap.
+
+## Locking a substrate
+
+For a fixed-cell path on one rank, put an int32 `fixed` column on
+both endpoints and every supplied interior image. Use 1 for an anchor and
+0 for a mobile atom. Keep at least one mobile atom. Omit the column everywhere to move
+all atoms. The mask locks all three coordinates together. Supply finite,
+bit-identical anchor positions, including the sign of zero. For a neighbor
+list, choose anchors that stay unchanged under periodic wrapping.
+
+In this example the first atom stays at 4 Å as the second crosses a
+quartic barrier. The string samples the saddle at its middle image.
+The six-image climbing band starts with the saddle between images.
+Build with `ATV_BUILD_PATH` and `ATV_BUILD_CLASS2`.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+start = molpy.Frame()
+start.meta["units_style"] = "metal"
+start.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([41, 7], dtype=np.int32))
+atoms.insert("fixed", np.array([1, 0], dtype=np.int32))
+atoms.insert("x", np.array([4.0, 5.0]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+atoms.insert("mass", np.ones(2))
+start["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 1)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+start["bonds"] = bonds
+end = start.copy()
+end["atoms"]["x"] = np.array([4.0, 7.0])
+bond = atv.potentials.bond
+term = bond.Class2([bond.Class2Coeff(1, 2.0, -2.0, 0.0, 1.0)])
+
+string = atv.path.StringMethod(9, f_tol=1e-10)
+string.set_evaluator(term)
+string.run(start, end)
+band = atv.path.NEB(end, 6, spring_k=2.0, ftol=1e-10)
+band.set_evaluator(term)
+band.run(start, 250)
+assert string.converged and band.converged
+print(string.max_energy() - string.energy(0))  # 1 eV
+print(band.images[band.climbing_image].meta["energy"] - band.images[0].meta["energy"])
+```
+
+The string requires matching row order and tags. NEB matches the mask
+and positions by tag and returns images in start order. Both methods
+use all atoms for energy and only mobile coordinates for path geometry.
+For the string, `f_tol` bounds each image's full perpendicular force
+norm. Inspect `image(i)` for physical reactions and `projected_force(i)`
+for the last search force. For NEB, `ftol` bounds the largest individual
+mobile atom's projected force norm. Its images report zero force on anchors.

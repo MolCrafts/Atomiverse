@@ -134,7 +134,7 @@ void DipoleElectrodeJoint::add_electrode(int type, double psi)
 
 void DipoleElectrodeJoint::set_electroneutrality(bool neutral)
 {
-    if (!neutral && waves_)
+    if (!neutral && provides_force())
         throw std::invalid_argument("DipoleElectrodeJoint: the periodic solve needs electroneutrality");
     electroneutrality_ = neutral;
 }
@@ -143,7 +143,7 @@ void DipoleElectrodeJoint::set_xy_image_range(int range)
 {
     if (range < 0)
         throw std::invalid_argument("DipoleElectrodeJoint: xy_image_range must be >= 0");
-    if (range > 0 && waves_)
+    if (range > 0 && provides_force())
         throw std::invalid_argument("DipoleElectrodeJoint: the periodic solve has no xy_image_range");
     if (range != xy_image_range_)
         matrix_ready_ = false;
@@ -693,9 +693,9 @@ void DipoleElectrodeJoint::build(const BuildContext& ctx)
     collect_electrodes_(ctx.frame);
     if (elec_atoms_.empty())
         throw std::runtime_error("DipoleElectrodeJoint: no atoms match registered electrode types");
-    if (waves_)
+    if (provides_force())
     {
-        prepare_periodic_(ctx, *waves_);
+        prepare_periodic_(ctx);
     }
     else
     {
@@ -709,9 +709,9 @@ void DipoleElectrodeJoint::build(const BuildContext& ctx)
 
 void DipoleElectrodeJoint::launch(const LaunchContext& ctx)
 {
-    if (waves_)
+    if (provides_force())
     {
-        periodic_(ctx, *waves_);
+        periodic_(ctx);
         return;
     }
     if (!matrix_ready_ || rebuild_matrix_every_step_)

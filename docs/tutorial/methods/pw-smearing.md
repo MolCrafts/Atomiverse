@@ -48,9 +48,12 @@ E_{\mathrm{entropy}} = -TS = -\sigma\sum w_k\, s .
 \]
 
 `Smearing::none` keeps fixed integer occupations
-(\(n_{\mathrm{bands}}=\max(N_e/2,1)\)). A pseudopotential is not optional:
-an empty provider list throws at construction (no
-bare-Coulomb path). Fermi–Dirac / Gaussian / MP-1 \(f(x)\) match the closed
+(\(n_{\mathrm{bands}}=\max(N_e/2,1)\)). The norm-conserving `PW` constructor
+requires a nonempty list of providers. To supply a bare nucleus, pass
+`atv.pw.CoulombIon(Z)` explicitly, as in the
+[periodic hydrogen example](../ch08-plane-wave.md#bare-nuclei-in-a-periodic-cell).
+
+Fermi–Dirac / Gaussian / MP-1 \(f(x)\) match the closed
 forms to \(10^{-12}\) and the Fermi search recovers \(N_e\) within \(10^{-8}\) on
 a synthetic spectrum (recorded; no unit test in the tree gates either). End-to-end gates use Fermi–Dirac
 only.

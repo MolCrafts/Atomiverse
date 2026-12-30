@@ -38,6 +38,14 @@ struct EnergyTerms
     double repulsive = 0; ///< pair repulsive energy
 };
 
+/// Restricted Bloch orbitals from the accepted SCC iterate.
+struct BlochOrbitals
+{
+    std::vector<CplxMatrix> coefficients;
+    std::vector<CplxMatrix> overlap;
+    std::vector<std::vector<double>> energies_ev;
+};
+
 /// Converged charges, energies and orbitals or Bloch densities.
 struct SccResult
 {

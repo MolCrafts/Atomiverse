@@ -164,11 +164,14 @@ AccReal certify_orbitals(const PWWorkspace& check, const PWWorkspace& orbitals, 
                          AccReal target, fftw_complex* work)
 {
     AccReal worst = 0;
-    std::vector<Complex> hpsi(check.n_g);
-    for (int b = 0; b < static_cast<int>(energies.size()); ++b)
+    // Recompute H on the full sphere, independently of the Ritz images.
+    // Contract β D (β† Ψ) for all bands together so each pass reuses β.
+    std::vector<Complex> images(orbitals.wfc.size());
+    pw_apply_h(check, orbitals.wfc.data(), images.data(), work, static_cast<int>(energies.size()));
+    for (std::size_t b = 0; b < energies.size(); ++b)
     {
-        const auto* c = orbitals.wfc.data() + static_cast<std::size_t>(b) * orbitals.n_g;
-        pw_apply_h(check, c, hpsi.data(), work);
+        const auto* c = orbitals.wfc.data() + b * orbitals.n_g;
+        const auto* hpsi = images.data() + b * orbitals.n_g;
         AccReal norm2 = 0;
         AccReal coefficient_norm2 = 0;
         for (int g = 0; g < orbitals.n_g; ++g)
@@ -364,7 +367,7 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions, const PW
     const int ns = spin ? 2 : 1;
     const auto counts = count_final_bands(grid, ions, mesh, density_ref, method, final_band_count);
     const int bands = counts.solved;
-    if (!trial_k.empty() && ((spin && !smear) || trial_k.size() != ns * mesh.kg.kpoints.size()))
+    if (!trial_k.empty() && trial_k.size() != ns * mesh.kg.kpoints.size())
         throw std::invalid_argument("PW final bands: invalid spin/k seed count");
     const auto mpi = layout();
     FinalBandState result;
@@ -384,8 +387,10 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions, const PW
     xc.configure_spin(method);
     VeffBuilder veff;
     // The independent recheck below rejects any band above `target`; solve
-    // with the shared final-solve margin (convergence.h).
-    DavidsonSolver davidson(bands, final_band_solve_target(target, !spin && !smear), kFinalSolveSweeps, spin && smear);
+    // with the shared final-solve margin (convergence.h). Fixed spin
+    // also solves virtual minority bands up to the majority count.
+    // Retain clustered roots across restarts for spin and smeared fillings.
+    DavidsonSolver davidson(bands, final_band_solve_target(target, !spin && !smear), kFinalSolveSweeps, spin || smear);
     DensityBuilder density;
     std::vector<AccReal> spectrum(smear ? ns * nk * bands : 0, static_cast<AccReal>(0));
     std::exception_ptr failure;

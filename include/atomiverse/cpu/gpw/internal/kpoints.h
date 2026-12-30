@@ -44,6 +44,7 @@ namespace ATV::cpu::gpw::internal
 
 /// @brief Complex dense matrix (row-major), the k-space sibling of RealMatrix.
 using CplxMatrix = xt::xtensor<std::complex<double>, 2>;
+using SpinMatrices = std::vector<std::vector<CplxMatrix>>; ///< Bloch matrices indexed by spin and k point.
 
 /// Run independent local Bloch operations and propagate failures in mesh order.
 template <class Op>
@@ -200,23 +201,38 @@ void add_nonlocal_kb_k_forces(const GpwGeometry& geometry,
                               std::span<const int> owner, std::span<const Matrix> density, double screen,
                               std::vector<std::array<double, 3>>& force, double eps_default = 0);
 
-/// @brief Per-k pre-summed complex basis-on-grid values.
-///
-/// For each k and each active grid point g, stores the dense complex vector
-/// χ_μ^k(g) (μ = 0..nb−1) with the image sum and Bloch phases folded at build
-/// time. Unlike the Γ `CompactBasisGrid` (which keeps one triple per image and
-/// pays the duplication quadratically in the collocation loop), this presums
-/// the images — the per-iteration cost is O(n_active · nb²) per k independent
-/// of how many lattice images a diffuse function spans (the regime of MOLOPT
-/// bases in few-Bohr cells).
+enum class BlochLayout
+{
+    dense,
+    panels
+};
+
+/// Exact real and imaginary supports of a spatial block of Bloch values.
+struct BlochPanel
+{
+    std::vector<int> active; ///< Real AO indices, then imaginary AO indices.
+    std::vector<double> x;   ///< One column per point, active rows only.
+    int nr = 0;              ///< Number of real rows.
+    long first = 0;          ///< Offset into the point permutation.
+    int count = 0;
+};
+
+/// @brief Pre-summed Bloch orbitals, either dense or packed for repeated SCF contractions.
 struct KpointBasisGrid
 {
-    std::vector<long> gidx; ///< active grid-point linear indices.
+    std::vector<std::vector<BlochPanel>> panels; ///< [k][spatial block].
+    std::vector<long> gidx;                      ///< Packed-to-grid permutation, empty for dense values.
     /// Dense per-point values: chi[k][a * nb + u] = χ_u^{k_k}(g_a).
     std::vector<std::vector<std::complex<double>>> chi;
     int nb = 0;          ///< basis size.
     long npts = 0;       ///< total grid points.
     double weight = 0.0; ///< grid integration weight per point.
+
+    /// Original grid index of a point in storage order.
+    [[nodiscard]] long grid_index(long point) const { return gidx.empty() ? point : gidx[point]; }
+
+    /// Dense point-major values of a packed k point for the force contraction.
+    [[nodiscard]] std::vector<std::complex<double>> unpack(std::size_t ik) const;
 };
 
 /// @brief Build the per-k pre-summed basis-on-grid values (one window sweep
@@ -224,10 +240,11 @@ struct KpointBasisGrid
 /// @param grid Uniform density grid. @param basis Global basis.
 /// @param kpts Sampled k-points. @param eps Gaussian tail drop threshold.
 KpointBasisGrid build_kpoint_basis_grid(const UniformGrid& grid, const std::vector<GridBasisFunction>& basis,
-                                        const std::vector<electronic::KPoint>& kpts, double eps);
+                                        const std::vector<electronic::KPoint>& kpts, double eps,
+                                        BlochLayout layout = BlochLayout::dense);
 
 /// @brief Accumulate w_k · ρ_k(r) into `rho` (length npts) from Hermitian P_k.
-/// @param kbg Pre-summed basis grid. @param ik k index into kbg.chi.
+/// @param kbg Pre-summed basis grid. @param ik k index into the grid.
 /// @param P_k Hermitian density matrix at k. @param wk k weight.
 void collocate_density_k(const KpointBasisGrid& kbg, int ik, const CplxMatrix& P_k, double wk,
                          std::vector<double>& rho);
@@ -273,35 +290,35 @@ CplxMatrix k_diis_error(const CplxMatrix& H, const CplxMatrix& P, const CplxMatr
 
 /// @brief k-summed Pulay DIIS on the per-k KS matrices.
 ///
-/// One shared extrapolation: B_ij = Σ_k |w_k| Re Tr(e_i^k† e_j^k) with the
-/// commutator residual e^k = X†(H_k P_k S_k − S_k P_k H_k)X — the standard
-/// k-point generalization of the Γ `linalg::DIISMixer`. The magnitudes
+/// One shared extrapolation: B_ij = Σ_{s,k} |w_k| Re Tr(e_i^{s,k}† e_j^{s,k}) with the
+/// commutator residual of each spin s at k. This is the
+/// k-point generalization of the Γ `linalg::internal::DIISMixer`. The magnitudes
 /// define a nonnegative residual norm for signed quadrature rules.
 class KDiis
 {
   public:
     using Reducer = std::function<void(double*, int)>;
     /// @param max_vectors History depth (≥ 1). @param weights k weights.
+    /// @param H Hamiltonian layout, including empty matrices for non-owned k points.
+    /// @param e Residual layout in the retained orthogonal basis at each k point.
     /// @param sum Optional in-place reduction of the packed Pulay block.
-    /// Empty means local histories; the helper never chooses a communicator.
-    KDiis(int max_vectors, std::vector<double> weights, Reducer sum = {})
-        : max_vectors_(max_vectors), weights_(std::move(weights)), sum_(std::move(sum))
-    {
-        if (max_vectors < 1)
-            throw std::invalid_argument("KDiis: history depth must be positive");
-    }
+    KDiis(int max_vectors, std::vector<double> weights, const SpinMatrices& H, const SpinMatrices& e, Reducer sum = {});
 
-    /// @brief Store {H_k}, {e_k} and return the extrapolated {H_k}.
-    ///        Latest H during warm-up or on a singular B system.
-    std::vector<CplxMatrix> step(const std::vector<CplxMatrix>& H, const std::vector<CplxMatrix>& e);
+    /// @brief Save physical matrices and extrapolate all spins with the same coefficients.
+    /// @param[in,out] H Hamiltonians [Ha], unchanged during warm-up or on a singular solve.
+    /// @param e Orthonormal commutator residuals [Ha]. Both layouts stay fixed throughout the SCF.
+    void step(SpinMatrices& H, const SpinMatrices& e);
 
   private:
-    int max_vectors_;
     std::vector<double> weights_;
     Reducer sum_;
-    std::vector<std::vector<CplxMatrix>> h_hist_;
-    std::vector<std::vector<CplxMatrix>> e_hist_;
-    std::vector<std::vector<double>> local_gram_;
+    std::vector<SpinMatrices> h_hist_;
+    std::vector<SpinMatrices> e_hist_;
+    std::size_t first_ = 0;
+    std::size_t count_ = 0;
+    linalg::RealMatrix local_gram_;
+    std::vector<double> packed_;
+    std::vector<double> augmented_;
 };
 
 } // namespace ATV::cpu::gpw::internal

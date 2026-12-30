@@ -3,7 +3,8 @@
 ///        mass-weighted Hessian into normal-mode frequencies.
 ///
 /// Bound at `vib::Phase::diagonalize` at order +1, after `Symmetrize` (@ -1) and `MassWeighting` (@ 0).
-/// On the finalize pass it computes the harmonic modes:
+/// For anchored coordinates, solve the restricted eigenproblem directly and
+/// scatter the eigenvectors into full Cartesian rows. For an isolated molecule:
 ///
 ///   1. Recenter atomic coordinates on the mass center.
 ///   2. Build the 6 (or 5) mass-weighted translation/rotation vectors:
@@ -52,9 +53,9 @@ class HessianDiagonalizer : public cpu::Component
         return {ATV::make_binding(ATV::vib::Phase::diagonalize, +1)};
     }
 
-    /// @brief Project out translations/rotations, diagonalize, convert.
+    /// @brief Diagonalize and convert, projecting rigid motions only for a molecule.
     ///
-    /// Active only on the finalize pass (`ctx.step >= 6N`), after
+    /// Active only on the finalize pass (`ctx.step >= 2D`), after
     /// `MassWeighting` has produced `H^mw`. Writes `frequencies`,
     /// `normal_modes`, `n_imaginary`, and `is_linear` into the shared
     /// workspace; `cpu::vib::Hessian::run()` copies them into

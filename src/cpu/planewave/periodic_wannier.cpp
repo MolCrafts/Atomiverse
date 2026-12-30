@@ -228,6 +228,7 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method, const cpu::Fram
     }
     const electronic::WannierMesh links(k_frac, k_points_.mesh, frame.box.cell());
 
+    internal::require_secondary_scf(method);
     const int n_elec = internal::assign_nc_species(frame, method.potentials()).n_elec;
     if (n_elec < 1)
         throw std::invalid_argument("PeriodicWannier::compute: empty occupied manifold");

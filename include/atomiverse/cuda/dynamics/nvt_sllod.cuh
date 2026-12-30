@@ -27,8 +27,7 @@ namespace ATV::cuda::md
 
 /// @brief NVT SLLOD with one strain-rate direction and velocity remap. Supply
 /// peculiar velocities on input. After integration the Frame holds laboratory
-/// velocities. Shear couples through the original peculiar velocity. Extension
-/// uses the reversible split drift.
+/// velocities. All directions drift with the half-step laboratory velocity.
 ///
 /// Parameters as `cpu::md::NvtSllod`: temperature [K], `Tdamp` [run time units],
 /// timestep [run time units], engineering rate [1 / run time unit], Voigt direction 0..5

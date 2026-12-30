@@ -10,6 +10,7 @@
 /// external / triplet (RHF→UHF) stable ⇔ λ_min[³(A+B)] ≥ 0.
 #pragma once
 
+#include <array>
 #include <functional>
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
@@ -86,6 +87,9 @@ class StabilityAnalysis
 };
 
 class ExactJK;
+
+/// Physical spin potentials J(Pa + Pb) − K(Ps) in one integral traversal.
+[[nodiscard]] std::array<RealMatrix, 2> spin_potentials(const ExactJK& jk, const std::array<RealMatrix, 2>& p);
 
 /// Real RHF A+B action without an AO tensor or MO quarter transforms.
 class StabilityResponse

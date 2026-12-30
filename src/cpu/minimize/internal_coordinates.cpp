@@ -105,7 +105,6 @@ struct Molecule
 struct InternalCoordinates::State
 {
     std::vector<Molecule> blocks;
-    std::vector<ImageInt> images;
     std::vector<TagInt> tags;
     Vector position, gradient, delta;
     internal::FixedReactions reactions;
@@ -146,6 +145,11 @@ BigInt InternalCoordinates::inner_iterations() const
 
 void InternalCoordinates::build(const BuildContext& ctx)
 {
+    if (ctx.frame.blocks.contains("fixed_axes"))
+    {
+        throw std::invalid_argument(
+            "InternalCoordinates cannot preserve fixed_axes. Use fixed-cell Cartesian minimization.");
+    }
     if (ctx.runtime.mpi_size > 1 || multi_rank_dd(ctx.runtime))
         throw std::invalid_argument("InternalCoordinates requires a single rank without migration");
     auto& f = ctx.frame;
@@ -155,7 +159,7 @@ void InternalCoordinates::build(const BuildContext& ctx)
     s.mobile = internal::mobile_count(f, false);
     const int* mask = s.mobile ? f.span(internal::kAtomFixed).data() : nullptr;
     const size_t dim = size_t{3} * n;
-    s.images.resize(dim);
+    s.reactions.images.resize(dim);
     s.position.resize(dim);
     s.gradient.resize(dim);
     s.delta.resize(dim);
@@ -239,14 +243,7 @@ void InternalCoordinates::launch(const LaunchContext& ctx)
         (!s.tags.empty() && !std::equal(s.tags.begin(), s.tags.end(), std::as_const(f).span(kAtom_tag).data())))
         throw std::runtime_error("InternalCoordinates cannot migrate or reorder atoms");
     const int* mask = s.mobile ? f.span(internal::kAtomFixed).data() : nullptr;
-    const internal::TrialRows rows{n,
-                                   mask,
-                                   f.span(kAtom_x),
-                                   f.span(kAtom_y),
-                                   f.span(kAtom_z),
-                                   f.span(kAtom_fx),
-                                   f.span(kAtom_fy),
-                                   f.span(kAtom_fz)};
+    const internal::TrialRows rows{f, n, nullptr, mask};
     require_finite_forces(ctx, rows.fx, rows.fy, rows.fz);
     if (ctx.at(Phase::convergence_check))
     {
@@ -273,6 +270,7 @@ void InternalCoordinates::State::measure(const LaunchContext& ctx, const interna
     force_norms_local(rows.fx, rows.fy, rows.fz, n, sum, max, rows.fixed);
     // Express the origin in the same image as the accepted position.
     const auto image = f.span(kAtom_image);
+    auto& images = reactions.images;
     const auto& cell = f.box.cell();
     for (int i = 0; i < n; ++i)
     {
@@ -306,9 +304,7 @@ void InternalCoordinates::State::aim(const LaunchContext& ctx, const internal::T
                                      double cap)
 {
     const auto& f = ctx.frame;
-    rows.capture(position.data(), gradient.data(), reactions, f);
-    reactions.stress = f.meta.get(kStress);
-    std::copy_n(f.span(kAtom_image).data(), images.size(), images.data());
+    rows.capture(position.data(), gradient.data(), reactions);
     energy = f.meta.get(kEnergy);
     step = 0;
     double peak = 0;
@@ -356,18 +352,8 @@ void InternalCoordinates::State::search(const LaunchContext& ctx, const internal
 {
     auto& f = ctx.frame;
     auto& opt = ctx.runtime.opt;
-    auto* image = f.span(kAtom_image).data();
     const auto& now = f.meta.get(kEnergy);
-    double saved[std::size(kEnergyAccumulators)];
-    for (size_t i = 0; i < std::size(saved); ++i)
-        saved[i] = f.meta.get(*kEnergyAccumulators[i]);
-    auto restore = [&] {
-        rows.restore(position.data(), gradient.data(), reactions, f);
-        f.meta.get(kStress) = reactions.stress;
-        std::ranges::copy(images, image);
-        for (size_t i = 0; i < std::size(saved); ++i)
-            f.meta.get(*kEnergyAccumulators[i]) = saved[i];
-    };
+    auto restore = [&] { rows.restore(position.data(), gradient.data(), reactions); };
     // Cancellation in periodic energies can obscure a sub-ulp
     // decrease. Require descent at both ends in this regime.
     auto lowered = [&](double slope) {
@@ -399,8 +385,7 @@ void InternalCoordinates::State::search(const LaunchContext& ctx, const internal
         }
         if (!(slope < 0))
             continue;
-        std::ranges::copy(images, image);
-        rows.move(position.data(), delta.data(), 1.);
+        rows.move(position.data(), delta.data(), 1., reactions);
         if (!opt.reeval_forces)
             return;
         try

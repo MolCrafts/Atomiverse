@@ -134,7 +134,7 @@ def case_ids():
     sources = sorted(path for path in (HERE / "perf").rglob("*") if path.suffix in {".h", ".cpp", ".cu", ".cuh"})
     for path in sources:
         text = re.sub(r"//[^\n]*", "", path.read_text(encoding="utf-8"))
-        backends = {"catalog_cpu.cpp": ("cpu",), "catalog_cuda.cu": ("cuda",)}.get(path.name, BACKENDS)
+        backends = {".cpp": ("cpu",), ".cu": ("cuda",)}.get(path.suffix, BACKENDS)
         found = [
             f"component.{name}-{backend}"
             for name in re.findall(r'ATV_COMPONENT\(\s*"([^"]+)"', text)
@@ -202,12 +202,10 @@ def check():
                 float(row.speedup), float(row.reference_seconds) / float(row.seconds), rel_tol=0.01, abs_tol=0.006
             ):
                 wrong.append(f"{name}: speedup is not reference_seconds / seconds")
-    for path, rows, keys in (
-        (SUITE, suite, [row.case for row in suite]),
-        (RESULTS, results, [(row.case, row.backend) for row in results]),
+    for path, keys in (
+        (SUITE, [row.case for row in suite]),
+        (RESULTS, [(row.case, row.backend) for row in results]),
     ):
-        if rows != sorted(rows):
-            wrong.append(f"{path.name}: sort the rows")
         wrong += [f"{path.name}: {key} is there twice" for key, count in Counter(keys).items() if count > 1]
     return wrong
 

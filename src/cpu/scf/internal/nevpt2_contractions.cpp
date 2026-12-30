@@ -3,13 +3,14 @@
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"
+#include "atomiverse/cpu/scf/internal/orbital_canonicalization.h"
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
+#include <numeric>
 #include <stdexcept>
 #include <xtensor-blas/xlinalg.hpp>
-#include <xtensor/misc/xsort.hpp>
 #include <xtensor/views/xview.hpp>
 
 namespace ATV::cpu::scf::internal
@@ -23,14 +24,19 @@ struct Pattern
 {
     std::array<int, 3> orbitals{};
     double shift = 0;
-    double norm = 0, moment = 0;
 };
 
-/// @brief Determinant of the reference with its coefficient.
+/// @brief Spin sums per spatial occupation, with one row per model root.
+struct SpinSums
+{
+    xt::xtensor<double, 3> gram;
+    Matrix moments;
+};
+
+/// @brief Determinant of the reference in the common basis.
 struct Ket
 {
     Mask alpha, beta;
-    double coefficient;
 };
 
 /// @brief Active strings of one electron count, with every core orbital filled.
@@ -109,36 +115,6 @@ Matrix mean_field_potential(PairMatrices& pairs, const Matrix& coefficients, con
     return potential;
 }
 
-/// @brief Fix the rotation inside each degenerate subspace of `vectors`.
-/// @param frame AO coefficients of the block that `vectors` rotates.
-void orient_degenerate(const auto& values, const Matrix& frame, auto& vectors)
-{
-    const int size = static_cast<int>(values.size());
-    // Strong contraction takes a quotient per spatial pattern, so an
-    // arbitrary rotation of degenerate eigenvectors can change the sum.
-    // Orient each remaining subspace along a well-resolved AO projection.
-    for (int first = 0; first < size;)
-    {
-        int last = first + 1;
-        while (last < size && values(last) - values(first) <= 1e-10)
-            ++last;
-        for (int k = first; k + 1 < last; ++k)
-        {
-            Matrix block = xt::view(vectors, xt::all(), xt::range(k, last));
-            const Matrix projected = xt::linalg::dot(frame, block);
-            const auto norms = xt::eval(xt::sum(xt::square(projected), {1}));
-            const auto pivot = xt::argmax(norms >= 0.25 * xt::amax(norms)())();
-            // Householder reflection maps the pivot row to +/- e_1.
-            xt::xtensor<double, 1> v = xt::view(projected, pivot, xt::all());
-            v(0) += std::copysign(std::sqrt(norms(pivot)), v(0));
-            v /= xt::linalg::norm(v);
-            block -= 2.0 * xt::linalg::outer(xt::linalg::dot(block, v), v);
-            xt::view(vectors, xt::all(), xt::range(k, last)) = block;
-        }
-        first = last;
-    }
-}
-
 /// @brief Canonicalize only the inactive and the virtual block of the Fock matrix.
 ///
 /// The active CI and integrals remain in the same basis, including at natural degeneracies.
@@ -159,8 +135,10 @@ Matrix canonical_rotation(const Matrix& fock, const Matrix& coefficients, int co
             for (int q = start; q < end; ++q)
                 f(p - start, q - start) = fock(p, q);
         }
-        auto [values, vectors] = xt::linalg::eigh(f);
-        orient_degenerate(values, Matrix(xt::view(coefficients, xt::all(), xt::range(start, end))), vectors);
+        const auto [values, eigenvectors] = xt::linalg::eigh(f);
+        RealMatrix vectors = eigenvectors;
+        const Matrix frame = xt::view(coefficients, xt::all(), xt::range(start, end));
+        orient_degenerate(values, vectors, &frame);
         for (int p = start; p < end; ++p)
         {
             eps[p] = values(p - start);
@@ -284,13 +262,15 @@ void connect(Sector& sector, const std::vector<Ket>& reference, int particles)
 }
 
 /// @brief Add norm and moment of the classes with three external indices, which create or remove one active electron.
-void add_one_active(std::vector<Pattern>& patterns, const Sector& sector, const std::vector<Ket>& reference,
-                    const xt::xtensor<double, 4>& g, int core, int active, int holes, int alpha_change)
+void add_one_active(const std::vector<Pattern>& patterns, SpinSums& sums, const Matrix& roots, const Sector& sector,
+                    const std::vector<Ket>& reference, const xt::xtensor<double, 4>& g, int core, int active, int holes,
+                    int alpha_change)
 {
     // Columns are a_u (Srsi) or a†_u (Sijr) acting on the CAS.
     // The external string contributes only a common phase.
     const auto dim = sector.connected.size();
-    Matrix links = xt::zeros<double>({dim, static_cast<std::size_t>(active)});
+    const auto n = roots.shape(0);
+    Matrix links = xt::zeros<double>({dim, n * active});
     for (std::size_t d = 0; d < dim; ++d)
     {
         for (const auto j : sector.connected[d])
@@ -300,8 +280,10 @@ void add_one_active(std::vector<Pattern>& patterns, const Sector& sector, const 
             const Mask bra =
                 alpha_change ? sector.alphas[d / sector.betas.size()] : sector.betas[d % sector.betas.size()];
             const Mask bit = bra ^ string;
-            links(d, std::countr_zero(bit) - core) =
-                std::popcount(string & (bit - 1)) % 2 ? -ket.coefficient : ket.coefficient;
+            const double phase = std::popcount(string & (bit - 1)) % 2 ? -1 : 1;
+            const int u = std::countr_zero(bit) - core;
+            for (std::size_t a = 0; a < n; ++a)
+                links(d, a * active + u) = phase * roots(a, j);
         }
     }
     const auto overlap = xt::linalg::dot(xt::transpose(links), links);
@@ -309,9 +291,9 @@ void add_one_active(std::vector<Pattern>& patterns, const Sector& sector, const 
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (patterns.size() > batch)
 #endif
-    for (auto& pattern : patterns)
+    for (std::size_t t = 0; t < patterns.size(); ++t)
     {
-        const auto [i, j, r] = pattern.orbitals;
+        const auto [i, j, r] = patterns[t].orbitals;
         std::array<double, 64> direct;
         std::array<double, 64> exchange;
         for (int u = 0; u < active; ++u)
@@ -331,18 +313,24 @@ void add_one_active(std::vector<Pattern>& patterns, const Sector& sector, const 
                 {
                     weight += exchange[u] * exchange[v] + (direct[u] - exchange[u]) * (direct[v] - exchange[v]);
                 }
-                pattern.norm += weight * overlap(u, v);
-                pattern.moment += weight * moment(u, v);
+                for (std::size_t a = 0; a < n; ++a)
+                {
+                    sums.moments(t, a) += weight * moment(a * active + u, a * active + v);
+                    for (std::size_t b = a; b < n; ++b)
+                        sums.gram(t, a, b) += weight * overlap(a * active + u, b * active + v);
+                }
             }
         }
     }
 }
 
 /// @brief Add norm and moment of the classes with one or two external indices, over the distinct external spins.
-void add_external_spins(std::vector<Pattern>& patterns, const Sector& sector, const std::vector<Ket>& reference,
-                        const Matrix& h, const xt::xtensor<double, 4>& g, int holes, int count, int alpha_change)
+void add_external_spins(const std::vector<Pattern>& patterns, SpinSums& sums, const Matrix& roots, const Sector& sector,
+                        const std::vector<Ket>& reference, const Matrix& h, const xt::xtensor<double, 4>& g, int holes,
+                        int count, int alpha_change)
 {
     const auto dim = sector.connected.size();
+    const auto n = roots.shape(0);
     for (unsigned spins = 0; spins < (1u << count); ++spins)
     {
         if (std::popcount(spins & ((1u << holes) - 1)) - std::popcount(spins >> holes) != alpha_change)
@@ -354,7 +342,7 @@ void add_external_spins(std::vector<Pattern>& patterns, const Sector& sector, co
         // NOLINTNEXTLINE(openmp-exception-escape): only an allocation can throw, and the run cannot go on without memory
         {
             const auto rows = std::min(batch, patterns.size() - offset);
-            Matrix vectors = xt::zeros<double>({rows, dim});
+            Matrix vectors = xt::zeros<double>({rows * n, dim});
             for (std::size_t t = 0; t < rows; ++t)
             {
                 const auto& indices = patterns[offset + t].orbitals;
@@ -375,22 +363,33 @@ void add_external_spins(std::vector<Pattern>& patterns, const Sector& sector, co
                 {
                     const Mask bra_a = sector.alphas[d / sector.betas.size()] ^ flip[1];
                     const Mask bra_b = sector.betas[d % sector.betas.size()] ^ flip[0];
-                    double value = 0;
                     for (const auto j : sector.connected[d])
                     {
                         const auto& ket = reference[j];
-                        value += ket.coefficient * ci_element(bra_a, bra_b, ket.alpha, ket.beta, h, g, 0);
+                        const double element = ci_element(bra_a, bra_b, ket.alpha, ket.beta, h, g, 0);
+                        for (std::size_t a = 0; a < n; ++a)
+                            vectors(t * n + a, d) += roots(a, j) * element;
                     }
-                    vectors(t, d) = value;
                 }
             }
-            const auto acted = xt::linalg::dot(vectors, sector.dyall);
+            // BLAS sees contiguous determinant rows as columns. Apply the
+            // symmetric sector Hamiltonian once for the entire root block.
+            auto acted = Matrix::from_shape(vectors.shape());
+            const int width = static_cast<int>(dim);
+            linalg::internal::gemm('N', 'N', width, static_cast<int>(rows * n), width, 1, sector.dyall.data(), width,
+                                   vectors.data(), width, 0, acted.data(), width);
             for (std::size_t t = 0; t < rows; ++t)
             {
-                for (std::size_t d = 0; d < dim; ++d)
+                for (std::size_t a = 0; a < n; ++a)
                 {
-                    patterns[offset + t].norm += vectors(t, d) * vectors(t, d);
-                    patterns[offset + t].moment += vectors(t, d) * acted(t, d);
+                    const auto start = (t * n + a) * dim;
+                    const auto* x = vectors.data() + start;
+                    sums.moments(offset + t, a) += std::inner_product(x, x + dim, acted.data() + start, 0.);
+                    for (std::size_t b = a; b < n; ++b)
+                    {
+                        const auto* y = vectors.data() + (t * n + b) * dim;
+                        sums.gram(offset + t, a, b) += std::inner_product(x, x + dim, y, 0.);
+                    }
                 }
             }
         }
@@ -401,23 +400,35 @@ void add_external_spins(std::vector<Pattern>& patterns, const Sector& sector, co
 double nevpt2_correction(const Matrix& h0, std::span<const double> first, const CiSolution& ci, int core, int active,
                          double nuclear, const Matrix& coefficients, bool packed)
 {
-    const int n = static_cast<int>(h0.shape(0));
-    const int virt = core + active;
-    if (!core && virt == n)
-        return 0;
-    if (n > 64)
-        throw std::invalid_argument("NEVPT2: determinant strings support at most 64 spatial orbitals");
-
     Matrix dm;
     xt::xtensor<double, 4> dm2;
     make_rdm12(ci, active, dm, dm2);
+    Matrix roots = xt::reshape_view(ci.c, {std::size_t{1}, ci.c.size()});
+    return nevpt2_matrix(h0, first, ci, core, active, nuclear, coefficients, packed, dm, roots, {&ci.energy, 1})(0, 0);
+}
+
+Matrix nevpt2_matrix(const Matrix& h0, std::span<const double> first, const CiSolution& ci, int core, int active,
+                     double nuclear, const Matrix& coefficients, bool packed, const Matrix& dm, const Matrix& roots,
+                     std::span<const double> energies)
+{
+    const int n = static_cast<int>(h0.shape(0));
+    const int virt = core + active;
+    const auto states = energies.size();
+    Matrix correction = xt::zeros<double>({states, states});
+    if (!core && virt == n)
+        return correction;
+    if (n > 64)
+        throw std::invalid_argument("NEVPT2: determinant strings support at most 64 spatial orbitals");
+
     PairMatrices pairs(first, virt, static_cast<int>(coefficients.shape(0)), packed);
     const Matrix fock = h0 + mo_hcore(mean_field_potential(pairs, coefficients, dm, core, virt), coefficients, n);
     std::vector<double> eps;
     const Matrix rotation = canonical_rotation(fock, coefficients, core, virt, eps);
     const auto h = mo_hcore(h0, rotation, n);
     const auto g = canonical_integrals(pairs, coefficients, rotation, virt);
-    double energy = sijrs_energy(g, eps, core, virt);
+    const double core_correction = sijrs_energy(g, eps, core, virt);
+    for (std::size_t a = 0; a < states; ++a)
+        correction(a, a) = core_correction;
 
     const Mask filled = (Mask{1} << core) - 1;
     const auto embed = [&](Mask string) { return filled | (string << core); };
@@ -431,7 +442,7 @@ double nevpt2_correction(const Matrix& h0, std::span<const double> first, const 
     std::vector<Ket> reference;
     reference.reserve(ci.c.size());
     for (std::size_t j = 0; j < ci.c.size(); ++j)
-        reference.push_back({embed(ci.alphas[j / ci.betas.size()]), embed(ci.betas[j % ci.betas.size()]), ci.c(j)});
+        reference.push_back({embed(ci.alphas[j / ci.betas.size()]), embed(ci.betas[j % ci.betas.size()])});
     // Each pair of hole and particle counts selects one of the seven
     // remaining classes. Enumerate spatial multisets once, then sum over
     // their distinct external spin occupations BEFORE taking the quotient.
@@ -445,6 +456,8 @@ double nevpt2_correction(const Matrix& h0, std::span<const double> first, const 
             auto patterns = enumerate_patterns(eps, core, virt, holes, particles);
             if (patterns.empty())
                 continue;
+            SpinSums sums{xt::zeros<double>({patterns.size(), states, states}),
+                          xt::zeros<double>({patterns.size(), states})};
             for (int alpha_change = -particles; alpha_change <= holes; ++alpha_change)
             {
                 const int na = occupied + alpha_change;
@@ -458,26 +471,27 @@ double nevpt2_correction(const Matrix& h0, std::span<const double> first, const 
                 Sector sector{embedded_strings(na), embedded_strings(nb), {}, {}};
                 // With every core orbital filled, Slater-Condon includes the
                 // frozen-core potential and constant in H_act - E_CAS.
-                sector.dyall = ci_matrix(sector.alphas, sector.betas, h, g, nuclear - ci.energy);
+                sector.dyall = ci_matrix(sector.alphas, sector.betas, h, g, nuclear - energies.front());
                 connect(sector, reference, particles);
                 if (count == 3)
                 {
-                    add_one_active(patterns, sector, reference, g, core, active, holes, alpha_change);
+                    add_one_active(patterns, sums, roots, sector, reference, g, core, active, holes, alpha_change);
                 }
                 else
                 {
-                    add_external_spins(patterns, sector, reference, h, g, holes, count, alpha_change);
+                    add_external_spins(patterns, sums, roots, sector, reference, h, g, holes, count, alpha_change);
                 }
             }
-            for (const auto& p : patterns)
+            for (std::size_t t = 0; t < patterns.size(); ++t)
             {
-                if (p.norm > 1e-14)
-                    energy -= p.norm / (p.shift + p.moment / p.norm);
+                add_dyall_pattern(correction, energies, patterns[t].shift,
+                                  {sums.gram.data() + t * states * states, states * states},
+                                  {sums.moments.data() + t * states, states});
             }
         }
     }
-    if (!std::isfinite(energy))
+    if (!std::ranges::all_of(correction, [](double x) { return std::isfinite(x); }))
         throw std::runtime_error("NEVPT2: singular Dyall denominator");
-    return energy;
+    return correction;
 }
 } // namespace ATV::cpu::scf::internal

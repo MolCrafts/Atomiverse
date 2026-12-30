@@ -2,7 +2,7 @@
 /// @brief Complete active-space SCF (CASSCF) result. The product type is
 ///        `CASSCF` in `post_hf.h` (`Driver<mc::Phase>`): `CASSCF{rhf, ncas, nelecas}.calc_energy(frame)`.
 ///
-/// Closed-shell CASSCF on a converged RHF reference: frozen core is doubly
+/// Restricted CASSCF on a converged RHF or ROHF reference: the core stays doubly
 /// occupied; full CI is solved in the active spatial orbitals; orbitals are
 /// optimized (quasi-Newton on the orbital gradient from spin-summed RDMs) until
 /// the generalized Fock is symmetric to tolerance.
@@ -22,7 +22,7 @@
 namespace ATV::cpu::scf
 {
 
-/// @brief Stationary closed-shell CASSCF energy and density on an RHF reference.
+/// @brief Stationary CASSCF energy and density on an RHF or ROHF reference.
 struct CASSCFResult
 {
     /// @brief Total CASSCF energy E_CASSCF [Hartree] (nuclear + core + active).
@@ -33,14 +33,13 @@ struct CASSCFResult
     int ncas = 0;
     /// @brief Number of active electrons (closed-shell: even).
     int nelecas = 0;
-    /// @brief Number of frozen doubly-occupied core spatial orbitals.
+    /// @brief Number of doubly occupied inactive orbitals.
     int ncore = 0;
     /// @brief Macro-iterations of (CI + orbital step) until orbital gradient
     ///        convergence (dimensionless). Zero non-redundant rotations count
     ///        as one CI-only pass.
     int iterations = 0;
-    /// @brief True when the orbital gradient fell below the method tolerance: a stationary point, which
-    ///        `lowest_curvature` classifies.
+    /// @brief True when the orbital gradient fell below the method tolerance.
     bool converged = false;
     /// @brief Owned spin-summed AO one-particle density, Tr(P S) = electrons.
     xt::xtensor<double, 2> density;
@@ -52,11 +51,8 @@ struct CASSCFResult
     ///
     /// Good to about 1e-6 for a separate mode. A size below 1e-4 is a soft mode and does not decide the sign.
     /// Negative: the orbitals are a saddle point, and another stationary point lies lower. Positive: a local
-    /// minimum, not necessarily the global one. Empty when no rotation changes the energy (CASSCF = CASCI).
+    /// minimum, not necessarily the global one. Empty for ROHF or when no rotation changes the energy.
     std::optional<double> lowest_curvature;
 };
-
-// SC-NEVPT2 reuses the orbital driver with a private BFGS update.
-// Public: CASSCF<RHF> (post_hf.h), `Driver<mc::Phase>`, closed-shell RHF.
 
 } // namespace ATV::cpu::scf

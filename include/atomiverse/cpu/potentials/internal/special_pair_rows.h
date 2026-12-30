@@ -1,6 +1,7 @@
 /// @brief Cached special-bond filtering for cutoff pair styles.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <utility>
 #include <vector>
@@ -59,12 +60,20 @@ class SpecialPairRows
         {
             return topology.scale(i, j) != 0 && kernel.singular_at_zero(i, j);
         }
-        md::PairTerm operator()(int i, const md::PairSite& p, const md::PairChunk& /*unused*/) const
+        md::PairTerm operator()(int i, const md::PairSite& p, const md::PairChunk& chunk) const
         {
             const double sc = topology.scale(i, p.j);
             if (sc == 0)
                 return {};
-            return kernel.term(kernel.row(i), p.j, sc, p.r2);
+            const auto ri = kernel.row(i);
+            if constexpr (requires { kernel.term(ri, p, sc, chunk); })
+            {
+                return kernel.term(ri, p, sc, chunk);
+            }
+            else
+            {
+                return kernel.term(ri, p.j, sc, p.r2);
+            }
         }
     };
 
@@ -114,15 +123,21 @@ class SpecialPairRows
         if (static_cast<std::size_t>(frame.nlocal()) > numneigh_.size() ||
             pairs.neighbors.size() > numneigh_.size() * md::kPairChunk)
             return {view, nullptr, true};
+        // Positive weights preserve every CSR slot. Only exclusions require
+        // a compacted copy of the neighbor indices and row offsets.
+        const bool filter = std::ranges::find(weights_, 0.0) != weights_.end();
         if (source_ != &pairs || version_ != pairs.version)
         {
-            rebuild(frame, pairs);
+            rebuild(frame, pairs, filter);
             source_ = &pairs;
             version_ = pairs.version;
         }
-        view.numneigh = numneigh_.data();
-        view.firstneigh = firstneigh_.data();
-        view.neighbors = neighbors_.data();
+        if (filter)
+        {
+            view.numneigh = numneigh_.data();
+            view.firstneigh = firstneigh_.data();
+            view.neighbors = neighbors_.data();
+        }
         return {view, scale_.empty() ? nullptr : scale_.data(), false};
     }
 
@@ -133,7 +148,7 @@ class SpecialPairRows
     }
 
   private:
-    void rebuild(const Frame& f, const PairList& pairs)
+    void rebuild(const Frame& f, const PairList& pairs, bool filter)
     {
         const auto owners = topology(f);
         neighbors_.clear();
@@ -147,28 +162,41 @@ class SpecialPairRows
             const int i = pairs.ilist[ii];
             const int off = pairs.firstneigh[i];
             const int jn = pairs.numneigh[i];
-            firstneigh_[i] = static_cast<int>(neighbors_.size());
-            for (int k = 0; k < owners.counts(i, 2); ++k)
-                stamp[bucket(owners.partners(i, k))] = ii + 1;
+            if (filter)
+                firstneigh_[i] = static_cast<int>(neighbors_.size());
+            // Counts are cumulative. Only non-unit shells can change a pair's weight.
+            int first = 0;
+            for (int tier = 0; tier < 3; ++tier)
+            {
+                const int end = owners.counts(i, tier);
+                if (weights_[tier] != 1.0)
+                {
+                    for (int k = first; k < end; ++k)
+                        stamp[bucket(owners.partners(i, k))] = ii + 1;
+                }
+                first = end;
+            }
             for (int jj = 0; jj < jn; ++jj)
             {
                 const int j = pairs.neighbors[off + jj];
-                if (stamp[bucket(owners.tags[j])] != ii + 1 && scale_.empty())
+                const double sc = stamp[bucket(owners.tags[j])] == ii + 1 ? owners.scale(i, j) : 1.0;
+                if (sc == 0.0 || (!filter && sc == 1.0))
+                    continue;
+                // The first fractional weight fills the original slots or
+                // the compacted prefix. Later unit weights need no patch.
+                if (sc != 1.0 && scale_.empty())
+                    scale_.resize(filter ? neighbors_.size() : pairs.neighbors.size(), 1.0);
+                if (!filter)
                 {
-                    neighbors_.push_back(j);
+                    scale_[off + jj] = sc;
                     continue;
                 }
-                const double sc = owners.scale(i, j);
-                if (sc == 0.0)
-                    continue;
-                // Materialize the reserved weights only for a non-unit survivor.
-                if (sc != 1.0 && scale_.empty())
-                    scale_.resize(neighbors_.size(), 1.0);
                 if (sc != 1.0 || !scale_.empty())
                     scale_.push_back(sc);
                 neighbors_.push_back(j);
             }
-            numneigh_[i] = static_cast<int>(neighbors_.size()) - firstneigh_[i];
+            if (filter)
+                numneigh_[i] = static_cast<int>(neighbors_.size()) - firstneigh_[i];
         }
     }
 

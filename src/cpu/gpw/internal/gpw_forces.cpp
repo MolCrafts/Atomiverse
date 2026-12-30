@@ -86,7 +86,7 @@ namespace
 /// c ⟨a|V|b⟩ summed over the pseudopotential centers, added to @p sum. Each
 /// center counts at its image nearest to the center of the product a·b.
 void add_pseudopotential(const Prim& a, const Prim& b, double c, const std::vector<const GpwAtom*>& centers,
-                         const double L[3], bool periodic, bool with_local, bool with_nonlocal, double& sum)
+                         const double L[3], bool periodic, bool with_local, double& sum)
 {
     const double g = a.alpha + b.alpha;
     double product[3];
@@ -103,8 +103,6 @@ void add_pseudopotential(const Prim& a, const Prim& b, double c, const std::vect
         }
         if (with_local && !atom->cloc.empty())
             sum += c * gth_local_sr(a, b, at, atom->rloc, atom->cloc);
-        if (!with_nonlocal)
-            continue;
         for (const auto& channel : atom->nonlocal)
             sum += c * gth_nonlocal(a, b, at, channel);
     }
@@ -142,7 +140,7 @@ GridPrimitive shifted(GridPrimitive p, const std::array<int, 3>& image, const do
 } // namespace
 
 double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b, const std::vector<const GpwAtom*>& centers,
-                  const double L[3], const int m[3], double reach, bool with_local, bool with_nonlocal)
+                  const double L[3], const int m[3], double reach, bool with_local)
 {
     if (centers.empty() || a.empty() || b.empty())
         return 0.0;
@@ -159,7 +157,7 @@ double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b, const 
             for (const auto& image : images)
             {
                 add_pseudopotential(gaussian_of(pa), gaussian_of(shifted(pb, image, L)), c, centers, L, periodic,
-                                    with_local, with_nonlocal, sum);
+                                    with_local, sum);
             }
         }
     }
@@ -216,19 +214,19 @@ GpwWorkspace grid_potentials(const GpwGeometry& geometry, const GpwDft& cfg, con
     std::vector<double> v_local;
     const auto n_ion =
         ionic_density(geometry.grid, geometry.atoms, !cfg.nonperiodic(), cfg.local_pp_on_grid() ? &v_local : nullptr);
-    const auto nonlocal = nonlocal_correlation(cfg.dispersion());
+    NonlocalGrid nonlocal(geometry.grid, nonlocal_correlation(cfg.dispersion()));
     GpwWorkspace potentials;
     if (rho.spin_resolved())
     {
         auto ks = ks_grid_build_uks(geometry.grid, rho.channel(0), rho.channel(1), n_ion, v_local, cfg.xc(),
-                                    cfg.nonperiodic(), nonlocal);
+                                    cfg.nonperiodic(), &nonlocal);
         potentials.v_es = std::move(ks.v_es);
         potentials.veff_a = std::move(ks.veff_a);
         potentials.veff_b = std::move(ks.veff_b);
     }
     else
     {
-        auto ks = ks_grid_build_rks(geometry.grid, rho.total(), n_ion, v_local, cfg.xc(), cfg.nonperiodic(), nonlocal);
+        auto ks = ks_grid_build_rks(geometry.grid, rho.total(), n_ion, v_local, cfg.xc(), cfg.nonperiodic(), &nonlocal);
         potentials.v_es = std::move(ks.v_es);
         potentials.veff = std::move(ks.veff);
     }
@@ -321,17 +319,6 @@ void add_pulay_forces(const GpwGeometry& geometry, const BasisGradient& gradient
     const auto& radii = geometry.ao.radii;
     const double* cell = geometry.cell.data();
     const int nb = geometry.ao.nb();
-    std::vector<const GpwAtom*> centers;
-    for (const auto& atom : geometry.atoms)
-    {
-        if (analytic_local && !atom.cloc.empty())
-            centers.push_back(&atom);
-    }
-    const auto local = [&](int mu, int nu, int d, const std::vector<const GpwAtom*>& at) {
-        return 2.0 * P(mu, nu) *
-               vpp_images(gradient.functions[mu][d], basis[nu], at, cell, gradient.images,
-                          gradient.radii[mu][d] + radii[nu], true, false);
-    };
     const auto moved_function = [&](int mu, int d) {
         double f = 0.0;
         for (int nu = 0; nu < nb; ++nu)
@@ -342,23 +329,9 @@ void add_pulay_forces(const GpwGeometry& geometry, const BasisGradient& gradient
                                    gradient.radii[mu][d] + radii[nu], s, t);
             f += 2.0 * W(mu, nu) * s;
             f -= 2.0 * P(mu, nu) * t;
-            if (analytic_local)
-                f -= local(mu, nu, d, centers);
         }
         return f;
     };
-    // Translating a local potential reverses both derivatives of the functions.
-    const auto moved_potential = [&](const GpwAtom& atom, int d) {
-        double f = 0.0;
-        for (int mu = 0; mu < nb; ++mu)
-        {
-            for (int nu = 0; nu < nb; ++nu)
-                f += local(mu, nu, d, {&atom});
-        }
-        return f;
-    };
-    // One task per function or atom and axis; the sums below run in a fixed
-    // order, so the result does not depend on the number of threads.
     Forces of_function(nb);
 #pragma omp parallel for collapse(2) schedule(dynamic, 1)
     for (int mu = 0; mu < nb; ++mu)
@@ -371,17 +344,10 @@ void add_pulay_forces(const GpwGeometry& geometry, const BasisGradient& gradient
         for (int d = 0; d < 3; ++d)
             forces[gradient.owner[mu]][d] += of_function[mu][d];
     }
-    if (!analytic_local)
-        return;
-    const int na = static_cast<int>(geometry.atoms.size());
-#pragma omp parallel for collapse(2) schedule(static, 1)
-    for (int a = 0; a < na; ++a)
+    if (analytic_local)
     {
-        for (int d = 0; d < 3; ++d)
-        {
-            if (!geometry.atoms[a].cloc.empty())
-                forces[a][d] += moved_potential(geometry.atoms[a], d);
-        }
+        add_local_gamma_forces(geometry, gradient.functions, gradient.radii, gradient.owner, gradient.images, P,
+                               forces);
     }
 }
 
@@ -711,7 +677,8 @@ Forces bloch_forces(const GpwGeometry& geometry, const GpwDft& cfg, const GpwRes
     if (std::cmp_not_equal(scf.n_kpts, geometry.kpoints.size()) || cfg.nonperiodic())
         throw std::logic_error("GPW forces: the result does not belong to this k-point sampling");
     const bool product_grid = !geometry.product_grid.levels.empty();
-    if (!product_grid && geometry.kbg.chi.size() != geometry.kpoints.size())
+    const auto& kbg = geometry.kbg;
+    if (!product_grid && (kbg.panels.empty() ? kbg.chi.size() : kbg.panels.size()) != geometry.kpoints.size())
         throw std::logic_error("GPW forces need the Bloch functions on the grid");
     const double eps = cfg.eps_default();
     const int nb = geometry.ao.nb();
@@ -755,8 +722,9 @@ Forces bloch_forces(const GpwGeometry& geometry, const GpwDft& cfg, const GpwRes
         const auto table = build_kpoint_basis_grid(geometry.grid, derivatives, geometry.kpoints, eps);
         for (std::size_t k = 0; k < geometry.kpoints.size(); ++k)
         {
-            add_bloch_grid_forces(geometry, densities, potentials, gradient.owner, k, geometry.kbg.chi[k], table.chi[k],
-                                  forces);
+            const auto values = kbg.panels.empty() ? std::vector<Cplx>{} : kbg.unpack(k);
+            const auto& chi = kbg.panels.empty() ? kbg.chi[k] : values;
+            add_bloch_grid_forces(geometry, densities, potentials, gradient.owner, k, chi, table.chi[k], forces);
         }
     }
     add_ion_forces(geometry, cfg, potentials.v_es, rho, forces);

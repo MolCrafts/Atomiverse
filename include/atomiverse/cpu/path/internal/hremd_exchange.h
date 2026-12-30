@@ -19,38 +19,57 @@ inline double exchange_probability(double beta, double delta)
     return arg >= 0 ? 1.0 : std::exp(arg);
 }
 
-template <class Draw, class Refresh>
-void hremd_exchange_round(ReplicaSet& band, double beta, bool even, HRemd::EnergyFn energy, void* user, Draw draw,
-                          Refresh refresh, BigInt& attempts, BigInt& accepts)
+struct Proposal
+{
+    double ui_x, uj_y, ui_y, uj_x, delta;
+
+    static Proposal from_callback(int i, const Frame& x, const Frame& y, const std::vector<double>& lambdas,
+                                  HRemd::EnergyFn energy, void* user)
+    {
+        const double li = lambdas[i];
+        const double lj = lambdas[i + 1];
+        const double ui_x = energy(x, li, user);
+        const double uj_y = energy(y, lj, user);
+        const double ui_y = energy(y, li, user);
+        const double uj_x = energy(x, lj, user);
+        return {ui_x, uj_y, ui_y, uj_x, (ui_y + uj_x) - (ui_x + uj_y)};
+    }
+
+    [[nodiscard]] HRemd::Decision decide(int left, double beta, double draw) const
+    {
+        const double log_ratio = -beta * delta;
+        if (!(draw >= 0 && draw < 1) || !std::isfinite(log_ratio) || !std::isfinite(ui_x) || !std::isfinite(uj_y) ||
+            !std::isfinite(ui_y) || !std::isfinite(uj_x))
+            throw std::invalid_argument("HRemd: require finite proposal energies, log ratio and draw in [0,1)");
+        const double probability = exchange_probability(beta, delta);
+        return {left, left + 1, ui_x, uj_y, ui_y, uj_x, log_ratio, probability, draw, draw < probability};
+    }
+};
+
+template <class Propose, class Draw, class Refresh, class Record>
+void hremd_exchange_round(ReplicaSet& band, double beta, bool even, Propose propose, Draw draw, Refresh refresh,
+                          Record record)
 {
     for (int i = even ? 0 : 1; i + 1 < band.size(); i += 2)
     {
-        ++attempts;
         auto& fi = band.frame(i);
         auto& fj = band.frame(i + 1);
-        const double li = band.parameter(i);
-        const double lj = band.parameter(i + 1);
-        const double Ui_xi = energy(fi, li, user);
-        const double Uj_xj = energy(fj, lj, user);
-        const double Ui_xj = energy(fj, li, user);
-        const double Uj_xi = energy(fi, lj, user);
-        const double probability = exchange_probability(beta, (Ui_xj + Uj_xi) - (Ui_xi + Uj_xj));
-        if (draw() < probability)
+        const auto decision = propose(i, std::as_const(fi), std::as_const(fj)).decide(i, beta, draw());
+        if (decision.accepted)
         {
             swap_configurations(fi, fj);
-            // Re-evaluate each slot on its incoming coordinates and velocities.
             // The CSVR heat belongs to the bath and stays in that slot.
             refresh(i, fi);
             refresh(i + 1, fj);
-            fi.meta.get(kEnergy) = Ui_xj;
-            fj.meta.get(kEnergy) = Uj_xi;
+            fi.meta.get(kEnergy) = decision.ui_y;
+            fj.meta.get(kEnergy) = decision.uj_x;
             for (auto* f : {&fi, &fj})
             {
                 auto& m = f->meta;
                 m.get(kConserved) = m.get(kEnergy) + m.get(kKinetic) + m.get(kThermostatEnergy);
             }
-            ++accepts;
         }
+        record(decision);
     }
 }
 } // namespace ATV::cpu::path::internal

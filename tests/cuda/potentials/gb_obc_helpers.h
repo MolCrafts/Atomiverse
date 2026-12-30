@@ -23,9 +23,9 @@ void check_obc()
         ATV::cuda::Evaluate gpu_eval;
         cpu_eval.set_units("real");
         gpu_eval.set_units("real");
+        cpu_eval.set_neighbor(cpu::NeighborList<>{cutoff > 0 ? cutoff : 15., 0.5});
         if (cutoff > 0)
         {
-            cpu_eval.set_neighbor(cpu::NeighborList<>{cutoff, 0.5});
             gpu_eval.set_neighbor(ATV::cuda::NeighborList{cutoff, 0.5});
         }
         cpu_eval.set_evaluator_ref(host);

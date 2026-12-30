@@ -51,7 +51,7 @@ void FIRE::set_max_step(std::optional<double> max_step)
 
 void FIRE::build(const cpu::BuildContext& ctx)
 {
-    mobile_ = internal::mobile_count(ctx.frame, multi_rank_dd(ctx.runtime));
+    mask_.build(ctx.frame, ctx.runtime.mpi_size > 1 || multi_rank_dd(ctx.runtime));
     const int dim = ctx.frame.nlocal() * 3;
     v_.assign(dim, 0.0);
     x_prev_.assign(dim, 0.0);
@@ -71,7 +71,7 @@ void FIRE::launch(const cpu::LaunchContext& ctx)
 {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
-    const int* fixed = mobile_ ? f.span(internal::kAtomFixed).data() : nullptr;
+    const auto* axes = mask_.data();
     const int dim = n * 3;
 
     StorageReal* __restrict sp_x = f.span(kAtom_x);
@@ -108,7 +108,7 @@ void FIRE::launch(const cpu::LaunchContext& ctx)
     if (ctx.at(ATV::minimizer::Phase::convergence_check))
     {
         const double* previous = step_ > 0 && x_prev_valid_ ? x_prev_.data() : nullptr;
-        const auto rec = internal::measure_step(ctx, step_, mobile_, previous,
+        const auto rec = internal::measure_step(ctx, step_, mask_, previous,
                                                 trace_.empty() ? std::nullopt : std::optional(energy_prev_));
         trace_.push_back(rec);
         max_force_ = rec.max_force;
@@ -128,8 +128,6 @@ void FIRE::launch(const cpu::LaunchContext& ctx)
 #pragma omp parallel for simd if (parallel : n >= kParallelMinElements) schedule(static)
     for (int i = 0; i < n; ++i)
     {
-        if (fixed && fixed[i])
-            continue;
         x_prev_[i * 3 + 0] = sp_x[i];
         x_prev_[i * 3 + 1] = sp_y[i];
         x_prev_[i * 3 + 2] = sp_z[i];
@@ -144,11 +142,12 @@ void FIRE::launch(const cpu::LaunchContext& ctx)
 #pragma omp parallel for simd schedule(static) reduction(+ : p_local, v2, f2) if (parallel : n >= kParallelMinElements)
     for (int i = 0; i < n; ++i)
     {
-        if (fixed && fixed[i])
-            continue;
-        p_local += sp_fx[i] * v[i * 3 + 0] + sp_fy[i] * v[i * 3 + 1] + sp_fz[i] * v[i * 3 + 2];
+        const int bits = axes ? axes[i] : 0;
+        const auto [fx, fy, fz] = cpu::internal::SearchAxes::project(bits, sp_fx[i], sp_fy[i], sp_fz[i]);
+
+        p_local += fx * v[i * 3 + 0] + fy * v[i * 3 + 1] + fz * v[i * 3 + 2];
         v2 += v[i * 3 + 0] * v[i * 3 + 0] + v[i * 3 + 1] * v[i * 3 + 1] + v[i * 3 + 2] * v[i * 3 + 2];
-        f2 += sp_fx[i] * sp_fx[i] + sp_fy[i] * sp_fy[i] + sp_fz[i] * sp_fz[i];
+        f2 += fx * fx + fy * fy + fz * fz;
     }
     double sums[3] = {p_local, v2, f2};
     global_sum(ctx, sums, 3);
@@ -170,11 +169,11 @@ void FIRE::launch(const cpu::LaunchContext& ctx)
 #pragma omp parallel for simd if (parallel : n >= kParallelMinElements) schedule(static)
             for (int i = 0; i < n; ++i)
             {
-                if (fixed && fixed[i])
-                    continue;
-                v_[i * 3 + 0] = (1.0 - alpha_) * v_[i * 3 + 0] + scale * sp_fx[i];
-                v_[i * 3 + 1] = (1.0 - alpha_) * v_[i * 3 + 1] + scale * sp_fy[i];
-                v_[i * 3 + 2] = (1.0 - alpha_) * v_[i * 3 + 2] + scale * sp_fz[i];
+                const int bits = axes ? axes[i] : 0;
+                const auto [fx, fy, fz] = cpu::internal::SearchAxes::project(bits, sp_fx[i], sp_fy[i], sp_fz[i]);
+                v_[i * 3 + 0] = (1.0 - alpha_) * v_[i * 3 + 0] + scale * fx;
+                v_[i * 3 + 1] = (1.0 - alpha_) * v_[i * 3 + 1] + scale * fy;
+                v_[i * 3 + 2] = (1.0 - alpha_) * v_[i * 3 + 2] + scale * fz;
             }
         }
         if (n_pos_ > n_min_)
@@ -205,11 +204,11 @@ void FIRE::launch(const cpu::LaunchContext& ctx)
 #pragma omp parallel for simd if (parallel : n >= kParallelMinElements) schedule(static)
     for (int i = 0; i < n; ++i)
     {
-        if (fixed && fixed[i])
-            continue;
-        v_[i * 3 + 0] += dt_ * sp_fx[i];
-        v_[i * 3 + 1] += dt_ * sp_fy[i];
-        v_[i * 3 + 2] += dt_ * sp_fz[i];
+        const int bits = axes ? axes[i] : 0;
+        const auto [fx, fy, fz] = cpu::internal::SearchAxes::project(bits, sp_fx[i], sp_fy[i], sp_fz[i]);
+        v_[i * 3 + 0] += dt_ * fx;
+        v_[i * 3 + 1] += dt_ * fy;
+        v_[i * 3 + 2] += dt_ * fz;
 
         double dx = dt_ * v_[i * 3 + 0];
         double dy = dt_ * v_[i * 3 + 1];
@@ -222,9 +221,12 @@ void FIRE::launch(const cpu::LaunchContext& ctx)
             dy *= s;
             dz *= s;
         }
-        sp_x[i] += dx;
-        sp_y[i] += dy;
-        sp_z[i] += dz;
+        if (!(bits & 1))
+            sp_x[i] += dx;
+        if (!(bits & 2))
+            sp_y[i] += dy;
+        if (!(bits & 4))
+            sp_z[i] += dz;
     }
 
     has_prev_ = true;

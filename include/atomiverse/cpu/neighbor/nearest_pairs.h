@@ -3,8 +3,10 @@
 #pragma once
 
 #include <algorithm>
+#include <cstddef>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/component.h"
@@ -87,27 +89,35 @@ class NearestPairs
     /// @param i Owned row.
     /// @param visit Called as `visit(j, dx, dy, dz, r2)` with the owned row j and the displacement from j to i.
     ///        A distance that is not a number is passed on.
-    template <class Visit>
-    void for_each(int i, Visit&& visit) const
+    /// @param select Optional predicate on the owned partner row. It runs before
+    ///        distance and image tests, so it may see several candidates per atom.
+    template <class Visit, class Select = std::nullptr_t>
+    void for_each(int i, Visit&& visit, Select select = nullptr) const
     {
-        for_each_row_(i, [&](int, int j, double dx, double dy, double dz, double r2) { visit(j, dx, dy, dz, r2); });
+        for_each_row_(
+            i, [&](int, int j, double dx, double dy, double dz, double r2) { visit(j, dx, dy, dz, r2); }, select);
     }
 
   private:
-    template <class Visit>
-    void for_each_row_(int i, Visit&& visit) const
+    template <class Visit, class Select = std::nullptr_t>
+    void for_each_row_(int i, Visit&& visit, Select select = nullptr) const
     {
         const int* rows = list_->neighbors.data() + list_->firstneigh[i];
         for (int k = 0; k < list_->numneigh[i]; ++k)
         {
             const int row = rows[k];
+            const int j = row < n_local_ ? row : owner_[row];
+            if constexpr (!std::is_same_v<Select, std::nullptr_t>)
+            {
+                if (!select(j))
+                    continue;
+            }
             const double dx = x_[i] - x_[row];
             const double dy = y_[i] - y_[row];
             const double dz = z_[i] - z_[row];
             const double r2 = dx * dx + dy * dy + dz * dz;
             if (r2 > cutoff_sq_)
                 continue;
-            const int j = row < n_local_ ? row : owner_[row];
             // Nothing closer than half the shortest face height has a nearer image.
             if (several_images_ && !(r2 < same_image_sq_) && !nearest_(i, j, dx, dy, dz))
                 continue;

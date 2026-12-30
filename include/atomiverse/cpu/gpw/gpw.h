@@ -24,6 +24,7 @@
 /// stress covers Γ RKS/UKS, multi-k RKS/UKS, and Dudarev DFT+U on Γ and
 /// multi-k (`GpwDft::calc_stress` via fixed-\(P_k^\sigma\) + BZ-averaged \(E_U\)).
 #pragma once
+#include "atomiverse/cpu/scf/xdm.h"
 
 #include <array>
 #include <complex>
@@ -42,7 +43,8 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/gpw/g0w0.h"           // G0W0Result
+#include "atomiverse/cpu/gpw/g0w0.h" // G0W0Result
+#include "atomiverse/cpu/gpw/gapw_augmentation.h"
 #include "atomiverse/cpu/gpw/gaussian_basis.h" // GaussianBasis
 #include "atomiverse/cpu/gpw/gpw_parameters.h"
 #include "atomiverse/cpu/gpw/gth_potential.h"     // GthPotential, GthNonlocalChannel
@@ -80,7 +82,8 @@ struct PlusUOccupation
     linalg::RealMatrix beta;  ///< Beta occupations [electrons].
 };
 
-/// @brief GPW SCF result with an energy decomposition.
+/// @brief GPW SCF result or isolated frozen GAPW correction.
+/// For GAPW, energy_ha is the selected one-center sum alone. No SCF was run.
 struct GpwResult : ATV::electronic::EnergyResult
 {
     /// @brief Count doubly occupied Bloch orbitals from fixed RKS coefficients.
@@ -88,12 +91,21 @@ struct GpwResult : ATV::electronic::EnergyResult
     /// @throws std::logic_error if the orbital dimensions disagree.
     [[nodiscard]] std::vector<std::size_t> fixed_rks_columns() const;
 
-    double e_kinetic = 0.0;  ///< Tr(P T)  (RKS: closed P; UKS: Tr((Pα+Pβ)T)).
-    double e_loc_sr = 0.0;   ///< Tr(P V_loc^sr).
-    double e_nonlocal = 0.0; ///< Tr(P V_nl).
-    double e_es = 0.0;       ///< total electrostatic (Hartree + e-ion-lr + ion-ion).
-    double e_xc = 0.0;       ///< XC energy.
-    double e_disp = 0.0;     ///< DFT-D2/D3/D4/TS/MBD/XDM/vdW-DF/DF2/rVV10 dispersion [Hartree] (0 when off).
+    /// @brief Frozen PBE energies and primitive potentials in atom order, empty for Hartree and GPW.
+    std::vector<GapwXcCenter> xc_centers;
+    std::vector<GapwCenter> gapw_centers; ///< Frozen populations and Hartree terms, empty for PBE XC and GPW.
+    double e_kinetic = 0.0;               ///< Tr(P T)  (RKS: closed P; UKS: Tr((Pα+Pβ)T)).
+    double e_loc_sr = 0.0;                ///< Tr(P V_loc^sr).
+    double e_nonlocal = 0.0;              ///< Tr(P V_nl).
+    double e_es = 0.0;                    ///< total electrostatic (Hartree + e-ion-lr + ion-ion).
+    double e_xc = 0.0;                    ///< XC energy.
+    double e_disp = 0.0; ///< DFT-D2/D3/D4/TS/MBD/XDM/vdW-DF/DF2/rVV10/VV10 dispersion [Hartree] (0 when off).
+    /// @brief Fine mesh dimensions (x,y,z), absent unless original VV10 was requested.
+    std::optional<std::array<std::size_t, 3>> vv10_shape;
+    /// @brief Final total valence density [electrons/Bohr³], z fastest. Empty without VV10.
+    std::vector<double> vv10_density;
+    /// @brief Functional derivative [Hartree] on the same mesh, z fastest. Empty without VV10.
+    std::vector<double> vv10_potential;
     /// @brief Fermi level \(\mu\) [Hartree] when metallic smearing is on (0 if fixed occ).
     double e_fermi = 0.0;
     /// @brief Entropy contribution \(-\sigma S\) [Hartree] folded into free energy (0 if fixed).
@@ -103,6 +115,13 @@ struct GpwResult : ATV::electronic::EnergyResult
     /// @brief Hirshfeld volume ratios \(V/V_{\mathrm{free}}\) when
     ///        the dispersion uses them (empty for free-atom TS/MBD).
     std::vector<double> volume_ratios;
+    /// @brief Density-derived XDM atoms in Frame order (atomic units), otherwise empty.
+    std::vector<scf::XDM::Atom> xdm_atoms;
+    /// @brief Query density-derived XDM coefficients, including the diagonal.
+    /// @param i First Frame row.
+    /// @param j Second Frame row.
+    /// @return Coefficients and damped radius in atomic units.
+    [[nodiscard]] scf::XDM::Pair xdm_pair(std::size_t i, std::size_t j) const;
     double e_dftu = 0.0; ///< Dudarev DFT+U energy [Hartree] (0 without DFT+U).
     /// @brief Net blocks for active shells in atom then input order.
     std::vector<PlusUOccupation> plus_u_occupations;
@@ -243,6 +262,13 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// Un-hide `cpu::Driver::build()` (Plan compile) alongside `build(frame)`.
     using cpu::Driver<ATV::gpw::Phase>::build;
 
+    /// @brief Smooth GTH self-consistency or an isolated frozen one-center correction.
+    enum class DensityTreatment
+    {
+        GPW,
+        GAPW
+    };
+
     /// @brief GPW method with the default multigrid (280 Ry and four levels).
     /// @param kinds One basis and GTH potential per element.
     /// @param xc Exchange–correlation functional.
@@ -256,9 +282,23 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// @param xc Exchange–correlation functional.
     /// @param subgrid_cutoffs_ry Coarser grid cutoffs [Ry], descending from
     ///        @p cutoff_ry. Empty for a single grid.
+    /// @param treatment For GAPW supply the frozen basis with set_gapw_augmentation before build.
+    ///        The GTH basis, grid and functional do not enter the local correction.
     /// @throws std::invalid_argument as above, or when a cutoff is not finite
     ///         and > 0 or the subgrid cutoffs do not descend.
-    GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc, std::vector<double> subgrid_cutoffs_ry = {});
+    GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc, std::vector<double> subgrid_cutoffs_ry = {},
+           DensityTreatment treatment = DensityTreatment::GPW);
+
+    /// @brief Density calculation selected at construction.
+    /// @return GPW for a smooth SCF or GAPW for frozen projections.
+    [[nodiscard]] DensityTreatment density_treatment() const { return treatment_; }
+
+    /// @brief Set the one-center basis and correction for frozen GAPW and invalidate the last build.
+    /// @param kinds Species and primitive shells in atomic units.
+    /// @param radial_points Gauss-Chebyshev node count.
+    /// @param term Hartree by default, or restricted PBE XC with primitive potentials.
+    void set_gapw_augmentation(std::vector<GapwKind> kinds, int radial_points = 160, GapwTerm term = GapwTerm::hartree);
+
     ~GpwDft() override;
     GpwDft(const GpwDft&) = delete;
     GpwDft& operator=(const GpwDft&) = delete;
@@ -268,7 +308,8 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
 
     /// @brief One-time fail-fast validation against a reference Frame.
     ///
-    /// Reads the cell from `reference.box` (orthorhombic; Å → Bohr), maps
+    /// Frozen GAPW requires a tagged projection and a one-center basis instead of occupations.
+    /// Smooth GPW reads the cell from `reference.box` (orthorhombic; Å → Bohr), maps
     /// every Z onto `kinds()`, and derives `n_occ()` from the valence count of
     /// a closed-shell method.
     /// @param reference Frame the method will be run on (positions [Å], Z in
@@ -278,7 +319,9 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     ///         valence count, or a parameter combination is unsupported.
     void build(const Frame& reference);
 
-    /// @brief Run the GPW SCF (RKS or UKS) at the Frame's geometry.
+    /// @brief Run the GPW SCF or evaluate the selected frozen GAPW correction.
+    /// GAPW reads the gapw block and writes the isolated correction in Frame units.
+    /// Use the const overload to preserve a total. No SCF reference is produced.
     /// Multi-k execution under initialized MPI is collective on MPI_COMM_WORLD:
     /// all world ranks must call with matching method/geometry and call ordering.
     /// Independent per-rank replicas and split-communicator execution are not
@@ -341,8 +384,8 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// @return true.
     bool provides_energy() const override { return true; }
     /// @brief Force source for an outer loop's validation.
-    /// @return true.
-    bool provides_force() const override { return true; }
+    /// @return Whether this method solves for orbitals.
+    bool provides_force() const override { return treatment_ == DensityTreatment::GPW; }
     BigInt default_budget() const override { return max_iter(); }
 
     /// @brief Nested mount (Born–Oppenheimer): remember the parent Runtime
@@ -394,11 +437,11 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// Runs at the geometry the last `calc_energy()` converged on.
     /// @param max_virt Virtual orbitals to keep, per spin for UMP2; not given, all.
     /// @param ri Assemble \((ia|jb)\) with RI-GPW. Isolated cells always use Poisson.
-    /// @param os_scale Factor of the opposite-spin part in `e_corr`.
-    /// @param ss_scale Factor of the same-spin part in `e_corr`.
-    /// @return The owned MP2 result (valid until the next `mp2()`).
+    /// @param os_scale Finite factor of the opposite-spin part in `e_corr`.
+    /// @param ss_scale Finite factor of the same-spin part in `e_corr`.
+    /// @return The owned MP2 result in Hartree per cell (valid until the next `mp2()`).
     /// @throws std::logic_error before `build()` or a converged `calc_energy()`.
-    /// @throws std::invalid_argument with OT (no canonical virtuals),
+    /// @throws std::invalid_argument for nonfinite factors, nonpositive caps, smearing or OT,
     ///         when multi-k `C_k` / `C_k_beta` is missing, when multi-k
     ///         and `!ri` or without all points of a uniform mesh, when no virtuals remain, or for a vanishing
     ///         min HOMO–LUMO gap (< 1e-6 Ha).
@@ -459,12 +502,12 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// multi-k requires `ri`). Correlation self-energy is the
     /// spectral sum over finite-\(q\) RPA poles. Exact-exchange diagonals
     /// sum the occupied orbitals of all k points with the Coulomb interaction
-    /// cut off at the boundary of the crystal of the mesh. Local
+    /// cut off at the boundary of the crystal of the mesh by default. Local
     /// \(v_{\mathrm{xc}}\) matches the SCF.
     ///
     /// **UKS (Γ and multi-k):** spin-conserving dRPA over α→α ⊕ β→β
     /// (Coulomb kernel, spins explicit), same-spin spectral
-    /// \(\Sigma_c^\sigma\), per-spin MT \(\Sigma_x\), spin-resolved
+    /// \(\Sigma_c^\sigma\), per-spin \(\Sigma_x\), spin-resolved
     /// \(v_{\mathrm{xc}}^\sigma\). Multi-k uses finite-\(q\) inter-\(k\)
     /// \(W\) on `C_k` / `C_k_beta` (requires `ri`). Primary
     /// report is the **α-channel** spectrum / min-direct gap (that of
@@ -474,6 +517,8 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// Runs at the geometry the last `calc_energy()` converged on.
     /// @param max_virt Virtual orbitals of the screening per spin; not given, all.
     /// @param ri Assemble \((ia|jb)\) with RI-GPW. Isolated cells always use Poisson.
+    /// @param exchange Crystal truncation or periodic exchange without the zero mode.
+    /// @throws std::invalid_argument for smeared occupations or periodic exchange in an isolated cell.
     /// @return The owned G0W0 result (valid until the next `g0w0()`).
     /// @throws std::logic_error before `build()` or a converged `calc_energy()`,
     ///         or when UKS β orbitals are missing.
@@ -482,16 +527,24 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     ///         points of a uniform mesh along the axes of the cell, when no
     ///         virtuals remain, or for a vanishing HOMO–LUMO gap (< 1e-6 Ha).
     /// @throws std::runtime_error when the dRPA reduction is ill-conditioned.
-    const G0W0Result& g0w0(std::optional<int> max_virt = {}, bool ri = true);
+    const G0W0Result& g0w0(std::optional<int> max_virt = {}, bool ri = true,
+                           G0W0Exchange exchange = G0W0Exchange::crystal);
 
   private:
     friend struct internal::GpwDftAccess;
+    friend class GapwRks;
 
     /// @brief Unbuilt method with the parameters of another.
     GpwDft(const GpwParameters& parameters, const std::array<double, 3>& cell);
 
     /// @brief Whether the last result converged with the current parameters.
-    [[nodiscard]] bool has_reference_() const { return result_.converged && solved_revision_ == revision(); }
+    [[nodiscard]] bool has_reference_() const
+    {
+        return treatment_ == DensityTreatment::GPW && result_.converged && solved_revision_ == revision();
+    }
+
+    /// @brief Reject a fractional reference for methods that partition occupied and virtual orbitals.
+    void require_fixed_occupations_(const std::string& caller) const;
 
     /// @brief Refuse a correlation method without a converged reference.
     /// @param caller Name for the message.
@@ -560,8 +613,9 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// @brief Run mixing iterations.
     /// @param factory Builds path Ops that write energy and residual.
     /// @param res Receives the iteration count, energy and convergence.
+    /// @param respect_nostop Honour the optional GPW debug override.
     /// @return Whether the criteria converged.
-    bool drive_path_diis_(const PathOpFactory& factory, GpwResult& res);
+    bool drive_path_diis_(const PathOpFactory& factory, ATV::electronic::EnergyResult& res, bool respect_nostop = true);
 
     /// @brief One OT measurement and orbital-update operation per Driver step.
     /// Measurement returns the physical residual and its limit this step.
@@ -571,7 +625,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     bool drive_path_ot_(OtMeasure measure, OtUpdate update, GpwResult& res);
 
     /// @brief Run the wired stages and drop them, also after an error.
-    bool run_stages_(GpwResult& res);
+    bool run_stages_(ATV::electronic::EnergyResult& res);
 
     /// @brief Drop wired stages / Plan / criteria so the next ensure rebinds.
     void reset_built_driver_();
@@ -582,14 +636,19 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
 
     /// @brief Run the stages on the parent Runtime, or on an own one.
     /// @return Whether the criteria converged.
-    bool drive_stage_loop_(GpwResult& res);
+    bool drive_stage_loop_(ATV::electronic::EnergyResult& res);
 
     /// @brief Step and ask the criteria, up to the limit.
-    void iterate_(cpu::Runtime& runtime, const std::function<void(int)>& step, GpwResult& res);
+    void iterate_(cpu::Runtime& runtime, const std::function<void(int)>& step, ATV::electronic::EnergyResult& res);
 
     /// @brief Stages fixed by ensure; nothing user-suppliable.
     void validate_components() const override {}
 
+    template <class Input>
+    GpwResult& calc_gapw_(Input& frame);
+
+    DensityTreatment treatment_ = DensityTreatment::GPW;
+    std::optional<GapwAugmentation> gapw_;
     std::array<double, 3> cell_{}; ///< Orthorhombic cell [Bohr] (from Frame box).
     std::unique_ptr<const internal::GpwGeometry> geometry_;
     internal::GpwWorkspace workspace_;

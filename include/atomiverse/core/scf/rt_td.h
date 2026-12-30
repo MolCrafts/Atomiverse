@@ -4,6 +4,7 @@
 #include <cmath>
 #include <complex>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -12,12 +13,13 @@ namespace ATV::scf
 /// @brief Fixed-nuclei electronic observables in atomic units.
 struct RTSample
 {
-    double time{};                             ///< Time since impulse [atomic time units].
-    std::array<double, 3> dipole{};            ///< Nuclear plus electronic dipole [e Bohr].
-    double electrons{};                        ///< Tr(PS) [electrons].
-    double hermiticity{};                      ///< Max entry of P − P†.
-    double idempotency{};                      ///< Max entry of D² − 2D in the orthonormal MO basis.
-    std::vector<std::complex<double>> density; ///< Column-major AO P, empty between snapshots.
+    double time{};                                       ///< Time since impulse [atomic time units].
+    std::array<double, 3> dipole{};                      ///< Nuclear plus electronic dipole [e Bohr].
+    double electrons{};                                  ///< Tr(PS) [electrons].
+    double hermiticity{};                                ///< Max entry of P − P†, worst spin for UHF.
+    double idempotency{};                                ///< Max MO defect D² − 2D (RHF) or worst Dσ² − Dσ (UHF).
+    std::vector<std::complex<double>> density;           ///< Column-major total AO P, empty between snapshots.
+    std::optional<std::array<double, 2>> spin_electrons; ///< Measured α, β counts for UHF only.
 };
 
 /// @brief Samples ordered as 0−, 0+, then each completed step. The first

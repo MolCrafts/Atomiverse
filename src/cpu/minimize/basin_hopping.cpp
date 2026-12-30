@@ -88,6 +88,8 @@ void BasinHopping::validate_components() const
 
 BigInt BasinHopping::run(Frame& frame, BigInt hops)
 {
+    if (frame.blocks.contains("fixed_axes"))
+        throw std::invalid_argument("BasinHopping cannot preserve fixed_axes. Use fixed-cell Cartesian minimization.");
     if (hops < 0)
         throw std::invalid_argument("BasinHopping requires nonnegative hops");
 #ifdef ATV_HAS_MPI

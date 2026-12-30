@@ -25,6 +25,7 @@
 #include "atomiverse/cpu/scf/g0w0.h"
 #include "atomiverse/cpu/scf/gf2.h"
 #include "atomiverse/cpu/scf/ghf.h"
+#include "atomiverse/cpu/scf/gks.h"
 #include "atomiverse/cpu/scf/krhf.h"
 #include "atomiverse/cpu/scf/kuhf.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"

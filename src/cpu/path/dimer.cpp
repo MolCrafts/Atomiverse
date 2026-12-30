@@ -4,12 +4,13 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <numeric>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
-#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
+#include "atomiverse/cpu/frame/internal/search_axes.h"
 #include "atomiverse/cpu/path/internal/dimer.h"
 
 namespace ATV::cpu::path
@@ -106,27 +107,25 @@ void Dimer::set_convergence(double f_tol, double rot_tol)
     rot_tol_ = rot_tol;
 }
 
-void Dimer::end_force_difference_(const Frame& mid, Frame& end, std::span<const double> mode,
-                                  std::span<double> difference)
+void Dimer::end_force_difference_(const Frame& mid, Frame& end, std::span<const std::size_t> axes,
+                                  std::span<const double> mode, std::span<double> difference)
 {
     const auto r = positions(mid);
     for (int sign : {1, -1})
     {
         auto x = positions(end);
-        for (int axis = 0; axis < 3; ++axis)
+        for (std::size_t j = 0; j < axes.size(); ++j)
         {
-            for (int i = 0; i < mid.nlocal(); ++i)
-                x[axis][i] = r[axis][i] + sign * delta_ * mode[3 * i + axis];
+            const auto a = axes[j];
+            x[a % 3][a / 3] = r[a % 3][a / 3] + sign * delta_ * mode[j];
         }
         evaluate(end);
-        auto force = forces(end);
-        for (int axis = 0; axis < 3; ++axis)
+        const auto force = forces(end);
+        for (std::size_t j = 0; j < axes.size(); ++j)
         {
-            for (int i = 0; i < mid.nlocal(); ++i)
-            {
-                auto& d = difference[3 * i + axis];
-                d = sign == 1 ? force[axis][i] : d - force[axis][i];
-            }
+            const auto a = axes[j];
+            const double f = force[a % 3][a / 3];
+            difference[j] = sign == 1 ? f : difference[j] - f;
         }
     }
 }
@@ -138,24 +137,21 @@ BigInt Dimer::run(Frame& frame, BigInt max_iter)
     const int n = frame.nlocal();
     if (max_iter < 1 || n < 1)
         throw std::invalid_argument("Dimer: need atoms and a positive iteration budget");
-    if (cpu::minimizer::internal::mobile_count(frame, false))
-    {
-        throw std::invalid_argument("Dimer: atoms.fixed is not supported. Search with "
-                                    "EigenvectorFollowing");
-    }
+    const auto axes = cpu::internal::free_axes(frame);
+    if (axes.empty())
+        throw std::invalid_argument("Dimer: release at least one coordinate in atoms.fixed or fixed_axes");
 
-    std::vector<double> mode(3ULL * n);
+    // Q selects free Cartesian columns. Probing R ± δQu and gathering QᵀΔF
+    // gives -2δ QᵀHQ u to leading order, without forming either matrix.
+    std::vector<double> mode(axes.size());
     std::vector<double> perpendicular(mode.size());
     std::vector<double> trial(mode.size());
     std::vector<double> work(mode.size());
     ATV::path::internal::initial_mode(mode, seed_, false);
     const auto modified_force = [&] {
         const auto force = forces(frame);
-        for (int axis = 0; axis < 3; ++axis)
-        {
-            for (int i = 0; i < n; ++i)
-                work[3 * i + axis] = force[axis][i];
-        }
+        for (std::size_t j = 0; j < axes.size(); ++j)
+            work[j] = force[axes[j] % 3][axes[j] / 3];
         return internal::reflect_force(work, mode);
     };
     Session session(*this, frame);
@@ -167,36 +163,34 @@ BigInt Dimer::run(Frame& frame, BigInt max_iter)
         done = it + 1;
         // Henkelman & Jónsson, JCP 111, 7010 (1999). Always measure
         // the accepted mode, including after the last allowed rotation.
-        end_force_difference_(frame, end, mode, perpendicular);
+        end_force_difference_(frame, end, axes, mode, perpendicular);
         internal::DimerRotation rotation(mode, perpendicular, delta_);
         for (int rot = 0; rot < max_rotations_ && rotation.residual >= rot_tol_; ++rot)
         {
-            const double angle = rotation.trial_angle();
-            if (angle == 0)
-                break;
+            // A tiny trial angle makes the fit singular even when the residual
+            // exceeds tolerance. Probe the same plane at 1 - cos(2θ) = 1.
+            const double trial_angle = rotation.trial_angle();
+            const double angle = trial_angle == 0 ? std::numbers::pi / 4 : trial_angle;
             internal::rotate_mode(trial, mode, perpendicular, angle, rotation.residual);
-            end_force_difference_(frame, end, trial, work);
+            end_force_difference_(frame, end, axes, trial, work);
             const double c1 = -dot(work, trial) / (2 * delta_);
             internal::rotate_mode(mode, mode, perpendicular, rotation.minimum_angle(angle, c1), rotation.residual);
-            end_force_difference_(frame, end, mode, perpendicular);
+            end_force_difference_(frame, end, axes, mode, perpendicular);
             rotation = internal::DimerRotation(mode, perpendicular, delta_);
         }
 
         // Observed before the translation, at the midpoint of this mode.
         const double force = modified_force();
         *sample_ = {rotation, force, f_tol_, rot_tol_};
-        measure(frame, it == 0);
+        measure(frame, it == 0, axes);
         if (judge(it, frame) != Verdict::Continue)
             break;
         if (force == 0)
             continue;
         const double step = ATV::path::internal::translation(dR_, force);
         auto r = positions(frame);
-        for (int axis = 0; axis < 3; ++axis)
-        {
-            for (int i = 0; i < n; ++i)
-                r[axis][i] += step / force * work[3 * i + axis];
-        }
+        for (std::size_t j = 0; j < axes.size(); ++j)
+            r[axes[j] % 3][axes[j] / 3] += step / force * work[j];
         evaluate(frame);
         sample_->force = modified_force();
     }

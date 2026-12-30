@@ -81,7 +81,7 @@ std::vector<double> restrict_transpose(const UniformGrid& fine, const UniformGri
 /// @param periodic When false, defers to `prolong_trilinear`.
 /// @return Fine-grid field, length fine.npts().
 std::vector<double> prolong_fft(const UniformGrid& coarse, const UniformGrid& fine, const std::vector<double>& f_coarse,
-                                bool periodic);
+                                bool periodic, std::vector<double> g = {});
 
 /// @brief Restrict a fine-grid field onto the coarse grid as the EXACT ADJOINT
 ///        of `prolong_fft` w.r.t. the grid integration inner products:
@@ -103,7 +103,7 @@ std::vector<double> prolong_fft(const UniformGrid& coarse, const UniformGrid& fi
 /// @param periodic When false, defers to `restrict_transpose`.
 /// @return Coarse-grid field, length coarse.npts().
 std::vector<double> restrict_fft(const UniformGrid& fine, const UniformGrid& coarse, const std::vector<double>& f_fine,
-                                 bool periodic);
+                                 bool periodic, std::vector<double> g = {});
 
 /// @brief One primitive-pair PRODUCT Gaussian, assigned to a grid level.
 ///
@@ -229,7 +229,7 @@ ProductSet build_products(const MultiGrid& mg, const std::vector<GridBasisFuncti
 std::vector<double> collocate_products(const UniformGrid& grid, const std::vector<GridProduct>& prods,
                                        const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
                                        const std::vector<PrimContrib>& contribs, int nb, const std::vector<double>& P,
-                                       double eps);
+                                       double eps, std::vector<double> rho = {});
 
 /// @brief Integrate a level potential against every product on that level and
 ///        scatter into the KS matrix — the EXACT transpose of
@@ -240,7 +240,7 @@ std::vector<double> collocate_products(const UniformGrid& grid, const std::vecto
 std::vector<double> integrate_products(const UniformGrid& grid, const std::vector<GridProduct>& prods,
                                        const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
                                        const std::vector<PrimContrib>& contribs, int nb,
-                                       const std::vector<double>& V_level, double eps);
+                                       const std::vector<double>& V_level, double eps, std::vector<double> V = {});
 
 namespace internal
 {
@@ -304,7 +304,7 @@ std::vector<std::vector<double>> integrate_products_cells(
 /// @param eps Collocation screening tolerance.
 /// @return Total density on the finest level, length `mg.levels[0].npts()`.
 std::vector<double> multigrid_collocate_rho(const MultiGrid& mg, const ProductSet& products, int nb,
-                                            const std::vector<double>& P, double eps);
+                                            const std::vector<double>& P, double eps, std::vector<double> rho = {});
 
 /// @brief Fine-grid density from a Bloch D(t) stack (multi-k MAIN path).
 /// @param D One row-major nb×nb real matrix per `products.cells` entry.
@@ -318,7 +318,8 @@ std::vector<double> multigrid_collocate_rho_cells(const MultiGrid& mg, const Pro
 /// @param veff Fine-grid effective potential, length `mg.levels[0].npts()`.
 /// @return Row-major nb×nb real KS grid contribution.
 std::vector<double> multigrid_integrate_veff(const MultiGrid& mg, const ProductSet& products, int nb,
-                                             const std::vector<double>& veff, double eps);
+                                             const std::vector<double>& veff, double eps,
+                                             std::vector<double> V_ks = {});
 
 /// @brief Integrate fine V_eff into the per-image-cell real KS stack (multi-k
 ///        MAIN path) — exact adjoint of `multigrid_collocate_rho_cells`.

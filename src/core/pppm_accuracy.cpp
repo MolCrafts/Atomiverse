@@ -4,6 +4,7 @@
 /// Scope and deviations: core/pppm_accuracy.h.
 #include "atomiverse/core/pppm_accuracy.h"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -17,8 +18,7 @@ namespace
 {
 
 constexpr int kLarge = 10000;      // iterations of the α adjustment
-constexpr double kSmall = 0.00001; // |f| convergence [eV/Å]
-constexpr int kOffset = 16384;     // grid size bound
+constexpr double kSmall = 0.00001; // |f| convergence [force]
 
 // Coefficients of the ik error estimate [order][m], JCP 109, 7698 (1998).
 double acons(int order, int m)
@@ -39,25 +39,12 @@ double acons(int order, int m)
     return a[order][m];
 }
 
-// Whether n has no prime factor other than 2, 3 and 5.
-bool factorable(int n)
+// Check before converting a spacing or a tilted count to an integer.
+int grid_count(double intervals)
 {
-    while (n > 1)
-    {
-        int i = 0;
-        for (const int f : {2, 3, 5})
-        {
-            if (n % f == 0)
-            {
-                n /= f;
-                break;
-            }
-            ++i;
-        }
-        if (i == 3)
-            return false;
-    }
-    return true;
+    if (!(intervals >= 0.0 && intervals < kPppmOffset - 1))
+        throw std::invalid_argument("pppm_from_accuracy: PPPM grid is too large");
+    return static_cast<int>(intervals) + 1;
 }
 
 // The restricted-triclinic box of a cell (core/pppm_ik.h pppm_reduced_box) with
@@ -116,9 +103,9 @@ struct Solver
     ReducedBox box;
     int order = 6;
     long long natoms = 0;
-    double q2 = 0.0;       // qsqsum · qqrd2e [eV·Å]
+    double q2 = 0.0;       // qsqsum · qqrd2e [energy·length]
     double cutoff = 0.0;   // [Å]
-    double accuracy = 0.0; // absolute [eV/Å]
+    double accuracy = 0.0; // absolute [force]
     double g_ewald = 0.0;  // [1/Å]
     int n[3] = {0, 0, 0};
     double h[3] = {0, 0, 0};
@@ -190,9 +177,11 @@ struct Solver
         for (int i = 0; i < kLarge; ++i)
         {
             const double dfx = derivf();
-            if (dfx == 0.0 || dfx != dfx)
+            if (dfx == 0.0 || !std::isfinite(dfx))
                 break;
             double dx = newton_raphson_f() / dfx;
+            if (!std::isfinite(dx))
+                break;
             while (g_ewald - dx <= 0.0)
                 dx *= 0.5;
             g_ewald -= dx;
@@ -212,21 +201,19 @@ struct Solver
         if (!gridflag)
         {
             h[0] = h[1] = h[2] = 1.0 / g_ewald;
-            n[0] = static_cast<int>(xprd / h[0]) + 1;
-            n[1] = static_cast<int>(yprd / h[1]) + 1;
-            n[2] = static_cast<int>(zprd / h[2]) + 1;
             // The error is evaluated before the mesh grows (the loop exits one
             // point past the first passing h).
             const double prd[3] = {xprd, yprd, zprd};
             for (int d = 0; d < 3; ++d)
             {
+                n[d] = grid_count(prd[d] / h[d]);
                 double err = estimate(h[d], prd[d]);
                 while (err > accuracy)
                 {
                     err = estimate(h[d], prd[d]);
                     ++n[d];
                     h[d] = prd[d] / n[d];
-                    if (n[d] >= kOffset)
+                    if (n[d] >= kPppmOffset)
                         throw std::invalid_argument("pppm_from_accuracy: PPPM grid is too large");
                 }
             }
@@ -235,16 +222,15 @@ struct Solver
                 double tmp[3] = {n[0] / xprd, n[1] / yprd, n[2] / zprd};
                 box.lamda2xT(tmp, tmp);
                 for (int d = 0; d < 3; ++d)
-                    n[d] = static_cast<int>(tmp[d]) + 1;
+                    n[d] = grid_count(tmp[d]);
             }
         }
         for (int& d : n)
         {
-            while (!factorable(d))
-                ++d;
-            // Atomiverse stencil bound (core/pppm_accuracy.h).
-            if (d < order + 1)
-                d = pppm_fft_size(order + 1);
+            if (d < kPppmOffset)
+                d = pppm_fft_size(std::max(d, order + 1));
+            if (d >= kPppmOffset)
+                throw std::invalid_argument("pppm_from_accuracy: PPPM grid is too large");
         }
         if (!box.triclinic)
         {
@@ -258,11 +244,6 @@ struct Solver
             box.x2lamdaT(tmp, tmp);
             for (int d = 0; d < 3; ++d)
                 h[d] = 1.0 / tmp[d];
-        }
-        for (int d : n)
-        {
-            if (d >= kOffset)
-                throw std::invalid_argument("pppm_from_accuracy: PPPM grid is too large");
         }
     }
 };
@@ -284,7 +265,10 @@ double pppm_estimate_ik_error(double h, double prd, long long natoms, double q2,
 
 PppmAccuracyResult pppm_from_accuracy(const PppmAccuracyRequest& req)
 {
-    if (!(req.accuracy > 0.0) || !(req.accuracy <= 1.0))
+    const bool relative = req.kind == PppmAccuracyKind::relative;
+    if (!(req.accuracy > 0.0) || !std::isfinite(req.accuracy))
+        throw std::invalid_argument("pppm_from_accuracy: accuracy must be finite and > 0");
+    if (relative && req.accuracy > 1.0)
         throw std::invalid_argument("pppm_from_accuracy: accuracy must be in (0, 1] (relative)");
     if (!(req.cutoff > 0.0) || !std::isfinite(req.cutoff))
         throw std::invalid_argument("pppm_from_accuracy: cutoff must be finite and > 0");
@@ -298,6 +282,8 @@ PppmAccuracyResult pppm_from_accuracy(const PppmAccuracyRequest& req)
     const bool gridflag = req.mesh[0] > 0 && req.mesh[1] > 0 && req.mesh[2] > 0;
     if ((any_mesh && !gridflag) || req.mesh[0] < 0 || req.mesh[1] < 0 || req.mesh[2] < 0)
         throw std::invalid_argument("pppm_from_accuracy: mesh must be all zero (derive) or all > 0");
+    if (!std::isfinite(req.alpha))
+        throw std::invalid_argument("pppm_from_accuracy: alpha must be finite");
     const bool gewaldflag = req.alpha > 0.0;
 
     Solver s;
@@ -314,7 +300,7 @@ PppmAccuracyResult pppm_from_accuracy(const PppmAccuracyRequest& req)
                                     "must be > 0");
     }
     s.q2 = req.qsqsum * us.coulomb_constant();
-    s.accuracy = req.accuracy * two_charge_force;
+    s.accuracy = relative ? req.accuracy * two_charge_force : req.accuracy;
 
     // Initial α estimate.
     if (!gewaldflag)
@@ -330,6 +316,8 @@ PppmAccuracyResult pppm_from_accuracy(const PppmAccuracyRequest& req)
         {
             g = std::sqrt(-std::log(g)) / s.cutoff;
         }
+        if (!(g > 0.0) || !std::isfinite(g))
+            throw std::invalid_argument("pppm_from_accuracy: target gives no finite positive alpha");
         s.g_ewald = g;
     }
     else

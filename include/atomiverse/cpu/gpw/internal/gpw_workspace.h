@@ -46,6 +46,9 @@ struct GpwWorkspace
     std::vector<double> veff_a; ///< Collinear alpha potential [Ha].
     std::vector<double> veff_b; ///< Collinear beta potential [Ha].
     std::vector<double> v_es;   ///< Electrostatic potential [Ha].
+    /// Per-spin Dudarev potential [Ha]. Net blocks include their on-site
+    /// overlap, gross blocks still need the overlap at the evaluation point.
+    std::vector<linalg::RealMatrix> plus_u;
     /// Final Bloch density (total for RKS, alpha for UKS).
     std::vector<linalg::CplxMatrix> accepted_P_k;
     std::vector<linalg::CplxMatrix> accepted_P_k_beta;

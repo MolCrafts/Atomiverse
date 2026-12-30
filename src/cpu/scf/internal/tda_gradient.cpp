@@ -97,7 +97,7 @@ std::vector<double> tda_analytic_forces(const IntegralView& pack, const ExactJK&
     const RealMatrix z = xt::reshape_view(solution, {nv, no});
     const RealMatrix za = dot(cv, dot(z, xt::transpose(co)));
     const RealMatrix zs = 0.5 * (za + xt::transpose(za));
-    const CisDerivative cis{diff + zs, t};
+    const ResponseDerivative cis{diff + zs, t};
 
     // Add the relaxed response to the occupied overlap multiplier.
     RealMatrix jz;

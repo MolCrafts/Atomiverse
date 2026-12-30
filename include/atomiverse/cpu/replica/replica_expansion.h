@@ -1,14 +1,12 @@
 /// @file cpu/replica/replica_expansion.h
 /// @brief ReplicaExpansion — the strategy that turns ONE Frame into N replicas.
 ///
-/// The Driver facade takes a single Frame (`run(frame, ...)`), and that is not an
-/// accident to be worked around: Frame is the engine's sole input/output currency. A
-/// category that advances N coupled replicas must therefore *generate* its replicas
-/// rather than ask the user for them — which is also how the methods actually work:
+/// The driver takes one Frame. The expansion owns the recipe for generating
+/// replicas, including any prescribed Cartesian geometries.
 ///
 /// | Method   | Expansion                     | Per-replica parameter |
 /// |----------|-------------------------------|-----------------------|
-/// | NEB      | interpolate between endpoints | path coordinate       |
+/// | NEB      | linear or prescribed geometry | path coordinate       |
 /// | PIMD     | identity × P beads            | bead index            |
 /// | REMD     | identity × N                  | temperature           |
 /// | Umbrella | identity × N                  | bias centre           |
@@ -88,7 +86,8 @@ class LinearInterpolation : public ReplicaExpansion
 {
   public:
     /// @param final_state Geometry of the product state. Must match the initial Frame's
-    ///        atom count — a band between systems with different atoms is not a band.
+    ///        rows and optional atoms.fixed flags. Supply at least one mobile atom.
+    ///        Locked positions must be finite and bit-identical across endpoints.
     /// @param n_images Total images INCLUDING both endpoints. Must be >= 3: with 2 there
     ///        is nothing between the endpoints to relax, which is not a path calculation.
     LinearInterpolation(cpu::Frame final_state, int n_images);

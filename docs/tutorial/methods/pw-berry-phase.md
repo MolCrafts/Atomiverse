@@ -12,9 +12,9 @@ The displacement adds 0.04 e to the third ionic component. The electronic
 component should change by about −0.04 e.
 
 ```python
+import atomiverse as atv
 import molpy
 import numpy as np
-from atomiverse.pw import BerryPolarization, MonkhorstPack, PW, UpfPseudopotential
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -27,12 +27,14 @@ atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint32))
 atoms.insert("mass", np.full(2, 28.0855))
 frame["atoms"] = atoms
 
-si = UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
-method = PW(potentials=[si], ecut_ry=15.0, xc="LSDA")
-method.set_k_points(MonkhorstPack((2, 2, 2), gamma_centered=True))
+si = atv.pw.UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
+method = atv.pw.PW(potentials=[si], ecut_ry=15.0, xc="LSDA")
+method.set_k_points(atv.pw.MonkhorstPack((2, 2, 2), gamma_centered=True, time_reversal=False))
 method.set_grid([24, 24, 24])
 method.set_mixing(0.3)
-berry = BerryPolarization()
+method.set_convergence(1e-6)
+method.set_max_iter(100)
+berry = atv.pw.BerryPolarization()
 berry.set_strings(k_perp=2, k_string=4)
 berry.set_directions([False, False, True])
 result = berry.compute(method, frame)
@@ -95,6 +97,16 @@ each string has \(J\) points with fractional component
 adjacent string points; the closing link \(k_{J-1}\to k_0+\mathbf b_i\) uses
 the periodic-gauge coefficient shift
 \(c_{n,k_0+\mathbf b}(\mathbf G)=c_{n,k_0}(\mathbf G+\mathbf b)\).
+
+**Storage along a string.** The solver supplies the current block, including
+one empty band for the gap check. Each link consumes its two occupied blocks
+as soon as the second becomes available. Only the first block for closure
+and the previous block for the next link need copies. With \(n\) occupied
+bands and at most \(G_{\max}\) plane waves per point, these copies take at
+most \(2 n G_{\max}\) complex numbers per active channel, independent of
+string length. Two-point strings need only the first copy. The mesh and
+one determinant per link still scale with the number of points. Phase
+reduction follows the gap check for the whole channel.
 
 **Collinear electronic polarization.** Per direction \(i\) and spin
 \(\sigma\in\{\uparrow,\downarrow\}\), the string-averaged Berry phase is

@@ -259,6 +259,26 @@ TEST(BeckeGrid, ResponseTileTailsAndThreadsAreDeterministic)
     }
 }
 
+TEST(BeckeGrid, AccumulateCurvatureMovingMidpoint)
+{
+    // At the midpoint mu = R0/R - 1. The triple step has slope 27/8
+    // and zero curvature at mu=0. The point moves with the first atom.
+    constexpr double r = 2.5;
+    const native::Atom atoms[] = {{1, {0, 0, 0}}, {1, {r, 0, 0}}};
+    const internal::BeckeGrid grid(atoms, 2, GridLevel::Fine);
+    const GridPoint points[] = {{r / 2, 0, 0, 0.5, 0, 1}};
+    double dw[6]{};
+    double h[36]{};
+    const double energy = 1;
+    grid.response(points, 1, dw);
+    grid.accumulate_curvature(points, &energy, dw, h);
+    const double expected = -27 / (8 * r * r);
+    EXPECT_NEAR(h[21], expected, 1e-14);
+    EXPECT_NEAR(h[0], expected, 1e-14);
+    EXPECT_NEAR(h[3], -expected, 1e-14);
+    EXPECT_NEAR(h[18], -expected, 1e-14);
+}
+
 TEST(BeckeGrid, RawPointsMatchLegacyLevelsAndSingleAtom)
 {
     const native::Atom atoms[] = {{8, {0, 0, 0}}, {1, {0, 1.43, 1.1}}, {1, {0, -1.43, 1.1}}};

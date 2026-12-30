@@ -5,6 +5,7 @@
 #include <cmath>
 #include <vector>
 
+#include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -196,4 +197,72 @@ TEST(StringMethod, RunRebuildsNeighborListAndKeepsContinuousCoordinates)
         EXPECT_NEAR(sm.energy(i), 4 * s6 * (s6 - 1), 1e-12);
         EXPECT_NEAR(image.span(kAtom_fx)[1], 24 * s6 * (2 * s6 - 1) / r, 1e-12);
     }
+}
+
+TEST(StringMethod, RunRedistributesOnlyMobileRowsAndPreservesReactions)
+{
+    cpu::Frame a(2);
+    a.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    a.span(minimizer::kAtomFixed)[0] = 1;
+    a.span(kAtom_x)[0] = .1;
+    a.span(kAtom_y)[0] = -0.;
+    const StorageReal anchor = a.span(kAtom_x)[0];
+    int calls = 0;
+    cpu::path::StringMethod sm(4, 1., 1, 11.);
+    sm.set_evaluator(FrameFunction{[&](cpu::Frame& f) {
+        ++calls;
+        EXPECT_EQ(f.span(kAtom_x)[0], anchor);
+        EXPECT_TRUE(std::signbit(f.span(kAtom_y)[0]));
+        f.meta.get(kEnergy) = -10 * f.span(kAtom_y)[1] - 1e12 * f.span(kAtom_y)[0];
+        f.span(kAtom_fy)[0] = 1e12;
+        f.span(kAtom_fy)[1] = 10;
+    }});
+    auto b = a;
+    b.span(kAtom_x)[1] = 3;
+    sm.run(a, b);
+    EXPECT_EQ(calls, 8);
+    EXPECT_TRUE(sm.converged());
+    EXPECT_EQ(sm.projected_force(1), (std::vector<double>{0, 0, 0, 0, 10, 0}));
+    cpu::Frame image;
+    sm.image(1, image);
+    // The limiter gives a half-unit transverse move. Redistribute over
+    // segments of lengths sqrt(1.25), 1, sqrt(1.25).
+    const double t = (2 + 1 / std::sqrt(1.25)) / 3;
+    EXPECT_NEAR(image.span(kAtom_x)[1], t, 1e-7);
+    EXPECT_NEAR(image.span(kAtom_y)[1], .5 * t, 1e-7);
+    EXPECT_DOUBLE_EQ(image.span(kAtom_fy)[0], 1e12);
+}
+
+TEST(StringMethod, ProjectedForceResetsLocksAtZeroChord)
+{
+    cpu::Frame f(2);
+    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    cpu::path::StringMethod sm(3, .125, 1, 1.5);
+    sm.set_evaluator(FrameFunction{[](cpu::Frame& image) {
+        image.span(kAtom_fx)[0] = 1;
+        image.span(kAtom_fx)[1] = 2;
+    }});
+    sm.run(f, f);
+    EXPECT_EQ(sm.projected_force(1), (std::vector<double>{1, 0, 0, 2, 0, 0}));
+    f.span(minimizer::kAtomFixed)[1] = 1;
+    sm.run(f, f);
+    EXPECT_TRUE(sm.converged());
+    EXPECT_EQ(sm.projected_force(1), (std::vector<double>{1, 0, 0, 0, 0, 0}));
+    cpu::Frame middle;
+    sm.image(1, middle);
+    EXPECT_EQ(middle.span(kAtom_x)[0], .125);
+    EXPECT_EQ(middle.span(kAtom_x)[1], 0);
+}
+
+TEST(StringMethod, RunRejectsAnchorsThatNeighborRebuildWouldWrap)
+{
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(10);
+    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    f.span(minimizer::kAtomFixed)[0] = 1;
+    f.span(kAtom_x)[0] = 11;
+    cpu::path::StringMethod sm(3, .125, 1);
+    sm.set_neighbor(cpu::NeighborList<>{2.5, .3});
+    sm.set_evaluator(cpu::PairLJCut{1, 1, 2.5});
+    EXPECT_THROW(sm.run(f, f), std::invalid_argument);
 }

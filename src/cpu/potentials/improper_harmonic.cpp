@@ -24,6 +24,7 @@ ImproperHarmonic::ImproperHarmonic(std::vector<double> K, std::vector<double> ch
 
 void ImproperHarmonic::build(const BuildContext& ctx)
 {
+    cache_.flat.reserve(5ULL * ctx.frame.capacity() * ctx.frame.meta.get(kImproperPerAtom));
     int n_threads = 1;
 #ifdef _OPENMP
     n_threads = omp_get_max_threads();
@@ -45,6 +46,7 @@ void ImproperHarmonic::compute(const LaunchContext& ctx)
     // Same layout as dihedrals: {i1, i2, i3, i4, type}; owner = i2 (central).
     if (cache_.stale(ctx))
     {
+        cache_.invalidate();
         cache_.flat.clear();
         cache_.dropped_at_build = 0;
         for (int i2 = 0; i2 < nlocal; ++i2)
@@ -52,7 +54,10 @@ void ImproperHarmonic::compute(const LaunchContext& ctx)
             const int ni = num_improper[i2];
             for (int m = 0; m < ni; ++m)
             {
-                const int type = improper_type(i2, m);
+                const auto key = cache_.coefficient(improper_type(i2, m));
+                if (!key)
+                    continue;
+                const int type = *key;
                 if (type < 0 || static_cast<std::size_t>(type) >= K_.size())
                 {
                     throw std::runtime_error("ImproperHarmonic: topology type " + std::to_string(type) +

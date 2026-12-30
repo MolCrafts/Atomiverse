@@ -15,7 +15,7 @@
 namespace ATV::cpu::md
 {
 
-/// @brief Add a constant force to atoms of one type (metal units).
+/// @brief Add a constant force to atoms of one type.
 ///
 /// For every selected atom:
 ///
@@ -24,46 +24,56 @@ namespace ATV::cpu::md
 ///     U \mathrel{+}= -\mathbf{F}^{\mathrm{add}}\cdot\mathbf{r}_i^{\mathrm{u}}
 ///   \]
 ///
-/// with \(\mathbf{F}^{\mathrm{add}}\) in eV/Å, \(\mathbf{F}\) in eV/Å,
-/// \(U\) in eV. Unwrapped coordinates use orthorhombic image flags
-/// (\(\mathbf{r}^{\mathrm{u}} = \mathbf{r} + \mathrm{image}\cdot\mathbf{L}\));
-/// triclinic unwrap is not supported (throws if non-ortho).
+/// Positions are unwrapped with the current cell \(H\) and signed images \(n_i\):
+/// \(\mathbf r_i^{\mathrm u}=\mathbf r_i+Hn_i\). At fixed load, work delivered is
+/// \(U(0)-U(t)\). The optional extensive virial adds the upper entries of
+/// \(\sum_i \mathbf F^{\mathrm{add}}\otimes\mathbf r_i^{\mathrm u}\)
+/// in xx, yy, zz, xy, xz, yz order. Energy and virial use run energy units.
 ///
 /// Bound by default at `md::Phase::post_force` so pair / bonded / kspace forces
 /// accumulate first. For single-point Evaluate, register explicitly:
 /// `eval.on(evaluate::Phase::evaluate).add(FixAddForce{Fx,Fy,Fz,type})`.
 ///
 /// Not supported: forces that vary in space or time, region selection, a user-defined energy, the
-/// RESPA level, a pulling spring, and a virial tally for the added force.
+/// RESPA level or a pulling spring.
 class FixAddForce : public cpu::Bias
 {
   public:
-    /// @param Fx Force x-component [eV/Å] (metal units).
-    /// @param Fy Force y-component [eV/Å].
-    /// @param Fz Force z-component [eV/Å].
+    /// @brief Apply a uniform load to one atom type.
+    /// @param Fx Force x-component [run force].
+    /// @param Fy Force y-component [run force].
+    /// @param Fz Force z-component [run force].
     /// @param type_id Atom type to accelerate (matches `kAtom_type`).
-    FixAddForce(double Fx, double Fy, double Fz, int type_id) : type_id_(type_id) { set_force(Fx, Fy, Fz); }
+    /// @param virial Include the load in requested stress tallies.
+    FixAddForce(double Fx, double Fy, double Fz, int type_id, bool virial = false) : type_id_(type_id), virial_(virial)
+    {
+        set_force(Fx, Fy, Fz);
+    }
 
     /// @brief Replace the added force.
-    /// @param Fx Component along x [eV/Å].
-    /// @param Fy Component along y [eV/Å].
-    /// @param Fz Component along z [eV/Å].
+    /// @param Fx Component along x [run force].
+    /// @param Fy Component along y [run force].
+    /// @param Fz Component along z [run force].
     void set_force(double Fx, double Fy, double Fz)
     {
         if (!std::isfinite(Fx) || !std::isfinite(Fy) || !std::isfinite(Fz))
-            throw std::invalid_argument("FixAddForce: force Fx, Fy, Fz must be finite [eV/Å]");
+            throw std::invalid_argument("FixAddForce: force Fx, Fy, Fz must be finite");
         Fx_ = Fx;
         Fy_ = Fy;
         Fz_ = Fz;
     }
-    /// @return Force component along x [eV/Å].
+    /// @return Force component along x [run force].
     [[nodiscard]] double Fx() const noexcept { return Fx_; }
-    /// @return Force component along y [eV/Å].
+    /// @return Force component along y [run force].
     [[nodiscard]] double Fy() const noexcept { return Fy_; }
-    /// @return Force component along z [eV/Å].
+    /// @return Force component along z [run force].
     [[nodiscard]] double Fz() const noexcept { return Fz_; }
     /// @return Selected atom type.
     [[nodiscard]] int type_id() const noexcept { return type_id_; }
+
+    /// @brief Report whether the load contributes to stress.
+    /// @return True when the external virial is enabled.
+    [[nodiscard]] bool virial() const noexcept { return virial_; }
 
     std::string name() const override { return "fix_addforce"; }
 
@@ -80,12 +90,13 @@ class FixAddForce : public cpu::Bias
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const cpu::LaunchContext& ctx) override;
 
-    /// @return Last bias energy contribution written this launch [eV].
+    /// @return Last bias energy contribution written this launch [run energy].
     double last_energy() const noexcept { return last_u_; }
 
   private:
     double Fx_ = 0.0, Fy_ = 0.0, Fz_ = 0.0;
     int type_id_;
+    bool virial_;
     mutable ATV::internal::ForceArgumentRevision revision_;
     double last_u_ = 0.0;
 };

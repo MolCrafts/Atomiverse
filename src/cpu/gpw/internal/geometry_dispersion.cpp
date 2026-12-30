@@ -78,12 +78,12 @@ auto d4_pbe(Kernel kernel, const Sites& sites, const std::array<double, 3>& cell
 }
 
 /// Evaluate `mbd_rsscs_pbe` or `mbd_rsscs_energy` with the PBE parameters.
-template <class Kernel>
+template <class Kernel, class... Outputs>
 auto mbd_pbe(Kernel kernel, const Sites& sites, const std::array<double, 3>& cell, const ATV::gpw::MBD& model,
-             const std::vector<double>& volume_ratios)
+             const std::vector<double>& volume_ratios, Outputs... outputs)
 {
     return kernel(sites.z, sites.pos, cell.data(), /*periodic=*/model.k_mesh.has_value(), /*beta=*/0.83,
-                  /*a_fermi=*/6.0, volume_ratios, model.k_mesh ? model.k_mesh->data() : nullptr);
+                  /*a_fermi=*/6.0, volume_ratios, model.k_mesh ? model.k_mesh->data() : nullptr, outputs...);
 }
 
 TsResult ts_pair(const Sites& sites, const std::array<double, 3>& cell, bool periodic,
@@ -105,11 +105,14 @@ bool needs_volumes(const ATV::gpw::Dispersion& dispersion)
 {
     const auto* ts = std::get_if<ATV::gpw::TS>(&dispersion);
     const auto* mbd = std::get_if<ATV::gpw::MBD>(&dispersion);
-    return (ts != nullptr && ts->hirshfeld) || (mbd != nullptr && mbd->hirshfeld);
+    return ATV::gpw::xdm_references(dispersion) != nullptr || (ts != nullptr && ts->hirshfeld) ||
+           (mbd != nullptr && mbd->hirshfeld);
 }
 
 void require_fixed_volumes(const ATV::gpw::Dispersion& dispersion)
 {
+    if (ATV::gpw::xdm_references(dispersion))
+        throw std::invalid_argument("Density-derived XDM provides energy only, without forces or stress");
     if (needs_volumes(dispersion))
     {
         throw std::invalid_argument("GPW: Hirshfeld-scaled TS and MBD give an energy only. Turn hirshfeld off for "
@@ -120,6 +123,8 @@ void require_fixed_volumes(const ATV::gpw::Dispersion& dispersion)
 double geometry_dispersion_energy(const std::vector<GpwAtom>& atoms, const std::array<double, 3>& cell, bool periodic,
                                   const ATV::gpw::Dispersion& dispersion, const std::vector<double>& volume_ratios)
 {
+    if (ATV::gpw::xdm_references(dispersion))
+        throw std::invalid_argument("Density-derived XDM requires occupied orbitals");
     const Sites sites(atoms);
     return std::visit(
         Overloaded{
@@ -129,7 +134,10 @@ double geometry_dispersion_energy(const std::vector<GpwAtom>& atoms, const std::
             [&](const ATV::gpw::XDM&) {
                 return xdm_pbe(sites.z, sites.pos, cell.data(), periodic, kPairCutoffBohr).energy;
             },
-            [&](const ATV::gpw::MBD& model) { return mbd_pbe(mbd_rsscs_energy, sites, cell, model, volume_ratios); },
+            [&](const ATV::gpw::MBD& model) {
+                return mbd_pbe(mbd_rsscs_energy, sites, cell, model, volume_ratios, /*screened_alpha=*/nullptr,
+                               /*derivatives=*/nullptr);
+            },
             [](const auto&) { return 0.0; }},
         dispersion);
 }

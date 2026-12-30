@@ -20,8 +20,7 @@ void FrequencyReport::launch(const cpu::LaunchContext& ctx)
     // importing a driver never litters the interpreter's working directory.
     if (path_.empty())
         return;
-    const int dim = 3 * ws_->n_atoms;
-    if (ctx.step < BigInt{2} * dim)
+    if (ctx.step < ws_->final_step())
         return; // not the finalize pass yet.
 
     std::ofstream os(path_);
@@ -49,6 +48,8 @@ void FrequencyReport::launch(const cpu::LaunchContext& ctx)
     // with '#' so a TSV parser skips them as comments.
     os << "# n_modes\t" << n_modes << '\n';
     os << "# n_imaginary\t" << ws_->n_imaginary << '\n';
+    if (!ws_->mobile.empty())
+        return;
     os << "# zpe_hartree\t" << ws_->zpe << '\n';
     os << "# g_thermal_hartree\t" << ws_->g_thermal << '\n';
     os << "# g_tot_hartree\t" << ws_->g_tot << '\n';

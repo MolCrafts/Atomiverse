@@ -4,11 +4,15 @@
 ///
 /// The four numerical-Hessian components (`ReferenceGeometry`,
 /// `DisplaceStep`, `HessianAccumulator`, `Symmetrize`) cooperate on one
-/// `[3N,3N]` matrix plus the equilibrium-geometry cache. The driver
+/// `[D,D]` matrix plus the equilibrium-geometry cache. The driver
 /// (`cpu::vib::Hessian`) owns one `HessianWorkspace` and hands each
 /// component a non-owning pointer at construction. No state lives on `cpu::Frame`.
 #pragma once
 
+#include "atomiverse/core/precision.h"
+#include <limits>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include <xtensor/containers/xtensor.hpp>
@@ -18,10 +22,7 @@ namespace ATV::cpu::vib
 
 /// @brief Finite-difference step size in Angstrom.
 ///
-/// Applied directly in the frame's Angstrom coordinates. The equivalent
-/// in Bohr is `1.889726e-3` (non-binding note); the binding value is
-/// `1.0e-3 Angstrom`. Central differencing has `O(h^2)` truncation
-/// error with leading coefficient `g'''/6`.
+/// Convert to the run's length unit before displacing or differencing.
 inline constexpr double kHessianStepAngstrom = 1.0e-3;
 
 /// @brief Shared scratch for the numerical-Hessian components.
@@ -33,20 +34,30 @@ struct HessianWorkspace
     /// @brief Number of atoms `N`.
     int n_atoms = 0;
 
+    /// @brief Empty for a full Cartesian calculation, otherwise the sorted free xyz offsets.
+    std::vector<std::size_t> mobile;
+    /// @brief Scratch for the compact symmetric eigensolve.
+    std::vector<double> lapack_work;
+
+    [[nodiscard]] int dimension() const { return mobile.empty() ? 3 * n_atoms : static_cast<int>(mobile.size()); }
+    [[nodiscard]] BigInt final_step() const { return BigInt{2} * dimension(); }
+    [[nodiscard]] int coordinate(int i) const { return mobile.empty() ? i : static_cast<int>(mobile[i]); }
+
     /// @brief Equilibrium Cartesian coordinates `R0`, flattened length `3N`
-    ///        (atom-major: `[x0,y0,z0, x1,y1,z1, ...]`), in Angstrom.
+    ///        (atom-major: `[x0,y0,z0, x1,y1,z1, ...]`), in run units until mass weighting converts to Angstrom.
     std::vector<double> r0;
 
     /// @brief True once `ReferenceGeometry` has cached `R0`.
     bool r0_ready = false;
 
-    /// @brief Dense Hessian under construction, shape `[3N,3N]`, eV/Angstrom^2.
+    /// @brief Dense Hessian under construction, shape `[D,D]`, in run units until converted to eV/Angstrom^2.
     xt::xtensor<double, 2> hessian;
 
     /// @brief Force vector from the most recent `+h` evaluation of the
-    ///        current coordinate, flattened length `3N` (eV/Angstrom).
+    ///        current coordinate, flattened length `D` in run force units.
     ///        `HessianAccumulator` stores the `+h` forces here, then pairs
     ///        them with the next `-h` forces to write one Hessian row.
+    ///        Finalization reuses the full 3N capacity for mass factors, QR and XYZ output.
     std::vector<double> f_plus;
 
     // ── Vibrational frequencies ──────────────
@@ -55,7 +66,7 @@ struct HessianWorkspace
     // fields below during the finalize pass, after `Symmetrize`.
 
     /// @brief Mass-weighted Hessian `H^mw` in atomic units
-    ///        (Hartree/Bohr^2/amu), shape `[3N,3N]`. `MassWeighting`
+    ///        (Hartree/Bohr^2/amu), shape `[D,D]`. `MassWeighting`
     ///        derives it from `hessian` without mutating `hessian` — so
     ///        `HessianResult.hessian` keeps the raw eV/Angstrom^2
     ///        matrix. `HessianDiagonalizer` consumes this buffer.
@@ -66,7 +77,7 @@ struct HessianWorkspace
     bool mass_weighted = false;
 
     /// @brief Per-atom masses [amu] used for mass-weighting, length `N`.
-    ///        Populated by `MassWeighting` from `mass_amu(frame type)`.
+    ///        Populated by `MassWeighting` from `mass_amu(atomic_number)`.
     std::vector<double> mass_amu;
 
     /// @brief Vibrational wavenumbers [cm^-1] produced by `HessianDiagonalizer`,
@@ -126,19 +137,28 @@ struct HessianWorkspace
     ///        from the driver's `build()`; no allocation occurs in any
     ///        component `launch()`.
     /// @param n Number of atoms.
-    void allocate(int n)
+    /// @param axes Validated mobile offsets, or empty for all 3N directions.
+    void allocate(int n, std::vector<std::size_t> axes = {})
     {
+        if (n < 1 || n > std::numeric_limits<int>::max() / 3)
+            throw std::invalid_argument("Hessian needs a positive, representable Cartesian dimension");
         n_atoms = n;
-        const int dim = 3 * n;
-        r0.assign(dim, 0.0);
+        mobile = std::move(axes);
+        const int dim = dimension();
+        const int modes = mobile.empty() ? 0 : dim;
+        if (modes > std::numeric_limits<int>::max() / 3)
+            throw std::invalid_argument("Partial Hessian exceeds the eigensolver workspace limit");
+        // DSYEV requires at least 3D-1 entries. Use the documented bound (see internal/lapack.h).
+        lapack_work.resize(std::size_t{3} * modes);
+        r0.assign(std::size_t{3} * n, 0.0);
         r0_ready = false;
         hessian = xt::zeros<double>({dim, dim});
-        f_plus.assign(dim, 0.0);
+        f_plus.assign(r0.size(), 0.0);
         hessian_mw = xt::zeros<double>({dim, dim});
         mass_weighted = false;
         mass_amu.assign(n, 0.0);
-        frequencies = xt::zeros<double>({0});
-        normal_modes = xt::zeros<double>({dim, 0});
+        frequencies = xt::zeros<double>({modes});
+        normal_modes = xt::zeros<double>({3 * n, modes});
         n_imaginary = 0;
         is_linear = false;
         zpe = 0.0;

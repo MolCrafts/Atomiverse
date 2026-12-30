@@ -650,6 +650,25 @@ TEST(PairLJCut, LaunchVirialMatchesPairSumInSimdKetLoop)
     }
 }
 
+TEST(PairLJCut, LaunchBroadcastsIdenticalTypedCoefficientsWithSpecialWeights)
+{
+    auto f = pot_test::charged_cluster(1.0);
+    f.rebuild_tag_index(0, f.nlocal());
+    f.add_bond(1, 2, 0);
+    f.build_special_list();
+    cpu::PairLJCut lj{{{0, 0, kVirialEps, kVirialSig}, {0, 1, kVirialEps, kVirialSig}, {1, 1, kVirialEps, kVirialSig}},
+                      pot_test::kVirialCutoff};
+    lj.set_special_bonds(0.5, 1, 1);
+    pot_test::expect_virial_matches_pair_sum(
+        lj, f, pot_test::kVirialCutoff,
+        [](int i, int j, double r2) {
+            const double weight = i == 0 && j == 1 ? 0.5 : 1;
+            const double r = std::sqrt(r2);
+            return weight * typed_lj_cases::lj_force(kVirialEps, kVirialSig, pot_test::kVirialCutoff, r) / r;
+        },
+        1.0);
+}
+
 TEST(PairLJCut, LaunchAppliesForceAndStressRequestsIndependently)
 {
     constexpr int kN = pot_test::kVirialN;

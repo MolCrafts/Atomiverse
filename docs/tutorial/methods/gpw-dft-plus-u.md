@@ -1,6 +1,6 @@
 # GPW Dudarev DFT+U
 
-Dudarev DFT+U (CP2K `PLUS_U` / Mulliken occupation) on collinear unrestricted
+Dudarev DFT+U on collinear unrestricted
 GPW corrects self-interaction on partially filled correlated shells by adding an
 effective Hubbard \(U_{\mathrm{eff}}=U-J\) energy and potential. It is set
 on the concrete method: `cpu::gpw::GpwDft::set_plus_u` takes one
@@ -38,7 +38,7 @@ time-reversal folding of \(\pm\mathbf k\) (collinear, no SOC) doubles the
 weights of retained partners; a `KPointList` gives
 explicit points and relative weights instead.
 
-**Dudarev occupation, energy, potential.** Per element and angular momentum
+**Gross Mulliken occupation, energy, potential.** Per element and angular momentum
 \(L\), the occupation on the AO subspace of atom \(A\) with \(\ell=L\) is the
 symmetrized Mulliken projection, BZ-averaged with weights \(w_k\) on the multi-k
 path (Γ: a single term with \(w=1\)):
@@ -61,13 +61,11 @@ E_U = \sum_{A\sigma}\frac{U_{\mathrm{eff}}}{2}\Big[\mathrm{Tr}\,n^{A\sigma}
 V^{A\sigma}_{mm'} = U_{\mathrm{eff}}\Big(\tfrac12\delta_{mm'} - n^{A\sigma}_{mm'}\Big).
 \]
 
-This is the CP2K simplified rotationally invariant form (Dudarev et al.;
-`PLUS_U_METHOD MULLIKEN`, `U_MINUS_J`). The SCF scatters the exact derivative
-\(\partial E_U/\partial P = \tfrac12(\hat V S + S\hat V)\) (CP2K applies the same
-S-weighted form), so the fixed point is stationary for the reported
-\(E_U[n(P,S)]\), which the analytic forces and stress require. Implementation: `cpu/gpw/internal/dft_plus_u.h`
-(`apply_dft_plus_u_k`, `build_dftu_potential_k`, `dft_plus_u_energy`; not
-public). Empty `plus_u` leaves the plain UKS/RKS path unchanged. On
+The SCF scatters the exact derivative
+\(\partial E_U/\partial P = \tfrac12(\hat V S + S\hat V)\) for this
+gross occupation. CP2K `MULLIKEN_CHARGES` agrees for a single s contraction
+per atom. A multi-function shell here retains off-diagonal occupations.
+Empty `plus_u` leaves the plain UKS/RKS path unchanged. On
 multi-function shells \(E_U\) can be negative (occupation-matrix eigenvalues
 outside \([0,1]\)); a final state with a filling outside \([-0.5,1.5]\) gives a
 warning, because the +U energy has no meaning there.
@@ -80,12 +78,72 @@ uses opposite signs on the two metal sites.
 projects on the on-site **net** AO block \(q_{ab} = P_{ab}S_{ab}\)
 (elementwise; geometry-independent, so no occupation force term), while ATV
 by default projects on the symmetrized **gross** product \(\tfrac12(PS+SP)\) restricted
-to the block (geometry-dependent). Energies are comparable; the +U **force**
-contribution differs by model (quantified in
+to the block (geometry-dependent). Both energies and force contributions can differ by model (quantified in
 [gpw-dftu-kpoint-forces](#gpw-dftu-kpoint-forces)).
 `PlusUProjector::NetMulliken`, the fourth member of `PlusU`, selects the net
 block. It works for Γ-point UKS without smearing and without
 `set_orbital_transformation`, and has no stress.
+
+## Frozen bands with DFT+U
+
+`Bands.compute` first runs the method's SCF. For UKS with either projector,
+the default Γ mesh and fixed occupations preserve the initial atomic
+moments and level shift used by `calc_energy`. An explicit k-point list,
+even one containing only Γ, uses a Bloch solve without atomic spin
+seeding or level shifting. Each path point uses the same SCF occupations.
+For `GrossMulliken` the spin potential \(\hat V^\sigma\)
+is fixed, while the overlap changes with the path point \(q\).
+
+\[
+\Delta H^\sigma(q) =
+\tfrac12\left(\hat V^\sigma S(q)+S(q)\hat V^\sigma\right).
+\]
+
+For `NetMulliken` leave the SCF mesh at its default Γ. The entire on-site
+correction \(U_{\rm eff}(\delta_{ab}/2-q_{ba}^\sigma) S_{ab}\) is fixed,
+including the on-site overlap. The path can leave Γ. Neither projector
+changes the SCF energy or refills the Hubbard shells along the path.
+For fixed occupations use one valence maximum across all points and both
+spins when comparing energies. The indirect gap can span different spins.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(6.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
+atoms.insert("x", np.array([2.63, 3.37]))
+for axis in "yz":
+    atoms.insert(axis, np.full(2, 3.0))
+frame["atoms"] = atoms
+
+shell = atv.gpw.GaussianBasisSet(
+    1,
+    0,
+    [1],
+    [8.3744350009, 1.8058681460, 0.4852531032, 0.1658235797],
+    [[-0.0238943732], [-0.1397943259], [-0.2530970874], [-0.6955307423]],
+)
+h = atv.gpw.Kind(1, atv.gpw.GaussianBasis(1, "SZV-GTH-PADE", [shell]), "GTH-PBE-q1")
+method = atv.gpw.GpwDft([h], 150, "PBE")
+method.set_grid(1)
+method.set_local_pp_on_grid(False)
+method.set_spin(1, 1)
+method.set_plus_u([atv.gpw.PlusU(1, 0, 1.0, atv.gpw.PlusUProjector.NetMulliken)])
+method.build(frame)
+bands = atv.gpw.Bands()
+bands.set_n_bands(2)
+bands.set_path([(i / 22, 0, 0) for i in range(12)])
+path = bands.compute(method, frame)
+assert path.scf_converged
+print(path.gap_ha, np.asarray(path.eigenvalues_beta_ha) - path.e_vbm_ha)
+```
+
+## Stress and forces
 
 **Analytic stress (all stress sections).** After one SCF, rebuild
 \(P_k^\sigma\) and

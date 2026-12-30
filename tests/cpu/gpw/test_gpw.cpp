@@ -43,6 +43,14 @@ using ATV::cpu::linalg::RealMatrix;
 namespace
 {
 
+TEST(GpwDft, CalcEnergyRejectsFrozenProjectionBeforeBuild)
+{
+    GpwDft method{{}, 80., ATV::cpu::xc::XCType::PBE, {}, GpwDft::DensityTreatment::GAPW};
+    method.set_gapw_augmentation({{1, {{0, 0.5}}, 0, 1, 4, 0}});
+    const ATV::cpu::Frame frame(1);
+    EXPECT_THROW(method.calc_energy(frame), std::logic_error);
+}
+
 TEST(GpwResult, FixedRksColumnsUsesAORowsAfterRankReduction)
 {
     GpwResult result;
@@ -381,6 +389,18 @@ TEST(GpwDft, BuildDerivesClosedShellOccupationFromEveryFrame)
     // Seven electrons are no closed shell.
     frame.span(ATV::kAtom_atomic_number)[0] = 1;
     EXPECT_THROW(method.build(frame), std::invalid_argument);
+}
+
+TEST(GpwDft, Mp2RejectsNonfiniteScalesBeforeOrbitalAssembly)
+{
+    auto frame = stress_guard_frame();
+    const auto h = molrs::Element::H;
+    GpwDft method{
+        {{h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PADE-q1")}}, 40.0, ATV::cpu::xc::XCType::PADE};
+    method.build(frame);
+    EXPECT_THROW((void)method.mp2(1, true, std::numeric_limits<double>::quiet_NaN(), 0.0), std::invalid_argument);
+    EXPECT_THROW((void)method.mp2(1, true, 0.0, std::numeric_limits<double>::infinity()), std::invalid_argument);
+    EXPECT_THROW((void)method.mp2(1, true, 0.0, 0.0), std::logic_error);
 }
 
 TEST(GpwDft, Mp2RejectsReferenceOfOtherParameters)

@@ -24,7 +24,7 @@ namespace ATV::cpu::md
 ///
 ///   \[
 ///     \mathbf{E}(t) = \mathbf{E}_0\cos\!\bigl(2\pi\, t / T + \varphi\bigr),
-///     \quad t = n_{\mathrm{step}}\,\Delta t
+///     \quad t = \sum_{j=1}^{n_{\mathrm{step}}}\Delta t_j
 ///   \]
 ///
 ///   \[
@@ -42,6 +42,8 @@ namespace ATV::cpu::md
 /// frozen at the step value, i.e. the potential
 /// \(\phi=-\mathbf{E}\cdot\mathbf{r}\) is constant over a timestep.
 ///
+/// The phase uses elapsed time, the sum of completed intervals. With adaptive steps,
+/// read last_Ex(), last_Ey() and last_Ez() for the field actually applied.
 /// Setup samples the current completed step. A Verlet force evaluation
 /// after drift samples the next step, including across continued runs. Bound by
 /// default at `md::Phase::post_force`.
@@ -58,7 +60,7 @@ class FixOscillatingEfield : public cpu::Bias, public cpu::TimestepConsumer
     /// @param Ey0 Amplitude of \(E_y\) [run electric field].
     /// @param Ez0 Amplitude of \(E_z\) [run electric field].
     /// @param period Oscillation period \(T\) [run time] (must be \(> 0\)).
-    /// @param dt Timestep \(\Delta t\) [run time] (must be \(> 0\)); \(t = n\cdot\Delta t\).
+    /// @param dt Initial positive interval [run time]. The integrator publishes subsequent intervals.
     /// @param phase Phase offset \(\varphi\) [rad] (default 0).
     FixOscillatingEfield(double Ex0, double Ey0, double Ez0, double period, double dt, double phase = 0.0)
         : timestep_(dt)
@@ -120,12 +122,18 @@ class FixOscillatingEfield : public cpu::Bias, public cpu::TimestepConsumer
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const cpu::LaunchContext& ctx) override;
 
-    /// @brief Instantaneous \(E_x(n)\) [run electric field] at MD step \(n\).
-    double field_x(BigInt step) const noexcept { return Ex0_ * std::cos(omega_t(step)); }
-    /// @brief Instantaneous \(E_y(n)\) [run electric field] at MD step \(n\).
-    double field_y(BigInt step) const noexcept { return Ey0_ * std::cos(omega_t(step)); }
-    /// @brief Instantaneous \(E_z(n)\) [run electric field] at MD step \(n\).
-    double field_z(BigInt step) const noexcept { return Ez0_ * std::cos(omega_t(step)); }
+    /// @brief Fixed-step projection at \(t=n\Delta t\) using the current interval. See last_Ex() for adaptive steps.
+    /// @param step Number of equal intervals.
+    /// @return x component [run electric field].
+    double field_x(BigInt step) const noexcept { return Ex0_ * oscillation_(static_cast<double>(step) * timestep_); }
+    /// @brief Fixed-step projection at \(t=n\Delta t\) using the current interval. See last_Ey() for adaptive steps.
+    /// @param step Number of equal intervals.
+    /// @return y component [run electric field].
+    double field_y(BigInt step) const noexcept { return Ey0_ * oscillation_(static_cast<double>(step) * timestep_); }
+    /// @brief Fixed-step projection at \(t=n\Delta t\) using the current interval. See last_Ez() for adaptive steps.
+    /// @param step Number of equal intervals.
+    /// @return z component [run electric field].
+    double field_z(BigInt step) const noexcept { return Ez0_ * oscillation_(static_cast<double>(step) * timestep_); }
 
     /// @return Last field energy contribution written this launch [run energy].
     double last_energy() const noexcept { return last_u_; }
@@ -142,12 +150,7 @@ class FixOscillatingEfield : public cpu::Bias, public cpu::TimestepConsumer
     double phase_ = 0.0;
     mutable ATV::internal::ForceArgumentRevision amplitude_revision_;
     mutable ATV::internal::ForceArgumentRevision clock_revision_;
-    /// \(2\pi t/T + \varphi\) with \(t = n\cdot\Delta t\).
-    double omega_t(BigInt step) const noexcept
-    {
-        const double t = static_cast<double>(step) * timestep_;
-        return 2.0 * M_PI * t / period_ + phase_;
-    }
+    double oscillation_(double t) const noexcept { return std::cos(2.0 * M_PI * t / period_ + phase_); }
 
     double last_u_ = 0.0;
     double last_Ex_ = 0.0;

@@ -7,8 +7,8 @@
 #include <limits>
 namespace ATV::cpu
 {
-PairLJCutCoulLong::PairLJCutCoulLong(std::vector<LJTypeCoeff> coeffs, double alpha, double cutoff)
-    : Pair(cutoff), alpha_(alpha), cut_coul_(cutoff), cut_coulsq_(cutoff * cutoff),
+PairLJCutCoulLong::PairLJCutCoulLong(std::vector<LJTypeCoeff> coeffs, double alpha, double cutoff, LJCutMix mix)
+    : Pair(cutoff), alpha_(alpha), cut_coul_(cutoff), cut_coulsq_(cutoff * cutoff), mix_(mix),
       // Refuses an empty table and a non-positive cutoff.
       table_(std::move(coeffs), cutoff)
 {
@@ -92,7 +92,7 @@ void PairLJCutCoulLong::build(const BuildContext& ctx)
                                     "force switch");
     }
     // The switch polynomial zeroes the energy at the cutoff itself.
-    table_.build(max_type + 1, energy_shift_ && !switched);
+    table_.build(max_type + 1, energy_shift_ && !switched, mix_);
     internal::LJForceSwitch::build(table_, switch_inner_, switch_pairs_);
     walk_.build(ctx, {lj12_, lj13_, lj14_}, {c12_, c13_, c14_}, switched);
 }

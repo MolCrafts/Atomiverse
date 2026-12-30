@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/semiempirical/ipea.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "gfn1_mixing.h"
 #include "xtb_system.h"
 
 #include <algorithm>
@@ -17,14 +18,14 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
-#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/ipea_tables.h"
 #include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
+#include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
 #include "atomiverse/cpu/semiempirical/internal/ipea_cubic.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
-#include <xtensor/generators/xbuilder.hpp>
+#include "atomiverse/semiempirical/nddo_parameters.h"
 
 namespace ATV::cpu::semiempirical
 {
@@ -33,6 +34,7 @@ namespace
 using ATV::electronic::internal::kPairRangeBohr;
 using ATV::electronic::internal::kShortRangeBohr;
 using ATV::electronic::internal::kSwitchWidthBohr;
+using internal::Gfn1Filling;
 using internal::basis::Shell;
 
 using basis_data::IpeaElement;
@@ -95,7 +97,20 @@ double hscale_pair(const IpeaElement& ea, int ish, const IpeaElement& eb, int js
 
 struct IpeaSystem : internal::ShellSystem<IpeaElement>
 {
-    int n_elec = 0;
+    long long n_elec = 0;
+
+    [[nodiscard]] int pairs(int delta, int multiplicity) const
+    {
+        const auto electrons = n_elec + delta;
+        const int unpaired = multiplicity - 1;
+        if (delta == -1 && electrons == 0 && !unpaired)
+            return 0;
+        return ATV::semiempirical::internal::nddo_alpha_count<std::runtime_error>(
+                   electrons, unpaired, n_ao, "IPEA: too few electrons for multiplicity",
+                   "IPEA: electron count and multiplicity have incompatible parity",
+                   "IPEA: spin population exceeds orbital capacity") -
+               unpaired;
+    }
 };
 
 constexpr internal::PairTerms kPairTerms{kIpeaGExp, kIpeaD3k1, kIpeaRepKExp, std::numeric_limits<double>::infinity()};
@@ -103,16 +118,12 @@ constexpr internal::PairTerms kPairTerms{kIpeaGExp, kIpeaD3k1, kIpeaRepKExp, std
 void prepare_basis(IpeaSystem& sys, const int* type, int n_at, int charge)
 {
     sys.el.resize(static_cast<std::size_t>(n_at));
-    double n_elec = -static_cast<double>(charge);
+    sys.n_elec = -static_cast<long long>(charge);
     for (int a = 0; a < n_at; ++a)
     {
         sys.el[static_cast<std::size_t>(a)] = &element_row(type[a]);
-        n_elec += sys.el[static_cast<std::size_t>(a)]->n_val;
+        sys.n_elec += sys.el[static_cast<std::size_t>(a)]->n_val;
     }
-    if (n_elec < 0.5 || std::fabs(n_elec - std::round(n_elec)) > 1e-9)
-        throw std::runtime_error("IPEA: non-integer valence electron count not supported");
-    sys.n_elec = static_cast<int>(std::lround(n_elec));
-
     place_shells(sys);
 }
 
@@ -121,49 +132,18 @@ void update_geometry(IpeaSystem& sys, const StorageReal* x, const StorageReal* y
     place_atoms(sys, x, y, z, type, 1., kPairTerms, hscale_pair);
 }
 
-/// Aufbau (kT=0) or degenerate-shell sharing (ionized ΔSCC).
-///
-/// The hole of the CH4 cation is shared by the three t2 orbitals (5/3 each) at
-/// 300 K while the integrals keep Td degeneracy. The residual of the Stewart
-/// fit and the integral cutoff splits t2 by ≫ kT, so 300 K Fermi occupation
-/// collapses to 2+2+1 and drops E(N-1) by ~0.1 eV. Sharing the remaining
-/// electrons equally across MOs within `deg_tol` (0.05 Eh, between intra-t2
-/// noise and the ~0.23 Eh a1–t2 gap) restores the occupations 1.6667.
-void occupations(const linalg::RealVector& eps, int n_ao, int n_elec, double kT_ha, std::vector<double>& n)
+std::optional<int> daughter_spin(int parent, bool enabled, std::optional<int> requested)
 {
-    std::ranges::fill(n, 0.);
-    if (n_elec < 0 || n_elec > 2 * n_ao)
+    if (!enabled)
     {
-        throw std::runtime_error("IPEA: n_elec out of range for the AO basis (n_elec=" + std::to_string(n_elec) +
-                                 ", n_ao=" + std::to_string(n_ao) + ")");
+        if (requested)
+            throw std::invalid_argument("IPEA: omit daughter multiplicity when disabled");
+        return std::nullopt;
     }
-    if (!(kT_ha > 1e-12))
-    {
-        const int nd = n_elec / 2;
-        const int rem = n_elec % 2;
-        for (int i = 0; i < nd; ++i)
-            n[static_cast<std::size_t>(i)] = 2.0;
-        if (rem)
-            n[static_cast<std::size_t>(nd)] = 1.0;
-        return;
-    }
-    constexpr double deg_tol = 0.05; // Hartree
-    int remaining = n_elec;
-    int i = 0;
-    while (remaining > 0 && i < n_ao)
-    {
-        int j = i + 1;
-        while (j < n_ao && std::fabs(eps(j) - eps(i)) < deg_tol)
-            ++j;
-        const int nlev = j - i;
-        const int cap = 2 * nlev;
-        const int take = std::min(remaining, cap);
-        const double per = static_cast<double>(take) / static_cast<double>(nlev);
-        for (int k = i; k < j; ++k)
-            n[static_cast<std::size_t>(k)] = per;
-        remaining -= take;
-        i = j;
-    }
+    const int spin = requested.value_or(parent == 1 ? 2 : parent - 1);
+    if (spin < 1 || std::abs(spin - parent) != 1)
+        throw std::invalid_argument("IPEA: daughter multiplicity must be positive and differ by one");
+    return spin;
 }
 
 struct SccOut
@@ -185,23 +165,25 @@ struct IPEA::Workspace
     internal::FactoredOrbitals solver;
     gpw::D3MolecularWorkspace d3;
     std::vector<std::array<double, 3>> forces, gradient;
-    std::vector<double> q_at, q_out, occ;
-    std::vector<double> equilibrium_q;
+    std::vector<double> q_at, q_out, ao_shift;
+    Gfn1Filling filling;
+    std::vector<double> equilibrium_q, parent_q;
     internal::ChargeMixer mixer;
-    linalg::RealMatrix H, C;
+    linalg::RealMatrix C;
     linalg::RealVector eps;
     SccOut out;
 
     Workspace(IpeaSystem basis, const int* type, double beta)
         : sys(std::move(basis)), solver(sys.n_ao), forces(sys.n_at), gradient(sys.n_at), q_at(sys.n_at),
-          q_out(sys.n_sh), occ(sys.n_ao), mixer(beta, 6)
+          q_out(sys.n_sh), ao_shift(sys.n_ao),
+          filling(sys.n_ao, 0, Gfn1Filling::HartreeWidth{kIpeaEtempK * Gfn1Filling::reference_kb_eh}),
+          parent_q(sys.n_sh), mixer(beta, internal::gfn1_history_depth(sys.n_sh))
     {
         mixer.reset(sys.n_sh, beta);
         d3.resize(sys.n_at);
         std::copy_n(type, sys.n_at, d3.z.begin());
         out.q.resize(sys.n_sh);
         out.V.resize(sys.n_sh);
-        H.resize(sys.S.shape());
         C.resize(sys.S.shape());
         eps.resize({static_cast<std::size_t>(sys.n_ao)});
         out.P.resize(sys.S.shape());
@@ -209,7 +191,7 @@ struct IPEA::Workspace
     }
 
     double electrostatic(const std::vector<double>& x);
-    double solve(const IPEA& method, int electrons, double kT_ha, bool want_grad, Runtime* host);
+    double solve(const IPEA& method, int delta, int multiplicity, bool want_grad, Runtime* host);
 };
 
 /// x = population − reference = −q. Return the electrostatic energy and
@@ -234,14 +216,20 @@ double IPEA::Workspace::electrostatic(const std::vector<double>& x)
     return energy;
 }
 
-double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha, bool want_grad, Runtime* host)
+double IPEA::Workspace::solve(const IPEA& method, int delta, int multiplicity, bool want_grad, Runtime* host)
 {
-    const int n = sys.n_ao;
+    filling.reset_counts(sys.pairs(delta, multiplicity), multiplicity - 1);
     const double tol = method.tol();
     const int max_iter = method.max_iter();
     mixer.reset(sys.n_sh, method.mix_beta());
     auto& q = out.q;
-    if (electrons == sys.n_elec && !equilibrium_q.empty())
+    // The first ion diagonalization fills the parent Hamiltonian with the
+    // changed spin counts. Each ion has its own fresh mixer history.
+    if (delta != 0)
+    {
+        q = parent_q;
+    }
+    else if (!equilibrium_q.empty())
     {
         q = equilibrium_q;
     }
@@ -251,49 +239,27 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha, b
     }
     auto& V = out.V;
     double previous = std::numeric_limits<double>::infinity();
-    int occupied = 0;
     SccDriver scc;
     scc.energy_tol_ = 1e-8; // Hartree
     const SccOutcome outcome = scc.solve(
         host, max_iter, tol,
         [&] {
             electrostatic(q);
-            std::copy_n(sys.H0.data(), sys.H0.size(), C.data());
             for (int i = 0; i < sys.n_sh; ++i)
+                std::fill_n(ao_shift.data() + sys.sh[i].ao0, sys.sh[i].nao, V[i]);
+            for (int j = 0; j < sys.n_ao; ++j)
             {
-                const Shell& si = sys.sh[static_cast<std::size_t>(i)];
-                for (int j = 0; j < sys.n_sh; ++j)
-                {
-                    const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
-                    const double vij = 0.5 * (V[static_cast<std::size_t>(i)] + V[static_cast<std::size_t>(j)]);
-                    for (int ia = 0; ia < si.nao; ++ia)
-                    {
-                        for (int ja = 0; ja < sj.nao; ++ja)
-                            C(si.ao0 + ia, sj.ao0 + ja) += vij * sys.S(si.ao0 + ia, sj.ao0 + ja);
-                    }
-                }
+                for (int i = 0; i < sys.n_ao; ++i)
+                    C(i, j) = sys.H0(i, j) + 0.5 * (ao_shift[i] + ao_shift[j]) * sys.S(i, j);
             }
         },
         [&] {
-            solver.diagonalize(C, eps);
-            occupations(eps, n, electrons, kT_ha, occ);
-            // Column-major C. Use H for C sqrt(occ).
-            occupied = 0;
-            while (occupied < n && occ[occupied] > 0)
-                ++occupied;
-            solver.backtransform(C, occupied);
-            for (int j = 0; j < occupied; ++j)
-            {
-                const double weight = std::sqrt(occ[j]);
-                for (int i = 0; i < n; ++i)
-                    H(i, j) = C(i, j) * weight;
-            }
-            linalg::internal::syrk_lower('N', n, occupied, 1., H.data(), n, 0., out.P.data(), n);
-            for (int j = 0; j < n; ++j)
-            {
-                for (int i = j + 1; i < n; ++i)
-                    out.P(j, i) = out.P(i, j);
-            }
+            solver.diagonalize(C, eps, [&](const auto& spectrum) {
+                filling.fill(spectrum);
+                return filling.active_columns();
+            });
+            solver.backtransform(C, filling.active_columns());
+            filling.density(C, out.P, false);
         },
         [&] {
             for (int i = 0; i < sys.n_sh; ++i)
@@ -313,7 +279,7 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha, b
                 out.residual = std::max(out.residual,
                                         std::fabs(q_out[static_cast<std::size_t>(i)] - q[static_cast<std::size_t>(i)]));
             }
-            out.energy_eh = electrostatic(q_out);
+            out.energy_eh = electrostatic(q_out) - filling.ts_eh();
             for (std::size_t i = 0; i < out.P.size(); ++i)
                 out.energy_eh += out.P.data()[i] * sys.H0.data()[i];
             scc.set_residual(out.residual);
@@ -330,33 +296,38 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha, b
                                  "); raise max_iter or lower the mixing fraction");
     }
 
+    // At fixed spin counts the entropy derivative cancels occupation response.
     if (want_grad)
-    {
-        for (int j = 0; j < occupied; ++j)
-        {
-            for (int i = 0; i < n; ++i)
-                H(i, j) = C(i, j) * occ[j] * eps(j);
-        }
-        linalg::internal::gemm('N', 'T', n, n, occupied, 1., H.data(), n, C.data(), n, 0., out.W.data(), n);
-    }
+        filling.density(C, out.W, true);
     return out.energy_eh;
 }
 
 IPEA::IPEA(int charge, int multiplicity) : SccControls("IPEA", 250, 0.4), charge_(charge), multiplicity_(multiplicity)
 {
-    if (multiplicity != 1)
-    {
-        throw std::invalid_argument("IPEA: multiplicity must be 1; the ions of the vertical energies start from a "
-                                    "closed-shell state");
-    }
+    if (multiplicity < 1)
+        throw std::invalid_argument("IPEA: multiplicity must be positive");
 }
+
+void IPEA::set_compute_vip(bool enabled, std::optional<int> daughter_multiplicity)
+{
+    vip_multiplicity_ = daughter_spin(multiplicity_, enabled, daughter_multiplicity);
+    vip_ = std::numeric_limits<double>::quiet_NaN();
+}
+
+void IPEA::set_compute_vea(bool enabled, std::optional<int> daughter_multiplicity)
+{
+    vea_multiplicity_ = daughter_spin(multiplicity_, enabled, daughter_multiplicity);
+    vea_ = std::numeric_limits<double>::quiet_NaN();
+}
+
 IPEA::~IPEA() = default;
 IPEA::IPEA(IPEA&&) noexcept = default;
 IPEA::IPEA(const IPEA& other)
     : Semiempirical(other), QmEvaluator(other), SccControls(other),
       workspace_(other.workspace_ ? std::make_unique<Workspace>(*other.workspace_) : nullptr),
       scc_residual_(other.scc_residual_), vip_(other.vip_), vea_(other.vea_), charge_(other.charge_),
-      multiplicity_(other.multiplicity_), compute_vip_(other.compute_vip_), compute_vea_(other.compute_vea_)
+      multiplicity_(other.multiplicity_), vip_multiplicity_(other.vip_multiplicity_),
+      vea_multiplicity_(other.vea_multiplicity_)
 {
 }
 
@@ -368,18 +339,19 @@ void IPEA::build(const BuildContext& ctx)
     const auto type = ctx.frame.span(kAtom_atomic_number);
     IpeaSystem basis;
     prepare_basis(basis, type.data(), n, charge_);
+    (void)basis.pairs(0, multiplicity_);
     workspace_ = std::make_unique<Workspace>(std::move(basis), type.data(), mix_beta());
 
     // The vibration driver builds at R0 before displacing any coordinate.
     // Give both signs the same SCC seed, independent of traversal order.
     auto* host = ctx.runtime.exec.runtime;
     auto& w = *workspace_;
-    if (host && host->active_kind() == PhaseKind::Vib && w.sys.n_elec % 2 == 0)
+    if (host && host->active_kind() == PhaseKind::Vib)
     {
         auto seed = [&](Frame& frame) {
             update_geometry(w.sys, frame.span(kAtom_x), frame.span(kAtom_y), frame.span(kAtom_z), type.data());
             w.solver.factor(w.sys.S);
-            w.solve(*this, w.sys.n_elec, 0., false, nullptr);
+            w.solve(*this, 0, multiplicity_, false, nullptr);
             w.equilibrium_q = w.out.q;
         };
         if (units::needs_conversion(ctx.frame, "electronic"))
@@ -429,39 +401,43 @@ void IPEA::launch(const LaunchContext& ctx)
         throw std::logic_error("IPEA: rebuild after changing atom count or species");
     auto& w = *workspace_;
     auto& sys = w.sys;
-    if (sys.n_elec % 2)
-        throw std::runtime_error("IPEA: closed-shell ground state requires an even valence count");
+    if (vip_multiplicity_)
+        (void)sys.pairs(-1, *vip_multiplicity_);
+    if (vea_multiplicity_)
+        (void)sys.pairs(1, *vea_multiplicity_);
     update_geometry(sys, x, y, z, type);
     w.solver.factor(sys.S);
     auto* host = ctx.runtime.exec.runtime;
-    const double neutral = w.solve(*this, sys.n_elec, 0., do_f, host);
+    const double parent = w.solve(*this, 0, multiplicity_, do_f, host);
     auto& d3 = w.d3;
     auto& forces = w.forces;
     d3.pos = sys.xyz;
     double dispersion = 0;
     d3.evaluate(gpw::d3_molecular_reference(), kIpeaD3s6, kIpeaD3s8, kIpeaD3a1, kIpeaD3a2, kShortRangeBohr,
                 kPairRangeBohr, dispersion, forces, nullptr, kSwitchWidthBohr);
-    set_energy_ev_((neutral + repulsive_energy(sys, kPairTerms) + dispersion) * kHa2eV);
-    scc_residual_ = w.out.residual;
-    mutable_scc_iterations_() = w.out.iterations;
-    f.meta.get(kEnergy) += energy_ev_();
-    f.meta.get(kEnergyElectronic) += energy_ev_();
-    // Shell charges are populations minus reference.
-    auto& charges = mutable_charges_();
-    charges.assign(static_cast<std::size_t>(n_at), 0.);
-    for (int i = 0; i < sys.n_sh; ++i)
-        charges[sys.sh[i].atom] -= w.out.q[i];
-    std::copy_n(charges.data(), n_at, f.span(kAtom_charge).data());
-
-    // Consume the neutral density before reusing the SCC buffers for ions.
+    const double residual = w.out.residual;
+    const int iterations = w.out.iterations;
+    w.parent_q = w.out.q;
+    // Consume the parent density before reusing the SCC buffers for ions.
     if (do_f)
         nuclear_gradient(sys, w.out.P, w.out.W, w.out.V, w.out.q, type, kPairTerms, hscale_pair, w.gradient);
     // Geometry-only repulsion and D3 cancel in both vertical differences.
-    const double kt = units::kB_ev_per_k * kIpeaEtempK / kHa2eV;
-    if (compute_vip_)
-        vip_ = (w.solve(*this, sys.n_elec - 1, kt, false, host) - neutral) * kHa2eV - kIpeaShiftEv;
-    if (compute_vea_)
-        vea_ = (neutral - w.solve(*this, sys.n_elec + 1, kt, false, host)) * kHa2eV - kIpeaShiftEv;
+    const double vip = vip_multiplicity_
+                           ? (w.solve(*this, -1, *vip_multiplicity_, false, host) - parent) * kHa2eV - kIpeaShiftEv
+                           : std::numeric_limits<double>::quiet_NaN();
+    if (vea_multiplicity_)
+        vea_ = (parent - w.solve(*this, 1, *vea_multiplicity_, false, host)) * kHa2eV - kIpeaShiftEv;
+    vip_ = vip;
+    set_energy_ev_((parent + repulsive_energy(sys, kPairTerms) + dispersion) * kHa2eV);
+    scc_residual_ = residual;
+    mutable_scc_iterations_() = iterations;
+    f.meta.get(kEnergy) += energy_ev_();
+    f.meta.get(kEnergyElectronic) += energy_ev_();
+    auto& charges = mutable_charges_();
+    charges.assign(static_cast<std::size_t>(n_at), 0.);
+    for (int i = 0; i < sys.n_sh; ++i)
+        charges[sys.sh[i].atom] -= w.parent_q[i];
+    std::copy_n(charges.data(), n_at, f.span(kAtom_charge).data());
     if (do_f)
     {
         const auto& gradient = w.gradient;

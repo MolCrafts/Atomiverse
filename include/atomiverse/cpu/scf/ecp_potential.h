@@ -51,7 +51,7 @@ struct EcpPotential
     /// @throws std::runtime_error naming the supported entries when (element, name) is not in the
     ///   table.
     /// @param owner  Chemical element (e.g. `molrs::Element::I`).
-    /// @param family Family name (currently "def2-ECP").
+    /// @param family Family name ("def2-ECP" or "def2-ECP+Stuttgart-RSC").
     EcpPotential(molrs::Element owner, std::string_view family);
 
     /// @brief Resolve a supported ECP family name to its Z-indexed table.
@@ -59,12 +59,12 @@ struct EcpPotential
     /// Shared by the lookup constructor, `internal::IntegralWorkspace` (core-Hamiltonian
     /// wiring and the x2c double-counting gate), and the basis setup. Empty rows
     /// mark all-electron elements (def2 convention: Z ≤ 36).
-    /// @param name Family name (currently "def2-ECP").
+    /// @param name Family name ("def2-ECP" or "def2-ECP+Stuttgart-RSC").
     /// @return The Z-indexed static table.
     /// @throws std::runtime_error naming the supported families for an unknown name.
     static const std::vector<basis_data::AtomEcp>& family_table(std::string_view name);
 
-    /// @brief IUPAC element symbol for atomic number `Z` (Z = 1..86).
+    /// @brief IUPAC element symbol for atomic number `Z` (Z = 1..103).
     ///
     /// Used in lookup/gate diagnostics (supported-entry listings and the
     /// ECP↔x2c double-counting error). Throws std::runtime_error outside

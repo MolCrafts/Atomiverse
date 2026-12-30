@@ -79,12 +79,24 @@ class Remd
     /// @brief Set the callback that installs forces before the first run.
     /// @param builder Callback invoked for each replica.
     /// @param user Borrowed callback data.
+    /// @throws std::logic_error after the first run.
     void set_program_builder(ProgramBuilder builder, void* user = nullptr);
 
     /// @brief Expand, build N MD programs, run `n_exchanges` rounds, collapse to T0.
+    /// Subsequent calls continue the same programs, random streams and even/odd schedule.
     /// @param frame Initial system, receives cold geometry and serializable metadata.
     /// @param n_exchanges Positive number of exchange rounds.
     void run(cpu::Frame& frame, BigInt n_exchanges);
+
+    /// @brief Inspect a replica after a successful run, in original atom order.
+    /// @param index Zero-based temperature slot, coldest first.
+    /// @return Detached physical state in run units, including forces and rescaled velocities.
+    /// @throws std::out_of_range without a completed run or for an invalid index.
+    [[nodiscard]] cpu::Frame replica(int index) const;
+
+    /// @brief Track configurations through accepted exchanges.
+    /// @return Original walker at each temperature slot, initially the identity.
+    [[nodiscard]] const std::vector<int>& assignment() const { return assignment_; }
 
     /// @brief Count proposed swaps.
     /// @return Total attempts since construction.
@@ -96,7 +108,7 @@ class Remd
   private:
     void ensure_built_(cpu::Frame& frame);
     void propagate_();
-    void exchange_round_(bool even_edges);
+    void exchange_round_();
 
     std::vector<double> temperatures_;
     double dt_;
@@ -111,7 +123,11 @@ class Remd
     std::unique_ptr<ReplicaSet> band_;
     std::vector<std::unique_ptr<cpu::md::MD>> programs_;
     std::mt19937_64 exchange_rng_;
+    std::vector<TagInt> initial_tags_;
+    std::vector<int> assignment_;
     bool built_ = false;
+    bool completed_ = false;
+    bool even_edges_ = true;
     BigInt attempts_ = 0;
     BigInt accepts_ = 0;
 };

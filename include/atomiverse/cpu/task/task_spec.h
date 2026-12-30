@@ -29,6 +29,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/driver/stress_target.h"
 #include "atomiverse/cpu/task/constraint_params.h"
 #include "atomiverse/electronic/k_points.h"
 
@@ -97,7 +98,7 @@ inline bool same_rows(const std::vector<R4TypeCoeff>& a, const std::vector<R4Typ
 /// both be 0 — the materializer refuses a payload that states both a
 /// system-wide pair and a table. `r4` mirrors `set_r4_attraction` and needs
 /// `coeffs`. The codec writes the six scalars, then the LJ rows, then the r⁻⁴
-/// rows, then the tail and energy-shift bytes.
+/// rows, then the tail, energy-shift and mixing bytes.
 struct PairLJCutParams
 {
     double epsilon{}; ///< Single-type well depth [energy]; 0 with a table.
@@ -115,6 +116,7 @@ struct PairLJCutParams
     bool tail = false;
     /// Energy shift (`set_energy_shift`): subtract V(r_c) per pair. Default on, as in `cpu::PairLJCut`.
     bool energy_shift = true;
+    LJCutMix mix = LJCutMix::arithmetic; ///< Mixing of unlisted LJ pairs.
 
     /// @brief Which constructor this mirror selects (one rule for every
     ///        backend that materializes it).
@@ -129,6 +131,8 @@ struct PairLJCutParams
                                         "epsilon/sigma were both given; with a table, epsilon and "
                                         "sigma must be 0");
         }
+        if (coeffs.empty() && mix != LJCutMix::arithmetic)
+            throw std::invalid_argument("PairLJCut: a mixing rule needs a per-type coefficient table");
         if (coeffs.empty() && !r4.empty())
         {
             throw std::invalid_argument("PairLJCut: r^-4 attraction rows need a per-type coefficient "
@@ -141,7 +145,7 @@ inline bool operator==(const PairLJCutParams& a, const PairLJCutParams& b)
 {
     return a.epsilon == b.epsilon && a.sigma == b.sigma && a.cutoff == b.cutoff && a.s12 == b.s12 && a.s13 == b.s13 &&
            a.s14 == b.s14 && detail::same_rows(a.coeffs, b.coeffs) && detail::same_rows(a.r4, b.r4) &&
-           a.tail == b.tail && a.energy_shift == b.energy_shift;
+           a.tail == b.tail && a.energy_shift == b.energy_shift && a.mix == b.mix;
 }
 
 /// @brief Wire mirror of `cpu::PairLJCutCoulLong(coeffs, alpha, cutoff)` /
@@ -149,8 +153,7 @@ inline bool operator==(const PairLJCutParams& a, const PairLJCutParams& b)
 ///
 /// The real-space half of an Ewald split like `CoulLongParams`: it needs a
 /// `KSpacePmeParams` partner at the same α in the same task. Field defaults
-/// are the C++ defaults: Amber specials and a shifted LJ. Not mirrored:
-/// `set_tail_correction` (CPU-only) — a launcher run gets no LJ tail.
+/// are the C++ defaults: Amber specials and a shifted LJ.
 struct PairLJCutCoulLongParams
 {
     /// LJ type rows (ε [energy], σ [length], optional per-pair LJ cutoff [length]).
@@ -167,14 +170,15 @@ struct PairLJCutCoulLongParams
     std::vector<R4TypeCoeff> r4 = {};
     /// Analytic tail correction (`set_tail_correction`).
     bool tail = false;
-    double switch_inner = 0; ///< Start of the LJ force switch [Å], zero disables it.
+    double switch_inner = 0;             ///< Start of the LJ force switch [Å], zero disables it.
+    LJCutMix mix = LJCutMix::arithmetic; ///< Mixing of unlisted LJ pairs.
 };
 inline bool operator==(const PairLJCutCoulLongParams& a, const PairLJCutCoulLongParams& b)
 {
     return detail::same_rows(a.coeffs, b.coeffs) && a.alpha == b.alpha && a.cutoff == b.cutoff && a.lj12 == b.lj12 &&
            a.lj13 == b.lj13 && a.lj14 == b.lj14 && a.c12 == b.c12 && a.c13 == b.c13 && a.c14 == b.c14 &&
            a.energy_shift == b.energy_shift && a.switch_inner == b.switch_inner && detail::same_rows(a.r4, b.r4) &&
-           a.tail == b.tail;
+           a.tail == b.tail && a.mix == b.mix;
 }
 
 struct NeighborListParams
@@ -218,6 +222,16 @@ struct VelocityVerletParams
     double dt;
 };
 inline bool operator==(const VelocityVerletParams& a, const VelocityVerletParams& b) { return a.dt == b.dt; }
+
+/// @brief Overdamped Gaussian translation in the task's run units.
+struct BrownianParams
+{
+    double dt;
+    double D;
+    double temperature;
+    std::uint64_t seed;
+    bool operator==(const BrownianParams&) const = default;
+};
 
 struct ZeroMomentumParams
 {
@@ -595,23 +609,28 @@ struct KSpacePppmParams
     /// `grid_spacing`.
     std::array<int, 3> mesh{0, 0, 0};
 
+    /// Optional exclusive mesh threshold in run charge units.
+    std::optional<double> charge_threshold = std::nullopt;
+    bool staggered = false; ///< Local point charges only, absent from the task wire.
+
     template <typename Solver>
     [[nodiscard]] Solver component() const
     {
         if (mesh[0] > 0)
-            return Solver{alpha, mesh, order};
-        return Solver{alpha, grid_spacing, order};
+            return Solver{alpha, mesh, order, std::nullopt, charge_threshold, staggered};
+        return Solver{alpha, grid_spacing, order, std::nullopt, charge_threshold, staggered};
     }
 };
 inline bool operator==(const KSpacePppmParams& a, const KSpacePppmParams& b)
 {
-    return a.alpha == b.alpha && a.grid_spacing == b.grid_spacing && a.order == b.order && a.mesh == b.mesh;
+    return a.alpha == b.alpha && a.grid_spacing == b.grid_spacing && a.order == b.order && a.mesh == b.mesh &&
+           a.charge_threshold == b.charge_threshold && a.staggered == b.staggered;
 }
 
 /// @brief Constructor parameters of `cpu::KSpaceEwald(alpha, accuracy)` —
 ///        the direct reciprocal-space Ewald sum.
 ///
-/// Registered beside the task wire like `KSpacePppmParams`: a launcher
+/// Registered beside the task wire: a launcher
 /// payload cannot name it. Needs no FFT, so it exists in every build.
 struct KSpaceEwaldParams
 {
@@ -619,16 +638,18 @@ struct KSpaceEwaldParams
     double alpha;
     /// Relative accuracy target in (0, 1); sets the reciprocal-vector cutoff.
     double accuracy = 1e-5;
+    /// Reciprocal z period in units of the physical height, empty for 3D.
+    std::optional<double> slab_factor = std::nullopt;
 };
 inline bool operator==(const KSpaceEwaldParams& a, const KSpaceEwaldParams& b)
 {
-    return a.alpha == b.alpha && a.accuracy == b.accuracy;
+    return a.alpha == b.alpha && a.accuracy == b.accuracy && a.slab_factor == b.slab_factor;
 }
 
 /// @brief Constructor parameters of `cpu::ImproperCvff(K, d, n)` — the
 ///        Amber/GAFF improper V = K (1 + d cos(n φ)), d = ±1.
 ///
-/// Registered beside the task wire like `KSpacePppmParams`: a launcher
+/// Registered beside the task wire: a launcher
 /// payload cannot name it.
 struct ImproperCvffParams
 {
@@ -1160,39 +1181,23 @@ inline bool operator==(const IsotropicCellRelaxParams& a, const IsotropicCellRel
     return a.P_target == b.P_target && a.alpha0 == b.alpha0 && a.max_scale == b.max_scale && a.bulk_mod == b.bulk_mod;
 }
 
-/// @brief Wire mirror of the parameters of
-///        `cpu::minimizer::AnisotropicCellRelax`.
-///
-/// The orthorhombic variant of `IsotropicCellRelaxParams`: the three box edges
-/// scale independently from their own diagonal stress components, so the cell
-/// changes shape as well as volume. The tilt factors stay put — shear is
-/// `TriclinicCellRelaxParams`.
-///
-/// The per-axis mask constrains the cell: a `false` axis is never scaled and
-/// never enters the residual, so a constrained direction's reaction stress
-/// cannot block convergence.
+/// @brief Scalar normal pressure [style pressure] and independent x/y/z mask.
+struct UniformStress
+{
+    double pressure = 0;
+    std::array<bool, 3> axes{true, true, true};
+    bool operator==(const UniformStress&) const = default;
+};
+
+/// @brief Orthorhombic cell step with scalar or independent normal pressures.
 struct AnisotropicCellRelaxParams
 {
-    /// @brief Target pressure [style pressure], the same on every relaxed axis.
-    double P_target = 0.0;
-    /// @brief Per-axis relative scale gain (dimensionless).
+    std::variant<UniformStress, StressTarget::Diagonal> target;
     double alpha0 = 0.05;
-    /// @brief Cap on `|s−1|` per axis per step (dimensionless).
     double max_scale = 0.05;
-    /// @brief Soft bulk modulus [style pressure] dividing the step.
-    std::optional<double> bulk_mod; ///< Empty is 1 eV/Å³ in the run's style.
-    /// @brief Relax the x box edge; `false` freezes it.
-    bool relax_x = true;
-    /// @brief Relax the y box edge; `false` freezes it.
-    bool relax_y = true;
-    /// @brief Relax the z box edge; `false` freezes it.
-    bool relax_z = true;
+    std::optional<double> bulk_mod;
+    bool operator==(const AnisotropicCellRelaxParams&) const = default;
 };
-inline bool operator==(const AnisotropicCellRelaxParams& a, const AnisotropicCellRelaxParams& b)
-{
-    return a.P_target == b.P_target && a.alpha0 == b.alpha0 && a.max_scale == b.max_scale && a.bulk_mod == b.bulk_mod &&
-           a.relax_x == b.relax_x && a.relax_y == b.relax_y && a.relax_z == b.relax_z;
-}
 
 /// @brief Wire mirror of the parameters of
 ///        `cpu::minimizer::TriclinicCellRelax`.
@@ -1203,9 +1208,7 @@ inline bool operator==(const AnisotropicCellRelaxParams& a, const AnisotropicCel
 /// cubic relaxers' `max_scale` — the capped quantity is a strain component,
 /// not a length ratio.
 ///
-/// There is no `P_target`: this relaxer drives the cell towards ZERO stress
-/// (the 0 K geometry), which is why its matching criterion is
-/// `StressConvergedParams` rather than `PressureConvergedParams`.
+/// All six components default to active zero pressure.
 struct TriclinicCellRelaxParams
 {
     /// @brief Strain gain (dimensionless) — the proportionality between the
@@ -1215,11 +1218,9 @@ struct TriclinicCellRelaxParams
     double max_strain = 0.05;
     /// @brief Soft modulus [style pressure] dividing the step.
     std::optional<double> bulk_mod; ///< Empty is 1 eV/Å³ in the run's style.
+    StressTarget::Components target{0, 0, 0, 0, 0, 0};
+    bool operator==(const TriclinicCellRelaxParams&) const = default;
 };
-inline bool operator==(const TriclinicCellRelaxParams& a, const TriclinicCellRelaxParams& b)
-{
-    return a.alpha0 == b.alpha0 && a.max_strain == b.max_strain && a.bulk_mod == b.bulk_mod;
-}
 
 /// @brief Wire mirror of the parameters of
 ///        `cpu::minimizer::JointIsotropicRelax`.
@@ -1305,38 +1306,15 @@ inline bool operator==(const PressureConvergedParams& a, const PressureConverged
     return a.P_target == b.P_target && a.ptol == b.ptol;
 }
 
-/// @brief Mirrors all five `cpu::StressConverged` constructor arguments.
-///
-/// The per-axis termination test: it reads the same extensive Voigt virial
-/// `kStress` [style energy] as `PressureConvergedParams` and judges the intensive
-/// diagonal stress `σ_dd = W_dd/V` [style pressure] of every UNMASKED axis against
-/// `sigma_target`, which is what pairs it with
-/// `AnisotropicCellRelaxParams::relax_*` — mask the same
-/// axes on both and a constrained direction's reaction stress cannot block
-/// convergence.
-///
-/// Two invariants, both `cpu::StressConverged`'s own and both mirrored at
-/// `TaskSpec` construction: `stol > 0`, and at least one axis judged — an
-/// all-masked criterion would test nothing and declare victory.
+/// @brief Stress objective and strict tolerance [style pressure].
+/// An omitted objective follows a component-target optimizer, otherwise
+/// it tests the three normal pressures against zero.
 struct StressConvergedParams
 {
-    /// @brief Target diagonal stress [style pressure]; 0 is a relaxed cell.
-    double sigma_target = 0.0;
-    /// @brief Absolute stress tolerance [style pressure]; must be > 0, or
-    ///        `units::kStyleDefault` (1e-4 eV/Å³ in the run's style).
+    std::variant<std::monostate, UniformStress, StressTarget::Components> target;
     double stol = units::kStyleDefault;
-    /// @brief Judge σ_xx.
-    bool check_x = true;
-    /// @brief Judge σ_yy.
-    bool check_y = true;
-    /// @brief Judge σ_zz.
-    bool check_z = true;
+    bool operator==(const StressConvergedParams&) const = default;
 };
-inline bool operator==(const StressConvergedParams& a, const StressConvergedParams& b)
-{
-    return a.sigma_target == b.sigma_target && a.stol == b.stol && a.check_x == b.check_x && a.check_y == b.check_y &&
-           a.check_z == b.check_z;
-}
 
 /// @brief The stop policy a `MinimizeTask` carries — one criterion, typed.
 ///
@@ -1436,6 +1414,7 @@ enum class ComponentId : std::uint16_t
     FixLincs = 43,
     ZeroMomentum = 44,
     KSpacePPPM = 45,
+    Brownian = 46,
 };
 
 inline const char* component_name(ComponentId id) noexcept
@@ -1452,6 +1431,8 @@ inline const char* component_name(ComponentId id) noexcept
         return "AngleHarmonic";
     case ComponentId::DihedralMultiHarmonic:
         return "DihedralMultiHarmonic";
+    case ComponentId::Brownian:
+        return "Brownian";
     case ComponentId::VelocityVerlet:
         return "VelocityVerlet";
     case ComponentId::InitVelocity:
@@ -1568,7 +1549,7 @@ using MDComponentParams =
                  PWParams, PairMorseParams, PairBuckParams, PairBornParams, PairYukawaParams, PairWcaParams,
                  PairDpdParams, BondFeneParams, DihedralCharmmParams, ImproperHarmonicParams, PairLJCutCoulLongParams,
                  AngleCosineParams, FixEfieldParams, MrecRecorderParams, FixShakeParams, FixRattleParams,
-                 FixLincsParams, ZeroMomentumParams, KSpacePppmParams>;
+                 FixLincsParams, ZeroMomentumParams, KSpacePppmParams, BrownianParams>;
 
 using MinimizeComponentParams =
     std::variant<PairLJCutParams, NeighborListParams, LBFGSParams, CGParams, FIREParams, IsotropicCellRelaxParams,
@@ -1604,6 +1585,10 @@ inline ComponentId component_id(const MDComponentParams& params)
             else if constexpr (std::is_same_v<P, DihedralMultiHarmonicParams>)
             {
                 return ComponentId::DihedralMultiHarmonic;
+            }
+            else if constexpr (std::is_same_v<P, BrownianParams>)
+            {
+                return ComponentId::Brownian;
             }
             else if constexpr (std::is_same_v<P, VelocityVerletParams>)
             {

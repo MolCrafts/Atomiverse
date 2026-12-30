@@ -18,6 +18,7 @@
 #include <string>
 
 #include "atomiverse/core/precision.h"
+#include "atomiverse/core/unit_system.h"
 
 namespace ATV::cpu
 {
@@ -50,6 +51,15 @@ class NeighborConsumer
     /// zero-hint semantics).
     /// @return Cutoff radius [Å]; `0` = no cutoff declared.
     [[nodiscard]] virtual AccReal neighbor_cutoff() const = 0;
+
+    /// @brief Convert interaction and halo radii to the provider's length unit.
+    /// @param run Unit system of the driver that owns the list.
+    /// @return Identity for consumers already parameterized in run units.
+    [[nodiscard]] virtual units::Conversion cutoff_conversion(const units::UnitSystem& /*run*/) const { return {}; }
+
+    /// @brief Prepare cell-dependent storage before halo refresh or rebuild.
+    /// @param frame Current geometry, including any deformation since the last force.
+    virtual void prepare_neighbor_cell(const Frame& /*unused*/) const {}
 
     [[nodiscard]] virtual NeighborListMode neighbor_list_mode() const { return NeighborListMode::Half; }
 
@@ -143,11 +153,11 @@ class NeighborProvider
 
     /// @brief Reject a consumer whose interaction radius consumes the skin.
     void validate_coverage(const NeighborConsumer& consumer, const std::string& provider_name,
-                           const std::string& consumer_name) const
+                           const std::string& consumer_name, const units::UnitSystem& run) const
     {
         (void)validated_skin();
         const double supported = supported_cutoff();
-        const double required = consumer.neighbor_cutoff();
+        const double required = consumer.cutoff_conversion(run)(consumer.neighbor_cutoff());
         if (!std::isfinite(required) || required < 0 || required > supported)
         {
             throw std::runtime_error("neighbor provider '" + provider_name + "' supports interaction cutoff " +

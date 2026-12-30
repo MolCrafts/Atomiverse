@@ -207,3 +207,9 @@ TEST_F(FIRE, LaunchExcludesAnchorReactionFromSecondMix)
     EXPECT_EQ(frame.span(kAtom_x)[0], 0);
     EXPECT_EQ(frame.span(kAtom_fx)[0], 1.5);
 }
+
+TEST_F(FIRE, LaunchProjectsBeforeClippingAndMeasuresOnlyFreeAxes)
+{
+    fire.set_max_step(0.025);
+    opt_test::expect_axis_step(fire, 0.025, true);
+}

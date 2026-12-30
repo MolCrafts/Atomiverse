@@ -48,4 +48,18 @@ class BandCholesky final : public LinearSolver
     [[nodiscard]] linalg::RealVector solve(const SparseMatrix& matrix, const linalg::RealVector& load) const override;
 };
 
+/// @brief Sparse direct Cholesky in unit lower triangular and diagonal form.
+///        Reorders the free equations to limit fill before each factorization.
+class SparseCholesky final : public LinearSolver
+{
+  public:
+    /// @brief Solve a symmetric positive-definite system without pivoting.
+    /// @param matrix Reduced stiffness, in load per unit unknown.
+    /// @param load Reduced nodal forces [N] or heat flows [W].
+    /// @return Displacements [m] or temperatures [K] in the input equation order.
+    /// @throws std::invalid_argument For inconsistent dimensions, invalid indices or nonfinite data.
+    /// @throws std::runtime_error For a nonpositive or numerically singular pivot or a nonfinite solution.
+    [[nodiscard]] linalg::RealVector solve(const SparseMatrix& matrix, const linalg::RealVector& load) const override;
+};
+
 } // namespace ATV::cpu::fem

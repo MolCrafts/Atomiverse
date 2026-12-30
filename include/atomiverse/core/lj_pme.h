@@ -100,22 +100,48 @@ struct LJScreened
     double fpair, energy;
 };
 
+// Gaussian times the truncated exponential for r^-6 and the additional
+// cubic term for its derivative. Both depend only on x = alpha^2 r^2.
+template <class T>
+struct LJDamping
+{
+    T quadratic, cubic;
+};
+
+template <class T>
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    inline LJDamping<T> lj_damping(T x)
+{
+    using ::exp;
+    const T e = exp(-x);
+    return {e * (1 + x * (1 + .5 * x)), e * x * x * x / 6};
+}
+
+template <class Coeff>
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    inline LJScreened lj_screened(double r2, LJDamping<double> damping, double scale, const Coeff& c)
+{
+    const double inv = 1 / r2;
+    const double r6 = inv * inv * inv;
+    // Subtract the unscaled bare attraction already present in the mesh.
+    const double d2 = damping.quadratic - (1 - scale);
+    const double d3 = d2 + damping.cubic;
+    const double rep = scale * c.lj3 * r6 * r6;
+    const double att = c.lj4 * r6;
+    return {(12 * rep - 6 * att * d3) * inv, rep - att * d2};
+}
+
 template <class Coeff>
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
     inline LJScreened lj_screened(double r2, double alpha, double scale, const Coeff& c)
 {
-    const double inv = 1 / r2;
-    const double r6 = inv * inv * inv;
-    const double x = alpha * alpha * r2;
-    const double e = ::exp(-x);
-    // Subtract the unscaled bare attraction already present in the mesh.
-    const double d2 = e * (1 + x * (1 + .5 * x)) - (1 - scale);
-    const double d3 = d2 + e * x * x * x / 6;
-    const double rep = scale * c.lj3 * r6 * r6;
-    const double att = c.lj4 * r6;
-    return {(12 * rep - 6 * att * d3) * inv, rep - att * d2};
+    return lj_screened(r2, lj_damping(alpha * alpha * r2), scale, c);
 }
 
 inline double lj_binomial_weight(const LJPairCoeff& diagonal, int a)
@@ -189,51 +215,103 @@ struct LJChannels
     }
 };
 
-// Orthogonal cells make G invariant under each axis reflection. At Nyquist
-// the conjugate keeps that axis: odd derivatives and mixed products with
-// exactly one such axis cancel. Both Nyquist indices survive in a shear.
+// Gaussian r^-6 split (Isele-Holder, Mitchell and Ismail, JCP 137, 174107).
+// At fixed fractional positions only 1/V and k = 2π H^-T h vary with strain.
+// For R(b) = exp(-b²) + n, b R'(b) = 3n. Form the tensor directly so a
+// vanishing radial factor never enters a denominator.
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
-    inline PppmHalfMode lj_half_mode(const int m[3], const int mesh[3], const double lengths[3], double alpha,
-                                     int order, const double* gf)
+    inline PppmHalfMode lj_cartesian_mode(const double k[3], double alpha, double window, double denom)
 {
-    double k[3];
-    double s[3];
-    double sq = 0;
-    double window = 1;
-    bool ny[3];
-    for (int d = 0; d < 3; ++d)
-    {
-        const int h = pppm_signed_mode(m[d], mesh[d]);
-        const double u = units::pi * h / mesh[d];
-        k[d] = 2 * units::pi * h / lengths[d];
-        sq += k[d] * k[d];
-        ny[d] = 2 * h == -mesh[d];
-        s[d] = ::sin(u);
-        s[d] *= s[d];
-        window *= pppm_powsinxx(u, 2 * order);
-    }
     PppmHalfMode mode;
+    const double sq = k[0] * k[0] + k[1] * k[1] + k[2] * k[2];
     if (sq == 0)
         return mode;
     const double b = ::sqrt(sq) / (2 * alpha);
     const double e = ::exp(-b * b);
-    const double nom = 2 * b * b * (b * ::sqrt(units::pi) * ::erfc(b) - e);
-    const double H = nom + e;
-    const double D = pppm_gf_denom_scalar(gf, order, s[0], s[1], s[2]);
-    mode.green = 2 * lj_zero_prefactor(alpha) * H * window / D;
-    const double v = 3 / sq * (H == 0 ? 1 : nom / H);
+    const double n = 2 * b * b * (b * ::sqrt(units::pi) * ::erfc(b) - e);
+    const double prefactor = 2 * lj_zero_prefactor(alpha);
+    mode.green = prefactor * (n + e) * window / denom;
+    const double v = prefactor * window / denom * (3 * n / sq);
     for (int d = 0; d < 3; ++d)
     {
-        mode.ik[d] = ny[d] ? 0 : k[d] * mode.green;
-        mode.virial[d] = mode.green * (1 + v * k[d] * k[d]);
+        mode.ik[d] = k[d] * mode.green;
+        mode.virial[d] = mode.green + v * k[d] * k[d];
     }
-    int c = 3;
-    for (int i = 0; i < 2; ++i)
+    mode.virial[3] = v * k[0] * k[1];
+    mode.virial[4] = v * k[0] * k[2];
+    mode.virial[5] = v * k[1] * k[2];
+    return mode;
+}
+
+// Geometry is the three lengths for a diagonal cell, otherwise row-major H^-1.
+// The spline multiplier is even in each index and shared by modular partners.
+template <bool Tilted = false>
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    inline PppmHalfMode lj_half_mode(const int m[3], const int mesh[3], const double* geometry, double alpha, int order,
+                                     const double* gf)
+{
+    double k[3];
+    double s[3];
+    double window = 1;
+    int h[3];
+    bool ny[3];
+    for (int d = 0; d < 3; ++d)
     {
-        for (int j = i + 1; j < 3; ++j)
-            mode.virial[c++] = ny[i] == ny[j] ? mode.green * v * k[i] * k[j] : 0;
+        h[d] = pppm_signed_mode(m[d], mesh[d]);
+        const double u = units::pi * h[d] / mesh[d];
+        ny[d] = 2 * h[d] == -mesh[d];
+        s[d] = ::sin(u);
+        s[d] *= s[d];
+        window *= pppm_powsinxx(u, 2 * order);
+    }
+    if constexpr (Tilted)
+    {
+        pppm_wavevector(h[0], h[1], h[2], geometry, k);
+    }
+    else
+    {
+        for (int d = 0; d < 3; ++d)
+            k[d] = 2 * units::pi * h[d] / geometry[d];
+    }
+    const double denom = pppm_gf_denom_scalar(gf, order, s[0], s[1], s[2]);
+    auto mode = lj_cartesian_mode(k, alpha, window, denom);
+    if (!ny[0] && !ny[1] && !ny[2])
+        return mode;
+
+    // Project ik onto the Hermitian part on every plane. Only interior z
+    // modes represent both partners in the energy and virial sums.
+    if constexpr (Tilted)
+    {
+        double kp[3];
+        pppm_wavevector(ny[0] ? h[0] : -h[0], ny[1] ? h[1] : -h[1], ny[2] ? h[2] : -h[2], geometry, kp);
+        const auto partner = lj_cartesian_mode(kp, alpha, window, denom);
+        for (int d = 0; d < 3; ++d)
+            mode.ik[d] = .5 * (mode.ik[d] - partner.ik[d]);
+        if (m[2] != 0 && !ny[2])
+        {
+            mode.green = .5 * (mode.green + partner.green);
+            for (int d = 0; d < 6; ++d)
+                mode.virial[d] = .5 * (mode.virial[d] + partner.virial[d]);
+        }
+    }
+    else
+    {
+        // Axis reflection preserves G only for diagonal cells.
+        for (int d = 0; d < 3; ++d)
+        {
+            if (ny[d])
+                mode.ik[d] = 0;
+        }
+        if (ny[0] != ny[1])
+            mode.virial[3] = 0;
+        if (ny[0] != ny[2])
+            mode.virial[4] = 0;
+        if (ny[1] != ny[2])
+            mode.virial[5] = 0;
     }
     return mode;
 }

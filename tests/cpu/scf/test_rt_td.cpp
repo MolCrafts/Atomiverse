@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/rt_td.h"
+#include "atomiverse/cpu/scf/uhf.h"
 #include <gtest/gtest.h>
 #include <limits>
 namespace
@@ -26,6 +27,15 @@ TEST(RTTDHF, RunRejectsPeriodicReferenceBeforeSCF)
     RHF hf(BasisSet::STO3G);
     hf.set_periodic(true);
     ATV::cpu::Frame frame(2);
+    RTTDHF method(hf, .01, 1, {});
+    EXPECT_THROW(method.run(frame), std::invalid_argument);
+}
+
+TEST(RTTDHF, RunRejectsShiftedUnrestrictedReferenceBeforeSCF)
+{
+    UHF hf(BasisSet::STO3G, 1, 0);
+    hf.set_level_shift(.1);
+    ATV::cpu::Frame frame(1);
     RTTDHF method(hf, .01, 1, {});
     EXPECT_THROW(method.run(frame), std::invalid_argument);
 }

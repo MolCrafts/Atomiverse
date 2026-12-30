@@ -6,14 +6,14 @@
 
 namespace ATV::cpu
 {
-/// @brief Periodic 12-6 LJ with PPPM dispersion on one orthorhombic cell.
+/// @brief Periodic 12-6 LJ with PPPM dispersion on one orthorhombic or triclinic cell.
 /// Fixed particle types and topology. The cell may change between force calls.
 class PairLJPME final : public PairPotential
 {
   public:
     /// @brief Resolve typed LJ interactions and select the contribution to publish.
     /// @param rows Diagonal and optional explicit cross rows in run units.
-    /// @param cutoff Common unshifted real cutoff [length], below half each edge.
+    /// @param cutoff Common unshifted real cutoff [length], below half every face height.
     /// @param alpha Dispersion splitting parameter [inverse length].
     /// @param mesh Fixed FFT dimensions [points].
     /// @param order Centered assignment order [3..7].

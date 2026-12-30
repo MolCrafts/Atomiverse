@@ -1,8 +1,8 @@
 /// @file cpu/scf/adc.h
-/// @brief ADC(2) / ADC(2)-x excitation energies (public API, result-only).
+/// @brief Neutral ADC(3), IP-ADC(2) and IP-ADC(3) on UHF and neutral and charged ADC on RHF.
 ///
-/// User path: `ADC<RHF>{mf}.adc2` / `adc2x` / `ip_adc2` /
-/// `cvs_ip_adc2` / `ea_adc2` after `mf.calc_energy` (not a member of `RHF`). EE is
+/// After `mf.calc_energy`, call `ADC<RHF>{mf}.adc2` / `adc2x` / `ip_adc2` /
+/// `ip_adc2_density` / `cvs_ip_adc2` / `cvs_ip_adc2x` / `ea_adc2` / `ea_adc3`. EE is
 /// `method_type='ee'` (`adc(2)` or `adc(2)-x`); IP and EA are
 /// `method_type='ip'` / `'ea'`.
 ///
@@ -16,10 +16,17 @@
 ///   (vvvv / oovv / ovvo / oooo).
 #pragma once
 
+#include <optional>
+#include <string>
 #include <vector>
+#include <xtensor/containers/xtensor.hpp>
 
 namespace ATV::cpu::scf
 {
+namespace internal
+{
+enum class IpOrder;
+}
 
 /// @brief ADC(2) / ADC(2)-x electronic excitation energies on a closed-shell
 ///        RHF reference (singlet EE manifold). Same result shape for both
@@ -34,7 +41,7 @@ struct ADC2Result
     double e_corr_mp2_ha = 0.0;
 };
 
-/// @brief Strict ADC(2) ionization potentials on a closed-shell RHF reference.
+/// @brief Ionization potentials from strict ADC(2) on RHF or UHF and extended ADC(2)-x on RHF.
 struct IPADC2Result
 {
     /// @brief ADC(2) ionization potentials IP [eV], ascending.
@@ -43,6 +50,15 @@ struct IPADC2Result
     /// @brief MP2 ground-state correlation energy of the same reference
     ///        [Hartree] (doubles-only MP2).
     double e_corr_mp2_ha = 0.0;
+};
+
+/// @brief Unrelaxed, spin-summed N-1 state densities in ascending IP order.
+struct IPADC2DensityResult
+{
+    IPADC2Result spectrum;                ///< Ionizations [eV] and MP2 correlation [Ha].
+    std::vector<double> residual_norm_ha; ///< Full right residual norms [Ha].
+    xt::xtensor<double, 2> mo_coeff;      ///< Reference coefficients [AO, MO].
+    xt::xtensor<double, 3> density_mo;    ///< One-particle densities [root, MO, MO], trace N-1.
 };
 
 /// @brief Strict EA-ADC(2) electron-attachment energies on a closed-shell RHF
@@ -64,7 +80,15 @@ struct EAADC2Result
     std::vector<double> spec_factor;
 };
 
-/// @brief ADC(2) family on a converged closed-shell mean-field reference.
+/// @brief Third-order electron attachment on a closed-shell reference.
+struct EAADC3Result
+{
+    std::vector<double> energy_ev;        ///< Ascending E(N+1) - E(N) [eV].
+    std::vector<double> spec_factor;      ///< Paired spin-summed pole strengths, dimensionless.
+    std::vector<double> residual_norm_ha; ///< Metric norms of the secular residuals [Ha].
+};
+
+/// @brief Neutral and charged ADC on a converged closed-shell mean-field reference.
 ///
 /// Not a method of `RHF` or `MeanFieldMethod`. Call `mf.calc_energy` first.
 /// Instantiated for `RHF`.
@@ -101,6 +125,11 @@ class ADC
     ///         the system has no virtual orbitals.
     [[nodiscard]] IPADC2Result ip_adc2(int n_states = 1) const;
 
+    /// @brief Compute all-electron IP-ADC(2) state densities on the latest converged RHF reference.
+    /// @param n_states Number of lowest ionizations, from one through the occupied count.
+    /// @return Spectrum, residuals [Ha], canonical orbitals and unrelaxed spatial MO densities.
+    [[nodiscard]] IPADC2DensityResult ip_adc2_density(int n_states = 1) const;
+
     /// @brief Core-valence separated IP-ADC(2) with all-electron MP2.
     /// @param n_core Count c of lowest-energy occupied orbitals (1 to o).
     /// @param n_states Lowest roots to return, including satellites, up to
@@ -109,6 +138,14 @@ class ADC
     /// @throws std::runtime_error if the reference has no converged result.
     /// @throws std::invalid_argument for invalid counts or no virtuals.
     [[nodiscard]] IPADC2Result cvs_ip_adc2(int n_core, int n_states = 1) const;
+
+    /// @brief Core-valence separated IP-ADC(2)-x with first-order doubles interactions.
+    /// @param n_core Count c of lowest-energy occupied orbitals (1 to o).
+    /// @param n_states Lowest roots including satellites, from 1 to c + v c (2 o - c).
+    /// @return Ascending ionization energies [eV] and all-electron MP2 correlation [Ha].
+    /// @throws std::runtime_error for missing reference or unconverged roots.
+    /// @throws std::invalid_argument for invalid counts or no virtuals.
+    [[nodiscard]] IPADC2Result cvs_ip_adc2x(int n_core, int n_states = 1) const;
 
     /// @brief Strict EA-ADC(2) electron-attachment energies.
     /// @param n_states Number of lowest EA roots
@@ -119,9 +156,74 @@ class ADC
     ///         system has no virtual orbitals.
     [[nodiscard]] EAADC2Result ea_adc2(int n_states = 1) const;
 
+    /// @brief EA-ADC(3) on the latest canonical RHF result, with full transition moments.
+    /// Correlates all explicit electrons. An effective core potential (ECP) in the
+    /// RHF reference continues to represent the core electrons it replaces.
+    /// @param n_states Lowest roots to return, from 1 through v + o v² for o occupied and v virtual orbitals.
+    /// @return Signed attachment energies [eV], pole strengths and residual norms [Ha].
+    /// @throws std::invalid_argument For unsupported references or invalid root counts.
+    /// @throws std::runtime_error For missing convergence, an MP2 doubles denominator
+    ///         of magnitude below 1e-12 Ha or a failed residual check.
+    [[nodiscard]] EAADC3Result ea_adc3(int n_states = 1) const;
+
   private:
-    [[nodiscard]] IPADC2Result solve_ip(int n_states, int n_core) const;
+    [[nodiscard]] IPADC2Result solve_ip(int n_states, int n_core, internal::IpOrder order,
+                                        IPADC2DensityResult* density = nullptr) const;
     const Method* mf_ = nullptr;
+};
+
+class UHF;
+
+/// @brief Spin-conserving neutral ADC(3) roots on a UHF determinant.
+struct ADC3Result
+{
+    std::vector<double> energy_ev;        ///< Signed excitation energies [eV], ascending.
+    std::vector<double> residual_norm_ha; ///< Norms of the full secular residuals [Ha].
+};
+
+/// @brief Unrestricted IP-ADC(3) spectrum, with one entry per root.
+struct UIPADC3Result
+{
+    /// @brief Ascending signed E(N−1) − E(N) [eV].
+    std::vector<double> energy_ev;
+    /// @brief Removed electron spin ("alpha" or "beta").
+    std::vector<std::string> removed_spin;
+    /// @brief Norm of each normalized eigenvector's residual [Ha].
+    std::vector<double> residual_norm_ha;
+};
+
+/// @brief All-electron neutral ADC(3), IP-ADC(2) and IP-ADC(3) on canonical UHF.
+template <>
+class ADC<UHF>
+{
+  public:
+    /// @brief Borrow a reference that must outlive this solver.
+    /// @param mf Real unrestricted Hartree–Fock method.
+    explicit ADC(const UHF& mf) : mf_(mf) {}
+    /// @brief Solve on the latest converged canonical determinant.
+    /// @param n_states Number of lowest roots, including negative and near-zero roots.
+    /// @return Energies [eV] and residual norms [Ha] in ascending energy order.
+    [[nodiscard]] ADC3Result solve(int n_states = 1) const;
+
+    /// @brief Solve both spin-removal sectors without freezing ground-state orbitals.
+    /// Requires direct Coulomb integrals without density fitting.
+    /// @param n_core Positive number of lowest occupied orbitals per spin, or
+    ///        std::nullopt to include all occupied orbitals of each spin.
+    /// @param n_states Number of lowest roots including satellites and multiplicities.
+    /// @return Ascending ionization energies [eV] and all-electron MP2 correlation [Ha].
+    /// @throws std::invalid_argument For incompatible references or out-of-range counts.
+    /// @throws std::runtime_error For absent or stale results or numerical failure.
+    [[nodiscard]] IPADC2Result cvs_ip_adc2(std::optional<int> n_core, int n_states = 1) const;
+
+    /// @brief Solve the non-Dyson IP-ADC(3) eigenproblem with all orbitals.
+    /// @param n_states Number of lowest roots across the two removal sectors.
+    /// @return Signed ionization energies [eV], spin labels and residuals [Ha].
+    /// @throws std::invalid_argument For invalid counts or incompatible references.
+    /// @throws std::runtime_error For stale or unconverged references or eigenvectors.
+    [[nodiscard]] UIPADC3Result ip_adc3(int n_states = 1) const;
+
+  private:
+    const UHF& mf_;
 };
 
 } // namespace ATV::cpu::scf

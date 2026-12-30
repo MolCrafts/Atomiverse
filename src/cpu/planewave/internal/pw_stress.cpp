@@ -430,9 +430,18 @@ double nscf_energy_ry(const cpu::Frame& frame, const PW& method, PWStrainReferen
 
 } // namespace
 
-bool qualifies_mp_tensor(cpu::xc::XCType functional, int order, bool empty_seed)
+bool qualifies_stress_tensor(cpu::xc::XCType functional, electronic::Smearing filling, int order, bool empty_seed)
 {
-    return order == 1 && (functional == cpu::xc::XCType::LSDA || (!empty_seed && cpu::xc::is_pbe_family(functional)));
+    using cpu::xc::XCType;
+    using electronic::Smearing;
+    const bool lsda_or_blyp = functional == XCType::LSDA || functional == XCType::BLYP;
+    if (filling == Smearing::methfessel_paxton)
+        return order == 1 && (lsda_or_blyp || (!empty_seed && cpu::xc::is_pbe_family(functional)));
+
+    const bool fixed_or_fd = filling == Smearing::none || filling == Smearing::fermi_dirac;
+    if (functional == XCType::PZ81)
+        return fixed_or_fd;
+    return (fixed_or_fd || filling == Smearing::gaussian) && (lsda_or_blyp || cpu::xc::has_pbe_correlation(functional));
 }
 
 std::array<double, 6> pw_stress_fd_impl(const cpu::Frame& frame, const PW& method, double h)

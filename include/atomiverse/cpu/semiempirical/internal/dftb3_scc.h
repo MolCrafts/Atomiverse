@@ -3,6 +3,7 @@
 ///        kernel. Users never construct this; Frame is the only I/O currency.
 #pragma once
 
+#include <optional>
 #include <vector>
 
 namespace ATV::cpu::semiempirical::internal
@@ -53,13 +54,14 @@ class Dftb3Scc
     /// below use Ha instead of eV and Bohr instead of Å for this overload.
     /// The on-site directed coefficient is half the Hubbard derivative.
     Dftb3Scc(const std::vector<double>& u_ha, const std::vector<double>& du_ha,
-             const std::vector<double>& distance_bohr, const std::vector<int>& species);
+             const std::vector<double>& distance_bohr, const std::vector<int>& species, std::optional<double> exponent);
 
     /// @brief Reserve molecular pair storage for a fixed atom count.
     explicit Dftb3Scc(int atoms);
     /// @brief Refill every pair from the current 3ob parameters and geometry.
     void refresh(const std::vector<double>& u_ha, const std::vector<double>& du_ha,
-                 const std::vector<double>& distance_bohr, const std::vector<int>& species);
+                 const std::vector<double>& distance_bohr, const std::vector<int>& species,
+                 std::optional<double> exponent);
 
     /// @brief Number of atoms.
     [[nodiscard]] int size() const { return n_; }
@@ -147,6 +149,11 @@ class Dftb3Scc
 
     /// Write the molecular potential into preallocated SCC storage.
     void molecular_potential(const std::vector<double>& q, std::vector<double>& v) const;
+
+    /// @brief Charge Hessian of the molecular SCC energy at fixed geometry.
+    /// @param q Electron excess per atom [e].
+    /// @return Symmetric row-major atom matrix [Ha/e²].
+    [[nodiscard]] std::vector<double> molecular_hessian(const std::vector<double>& q) const;
 
     static double screening_cutoff(double ua, double ub);
 

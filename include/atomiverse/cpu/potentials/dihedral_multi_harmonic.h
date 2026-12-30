@@ -27,6 +27,7 @@ class DihedralMultiHarmonic : public Dihedral
     void compute(const LaunchContext& ctx) override;
 
   private:
+    friend class ATV::cpu::internal::BondedTypes;
     std::vector<std::vector<double>> Cn_;
     /// Per-type "any nonzero coefficient" flag — an all-zero type (the other
     /// member of a hybrid dihedral split owns it) is skipped in the hot loop.

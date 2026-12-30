@@ -27,7 +27,8 @@ TransitionSpace::TransitionSpace(const RealVector& occupied, const RealVector& v
     }
 }
 
-TransitionSpace::TransitionSpace(const RealVector& occupied, const RealVector& virtuals, double min_ev, double max_ev)
+TransitionSpace::TransitionSpace(const RealVector& occupied, const RealVector& virtuals, double min_ev, double max_ev,
+                                 Empty empty)
 {
     if (!std::isfinite(min_ev) || !std::isfinite(max_ev) || min_ev > max_ev)
         throw std::invalid_argument("TDDFT::rew requires finite min_ev <= max_ev");
@@ -41,7 +42,7 @@ TransitionSpace::TransitionSpace(const RealVector& occupied, const RealVector& v
                 pairs_.push_back({a, i, gap});
         }
     }
-    if (pairs_.empty())
+    if (pairs_.empty() && empty == Empty::Reject)
         throw std::invalid_argument("TDDFT::rew window contains no transitions");
 }
 } // namespace ATV::cpu::scf::internal

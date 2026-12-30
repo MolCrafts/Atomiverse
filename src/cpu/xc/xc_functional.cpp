@@ -10,7 +10,9 @@
 
 #include "atomiverse/cpu/xc/xc_functional.h"
 
+#include "m06_2x.h"
 #include "wb97m/kernel.h"
+#include "wb97x.h"
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/xc/internal/pade.h"
@@ -89,6 +91,18 @@ struct SpinPowers
     }
 };
 
+// f(zeta) - f(1) near full polarization. Use the minority fraction q
+// and log_majority = log1p(-q) to avoid subtracting two nearly equal
+// spin powers. The epsilon floor applies to the empty reference spin too.
+double spin_interpolation_difference(double q, double log_majority)
+{
+    constexpr double eps = std::numeric_limits<double>::epsilon();
+    const double minority = std::max(2 * q, eps);
+    return (2 * electronic::internal::kCubeRootTwo * std::expm1((4.0 / 3) * log_majority) +
+            minority * std::cbrt(minority) - eps * std::cbrt(eps)) /
+           electronic::internal::kSpinInterpolationDenominator;
+}
+
 // ── Slater exchange ─────────────────────────────────────────────────────
 
 // Spin-polarized Slater exchange:
@@ -165,11 +179,17 @@ void pw92_G(T rs, const PW92Params& p, T& G, T& dG_drs, bool rounded_pw92 = fals
     dG_drs = -2.0 * A * (p.alpha1 * q2 + prefactor * dq2_drs);
 }
 
+// The spin decomposition also needs the individual channels before mixing.
+struct PW92Channels
+{
+    double unpolarized, polarized, stiffness;
+};
+
 // PW92 epsilon_c(rs,zeta) and its parameter derivatives [Hartree].
 // This is an internal formula, not a density-functional output convention.
 template <bool Original = false>
-void pw92_epsilon(double rs, const SpinPowers& spin, double& epsilon, double& dec_drs, double& dec_dz,
-                  bool rounded_pw92 = false)
+PW92Channels pw92_epsilon(double rs, const SpinPowers& spin, double& epsilon, double& dec_drs, double& dec_dz,
+                          bool rounded_pw92 = false)
 {
     // Three published roundings: the original A values with full-precision
     // curvature, the original table throughout, and the higher-precision
@@ -193,7 +213,7 @@ void pw92_epsilon(double rs, const SpinPowers& spin, double& epsilon, double& de
         epsilon = ecP;
         dec_drs = decP_drs;
         dec_dz = 0;
-        return;
+        return {ecP, 0, 0};
     }
     pw92_G<Original>(rs, kPW92_F, ecF, decF_drs, rounded_pw92);
     pw92_G<Original>(rs, kPW92_A, ac, dac_drs, rounded_pw92);
@@ -212,6 +232,7 @@ void pw92_epsilon(double rs, const SpinPowers& spin, double& epsilon, double& de
     // dε_c/dζ
     double dz4 = 4.0 * zeta * zeta * zeta;
     dec_dz = ac / curvature * (dfz * (1.0 - z4) - fz * dz4) + (ecF - ecP) * (dfz * z4 + fz * dz4);
+    return {ecP, ecF, ac};
 }
 
 // Complete PW92 functional: f_c [Hartree/Bohr^3] and df_c/drho_sigma.
@@ -246,6 +267,211 @@ void pw92_correlation(double rho_a, double rho_b, double& fc, double& vc_a, doub
     vc_a = epsilon - rs3_dec - (zeta - 1.0) * dec_dz;
     vc_b = epsilon - rs3_dec - (zeta + 1.0) * dec_dz;
     fc = physical_rho * epsilon;
+}
+
+// M06-2X per spin. Keep the PW92 like-spin density and potential for
+// subtraction from the total before applying the opposite-spin factor.
+struct M06Spin
+{
+    double n, x, z, tau, dtau, local, potential;
+    double energy, vrho, vsigma, vtau;
+    bool below_bound;
+};
+
+template <bool First>
+M06Spin m06_spin(double n, double sigma, double kinetic_density)
+{
+    using namespace internal::m062x;
+    const double tau_w = sigma / (8 * n);
+    const bool below_bound = kinetic_density < tau_w;
+    const double tau = below_bound ? tau_w : kinetic_density;
+    const double root = std::cbrt(n);
+    const double n53 = n * root * root;
+    const double inv53 = 1 / n53;
+    const double x = sigma * inv53 / n;
+    const double uniform = 0.3 * std::pow(6 * units::pi * units::pi, 2.0 / 3);
+    const double z = 2 * (tau * inv53 - uniform);
+    // At the spin floor neither exchange nor the polarized PW92 channel
+    // contributes. Keep the reduced variables for opposite-spin correlation,
+    // but subtract no local energy or potential for the screened spin.
+    if (n <= kSpinDensMin)
+        return {n, x, z, tau, 2 * inv53, 0, 0, 0, 0, 0, 0, below_bound};
+
+    const double tau0 = uniform * n53;
+    const double w = (tau0 - tau) / (tau0 + tau);
+    const auto fit = polynomial<First>(exchange, w);
+    electronic::internal::SpinExchange ex{};
+    if (n < electronic::internal::kSpinExchangeDensityFloor)
+    {
+        ex = electronic::internal::pbe722_exchange(n, sigma);
+    }
+    else
+    {
+        electronic::internal::gga_exchange_spin(n, root, sigma, ex.energy, ex.potential, ex.sigma,
+                                                electronic::kPbeParameters);
+    }
+
+    const double rs = std::cbrt(3 / (4 * units::pi)) / root;
+    double ec = 0;
+    double radial = 0;
+    pw92_G(rs, kPW92_F, ec, radial);
+    const auto h = correlation<First>(like, x, z, 2 * tau * inv53);
+    // The Fermi-hole curvature factor D = 1 - tau_W/tau removes
+    // the same-spin correlation of a single occupied orbital.
+    const double ratio = tau_w / tau;
+    const double d = (tau - tau_w) / tau;
+    const double local = n * ec;
+    M06Spin s{n, x, z, tau,        2 * inv53, local, ec - rs * radial / 3, ex.energy * fit.value + local * h.value * d,
+              0, 0, 0, below_bound};
+    if constexpr (First)
+    {
+        // In dilute tails w approaches -1. Differentiate the quotient
+        // directly to avoid cancellation in both 1+w and 1-w².
+        const double exchange_tau = -2 * ex.energy * fit.slope * (tau0 / (tau0 + tau)) / (tau0 + tau);
+        const double dh = -(8 * x * h.dx + 10 * tau * inv53 * h.dz) / (3 * n);
+        s.vrho = ex.potential * fit.value - (5.0 / 3) * (tau / n) * exchange_tau + s.potential * h.value * d +
+                 local * (dh * d + h.value * ratio / n);
+        s.vsigma = ex.sigma * fit.value + ec * (d * inv53 * h.dx - h.value / (8 * tau));
+        s.vtau = exchange_tau + local * (d * s.dtau * h.dz + h.value * ratio / tau);
+    }
+    return s;
+}
+
+// Near full polarization the opposite-spin energy is O(q), where q is
+// the minority fraction. Direct subtraction loses O(epsilon/q) relative
+// accuracy, which carries into the minority sigma and tau derivatives.
+double m06_opposite(const M06Spin& a, const M06Spin& b, double& va, double& vb)
+{
+    const double na = a.n;
+    const double nb = b.n;
+    const double n = na + nb;
+    const double rs = std::cbrt(3 / (4 * units::pi * n));
+    SpinPowers spin((na - nb) / n, 2 * na / n, 2 * nb / n);
+    // Test 2 n_min <= epsilon (n_max + n_min) without rounding the
+    // total across the boundary. The clipped spin power is constant.
+    // Drop its polarized subtraction only, retaining the same-spin fit.
+    constexpr double half_eps = std::numeric_limits<double>::epsilon() / 2;
+    const auto& majority = na < nb ? b : a;
+    const auto& minority = na < nb ? a : b;
+    const bool clipped = minority.n - half_eps * majority.n <= half_eps * minority.n;
+    if (clipped)
+        (na < nb ? spin.a13 : spin.b13) = 0;
+    double ec = 0;
+    double dec_drs = 0;
+    double polar = 0;
+    const auto pw = pw92_epsilon(rs, spin, ec, dec_drs, polar);
+    const double v = ec - rs * dec_drs / 3;
+    va = v + spin.zb * polar - (clipped && na < nb ? 0 : a.potential);
+    vb = v - spin.za * polar - (clipped && nb < na ? 0 : b.potential);
+
+    const double q = minority.n / n;
+    if (q >= 0.01)
+        return n * ec - (majority.local + minority.local);
+
+    // Split off F = G_polarized(rs) before mixing.
+    const double log_majority = std::log1p(-q);
+    const double df = spin_interpolation_difference(q, log_majority);
+    const double dz4 = -4 * q * (1 - q) * (1 + spin.zeta * spin.zeta);
+    const double gap = pw.polarized - pw.unpolarized;
+    double mixing = df * gap + (1 + df) * dz4 * (gap - pw.stiffness / kFppZero);
+    double d = std::expm1(-log_majority / 6);
+    if (clipped)
+    {
+        // The endpoint subtracts separately normalized PW92 expressions.
+        // Keep their O(epsilon) constant differences before multiplying by
+        // n: they are as large as q here. With fl = binary64 rounding,
+        // D = fl(2^(4/3)-2), N = fl(1/(2^(4/3)-2)), K = fl(1/f''(0)):
+        constexpr double delta_f = -3.4832620127913427e-16; // N (2^fl(4/3) - 2 - D)
+        constexpr double delta_a = 2.3220969484996066e-17;  // D (N K - 9/8)
+        constexpr double delta_r = 2.0556314822397871e-17;  // fl(cbrt(2))/cbrt(2) - 1
+        mixing += delta_f * gap + delta_a * pw.stiffness;
+        d += delta_r / 2; // d is the relative change in sqrt(rs).
+    }
+
+    // For the majority radius R = rs/(1-q)^(1/3), form F(rs)-F(R)
+    // from the change in the PW92 denominator Q and the log of a ratio.
+    // Each power of sqrt(rs) changes by a factor (1+d)^k - 1.
+    const double d2 = d * (2 + d);
+    const double root = std::sqrt(rs);
+    constexpr auto p = kPW92_F;
+    constexpr double scale = 2 * p.A_mod;
+    const double x = p.beta1 * root;
+    const double y = p.beta2 * rs;
+    const double z = p.beta3 * rs * root;
+    const double w = p.beta4 * rs * rs;
+    const double denominator = scale * (x + y + z + w);
+    const double change = scale * (x * d + y * d2 + z * (d + d2 + d * d2) + w * d2 * (2 + d2));
+    const double log_ratio = std::log1p(-change / ((denominator + change) * (1 + denominator)));
+    const double prefactor = 1 + p.alpha1 * rs;
+    const double shift = p.alpha1 * rs * d2;
+    const double radial = scale * (prefactor + shift) * log_ratio - shift * pw.polarized / prefactor;
+    return n * mixing + majority.n * radial + (minority.n * pw.polarized - (clipped ? 0 : minority.local));
+}
+
+// The total density screen applies before the individual spin floors.
+template <bool Restricted, bool First>
+void m06_batch(const electronic::XcBatch& in, electronic::XcOutput& out)
+{
+    constexpr double tau_min = 1e-20;
+    constexpr double sigma_min = 1e-40;
+    for (std::size_t i = 0; i < in.rho_alpha.size(); ++i)
+    {
+        const double total = in.rho_alpha[i] + in.rho_beta[i];
+        if (total < kSpinDensMin)
+        {
+            out.energy_density[i] = 0;
+            if constexpr (First)
+            {
+                out.vrho_alpha[i] = out.vrho_beta[i] = out.vtau_alpha[i] = out.vtau_beta[i] = 0;
+                out.vsigma_aa[i] = out.vsigma_ab[i] = out.vsigma_bb[i] = 0;
+            }
+            continue;
+        }
+
+        const double na = Restricted ? total / 2 : std::max(kSpinDensMin, in.rho_alpha[i]);
+        const double nb = Restricted ? na : std::max(kSpinDensMin, in.rho_beta[i]);
+        const double ta =
+            Restricted ? std::max(tau_min, in.tau_alpha[i] + in.tau_beta[i]) / 2 : std::max(tau_min, in.tau_alpha[i]);
+        const double tb = Restricted ? ta : std::max(tau_min, in.tau_beta[i]);
+        // Apply the curvature bound after flooring the physical ingredients.
+        const double aa = Restricted ? std::max(sigma_min, in.sigma_aa[i] + 2 * in.sigma_ab[i] + in.sigma_bb[i]) / 4
+                                     : std::max(sigma_min, in.sigma_aa[i]);
+        const double bb = Restricted ? aa : std::max(sigma_min, in.sigma_bb[i]);
+        auto a = m06_spin<First>(na, aa, ta);
+        auto b = Restricted ? a : m06_spin<First>(nb, bb, tb);
+        double va = 0;
+        double vb = 0;
+        const double opposite = m06_opposite(a, b, va, vb);
+        const auto h = internal::m062x::correlation<First>(internal::m062x::unlike, a.x + b.x, a.z + b.z);
+        out.energy_density[i] = (a.energy + b.energy + opposite * h.value) * (total / (na + nb));
+        if constexpr (First)
+        {
+            const auto add_opposite = [&](M06Spin& s, double potential) {
+                s.vrho += potential * h.value - opposite * (8 * s.x * h.dx + 5 * s.tau * s.dtau * h.dz) / (3 * s.n);
+                s.vsigma += opposite * h.dx * s.dtau / (2 * s.n);
+                s.vtau += opposite * h.dz * s.dtau;
+                // Below the von Weizsäcker bound tau_W replaces tau.
+                // Pull its variation back to rho and sigma in both fits.
+                if (s.below_bound)
+                {
+                    s.vrho -= s.vtau * s.tau / s.n;
+                    s.vsigma += s.vtau / (8 * s.n);
+                    s.vtau = 0;
+                }
+            };
+            add_opposite(a, va);
+            if constexpr (!Restricted)
+                add_opposite(b, vb);
+            out.vrho_alpha[i] = a.vrho;
+            out.vrho_beta[i] = Restricted ? a.vrho : b.vrho;
+            out.vtau_alpha[i] = a.vtau;
+            out.vtau_beta[i] = Restricted ? a.vtau : b.vtau;
+            // Restricted sigma = aa + 2 ab + bb, with each spin at sigma/4.
+            out.vsigma_aa[i] = Restricted ? a.vsigma / 2 : a.vsigma;
+            out.vsigma_ab[i] = Restricted ? a.vsigma : 0;
+            out.vsigma_bb[i] = Restricted ? a.vsigma / 2 : b.vsigma;
+        }
+    }
 }
 
 // ── VWN5 correlation ────────────────────────────────────────────────────
@@ -592,6 +818,10 @@ double hybrid_exchange_fraction(XCType type)
         return 0.25; // PBE0
     case XCType::B2PLYP:
         return 0.53; // Grimme B2PLYP a_x (JCP 124, 034108 (2006))
+    case XCType::M062X:
+        return 1 - internal::m062x::exchange[0];
+    case XCType::WB97X:
+        return 1 - internal::wb97x::exchange[0];
     case XCType::WB97M:
         return 0.15; // Full Coulomb; the erf part adds 0.85 at long range.
     case XCType::CAMB3LYP:
@@ -609,9 +839,9 @@ RshExchangeParams rsh_exchange_params(XCType type)
         p.beta = 0.46; // Yanai β (erf-Coulomb HF weight)
         p.mu = 0.33;   // Yanai μ [1/Bohr]
     }
-    else if (type == XCType::WB97M)
+    else if (type == XCType::WB97M || type == XCType::WB97X)
     {
-        p.beta = 0.85;
+        p.beta = 1 - p.alpha;
         p.mu = 0.3;
     }
     return p;
@@ -638,6 +868,8 @@ double hybrid_pt2_fraction(XCType type)
     case XCType::B3LYP:
     case XCType::PBE0:
     case XCType::CAMB3LYP:
+    case XCType::M062X:
+    case XCType::WB97X:
     case XCType::WB97M:
         return 0.0;
     }
@@ -675,6 +907,8 @@ bool is_gga(XCType type)
     case XCType::B2PLYP:
         return true; // B88 + LYP semi-local GGA
     case XCType::CAMB3LYP:
+    case XCType::M062X:
+    case XCType::WB97X:
     case XCType::WB97M:
         return true;
     }
@@ -952,6 +1186,94 @@ void pbe0_semilocal(double ra, double rb, double sigma_aa, double sigma_ab, doub
     out.vsigma_bb = kPBE0_cX * vsig_x_bb + vsig_c_bb;
 }
 
+// Original ωB97X, DOI 10.1063/1.2834918. The spin terms depend on q_s,
+// the opposite-spin polynomial on (q_a+q_b)/2. No mixed Gram term enters.
+XCOutput wb97x_semilocal(double ra, double rb, double aa, double bb)
+{
+    using namespace internal::wb97x;
+    const double total = ra + rb;
+    if (total < kSpinDensMin)
+        return {};
+    const DensityPowers n(std::max(ra, kSpinDensMin), std::max(rb, kSpinDensMin));
+    const double rho = n.alpha + n.beta;
+    const double mu = rsh_exchange_params(XCType::WB97X).mu;
+    const double radius = std::cbrt(3 / (4 * units::pi));
+    struct Channel
+    {
+        double inverse, q, correlation = 0, potential = 0, energy = 0, vrho = 0, dq = 0;
+    };
+    const auto channel = [&](double density, double root, double sigma) {
+        const double power = density * root;
+        const double inverse = 1 / (power * power);
+        static const double floor = std::pow(kSpinDensMin, 4.0 / 3.0);
+        const double q = std::max(sigma, floor * floor) * inverse;
+        Channel s{inverse, q};
+        if (density <= kSpinDensMin)
+            return s;
+        const double rs = radius / root;
+        double ec = 0;
+        double radial = 0;
+        pw92_G<true>(rs, kPW92_F, ec, radial);
+        s.correlation = density * ec;
+        s.potential = ec - rs * radial / 3;
+
+        // ITYH on unenhanced Slater exchange gives a = mu/(2 k_F).
+        const double slater = -kCx * electronic::internal::kCubeRootTwo * power;
+        double ex = 0;
+        double vx = 0;
+        double unused = 0;
+        attenuate_b88_spin(density, mu, slater, (4.0 / 3.0) * slater / density, 0, ex, vx, unused);
+        const auto x = enhance(exchange, 0.004, q);
+        const auto c = enhance(same_spin, 0.2, q);
+        s.energy = ex * x.value + s.correlation * c.value;
+        s.vrho = vx * x.value + s.potential * c.value;
+        s.dq = ex * x.derivative + s.correlation * c.derivative;
+        return s;
+    };
+    const auto a = channel(n.alpha, n.alpha13, aa);
+    const auto b = n.alpha == n.beta && aa == bb ? a : channel(n.beta, n.beta13, bb);
+    double corr = 0;
+    double va = 0;
+    double vb = 0;
+    pw92_correlation<true, true>(n.alpha, n.beta, corr, va, vb);
+    double pair = corr - (a.correlation + b.correlation);
+    // Near full polarization the opposite-spin energy is O(minority).
+    // Subtract the polarized limit analytically before scaling by dq/dsigma.
+    // The radial difference of n*G_F is the integral of v_F over the
+    // minority interval. Its midpoint error is O((minority/rho)^2) relative.
+    const double small = std::min(n.alpha, n.beta);
+    if (small < 1e-7 * rho)
+    {
+        const double t = small / rho;
+        const double rs = radius / std::cbrt(rho);
+        const double mid = radius / std::cbrt(rho - 0.5 * small);
+        double p = 0;
+        double f = 0;
+        double stiffness = 0;
+        double fm = 0;
+        double radial = 0;
+        pw92_G<true>(rs, kPW92_P, p, radial);
+        pw92_G<true>(rs, kPW92_F, f, radial);
+        pw92_G<true>(rs, kPW92_A, stiffness, radial);
+        pw92_G<true>(mid, kPW92_F, fm, radial);
+        const double delta = spin_interpolation_difference(t, std::log1p(-t));
+        const double z = 1 - 2 * t;
+        const double weight = 2 * t * (1 + z) * (1 + z * z);
+        pair = small * (fm - mid * radial / 3) +
+               rho * (delta * (f - p) + (1 + delta) * weight * (p - f - stiffness / 1.709921)) -
+               (n.alpha > n.beta ? b.correlation : a.correlation);
+    }
+    const auto os = enhance(opposite_spin, 0.006, 0.5 * (a.q + b.q));
+    const double da = a.dq + 0.5 * pair * os.derivative;
+    const double db = b.dq + 0.5 * pair * os.derivative;
+    return {(a.energy + b.energy + pair * os.value) * (total / rho),
+            a.vrho + (va - a.potential) * os.value - (8.0 / 3.0) * da * a.q / n.alpha,
+            b.vrho + (vb - b.potential) * os.value - (8.0 / 3.0) * db * b.q / n.beta,
+            da * a.inverse,
+            0,
+            db * b.inverse};
+}
+
 // ── Public API ──────────────────────────────────────────────────────────
 
 template <bool periodic>
@@ -961,10 +1283,12 @@ XCOutput evaluate_point(XCType type, double rho_a, double rho_b, double sigma_aa
     if (type < XCType::LSDA || type >= XCType::Custom)
         throw std::invalid_argument("XC: select a built-in kernel or supply an XcFunctional");
 
-    if (type == XCType::WB97M)
-        throw std::invalid_argument("XC: WB97M requires tau; use the batch interface");
+    if (internal::requires_tau(type))
+        throw std::invalid_argument("XC: functional requires tau, use the batch interface");
 
     XCOutput out{};
+    if (type == XCType::WB97X)
+        return wb97x_semilocal(rho_a, rho_b, sigma_aa, sigma_bb);
     if (type == XCType::PW92)
     {
         if (rho_a + rho_b >= kSpinDensMin)
@@ -1123,7 +1447,7 @@ BuiltinXc::BuiltinXc(XCType type) : type_(type)
     using I = ATV::electronic::XcIngredients;
     if (type < XCType::LSDA || type >= XCType::Custom)
         throw std::invalid_argument("BuiltinXc: invalid built-in functional");
-    if (type == XCType::WB97M)
+    if (internal::requires_tau(type))
     {
         ingredients_ = I::Rho | I::Sigma | I::Tau;
     }
@@ -1144,6 +1468,15 @@ void BuiltinXc::evaluate_batch(const ATV::electronic::XcBatch& in, ATV::electron
                                ATV::electronic::XcOutput& out) const
 {
     using namespace ATV::electronic;
+    if (type_ == XCType::M062X)
+    {
+        const bool restricted = in.spin == XcSpin::Restricted;
+        const bool first = order == XcOrder::First;
+        constexpr auto kernels = std::array{std::array{m06_batch<false, false>, m06_batch<false, true>},
+                                            std::array{m06_batch<true, false>, m06_batch<true, true>}};
+        kernels[static_cast<std::size_t>(restricted)][static_cast<std::size_t>(first)](in, out);
+        return;
+    }
     if (type_ == XCType::WB97M)
     {
         const bool restricted = in.spin == XcSpin::Restricted;

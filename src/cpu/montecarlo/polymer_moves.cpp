@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/montecarlo/polymer_moves.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -16,13 +17,81 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/core/vec3.h"
+#include "atomiverse/cpu/frame/group_mask.h"
+#include "atomiverse/cpu/montecarlo/interchain_bridge_move.h"
 #include "atomiverse/cpu/montecarlo/internal/closure_roots.h"
+#include "atomiverse/cpu/montecarlo/internal/move_geometry.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
+#include "atomiverse/cpu/neighbor/nearest_pairs.h"
 
 namespace ATV::cpu::mc
 {
+namespace internal
+{
+Vec3 mic(const Box& box, Vec3 delta)
+{
+    box.min_image(delta.x(), delta.y(), delta.z());
+    return delta;
+}
+
+Vec3 rotate(const Vec3& v, const Vec3& axis, double cos_angle, double sin_angle)
+{
+    return v * cos_angle + axis.cross(v) * sin_angle + axis * (axis.dot(v) * (1 - cos_angle));
+}
+
+Vec3 gaussian_vector(std::mt19937_64& rng, double sigma)
+{
+    std::normal_distribution<double> normal(0.0, sigma);
+    return {normal(rng), normal(rng), normal(rng)};
+}
+
+void write_displacement(Frame& frame, std::span<const int> rows, std::span<const Vec3> displacements,
+                        std::span<const Vec3> original, std::span<const std::array<ImageInt, 3>> original_images)
+{
+    const auto xs = frame.span(kAtom_x);
+    const auto ys = frame.span(kAtom_y);
+    const auto zs = frame.span(kAtom_z);
+    auto* images = frame.span(kAtom_image).data();
+    for (std::size_t i = 0; i < rows.size(); ++i)
+    {
+        const int row = rows[i];
+        const Vec3& delta = displacements[i];
+        double x = original[i].x() + delta.x();
+        double y = original[i].y() + delta.y();
+        double z = original[i].z() + delta.z();
+        auto* image = images + 3 * static_cast<std::size_t>(row);
+        std::copy(original_images[i].begin(), original_images[i].end(), image);
+        frame.box.wrap_into(x, y, z, image);
+        xs[row] = static_cast<StorageReal>(x);
+        ys[row] = static_cast<StorageReal>(y);
+        zs[row] = static_cast<StorageReal>(z);
+    }
+}
+
+void record_displacement(Frame& frame, Transaction& txn, std::span<const int> rows, std::span<const Vec3> original,
+                         std::vector<Vec3>& points, std::vector<std::array<ImageInt, 3>>& images)
+{
+    txn.begin(Transaction::Verb::Displace, frame, static_cast<int>(rows.size()));
+    const auto image = std::as_const(frame).span(kAtom_image);
+    points.resize(rows.size());
+    images.resize(rows.size());
+    for (std::size_t i = 0; i < rows.size(); ++i)
+    {
+        const int row = rows[i];
+        txn.record_touch(frame, row);
+        points[i] = original[row];
+        images[i] = {image(row, 0), image(row, 1), image(row, 2)};
+    }
+}
+} // namespace internal
+
 namespace
 {
+using internal::gaussian_vector;
+using internal::mic;
+using internal::record_displacement;
+using internal::rotate;
+using internal::write_displacement;
 
 using Path = std::vector<TagInt>;
 using Random = std::mt19937_64;
@@ -57,27 +126,10 @@ void validate_paths(const std::vector<Path>& paths, std::size_t length, bool exa
 
 std::size_t pick(Random& rng, std::size_t n) { return std::uniform_int_distribution<std::size_t>(0, n - 1)(rng); }
 
-Vec3 mic(const Box& box, Vec3 delta)
-{
-    box.min_image(delta.x(), delta.y(), delta.z());
-    return delta;
-}
-
 bool same_image(const Box& box, const Vec3& delta)
 {
     const double tolerance = 64 * std::numeric_limits<double>::epsilon();
     return (mic(box, delta) - delta).norm() <= tolerance * (1 + delta.norm());
-}
-
-Vec3 rotate(const Vec3& v, const Vec3& axis, double cos_angle, double sin_angle)
-{
-    return v * cos_angle + axis.cross(v) * sin_angle + axis * (axis.dot(v) * (1 - cos_angle));
-}
-
-Vec3 gaussian_vector(Random& rng, double sigma)
-{
-    std::normal_distribution<double> normal(0.0, sigma);
-    return {normal(rng), normal(rng), normal(rng)};
 }
 
 struct Topology
@@ -101,6 +153,8 @@ struct Topology
         const auto types = frame.span(kAtom_bond_type);
         for (int i = 0; i < frame.nlocal(); ++i)
         {
+            if (count[i] < 0 || count[i] > partners.cols() || count[i] > types.cols())
+                throw std::invalid_argument("Supply valid per-atom bond counts for polymer moves");
             for (int j = 0; j < count[i]; ++j)
             {
                 const auto partner = rows.find(partners(i, j));
@@ -110,6 +164,26 @@ struct Topology
                 neighbors[partner->second].emplace_back(i, types(i, j));
             }
         }
+    }
+
+    // Given a linear component, walk from an endpoint and orient by tag.
+    void trace_chain(int start, std::vector<bool>& seen, std::vector<int>& chain, const TagInt* tags) const
+    {
+        chain.clear();
+        for (int row = start; row >= 0;)
+        {
+            seen[row] = true;
+            chain.push_back(row);
+            int next = -1;
+            for (const auto& edge : neighbors[row])
+            {
+                if (!seen[edge.first])
+                    next = edge.first;
+            }
+            row = next;
+        }
+        if (tags[chain.front()] > tags[chain.back()])
+            std::ranges::reverse(chain);
     }
 
     int row_for(TagInt tag) const
@@ -198,45 +272,6 @@ bool unwrap_fragment(const Topology& topology, const Box& box, int first, const 
         }
     }
     return std::ranges::none_of(cuts, [&](const Cut& cut) { return visited[cut.first] == visited[cut.second]; });
-}
-
-void write_displacement(Frame& frame, std::span<const int> rows, std::span<const Vec3> displacements,
-                        std::span<const Vec3> original, std::span<const std::array<ImageInt, 3>> original_images)
-{
-    const auto xs = frame.span(kAtom_x);
-    const auto ys = frame.span(kAtom_y);
-    const auto zs = frame.span(kAtom_z);
-    auto* images = frame.span(kAtom_image).data();
-    for (std::size_t i = 0; i < rows.size(); ++i)
-    {
-        const int row = rows[i];
-        const Vec3& delta = displacements[i];
-        double x = original[i].x() + delta.x();
-        double y = original[i].y() + delta.y();
-        double z = original[i].z() + delta.z();
-        auto* image = images + 3 * static_cast<std::size_t>(row);
-        std::copy(original_images[i].begin(), original_images[i].end(), image);
-        frame.box.wrap_into(x, y, z, image);
-        xs[row] = static_cast<StorageReal>(x);
-        ys[row] = static_cast<StorageReal>(y);
-        zs[row] = static_cast<StorageReal>(z);
-    }
-}
-
-void record_displacement(Frame& frame, Transaction& txn, std::span<const int> rows, std::span<const Vec3> original,
-                         std::vector<Vec3>& points, std::vector<std::array<ImageInt, 3>>& images)
-{
-    txn.begin(Transaction::Verb::Displace, frame, static_cast<int>(rows.size()));
-    const auto image = std::as_const(frame).span(kAtom_image);
-    points.resize(rows.size());
-    images.resize(rows.size());
-    for (std::size_t i = 0; i < rows.size(); ++i)
-    {
-        const int row = rows[i];
-        txn.record_touch(frame, row);
-        points[i] = original[row];
-        images[i] = {image(row, 0), image(row, 1), image(row, 2)};
-    }
 }
 
 void displace(Frame& frame, Transaction& txn, std::span<const int> rows, std::span<const Vec3> original,
@@ -434,12 +469,12 @@ GeneralizedReptationMove::GeneralizedReptationMove(double bond_sigma) : bond_sig
 
 std::vector<DefaultBinding> GeneralizedReptationMove::default_bindings() const { return proposal_binding(); }
 
-void GeneralizedReptationMove::build(const BuildContext& ctx)
+namespace
 {
-    auto& frame = ctx.frame;
+void prepare_linear_chains(Frame& frame, const Topology& topology)
+{
     if (!frame.has_bonded())
-        throw std::invalid_argument("GeneralizedReptationMove requires a bonded Frame");
-    const Topology topology(frame);
+        throw std::invalid_argument("Polymer move requires a bonded Frame");
     const auto angles = frame.span(kAtom_num_angle);
     const auto dihedrals = frame.span(kAtom_num_dihedral);
     const auto impropers = frame.span(kAtom_num_improper);
@@ -463,7 +498,7 @@ void GeneralizedReptationMove::build(const BuildContext& ctx)
     {
         if (dihedrals[row] || impropers[row])
         {
-            throw std::invalid_argument("GeneralizedReptationMove does not "
+            throw std::invalid_argument("Polymer move does not "
                                         "support dihedrals or impropers");
         }
         const auto& bonds = topology.neighbors[row];
@@ -488,7 +523,7 @@ void GeneralizedReptationMove::build(const BuildContext& ctx)
         if (bonds.size() > 2 || !identity.same(*first, row) ||
             !std::ranges::all_of(bonds, [kind](const auto& b) { return b.second == kind; }))
         {
-            throw std::invalid_argument("GeneralizedReptationMove requires identical beads and bonds "
+            throw std::invalid_argument("Polymer move requires identical beads and bonds "
                                         "on unbranched chains");
         }
     }
@@ -514,7 +549,7 @@ void GeneralizedReptationMove::build(const BuildContext& ctx)
     for (int row = 0; row < frame.nlocal(); ++row)
     {
         if (!visited[row] && !topology.neighbors[row].empty())
-            throw std::invalid_argument("GeneralizedReptationMove rejects cycles");
+            throw std::invalid_argument("Polymer move rejects cycles");
     }
     // A linear chain needs at most two owned bonds and six 1-2/1-3/1-4
     // neighbors. Fix the strides before the first transactional snapshot.
@@ -523,6 +558,13 @@ void GeneralizedReptationMove::build(const BuildContext& ctx)
         frame.grow_angle_per_atom(1);
     frame.grow_maxspecial(6);
     frame.build_special_list();
+}
+} // namespace
+
+void GeneralizedReptationMove::build(const BuildContext& ctx)
+{
+    auto& frame = ctx.frame;
+    prepare_linear_chains(frame, Topology(frame));
     endpoints_.reserve(frame.nlocal());
 }
 
@@ -664,6 +706,359 @@ void GeneralizedReptationMove::launch(const LaunchContext& ctx)
     }
 }
 
+InterchainBridgeMove::InterchainBridgeMove(double search_radius, double min_exit_angle)
+    : radius_(search_radius), min_exit_angle_(min_exit_angle), exit_cos_(std::cos(min_exit_angle_))
+{
+    if (!(radius_ > 0 && std::isfinite(radius_) && min_exit_angle >= 0 && min_exit_angle < std::numbers::pi))
+        throw std::invalid_argument("Supply a finite positive search_radius and min_exit_angle in [0, pi)");
+}
+
+std::vector<DefaultBinding> InterchainBridgeMove::default_bindings() const { return proposal_binding(); }
+
+void InterchainBridgeMove::build(const BuildContext& ctx)
+{
+    auto& frame = ctx.frame;
+    constexpr auto selection = "Set atoms.group_mask to 1,2 on one adjacent P,Q pair per participating chain and 0 "
+                               "elsewhere; leave two flanking atoms on each side at matching contour positions";
+    if (!frame.has("atoms", kAtomGroupMask.key))
+        throw std::invalid_argument(selection);
+    const Topology topology(frame);
+    prepare_linear_chains(frame, topology);
+    const auto mask = frame.span(kAtomGroupMask);
+    const auto tags = std::as_const(frame).span(kAtom_tag);
+    pivots_.clear();
+    last_.reset();
+    std::optional<std::pair<int, int>> contour;
+    for (int row = 0; row < frame.nlocal(); ++row)
+    {
+        if (mask[row] < 0 || mask[row] > 2 || (mask[row] && topology.neighbors[row].size() != 2))
+            throw std::invalid_argument(selection);
+        if (topology.neighbors[row].size() != 1)
+            continue;
+        int p = -1;
+        int q = -1;
+        int n = 0;
+        int previous = -1;
+        TagInt pivot{};
+        for (int current = row; current >= 0;)
+        {
+            if ((mask[current] == 1 && p >= 0) || (mask[current] == 2 && q >= 0))
+                throw std::invalid_argument(selection);
+            if (mask[current] == 1)
+            {
+                p = n;
+                pivot = tags[current];
+            }
+            if (mask[current] == 2)
+                q = n;
+            ++n;
+            int next = -1;
+            for (const auto& edge : topology.neighbors[current])
+            {
+                if (edge.first != previous)
+                    next = edge.first;
+            }
+            previous = current;
+            current = next;
+        }
+        if (p < 0 && q < 0)
+            continue;
+        if (std::abs(p - q) != 1 || std::min(p, q) < 2 || std::max(p, q) > n - 3)
+            throw std::invalid_argument(selection);
+        if (p > q)
+            continue; // Traverse both ways, record only H-L-P-Q-R-T.
+        const std::pair shape{p, n - q - 1};
+        if (contour && *contour != shape)
+            throw std::invalid_argument(selection);
+        contour = shape;
+        pivots_.push_back(pivot);
+    }
+    if (pivots_.size() < 2)
+        throw std::invalid_argument(selection);
+    paths_.resize(pivots_.size());
+    by_left_.resize(frame.nlocal());
+    if (auto* txn = ctx.runtime.mc.proposal)
+        txn->reserve_rows(frame, 12);
+}
+
+namespace
+{
+internal::BridgeRoots admissible(const internal::Bridge& source, const Vec3& r, const Vec3& t, const Box& box,
+                                 double exit_cos)
+{
+    auto solutions = internal::bridge_closure(source, r, t);
+    const auto rt = t - r;
+    int count = 0;
+    for (int k = 0; k < solutions.count; ++k)
+    {
+        const auto& root = solutions.roots[k];
+        const auto rq = root.q - r;
+        const double scale = rq.norm() * rt.norm();
+        if (scale > 0 && rq.dot(rt) <= exit_cos * scale && same_image(box, root.p) &&
+            same_image(box, root.q - root.p) && same_image(box, rq))
+            solutions.roots[count++] = root;
+    }
+    solutions.count = count;
+    return solutions;
+}
+
+// The only shell changes are paths through the cut. For example, P loses
+// Q,R,T at depths 1,2,3 and gains the corresponding beads on the other tail.
+// Same-side shell entries, even those beyond H and T, stay in place by depth.
+void cross_links(Frame& frame, const std::array<int, 6>& a, const std::array<int, 6>& b)
+{
+    const auto tags = std::as_const(frame).span(kAtom_tag);
+    const auto& index = frame.meta.get(kTagIndex);
+    auto counts = frame.span(kAtom_num_bond);
+    auto partners = frame.span(kAtom_bond_atom);
+    auto types = frame.span(kAtom_bond_type);
+    auto angles = frame.span(kAtom_angle_atom);
+    const auto bends = frame.span(kAtom_num_angle);
+    auto special = frame.span(kAtom_special);
+    const auto shell = frame.span(kAtom_nspecial);
+    auto replace = [&](const auto& path, const auto& other) {
+        const int p = path[2];
+        const int q = path[3];
+        bool found = false;
+        for (int owner : {p, q})
+        {
+            for (int i = 0; i < counts[owner]; ++i)
+            {
+                if (partners(owner, i) != tags[owner == p ? q : p])
+                    continue;
+                const int kind = types(owner, i);
+                const int end = --counts[owner];
+                partners(owner, i) = partners(owner, end);
+                types(owner, i) = types(owner, end);
+                const int slot = counts[p]++;
+                partners(p, slot) = tags[other[3]];
+                types(p, slot) = kind;
+                found = true;
+                break;
+            }
+            if (found)
+                break;
+        }
+        if (!found)
+            throw std::runtime_error("Missing P-Q bond at marked cut");
+        for (int k = 0; k < 6; ++k)
+        {
+            const int row = path[k];
+            const int direction = k < 3 ? 1 : -1;
+            if ((k == 2 || k == 3) && bends[row])
+            {
+                const int slot = angles(row, 0) == tags[path[k + direction]] ? 0 : 1;
+                angles(row, slot) = tags[other[k + direction]];
+            }
+            for (int depth = k < 3 ? 3 - k : k - 2; depth <= 3; ++depth)
+            {
+                const int target = k + direction * depth;
+                const int begin = depth == 1 ? 0 : shell(row, depth - 2);
+                const int end = shell(row, depth - 1);
+                const int pos = begin + static_cast<int>(special(row, begin) != tags[path[target]]);
+                special(row, pos) = tags[other[target]];
+                if (end - begin == 2 && index.at(special(row, begin)) > index.at(special(row, begin + 1)))
+                    std::swap(special(row, begin), special(row, begin + 1));
+            }
+        }
+    };
+    replace(a, b);
+    replace(b, a);
+    frame.notify_topology_changed();
+}
+} // namespace
+
+void InterchainBridgeMove::resolve_paths(const Frame& frame)
+{
+    const auto& box = frame.box;
+    const auto tags = frame.span(kAtom_tag);
+    const auto& index = frame.meta.get(kTagIndex);
+    const auto special = frame.span(kAtom_special);
+    const auto shell = frame.span(kAtom_nspecial);
+    const auto mask = frame.span(kAtomGroupMask);
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    auto point = [&](int row) { return Vec3{x[row], y[row], z[row]}; };
+    auto onward = [&](int row, int previous) {
+        if (shell(row, 0) != 2)
+            throw std::runtime_error("Keep two fixed beads on each side of the marked cut");
+        return index.at(special(row, special(row, 0) == tags[previous] ? 1 : 0));
+    };
+    // Re-resolve after either acceptance or rollback. No proposed graph is cached.
+    if (frame.nlocal() != static_cast<int>(by_left_.size()))
+        throw std::runtime_error("InterchainBridgeMove needs a fixed bead count");
+    std::ranges::fill(by_left_, -1);
+    for (std::size_t k = 0; k < paths_.size(); ++k)
+    {
+        auto& [rows, g, degree] = paths_[k];
+        degree = 0;
+        auto& [h, l, p, q, r, t] = rows;
+        p = index.at(pivots_[k]);
+        if (shell(p, 0) != 2)
+            throw std::runtime_error("Keep marked cuts inside linear chains");
+        q = index.at(special(p, 0));
+        l = onward(p, q);
+        if (mask[q] != 2)
+            std::swap(l, q);
+        if (mask[q] != 2 || mask[l] != 0 || mask[p] != 1)
+            throw std::runtime_error("Keep marked P-Q pairs adjacent");
+        h = onward(l, p);
+        r = onward(q, p);
+        t = onward(r, q);
+        by_left_[l] = static_cast<int>(k);
+        g.h = mic(box, point(h) - point(l));
+        g.p = mic(box, point(p) - point(l));
+        g.q = g.p + mic(box, point(q) - point(p));
+        g.r = g.q + mic(box, point(r) - point(q));
+        g.t = g.r + mic(box, point(t) - point(r));
+    }
+}
+
+std::size_t InterchainBridgeMove::count_pairs(const LaunchContext& ctx, std::array<int, 2>& chosen,
+                                              std::optional<std::size_t> forward_count)
+{
+    const auto tags = std::as_const(ctx.frame).span(kAtom_tag);
+    const NearestPairs list(ctx, NeighborListMode::Half, radius_, "InterchainBridgeMove");
+    bool inverse = false;
+    // L anchors stay fixed. Only edges incident to either exchanged path
+    // can change feasibility. Their forward degrees count the chosen edge
+    // twice, so retain M - (degree(a) + degree(b) - 1) untouched pairs.
+    std::size_t count = 0;
+    if (forward_count)
+        count = *forward_count - (paths_[chosen[0]].degree + paths_[chosen[1]].degree - 1);
+    for (auto& path : paths_)
+    {
+        const int l = path.rows[1];
+        list.for_each(l, [&](int j, double dx, double dy, double dz, double distance2) {
+            if (by_left_[j] < 0 || j == l || !(distance2 < radius_ * radius_))
+                return;
+            const int a = by_left_[l];
+            const int b = by_left_[j];
+            if (forward_count && a != chosen[0] && a != chosen[1] && b != chosen[0] && b != chosen[1])
+                return;
+            const auto& first = path.geometry;
+            const auto& second = paths_[b].geometry;
+            const Vec3 delta{dx, dy, dz};
+            if (!internal::bridge_closure(first, second.r - delta, second.t - delta).count ||
+                !internal::bridge_closure(second, first.r + delta, first.t + delta).count)
+                return;
+            const auto pair = tags[l] < tags[j] ? std::array{a, b} : std::array{b, a};
+            ++count;
+            if (forward_count)
+            {
+                inverse |= pair == chosen;
+                return;
+            }
+            ++path.degree;
+            ++paths_[b].degree;
+            if (pick(*ctx.runtime.mc.rng, count) == 0)
+                chosen = pair;
+        });
+    }
+    return !forward_count || inverse ? count : 0;
+}
+
+void InterchainBridgeMove::launch(const LaunchContext& ctx)
+{
+    if (ctx.step < 0)
+        return;
+    last_.reset();
+    require_mc(ctx);
+    auto& frame = ctx.frame;
+    const auto& box = frame.box;
+    for (int d = 0; d < 3; ++d)
+    {
+        if (box.periodic()[d] && box.face_height(d) <= 2 * radius_)
+            throw std::invalid_argument("Use a bridge search radius below half each periodic face height");
+    }
+    resolve_paths(frame);
+    const auto tags = std::as_const(frame).span(kAtom_tag);
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    auto point = [&](int row) { return Vec3{x[row], y[row], z[row]}; };
+    auto& rng = *ctx.runtime.mc.rng;
+    std::array<int, 2> chosen{};
+    Proposal stats{};
+    stats.pairs[0] = count_pairs(ctx, chosen);
+    if (!stats.pairs[0])
+        return;
+    const std::array old{paths_[chosen[0]], paths_[chosen[1]]};
+    std::array<int, 4> mobile{};
+    std::array<Vec3, 4> initial;
+    std::array<Vec3, 4> delta;
+    std::array<std::array<ImageInt, 3>, 4> images{};
+    const auto image = frame.span(kAtom_image);
+    for (int i = 0; i < 2; ++i)
+    {
+        const auto& rows = old[i].rows;
+        const auto& source = old[i].geometry;
+        const auto& tail = old[1 - i];
+        stats.tags[i] = tags[rows[1]];
+        const auto shift = mic(box, point(tail.rows[1]) - point(rows[1]));
+        const auto roots = admissible(source, tail.geometry.r + shift, tail.geometry.t + shift, box, exit_cos_);
+        if (!roots.count)
+            return;
+        stats.forward[i] = roots.count;
+        auto& next = paths_[chosen[i]].geometry;
+        next = roots.roots[pick(rng, roots.count)];
+        // P belongs to the left path, Q travels with its own tail.
+        for (int bead = 0; bead < 2; ++bead)
+        {
+            const int slot = 2 * i + bead;
+            const int row = bead == 0 ? rows[2] : tail.rows[3];
+            mobile[slot] = row;
+            initial[slot] = point(row);
+            auto& target = bead == 0 ? next.p : next.q;
+            delta[slot] = target - (bead == 0 ? source.p : tail.geometry.q + shift);
+            auto wrapped = initial[slot] + delta[slot];
+            box.wrap_into(wrapped.x(), wrapped.y(), wrapped.z(), nullptr);
+            for (int d = 0; d < 3; ++d)
+            {
+                images[slot][d] = image(row, d);
+                target[d] += static_cast<StorageReal>(wrapped[d]) - wrapped[d];
+            }
+        }
+        if (!same_image(box, next.p) || !same_image(box, next.q - next.p) || !same_image(box, next.r - next.q))
+            return;
+        const auto reverse = admissible(next, source.r, source.t, box, exit_cos_);
+        stats.reverse[i] = reverse.count;
+        int recovered = 0;
+        const double tolerance = 512 * std::numeric_limits<StorageReal>::epsilon() *
+                                 (1 + source.r.norm() + source.q.norm() + source.p.norm());
+        for (int k = 0; k < reverse.count; ++k)
+        {
+            const auto& root = reverse.roots[k];
+            if ((root.p - source.p).norm() <= tolerance && (root.q - source.q).norm() <= tolerance)
+                ++recovered;
+        }
+        if (recovered != 1)
+            return;
+        stats.old_determinants[i] = source.determinant();
+        stats.new_determinants[i] = next.determinant();
+        stats.log_ratio += std::log(static_cast<double>(roots.count) / reverse.count) +
+                           std::log(stats.old_determinants[i]) - std::log(stats.new_determinants[i]);
+    }
+    stats.pairs[1] = count_pairs(ctx, chosen, stats.pairs[0]);
+    if (!stats.pairs[1])
+        return;
+    stats.log_ratio += std::log(static_cast<double>(stats.pairs[0]) / static_cast<double>(stats.pairs[1]));
+    if (!std::isfinite(stats.log_ratio))
+        return;
+    auto& txn = *ctx.runtime.mc.proposal;
+    txn.begin(Transaction::Verb::Displace, frame, 12);
+    for (const auto& path : old)
+    {
+        for (int row : path.rows)
+            txn.record_touch(frame, row);
+    }
+    txn.set_log_proposal_ratio(stats.log_ratio);
+    txn.mark_connectivity_changed();
+    cross_links(frame, old[0].rows, old[1].rows);
+    write_displacement(frame, mobile, delta, initial, images);
+    last_ = stats;
+}
 namespace
 {
 
@@ -1083,6 +1478,173 @@ void PolymerClosureMove::launch(const LaunchContext& ctx)
     ratio_ = proposal.log_ratio;
 }
 
+InterphaseRotationMove::InterphaseRotationMove(double max_angle) : max_angle_(max_angle)
+{
+    if (!(max_angle > 0 && max_angle <= std::numbers::pi))
+        throw std::invalid_argument("Interphase rotation requires max_angle in (0, pi] radians");
+}
+
+std::vector<DefaultBinding> InterphaseRotationMove::default_bindings() const { return proposal_binding(); }
+
+void InterphaseRotationMove::build(const BuildContext& ctx)
+{
+    if (active_)
+        throw std::logic_error("InterphaseRotationMove: already active in a run");
+    auto& frame = ctx.frame;
+    if (!frame.has("atoms", kAtomGroupMask.key))
+        throw std::invalid_argument("Supply atoms.group_mask with mobile (0) and frozen stem (1 or 2) labels");
+    if (!frame.has("atoms", kAtom_tag.key) || !frame.has_bonded())
+        throw std::invalid_argument("Supply unique atoms.tag and linear backbone bonds for interphase rotation");
+    const Topology graph(frame);
+    const auto labels = frame.span(kAtomGroupMask);
+    const auto tags = std::as_const(frame).span(kAtom_tag);
+    population_ = frame.nlocal();
+    loops_ = ties_ = 0;
+    windows_.clear();
+    forward_.reset();
+    reverse_.reset();
+    ratio_.reset();
+    std::vector<bool> seen(population_);
+    std::vector<int> chain;
+    for (int i = 0; i < population_; ++i)
+    {
+        const auto& edges = graph.neighbors[i];
+        if (labels[i] < 0 || labels[i] > 2)
+            throw std::invalid_argument("Use only 0, 1 or 2 in atoms.group_mask for interphase rotation");
+        if (edges.empty() || edges.size() > 2 || (edges.size() == 2 && edges.front().first == edges.back().first))
+            throw std::invalid_argument("Supply unbranched linear chains with distinct backbone bonds");
+    }
+    for (int start = 0; start < population_; ++start)
+    {
+        if (seen[start] || graph.neighbors[start].size() != 1)
+            continue;
+        graph.trace_chain(start, seen, chain, tags.data());
+        for (std::size_t i = 0; i < chain.size();)
+        {
+            if (labels[chain[i]] != 0)
+            {
+                ++i;
+                continue;
+            }
+            const auto first = i;
+            while (i < chain.size() && labels[chain[i]] == 0)
+                ++i;
+            if (first < 2 || i + 2 > chain.size() || labels[chain[first - 2]] != labels[chain[first - 1]] ||
+                labels[chain[i]] != labels[chain[i + 1]])
+                throw std::invalid_argument("Bound each mobile segment with two equally labeled frozen beads per end");
+            if (i - first < 4)
+                throw std::invalid_argument("Supply at least four mobile beads per interphase segment");
+            if (labels[chain[first - 1]] == labels[chain[i]])
+            {
+                ++loops_;
+            }
+            else
+            {
+                ++ties_;
+            }
+            for (auto j = first; j + 4 <= i; ++j)
+            {
+                auto& window = windows_.emplace_back();
+                for (std::size_t k = 0; k < window.size(); ++k)
+                    window[k] = tags[chain[j - 2 + k]];
+            }
+        }
+    }
+    if (std::ranges::find(seen, false) != seen.end())
+        throw std::invalid_argument("Interphase rotation requires linear chains without rings");
+    if (windows_.empty())
+        throw std::invalid_argument("Supply at least one anchored mobile segment for interphase rotation");
+    original_.resize(8);
+    rotated_.resize(8);
+    if (auto* proposal = ctx.runtime.mc.proposal)
+        proposal->reserve_rows(frame, 4);
+    active_ = true;
+}
+
+void InterphaseRotationMove::launch(const LaunchContext& ctx)
+{
+    if (ctx.step < 0)
+        return;
+    forward_.reset();
+    reverse_.reset();
+    ratio_.reset();
+    require_mc(ctx);
+    auto& frame = ctx.frame;
+    auto& rng = *ctx.runtime.mc.rng;
+    if (frame.nlocal() != population_ || !frame.has_bonded())
+        throw std::invalid_argument("Keep the interphase population and bond graph fixed");
+    const auto& window = windows_[pick(rng, windows_.size())];
+    const auto& index = frame.meta.get(kTagIndex);
+    const auto tags = std::as_const(frame).span(kAtom_tag);
+    const auto counts = frame.span(kAtom_num_bond);
+    const auto partners = frame.span(kAtom_bond_atom);
+    const auto labels = frame.span(kAtomGroupMask);
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    std::array<int, 8> rows{};
+    std::array<Vec3, 8> wrapped;
+    for (std::size_t i = 0; i < window.size(); ++i)
+    {
+        const auto it = index.find(window[i]);
+        if (it == index.end() || it->second < 0 || it->second >= population_ || tags[it->second] != window[i])
+            throw std::invalid_argument("Keep all interphase tags owned and indexed throughout the run");
+        const int row = it->second;
+        if (counts[row] < 0 || counts[row] > partners.cols() || counts[row] > 2)
+            throw std::invalid_argument("Keep the interphase backbone bonds fixed throughout the run");
+        rows[i] = row;
+        if (i >= 2 && i < 6 && labels[row] != 0)
+            throw std::invalid_argument("Keep atoms.group_mask fixed during interphase rotation");
+        wrapped[i] = {x[row], y[row], z[row]};
+        if (i == 0)
+        {
+            original_[0] = wrapped[0];
+            continue;
+        }
+        // A bond is stored only on its owner, which may be either endpoint.
+        int edges = 0;
+        for (auto j : {i - 1, i})
+        {
+            const TagInt other = window[j == i ? i - 1 : i];
+            for (int k = 0; k < counts[rows[j]]; ++k)
+            {
+                if (partners(rows[j], k) == other)
+                    ++edges;
+            }
+        }
+        if (edges != 1)
+            throw std::invalid_argument("Keep the interphase backbone bonds fixed throughout the run");
+        const Vec3 delta = mic(frame.box, wrapped[i] - wrapped[i - 1]);
+        if (!(delta.norm() > 0))
+            return;
+        original_[i] = original_[i - 1] + delta;
+    }
+
+    std::ranges::copy(original_, rotated_.begin());
+    const double angle = std::uniform_real_distribution<double>(-max_angle_, max_angle_)(rng);
+    const auto proposal = complete_closure<5>(original_, rotated_, angle, frame.box, rng);
+    if (!proposal)
+        return;
+
+    auto& txn = *ctx.runtime.mc.proposal;
+    txn.begin(Transaction::Verb::Displace, frame, 4);
+    const auto image = std::as_const(frame).span(kAtom_image);
+    std::array<std::array<ImageInt, 3>, 4> images{};
+    std::array<Vec3, 4> deltas;
+    for (std::size_t i = 0; i < 4; ++i)
+    {
+        const int row = rows[i + 2];
+        txn.record_touch(frame, row);
+        images[i] = {image(row, 0), image(row, 1), image(row, 2)};
+        deltas[i] = rotated_[i + 2] - original_[i + 2];
+    }
+    write_displacement(frame, std::span(rows).subspan<2, 4>(), deltas, std::span(wrapped).subspan<2, 4>(), images);
+    txn.set_log_proposal_ratio(proposal->log_ratio);
+    forward_ = proposal->forward;
+    reverse_ = proposal->reverse;
+    ratio_ = proposal->log_ratio;
+}
+
 AtomIdentityExchangeMove::AtomIdentityExchangeMove(std::vector<std::array<TagInt, 2>> pairs) : pairs_(std::move(pairs))
 {
     validate_paths(to_paths(pairs_), 2);
@@ -1111,12 +1673,73 @@ void AtomIdentityExchangeMove::build(const BuildContext& ctx)
 
 namespace
 {
-// The exchange keeps the topology only if both sites have the same bonds.
+// Each record lives on j. A reversed proper path lives on k, while an
+// improper is ordered even when both exchanged tags occur in the same term.
+// Compare multiplicities in these rows only, without changing scoring order.
+template <std::size_t N, bool Ordered = false>
+void require_exchange_symmetry(const auto& owned, const auto& counts, const auto& atoms, const auto& types,
+                               const std::array<TagInt, 2>& tags, bool bonded, const auto& row_for, const char* family)
+{
+    using Term = std::array<TagInt, N>;
+    const auto selected = [&](TagInt tag) { return tag == tags[0] || tag == tags[1]; };
+    const auto term_at = [&](int row, int slot) {
+        const int offset = slot * static_cast<int>(N - 1);
+        Term term{atoms(row, offset), owned[row], atoms(row, offset + 1)};
+        if constexpr (N == 4)
+            term[3] = atoms(row, offset + 2);
+        return term;
+    };
+    const auto multiplicity = [&](Term term, int type) {
+        const auto count_order = [&] {
+            const int row = row_for(term[1]);
+            int matches = 0;
+            for (int slot = 0; slot < counts[row]; ++slot)
+                matches += types(row, slot) == type && term_at(row, slot) == term;
+            return matches;
+        };
+        int matches = count_order();
+        if constexpr (!Ordered)
+        {
+            std::ranges::reverse(term);
+            matches += count_order();
+        }
+        return matches;
+    };
+    const auto invalid = [&] {
+        throw std::invalid_argument(std::string("AtomIdentityExchangeMove requires matching typed ") + family +
+                                    " terms on distinct owned atoms at bonded terminal sites");
+    };
+    for (int row = 0; row < static_cast<int>(owned.size()); ++row)
+    {
+        for (int slot = 0; slot < counts[row]; ++slot)
+        {
+            const auto term = term_at(row, slot);
+            if (!std::ranges::any_of(term, selected))
+                continue;
+            if (!bonded || (!Ordered && (selected(term[1]) || (N == 4 && selected(term[2])))))
+                invalid();
+            auto image = term;
+            for (auto& tag : image)
+            {
+                if (row_for(tag) < 0 || std::ranges::count(term, tag) != 1)
+                    invalid();
+                if (selected(tag))
+                    tag = tag == tags[0] ? tags[1] : tags[0];
+            }
+            const int type = types(row, slot);
+            if (multiplicity(term, type) != multiplicity(image, type))
+                invalid();
+        }
+    }
+}
+
 template <class RowFor>
-void require_matching_terminals(Frame& frame, const std::array<TagInt, 2>& tags, int a, int b, const RowFor& row_for)
+void require_matching_terminals(const Frame& frame, const std::array<TagInt, 2>& tags, int a, int b,
+                                const RowFor& row_for)
 {
     const int n = frame.nlocal();
     const auto selected = [&](TagInt tag) { return tag == tags[0] || tag == tags[1]; };
+    const std::span owned(frame.span(kAtom_tag).data(), n);
     const auto count = frame.span(kAtom_num_bond);
     const auto partners = frame.span(kAtom_bond_atom);
     const auto types = frame.span(kAtom_bond_type);
@@ -1128,14 +1751,14 @@ void require_matching_terminals(Frame& frame, const std::array<TagInt, 2>& tags,
     {
         for (int j = 0; j < count[i]; ++j)
         {
+            if (i != a && i != b && !selected(partners(i, j)))
+                continue;
             int terminal = i;
             int center = row_for(partners(i, j));
             if (center < 0)
                 throw std::runtime_error("Polymer moves require all bonded atoms on one rank");
             if (center == a || center == b)
                 std::swap(terminal, center);
-            if (terminal != a && terminal != b)
-                continue;
             auto& edge = terminal == a ? left : right;
             if (edge || center == a || center == b)
             {
@@ -1151,26 +1774,12 @@ void require_matching_terminals(Frame& frame, const std::array<TagInt, 2>& tags,
                                     "matching terminal bonds to one center");
     }
 
-    const auto involves_pair = [&](auto counts, auto atoms, int width) {
-        if (counts[a] || counts[b])
-            return true;
-        for (int i = 0; i < n; ++i)
-        {
-            for (int j = 0; j < width * counts[i]; ++j)
-            {
-                if (selected(atoms(i, j)))
-                    return true;
-            }
-        }
-        return false;
-    };
-    if (involves_pair(frame.span(kAtom_num_angle), frame.span(kAtom_angle_atom), 2) ||
-        involves_pair(frame.span(kAtom_num_dihedral), frame.span(kAtom_dihedral_atom), 3) ||
-        involves_pair(frame.span(kAtom_num_improper), frame.span(kAtom_improper_atom), 3))
-    {
-        throw std::invalid_argument("AtomIdentityExchangeMove sites cannot participate in angles, "
-                                    "dihedrals or impropers");
-    }
+    require_exchange_symmetry<3>(owned, frame.span(kAtom_num_angle), frame.span(kAtom_angle_atom),
+                                 frame.span(kAtom_angle_type), tags, left.has_value(), row_for, "angle");
+    require_exchange_symmetry<4>(owned, frame.span(kAtom_num_dihedral), frame.span(kAtom_dihedral_atom),
+                                 frame.span(kAtom_dihedral_type), tags, left.has_value(), row_for, "dihedral");
+    require_exchange_symmetry<4, true>(owned, frame.span(kAtom_num_improper), frame.span(kAtom_improper_atom),
+                                       frame.span(kAtom_improper_type), tags, left.has_value(), row_for, "improper");
 }
 } // namespace
 

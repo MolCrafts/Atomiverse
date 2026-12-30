@@ -1,7 +1,7 @@
 /// @file cpu/gpw/internal/gpw_atom.h
 /// @brief Engine-private per-atom GPW payload and the `GpwDft` atom-level door.
 ///
-/// `GpwAtom` is the flattened (basis-on-centre + GTH) form every GPW kernel
+/// `GpwAtom` is the flattened (basis-on-centre + core) form every GPW kernel
 /// consumes. It is **not** public currency: the public surface is
 /// `GpwDft::calc_energy(Frame&)` / `calc_forces(Frame&)`, and the method derives these
 /// from the Frame (Å → Bohr, Z → `GpwDft::kinds()`). Engine code that must
@@ -35,7 +35,7 @@ namespace internal
 struct GpwGeometry;
 struct GpwWorkspace;
 
-/// @brief One atom's GPW data: valence charge, basis, and GTH pseudopotential.
+/// @brief One atom's GPW data: electronic charge, basis, and core parameters.
 struct GpwAtom
 {
     double z_val = 0.0;                   ///< valence charge (electrons it contributes).
@@ -44,7 +44,7 @@ struct GpwAtom
     std::vector<GridBasisFunction> basis; ///< contracted GTOs, already centered at pos.
     /// @brief Angular momentum ℓ of each entry in `basis` (same length; for DFT+U).
     std::vector<int> basis_l;
-    double rloc = 0.0;                        ///< GTH local radius.
+    double rloc = 0.0;                        ///< Gaussian nuclear width or GTH local radius [bohr].
     std::vector<double> cloc;                 ///< GTH local short-range C coefficients.
     std::vector<GthNonlocalChannel> nonlocal; ///< GTH nonlocal projector channels.
 
@@ -64,6 +64,14 @@ struct GpwAtom
     /// @param pot           GTH pseudopotential (local + nonlocal channels).
     /// @param atomic_number Atomic number Z (needed only for DFT-D3, `ATV::gpw::D3`).
     GpwAtom(const double position[3], const GaussianBasis& orbitals, const GthPotential& pot, int atomic_number = 0);
+
+    /// @brief Neutral all-electron center with DZVP-ALL orbitals and ALL nuclear width.
+    /// @param position Atom position [bohr].
+    /// @param species Nuclear species, which sets the electron count.
+    GpwAtom(const double position[3], molrs::Element species);
+
+  private:
+    void expand_basis(const GaussianBasis& orbitals);
 };
 
 /// @brief GPW cell [Bohr] from a Frame box [Å].

@@ -46,6 +46,12 @@ class Brownian : public cpu::Integrator, public cpu::TimestepProvider
     [[nodiscard]] double D() const { return D_; }
     /// @return Step length in run time units.
     [[nodiscard]] double dt() const { return dt_; }
+    /// @brief Temperature used for force drift.
+    /// @return Temperature in run units.
+    [[nodiscard]] double temperature() const { return temperature_; }
+    /// @brief Seed of the tag- and step-indexed Gaussian stream.
+    /// @return The full 64-bit seed.
+    [[nodiscard]] std::uint64_t seed() const { return seed_; }
 
   private:
     double dt_;

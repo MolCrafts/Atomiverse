@@ -25,7 +25,7 @@ struct GaussianProjection
     /// @brief Exponent α [Å⁻²], > 0.
     double alpha_ang = 1.0;
     /// @brief Centers τ [Å], one per Wannier function of a spin channel. Empty
-    ///        selects the bond midpoints of a two-atom diamond cell.
+    ///        selects the method's default diamond cell.
     std::vector<std::array<double, 3>> centers;
 };
 

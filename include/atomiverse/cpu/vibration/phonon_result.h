@@ -35,6 +35,9 @@ struct PhononResult
     int nb = 1;
     int nc = 1;
 
+    /// @brief True if the driver projected out translations before mass weighting.
+    bool acoustic_sum_rule = false;
+
     /// @brief Unit tag for `frequencies`.
     std::string frequency_units = "cm^-1";
 

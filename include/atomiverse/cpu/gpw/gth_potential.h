@@ -17,6 +17,8 @@ namespace ATV::cpu::gpw
 /// @brief One nonlocal projector angular-momentum channel of a GTH potential.
 struct GthNonlocalChannel
 {
+    static constexpr int kMaxL = 6; ///< Highest angular momentum in the harmonic table.
+
     int l = 0;             ///< angular momentum (0=s, 1=p, ...), by channel order.
     double r = 0.0;        ///< projector radius r_l [Bohr].
     int nproj = 0;         ///< number of projectors in this channel.

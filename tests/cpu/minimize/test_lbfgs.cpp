@@ -131,6 +131,13 @@ TEST(LBFGS, LaunchConvergesOnHarmonicWellWithoutRecovery)
     EXPECT_LT(metrics.max_force, 1e-8);
 }
 
+TEST(LBFGS, LaunchRetriesAlongForceAfterRejectedHistoryStep)
+{
+    cpu::minimizer::LBFGS lbfgs;
+    opt_test::expect_steepest_retry(lbfgs);
+    EXPECT_EQ(lbfgs.line_search_recoveries(), 1);
+}
+
 TEST(LBFGS, LaunchLeavesAcceptedTrialForcesForReuse)
 {
     const opt_test::ReuseRun reuse = opt_test::expect_accepted_trial_forces_reused<cpu::minimizer::LBFGS>();
@@ -154,4 +161,23 @@ TEST(LBFGS, LaunchProjectsFixedRowsAndNormalizesByMobileCount)
 TEST(LBFGS, LaunchRestoresFixedReactionsAfterRejectedTrials)
 {
     opt_test::expect_fixed_rollback<cpu::minimizer::LBFGS>();
+}
+
+TEST(LBFGS, LaunchProjectsBeforeClippingAndMeasuresOnlyFreeAxes)
+{
+    cpu::minimizer::LBFGS optimizer;
+
+    atv_test::minimize::expect_axis_step(optimizer, 0.05, true);
+}
+
+TEST(LBFGS, LaunchRestoresPartialLocksAndImagesAfterRejectedTrials)
+{
+    for (bool unset : {false, true})
+        opt_test::expect_axis_rollback<cpu::minimizer::LBFGS>(false, unset);
+}
+
+TEST(LBFGS, LaunchRestoresPartialLocksAndImagesAfterThrowingTrial)
+{
+    for (bool unset : {false, true})
+        opt_test::expect_axis_rollback<cpu::minimizer::LBFGS>(true, unset);
 }

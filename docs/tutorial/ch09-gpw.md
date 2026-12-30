@@ -121,6 +121,28 @@ energy/forces, and assembles stress when the parent plan consumes it.
 electronic propagators (Car–Parrinello, XL-BOMD, second-generation
 Car–Parrinello) attach to it.
 
+## Changing a contraction or a projector
+
+In the [explicit hydrogen example](../user-guide/python.md#explicit-gpw-basis-and-potential),
+the first orbital combines four primitives. Its second coefficient controls
+their relative weight. Pass the raw coefficients once. For exponent
+$\alpha$ in Bohr$^{-2}$ the basis expansion already multiplies each primitive
+by $(2\alpha/\pi)^{3/4}(4\alpha)^{l/2}$. Rescaling a whole column by a
+nonzero constant preserves its span and transforms the Hamiltonian and
+overlap together. For a given shell, rows with the same exponent contribute
+the sum of their coefficients. Splitting one coefficient across such rows
+leaves the overlap and kinetic integrals unchanged at fixed image limits.
+Changing the relative weights of distinct primitives can change the span.
+
+For the local Gaussian polynomial use the coefficients in Ha multiplying
+successive powers of $(r/r_{\rm loc})^2$, with the radius in Bohr.
+For each angular momentum, the projector contribution is $B h B^T$,
+where $B$ contains orbital–projector overlaps. Changing the two symmetric
+off-diagonal entries by $\delta$ adds
+$\delta(B_1 B_2^T+B_2 B_1^T)$ for a two-projector channel. Try changing
+both entries together and comparing the signed forces at fixed geometry.
+To isolate this effect, keep the same basis, grid and convergence thresholds.
+
 ## A GPW water calculation
 
 For a complete program see `examples/cpp/10_gpw.cpp`. To run the three
@@ -203,6 +225,13 @@ density update. The driver still polls every registered criterion. A stop
 request takes precedence, and all convergence requirements must agree.
 If another requirement needs another iteration, it starts from the same
 density. The final energy uses the physical KS matrix at that density.
+
+For a CPU k-point calculation, both spin channels contribute to a single
+Pulay residual norm. Each channel uses the same coefficients because both
+Hamiltonians depend on the total density. The solver divides the Gram
+matrix by its largest diagonal entry before testing pivots. If the matrix
+is zero or a scaled pivot is below $10^{-14}$, both channels keep their
+latest physical Hamiltonians.
 
 Only multigrid Γ-point RKS regularizes the DIIS residual Gram matrix
 $B$. Both backends solve $(B + 2^{-26} \operatorname{diag}(B))c =
@@ -410,6 +439,56 @@ energy includes the electronic entropy. Check convergence before using it.
 
 ### Spectra from a Python Frame
 
+Choose a dispersion correction before calling `build(frame)`. D2, D3
+(zero or Becke–Johnson damping), D4, XDM, and free-atom TS and MBD
+depend only on geometry. At fixed positions and cell their derivative
+with respect to either spin density matrix is zero. The SCF total
+`path.energy_ha` includes `method.last_result.e_disp` once. The levels,
+band edges and gap stay unchanged. This also holds with the D3 or D4
+three-body term and with a periodic MBD mesh.
+
+For band paths use one grid and a periodic orthorhombic cell.
+With [DFT+U](methods/gpw-dft-plus-u.md#frozen-bands-with-dftu), the
+Hubbard occupations stay fixed along the path.
+Leave `hirshfeld=False` for TS and MBD. Hirshfeld volumes require the
+converged density, and nonlocal correlation contributes a potential.
+The frozen path rejects both. To remove a correction call
+`method.set_dispersion(None)` and rebuild the method.
+
+For example, compute four bands of periodic hydrogen with D3-BJ.
+The D3 tables cover H, O, Na, Cl, Ar and Zn.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(6.0)  # Å
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
+atoms.insert("mass", np.full(2, 1.008))
+for axis, values in zip("xyz", ([2.8, 3.5], [2.7, 3.0], [2.3, 2.6]), strict=True):
+    atoms.insert(axis, np.array(values))
+frame["atoms"] = atoms
+
+h = atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")
+method = atv.gpw.GpwDft([h], 320, "PBE")
+method.set_grid(1)
+method.set_local_pp_on_grid(False)
+method.set_dispersion(atv.gpw.D3(becke_johnson=True))
+method.build(frame)
+bands = atv.gpw.Bands()
+bands.set_path([(0, 0, 0), (0.25, 0, 0), (0.5, 0, 0)])
+bands.set_n_bands(4)
+path = bands.compute(method, frame)
+assert path.scf_converged
+print(path.energy_ha, method.last_result.e_disp, path.gap_ha)  # Hartree
+```
+
+### Bands and DOS on a silicon cell
+
 Build the method once for the species in the cell. Each `compute` call
 runs its own SCF. Save `last_result` immediately afterwards to keep that
 solve's fractional mesh, normalized weights and levels.
@@ -498,6 +577,326 @@ this case says nothing about metallicity.
 energy grid. It integrates each linear segment through the cutoff.
 For example, `gpw.integrate_dos_to([0, 1, 3], [0, 2, 6], 3)` returns 9.
 
+## Localize the occupied bands
+
+A maximally localized Wannier function describes one occupied orbital in
+real space. For a periodic insulator, `PeriodicWannier.compute` sets the
+mesh on the built method, runs one SCF calculation and minimizes the
+Marzari–Vanderbilt spread on that same mesh. The method keeps the mesh.
+Here a single occupied band describes the H₂ bond.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(6.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
+atoms.insert("x", np.array([2.8, 3.5]))
+atoms.insert("y", np.array([2.7, 3.0]))
+atoms.insert("z", np.array([2.3, 2.6]))
+frame["atoms"] = atoms
+
+h = atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")
+method = atv.gpw.GpwDft([h], 400, "PBE")
+method.set_grid(1, 40)
+method.set_eps_default(1e-12)
+method.set_local_pp_on_grid(False)
+method.set_convergence(1e-10, 1e-10)
+method.set_max_iter(200)
+method.build(frame)
+
+w = atv.gpw.PeriodicWannier()
+w.set_k_points(atv.gpw.MonkhorstPack((2, 2, 2), gamma_centered=False, time_reversal=False))
+w.set_projection(1.0, centers=[[3.15, 2.85, 2.45]])
+w.set_convergence(1e-9)
+w.set_max_iter(1000)
+result = w.compute(method, frame)
+assert result.scf_converged and result.converged
+print(np.mod(result.centers, 6.0), result.spreads, result.total_spread)
+```
+
+Centers are Cartesian coordinates in Å modulo cell translations. The
+spread in Å² includes the variation of the overlap phases across the mesh.
+The restricted sum counts each spatial orbital once. With `method.set_spin`
+before `build`, the two spin channels are localized independently. The result
+lists alpha then beta centers, labeled 0 and 1 in `spin`. For a restricted
+calculation `spin` is empty. The result owns its data, including the SCF
+energy in `energy_ha` and the spread of the unrotated bands in
+`total_spread_initial`.
+
+Use a periodic orthorhombic cell without smearing and at least two points
+on every axis of the full mesh. The example uses one grid. Multigrid SCF
+works too. SCF must converge. Each channel needs an empty
+band at every point, and the indirect gap across all channels must exceed
+both SCF thresholds in Hartree. Entangled bands cannot be disentangled here.
+
+Give one trial center per occupied band with the Gaussian exponent in Å⁻².
+The same list serves both spins. For unequal counts use `w.set_projection(None)`
+to start from the bands. The default trials are the eight bond midpoints of
+the four-site diamond cell described by `diamond_bct_bond_midpoints`.
+Try different starts to check for local minima. The localization threshold
+bounds the largest gradient element in Å². Check `result.converged` after
+a finite iteration budget. With `w.set_max_iter(0)`, a true flag indicates
+successful evaluation of the starting gauge only.
+
+## Frozen GAPW one-center electrostatics
+
+Use `atv.gpw.GpwDft` with `density_treatment="GAPW"` to evaluate the local Hartree correction
+when you already have projected hard and soft density matrices for a real
+Γ-point state. It does not build projectors, solve for orbitals, or evaluate
+forces. Keep this correction separate from a smooth GTH calculation. The
+smooth-grid Hartree and compensation coupling, exchange–correlation, and
+other core terms would have to use the same GAPW density decomposition.
+
+The following example represents one electron with density
+$e^{-r^2}/\pi^{3/2}$ in the hard expansion. The compensating Gaussian has
+exponent 4 and the core charge is zero. Subtracting the two Gaussian self
+energies gives $-1/\sqrt{2\pi}$ Ha.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(10)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1], dtype=np.uint32))
+atoms.insert("tag", np.array([7], dtype=np.int32))
+for axis in "xyz":
+    atoms.insert(axis, np.array([5.0]))
+frame["atoms"] = atoms
+
+density = molpy.Block()
+for key, value in (("tag", 7), ("i", 0), ("j", 0)):
+    density.insert(key, np.array([value], dtype=np.int32))
+density.insert("hard", np.array([4 / np.sqrt(np.pi)]))
+density.insert("soft", np.array([0.0]))
+frame["gapw"] = density
+
+kind = atv.gpw.GapwKind(
+    atomic_number=1,
+    shells=[(0, 0.5)],
+    core_charge=0.0,
+    core_exponent=1.0,
+    compensation_exponent=4.0,
+    compensation_lmax=0,
+)
+method = atv.gpw.GpwDft([], 600, "PBE", density_treatment="GAPW")
+method.set_gapw_augmentation([kind], radial_points=160)
+method.build(frame)
+result = method.calc_energy(frame)
+assert abs(result.energy_ha + 1 / np.sqrt(2 * np.pi)) < 1e-10
+print(result.gapw_centers[0].monopole, frame.meta["energy"])
+```
+
+The default `density_treatment="GPW"` expects smooth GTH kinds and refuses
+a `gapw` block. For frozen GAPW the GTH list may be empty. The grid cutoff
+and functional are constructor settings for the smooth calculation and
+do not enter this integral. Supply the one-center basis before `build`,
+and build again after changing it or the atom species. Each call reads
+the current projection. The result reports only the local sum in
+`energy_ha`, with `iterations == 0` and `converged == False`. There is no
+SCF reference for orbital properties, forces or stress. This correction
+alone cannot give an all-electron GAPW total energy.
+
+For a standalone evaluation, `atv.gpw.GapwAugmentation([kind])` takes the
+same Frame directly through `calc_energy(frame)` and returns the correction
+as a scalar in Ha. Its `centers` correspond to `result.gapw_centers`.
+
+Supply one `GapwKind` per atomic number. List primitive shells in order
+as $(l,a)$ with $0\le l\le3$ and positive $a$ in bohr$^{-2}$, up to
+128 functions per kind. A function is $r^l e^{-ar^2}Y_{lm}$ without a
+radial normalization factor. The real harmonics have unit angular norm
+and order $0,+1,-1,+2,-2,\ldots$ (cosine then sine, with positive
+$x$ and $y$ for the two transverse p functions). The compensation cutoff
+is the effective maximum $L$ for this kind, from zero through $2l_{\max}$.
+Both profile exponents are positive in bohr$^{-2}$. Give the core charge
+as a nonnegative magnitude in electrons.
+
+For each atom, store the complete lower triangle once, including zeros.
+Each row of `gapw` gives an atom tag and zero-based function indices
+$i\ge j$ (int32), and two float64 coefficients `hard` and `soft`
+in atomic units. Sum spins first and keep off-diagonals undoubled.
+The method matches tags regardless of row order. The `gapw_centers` snapshot
+follows atom order and retains the last successful result if unit conversion
+fails. For reduced LJ units, supply the reference mass, length and energy
+with their identity. Each entry gives the positive-electron populations
+`hard` and `soft`, the analytic electronic difference `monopole`
+in electrons, and the four energy terms in Ha. Python publishes the
+correction in Frame units only if `energy` is absent, preserving any
+earlier total. Always use the return value in Ha for repeated calls.
+
+### Frozen one-center PBE exchange and correlation
+
+For a restricted, spin-summed projection, select `GapwTerm.pbe_xc` on either
+evaluator. Continue the example above with the same Frame and kind.
+
+```python
+xc = atv.gpw.GapwAugmentation([kind], radial_points=160, term=atv.gpw.GapwTerm.pbe_xc)
+delta = xc.calc_energy(frame)
+center = xc.xc_centers[0]
+assert delta == center.e_h - center.e_s
+assert center.e_s == 0 and center.v_s == [0.0]
+print(delta, center.v_h[0])
+```
+
+To switch the same `GpwDft` instance from Hartree to PBE XC, set the term
+explicitly and rebuild. The constructor's `"PBE"` alone leaves the frozen
+term at its Hartree default. Read the XC correction from `energy_ha` because
+the Frame still holds the earlier Hartree energy.
+
+```python
+method.set_gapw_augmentation([kind], radial_points=160, term=atv.gpw.GapwTerm.pbe_xc)
+method.build(frame)
+result = method.calc_energy(frame)
+assert result.energy_ha == delta and not result.gapw_centers
+print(result.energy_ha, result.xc_centers[0].v_h[0])
+```
+
+For each center and branch $t=h,s$, form $\rho_t=\phi^T D_t\phi$ and
+$\mathbf g_t=\nabla\rho_t$. With the PBE energy per volume $f$, the
+correction and its variation are
+
+$$
+\Delta E = \sum_A(E_h-E_s),\qquad E_t=\sum_q w_q f(\rho_t,\mathbf g_t),
+\qquad \delta\Delta E=\sum_A(V_h:\delta D_h - V_s:\delta D_s).
+$$
+
+Both branch matrices use the same sign convention,
+$V_{t,ij}=\sum_q w_q[f_\rho\phi_i\phi_j+
+\mathbf f_g\cdot\nabla(\phi_i\phi_j)]$. Each `xc_centers` entry gives
+`e_h`, `e_s` in Ha and `v_h`, `v_s` in atomic units. Read the symmetric
+matrix at row $i$, column $j\le i$ from offset $i(i+1)/2+j$. Double
+off-diagonal contributions when contracting a triangle. A density–potential
+trace generally differs from the XC energy. The snapshots follow atom
+order and survive a rejected projection. Hartree uses `result.gapw_centers`
+on `GpwDft` and `centers` on the standalone evaluator.
+
+Both branches use the same GC_SIMPLE radii $r=(1+u)/(1-u)$ with
+$u=\cos\theta$, $\theta=j\pi/(R+1)$, $j=1,\ldots,R$. Multiply
+$2\pi r^2\sin\theta/[(R+1)(1-u)^2]$ by $4\pi$ and the normalized
+302-point Lebedev weights. The density cutoff is $10^{-10}$ in atomic
+units. At or below it the integrand and derivatives vanish. The gradient
+derivative vanishes for $|\mathbf g|\le10^{-10}$. This convention uses
+the rounded PW92 coefficient $0.031091$, $\beta=0.066725$,
+$\mu=\beta\pi^2/3$ and $\kappa=0.804$.
+
+The product expansion retains every degree through $2l_{\max}$. The
+angular gradient combines the radial derivative along the unit vector
+with the surface gradient divided by $r$. Applying the transposed
+angular and radial transforms to the weighted derivatives gives both
+matrices without a grid traversal per primitive pair. With $M$ harmonics,
+$K$ distinct radial products and $A$ angular nodes, each transform costs
+$O(RM(K+A))$ plus the sparse Gaunt contractions. Only electronic
+densities enter. No nuclear, compensation or nonlinear core density is
+added. This local correction excludes smooth-grid XC and orbital
+optimization.
+
+### Local energy and compensation
+
+Following Lippert, Hutter and Parrinello, *Theor. Chem. Acc.* **103**,
+124–140 (1999), expand each product in real harmonics using Gaunt
+integrals. For a radial coefficient $f(r)=r^n e^{-a r^2}$ the moment is
+
+$$
+M_L[f]=\frac{4\pi}{2L+1}
+\frac{\Gamma((n+L+3)/2)}{2a^{(n+L+3)/2}}.
+$$
+
+For every compensated channel take the moment of $h-s$, subtract
+$\sqrt{4\pi}Z_{\rm eff}$ in channel 00, and multiply by
+$r^L e^{-\alpha_0 r^2}/M_L[r^L e^{-\alpha_0 r^2}]$ to form $c$.
+With negative Gaussian core $z$, let $H=h+z$ and $S=s+c$. Then
+
+$$
+E_{\rm 1c}=\tfrac12\sum_{A,L,m}\int_0^\infty
+(H V_L[H]-S V_L[S])r^2\,dr
+= e_h+e_z-e_s-e_0
+$$
+
+where the last expression sums the per-center terms. Equal electronic
+matrices leave a core contribution when the two widths differ.
+The potential splits at $r$ into the inner and outer charge integrals
+with kernel $4\pi r_<^L/[(2L+1)r_>^{L+1}]$. The inner integral uses
+the Boys function and the outer integral terminates because $n-L$ is
+even. For each $L$, tabulate the bilinear form on the Gauss–Chebyshev
+grid $r=(1+\cos t)/(1-\cos t)$ with $t=i\pi/(R+1)$, $1\le i\le R$.
+For $p$ distinct radial products this costs $O(Rp^2)$ once per species
+and $O(p^2)$ per atom and magnetic component. Only the isotropic channel
+contributes to the integrated populations. The angular normalization
+uses the 302-point Lebedev rule. Increase `radial_points` (2 to 4096)
+to check convergence for very tight or diffuse shells.
+
 ## Questions for reflection
 
 Why are basis size and density cutoff independent convergence variables? What can a rigid-translation test expose that a single energy comparison cannot?
+
+## Self-consistent all-electron GAPW
+
+Use `atv.gpw.GapwRks` for a neutral, closed-shell PBE energy in a periodic
+orthorhombic cell at Γ. Every atom uses the DZVP-ALL orbital basis and a
+Gaussian nuclear charge with an analytic short-range correction. The
+available elements are H, C and O. The method requires an even electron
+count and linearly independent orbitals. It supplies energy and occupied
+levels only. It has no forces, stress, spin polarization or k-point sampling.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+xyz = np.array([[5.05, 5.02, 5.11], [5.03, 5.80, 4.53], [4.94, 4.28, 4.49]])
+for key, column in zip("xyz", xyz.T):
+    atoms.insert(key, column.copy())
+frame["atoms"] = atoms
+
+method = atv.gpw.GapwRks(cutoff_ry=600, tol=1e-10, max_iter=100)
+method.build(frame)
+result = method.calc_energy(frame)
+print(result.energy_ha, result.trace_ps, result.electrons_grid)
+print(np.diff(result.occupied_ha))
+```
+
+Coordinates and cell lengths here are in Å. The Frame receives eV in this
+unit style. The returned snapshot gives Hartree for the energy and the
+doubly occupied levels. Compare level differences across calculations
+because a constant potential shifts every level equally. Check the
+integral of the reconstructed density alongside the overlap trace.
+Increase the density cutoff to check grid convergence. Rebuild after
+changing the species or their order. Each solve refreshes the geometry.
+A failed SCF raises an exception before publishing an energy.
+
+The four grids use a relative cutoff of 60 Ry. At each center the
+orbital expansion uses dual Gaussian projectors for neighboring orbitals
+and the original contraction coefficients on site. Local quadrature uses
+160 radial points and 302 angular directions. With $P=2 C_o C_o^T$ the
+projected densities are $B_x P B_x^T$ for the hard and soft maps $B_x$.
+The reconstructed density is the smooth grid density plus the sum of
+the hard minus soft local densities. Compensation through quadrupoles
+enters only the electrostatic terms. Differentiating the moments adds
+the difference of the smooth and local electrostatic potentials against
+each compensation profile. The transpose projections then return the
+local operators to the orbital basis. DIIS uses the commutator in the
+orthogonal basis. Energy change, commutator and density change must
+all fall below `tol` in atomic units.
+
+Finite projector support introduces a small monopole error when neighboring
+orbital tails overlap. The smooth density $r$ is normalized before both
+Poisson and PBE to conserve the analytic charge. With $Q$ the sum of the
+local electronic monopoles, the scale is
+$a=(\mathrm{Tr}(PS)-Q)/\int r$. The derivative uses
+$a(v-\bar v)$ on the smooth grid and adds
+$\bar v[\mathrm{Tr}(S\,dP)-dQ]$, where $\bar v=\int rv/\int r$.
+Thus `electrons_grid` integrates the normalized grid plus the numerical
+radial populations. It checks quadrature accuracy after normalization.

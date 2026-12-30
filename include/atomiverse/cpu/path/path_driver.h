@@ -67,8 +67,7 @@ class PathDriver : public Driver<ATV::path::Phase>
     /// The driver zeroes the force accumulators at the head of the `force` phase (orders −1000 /
     /// −999, as
     /// in `md::MD`). The phase runs once per replica, so every image starts from zero;
-    /// `NebCoupling` clears
-    /// only the frozen endpoints.
+    /// `NebCoupling` clears the frozen endpoints and fixed atom forces.
     PathDriver()
     {
         this->add_criterion(cpu::AllReplicasConverged{});

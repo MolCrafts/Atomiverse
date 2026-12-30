@@ -8,6 +8,7 @@
 
 #ifdef ATV_HAS_HF
 
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -24,10 +25,12 @@
 #include "atomiverse/cpu/electronic/aimd_method.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/methods.h"
+#include "atomiverse/cpu/scf/scf_guess.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/electronic/xc_functional.h"
 
 #include "cpu/scf/mean_field_helpers.h"
+#include "cpu/scf/pins/m06_2x.h"
 
 using namespace ATV;
 using namespace ATV::cpu::scf;
@@ -62,6 +65,12 @@ class LaplacianFunctional final : public ATV::electronic::XcFunctional
 };
 
 } // namespace
+
+TEST(MeanFieldMethod, DiisErrorRejectsMissingResult)
+{
+    const RHF rhf{BasisSet::STO3G};
+    EXPECT_THROW(static_cast<void>(rhf.diis_error()), std::logic_error);
+}
 
 TEST(MeanFieldMethod, DefaultBudgetIsIterationCap)
 {
@@ -164,6 +173,29 @@ TEST(MeanFieldMethod, RunRejectsOccupationNotSummingToElectronCount)
     EXPECT_THROW(uhf.calc_energy(frame), std::invalid_argument);
 }
 
+TEST(MeanFieldMethod, SetExactExchangeDistinguishesZeroFromDefault)
+{
+    RKS method{BasisSet::STO3G, cpu::xc::XCType::PBE0};
+    EXPECT_FALSE(method.exact_exchange());
+    method.set_exact_exchange(0.0);
+    EXPECT_EQ(method.exact_exchange(), 0.0);
+    method.set_exact_exchange(1.25);
+    EXPECT_EQ(method.exact_exchange(), 1.25);
+    method.set_exact_exchange(std::nullopt);
+    EXPECT_FALSE(method.exact_exchange());
+}
+
+TEST(MeanFieldMethod, SetExactExchangeRejectsInvalidFractionsWithoutMutation)
+{
+    UKS method{BasisSet::STO3G, 5, 4, cpu::xc::XCType::PBE0};
+    method.set_exact_exchange(0.4);
+    for (double bad : {-0.1, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
+    {
+        EXPECT_THROW(method.set_exact_exchange(bad), std::invalid_argument);
+        EXPECT_EQ(method.exact_exchange(), 0.4);
+    }
+}
+
 // Every request that has no VV10 term, or no derivative of it, throws before a solve.
 TEST(MeanFieldMethod, CalcEnergyRefusesWhatVv10DoesNotSupport)
 {
@@ -196,6 +228,33 @@ TEST(MeanFieldMethod, CalcEnergyRefusesWhatVv10DoesNotSupport)
     EXPECT_THROW(uks.delta_scf(frame, 0, 1), std::invalid_argument);
 }
 
+TEST(MeanFieldMethod, SetDispersionCopiesReplacesAndClears)
+{
+    RKS method{BasisSet::STO3G, cpu::xc::XCType::PBE};
+    D4 d4;
+    method.set_dispersion(d4);
+    d4.set_three_body(1);
+    ASSERT_TRUE(method.dispersion());
+    EXPECT_EQ(method.dispersion()->s9(), 0);
+    method.set_dispersion(d4);
+    ASSERT_TRUE(method.dispersion());
+    EXPECT_EQ(method.dispersion()->s9(), 1);
+    method.set_dispersion(std::nullopt);
+    EXPECT_FALSE(method.dispersion());
+}
+
+TEST(MeanFieldMethod, SetDispersionRejectsChargeMismatchWithoutReplacement)
+{
+    UKS method{BasisSet::STO3G, 5, 4, cpu::xc::XCType::PBE, 1};
+    D4 d4;
+    d4.set_charge(1);
+    method.set_dispersion(d4);
+    d4.set_charge(0.5);
+    EXPECT_THROW(method.set_dispersion(d4), std::invalid_argument);
+    ASSERT_TRUE(method.dispersion());
+    EXPECT_EQ(method.dispersion()->charge(), 1);
+}
+
 // A standalone energy may stop early: the caller reads converged().
 TEST(MeanFieldMethod, RunReturnsUnconvergedEnergy)
 {
@@ -222,6 +281,39 @@ TEST(MeanFieldMethod, ForcesRejectsUnconvergedScf)
         method.set_max_iter(2);
         EXPECT_THROW(method.calc_forces(frame), std::runtime_error);
         EXPECT_EQ(frame.span(kAtom_fx)[0], 7.0);
+    });
+}
+
+TEST(MeanFieldMethod, CalcEnergyAtM062XReferenceDensity)
+{
+    atv_test::scf::for_each_m062x_state([](cpu::Frame& frame, const auto& pin, const SlaterDeterminant& det) {
+        SCFInitialGuess guess;
+        guess.has_alpha = true;
+        guess.has_beta = !det.restricted();
+        if (det.restricted())
+        {
+            guess.P_alpha = det.density_total();
+        }
+        else
+        {
+            guess.P_alpha = det.density(SlaterDeterminant::Spin::alpha);
+            guess.P_beta = det.density(SlaterDeterminant::Spin::beta);
+        }
+        const auto check = [&](auto method) {
+            method.set_max_iter(1);
+            method.set_grid(GridLevel::Fine);
+            const auto result = method.calc_energy(frame, &guess);
+            EXPECT_NEAR(result.energy_ha, pin.energy, 1e-8);
+        };
+        constexpr auto xc = cpu::xc::XCType::M062X;
+        if (det.restricted())
+        {
+            check(RKS{BasisSet::Def2SVP, xc});
+        }
+        else
+        {
+            check(UKS{BasisSet::Def2SVP, pin.alpha, pin.beta, xc, pin.charge});
+        }
     });
 }
 

@@ -25,7 +25,7 @@
 /// plus positions [Å] and the box; a frame missing that column is refused by
 /// the molpy → Frame conversion before any solve starts.
 ///
-/// Hand a `PW` to `MD.set_evaluator` and the run becomes plane-wave
+/// Hand a norm-conserving `PW` to `MD.set_evaluator` and the run becomes plane-wave
 /// Born-Oppenheimer dynamics: the driver borrows the same method as a
 /// nested node, which re-converges the electrons at every geometry and
 /// accumulates energy and analytic forces from that one SCF.
@@ -68,6 +68,7 @@
 #include "atomiverse/cpu/planewave/berry_polarization.h"
 #include "atomiverse/cpu/planewave/dfpt_phonon.h"
 #include "atomiverse/cpu/planewave/periodic_wannier.h"
+#include "atomiverse/cpu/planewave/projected_bands.h"
 #include "atomiverse/cpu/planewave/pw.h"
 #include "atomiverse/cpu/planewave/rounded_units.h"
 #ifdef ATV_HAS_CUDA
@@ -273,8 +274,8 @@ void bind_method(nb::module_& m, const char* name)
                           "the values in use. Construct, then build(frame) / calc_energy(frame) / "
                           "calc_forces(frame) / calc_stress(frame).\n\n"
                           "CudaPW requires CUDA 12.4+ and smearing 'none' or "
-                          "'fermi_dirac'. PZ81 and TS need the Gamma point alone. TS also needs "
-                          "'fermi_dirac' smearing, PZ81 needs that or set_spin(True). "
+                          "'fermi_dirac'. On CUDA, PZ81 and TS need Gamma alone. TS also needs "
+                          "restricted 'fermi_dirac' occupations. PZ81 needs smearing or set_spin(True). "
                           "calc_forces and calc_stress raise RuntimeError for an unconverged SCF.\n\n"
                           "Every entry point reads the frame's per-atom 'atomic_number' column "
                           "[Z], the positions [A] and the box, and refuses a frame with no box.");
@@ -296,7 +297,7 @@ void bind_method(nb::module_& m, const char* name)
                                      "atoms.pw_species (uint64) indexes potentials from zero and must match "
                                      "atomic_number. Otherwise supply one per element. Pass cutoff "
                                      "[Ry]. Pass dispersion=D2(...) for periodic Grimme D2, "
-                                     "TS() for self-consistent restricted Gamma PBE dispersion, "
+                                     "TS() for self-consistent PBE dispersion, "
                                      "or leave it None to omit dispersion. For Slater exchange, select "
                                      "xc='PZ81' "
                                      "for Perdew-Zunger correlation or xc='LSDA' for VWN5.";
@@ -313,12 +314,28 @@ void bind_method(nb::module_& m, const char* name)
                 nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"), nb::arg("xc") = "PBE",
                 nb::arg("dispersion") = nb::none(), nb::arg("rounded_pw92") = false, nb::arg("ecutrho_ry") = nb::none(),
                 init_doc)
+            .def(
+                "__init__",
+                [](PW* self, std::vector<std::shared_ptr<const ATV::cpu::pw::PawPseudopotential>> potentials,
+                   double ecut_ry, const std::string& xc, const nb::object& dispersion, bool rounded_pw92,
+                   std::optional<double> ecutrho_ry) {
+                    if (!dispersion.is_none() || xc_from_name(xc, scope) != ATV::cpu::xc::XCType::PBE)
+                        throw nb::value_error("PAW requires PBE without dispersion");
+                    new (self) PW(std::move(potentials), ecut_ry, rounded_pw92, ecutrho_ry);
+                },
+                nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"), nb::arg("xc") = "PBE",
+                nb::arg("dispersion") = nb::none(), nb::arg("rounded_pw92") = false, nb::arg("ecutrho_ry") = nb::none(),
+                "Restricted scalar PAW energies with PBE and fixed or Fermi-Dirac occupations. "
+                "PAW cannot supply forces to MD.")
             .def_prop_ro("ecutrho_ry", &PW::ecutrho_ry, "Density cutoff in Ry (default and minimum 4 * ecut_ry).")
             .def_prop_ro("rounded_pw92", &PW::rounded_pw92,
                          "Use the published PW92 rounding in PBE-family correlation "
-                         "(default False). Spin-polarized MP1 with PBE, PBEsol, "
-                         "RevPBE or RPBE always uses it. With Gaussian spin smearing, "
-                         "True also selects the signed spin endpoint.");
+                         "(default False). Restricted PBE also takes the local limit at squared "
+                         "total density gradients up to 1e-10 Bohr^-8 on the FFT grid. "
+                         "Spin-polarized MP1 with PBE, PBEsol, "
+                         "RevPBE or RPBE always uses it. For these four functionals, True also "
+                         "retains signed spin densities with fixed or Gaussian occupations. "
+                         "PW86PBE accepts rounding but still projects negative spin densities to zero.");
     }
     else
     {
@@ -342,8 +359,10 @@ void bind_method(nb::module_& m, const char* name)
                              "spin-polarized calculations.\n\n";
     if constexpr (cpu)
     {
-        stress_doc += "BLYP uses analytic stress only with Fermi-Dirac smearing "
-                      "for restricted and spin-polarized calculations.\n\n";
+        stress_doc += "Restricted and collinear BLYP use analytic stress with fixed, "
+                      "Fermi-Dirac, Gaussian or first-order Methfessel-Paxton occupations. "
+                      "Multiplicity fixes the spin imbalance for fixed occupations and "
+                      "seeds it for smearing, which uses one chemical potential.\n\n";
     }
     stress_doc += "Collinear LSDA with first-order Methfessel-Paxton smearing "
                   "uses the analytic tensor with signed occupations. Other "
@@ -362,8 +381,16 @@ void bind_method(nb::module_& m, const char* name)
             },
             "Periodic D2 or TS model or None.")
         .def_prop_ro(
-            "potentials", [](const PW& pw) { return pw.potentials(); },
-            "The immutable NC potentials shared by this method.")
+            "potentials",
+            [](const PW& pw) {
+                if constexpr (cpu)
+                {
+                    if (!pw.paw_potentials().empty())
+                        return nb::cast(pw.paw_potentials());
+                }
+                return nb::cast(pw.potentials());
+            },
+            "The immutable potentials shared by this method.")
         .def_prop_ro("ecut_ry", &PW::ecut_ry, "Wavefunction cutoff [Ry] fixed at construction (read-only).")
         .def("set_k_points", &PW::set_k_points, nb::arg("mesh"),
              "Sample a MonkhorstPack mesh (default Gamma alone). Folding by time reversal leaves the energy, "
@@ -376,6 +403,7 @@ void bind_method(nb::module_& m, const char* name)
         .def("set_convergence", &PW::set_convergence, nb::arg("tol"),
              "Stop the SCF when the L2 norm of the density change between two "
              "iterations (dimensionless) is below tol > 0 (default 1e-6). "
+             "For PAW both the Fourier and on-site density residuals must pass. "
              "Self-consistent field (SCF) means the potential is rebuilt from "
              "the density it produced until the two agree.")
         .def_prop_ro("tol", &PW::tol, "SCF convergence threshold on the density change.")
@@ -395,7 +423,7 @@ void bind_method(nb::module_& m, const char* name)
              "Restricted (False, the default: every band doubly occupied, an "
              "even valence-electron count without smearing) or collinear "
              "spin-polarized (True) Kohn-Sham, which solves for the spin-up "
-             "and spin-down densities separately.\n\n"
+             "and spin-down densities separately. PAW requires polarized=False.\n\n"
              "multiplicity M = 2S + 1 needs polarized=True. With fixed "
              "occupations it sets the magnetization exactly: N_up - N_down = "
              "M - 1. With smearing it only seeds the initial spin split. "
@@ -414,7 +442,7 @@ void bind_method(nb::module_& m, const char* name)
             "occupations; 'fermi_dirac', 'methfessel_paxton' and 'gaussian' "
             "spread them over a window of width_ry > 0 [Ry] around the Fermi "
             "level, which is what lets a metal converge on a finite k-mesh. "
-            "An unknown name raises ValueError listing the four.\n\n"
+            "PAW and TS accept only 'none' and 'fermi_dirac'. An unknown name raises ValueError listing the four.\n\n"
             "order is the Methfessel-Paxton expansion order, read only by "
             "that kind. At order 1, collinear LSDA, PBE, PBEsol, RevPBE and "
             "RPBE retain signed densities. Local polarization is clipped. "
@@ -432,7 +460,9 @@ void bind_method(nb::module_& m, const char* name)
         .def_prop_ro("extra_bands", &PW::extra_bands, "Empty bands solved for when smearing is on.")
         .def("set_grid", &PW::set_grid, nb::arg("fft_grid"),
              "Explicit density/XC FFT grid (nx, ny, nz) in points; each even "
-             "and at least the automatic grid. XC is then integrated on this "
+             "and at least the automatic grid for norm-conserving potentials. "
+             "For PAW the minimum per axis is 2(1 + max |h|) over retained "
+             "density indices h along that axis. XC is then integrated on this "
              "grid. Without this call the size is automatic, with padded XC "
              "quadrature.")
         .def_prop_ro("fft_grid", &PW::fft_grid, "Explicit density/XC FFT grid, None when automatic.")
@@ -637,6 +667,11 @@ void bind_pw(nb::module_& m)
 
     bind_energy_result(m);
     nb::class_<PWResult, ATV::electronic::EnergyResult>(m, "PWResult", "Result of a plane-wave DFT calculation.")
+        .def_ro("paw_terms_ha", &PWResult::paw_terms_ha, "Signed AE and PS Hartree, then AE and PS XC [Ha].")
+        .def_ro("paw_energy_ha", &PWResult::paw_energy_ha, "Sum of one-centre terms [Ha].")
+        .def_ro("paw_density", &PWResult::paw_density,
+                "Packed on-site matrices, upper row order with doubled off-diagonals.")
+        .def_ro("paw_residual", &PWResult::paw_residual, "Unmixed on-site residual norm.")
         .def_ro("ts_energy_ha", &PWResult::ts_energy_ha,
                 "Explicit TS correction included in the total [Ha], zero "
                 "without TS.")
@@ -687,12 +722,16 @@ void bind_pw(nb::module_& m)
                    " Ry, iters=" + std::to_string(r.iterations) + ")";
         });
 
+    using ATV::cpu::pw::CoulombIon;
     using ATV::cpu::pw::GthPseudopotential;
     using ATV::cpu::pw::UpfPseudopotential;
     using ATV::electronic::NormConservingPotential;
     nb::class_<NormConservingPotential>(m, "NormConservingPotential")
         .def_prop_ro("atomic_number", &NormConservingPotential::atomic_number)
         .def_prop_ro("valence", &NormConservingPotential::valence);
+    nb::class_<CoulombIon, NormConservingPotential>(
+        m, "CoulombIon", "Bare point nucleus with potential -Z/r in atomic units. All Z electrons are explicit.")
+        .def(nb::init<int>(), nb::arg("atomic_number"));
     nb::class_<GthPseudopotential, NormConservingPotential>(m, "GthPseudopotential")
         .def(
             "__init__",
@@ -700,6 +739,11 @@ void bind_pw(nb::module_& m)
                 new (self) GthPseudopotential(static_cast<molrs::Element>(z), name);
             },
             nb::arg("atomic_number"), nb::arg("name"));
+    using ATV::cpu::pw::PawPseudopotential;
+    nb::class_<PawPseudopotential>(m, "PawPseudopotential", "Immutable scalar PBE PAW dataset from UPF v2.")
+        .def(nb::init<const std::string&>(), nb::arg("path"))
+        .def_prop_ro("atomic_number", &PawPseudopotential::atomic_number)
+        .def_prop_ro("valence", &PawPseudopotential::valence);
     nb::class_<UpfPseudopotential, NormConservingPotential>(m, "UpfPseudopotential")
         .def(nb::init<const std::string&>(), nb::arg("path"));
 
@@ -733,8 +777,9 @@ void bind_pw(nb::module_& m)
 
     using ATV::pw::TS;
     nb::class_<TS>(m, "TS",
-                   "Self-consistent Tkatchenko–Scheffler dispersion for restricted Gamma "
-                   "PBE with Fermi–Dirac occupations and UPF atomic densities.")
+                   "Self-consistent Tkatchenko–Scheffler dispersion for PBE with NC UPF atomic densities. "
+                   "PW accepts fixed or Fermi–Dirac occupations on any supported k mesh, restricted or "
+                   "collinear. CudaPW requires standalone restricted Gamma with Fermi–Dirac occupations.")
         .def(nb::init<double>(), nb::arg("shell_tolerance_ha") = TS{}.shell_tolerance_ha)
         .def_ro("shell_tolerance_ha", &TS::shell_tolerance_ha, "Absolute image-shell energy threshold [Ha].");
 
@@ -742,6 +787,59 @@ void bind_pw(nb::module_& m)
 #ifdef ATV_HAS_CUDA
     bind_method<ATV::cuda::pw::PW>(m, "CudaPW");
 #endif
+
+    using ATV::cpu::pw::ProjectedBands;
+    using ATV::cpu::pw::ProjectedBandsResult;
+    nb::class_<ProjectedBandsResult>(m, "ProjectedBandsResult",
+                                     "Global-axis orbital weights and site electron populations on the SCF mesh.")
+        .def_ro("energy_ha", &ProjectedBandsResult::energy_ha)
+        .def_ro("e_entropy_ha", &ProjectedBandsResult::e_entropy_ha)
+        .def_ro("scf_converged", &ProjectedBandsResult::scf_converged)
+        .def_ro("kfrac", &ProjectedBandsResult::kfrac)
+        .def_ro("k_weights", &ProjectedBandsResult::k_weights)
+        .def_ro("spins", &ProjectedBandsResult::spins)
+        .def_ro("atom_indices", &ProjectedBandsResult::atom_indices)
+        .def_ro("atomic_numbers", &ProjectedBandsResult::atomic_numbers)
+        .def_ro("radial_ordinals", &ProjectedBandsResult::radial_ordinals)
+        .def_ro("angular_momenta", &ProjectedBandsResult::angular_momenta)
+        .def_ro("harmonics", &ProjectedBandsResult::harmonics)
+        .def_ro("band_counts", &ProjectedBandsResult::band_counts)
+        .def_prop_ro(
+            "eigenvalues_ha",
+            [](const ProjectedBandsResult& result) {
+                const auto& x = result.eigenvalues_ha;
+                return to_owned_array<nb::ndarray<nb::numpy, const double, nb::ndim<3>>>(
+                    std::span(x.data(), x.size()), {x.shape()[0], x.shape()[1], x.shape()[2]});
+            },
+            nb::rv_policy::move, "Band energies [Ha] by spin, k and band. Absent bands are NaN.")
+        .def_prop_ro(
+            "occupations",
+            [](const ProjectedBandsResult& result) {
+                const auto& x = result.occupations;
+                return to_owned_array<nb::ndarray<nb::numpy, const double, nb::ndim<3>>>(
+                    std::span(x.data(), x.size()), {x.shape()[0], x.shape()[1], x.shape()[2]});
+            },
+            nb::rv_policy::move, "Signed occupations including spin degeneracy, before k weighting.")
+        .def_prop_ro(
+            "weights",
+            [](const ProjectedBandsResult& result) {
+                const auto& x = result.weights;
+                return to_owned_array<nb::ndarray<nb::numpy, const double, nb::ndim<4>>>(
+                    std::span(x.data(), x.size()), {x.shape()[0], x.shape()[1], x.shape()[2], x.shape()[3]});
+            },
+            nb::rv_policy::move, "Squared projections by spin, k, band and orbital.")
+        .def_prop_ro(
+            "populations",
+            [](const ProjectedBandsResult& result) {
+                const auto& x = result.populations;
+                return to_owned_array<nb::ndarray<nb::numpy, const double, nb::ndim<2>>>(std::span(x.data(), x.size()),
+                                                                                         {x.shape()[0], x.shape()[1]});
+            },
+            nb::rv_policy::move, "Projected electrons by spin and Frame row.");
+    nb::class_<ProjectedBands>(m, "ProjectedBands", "Symmetric Löwdin projection onto norm-conserving atomic orbitals.")
+        .def(nb::init<>())
+        .def("compute", compute_spectrum<ProjectedBands>, nb::arg("method"), nb::arg("frame"),
+             "Converge PW and project its final bands. Energy includes the entropy term, both in Ha.");
 
     using ATV::cpu::pw::BandsResult;
     nb::class_<BandsResult>(m, "BandsResult",
@@ -816,15 +914,13 @@ void bind_pw(nb::module_& m)
     using ATV::cpu::pw::DfptPhonon;
     using ATV::cpu::pw::DfptPhononResult;
     nb::class_<DfptPhononResult>(m, "DfptPhononResult",
-                                 "Gamma phonons. Each array access returns an independent NumPy copy.")
+                                 "Phonons at q. Each array access returns an independent NumPy copy.")
         .def_ro("n_atoms", &DfptPhononResult::n_atoms)
         .def_ro("scf_converged", &DfptPhononResult::scf_converged)
         .def_ro("response_converged", &DfptPhononResult::response_converged,
-                "All 3N response densities converged. Gaussian and MP1 also "
-                "require converged inner CG solves. Check CG warnings for "
-                "fixed occupations.")
+                "All response densities and inner CG solves converged.")
         .def_ro("max_asymmetry", &DfptPhononResult::max_asymmetry,
-                "Maximum half-difference from the transpose before "
+                "Maximum half-difference from the adjoint before "
                 "symmetrization [eV/Å²].")
         .def_prop_ro(
             "frequencies",
@@ -848,9 +944,15 @@ void bind_pw(nb::module_& m)
             nb::rv_policy::move, "Imaginary Cartesian Hessian [eV/Å²], zero at Gamma.");
 
     nb::class_<DfptPhonon>(m, "DfptPhonon",
-                           "Gamma Sternheimer response for fixed occupations "
-                           "or restricted Gaussian and MP1 smearing.")
+                           "Sternheimer phonons at fractional q for fixed occupations. "
+                           "Direct finite q requires LDA. GGA is available at Gamma and folded q. "
+                           "For folded q, set the mesh, grid and spin multiplicity for the supercell. "
+                           "Gamma also accepts restricted Gaussian and MP orders 1–3.")
         .def(nb::init<>())
+        .def("set_q", &DfptPhonon::set_q, nb::arg("q_frac"),
+             "Set three finite fractional reciprocal coordinates of the input cell. "
+             "All absolute components below 1e-14 select Gamma (default).")
+        .def_prop_ro("q_frac", &DfptPhonon::q_frac, "Fractional phonon wavevector, returned by value.")
         .def("set_convergence", &DfptPhonon::set_convergence, nb::arg("tol"),
              "Volume-weighted L2 tolerance > 0 of each response density (default 1e-8).")
         .def_prop_ro("tol", &DfptPhonon::tol, "Response density tolerance.")
@@ -869,11 +971,13 @@ void bind_pw(nb::module_& m)
         .def(
             "compute",
             [](const DfptPhonon& phonon, const PW& method, const nb::object& frame_obj) {
+                if (method.smearing() != Smearing::none && !ATV::cpu::pw::internal::is_gamma(phonon.q_frac()))
+                    throw std::invalid_argument("Finite-q DFPT requires fixed occupations");
                 if (method.smearing() == Smearing::fermi_dirac ||
                     (method.spin_polarized() && method.smearing() != Smearing::none))
                 {
                     throw std::invalid_argument("Python Gamma DFPT requires fixed occupations or "
-                                                "restricted Gaussian or Methfessel-Paxton order 1");
+                                                "restricted Gaussian or Methfessel-Paxton orders 1–3");
                 }
                 auto fref = borrow_molpy_frame(frame_obj);
                 const auto work = periodic_frame(*fref);
@@ -881,11 +985,15 @@ void bind_pw(nb::module_& m)
                 return phonon.compute(method, work);
             },
             nb::arg("method"), nb::arg("frame"),
-            "Run ground-state SCF and all Gamma responses without modifying "
-            "the periodic Frame. For restricted Gaussian or MP1 "
-            "converge method.set_extra_bands. "
+            "Run ground-state SCF and all displacement responses without modifying "
+            "the periodic Frame. Folded cells repeat atoms.pw_species for each image. "
+            "Grimme D2 raises ValueError at every q because its force constants are unavailable. "
+            "For restricted Gaussian or MP orders 1–3, "
+            "converge method.set_extra_bands. If the frozen eigenpair checks fail, "
+            "compute raises RuntimeError before response iteration and returns no flags. "
+            "set_cg controls only the response solves. "
             "No acoustic sum rule is imposed. Check both convergence flags "
-            "and the log for inner CG warnings.");
+            "before using the result.");
 #else
     (void)m;
 #endif

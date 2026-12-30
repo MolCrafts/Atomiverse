@@ -3,11 +3,13 @@
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include <array>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace ATV::cpu
 {
-/// @brief Independently spline-resampled energy and signed force with linear lookup.
+/// @brief Independently spline-resampled energy and signed force with linear or cubic lookup.
 class BondTable final : public Potential
 {
   public:
@@ -18,9 +20,14 @@ class BondTable final : public Potential
     /// @param points Uniform lookup grid size (at least three).
     /// @param fp Optional endpoint force derivatives per type [energy/length²].
     /// Missing pairs use endpoint secants.
+    /// @param interpolation "linear" (default) or "spline" for independent lookup in distance.
     BondTable(const std::vector<std::vector<double>>& radii, const std::vector<std::vector<double>>& energies,
               const std::vector<std::vector<double>>& forces, int points,
-              const std::vector<std::optional<std::array<double, 2>>>& fp = {});
+              const std::vector<std::optional<std::array<double, 2>>>& fp = {},
+              const std::string& interpolation = "linear");
+    /// @brief Identify the uniform-grid interpolation rule.
+    /// @return "linear" or "spline".
+    [[nodiscard]] std::string_view interpolation() const { return spline_ ? "spline" : "linear"; }
     /// @brief Identify the style.
     /// @return Profiling label.
     [[nodiscard]] std::string name() const override { return "table_bond"; }
@@ -47,15 +54,20 @@ class BondTable final : public Potential
     void destroy(const DestroyContext& ctx) override;
 
   private:
-    struct Entry
+    template <std::size_t N>
+    struct alignas(2 * N * sizeof(double)) Interval
     {
-        double energy, force, de, df;
+        std::array<double, N> energy, force;
     };
     struct Grid
     {
         double lo, step, inverse, lower_limit, upper_limit;
-        std::vector<Entry> entries;
+        std::vector<Interval<2>> linear;
+        std::vector<Interval<4>> cubic;
     };
+    void append(const std::vector<double>& x, const std::vector<double>& e, const std::vector<double>& f, int points,
+                std::optional<std::array<double, 2>> ends);
+    bool spline_;
     std::vector<Grid> grids_;
     md::BondedTupleCache cache_;
 };

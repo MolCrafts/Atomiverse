@@ -23,6 +23,8 @@
 
 #include <vector>
 
+#include <xtensor/containers/xtensor.hpp>
+
 #include "atomiverse/cpu/scf/g0w0.h"
 #include "atomiverse/cpu/scf/tdhf.h"
 
@@ -34,6 +36,13 @@ struct BSEResult
 {
     /// @brief Excitation energies ω_0n [eV], ascending (lowest `n_states`).
     std::vector<double> energy_ev;
+
+    /// @brief Dimensionless length-gauge oscillator strengths in energy order.
+    std::vector<double> oscillator_strength;
+
+    /// @brief Cartesian transition moments [e Bohr], shape [n_states, 3].
+    /// Each row has an arbitrary overall eigenvector sign.
+    xt::xtensor<double, 2> transition_dipole_au;
 
     /// @brief true = Tamm–Dancoff BSE (B = 0); false = full BSE/RPA.
     bool tda = false;
@@ -61,15 +70,47 @@ class BSE
     /// @brief Lowest singlet BSE roots.
     /// @param n_states Number of roots in `[1, n_occ·n_virt]`.
     /// @param tda If true, Tamm–Dancoff (B = 0); else full BSE.
-    /// @return Excitation energies [eV] plus the underlying G0W0 result.
+    /// @return Energies [eV], dipoles [e Bohr], strengths and the G0W0 result.
     /// @throws std::runtime_error when called before `mf.calc_energy`, on a
     ///         non-restricted reference, or when G0W0 / BSE is ill-conditioned.
     /// @throws std::invalid_argument when `n_states` is out of range or the
-    ///         system has no virtual orbitals.
+    ///         reference lacks occupied or virtual orbitals or integer Aufbau occupations.
     [[nodiscard]] BSEResult solve(int n_states = 1, bool tda = false) const;
 
   private:
     const Method* mf_ = nullptr;
+};
+
+/// @brief Spin-conserving neutral excitations of a UHF reference.
+struct UBSEResult
+{
+    /// @brief Excitation energies in ascending order [eV].
+    std::vector<double> energy_ev;
+    /// @brief Whether the coupling to de-excitations was omitted.
+    bool tda = false;
+    /// @brief Spectral G0W0 energies [Ha], alpha and beta rows in original MO order.
+    xt::xtensor<double, 2> qp_energy_ha;
+};
+
+/// @brief Spin-conserving BSE on UHF with shared direct-RPA screening.
+template <>
+class BSE<UHF>
+{
+  public:
+    /// @brief Borrow the method whose latest converged orbitals supply the reference.
+    /// @param mf UHF method with direct Coulomb and no density fitting. It must outlive this solver.
+    explicit BSE(const UHF& mf) : mf_(mf) {}
+
+    /// @brief Solve the coupled alpha and beta excitation problem.
+    /// @param n_states Number of roots, from one through the total number of same-spin singles.
+    /// @param tda Omit de-excitations for the Tamm–Dancoff approximation.
+    /// @return Lowest positive roots [eV] and spin-resolved quasiparticle energies [Ha].
+    /// @throws std::invalid_argument For invalid counts or incompatible references.
+    /// @throws std::runtime_error For stale or unconverged references, failed roots or unstable response.
+    [[nodiscard]] UBSEResult solve(int n_states, bool tda = false) const;
+
+  private:
+    const UHF& mf_;
 };
 
 } // namespace ATV::cpu::scf

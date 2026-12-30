@@ -29,6 +29,24 @@ TEST(DIISMixer, StepUsesOneCoefficientVectorForCoupledSpins)
     }
 }
 
+TEST(DIISMixer, StepResolvesSmallOrthogonalResidualsWithoutChangingHistory)
+{
+    const cdiis_test::Threads threads;
+    DIISMixer mixer(2, 0, 0, 1e8);
+    const RealMatrix f = {{1.}};
+    const RealMatrix g = {{3.}};
+    const RealMatrix zero = {{0.}};
+    const RealMatrix a = {{1e-9}};
+    const RealMatrix b = {{2e-9}};
+    mixer.step(f, a, f, zero);
+    const auto [alpha, beta] = mixer.step(g, zero, g, b);
+    // min c1² + 4 c2² with c1+c2=1 gives weights 4/5 and 1/5.
+    EXPECT_NEAR(alpha(0, 0), 1.4, 1e-12);
+    EXPECT_NEAR(beta(0, 0), 1.4, 1e-12);
+    EXPECT_DOUBLE_EQ(mixer.gram()(0, 0), 1e-18);
+    EXPECT_DOUBLE_EQ(mixer.gram()(1, 1), 4e-18);
+}
+
 TEST(DIISMixer, StepRegularizesDependentResidualsByTheirOwnNorm)
 {
     DIISMixer mixer(2, 0.25);
@@ -43,6 +61,68 @@ TEST(DIISMixer, StepRegularizesDependentResidualsByTheirOwnNorm)
         // With the shift, the dependent residuals give weights (4/3,-1/3).
         EXPECT_NEAR(mixer.step(b, b)(0, 0), 1. / 12., 1e-14);
     }
+}
+
+TEST(DIISMixer, ErrorIntoLeavesLinearMixingWithoutHistory)
+{
+    const cdiis_test::Threads threads;
+    DIISMixer mixer(1);
+    RealMatrix f = {{1., 0.}, {0., 2.}};
+    const RealMatrix p = {{1., 1.}, {1., 1.}};
+    const RealMatrix identity = {{1., 0.}, {0., 1.}};
+    RealMatrix error;
+    mixer.prepare(2, 2);
+    mixer.error_into(f, p, identity, &identity, error);
+    // With S = X = I the commutator is F P - P F.
+    EXPECT_DOUBLE_EQ(error(0, 1), -1.);
+    EXPECT_EQ(mixer.gram().size(), 0U);
+    EXPECT_EQ(mixer.coefficients().size(), 0U);
+    EXPECT_THROW(mixer.step_in_place(f, error), std::invalid_argument);
+}
+
+TEST(DIISMixer, PrepareHistoryReservesBothSpinsBeforeTheFirstStep)
+{
+    DIISMixer mixer(2);
+    mixer.prepare_history(2, 1, 2);
+    const auto* gram = mixer.gram().data();
+    ASSERT_EQ(mixer.gram().size(), 4U);
+    RealMatrix f = {{1., 0.}, {0., 2.}};
+    RealMatrix b = f;
+    const RealMatrix e = {{1.}};
+    const RealMatrix eb = {{2.}};
+    EXPECT_THROW(mixer.step_in_place(f, e), std::invalid_argument);
+    EXPECT_THROW(mixer.step_in_place(f, e, &b), std::invalid_argument);
+    mixer.step_in_place(f, e, &b, &eb);
+    EXPECT_EQ(mixer.gram().data(), gram);
+    EXPECT_DOUBLE_EQ(mixer.gram()(0, 0), 5.);
+}
+
+TEST(DIISMixer, StepInPlaceReusesStorageAndDropsTheOldestResidual)
+{
+    DIISMixer mixer(2);
+    RealMatrix f = {{1., 0.}, {0., 1.}};
+    const RealMatrix x = {{1., 0.}, {0., 0.}};
+    const RealMatrix y = {{0., 0.}, {0., 2.}};
+    EXPECT_THROW(mixer.step_in_place(f, x), std::invalid_argument);
+    mixer.prepare_history(2, 2, 1);
+    const auto* output = f.data();
+    const auto* gram = mixer.gram().data();
+    const auto* coefficients = mixer.coefficients().data();
+    mixer.step_in_place(f, x);
+    EXPECT_DOUBLE_EQ(f(0, 0), 1.);
+    f(0, 0) = 6.;
+    mixer.step_in_place(f, y);
+    // Orthogonal errors of norms 1 and 2 give weights 4/5 and 1/5.
+    EXPECT_NEAR(f(0, 0), 2., 1e-14);
+    f(0, 0) = 11.;
+    mixer.step_in_place(f, x);
+    EXPECT_NEAR(f(0, 0), 10., 1e-14);
+    f(0, 0) = 16.;
+    mixer.step_in_place(f, x);
+    EXPECT_DOUBLE_EQ(f(0, 0), 16.);
+    EXPECT_EQ(f.data(), output);
+    EXPECT_EQ(mixer.gram().data(), gram);
+    EXPECT_EQ(mixer.coefficients().data(), coefficients);
 }
 
 TEST(DIISMixer, RejectsNonpositiveHistoryDepth)

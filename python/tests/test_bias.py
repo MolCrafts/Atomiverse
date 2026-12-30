@@ -1,13 +1,14 @@
 """Typed umbrella construction and native driver ownership."""
 
 import gc
-from math import pi
+from math import atan2, cos, exp, pi, sin, sqrt, tau
 
 import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
 from _domains import needs
+from _torsion import check_torsion, torsion_frame
 
 
 @pytest.fixture
@@ -155,12 +156,14 @@ def test_collinear_angle_after_bond_subtraction(image):
 
 def _rmsd_frame(tags, xyz):
     frame = molpy.Frame()
+    frame.box = molpy.Box.cube(24.0)
     frame.meta["units_style"] = "metal"
     atoms = molpy.Block()
     atoms.insert("tag", np.array(tags, dtype=np.int32))
     atoms.insert("mass", np.ones(len(tags)))
     for axis, values in zip("xyz", np.asarray(xyz, float).reshape(-1, 3).T, strict=True):
         atoms.insert(axis, values.copy())
+        atoms.insert("v" + axis, np.zeros(len(tags)))
     frame["atoms"] = atoms
     return frame
 
@@ -261,3 +264,167 @@ def test_rmsd_uniform_dilation_with_unselected_endpoints():
     assert window.last_bias_energy() == pytest.approx(0.5 * np.sum(xyz**2))
     for axis, expected in zip("xyz", xyz.T, strict=True):
         np.testing.assert_allclose(current["atoms"]["f" + axis], np.pad(-expected, 1), atol=1e-12, rtol=1e-12)
+
+
+@needs("ATV_BUILD_PATH")
+@pytest.mark.parametrize("u", [-0.25, 0.25])
+@pytest.mark.parametrize("t", [-0.25, -0.125, 0.0, 0.125, 0.25])
+def test_window_signed_torsion(u, t):
+    frame = torsion_frame(t)
+    cv = atv.bias.DihedralCV(1, 2, 3, 4)
+    for options in ({}, {"periodic": False}, {"periodic": True}):
+        periodic = options.get("periodic", False)
+        for turn in range(-2, 3) if periodic else (0,):
+            center = atan2(u, -1) + turn * tau
+            window = atv.bias.HarmonicBias(cv, 2, center, **options)
+            assert window.periodic is periodic
+            atv.Evaluate(units="metal").set_evaluator(window).run(frame)
+            d = atan2(t, -1) - center
+            if periodic:
+                d = 0.0 if t == u else atan2(sin(d), cos(d))
+            check_torsion(frame, window, t, d * d, -2 * d)
+
+
+@needs("ATV_BUILD_PATH")
+@pytest.mark.parametrize("center", [-pi, pi])
+@pytest.mark.parametrize("z", [-(2**-53), 0.0, 2**-53])
+def test_periodic_window_force_at_rounded_half_turn(center, z):
+    frame = torsion_frame(0)
+    frame["atoms"]["y"][3] = 6
+    frame["atoms"]["z"][:] = [0, 0, 0, z]
+    window = atv.bias.HarmonicBias(atv.bias.DihedralCV(1, 2, 3, 4), 2, center, periodic=True)
+    atv.Evaluate(units="metal").set_evaluator(window).run(frame)
+    # Azimuth from the negative y axis, with ds/dz_1 = -1.
+    d = atan2(-z, -1) if z else pi
+    assert window.last_cv() == z
+    assert frame["atoms"]["fz"][0] == pytest.approx(2 * d, rel=1e-12)
+
+
+@needs("ATV_BUILD_PATH")
+def test_periodic_window_arguments():
+    cv = atv.bias.DihedralCV(1, 2, 3, 4)
+    with pytest.raises(TypeError):
+        atv.bias.HarmonicBias(atv.bias.AngleCV(1, 2, 3), 2, 0, periodic=True)
+    with pytest.raises(TypeError):
+        atv.bias.HarmonicBias(cv, 2, 0, True)
+    with pytest.raises(ValueError, match="finite"):
+        atv.bias.HarmonicBias(cv, 2, np.nan, periodic=True)
+    bias = atv.bias.HarmonicBias(cv, 2, 0, periodic=True)
+    with pytest.raises(AttributeError):
+        bias.periodic = False
+
+
+@needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
+@pytest.mark.parametrize("gamma", [1, 10])
+@pytest.mark.parametrize("turn", [False, True])
+def test_rmsd_metadynamics_dilation(gamma, turn):
+    # Equal weights, centered q with mean square radius 7 Å². A positive dilation
+    # preserves the optimal rotation, so the fitted residual is (a-1) R q.
+    q = np.array([[1, 0, 0], [0, 2, 0], [0, 0, 3], [-1, -2, -3]])
+    reference = _rmsd_frame([7, 2, 8, 4], q)
+    cv = atv.bias.RmsdCV(reference)
+    reference["atoms"]["x"][:] = 0
+    bias = atv.bias.Metadynamics1D(cv, height=0.1, sigma=0.25, temperature=300, bias_factor=gamma, pace=2)
+    del cv, reference
+    md = atv.md.MD(units="metal")
+    md.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
+    md.set_evaluator(bias)
+    tags = [4, 99, 8, 2, 7]
+    p = np.insert(q[::-1], 1, 0, axis=0)
+    if turn:
+        p = p[:, [1, 0, 2]] * [-1, 1, 1]
+    frame = _rmsd_frame(tags, 10 + p)
+    frame["atoms"]["x"][1] = 18
+    frame["atoms"]["y"][1] = 16
+    frame["atoms"]["z"][1] = 15
+
+    # At a=1±1/8, s²/(2 sigma²)=7/8 and -V'(s) grad(s) = ±V R q/2.
+    # Barducci et al., PRL 100, 020603 (2008), with exact SI kB and e.
+    tail = exp(-7 / 8)
+    v = 0.1 * tail
+    kt = 300 * 1.380649e-23 / 1.602176634e-19
+    h = 0.1 if gamma == 1 else 0.1 * exp(-v / ((gamma - 1) * kt))
+    for steps, a, hills, energy, height in (
+        (2, 1, 0, 0, 0),
+        (1, 1, 1, 0.1, 0.1),
+        (0, 1.125, 1, v, 0),
+        (1, 1.125, 1, v, 0),
+        (1, 1.125, 2, v + h, h),
+        (0, 0.875, 2, v + h, 0),
+        (0, 1, 2, 0.1 + h * tail, 0),
+    ):
+        for axis, column in zip("xyz", p.T, strict=True):
+            frame["atoms"][axis][column != 0] = 10 + a * column[column != 0]
+        previous = bias.last_bias_energy()
+        md.run(frame, steps)
+        assert frame.meta["units_style"] == "metal"
+        assert bias.n_hills() == hills
+        np.testing.assert_array_equal(frame["atoms"]["tag"], tags)
+        force = np.sign(a - 1) * (v / 2) * p
+        virial = (a * p).T @ force
+        actual = np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
+        for got, expected in (
+            (bias.last_cv(), abs(a - 1) * sqrt(7)),
+            (bias.last_bias_energy(), energy),
+            (frame.meta["energy"], energy),
+            (actual, force),
+            (frame.meta["stress"], virial[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]]),
+        ):
+            assert np.all(
+                np.abs(np.asarray(got) - expected)
+                <= np.where(np.asarray(expected) == 0, 1e-10, 1e-8 * np.abs(expected))
+            )
+        if height:
+            assert bias.last_bias_energy() - previous == pytest.approx(height, rel=1e-8, abs=0)
+
+
+@needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
+@pytest.mark.parametrize("dt", [0.0, 0.001])
+def test_rmsd_metadynamics_continues_sorted_trajectory(dt):
+    # Deliberately interleave opposite corners. The neighbor list may reorder
+    # the atoms, but the caller sees the original tags after every chunk.
+    xyz = np.array([[17, 17, 17], [3, 3, 3], [17, 3, 17], [3, 17, 3], [17, 17, 3]])
+    tags = [4, 99, 8, 2, 7]
+    initial = _rmsd_frame(tags, xyz)
+    initial["atoms"]["vx"][:] = [1, 0, 3, -4, 2]
+    reference = _rmsd_frame([7, 2, 8, 4], xyz[[4, 3, 2, 0]])
+    results = []
+    for chunks in ((7,), (2, 1, 0, 2, 2)):
+        frame = initial.copy()
+        bias = atv.bias.Metadynamics1D(atv.bias.RmsdCV(reference), 0.1, 0.25, 300, pace=2)
+        md = atv.md.MD(units="metal")
+        md.set_integrator(atv.md.integrator.VelocityVerlet(dt))
+        md.set_neighbor(atv.neighbor.NeighborList(5.0, 0.3))
+        md.set_evaluator(bias)
+        total = 0
+        for steps in chunks:
+            md.run(frame, steps)
+            total += steps
+            assert bias.n_hills() == (total - 1) // 2
+            np.testing.assert_array_equal(frame["atoms"]["tag"], tags)
+        assert (bias.last_cv() > 0) == (dt > 0)
+        results.append(
+            np.concatenate(
+                [
+                    [bias.last_cv(), bias.last_bias_energy(), frame.meta["energy"]],
+                    frame.meta["stress"],
+                    *(frame["atoms"][prefix + axis].copy() for prefix in ("", "v", "f") for axis in "xyz"),
+                ]
+            )
+        )
+        md.run(frame.copy(), 0)
+        assert bias.n_hills() == bias.last_bias_energy() == 0
+    np.testing.assert_allclose(*results, rtol=1e-10, atol=1e-12)
+
+
+@needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
+def test_rmsd_metadynamics_requires_unique_current_tags():
+    xyz = [[2, 2, 2], [3, 2, 2]]
+    bias = atv.bias.Metadynamics1D(atv.bias.RmsdCV(_rmsd_frame([3, 5], xyz)), 0.1, 0.25, 300)
+    md = atv.md.MD(units="metal")
+    md.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
+    md.set_evaluator(bias)
+    with pytest.raises(ValueError, match="all reference tags"):
+        md.run(_rmsd_frame([3, 6], xyz), 0)
+    with pytest.raises(RuntimeError, match="duplicate atom tag"):
+        md.run(_rmsd_frame([3, 3], xyz), 0)

@@ -27,3 +27,28 @@ TEST(BondedTupleCache, StaleIsTrueExactlyWhenRowsChange)
     f.set_nghost(0); // borders rebuild
     EXPECT_TRUE(cache.stale(lc));
 }
+
+TEST(BondedTupleCache, CoefficientPreservesPartitionAcrossRebuilds)
+{
+    struct Term
+    {
+        cpu::md::BondedTupleCache cache_;
+    } term;
+    auto& cache = term.cache_;
+    EXPECT_EQ(cache.coefficient(3), 3);
+    using Types = cpu::internal::BondedTypes;
+    using Entries = std::vector<std::array<int, 3>>;
+    Types::assign(std::make_shared<Types>(Entries{{2000000000, 1, 3}, {7, 0, 7}}), term, 1);
+    cpu::Frame f(1);
+    cpu::Context ctx;
+    const cpu::LaunchContext lc{ctx, f, 0, 0};
+    cache.mark_built(lc);
+    cache.invalidate();
+    EXPECT_TRUE(cache.stale(lc));
+    EXPECT_EQ(cache.coefficient(2000000000), 3);
+    cache.clear();
+    EXPECT_FALSE(cache.coefficient(7).has_value());
+    EXPECT_EQ(cache.coefficient(2000000000), 3);
+    EXPECT_EQ(cache.coefficient(0), -1);
+    EXPECT_EQ(cache.coefficient(-1), -1);
+}

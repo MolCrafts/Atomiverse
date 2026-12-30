@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -18,6 +19,7 @@
 #include "atomiverse/cpu/gpw/internal/mt_poisson.h"
 #include "atomiverse/cpu/gpw/internal/poisson_fft.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/quasiparticle_root.h"
 
 namespace ATV::cpu::gpw::internal
@@ -106,10 +108,10 @@ struct Pair
     const T* right;
     double gap; ///< Orbital energy of the virtual minus the occupied one [Hartree].
 
-    void density(long npts, T* rho) const
+    void density(std::size_t npts, T* rho, std::size_t offset = 0) const
     {
-        for (long g = 0; g < npts; ++g)
-            rho[g] = conjugate(left[g]) * right[g];
+        for (std::size_t g = 0; g < npts; ++g)
+            rho[g] = conjugate(left[offset + g]) * right[offset + g];
     }
 };
 
@@ -219,6 +221,8 @@ std::vector<T> pair_potentials(const CorrelationOrbitals<T>& orbitals, const std
                                const Momentum& q)
 {
     const auto npts = static_cast<std::ptrdiff_t>(orbitals.grid.npts());
+    if (!std::in_range<int>(npts) || !std::in_range<int>(pairs.size()))
+        throw std::overflow_error("GPW pair potentials: grid or pair count exceeds BLAS integer range");
     std::vector<T> all(pairs.size() * static_cast<std::size_t>(npts));
     for (std::size_t p = 0; p < pairs.size(); ++p)
         std::ranges::copy(pair_potential(orbitals, pairs[p], q), all.begin() + static_cast<std::ptrdiff_t>(p) * npts);
@@ -233,13 +237,24 @@ double integral_weight(const CorrelationOrbitals<T>& orbitals)
     return orbitals.grid.weight() / orbitals.nk();
 }
 
-/// C = A B† with rows of n values, for matrices stored by rows.
+/// C = factor A B† + beta C. A is packed, B and C retain their row strides.
 template <class T>
-void multiply_adjoint(std::ptrdiff_t rows, std::ptrdiff_t columns, std::ptrdiff_t n, double factor, const T* a,
-                      const T* b, T* c, std::ptrdiff_t row_stride)
+void multiply_adjoint(int rows, int columns, int n, double factor, const T* a, const T* b, int b_stride, double beta,
+                      T* c, int row_stride)
 {
-    cxxblas::gemm<xt::blas_index_t>(cxxblas::RowMajor, cxxblas::NoTrans, cxxblas::ConjTrans, rows, columns, n,
-                                    T(factor), a, n, b, n, T(0.0), c, row_stride);
+    // Column-major BLAS sees the transpose of each row-major buffer.
+    // Compute Cᵀ = (Bᵀ)† Aᵀ directly, including B's full grid stride.
+    if constexpr (std::is_same_v<T, double>)
+    {
+        linalg::internal::gemm('T', 'N', columns, rows, n, factor, b, b_stride, a, n, beta, c, row_stride);
+    }
+    else
+    {
+        const double scale[2] = {factor, 0.0};
+        const double accumulate[2] = {beta, 0.0};
+        zgemm_("C", "N", &columns, &rows, &n, scale, reinterpret_cast<const double*>(b), &b_stride,
+               reinterpret_cast<const double*>(a), &n, accumulate, reinterpret_cast<double*>(c), &row_stride);
+    }
 }
 
 /// Copy the triangle bra ≤ ket of a Hermitian matrix to the other one.
@@ -264,16 +279,24 @@ std::vector<T> repulsion(const CorrelationOrbitals<T>& orbitals, const std::vect
     const auto npts = static_cast<std::size_t>(orbitals.grid.npts());
     const std::size_t n_bra = potentials.size() / npts;
     std::vector<T> result(kets.size() * n_bra);
-    std::vector<T> densities(std::min(kets.size(), kPanel) * npts);
-    for (std::size_t first = 0; first < kets.size(); first += kPanel)
+    // V = (w / nk) sum_t rho[:, t] potentials[:, t]†. Keep a grid slice
+    // hot across ket panels and bound density scratch to 32 x 512 scalars.
+    constexpr std::size_t kTile = 512;
+    std::vector<T> densities(std::min(kets.size(), kPanel) * std::min(npts, kTile));
+    for (std::size_t start = 0; start < npts; start += kTile)
     {
-        const std::size_t count = std::min(kPanel, kets.size() - first);
-        for (std::size_t p = 0; p < count; ++p)
-            kets[first + p].density(orbitals.grid.npts(), densities.data() + p * npts);
-        const std::size_t columns = hermitian ? first + count : n_bra;
-        multiply_adjoint(static_cast<std::ptrdiff_t>(count), static_cast<std::ptrdiff_t>(columns),
-                         static_cast<std::ptrdiff_t>(npts), integral_weight(orbitals), densities.data(),
-                         potentials.data(), result.data() + first * n_bra, static_cast<std::ptrdiff_t>(n_bra));
+        const std::size_t width = std::min(kTile, npts - start);
+        for (std::size_t first = 0; first < kets.size(); first += kPanel)
+        {
+            const std::size_t count = std::min(kPanel, kets.size() - first);
+            for (std::size_t p = 0; p < count; ++p)
+                kets[first + p].density(width, densities.data() + p * width, start);
+            const std::size_t columns = hermitian ? first + count : n_bra;
+            multiply_adjoint(static_cast<int>(count), static_cast<int>(columns), static_cast<int>(width),
+                             integral_weight(orbitals), densities.data(), potentials.data() + start,
+                             static_cast<int>(npts), start == 0 ? 0.0 : 1.0, result.data() + first * n_bra,
+                             static_cast<int>(n_bra));
+        }
     }
     if (hermitian)
         mirror(result, n_bra);
@@ -517,55 +540,89 @@ Excitations<Cplx> solve_response(const std::vector<Pair<Cplx>>& pairs, const std
 /// orbital p at every k point.
 template <class T>
 void add_poles(const CorrelationOrbitals<T>& orbitals, const Transfer& transfer,
-               std::vector<std::vector<std::vector<SelfEnergyPole>>>& poles)
+               std::vector<std::vector<std::vector<SelfEnergyPole>>>& poles,
+               std::vector<std::vector<double>>* periodic_exchange)
 {
     const OrbitalChannel<T>& channel = orbitals.channels.front();
-    const long npts = orbitals.grid.npts();
     const auto pairs = transitions(orbitals, transfer);
     const auto potentials = pair_potentials(orbitals, pairs, transfer.q);
-    const Excitations<T> excitations =
-        solve_response(pairs, repulsion(orbitals, potentials, pairs, true), orbitals.degeneracy(), true);
-    const int n_orb = static_cast<int>(channel.energies[0].size());
-    const auto row = [&](std::vector<T>& matrix, int m) {
-        return matrix.data() + static_cast<std::ptrdiff_t>(m) * npts;
-    };
-    std::vector<T> screened(static_cast<std::size_t>(npts));
-    std::vector<T> products(static_cast<std::size_t>(n_orb) * npts);
-    std::vector<T> elements(static_cast<std::size_t>(n_orb) * n_orb);
-    for (std::size_t s = 0; s < pairs.size(); ++s)
+    const auto gram = repulsion(orbitals, potentials, pairs, true);
+    const Excitations<T> excitations = solve_response(pairs, gram, orbitals.degeneracy(), true);
+    const auto n_orb = channel.energies.front().size();
+    const auto modes = static_cast<int>(pairs.size()); // checked by pair_potentials
+    // At each transfer one intermediate k contributes n_orb poles per mode.
+    if (poles.front().front().empty())
     {
-        // Potential of the transition density of excitation s.
-        std::ranges::fill(screened, T(0.0));
-        for (std::size_t p = 0; p < pairs.size(); ++p)
+        if (poles.front().front().max_size() / n_orb / transfer.steps.size() < pairs.size())
+            throw std::overflow_error("GPW G0W0: pole count exceeds vector capacity");
+        for (auto& row : poles)
         {
-            const T amplitude = std::sqrt(orbitals.degeneracy()) * excitations.amplitudes[s * pairs.size() + p];
-            const T* v = potentials.data() + p * static_cast<std::size_t>(npts);
-            for (long g = 0; g < npts; ++g)
-                screened[g] += amplitude * v[g];
+            for (auto& list : row)
+                list.reserve(n_orb * transfer.steps.size() * pairs.size());
         }
-        for (const auto& [from, to] : transfer.steps)
-        {
-            // ⟨p at k_to | potential | m at k_from⟩ for all p and m.
-            for (int m = 0; m < n_orb; ++m)
+    }
+
+    // Project before mixing modes. J[mp,t] = <rho_t|v|rho_mp>/nk, so
+    // sqrt(f) J (X+Y)† is the conjugate of the residue amplitude. Only
+    // its norm enters Σ_c. This avoids constructing a grid per mode.
+    // The projection costs O(K N² P (G + P)) for N orbitals, P modes
+    // and G grid points. Reuse the occupied–virtual rows of the Gram
+    // matrix for both the projection and periodic exchange.
+    constexpr std::size_t panel = 256;
+    std::vector<Pair<T>> products;
+    std::vector<std::array<int, 2>> indices;
+    products.reserve(panel);
+    indices.reserve(panel);
+    std::vector<T> elements(std::min(panel, n_orb * n_orb) * pairs.size());
+    std::size_t first_pair = 0;
+    for (const auto& [from, to] : transfer.steps)
+    {
+        const auto project = [&](const T* integrals) {
+            multiply_adjoint(static_cast<int>(indices.size()), modes, modes, std::sqrt(orbitals.degeneracy()),
+                             integrals, excitations.amplitudes.data(), modes, 0.0, elements.data(), modes);
+            for (std::size_t j = 0; j < indices.size(); ++j)
             {
-                const T* orbital = channel.orbital(from, m);
-                T* product = row(products, m);
-                for (long g = 0; g < npts; ++g)
-                    product[g] = screened[g] * orbital[g];
-            }
-            multiply_adjoint(n_orb, n_orb, npts, integral_weight(orbitals), products.data(), channel.orbital(to, 0),
-                             elements.data(), n_orb);
-            for (int m = 0; m < n_orb; ++m)
-            {
+                const auto [m, p] = indices[j];
                 const double sign = m < channel.n_occ ? -1.0 : 1.0;
-                const double energy = channel.energies[from][m] + sign * excitations.energies[s];
-                for (int p = 0; p < n_orb; ++p)
+                for (std::size_t s = 0; s < pairs.size(); ++s)
                 {
-                    const double strength = squared_norm(elements[static_cast<std::size_t>(m) * n_orb + p]);
-                    poles[to][p].push_back({energy, strength});
+                    poles[to][p].push_back({channel.energies[from][m] + sign * excitations.energies[s],
+                                            squared_norm(elements[j * pairs.size() + s])});
                 }
             }
+            indices.clear();
+        };
+        // The first channel comes first within each step of transitions().
+        for (int j = 0; j < channel.pairs(); ++j)
+        {
+            const int a = channel.n_occ + j % channel.n_virt;
+            indices.push_back({j / channel.n_virt, a});
+            const auto t = first_pair + j;
+            if (periodic_exchange != nullptr)
+                (*periodic_exchange)[to][a] -= real_part(gram[t * pairs.size() + t]);
+            if (indices.size() == panel || j + 1 == channel.pairs())
+                project(gram.data() + (t + 1 - indices.size()) * pairs.size());
         }
+        first_pair += pairs.size() / transfer.steps.size();
+
+        const auto integrate = [&] {
+            project(repulsion(orbitals, potentials, products, false).data());
+            products.clear();
+        };
+        for (int m = 0; std::cmp_less(m, n_orb); ++m)
+        {
+            for (int p = 0; std::cmp_less(p, n_orb); ++p)
+            {
+                if (m < channel.n_occ && p >= channel.n_occ && p < channel.n_occ + channel.n_virt)
+                    continue;
+                products.push_back({channel.orbital(from, m), channel.orbital(to, p), 0.0});
+                indices.push_back({m, p});
+                if (products.size() == panel)
+                    integrate();
+            }
+        }
+        if (!products.empty())
+            integrate();
     }
 }
 
@@ -676,7 +733,8 @@ class CrystalRepulsion
 
 /// Diagonal of the exchange operator of a channel at orbital p of point k.
 template <class T>
-double exchange_diagonal(const CorrelationOrbitals<T>& orbitals, const CrystalRepulsion& repulsion, int k, int p)
+double exchange_diagonal(const CorrelationOrbitals<T>& orbitals, const std::optional<CrystalRepulsion>& crystal, int k,
+                         int p)
 {
     const OrbitalChannel<T>& channel = orbitals.channels.front();
     const long npts = orbitals.grid.npts();
@@ -688,7 +746,18 @@ double exchange_diagonal(const CorrelationOrbitals<T>& orbitals, const CrystalRe
         for (int i = 0; i < channel.n_occ; ++i)
         {
             Pair<T>{channel.orbital(k, p), channel.orbital(from, i), 0.0}.density(npts, rho.data());
-            sum -= repulsion(rho, q);
+            if (crystal)
+            {
+                sum -= (*crystal)(rho, q);
+            }
+            else
+            {
+                const auto potential = coulomb_potential(orbitals.grid, rho, q);
+                double integral = 0.0;
+                for (std::size_t g = 0; g < rho.size(); ++g)
+                    integral += real_part(conjugate(rho[g]) * potential[g]);
+                sum -= orbitals.grid.weight() * integral;
+            }
         }
     }
     return sum / orbitals.nk();
@@ -702,6 +771,8 @@ std::vector<double> orbitals_on_grid(const CompactBasisGrid& basis, const linalg
         throw std::invalid_argument("orbitals_on_grid: the orbitals are not in the matrix");
     const auto npts = static_cast<std::ptrdiff_t>(basis.npts);
     std::vector<double> values(static_cast<std::size_t>(count) * basis.npts, 0.0);
+    // Each active point occurs once, so each thread owns whole orbital sums.
+#pragma omp parallel for schedule(static)
     for (std::size_t point = 0; point < basis.gidx.size(); ++point)
     {
         double* column = values.data() + basis.gidx[point];
@@ -722,6 +793,7 @@ std::vector<Cplx> orbitals_on_grid(const KpointBasisGrid& basis, int ik, const l
         throw std::invalid_argument("orbitals_on_grid: the orbitals are not in the matrix");
     const auto npts = static_cast<std::ptrdiff_t>(basis.npts);
     std::vector<Cplx> values(static_cast<std::size_t>(count) * basis.npts);
+#pragma omp parallel for schedule(static)
     for (std::ptrdiff_t g = 0; g < npts; ++g)
     {
         const Cplx* chi = basis.chi[ik].data() + g * basis.nb;
@@ -779,20 +851,31 @@ RpaEnergy rpa_energy(const CorrelationOrbitals<T>& orbitals, PairAssembly assemb
 }
 
 template <class T>
-Quasiparticles quasiparticles(const CorrelationOrbitals<T>& orbitals, const std::vector<double>& v_xc)
+Quasiparticles quasiparticles(const CorrelationOrbitals<T>& orbitals, const std::vector<double>& v_xc,
+                              G0W0Exchange exchange)
 {
     const OrbitalChannel<T>& channel = orbitals.channels.front();
     const int nk = orbitals.nk();
     const std::size_t n_orb = channel.energies[0].size();
     const std::vector<Transfer> transfers = momentum_transfers(orbitals.k_frac);
-    const CrystalRepulsion repulsion(orbitals);
+    std::optional<CrystalRepulsion> crystal;
+    if (exchange == G0W0Exchange::crystal)
+    {
+        crystal.emplace(orbitals);
+    }
+    else
+    {
+        if (orbitals.isolated)
+            throw std::invalid_argument("GPW G0W0: periodic exchange requires a periodic cell");
+        (void)crystal_grid(orbitals.grid, orbitals.k_frac);
+    }
+    Quasiparticles out;
+    out.exchange.assign(nk, std::vector<double>(n_orb));
     std::vector<std::vector<std::vector<SelfEnergyPole>>> poles(nk, std::vector<std::vector<SelfEnergyPole>>(n_orb));
     for (const Transfer& transfer : transfers)
-        add_poles(orbitals, transfer, poles);
+        add_poles(orbitals, transfer, poles, crystal ? nullptr : &out.exchange);
 
-    Quasiparticles out;
     out.energies = channel.energies;
-    out.exchange.assign(nk, std::vector<double>(n_orb));
     out.xc.assign(nk, std::vector<double>(n_orb));
     for (int k = 0; k < nk; ++k)
     {
@@ -803,7 +886,8 @@ Quasiparticles quasiparticles(const CorrelationOrbitals<T>& orbitals, const std:
             for (std::size_t g = 0; g < v_xc.size(); ++g)
                 xc += squared_norm(psi[g]) * v_xc[g];
             out.xc[k][p] = orbitals.grid.weight() * xc;
-            out.exchange[k][p] = exchange_diagonal(orbitals, repulsion, k, p);
+            if (crystal || p < channel.n_occ || p >= channel.n_occ + channel.n_virt)
+                out.exchange[k][p] = exchange_diagonal(orbitals, crystal, k, p);
             const double center = channel.energies[k][p] + out.exchange[k][p] - out.xc[k][p];
             out.converged &= scf::internal::solve_quasiparticle(center, std::move(poles[k][p]), out.energies[k][p]);
         }
@@ -815,7 +899,7 @@ template Mp2Energies mp2_energies(const CorrelationOrbitals<double>&, PairAssemb
 template Mp2Energies mp2_energies(const CorrelationOrbitals<Cplx>&, PairAssembly);
 template RpaEnergy rpa_energy(const CorrelationOrbitals<double>&, PairAssembly);
 template RpaEnergy rpa_energy(const CorrelationOrbitals<Cplx>&, PairAssembly);
-template Quasiparticles quasiparticles(const CorrelationOrbitals<double>&, const std::vector<double>&);
-template Quasiparticles quasiparticles(const CorrelationOrbitals<Cplx>&, const std::vector<double>&);
+template Quasiparticles quasiparticles(const CorrelationOrbitals<double>&, const std::vector<double>&, G0W0Exchange);
+template Quasiparticles quasiparticles(const CorrelationOrbitals<Cplx>&, const std::vector<double>&, G0W0Exchange);
 
 } // namespace ATV::cpu::gpw::internal

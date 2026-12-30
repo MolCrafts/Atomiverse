@@ -1,25 +1,21 @@
 /// @file cpu/scf/gf2.cpp
-/// @brief One-shot closed-shell GF2 (G0F2) quasiparticle energies on RHF.
-///
-/// Auxiliary second-order self-energy (2h1p + 2p1h Lehmann poles) from the HF
-/// Green's function; single Dyson solve with F = diag(ε_HF). The self-energy is
-/// built as in Backhouse–Booth AGF2.
-
+/// @brief Uncompressed one-shot GF2 on canonical RHF orbitals.
+/// Backhouse, Holzmann & Booth, JCTC 17, 3414 (2021).
 #include "atomiverse/cpu/scf/gf2.h"
 
 #include <algorithm>
 #include <cmath>
-#include <cstddef>
+#include <limits>
 #include <stdexcept>
-#include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
-#include <xtensor-blas/xlinalg.hpp>
-#include <xtensor/containers/xtensor.hpp>
+#include <xtensor/generators/xbuilder.hpp>
 
-#include "atomiverse/core/units.h"
-#include "atomiverse/cpu/scf/dense_matrix.h"
+#include "atomiverse/core/unit_constants.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/rhf.h"
@@ -29,281 +25,183 @@ namespace ATV::cpu::scf
 {
 namespace
 {
+constexpr double kWeightTol = 1e-11;
 
-constexpr double kWeightTol = 1e-11; ///< Drop uncoupled SE poles (default).
-
-/// Occupied / virtual slice of an auxiliary space (energy + physical coupling).
-struct AuxSlice
+/// The two contiguous MO ranges are also the two sectors of G0.
+std::size_t occupied_count(const RealVector& occ, const RealVector& eps)
 {
-    RealVector energy;   ///< pole energies [Hartree]
-    RealMatrix coupling; ///< [n_phys × n_aux]
+    const auto n = eps.size();
+    std::size_t occupied = 0;
+    for (std::size_t p = 0; p < n; ++p)
+    {
+        if (occ(p) == 1.0 && p == occupied)
+        {
+            ++occupied;
+        }
+        else if (occ(p) != 0.0)
+        {
+            throw std::invalid_argument("GF2::solve: expected integer occupied-first orbitals");
+        }
+        if (!std::isfinite(eps(p)) || (p > 0 && eps(p) < eps(p - 1)))
+            throw std::invalid_argument("GF2::solve: expected finite canonical energies in ascending order");
+    }
+    if (occupied == 0 || occupied == n || eps(occupied - 1) >= eps(occupied))
+        throw std::invalid_argument("GF2::solve: need separated occupied and virtual orbitals");
+    return occupied;
+}
+
+/// Canonical G0 has unit couplings, so the three internal lines simply index
+/// the MO tensor. Store V transposed for contiguous runs of the third line.
+struct SelfEnergy
+{
+    std::vector<double> energy;
+    RealMatrix coupling_transpose;
 };
 
-/// Sort poles by energy ascending (in-place).
-void sort_aux(RealVector& e, RealMatrix& c)
+SelfEnergy self_energy(const RealVector& eps, std::size_t occupied, const xt::xtensor<double, 4>& eri)
 {
-    const std::size_t n = e.size();
-    if (n <= 1)
-        return;
-    std::vector<std::size_t> ord(n);
-    for (std::size_t i = 0; i < n; ++i)
-        ord[i] = i;
-    std::ranges::sort(ord, [&](std::size_t a, std::size_t b) { return e(a) < e(b); });
-    RealVector e2 = xt::zeros<double>({n});
-    RealMatrix c2 = xt::zeros<double>({c.shape()[0], n});
-    for (std::size_t k = 0; k < n; ++k)
-    {
-        e2(k) = e(ord[k]);
-        for (std::size_t p = 0; p < c.shape()[0]; ++p)
-            c2(p, k) = c(p, ord[k]);
-    }
-    e = std::move(e2);
-    c = std::move(c2);
-}
-
-/// Drop poles whose spectral weight ‖v‖² < tol.
-void remove_uncoupled(RealVector& e, RealMatrix& c, double tol)
-{
-    const std::size_t nphys = c.shape()[0];
-    const std::size_t naux = e.size();
-    std::vector<std::size_t> keep;
-    keep.reserve(naux);
-    for (std::size_t k = 0; k < naux; ++k)
-    {
-        double w = 0.0;
-        for (std::size_t p = 0; p < nphys; ++p)
-            w += c(p, k) * c(p, k);
-        if (w >= tol)
-            keep.push_back(k);
-    }
-    if (keep.size() == naux)
-        return;
-    RealVector e2 = xt::zeros<double>({keep.size()});
-    RealMatrix c2 = xt::zeros<double>({nphys, keep.size()});
-    for (std::size_t j = 0; j < keep.size(); ++j)
-    {
-        e2(j) = e(keep[j]);
-        for (std::size_t p = 0; p < nphys; ++p)
-            c2(p, j) = c(p, keep[j]);
-    }
-    e = std::move(e2);
-    c = std::move(c2);
-}
-
-/// qeri[x,i,j,a] = Σ_{pqr} (x p | q r) C_i[p] C_j[q] C_a[r]
-xt::xtensor<double, 4> half_transform(const xt::xtensor<double, 4>& eri, const RealMatrix& gf_occ_c,
-                                      const RealMatrix& gf_vir_c)
-{
-    const int nmo = static_cast<int>(gf_occ_c.shape()[0]);
-    const int nocc_a = static_cast<int>(gf_occ_c.shape()[1]);
-    const int nvir_a = static_cast<int>(gf_vir_c.shape()[1]);
-    xt::xtensor<double, 4> qeri =
-        xt::zeros<double>({static_cast<std::size_t>(nmo), static_cast<std::size_t>(nocc_a),
-                           static_cast<std::size_t>(nocc_a), static_cast<std::size_t>(nvir_a)});
-    for (int i = 0; i < nocc_a; ++i)
-    {
-        for (int j = 0; j < nocc_a; ++j)
+    const auto n = eps.size();
+    const auto count = n * occupied * (n - occupied);
+    std::vector<double> d(count);
+    auto vt = RealMatrix::from_shape({count, n});
+    std::size_t k = 0;
+    const auto sector = [&](std::size_t begin, std::size_t end, std::size_t other, std::size_t width) {
+        for (auto i = begin; i < end; ++i)
         {
-            for (int a = 0; a < nvir_a; ++a)
+            for (auto j = begin; j < i; ++j)
             {
-                for (int x = 0; x < nmo; ++x)
+                // For A=(xi|ja), B=(xj|ia), these two columns factor the
+                // spin sum 2 AA^T + 2 BB^T - AB^T - BA^T at the same energy.
+                for (std::size_t a = 0; a < width; ++a)
+                    d[k + a] = d[k + width + a] = eps(i) + eps(j) - eps(other + a);
+                for (std::size_t x = 0; x < n; ++x)
                 {
-                    double s = 0.0;
-                    for (int p = 0; p < nmo; ++p)
+                    for (std::size_t a = 0; a < width; ++a)
                     {
-                        const double ci = gf_occ_c(static_cast<std::size_t>(p), static_cast<std::size_t>(i));
-                        if (ci == 0.0)
-                            continue;
-                        for (int q = 0; q < nmo; ++q)
-                        {
-                            const double cj = gf_occ_c(static_cast<std::size_t>(q), static_cast<std::size_t>(j));
-                            if (cj == 0.0)
-                                continue;
-                            for (int r = 0; r < nmo; ++r)
-                            {
-                                const double ca = gf_vir_c(static_cast<std::size_t>(r), static_cast<std::size_t>(a));
-                                s += eri(static_cast<std::size_t>(x), static_cast<std::size_t>(p),
-                                         static_cast<std::size_t>(q), static_cast<std::size_t>(r)) *
-                                     ci * cj * ca;
-                            }
-                        }
+                        const double direct = eri(x, i, j, other + a);
+                        const double exchange = eri(x, j, i, other + a);
+                        vt(k + a, x) = std::sqrt(1.5) * (direct - exchange);
+                        vt(k + width + a, x) = std::sqrt(0.5) * (direct + exchange);
                     }
-                    qeri(static_cast<std::size_t>(x), static_cast<std::size_t>(i), static_cast<std::size_t>(j),
-                         static_cast<std::size_t>(a)) = s;
                 }
+                k += 2 * width;
             }
-        }
-    }
-    return qeri;
-}
-
-/// Build 2h1p (or 2p1h if occ/vir swapped) SE auxiliaries, with unit
-/// opposite-spin and same-spin factors.
-///
-/// gf_occ: energies [n_occ_aux], coupling [n_mo × n_occ_aux]
-/// gf_vir: energies [n_vir_aux], coupling [n_mo × n_vir_aux]
-/// eri: full MO (pq|rs) chemist notation [n_mo^4]
-AuxSlice compute_se_part(const RealVector& gf_occ_e, const RealMatrix& gf_occ_c, const RealVector& gf_vir_e,
-                         const RealMatrix& gf_vir_c, const xt::xtensor<double, 4>& eri)
-{
-    const int nmo = static_cast<int>(gf_occ_c.shape()[0]);
-    const int nocc_a = static_cast<int>(gf_occ_e.size());
-    const int nvir_a = static_cast<int>(gf_vir_e.size());
-    if (nocc_a < 1 || nvir_a < 1)
-    {
-        RealVector e0 = xt::zeros<double>({static_cast<std::size_t>(0)});
-        RealMatrix c0 = xt::zeros<double>({static_cast<std::size_t>(nmo), static_cast<std::size_t>(0)});
-        return AuxSlice{std::move(e0), std::move(c0)};
-    }
-
-    const xt::xtensor<double, 4> qeri = half_transform(eri, gf_occ_c, gf_vir_c);
-
-    // Max auxiliaries: nocc*(nocc-1)*nvir * 2 (ss/os) + nocc*nvir (diag)
-    const int naux_max = nocc_a * (nocc_a - 1) * nvir_a * 2 + nocc_a * nvir_a;
-    RealVector e = xt::zeros<double>({static_cast<std::size_t>(naux_max)});
-    RealMatrix v = xt::zeros<double>({static_cast<std::size_t>(nmo), static_cast<std::size_t>(naux_max)});
-    int p1 = 0;
-    // e_ija = e_i + e_j - e_a for j < i, coupled by √½ (qeri_ija ± qeri_jia).
-    const auto pair_poles = [&](int i, double sign) {
-        for (int j = 0; j < i; ++j)
-        {
-            for (int a = 0; a < nvir_a; ++a)
+            // Equal indices have only the opposite-spin contribution.
+            for (std::size_t a = 0; a < width; ++a)
+                d[k + a] = 2 * eps(i) - eps(other + a);
+            for (std::size_t x = 0; x < n; ++x)
             {
-                e(p1) = gf_occ_e(i) + gf_occ_e(j) - gf_vir_e(a);
-                for (int x = 0; x < nmo; ++x)
-                    v(x, p1) = std::sqrt(0.5) * (qeri(x, i, j, a) + sign * qeri(x, j, i, a));
-                ++p1;
+                for (std::size_t a = 0; a < width; ++a)
+                    vt(k + a, x) = eri(x, i, i, other + a);
             }
+            k += width;
         }
     };
-    for (int i = 0; i < nocc_a; ++i)
+    sector(0, occupied, occupied, n - occupied);
+    sector(occupied, n, 0, occupied);
+
+    // Compact both sectors once. Auxiliary order does not affect the resolvent.
+    std::size_t kept = 0;
+    for (std::size_t q = 0; q < count; ++q)
     {
-        pair_poles(i, -1.0);
-        pair_poles(i, 1.0);
-        // j = i has opposite spin only.
-        for (int a = 0; a < nvir_a; ++a)
+        double weight = 0.0;
+        for (std::size_t x = 0; x < n; ++x)
+            weight += vt(q, x) * vt(q, x);
+        if (!std::isfinite(weight) || !std::isfinite(d[q]))
+            throw std::runtime_error("GF2::solve: non-finite self-energy");
+        if (weight < kWeightTol)
+            continue;
+        d[kept] = d[q];
+        if (kept != q)
         {
-            e(p1) = gf_occ_e(i) + gf_occ_e(i) - gf_vir_e(a);
-            for (int x = 0; x < nmo; ++x)
-                v(x, p1) = qeri(x, i, i, a);
-            ++p1;
+            for (std::size_t x = 0; x < n; ++x)
+                vt(kept, x) = vt(q, x);
         }
+        ++kept;
     }
-    // Shrink to used width
-    RealVector e_use = xt::zeros<double>({static_cast<std::size_t>(p1)});
-    RealMatrix v_use = xt::zeros<double>({static_cast<std::size_t>(nmo), static_cast<std::size_t>(p1)});
-    for (int k = 0; k < p1; ++k)
-    {
-        e_use(static_cast<std::size_t>(k)) = e(static_cast<std::size_t>(k));
-        for (int x = 0; x < nmo; ++x)
-        {
-            v_use(static_cast<std::size_t>(x), static_cast<std::size_t>(k)) =
-                v(static_cast<std::size_t>(x), static_cast<std::size_t>(k));
-        }
-    }
-    remove_uncoupled(e_use, v_use, kWeightTol);
-    sort_aux(e_use, v_use);
-    return AuxSlice{std::move(e_use), std::move(v_use)};
+    d.resize(kept);
+    return {std::move(d), std::move(vt)};
 }
 
-/// Combine two AuxSlices (inherit chempot conceptually from first).
-AuxSlice combine(const AuxSlice& a, const AuxSlice& b)
+/// For H = Q T Q^T and T Z = Z diag(w), only the physical rows of Q Z
+/// enter the residues. Apply the reflectors to the row selector P first:
+/// (P Q) Z costs O(n * dim^2) instead of a cubic full back transformation.
+void diagonalize(const RealVector& eps, const SelfEnergy& se, RealVector& w, RealMatrix& u)
 {
-    const std::size_t nphys = a.coupling.shape()[0];
-    const std::size_t na = a.energy.size();
-    const std::size_t nb = b.energy.size();
-    RealVector e = xt::zeros<double>({na + nb});
-    RealMatrix c = xt::zeros<double>({nphys, na + nb});
-    for (std::size_t k = 0; k < na; ++k)
+    const int n = static_cast<int>(eps.size());
+    const int m = static_cast<int>(se.energy.size());
+    const int dim = n + m;
+    RealMatrix h = xt::zeros<double>({dim, dim});
+    for (int p = 0; p < n; ++p)
     {
-        e(k) = a.energy(k);
-        for (std::size_t p = 0; p < nphys; ++p)
-            c(p, k) = a.coupling(p, k);
+        h(p, p) = eps(p);
+        if (m > 0)
+            std::copy_n(&se.coupling_transpose(0, p), m, &h(n, p));
     }
-    for (std::size_t k = 0; k < nb; ++k)
-    {
-        e(na + k) = b.energy(k);
-        for (std::size_t p = 0; p < nphys; ++p)
-            c(p, na + k) = b.coupling(p, k);
-    }
-    sort_aux(e, c);
-    return AuxSlice{std::move(e), std::move(c)};
-}
+    for (int k = 0; k < m; ++k)
+        h(n + k, n + k) = se.energy[k];
 
-/// Binary-search chemical potential for N physical electrons (RHF occupancy 2).
-/// Returns (chempot, electron-count error).
-std::pair<double, double> binsearch_chempot(const RealVector& w, const RealMatrix& v_phys, int nphys, int nelec)
-{
-    // v_phys: [nphys × nqmo] physical block of eigenvectors
-    const int nqmo = static_cast<int>(w.size());
-    double sum0 = 0.0;
-    double sum1 = 0.0;
-    int i_cut = 0;
-    for (int i = 0; i < nqmo; ++i)
+    const int lwork = 1 + 4 * dim + dim * dim;
+    const int liwork = 3 + 5 * dim;
+    auto work = RealVector::from_shape({static_cast<std::size_t>(lwork)});
+    std::vector<int> iwork(liwork);
+    std::vector<double> off(dim);
+    std::vector<double> tau(dim);
+    int info = 0;
+    dsytrd_("L", &dim, h.data(), &dim, w.data(), off.data(), tau.data(), work.data(), &lwork, &info);
+    if (info)
+        throw std::runtime_error("GF2::solve: Dyson tridiagonal reduction failed");
+
+    const auto diagonal = w;
+    const auto adjacent = off;
+    auto z = RealMatrix::from_shape({w.size(), w.size()});
+    dstedc_("I", &dim, w.data(), off.data(), z.data(), &dim, work.data(), &lwork, iwork.data(), &liwork, &info);
+    if (info)
+        throw std::runtime_error("GF2::solve: Dyson eigensolve failed");
+
+    // Orthogonal invariance: ||H Q z - w Q z|| = ||T z - w z||.
+    for (int q = 0; q < dim; ++q)
     {
-        double n = 0.0;
-        for (int p = 0; p < nphys; ++p)
+        double norm2 = 0.0;
+        for (int i = 0; i < dim; ++i)
         {
-            n += v_phys(static_cast<std::size_t>(p), static_cast<std::size_t>(i)) *
-                 v_phys(static_cast<std::size_t>(p), static_cast<std::size_t>(i));
+            double residual = (diagonal(i) - w(q)) * z(i, q);
+            if (i > 0)
+                residual += adjacent[i - 1] * z(i - 1, q);
+            if (i + 1 < dim)
+                residual += adjacent[i] * z(i + 1, q);
+            norm2 += residual * residual;
         }
-        n *= 2.0; // RHF occupancy
-        sum0 = sum1;
-        sum1 += n;
-        i_cut = i;
-        if (i > 0 && sum0 <= static_cast<double>(nelec) && static_cast<double>(nelec) <= sum1)
-            break;
+        if (!std::isfinite(norm2) || norm2 > 1e-18)
+            throw std::runtime_error("GF2::solve: Dyson residual exceeds 1e-9 Hartree");
     }
-    int homo = 0;
-    double error = 0.0;
-    if (std::abs(sum0 - static_cast<double>(nelec)) < std::abs(sum1 - static_cast<double>(nelec)))
-    {
-        homo = i_cut - 1;
-        error = static_cast<double>(nelec) - sum0;
-    }
-    else
-    {
-        homo = i_cut;
-        error = static_cast<double>(nelec) - sum1;
-    }
-    homo = std::max(homo, 0);
-    const int lumo = std::min(homo + 1, nqmo - 1);
-    const double chempot = 0.5 * (w(static_cast<std::size_t>(homo)) + w(static_cast<std::size_t>(lumo)));
-    return {chempot, error};
+
+    RealMatrix rows = xt::zeros<double>({n, dim});
+    for (int p = 0; p < n; ++p)
+        rows(p, p) = 1.0;
+    dormtr_("R", "L", "N", &n, &dim, h.data(), &dim, tau.data(), rows.data(), &n, work.data(), &lwork, &info);
+    if (info)
+        throw std::runtime_error("GF2::solve: Dyson orbital projection failed");
+    linalg::internal::gemm('N', 'N', n, dim, dim, 1.0, rows.data(), n, z.data(), dim, 0.0, u.data(), n);
 }
 
-/// Galitskii–Migdal E_corr from HF MO energies + virtual SE (half of E_2b).
-double energy_mp2_gm(const RealVector& mo_energy, const AuxSlice& se, double chempot)
+/// Galitskii–Migdal correlation at the HF cut, equal to canonical MP2.
+double energy_mp2_gm(const RealVector& eps, const SelfEnergy& se, std::size_t occupied)
 {
-    // se_vir: poles with energy >= chempot
-    std::vector<std::size_t> vir;
-    for (std::size_t k = 0; k < se.energy.size(); ++k)
+    double corr = 0.0;
+    for (std::size_t p = 0; p < occupied; ++p)
     {
-        if (se.energy(k) >= chempot)
-            vir.push_back(k);
-    }
-    // occupied HF MOs
-    std::vector<std::size_t> occ;
-    for (std::size_t p = 0; p < mo_energy.size(); ++p)
-    {
-        if (mo_energy(p) < chempot)
-            occ.push_back(p);
-    }
-    double emp2 = 0.0;
-    for (unsigned long x : occ)
-    {
-        for (unsigned long k : vir)
+        for (std::size_t k = 0; k < se.energy.size(); ++k)
         {
-            const double vxk = se.coupling(x, k);
-            const double dxk = mo_energy(x) - se.energy(k);
-            if (std::abs(dxk) < 1e-14)
-                continue;
-            emp2 += vxk * vxk / dxk;
+            if (se.energy[k] >= eps(occupied))
+            {
+                const double v = se.coupling_transpose(k, p);
+                corr += v * v / (eps(p) - se.energy[k]);
+            }
         }
     }
-    return emp2;
+    return corr;
 }
-
 } // namespace
 
 template <typename Method>
@@ -312,176 +210,87 @@ GF2<Method>::GF2(const Method& mf) : mf_(&mf)
 }
 
 template <typename Method>
-GF2Result GF2<Method>::run() const
+GF2Result GF2<Method>::solve() const
 {
     const Method& mf = *mf_;
-    if (!mf.has_result())
-        throw std::runtime_error("GF2::run: no SCF result — call calc_energy(frame) first");
+    if (!mf.has_result() || !mf.converged())
+        throw std::runtime_error("GF2::solve: call calc_energy(frame) and converge RHF first");
 
-    const SlaterDeterminant& det = mf.determinant();
-    if (!det.restricted() || det.generalized())
-        throw std::runtime_error("GF2::run: closed-shell RHF reference required (no fallback)");
-
-    const internal::IntegralView pack = mf.integral_view_();
-    const xt::xtensor<double, 4> eri_ao = (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
-
+    const auto& det = mf.determinant();
     using Spin = SlaterDeterminant::Spin;
-    const RealMatrix& C = det.coefficients(Spin::alpha);
-    const RealVector& eps_raw = det.orbital_energies(Spin::alpha);
-    const int n_mo = static_cast<int>(C.shape()[1]);
-    if (n_mo != static_cast<int>(eps_raw.size()))
-        throw std::runtime_error("GF2::run: MO dimension mismatch");
+    const auto& c = det.coefficients(Spin::alpha);
+    const auto& eps = det.orbital_energies(Spin::alpha);
+    const auto& occ = det.occupations(Spin::alpha);
+    const auto n = eps.size();
+    if (!det.restricted() || det.generalized() || c.shape(1) != n || occ.size() != n)
+        throw std::runtime_error("GF2::solve: invalid closed-shell RHF determinant");
+    const auto occupied = occupied_count(occ, eps);
 
-    int n_occ = 0;
-    for (int p = 0; p < n_mo; ++p)
-    {
-        const double f = det.occupations(Spin::alpha)(static_cast<std::size_t>(p));
-        if (f == 1.0)
-        {
-            ++n_occ;
-        }
-        else if (f != 0.0)
-        {
-            throw std::invalid_argument("GF2::run: fractional occupation — integer occupations only");
-        }
-    }
-    const int n_vir = n_mo - n_occ;
-    if (n_occ < 1 || n_vir < 1)
-    {
-        throw std::invalid_argument("GF2::run: need at least one occupied and one virtual orbital "
-                                    "(no fallback)");
-    }
-
-    // Full MO ERI
-    const xt::xtensor<double, 4> eri = ao2mo_full(eri_ao, C, n_mo);
-
-    // HF Green's function: poles at ε_p, coupling = I
-    RealVector gf_e = eps_raw;
-    RealMatrix gf_c = xt::eye<double>(static_cast<std::size_t>(n_mo));
-    // HF chemical potential mid-gap (binary search on the diagonal Fock)
-    const double mu_hf =
-        0.5 * (eps_raw(static_cast<std::size_t>(n_occ - 1)) + eps_raw(static_cast<std::size_t>(n_occ)));
-
-    // Split occ / vir
-    RealVector e_occ = xt::zeros<double>({static_cast<std::size_t>(n_occ)});
-    RealMatrix c_occ = xt::zeros<double>({static_cast<std::size_t>(n_mo), static_cast<std::size_t>(n_occ)});
-    RealVector e_vir = xt::zeros<double>({static_cast<std::size_t>(n_vir)});
-    RealMatrix c_vir = xt::zeros<double>({static_cast<std::size_t>(n_mo), static_cast<std::size_t>(n_vir)});
-    for (int i = 0; i < n_occ; ++i)
-    {
-        e_occ(static_cast<std::size_t>(i)) = gf_e(static_cast<std::size_t>(i));
-        for (int p = 0; p < n_mo; ++p)
-        {
-            c_occ(static_cast<std::size_t>(p), static_cast<std::size_t>(i)) =
-                gf_c(static_cast<std::size_t>(p), static_cast<std::size_t>(i));
-        }
-    }
-    for (int a = 0; a < n_vir; ++a)
-    {
-        e_vir(a) = gf_e(n_occ + a);
-        for (int p = 0; p < n_mo; ++p)
-        {
-            c_vir(static_cast<std::size_t>(p), static_cast<std::size_t>(a)) = gf_c(p, n_occ + a);
-        }
-    }
-
-    // SE = se_part(occ,vir) ⊕ se_part(vir,occ)
-    const AuxSlice se_occ = compute_se_part(e_occ, c_occ, e_vir, c_vir, eri);
-    // NOLINTNEXTLINE(readability-suspicious-call-argument): the 2p1h part exchanges occupied and virtual poles
-    const AuxSlice se_vir = compute_se_part(e_vir, c_vir, e_occ, c_occ, eri);
-    AuxSlice se = combine(se_occ, se_vir);
-
-    // Dyson: extended Fock [F, V; V†, ε_aux] with F = diag(ε_HF)
-    const int naux = static_cast<int>(se.energy.size());
-    const int nq = n_mo + naux;
-    RealMatrix H = xt::zeros<double>({static_cast<std::size_t>(nq), static_cast<std::size_t>(nq)});
-    for (int p = 0; p < n_mo; ++p)
-        H(static_cast<std::size_t>(p), static_cast<std::size_t>(p)) = eps_raw(static_cast<std::size_t>(p));
-    for (int p = 0; p < n_mo; ++p)
-    {
-        for (int k = 0; k < naux; ++k)
-        {
-            const double vij = se.coupling(static_cast<std::size_t>(p), static_cast<std::size_t>(k));
-            H(p, n_mo + k) = vij;
-            H(n_mo + k, p) = vij;
-        }
-    }
-    for (int k = 0; k < naux; ++k)
-    {
-        H(n_mo + k, n_mo + k) = se.energy(static_cast<std::size_t>(k));
-    }
-
-    auto [w, V] = xt::linalg::eigh(H);
-    // Physical block of eigenvectors
-    RealMatrix v_phys = xt::zeros<double>({static_cast<std::size_t>(n_mo), static_cast<std::size_t>(nq)});
-    for (int p = 0; p < n_mo; ++p)
-    {
-        for (int q = 0; q < nq; ++q)
-        {
-            v_phys(static_cast<std::size_t>(p), static_cast<std::size_t>(q)) =
-                V(static_cast<std::size_t>(p), static_cast<std::size_t>(q));
-        }
-    }
-
-    const int nelec = 2 * n_occ;
-    const auto [mu, nerr] = binsearch_chempot(w, v_phys, n_mo, nelec);
-
-    // Occupied / virtual poles by chemical potential
-    std::vector<double> e_ip_poles;
-    std::vector<double> e_ea_poles;
-    for (int q = 0; q < nq; ++q)
-    {
-        if (w(static_cast<std::size_t>(q)) < mu)
-        {
-            e_ip_poles.push_back(w(static_cast<std::size_t>(q)));
-        }
-        else
-        {
-            e_ea_poles.push_back(w(static_cast<std::size_t>(q)));
-        }
-    }
+    constexpr auto limit = std::numeric_limits<int>::max();
+    if (n > limit || occupied > (limit - n) / n / (n - occupied))
+        throw std::length_error("GF2::solve: auxiliary space exceeds BLAS index range");
+    const auto pack = mf.integral_view_();
+    const int nmo = static_cast<int>(n);
+    const auto se = self_energy(
+        eps, occupied, pack.ERI.size() ? ao2mo_full(pack.ERI, c, nmo) : ao2mo_full(pack.eri_working(), c, nmo));
+    const auto dim = n + se.energy.size();
+    // DSTEDC with tridiagonal eigenvectors requires 1 + 4D + D^2 work elements.
+    if (1 + 4 * dim + dim * dim > limit)
+        throw std::length_error("GF2::solve: uncompressed Dyson workspace exceeds LAPACK index range");
+    auto u = RealMatrix::from_shape({n, dim});
+    auto w = RealVector::from_shape({dim});
+    diagonalize(eps, se, w, u);
 
     GF2Result out;
-    out.n_occ = n_occ;
-    out.mf_energy_ha.resize(static_cast<std::size_t>(n_mo));
-    for (int p = 0; p < n_mo; ++p)
-        out.mf_energy_ha[static_cast<std::size_t>(p)] = eps_raw(static_cast<std::size_t>(p));
-    out.pole_energy_ha.resize(static_cast<std::size_t>(nq));
-    for (int q = 0; q < nq; ++q)
-        out.pole_energy_ha[static_cast<std::size_t>(q)] = w(static_cast<std::size_t>(q));
-
-    out.converged = !e_ip_poles.empty() && !e_ea_poles.empty() && std::abs(nerr) < 1e-6;
-    if (!out.converged)
+    out.n_occ = static_cast<int>(occupied);
+    out.mf_energy_ha.assign(eps.begin(), eps.end());
+    out.pole_energy_ha.assign(w.begin(), w.end());
+    // Find the adjacent-pole midpoint nearest the requested electron count.
+    std::vector<double> weight(dim);
+    double error = 2.0 * out.n_occ;
+    std::size_t cut = 0;
+    for (std::size_t q = 0; q < dim; ++q)
     {
-        // Still fill what we can; caller may check converged.
-        out.qp_energy_ha = out.mf_energy_ha;
-        out.e_corr = 0.0;
-        out.e_tot = mf.energy();
-        return out;
+        for (std::size_t p = 0; p < n; ++p)
+            weight[q] += u(p, q) * u(p, q);
+        const double next = error - 2 * weight[q];
+        if (cut == 0 && next <= 0)
+        {
+            cut = std::abs(error) < std::abs(next) ? q : q + 1;
+            out.electron_count_error = cut == q ? error : next;
+        }
+        error = next;
     }
+    if (cut == 0 || cut == dim || w(cut - 1) >= w(cut))
+        throw std::runtime_error("GF2::solve: no separated Dyson chemical-potential cut");
 
-    // IP = −ε_HOMO (highest occupied pole); EA = ε_LUMO (lowest virtual pole)
-    const double e_homo = e_ip_poles.back(); // poles sorted ascending
-    const double e_lumo = e_ea_poles.front();
-    out.qp_energy_ha.resize(static_cast<std::size_t>(n_mo));
-    // Map QP energies: HOMO ← e_homo, LUMO ← e_lumo; remaining MOs keep HF
-    // for the textbook H2 case n_mo=2 this is exact. For larger systems the
-    // principal poles dominate the reported gap/IP/EA.
-    for (int p = 0; p < n_mo; ++p)
-        out.qp_energy_ha[static_cast<std::size_t>(p)] = eps_raw(static_cast<std::size_t>(p));
-    out.qp_energy_ha[static_cast<std::size_t>(n_occ - 1)] = e_homo;
-    out.qp_energy_ha[static_cast<std::size_t>(n_occ)] = e_lumo;
-
-    out.ip_ev = -e_homo * units::kHartreeInEv;
-    out.ea_ev = e_lumo * units::kHartreeInEv;
-    out.gap_ev = (e_lumo - e_homo) * units::kHartreeInEv;
-
-    // Galitskii–Migdal e_corr from one-shot SE (= MP2 on HF reference)
-    out.e_corr = energy_mp2_gm(eps_raw, se, mu_hf);
+    for (std::size_t p = 0; p < n; ++p)
+    {
+        const std::size_t begin = p < occupied ? 0 : cut;
+        const std::size_t end = p < occupied ? cut : dim;
+        std::size_t best = end;
+        const auto rank = [&](std::size_t q) { return std::tuple{-u(p, q) * u(p, q), std::abs(w(q) - eps(p)), q}; };
+        for (auto q = begin; q < end; ++q)
+        {
+            if (weight[q] < kWeightTol)
+                continue;
+            if (p == occupied - 1 || best == end || rank(q) < rank(best))
+                best = q;
+            if (p == occupied)
+                break;
+        }
+        if (best == end)
+            throw std::runtime_error("GF2::solve: no physical pole on required side of cut");
+        out.qp_energy_ha.push_back(w(best));
+    }
+    out.ip_ev = -out.qp_energy_ha[occupied - 1] * units::kHartreeInEv;
+    out.ea_ev = out.qp_energy_ha[occupied] * units::kHartreeInEv;
+    out.gap_ev = out.ip_ev + out.ea_ev;
+    out.e_corr = energy_mp2_gm(eps, se, occupied);
     out.e_tot = mf.energy() + out.e_corr;
+    out.converged = std::abs(out.electron_count_error) < 1e-6;
     return out;
 }
 
 template class GF2<RHF>;
-
 } // namespace ATV::cpu::scf

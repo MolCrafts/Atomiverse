@@ -71,3 +71,38 @@ TEST(LJChannels, ResolveRetainsNegativeEigenmodeOfExplicitTable)
     EXPECT_EQ(fields.weights[0], 1);
     EXPECT_EQ(fields.weights[5], 1);
 }
+
+// Quadratic splines: S(u)=1-sin²u+2sin⁴u/15. Closed-form values below
+// use C = -π^(3/2)/3 Π sinc(u)^6/S(u)^2, u=π h_d/K_d, alpha=1,
+// R = exp(-b²)+n, n=2b²(√π b erfc(b)-exp(-b²)), b=|k|/2.
+// For both signed partners evaluate C (R, kR, R I + 3n kk^T/|k|²)
+// at k=(x/2,x/8+y/2,-x/8+y/8+z/2), (x,y,z)=h. Take the odd
+// part of kR, and the even scalar and tensor only on interior planes.
+TEST(LJPme, LjHalfModeFoldsCartesianFieldsOnSkewMesh)
+{
+    const int mesh[] = {6, 5, 8};
+    const double u = 1 / (16 * units::pi);
+    const double inv[] = {4 * u, u, -u, 0, 4 * u, u, 0, 0, 4 * u};
+    double gf[3];
+    pppm_gf_b_fill(3, gf);
+    const auto check = [&](int z, const std::array<double, 10>& ref) {
+        const int m[] = {3, 2, z};
+        const auto mode = lj_half_mode<true>(m, mesh, inv, 1, 3, gf);
+        EXPECT_NEAR(mode.green, ref[0], 1e-12);
+        for (int d = 0; d < 3; ++d)
+            EXPECT_NEAR(mode.ik[d], ref[d + 1], 1e-12);
+        for (int d = 0; d < 6; ++d)
+            EXPECT_NEAR(mode.virial[d], ref[d + 4], 1e-12);
+    };
+    check(1, {-6.705924574132678, 0.6607762143554465, -6.540730520543816, -5.19463748418837, 3.8882183989306993,
+              -1.5924102438787533, -3.2024091998573447, 2.134280556084437, -3.0342271336518993, 2.9013880044035023});
+    check(0, {-8.38881545126468, 2.0876864549093064, -6.4751028675978155, -2.271177734058612, 5.502857322842984,
+              -5.977066705759876, -5.977066705759876, -5.788196989211528, -5.788196989211528, 2.411748745504803});
+    check(4, {-18.42387406099637, 8.90793549383218, -10.258266524983537, 6.528950852041133, 10.208574876866031,
+              -13.452962787061924, 5.635336504846341, -11.930187057442664, 26.246411526373862, -10.936004802655775});
+    const int self[] = {3, 0, 4};
+    const auto mode = lj_half_mode<true>(self, mesh, inv, 1, 3, gf);
+    EXPECT_NEAR(mode.green, -3.4572205059606067, 1e-12);
+    for (double value : mode.ik)
+        EXPECT_EQ(value, 0);
+}

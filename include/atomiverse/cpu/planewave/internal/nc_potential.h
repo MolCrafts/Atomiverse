@@ -49,8 +49,10 @@ inline constexpr AccReal kRadialCutoffRadius = static_cast<AccReal>(10);
 /// PWSetup/PWWorkspace, never to a shared potential provider.
 struct NcPotentialData
 {
+    std::shared_ptr<const struct PawData> paw;
     int atomic_number = 0;
     int z_val = 0;
+    bool bare_coulomb = false;
     int l_max = 0;
     std::vector<AccReal> r;        ///< Radius [Bohr].
     std::vector<AccReal> rab;      ///< dr/di Jacobian [Bohr].

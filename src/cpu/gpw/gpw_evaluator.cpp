@@ -271,6 +271,8 @@ void GPWEvaluator::set_mode_(Mode mode)
 
 void GPWEvaluator::build(const cpu::BuildContext& ctx)
 {
+    if (ATV::gpw::xdm_references(method_.dispersion()))
+        throw std::invalid_argument("Density-derived XDM requires GpwDft::calc_energy");
     if (std::holds_alternative<ATV::pw::D2>(method_.dispersion()))
         throw std::invalid_argument("GPWEvaluator does not support D2. Use GpwDft directly.");
     if (units::needs_conversion(ctx.frame, "electronic"))

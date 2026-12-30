@@ -1,16 +1,17 @@
 # Configuration interaction and multireference methods
 
-Configuration-interaction and active-space methods built on a closed-shell RHF
-reference: Head–Gordon CIS(D) excitation energies, complete active-space CI
+Single-root CASSCF accepts RHF and ROHF. The following RHF examples cover
+Head–Gordon CIS(D) excitation energies, complete active-space CI
 (CASCI), complete active-space SCF (CASSCF) and strongly contracted NEVPT2 on
-a CASSCF reference. Each is a concrete class template wrapping the RHF it
-correlates (`post_hf.h`, `cisd.h`), mirroring the PySCF object of the same
-name: `cpu::scf::CISD<RHF>{rhf}.solve(n_states)` (after `rhf.calc_energy(frame)`),
-`cpu::scf::CASCI<RHF>{rhf}.calc_energy(frame, ncas, nelecas)`,
+state-specific or shared CASSCF orbitals. Each C++ class template borrows its
+reference as in `cpu::scf::CISD<RHF>{rhf}.solve(n_states)` (after `rhf.calc_energy(frame)`),
+`cpu::scf::CASCI<RHF>{rhf}.calc_energy(frame, ncas, nelecas)` and
+[analytic CASCI forces](#analytic-casci-forces),
 `cpu::scf::CASSCF<RHF>{rhf, ncas, nelecas}` —
 `cpu::Driver<mc::Phase>` (`rotate → casci → gradient → check`;
 [Call](#call)),
-`cpu::scf::NEVPT2<RHF>{rhf}.calc_energy(frame, ncas, nelecas)` and
+`cpu::scf::NEVPT2<RHF>{rhf}.calc_energy(frame, ncas, nelecas)`,
+`cpu::scf::QDNEVPT2<RHF>{rhf, ncas, nelecas, weights}.calc_energy(frame)` and
 `cpu::scf::FCI<RHF>{rhf}.calc_energy(frame)`. The active-space entries drive their own
 SCF; CASCI, CASSCF and FCI share one dense determinant-CI engine.
 
@@ -20,12 +21,12 @@ virtual, so the orbital step runs), all in STO-3G.
 
 ### Full CI from Python
 
-This example computes the ground-state energy of H₂ at 0.74 Å.
+This example computes the three lowest total energies and spin multiplicities of H₂ at 0.74 Å.
 
 ```python
 import molpy
 import numpy as np
-from atomiverse import scf
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -38,18 +39,23 @@ atoms.insert("z", np.array([0.0, 0.74]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
-rhf = scf.RHF("STO-3G", charge=0, tol=1e-12)
-result = scf.FCI(rhf).calc_energy(frame)
+rhf = atv.scf.RHF("STO-3G", charge=0, tol=1e-12)
+ci = atv.scf.FCI(rhf)
+ci.set_n_states(3)
+result = ci.calc_energy(frame)
+for energy, multiplicity in zip(result.root_energies, result.multiplicities):
+    print(energy, multiplicity)  # total in Ha, 2S+1
+print(result.root_energies[1] - result.e_fci)  # first excitation in Ha
 print(result.e_fci, result.e_corr)  # about -1.137284 and -0.020525 Ha
 print(rhf.energy(), frame.meta["energy"])  # RHF in Ha and eV
 ```
 
-`scf.FCI` uses the backend of its reference. For CUDA, pass a `CudaRHF`
-reference or use `scf.CudaFCI(cuda_rhf)` to require one explicitly.
+`atv.scf.FCI` uses the backend of its reference. For CUDA, pass a `CudaRHF`
+reference or use `atv.scf.CudaFCI(cuda_rhf)` to require one explicitly.
 
 ```python
-cuda_rhf = scf.CudaRHF("STO-3G", tol=1e-12)
-cuda_ci = scf.FCI(cuda_rhf)
+cuda_rhf = atv.scf.CudaRHF("STO-3G", tol=1e-12)
+cuda_ci = atv.scf.FCI(cuda_rhf)
 result = cuda_ci.calc_energy(frame)
 print(result.e_fci, result.e_corr, cuda_rhf.energy())  # Hartree
 ```
@@ -58,6 +64,25 @@ The CI object borrows the reference and keeps it alive. Each call solves
 RHF afresh at the supplied geometry and preserves the force columns.
 Read the total from `FCIResult.e_fci` and the difference from RHF from `FCIResult.e_corr`. Both are read-only and
 in Hartree. The Frame retains the RHF energy in the Frame's units.
+
+For FCI and CASCI, `ci.set_n_states(3)` requests the three lowest roots
+on each `calc_energy` call, including the ground state. The read-only `ci.n_states`
+defaults to one. Passing `n_states=1` to `calc_energy` requests just the
+ground state for that call and leaves the configured count unchanged.
+The setter accepts 1 through 2,000. At calculation time the count must
+also fit the determinant space. The two
+read-only lists include root zero even for a single state. The scalar
+fields always describe that lowest root. Equal alpha and beta populations
+fix \(M_S=0\), so the spectrum includes triplets and higher integer spins.
+Energies are in ascending order. When roundoff can mix nearby states,
+the solver includes their partners even beyond the requested cutoff.
+It resolves total spin within this group, then diagonalizes the Hamiltonian
+in each spin sector. This separates singlets and quintets even though they
+share the same symmetry under exchange of alpha and beta electrons.
+A resolvable exchange splitting keeps the lower state first, even if it
+has higher spin. Only ties at eigensolver precision are
+ordered by increasing spin, before truncation to `n_states`. See the [configuration interaction roadmap](../../roadmap/post-hf.md)
+for backend coverage.
 
 FCI uses every orbital and electron of a closed-shell RHF reference.
 For M spatial orbitals and a electrons of each spin, there are
@@ -103,7 +128,7 @@ print(forces)
 The standalone `calc_forces(frame)` call returns the negative analytic energy gradient
 in eV/Å and writes the total energy and force columns in Frame units. It
 requires an isolated, nonrelativistic all-electron molecule, Cartesian
-orbitals and one unweighted ground-state CI root. A residual above 1e-8 Ha
+RHF orbitals and one unweighted ground-state CI root. A residual above 1e-8 Ha
 raises `ValueError` even with a looser orbital tolerance. Tighten it with
 `set_convergence` and raise the limit with `set_max_iter` if needed. Nested evaluation remains energy-only.
 
@@ -138,7 +163,7 @@ solve has iterations, and is computed only by the standalone `calc_energy`.
 For an example with two waters, see the
 [CAS(4,4) reference](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/multireference/REFERENCE.md#water-dimer-cas44).
 
-Choose a positive `ncas` and an even, nonnegative `nelecas` that fits
+For RHF choose a positive `ncas` and an even, nonnegative `nelecas` that fits
 both the molecule and the active space. The core and active orbitals must
 fit in the basis. Dense CI allows at most 14 active orbitals and 2,000
 determinants. After RHF, `calc_energy(frame)` raises `ValueError` if the space exceeds
@@ -150,6 +175,59 @@ The orbital gradient threshold defaults to `max(rhf.tol, 1e-8)` Ha and
 the limit to 50 macroiterations. Change them with `set_convergence(1e-9)`
 and `set_max_iter(80)`. Invalid dimensions or exhaustion of the macroiteration
 budget raise `ValueError` and leave the Python Frame unchanged.
+
+### Single-root CASSCF from ROHF
+
+For OH at 0.9697 Å, ROHF gives five alpha and four beta electrons.
+Leaving one doubly occupied orbital inactive gives four alpha and three
+beta electrons in five active orbitals. The inactive orbital can still rotate.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+oh = molpy.Frame()
+oh.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.9697]))
+oh["atoms"] = atoms
+oh.box = molpy.Box.cube(20.0)
+
+ref = atv.scf.ROHF("STO-3G", n_alpha=5, n_beta=4)
+ref.set_init_guess("minao")
+ref.set_convergence(1e-12, 1e-8)
+ref.set_diis(12, 1)
+ref.set_damping(0)
+mc = atv.scf.CASSCF(ref, ncas=5, nelecas=7)
+mc.set_max_iter(200)
+state = mc.calc_energy(oh)
+print(state.e_casscf, state.ncore, state.density.shape)  # about -74.387122 Ha, 1, (6, 6)
+```
+
+Each call solves ROHF and uses its common spatial orbitals in closed,
+open, then virtual order. With `delta = ref.n_alpha - ref.n_beta`,
+`nelecas - delta` must be even and nonnegative. Half that difference
+is the active beta count. The remaining active electrons are alpha.
+Each count must fit both the reference population and `ncas`.
+The determinant count is the product of the two spin string counts,
+`comb(ncas, alpha) * comb(ncas, beta)`. The same dense CI limits apply.
+
+At each rotation the lowest CI root has fixed spin projection
+`delta / 2`. Its total spin can vary. When `delta > 0`, the convergence threshold bounds
+`orbital_gradient_norm`, the Euclidean norm of the independent entries
+of the antisymmetric generalized Fock matrix, in Hartree.
+When `n_alpha == n_beta`, ROHF uses the same convergence test as unweighted
+RHF, the maximum absolute orbital derivative \(2\max_{pq}|F_{pq}-F_{qp}|\).
+The result still reports the packed norm in `orbital_gradient_norm`.
+`e_corr` is relative to ROHF. The spin-summed density includes the core.
+For a degenerate state such as OH the transverse density axes may rotate
+without changing the energy. Displacing orbitals can switch components,
+so `lowest_curvature` is `None`. Weights and `calc_forces` require RHF.
 
 ### State-averaged CASSCF
 
@@ -236,9 +314,8 @@ Record of the comparison with the reference program: [`regressions/scf/multirefe
 Spatial MOs are partitioned into a doubly occupied inactive core, an active
 space of `ncas` orbitals holding `nelecas` electrons, and external virtuals.
 The active-space CI is dense (full determinant basis, same Slater–Condon /
-FCI kernel as `FCI<RHF>`, with a frozen-core energy shift). Closed-shell RHF
-reference only: `nelecas` must be even (equal α/β in the active space); no
-UHF/ROHF/GHF path. Results are in Hartree.
+FCI kernel as `FCI<RHF>`, with a frozen-core energy shift). RHF gives equal active α and β counts.
+Single-root CASSCF also accepts ROHF. UHF and spinor references are excluded. Results are in Hartree.
 
 The H₂ sections use H(0,0,0), H(0,0,0.74) Å (Z=1;
 `Box::cubic(20)`), 2 AO, full-valence CAS(2e,2o) with `ncore=0`. On this
@@ -272,15 +349,15 @@ they do not predict the cost of a large active space.
 
 ### Shared limitations
 
-- **Closed-shell RHF** reference. CASSCF also returns the AO one-particle
-  density, state averages and single-root forces. The two-particle density is
-  not exported.
+- **Restricted references**. CASCI, NEVPT2, CASSCF state averages and
+  single-root forces require RHF. CASSCF returns the AO one-particle
+  density for RHF and ROHF. The two-particle density stays internal.
 - **Dense FCI** active-space kernel only — exponential in active size; no
   RAS/GAS or DMRG. For an adaptive product of spin strings in the full
   canonical orbital basis, use `SelectedCI{rhf}.calc_energy(frame)`. Its variational
   energy excludes perturbative corrections.
 - Canonical MO integrals; no DF/CD/local CAS.
-- No CASPT2, PC/QD-NEVPT2 or NEVPT2 gradients.
+- No CASPT2, PC-NEVPT2 or NEVPT2 gradients.
 - Backends: [post-HF roadmap](../../roadmap/post-hf.md).
 
 ### References
@@ -484,8 +561,8 @@ vs HF. Result: `NEVPT2Result{e_nevpt2, e_corr, e_casscf, ncas, nelecas,
 ncore, nvirt, converged}` (`nevpt2.h`; private pack `internal/nevpt2_pack.h`;
 class contributions in `src/cpu/scf/internal/nevpt2_contractions.cpp`). Reference:
 `pyscf.mrpt.NEVPT(mc).kernel()` (SC default) on
-`pyscf.mcscf.CASSCF(mf, ncas=2, nelecas=2)`, `conv_tol=1e-12`. Strongly
-contracted only — no PC-NEVPT2, QD-NEVPT2 or multi-state NEVPT2.
+`pyscf.mcscf.CASSCF(mf, ncas=2, nelecas=2)`, `conv_tol=1e-12`. For several
+interacting roots, see [QD-NEVPT2](#qd-nevpt2).
 
 Strong contraction assigns a separate energy denominator to each spatial
 occupation pattern. Rotating degenerate core or virtual orbitals can therefore
@@ -531,7 +608,7 @@ Use an even active electron count. The initial active block starts after
 `N_electrons / 2 - nelecas / 2` core orbitals. Orbital optimization can reach
 different stationary states for different starting orbitals. The method
 allows 50 macroiterations. It requires an energy change below `rhf.tol` Ha,
-an orbital gradient norm below `max(rhf.tol, 1e-8)` Ha and an active density
+an orbital gradient norm below `max(rhf.tol, 1e-10)` Ha and an active density
 change below three times that numerical gradient tolerance. A full CAS
 needs only one CI solve. Failure to converge raises an exception. Dense CI limits each required
 spin sector to 2000 determinants and the active space to 14 orbitals.
@@ -583,6 +660,86 @@ The PT2 correction is identically zero here.
   J. Chem. Phys. **117**, 9138 (2002). DOI
   [10.1063/1.1515317](https://doi.org/10.1063/1.1515317)
 
+## QD-NEVPT2 near the LiH avoided crossing {#qd-nevpt2}
+
+Use Hermitian quasi-degenerate NEVPT2 to mix close CASSCF roots through
+their shared external configurations (Angeli, Borini, Cestari and
+Cimiraglia, *J. Chem. Phys.* **121**, 4043, 2004). In LiH at 2.78 Å the
+lowest three \(M_S=0\) roots are a singlet, a triplet and a singlet.
+A zero weight locates the intervening triplet and keeps it out of the
+two-state model. Check the spin ordering when changing the geometry.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([3, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([6.94, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 2.78]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+rhf = atv.scf.RHF("STO-3G", tol=1e-12)
+method = atv.scf.QDNEVPT2(rhf, ncas=2, nelecas=2, weights=[0.5, 0.0, 0.5])
+print(method.ncas, method.nelecas, method.weights)
+result = method.calc_energy(frame)
+print(result.root_energies)
+print(result.energies, abs(result.effective_hamiltonian[0, 1]))
+```
+
+All three result fields use Hartree and include nuclear repulsion in
+the totals. The selected CAS roots retain their original order. The
+mixed energies are sorted, approximately −7.77711405 and −7.70468147 Ha
+here. The coupling magnitude is 0.00059632 Ha. Changing a CI vector's
+sign reverses its off-diagonal couplings and preserves the spectrum.
+The Frame retains the RHF energy in run units.
+
+Use a closed-shell RHF reference and an even active electron count.
+Nonnegative weights summing to one determine the common orbitals and
+ensemble Fock matrix. Each positive weight selects one model root,
+without scaling its perturbative contribution. The read-only properties
+`ncas`, `nelecas` and `weights` retain the construction arguments, including
+zeros in `weights` so you can identify the original roots. Use `[1.0]` for the
+state-specific limit. The orbital gradient tolerance is \(10^{-10}\) Ha
+with at most 200 macroiterations. The determinant representation allows
+64 spatial orbitals in total, up to 14 active orbitals and at most 2,000
+determinants in each required CI sector. For half-filled closed-shell
+spaces, CAS(6,6) fits with 400 determinants. CAS(8,8) exceeds the limit
+with 4,900 determinants. This method gives energies only.
+
+### Effective Hamiltonian
+
+Diagonalize the ensemble Fock matrix separately in the inactive and
+virtual spaces, retaining the common active orbitals. For a spatial
+hole and particle pattern \(p\), project \(X_{pI}=P_p H C_I\) and sum
+over spin assignments before computing the quotient. With
+\(G_{pIJ}=\langle X_{pI}|X_{pJ}\rangle\), the orbital energy shift
+\(s_p=\sum_r\epsilon_r-\sum_i\epsilon_i\) and the core-dressed
+active Hamiltonian \(H_a\), define
+
+\[
+ b_{pI}=\left(s_p+
+ \frac{\langle X_{pI}|H_a+E_{\rm core}-E_I|X_{pI}\rangle}
+ {G_{pII}}\right)^{-1},\qquad
+ H^{\rm eff}_{IJ}=E_I\delta_{IJ}
+ -\tfrac12\sum_p G_{pIJ}(b_{pI}+b_{pJ}).
+\]
+
+Here \(E_{\rm core}\) includes nuclear repulsion. Set \(b_{pI}=0\)
+for \(G_{pII}\le 10^{-14}\). The two-hole, two-particle class leaves the
+active vector unchanged and shifts every diagonal equally. The other
+classes share integrals and Slater–Condon elements across roots. For
+\(R\) model roots and sector dimension \(D\), applying the dense sector
+Hamiltonian costs \(O(RD^2)\) per pattern and the overlaps cost
+\(O(R^2D)\). Classes with three external indices reuse the projected
+one-electron creation or annihilation matrices across patterns.
+
 ## casci-h2-sto3g — CASCI, H₂ / STO-3G {#casci-h2-sto3g}
 
 For H₂ the two active spatial orbitals span the whole STO-3G basis.
@@ -591,7 +748,7 @@ Run a fresh RHF calculation and keep its orbitals fixed during CI.
 ```python
 import molpy
 import numpy as np
-from atomiverse.scf import CASCI, RHF
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -602,12 +759,19 @@ atoms.insert("y", np.zeros(2))
 atoms.insert("z", np.array([0.0, 0.74]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
-rhf = RHF("STO-3G", tol=1e-12)
-result = CASCI(rhf).calc_energy(frame, ncas=2, nelecas=2)
+rhf = atv.scf.RHF("STO-3G", max_iter=200)
+rhf.set_convergence(1e-12, residual=1e-10)
+ci = atv.scf.CASCI(rhf)
+ci.set_n_states(3)
+result = ci.calc_energy(frame, ncas=2, nelecas=2)
+print(result.root_energies, result.multiplicities)
 print(result.e_cas, result.e_casci, result.e_corr, result.ncore)
 ```
 
-All three energies are in Hartree. Subtract nuclear repulsion and the
+Each `root_energies` value is a total in Hartree with the same nuclear and
+frozen-core contribution. The `multiplicities` list follows the same order.
+As for FCI, `n_states` defaults to one and cannot exceed
+`comb(ncas, nelecas // 2) ** 2`. The scalar energies refer to root zero. Subtract nuclear repulsion and the
 frozen-core energy from the total `e_casci` to obtain the active energy
 `e_cas`. Subtract the RHF total instead to obtain `e_corr`.
 The Frame retains the RHF energy in its own units (eV here).
@@ -629,11 +793,86 @@ E_{\mathrm{corr}} = E_{\mathrm{CASCI}} - E_{\mathrm{RHF}}.
 \]
 
 `CASCI<RHF>{rhf}.calc_energy(frame, ncas, nelecas)` returns `CASCIResult{e_casci,
-e_corr, ncas, nelecas, ncore, e_cas}` (`casci.h`; private pack
+e_corr, ncas, nelecas, ncore, e_cas, root_energies, multiplicities}` (`casci.h`; private pack
 `internal/casci_pack.h`; kernel `src/cpu/scf/fci.cpp`). Reference:
 `pyscf.mcscf.CASCI(mf, ncas=2, nelecas=2)` on the same RHF orbitals.
 
-On H₂/STO-3G `CASCI<RHF>(2,2)` spans the full space and equals `FCI<RHF>`.
+With exact integrals, H₂/STO-3G `CASCI<RHF>(2,2)` spans the full space and equals `FCI<RHF>`.
+
+### Density fitting for CASCI
+
+Choose the fit on the RHF reference. The following example reuses the H₂
+Frame and CI object above. The first call fits both Coulomb and exchange
+during RHF. The second uses exact exchange during RHF.
+
+```python
+rhf.set_density_fitting("JK", aux_basis="def2-universal-jkfit")
+fitted = ci.calc_energy(frame, ncas=2, nelecas=2)
+print(fitted.root_energies, fitted.multiplicities)
+rhf.set_density_fitting("J")
+print(ci.calc_energy(frame, ncas=2, nelecas=2).e_corr)
+rhf.set_density_fitting("none")  # Restore exact RHF and CASCI.
+```
+
+In either fitted mode, CASCI uses the reference's Coulomb-metric fit for
+**both** Coulomb and exchange. It projects the factors onto the doubly
+occupied core and the active window, then forms the active two-electron
+integrals as dot products of fitted orbital pairs. There is no second fit
+or orbital optimization. This saves the four-index AO transformation.
+The active-space size and dense CI limits above still apply.
+
+With `"J"`, the reference and CI use different exchange approximations.
+The reported `e_corr` therefore includes that difference, even for a
+single determinant. A missing auxiliary basis for any element raises
+an error. The [roadmap](../../roadmap/post-hf.md) lists backend coverage.
+
+### Analytic CASCI forces
+
+Use the same method and Frame from the example above. The root count set by
+`ci.set_n_states(3)` applies only to `calc_energy`. Forces always refer to
+the ground state and leave the configured count unchanged.
+
+```python
+forces = ci.calc_forces(frame, ncas=2, nelecas=2)
+print(frame.meta["energy"])  # CASCI total in eV for this Frame
+print(forces)  # shape (2, 3), eV/Å
+```
+
+Each call converges RHF at the current geometry and solves the ground-state CI
+once. The returned array always uses eV/Å. The Frame receives the correlated
+total in both `energy` and `energy_electronic` and the `fx`, `fy`, `fz` columns
+in its own units. For a displaced energy,
+use `ci.calc_energy(frame, 2, 2).e_casci` in Hartree.
+
+The CI coefficients are stationary. The canonical RHF orbitals still change
+with nuclear position. Let \(I\) be the generalized Fock matrix, \(C_o,C_v\)
+the occupied and virtual RHF coefficients, and \(G(D)=J(D)-K(D)/2\).
+For occupied core–active and virtual active–external pairs in both orders,
+set \(Z_{pq}=I_{pq}/(\epsilon_q-\epsilon_p)\), with other entries initially
+zero. Write \(R=C(Z+Z^T)C^T\). Solve one coupled-perturbed RHF equation
+for the virtual–occupied block, with \(R\) including that unknown block,
+
+\[
+(\epsilon_a-\epsilon_i) Z_{ai}
++2[C_v^T G(R) C_o]_{ai}=I_{ia}-I_{ai}.
+\]
+
+For nuclear coordinate \(x\), the gradient includes
+\(\mathrm{Tr}[(D+R)h^x]-\mathrm{Tr}[W S^x]\) and
+\(\mathrm{Tr}[R G^x(2C_oC_o^T)]\) alongside the CI two-electron and
+nuclear derivatives. Here \(D\) is the unrelaxed CASCI density and \(W\)
+the energy-weighted density including orbital response. The force is the
+negative gradient. The H₂ example spans the full space, so the response
+vanishes. Water in CAS(2,2) has four core and one external orbital and
+requires the response.
+
+Use isolated, all-electron, nonrelativistic Cartesian RHF with exact Coulomb
+and exchange, integer Aufbau occupations and a stable singlet response.
+Embedding, solvent, external fields, dispersion, ghost atoms, periodicity,
+propagated orbitals and state averaging are unsupported. Degeneracy across
+the active boundaries or a closed RHF gap (within \(10^{-12}\) Ha) raises
+an error. The CI and orbital response residuals must each be at most
+\(10^{-10}\) Ha.
 
 ### Pins
 
@@ -650,3 +889,95 @@ On H₂/STO-3G `CASCI<RHF>(2,2)` spans the full space and equals `FCI<RHF>`.
 | Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
 | ---- | -------------------------: | -----------------------: | ----: |
 | `casci` (H₂/STO-3G) | 0.1427 | 0.0109 | **0.076** |
+
+## One-shot density matrix embedding {#dmet}
+
+For both `DMET` and `HubbardDMET`, assign each fragment a distinct power
+of two from $1$ through $2^{30}$ and set `atoms.group_mask` on every atom
+in that fragment to this value. The Frame accepts bits 0 through 30 even
+when the input array uses `uint64`. This allows at most 31 fragments per
+system, independently of the CI limits per fragment. All basis functions
+on an atom belong to its fragment. Atoms can occur in any order.
+
+The following example compares two one-atom fragments in a molecule and
+in a half-filled Hubbard dimer. Both calls write the total energy to the
+Frame in its own units. The returned values are in Hartree.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.full(2, 1.008))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 1.4 / 1.8897261245650618]))
+atoms.insert("group_mask", np.array([1, 4], dtype=np.uint64))
+frame["atoms"] = atoms
+
+molecule = atv.scf.DMET(atv.scf.RHF("STO-3G", tol=1e-12))
+result = molecule.calc_energy(frame)
+print(result.e_tot, result.bath_counts)  # about -1.137276 and [1, 1]
+print(result.fragment_ids, result.fragment_energies, result.core_counts)
+
+bonds = molpy.Block()
+bonds.insert("atomi", np.array([0], dtype=np.uint32))
+bonds.insert("atomj", np.array([1], dtype=np.uint32))
+bonds.insert("type_id", np.array([0], dtype=np.uint32))
+frame["bonds"] = bonds
+sites = atv.scf.HubbardDMET(t=1.0, u=4.0)
+result = sites.calc_energy(frame)
+print(result.e_tot, result.max_residual)  # 2 - 2 sqrt(2), residual in Ha
+```
+
+Supply at least one atom. The molecular calculation converges isolated,
+full-rank, all-electron RHF with exact integrals and integer occupations
+on each call. Use the default
+direct Coulomb algorithm without density fitting. DMET rejects the CFMM
+multipole approximation. Omit ghost atoms, external fields, point charges,
+solvent, dispersion and relativistic corrections.
+
+The site calculation uses one undirected bond per edge with hopping $-t$
+($t>0$), on-site repulsion or attraction $U$ and zero nuclear energy.
+It requires an even number of sites and a gap above $10^{-12}t$ at half
+filling. Its determinant occupies the lowest half of the hopping orbitals.
+For two sites the covalent and symmetric ionic singlets couple by $-2t$,
+so the ground energy is $(U-\sqrt{U^2+16t^2})/2$.
+
+Both calculations follow the interacting-bath prescription of
+[Wouters et al. (2016)](https://doi.org/10.1021/acs.jctc.6b00316).
+The correlation and chemical potentials stay at zero. There is no
+self-consistent density matching or adjustment of the fragment electron sum.
+Only energies are available.
+
+For $X=S^{-1/2}$ (identity on sites), restrict $Q=X^T S C_{\rm occ}$
+to the rows outside a fragment. The squared singular values are per-spin
+occupations. Discard values at most $10^{-12}$, freeze those at least
+$1-10^{-12}$ as doubly occupied core, and use the remaining left singular
+vectors as the bath. Each active space starts with the fragment orbitals
+and includes at most one bath orbital per fragment orbital. Dense CI allows
+14 active spatial orbitals and 2000 determinants per fragment. Each spin
+has the reference population minus the core count. The normalized CI
+residual must be at most $10^{-11}$ Ha.
+
+With active columns $A$ and core columns $C$ in the original basis, form
+$D_c=2CC^T$, $h_0=A^ThA$, $h_e=A^T(h+J[D_c]-K[D_c]/2)A$ and active
+integrals $g_{pqrs}=(pq|rs)$. Solve with the full core field and use the
+spin-summed densities to assign the electronic share
+
+$$
+E_F=\tfrac12\sum_{p\in F,q}(h_0+h_e)_{pq}\gamma_{pq}
+   +\tfrac12\sum_{p\in F,qrs}g_{pqrs}\Gamma_{pqrs}.
+$$
+
+The first index assigns equal shares by integral and density symmetry.
+The mixed core interaction contributes half its field to the active partner.
+The result lists electronic shares and bath and core counts in increasing
+mask order. Add nuclear repulsion once to the sum of shares to recover the
+total. When every embedding spans the whole system and the ground state
+is nondegenerate, this gives the full CI energy.

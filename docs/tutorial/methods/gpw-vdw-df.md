@@ -1,7 +1,7 @@
-# GPW nonlocal vdW correlation (vdW-DF, vdW-DF2, rVV10, optB88-vdW)
+# GPW nonlocal vdW correlation (vdW-DF, vdW-DF2, VV10, rVV10, optB88-vdW)
 
-Density-based nonlocal correlation evaluated with the Román–Pérez–Soler (RPS)
-FFT method on the GPW uniform grid: vdW-DF (DRSLL / DF1), vdW-DF2
+GPW evaluates original VV10 on the periodic density mesh. The Román–Pérez–Soler
+(RPS) FFT method handles vdW-DF (DRSLL / DF1), vdW-DF2
 (LMKLL / DF2) and revised VV10 (rVV10), each additive on a semi-local host
 (PBE; optB88-vdW pairs optimized-B88 exchange + PW92 correlation with DRSLL).
 The nonlocal potential \(V_{\mathrm{nl}}=\delta E_c^{\mathrm{nl}}/\delta\rho\)
@@ -10,7 +10,7 @@ is added to the KS effective potential at every SCF step, the final
 forces carry \(V_{\mathrm{nl}}\) in their veff term.
 
 The method is the concrete `cpu::gpw::GpwDft` with `set_dispersion` of the
-`NonlocalCorrelation` value `vdw_df`, `vdw_df2` or `rvv10` (optB88-vdW: `XCType::OptB88VdW` as the `xc`
+`NonlocalCorrelation` value `vdw_df`, `vdw_df2`, `vv10` or `rvv10` (optB88-vdW: `XCType::OptB88VdW` as the `xc`
 constructor argument plus `vdw_df`). `calc_energy(frame)` reports
 \(E_c^{\mathrm{nl}}\) on `GpwResult::e_disp` [Hartree] and folds it into
 `energy_ha`; `calc_forces(frame)` runs the SCF plus analytic forces. Driver work binds
@@ -29,6 +29,7 @@ holds more comparisons with CP2K: stress, UKS, and k-point energy and forces.
 | ---- | --------------------- | -------- | -------------- | ---------- |
 | `vdw_df` | DRSLL (vdW-DF1) | `VDWXC_DF1` | Dion \(E_c^{\mathrm{nl}}\) | \(Z_{ab}=-0.8491\) |
 | `vdw_df2` | LMKLL (vdW-DF2) | `VDWXC_DF2` | same kernel | \(Z_{ab}=-1.887\) |
+| `vv10` | — | — | Original VV10 | \(b=5.9\), \(C=0.0093\) |
 | `rvv10` | RVV10 | — | Sabatini revised VV10 | \(b=6.3\), \(C=0.0093\) |
 
 **vdW-DF / DF2** (Dion et al. 2004; Lee et al. 2010):
@@ -67,8 +68,76 @@ nr = 1024, \(r_{\max}\) = 100 Bohr), embedded as float32+zlib
 | \(q_{\mathrm{cut}}\) | 0.5 | 1/Bohr (soft upper q) |
 | \(q_{\min}\) | \(1\times 10^{-4}\) | 1/Bohr (soft lower q) |
 
-Stock (unrevised) VV10 (Vydrov & Van Voorhis 2010) is not implemented in GPW; CP2K
-2026.1 has no `TYPE VV10` either.
+### Original VV10
+
+Choose `vv10` to add the [Vydrov and Van Voorhis functional](https://doi.org/10.1063/1.3521275)
+to the chosen semilocal host. The example uses PBE, which differs from the
+complete exchange and correlation combination in the paper. It places H₂ at
+1.4 Bohr in a periodic 12 Bohr cube. The 8 Ry grid is for inspecting the
+quadrature. Converge the cutoff before interpreting a binding energy.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+bohr = 1.8897261245650618
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(12 / bohr)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("x", np.array([5.3, 6.7]) / bohr)
+for axis in "yz":
+    atoms.insert(axis, np.full(2, 6 / bohr))
+frame["atoms"] = atoms
+
+kind = atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")
+method = atv.gpw.GpwDft([kind], 8, "PBE")
+method.set_grid(1)
+method.set_convergence(1e-10, residual=1e-10)
+method.set_dispersion(atv.gpw.NonlocalCorrelation.vv10)
+method.build(frame)
+result = method.calc_energy(frame)
+assert result.converged
+print(result.energy_ha, result.e_disp, result.vv10_density.shape)
+```
+
+The result keeps the final total valence density `vv10_density` in
+electrons/Bohr³ and its derivative `vv10_potential` in Hartree. The read-only
+arrays have shape `vv10_shape` in x, y, z order, with z varying fastest.
+All three properties are `None` for other models. `e_disp` contains the
+nonlocal energy in Hartree, included once in `energy_ha`.
+
+With quadrature weight \(w=\Omega/N\), take the periodic spectral gradient
+of the total density \(n\) before retaining \(n\ge10^{-8}\) Bohr⁻³.
+Set \(\sigma=|\nabla n|^2\), \(b=5.9\), \(C=0.0093\) and
+\(\beta=(3/b^2)^{3/4}/32\). For squared separation
+\(D=|\mathbf r_i-\mathbf r_j-\mathbf T|^2\), define
+
+\[
+ g_i(D)=\frac{3\pi b}{2}(n_i/9\pi)^{1/6}
+       +D\sqrt{4\pi n_i/3+C(\sigma_i/n_i^2)^2},\qquad
+ E=\beta w\sum_i n_i-\frac{3w^2}{4}
+   \sum_{ij\mathbf T}\frac{n_i n_j}{g_i g_j(g_i+g_j)}.
+\]
+
+Both indices run over active sites. Only the inner mesh is repeated. The
+self term is exact. The other terms use 14-point interpolation in log
+squared distance with spacing 0.32 and separable factors of the Cauchy
+kernel \(1/(g_i+g_j)\) with logarithmic pivot spacing 0.55. Each factor
+requires one periodic convolution. The stencil sums eight images on either
+side of the nearest displacement along each axis. This finite range was
+checked for compact densities in 12 and 18 Bohr cubes. Very short cell
+edges and diffuse densities may require a larger cell.
+
+The derivative uses both occurrences of each density and combines the
+weighted partials on the full mesh as \(V=v_n-\nabla\cdot(2v_\sigma\nabla n)\).
+Inactive points can receive a contribution from the divergence. Both spins
+see the same potential. The periodic reference uses PySCF 2.15.1
+`dft.numint._vv10nlc` with explicit translated inner grids, the same spectral
+gradients and one copy of the beta term. It compares the nonlocal energy
+and contractions of the potential at a common density.
 
 ### Self-consistent evaluation
 
@@ -76,7 +145,7 @@ Following CP2K `qs_dispersion_nonloc` (Soler eq. 10 + spectral divergence of
 the gradient flux), with \(|\nabla\rho|^2\) taken spectrally from the GPW FFT
 gradient:
 
-1. **Each SCF iteration:** evaluate RPS \(E_c^{\mathrm{nl}}\) and
+1. **Each SCF iteration:** evaluate the selected \(E_c^{\mathrm{nl}}\) and
    \(V_{\mathrm{nl}}\); add \(V_{\mathrm{nl}}\) onto the KS \(V_{\mathrm{eff}}\)
    (UKS: both spins share the total-\(\rho\) potential).
 2. **After convergence:** recompute \(E_{\mathrm{disp}}=E_c^{\mathrm{nl}}\) on
@@ -106,7 +175,7 @@ forms are not comparable one-to-one in magnitude.
 
 ### System
 
-Every section uses the periodic H-bonded water dimer of
+The water examples use the periodic H-bonded water dimer of
 [`gpw-pbe-d3bj-ice`](gpw-d3.md#gpw-pbe-d3bj-ice) / `gpw-ts-ice` /
 [`gpw-mbd-ice`](gpw-mbd.md#gpw-mbd-ice) (not bulk ice Ih):
 
@@ -166,7 +235,7 @@ nonlocal kernel.
 - R. Sabatini, T. Gorni, S. de Gironcoli, *Phys. Rev. B* **87**, 041108(R)
   (2013) — rVV10
 - O. A. Vydrov, T. Van Voorhis, *J. Chem. Phys.* **133**, 244103 (2010) —
-  original VV10 (not implemented in GPW)
+  original VV10
 - J. Klimeš, D. R. Bowler, A. Michaelides, *J. Phys.: Condens. Matter* **22**,
   022201 (2010) — optB88-vdW
 - libvdwxc 0.5.0; CP2K Quickstep nonlocal vdW (`qs_dispersion_nonloc`)

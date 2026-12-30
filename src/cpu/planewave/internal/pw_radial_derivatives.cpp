@@ -83,6 +83,16 @@ void require_volume(AccReal omega)
         throw std::invalid_argument("NC reciprocal jet: invalid volume");
 }
 
+// Poisson's equation for -Z/r gives -g² v = 4πZ/Ω. The finite
+// zero mode vanishes because r V(r) + Z is identically zero.
+LocalFourierJet bare_local(int z, AccReal g, AccReal omega, bool slopes)
+{
+    if (g == 0)
+        return {};
+    const AccReal value = -4 * pi * z / (omega * g * g);
+    return {value, slopes ? -2 * value / g : 0};
+}
+
 // Finite G = 0 part: r [r V(r) + Z] without the erf screen (the αZ term), over
 // the radial prefix (kRadialCutoffRadius) like every local integral.
 LocalFourierJet local_zero(const NcPotentialData& data, AccReal omega)
@@ -158,14 +168,22 @@ LocalFourierJet nc_vloc_short_range_jet(const NcPotentialData& data, AccReal g, 
 }
 
 LocalFourierTable::LocalFourierTable(const NcPotentialData& data, AccReal omega, bool slopes)
-    : data_(&data), omega_(omega), zero_((require_volume(omega), require_local(data), local_zero(data, omega))),
-      slopes_(slopes), short_range_([this, slopes](AccReal g) { return nc_vloc_short_range_jet(*data_, g, slopes); })
+    : data_(&data), omega_(omega), zero_{}, slopes_(slopes),
+      short_range_([this, slopes](AccReal g) { return nc_vloc_short_range_jet(*data_, g, slopes); })
 {
+    require_volume(omega);
+    if (!data.bare_coulomb)
+    {
+        require_local(data);
+        zero_ = local_zero(data, omega);
+    }
 }
 
 LocalFourierJet LocalFourierTable::operator()(AccReal g)
 {
     require_nonnegative_finite(g);
+    if (data_->bare_coulomb)
+        return bare_local(data_->z_val, g, omega_, slopes_);
     if (g * g < static_cast<AccReal>(1e-16))
         return zero_;
     return local_from_short_range(short_range_(g), static_cast<AccReal>(data_->z_val), g, omega_, slopes_);
@@ -175,6 +193,8 @@ LocalFourierJet nc_vloc_fourier_jet(const NcPotentialData& data, AccReal g, AccR
 {
     require_nonnegative_finite(g);
     require_volume(omega);
+    if (data.bare_coulomb)
+        return bare_local(data.z_val, g, omega, true);
     require_local(data);
     if (g * g < static_cast<AccReal>(1e-16)) // same branch as LocalFourierTable
         return local_zero(data, omega);

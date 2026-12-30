@@ -63,7 +63,7 @@ void LBFGS::set_line_search(LineSearchMode mode, double c1, double c2, double ma
 
 void LBFGS::build(const cpu::BuildContext& ctx)
 {
-    mobile_ = internal::mobile_count(ctx.frame, multi_rank_dd(ctx.runtime));
+    mask_.build(ctx.frame, ctx.runtime.mpi_size > 1 || multi_rank_dd(ctx.runtime));
     // Size every buffer to the frame's allocated capacity: under multi-rank
     // `atoms.size()` is the backing-store capacity (≥ n_local + n_ghost), so
     // the owned-row count can never outgrow it. All per-step work happens in
@@ -84,7 +84,8 @@ void LBFGS::build(const cpu::BuildContext& ctx)
 
     direction_.assign(dim, 0);
     x_ws_.assign(dim, 0);
-    reactions_.force.resize(mobile_ ? dim : 0);
+    reactions_.force.resize(mask_.data() ? dim : 0);
+    reactions_.images.resize(mask_.data() ? dim : 0);
     g_ws_.assign(dim, 0);
 
     x_prev_valid_ = false;
@@ -125,7 +126,7 @@ void LBFGS::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRow
         double alpha = alpha0_;
         if (ls_dir_max_ > 1e-20)
             alpha = std::min(alpha0_, 0.1 / ls_dir_max_); // cap of 0.1 Å
-        rows.move(xp.data(), direction_.data(), alpha);
+        rows.move(xp.data(), direction_.data(), alpha, reactions_);
         return;
     }
 
@@ -155,7 +156,7 @@ void LBFGS::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRow
     bool last_valid = false;
     auto phi = [&](double alpha, bool need_slope) -> LsSample {
         last_valid = false;
-        rows.move(xp.data(), direction_.data(), alpha);
+        rows.move(xp.data(), direction_.data(), alpha, reactions_);
         ctx.runtime.opt.reeval_forces(need_slope);
         if (need_slope)
             require_finite_forces(ctx, fx, fy, fz);
@@ -184,16 +185,15 @@ void LBFGS::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRow
         const double alpha_init = std::min(1.0, alpha_max);
         if (ls_mode_ == LineSearchMode::StrongWolfe)
         {
-            return detail::optimizer_wolfe(phi, mobile_.value_or(n) < n, ls_phi0_, ls_gd0_, alpha_init, ls_c1_, ls_c2_,
-                                           max_ls_, alpha_max);
+            return detail::optimizer_wolfe(phi, mask_.free_count(n) < 3 * n, ls_phi0_, ls_gd0_, alpha_init, ls_c1_,
+                                           ls_c2_, max_ls_, alpha_max);
         }
         return armijo_backtrack(phi, ls_phi0_, ls_gd0_, alpha_init, ls_c1_, ls_contract_, max_ls_, ls_min_alpha_);
     };
     // Trials never own the accepted geometry: put back the origin,
     // its forces and its energy.
     auto restore_origin = [&] {
-        rows.restore(xp.data(), g_ws_.data(), reactions_, f);
-        f.meta.get(kEnergy) = ls_phi0_;
+        rows.restore(xp.data(), g_ws_.data(), reactions_);
         last_valid = false;
     };
     LineSearchResult lr;
@@ -266,7 +266,7 @@ void LBFGS::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRow
     }
     else
     {
-        rows.move(xp.data(), direction_.data(), alpha);
+        rows.move(xp.data(), direction_.data(), alpha, reactions_);
     }
     ATV_DEBUG("[lbfgs] line_search step={} mode={} alpha={:.6e} ok={} "
               "n_eval={} reuse={}",
@@ -281,19 +281,9 @@ void LBFGS::launch(const cpu::LaunchContext& ctx)
     // launch because the context is a per-call reference, never a stored one.
     ls_ctx_ = &ctx;
     const int n = owned_count(ctx);
-    const int* fixed = mobile_ ? f.span(internal::kAtomFixed).data() : nullptr;
     const int dim = n * 3;
-
-    // Hoisted once for all three phases below (convergence_check, line_search,
-    // search_direction) -- the launch-boundary rule.
-    StorageReal* __restrict sp_x = f.span(kAtom_x);
-    StorageReal* __restrict sp_y = f.span(kAtom_y);
-    StorageReal* __restrict sp_z = f.span(kAtom_z);
-    AccReal* __restrict sp_fx = f.span(kAtom_fx);
-    AccReal* __restrict sp_fy = f.span(kAtom_fy);
-    AccReal* __restrict sp_fz = f.span(kAtom_fz);
-    const internal::TrialRows rows{n, fixed, sp_x, sp_y, sp_z, sp_fx, sp_fy, sp_fz};
-    require_finite_forces(ctx, sp_fx, sp_fy, sp_fz);
+    const internal::TrialRows rows{f, n, mask_.data()};
+    require_finite_forces(ctx, rows.fx, rows.fy, rows.fz);
 
     // Capacity growth (driver-level rebuild_frame after a migration influx)
     // is the one legal re-allocation point.
@@ -322,7 +312,7 @@ void LBFGS::launch(const cpu::LaunchContext& ctx)
     if (ctx.at(ATV::minimizer::Phase::convergence_check))
     {
         const double* previous = step_ > 0 && x_prev_valid_ ? hist_->x_prev().data() : nullptr;
-        const auto rec = internal::measure_step(ctx, step_, mobile_, previous,
+        const auto rec = internal::measure_step(ctx, step_, mask_, previous,
                                                 trace_.empty() ? std::nullopt : std::optional(energy_prev_));
         trace_.push_back(rec);
         max_force_ = rec.max_force;
@@ -346,7 +336,7 @@ void LBFGS::launch(const cpu::LaunchContext& ctx)
     // Gradient = -force (we minimize energy, force = -grad E).
     auto& x = x_ws_;
     auto& g = g_ws_;
-    rows.capture(x.data(), g.data(), reactions_, f);
+    rows.capture(x.data(), g.data(), reactions_);
 
     ATV_DEBUG("[lbfgs] search_direction step={} stored_history={}", step_, hist_->stored());
 
