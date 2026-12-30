@@ -132,7 +132,8 @@ class ADC
     /// @param n_states Lowest roots to return, from 1 through v + o v² for o occupied and v virtual orbitals.
     /// @return Signed attachment energies [eV], pole strengths and residual norms [Ha].
     /// @throws std::invalid_argument For unsupported references or invalid root counts.
-    /// @throws std::runtime_error For missing convergence or a failed residual check.
+    /// @throws std::runtime_error For missing convergence, an MP2 doubles denominator
+    ///         of magnitude below 1e-12 Ha or a failed residual check.
     [[nodiscard]] EAADC3Result ea_adc3(int n_states = 1) const;
 
   private:

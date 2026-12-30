@@ -481,7 +481,12 @@ leaves the RHF energy on the Frame. In C++, use
 Use direct Coulomb integrals without density fitting. All occupied
 orbitals participate. The \(o\) occupied and \(v\) virtual spatial orbitals
 must be nonempty, have integer occupations in occupied-first order and
-have a positive gap. Request from one to \(v+ov^2\) roots. Each full
+have a positive gap. Even with a positive gap, `ea_adc3` raises
+`RuntimeError` if any MP2 doubles denominator has magnitude below
+\(10^{-12}\) Ha. For two HOMO and two LUMO indices, that magnitude is
+twice the HOMO–LUMO gap.
+
+Request from one to \(v+ov^2\) roots. Each full
 residual norm must be at most \(10^{-9}\) Ha or the solve raises an error.
 
 ### Secular matrix and pole strengths

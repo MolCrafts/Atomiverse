@@ -4,7 +4,6 @@
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/ea_adc.h"
 #include "atomiverse/cpu/scf/internal/spin_orbital_eri.h"
-#include <numbers>
 #include <xtensor-blas/xlinalg.hpp>
 
 namespace ATV::cpu::scf::internal
@@ -15,10 +14,6 @@ using Matrix = EaAdc3::Matrix;
 using Tensor = EaAdc3::Tensor;
 using Energies = xt::xtensor<double, 1>;
 using linalg::internal::gemm;
-
-// S²=2I-P, where P interchanges the two particles. S acts as 1 on
-// symmetric pairs (including equal indices), sqrt(3) on antisymmetric ones.
-double metric(double xy, double yx) { return xy + (std::numbers::sqrt3 - 1) * 0.5 * (xy - yx); }
 
 // Ground-state intermediates used only while building the secular and
 // transition blocks. In particle-hole order T[ia,jb]=t[ij,ab], X[ia,jb]=t[ji,ab].
@@ -101,7 +96,7 @@ class Expansion
                             return g_.ovvv(i, d, c, a) + pairs_(i * v_ + a, c * v_ + d) +
                                    first(i * v_ + d, c * v_ + a) - second(i * v_ + c, d * v_ + a);
                         };
-                        b((i * v_ + x) * v_ + y, a) = metric(element(x, y), element(y, x));
+                        b((i * v_ + x) * v_ + y, a) = ea_metric(element(x, y), element(y, x));
                     }
                 }
             }
@@ -134,7 +129,7 @@ class Expansion
                     for (int y = 0; y < v_; ++y)
                     {
                         occupied(i, v_ + (j * v_ + x) * v_ + y) =
-                            -metric(t_(i, j, x, y) + u_(i, j, x, y), t_(j, i, x, y) + u_(j, i, x, y));
+                            -ea_metric(t_(i, j, x, y) + u_(i, j, x, y), t_(j, i, x, y) + u_(j, i, x, y));
                     }
                 }
             }
@@ -373,7 +368,7 @@ EaAdc3::Vector EaAdc3::apply(const Vector& x)
             {
                 const int k = (i * v_ + a) * v_ + b;
                 const int l = (i * v_ + b) * v_ + a;
-                panel_[k] = metric(r[l], r[k]);
+                panel_[k] = ea_metric(r[l], r[k]);
                 z[k] += gaps_[v_ + k] * r[k];
             }
         }
@@ -387,7 +382,7 @@ EaAdc3::Vector EaAdc3::apply(const Vector& x)
             {
                 const int k = (i * v_ + a) * v_ + b;
                 const int l = (i * v_ + b) * v_ + a;
-                z[k] += metric(image_[l], image_[k]);
+                z[k] += ea_metric(image_[l], image_[k]);
                 panel_[k] = r[l];
             }
         }

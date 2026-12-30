@@ -314,8 +314,9 @@ Constructors
     ascending ``energy_ev`` (negative for bound attachment), spin-summed
     ``spec_factor`` and ``residual_norm_ha`` at most 1e-9. Use molecular RHF
     with integer occupations, a positive gap and direct Coulomb without
-    fitting. All o occupied and v virtual orbitals contribute to the
-    v + o*v*v roots and full transition moments.
+    fitting. If any MP2 doubles denominator has magnitude below 1e-12 Ha,
+    ``ea_adc3`` raises ``RuntimeError``. All o occupied and v virtual orbitals
+    contribute to the v + o*v*v roots and full transition moments.
 
 ``UADC(uhf).cvs_ip_adc2(n_core, n_states=1)``
     ``UADC`` and ``UADC3`` name the same solver. Both accept ``mf=`` or ``uhf=``.

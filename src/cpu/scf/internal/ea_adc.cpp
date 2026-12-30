@@ -55,11 +55,7 @@ EaAdc::EaAdc(const Tensor& g, const Tensor& t, const xt::xtensor<double, 1>& eps
         diagonal_[a] = singles_(a, a);
     }
 
-    // S = (I+P)/2 + sqrt(3)(I-P)/2, where P exchanges the particles.
     // Pack S B for the operator and -t S for the occupied transition.
-    // radc_ea.get_trans_moments_orbital adds the antisymmetric part
-    // to -t before normalization, giving -t G S^-1 = -t S.
-    const double minus = (1 - std::numbers::sqrt3) / 2;
     for (int i = 0; i < o; ++i)
     {
         for (int b = 0; b < v; ++b)
@@ -69,9 +65,9 @@ EaAdc::EaAdc(const Tensor& g, const Tensor& t, const xt::xtensor<double, 1>& eps
                 const int r = (i * v + b) * v + c;
                 diagonal_[v + r] = eps(o + b) + eps(o + c) - eps(i);
                 for (int a = 0; a < v; ++a)
-                    coupling_(r, a) = (1 - minus) * g(o + a, o + b, c, i) + minus * g(o + a, o + c, b, i);
+                    coupling_(r, a) = ea_metric(g(o + a, o + b, c, i), g(o + a, o + c, b, i));
                 for (int j = 0; j < o; ++j)
-                    occupied_(j, v + r) = -(1 - minus) * t(j, i, b, c) - minus * t(j, i, c, b);
+                    occupied_(j, v + r) = -ea_metric(t(j, i, b, c), t(j, i, c, b));
             }
         }
     }
