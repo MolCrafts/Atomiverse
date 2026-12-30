@@ -1,4 +1,11 @@
 /// @brief Isotropic pressure integration with optional weak temperature coupling.
+// atv_perf run --case md.nph-cpu --variant bath --size 36 --steps 100 --threads 1 --warmup 1 --repeats 1
+// 46,656 atoms, density 0.8, shifted LJ 2.5, skin 0.3, dt 0.002, P 0.002, tau_P 0.5, pchain 3.
+// LAMMPS 22 Jul 2025 Update 4, fix nph iso, origin fixed, thermo 1, optional temp/berendsen 0.8 0.8 0.04.
+// AMD EPYC 9655, one thread each, best seconds after 100 warm-up steps in five alternating trials.
+//                            atv_perf   Python MD.run   LAMMPS
+// --variant bath             0.489512   0.502079        1.82100
+// --variant plain            0.530563   0.550836        1.94570
 #include "../components/host.h"
 #include "atomiverse/cpu/dynamics/berendsen.h"
 #include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
