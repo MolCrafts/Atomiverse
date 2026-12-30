@@ -20,7 +20,9 @@ TEST(Dftb2Filling, FillSharesChemicalPotentialAcrossUnequalWeights)
     Dftb2Filling fill({.mesh = {3, 1, 1}}, 2, 1.);
     fill.set_spectrum(0, std::array{-gap, 0.});
     fill.set_spectrum(1, std::array{gap, gap});
-    EXPECT_NEAR(fill.fill(1).value(), 0., 1e-12);
+    const auto mu = fill.fill(1);
+    ASSERT_TRUE(mu.has_value());
+    EXPECT_NEAR(*mu, 0., 1e-12);
     const std::array expected{1.5, 1., .5, .5};
     for (std::size_t i = 0; i < expected.size(); ++i)
         EXPECT_NEAR(fill.occupations()[i], expected[i], 1e-12);
