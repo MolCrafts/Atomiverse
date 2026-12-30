@@ -901,7 +901,7 @@ sim.run(frame, 0)
 print(frame["atoms"]["fx"][0], spring.last_energy)
 ```
 
-Supply a finite positive `K` in run energy per squared length. Choose
+For a constant spring, supply a finite positive `K` in run energy per squared length. Choose
 `xyz` (default), `xy`, `xz`, `yz`, `x`, `y` or `z`. Omit `type_id` to tether
 all atoms. The first run captures the selected atoms and their unwrapped
 positions, including initial `ix`, `iy` and `iz` images. A crossing adds the
@@ -913,9 +913,50 @@ when the plan includes a neighbor list.
 
 Use the same Frame to continue, even after editing positions. A new Frame
 starts new springs. Use one spring instance per driver. The energy is
-included in `frame.meta["energy"]` without a spring virial. This example
-covers constant stiffness and single-rank Verlet runs. Restart files,
-variable stiffness, minimization and rRESPA are outside this interface.
+included in `frame.meta["energy"]` without a spring virial.
+
+### Ramp the spring stiffness
+
+Use `ramp=(K_stop, first, last)` to change the stiffness linearly from
+`K` to `K_stop` between absolute Verlet steps `0 <= first < last`.
+Both endpoints must be finite and nonnegative, in run energy per squared
+length. Before and after that interval the nearest endpoint holds.
+Read `spring.ramp` to inspect the configured tuple. A constant spring
+returns `None`. This example releases an atom over four steps in two calls.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(8.0)
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([2.0]))
+    atoms.insert("v" + axis, np.array([1.0 if axis == "x" else 0.0]))
+atoms.insert("mass", np.ones(1))
+atoms.insert("type_id", np.ones(1, dtype=np.uint64))
+frame["atoms"] = atoms
+
+sim = atv.md.MD(units="lj")
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.125))
+spring = atv.md.FixSpringSelf(4.0, direction="xz", type_id=1, ramp=(0.0, 0, 4))
+assert spring.ramp == (0.0, 0, 4)
+sim.set_evaluator(spring)
+sim.run(frame, 2)
+assert spring.last_energy > 0  # K = 2
+sim.run(frame, 2)
+assert spring.last_energy == 0  # K = 0
+```
+
+A zero-step run refreshes forces at the current step. After each drift,
+the spring uses the new step for both force and energy. Changing the
+stiffness does work on the system, so total mechanical energy can change.
+Use single-rank Verlet and a full Frame. Restart files, per-atom schedules,
+minimization and rRESPA are outside this interface. See the
+[roadmap](../roadmap/molecular-dynamics.md#4-nonequilibrium) for backend support.
 
 ## Replace individual force components
 
