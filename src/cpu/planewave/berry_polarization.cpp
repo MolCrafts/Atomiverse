@@ -15,7 +15,6 @@
 #include "atomiverse/cpu/planewave/internal/ground_state.h"
 #include "atomiverse/cpu/planewave/internal/occupied_overlap.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
-#include "atomiverse/cpu/planewave/internal/veff_builder.h"
 
 #include <algorithm>
 #include <cmath>
@@ -47,7 +46,8 @@ double string_phase_for_channel(const internal::PWKMesh& mesh, internal::PWWorks
     const auto& spheres = mesh.gv_k;
     const auto largest = std::ranges::max_element(spheres, {}, &internal::GVectorList::count);
     const auto capacity = static_cast<std::size_t>(n_occ) * largest->count();
-    std::vector<Coefficient> first, previous;
+    std::vector<Coefficient> first;
+    std::vector<Coefficient> previous;
     first.reserve(capacity);
     if (k_string > 2)
         previous.reserve(capacity);
@@ -55,7 +55,7 @@ double string_phase_for_channel(const internal::PWKMesh& mesh, internal::PWWorks
     // Keep just one determinant per link until the gap has been checked
     // throughout the channel. A later gap failure takes precedence over a
     // vanishing overlap, even on a different string.
-    std::vector<std::complex<double>> dets(spheres.size());
+    std::vector<std::complex<double>> dets(n_occ == 0 ? 0 : spheres.size());
     internal::DavidsonSolver davidson(n_occ + 1, residual, 50);
     davidson.prepare(ws, &mesh);
     const auto saved_point = ws.point();
@@ -96,11 +96,15 @@ double string_phase_for_channel(const internal::PWKMesh& mesh, internal::PWWorks
             dets[ik - 1] = cpu::electronic::determinant(
                 internal::occupied_overlap(spheres[ik - 1], bra, spheres[ik], current, n_occ, {}));
             if (j + 1 < k_string)
+            {
                 previous.assign(current.begin(), current.end());
+            }
             else
+            {
                 // u(k0 + b_dir) uses the first block at G + b_dir.
                 dets[ik] = cpu::electronic::determinant(
                     internal::occupied_overlap(spheres[ik], current, spheres[start], first, n_occ, closure));
+            }
         }
     }
     ws.bind(saved_point);
@@ -212,25 +216,11 @@ BerryPolarizationResult BerryPolarization::compute(const PW& method, const cpu::
             kvec.emplace_back(static_cast<AccReal>(f[0]), static_cast<AccReal>(f[1]), static_cast<AccReal>(f[2]));
         const auto mesh = internal::make_pw_k_mesh(ions, frame.box, method.ecut_ry(), kvec);
 
-        // Transform the frozen potential on the smallest supported grid
-        // resolving the density modes and every intra-sphere G - G'.
-        internal::PWWorkspace compact;
-        auto& bands = internal::prepare_band_workspace(ws, compact, mesh.gv_k);
-        internal::VeffBuilder veff;
-        if (compact.fft)
-            veff.prepare(bands);
         double phase_sum = 0.0;
         for (std::size_t s = 0; s < ground.v_eff_r.size(); ++s)
         {
-            if (compact.fft)
-            {
-                if (!closed_shell)
-                    ws.V_xc_G = ws.V_xc_spin_G[s];
-                veff.step(ws, &bands);
-            }
-            else
-                bands.V_eff_r = ground.v_eff_r[s];
-            phase_sum += string_phase_for_channel(mesh, bands, dir, k_string_, n_occ[s], residual, edges);
+            ws.V_eff_r = ground.v_eff_r[s];
+            phase_sum += string_phase_for_channel(mesh, ws, dir, k_string_, n_occ[s], residual, edges);
         }
         if (closed_shell)
             phase_sum *= 2;

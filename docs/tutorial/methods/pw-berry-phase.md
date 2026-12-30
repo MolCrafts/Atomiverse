@@ -108,11 +108,6 @@ string length. Two-point strings need only the first copy. The mesh and
 one determinant per link still scale with the number of points. Phase
 reduction follows the gap check for the whole channel.
 
-The frozen potential can use a smaller orbital FFT grid because the
-Hamiltonian samples \(V_{\rm eff}(G-G')\). The grid retains all density
-modes and all differences between modes of each individual sphere.
-The SCF grid and convergence criteria stay unchanged.
-
 **Collinear electronic polarization.** Per direction \(i\) and spin
 \(\sigma\in\{\uparrow,\downarrow\}\), the string-averaged Berry phase is
 
