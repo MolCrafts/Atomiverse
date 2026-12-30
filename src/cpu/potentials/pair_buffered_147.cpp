@@ -285,8 +285,6 @@ void PairBuffered147::compute(const LaunchContext& ctx)
                 const double dy = pos.y() - (y[image] + partner.offset.y());
                 const double dz = pos.z() - (z[image] + partner.offset.z());
                 const double r2 = dx * dx + dy * dy + dz * dz;
-                if (r2 >= rc2)
-                    continue;
                 const auto& entry = row[partner.type];
                 const double numerator = entry.numerator * (marks_[j].center == i ? marks_[j].scale : 1.);
                 if (numerator == 0)
@@ -300,7 +298,9 @@ void PairBuffered147::compute(const LaunchContext& ctx)
                 c.owner[count] = j;
                 c.delta[count] = entry.delta;
                 c.gamma[count] = entry.gamma;
-                c.numerator[count++] = numerator;
+                c.numerator[count] = numerator;
+                // Compact in list order. The next candidate overwrites a rejected slot.
+                count += r2 < rc2;
             }
             c.evaluate(count, onset_, 1. / (cutoff_ - onset_));
             for (int k = 0; k < count; ++k)
