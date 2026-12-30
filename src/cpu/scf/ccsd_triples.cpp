@@ -41,6 +41,11 @@ double CcsdSpatialCycle::triples() const
         }
     }
     constexpr int perm[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
+    // For a repeated virtual, group permutations with identical (x,y,u).
+    // Each pair shares both contractions but contributes twice, with
+    // different occupied strides. The all-equal case is excluded below.
+    constexpr int equal_ab[] = {0, 2, 1, 3, 4, 5};
+    constexpr int equal_bc[] = {0, 1, 2, 4, 3, 5};
     // Three strides per permutation replace six lookups per occupied
     // triple. For zero singles (in particular MP4) both projected
     // moments are identical, so accumulate just W with contiguous stores.
@@ -64,18 +69,22 @@ double CcsdSpatialCycle::triples() const
                 if (a == c)
                     continue; // Pauli exclusion
                 const int abc[] = {a, b, c};
+                const int* order = a == b ? equal_ab : (b == c ? equal_bc : nullptr);
                 std::ranges::fill(w, 0.);
                 std::ranges::fill(z, 0.);
                 for (int p = 0; p < 6; ++p)
                 {
-                    const int x = abc[perm[p][0]];
-                    const int y = abc[perm[p][1]];
-                    const int u = abc[perm[p][2]];
-                    gemm('N', 'N', oo, no, nv, 1., &doubles[u * Nv * oo], oo, &ovvv[(x * Nv + y) * No * Nv], nv, 0.,
-                         tmp.data(), oo);
-                    gemm('T', 'N', no, oo, no, -1., &doubles[(y * Nv + u) * oo], no, &ovoo[x * cube], no, 1.,
-                         tmp.data(), no);
-                    const auto& q = perm[p];
+                    const auto& q = perm[order ? order[p] : p];
+                    const int x = abc[q[0]];
+                    const int y = abc[q[1]];
+                    const int u = abc[q[2]];
+                    if (!order || p % 2 == 0)
+                    {
+                        gemm('N', 'N', oo, no, nv, 1., &doubles[u * Nv * oo], oo, &ovvv[(x * Nv + y) * No * Nv], nv, 0.,
+                             tmp.data(), oo);
+                        gemm('T', 'N', no, oo, no, -1., &doubles[(y * Nv + u) * oo], no, &ovoo[x * cube], no, 1.,
+                             tmp.data(), no);
+                    }
                     if (!singles)
                     {
                         // tmp(i_q0,i_q1,i_q2) contributes to W(i,j,k).
