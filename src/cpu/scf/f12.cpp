@@ -112,8 +112,9 @@ struct Operators
         std::sort(pairs.begin(), split,
                   [](const auto& a, const auto& b) { return a.indices.size() < b.indices.size(); });
 #pragma omp parallel
-        // NOLINTNEXTLINE(openmp-exception-escape): only per-thread quartet buffers allocate
+        // NOLINTNEXTLINE(openmp-exception-escape): only per-thread quartet scratch allocates
         {
+            internal::F12SeedCache cache;
             std::vector<internal::F12Value> buffer;
             std::vector<internal::F12Value> kinetic;
             std::vector<double> eri;
@@ -126,13 +127,13 @@ struct Operators
                     const auto& ket = pairs[j];
                     if (bra.expansion.schwarz() * ket.expansion.schwarz() < threshold)
                         continue;
-                    bra.expansion.block(ket.expansion, zeta, buffer);
+                    bra.expansion.block(ket.expansion, zeta, cache, buffer);
                     if (mp != np)
                     {
                         eri.assign(buffer.size(), 0.);
                         native::eri_block(bra.a, bra.b, ket.a, ket.b, eri.data());
                         if (i < count)
-                            bra.expansion.block(ket.expansion, 2. * zeta, kinetic);
+                            bra.expansion.block(ket.expansion, 2. * zeta, cache, kinetic);
                     }
                     store(bra, ket, buffer, eri, kinetic);
                 }

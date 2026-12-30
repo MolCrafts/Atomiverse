@@ -16,7 +16,9 @@
 #include <xtensor-blas/xlinalg.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <xsimd/xsimd.hpp>
@@ -1448,8 +1450,28 @@ F12Pair::F12Pair(const native::ShellBlock& a, const native::ShellBlock& b)
     }
 }
 
+// Shared exponents and equal product-center distances repeat the same radial
+// problem even for different Cartesian components. Direct mapping bounds the
+// workspace independently of basis size. A collision only replaces an entry.
+// Keep order in the key because it selects the stable evaluation regime.
+const F12Seeds& F12SeedCache::get(int order, double rho, double t, double zeta)
+{
+    const auto key = std::bit_cast<std::uint64_t>(rho) ^ std::rotl(std::bit_cast<std::uint64_t>(t), 21) ^
+                     std::rotl(std::bit_cast<std::uint64_t>(zeta), 42) ^ static_cast<std::uint64_t>(order);
+    auto& entry = entries_[(key * 0x9e3779b97f4a7c15ULL) >> (64 - index_bits)];
+    if (entry.order != order || entry.rho != rho || entry.t != t || entry.zeta != zeta)
+    {
+        f12_seeds(order, rho, t, zeta, entry.seeds);
+        entry.order = order;
+        entry.rho = rho;
+        entry.t = t;
+        entry.zeta = zeta;
+    }
+    return entry.seeds;
+}
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): fused two-operator McMurchie-Davidson contraction
-void F12Pair::block(const F12Pair& ket, double zeta, std::vector<F12Value>& out) const
+void F12Pair::block(const F12Pair& ket, double zeta, F12SeedCache& cache, std::vector<F12Value>& out) const
 {
     out.assign(static_cast<std::size_t>(size_) * ket.size_, {});
     const int order = order_ + ket.order_;
@@ -1463,12 +1485,11 @@ void F12Pair::block(const F12Pair& ket, double zeta, std::vector<F12Value>& out)
             const double sum = p.exponent + q.exponent;
             const double rho = p.exponent * q.exponent / sum;
             const double delta[] = {p.center[0] - q.center[0], p.center[1] - q.center[1], p.center[2] - q.center[2]};
-            f12_seeds(order, rho, rho * native::dist2(p.center.data(), q.center.data()), zeta, seeds);
+            const auto& radial = cache.get(order, rho, rho * native::dist2(p.center.data(), q.center.data()), zeta);
             double factor = 2. * units::pi * units::pi * std::sqrt(units::pi / sum);
             for (int m = 0; m <= order; ++m)
             {
-                seeds[m].slater *= factor;
-                seeds[m].yukawa *= factor;
+                seeds[m] = {radial[m].slater * factor, radial[m].yukawa * factor};
                 factor *= -2. * rho;
             }
             // Descending degree preserves both lower derivatives of level m+1.

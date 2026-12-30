@@ -106,6 +106,7 @@ TEST(NativeIntegrals, F12BlockMatchesSphericalShellElements)
         const auto& s = blocks[shell];
         return xt::view(pack.c2s, xt::range(s.ao_start, s.ao_start + s.n_cart), xt::range(start, start + 2 * s.l + 1));
     };
+    internal::F12SeedCache cache;
     atv_test::Reference pins("f12_shells");
     constexpr int quartets[][4] = {{1, 1, 1, 1}, {1, 4, 5, 8}, {6, 3, 5, 11}, {3, 8, 9, 5}};
     for (const auto& [zeta, slater] : {std::pair{0.5, false}, {0.5, true}, {1., false}, {1., true}, {2., true}})
@@ -115,7 +116,7 @@ TEST(NativeIntegrals, F12BlockMatchesSphericalShellElements)
             const internal::F12Pair bra(blocks[a], blocks[b]);
             const internal::F12Pair ket(blocks[c], blocks[d]);
             std::vector<internal::F12Value> buffer;
-            bra.block(ket, zeta, buffer);
+            bra.block(ket, zeta, cache, buffer);
             xt::xtensor<double, 4> cart =
                 xt::empty<double>({blocks[a].n_cart, blocks[b].n_cart, blocks[c].n_cart, blocks[d].n_cart});
             ASSERT_EQ(buffer.size(), cart.size());
@@ -145,8 +146,9 @@ TEST(NativeIntegrals, F12BlockResolvesDistantTightDensities)
     const native::ShellBlock a{1, &alpha, &norm, {0, 0, 0}, 0, 1, 0};
     const native::ShellBlock b{1, &alpha, &norm, {distance, 0, 0}, 0, 1, 1};
     using ATV::cpu::scf::internal::F12Pair;
+    ATV::cpu::scf::internal::F12SeedCache cache;
     std::vector<ATV::cpu::scf::internal::F12Value> block;
-    F12Pair(a, a).block(F12Pair(b, b), 1., block);
+    F12Pair(a, a).block(F12Pair(b, b), 1., cache, block);
     const double y = std::exp(0.25 / alpha - distance) / distance;
     EXPECT_NEAR(block[0].yukawa, y, 1e-15);
     EXPECT_NEAR(block[0].slater, y * (distance - 0.5 / alpha), 1e-15);
@@ -155,6 +157,7 @@ TEST(NativeIntegrals, F12BlockResolvesDistantTightDensities)
 TEST(NativeIntegrals, F12BlockPermutesBraAndKet)
 {
     using ATV::cpu::scf::internal::F12Pair;
+    ATV::cpu::scf::internal::F12SeedCache cache;
     H2Setup h;
     const auto& a = h.blocks[0];
     auto p = h.blocks[1];
@@ -165,8 +168,8 @@ TEST(NativeIntegrals, F12BlockPermutesBraAndKet)
     const F12Pair aa(a, a);
     std::vector<ATV::cpu::scf::internal::F12Value> direct;
     std::vector<ATV::cpu::scf::internal::F12Value> permuted;
-    ap.block(aa, 1., direct);
-    aa.block(pa, 1., permuted);
+    ap.block(aa, 1., cache, direct);
+    aa.block(pa, 1., cache, permuted);
     for (int i = 0; i < 3; ++i)
     {
         EXPECT_NEAR(direct[i].slater, permuted[i].slater, 1e-13);
