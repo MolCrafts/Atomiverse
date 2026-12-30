@@ -221,28 +221,33 @@ IpAdc2x::Vector IpAdc2x::roots(int count) const
     // Also refine neighbouring Ritz pairs so a cluster straddling the
     // requested boundary can change order before we accept its prefix.
     const int tracked = satellites ? 2 * count : count;
-    // Budget eight directions per tracked pair, including the extra
+    // Budget sixteen directions per tracked pair, including the extra
     // satellites. Otherwise a restart can follow just a few block steps.
     const int capacity =
-        static_cast<int>(std::min<long long>(d, std::max<long long>({8LL * tracked, limit, basis.size()})));
+        static_cast<int>(std::min<long long>(d, std::max<long long>({16LL * tracked, limit, basis.size()})));
     linalg::RealMatrix store = xt::zeros<double>({capacity, capacity});
     for (int step = 0; step < 150; ++step)
     {
         const auto [values, vectors] = xt::linalg::eigh(basis.project(store));
         std::vector<Vector> corrections;
+        bool done = true;
         for (int k = 0; k < tracked; ++k)
         {
             auto [x, residual] = basis.combine(xt::view(vectors, xt::all(), k));
             subtract_scaled(residual, values(k), x);
             // ||S^-1|| = 1, ||S|| = sqrt(3). This bounds the normalized
             // right residual in the original coordinates by 1e-9 Ha.
-            if (!(3 * decltype(basis)::dot(residual, residual) <= 1e-18))
+            const double square = decltype(basis)::dot(residual, residual);
+            if (!(3 * square <= 1e-18))
             {
+                // An eigenvalue lies within the residual norm of its Ritz value. A neighbour that
+                // cannot come before the last requested root needs no further digits.
+                done = done && k >= count && values(k) - std::sqrt(square) >= values(count - 1) - 1e-9;
                 precondition(residual, values(k), diagonal_);
                 corrections.push_back(std::move(residual));
             }
         }
-        if (corrections.empty())
+        if (done)
             return {values.data(), values.data() + count};
         if (basis.size() + static_cast<int>(corrections.size()) > capacity)
         {

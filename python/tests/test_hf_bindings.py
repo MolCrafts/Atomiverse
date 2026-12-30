@@ -202,8 +202,9 @@ def test_ghf_cfmm_mixed_spin_energy_and_spatial_coulomb():
     method.set_threads(1)
     method.set_coulomb("cfmm")
     method.set_max_memory_mb(0.0)
-    method.set_diis(8, start=0)
-    method.set_damping(0.0)
+    # Several stationary points lie within 0.01 Ha. Early extrapolation lets rounding choose one.
+    method.set_diis(8, start=30)
+    method.set_damping(0.5)
     method.set_convergence(1e-11, residual=1e-10)
     method.calc_energy(frame)
     assert method.converged() and method.residual_tol == 1e-10
