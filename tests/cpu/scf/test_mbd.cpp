@@ -137,6 +137,16 @@ TEST(MBD, CalcEnergyRejectsEmptyOrGhostAtoms)
     EXPECT_THROW(model.calc_energy(frame), std::invalid_argument);
 }
 
+TEST(MBD, CalcForcesRequiresNeutralRHF)
+{
+    Frame frame(1);
+    frame.span(kAtom_atomic_number)[0] = 1;
+    cpu::scf::RHF charged(cpu::scf::BasisSet::STO3G, -1);
+    EXPECT_THROW(MBD{}.calc_forces(frame), std::invalid_argument);
+    EXPECT_THROW(MBD{charged}.calc_forces(frame), std::invalid_argument);
+    EXPECT_FALSE(charged.has_result());
+}
+
 TEST(MBD, CalcForcesRelaxesTheHirshfeldDensity)
 {
     constexpr double force_unit = units::kHartreeInEv * units::kAngstromInBohr;

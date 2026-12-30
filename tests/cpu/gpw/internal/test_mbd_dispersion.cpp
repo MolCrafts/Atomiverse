@@ -143,3 +143,16 @@ TEST(MbdDispersion, MbdRsscsEnergyDifferentiatesScreeningAndVolumeScaling)
         }
     }
 }
+
+TEST(MbdDispersion, MbdRsscsEnergyRejectsUnstableModesBeforeDifferentiation)
+{
+    // libMBD 0.16.0 rsscs, beta=.05, a=6, 15 nodes. Half-scale OHH
+    // from the first molecular TS dimer in Bohr has three negative modes.
+    ATV::cpu::gpw::internal::MbdDerivatives partials;
+    EXPECT_THROW(mbd_rsscs_energy({8, 1, 1}, {{0, 0, 0}, {.86, .14, .215}, {-.34, .83, -.23}}, nullptr, false, .05, 6,
+                                  {.28265308500306546, .38946966823297374, .3441629368290025}, nullptr, nullptr,
+                                  &partials),
+                 std::runtime_error);
+    EXPECT_TRUE(partials.gradient.empty());
+    EXPECT_TRUE(partials.adjoint.empty());
+}

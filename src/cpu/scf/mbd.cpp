@@ -70,7 +70,7 @@ double MBD::calc_energy(const Frame& frame)
             throw std::invalid_argument("MBD requires one atoms.hirshfeld_ratio per atom");
         volumes.assign(ratio.data(), ratio.data() + n);
     }
-    return dispersion(frame, volumes, nullptr);
+    return dispersion(frame, volumes, screened_alpha_, nullptr);
 }
 
 GradientResult MBD::calc_forces(Frame& frame)
@@ -79,31 +79,40 @@ GradientResult MBD::calc_forces(Frame& frame)
     if (!reference_ || reference_->charge() != 0)
         throw std::invalid_argument("MBD forces require a neutral RHF reference");
     validate_frame(frame);
+    std::vector<double> screened;
+    Correction correction;
     const auto compute = [&](Frame& work) {
         GradientResult result;
         const auto pack = TkatchenkoScheffler::solve_rhf(*reference_, work, &result);
         const auto& det = reference_->determinant();
         const auto density = det.density_total();
         const internal::TsGrid grid(pack, density);
-        Correction correction;
-        const double energy = dispersion(work, grid.volumes(), &correction);
+        const double energy = dispersion(work, grid.volumes(), screened, &correction);
         RealMatrix gradient = -correction.fixed_forces;
         grid.add_rhf_response(det, correction.adjoint, gradient);
         correction.total = GradientResult{FromHartreeBohr{}, gradient, energy};
         internal::apply_ts_correction(work, result, correction.total);
-        correction_ = std::move(correction);
         return result;
     };
     // Avoid publishing the bare RHF forces if screening or response fails.
+    GradientResult result;
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic", compute);
-    Frame work(frame);
-    auto result = compute(work);
-    units::publish_electronic_results(work, frame);
+    {
+        result = units::evaluate_in(frame, "electronic", compute);
+    }
+    else
+    {
+        Frame work(frame);
+        result = compute(work);
+        units::publish_electronic_results(work, frame);
+    }
+    screened_alpha_ = std::move(screened);
+    correction_ = std::move(correction);
     return result;
 }
 
-double MBD::dispersion(const Frame& frame, const std::vector<double>& volumes, Correction* correction)
+double MBD::dispersion(const Frame& frame, const std::vector<double>& volumes, std::vector<double>& screened,
+                       Correction* correction) const
 {
     const int n = frame.nlocal();
     const auto numbers = frame.span(kAtom_atomic_number);
@@ -115,9 +124,9 @@ double MBD::dispersion(const Frame& frame, const std::vector<double>& volumes, C
     for (int i = 0; i < n; ++i)
         positions[i] = {scale * x[i], scale * y[i], scale * z[i]};
     gpw::internal::MbdDerivatives derivatives;
-    const double energy = gpw::internal::mbd_rsscs_energy({numbers.data(), numbers.data() + n}, positions, nullptr,
-                                                          false, beta_, damping_, volumes, nullptr, &screened_alpha_,
-                                                          correction ? &derivatives : nullptr);
+    const double energy =
+        gpw::internal::mbd_rsscs_energy({numbers.data(), numbers.data() + n}, positions, nullptr, false, beta_,
+                                        damping_, volumes, nullptr, &screened, correction ? &derivatives : nullptr);
     if (correction)
     {
         correction->adjoint = std::move(derivatives.adjoint);

@@ -1269,6 +1269,11 @@ def _mbd(frame):
     return atv.scf.MBD().calc_energy(frame) * HARTREE
 
 
+def _mbd_forces(frame, _want):
+    frame.box = None
+    atv.scf.MBD(rhf_sto3g()).calc_forces(frame)
+
+
 def _mol_ts(frame, _want):
     # Even the displaced energy reads use the joint energy and force solve.
     frame.box = None
@@ -3158,6 +3163,7 @@ METHODS = [
     Method("d3bj", lambda: replace(water().doubled([2.8, 0.0, 0.5]), units="metal"), classical(None, lambda: atv.scf.D3BJ()), _ISOLATED, (_HF,)),
     Method("d4", water_pair, _d4, _ISOLATED, (_HF,)),
     Method("mbd", lambda: replace(water(), columns={"hirshfeld_ratio": np.array([0.28, 0.39, 0.34])}), energy_only(_mbd), frozenset({SYMMETRY, SIZE}), (_HF,)),
+    Method("mbd-forces", water, _mbd_forces, frozenset({FORCE}), (_HF,)),
     Method("hf3c-gcp", water_pair, classical(32.0, lambda: atv.scf.GCP(atv.scf.GCP.Method.HF3c)), _ISOLATED, (_HF,)),
     Method("pbeh3c-gcp", water_pair, classical(32.0, lambda: atv.scf.GCP(atv.scf.GCP.Method.PBEh3c)), _ISOLATED, (_HF,)),
     Method("mol-ts", water, _mol_ts, frozenset({FORCE}), (_HF,)),

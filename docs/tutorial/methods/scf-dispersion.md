@@ -503,10 +503,13 @@ fourth power of the AO count. Point charges and periodic boxes are unsupported.
 
 ## Molecular MBD@rsSCS
 
-Use `atv.scf.MBD` for the dispersion energy of an isolated molecule or
-cluster with distinct positions and no box. The result is a correction
-in Hartree. The call leaves the Frame unchanged and reports no forces,
-stress or density response.
+Use `atv.scf.MBD` for an isolated molecule or cluster with distinct
+positions and no box. `calc_energy(frame)` returns the dispersion
+correction in Hartree and leaves the Frame unchanged. For a **neutral
+closed shell** with an RHF reference, `calc_forces(frame)` returns
+the **total RHF + MBD forces** in eV/Å and writes total energy and
+forces to the Frame in its own units. The reference retains its bare
+RHF result. Stress is unavailable.
 
 For H, C and O, `MBD(rhf, beta)` retains a vacuum RHF/STO-3G reference.
 Each call solves RHF on the supplied geometry and integrates the converged
@@ -537,7 +540,19 @@ dispersion = mbd.calc_energy(frame)
 assert rhf.converged()
 print(dispersion, rhf.energy() + dispersion)  # Ha
 print(mbd.screened_alpha)  # Bohr³ in Frame order
+
+forces = mbd.calc_forces(frame)
+print(frame.meta["energy"], forces)  # total eV, eV/Å
+print(mbd.correction_energy, mbd.correction_forces)  # dispersion alone, eV and eV/Å
+print(mbd.fixed_forces, mbd.adjoint)  # Ha/Bohr and Ha
 ```
+
+The force call solves RHF once. It differentiates screening at fixed
+ratios (`fixed_forces`) and adds the response of the Hirshfeld ratios,
+including motion of the grid, its weights and the atomic orbitals.
+`adjoint` holds one energy derivative per dimensionless ratio. The
+read-only force diagnostics return independent copies and require
+a fresh `calc_forces` after an energy-only call.
 
 For fixed volumes, use `atv.scf.MBD(beta=0.83, damping=6.0)` with atomic
 numbers 1 through 102. Supply one positive finite dimensionless ratio
@@ -553,8 +568,8 @@ print(atv.scf.MBD().calc_energy(frame))  # Ha
 
 The separate `ts.calc_volumes(frame)` call writes the bare RHF energy
 in Frame units and leaves `ts.correction` unchanged. TS damping parameters
-do not enter the integral. Both routes avoid the moving-grid derivatives
-and coupled RHF response needed for forces.
+do not enter the integral. A model constructed without RHF accepts only
+energy calls. A frozen volume column cannot supply the density response.
 
 The default damping follows the PBE convention even for ratios obtained
 from RHF. The read-only `screened_alpha` property returns a copy from the
@@ -588,3 +603,13 @@ f(I-3\hat r\hat r^T)/r^3$. Its eigenvalues give
 $E_{\rm disp}=\frac12\sum_p\sqrt{\lambda_p}-\frac32\sum_i\bar\omega_i$.
 A failed solve, nonpositive or nonfinite screened polarizability, or unstable
 mode raises an error.
+
+For the [analytic derivative](https://doi.org/10.1039/C5SC03234B),
+diagonalize the coupled matrix as $U\Lambda U^T$. Its energy derivative
+is $U\Lambda^{-1/2}U^T/4$. Include the derivative of the uncoupled
+frequencies as well. For each frequency the three columns of $Y$ solve
+$A^T Y=\partial E_{\rm disp}/\partial X$ using the factors from screening.
+The contraction $-\mathrm{Tr}(Y^T dA\,X)$ gives the screening contribution
+for every displacement and volume change. With $L_i=\partial E_{\rm disp}/\partial v_i$,
+the relaxed correction is $F_{\rm fixed}-(dv/dR)^T L$. A coupled
+RHF solve includes orbital relaxation and overlap derivatives.

@@ -59,7 +59,8 @@ class MBD
     [[nodiscard]] const std::vector<double>& screened_alpha() const { return screened_alpha_; }
 
   private:
-    double dispersion(const Frame& frame, const std::vector<double>& volumes, Correction* correction);
+    double dispersion(const Frame& frame, const std::vector<double>& volumes, std::vector<double>& screened,
+                      Correction* correction) const;
     std::optional<Correction> correction_;
     RHF* reference_ = nullptr;
     double beta_;
