@@ -434,6 +434,34 @@ TEST(Kpoints, IntegratePotentialKMatchesDenseAlgebraAtOneAndEightThreads)
     }
 }
 
+TEST(Kpoints, CollocateDensityKCouplesDisjointRealAndImaginarySupport)
+{
+    KpointBasisGrid grid;
+    grid.nb = 2;
+    grid.npts = 1;
+    grid.chi = {{Cplx(1), Cplx(0, 2)}};
+    const CplxMatrix P = {{Cplx(3), Cplx(0, 1)}, {Cplx(0, -1), Cplx(2)}};
+    std::vector<double> rho(1);
+    collocate_density_k(grid, 0, P, 1.0, rho);
+    // (1, 2i) P (1, -2i)^T = 3 + 8 + 2 + 2.
+    EXPECT_DOUBLE_EQ(rho[0], 15.0);
+}
+
+TEST(Kpoints, IntegratePotentialKCouplesDisjointRealAndImaginarySupport)
+{
+    KpointBasisGrid grid;
+    grid.nb = 2;
+    grid.npts = 1;
+    grid.weight = 0.5;
+    grid.chi = {{Cplx(1), Cplx(0, 2)}};
+    const auto V = integrate_potential_k(grid, 0, {-2.0});
+    // Minus the outer product (1, -2i)^T (1, 2i).
+    EXPECT_EQ(V(0, 0), Cplx(-1));
+    EXPECT_EQ(V(0, 1), Cplx(0, -2));
+    EXPECT_EQ(V(1, 0), Cplx(0, 2));
+    EXPECT_EQ(V(1, 1), Cplx(-4));
+}
+
 TEST(Kpoints, CollocateDensityKKeepsTinySupportAndSkipsZeroWeight)
 {
     const KpointBasisGrid grid = tiny_support_grid();

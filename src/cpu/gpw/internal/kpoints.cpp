@@ -870,11 +870,19 @@ WindowPhases window_phases(const GaussianWindow& window, const UniformGrid& grid
         {
             const long first = image_index(window.lo[d], grid.n[d]);
             const long last = image_index(window.lo[d] + window.width[d] - 1, grid.n[d]);
+            const double fraction = std::remainder(kpts[k].frac[d], 1.0);
             for (long t = first; t <= last; ++t)
             {
+                // Preserve exact real phases at half-integral translations.
+                // sin(pi*t) roundoff would create spurious imaginary support.
+                if (std::abs(fraction) == 0.5)
+                {
+                    phases[k][d].emplace_back(t % 2 == 0 ? 1.0 : -1.0);
+                    continue;
+                }
                 // The function in image t of the window is the one of the
                 // atom moved by -t.
-                const double arg = -kTwoPi * kpts[k].frac[d] * static_cast<double>(t);
+                const double arg = -kTwoPi * fraction * static_cast<double>(t);
                 phases[k][d].emplace_back(std::cos(arg), std::sin(arg));
             }
         }
@@ -981,31 +989,35 @@ KpointBasisGrid build_kpoint_basis_grid(const UniformGrid& grid, const std::vect
 
 namespace
 {
-// A panel of neighbouring grid points as columns of X. Only orbitals that
-// vanish exactly throughout the panel are absent. Both contractions cost
-// O(points * active²) and use the same column-major view of the Bloch sums.
+// Pack the columns X = [Re chi; Im chi] on their separate exact supports.
+// If a panel sees only home-cell values for an orbital, for example, it
+// needs no imaginary row even at general k. Both contractions now cost
+// O(points * (n_real + n_imag)^2) real operations without a phase cutoff.
 struct BlochPanel
 {
     static constexpr int width = 64;
     std::vector<int> active;
     std::vector<unsigned char> present;
-    std::vector<Cplx> x, y, matrix;
+    std::vector<double> x, y, matrix;
+    int nr = 0;
 
     int pack(const Cplx* values, int nb, int count)
     {
-        present.assign(nb, 0);
+        present.assign(2 * nb, 0);
         for (int g = 0; g < count; ++g)
         {
-            const Cplx* row = values + static_cast<std::size_t>(g) * nb;
-            for (int u = 0; u < nb; ++u)
-                present[u] |= static_cast<unsigned char>(row[u] != Cplx{});
+            const auto* row = reinterpret_cast<const double*>(values + static_cast<std::size_t>(g) * nb);
+            for (int i = 0; i < 2 * nb; ++i)
+                present[i] |= static_cast<unsigned char>(row[i] != 0);
         }
         active.clear();
         for (int u = 0; u < nb; ++u)
-        {
-            if (present[u])
+            if (present[2 * u])
                 active.push_back(u);
-        }
+        nr = static_cast<int>(active.size());
+        for (int u = 0; u < nb; ++u)
+            if (present[2 * u + 1])
+                active.push_back(u);
         const auto n = active.size();
         x.resize(n * count);
         y.resize(n * count);
@@ -1013,14 +1025,14 @@ struct BlochPanel
         for (int g = 0; g < count; ++g)
         {
             const Cplx* row = values + static_cast<std::size_t>(g) * nb;
-            for (std::size_t i = 0; i < n; ++i)
-                x[g * n + i] = row[active[i]];
+            for (int i = 0; i < nr; ++i)
+                x[g * n + i] = row[active[i]].real();
+            for (std::size_t i = nr; i < n; ++i)
+                x[g * n + i] = row[active[i]].imag();
         }
         return static_cast<int>(n);
     }
 };
-constexpr double kOne[2] = {1, 0};
-constexpr double kZero[2] = {0, 0};
 } // namespace
 
 void collocate_density_k(const KpointBasisGrid& kbg, int ik, const CplxMatrix& P_k, double wk, std::vector<double>& rho)
@@ -1037,23 +1049,36 @@ void collocate_density_k(const KpointBasisGrid& kbg, int ik, const CplxMatrix& P
             const int n = panel.pack(chi.data() + first * nb, nb, count);
             if (n == 0)
                 continue;
-            // Y = P^T X, so Re diag(X^H Y) = Re diag(X^T P conj(X)).
+            // Re(chi^T P conj(chi)) = X^T [[Re P, Im P], [-Im P, Re P]] X.
+            // BLAS reads the row-major block as its transpose.
             for (int j = 0; j < n; ++j)
             {
                 const Cplx* row = &P_k(panel.active[j], 0);
-                for (int i = 0; i < n; ++i)
-                    panel.matrix[static_cast<std::size_t>(j) * n + i] = row[panel.active[i]];
+                double* dst = panel.matrix.data() + static_cast<std::size_t>(j) * n;
+                if (j < panel.nr)
+                {
+                    for (int i = 0; i < panel.nr; ++i)
+                        dst[i] = row[panel.active[i]].real();
+                    for (int i = panel.nr; i < n; ++i)
+                        dst[i] = row[panel.active[i]].imag();
+                }
+                else
+                {
+                    for (int i = 0; i < panel.nr; ++i)
+                        dst[i] = -row[panel.active[i]].imag();
+                    for (int i = panel.nr; i < n; ++i)
+                        dst[i] = row[panel.active[i]].real();
+                }
             }
-            zgemm_("N", "N", &n, &count, &n, kOne, reinterpret_cast<const double*>(panel.matrix.data()), &n,
-                   reinterpret_cast<const double*>(panel.x.data()), &n, kZero,
-                   reinterpret_cast<double*>(panel.y.data()), &n);
+            linalg::internal::gemm('N', 'N', n, count, n, 1, panel.matrix.data(), n, panel.x.data(), n, 0,
+                                   panel.y.data(), n);
             for (int g = 0; g < count; ++g)
             {
                 double acc = 0;
                 for (int i = 0; i < n; ++i)
                 {
                     const auto p = static_cast<std::size_t>(g) * n + i;
-                    acc += panel.x[p].real() * panel.y[p].real() + panel.x[p].imag() * panel.y[p].imag();
+                    acc += panel.x[p] * panel.y[p];
                 }
                 rho[first + g] += wk * acc;
             }
@@ -1084,8 +1109,9 @@ CplxMatrix integrate_potential_k(const KpointBasisGrid& kbg, int ik, const std::
             const int n = panel.pack(chi.data() + first * nb, nb, count);
             if (n == 0)
                 continue;
-            // Column-major Y X^H with Y = X diag(w V) gives the transpose
-            // of the row-major potential matrix, including its complex phase.
+            // The diagonal blocks of X diag(w V) X^T contribute to Re V.
+            // The off-diagonal blocks enter Im V with opposite signs from
+            // conj(chi_u) chi_v. Scatter each block on its own AO support.
             for (int g = 0; g < count; ++g)
             {
                 const double vg = kbg.weight * V_r[first + g];
@@ -1095,14 +1121,26 @@ CplxMatrix integrate_potential_k(const KpointBasisGrid& kbg, int ik, const std::
                     panel.y[p] = vg * panel.x[p];
                 }
             }
-            zgemm_("N", "C", &n, &n, &count, kOne, reinterpret_cast<const double*>(panel.y.data()), &n,
-                   reinterpret_cast<const double*>(panel.x.data()), &n, kZero,
-                   reinterpret_cast<double*>(panel.matrix.data()), &n);
+            linalg::internal::gemm('N', 'T', n, n, count, 1, panel.y.data(), n, panel.x.data(), n, 0,
+                                   panel.matrix.data(), n);
             for (int j = 0; j < n; ++j)
             {
                 Cplx* row = Vloc + static_cast<std::size_t>(panel.active[j]) * nb;
-                for (int i = 0; i < n; ++i)
-                    row[panel.active[i]] += panel.matrix[static_cast<std::size_t>(j) * n + i];
+                const double* src = panel.matrix.data() + static_cast<std::size_t>(j) * n;
+                if (j < panel.nr)
+                {
+                    for (int i = 0; i < panel.nr; ++i)
+                        row[panel.active[i]] += src[i];
+                    for (int i = panel.nr; i < n; ++i)
+                        row[panel.active[i]] += Cplx(0, src[i]);
+                }
+                else
+                {
+                    for (int i = 0; i < panel.nr; ++i)
+                        row[panel.active[i]] -= Cplx(0, src[i]);
+                    for (int i = panel.nr; i < n; ++i)
+                        row[panel.active[i]] += src[i];
+                }
             }
         }
     }
