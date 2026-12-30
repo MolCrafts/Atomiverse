@@ -101,6 +101,45 @@ class AdiabaticPath(Case):
         return atv.scf.AdiabaticPropagation(self.model, initial).run(frames, times)
 
 
+class HeatFlux(Case):
+    """Power entering a tilted slab and leaving its fixed-temperature end."""
+
+    name = "heat-flux"
+    needs = ("ATV_BUILD_FEM",)
+
+    def powers(self):
+        fem = atv.finite_element
+        frame = molpy.Frame()
+        element = fem.LinearHexahedron()
+        fem.add_brick_mesh(frame, element, (4, 1, 1), (0, 0, 0), (2, 3, 2))
+        nodes = frame["nodes"]
+        xyz = np.column_stack([nodes[d] for d in "xyz"])
+        axial = xyz[:, 0]
+        sink = axial == 0
+        tilted = xyz @ np.array([[2, 2, 1], [-2, 1, 2], [1, -2, 2]]) / 3
+        for d, values in zip("xyz", tilted.T, strict=True):
+            nodes[d] = values.copy()
+        nodes["temperature"] = np.where(sink, 300.0, 0.0)
+        nodes["temperature_load"] = np.zeros(len(axial))
+        nodes["temperature_held"] = sink.astype(np.int32)
+        boundary = molpy.Block()
+        q, k, area = 12.0, 4.0, 6.0
+        boundary["element_row"] = np.array([3], dtype=np.int32)
+        boundary["face"] = np.array([1], dtype=np.int32)
+        boundary["flux"] = np.array([q])
+        frame["heat_flux"] = boundary
+        problem = fem.StaticProblem(tol=1e-10)
+        problem.set_element(element)
+        problem.set_weak_form(fem.Conduction(k))
+        problem.set_linear_solver(fem.BandCholesky())
+        problem.run(frame)
+        temperature = np.asarray(frame["nodes"]["temperature"])
+        # The bilinear normal derivative on the sink integrates to the
+        # mean of its four corner values times the cross section.
+        gradient = (temperature[axial == 0.5].mean() - temperature[sink].mean()) / 0.5
+        return q * area, k * area * gradient
+
+
 class ElasticVibration(Case):
     """Rigid motions of a free elastic mesh."""
 
