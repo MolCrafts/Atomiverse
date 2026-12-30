@@ -122,6 +122,7 @@ TEST_F(ImproperDistanceHarmonic, LaunchResolvesMovedRowsByTag)
     pot.launch({ctx, frame});
     auto tags = frame.span(kAtom_tag);
     std::swap(tags[2], tags[3]);
+    frame.clear_tag_index();
     frame.rebuild_tag_index(0, 4);
     frame.meta.get(kEnergyImproper) = 0;
     pot.launch({ctx, frame});
