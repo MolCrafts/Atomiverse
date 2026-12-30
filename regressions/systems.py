@@ -237,6 +237,13 @@ def branched_chain() -> System:
     return replace(chain(), topology={**chain().topology, "impropers": impropers})
 
 
+def methanoate() -> System:
+    return System(
+        np.array([6, 8, 8, 1]),
+        np.array([[0, 0, 0], [1.22, 0.08, 0.03], [-0.61, 1.12, -0.04], [-0.58, -0.94, 0.08]]),
+    )
+
+
 def phosphine_sulfide() -> System:
     """Distorted H3PS with an off-axis P–S bond."""
     return System(

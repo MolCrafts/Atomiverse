@@ -13,10 +13,13 @@ from catalog import (
     Method,
     PolarSpectrum,
     cases,
+    differenced,
+    energy_only,
     evaluator,
     method,
     silicon_pw,
     spherical_hf,
+    ump2,
 )
 from systems import MASS, System, argon_crystal, chain, silicon_cell, water
 
@@ -35,6 +38,10 @@ def _uhf_svp(system):
 
 def _mp2(system):
     return atv.scf.MP2Hessian(atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12))).run(system.frame())
+
+
+def _ump2(system):
+    return atv.scf.MP2Hessian(ump2()).run(system.frame())
 
 
 def _am1(system):
@@ -170,6 +177,7 @@ ROWS = [
     Curvature("rhf-svp-analytic", water, _rhf_svp, method("rhf-svp"), (), 1e-4),
     Curvature("uhf-svp-analytic", water, _uhf_svp, method("uhf-svp"), (), 1e-4),
     Curvature("mp2-analytic", water, _mp2, method("mp2"), (), 1e-4),
+    Curvature("ump2-hessian", water, _ump2, method("ump2"), (), 1e-4),
     Curvature("am1-displacements", water, _am1, method("am1"), ("ATV_BUILD_VIB",), 1e-3),
     Curvature("rrho-springs", chain, _rrho_springs, method("rrho-springs"), ("ATV_BUILD_VIB",), 1e-8),
     # r = √16.34 stays above 4 Å within √2 h. Each inverse power has its
@@ -216,6 +224,8 @@ def test_rigid_translations_cost_no_energy(row, baseline, check):
 
 def _check_hessian(row, baseline, check):
     system, solve = row.system(), row.forces
+    if isinstance(solve.solve, energy_only):
+        solve = replace(solve, solve=differenced(solve.solve.energy))
     n = len(system.numbers)
     hessian = np.reshape(row.hessian(system), (3 * n, 3 * n))
     check("asymmetry", abs(hessian - hessian.T), row.error, "eV/A^2")

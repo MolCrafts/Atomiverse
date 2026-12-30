@@ -1,7 +1,5 @@
 #include "atomiverse/cpu/potentials/bond_squared_distance.h"
-#include "atomiverse/cpu/device/team.h"
-#include "internal/bond_loop.h"
-#include "internal/resolve_bonds.h"
+#include "internal/radial_bonds.h"
 
 #include <algorithm>
 #include <cmath>
@@ -32,24 +30,11 @@ std::vector<double> BondSquaredDistance::K() const
     return values;
 }
 
-void BondSquaredDistance::build(const BuildContext& ctx)
-{
-    cache_.flat.reserve(std::size_t{3} * ctx.frame.capacity() * ctx.frame.meta.get(kBondPerAtom));
-    if (auto* arena = ctx.runtime.md.chunk_forces)
-        arena->reserve(device::max_team(), ctx.frame.capacity());
-}
+void BondSquaredDistance::build(const BuildContext& ctx) { internal::reserve_bonds(ctx, cache_); }
 
 void BondSquaredDistance::compute(const LaunchContext& ctx)
 {
-    const bool rebuild = cache_.stale(ctx);
-    const auto invalid =
-        rebuild ? internal::resolve_bonds(ctx, cache_, coeffs_.size(), "supply K and r0 for every zero-based bond type")
-                : std::string_view{};
-    // All ranks check together. A failed revision remains stale for retry.
-    cache_.require_complete(ctx, "BondSquaredDistance", invalid);
-    if (rebuild)
-        cache_.mark_built(ctx);
-    internal::bond_loop(ctx, cache_, [&](int type, double rsq) {
+    internal::radial_bonds(ctx, cache_, coeffs_.size(), "BondSquaredDistance", [&](int type, double rsq) {
         const auto& coeff = coeffs_[type];
         const double q = rsq - coeff.r0_squared;
         const double p = coeff.k * q;
