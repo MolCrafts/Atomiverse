@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/frame/box_simd.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -23,9 +24,13 @@ std::string_view resolve_impropers(const LaunchContext& ctx, md::BondedTupleCach
     const auto count = ctx.frame.span(kAtom_num_improper);
     const auto partner = ctx.frame.span(kAtom_improper_atom);
     const auto kind = ctx.frame.span(kAtom_improper_type);
-    const auto slots = ctx.frame.meta.get(kImproperPerAtom);
+    const auto slots = std::min<std::int64_t>({ctx.frame.meta.get(kImproperPerAtom), kind.cols(), partner.cols() / 3});
+
+    // Keep the reserved storage, but a failed rebuild must leave no valid Frame identity.
+    md::BondedTupleCache fresh;
+    fresh.flat.swap(cache.flat);
+    cache = std::move(fresh);
     cache.flat.clear();
-    cache.dropped_at_build = 0;
     for (int j = 0; j < view.n_local(); ++j)
     {
         if (count[j] < 0 || count[j] > slots)

@@ -12,6 +12,8 @@ namespace ATV::cpu
 /// @brief Harmonic penalty on each unsigned elevation, averaged over the three legs.
 /// In (I,J,K,L), I is the centre. Each elevation measures one minimum-image
 /// leg above the plane of the other two. The planar force convention is zero.
+/// Each improper on row J requires one type and three partner tags (I,K,L).
+/// Counts exceeding either row width or the Frame slot limit raise a topology error.
 /// Undefined planes and singular gradients raise a geometry error on every
 /// rank of a domain-decomposed evaluation, including ranks with no impropers.
 class ImproperInversionHarmonic final : public ImproperPotential
