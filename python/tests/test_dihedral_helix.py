@@ -7,7 +7,7 @@ import molpy
 import numpy as np
 import pytest
 
-# LAMMPS 22 Jul 2025 Update 4 (2025.7.22.4.0), units lj, molecular, periodic cube 12,
+# LAMMPS 22 Jul 2025 Update 4 (2025.7.22.4.0), units lj, molecular, periodic cube,
 # pair_style zero 3.5, dihedral_style helix, type t+1 on atoms t+1 through t+4.
 # run 0, thermo_modify norm no. Each row is pe, edihed, volume * compute pressure
 # NULL dihedral (xx yy zz xy xz yz), gather_atoms f by ID, padded to five sites.
@@ -18,17 +18,30 @@ _XYZ = np.array(
 _A = (0.73, -0.28, 0.41)
 _B = (-0.32, 0.57, -0.19)
 _ROWS = [[(1, 0, 0)], [(0, 1, 0)], [(0, 0, 1)], [_A], [(0, 0, 0)], [_A, _B], [_B, _A]]
-_CASES = [((_XYZ[: len(rows) + 3] * [1, 1, sign]) % 12, rows) for sign in (1, -1) for rows in _ROWS]
+_CASES = [((_XYZ[: len(rows) + 3] * [1, 1, sign]) % 12, rows, 12.0) for sign in (1, -1) for rows in _ROWS]
 _CASES += [
-    (np.array([(5.0, 6, 5), (5, 5, 5), (6, 5, 5), (6, 6, 5 + dz)]), [_A]) for dz in (0, 5e-6, -5e-6, 2e-5, -2e-5)
+    (np.array([(5.0, 6, 5), (5, 5, 5), (6, 5, 5), (6, 6, 5 + dz)]), [_A], 12.0) for dz in (0, 5e-6, -5e-6, 2e-5, -2e-5)
+]
+# Near pi in the polymer melt. Keep the full box length for the bond across x.
+_BOX = 38.7798244205739
+_MELT = np.array(
+    [
+        (37.87767094334532, 13.29727779578428, 22.764128411705876),
+        (0.09956098695164145, 13.107650724411084, 23.005260764868634),
+        (1.2297143463630857, 13.11599552043846, 22.89067600883994),
+        (2.45951548661395, 13.104335495067156, 22.80207774925935),
+    ]
+)
+_CASES += [
+    ((_MELT * [1, 1, sign]) % _BOX, [row], _BOX) for sign in (1, -1) for row in (_B, (1, 0, 0), (0, 1, 0), (0, 0, 1))
 ]
 
 
-def _evaluate(driver, xyz, order, md):
+def _evaluate(driver, xyz, order, md, box=12.0):
     n = len(order)
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
-    frame.box = molpy.Box.cube(12.0)
+    frame.box = molpy.Box.cube(box)
     atoms = molpy.Block()
     for axis, key in enumerate("xyz"):
         atoms.insert(key, xyz[order, axis].copy())
@@ -55,14 +68,14 @@ def _evaluate(driver, xyz, order, md):
 @pytest.mark.parametrize("md", [False, True])
 @pytest.mark.parametrize("case", range(len(_CASES)))
 def test_run_matches_helix_pin(case, md):
-    xyz, rows = _CASES[case]
+    xyz, rows, box = _CASES[case]
     driver = (atv.md.MD if md else atv.Evaluate)(device="cpu", units="lj")
     driver.set_evaluator(atv.potentials.dihedral.Helix(*zip(*rows, strict=True)))
     if md:
         driver.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
         driver.set_thermo(1, keywords=["pe", "press"])
     for order in (np.arange(len(xyz)), np.arange(len(xyz))[::-1]):
-        actual = _evaluate(driver, xyz, order, md)
+        actual = _evaluate(driver, xyz, order, md, box)
         expected = _PINS[case, : len(actual)]
         zero = expected == 0
         np.testing.assert_allclose(actual[zero], 0, atol=1e-12)

@@ -579,6 +579,9 @@ E = A(1-\cos\phi) + B(1+\cos 3\phi) + C(1+\cos(\phi+\pi/4)).
 $$
 
 Use minimum-image bonds $b_1=r_2-r_1$, $b_2=r_3-r_2$ and $b_3=r_4-r_3$.
+Helix places atoms 1 and 3 in the nearest images to atom 2, then atom 4
+in the nearest image to atom 3. Keep the full precision of the cell lengths
+and coordinates when comparing nearly planar torsions across a periodic face.
 The angle between $b_1\times b_2$ and $b_2\times b_3$ is negative when
 $(b_1\times b_2)\cdot b_3<0$. Reflection changes the energy by
 $E(\phi)-E(-\phi)=-\sqrt{2}\,C\sin\phi$. Reversing the four indices

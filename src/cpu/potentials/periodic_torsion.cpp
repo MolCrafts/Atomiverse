@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/potentials/periodic_torsion.h"
 #include "atomiverse/core/internal/cvff_force.h"
 #include "atomiverse/core/log.h"
+#include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 
@@ -31,8 +32,9 @@ double helix(const dihedral_geom::Geometry& g, const double* k, double cosine, d
     const double sine = (negative ? -1 : 1) * std::sqrt(1 - square);
     // Near planarity tiny transverse components subtract two large
     // forces. Evaluate the phases directly to avoid cancellation
-    // in 1-c². Only the denominator gets the positive floor.
-    if (std::abs(sine) < 1e-4)
+    // when 1-c² loses more than four decimal digits. Only the
+    // denominator gets the positive floor.
+    if (std::abs(sine) < 1e-2)
     {
         const double phi = (negative ? -1 : 1) * std::acos(cosine);
         const double shifted = phi + std::numbers::pi / 4;
@@ -165,8 +167,31 @@ void PeriodicTorsionSet::compute(const LaunchContext& ctx)
                 const int t = tup[5 * q + 4];
 
                 dihedral_geom::Geometry g;
-                const bool angle = dihedral_geom::fill(x[i1], y[i1], z[i1], x[i2], y[i2], z[i2], x[i3], y[i3], z[i3],
-                                                       x[i4], y[i4], z[i4], min_image, g);
+                bool angle;
+                if constexpr (Helix)
+                {
+                    // Image the sites about the tuple owner before subtracting nearby coordinates.
+                    // Rounding a box-length difference first perturbs the near-planar 1/sin φ torque.
+                    auto image = [&](int i, const Vec3& origin) {
+                        const Vec3 site{x[i], y[i], z[i]};
+                        const Vec3 delta = site - origin;
+                        Vec3 bond = delta;
+                        min_image(bond.x(), bond.y(), bond.z());
+                        return site + (bond - delta);
+                    };
+                    const Vec3 r2{x[i2], y[i2], z[i2]};
+                    const Vec3 r1 = image(i1, r2);
+                    const Vec3 r3 = image(i3, r2);
+                    const Vec3 r4 = image(i4, r3);
+                    angle = dihedral_geom::fill(
+                        r1.x(), r1.y(), r1.z(), r2.x(), r2.y(), r2.z(), r3.x(), r3.y(), r3.z(), r4.x(), r4.y(), r4.z(),
+                        [](double&, double&, double&) {}, g);
+                }
+                else
+                {
+                    angle = dihedral_geom::fill(x[i1], y[i1], z[i1], x[i2], y[i2], z[i2], x[i3], y[i3], z[i3], x[i4],
+                                                y[i4], z[i4], min_image, g);
+                }
                 if constexpr (Weighted)
                 {
                     if (const double w = endpoint_.weight[t]; w != 0)
