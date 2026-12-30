@@ -171,6 +171,32 @@ TEST(Kpoints, AddLocalKFoldsBothGaussianImagesWithConjugatePhases)
     EXPECT_EQ(v[1](0, 1), std::conj(v[0](0, 1)));
 }
 
+TEST(Kpoints, AddLocalKContractsAngularShellsAndPhasesAtEveryWidth)
+{
+    using namespace ATV::cpu::gpw::internal;
+    const double L[3] = {20, 20, 20};
+    const GridPrimitive s{1}, xx{1, {}, {2, 0, 0}}, yy{1, {}, {0, 2, 0}, -2};
+    const GridPrimitive shifted{1, {20, 0, 0}, {0, 2, 0}};
+    GpwAtom atom;
+    atom.rloc = 0.5;
+    atom.cloc = {1, -2, 3, -1};
+    const std::vector<KPoint> kpts = {{{0.25, 0, 0}, 0.5}, {{-0.25, 0, 0}, 0.5}};
+    // Against exp(-4r²), <x²y²>=1/64 and <y⁴>=3/64. Each radial
+    // factor 4r² raises the degree-four moment by (7/2 + k).
+    const double xy = std::pow(M_PI / 4, 1.5) / 64 * (1 + 3.5 * (-2 + 4.5 * (3 - 5.5)));
+    const thr::WidthRestorer restore;
+    for (int width : thr::kWidths)
+    {
+        thr::set_width(width);
+        std::vector<CplxMatrix> v(2, CplxMatrix(xt::zeros<Cplx>({3, 3})));
+        add_local_k(v, {{s}, {xx, yy}, {shifted}}, {atom}, L, kpts, 1e-7);
+        EXPECT_NEAR(v[0](1, 1).real(), 11 * xy, 1e-12);
+        EXPECT_NEAR(std::abs(v[0](1, 2) - Cplx(0, 5 * xy)), 0, 1e-12);
+        EXPECT_EQ(v[0](2, 1), std::conj(v[0](1, 2)));
+        EXPECT_EQ(v[1](1, 2), std::conj(v[0](1, 2)));
+    }
+}
+
 TEST(Kpoints, BuildOverlapKineticKScreensPrimitivePairsBeforeContraction)
 {
     using namespace ATV::cpu::gpw::internal;

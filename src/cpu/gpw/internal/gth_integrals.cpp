@@ -19,6 +19,7 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <stdexcept>
 #include <vector>
 #include <xtensor/containers/xstorage.hpp>
 
@@ -90,21 +91,25 @@ double integral_1d(const G1& a, const G1& b)
     return std::exp(-s / gamma) * sum;
 }
 
-/// Expand |r-D|^{2k} by the multinomial theorem. Each factor supplies
-/// its integral for the corresponding even power about D.
-template <class AxisMoment>
-double moment3d(int k, AxisMoment axis)
+/// Expand |r-D|^{2k} by the multinomial theorem.
+template <class Visit>
+void radial_terms(int k, Visit visit)
 {
-    double total = 0.0;
     for (int p = 0; p <= k; ++p)
     {
         for (int q = 0; q <= k - p; ++q)
         {
             const int r = k - p - q;
-            const double mult = factorial(k) / (factorial(p) * factorial(q) * factorial(r));
-            total += mult * (axis(0, p) * axis(1, q) * axis(2, r));
+            visit(p, q, r, factorial(k) / (factorial(p) * factorial(q) * factorial(r)));
         }
     }
+}
+
+template <class AxisMoment>
+double moment3d(int k, AxisMoment axis)
+{
+    double total = 0.0;
+    radial_terms(k, [&](int p, int q, int r, double mult) { total += mult * (axis(0, p) * axis(1, q) * axis(2, r)); });
     return total;
 }
 
@@ -129,22 +134,45 @@ const std::vector<std::vector<RealHarmonic>>& normalized_harmonics()
     return H;
 }
 
-} // namespace
-
-double gth_local_sr(const Prim& a, const Prim& b, const double pp_center[3], double rloc, const std::vector<double>& c)
+// M[j] integrates t^j times the factors already applied, t=x-Q.
+// Multiplication by (x-C) replaces M[j] by M[j+1] + (Q-C) M[j].
+void local_moments(int la, int lb, double qa, double qb, double qd, double variance, double norm,
+                   std::span<double> axis)
 {
-    if (c.empty())
-        return 0.0;
+    std::size_t degree = la + lb + 2 * (axis.size() - 1);
+    xt::svector<double, 16> moments(degree + 1, 0.0);
+    moments[0] = norm;
+    for (std::size_t j = 2; j <= degree; j += 2)
+        moments[j] = (j - 1) * variance * moments[j - 2];
+    const auto multiply = [&](double shift) {
+        for (std::size_t j = 0; j < degree; ++j)
+            moments[j] = moments[j + 1] + shift * moments[j];
+        --degree;
+    };
+    for (int i = 0; i < la; ++i)
+        multiply(qa);
+    for (int i = 0; i < lb; ++i)
+        multiply(qb);
+    axis[0] = moments[0];
+    for (std::size_t k = 1; k < axis.size(); ++k)
+    {
+        multiply(qd);
+        multiply(qd);
+        axis[k] = moments[0];
+    }
+}
+
+/// The three Gaussian factors share one product center and prefactor
+/// for every pair of Cartesian powers in a shell pair.
+template <class Fill>
+double local_product(const Prim& a, const Prim& b, const double pp_center[3], double rloc, Fill fill)
+{
     const double beta = 1.0 / (2.0 * rloc * rloc);
     const double gamma = a.alpha + b.alpha + beta;
     const double variance = 0.5 / gamma;
     const double norm = std::sqrt(kPi / gamma);
     double separation = 0.0;
 
-    // Build each of the 3n axis moments once for all O(n^3) multinomial
-    // terms. M[j] integrates t^j times the factors already applied, t=x-Q.
-    // Multiplication by (x-C) replaces M[j] by M[j+1] + (Q-C) M[j].
-    xt::svector<std::array<double, 3>, 4> axes(c.size(), std::array<double, 3>{});
     for (int d = 0; d < 3; ++d)
     {
         const double A = a.center[d];
@@ -154,38 +182,108 @@ double gth_local_sr(const Prim& a, const Prim& b, const double pp_center[3], dou
         separation += a.alpha * b.alpha * (A - B) * (A - B) + a.alpha * beta * (A - D) * (A - D) +
                       b.alpha * beta * (B - D) * (B - D);
 
-        std::size_t degree = a.l[d] + b.l[d] + 2 * (c.size() - 1);
-        xt::svector<double, 16> moments(degree + 1, 0.0);
-        moments[0] = norm;
-        for (std::size_t j = 2; j <= degree; j += 2)
-            moments[j] = (j - 1) * variance * moments[j - 2];
-        const auto multiply = [&](double shift) {
-            for (std::size_t j = 0; j < degree; ++j)
-                moments[j] = moments[j + 1] + shift * moments[j];
-            --degree;
-        };
-        for (int i = 0; i < a.l[d]; ++i)
-            multiply(Q - A);
-        for (int i = 0; i < b.l[d]; ++i)
-            multiply(Q - B);
-        axes[0][d] = moments[0];
-        for (std::size_t k = 1; k < c.size(); ++k)
-        {
-            multiply(Q - D);
-            multiply(Q - D);
-            axes[k][d] = moments[0];
-        }
+        fill(d, Q - A, Q - B, Q - D, variance, norm);
     }
+
+    return std::exp(-separation / gamma);
+}
+
+/// Local moments indexed by the two powers on one Cartesian axis.
+/// Each additional angular pair needs only three lookups per radial term.
+class LocalAxis
+{
+    int first_a;
+    int first_b;
+    int width;
+    std::size_t terms;
+    xt::svector<double, 64> table;
+
+    [[nodiscard]] std::size_t index(int a, int b) const { return ((a - first_a) * width + b - first_b) * terms; }
+
+  public:
+    [[nodiscard]] const double* row(int a, int b) const { return table.data() + index(a, b); }
+
+    void fill(std::span<const Prim> bra, std::span<const Prim> ket, int d, double qa, double qb, double qd,
+              double variance, double norm, std::size_t count)
+    {
+        const auto power = [d](const Prim& p) { return p.l[d]; };
+        const auto a = std::ranges::minmax_element(bra, {}, power);
+        const auto b = std::ranges::minmax_element(ket, {}, power);
+        first_a = power(*a.min);
+        first_b = power(*b.min);
+        width = power(*b.max) - first_b + 1;
+        terms = count;
+        table.resize((power(*a.max) - first_a + 1) * width * terms);
+        for (int i = first_a; i <= power(*a.max); ++i)
+            for (int j = first_b; j <= power(*b.max); ++j)
+                local_moments(i, j, qa, qb, qd, variance, norm, {table.data() + index(i, j), terms});
+    }
+};
+} // namespace
+
+void gth_local_sr_block(std::span<const Prim> bra, std::span<const Prim> ket, const double pp_center[3], double rloc,
+                        const std::vector<double>& c, std::span<double> values)
+{
+    if (values.size() != bra.size() * ket.size())
+        throw std::invalid_argument("GTH local shell pair: incorrect integral block size");
+    if (values.empty() || c.empty())
+    {
+        std::ranges::fill(values, 0.0);
+        return;
+    }
+    LocalAxis axes[3];
+    const double factor = local_product(bra.front(), ket.front(), pp_center, rloc,
+                                        [&](int d, double qa, double qb, double qd, double variance, double norm) {
+                                            axes[d].fill(bra, ket, d, qa, qb, qd, variance, norm, c.size());
+                                        });
+
+    // The radial multinomial depends only on the potential. Expand it
+    // once per block, outside the Cartesian pair loop.
+    struct Term
+    {
+        int x, y, z;
+        double weight;
+    };
+    xt::svector<Term, 20> terms;
+    for (std::size_t i = 0; i < c.size(); ++i)
+    {
+        const int k = static_cast<int>(i);
+        const double coeff = c[i] / std::pow(rloc, 2 * k);
+        radial_terms(k, [&](int x, int y, int z, double mult) { terms.push_back({x, y, z, coeff * mult}); });
+    }
+    std::size_t pos = 0;
+    for (const auto& u : bra)
+        for (const auto& v : ket)
+        {
+            const double* x = axes[0].row(u.l[0], v.l[0]);
+            const double* y = axes[1].row(u.l[1], v.l[1]);
+            const double* z = axes[2].row(u.l[2], v.l[2]);
+            double total = 0;
+            for (const auto& term : terms)
+                total += term.weight * (x[term.x] * y[term.y] * z[term.z]);
+            values[pos++] = factor * total;
+        }
+}
+
+double gth_local_sr(const Prim& a, const Prim& b, const double pp_center[3], double rloc, const std::vector<double>& c)
+{
+    if (c.empty())
+        return 0.0;
+    xt::svector<double, 4> axes[3];
+    const double factor =
+        local_product(a, b, pp_center, rloc, [&](int d, double qa, double qb, double qd, double variance, double norm) {
+            axes[d].resize(c.size());
+            local_moments(a.l[d], b.l[d], qa, qb, qd, variance, norm, axes[d]);
+        });
 
     double total = 0.0;
     for (std::size_t i = 0; i < c.size(); ++i)
     {
         const int k = static_cast<int>(i);
         const double coeff = c[i] / std::pow(rloc, 2 * k);
-        total += coeff * moment3d(k, [&](int d, int power) { return axes[power][d]; });
+        total += coeff * moment3d(k, [&](int d, int power) { return axes[d][power]; });
     }
-    total *= std::exp(-separation / gamma);
-    return total;
+    return factor * total;
 }
 
 double gth_projector_overlap(const Prim& g, const double pp_center[3], int l, int iproj, double r_l, int m)

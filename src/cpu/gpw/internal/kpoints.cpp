@@ -7,6 +7,7 @@
 #include <cmath>
 #include <complex>
 #include <exception>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <variant>
@@ -626,6 +627,101 @@ struct LocalImages
         }
     }
 };
+
+/// Orbitals on one center. Within each image shell the polynomial powers
+/// vary, but the Gaussian product center and the Bloch phase do not.
+class LocalBlock
+{
+    struct Contribution
+    {
+        std::size_t orbital;
+        double coeff;
+    };
+    struct Shell
+    {
+        std::array<int, 3> cell;
+        std::vector<Prim> primitives;
+        std::vector<Contribution> contributors;
+    };
+
+    std::size_t first;
+    std::size_t count;
+    std::vector<Shell> shells;
+
+  public:
+    LocalBlock(const LocalImages& local, std::size_t begin, std::size_t end) : first(begin), count(end - begin)
+    {
+        for (std::size_t i = begin; i < end; ++i)
+        {
+            for (const auto& image : local.images[i])
+            {
+                const auto& g = image.gaussian;
+                auto it = std::ranges::find_if(shells, [&](const Shell& shell) {
+                    const auto& ref = shell.primitives.front();
+                    return shell.cell == image.cell && ref.alpha == g.alpha && std::ranges::equal(ref.center, g.center);
+                });
+                if (it == shells.end())
+                {
+                    shells.push_back({image.cell, {}, {}});
+                    it = std::prev(shells.end());
+                }
+                it->primitives.push_back(g);
+                it->contributors.push_back({i - begin, image.coeff});
+            }
+        }
+    }
+
+    // Each upper triangular block belongs to one worker. Contract the
+    // Cartesian pairs in shell order before adding this atom's contribution.
+    void add(const LocalBlock& ket, const GpwAtom& atom, std::span<const electronic::KPoint> kpts,
+             std::vector<CplxMatrix>& matrices) const
+    {
+        const auto size = count * ket.count;
+        std::vector<Cplx> values(kpts.size() * size);
+        std::vector<double> integrals;
+        for (const auto& a : shells)
+        {
+            for (const auto& b : ket.shells)
+            {
+                integrals.resize(a.primitives.size() * b.primitives.size());
+                gth_local_sr_block(a.primitives, b.primitives, atom.pos, atom.rloc, atom.cloc, integrals);
+                std::size_t t = 0;
+                for (const auto& u : a.contributors)
+                {
+                    for (const auto& v : b.contributors)
+                        integrals[t++] *= u.coeff * v.coeff;
+                }
+                for (std::size_t k = 0; k < kpts.size(); ++k)
+                {
+                    double phase = 0;
+                    for (int d = 0; d < 3; ++d)
+                        phase += kpts[k].frac[d] * (b.cell[d] - a.cell[d]);
+                    const Cplx factor = std::polar(1., kTwoPi * phase);
+                    t = 0;
+                    for (const auto& u : a.contributors)
+                    {
+                        auto* row = values.data() + k * size + u.orbital * ket.count;
+                        for (const auto& v : b.contributors)
+                            row[v.orbital] += integrals[t++] * factor;
+                    }
+                }
+            }
+        }
+        for (std::size_t k = 0; k < kpts.size(); ++k)
+        {
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                for (std::size_t j = first == ket.first ? i : 0; j < ket.count; ++j)
+                {
+                    const auto value = values[k * size + i * ket.count + j];
+                    matrices[k](first + i, ket.first + j) += value;
+                    if (first + i != ket.first + j)
+                        matrices[k](ket.first + j, first + i) += std::conj(value);
+                }
+            }
+        }
+    }
+};
 } // namespace
 
 void add_local_k(std::vector<CplxMatrix>& matrices, const std::vector<GridBasisFunction>& basis,
@@ -638,24 +734,26 @@ void add_local_k(std::vector<CplxMatrix>& matrices, const std::vector<GridBasisF
         if (atom.cloc.empty())
             continue;
         const LocalImages local(atom, basis, support, L, eps);
-#pragma omp parallel for schedule(dynamic)
-        for (std::size_t i = 0; i < basis.size(); ++i)
+        std::vector<LocalBlock> blocks;
+        for (std::size_t i = 0; i < basis.size();)
         {
             if (local.images[i].empty())
-                continue;
-            std::vector<Cplx> values(kpts.size());
-            for (std::size_t j = i; j < basis.size(); ++j)
             {
-                if (local.images[j].empty())
-                    continue;
-                LocalImages::integrate(atom, local.images[i], local.images[j], kpts, values);
-                for (std::size_t k = 0; k < kpts.size(); ++k)
-                {
-                    matrices[k](i, j) += values[k];
-                    if (i != j)
-                        matrices[k](j, i) += std::conj(values[k]);
-                }
+                ++i;
+                continue;
             }
+            std::size_t end = i + 1;
+            while (end < basis.size() && !basis[end].empty() &&
+                   std::ranges::equal(basis[i].front().center, basis[end].front().center))
+                ++end;
+            blocks.emplace_back(local, i, end);
+            i = end;
+        }
+#pragma omp parallel for schedule(dynamic)
+        for (std::size_t i = 0; i < blocks.size(); ++i)
+        {
+            for (std::size_t j = i; j < blocks.size(); ++j)
+                blocks[i].add(blocks[j], atom, kpts, matrices);
         }
     }
 }
