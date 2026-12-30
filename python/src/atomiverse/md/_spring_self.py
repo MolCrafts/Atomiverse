@@ -11,6 +11,7 @@ def FixSpringSelf(K, direction="xyz", type_id=None, *, ramp=None, device: str = 
     A constant K must be positive. On CPU, ramp=(K_stop, first, last)
     varies K linearly between finite nonnegative endpoints over absolute
     steps 0 <= first < last. The endpoints hold outside the interval.
+    The read-only ramp property returns this tuple or None for constant K.
     A zero-step run refreshes the current stiffness without advancing it.
     Use a full Frame on one rank with Verlet. Pass the spring to
     MD.set_evaluator on the same device. Continued runs on the same Frame

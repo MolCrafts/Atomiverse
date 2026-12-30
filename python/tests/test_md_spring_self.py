@@ -167,6 +167,16 @@ def test_ramp_by_tag(start, stop, axes, chunks):
                 np.testing.assert_allclose(actual, expected, rtol=1e-8, atol=1e-10)
 
 
+def test_ramp_is_read_only():
+    assert atv.md.FixSpringSelf(4).ramp is None
+    first = 2**53 + 1
+    schedule = (0.5, first, first + 4)
+    spring = atv.md.FixSpringSelf(4, ramp=schedule)
+    assert spring.ramp == schedule
+    with pytest.raises(AttributeError):
+        spring.ramp = None
+
+
 def test_ramp_rejects_unsupported_device_and_fractional_step():
     with pytest.raises(ValueError, match="ramps require"):
         atv.md.FixSpringSelf(2, ramp=(0, 0, 2), device="cuda")

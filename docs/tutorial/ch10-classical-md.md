@@ -921,7 +921,8 @@ Use `ramp=(K_stop, first, last)` to change the stiffness linearly from
 `K` to `K_stop` between absolute Verlet steps `0 <= first < last`.
 Both endpoints must be finite and nonnegative, in run energy per squared
 length. Before and after that interval the nearest endpoint holds.
-This example releases an atom over four steps in two calls.
+Read `spring.ramp` to inspect the configured tuple. A constant spring
+returns `None`. This example releases an atom over four steps in two calls.
 
 ```python
 import atomiverse as atv
@@ -942,6 +943,7 @@ frame["atoms"] = atoms
 sim = atv.md.MD(units="lj")
 sim.set_integrator(atv.md.integrator.VelocityVerlet(0.125))
 spring = atv.md.FixSpringSelf(4.0, direction="xz", type_id=1, ramp=(0.0, 0, 4))
+assert spring.ramp == (0.0, 0, 4)
 sim.set_evaluator(spring)
 sim.run(frame, 2)
 assert spring.last_energy > 0  # K = 2

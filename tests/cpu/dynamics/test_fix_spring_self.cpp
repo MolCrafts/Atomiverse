@@ -112,6 +112,16 @@ TEST(FixSpringSelf, ConstructorRejectsInvalidRamp)
     EXPECT_THROW((FixSpringSelf{0, 1, 0, 2, "yx"}), std::invalid_argument);
 }
 
+TEST(FixSpringSelf, RampReportsConfiguredSchedule)
+{
+    EXPECT_FALSE(FixSpringSelf{4}.ramp().has_value());
+    const FixSpringSelf spring(4, 0.5, 2, 9);
+    ASSERT_TRUE(spring.ramp().has_value());
+    EXPECT_EQ(spring.ramp()->stop, 0.5);
+    EXPECT_EQ(spring.ramp()->first, 2);
+    EXPECT_EQ(spring.ramp()->last, 9);
+}
+
 TEST(FixSpringSelf, LaunchRampsAfterDriftAndClampsLargeSteps)
 {
     cpu::Context ctx;
