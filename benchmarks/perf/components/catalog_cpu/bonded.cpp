@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/potentials/angle_cosine_shift.h"
 #include "atomiverse/cpu/potentials/angle_cosine_squared.h"
 #include "atomiverse/cpu/potentials/angle_fourier.h"
+#include "atomiverse/cpu/potentials/angle_fourier_simple.h"
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
 #include "atomiverse/cpu/potentials/bond_fene_expand.h"
 #include "atomiverse/cpu/potentials/bond_morse.h"
@@ -60,6 +61,11 @@ ATV_COMPONENT("angle.class2-p6", kChains,
 ATV_COMPONENT("angle.cosine-shift", kChains, backend::AngleCosineShift{{5.}, {107 * std::numbers::pi / 180}});
 ATV_COMPONENT("angle.cosine-squared", kChains, backend::AngleCosineSquared{{5.}, {1.8}});
 ATV_COMPONENT("angle.fourier", kChains, backend::AngleFourier{{5.}, {1.}, {0.5}, {0.2}});
+// 46,656 atoms, 23,328 bends, LJ density 0.8, cutoff 2.5, skin 0.3, Verlet dt 1e-5.
+// atv_perf run --case component.angle.fourier-simple-cpu --size 36 --steps 400 --threads 1 --warmup 1 --repeats 1
+// AMD EPYC 9655, best of five alternating pairs on one thread. Component 0.118137 s,
+// LAMMPS 2025.7.22.4.0 cosine/periodic (25 1 5) Bond 0.185580 s. MD loops 0.305491 s and 0.314093 s.
+ATV_COMPONENT("angle.fourier-simple", kChains, backend::AngleFourierSimple{{2.}, {1.}, {5.}});
 ATV_COMPONENT("dihedral.multi-harmonic", kChains, backend::DihedralMultiHarmonic{{{1., -1., 0.5, 0.2, 0.1}}});
 ATV_COMPONENT("dihedral.table", kNoGradientChains, tabulated_dihedral());
 } // namespace

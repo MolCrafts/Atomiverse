@@ -24,6 +24,7 @@ CosineSquared = _cpp.AngleCosineSquared
 
 Charmm = _cpp.AngleCharmm
 Fourier = _cpp.AngleFourier
+FourierSimple = _cpp.AngleFourierSimple
 Gaussian = _cpp.AngleGaussian
 MM3 = _cpp.AngleMM3
 NanotubeBend = _cpp.AngleNanotubeBend
@@ -41,6 +42,7 @@ __all__ = [
     "CosineShiftExp",
     "CosineSquared",
     "Fourier",
+    "FourierSimple",
     "Gaussian",
     "Harmonic",
     "NanotubeBend",

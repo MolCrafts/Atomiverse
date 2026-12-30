@@ -373,3 +373,4 @@ md.qeq-shielded,cpu,"52,728 atoms, periodic water, initial charge solve and 5 ba
 md.qeq-shielded-single,cpu,"50,653 atoms, dense periodic C/H/O, one standalone charge solve",1,AMD EPYC 9655 96-Core Processor,1.06342,LAMMPS 22 Jul 2025 Update 4,5.51225,5.18,884001c01,2026-12-30
 component.dihedral.spherical,cpu,"46,656 atoms, 11,664 periodic torsions, 200 steps",1,AMD EPYC 9655 96-Core Processor,0.267596,LAMMPS 22 Jul 2025 Update 4,0.38428,1.44,1db60881d,2026-12-30
 semiempirical.ipea-open-shell,cpu,C321H323 polyenyl radical (644 atoms),1,AMD EPYC 9655 96-Core Processor,46.5707,xtb 6.8.0,63.6297,1.37,07f38dd0e,2026-12-30
+component.angle.fourier-simple,cpu,"46,656 atoms, 23,328 bends, 400 steps",1,AMD EPYC 9655 96-Core Processor,0.118137,LAMMPS 2025.7.22.4.0 cosine/periodic,0.18558,1.57,fe6781705,2026-12-30

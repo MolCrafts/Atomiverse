@@ -4666,6 +4666,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `angle.Harmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
 | `set_evaluator` | `angle.Charmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
 | `set_evaluator` | `angle.Fourier(K, C0, C1, C2)` | Three-term Fourier bending energy |
+| `set_evaluator` | `angle.FourierSimple(K, C, n)` | Single Fourier mode with real order |
 | `set_evaluator` | `angle.Gaussian(temperature, peaks)` | Gaussian mixture bending at a fixed reference temperature |
 | `set_evaluator` | `angle.MM3(K, theta0)` | Sixth-order bending energy and independent angular force. Supply K in energy/rad² and theta0 in radians. |
 | `set_evaluator` | `angle.NanotubeBend(rows)` | Carbon or custom nanotube bending, optionally with buckling |
@@ -5593,8 +5594,7 @@ At this right angle cos θ vanishes and cos 2θ is −1, giving 4 eV.
 ```python
 import molpy
 import numpy as np
-from atomiverse.driver import Evaluate
-from atomiverse.potentials.angle import Fourier
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.box = molpy.Box.cube(20.0)
@@ -5611,11 +5611,47 @@ for i, key in enumerate(("atomi", "atomj", "atomk")):
     angles.insert(key, np.array([i], dtype=np.uint64))
 angles.insert("type_id", np.array([0], dtype=np.uint64))
 frame["angles"] = angles
-driver = Evaluate(device="cpu", units="metal")
-driver.set_evaluator(Fourier(K=[2], C0=[3], C1=[6], C2=[1]))
+driver = atv.Evaluate(device="cpu", units="metal")
+driver.set_evaluator(atv.potentials.angle.Fourier(K=[2], C0=[3], C1=[6], C2=[1]))
+driver.run(frame)
+print(frame.meta["energy_angle"])
+
+# At the same right angle the third harmonic vanishes, leaving 2 eV.
+driver = atv.Evaluate(device="cpu", units="metal")
+driver.set_evaluator(atv.potentials.angle.FourierSimple(K=[2], C=[-0.5], n=[3]))
 driver.run(frame)
 print(frame.meta["energy_angle"])
 ```
+
+For a single Fourier mode, use `atv.potentials.angle.FourierSimple(K, C, n)`
+with local `Evaluate` or `MD`. The energy is `K (1 + C cos(nθ))` with θ
+in radians. The scale K multiplies the constant too and uses run energy
+units. C and the real order n are dimensionless. Pass three finite,
+nonempty lists of equal length. Each zero-based angle type selects one
+row. Read the original signed triples through `rows`. Reversing the sign
+of n leaves the energy unchanged. At n = 0 the energy is constant at
+`K (1 + C)`.
+
+The same minimum-image and zero-length rules apply. Integer modes have
+zero force at both collinear geometries. At π a fractional mode with
+nonzero K and C has no unique Cartesian gradient, so requesting forces
+or a virial raises `RuntimeError`. Its energy remains defined. For a bend
+close to π, a nonzero cross product still defines the bending plane even
+when the cosine rounds to −1. The evaluator compensates for rounding in
+the cross product so exactly opposite legs are detected in any orientation.
+It uses the same bending plane for `atan2(sin θ, cos θ)`, forces and the
+virial. For example, with K = C = 1, n = 0.5 and legs (1, 0, 0) and
+(−1, δ, 0), the first atom's y force approaches −0.5 as δ approaches
+zero from above. At δ = 0 the energy is 1 and the gradient is undefined.
+
+For integer orders the evaluator differentiates the Chebyshev polynomial
+in x = cos θ by binary doubling, with cost logarithmic in the order.
+In the interior, dE/dx = KCn sin(nθ)/sin θ. At 60 degrees and n = 3
+this derivative vanishes. The [fourier/simple calculation in LAMMPS
+22 July 2025 Update 4](https://github.com/lammps/lammps/blob/stable_22Jul2025_update4/src/EXTRA-MOLECULE/angle_fourier_simple.cpp#L123)
+uses an endpoint approximation even here and gives −3KC. The reference
+checks use its energy and evaluate the same expression with
+`lepton no_offset` for the interior gradients.
 
 #### Integrated colloid interactions
 

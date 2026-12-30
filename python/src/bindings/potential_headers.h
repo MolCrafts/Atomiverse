@@ -14,6 +14,7 @@
 #include "atomiverse/cpu/potentials/angle_cosine_shift_exp.h"
 #include "atomiverse/cpu/potentials/angle_cosine_squared.h"
 #include "atomiverse/cpu/potentials/angle_fourier.h"
+#include "atomiverse/cpu/potentials/angle_fourier_simple.h"
 #include "atomiverse/cpu/potentials/angle_gaussian.h"
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
 #include "atomiverse/cpu/potentials/angle_mm3.h"

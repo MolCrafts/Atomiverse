@@ -2105,6 +2105,14 @@ void bind_list_and_angles(nb::module_& m)
         .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, std::vector<double>>(),
              nb::arg("K"), nb::arg("C0"), nb::arg("C1"), nb::arg("C2"));
 
+    nb::class_<cpu::AngleFourierSimple, cpu::Component>(
+        m, "AngleFourierSimple",
+        "Local Evaluate or MD bend K(1 + C cos(n theta)). Give one finite triple per zero-based angle type. "
+        "K uses run energy units, C and n are dimensionless. Active noninteger modes have no gradient at pi.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("C"),
+             nb::arg("n"))
+        .def_prop_ro("rows", &cpu::AngleFourierSimple::rows, "Signed (K, C, n) triples in angle type order.");
+
     nb::class_<cpu::AngleGaussian, cpu::Component>(
         m, "AngleGaussian",
         "Gaussian mixture bending energy -kBT log(sum of densities). For each zero-based angle type "
