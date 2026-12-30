@@ -1096,6 +1096,7 @@ _MD_EVALUATORS = (
     _cpp.PairMieCut,
     _cpp.PairZBL,
     _cpp.PairSDK,
+    _cpp.PairBuffered147,
     _cpp.REBO,
     _cpp.PimInducedDipole,
     _cpp.PairE3B,

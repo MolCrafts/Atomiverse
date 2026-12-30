@@ -166,6 +166,7 @@ stack, which reduces the total only.
 | ---------- | :-: | :--: | ----- |
 | PIM induced dipoles (SCF) | ✓ | ✓ | [Thole and Tang–Toennies damping](electrodes.md#3-polarizable-coupling) |
 | Extended-Lagrangian dipoles | ✓ | ○ | |
+| AMOEBA buffered 14-7 van der Waals | ✓ | ○ | [evidence](../../python/tests/test_pair_buffered_147.py) |
 | QEq fluctuating charge | ✓ | ✓ | LAMMPS 22 Jul 2025 `fix qeq/point` + `coul/cut`, static and moving H₂CO. CPU PCG uses a covering half list (dense Cholesky otherwise), single-GPU PCG the full geometric list. Both replays use unshifted `PairCoulCut`. The CPU driver requires that list. Dense Cholesky is left for small or strongly coupled fixed geometries (`QEq::run`). [evidence](../../tests/cpu/dynamics/test_qeq.cpp) |
 | Shielded QEq for neutral ReaxFF charges | ✓ | ○ | [evidence](../../python/tests/test_qeq_shielded.py) [evidence](../../tests/cpu/dynamics/test_qeq.cpp) |
 | Drude / AMOEBA | ○ | ○ | |

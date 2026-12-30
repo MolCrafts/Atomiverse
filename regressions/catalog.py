@@ -2897,6 +2897,9 @@ METHODS = [
     Method("born", salt, ionic(lambda: atv.longrange.KSpaceEwald(0.7), lambda: atv.potentials.pair.Born([0], [0], [0.2], [0.317], [2.7], [7.0], [8.7], 5.0)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE")),
     Method("qeq-shielded", polar_water, energy_only(_shielded_qeq), frozenset({SYMMETRY, SIZE}), ("ATV_BUILD_MD",)),
     Method("gaussian-charges", polar_water, classical(12.0, lambda: atv.potentials.pair.GaussianCoul(12.0, [0.8, 1.2])), _ISOLATED, _PAIRS),
+    Method("buffered-147", lambda: replace(chain(), cell=np.diag([24., 25., 26.]), types=np.array([2, 1, 1, 1, 2])), classical(
+        9.8, lambda: atv.potentials.pair.Buffered147({1: (3.405, .11), 2: (2.655, .0135, .82)}, 9., bond_bound=2., special=(0, .2, .45, .65)),
+    ), frozenset({FORCE, STRESS, SYMMETRY}), _PAIRS),
     Method("lj-sf-dipole-sf", point_dipoles, classical(3.4, lambda: atv.potentials.pair.LJSFDipoleSF(
         [atv.potentials.pair.LJTypeCoeff(0, 0, 0.36, 1.05)], 2.5, 3.4, 0.81)), frozenset({FORCE, STRESS}), _PAIRS, strain="axes"),
     Method("lj-dipole-cut", point_dipoles, classical(3.4, lambda: atv.potentials.pair.LJDipoleCut(

@@ -636,6 +636,10 @@ NB_MODULE(_atomiverse, m)
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
     evaluate.def(
         "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::PairBuffered147& pair) { self.driver.set_evaluator_ref(pair); },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    evaluate.def(
+        "set_evaluator",
         [](EvaluateHandle& self, ATV::cpu::PairE3B& pair) {
             self.driver.set_evaluator_ref(pair);
             self.water_tags = true;
