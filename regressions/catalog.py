@@ -1092,6 +1092,9 @@ METHODS = [
     Method("coul-slater-cut", salt, classical(4.5, lambda: atv.potentials.pair.CoulSlaterCut(1.2, 4.5)), _CRYSTAL, _PAIRS),
     Method("born", salt, ionic(lambda: atv.longrange.KSpaceEwald(0.7), lambda: atv.potentials.pair.Born([0], [0], [0.2], [0.317], [2.7], [7.0], [8.7], 5.0)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE")),
     Method("gaussian-charges", polar_water, classical(12.0, lambda: atv.potentials.pair.GaussianCoul(12.0, [0.8, 1.2])), _ISOLATED, _PAIRS),
+    Method("buffered-147", lambda: replace(chain(), cell=np.diag([24., 25., 26.]), types=np.array([2, 1, 1, 1, 2])), classical(
+        9.8, lambda: atv.potentials.pair.Buffered147({1: (3.405, .11), 2: (2.655, .0135, .82)}, 9., bond_bound=2., special=(0, .2, .45, .65)),
+    ), frozenset({FORCE, STRESS, SYMMETRY}), _PAIRS),
     Method("e3b", water_trimer, classical(
         6.166772,
         lambda: atv.potentials.pair.E3B(0, 1, *(e / 96.48533212331002 for e in (150, -1005, 1880, 453000)), 1.907, 4.872, 5.0, 5.2, 5.2, 0.966772),

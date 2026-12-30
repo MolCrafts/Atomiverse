@@ -32,6 +32,7 @@ potentials.bonded,force-fields/harmonic-bond-angle
 potentials.born,force-fields/born-fumi-tosi
 potentials.born-solvent,multiscale/obc-ii-generalized-born-with-ace
 potentials.born-solvent-obc1,multiscale/obc-i-generalized-born-with-ace
+potentials.buffered-147,force-fields/amoeba-buffered-14-7-van-der-waals
 potentials.class2,force-fields/class2-dihedral-with-all-five-cross-groups
 potentials.dihedral-charmm,force-fields/charmm-torsion
 potentials.dihedral-multi-harmonic,force-fields/multi-harmonic-torsion-rb

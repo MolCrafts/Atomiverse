@@ -3214,6 +3214,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `longrange.KSpacePME(alpha, grid_spacing=1.0, order=6)` | Ewald/PME **reciprocal-space** half; only on `ATV_BUILD_KSPACE=ON` wheels |
 | `set_evaluator` | `pair.ZBL(inner, outer)` | [Screened nuclear repulsion](#zbl-nuclear-repulsion) from atomic numbers |
 | `set_evaluator` | `pair.LJPirani(alpha, beta, gamma, rm, epsilon, cutoff)` | [Improved Lennard-Jones potential](#pirani-pairs) with a variable exponent |
+| `set_evaluator` | `pair.Buffered147(coeffs, cutoff, *, bond_bound, taper=None, special=(0, 0, 1, 1), overrides={})` | [Buffered 14-7 pairs](#buffered-14-7-pairs) on reduced sites |
 | `set_evaluator` | `pair.MieCut(epsilon, sigma, n, m, cutoff)` | [Normalized Mie potential](#mie-pairs) with optional energy shift and per-type mixing |
 | `set_evaluator` | `pair.Table(radii, energy, force, length)` | [Linear or cubic pair tables](#pair-tables) with independent energy and radial force columns |
 | `set_evaluator` | `pair.Morse(D, alpha, r0, cutoff)` | Morse well `D(1−e^{−α(r−r₀)})²`, shifted at the cutoff. `D` [eV], `alpha` [1/Å], `r0` [Å], `cutoff` [Å] |
@@ -3966,6 +3967,67 @@ Use a neighbor list covering `pair.cutoff` with either `Evaluate` or local
 There is no tail correction. The three `special` weights for 1–2, 1–3 and
 1–4 bonded neighbors default to one. Values in [0, 1] scale the shifted
 energy, force and extensive virial together.
+
+#### Buffered 14-7 pairs
+
+Use `atv.potentials.pair.Buffered147` for the van der Waals term of
+AMOEBA in a local `Evaluate` or `md.MD` run. Supply any bonded,
+electrostatic and polarization terms separately. The example uses Å and
+kcal/mol in `real` units. The hydrogen site lies 91% of the way from its
+oxygen to its nucleus. The third atom probes the pair interaction.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "real"
+frame.box = molpy.Box.from_lengths_tilts([30.0] * 3, [0.0] * 3)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([11, 14, 20], dtype=np.int32))
+atoms.insert("type_id", np.array([1, 2, 1], dtype=np.uint64))
+atoms.insert("mass", np.array([15.995, 1.008, 15.995]))
+atoms.insert("x", np.array([4.0, 4.96, 8.1]))
+atoms.insert("y", np.full(3, 3.0))
+atoms.insert("z", np.full(3, 3.0))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in [("atomi", 0), ("atomj", 1), ("type_id", 1)]:
+    bonds.insert(key, np.array([value], dtype=np.uint64))
+frame["bonds"] = bonds
+
+pair = atv.potentials.pair.Buffered147({1: (3.405, 0.110), 2: (2.655, 0.0135, 0.91)}, 9.0, bond_bound=1.2)
+driver = atv.Evaluate(units="real")
+driver.set_neighbor(atv.neighbor.NeighborList(pair.neighbor_cutoff, 2.0))
+driver.set_evaluator(pair)
+driver.run(frame)
+print(frame.meta["energy_pair"], frame["atoms"]["fx"])
+```
+
+Map every `type_id` to an R-min diameter, a nonnegative well depth and
+an optional reduction factor $k$. Diameters use the cubic mean
+$R=(D_i^3+D_j^3)/(D_i^2+D_j^2)$ and depths use the HHG rule
+$4\epsilon_i\epsilon_j/(\sqrt{\epsilon_i}+\sqrt{\epsilon_j})^2$
+with zero depth for two zeros. To replace both mixed values, pass
+`overrides={(1, 2): (3.03, 0.052)}` with the full pair distance and
+depth. Convert sigma inputs to diameters by multiplying by $2^{1/6}$.
+
+With $0<k<1$, supply Frame bonds using zero-based row indices and unique
+atom tags. A singly bonded atom receives fraction $k$ of the site force
+and its parent receives the rest. Atoms with other coordination keep their
+nuclear sites, as do omitted reductions, parameter-file zeros and $k=1$.
+Set `bond_bound` to cover the longest reduced bond throughout the run.
+The evaluator checks this bound using minimum images. Its
+`neighbor_cutoff` pads `cutoff` by twice the largest possible site shift
+before adding the list skin.
+
+The default `special=(0, 0, 1, 1)` scales 1–2 through 1–5 pairs by
+shortest bond path on the original atoms. The site energy follows Halgren
+(JACS 114, 7827, 1992) with buffer constants 0.07 and 0.12. A quintic
+switch brings energy and force smoothly to zero between `taper`
+(default 0.9 times the cutoff) and `cutoff`. The virial uses site
+separations. Interacting sites must be distinct.
 
 #### Mie pairs
 
