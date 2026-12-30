@@ -433,6 +433,36 @@ TEST(DavidsonSolver, StepEnrichesDeficientAndHighResidualPredictors)
     }
 }
 
+TEST(DavidsonSolver, StepPredictsFirstDensityFromIndependentSeeds)
+{
+    GVectorList modes;
+    PWWorkspace ws;
+    const auto exact = cosine_problem(ws, modes);
+    DavidsonSolver solver(1, 1e-11, 40);
+    solver.prepare(ws);
+    // For the h=0 seed the two Fourier couplings have magnitude 1/4.
+    // The first trial should reduce that residual without solving the
+    // initial Hamiltonian to the acceptance tolerance.
+    std::vector<Complex> seeds(ws.n_g);
+    seeds[8] = 1;
+    const auto residual = [&] {
+        double norm2 = 0;
+        for (int i = 0; i < ws.n_g; ++i)
+        {
+            Complex value{};
+            for (int j = 0; j < ws.n_g; ++j)
+                value += exact(i, j) * ws.wfc(0, j);
+            norm2 += std::norm(value - ws.eigenvalues[0] * ws.wfc(0, i));
+        }
+        return std::sqrt(norm2);
+    };
+    solver.step(ws, &seeds, true);
+    EXPECT_LT(residual(), std::sqrt(2.) / 4);
+    EXPECT_GT(residual(), 1e-11);
+    solver.step(ws, &seeds);
+    EXPECT_LE(residual(), 1e-11);
+}
+
 TEST(DavidsonSolver, StepRefinesTrialBeforeIndependentAcceptance)
 {
     GVectorList modes;

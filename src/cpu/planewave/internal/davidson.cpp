@@ -889,7 +889,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     // Ritz block from the independent pool before investing in more H·V
     // and cubic diagonalizations of a potential about to change. A failed
     // warm start still needs the full enriched solve.
-    const bool trial = predict && !converge_trial && (warm || ws.wfc.dimension() != 2);
+    const bool fresh_or_warm = warm || ws.wfc.dimension() != 2;
     ws.wfc.resize({static_cast<std::size_t>(nb), static_cast<std::size_t>(ng)});
     auto& projectors = panel ? *panel : panel_;
     const std::span<const AccReal> kinetic = pairs_.empty() ? ws.gvec->ekin : kinetic_;
@@ -926,7 +926,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         // costs O(width * n_sub * (nb - p)) instead of two full rotations.
         // Predictors, possible restarts and the last sweep need every column.
         int first = 0;
-        const bool check_trial = trial && idavid <= 2;
+        const bool check_trial = predict && fresh_or_warm && !converge_trial && idavid <= 2;
         if (idavid > 0 && idavid + 1 < max_iter_ && !check_trial)
         {
             first = subspace.deferred_prefix(residual_norm2_, tolerance2, capacity, ng);
