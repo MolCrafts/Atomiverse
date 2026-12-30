@@ -12,6 +12,10 @@ namespace
 using namespace atv_perf;
 using namespace ATV::cpu::semiempirical;
 
+// 400 urea molecules (3200 atoms, 8000 orbitals), AMD EPYC 9655, one busy thread per program.
+// Best of five alternating warm Python calls, calc_forces plus energy and charges 61.7139 s,
+// DFTB+ 26.1 set_geometry, gradients, energy and charges 76.2457 s. Native best 61.9801 s.
+// atv_perf run --case semiempirical.dftb0-3ob-cpu --variant urea --size 400 --threads 1 --steps 1
 ATV_PERF_CASE(s, {"semiempirical.dftb0-3ob-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
