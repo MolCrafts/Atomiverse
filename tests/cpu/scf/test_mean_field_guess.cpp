@@ -109,7 +109,7 @@ TEST(MeanFieldMethod, SeedDensityPreservesTheOccupiedProjectorAndRotatesOnlyAlph
     const auto pins = atv_test::Reference::load<std::array<RealMatrix, 7>>("hf_guess_631g");
     for (const auto guess : {InitGuess::Hueckel, InitGuess::SAP})
     {
-        SCOPED_TRACE(guess);
+        SCOPED_TRACE(guess == InitGuess::Hueckel ? "Hückel" : "SAP");
         const auto index = guess == InitGuess::Hueckel ? 2U : 5U;
         const double tol = guess == InitGuess::Hueckel ? 1e-8 : 1e-6;
         RHF rhf{BasisSet::Pople631G};
