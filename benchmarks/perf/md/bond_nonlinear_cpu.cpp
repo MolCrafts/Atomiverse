@@ -2,9 +2,9 @@
 // Use --artifacts snap for the fixed melt of 50,653 beads and 49,284 alternating bonds at density 0.8.
 // Unshifted LJ cutoff 2.5, skin 0.3, all special weights one. Best of five alternating warm samples
 // on one AMD EPYC 9655 thread against LAMMPS 22 Jul 2025 Update 4 with energy and virial requested.
-// 500 nonlinear bond calls took 0.288253 s. The Bond timer gave 0.242960 s (thermo 1, run 500 pre no,
-// no integration). Separately, ten Python Evaluate.run calls took 0.122480 s and ten preloaded
-// run 0 pre yes post no calls took 0.701378 s.
+// 500 nonlinear bond calls took 0.228613 s. The Bond timer gave 0.201160 s (thermo 1, run 500 pre no,
+// no integration). Separately, ten Python Evaluate.run calls took 0.136245 s and ten preloaded
+// run 0 pre yes post no calls took 0.748116 s.
 #include "atomiverse/cpu/potentials/bond_nonlinear.h"
 #include "chain_melt.h"
 #include "snapshot.h"
