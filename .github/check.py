@@ -299,6 +299,9 @@ def tidy(script: str, *arguments: object, **options) -> None:
         (openmp / "omp.h").symlink_to(header)
     command = [PYTHON, PYTHON.with_name(script), "-clang-tidy-binary", PYTHON.with_name("clang-tidy"), "-j", jobs()]
     command += ["-quiet", "-hide-progress", "-warnings-as-errors=*", f"-extra-arg=-isystem{openmp}"]
+    if Path(header).is_file():
+        # The C++ library of the same compiler: clang takes the newest GCC of the system, whether g++ belongs to it or not.
+        command.append(f"-extra-arg=--gcc-install-dir={Path(header).parents[1]}")
     run(*command, *arguments, **options)
 
 

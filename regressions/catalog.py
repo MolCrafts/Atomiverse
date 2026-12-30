@@ -984,7 +984,8 @@ def _ip_adc2_density(frame):
 def _gmp2(frame):
     mf = atv.scf.GHF("STO-3G", 3, max_iter=2500, spin_rotation=2 * np.pi / 3)
     mf.set_damping(0.0)
-    mf.set_diis(8, start=0)
+    # A longer history follows rounding near the solution: some orientations then stall or end in a higher state.
+    mf.set_diis(4, start=0)
     mf.set_convergence(1e-12, residual=1e-10)
     result = atv.scf.MP2(mf).calc_energy(frame)
     z = mf.spin_density_block("alpha", "alpha") - mf.spin_density_block("beta", "beta")
