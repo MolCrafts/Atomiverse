@@ -362,11 +362,11 @@ ATV_COMPONENT("angle.charmm", kChains, backend::AngleCharmm{{5.}, {1.8}, {2.}, {
 // Best times were 0.185119 s here and 0.2389 s for LAMMPS 22 Jul 2025 Update 4 (Bond timer, only angles active).
 ATV_COMPONENT("angle.cosine-shift", kChains, backend::AngleCosineShift{{5.}, {107 * std::numbers::pi / 180}});
 ATV_COMPONENT("angle.cosine-squared", kChains, backend::AngleCosineSquared{{5.}, {1.8}});
-// atv_perf run --case component.angle.dipole-cpu --size 36 --steps 100 --threads 1 --warmup 1 --repeats 1
-// Best of five alternating trials on AMD EPYC 9655, one thread, 46656 sites, 23328 angles, dt 1e-5.
-// Component 0.023338 s vs LAMMPS 22 Jul 2025 Update 4 Bond 0.047896 s (pair zero, fix nve).
-// Same snapshot with unshifted LJ (1,1,2.5), skin 0.3, after 100 steps warmup, MD.run(frame, 100)
-// 0.478458 s vs the same reference command("run 100 pre no") 0.590334 s.
+// atv_perf run --case component.angle.dipole-cpu --size 36 --steps 100 --threads 4 --warmup 1 --repeats 1
+// AMD EPYC 9655, 46656 sites, 23328 angles, dt 1e-5. Best of five alternating warmed trials.
+// Four threads: 0.0104273 s vs LAMMPS 22 Jul 2025 Update 4 Bond 0.028228 s (-sf omp -pk omp 4, zero 2.5, nve).
+// One thread: 0.0233029 s vs 0.047600 s without the suffix. Skin 0.3 throughout.
+// Same snapshot with unshifted LJ (1,1,2.5), four threads: Evaluate.run(frame) 0.0148402 s vs run 0 0.00971726 s.
 ATV_COMPONENT("angle.dipole", kDipoleAngles, backend::AngleDipole{{2.1}, {63 * std::numbers::pi / 180}});
 ATV_COMPONENT("angle.fourier", kChains, backend::AngleFourier{{5.}, {1.}, {0.5}, {0.2}});
 ATV_COMPONENT("dihedral.multi-harmonic", kChains, backend::DihedralMultiHarmonic{{{1., -1., 0.5, 0.2, 0.1}}});
