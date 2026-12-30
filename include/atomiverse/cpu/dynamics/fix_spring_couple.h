@@ -27,10 +27,10 @@ class FixSpringCouple final : public cpu::Bias
 
     /// @brief Identify the component.
     /// @return Diagnostic name.
-    std::string name() const override { return "fix_spring_couple"; }
+    [[nodiscard]] std::string name() const override { return "fix_spring_couple"; }
     /// @brief Schedule after physical forces.
     /// @return Verlet post-force binding.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::post_force, 100)};
     }
@@ -45,38 +45,38 @@ class FixSpringCouple final : public cpu::Bias
     void launch(const LaunchContext& ctx) override;
     /// @brief Return the stiffness.
     /// @return Energy per squared length.
-    double stiffness() const noexcept { return k_; }
+    [[nodiscard]] double stiffness() const noexcept { return k_; }
     /// @brief Return the first membership bit.
     /// @return Bit selecting group A.
-    int group_a() const noexcept { return a_; }
+    [[nodiscard]] int group_a() const noexcept { return a_; }
     /// @brief Return the second membership bit.
     /// @return Bit selecting group B.
-    int group_b() const noexcept { return b_; }
+    [[nodiscard]] int group_b() const noexcept { return b_; }
     /// @brief Return the projected equilibrium offset.
     /// @return Lengths or null for excluded axes.
-    std::array<std::optional<double>, 3> offset() const noexcept { return offset_; }
+    [[nodiscard]] std::array<std::optional<double>, 3> offset() const noexcept { return offset_; }
     /// @brief Return the rest length.
     /// @return Distance in run units.
-    double r0() const noexcept { return r0_; }
+    [[nodiscard]] double r0() const noexcept { return r0_; }
     /// @brief Read the unwrapped center of mass of A.
     /// @return Cartesian coordinates [length].
-    std::array<double, 3> com_a() const noexcept { return com_a_; }
+    [[nodiscard]] std::array<double, 3> com_a() const noexcept { return com_a_; }
     /// @brief Read the unwrapped center of mass of B.
     /// @return Cartesian coordinates [length].
-    std::array<double, 3> com_b() const noexcept { return com_b_; }
+    [[nodiscard]] std::array<double, 3> com_b() const noexcept { return com_b_; }
     /// @brief Read the spring force on B.
     /// @return Cartesian force in run units.
-    std::array<double, 3> reaction() const noexcept { return {-force_[0], -force_[1], -force_[2]}; }
+    [[nodiscard]] std::array<double, 3> reaction() const noexcept { return {-force_[0], -force_[1], -force_[2]}; }
     /// @brief Read the latest spring contribution.
     /// @return Energy in run units.
-    double last_energy() const noexcept { return energy_; }
+    [[nodiscard]] double last_energy() const noexcept { return energy_; }
 
     /// @brief Read the spring force on A.
     /// @return Cartesian force in run units.
-    std::array<double, 3> force() const noexcept { return force_; }
+    [[nodiscard]] std::array<double, 3> force() const noexcept { return force_; }
     /// @brief Read tension (negative under compression).
     /// @return Signed force magnitude in run units.
-    double signed_force() const noexcept { return signed_force_; }
+    [[nodiscard]] double signed_force() const noexcept { return signed_force_; }
 
   private:
     double k_, r0_;

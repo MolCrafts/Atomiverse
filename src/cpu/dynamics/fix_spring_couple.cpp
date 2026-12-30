@@ -22,8 +22,10 @@ FixSpringCouple::FixSpringCouple(double K, int group_a, int group_b, std::array<
     if (!offset[0] && !offset[1] && !offset[2])
         throw std::invalid_argument("FixSpringCouple: enable at least one offset axis");
     for (const auto v : offset)
+    {
         if (v && !std::isfinite(*v))
             throw std::invalid_argument("FixSpringCouple: supply finite offsets or None");
+    }
 }
 namespace
 {
@@ -44,15 +46,24 @@ Moments group_moments(const Frame& f, int n, int a, int b, [[maybe_unused]] int 
     const auto column = columns.find(kAtomGroupMask.key);
     if (column == columns.end() || column->second.dtype() != kAtomGroupMask.dtype ||
         !(column->second.flags() & kColMigrate) || f.span(kAtomGroupMask).cols() != 1)
+    {
         throw std::invalid_argument(
             "FixSpringCouple: supply atoms.group_mask as one integer per atom with kColMigrate");
+    }
     const int* mask = f.span(kAtomGroupMask);
     const StorageReal* m = f.span(kAtom_mass);
     const ImageInt* image = f.span(kAtom_image);
     const StorageReal* x = f.span(kAtom_x);
     const StorageReal* y = f.span(kAtom_y);
     const StorageReal* z = f.span(kAtom_z);
-    double ma = 0, mb = 0, ax = 0, ay = 0, az = 0, bx = 0, by = 0, bz = 0;
+    double ma = 0;
+    double mb = 0;
+    double ax = 0;
+    double ay = 0;
+    double az = 0;
+    double bx = 0;
+    double by = 0;
+    double bz = 0;
     bool invalid = false;
 #pragma omp parallel for schedule(static) reduction(+ : ma, mb, ax, ay, az, bx, by, bz) reduction(|| : invalid)        \
     num_threads(team) if (team > 1)
@@ -63,7 +74,9 @@ Moments group_moments(const Frame& f, int n, int a, int b, [[maybe_unused]] int 
             continue;
         invalid |= !(m[i] > 0);
         const auto h = cpu::internal::image_offset(f.box, image, i);
-        const double u = m[i] * (x[i] + h[0]), v = m[i] * (y[i] + h[1]), w = m[i] * (z[i] + h[2]);
+        const double u = m[i] * (x[i] + h[0]);
+        const double v = m[i] * (y[i] + h[1]);
+        const double w = m[i] * (z[i] + h[2]);
         if (mask[i] & a)
         {
             ma += m[i];
@@ -80,8 +93,10 @@ Moments group_moments(const Frame& f, int n, int a, int b, [[maybe_unused]] int 
         }
     }
     if (invalid || !std::isfinite(ma) || !std::isfinite(mb) || ma <= 0 || mb <= 0)
+    {
         throw std::invalid_argument("FixSpringCouple: use nonnegative masks and nonempty groups with "
                                     "finite positive masses");
+    }
     return {ma, mb, {ax / ma, ay / ma, az / ma}, {bx / mb, by / mb, bz / mb}, mask};
 }
 } // namespace
@@ -105,8 +120,8 @@ void FixSpringCouple::launch(const LaunchContext& ctx)
     double rr = 0;
     for (int j = 0; j < 3; ++j)
     {
-        if (offset_[j])
-            d[j] = com_b_[j] - com_a_[j] - *offset_[j];
+        if (const auto coordinate = offset_[j])
+            d[j] = com_b_[j] - com_a_[j] - *coordinate;
         rr += d[j] * d[j];
     }
     // Clamp the radius in U and in the denominator only. The projected
@@ -127,7 +142,9 @@ void FixSpringCouple::launch(const LaunchContext& ctx)
     // For an overlap, combine 1/Ma - 1/Mb before touching the physical
     // force. Equal masses then cancel exactly, even on a loaded atom.
     const double shared = (group.mb - group.ma) / std::max(group.ma, group.mb) / std::min(group.ma, group.mb);
-    std::array<double, 3> fa{}, fb{}, both{};
+    std::array<double, 3> fa{};
+    std::array<double, 3> fb{};
+    std::array<double, 3> both{};
     for (int j = 0; j < 3; ++j)
     {
         fa[j] = force_[j] / group.ma;

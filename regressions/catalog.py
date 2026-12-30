@@ -1289,7 +1289,7 @@ def _spring_self_ramp(frame, want):
 def _spring_couple(frame, want):
     tags = frame["atoms"]["tag"]
     frame["atoms"].insert("group_mask", (1 + tags % 3).astype(np.uint64))
-    _start(frame, atv.md.FixSpringCouple(2.5, 1, 2, (0.5, None, -1.0), r0=1.0))
+    _start(frame, atv.md.FixSpringCouple(2.5, 1, 2, (2.0, None, -1.0), r0=0.5))
 
 
 def _spring_tether(frame, want):

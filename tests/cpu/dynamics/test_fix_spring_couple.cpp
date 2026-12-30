@@ -5,11 +5,12 @@
 #include <gtest/gtest.h>
 #include <limits>
 
+namespace
+{
 using namespace ATV;
 
-class FixSpringCouple : public testing::Test
+struct FixSpringCouple : testing::Test
 {
-  protected:
     cpu::Context ctx;
     cpu::Frame f{2};
     cpu::md::FixSpringCouple spring{2, 1, 2, {0, std::nullopt, 0}, 1};
@@ -173,3 +174,4 @@ TEST_F(FixSpringCouple, LaunchCancelsSharedLoadsBeforeAccumulation)
     EXPECT_EQ(f.span(kAtom_fx)[0], 1);
     EXPECT_EQ(f.span(kAtom_fx)[1], 0);
 }
+} // namespace
