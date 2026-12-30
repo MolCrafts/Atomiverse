@@ -1,3 +1,8 @@
+// atv_perf run --case scf.mbd-cpu --size 420 --threads 1 --warmup 1 --repeats 1
+// 420 parallel waters (1260 atoms), 4 Å apart, fixed ratios, beta=0.83, a=6, 15 nodes.
+// AMD EPYC 9655, one busy thread, best of five alternating samples after warm-up.
+// Native 5.82674 s, Python MBD.calc_energy with setup and screened_alpha 5.62212 s,
+// libMBD 0.16.0 cmbd_mbd_scs_energy with setup and screened output 44.47658 s.
 #include "atomiverse/cpu/scf/mbd.h"
 #include "water_chain.h"
 

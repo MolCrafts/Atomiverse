@@ -45,6 +45,21 @@ TEST(MBD, CalcEnergyScreensDistortedWater)
         EXPECT_NEAR(model.screened_alpha()[i], alpha[i], 1e-6 * alpha[i]);
 }
 
+TEST(MBD, CalcEnergyRequiresSupportedAtomicNumbers)
+{
+    MBD model;
+    Frame frame(1);
+    frame.block("atoms").insert(kAtomHirshfeldRatio.key, kHirshfeldRatioColumn);
+    frame.span(kAtom_x)[0] = 0;
+    frame.span(kAtom_y)[0] = 0;
+    frame.span(kAtom_z)[0] = 0;
+    frame.span(kAtomHirshfeldRatio)[0] = 1;
+    frame.span(kAtom_atomic_number)[0] = 103;
+    EXPECT_THROW(model.calc_energy(frame), std::runtime_error);
+    frame.block("atoms").erase(kAtom_atomic_number.key);
+    EXPECT_THROW(model.calc_energy(frame), std::invalid_argument);
+}
+
 TEST(MBD, CalcEnergyRejectsEmptyOrGhostAtoms)
 {
     MBD model;
