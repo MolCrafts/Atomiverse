@@ -654,6 +654,31 @@ void bind_type_coefficients(nb::module_& m)
         .def_ro("sigma", &R4TypeCoeff::sigma)
         .def_ro("cutoff", &R4TypeCoeff::cutoff);
 
+    using Distance = cpu::ImproperDistanceHarmonic;
+    nb::class_<Distance, cpu::Component>(
+        m, "ImproperDistanceHarmonic",
+        "Ordered I,J,K,L improper with energy K (q - target)^2. The distance coordinate is the signed "
+        "height of I above JKL along JK cross KL. For squared_distance supply the target in length^2. "
+        "Index both tables by zero-based improper type. K has units of energy per q squared.")
+        .def(
+            "__init__",
+            [](Distance* p, std::vector<double> K, std::vector<double> target, const std::string& coordinate) {
+                if (coordinate != "distance" && coordinate != "squared_distance")
+                {
+                    throw std::invalid_argument(
+                        "DistanceHarmonic: coordinate must be 'distance' or 'squared_distance'");
+                }
+                new (p) Distance(std::move(K), std::move(target),
+                                 coordinate == "distance" ? Distance::Coordinate::distance
+                                                          : Distance::Coordinate::squared_distance);
+            },
+            nb::arg("K"), nb::arg("target"), nb::arg("coordinate") = "distance")
+        .def_prop_ro("K", &Distance::K)
+        .def_prop_ro("target", &Distance::target)
+        .def_prop_ro("coordinate", [](const Distance& p) {
+            return p.coordinate() == Distance::Coordinate::distance ? "distance" : "squared_distance";
+        });
+
     nb::class_<cpu::ImproperUmbrella, cpu::Component>(
         m, "ImproperUmbrella",
         "Ordered I,J,K,L umbrella for local Evaluate and MD. IL is measured against plane IJK. "
@@ -863,6 +888,9 @@ void bind_pairs(nb::module_& m)
         .def_prop_ro("coeffs", &Cubic::coeffs, "Input rows before mixing, with one (0, 0) row for a uniform well.")
         .def_prop_ro("special", &Cubic::special, "Weights for 1-2, 1-3 and 1-4 neighbors.")
         .def_prop_ro("cutoff", &Cubic::pair_cutoff, "Largest interaction radius in run length units.");
+
+    nb::class_<cpu::PairMartini3, cpu::Component>(m, "_PairMartini3")
+        .def(nb::init<std::vector<LJTypeCoeff>, double, double, double>());
 
     using CutSoft = cpu::PairLJCutSoft;
     nb::class_<CutSoft, cpu::Component>(
@@ -1392,6 +1420,22 @@ void bind_bonds_and_torsions(nb::module_& m)
                       std::vector<double>>(),
              nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("delta"));
 
+    nb::class_<cpu::BondFeneNM, cpu::Component>(
+        m, "BondFeneNM",
+        "FENE with an unshifted n-m core for r < r0. Supply K [energy/length²], R0 [length], "
+        "E0 [energy], r0 [length] and distinct positive exponents n, m per zero-based bond type. "
+        "Clamps q = 1 - (r/R0)**2 below 0.02 and rejects q <= -0.21 or coincidence. "
+        "Exclude directly bonded LJ pairs on the pair evaluator.")
+        .def(nb::init<const std::vector<double>&, const std::vector<double>&, const std::vector<double>&,
+                      const std::vector<double>&, const std::vector<double>&, const std::vector<double>&>(),
+             nb::arg("K"), nb::arg("R0"), nb::arg("E0"), nb::arg("r0"), nb::arg("n"), nb::arg("m"))
+        .def_prop_ro("K", &cpu::BondFeneNM::K)
+        .def_prop_ro("R0", &cpu::BondFeneNM::R0)
+        .def_prop_ro("E0", &cpu::BondFeneNM::E0)
+        .def_prop_ro("r0", &cpu::BondFeneNM::r0)
+        .def_prop_ro("n", &cpu::BondFeneNM::n)
+        .def_prop_ro("m", &cpu::BondFeneNM::m);
+
     nb::class_<cpu::DihedralHelix, cpu::Component>(
         m, "DihedralHelix",
         "Guo–Thirumalai torsion A(1-cos φ) + B(1+cos 3φ) + C(1+cos(φ+π/4)). "
@@ -1412,6 +1456,28 @@ void bind_bonds_and_torsions(nb::module_& m)
         .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("phi0"))
         .def_prop_ro("K", &cpu::DihedralCosineSquaredRestricted::K)
         .def_prop_ro("phi0", &cpu::DihedralCosineSquaredRestricted::phi0);
+    nb::class_<cpu::SphericalTerm>(
+        m, "SphericalTerm",
+        "C times three offset-minus-cosine factors for torsion and bends. Shifts a, b, c in radians.")
+        .def(nb::init<double, double, double, double, double, double, double, double, double, double>(), nb::arg("C"),
+             nb::arg("K"), nb::arg("a"), nb::arg("u"), nb::arg("L"), nb::arg("b"), nb::arg("v"), nb::arg("M"),
+             nb::arg("c"), nb::arg("w"))
+        .def_ro("C", &cpu::SphericalTerm::C)
+        .def_ro("K", &cpu::SphericalTerm::K)
+        .def_ro("a", &cpu::SphericalTerm::a)
+        .def_ro("u", &cpu::SphericalTerm::u)
+        .def_ro("L", &cpu::SphericalTerm::L)
+        .def_ro("b", &cpu::SphericalTerm::b)
+        .def_ro("v", &cpu::SphericalTerm::v)
+        .def_ro("M", &cpu::SphericalTerm::M)
+        .def_ro("c", &cpu::SphericalTerm::c)
+        .def_ro("w", &cpu::SphericalTerm::w);
+    nb::class_<cpu::DihedralSpherical, cpu::Component>(
+        m, "DihedralSpherical",
+        "Couple the ordered torsion in [0, 2*pi) and both interior bends. Supply one sequence of "
+        "SphericalTerm per type_id. Only unused types may have empty rows.")
+        .def(nb::init<std::vector<std::vector<cpu::SphericalTerm>>>(), nb::arg("terms"))
+        .def_prop_ro("terms", &cpu::DihedralSpherical::terms);
     nb::class_<cpu::DihedralTable, cpu::Component>(m, "DihedralTable",
                                                    "Periodic linear or cubic spline tables per type (rad, energy, "
                                                    "energy/rad). "
@@ -2013,6 +2079,13 @@ void bind_list_and_angles(nb::module_& m)
         "K (cos(theta) - cos(theta0))^2. Supply K in run energy units and "
         "theta0 in radians per angle type.")
         .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("theta0"));
+    nb::class_<cpu::AngleDipole, cpu::Component>(
+        m, "AngleDipole",
+        "Ordered (dipole, reference, dummy) angles. K in energy units and gamma0 in radians per raw type. "
+        "Fixed laboratory moments, zero angle virial and no energy for a vanishing force couple.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("gamma0"))
+        .def_prop_ro("K", &cpu::AngleDipole::K)
+        .def_prop_ro("gamma0", &cpu::AngleDipole::gamma0);
     nb::class_<cpu::AngleCharmm, cpu::Component>(
         m, "AngleCharmm",
         "Local CHARMM angle for Evaluate or MD. Supply K (energy/rad²), theta0 "
@@ -2049,6 +2122,14 @@ void bind_list_and_angles(nb::module_& m)
                                                   "K has energy units and C0, C1, C2 are dimensionless.")
         .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, std::vector<double>>(),
              nb::arg("K"), nb::arg("C0"), nb::arg("C1"), nb::arg("C2"));
+
+    nb::class_<cpu::AngleFourierSimple, cpu::Component>(
+        m, "AngleFourierSimple",
+        "Local Evaluate or MD bend K(1 + C cos(n theta)). Give one finite triple per zero-based angle type. "
+        "K uses run energy units, C and n are dimensionless. Active noninteger modes have no gradient at pi.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("C"),
+             nb::arg("n"))
+        .def_prop_ro("rows", &cpu::AngleFourierSimple::rows, "Signed (K, C, n) triples in angle type order.");
 
     nb::class_<cpu::AngleGaussian, cpu::Component>(
         m, "AngleGaussian",

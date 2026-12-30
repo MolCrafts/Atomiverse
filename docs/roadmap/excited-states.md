@@ -24,6 +24,7 @@ Response and many-body methods on HF/KS references. Legend:
 | UKS LSDA TDDFT total forces | ✓ | ○ | [evidence](../../python/tests/test_uks_tddft_forces.py) |
 | TDA NAC vectors | ✓ | ○ | RHF singlet vectors and norms through `TDA<RHF>::nac_vectors` and Python `TDA.nac_vectors` / `TDA.nac_strength`. No FSSH uses them. PySCF 2.15.1 spin determinant overlaps for water and formaldehyde. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/tddft/tda-nac) |
 | Real-time TDHF (RHF) | ◐ | ◐ | `RTTDHF::run(frame)` with fixed nuclei and an electric impulse. Frozen and self-consistent evolution. CUDA requires conditional graphs, unshifted molecular RHF through g and a dense ERI tensor with at most 215 Cartesian orbitals. H₂ and water STO-3G pins in [`scf/rt-td`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rt-td). |
+| Real-time TDHF (UHF) | ✓ | ○ | [evidence](../../python/tests/test_rt_td_uhf.py) |
 | Real-time TDDFT | ○ | ○ | |
 | CVS TDDFT | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/tddft/cvs-rew) LSDA UKS selects the lowest occupied orbitals per spin. [evidence](../../python/tests/test_uks_core_window.py) |
 | REW TDDFT | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/tddft/cvs-rew) LSDA UKS retains coupled pairs by inclusive gap in eV, including single-spin windows. [evidence](../../python/tests/test_uks_core_window.py) |
@@ -61,7 +62,7 @@ Response and many-body methods on HF/KS references. Legend:
 | ---------- | :-: | :--: | ----- |
 | TD-DFTB | ✓ | ○ | DFTB2.td_casida on closed-shell Γ mio. H₄ and H₂O singlet and triplet energies pinned to DFTB+ 26.1 within 1e-4 eV. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/td-dftb) Beyond Γ, CPU mio singlets and triplets on insulating C₂ and C₄ meshes agree within 1e-4 eV with weighted Niehaus response from DFTB+ 26.1 orbitals and charge probes. Mesh optics remain open. [evidence](../../python/tests/test_td_dftb2_kmesh.py) DFTB3.td_casida covers neutral closed-shell 3ob cluster singlets. Water and formaldehyde match the projected full charge response of DFTB+ 26.1 orbitals and frozen shifts within 1e-4 eV. [evidence](../../python/tests/test_td_dftb3.py) |
 | TD-DFTB excited gradient / NAC | ○ | ○ | |
-| sTDA / sTDDFT / sTDA-xTB | ○ | ○ | |
+| sTDA / sTDDFT / sTDA-xTB | ◐ | ○ | sTDA-xTB isolated neutral closed-shell H/C/N/O singlets only. sTDA and sTDDFT remain open. [evidence](../../python/tests/test_stda_xtb.py) |
 
 ## 5. Green’s function and many-body
 

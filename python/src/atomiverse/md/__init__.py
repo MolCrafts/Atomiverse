@@ -632,6 +632,10 @@ class MD:
         The periodic constructor with beta, cutoff and accuracy always
         rebuilds. Read ``joint.last_mu`` in ascending atom tag order.
 
+        Register QEq for all-atom charge updates before the initial and
+        subsequent forces. Provide type_id, charge and a covering half list.
+        Only one charge solver can be attached to a driver.
+
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
         and ``ElastanceObserver``. Each solver belongs to one live driver.
         Register each observer instance once. Each type selected by the
@@ -663,6 +667,7 @@ class MD:
         cpu_only = isinstance(
             component,
             (
+                _cpp.QEq,
                 _cpp.FixMove,
                 _cpp.FixWallLJ1043,
                 _cpp.FixWallReflect,
@@ -710,7 +715,7 @@ class MD:
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
                 "VirtualSites, ClassicalPolarization, PotentialProfile, "
                 "SpeciesDensityProfile, a fixed LJ wall, FixMove, FixWallReflect, FixRecenter, "
-                "FixLincs, FixSettle, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, DipoleElectrodeJoint, "
+                "FixLincs, FixSettle, ZeroMomentum, ConfigurationalTemperature, QEq, ConstPotBO, DipoleElectrodeJoint, "
                 "CapacitanceChargeFluctuation, ChargeChargeAutocorr, "
                 "ElastanceObserver, ElectrodeChargeObserver, "
                 "ElasticSolid, ContinuumTie or ContinuumContact, got "
@@ -978,7 +983,7 @@ class MD:
         positions / velocities / forces / energy back into *frame* in place.
 
         Raises ``RuntimeError`` before any compute if an electrostatic
-        evaluator, ``ClassicalPolarization``, ``PotentialProfile``,
+        evaluator, ``QEq``, ``ClassicalPolarization``, ``PotentialProfile``,
         ``ElectrodeChargeObserver`` or ``CapacitanceChargeFluctuation`` is registered
         and *frame* has no per-atom ``charge`` column. Supply charges in the
         Frame's source units. After import, a missing column is
@@ -1074,6 +1079,7 @@ _MD_EVALUATORS = (
     _cpp.FixSetForce,
     _cpp.FixSMD,
     _cpp.FixSpringSelf,
+    _cpp.FixSpringCouple,
     _cpp.FixSpringTether,
     _cpp.FixViscous,
     _cpp.FixWallHarmonic,

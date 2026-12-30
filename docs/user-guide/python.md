@@ -641,6 +641,63 @@ For dynamics, pass the same kind of evaluator to `atv.md.MD.set_evaluator`
 and set an integrator. The example reports eV and eV/Å. See the
 [force-field roadmap](../roadmap/force-fields.md#1-bonded) for backend coverage.
 
+## Generalized FENE bonds
+
+Use `atv.potentials.bond.FeneNM` for a finitely extensible spring with
+a short-range core whose exponents you choose. Each argument is a table
+indexed by the zero-based bond `type_id`. Supply one edge per bond.
+In run units, `K` is a positive energy per length squared, `R0` and `r0`
+are positive lengths and `E0` is a nonnegative energy. All parameters
+must be finite. The dimensionless exponents `n` and `m` can be distinct
+positive real numbers in either order.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("x", np.array([3.0, 3.9375]))
+atoms.insert("y", np.full(2, 4.0))
+atoms.insert("z", np.full(2, 5.0))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint64))
+frame["bonds"] = bonds
+
+term = atv.potentials.bond.FeneNM(K=[30], R0=[1.5], E0=[1], r0=[1], n=[14], m=[7])
+sim = atv.Evaluate(device="cpu", units="lj")
+sim.set_evaluator(term)
+sim.run(frame)
+print(frame.meta["energy_bond"])  # 16.043242298164717 in reduced LJ units
+```
+
+For minimum-image distance $r$, the spring contributes
+$-K R_0^2 \log(q)/2$ with $q=1-r^2/R_0^2$. Below $r_0$, the bond
+also contributes $E_0(m x^n-n x^m)/(n-m)$ with $x=r_0/r$.
+The core force approaches zero at $r_0$. Its energy jumps from
+$-E_0$ to zero there because the core is unshifted. Set `E0` to zero to
+omit it. Both contributions count toward `energy_bond`.
+
+At $q < 0.02$ the evaluator warns and uses 0.02 for both spring energy
+and force. In this region the force no longer follows the derivative
+of the clamped energy. Coincident endpoints, nonfinite distances and
+$q \le -0.21$ raise an error. Avoid crossing the energy jump or entering
+the clamp when testing energy conservation.
+
+For local dynamics pass the term to `atv.md.MD.set_evaluator`. Pair
+interactions are independent. To exclude only directly bonded pairs,
+register `atv.neighbor.NeighborList(2.5, 0.3)` with `set_neighbor` and
+`atv.potentials.pair.LJCut(1, 1, 2.5, s12=0, s13=1, s14=1, energy_shift=False)`
+with `set_evaluator` before running. See the
+[force-field roadmap](../roadmap/force-fields.md#1-bonded) for backend coverage.
+
 ## Expanded FENE bonds
 
 Use `atv.potentials.bond.FeneExpand` for beads whose spring and repulsive Lennard-Jones
@@ -1108,6 +1165,62 @@ the parameters at registration, so you can reuse the same
 On CUDA, each positive inverse width in `eta_by_type` must remain finite
 and nonzero when converted to the force precision (`float` in mixed and
 single builds). Otherwise, `set_evaluator` raises `ValueError` at registration.
+
+### Permanent dipole angle
+
+Use `atv.potentials.angle.Dipole(K, gamma0)` to restrain a moment relative
+to another site. Each angle lists three distinct **atom rows** in order.
+The first carries the moment, the second is the reference and the third
+is a dummy whose position has no effect. The angle type indexes both
+tables directly. Supply `K` in energy units and `gamma0` in radians.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12)
+atoms = molpy.Block()
+atoms.insert("type_id", np.ones(3, dtype=np.uint64))
+atoms.insert("mass", np.ones(3))
+atoms.insert("x", np.array([1.0, 2.0, 3.0]))
+atoms.insert("muy", np.array([1.0, 0.0, 0.0]))
+for key in ("y", "z", "mux", "muz", "vx", "vy", "vz"):
+    atoms.insert(key, np.zeros(3))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("atomk", 2), ("type_id", 1)):
+    angles.insert(key, np.array([value], dtype=np.uint64))
+frame["angles"] = angles
+
+driver = atv.Evaluate(units="lj")
+driver.set_evaluator(atv.potentials.angle.Dipole([0.0, 2.1], [0.0, np.deg2rad(63)]))
+driver.run(frame)
+print(frame.meta["energy_angle"], frame["atoms"]["tqz"])
+
+md = atv.md.MD(dt=0.001, units="lj")
+md.set_evaluator(atv.potentials.angle.Dipole([0.0, 2.1], [0.0, np.deg2rad(63)]))
+md.run(frame, 1)
+```
+
+The Orsi–Ding energy is \(K(\cos\gamma-\cos\gamma_0)^2\), where
+\(\gamma\) is the angle between the first site's finite nonzero moment
+and the minimum-image vector \(d\) from it to the reference. Supply all
+three moment columns in charge times length. Other sites may have zero moments.
+No charges or neighbor list are needed for this term alone.
+
+The first site receives torque \(\tau\) in energy units. The reference
+receives force \(d\times\tau/|d|^2\) and the first site receives its opposite.
+By convention the angle adds zero to all six virial components. A separation
+below \(10^{-100}\) skips the term. When \(|d\times\tau|<10^{-100}\)
+the torque is retained but the force and energy are omitted, even for
+a collinear moment away from its preferred angle.
+
+Use local Evaluate or velocity Verlet MD. Moments stay fixed in the laboratory
+frame and the driver reports torques without integrating rotations. This
+restraint does not support rRESPA.
 
 ### Cutoff permanent dipoles with Lennard-Jones sites
 
@@ -2058,6 +2171,79 @@ other than 12-6, a Coulomb `delta`, a CHARMM dihedral weight `w`). The frame's
 atom kind is the force-field type, so the XYZ recorder, which spells a kind as
 an element, does not apply to it; write structures with molpy's writers from
 the typed frame.
+
+## Martini 3 beads
+
+Use `atv.forcefield.compile(frame, pairs=..., bonds=..., angles=...)` for
+Martini 3. Passing `pairs` selects `atv.forcefield.compile_martini3`, so
+both calls accept the same bead tables and keyword options. Omit the molpy force field and all `kspace_*` settings.
+Supply `bonds` and `angles` only for topology present in the Frame.
+
+The compiler translates explicit bead parameters into a
+shifted 12–6 and reaction-field pair evaluator, harmonic stretches and
+squared-cosine bends. Supply a fully periodic box wider than twice the cutoff
+in each direction, positions, masses, fixed charges (including zeros), and
+either `type` labels or nonnegative integer `type_id` values. Only the
+`atoms`, `bonds` and `angles` blocks may contain rows. Within each block
+that supplies both columns, each label must map to exactly one ID and each
+ID to exactly one label. Use the labels as parameter keys in that case.
+The compiler renumbers active types on a copy and preserves atom tags and order.
+
+Here are two W beads from the [Martini 3.0.0 tables](https://github.com/marrink-lab/martini-forcefields/tree/main/martini_forcefields/regular/v3.0.0/gmx_files).
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "real"
+frame.box = molpy.Box.cube(32.0)
+atoms = molpy.Block()
+atoms["type"] = np.array(["W", "W"])
+atoms["mass"] = np.array([72.0, 72.0])
+atoms["charge"] = np.zeros(2)
+atoms["x"] = np.array([1.0, 6.0])
+atoms["y"] = np.zeros(2)
+atoms["z"] = np.zeros(2)
+frame["atoms"] = atoms
+
+model = atv.forcefield.compile(frame, pairs={("W", "W"): (0.47, 4.65)})
+driver = atv.Evaluate(units=model.units)
+driver.set_neighbor(atv.neighbor.NeighborList(model.cutoff, 2.75))
+for term in model.evaluators:
+    driver.set_evaluator(term)
+driver.run(model.frame)
+print(model.frame.meta["energy"], model.frame["atoms"]["fx"])
+```
+
+Pass every unordered pair as `(sigma_nm, epsilon_kJ_mol)`, including unlike
+pairs. For example, Q5–C1 uses 0.620 nm. Supply `bonds` and `angles` mappings
+keyed by the topology types. Bond rows give equilibrium length in nm and
+stiffness in kJ/mol/nm². Angle rows give degrees and stiffness in kJ/mol.
+Bonds contribute $k(r-r_0)^2/2$ and angles contribute
+$k(\cos\theta-\cos\theta_0)^2/2$. Endpoints `atomi`, `atomj`, and `atomk`
+index zero-based rows. Only direct bonds are excluded (`nrexcl=1`).
+Independent exclusions, constraints and torsions are unsupported.
+
+Both pair terms vanish at `cutoff_nm=1.1`. The 12–6 energy shift leaves
+forces unchanged. With $D = \epsilon_{\rm out}/\epsilon_{\rm in}$, the electrostatic
+energy for charges in elementary charge units and distances in nm is
+
+$$
+\frac{138.93545764438198\,q_i q_j}{\epsilon_{\rm in}}
+\left(\frac{1}{r} + \frac{(D-1)r^2}{(2D+1)r_c^3}
+- \frac{3D}{(2D+1)r_c}\right)\quad\text{kJ/mol}.
+$$
+
+The defaults are `dielectric_in=15` and a conducting exterior
+(`dielectric_out=math.inf`). There is no self energy, switching or tail
+correction. One neighbor walk adds both terms to `energy_pair`. The default
+`units="real"` converts nm to Å and divides kJ/mol by 4.184. Other run
+styles use the same scales as `atv.units.convert`. Recompile after changing
+bead types, topology or parameters. Run `python examples/python/martini3.py`
+from the repository root for a complete DPPC and water example based on
+[Souza et al. (2021)](https://doi.org/10.1038/s41592-021-01098-3).
 
 ## AM1 semiempirical single point, forces and BOMD
 
@@ -4488,7 +4674,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_integrator` | `ParrinelloRahmanNPT(T, P, tau_T, tau_P, dt)` | Full-cell MTK NPT — cell tilts evolve; replaces the plain integrator (note the argument order) |
 | `set_observer` | `md.InitVelocity(T, seed)` | Maxwell-Boltzmann init |
 | `set_observer` | `md.ConstPotBO(eta)` | Call `bo.set_field(Ex, Ey, Ez)` [V/Å] before attachment for the [finite-field charge response](../tutorial/methods/md-electric-fields.md#neutral-electrode-python). Add `md.FixEfield(*E)` once via `set_evaluator` for the applied forces. Use `bo.set_thomas_fermi` with a common site density or per-row volumes for [finite screening](../tutorial/methods/md-thomas-fermi.md#python-screening). |
-| `set_observer` | `md.ConstPotBO(eta, alpha, cutoff, accuracy)` | For an [open-z slab](../tutorial/methods/md-constant-potential.md#open-z-ewald-cell), choose `bo.set_solver("cg")` before attachment to solve in the neutral subspace, or keep the default `"cholesky"`. Set CG limits with `bo.set_convergence(tol)` and `bo.set_max_iter(max_iter)`. Read `bo.last_iters` after the run. Call `bo.set_thomas_fermi(l_tf=0.5, site_density=1/16)` for a length in Å and density in Å⁻³. Alternatively supply `site_volume` in Å³ in the row order of the next run. Zero length disables screening. |
+| `set_observer` | `md.ConstPotBO(eta, alpha, cutoff, accuracy)` | For an [open-z slab](../tutorial/methods/md-constant-potential.md#open-z-ewald-cell), choose `bo.set_solver("cg")` before attachment to solve in the neutral subspace, or keep the default `"cholesky"`. Set CG limits with `bo.set_convergence(tol)` and `bo.set_max_iter(max_iter)`. Enable [ASPC](../tutorial/methods/md-constant-potential.md#electrode-charge-predictor) with `bo.set_predictor(2)` for a warm start from step four. Read `bo.last_iters`, `bo.last_used_predictor` and `bo.last_slab_guess` (e, ascending tags, empty on a cold solve). A new Frame, external edits or changing order clears slab history. Call `bo.set_thomas_fermi(l_tf=0.5, site_density=1/16)` for a length in Å and density in Å⁻³. Alternatively supply `site_volume` in Å³ in the row order of the next run. Zero length disables screening. |
 | `set_observer` | `md.ConstPotBO(eta, alpha, cutoff, accuracy)` | For a [normal field in an open-z cell](../tutorial/methods/md-constant-potential.md#normal-electric-field), call `bo.set_field(0, 0, Ez)` before attachment. Register one matching `md.FixEfield` for applied work and forces. |
 | `set_observer` | `md.PotentialProfile(n_bins, z_min, z_max)` | [Planar charge density, field and potential](../tutorial/methods/md-electrode-observables.md#potential-profile-observer) from explicit charges on either local device. The last registered window writes its edge drop to `frame.meta["potential_drop"]` |
 | `set_observer` | `md.SpeciesDensityProfile(species_types, n_bins, z_min, z_max)` | [Planar number density](../tutorial/methods/md-electrode-observables.md#species-density-profile) by force-field type, with in-window counts and a mean over steps |
@@ -4528,12 +4714,15 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | [`bond.MM3(K, r0)`](#mm3-bond-stretching) | Anharmonic stretch with per-type stiffness [energy/length²] and equilibrium distance [length]. Requires a physical length scale. |
 | `set_evaluator` | `bond.Morse(D0, alpha, r0)` | Unshifted Morse bond `D0 (1 − exp(−alpha (r − r0)))²`. Supply one positive, finite value per type for each parameter in run units of energy, inverse length and length, respectively. |
 | `set_evaluator` | `bond.Table(radii, energies, forces, points, fp=[], interpolation="linear")` | Independent linear or cubic spline lookup of bond energy and radial force. |
+| `set_evaluator` | `dihedral.Spherical(terms)` | Products coupling a torsion to both bends. One sequence of `dihedral.SphericalTerm` per type. |
 | `set_evaluator` | `dihedral.Table(angles, energies, torques, points)` | Periodic linear or spline energy and torque lookup. |
 | `set_evaluator` | `dihedral.TableCut(angles, energies, torques, points, K, theta_lo, theta_hi, spline=False)` | Weight a periodic table by both adjoining bends. |
 | `set_evaluator` | `bond.Fene(K, R0)` | Kremer-Grest FENE bond `−½KR₀²ln(1 − (r/R₀)²)`; `r ≥ R0` raises `RuntimeError` rather than reporting an infinite energy. `K` [eV/Å²], `R0` [Å], per bond type |
+| `set_evaluator` | `bond.FeneNM(K, R0, E0, r0, n, m)` | [Generalized FENE spring with an unshifted n–m core](#generalized-fene-bonds) |
 | `set_evaluator` | `angle.Harmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
 | `set_evaluator` | `angle.Charmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
 | `set_evaluator` | `angle.Fourier(K, C0, C1, C2)` | Three-term Fourier bending energy |
+| `set_evaluator` | `angle.FourierSimple(K, C, n)` | Single Fourier mode with real order |
 | `set_evaluator` | `angle.Gaussian(temperature, peaks)` | Gaussian mixture bending at a fixed reference temperature |
 | `set_evaluator` | `angle.MM3(K, theta0)` | Sixth-order bending energy and independent angular force. Supply K in energy/rad² and theta0 in radians. |
 | `set_evaluator` | `angle.NanotubeBend(rows)` | Carbon or custom nanotube bending, optionally with buckling |
@@ -4546,6 +4735,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `dihedral.MultiHarmonic(Cn)` | Dihedral `Σₙ Cₙ cosⁿφ`. `Cn` [eV], one coefficient list per dihedral type |
 | `set_evaluator` | `dihedral.Charmm(K, n, delta)` | CHARMM periodic torsion `K(1 + cos(nφ − δ))`. `K` [eV], `n` an integer multiplicity ≥ 1 (minima per full turn), `delta` [rad], per dihedral type |
 | `set_evaluator` | `improper.CosineSquared(K, chi0)` | [Cosine-squared improper](#cosine-squared-impropers) on the two directed outer bonds. Supply one amplitude in run energy units and one phase in radians per type. |
+| `set_evaluator` | [`improper.DistanceHarmonic(K, target, coordinate="distance")`](#plane-distance-impropers) | Harmonic energy in the signed height of I above JKL or its square. |
 | `set_evaluator` | `improper.Harmonic(K, chi0)` | Harmonic out-of-plane torsion `K(χ − χ₀)²`; reads the frame's `impropers` block. `K` [eV/rad²], `chi0` [rad], per improper type |
 | `set_evaluator` | `improper.Umbrella(K, w0)` | [Ordered inversion about the first atom](#ordered-umbrella-impropers). Per-type `K` [eV] and `w0` [rad] |
 | `set_pressure_series` | `path, every, epsilon_ev, direction` | [Lab-frame pressure during deformation](#lab-frame-pressure-during-deformation) |
@@ -4657,6 +4847,60 @@ and xy. Use an upper-triangular cell. The integrator deforms the cell,
 remaps velocities at periodic boundaries and includes its own Nosé–Hoover
 chain (default length 1). Use it without another thermostat or deformation
 component. The MPI launcher cannot carry this integrator.
+
+#### Plane distance impropers
+
+Use `atv.potentials.improper.DistanceHarmonic` with local `Evaluate` or `MD`.
+In each ordered row I, J, K, L of the Frame's `impropers` block, I is the
+point and J, K, L define the plane. The normal `n` points along `JK × KL`.
+The signed height is `d = −n · IL` for unit `n`. Each vector uses its own
+minimum image. Keep the group compact across periodic boundaries so
+that the images describe one plane. A zero or nonfinite normal raises
+an error. Nearly collinear planes can give large forces.
+
+The virial contribution is `−d (dE/dd) n ⊗ n`. It uses the same images of
+JK, KL and IL as the energy, even when IJ or IK would wrap differently.
+
+Both choices use `K (q − target)²`. Supply equal, nonempty tables of
+finite values in run units indexed by zero-based improper `type_id`.
+Include any harmonic prefactor in `K`.
+
+| `coordinate` | q | Units of `target` | Units of `K` |
+| --- | --- | --- | --- |
+| `"distance"` (default) | d | length | energy/length² |
+| `"squared_distance"` | d² | length² | energy/length⁴ |
+
+For a compact group, exchanging K and L reverses the sign of d.
+Use the squared coordinate when either side is equivalent. For example,
+a preferred height of ±0.5 Å takes a target of 0.25 Å². At d = 0 the
+squared law has zero force even with a positive target.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+xyz = np.array([[4.25, 4.25, 5.0], [4.0, 4.0, 4.0], [5.0, 4.0, 4.0], [4.0, 5.0, 4.0]])
+for key, values in zip("xyz", xyz.T):
+    atoms.insert(key, values.copy())
+atoms.insert("mass", np.full(4, 12.0))
+frame["atoms"] = atoms
+terms = molpy.Block()
+for row, key in enumerate(("atomi", "atomj", "atomk", "atoml")):
+    terms.insert(key, np.array([row], dtype=np.uint32))
+terms.insert("type_id", np.array([0], dtype=np.uint32))
+frame["impropers"] = terms
+
+for coordinate, target in [("distance", 0.5), ("squared_distance", 0.25)]:
+    driver = atv.Evaluate(units="metal")
+    driver.set_evaluator(atv.potentials.improper.DistanceHarmonic([2.0], [target], coordinate))
+    driver.run(frame)
+    print(frame.meta["energy_improper"])  # 0.5 eV, then 1.125 eV
+```
 
 #### Ordered umbrella impropers
 
@@ -5462,8 +5706,7 @@ At this right angle cos θ vanishes and cos 2θ is −1, giving 4 eV.
 ```python
 import molpy
 import numpy as np
-from atomiverse.driver import Evaluate
-from atomiverse.potentials.angle import Fourier
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.box = molpy.Box.cube(20.0)
@@ -5480,11 +5723,47 @@ for i, key in enumerate(("atomi", "atomj", "atomk")):
     angles.insert(key, np.array([i], dtype=np.uint64))
 angles.insert("type_id", np.array([0], dtype=np.uint64))
 frame["angles"] = angles
-driver = Evaluate(device="cpu", units="metal")
-driver.set_evaluator(Fourier(K=[2], C0=[3], C1=[6], C2=[1]))
+driver = atv.Evaluate(device="cpu", units="metal")
+driver.set_evaluator(atv.potentials.angle.Fourier(K=[2], C0=[3], C1=[6], C2=[1]))
+driver.run(frame)
+print(frame.meta["energy_angle"])
+
+# At the same right angle the third harmonic vanishes, leaving 2 eV.
+driver = atv.Evaluate(device="cpu", units="metal")
+driver.set_evaluator(atv.potentials.angle.FourierSimple(K=[2], C=[-0.5], n=[3]))
 driver.run(frame)
 print(frame.meta["energy_angle"])
 ```
+
+For a single Fourier mode, use `atv.potentials.angle.FourierSimple(K, C, n)`
+with local `Evaluate` or `MD`. The energy is `K (1 + C cos(nθ))` with θ
+in radians. The scale K multiplies the constant too and uses run energy
+units. C and the real order n are dimensionless. Pass three finite,
+nonempty lists of equal length. Each zero-based angle type selects one
+row. Read the original signed triples through `rows`. Reversing the sign
+of n leaves the energy unchanged. At n = 0 the energy is constant at
+`K (1 + C)`.
+
+The same minimum-image and zero-length rules apply. Integer modes have
+zero force at both collinear geometries. At π a fractional mode with
+nonzero K and C has no unique Cartesian gradient, so requesting forces
+or a virial raises `RuntimeError`. Its energy remains defined. For a bend
+close to π, a nonzero cross product still defines the bending plane even
+when the cosine rounds to −1. The evaluator compensates for rounding in
+the cross product so exactly opposite legs are detected in any orientation.
+It uses the same bending plane for `atan2(sin θ, cos θ)`, forces and the
+virial. For example, with K = C = 1, n = 0.5 and legs (1, 0, 0) and
+(−1, δ, 0), the first atom's y force approaches −0.5 as δ approaches
+zero from above. At δ = 0 the energy is 1 and the gradient is undefined.
+
+For integer orders the evaluator differentiates the Chebyshev polynomial
+in x = cos θ by binary doubling, with cost logarithmic in the order.
+In the interior, dE/dx = KCn sin(nθ)/sin θ. At 60 degrees and n = 3
+this derivative vanishes. The [fourier/simple calculation in LAMMPS
+22 July 2025 Update 4](https://github.com/lammps/lammps/blob/stable_22Jul2025_update4/src/EXTRA-MOLECULE/angle_fourier_simple.cpp#L123)
+uses an endpoint approximation even here and gives −3KC. The reference
+checks use its energy and evaluate the same expression with
+`lepton no_offset` for the interior gradients.
 
 #### Integrated colloid interactions
 
@@ -6423,6 +6702,67 @@ If either adjacent **bond** angle has a sine below 0.001, the evaluator
 uses 0.001 for that sine in the torsion cosine $c$ and the Cartesian
 force projection. It then uses $1-c^2$ as the denominator, so even an
 exactly planar torsion can have finite energy.
+
+#### Spherical coupled torsions
+
+Use `atv.potentials.dihedral.Spherical` to let the torsional barrier depend on
+both adjacent bends. Each ordered `dihedrals` row $(i,j,k,l)$ contributes
+
+$$
+U = \sum_t C_t
+[u_t-\cos(K_t(\phi-a_t))]
+[v_t-\cos(L_t(\alpha-b_t))]
+[w_t-\cos(M_t(\beta-c_t))].
+$$
+
+The interior angles are $\alpha=\angle ijk$ and $\beta=\angle jkl$.
+The torsion $\phi$ turns from the projection of $i-j$ to that of $l-k$
+about the directed $j\to k$ axis by the right-hand rule. Each bond uses
+its minimum image. The bends lie in $[0,\pi]$ and the torsion in $[0,2\pi)$.
+A fractional $K$ can give a jump across zero. Choose an integer $K$ for a
+smooth periodic torsion. Planar torsions can carry torque. Collinear bonds
+leave a plane undefined and raise a run error.
+
+Pass `SphericalTerm(C, K, a, u, L, b, v, M, c, w)` with finite values,
+$C$ in run energy units, shifts $a,b,c$ in radians and dimensionless real
+multipliers and offsets. A zero multiplier leaves the offset minus one.
+For example, use $(M,c,w)=(0,0,2)$ to remove dependence on the last bend.
+Each zero-based `type_id` selects a sequence of terms. Only unused types
+can have empty sequences. The bends need no separate `angles` block.
+
+```python
+from math import radians
+
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.ortho([12, 12, 12])
+atoms = molpy.Block()
+xyz = np.array([[11.15, 0.35, 11.80], [12.35, -0.45, 12.45], [13.40, -0.87, 13.81], [13.85, 0.48, 13.53]])
+for axis, column in zip("xyz", (xyz % 12).T, strict=True):
+    atoms.insert(axis, column.copy())
+atoms.insert("mass", np.ones(4))
+frame["atoms"] = atoms
+torsions = molpy.Block()
+for i, label in enumerate("ijkl"):
+    torsions.insert("atom" + label, np.array([i], dtype=np.uint32))
+torsions.insert("type_id", np.array([0], dtype=np.uint32))
+frame["dihedrals"] = torsions
+
+dihedral = atv.potentials.dihedral
+first = dihedral.SphericalTerm(1.7, 2, radians(31), 0.8, 1, radians(73), 1.2, 3, radians(-19), -0.4)
+second = dihedral.SphericalTerm(-0.63, 1.25, radians(-41), 1.3, 2.5, radians(14), -0.2, 1, radians(83), 0.7)
+term = dihedral.Spherical([[first, second]])
+atv.Evaluate(device="cpu", units="lj").set_evaluator(term).run(frame)
+print(frame.meta["energy_dihedral"])  # approximately -2.59309552
+```
+
+The same evaluator works with `atv.md.MD`. It adds to `energy_dihedral`,
+`energy`, atomic forces and the extensive virial in `stress`. The virial
+uses the three minimum-image bonds to reconstruct positions relative to $j$.
 
 #### Tabulated dihedrals
 

@@ -1,5 +1,5 @@
 """Improper potentials on the ordered four-atom tuples of the Frame's
-``impropers`` block. Each style defines its angle from that order.
+``impropers`` block. The order defines the bonds or plane used by each style.
 """
 
 from atomiverse._binding import _cpp
@@ -22,10 +22,13 @@ Cvff = _cpp.ImproperCvff
 #: conservative away from the roundoff correction for |cos θ| > 1.
 CosineSquared = _cpp.ImproperCosineSquared
 
+#: Harmonic in the signed height of I above JKL or in its square.
+DistanceHarmonic = _cpp.ImproperDistanceHarmonic
+
 #: Ordered I,J,K,L umbrella. IL leaves the IJK plane about I.
 Umbrella = _cpp.ImproperUmbrella
 
-__all__ = ["CosineSquared", "Cvff", "Harmonic", "Umbrella"]
+__all__ = ["CosineSquared", "Cvff", "DistanceHarmonic", "Harmonic", "Umbrella"]
 
 if hasattr(_cpp, "ImproperClass2"):
     Class2 = _cpp.ImproperClass2
