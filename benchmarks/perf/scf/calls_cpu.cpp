@@ -343,6 +343,33 @@ Frame hydroxyl(int count)
     return frame;
 }
 
+/// Add waters in shell order around a doublet OH (coordinates in Å).
+Frame hydroxyl_shells(int count)
+{
+    constexpr double xyz[][3] = {{0, 0, 0},          {0, 0, .97},         {2.78, 0, .24},     {1.83, 0, .16},
+                                 {3.11, 0, -.66},    {-2.9, 0, .41},      {-1.96, 0, .21},    {-3.22, 0, -.49},
+                                 {.34, 0, 3.81},     {1.23, 0, 4.17},     {-.24, 0, 4.57},    {.21, 0, -2.85},
+                                 {.12, 0, -1.9},     {1.13, 0, -3.1},     {5.56, 0, .41},     {4.61, 0, .32},
+                                 {5.89, 0, 1.3},     {-5.68, 0, .29},     {-4.73, 0, .36},    {-6.04, 0, 1.17},
+                                 {.05, 3.70, .11},   {.03, 4.48, -.47},   {-.06, 2.96, -.51}, {.05, -3.70, .11},
+                                 {.03, -4.48, -.47}, {-.06, -2.96, -.51}, {8.34, 0, .24},     {7.39, 0, .16},
+                                 {8.67, 0, -.66},    {-8.46, 0, .41},     {-7.52, 0, .21},    {-8.78, 0, -.49}};
+    if (count > (static_cast<int>(std::size(xyz)) - 2) / 3)
+        throw UsageError("too many waters for the hydroxyl hydration shells");
+    Frame frame(3 * count + 2);
+    frame.box = cpu::Box::cubic(40.);
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        const bool oxygen = i == 0 || i % 3 == 2;
+        frame.span(kAtom_atomic_number)[i] = oxygen ? 8 : 1;
+        frame.span(kAtom_mass)[i] = oxygen ? 15.999 : 1.008;
+        frame.span(kAtom_x)[i] = xyz[i][0];
+        frame.span(kAtom_y)[i] = xyz[i][1];
+        frame.span(kAtom_z)[i] = xyz[i][2];
+    }
+    return frame;
+}
+
 /// Replace the first water by OH with a 0.96966 Å bond along the dipole axis.
 Frame hydroxyl_chain(int count)
 {
@@ -723,6 +750,15 @@ ATV_CALL("rhf-hessian", waters, 4, {
     return magnitude(Hessian{hf}.run(frame).hessian);
 });
 ATV_CALL("rhf-hessian-svp", waters, 2, { return spherical_hessian(RHF{BasisSet::Def2SVP, 0, 1e-11, 200}, frame); });
+ATV_CALL("uhf-hessian-sto3g", hydroxyl_shells, 6, {
+    const int up = 5 * ((frame.nlocal() + 1) / 3);
+    UHF hf{BasisSet::STO3G, up, up - 1, 0, 1e-12, 200};
+    hf.set_convergence(1e-12, 1e-10);
+    hf.set_init_guess(InitGuess::MINAO);
+    hf.set_diis(8, 1);
+    hf.set_damping(0.);
+    return magnitude(Hessian{hf}.run(frame).hessian);
+});
 ATV_CALL("uhf-hessian-svp", hydroxyl, 2, {
     const int pairs = 5 * ((frame.nlocal() - 2) / 3) + 4;
     return spherical_hessian(UHF{BasisSet::Def2SVP, pairs + 1, pairs, 0, 1e-11, 200}, frame);

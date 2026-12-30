@@ -395,3 +395,4 @@ component.dihedral.quadratic,force-fields/quadratic-signed-torsion,LAMMPS,--thre
 component.angle.cosine-buck6d,force-fields/cosine-angle-with-damped-buck6d-endpoints,LAMMPS,--size 36 --steps 100 --threads 1
 scf.mbd,dft/molecular-mbd-rsscs,libMBD,--size 420 --threads 1
 scf.mbd-density,dft/molecular-mbd-rsscs,PySCF,--size 15 --threads 1
+scf.uhf-hessian-sto3g,hartree-fock/uhf-analytic-hessian,PySCF,--size 10 --threads 4
