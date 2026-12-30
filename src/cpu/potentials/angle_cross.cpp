@@ -39,9 +39,13 @@ void AngleCross::compute(const LaunchContext& ctx)
         ctx, cache_, Kss_.size(), "AngleCross", [this]<bool Gradient, class T>(auto type, T c, T r, T s) {
             auto coefficient = [&](const std::vector<double>& table) {
                 if constexpr (std::is_same_v<T, double>)
+                {
                     return table[type];
+                }
                 else
+                {
                     return T::gather(table.data(), xsimd::batch<std::int64_t>::load_unaligned(type));
+                }
             };
             using std::acos;
             const T cross = coefficient(Kss_);

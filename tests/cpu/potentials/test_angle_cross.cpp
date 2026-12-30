@@ -89,6 +89,28 @@ TEST_F(AngleCross, LaunchSumsSharedAtomsAcrossMixedTypesAndTail)
     EXPECT_NEAR(frame.meta.get(kStress)[3], 1.5, 1e-12);
 }
 
+TEST_F(AngleCross, LaunchKeepsRadialForcesOnStraightLegs)
+{
+    // At theta = pi the radial derivatives gain -pi/2 and 3pi/2.
+    frame.span(kAtom_x)[2] = 2;
+    frame.span(kAtom_y)[2] = 0;
+    angle.build({context, frame});
+    angle.launch({context, frame, 0, 0, true, true});
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], 2 - std::numbers::pi / 2);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[2], -1 - 3 * std::numbers::pi / 2);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fy)[0], 0);
+}
+
+TEST_F(AngleCross, LaunchKeepsBendWhenCosineRoundsToMinusOne)
+{
+    // The transverse projection is (dE/dtheta) * v_y / (0.001 r s).
+    frame.span(kAtom_x)[2] = 2;
+    frame.span(kAtom_y)[2] = 1e-10;
+    angle.build({context, frame});
+    angle.launch({context, frame, 0, 0, true, false});
+    EXPECT_NEAR(frame.span(kAtom_fy)[0], 1.25e-7, 1e-15);
+}
+
 TEST_F(AngleCross, LaunchRejectsOutOfRangeRawTypes)
 {
     for (int type : {-1, 1})

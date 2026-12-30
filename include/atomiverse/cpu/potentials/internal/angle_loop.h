@@ -55,7 +55,7 @@ class AngleChunk
         tf.fz[j] -= iz + kz;
     }
 
-    template <class T>
+    template <bool Coupled, class T>
     void gradient(std::ptrdiff_t t, const T* d1, const T* d2, T cosine, T aa, T bb, T ab, const auto& result)
     {
         constexpr bool vectorized = std::is_same_v<T, Batch>;
@@ -64,7 +64,7 @@ class AngleChunk
         const T a = std::get<1>(result);
         T a11 = a * cosine / aa;
         T a22 = a * cosine / bb;
-        if constexpr (std::tuple_size_v<std::remove_cvref_t<decltype(result)>> == 4)
+        if constexpr (Coupled)
         {
             a11 += std::get<2>(result);
             a22 += std::get<3>(result);
@@ -193,11 +193,16 @@ class AngleChunk
             }
         };
         constexpr bool gradient_requested = Force || Virial;
+        constexpr bool coupled = requires { law.template operator()<gradient_requested>(type(), cosine, r, s); };
         auto result = [&] {
-            if constexpr (requires { law.template operator()<gradient_requested>(type(), cosine, r, s); })
+            if constexpr (coupled)
+            {
                 return law.template operator()<gradient_requested>(type(), cosine, r, s);
+            }
             else
+            {
                 return law.template operator()<gradient_requested>(type(), cosine);
+            }
         }();
         const auto& energy = std::get<0>(result);
         if constexpr (vectorized)
@@ -219,12 +224,16 @@ class AngleChunk
                     const Vec3 v{d2[0], d2[1], d2[2]};
                     const auto normal = u.cross(v);
                     if (normal.x() == 0 && normal.y() == 0 && normal.z() == 0)
+                    {
+                        if constexpr (!coupled)
+                            return true;
                         std::get<1>(result) = 0.;
+                    }
                 }
             }
         }
         if constexpr (Force || Virial)
-            gradient(t, d1, d2, cosine, aa, bb, ab, result);
+            gradient<coupled>(t, d1, d2, cosine, aa, bb, ab, result);
         return true;
     }
 
