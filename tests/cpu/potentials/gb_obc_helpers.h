@@ -57,6 +57,29 @@ void checkLaunchRefreshesChargeAndAddsIsolatedSelfEnergy()
 }
 
 template <class Gb>
+void checkLaunchScreensIsolatedIonAtEqualDielectrics()
+{
+    cpu::Frame f(1);
+    f.box = cpu::Box::cubic(20);
+    f.span(kAtom_charge)[0] = 1;
+    ATV::test::ListedFrame fixture(f, 5);
+    auto& ctx = fixture.context;
+    ctx.units = units::from_style("real");
+    // No descreening, B = 1.2 Å. For both permittivities equal to 2 the
+    // self energy is K (exp(-kappa B) - 1) / (4 B), even near zero salt.
+    for (double kappa : {1e-18, 0.125, std::numeric_limits<double>::max()})
+    {
+        Gb gb({1.29}, {1}, Gb::Mode::NoCutoff, 0, 2, 2, 0, kappa);
+        gb.build({ctx, f});
+        gb.launch({ctx, f, 0, 0});
+        const double expected = ctx.units.coulomb_constant() * std::expm1(-1.2 * kappa) / 4.8;
+        EXPECT_NEAR(gb.polar_energy(), expected, 1e-12 * std::abs(expected));
+        EXPECT_DOUBLE_EQ(gb.born_radii()[0], 1.2);
+        EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], 0);
+    }
+}
+
+template <class Gb>
 void checkLaunchRejectsInvalidParticleData()
 {
     cpu::Frame f(2);

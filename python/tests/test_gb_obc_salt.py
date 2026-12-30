@@ -73,6 +73,7 @@ def test_run_matches_salt_and_neutral_chain_forces(model, periodic, polar_only):
 
 @pytest.mark.parametrize("cls", _MODELS)
 def test_constructor_validates_read_only_kappa(cls):
+    assert cls([1.5], [0.8]).kappa == 0.0
     for value in (-1, math.inf, math.nan):
         with pytest.raises(ValueError, match="kappa"):
             cls([1.5], [0.8], kappa=value)

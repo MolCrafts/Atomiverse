@@ -26,7 +26,7 @@ def test_set_evaluator_retains_temporary_with_defaults():
     gc.collect()
     frame = _frame()
     driver.run(frame)
-    explicit = GbObc2([1.5], [0.8], GbObc2.Mode.NoCutoff, 0, 1, 78.3, 2.25936)
+    explicit = GbObc2([1.5], [0.8], GbObc2.Mode.NoCutoff, 0, 1, 78.3, 2.25936, 0.0)
     atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(6, 0.5)).set_evaluator(explicit).run(_frame())
     assert frame.meta["energy"] == pytest.approx(explicit.polar_energy + explicit.ace_energy)
 

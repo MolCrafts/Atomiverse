@@ -17,6 +17,10 @@ TEST(GbObc2, LaunchRefreshesChargeAndAddsIsolatedSelfEnergy)
 {
     atv_test::checkLaunchRefreshesChargeAndAddsIsolatedSelfEnergy<GbObc2>();
 }
+TEST(GbObc2, LaunchScreensIsolatedIonAtEqualDielectrics)
+{
+    atv_test::checkLaunchScreensIsolatedIonAtEqualDielectrics<GbObc2>();
+}
 TEST(GbObc2, LaunchRejectsInvalidParticleData) { atv_test::checkLaunchRejectsInvalidParticleData<GbObc2>(); }
 TEST(GbObc2, LaunchRejectsPeriodicCutoffBeyondHalfWidth)
 {

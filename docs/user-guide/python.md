@@ -1427,7 +1427,7 @@ energy shift applies only to the polar pair term.
 
 ## OBC-I and OBC-II implicit solvent
 
-Use `GbObc1` (Amber `igb=2`, zero salt) or `GbObc2` with `Evaluate`
+Use `GbObc1` (Amber `igb=2`) or `GbObc2` with `Evaluate`
 for the solvent contribution to energy and
 forces. Each atom needs a charge (zero is valid) and a zero-based
 `type_id` indexing both the intrinsic radii and dimensionless screening
@@ -1457,6 +1457,7 @@ gb = atv.potentials.GbObc1(
     10.0,
     solute=1.0,
     solvent=78.3,
+    kappa=0.125,  # inverse Å, equivalent to 1.25 inverse nm
 )
 driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(10.0, 0.5))
 driver.set_evaluator(gb).run(frame)
@@ -1464,7 +1465,7 @@ print(frame.meta["energy"], gb.polar_energy, gb.ace_energy)
 print(dict(zip(gb.radius_tags, gb.born_radii)))
 ```
 
-For a single CUDA device, reuse the frame above with a solvent from
+For a zero-salt calculation on a single CUDA device, reuse the frame above with a solvent from
 `atomiverse.potentials.cuda`. Mount it on an `Evaluate` driver with the
 same device. Both models share the CPU mode enum and constructor units.
 
@@ -1477,8 +1478,19 @@ driver.set_neighbor(atv.neighbor.NeighborList(10.0, 0.5)).set_evaluator(gb).run(
 print(frame.meta["energy"], dict(zip(gb.radius_tags, gb.born_radii)))
 ```
 
-The default `Mode.NoCutoff` uses all pairs without images and needs no
-neighbor list. Both `Mode.CutoffNonPeriodic` and `Mode.CutoffPeriodic`
+The default `Mode.NoCutoff` uses unwrapped separations. On CPU, register a
+half list with `Evaluate.set_neighbor` in every mode. For `NoCutoff`, leave
+the solvent cutoff at zero and choose a list cutoff larger than the greatest
+unwrapped separation, including neutral atoms. An incomplete list raises an
+error. For the two atoms above the following list covers the entire solute.
+
+```python
+gb = atv.potentials.GbObc2([1.5, 1.7], [0.8, 0.9], kappa=0.125)
+driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(4.0, 0.5))
+driver.set_evaluator(gb).run(frame)
+```
+
+`single_point` cannot register a neighbor list. Both `Mode.CutoffNonPeriodic` and `Mode.CutoffPeriodic`
 need a positive cutoff and a neighbor list whose interaction cutoff is at least
 the solvent cutoff. The Verlet skin does not count toward this minimum.
 OBC-I excludes pairs exactly at the cutoff, so equal cutoffs work with
@@ -1496,6 +1508,24 @@ Radii and cutoff use run lengths (Å here). Intrinsic radii must exceed
 kJ/mol/nm². It defaults to 28.3919551 divided by 4π for OBC-I and
 2.25936 for OBC-II. Set it to zero for polar energy alone. Both models
 require a single rank.
+
+The read-only `kappa` is a finite, nonnegative inverse run length.
+Zero (the default) disables salt screening. Salt changes the polar energy
+and its forces while leaving the Born radii and ACE energy unchanged.
+With Coulomb constant $K$ and relative permittivities $\epsilon_{in}$
+and $\epsilon_{out}$, each polar term is
+
+$$
+E(x) = K Q \left(\frac{e^{-\kappa x}}{\epsilon_{out}}
+                 - \frac{1}{\epsilon_{in}}\right) (1/x - c).
+$$
+
+For a self term, $x=B_i$, $Q=q_i^2/2$ and $c=0$. For a pair,
+$x^2=r^2+B_i B_j \exp[-r^2/(4B_i B_j)]$, $Q=q_i q_j$, and $c$ is
+the inverse solvent cutoff or zero without a cutoff. The force differentiates
+the entire product, including the salt dependence of the shifted term and
+the dependence of both Born radii on all screening neighbors. The solvent
+energy excludes direct vacuum Coulomb interactions.
 
 Read the energies in run units (kcal/mol here) after a successful run.
 The next evaluation replaces the results. Each read of `born_radii` and
