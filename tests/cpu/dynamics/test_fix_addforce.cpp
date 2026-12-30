@@ -101,11 +101,12 @@ TEST(FixAddForce, LaunchIsNoOpForAbsentType)
 {
     auto f = two_atoms();
     cpu::Context ctx;
-    cpu::md::FixAddForce pull(0.0, 0.0, 0.05, /*type_id=*/99);
+    cpu::md::FixAddForce pull(0.0, 0.0, 0.05, /*type_id=*/99, true);
     pull.launch({ctx, f, 0, 0});
     EXPECT_NEAR(f.span(kAtom_fz)[0], 0.0, 1e-15);
     EXPECT_NEAR(f.span(kAtom_fz)[1], 0.0, 1e-15);
     EXPECT_NEAR(f.meta.get(kEnergy), 0.0, 1e-15);
+    EXPECT_EQ(f.meta.get(kStress), MetaF64x6{});
 }
 
 TEST(FixAddForce, LaunchAccumulatesIntoExistingForceAndEnergy)
@@ -137,15 +138,102 @@ TEST(FixAddForce, LaunchPreservesInteractionVirial)
     EXPECT_EQ(f.meta.get(kStress), before);
 }
 
-TEST(FixAddForce, LaunchRejectsTiltedBox)
+TEST(FixAddForce, LaunchUsesSignedImagesInTiltedBox)
 {
     auto f = two_atoms();
-    Mat3 cell = Mat3::diagonal(20, 20, 20);
-    cell(0, 1) = 2;
+    Mat3 cell = Mat3::diagonal(20, 18, 16);
+    cell(0, 1) = 3;
+    cell(0, 2) = -2;
+    cell(1, 2) = 1.5;
     f.box = cpu::Box(cell);
+    f.span(kAtom_image)(0, 0) = -1;
+    f.span(kAtom_image)(0, 1) = 2;
+    f.span(kAtom_image)(0, 2) = -1;
+    // R = (10,10,5) + H(-1,2,-1) = (-2,44.5,-11), U = -F dot R.
     cpu::Context ctx;
     cpu::md::FixAddForce pull(0.5, -0.25, 0.125, 1);
-    EXPECT_THROW(pull.launch({ctx, f, 0, 0}), std::runtime_error);
+    EXPECT_FALSE(pull.virial());
+    pull.launch({ctx, f, 0, 0});
+    EXPECT_EQ(pull.last_energy(), 13.5);
+    EXPECT_EQ(f.meta.get(kStress), MetaF64x6{});
+}
+
+TEST(FixAddForce, LaunchCancelsOppositeLargeImageOffsets)
+{
+    auto f = two_atoms();
+    f.span(kAtom_type)[1] = 1;
+    Mat3 cell = Mat3::diagonal(20, 18, 16);
+    cell(0, 1) = 3;
+    cell(1, 2) = -2;
+    f.box = cpu::Box(cell);
+    f.span(kAtom_image)(0, 1) = 100000;
+    f.span(kAtom_image)(1, 1) = -100000;
+    cpu::Context ctx;
+    // The lattice shifts cancel exactly, leaving sum R = (20,20,20).
+    for (const bool enabled : {false, true})
+    {
+        cpu::md::FixAddForce pull(0.5, -0.25, 0.125, 1, enabled);
+        pull.launch({ctx, f, 0, 0});
+        EXPECT_EQ(pull.last_energy(), -7.5);
+        const MetaF64x6 expected{10, -5, 2.5, 10, 10, -5};
+        EXPECT_EQ(f.meta.get(kStress), enabled ? expected : MetaF64x6{});
+    }
+}
+
+TEST(FixAddForce, LaunchAddsForceFirstVirialToExistingStress)
+{
+    auto f = two_atoms();
+    f.meta.get(kStress) = {1, 2, 3, -4, -5, -6};
+    cpu::Context ctx;
+    cpu::md::FixAddForce pull(0.5, -0.25, 0.125, 1, true);
+    EXPECT_TRUE(pull.virial());
+    pull.launch({ctx, f, 0, 0});
+    // Only the first atom contributes F (x) (10,10,5).
+    EXPECT_EQ(f.meta.get(kStress), (MetaF64x6{6, -0.5, 3.625, 1, -2.5, -7.25}));
+}
+
+TEST(FixAddForce, LaunchSkipsUnrequestedStress)
+{
+    auto f = two_atoms();
+    cpu::Context ctx;
+    cpu::md::FixAddForce pull(0.5, -0.25, 0.125, 1, true);
+    cpu::LaunchContext lc{ctx, f, 0, 0};
+    lc.stress_requested = false;
+    pull.launch(lc);
+    EXPECT_EQ(f.meta.get(kStress), MetaF64x6{});
+    EXPECT_EQ(f.span(kAtom_fx)[0], 0.5);
+    EXPECT_EQ(pull.last_energy(), -3.125);
+}
+
+TEST(FixAddForce, LaunchPreservesEnergyAndVirialAcrossEquivalentImages)
+{
+    auto f = two_atoms();
+    Mat3 cell = Mat3::diagonal(20, 18, 16);
+    cell(1, 0) = 3;
+    cell(2, 0) = -2;
+    cell(2, 1) = 1;
+    f.box = cpu::Box(cell);
+    f.span(kAtom_image)(0, 0) = 1;
+    // R = (30,13,3), then use r' = r - H(1,-1,0), n' = n + (1,-1,0).
+    cpu::Context ctx;
+    cpu::md::FixAddForce pull(0.5, -0.25, 0.125, 1, true);
+    cpu::LaunchContext lc{ctx, f, 0, 0};
+    lc.forces_requested = false;
+    for (int k = 0; k <= 1; ++k)
+    {
+        f.span(kAtom_x)[0] = 10 - 20 * k;
+        f.span(kAtom_y)[0] = 10 + 15 * k;
+        f.span(kAtom_z)[0] = 5 + 3 * k;
+        f.span(kAtom_image)(0, 0) = 1 + k;
+        f.span(kAtom_image)(0, 1) = -k;
+        f.meta.get(kStress) = {};
+        pull.launch(lc);
+        EXPECT_EQ(pull.last_energy(), -12.125);
+        EXPECT_EQ(f.meta.get(kStress), (MetaF64x6{15, -3.25, 0.375, 6.5, 1.5, -0.75}));
+        EXPECT_EQ(f.span(kAtom_fx)[0], 0);
+        EXPECT_EQ(f.span(kAtom_image)(0, 0), 1 + k);
+        EXPECT_EQ(f.span(kAtom_y)[0], 10 + 15 * k);
+    }
 }
 
 TEST(FixAddForce, ForceRevisionTracksComponents)

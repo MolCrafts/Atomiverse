@@ -13,6 +13,7 @@
 #include <array>
 #include <cassert>
 #include <cmath>
+#include <iterator>
 #include <numbers>
 #include <stdexcept>
 #include <string>
@@ -31,16 +32,16 @@ namespace ATV::cpu::scf
 /// radii for the noble gases up to Kr. The radii enter the partition of space,
 /// so another table shifts total energies by up to mHa.
 ///
-/// Throws std::invalid_argument for Z < 1 or Z > 86.
+/// Throws std::invalid_argument for Z < 1 or Z > 103.
 ///
-/// @param Z Atomic number (1 <= Z <= 86).
+/// @param Z Atomic number (1 <= Z <= 103).
 /// @return Bragg-Slater radius in Bohr.
 double bragg_slater_radius(int Z)
 {
     static constexpr double kA2B = units::kAngstromInBohr;
-    static constexpr int kMaxZ = 86;
+    constexpr int kMaxZ = std::tuple_size_v<internal::BeckeGrid::AtomicTemplates> - 1;
     // clang-format off
-    static constexpr double radii[kMaxZ + 1] = {
+    static constexpr double radii[] = {
         0.00 * kA2B,  //  0  placeholder (unused)
         // ── Z = 1..36 ─────────────────────────────────────────────
         0.35 * kA2B,  //  1  H   [non-bonded value; Slater gives 0.25 A]
@@ -131,12 +132,19 @@ double bragg_slater_radius(int Z)
         1.90 * kA2B,  // 84  Po                [Slater 1964]
         1.50 * kA2B,  // 85  At                [Cordero 2008]
         1.20 * kA2B,  // 86  Rn                [Clementi 1967]
+        // Extended Bragg radii [Å] for the seventh-period quadrature.
+        1.80 * kA2B, 2.15 * kA2B, 1.95 * kA2B,  // Fr, Ra, Ac
+        1.80 * kA2B, 1.80 * kA2B,                // Th, Pa
+        1.75 * kA2B, 1.75 * kA2B, 1.75 * kA2B, 1.75 * kA2B,  // U–Am
+        1.75 * kA2B, 1.75 * kA2B, 1.75 * kA2B, 1.75 * kA2B,  // Cm–Es
+        1.75 * kA2B, 1.75 * kA2B, 1.75 * kA2B, 1.75 * kA2B,  // Fm–Lr
     };
     // clang-format on
+    static_assert(std::size(radii) == kMaxZ + 1);
     if (Z < 1 || Z > kMaxZ)
     {
         throw std::invalid_argument("bragg_slater_radius: unsupported element Z=" + std::to_string(Z) +
-                                    ". Supported range: Z=1..86");
+                                    ". Supported range: Z=1..103");
     }
     return radii[Z];
 }
@@ -144,16 +152,18 @@ double bragg_slater_radius(int Z)
 namespace
 {
 
-// Treutler-Ahlrichs ξ (H through Rn).
+// Treutler-Ahlrichs ξ (H through Lr).
 double treutler_ahlrichs_xi(int Z, GridLevel level)
 {
-    static constexpr double xi[] = {1.0,  0.8, 0.9, 1.8, 1.4, 1.3, 1.1, 0.9,  0.9,  0.9,  0.9, 1.4,  1.3,  1.3,  1.2,
-                                    1.1,  1.0, 1.0, 1.0, 1.5, 1.4, 1.3, 1.2,  1.2,  1.2,  1.2, 1.2,  1.2,  1.1,  1.1,
-                                    1.1,  1.1, 1.0, 0.9, 0.9, 0.9, 0.9, 2.0,  1.7,  1.5,  1.5, 1.35, 1.35, 1.25, 1.2,
-                                    1.25, 1.3, 1.5, 1.5, 1.3, 1.2, 1.2, 1.15, 1.15, 1.15, 2.5, 2.2,  2.5,  1.5,  1.5,
-                                    1.5,  1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5,  1.5,  1.5,  1.5, 1.5,  1.5,  1.5,  1.5,
-                                    1.5,  1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5,  1.5,  1.5,  1.5, 1.5};
-    static_assert(sizeof(xi) / sizeof(*xi) == 87);
+    static constexpr double xi[] = {
+        1.0,  0.8, 0.9, 1.8, 1.4, 1.3,  1.1,  0.9,  0.9, 0.9,  0.9, 1.4, 1.3, 1.3, 1.2, 1.1, 1.0,  1.0,
+        1.0,  1.5, 1.4, 1.3, 1.2, 1.2,  1.2,  1.2,  1.2, 1.2,  1.1, 1.1, 1.1, 1.1, 1.0, 0.9, 0.9,  0.9,
+        0.9,  2.0, 1.7, 1.5, 1.5, 1.35, 1.35, 1.25, 1.2, 1.25, 1.3, 1.5, 1.5, 1.3, 1.2, 1.2, 1.15, 1.15,
+        1.15, 2.5, 2.2, 2.5, 1.5, 1.5,  1.5,  1.5,  1.5, 1.5,  1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5,  1.5,
+        1.5,  1.5, 1.5, 1.5, 1.5, 1.5,  1.5,  1.5,  1.5, 1.5,  1.5, 1.5, 1.5, 1.5, 1.5, 2.5, 2.1,  3.685, // Fr, Ra, Ac
+        1.5,  1.5, 1.5, 1.5, 1.5, 1.5,  1.5,                                                              // Th–Cm
+        1.5,  1.5, 1.5, 1.5, 1.5, 1.5,  1.5};                                                             // Bk–Lr
+    static_assert(std::size(xi) == std::tuple_size_v<internal::BeckeGrid::AtomicTemplates>);
     // The uniform grids use an unscaled transform beyond Kr.
     return Z > 36 && level != GridLevel::Fine ? 1.0 : xi[Z];
 }
@@ -564,7 +574,7 @@ int radial_count(GridLevel level, int z, int uniform_count)
         return uniform_count;
     if (level == GridLevel::SG1)
         return 50;
-    return z <= 2 ? 50 : z <= 10 ? 75 : z <= 18 ? 80 : z <= 36 ? 90 : z <= 54 ? 95 : 100;
+    return z <= 2 ? 50 : z <= 10 ? 75 : z <= 18 ? 80 : z <= 36 ? 90 : z <= 54 ? 95 : z <= 86 ? 100 : 105;
 }
 
 std::vector<GridPoint> atomic_points(GridLevel level, int z, int n_radial, int n_angular)

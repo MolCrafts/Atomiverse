@@ -152,6 +152,9 @@ inline const std::vector<HfPin>& hf()
          -149.47055171825735,
          {5.9929567331562374, 2.2417225623054251e-15, 9.6345371731064501e-15, -5.9929567331560545,
           -2.2417225623074126e-15, -9.6345371731071096e-15}},
+        // Direct GHF.kernel, tabulated contractions (NORMALIZE_GTO=False), Hcore
+        // local moments at i*pi/3, DIIS(8) from cycle 0, 1e-11 Ha / 1e-8 gradient.
+        {"ghf-cfmm-631g", 16, -23.901204753067365, {}},
         {"ghf-h2-sto3g", 1, -1.1167593073964259, {1.4233422952625749, -0, -0, -1.4233422952625807, -0, -0}},
         {"ghf-h3-sto3g",
          1,

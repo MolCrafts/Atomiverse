@@ -143,7 +143,7 @@ TEST(CasscfCycle, CasciReusesSetupStorageAndMatchesDenseGroundState)
         cycle.gradient();
         EXPECT_EQ(cycle.ci.ground.c.data(), coefficients);
         EXPECT_EQ(cycle.C.data(), orbitals);
-        auto expected = dense_ci_solve(cycle.h_eff, cycle.g_act, ints.V_nuc, 1, 1);
+        auto expected = internal::dense_ci_solve(cycle.h_eff, cycle.g_act, ints.V_nuc, 1, 1);
         EXPECT_NEAR(cycle.e_cas, expected.energy, 1e-12);
         double overlap = 0;
         for (std::size_t i = 0; i < expected.c.size(); ++i)
@@ -562,6 +562,20 @@ TEST(CasscfCycle, LowestCurvatureIsEmptyWithoutRotations)
     cycle.casci();
     cycle.gradient();
     EXPECT_FALSE(cycle.lowest_curvature().has_value());
+}
+
+TEST(CasscfCycle, GradientScalesEnsembleStepByOccupationAndOrbitalGap)
+{
+    OrbitalInput input;
+    constexpr std::array weights{0.5, 0.5};
+    CasscfCycle cycle(input.ints.view(), input.det, 0, 2, 2, CasscfCycle::Nevpt2Reference{{}, 1e-12}, weights);
+    cycle.casci();
+    cycle.gradient();
+    ASSERT_TRUE(cycle.bfgs.has_value());
+    // Equal mixture of a doubly occupied level and a single excitation:
+    // n0 = 1.5, n1 = 0.5, n2 = 0. Curvatures are 2 (np-nq) (eq-ep).
+    EXPECT_NEAR(cycle.bfgs->inverse(0, 0), 1. / 9, 1e-14);
+    EXPECT_NEAR(cycle.bfgs->inverse(1, 1), 1. / 2, 1e-14);
 }
 
 TEST(CasscfCycle, GradientReusesDensityStorage)

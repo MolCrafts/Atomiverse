@@ -8,9 +8,13 @@
 namespace ATV::cpu
 {
 /// @brief Periodic linear or cubic energy and torque tables indexed by dihedral type.
-class DihedralTable final : public Potential
+class DihedralTable : public Potential
 {
+  protected:
     using Samples = std::vector<std::vector<double>>;
+    [[nodiscard]] bool uses_spline() const { return !cubic_.empty(); }
+    template <bool Spline, typename Tapers = std::nullptr_t>
+    void accumulate(const LaunchContext& ctx, Tapers tapers = nullptr);
 
   public:
     /// @brief Resample each row onto a uniform grid over one turn.
@@ -62,8 +66,6 @@ class DihedralTable final : public Potential
     /// Append one type; without tabulated `torques` they are the slopes of the energy.
     void append_linear_(std::vector<Entry>& row, bool torques);
     void append_cubic_(std::vector<Entry>& row, bool torques);
-    template <bool Spline>
-    void accumulate(const LaunchContext& ctx);
     std::size_t points_;
     double inv_step_;
     md::BondedTupleCache cache_;

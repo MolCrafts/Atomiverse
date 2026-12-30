@@ -1,9 +1,9 @@
 #pragma once
 #include "atomiverse/core/internal/scope_exit.h"
+#include "atomiverse/cpu/frame/internal/search_frame.h"
 #include "atomiverse/cpu/path/dimer.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "path_evaluator.h"
-#include "search_frame.h"
 
 namespace ATV::python
 {
@@ -32,7 +32,7 @@ class PythonDimer : public PathHandle<cpu::path::Dimer>
         const Running guard(running);
         ready_ = false;
         auto ref = borrow_molpy_frame(input);
-        auto frame = import_search_frame(*ref);
+        auto frame = cpu::internal::import_search_frame(*ref);
         method.set_units(units::frame_profile(frame));
         if (!functions.empty())
             prototype = input.attr("copy")();
