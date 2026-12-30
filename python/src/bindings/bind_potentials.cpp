@@ -107,7 +107,8 @@ void bind_eam(nb::module_& m)
     nb::class_<cpu::EAM>(m, "EAM",
                          "One-site concentration-dependent EAM for Evaluate and MD in metal units. "
                          "Pass complete cdeam text, an atomic_number to label mapping including the first "
-                         "two labels A and B, and format='cdeam'. The B density fraction weights A-B pairs.")
+                         "two labels A and B, and format='cdeam'. The B density fraction weights A-B pairs "
+                         "only when both densities are nonzero. Embedding continues linearly above the grid.")
         .def(nb::init<const std::string&, const std::map<int, std::string>&, std::string_view>(), nb::arg("text"),
              nb::arg("mapping"), nb::arg("format"))
         .def_prop_ro("neighbor_cutoff", &cpu::EAM::neighbor_cutoff, "Interaction cutoff in angstrom, excluding skin.")

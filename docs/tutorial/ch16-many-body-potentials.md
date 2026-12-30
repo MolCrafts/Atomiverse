@@ -235,13 +235,15 @@ $$
 E=\sum_i F_i(\rho_i)+\sum_{i<j}w_{ij}\phi_{ij}(r_{ij}).
 $$
 
-The first pass accumulates the unweighted A–B pair sum $S_i$ at each
-site alongside the densities. For an active A or B site define
-$q_i=S_i h'(x_i)/(2\rho_i)$ and $u_i=F'_i-x_i q_i$. In the second
+Let $S_i$ sum the unweighted $\phi_{ij}$ over A–B bonds with **both**
+densities nonzero. A unit-weight bond with a zero-density endpoint
+contributes no composition derivative at either site. For an active A or B site define
+$q_i=S_i h'(x_i)/(2\rho_i)$ and $u_i=F'_i-x_i q_i$. In the force
 pass the coefficient of $f'_j$ is $u_i+q_i$ for a B donor and $u_i$
 otherwise. Thus like bonds also carry a composition force. Zero-density
-sites use only $F'_i$ and still contribute $F_i(0)$. Embedding above the
-density grid uses the final value and slope. Pairs at or beyond the
+sites use only $F'_i$ and still contribute $F_i(0)$. Above the last density knot $\rho_m$,
+the embedding continues linearly as $F_i(\rho_m)+F'_i(\rho_m)(\rho_i-\rho_m)$
+so that its energy and force have the same slope convention. Pairs at or beyond the
 file cutoff contribute nothing. This format uses the one-site average,
 which differs from evaluating $h$ at the mean fraction.
 

@@ -51,7 +51,7 @@ EAM::EAM(EAMPotential potential, double cutoff) : pot_(potential), cutoff_(cutof
 
 void EAM::build(const cpu::BuildContext& ctx)
 {
-    if (!coefficients_.empty())
+    if (std::holds_alternative<Alloy>(pot_))
     {
         if (std::string_view(ctx.runtime.units.name()) != "metal")
             throw std::invalid_argument("EAM: use metal units for cdeam");
@@ -74,7 +74,7 @@ void EAM::build(const cpu::BuildContext& ctx)
 
 int EAM::pack_forward_comm(int n, const int* list, double* buf, int /*pbc_flag*/, const int* /*pbc*/)
 {
-    if (!coefficients_.empty())
+    if (std::holds_alternative<Alloy>(pot_))
     {
         for (int k = 0; k < n; ++k)
             buf = std::copy_n(response_[list[k]].begin(), 4, buf);
@@ -87,7 +87,7 @@ int EAM::pack_forward_comm(int n, const int* list, double* buf, int /*pbc_flag*/
 
 void EAM::unpack_forward_comm(int n, int first, const double* buf)
 {
-    if (!coefficients_.empty())
+    if (std::holds_alternative<Alloy>(pot_))
     {
         for (int k = 0; k < n; ++k)
             std::copy_n(buf + 4 * static_cast<std::size_t>(k), 4, response_[first + k].begin());
@@ -98,7 +98,7 @@ void EAM::unpack_forward_comm(int n, int first, const double* buf)
 
 int EAM::pack_reverse_comm(int n, int first, double* buf)
 {
-    if (!coefficients_.empty())
+    if (std::holds_alternative<Alloy>(pot_))
     {
         for (int k = 0; k < n; ++k)
             buf = std::copy_n(sums_[first + k].begin(), 3, buf);
@@ -110,7 +110,7 @@ int EAM::pack_reverse_comm(int n, int first, double* buf)
 
 void EAM::unpack_reverse_comm(int n, const int* list, const double* buf)
 {
-    if (!coefficients_.empty())
+    if (std::holds_alternative<Alloy>(pot_))
     {
         for (int k = 0; k < n; ++k)
         {
@@ -133,7 +133,7 @@ void EAM::launch(const cpu::LaunchContext& ctx)
                              ((ctx.runtime.md.dd != nullptr) && (ctx.runtime.md.comm != nullptr) && f.nghost() > 0);
     if (distributed && ctx.runtime.md.comm == nullptr)
         throw std::runtime_error("EAM: spatial decomposition requires a communicator");
-    if (!coefficients_.empty())
+    if (std::holds_alternative<Alloy>(pot_))
     {
         launch_cd(ctx, distributed);
         return;

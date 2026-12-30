@@ -74,14 +74,17 @@ TEST(EAM, LaunchConcentrationDimerAcrossBoxForIndependentRequests)
     }
 }
 
-TEST(EAM, LaunchConcentrationUsesFinalEmbeddingValueAndSlopeInsideStrictCutoff)
+TEST(EAM, LaunchConcentrationExtendsEmbeddingLinearlyInsideStrictCutoff)
 {
     // Pure A has f = 4 + r, F = 2 rho + 1 up to rho = 3, phi = 0.
-    // Above the grid each site contributes 7 with slope 2. At r_c only F(0) remains.
+    // The endpoint tangent gives E = 2 [7 + 2 (4 + r - 3)] = 18 + 4r.
+    // LAMMPS 22 Jul 2025 update 4 eam/cd on this table (padded comments),
+    // run 0, gives pe = 14 at all three separations but fx = +/-4. Pin the
+    // conservative continuation analytically. At r_c only F(0) remains.
     EAM term("a\nb\nc\n2 A B\n4 1 4 1 3\n26 56 3 bcc\n1 3 5 7\n4 5 6 7\n"
              "24 52 3 bcc\n0 0 0 0\n1 1 1 1\n0 0 0 0\n0 0 0 0\n0 0 0 0\n# h\n0 1",
              {{26, "A"}, {24, "B"}}, "cdeam");
-    for (double r : {2.5, 3.0})
+    for (double r : {2.25, 2.5, 2.75, 3.0})
     {
         cpu::Frame f(2);
         f.box = cpu::Box::cubic(16);
@@ -93,9 +96,36 @@ TEST(EAM, LaunchConcentrationUsesFinalEmbeddingValueAndSlopeInsideStrictCutoff)
             f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 6;
         }
         launch(term, f, true, true);
-        EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), r < 3 ? 14 : 2);
+        EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), r < 3 ? 18 + 4 * r : 2);
         EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], r < 3 ? 4 : 0);
         EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], r < 3 ? -4 : 0);
+    }
+}
+
+TEST(EAM, LaunchConcentrationExcludesConstantWeightBondsFromBothSiteDerivatives)
+{
+    // A'--A--B, phi_AB = 1, h(x) = x. B sees zero density at r_AB = 4,
+    // so changing A's B fraction by moving A' cannot affect the unit weight.
+    // E = 1 eV, independent of all three positions locally, including across a face.
+    EAM term("a\nb\nc\n2 A B\n4 1 7 1 4.5\n26 56 3 bcc\n0 0 0 0\n2 1 0 0 0 0 0\n"
+             "24 52 3 bcc\n0 0 0 0\n1 1 1 1 1 1 1\n0 0 0 0 0 0 0\n0 1 2 3 4 5 6\n0 0 0 0 0 0 0\n# h\n1 0 1",
+             {{26, "A"}, {24, "B"}}, "cdeam");
+    for (double origin : {5., 13.})
+    {
+        cpu::Frame f(3);
+        f.box = cpu::Box::cubic(16);
+        for (int i = 0; i < 3; ++i)
+        {
+            f.span(kAtom_tag)[i] = i + 1;
+            f.span(kAtom_atomic_number)[i] = i == 2 ? 24 : 26;
+            f.span(kAtom_x)[i] = origin + std::array{0., 1., 5.}[i];
+            f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 6;
+        }
+        launch(term, f, true, true);
+        EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 1);
+        EXPECT_DOUBLE_EQ(f.meta.get(kStress)[0], 0);
+        for (int i = 0; i < 3; ++i)
+            EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[i], 0);
     }
 }
 } // namespace

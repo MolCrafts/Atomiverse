@@ -1,9 +1,6 @@
 /// @brief One-site concentration-dependent EAM on a periodic Fe-Cr liquid.
 // atv_perf run --case component.eam-cd-cpu --param input=liquid.data --param table=FeCr.cdeam --threads 1
 // 50,000 molten Fe80Cr20 atoms, 2000 K, 0.076 atoms/angstrom^3, molecular data (Fe=1, Cr=2), 0.3 angstrom skin.
-// AMD EPYC 9655, one thread each, best of five alternating warm energy, force and virial calls including lists.
-// Native Evaluate 0.0486445 s vs LAMMPS 22 Jul 2025 update 4 eam/cd run 0 post no 0.117093 s.
-// Python Evaluate.run(frame) 0.0755573 s vs the same command 0.131728 s on the same snapshot.
 #include "../core/timer.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/io/lammps_data.h"
@@ -17,7 +14,7 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-ATV_PERF_CASE(s, {"component.eam-cd-cpu", Backend::cpu, Scope::warm_e2e, "One-site Fe-Cr liquid", {"periodic"}})
+ATV_PERF_CASE(s, {"component.eam-cd-cpu", Backend::cpu, Scope::kernel, "One-site Fe-Cr liquid", {"periodic"}})
 {
     auto frame = cpu::load_lammps_data(s.param("input", "liquid.data"), "metal");
     frame.insert_field(AtomFieldId::atomic_number);
@@ -43,7 +40,7 @@ ATV_PERF_CASE(s, {"component.eam-cd-cpu", Backend::cpu, Scope::warm_e2e, "One-si
     eval.set_neighbor(cpu::NeighborList<>{term.neighbor_cutoff(), .3});
     eval.set_evaluator_ref(term);
     eval.build();
-    Timer timer(s, eval, frame, 1);
+    Timer timer(s, eval, term, frame, s.steps(10));
     timer.warmup();
     timer.measure();
     s.metric("atoms", frame.nlocal(), "atoms");

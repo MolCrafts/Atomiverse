@@ -11,19 +11,20 @@
 namespace ATV::cpu
 {
 EAM::EAM(const std::string& text, const std::map<int, std::string>& mapping, std::string_view format)
-    : EAM(std::istringstream(text), mapping, format)
+    : pot_(std::in_place_type<Alloy>, std::istringstream(text), mapping, format),
+      cutoff_(std::get<Alloy>(pot_).table.cutoff())
 {
 }
 
-EAM::EAM(std::istringstream stream, const std::map<int, std::string>& mapping, std::string_view format)
-    : pot_(std::in_place_type<internal::Setfl>, stream, mapping), cutoff_(std::get<internal::Setfl>(pot_).cutoff())
+EAM::Alloy::Alloy(std::istringstream stream, const std::map<int, std::string>& mapping, std::string_view format)
+    : table(stream, mapping)
 {
     if (format != "cdeam")
         throw std::invalid_argument("EAM: specify format='cdeam' for one-site concentration dependence");
     std::array<bool, 2> mapped{};
     for (const auto& entry : mapping)
     {
-        const int a = std::get<internal::Setfl>(pot_).element(entry.first);
+        const int a = table.element(entry.first);
         if (a >= 0 && a < 2)
             mapped[a] = true;
     }
@@ -40,7 +41,7 @@ EAM::EAM(std::istringstream stream, const std::map<int, std::string>& mapping, s
         double value{};
         if (!(stream >> value) || !std::isfinite(value))
             throw std::invalid_argument("EAM: supply degree + 1 finite coefficients in ascending order");
-        coefficients_.push_back(value);
+        coefficients.push_back(value);
     }
     if (!(stream >> std::ws).eof())
         throw std::invalid_argument("EAM: unexpected data after the concentration polynomial");
@@ -48,7 +49,7 @@ EAM::EAM(std::istringstream stream, const std::map<int, std::string>& mapping, s
 
 void EAM::prepare_neighbor_cell(const Frame& frame) const
 {
-    if (coefficients_.empty())
+    if (!std::holds_alternative<Alloy>(pot_))
         return;
     const auto capacity = static_cast<std::size_t>(frame.capacity());
     sums_.resize(capacity * device::max_team());
@@ -65,15 +66,19 @@ struct EAM::AlloyRows
     const StorageReal* y;
     const StorageReal* z;
     double limit;
+
+    static bool weighted(int a, int b, int i, int j, const Response* sites)
+    {
+        return a + b == 1 && (!sites || (sites[i][3] != 0 && sites[j][3] != 0));
+    }
 };
 
 // Each thread owns one slice of the density sums. Report bad distances
 // after the team has completed both communication phases.
-bool EAM::accumulate_cd(const AlloyRows& rows, Sums* local) noexcept
+bool EAM::accumulate_cd(const AlloyRows& rows, Sums* local, const Response* sites) noexcept
 {
     bool valid = true;
-    // Sum_AB phi*(h_i+h_j)/2 = sum_i S_i*h_i/2. S needs no
-    // concentrations, so it travels with the two density sums.
+    // S_i sums phi only on bonds whose weight depends on composition.
 #pragma omp for schedule(static)
     for (int row = 0; row < rows.list.inum; ++row)
     {
@@ -106,7 +111,7 @@ bool EAM::accumulate_cd(const AlloyRows& rows, Sums* local) noexcept
                 center[1] += fj;
             if (a == 1)
                 local[j][1] += fi;
-            if (a + b == 1)
+            if (AlloyRows::weighted(a, b, i, j, sites))
             {
                 const double phi = rows.table.pair(1).sample(p).value / r;
                 center[2] += phi;
@@ -148,7 +153,7 @@ double EAM::pair_cd(const AlloyRows& rows, md::ForceRows force, md::Voigt6& viri
             const auto& other = response_[j];
             const auto radial = rows.table.pair(internal::Setfl::pair_index(a, b)).sample(p);
             const double phi = radial.value * inv;
-            const double w = a + b == 1 && site[3] != 0 && other[3] != 0 ? .5 * (site[2] + other[2]) : 1;
+            const double w = AlloyRows::weighted(a, b, i, j, response_.data()) ? .5 * (site[2] + other[2]) : 1;
             energy += w * phi;
             if constexpr (Forces || Stress)
             {
@@ -182,11 +187,41 @@ double EAM::pair_cd(const AlloyRows& rows, md::ForceRows force, md::Voigt6& viri
     return energy;
 }
 
+bool EAM::sum_cd(const AlloyRows& rows, Comm* comm, int active, int tid, int workers, const Response* sites)
+{
+    const auto stride = static_cast<std::size_t>(active);
+    auto* local = sums_.data() + stride * tid;
+    std::fill_n(local, active, Sums{});
+    const bool valid = accumulate_cd(rows, local, sites);
+    if (workers > 1)
+    {
+#pragma omp for schedule(static)
+        for (int i = 0; i < active; ++i)
+        {
+            for (int t = 1; t < workers; ++t)
+            {
+                for (int d = 0; d < 3; ++d)
+                    sums_[i][d] += sums_[stride * t + i][d];
+            }
+        }
+    }
+#pragma omp master
+    {
+        if (comm)
+            comm->reverse_comm(static_cast<ReversePacker&>(*this));
+    }
+#pragma omp barrier
+    return valid;
+}
+
 template <bool Forces, bool Stress>
 void EAM::evaluate_cd(const LaunchContext& ctx, bool distributed)
 {
     auto& frame = ctx.frame;
-    const auto& table = std::get<internal::Setfl>(pot_);
+    const auto& alloy = std::get<Alloy>(pot_);
+    const auto& table = alloy.table;
+    const auto& coefficients = alloy.coefficients;
+    const double max_density = table.max_density();
     const auto& list = *ctx.runtime.md.pair_list;
     const int active = force_count(ctx);
     const int owned = owned_count(ctx);
@@ -212,6 +247,8 @@ void EAM::evaluate_cd(const LaunchContext& ctx, bool distributed)
         throw std::logic_error("EAM: rebuild after changing the frame capacity or thread count");
     pass.open(team);
     std::atomic<bool> invalid{false};
+    auto* comm = distributed ? ctx.runtime.md.comm : nullptr;
+    bool filter = false;
 #pragma omp parallel num_threads(team) if (team > 1)
     {
         int tid = 0;
@@ -222,44 +259,45 @@ void EAM::evaluate_cd(const LaunchContext& ctx, bool distributed)
 #endif
         double energy = 0;
         md::Voigt6 virial;
-        auto* local = sums_.data() + stride * tid;
-        std::fill_n(local, active, Sums{});
-        if (!accumulate_cd(rows, local))
+        if (!sum_cd(rows, comm, active, tid, workers, nullptr))
             invalid.store(true, std::memory_order_relaxed);
-        if (workers > 1)
+        if constexpr (Forces || Stress)
         {
-#pragma omp for schedule(static)
-            for (int i = 0; i < active; ++i)
+            // The provisional cross sums are exact when all sites have density.
+            // Otherwise replay with owner flags, including periodic images.
+            // All ranks must participate in the same exchanges.
+#pragma omp master
             {
-                for (int t = 1; t < workers; ++t)
+                filter = multi_rank_dd(ctx.runtime) || std::any_of(sums_.begin(), sums_.begin() + owned,
+                                                                   [](const Sums& site) { return site[0] == 0; });
+                if (filter)
                 {
-                    for (int d = 0; d < 3; ++d)
-                        sums_[i][d] += sums_[stride * t + i][d];
+                    for (int i = 0; i < owned; ++i)
+                        response_[i] = {0, 0, 0, sums_[i][0] != 0 ? 1.0 : 0.0};
+                    if (comm)
+                        comm->forward_comm(static_cast<ForwardPacker&>(*this));
                 }
             }
-        }
-#pragma omp master
-        {
-            if (distributed)
-                ctx.runtime.md.comm->reverse_comm(static_cast<ReversePacker&>(*this));
-        }
 #pragma omp barrier
+            if (filter && !sum_cd(rows, comm, active, tid, workers, response_.data()))
+                invalid.store(true, std::memory_order_relaxed);
+        }
 #pragma omp for schedule(static)
         for (int i = 0; i < owned; ++i)
         {
             const auto [rho, partial, cross] = sums_[i];
             const int a = table.element(species[i]);
             const auto embedding = table.embedding(a, rho);
-            energy += embedding.value;
+            energy += embedding.value + std::max(0.0, rho - max_density) * embedding.derivative;
             if (rho == 0 || a > 1)
             {
                 response_[i] = {embedding.derivative, embedding.derivative, 1, 0};
                 continue;
             }
             const double fraction = partial / rho;
-            double h = coefficients_.back();
+            double h = coefficients.back();
             double derivative = 0;
-            for (auto it = coefficients_.rbegin() + 1; it != coefficients_.rend(); ++it)
+            for (auto it = coefficients.rbegin() + 1; it != coefficients.rend(); ++it)
             {
                 derivative = derivative * fraction + h;
                 h = h * fraction + *it;
@@ -271,8 +309,8 @@ void EAM::evaluate_cd(const LaunchContext& ctx, bool distributed)
         }
 #pragma omp master
         {
-            if (distributed)
-                ctx.runtime.md.comm->forward_comm(static_cast<ForwardPacker&>(*this));
+            if (comm)
+                comm->forward_comm(static_cast<ForwardPacker&>(*this));
         }
 #pragma omp barrier
         energy += pair_cd<Forces, Stress>(rows, pass.rows(tid), virial);
