@@ -28,6 +28,7 @@
 
 #include "atomiverse/core/internal/lj_force_switch.h"
 #include "atomiverse/cpu/longrange/ewald.h"
+#include "atomiverse/cpu/potentials/tersoff_modified.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "bind_modules.h"
 #include "damped_coulomb_setters.h"
@@ -436,6 +437,16 @@ void bind_manybody_and_solvent(nb::module_& m)
         .def_prop_ro("neighbor_cutoff", &cpu::Tersoff::neighbor_cutoff,
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const cpu::Tersoff&) { return "cpu"; });
+
+    nb::class_<cpu::TersoffModified, cpu::Component>(
+        m, "TersoffModified",
+        "Kumagai modified Tersoff in metal units. Supply table text with 17 coefficients per ordered "
+        "triple, an atomic_number to label mapping and an optional radial shift in angstrom.")
+        .def(nb::init<const std::string&, const std::map<int, std::string>&, double>(), nb::arg("text"),
+             nb::arg("mapping"), nb::arg("shift") = 0.0)
+        .def_prop_ro("neighbor_cutoff", &cpu::TersoffModified::neighbor_cutoff,
+                     "Required interaction cutoff in angstrom, excluding skin.")
+        .def_prop_ro("device", [](const cpu::TersoffModified&) { return "cpu"; });
 
     bind_three_body_table(m);
     using Gauss = cpu::PairGauss;

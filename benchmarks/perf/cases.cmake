@@ -71,6 +71,7 @@ atv_perf_cases(SOURCES md/rpmd_pile_cpu.cpp REQUIRES PATH MD POTENTIALS NEIGHBOR
 atv_perf_cases(SOURCES md/rpmd_cpu.cpp REQUIRES MD NEIGHBOR PATH POTENTIALS FP64)
 atv_perf_cases(SOURCES md/sw_cpu.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE MOLPY)
 atv_perf_cases(SOURCES md/temp_rescale_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
+atv_perf_cases(SOURCES md/tersoff_modified_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE MOLPY)
 atv_perf_cases(SOURCES md/uf3_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE MOLPY)
 atv_perf_cases(SOURCES md/virtual_sites_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/wall_harmonic_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR)
