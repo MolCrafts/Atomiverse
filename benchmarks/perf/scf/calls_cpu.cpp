@@ -66,6 +66,42 @@ Frame hydrogen_chain(int count)
     return frame;
 }
 
+/// Zigzag C_n H_2n O chain in Å. Each oracle pin fixes the carbon count.
+template <int carbons>
+Frame alkanal(int count)
+{
+    if (count != carbons)
+        throw UsageError("the alkanal benchmark requires its default --size");
+    Frame frame(3 * carbons + 1);
+    frame.box = cpu::Box::cubic(20.);
+    int row = 0;
+    auto atom = [&](int z, double x, double y, double height) {
+        frame.span(kAtom_atomic_number)[row] = z;
+        frame.span(kAtom_mass)[row] = z == 6 ? 12. : z == 8 ? 16. : 1.;
+        frame.span(kAtom_x)[row] = x;
+        frame.span(kAtom_y)[row] = y;
+        frame.span(kAtom_z)[row] = height;
+        ++row;
+    };
+    atom(6, 0., 0., 0.);
+    atom(8, -.64, 1.028, .01);
+    atom(1, -.58, -.94, -.02);
+    double x = 0.;
+    double y = 0.;
+    for (int j = 1; j < carbons; ++j)
+    {
+        const bool odd = j % 2 != 0;
+        x += odd ? 1.51 : .54;
+        y += odd ? 0. : 1.43;
+        atom(6, x, y, 0.);
+        for (double height : {.89, -.89})
+            atom(1, x + (odd ? .36 : -.36), y + (odd ? -.52 : .52), height);
+    }
+    const bool odd = carbons % 2 != 0;
+    atom(1, x + (odd ? 1.09 : .38), y + (odd ? 0. : 1.02), .02);
+    return frame;
+}
+
 /// Replace the last water with OH pointing along negative x.
 Frame waters_with_oh(int count)
 {
@@ -192,6 +228,19 @@ Method solved(Method method, Frame& frame)
     if (!method.converged())
         throw std::runtime_error("the SCF did not converge");
     return method;
+}
+
+/// Doublet cation of C_n H_2n O (8n + 7 electrons).
+UKS alkanal_cation(Frame& frame)
+{
+    const int carbons = (frame.nlocal() - 1) / 3;
+    const int alpha = 4 * carbons + 4;
+    UKS mf{BasisSet::STO3G, alpha, alpha - 1, XCType::LSDA, 1};
+    mf.set_init_guess(InitGuess::MINAO);
+    mf.set_max_iter(200);
+    mf.set_convergence(1e-11, 1e-9);
+    mf.set_grid(99, 770);
+    return solved(std::move(mf), frame);
 }
 
 /// Hartree energy of a method, or of a density functional.
@@ -645,6 +694,48 @@ ATV_CALL("uks-tddft", oxygen, 2, {
     const auto ks = solved(uks(frame, XCType::LSDA), frame);
     return TDDFT{ks}.solve(1).energy_ev.front();
 });
+
+// AMD EPYC 9655, one thread, best of five after warm-up. Fresh UKS and four
+// roots, alternating Python calls with PySCF 2.15.1 UKS and frozen get_ab.
+// Pentanal cation (16 atoms): TDDFT.cvs(4, 1) 38.6684 s, PySCF 81.6230 s.
+// Native case: atv_perf run --case scf.uks-cvs-cpu --threads 1 --repeats 5
+ATV_PERF_CASE(
+    s, {"scf.uks-cvs-cpu", Backend::cpu, Scope::warm_e2e, "Pentanal cation, 16 atoms, one core per spin", {"pentanal"}})
+{
+    measure(
+        s, alkanal<5>, 5,
+        [](Frame& frame) {
+            const auto ks = alkanal_cation(frame);
+            return TDDFT{ks}.cvs(4, 1).energy_ev.at(0);
+        },
+        [](Session& session, int, double value) {
+            session.check_oracle("first", value, 500.5767887351887, 1e-5, 0., "eV",
+                                 "PySCF 2.15.1 pentanal cation, STO-3G UKS LSDA 99 x 770, frozen get_ab");
+        });
+}
+
+// AMD EPYC 9655, one thread, best of five after warm-up. Fresh UKS and four
+// roots, alternating Python calls with PySCF 2.15.1 UKS and projected get_ab.
+// Butanal cation (13 atoms): TDDFT.rew(4, 275, 292) 24.0392 s, PySCF 41.2890 s.
+// Native case: atv_perf run --case scf.uks-rew-cpu --threads 1 --repeats 5
+ATV_PERF_CASE(s, {"scf.uks-rew-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Butanal cation, 13 atoms, orbital gaps 275 to 292 eV",
+                  {"butanal"}})
+{
+    measure(
+        s, alkanal<4>, 4,
+        [](Frame& frame) {
+            const auto ks = alkanal_cation(frame);
+            return TDDFT{ks}.rew(4, 275., 292.).energy_ev.at(0);
+        },
+        [](Session& session, int, double value) {
+            session.check_oracle("first", value, 274.8416073647133, 1e-5, 0., "eV",
+                                 "PySCF 2.15.1 butanal cation, STO-3G UKS LSDA 99 x 770, projected get_ab");
+        });
+}
+
 ATV_CALL("ea-adc2", waters, 4, {
     const auto hf = solved(rhf(), frame);
     return ADC{hf}.ea_adc2().energy_ev.front();
