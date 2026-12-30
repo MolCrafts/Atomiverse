@@ -11,10 +11,13 @@ def VirtualSites(*, device: str = "cpu"):
 def FixWallLJ93(axis, side, wall_pos, epsilon, sigma, cutoff, *, ramp=None, device: str = "cpu"):
     """LJ 9-3 plane in run units. Use side -1 (low) or +1 (high).
 
-    Register with MD.set_evaluator and read last_reaction after run.
-    With ramp=(stop, first, last), move linearly from wall_pos to stop
-    over inclusive Verlet steps [first, last], holding each endpoint
-    outside the interval. Evaluate always samples wall_pos.
+    Register once with MD.set_observer, including for fixed CUDA faces.
+    CPU drivers also accept MD.set_evaluator. Read last_reaction after run.
+
+    On CPU, ramp=(stop, first, last) moves the face linearly from wall_pos
+    to stop over inclusive Verlet steps [first, last], holding each endpoint
+    outside the interval. The read-only ramp property returns this tuple
+    or None for a fixed face. Evaluate always samples wall_pos.
     """
     if ramp is not None and device == "cuda":
         raise ValueError("FixWallLJ93 ramp requires device='cpu'")

@@ -23,6 +23,18 @@ TEST(FixWallLJ93, ConstructorRejectsInvalidRamp)
     EXPECT_THROW(FixWallLJ93(0, -1, 0, 1, 1, 3, 1, 2, 1), std::invalid_argument);
 }
 
+TEST(FixWallLJ93, RampReportsPrescribedMotion)
+{
+    const FixWallLJ93 fixed(0, -1, 2, 1, 1, 3);
+    EXPECT_FALSE(fixed.ramp().has_value());
+    const FixWallLJ93 moving(0, -1, 2, 1, 1, 3, 2.5, 1, 4);
+    const auto& ramp = moving.ramp();
+    ASSERT_TRUE(ramp.has_value());
+    EXPECT_DOUBLE_EQ(ramp->stop, 2.5);
+    EXPECT_EQ(ramp->first, 1);
+    EXPECT_EQ(ramp->last, 4);
+}
+
 TEST(FixWallLJ93, LaunchSamplesRampAtDriftedCoordinates)
 {
     using namespace ATV;

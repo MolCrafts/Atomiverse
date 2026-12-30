@@ -398,6 +398,11 @@ without the MPI launcher.
 Give each face a `ramp=(stop, first, last)` to move it linearly from
 `wall_pos` to `stop` in run length units. The example moves both faces
 inward by 0.2 over four Verlet steps and leaves the box unchanged.
+Register each face once with `md.set_observer(face)`. This works for
+moving 9-3 faces on CPU and fixed faces on CPU or CUDA. The CPU example
+below uses the equivalent `md.set_evaluator(face)`. On CPU, the read-only
+`face.ramp` returns the schedule tuple or `None` for a fixed face.
+
 The reference for moving walls is LAMMPS 22 Jul 2025 Update 4 with
 `units lj`, `fix wall/lj93` and variable coordinates in box units.
 
@@ -421,6 +426,7 @@ md = atv.md.MD(units="lj")
 md.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
 low = atv.md.FixWallLJ93(0, -1, 2, 0.5, 1, 2.5, ramp=(2.2, 0, 4))
 high = atv.md.FixWallLJ93(0, 1, 10, 0.75, 1, 2.5, ramp=(9.8, 0, 4))
+print(low.ramp, high.ramp)
 md.set_evaluator(low)
 md.set_evaluator(high)
 for steps in (0, 2, 2):

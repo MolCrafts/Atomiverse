@@ -229,10 +229,6 @@ void require_local_profile()
     }
 }
 
-template <typename Wall>
-constexpr bool confines_axis =
-    std::is_same_v<Wall, cpu::md::FixWallHarmonic> || std::is_same_v<Wall, cpu::md::FixWallLJ93>;
-
 /// Bound MD driver + TaskSpec mirror of its registrations.
 class MdHandle
 {
@@ -445,7 +441,7 @@ class MdHandle
             attach_exclusive_(wall, wall.name());
         }
         driver_.on(ATV::md::Phase::post_force).add_ref(wall, wall.default_bindings().front().order);
-        if constexpr (confines_axis<Wall>)
+        if constexpr (ConfiningWalls::contains<Wall>)
             open_axes_[wall.axis()] = true;
         unmirrored_.push_back(wall.name());
     }
@@ -2301,7 +2297,6 @@ void bind_md(nb::module_& m)
                      nb::arg("wall_pos"), nb::arg("epsilon"), nb::arg("cutoff"),
                      "Repel atoms with energy epsilon * (cutoff - d)^2 for 0 < d < cutoff. "
                      "Use lengths for wall_pos and cutoff and energy/length² for epsilon.")
-                .def_prop_ro("axis", &Wall::axis, "Normal axis (0=x, 1=y, 2=z).")
                 .def_prop_ro("side", &Wall::side, "Low (-1) or high (+1) face.")
                 .def_prop_ro("wall_pos", &Wall::wall_pos, "Plane coordinate in run length units.")
                 .def_prop_ro("epsilon", &Wall::epsilon, "Quadratic coefficient in energy/length².")
@@ -2329,8 +2324,9 @@ void bind_md(nb::module_& m)
             wall.def_prop_ro("device", [](const Wall&) { return "cpu"; });
             md.def("set_evaluator", &MdHandle::set_wall<Wall>, nb::arg("wall"), nb::keep_alive<1, 2>());
         }
-        if constexpr (confines_axis<Wall>)
+        if constexpr (ConfiningWalls::contains<Wall>)
         {
+            wall.def_prop_ro("axis", &Wall::axis, "Normal axis (0=x, 1=y, 2=z).");
             md.def("set_observer", &MdHandle::set_wall<Wall>, nb::arg("comp"), nb::keep_alive<1, 2>());
         }
         else
@@ -2345,7 +2341,15 @@ void bind_md(nb::module_& m)
              nb::arg("side"), nb::arg("wall_pos"), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"),
              nb::arg("stop"), nb::arg("first"), nb::arg("last"),
              "Move the face to stop over inclusive Verlet steps [first, last].")
-        .def_prop_ro("axis", &cpu::md::FixWallLJ93::axis, "Normal axis (0=x, 1=y, 2=z).");
+        .def_prop_ro(
+            "ramp",
+            [](const cpu::md::FixWallLJ93& face) -> nb::object {
+                const auto& ramp = face.ramp();
+                if (!ramp)
+                    return nb::none();
+                return nb::make_tuple(ramp->stop, ramp->first, ramp->last);
+            },
+            "Prescribed (stop, first, last) or None for a fixed face.");
     bind_wall.operator()<cpu::md::FixWallLJ126>("FixWallLJ126");
     bind_wall.operator()<cpu::md::FixWallMorse>("FixWallMorse");
     bind_wall.operator()<cpu::md::FixWallLJ1043>("FixWallLJ1043");

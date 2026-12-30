@@ -72,6 +72,19 @@ def check_sample(frame, faces, pin):
         assert actual == pytest.approx(expected, rel=1e-8, abs=0 if expected else 1e-10)
 
 
+@pytest.mark.parametrize("ramp", [None, (2.2, 1, 4)])
+def test_ramp_is_read_only(ramp):
+    face = atv.md.FixWallLJ93(0, -1, 2, 0.5, 1, 2.5, ramp=ramp)
+    assert face.ramp == ramp
+    with pytest.raises(AttributeError):
+        face.ramp = (2.4, 2, 6)
+
+
+def test_observer_lists_moving_wall():
+    with pytest.raises(TypeError, match=r"FixWallLJ93 \(fixed or moving on CPU\)"):
+        atv.md.MD(units="lj").set_observer(object())
+
+
 @pytest.mark.parametrize("ends", [(2.2, 9.8), (2, 10), None])
 def test_run_compression(ends):
     driver = atv.md.MD(units="lj")

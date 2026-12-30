@@ -21,6 +21,14 @@ template <int P>
 class FixWallLJ final : public Bias
 {
   public:
+    /// @brief Linear motion of a 9-3 face between two Verlet steps.
+    struct Ramp
+    {
+        double stop;  ///< Final plane coordinate [length].
+        BigInt first; ///< Step at the initial coordinate.
+        BigInt last;  ///< Step at the final coordinate.
+    };
+
     /// @brief Construct a single face in run units.
     /// @param axis Normal dimension (0=x, 1=y, 2=z).
     /// @param side Low (-1) or high (+1) face.
@@ -56,6 +64,10 @@ class FixWallLJ final : public Bias
     /// @return Dimension index (0=x, 1=y, 2=z).
     [[nodiscard]] int axis() const noexcept { return wall_.axis; }
 
+    /// @brief Read the prescribed motion independently of the current step.
+    /// @return The schedule, or an empty optional for a fixed face.
+    [[nodiscard]] const std::optional<Ramp>& ramp() const noexcept { return ramp_; }
+
     /// @brief Identify this bias.
     /// @return Component name.
     [[nodiscard]] std::string name() const override { return wall_.name; }
@@ -76,11 +88,6 @@ class FixWallLJ final : public Bias
     [[nodiscard]] double last_reaction() const noexcept { return reaction_; }
 
   private:
-    struct Ramp
-    {
-        double stop;
-        BigInt first, last;
-    };
     ATV::md::internal::WallLJ<P> wall_;
     const std::optional<Ramp> ramp_;
     double reaction_ = 0;
