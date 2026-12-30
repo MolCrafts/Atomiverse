@@ -7,6 +7,7 @@
 #include <cmath>
 #include <complex>
 #include <exception>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <variant>
@@ -99,20 +100,17 @@ std::vector<MomentumGroup> links_by_momentum(std::span<const FourierOverlapLink>
         }
         const auto& q = links[link].q_bohr;
         const std::array minus_q{-q[0], -q[1], -q[2]};
-        const auto group =
-            std::ranges::find_if(groups, [&](const MomentumGroup& g) { return g.q == q || g.q == minus_q; });
+        // Use the same representative for a single link and for any batch,
+        // so the rounding of the image sum is independent of link order.
+        const auto& representative = std::max(q, minus_q);
+        auto group = std::ranges::find(groups, representative, &MomentumGroup::q);
         if (group == groups.end())
         {
-            groups.push_back({q, {link}, {}});
+            groups.push_back({representative, {}, {}});
+            group = std::prev(groups.end());
         }
-        else if (group->q == q)
-        {
-            group->direct.push_back(link);
-        }
-        else
-        {
-            group->opposite.push_back(link);
-        }
+        auto& indices = q == representative ? group->direct : group->opposite;
+        indices.push_back(link);
     }
     return groups;
 }
