@@ -21,6 +21,25 @@ TEST(PairBuffered147, NeighborCutoffPadsBothReducedEndpoints)
     EXPECT_DOUBLE_EQ(pair.neighbor_cutoff(), 10);
 }
 
+TEST(PairBuffered147, BuildRequiresSpecialListForScalingOrReduction)
+{
+    cpu::Frame f(2);
+    f.span(kAtom_tag)[0] = 7;
+    f.span(kAtom_tag)[1] = 10;
+    f.rebuild_tag_index(0, 2);
+    f.add_bond(7, 10, 0);
+    cpu::Context ctx;
+    cpu::PairBuffered147 scaled{{{0, {3, 1}}}, 9, 1};
+    cpu::PairBuffered147 reduced{{{0, {3, 1, .75}}}, 9, 1, std::nullopt, {1, 1, 1, 1}};
+    cpu::PairBuffered147 plain{{{0, {3, 1}}}, 9, 1, std::nullopt, {1, 1, 1, 1}};
+    EXPECT_THROW(scaled.build({ctx, f}), std::invalid_argument);
+    EXPECT_THROW(reduced.build({ctx, f}), std::invalid_argument);
+    EXPECT_NO_THROW(plain.build({ctx, f}));
+    f.build_special_list();
+    EXPECT_NO_THROW(scaled.build({ctx, f}));
+    EXPECT_NO_THROW(reduced.build({ctx, f}));
+}
+
 TEST(PairBuffered147, LaunchSplitsOnlySiteForcesOutsideAtomicCutoff)
 {
     cpu::Frame f(3);
