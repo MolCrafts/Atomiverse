@@ -40,7 +40,9 @@ class Dftb3Density
                  const DftbImages* images);
 
   private:
+    /// @cond
     friend class ATV::cpu::semiempirical::DFTB3;
+    /// @endcond
     int bind_atoms(Frame& frame);
     int n, m;
     std::vector<int> species, offset;
