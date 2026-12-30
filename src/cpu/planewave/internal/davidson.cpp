@@ -947,14 +947,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             break;
         }
         if (idavid == 0)
-        {
             initial_worst = worst;
-            // A changed potential can give a useful predictor a large
-            // initial residual. Allow up to two corrections before reseeding.
-            // A trial requiring a full solve still rejects it immediately.
-            if (warm && converge_trial && worst > kPoorWarmStart2)
-                break;
-        }
         // Only a density predictor may stop on progress in the occupied
         // block. Acceptance still requires independent seeds and the
         // worst-band test above, including every virtual band.
@@ -972,11 +965,11 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
                 reseed = refine && !predict_density_(ws, kinetic);
                 break;
             }
-            if (reseed && idavid == 2 && initial_worst > kPoorWarmStart2)
-            {
-                break;
-            }
         }
+        // Allow two corrections before reseeding a poor warm predictor.
+        // A trial requiring full convergence rejects it immediately.
+        if (warm && initial_worst > kPoorWarmStart2 && (converge_trial || idavid == 2))
+            break;
         if (idavid == max_iter_ - 1)
             break;
 
