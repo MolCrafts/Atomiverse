@@ -34,6 +34,7 @@
 
 #include <array>
 #include <complex>
+#include <optional>
 #include <vector>
 
 #include <xtensor/containers/xtensor.hpp>
@@ -54,6 +55,13 @@ struct PhononDispersionResult
     /// @brief Wavenumbers [cm⁻¹], layout `[iq][ibranch]`, each q ascending.
     ///        Imaginary modes (\(\lambda < 0\)) are reported negative.
     std::vector<std::vector<double>> frequencies_cm;
+
+    /// @brief Hermitian D(q) [Hartree/Bohr²/amu], (Q,3N,3N) in atom then xyz order, if requested.
+    std::optional<xt::xtensor<std::complex<double>, 3>> dynamical_matrices;
+
+    /// @brief Dimensionless mass-weighted orthonormal columns (Q,3N,3N), in frequency order, if requested.
+    /// Phases and bases within degenerate subspaces are arbitrary.
+    std::optional<xt::xtensor<std::complex<double>, 3>> polarizations;
 
     /// @brief Atoms in the unit cell (\(N\)); number of branches is \(3N\).
     int n_atoms_unit = 0;
@@ -103,10 +111,12 @@ class PhononDispersion
     /// @param average_origins Average equivalent translated blocks before the Fourier sum.
     ///        Pass `PhononResult::acoustic_sum_rule` to preserve projected translations
     ///        at Γ. The default uses only the home-cell rows.
+    /// @param with_modes Retain D(q) and its complex eigenvectors without a nonanalytic field correction.
     /// @return Owned spectrum; frequencies [cm⁻¹].
     /// @throws std::invalid_argument on shape / factor / atom-count mismatch.
     [[nodiscard]] PhononDispersionResult compute(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit,
-                                                 int na, int nb, int nc, bool average_origins = false) const;
+                                                 int na, int nb, int nc, bool average_origins = false,
+                                                 bool with_modes = false) const;
 
     /// @brief Interpolate supplied periodic Cartesian force constants without running forces.
     /// @param unit Fully periodic basis cell [Å] with atomic numbers accepted by mass_amu().
