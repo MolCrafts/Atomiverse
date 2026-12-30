@@ -4,8 +4,8 @@
 /// molecule. Inversion forces the total onto the half-quantum lattice.
 /// Best of five warm alternations on AMD EPYC 9655, 128 H, 160 Ry,
 /// OMP_NUM_THREADS=8 and OPENBLAS_NUM_THREADS=1 for both programs.
-/// atv_perf run --case gpw.berry-cpu --repeats 1 --warmup 0 took 6.535 s.
-/// CP2K 2026.2 cp2k.psmp -i pin.inp took 17.015 s (CP2K total, complex
+/// atv_perf run --case gpw.berry-cpu --repeats 1 --warmup 0 took 4.746 s.
+/// CP2K 2026.2 cp2k.psmp -i pin.inp took 15.596 s (CP2K total, complex
 /// 1x1x2 grid, occupied Wannier90 links, EPS_SCF 1e-8).
 /// Polar water from test_berry_polarization.cpp on the same CPU and threads, PBE
 /// 240 Ry, 1x1x2, EPS_SCF 1e-8. BerryPolarization.compute(method, frame)
