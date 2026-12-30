@@ -42,7 +42,7 @@ void DihedralCosineShiftExp::build(const BuildContext& ctx)
     const int capacity = ctx.frame.capacity();
     if (width < 0 || (capacity && width > std::numeric_limits<int>::max() / 5 / capacity))
         throw std::length_error("DihedralCosineShiftExp: invalid dihedral capacity");
-    cache_.flat.reserve(5 * capacity * width);
+    cache_.flat.reserve(std::size_t{5} * capacity * width);
     if (auto* arena = ctx.runtime.md.chunk_forces)
         arena->reserve(device::max_team(), capacity);
 }

@@ -42,8 +42,10 @@ ATV_PERF_CASE(s, {"md.dihedral-cosine-shift-exp-cpu",
     }
     frame.rebuild_tag_index(0, n);
     for (int i = 3; i < n; ++i)
+    {
         if (i % side >= 3)
             frame.add_dihedral(i - 3, i - 2, i - 1, i, (i - 3) % 2);
+    }
     cpu::Evaluate eval;
     attach_lj(eval);
     constexpr double degree = std::numbers::pi / 180;
