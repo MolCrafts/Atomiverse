@@ -183,7 +183,8 @@ Frame hydrogen_fluoride_chain(int count)
     for (int i = 0; i < frame.nlocal(); ++i)
     {
         frame.span(kAtom_atomic_number)[i] = i % 2 ? 1 : 9;
-        frame.span(kAtom_x)[i] = 3.5 * (i / 2) + .917 * (i % 2);
+        const int molecule = i / 2;
+        frame.span(kAtom_x)[i] = 3.5 * molecule + .917 * (i % 2);
         frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0.;
     }
     return frame;

@@ -16,7 +16,7 @@ class DhfSmall
   private:
     struct Quartet
     {
-        int a, b, c, d;
+        int a{}, b{}, c{}, d{};
         double g[4][4]{};
     };
     std::vector<Quartet> cache_;

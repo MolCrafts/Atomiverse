@@ -259,9 +259,13 @@ void DHF::commit(Frame& frame, int executed, int cap, Write write, GradientResul
             {
                 const double f = result->forces(i, d);
                 if (write == Write::Accumulate)
+                {
                     column[i] += f;
+                }
                 else
+                {
                     column[i] = f;
+                }
             }
             ++d;
         }

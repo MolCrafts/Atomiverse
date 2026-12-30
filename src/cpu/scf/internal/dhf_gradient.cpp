@@ -160,7 +160,8 @@ Expansion expand(const Hermite& h, const Block& block, const Pair& pair, const I
 {
     const auto& a = ints.shells[pair.a];
     const auto& b = ints.shells[pair.b];
-    Powers i{}, j{};
+    Powers i{};
+    Powers j{};
     i[a.cart] = a.l;
     j[b.cart] = b.l;
     Expansion out;
@@ -169,15 +170,19 @@ Expansion expand(const Hermite& h, const Block& block, const Pair& pair, const I
     {
         double v[5][501]{};
         if (d < 0)
+        {
             h.expand(v, i, j, alpha, beta, 1.);
+        }
         else
+        {
             displaced(i, d, alpha, [&](Powers shifted, double f) { h.expand(v, shifted, j, alpha, beta, f); });
+        }
         for (int k = derivatives ? 0 : 1; k < 5; ++k)
         {
             auto& c = out.channels[k];
             auto& terms = d < 0 ? c.value : c.derivative[d];
-            out.bound =
-                std::max(out.bound, compress(v[k], block.order + (d >= 0), alpha + beta, terms, d < 0 && derivatives));
+            out.bound = std::max(
+                out.bound, compress(v[k], block.order + (d >= 0 ? 1 : 0), alpha + beta, terms, d < 0 && derivatives));
         }
     }
     return out;
@@ -196,7 +201,9 @@ void products(Block& block, const native::ShellBlock& a, const native::ShellBloc
     {
         for (int j = 0; j < b.n_prim; ++j)
         {
-            const double alpha = a.alpha[i], beta = b.alpha[j], p = alpha + beta;
+            const double alpha = a.alpha[i];
+            const double beta = b.alpha[j];
+            const double p = alpha + beta;
             const double w = a.coeff[i] * b.coeff[j] * std::exp(-alpha * beta * r2 / p) / p;
             if (w == 0)
                 continue;
@@ -272,9 +279,13 @@ void coulomb(double* r, int order, const Vec& p, const double* q, double rho, do
                 }
                 const int k = 10 * y + 100 * z;
                 if (y)
+                {
                     r[k] = delta[1] * r[k - 10] + (y > 1 ? (y - 1) * r[k - 20] : 0.);
+                }
                 else if (z)
+                {
                     r[k] = delta[2] * r[k - 100] + (z > 1 ? (z - 1) * r[k - 200] : 0.);
+                }
             }
         }
         r[0] = f[m];
@@ -316,7 +327,7 @@ void orientations(Pair a, Pair b, Visit visit)
     }
 }
 
-int spin(int h, int s) { return s ^ (h == 2 || h == 3); }
+int spin(int h, int s) { return h == 2 || h == 3 ? 1 - s : s; }
 double parity(int index) { return ((index + index / 10 + index / 100) % 2) ? -1. : 1.; }
 
 using Weights = std::array<std::array<double, 5>, 5>;
@@ -458,6 +469,23 @@ void attraction(RealMatrix& grad, const Block& block, const IntegralView& ints, 
     }
 }
 
+// Contract both kinetic-balance pairs without a spinor ERI tensor.
+void small_integrals(double (&g)[4][4], const Expansion& u, const Expansion& v, const double* r)
+{
+    for (int k = 1; k < 5; ++k)
+    {
+        for (const auto& t : v.channels[k].value)
+        {
+            const double f = parity(t.index) * t.value;
+            for (int h = 1; h < 5; ++h)
+            {
+                for (const auto& s : u.channels[h].value)
+                    g[h - 1][k - 1] += f * s.value * r[s.index + t.index];
+            }
+        }
+    }
+}
+
 ComplexMatrix rotate(const ComplexMatrix& u, const ComplexMatrix& p)
 {
     const int n = static_cast<int>(u.shape(0));
@@ -490,8 +518,10 @@ DhfGradient::DhfGradient(const IntegralView& ints, const ComplexMatrix& density,
                 {
                     for (int j = 0; j < n; ++j)
                     {
-                        const int l = i + s * n, r = j + s * n;
-                        const int x = l + 2 * n, y = r + 2 * n;
+                        const int l = i + s * n;
+                        const int r = j + s * n;
+                        const int x = l + 2 * n;
+                        const int y = r + 2 * n;
                         const double dt = deriv.dT(a, d, i, j);
                         core(a, d) += deriv.dV(a, d, i, j) * p(r, l).real() + dt * (p(y, l) + p(r, x) - p(y, x)).real();
                         metric(a, d) += deriv.dS(a, d, i, j) * q(r, l).real() + 2 * scale * dt * q(y, x).real();
@@ -534,18 +564,7 @@ DhfSmall::DhfSmall(const IntegralView& ints)
                 quartets(a, b, 0,
                          [&](std::size_t i, std::size_t j, const Expansion& u, const Expansion& v, const double* r) {
                              auto& q = cache_[offset + (&a == &b ? i * (i + 1) / 2 : i * b.pairs.size()) + j];
-                             for (int k = 1; k < 5; ++k)
-                             {
-                                 for (const auto& t : v.channels[k].value)
-                                 {
-                                     const double f = parity(t.index) * t.value;
-                                     for (int h = 1; h < 5; ++h)
-                                     {
-                                         for (const auto& s : u.channels[h].value)
-                                             q.g[h - 1][k - 1] += f * s.value * r[s.index + t.index];
-                                     }
-                                 }
-                             }
+                             small_integrals(q.g, u, v, r);
                          });
             }
             if (&a == &b)
@@ -572,10 +591,12 @@ void DhfSmall::add(const ComplexMatrix& ss, ComplexMatrix& j, ComplexMatrix& k) 
                         f = -f;
                     for (int s = 0; s < 2; ++s)
                     {
-                        const int u = a + s * n, v = b + spin(h, s) * n;
+                        const int u = a + s * n;
+                        const int v = b + spin(h, s) * n;
                         for (int t = 0; t < 2; ++t)
                         {
-                            const int r = c + t * n, l = d + spin(g, t) * n;
+                            const int r = c + t * n;
+                            const int l = d + spin(g, t) * n;
                             const Z z = f * phase[h][s] * phase[g][t];
                             j(u, v) += z * ss(l, r);
                             k(u, l) += z * ss(v, r);
