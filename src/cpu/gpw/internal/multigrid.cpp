@@ -7,6 +7,7 @@
 
 #include "atomiverse/cpu/device/chunked_range.h"
 #include "atomiverse/cpu/gpw/internal/product_collint.h"
+#include "atomiverse/cpu/gpw/internal/worker_failure.h"
 
 #include <algorithm>
 #include <array>
@@ -625,16 +626,21 @@ ProductSet build_products(const MultiGrid& mg, const std::vector<GridBasisFuncti
 
     // One list per bra group gives one order at any thread count.
     std::vector<std::vector<ProductBatch>> batches_of(groups.size());
+    internal::WorkerFailure failure;
 #pragma omp parallel for schedule(dynamic, 1)
     for (std::size_t a = 0; a < groups.size(); ++a)
     {
-        const double alpha = ps.prims[groups[a].prims.front()].alpha;
-        for (const PrimitiveGroup& b : groups)
-        {
-            const int level = level_for_exponent(mg, rel_cutoff, alpha + ps.prims[b.prims.front()].alpha);
-            pair_groups(ps.prims, groups[a], b, L, periodic, level, screen_orbitals ? 0.0 : product_eps, batches_of[a]);
-        }
+        failure.run(a, [&] {
+            const double alpha = ps.prims[groups[a].prims.front()].alpha;
+            for (const PrimitiveGroup& b : groups)
+            {
+                const int level = level_for_exponent(mg, rel_cutoff, alpha + ps.prims[b.prims.front()].alpha);
+                pair_groups(ps.prims, groups[a], b, L, periodic, level, screen_orbitals ? 0.0 : product_eps,
+                            batches_of[a]);
+            }
+        });
     }
+    failure.rethrow();
 
     std::vector<std::vector<ProductBatch>> batches_by_level(mg.levels.size());
     std::map<std::array<int, 3>, int> cell_of;
@@ -693,11 +699,15 @@ ProductSet build_products(const MultiGrid& mg, const std::vector<GridBasisFuncti
         }
         if (max_group > 0)
         {
+            internal::WorkerFailure preparation;
 #pragma omp parallel
             {
-                internal::prepare_collint(mg.levels[level], max_radius);
-                group_integrals.reserve(static_cast<std::size_t>(max_group));
+                preparation.run(omp_get_thread_num(), [&] {
+                    internal::prepare_collint(mg.levels[level], max_radius);
+                    group_integrals.reserve(static_cast<std::size_t>(max_group));
+                });
             }
+            preparation.rethrow();
         }
     }
     return ps;
@@ -792,11 +802,11 @@ inline void collocate_task_live(const UniformGrid& grid, const std::vector<GridP
                                           eps_win, loc, task.radius);
         return;
     }
+    // A failed allocation can leave only one of the two buffers grown.
     if (static_cast<int>(keep_i.size()) < n)
-    {
         keep_i.resize(static_cast<std::size_t>(n));
+    if (static_cast<int>(keep_w.size()) < n)
         keep_w.resize(static_cast<std::size_t>(n));
-    }
     int nk = 0;
     double mag = 0.0;
     for (int i = task.beg; i < task.end; ++i)
@@ -860,20 +870,24 @@ std::vector<double> collocate_products(const UniformGrid& grid, const std::vecto
     static thread_local FlatChunkPool pool;
     auto& g_rho_scatter = pool;
     g_rho_scatter.prepare_zeroed(nc, npts);
+    internal::WorkerFailure failure;
 #pragma omp parallel for schedule(dynamic, 1)
     for (long c = 0; c < nc; ++c)
     {
-        double* loc = g_rho_scatter.chunk(c);
-        static thread_local std::vector<int> keep_i;
-        static thread_local std::vector<double> keep_w;
-        const long glo = range.begin(c);
-        const long ghi = range.end(c);
-        for (long g = glo; g < ghi; ++g)
-        {
-            collocate_task_live(grid, prods, wts, tasks[static_cast<std::size_t>(g)], eps_drop, eps_win, keep_i, keep_w,
-                                loc);
-        }
+        failure.run(c, [&] {
+            double* loc = g_rho_scatter.chunk(c);
+            static thread_local std::vector<int> keep_i;
+            static thread_local std::vector<double> keep_w;
+            const long glo = range.begin(c);
+            const long ghi = range.end(c);
+            for (long g = glo; g < ghi; ++g)
+            {
+                collocate_task_live(grid, prods, wts, tasks[static_cast<std::size_t>(g)], eps_drop, eps_win, keep_i,
+                                    keep_w, loc);
+            }
+        });
     }
+    failure.rethrow();
 #pragma omp parallel for schedule(static)
     for (long g = 0; g < static_cast<long>(npts); ++g)
     {
@@ -943,49 +957,53 @@ std::vector<double> integrate_products(const UniformGrid& grid, const std::vecto
     static thread_local FlatChunkPool pool;
     auto& g_ks_scatter = pool;
     g_ks_scatter.prepare_zeroed(nc, nn);
+    internal::WorkerFailure failure;
 #pragma omp parallel for schedule(dynamic, 1)
     for (long c = 0; c < nc; ++c)
     {
-        double* Vloc = g_ks_scatter.chunk(c);
-        auto& gacc = group_integrals;
-        const long glo = range.begin(c);
-        const long ghi = range.end(c);
-        for (long g = glo; g < ghi; ++g)
-        {
-            const CollintTask& task = tasks[static_cast<std::size_t>(g)];
-            const int n = task.end - task.beg;
-            if (n <= 0)
-                continue;
-            const double mag =
-                integrate_window_mag(grid, V_level, prods[static_cast<std::size_t>(task.beg)], task.geom_mag);
-            if (task.radius < 0 && mag < eps_drop)
-                continue;
-            gacc.resize(static_cast<std::size_t>(n));
-            internal::collint_integrate_group(grid, prods.data() + task.beg, n, mag, eps_win, V_level.data(),
-                                              gacc.data(), task.radius);
-            for (int gi = 0; gi < n; ++gi)
+        failure.run(c, [&] {
+            double* Vloc = g_ks_scatter.chunk(c);
+            auto& gacc = group_integrals;
+            const long glo = range.begin(c);
+            const long ghi = range.end(c);
+            for (long g = glo; g < ghi; ++g)
             {
-                const double ig = gacc[static_cast<std::size_t>(gi)];
-                if (std::abs(ig) < eps_drop)
+                const CollintTask& task = tasks[static_cast<std::size_t>(g)];
+                const int n = task.end - task.beg;
+                if (n <= 0)
                     continue;
-                const GridProduct& prod = prods[task.beg + gi];
-                const PrimRef& A = prims[static_cast<std::size_t>(prod.ua)];
-                const PrimRef& B = prims[static_cast<std::size_t>(prod.ub)];
-                const double sw = prod.k * w * ig;
-                for (int i = 0; i < A.cn; ++i)
+                const double mag =
+                    integrate_window_mag(grid, V_level, prods[static_cast<std::size_t>(task.beg)], task.geom_mag);
+                if (task.radius < 0 && mag < eps_drop)
+                    continue;
+                gacc.resize(static_cast<std::size_t>(n));
+                internal::collint_integrate_group(grid, prods.data() + task.beg, n, mag, eps_win, V_level.data(),
+                                                  gacc.data(), task.radius);
+                for (int gi = 0; gi < n; ++gi)
                 {
-                    const PrimContrib& ca = contribs[A.cbeg + i];
-                    const std::size_t row = static_cast<std::size_t>(ca.mu) * nb;
-                    const double cas = ca.coeff * sw;
-                    for (int j = 0; j < B.cn; ++j)
+                    const double ig = gacc[static_cast<std::size_t>(gi)];
+                    if (std::abs(ig) < eps_drop)
+                        continue;
+                    const GridProduct& prod = prods[task.beg + gi];
+                    const PrimRef& A = prims[static_cast<std::size_t>(prod.ua)];
+                    const PrimRef& B = prims[static_cast<std::size_t>(prod.ub)];
+                    const double sw = prod.k * w * ig;
+                    for (int i = 0; i < A.cn; ++i)
                     {
-                        const PrimContrib& cb = contribs[B.cbeg + j];
-                        Vloc[row + static_cast<std::size_t>(cb.mu)] += cas * cb.coeff;
+                        const PrimContrib& ca = contribs[A.cbeg + i];
+                        const std::size_t row = static_cast<std::size_t>(ca.mu) * nb;
+                        const double cas = ca.coeff * sw;
+                        for (int j = 0; j < B.cn; ++j)
+                        {
+                            const PrimContrib& cb = contribs[B.cbeg + j];
+                            Vloc[row + static_cast<std::size_t>(cb.mu)] += cas * cb.coeff;
+                        }
                     }
                 }
             }
-        }
+        });
     }
+    failure.rethrow();
 #pragma omp parallel for schedule(static)
     for (long kk = 0; kk < static_cast<long>(nn); ++kk)
     {

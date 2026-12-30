@@ -14,6 +14,7 @@
 #include "atomiverse/cpu/gpw/internal/one_electron.h"
 #include "atomiverse/cpu/gpw/internal/poisson_fft.h"
 #include "atomiverse/cpu/gpw/internal/product_collint.h"
+#include "atomiverse/cpu/gpw/internal/worker_failure.h"
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/xc/xc_internal.h"
@@ -386,11 +387,13 @@ double GapwKs::evaluate(const linalg::RealMatrix& density, linalg::RealMatrix& h
     population_ = 0;
     double energy = nuclear + std::inner_product(core_.begin(), core_.end(), density.begin(), 0.);
     std::ranges::fill(dual, 0.);
+    WorkerFailure failure;
 #pragma omp parallel for schedule(static)
     for (std::size_t i = 0; i < centers.size(); ++i)
     {
-        centers[i].project(density, std::span(q).subspan(modes * i, modes));
+        failure.run(i, [&] { centers[i].project(density, std::span(q).subspan(modes * i, modes)); });
     }
+    failure.rethrow();
     for (const auto& site : centers)
     {
         const auto& c = site.center();
