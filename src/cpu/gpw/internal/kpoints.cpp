@@ -297,21 +297,22 @@ namespace
 /// the primitives whose supports touch.
 /// @param r2 Squared distance of the two centers.
 void supported_ST_shift(const GridBasisFunction& a, const GridBasisFunction& b, const std::array<double, 3>& T,
-                        double r2, const OrbitalSupport& support, double& s_sum, double& t_sum)
+                        double r2, std::span<const double> radii_a, std::span<const double> radii_b, double& s_sum,
+                        double& t_sum)
 {
-    for (const auto& u : a)
+    for (std::size_t i = 0; i < a.size(); ++i)
     {
-        for (const auto& v : b)
+        for (std::size_t j = 0; j < b.size(); ++j)
         {
-            const double cutoff = support.radius(u) + support.radius(v);
+            const double cutoff = radii_a[i] + radii_b[j];
             if (r2 > cutoff * cutoff)
                 continue;
-            GridPrimitive shifted = v;
+            GridPrimitive shifted = b[j];
             for (int d = 0; d < 3; ++d)
                 shifted.center[d] += T[d];
             double sv = 0.0;
             double tv = 0.0;
-            prim_ST(u, shifted, sv, tv);
+            prim_ST(a[i], shifted, sv, tv);
             s_sum += sv;
             t_sum += tv;
         }
@@ -324,7 +325,20 @@ void build_overlap_kinetic_k(const std::vector<GridBasisFunction>& basis, const 
                              const std::vector<electronic::KPoint>& kpts, std::vector<CplxMatrix>& S_k,
                              std::vector<CplxMatrix>& T_k, double eps_default)
 {
-    const OrbitalSupport support(basis, eps_default);
+    // Resolve the shared shell maxima once per primitive. Translating an image
+    // changes only the center distance, so every pair can reuse these radii.
+    std::vector<std::vector<double>> primitive_radii;
+    if (eps_default != 0)
+    {
+        const OrbitalSupport support(basis, eps_default);
+        primitive_radii.resize(basis.size());
+        for (std::size_t i = 0; i < basis.size(); ++i)
+        {
+            primitive_radii[i].reserve(basis[i].size());
+            for (const auto& p : basis[i])
+                primitive_radii[i].push_back(support.radius(p));
+        }
+    }
     const int nb = static_cast<int>(basis.size());
     const int nk = static_cast<int>(kpts.size());
     S_k.assign(static_cast<std::size_t>(nk), CplxMatrix(xt::zeros<Cplx>({nb, nb})));
@@ -372,13 +386,13 @@ void build_overlap_kinetic_k(const std::vector<GridBasisFunction>& basis, const 
                 continue;
             double s_im = 0.0;
             double t_im = 0.0;
-            if (support.radii.empty())
+            if (primitive_radii.empty())
             {
                 contracted_ST_shift(a, b, T.data(), s_im, t_im);
             }
             else
             {
-                supported_ST_shift(a, b, T, r2, support, s_im, t_im);
+                supported_ST_shift(a, b, T, r2, primitive_radii[i], primitive_radii[j], s_im, t_im);
             }
             for (int ik = 0; ik < nk; ++ik)
             {
