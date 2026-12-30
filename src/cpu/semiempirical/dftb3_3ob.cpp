@@ -356,9 +356,10 @@ void DFTB3::prepare_(Frame& frame, Runtime* host)
 {
     if (sk_set_ != DftbSkSet::ThreeOb)
         return;
+    const auto* derivatives = boundary_ == DftbBoundary::lattice ? &require_derivatives_(frame) : nullptr;
     workspace_ = std::make_shared<Molecular>(frame, host, *this, true);
-    if (boundary_ == DftbBoundary::lattice && !mesh_)
-        workspace_->density.prepare_geometry(frame, *this, require_derivatives_(frame));
+    if (derivatives && !mesh_)
+        workspace_->density.prepare_geometry(frame, *this, *derivatives);
 }
 
 void DFTB3::destroy(const DestroyContext& ctx)
