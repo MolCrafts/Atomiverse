@@ -325,6 +325,8 @@ void GpwDft::set_gapw_augmentation(std::vector<GapwKind> kinds, int radial_point
 template <class Input>
 GpwResult& GpwDft::calc_gapw_(Input& frame)
 {
+    if (ATV::gpw::xdm_references(dispersion()))
+        throw std::invalid_argument("Density-derived XDM needs orbitals unavailable in frozen GAPW");
     if (!built_ || !gapw_)
         throw std::logic_error("Call build(frame) before evaluating frozen GAPW");
     if (uses_kpath() || is_uks())

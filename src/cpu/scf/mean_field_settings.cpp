@@ -102,12 +102,22 @@ void MeanFieldMethod<D>::set_external_field(const std::array<double, 3>& field)
 }
 
 template <typename D>
+void MeanFieldMethod<D>::set_dispersion(std::optional<D4> dispersion)
+{
+    if (dispersion && dispersion->charge() != charge())
+        refuse("set_dispersion", "use D4.set_charge to match the molecular charge");
+    dispersion_ = dispersion;
+    *has_result_sp_ = false;
+}
+
+template <typename D>
 void MeanFieldMethod<D>::set_exact_exchange(std::optional<double> fraction)
 {
     if (fraction && (!(*fraction >= 0) || !std::isfinite(*fraction)))
         refuse("set_exact_exchange", "fraction must be finite and >= 0");
-    if (exact_exchange_ != fraction)
-        invalidate_open_shell_reference_();
+    if (exact_exchange_ == fraction)
+        return;
+    *has_result_sp_ = false;
     set_(exact_exchange_, fraction);
 }
 
@@ -350,6 +360,7 @@ void MeanFieldMethod<D>::set_predictor(int order, int corrector_steps, double co
     template void MeanFieldMethod<T>::set_ecp(std::string family);                                                     \
     template void MeanFieldMethod<T>::set_point_charges(std::vector<cpu::EmbeddingSite> sites, bool self_energy);      \
     template void MeanFieldMethod<T>::set_external_field(const std::array<double, 3>& field);                          \
+    template void MeanFieldMethod<T>::set_dispersion(std::optional<D4> dispersion);                                    \
     template void MeanFieldMethod<T>::set_exact_exchange(std::optional<double> fraction);                              \
     template void MeanFieldMethod<T>::set_vv10(bool enabled);                                                          \
     template void MeanFieldMethod<T>::set_convergence(double tol, std::optional<double> residual);                     \

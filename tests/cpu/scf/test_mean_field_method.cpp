@@ -8,6 +8,7 @@
 
 #ifdef ATV_HAS_HF
 
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -170,6 +171,29 @@ TEST(MeanFieldMethod, RunRejectsOccupationNotSummingToElectronCount)
     EXPECT_THROW(uhf.calc_energy(frame), std::invalid_argument);
 }
 
+TEST(MeanFieldMethod, SetExactExchangeDistinguishesZeroFromDefault)
+{
+    RKS method{BasisSet::STO3G, cpu::xc::XCType::PBE0};
+    EXPECT_FALSE(method.exact_exchange());
+    method.set_exact_exchange(0.0);
+    EXPECT_EQ(method.exact_exchange(), 0.0);
+    method.set_exact_exchange(1.25);
+    EXPECT_EQ(method.exact_exchange(), 1.25);
+    method.set_exact_exchange(std::nullopt);
+    EXPECT_FALSE(method.exact_exchange());
+}
+
+TEST(MeanFieldMethod, SetExactExchangeRejectsInvalidFractionsWithoutMutation)
+{
+    UKS method{BasisSet::STO3G, 5, 4, cpu::xc::XCType::PBE0};
+    method.set_exact_exchange(0.4);
+    for (double bad : {-0.1, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
+    {
+        EXPECT_THROW(method.set_exact_exchange(bad), std::invalid_argument);
+        EXPECT_EQ(method.exact_exchange(), 0.4);
+    }
+}
+
 // Every request that has no VV10 term, or no derivative of it, throws before a solve.
 TEST(MeanFieldMethod, CalcEnergyRefusesWhatVv10DoesNotSupport)
 {
@@ -200,6 +224,33 @@ TEST(MeanFieldMethod, CalcEnergyRefusesWhatVv10DoesNotSupport)
     UKS uks{BasisSet::STO3G, 1, 1, cpu::xc::XCType::WB97M};
     uks.set_vv10(true);
     EXPECT_THROW(uks.delta_scf(frame, 0, 1), std::invalid_argument);
+}
+
+TEST(MeanFieldMethod, SetDispersionCopiesReplacesAndClears)
+{
+    RKS method{BasisSet::STO3G, cpu::xc::XCType::PBE};
+    D4 d4;
+    method.set_dispersion(d4);
+    d4.set_three_body(1);
+    ASSERT_TRUE(method.dispersion());
+    EXPECT_EQ(method.dispersion()->s9(), 0);
+    method.set_dispersion(d4);
+    ASSERT_TRUE(method.dispersion());
+    EXPECT_EQ(method.dispersion()->s9(), 1);
+    method.set_dispersion(std::nullopt);
+    EXPECT_FALSE(method.dispersion());
+}
+
+TEST(MeanFieldMethod, SetDispersionRejectsChargeMismatchWithoutReplacement)
+{
+    UKS method{BasisSet::STO3G, 5, 4, cpu::xc::XCType::PBE, 1};
+    D4 d4;
+    d4.set_charge(1);
+    method.set_dispersion(d4);
+    d4.set_charge(0.5);
+    EXPECT_THROW(method.set_dispersion(d4), std::invalid_argument);
+    ASSERT_TRUE(method.dispersion());
+    EXPECT_EQ(method.dispersion()->charge(), 1);
 }
 
 // A standalone energy may stop early: the caller reads converged().

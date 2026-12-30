@@ -1,6 +1,7 @@
 """Frame and result ownership at the periodic GPW boundary."""
 
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Barrier
 
 import molpy
@@ -644,6 +645,139 @@ def test_spectral_mesh_snapshot(h, grid_local):
     dos.compute(method, frame)
     assert len(method.last_result.k_weights) == 4
     assert mesh.k_weights == [0.25, 0.75]
+
+
+@pytest.fixture
+def szv_h():
+    shell = gpw.GaussianBasisSet(
+        1,
+        0,
+        [1],
+        [8.3744350009, 1.8058681460, 0.4852531032, 0.1658235797],
+        [[-0.0238943732], [-0.1397943259], [-0.2530970874], [-0.6955307423]],
+    )
+    return Kind(1, gpw.GaussianBasis(1, "SZV-GTH-PADE", [shell]), PP)
+
+
+# CP2K 2026.2, Quickstep UKS doublet, GGA_X_PBE + GGA_C_PBE (PW derivatives,
+# no smoothing), analytic local GTH, one 100 Ry grid, REL_CUTOFF 40. Explicit
+# 1x1x1 Monkhorst-Pack, ATOMIC, ADDED_MOS 1 2, EPS_SCF 1e-10, EPS_DEFAULT,
+# EPS_PGF_ORB and EPS_PPNL 1e-12, EPS_FILTER_MATRIX 0. BASIS_SET:2349.
+# BAND_STRUCTURE G-X NPOINTS 11, all three Energy [eV] rows / 27.2113838565563
+# per point and spin. Table axes: method, spin, point, band. U_MINUS_J in Ha.
+@pytest.mark.parametrize(
+    "index, projector, u",
+    [
+        (0, gpw.PlusUProjector.NetMulliken, 0.035),  # MULLIKEN
+        (1, gpw.PlusUProjector.GrossMulliken, 0.035),  # MULLIKEN_CHARGES (one s orbital)
+        (2, gpw.PlusUProjector.NetMulliken, 0.0),
+        (2, None, 0.0),  # omitting DFT_PLUS_U gives identical printed levels
+    ],
+)
+def test_spectral_hubbard_levels(szv_h, index, projector, u):
+    bohr = 1 / 1.8897261245650618
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    frame.box = molpy.Box.cube(16 * bohr)
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.ones(3, dtype=np.uint32))
+    atoms.insert("x", np.array([3, 4.5, 10]) * bohr)
+    for axis in "yz":
+        atoms.insert(axis, np.full(3, 8 * bohr))
+    frame["atoms"] = atoms
+    method = GpwDft([szv_h], 100, "PBE")
+    method.set_spin(2, 1)
+    method.set_grid(1, 40)
+    method.set_local_pp_on_grid(False)
+    method.set_eps_default(1e-12)
+    method.set_convergence(1e-10, 1e-10)
+    method.set_max_iter(200)
+    if projector is not None:
+        method.set_plus_u([gpw.PlusU(1, 0, u * 27.211386245988, projector)])
+    method.build(frame)
+    bands = gpw.Bands()
+    bands.set_n_bands(3)
+    bands.set_path([(i / 22, 0, 0) for i in range(12)])
+    path = bands.compute(method, frame)
+    assert path.scf_converged and path.nspin == 2
+    ref = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/gpw_u_bands.npy")[index]
+    levels = np.array([path.eigenvalues_ha, path.eigenvalues_beta_ha])
+    vbm = max(ref[0, :, 1].max(), ref[1, :, 0].max())
+    gap = min(ref[0, :, 2].min(), ref[1, :, 1].min()) - vbm
+    assert path.gap_ha > 0
+    assert path.gap_ha == pytest.approx(gap, abs=2e-5)
+    np.testing.assert_allclose(levels - path.e_vbm_ha, ref - vbm, atol=1e-5, rtol=0)
+    for spin, n in enumerate((2, 1)):
+        spin_gap = levels[spin, :, n].min() - levels[spin, :, n - 1].max()
+        assert spin_gap == pytest.approx(ref[spin, :, n].min() - ref[spin, :, n - 1].max(), abs=2e-5)
+
+
+@pytest.mark.parametrize("shift", [0.0, 0.02])
+def test_spectral_gross_gamma_preserves_opposite_moments(h, shift):
+    frame = hydrogen()
+    frame["atoms"]["x"][:] = [1.5, 4.5]
+    for axis in "yz":
+        frame["atoms"][axis][:] = 3.0
+    method = gpw.GpwDft([h], 60, "PADE")
+    method.set_spin(1, 1, atom_guess=[1.0, -1.0])
+    method.set_level_shift(shift)
+    method.set_max_iter(150)
+    method.set_convergence(1e-10, 1e-9)
+    method.set_plus_u([gpw.PlusU(1, 0, 1.0, gpw.PlusUProjector.GrossMulliken)])
+    method.build(frame)
+    reference = method.calc_energy(frame)
+    assert reference.converged
+    # Translating by half a cell interchanges the two opposite spins.
+    a, b = reference.mulliken_spin
+    assert a > 0.5 and a == pytest.approx(-b, abs=1e-9, rel=0)
+    bands = gpw.Bands()
+    bands.set_n_bands(4)
+    bands.set_path([(0, 0, 0), (0.25, 0, 0)])
+    path = bands.compute(method, frame)
+    assert path.scf_converged
+    assert path.energy_ha == pytest.approx(reference.energy_ha, abs=1e-10, rel=0)
+    np.testing.assert_allclose(method.last_result.mulliken_spin, [a, b], atol=1e-9, rtol=0)
+    np.testing.assert_allclose(path.eigenvalues_ha, path.eigenvalues_beta_ha, atol=1e-8, rtol=0)
+
+
+@pytest.mark.parametrize("projector", [gpw.PlusUProjector.NetMulliken, gpw.PlusUProjector.GrossMulliken])
+def test_spectral_hubbard_path_preserves_reference(h, szv_h, projector):
+    frame = hydrogen()
+    kind = szv_h if projector == gpw.PlusUProjector.NetMulliken else h
+    method = GpwDft([kind], 60, "PADE")
+    method.set_local_pp_on_grid(False)
+    method.set_convergence(1e-10, 1e-9)
+    method.set_max_iter(150)
+    method.set_plus_u([gpw.PlusU(1, 0, 1.0, projector)])
+    gamma = (0, 0, 0)
+    q = (0.25, 0, 0)
+    if projector == gpw.PlusUProjector.NetMulliken:
+        method.set_spin(1, 1)
+    else:
+        method.set_k_points(KPointList([gamma, q, q], weights=[2, 1, 1]))
+    method.build(frame)
+    bands = gpw.Bands()
+    bands.set_n_bands(4)
+    bands.set_path([gamma, q])
+    first = bands.compute(method, frame)
+    mesh = method.last_result
+    assert first.scf_converged
+    if projector == gpw.PlusUProjector.GrossMulliken:
+        assert mesh.k_weights == [0.5, 0.25, 0.25]
+        np.testing.assert_allclose(first.eigenvalues_ha, mesh.eps_k[:2], atol=1e-8, rtol=0)
+    else:
+        assert len(mesh.mulliken_spin) == 2
+    bands.set_path([q, (0.5, 0, 0), gamma, q])
+    second = bands.compute(method, frame)
+    assert second.scf_converged
+    assert second.energy_ha == pytest.approx(first.energy_ha, abs=1e-10)
+    assert method.last_result.k_frac == mesh.k_frac
+    assert method.last_result.k_weights == mesh.k_weights
+    assert method.last_result.mulliken_spin == pytest.approx(mesh.mulliken_spin, abs=1e-9)
+    for attr in ("eigenvalues_ha", "eigenvalues_beta_ha")[: first.nspin]:
+        np.testing.assert_allclose(
+            np.array(getattr(second, attr))[[2, 0, 3]], np.array(getattr(first, attr))[[0, 1, 1]], atol=1e-9, rtol=0
+        )
 
 
 def test_integrate_dos_to_uneven_grid():

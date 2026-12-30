@@ -16,6 +16,7 @@
 #include "result_array.h"
 
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -172,6 +173,16 @@ void bind_gfn1(nb::module_& m, const char* name, const char* device)
     bind_last_results(cls);
     bind_last_scc(cls);
     bind_last_thermal(cls);
+    if constexpr (std::is_same_v<Method, cpu::semiempirical::GFN1>)
+    {
+        cls.def(
+               "last_orbital_energies",
+               [](const Method& method) { return to_vector_array(method.last_orbital_energies()); },
+               "Owned copy of all accepted spatial levels in ascending order [eV]. Empty before success, "
+               "after failure or after an SCC control change.")
+            .def("last_homo_lumo_gap", &Method::last_homo_lumo_gap,
+                 "Gap [eV] at the integer alpha count before smearing. NaN without a spectrum or frontier pair.");
+    }
 }
 
 template <class AM1BCCCharges>
@@ -267,6 +278,7 @@ void bind_semiempirical(nb::module_& m)
     using cpu::semiempirical::DFTB0;
     using cpu::semiempirical::DFTB2;
     using cpu::semiempirical::DftbBoundary;
+    using cpu::semiempirical::DftbOnsiteIntegral;
     using cpu::semiempirical::DftbSkSet;
     using cpu::semiempirical::GFN0;
     using cpu::semiempirical::TdDftbChannel;
@@ -374,7 +386,11 @@ void bind_semiempirical(nb::module_& m)
         m, "GFN2", "Closed-shell H/C/N/O/F GFN2-xTB. Lattice mode requires a neutral 3D periodic cell at Gamma.");
     gfn2.def(nb::init<int, DftbBoundary>(), nb::arg("charge") = 0, nb::arg("boundary") = DftbBoundary::cluster)
         .def_prop_ro("boundary", &GFN2::boundary)
-        .def_prop_ro("charge", &GFN2::charge, "Net molecular charge [e].");
+        .def_prop_ro("charge", &GFN2::charge, "Net molecular charge [e].")
+        .def("set_electric_field", &GFN2::set_electric_field, nb::arg("field"),
+             "Replace the static Cartesian electric field [Eh/(e·Bohr)] at the input coordinate origin. "
+             "Pass (0, 0, 0) to remove it. Nonzero fields require cluster boundary.")
+        .def_prop_ro("electric_field", &GFN2::electric_field, "Uniform electric field [Eh/(e·Bohr)], initially zero.");
     bind_scc_controls(gfn2);
     bind_entries(gfn2);
     bind_cell_stress(gfn2);
@@ -394,6 +410,15 @@ void bind_semiempirical(nb::module_& m)
         .value("threeob", DftbSkSet::ThreeOb,
                "DFTB.org 3ob-3-1 organic CHNO. DFTB2 accepts closed-shell molecules and ions, "
                "and neutral closed-shell Gamma cells at zero temperature.");
+
+    nb::class_<DftbOnsiteIntegral>(
+        m, "DftbOnsiteIntegral",
+        "Symmetric on-site shell matrices [Hartree], flattened ss, sp, ps, pp or just ss for H.")
+        .def(nb::init<int, std::vector<double>, std::vector<double>>(), nb::arg("z"), nb::arg("uu_ha"),
+             nb::arg("ud_ha"))
+        .def_ro("z", &DftbOnsiteIntegral::z, "Atomic number.")
+        .def_ro("uu_ha", &DftbOnsiteIntegral::uu_ha, "Parallel-spin integrals [Hartree].")
+        .def_ro("ud_ha", &DftbOnsiteIntegral::ud_ha, "Opposite-spin integrals [Hartree].");
 
     nb::class_<DftbSpinConstant>(m, "DftbSpinConstant",
                                  "One element's shell-resolved collinear spin constants W^A_ll' "
@@ -560,6 +585,12 @@ void bind_semiempirical(nb::module_& m)
                      "Spin multiplicity 2S+1. Anything but 1 runs the collinear "
                      "spin-polarized path and needs the constants of set_spin.")
         .def_prop_ro("electronic_temperature", &DFTB2::electronic_temperature, "Electronic temperature [K].")
+        .def("set_onsite_correction", &DFTB2::set_onsite_correction, nb::arg("rows").none(),
+             "Supply DftbOnsiteIntegral rows for every element or None to disable. Restricted mio clusters at 0 K "
+             "without U, periodic D3, stress or TD response. Both ss entries must be zero. "
+             "The SCC tolerance applies to each block entry and each atomic charge (block trace change).")
+        .def_prop_ro("onsite_correction", &DFTB2::onsite_correction, nb::rv_policy::copy,
+                     "Copy of the on-site integral rows [Hartree], or None.")
         .def("set_spin", &DFTB2::set_spin, nb::arg("w_ha") = std::vector<DftbSpinConstant>{},
              nb::arg("shell_resolved") = false, nb::arg("u_eff") = std::array<double, 96>{},
              "Set the on-site spin and Hubbard parameters together. w_ha are the "

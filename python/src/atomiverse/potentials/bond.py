@@ -18,6 +18,9 @@ Fene = _cpp.BondFene
 #: Supply delta to shift both terms to signed r - delta. The default offset is zero.
 FeneExpand = _cpp.BondFeneExpand
 
+#: Gaussian-mixture free energy, one (T, [(A, w, r0), ...]) row per raw bond type.
+Gaussian = _cpp.BondGaussian
+
 #: MM3 stretch with K [energy/length²] and r0 [length] per raw bond type.
 MM3 = _cpp.BondMM3
 
@@ -30,13 +33,14 @@ NanotubeStretch = _cpp.BondNanotubeStretch
 #: Harmonic in squared distance, K(r² − r₀²)², with any quarter factor included in K.
 SquaredDistance = _cpp.BondSquaredDistance
 
-#: Spline-resampled energies and signed radial forces per raw type.
+#: Independent linear or clamped spline lookup of energy and signed radial force per raw type.
 Table = _cpp.BondTable
 
 __all__ = [
     "MM3",
     "Fene",
     "FeneExpand",
+    "Gaussian",
     "Harmonic",
     "HarmonicRestrain",
     "Morse",
