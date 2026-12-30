@@ -101,7 +101,12 @@ ATV_PERF_CASE(s, {"component.pair.tersoff-mod-cpu",
     measure_liquid(s, silicon, 14, "Si", 28.0855, .055, 2500, .002);
 }
 
-// Synthetic carbon table. Melt for 200 steps of 0.5 fs before timing the full evaluation.
+// atv_perf run --case component.pair.tersoff-mod-c-cpu --threads 1 --repeats 1 --artifacts snapshots
+// 50,653 C at 0.11 atoms/angstrom^3, cutoff 2.10 angstrom, skin 0.30. Exclude loading and
+// 200 melt steps of 0.5 fs at 6000 K. Rebuild neighbours on each warmed evaluation.
+// AMD EPYC 9655, one thread, best of five alternating calls on the same snapshot with
+// LAMMPS 2025.7.22.4.0 tersoff/mod/c run 0 pre yes post no. Native 0.0319948 s vs
+// 0.0646374 s, Python Evaluate.run 0.0747410 s vs 0.100965 s.
 ATV_PERF_CASE(s, {"component.pair.tersoff-mod-c-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
