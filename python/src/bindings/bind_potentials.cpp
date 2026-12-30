@@ -1325,6 +1325,18 @@ void bind_bonds_and_torsions(nb::module_& m)
         .def(nb::init<std::vector<double>>(), nb::arg("K"))
         .def_prop_ro("K", &cpu::BondHarmonicRestrain::K, "Per-type energy/length**2 including the half factor.");
 
+    nb::class_<cpu::BondHarmonicShift, cpu::Component>(
+        m, "BondHarmonicShift",
+        "Shifted harmonic energy Umin*((r-r0)**2/(r0-rc)**2 - 1) per zero-based bond type. "
+        "Supply distinct r0 and rc. Truncation sets energy and force to zero only for r > rc. "
+        "At coincidence the force is zero.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, bool>(), nb::arg("Umin"),
+             nb::arg("r0"), nb::arg("rc"), nb::arg("truncate") = false)
+        .def_prop_ro("Umin", &cpu::BondHarmonicShift::Umin, "Signed well depths in run energy units.")
+        .def_prop_ro("r0", &cpu::BondHarmonicShift::r0, "Stationary distances in run length units.")
+        .def_prop_ro("rc", &cpu::BondHarmonicShift::rc, "Zero crossings in run length units.")
+        .def_prop_ro("truncate", &cpu::BondHarmonicShift::truncate, "Whether r > rc disables the bond.");
+
     nb::class_<cpu::BondSquaredDistance, cpu::Component>(
         m, "BondSquaredDistance",
         "Bond energy K*(r**2-r0**2)**2. Supply finite K [energy/length**4] including any quarter "

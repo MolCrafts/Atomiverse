@@ -35,6 +35,7 @@
 #include "atomiverse/cpu/potentials/bond_fene.h"
 #include "atomiverse/cpu/potentials/bond_fene_expand.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
+#include "atomiverse/cpu/potentials/bond_harmonic_shift.h"
 #include "atomiverse/cpu/potentials/bond_morse.h"
 #include "atomiverse/cpu/potentials/bond_squared_distance.h"
 #include "atomiverse/cpu/potentials/bond_table.h"
@@ -340,6 +341,8 @@ ATV_COMPONENT("pair.sdk", kSdkLiquid,
 ATV_COMPONENT("pair.table", kNoGradientLattice, tabulated_pair());
 
 // Bonded terms
+ATV_COMPONENT("bond.harmonic-shift", kLattice, backend::BondHarmonicShift{{0.125}, {0.875}, {1.125}});
+ATV_COMPONENT("bond.harmonic-shift-cut", kLattice, backend::BondHarmonicShift{{0.125}, {0.875}, {1.125}, true});
 ATV_COMPONENT("bond.morse", kLattice, backend::BondMorse{{10.}, {2.}, {1.}});
 ATV_COMPONENT("bond.fene-expand", kLattice, backend::BondFeneExpand{{30.}, {1.5}, {1.}, {1.}, {0.1}});
 ATV_COMPONENT("bond.squared-distance", kLattice, backend::BondSquaredDistance{{2.0}, {1.0}});

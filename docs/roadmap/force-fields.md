@@ -52,6 +52,7 @@ improper topology. The CPU class2 bond, angle, dihedral and improper retain the 
 | Anharmonic MM3 bond stretching | ✓ | ○ | MM3 stretch in Evaluate and MD with physical length scaling and periodic virials. [evidence](../../python/tests/test_bond_mm3.py) |
 | Meltable wormlike chain angle (MWLC) | ✓ | ○ | [evidence](../../python/tests/test_angle_mwlc.py) |
 | Restrained harmonic bonds | ✓ | ○ | Single-rank Evaluate and MD retain initial positions by tag and reimage them in the current cell. [evidence](../../python/tests/test_bond_harmonic_restrain.py) |
+| Shifted harmonic bonds with optional truncation | ○ | ○ |  |
 | Harmonic bond in squared distance | ✓ | ○ | SquaredDistance in Evaluate and MD uses K(r² − r₀²)², including coincident endpoints. [evidence](../../tests/cpu/potentials/test_bond_squared_distance.cpp) |
 | Fourier angle | ✓ | ✓ | Local Evaluate and MD with per-type K, C0, C1 and C2, including straight angles. Single GPU, one angle style per CUDA MD run. [LAMMPS reference](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/angle-fourier/REFERENCE.md) |
 | FENE bond | ✓ | ✓ | Pure `BondFene` uses the shared law in `core/fene.h`. The LAMMPS pin sets ε=0 inside the WCA range. CUDA tests cover overstretch and untyped bonds. See also the FENE+WCA composition below. [C++ and Python Evaluate pins](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/charmm-public-proof/REFERENCE.md) |

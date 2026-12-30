@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -19,13 +20,14 @@ inline void reserve_bonds(const BuildContext& ctx, md::BondedTupleCache& cache)
 }
 
 // The radial law returns (energy, -U'(r)/r) given the raw type and squared distance.
+// An inactive bond returns nullopt and stays in the cache for the next step.
 // The engine halo provides positions and tags and reduces the partner forces.
 template <class Law>
 void radial_bonds(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size_t types, const char* name, Law law)
 {
     const bool rebuild = cache.stale(ctx);
     const auto invalid =
-        rebuild ? internal::resolve_bonds(ctx, cache, types, "supply K and r0 for every zero-based bond type")
+        rebuild ? internal::resolve_bonds(ctx, cache, types, "supply coefficients for every zero-based bond type")
                 : std::string_view{};
     // All ranks check together. A failed revision remains stale for retry.
     cache.require_complete(ctx, name, invalid);
@@ -75,7 +77,10 @@ void radial_bonds(const LaunchContext& ctx, md::BondedTupleCache& cache, std::si
                     f.box.min_image(dx, dy, dz);
                     rsq = dx * dx + dy * dy + dz * dz;
                 }
-                const auto [value, g] = law(type, rsq);
+                const std::optional<std::pair<double, double>> result = law(type, rsq);
+                if (!result)
+                    continue;
+                const auto [value, g] = *result;
                 energy += value;
                 const double fx = g * dx;
                 const double fy = g * dy;

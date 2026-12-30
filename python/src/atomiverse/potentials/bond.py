@@ -9,6 +9,9 @@ Harmonic = _cpp.BondHarmonic
 #: Harmonic stretch from each bond's own initial distance, K in energy/length².
 HarmonicRestrain = _cpp.BondHarmonicRestrain
 
+#: Shift the energy to zero at rc and optionally deactivate bonds beyond rc.
+HarmonicShift = _cpp.BondHarmonicShift
+
 #: Kremer-Grest FENE bond U = −½KR₀²ln(1 − (r/R₀)²) —
 #: ``cpu::BondFene(K [energy/length²] per type, R0 [length] per type)``. Finitely
 #: extensible and loud about it: a bond at or beyond R₀ raises
@@ -41,6 +44,7 @@ __all__ = [
     "FeneExpand",
     "Harmonic",
     "HarmonicRestrain",
+    "HarmonicShift",
     "Morse",
     "NanotubeStretch",
     "SquaredDistance",
