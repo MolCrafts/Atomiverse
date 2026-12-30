@@ -17,6 +17,7 @@ component.constraint.settle,cpu,,,,,LAMMPS,,1.41,,2026-12-28
 component.constraint.shake-nvt,cpu,,,,,LAMMPS,,0.74,,2026-12-26
 component.dihedral.multi-harmonic,cpu,"46,656 atoms",,,,LAMMPS 20250722,,1.55,,2026-12-27
 component.dihedral.table,cpu,"50,616 atoms",,,,LAMMPS,,1.36,,2026-12-28
+component.dihedral.table-cut,cpu,"50653 beads, 46546 weighted spline torsions, LJ melt, 100 torsion kernel calls",1,AMD EPYC 9655 96-Core Processor,0.770771,LAMMPS 22 Jul 2025 Update 4,0.605551,0.79,54161d50a,2026-12-30
 component.fix.aveforce,cpu,,,,,LAMMPS,,1.56,,2026-12-28
 component.fix.dfield,cpu,"46,656 atoms",,,,LAMMPS,,3.02,,2026-12-27
 component.fix.dfield,cuda,"46,656 atoms",,,,LAMMPS,,7.50,,2026-12-27
@@ -114,6 +115,7 @@ scf.cis,cpu,48 atoms,8,,,PySCF 2.15.1,,160.34,,2026-12-28
 scf.cis-gradient,cpu,48 atoms,8,,,PySCF 3.3992,,1.72,,2026-12-27
 scf.cvs-eom-ip-ccsd,cpu,,,,,PySCF,,2.71,,2026-12-28
 scf.delta-scf,cpu,28 atoms,,,,PySCF 2.15.1,,2.90,,2026-12-27
+scf.df-uccsd,cpu,"Triplet O2 + H2O, 5 atoms, 52 spherical def2-SVP orbitals, def2-universal-jkfit",1,AMD EPYC 9655 96-Core Processor,8.8463,PySCF 2.15.1,21.6023,2.44,285cf9100,2026-12-29
 scf.ea-adc2,cpu,102 AOs,,,,PySCF,,3.97,,2026-12-27
 scf.ee-adc2,cpu,,,,,PySCF,,1.57,,2026-12-27
 scf.eom-ip-ea-ccsd,cpu,,,,,PySCF,,1.35,,2026-12-28
@@ -306,8 +308,6 @@ md.dihedral-cosine-squared-restricted,cpu,"46,656 beads, 42,768 torsions, 10 eva
 md.bond-mm3,cpu,"500 MM3 component calls on 50653 fixed beads in 1369 chains, 49284 bonds, cutoff 8 Å, skin 0.5 Å",1,AMD EPYC 9655 96-Core Processor,0.39888,LAMMPS 22 Jul 2025 Update 4,0.22385,0.56,ac2fc67df,2026-12-30
 scf.ghf-direct-spinor,cpu,"8 HCl, Cartesian 6-31G*, contracted X2C-1e",1,AMD EPYC 9655 96-Core Processor,49.9629,PySCF 2.15.1,68.2396,1.37,92178c3d0,2026-12-29
 md.spring-self-ramp,cpu,"46,656 atoms, 100 steps, stiffness 4 to 0",1,AMD EPYC 9655 96-Core Processor,0.726185,LAMMPS 20250722,1.5424,2.12,d4b23bdd9,2026-12-30
-component.dihedral.table-cut,cpu,"50653 beads, 46546 weighted spline torsions, LJ melt, 100 torsion kernel calls",1,AMD EPYC 9655 96-Core Processor,0.770771,LAMMPS 22 Jul 2025 Update 4,0.605551,0.79,54161d50a,2026-12-30
-scf.df-uccsd,cpu,"Triplet O2 + H2O, 5 atoms, 52 spherical def2-SVP orbitals, def2-universal-jkfit",1,AMD EPYC 9655 96-Core Processor,8.8463,PySCF 2.15.1,21.6023,2.44,285cf9100,2026-12-29
 scf.df-casci,cpu,"36 waters, 108 atoms, STO-3G RI-JK RHF + CAS(4e,4o), one root",1,AMD EPYC 9655 96-Core Processor,35.7117,PySCF 2.15.1,80.2571,2.25,c3c94bdbb,2026-12-30
 multiscale.qmmm-mechanical-rks,cpu,"16 waters, 47 QM atoms + 1 link, 33 MM sites, PBE/STO-3G",1,AMD EPYC 9655 96-Core Processor,28.8217,PySCF 2.15.1 + OpenMM 8.6.1.dev-b399af4 Reference,82.0606,2.85,215cd3ba7,2026-12-30
 md.addforce,cpu,"50,653 tilted LJ atoms, load on alternate atoms with virial, 100 NVE steps",1,AMD EPYC 9655 96-Core Processor,0.483912,LAMMPS 22 Jul 2025 Update 4,1.78513,3.69,78a90ee41,2026-12-30
