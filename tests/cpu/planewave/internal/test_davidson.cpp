@@ -451,8 +451,16 @@ TEST(DavidsonSolver, StepRefinesTrialBeforeIndependentAcceptance)
     solver.step(ws, &seeds);
     EXPECT_LE(residual(), 1e-11);
     ws.wfc(0, 10) += 1e-3;
-    solver.step(ws, &seeds, true, nullptr, /*converge_trial=*/true);
+    solver.step(ws, &seeds, true, nullptr, DavidsonSolver::Trial::converge);
     EXPECT_LE(residual(), 1e-11);
+
+    // Fixed occupations can keep a useful subspace even when the
+    // initial residual exceeds the restart guard of 0.01 Ha.
+    ws.wfc(0, 10) += 1e-2;
+    EXPECT_GT(residual(), 1e-2);
+    solver.step(ws, &seeds, true, nullptr, DavidsonSolver::Trial::fixed);
+    EXPECT_LT(residual(), 1e-2);
+    EXPECT_GT(residual(), 1e-11);
 }
 
 TEST(DavidsonSolver, StepRetainsSmallIndependentPreconditionedResidual)

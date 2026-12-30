@@ -92,6 +92,15 @@ class DavidsonSolver
     /// @param tol Residual tolerance in the workspace's energy units.
     void set_tolerance(AccReal tol) noexcept { tol_ = tol; }
 
+    /// @brief Intermediate SCF band treatment. Smeared occupations depend
+    /// on individual eigenvalues, fixed occupations on the occupied space.
+    enum class Trial
+    {
+        smeared,
+        fixed,
+        converge
+    };
+
     /// @brief Diagonalize at the workspace's current k-point G-sphere.
     /// @param ws Plane-wave workspace (bound to the current k-point).
     /// @param seeds Optional orthonormal seed pool owned by one fixed
@@ -99,10 +108,10 @@ class DavidsonSolver
     /// @param predict Permit a trial-only start for an intermediate SCF
     /// density. An accepting sweep must always include independent seeds.
     /// @param panel Prepacked operator for the current SCF k-point.
-    /// @param converge_trial Require the scheduled residual even on a warm
-    /// fixed-occupation trial, where all bands contribute to the density.
+    /// @param trial Require the scheduled residual for converge, otherwise
+    /// allow two improving corrections on a warm predictor.
     void step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* seeds = nullptr, bool predict = false,
-              ProjectorPanel* panel = nullptr, bool converge_trial = false);
+              ProjectorPanel* panel = nullptr, Trial trial = Trial::smeared);
 
   private:
     struct Start

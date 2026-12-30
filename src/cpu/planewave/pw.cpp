@@ -640,7 +640,9 @@ void PW::ScfRun::smeared()
                 // Swap the stored orbitals in and out instead of copying.
                 auto& orbitals = wfc_k[ik];
                 std::swap(band_ws.wfc, orbitals);
-                pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik], paw != nullptr);
+                using Trial = internal::DavidsonSolver::Trial;
+                pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik],
+                                   paw ? Trial::converge : Trial::smeared);
                 std::swap(band_ws.wfc, orbitals);
 
                 bands.store(ik, {band_ws.eigenvalues.data(), band_ws.eigenvalues.size()}, n_bands);
@@ -841,8 +843,9 @@ void PW::ScfRun::fixed()
                 // Bound corrections on improving warm predictors. Once
                 // the band schedule reaches its target, fully converge
                 // even trial bands before feeding them to Pulay.
+                using Trial = internal::DavidsonSolver::Trial;
                 pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik],
-                                   /*converge_trial=*/band_tol.at_target());
+                                   band_tol.at_target() ? Trial::converge : Trial::fixed);
                 // Accumulate density on the requested grid.
                 if (compact.fft)
                 {

@@ -706,7 +706,7 @@ int DavidsonSolver::append_corrections_(const PWWorkspace& ws, std::span<const d
 }
 
 void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* seeds, bool predict,
-                          ProjectorPanel* panel, bool converge_trial)
+                          ProjectorPanel* panel, Trial trial)
 {
     const int ng = ws.n_g;
     const int nb = n_bands_;
@@ -773,16 +773,15 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         // A change of potential can give good orbitals a large initial
         // residual. Judge a trial predictor after its two corrections,
         // before paying for independent seeds and their Hamiltonian images.
-        // Fully converged warm solves keep the immediate restart guard.
+        // Only fixed occupations depend solely on the occupied subspace.
+        // Smearing also needs reliable energies to redistribute charge.
         if (idavid == 0)
             initial_worst = worst;
-        if (warm && idavid == (converge_trial ? 0 : 2))
-        {
-            if (worst > kPoorWarmStart2)
-                break;
-            if (!converge_trial && worst < initial_worst)
-                return;
-        }
+        const int guard_sweep = trial == Trial::fixed ? 2 : 0;
+        if (warm && idavid == guard_sweep && worst > kPoorWarmStart2)
+            break;
+        if (warm && trial != Trial::converge && idavid == 2 && worst < initial_worst)
+            return;
         if (idavid == max_iter_ - 1)
             break;
 
