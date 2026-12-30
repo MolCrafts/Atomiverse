@@ -1,9 +1,12 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/potentials/improper_distance_harmonic.h"
+#include "support/reference.h"
 
+#include <array>
 #include <cmath>
 #include <gtest/gtest.h>
+#include <initializer_list>
 #include <stdexcept>
 #include <utility>
 
@@ -39,6 +42,97 @@ TEST_F(ImproperDistanceHarmonic, ConstructorRejectsInvalidParameters)
     EXPECT_THROW(Term({NAN}, {1}), std::invalid_argument);
     EXPECT_THROW(Term({1}, {INFINITY}), std::invalid_argument);
     EXPECT_THROW(Term({1}, {0}, static_cast<Term::Coordinate>(2)), std::invalid_argument);
+}
+
+// LAMMPS 22 Jul 2025 Update 4 (2025.7.22.4.0), units lj, atom_style full,
+// newton on, periodic [0,32)^3, mass 1, pair_style zero 5. For distharm
+// then sqdistharm, create_bonds single/improper uses the tuples below
+// incremented by one. run 0 pre yes post no, thermo_modify norm no.
+// Each record holds pe, eimp, gather_atoms f in ID order and compute
+// pressure NULL improper times volume (xx yy zz xy xz yz).
+struct Pin
+{
+    double energy, improper;
+    std::array<std::array<double, 3>, 4> force;
+    std::array<double, 6> virial;
+
+    void read(atv_test::Reference& in) { in(energy, improper, force, virial); }
+};
+
+TEST_F(ImproperDistanceHarmonic, LaunchMatchesOrderedPlaneReferences)
+{
+    using Term = cpu::ImproperDistanceHarmonic;
+    using Positions = std::array<std::array<double, 3>, 4>;
+    using Tuple = std::array<int, 5>; // type, I, J, K, L
+    constexpr Positions tilt{{{0.375, 4.625, 5.125}, {31.625, 4, 4}, {0.875, 4.25, 4.375}, {31.875, 5.5, 4.75}}};
+    constexpr Positions flat{{{0.125, 4.25, 4}, {31.625, 4, 4}, {0.625, 4, 4}, {31.625, 5, 4}}};
+    auto translated = tilt;
+    for (auto& [x, y, z] : translated)
+    {
+        x = std::fmod(x + 8, 32);
+        y += 1;
+        z += 2;
+    }
+    auto equilibrium = flat;
+    equilibrium[0][2] += 0.375;
+    constexpr Tuple forward{0, 0, 1, 2, 3};
+    constexpr Tuple reverse{0, 0, 1, 3, 2};
+    constexpr Tuple second{1, 0, 1, 3, 2};
+
+    const auto pins = atv_test::Reference::load<std::array<std::array<Pin, 6>, 2>>("improper_distance_harmonic");
+    for (bool squared : {false, true})
+    {
+        SCOPED_TRACE(squared ? "sqdistharm" : "distharm");
+        const auto& expected = pins[squared];
+        const auto check = [&](const Positions& xyz, std::initializer_list<Tuple> tuples, const Pin& pin) {
+            SCOPED_TRACE(::testing::PrintToString(xyz));
+            SCOPED_TRACE(::testing::PrintToString(tuples));
+            cpu::Frame sample{4};
+            sample.box = cpu::Box::cubic(32);
+            // Keep the oracle ID order independent of both tags and storage rows.
+            constexpr std::array<TagInt, 4> tags{31, 12, 87, 5};
+            constexpr std::array<int, 4> rows{1, 3, 0, 2};
+            for (int atom = 0; atom < 4; ++atom)
+            {
+                const int row = rows[atom];
+                sample.span(kAtom_tag)[row] = tags[atom];
+                sample.span(kAtom_x)[row] = xyz[atom][0];
+                sample.span(kAtom_y)[row] = xyz[atom][1];
+                sample.span(kAtom_z)[row] = xyz[atom][2];
+            }
+            sample.rebuild_tag_index(0, 4);
+            for (const auto& [type, i, j, k, l] : tuples)
+                sample.add_improper(tags[i], tags[j], tags[k], tags[l], type);
+            Term term{{1.75, 2.25},
+                      {squared ? 0.140625 : 0.375, squared ? 0.0625 : -0.25},
+                      squared ? Term::Coordinate::squared_distance : Term::Coordinate::distance};
+            term.build({ctx, sample});
+            term.launch({ctx, sample, 0, 0, true, true});
+            EXPECT_NEAR(sample.meta.get(kEnergy), pin.energy, 1e-8 * std::abs(pin.energy));
+            EXPECT_NEAR(sample.meta.get(kEnergyImproper), pin.improper, 1e-8 * std::abs(pin.improper));
+            for (int atom = 0; atom < 4; ++atom)
+            {
+                int axis = 0;
+                for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+                {
+                    const double force = pin.force[atom][axis];
+                    EXPECT_NEAR(sample.span(key)[rows[atom]], force, 1e-8 * std::abs(force))
+                        << "atom " << atom << " axis " << axis;
+                    ++axis;
+                }
+            }
+            for (int n = 0; n < 6; ++n)
+                EXPECT_NEAR(sample.meta.get(kStress)[n], pin.virial[n], 1e-8 * std::abs(pin.virial[n]))
+                    << "virial " << n;
+            term.destroy({ctx, sample});
+        };
+        check(tilt, {forward}, expected[0]);
+        check(tilt, {reverse}, expected[1]);
+        check(tilt, {forward, second}, expected[2]);
+        check(translated, {forward, second}, expected[3]);
+        check(flat, {forward}, expected[4]);
+        check(equilibrium, {forward}, expected[5]);
+    }
 }
 
 TEST_F(ImproperDistanceHarmonic, LaunchAddsIndependentForceAndStressRequests)
