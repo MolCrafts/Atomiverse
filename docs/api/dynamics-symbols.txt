@@ -213,6 +213,7 @@
 ::: ATV::cpu::PimInducedDipole::force_revision
 ::: ATV::cpu::ReaxFFBonds
 ::: ATV::cpu::Tersoff
+::: ATV::cpu::TersoffModified
 ::: ATV::cpu::ThreeBodyTable
 ::: ATV::cpu::UF3
 ::: ATV::cpu::VoronoiVolume

@@ -2228,6 +2228,11 @@ def _mechanical_rks():
 _SOFT_CUT = 1.75 ** (1 / 6) * 3.4
 # J. Tersoff, Phys. Rev. B 38, 9902 (1988), the set Si(C).
 _TERSOFF = "Si Si Si 3.0 1.0 1.3258 4.8381 2.0417 0.0 22.956 0.33675 1.3258 95.373 3.0 0.2 3.2394 3264.7"
+# Kumagai et al., Comput. Mater. Sci. 39, 457 (2007).
+_TERSOFF_MOD = (
+    "Si Si Si 1 2.3890327 -.365 1 1 1.345797 121.00047 3.0 0.3 3.2300135 "
+    "3281.5905 .93810551 0.20173476 730418.72 1000000 1 26"
+)
 
 
 # Illustrative elemental predictor, with no energy or momentum constraint.
@@ -2472,6 +2477,7 @@ METHODS = [
     Method("agni", silicon, classical(5, lambda: atv.potentials.AGNI(_AGNI, {14: "Si"})), frozenset({FORCE_SYMMETRY}), _PAIRS),
     Method("adp", salt, classical(5.0, lambda: atv.potentials.ADP(_ADP, {11: "A", 17: "B"})), _CRYSTAL, _PAIRS),
     Method("tersoff", silicon, classical(3.2, lambda: atv.potentials.Tersoff(_TERSOFF, {14: "Si"})), _CRYSTAL, _PAIRS),
+    Method("tersoff-mod", silicon, classical(3.3, lambda: atv.potentials.TersoffModified(_TERSOFF_MOD, {14: "Si"})), _CRYSTAL, _PAIRS),
     Method("three-body-table", silicon, classical(3.2, lambda: atv.potentials.pair.ThreeBodyTable(
         {0: "Si"}, {("Si", "Si", "Si"): (3.2, 2, 2., 3., [
             (0.1, 0.1, -0.1, h * 0.01, -0.1, -h * 0.01, 0.05 * (h + 1)) for h in range(12)
