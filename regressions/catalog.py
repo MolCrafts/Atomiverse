@@ -1941,6 +1941,28 @@ def _gpw(dispersion=None):
     return method
 
 
+def _gpw_u_gap(frame):
+    shell = atv.gpw.GaussianBasisSet(
+        1,
+        0,
+        [1],
+        [8.3744350009, 1.8058681460, 0.4852531032, 0.1658235797],
+        [[-0.0238943732], [-0.1397943259], [-0.2530970874], [-0.6955307423]],
+    )
+    h = atv.gpw.Kind(1, atv.gpw.GaussianBasis(1, "SZV-GTH-PADE", [shell]), "GTH-PBE-q1")
+    method = atv.gpw.GpwDft([h], 400, "PBE")
+    method.set_convergence(1e-9, residual=1e-8)
+    method.set_spin(1, 1)
+    method.set_plus_u([atv.gpw.PlusU(1, 0, 1.0, atv.gpw.PlusUProjector.NetMulliken)])
+    method.set_local_pp_on_grid(False)
+    method.build(frame)
+    bands = atv.gpw.Bands()
+    bands.set_path([(0, 0, 0), (0.5, 0, 0)])
+    result = bands.compute(method, frame)
+    assert result.scf_converged and result.gap_ha > 0
+    return result.gap_ha * HARTREE
+
+
 def _gpw_custom_kind():
     shells = atv.gpw.GaussianBasisSet(
         1,
@@ -2864,6 +2886,7 @@ METHODS = [
     Method("gpw-ump2", lambda: _hydrogen_cluster(3), energy_only(_gpw_ump2), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-rpa", hydrogen_cell, energy_only(_gpw_rpa), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-d2", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.pw.D2())), frozenset({FORCE, STRESS}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
+    Method("gpw-u-bands", hydrogen_cell, energy_only(_gpw_u_gap), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-dispersion-bands", hydrogen_cell, energy_only(_gpw_dispersion_bands), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-vv10", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.gpw.NonlocalCorrelation.vv10)), frozenset({FORCE}), ("ATV_BUILD_GPW",)),
 ]

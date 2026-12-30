@@ -127,7 +127,6 @@ struct GammaProblem
     RealMatrix H_core;
     PlusUShells shells;
     std::vector<NetMullikenBlock> net_blocks; ///< +U on net populations.
-    SpinPair plus_u_potential;                ///< On gross populations, before the overlap weights [Hartree].
     std::optional<linalg::CanonicalOrth> orth;
     GpwResult result;
 
@@ -318,10 +317,11 @@ double GammaProblem::plus_u_(const SpinPair& P, SpinPair& H)
     }
     if (!net_blocks.empty())
         return energy;
-    for (int s = 0; s < 2; ++s)
+    workspace.plus_u.resize(spins);
+    for (int s = 0; s < spins; ++s)
     {
         energy += apply_dft_plus_u(H[s], P[s], m.S, shells.tags, shells.z_of_atom, shells.slots, shells.z_keys,
-                                   &plus_u_potential[s]);
+                                   &workspace.plus_u[s]);
     }
     return energy;
 }
@@ -334,8 +334,8 @@ bool GammaProblem::has_physical_fillings() const
             return internal::has_physical_fillings(q.alpha) && internal::has_physical_fillings(q.beta);
         });
     }
-    return shells.empty() || (internal::has_physical_fillings(shells, plus_u_potential[0]) &&
-                              internal::has_physical_fillings(shells, plus_u_potential[1]));
+    return shells.empty() || (internal::has_physical_fillings(shells, workspace.plus_u[0]) &&
+                              internal::has_physical_fillings(shells, workspace.plus_u[1]));
 }
 
 double GammaProblem::build(const SpinPair& P, SpinPair& H)
@@ -1165,6 +1165,16 @@ GpwResult solve_gamma(const GpwGeometry& geometry, const GpwDft& cfg, const Ioni
     }
     if (!p.has_physical_fillings())
         warn_unphysical_fillings();
+    if (!p.net_blocks.empty())
+    {
+        workspace.plus_u.assign(p.spins, RealMatrix(xt::zeros<double>({p.nb, p.nb})));
+        for (std::size_t k = 0; k < p.net_blocks.size(); ++k)
+        {
+            const auto& q = p.result.plus_u_occupations[k];
+            p.net_blocks[k].add_potential(workspace.plus_u[0], q.alpha);
+            p.net_blocks[k].add_potential(workspace.plus_u[1], q.beta);
+        }
+    }
     return std::move(p.result);
 }
 
