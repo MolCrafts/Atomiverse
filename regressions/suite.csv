@@ -264,3 +264,4 @@ scf.rks-ts,dft/molecular-pbe-rks-tkatchenko-scheffler-energy
 scf.cpcm-rks,multiscale/c-pcm-cosmo-ief-pcm
 scf.cpcm-uks,multiscale/c-pcm-cosmo-ief-pcm
 path.flat-bottom-bias,sampling/flat-bottom-and-one-sided-cv-restraints
+scf.qmmm-polarizable,multiscale/polarizable-embedding

@@ -22,6 +22,7 @@
 #endif
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
 #include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
+#include "atomiverse/cpu/multiscale/qmmm_polarizable.h"
 #endif
 #if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
 #include "atomiverse/cpu/multiscale/qmmm_oniom.h"
@@ -351,7 +352,8 @@ NB_MODULE(_atomiverse, m)
                 }
 #endif
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
-                if (dynamic_cast<ATV::cpu::QmmmMechanical*>(&method))
+                if (dynamic_cast<ATV::cpu::QmmmMechanical*>(&method) ||
+                    dynamic_cast<ATV::cpu::QmmmPolarizable*>(&method))
                 {
                     self.qm_mask = true;
                     self.requires_charge = true;

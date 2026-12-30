@@ -65,6 +65,7 @@
 ::: ATV::cpu::QmmmElectrostatic
 ::: ATV::cpu::QmmmMechanical
 ::: ATV::cpu::QmmmOniom
+::: ATV::cpu::QmmmPolarizable
 ::: ATV::cpu::RESPCharges
 ::: ATV::cpu::scf::ADC
 ::: ATV::cpu::scf::ADC< UHF >
