@@ -4,15 +4,14 @@
 /// molecule. Inversion forces the total onto the half-quantum lattice.
 /// Best of five warm alternations on AMD EPYC 9655, 128 H, 160 Ry,
 /// OMP_NUM_THREADS=8 and OPENBLAS_NUM_THREADS=1 for both programs.
-/// atv_perf run --case gpw.berry-cpu --repeats 1 --warmup 0 took 23.531 s.
-/// CP2K 2026.2 cp2k.psmp -i pin.inp took 17.907 s (CP2K total, complex
+/// atv_perf run --case gpw.berry-cpu --repeats 1 --warmup 0 took 6.535 s.
+/// CP2K 2026.2 cp2k.psmp -i pin.inp took 17.015 s (CP2K total, complex
 /// 1x1x2 grid, occupied Wannier90 links, EPS_SCF 1e-8).
-/// On the same CPU and threads, 3x3x2 copies of the water cell from
-/// test_gpw_berry.py (54 atoms, 240 Ry, 1x1x2, EPS_SCF 1e-8) took 8.919 s
-/// via BerryPolarization.compute(method, frame). CP2K 2026.2 took 10.309 s
-/// with cp2k.psmp -i pin.inp and MOMENTS PERIODIC in the doubled z cell.
-/// With the same settings, 4x3x3 water (108 atoms) took 28.673 s via
-/// Python and 19.202 s with CP2K 2026.2.
+/// Polar water from test_gpw_berry.py on the same CPU and threads, PBE
+/// 240 Ry, 1x1x2, EPS_SCF 1e-8. BerryPolarization.compute(method, frame)
+/// and CP2K 2026.2 cp2k.psmp -i pin.inp (MOMENTS PERIODIC, doubled z)
+/// took respectively 5.171 and 13.582 s for 3x3x2 (54 atoms), 13.219 and
+/// 25.534 s for 4x3x3 (108 atoms), 23.327 and 33.639 s for 4x4x3 (144 atoms).
 
 #include <cmath>
 
