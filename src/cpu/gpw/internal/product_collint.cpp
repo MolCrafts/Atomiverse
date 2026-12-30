@@ -654,49 +654,6 @@ inline void collocate_cx_to_grid_dyn(int lp_z, int lb, int ub, int cmax, int pol
     }
 }
 
-inline void dispatch_collocate_cx(int lp_z, int lb, int ub, int cmax, int pol_len, const double* pol_i,
-                                  const double* cx, const int* map0, const int* sec0, long base0, long base1,
-                                  long base2, long base3, double* grid_io)
-{
-    switch (lp_z)
-    {
-    case 0:
-        collocate_cx_to_grid_lp<0>(lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2, base3, grid_io);
-        break;
-    case 1:
-        collocate_cx_to_grid_lp<1>(lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2, base3, grid_io);
-        break;
-    case 2:
-        collocate_cx_to_grid_lp<2>(lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2, base3, grid_io);
-        break;
-    case 3:
-        collocate_cx_to_grid_lp<3>(lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2, base3, grid_io);
-        break;
-    case 4:
-        collocate_cx_to_grid_lp<4>(lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2, base3, grid_io);
-        break;
-    case 5:
-        collocate_cx_to_grid_lp<5>(lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2, base3, grid_io);
-        break;
-    case 6:
-        collocate_cx_to_grid_lp<6>(lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2, base3, grid_io);
-        break;
-    case 7:
-        collocate_cx_to_grid_lp<7>(lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2, base3, grid_io);
-        break;
-    case 8:
-        collocate_cx_to_grid_lp<8>(lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2, base3, grid_io);
-        break;
-    case 9:
-        collocate_cx_to_grid_lp<9>(lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2, base3, grid_io);
-        break;
-    default:
-        collocate_cx_to_grid_dyn(lp_z, lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2, base3,
-                                 grid_io);
-        break;
-    }
-}
-
 // ─── lp_z-specialized grid → cx (integrate): SIMD lane accumulate, one
 // horizontal reduce per (lz, segment) instead of per vector chunk.
 template <typename Batch, int LpZ>
@@ -968,49 +925,6 @@ inline void integrate_cx_from_grid_dyn(int lp_z, int lb, int ub, int cmax, int p
     }
 }
 
-inline void dispatch_integrate_cx(int lp_z, int lb, int ub, int cmax, int pol_len, const double* pol_i, double* cx,
-                                  const int* map0, const int* sec0, long base0, long base1, long base2, long base3,
-                                  const double* grid_io)
-{
-    switch (lp_z)
-    {
-    case 0:
-        integrate_cx_from_grid_lp<0>(lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2, base3, grid_io);
-        break;
-    case 1:
-        integrate_cx_from_grid_lp<1>(lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2, base3, grid_io);
-        break;
-    case 2:
-        integrate_cx_from_grid_lp<2>(lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2, base3, grid_io);
-        break;
-    case 3:
-        integrate_cx_from_grid_lp<3>(lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2, base3, grid_io);
-        break;
-    case 4:
-        integrate_cx_from_grid_lp<4>(lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2, base3, grid_io);
-        break;
-    case 5:
-        integrate_cx_from_grid_lp<5>(lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2, base3, grid_io);
-        break;
-    case 6:
-        integrate_cx_from_grid_lp<6>(lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2, base3, grid_io);
-        break;
-    case 7:
-        integrate_cx_from_grid_lp<7>(lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2, base3, grid_io);
-        break;
-    case 8:
-        integrate_cx_from_grid_lp<8>(lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2, base3, grid_io);
-        break;
-    case 9:
-        integrate_cx_from_grid_lp<9>(lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2, base3, grid_io);
-        break;
-    default:
-        integrate_cx_from_grid_dyn(lp_z, lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2, base3,
-                                   grid_io);
-        break;
-    }
-}
-
 /// Values (r - r0)^l exp(-zetp (r - r0)²) of one axis on both sides of the
 /// product center, from recurrences.
 /// @param dri Grid step.
@@ -1062,10 +976,13 @@ void fill_axis_indices(int center, int n, bool periodic, int cmax, int* map, int
         sec[kg] = map[kg] == map[kg + 1] - 1 ? sec[kg + 1] + 1 : 0;
 }
 
-template <bool Collocate>
+// A full shell spans the same maximum power on each axis. Resolve that
+// degree once per sphere so both triangular contractions have fixed bounds.
+// Truncated shells retain their individual bounds and the same z kernels.
+template <bool Collocate, int Z, bool Full>
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): hot walk over the sphere; its sums share the buffers
-void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic, const double pc[3], double zetp, double radius,
-                        const AngularMax& most, double* cxyz, double* grid_io)
+void contract_sphere(const UniformGrid& grid, bool periodic, const double pc[3], double zetp, double radius,
+                     const AngularMax& most, double* cxyz, double* grid_io)
 {
     const double di = grid.L[2] / static_cast<double>(grid.n[2]);
     const double dj = grid.L[1] / static_cast<double>(grid.n[1]);
@@ -1095,9 +1012,9 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic, const double pc[
     if (cmax <= 0)
         return;
 
-    const int lp_x = most.axis[0];
-    const int lp_y = most.axis[1];
-    const int lp_z = most.axis[2];
+    const int lp_x = Full ? Z : most.axis[0];
+    const int lp_y = Full ? Z : most.axis[1];
+    const int lp_z = Z >= 0 ? Z : most.axis[2];
     const int pol_len = 2 * cmax + 1;
     const int pol_lp[3] = {lp_z, lp_y, lp_x};
     int pol_off[3];
@@ -1111,12 +1028,13 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic, const double pc[
     const int sz = lp_z + 1;
     const int cxy_n = sy * sz * 2;
     const int cx_n = sz * 4;
-    ensure_buf(static_cast<std::size_t>(po) + cxy_n + cx_n);
+    ensure_buf(static_cast<std::size_t>(po));
     ensure_imap(5 * static_cast<std::size_t>(pol_len));
 
     double* pol_base = g_buf.data();
-    double* cxy = g_buf.data() + po;
-    double* cx = cxy + cxy_n;
+    constexpr int width = Z >= 0 ? Z + 1 : kMaxL + 1;
+    double cxy[2 * width * (Full ? width : kMaxL + 1)];
+    double cx[4 * width];
 
     for (int d = 0; d < 3; ++d)
         fill_axis_polynomials(zetp, dr[d], roffset[d], pol_lp[d], lb_cube[d], cmax, pol_len, pol_base + pol_off[d]);
@@ -1140,7 +1058,7 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic, const double pc[
     const int kstart = *sb++;
 
     // Monomials with lx+ly+lz above the largest total power are zero. Skip them in rectangular walks.
-    const int Lcap = most.total;
+    const int Lcap = Full ? Z : most.total;
 
     for (int k1 = kstart; k1 <= 0; ++k1)
     {
@@ -1258,16 +1176,32 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic, const double pc[
             {
                 if (!clipped)
                 {
-                    dispatch_collocate_cx(lp_z, lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2,
-                                          base3, grid_io);
+                    if constexpr (Z >= 0)
+                    {
+                        collocate_cx_to_grid_lp<Z>(lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2,
+                                                   base3, grid_io);
+                    }
+                    else
+                    {
+                        collocate_cx_to_grid_dyn(lp_z, lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1,
+                                                 base2, base3, grid_io);
+                    }
                 }
             }
             else
             {
                 if (!clipped)
                 {
-                    dispatch_integrate_cx(lp_z, lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2,
-                                          base3, grid_io);
+                    if constexpr (Z >= 0)
+                    {
+                        integrate_cx_from_grid_lp<Z>(lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2,
+                                                     base3, grid_io);
+                    }
+                    else
+                    {
+                        integrate_cx_from_grid_dyn(lp_z, lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1,
+                                                   base2, base3, grid_io);
+                    }
                 }
                 // Reverse cxy ← cx: skip zero pol (collocate already does).
                 for (int ly = 0; ly <= lp_y; ++ly)
@@ -1308,6 +1242,47 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic, const double pc[
                 }
             }
         }
+    }
+}
+
+template <bool Collocate>
+void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic, const double pc[3], double zetp, double radius,
+                        const AngularMax& most, double* cxyz, double* grid_io)
+{
+    const auto contract = [&]<int Z> {
+        if (most.total == Z && most.axis[0] == Z && most.axis[1] == Z)
+        {
+            contract_sphere<Collocate, Z, true>(grid, periodic, pc, zetp, radius, most, cxyz, grid_io);
+        }
+        else
+        {
+            contract_sphere<Collocate, Z, false>(grid, periodic, pc, zetp, radius, most, cxyz, grid_io);
+        }
+    };
+    switch (most.axis[2])
+    {
+    case 0:
+        return contract.template operator()<0>();
+    case 1:
+        return contract.template operator()<1>();
+    case 2:
+        return contract.template operator()<2>();
+    case 3:
+        return contract.template operator()<3>();
+    case 4:
+        return contract.template operator()<4>();
+    case 5:
+        return contract.template operator()<5>();
+    case 6:
+        return contract.template operator()<6>();
+    case 7:
+        return contract.template operator()<7>();
+    case 8:
+        return contract.template operator()<8>();
+    case 9:
+        return contract.template operator()<9>();
+    default:
+        contract_sphere<Collocate, -1, false>(grid, periodic, pc, zetp, radius, most, cxyz, grid_io);
     }
 }
 

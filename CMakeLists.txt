@@ -571,6 +571,7 @@ if(ATV_BUILD_FEM)
         src/cpu/finite_element/element.cpp
         src/cpu/finite_element/euler_bernoulli_beam.cpp
         src/cpu/finite_element/internal/enhanced_strain.cpp
+        src/cpu/finite_element/internal/heat_flux.cpp
         src/cpu/finite_element/internal/j2_return.cpp
         src/cpu/finite_element/j2_plasticity.cpp
         src/cpu/finite_element/weak_form.cpp
@@ -696,9 +697,12 @@ endif()
 # EAM/SW table lookups use molrs::Element — omit when MOLPY is off.
 if(ATV_BUILD_POTENTIALS)
     list(APPEND ATOMIVERSE_SRCS src/cpu/longrange/ewald_group_group.cpp)
-    # Preserve the separate products and sums in fitted AGNI kernels and the CVFF bond projection.
+    # Preserve separate products and sums in fitted AGNI kernels and near-planar torsion projections.
     set_property(
-        SOURCE src/cpu/potentials/agni.cpp src/cpu/potentials/periodic_torsion.cpp
+        SOURCE
+            src/cpu/potentials/agni.cpp
+            src/cpu/potentials/dihedral_quadratic.cpp
+            src/cpu/potentials/periodic_torsion.cpp
         APPEND
         PROPERTY COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>"
     )
@@ -935,6 +939,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/ecp_integrals.cpp
             src/cpu/scf/internal/f12_integrals.cpp
             src/cpu/scf/native_integrals.cpp
+            src/cpu/scf/orbital_projection.cpp
             src/cpu/scf/rys_roots.cpp
             src/cpu/scf/rys_roots_iterative.cpp
             src/cpu/scf/rys_eri.cpp
@@ -957,6 +962,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/periodic_hf.cpp
             src/cpu/scf/internal/kpoint_hf.cpp
             src/cpu/scf/internal/kpoint_hf_gradient.cpp
+            src/cpu/scf/internal/kpoint_hf_stress.cpp
             src/cpu/scf/internal/krhf_fermi.cpp
             src/cpu/scf/internal/cfmm_j.cpp
             src/cpu/scf/internal/density_fitting.cpp
@@ -966,6 +972,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/xc_response_kernel.cpp
             src/cpu/scf/xc_grid_engine.cpp
             src/cpu/scf/internal/tda_gradient.cpp
+            src/cpu/scf/internal/uks_lsda_hessian.cpp
             src/cpu/scf/internal/uks_tddft_gradient.cpp
             src/cpu/scf/internal/transition_space.cpp
             src/cpu/scf/internal/tda_nac.cpp
@@ -1003,11 +1010,13 @@ if(ATV_BUILD_HF)
             src/cpu/scf/post_hf.cpp
             src/cpu/scf/nuclear_hessian.cpp
             src/cpu/scf/response.cpp
+            src/cpu/scf/mbd.cpp
             src/cpu/scf/tkatchenko_scheffler.cpp
             src/cpu/scf/internal/ts_grid.cpp
             src/cpu/scf/internal/ts_rks_response.cpp
             src/cpu/scf/internal/orbital_hessian.cpp
             src/cpu/scf/internal/rohf_stability.cpp
+            src/cpu/scf/internal/spin_flip_response.cpp
             src/cpu/scf/internal/stability.cpp
             src/cpu/scf/internal/uhf_stability.cpp
             src/cpu/scf/tdhf.cpp
@@ -1016,14 +1025,17 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/rt_propagator.cpp
             src/cpu/scf/cisd.cpp
             src/cpu/scf/adc.cpp
+            src/cpu/scf/almo_eda.cpp
             src/cpu/scf/uadc.cpp
             src/cpu/scf/internal/uadc_ip.cpp
             src/cpu/scf/uadc3.cpp
             src/cpu/scf/internal/uadc3.cpp
             src/cpu/scf/uadc_ip.cpp
             src/cpu/scf/internal/uadc3_ip.cpp
+            src/cpu/scf/internal/adc_amplitudes.cpp
             src/cpu/scf/internal/ea_adc.cpp
             src/cpu/scf/internal/ea_adc3.cpp
+            src/cpu/scf/internal/ip_adc_density.cpp
             src/cpu/scf/internal/ip_adc2x.cpp
             src/cpu/scf/g0w0.cpp
             src/cpu/scf/g0w0_cd.cpp
@@ -1395,6 +1407,8 @@ if(ATV_BUILD_PW)
             src/cpu/planewave/pw.cpp
             src/cpu/planewave/pw_parameters.cpp
             src/cpu/planewave/bands_dos.cpp
+            src/cpu/planewave/internal/lowdin_projection.cpp
+            src/cpu/planewave/projected_bands.cpp
             src/cpu/planewave/dfpt_phonon.cpp
             src/cpu/planewave/berry_polarization.cpp
             src/cpu/planewave/periodic_wannier.cpp

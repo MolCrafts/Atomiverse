@@ -30,10 +30,10 @@ struct BondClass2Coeff
 /// Each coupling has its own two equilibrium lengths (1-2, 2-3).
 struct AngleClass2Coeff
 {
-    int type_id;
-    double theta0, k2, k3, k4;
-    double bb_m, bb_r1, bb_r2;
-    double ba_n1, ba_n2, ba_r1, ba_r2;
+    int type_id = 0;
+    double theta0 = 0, k2 = 0, k3 = 0, k4 = 0;
+    double bb_m = 0, bb_r1 = 0, bb_r2 = 0;
+    double ba_n1 = 0, ba_n2 = 0, ba_r1 = 0, ba_r2 = 0;
     double k5 = 0, k6 = 0;
 };
 /// @brief PCFF torsion parameters for one ordered 1-2-3-4 source type.

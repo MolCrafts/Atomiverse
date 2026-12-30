@@ -1246,8 +1246,10 @@ template <typename Result, typename Action>
 Result CASSCF<Method>::perturb(Frame& frame, Action contract)
 {
     if (units::needs_conversion(frame, "electronic"))
+    {
         return units::evaluate_in(frame, "electronic",
                                   [&](Frame& native) { return perturb<Result>(native, contract); });
+    }
     Method& mf = *mf_;
     refuse_ks(mf.method_, "NEVPT2::calc_energy");
     if (mf.spin_ != SpinType::Restricted)

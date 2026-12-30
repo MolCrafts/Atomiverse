@@ -256,11 +256,14 @@ void ProjectedGradient::correct(std::span<const Edge> group)
     for (const auto& e : group)
         gradients(e, [&](int i, const Vec3&) { work_[i] = {0, 0, 0}; });
     for (const auto& e : group)
+    {
         gradients(e, [&](int i, const Vec3& g) {
             for (int a = 0; a < 3; ++a)
                 work_[i][a] = std::fma(g[a], e.lambda, work_[i][a]);
         });
+    }
     for (const auto& e : group)
+    {
         gradients(e, [&](int i, const Vec3&) {
             if (mobile_[i])
             {
@@ -269,6 +272,7 @@ void ProjectedGradient::correct(std::span<const Edge> group)
             }
             work_[i] = {0, 0, 0};
         });
+    }
 }
 
 bool ProjectedGradient::project_group(std::span<Edge> group, const Box& box, bool tangent)

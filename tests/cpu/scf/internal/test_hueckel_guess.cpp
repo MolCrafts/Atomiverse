@@ -5,6 +5,7 @@
 ///        working dimension, the aufbau density it implies — and the VSIP
 ///        table range checks. Single-call math only, no SCF.
 
+#include <array>
 #include <cmath>
 #include <stdexcept>
 
@@ -17,6 +18,7 @@
 #include "atomiverse/cpu/scf/internal/eigen_solver.h"
 #include "atomiverse/cpu/scf/internal/hueckel_guess.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
+#include "support/reference.h"
 
 using namespace ATV;
 using namespace ATV::cpu::scf;
@@ -135,4 +137,25 @@ TEST(HueckelGuess, ConstructorRejectsElementBeyondVsipTable)
     internal::IntegralWorkspace ints{frame, BasisSet::STO3G};
     ints.atoms[0].Z = 105; // beyond the VSIP table
     EXPECT_THROW(HueckelGuess(ints.shells, ints.S, ints.atoms), std::invalid_argument);
+}
+
+// PySCF 2.15.1, make_h2o in Bohr (Å × 1.8897261245650618), cartesian 6-31G,
+// NORMALIZE_GTO=False. S = get_ovlp, F from Hoffmann (JCP 39, 1397) with
+// O s/p and H s = -1.1870032/-0.5438900/-0.4997915 Ha, Kgwh(updated_rule=False).
+// hf.eig(F,S), RHF.make_rdm1 / 2 and its product with S give Q and QS.
+TEST(HueckelGuess, ConstructorMatchesFullAoFockAndOccupiedProjector)
+{
+    cpu::Frame frame = make_h2o();
+    internal::IntegralWorkspace ints{frame, BasisSet::Pople631G};
+    const auto [metric, fock, density, projector, sap_f, sap_q, sap_qs] =
+        atv_test::Reference::load<std::array<RealMatrix, 7>>("hf_guess_631g");
+    ASSERT_EQ(ints.n_basis, 13);
+    ASSERT_LE(xt::amax(xt::abs(ints.S - metric))(), 1e-12);
+    const HueckelGuess guess(ints.shells, ints.S, ints.atoms);
+    EXPECT_LE(xt::amax(xt::abs(guess.F - fock))(), 1e-8);
+    internal::EigenSolver eigen;
+    const auto orbitals = eigen.step(guess.F, ints.S);
+    const auto q = internal::DensityBuilder{}.step(orbitals.second, ints.n_occ(), ints.n_basis, 1.0);
+    EXPECT_LE(xt::amax(xt::abs(q - density))(), 1e-8);
+    EXPECT_LE(xt::amax(xt::abs(xt::linalg::dot(q, ints.S) - projector))(), 1e-8);
 }

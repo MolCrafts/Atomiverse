@@ -7,9 +7,9 @@ intermediate-state representation (ISR). For [open-shell neutral excitations](#n
 For a closed-shell RHF reference, use `cpu::scf::ADC<RHF>`, constructed from an `RHF` that has
 already run on the Frame: `adc2(n_states)` (strict ADC(2) excitation
 energies), `adc2x(n_states)` (extended ADC(2)-x), `ip_adc2(n_states)`
-(ionization potentials), `cvs_ip_adc2(n_core, n_states)` and
-`cvs_ip_adc2x(n_core, n_states)` (core ionizations), and `ea_adc2(n_states)`
-and [`ea_adc3(n_states)`](#ea-adc3) (electron attachment). The
+(ionization potentials), `ip_adc2_density(n_states)` (ionizations and state densities),
+`cvs_ip_adc2(n_core, n_states)` and `cvs_ip_adc2x(n_core, n_states)` (core ionizations),
+and `ea_adc2(n_states)` and [`ea_adc3(n_states)`](#ea-adc3) (electron attachment). The
 method is chosen by the member name; the basis and the SCF settings stay on the `RHF`.
 
 For [ionizations on canonical UHF](#unrestricted-core-ionization), use
@@ -237,8 +237,9 @@ requested states must meet the Davidson residual threshold of 1e-8.
 
 Public surface: `cpu::Frame` + concrete `cpu::scf::RHF` (headers
 `atomiverse/cpu/frame/frame.h`, `atomiverse/cpu/scf/methods.h`; `ADC`,
-`ADC2Result`, `IPADC2Result`, `EAADC2Result`, `EAADC3Result` in `adc.h`; implementation
-`src/cpu/scf/adc.cpp`). Second-order results hold `energy_ev` (ascending roots
+`ADC2Result`, `IPADC2Result`, `IPADC2DensityResult`, `EAADC2Result` and `EAADC3Result`
+in `adc.h`; implementation
+`src/cpu/scf/adc.cpp`). Second-order spectra hold `energy_ev` (ascending roots
 [eV]) and `e_corr_mp2_ha` (MP2 \(E_{\mathrm{corr}}\) [Ha]); `EAADC2Result` adds `spec_factor`. `ADC2Result` is
 shared by `adc2` and `adc2x`.
 
@@ -279,8 +280,10 @@ small systems do not show how ADC scales in a large basis.
   The RHF methods do not cover neutral core excitations.
 - On RHF, third order is available only for [electron attachment (EA-ADC(3))](#ea-adc3).
   Neutral excitations and ionization are limited to second order.
-- Energies, and pole strengths for EA: no oscillator strengths, Dyson orbitals,
-  densities, or analytic gradients.
+- Ordinary RHF IP-ADC(2) provides unrelaxed, spin-summed ionized-state
+  densities. CVS densities and orbital relaxation are unavailable.
+- EA-ADC(2) and EA-ADC(3) provide pole strengths. None of these methods provides
+  oscillator strengths, Dyson orbitals or analytic gradients.
 - No frozen-core option.
 - The dense MO integrals limit the size of the molecule.
 - Backends: [excited-state roadmap](../../roadmap/excited-states.md).
@@ -434,6 +437,22 @@ All three calls return an `IPADC2Result` with read-only fields. The energies
 are in ascending order. `ADC` keeps the reference alive and reads its most
 recent calculation. Finish each call before rerunning RHF. The ADC calls preserve the RHF orbitals
 and `frame.meta["energy"]`.
+
+To inspect the ionized states, continue with the same converged RHF reference.
+
+```python
+states = adc.ip_adc2_density(n_states=2)
+for ip, dm in zip(states.spectrum.energy_ev, states.density_mo):
+    print(ip, np.trace(dm))  # eV, 9 electrons for ionized water
+```
+
+`IPADC2DensityResult` pairs each IP with its unrelaxed, spin-summed one-particle
+density in the canonical spatial MO basis. The arrays `density_mo[root, p, q]`
+and `mo_coeff[ao, p]` are read-only copies. Each full right residual in
+`residual_norm_ha` is at most 1e-9 Ha. Use all electrons, occupied-first integer
+occupations and a positive RHF gap. The ordinary IP root limit applies. CVS
+densities and orbital relaxation are excluded. Within a degenerate state
+subspace, individual densities depend on the chosen eigenvectors.
 
 Each method defaults to one root. For o occupied and v virtual
 orbitals, choose a core count c (`n_core`) between 1 and o. The CVS root

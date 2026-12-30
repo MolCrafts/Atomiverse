@@ -62,6 +62,10 @@ The [Python RHFHessian and UHFHessian example](../user-guide/python.md#gaussian-
 uses `Hessian<RHF>::run(frame)` and `Hessian<UHF>::run(frame)` for the
 unweighted nuclear Hessian in eV/Å². Cartesian and real spherical atomic
 orbitals give the same nuclear indexing, with three rows per atom.
+UHF holds the spin populations fixed. Both dense and iterative solves check
+the coupled residual for each coordinate against `1e-12 * max(1, norm(rhs))`.
+A failed solve, nonfinite matrix or raw asymmetry above 1e-6 Ha/Bohr²
+raises `std::runtime_error` before returning the symmetrized Hessian.
 
 After `rhf.calc_energy(frame)`, use `Stability<RHF>{rhf}.run()` for real orbital
 stability. The [RHF tutorial](../tutorial/ch02-rhf.md#check-whether-a-converged-rhf-state-is-stable)
@@ -272,6 +276,21 @@ or `ADC<RHF>{mf}.ea_adc3(4)`. The [EA-ADC(3) guide](../tutorial/methods/scf-adc.
 explains the sign of `EAADC3Result.energy_ev`, the corresponding
 `spec_factor` and the full residual norms in `residual_norm_ha`.
 
+## Singlet BSE on RHF
+
+After `rhf.calc_energy(frame)`, call `atv.scf.BSE(rhf).solve(n_states=1, tda=False)`
+or `BSE<RHF>{rhf}.solve(1, false)` in C++. The solver retains the Python
+reference. In C++, keep the reference alive for the solver's lifetime.
+Use integer Aufbau occupations with all occupied orbitals first.
+Choose one through the number of occupied–virtual pairs. Set `tda=True`
+to omit de-excitations. The [water example](../tutorial/methods/scf-green-function.md#bse-intensities)
+shows the two spectra.
+
+`BSEResult` gives ascending `energy_ev`, dimensionless `oscillator_strength`
+and Cartesian `transition_dipole_au` in e·Bohr with one row per root.
+The `gw` field contains the spectral quasiparticle energies used for
+static screening. The RHF energy stays on the Frame.
+
 ## Spin-conserving UHF excitations
 
 For [neutral ADC(3)](../tutorial/methods/scf-adc.md#neutral-adc3-on-uhf),
@@ -319,7 +338,7 @@ print(np.sum(xa[0] ** 2 - ya[0] ** 2) + np.sum(xb[0] ** 2 - yb[0] ** 2))  # 1
 
 for solver in (atv.scf.SfTDA, atv.scf.SfTDHF):
     flips = solver(mf).solve(n_states=5)
-    print(solver.__name__, flips.energy_ev)
+    print(solver.__name__, flips.energy_ev, flips.residual_norm_ha)
 ```
 
 ## Spin-flip UHF excitations
@@ -327,7 +346,11 @@ for solver in (atv.scf.SfTDA, atv.scf.SfTDHF):
 Both solvers retain `mf`. On this oxygen reference, flipping an alpha
 electron to beta lowers the spin projection by one. Reversing the populations
 reverses the flip. See the [spin-flip equations](../tutorial/methods/scf-tddft.md#sf-tddft-o2)
-for the root selection rules and reference energies.
+for the root selection rules and reference energies. For a few roots in a
+large space, the solvers project the exchange action onto a Davidson basis.
+Each call returns the full residual norm in Hartree for every reported root.
+Reading `residual_norm_ha` gives an independent array, empty when a solver
+does not provide diagnostics.
 
 ::: ATV::cpu::scf::SfTDA
 

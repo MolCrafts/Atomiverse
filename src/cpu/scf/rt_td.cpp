@@ -45,9 +45,13 @@ class Advance final : public Component
     void launch(const LaunchContext& /*ctx*/) override
     {
         if (impulse_.frozen)
+        {
             rt_.advance_frozen();
+        }
         else
+        {
             rt_.midpoint(impulse_.dt);
+        }
     }
 };
 

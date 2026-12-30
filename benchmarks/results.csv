@@ -6,7 +6,6 @@ component.angle.fourier,cpu,"46,656 atoms",8,,,LAMMPS,,1.58,,2026-12-27
 component.angle.harmonic,cpu,"50,001 atoms",,,,LAMMPS 20250722,,1.63,,2026-12-27
 component.barostat.berendsen,cpu,"50,000 atoms",,,,LAMMPS,,1.69,,2026-12-27
 component.barostat.mtk,cpu,"49,152 atoms",,,,LAMMPS,,1.46,,2026-12-27
-component.bond.fene-expand,cpu,,,,,LAMMPS,,1.20,,2026-12-27
 component.bond.harmonic,cpu,"46,656 atoms",,,,LAMMPS,,1.04,,2026-12-28
 component.bond.harmonic,cuda,"46,656 atoms",,,,LAMMPS,,7.58,,2026-12-28
 component.bond.morse,cpu,"50,653 atoms",,,,LAMMPS,,1.12,,2026-12-28
@@ -83,7 +82,6 @@ minimize.internal-coordinates,cpu,24 sites,1,,,OpenMM,,1.65,,2026-12-28
 multiscale.qeq,cpu,,,,,LAMMPS,,1.88,,2026-12-28
 multiscale.qeq,cuda,,,,,LAMMPS,,18.53,,2026-12-28
 multiscale.qmmm-mechanical,cpu,"32,768 MM atoms",,,,OpenMM,,1.06,,2026-12-27
-pw.berry,cpu,,,,,Quantum ESPRESSO,,1.52,,2026-12-27
 pw.blyp-stress,cpu,,,,,Quantum ESPRESSO,,2.85,,2026-12-28
 pw.d2,cpu,,,,,Quantum ESPRESSO,,1.27,,2026-12-27
 pw.empty-minority-bands,cpu,36 H atoms,,,,Quantum ESPRESSO,,10.02,,2026-12-28
@@ -175,7 +173,6 @@ semiempirical.dftb2,cpu,,,,,DFTB+,,1.29,,2026-12-28
 semiempirical.dftb2-kpoints,cpu,,,,,DFTB+,,1.43,,2026-12-27
 semiempirical.gfn0-forces,cpu,768 atoms,,,,xtb,,2.83,,2026-12-27
 semiempirical.gfn1,cuda,528 atoms,,,,xtb,,2.13,,2026-12-28
-semiempirical.gfn2,cpu,,,,,xtb,,1.46,,2026-12-28
 semiempirical.ipea-forces,cpu,768 atoms,,,,xtb 6.8.0,,7.12,,2026-12-27
 semiempirical.ipea-hessian,cpu,,1,,,xtb 6.8.0,,1.65,,2026-12-27
 semiempirical.nddo-forces-cold,cpu,384 atoms,,,,MOPAC,,3.09,,2026-12-28
@@ -194,7 +191,6 @@ sampling.rest2,cpu,"69984 atoms in 23328 trimers, 9 Å cutoff, exchange 1 and 0.
 md.spring-tether,cpu,"46,656 LJ atoms with 512 restrained, 100 Verlet steps",1,AMD EPYC 9655 96-Core Processor,0.920692,LAMMPS 20250722,1.69894,1.85,8167a4ca8,2026-12-29
 scf.romp2,cpu,"OH + 28 waters, 86 atoms, STO-3G, semicanonical ROMP2",1,AMD EPYC 9655 96-Core Processor,12.048,PySCF 2.15.1,106.292,8.82,f28ae3964,2026-12-29
 md.rpmd,cpu,"16 x 3125 Ar, tilted, 100 steps",1,AMD EPYC 9655 96-Core Processor,1.05021,OpenMM 8.6.1,21.3918,20.37,47b2563fb,2026-12-29
-scf.rhf,cpu,"Cl-(CH2)13-Cl, 41 atoms, STO-3G forces",1,AMD EPYC 9655 96-Core Processor,17.5028,PySCF 2.15.1,24.7305,1.41,5f328ba8e,2026-12-29
 md.ewald-group-group,cpu,"50000 monovalent ions, 0.04 per cubic angstrom, overlapping groups",1,AMD EPYC 9655 96-Core Processor,1.11021,LAMMPS 2025.7.22.4.0,38.5936,34.76,17e0cba66,2026-12-29
 component.kspace.pppm-charge-subset,cpu,"46,656 LJ liquid sites, 4,664 charged, 48^3 ik mesh, 100 Kspace calls",1,AMD EPYC 9655 96-Core Processor,0.308058,LAMMPS 2025.7.22.4.0,1.7622,5.72,5defc39b0,2026-12-29
 md.rigid-nvt,cpu,"48000 LJ sites, 9600 dimers and 9600 trimers, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.744909,LAMMPS 22 Jul 2025 update 4,1.20109,1.61,9ed88439a,2026-12-29
@@ -285,7 +281,6 @@ scf.cpcm-rks,cpu,"10 waters, 30 atoms, PBE/STO-3G",1,AMD EPYC 9655 96-Core Proce
 scf.cpcm-uks,cpu,"OH + 4 waters, 14 atoms, PBE/STO-3G",1,AMD EPYC 9655 96-Core Processor,3.86706,PySCF 2.15.1,37.942,9.81,05e7c9bc6,2026-12-29
 sampling.flat-bottom-bias,cpu,"46656 atoms, 23328 periodic distance windows, 100 Verlet steps",1,AMD EPYC 9655 96-Core Processor,0.0646633,OpenMM 8.6.1.dev-b399af4,0.144701,2.24,0b6e6236e,2026-12-29
 scf.rhf-hessian-svp,cpu,"2 waters, def2-SVP",4,AMD EPYC 9655 96-Core Processor,0.63814,PySCF 2.15.1 (refined CPHF),2.87867,4.51,f73e03b82,2026-12-30
-scf.uhf-hessian-svp,cpu,"2 waters + OH, def2-SVP",4,AMD EPYC 9655 96-Core Processor,6.33792,PySCF 2.15.1 (refined UCPHF),15.4533,2.44,f73e03b82,2026-12-30
 gpw.bands,cpu,"128 H atoms, PBE-D3(BJ), 12 points, 256 bands",8,AMD EPYC 9655 96-Core Processor,7.87813,CP2K 2026.2,29.74,3.78,801a5f8be,2026-12-29
 component.pair.dispersion-d3,cpu,"8000 methanol molecules (48000 atoms), 0.79 g/cm³, PBE BJ 12/6 Å",1,AMD EPYC 9655 96-Core Processor,0.344699,LAMMPS 22 Jul 2025 Update 4,2.6088,7.57,51cc8b4c0,2026-12-29
 md.pppm-tip4p-slab,cpu,"49152 atoms, 32x32x16 TIP4P water film, 100x100x192 mesh, slab 3",1,AMD EPYC 9655 96-Core Processor,0.419358,LAMMPS 22 Jul 2025 Update 4,1.11363,2.66,bb54ddc19,2026-12-29
@@ -376,3 +371,29 @@ component.dihedral.spherical,cpu,"46,656 atoms, 11,664 periodic torsions, 200 st
 semiempirical.ipea-open-shell,cpu,C321H323 polyenyl radical (644 atoms),1,AMD EPYC 9655 96-Core Processor,46.5707,xtb 6.8.0,63.6297,1.37,07f38dd0e,2026-12-30
 component.angle.fourier-simple,cpu,"46,656 atoms, 23,328 bends, 400 steps",1,AMD EPYC 9655 96-Core Processor,0.118137,LAMMPS 2025.7.22.4.0 cosine/periodic,0.18558,1.57,fe6781705,2026-12-30
 component.angle.dipole,cpu,"46656 sites, 23328 dipole angles, 100 Verlet steps",4,AMD EPYC 9655 96-Core Processor,0.0104273,LAMMPS 22 Jul 2025 Update 4,0.028228,2.71,2aacdcda7,2026-12-30
+pw.projected-bands,cpu,"64 atoms 3C-SiC, Gamma PBE, 128 bands, 20/80 Ry, 64^3 FFT",1,AMD EPYC 9655 96-Core Processor,6.40211,Quantum ESPRESSO 7.6,14.8283,2.32,d85e43bb0,2026-12-30
+semiempirical.gfn2,cpu,"HO-[P(=S)(OH)-O]90-H, 453 atoms, 2436 AOs, 0 K gradient",1,AMD EPYC 9655 96-Core Processor,20.2922,xtb 6.8.0,27.6567,1.36,c3814336f,2026-12-30
+multiscale.pb-molecular,cpu,"2IAH chain A, 11641 atoms, 1 Å, 150 mM, grounded",1,AMD EPYC 9655 96-Core Processor,1.04347,AmberTools 26.0 Sander,11.3075,10.84,6f314dcca,2026-12-30
+component.improper.distance,cpu,"50653 beads, 46546 impropers, 100 launches",1,AMD EPYC 9655 96-Core Processor,0.12769,LAMMPS 22 Jul 2025 Update 4,0.369124,2.89,70132971e,2026-12-30
+component.pair.buffered-147,cpu,"52,728 atoms, bonded water, one Evaluate call",1,AMD EPYC 9655 96-Core Processor,0.191629,LAMMPS 2025-07-22 update 4,0.344696,1.80,e0b5c7ceb,2026-12-30
+md.wall-lj93-moving,cpu,"46656 atoms, LJ slab, two moving LJ 9-3 faces, 100 NVE steps",1,AMD EPYC 9655 96-Core Processor,0.659751,LAMMPS 22 Jul 2025 Update 4,2.51078,3.81,cac64b242,2026-12-30
+md.dihedral-cosine-shift-exp,cpu,"46,656 beads, 42,768 torsions, 15 evaluations",1,AMD EPYC 9655 96-Core Processor,0.146665,LAMMPS 22 Jul 2025 Update 4,0.936749,6.39,23c147912,2026-12-30
+scf.bse,cpu,"15 waters at 4 Å, STO-3G, RHF + spectral G0W0 + full BSE, 5 singlets",1,AMD EPYC 9655 96-Core Processor,9.01843,PySCF 2.15.1,80.3481,8.91,1b170356f,2026-12-30
+component.bond.fene-expand,cpu,"46,656 atoms, 23,328 dimers, zero offset, 1200 steps",1,AMD EPYC 9655 96-Core Processor,0.220272,LAMMPS 2025-07-22,0.3258,1.48,9aa0f9bf8,2026-12-30
+component.dihedral.quadratic,cpu,"46,656 atoms, 11,664 mixed torsions, 600 steps",1,AMD EPYC 9655 96-Core Processor,0.136643,LAMMPS 20250722 Update 4,0.43311,3.17,e9cbd4d5d,2026-12-30
+component.angle.cosine-buck6d,cpu,"46656 atoms, 23328 mixed periodic angles, density 0.8, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.13044,LAMMPS 22 Jul 2025 Update 4,0.11994,0.92,d1c3da292,2026-12-30
+scf.mbd,cpu,"420 parallel waters (1260 atoms), 4 Å spacing, fixed OHH volumes, PBE damping, 15 nodes",1,AMD EPYC 9655 96-Core Processor,5.15599,libMBD 0.16.0,40.7176,7.90,0b5dfda20,2026-12-30
+scf.mbd-density,cpu,"15 methanols (90 atoms), 9 Bohr spacing, RHF/STO-3G, signed level 3, PBE damping, 15 nodes",1,AMD EPYC 9655 96-Core Processor,9.03382,PySCF 2.15.1 + Hirshfeld integration + libMBD 0.16.0,66.7663,7.39,0b5dfda20,2026-12-30
+scf.uhf-hessian-sto3g,cpu,"OH + 10 waters, STO-3G",4,AMD EPYC 9655 96-Core Processor,9.79288,PySCF 2.15.1 (refined UCPHF),70.8029,7.23,7a77cc093,2026-12-30
+scf.uhf-hessian-svp,cpu,"2 waters + OH, def2-SVP",4,AMD EPYC 9655 96-Core Processor,1.1016,PySCF 2.15.1 (refined UCPHF),12.688,11.52,7a77cc093,2026-12-30
+scf.krhf-stress,cpu,"H8 STO-3G, 7 Bohr cube, shifted 2x1x1, 21x21x21, spin 0, six stress components",1,AMD EPYC 9655 96-Core Processor,0.128722,PySCF 2.15.1,28.5909,222.11,a5da8de30,2026-12-30
+scf.kuhf-stress,cpu,"H8 STO-3G, 7 Bohr cube, shifted 2x1x1, 21x21x21, spin 4, six stress components",1,AMD EPYC 9655 96-Core Processor,0.154588,PySCF 2.15.1,79.8598,516.60,a5da8de30,2026-12-30
+pw.berry,cpu,Polar Si8C8 2x2 strings of 8,1,AMD EPYC 9655 96-Core Processor,17.6273,Quantum ESPRESSO 7.6,66.6895,3.78,9742b7199,2026-12-30
+scf.rhf,cpu,"All-trans C18H38, 56 atoms, 238 AOs, SAP 6-31G",1,AMD EPYC 9655 96-Core Processor,13.8655,PySCF 2.15.1,42.0431,3.03,a349fb10e,2026-12-30
+scf.almo-eda,cpu,"24 waters in two layers, 72 atoms, STO-3G",1,AMD EPYC 9655 96-Core Processor,11.3468,PySCF 2.15.1 and SciPy 1.18.1,36.7218,3.24,d672f2885,2026-12-30
+scf.uks-lsda-hessian,cpu,"Doublet OH + 3 waters, 11 atoms, 27 STO-3G AOs, LSDA Fine fixed grid",1,AMD EPYC 9655 96-Core Processor,5.92613,PySCF 2.15.1 analytic UKS Hessian,64.3186,10.85,168f204d3,2026-12-30
+scf.sf-tda,cpu,"Triplet C6H8, 14 atoms, Cartesian 6-31G*, UHF + 5 roots",1,AMD EPYC 9655 96-Core Processor,2.82759,PySCF 2.15.1 integrals + direct diagonalization,3.93084,1.39,76541c836,2026-12-30
+scf.sf-tdhf,cpu,"Triplet C6H8, 14 atoms, Cartesian 6-31G*, UHF + 5 roots",1,AMD EPYC 9655 96-Core Processor,5.50566,PySCF 2.15.1 integrals + direct diagonalization,17.2019,3.12,76541c836,2026-12-30
+scf.ao-cross-overlap,cpu,"H-(Gly)128-OH, 899 atoms, 5389 to 9112 AOs, 1925 converged RHF occupied orbitals",1,AMD EPYC 9655 96-Core Processor,11.9991,PySCF 2.15.1,71.0011,5.92,a29d9a179,2026-12-30
+gpw.mlwf,cpu,"32 Si atoms, 64 occupied bands, full 2x2x2 mesh",1,AMD EPYC 9655 96-Core Processor,34.0868,CP2K 2026.2 + PySCF 2.15.1 + Wannier90 3.1.0,53.2082,1.56,484be1421,2026-12-30
+scf.ip-adc2-density,cpu,"22 parallel waters 4 Angstrom apart, Cartesian STO-3G, MINAO RHF and three IP-ADC(2) densities",1,AMD EPYC 9655 96-Core Processor,13.4875,PySCF 2.15.1,76.4028,5.66,48542b4b0,2026-12-30

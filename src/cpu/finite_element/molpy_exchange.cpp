@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/finite_element/molpy_exchange.h"
 
 #include "atomiverse/cpu/finite_element/rigid_plane.h"
+#include "atomiverse/cpu/finite_element/weak_form.h"
 #include "rust/cxx.h"
 
 #include <algorithm>
@@ -42,8 +43,8 @@ void insert_column(Frame& dst, const ColKey<T>& key, const Values& values)
     if (values.size() != static_cast<std::size_t>(block.rows()))
     {
         const char* unit = std::string_view(key.block) == "nodes" ? "node" : "row";
-        throw std::invalid_argument("fem::from_molpy: the column '" + std::string(key.key) + "' needs one value per " +
-                                    unit);
+        throw std::invalid_argument("fem::from_molpy: the column '" + std::string(key.block) + "." + key.key +
+                                    "' needs one value per " + unit);
     }
     block.insert(key.key, {.dtype = key.dtype});
     std::copy(values.begin(), values.end(), dst.span(key).data());
@@ -83,6 +84,30 @@ Frame from_molpy(const molrs::FrameRef& src, std::span<const Unknown> unknowns, 
         real(value);
         real(load);
         insert_column(dst, held, molrs::frame_column_i32(src, held.block, held.key));
+    }
+
+    if (dst.has("nodes", Conduction::kUnknowns[0].value.key) && molrs::frame_has_block(src, kHeatFlux.block))
+    {
+        dst.blocks.emplace(kHeatFlux.block, Block(row_count(src, kHeatFlux.block)));
+        for (const auto& key : {kHeatElement, kHeatFace})
+        {
+            try
+            {
+                insert_column(dst, key, molrs::frame_column_i32(src, key.block, key.key));
+            }
+            catch (const rust::Error&)
+            {
+                throw std::invalid_argument(std::string("set heat_flux.") + key.key + " to an int32 column");
+            }
+        }
+        try
+        {
+            real(kHeatFlux);
+        }
+        catch (const rust::Error&)
+        {
+            throw std::invalid_argument("set heat_flux.flux to a float64 column of inward fluxes");
+        }
     }
 
     if (contact)

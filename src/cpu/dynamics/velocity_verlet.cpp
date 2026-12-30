@@ -56,13 +56,13 @@ void VelocityVerlet::launch(const cpu::LaunchContext& ctx)
         {
 #pragma omp simd
             for (int i = 0; i < n; ++i)
-                update(i);
+                update(i); // NOLINT(openmp-exception-escape): an update only reads and writes columns
         }
         else
         {
 #pragma omp parallel for simd schedule(static) num_threads(team)
             for (int i = 0; i < n; ++i)
-                update(i);
+                update(i); // NOLINT(openmp-exception-escape): an update only reads and writes columns
         }
     };
 

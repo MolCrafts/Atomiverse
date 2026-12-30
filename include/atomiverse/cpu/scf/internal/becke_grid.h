@@ -36,6 +36,11 @@ class BeckeGrid
     // Optional normalized_weights is dimensionless, before signed volume.
     void response(const GridPoint* points, std::size_t count, double* dw, double* normalized_weights = nullptr) const;
 
+    // Add sum_g energy[g] * d²weight[g] to a row-major nuclear Hessian.
+    // dw is the signed first response for the same tile.
+    void accumulate_curvature(std::span<const GridPoint> points, const double* energy, const double* dw,
+                              double* hessian) const;
+
     struct Pair
     {
         int a, b;

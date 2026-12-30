@@ -393,7 +393,7 @@ void bind_semiempirical(nb::module_& m)
 
     using cpu::semiempirical::GFN2;
     nb::class_<GFN2, cpu::Component> gfn2(
-        m, "GFN2", "Closed-shell H/C/N/O/F GFN2-xTB. Lattice mode requires a neutral 3D periodic cell at Gamma.");
+        m, "GFN2", "Closed-shell H/C/N/O/F/P/S GFN2-xTB. Lattice mode requires a neutral 3D periodic cell at Gamma.");
     gfn2.def(nb::init<int, DftbBoundary>(), nb::arg("charge") = 0, nb::arg("boundary") = DftbBoundary::cluster)
         .def_prop_ro("boundary", &GFN2::boundary)
         .def_prop_ro("charge", &GFN2::charge, "Net molecular charge [e].")
