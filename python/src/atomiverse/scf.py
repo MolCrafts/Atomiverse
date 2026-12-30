@@ -306,6 +306,14 @@ Constructors
     Use ``ea_adc2(n_states=1)`` for signed attachment energies and paired
     spin-summed pole strengths in ``EAADC2Result.spec_factor``.
 
+``UADC(uhf).cvs_ip_adc2(n_core, n_states=1)``
+    ``UADC`` and ``UADC3`` name the same solver. Both accept ``mf=`` or ``uhf=``.
+    Use the latest converged canonical UHF with direct Coulomb and no fitting.
+    Select the lowest ``n_core`` occupied orbitals per spin or pass ``None`` for
+    all occupied orbitals, including unpaired ones. The ``IPADC2Result`` gives
+    ascending ``energy_ev`` across both spins, including satellites, and
+    all-electron ``e_corr_mp2_ha``. The Frame retains its UHF energy.
+
 ``CC2(rhf)``
     Each ``calc_energy(frame)`` repeats closed-shell RHF and returns a ``CC2Result``
     with ``e_corr`` and ``e_tot`` in Hartree, ``iterations`` and ``converged``.

@@ -254,3 +254,4 @@ potentials.electrode-slab-field,electrodes/normal-field-in-open-z-gaussian-elect
 semiempirical.dftb2-d3-atm,semiempirical/dftb-d3-triclinic-cell
 semiempirical.dftb2-d3-bj,semiempirical/dftb-d3-triclinic-cell
 scf.periodic-oniom,multiscale/periodic-pme-qm-mm
+scf.uadc-cvs-ip,excited-states/unrestricted-cvs-ip-adc-2

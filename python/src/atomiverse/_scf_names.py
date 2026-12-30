@@ -87,6 +87,7 @@ StabilityResult = _cpp.StabilityResult
 TDA = _cpp.TDA
 TDDFT = _cpp.TDDFT
 TDHF = _cpp.TDHF
+UADC = _cpp.UADC3
 UADC3 = _cpp.UADC3
 TkatchenkoScheffler = _cpp.TkatchenkoScheffler
 UBSE = _cpp.UBSE

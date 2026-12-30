@@ -1942,10 +1942,14 @@ void bind_scf(nb::module_& m)
     nb::class_<ADC3Result>(m, "ADC3Result", "Neutral spin-conserving ADC(3) spectrum.")
         .def_ro("energy_ev", &ADC3Result::energy_ev, "Signed excitation energies in ascending order, in eV.")
         .def_ro("residual_norm_ha", &ADC3Result::residual_norm_ha, "Full residual norms in Hartree.");
-    nb::class_<Uadc>(m, "UADC3", "All-electron neutral ADC(3) on the latest converged UHF determinant.")
-        .def(
-            "__init__", [](Uadc* self, const MethodHandle<UHF>& mf) { new (self) Uadc(mf.method); }, nb::arg("mf"),
-            nb::keep_alive<1, 2>())
+    const auto init_uadc = [](Uadc* self, const MethodHandle<UHF>& mf) { new (self) Uadc(mf.method); };
+    nb::class_<Uadc>(m, "UADC3", "Neutral ADC(3) and IP-ADC(2) on the latest converged canonical UHF determinant.")
+        .def("__init__", init_uadc, nb::arg("mf"), nb::keep_alive<1, 2>())
+        .def("__init__", init_uadc, nb::arg("uhf"), nb::keep_alive<1, 2>())
+        .def("cvs_ip_adc2", &Uadc::cvs_ip_adc2, nb::arg("n_core").none(), nb::arg("n_states") = 1,
+             nb::call_guard<nb::gil_scoped_release>(),
+             "Select n_core lowest occupied orbitals per spin or None for all. Return ascending roots "
+             "of both spin sectors in eV and all-electron MP2 correlation in Hartree.")
         .def("solve", &Uadc::solve, nb::arg("n_states") = 1, nb::call_guard<nb::gil_scoped_release>(),
              "Return the lowest signed roots at fixed spin projection with residual norms at most 1e-9 Ha.");
 
