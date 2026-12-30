@@ -30,7 +30,7 @@ class WorkRecord:
     work: float
 
 
-def _topology(frame: Frame):
+def _topology(frame: Frame, *, include_groups: bool = False):
     """Compare fixed atom order and all bonded tables, including their types."""
     identity = (
         "tag",
@@ -43,6 +43,8 @@ def _topology(frame: Frame):
         "charge",
     )
 
+    if include_groups:
+        identity += ("group_mask",)
     n_atoms = frame["atoms"].n_rows
     tables = {}
     for name in ("atoms", "bonds", "angles", "dihedrals", "impropers"):

@@ -19,6 +19,7 @@
 #include "atomiverse/core/binding.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/mover.h"
+#include "atomiverse/cpu/montecarlo/transaction.h"
 #include "atomiverse/cpu/montecarlo/transmutation_move.h"
 
 namespace ATV::cpu::mc
@@ -108,14 +109,24 @@ class MoveSelector : public cpu::Mover
             throw std::logic_error("MoveSelector: already active in a run");
         std::unordered_set<const Mover*> seen;
         validate_tree_(seen);
+        if (changes_connectivity() && std::ranges::any_of(seen, &Mover::requires_fixed_connectivity))
+            throw std::invalid_argument("MoveSelector: cannot mix fixed and changing bond graphs");
         std::size_t built = 0;
+        auto* proposal = ctx.runtime.mc.proposal;
+        int reserved_rows = 0;
         try
         {
             for (const auto& entry : children_)
             {
                 entry.second->build(ctx);
                 ++built;
+                if (proposal)
+                    reserved_rows = std::max(reserved_rows, proposal->patch().capacity());
             }
+            // A later child can widen topology columns or reserve a smaller
+            // patch on that new layout. Keep the largest request on the final layout.
+            if (proposal && reserved_rows > 0)
+                proposal->reserve_rows(ctx.frame, reserved_rows);
         }
         catch (...)
         {

@@ -36,6 +36,7 @@
 #include "atomiverse/cpu/scf/mp3.h"
 #include "atomiverse/cpu/scf/mp4.h"
 #include "atomiverse/cpu/scf/nevpt2.h"
+#include "atomiverse/cpu/scf/qd_nevpt2.h"
 #include "atomiverse/cpu/scf/scf_guess.h"
 #include <type_traits>
 
@@ -108,6 +109,14 @@ class MP2
     /// @param guess Optional density guess for the reference SCF.
     /// @return Correlation and total energy [Hartree].
     MP2Result calc_energy(Frame& frame, const SCFInitialGuess* guess = nullptr);
+
+    /// @brief Solve molecular HF and unscaled all-electron canonical MP2 once.
+    /// @param frame Geometry in run units. Receives the correlated total in run units.
+    /// @param order 1 for the one-body density, 2 to include dense pair blocks (8 n_AO⁴ bytes each).
+    /// @param guess Optional starting density for HF.
+    /// @return MP2 energies [Hartree] and unrelaxed AO densities (dimensionless).
+    MP2DensityResult calc_density(Frame& frame, int order = 1, const SCFInitialGuess* guess = nullptr)
+        requires(std::is_same_v<Method, RHF> || std::is_same_v<Method, UHF>);
 
     /// @brief Analytic nuclear forces on E_HF + E_corr [eV/Å].
     /// @param frame Geometry; forces written to fx/fy/fz, energy to meta.
@@ -352,6 +361,10 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase>
   private:
     template <typename>
     friend class NEVPT2;
+    template <typename>
+    friend class QDNEVPT2;
+    template <typename Result, typename Action>
+    Result perturb(Frame& frame, Action contract);
     enum class Write
     {
         None,
@@ -412,6 +425,32 @@ class NEVPT2
 
   private:
     Method* mf_ = nullptr;
+};
+
+/// @brief Hermitian quasi-degenerate strongly contracted NEVPT2 on common orbitals.
+template <typename Method>
+class QDNEVPT2
+{
+  public:
+    /// @brief Optimize the ensemble of the lowest Ms=0 roots on each call.
+    /// @param mf Closed-shell RHF reference that outlives this method.
+    /// @param ncas Number of active spatial orbitals.
+    /// @param nelecas Even number of active electrons.
+    /// @param weights Nonnegative orbital weights summing to one. Zero excludes a root from the model.
+    QDNEVPT2(Method& mf, int ncas, int nelecas, std::vector<double> weights);
+    /// @brief Number of active spatial orbitals.
+    [[nodiscard]] int ncas() const { return reference_.ncas(); }
+    /// @brief Number of active electrons.
+    [[nodiscard]] int nelecas() const { return reference_.nelecas(); }
+    /// @brief Orbital weights in CAS root order, including zeros for omitted roots.
+    [[nodiscard]] const std::vector<double>& weights() const { return reference_.weights(); }
+    /// @brief Solve the reference and mix the positive-weight roots.
+    /// @param frame Geometry in run units. Retains the RHF energy in Frame units.
+    /// @return CAS energies, effective Hamiltonian and corrected totals [Hartree].
+    QDNEVPT2Result calc_energy(Frame& frame);
+
+  private:
+    CASSCF<Method> reference_;
 };
 
 /// @brief CCSD on RHF or all-electron UHF (energy only).

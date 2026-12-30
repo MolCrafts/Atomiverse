@@ -135,7 +135,7 @@ template <class Method, class... Base>
 void bind_gfn1(nb::module_& m, const char* name, const char* device)
 {
     nb::class_<Method, Base...> cls(m, name,
-                                    "Molecular GFN1-xTB for H/C/N/O. The energy is "
+                                    "Molecular GFN1-xTB for H/C/N/O, plus P and S on CPU. The energy is "
                                     "the electronic Helmholtz free energy.");
     cls.def_prop_ro("device", [device](const Method&) { return device; })
         .def(nb::init<int, int, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
@@ -430,9 +430,23 @@ void bind_semiempirical(nb::module_& m)
         .def_prop_ro("hydrogen_damping", &DFTB3::hydrogen_damping, "Dimensionless damping exponent or None.")
         .def("set_hubbard_derivatives", &DFTB3::set_hubbard_derivatives, nb::arg("derivatives_ha"),
              "Set the Hubbard derivatives by atomic number [Ha]. Every element of the "
-             "frame needs one; k3obHubbardDerivsHa is the published 3ob table.")
+             "frame needs one. Use k3obHubbardDerivsHa for 3ob. Only a threeob cluster accepts "
+             "an explicit table of 96 zeros for the second-order limit.")
         .def_prop_ro("hubbard_du_ha", &DFTB3::hubbard_du_ha,
-                     "Hubbard derivatives by atomic number [Ha]; 0 for an element without one.")
+                     "Hubbard derivatives by atomic number [Ha], or None until a table is set.")
+        .def(
+            "td_casida",
+            [](const DFTB3& self, nb::object frame_obj, int n_states, int n_occ_window, int n_virt_window) {
+                require_no_launcher();
+                auto fref = borrow_molpy_frame(std::move(frame_obj));
+                auto work = cpu::from_molpy(*fref);
+                nb::gil_scoped_release release;
+                return self.td_casida(work, n_states, n_occ_window, n_virt_window);
+            },
+            nb::arg("frame"), nb::arg("n_states"), nb::arg("n_occ_window") = 0, nb::arg("n_virt_window") = 0,
+            "Return the lowest neutral closed-shell threeob cluster singlets [eV] with the full SCC charge Hessian. "
+            "Uses Frame lengths and preserves the Frame and last results. Windows count frontier orbitals "
+            "(0 means all, 512 pairs maximum). A zero or negative squared excitation energy raises RuntimeError.")
         .def("last_e2", &DFTB3::last_e2, "Quadratic SCC energy in the units of last_energy().")
         .def("last_e3", &DFTB3::last_e3, "Cubic SCC energy in the units of last_energy().");
     bind_scc_controls(dftb3);
@@ -451,7 +465,8 @@ void bind_semiempirical(nb::module_& m)
             nb::arg("periodic") = DftbD3{}.periodic, nb::arg("three_body") = DftbD3{}.three_body,
             nb::arg("cutoff") = DftbD3{}.cutoff, nb::arg("s6") = DftbD3{}.s6, nb::arg("s8") = DftbD3{}.s8,
             nb::arg("a1") = DftbD3{}.a1, nb::arg("a2") = DftbD3{}.a2)
-        .def_ro("periodic", &DftbD3::periodic, "Sum over the images of an orthorhombic box.")
+        .def_ro("periodic", &DftbD3::periodic,
+                "Sum all images within the cutoff in a fully periodic cell, including triclinic cells.")
         .def_ro("three_body", &DftbD3::three_body, "Include Axilrod-Teller-Muto triples (s9=1).")
         .def_ro("cutoff", &DftbD3::cutoff, "Pair cutoff [Å]. CN and ATM edges are capped at 40 Bohr.")
         .def_ro("s6", &DftbD3::s6, "C6 scale (dimensionless).")
@@ -527,7 +542,7 @@ void bind_semiempirical(nb::module_& m)
              "say boundary=cluster. A positive temperature needs a "
              "closed-shell cluster. Threeob requires a neutral closed shell. Its lattice "
              "uses undamped second-order SCC at Gamma and needs a NeighborList in a driver.")
-        .def_prop_ro("neighbor_cutoff", &DFTB2::neighbor_cutoff, "Required periodic 3ob neighbor cutoff [Å].")
+        .def_prop_ro("neighbor_cutoff", &DFTB2::neighbor_cutoff, "Maximum periodic 3ob and D3 cutoff [Å].")
         .def_prop_ro("sk_set", &DFTB2::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("boundary", &DFTB2::boundary, "Cluster or lattice Hamiltonian (see DftbBoundary).")
         .def_prop_ro("charge", &DFTB2::charge, "Net molecular charge [e].")
@@ -593,7 +608,7 @@ void bind_semiempirical(nb::module_& m)
             "On insulating meshes only the Bloch arrays carry charges and response. Length-form optics are empty. "
             "Windows count frontier orbitals per k (0 means all, "
             "512 pairs maximum). Scale 0 gives bare gaps. Triplets require "
-            "the constants of set_spin.")
+            "the constants of set_spin. A zero or negative squared excitation energy raises RuntimeError.")
         .def("last_e_band", &DFTB2::last_e_band,
              "Band-structure energy sum(n_i eps_i). This and the other "
              "last_e_* terms use the units of last_energy().")
@@ -616,11 +631,14 @@ void bind_semiempirical(nb::module_& m)
 
 #ifdef ATV_HAS_POTENTIALS
     using cpu::QmmmOniom;
-    nb::class_<QmmmOniom, cpu::Component> oniom(m, "QmmmOniom",
-                                                "Mechanical ONIOM. Supply LJTypeCoeff pairs or diagonals and a common "
-                                                "cutoff in run units, which the NeighborList of the driver "
-                                                "must cover. The optional truncated Coulomb terms require "
-                                                "atoms.charge. The fixed atoms.qm mask selects the vacuum model.");
+    nb::class_<QmmmOniom, cpu::Component> oniom(
+        m, "QmmmOniom",
+        "Mechanical ONIOM. Supply LJTypeCoeff pairs or diagonals and a common "
+        "cutoff in run units, which the NeighborList of the driver "
+        "must cover. The optional truncated Coulomb terms require "
+        "atoms.charge. The fixed atoms.qm mask selects the vacuum model. "
+        "In a fixed periodic cell keep each molecular layer compact about its "
+        "first atom. Link bonds use nearest images. No cell virial or lattice sum.");
     oniom
         .def(nb::init<std::vector<LJTypeCoeff>, double, bool>(), nb::arg("coeffs"), nb::arg("cutoff"),
              nb::arg("with_coulomb") = false)

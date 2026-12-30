@@ -193,3 +193,32 @@ TEST(GpwParameters, ThresholdSettersRejectValuesOutsideTheirRange)
     EXPECT_THROW(m.set_stress_axes({false, false, false}), std::invalid_argument);
     EXPECT_DOUBLE_EQ(m.stress_strain_h(), 2e-3);
 }
+
+TEST(Kind, ConstructorRejectsInconsistentBasisDimensions)
+{
+    constexpr auto h = molrs::Element::H;
+    GaussianBasis basis(h, "DZV-GTH-PADE");
+    const GthPotential pot(h, "GTH-PBE-q1");
+    auto& set = basis.sets.front();
+    set.ncoef = 1;
+    EXPECT_THROW((Kind{h, basis, pot}), std::invalid_argument);
+    set.ncoef = 2;
+    set.coef.pop_back();
+    EXPECT_THROW((Kind{h, basis, pot}), std::invalid_argument);
+    set.lmax = 1;
+    set.nshell = {std::numeric_limits<int>::max(), 1};
+    EXPECT_THROW((Kind{h, basis, pot}), std::invalid_argument);
+}
+
+TEST(GpwParameters, ConstructorRechecksChangedKindBeforeTakingOwnership)
+{
+    constexpr auto h = molrs::Element::H;
+    Kind kind(h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PBE-q1"));
+    kind.pot.channels = {{0, 0.35, 2, {0.2, 0.025, 0.025}}};
+    EXPECT_THROW((GpwDft{{kind}, 400, XCType::PBE}), std::invalid_argument);
+    kind.pot.channels.front().nproj = std::numeric_limits<int>::max();
+    EXPECT_THROW((GpwDft{{kind}, 400, XCType::PBE}), std::invalid_argument);
+    kind.pot.channels.clear();
+    kind.basis.sets.front().exps.clear();
+    EXPECT_THROW((GpwDft{{kind}, 400, XCType::PBE}), std::invalid_argument);
+}

@@ -44,13 +44,13 @@ link cuts derived from mask × bonds.
 | ---------- | :-: | :--: | ----- |
 | Mechanical embedding | ✓ | ○ | `QmmmMechanical` RHF, link projection and OpenMM cross forces [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/qmmm) |
 | Three-layer mechanical ONIOM | ✓ | ○ | Nonperiodic QmmmOniom with nested RHF regions, link forces and classical subtraction [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/oniom_three) |
-| Electrostatic embedding | ✓ | ○ | `QmmmElectrostatic` Python Evaluate with RHF, RKS or nuclear charges [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/qmmm_electrostatic) [evidence](../../python/tests/test_qmmm_electrostatic.py) |
+| Electrostatic embedding | ✓ | ○ | `QmmmElectrostatic` Python Evaluate with RHF, RKS or nuclear charges [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/qmmm_electrostatic) UHF and PBE UKS doublet energies and forces on QM atoms and MM sites checked against PySCF. [evidence](../../python/tests/test_qmmm_electrostatic.py) |
 | Polarizable embedding | ✓ | ○ | `QmmmPolarizable` |
 | Two-layer ONIOM (subtractive) | ✓ | ○ | `QmmmOniom` with vacuum RHF and classical subtraction [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/oniom) |
 | Link atoms | ✓ | ○ | |
 | QM/MM MD | ✓ | ○ | Same composition as AIMD |
 | QM/MM geometry opt | ✓ | ○ | Mechanical RHF with Minimize and independent PySCF and OpenMM gradients [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/qmmm_opt) |
-| Periodic / PME QM/MM | ○ | ○ | |
+| Periodic / PME QM/MM | ◐ | ○ | [evidence](../../python/tests/test_qmmm_oniom.py) |
 | Excited-state QM/MM | ○ | ○ | |
 
 ## 4. Embedding and relativity
@@ -62,13 +62,13 @@ link cuts derived from mask × bonds.
 | ECP | ✓ | ○ | Semi-numerical forces |
 | x2c-1e | ✓ | ○ | Analytic nuclear forces. No device path |
 | DKH / ZORA / SOC / 4c | ○ | ○ | |
-| FDE / DMET / PBE embedding | ○ | ○ | |
+| FDE / DMET / PBE embedding | ◐ | ○ | [evidence](../../python/tests/test_dmet.py) |
 
 ## 5. Intermolecular
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Counterpoise correction | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rhf) |
+| Counterpoise correction | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rhf) [evidence](../../python/tests/test_counterpoise.py) |
 | SAPT / EDA families | ○ | ○ | |
 
 ## 6. Atoms and continuum
@@ -81,4 +81,4 @@ moves; the elements and materials are listed under [Finite elements](finite-elem
 | ---------- | :-: | :--: | ----- |
 | Atoms tied to an elastic solid | ✓ | ○ | `ContinuumTie` with `ElasticSolid`. 1D against an exact normal mode to 1e-11 of the amplitude; 3D conserves energy to second order (`examples/cpp/13_continuum_3d.cpp`). Follows a barostat and runs on several MPI ranks, but the Python launcher does not carry it [evidence](../../examples/cpp/12_continuum_1d.cpp) |
 | Atoms tied to a solid in another program | ✓ | ○ | Text protocol over a pipe, reduced units; within 1e-13 of a separate reference at every step [evidence](../../examples/extensions/continuum_coupling/elastic_block.py) |
-| Static coupling, heat exchange, moving contact | ○ | ○ | |
+| Static coupling, heat exchange, moving contact | ◐ | ○ | [Static elastic coupling](../../python/tests/test_static_continuum_tie.py) to prescribed atoms and frictionless moving contact on linear tetrahedra on one rank, with analytic atom and nodal forces. Heat exchange remains open. [evidence](../../python/tests/test_continuum_contact.py) |

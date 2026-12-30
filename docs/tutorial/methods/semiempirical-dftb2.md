@@ -34,8 +34,8 @@ leaves the energy unchanged and needs at least 1.25 times fewer SCC iterations.
 
 ## Three-body dispersion
 
-Pass `DftbD3()` to `set_dispersion` for the two-body D3(BJ) correction. Set its
-`three_body` field to include Axilrod–Teller–Muto triples in the energy, forces
+Pass `DftbD3()` to `set_dispersion` for the two-body D3(BJ) correction. Pass
+`three_body=True` to include Axilrod–Teller–Muto triples in the energy, forces
 and stress. There is no dispersion by default. The correction depends only on geometry,
 so it leaves the SCC charges unchanged.
 
@@ -62,10 +62,29 @@ forces = d.calc_forces(frame)
 print(d.last_e_disp())  # BJ plus ATM, eV
 ```
 
-For periodic water construct the method with
-`boundary=atv.semiempirical.DftbBoundary.lattice` and set the `periodic` field of
-`DftbD3`. The image sum requires an
-orthorhombic box. The pair cutoff in Å also bounds coordination numbers
+For periodic water, set the Hamiltonian boundary and the dispersion boundary
+independently. Continue with the same water molecule in a skew cell. The
+columns of the matrix are lattice vectors in Å.
+
+```python
+cell = [[5.1, 0.77, -0.36], [0.0, 5.45, 0.53], [0.0, 0.0, 5.8]]
+frame.box = molpy.Box(molpy.core.Cell.matrix(cell))
+se = atv.semiempirical
+d = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.lattice)
+d.set_dispersion(se.DftbD3(periodic=True, three_body=True, cutoff=22 * 0.529177210903))
+forces = d.calc_forces(frame)
+stress = d.calc_stress(frame)  # xx, yy, zz, xy, xz, yz in eV/Å³
+print(d.last_e_disp(), stress)
+```
+
+Periodic dispersion requires three periodic axes with finite positive face
+heights. It counts every image within range, including nonzero translations
+of the same atom. Standalone calls build their own list without moving the
+atoms in the supplied Frame. In a driver, register a neighbor list covering
+`d.neighbor_cutoff` converted from Å to the run's length unit. Keep all atoms
+on one process. With periodic 3ob and periodic D3 together, this range is
+the larger of the two cutoffs.
+The pair cutoff in Å also bounds coordination numbers
 and all three triangle edges. These have an additional 40 Bohr cap. Match `Cutoff` in
 DFTB+ to the pair distance in Bohr and set `CutoffCN` to the capped value. The default is about 49.85 Å.
 Check cutoff convergence carefully because the number of candidate triples
@@ -393,7 +412,7 @@ in eV, equal to stress times volume. With a driver, `last_stress()` uses
 the run pressure unit (bar for `metal`, Pa for `electron`). The Frame
 virial uses the run energy unit (eV or Hartree, respectively).
 
-Set the Ewald parameters before reading `method.neighbor_cutoff`. Both
+Set the Ewald and dispersion parameters before reading `method.neighbor_cutoff`. Both
 the Ewald cutoff and this required range are in Å. Supply the neighbor
 list cutoff and skin in the driver's length unit. Here 15.75 Å is
 about 29.76 Bohr, so a 30 Bohr list covers the interactions without

@@ -7,6 +7,11 @@ Rendered from the header comments by the C++ handler of
 
 --8<-- "electronic-symbols.txt"
 
+For molecular RKS and UKS, [Python exchange-correlation callbacks](../user-guide/python.md#python-exchange-correlation-callbacks)
+implement the density and gradient-product channels of `ATV::electronic::XcFunctional`.
+Pass `atv.scf.XcFunctional(callback, ingredients="rho_sigma")` as `xc` for a
+gradient-dependent energy density, or use the default `"rho"` for a local functional.
+
 The [continuum solvation example](../tutorial/molecular-environment.md#continuum-solvation)
 uses `atv.scf.CPCM` for RHF energies and forces and
 `atv.scf.UHFCPCM(basis, n_alpha, n_beta, eps=78.4, charge=0, tol=1e-11, max_iter=200)`
@@ -210,6 +215,13 @@ int main() {
 
 ## Spin-conserving UHF excitations
 
+For [neutral ADC(3)](../tutorial/methods/scf-adc.md#neutral-adc3-on-uhf),
+call `atv.scf.UADC3(mf).solve(n_states)` after `mf.calc_energy(frame)`.
+The C++ equivalent is `ADC<UHF>{mf}.solve(n_states)`.
+`ADC3Result.energy_ev` includes negative and near-zero roots in ascending
+order. Each `residual_norm_ha` is at most 1e-9 Ha. The root count ranges
+from one to the dimension of the spin-conserving singles and doubles space.
+
 Spin-conserving UHF response uses `TDA<UHF> td{mf}` after `mf.calc_energy(frame)`.
 Call `td.solve(n_states)` for energies and length-gauge properties, then
 `td.amplitudes()` for the jointly normalized alpha and beta blocks.
@@ -241,6 +253,11 @@ mf.set_convergence(mf.tol, residual=1e-12)
 mf.calc_energy(frame)
 roots = atv.scf.UHFTDA(mf).solve(n_states=3)
 print(roots.energy_ev, roots.oscillator_strength, roots.transition_dipole_au)
+xa, xb = roots.x
+ya, yb = roots.y
+print(xa.shape, xb.shape)  # (3, 9, 1) and (3, 7, 3)
+print(np.sum(xa[0] ** 2 - ya[0] ** 2) + np.sum(xb[0] ** 2 - yb[0] ** 2))  # 1
+
 for solver in (atv.scf.SfTDA, atv.scf.SfTDHF):
     flips = solver(mf).solve(n_states=5)
     print(solver.__name__, flips.energy_ev)
@@ -262,6 +279,14 @@ for the root selection rules and reference energies.
 ::: ATV::cpu::scf::ExcitationChannel
 
 ::: ATV::cpu::scf::ExcitedStatesResult
+
+::: ATV::cpu::scf::ExcitedStatesResult::Amplitudes
+
+For spin-conserving response, the optional C++ `result.amplitudes` owns
+`x` and `y`. Index each direction by spin (0 for α, 1 for β), then by
+root, occupied orbital and virtual orbital. The virtual index varies fastest.
+A spin block with no transitions keeps its zero extent. The existing
+`TDA<UHF>::amplitudes()` reads X from the last successful solve.
 
 ::: ATV::cpu::scf::TDA
 
