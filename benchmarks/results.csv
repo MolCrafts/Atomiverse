@@ -394,7 +394,7 @@ scf.uks-lsda-hessian,cpu,"Doublet OH + 3 waters, 11 atoms, 27 STO-3G AOs, LSDA F
 scf.sf-tda,cpu,"Triplet C6H8, 14 atoms, Cartesian 6-31G*, UHF + 5 roots",1,AMD EPYC 9655 96-Core Processor,2.82759,PySCF 2.15.1 integrals + direct diagonalization,3.93084,1.39,76541c836,2026-12-30
 scf.sf-tdhf,cpu,"Triplet C6H8, 14 atoms, Cartesian 6-31G*, UHF + 5 roots",1,AMD EPYC 9655 96-Core Processor,5.50566,PySCF 2.15.1 integrals + direct diagonalization,17.2019,3.12,76541c836,2026-12-30
 scf.ao-cross-overlap,cpu,"H-(Gly)128-OH, 899 atoms, 5389 to 9112 AOs, 1925 converged RHF occupied orbitals",1,AMD EPYC 9655 96-Core Processor,11.9991,PySCF 2.15.1,71.0011,5.92,a29d9a179,2026-12-30
-gpw.mlwf,cpu,"32 Si atoms, 64 occupied bands, full 2x2x2 mesh",1,AMD EPYC 9655 96-Core Processor,30.1023,CP2K 2026.2 + PySCF 2.15.1 + Wannier90 3.1.0,42.3981,1.41,53f552f1f,2026-12-30
+gpw.mlwf,cpu,"32 Si atoms, 64 occupied bands, full 2x2x2 mesh",1,AMD EPYC 9655 96-Core Processor,30.4507,CP2K 2026.2 + PySCF 2.15.1 + Wannier90 3.1.0,42.8792,1.41,7dd13a764,2026-12-30
 scf.ip-adc2-density,cpu,"22 parallel waters 4 Angstrom apart, Cartesian STO-3G, MINAO RHF and three IP-ADC(2) densities",1,AMD EPYC 9655 96-Core Processor,13.4875,PySCF 2.15.1,76.4028,5.66,48542b4b0,2026-12-30
 component.bond.harmonic-shift,cpu,"46,656 atoms, 34,992 mixed periodic chain bonds, uncut, 2000 steps",1,AMD EPYC 9655 96-Core Processor,0.381888,LAMMPS 22 Jul 2025 Update 4,0.49236,1.29,980d6733f,2026-12-30
 semiempirical.dftb3-kmesh,cpu,"384 C diamond, folded 3×1×1, SCC 1e-10, forces",1,AMD EPYC 9655 96-Core Processor,29.5709,DFTB+ 26.1,57.8204,1.96,55ae0a421,2026-12-30
