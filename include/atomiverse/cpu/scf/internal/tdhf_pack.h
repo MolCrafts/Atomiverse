@@ -23,6 +23,7 @@
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
 #include "atomiverse/cpu/scf/internal/xc_response_kernel.h"
+#include "atomiverse/cpu/scf/tdhf.h"
 
 namespace ATV::cpu::scf::internal
 {
@@ -68,12 +69,18 @@ class TDHFPack
         /// @brief Excitation energies ω [Hartree], ascending, size n_states.
         RealVector omega;
         /// @brief Excitation amplitudes X, shape [n_states, n_ov], composite
-        ///        column index a·n_occ + i (dimensionless). TDA: unit-norm
+        ///        index a·n_occ + i (restricted) or consecutive selected pairs by spin (unrestricted). TDA: unit-norm
         ///        rows; RPA: normalized with Y so that XᵀX − YᵀY = 1 per root.
         RealMatrix X;
         /// @brief De-excitation amplitudes Y, shape [n_states, n_ov]
         ///        (dimensionless). Exactly zero for TDA.
         RealMatrix Y;
+
+        /// Expand spin-adapted columns using the result channel.
+        void pack(ExcitedStatesResult& result, int no, int nv) const;
+        /// Scatter consecutive spin blocks into full orbital indices, leaving excluded pairs zero.
+        void pack(ExcitedStatesResult& result, std::array<int, 2> no, std::array<int, 2> nv,
+                  std::array<std::span<const Transition>, 2> pairs) const;
     };
 
     /// @brief Tamm-Dancoff lowest roots: A X = ω X with

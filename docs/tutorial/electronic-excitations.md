@@ -151,6 +151,8 @@ print(cis.calc_forces(frame, state=0))  # total singlet forces in eV/Å
 
 response = atv.scf.TDHF(rhf)
 full = response.solve(1)
+metric = sum(np.sum(x[0] ** 2 - y[0] ** 2) for x, y in zip(full.x, full.y))
+np.testing.assert_allclose(metric, 1, rtol=0, atol=1e-9)
 print("CIS and TDHF singlet energies (eV)", singlet.energy_ev, full.energy_ev)
 print("TDHF triplet (eV)", response.solve(1, atv.scf.ExcitationChannel.triplet).energy_ev)
 ```
@@ -167,9 +169,9 @@ In large spaces, CIS keeps the lowest states and nearby roots when it
 restarts Davidson. Each requested residual must fall below 1e-9 Ha.
 For a partial TDHF spectrum, `response.solve(1, atv.scf.ExcitationChannel.singlet)`
 requests the lowest singlet. In large spaces, TDHF restarts with both
-excitation and de-excitation amplitudes and nearby states. For one requested
-root, the solver expands up to four modes and retains up to 16 at restart
-to allow more iterations between restarts. Both coupled
+excitation and de-excitation amplitudes and nearby states. The initial space also includes nearby low-gap rotations to sample
+other symmetry sectors. For one requested root, the solver expands up to
+eight modes and retains up to 16 at restart. Both coupled
 residual norms must fall below 1e-9 Ha. The trial space holds at most
 `max(128, 12 * n_states)` vectors. A frontier seed block larger than that
 raises `RuntimeError` to avoid splitting a near-degenerate group.
@@ -180,6 +182,19 @@ Each `ExcitedStatesResult` returns independent NumPy arrays of ascending energie
 row per root). Triplet strengths and dipoles vanish exactly. A dipole can
 change sign with the eigenvector. For degenerate roots compare the summed
 strength and `M.T @ M` for the group's dipole rows `M`.
+
+The forward amplitudes `full.x` and backward amplitudes `full.y` obey
+$\sum_{\sigma,i,a}(X_{ia,\sigma}^2-Y_{ia,\sigma}^2)=1$ for each root.
+In a restricted reference each α amplitude is the spin-adapted amplitude
+divided by $\sqrt{2}$. The β amplitudes equal α for a singlet and reverse
+sign for the $M_s=0$ triplet. This gives the $\sqrt{2}$ factor in the
+spin-adapted singlet dipole and cancels the triplet dipole. Unrestricted
+response uses the two spin blocks directly. TDA sets Y to zero.
+
+When comparing amplitudes, align orbital phases consistently across roots.
+A root can change sign as a whole, including both spins and both directions.
+For degenerate roots compare the subspace spanned by the stacked X and Y
+vectors after aligning any degenerate orbital shells.
 
 ### Forces on an excited state
 
@@ -239,6 +254,74 @@ indices raise `ValueError`. Failed convergence, excitation energies at or
 below 0.001 Ha, gaps at or below 1e-6 Ha in the tracked spectrum and
 ambiguous overlaps (magnitude at most 0.8) raise `RuntimeError`.
 Avoid crossings, where the individual roots lose their identity.
+
+### Coherent amplitudes along a prescribed path
+
+Use a series of Frames to evolve a superposition of excited singlets.
+The example moves one hydrogen at 0.01 Å/fs. Each sample needs positions,
+velocities and atomic numbers in the same atom order. Include stable tags
+to distinguish atoms of the same element. Times are always in fs. The
+`electronic` style uses Å/fs for velocity and `metal` uses Å/ps.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+times = np.linspace(0.0, 0.2, 5)
+frames = []
+for t in times:
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    frame.box = molpy.Box.cube(30.0)
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+    xyz = np.array([[0.0, 0.0, 0.0], [0.92, 0.12, 0.25], [-0.34, 0.81, 0.39]])
+    v = np.zeros_like(xyz)
+    v[1, 0] = 0.01
+    for key, x, speed in zip("xyz", (xyz + t * v).T, v.T):
+        atoms.insert(key, x.copy())
+        atoms.insert("v" + key, speed.copy())
+    frame["atoms"] = atoms
+    frames.append(frame)
+
+rhf = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+rhf.set_convergence(rhf.tol, residual=1e-10)
+path = atv.scf.AdiabaticPropagation(atv.scf.TDA(rhf), [1.0, 0.0])
+c = path.run(frames, times)
+populations = abs(c) ** 2
+coherence = c[:, 0] * c[:, 1].conj()
+print(populations[-1], coherence[-1])
+```
+
+The read-only property `path.evaluator` returns the supplied solver or callable.
+`path.initial_amplitudes` returns a copy of the normalized input vector.
+Editing the copy leaves the starting state of every run unchanged.
+The vector length selects the lowest singlets, starting with the first
+excitation. The returned complex array includes the initial row and owns
+its data. The reference retains
+its previous result. No forces feed back into the path and no hops occur.
+
+For a model, replace `atv.scf.TDA(rhf)` with a function of a Frame copy.
+Return a tuple \((E,\tau,Q)\) with \(n\) energies in eV, a real skew
+\(n\times n\) velocity coupling in fs⁻¹ and \(n\) real orthonormal
+state columns in one fixed basis. Use the same instantaneous root order
+and signs for all three arrays.
+
+We follow the [adiabatic amplitude equation](https://doi.org/10.1063/1.459170),
+\(\dot c=(-i\,\mathrm{diag}(E)/\hbar-\tau)c\). For molecular TDA the common
+ground energy is omitted. The velocity coupling comes from two centered
+overlap displacements along the velocity, with largest displacement
+0.002 Å. Zero velocity gives zero coupling. The singlet restrictions
+above apply. At adjacent samples each tracked state needs a unique
+absolute overlap above 0.8 in the same active set. A lost root raises
+an error. Shorten the sampling interval if the states rotate too far.
+
+Signs and permutations are transported from the first Frame before
+averaging the endpoint generators. Exponentiating this Hermitian
+Hamiltonian gives a second-order unitary update without renormalization.
+Populations are insensitive to sign flips. Compare complex coherences
+only in the same initial gauge, or transform the density to a common basis.
 
 ### Results
 

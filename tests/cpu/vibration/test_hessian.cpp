@@ -26,11 +26,13 @@
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/internal/search_axes.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cpu/vibration/hessian.h"
 #include "atomiverse/cpu/vibration/hessian_accumulator.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
 #include "atomiverse/cpu/vibration/nist_constants.h"
+#include "support/model_surfaces.h"
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
@@ -290,6 +292,64 @@ TEST(Hessian, RunPreservesInputAcrossFailureAndRetry)
         EXPECT_EQ(frame.meta.get(kEnergy), 42);
         EXPECT_EQ(units::frame_profile(frame), profile);
     }
+}
+
+TEST(Hessian, RunPartialDisplacesOnlyFreeAxesAndPreservesCallerOnFailure)
+{
+    using namespace ATV;
+    auto frame = atom_at_origin();
+    frame.span(kAtom_y)[0] = 3;
+    frame.span(kAtom_fx)[0] = 7;
+    frame.meta.get(kEnergy) = 42;
+    frame.blocks.emplace("fixed_axes", cpu::Block(1));
+    const auto& columns = cpu::internal::axis_columns;
+    for (auto key : columns)
+        frame.block("fixed_axes").insert(key.key, {.dtype = ColDType::Int});
+    for (int i = 0; i < 4; ++i)
+        frame.span(columns[i])[0] = static_cast<int>(i == 0 || i == 2);
+
+    int calls = 0;
+    bool fail = true;
+    atv_test::FrameFunction record{[&](cpu::Frame& f) {
+        const double shift = calls % 2 == 0 ? 0.001 : -0.001;
+        EXPECT_EQ(f.span(kAtom_y)[0], 3);
+        EXPECT_EQ(f.span(kAtom_x)[0], static_cast<StorageReal>(calls < 2 ? shift : 0));
+        EXPECT_EQ(f.span(kAtom_z)[0], static_cast<StorageReal>(calls >= 2 && calls < 4 ? shift : 0));
+        EXPECT_EQ(f.span(kAtom_fx)[0], 0);
+        EXPECT_EQ(f.span(kAtom_fy)[0], 0);
+        EXPECT_EQ(f.span(kAtom_fz)[0], 0);
+        EXPECT_EQ(f.meta.get(kEnergy), 0);
+        ++calls;
+        f.span(kAtom_fx)[0] -= kSpring * f.span(kAtom_x)[0];
+        f.span(kAtom_fy)[0] += 17;
+        f.span(kAtom_fz)[0] -= 2 * kSpring * f.span(kAtom_z)[0];
+        f.meta.get(kEnergy) += 1;
+        if (fail)
+            throw std::runtime_error("force evaluation failed");
+    }};
+    cpu::vib::Hessian driver(298.15, 1.01325, 1, 1, "", "");
+    driver.set_evaluator_ref(record);
+    auto check_input = [&] {
+        EXPECT_EQ(frame.span(kAtom_x)[0], 0);
+        EXPECT_EQ(frame.span(kAtom_y)[0], 3);
+        EXPECT_EQ(frame.span(kAtom_z)[0], 0);
+        EXPECT_EQ(frame.span(kAtom_fx)[0], 7);
+        EXPECT_EQ(frame.meta.get(kEnergy), 42);
+        EXPECT_FALSE(units::has_frame_units(frame));
+    };
+    EXPECT_THROW(driver.run_partial(frame), std::runtime_error);
+    EXPECT_EQ(calls, 1);
+    check_input();
+    fail = false;
+    calls = 0;
+    auto result = driver.run_partial(frame);
+    EXPECT_EQ(calls, 5);
+    check_input();
+    EXPECT_EQ(result.mobile_coordinates, (std::vector<std::size_t>{0, 2}));
+    EXPECT_NEAR(result.hessian(0, 0), kSpring, kSpring * 1e-8);
+    EXPECT_NEAR(result.hessian(1, 1), 2 * kSpring, 2 * kSpring * 1e-8);
+    EXPECT_EQ(result.normal_modes(1, 0), 0);
+    EXPECT_EQ(result.normal_modes(1, 1), 0);
 }
 
 TEST(Hessian, RunRejectsEmptyFrame)
