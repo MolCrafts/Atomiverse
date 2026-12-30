@@ -691,6 +691,11 @@ PM3, DFTB0, GFN0 and GFN1.
   For a radical with one
   unpaired electron, use `GFN0{0, 2}` for a neutral doublet. See the
   [charged doublet example](../tutorial/methods/semiempirical-gfn0-xtb.md#integer-open-shells).
+  For vertical gaps of a neutral doublet, use `atv.semiempirical.IPEA(multiplicity=2)`.
+  Enable removal and addition independently with `set_compute_vip(True)` and
+  `set_compute_vea(True)`. Both default to singlet ions. Pass
+  `daughter_multiplicity=3` to either setter to select a triplet.
+  See [IPEA spin and charge selection](../tutorial/methods/semiempirical-ipea-xtb.md#python-single-point).
   For an isolated closed-shell H/C/N/O
   molecule, `GFN1{0, 1, 10000}` sets a 10000 K electronic temperature.
   The default is 0 K. The device constructor uses the same arguments.
