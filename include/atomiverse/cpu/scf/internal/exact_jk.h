@@ -36,11 +36,12 @@ struct JKRequest
 class ExactJK
 {
   public:
+    class CoulombStep;
     ExactJK() = default;
     /// @brief Refine a screened molecular Coulomb cache for post-HF use.
     /// @param ints Same geometry and basis as the source cache.
     /// @param source Converged mean-field engine, left unchanged.
-    /// @param threshold Tighter Schwarz cutoff in atomic units.
+    /// @param threshold Tighter Schwarz cutoff in atomic units. Zero recovers every quartet.
     ExactJK(const IntegralView& ints, const ExactJK& source, double threshold);
 
     enum class Budget
@@ -148,8 +149,8 @@ class ExactJK
         bool contract(int n, int rank, int ranks, std::span<const double> eri, int mj, int mk, const double* pj,
                       const double* pk, const double* sk, std::vector<std::vector<double>>& js,
                       std::vector<std::vector<double>>& ks);
-        bool contract_symmetric(int n, int rank, int ranks, std::span<const double> eri, const double* pj,
-                                const double* pk, const double* sk, std::vector<std::vector<double>>& js,
+        bool contract_symmetric(int n, int rank, int ranks, std::span<const double> eri, const double* pk,
+                                const double* sk, std::vector<std::vector<double>>& js,
                                 std::vector<std::vector<double>>& ks);
     };
     mutable ScreenedCache screened_;
@@ -221,6 +222,19 @@ class ExactJK
     int rank_ = 0, ranks_ = 1;
     mutable std::vector<History> history_;
     mutable std::vector<JKRequest> step_requests_;
+};
+
+/// Single-channel Coulomb build with geometry-local reduction and delta buffers.
+/// Cached integrals act on the full density. Streamed builds accumulate J(delta P).
+class ExactJK::CoulombStep
+{
+  public:
+    CoulombStep(const IntegralView& ints, double memory_mb, double threshold);
+    const RealMatrix& step(const RealMatrix& density);
+
+  private:
+    ExactJK engine_;
+    RealMatrix j_, previous_, delta_, increment_;
 };
 
 } // namespace ATV::cpu::scf::internal

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cmath>
+#include <numbers>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -23,7 +24,7 @@ inline ATV::cpu::Frame acene(int rings)
     };
     constexpr double cc = 1.40;
     constexpr double ch = 1.08;
-    const double dx = std::sqrt(3.0) / 2;
+    const double dx = std::numbers::sqrt3 / 2;
     for (int side : {-1, 1})
     {
         for (int ring = 0; ring < rings; ++ring)

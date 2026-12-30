@@ -2,7 +2,9 @@
 
 #include "atomiverse/cpu/scf/internal/ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/correlation_controls.h"
+#include "atomiverse/cpu/scf/internal/df_uccsd.h"
 #include <array>
+#include <optional>
 #include <utility>
 
 namespace ATV::cpu::scf::internal
@@ -18,7 +20,8 @@ struct UccsdCycle
         double denominator;
     };
 
-    UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, double reference, int diis_history);
+    UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, double reference, int diis_history,
+               const RealMatrix* fit = nullptr);
     void update();
     void mix();
     void energy();
@@ -37,5 +40,6 @@ struct UccsdCycle
     int count = 0;
     std::array<std::vector<double>, depth> amplitudes, errors;
     double gram[depth][depth]{};
+    std::optional<DfUccsd> fitted_;
 };
 } // namespace ATV::cpu::scf::internal

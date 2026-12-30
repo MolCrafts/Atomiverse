@@ -32,6 +32,9 @@
 #include "atomiverse/cpu/gpw/gapw_augmentation.h"
 #include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/internal/gpw_atom.h"
+#include "atomiverse/cpu/gpw/internal/xdm_moments.h"
+#include "atomiverse/cpu/gpw/periodic_wannier.h"
+#include "atomiverse/cpu/scf/basis_data/xdm_neutral.h"
 
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
 #include "atomiverse/cuda/gpw/gpw.cuh"
@@ -48,6 +51,8 @@ struct Summary : ATV::electronic::EnergyResult
     std::vector<GapwCenter> gapw_centers;
     std::vector<GapwXcCenter> xc_centers;
     double e_disp;
+    decltype(GpwResult::xdm_atoms) xdm_atoms;
+    std::vector<double> volume_ratios;
     nb::object vv10_density = nb::none();
     nb::object vv10_potential = nb::none();
     decltype(GpwResult::vv10_shape) vv10_shape;
@@ -63,9 +68,10 @@ struct Summary : ATV::electronic::EnergyResult
 
     explicit Summary(const GpwResult& r)
         : ATV::electronic::EnergyResult(static_cast<const ATV::electronic::EnergyResult&>(r)),
-          gapw_centers(r.gapw_centers), xc_centers(r.xc_centers), e_disp(r.e_disp), vv10_shape(r.vv10_shape),
-          mulliken_spin(r.mulliken_spin), k_frac(r.k_frac), k_weights(r.k_weights), eps_k(r.eps_k),
-          eps_k_beta(r.eps_k_beta), f_k(r.f_k), f_k_beta(r.f_k_beta), fixed_rks_columns(r.fixed_rks_columns())
+          gapw_centers(r.gapw_centers), xc_centers(r.xc_centers), e_disp(r.e_disp), xdm_atoms(r.xdm_atoms),
+          volume_ratios(r.volume_ratios), vv10_shape(r.vv10_shape), mulliken_spin(r.mulliken_spin), k_frac(r.k_frac),
+          k_weights(r.k_weights), eps_k(r.eps_k), eps_k_beta(r.eps_k_beta), f_k(r.f_k), f_k_beta(r.f_k_beta),
+          fixed_rks_columns(r.fixed_rks_columns())
     {
         if (vv10_shape)
         {
@@ -320,6 +326,11 @@ void bind_method(nb::module_& m, const char* name)
 
     if constexpr (std::is_same_v<Method, GpwDft>)
     {
+        method.def("g0w0", &correlate<&GpwDft::g0w0, Handle, std::optional<int>, bool, G0W0Exchange>,
+                   nb::arg("max_virt") = nb::none(), nb::arg("ri") = true, nb::arg("exchange") = G0W0Exchange::crystal,
+                   "Spectral G0W0 after converged fixed-occupation calc_energy(frame). "
+                   "Use a full equal-weight mesh with ri=True. max_virt caps only screening. "
+                   "Periodic exchange omits the zero mode. Check converged before using the snapshot.");
         method.def("mp2", &correlate<&GpwDft::mp2, Handle, std::optional<int>, bool, double, double>,
                    nb::arg("max_virt") = nb::none(), nb::arg("ri") = true, nb::arg("os_scale") = 1.0,
                    nb::arg("ss_scale") = 1.0,
@@ -497,7 +508,29 @@ void bind_values(nb::module_& m)
         .def(
             "__init__", [](TS* self, bool hirshfeld) { new (self) TS{hirshfeld}; }, nb::arg("hirshfeld") = false)
         .def_ro("hirshfeld", &TS::hirshfeld, "Scale by the Hirshfeld volumes of the density; energy only.");
-    nb::class_<XDM>(m, "GpwXDM", "Exchange-hole dipole dispersion with the PBE parameters.").def(nb::init<>());
+    using Ref = ATV::dispersion::XDMReference;
+    nb::class_<Ref>(m, "GpwXDMReference", "Neutral H or O data in atomic units. Supply Z alone for the PBE tables.")
+        .def(
+            "__init__",
+            [](Ref* self, int z) {
+                const auto data = ATV::cpu::scf::internal::xdm_neutral();
+                const auto it = std::ranges::find(*data, z, &Ref::z);
+                if (it == data->end())
+                    throw std::invalid_argument("XDM neutral data require H or O");
+                new (self) Ref(*it);
+            },
+            nb::arg("z"))
+        .def(nb::init<int, double, double, std::vector<std::array<double, 4>>>(), nb::arg("z"), nb::arg("volume"),
+             nb::arg("alpha"), nb::arg("spline"))
+        .def_ro("z", &Ref::z)
+        .def_ro("volume", &Ref::volume, "Free volume [Bohr³].")
+        .def_ro("alpha", &Ref::alpha, "Polarizability [Bohr³].")
+        .def_ro("spline", &Ref::spline, "Uniform cubics of r² times the neutral density, in q.");
+    nb::class_<XDM>(m, "GpwXDM",
+                    "Omit references for fixed moments. Supply neutral data for isolated restricted PBE energy only.")
+        .def(nb::init<>())
+        .def(nb::init<std::optional<std::vector<Ref>>>(), nb::arg("references"))
+        .def_ro("references", &XDM::references);
     nb::class_<MBD>(m, "GpwMBD", "Many-body dispersion MBD@rsSCS with the PBE parameters.")
         .def(
             "__init__",
@@ -707,6 +740,12 @@ void bind_gpw(nb::module_& m)
         .def_ro("xc_centers", &Summary::xc_centers,
                 "Frozen PBE energies and primitive potentials in atom order. Empty for Hartree and GPW.")
         .def_ro("e_disp", &Summary::e_disp, "Dispersion contribution included in energy_ha, in Hartree.")
+        .def_ro("xdm_atoms", &Summary::xdm_atoms, "Density-derived moments and populations in Frame order.")
+        .def_ro("volume_ratios", &Summary::volume_ratios, "Hirshfeld volume divided by neutral volume.")
+        .def(
+            "xdm_pair",
+            [](const Summary& r, std::size_t i, std::size_t j) { return internal::xdm_pair(r.xdm_atoms, i, j); },
+            nb::arg("i"), nb::arg("j"), "XDM coefficients and damping radius for two rows, including the diagonal.")
         .def_ro("vv10_shape", &Summary::vv10_shape, "Fine mesh dimensions (x, y, z), or None without VV10.")
         .def_ro("vv10_density", &Summary::vv10_density,
                 "Read-only total valence density in electrons/Bohr³, z fastest, or None without VV10.")
@@ -724,6 +763,40 @@ void bind_gpw(nb::module_& m)
         .def_ro("fixed_rks_columns", &Summary::fixed_rks_columns,
                 "Doubly occupied columns per fixed RKS mesh point. Empty for "
                 "Gamma-only, UKS or smeared calculations.");
+    nb::enum_<G0W0Exchange>(m, "G0W0Exchange")
+        .value("crystal", G0W0Exchange::crystal)
+        .value("periodic", G0W0Exchange::periodic);
+
+    nb::class_<G0W0Result>(
+        m, "GpwG0W0Result",
+        "G0W0 snapshot in reference [k][band] order (alpha for UKS). Zero-based indices, "
+        "levels in Hartree and gaps in eV. gap_ev uses the direct row, indirect_gap_ev spans the mesh.")
+        .def_ro("k_frac", &G0W0Result::k_frac)
+        .def_ro("k_indices", &G0W0Result::k_indices)
+        .def_ro("direct_k", &G0W0Result::direct_k)
+        .def_ro("qp_energy_k_ha", &G0W0Result::qp_energy_k_ha)
+        .def_ro("mf_energy_k_ha", &G0W0Result::mf_energy_k_ha)
+        .def_ro("sigma_x_k_ha", &G0W0Result::sigma_x_k_ha)
+        .def_ro("vxc_k_ha", &G0W0Result::vxc_k_ha)
+        .def_ro("vbm_k", &G0W0Result::vbm_k)
+        .def_ro("cbm_k", &G0W0Result::cbm_k)
+        .def_ro("vbm_band", &G0W0Result::vbm_band)
+        .def_ro("cbm_band", &G0W0Result::cbm_band)
+        .def_ro("indirect_gap_ev", &G0W0Result::indirect_gap_ev)
+        .def_ro("qp_energy_ha", &G0W0Result::qp_energy_ha)
+        .def_ro("mf_energy_ha", &G0W0Result::mf_energy_ha)
+        .def_ro("sigma_x_ha", &G0W0Result::sigma_x_ha)
+        .def_ro("vxc_ha", &G0W0Result::vxc_ha)
+        .def_ro("gap_ev", &G0W0Result::gap_ev)
+        .def_ro("mf_gap_ev", &G0W0Result::mf_gap_ev)
+        .def_ro("ip_ev", &G0W0Result::ip_ev)
+        .def_ro("ea_ev", &G0W0Result::ea_ev)
+        .def_ro("n_occ", &G0W0Result::n_occ)
+        .def_ro("n_virt", &G0W0Result::n_virt)
+        .def_ro("ri", &G0W0Result::ri)
+        .def_ro("n_kpts", &G0W0Result::n_kpts)
+        .def_ro("converged", &G0W0Result::converged);
+
     nb::class_<Mp2Result>(m, "GpwMp2Result", "MP2 doubles on KS orbitals. Energies in Hartree per cell.")
         .def_ro("e_corr_os", &Mp2Result::e_corr_os)
         .def_ro("e_corr_ss", &Mp2Result::e_corr_ss)
@@ -793,7 +866,9 @@ void bind_gpw(nb::module_& m)
         .def("set_diamond_path", &Bands::set_diamond_path, nb::arg("n_seg") = 4,
              "Use n_seg samples per segment including both endpoints.")
         .def("compute", compute_spectrum<Bands>, nb::arg("method"), nb::arg("frame"),
-             "Run SCF on a built method and return an independent BandsResult. "
+             "Run SCF on a built method and return an independent BandsResult in Hartree. "
+             "DFT+U freezes the SCF occupations. GrossMulliken uses each path overlap, "
+             "NetMulliken requires Gamma UKS without smearing or orbital transformation. "
              "D2, D3, D4, XDM and free-atom TS and MBD shift only energy_ha. "
              "Hirshfeld volumes and nonlocal correlation are unsupported.");
     nb::class_<Dos>(m, "GpwDos", "Gaussian DOS on a k mesh.")
@@ -812,6 +887,62 @@ void bind_gpw(nb::module_& m)
         .def_prop_ro("window_ha", &Dos::window_ha)
         .def("compute", compute_spectrum<Dos>, nb::arg("method"), nb::arg("frame"),
              "Run SCF on a built method and return an independent DosResult.");
+    nb::class_<PeriodicWannierResult>(
+        m, "GpwPeriodicWannierResult",
+        "Owned centers [Å] and spreads [Å²], once per restricted orbital or alpha then beta. "
+        "total_spread_initial uses the unrotated bands. energy_ha is the SCF energy [Ha].")
+        .def_ro("centers", &PeriodicWannierResult::centers)
+        .def_ro("spreads", &PeriodicWannierResult::spreads)
+        .def_ro("spin", &PeriodicWannierResult::spin)
+        .def_ro("total_spread", &PeriodicWannierResult::total_spread)
+        .def_ro("total_spread_initial", &PeriodicWannierResult::total_spread_initial)
+        .def_ro("iterations", &PeriodicWannierResult::iterations)
+        .def_ro("converged", &PeriodicWannierResult::converged)
+        .def_ro("scf_converged", &PeriodicWannierResult::scf_converged)
+        .def_ro("energy_ha", &PeriodicWannierResult::energy_ha)
+        .def_ro("n_wann", &PeriodicWannierResult::n_wann)
+        .def_ro("n_wann_up", &PeriodicWannierResult::n_wann_up)
+        .def_ro("n_wann_dn", &PeriodicWannierResult::n_wann_dn);
+    nb::class_<PeriodicWannier>(m, "GpwPeriodicWannier",
+                                "Localize the occupied bands of a periodic RKS or UKS insulator.")
+        .def(nb::init<>())
+        .def("set_k_points", &PeriodicWannier::set_k_points, nb::arg("mesh"),
+             "Use the full mesh for SCF and localization. Each axis needs at least two points and time_reversal=False.")
+        .def_prop_ro("k_points", &PeriodicWannier::k_points)
+        .def("set_convergence", &PeriodicWannier::set_convergence, nb::arg("tol"), "Largest gradient allowed [Å²].")
+        .def_prop_ro("tol", &PeriodicWannier::tol)
+        .def("set_max_iter", &PeriodicWannier::set_max_iter, nb::arg("max_iter"),
+             "Limit line searches. Zero evaluates the initial gauge only and reports converged=True.")
+        .def_prop_ro("max_iter", &PeriodicWannier::max_iter)
+        .def("set_step", &PeriodicWannier::set_step, nb::arg("step"), "First step in units of 1/(4 Σ w_b).")
+        .def_prop_ro("step", &PeriodicWannier::step)
+        .def(
+            "set_projection",
+            [](PeriodicWannier& self, std::optional<double> alpha_ang, std::vector<std::array<double, 3>> centers) {
+                if (alpha_ang)
+                {
+                    self.set_projection(ATV::cpu::electronic::GaussianProjection{*alpha_ang, std::move(centers)});
+                }
+                else if (centers.empty())
+                {
+                    self.set_projection(std::nullopt);
+                }
+                else
+                {
+                    throw std::invalid_argument("PeriodicWannier: projection centers need an alpha_ang");
+                }
+            },
+            nb::arg("alpha_ang").none() = 1.0, nb::arg("centers") = std::vector<std::array<double, 3>>{},
+            "Gaussian exponent [Å⁻²] and one center [Å] per occupied band per channel. "
+            "Empty centers select the four-site diamond cell. None starts from the bands.")
+        .def_prop_ro("projection",
+                     [](const PeriodicWannier& self) -> nb::object {
+                         if (const auto& p = self.projection())
+                             return nb::make_tuple(p->alpha_ang, p->centers);
+                         return nb::none();
+                     })
+        .def("compute", compute_spectrum<PeriodicWannier>, nb::arg("method"), nb::arg("frame"),
+             "Run SCF on a built method and localize its isolated occupied bands. Check result.converged.");
     m.def("integrate_gpw_dos_to", &ATV::cpu::electronic::integrate_dos_to, nb::arg("energy_ha"), nb::arg("dos"),
           nb::arg("cutoff_ha"),
           "Integrate finite DOS samples on strictly increasing finite energies "

@@ -143,6 +143,12 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::fem::Conduction
 
+::: ATV::cpu::fem::kHeatElement
+
+::: ATV::cpu::fem::kHeatFace
+
+::: ATV::cpu::fem::kHeatFlux
+
 ::: ATV::cpu::fem::Unknown
 
 ::: ATV::cpu::fem::LinearSolver

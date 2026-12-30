@@ -10,6 +10,8 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
+#include "atomiverse/cpu/scf/internal/bse.h"
+#include "atomiverse/cpu/scf/internal/fitted_mo.h"
 #include "atomiverse/cpu/scf/internal/ubse.h"
 #include "atomiverse/cpu/scf/internal/unrestricted_gw.h"
 #include "atomiverse/cpu/scf/uhf.h"
@@ -81,112 +83,12 @@ void StaticScreening::screen(RealMatrix& rhs) const
 
 } // namespace internal
 
-namespace
-{
-using internal::symmetric_pair;
-using linalg::internal::gemm;
-using linalg::internal::syrk_lower;
-
-// M = sum_s o_s v_s. Dense response costs O(M^3) time and O(M^2)
-// storage. The Cholesky congruence avoids a second full eigendecomposition.
-// Preserve the original matrices for a direct residual test in Hartree.
-std::vector<double> spectrum(const RealMatrix& plus, const RealMatrix& minus, int roots)
-{
-    const bool full = minus.size() != 0;
-    const int m = static_cast<int>(plus.shape(0));
-    RealMatrix h = plus;
-    RealMatrix c = minus;
-    int info = 0;
-    if (full)
-    {
-        // M- = C C^T. M- M+ (C z) = C (C^T M+ C) z.
-        dpotrf_("L", &m, c.data(), &m, &info);
-        if (info != 0)
-        {
-            throw std::runtime_error("UBSE: A-B is not positive definite");
-        }
-        constexpr int type = 3;
-        dsygst_(&type, "L", &m, h.data(), &m, c.data(), &m, &info);
-        if (info != 0)
-        {
-            throw std::runtime_error("UBSE: symmetric reduction failed");
-        }
-    }
-    constexpr int first = 1;
-    constexpr double zero = 0.;
-    int found = 0;
-    std::vector<double> values(m);
-    RealMatrix p = RealMatrix::from_shape(std::array{m, roots});
-    // DSYEVR documented minima, including the index-range solve.
-    const int lw = 26 * m;
-    const int liw = 10 * m;
-    std::vector<double> work(lw);
-    std::vector<int> iwork(liw);
-    std::vector<int> support(std::size_t{2} * roots);
-    dsyevr_("V", "I", "L", &m, h.data(), &m, &zero, &zero, &first, &roots, &zero, &found, values.data(), p.data(), &m,
-            support.data(), work.data(), &lw, iwork.data(), &liw, &info);
-    if (info != 0 || found != roots)
-    {
-        throw std::runtime_error("UBSE: response eigensolve failed");
-    }
-    values.resize(roots);
-    if (full)
-    {
-        constexpr double one = 1.;
-        dtrmm_("L", "L", "N", "N", &m, &roots, &one, c.data(), &m, p.data(), &m);
-    }
-    for (int k = 0; k < roots; ++k)
-    {
-        if (!(values[k] > 0.) || !std::isfinite(values[k]))
-        {
-            throw std::runtime_error("UBSE: unstable excitation mode");
-        }
-        if (full)
-        {
-            values[k] = std::sqrt(values[k]);
-            const double scale = 1. / std::sqrt(values[k]);
-            for (int i = 0; i < m; ++i)
-            {
-                p(i, k) *= scale;
-            }
-        }
-    }
-    // q = M+ p / omega satisfies the first equation by construction.
-    // Test M- q = omega p, or A p = omega p for TDA.
-    RealMatrix image = RealMatrix::from_shape(std::array{m, roots});
-    gemm('N', 'N', m, roots, m, 1., plus.data(), m, p.data(), m, 0., image.data(), m);
-    if (full)
-    {
-        for (int k = 0; k < roots; ++k)
-        {
-            for (int i = 0; i < m; ++i)
-            {
-                image(i, k) /= values[k];
-            }
-        }
-        gemm('N', 'N', m, roots, m, 1., minus.data(), m, image.data(), m, 0., h.data(), m);
-    }
-    const auto& action = full ? h : image;
-    for (int k = 0; k < roots; ++k)
-    {
-        double norm2 = 0.;
-        for (int i = 0; i < m; ++i)
-        {
-            const double residual = action(i, k) - values[k] * p(i, k);
-            norm2 += residual * residual;
-        }
-        if (!(norm2 <= 1e-18))
-        {
-            throw std::runtime_error("UBSE: excitation residual exceeds 1e-9 Ha");
-        }
-        values[k] *= units::kHartreeInEv;
-    }
-    return values;
-}
-} // namespace
-
 UBSEResult BSE<UHF>::solve(int n_states, bool tda) const
 {
+    using internal::symmetric_pair;
+    using linalg::internal::gemm;
+    using linalg::internal::syrk_lower;
+
     if (mf_.coulomb() != Coulomb::Direct || mf_.density_fitting() != RI::None)
     {
         throw std::invalid_argument("UBSE: use direct Coulomb and disable density fitting for UHF");
@@ -287,6 +189,10 @@ UBSEResult BSE<UHF>::solve(int n_states, bool tda) const
             plus(j, i) = plus(i, j);
         }
     }
-    return {spectrum(plus, minus, n_states), tda, std::move(gw.qp)};
+    const auto roots = internal::bse_roots(plus, minus, n_states, 0.);
+    std::vector<double> energies(n_states);
+    for (int k = 0; k < n_states; ++k)
+        energies[k] = roots.omega(k) * units::kHartreeInEv;
+    return {std::move(energies), tda, std::move(gw.qp)};
 }
 } // namespace ATV::cpu::scf

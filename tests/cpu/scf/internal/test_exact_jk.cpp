@@ -226,6 +226,13 @@ TEST(ExactJK, ConstructorRefinesOmittedQuartetsWithoutChangingSource)
     refined.unpack_coulomb_cache_row(pair, row.data());
     EXPECT_NEAR(row[a * n + b], dense(a, b, a, b), 1e-24);
     EXPECT_NEAR(row[0], dense(a, b, 0, 0), 1e-18);
+    const internal::ExactJK complete(ints.view(), original, 0.);
+    EXPECT_EQ(complete.coulomb_cache_frobenius_bound(), 0.);
+    complete.unpack_coulomb_cache_row(pair, row.data());
+    EXPECT_NEAR(row[a * n + b], dense(a, b, a, b), 1e-24);
+    original.unpack_coulomb_cache_row(pair, row.data());
+    EXPECT_EQ(row[a * n + b], 0.);
+    EXPECT_THROW((internal::ExactJK{ints.view(), original, -1.}), std::invalid_argument);
     EXPECT_THROW((internal::ExactJK{ints.view(), original, 1e-10}), std::invalid_argument);
 }
 
@@ -273,6 +280,43 @@ TEST(ExactJK, CoulombCacheFrobeniusBoundCountsScreenedPairs)
     ASSERT_TRUE(screening);
     EXPECT_GT(*bound, 0.0);
     EXPECT_LT(*bound, ints.n_basis * ints.n_basis * *screening);
+}
+
+TEST(ExactJK, PreparePreservesEvenAndOddInversionPartners)
+{
+    // Inversion of all coordinates multiplies an AO quartet by (-1)^sum(l).
+    // Include a fixed oxygen center and two exchanged carbon centers, then
+    // break inversion with a displacement smaller than a geometry tolerance.
+    auto frame = water();
+    frame.span(kAtom_atomic_number)[1] = 6;
+    frame.span(kAtom_atomic_number)[2] = 6;
+    frame.span(kAtom_z)[1] = 0.5;
+    frame.span(kAtom_z)[2] = -0.5;
+    for (auto basis : {BasisSet::STO3G, BasisSet::Def2SVP})
+    {
+        for (double shift : {0., 1e-9})
+        {
+            frame.span(kAtom_z)[0] = shift;
+            internal::IntegralWorkspace ints(frame, basis);
+            const auto dense = ints.view().eri_working();
+            internal::ExactJK engine;
+            engine.prepare(ints.view(), 4000, false, 0., 0.);
+            const int n = ints.n_basis;
+            std::vector<double> row(static_cast<std::size_t>(n) * n);
+            for (int a = 0; a < n; ++a)
+            {
+                for (int b = 0; b <= a; ++b)
+                {
+                    engine.unpack_coulomb_cache_row(a * (a + 1) / 2 + b, row.data());
+                    for (int c = 0; c < n; ++c)
+                    {
+                        for (int d = 0; d <= c; ++d)
+                            ASSERT_NEAR(row[c * n + d], dense(a, b, c, d), 1e-12);
+                    }
+                }
+            }
+        }
+    }
 }
 
 TEST(ExactJK, PrepareReusesOnlyStationaryQuartets)
@@ -377,9 +421,17 @@ TEST(ExactJK, ComputeRepeatsSymmetricContractionExactly)
         const int previous = omp_get_max_threads();
         omp_set_num_threads(4);
         engine.compute(p, j, k);
-        // Reusing a traversal must still refresh both density buffers.
+        // The frozen dimer requests an extra fragment J. The first polarization
+        // sweep must refresh the folded density and reuse the output buffers.
         RealMatrix zero = xt::zeros<double>({n, n});
+        RealMatrix fragment_j;
+        const internal::JKRequest frozen[] = {{&p, &repeated_j, &repeated_k}, {&zero, &fragment_j}};
+        engine.compute(frozen);
+        const auto* j_data = repeated_j.data();
+        const auto* k_data = repeated_k.data();
         engine.compute(zero, repeated_j, repeated_k);
+        EXPECT_EQ(repeated_j.data(), j_data);
+        EXPECT_EQ(repeated_k.data(), k_data);
         expect_close(repeated_j, zero, 0.);
         expect_close(repeated_k, zero, 0.);
         engine.compute(p, repeated_j, repeated_k);
@@ -432,6 +484,29 @@ TEST(ExactJK, ComputeExchangeOnlyMatchesLiteralSkewAndGeneralDensities)
             expect_close(imaginary, RealMatrix(0.8 * ks), 2e-10);
         }
         omp_set_num_threads(previous);
+    }
+}
+
+TEST(CoulombStep, StepReusesOutputForCachedAndStreamedSphericalDensities)
+{
+    internal::IntegralWorkspace ints(water(), BasisSet::Def2SVP, 0, true);
+    const auto p = test_density(ints.n_basis, 0.);
+    const auto q = test_density(ints.n_basis, 0.7);
+    RealMatrix jp;
+    RealMatrix jq;
+    RealMatrix exchange;
+    literal_jk(ints.ERI, p, jp, exchange);
+    literal_jk(ints.ERI, q, jq, exchange);
+    ints.ERI = {};
+    for (double mb : {4000., 0.})
+    {
+        internal::ExactJK::CoulombStep coulomb(ints.view(), mb, 1e-16);
+        const auto& first = coulomb.step(p);
+        expect_close(first, jp, 2e-10);
+        const auto* storage = first.data();
+        const auto& second = coulomb.step(q);
+        EXPECT_EQ(storage, second.data());
+        expect_close(second, jq, 2e-10);
     }
 }
 

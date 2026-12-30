@@ -43,6 +43,9 @@ struct BondFeneExpand : testing::Test
 TEST_F(BondFeneExpand, ConstructorRejectsInvalidCoefficients)
 {
     using B = cpu::BondFeneExpand;
+    EXPECT_THROW(B({}, {}, {}, {}), std::invalid_argument);
+    EXPECT_THROW(B({30}, {1.5}, {1}, {}), std::invalid_argument);
+    EXPECT_THROW(B({30}, {1.5}, {-1}, {1}), std::invalid_argument);
     EXPECT_THROW(B({}, {}, {}, {}, {}), std::invalid_argument);
     EXPECT_THROW(B({30}, {1.5}, {1}, {1}, {}), std::invalid_argument);
     EXPECT_THROW(B({0}, {1.5}, {1}, {1}, {0}), std::invalid_argument);
@@ -104,6 +107,43 @@ TEST_F(BondFeneExpand, LaunchAccumulatesSharedEndpointsAcrossTypesAndImages)
     bond.destroy({ctx, chain});
 }
 
+TEST_F(BondFeneExpand, LaunchAppliesBondedCoreByTypeAtZeroOffset)
+{
+    // Unit-spaced chain. The FENE tension is K/(1-1/R0²) = 54.
+    // At r = sigma the WCA core adds epsilon and reduces the tension by 24 epsilon.
+    constexpr int count = 17;
+    cpu::Frame chain(count);
+    chain.box = cpu::Box::cubic(24);
+    for (int i = 0; i < count; ++i)
+    {
+        chain.span(kAtom_tag)[i] = i;
+        chain.span(kAtom_x)[i] = i;
+        chain.span(kAtom_y)[i] = chain.span(kAtom_z)[i] = 0;
+        chain.span(kAtom_fx)[i] = chain.span(kAtom_fy)[i] = chain.span(kAtom_fz)[i] = 0;
+    }
+    chain.rebuild_tag_index(0, count);
+    for (int i = 0; i < count - 1; ++i)
+        chain.add_bond(i, i + 1, static_cast<int>(i >= 8));
+    cpu::BondFeneExpand bond({30, 30}, {1.5, 1.5}, {0.8, 0}, {1, 1});
+    bond.build({ctx, chain});
+    chain.meta.get(kEnergy) = chain.meta.get(kEnergyBond) = 0;
+    chain.meta.get(kStress).fill(0);
+    bond.launch({ctx, chain, 0, 0, true, true});
+    EXPECT_NEAR(chain.meta.get(kEnergyBond), 8 * 0.8 - 16 * 33.75 * std::log(5. / 9), 1e-12);
+    EXPECT_EQ(chain.meta.get(kEnergy), chain.meta.get(kEnergyBond));
+    EXPECT_NEAR(chain.meta.get(kStress)[0], -8 * (34.8 + 54), 1e-12);
+    for (int k = 1; k < 6; ++k)
+        EXPECT_EQ(chain.meta.get(kStress)[k], 0);
+    for (int i = 0; i < count; ++i)
+    {
+        const double expected = i == 0 ? 34.8 : (i == 8 ? 19.2 : (i == count - 1 ? -54 : 0));
+        EXPECT_NEAR(chain.span(kAtom_fx)[i], expected, 1e-12);
+        EXPECT_EQ(chain.span(kAtom_fy)[i], 0);
+        EXPECT_EQ(chain.span(kAtom_fz)[i], 0);
+    }
+    bond.destroy({ctx, chain});
+}
+
 TEST_F(BondFeneExpand, LaunchTruncatesCoreAtMinimum)
 {
     const double cut = std::pow(2., 1. / 6);
@@ -119,6 +159,11 @@ TEST_F(BondFeneExpand, LaunchTruncatesCoreAtMinimum)
 
 TEST_F(BondFeneExpand, LaunchClampsStretchedSpring)
 {
+    f.span(kAtom_x)[1] = 1.5;
+    launch(0);
+    EXPECT_NEAR(f.meta.get(kEnergy), -33.75 * std::log(0.1), 1e-12);
+    EXPECT_NEAR(f.span(kAtom_fx)[0], 450, 1e-12);
+    f.span(kAtom_x)[1] = 1;
     launch(-0.5);
     EXPECT_NEAR(f.meta.get(kEnergy), -33.75 * std::log(0.1), 1e-12);
     EXPECT_NEAR(f.span(kAtom_fx)[0], 450, 1e-12);
@@ -130,9 +175,13 @@ TEST_F(BondFeneExpand, LaunchRejectsSingularOrOverstretchedGeometry)
     EXPECT_THROW(launch(-2), std::runtime_error);
     EXPECT_THROW(launch(-2.5, 1, 1.75), std::runtime_error);
     EXPECT_THROW(launch(4.5, 1, 1.75), std::runtime_error);
+    f.span(kAtom_x)[1] = 3;
+    EXPECT_THROW(launch(0), std::runtime_error);
     f.span(kAtom_x)[1] = 0;
+    EXPECT_THROW(launch(0), std::runtime_error);
     EXPECT_THROW(launch(0.5), std::runtime_error);
     f.span(kAtom_x)[1] = NAN;
+    EXPECT_THROW(launch(0), std::runtime_error);
     EXPECT_THROW(launch(0.5), std::runtime_error);
 }
 

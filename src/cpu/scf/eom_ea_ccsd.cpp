@@ -9,18 +9,10 @@ namespace ATV::cpu::scf::internal
 using linalg::internal::gemm;
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the tensor indices of the working equations
-EomEa::EomEa(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>& s, const xt::xtensor<double, 4>& doubles,
-             const xt::xtensor<double, 1>& eps)
-    : o(static_cast<int>(s.shape()[0])), v(static_cast<int>(s.shape()[1])), space(v, o, v), t(doubles),
-      diag(space.dimension()), direct({s.size(), s.size()}), exchange(direct.shape()), g(t.shape())
+void ChargedIntermediates::particles(const Tensor& e, const Matrix& s, const Tensor& t, Tensor& w, Tensor& up,
+                                     Tensor& down, Tensor& g) const
 {
-    ChargedIntermediates shared(e, s, t, eps);
     const int vv = v * v;
-    const size_t V = v;
-    const size_t O = o;
-    w.resize({V, V, V, V});
-    up.resize({O, V, V, V});
-    down.resize(up.shape());
     xt::xtensor<double, 4> integrals(t.shape());
     xt::xtensor<double, 4> tau(t.shape());
     for (int k = 0; k < o; ++k)
@@ -40,18 +32,21 @@ EomEa::EomEa(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>& s, c
     }
     // Wvvvv(ab,cd) = tau^T(ab,kl) G(kl,cd) plus the bare and T1 terms.
     gemm('N', 'T', vv, vv, o * o, 1, integrals.data(), vv, tau.data(), vv, 0, w.data(), vv);
-    for (int a = 0; a < v; ++a)
+    for (int virt = 0; virt < v; ++virt)
     {
-        for (int b = 0; b < v; ++b)
+        for (int particle = 0; particle < v; ++particle)
         {
             for (int c = 0; c < v; ++c)
             {
                 for (int d = 0; d < v; ++d)
                 {
-                    double z = e(o + a, o + c, o + b, o + d);
+                    double z = e(o + virt, o + c, o + particle, o + d);
                     for (int k = 0; k < o; ++k)
-                        z -= s(k, b) * e(k, o + d, o + a, o + c) + s(k, a) * e(k, o + c, o + b, o + d);
-                    w(a, b, c, d) += z;
+                    {
+                        z -= s(k, particle) * e(k, o + d, o + virt, o + c) +
+                             s(k, virt) * e(k, o + c, o + particle, o + d);
+                    }
+                    w(virt, particle, c, d) += z;
                 }
             }
         }
@@ -59,39 +54,55 @@ EomEa::EomEa(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>& s, c
     // Fuse Fov with the antisymmetrized Wvovv for the 2p1h -> 1p block.
     for (int j = 0; j < o; ++j)
     {
-        for (int a = 0; a < v; ++a)
+        for (int virt = 0; virt < v; ++virt)
         {
-            for (int b = 0; b < v; ++b)
+            for (int particle = 0; particle < v; ++particle)
             {
                 for (int c = 0; c < v; ++c)
                 {
-                    double y = 2 * e(j, o + b, o + c, o + a) - e(j, o + a, o + c, o + b);
-                    if (a == c)
-                        y += 2 * shared.f(j, b);
-                    if (b == c)
-                        y -= shared.f(j, a);
-                    double z = e(j, o + b, o + c, o + a);
+                    double y = 2 * e(j, o + particle, o + c, o + virt) - e(j, o + virt, o + c, o + particle);
+                    if (virt == c)
+                        y += 2 * f(j, particle);
+                    if (particle == c)
+                        y -= f(j, virt);
+                    double z = e(j, o + particle, o + c, o + virt);
                     for (int k = 0; k < o; ++k)
                     {
-                        y -= s(k, c) * g(k, j, a, b);
-                        z -= shared.b(k, j, a, c) * s(k, b) + shared.a(k, j, b, c) * s(k, a) +
-                             shared.f(k, c) * t(k, j, a, b);
+                        y -= s(k, c) * g(k, j, virt, particle);
+                        z -= b(k, j, virt, c) * s(k, particle) + a(k, j, particle, c) * s(k, virt) +
+                             f(k, c) * t(k, j, virt, particle);
                         for (int l = 0; l < o; ++l)
-                            z += e(k, o + c, l, j) * tau(k, l, a, b);
+                            z += e(k, o + c, l, j) * tau(k, l, virt, particle);
                         for (int d = 0; d < v; ++d)
                         {
-                            z += e(k, o + d, o + a, o + c) * (2 * t(k, j, d, b) - t(k, j, b, d)) -
-                                 e(k, o + c, o + a, o + d) * t(k, j, d, b) - e(k, o + c, o + b, o + d) * t(j, k, d, a);
+                            z += e(k, o + d, o + virt, o + c) * (2 * t(k, j, d, particle) - t(k, j, particle, d)) -
+                                 e(k, o + c, o + virt, o + d) * t(k, j, d, particle) -
+                                 e(k, o + c, o + particle, o + d) * t(j, k, d, virt);
                         }
                     }
                     for (int d = 0; d < v; ++d)
-                        z += w(a, b, c, d) * s(j, d);
-                    up(j, a, b, c) = y;
-                    down(j, a, b, c) = z;
+                        z += w(virt, particle, c, d) * s(j, d);
+                    up(j, virt, particle, c) = y;
+                    down(j, virt, particle, c) = z;
                 }
             }
         }
     }
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the tensor indices of the working equations
+EomEa::EomEa(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>& s, const xt::xtensor<double, 4>& doubles,
+             const xt::xtensor<double, 1>& eps)
+    : o(static_cast<int>(s.shape()[0])), v(static_cast<int>(s.shape()[1])), space(v, o, v), t(doubles),
+      diag(space.dimension()), direct({s.size(), s.size()}), exchange(direct.shape()), g(t.shape())
+{
+    ChargedIntermediates shared(e, s, t, eps);
+    const size_t V = v;
+    const size_t O = o;
+    w.resize({V, V, V, V});
+    up.resize({O, V, V, V});
+    down.resize(up.shape());
+    shared.particles(e, s, t, w, up, down, g);
     shared.complete(e, s);
     loo = std::move(shared.loo);
     lvv = std::move(shared.lvv);

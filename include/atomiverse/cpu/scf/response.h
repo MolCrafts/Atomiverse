@@ -25,16 +25,19 @@ class UHF;
 /// @brief Nuclear Hessian of a mean-field or correlated method.
 ///
 /// `run` drives a fresh SCF. RHF and UHF solve nuclear CPHF with Cartesian
-/// or real spherical all-electron AOs, without RI. RHF includes the first and second
-/// derivatives of the contracted spin-free X2C-1e core when selected. UHF requires
-/// a nonrelativistic core. The nuclear axes
-/// always follow atom-major Cartesian xyz order. RKS, UKS, and ROHF
-/// differentiate analytic `forces` with `central_difference_nuclear_hessian`;
-/// the closed form for Kohn–Sham is not this path. For `MP2<RHF>` and `MP2<UHF>`, central
-/// differences of all-electron Cartesian MP2 forces use a fresh vacuum
-/// reference at each displacement (±1e-4 Bohr). UHF reuses both central spin
-/// densities as guesses at fixed spin populations. Unlike the UMP2 energy,
-/// the Hessian requires a virtual orbital in each spin channel.
+/// or real spherical all-electron AOs, without RI. RHF includes the first
+/// and second derivatives of the contracted spin-free X2C-1e core when
+/// selected. UHF requires a nonrelativistic core. The nuclear axes
+/// always follow atom-major Cartesian xyz order. Stationary all-electron
+/// UKS with built-in LSDA, Cartesian functions, direct Coulomb and no
+/// additional interactions solves coupled spin response including moving-grid
+/// derivatives by default. Other supported UKS references, RKS and ROHF
+/// differentiate analytic forces by central differences. For `MP2<RHF>`
+/// and `MP2<UHF>`, central differences of all-electron Cartesian MP2 forces
+/// use a fresh vacuum reference at each displacement (±1e-4 Bohr). UHF reuses
+/// both central spin densities as guesses at fixed spin populations.
+/// Unlike the UMP2 energy, the Hessian requires a virtual orbital in each
+/// spin channel.
 /// Active continuum solvation is
 /// rejected before the reference SCF. The bound method retains the undisplaced
 /// solution and publishes its correlated energy in Frame units. No mass
@@ -46,17 +49,27 @@ class Hessian
   public:
     /// @brief Bind a method. The method must outlive `*this`.
     /// @param mf Method (not copied).
-    explicit Hessian(Method& mf);
+    /// @param grid_response For analytic UKS LSDA, include point and weight
+    ///        derivatives. Other methods require the default (true).
+    explicit Hessian(Method& mf, bool grid_response = true);
+
+    /// @brief Report the grid response requested at construction.
+    /// @return True by default, false for a fixed quadrature in analytic UKS LSDA.
+    [[nodiscard]] bool grid_response() const noexcept { return grid_response_; }
 
     /// @brief Nuclear Hessian [eV/Å²]. RHF also fills the atomic polar tensor.
     /// @param frame Geometry and output energy (`kEnergy`) in Frame units.
     /// @param guess Optional density guess for the reference SCF (UHF/UKS
     ///        multi-minima). Ignored by callers that pass nullptr.
+    /// @throws std::runtime_error for failed UHF convergence, a nonfinite
+    /// result, a coupled residual norm above 1e-12 * max(1, norm(rhs))
+    /// or asymmetry above 1e-6 Hartree/Bohr² before averaging.
     /// @return Symmetric `[3N, 3N]` Hessian. Frequency fields stay empty.
     vib::HessianResult run(Frame& frame, const SCFInitialGuess* guess = nullptr);
 
   private:
     Method* mf_ = nullptr;
+    bool grid_response_;
 };
 
 /// @brief Static dipole polarizability of a converged RHF or UHF reference.

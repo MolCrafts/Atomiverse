@@ -2,7 +2,9 @@
 /// @brief IPEA-xTB energy, analytic nuclear forces, FD Hessian, and ΔSCC VIP/VEA (organic H/C/N/O, CPU).
 #pragma once
 
+#include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "atomiverse/cpu/component/qm_evaluator.h"
@@ -27,10 +29,10 @@ namespace ATV::cpu::semiempirical
 /// Closed-form \(F=-\nabla E\) (Hellmann–Feynman + Pulay, CN/shell-poly
 /// chains, \(\partial\gamma/\partial R\), pair repulsion, D3). The nuclear
 /// Hessian is a 6N central FD of that analytic \(G\) via
-/// `cpu::vib::Hessian`. N-electron ground state is closed shell only.
-/// Vertical IP/EA (`set_compute_vip` / `set_compute_vea`) are ΔSCC energies at charge
-/// ±1 with degenerate-shell occupations (300 K Fermi occupation on a
-/// Td-degenerate t2) minus `kIpeaShiftEv`. Units on the public surface: energy
+/// `cpu::vib::Hessian`. Restricted open shells use a common spatial
+/// spectrum and separate spin fillings at 300 K. Energies include electronic
+/// entropy. Vertical IP/EA are fixed-geometry free energy differences
+/// minus the calibration shift. Units on the public surface: energy
 /// [eV], positions [Å], forces [eV/Å], Hessian [eV/Å²], IP/EA [eV].
 ///
 /// @code
@@ -42,8 +44,8 @@ class IPEA : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
   public:
     /// @brief IPEA-xTB.
     /// @param charge Net molecular charge [e].
-    /// @param multiplicity Spin multiplicity 2S+1. Only 1 (closed shell) is supported.
-    /// @throws std::invalid_argument for another multiplicity.
+    /// @param multiplicity Spin multiplicity 2S+1. Must match the valence count and orbital capacity.
+    /// @throws std::invalid_argument for a nonpositive multiplicity.
     explicit IPEA(int charge = 0, int multiplicity = 1);
     ~IPEA() override;
     /// @brief Copy the method with its retained workspace.
@@ -66,17 +68,27 @@ class IPEA : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     /// @brief Also solve the N−1 electron ion for the vertical ionization
     ///        potential, `E(N-1)-E(N)` minus `kIpeaShiftEv`.
     /// @param enabled Default off.
-    void set_compute_vip(bool enabled) { compute_vip_ = enabled; }
+    /// @param daughter_multiplicity Positive parent multiplicity ±1. Defaults to
+    ///        the lower allowed spin (doublet for a singlet). Omit when disabled.
+    void set_compute_vip(bool enabled, std::optional<int> daughter_multiplicity = std::nullopt);
+    /// @brief Resolved multiplicity for ionization.
+    /// @return Daughter 2S+1 or nullopt when disabled.
+    [[nodiscard]] std::optional<int> vip_multiplicity() const { return vip_multiplicity_; }
     /// @brief Whether launches compute the vertical ionization potential.
     /// @return True when enabled.
-    [[nodiscard]] bool compute_vip() const { return compute_vip_; }
+    [[nodiscard]] bool compute_vip() const { return vip_multiplicity_.has_value(); }
     /// @brief Also solve the N+1 electron ion for the vertical electron
     ///        affinity, `E(N)-E(N+1)` minus `kIpeaShiftEv`.
     /// @param enabled Default off.
-    void set_compute_vea(bool enabled) { compute_vea_ = enabled; }
+    /// @param daughter_multiplicity Positive parent multiplicity ±1. Defaults to
+    ///        the lower allowed spin (doublet for a singlet). Omit when disabled.
+    void set_compute_vea(bool enabled, std::optional<int> daughter_multiplicity = std::nullopt);
+    /// @brief Resolved multiplicity for attachment.
+    /// @return Daughter 2S+1 or nullopt when disabled.
+    [[nodiscard]] std::optional<int> vea_multiplicity() const { return vea_multiplicity_; }
     /// @brief Whether launches compute the vertical electron affinity.
     /// @return True when enabled.
-    [[nodiscard]] bool compute_vea() const { return compute_vea_; }
+    [[nodiscard]] bool compute_vea() const { return vea_multiplicity_.has_value(); }
 
     [[nodiscard]] std::string name() const override { return "ipea"; }
 
@@ -100,12 +112,12 @@ class IPEA : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     struct Workspace;
     std::unique_ptr<Workspace> workspace_;
     double scc_residual_ = 0;
-    double vip_ = 0;
-    double vea_ = 0;
+    double vip_ = std::numeric_limits<double>::quiet_NaN();
+    double vea_ = std::numeric_limits<double>::quiet_NaN();
     int charge_;
     int multiplicity_;
-    bool compute_vip_ = false;
-    bool compute_vea_ = false;
+    std::optional<int> vip_multiplicity_;
+    std::optional<int> vea_multiplicity_;
 };
 
 } // namespace ATV::cpu::semiempirical

@@ -470,10 +470,16 @@ void accumulate_quartets(xt::xtensor<double, 2>& hess, const internal::IntegralV
                 continue;
             weights.clear();
             for (int i = BA.ao_start; i < BA.ao_start + BA.n_cart; ++i)
+            {
                 for (int j = BB.ao_start; j < BB.ao_start + BB.n_cart; ++j)
+                {
                     for (int k = BC.ao_start; k < BC.ao_start + BC.n_cart; ++k)
+                    {
                         for (int l = BD.ao_start; l < BD.ao_start + BD.n_cart; ++l)
                             weights.push_back(pair_factor(mult, i, j, k, l));
+                    }
+                }
+            }
             if (std::ranges::all_of(weights, [](double w) { return w == 0.; }))
                 continue;
             double block[kSuper * kSuper] = {};
