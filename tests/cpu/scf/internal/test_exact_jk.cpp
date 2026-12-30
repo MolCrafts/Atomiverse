@@ -275,6 +275,43 @@ TEST(ExactJK, CoulombCacheFrobeniusBoundCountsScreenedPairs)
     EXPECT_LT(*bound, ints.n_basis * ints.n_basis * *screening);
 }
 
+TEST(ExactJK, PreparePreservesEvenAndOddInversionPartners)
+{
+    // Inversion of all coordinates multiplies an AO quartet by (-1)^sum(l).
+    // Include a fixed oxygen center and two exchanged carbon centers, then
+    // break inversion with a displacement smaller than a geometry tolerance.
+    auto frame = water();
+    frame.span(kAtom_atomic_number)[1] = 6;
+    frame.span(kAtom_atomic_number)[2] = 6;
+    frame.span(kAtom_z)[1] = 0.5;
+    frame.span(kAtom_z)[2] = -0.5;
+    for (auto basis : {BasisSet::STO3G, BasisSet::Def2SVP})
+    {
+        for (double shift : {0., 1e-9})
+        {
+            frame.span(kAtom_z)[0] = shift;
+            internal::IntegralWorkspace ints(frame, basis);
+            const auto dense = ints.view().eri_working();
+            internal::ExactJK engine;
+            engine.prepare(ints.view(), 4000, false, 0., 0.);
+            const int n = ints.n_basis;
+            std::vector<double> row(static_cast<std::size_t>(n) * n);
+            for (int a = 0; a < n; ++a)
+            {
+                for (int b = 0; b <= a; ++b)
+                {
+                    engine.unpack_coulomb_cache_row(a * (a + 1) / 2 + b, row.data());
+                    for (int c = 0; c < n; ++c)
+                    {
+                        for (int d = 0; d <= c; ++d)
+                            ASSERT_NEAR(row[c * n + d], dense(a, b, c, d), 1e-12);
+                    }
+                }
+            }
+        }
+    }
+}
+
 TEST(ExactJK, PrepareReusesOnlyStationaryQuartets)
 {
     for (auto basis : {BasisSet::STO3G, BasisSet::Def2SVP})
