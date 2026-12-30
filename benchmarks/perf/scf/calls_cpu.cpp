@@ -819,8 +819,9 @@ ATV_CALL("eom-ip-ea-ccsd", waters, 2, {
 // PySCF 2.15.1 UHF, UCCSD and EOMIP with the same MO integrals reused.
 // Rescale the DIIS vectors by 1e5 before extrapolation and undo it afterward
 // to keep the absolute dependence cutoff below the 1e-10 increment threshold.
+// Davidson residual 1e-9 Ha, dependence cutoff 1e-24, subspace 40 in PySCF.
 // Best of five alternating samples after one warm-up, AMD EPYC 9655, 15 atoms, one thread.
-// Native 25.9641 s, public Python 25.9849 s, PySCF 4.08704 s.
+// Native 19.6760 s, public Python 17.0729 s, PySCF 4.85600 s.
 ATV_PERF_CASE(s, {"scf.ueom-ip-ccsd-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
