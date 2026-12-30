@@ -52,7 +52,7 @@ class UHF;
 /// `set_frozen` and `set_spin_scaling` choose what the correlation sum counts.
 /// Closed-shell `RHF`/`RKS` → RMP2 or RI-MP2; `UHF` → UMP2 or RI-UMP2; `ROHF` → ROMP2.
 /// Fitted UHF uses all electrons and reuses the J or JK fit for the energy [Hartree].
-/// `calc_forces` requires unfitted, unscaled, all-electron RHF or UHF.
+/// `calc_forces` requires unfitted, unscaled, all-electron RHF, UHF or diagonal ROHF.
 /// @tparam Method Concrete mean-field type (`RHF`, `UHF`, `ROHF`, `RKS`, …).
 template <typename Method>
 class MP2
@@ -120,8 +120,9 @@ class MP2
     MP2DensityResult calc_density(Frame& frame, int order = 1, const SCFInitialGuess* guess = nullptr)
         requires(std::is_same_v<Method, RHF> || std::is_same_v<Method, UHF>);
 
-    /// @brief Analytic nuclear forces on E_HF + E_corr [eV/Å].
-    /// @param frame Geometry; forces written to fx/fy/fz, energy to meta.
+    /// @brief Nuclear forces on E_HF + E_corr. RHF and UHF use analytic gradients.
+    ///        Diagonal ROMP2 reconverges the shared orbitals at ±1e-4 Bohr per coordinate.
+    /// @param frame Geometry in run units. Receives forces and correlated energy in run units.
     /// @param guess Optional density guess for the reference SCF.
     /// @return Forces [eV/Å] and total MP2 energy [eV].
     GradientResult calc_forces(Frame& frame, const SCFInitialGuess* guess = nullptr);

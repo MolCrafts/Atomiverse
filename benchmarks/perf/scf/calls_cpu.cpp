@@ -662,6 +662,16 @@ ATV_CALL("romp2", hydroxyl_chain, 8, {
         throw std::runtime_error("inconsistent semicanonical ROMP2 energy");
     return result.e_tot;
 });
+ATV_CALL("romp2-gradient", hydroxyl_chain, 5, {
+    const int alpha = 5 * ((frame.nlocal() + 1) / 3);
+    ROHF hf{BasisSet::STO3G, alpha, alpha - 1};
+    hf.set_init_guess(InitGuess::MINAO);
+    hf.set_damping(0);
+    hf.set_diis(12, 1);
+    hf.set_convergence(1e-12, 1e-10);
+    hf.set_max_iter(water_chain::kMaxIterations);
+    return magnitude(MP2{hf}.calc_forces(frame).forces);
+});
 ATV_CALL("scs-mp2", waters, 16, {
     auto hf = rhf();
     MP2 mp2{hf};
