@@ -15,13 +15,14 @@
 #include "atomiverse/cpu/planewave/internal/ground_state.h"
 #include "atomiverse/cpu/planewave/internal/occupied_overlap.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
+#include "atomiverse/cpu/planewave/internal/veff_builder.h"
 
 #include <algorithm>
 #include <cmath>
 #include <complex>
 #include <limits>
+#include <span>
 #include <stdexcept>
-#include <utility>
 #include <vector>
 
 namespace ATV::cpu::pw
@@ -42,57 +43,76 @@ struct BandEdges
 double string_phase_for_channel(const internal::PWKMesh& mesh, internal::PWWorkspace& ws, int dir, int k_string,
                                 int n_occ, AccReal residual, BandEdges& edges)
 {
-    std::vector<std::vector<std::complex<AccReal>>> coef(mesh.gv_k.size());
+    using Coefficient = std::complex<AccReal>;
+    const auto& spheres = mesh.gv_k;
+    const auto largest = std::ranges::max_element(spheres, {}, &internal::GVectorList::count);
+    const auto capacity = static_cast<std::size_t>(n_occ) * largest->count();
+    std::vector<Coefficient> first, previous;
+    first.reserve(capacity);
+    if (k_string > 2)
+        previous.reserve(capacity);
+
+    // Keep just one determinant per link until the gap has been checked
+    // throughout the channel. A later gap failure takes precedence over a
+    // vanishing overlap, even on a different string.
+    std::vector<std::complex<double>> dets(spheres.size());
     internal::DavidsonSolver davidson(n_occ + 1, residual, 50);
-    davidson.prepare(ws);
+    davidson.prepare(ws, &mesh);
     const auto saved_point = ws.point();
-    for (std::size_t ik = 0; ik < coef.size(); ++ik)
+    std::array<int, 3> closure{};
+    closure[dir] = 1;
+    for (std::size_t start = 0; start < spheres.size(); start += k_string)
     {
-        ws.bind(mesh.point(ik));
+        for (int j = 0; j < k_string; ++j)
+        {
+            const auto ik = start + j;
+            ws.bind(mesh.point(ik));
+            if (ws.n_g <= n_occ)
+            {
+                throw std::invalid_argument("BerryPolarization::compute: increase "
+                                            "ecut_ry to resolve an empty band");
+            }
+            davidson.step(ws);
+            if (n_occ > 0)
+                edges.valence = std::max(edges.valence, ws.eigenvalues[n_occ - 1]);
+            edges.conduction = std::min(edges.conduction, ws.eigenvalues[n_occ]);
+            if (edges.conduction - edges.valence <= 2 * residual)
+            {
+                throw std::invalid_argument("BerryPolarization::compute: an insulator requires a positive "
+                                            "band gap resolved on the sampled strings");
+            }
+            if (n_occ == 0)
+                continue;
 
-        if (ws.n_g <= n_occ)
-        {
-            throw std::invalid_argument("BerryPolarization::compute: increase "
-                                        "ecut_ry to resolve an empty band");
-        }
-        davidson.step(ws);
-        if (n_occ > 0)
-            edges.valence = std::max(edges.valence, ws.eigenvalues[n_occ - 1]);
-        edges.conduction = std::min(edges.conduction, ws.eigenvalues[n_occ]);
-        if (edges.conduction - edges.valence <= 2 * residual)
-        {
-            throw std::invalid_argument("BerryPolarization::compute: an insulator requires a positive "
-                                        "band gap resolved on the sampled strings");
-        }
-
-        auto& c = coef[ik];
-        c.resize(static_cast<std::size_t>(n_occ) * ws.n_g);
-        for (int b = 0; b < n_occ; ++b)
-        {
-            for (int ig = 0; ig < ws.n_g; ++ig)
-                c[static_cast<std::size_t>(b) * ws.n_g + ig] = ws.wfc(b, ig);
+            // Davidson overwrites the band-major block at its next step.
+            // Borrow only occupied rows and retire each bra after its link.
+            const std::span<const Coefficient> current(ws.wfc.data(), static_cast<std::size_t>(n_occ) * ws.n_g);
+            if (j == 0)
+            {
+                first.assign(current.begin(), current.end());
+                continue;
+            }
+            const auto& bra = j == 1 ? first : previous;
+            dets[ik - 1] = cpu::electronic::determinant(
+                internal::occupied_overlap(spheres[ik - 1], bra, spheres[ik], current, n_occ, {}));
+            if (j + 1 < k_string)
+                previous.assign(current.begin(), current.end());
+            else
+                // u(k0 + b_dir) uses the first block at G + b_dir.
+                dets[ik] = cpu::electronic::determinant(
+                    internal::occupied_overlap(spheres[ik], current, spheres[start], first, n_occ, closure));
         }
     }
     ws.bind(saved_point);
 
     if (n_occ == 0)
         return 0.0;
-
     std::vector<double> phases;
-    for (std::size_t first = 0; first < coef.size(); first += k_string)
+    phases.reserve(spheres.size() / k_string);
+    for (std::size_t start = 0; start < spheres.size(); start += k_string)
     {
-        std::vector<std::complex<double>> dets;
-        for (int j = 0; j < k_string; ++j)
-        {
-            const auto bra = first + j;
-            const auto ket = first + (j + 1) % k_string;
-            std::array<int, 3> shift{};
-            shift[dir] = static_cast<int>(j == k_string - 1);
-            dets.push_back(cpu::electronic::determinant(
-                internal::occupied_overlap(mesh.gv_k[bra], coef[bra], mesh.gv_k[ket], coef[ket], n_occ, shift)));
-        }
-        phases.push_back(cpu::electronic::phase_from_link_dets(dets));
-        ATV_DEBUG_CAT("pw", "berry dir={} n_occ={} string={} phi={:+.6f}", dir, n_occ, first / k_string, phases.back());
+        phases.push_back(cpu::electronic::phase_from_link_dets(std::span(dets).subspan(start, k_string)));
+        ATV_DEBUG_CAT("pw", "berry dir={} n_occ={} string={} phi={:+.6f}", dir, n_occ, start / k_string, phases.back());
     }
     return cpu::electronic::average_string_phase(phases);
 }
@@ -192,11 +212,25 @@ BerryPolarizationResult BerryPolarization::compute(const PW& method, const cpu::
             kvec.emplace_back(static_cast<AccReal>(f[0]), static_cast<AccReal>(f[1]), static_cast<AccReal>(f[2]));
         const auto mesh = internal::make_pw_k_mesh(ions, frame.box, method.ecut_ry(), kvec);
 
+        // Transform the frozen potential on the smallest supported grid
+        // resolving the density modes and every intra-sphere G - G'.
+        internal::PWWorkspace compact;
+        auto& bands = internal::prepare_band_workspace(ws, compact, mesh.gv_k);
+        internal::VeffBuilder veff;
+        if (compact.fft)
+            veff.prepare(bands);
         double phase_sum = 0.0;
         for (std::size_t s = 0; s < ground.v_eff_r.size(); ++s)
         {
-            ws.V_eff_r = ground.v_eff_r[s];
-            phase_sum += string_phase_for_channel(mesh, ws, dir, k_string_, n_occ[s], residual, edges);
+            if (compact.fft)
+            {
+                if (!closed_shell)
+                    ws.V_xc_G = ws.V_xc_spin_G[s];
+                veff.step(ws, &bands);
+            }
+            else
+                bands.V_eff_r = ground.v_eff_r[s];
+            phase_sum += string_phase_for_channel(mesh, bands, dir, k_string_, n_occ[s], residual, edges);
         }
         if (closed_shell)
             phase_sum *= 2;
