@@ -285,8 +285,8 @@ using namespace atv_perf::component;
 // Compare one real-unit Evaluate pass with run 0 pre yes post no, pair_style amoeba include hal,
 // zero bonded energies, pair pressure, identical 3.104 A water lattice and 2 A skin.
 // AMD EPYC 9655, 52,728 atoms, one busy thread each, best of five alternating calls against
-// LAMMPS 22 Jul 2025 update 4. Native 0.304780 s vs 0.416283 s (1.37x faster than LAMMPS).
-// Python Evaluate.run(frame) 0.280565 s vs 0.525553 s (1.87x faster than LAMMPS).
+// LAMMPS 22 Jul 2025 update 4. Native 0.214339 s vs 0.351406 s (1.64x faster than LAMMPS).
+// Python Evaluate.run(frame) 0.185758 s vs 0.365074 s (1.97x faster than LAMMPS).
 ATV_PERF_CASE(s, {"component.pair.buffered-147-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
