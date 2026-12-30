@@ -670,9 +670,12 @@ ATV_CALL("gks", hydrogen_triangle, 8, {
     set_triangle_density(method, frame, 0.);
     return method.calc_energy(frame).energy_ha;
 });
-// H3 with the same solvating waters and an azimuth offset of 0.23 rad.
-// One fixed-density energy and both potentials on the Fine grid.
-ATV_CALL("gks-multicollinear-pbe", hydrogen_triangle, 40, {
+// atv_perf run --case scf.gks-multicollinear-pbe-cpu --size 26 --threads 8 --warmup 1 --repeats 5
+// H3 (azimuth offset 0.23 rad) + 26 waters, 81 atoms, 185 STO-3G AOs. Fixed-density PBE,
+// Fine/level 3, 770 spin directions, no density pruning. AMD EPYC 9655, eight busy threads each.
+// Best of five alternating calc_fixed_energy and PySCF 2.15.1 get_veff + energy_tot calls
+// (mcfun 0.3.0, LibXC 7.2.2) with potential reads, 5.86021 s and 89.9971 s. Native case 9.84035 s.
+ATV_CALL("gks-multicollinear-pbe", hydrogen_triangle, 26, {
     GKS method(BasisSet::STO3G, 0, 1e-11, 200, XCType::PBE, 770);
     set_triangle_density(method, frame, 0.23);
     return method.calc_fixed_energy(frame);

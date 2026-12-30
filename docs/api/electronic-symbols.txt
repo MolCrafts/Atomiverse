@@ -128,6 +128,8 @@
 ::: ATV::cpu::scf::GHF
 ::: ATV::cpu::scf::GHF::coulomb_matrix
 ::: ATV::cpu::scf::GKS
+::: ATV::cpu::scf::GKS::spin_samples
+::: ATV::cpu::scf::GKS::xc
 ::: ATV::cpu::scf::GradientResult
 ::: ATV::cpu::scf::HF3c
 ::: ATV::cpu::scf::HF3cResult
