@@ -1417,8 +1417,10 @@ void GFN2::Evaluation::add_band_gradient()
                                 for (int k = 0; k < 3; ++k)
                                     std::copy_n(raw.begin() + Block::derivative_offset(Block::kDipole + k), 3, dDip[k]);
                                 for (int k = 0; k < 6; ++k)
+                                {
                                     std::copy_n(raw.begin() + Block::derivative_offset(Block::kQuadrupole + k), 3,
                                                 dQint[k]);
+                                }
                             }
                             else
                             {
