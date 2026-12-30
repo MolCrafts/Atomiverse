@@ -321,3 +321,7 @@ potentials.lj-sf-dipole-sf,force-fields/force-shifted-point-dipoles-with-lennard
 potentials.bond-table-spline,force-fields/tabulated-bond
 minimizer.constrained-angle,optimization/constrained-opt
 path.coordination-cv,sampling/umbrella-smooth-coordination-number
+potentials.lj-mixing-geometric,force-fields/geometric-and-sixth-power-mixing-for-cutoff-lj
+potentials.lj-mixing-long-geometric,force-fields/geometric-and-sixth-power-mixing-for-cutoff-lj
+potentials.lj-mixing-long-sixthpower,force-fields/geometric-and-sixth-power-mixing-for-cutoff-lj
+potentials.lj-mixing-sixthpower,force-fields/geometric-and-sixth-power-mixing-for-cutoff-lj

@@ -326,3 +326,7 @@ component.pair.lj-dipole-cut,cpu,"46,656 dipolar sites, 10 NVE steps",1,AMD EPYC
 component.pair.lj-sf-dipole-sf,cpu,"46,656 dipolar sites, 10 NVE steps",1,AMD EPYC 9655 96-Core Processor,0.284415,LAMMPS 22 Jul 2025 Update 4,1.2832,4.51,ac7e18fdd,2026-12-30
 md.bond-table-spline,cpu,"20 evaluations of 50653 beads in 1369 LJ chains at density 0.8, 49284 bonds, spline 1024",1,AMD EPYC 9655 96-Core Processor,0.211546,LAMMPS 22 Jul 2025 Update 4,1.59296,7.53,c4c5fdfd9,2026-12-30
 sampling.coordination-cv,cpu,"50653 sites, 512 centers, rho*=0.8, 100 evaluations",1,AMD EPYC 9655 96-Core Processor,1.78978,OpenMM 8.6.1.dev-b399af4,21.2185,11.86,1de431d65,2026-12-30
+md.lj-mixing,cpu,"46,656 atoms, sixthpower, 100 NVE steps",1,AMD EPYC 9655 96-Core Processor,1.1198,LAMMPS 22 Jul 2025 Update 4,2.49422,2.23,1a5e96972,2026-12-29
+md.lj-mixing-evaluate,cpu,"238,328 atoms, sixthpower, one force evaluation",1,AMD EPYC 9655 96-Core Processor,0.153392,LAMMPS 22 Jul 2025 Update 4,0.216793,1.41,95d636ceb,2026-12-30
+md.lj-mixing-long,cpu,"46,656 atoms, sixthpower, PPPM 64³, 100 NVE steps",1,AMD EPYC 9655 96-Core Processor,3.49002,LAMMPS 22 Jul 2025 Update 4,8.81894,2.53,1a5e96972,2026-12-29
+md.lj-mixing-long-evaluate,cpu,"85,184 atoms, sixthpower, PPPM 64³, one force evaluation",1,AMD EPYC 9655 96-Core Processor,0.123363,LAMMPS 22 Jul 2025 Update 4,0.1986,1.61,95d636ceb,2026-12-30

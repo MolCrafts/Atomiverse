@@ -1,3 +1,7 @@
+::: ATV::LJCutMix
+::: ATV::LJTypeCoeff
+::: ATV::LJTypeTable
+::: ATV::LJTypeTable::build
 ::: ATV::cpu::ADP
 ::: ATV::cpu::AGNI
 ::: ATV::cpu::AngleCharmm
@@ -157,6 +161,9 @@
 ::: ATV::cpu::PairLJCubic::sigma
 ::: ATV::cpu::PairLJCubic::special
 ::: ATV::cpu::PairLJCut
+::: ATV::cpu::PairLJCut::mix
+::: ATV::cpu::PairLJCutCoulLong
+::: ATV::cpu::PairLJCutCoulLong::mix
 ::: ATV::cpu::PairLJCutSoft
 ::: ATV::cpu::PairLJCutTip4pCut
 ::: ATV::cpu::PairLJCutTip4pLong

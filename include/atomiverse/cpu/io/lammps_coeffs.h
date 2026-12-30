@@ -85,7 +85,7 @@ struct LammpsCoeffs
 /// `dihedral_coeff`, `improper_style cvff` + `improper_coeff`,
 /// `special_bonds` (amber, or `lj a b c coul d e f`),
 /// `kspace_style` (pppm/ewald accuracy), `pair_modify` (`tail`, `shift`,
-/// `mix arithmetic` — the only rule the pair styles implement).
+/// `mix arithmetic` — the only rule accepted by this file reader).
 /// Unrecognised commands are collected into `skipped`, never silently
 /// dropped mid-coefficient: malformed rows of a recognised command throw.
 ///
