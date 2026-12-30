@@ -58,11 +58,14 @@ Add one row, and its name to `suite.csv`; write no new file and no new check.
   Keep each system factory deterministic. Force, symmetry, size and Hessian tests
   share the read-only starting result for each method's default system in one pytest
   session. Each displaced, rotated, permuted or doubled system gets a fresh calculation.
-- **Dynamics, samplers, energy ladders, Hessians:** a row in the list `ROWS` of the file.
+- **Samplers:** add a `Sampler` to `ROWS` in the matching module under `ensemble/`.
+  For a new family, include its rows in `ensemble/rows.py` in collection order.
+  The shared moment checks stay in `test_ensemble.py`.
+- **Dynamics, energy ladders, Hessians:** a row in the list `ROWS` of the file.
   Conservation has one row for each *kind* of dynamics, not one for each method:
   `test_force.py` already shows that the forces of a method fit its energy.
 
-A new file needs a principle that is not in the table.
+A new test file needs a principle that is not in the table.
 
 ## Results
 
