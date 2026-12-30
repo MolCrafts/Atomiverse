@@ -422,11 +422,27 @@ count and adds the antisymmetric CM5 bond correction. The extended basis
 projects diffuse s and p shells off matching valence functions on the same
 atom. Raising virtual energies by 3.1 eV gives the gaps used below.
 
+The pairwise damping and selection below depend on the choice of orbitals
+within a degenerate space. For a fixed atom order, the first displacement
+from atom one defines the molecular $z$ axis and the first nonparallel
+displacement defines the $xz$ plane. Linear molecules use a common pair of
+transverse p axes. Within each tied group (spread at most $10^{-12}$ Ha),
+successive orthogonal rotations align an orbital with the largest remaining
+atomic basis row projection. This keeps the same orbital convention when
+the molecule rotates.
+
 For an energy cutoff $E$, keep occupied orbitals above
 $\epsilon_{\rm LUMO}-2.8E$ and virtuals below $\epsilon_{\rm HOMO}+2.8E$
 up to 3 Ha. Apply this window to the eigenvalues before transforming the
 orbital coefficients back to the atomic basis. This avoids forming diffuse
-high-energy virtuals that cannot enter the response. The Löwdin coefficients $L=S^{1/2}C$ give
+high-energy virtuals that cannot enter the response. If the diffuse spectrum
+causes an orbital residual above $10^{-11}$ Ha, the solver repeats the
+diagonalization with $S u=\lambda(H-\sigma S)u$ and $\sigma$ one hartree
+below the lowest orbital energy. This maps high energies close to zero.
+It recovers $\epsilon=\sigma+1/\lambda$ and $C=u/\sqrt{\lambda}$,
+then checks the same residual in the original basis.
+
+The Löwdin coefficients $L=S^{1/2}C$ give
 $q_{A,pq}=\sum_{\mu\in A}L_{\mu p}L_{\mu q}$. With the mean $\bar\eta$
 of the two doubled [Ghosh–Islam hardnesses](https://doi.org/10.1002/qua.22202),
 use $K=(R^2+\bar\eta^{-2})^{-1/2}$ and

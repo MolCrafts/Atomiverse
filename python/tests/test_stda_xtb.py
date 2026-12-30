@@ -71,6 +71,21 @@ def test_solve_projected_singlets(atoms, cut):
         method.solve(len(roots) + 1)
 
 
+@pytest.mark.parametrize("atoms,axis", [("HCCH", [-1.66, -0.60, 0.60, 1.66]), ("OCO", [-1.16, 0, 1.16])])
+def test_solve_rotated_pi_orbitals(atoms, axis):
+    # A rigid rotation preserves eigenvalues and squared transition dipole norms.
+    # The third root probes pairs between two independently degenerate pi spaces.
+    def sticks(direction):
+        xyz = np.outer(axis, direction) / np.linalg.norm(direction)
+        frame = _frame(atoms, bohr=xyz * 1.8897261245650618)
+        return atv.semiempirical.StdaXtb(frame, 12.0).solve(3)
+
+    axial = sticks([0, 0, 1])
+    tilted = sticks([1, 2, 2])
+    np.testing.assert_allclose(tilted.energy_ev, axial.energy_ev, atol=1e-6, rtol=0)
+    np.testing.assert_allclose(tilted.oscillator_strength, axial.oscillator_strength, atol=1e-6, rtol=0)
+
+
 def test_solve_skips_negative_modes():
     # Same PySCF 2.15.1 setup as above, SciPy 1.18.1 eigh(evx), 12 eV.
     # Stretched formaldehyde has a -3.82210045 eV mode before its first positive root.

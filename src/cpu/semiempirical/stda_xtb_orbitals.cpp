@@ -1,6 +1,7 @@
 #include "stda_xtb_internal.h"
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
@@ -160,6 +161,54 @@ void shell_block(const Shell& left, const Shell& right, const std::vector<Point>
     }
 }
 
+// Pair damping and selection depend on individual transition charges. Fix
+// the freedom to mix tied orbitals by projecting molecular-frame AO rows
+// into the remaining subspace. Givens rotations align the first substantial
+// projection with column k. Only orbital signs remain arbitrary.
+void orient_orbitals(Orbitals& ref)
+{
+    auto& c = ref.coefficients;
+    const int m = ref.offset.back();
+    for (int first = 0; first < ref.virtual_end;)
+    {
+        int end = first + 1;
+        while (end < ref.virtual_end && ref.eps(end) - ref.eps(first) <= 1e-12)
+            ++end;
+        for (int k = first; k + 1 < end; ++k)
+        {
+            int pivot = 0;
+            double largest = 0;
+            for (int i = 0; i < m; ++i)
+            {
+                double norm2 = 0;
+                for (int j = k; j < end; ++j)
+                    norm2 += c(i, j) * c(i, j);
+                if (norm2 > largest * (1 + 1e-10))
+                {
+                    largest = norm2;
+                    pivot = i;
+                }
+            }
+            for (int j = k + 1; j < end; ++j)
+            {
+                const double length = std::hypot(c(pivot, k), c(pivot, j));
+                if (length == 0)
+                    continue;
+                const double cosine = c(pivot, k) / length;
+                const double sine = c(pivot, j) / length;
+                for (int i = 0; i < m; ++i)
+                {
+                    const double a = c(i, k);
+                    const double b = c(i, j);
+                    c(i, k) = cosine * a + sine * b;
+                    c(i, j) = cosine * b - sine * a;
+                }
+            }
+        }
+        first = end;
+    }
+}
+
 void solve_basis(Orbitals& ref, const NearestPairs& pairs, const std::vector<Point>& xyz, const std::vector<int>& index,
                  const std::vector<double>& cn, const RealMatrix& g, const std::vector<double>& baseline,
                  std::vector<double>& charge, std::optional<double> window_ha)
@@ -243,7 +292,8 @@ void solve_basis(Orbitals& ref, const NearestPairs& pairs, const std::vector<Poi
         coefficients = h;
         solver.diagonalize(coefficients, eps, select);
         solver.backtransform(coefficients, ref.virtual_end);
-        auto accurate = [&] {
+        auto orient_and_check = [&] {
+            orient_orbitals(ref);
             const int columns = ref.virtual_end;
             sc.resize({size, static_cast<std::size_t>(columns)});
             hc.resize(sc.shape());
@@ -262,7 +312,7 @@ void solve_basis(Orbitals& ref, const NearestPairs& pairs, const std::vector<Poi
             }
             return true;
         };
-        if (!accurate())
+        if (!orient_and_check())
         {
             // Diffuse functions can put the largest eigenvalue many orders of
             // magnitude above the occupied band. Compress the spectrum with
@@ -272,6 +322,8 @@ void solve_basis(Orbitals& ref, const NearestPairs& pairs, const std::vector<Poi
             linalg::GeneralizedEigenSolver reciprocal(m);
             reciprocal.solve(overlap, h - shift * overlap);
             const auto& lambda = reciprocal.eigenvalues();
+            if (!(lambda(0) > 0))
+                throw std::runtime_error("StdaXtb: nonpositive reciprocal eigenvalue");
             for (int j = 0; j < m; ++j)
                 eps(j) = shift + 1 / lambda(m - 1 - j);
             select(eps);
@@ -282,7 +334,7 @@ void solve_basis(Orbitals& ref, const NearestPairs& pairs, const std::vector<Poi
                 for (int i = 0; i < m; ++i)
                     coefficients(i, j) = scale * reciprocal.eigenvectors()(i, k);
             }
-            if (!accurate())
+            if (!orient_and_check())
                 throw std::runtime_error("StdaXtb: orbital residual exceeds 1e-11 Ha");
         }
         if (!extended)
@@ -384,6 +436,30 @@ Orbitals::Orbitals(const Frame& frame, double window_ha)
         });
     }
 
+    // Use the same p axes for every shell and dipole component. The first
+    // displacement sets z and the first independent one sets the xz plane.
+    // A linear molecule has no transverse displacement to resolve.
+    if (n > 1)
+    {
+        const Vec3 z = Vec3(xyz[1][0], xyz[1][1], xyz[1][2]).normalized();
+        Vec3 y = Vec3::zeros();
+        for (int a = 2; a < n; ++a)
+        {
+            const Vec3 r(xyz[a][0], xyz[a][1], xyz[a][2]);
+            const Vec3 normal = z.cross(r);
+            if (normal.norm() > 1e-12 * r.norm())
+            {
+                y = normal.normalized();
+                break;
+            }
+        }
+        const Vec3 x = y.cross(z);
+        for (auto& point : xyz)
+        {
+            const Vec3 r(point[0], point[1], point[2]);
+            point = {x.dot(r), y.dot(r), z.dot(r)};
+        }
+    }
     offset.resize(n + 1);
 
     solve_basis(*this, pairs, xyz, index, cn, g, baseline, charge, std::nullopt);
