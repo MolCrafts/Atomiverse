@@ -1484,7 +1484,10 @@ void bind_bonds_and_torsions(nb::module_& m)
                                                     "(energy/length²), R0 (length), epsilon (energy), sigma and delta "
                                                     "(length). Exclude bonded LJ pairs. Clamps q below 0.1 and rejects "
                                                     "q <= -3, r = 0 or r = delta. Local Evaluate and MD only. Device "
-                                                    "clamp warnings are reported at retrieval.")
+                                                    "clamp warnings are reported at retrieval. "
+                                                    "Omit delta for zero offset.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, std::vector<double>>(),
+             nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"))
         .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, std::vector<double>,
                       std::vector<double>>(),
              nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("delta"));
@@ -1637,25 +1640,23 @@ void bind_bonds_and_torsions(nb::module_& m)
         "a physical unit scale. The force is zero at overlap.")
         .def(nb::init<const std::vector<cpu::BondNanotubeStretch::Row>&>(), nb::arg("rows"));
 
-    nb::class_<cpu::task::BondFeneParams>(m, "BondFene",
-                                          "Kremer-Grest FENE bond U = -K R0^2 ln(1 - (r/R0)^2) / 2.\n\n"
-                                          "FENE is Finitely Extensible Nonlinear Elastic: the energy diverges "
-                                          "as the bond length approaches the maximum extension R0, so unlike a "
-                                          "harmonic spring the bond cannot be stretched arbitrarily far. And it "
-                                          "says so — a bond at or beyond R0 raises RuntimeError from run() "
-                                          "rather than reporting an infinite energy.\n\n"
-                                          "The standard coarse-grained polymer bond, and the reason it is "
-                                          "standard: paired with a repulsive WCA pair style, the hard ceiling "
-                                          "on bond length plus the hard floor on non-bonded approach makes it "
-                                          "geometrically impossible for two chains to pass through each other.")
+    // Keep the pure spring on its two-vector task wire. The bonded core
+    // uses the local expanded component at zero offset, including its stretch limits.
+    nb::class_<cpu::task::BondFeneParams>(
+        m, "BondFene",
+        "Fene(K, R0) is a pure spring with energy -K R0^2 ln(1 - (r/R0)^2) / 2. "
+        "It raises RuntimeError at r >= R0. Supply K [energy/length^2] and R0 [length] per bond type.\n\n"
+        "Fene(K, R0, epsilon, sigma) constructs FeneExpand at zero offset for local Evaluate and MD. "
+        "The bonded WCA core uses epsilon [energy] and sigma [length] per type. Exclude bonded LJ pairs. "
+        "This form clamps 1 - (r/R0)^2 below 0.1 and rejects r = 0 or r >= 2 R0.")
+        .def(nb::new_([](std::vector<double> K, std::vector<double> R0) {
+                 return cpu::task::BondFeneParams{std::move(K), std::move(R0)};
+             }),
+             nb::arg("K"), nb::arg("R0"))
         .def(
-            "__init__",
-            [](cpu::task::BondFeneParams* p, std::vector<double> K, std::vector<double> R0) {
-                new (p) cpu::task::BondFeneParams{std::move(K), std::move(R0)};
-            },
-            nb::arg("K"), nb::arg("R0"),
-            "Construct with spring constants K [energy/length^2] and maximum "
-            "extensions R0 [length] per bond type.");
+            nb::new_([](const std::vector<double>& K, const std::vector<double>& R0, const std::vector<double>& epsilon,
+                        const std::vector<double>& sigma) { return cpu::BondFeneExpand{K, R0, epsilon, sigma}; }),
+            nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"));
 
     nb::class_<TorsionTerm>(m, "TorsionTerm", "One K [energy], n (0..6), delta [rad] Fourier term.")
         .def(nb::init<double, int, double>(), nb::arg("K"), nb::arg("n"), nb::arg("delta"))

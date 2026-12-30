@@ -52,7 +52,26 @@ cpu::DihedralTable tabulated_dihedral()
 }
 
 ATV_COMPONENT("bond.morse", kLattice, backend::BondMorse{{10.}, {2.}, {1.}});
-ATV_COMPONENT("bond.fene-expand", kLattice, backend::BondFeneExpand{{30.}, {1.5}, {1.}, {1.}, {0.1}});
+
+// atv_perf run --case component.bond.fene-expand-cpu --variant zero-offset --size 36 --steps 1200 --threads 1 --warmup 0 --repeats 1
+// AMD EPYC 9655, one thread each, best of five alternating samples after one warm-up. LAMMPS 2025-07-22.
+// 46,656 atoms, 23,328 dimers at density 0.8, dt 1e-5, thermo 1, special_bonds fene, pair_style zero 2.5.
+// Component 0.220272 s vs Bond 0.325800 s. Omit --variant for the shifted spring and core (delta 0.1).
+// Separately, 3,888 chains of 12 beads at density 0.85, alternating (30, 1.5, 1, 1) and (25, 1.65, 0.8, 0.97).
+// Shifted LJ cutoff 2^(1/6), skin 0.3, after 500 NVT steps at T = 1 and dt = 0.003.
+// Python Evaluate.run(frame) 0.015601 s vs run 0 with the same neighbor setup 0.031609 s.
+ATV_PERF_CASE(s, {"component.bond.fene-expand-cpu",
+                  Backend::cpu,
+                  Scope::kernel,
+                  "FENE spring with bonded WCA core",
+                  {"default", "zero-offset"}})
+{
+    const auto bond = [delta = s.variant() == "zero-offset" ? 0. : 0.1] {
+        return cpu::BondFeneExpand{{30.}, {1.5}, {1.}, {1.}, {delta}};
+    };
+    measure<Cpu>(s, kLattice, bond, bond);
+}
+
 ATV_COMPONENT("bond.squared-distance", kLattice, backend::BondSquaredDistance{{2.0}, {1.0}});
 ATV_COMPONENT("bond.table", kNoGradientLattice, tabulated_bond());
 ATV_COMPONENT("angle.harmonic", kChains, backend::AngleHarmonic{{5.}, {1.8}});

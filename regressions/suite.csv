@@ -390,3 +390,4 @@ potentials.buffered-147,force-fields/amoeba-buffered-14-7-van-der-waals
 md.wall-lj93-moving,molecular-dynamics/linearly-moving-lj-9-3-wall
 potentials.dihedral-cosine-shift-exp,force-fields/exponential-shifted-cosine-torsion
 scf.bse,excited-states/bse-g0w0
+potentials.bond-fene-wca,force-fields/fene-bond

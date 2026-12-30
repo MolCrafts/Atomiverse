@@ -5,7 +5,6 @@ component.angle.fourier,force-fields/fourier-angle,LAMMPS,
 component.angle.harmonic,force-fields/harmonic-bond-angle,LAMMPS,
 component.barostat.berendsen,molecular-dynamics/berendsen-barostat,LAMMPS,
 component.barostat.mtk,molecular-dynamics/mtk-npt-diagonal,LAMMPS,
-component.bond.fene-expand,force-fields/expanded-fene-bond-fene-expand,LAMMPS,
 component.bond.harmonic,force-fields/harmonic-bond-angle,LAMMPS,
 component.bond.morse,force-fields/morse-bond,LAMMPS,
 component.bond.table,force-fields/tabulated-bond,LAMMPS,
@@ -391,3 +390,4 @@ component.pair.buffered-147,force-fields/amoeba-buffered-14-7-van-der-waals,LAMM
 md.wall-lj93-moving,molecular-dynamics/linearly-moving-lj-9-3-wall,LAMMPS,--threads 1
 md.dihedral-cosine-shift-exp,force-fields/exponential-shifted-cosine-torsion,LAMMPS,--size 36 --steps 15 --threads 1
 scf.bse,excited-states/bse-g0w0,PySCF,--size 15 --threads 1
+component.bond.fene-expand,force-fields/expanded-fene-bond-fene-expand,LAMMPS,--variant zero-offset --size 36 --steps 1200 --threads 1

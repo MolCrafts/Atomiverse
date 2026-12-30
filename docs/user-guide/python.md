@@ -700,19 +700,26 @@ with `set_evaluator` before running. See the
 
 ## Expanded FENE bonds
 
-Use `atv.potentials.bond.FeneExpand` for beads whose spring and repulsive Lennard-Jones
-core both act at the **signed** distance `s = r - delta`. Supply one value
-per zero-based bond type in each vector. In the run's units, `K` is a
-positive energy per length squared, `R0` and `sigma` are positive lengths,
-`epsilon` is a nonnegative energy and `delta` is a signed length.
-All coefficients must be finite.
+Use `atv.potentials.bond.Fene(K, R0, epsilon, sigma)` for a FENE spring
+with a Weeks–Chandler–Andersen (WCA) core on each bond. Both contributions
+go into `energy_bond`. This constructs `FeneExpand` at zero offset using the
+minimum-image distance `s = r`. For a signed offset, use
+`atv.potentials.bond.FeneExpand(K, R0, epsilon, sigma, delta)` to evaluate
+both terms at `s = r - delta`.
+
+With only two arguments, `Fene(K, R0)` is a pure spring that raises
+`RuntimeError` at `r >= R0`. The stretch limits below apply to the forms
+with a bonded core, including when `epsilon` is zero.
+
+Supply one value per zero-based bond type in each vector. In the run's
+units, `K` is a positive energy per length squared, `R0` and `sigma` are
+positive lengths, `epsilon` is a nonnegative energy and `delta` is a signed
+length. All coefficients must be finite.
 
 ```python
+import atomiverse as atv
 import molpy
 import numpy as np
-from atomiverse.driver import Evaluate
-from atomiverse.neighbor import NeighborList
-from atomiverse.potentials.bond import FeneExpand
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "lj"
@@ -720,7 +727,7 @@ frame.box = molpy.Box.cube(12.0)
 atoms = molpy.Block()
 atoms.insert("mass", np.ones(2))
 atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
-atoms.insert("x", np.array([4.0, 5.25]))
+atoms.insert("x", np.array([4.0, 5.0]))
 for axis in "yz":
     atoms.insert(axis, np.full(2, 4.0))
 frame["atoms"] = atoms
@@ -729,18 +736,25 @@ for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
     bonds.insert(key, np.array([value], dtype=np.uint64))
 frame["bonds"] = bonds
 
-sim = Evaluate(device="cpu", units="lj")
-sim.set_neighbor(NeighborList(4.0, 0.3))
-sim.set_evaluator(FeneExpand(K=[30], R0=[1.5], epsilon=[1], sigma=[1], delta=[0.25]))
+sim = atv.Evaluate(device="cpu", units="lj")
+sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+sim.set_evaluator(atv.potentials.bond.Fene(K=[30], R0=[1.5], epsilon=[1], sigma=[1]))
+sim.set_evaluator(atv.potentials.pair.LJCut(0.35, 1.1, 2 ** (1 / 6) * 1.1, s12=0, s13=1, s14=1, energy_shift=True))
 sim.run(frame)
-print(frame.meta["energy"], frame["atoms"]["fx"])
+print(frame.meta["energy_bond"], frame.meta["energy_pair"], frame["atoms"]["fx"])
 ```
 
-Set `device="cuda"` to run this example on a GPU, which reports clamping at
-retrieval. The same evaluator works with local `MD.set_evaluator`. The MPI
-launcher does not carry it. The core vanishes at and beyond `abs(s) = 2**(1/6) * sigma`.
-Exclude directly bonded pairs from additional LJ terms with `s12=0` to
-avoid counting repulsion twice. Set `epsilon=0` to omit the bonded core.
+The shifted pair term is optional. Here `s12=0` excludes the dimer from that
+term, so `energy_pair` is zero. In a chain, `s13=1` and `s14=1` keep the next
+two shells at full strength. These weights belong to the pair term and stay
+in effect even if you set a bond type’s `epsilon` to zero. The bonded core
+vanishes for `abs(s) >= 2**(1/6) * sigma`. For example, passing `delta=[0.25]`
+to `FeneExpand` moves the core cutoff to `r = 0.25 + 2**(1/6) * sigma`
+on the positive branch.
+
+Use the same bonded core in local `atv.md.MD.set_evaluator`. The MPI launcher
+carries only the two-argument spring. See the [force-field roadmap](../roadmap/force-fields.md#1-bonded)
+for backend coverage.
 
 For `q = 1 - (s/R0)**2` below 0.1 the component warns and uses 0.1 for
 both spring energy and force. The evaluator rejects `abs(s) >= 2 * R0`
@@ -4832,7 +4846,8 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `dihedral.Spherical(terms)` | Products coupling a torsion to both bends. One sequence of `dihedral.SphericalTerm` per type. |
 | `set_evaluator` | `dihedral.Table(angles, energies, torques, points)` | Periodic linear or spline energy and torque lookup. |
 | `set_evaluator` | `dihedral.TableCut(angles, energies, torques, points, K, theta_lo, theta_hi, spline=False)` | Weight a periodic table by both adjoining bends. |
-| `set_evaluator` | `bond.Fene(K, R0)` | Kremer-Grest FENE bond `−½KR₀²ln(1 − (r/R₀)²)`; `r ≥ R0` raises `RuntimeError` rather than reporting an infinite energy. `K` [eV/Å²], `R0` [Å], per bond type |
+| `set_evaluator` | `bond.Fene(K, R0)` | Pure spring `−½KR₀²ln(1 − (r/R₀)²)`. At `r ≥ R0` it raises `RuntimeError`. Supply `K` [energy/length²] and `R0` [length] per bond type |
+| `set_evaluator` | `bond.Fene(K, R0, epsilon, sigma)` | [Bonded WCA core](#expanded-fene-bonds) with zero offset and the stretch limits of `FeneExpand` |
 | `set_evaluator` | `bond.FeneNM(K, R0, E0, r0, n, m)` | [Generalized FENE spring with an unshifted n–m core](#generalized-fene-bonds) |
 | `set_evaluator` | `angle.Harmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
 | `set_evaluator` | `angle.Charmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
