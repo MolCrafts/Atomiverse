@@ -86,9 +86,28 @@ TEST(KpointHfStress, CollocateDifferentiatesCartesianPolynomialAndExponent)
     GridPanel ao;
     GridPanel adjoint{1.};
     const auto moments =
-        collocate({&sh, 1}, {&zero, 1}, cpu::Box::cubic(10.), {1, 1, 1}, zero, zero, ao, nullptr, adjoint);
+        collocate({&sh, 1}, {&zero, 1}, cpu::Box::cubic(10.), {1, 1, 1}, zero, {&zero, 1}, ao, nullptr, {&adjoint, 1});
     constexpr Strain expected{-2, -6, -18, -3.5, -6, -10.5};
     for (size_t d = 0; d < 6; ++d)
         EXPECT_NEAR(moments[d], std::exp(-7.) * expected[d], 1e-14);
+}
+
+// At image T=(4,0,0), k=(±π/8,0,0) gives phases ±i. The real
+// contraction of adjoints (3+2i, 1-i) is 3. The displacement is
+// (-1,0,0), so only the xx derivative of exp(-r²/2) survives.
+TEST(KpointHfStress, CollocateSumsComplexBlochWeights)
+{
+    const double alpha = .5;
+    const double coeff = 1.;
+    const cpu::scf::native::Shell sh{1, &alpha, &coeff, {-3, 0, 0}, 0, 0};
+    const std::array<double, 3> zero{}, image{4, 0, 0};
+    const std::array<double, 3> kpts[] = {{std::numbers::pi / 8, 0, 0}, {-std::numbers::pi / 8, 0, 0}};
+    const GridPanel adjoints[] = {{{3., 2.}}, {{1., -1.}}};
+    GridPanel ao;
+    const auto moments =
+        collocate({&sh, 1}, {&image, 1}, cpu::Box::cubic(4.), {1, 1, 1}, zero, kpts, ao, nullptr, adjoints);
+    EXPECT_NEAR(moments[0], -3 * std::exp(-.5), 1e-14);
+    for (size_t d = 1; d < moments.size(); ++d)
+        EXPECT_EQ(moments[d], 0.);
 }
 } // namespace

@@ -51,10 +51,10 @@ inline Vec3 wrapped_wavevector(const Mat3& h, const Mat3& b, const int mesh[3], 
     return q;
 }
 
-/// @brief Evaluate a general Bloch grid or contract its strain derivative with an AO adjoint.
+/// @brief Evaluate one Bloch grid or contract strain derivatives with one AO adjoint per k point.
 Strain collocate(std::span<const native::Shell> shells, std::span<const std::array<double, 3>> images, const Box& box,
-                 std::array<int, 3> mesh, std::span<const double> coords, const std::array<double, 3>& kpt,
-                 GridPanel& ao, GridPanel* gradient, std::span<const std::complex<double>> adjoint);
+                 std::array<int, 3> mesh, std::span<const double> coords, std::span<const std::array<double, 3>> kpts,
+                 GridPanel& ao, GridPanel* gradient, std::span<const GridPanel> adjoints);
 
 /// @brief Discrete Coulomb, attraction and same-spin exchange strain derivative [Ha].
 Strain grid_strain(const Box& box, std::array<int, 3> mesh, std::span<const native::Shell> shells,

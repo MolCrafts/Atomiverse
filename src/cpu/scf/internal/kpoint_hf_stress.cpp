@@ -13,6 +13,7 @@ namespace
 {
 using Axis = std::array<double, 3>;
 using Complex = std::complex<double>;
+constexpr size_t kGridBudget = 256ULL * 1024 * 1024;
 
 // Bound the grid in fractional coordinates by projecting the Gaussian
 // sphere on the three face normals. The grid is centered on zero.
@@ -32,8 +33,8 @@ struct GridRange
     }
 };
 // Contract a primitive sum at a single displacement, before image reduction.
-void accumulate_gaussian(const native::Shell& sh, Complex phase, size_t idx, const Vec3& u, double r2, GridPanel& ao,
-                         GridPanel* gradient, std::span<const Complex> adjoint, Strain& result)
+void accumulate_gaussian(const native::Shell& sh, std::span<const Complex> phases, size_t idx, const Vec3& u, double r2,
+                         GridPanel& ao, GridPanel* gradient, std::span<const GridPanel> adjoints, Strain& result)
 {
     double v = 0.;
     double dv = 0.;
@@ -47,21 +48,28 @@ void accumulate_gaussian(const native::Shell& sh, Complex phase, size_t idx, con
         dv -= 2 * a * e;
     }
     const double poly = sh.l == 0 ? 1. : u[sh.cart];
-    if (adjoint.empty())
+    if (adjoints.empty())
     {
-        ao[idx] += phase * (poly * v);
+        ao[idx] += phases.front() * (poly * v);
         if (gradient)
         {
             for (int d = 0; d < 3; ++d)
             {
-                (*gradient)[3 * idx + d] -= phase * (poly * dv * u[d] + (sh.l == 1 && sh.cart == d ? v : 0.));
+                (*gradient)[3 * idx + d] -= phases.front() * (poly * dv * u[d] + (sh.l == 1 && sh.cart == d ? v : 0.));
             }
         }
         return;
     }
     // du = strain u. The Bloch phase is fixed. Include
     // the Cartesian polynomial derivative of a p shell.
-    const double weight = std::real(std::conj(adjoint[idx]) * phase);
+    // Sum Re(A_k* exp(i k.T)) before applying the k-independent
+    // Gaussian derivative. Only the weights depend on the Bloch vector.
+    double weight = 0.;
+    for (size_t k = 0; k < adjoints.size(); ++k)
+    {
+        const auto a = adjoints[k][idx];
+        weight += a.real() * phases[k].real() + a.imag() * phases[k].imag();
+    }
     add_dyad(result, u, weight * poly * dv);
     if (sh.l == 1)
     {
@@ -76,14 +84,21 @@ void accumulate_gaussian(const native::Shell& sh, Complex phase, size_t idx, con
 } // namespace
 
 Strain collocate(std::span<const native::Shell> shells, std::span<const Axis> images, const Box& box,
-                 std::array<int, 3> mesh, std::span<const double> coords, const Axis& kpt, GridPanel& ao,
-                 GridPanel* gradient, std::span<const Complex> adjoint)
+                 std::array<int, 3> mesh, std::span<const double> coords, std::span<const Axis> kpts, GridPanel& ao,
+                 GridPanel* gradient, std::span<const GridPanel> adjoints)
 {
     const size_t n = shells.size();
-    if (adjoint.empty())
+    if (adjoints.empty())
         ao.assign(n * (coords.size() / 3), 0.);
     if (gradient)
         gradient->assign(3 * ao.size(), 0.);
+    GridPanel phases(images.size() * kpts.size());
+    for (size_t i = 0; i < images.size(); ++i)
+    {
+        const auto& t = images[i];
+        for (size_t k = 0; k < kpts.size(); ++k)
+            phases[i * kpts.size() + k] = std::polar(1., std::inner_product(t.begin(), t.end(), kpts[k].begin(), 0.));
+    }
     std::vector<Strain> moments(n);
 #pragma omp parallel for schedule(dynamic)
     for (size_t mu = 0; mu < n; ++mu)
@@ -92,11 +107,12 @@ Strain collocate(std::span<const native::Shell> shells, std::span<const Axis> im
         auto& result = moments[mu];
         // exp(-42) is below double precision even with the quadratic moment.
         const double radius = std::sqrt(42. / *std::min_element(sh.alpha, sh.alpha + sh.n_prim));
-        for (const auto& t : images)
+        for (size_t i = 0; i < images.size(); ++i)
         {
+            const auto& t = images[i];
             const Vec3 center{sh.center[0] + t[0], sh.center[1] + t[1], sh.center[2] + t[2]};
             const GridRange range(box, mesh, center, radius);
-            const auto phase = std::polar(1., std::inner_product(t.begin(), t.end(), kpt.begin(), 0.));
+            const auto phase = std::span(phases).subspan(i * kpts.size(), kpts.size());
             for (int x = range.first[0]; x <= range.last[0]; ++x)
             {
                 for (int y = range.first[1]; y <= range.last[1]; ++y)
@@ -111,7 +127,7 @@ Strain collocate(std::span<const native::Shell> shells, std::span<const Axis> im
                         const double r2 = u.norm_squared();
                         if (r2 > radius * radius)
                             continue;
-                        accumulate_gaussian(sh, phase, idx, u, r2, ao, gradient, adjoint, result);
+                        accumulate_gaussian(sh, phase, idx, u, r2, ao, gradient, adjoints, result);
                     }
                 }
             }
@@ -137,10 +153,9 @@ void exchange_pair(const KpointFft& fft, int ng, const OccupiedPanel& left, cons
 {
     if (ng == 0 || left.count == 0 || right.count == 0)
         return;
-    constexpr size_t budget = 256ULL * 1024 * 1024;
     const auto bytes = static_cast<size_t>(ng) * (2 * sizeof(Complex) + sizeof(double));
     const int workers =
-        std::min({omp_get_max_threads(), right.count, static_cast<int>(std::max(size_t{1}, budget / bytes))});
+        std::min({omp_get_max_threads(), right.count, static_cast<int>(std::max(size_t{1}, kGridBudget / bytes))});
     const size_t size = static_cast<size_t>(workers) * ng;
     GridPanel input(size);
     GridPanel output(size);
@@ -222,6 +237,11 @@ Strain grid_strain(const Box& box, std::array<int, 3> mesh, std::span<const nati
     const double scale = -0.5 * filling * volume / nk / nk / ng / ng;
     GridPanel phase(ng);
     std::vector<double> power(ng);
+    // Share each primitive evaluation across as many k points as fit
+    // in the grid scratch budget, with at least one full AO panel.
+    const size_t panel_size = static_cast<size_t>(n) * ng;
+    const size_t batch = std::max(size_t{1}, kGridBudget / sizeof(Complex) / (panel_size + images.size()));
+    std::vector<GridPanel> actions;
     for (int k = 0; k < nk; ++k)
     {
         std::vector<GridPanel> adjoints(spins);
@@ -271,7 +291,7 @@ Strain grid_strain(const Box& box, std::array<int, 3> mesh, std::span<const nati
         }
         // adj_A = adj_psi C†. Conjugating both factors permits use of
         // transposed storage. Conjugate the result back before collocation.
-        GridPanel action(static_cast<size_t>(n) * ng);
+        auto& action = actions.emplace_back(panel_size);
         for (int sp = 0; sp < spins; ++sp)
         {
             const auto& occ = occupied[sp * nk + k];
@@ -283,9 +303,14 @@ Strain grid_strain(const Box& box, std::array<int, 3> mesh, std::span<const nati
         }
         for (auto& v : action)
             v = std::conj(v);
-        const auto moments = collocate(shells, images, box, mesh, coords, kpts[k], ao[k], nullptr, action);
-        for (size_t d = 0; d < total.size(); ++d)
-            total[d] += moments[d];
+        if (actions.size() == batch || k + 1 == nk)
+        {
+            const auto points = kpts.subspan(k + 1 - actions.size(), actions.size());
+            const auto moments = collocate(shells, images, box, mesh, coords, points, ao[k], nullptr, actions);
+            for (size_t d = 0; d < total.size(); ++d)
+                total[d] += moments[d];
+            actions.clear();
+        }
     }
     return total;
 }

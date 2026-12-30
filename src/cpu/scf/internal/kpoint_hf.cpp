@@ -1249,7 +1249,7 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const ATV::electronic::Monk
         }
         else
         {
-            collocate(shells.shells, images, box, mesh, coords, kpts[k], ao[k], gradient_panel, {});
+            collocate(shells.shells, images, box, mesh, coords, {&kpts[k], 1}, ao[k], gradient_panel, {});
         }
         auto Tm = bloch_1e(shells.shells, images, kpts[k].data(), true);
         S[static_cast<std::size_t>(k)] = bloch_1e(shells.shells, images, kpts[k].data(), false);
