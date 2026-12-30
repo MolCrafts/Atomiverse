@@ -56,10 +56,8 @@ EaAdc::EaAdc(const Tensor& g, const Tensor& t, const xt::xtensor<double, 1>& eps
         diagonal_[a] = singles_(a, a);
     }
 
-    // S = (I+P)/2 + sqrt(3)(I-P)/2, where P exchanges the particles.
     // Pack S B for the operator and -t S for the occupied transition.
     // The occupied transition is -t G S^-1 = -t S after normalization.
-    const double minus = (1 - std::numbers::sqrt3) / 2;
     for (int i = 0; i < o; ++i)
     {
         for (int b = 0; b < v; ++b)
@@ -69,9 +67,9 @@ EaAdc::EaAdc(const Tensor& g, const Tensor& t, const xt::xtensor<double, 1>& eps
                 const int r = (i * v + b) * v + c;
                 diagonal_[v + r] = eps(o + b) + eps(o + c) - eps(i);
                 for (int a = 0; a < v; ++a)
-                    coupling_(r, a) = (1 - minus) * g(o + a, o + b, c, i) + minus * g(o + a, o + c, b, i);
+                    coupling_(r, a) = ea_metric(g(o + a, o + b, c, i), g(o + a, o + c, b, i));
                 for (int j = 0; j < o; ++j)
-                    occupied_(j, v + r) = -(1 - minus) * t(j, i, b, c) - minus * t(j, i, c, b);
+                    occupied_(j, v + r) = -ea_metric(t(j, i, b, c), t(j, i, c, b));
             }
         }
     }
@@ -92,17 +90,23 @@ void EaAdc::apply(const double* x, double* y, int count) const
     }
 }
 
-std::vector<double> EaAdc::strengths(const Matrix& vectors) const
+std::vector<double> EaAdc::strengths(const Matrix& vectors) const { return ea_strengths(occupied_, virtual_, vectors); }
+
+std::vector<double> ea_strengths(const EaAdc::Matrix& occupied, const EaAdc::Matrix& particles,
+                                 const EaAdc::Matrix& vectors)
 {
+    using Matrix = EaAdc::Matrix;
     const int count = static_cast<int>(vectors.shape(0));
-    const int d = v_ + n_;
-    Matrix x = xt::empty<double>({count, o_ + v_});
-    gemm('T', 'N', o_, count, d, 1, occupied_.data(), d, vectors.data(), d, 0, x.data(), o_ + v_);
-    gemm('T', 'N', v_, count, v_, 1, virtual_.data(), v_, vectors.data(), d, 0, x.data() + o_, o_ + v_);
+    const int d = static_cast<int>(vectors.shape(1));
+    const int o = static_cast<int>(occupied.shape(0));
+    const int v = static_cast<int>(particles.shape(0));
+    Matrix x = xt::empty<double>({count, o + v});
+    gemm('T', 'N', o, count, d, 1, occupied.data(), d, vectors.data(), d, 0, x.data(), o + v);
+    gemm('T', 'N', v, count, v, 1, particles.data(), v, vectors.data(), d, 0, x.data() + o, o + v);
     std::vector<double> result(count);
     for (int k = 0; k < count; ++k)
     {
-        for (int p = 0; p < o_ + v_; ++p)
+        for (int p = 0; p < o + v; ++p)
             result[k] += 2 * x(k, p) * x(k, p);
     }
     return result;

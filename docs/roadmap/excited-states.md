@@ -42,6 +42,7 @@ Response and many-body methods on HF/KS references. Legend:
 | Unrestricted IP-ADC(3) on UHF | ✓ | ○ | After direct UHF, `ADC<UHF>::ip_adc3` and `atv.scf.UADC(mf).ip_adc3(n_states)` give signed all-electron roots and removal spins. OH and H₂O⁺ in STO-3G agree with PySCF 2.15.1 within 1e-5 eV. [evidence](../../python/tests/test_uadc_ip.py) |
 | Unrestricted CVS-IP-ADC(2) | ✓ | ○ | [evidence](../../python/tests/test_uadc.py) |
 | EA-ADC(2) | ✓ | ○ | `ADC<RHF>::ea_adc2` and Python `ADC(rhf).ea_adc2(n_states)`: signed energies and spin-summed pole strengths. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/adc) |
+| EA-ADC(3) | ✓ | ○ | Signed attachment energies and pole strengths against PySCF 2.15.1. [evidence](../../tests/cpu/scf/internal/test_ea_adc3.cpp) |
 | ADC(3) / other CVS channels / ADC gradient | ○ | ○ | |
 | Unrestricted ADC(3) neutral excitations | ✓ | ○ | [evidence](../../python/tests/test_uadc3.py) |
 

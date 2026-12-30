@@ -269,6 +269,13 @@ int main() {
 
 ::: ATV::cpu::scf::kNpaSpin
 
+## Electron attachment on RHF
+
+After `mf.calc_energy(frame)`, call `atv.scf.ADC(mf).ea_adc3(n_states=4)`
+or `ADC<RHF>{mf}.ea_adc3(4)`. The [EA-ADC(3) guide](../tutorial/methods/scf-adc.md#ea-adc3)
+explains the sign of `EAADC3Result.energy_ev`, the corresponding
+`spec_factor` and the full residual norms in `residual_norm_ha`.
+
 ## Singlet BSE on RHF
 
 After `rhf.calc_energy(frame)`, call `atv.scf.BSE(rhf).solve(n_states=1, tda=False)`

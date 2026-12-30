@@ -37,6 +37,7 @@ D3Zero = _cpp.D3Zero
 DMET = _cpp.DMET
 DMETResult = _cpp.DMETResult
 EAADC2Result = _cpp.EAADC2Result
+EAADC3Result = _cpp.EAADC3Result
 EDA = _cpp.EDA
 EDAResult = _cpp.EDAResult
 EnergyResult = _cpp.EnergyResult

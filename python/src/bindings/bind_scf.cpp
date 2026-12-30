@@ -1854,6 +1854,11 @@ void bind_scf(nb::module_& m)
         .def_ro("energy_ev", &EAADC2Result::energy_ev, "Signed E(N+1) - E(N) in eV, in ascending order.")
         .def_ro("spec_factor", &EAADC2Result::spec_factor, "Dimensionless spin-summed pole strengths in energy order.")
         .def_ro("e_corr_mp2_ha", &EAADC2Result::e_corr_mp2_ha, "MP2 correlation energy in Hartree.");
+    using ATV::cpu::scf::EAADC3Result;
+    nb::class_<EAADC3Result>(m, "EAADC3Result", "Third-order attachments with full transition moments.")
+        .def_ro("energy_ev", &EAADC3Result::energy_ev, "Signed E(N+1) - E(N) in eV, ascending.")
+        .def_ro("spec_factor", &EAADC3Result::spec_factor, "Dimensionless spin-summed strengths in energy order.")
+        .def_ro("residual_norm_ha", &EAADC3Result::residual_norm_ha, "Metric norms of the full residuals in Hartree.");
     using ATV::cpu::scf::IPADC2Result;
     nb::class_<IPADC2Result>(m, "IPADC2Result", "Ionization energies and all-electron MP2 correlation.")
         .def_ro("energy_ev", &IPADC2Result::energy_ev, "Ascending ionization energies in eV.")
@@ -1894,6 +1899,10 @@ void bind_scf(nb::module_& m)
              "Return the lowest n_states ADC(2) singlet excitations.")
         .def("adc2x", &Adc::adc2x, nb::arg("n_states") = 1, nb::call_guard<nb::gil_scoped_release>(),
              "Return the lowest n_states ADC(2)-x singlet excitations.")
+        .def("ea_adc3", &Adc::ea_adc3, nb::arg("n_states") = 1, nb::call_guard<nb::gil_scoped_release>(),
+             "Return 1 to v + o*v*v lowest signed attachments with full pole strengths on canonical RHF. "
+             "EA-ADC(3) correlates all explicit electrons. An effective core potential (ECP) in the RHF "
+             "reference continues to represent the core electrons it replaces.")
         .def("ea_adc2", &Adc::ea_adc2, nb::arg("n_states") = 1, nb::call_guard<nb::gil_scoped_release>(),
              "Return the lowest n_states signed attachments and pole strengths. "
              "For o occupied and v virtual orbitals request 1 to v + o*v*v "

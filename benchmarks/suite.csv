@@ -420,3 +420,4 @@ semiempirical.dftb2-fermi-periodic,semiempirical/multi-k-periodic-dftb2,DFTB+,--
 component.angle.cross,force-fields/stretch-stretch-and-stretch-bend-angle-cross,LAMMPS,--size 37 --threads 1 --steps 200
 md.bond-nonlinear,force-fields/nonlinear-bond,LAMMPS,--size 37 --steps 500 --threads 1
 scf.mbd-forces,dft/molecular-mbd-rsscs,PySCF,--size 9 --threads 1
+scf.ea-adc3,excited-states/ea-adc-3,PySCF,--size 14 --threads 1

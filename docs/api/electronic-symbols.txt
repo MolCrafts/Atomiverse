@@ -114,6 +114,7 @@
 ::: ATV::cpu::scf::DirectRPA
 ::: ATV::cpu::scf::DirectRPAResult
 ::: ATV::cpu::scf::EAADC2Result
+::: ATV::cpu::scf::EAADC3Result
 ::: ATV::cpu::scf::EDA
 ::: ATV::cpu::scf::EDAResult
 ::: ATV::cpu::scf::EOMEACCSDResult

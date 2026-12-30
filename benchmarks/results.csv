@@ -410,3 +410,4 @@ semiempirical.dftb2-fermi-periodic,cpu,288 C graphite 3000 K folded 2x2x2,1,AMD 
 component.angle.cross,cpu,"50653 beads, 47915 mixed cross angles, LJ melt, 200 angle kernel calls",1,AMD EPYC 9655 96-Core Processor,0.231597,LAMMPS 22 Jul 2025 Update 4,0.454914,1.96,d15d5c338,2026-12-30
 md.bond-nonlinear,cpu,"500 nonlinear bond calls on 50653 fixed beads in 1369 chains, 49284 bonds, LJ cutoff 2.5, skin 0.3",1,AMD EPYC 9655 96-Core Processor,0.155245,LAMMPS 22 Jul 2025 Update 4,0.21119,1.36,6b5b83144,2026-12-30
 scf.mbd-forces,cpu,"9 methanols (54 atoms), 9 Bohr spacing, relaxed RHF/STO-3G + MBD forces, level 3, 15 nodes",1,AMD EPYC 9655 96-Core Processor,42.1047,PySCF 2.15.1 + libMBD 0.16.0,96.0592,2.28,172ffbce9,2026-12-30
+scf.ea-adc3,cpu,"14 waters, Cartesian STO-3G, MINAO RHF + three EA roots and full pole strengths",1,AMD EPYC 9655 96-Core Processor,8.62282,PySCF 2.15.1,52.6832,6.11,7d0898502,2026-12-30
