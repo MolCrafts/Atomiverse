@@ -37,8 +37,8 @@ TEST(ImproperCosineSquared, LaunchMatchesShiftedOuterBonds)
                              {-0.4409242575909244, -0.4063096429763098, 0.1598865532198866},
                              {-0.4834407605804003, 0.6532199880060242, -0.1697792274256239, 0.2670298113428744,
                               0.30954631433235047, -0.02011946631316}};
-    const auto check = [](double phase, std::array<int, 4> order, bool mirror, const Reference& ref,
-                          bool mixed = false) {
+    const auto check = [](double phase, std::array<int, 4> order, bool mirror, const Reference& ref, bool mixed = false,
+                          int copies = 1) {
         cpu::Frame frame(mixed ? 8 : 4);
         frame.box = cpu::Box::orthorhombic(12, 13, 14);
         // In the mixed case a second type sits at its 45-degree phase minimum.
@@ -51,22 +51,24 @@ TEST(ImproperCosineSquared, LaunchMatchesShiftedOuterBonds)
             frame.span(kAtom_z)[i] = mirror ? 14 - xyz[i][2] : xyz[i][2];
         }
         frame.rebuild_tag_index(0, frame.nlocal());
-        frame.add_improper(order[0], order[1], order[2], order[3], 0);
+        // Repeated terms share all four force rows within a batch and across its tail.
+        for (int i = 0; i < copies; ++i)
+            frame.add_improper(order[0], order[1], order[2], order[3], 0);
         if (mixed)
             frame.add_improper(4, 5, 6, 7, 1);
         cpu::Context runtime;
         cpu::ImproperCosineSquared term({3.25, 3.25}, {phase * std::numbers::pi / 180, std::numbers::pi / 4});
         term.build({runtime, frame});
         term.launch({runtime, frame});
-        EXPECT_NEAR(frame.meta.get(kEnergy), ref.energy, 1e-8 * ref.energy);
+        EXPECT_NEAR(frame.meta.get(kEnergy), copies * ref.energy, 1e-8 * ref.energy);
         EXPECT_EQ(frame.meta.get(kEnergyImproper), frame.meta.get(kEnergy));
         int d = 0;
         for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
         {
             const auto f = frame.span(key);
             const double sign = mirror && d == 2 ? -1 : 1;
-            EXPECT_NEAR(f[0], sign * ref.fi[d], 1e-8 * std::abs(ref.fi[d]));
-            EXPECT_NEAR(f[2], sign * ref.fk[d], 1e-8 * std::abs(ref.fk[d]));
+            EXPECT_NEAR(f[0], copies * sign * ref.fi[d], 1e-8 * std::abs(ref.fi[d]));
+            EXPECT_NEAR(f[2], copies * sign * ref.fk[d], 1e-8 * std::abs(ref.fk[d]));
             EXPECT_EQ(f[0], -f[1]);
             EXPECT_EQ(f[2], -f[3]);
             if (mixed)
@@ -81,12 +83,13 @@ TEST(ImproperCosineSquared, LaunchMatchesShiftedOuterBonds)
         for (int v = 0; v < 6; ++v)
         {
             const double sign = mirror && v >= 4 ? -1 : 1;
-            EXPECT_NEAR(frame.meta.get(kStress)[v], sign * ref.virial[v], 1e-8 * std::abs(ref.virial[v]));
+            EXPECT_NEAR(frame.meta.get(kStress)[v], copies * sign * ref.virial[v], 1e-8 * std::abs(ref.virial[v]));
         }
     };
     check(27, {0, 1, 2, 3}, false, positive);
     check(27, {0, 1, 2, 3}, false, positive, true);
     check(27, {0, 1, 2, 3}, true, positive);
+    check(27, {0, 1, 2, 3}, false, positive, true, 9);
     check(27, {3, 2, 1, 0}, false, positive);
     check(27, {1, 0, 2, 3}, false, negative);
     check(-27, {0, 1, 2, 3}, false, negative);

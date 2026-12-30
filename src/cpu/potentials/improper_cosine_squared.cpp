@@ -1,14 +1,17 @@
 #include "atomiverse/cpu/potentials/improper_cosine_squared.h"
 
-#include "atomiverse/core/vec3.h"
+#include "atomiverse/cpu/frame/box_simd.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "internal/resolve_impropers.h"
 
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 namespace ATV::cpu
@@ -46,78 +49,171 @@ void ImproperCosineSquared::compute(const LaunchContext& ctx)
     const StorageReal* x = frame.span(kAtom_x);
     const StorageReal* y = frame.span(kAtom_y);
     const StorageReal* z = frame.span(kAtom_z);
-    const auto offset = [&](int p, int origin) {
-        Vec3 d{static_cast<double>(x[p]) - x[origin], static_cast<double>(y[p]) - y[origin],
-               static_cast<double>(z[p]) - z[origin]};
-        frame.box.min_image(d.x(), d.y(), d.z());
-        return d;
+    using Batch = xsimd::batch<double>;
+    constexpr int width = Batch::size;
+    const int* tuples = cache_.flat.data();
+    std::atomic<bool> invalid{false};
+
+    // Batch the independent square roots and projections. Scatter in tuple
+    // order because any of the four atoms can also occur in another lane.
+    const auto evaluate = [&]<class T>(const int* tuple, md::ForceRows rows, double& energy, md::Voigt6& virial) {
+        constexpr bool batched = std::is_same_v<T, Batch>;
+        constexpr int lanes = batched ? width : 1;
+        using Vector = std::array<T, 3>;
+        Vector a, b, k;
+        T amplitude, cosine, sine;
+        if constexpr (batched)
+        {
+            using Id = xsimd::batch<std::int64_t>;
+            int indices[4][width];
+            double amplitudes[width], cosines[width], sines[width];
+            for (int lane = 0; lane < width; ++lane)
+            {
+                for (int atom = 0; atom < 4; ++atom)
+                    indices[atom][lane] = tuple[5 * lane + atom];
+                const int t = tuple[5 * lane + 4];
+                amplitudes[lane] = k_[t];
+                cosines[lane] = phases_[t].cosine;
+                sines[lane] = phases_[t].sine;
+            }
+            amplitude = Batch::load_unaligned(amplitudes);
+            cosine = Batch::load_unaligned(cosines);
+            sine = Batch::load_unaligned(sines);
+            const auto i = Id::load_unaligned(indices[0]);
+            const auto j = Id::load_unaligned(indices[1]);
+            const auto third = Id::load_unaligned(indices[2]);
+            const auto l = Id::load_unaligned(indices[3]);
+            const auto displacements = [&](int d, const StorageReal* p) {
+                const auto center = Batch::gather(p, j);
+                a[d] = center - Batch::gather(p, i);
+                b[d] = Batch::gather(p, l) - center;
+                k[d] = Batch::gather(p, third) - center;
+            };
+            displacements(0, x);
+            displacements(1, y);
+            displacements(2, z);
+            for (auto* v : {&a, &b, &k})
+                frame.box.min_image_batch((*v)[0], (*v)[1], (*v)[2]);
+        }
+        else
+        {
+            const int t = tuple[4];
+            amplitude = k_[t];
+            cosine = phases_[t].cosine;
+            sine = phases_[t].sine;
+            const auto offset = [&](int p, int origin) {
+                Vector d{static_cast<double>(x[p]) - x[origin], static_cast<double>(y[p]) - y[origin],
+                         static_cast<double>(z[p]) - z[origin]};
+                frame.box.min_image(d[0], d[1], d[2]);
+                return d;
+            };
+            a = offset(tuple[1], tuple[0]);
+            b = offset(tuple[3], tuple[1]);
+            k = offset(tuple[2], tuple[1]);
+        }
+        // Select both K and L around the tuple owner J before subtracting.
+        for (int d = 0; d < 3; ++d)
+            b[d] -= k[d];
+        const auto dot = [](const Vector& u, const Vector& v) { return u[0] * v[0] + u[1] * v[1] + u[2] * v[2]; };
+        using std::sqrt;
+        const T aa = dot(a, a);
+        const T bb = dot(b, b);
+        const T ab = dot(a, b);
+        const T norm = sqrt(aa) * sqrt(bb);
+        T c;
+        if constexpr (batched)
+        {
+            if (!xsimd::all((norm > 0.) & xsimd::isfinite(norm)))
+                return false;
+            c = ab / norm;
+            // Keep the scalar rounding convention near the discontinuity at |c| = 1.
+            if (!xsimd::all(xsimd::abs(c) < 1. - 1e-6))
+                return false;
+        }
+        else
+        {
+            c = norm > 0 ? ab / norm : 0;
+            if (!(norm > 0 && std::isfinite(norm) && std::abs(c) <= 1.05))
+            {
+                invalid.store(true, std::memory_order_relaxed);
+                return true;
+            }
+            if (std::abs(c) > 1)
+                c -= std::copysign(0.001, c);
+        }
+        const auto unpack = [](T v) {
+            std::array<double, lanes> values;
+            if constexpr (batched)
+                v.store_unaligned(values.data());
+            else
+                values[0] = v;
+            return values;
+        };
+        const T q = c * cosine + sqrt((1. - c) * (1. + c)) * sine;
+        const T weight = amplitude * q;
+        for (double e : unpack(0.5 * weight * q))
+            energy += e;
+        if (!ctx.forces_requested && !ctx.stress_requested)
+            return true;
+
+        // The prescribed multiplier of ∇c is K q, without sin(θ−δ)/sin θ.
+        const T scale = weight / norm;
+        const T left = ab / aa;
+        const T right = ab / bb;
+        std::array<double, lanes> fi[3], fk[3];
+        for (int d = 0; d < 3; ++d)
+        {
+            fi[d] = unpack((b[d] - a[d] * left) * scale);
+            fk[d] = unpack((a[d] - b[d] * right) * scale);
+        }
+        if (ctx.forces_requested)
+        {
+            for (int lane = 0; lane < lanes; ++lane)
+            {
+                const auto* r = tuple + 5 * lane;
+                const auto scatter = [&](double* f, int d) {
+                    f[r[0]] += fi[d][lane];
+                    f[r[1]] -= fi[d][lane];
+                    f[r[2]] += fk[d][lane];
+                    f[r[3]] -= fk[d][lane];
+                };
+                scatter(rows.fx, 0);
+                scatter(rows.fy, 1);
+                scatter(rows.fz, 2);
+            }
+        }
+        if (ctx.stress_requested)
+        {
+            const auto ax = unpack(a[0]), ay = unpack(a[1]), az = unpack(a[2]);
+            const auto bx = unpack(b[0]), by = unpack(b[1]), bz = unpack(b[2]);
+            for (int l = 0; l < lanes; ++l)
+            {
+                virial.add_pair(-ax[l], -ay[l], -az[l], fi[0][l], fi[1][l], fi[2][l]);
+                virial.add_pair(-bx[l], -by[l], -bz[l], fk[0][l], fk[1][l], fk[2][l]);
+            }
+        }
+        return true;
     };
 
     const int n = static_cast<int>(cache_.flat.size() / 5);
-    std::atomic<bool> invalid{false};
     md::ForcePass pass(ctx);
     pass.for_each_chunk(
         n, cache_.rows, md::ForcePass::kMinTermsPerThread, [&](int, int) { return std::pair{0, cache_.rows}; },
         [&](int chunk, int begin, int end, md::ForceRows rows) {
             double energy = 0;
             md::Voigt6 virial;
-            for (std::ptrdiff_t m = begin; m < end; ++m)
+            std::ptrdiff_t m = begin;
+            if (frame.box.is_orthorhombic())
             {
-                const int* tuple = cache_.flat.data() + 5 * m;
-                const int i = tuple[0];
-                const int j = tuple[1];
-                const int k = tuple[2];
-                const int l = tuple[3];
-                const int t = tuple[4];
-                // Select both K and L around the tuple owner J before subtracting.
-                const Vec3 a = offset(j, i);
-                const Vec3 b = offset(l, j) - offset(k, j);
-                const double aa = a.norm_squared();
-                const double bb = b.norm_squared();
-                const double ab = a.dot(b);
-                const double norm = std::sqrt(aa) * std::sqrt(bb);
-                double c = norm > 0 ? ab / norm : 0;
-                if (!(norm > 0 && std::isfinite(norm) && std::abs(c) <= 1.05))
+                for (; end - m >= width; m += width)
                 {
-                    invalid.store(true, std::memory_order_relaxed);
-                    continue;
-                }
-                if (std::abs(c) > 1)
-                    c -= std::copysign(0.001, c);
-                // Unsigned θ has nonnegative sine. One pass, no inverse trig per tuple.
-                const auto phase = phases_[t];
-                const double q = c * phase.cosine + std::sqrt((1 - c) * (1 + c)) * phase.sine;
-                const double weight = k_[t] * q;
-                energy += 0.5 * weight * q;
-                if (!ctx.forces_requested && !ctx.stress_requested)
-                    continue;
-
-                // Project onto the tangent of each bond. The prescribed multiplier
-                // of ∇c is K q, without the energy derivative's sin(θ−δ)/sin θ.
-                const double scale = weight / norm;
-                const Vec3 fi = (b - a * (ab / aa)) * scale;
-                const Vec3 fk = (a - b * (ab / bb)) * scale;
-                if (ctx.forces_requested)
-                {
-                    rows.fx[i] += fi.x();
-                    rows.fy[i] += fi.y();
-                    rows.fz[i] += fi.z();
-                    rows.fx[j] -= fi.x();
-                    rows.fy[j] -= fi.y();
-                    rows.fz[j] -= fi.z();
-                    rows.fx[k] += fk.x();
-                    rows.fy[k] += fk.y();
-                    rows.fz[k] += fk.z();
-                    rows.fx[l] -= fk.x();
-                    rows.fy[l] -= fk.y();
-                    rows.fz[l] -= fk.z();
-                }
-                if (ctx.stress_requested)
-                {
-                    virial.add_pair(-a.x(), -a.y(), -a.z(), fi.x(), fi.y(), fi.z());
-                    virial.add_pair(-b.x(), -b.y(), -b.z(), fk.x(), fk.y(), fk.z());
+                    if (!evaluate.template operator()<Batch>(tuples + 5 * m, rows, energy, virial))
+                        for (int lane = 0; lane < width; ++lane)
+                            evaluate.template operator()<double>(tuples + 5 * (m + lane), rows, energy, virial);
                 }
             }
+            for (; m < end; ++m)
+                evaluate.template operator()<double>(tuples + 5 * m, rows, energy, virial);
             pass.store(chunk, energy, virial);
         });
     if (invalid.load(std::memory_order_relaxed))
