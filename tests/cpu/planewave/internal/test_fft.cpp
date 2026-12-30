@@ -188,7 +188,9 @@ TEST(PrunedFFT3D, BackwardMatchesFullTransformOfWindowedModes)
 TEST(PrunedFFT3D, ApplyRealShiftsComplexModeByNyquistFrequency)
 {
     // Multiplication by (-1)^z shifts l by nz/2 with no change in phase.
-    constexpr int nx = 9, ny = 7, nz = 6;
+    constexpr int nx = 9;
+    constexpr int ny = 7;
+    constexpr int nz = 6;
     PrunedFFT3D fft(PrunedFFT3D::Layout::complex, nx, ny, nz, 4, 3, false);
     FftBuffer<fftw_complex> grid(fft.nr());
     std::vector<AccReal> field(fft.nr());
