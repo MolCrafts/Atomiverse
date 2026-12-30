@@ -2,6 +2,7 @@
 ::: ATV::cpu::AGNI
 ::: ATV::cpu::AngleCharmm
 ::: ATV::cpu::AngleFourier
+::: ATV::cpu::AngleGaussian
 ::: ATV::cpu::AngleMM3
 ::: ATV::cpu::AngleMM3::K
 ::: ATV::cpu::AngleMM3::theta0

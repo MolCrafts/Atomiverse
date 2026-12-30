@@ -1,5 +1,5 @@
 // atv_perf run --case component.angle.gaussian-cpu --size 36 --steps 200 --threads 1
-// 46,656 beads at density 0.8, 44,064 alternating bends in chains of length 36.
+// 46,656 beads at density 0.8, 44,064 alternating two- and three-peak bends in chains of length 36.
 // Unshifted LJ cutoff 2.5, skin 0.3, all special weights one. Freeze after 100 steps.
 #include "../md/snapshot.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
@@ -50,9 +50,9 @@ ATV_PERF_CASE(s, {"component.angle.gaussian-cpu",
     atv_perf::advance(melt, frame, 100);
 
     constexpr double deg = std::numbers::pi / 180;
-    cpu::AngleGaussian angle(
-        {1., 1.2, 0.85},
-        {{{1., 1., 0.}}, {{.43, .51, 88 * deg}, {.78, .74, 119 * deg}}, {{.64, .64, 95 * deg}, {.51, .47, 124 * deg}}});
+    cpu::AngleGaussian angle({1., 1.2, 0.85}, {{{1., 1., 0.}},
+                                               {{.43, .51, 88 * deg}, {.78, .74, 119 * deg}},
+                                               {{.64, .64, 95 * deg}, {.51, .47, 124 * deg}, {.23, .65, 146 * deg}}});
     cpu::Evaluate eval;
     attach(eval);
     eval.set_evaluator_ref(angle);

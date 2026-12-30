@@ -4019,6 +4019,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `angle.Harmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
 | `set_evaluator` | `angle.Charmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
 | `set_evaluator` | `angle.Fourier(K, C0, C1, C2)` | Three-term Fourier bending energy |
+| `set_evaluator` | `angle.Gaussian(temperature, peaks)` | Gaussian mixture bending at a fixed reference temperature |
 | `set_evaluator` | `angle.MM3(K, theta0)` | Sixth-order bending energy and independent angular force. Supply K in energy/rad² and theta0 in radians. |
 | `set_evaluator` | `angle.WormLikeChain(K1, K2, mu, temperature)` | Meltable wormlike chain bending at a fixed reference temperature |
 | `set_evaluator` | `angle.Table(angles_deg, energies, forces_per_degree, points, interpolation="linear", fp=[])` | Tabulated bending with independent signed forces. |
@@ -4418,6 +4419,66 @@ driver.set_evaluator(
 )
 driver.run(frame)
 print(frame.meta["energy_angle"])
+```
+
+#### Gaussian mixture angles
+
+Use `atv.potentials.angle.Gaussian(temperature, peaks)` with `Evaluate` or
+`MD` when a bend has several preferred angles. Each zero-based
+`angles.type_id` selects a fixed positive reference temperature in the run's
+temperature units and a nonempty list of $(A,w,\theta_0)$ triples in radians.
+The temperature stays fixed as the system heats or cools. The read-only
+properties `temperature` and `peaks` return copies of the input tables.
+
+For each peak, $A>0$ is its area on the real line and $w>0$ is twice its
+standard deviation. The energy follows Milano, Goudeau and Müller-Plathe,
+*J. Polym. Sci. B* **43**, 871 (2005).
+
+$$
+U(\theta)=-k_B T\log\sum_p
+\frac{A_p}{w_p\sqrt{\pi/2}}
+\exp\left[-2\left(\frac{\theta-\theta_{0p}}{w_p}\right)^2\right].
+$$
+
+Use finite inputs. Both minimum-image legs from the middle atom must be
+nonzero. The displacement from each center is unwrapped. The sum retains
+the absolute areas, with no angular Jacobian or energy shift. Doubling all
+areas lowers the energy by $k_B T\log 2$ and leaves forces unchanged.
+The implementation sums in log space to handle very small densities.
+Peak exponents and slopes must fit in double precision over $[0,\pi]$.
+Forces and the virial use $\max(\sin\theta,0.001)$ in the denominator.
+Within this floor the force is regularized and differs from the exact
+energy gradient. Exactly collinear legs give zero force.
+
+This example uses two peaks for a single bend across a periodic boundary.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(12.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("x", np.array([11.0, 0.0, 0.25]))
+atoms.insert("y", np.array([4.0, 4.0, 5.0]))
+atoms.insert("z", np.full(3, 3.0))
+atoms.insert("mass", np.ones(3))
+atoms.insert("type_id", np.ones(3, dtype=np.uint64))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for i, key in enumerate(("atomi", "atomj", "atomk")):
+    angles.insert(key, np.array([i], dtype=np.uint64))
+angles.insert("type_id", np.array([0], dtype=np.uint64))
+frame["angles"] = angles
+
+bend = atv.potentials.angle.Gaussian(
+    temperature=[1.2],
+    peaks=[[(0.43, 0.51, np.deg2rad(88)), (0.78, 0.74, np.deg2rad(119))]],
+)
+atv.Evaluate(device="cpu", units="lj").set_evaluator(bend).run(frame)
+print(frame.meta["energy_angle"], frame["atoms"]["fy"], frame.meta["stress"])
 ```
 
 #### MM3 anharmonic angles
