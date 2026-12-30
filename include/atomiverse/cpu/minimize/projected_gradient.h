@@ -11,21 +11,26 @@
 
 namespace ATV::cpu::minimizer
 {
-/// @brief Fixed-cell minimization on the manifold of selected bond lengths.
-/// Physical forces remain in fx/fy/fz. Stress includes the distance reactions.
+/// @brief Three Cartesian components of angle reaction per atom [force].
+inline constexpr ColKey<AccReal> kAngleReaction{"atoms", "angle_reaction", kDynamicFieldId, ColDType::Acc};
+
+/// @brief Fixed-cell minimization with selected bond lengths and angles.
+/// Physical forces remain in fx/fy/fz. Stress includes both constraint reactions.
 /// Use with DistanceConverged and optional atoms.fixed on one rank.
 class ProjectedGradient final : public Optimizer
 {
   public:
-    /// @brief Select constraints by Frame bond type.
+    /// @brief Select constraints by Frame bond and angle types.
     /// @param targets Bond type to positive distance [run length].
     /// @param scale Initial descent scale [length/force].
     /// @param max_step Maximum trial displacement per atom [length] before projection.
-    /// @param tolerance Maximum fractional length error.
+    /// @param tolerance Maximum fractional length error and absolute angle error [rad].
     /// @param projections Newton correction budget per component.
     /// @param trials Maximum number of backtracking trials.
+    /// @param angle_targets Angle type to interior angle [rad], strictly between zero and pi.
     explicit ProjectedGradient(std::map<int, double> targets, double scale = 0.1, double max_step = 0.2,
-                               double tolerance = 1e-12, int projections = 32, int trials = 32);
+                               double tolerance = 1e-12, int projections = 32, int trials = 32,
+                               std::map<int, double> angle_targets = {});
     /// @brief Component identifier.
     /// @return Stable driver name.
     [[nodiscard]] std::string name() const override { return "projected_gradient"; }
@@ -41,14 +46,38 @@ class ProjectedGradient final : public Optimizer
 
   private:
     void setup_output(const LaunchContext& ctx) override;
+    struct Bend
+    {
+        int k;
+        Vec3 gradient[3], leg[2];
+        double value{};
+    };
     struct Edge
     {
         int i{}, j{};
         double target{};
         Vec3 r;
         double diag = 0, lambda = 0, residual = 0, direction = 0, product = 0;
+        std::optional<std::size_t> bend{};
     };
-    std::map<int, double> targets_;
+    template <class Visit>
+    void gradients(const Edge& e, Visit visit) const
+    {
+        if (e.bend)
+        {
+            const auto& b = bends_[*e.bend];
+            visit(e.i, b.gradient[0]);
+            visit(e.j, b.gradient[1]);
+            visit(b.k, b.gradient[2]);
+        }
+        else
+        {
+            visit(e.i, e.r);
+            visit(e.j, e.r * -1.);
+        }
+    }
+    std::map<int, double> targets_, angle_targets_;
+    std::vector<Bend> bends_;
     double scale_, cap_, tol_;
     int projections_, trials_;
     std::uint64_t revision_ = 0;
@@ -59,19 +88,20 @@ class ProjectedGradient final : public Optimizer
     std::optional<double> previous_energy_;
     double max_force_ = 0, slope_ = 0, fixed_residual_ = 0;
     bool project(const Box& box, bool tangent);
+    bool project_group(std::span<Edge> group, const Box& box, bool tangent);
     bool measure(std::span<Edge> group, const Box& box, bool tangent);
     void correct(std::span<const Edge> group);
     bool solve(std::span<Edge> edges);
     void search(const LaunchContext& ctx);
 };
 
-/// @brief Require both distance feasibility and tangent stationarity.
+/// @brief Require both constraint feasibility and tangent stationarity.
 class DistanceConverged final : public Criterion
 {
   public:
     /// @brief Set simultaneous stopping thresholds.
     /// @param force Maximum atomic projected force norm [force].
-    /// @param tolerance Maximum fractional distance error.
+    /// @param tolerance Maximum fractional distance error and absolute angle error [rad].
     explicit DistanceConverged(double force, double tolerance = 1e-12);
     /// @brief Convergence requirement.
     /// @return True.
