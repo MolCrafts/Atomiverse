@@ -235,6 +235,7 @@ class Method(Case):
     # Strains that the stress is tested with: "any"; "axes" for a method that accepts orthorhombic cells only;
     # "volume" where only a uniform strain leaves the basis as it is.
     strain: str = "any"
+    separation: float = 400.0  # distance between isolated copies in the size check [Å]
 
     def __call__(self, system: System, *want: str) -> State:
         frame = system.frame()
@@ -2950,6 +2951,8 @@ METHODS = [
     Method("gfn1-orbitals", water, energy_only(_gfn1_gap), frozenset({SYMMETRY}), (_SQM,)),
     Method("gfn1-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN1(electronic_temperature=300)), _ISOLATED, (_SQM,)),
     Method("gfn2", water, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,)),
+    # The H3PS dipole interaction falls as R^-3 and still exceeds the energy bound at 400 Å.
+    Method("gfn2-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,), separation=800.0),
     Method("gfn2-field", water, evaluator(gfn2_field), frozenset({FORCE}), (_SQM,)),
     Method("gfn2-stress", water_box, evaluator(gfn2_lattice), frozenset({FORCE, STRESS}), (_SQM,)),
     Method("ipea", water, evaluator(lambda: atv.semiempirical.IPEA()), _ISOLATED, (_SQM,)),
