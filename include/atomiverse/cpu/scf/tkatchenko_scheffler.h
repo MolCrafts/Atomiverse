@@ -1,5 +1,6 @@
 #pragma once
 #include "atomiverse/cpu/scf/rhf.h"
+#include <span>
 
 namespace ATV::cpu::scf
 {
@@ -47,7 +48,7 @@ class TkatchenkoScheffler
     [[nodiscard]] const Correction& correction() const { return correction_; }
 
   private:
-    std::vector<std::size_t> species_indices(const Frame& frame) const;
+    void validate_reference(const Frame& frame, std::span<std::size_t> index = {}) const;
     RHF& hf_;
     double sr_, damping_;
     Correction correction_;

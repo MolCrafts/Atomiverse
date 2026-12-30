@@ -41,7 +41,7 @@ TkatchenkoScheffler::TkatchenkoScheffler(RHF& hf, double sr, double damping) : h
     internal::validate_ts_damping(sr, damping);
 }
 
-std::vector<std::size_t> TkatchenkoScheffler::species_indices(const Frame& frame) const
+void TkatchenkoScheffler::validate_reference(const Frame& frame, std::span<std::size_t> index) const
 {
     if (hf_.periodic() || frame.box.volume() != 0 || hf_.basis() != BasisSet::STO3G ||
         hf_.density_fitting() != RI::None || hf_.x2c() || hf_.dispersion() || !hf_.ghost_atoms().empty() ||
@@ -49,20 +49,19 @@ std::vector<std::size_t> TkatchenkoScheffler::species_indices(const Frame& frame
         throw std::invalid_argument("TS requires isolated vacuum STO-3G RHF without other corrections");
     const int n = frame.nlocal();
     const auto z = frame.span(kAtom_atomic_number);
-    std::vector<size_t> index(n);
     for (int a = 0; a < n; ++a)
     {
         const auto* it = std::ranges::find(species, z[a]);
         if (it == species.end())
             throw std::invalid_argument("Molecular TS requires H, C or O");
-        index[a] = it - species.begin();
+        if (!index.empty())
+            index[a] = it - species.begin();
     }
-    return index;
 }
 
 std::vector<double> TkatchenkoScheffler::calc_volumes(Frame& frame)
 {
-    species_indices(frame);
+    validate_reference(frame);
     hf_.calc_energy(frame);
     if (!hf_.converged())
         throw std::runtime_error("Hirshfeld volumes require a converged RHF density");
@@ -74,8 +73,9 @@ GradientResult TkatchenkoScheffler::calc_forces(Frame& frame)
 {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& f) { return calc_forces(f); });
-    const auto index = species_indices(frame);
     const int n = frame.nlocal();
+    std::vector<std::size_t> index(n);
+    validate_reference(frame, index);
     auto result = hf_.calc_forces(frame);
     const auto pack = hf_.integral_view_();
     check_hessian_preconditions("TkatchenkoScheffler::calc_forces", hf_.converged(), hf_.stop_reason(), pack);
