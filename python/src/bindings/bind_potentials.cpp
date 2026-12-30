@@ -1673,6 +1673,14 @@ void bind_bonds_and_torsions(nb::module_& m)
             "Positive weights require charges and a three-bond path. The "
             "total weight for each endpoint pair must be at most one.");
 
+    nb::class_<cpu::ImproperDistance, cpu::Component>(
+        m, "ImproperDistance",
+        "K2*d^2 + K4*d^4 for the distance from A to the plane BCD. Supply finite coefficients by raw type in run "
+        "energy/length^2 and energy/length^4.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K2"), nb::arg("K4"))
+        .def_prop_ro("K2", &cpu::ImproperDistance::K2)
+        .def_prop_ro("K4", &cpu::ImproperDistance::K4);
+
     nb::class_<cpu::task::ImproperHarmonicParams>(m, "ImproperHarmonic",
                                                   "Harmonic improper torsion V = K(chi - chi0)^2 with signed chi in "
                                                   "[-pi, pi] and unwrapped displacement. Conventions with an unsigned "

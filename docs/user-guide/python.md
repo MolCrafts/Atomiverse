@@ -4849,6 +4849,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `md.FixEfield(Ex, Ey, Ez)` | Uniform electric field (LAMMPS `fix efield`): `F = q E qe2f`, `E` in the run's field unit (V/Å for `real` and `metal`), so 1 e in 1 V/Å is 23.06055 kcal/mol/Å in `real` and 1 eV/Å in `metal`. Energy `−Σ q qe2f E·r^u` on unwrapped coordinates (image flags); no virial. Needs a `charge` column; also on `MD(device="cuda")` |
 | `set_evaluator` | `dihedral.MultiHarmonic(Cn)` | Dihedral `Σₙ Cₙ cosⁿφ`. `Cn` [eV], one coefficient list per dihedral type |
 | `set_evaluator` | `dihedral.Charmm(K, n, delta)` | CHARMM periodic torsion `K(1 + cos(nφ − δ))`. `K` [eV], `n` an integer multiplicity ≥ 1 (minima per full turn), `delta` [rad], per dihedral type |
+| `set_evaluator` | `improper.Distance(K2, K4)` | [Quadratic and quartic restraint](#distance-impropers) on the distance from A to plane BCD |
 | `set_evaluator` | [`improper.DistanceHarmonic(K, target, coordinate="distance")`](#plane-distance-impropers) | Harmonic energy in the signed height of I above JKL or its square. |
 | `set_evaluator` | `improper.Harmonic(K, chi0)` | Harmonic out-of-plane torsion `K(χ − χ₀)²`; reads the frame's `impropers` block. `K` [eV/rad²], `chi0` [rad], per improper type |
 | `set_evaluator` | `improper.Umbrella(K, w0)` | [Ordered inversion about the first atom](#ordered-umbrella-impropers). Per-type `K` [eV] and `w0` [rad] |
@@ -5181,6 +5182,57 @@ thermostat, barostat, deformation or another constraint. Both `tau` and `dt`
 are positive times in run units. Set positive `tchain` and `titer` for the
 chain length and subcycles, and `order` to 3 or 5 for the number of stages.
 See [the two temperature conventions](../tutorial/ch11-ensembles.md#rigid-body-nvt).
+
+#### Distance impropers
+
+Use `atv.potentials.improper.Distance(K2, K4)` with `Evaluate` or `MD`
+to restrain an atom to the plane of three neighbours. In each row of
+`impropers`, `atomi` is the displaced atom A. The other three columns
+`atomj`, `atomk` and `atoml` define the plane BCD. All four columns
+hold zero-based atom rows.
+
+Each term adds `K2 d² + K4 d⁴` to `energy_improper`, where d is the
+perpendicular distance from A to BCD. Supply equal-length, nonempty
+tables of finite coefficients in run energy per length squared and per
+length to the fourth power. The raw `type_id` indexes both tables.
+Include any prefactor in the coefficients.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(12.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("tag", np.arange(1, 5, dtype=np.int32))
+atoms.insert("type_id", np.ones(4, dtype=np.uint64))
+atoms.insert("mass", np.ones(4))
+atoms.insert("x", np.array([0.25, 11.75, 0.75, 11.75]))
+atoms.insert("y", np.array([1.25, 1.0, 1.0, 2.0]))
+atoms.insert("z", np.array([2.5, 2.0, 2.0, 2.0]))
+frame["atoms"] = atoms
+
+terms = molpy.Block()
+for row, key in enumerate(("atomi", "atomj", "atomk", "atoml")):
+    terms.insert(key, np.array([row], dtype=np.uint64))
+terms.insert("type_id", np.array([1], dtype=np.uint64))
+frame["impropers"] = terms
+
+driver = atv.Evaluate(units="lj")
+driver.set_evaluator(atv.potentials.improper.Distance([0, 2.75], [0, 1.125]))
+driver.run(frame)
+assert frame.meta["energy_improper"] == 0.7578125
+```
+
+Here A is half a length unit above the plane. The forces on B, C and D
+account for movement of the plane. Reversing C and D leaves the energy
+and forces unchanged. The calculation uses minimum images of C and D
+relative to B and of B relative to A. Coincident or collinear plane
+points give no unique normal and raise an error. The six components of
+`frame.meta["stress"]` contain the extensive virial in xx, yy, zz, xy, xz,
+yz order, using independently imaged displacements from A.
 
 #### Harmonic angles
 
