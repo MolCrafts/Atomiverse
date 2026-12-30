@@ -490,6 +490,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_addforce.cpp
         src/cpu/dynamics/fix_aveforce.cpp
         src/cpu/dynamics/fix_smd_cvel.cpp
+        src/cpu/dynamics/fix_spring_couple.cpp
         src/cpu/dynamics/fix_spring_self.cpp
         src/cpu/dynamics/fix_spring_tether.cpp
         src/cpu/dynamics/fix_viscous.cpp

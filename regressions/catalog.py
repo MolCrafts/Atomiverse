@@ -1556,6 +1556,12 @@ def _smd_couple(frame, want):
     _start(frame, atv.md.FixSMD(2.5, 0.4, group_mask=1, couple_mask=2, direction=(2, -0.5, None), r0=0.125))
 
 
+def _spring_couple(frame, want):
+    tags = frame["atoms"]["tag"]
+    frame["atoms"].insert("group_mask", (1 + tags % 3).astype(np.uint64))
+    _start(frame, atv.md.FixSpringCouple(2.5, 1, 2, (2.0, None, -1.0), r0=0.5))
+
+
 def _spring_tether(frame, want):
     tags = frame["atoms"]["tag"]
     frame["atoms"].insert("group_mask", np.where(tags % 3 == 0, 3, 1).astype(np.uint64))
@@ -2841,6 +2847,7 @@ METHODS = [
     Method("electrode-slab-cg", _charged_slab, _electrode_slab_cg, frozenset({FORCE, SYMMETRY}), ("ATV_BUILD_MD",)),
     Method("electrode-thomas-fermi", three_atoms, lambda frame, want: _electrode_finite_field(frame, want, screening=True), frozenset({SYMMETRY}), (_FF, "ATV_BUILD_MD")),
     Method("electrode-slab-hardness", polar_water, _electrode_slab_hardness, frozenset({FORCE}), (_FF, "ATV_BUILD_MD")),
+    Method("spring-couple", salt, _spring_couple, frozenset({FORCE}), ("ATV_BUILD_MD", _FF)),
     Method("spring-self-ramp", argon, _spring_self_ramp, frozenset({FORCE}), ("ATV_BUILD_MD", _FF)),
     Method("smd-couple", alchemical_argon, _smd_couple, frozenset({FORCE}), ("ATV_BUILD_MD",)),
     Method("spring-tether", salt, _spring_tether, frozenset({FORCE}), ("ATV_BUILD_MD", _FF)),

@@ -128,6 +128,7 @@
 ::: ATV::cpu::kAtomInducedDipole
 ::: ATV::cpu::kInducedDipoleColumn
 ::: ATV::cpu::md::FixSmdCvel
+::: ATV::cpu::md::FixSpringCouple
 ::: ATV::cpu::md::FixSpringSelf
 ::: ATV::cpu::md::FixSpringTether
 ::: ATV::cpu::md::FixViscous

@@ -99,6 +99,7 @@ atv_perf_cases(SOURCES md/rpmd_pile_cpu.cpp REQUIRES PATH MD POTENTIALS NEIGHBOR
 atv_perf_cases(SOURCES md/sllod_continuation_cpu.cpp REQUIRES MD MINIMIZER POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/sllod_psllod_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/smd_couple_cpu.cpp REQUIRES MD MINIMIZER POTENTIALS NEIGHBOR FP64)
+atv_perf_cases(SOURCES md/spring_couple_cpu.cpp REQUIRES MD MINIMIZER POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/spring_self_ramp_cpu.cpp REQUIRES MD MINIMIZER POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/spring_tether_cpu.cpp REQUIRES MD MINIMIZER POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/sw_cpu.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE MOLPY)
