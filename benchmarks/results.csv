@@ -61,7 +61,7 @@ component.wall.morse,cpu,,,,,LAMMPS,,1.04,,2026-12-28
 component.wall.reflect,cpu,"46,656 atoms",,,,LAMMPS,,1.62,,2026-12-27
 gpw.bands,cpu,54 Na atoms,,,,CP2K,,1.37,,2026-12-28
 gpw.geometry,cpu,192 atoms,,,,CP2K 2026.2,,1.16,,2026-12-29
-gpw.pdos,cpu,72 atoms SiO2 PBE DZVP 400 Ry 936 bands,16,AMD EPYC 9655 96-Core Processor,51.3104,CP2K 2026.2,39.805,0.78,c555805a0,2026-12-30
+gpw.pdos,cpu,96 atoms SiO2 PBE DZVP 400 Ry 1248 bands,16,AMD EPYC 9655 96-Core Processor,58.3317,CP2K 2026.2,49.39,0.85,4eeeac4df,2026-12-30
 gpw.rks,cuda,,,,,CP2K,,3.10,,2026-12-28
 gpw.si-kpoints,cpu,8 atoms,,,,CP2K,,1.19,,2026-12-28
 gpw.smearing,cpu,,,,,CP2K,,1.05,,2026-12-28

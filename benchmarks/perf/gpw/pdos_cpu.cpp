@@ -1,12 +1,12 @@
 /// @file benchmarks/perf/gpw/pdos_cpu.cpp
 /// @brief Shell-resolved DOS of ideal cristobalite, --size cells along x.
 ///
-/// 72 atoms, 936 bands on AMD EPYC 9655. Set OMP_NUM_THREADS=16 OMP_DYNAMIC=FALSE
+/// 96 atoms, 1248 bands on AMD EPYC 9655. Set OMP_NUM_THREADS=16 OMP_DYNAMIC=FALSE
 /// OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 for both commands. Alternate
-/// atv_perf run --case gpw.pdos-cpu --size 3 --warmup 0 --repeats 1 --json -
+/// atv_perf run --case gpw.pdos-cpu --size 4 --warmup 0 --repeats 1 --json -
 /// and cp2k.psmp -i matched.inp (Quickstep ENERGY, CORE, ADDED_MOS -1, DOS NLUMO -1,
 /// PDOS COMPONENTS FALSE, same settings below). Best of five after one warm-up each
-/// was 51.3104 s for Atomiverse and 39.805 s for CP2K 2026.2 (total timer).
+/// was 58.3317 s for Atomiverse and 49.390 s for CP2K 2026.2 (total timer).
 
 #include <algorithm>
 #include <array>

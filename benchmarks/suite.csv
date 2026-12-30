@@ -49,7 +49,7 @@ component.wall.morse,force-fields/fixed-morse-wall-wall-morse,LAMMPS,
 component.wall.reflect,molecular-dynamics/fixed-specular-walls-wall-reflect,LAMMPS,
 gpw.bands,dft/gpw-bands-dos,CP2K,
 gpw.geometry,dft/periodic-analytic-forces,CP2K,
-gpw.pdos,dft/gpw-bands-dos,CP2K,OMP_NUM_THREADS=16 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_DYNAMIC=FALSE --size 3
+gpw.pdos,dft/gpw-bands-dos,CP2K,OMP_NUM_THREADS=16 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_DYNAMIC=FALSE --size 4
 gpw.rks,dft/γ-point-rks,CP2K,
 gpw.si-kpoints,dft/k-point-rks,CP2K,
 gpw.smearing,dft/metallic-smearing,CP2K,
