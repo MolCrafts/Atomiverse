@@ -1,6 +1,5 @@
 /// @brief Bending on two minimum-image legs.
 #pragma once
-#include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/frame/box_simd.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
@@ -104,10 +103,18 @@ class AngleChunk
 
     static bool parallel(const double* d1, const double* d2)
     {
-        const Vec3 u{d1[0], d1[1], d1[2]};
-        const Vec3 v{d2[0], d2[1], d2[2]};
-        const auto normal = u.cross(v);
-        return normal.x() == 0 && normal.y() == 0 && normal.z() == 0;
+        // A fused cross product can subtract a rounded product from an exact
+        // one. Compare both rounded products and their residuals symmetrically
+        // so equal products cancel and a small nonzero bend stays distinct.
+        for (int i = 0; i < 3; ++i)
+        {
+            const int j = (i + 1) % 3;
+            const double a = d1[i] * d2[j];
+            const double b = d1[j] * d2[i];
+            if (a != b || std::fma(d1[i], d2[j], -a) != std::fma(d1[j], d2[i], -b))
+                return false;
+        }
+        return true;
     }
 
     template <class T>

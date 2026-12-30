@@ -1,6 +1,10 @@
 #include "atomiverse/cpu/potentials/angle_cosine_squared_restricted.h"
+#include "support/reference.h"
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <gtest/gtest.h>
+#include <limits>
 #include <numbers>
 #include <stdexcept>
 
@@ -45,6 +49,62 @@ TEST_F(AngleCosineSquaredRestricted, LaunchRejectsMissingType)
     Bend angle({2}, {0});
     angle.build({context, frame});
     EXPECT_THROW(angle.launch({context, frame, 0, 0, false, false}), std::runtime_error);
+}
+
+TEST_F(AngleCosineSquaredRestricted, LaunchMatchesPeriodicBends)
+{
+    // LAMMPS 22 Jul 2025 Update 4 (2025.7.22.4.0), lj, molecular, periodic cube 10,
+    // pair_style zero 3.5, angle 1 2 3 type 1, cosine/squared/restricted K=5.
+    // run 0, thermo_modify norm no. Rows: two asymmetric, planar, minimum, near 0 and near pi.
+    // Outputs: pe=eangle, gather_atoms f, volume * compute pressure NULL angle.
+    struct Pin
+    {
+        std::array<std::array<double, 3>, 3> xyz;
+        double degrees, energy;
+        std::array<double, 9> forces;
+        std::array<double, 6> virial;
+        void read(atv_test::Reference& in) { in(xyz, degrees, energy, forces, virial); }
+    };
+    const auto pins = atv_test::Reference::load<std::array<Pin, 6>>("angle_cosine_squared_restricted");
+    for (const auto& pin : pins)
+    {
+        SCOPED_TRACE(pin.energy);
+        for (int i = 0; i < 3; ++i)
+        {
+            frame.span(kAtom_x)[i] = pin.xyz[i][0];
+            frame.span(kAtom_y)[i] = pin.xyz[i][1];
+            frame.span(kAtom_z)[i] = pin.xyz[i][2];
+            frame.span(kAtom_fx)[i] = frame.span(kAtom_fy)[i] = frame.span(kAtom_fz)[i] = 0;
+        }
+        frame.meta.get(kEnergy) = frame.meta.get(kEnergyAngle) = 0;
+        frame.meta.get(kStress).fill(0);
+        Bend angle({5}, {pin.degrees * (std::numbers::pi / 180)});
+        angle.build({context, frame});
+        angle.launch({context, frame, 0, 0, true, true});
+        EXPECT_NEAR(frame.meta.get(kEnergy), pin.energy, 1e-8 * std::abs(pin.energy));
+        EXPECT_NEAR(frame.meta.get(kEnergyAngle), pin.energy, 1e-8 * std::abs(pin.energy));
+        auto check = [](const auto& actual, const auto& expected) {
+            // Planar zeros allow roundoff from two products and their sum.
+            double scale = 0;
+            for (double value : expected)
+                scale = std::max(scale, std::abs(value));
+            for (std::size_t i = 0; i < expected.size(); ++i)
+            {
+                const double tol = expected[i] == 0 ? 4 * std::numeric_limits<double>::epsilon() * scale
+                                                    : 1e-8 * std::abs(expected[i]);
+                EXPECT_NEAR(actual[i], expected[i], tol) << i;
+            }
+        };
+        std::array<double, 9> forces{};
+        for (int i = 0; i < 3; ++i)
+        {
+            forces[3 * i] = frame.span(kAtom_fx)[i];
+            forces[3 * i + 1] = frame.span(kAtom_fy)[i];
+            forces[3 * i + 2] = frame.span(kAtom_fz)[i];
+        }
+        check(forces, pin.forces);
+        check(frame.meta.get(kStress), pin.virial);
+    }
 }
 
 TEST_F(AngleCosineSquaredRestricted, LaunchSumsMixedTypesWithSharedAtoms)
@@ -112,6 +172,33 @@ TEST_F(AngleCosineSquaredRestricted, LaunchRejectsSingularBatchesWithoutGradient
         frame.span(kAtom_y)[2] = scale;
         EXPECT_THROW(angle.launch({context, frame, 0, 0, false, false}), std::runtime_error);
     }
+}
+
+TEST_F(AngleCosineSquaredRestricted, LaunchRejectsProportionalObliqueLegs)
+{
+    // Products such as 0.7 * 0.6 are inexact even though v = ±2u exactly.
+    frame.span(kAtom_x)[0] = 0.1;
+    frame.span(kAtom_y)[0] = 0.7;
+    frame.span(kAtom_z)[0] = 0.3;
+    Bend angle({5}, {1.8});
+    angle.build({context, frame});
+    for (int scale : {-2, 2})
+    {
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            frame.span(key)[2] = scale * frame.span(key)[0];
+        EXPECT_THROW(angle.launch({context, frame, 0, 0, true, true}), std::runtime_error);
+    }
+}
+
+TEST_F(AngleCosineSquaredRestricted, LaunchPreservesRepresentableBendNearEndpoint)
+{
+    // u=(-1,0,0), v=(1,2^-25,0). With p=0, E/K = cot²(theta) = 2^50.
+    frame.span(kAtom_x)[2] = 1;
+    frame.span(kAtom_y)[2] = 0x1p-25;
+    Bend angle({1}, {std::numbers::pi / 2});
+    angle.build({context, frame});
+    angle.launch({context, frame, 0, 0, true, true});
+    EXPECT_NEAR(frame.meta.get(kEnergyAngle), 0x1p50, 1e-12 * 0x1p50);
 }
 
 TEST_F(AngleCosineSquaredRestricted, LaunchRejectsUnrepresentableDenominator)

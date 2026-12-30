@@ -4610,9 +4610,10 @@ The stiffness includes the conventional factor of one half and uses the
 run's energy units. Give the reference angle in radians.
 
 Each leg takes the minimum image from the center `atomj`. There is no
-lower bound on the sine in the denominator. A zero-length leg, collinear
-legs or a cosine that rounds to either endpoint raises `RuntimeError`,
-even when requesting only energy.
+lower bound on the sine in the denominator. A zero-length leg or a cosine
+that rounds to either endpoint raises `RuntimeError`, even for energy alone.
+Exactly parallel or antiparallel legs also raise this error in any
+orientation, even if rounding puts the cosine just inside the interval.
 
 Here the first leg crosses a periodic face. The angle is 135° and the
 target is 90°, so the squared cosine difference and squared sine are both
