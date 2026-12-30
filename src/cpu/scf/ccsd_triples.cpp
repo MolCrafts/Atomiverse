@@ -98,20 +98,20 @@ double CcsdSpatialCycle::triples(internal::TriplesResponse* response) const
                     const int abc[] = {a, b, c};
                     std::ranges::fill(w, 0.);
                     std::ranges::fill(z, 0.);
-                    for (int p = 0; p < 6; ++p)
+                    for (const auto& axes : perm)
                     {
-                        const int x = abc[perm[p][0]];
-                        const int y = abc[perm[p][1]];
-                        const int u = abc[perm[p][2]];
+                        const int x = abc[axes[0]];
+                        const int y = abc[axes[1]];
+                        const int u = abc[axes[2]];
                         gemm('N', 'N', oo, no, nv, 1., &doubles[u * Nv * oo], oo, &ovvv[(x * Nv + y) * No * Nv], nv, 0.,
                              tmp.data(), oo);
                         gemm('T', 'N', no, oo, no, -1., &doubles[(y * Nv + u) * oo], no, &ovoo[x * cube], no, 1.,
                              tmp.data(), no);
                         // Scatter by the inverse permutation. Each source axis advances
                         // the stride of its destination axis, constant across the cube.
-                        const auto di = stride[perm[p][0]];
-                        const auto dj = stride[perm[p][1]];
-                        const auto dk = stride[perm[p][2]];
+                        const auto di = stride[axes[0]];
+                        const auto dj = stride[axes[1]];
+                        const auto dk = stride[axes[2]];
                         for (int i = 0; i < no; ++i)
                         {
                             for (int j = 0; j < no; ++j)
