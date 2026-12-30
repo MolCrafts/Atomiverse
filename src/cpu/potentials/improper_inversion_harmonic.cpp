@@ -274,9 +274,13 @@ void ImproperInversionHarmonic::build(const BuildContext& ctx)
 void ImproperInversionHarmonic::destroy(const DestroyContext& /*ctx*/)
 {
     if (tag_rows_.empty() || cache_.flat.empty() || cache_.dropped_at_build != 0)
+    {
         cache_.clear();
+    }
     else
+    {
         forget_frame(cache_);
+    }
     tag_rows_.clear();
     tag_rows_.shrink_to_fit();
 }
