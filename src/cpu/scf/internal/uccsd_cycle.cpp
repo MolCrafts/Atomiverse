@@ -450,9 +450,13 @@ void UccsdCycle::update()
         // Add it once through the smaller square intermediate.
         const auto* g = block.integrals.data();
         if (o < v)
+        {
             cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, o, o, v, 1., g, v, tau.data(), v, 1., Wmnij.data(), o);
+        }
         else
+        {
             cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, v, v, o, 1., tau.data(), v, g, v, 1., Wabef.data(), v);
+        }
         auto* result = ladder.data() + block.offset;
         cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, o, v, o, 1., Wmnij.data(), o, tau.data(), v, 0., result,
                     v);
