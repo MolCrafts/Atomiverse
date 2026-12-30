@@ -104,8 +104,6 @@ class DavidsonSolver
                        std::vector<int>& partner);
     /// Compress the starting basis, projectors and kinetic diagonal in the same order.
     void pack_basis_(const PWWorkspace& ws, std::span<const int> partner, int count, const ProjectorPanel& panel);
-    /// Take a projected gradient step for a trial density. False on rank loss.
-    bool predict_orbitals_(PWWorkspace& ws, std::span<const AccReal> kinetic);
     /// Restore the full Fourier columns for the caller or a reseeded solve.
     void expand_orbitals_(PWWorkspace& ws);
     /// Turn the images H ψ in `residuals_` into Hψ − εψ and store the energies.
