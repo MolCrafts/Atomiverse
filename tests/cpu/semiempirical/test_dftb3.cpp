@@ -299,14 +299,20 @@ void update_density(cpu::Frame& frame, const DFTB3::Sampling& sampling, const KM
     {
         const double reach = method.neighbor_cutoff() / density.angstrom_per_length();
         if (run)
-            pairs.emplace(frame, neighbor.emplace(run->length_from_angstrom(method.neighbor_cutoff()), .3));
+        {
+            neighbor.emplace(run->length_from_angstrom(method.neighbor_cutoff()), .3);
+            pairs.emplace(frame, *neighbor);
+        }
         else
+        {
             pairs.emplace(frame, reach, cpu::NeighborListMode::Full);
+        }
         rows.emplace(pairs->context(), reach, density.angstrom_per_length() * units::kAngstromInBohr);
     }
     const auto* images = rows ? &*rows : nullptr;
     const double repulsion = density.prepare_geometry(frame, method, images);
-    std::vector<double> input(expected.charges.size()), output(input.size());
+    std::vector<double> input(expected.charges.size());
+    std::vector<double> output(input.size());
     std::ranges::transform(expected.charges, input.begin(), std::negate{});
     density.shift(input);
     density.diagonalize();
