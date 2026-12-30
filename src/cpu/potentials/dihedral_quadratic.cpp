@@ -142,8 +142,11 @@ void project_floored_sine(const dihedral_geom::Geometry& g, double derivative, d
                           double& f4y, double& f4z)
 {
     const double pair = derivative * g.n1_inv * g.n2_inv;
-    const double left = derivative * g.cos_phi * g.n1_inv * g.n1_inv;
-    const double right = derivative * g.cos_phi * g.n2_inv * g.n2_inv;
+    // Squaring a rounded inverse length loses bits that survive the subtraction near cis.
+    const double n1_sq = g.n1x * g.n1x + g.n1y * g.n1y + g.n1z * g.n1z;
+    const double n2_sq = g.n2x * g.n2x + g.n2y * g.n2y + g.n2z * g.n2z;
+    const double left = derivative * g.cos_phi * (1.0 / n1_sq);
+    const double right = derivative * g.cos_phi * (1.0 / n2_sq);
     dihedral_geom::cross(g.b2x, g.b2y, g.b2z, pair * g.n2x - left * g.n1x, pair * g.n2y - left * g.n1y,
                          pair * g.n2z - left * g.n1z, f1x, f1y, f1z);
     dihedral_geom::cross(g.b2x, g.b2y, g.b2z, pair * g.n1x - right * g.n2x, pair * g.n1y - right * g.n2y,

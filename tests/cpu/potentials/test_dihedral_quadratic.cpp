@@ -250,4 +250,30 @@ TEST_F(DihedralQuadratic, LaunchUsesPositiveFloorForNegativeSine)
     EXPECT_NEAR(-frame.span(kAtom_fx)[3] + dz * frame.span(kAtom_fz)[3], 0, 1e-11);
     guarded.destroy({ctx, frame});
 }
+
+TEST_F(DihedralQuadratic, LaunchProjectsSmallForcesOnBothSidesOfCis)
+{
+    // LAMMPS 22 Jul 2025 Update 4, periodic lj box 10 x 11 x 12, quadratic 1.5 37.
+    // Fixture with l=(3,5,z). run 0 gives fx[4] = -fx[3] = -volume * dihedral pressure xx.
+    constexpr std::array<double, 2> pins[] = {
+        {3.999995, 4.843313945457339e-6},
+        {4.000005, 4.843255737796426e-6},
+        {4.000004, 3.099703462794423e-6},
+    };
+    frame.box = cpu::Box::orthorhombic(10, 11, 12);
+    frame.span(kAtom_x)[3] = 3;
+    cpu::DihedralQuadratic guarded({1.5}, {37 * pi / 180});
+    for (const auto& [z, fx] : pins)
+    {
+        SCOPED_TRACE(z);
+        cpu::Frame atoms = frame;
+        atoms.span(kAtom_z)[3] = z;
+        guarded.build({ctx, atoms});
+        guarded.launch({ctx, atoms, 0, 0, true, true});
+        EXPECT_NEAR(atoms.span(kAtom_fx)[2], -fx, 1e-8 * fx);
+        EXPECT_NEAR(atoms.span(kAtom_fx)[3], fx, 1e-8 * fx);
+        EXPECT_NEAR(atoms.meta.get(kStress)[0], -fx, 1e-8 * fx);
+        guarded.destroy({ctx, atoms});
+    }
+}
 } // namespace
