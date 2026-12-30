@@ -55,8 +55,10 @@ ATV_PERF_CASE(s, {"pw.si-ts-kpoints-cpu",
     // Quantum ESPRESSO 7.6 pw.x, 12/48 Ry, fixed occupations, nosym/noinv,
     // automatic 2 1 1 0 0 0, conv_thr=1e-6, TS threshold 1e-8. ! total energy [Ry].
     if (n == 2)
+    {
         s.check_oracle("energy", last.energy_ha, (tetragonal ? -270.38311831 : -541.56624534) / 2, 1e-5, 0, "Ha",
                        "Quantum ESPRESSO 7.6");
+    }
     s.metric("atoms", frame.nlocal(), "count");
     s.metric("bands", 2 * frame.nlocal(), "count");
     s.metric("scf_iterations", last.iterations, "count");
