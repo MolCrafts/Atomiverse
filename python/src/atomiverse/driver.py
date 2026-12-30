@@ -135,7 +135,7 @@ class Evaluate:
         Read the constrained objective from the method's qeq_energy.
 
         Register QmmmOniom at most once. Combining it with
-        atv.potentials.pair.LJCut, LJCutCoulLong or LJDipoleCut raises
+        atv.potentials.pair.LJCut, LJCutCoulLong, LJDipoleCut or LJSFDipoleSF raises
         ValueError in either order. Disabling ONIOM Coulomb allows a
         separate CoulCut but leaves the LJ conflict in place.
         """
@@ -181,7 +181,9 @@ class Evaluate:
         check_low = self.device == "cpu" and hasattr(_cpp, "QmmmOniom")
         if check_low:
             oniom = isinstance(method, _cpp.QmmmOniom)
-            lj = isinstance(method, (_cpp.PairLJCut, _cpp.PairLJCutCoulLong, _cpp.PairLJDipoleCut))
+            lj = isinstance(
+                method, (_cpp.PairLJCut, _cpp.PairLJCutCoulLong, _cpp.PairLJDipoleCut, _cpp.PairLJSFDipoleSF)
+            )
             coul = isinstance(method, _cpp.PairCoulCut)
             if oniom and self._oniom is not None:
                 raise ValueError("Register QmmmOniom only once")
@@ -220,6 +222,7 @@ class Evaluate:
                         (
                             _cpp.PairLJCutCoulLong,
                             _cpp.PairLJDipoleCut,
+                            _cpp.PairLJSFDipoleSF,
                             _cpp.PairLJCutTip4pCut,
                             _cpp.PairLJCutTip4pLong,
                             _cpp.PairCoulCut,

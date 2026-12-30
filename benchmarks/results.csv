@@ -267,7 +267,6 @@ scf.mp2-density,cpu,"22 waters (66 atoms, 154 AOs), STO-3G RHF, order 2",1,AMD E
 component.angle.mwlc,cpu,"46656 atoms, 23328 mixed periodic MWLC angles, density 0.8, 200 steps",1,AMD EPYC 9655 96-Core Processor,0.245272,LAMMPS 22 Jul 2025 Update 4,0.31849,1.30,15ff0191a,2026-12-29
 multiscale.uhf-qmmm,cpu,"49 QM atoms, 48 MM sites, 6-31G",1,AMD EPYC 9655 96-Core Processor,19.5789,PySCF 2.15.1,63.5714,3.25,d7777d265,2026-12-29
 multiscale.uks-qmmm,cpu,"31 QM atoms, 30 MM sites, PBE/6-31G",1,AMD EPYC 9655 96-Core Processor,13.1405,PySCF 2.15.1,62.8964,4.79,d7777d265,2026-12-29
-component.pair.lj-dipole-cut,cpu,"46,656 dipolar sites, 10 NVE steps",1,AMD EPYC 9655 96-Core Processor,0.322463,LAMMPS 22 Jul 2025 Update 4,1.0819,3.36,bf1fdd6af,2026-12-29
 scf.td-amplitudes,cpu,"Naphthalene (18 atoms), Cartesian 6-31G*, 3 singlets",8,AMD EPYC 9655 96-Core Processor,2.58388,PySCF 2.15.1,98.5828,38.15,3efee025f,2026-12-29
 md.config-temperature-equilibrium,cpu,"46,656 Born atoms, density 0.8, 100 Verlet steps, 10 configurational samples",1,AMD EPYC 9655 96-Core Processor,1.35936,LAMMPS 22 Jul 2025 Update 4,2.49036,1.83,cd042b678,2026-12-29
 md.three-body-table,cpu,"50653 atoms, binary liquid, 16 radial knots, 5.5 A cutoff",1,AMD EPYC 9655 96-Core Processor,0.136388,LAMMPS 22 Jul 2025 Update 4,0.332138,2.44,6a39a9a92,2026-12-29
@@ -323,3 +322,5 @@ scf.uadc3-ip,cpu,"H80+, STO-3G, UHF and five IP-ADC(3) roots",1,AMD EPYC 9655 96
 semiempirical.gfn1-orbitals,cpu,"C560H562 polyene, 1122 atoms, 300 K",1,AMD EPYC 9655 96-Core Processor,68.8326,xtb 6.8.0,72.4271,1.05,94ed872b3,2026-12-30
 md.smd-couple,cpu,"46,656 LJ atoms, two quarter slabs, automatic steering, 100 Verlet steps",1,AMD EPYC 9655 96-Core Processor,0.549665,LAMMPS 22 Jul 2025 Update 4,1.55394,2.83,e395cf4c6,2026-12-30
 scf.casci-gradient,cpu,"Asymmetric H86, 172 Cartesian 6-31G AOs, RHF + CASCI(6,6) forces",1,AMD EPYC 9655 96-Core Processor,5.88348,PySCF 2.15.1,73.298,12.46,2da4adfb4,2026-12-30
+component.pair.lj-dipole-cut,cpu,"46,656 dipolar sites, 10 NVE steps",1,AMD EPYC 9655 96-Core Processor,0.404247,LAMMPS 22 Jul 2025 Update 4,1.5607,3.86,ac7e18fdd,2026-12-30
+component.pair.lj-sf-dipole-sf,cpu,"46,656 dipolar sites, 10 NVE steps",1,AMD EPYC 9655 96-Core Processor,0.284415,LAMMPS 22 Jul 2025 Update 4,1.2832,4.51,ac7e18fdd,2026-12-30

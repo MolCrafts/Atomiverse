@@ -2660,6 +2660,10 @@ void bind_md(nb::module_& m)
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator",
+        [](MdHandle& self, cpu::PairLJSFDipoleSF& pair) { self.set_local_evaluator(pair, "lj/sf/dipole/sf", true); },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
         [](MdHandle& self, cpu::PairLJCutTip4pLong& pair) {
             self.set_local_evaluator(pair, "lj/cut/tip4p/long", true);
         },

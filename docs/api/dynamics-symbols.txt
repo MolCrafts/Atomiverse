@@ -162,6 +162,7 @@
 ::: ATV::cpu::PairLJDipoleCut
 ::: ATV::cpu::PairLJExpand
 ::: ATV::cpu::PairLJPirani
+::: ATV::cpu::PairLJSFDipoleSF
 ::: ATV::cpu::PairLJSmooth
 ::: ATV::cpu::PairLJSoft
 ::: ATV::cpu::PairLocalDensity

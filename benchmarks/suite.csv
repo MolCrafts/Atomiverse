@@ -327,3 +327,4 @@ semiempirical.gfn1-orbitals,semiempirical/gfn1-orbital-spectrum,xtb,--variant po
 md.smd-couple,molecular-dynamics/steered-dynamics-lammps-fix-smd-cvel-couple,LAMMPS,--size 36 --steps 100 --threads 1 --warmup 1 --repeats 5
 path.metad-history,sampling/well-tempered-metad-1d,Closed form,--size 37 --steps 100 --threads 1 --warmup 1 --repeats 5
 scf.casci-gradient,post-hf/casci-analytic-gradient,PySCF,--size 86 --variant cas6 --threads 1
+component.pair.lj-sf-dipole-sf,force-fields/force-shifted-point-dipoles-with-lennard-jones-sites,LAMMPS,--size 36 --steps 10 --threads 1
