@@ -49,8 +49,8 @@ TEST(BondedTupleCache, CoefficientPreservesPartitionAcrossRebuilds)
     cache.clear();
     EXPECT_FALSE(cache.coefficient(7).has_value());
     EXPECT_EQ(cache.coefficient(2000000000), 3);
-    EXPECT_LT(cache.coefficient(0).value(), 0);
-    EXPECT_LT(cache.coefficient(-1).value(), 0);
+    EXPECT_EQ(cache.coefficient(0), -1);
+    EXPECT_EQ(cache.coefficient(-1), -1);
 }
 
 TEST(BondedTypes, ConstructorRejectsAmbiguousAndNegativeKeys)

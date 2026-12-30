@@ -42,12 +42,13 @@ ATV_PERF_CASE(s, {"md.hybrid-bonded-cpu",
     for (int i = 0; i < n; ++i)
     {
         const int j = i % length;
+        const int layer = i / (length * 40);
         initial.span(kAtom_tag)[i] = i + 1;
         initial.span(kAtom_type)[i] = 0;
         initial.span(kAtom_mass)[i] = 1;
         initial.span(kAtom_x)[i] = (j + 0.5) * spacing;
         initial.span(kAtom_y)[i] = (i / length % 40 + 0.5) * spacing + 0.17 * std::cos(1.7 * j);
-        initial.span(kAtom_z)[i] = (i / (length * 40) + 0.5) * spacing + 0.17 * std::sin(1.7 * j);
+        initial.span(kAtom_z)[i] = (layer + 0.5) * spacing + 0.17 * std::sin(1.7 * j);
         initial.span(kAtom_vx)[i] = 0.5 * std::sin(0.31 * i);
         initial.span(kAtom_vy)[i] = 0.5 * std::sin(0.31 * i + 1);
         initial.span(kAtom_vz)[i] = 0.5 * std::sin(0.31 * i + 2);

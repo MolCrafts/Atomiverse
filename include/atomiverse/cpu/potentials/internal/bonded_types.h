@@ -52,9 +52,13 @@ class BondedTypes
         if (!types || std::ranges::none_of(types->entries_, [style](const Entry& e) { return e[1] == style; }))
             throw std::invalid_argument("no bonded types for this style");
         if constexpr (requires { term.set_.cache_; })
+        {
             term.set_.cache_.assign(std::move(types), style);
+        }
         else
+        {
             term.cache_.assign(std::move(types), style);
+        }
     }
 
   private:

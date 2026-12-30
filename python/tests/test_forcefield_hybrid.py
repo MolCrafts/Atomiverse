@@ -103,7 +103,14 @@ def test_compile_mixed_improper_and_unstyled_specials():
 @pytest.mark.parametrize("bad", [-1, 2**31, 1.5])
 def test_compile_rejects_invalid_ids(bad):
     ff, f = _torsions(["sum"])
-    f["dihedrals"].insert("type_id", np.asarray([bad]))
+    ff.get_style("dihedral", "periodic").get_type_by_name("sum").set(lammps_type_id=bad)
+    with pytest.raises(atv.forcefield.ForceFieldError, match="dihedrals: periodic sum has invalid source ID"):
+        atv.forcefield.compile(ff, f, units="real")
+
+
+def test_compile_rejects_topology_id_overflow():
+    ff, f = _torsions(["sum"])
+    f["dihedrals"].insert("type_id", np.asarray([2**31], dtype=np.uint64))
     with pytest.raises(atv.forcefield.ForceFieldError, match="dihedrals row 0"):
         atv.forcefield.compile(ff, f, units="real")
 
@@ -119,4 +126,19 @@ def test_compile_rejects_nonzero_weight_in_mixed_group():
     ff, f = _torsions(["signed", "sum"])
     ff.get_style("dihedral", "charmm").get_type_by_name("signed").set(w=0.5)
     with pytest.raises(atv.forcefield.ForceFieldError, match="weight"):
+        atv.forcefield.compile(ff, f, units="real")
+
+
+def test_compile_rejects_overlapping_names():
+    ff, f = _torsions(["signed"])
+    a = ff.get_style("atom", "full").get_type_by_name("a")
+    ff.get_style("dihedral", "periodic").def_type("signed", a, a, a, a, k1=1, periodicity1=2, phase1=0)
+    with pytest.raises(atv.forcefield.ForceFieldError, match=r"dihedrals row 0.*signed.*charmm.*periodic"):
+        atv.forcefield.compile(ff, f, units="real")
+
+
+def test_compile_rejects_one_label_with_two_ids():
+    ff, f = _torsions(["sum", "sum"])
+    f["dihedrals"].insert("type_id", np.asarray([1, 2], dtype=np.uint64))
+    with pytest.raises(atv.forcefield.ForceFieldError, match=r"dihedrals row 1.*sum.*conflicting"):
         atv.forcefield.compile(ff, f, units="real")
