@@ -7,7 +7,7 @@
 /// atv_perf run --case gpw.berry-cpu --repeats 1 --warmup 0 took 6.535 s.
 /// CP2K 2026.2 cp2k.psmp -i pin.inp took 17.015 s (CP2K total, complex
 /// 1x1x2 grid, occupied Wannier90 links, EPS_SCF 1e-8).
-/// Polar water from test_gpw_berry.py on the same CPU and threads, PBE
+/// Polar water from test_berry_polarization.cpp on the same CPU and threads, PBE
 /// 240 Ry, 1x1x2, EPS_SCF 1e-8. BerryPolarization.compute(method, frame)
 /// and CP2K 2026.2 cp2k.psmp -i pin.inp (MOMENTS PERIODIC, doubled z)
 /// took respectively 5.171 and 13.582 s for 3x3x2 (54 atoms), 13.219 and
