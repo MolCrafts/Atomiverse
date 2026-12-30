@@ -1,5 +1,9 @@
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
+#include "atomiverse/cpu/scf/internal/mean_field_energy.h"
 #include "atomiverse/cpu/scf/internal/uccsd_cycle.h"
+#include "atomiverse/cpu/scf/spin_analysis.h"
+#include "cpu/scf/pins/ueom_ip.h"
 #include <gtest/gtest.h>
 
 namespace
@@ -113,6 +117,48 @@ TEST_F(UccsdCycle, UpdateContractsOneHolePairAgainstFourParticlePairs)
     EXPECT_DOUBLE_EQ(cycle.ladder[5], 0.);
     EXPECT_DOUBLE_EQ(cycle.ladder[6], 0.);
     EXPECT_DOUBLE_EQ(cycle.ladder[7], 0.);
+}
+
+TEST_F(UccsdCycle, EnergyMatchesIonizationParentsAtFixedAmplitudes)
+{
+    for (const auto& p : ueom_ip::parents())
+    {
+        SCOPED_TRACE(p.name);
+        ueom_ip::ReferenceState state(p);
+        // Validate the reference energy and spin of the supplied determinant.
+        using Spin = SlaterDeterminant::Spin;
+        const auto& ao = state.ints;
+        const auto& parent = state.det;
+        const double m = 0.5 * (p.na - p.nb);
+        const double excess = compute_spin_contamination(parent.coefficients(Spin::alpha),
+                                                         parent.coefficients(Spin::beta), ao.S, p.na, p.nb);
+        ASSERT_NEAR(m * (m + 1.) + excess, p.spin_square, 1e-7);
+        const auto pa = parent.density(Spin::alpha);
+        const auto pb = parent.density(Spin::beta);
+        internal::ExactJK jk;
+        jk.prepare(ao.view());
+        RealMatrix ja, jb, ka, kb;
+        jk.compute(pa, ja, ka);
+        jk.compute(pb, jb, kb);
+        const RealMatrix h = ao.Hcore + ja + jb;
+        const auto energy = internal::mean_field_energy_at_density(false, true, ao.Hcore, h - ka, h - kb, {}, pa, pb,
+                                                                   0., 0., ao.V_nuc, 0., 0.);
+        ASSERT_NEAR(energy.total, p.uhf, 1e-8);
+        state.cycle.energy();
+        EXPECT_NEAR(state.cycle.e_corr, p.ccsd - p.uhf, 1e-8);
+        EXPECT_NEAR(energy.total + state.cycle.e_corr, p.ccsd, 1e-8);
+    }
+}
+
+TEST_F(UccsdCycle, UpdateLeavesFixedIonizationAmplitudesStationary)
+{
+    for (const auto& p : ueom_ip::parents())
+    {
+        SCOPED_TRACE(p.name);
+        ueom_ip::ReferenceState state(p);
+        state.cycle.update();
+        EXPECT_LT(state.cycle.residual(), 1e-10);
+    }
 }
 
 TEST_F(UccsdCycle, EnergyCountsCoulombOnceWithExchangeSigns)

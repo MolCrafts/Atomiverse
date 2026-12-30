@@ -1,5 +1,8 @@
+#include "atomiverse/cpu/scf/internal/charged_davidson.h"
 #include "atomiverse/cpu/scf/internal/ueom_ip.h"
+#include "cpu/scf/pins/ueom_ip.h"
 #include <gtest/gtest.h>
+#include <numeric>
 
 namespace ATV::cpu::scf::internal
 {
@@ -28,6 +31,32 @@ class UeomIp : public testing::Test
         s.t2 = s.oooo = s.ooov = s.ovov = s.oovv = s.ovvv = xt::zeros<double>({3, 3, 3, 3});
     }
 };
+
+TEST_F(UeomIp, ApplyReproducesVerticalRemovalEigenpairs)
+{
+    for (const auto& p : ueom_ip::parents())
+    {
+        SCOPED_TRACE(p.name);
+        const ueom_ip::ReferenceState state(p);
+        const auto& ground = state.cycle.solution;
+        const EomImds im(ground, EomImds::Sector::Ionization);
+        Operator alpha(im, ground.n_alpha, ground.n_vir_a, Spin::Alpha);
+        Operator beta(im, ground.n_alpha, ground.n_vir_a, Spin::Beta);
+        ASSERT_EQ(p.input.right.size(), p.roots_ev.size());
+        for (std::size_t k = 0; k < p.roots_ev.size(); ++k)
+        {
+            SCOPED_TRACE(k);
+            // A single action on a normalized right eigenvector gives
+            // omega = r^T J r and the full residual J r - omega r.
+            const auto& r = p.input.right[k];
+            auto image = (k == p.beta_root ? beta : alpha).apply(r);
+            const double omega = std::inner_product(r.begin(), r.end(), image.begin(), 0.);
+            EXPECT_NEAR(omega * units::kHartreeInEv, p.roots_ev[k], 1e-5);
+            subtract_scaled(image, omega, r);
+            EXPECT_LT(std::sqrt(std::inner_product(image.begin(), image.end(), image.begin(), 0.)), 1e-9);
+        }
+    }
+}
 
 TEST_F(UeomIp, ApplyCountsBothHoleEnergiesOnce)
 {
