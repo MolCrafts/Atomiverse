@@ -87,7 +87,7 @@ TEST(UCphfPack, HessianMatchesOpenShellMatricesWithCachedAndDirectExchange)
     const auto check = [&](const ATV::cpu::Frame& frame, BasisSet basis, int charge, int beta, double energy,
                            double spin_square, std::span<const double> expected) {
         SCOPED_TRACE(energy);
-        const internal::IntegralWorkspace pack{frame, basis, charge, true, {}, {}, false, true};
+        const internal::IntegralWorkspace pack{frame, basis, charge, false, {}, {}, false, true};
         RealMatrix ca, cb;
         std::vector<double> ea, eb;
         orbitals(ca, ea, cb, eb);
@@ -113,7 +113,9 @@ TEST(UCphfPack, HessianMatchesOpenShellMatricesWithCachedAndDirectExchange)
         xt::xtensor<double, 4> dfa = deriv.dT + deriv.dV;
         auto dfb = dfa;
         accumulate_two_electron_fock_derivative_uhf(dfa, dfb, pack, pa, pb);
-        internal::UCphfPack response(det, pack, pack.ERI, deriv.dS, dfa, dfb);
+        // Keep dense ERIs separate. ExactJK always caches a materialized tensor.
+        const auto eri = pack.eri_working();
+        internal::UCphfPack response(det, pack, eri, deriv.dS, dfa, dfb);
         response.solve();
         for (double mb : {0., 4000.})
         {
