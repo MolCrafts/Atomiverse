@@ -135,7 +135,8 @@ double geometry_dispersion_energy(const std::vector<GpwAtom>& atoms, const std::
                 return xdm_pbe(sites.z, sites.pos, cell.data(), periodic, kPairCutoffBohr).energy;
             },
             [&](const ATV::gpw::MBD& model) {
-                return mbd_pbe(mbd_rsscs_energy, sites, cell, model, volume_ratios, /*screened_alpha=*/nullptr);
+                return mbd_pbe(mbd_rsscs_energy, sites, cell, model, volume_ratios, /*screened_alpha=*/nullptr,
+                               /*derivatives=*/nullptr);
             },
             [](const auto&) { return 0.0; }},
         dispersion);

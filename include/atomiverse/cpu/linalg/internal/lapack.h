@@ -35,6 +35,8 @@ extern "C"
     // Pivoted symmetric solves.
     void dsysv_(const char* uplo, const int* n, const int* nrhs, double* a, const int* lda, int* ipiv, double* b,
                 const int* ldb, double* work, const int* lwork, int* info);
+    void dsytrs_(const char* uplo, const int* n, const int* nrhs, const double* a, const int* lda, const int* ipiv,
+                 double* b, const int* ldb, int* info);
     void zsysv_(const char* uplo, const int* n, const int* nrhs, double* a, const int* lda, int* ipiv, double* b,
                 const int* ldb, double* work, const int* lwork, int* info);
     // Complex Schur decomposition, with optional eigenvalue ordering.

@@ -61,6 +61,8 @@ class TkatchenkoScheffler
     [[nodiscard]] const Correction& correction() const;
 
   private:
+    friend class MBD;
+    static internal::IntegralView solve_rhf(RHF& hf, Frame& frame, GradientResult* forces);
     template <class Method>
     static void validate_reference(const Method& method, const Frame& frame, std::span<std::size_t> index = {});
     template <bool forces, class Method>

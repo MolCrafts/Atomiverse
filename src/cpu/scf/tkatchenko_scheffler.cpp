@@ -4,8 +4,6 @@
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/neighbor/nearest_pairs.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
-#include "atomiverse/cpu/scf/internal/cphf_pack.h"
-#include "atomiverse/cpu/scf/internal/integral_derivatives.h"
 #include "atomiverse/cpu/scf/internal/ts_grid.h"
 #include "atomiverse/cpu/scf/internal/ts_host.h"
 #include "atomiverse/cpu/scf/internal/ts_rks_response.h"
@@ -130,12 +128,28 @@ std::vector<double> TkatchenkoScheffler::calc_volumes(Frame& frame)
     if (!std::holds_alternative<RHF*>(reference_))
         throw std::invalid_argument("TS calc_volumes requires RHF");
     auto& hf = *std::get<RHF*>(reference_);
+    const auto pack = solve_rhf(hf, frame, nullptr);
+    const auto density = hf.determinant().density_total();
+    return internal::TsGrid(pack, density).volumes();
+}
+
+internal::IntegralView TkatchenkoScheffler::solve_rhf(RHF& hf, Frame& frame, GradientResult* forces)
+{
     validate_reference(hf, frame);
-    hf.calc_energy(frame);
+    if (forces)
+    {
+        *forces = hf.calc_forces(frame);
+    }
+    else
+    {
+        hf.calc_energy(frame);
+    }
     if (!hf.converged() || !hf.has_result())
         throw std::runtime_error("Hirshfeld volumes require a converged RHF density");
-    const auto density = hf.determinant().density_total();
-    return internal::TsGrid(hf.integral_view_(), density).volumes();
+    const auto pack = hf.integral_view_();
+    if (forces)
+        check_hessian_preconditions("Hirshfeld response", hf.converged(), hf.stop_reason(), pack);
+    return pack;
 }
 
 template <bool forces, class Method>
@@ -223,24 +237,14 @@ auto TkatchenkoScheffler::calculate_(Method& method, Frame& frame)
         ts.fixed_forces = -grad;
         std::vector<double> lambda(n);
         std::ranges::transform(atoms, lambda.begin(), &Atom::adjoint);
-        const auto potential = grid.reverse(lambda, grad);
         if constexpr (std::is_same_v<Method, RKS>)
         {
+            const auto potential = grid.reverse(lambda, grad);
             grad += internal::TsRksResponse(det, pack).contract_density_response(frame, method, potential);
         }
         else
         {
-            // RHF nuclear skeleton and overlap response as in Hessian<RHF>::run.
-            xt::xtensor<double, 4> rebuilt;
-            if (!pack.ERI.size())
-                rebuilt = pack.eri_working();
-            const auto& eri = pack.ERI.size() ? pack.ERI : rebuilt;
-            const internal::OrbitalHessian oh{det, eri};
-            const IntegralDerivPack derivatives{pack};
-            xt::xtensor<double, 4> df = derivatives.dT + derivatives.dV;
-            accumulate_two_electron_fock_derivative(df, pack, density);
-            internal::CphfPack cphf{det, oh, pack, eri, derivatives.dS, df};
-            grad += cphf.contract_density_response(potential);
+            grid.add_rhf_response(det, lambda, grad);
         }
         ts.total = GradientResult{FromHartreeBohr{}, grad, energy};
         internal::apply_ts_correction(frame, result, ts.total);

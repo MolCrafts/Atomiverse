@@ -611,6 +611,17 @@ ATV_PERF_CASE(
         });
 }
 
+// atv_perf run --case scf.mbd-forces-cpu --size 9 --threads 1 --warmup 0 --repeats 1
+// Nine methanols (54 atoms), 9 Bohr spacing, RHF/STO-3G (1e-11 Ha, 1e-9 residual),
+// signed level 3, beta=.83, a=6, 15 nodes. After a one-molecule warm-up, best of five
+// alternating calls on one AMD EPYC 9655 thread, load 13–104. Atomiverse 42.1047 s,
+// PySCF 2.15.1 (analytic gradients, dense singlet response) + libMBD 0.16.0 96.0592 s.
+ATV_CALL("mbd-forces", methanols, 9, {
+    RHF hf{BasisSet::STO3G, 0, 1e-11, 200};
+    hf.set_convergence(1e-11, 1e-9);
+    return magnitude(MBD{hf}.calc_forces(frame).forces);
+});
+
 // Hartree-Fock and its options
 // atv_perf run --case scf.dhf-forces-cpu --size 11 --threads 1 --warmup 0 --repeats 1
 // 11 HF (22 atoms), STO-3G, point nuclei, core guess, full Coulomb, 1e-11 Ha and 1e-8 orbital residual.

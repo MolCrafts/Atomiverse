@@ -12,7 +12,7 @@ import molpy
 import numpy as np
 import pytest
 from _domains import skip_module_unless
-from test_scf import _ANGSTROM_IN_BOHR, _make_frame
+from test_scf import _ANGSTROM_IN_BOHR, _HARTREE_IN_EV, _HARTREE_PER_BOHR_IN_EV_PER_ANGSTROM, _make_frame
 from test_tkatchenko_scheffler import _PINS, _frame, _rhf
 
 skip_module_unless("ATV_BUILD_HF")
@@ -128,3 +128,29 @@ def test_concurrent_snapshot():
             assert energy == pytest.approx(-0.00020826906952864377, abs=1e-8, rel=0)
             # Another call may have finished before this reader acquired the GIL.
             assert any(np.allclose(snapshot, np.array(_ALPHA)[order], rtol=1e-6, atol=0) for order in orders)
+
+
+def test_relaxed_forces_write_frame_units_and_own_snapshots():
+    frame = _make_frame([1, 1], [1.008, 1.008], [(0.0, 0.0, 0.0), (0.0, 0.0, 1.4)])
+    frame.box = None
+    frame.meta["units_style"] = "electron"
+    reference = _rhf()
+    model = atv.scf.MBD(reference, beta=0.83)
+    with pytest.raises(RuntimeError, match="calc_forces"):
+        _ = model.adjoint
+    total = model.calc_forces(frame)
+    assert reference.mulliken()[0].shape == model.adjoint.shape == (2,)
+    assert total.shape == model.fixed_forces.shape == model.correction_forces.shape == (2, 3)
+    assert frame.meta["energy"] == pytest.approx(reference.energy() + model.correction_energy / _HARTREE_IN_EV)
+    columns = np.column_stack([frame["atoms"]["f" + k] for k in "xyz"])
+    np.testing.assert_allclose(total, columns * _HARTREE_PER_BOHR_IN_EV_PER_ANGSTROM, atol=1e-12)
+    snapshot = model.correction_forces
+    snapshot.fill(np.nan)
+    assert np.isfinite(model.correction_forces).all()
+    with pytest.raises(AttributeError):
+        model.adjoint = None
+    model.calc_energy(frame)
+    with pytest.raises(RuntimeError, match="calc_forces"):
+        _ = model.fixed_forces
+    with pytest.raises(ValueError, match="RHF"):
+        atv.scf.MBD().calc_forces(frame)
