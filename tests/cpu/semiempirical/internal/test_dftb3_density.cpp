@@ -118,7 +118,7 @@ void update_density(cpu::Frame& frame, const DFTB3::Sampling& sampling, const KM
     DFTB3 method{DftbSkSet::ThreeOb, DftbBoundary::lattice};
     method.set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa);
     method.set_k_points(sampling);
-    cpu::semiempirical::internal::Dftb3Density density(frame, method);
+    cpu::semiempirical::internal::Dftb3Density density(frame, method, want_forces);
     std::optional<cpu::NeighborList<>> neighbor;
     std::optional<cpu::FramePairs> pairs;
     std::optional<cpu::semiempirical::internal::DftbImages> rows;
@@ -137,7 +137,7 @@ void update_density(cpu::Frame& frame, const DFTB3::Sampling& sampling, const KM
         rows.emplace(pairs->context(), reach, density.angstrom_per_length() * units::kAngstromInBohr);
     }
     const auto* images = rows ? &*rows : nullptr;
-    const double repulsion = density.prepare_geometry(frame, method, images);
+    const double repulsion = density.prepare_geometry(frame, method, basis_data::k3obHubbardDerivsHa, images);
     std::vector<double> input(expected.charges.size());
     std::vector<double> output(input.size());
     std::ranges::transform(expected.charges, input.begin(), std::negate{});

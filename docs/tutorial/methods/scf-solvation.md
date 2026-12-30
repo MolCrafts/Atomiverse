@@ -1,6 +1,6 @@
 # Polarizable continuum solvation (PCM)
 
-A polarizable continuum model embeds the molecule in a cavity inside a
+An equilibrium polarizable continuum model embeds the molecule in a cavity inside a
 dielectric; apparent surface charges \(q_k\) on the cavity tesserae respond
 to the solute potential \(V_k\) and add the electrostatic free energy
 \(\Delta G_{\mathrm{el}} = \tfrac12 \sum_k q_k V_k\) (stabilizing ⇒
@@ -13,7 +13,16 @@ exposes the wrapped method, and `calc_forces(frame)` returns the forces of the
 total free energy (`cpu::scf::GradientResult`). In Python, `scf.CPCM` has the
 same `calc_energy(frame)` and `calc_forces(frame)`.
 
-The sections below cover the IEF-PCM energy and the C-PCM forces, on the CPU.
+For [Kohn–Sham energies in Python](../molecular-environment.md#continuum-solvation),
+use `atv.scf.RKSCPCM("6-31G*", "PBE")` for closed shells or
+`atv.scf.UKSCPCM("6-31G*", 5, 4, "PBE", charge=1)` for the water cation.
+At each iteration the field responds to the doubly occupied density
+or the sum of both spin densities. The Kohn–Sham energy includes
+\(\Delta G_{\mathrm{el}}\) once. Read that term in Hartree with `e_solvent()`
+after `calc_energy(frame)` converges. The relaxed solvent and vacuum totals
+also differ by the electronic relaxation energy.
+
+The sections below cover vertical C-PCM energies, equilibrium IEF-PCM energies and equilibrium C-PCM forces.
 
 Record of the comparison with the reference program: [`regressions/scf/solvation/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/solvation).
 
@@ -28,9 +37,54 @@ Record of the comparison with the reference program: [`regressions/scf/solvation
   through the smooth switching function of Lange and Herbert
   ([doi:10.1063/1.3511297](https://doi.org/10.1063/1.3511297)), for C-PCM, COSMO and
   IEF-PCM alike, so the energy is smooth in the nuclear coordinates. PySCF uses
-  the same surface. The electrons see point charges here and Gaussian
-  charges in PySCF; for this molecule the difference is about 1e-5 Ha.
+  the same surface. Nuclei and electrons interact with normalized Gaussian
+  charges on the surface.
 - Oracle: PySCF **2.14.0** `solvent.PCM`.
+
+## Vertical nonequilibrium C-PCM {#vertical-cpcm}
+
+For a vertical transition use `target.set_nonequilibrium(reference, eps_optical)`
+after the equilibrium reference has converged. Then call `target.calc_energy(frame)`
+at unchanged nuclear positions. The [water example](../molecular-environment.md#vertical-c-pcm-energies)
+uses closed-shell molecular RHF and two charge states. The reference and
+target must have identical static dielectric and cavity settings. The target
+can use its own basis. Forces are unavailable for this fixed solvent state.
+
+Let \(V_i=V_{\rm nuc}+B:P_i\) be the solute potential at the surface
+points, with negative unit-charge attraction matrices \(B\). Define
+\(R(\varepsilon)=-(1-1/\varepsilon)S^{-1}\) for the switched Coulomb
+matrix \(S\). Write \(R_s\) for the static response and \(R_o\) for
+the optical response. With \(1\leq\varepsilon_o\leq\varepsilon_s\), freeze
+
+\[
+q_s=(R_s-R_o)V_0,\qquad W_s=-\tfrac12 V_0^Tq_s .
+\]
+
+Charging the slow polarization from zero to its reference value costs
+\(W_s\) because the restoring potential grows linearly. In the target
+only \(q_f=R_oV_1\) responds to the density. The solvent contribution
+returned by `e_solvent()` in Hartree is
+
+\[
+G_{\rm el}=\tfrac12 V_1^T q_f + V_1^T q_s + W_s
+ = \tfrac12 V_1^T R_s V_1
+ - \tfrac12 (V_1-V_0)^T(R_s-R_o)(V_1-V_0).
+\]
+
+The last term is a nonnegative penalty. It vanishes at equal potentials or
+equal dielectrics. At unit optical dielectric the frozen field and work remain.
+The density derivative adds \(B^T(q_f+q_s)\) to the Fock matrix. Subtracting
+its half trace from the RHF energy before adding \(G_{\rm el}\) counts the
+solvent once. For \(M\) surface points both states share one \(O(M^3)\)
+Cholesky factorization, with \(O(M^2)\) work per surface solve.
+
+For the water geometry above with STO-3G, charge 0 to +2 and optical
+dielectric 1.78, the static-plus-penalty expression gives a total of
+−73.872869970738 Hartree and a solvent term of −0.259023420121 Hartree.
+The independent calculation used PySCF 2.15.1 RHF, the switched surface
+and Gaussian surface charges, with energy and residual thresholds of \(10^{-11}\).
+Each energy is checked to \(10^{-9}\) Hartree. The fixed angular grid
+introduces orientation error in numerical derivatives.
 
 ## ief-pcm-h2o — IEF-PCM, H₂O / 6-31G* {#ief-pcm-h2o}
 
@@ -60,9 +114,9 @@ double e_solv = sol.e_solvent();   // ΔG_el [Ha]
 
 | Quantity | Pin (Ha) | Tol |
 | -------- | -------: | --- |
-| \(\Delta G_{\mathrm{el}}\) | **−0.01265803490853** | **1.2e-5** (point against Gaussian surface charges in the AO potential) |
+| \(\Delta G_{\mathrm{el}}\) | **−0.01265803490853** | **1e-8** |
 | \(E_{\mathrm{gas}}\) | −76.010504988256 | diagnostic |
-| \(E_{\mathrm{IEF}}\) total | −76.022025167150 | diagnostic |
+| \(E_{\mathrm{IEF}}\) total | −76.022025167150 | **1e-8** |
 
 #### Speed
 

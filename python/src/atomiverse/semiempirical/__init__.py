@@ -75,6 +75,18 @@ def GFN1(
     open shells use separate Fermi levels on shared orbitals and the
     thermal constant of the reference data (3.166808578545117e-6 Hartree/K).
     CUDA requires a singlet.
+    On CPU, last_orbital_energies() copies all accepted spatial levels in ascending
+    order, aligned with last_occupations(). last_homo_lumo_gap() uses the integer
+    alpha count before smearing. Both use eV regardless of Frame units.
+    A missing frontier level gives a NaN gap even with a valid spectrum.
+
+    On CPU, SCC failure or a change to the convergence tolerance, mixing
+    fraction or iteration limit restores the initial result state. Orbital
+    energies, occupations and charges are empty. The gap, free energy and
+    internal energy are NaN. Electron count, entropy, SCC iterations and
+    residual are zero. Rejected or unchanged settings preserve the result.
+    Failed calc_energy and calc_forces calls leave the Frame unchanged.
+
     CPU iteration counts include any initial block charge estimates.
     Convergence always requires the full molecular shell residual.
     calc_energy(frame) writes free energy. calc_forces(frame) also returns analytic forces.
@@ -212,7 +224,9 @@ DFTB3 = _cpp.DFTB3
 #: Published 3ob-3-1 Hubbard derivatives [Ha], indexed by atomic number.
 k3obHubbardDerivsHa = _cpp.k3obHubbardDerivsHa
 
-#: Closed-shell GFN2-xTB for isolated H/C/N/O/F molecules.
+#: Closed-shell GFN2-xTB for H/C/N/O/F. The default is an isolated molecule.
+#: For a neutral periodic cell, use boundary=DftbBoundary.lattice and
+#: calc_stress(frame) for compression-positive tensor stress at Gamma.
 GFN2 = _cpp.GFN2
 
 #: Cluster vs lattice Hamiltonian of the frame. These are
@@ -226,6 +240,9 @@ DftbSkSet = _cpp.DftbSkSet
 
 #: D3(BJ) dispersion parameters for ``DFTB2.set_dispersion``.
 DftbD3 = _cpp.DftbD3
+
+#: Shell integrals [Ha] for the molecular on-site correction.
+DftbOnsiteIntegral = _cpp.DftbOnsiteIntegral
 
 #: Regular k-point mesh for periodic DFTB calculations.
 MonkhorstPack = _cpp.MonkhorstPack
@@ -259,6 +276,7 @@ __all__ = [
     "AM1Result",
     "DftbBoundary",
     "DftbD3",
+    "DftbOnsiteIntegral",
     "DftbSkSet",
     "DftbSpinConstant",
     "EnergyResult",

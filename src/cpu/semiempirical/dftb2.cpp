@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -23,6 +24,7 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/electronic/aspc_predictor.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
 
 namespace ATV::cpu::semiempirical
 {
@@ -39,8 +41,8 @@ DFTB2::DFTB2(DftbSkSet sk_set, DftbBoundary boundary, int charge, int multiplici
         throw std::invalid_argument("DFTB2: electronic_temperature must be finite and >= 0 K");
     if (electronic_temperature > 0 && (multiplicity != 1 || boundary != DftbBoundary::cluster))
         throw std::invalid_argument("DFTB2: a positive electronic_temperature needs a closed-shell cluster");
-    if (sk_set == DftbSkSet::ThreeOb && (multiplicity != 1 || charge != 0))
-        throw std::invalid_argument("DFTB2: ThreeOb needs a neutral closed shell; use MioSketch for charge or spin");
+    if (sk_set == DftbSkSet::ThreeOb && (multiplicity != 1 || (boundary != DftbBoundary::cluster && charge != 0)))
+        throw std::invalid_argument("DFTB2: ThreeOb requires a closed shell and a neutral lattice");
     cpu::Driver<ATV::scc::Phase>::build();
 }
 
@@ -67,6 +69,8 @@ void DFTB2::set_dispersion(std::optional<DftbD3> d3)
             if (!std::isfinite(value))
                 throw std::invalid_argument("DFTB2: the D3 damping parameters must be finite");
         }
+        if (d3->periodic && onsite_)
+            throw std::invalid_argument("DFTB2: on-site correction needs cluster D3");
         if (d3->periodic && electronic_temperature_ > 0)
             throw std::invalid_argument("DFTB2: a positive electronic_temperature needs cluster D3");
     }
@@ -95,6 +99,8 @@ void DFTB2::set_spin(std::vector<basis_data::DftbSpinConstant> w_ha, bool shell_
     if (!std::ranges::all_of(u_eff, [](double u) { return u >= 0.0 && std::isfinite(u); }))
         throw std::invalid_argument("DFTB2: u_eff must be finite and >= 0 eV");
     const bool hubbard = std::ranges::any_of(u_eff, [](double u) { return u > 0.0; });
+    if (hubbard && onsite_)
+        throw std::invalid_argument("DFTB2: on-site correction is incompatible with u_eff");
     if ((shell_resolved || hubbard) && (sk_set_ != DftbSkSet::MioSketch || electronic_temperature_ > 0))
         throw std::invalid_argument("DFTB2: shell-resolved spin and u_eff need MioSketch at 0 K");
     if (shell_resolved && boundary_ != DftbBoundary::cluster)
@@ -155,10 +161,11 @@ DFTB2::DFTB2(DFTB2&& other) noexcept(false)
       electronic_temperature_(other.electronic_temperature_), ewald_cutoff_(other.ewald_cutoff_),
       ewald_accuracy_(other.ewald_accuracy_), dispersion_(other.dispersion_), k_points_(other.k_points_),
       spin_w_ha_(std::move(other.spin_w_ha_)), shell_resolved_spin_(other.shell_resolved_spin_), u_eff_(other.u_eff_),
-      workspace_(std::move(other.workspace_)), occupations_(std::move(other.occupations_)), entropy_(other.entropy_),
-      internal_energy_(other.internal_energy_), e_band_(other.e_band_), e_scc_(other.e_scc_), e_rep_(other.e_rep_),
-      e_disp_(other.e_disp_), e_u_(other.e_u_), scc_residual_(other.scc_residual_), last_stress_(other.last_stress_),
-      stress_scale_(other.stress_scale_), last_dq_(std::move(other.last_dq_)), last_spin_(std::move(other.last_spin_))
+      onsite_(std::move(other.onsite_)), workspace_(std::move(other.workspace_)),
+      occupations_(std::move(other.occupations_)), entropy_(other.entropy_), internal_energy_(other.internal_energy_),
+      e_band_(other.e_band_), e_scc_(other.e_scc_), e_rep_(other.e_rep_), e_disp_(other.e_disp_), e_u_(other.e_u_),
+      scc_residual_(other.scc_residual_), last_stress_(other.last_stress_), stress_scale_(other.stress_scale_),
+      last_dq_(std::move(other.last_dq_)), last_spin_(std::move(other.last_spin_))
 {
     workspace_->owner = this;
 }
@@ -206,6 +213,8 @@ Box DFTB2::Workspace::cell_in_angstrom(const Frame& frame)
 
 void DFTB2::prepare_neighbor_cell(const Frame& frame) const
 {
+    if (sk_set_ != DftbSkSet::ThreeOb || boundary_ != DftbBoundary::lattice)
+        return;
     if (!workspace_->gamma_3ob)
     {
         workspace_->prepare_spin(frame);
@@ -232,7 +241,6 @@ void DFTB2::prepare(const BuildContext& ctx)
 
 void DFTB2::build(const BuildContext& ctx)
 {
-    workspace_->prepare_force_3ob(ctx.frame);
     if (ctx.runtime.exec.runtime)
     {
         build_on(*ctx.runtime.exec.runtime);
@@ -241,6 +249,7 @@ void DFTB2::build(const BuildContext& ctx)
     {
         prepare(ctx);
     }
+    workspace_->prepare_force_3ob(ctx.frame);
 }
 
 void DFTB2::destroy(const DestroyContext& ctx)
@@ -284,14 +293,13 @@ std::array<double, 6> DFTB2::calc_stress(Frame& frame)
         accept_units(frame);
         return last_stress();
     }
-    workspace_->prepare_force_3ob(frame);
     workspace_->prepare_dispersion(frame);
     compute(frame, false, true, true, nullptr);
     publish(frame, false, true, false);
     return last_stress();
 }
 
-bool DFTB2::provides_system_stress() const { return !has_hubbard_u(); }
+bool DFTB2::provides_system_stress() const { return !onsite_ && !has_hubbard_u(); }
 
 void DFTB2::launch(const LaunchContext& ctx)
 {
@@ -310,7 +318,7 @@ void DFTB2::launch(const LaunchContext& ctx)
     const bool force = ctx.forces_requested;
     const bool stress = ctx.stress_requested && provides_system_stress();
     compute(ctx.frame, force, stress, !(ctx.runtime.exec.initializing_forces || ctx.runtime.exec.trial_evaluation),
-            ctx.runtime.exec.runtime, &ctx);
+            &ctx);
     publish(ctx.frame, force, stress, true);
 }
 
@@ -420,9 +428,66 @@ void DFTB2::Workspace::require_finite(bool want_forces, bool want_stress) const
     }
 }
 
-void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_step, Runtime* host,
-                    const LaunchContext* launch_ctx)
+namespace
 {
+double checked_extent(const Frame& f)
+{
+    if (f.nlocal() < 1)
+        throw std::invalid_argument("DFTB2: empty frame");
+    double extent = 0.;
+    const std::array coordinates{f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z)};
+    for (const auto& component : coordinates)
+    {
+        for (int a = 0; a < f.nlocal(); ++a)
+        {
+            if (!std::isfinite(component[a]))
+                throw std::invalid_argument("DFTB2: non-finite coordinate");
+            extent = std::max<double>(extent, std::abs(component[a]));
+        }
+    }
+    return extent;
+}
+
+// Both sums borrow the same list. A standalone snapshot owns the wrapped
+// positions and their images until the last dispersion derivative is read.
+class PeriodicRows
+{
+  public:
+    PeriodicRows(const NeighborConsumer& method, const Frame& frame, double extent, const LaunchContext* mounted)
+        : reach_(method.neighbor_cutoff()), context_(mounted)
+    {
+        if (reach_ == 0.)
+            return;
+        if (!mounted)
+        {
+            // Pad only the candidate radius because the cell list has a strict distance bound.
+            const double pad = 16 * std::numeric_limits<StorageReal>::epsilon() * std::max(reach_, extent);
+            snapshot_.emplace(frame, reach_ + pad, NeighborListMode::Full);
+            context_ = &local_.emplace(snapshot_->context());
+            return;
+        }
+        // ScopedFrame converts coordinates but the list retains the parent's length unit.
+        const auto& runtime = mounted->runtime;
+        const auto* parent = runtime.exec.inherited_units;
+        reach_ = method.cutoff_conversion(parent ? *parent : runtime.units)(reach_);
+        const auto* list = runtime.md.full_pair_list;
+        if (!list || !(list->cutoff >= reach_))
+            throw std::runtime_error("DFTB2 requires a full NeighborList covering its cutoff");
+    }
+    [[nodiscard]] const LaunchContext* context() const { return context_; }
+    [[nodiscard]] double reach() const { return reach_; }
+
+  private:
+    double reach_;
+    const LaunchContext* context_;
+    std::optional<FramePairs> snapshot_;
+    std::optional<LaunchContext> local_;
+};
+} // namespace
+
+void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_step, const LaunchContext* mounted)
+{
+    Runtime* host = mounted ? mounted->runtime.exec.runtime : nullptr;
     // A cluster has no lattice sums that would find the wrapped half of a molecule.
     std::optional<cpu::internal::OpenPositions> open;
     if (boundary_ == DftbBoundary::cluster)
@@ -445,20 +510,12 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     mutable_outer_status().reset();
     for (auto& component : workspace_->force)
         component.assign(static_cast<std::size_t>(f.nlocal()), 0.0);
-    if (f.nlocal() < 1)
-        throw std::invalid_argument("DFTB2: empty frame");
-    const std::array coordinates{f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z)};
-    for (const auto& component : coordinates)
-    {
-        for (int a = 0; a < f.nlocal(); ++a)
-        {
-            if (!std::isfinite(component[a]))
-                throw std::invalid_argument("DFTB2: non-finite coordinate");
-        }
-    }
+    const double extent = checked_extent(f);
 
     const bool any_u = has_hubbard_u();
     const bool multi_k = beyond_gamma(k_points_);
+    if (onsite_ && want_stress)
+        throw std::invalid_argument("DFTB2: on-site correction does not support stress");
     if (any_u && want_stress)
         throw std::runtime_error("DFTB2+U: stress not supported — cell virial of E_U is not implemented");
     if (any_u && multi_k)
@@ -497,13 +554,17 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const double* guess_dq = warm ? w.prediction.data() : nullptr;
     const double* guess_spin = warm ? guess_dq + n_at_launch : nullptr;
 
+    const PeriodicRows rows(*this, f, extent, mounted);
     if (sk_set_ == DftbSkSet::ThreeOb)
     {
-        if (want_forces && !host)
+        std::optional<internal::DftbImages> images;
+        if (lattice_bc)
+            images.emplace(*rows.context(), rows.reach());
+        if ((want_forces || want_stress) && !host)
             w.prepare_force_3ob(f);
         set_energy_ev_(workspace_->launch_3ob(f, tol(), max_iter(), mix_beta(), scc_forces, want_stress, last_dq_,
                                               last_stress_, scc_residual_, mutable_scc_iterations_(), terms, host,
-                                              launch_ctx, guess_dq));
+                                              images ? &*images : nullptr, guess_dq));
         last_spin_.assign(static_cast<std::size_t>(f.nlocal()), 0.0);
     }
     else
@@ -536,7 +597,9 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     e_disp_ = 0.0;
     if (dispersion_)
     {
-        e_disp_ = w.add_dispersion(f, *dispersion_, want_forces, want_stress);
+        if (dispersion_->periodic)
+            open.reset(); // Mounted image displacements use wrapped owned rows.
+        e_disp_ = w.add_dispersion(f, *dispersion_, want_forces, want_stress, rows.context());
         set_energy_ev_(energy_ev_() + e_disp_);
     }
 

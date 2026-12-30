@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/path/hremd.h"
 
 #include "atomiverse/cpu/path/internal/hremd_exchange.h"
+#include "atomiverse/cpu/path/internal/replica_snapshot.h"
 #if defined(ATV_HAS_MD) && defined(ATV_HAS_EVALUATE)
 #include "atomiverse/cpu/frame/input_snapshot.h"
 #include "atomiverse/cpu/path/internal/hremd_soft.h"
@@ -322,26 +323,20 @@ std::vector<Replica> internal::ordered_output(const ReplicaSet& band, const Fram
     const auto& first = band.frame(0);
     const int n = frame.nlocal();
     if (first.nlocal() != n)
-        throw std::invalid_argument("HRemd: output atom count changed");
+        throw std::invalid_argument("Replica exchange: output atom count changed");
     const auto tags = std::as_const(frame).span(kAtom_tag);
     if (std::equal(tags.data(), tags.data() + n, std::as_const(first).span(kAtom_tag).data()))
         return {};
     std::vector<Replica> output;
     output.push_back({first, band.parameter(0)});
     if (!output.front().frame.restore_import_order(tags.data(), n))
-        throw std::invalid_argument("HRemd: output tags differ from replica");
+        throw std::invalid_argument("Replica exchange: output tags differ from replica");
     return output;
 }
 
 Frame HRemd::replica(int index) const
 {
-    if (!built_ || index < 0 || index >= band_->size())
-        throw std::out_of_range("HRemd: invalid replica index or run not started");
-    Frame copy(band_->frame(index));
-    copy.set_nghost(0);
-    if (copy.nlocal() > 1 && !copy.restore_import_order(caller_tags_.data(), copy.nlocal()))
-        throw std::runtime_error("HRemd: replica tags changed");
-    return copy;
+    return internal::replica_snapshot(built_ ? band_.get() : nullptr, index, caller_tags_);
 }
 
 void HRemd::run(cpu::Frame& frame, BigInt n_exchanges)

@@ -67,7 +67,7 @@ inline double dj_lapi(const double v[levels][levels], int i, int j, double a, do
 // derivative raises, so 2*nr-1 covers the polynomial.
 template <class Consume>
 inline void integrate(int lj, int order, double z, const double* p, const double* a, const double* b, const double* c,
-                      double factor, Consume consume)
+                      double factor, Consume consume, double theta = 1.)
 {
     const int nr = order / 2 + 1;
     double x = 0;
@@ -75,11 +75,11 @@ inline void integrate(int lj, int order, double z, const double* p, const double
         x += (c[t] - p[t]) * (c[t] - p[t]);
     double u[kMaxLOrbital + 2];
     double w[kMaxLOrbital + 2];
-    native::rys_roots(nr, z * x, u, w);
+    native::rys_roots(nr, z * theta * x, u, w);
     Recurrence g; // NOLINT(cppcoreguidelines-pro-type-member-init): filled below, hot path
     for (int r = 0; r < nr; ++r)
     {
-        const double ru = u[r] / (1 + u[r]);
+        const double ru = theta * u[r] / (1 + u[r]);
         double q[3];
         for (int t = 0; t < 3; ++t)
             q[t] = p[t] + ru * (c[t] - p[t]);

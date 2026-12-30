@@ -5,10 +5,10 @@
 #include <optional>
 #include <vector>
 
-#include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_kmesh.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
+#include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
 
 namespace ATV::cpu::semiempirical
 {
@@ -21,10 +21,11 @@ namespace internal
 class Dftb3Density
 {
   public:
-    Dftb3Density(Frame& frame, const DFTB3& method);
+    Dftb3Density(Frame& frame, const DFTB3& method, bool need_forces);
     [[nodiscard]] double angstrom_per_length() const { return to_angstrom; }
     [[nodiscard]] double frame_energy(double ev) const { return ev * from_ev; }
-    double prepare_geometry(Frame& frame, const DFTB3& method, const DftbImages* images = nullptr);
+    double prepare_geometry(Frame& frame, const DFTB3& method, const std::array<double, 96>& derivatives,
+                            const DftbImages* images = nullptr);
 
     // q and next are electron excesses [e], opposite in sign to gross charges.
     void shift(const std::vector<double>& q);
@@ -39,6 +40,7 @@ class Dftb3Density
                  const DftbImages* images);
 
   private:
+    friend class ATV::cpu::semiempirical::DFTB3;
     int bind_atoms(Frame& frame);
     int n, m;
     std::vector<int> species, offset;
@@ -49,7 +51,9 @@ class Dftb3Density
     std::unique_ptr<Dftb3Lattice> lattice;
     std::optional<Dftb3KMesh> mesh;
     int occ;
-    std::unique_ptr<linalg::GeneralizedEigenSolver> eigen;
+    int orbital_count;
+    linalg::RealVector eps;
+    std::unique_ptr<FactoredOrbitals> eigen;
     std::unique_ptr<ForceScratch3ob> force;
     std::array<std::vector<AccReal>, 3> forces;
     double to_angstrom = 1, from_ev = 1, from_force = 1, from_charge = 1;

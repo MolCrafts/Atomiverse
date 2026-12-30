@@ -2,6 +2,7 @@
 /// @brief Classical LJ (+ optional Coulomb) for the ONIOM low level.
 #pragma once
 
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -33,10 +34,10 @@ class ClassicalNonbonded
 
     /// @brief Both energies, and the forces of `real - model` when requested.
     /// @param ctx Frame, run units and the published half list.
-    /// @param model_rows Rows of the model region.
+    /// @param in_model Binary membership per owned row, or empty for the full sum alone.
     /// @param forces_requested Accumulate forces [eV/Å].
     /// @throws std::runtime_error without a half list that covers the cutoff.
-    Energies launch(const LaunchContext& ctx, const std::vector<int>& model_rows, bool forces_requested) const;
+    Energies launch(const LaunchContext& ctx, std::span<const int> in_model, bool forces_requested) const;
 
     bool with_coulomb() const { return with_coulomb_; }
     double cutoff() const { return cutoff_; }

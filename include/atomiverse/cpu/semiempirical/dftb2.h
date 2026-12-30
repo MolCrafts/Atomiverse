@@ -56,11 +56,19 @@ enum class DftbBoundary
     lattice = 1,
 };
 
+/// @brief One element's on-site shell integrals in row-major order (s, p).
+struct DftbOnsiteIntegral
+{
+    int z;                     ///< Atomic number (H, C, N or O).
+    std::vector<double> uu_ha; ///< Parallel-spin integrals [Ha].
+    std::vector<double> ud_ha; ///< Opposite-spin integrals [Ha].
+};
+
 /// @brief D3(BJ) dispersion correction of `DFTB2`, with the published
 ///        DFTB3-D3(BJ) damping as the default.
 struct DftbD3
 {
-    /// @brief Sum over the images of an orthorhombic box. False treats the
+    /// @brief Sum over the images of a fully periodic cell, including triclinic cells. False treats the
     ///        atoms as an isolated cluster.
     bool periodic = false;
     /// @brief Include the Axilrod–Teller–Muto triples (s9 = 1).
@@ -108,8 +116,8 @@ struct DftbD3
 ///   intensive cell stress is `last_stress()` [eV/Å³], with the extensive
 ///   virial on `kStress` [eV]: the pair virial of the same image bond terms.
 /// - `DftbSkSet::ThreeOb`: `basis_data/dftb_3ob_tables.h` 3ob-3-1 radial H/S +
-///   repulsive (Gaus et al., JCTC 2013; organic CHNO). Neutral closed-shell
-///   clusters and fully periodic Γ cells. The latter require 0 K, sum the
+///   repulsive (Gaus et al., JCTC 2013; organic CHNO). Closed-shell neutral or ionic
+///   clusters and neutral periodic Γ cells. The latter require 0 K, sum the
 ///   undamped second-order charge interaction by Ewald and include self-images
 ///   in the analytic cell stress. An attached run needs a full NeighborList
 ///   covering neighbor_cutoff().
@@ -121,8 +129,8 @@ struct DftbD3
 /// stress, so \(F = -\nabla E\) and
 /// \(\sigma = -(1/\Omega)\partial E/\partial\varepsilon\) hold for the total.
 /// Three-body ATM is opt-in through `DftbD3::three_body`. By default
-/// the sum covers the isolated cluster; `DftbD3::periodic` sums the images of an
-/// orthorhombic box.
+/// the sum covers the isolated cluster; `DftbD3::periodic` sums the images of a
+/// fully periodic cell. Mounted periodic D3 requires a full neighbor list.
 ///
 /// Open shell uses `charge` and `multiplicity` to set nα, nβ. Units: energy
 /// [eV], positions [Å], forces [eV/Å], stress [eV/Å³] Voigt
@@ -150,10 +158,10 @@ struct DftbD3
 /// `cpu::Semiempirical` (the Component identity) must be the FIRST base: the Python binding upcasts
 /// without a pointer adjustment, so the `Component` subobject must sit at offset zero.
 ///
-/// SccControls: the tolerance bounds the change of every atomic charge and
-/// active spin [e]; the cap defaults to 50 iterations and β to 0.3, which
-/// converges every in-tree case in ≤ 14 iterations. β ≳ 0.7 stops converging
-/// for hydrogen-bonded systems.
+/// The SCC tolerance bounds the change in every atomic charge, active spin
+/// and independent on-site population matrix element [e]. The default cap
+/// is 50 iterations and the default mixing fraction β is 0.3. Hydrogen-bonded
+/// systems can fail to converge for β ≳ 0.7.
 class DFTB2 : public cpu::Semiempirical,
               public cpu::Driver<ATV::scc::Phase>,
               public cpu::QmEvaluator,
@@ -168,26 +176,27 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return False for +U, whose cell derivative is not implemented.
     bool provides_system_stress() const override;
 
-    /// @brief Only periodic 3ob consumes the full image list.
+    /// @brief Periodic 3ob and periodic D3 share one full image list.
     [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
     {
-        return sk_set_ == DftbSkSet::ThreeOb && boundary_ == DftbBoundary::lattice ? this : nullptr;
+        return neighbor_cutoff() > 0 ? this : nullptr;
     }
-    /// @return Required range of periodic 3ob interactions [Å].
+    /// @return Maximum range of periodic 3ob and D3 interactions [Å].
     [[nodiscard]] AccReal neighbor_cutoff() const override;
     /// @return Both orientations of each image bond.
     [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
-    /// @return Image coordinates and stable identity for periodic 3ob.
+    /// @return Image coordinates, plus stable identity for periodic 3ob.
     [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
 
     /// @brief SCC-DFTB2.
-    /// @param sk_set Slater–Koster parameter set. ThreeOb covers neutral
-    ///        closed-shell clusters and Γ lattices.
+    /// @param sk_set Slater–Koster parameter set. ThreeOb covers closed-shell
+    ///        molecules and neutral closed-shell Γ lattices at 0 K.
     /// @param boundary Cluster or lattice Hamiltonian. A Frame always carries
     ///        a Box, so the box alone cannot say whether the caller means a
     ///        crystal or a molecule in a large empty cell. A declared cell
     ///        counts as a lattice; an isolated molecule must say `cluster`.
-    /// @param charge Net molecular charge [e].
+    /// @param charge Net molecular charge [e]. Positive values remove electrons.
+    ///        For ThreeOb the resulting count must be even and fit the basis.
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless), >= 1.
     /// @param electronic_temperature Fermi temperature [K], finite and >= 0.
     ///        A positive value needs a closed-shell cluster.
@@ -251,6 +260,16 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief Brillouin-zone sampling.
     /// @return Monkhorst–Pack mesh.
     [[nodiscard]] const ATV::electronic::MonkhorstPack& k_points() const { return k_points_; }
+
+    /// @brief Mix orbital Mulliken blocks and include their projected on-site energy and forces.
+    /// @param rows One row per species, or nullopt to disable. Each spin matrix is symmetric
+    ///        with zero ss, one entry for H and four (ss, sp, ps, pp) otherwise [Ha].
+    /// @throws std::invalid_argument for invalid tables or outside restricted mio clusters
+    ///         at 0 K without Hubbard U or periodic dispersion. No stress or TD response.
+    void set_onsite_correction(std::optional<std::vector<DftbOnsiteIntegral>> rows);
+    /// @brief Current on-site table.
+    /// @return Shell integrals [Ha], or nullopt when disabled.
+    [[nodiscard]] const std::optional<std::vector<DftbOnsiteIntegral>>& onsite_correction() const { return onsite_; }
 
     /// @brief Set the on-site parameters that go with the spin and Hubbard terms.
     ///
@@ -450,7 +469,7 @@ class DFTB2 : public cpu::Semiempirical,
     double last_e_u() const { return in_frame_units_(e_u_); }
 
     /// @brief Largest absolute SCC input-output change at exit [e] over atomic
-    /// charges and active spins (atomic for HOAO, per shell for resolved spin).
+    /// charges, active spins and independent on-site block elements when enabled.
     double last_scc_residual() const { return scc_residual_; }
 
     /// @brief Last intensive Voigt stress, as returned by stress().
@@ -519,8 +538,8 @@ class DFTB2 : public cpu::Semiempirical,
     ///         `shell_resolved_spin` is true on the triplet channel, when
     ///         there is no occupied or no virtual orbital, when the pair
     ///         space exceeds the dense cap of 512, when an occupied→virtual
-    ///         gap is non-positive, or when a Casida root ω² is negative (an
-    ///         imaginary excitation — instability). No fallback values.
+    ///         gap is non-positive, or when a requested Casida eigenvalue ω²
+    ///         is zero or negative, including at Γ.
     /// @throws std::invalid_argument when `n_states`, either window, or
     ///         `coupling_scale` is out of range, or when `channel` is
     ///         `triplet` and `spin_w_ha` is empty.
@@ -539,8 +558,7 @@ class DFTB2 : public cpu::Semiempirical,
     }
     void prepare_neighbor_cell(const Frame& frame) const override;
     /// Solves @p frame, which is in the electronic unit profile. A cluster is made whole meanwhile.
-    void compute(Frame& frame, bool forces, bool stress, bool history_step, Runtime* host,
-                 const LaunchContext* launch_ctx = nullptr);
+    void compute(Frame& frame, bool forces, bool stress, bool history_step, const LaunchContext* mounted);
     void publish(Frame& frame, bool forces, bool stress, bool accumulate) const;
     void accept_units(const Frame& frame);
     [[nodiscard]] bool has_hubbard_u() const;
@@ -557,6 +575,7 @@ class DFTB2 : public cpu::Semiempirical,
     std::vector<basis_data::DftbSpinConstant> spin_w_ha_;
     bool shell_resolved_spin_ = false;
     std::array<double, 96> u_eff_{};
+    std::optional<std::vector<DftbOnsiteIntegral>> onsite_;
     std::unique_ptr<Workspace> workspace_;
     std::vector<double> occupations_;
     double entropy_ = 0, internal_energy_ = 0;
