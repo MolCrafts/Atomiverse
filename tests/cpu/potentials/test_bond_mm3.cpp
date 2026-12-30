@@ -141,6 +141,23 @@ TEST_F(BondMM3, BuildRequiresPhysicalScale)
     EXPECT_THROW(reduced.build({ctx, f}), std::invalid_argument);
 }
 
+TEST_F(BondMM3, BuildUsesTheReducedLengthReference)
+{
+    // One reduced length is two angstroms. Halving the fixture lengths
+    // and quadrupling K must reproduce the metal pin above numerically.
+    ctx.units = units::UnitSystem::lj();
+    ctx.units.bind_reference({"two angstroms", 1., 2.e-10, 1.});
+    f.box = cpu::Box::orthorhombic(6, 6.5, 7);
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        for (int i = 0; i < 3; ++i)
+            f.span(key)[i] *= 0.5;
+    cpu::BondMM3 reduced({8., 14.}, {0.375, 0.625});
+    reduced.build({ctx, f});
+    reduced.launch({ctx, f, 0, 0});
+    EXPECT_NEAR(f.meta.get(kEnergyBond), 1.6581474652622825, 1e-12);
+    reduced.destroy({ctx, f});
+}
+
 TEST_F(BondMM3, LaunchIsReproduciblePerThreadCount)
 {
     auto chain = atv_test::potentials::jittered_chain(8193, 1., 21.);

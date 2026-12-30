@@ -47,3 +47,48 @@ def test_periodic_chain(md, units, a):
     np.testing.assert_allclose(actual, forces / a, rtol=1e-8, atol=0)
     np.testing.assert_allclose(frame.meta["stress"], virial, rtol=1e-8, atol=0)
     np.testing.assert_allclose([frame.meta["energy"], frame.meta["energy_bond"]], energy, rtol=1e-8, atol=0)
+
+
+@pytest.mark.parametrize("name", ["K", "r0"])
+def test_coefficients_are_read_only(name):
+    tables = {"K": [2.0, 3.5], "r0": [0.0, 1.25]}
+    bond = atv.potentials.bond.MM3(**tables)
+    snapshot = getattr(bond, name)
+    assert snapshot == tables[name]
+    snapshot[0] = 42.0
+    assert getattr(bond, name) == tables[name]
+    with pytest.raises(AttributeError):
+        setattr(bond, name, snapshot)
+
+
+def test_dimer_compression_extension_and_coincidence():
+    # LAMMPS 22 Jul 2025 Update 4, metal, pair_style zero 3, bond_style mm3,
+    # bond_coeff 1 2 1. At (3,4,5), (3+r,4,5), run 0 gives r, pe = ebond,
+    # fx on atom 1 and pressure NULL bond xx * volume / 1.6021765e6.
+    samples = [
+        (0.75, 0.2343212890625, -2.430390625, 1.82279296875),
+        (1.25, 0.0749462890625, 0.517890625, -0.6473632812500001),
+        (1.0, 0.0, 0.0, 0.0),
+        (0.0, 14.68625, 0.0, 0.0),
+    ]
+    frame = _frame([(-7, -6, -5), (-6, -6, -5)], [0, 0], None, bonds=[(0, 1)])
+    frame.meta["units_style"] = "metal"
+    frame.box = molpy.Box(molpy.core.Cell.matrix(np.diag([12.0, 13.0, 14.0]).tolist()))
+    driver = atv.Evaluate(device="cpu", units="metal")
+    driver.set_evaluator(atv.potentials.bond.MM3([2.0], [1.0]))
+    energies = []
+    for r, energy, fx, xx in samples:
+        frame["atoms"].insert("x", np.array([3.0, 3.0 + r]))
+        driver.run(frame)
+        forces = np.column_stack([frame["atoms"]["f" + k] for k in "xyz"])
+        actual = np.r_[frame.meta["energy"], frame.meta["energy_bond"], forces.ravel(), frame.meta["stress"]]
+        expected = np.array([energy, energy, fx, 0, 0, -fx, 0, 0, xx, 0, 0, 0, 0, 0])
+        np.testing.assert_array_equal(actual[expected == 0], 0)
+        np.testing.assert_allclose(actual, expected, rtol=1e-8, atol=0)
+        energies.append(frame.meta["energy_bond"])
+
+    # Separate the cubic and quartic terms of the MM3 stretch (Allinger et al., 1989).
+    compressed, extended = energies[:2]
+    h = 0.25
+    assert (extended - compressed) / 2 == pytest.approx(-2 * 2.55 * h**3, rel=1e-8, abs=0)
+    assert (extended + compressed) / 2 - 2 * h**2 == pytest.approx(2 * 7 * 2.55**2 / 12 * h**4, rel=1e-8, abs=0)

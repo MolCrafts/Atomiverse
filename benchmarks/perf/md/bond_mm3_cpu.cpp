@@ -42,10 +42,13 @@ ATV_PERF_CASE(
         for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
             beads.span(key)[i] = velocity(rng);
     }
-    beads.rebuild_tag_index(0, n);
-    for (int i = 0; i < n; ++i)
-        if (i % side != side - 1)
-            beads.add_bond(i, i + 1, i % side % 2);
+    const auto connect = [n, side](cpu::Frame& chain) {
+        chain.rebuild_tag_index(0, n);
+        for (int i = 0; i < n; ++i)
+            if (i % side != side - 1)
+                chain.add_bond(i, i + 1, i % side % 2);
+    };
+    connect(beads);
 
     cpu::md::MD melt;
     melt.set_units("lj");
@@ -69,10 +72,7 @@ ATV_PERF_CASE(
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
             frame.span(key)[tag] = beads.span(key)[i] * sigma;
     }
-    frame.rebuild_tag_index(0, n);
-    for (int i = 0; i < n; ++i)
-        if (i % side != side - 1)
-            frame.add_bond(i, i + 1, i % side % 2);
+    connect(frame);
 
     cpu::Evaluate eval;
     eval.set_units("metal");

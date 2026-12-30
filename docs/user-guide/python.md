@@ -3774,6 +3774,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `pair.Dpd(a, gamma, temperature, cutoff, dt, seed=1)` | Groot-Warren DPD supplies a pairwise thermostat for `gamma > 0`. Set `gamma=0` to disable drag and noise. Stress carries the conservative virial only and the random force is redrawn every step. `a` [eV/Å] (a force), `gamma` [eV·ps/Å²], `temperature` [K], `cutoff` [Å], `dt` [ps] and must equal the integrator's |
 | `set_evaluator` | `bond.Harmonic(K, r0)` | Bond stretching `K(r − r₀)²`. `K` [eV/Å²], `r0` [Å], per bond type |
 | `set_evaluator` | `bond.SquaredDistance(K, r0)` | Harmonic in squared distance, `K(r² − r₀²)²`. Supply one coefficient [energy/length⁴] and one equilibrium length per bond type. |
+| `set_evaluator` | [`bond.MM3(K, r0)`](#mm3-bond-stretching) | Anharmonic stretch with per-type stiffness [energy/length²] and equilibrium distance [length]. Requires a physical length scale. |
 | `set_evaluator` | `bond.Morse(D0, alpha, r0)` | Unshifted Morse bond `D0 (1 − exp(−alpha (r − r0)))²`. Supply one positive, finite value per type for each parameter in run units of energy, inverse length and length, respectively. |
 | `set_evaluator` | `bond.Table(radii, energies, forces, points, fp=[])` | Tabulated bonds with independent linear energy and force lookup. |
 | `set_evaluator` | `dihedral.Table(angles, energies, torques, points)` | Periodic linear energy and torque lookup. |
@@ -5185,6 +5186,59 @@ driver.set_evaluator(bond)
 driver.run(frame)
 print(frame.meta["energy_bond"])  # 3.125
 print(np.asarray(frame["atoms"]["fx"]))  # [-15.  15.]
+```
+
+#### MM3 bond stretching
+
+Use `atv.potentials.bond.MM3(K, r0)` in `Evaluate` or `MD` for the
+anharmonic stretch of Allinger, Yuh and Lii (*JACS* **111**, 8551–8566, 1989).
+For a minimum-image bond length $r$, let $d=r-r_0$ and
+$u=2.55\,d/(1\,\text{Å})$. The bond contributes
+
+$$
+U=K d^2\left(1-u+\frac{7}{12}u^2\right),\qquad
+\frac{dU}{dr}=K d\left(2-3u+\frac{7}{3}u^2\right).
+$$
+
+For positive `K`, compressing a bond costs more energy than extending it
+by the same distance. The quartic term grows without bound, so this
+model does not describe dissociation. Coincident atoms retain the energy
+at $r=0$ with zero force and virial.
+
+Store each bond once. Its zero-based `type_id` selects a row in both
+nonempty tables. Supply finite `K` in energy per length squared, including
+any harmonic half factor, and finite nonnegative `r0` in run lengths.
+Reading either property gives a copy. The properties have no setters. The evaluator
+converts one angstrom to the run length unit, so reduced LJ units require
+a physical reference. Use a new run if the topology exceeds the reserved
+bond storage.
+
+This dimer is stretched by 0.25 Å across the periodic boundary.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.25, 11.0]))
+atoms.insert("y", np.full(2, 4.0))
+atoms.insert("z", np.full(2, 5.0))
+atoms.insert("mass", np.ones(2))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+driver = atv.Evaluate(device="cpu", units="metal")
+driver.set_evaluator(atv.potentials.bond.MM3(K=[2.0], r0=[1.0]))
+driver.run(frame)
+print(frame.meta["energy_bond"])  # 0.0749462890625 eV
+print(np.asarray(frame["atoms"]["fx"]))  # [-0.517890625, 0.517890625] eV/Å
 ```
 
 #### Morse bonds
