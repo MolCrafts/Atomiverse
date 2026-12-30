@@ -9,6 +9,7 @@
 
 #include <omp.h>
 
+#include <xsimd/xsimd.hpp>
 #include <xtensor-blas/xlinalg.hpp>
 
 #include "atomiverse/cpu/linalg/internal/blas.h"
@@ -61,7 +62,46 @@ SapGuess::SapGuess(const std::vector<native::Shell>& shells, const RealMatrix& T
             if (m == 0)
                 continue;
             const int ng = block.ng;
-            for (int g = 0; g < ng; ++g)
+            // Independent grid points occupy SIMD lanes. Each lane retains
+            // the atom and term order of SapAtomicPotential::value, including
+            // the nuclear clamp. Only the last block can have a scalar tail.
+            using Batch = xsimd::batch<double>;
+            constexpr int width = Batch::size;
+            int offset = 0;
+            for (; offset + width <= ng; offset += width)
+            {
+                std::array<double, width> x{};
+                std::array<double, width> y{};
+                std::array<double, width> z{};
+                std::array<double, width> w{};
+                for (int lane = 0; lane < width; ++lane)
+                {
+                    const auto& gp = grid.points[block.g0 + offset + lane];
+                    x[lane] = gp.x;
+                    y[lane] = gp.y;
+                    z[lane] = gp.z;
+                    w[lane] = gp.weight;
+                }
+                Batch v(0.0);
+                for (std::size_t a = 0; a < atoms.size(); ++a)
+                {
+                    const Batch dx = Batch::load_unaligned(x.data()) - atoms[a].pos[0];
+                    const Batch dy = Batch::load_unaligned(y.data()) - atoms[a].pos[1];
+                    const Batch dz = Batch::load_unaligned(z.data()) - atoms[a].pos[2];
+                    const Batch r = xsimd::max(xsimd::sqrt(dx * dx + dy * dy + dz * dz), Batch(1e-12));
+                    const auto& pot = pots[a];
+                    Batch q(static_cast<double>(pot.Z));
+                    for (int k = 0; k < pot.n; ++k)
+                    {
+                        const Batch t = std::sqrt(pot.alpha[k]) * r;
+                        // erfc(6) < exp(-36)/(6 sqrt(pi)) < 2^-54, so erf rounds to one.
+                        q += pot.coeff[k] * (xsimd::all(t >= Batch(6.0)) ? Batch(1.0) : xsimd::erf(t));
+                    }
+                    v -= q / r;
+                }
+                (Batch::load_unaligned(w.data()) * v).store_unaligned(weights.data() + offset);
+            }
+            for (int g = offset; g < ng; ++g)
             {
                 const auto& gp = grid.points[block.g0 + g];
                 double v = 0.0;
