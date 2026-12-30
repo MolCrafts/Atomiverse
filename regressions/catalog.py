@@ -1376,6 +1376,12 @@ def _krhf():
     return method
 
 
+def _gapw_rks(frame):
+    method = atv.gpw.GapwRks(600)
+    method.build(frame)
+    return method.calc_energy(frame).energy_ha * HARTREE
+
+
 def _gpw(dispersion=None):
     method = atv.gpw.GpwDft([atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")], 400, "PBE")
     method.set_convergence(1e-9, residual=1e-8)
@@ -2067,6 +2073,7 @@ METHODS = [
     # plane waves
     Method("pw", silicon_cell, _pw, frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
     Method("gapw-augmentation", water, energy_only(_gapw), frozenset({SIZE}), ("ATV_BUILD_GPW",)),
+    Method("gapw-rks", hydrogen_cell, energy_only(_gapw_rks), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gapw-xc", water, energy_only(lambda f: _gapw(f, pbe_xc=True)), frozenset({SIZE}), ("ATV_BUILD_GPW",)),
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
     Method("gpw-custom-kind", hydrogen_cell, evaluator(_gpw_custom_kind), frozenset({FORCE, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),

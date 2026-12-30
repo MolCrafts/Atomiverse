@@ -12,8 +12,11 @@ TEST(GapwLocal, HartreeDifferentiatesHardAndCompensatingSelfEnergy)
     constexpr double pi = std::numbers::pi;
     const ATV::cpu::gpw::internal::GapwLocal local({1, {{0, 0.5}}, 0, 1, 4, 0}, 160, ATV::cpu::gpw::GapwTerm::hartree);
     const double amplitude = 4 / std::sqrt(pi);
-    const double hard[] = {amplitude}, soft[] = {0.};
-    double q[1] = {}, vh[1] = {}, vs[1] = {};
+    const double hard[] = {amplitude};
+    const double soft[] = {0.};
+    double q[1] = {};
+    double vh[1] = {};
+    double vs[1] = {};
     std::vector<double> scratch;
     const auto center = local.hartree(hard, soft, scratch, q, vh, vs);
     EXPECT_NEAR(q[0], std::sqrt(4 * pi), 1e-12);
@@ -29,7 +32,8 @@ TEST(GapwLocal, AddGridAdjointUsesTheSameMomentOnBothBranches)
     // Unit constant voltage couples to charge q00/sqrt(4pi).
     const ATV::cpu::gpw::internal::GapwLocal local({1, {{0, 0.5}}, 1, 1, 4, 0}, 160, ATV::cpu::gpw::GapwTerm::hartree);
     const double dual[] = {1 / std::sqrt(4 * std::numbers::pi)};
-    double vh[1] = {}, vs[1] = {};
+    double vh[1] = {};
+    double vs[1] = {};
     local.add_grid_adjoint(dual, vh, vs);
     EXPECT_NEAR(vh[0], std::sqrt(std::numbers::pi) / 4, 1e-13);
     EXPECT_DOUBLE_EQ(vs[0], vh[0]);

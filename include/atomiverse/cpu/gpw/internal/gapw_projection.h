@@ -14,6 +14,7 @@ struct GapwSpecies
     std::vector<GridBasisFunction> projectors;
     std::vector<GridBasisFunction> soft;
 
+    void dualize(std::span<const int> offsets);
     static double radius(int z);
     static double threshold(int z, int l, double eps);
 };

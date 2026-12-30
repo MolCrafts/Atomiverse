@@ -39,7 +39,7 @@ GapwSpecies::GapwSpecies(const GpwAtom& atom, double compensation)
     local = std::make_shared<GapwLocal>(kind, 160);
     const int nb = static_cast<int>(atom.basis.size());
     onsite = xt::zeros<double>({n, nb});
-    diffuse = onsite;
+    diffuse = xt::zeros<double>({n, nb});
     projectors.resize(n);
 
     // Each segmented contraction multiplies one solid harmonic. Recover the
@@ -61,12 +61,20 @@ GapwSpecies::GapwSpecies(const GpwAtom& atom, double compensation)
                 const double scale = orbital[k * harmonic.size()].coeff / harmonic.front().coeff;
                 onsite(offsets[shell + k] + m, column) = scale;
                 if (set.exps[k] <= limit)
+                {
                     diffuse(offsets[shell + k] + m, column) = scale;
+                }
             }
             std::erase_if(orbital, [limit](const auto& p) { return p.alpha > limit; });
         }
         shell += set.nexp();
     }
+    dualize(offsets);
+}
+
+void GapwSpecies::dualize(std::span<const int> offsets)
+{
+    const int shell = static_cast<int>(offsets.size());
     // The isolated functions have an exact on-site expansion and no
     // translated projector. For each remaining l block invert A_ij =
     // int r^(2l+2) exp(-(b_i+a_j)r^2) dr using the truncated SVD.
@@ -74,13 +82,19 @@ GapwSpecies::GapwSpecies(const GpwAtom& atom, double compensation)
     {
         std::vector<int> active;
         for (int k = 0; k < shell; ++k)
-            if (kind.shells[k].first == l && kind.shells[k].second < threshold(atom.z, l, 1e-12))
+        {
+            if (kind.shells[k].first == l && kind.shells[k].second < threshold(kind.atomic_number, l, 1e-12))
+            {
                 active.push_back(k);
+            }
+        }
         const int size = static_cast<int>(active.size());
         if (!size)
+        {
             continue;
+        }
         const auto harmonics = real_spherical_harmonics_normalized(l);
-        const double start = threshold(atom.z, l, 1e-6);
+        const double start = threshold(kind.atomic_number, l, 1e-6);
         const double ratio = size > 3 ? std::min(2., std::pow(80. / start, 1. / (size - 1))) : 2.;
         std::vector<double> exponents(size);
         RealMatrix metric = xt::zeros<double>({size, size});
@@ -88,8 +102,10 @@ GapwSpecies::GapwSpecies(const GpwAtom& atom, double compensation)
         {
             exponents[i] = start * std::pow(ratio, i);
             for (int j = 0; j < size; ++j)
+            {
                 metric(i, j) =
                     0.5 * std::tgamma(l + 1.5) / std::pow(exponents[i] + kind.shells[active[j]].second, l + 1.5);
+            }
         }
         auto [u, sigma, vt] = xt::linalg::svd(metric, false);
         for (int i = 0; i < size; ++i)
@@ -98,12 +114,20 @@ GapwSpecies::GapwSpecies(const GpwAtom& atom, double compensation)
             {
                 double weight = 0;
                 for (int k = 0; k < size; ++k)
+                {
                     if (sigma(k) >= 1e-8)
+                    {
                         weight += vt(k, j) * u(i, k) / sigma(k);
+                    }
+                }
                 for (int m = 0; m <= 2 * l; ++m)
+                {
                     for (const auto& t : harmonics[m])
+                    {
                         projectors[offsets[active[j]] + m].push_back(
                             {exponents[i], {0, 0, 0}, {t.lx, t.ly, t.lz}, t.coeff * weight});
+                    }
+                }
             }
         }
     }
@@ -113,13 +137,15 @@ GapwProjection::GapwProjection(const GapwSpecies& species, int nb, int offset) :
 {
     const int n = local->count;
     hard = xt::zeros<double>({n, nb});
-    soft = hard;
+    soft = xt::zeros<double>({n, nb});
     for (std::size_t j = 0; j < species.onsite.shape(1); ++j)
+    {
         for (int i = 0; i < n; ++i)
         {
             hard(i, offset + j) = species.onsite(i, j);
             soft(i, offset + j) = species.diffuse(i, j);
         }
+    }
     h.resize(n * (n + 1) / 2);
     s.resize(h.size());
     vh.resize(h.size());
@@ -133,8 +159,12 @@ void GapwProjection::project(const RealMatrix& density, std::span<double> moment
         const auto projected = xt::linalg::dot(product, xt::transpose(map));
         int k = 0;
         for (int i = 0; i < local->count; ++i)
+        {
             for (int j = 0; j <= i; ++j)
+            {
                 triangle[k++] = projected(i, j);
+            }
+        }
         return local->xc->evaluate(triangle, potential, scratch);
     };
     exc = branch(hard, h, vh) - branch(soft, s, vs);
@@ -149,8 +179,12 @@ void GapwProjection::integrate(std::span<const double> dual, RealMatrix& fock)
     const auto branch = [&](const RealMatrix& map, const std::vector<double>& triangle, double sign) {
         int k = 0;
         for (int i = 0; i < n; ++i)
+        {
             for (int j = 0; j <= i; ++j)
+            {
                 op(i, j) = op(j, i) = sign * triangle[k++];
+            }
+        }
         fock += xt::linalg::dot(xt::transpose(map), xt::linalg::dot(op, map));
     };
     branch(hard, vh, 1.);
