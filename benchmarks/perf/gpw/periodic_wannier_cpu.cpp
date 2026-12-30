@@ -1,5 +1,12 @@
 /// @file benchmarks/perf/gpw/periodic_wannier_cpu.cpp
-/// @brief Full-mesh SCF and Wannier localization of 18 inequivalent hydrogen bonds.
+/// @brief Full-mesh SCF and Wannier localization of 18 inequivalent H₂ molecules.
+///
+/// AMD EPYC 9655, 36 atoms, 18 occupied bands, full 2×2×2 mesh, 108³ density grid.
+/// One rank and one thread including BLAS, best of five alternating runs after warm-up.
+/// Fresh Python GpwDft.build + PeriodicWannier.compute 22.2837 s,
+/// atv_perf run --case gpw.mlwf-cpu --threads 1 --warmup 0 --repeats 1 took 23.6234 s.
+/// CP2K 2026.2 cp2k.psmp -i pin.inp (atomic guess, k-space KS and S matrices),
+/// PySCF 2.15.1 ft_aopair_kpts and Wannier90 3.1.0 wannier90.x ref took 55.1433 s including I/O.
 
 #include "../core/perf.h"
 #include "atomiverse/cpu/gpw/periodic_wannier.h"
