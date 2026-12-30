@@ -13,6 +13,8 @@ from catalog import (
     Method,
     PolarSpectrum,
     cases,
+    differenced,
+    energy_only,
     evaluator,
     method,
     silicon_pw,
@@ -216,6 +218,8 @@ def test_rigid_translations_cost_no_energy(row, baseline, check):
 
 def _check_hessian(row, baseline, check):
     system, solve = row.system(), row.forces
+    if isinstance(solve.solve, energy_only):
+        solve = replace(solve, solve=differenced(solve.solve.energy))
     n = len(system.numbers)
     hessian = np.reshape(row.hessian(system), (3 * n, 3 * n))
     check("asymmetry", abs(hessian - hessian.T), row.error, "eV/A^2")

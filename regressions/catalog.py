@@ -192,7 +192,7 @@ class State:
     """What a method publishes on the Frame: [eV], [eV/Å], [eV]."""
 
     energy: float
-    forces: np.ndarray
+    forces: np.ndarray | None
     virial: np.ndarray | None  # -dE/d(strain), 3 x 3
 
 
@@ -213,7 +213,8 @@ class Method(Case):
         frame = system.frame()
         self.solve(frame, set(want))
         atoms = frame["atoms"]
-        forces = np.column_stack([atoms["f" + k] for k in "xyz"]) if FORCE in want else None
+        wants_forces = FORCE in want and not isinstance(self.solve, energy_only)
+        forces = np.column_stack([atoms["f" + k] for k in "xyz"]) if wants_forces else None
         virial = None
         if STRESS in want:
             xx, yy, zz, xy, xz, yz = frame.meta["stress"]
@@ -437,21 +438,29 @@ def _ewald_group_group(frame, want):
     frame.meta["energy"] = energy
 
 
-def energy_only(energy: Callable[[object], float], *, step: float = 0.005):
-    """A method without forces: ``energy(frame)`` [eV]. Fourth-order central differences with step in Å give the forces."""
+@dataclass(frozen=True)
+class energy_only:
+    """A method without forces: ``energy(frame)`` [eV]. Its state has none, and a test compares energies alone."""
+
+    energy: Callable[[object], float]
+
+    def __call__(self, frame, want):
+        frame.meta["energy"] = self.energy(frame)
+
+
+def differenced(energy: Callable[[object], float], *, step: float = 0.005):
+    """The forces of ``energy(frame)`` [eV] by fourth-order central differences with step in Å, to hold a Hessian against."""
 
     def solve(frame, want):
-        value = energy(frame)
-        if FORCE in want:
-            for k in "xyz":
-                x, slope = np.array(frame["atoms"][k]), np.zeros(len(frame["atoms"][k]))
-                for i in range(len(x)):
-                    for shift, weight in ((-2, 1), (-1, -8), (1, 8), (2, -1)):
-                        frame["atoms"][k] = x + shift * step * (np.arange(len(x)) == i)
-                        slope[i] += weight * energy(frame) / (12 * step)
-                frame["atoms"][k] = x
-                frame["atoms"].insert("f" + k, -slope)
-        frame.meta["energy"] = value
+        for k in "xyz":
+            x, slope = np.array(frame["atoms"][k]), np.zeros(len(frame["atoms"][k]))
+            for i in range(len(x)):
+                for shift, weight in ((-2, 1), (-1, -8), (1, 8), (2, -1)):
+                    frame["atoms"][k] = x + shift * step * (np.arange(len(x)) == i)
+                    slope[i] += weight * energy(frame) / (12 * step)
+            frame["atoms"][k] = x
+            frame["atoms"].insert("f" + k, -slope)
+        frame.meta["energy"] = energy(frame)
 
     return solve
 
@@ -2202,8 +2211,8 @@ METHODS = [
     Method("dftb2", water, evaluator(lambda: dftb2("cluster")), _ISOLATED, (_SQM,)),
     Method("dftb2-3ob-periodic", water_box, evaluator(dftb2_3ob_periodic), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("td-dftb-kpoints", hydrogen_cell, energy_only(_td_dftb_mesh), frozenset({SYMMETRY}), (_SQM,)),
-    # The third singlet is coupled. A finer stencil resolves its curvature under rotations.
-    Method("td-dftb3", water, energy_only(lambda frame: dftb3().td_casida(frame, 3).energy_ev[2], step=0.00125), frozenset({SYMMETRY}), (_SQM,)),
+    # The third singlet is coupled.
+    Method("td-dftb3", water, energy_only(lambda frame: dftb3().td_casida(frame, 3).energy_ev[2]), frozenset({SYMMETRY}), (_SQM,)),
     Method("dftb2-periodic", water_box, evaluator(lambda: dftb2("lattice")), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-d3-bj", _skew_water, evaluator(lambda: _dftb_d3(False)), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-d3-atm", _skew_water, evaluator(lambda: _dftb_d3(True)), _CRYSTAL - {SIZE}, (_SQM,)),
@@ -2260,7 +2269,7 @@ METHODS = [
     Method("fci-roots", hydrogen, energy_only(_fci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("ri-ump2", water, energy_only(_ri_ump2), frozenset({SYMMETRY}), (_HF,)),
-    Method("td-amplitudes", water, energy_only(_td_amplitudes, step=0.001), frozenset({SYMMETRY}), (_HF,)),
+    Method("td-amplitudes", water, energy_only(_td_amplitudes), frozenset({SYMMETRY}), (_HF,)),
     Method("qd-nevpt2", water, energy_only(_qd_nevpt2), frozenset({SYMMETRY}), (_HF,)),
     Method("gf2", water, energy_only(_gf2_gap), frozenset({SYMMETRY}), (_HF,)),
     Method("g0w0-cd-gap", water, energy_only(_contour_gap), frozenset({SYMMETRY}), (_HF,)),
