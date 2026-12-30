@@ -19,8 +19,10 @@ BondNonlinear::BondNonlinear(std::vector<double> epsilon, std::vector<double> r0
         const double square = lambda_[t] * lambda_[t];
         if (!std::isfinite(epsilon_[t]) || !std::isfinite(r0_[t]) || r0_[t] < 0 || lambda_[t] <= 0 ||
             !std::isfinite(square) || square == 0)
+        {
             throw std::invalid_argument("BondNonlinear: use finite epsilon, finite nonnegative r0 and positive lambda "
                                         "with a finite nonzero square");
+        }
         lambda_sq_.push_back(square);
     }
 }
@@ -57,8 +59,10 @@ void BondNonlinear::compute(const LaunchContext& ctx)
         MPI_Allreduce(MPI_IN_PLACE, &bad, 1, MPI_INT, MPI_MAX, ctx.runtime.md.dd->cart_comm);
 #endif
     if (bad)
+    {
         throw std::runtime_error("BondNonlinear: use positive finite distances away from |r - r0| = lambda "
                                  "and coefficients giving finite energy and force");
+    }
 }
 
 void BondNonlinear::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
