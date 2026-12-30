@@ -47,8 +47,9 @@ TEST_F(AngleCosineSquaredRestricted, ConstructorRejectsInvalidTables)
 TEST_F(AngleCosineSquaredRestricted, DeclareGhostsCoversResolvedEndpoints)
 {
     const Bend angle({5}, {1.8});
-    GhostContract expected, actual;
+    GhostContract expected;
     expected.declare(base_fields::kEngine);
+    GhostContract actual;
     actual.declare(angle.declare_ghosts());
     EXPECT_EQ(actual, expected);
 }
