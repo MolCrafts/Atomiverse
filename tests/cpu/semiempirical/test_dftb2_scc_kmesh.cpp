@@ -101,9 +101,8 @@ struct GraphiteRow
     std::vector<double> occupations{};
 };
 
-class ThermalGraphite : public testing::Test
+struct ThermalGraphite
 {
-  protected:
     cpu::Frame frame{36};
     DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::lattice, 0, 1, 3000.};
     std::array<GraphiteRow, 5> rows{{
@@ -114,7 +113,7 @@ class ThermalGraphite : public testing::Test
         {{.mesh = {2, 2, 2}, .time_reversal = false}, {1, 1, 1, 1, 1, 1, 1, 1}},
     }};
 
-    void SetUp() override
+    ThermalGraphite()
     {
         atv_test::Reference in("dftb2_fermi_periodic");
         for (auto& row : rows)
@@ -124,7 +123,9 @@ class ThermalGraphite : public testing::Test
             in(row.internal, row.free, row.charges, row.forces, row.stress, occupations);
         }
 
-        constexpr double a = 2.46, c = 6.70, height = a * std::numbers::sqrt3 / 2;
+        constexpr double a = 2.46;
+        constexpr double c = 6.70;
+        constexpr double height = a * std::numbers::sqrt3 / 2;
         auto cell = Mat3::diagonal(3 * a, 3 * height, c);
         cell(0, 1) = -3 * a / 2;
         frame.box = cpu::Box(cell);
@@ -152,8 +153,9 @@ class ThermalGraphite : public testing::Test
 };
 } // namespace
 
-TEST_F(ThermalGraphite, CalcEnergySharesOneChemicalPotentialAcrossTheMesh)
+TEST(DFTB2, CalcEnergySharesOneChemicalPotentialAcrossTheMeshOnThermalGraphite)
 {
+    auto [frame, method, rows] = ThermalGraphite{};
     std::array<double, 5> energies{};
     for (std::size_t i = 0; i < rows.size(); ++i)
     {
@@ -178,7 +180,8 @@ TEST_F(ThermalGraphite, CalcEnergySharesOneChemicalPotentialAcrossTheMesh)
         ASSERT_EQ(occ.size(), row.occupations.size());
         for (std::size_t j = 0; j < occ.size(); ++j)
             EXPECT_NEAR(occ[j], row.occupations[j], 1e-5) << j;
-        double electrons = 0, deviation = 0;
+        double electrons = 0;
+        double deviation = 0;
         for (std::size_t k = 0; k < row.weights.size(); ++k)
         {
             const auto point = occ.subspan(144 * k, 144);
@@ -202,8 +205,9 @@ TEST_F(ThermalGraphite, CalcEnergySharesOneChemicalPotentialAcrossTheMesh)
     EXPECT_NEAR(method.last_energy(), energies[0], 1e-9);
 }
 
-TEST_F(ThermalGraphite, CalcForcesMatchesMerminGradient)
+TEST(DFTB2, CalcForcesMatchesMerminGradientOnThermalGraphite)
 {
+    auto [frame, method, rows] = ThermalGraphite{};
     for (const auto& row : rows)
     {
         SCOPED_TRACE(row.weights.size());
@@ -219,8 +223,9 @@ TEST_F(ThermalGraphite, CalcForcesMatchesMerminGradient)
     }
 }
 
-TEST_F(ThermalGraphite, CalcStressMatchesAllTensorComponents)
+TEST(DFTB2, CalcStressMatchesAllTensorComponentsOnThermalGraphite)
 {
+    auto [frame, method, rows] = ThermalGraphite{};
     constexpr std::array voigt{0, 3, 4, 3, 1, 5, 4, 5, 2};
     for (const auto& row : rows)
     {
