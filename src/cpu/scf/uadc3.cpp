@@ -8,6 +8,7 @@
 #include <limits>
 #include <random>
 #include <xtensor-blas/xlinalg.hpp>
+#include <xtensor/views/xview.hpp>
 
 namespace ATV::cpu::scf
 {
@@ -83,7 +84,7 @@ ADC3Result davidson(const internal::NeutralADC3& matrix, int n_states)
         std::vector<Vector> roots;
         for (int j = 0; j < n_states; ++j)
         {
-            auto [x, r] = basis.combine(u, j);
+            auto [x, r] = basis.combine(xt::view(u, xt::all(), j));
             internal::subtract_scaled(r, w(j), x);
             const double norm = std::sqrt(decltype(basis)::dot(r, r));
             if (!std::isfinite(norm))
@@ -126,16 +127,11 @@ ADC3Result davidson(const internal::NeutralADC3& matrix, int n_states)
         }
         if (m + corrections.size() > static_cast<std::size_t>(limit))
         {
-            auto keep = std::move(roots);
-            for (int j = n_states; j < std::min(m, guesses); ++j)
-            {
-                keep.push_back(basis.combine(u, j).first);
-            }
-            basis.clear();
-            for (auto& x : keep)
-            {
-                basis.append(std::move(x));
-            }
+            // eigh already orders the Ritz vectors by increasing energy.
+            const int keep = std::min(m, guesses);
+            std::vector<int> order(keep);
+            std::iota(order.begin(), order.end(), 0);
+            basis.restart(u, order, keep);
         }
         const int start = basis.size();
         for (auto& r : corrections)
