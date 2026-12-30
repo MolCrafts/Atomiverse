@@ -46,13 +46,15 @@ class PointDipolePair : public PairPotential
     {
         double edge_force, coul_sq, inv_coul, scale;
     };
+    [[nodiscard]] double default_reach() const { return std::max(table_.max_cutoff(), cut_coul_); }
+
+  private:
     std::vector<Tangent> tangents_;
 
     LJTypeTable table_;
     double cut_coul_;
 
-  private:
-    virtual void resolve_coefficients(int count) = 0;
+    virtual void resolve_coefficients(int count, LJTypeTable& table, std::vector<Tangent>& tangents) const = 0;
     void compute(const LaunchContext& ctx) final;
     md::SpecialScaleTable lj_, electro_;
     md::PairRowPartition partition_;

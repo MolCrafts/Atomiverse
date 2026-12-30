@@ -34,6 +34,9 @@ class PairLJDipoleCut final : public internal::PointDipolePair
 
   private:
     bool shift_ = false;
-    void resolve_coefficients(int count) override { table_.build(count, shift_); }
+    void resolve_coefficients(int count, LJTypeTable& table, std::vector<Tangent>& /*tangents*/) const override
+    {
+        table.build(count, shift_);
+    }
 };
 } // namespace ATV::cpu

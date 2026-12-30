@@ -17,7 +17,7 @@ PointDipolePair::PointDipolePair(std::vector<LJTypeCoeff> coeffs, double cut_lj,
 {
     if (!(cut_coul_ > 0) || !std::isfinite(cut_coul_))
         throw std::invalid_argument("PointDipolePair requires a positive finite electrostatic cutoff");
-    set_pair_cutoff_(std::max(table_.max_cutoff(), cut_coul_));
+    set_pair_cutoff_(default_reach());
     set_special_bonds(0, 0, 0, 0, 0, 0);
 }
 
@@ -83,7 +83,7 @@ void PointDipolePair::build(const BuildContext& ctx)
         }
         count = std::max(count, types[i] + 1);
     }
-    resolve_coefficients(count);
+    resolve_coefficients(count, table_, tangents_);
     for (auto key : kPointTorques)
     {
         if (!f.has("atoms", key.key))
@@ -371,16 +371,24 @@ void PointDipolePair::compute(const LaunchContext& ctx)
     if (lj_.tag_count() || electro_.tag_count())
     {
         if (tangents_.empty())
+        {
             walk.template operator()<true, false>();
+        }
         else
+        {
             walk.template operator()<true, true>();
+        }
     }
     else
     {
         if (tangents_.empty())
+        {
             walk.template operator()<false, false>();
+        }
         else
+        {
             walk.template operator()<false, true>();
+        }
     }
     if (team > 1 && force)
         torques_.flush();

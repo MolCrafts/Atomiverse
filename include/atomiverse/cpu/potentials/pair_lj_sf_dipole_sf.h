@@ -3,6 +3,7 @@
 #pragma once
 
 #include "atomiverse/cpu/potentials/internal/point_dipole_pair.h"
+#include <map>
 
 namespace ATV::cpu
 {
@@ -18,8 +19,8 @@ class PairLJSFDipoleSF final : public internal::PointDipolePair
     /// @param cut_lj Default LJ cutoff [length].
     /// @param cut_coul Default multipole cutoff [length], default cut_lj.
     /// @param scale Default dimensionless multiplier of all electrostatic terms.
-    PairLJSFDipoleSF(std::vector<LJTypeCoeff> coeffs, double cut_lj, std::optional<double> cut_coul = std::nullopt,
-                     double scale = 1);
+    PairLJSFDipoleSF(const std::vector<LJTypeCoeff>& coeffs, double cut_lj,
+                     std::optional<double> cut_coul = std::nullopt, double scale = 1);
     [[nodiscard]] std::string name() const override { return "lj/sf/dipole/sf"; }
     /// @return Default electrostatic scale.
     [[nodiscard]] double scale() const { return scale_; }
@@ -31,14 +32,13 @@ class PairLJSFDipoleSF final : public internal::PointDipolePair
     void set_electrostatics(int i, int j, double scale, std::optional<double> cut_coul = std::nullopt);
 
   private:
-    void resolve_coefficients(int count) override;
+    void resolve_coefficients(int count, LJTypeTable& table, std::vector<Tangent>& tangents) const override;
     struct ElectrostaticRow
     {
-        int i, j;
-        double scale;
+        double scale = 1;
         std::optional<double> cutoff;
     };
     double scale_;
-    std::vector<ElectrostaticRow> rows_;
+    std::map<std::pair<int, int>, ElectrostaticRow> rows_;
 };
 } // namespace ATV::cpu
