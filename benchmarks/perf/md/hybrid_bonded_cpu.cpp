@@ -124,6 +124,11 @@ ATV_PERF_CASE(s, {"md.hybrid-bonded-cpu",
 }
 
 #ifdef ATV_HAS_EVALUATE
+// atv_perf run --case md.hybrid-bonded-evaluate-cpu --threads 1 --warmup 1 --repeats 1
+// Same 50,000 beads at their initial positions, LJ cutoff 2.5, skin 0.3, weights 0/0/0.5.
+// Best of five warmed alternating trials, one AMD EPYC 9655 thread per engine.
+// Native 0.024268 s, Python Evaluate.run(frame) 0.040356 s after force-field compilation.
+// LAMMPS 22 Jul 2025 Update 4, run 0 pre yes post no, 0.048119 s.
 ATV_PERF_CASE(s, {"md.hybrid-bonded-evaluate-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
