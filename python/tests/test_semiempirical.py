@@ -1258,18 +1258,6 @@ class TestIPEA:
         method.set_mixing(0.3)
         assert (method.tol, method.max_iter, method.mix_beta) == (1e-9, 150, 0.3)
 
-    def test_built_copy_computes_water_cation_affinity(self):
-        from atomiverse._binding import require_cpp
-
-        frame = _make_water_frame(np.array([[0.0, 0.0, 0.0], [0.96, 0.0, 0.0], [-0.24, 0.93, 0.0]]), 20.0)
-        source = atv.semiempirical.IPEA(charge=1, multiplicity=2)
-        source.set_compute_vea(True)
-        copied = require_cpp()._test_ipea_copy_vea(source, frame)
-        assert not source.compute_vea and np.isnan(source.last_vea())
-        assert copied.vea_multiplicity == 1
-        assert np.isfinite(copied.last_vea())
-        assert np.isnan(copied.last_vip())
-
     def test_vertical_energies_only_on_request(self, ch4_frame):
         method = atv.semiempirical.IPEA()
         method.calc_energy(ch4_frame)
@@ -1279,61 +1267,25 @@ class TestIPEA:
         method.calc_energy(ch4_frame)
         assert method.last_vip() > 0 > method.last_vea()
 
-        # tblite 0.8.0 IPEA1-xTB, ch4_frame, 300 K, accuracy 0.01,
-        # Q=0,+1,-1 with uhf=0,1,1. Both gaps include the 4.84550412446845 eV shift.
-        assert method.last_energy() == pytest.approx(-127.09010863132106, abs=1e-4, rel=0)
-        assert method.last_vip() == pytest.approx(13.009543935492529, abs=1e-4, rel=0)
-        assert method.last_vea() == pytest.approx(-1.4559509721342274, abs=1e-4, rel=0)
-        cation = atv.semiempirical.IPEA(charge=1, multiplicity=2)
-        cation.calc_energy(ch4_frame)
-        assert cation.last_energy() == pytest.approx(-109.23506057136008, abs=1e-4, rel=0)
-
-    @pytest.mark.parametrize("index, q, spin", [(0, 0, 2), (1, 1, 1), (2, -1, 1), (3, 1, 3), (4, -1, 3)])
-    def test_allyl_free_energy_charges_and_forces(self, index, q, spin):
-        # tblite 0.8.0 IPEA1-xTB singlepoint, uhf=M-1, no spin polarization,
-        # accuracy 0.01, 250 iterations, kT=300*3.166808578545117e-6 Eh.
-        # Each row in the order above is E [eV], charges [e], -gradient [eV/Å]
-        # using 27.211386245988 eV/Eh and 1.8897261245650618 Bohr/Å.
-        xyz = np.array(
-            [
-                [-1.215, -0.348, 0.012],
-                [0, 0.358, 0],
-                [1.196, -0.351, -0.009],
-                [-2.154, 0.193, 0.031],
-                [-1.217, -1.432, -0.015],
-                [0.011, 1.439, 0.023],
-                [2.142, 0.182, -0.021],
-                [1.199, -1.442, 0.018],
-            ]
-        )
-        frame = _gfn_frame([6, 6, 6, 1, 1, 1, 1, 1], xyz)
-        pin = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/ipea_allyl.npy")[index]
-        method = atv.semiempirical.IPEA(charge=q, multiplicity=spin)
-        method.set_convergence(2e-7)
-        if q == 0:
-            method.set_compute_vip(True)
-            method.set_compute_vea(True, daughter_multiplicity=3)
-        forces = method.calc_forces(frame)
-        assert method.last_scc_residual() < method.tol
-        assert method.last_energy() == pytest.approx(pin[0], abs=1e-4, rel=0)
-        assert frame.meta["energy"] == method.last_energy()
-        np.testing.assert_allclose(method.last_charges(), pin[1:9], atol=1e-4, rtol=0)
-        np.testing.assert_allclose(frame["atoms"]["charge"], pin[1:9], atol=1e-4, rtol=0)
-        np.testing.assert_allclose(forces, pin[9:].reshape(-1, 3), atol=1e-3, rtol=0)
-        np.testing.assert_array_equal(np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]), forces)
-        if q == 0:
-            # From the same five energies, subtract 0.178069 * 27.21138505 eV once.
-            assert (method.vip_multiplicity, method.vea_multiplicity) == (1, 3)
-            assert method.last_vip() == pytest.approx(7.50900513874047, abs=1e-4, rel=0)
-            assert method.last_vea() == pytest.approx(-1.462486936428638, abs=1e-4, rel=0)
-            method.set_compute_vip(True, daughter_multiplicity=3)
-            assert np.isnan(method.last_vip()) and np.isfinite(method.last_vea())
-            method.set_compute_vea(True)
-            assert np.isnan(method.last_vea())
-            method.calc_energy(frame)
-            assert (method.vip_multiplicity, method.vea_multiplicity) == (3, 1)
-            assert method.last_vip() == pytest.approx(11.221396740364876, abs=1e-4, rel=0)
-            assert method.last_vea() == pytest.approx(0.5470179887161635, abs=1e-4, rel=0)
+    def test_open_shell_daughter_settings_and_frame_results(self, ch4_frame):
+        method = atv.semiempirical.IPEA(charge=1, multiplicity=2)
+        method.set_compute_vip(True)
+        method.set_compute_vea(True, daughter_multiplicity=3)
+        forces = method.calc_forces(ch4_frame)
+        assert (method.vip_multiplicity, method.vea_multiplicity) == (1, 3)
+        assert np.isfinite([method.last_vip(), method.last_vea()]).all()
+        # Same electronic-unit methane cation as IPEA.CalcEnergyMatchesMethaneRedox.
+        assert method.last_energy() == pytest.approx(-109.23506057136008, abs=1e-4, rel=0)
+        assert ch4_frame.meta["energy"] == method.last_energy()
+        assert forces.shape == (5, 3)
+        atoms = ch4_frame["atoms"]
+        np.testing.assert_array_equal(np.column_stack([atoms["f" + k] for k in "xyz"]), forces)
+        np.testing.assert_array_equal(atoms["charge"], method.last_charges())
+        method.set_compute_vip(True, daughter_multiplicity=3)
+        assert np.isnan(method.last_vip()) and np.isfinite(method.last_vea())
+        method.set_compute_vea(True)
+        assert np.isnan(method.last_vea())
+        assert (method.vip_multiplicity, method.vea_multiplicity) == (3, 1)
 
     def test_invalid_parent_and_daughter_counts(self, ch4_frame):
         with pytest.raises(ValueError, match="multiplicity must be positive"):

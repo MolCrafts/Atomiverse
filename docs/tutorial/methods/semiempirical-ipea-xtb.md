@@ -500,7 +500,7 @@ For the methane test with \(s=0.629118\) Å along each body-diagonal axis,
 tblite 0.8.0 IPEA1-xTB gives **13.009544 eV** for removal and **−1.455951 eV**
 for attachment to a singlet parent. Both daughters are doublets.
 
-For distorted allyl in `TestIPEA`, the neutral doublet has nine alpha and
+For distorted allyl in `IPEA.CalcForcesMatchesAllylSpinStatesAndVerticalGaps`, the neutral doublet has nine alpha and
 eight beta electrons. Separate tblite 0.8.0 single points at 300 K,
 accuracy 0.01 and a 250-iteration limit give the following calibrated gaps.
 
@@ -509,7 +509,7 @@ accuracy 0.01 and a 250-iteration limit give the following calibrated gaps.
 | Singlet | 7.509005 | 0.547018 |
 | Triplet | 11.221397 | −1.462487 |
 
-The Python checks use absolute tolerances of \(10^{-4}\) eV per free energy
+The C++ checks use absolute tolerances of \(10^{-4}\) eV per free energy
 and gap, \(10^{-4}\) e per charge and \(10^{-3}\) eV/Å per signed force
 component. With `--uhf 1 --vipea` and the IPEA parameters, xtb 6.8.0 prints
 7.5090 and 0.5470 eV for the singlet daughters.
