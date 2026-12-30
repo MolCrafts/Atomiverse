@@ -182,6 +182,40 @@ TEST(NoseHooverNH, BuildUsesNphTargetTemperatureIsPtemp)
     nph.destroy({context, frame});
 }
 
+TEST(NoseHooverNH, BuildDoesNotKeepARejectedReferenceTemperature)
+{
+    ATV::cpu::Context context;
+    auto cold = moving_pair(context, 1e-8);
+    ATV::cpu::md::NoseHooverNH nph(0, 0, 0, 1, 0.2);
+    EXPECT_THROW(nph.build({context, cold}), std::runtime_error);
+    auto warm = moving_pair(context, 1.5);
+    nph.build({context, warm});
+    EXPECT_NEAR(nph.reference_temperature(), 1.0, 1e-14);
+}
+
+TEST(NoseHooverNH, LaunchSeparatesLivePressureFromSetupKineticEnergy)
+{
+    // Isotropic MTK, zero virial and target pressure. The measured setup
+    // K = 2 differs from the mass reference (3/2) T0 = 2.25. An external
+    // rescale before the first kick changes only the pressure term.
+    using namespace ATV;
+    for (double scale : {1.0, 2.0})
+    {
+        cpu::Context context;
+        auto frame = moving_pair(context, 2);
+        constexpr double dt = 0.2;
+        cpu::md::NoseHooverNH nph(1.5, 0, 0, 1, dt, 0, 3, 0);
+        nph.build({context, frame});
+        nph.initialize_forces({context, frame, slot_of(md::Phase::end_of_step), 0});
+        frame.span(kAtom_vy)[0] *= scale;
+        frame.span(kAtom_vy)[1] *= scale;
+        const double volume = frame.box.volume();
+        nph.launch({context, frame, slot_of(md::Phase::initial_integrate), 0});
+        // W = (N+1) T0 tau_P^2, log(V'/V) = dt² (Klive + Ksetup/N) / W.
+        EXPECT_NEAR(std::log(frame.box.volume() / volume), dt * dt * (2 * scale * scale + 1) / 4.5, 1e-13);
+    }
+}
+
 TEST(NoseHooverNH, ConstructorRejectsRampsColdStartsAndNegativeDamping)
 {
     using ATV::cpu::md::NoseHooverNH;

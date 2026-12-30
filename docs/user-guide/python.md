@@ -4483,7 +4483,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 |--------|-----------|-------------|
 | `set_integrator` | `VelocityVerlet(dt)` | Symplectic integrator |
 | `set_integrator` | `NVELimit(dt, xmax)` | Limit each atom’s displacement during relaxation |
-| `set_integrator` | `NoseHooverNH(T, tau_T, P, tau_P, dt, drag=0, mtchain=3, mpchain=3, couple_axis=(True,True,True), T_stop=None)` | MTK NPT (`fix npt`) — replaces the plain integrator |
+| `set_integrator` | `NoseHooverNH(T, tau_T, P, tau_P, dt, drag=0, mtchain=3, mpchain=3, couple_axis=(True,True,True), T_stop=None)` | MTK NPT, [NPH](#isotropic-nph) with `tau_T=0`, or NVT with `tau_P=0` |
 | `set_integrator` | `RigidNVT(temperature, tau, dt, tchain=10, titer=1, order=3)` | [Rigid bodies](#rigid-bodies-at-constant-temperature) with separate translation and rotation baths |
 | `set_integrator` | `ParrinelloRahmanNPT(T, P, tau_T, tau_P, dt)` | Full-cell MTK NPT — cell tilts evolve; replaces the plain integrator (note the argument order) |
 | `set_observer` | `md.InitVelocity(T, seed)` | Maxwell-Boltzmann init |
@@ -6672,6 +6672,48 @@ approaches `D0` as the distance increases. It stays in the topology at
 every separation. Coincident atoms retain the energy at zero distance
 and exert zero force. Add any pair interactions separately.
 
+#### Isotropic NPH
+
+Set `tau_T=0` and a positive `tau_P` to let pressure drive the volume
+without a particle thermostat. Run this example from the repository root.
+The target pressure is 1 bar, the pressure damping time is 0.5 ps and the
+time step is 0.001 ps. The 100 K reference sets the masses of the barostat
+and its chain. It does not force the atoms to stay at 100 K.
+
+```python
+import atomiverse as atv
+from examples.python.md_lj_argon import build_argon_frame
+
+frame = build_argon_frame()
+sim = atv.md.MD(device="cpu", units="metal")
+sim.set_neighbor(atv.neighbor.NeighborList(6.8, 0.5))
+sim.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 6.8))
+sim.set_observer(atv.md.InitVelocity(94.4, 42))
+sim.set_integrator(atv.md.integrator.NoseHooverNH(100.0, 0, 1.0, 0.5, 0.001))
+# For weak coupling during equilibration, uncomment the next line.
+# sim.set_thermostat(atv.md.thermostat.Berendsen(80.0, 0.1, 0.001))
+for count in (0, 1, 2, 5):
+    sim.run(frame, count)
+    print(sim.barostat_reference_temperature, frame.box.volume(), frame.meta["kinetic"])
+```
+
+With initial velocities already on the Frame, use `T_target=0` to infer
+the reference once. An inferred temperature below `1e-6` in run units
+requires a positive explicit reference. Leave `T_stop` unset. The pressure
+chain has three links by default and `mpchain=0` disables it.
+Read `barostat_reference_temperature` on the local driver after setup.
+A zero-step call initializes forces without exchanging heat. Reuse the
+same unedited Frame and driver to carry the strain rate and chain across
+calls. Editing the velocities refreshes the kinetic energy at setup
+while the mass reference stays fixed.
+
+For bare NPH, monitor the extended Hamiltonian in `conserved`. With a
+[Berendsen bath](#berendsen-temperature-control), energy flows to or from
+the bath and this quantity can change. Instantaneous enthalpy is a
+different observable. In reduced LJ units it is `energy + kinetic + P * V`,
+where `P * V` is one third of the sum of the first three entries of
+`stress` and `stress_kinetic` together.
+
 #### Berendsen temperature control
 
 To reproduce a weak-coupling protocol, run this from the repository root.
@@ -6716,10 +6758,10 @@ root raises an error. The Frame accumulates \(K_\mathrm{before}-K_\mathrm{after}
 in `thermostat_energy`, positive for cooling.
 
 With `VelocityVerlet`, `conserved` is the sum of potential energy, kinetic
-energy and bath work. With `NoseHooverNH` in NPH mode (`tau_T=0`), the
-integrator finishes each step after the bath and writes its extended
-Hamiltonian to `conserved`. This excludes the bath work, which remains
-available in `thermostat_energy`.
+energy and bath work. With [isotropic NPH](#isotropic-nph), the bath acts
+once after the final pressure update. The kinetic energy, kinetic stress
+and extended energy then reflect the returned velocities. Bath work stays
+separate in `thermostat_energy`.
 
 Berendsen coupling suppresses kinetic fluctuations. Use `CSVR` for
 canonical sampling.
@@ -7229,9 +7271,9 @@ print(frame.box.lengths)
 `ParrinelloRahmanNPT` are Martyna-Tobias-Klein integrators: the position and
 velocity update, a Nose-Hoover thermostat and a barostat are fused into a
 single time step. They therefore *replace* `VelocityVerlet` and go in through
-`set_integrator` — do not also install a plain integrator, a separate
-thermostat, or a barostat. `NoseHooverNH` with `tau_T=0` runs NPH and with
-`tau_P=0` NVT. `NoseHooverNH` keeps the cell axis-aligned (only
+`set_integrator`. In NPT mode both controls are internal.
+`NoseHooverNH` with `tau_T=0` runs [NPH](#isotropic-nph) and accepts an
+external thermostat. With `tau_P=0` it runs NVT and accepts an external barostat. `NoseHooverNH` keeps the cell axis-aligned (only
 the edge lengths move); `ParrinelloRahmanNPT` propagates the full cell matrix,
 so the off-diagonal tilt factors move too — the choice when the *shape* of the
 cell, not just its size, has to relax. Mind the argument order: `NoseHooverNH`

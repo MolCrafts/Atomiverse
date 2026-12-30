@@ -355,3 +355,4 @@ scf.rks-d4-forces,cpu,"54 atoms, 18 waters, PBE-D4-ATM/STO-3G Fine, MINAO, tol 1
 scf.uks-d4-forces,cpu,"37 atoms, 11 waters + methyl doublet, PBE-D4-ATM/STO-3G Fine, MINAO, tol 1e-11 residual 1e-9",1,AMD EPYC 9655 96-Core Processor,6.86512,PySCF 2.15.1 + dftd4 4.3.1,39.3799,5.74,b81cbce68,2026-12-30
 semiempirical.dftb2-onsite,cpu,"OHC-(CH=CH)270-CHO, 1086 atoms, mio-1-1, SCC 1e-11 e, energy + forces",1,AMD EPYC 9655 96-Core Processor,42.4134,DFTB+ 26.1,70.6685,1.67,94bb9d0a8,2026-12-30
 component.angle.cosine-shift-exp,cpu,"50,653 beads, 47,915 alternating angles, 100 angle kernel calls",1,AMD EPYC 9655 96-Core Processor,0.101697,LAMMPS 22 Jul 2025 Update 4,0.132002,1.30,b4fd74aea,2026-12-30
+md.nph,cpu,"46,656 LJ atoms at density 0.8, isotropic NPH with Berendsen, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.489512,LAMMPS 22 Jul 2025 Update 4,1.821,3.72,873e81071,2026-12-30

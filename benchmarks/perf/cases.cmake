@@ -76,6 +76,7 @@ atv_perf_cases(SOURCES md/metad_multi_cpu.cpp REQUIRES PATH MD POTENTIALS NEIGHB
 atv_perf_cases(SOURCES md/multi_gpu.cu md/multi_gpu_md.cu REQUIRES CUDA MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/nacl_ewald.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/nanotube_stretch_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
+atv_perf_cases(SOURCES md/nph_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/opes_1d_cpu.cpp REQUIRES PATH MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/pair_born_gauss_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/pair_colloid_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
