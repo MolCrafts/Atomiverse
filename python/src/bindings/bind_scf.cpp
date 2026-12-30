@@ -2461,13 +2461,15 @@ void bind_scf(nb::module_& m)
         .def(nb::init<>());
     nb::class_<QmmmElectrostatic, ATV::cpu::Component> embedding(
         m, "QmmmElectrostatic",
-        "Embedded QM energy and optional shifted cross LJ for Evaluate "
+        "Embedded QM energy and optional shifted cross LJ for Evaluate or fixed-cell Minimize "
         "with a NeighborList that covers both cutoffs. "
         "Supply atoms.qm and zero classical charges on QM rows. Cutoffs "
         "use run lengths. A site within embed_cutoff of any real QM atom "
         "interacts once with the whole region, beside its closest real QM atom. "
-        "Keep the region compact around its first atom. Link hydrogens follow "
-        "minimum-image bonds. No periodic lattice sum. Use a dedicated engine. "
+        "Keep the region compact around its first atom. Cut bonds add link hydrogens "
+        "along minimum-image bonds and exclude the MM partners from the field. "
+        "No periodic lattice sum. Use a dedicated engine and register MM terms separately. "
+        "Minimize honors atoms.fixed independently of atoms.qm and requires a local run without stress. "
         "For UHF and UKS set both spin counts on the engine for the capped QM region. "
         "The electronic site forces use the sum of both spin densities.");
     embedding

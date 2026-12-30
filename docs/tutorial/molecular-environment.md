@@ -350,6 +350,72 @@ With metal units distances are in Å, energies in eV and forces in eV/Å.
 The residual sums all Frame forces immediately after embedding scatter,
 before the cross LJ term. Use the coupling alone to check force balance.
 
+### Relax a link partner in an electrostatic field
+
+Use a local, fixed-cell `Minimize` run. The unsigned `atoms.qm` mask selects
+the embedded region independently of the optional int32 `atoms.fixed` mask.
+A fixed atom keeps its coordinates and reports its physical reaction force.
+Cell optimizers and pressure or stress criteria require a cell virial that
+this coupling cannot supply.
+
+Here the first bond crosses the boundary. At every trial the coupling places
+a hydrogen halfway from the first atom to the mobile partner, excludes that
+partner's charge from the field and includes the last atom's charge once.
+A cap at fraction \(g\) distributes its force to the QM and MM ends with
+weights \(1-g\) and \(g\). The cap lives only in the electronic calculation.
+Keep the molecule whole and choose the cutoff so that the set of embedding
+sites stays constant during relaxation.
+
+Register MM terms separately. Here the cut bond has zero spring constant
+and the MM bond contributes \(10(r-2.99)^2\) eV for \(r\) in Å. Bond indices
+and coefficient rows start at zero. There is no cross LJ term or MM charge
+self-energy.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.0, 1.45, 4.45]))
+atoms.insert("y", np.zeros(3))
+atoms.insert("z", np.zeros(3))
+atoms.insert("atomic_number", np.ones(3, np.uint64))
+atoms.insert("type_id", np.ones(3, np.uint64))
+atoms.insert("charge", np.array([0.0, -0.2, 0.25]))
+atoms.insert("qm", np.array([1, 0, 0], np.uint64))
+atoms.insert("fixed", np.array([1, 0, 1], np.int32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+bonds.insert("atomi", np.array([0, 1], np.uint64))
+bonds.insert("atomj", np.array([1, 2], np.uint64))
+bonds.insert("type_id", np.array([0, 1], np.uint64))
+frame["bonds"] = bonds
+
+rhf = atv.scf.RHF("STO-3G", tol=1e-11)
+rhf.set_convergence(1e-11, residual=1e-9)
+term = atv.scf.QmmmElectrostatic([], lj_cutoff=6, embed_cutoff=6)
+term.set_evaluator(rhf)
+term.set_link_scale(0.5)
+opt = atv.minimizer.Minimize(units="metal")
+opt.set_neighbor(atv.neighbor.NeighborList(6, 0.3))
+opt.set_evaluator(term)
+opt.set_evaluator(atv.potentials.bond.Harmonic([0, 10], [1.45, 2.99]))
+opt.set_optimizer(atv.minimizer.LBFGS(memory=5, max_ls=20))
+opt.add_criterion(atv.minimizer.ForceConverged(2e-5, 1.2e-5, 1e-4, 1e-4, 1e-7))
+result = opt.run(frame, 100)
+if not result.converged:
+    raise RuntimeError(result.stop_reason)
+print(frame.meta["energy"], frame["atoms"]["x"], frame["atoms"]["fx"])
+```
+
+The first two thresholds bound maximum and RMS mobile force in eV/Å,
+the next two bound maximum and RMS mobile displacement in Å, and the last
+bounds the energy change in eV. Use `opt.run(frame, 0)` for the energy and
+forces at the supplied geometry.
+
 ### Open-shell water ion
 
 The water radical cation has nine electrons. For its doublet, assign five
@@ -417,6 +483,10 @@ columns. Hand any embedding-capable engine to
 mask × Frame bond topology (no `set_links`; no bonds ⇒ zero links). MM–MM
 uses ordinary pair styles; the coupling owns QM–MM cross terms and third-law
 site forces.
+
+For `MD`, use fixed-cell NVE or NVT dynamics. `QmmmElectrostatic` supplies
+no cell virial, so the driver rejects integrators and barostats that require
+system stress, such as `ParrinelloRahmanNPT`, at setup.
 
 ```cpp
 frame.block("atoms").insert("qm",
