@@ -503,6 +503,28 @@ TEST(Kpoints, IntegratePotentialKKeepsTinySupportAndExactZeros)
         EXPECT_EQ(x, Cplx(0));
 }
 
+TEST(KpointBasisGrid, UnpackRestoresImagePhaseAtPartialTileCorner)
+{
+    using namespace ATV::cpu::gpw::internal;
+    const ATV::cpu::gpw::UniformGrid grid{{5, 6, 7}, {5, 6, 7}};
+    // Only the centre survives: exp(-40) < 1e-12 at every other point.
+    // The centre at (4,5,-1) reaches (4,5,6) through T = (0,0,Lz).
+    const GridPrimitive p{40, {4, 5, -1}};
+    const std::vector<KPoint> ks = {{{0, 0, 0.25}, 0.5}, {{0, 0, -0.5}, 0.5}};
+    const auto table = build_kpoint_basis_grid(grid, {{p}, {}}, ks, 1e-12, BlochLayout::panels);
+    ASSERT_TRUE(table.chi.empty());
+    for (std::size_t k = 0; k < ks.size(); ++k)
+    {
+        const auto values = table.unpack(k);
+        ASSERT_EQ(values.size(), 420u);
+        for (std::size_t i = 0; i < values.size(); ++i)
+        {
+            const Cplx phase = k == 0 ? Cplx(0, 1) : Cplx(-1);
+            EXPECT_NEAR(std::abs(values[i] - (i == 418 ? phase : Cplx{})), 0, 1e-15);
+        }
+    }
+}
+
 // The multi-k KS block (the GW / k-point path) on a real Bloch basis grid,
 // bitwise at every width.
 TEST(Kpoints, IntegratePotentialKIsThreadIndependent)
@@ -516,21 +538,26 @@ TEST(Kpoints, IntegratePotentialKIsThreadIndependent)
     kpts[0].weight = 1.0;
     const std::vector<double> V_r = thr::pseudo_field(grid);
 
-    const KpointBasisGrid kbg = ATV::cpu::gpw::internal::build_kpoint_basis_grid(grid, basis, kpts, 1e-10);
-    const CplxMatrix ref = integrate_potential_k(kbg, 0, V_r);
-
-    for (int w : thr::kWidths)
+    using ATV::cpu::gpw::internal::BlochLayout;
+    const thr::WidthRestorer restore;
+    for (auto layout : {BlochLayout::dense, BlochLayout::panels})
     {
-        thr::set_width(w);
-        const CplxMatrix got = integrate_potential_k(kbg, 0, V_r);
-        ASSERT_EQ(got.shape(0), ref.shape(0)) << "thread count " << w;
-        for (std::size_t u = 0; u < ref.shape(0); ++u)
+        thr::set_width(1);
+        const KpointBasisGrid kbg = ATV::cpu::gpw::internal::build_kpoint_basis_grid(grid, basis, kpts, 1e-10, layout);
+        const CplxMatrix ref = integrate_potential_k(kbg, 0, V_r);
+
+        for (int w : thr::kWidths)
         {
-            for (std::size_t t = 0; t < ref.shape(1); ++t)
-                ASSERT_EQ(got(u, t), ref(u, t)) << "thread count " << w << " at (" << u << "," << t << ")";
+            thr::set_width(w);
+            const CplxMatrix got = integrate_potential_k(kbg, 0, V_r);
+            ASSERT_EQ(got.shape(0), ref.shape(0)) << "thread count " << w;
+            for (std::size_t u = 0; u < ref.shape(0); ++u)
+            {
+                for (std::size_t t = 0; t < ref.shape(1); ++t)
+                    ASSERT_EQ(got(u, t), ref(u, t)) << "thread count " << w << " at (" << u << "," << t << ")";
+            }
         }
     }
-    thr::set_width(1);
 }
 
 TEST(KOrth, ConstructorRejectsEmptyRetainedSubspace)
