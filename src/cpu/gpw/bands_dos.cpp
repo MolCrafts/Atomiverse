@@ -16,6 +16,7 @@
 #include "atomiverse/cpu/electronic/spectrum.h"
 #include "atomiverse/cpu/gpw/internal/dft_plus_u.h"
 #include "atomiverse/cpu/gpw/internal/gamma_matrices.h"
+#include "atomiverse/cpu/gpw/internal/geometry_dispersion.h"
 #include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
 #include "atomiverse/cpu/gpw/internal/gpw_workspace.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
@@ -63,11 +64,6 @@ bool is_gamma_mesh(const GpwDft& method)
     return mesh != nullptr && mesh->mesh == std::array{1, 1, 1};
 }
 
-bool uses_net_mulliken(const GpwDft& method)
-{
-    return !method.plus_u().empty() && method.plus_u().front().projector == PlusUProjector::NetMulliken;
-}
-
 /// The points of a path. Their weights do not matter for a spectrum.
 std::vector<electronic::KPoint> kpoints_from_frac(const std::vector<std::array<double, 3>>& kfrac)
 {
@@ -90,9 +86,15 @@ void reject_unsupported(const GpwDft& m)
         throw std::invalid_argument("gpw::Bands: multigrid NSCF is not product yet "
                                     "(set_grid(1))");
     }
-    if (!std::holds_alternative<std::monostate>(m.dispersion()) && !std::holds_alternative<ATV::pw::D2>(m.dispersion()))
+    // A geometry-only term shifts the SCF total once and has zero density derivative.
+    if (internal::nonlocal_correlation(m.dispersion()))
     {
-        throw std::invalid_argument("gpw::Bands: the band path supports D2 dispersion only");
+        throw std::invalid_argument("gpw::Bands: the frozen Hamiltonian does not include nonlocal correlation");
+    }
+    if (internal::needs_volumes(m.dispersion()))
+    {
+        throw std::invalid_argument("gpw::Bands: Hirshfeld volumes depend on the density. "
+                                    "Use TS or MBD with hirshfeld=false for fixed free-atom volumes");
     }
 }
 
@@ -114,7 +116,8 @@ class PathHamiltonian
   public:
     PathHamiltonian(const GpwDft& method, const std::vector<electronic::KPoint>& path)
         : geometry_(internal::GpwDftAccess::geometry(method)), nb_(geometry_.ao.nb()),
-          plus_u_(internal::GpwDftAccess::workspace(method).plus_u), net_(uses_net_mulliken(method))
+          plus_u_(internal::GpwDftAccess::workspace(method).plus_u),
+          net_(!method.plus_u().empty() && method.plus_u().front().projector == PlusUProjector::NetMulliken)
     {
         const auto& ao = geometry_.ao;
         const double* cell = geometry_.cell.data();
@@ -235,9 +238,9 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const
     require_bands(method, n_bands_);
     reject_unsupported(method);
 
-    // Net Mulliken needs the native Γ on-site blocks, even for zero U.
+    // Keep native Γ for Hubbard occupations, initial atomic moments and level shifting.
     std::optional<KPointLoan> gamma;
-    if (is_gamma_mesh(method) && !uses_net_mulliken(method))
+    if (is_gamma_mesh(method) && method.plus_u().empty())
         gamma.emplace(method, ATV::electronic::KPointList{{{0.0, 0.0, 0.0}}, {1.0}});
     const GpwResult& scf = method.calc_energy(frame);
     gamma.reset();

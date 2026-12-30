@@ -795,7 +795,34 @@ e_corr, ncas, nelecas, ncore, e_cas, root_energies, multiplicities}` (`casci.h`;
 `internal/casci_pack.h`; kernel `src/cpu/scf/fci.cpp`). Reference:
 `pyscf.mcscf.CASCI(mf, ncas=2, nelecas=2)` on the same RHF orbitals.
 
-On H₂/STO-3G `CASCI<RHF>(2,2)` spans the full space and equals `FCI<RHF>`.
+With exact integrals, H₂/STO-3G `CASCI<RHF>(2,2)` spans the full space and equals `FCI<RHF>`.
+
+### Density fitting for CASCI
+
+Choose the fit on the RHF reference. The following example reuses the H₂
+Frame and CI object above. The first call fits both Coulomb and exchange
+during RHF. The second uses exact exchange during RHF.
+
+```python
+rhf.set_density_fitting("JK", aux_basis="def2-universal-jkfit")
+fitted = ci.calc_energy(frame, ncas=2, nelecas=2)
+print(fitted.root_energies, fitted.multiplicities)
+rhf.set_density_fitting("J")
+print(ci.calc_energy(frame, ncas=2, nelecas=2).e_corr)
+rhf.set_density_fitting("none")  # Restore exact RHF and CASCI.
+```
+
+In either fitted mode, CASCI uses the reference's Coulomb-metric fit for
+**both** Coulomb and exchange. It projects the factors onto the doubly
+occupied core and the active window, then forms the active two-electron
+integrals as dot products of fitted orbital pairs. There is no second fit
+or orbital optimization. This saves the four-index AO transformation.
+The active-space size and dense CI limits above still apply.
+
+With `"J"`, the reference and CI use different exchange approximations.
+The reported `e_corr` therefore includes that difference, even for a
+single determinant. A missing auxiliary basis for any element raises
+an error. The [roadmap](../../roadmap/post-hf.md) lists backend coverage.
 
 ### Pins
 

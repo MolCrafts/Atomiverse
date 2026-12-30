@@ -795,7 +795,9 @@ void bind_gpw(nb::module_& m)
         .def("compute", compute_spectrum<Bands>, nb::arg("method"), nb::arg("frame"),
              "Run SCF on a built method and return an independent BandsResult in Hartree. "
              "DFT+U freezes the SCF occupations. GrossMulliken uses each path overlap, "
-             "NetMulliken requires Gamma UKS without smearing or orbital transformation.");
+             "NetMulliken requires Gamma UKS without smearing or orbital transformation. "
+             "D2, D3, D4, XDM and free-atom TS and MBD shift only energy_ha. "
+             "Hirshfeld volumes and nonlocal correlation are unsupported.");
     nb::class_<Dos>(m, "GpwDos", "Gaussian DOS on a k mesh.")
         .def(nb::init<>())
         .def("set_k_points", &Dos::set_k_points, nb::arg("mesh").none(),

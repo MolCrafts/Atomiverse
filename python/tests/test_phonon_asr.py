@@ -170,8 +170,8 @@ def test_run_from_cartesian_rejects_invalid_input():
     for bad in (np.triu(np.ones((12, 12))), np.full((12, 12), np.nan), np.full((12, 12), np.inf)):
         with pytest.raises(ValueError, match="finite and symmetric"):
             driver.run_from_cartesian(unit, bad)
-    with pytest.raises(ValueError, match="atomic number"):
-        driver.run_from_cartesian(unit_cell((6, 19)), np.eye(12))
+    with pytest.raises(ValueError, match=r"unsupported atomic number Z=43\b"):
+        driver.run_from_cartesian(unit_cell((6, 43)), np.eye(12))
     with pytest.raises(ValueError, match="atomic_number"):
         driver.run_from_cartesian(unit_cell(species=False), np.eye(12))
     with pytest.raises(ValueError, match="index range"):

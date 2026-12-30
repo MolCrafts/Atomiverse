@@ -484,6 +484,18 @@ window = atv.bias.HarmonicBias(cv, k=2.5, center=0.0)
 driver = atv.Evaluate(device="cpu", units="metal")
 driver.set_evaluator(window).run(frame)
 print(window.last_cv(), window.last_bias_energy())  # π/2 rad, about 3.084 eV
+
+# Leave distances between 1.25 and 2 Å free. This pair is 1 Å apart.
+distance = atv.bias.DistanceCV(17, 4)
+band = atv.bias.HarmonicBias(distance, k=2.0, lower=1.25, upper=2.0)
+atv.Evaluate(units="metal").set_evaluator(band).run(frame)
+print(band.last_bias_energy())  # 0.0625 eV
+
+# An upper wall alone allows the pair to come arbitrarily close.
+wall = atv.bias.HarmonicBias(distance, k=2.0, upper=1.5)
+group = atv.bias.HarmonicWindows([wall, window])
+atv.Evaluate(units="metal").set_evaluator(group).run(frame)
+print(group.windows[0].last_bias_energy())  # 0.0 eV
 ```
 
 Use `atv.bias.DistanceCV(17, 4)` for a distance or `atv.bias.AngleCV(17, 4, 81)`
@@ -528,11 +540,23 @@ assert hills.n_hills() == 1
 print(hills.last_cv(), hills.last_bias_energy())
 ```
 
+For a flat bottom, replace `center` with `lower` and `upper`. Omit
+either bound for a single wall. Inside the interval and at its endpoints
+the energy and force vanish. Outside it, let $d$ be the coordinate minus
+the violated bound. The energy is $kd^2/2$ and the force on atom $i$ is
+$-kd\nabla_i ξ$. Bounds on a signed torsion always use direct
+differences. Only a point restraint can wrap across the cut.
+
 Each window copies its CV. Register multiple windows with repeated
 `set_evaluator` calls to add their energies, forces and virials. For dynamics
 use `md.set_evaluator(window)` on an `atv.md.MD` driver with an integrator.
 After a run, `last_cv()` and `last_bias_energy()` describe the last
 evaluation of that window. The Frame reports the combined results.
+For many distances, angles or torsions, register a single
+`atv.bias.HarmonicWindows` as in the example. It resolves the selected
+tags together. The read-only tuple `group.windows` keeps the original
+windows in order, including repeats. Each evaluation updates their
+individual readings. Register RMSD windows and custom C++ biases separately.
 
 ### Restrain the shape of a tagged subset
 
@@ -1407,6 +1431,76 @@ from Frame metadata. Each evaluation writes to a separate copy.
 Forward records from A carry $(U_B-U_A)/(k_B T)$, followed by reverse records
 from B with $(U_A-U_B)/(k_B T)$. Both keep the energies in A, B order.
 Pass the two work series and their actual counts to an external BAR estimator.
+
+## Measure reduced potentials for MBAR
+
+For each equilibrium configuration $x_n$, evaluate **every** target state in
+the order supplied, including targets with no samples. The configurational
+reduced potential is $u_{kn}=U_k(x_n)/(k_B T_k)$
+([Shirts and Chodera, 2008](https://doi.org/10.1063/1.2978177)).
+In `real` units the energy is in kcal/mol and the denominator is $R T_k$
+with temperature in kelvin. In `lj` units divide by the reduced temperature.
+For different temperatures, reduce each energy before taking differences.
+
+This example uses three illustrative configurations and three targets.
+The last two targets share a Hamiltonian at different temperatures.
+
+```python
+from collections import Counter
+
+import atomiverse as atv
+import molpy
+import numpy as np
+
+states = []
+for label, coupling in [("soft", 0.3), ("hard", 1.0)]:
+    driver = atv.Evaluate(units="real")
+    driver.set_neighbor(atv.neighbor.NeighborList(8.0, 0.3))
+    driver.set_evaluator(atv.potentials.pair.LJSoft(0.5, 3.0, 8.0, p=2, lambda_=coupling))
+    states.append((label, driver, 300.0))
+states.append(("hot", states[1][1], 350.0))
+
+
+def snapshots():
+    for step, (source, distance) in enumerate([("soft", 3.2), ("hard", 3.5), ("soft", 3.1)]):
+        frame = molpy.Frame()
+        atv.units.annotate(frame, "real")
+        frame.box = molpy.Box.cube(30.0)
+        frame.meta["trajectory_id"] = source + "-run"
+        frame.meta["step"] = step
+        atoms = molpy.Block()
+        atoms.insert("x", np.array([1.0, 1.0 + distance]))
+        for axis in "yz":
+            atoms.insert(axis, np.ones(2))
+        atoms.insert("mass", np.full(2, 12.0))
+        atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+        atoms.insert("type_id", np.zeros(2, dtype=np.uint32))
+        frame["atoms"] = atoms
+        yield source, step, frame
+
+
+records = list(atv.sampling.reduced_potentials(states, snapshots()))
+counts = Counter(row.source for row in records)
+n_k = [counts[label] for label in records[0].state_ids]
+u_kn = np.column_stack([row.reduced_potentials for row in records])
+assert n_k == [2, 1, 0] and u_kn.shape == (3, 3)
+print(records[0].trajectory_id, records[0].sample_id, records[0].step)
+```
+
+Each immutable record is one column of the $K$ by $\sum_s N_s$ matrix.
+It retains the source, sample ID, trajectory ID, optional integer step,
+ordered state IDs, temperatures, unit style and raw energies. Consume records
+one at a time for long trajectories. Use nonblank strings or integers for
+both IDs and keep sample IDs unique within each source and trajectory.
+The source determines the count only.
+
+Use at least two distinct nonblank state labels and fixed deterministic
+evaluators in one unit style. Give each pair evaluator a neighbor list covering
+its cutoff. Keep atom order, topology and any LJ reference fixed. Positions
+and cell vectors may vary. Evaluation uses copies and ignores stored energies.
+Reusing an evaluator at several temperatures costs one evaluation per frame.
+The observable excludes momenta, pressure-volume and chemical-potential terms.
+Pass the columns and counts to external analysis for free-energy estimation.
 
 ## Estimate an excess chemical potential from snapshots
 

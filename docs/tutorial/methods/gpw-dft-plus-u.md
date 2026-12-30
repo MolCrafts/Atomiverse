@@ -86,8 +86,12 @@ block. It works for Γ-point UKS without smearing and without
 
 ## Frozen bands with DFT+U
 
-`Bands.compute` first runs the method's SCF. Each path point then uses the
-same spin occupations. For `GrossMulliken` the spin potential \(\hat V^\sigma\)
+`Bands.compute` first runs the method's SCF. For UKS with either projector,
+the default Γ mesh and fixed occupations preserve the initial atomic
+moments and level shift used by `calc_energy`. An explicit k-point list,
+even one containing only Γ, uses a Bloch solve without atomic spin
+seeding or level shifting. Each path point uses the same SCF occupations.
+For `GrossMulliken` the spin potential \(\hat V^\sigma\)
 is fixed, while the overlap changes with the path point \(q\).
 
 \[

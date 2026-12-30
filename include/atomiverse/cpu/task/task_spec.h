@@ -635,10 +635,12 @@ struct KSpaceEwaldParams
     double alpha;
     /// Relative accuracy target in (0, 1); sets the reciprocal-vector cutoff.
     double accuracy = 1e-5;
+    /// Reciprocal z period in units of the physical height, empty for 3D.
+    std::optional<double> slab_factor = std::nullopt;
 };
 inline bool operator==(const KSpaceEwaldParams& a, const KSpaceEwaldParams& b)
 {
-    return a.alpha == b.alpha && a.accuracy == b.accuracy;
+    return a.alpha == b.alpha && a.accuracy == b.accuracy && a.slab_factor == b.slab_factor;
 }
 
 /// @brief Constructor parameters of `cpu::ImproperCvff(K, d, n)` — the

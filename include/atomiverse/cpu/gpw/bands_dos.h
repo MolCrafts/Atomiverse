@@ -55,9 +55,9 @@ struct BandsResult
 /// derivative from a Γ UKS reference without smearing or orbital transformation.
 /// The path never contributes to the density or to the SCF energy.
 ///
-/// D2 depends only on geometry. Its correction contributes to the SCF total
-/// in `BandsResult::energy_ha` without changing the frozen band Hamiltonian.
-/// Bands rejects other dispersion models, multigrid and nonperiodic cells.
+/// D2, D3, D4, XDM and free-atom TS and MBD contribute once to
+/// `BandsResult::energy_ha`. At fixed geometry their density derivative
+/// vanishes, so they leave the frozen eigenvalues and the gap unchanged.
 class Bands
 {
   public:
@@ -94,7 +94,7 @@ class Bands
     /// @return Owned `BandsResult` with eigenvalues [Hartree] and gap / \(E_F\).
     /// @throws std::logic_error when `method` was not `build()`'d.
     /// @throws std::invalid_argument for multigrid, nonperiodic cells,
-    ///         dispersion models other than D2 or insufficient `n_bands`.
+    ///         Hirshfeld volumes, nonlocal correlation or insufficient `n_bands`.
     [[nodiscard]] BandsResult compute(GpwDft& method, Frame& frame) const;
 
   private:
