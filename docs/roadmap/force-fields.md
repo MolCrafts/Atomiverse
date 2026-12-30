@@ -77,7 +77,7 @@ improper topology. The CPU class2 bond, angle, dihedral and improper retain the 
 | OPLS / CMAP improper | ○ | ○ | |
 | Umbrella improper | ✓ | ○ | Ordered I,J,K,L tuples in local Evaluate and MD. [evidence](../../python/tests/test_improper_umbrella.py) |
 | OPLS torsion | ✓ | ✓ | Python `forcefield.compile` uses molpy to translate the four amplitudes to `DihedralMultiHarmonic` on both backends, including the constant energy offset. The pins exercise each harmonic and a signed mixture. [C++ and Python Evaluate pins](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/charmm-public-proof/REFERENCE.md) |
-| Spherical coupled torsions | ✓ | ○ | [evidence](../../python/tests/test_dihedral_spherical.py) |
+| Spherical coupled torsions | ✓ | ○ | [evidence](../../python/tests/test_dihedral_spherical.py) [evidence](../../tests/cpu/potentials/test_dihedral_spherical.cpp) |
 
 Per-term energies: every force-field style adds its energy to the total and
 to its LAMMPS thermo term on both backends — `energy_pair` (pair styles,
