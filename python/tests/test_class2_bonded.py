@@ -1,7 +1,6 @@
 """Numeric class2 bond, angle and dihedral rows through the public compiler."""
 
 import math
-from pathlib import Path
 
 import molpy
 import numpy as np
@@ -185,7 +184,7 @@ Dihedrals
     assert (row.bb13_r1, row.bb13_r3) == (1.12, 1.56)
 
 
-def _hybrid(reflect=False):
+def _hybrid():
     ff = molpy.ff.forcefield.ForceField(units="real")
     a = ff.def_style("atom", "full").def_type("A", mass=12.0)
     ff.def_style("bond", "harmonic").def_type("one", a, a, k=42.0, r0=1.19, lammps_type_id=17)
@@ -234,8 +233,6 @@ def _hybrid(reflect=False):
             (10.0, 12.0, 13.0),
         ]
     )
-    if reflect:
-        xyz[:, 2] = 18.0 - xyz[:, 2]
     atoms = molpy.Block()
     for key, values in zip("xyz", xyz.T, strict=True):
         atoms.insert(key, values.copy())
@@ -252,15 +249,8 @@ def _hybrid(reflect=False):
     return ff, frame
 
 
-# LAMMPS 22 Jul 2025 Update 4 (2025.7.22.4.0), real, periodic, pair_style zero 6,
-# run 0 on _hybrid with type 17 -> 1 and 900000001 -> 2. Each hybrid style
-# and its coefficients occur in definition order. thermo_modify norm no.
-# pe ebond eangle edihed eimp, compute bond/angle/dihedral/improper [1],[2],
-# gather_atoms f in tag order, then P * volume / nktv2p (xx yy zz xy xz yz).
-@pytest.mark.parametrize("reflect", [False, True])
-def test_compile_hybrid_bonded_pin(reflect):
-    pin = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/hybrid_bonded.npy")[int(reflect)]
-    ff, frame = _hybrid(reflect)
+def test_compile_hybrid_bonded():
+    ff, frame = _hybrid()
     system = forcefield.compile(ff, frame, units="real")
     assert len(system.evaluators) == 8
     assert "mass" not in frame["atoms"]
@@ -270,23 +260,21 @@ def test_compile_hybrid_bonded_pin(reflect):
     driver = atv.Evaluate(units="real")
     for term in system.evaluators:
         driver.set_evaluator(term)
-    f = system.frame
-    for _ in range(2):
-        driver.run(f)
-        forces = np.column_stack([f["atoms"]["f" + k] for k in "xyz"])[np.argsort(f["atoms"]["tag"])]
-        energy = [
-            f.meta[key] for key in ("energy", "energy_bond", "energy_angle", "energy_dihedral", "energy_improper")
-        ]
-        np.testing.assert_allclose(energy, pin[:5], rtol=1e-8, atol=0.0)
-        np.testing.assert_allclose(forces.ravel(), pin[13:37], rtol=1e-8, atol=0.0)
-        np.testing.assert_array_equal(forces[-1], 0.0)
-        np.testing.assert_allclose(f.meta["stress"], pin[37:], rtol=1e-8, atol=0.0)
-    for i, expected in enumerate(pin[5:13]):
-        fresh = forcefield.compile(ff, frame, units="real")
-        single = atv.Evaluate(units="real")
-        single.set_evaluator(fresh.evaluators[i])
-        single.run(fresh.frame)
-        np.testing.assert_allclose(fresh.frame.meta["energy"], expected, rtol=1e-8, atol=0.0)
+    driver.run(system.frame)
+    # The unreflected case of Evaluate.RunMixedBondedStyles in C++.
+    assert system.frame.meta["energy"] == pytest.approx(10.897182862354489, rel=1e-8, abs=0)
+    assert system.frame["atoms"]["fx"].shape == (8,)
+    assert len(system.frame.meta["stress"]) == 6
+
+
+@pytest.mark.parametrize(
+    "field,value", [("sign", -1.9), ("sign", 0), ("periodicity", 2.9), ("periodicity", -1), ("periodicity", 7)]
+)
+def test_compile_rejects_invalid_mixed_cvff(field, value):
+    ff, frame = _hybrid()
+    ff.get_style("improper", "cvff").get_type_by_name("two").set(**{field: value})
+    with pytest.raises(forcefield.ForceFieldError, match=field):
+        forcefield.compile(ff, frame, units="real")
 
 
 @pytest.mark.parametrize("category", ["bond", "angle", "dihedral", "improper"])

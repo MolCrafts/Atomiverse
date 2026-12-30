@@ -157,7 +157,8 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         type assignments, a parameter the force field leaves unset, a style parameter
         the kernel cannot honour (unsupported LJ exponents, an unknown
         mixing rule, a Coulomb ``delta``, a CHARMM dihedral weight), a
-        torsion multiplicity that is not a positive integer, a force field
+        dihedral multiplicity that is not a positive integer, an invalid CVFF
+        sign (±1) or periodicity (integer from 0 through 6), a force field
         that declares no ``units``, or a conversion lacking required LJ reference scales.
     KeyError
         If the frame has no box, or no ``atoms.charge`` while a Coulomb style
@@ -935,6 +936,10 @@ def _make_bonded(category: str, name: str, t: np.ndarray, *, mixed=False) -> Any
             return _cpp._DihedralFourier([[_cpp.TorsionTerm(k, _multiplicity(n), phase)] for k, n, phase in t])
         return _cpp.DihedralCharmm(list(t[:, 0]), [_multiplicity(n) for n in t[:, 1]], list(t[:, 2]))
     if name == "cvff":
+        if not np.isin(t[:, 1], (-1, 1)).all():
+            raise ForceFieldError("CVFF improper sign must be -1 or +1")
+        if not np.isin(t[:, 2], range(7)).all():
+            raise ForceFieldError("CVFF improper periodicity must be an integer from 0 through 6")
         return (_cpp._ImproperCvff if mixed else _cpp.ImproperCvff)(
             list(t[:, 0]), [int(d) for d in t[:, 1]], [int(n) for n in t[:, 2]]
         )

@@ -35,16 +35,18 @@ using namespace ATV;
 using namespace atv_perf;
 
 constexpr int length = 25;
-constexpr int n = length * 40 * 50;
+constexpr int layer_size = length * 40;
+constexpr int melt_size = layer_size * 50;
 
 void prepare_hybrid_melt(auto& driver, cpu::Frame& initial)
 {
+    const int n = initial.nlocal();
     const double spacing = std::cbrt(1.0 / 0.8);
-    initial.box = cpu::Box::orthorhombic(length * spacing, 40 * spacing, 50 * spacing);
+    initial.box = cpu::Box::orthorhombic(length * spacing, 40 * spacing, (n / layer_size) * spacing);
     for (int i = 0; i < n; ++i)
     {
         const int j = i % length;
-        const int layer = i / (length * 40);
+        const int layer = i / layer_size;
         initial.span(kAtom_tag)[i] = i + 1;
         initial.span(kAtom_type)[i] = 0;
         initial.span(kAtom_mass)[i] = 1;
@@ -100,7 +102,7 @@ ATV_PERF_CASE(s, {"md.hybrid-bonded-cpu",
                   "Interleaved bond, angle, dihedral and improper styles in an LJ chain melt",
                   {"periodic"}})
 {
-    cpu::Frame initial(n);
+    cpu::Frame initial(melt_size);
     cpu::md::MD md;
     prepare_hybrid_melt(md, initial);
     md.set_integrator(cpu::md::VelocityVerlet{0.0002});
@@ -117,36 +119,38 @@ ATV_PERF_CASE(s, {"md.hybrid-bonded-cpu",
     });
     timer.warmup();
     timer.measure();
-    s.metric("atoms", n, "atoms");
+    s.metric("atoms", melt_size, "atoms");
     const double energy = frame.meta.get(kEnergy);
     s.metric("potential", energy, "lj");
     s.check_invariant("energy", std::isfinite(energy) ? 0 : 1, 0, "count", "Finite energy after integration");
 }
 
 #ifdef ATV_HAS_EVALUATE
-// atv_perf run --case md.hybrid-bonded-evaluate-cpu --threads 1 --warmup 1 --repeats 1
-// Same 50,000 beads at their initial positions, LJ cutoff 2.5, skin 0.3, weights 0/0/0.5.
-// Best of five warmed alternating trials, one AMD EPYC 9655 thread per engine.
-// Native 0.022115 s, Python Evaluate.run(frame) 0.039815 s after force-field compilation.
-// LAMMPS 22 Jul 2025 Update 4, run 0 pre yes post no, 0.046543 s.
+// --size counts beads in complete layers of 40 chains. Each layer repeats the
+// same periodic environment, so the unnormalized energy scales with layer count.
 ATV_PERF_CASE(s, {"md.hybrid-bonded-evaluate-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
-                  "One force evaluation on the initial 50000-bead hybrid melt",
+                  "One force evaluation on a fresh hybrid melt (--size in beads)",
                   {"periodic"}})
 {
-    cpu::Frame frame(n);
+    const int beads = s.size(250000);
+    if (beads < 6 * layer_size || beads % layer_size != 0)
+        throw UsageError("Use a multiple of 1000 beads with at least six layers for the neighbor cutoff");
+    cpu::Frame initial(beads);
     cpu::Evaluate eval;
-    prepare_hybrid_melt(eval, frame);
+    prepare_hybrid_melt(eval, initial);
     eval.build();
+    cpu::Frame frame;
     Timer timer(s, eval, frame, 1);
+    timer.set_reset([&] { frame = initial; });
     timer.warmup();
     timer.measure();
-    s.metric("atoms", n, "atoms");
+    s.metric("atoms", beads, "atoms");
     const double energy = frame.meta.get(kEnergy);
     s.metric("potential", energy, "lj");
-    s.check_oracle("energy", energy, 196254.10486175749, 0, 1e-8, "lj",
-                   "LAMMPS 22 Jul 2025 Update 4, initial 50000 beads as above, run 0, unnormalized pe");
+    s.check_oracle("energy", energy, 196254.10486175749 * beads / melt_size, 0, 1e-8, "lj",
+                   "LAMMPS 22 Jul 2025 Update 4, run 0, unnormalized pe of 50000 beads scaled by layer count");
 }
 #endif
 } // namespace

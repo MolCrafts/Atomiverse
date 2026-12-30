@@ -1896,6 +1896,10 @@ Run them locally, as in the example above. The MPI launcher can transport
 single-style CHARMM parameters but cannot send these live components to
 other ranks.
 
+For CVFF impropers, set `sign` to −1 or +1 and `periodicity` to an
+integer from 0 through 6. The compiler raises `ForceFieldError` for
+fractional or out-of-range values, including in mixed blocks.
+
 CHARMM dihedrals require zero 1–4 weight. Supply
 pair weights separately with `ff.set_special_bonds`. An unstyled bond
 graph can still define pair exclusions. Assignments are static, so
