@@ -101,6 +101,15 @@ def forces(frame):
     return np.column_stack([atoms["f" + axis] for axis in "xyz"])[np.argsort(atoms["tag"])]
 
 
+def test_owned_window_parameters():
+    window = atv.bias.HarmonicBias(atv.bias.CoordinationCV(2.0, 7.5), k=2.5, center=1.25)
+    assert (window.cv.switch_distance, window.cv.cutoff) == (2.0, 7.5)
+    assert (window.k, window.center) == (2.5, 1.25)
+    for name in ("cv", "k", "center"):
+        with pytest.raises(AttributeError):
+            setattr(window, name, getattr(window, name))
+
+
 @pytest.mark.parametrize("mask,count,energy,gradient,force,virial", PINS)
 def test_periodic_contacts(mask, count, energy, gradient, force, virial):
     cv = atv.bias.CoordinationCV(switch_distance=2.5, cutoff=7.5)

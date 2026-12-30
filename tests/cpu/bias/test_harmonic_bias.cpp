@@ -297,6 +297,30 @@ TEST(HarmonicBias, BuildRequiresLocalCoordination)
     EXPECT_THROW(bias.build({ctx, frame}), std::invalid_argument);
 }
 
+TEST(HarmonicBias, LaunchRejectsMalformedCoordinationMasks)
+{
+    for (int width : {1, 2})
+    {
+        cpu::Frame f(2);
+        f.box = cpu::Box::cubic(30);
+        const unsigned flags = width == 1 ? kColNone : kColMigrate;
+        f.block("atoms").insert(cpu::kAtomGroupMask.key,
+                                {ColDType::Int, width, ColGroup::Core, 0, flags, kDynamicFieldId});
+        // The first two integers look valid when read as a flat array.
+        auto mask = f.span(cpu::kAtomGroupMask);
+        mask(0, 0) = 1;
+        mask.data()[1] = 2;
+        f.span(kAtom_x)[1] = 5;
+        cpu::Context ctx;
+        cpu::NeighborList<> list(7.5, .6);
+        list.build({ctx, f});
+        list.launch({ctx, f, 0, 0});
+        cpu::bias::HarmonicBias bias(cpu::bias::CoordinationCV(2.5, 7.5), 2, 1);
+        bias.build({ctx, f});
+        EXPECT_THROW(bias.launch({ctx, f, 0, 0}), std::invalid_argument) << "width " << width;
+    }
+}
+
 TEST(HarmonicBias, LaunchContractsCoordinationOutputsIndependentlyAcrossRebuilds)
 {
     cpu::Frame f(2);
