@@ -5,12 +5,14 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
 #include <utility>
 
 namespace ATV::cpu::internal
 {
 // Each owned tuple contributes once. The radial law takes (type, r²) and
 // returns (energy, force multiplier on the minimum-image displacement).
+// An inactive bond returns nullopt and stays in the cache for the next step.
 template <class RadialLaw>
 void bond_loop(const LaunchContext& ctx, const md::BondedTuples& cache, RadialLaw evaluate)
 {
@@ -57,7 +59,10 @@ void bond_loop(const LaunchContext& ctx, const md::BondedTuples& cache, RadialLa
                     f.box.min_image(dx, dy, dz);
                     rsq = dx * dx + dy * dy + dz * dz;
                 }
-                const auto [value, scale] = evaluate(tuples[3 * t + 2], rsq);
+                const std::optional<std::pair<double, double>> result = evaluate(tuples[3 * t + 2], rsq);
+                if (!result)
+                    continue;
+                const auto [value, scale] = *result;
                 energy += value;
                 const double fx = scale * dx;
                 const double fy = scale * dy;

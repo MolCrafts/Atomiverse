@@ -31,6 +31,7 @@
 #include "atomiverse/cpu/potentials/bond_gaussian.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/potentials/bond_harmonic_restrain.h"
+#include "atomiverse/cpu/potentials/bond_harmonic_shift.h"
 #include "atomiverse/cpu/potentials/bond_mm3.h"
 #include "atomiverse/cpu/potentials/bond_morse.h"
 #include "atomiverse/cpu/potentials/bond_squared_distance.h"

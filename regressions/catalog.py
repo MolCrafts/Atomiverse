@@ -2850,6 +2850,11 @@ METHODS = [
     Method("bond-harmonic-restrain", lambda: replace(
         chain(), cell=np.diag([12., 13., 14.]), xyz=chain().xyz * [1.1, 0.9, 1.2] + 2,
     ), _bond_harmonic_restrain, frozenset({FORCE, STRESS}), (_FF,)),
+    *(Method("bond-harmonic-shift" + ("-cut" if cut else ""), lambda: replace(
+        chain().moved([2, 2, 2]), cell=np.diag([12., 13., 14.]),
+    ), classical(None, lambda cut=cut: atv.potentials.bond.HarmonicShift(
+        [0., 2.], [0., 1.3], [1., 1.55], truncate=cut,
+    )), frozenset({FORCE, STRESS}), (_FF,)) for cut in (False, True)),
     Method("angle-dipole", lambda: replace(point_dipoles(), topology={"angles": np.array([[0, 1, 2]])}),
            classical(None, lambda: atv.potentials.angle.Dipole([0.0, 2.1], [0.0, np.deg2rad(63)])), frozenset({FORCE}), (_FF,)),
     Method("angle-mm3", chain, classical(None, lambda: atv.potentials.angle.MM3([0.0, 2.5], [0.0, 1.95])), frozenset({SYMMETRY, SIZE}), (_FF,)),
