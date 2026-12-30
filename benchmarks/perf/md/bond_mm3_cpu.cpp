@@ -1,9 +1,8 @@
-// atv_perf run --case md.bond-mm3-cpu --size 37 --steps 10 --threads 1 --warmup 1 --repeats 5
-// Use --artifacts for the snapshot and five alternating --repeats 1 batches for comparison.
-// 50,653 beads, 49,284 bonds, metal units, 8 Å cutoff, 0.5 Å skin, no nonbonded energy.
-// Best of five batches of ten calls on one AMD EPYC 9655 thread, including setup.
-// LAMMPS 22 Jul 2025 Update 4, pair_style zero 8, bond_style mm3, run 0 pre yes post no.
-// Native Evaluate 0.0304692 s vs 2.82241 s. Python Evaluate.run 0.0756680 s vs 2.95856 s.
+// atv_perf run --case md.bond-mm3-cpu --size 37 --steps 500 --threads 1 --warmup 1 --repeats 5
+// Fixed snapshot (--artifacts), 50,653 beads, 49,284 bonds, metal units, 8 Å cutoff, 0.5 Å skin.
+// LAMMPS 22 Jul 2025 Update 4, pair_style zero 8, bond_style mm3, thermo 1, no integration.
+// Separate Python comparison on one AMD EPYC 9655 thread, best of five alternating batches.
+// Ten Evaluate.run calls took 0.0773208 s and ten run 0 pre yes post no calls took 5.04278 s.
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
@@ -24,7 +23,7 @@ using namespace ATV;
 using namespace atv_perf;
 
 ATV_PERF_CASE(
-    s, {"md.bond-mm3-cpu", Backend::cpu, Scope::warm_e2e, "MM3 stretching in a periodic polymer melt", {"periodic"}})
+    s, {"md.bond-mm3-cpu", Backend::cpu, Scope::kernel, "MM3 stretching in a periodic polymer melt", {"periodic"}})
 {
     const int side = s.size(37);
     if (side < 12 || side > 1290)
@@ -83,12 +82,13 @@ ATV_PERF_CASE(
     }
     connect(frame);
 
+    cpu::BondMM3 stretch{{2, 3.5}, {1.5, 1.6}};
     cpu::Evaluate eval;
     eval.set_units("metal");
     eval.set_neighbor(cpu::NeighborList<>{8., 0.5});
-    eval.set_evaluator(cpu::BondMM3{{2, 3.5}, {1.5, 1.6}});
+    eval.set_evaluator_ref(stretch);
     eval.build();
-    Timer timer(s, eval, frame, s.steps(10));
+    Timer timer(s, eval, stretch, frame, s.steps(500));
     timer.warmup();
     timer.measure();
     s.artifact("mm3.csv", [&](std::ostream& out) { write_snapshot(out, frame); });
