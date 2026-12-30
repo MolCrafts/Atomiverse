@@ -1,3 +1,10 @@
+// atv_perf run --case md.bond-nonlinear-cpu --size 37 --steps 500 --threads 1 --warmup 1 --repeats 1
+// Use --artifacts snap for the fixed melt of 50,653 beads and 49,284 alternating bonds at density 0.8.
+// Unshifted LJ cutoff 2.5, skin 0.3, all special weights one. Best of five alternating warm samples
+// on one AMD EPYC 9655 thread against LAMMPS 22 Jul 2025 Update 4 with energy and virial requested.
+// 500 nonlinear bond calls took 0.739902 s. The Bond timer gave 0.217430 s (thermo 1, run 500 pre no,
+// no integration). Separately, ten Python Evaluate.run calls took 0.143869 s and ten preloaded
+// run 0 pre yes post no calls took 0.717591 s.
 #include "atomiverse/cpu/potentials/bond_nonlinear.h"
 #include "chain_melt.h"
 #include "snapshot.h"
