@@ -36,6 +36,7 @@
 #include "result_array.h"
 
 #include <nanobind/ndarray.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
 
 #include <cmath>
@@ -44,11 +45,15 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/vibration/hessian.h"
 #include "atomiverse/cpu/vibration/hessian_result.h"
+#include "atomiverse/cpu/vibration/ir_intensities.h"
+#include "atomiverse/cpu/vibration/nist_constants.h"
+#include "atomiverse/cpu/vibration/thermochem.h"
 
 #ifdef ATV_HAS_NEIGHBOR
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -154,6 +159,26 @@ void bind_vib(nb::module_& m)
     bind_phonon(m);
     using cpu::vib::HessianResult;
 
+    using Matrix = nb::ndarray<nb::numpy, const double, nb::ndim<2>, nb::c_contig, nb::device::cpu>;
+    m.def(
+        "ir_intensities",
+        [](const nb::object& frame, const Matrix& modes, const Matrix& derivatives) {
+            auto fref = borrow_molpy_frame(frame);
+            const auto work = cpu::from_molpy(*fref);
+            std::vector<double> intensities;
+            {
+                nb::gil_scoped_release release;
+                intensities = cpu::vib::ir_intensities(
+                    work, {modes.data(), modes.size()}, {modes.shape(0), modes.shape(1)},
+                    {derivatives.data(), derivatives.size()}, {derivatives.shape(0), derivatives.shape(1)});
+            }
+            return to_vector_array(intensities);
+        },
+        nb::arg("frame"), nb::arg("normal_modes").noconvert(), nb::arg("dipole_derivatives").noconvert(),
+        "Return harmonic IR intensities [km/mol] in mode order. Supply C-contiguous float64 arrays "
+        "of orthonormal mass-weighted columns (3N, p) and dipole derivatives (3N, 3) [e] "
+        "in the same atom-major xyz frame. Uses standard masses from atomic numbers.");
+
     // ── Result ──
 
     nb::class_<HessianResult>(m, "HessianResult",
@@ -219,6 +244,28 @@ void bind_vib(nb::module_& m)
             "mode k is column[3i:3i+3] / sqrt(m_i) with m_i [amu] — the same "
             "un-weighting the XYZ animations apply.")
         .def_prop_ro(
+            "reduced_masses",
+            [](const HessianResult& r) {
+                const auto& modes = r.normal_modes;
+                // Keep the snapshot alive while NumPy reads its columns without copying the matrix.
+                nb::ndarray<nb::numpy, const double, nb::ndim<2>, nb::c_contig> view(
+                    modes.data(), {modes.shape(0), modes.shape(1)}, nb::cast(&r, nb::rv_policy::reference));
+                return nb::module_::import_("atomiverse.vibration")
+                    .attr("_reduced_masses")(view, to_vector_array(r.mass_amu));
+            },
+            "Reduced masses [amu] for unit Cartesian displacements, in frequency order. "
+            "Includes zero and imaginary modes. Empty for one atom.")
+        .def_prop_ro(
+            "force_constants",
+            [](const HessianResult& r) {
+                namespace nist = cpu::vib::nist;
+                return nb::module_::import_("atomiverse.vibration")
+                    .attr("_force_constants")(nb::cast(&r, nb::rv_policy::reference), nist::au2wavenumber(),
+                                              nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2);
+            },
+            "Harmonic curvatures [eV/Å²] along unit Cartesian displacements, in frequency order. "
+            "Negative for imaginary modes and zero at zero frequency. Empty for one atom.")
+        .def_prop_ro(
             "n_atoms", [](const HessianResult& r) { return r.n_atoms; },
             "Number of atoms N in the analysed frame (the Hessian is "
             "3N x 3N).")
@@ -232,6 +279,22 @@ void bind_vib(nb::module_& m)
             "is_linear", [](const HessianResult& r) { return r.is_linear; },
             "True when the molecule was classified as a linear rotor, which "
             "is what makes the mode count 3N-5 instead of 3N-6.")
+        .def_prop_ro(
+            "cv_tot",
+            [](const HessianResult& r) {
+                return cpu::vib::Thermochem::heat_capacities(r, r.temperature.value()).first;
+            },
+            "Total constant-volume heat capacity in Hartree/K per molecule at the configured positive temperature.")
+        .def_prop_ro(
+            "cp_tot",
+            [](const HessianResult& r) {
+                return cpu::vib::Thermochem::heat_capacities(r, r.temperature.value()).second;
+            },
+            "Total constant-pressure heat capacity in Hartree/K per molecule at the configured positive temperature.")
+        .def("heat_capacities", &cpu::vib::Thermochem::heat_capacities, nb::arg("temperature"),
+             "Return ideal-gas (Cv, Cp) in Hartree/K per molecule at a finite positive temperature in K. "
+             "Uses classical translation and rotation and only positive harmonic modes. "
+             "Works after run or run_from_cartesian without changing stored thermochemistry.")
         .def_prop_ro(
             "zpe", [](const HessianResult& r) { return r.zpe; },
             "Harmonic zero-point energy (ZPE) [Hartree] — the vibrational "
@@ -326,12 +389,10 @@ void bind_vib(nb::module_& m)
                                   "the semiempirical methods. There is "
                                   "no default — a run with nothing registered raises RuntimeError, "
                                   "because a Hessian of no potential is not a physical zero.\n\n"
-                                  "MASSES COME FROM THE ATOMIC NUMBER, not from the frame's `mass` "
-                                  "column: the analysis reads the `atomic_number` column [Z] and looks "
-                                  "the IUPAC-2013 standard atomic weight up per element, so editing "
-                                  "`mass` cannot move a frequency. The table covers Z = 1..18 (H..Ar) "
-                                  "and has no fallback; anything else raises ValueError naming the "
-                                  "atomic number.\n\n"
+                                  "Mass weighting ignores `mass` and uses isotope-averaged IUPAC 2013 "
+                                  "weights from `atomic_number` (Z = 1–42, 44–60, 62–83 or 90–92). "
+                                  "Unsupported numbers raise ValueError naming Z. Force models may "
+                                  "cover fewer elements.\n\n"
                                   "Configure the driver fully before the first run(): the execution "
                                   "plan is compiled exactly once, so every setter raises RuntimeError "
                                   "afterwards. A different configuration means a new Hessian object.\n\n"
@@ -439,8 +500,8 @@ void bind_vib(nb::module_& m)
             "every setter raises RuntimeError from here on. Running again is "
             "still allowed and repeats the analysis.\n\n"
             "Raises RuntimeError when no force source was registered, and "
-            "ValueError naming the atomic number when an atom's Z is outside "
-            "the mass table's 1..18 range.")
+            "ValueError naming the atomic number when an atom lacks a "
+            "IUPAC 2013 standard weight.")
         .def(
             "last_result", [](const VibHandle& self) { return self.last_result(); },
             "The HessianResult of the most recent analysis — the same values, "

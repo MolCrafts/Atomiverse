@@ -293,6 +293,16 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         }
         // Recompiling the table does not refresh an already-bound Runtime.
         rebind_pending_ = live_;
+        try
+        {
+            compile_schedule_(this->plan_);
+        }
+        catch (...)
+        {
+            // A failed schedule must not satisfy is_built() on a later run.
+            this->plan_ = {};
+            throw;
+        }
     }
 
     /// @brief Cap the OpenMP thread count for this driver.
@@ -358,6 +368,9 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     /// toward validation.
     virtual bool uses_electronic_frame() const { return false; }
     virtual void install_defaults() {}
+    /// @brief Resolve ownership from ordered slots on initial and live plan compilation.
+    virtual void compile_schedule_(const Plan<cpu::Component>& /*schedule*/) {}
+
     /// @brief Subclass hook — publish the run's integration schedule (MD: the
     /// rRESPA levels) on the Context before any component builds.
     virtual void publish_schedule_(cpu::Context& /*unused*/) {}
@@ -626,7 +639,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
                 throw std::invalid_argument("units: LJ reference changed during a continued run");
             validate_long_range_contract_();
             validate_components();
-            flush_new_mounts_();
+            rebind_from_live_table_(this->backend_.get());
             const auto changes = this->backend_->refresh_external_inputs();
             if (has_input_change(changes, InputChange::Identity))
                 publish_dof_(frame, this->backend_->context());
@@ -779,7 +792,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     Verdict poll_criteria_(BigInt iteration, const cpu::Frame& frame, const cpu::Context& ctx)
     {
         Runtime::DispatchScope dispatch(ctx.exec.runtime);
-        const cpu::LoopState st{iteration, frame, ctx, metrics_};
+        const cpu::LoopState st{iteration, frame, ctx, metrics_, stress_target_};
         // A run with guards alone has no success condition. Encode the negation
         // of conjunction so one MPI_MAX also handles any-rank stops and errors.
         int flags[3] = {status_.stop_requested ? 1 : 0, has_convergence_criterion() ? 0 : 1, 0};
@@ -897,7 +910,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         if (attached_runtime_ != &rt)
             throw std::logic_error("nested driver belongs to another Runtime");
         this->require_mutable_();
-        flush_new_mounts_();
+        rebind_from_live_table_(&rt);
     }
 
     const Plan<cpu::Component>* execution_plan() const override { return attached_runtime_ ? &this->plan_ : nullptr; }
@@ -972,8 +985,12 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         // The child's DOF count is the child's; the parent's thermostats read
         // theirs again after return (same guard as `build_on`).
         const ATV::detail::ScopeExit restore_dof([&ctx, saved = ctx.md.n_dof_global] { ctx.md.n_dof_global = saved; });
-        if (this->plan_.kind == PhaseKind::MD)
+        if (continuous)
+        {
+            // ScopedPlan restores the parent's dynamics services on every exit.
+            publish_schedule_(ctx);
             publish_dof_(frame, ctx);
+        }
         runtime->prepare_run(continuous ? step_counter_ : 0);
         // A nested MD run or minimization is a run of its own: its output setup
         // comes first (no-op for other plan kinds).
@@ -1123,12 +1140,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         this->require_mutable_();
         using D = std::decay_t<C>;
         static_assert(std::is_base_of_v<cpu::Criterion, D>, "add_criterion requires a cpu::Criterion subclass");
-        auto owned = std::make_unique<D>(std::forward<C>(c));
-        cpu::Criterion* raw = owned.get();
-        criteria_owned_.push_back(std::move(owned));
-        criteria_.push_back(raw);
-        if (!raw->default_bindings().empty())
-            this->bind_defaults_ref(*raw); // Plan borrows; this driver owns.
+        criteria_owned_.push_back(std::make_unique<D>(std::forward<C>(c)));
+        add_criterion_ref(*criteria_owned_.back());
     }
 
     /// @brief Borrow a caller-owned termination Criterion (lvalue). @see add_criterion
@@ -1144,6 +1157,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         this->require_mutable_();
         static_assert(std::is_base_of_v<cpu::Criterion, C>, "add_criterion_ref requires a cpu::Criterion subclass");
         criteria_.push_back(&c);
+        // Even a verdict-only criterion changes the plan's lifecycle and defaults.
+        // Live loops refresh their mounts between chunks in rebind_from_live_table_().
+        if (!live_)
+            this->plan_ = {};
         if (!c.default_bindings().empty())
             this->bind_defaults_ref(c);
     }
@@ -1535,7 +1552,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
             (void)neighbor->as_neighbor_provider()->validated_skin();
             this->for_each_pending([&](const cpu::Component& c) {
                 if (const auto* consumer = c.as_neighbor_consumer())
-                    neighbor->as_neighbor_provider()->validate_coverage(*consumer, neighbor->name(), c.name());
+                {
+                    neighbor->as_neighbor_provider()->validate_coverage(*consumer, neighbor->name(), c.name(),
+                                                                        this->units_);
+                }
             });
         }
         if constexpr (std::is_same_v<PhaseEnum, ATV::md::Phase>)
@@ -1685,21 +1705,13 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
                 // serialized reference from the execution Frame.
                 if (!prepared && clock.style == units::Style::lj && pc.consumer->timestep_in_femtoseconds())
                     continue;
-                if (pc.consumer->timestep_in_femtoseconds() && clock.style == units::Style::lj)
-                    (void)clock.physical();
-                pc.consumer->set_timestep(pc.consumer->timestep_in_femtoseconds()
-                                              ? clock.time_from_femtoseconds.inverse(published[0].dt_fs)
-                                              : published[0].dt_fs);
+                pc.consumer->publish_timestep(published[0].dt_fs, clock);
             }
         }
     }
 
-    void flush_new_mounts_()
+    void build_new_mounts_(cpu::Runtime& runtime)
     {
-        compile_physical_contract_();
-        auto* runtime = attached_runtime_ ? attached_runtime_ : this->backend_.get();
-        if (!runtime)
-            return;
         Plan<cpu::Component> additions;
         for (auto* c : criteria_)
         {
@@ -1712,28 +1724,23 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
                 additions.lifecycle_only.push_back(binding.component);
         }
         // Runtime rolls back the entire batch if any new object fails to build.
-        runtime->build_plan(additions);
+        runtime.build_plan(additions);
         for (auto* c : additions.components())
             built_plugins_.insert(c);
         for (auto* component : this->plan_.components())
         {
             if (auto* node = component->nested_node())
-                node->refresh_on(*runtime);
+                node->refresh_on(runtime);
         }
-        rebind_from_live_table_();
     }
 
-    void rebind_from_live_table_()
+    void rebind_from_live_table_(cpu::Runtime* build_on = nullptr)
     {
+        if (build_on)
+            compile_physical_contract_();
         PlanBuilder<cpu::Component> builder;
-        for (auto& pb : this->pending_)
-        {
-            PlanBuilder<cpu::Component>::Entry e;
-            e.phase = pb.phase;
-            e.order = pb.order;
-            e.component = pb.component;
-            builder.add(e);
-        }
+        for (const auto& pb : this->pending_)
+            builder.add({pb.phase, pb.order, pb.component});
         auto next = builder.build(ATV::slot_count<PhaseEnum>());
         next.lifecycle_only.assign(criteria_.begin(), criteria_.end());
         next.requires_full_frame = requires_full_frame();
@@ -1745,9 +1752,15 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
             s.forces_requested = phase_wants_forces(static_cast<PhaseEnum>(s.phase));
             s.stress_requested = phase_wants_stress(static_cast<PhaseEnum>(s.phase));
         }
-        if (next == this->plan_ && !rebind_pending_)
+        // Reject conflicting owners before building additions. A child may
+        // still have new mounts even when the parent's slots did not change.
+        rebind_pending_ = rebind_pending_ || next != this->plan_;
+        if (rebind_pending_)
+            compile_schedule_(next);
+        if (build_on)
+            build_new_mounts_(*build_on);
+        if (!rebind_pending_)
             return;
-        rebind_pending_ = true;
         this->plan_ = std::move(next);
         refresh_constraints_();
         if (attached_runtime_)
@@ -1806,6 +1819,9 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     IterationStatus status_{};
     // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it
     ConvergenceMetrics metrics_{};
+    /// Borrowed from this loop's mounted cell optimizer. A shared criterion owns no loop state.
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): Minimize selects the objective at build time
+    const StressTarget* stress_target_ = nullptr;
     /// Termination criteria — conjunctive requirements and stop guards. `criteria_owned_`
     /// holds the ones added by value (this driver owns them); `criteria_` is the
     /// non-owning polling list (owned + borrowed). A criterion that also declares

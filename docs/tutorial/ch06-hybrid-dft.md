@@ -80,6 +80,29 @@ The word "global" means the fraction is a single constant everywhere in
 space, as opposed to range-separated hybrids such as CAM-B3LYP, where it varies
 with interelectronic distance.
 
+## Original ωB97X
+
+[Chai and Head-Gordon (2008)](https://doi.org/10.1063/1.2834918)
+use exact exchange with kernel
+$[0.157706 + 0.842294\,\mathrm{erf}(0.3r)]/r$ for $r$ in Bohr.
+The exact fraction reaches unity at long range. The short-range semilocal
+exchange already includes the complementary weight.
+
+For spin $s$, let $q_s=|\nabla n_s|^2/n_s^{8/3}$ and
+$u_\gamma(q)=\gamma q/(1+\gamma q)$. With the three fourth-degree
+polynomials of the original fit, the semilocal energy density is
+
+$$
+f=\sum_s \left[X_s P_x(u_{0.004}(q_s))+C_s P_{ss}(u_{0.2}(q_s))\right]
++(C-\sum_s C_s)P_{os}\left(u_{0.006}((q_\alpha+q_\beta)/2)\right).
+$$
+
+$X_s$ is the short-range uniform-gas exchange density, $C_s$ is fully
+polarized PW92 correlation at $n_s$, and $C$ is PW92 at the total density
+and actual polarization. The cross-gradient derivative vanishes. Analytic
+forces include both exchange kernels, basis motion, moving grid points
+and the derivative of the partition weights.
+
 ## Practice plan
 
 Use a slightly distorted water molecule, where nonzero forces reveal more
@@ -102,7 +125,7 @@ Atomiverse selects a functional with the `XCType` enum
 | GGA | `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `BLYP`, `PW86PBE`, `OptB88VdW` |
 | global hybrid | `B3LYP`, `PBE0`, `M062X` |
 | double hybrid | `B2PLYP` |
-| range-separated hybrid | `CAMB3LYP`, `WB97M` |
+| range-separated hybrid | `CAMB3LYP`, `WB97X`, `WB97M` |
 
 The molecular grid engine evaluates the **semilocal** energy density
 and first derivatives with `BuiltinXc::evaluate`. The meta-GGAs `M062X`

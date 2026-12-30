@@ -30,6 +30,7 @@
 #include "atomiverse/cpu/vibration/displace_step.h"
 #include "atomiverse/cpu/vibration/hessian_accumulator.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
+#include "atomiverse/cpu/vibration/internal/acoustic_sum_rule.h"
 #include "atomiverse/cpu/vibration/mass_weighting.h"
 #include "atomiverse/cpu/vibration/phonon_diagonalizer.h"
 #include "atomiverse/cpu/vibration/phonon_result.h"
@@ -40,9 +41,9 @@
 namespace ATV::cpu::vib
 {
 
-/// @brief Finite-displacement Γ-point phonon preset (supercell-aware).
+/// @brief Supercell Γ-point phonons from displacements or supplied Cartesian force constants.
 ///
-/// Termination is a fixed \(6N_\mathrm{sc}\) displacement budget + one finalize
+/// Finite differences take a fixed \(6N_\mathrm{sc}\) displacement budget + one finalize
 /// pass (same budget shape as `Hessian`).
 class Phonon : public Driver<ATV::vib::Phase>
 {
@@ -57,8 +58,10 @@ class Phonon : public Driver<ATV::vib::Phase>
     /// @param na Repeats along lattice vector a (≥ 1).
     /// @param nb Repeats along lattice vector b (≥ 1).
     /// @param nc Repeats along lattice vector c (≥ 1).
+    /// @param acoustic_sum_rule Project out Cartesian translations before mass weighting.
     /// @throws std::invalid_argument when a factor is below 1.
-    Phonon(int na, int nb, int nc) : na_(na), nb_(nb), nc_(nc)
+    Phonon(int na, int nb, int nc, bool acoustic_sum_rule = false)
+        : na_(na), nb_(nb), nc_(nc), acoustic_sum_rule_(acoustic_sum_rule)
     {
         this->set_units("metal");
         if (na < 1 || nb < 1 || nc < 1)
@@ -67,7 +70,16 @@ class Phonon : public Driver<ATV::vib::Phase>
         this->bind_defaults(ReferenceGeometry{workspace_.get()});
         this->bind_defaults(DisplaceStep{workspace_.get()});
         this->bind_defaults(HessianAccumulator{workspace_.get()});
-        this->bind_defaults(Symmetrize{workspace_.get()});
+        if (acoustic_sum_rule_)
+        {
+            this->on(ATV::vib::Phase::diagonalize)
+                .add(Symmetrize{workspace_.get()}, -2)
+                .add(internal::AcousticSumRule{workspace_.get()}, -1);
+        }
+        else
+        {
+            this->bind_defaults(Symmetrize{workspace_.get()});
+        }
         this->bind_defaults(MassWeighting{workspace_.get()});
         this->bind_defaults(PhononDiagonalizer{workspace_.get()});
         // Clean force accumulator each displacement (classical pair styles).
@@ -82,16 +94,28 @@ class Phonon : public Driver<ATV::vib::Phase>
     /// @return Supercell repeats along lattice vector c.
     [[nodiscard]] int nc() const { return nc_; }
 
+    /// @brief Whether the returned force constants obey the translational sum rule by projection.
+    /// @return True when projection is enabled on both input paths.
+    [[nodiscard]] bool acoustic_sum_rule() const { return acoustic_sum_rule_; }
+
     /// @brief Run FD phonons on `unit` (expanded by `na×nb×nc` internally).
     ///
-    /// The input unit-cell Frame is not permanently mutated when the supercell
-    /// is larger than 1×1×1. For 1×1×1 the geometry is restored to R0 on exit.
+    /// The input stays unchanged, including on failure. The final pass restores
+    /// the work geometry and computes the spectrum without evaluating forces.
+    /// Read displaced forces during the 6N displacement steps only.
     ///
     /// @param unit Unit-cell system (positions [Å]).
     /// @return Γ-point spectrum of the supercell.
     PhononResult run(cpu::Frame& unit);
 
-    /// @brief Most recent result from `run()`.
+    /// @brief Diagonalize supplied supercell force constants without a force plan.
+    /// @param unit Unit cell with positions [Å] and atomic numbers accepted by mass_amu().
+    /// @param hessian_ev_ang2 Finite symmetric 3N × 3N matrix [eV/Å²], ordered
+    ///        by ia, ib, ic, unit atom, then xyz (fastest).
+    /// @return Supercell Γ modes and the Cartesian matrix used for dispersion.
+    PhononResult run_from_cartesian(const cpu::Frame& unit, xt::xtensor<double, 2> hessian_ev_ang2);
+
+    /// @brief Most recent successful result from either input path.
     const PhononResult& last_result() const { return last_result_; }
 
   protected:
@@ -119,9 +143,11 @@ class Phonon : public Driver<ATV::vib::Phase>
     }
 
   private:
+    PhononResult publish(HessianWorkspace& ws, int n_unit);
     int na_;
     int nb_;
     int nc_;
+    bool acoustic_sum_rule_;
     std::unique_ptr<HessianWorkspace> workspace_{std::make_unique<HessianWorkspace>()};
     PhononResult last_result_;
 };

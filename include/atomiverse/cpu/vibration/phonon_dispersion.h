@@ -27,7 +27,7 @@
 ///
 ///   cpu::vib::PhononDispersion path;
 ///   path.set_diamond_path(3);
-///   auto r = path.compute(pr.hessian, unit, pr.na, pr.nb, pr.nc);
+///   auto r = path.compute(pr.hessian, unit, pr.na, pr.nb, pr.nc, pr.acoustic_sum_rule);
 ///   // r.frequencies_cm[iq][ibranch]  [cm^-1]
 /// @endcode
 #pragma once
@@ -100,10 +100,25 @@ class PhononDispersion
     /// @param na         Supercell repeats along \(\mathbf{a}\) (≥1).
     /// @param nb         Supercell repeats along \(\mathbf{b}\) (≥1).
     /// @param nc         Supercell repeats along \(\mathbf{c}\) (≥1).
+    /// @param average_origins Average equivalent translated blocks before the Fourier sum.
+    ///        Pass `PhononResult::acoustic_sum_rule` to preserve projected translations
+    ///        at Γ. The default uses only the home-cell rows.
     /// @return Owned spectrum; frequencies [cm⁻¹].
     /// @throws std::invalid_argument on shape / factor / atom-count mismatch.
     [[nodiscard]] PhononDispersionResult compute(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit,
-                                                 int na, int nb, int nc) const;
+                                                 int na, int nb, int nc, bool average_origins = false) const;
+
+    /// @brief Interpolate supplied periodic Cartesian force constants without running forces.
+    /// @param unit Fully periodic basis cell [Å] with atomic numbers accepted by mass_amu().
+    /// @param supercell Repeated geometry [Å] in expand_supercell order.
+    /// @param hessian Full finite symmetric [3N,3N] matrix [eV/Å²], xyz per supercell atom.
+    ///        Translated entries must agree within 1e-10 times max(1, |home entry|).
+    /// @param na,nb,nc Positive diagonal repeats along the three lattice vectors.
+    /// @return All 3n signed wavenumbers [cm⁻¹] at each requested point, including translations.
+    /// @throws std::invalid_argument for incompatible dimensions, geometry or force constants.
+    [[nodiscard]] PhononDispersionResult compute_from_cartesian(const cpu::Frame& unit, const cpu::Frame& supercell,
+                                                                const xt::xtensor<double, 2>& hessian, int na, int nb,
+                                                                int nc) const;
 
     /// @brief Raw Cartesian Fourier force constants C(q) [eV/Å²].
     ///
@@ -135,6 +150,22 @@ class PhononDispersion
     [[nodiscard]] std::vector<double> frequencies_at_q(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit,
                                                        int na, int nb, int nc,
                                                        const std::array<double, 3>& q_frac) const;
+
+    /// @brief Directional Γ limits with the macroscopic field of a 3D insulator.
+    /// @param hessian_sc Analytic zero-field supercell IFCs [eV/Å²], finite symmetric [3N_sc,3N_sc].
+    /// @param unit Original fully periodic unit cell [Å] with atomic numbers 1 through 18.
+    /// @param na,nb,nc Supercell factors in expand_supercell order.
+    /// @param directions Nonempty list of finite nonzero Cartesian vectors, arbitrary scale.
+    /// @param born_charges Neutral Born tensors [e] in unit atom order, indexed by polarization then displacement.
+    /// @param dielectric Symmetric positive definite relative electronic permittivity (Cartesian).
+    /// @param average_origins Pass PhononResult::acoustic_sum_rule to average equivalent origins.
+    /// @return One ascending row of 3N signed wavenumbers [cm⁻¹] per direction, independent of qfrac.
+    /// @throws std::invalid_argument for invalid cell, IFCs, directions or response tensors.
+    [[nodiscard]] std::vector<std::vector<double>> gamma_frequencies_cm(
+        const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit, int na, int nb, int nc,
+        const std::vector<std::array<double, 3>>& directions,
+        const std::vector<std::array<std::array<double, 3>, 3>>& born_charges,
+        const std::array<std::array<double, 3>, 3>& dielectric, bool average_origins = false) const;
 
   private:
     std::vector<std::array<double, 3>> qfrac_;

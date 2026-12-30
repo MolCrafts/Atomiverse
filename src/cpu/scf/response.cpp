@@ -4,6 +4,7 @@
 ///        `RHF`; the algebra is unchanged.
 
 #include "atomiverse/cpu/scf/response.h"
+#include "internal/derivative_basis.h"
 
 #include <algorithm>
 #include <cmath>
@@ -20,6 +21,7 @@
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
 #include "atomiverse/cpu/scf/internal/stability.h"
 #include "atomiverse/cpu/scf/internal/ucphf_pack.h"
+#include "atomiverse/cpu/scf/internal/uhf_polarizability.h"
 #include "atomiverse/cpu/scf/methods.h"
 #include "atomiverse/cpu/scf/nuclear_hessian.h"
 #include "atomiverse/cpu/scf/post_hf.h"
@@ -28,6 +30,33 @@ namespace ATV::cpu::scf
 {
 namespace
 {
+
+MultipoleIntegrals field_moments(const internal::IntegralView& pack)
+{
+    // Length-gauge dipole about the center of nuclear charge — same origin
+    // as ExternalField / MultipoleObserver (origin-free for neutral systems
+    // only after response; keep the convention for charged systems).
+    double origin[3] = {0.0, 0.0, 0.0};
+    double zsum = 0.0;
+    for (const auto& A : pack.atoms)
+    {
+        const auto z = static_cast<double>(A.Z);
+        zsum += z;
+        origin[0] += z * A.pos[0];
+        origin[1] += z * A.pos[1];
+        origin[2] += z * A.pos[2];
+    }
+    if (zsum == 0.0)
+    {
+        throw std::invalid_argument("Polarizability::run: total nuclear charge is zero — center of "
+                                    "nuclear charge is undefined");
+    }
+    origin[0] /= zsum;
+    origin[1] /= zsum;
+    origin[2] /= zsum;
+
+    return MultipoleIntegrals{pack.shells.data(), static_cast<int>(pack.shells.size()), origin};
+}
 
 void refuse_x2c_hessian(bool x2c)
 {
@@ -69,12 +98,15 @@ vib::HessianResult Hessian<Method>::run(Frame& frame, const SCFInitialGuess* gue
 
     const SlaterDeterminant& det = mf.determinant();
     const internal::IntegralView pack = mf.integral_view_();
-    // Shared guard: non-convergence, spherical-harmonic pack, ECP pack.
+    // Shared guard: non-convergence and ECP packs.
     check_hessian_preconditions("Hessian::run", mf.converged(), mf.stop_reason(), pack);
 
     // Dense working-dimension ERI (stability() precedent): reuse the
     // materialized tensor when the run kept one, else rebuild.
-    const xt::xtensor<double, 4> eri = (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
+    xt::xtensor<double, 4> working;
+    if (!pack.ERI.size())
+        working = pack.eri_working();
+    const auto& eri = pack.ERI.size() ? pack.ERI : working;
 
     // The shared kernel throws std::invalid_argument when
     // n_virt = 0 (no occ→virt response exists, e.g. He/STO-3G).
@@ -83,7 +115,7 @@ vib::HessianResult Hessian<Method>::run(Frame& frame, const SCFInitialGuess* gue
     // Skeleton first derivatives: dS plus the derivative Fock
     // F^{(x)} = dT + dV + G^{(x)}[P].
     const IntegralDerivPack dpack{pack};
-    const RealMatrix P = det.density_total();
+    const xt::xtensor<double, 2> P = det.density_total();
     xt::xtensor<double, 4> dF = dpack.dT + dpack.dV;
     accumulate_two_electron_fock_derivative(dF, pack, P);
 
@@ -100,40 +132,40 @@ vib::HessianResult Hessian<Method>::run(Frame& frame, const SCFInitialGuess* gue
     // Reuses the CPHF density response ∂P/∂x (solved above); the dipole-
     // integral derivative ∂⟨μ|r_a|ν⟩/∂R is central-differenced (the dipole
     // matrix is a cheap 1e block — same semi-numerical pattern as the ECP
-    // gradient). Cartesian-only, matching the analytic Hessian's own scope.
-    // ponytail: FD of the dipole 1e block; analytic ∂⟨μ|r|ν⟩/∂R only if hot.
+    // gradient). Contract in Cartesian space using the dual density map.
     xt::xtensor<double, 2> apt = xt::zeros<double>({3 * natm, 3});
     {
-        const int n = pack.n_basis;
+        const int n = pack.n_ao_cart();
+        xt::xtensor<double, 2> pc;
+        const auto& density = internal::cartesian_density(pack, P, pc);
         const double origin[3] = {0.0, 0.0, 0.0}; // origin-free for neutral dμ/dR
         const MultipoleIntegrals mp0{pack.shells.data(), n, origin};
         const double h = 1e-4; // Bohr
         for (int A = 0; A < natm; ++A)
         {
-            const double* ap = pack.atoms[A].pos;
-            const auto on_A = [&](const double* c) { return c[0] == ap[0] && c[1] == ap[1] && c[2] == ap[2]; };
             for (int j = 0; j < 3; ++j)
             {
                 const int x = 3 * A + j;
-                const RealMatrix dP = cphf.density_response(x);
+                const xt::xtensor<double, 2> dP = cphf.density_response(x);
                 std::vector<native::Shell> shp = pack.shells;
                 std::vector<native::Shell> shm = pack.shells;
-                for (auto& s : shp)
+                xt::xtensor<double, 2> dpc;
+                const auto& response = internal::cartesian_density(pack, dP, dpc);
+                for (int k = 0; k < n; ++k)
                 {
-                    if (on_A(s.center))
-                        s.center[j] += h;
-                }
-                for (auto& s : shm)
-                {
-                    if (on_A(s.center))
-                        s.center[j] -= h;
+                    if (pack.shell_atom[k] == A)
+                    {
+                        shp[k].center[j] += h;
+                        shm[k].center[j] -= h;
+                    }
                 }
                 const MultipoleIntegrals mpp{shp.data(), n, origin};
                 const MultipoleIntegrals mpm{shm.data(), n, origin};
                 for (int a = 0; a < 3; ++a)
                 {
                     const xt::xtensor<double, 2> dr = (mpp.dipole(a) - mpm.dipole(a)) / (2.0 * h);
-                    apt(x, a) = -xt::sum(dP * mp0.dipole(a))() - xt::sum(P * dr)() + (a == j ? pack.atoms[A].Z : 0.0);
+                    apt(x, a) = -xt::sum(response * mp0.dipole(a))() - xt::sum(density * dr)() +
+                                (a == j ? pack.atoms[A].Z : 0.0);
                 }
             }
         }
@@ -159,7 +191,10 @@ xt::xtensor<double, 2> Polarizability<Method>::run() const
 
     const SlaterDeterminant& det = mf.determinant();
     const internal::IntegralView pack = mf.integral_view_();
-    const xt::xtensor<double, 4> eri = (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
+    xt::xtensor<double, 4> working;
+    if (!pack.ERI.size())
+        working = pack.eri_working();
+    const auto& eri = pack.ERI.size() ? pack.ERI : working;
 
     // Singlet (A+B) — throws std::invalid_argument when n_virt = 0.
     const internal::OrbitalHessian oh{det, eri};
@@ -193,29 +228,7 @@ xt::xtensor<double, 2> Polarizability<Method>::run() const
             Cv(mu, a) = C(mu, virt[static_cast<std::size_t>(a)]);
     }
 
-    // Length-gauge dipole about the center of nuclear charge — same origin
-    // as ExternalField / MultipoleObserver (origin-free for neutral systems
-    // only after response; keep the convention for charged systems).
-    double origin[3] = {0.0, 0.0, 0.0};
-    double zsum = 0.0;
-    for (const auto& A : pack.atoms)
-    {
-        const auto z = static_cast<double>(A.Z);
-        zsum += z;
-        origin[0] += z * A.pos[0];
-        origin[1] += z * A.pos[1];
-        origin[2] += z * A.pos[2];
-    }
-    if (zsum == 0.0)
-    {
-        throw std::invalid_argument("Polarizability::run: total nuclear charge is zero — center of "
-                                    "nuclear charge is undefined");
-    }
-    origin[0] /= zsum;
-    origin[1] /= zsum;
-    origin[2] /= zsum;
-
-    const MultipoleIntegrals mi{pack.shells.data(), static_cast<int>(pack.shells.size()), origin};
+    const auto mi = field_moments(pack);
     const int nov = nv * no;
     // B^a_ai = ⟨a|r_a|i⟩ = (C_vᵀ r_a C_o)_ai  [Bohr]; matches ExternalField
     // ∂h/∂F_a (electron charge −1 a.u. → h += F · r).
@@ -286,6 +299,35 @@ xt::xtensor<double, 2> Polarizability<Method>::run() const
         }
     }
     return alpha;
+}
+
+template <>
+xt::xtensor<double, 2> Polarizability<UHF>::run() const
+{
+    const UHF& mf = *mf_;
+    if (!mf.has_result() || !mf.converged())
+        throw std::runtime_error("Polarizability: converge UHF with calc_energy(frame) first");
+    const auto pack = mf.integral_view_();
+    if (mf.density_fitting() != RI::None || mf.coulomb() != Coulomb::Direct || mf.exact_exchange() ||
+        mf.xc_functional() || mf.vv10())
+        throw std::invalid_argument("Polarizability: use UHF with bare exact Coulomb and exchange");
+    if (mf.x2c() || pack.has_ecp || pack.solvent_eps != 0 || !pack.embed_charges.empty() ||
+        pack.external_field != std::array<double, 3>{})
+        throw std::invalid_argument("Polarizability: use nonrelativistic all-electron UHF in field-free vacuum");
+    if (mf.mom() != MomStyle::Off || mf.is_cpmd() || mf.is_xl_bomd())
+    {
+        throw std::invalid_argument(
+            "Polarizability: run stationary Aufbau UHF without occupation locking or propagation");
+    }
+
+    internal::ExactJK local;
+    const auto* jk = mf.post_hf_coulomb_cache_();
+    if (!jk)
+    {
+        local.prepare(pack, mf.max_memory_mb());
+        jk = &local;
+    }
+    return internal::UhfPolarizability(mf.determinant(), pack, *jk).solve(field_moments(pack));
 }
 
 namespace
@@ -413,7 +455,10 @@ vib::HessianResult Hessian<UHF>::run(Frame& frame, const SCFInitialGuess* guess)
     const internal::IntegralView pack = mf.integral_view_();
     check_hessian_preconditions("Hessian::run", mf.converged(), mf.stop_reason(), pack);
 
-    const xt::xtensor<double, 4> eri = (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
+    xt::xtensor<double, 4> working;
+    if (!pack.ERI.size())
+        working = pack.eri_working();
+    const auto& eri = pack.ERI.size() ? pack.ERI : working;
 
     using Spin = SlaterDeterminant::Spin;
     const RealMatrix Pa = det.density(Spin::alpha);
@@ -574,5 +619,6 @@ template class Hessian<UKS>;
 template class Hessian<ROHF>;
 template class Stability<RHF>;
 template class Polarizability<RHF>;
+template Polarizability<UHF>::Polarizability(UHF&);
 
 } // namespace ATV::cpu::scf

@@ -268,6 +268,8 @@ void require_builtin(cpu::xc::XCType xc)
 {
     if (cpu::xc::internal::requires_tau(xc))
         throw std::invalid_argument("PW XC: kinetic energy density is unavailable, use molecular RKS or UKS");
+    if (xc == cpu::xc::XCType::WB97X)
+        throw std::invalid_argument("PW XC: WB97X requires molecular RKS or UKS");
     if (xc == cpu::xc::XCType::PW92)
         throw std::invalid_argument("PW XC: PW92 correlation alone is molecular only");
     if (xc < cpu::xc::XCType::LSDA || xc >= cpu::xc::XCType::Custom)

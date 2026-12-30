@@ -15,6 +15,7 @@ function(atv_install_headers target)
         list(
             APPEND excluded
             "^(cpu|cuda)/dynamics/"
+            "^cpu/record/pressure_series_recorder\\.h$"
             "^cpu/electrodes/"
             "^cuda/communication/multi_gpu\\.cuh$"
             "^cuda/record/(pressure_series|mrec_recorder)\\.cuh$"
@@ -46,7 +47,7 @@ function(atv_install_headers target)
             "^cpu/observe/(multipole|lowdin|esp_charges|resp_charges|mulliken|density|hirshfeld)\\.h$"
             "^cpu/observe/internal/hirshfeld\\.h$"
             "^cpu/record/(cube|density_cube_writer|orbital_cube_writer)\\.h$"
-            "^cpu/multiscale/(nuclear_site_engine|qmmm_electrostatic)\\.h$"
+            "^cpu/multiscale/(nuclear_site_evaluator|qmmm_electrostatic)\\.h$"
             "^cpu/electronic/cpmd\\.h$"
             "^cuda/observe/(mulliken|lowdin|esp_charges|hirshfeld)\\.cuh$"
         )
@@ -82,6 +83,7 @@ function(atv_install_headers target)
         list(
             APPEND excluded
             "^(cpu/|cuda/)?potentials/"
+            "^cpu/longrange/ewald_group_group\\.h$"
             "^cpu/task/internal/potential_builders\\.h$"
         )
     endif()
@@ -90,6 +92,9 @@ function(atv_install_headers target)
     endif()
     if(NOT ATV_BUILD_EVALUATE)
         list(APPEND excluded "^(cpu|cuda)/evaluate/")
+    endif()
+    if(NOT ATV_BUILD_MD OR NOT ATV_BUILD_EVALUATE)
+        list(APPEND excluded "^cpu/path/internal/hremd_soft\\.h$")
     endif()
     if(NOT ATV_BUILD_SEMIEMPIRICAL)
         list(
@@ -102,7 +107,10 @@ function(atv_install_headers target)
         list(APPEND excluded "^cpu/multiscale/qmmm_polarizable\\.h$")
     endif()
     if(NOT ATV_BUILD_FEM OR NOT ATV_BUILD_MD)
-        list(APPEND excluded "^cpu/multiscale/(continuum_tie|elastic_solid|molpy_exchange)\\.h$")
+        list(
+            APPEND excluded
+            "^cpu/multiscale/(continuum_contact|continuum_tie|elastic_solid|molpy_exchange|static_continuum_tie)\\.h$"
+        )
     endif()
     if(NOT ATV_BUILD_ANALYSIS)
         list(

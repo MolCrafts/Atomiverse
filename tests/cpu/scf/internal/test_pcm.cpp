@@ -5,11 +5,42 @@
 #include <algorithm>
 #include <cmath>
 #include <gtest/gtest.h>
+#include <numbers>
 #include <stdexcept>
 #include <xtensor-blas/xlinalg.hpp>
 
 namespace ATV::cpu::scf::internal
 {
+
+// Six equal Lebedev weights give one row sum: self, four perpendicular points and the antipode.
+// Coulomb convolution of normalized Gaussians gives erf(ξ_eff r)/r (Lange & Herbert, Table II).
+TEST(Pcm, UpdateNuclearOnlyUsesGaussianSurfacePotential)
+{
+    const double radius = 1.2 * bondi_radius_ang(1) * units::kAngstromInBohr;
+    const double xi = 4.84566077868 / (radius * std::sqrt(4 * units::pi / 6));
+    const double row = std::sqrt(2 / units::pi) * xi + 4 * std::erf(xi * radius) / (std::numbers::sqrt2 * radius) +
+                       std::erf(std::numbers::sqrt2 * xi * radius) / (2 * radius);
+    const double potential = std::erf(xi * radius) / radius;
+    const Pcm pcm({{1, {0, 0, 0}}}, 2, 1.2, 0, 6);
+    EXPECT_NEAR(pcm.update_nuclear_only().delta_g_el, -1.5 * potential * potential / row, 1e-13);
+}
+
+TEST(Pcm, UpdateContractsNormalizedGaussianDensity)
+{
+    const double radius = 1.2 * bondi_radius_ang(1) * units::kAngstromInBohr;
+    const double xi = 4.84566077868 / (radius * std::sqrt(4 * units::pi / 6));
+    constexpr double a = 0.25;
+    const double norm = native::phys_norm(a);
+    Pcm pcm({{1, {0, 0, 0}}}, 2, 1.2, 0, 6);
+    pcm.prepare({{1, &a, &norm, {0, 0, 0}, 0, 0}});
+    const double nuclear = std::erf(xi * radius) / radius;
+    const double electronic = std::erf(std::sqrt(2 * a * xi * xi / (2 * a + xi * xi)) * radius) / radius;
+    const double ratio = (nuclear - electronic) / nuclear;
+    const double bare = pcm.update_nuclear_only().delta_g_el;
+    const auto result = pcm.update({{1.0}});
+    EXPECT_NEAR(result.delta_g_el, bare * ratio * ratio, 1e-13);
+    EXPECT_NEAR(result.V_pcm(0, 0), -2 * bare * ratio * electronic / nuclear, 1e-13);
+}
 
 TEST(Pcm, PrepareTransformsEveryTesseraFromCartesianDimensions)
 {
