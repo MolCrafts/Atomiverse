@@ -39,6 +39,7 @@
 #include "atomiverse/cpu/potentials/bond_squared_distance.h"
 #include "atomiverse/cpu/potentials/bond_table.h"
 #include "atomiverse/cpu/potentials/dihedral_multi_harmonic.h"
+#include "atomiverse/cpu/potentials/dihedral_spherical.h"
 #include "atomiverse/cpu/potentials/dihedral_table.h"
 #include "atomiverse/cpu/potentials/pair_buck.h"
 #include "atomiverse/cpu/potentials/pair_coul_slater_cut.h"
@@ -403,13 +404,8 @@ ATV_COMPONENT("kspace.fmm", kNoGradientIonic, backend::PeriodicFMM{});
 using namespace atv_perf;
 using namespace atv_perf::component;
 
-// atv_perf run --case component.angle.mwlc-cpu --size 36 --steps 200 --threads 1 --warmup 1 --repeats 1 --json -
-// 46,656 atoms at density 0.8, 23,328 alternating angles, periodic chains. LJ cutoff 2.5, skin 0.3.
-// Five alternating trials on AMD EPYC 9655, one thread each. Best component time 0.245272 s
-// vs LAMMPS 22 Jul 2025 Update 4 Bond 0.31849 s (mwlc only, thermo 1, dt 1e-5, run 200 twice).
-// Same melt and CPU, one shared core, best of five alternating warmed calls including neighbor setup.
-// Python Evaluate.run(frame) with shifted LJ and MWLC took 25.24 ms vs 28.34 ms for the same LAMMPS run 0.
-ATV_PERF_CASE(s, {"component.angle.mwlc-cpu", Backend::cpu, Scope::kernel, "Meltable chain bending", {"default"}})
+template <const auto& Count, const auto& Type, class Make, class Key>
+void time_mixed_chains(Session& s, Make make, const char* metric, const Key& key)
 {
     const auto mixed = [](int side) {
         auto frame = chains(side);
@@ -422,8 +418,8 @@ ATV_PERF_CASE(s, {"component.angle.mwlc-cpu", Backend::cpu, Scope::kernel, "Melt
                 q = frame.box.wrap_axis(q - shift, axis);
             ++axis;
         }
-        const auto count = frame.span(kAtom_num_angle);
-        auto types = frame.span(kAtom_angle_type);
+        const auto count = frame.span(Count);
+        auto types = frame.span(Type);
         int index = 0;
         for (int i = 0; i < frame.nlocal(); ++i)
         {
@@ -432,25 +428,49 @@ ATV_PERF_CASE(s, {"component.angle.mwlc-cpu", Backend::cpu, Scope::kernel, "Melt
         }
         return frame;
     };
-    const auto bend = [] { return cpu::AngleWormLikeChain{{5., 2.7}, {0.8, 1.3}, {4.2, 0.6}, {1., 1.7}}; };
-    check_gradient<Cpu>(s, {mixed, 36, 200, kChains.dt}, bend);
+    check_gradient<Cpu>(s, {mixed, 36, 200, kChains.dt}, make);
 
     auto frame = mixed(s.size(36));
-    auto angle = bend();
+    auto term = make();
     Cpu::PairLJCut pair(1., 1., kLjCutoff);
     pair.set_special_bonds(1., 1., 1.);
     Cpu::MD md;
     md.set_units("lj");
     md.set_neighbor(Cpu::NeighborList{kLjCutoff, kSkin});
     md.set_evaluator_ref(pair);
-    md.set_evaluator_ref(angle);
+    md.set_evaluator_ref(term);
     md.set_integrator(Cpu::VelocityVerlet{kChains.dt});
-    Timer timer(s, md, angle, frame, s.steps(200));
+    Timer timer(s, md, term, frame, s.steps(200));
     timer.warmup();
     timer.measure();
     s.metric("atoms", frame.nlocal(), "count");
-    s.metric("angle_energy", frame.meta.get(kEnergyAngle), "eps");
+    s.metric(metric, frame.meta.get(key), "eps");
     s.check_invariant("nonfinite", count_nonfinite(frame), 0, "count", "finite positions and velocities");
+}
+
+// atv_perf run --case component.angle.mwlc-cpu --size 36 --steps 200 --threads 1 --warmup 1 --repeats 1 --json -
+// 46,656 atoms at density 0.8, 23,328 alternating angles, periodic chains. LJ cutoff 2.5, skin 0.3.
+// Five alternating trials on AMD EPYC 9655, one thread each. Best component time 0.245272 s
+// vs LAMMPS 22 Jul 2025 Update 4 Bond 0.31849 s (mwlc only, thermo 1, dt 1e-5, run 200 twice).
+// Same melt and CPU, one shared core, best of five alternating warmed calls including neighbor setup.
+// Python Evaluate.run(frame) with shifted LJ and MWLC took 25.24 ms vs 28.34 ms for the same LAMMPS run 0.
+ATV_PERF_CASE(s, {"component.angle.mwlc-cpu", Backend::cpu, Scope::kernel, "Meltable chain bending", {"default"}})
+{
+    const auto bend = [] { return cpu::AngleWormLikeChain{{5., 2.7}, {0.8, 1.3}, {4.2, 0.6}, {1., 1.7}}; };
+    time_mixed_chains<kAtom_num_angle, kAtom_angle_type>(s, bend, "angle_energy", kEnergyAngle);
+}
+
+ATV_PERF_CASE(
+    s, {"component.dihedral.spherical-cpu", Backend::cpu, Scope::kernel, "Coupled spherical torsions", {"default"}})
+{
+    const auto torsion = [] {
+        constexpr double deg = std::numbers::pi / 180;
+        constexpr cpu::SphericalTerm a{1.7, 2, 31 * deg, 0.8, 1, 73 * deg, 1.2, 3, -19 * deg, -0.4};
+        constexpr cpu::SphericalTerm b{-0.63, 1.25, -41 * deg, 1.3, 2.5, 14 * deg, -0.2, 1, 83 * deg, 0.7};
+        constexpr cpu::SphericalTerm c{0.45, 0, 0, 2, 1, 42 * deg, 0.6, 0, 0, 2};
+        return cpu::DihedralSpherical{{{a, b}, {c, a}}};
+    };
+    time_mixed_chains<kAtom_num_dihedral, kAtom_dihedral_type>(s, torsion, "dihedral_energy", kEnergyDihedral);
 }
 
 ATV_COMPONENT("wall.region", kPore,

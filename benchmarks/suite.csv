@@ -13,6 +13,7 @@ component.constraint.rattle,molecular-dynamics/shake-rattle,LAMMPS,
 component.constraint.settle,molecular-dynamics/settle,LAMMPS,
 component.constraint.shake-nvt,molecular-dynamics/shake-rattle,LAMMPS,
 component.dihedral.multi-harmonic,force-fields/multi-harmonic-torsion-rb,LAMMPS,
+component.dihedral.spherical,force-fields/spherical-coupled-torsions,LAMMPS,--size 36 --steps 200 --threads 1
 component.dihedral.table,force-fields/tabulated-dihedral,LAMMPS,
 component.fix.aveforce,molecular-dynamics/group-force-averaging-lammps-fix-aveforce,LAMMPS,
 component.fix.dfield,electrodes/displacement-d-field,LAMMPS,

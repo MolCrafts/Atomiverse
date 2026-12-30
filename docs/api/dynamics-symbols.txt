@@ -30,6 +30,7 @@
 ::: ATV::cpu::ChargeChargeAutocorr
 ::: ATV::cpu::ChargeSites
 ::: ATV::cpu::DihedralCosineSquaredRestricted
+::: ATV::cpu::DihedralSpherical
 ::: ATV::cpu::DihedralTable
 ::: ATV::cpu::DipolarShape
 ::: ATV::cpu::DispersionD3
@@ -197,6 +198,7 @@
 ::: ATV::cpu::PimInducedDipole::dipole_tags
 ::: ATV::cpu::PimInducedDipole::force_revision
 ::: ATV::cpu::ReaxFFBonds
+::: ATV::cpu::SphericalTerm
 ::: ATV::cpu::Tersoff
 ::: ATV::cpu::ThreeBodyTable
 ::: ATV::cpu::UF3
