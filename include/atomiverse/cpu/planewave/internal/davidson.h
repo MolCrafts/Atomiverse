@@ -96,12 +96,12 @@ class DavidsonSolver
   private:
     struct Start
     {
-        int count; // Starting vectors before the warm block rank check.
+        int count; // Orthonormal starting vectors.
         bool warm; // They are the last Ritz block alone.
     };
-    /// Fill `basis_`. Clears @p partner when a vector is not Bloch-real.
+    /// Prepare the starting basis and pack it with the projectors when Bloch-real.
     Start start_basis_(const PWWorkspace& ws, std::vector<std::complex<AccReal>>* seeds, bool predict,
-                       std::vector<int>& partner);
+                       ProjectorPanel* panel);
     /// Compress the starting basis, projectors and kinetic diagonal in the same order.
     void pack_basis_(const PWWorkspace& ws, std::span<const int> partner, int count, const ProjectorPanel& panel);
     /// Restore the full Fourier columns for the caller or a reseeded solve.

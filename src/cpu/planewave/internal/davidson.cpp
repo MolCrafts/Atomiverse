@@ -667,8 +667,9 @@ void normalize(Complex* v, int ng)
 } // namespace
 
 DavidsonSolver::Start DavidsonSolver::start_basis_(const PWWorkspace& ws, std::vector<Complex>* seeds, bool predict,
-                                                   std::vector<int>& partner)
+                                                   ProjectorPanel* panel)
 {
+    auto partner = conjugate_indices(ws);
     const int ng = ws.n_g;
     const int nb = n_bands_;
     basis_.clear();
@@ -692,6 +693,15 @@ DavidsonSolver::Start DavidsonSolver::start_basis_(const PWWorkspace& ws, std::v
     {
         if (!real_bloch(basis_.data() + static_cast<std::ptrdiff_t>(b) * ng, partner))
             partner.clear();
+    }
+    if (!panel)
+        panel_.prepare(ws.point(), std::max(count, nb));
+    pack_basis_(ws, partner, count, panel ? *panel : panel_);
+    const int width = pairs_.empty() ? ng : static_cast<int>(pairs_.size());
+    if (warm && !prepare_trial(basis_, width, nb, panel_.overlaps, !pairs_.empty()))
+    {
+        // The original trial is still in ws, so enrich it with independent seeds.
+        return start_basis_(ws, seeds, false, panel);
     }
     return {count, warm};
 }
@@ -849,22 +859,12 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     wave_fft_.bind(ws);
 
     // Atomic wavefunctions, the lowest-T(G) plane waves, or the last Ritz block.
-    auto partner = conjugate_indices(ws);
-    auto [n_sub, warm] = start_basis_(ws, seeds, predict, partner);
+    auto [n_sub, warm] = start_basis_(ws, seeds, predict, panel);
     ws.wfc.resize({static_cast<std::size_t>(nb), static_cast<std::size_t>(ng)});
-    if (!panel)
-        panel_.prepare(ws.point(), std::max(n_sub, nb));
     auto& projectors = panel ? *panel : panel_;
-    pack_basis_(ws, partner, n_sub, projectors);
     const std::span<const AccReal> kinetic = pairs_.empty() ? ws.gvec->ekin : kinetic_;
 
     const int width = static_cast<int>(kinetic.size());
-    if (warm && !prepare_trial(basis_, width, nb, panel_.overlaps, !pairs_.empty()))
-    {
-        // The original trial is still in ws, so enrich it with independent seeds.
-        step(ws, seeds, false, panel);
-        return;
-    }
     // Bound the rank by the full sphere, even for packed columns.
     int capacity = std::min(ng, std::max(n_sub, 8 * nb));
     basis_.reserve(static_cast<std::size_t>(capacity) * width);
