@@ -31,6 +31,10 @@ struct UnrestrictedCasida
     RealMatrix Coa, Cva, Cob, Cvb;
     int count;
     Kernel kernel;
+
+  private:
+    void projected_coulomb(const xt::xtensor<double, 4>& eri, const ExactJK* cache);
+    void sparse_coulomb(const xt::xtensor<double, 4>& eri, const ExactJK* cache);
 };
 
 } // namespace ATV::cpu::scf::internal

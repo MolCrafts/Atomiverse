@@ -626,14 +626,32 @@ def _cis(state: int):
     return solve
 
 
-def _uks_tddft(frame, want):
-    """Lowest spin-conserving excitation of the water cation."""
+def _water_cation_response(frame):
+    """Spin-conserving LSDA response of the water cation."""
     reference = atv.scf.UKS("STO-3G", 5, 4, "LSDA", charge=1, max_iter=200)
     reference.set_convergence(1e-11, 1e-9)
     reference.set_init_guess("minao")
     reference.set_grid(99, 770)
     reference.calc_energy(frame)
-    excited = atv.scf.TDDFT(reference)
+    assert reference.converged()
+    return atv.scf.TDDFT(reference)
+
+
+def uks_selection(kind):
+    """Nested principal submatrices of the same positive Casida operator."""
+    td = _water_cation_response(water().frame())
+    if kind == "cvs":
+        for count in (1, 2):
+            yield f"{count} core per spin", td.cvs(1, count).energy_ev[0]
+    else:
+        for lower in (200, 25):
+            yield f"{lower}-800 eV", td.rew(1, lower, 800).energy_ev[0]
+    yield "all", td.solve(1).energy_ev[0]
+
+
+def _uks_tddft(frame, want):
+    """Lowest spin-conserving excitation of the water cation."""
+    excited = _water_cation_response(frame)
     frame.meta["energy"] += excited.solve(1).energy_ev[0]
     if FORCE in want:
         for k, column in zip("xyz", excited.calc_forces(frame).T, strict=True):

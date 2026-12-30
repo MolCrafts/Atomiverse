@@ -1399,9 +1399,12 @@ UnrestrictedCasida::UnrestrictedCasida(const SlaterDeterminant& det, const Integ
         {
             if (occ.size() * virt.size() > 512)
                 throw std::runtime_error("Unrestricted response exceeds dense threshold 512");
+            pairs.reserve(occ.size() * virt.size());
             for (int i = 0; i < static_cast<int>(occ.size()); ++i)
+            {
                 for (int a = 0; a < static_cast<int>(virt.size()); ++a)
                     pairs.push_back({a, i, eps(virt[a]) - eps(occ[i])});
+            }
             return pairs;
         }
         if (kernel != Kernel::Coulomb)
@@ -1445,112 +1448,16 @@ UnrestrictedCasida::UnrestrictedCasida(const SlaterDeterminant& det, const Integ
     A = xt::zeros<double>({dim, dim});
     de.reserve(dim);
     for (const auto* spin : {&alpha_pairs, &beta_pairs})
+    {
         for (const auto& pair : *spin)
             de.push_back(pair.gap);
+    }
 
     if (projected)
     {
-        // A compact rectangle needs one half transform per spin block. Gather
-        // the actual pairs afterwards, including the rectangular alpha-beta block.
-        struct Block
-        {
-            xt::xtensor<double, 2> occupied, virtuals;
-            std::vector<std::size_t> index;
-            std::size_t size() const { return occupied.shape(1) * virtuals.shape(1); }
-        };
-        const auto compact = [](const RealMatrix& co, const RealMatrix& cv, const std::vector<Transition>& pairs) {
-            std::vector<int> oi(co.shape(1), -1), va(cv.shape(1), -1), o, v;
-            for (const auto& pair : pairs)
-            {
-                if (oi[pair.i] < 0)
-                {
-                    oi[pair.i] = static_cast<int>(o.size());
-                    o.push_back(pair.i);
-                }
-                if (va[pair.a] < 0)
-                {
-                    va[pair.a] = static_cast<int>(v.size());
-                    v.push_back(pair.a);
-                }
-            }
-            Block block{xt::view(co, xt::all(), xt::keep(o)), xt::view(cv, xt::all(), xt::keep(v)), {}};
-            for (const auto& pair : pairs)
-                block.index.push_back(oi[pair.i] * v.size() + va[pair.a]);
-            return block;
-        };
-        const auto alpha = compact(Coa, Cva, alpha_pairs);
-        const auto beta = compact(Cob, Cvb, beta_pairs);
-        // Limit the rectangle's O(n² * area) intermediate and O(area²)
-        // output. Sparse windows instead pay O(n⁴ m + n² m²) for m pairs.
-        if (alpha.size() + beta.size() <= 2 * dim)
-        {
-            const auto add = [&](const Block& left, const Block& right, int row, int col) {
-                if (left.index.empty() || right.index.empty())
-                    return;
-                const auto j =
-                    cache ? ao2mo_cached_ov(*cache, left.occupied, left.virtuals, right.occupied, right.virtuals)
-                          : ao2mo_block(eri, left.occupied, left.virtuals, right.occupied, right.virtuals);
-                for (std::size_t p = 0; p < left.index.size(); ++p)
-                    for (std::size_t q = 0; q < right.index.size(); ++q)
-                        A(row + p, col + q) = j.data()[left.index[p] * right.size() + right.index[q]];
-            };
-            add(alpha, alpha, 0, 0);
-            add(alpha, beta, 0, na);
-            add(beta, beta, na, na);
-        }
-        else
-        {
-            // U_(mu nu),p = C_mu,i C_nu,a. Fold both orders into each
-            // packed pair once, then form U^T (ERI U) in tiles of bra rows.
-            const auto width = cache ? n * (n + 1) / 2 : n * n;
-            if (width > std::numeric_limits<int>::max())
-                throw std::overflow_error("UKS response exceeds BLAS dimensions");
-            const auto stride = static_cast<int>(width);
-            auto u = RealMatrix::from_shape({width, dim});
-            for (int p = 0; p < nov; ++p)
-            {
-                const auto& co = p < na ? Coa : Cob;
-                const auto& cv = p < na ? Cva : Cvb;
-                const auto& pair = p < na ? alpha_pairs[p] : beta_pairs[p - na];
-                std::size_t k = 0;
-                for (std::size_t mu = 0; mu < n; ++mu)
-                    for (std::size_t nu = 0; nu < (cache ? mu + 1 : n); ++nu)
-                    {
-                        double v = co(mu, pair.i) * cv(nu, pair.a);
-                        if (cache && nu != mu)
-                            v += co(nu, pair.i) * cv(mu, pair.a);
-                        u(k++, p) = v;
-                    }
-            }
-            constexpr int tile = 128;
-            std::vector<double> ao(cache ? n * n : 0), slab(cache ? width * tile : 0);
-            auto tmp = RealMatrix::from_shape({tile, dim});
-            for (int start = 0; start < stride; start += tile)
-            {
-                const int rows = std::min(tile, stride - start);
-                if (cache)
-                {
-                    for (int r = 0; r < rows; ++r)
-                    {
-                        cache->unpack_coulomb_cache_row(start + r, ao.data());
-                        auto* dst = slab.data() + r * width;
-                        for (std::size_t mu = 0; mu < n; ++mu)
-                            dst = std::copy_n(ao.data() + mu * n, mu + 1, dst);
-                    }
-                }
-                const auto* data = cache ? slab.data() : eri.data() + start * width;
-                linalg::internal::gemm('T', 'N', rows, nov, stride, 1., data, stride, u.data(), stride, 0., tmp.data(),
-                                       tile);
-                linalg::internal::gemm('T', 'N', nov, nov, rows, 1., u.data() + start, stride, tmp.data(), tile, 1.,
-                                       A.data(), nov);
-            }
-        }
+        projected_coulomb(eri, cache);
         for (int p = 0; p < nov; ++p)
-        {
             A(p, p) += de[p];
-            for (int q = 0; q < na && p >= na; ++q)
-                A(p, q) = A(q, p);
-        }
         return;
     }
 
@@ -1616,6 +1523,120 @@ UnrestrictedCasida::UnrestrictedCasida(const SlaterDeterminant& det, const Integ
     };
     spin_blocks(0, occ_a, virt_a, Coa, Cva);
     spin_blocks(na, occ_b, virt_b, Cob, Cvb);
+}
+
+void UnrestrictedCasida::projected_coulomb(const xt::xtensor<double, 4>& eri, const ExactJK* cache)
+{
+    const auto dim = de.size();
+    // A compact rectangle needs one half transform per spin block. Gather
+    // the actual pairs afterwards, including the rectangular alpha-beta block.
+    struct Block
+    {
+        xt::xtensor<double, 2> occupied, virtuals;
+        std::vector<std::size_t> index;
+        std::size_t size() const { return occupied.shape(1) * virtuals.shape(1); }
+    };
+    const auto compact = [](const RealMatrix& co, const RealMatrix& cv, const std::vector<Transition>& pairs) {
+        std::vector<int> oi(co.shape(1), -1), va(cv.shape(1), -1), o, v;
+        for (const auto& pair : pairs)
+        {
+            if (oi[pair.i] < 0)
+            {
+                oi[pair.i] = static_cast<int>(o.size());
+                o.push_back(pair.i);
+            }
+            if (va[pair.a] < 0)
+            {
+                va[pair.a] = static_cast<int>(v.size());
+                v.push_back(pair.a);
+            }
+        }
+        Block block{xt::view(co, xt::all(), xt::keep(o)), xt::view(cv, xt::all(), xt::keep(v)), {}};
+        for (const auto& pair : pairs)
+            block.index.push_back(oi[pair.i] * v.size() + va[pair.a]);
+        return block;
+    };
+    const auto alpha = compact(Coa, Cva, alpha_pairs);
+    const auto beta = compact(Cob, Cvb, beta_pairs);
+    // Limit the rectangle's O(n² * area) intermediate and O(area²)
+    // output. Sparse windows instead pay O(n⁴ m + n² m²) for m pairs.
+    if (alpha.size() + beta.size() <= 2 * dim)
+    {
+        const auto add = [&](const Block& left, const Block& right, int row, int col) {
+            if (left.index.empty() || right.index.empty())
+                return;
+            const auto j = cache ? ao2mo_cached_ov(*cache, left.occupied, left.virtuals, right.occupied, right.virtuals)
+                                 : ao2mo_block(eri, left.occupied, left.virtuals, right.occupied, right.virtuals);
+            for (std::size_t p = 0; p < left.index.size(); ++p)
+            {
+                for (std::size_t q = 0; q < right.index.size(); ++q)
+                    A(row + p, col + q) = j.data()[left.index[p] * right.size() + right.index[q]];
+            }
+        };
+        add(alpha, alpha, 0, 0);
+        add(alpha, beta, 0, na);
+        add(beta, beta, na, na);
+    }
+    else
+    {
+        sparse_coulomb(eri, cache);
+    }
+    for (int p = na; p < nov; ++p)
+    {
+        for (int q = 0; q < na; ++q)
+            A(p, q) = A(q, p);
+    }
+}
+
+void UnrestrictedCasida::sparse_coulomb(const xt::xtensor<double, 4>& eri, const ExactJK* cache)
+{
+    const auto dim = de.size();
+    const auto n = Coa.shape(0);
+    // U_(mu nu),p = C_mu,i C_nu,a. Fold both orders into each
+    // packed pair once, then form U^T (ERI U) in tiles of bra rows.
+    const auto width = cache ? n * (n + 1) / 2 : n * n;
+    if (width > std::numeric_limits<int>::max())
+        throw std::overflow_error("UKS response exceeds BLAS dimensions");
+    const auto stride = static_cast<int>(width);
+    auto u = RealMatrix::from_shape({width, dim});
+    for (int p = 0; p < nov; ++p)
+    {
+        const auto& co = p < na ? Coa : Cob;
+        const auto& cv = p < na ? Cva : Cvb;
+        const auto& pair = p < na ? alpha_pairs[p] : beta_pairs[p - na];
+        std::size_t k = 0;
+        for (std::size_t mu = 0; mu < n; ++mu)
+        {
+            for (std::size_t nu = 0; nu < (cache ? mu + 1 : n); ++nu)
+            {
+                double v = co(mu, pair.i) * cv(nu, pair.a);
+                if (cache && nu != mu)
+                    v += co(nu, pair.i) * cv(mu, pair.a);
+                u(k++, p) = v;
+            }
+        }
+    }
+    constexpr int tile = 128;
+    std::vector<double> ao(cache ? n * n : 0), slab(cache ? width * tile : 0);
+    auto tmp = RealMatrix::from_shape({tile, dim});
+    for (int start = 0; start < stride; start += tile)
+    {
+        const int rows = std::min(tile, stride - start);
+        if (cache)
+        {
+            for (int r = 0; r < rows; ++r)
+            {
+                cache->unpack_coulomb_cache_row(start + r, ao.data());
+                auto* dst = slab.data() + r * width;
+                for (std::size_t mu = 0; mu < n; ++mu)
+                    dst = std::copy_n(ao.data() + mu * n, mu + 1, dst);
+            }
+        }
+        const auto* data = cache ? slab.data() : eri.data() + start * width;
+        linalg::internal::gemm('T', 'N', rows, nov, stride, 1., data, stride, u.data(), stride, 0., tmp.data(), tile);
+        linalg::internal::gemm('T', 'N', nov, nov, rows, 1., u.data() + start, stride, tmp.data(), tile, 1., A.data(),
+                               nov);
+    }
 }
 
 TDHFPack::Roots UnrestrictedCasida::tda() const
@@ -1720,14 +1741,18 @@ internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& de
             gemm('T', 'N', rows, no, n_basis, 1, ao.data(), n_basis, Co.data(), n_basis, 0, occupied.data(), tile);
             std::fill_n(rho, rows, 0.);
             for (int i = 0; i < no; ++i)
+            {
                 for (int r = 0; r < rows; ++r)
                     rho[r] += occupied(r, i) * occupied(r, i);
+            }
             if (pairs.empty())
                 return;
             gemm('T', 'N', rows, nv, n_basis, 1, ao.data(), n_basis, Cv.data(), n_basis, 0, virt.data(), tile);
             for (std::size_t p = 0; p < pairs.size(); ++p)
+            {
                 for (int r = 0; r < rows; ++r)
                     P(r, p) = occupied(r, pairs[p].i) * virt(r, pairs[p].a);
+            }
         };
         project(Coa, Cva, w.alpha_pairs, alpha, rho_a);
         project(Cob, Cvb, w.beta_pairs, beta, rho_b);
