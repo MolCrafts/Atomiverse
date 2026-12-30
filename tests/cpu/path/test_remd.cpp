@@ -13,7 +13,10 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/path/internal/remd_exchange.h"
 #include "atomiverse/cpu/path/remd.h"
+#include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
+
+#include "replica_helpers.h"
 
 using namespace ATV;
 
@@ -271,4 +274,43 @@ TEST(Remd, ExchangeRoundKeepsRejectedConfigurations)
     EXPECT_EQ(hot.span(kAtom_fx)[0], -1);
     EXPECT_EQ(cold.span(kAtom_x)[0], 2);
     EXPECT_EQ(hot.span(kAtom_x)[0], 3);
+}
+
+namespace
+{
+constexpr atv_test::replica::Ladder slots{{{1, 1}, {1, 2}, {1, 3}, {1, 4}}};
+
+void configure_spring(cpu::path::Remd& driver, double tau)
+{
+    driver.set_units("lj");
+    driver.set_thermostat_tau(tau);
+    driver.set_program_builder([](cpu::md::MD& md, double, void*) { md.set_evaluator(cpu::BondHarmonic{{1.}, {2.}}); });
+}
+} // namespace
+
+TEST(Remd, ReplicaTracksFrozenSpringWalkers)
+{
+    for (auto delta : {std::array{1., 2., 2.}, std::array{3., 0., 0.}})
+    {
+        SCOPED_TRACE(delta[0]);
+        cpu::path::Remd driver({1, 4, 9, 16}, 1e-20, 1, 11);
+        configure_spring(driver, 1.);
+        atv_test::replica::check_frozen(driver, slots, delta);
+    }
+}
+
+TEST(Remd, ReplicaReportsVerletMotionAndSlotTensors)
+{
+    cpu::path::Remd driver({1, 4, 9, 16}, 0.001, 1, 11);
+    configure_spring(driver, 1e20);
+    atv_test::replica::check_verlet(driver, slots);
+}
+
+TEST(Remd, RunContinuesAfterEditingReplicaCopy)
+{
+    cpu::path::Remd split({1, 4, 9, 16}, 0.001, 1, 11);
+    cpu::path::Remd whole({1, 4, 9, 16}, 0.001, 1, 11);
+    configure_spring(split, 0.1);
+    configure_spring(whole, 0.1);
+    atv_test::replica::check_continuation(split, whole);
 }
