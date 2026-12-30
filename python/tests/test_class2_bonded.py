@@ -287,3 +287,23 @@ def test_compile_hybrid_bonded_pin(reflect):
         single.set_evaluator(fresh.evaluators[i])
         single.run(fresh.frame)
         np.testing.assert_allclose(fresh.frame.meta["energy"], expected, rtol=1e-8, atol=0.0)
+
+
+@pytest.mark.parametrize("category", ["bond", "angle", "dihedral", "improper"])
+@pytest.mark.parametrize("problem", ["missing", "overlap", "contradiction"])
+def test_compile_hybrid_requires_one_owner(category, problem):
+    ff, frame = _hybrid()
+    block = frame[category + "s"]
+    first, second = ff.get_styles(category)
+    if problem == "missing":
+        ids = np.asarray(block["type_id"]).copy()
+        ids[0] = 222
+        block.insert("type_id", ids)
+    elif problem == "overlap":
+        second.get_type_by_name("two").set(lammps_type_id=17)
+    else:
+        block.insert("type", np.where(np.arange(block.n_rows) % 2, "one", "two"))
+    with pytest.raises(forcefield.ForceFieldError, match=category + "s row [01]") as exc:
+        forcefield.compile(ff, frame, units="real")
+    if problem != "missing":
+        assert first.name in str(exc.value) and second.name in str(exc.value)

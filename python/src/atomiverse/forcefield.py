@@ -117,6 +117,14 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
 ) -> Compiled:
     """Translate ``forcefield`` against the typed ``frame``, style by style.
 
+    Multiple styles may share a bond, angle, dihedral or improper block.
+    Each used type must have exactly one owner. Numeric-only rows match
+    explicit source IDs. Labels and IDs must agree when supplied together.
+    A mixed block retains its row order and source IDs, with one geometry
+    per periodic dihedral even when several terms contribute. Mount all
+    returned evaluators on the same driver and run the returned frame.
+    Recompile when the assignment changes.
+
     Parameters
     ----------
     forcefield : molpy.ff.forcefield.ForceField
@@ -212,12 +220,7 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
     if "improper" not in mixed and any(s.name == "periodic" for s in groups["improper"]):
         ff = forcefield.to_form("improper", "cvff")
     try:
-        if (
-            class2_pair
-            or class2_bonded
-            or mixed
-            or any(not groups[cat] and block in work for cat, (block, _) in _BLOCKS.items())
-        ):
+        if class2_pair or class2_bonded or mixed:
             # Numeric class2 rows go straight into coefficient tables. Materialize
             # only the masses and label-based bonded styles that need columns.
             label_blocks = [

@@ -1843,6 +1843,69 @@ driver runs on (the force-field atom type as integer `atoms.type_id`), the
 evaluators in style order, the largest pair cutoff for the `NeighborList`, and
 the unit style to give the driver.
 
+### Mixing bonded styles
+
+A bond, angle, dihedral or improper block can use several styles.
+Give each used type exactly one definition. For example, these two bonds
+share a central atom and use different stretch laws. The Class2 term
+requires the `class2` module.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+ff = molpy.ff.forcefield.ForceField(units="real")
+a = ff.def_style("atom", "full").def_type("A", mass=12.0)
+ff.def_style("bond", "harmonic").def_type("short", a, a, k=42.0, r0=1.19)
+ff.def_style("bond", "class2").def_type("long", a, a, lammps_type_id=17, r0=1.34, k2=32.0, k3=-2.0, k4=1.5)
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(16.0)
+frame.meta["units_style"] = "real"
+atoms = molpy.Block()
+atoms.insert("type", np.array(["A", "A", "A"]))
+atoms.insert("x", np.array([1.0, 2.2, 3.6]))
+for axis in ("y", "z"):
+    atoms.insert(axis, np.ones(3))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+bonds.insert("atomi", np.array([0, 1], dtype=np.uint64))
+bonds.insert("atomj", np.array([1, 2], dtype=np.uint64))
+bonds.insert("type", np.array(["short", "long"]))
+frame["bonds"] = bonds
+
+system = atv.forcefield.compile(ff, frame, units="real")
+driver = atv.Evaluate(units=system.units)
+for term in system.evaluators:
+    driver.set_evaluator(term)
+driver.run(system.frame)
+print(system.frame.meta["energy_bond"])  # 0.11898744 kcal/mol
+```
+
+Use string `type` labels, integer `type_id` values, or both. Numeric-only
+rows match the definition's explicit `lammps_type_id`. Definition order
+has no role in that lookup. Labels and IDs must agree when both are
+present. The compiler preserves supplied IDs, assigns unused IDs to
+label-only types and rejects missing, ambiguous or null keys. IDs must
+lie between 0 and 2147483647. Unused types contribute nothing.
+
+Each mixed block keeps its row and endpoint order, even for two rows with
+the same endpoints. A periodic dihedral in a mixed block sums all its
+terms on one geometry. CHARMM dihedrals require zero 1–4 weight. Supply
+pair weights separately with `ff.set_special_bonds`. An unstyled bond
+graph can still define pair exclusions. Assignments are static, so
+recompile after changing definitions or adding a new type.
+
+For fixed type assignments the energy is
+$U = \sum_s \sum_{r:\,s(r)=s} U_s(r)$. The forces and strain virial
+use that same partition. Each style resolves its tuples on a topology
+rebuild, with constant-time lookup for contiguous zero-based IDs and
+binary search for sparse IDs. Storage scales with the number of types
+and tuples. Subsequent force evaluations use the resolved tuples.
+
+### Isolated molecules
+
 There is no vacuum mode: a gas-phase calculation of one molecule is
 composition. Set the pair styles' cutoff beyond the molecule and make the box
 large enough that no periodic image comes within it — every pair is then
