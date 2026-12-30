@@ -201,9 +201,16 @@ class KSpacePPPM : public cpu::KSpace
                std::optional<double> charge_threshold = std::nullopt, bool staggered = false);
     /// @brief Assign and gather charges at implicit TIP4P sites.
     /// @param pair Real evaluator supplying geometry and inverse splitting length by value.
-    /// @param mesh Periodic grid dimensions in points.
+    /// @param mesh Grid dimensions in points, including any z padding.
     /// @param order Assignment order.
-    KSpacePPPM(const PairLJCutTip4pLong& pair, std::array<int, 3> mesh, int order = 5);
+    /// @param slab_factor Dimensionless z period multiplier (>1) for neutral, orthorhombic
+    ///        films periodic in xy and open in z. Omit for three-dimensional periodicity.
+    KSpacePPPM(const PairLJCutTip4pLong& pair, std::array<int, 3> mesh, int order = 5,
+               std::optional<double> slab_factor = std::nullopt);
+    /// @brief Reciprocal z padding of an implicit water film.
+    /// @return Dimensionless period multiplier, absent for a periodic cell.
+    [[nodiscard]] std::optional<double> slab_factor() const noexcept { return slab_factor_; }
+
     [[nodiscard]] bool requires_tag_index() const override { return sites_ != nullptr; }
     ~KSpacePPPM() override;
 
@@ -351,6 +358,8 @@ class KSpacePPPM : public cpu::KSpace
 #endif
 
     std::unique_ptr<internal::Tip4pSites> sites_;
+    std::optional<double> slab_factor_;
+    Mat3 mesh_inverse_;
     int oxygen_ = 0, hydrogen_ = 0;
     bool isolated_ = false;
     double b_ = 0;

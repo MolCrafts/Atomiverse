@@ -262,6 +262,59 @@ and ammonium, including the change when ATM is switched on.
 
 ## Molecular Tkatchenko–Scheffler dispersion
 
+### PBE energy in Python
+
+For a neutral closed-shell molecule containing only H, C and O, supply a
+Frame without a box. The following calculation uses conventional Coulomb
+integrals and the Fine grid. The reference must have no ghost centres,
+effective core potentials, external fields, embedding or other dispersion.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+
+ks = atv.scf.RKS("STO-3G", "PBE", tol=1e-11, max_iter=150)
+ks.set_convergence(1e-11, residual=1e-10)
+ks.set_grid("Fine")
+ts = atv.scf.TkatchenkoScheffler(ks, 0.94, 20.0)
+print(ts.sr, ts.damping)
+result = ts.calc_energy(frame)
+print(ks.energy(), ts.correction_ha, result.energy_ha)
+print(ts.volume_ratios, ts.c6, ts.volume_derivatives_ha)
+```
+
+The three energies are the bare PBE energy including nuclear repulsion,
+the TS correction and their sum, all in Hartree. Both `energy` and
+`energy_electronic` on the Frame receive the sum in Frame units (here eV).
+A failed solve publishes no energy. Even a Frame conversion error invalidates
+the results on that TS object until its next successful call. Other TS objects
+that share the reference keep their own results.
+The RKS calculation leaves forces untouched and provides no relaxed TS forces.
+
+TS samples the final density on the signed Fine grid. Each dimensionless
+volume ratio is the third radial moment of the Hirshfeld density divided by
+that of the neutral free atom. The atomic C6 coefficients (Ha Bohr⁶) scale
+with the square of that ratio. `volume_derivatives_ha` gives the partial
+derivative of the TS energy in Hartree with respect to each ratio at fixed
+geometry and fixed other ratios. All three arrays follow Frame order.
+The read-only Fermi radius scale `sr` and steepness `damping` are available
+before the solve. Both are dimensionless, here 0.94 and 20 respectively.
+Every distinct pair contributes once, including pairs within a molecule.
+The correction never enters the Kohn–Sham potential.
+
+### Relaxed RHF forces
+
 Use a closed-shell molecule containing only H, C and O. The reference
 must be vacuum RHF with STO-3G, occupied and virtual orbitals, and no
 density fitting, X2C, other dispersion, ghosts, point charges or external

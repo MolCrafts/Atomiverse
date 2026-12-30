@@ -3,13 +3,16 @@
 #pragma once
 
 #include <array>
+#include <memory>
 #include <string>
 #include <vector>
 
+#include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/linalg/matrix.h"
+#include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "atomiverse/semiempirical/scc_controls.h"
 
 namespace ATV::cpu::semiempirical
@@ -36,12 +39,35 @@ namespace ATV::cpu::semiempirical
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(gfn2));
 ///   // FD Hessian of the analytic G: cpu::vib::Hessian + on(vib::Phase::force).
 /// @endcode
-class GFN2 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::semiempirical::SccControls
+class GFN2 : public cpu::Semiempirical,
+             public cpu::QmEvaluator,
+             public cpu::NeighborConsumer,
+             public ATV::semiempirical::SccControls
 {
   public:
     /// @brief GFN2-xTB.
     /// @param charge Net molecular charge [e].
-    explicit GFN2(int charge = 0) : SccControls("GFN2", 50, 0.4), charge_(charge) {}
+    /// @param boundary Isolated cluster or neutral three-dimensional lattice at Gamma.
+    explicit GFN2(int charge = 0, DftbBoundary boundary = DftbBoundary::cluster);
+
+    /// @brief Boundary treatment of the Hamiltonian.
+    /// @return Cluster or lattice.
+    [[nodiscard]] DftbBoundary boundary() const { return boundary_; }
+
+    /// @brief Evaluate the periodic virial, preserving the input forces.
+    /// @param frame Geometry in run units. Receives energy, charges and extensive virial.
+    /// @return Compression-positive tensor stress in Frame pressure units, xx, yy, zz, xy, xz, yz.
+    std::array<double, 6> calc_stress(Frame& frame);
+    [[nodiscard]] bool provides_system_stress() const override { return boundary_ == DftbBoundary::lattice; }
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override
+    {
+        return provides_system_stress() ? this : nullptr;
+    }
+    // Plan compilation precedes the Frame. Require a full list and check
+    // its physical coverage when the length unit is known.
+    [[nodiscard]] AccReal neighbor_cutoff() const override;
+    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
 
     /// @brief Net molecular charge, which is subtracted from the valence
     ///        electron count.
@@ -50,7 +76,7 @@ class GFN2 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
 
     /// @brief Replace the static electric field relative to the input coordinate origin.
     /// @param field Finite Cartesian components [Eh/(e·Bohr)]. Zero removes the field.
-    /// @throws std::invalid_argument if any component is nonfinite.
+    /// @throws std::invalid_argument for nonfinite components or a nonzero field on a lattice.
     void set_electric_field(const std::array<double, 3>& field);
 
     /// @brief Uniform electric field in the laboratory frame.
@@ -60,7 +86,9 @@ class GFN2 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     [[nodiscard]] std::string name() const override { return "gfn2"; }
 
     void build(const BuildContext& ctx) override;
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
+    void destroy(const DestroyContext& ctx) override;
 
     [[nodiscard]] std::string qm_evaluator_name() const override { return name(); }
     void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
@@ -70,9 +98,10 @@ class GFN2 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
 
   private:
+    [[nodiscard]] std::optional<double> native_neighbor_cutoff_() const override;
     struct SolveOut;
     struct Evaluation;
-    SolveOut solve(const LaunchContext& ctx);
+    std::shared_ptr<Evaluation> evaluation_;
 
     linalg::RealMatrix inverse_cholesky_, orbitals_, reference_fock_;
     linalg::RealVector energies_;
@@ -91,6 +120,7 @@ class GFN2 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     std::vector<double> dn_in_, dn_, vsh_, vq_, dEdq_d4_, packed_;
     double scc_residual_ = 0;
     int charge_;
+    DftbBoundary boundary_;
     std::array<double, 3> electric_field_{};
 };
 
