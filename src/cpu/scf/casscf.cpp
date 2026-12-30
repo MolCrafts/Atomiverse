@@ -409,6 +409,9 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view, const SlaterDetermi
 {
     using Spin = SlaterDeterminant::Spin;
     const auto* cache = std::get_if<const internal::ExactJK*>(&source);
+    const auto* fixed = std::get_if<FixedOrbitals>(&source);
+    if (fixed)
+        cache = &fixed->cache;
     if (!cache)
         packed_eri = std::get<Nevpt2Reference>(source).packed;
     if ((!cache || !*cache) && packed_eri.empty() && ints.ERI.size() == 0)
@@ -439,6 +442,14 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view, const SlaterDetermi
     const auto a = static_cast<std::size_t>(ncas);
     const auto core = static_cast<std::size_t>(ncore);
 
+    h_eff.resize({a, a});
+    g_act.resize({a, a, a, a});
+    if (fixed)
+    {
+        // No rotation pairs or BFGS storage. ao_density builds both RDMs.
+        mo.emplace(ints.ERI, n_mo, ncas, fixed->cache, ints.n_basis);
+        return;
+    }
     // Non-redundant orbital pairs: core–active, active–virtual, core–virtual.
     pairs.reserve(core * a + (a + core) * nvirt);
     for (int i = 0; i < ncore; ++i)
@@ -460,8 +471,6 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view, const SlaterDetermi
     const auto n = static_cast<std::size_t>(n_mo);
     K = xt::zeros<double>({n, n});
 
-    h_eff.resize({a, a});
-    g_act.resize({a, a, a, a});
     h_mo.resize({n, n});
     grad.resize(pairs.size());
     if (!weights.empty())
@@ -756,7 +765,7 @@ void CasscfCycle::casci()
 
 xt::xtensor<double, 2> CasscfCycle::ao_density()
 {
-    // Full active space skips the orbital gradient and its RDM construction.
+    // Full active spaces and fixed orbitals skip the orbital gradient and its RDM construction.
     if (pairs.empty() && weights.empty())
         make_rdm12(ci.ground, ncas, active_density, active_pair_density);
     using linalg::internal::gemm;

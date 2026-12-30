@@ -34,6 +34,8 @@ TEST(GFN1, ConstructorStartsColdWithEmptyDiagnostics)
     const GFN1 g;
     EXPECT_EQ(g.electronic_temperature(), 0.);
     EXPECT_TRUE(g.last_occupations().empty());
+    EXPECT_TRUE(g.last_orbital_energies().empty());
+    EXPECT_TRUE(std::isnan(g.last_homo_lumo_gap()));
     EXPECT_TRUE(g.last_charges().empty());
     EXPECT_EQ(g.last_electron_count(), 0.);
     EXPECT_EQ(g.last_entropy(), 0.);

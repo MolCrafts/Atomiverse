@@ -6,6 +6,35 @@
 
 namespace ATV::cpu::scf
 {
+TEST(Ao2mo, Ao2moPackedRestoresBothOrientations)
+{
+    // With identity coefficients packed entry (10|00) gives four equal
+    // permutations. (10|10) and (11|00) must remain distinct.
+    const xt::xtensor<double, 2> pairs = {{1, 2, 3}, {2, 4, 5}, {3, 5, 6}};
+    const xt::xtensor<double, 2> c = {{1, 0}, {0, 1}};
+    const auto w = internal::ao2mo_packed(pairs, c, c, c, c);
+    EXPECT_EQ(w(1, 0, 0, 0), 2.);
+    EXPECT_EQ(w(0, 1, 0, 0), 2.);
+    EXPECT_EQ(w(0, 0, 1, 0), 2.);
+    EXPECT_EQ(w(0, 0, 0, 1), 2.);
+    EXPECT_EQ(w(1, 0, 1, 0), 4.);
+    EXPECT_EQ(w(1, 1, 0, 0), 3.);
+    EXPECT_THROW(internal::ao2mo_packed(c, c, c, c, c), std::invalid_argument);
+}
+
+TEST(Ao2mo, PackedMixedBasisKeepsTheOrbitalPairFirst)
+{
+    // One orbital AO and two combined AOs. The packed column is (00,10,11).
+    const xt::xtensor<double, 2> pairs = {{2.}, {3.}, {5.}};
+    const xt::xtensor<double, 2> c = {{1.}};
+    const xt::xtensor<double, 2> full = {{1., 0.}, {0., 1.}};
+    const xt::xtensor<double, 2> occ = {{1.}, {0.}};
+    const auto w = internal::ao2mo_packed(pairs, occ, full, c, c);
+    ASSERT_EQ(w.shape(), (std::array<std::size_t, 4>{1, 1, 1, 2}));
+    EXPECT_EQ(w(0, 0, 0, 0), 2.);
+    EXPECT_EQ(w(0, 0, 0, 1), 3.);
+}
+
 TEST(Ao2mo, Ao2moOvovPreservesIndexOrderForUnequalBlocks)
 {
     // One asymmetric AO entry makes the transform an outer product of

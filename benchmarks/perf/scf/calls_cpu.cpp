@@ -29,6 +29,7 @@
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/counterpoise.h"
 #include "atomiverse/cpu/scf/dmet.h"
+#include "atomiverse/cpu/scf/f12.h"
 #include "atomiverse/cpu/scf/g0w0.h"
 #include "atomiverse/cpu/scf/gf2.h"
 #include "atomiverse/cpu/scf/methods.h"
@@ -699,6 +700,34 @@ ATV_CALL("ks-hessian", waters, 2, {
 });
 
 // Correlated ground states
+// atv_perf run --case scf.f12-pairs-cpu --size 7 --threads 1
+// Cartesian 6-31G RHF, STO-3G complement, projected linear and bare kinetic terms at zeta=1/Bohr.
+// PySCF 2.15.1 find_cabs and int2e_yp/stg with explicit amplitude contractions. For ssss primitives
+// beyond T=19682.99 replace the saturated contribution with the Gaussian limit in the MP2 tutorial.
+// Seven waters on AMD EPYC 9655, one thread each, best of five alternating samples after warm-up.
+// Native 8.52319 s, Python 9.31198 s, PySCF 2.15.1 with the distant Gaussian correction 97.1753 s.
+ATV_CALL(
+    "f12-pairs", waters, 7,
+    {
+        // 13 orbital and 7 auxiliary functions per water.
+        const int count = frame.nlocal() / 3;
+        if (count > 64 || water_chain::planned_bytes(20 * count) > 128.0 * (1ULL << 30))
+            throw UsageError("water chain outside 128 GiB dense workspace budget");
+        RHF hf{BasisSet::Pople631G, 0, 1e-12, water_chain::kMaxIterations};
+        hf.set_diis(8, 1);
+        hf.set_init_guess(InitGuess::Hcore);
+        hf.set_convergence(1e-12, 1e-10);
+        hf.calc_energy(frame);
+        return F12Pairs(hf, 1.).pair_terms(BasisSet::STO3G).total();
+    },
+    [](Session& session, int count, double value) {
+        if (count == 2 || count == 7)
+        {
+            const double expected = count == 2 ? -0.5489732961283069 : -1.921578799536425;
+            session.check_oracle("total", value, expected, 1e-9, 0., "Ha",
+                                 "PySCF 2.15.1 plus distant Gaussian limit, water chain, 6-31G/STO-3G, zeta=1/Bohr");
+        }
+    });
 // atv_perf run --case scf.ump2-hessian-cpu --size 4 --threads 1 --warmup 0 --repeats 1
 // OH + four waters (14 atoms), Cartesian STO-3G (25α,24β), ±1e-4 Bohr, best of five alternating calls.
 // PySCF 2.15.1 used Newton UHF for displacements and a Krylov residual below 1e-12 for the response.
@@ -857,6 +886,52 @@ ATV_CALL(
             session.check_oracle("total", value, -2698.624203989855, 1e-8, 0., "Ha",
                                  "PySCF 2.15.1 STO-3G/def2-universal-jkfit RHF + DFCASCI(4e,4o), 1e-12/1e-10");
     });
+
+/// A linear chain of H2 units with a bond length increasing along the chain.
+Frame asymmetric_hydrogen(int atoms)
+{
+    if (atoms < 8 || atoms % 2 != 0)
+        throw UsageError("--size must be even and at least 8 for inactive and external orbitals");
+    Frame frame(atoms);
+    frame.box = cpu::Box::cubic(2.0 * atoms + 20.0);
+    for (int i = 0; i < atoms; ++i)
+    {
+        const int pair = i / 2;
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_mass)[i] = 1.008;
+        frame.span(kAtom_x)[i] = 2.1 * pair + (i % 2) * (0.78 + 0.001 * pair);
+        frame.span(kAtom_y)[i] = 0;
+        frame.span(kAtom_z)[i] = 0;
+    }
+    return frame;
+}
+
+template <int Active>
+double casci_force_norm(Frame& frame)
+{
+    auto hf = rhf(BasisSet::Pople631G);
+    hf.set_convergence(1e-12, 1e-10);
+    return magnitude(CASCI{hf}.calc_forces(frame, Active, Active).forces);
+}
+
+// atv_perf run --case scf.casci-gradient-cpu --size 86 --variant cas6 --threads 1 --warmup 0 --repeats 1
+// AMD EPYC 9655, one busy thread each. Discard one warm-up round, then alternate five rounds.
+// Fresh MINAO RHF (1e-12 Ha, residual 1e-10), fixed orbitals, one root, analytic forces including RHF.
+// H86, 172 Cartesian 6-31G AOs. Best seconds for native, Python calc_forces and PySCF 2.15.1 (range).
+// cas4: 4.26994, 4.17144, 76.7962 (76.796–95.667), one-minute load 123–228.
+// cas6: 5.88348, 5.06143, 73.298 (73.298–109.932), one-minute load 109–290.
+// CAS(4,4) and (6,6) have 36 and 400 determinants. CAS(8,8) needs 4900, above the dense CI limit of 2000.
+ATV_PERF_CASE(s, {"scf.casci-gradient-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "RHF + CASCI forces on an asymmetric H chain / 6-31G",
+                  {"cas6", "cas4"},
+                  0.03,
+                  1e-4})
+{
+    measure(s, asymmetric_hydrogen, 86, s.variant() == "cas4" ? casci_force_norm<4> : casci_force_norm<6>);
+}
+
 ATV_CALL("casscf", waters, 1, {
     auto hf = rhf();
     return CASSCF{hf, kActive, kActive}.calc_energy(frame).e_casscf;

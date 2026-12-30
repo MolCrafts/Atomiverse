@@ -928,3 +928,119 @@ for another correlation calculation on this geometry.
 
 - R. J. Bartlett, *Ann. Rev. Phys. Chem.* **32**, 359 (1981) (many-body PT /
   SDTQ channels)
+
+## Occupied Slater and Yukawa matrix elements
+
+After a molecular RHF calculation, use `atv.scf.F12Pairs(rhf, zeta).run()`
+to evaluate two unscaled operators on the occupied spatial orbitals.
+The finite positive exponent \(\zeta\) is in inverse Bohr. The result
+owns two read-only arrays of shape `(o, o, o, o)` for \(o\) occupied
+orbitals, in chemists' order \((ij|kl)\). The orbitals \(i,j\) are at
+electron 1 and \(k,l\) at electron 2.
+
+- `slater` contains \(R_\zeta=\exp(-\zeta r_{12})\), dimensionless.
+- `yukawa` contains \(Y_\zeta=\exp(-\zeta r_{12})/r_{12}\), in Hartree.
+
+Python retains the reference. In C++, keep the `RHF` alive while using
+`F12Pairs`. Each call reads the latest converged result, so repeat
+`rhf.calc_energy(frame)` after changing the geometry. The analysis requires
+integer occupations and leaves both the reference and Frame energy alone.
+
+This example contracts the bare Yukawa and kinetic contributions of the
+fixed-amplitude ansatz at two exponents. For each ordered pair, the direct
+and exchange entries are \(J=W_{iijj}\) and \(K=W_{ijji}\).
+The kinetic term uses \(R_{2\zeta}\). The sum omits projector, orbital-energy,
+complementary auxiliary basis and MP2 contributions and is insufficient
+to give an MP2-F12 energy.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.array([0.0, 0.11, -0.07]))
+atoms.insert("y", np.array([0.0, 0.76, -0.73]))
+atoms.insert("z", np.array([0.0, 0.59, 0.63]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+rhf = atv.scf.RHF("def2-SVP", tol=1e-12, max_iter=200)
+rhf.set_init_guess("hcore")
+rhf.set_convergence(1e-12, residual=1e-11)
+rhf.calc_energy(frame)
+for zeta in (0.5, 1.0):
+    y = atv.scf.F12Pairs(rhf, zeta).run().yukawa
+    r = atv.scf.F12Pairs(rhf, 2 * zeta).run().slater
+    v = -(5 * np.einsum("iijj", y) - np.einsum("ijji", y)) / (4 * zeta)
+    b = (7 * np.einsum("iijj", r) + np.einsum("ijji", r)) / 32
+    print(zeta, v, b)  # inverse Bohr, Hartree, Hartree
+```
+
+The two operators share Gaussian product centers and Hermite derivatives.
+For product exponents \(p,q\) and centers \(P,Q\), let
+\(\rho=pq/(p+q)\), \(T=\rho|P-Q|^2\) and \(U=\zeta^2/(4\rho)\).
+The Yukawa radial moments are
+\(F_m=\int_0^1 x^{2m}\exp[-Tx^2-U(x^{-2}-1)]\,dx\).
+Differentiation with respect to \(-\zeta\) gives the Slater moments
+\(\zeta(F_{m-1}-F_m)/(2\rho)\). The implementation uses a series near
+coincidence and integrates positive weights directly for strong damping.
+The in-memory transform stores two square matrices of
+\(n(n+1)/2\) Cartesian pairs for \(n\) Cartesian basis functions.
+Allow quartic memory and up to fifth-order work for the transformation.
+
+When comparing different RHF solves, individual entries depend on the
+choice of orbitals within nearly degenerate spaces. Compare the two
+contracted sums above for a rotation-invariant check. For tight, distant
+Gaussian densities, the dimensionless separation \(T\) can be very large.
+An independent check uses two normalized spherical Gaussian densities
+of exponents \(p,q\) separated by \(d\). With \(a=\sqrt U\),
+\(b=\sqrt{\rho}\,d\) and
+\(E_\pm=\exp(U\pm 2ab)\operatorname{erfc}(a\pm b)\), their direct
+elements for \(d>0\) are
+\(Y=(E_- - E_+)/(2d)\) and
+\(R=(E_- + E_+)/2-\zeta Y/(2\rho)\).
+Both decay with separation even for very tight core functions.
+
+### Projected linear and bare kinetic terms
+
+For a full-rank Cartesian molecular reference without ghosts, use
+`pair_terms(auxiliary)` to include both projector corrections to the
+linear term. The following uses the water Frame above. All five
+properties are in Hartree.
+
+```python
+hf = atv.scf.RHF("6-31G", tol=1e-12, max_iter=200)
+hf.set_init_guess("hcore")
+hf.set_diis(8, 1)
+hf.set_convergence(1e-12, residual=1e-10)
+hf.calc_energy(frame)
+terms = atv.scf.F12Pairs(hf, 1.0).pair_terms("STO-3G")
+print(terms.yukawa, terms.kinetic, terms.orbital, terms.complement)
+print(terms.total)
+```
+
+The Cartesian auxiliary functions \(A\) are projected against **all**
+orbitals \(O\) using \(L=C C^T S_{OA}\), where \(C\) is the square RHF
+coefficient matrix. Diagonalizing \(S_{AA}-S_{AO}L\) and retaining
+eigenvalues above \(10^{-8}\) gives the complementary auxiliary basis
+(CABS) \((A-OL)U\lambda^{-1/2}\). An empty complement raises an error.
+
+Write \(v=1/r_{12}\) and
+\(D_{ijpq}=R_{\zeta,ipjq}(5v_{ipjq}-v_{jpiq})/(4\zeta)\).
+The orbital correction sums \(D\) over occupied \(i,j\) and all
+orbital \(p,q\). The complementary correction sums \(2D\) over
+occupied \(i,j,p\) and complementary \(q\), since either electron
+can occupy the complement. Only one auxiliary index is needed.
+The sum of both corrections, the bare Yukawa term and the bare kinetic
+term above gives `total`. It omits the remaining quadratic terms and
+conventional MP2. The packed transforms take quartic storage and up to
+fifth-order work in the combined basis size.
+
+For the fixed-amplitude convention see
+[the F12 formulation](https://doi.org/10.1002/jcc.21825) and
+[its implementation](https://doi.org/10.1063/1.4818753).
