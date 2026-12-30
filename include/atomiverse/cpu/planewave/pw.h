@@ -124,7 +124,8 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
     /// @param dispersion Dispersion term; default none.
     /// @param ecutrho_ry Charge cutoff [Ry], default and minimum 4 * ecut_ry.
     /// @param rounded_pw92 Select the rounded PW92 coefficients for PBE-family
-    /// functionals.
+    /// functionals. Restricted PBE also takes the local limit on the FFT
+    /// grid where the squared total density gradient is at most 1e-10 Bohr^-8.
     /// @throws std::invalid_argument for an incompatible PW92 selection, a
     ///         density cutoff below 4 * ecut_ry, and as `PWParameters`.
     PW(std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotential>> potentials, double ecut_ry,

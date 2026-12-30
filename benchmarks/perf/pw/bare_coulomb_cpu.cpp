@@ -90,6 +90,10 @@ ATV_PERF_CASE(s, {"pw.bare-coulomb-ions-cpu",
             s.check_oracle("stress_" + std::to_string(i), stress[i], tensor[i], 1e-6, 0, "eV/A^3", "QE 7.6");
         }
     }
+    else if (n == 4)
+    {
+        s.check_oracle("energy", energy, -73.22411041985254, 1e-5, 0, "Ha", "QE 7.6");
+    }
     s.metric("atoms", frame.nlocal(), "count");
     s.metric("energy", energy, "Ha");
     s.metric("force_x", frame.span(kAtom_fx)[0], "eV/A");

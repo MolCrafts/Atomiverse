@@ -32,6 +32,8 @@ Compute forces and stress for a periodic silicon pair at Gamma::
 
 Set ``rounded_pw92=True`` at construction for the published
 rounding of PW92 correlation in the PBE family and ``xc="PW86PBE"``.
+For closed-shell PBE this also omits gradient corrections on the FFT grid
+where the squared total density gradient is at most 1e-10 Bohr⁻⁸.
 The default uses higher-precision coefficients except for
 spin-polarized first-order Methfessel–Paxton (MP1) calculations with
 PBE, PBEsol, RevPBE or RPBE. Those use the published rounding regardless of

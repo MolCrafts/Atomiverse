@@ -137,6 +137,12 @@ print(pw.calc_forces(frame))  # eV/Å
 print(pw.calc_stress(frame))  # eV/Å³, compression positive, xx yy zz xy xz yz
 ```
 
+For closed-shell PBE, `rounded_pw92=True` also uses the local limit for
+exchange and correlation wherever the squared total density gradient
+$|\nabla\rho|^2 \le 10^{-10}\,\mathrm{bohr}^{-8}$. This choice can affect
+the total energy when a cell contains many low-density regions. The default
+keeps the gradient correction at those points.
+
 The nuclear cusp slows plane-wave convergence, especially at larger $Z$.
 For this pair increasing the cutoffs from 30/120 to 60/240 Ry lowers the
 energy by about 0.0141 Ha. Check both cutoffs and the grid for each observable.

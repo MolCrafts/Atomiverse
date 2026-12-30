@@ -330,7 +330,9 @@ void bind_method(nb::module_& m, const char* name)
             .def_prop_ro("ecutrho_ry", &PW::ecutrho_ry, "Density cutoff in Ry (default and minimum 4 * ecut_ry).")
             .def_prop_ro("rounded_pw92", &PW::rounded_pw92,
                          "Use the published PW92 rounding in PBE-family correlation "
-                         "(default False). Spin-polarized MP1 with PBE, PBEsol, "
+                         "(default False). Restricted PBE also takes the local limit at squared "
+                         "total density gradients up to 1e-10 Bohr^-8 on the FFT grid. "
+                         "Spin-polarized MP1 with PBE, PBEsol, "
                          "RevPBE or RPBE always uses it. For these four functionals, True also "
                          "retains signed spin densities with fixed or Gaussian occupations. "
                          "PW86PBE accepts rounding but still projects negative spin densities to zero.");
