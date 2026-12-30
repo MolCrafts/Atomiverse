@@ -131,7 +131,9 @@
 ::: ATV::cpu::scf::InitGuess
 ::: ATV::cpu::scf::IPADC2Result
 ::: ATV::cpu::scf::KRHF
+::: ATV::cpu::scf::KRHF::calc_stress
 ::: ATV::cpu::scf::KUHF
+::: ATV::cpu::scf::KUHF::calc_stress
 ::: ATV::cpu::scf::MeanFieldMethod::diis_error
 ::: ATV::cpu::scf::MeanFieldMethod::nonlocal_energy
 ::: ATV::cpu::scf::MeanFieldMethod::set_coulomb

@@ -11,6 +11,19 @@
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/vector.h>
 
+template <class Method, class Result>
+Result evaluate_kpoint(Method& self, const nb::object& frame, Result (Method::*calculate)(ATV::cpu::Frame&))
+{
+    auto ref = borrow_molpy_frame(frame);
+    auto work = ATV::cpu::from_molpy(*ref);
+    const auto result = [&] {
+        nb::gil_scoped_release release;
+        return (self.*calculate)(work);
+    }();
+    ATV::cpu::to_molpy(work, *ref);
+    return result;
+}
+
 template <class Method>
 void bind_kpoint_operations(nb::class_<Method>& cls)
 {
@@ -33,27 +46,13 @@ void bind_kpoint_operations(nb::class_<Method>& cls)
         .def(
             "calc_energy",
             [](Method& self, const nb::object& frame) {
-                auto ref = borrow_molpy_frame(frame);
-                auto work = ATV::cpu::from_molpy(*ref);
-                const auto result = [&] {
-                    nb::gil_scoped_release release;
-                    return self.calc_energy(work);
-                }();
-                ATV::cpu::to_molpy(work, *ref);
-                return result;
+                return evaluate_kpoint(self, frame, nb::overload_cast<ATV::cpu::Frame&>(&Method::calc_energy));
             },
             nb::arg("frame"), "Return the cell energy [Ha] and convergence record. Leave forces unchanged.")
         .def(
             "calc_stress",
             [](Method& self, const nb::object& frame) {
-                auto ref = borrow_molpy_frame(frame);
-                auto work = ATV::cpu::from_molpy(*ref);
-                const auto result = [&] {
-                    nb::gil_scoped_release release;
-                    return self.calc_stress(work);
-                }();
-                ATV::cpu::to_molpy(work, *ref);
-                return to_vector_array(result);
+                return to_vector_array(evaluate_kpoint(self, frame, &Method::calc_stress));
             },
             nb::arg("frame"),
             "Return mechanical stress (xx, yy, zz, xy, xz, yz) in Frame pressure units. "
@@ -62,13 +61,7 @@ void bind_kpoint_operations(nb::class_<Method>& cls)
         .def(
             "calc_forces",
             [](Method& self, const nb::object& frame) {
-                auto ref = borrow_molpy_frame(frame);
-                auto work = ATV::cpu::from_molpy(*ref);
-                const auto result = [&] {
-                    nb::gil_scoped_release release;
-                    return self.calc_forces(work);
-                }();
-                ATV::cpu::to_molpy(work, *ref);
+                const auto result = evaluate_kpoint(self, frame, &Method::calc_forces);
                 return to_force_array({result.forces.data(), result.forces.size()});
             },
             nb::arg("frame"),

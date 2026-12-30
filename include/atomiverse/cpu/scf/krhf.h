@@ -106,12 +106,13 @@ class KRHF : public cpu::Driver<ATV::scf::Phase>, public HF
     void destroy_on(cpu::Runtime& rt) override;
 
     /// @brief Run SCF. Overwrites `kEnergy` and `kEnergyElectronic` [eV].
-    /// @param frame Orthorhombic cell, positions [Å], species in `kAtom_atomic_number`.
+    /// @param frame Three-dimensional periodic cell (including tilted cells), positions [Å],
+    ///              and species in `kAtom_atomic_number`.
     /// @return Total energy [Hartree] and iterations of the converged SCF.
     ATV::electronic::EnergyResult calc_energy(Frame& frame);
 
     /// @brief Run SCF without writing the Frame.
-    /// @param frame Orthorhombic cell (read only).
+    /// @param frame Read-only three-dimensional periodic cell, including tilted cells.
     /// @return Total energy [Hartree] and iterations of the converged SCF.
     ATV::electronic::EnergyResult calc_energy(const Frame& frame);
 
