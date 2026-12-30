@@ -134,6 +134,19 @@ class ElasticVibration(Case):
         return np.linalg.norm(leakage, axis=0), 1e-10, "1"
 
 
+class UnrestrictedImpulse(Case):
+    """Fixed-nuclei water cation with separate alpha and beta projectors."""
+
+    name = "rt-tdhf-uhf"
+    needs = ("ATV_BUILD_HF",)
+
+    def samples(self):
+        hf = atv.scf.UHF("STO-3G", 5, 4, charge=1, tol=1e-11, max_iter=500)
+        hf.set_init_guess("minao")
+        pulse = atv.scf.RTTDHF(hf, 0.02, 400, [0.003, -0.002, 0.004], stride=37)
+        return pulse.run(water().frame()).samples
+
+
 @dataclass(frozen=True)
 class Rotation(Case):
     name: str

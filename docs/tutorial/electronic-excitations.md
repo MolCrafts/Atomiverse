@@ -383,17 +383,17 @@ orbital energies instead of rebuilding the Fock matrix at each midpoint.
 
 ### Choosing a CPU reference and memory budget
 
-For `ATV::cpu::scf::RTTDHF`, use a converged, all-electron molecular RHF
-reference with integral Aufbau occupations. Keep direct Coulomb and exact
+For `ATV::cpu::scf::RTTDHF`, use a converged, all-electron molecular RHF or UHF
+reference with zero level shift and integral Aufbau occupations. Keep direct Coulomb and exact
 exchange (`Coulomb::Direct`, `RI::None`). Omit X2C, effective core potentials,
 ghost atoms, external fields, embedding charges and solvent. The impulse
 enters through the kick argument. To prevent zero-field drift, `RTTDHF`
-limits the RHF orbital gradient to 1e-12 Hartree during preparation. It
+limits the combined commutator norm to 1e-12 Hartree during preparation. It
 keeps tighter thresholds and restores the caller’s setting even on failure.
 
-The default `RHF::max_memory_mb` is 4000 MB. The estimate includes every
+The default `max_memory_mb` is 4000 MB. The estimate includes every
 sample, complex work matrices and 16 bytes per AO pair per saved density.
-When RHF caches the integrals, self-consistent propagation counts both
+When HF caches the integrals, self-consistent propagation counts both
 the packed cache and one expanded row of doubles per unordered AO pair.
 Without a cache it uses dense electron repulsion integrals.
 For 30 STO-3G waters, 210 Cartesian orbitals require about 15.6 GB for
@@ -454,6 +454,65 @@ three dipole components in e Bohr, electron count, Hermiticity defect and
 idempotency defect. Both zero-time samples, stride boundaries and the final
 sample contain the complex AO density in column order. Other samples return
 an empty list. Increase the stride to reduce storage for long traces.
+
+### Following the water cation after a kick
+
+For the doublet H₂O⁺, start with five alpha and four beta electrons.
+Keep the origin fixed when comparing dipoles of a charged molecule.
+The positions here are in Å and the impulse and time step are in atomic units.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+xyz = np.array([[0, 0, 0.1173], [0, 0.7572, -0.4692], [0, -0.7572, -0.4692]])
+for axis, values in zip("xyz", xyz.T, strict=True):
+    atoms.insert(axis, values.copy())
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+hf = atv.scf.UHF("STO-3G", 5, 4, charge=1, tol=1e-11, max_iter=500)
+hf.set_init_guess("minao")
+hf.set_diis(8, 1)
+hf.set_damping(0.0)
+rt = atv.scf.RTTDHF(hf, 0.02, 20, [0.003, -0.002, 0.004], stride=6)
+samples = rt.run(frame).samples
+print(samples[-1].time, samples[-1].dipole, samples[-1].spin_electrons)
+```
+
+With canonical coefficients \(C_\sigma\) and occupied columns \(Q_\sigma\)
+in that basis, \(D_\sigma=Q_\sigma Q_\sigma^\dagger\) and
+\(P_\sigma=C_\sigma D_\sigma C_\sigma^\dagger\). Both spins receive
+the same impulse \(\exp[-i C_\sigma^\dagger(\boldsymbol\kappa\cdot\mathbf r)C_\sigma]\).
+For a self-consistent step, use
+
+\[
+A_\sigma=C_\sigma^\dagger
+\left(H_{\rm core}+J[P_\alpha+P_\beta]-K[P_\sigma]\right)C_\sigma.
+\]
+
+Apply \(\exp(-i A_\sigma\Delta t/2)\) to each occupied block.
+Rebuild both generators from that pair of predicted densities, then apply
+\(\exp(-i A_\sigma^{\rm mid}\Delta t)\) to the **original** columns.
+Each step uses two shared integral traversals. The direct contraction takes
+\(O(n^4)\) work for \(n\) dense basis functions. The two orbital workspaces
+share one integral expansion. Setting `frozen=True` skips the expansion and
+uses each spin’s initial orbital energies.
+
+At every sample, `spin_electrons` gives the measured
+\(\mathrm{Re}\,\mathrm{Tr}(S P_\sigma)\) in alpha, beta order
+(`None` for RHF). The dipole in e Bohr is
+\(\sum_A Z_A\mathbf R_A-\mathrm{Re}\,\mathrm{Tr}[\mathbf r(P_\alpha+P_\beta)]\).
+Snapshots store the spin sum, here at both zero times and steps 6, 12, 18 and 20.
+The Hermiticity and idempotency defects report the largest absolute entry
+over either spin of \(P_\sigma-P_\sigma^\dagger\) and
+\(D_\sigma^2-D_\sigma\), respectively. RHF uses \(D^2-2D\).
 
 ---
 
