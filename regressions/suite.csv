@@ -342,3 +342,4 @@ potentials.born-solvent-obc2-salt,multiscale/obc-ii-generalized-born-with-ace
 scf.uks-cvs,excited-states/cvs-tddft
 scf.uks-rew,excited-states/rew-tddft
 potentials.angle-nanotube-bend,force-fields/carbon-nanotube-bending-and-buckling
+potentials.angle-gaussian,force-fields/gaussian-mixture-angle
