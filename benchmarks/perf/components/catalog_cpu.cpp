@@ -191,6 +191,8 @@ ATV_COMPONENT("angle.fourier", kChains, backend::AngleFourier{{5.}, {1.}, {0.5},
 ATV_COMPONENT("dihedral.multi-harmonic", kChains, backend::DihedralMultiHarmonic{{{1., -1., 0.5, 0.2, 0.1}}});
 // atv_perf run --case component.dihedral.quadratic-cpu --threads 1 --repeats 1 (five alternating runs).
 // 46,656 atoms at density 0.8, 11,664 mixed torsions, 600 Verlet steps of 1e-5.
+// AMD EPYC 9655, one thread each, 600 warm-up steps. Best component 0.136643 s vs
+// LAMMPS 22 Jul 2025 Update 4 Bond 0.43311 s (dihedral_style quadratic, run 600).
 ATV_COMPONENT("dihedral.quadratic", kMixedChains, backend::DihedralQuadratic{{1.75, 0.62}, {0.65, -1.2}});
 ATV_COMPONENT("dihedral.table", kNoGradientChains, tabulated_dihedral());
 
