@@ -2,7 +2,6 @@
 
 import runpy
 import time
-from itertools import cycle
 from pathlib import Path
 
 import atomiverse as atv
@@ -49,14 +48,14 @@ for term in model.evaluators:
 state = model.frame.copy()
 for key in "xyz":
     state["atoms"]["v" + key] = np.zeros(len(xyz))
-bath.run(state, 200)
+bath.run(state, 2000)
 snapshots = []
 for _ in range(6):
     bath.run(state, 25)
     snapshots.append(state.copy())
 del bath
-sequence = cycle(snapshots)
 
 
 def run():
-    driver.run(next(sequence))
+    for snapshot in snapshots:
+        driver.run(snapshot)

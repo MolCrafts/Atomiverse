@@ -55,14 +55,15 @@ ATV_PERF_CASE(s, {"component.martini3-python-cpu",
         Py_DECREF(result);
     };
     s.warmup(run);
-    s.measure(1, "snapshot", run);
+    s.measure(PyList_Size(PyDict_GetItemString(data, "snapshots")), "snapshot", run);
     if (PyRun_SimpleString(R"py(
 import numpy as np
 def residual(f):
     forces=np.column_stack([f["atoms"]["f"+axis] for axis in "xyz"])
-    assert np.isfinite(f.meta["energy"])
+    if not np.isfinite(f.meta["energy"]):
+        raise ValueError("Nonfinite Martini 3 energy")
     return np.linalg.norm(forces.sum(axis=0))/np.linalg.norm(forces)
-error=max(residual(f) for f in case["snapshots"] if "energy" in f.meta)
+error=max(residual(f) for f in case["snapshots"])
 )py") != 0)
         throw std::runtime_error("Could not inspect Martini 3 forces");
     s.metric("beads", 48.0 * side * side, "count");
