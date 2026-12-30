@@ -40,6 +40,8 @@ def test_project_matches_occupied_space_after_independent_rhf():
             data = data[end:]
         c, t, metric, y, projector = matrices
         np.testing.assert_allclose(transfer.cross_overlap(source, target), t, atol=1e-9, rtol=0)
+        square = atv.scf.OrbitalProjection("def2-SVP", "def2-SVP")
+        np.testing.assert_allclose(square.cross_overlap(target, target), metric, atol=1e-9, rtol=0)
         fixed, rank, columns = transfer.project(source, target, np.asfortranarray(c))
         assert (rank, columns) == (expected_rank, 5)
         np.testing.assert_allclose(fixed, y, atol=1e-8, rtol=0)
@@ -58,13 +60,15 @@ def test_project_matches_occupied_space_after_independent_rhf():
     assert np.any(rhf.occupied_coefficients())
 
 
-def test_occupied_coefficients_spin_blocks_use_raw_sto3g_coordinates():
+@pytest.mark.parametrize("spins", [(1, 0), (0, 1)])
+def test_occupied_coefficients_spin_blocks_use_raw_sto3g_coordinates(spins):
     atom = _make_frame([1], [1.008], [(0, 0, 0)])
-    uhf = atv.scf.UHF("STO-3G", 1, 0)
+    uhf = atv.scf.UHF("STO-3G", *spins)
     with pytest.raises(RuntimeError, match="converged"):
         uhf.occupied_coefficients()
     uhf.calc_energy(atom)
-    alpha, beta = uhf.occupied_coefficients()
+    channels = uhf.occupied_coefficients()
+    alpha, beta = channels if spins[0] else channels[::-1]
     assert alpha.shape == (1, 1) and beta.shape == (1, 0)
     transfer = atv.scf.OrbitalProjection("STO-3G", "STO-3G")
     metric = transfer.cross_overlap(atom, atom)
@@ -102,6 +106,11 @@ def test_project_rejects_invalid_inputs_and_exact_threshold():
         transfer.project(atom, atom, np.ones(1))
     with pytest.raises(RuntimeError, match="converged"):
         atv.scf.RHF(name).occupied_coefficients()
+    incomplete = atv.scf.RHF("6-31G", max_iter=1)
+    incomplete.calc_energy(water([[0, 0, 0], [0.9572, 0, 0], [-0.239, 0.927, 0]]))
+    assert not incomplete.converged()
+    with pytest.raises(RuntimeError, match="converged"):
+        incomplete.occupied_coefficients()
     value = transfer.cross_overlap(atom, atom)[0, 0]
     with pytest.raises(RuntimeError, match="no basis"):
         atv.scf.OrbitalProjection(name, name, value).project(atom, atom, np.eye(1))

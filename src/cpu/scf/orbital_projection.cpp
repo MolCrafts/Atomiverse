@@ -24,11 +24,15 @@ ShellList projection_shells(const Frame& frame, BasisSet basis)
     AtomList atoms =
         units::needs_conversion(frame, "electronic") ? AtomList(units::convert(frame, "electronic")) : AtomList(frame);
     for (const auto& atom : atoms.atoms)
+    {
         for (const double r : atom.pos)
+        {
             if (!std::isfinite(r))
                 throw std::invalid_argument("OrbitalProjection needs finite coordinates");
+        }
+    }
     atoms.apply_ecp(internal::default_orbital_ecp(basis));
-    return ShellList(atoms, basis);
+    return {atoms, basis};
 }
 
 // Z is the projection in orthonormal retained coordinates. Use the smaller
@@ -97,7 +101,9 @@ std::vector<OrbitalProjection::Result> OrbitalProjection::project(const Frame& s
             throw std::runtime_error("OrbitalProjection target Cholesky factorization failed");
     }
     else
+    {
         orth.emplace(metric, std::nextafter(threshold_, std::numeric_limits<double>::infinity()));
+    }
 
     const int rank = orth ? n - orth->n_dropped : n;
     std::vector<Result> results;

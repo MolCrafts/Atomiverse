@@ -37,6 +37,8 @@ RealMatrix UHF::occupied_coefficients(SlaterDeterminant::Spin spin) const
 {
     if (!has_result() || !converged())
         throw std::logic_error("UHF occupied coefficients require a converged calculation");
+    if (determinant().n_electrons(spin) == 0)
+        return RealMatrix::from_shape({determinant().coefficients(spin).shape(0), 0});
     auto c = internal::gather_occupied_columns(determinant(), spin);
     if (basis_ == BasisSet::STO3G)
     {

@@ -77,15 +77,21 @@ void bind_orbital_projection(nb::module_& m, nb::class_<R, ATV::cpu::DriverNode>
                 auto append = [&](const Array& c) {
                     auto& block = blocks.emplace_back(RealMatrix::from_shape({c.shape(0), c.shape(1)}));
                     for (size_t i = 0; i < c.shape(0); ++i)
+                    {
                         for (size_t j = 0; j < c.shape(1); ++j)
                             block(i, j) = c(i, j);
+                    }
                 };
                 const auto* single = std::get_if<Array>(&coefficients);
                 if (single)
+                {
                     append(*single);
+                }
                 else
+                {
                     for (const auto& c : std::get<std::vector<Array>>(coefficients))
                         append(c);
+                }
                 auto results = [&] {
                     nb::gil_scoped_release release;
                     return p.project(a, b, std::span<const RealMatrix>(blocks));

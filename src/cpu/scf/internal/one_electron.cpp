@@ -168,12 +168,12 @@ void overlap_bra_transform(const double* ket, const double* c, int nket, double*
         overlap_spherical_vector<L>(ket + j, c, nket, out + j, ld);
 }
 
-static constexpr void (*ket_transform[])(const double*, const double*, int, double*) = {
+constexpr void (*ket_transform[])(const double*, const double*, int, double*) = {
     overlap_ket_transform<0>, overlap_ket_transform<1>, overlap_ket_transform<2>, overlap_ket_transform<3>,
     overlap_ket_transform<4>};
-static constexpr void (*bra_transform[])(const double*, const double*, int, double*, int) = {
-    overlap_bra_transform<0>, overlap_bra_transform<1>, overlap_bra_transform<2>, overlap_bra_transform<3>,
-    overlap_bra_transform<4>};
+constexpr void (*bra_transform[])(const double*, const double*, int, double*,
+                                  int) = {overlap_bra_transform<0>, overlap_bra_transform<1>, overlap_bra_transform<2>,
+                                          overlap_bra_transform<3>, overlap_bra_transform<4>};
 
 using Block = std::array<double, kBlockBuf1e>;
 
@@ -197,10 +197,7 @@ void normalize_shell(const internal::CartToSph& tables, const native::ShellBlock
         }
         const double inv = 1.0 / std::sqrt(nrm2);
         for (int i = 0; i < nc; ++i)
-        {
-            const double value = v[i] * inv;
-            local[i * ns + j] = value;
-        }
+            local[i * ns + j] = v[i] * inv;
     }
 }
 
@@ -232,14 +229,16 @@ struct OverlapAxis
 
 xt::xtensor<double, 2> internal::cross_overlap(const ShellList& target, const ShellList& source)
 {
-    const OverlapAxis bra(target), ket(source);
+    const OverlapAxis bra(target);
+    const OverlapAxis ket(source);
     const int ld = ket.offset.back();
     xt::xtensor<double, 2> result = xt::empty<double>({bra.offset.back(), ld});
 #pragma omp parallel for schedule(dynamic, 1)
     for (size_t a = 0; a < bra.blocks.size(); ++a)
     {
         const auto& A = bra.blocks[a];
-        double cart[kBlockBuf1e], right[kBlockBuf1e];
+        double cart[kBlockBuf1e];
+        double right[kBlockBuf1e];
         for (size_t b = 0; b < ket.blocks.size(); ++b)
         {
             const auto& B = ket.blocks[b];
@@ -254,10 +253,17 @@ xt::xtensor<double, 2> internal::cross_overlap(const ShellList& target, const Sh
             }
             double* out = result.data() + static_cast<std::ptrdiff_t>(bra.offset[a]) * ld + ket.offset[b];
             if (!bra.local.empty())
+            {
                 bra_transform[A.l](block, bra.local[a].data(), width, out, ld);
+            }
             else
+            {
                 for (int i = 0; i < A.n_cart; ++i)
-                    std::copy_n(block + i * width, width, out + static_cast<std::ptrdiff_t>(i) * ld);
+                {
+                    std::copy_n(block + static_cast<std::ptrdiff_t>(i) * width, width,
+                                out + static_cast<std::ptrdiff_t>(i) * ld);
+                }
+            }
         }
     }
     return result;
@@ -297,7 +303,7 @@ xt::xtensor<double, 2> internal::IntegralWorkspace::overlap(const ShellList& she
         std::fill_n(c2s.data() + static_cast<std::ptrdiff_t>(shell.ao_start) * nsph, nc * nsph, 0.0);
         normalize_shell(tables, shell, diagonal[b], local[b]);
         for (int i = 0; i < nc; ++i)
-            std::copy_n(local[b].data() + i * ns, ns, &c2s(shell.ao_start + i, offset[b]));
+            std::copy_n(local[b].data() + static_cast<std::ptrdiff_t>(i) * ns, ns, &c2s(shell.ao_start + i, offset[b]));
     }
     // GTOint2c also allocates uninitialized output: the lower block triangle
     // (including every diagonal block) and final symmetry pass write it all.
