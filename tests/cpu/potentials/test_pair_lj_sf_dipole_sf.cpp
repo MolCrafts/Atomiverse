@@ -110,9 +110,9 @@ TEST(PairLJSFDipoleSF, LaunchMixesCutoffsAndScalesBondedCrossTerms)
 
 struct Sample
 {
-    double lj, electrostatic, total;
+    double lj{}, electrostatic{}, total{};
     Vec3 force_i, torque_i, torque_j;
-    MetaF64x6 virial;
+    MetaF64x6 virial{};
 };
 
 Sample sample(double epsilon, double lj_cut, double coul_cut, const Vec3& d, double qi, double qj, const Vec3& first,

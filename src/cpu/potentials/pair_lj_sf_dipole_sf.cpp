@@ -33,16 +33,16 @@ PairLJSFDipoleSF::PairLJSFDipoleSF(const std::vector<LJTypeCoeff>& coeffs, doubl
 std::pair<double, double> PairLJSFDipoleSF::electrostatics(int i, int j) const
 {
     const auto types = type_pair(i, j);
-    const auto row = rows_.find(types);
-    if (row != rows_.end() && row->second.cutoff)
-        return {row->second.scale, *row->second.cutoff};
+    const auto found = rows_.find(types);
+    const auto row = found == rows_.end() ? ElectrostaticRow{scale_, std::nullopt} : found->second;
+    if (row.cutoff)
+        return {row.scale, *row.cutoff};
 
     const auto diagonal = [this](int type) {
         const auto it = rows_.find({type, type});
         return it == rows_.end() ? cut_coul() : it->second.cutoff.value_or(cut_coul());
     };
-    return {row == rows_.end() ? scale_ : row->second.scale,
-            std::midpoint(diagonal(types.first), diagonal(types.second))};
+    return {row.scale, std::midpoint(diagonal(types.first), diagonal(types.second))};
 }
 
 void PairLJSFDipoleSF::set_electrostatics(int i, int j, double scale, std::optional<double> cut_coul)
