@@ -327,10 +327,6 @@ ATV_CALL("uhf-polarizability", hydrated_oh, 1, {
 // Density functionals
 ATV_CALL("rks", waters, 16, { return energy(rks(XCType::PBE), frame); });
 ATV_CALL("rks-pbesol", waters, 16, { return energy(rks(XCType::PBEsol), frame); });
-// atv_perf run --case scf.rks-pbe0-cpu --variant exchange --size 15 --threads 1 --warmup 0 --repeats 1
-// Both overrides use def2-SVP, Fine, MINAO, 0.40 HF + 0.75 PBE-X + PBE-C, 1e-11 Ha and 1e-8 residual.
-// AMD EPYC 9655, best of five alternating warm calls with PySCF 2.15.1. For 15 waters (45 atoms),
-// native 34.3478 s, RKS.calc_energy 28.9696 s, RKS.kernel 66.9038 s (one-minute load 109–274).
 ATV_PERF_CASE(s, {"scf.rks-pbe0-cpu", Backend::cpu, Scope::warm_e2e, "waters", {"default", "exchange"}, 0.03, 1e-4})
 {
     if (s.variant() == "default")
@@ -346,9 +342,6 @@ ATV_PERF_CASE(s, {"scf.rks-pbe0-cpu", Backend::cpu, Scope::warm_e2e, "waters", {
         return energy(std::move(ks), frame);
     });
 }
-// atv_perf run --case scf.uks-pbe0-cpu --size 8 --threads 1 --warmup 0 --repeats 1
-// Triplet O2 and 8 waters (26 atoms), same settings and hardware. Native 23.1703 s,
-// UKS.calc_energy 21.7903 s, PySCF 2.15.1 UKS.kernel 95.0347 s (one-minute load 109–269).
 ATV_CALL("uks-pbe0", bonded_waters<oxygen>, 8, {
     const auto [up, down] = triplet(frame);
     UKS ks(BasisSet::Def2SVP, up, down, XCType::PBE0);
