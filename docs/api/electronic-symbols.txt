@@ -81,6 +81,7 @@
 ::: ATV::cpu::scf::CC2Result
 ::: ATV::cpu::scf::CASCI
 ::: ATV::cpu::scf::CASCI::calc_energy
+::: ATV::cpu::scf::CASCI::calc_forces
 ::: ATV::cpu::scf::CASCI::n_states
 ::: ATV::cpu::scf::CASCI::set_n_states
 ::: ATV::cpu::scf::CASCIResult

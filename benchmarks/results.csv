@@ -322,3 +322,4 @@ scf.f12-pairs,cpu,"7 waters, Cartesian 6-31G, STO-3G CABS, projected V + bare ki
 scf.uadc3-ip,cpu,"H80+, STO-3G, UHF and five IP-ADC(3) roots",1,AMD EPYC 9655 96-Core Processor,14.7712,PySCF 2.15.1,39.0946,2.65,ba1aa447a,2026-12-30
 semiempirical.gfn1-orbitals,cpu,"C560H562 polyene, 1122 atoms, 300 K",1,AMD EPYC 9655 96-Core Processor,68.8326,xtb 6.8.0,72.4271,1.05,94ed872b3,2026-12-30
 md.smd-couple,cpu,"46,656 LJ atoms, two quarter slabs, automatic steering, 100 Verlet steps",1,AMD EPYC 9655 96-Core Processor,0.549665,LAMMPS 22 Jul 2025 Update 4,1.55394,2.83,e395cf4c6,2026-12-30
+scf.casci-gradient,cpu,"Asymmetric H86, 172 Cartesian 6-31G AOs, RHF + CASCI(6,6) forces",1,AMD EPYC 9655 96-Core Processor,5.88348,PySCF 2.15.1,73.298,12.46,2da4adfb4,2026-12-30

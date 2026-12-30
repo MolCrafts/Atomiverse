@@ -886,6 +886,52 @@ ATV_CALL(
             session.check_oracle("total", value, -2698.624203989855, 1e-8, 0., "Ha",
                                  "PySCF 2.15.1 STO-3G/def2-universal-jkfit RHF + DFCASCI(4e,4o), 1e-12/1e-10");
     });
+
+/// A linear chain of H2 units with a bond length increasing along the chain.
+Frame asymmetric_hydrogen(int atoms)
+{
+    if (atoms < 8 || atoms % 2 != 0)
+        throw UsageError("--size must be even and at least 8 for inactive and external orbitals");
+    Frame frame(atoms);
+    frame.box = cpu::Box::cubic(2.0 * atoms + 20.0);
+    for (int i = 0; i < atoms; ++i)
+    {
+        const int pair = i / 2;
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_mass)[i] = 1.008;
+        frame.span(kAtom_x)[i] = 2.1 * pair + (i % 2) * (0.78 + 0.001 * pair);
+        frame.span(kAtom_y)[i] = 0;
+        frame.span(kAtom_z)[i] = 0;
+    }
+    return frame;
+}
+
+template <int Active>
+double casci_force_norm(Frame& frame)
+{
+    auto hf = rhf(BasisSet::Pople631G);
+    hf.set_convergence(1e-12, 1e-10);
+    return magnitude(CASCI{hf}.calc_forces(frame, Active, Active).forces);
+}
+
+// atv_perf run --case scf.casci-gradient-cpu --size 86 --variant cas6 --threads 1 --warmup 0 --repeats 1
+// AMD EPYC 9655, one busy thread each. Discard one warm-up round, then alternate five rounds.
+// Fresh MINAO RHF (1e-12 Ha, residual 1e-10), fixed orbitals, one root, analytic forces including RHF.
+// H86, 172 Cartesian 6-31G AOs. Best seconds for native, Python calc_forces and PySCF 2.15.1 (range).
+// cas4: 4.26994, 4.17144, 76.7962 (76.796–95.667), one-minute load 123–228.
+// cas6: 5.88348, 5.06143, 73.298 (73.298–109.932), one-minute load 109–290.
+// CAS(4,4) and (6,6) have 36 and 400 determinants. CAS(8,8) needs 4900, above the dense CI limit of 2000.
+ATV_PERF_CASE(s, {"scf.casci-gradient-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "RHF + CASCI forces on an asymmetric H chain / 6-31G",
+                  {"cas6", "cas4"},
+                  0.03,
+                  1e-4})
+{
+    measure(s, asymmetric_hydrogen, 86, s.variant() == "cas4" ? casci_force_norm<4> : casci_force_norm<6>);
+}
+
 ATV_CALL("casscf", waters, 1, {
     auto hf = rhf();
     return CASSCF{hf, kActive, kActive}.calc_energy(frame).e_casscf;

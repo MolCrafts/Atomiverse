@@ -887,6 +887,17 @@ def _df_uccsd(frame):
     return cc.calc_energy(frame).e_tot * HARTREE
 
 
+def _casci_gradient(frame, want):
+    ref = atv.scf.RHF("STO-3G", max_iter=200)
+    ref.set_convergence(1e-12, 1e-10)
+    method = atv.scf.CASCI(ref)
+    if FORCE in want:
+        method.calc_forces(frame, 2, 2)
+    else:
+        # calc_energy leaves the RHF total in the Frame.
+        frame.meta["energy"] = method.calc_energy(frame, 2, 2).e_casci * HARTREE
+
+
 def _open_casscf(frame):
     ref = atv.scf.ROHF("STO-3G", 9, 7)
     ref.set_init_guess("minao")
@@ -2647,6 +2658,7 @@ METHODS = [
     Method("mp2-density", water, energy_only(_mp2_density), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("g0w0-linearized-gap", water, energy_only(_linearized_gap), frozenset({SYMMETRY}), (_HF,)),
     Method("df-uccsd", _oxygen, energy_only(_df_uccsd), frozenset({SYMMETRY}), (_HF,)),
+    Method("casci-gradient", water, _casci_gradient, frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("open-casscf", _oxygen, energy_only(_open_casscf), frozenset({SYMMETRY}), (_HF,)),
     Method("romp2", lambda: System(np.array([8, 8]), np.array([[0., 0., 0.], [0., 0., 1.2075]])), energy_only(_romp2), frozenset({SYMMETRY}), (_HF,)),
     Method("ueom-ea-ccsd", water, energy_only(_ueom_ea_ccsd), frozenset({SYMMETRY}), (_HF,)),

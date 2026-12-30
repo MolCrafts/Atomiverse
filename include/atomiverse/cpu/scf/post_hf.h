@@ -223,7 +223,7 @@ class CASCI
     /// @brief Borrow a closed-shell RHF reference.
     /// @param mf Reference that must outlive this calculation.
     explicit CASCI(Method& mf);
-    /// @brief Choose the lowest roots to retain on subsequent calls.
+    /// @brief Choose the lowest roots to retain on subsequent calc_energy calls.
     /// @param n_states Root count including the ground state (1 to 2000, default 1).
     void set_n_states(int n_states)
     {
@@ -241,6 +241,12 @@ class CASCI
     /// @param n_states Optional one-call override. The count cannot exceed the number of determinants.
     /// @return Total energies [Hartree], multiplicities and ground-state active and correlation energies [Hartree].
     CASCIResult calc_energy(Frame& frame, int ncas, int nelecas, std::optional<int> n_states = std::nullopt);
+    /// @brief Ground-state forces including canonical RHF orbital response.
+    /// @param frame Isolated geometry. Receives CASCI energy and forces in Frame units.
+    /// @param ncas Active spatial orbitals.
+    /// @param nelecas Active electrons (even, closed-shell).
+    /// @return Total energy [eV] and nuclear forces [eV/Å].
+    GradientResult calc_forces(Frame& frame, int ncas, int nelecas);
 
   private:
     Method* mf_ = nullptr;

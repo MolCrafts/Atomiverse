@@ -1070,6 +1070,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/fci.cpp
             src/cpu/scf/dmet.cpp
             src/cpu/scf/casscf.cpp
+            src/cpu/scf/internal/casci_gradient.cpp
             src/cpu/scf/internal/casscf_gradient.cpp
             src/cpu/scf/nevpt2.cpp
             src/cpu/scf/qd_nevpt2.cpp

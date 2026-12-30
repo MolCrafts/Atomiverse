@@ -1840,7 +1840,7 @@ void bind_scf(nb::module_& m)
         .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
         .def(
             "set_n_states", [](RestrictedCASCI& self, int n_states) { self.solver.set_n_states(n_states); },
-            nb::arg("n_states"), "Retain this many lowest roots on subsequent calls, including the ground state.")
+            nb::arg("n_states"), "Set the root count for calc_energy, including the ground state.")
         .def_prop_ro(
             "n_states", [](const RestrictedCASCI& self) { return self.solver.n_states(); },
             "Configured number of roots (default one).")
@@ -1849,7 +1849,17 @@ void bind_scf(nb::module_& m)
              "An explicit n_states overrides the configured count for this call only. "
              "Converge RHF and return the lowest n_states roots for an even active electron count in up to "
              "14 spatial orbitals and 2000 determinants. Return energies in "
-             "Hartree and leave the RHF energy in Frame units.");
+             "Hartree and leave the RHF energy in Frame units.")
+        .def(
+            "calc_forces",
+            [](RestrictedCASCI& self, const nb::object& frame, int ncas, int nelecas) {
+                auto result =
+                    self.invoke(frame, [&](auto& work) { return self.solver.calc_forces(work, ncas, nelecas); });
+                return to_force_array(std::span<const double>(result.forces.data(), result.forces.size()));
+            },
+            nb::arg("frame"), nb::arg("ncas"), nb::arg("nelecas"),
+            "Return ground-state nuclear forces (N by 3, eV/Å), including canonical RHF response. "
+            "Requires isolated all-electron Cartesian RHF. Writes CASCI energy and forces in Frame units.");
 
     using MolecularDMET = ReferenceRun<ATV::cpu::scf::DMET, MethodHandle<RHF>>;
     using ATV::cpu::scf::DMETResult;
