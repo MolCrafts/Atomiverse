@@ -315,6 +315,7 @@ PWResult& PW::calc_energy(const cpu::Frame& frame)
 /// paths. The stages borrow it, so it outlives `drive_stage_loop_`.
 struct PW::ScfRun
 {
+    using TrialRefinement = internal::DavidsonSolver::TrialRefinement;
     PW& pw;
     const Frame& frame;
     MpiLayout layout = mpi_layout();
@@ -640,7 +641,8 @@ void PW::ScfRun::smeared()
                 // Swap the stored orbitals in and out instead of copying.
                 auto& orbitals = wfc_k[ik];
                 std::swap(band_ws.wfc, orbitals);
-                pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik], paw != nullptr);
+                pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik],
+                                   paw ? TrialRefinement::full : TrialRefinement::warm_only);
                 std::swap(band_ws.wfc, orbitals);
 
                 bands.store(ik, {band_ws.eigenvalues.data(), band_ws.eigenvalues.size()}, n_bands);
@@ -827,6 +829,9 @@ void PW::ScfRun::fixed()
                                     ? internal::band_residual_target(density_target)
                                     : pw.sweep_.band_tolerance;
             pw.davidson_->set_tolerance(internal::fixed_band_solve_target(target));
+            const auto refinement = !trial_only || converge_trial ? TrialRefinement::full
+                                    : paw                         ? TrialRefinement::warm_only
+                                                                  : TrialRefinement::include_seeds;
             const auto saved_point = ws.point();
             const auto band_point = band_ws.point();
             pw.density_->begin(ws);
@@ -839,7 +844,7 @@ void PW::ScfRun::fixed()
                     compact.bind(prob.mesh.point(ik));
                 auto& orbitals = ws.wfc_k[ik];
                 std::swap(band_ws.wfc, orbitals);
-                pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik], converge_trial);
+                pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik], refinement);
                 // Accumulate density on the requested grid.
                 if (compact.fft)
                 {

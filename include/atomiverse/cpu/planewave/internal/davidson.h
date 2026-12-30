@@ -84,6 +84,14 @@ class DavidsonSolver
     /// @param tol Residual tolerance in the workspace's energy units.
     void set_tolerance(AccReal tol) noexcept { tol_ = tol; }
 
+    /// @brief Which trial starts may return an improved, unconverged Ritz block.
+    enum class TrialRefinement
+    {
+        warm_only,
+        include_seeds,
+        full
+    };
+
     /// @brief Diagonalize at the workspace's current k-point G-sphere.
     /// @param ws Plane-wave workspace (bound to the current k-point).
     /// @param seeds Optional orthonormal seed pool owned by one fixed
@@ -91,10 +99,10 @@ class DavidsonSolver
     /// @param predict Permit a trial-only start for an intermediate SCF
     /// density. An accepting sweep must always include independent seeds.
     /// @param panel Prepacked operator for the current SCF k-point.
-    /// @param converge_trial Require the scheduled residual even on a warm
-    /// fixed-occupation trial, where all bands contribute to the density.
+    /// @param refinement Use include_seeds only for unaccepted fixed-occupation
+    /// predictions. Full refinement always requires the scheduled residual.
     void step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* seeds = nullptr, bool predict = false,
-              ProjectorPanel* panel = nullptr, bool converge_trial = false);
+              ProjectorPanel* panel = nullptr, TrialRefinement refinement = TrialRefinement::warm_only);
 
   private:
     struct Start
