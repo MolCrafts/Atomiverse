@@ -37,6 +37,7 @@ Response and many-body methods on HF/KS references. Legend:
 | IP-ADC(2) | ✓ | ✓ | Closed-shell RHF, Cartesian STO-3G. The five lowest ionizations of water and formaldehyde match PySCF 2.15.1. Use `ADC<RHF>::ip_adc2(count)` or `cuda::scf::ADC::ip_adc2(frame, count)`. After `rhf.calc_energy(frame)`, Python exposes `ADC(rhf).ip_adc2(n_states)` on CPU. [record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/adc/ip_adc2.py) |
 | CVS-IP-ADC(2) | ✓ | ✓ | `cvs_ip_adc2` selects the lowest occupied orbitals and retains all-electron MP2. PySCF pins in [`scf/adc/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/adc/REFERENCE.md) cover one core in water and formaldehyde and all 114 roots for two formaldehyde cores. CUDA supports up to 16 roots when the IP space exceeds 215 configurations. After `rhf.calc_energy(frame)`, Python exposes `ADC(rhf).cvs_ip_adc2(n_core, n_states)` on CPU. [record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/adc/ip_adc2.py) |
 | CVS-IP-ADC(2)-x | ✓ | ○ | [evidence](../../python/tests/test_hf_bindings.py) |
+| Unrestricted CVS-IP-ADC(2) | ✓ | ○ | [evidence](../../python/tests/test_uadc.py) |
 | EA-ADC(2) | ✓ | ○ | `ADC<RHF>::ea_adc2` and Python `ADC(rhf).ea_adc2(n_states)`: signed energies and spin-summed pole strengths. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/adc) |
 | ADC(3) / other CVS channels / ADC gradient | ○ | ○ | |
 | Unrestricted ADC(3) neutral excitations | ✓ | ○ | [evidence](../../python/tests/test_uadc3.py) |
@@ -47,6 +48,7 @@ Response and many-body methods on HF/KS references. Legend:
 | ---------- | :-: | :--: | ----- |
 | EOM-EE-CCSD | ✓ | ○ | `CCSD<RHF>::eom_ee_ccsd` (singlet). Not an `RHF` member |
 | EOM-IP / EA-CCSD | ✓ | ○ | `CCSD<RHF>::eom_ip_ccsd` / `eom_ea_ccsd`, also in Python, return spatial roots and right residuals. [evidence](../../python/tests/test_charged_eom.py) |
+| Unrestricted EOM-EA-CCSD | ✓ | ○ | Signed vertical attachment to a molecular UHF parent with exact integrals and both spin projections. [evidence](../../python/tests/test_ueom_ea_ccsd.py) |
 | CVS-EOM-IP-CCSD | ✓ | ○ | Restricted core-hole ionization with all-electron CCSD amplitudes. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/eom-cc/cvs-ip) |
 | EOM-SF-CCSD | ✓ | ○ | `CCSD<UHF>::eom_sf_ccsd` |
 | EOM-CC2 | ✓ | ○ | `CC2<RHF>::eom_cc2` |

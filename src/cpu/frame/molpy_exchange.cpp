@@ -230,10 +230,10 @@ Box import_box(const molrs::FrameRef& src, std::array<bool, 3> reflecting, const
     for (int d = 0; d < 3; ++d)
     {
         periodic[d] = source.pbc[d];
-        if (!periodic[d] && !reflecting[d] && !views.wall_axes[d] && !views.open_solute)
+        if (!periodic[d] && !reflecting[d] && !views.open_axes[d] && !views.open_solute)
         {
             throw std::runtime_error("cpu::from_molpy: a defined cell requires periodicity "
-                                     "or a confining wall on each axis");
+                                     "or a confining wall on each axis unless an evaluator supports open boundaries");
         }
         if (periodic[d] && reflecting[d])
             throw std::invalid_argument("FixWallReflect: make the wall axis nonperiodic");
@@ -500,28 +500,30 @@ void scatter_angles(const molrs::FrameRef& src, Frame& frame, std::span<const Ta
         frame.add_angle(atomi[k], atomj[k], atomk[k], checked_int(kind[k], "topology type_id"));
 }
 
-void scatter_dihedrals(const molrs::FrameRef& src, Frame& frame, std::span<const TagInt> tags, int nd)
+void scatter_quartets(const molrs::FrameRef& src, Frame& frame, std::span<const TagInt> tags, int count, ColGroup group)
 {
-    const int n = frame.nlocal();
-    auto atomi = endpoint_tags(src, "dihedrals", "atomi", nd, tags);
-    const auto owners = topology_column(src, "dihedrals", "atomj", nd);
-    check_endpoints({owners.data(), owners.size()}, "dihedrals", "atomj", tags.size());
-    auto atomk = endpoint_tags(src, "dihedrals", "atomk", nd, tags);
-    auto atoml = endpoint_tags(src, "dihedrals", "atoml", nd, tags);
-    auto kind = topology_column(src, "dihedrals", "type_id", nd);
-    // As for bonds, molpy supplies owner rows directly. Count first so
-    // every quartet can be scattered in input order with one restride.
-    auto degrees = frame.span(kAtom_num_dihedral);
+    const bool improper = group == ColGroup::Improper;
+    const char* block = improper ? "impropers" : "dihedrals";
+    const auto& num = improper ? kAtom_num_improper : kAtom_num_dihedral;
+    const auto atomi = endpoint_tags(src, block, "atomi", count, tags);
+    const auto owners = topology_column(src, block, "atomj", count);
+    check_endpoints({owners.data(), owners.size()}, block, "atomj", tags.size());
+    const auto atomk = endpoint_tags(src, block, "atomk", count, tags);
+    const auto atoml = endpoint_tags(src, block, "atoml", count, tags);
+    const auto kind = topology_column(src, block, "type_id", count);
+    // Both quartet kinds are owned by J. Count its rows first, then
+    // scatter I, K, L in input order without looking up their tags again.
+    auto degrees = frame.span(num);
     int width = 0;
     for (auto row : owners)
         width = std::max(width, ++degrees[row]);
-    checked_int(3ULL * width, "dihedral partner stride");
-    frame.grow_dihedral_per_atom(width);
-    auto counts = frame.span(kAtom_num_dihedral);
-    std::fill_n(counts.data(), n, 0);
-    auto atoms = frame.span(kAtom_dihedral_atom);
-    auto types = frame.span(kAtom_dihedral_type);
-    for (int k = 0; k < nd; ++k)
+    checked_int(3ULL * width, improper ? "improper partner stride" : "dihedral partner stride");
+    frame.grow_group(group, width);
+    auto counts = frame.span(num);
+    std::fill_n(counts.data(), frame.nlocal(), 0);
+    auto atoms = frame.span(improper ? kAtom_improper_atom : kAtom_dihedral_atom);
+    auto types = frame.span(improper ? kAtom_improper_type : kAtom_dihedral_type);
+    for (int k = 0; k < count; ++k)
     {
         const int row = static_cast<int>(owners[k]);
         const int slot = counts[row]++;
@@ -530,17 +532,6 @@ void scatter_dihedrals(const molrs::FrameRef& src, Frame& frame, std::span<const
         atoms(row, 3 * slot + 2) = atoml[k];
         types(row, slot) = checked_int(kind[k], "topology type_id");
     }
-}
-
-void scatter_impropers(const molrs::FrameRef& src, Frame& frame, std::span<const TagInt> tags, int ni)
-{
-    auto atomi = endpoint_tags(src, "impropers", "atomi", ni, tags);
-    auto atomj = endpoint_tags(src, "impropers", "atomj", ni, tags);
-    auto atomk = endpoint_tags(src, "impropers", "atomk", ni, tags);
-    auto atoml = endpoint_tags(src, "impropers", "atoml", ni, tags);
-    auto kind = topology_column(src, "impropers", "type_id", ni);
-    for (int k = 0; k < ni; ++k)
-        frame.add_improper(atomi[k], atomj[k], atomk[k], atoml[k], checked_int(kind[k], "topology type_id"));
 }
 
 } // namespace
@@ -673,9 +664,9 @@ try
     if (na > 0)
         scatter_angles(src, frame, tags, na);
     if (nd > 0)
-        scatter_dihedrals(src, frame, tags, nd);
+        scatter_quartets(src, frame, tags, nd, ColGroup::Dihedral);
     if (ni > 0)
-        scatter_impropers(src, frame, tags, ni);
+        scatter_quartets(src, frame, tags, ni, ColGroup::Improper);
     if (special == SpecialList::build)
         frame.build_special_list();
 
@@ -703,10 +694,10 @@ Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile)
 
 Frame from_molpy_for_run(const molrs::FrameRef& src, std::string_view target_profile,
                          std::span<const std::string_view> elsewhere, std::array<bool, 3> reflecting,
-                         std::array<bool, 3> wall_axes)
+                         std::array<bool, 3> open_axes)
 {
     internal::AtomViews views;
-    views.wall_axes = wall_axes;
+    views.open_axes = open_axes;
     return internal::materialize(src, internal::EmptyHost::reject, {}, target_profile, elsewhere,
                                  internal::FixedAtoms::reject, internal::SpecialList::build, false, views, {},
                                  reflecting);

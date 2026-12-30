@@ -1082,6 +1082,7 @@ _MD_EVALUATORS = (
     _cpp.PimInducedDipole,
     _cpp.PairE3B,
     _cpp.StillingerWeber,
+    _cpp.DispersionD3,
     _cpp.ADP,
     _cpp.AGNI,
     _cpp.ReaxFFBonds,

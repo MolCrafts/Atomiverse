@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
+#include <utility>
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/bias/angle_cv.h"
@@ -18,6 +20,148 @@
 #include "atomiverse/cpu/frame/frame.h"
 
 using namespace ATV;
+
+TEST(HarmonicBias, ConstructorRejectsInvalidWindows)
+{
+    using cpu::bias::DistanceCV;
+    using cpu::bias::HarmonicBias;
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(HarmonicBias(nullptr, 1, 0, 2), std::invalid_argument);
+    EXPECT_THROW(HarmonicBias(std::make_unique<DistanceCV>(1, 2), 1, std::nullopt, std::nullopt),
+                 std::invalid_argument);
+    EXPECT_THROW(HarmonicBias(std::make_unique<DistanceCV>(1, 2), 1, 2, 2), std::invalid_argument);
+    EXPECT_THROW(HarmonicBias(std::make_unique<DistanceCV>(1, 2), 1, 2, 1), std::invalid_argument);
+    for (double value : {nan, inf, -inf})
+    {
+        EXPECT_THROW(HarmonicBias(std::make_unique<DistanceCV>(1, 2), value, 0), std::invalid_argument);
+        EXPECT_THROW(HarmonicBias(std::make_unique<DistanceCV>(1, 2), 1, value), std::invalid_argument);
+        EXPECT_THROW(HarmonicBias(std::make_unique<DistanceCV>(1, 2), 1, value, std::nullopt), std::invalid_argument);
+        EXPECT_THROW(HarmonicBias(std::make_unique<DistanceCV>(1, 2), 1, std::nullopt, value), std::invalid_argument);
+    }
+}
+
+TEST(HarmonicBias, LaunchRejectsUndefinedCoordinateEvenInsideAnOpenWindow)
+{
+    struct Undefined : cpu::bias::DistanceCV
+    {
+        using DistanceCV::DistanceCV;
+        double evaluate(const cpu::Frame& /*frame*/, double* /*grad*/) const override
+        {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+    };
+    cpu::Frame f(2);
+    f.span(kAtom_tag)[0] = 1;
+    f.span(kAtom_tag)[1] = 2;
+    cpu::Context ctx;
+    cpu::bias::HarmonicBias bias(std::make_unique<Undefined>(1, 2), 2, 1, std::nullopt);
+    bias.build({ctx, f});
+    EXPECT_THROW(bias.launch({ctx, f, 0, 0}), std::runtime_error);
+}
+
+TEST(HarmonicBias, LaunchClearsViolationAtBothWallsAndPreservesOtherContributions)
+{
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(20);
+    f.span(kAtom_tag)[0] = 7;
+    f.span(kAtom_tag)[1] = 3;
+    cpu::bias::HarmonicBias bias(std::make_unique<cpu::bias::DistanceCV>(7, 3), 2, 2, 4);
+    cpu::Context ctx;
+    bias.build({ctx, f});
+    cpu::LaunchContext launch{ctx, f, 0, 0};
+    // Along +x, F_1 = -k d, W_xx = x F_1. The other evaluator
+    // has already contributed E = 4, F_1 = 6 and W_xx = 9.
+    for (const auto& [x, d] : {std::pair{1, -1}, {2, 0}, {5, 1}, {4, 0}, {3, 0}})
+    {
+        f.span(kAtom_x)[1] = x;
+        for (bool force : {false, true})
+        {
+            launch.forces_requested = force;
+            launch.stress_requested = !force;
+            f.span(kAtom_fx)[1] = 6;
+            f.meta.get(kEnergy) = 4;
+            f.meta.get(kStress)[0] = 9;
+            bias.launch(launch);
+            EXPECT_DOUBLE_EQ(bias.last_cv(), x);
+            EXPECT_DOUBLE_EQ(bias.last_bias_energy(), d * d);
+            EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 4 + d * d);
+            EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], force ? 6 - 2 * d : 6);
+            EXPECT_DOUBLE_EQ(f.meta.get(kStress)[0], force ? 9 : 9 - 2 * d * x);
+        }
+    }
+}
+
+TEST(HarmonicWindows, ConstructorRequiresTaggedTupleWindows)
+{
+    using namespace cpu::bias;
+    EXPECT_THROW(HarmonicWindows(std::vector<std::shared_ptr<HarmonicBias>>{}), std::invalid_argument);
+    EXPECT_THROW(HarmonicWindows({nullptr}), std::invalid_argument);
+    cpu::Frame reference(1);
+    reference.span(kAtom_tag)[0] = 1;
+    auto rmsd = std::make_shared<HarmonicBias>(std::make_unique<RmsdCV>(reference), 2, 1);
+    EXPECT_THROW(HarmonicWindows({rmsd}), std::invalid_argument);
+}
+
+TEST(HarmonicWindows, ConstructorRejectsOverriddenLaunch)
+{
+    using namespace cpu::bias;
+    struct Custom : HarmonicBias
+    {
+        using HarmonicBias::HarmonicBias;
+        void launch(const cpu::LaunchContext& /*ctx*/) override {}
+    };
+    auto custom = std::make_shared<Custom>(std::make_unique<DistanceCV>(1, 2), 2, 1);
+    EXPECT_THROW(HarmonicWindows({custom}), std::invalid_argument);
+}
+
+TEST(HarmonicWindows, WindowsPreservesOrderAndRepeatedEntries)
+{
+    using namespace cpu::bias;
+    auto first = std::make_shared<HarmonicBias>(std::make_unique<DistanceCV>(1, 2), 2, 1);
+    auto second = std::make_shared<HarmonicBias>(std::make_unique<DistanceCV>(2, 3), 2, 4);
+    const HarmonicWindows group({first, second, first});
+    ASSERT_EQ(group.windows().size(), 3U);
+    EXPECT_EQ(group.windows()[0], first);
+    EXPECT_EQ(group.windows()[1], second);
+    EXPECT_EQ(group.windows()[2], first);
+}
+
+TEST(HarmonicWindows, LaunchResolvesTheUnionAfterReordering)
+{
+    using namespace cpu::bias;
+    cpu::Frame f(4);
+    f.box = cpu::Box::cubic(20);
+    for (int i = 0; i < 4; ++i)
+        f.span(kAtom_tag)[i] = i + 1;
+    f.span(kAtom_x)[1] = 2;
+    f.span(kAtom_x)[2] = 5;
+    auto left = std::make_shared<HarmonicBias>(std::make_unique<DistanceCV>(1, 2), 2, 3, std::nullopt);
+    auto right = std::make_shared<HarmonicBias>(std::make_unique<DistanceCV>(2, 3), 2, 1, 4);
+    HarmonicWindows batch({left, right});
+    cpu::Context ctx;
+    batch.build({ctx, f});
+    f.set_nghost(0);
+    batch.launch({ctx, f, 0, 0});
+    EXPECT_DOUBLE_EQ(left->last_cv(), 2);
+    EXPECT_DOUBLE_EQ(right->last_cv(), 3);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], 2);
+    std::swap(f.span(kAtom_tag)[0], f.span(kAtom_tag)[1]);
+    f.clear_tag_index();
+    batch.launch({ctx, f, 0, 0});
+    // The first pair reverses and the second is now 1 beyond the upper wall.
+    EXPECT_DOUBLE_EQ(right->last_cv(), 5);
+    EXPECT_DOUBLE_EQ(right->last_bias_energy(), 1);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], 4);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], -2);
+    f.span(kAtom_tag)[3] = 1;
+    f.clear_tag_index();
+    EXPECT_THROW(batch.launch({ctx, f, 0, 0}), std::runtime_error);
+    f.span(kAtom_tag)[3] = 4;
+    f.span(kAtom_tag)[2] = 4;
+    f.clear_tag_index();
+    EXPECT_THROW(batch.launch({ctx, f, 0, 0}), std::runtime_error);
+}
 
 TEST(HarmonicBias, LaunchAddsEnergyAndForce)
 {

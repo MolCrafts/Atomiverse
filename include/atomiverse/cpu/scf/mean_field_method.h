@@ -100,6 +100,7 @@ template <typename Method>
 class FCI;
 class DMET;
 class SelectedCI;
+class ROHF;
 class UHF;
 template <typename Method>
 class CASCI;
@@ -313,7 +314,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     void set_x2c(bool enabled)
     {
         if (x2c_ != enabled)
-            invalidate_uhf_reference_();
+            invalidate_open_shell_reference_();
         x2c_ = enabled;
     }
     /// @brief Whether the core Hamiltonian is h^X2C.
@@ -775,11 +776,11 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     ///        at another geometry. Guess histories and the MOM reference stay behind.
     void copy_settings_(const MeanFieldMethod& other);
 
-    // UHF response combines the retained determinant with the current Hamiltonian.
+    // UHF and ROHF responses combine the retained determinant with the current Hamiltonian.
     // Keep this separate from stage rewiring because mixer changes leave the reference valid.
-    void invalidate_uhf_reference_()
+    void invalidate_open_shell_reference_()
     {
-        if constexpr (std::is_same_v<Derived, UHF>)
+        if constexpr (std::is_same_v<Derived, UHF> || std::is_same_v<Derived, ROHF>)
             *has_result_sp_ = false;
     }
 
@@ -1079,6 +1080,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @param dropped Optional count of the linearly dependent columns that were removed.
     [[nodiscard]] RealMatrix orthogonalizer_(const RealMatrix& S, int* dropped) const;
     [[nodiscard]] std::pair<RealVector, RealMatrix> diagonalize_(const RealMatrix& F) const;
+    void initialize_orbitals_(const internal::IntegralView& ints, const SCFInitialGuess* guess,
+                              internal::RhfSymmetry* symmetry, bool projection_only, bool seed_only);
     void seed_spinor_density_(const internal::IntegralView& ints, const SCFInitialGuess* guess);
     void seed_density_(const internal::IntegralView& ints, const SCFInitialGuess* guess, bool seed_only);
     /// @param host Parent runtime of a nested solve, null for a standalone one.
@@ -1243,6 +1246,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @param advance_electrons False for force preparation: evaluate a copy
     ///        of the electronic state without transport/history mutations.
     void cpmd_step_(Frame& frame, bool advance_electrons);
+
+    void clear_density_history_();
 
     // ASPC (density extrapolation across outer MD steps)
     bool use_predictor_ = false;

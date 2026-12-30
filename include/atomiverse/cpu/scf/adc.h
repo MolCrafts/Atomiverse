@@ -1,5 +1,5 @@
 /// @file cpu/scf/adc.h
-/// @brief Neutral ADC(3) on UHF and the ADC(2) family on RHF.
+/// @brief Neutral ADC(3) and IP-ADC(2) on UHF and the ADC(2) family on RHF.
 ///
 /// User path: `ADC<RHF>{mf}.adc2` / `adc2x` / `ip_adc2` /
 /// `cvs_ip_adc2` / `cvs_ip_adc2x` / `ea_adc2` after `mf.calc_energy` (not a member of `RHF`). EE is
@@ -16,6 +16,7 @@
 ///   (vvvv / oovv / ovvo / oooo).
 #pragma once
 
+#include <optional>
 #include <vector>
 
 namespace ATV::cpu::scf
@@ -34,7 +35,7 @@ struct ADC2Result
     double e_corr_mp2_ha = 0.0;
 };
 
-/// @brief Strict or extended ADC(2) ionization potentials on a closed-shell RHF reference.
+/// @brief Ionization potentials from strict ADC(2) on RHF or UHF and extended ADC(2)-x on RHF.
 struct IPADC2Result
 {
     /// @brief ADC(2) ionization potentials IP [eV], ascending.
@@ -146,7 +147,7 @@ struct ADC3Result
     std::vector<double> residual_norm_ha; ///< Norms of the full secular residuals [Ha].
 };
 
-/// @brief All-electron neutral ADC(3) in the reference spin projection.
+/// @brief All-electron neutral ADC(3) and IP-ADC(2) on canonical UHF.
 template <>
 class ADC<UHF>
 {
@@ -158,6 +159,16 @@ class ADC<UHF>
     /// @param n_states Number of lowest roots, including negative and near-zero roots.
     /// @return Energies [eV] and residual norms [Ha] in ascending energy order.
     [[nodiscard]] ADC3Result solve(int n_states = 1) const;
+
+    /// @brief Solve both spin-removal sectors without freezing ground-state orbitals.
+    /// Requires direct Coulomb integrals without density fitting.
+    /// @param n_core Positive number of lowest occupied orbitals per spin, or
+    ///        std::nullopt to include all occupied orbitals of each spin.
+    /// @param n_states Number of lowest roots including satellites and multiplicities.
+    /// @return Ascending ionization energies [eV] and all-electron MP2 correlation [Ha].
+    /// @throws std::invalid_argument For incompatible references or out-of-range counts.
+    /// @throws std::runtime_error For absent or stale results or numerical failure.
+    [[nodiscard]] IPADC2Result cvs_ip_adc2(std::optional<int> n_core, int n_states = 1) const;
 
   private:
     const UHF& mf_;

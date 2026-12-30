@@ -46,6 +46,7 @@ struct Summary : ATV::electronic::EnergyResult
 {
     using Grid = nb::ndarray<nb::numpy, const double, nb::ndim<3>>;
     std::vector<GapwCenter> gapw_centers;
+    std::vector<GapwXcCenter> xc_centers;
     double e_disp;
     nb::object vv10_density = nb::none();
     nb::object vv10_potential = nb::none();
@@ -62,9 +63,9 @@ struct Summary : ATV::electronic::EnergyResult
 
     explicit Summary(const GpwResult& r)
         : ATV::electronic::EnergyResult(static_cast<const ATV::electronic::EnergyResult&>(r)),
-          gapw_centers(r.gapw_centers), e_disp(r.e_disp), vv10_shape(r.vv10_shape), mulliken_spin(r.mulliken_spin),
-          k_frac(r.k_frac), k_weights(r.k_weights), eps_k(r.eps_k), eps_k_beta(r.eps_k_beta), f_k(r.f_k),
-          f_k_beta(r.f_k_beta), fixed_rks_columns(r.fixed_rks_columns())
+          gapw_centers(r.gapw_centers), xc_centers(r.xc_centers), e_disp(r.e_disp), vv10_shape(r.vv10_shape),
+          mulliken_spin(r.mulliken_spin), k_frac(r.k_frac), k_weights(r.k_weights), eps_k(r.eps_k),
+          eps_k_beta(r.eps_k_beta), f_k(r.f_k), f_k_beta(r.f_k_beta), fixed_rks_columns(r.fixed_rks_columns())
     {
         if (vv10_shape)
         {
@@ -306,8 +307,9 @@ void bind_method(nb::module_& m, const char* name)
                  "For GAPW, kinds may be empty. Call set_gapw_augmentation before build.")
             .def_prop_ro("density_treatment", [](const Handle& self) { return self.frozen() ? "GAPW" : "GPW"; })
             .def("set_gapw_augmentation", &Handle::set_gapw_augmentation, nb::arg("kinds"),
-                 nb::arg("radial_points") = 160,
-                 "Supply GapwKind profiles for the frozen projection. Build again after changing them.");
+                 nb::arg("radial_points") = 160, nb::arg("term") = GapwTerm::hartree,
+                 "Supply GapwKind profiles and select Hartree (default) or restricted PBE XC for the frozen "
+                 "projection. Call build(frame) after changing the profiles or term.");
     }
     else
     {
@@ -385,8 +387,8 @@ void bind_method(nb::module_& m, const char* name)
             },
             nb::arg("frame"),
             "Return a GpwResult and publish energy in Frame units. Check "
-            "converged for SCF. Frozen GAPW returns only the local correction in energy_ha and gapw_centers, "
-            "preserving an existing Frame energy.")
+            "converged for SCF. Frozen GAPW returns only the selected correction in energy_ha, with Hartree "
+            "gapw_centers or PBE xc_centers, preserving an existing Frame energy.")
         .def(
             "calc_stress",
             [](Handle& self, const nb::object& frame) {
@@ -664,12 +666,23 @@ void bind_gpw(nb::module_& m)
         .def_ro("e_z", &GapwCenter::e_z)
         .def_ro("e_s", &GapwCenter::e_s)
         .def_ro("e_0", &GapwCenter::e_0);
-    nb::class_<Gapw>(m, "GapwAugmentation", "Frozen one-center GAPW Hartree correction.")
-        .def(nb::init<std::vector<GapwKind>, int>(), nb::arg("kinds"), nb::arg("radial_points") = 160)
+    nb::enum_<GapwTerm>(m, "GapwTerm", "One-center contribution for a frozen projection.")
+        .value("hartree", GapwTerm::hartree)
+        .value("pbe_xc", GapwTerm::pbe_xc);
+    nb::class_<GapwXcCenter>(m, "GapwXcCenter", "Unsigned PBE energies (Ha) and primitive potentials (atomic units).")
+        .def_ro("e_h", &GapwXcCenter::e_h)
+        .def_ro("e_s", &GapwXcCenter::e_s)
+        .def_ro("v_h", &GapwXcCenter::v_h, "Hard symmetric lower triangle in row order.")
+        .def_ro("v_s", &GapwXcCenter::v_s, "Soft symmetric lower triangle, subtracted in the variation.");
+    nb::class_<Gapw>(m, "GapwAugmentation", "Frozen one-center GAPW Hartree or restricted PBE XC correction.")
+        .def(nb::init<std::vector<GapwKind>, int, GapwTerm>(), nb::arg("kinds"), nb::arg("radial_points") = 160,
+             nb::arg("term") = GapwTerm::hartree)
+        .def_prop_ro("term", &Gapw::term)
+        .def_prop_ro("xc_centers", &Gapw::xc_centers, nb::rv_policy::copy,
+                     "PBE snapshots in atom order, empty for Hartree.")
         .def_prop_ro("kinds", &Gapw::kinds)
         .def_prop_ro("radial_points", &Gapw::radial_points)
-        .def_prop_ro(
-            "centers", [](const Gapw& self) { return self.centers(); }, "Snapshot in atom row order.")
+        .def_prop_ro("centers", &Gapw::centers, nb::rv_policy::copy, "Hartree snapshots in atom order, empty for PBE.")
         .def(
             "calc_energy",
             [](Gapw& self, const nb::object& frame) {
@@ -690,7 +703,9 @@ void bind_gpw(nb::module_& m)
         "Multi-k eps_k and eps_k_beta are in Ha. f_k "
         "and f_k_beta are empty for fixed occupations.")
         .def_ro("gapw_centers", &Summary::gapw_centers,
-                "Frozen populations and Hartree terms in atom order. Empty for GPW.")
+                "Frozen populations and Hartree terms in atom order. Empty for PBE XC and GPW.")
+        .def_ro("xc_centers", &Summary::xc_centers,
+                "Frozen PBE energies and primitive potentials in atom order. Empty for Hartree and GPW.")
         .def_ro("e_disp", &Summary::e_disp, "Dispersion contribution included in energy_ha, in Hartree.")
         .def_ro("vv10_shape", &Summary::vv10_shape, "Fine mesh dimensions (x, y, z), or None without VV10.")
         .def_ro("vv10_density", &Summary::vv10_density,
@@ -778,7 +793,9 @@ void bind_gpw(nb::module_& m)
         .def("set_diamond_path", &Bands::set_diamond_path, nb::arg("n_seg") = 4,
              "Use n_seg samples per segment including both endpoints.")
         .def("compute", compute_spectrum<Bands>, nb::arg("method"), nb::arg("frame"),
-             "Run SCF on a built method and return an independent BandsResult.");
+             "Run SCF on a built method and return an independent BandsResult. "
+             "D2, D3, D4, XDM and free-atom TS and MBD shift only energy_ha. "
+             "Hirshfeld volumes and nonlocal correlation are unsupported.");
     nb::class_<Dos>(m, "GpwDos", "Gaussian DOS on a k mesh.")
         .def(nb::init<>())
         .def("set_k_points", &Dos::set_k_points, nb::arg("mesh").none(),

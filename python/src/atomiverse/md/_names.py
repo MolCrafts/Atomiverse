@@ -15,6 +15,7 @@ from ._spring_self import FixSpringSelf as FixSpringSelf
 
 AdaptiveTimestep = _cpp.AdaptiveTimestep
 CapacitanceChargeFluctuation = _cpp.CapacitanceChargeFluctuation
+ChargeASPC = _cpp.ChargeASPC
 ChargeChargeAutocorr = _cpp.ChargeChargeAutocorr
 ConstPotBO = _cpp.ConstPotBO
 DipoleElectrodeJoint = _cpp.DipoleElectrodeJoint

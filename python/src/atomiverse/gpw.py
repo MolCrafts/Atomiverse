@@ -21,6 +21,8 @@ NonlocalCorrelation = _cpp.GpwNonlocalCorrelation
 GapwAugmentation = _cpp.GapwAugmentation
 GapwCenter = _cpp.GapwCenter
 GapwKind = _cpp.GapwKind
+GapwTerm = _cpp.GapwTerm
+GapwXcCenter = _cpp.GapwXcCenter
 GpwDft = _cpp.GpwDft
 GpwMp2Result = _cpp.GpwMp2Result
 GpwResult = _cpp.GpwResult
@@ -43,6 +45,8 @@ __all__ = [
     "GapwAugmentation",
     "GapwCenter",
     "GapwKind",
+    "GapwTerm",
+    "GapwXcCenter",
     "GaussianBasis",
     "GaussianBasisSet",
     "GpwDft",
