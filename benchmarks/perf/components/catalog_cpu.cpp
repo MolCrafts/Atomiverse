@@ -352,6 +352,9 @@ ATV_COMPONENT("angle.charmm", kChains, backend::AngleCharmm{{5.}, {1.8}, {2.}, {
 // Best times were 0.185119 s here and 0.2389 s for LAMMPS 22 Jul 2025 Update 4 (Bond timer, only angles active).
 ATV_COMPONENT("angle.cosine-shift", kChains, backend::AngleCosineShift{{5.}, {107 * std::numbers::pi / 180}});
 ATV_COMPONENT("angle.cosine-squared", kChains, backend::AngleCosineSquared{{5.}, {1.8}});
+// atv_perf run --case component.angle.cosine-squared-restricted-cpu --size 36 --steps 600 --threads 1 --warmup 1 --repeats 5
+// 46,656 atoms, 23,328 bends. Five alternating groups of five on one AMD EPYC 9655 thread.
+// Best component time 0.162702 s. LAMMPS 22 Jul 2025 Update 4 took 0.34642 s (Bond timer, angle energy and virial each step).
 ATV_COMPONENT("angle.cosine-squared-restricted", kChains,
               backend::AngleCosineSquaredRestricted{{5.}, {107 * std::numbers::pi / 180}});
 ATV_COMPONENT("angle.fourier", kChains, backend::AngleFourier{{5.}, {1.}, {0.5}, {0.2}});
