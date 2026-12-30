@@ -106,15 +106,19 @@ TEST(CphfPack, HessianMatchesRelaxedX2cResponse)
         SCOPED_TRACE(name);
         internal::IntegralWorkspace pack{frame, BasisSet::Pople631G, 0, true, {}, {}, true};
         pack.Hcore = internal::X2cWorkspace(pack.S, pack.T, pack.V, pack.W).hcore();
-        xt::xtensor<double, 2> coeff, expected;
+        xt::xtensor<double, 2> coeff;
+        xt::xtensor<double, 2> expected;
         std::vector<double> eps;
         atv_test::Reference pin("x2c_relaxed_" + name);
         pin(coeff, eps, expected);
         ASSERT_EQ(coeff.shape(), pack.S.shape());
         // Convert the fixed MOs from unit-normalized contractions.
         for (int i = 0; i < pack.n_basis; ++i)
+        {
+            const double norm = std::sqrt(pack.S(i, i));
             for (int j = 0; j < pack.n_basis; ++j)
-                coeff(i, j) /= std::sqrt(pack.S(i, i));
+                coeff(i, j) /= norm;
+        }
         RealVector occ = xt::zeros<double>({pack.n_basis});
         std::fill_n(occ.begin(), pack.n_occ(), 1.);
         const SlaterDeterminant det{coeff, xt::adapt(eps), occ, pack.n_occ()};
