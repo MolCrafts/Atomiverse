@@ -88,8 +88,10 @@ TEST(UCphfPack, HessianMatchesOpenShellMatricesWithCachedAndDirectExchange)
                            double spin_square, std::span<const double> expected) {
         SCOPED_TRACE(energy);
         const internal::IntegralWorkspace pack{frame, basis, charge, false, {}, {}, false, true};
-        RealMatrix ca, cb;
-        std::vector<double> ea, eb;
+        RealMatrix ca;
+        RealMatrix cb;
+        std::vector<double> ea;
+        std::vector<double> eb;
         orbitals(ca, ea, cb, eb);
         const int n = pack.n_basis;
         ASSERT_EQ(ea.size(), static_cast<std::size_t>(n));
@@ -138,7 +140,9 @@ TEST(UCphfPack, HessianMatchesOpenShellMatricesWithCachedAndDirectExchange)
         }
     };
 
-    std::array<double, 81> triplet{}, neutral{}, cation{};
+    std::array<double, 81> triplet{};
+    std::array<double, 81> neutral{};
+    std::array<double, 81> cation{};
     std::array<double, 36> radical{};
     atv_test::Reference cartesian("uhf_cartesian_hessian");
     cartesian(triplet, radical);
