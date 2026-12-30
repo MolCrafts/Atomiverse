@@ -421,6 +421,12 @@ def rhf_sto3g():
     return method
 
 
+def gfn2_field():
+    method = atv.semiempirical.GFN2()
+    method.set_electric_field((0.001, -0.001, 0.0005))
+    return method
+
+
 def gfn2_lattice():
     method = atv.semiempirical.GFN2(boundary=atv.semiempirical.DftbBoundary.lattice)
     method.set_convergence(1e-10)
@@ -2733,6 +2739,7 @@ METHODS = [
     Method("gfn1-orbitals", water, energy_only(_gfn1_gap), frozenset({SYMMETRY}), (_SQM,)),
     Method("gfn1-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN1(electronic_temperature=300)), _ISOLATED, (_SQM,)),
     Method("gfn2", water, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,)),
+    Method("gfn2-field", water, evaluator(gfn2_field), frozenset({FORCE}), (_SQM,)),
     Method("gfn2-stress", water_box, evaluator(gfn2_lattice), frozenset({FORCE, STRESS}), (_SQM,)),
     Method("ipea", water, evaluator(lambda: atv.semiempirical.IPEA()), _ISOLATED, (_SQM,)),
     # molecular orbitals and densities

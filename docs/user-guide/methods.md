@@ -627,7 +627,10 @@ PM3, DFTB0, GFN0 and GFN1.
   Both use eV even when the Frame uses another energy unit.
   GFN2 also accepts fluorine in isolated, closed-shell molecules with
   integer occupations. See the [hydrogen fluoride example](../tutorial/methods/semiempirical-gfn2-xtb.md#single-point-with-forces)
-  for energy, charges and signed forces in input order.
+  for energy, charges and signed forces in input order. For isolated molecules, apply a
+  [static electric field](../tutorial/methods/semiempirical-gfn2-xtb.md#static-electric-field)
+  with `method.set_electric_field((0.001, 0.0, 0.0))` in atomic units.
+  The origin is the input coordinate origin. Pass `(0, 0, 0)` to remove the field.
   For a neutral three-dimensional periodic cell, select
   `boundary=atv.semiempirical.DftbBoundary.lattice` and call
   `method.calc_stress(frame)`. See the [triclinic example](../tutorial/methods/semiempirical-gfn2-xtb.md#periodic-stress).

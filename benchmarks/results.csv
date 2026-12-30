@@ -344,3 +344,4 @@ component.angle.nanotube-bend,cpu,"46656 sites, 23328 bends, 200 calls",1,AMD EP
 component.angle.gaussian,cpu,"46656 beads, 44064 Gaussian mixture angles, LJ melt, 200 angle kernel calls",1,AMD EPYC 9655 96-Core Processor,0.391101,LAMMPS 22 Jul 2025 Update 4,0.933906,2.39,cc72acc85,2026-12-30
 scf.rks-pbe0,cpu,"15 hydrogen-bonded waters, def2-SVP, PBE0 with 40% exact exchange",1,AMD EPYC 9655 96-Core Processor,34.3478,PySCF 2.15.1,66.9038,1.95,e5df7da80,2026-12-30
 scf.uks-pbe0,cpu,"Triplet O2 and 8 hydrogen-bonded waters, def2-SVP, PBE0 with 40% exact exchange",1,AMD EPYC 9655 96-Core Processor,23.1703,PySCF 2.15.1,95.0347,4.10,e5df7da80,2026-12-30
+semiempirical.gfn2-field,cpu,448 waters (1344 atoms) in 0.001 au along x,1,AMD EPYC 9655 96-Core Processor,31.0326,tblite 0.8.0,39.9361,1.29,b2c63e2c9,2026-12-30
