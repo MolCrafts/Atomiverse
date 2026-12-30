@@ -7,7 +7,6 @@
 #include "atomiverse/cpu/planewave/berry_polarization.h"
 #include "atomiverse/cpu/planewave/internal/convergence.h"
 
-#include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/electronic/berry_phase.h"
@@ -116,7 +115,6 @@ double string_phase_for_channel(const internal::PWKMesh& mesh, internal::PWWorks
     for (std::size_t start = 0; start < spheres.size(); start += k_string)
     {
         phases.push_back(cpu::electronic::phase_from_link_dets(std::span(dets).subspan(start, k_string)));
-        ATV_DEBUG_CAT("pw", "berry dir={} n_occ={} string={} phi={:+.6f}", dir, n_occ, start / k_string, phases.back());
     }
     return cpu::electronic::average_string_phase(phases);
 }

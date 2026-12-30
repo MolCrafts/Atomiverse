@@ -19,7 +19,6 @@
 
 #include <cmath>
 #include <memory>
-#include <optional>
 #include <string>
 
 #include "../core/perf.h"
@@ -41,18 +40,17 @@ constexpr double kEminRyPerAtom = -16.916316 / 2;
 /// regression's 0.75 Ry/atom and rejects unit and free-atom-scale errors.
 constexpr double kHeadroomRyPerAtom = 0.75;
 
-inline cpu::Frame make_si_supercell(int n, std::optional<int> layers = std::nullopt)
+inline cpu::Frame make_si_supercell(int n)
 {
     constexpr double frac[8][3] = {{0.00, 0.00, 0.00}, {0.00, 0.50, 0.50}, {0.50, 0.00, 0.50}, {0.50, 0.50, 0.00},
                                    {0.25, 0.25, 0.25}, {0.25, 0.75, 0.75}, {0.75, 0.25, 0.75}, {0.75, 0.75, 0.25}};
-    const int nz = layers.value_or(n);
-    cpu::Frame f(8 * n * n * nz);
+    cpu::Frame f(8 * n * n * n);
     int i = 0;
     for (int ix = 0; ix < n; ++ix)
     {
         for (int iy = 0; iy < n; ++iy)
         {
-            for (int iz = 0; iz < nz; ++iz)
+            for (int iz = 0; iz < n; ++iz)
             {
                 for (const auto& b : frac)
                 {
@@ -66,9 +64,7 @@ inline cpu::Frame make_si_supercell(int n, std::optional<int> layers = std::null
             }
         }
     }
-    auto cell = Mat3::cubic(kA * n);
-    cell(2, 2) = kA * nz;
-    f.box.set_cell(cell);
+    f.box.set_cell(Mat3::cubic(kA * n));
     return f;
 }
 
