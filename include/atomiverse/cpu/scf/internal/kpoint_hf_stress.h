@@ -43,8 +43,10 @@ inline Vec3 wrapped_wavevector(const Mat3& h, const Mat3& b, const int mesh[3], 
         for (int j = 0; j < 3; ++j)
             bin += h(j, d) * q[j];
         if (std::abs(bin) > std::numbers::pi * mesh[d] * (1. + 1e-12))
+        {
             for (int j = 0; j < 3; ++j)
-                q[j] -= std::copysign(double(mesh[d]), bin) * b(j, d);
+                q[j] -= std::copysign(static_cast<double>(mesh[d]), bin) * b(j, d);
+        }
     }
     return q;
 }

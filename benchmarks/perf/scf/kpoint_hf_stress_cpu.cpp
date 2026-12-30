@@ -19,13 +19,13 @@ using namespace atv_perf;
 // atv_perf run --case 'scf.*hf-stress-cpu' --threads 1
 void measure_stress(Session& s, bool unrestricted, const std::array<double, 6>& reference)
 {
-    constexpr double xyz[][3] = {{.11, .23, .39},  {.55, .31, 1.87},  {2.68, 2.03, .38}, {3.03, 2.4, 2.31},
-                                 {3.91, 5.7, 4.8}, {4.01, 5.6, 6.31}, {.9, 2.8, 4.2},    {1.2, 3.13, 5.55}};
+    static constexpr double xyz[][3] = {{.11, .23, .39},  {.55, .31, 1.87},  {2.68, 2.03, .38}, {3.03, 2.4, 2.31},
+                                        {3.91, 5.7, 4.8}, {4.01, 5.6, 6.31}, {.9, 2.8, 4.2},    {1.2, 3.13, 5.55}};
     constexpr double bohr = units::kBohrInAngstrom;
     auto call = [&] {
         cpu::Frame frame(8);
         frame.box = cpu::Box::cubic(7 * bohr);
-        for (int i = 0; i < 8; ++i)
+        for (size_t i = 0; i < std::size(xyz); ++i)
         {
             frame.span(kAtom_atomic_number)[i] = 1;
             frame.span(kAtom_x)[i] = xyz[i][0] * bohr;
@@ -46,8 +46,10 @@ void measure_stress(Session& s, bool unrestricted, const std::array<double, 6>& 
     s.measure(1, "call", [&] { stress = call(); });
     constexpr const char* axes[] = {"xx", "yy", "zz", "xy", "xz", "yz"};
     for (size_t i = 0; i < stress.size(); ++i)
+    {
         s.check_oracle(axes[i], stress[i] * bohr * bohr * bohr / units::kHartreeInEv, reference[i], 2e-6, 0.,
                        "Ha/Bohr³", "PySCF 2.15.1 FFTDF");
+    }
 }
 
 ATV_PERF_CASE(s, {"scf.krhf-stress-cpu", Backend::cpu, Scope::warm_e2e, "Periodic restricted H8 stress", {"h8"}})

@@ -122,7 +122,7 @@ std::vector<std::array<double, 3>> image_vectors(const Box& box, double rcut, co
         double bound = rcut / box.face_height(d);
         for (int j = 0; j < 3; ++j)
             bound += std::abs(box.inv_cell()(d, j)) * reach[j];
-        if (!(bound < std::numeric_limits<int>::max() / 2))
+        if (!(bound < std::numeric_limits<int>::max() / 2.0 - 1.))
             throw std::invalid_argument("k-point HF image range exceeds the index limit");
         m[d] = static_cast<int>(std::ceil(bound));
     }
@@ -134,7 +134,8 @@ std::vector<std::array<double, 3>> image_vectors(const Box& box, double rcut, co
         {
             for (int iz = -m[2]; iz <= m[2]; ++iz)
             {
-                const auto t = box.to_cartesian({double(ix), double(iy), double(iz)});
+                const auto t =
+                    box.to_cartesian({static_cast<double>(ix), static_cast<double>(iy), static_cast<double>(iz)});
                 // The lattice sum accounts for the extent of the cell. Bound
                 // the distance to any relevant pair by the distance to its
                 // displacement box.
@@ -162,8 +163,9 @@ void grid_geometry(const Box& box, const int mesh[3], std::vector<double>& coord
     const auto b = box.recip_cell();
     for (int g = 0; g < ng; ++g)
     {
-        Vec3 bin{double(fft_bin(g / mesh[2] / mesh[1], mesh[0])), double(fft_bin(g / mesh[2] % mesh[1], mesh[1])),
-                 double(fft_bin(g % mesh[2], mesh[2]))};
+        Vec3 bin{static_cast<double>(fft_bin(g / mesh[2] / mesh[1], mesh[0])),
+                 static_cast<double>(fft_bin(g / mesh[2] % mesh[1], mesh[1])),
+                 static_cast<double>(fft_bin(g % mesh[2], mesh[2]))};
         const auto r = box.to_cartesian({bin[0] / mesh[0], bin[1] / mesh[1], bin[2] / mesh[2]});
         const auto q = b * bin;
         for (int d = 0; d < 3; ++d)
@@ -181,7 +183,7 @@ std::vector<double> coulomb_kernel(const Box& box, const int mesh[3], const doub
     std::vector<double> coul(ng);
     for (int g = 0; g < ng; ++g)
     {
-        const auto q = wrapped_wavevector(box.cell(), b, mesh, gv + 3 * g, shift);
+        const auto q = wrapped_wavevector(box.cell(), b, mesh, gv + size_t{3} * g, shift);
         const double g2 = q.norm_squared();
         coul[g] = g2 == 0 ? zero : 4 * kPi / g2;
     }
@@ -448,26 +450,11 @@ double lattice_rcut(const PgtoSpec* prims, int nprim, double precision)
     return r;
 }
 
-double ewald_nuclear(const double* Z, const double (*R)[3], int natm, const Box& box, double precision,
-                     std::span<double> gradient, Strain* strain)
+namespace
 {
-    if (!gradient.empty() && gradient.size() != 3 * static_cast<size_t>(natm))
-        throw std::invalid_argument("Ewald gradient needs three components per atom");
-    if (natm <= 0)
-        return 0.0;
-    const double vol = box.volume();
-    if (!(vol > 0.0))
-        throw std::runtime_error("ewald_nuclear: cell volume must be positive");
-    double zsum = 0.0;
-    double z2 = 0.0;
-    for (int a = 0; a < natm; ++a)
-    {
-        zsum += Z[a];
-        z2 += Z[a] * Z[a];
-    }
-    // Ewald parameter in three dimensions: eta = vol^{-1/6}.
-    const double eta = 1.0 / std::pow(vol, 1.0 / 6.0);
-    const double ew_cut = estimate_rcut_one(eta * eta, 0, 1.0, precision);
+double ewald_real(const double* Z, const double (*R)[3], int natm, const Box& box, double eta, double ew_cut,
+                  std::span<double> gradient, Strain* strain)
+{
     std::array<double, 3> span{};
     for (int d = 0; d < 3; ++d)
     {
@@ -512,7 +499,31 @@ double ewald_nuclear(const double* Z, const double (*R)[3], int natm, const Box&
             }
         }
     }
-    ewovrl *= 0.5;
+    return 0.5 * ewovrl;
+}
+} // namespace
+
+double ewald_nuclear(const double* Z, const double (*R)[3], int natm, const Box& box, double precision,
+                     std::span<double> gradient, Strain* strain)
+{
+    if (!gradient.empty() && gradient.size() != 3 * static_cast<size_t>(natm))
+        throw std::invalid_argument("Ewald gradient needs three components per atom");
+    if (natm <= 0)
+        return 0.0;
+    const double vol = box.volume();
+    if (!(vol > 0.0))
+        throw std::runtime_error("ewald_nuclear: cell volume must be positive");
+    double zsum = 0.0;
+    double z2 = 0.0;
+    for (int a = 0; a < natm; ++a)
+    {
+        zsum += Z[a];
+        z2 += Z[a] * Z[a];
+    }
+    // Ewald parameter in three dimensions: eta = vol^{-1/6}.
+    const double eta = 1.0 / std::pow(vol, 1.0 / 6.0);
+    const double ew_cut = estimate_rcut_one(eta * eta, 0, 1.0, precision);
+    const double ewovrl = ewald_real(Z, R, natm, box, eta, ew_cut, gradient, strain);
 
     double ewself = -0.5 * z2 * 2.0 * eta / std::sqrt(kPi);
     const double background = -0.5 * zsum * zsum * kPi / (eta * eta * vol);
@@ -1039,6 +1050,29 @@ std::vector<PgtoSpec> grid_primitives(std::span<const native::Shell> shells, int
     return prims;
 }
 
+CMat core_on_grid(CMat kinetic, const Panel& aok, const Panel& vnuc_g)
+{
+    const int nao = kinetic.n;
+    const int ng = static_cast<int>(vnuc_g.size());
+    CMat V = CMat::zeros(nao);
+
+    for (int g = 0; g < ng; ++g)
+    {
+        const double vr = vnuc_g[static_cast<std::size_t>(g)].real();
+        for (int mu = 0; mu < nao; ++mu)
+        {
+            const std::complex<double> bra = std::conj(aok[static_cast<std::size_t>(g) * nao + mu]) * vr;
+            for (int nu = 0; nu < nao; ++nu)
+                V(mu, nu) += bra * aok[static_cast<std::size_t>(g) * nao + nu];
+        }
+    }
+    V.hermitize();
+
+    for (size_t i = 0; i < kinetic.a.size(); ++i)
+        kinetic.a[i] += V.a[i];
+    return kinetic;
+}
+
 Setup setup_krhf(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points, int charge,
                  const char* tag = "KRHF", bool restricted = true, KrhfGrid* grid = nullptr, bool cpu_cycle = false,
                  std::optional<std::array<int, 3>> requested = {}, KpointDerivative derivative = KpointDerivative::None)
@@ -1113,8 +1147,10 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const ATV::electronic::Monk
     out.box = box;
     auto super = box.cell();
     for (int d = 0; d < 3; ++d)
+    {
         for (int j = 0; j < 3; ++j)
             super(j, d) *= k_points.mesh[d];
+    }
     const double zprobe = 1.0;
     const double rprobe[1][3] = {{0.0, 0.0, 0.0}};
     const double madelung =
@@ -1206,40 +1242,25 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const ATV::electronic::Monk
     std::vector<Orth> orth(static_cast<std::size_t>(nk));
     for (int k = 0; k < nk; ++k)
     {
+        auto* gradient_panel = forces ? &out.derivative[k] : nullptr;
         if (box.is_orthorhombic())
-            eval_ao(shells.shells, images, L, mesh, kpts[k], ao[k], forces ? &out.derivative[k] : nullptr);
+        {
+            eval_ao(shells.shells, images, L, mesh, kpts[k], ao[k], gradient_panel);
+        }
         else
-            collocate(shells.shells, images, box, mesh, coords, kpts[k], ao[k], forces ? &out.derivative[k] : nullptr,
-                      {});
-        const CMat Tm = bloch_1e(shells.shells, images, kpts[k].data(), true);
+        {
+            collocate(shells.shells, images, box, mesh, coords, kpts[k], ao[k], gradient_panel, {});
+        }
+        auto Tm = bloch_1e(shells.shells, images, kpts[k].data(), true);
         S[static_cast<std::size_t>(k)] = bloch_1e(shells.shells, images, kpts[k].data(), false);
-        CMat V = CMat::zeros(nao);
-        const auto& aok = ao[static_cast<std::size_t>(k)];
-        for (int g = 0; g < ng; ++g)
-        {
-            const double vr = vnuc_g[static_cast<std::size_t>(g)].real();
-            for (int mu = 0; mu < nao; ++mu)
-            {
-                const std::complex<double> bra = std::conj(aok[static_cast<std::size_t>(g) * nao + mu]) * vr;
-                for (int nu = 0; nu < nao; ++nu)
-                    V(mu, nu) += bra * aok[static_cast<std::size_t>(g) * nao + nu];
-            }
-        }
-        V.hermitize();
-        H[static_cast<std::size_t>(k)] = CMat::zeros(nao);
-        for (int i = 0; i < nao; ++i)
-        {
-            for (int j = 0; j < nao; ++j)
-                H[k](i, j) = Tm(i, j) + V(i, j);
-        }
-        H[k].hermitize();
+        H[k] = core_on_grid(std::move(Tm), ao[k], vnuc_g);
         orth[static_cast<std::size_t>(k)] = canonical_x(S[static_cast<std::size_t>(k)]);
     }
 
     out.kpts = std::move(kpts);
     if (stress)
     {
-        out.occupied.resize((restricted ? 1 : 2) * nk);
+        out.occupied.resize((restricted ? 1 : 2) * static_cast<size_t>(nk));
         for (auto& panel : out.occupied)
             panel.coefficients.resize(static_cast<size_t>(nao) * nao);
     }
@@ -1453,8 +1474,10 @@ void cell_virial(Frame& frame, Setup& s, const FockWorkspace& work, std::span<co
     {
         const auto deriv = bloch_derivatives(s.shells.shells, s.images, s.kpts[k], true);
         for (size_t sp = 0; sp < fock.size(); ++sp)
+        {
             contract_bloch(deriv, s.shells.atom_of, work.evaluated[sp][k].a, fock[sp][k].a, fock.size() == 1 ? 2. : 1.,
                            s.nk, total, true);
+        }
     }
     auto& virial = frame.meta.get(kStress);
     for (size_t d = 0; d < total.size(); ++d)

@@ -79,10 +79,12 @@ TEST(KpointHfStress, WrappedWavevectorUsesReciprocalLatticeEdges)
 TEST(KpointHfStress, CollocateDifferentiatesCartesianPolynomialAndExponent)
 {
     // p_y(u)=u_y exp(-|u|²/2), u=(1,2,3), unit real adjoint at grid origin.
-    const double alpha = .5, coeff = 1.;
+    const double alpha = .5;
+    const double coeff = 1.;
     const cpu::scf::native::Shell sh{1, &alpha, &coeff, {-1, -2, -3}, 1, 1};
     const std::array<double, 3> zero{};
-    GridPanel ao, adjoint{1.};
+    GridPanel ao;
+    GridPanel adjoint{1.};
     const auto moments =
         collocate({&sh, 1}, {&zero, 1}, cpu::Box::cubic(10.), {1, 1, 1}, zero, zero, ao, nullptr, adjoint);
     constexpr Strain expected{-2, -6, -18, -3.5, -6, -10.5};

@@ -46,13 +46,14 @@ std::vector<BlochDerivative> bloch_derivatives(const std::vector<native::Shell>&
                         constexpr int col[] = {0, 1, 2, 1, 2, 2};
                         for (int d = 0; d < 6; ++d)
                         {
-                            const int i = row[d], j = col[d];
+                            const int i = row[d];
+                            const int j = col[d];
                             dst[d] += 0.5 * phase *
                                       (src[i * pairs + p] * (bra.center[j] - ket.center[j]) +
                                        src[j * pairs + p] * (bra.center[i] - ket.center[i]));
                         }
                     };
-                    accumulate(entry.kinetic, core + 2 * pairs);
+                    accumulate(entry.kinetic, core + size_t{2} * pairs);
                     accumulate(entry.overlap, overlap);
                 }
             }
