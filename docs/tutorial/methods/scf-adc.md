@@ -197,8 +197,10 @@ small systems do not show how ADC scales in a large basis.
 
 - The neutral ADC(2) and ADC(2)-x solvers target closed-shell singlets.
 - CVS is limited to IP-ADC(2).
-- Energies, and pole strengths for EA: no oscillator strengths, Dyson orbitals,
-  densities, or analytic gradients.
+- Ordinary RHF IP-ADC(2) provides unrelaxed, spin-summed ionized-state
+  densities. CVS densities and orbital relaxation are unavailable.
+- EA-ADC(2) provides pole strengths. None of these methods provides oscillator
+  strengths, Dyson orbitals or analytic gradients.
 - No frozen-core option.
 - The dense MO integrals limit the size of the molecule.
 - Backends: [excited-state roadmap](../../roadmap/excited-states.md).

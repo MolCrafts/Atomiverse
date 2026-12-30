@@ -563,6 +563,29 @@ ATV_CALL("ee-adc2", waters, 4, {
     const auto hf = solved(rhf(), frame);
     return ADC{hf}.adc2().energy_ev.front();
 });
+// atv_perf run --case scf.ip-adc2-density-cpu --size 22 --threads 1 --warmup 0 --repeats 1
+// Cartesian STO-3G, fresh MINAO RHF and three unrelaxed IP densities (residual <= 1e-9 Ha).
+ATV_CALL("ip-adc2-density", waters, 22, {
+    auto hf = rhf();
+    hf.set_init_guess(InitGuess::MINAO);
+    hf.set_convergence(1e-11, 1e-10);
+    hf.calc_energy(frame);
+    constexpr int roots = 3;
+    const auto result = ADC{hf}.ip_adc2_density(roots);
+    const auto& dm = result.density_mo;
+    if (dm.shape(0) != roots || dm.shape(1) != dm.shape(2) || result.spectrum.energy_ev.size() != roots)
+        throw std::runtime_error("Incomplete IP-ADC(2) density result");
+    const int electrons = hf.determinant().n_electrons_total() - 1;
+    for (int k = 0; k < roots; ++k)
+    {
+        double trace = 0;
+        for (std::size_t i = 0; i < dm.shape(1); ++i)
+            trace += dm(k, i, i);
+        if (!(std::abs(trace - electrons) <= 1e-10) || !std::isfinite(result.spectrum.energy_ev[k]))
+            throw std::runtime_error("Invalid IP-ADC(2) density or ionization energy");
+    }
+    return magnitude(dm);
+});
 // atv_perf run --case scf.uadc3-ee-cpu --size 28 --threads 1 --repeats 5
 // H28+, Cartesian STO-3G, four spin-conserving roots. The suite compares
 // with PySCF 2.15.1 UADCEE.gen_matvec and davidson1 (lindep=1e-22).
