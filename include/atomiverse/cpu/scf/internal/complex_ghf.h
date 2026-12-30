@@ -104,7 +104,12 @@ class HermitianDiis
     /// @param overlap Spinor overlap S.
     void next(ComplexMatrix& fock, const ComplexMatrix& density, const ComplexMatrix& overlap);
 
+    /// @brief Mix in place using a commutator already projected into an orthonormal basis.
+    void next(ComplexMatrix& fock, const ComplexMatrix& error);
+
   private:
+    void advance(const ComplexMatrix& fock, const ComplexMatrix& input);
+    void mix(ComplexMatrix& fock);
     std::array<ComplexMatrix, window> fock_;
     std::array<ComplexMatrix, window> error_;
     int count_ = 0;

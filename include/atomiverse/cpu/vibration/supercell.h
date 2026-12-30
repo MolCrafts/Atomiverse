@@ -14,10 +14,17 @@
 namespace ATV::cpu::vib
 {
 
+namespace internal
+{
+/// Check all factors before multiplication, including room for the 6N displacement index.
+int supercell_atoms(int n_unit, int na, int nb, int nc);
+} // namespace internal
+
 /// @brief Build a supercell Frame from a unit cell.
 ///
-/// Copies type, mass, and Cartesian positions; assigns unique tags
-/// `1..N_sc`. Does not copy topology (bonds/angles) — force engines that
+/// Copies mass and Cartesian positions, along with type, atomic number and
+/// `atoms.pw_species` when present, in image then basis order. Assigns unique tags `1..N_sc`.
+/// Does not copy topology (bonds/angles) — force engines that
 /// need topology must rebuild it. Ghost rows are empty (`nghost=0`).
 ///
 /// @param unit Unit-cell system (positions [Å], box set).

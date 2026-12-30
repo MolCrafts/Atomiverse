@@ -343,23 +343,17 @@ recover the original positions. See the [two-charge crossing example](https://gi
 
 ### Summary
 
-Finite-field constant-potential electrode in 3D PBC with a single wall: one
-Gaussian electrode group at applied \(\Psi\), free total charge
-(`ElectrodeNeutrality::None`), and a uniform external field \(\mathbf{E}\)
-folded into the BO right-hand side so the induced electrode charge responds to
-\(\Phi_{\mathrm{ext}} = -\mathbf{E}\cdot\mathbf{r}\). Three Components compose on
-`cpu::md::MD`:
+A uniform field couples to each charge through \(-q_i\mathbf E\cdot\mathbf r_i\).
+Use one Gaussian electrode group at potential \(\Psi\). The vacuum example
+lets the total charge vary. The [Python example](#neutral-electrode-python)
+keeps the electrode neutral and measures charge transfer between its sites.
 
-1. `cpu::md::ConstPotBO` — solves \(A Q = \Psi - b + \mathbf{E}\cdot\mathbf{r}\)
-   (default `pre_force`, −50) and writes \(Q\) to `kAtom_charge`.
-2. `cpu::md::FixEfield` — free-ion forces \(\mathbf{F}=q\mathbf{E}\) (default
-   `post_force`, +100).
-3. `cpu::md::ClassicalPolarization` — observer
-   \(\mathbf{P}=V^{-1}\sum q\mathbf{r}^{u}\) (default `end_of_step`, +50).
-
-`ConstPotBO::set_field` (charge response) and `FixEfield` (forces) are
-orthogonal; a full finite-field MD step needs both. The pin is a vacuum
-single-site analytic Reed self-term.
+1. `ConstPotBO.set_field` adds \(\mathbf E\cdot\mathbf r_i\) to the charge
+   equation. The solver writes the new charges before force evaluation.
+2. Register `FixEfield` once with `set_evaluator` to apply
+   \(\mathbf F_i=q_i\mathbf E\) to every charged atom, including electrode sites.
+3. Optionally observe \(\mathbf P=V^{-1}\sum_i q_i\mathbf r_i^u\) with
+   `ClassicalPolarization` at the end of each step.
 
 ### Method
 
@@ -445,7 +439,7 @@ sim.set_neighbor(cpu::NeighborList<>{/*cutoff=*/2.0, /*skin=*/0.3});
 sim.set_evaluator(cpu::PairLJCut{/*eps=*/0.0, /*sigma=*/1.0, /*cutoff=*/2.0});
 sim.set_integrator(cpu::md::VelocityVerlet{/*dt [ps]=*/0.0001});
 sim.set_observer_ref(conp);    // pre_force −50
-sim.set_observer_ref(field);   // post_force +100
+sim.set_evaluator_ref(field);  // force phase
 sim.set_observer_ref(pol);     // end_of_step +50
 sim.build();
 sim.run(frame, /*nsteps=*/1);
@@ -493,22 +487,76 @@ print(Aii, Q, Pz)
 # 22.97850961664  0.0435189234064  5.43986542580e-05
 ```
 
+### A neutral electrode in Python {#neutral-electrode-python}
+
+Use a single type for both electrode sites. Each ion is equally far from
+both sites, and the two ions have opposite charges at the same distance.
+Their contributions to each site potential cancel. In the primary cell
+the two sites are \(d=3\) Å apart. With \(a=A_{ii}\) and
+\(c=k_e\operatorname{erf}(\eta d/\sqrt{2})/d\), imposing
+\(Q=(-s,s)\) reduces the charge-dependent energy to
+
+\[
+U(s)=(a-c)s^2-s\,\mathbf E\cdot(\mathbf r_2-\mathbf r_1),
+\qquad
+s=\frac{\mathbf E\cdot(1,2,2)\,\mathrm{Å}}{2(a-c)}.
+\]
+
+The common potential multiplies the zero total charge. Changing it from
+0 to 1.25 V leaves both charges unchanged. Reversing the field exchanges
+their signs.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+atoms = molpy.Block()
+xyz = np.array([[9.5, 9, 9], [10.5, 11, 11], [12, 9, 10], [8, 11, 10]])
+for axis, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(axis, column.copy())
+atoms.insert("mass", np.ones(4))
+atoms.insert("type_id", np.array([1, 1, 2, 2], dtype=np.uint32))
+atoms.insert("charge", np.array([0.0, 0.0, 0.5, -0.5]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+atv.units.annotate(frame, "metal")
+
+E = (0.08, -0.03, 0.12)  # V/Å
+bo = atv.md.ConstPotBO(eta=1.2)
+bo.add_electrode(1, 1.25)
+bo.set_neutrality("electrodes")
+bo.set_field(*E)
+sim = atv.md.MD(dt=0.001, units="metal")
+sim.set_observer(bo)
+sim.set_evaluator(atv.md.FixEfield(*E))
+sim.run(frame, 0)
+
+atoms = frame["atoms"]
+print(np.asarray(atoms["charge"]))  # [-0.01446252, 0.01446252, 0.5, -0.5] e
+print(np.column_stack([atoms["f" + axis] for axis in "xyz"]))  # eV/Å
+print(bo.total_charge(0), bo.neutrality_residual)  # both zero to roundoff
+```
+
 ### Limitations
 
-- **Vacuum single-site pin.** No electrolyte \(b\) term, no multi-site wall —
-  only the Reed self-term identity for \(A Q = \Psi + \mathbf{E}\cdot\mathbf{r}\).
-- **Primary-cell elastance.** Image range 0 on this pin; planar image
-  sums and the open-z Ewald cell are on the
-  [constant-potential page](md-constant-potential.md).
-- **Free total \(Q\).** Electroneutrality projection is intentionally off;
-  parallel-plate `symm on` is
-  [`const-pot-bo-parallel-plate`](md-constant-potential.md#const-pot-bo-parallel-plate).
-- **Constant \(\mathbf{E}\) only.**
+- Configure the constant field before `set_observer`. Read it back through
+  `bo.Ex`, `bo.Ey` and `bo.Ez`. The evaluator copies the field, so use a
+  fresh driver and solver for a different field.
+- The zero-step example keeps the electrode geometry and box fixed. The
+  solver caches the Gaussian matrix and uses minimum-image distances
+  with no extra image sums. The [open-z slab solver](md-constant-potential.md#normal-electric-field)
+  accepts a field along z and uses unwrapped heights.
+- The example isolates the applied energy and force. It omits Gaussian
+  self and interaction energies and the ion–electrode forces. Using
+  `FixEfield(0, 0, 0)` leaves the induced charges intact and removes the
+  applied forces.
 
 ### References
 
-- Dufils et al., *Phys. Rev. Lett.* **123**, 195501 (2019)
-- Reed / Siepmann–Sprik Gaussian electrode charges
+- [Dufils et al., *Phys. Rev. Lett.* **123**, 195501 (2019)](https://doi.org/10.1103/PhysRevLett.123.195501)
+- Reed, Lanning and Madden, *J. Chem. Phys.* **126**, 084704 (2007)
 
 ## constant-d-polarization-feedback — Constant-D polarization feedback (Zhang–Sprik) {#constant-d-polarization-feedback}
 

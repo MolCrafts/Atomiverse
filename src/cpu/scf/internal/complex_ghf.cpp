@@ -326,10 +326,9 @@ void HermitianDiis::reset(int n)
     }
 }
 
-void HermitianDiis::next(CMat& fock, const CMat& density, const CMat& overlap)
+void HermitianDiis::advance(const CMat& fock, const CMat& input)
 {
-    if (fock.size() == 0 || fock.shape() != fock_.front().shape() || density.shape() != fock.shape() ||
-        overlap.shape() != fock.shape())
+    if (fock.size() == 0 || fock.shape() != fock_.front().shape() || input.shape() != fock.shape())
         throw std::invalid_argument("HermitianDiis: incompatible spinor matrix dimensions");
     if (count_ == window)
     {
@@ -340,7 +339,20 @@ void HermitianDiis::next(CMat& fock, const CMat& density, const CMat& overlap)
     {
         ++count_;
     }
+}
 
+void HermitianDiis::next(CMat& fock, const CMat& error)
+{
+    advance(fock, error);
+    std::ranges::copy(error, error_[count_ - 1].begin());
+    mix(fock);
+}
+
+void HermitianDiis::next(CMat& fock, const CMat& density, const CMat& overlap)
+{
+    if (overlap.shape() != fock.shape())
+        throw std::invalid_argument("HermitianDiis: incompatible spinor matrix dimensions");
+    advance(fock, density);
     // Use the incoming history slot as scratch for FP and SP before storing
     // the raw Fock. BLAS sees transposed row-major matrices, so reverse A,B.
     auto& saved = fock_[count_ - 1];
@@ -355,7 +367,12 @@ void HermitianDiis::next(CMat& fock, const CMat& density, const CMat& overlap)
     product(saved, overlap, error, one, zero);
     product(overlap, density, saved, one, zero);
     product(saved, fock, error, minus_one, one);
-    std::ranges::copy(fock, saved.begin());
+    mix(fock);
+}
+
+void HermitianDiis::mix(CMat& fock)
+{
+    std::ranges::copy(fock, fock_[count_ - 1].begin());
     if (count_ > 1)
         pulay(std::span(fock_).first(count_), std::span(error_).first(count_), fock);
 }

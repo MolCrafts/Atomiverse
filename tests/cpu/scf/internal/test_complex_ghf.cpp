@@ -269,3 +269,27 @@ TEST(HermitianDiis, NextKeepsNewestFockForSingularHistory)
     mixer.next(f, identity, identity);
     EXPECT_EQ(f(0, 0), 3.);
 }
+
+TEST(HermitianDiis, NextMixesProjectedCommutatorsInPlace)
+{
+    using namespace cpu::scf::internal;
+    HermitianDiis mixer;
+    mixer.reset(3);
+    auto f = zeros(3, 3);
+    auto error = zeros(3, 3);
+    const auto* storage = f.data();
+    // Orthogonal skew matrices of squared norms 2 and 8 give weights 4/5 and 1/5.
+    f(0, 0) = 1.;
+    error(0, 1) = 1.;
+    error(1, 0) = -1.;
+    mixer.next(f, error);
+    f.fill(0.);
+    f(1, 1) = 1.;
+    error.fill(0.);
+    error(0, 2) = 2.;
+    error(2, 0) = -2.;
+    mixer.next(f, error);
+    EXPECT_EQ(f.data(), storage);
+    EXPECT_NEAR(f(0, 0).real(), .8, 1e-14);
+    EXPECT_NEAR(f(1, 1).real(), .2, 1e-14);
+}
