@@ -204,6 +204,16 @@ _PINS = [
 ]
 
 
+# A rigid translation followed by removing the periodic split leaves all
+# observables unchanged. The axis-aligned equilibrium has d = 3/8 exactly.
+_UNWRAPPED = [[(x + 8) % 32, y + 1, z + 2] for x, y, z in _TILT]
+_EQ = [[0.125, 4.25, 4.375], *_FLAT[1:]]
+for _law, _xyz, _rows, *_expected in _PINS.copy():
+    if _rows == _BOTH:
+        _PINS.append((_law, _UNWRAPPED, _BOTH, *_expected))
+        _PINS.append((_law, _EQ, [_FORWARD], 0.0, [0.0] * 12, [0.0] * 6))
+
+
 @pytest.mark.parametrize("use_md", [False, True])
 @pytest.mark.parametrize("law,xyz,rows,energy,forces,stress", _PINS)
 def test_run_ordered_distance(law, xyz, rows, energy, forces, stress, use_md):
@@ -237,3 +247,21 @@ def test_run_ordered_distance(law, xyz, rows, energy, forces, stress, use_md):
     by_tag = np.argsort(np.asarray(frame["atoms"]["tag"]))
     np.testing.assert_allclose(actual[by_tag], np.asarray(forces).reshape(4, 3)[np.argsort(tags)], rtol=1e-8, atol=0)
     np.testing.assert_allclose(frame.meta["stress"], stress, rtol=1e-8, atol=0)
+
+
+def test_read_only_coefficients():
+    term = atv.potentials.improper.DistanceHarmonic([2.0], [-0.5])
+    assert term.coordinate == "distance"
+    for key, expected in (("K", [2.0]), ("target", [-0.5])):
+        getattr(term, key)[0] = 9
+        assert getattr(term, key) == expected
+        with pytest.raises(AttributeError):
+            setattr(term, key, [9])
+    with pytest.raises(AttributeError):
+        term.coordinate = "squared_distance"
+    assert atv.potentials.improper.DistanceHarmonic([2.0], [0.25], "squared_distance").coordinate == "squared_distance"
+
+
+def test_reject_unknown_coordinate():
+    with pytest.raises(ValueError, match="coordinate"):
+        atv.potentials.improper.DistanceHarmonic([2], [0.5], "absolute")

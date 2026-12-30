@@ -48,69 +48,71 @@ void ImproperDistanceHarmonic::compute(const LaunchContext& ctx)
     };
     std::atomic<bool> invalid{false};
     md::ForcePass forces(ctx);
+    const int count = static_cast<int>(cache_.flat.size() / 5);
     const auto evaluate = [&]<bool squared>() {
-        forces.for_each_chunk(static_cast<int>(cache_.flat.size() / 5),
-                              [&](int c, int begin, int end, md::ForceRows tf) {
-                                  double energy = 0;
-                                  md::Voigt6 virial;
-                                  for (std::ptrdiff_t t = begin; t < end; ++t)
-                                  {
-                                      const int* row = cache_.flat.data() + 5 * t;
-                                      const int i = row[0], j = row[1], k = row[2], l = row[3], type = row[4];
-                                      const Vec3 u = arm(j, k), v = arm(k, l), w = arm(i, l);
-                                      const Vec3 normal = u.cross(v);
-                                      double area = normal.norm();
-                                      if (!(area > 0 && std::isfinite(area)))
-                                      {
-                                          // A finite cross product can underflow or overflow when squared.
-                                          area = std::hypot(normal.x(), normal.y(), normal.z());
-                                          if (!(area > 0 && std::isfinite(area)))
-                                          {
-                                              invalid = true;
-                                              continue;
-                                          }
-                                      }
-                                      const Vec3 n = normal / area;
-                                      const double d = -n.dot(w);
-                                      const double delta = (squared ? d * d : d) - target_[type];
-                                      const double scaled = K_[type] * delta;
-                                      energy += scaled * delta;
-                                      if (!ctx.forces_requested && !ctx.stress_requested)
-                                          continue;
+        forces.for_each_chunk(count, [&](int c, int begin, int end, md::ForceRows tf) {
+            double energy = 0;
+            md::Voigt6 virial;
+            for (std::ptrdiff_t t = begin; t < end; ++t)
+            {
+                const int* row = cache_.flat.data() + 5 * t;
+                const int i = row[0], j = row[1], k = row[2], l = row[3], type = row[4];
+                const Vec3 u = arm(j, k), v = arm(k, l), w = arm(i, l);
+                const Vec3 normal = u.cross(v);
+                double area = normal.norm();
+                if (!(area > 0 && std::isfinite(area)))
+                {
+                    // A finite cross product can underflow or overflow when squared.
+                    area = std::hypot(normal.x(), normal.y(), normal.z());
+                    if (!(area > 0 && std::isfinite(area)))
+                    {
+                        invalid = true;
+                        continue;
+                    }
+                }
+                const double inverse = 1 / area;
+                const Vec3 n = std::isfinite(inverse) ? normal * inverse : normal / area;
+                const double d = -n.dot(w);
+                const double delta = (squared ? d * d : d) - target_[type];
+                const double scaled = K_[type] * delta;
+                energy += scaled * delta;
+                if (!ctx.forces_requested && !ctx.stress_requested)
+                    continue;
 
-                                      // For g = dE/dd, differentiating n projects w onto the plane.
-                                      // dE = -g n·dw - p·(du × v + u × dv). Collect each endpoint once.
-                                      const double g = squared ? 4 * d * scaled : 2 * scaled;
-                                      const Vec3 p = (w + n * d) * (g / area);
-                                      const Vec3 gn = n * g;
-                                      const Vec3 pu = p.cross(u);
-                                      const Vec3 fj = p.cross(v);
-                                      const Vec3 fk = (fj + pu) * (-1);
-                                      const Vec3 fl = gn + pu;
-                                      if (ctx.forces_requested)
-                                      {
-                                          const auto scatter = [&](int atom, const Vec3& force) {
-                                              tf.fx[atom] += force.x();
-                                              tf.fy[atom] += force.y();
-                                              tf.fz[atom] += force.z();
-                                          };
-                                          scatter(i, gn * (-1));
-                                          scatter(j, fj);
-                                          scatter(k, fk);
-                                          scatter(l, fl);
-                                      }
-                                      if (ctx.stress_requested)
-                                      {
-                                          const auto tally = [&](const Vec3& r, const Vec3& force) {
-                                              virial.add_pair(r.x(), r.y(), r.z(), force.x(), force.y(), force.z());
-                                          };
-                                          tally(arm(i, j), fj);
-                                          tally(arm(i, k), fk);
-                                          tally(w, fl);
-                                      }
-                                  }
-                                  forces.store(c, energy, virial);
-                              });
+                // For g = dE/dd, differentiating n projects w onto the plane.
+                // dE = -g n·dw - p·(du × v + u × dv). Collect each endpoint once.
+                const double g = squared ? 4 * d * scaled : 2 * scaled;
+                const Vec3 projected = w + n * d;
+                const Vec3 p = std::isfinite(inverse) ? projected * (g * inverse) : (projected / area) * g;
+                const Vec3 gn = n * g;
+                const Vec3 pu = p.cross(u);
+                const Vec3 fj = p.cross(v);
+                const Vec3 fk = (fj + pu) * (-1);
+                const Vec3 fl = gn + pu;
+                if (ctx.forces_requested)
+                {
+                    const auto scatter = [&](int atom, const Vec3& force) {
+                        tf.fx[atom] += force.x();
+                        tf.fy[atom] += force.y();
+                        tf.fz[atom] += force.z();
+                    };
+                    scatter(i, gn * (-1));
+                    scatter(j, fj);
+                    scatter(k, fk);
+                    scatter(l, fl);
+                }
+                if (ctx.stress_requested)
+                {
+                    const auto tally = [&](const Vec3& r, const Vec3& force) {
+                        virial.add_pair(r.x(), r.y(), r.z(), force.x(), force.y(), force.z());
+                    };
+                    tally(arm(i, j), fj);
+                    tally(arm(i, k), fk);
+                    tally(w, fl);
+                }
+            }
+            forces.store(c, energy, virial);
+        });
     };
     if (coordinate_ == Coordinate::squared_distance)
         evaluate.operator()<true>();
