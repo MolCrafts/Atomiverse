@@ -1210,10 +1210,11 @@ The lower halo corner is `origin`. Along each axis the interior nodes
 are $o+ih$ for $i=1,\ldots,n$, where $h$ is `spacing`. Both dielectric
 constants are relative. The solute is the union of balls of radius
 $R_a+\text{solvent_probe}$. Ions are excluded from the union for
-$R_a+\text{ion_probe}$. The ion probe must be at least the solvent
-probe. Leave the outermost interior nodes outside both unions. Refine
-the mesh at fixed physical size and enlarge the box at fixed spacing
-separately to check the two sources of error.
+$R_a+\text{ion_probe}$. Both unions include nodes on their surfaces,
+within floating-point roundoff in grid units. The ion probe must be at
+least the solvent probe. Leave the outermost interior nodes outside
+both unions. Refine the mesh at fixed physical size and enlarge the box
+at fixed spacing separately to check the two sources of error.
 
 Trilinear deposition gives nodal charges $Q_i$. With ion accessibility
 $\chi_i$ and harmonic edge permittivities the six-neighbor equation is

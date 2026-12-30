@@ -310,25 +310,23 @@ using Point = std::array<double, 3>;
 void paint(const Grid& g, const Point& center, double radius, double value, Field& field)
 {
     const auto [x, y, z] = center;
+    const double radius2 = radius * radius;
+    const int start = static_cast<int>(std::ceil(x - radius));
+    const int end = static_cast<int>(std::floor(x + radius));
     for (int k = static_cast<int>(std::ceil(z - radius)); k <= z + radius; ++k)
     {
-        const double disc = radius * radius - (k - z) * (k - z);
-        if (disc < 0)
+        const double dz = k - z;
+        for (int j = static_cast<int>(std::ceil(y - radius)); j <= y + radius; ++j)
         {
-            continue;
-        }
-        const double span = std::sqrt(disc);
-        for (int j = static_cast<int>(std::ceil(y - span)); j <= y + span; ++j)
-        {
-            const double chord = disc - (j - y) * (j - y);
-            if (chord < 0)
+            const double dy = j - y;
+            const double yz2 = dy * dy + dz * dz;
+            const int base = k * g.plane + j * g.row;
+            for (int i = start; i <= end; ++i)
             {
-                continue;
+                const double dx = i - x;
+                if (dx * dx + yz2 <= radius2)
+                    field[base + i] = value;
             }
-            const double dx = std::sqrt(chord);
-            const int start = static_cast<int>(std::ceil(x - dx));
-            const int end = static_cast<int>(std::floor(x + dx));
-            std::fill_n(field.begin() + (k * g.plane + j * g.row + start), end - start + 1, value);
         }
     }
 }
@@ -514,6 +512,9 @@ double PbMolecular::reaction(const Frame& frame, double coulomb)
     std::ranges::fill(charge, 0.);
     std::ranges::fill(wet, 0.);
     std::ranges::fill(dry, 0.);
+    // Both exclusion spheres are closed. Allow for rounding the center and radius
+    // into grid units and summing three squared offsets in any axis order.
+    const double roundoff = 8 * std::numeric_limits<double>::epsilon() * std::ranges::max(shape_);
     for (int atom = 0; atom < frame.nlocal(); ++atom)
     {
         if (static_cast<std::size_t>(types[atom]) >= radii_.size() || !std::isfinite(q[atom]))
@@ -521,7 +522,7 @@ double PbMolecular::reaction(const Frame& frame, double coulomb)
             throw std::invalid_argument("PbMolecular: supply finite charges and a radius for each type");
         }
         const double radius = radii_[types[atom]];
-        const double exclusion = (radius + ion_) / h_;
+        const double exclusion = (radius + ion_) / h_ + roundoff;
         Point center{x[atom], y[atom], z[atom]};
         if (images)
         {
@@ -540,7 +541,7 @@ double PbMolecular::reaction(const Frame& frame, double coulomb)
             }
             cell[d] = static_cast<int>(center[d]);
         }
-        paint(grid, center, (radius + solvent_) / h_, inside_, work.eps);
+        paint(grid, center, (radius + solvent_) / h_ + roundoff, inside_, work.eps);
         if (kh != 0)
         {
             paint(grid, center, exclusion, 0, work.salt);

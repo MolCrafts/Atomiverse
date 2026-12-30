@@ -261,6 +261,32 @@ def test_constructor_exposes_read_only_settings():
     assert method.radii == RADII
 
 
+@pytest.mark.parametrize("solvent_probe, kappa", [(1.5, 0.0), (1.4, 0.125)])
+def test_evaluate_preserves_grid_aligned_exclusions_across_axes_and_units(solvent_probe, kappa):
+    # A radius of six mesh steps includes the entire squared-distance shell 36.
+    # Increasing it by 0.02 steps reaches no new shell. With salt, only the ion
+    # surface is aligned, and the solvent radius stays below sqrt(34) steps.
+    energies = []
+    for units, divisor, radius in [("real", 1, 1.51), ("real", 1, 1.5), ("nano", 10, 1.5)]:
+        method = PB(
+            [radius / divisor] * 2,
+            [63] * 3,
+            [-16 / divisor] * 3,
+            0.5 / divisor,
+            solute_dielectric=2,
+            solvent_dielectric=78.5,
+            solvent_probe=solvent_probe / divisor,
+            ion_probe=1.5 / divisor,
+            kappa=kappa * divisor,
+        )
+        driver = atv.Evaluate(units=units).set_evaluator(method)
+        for direction in np.eye(3):
+            frame = _molecule(np.array([np.zeros(3), 4 * direction]), [1, -1], "real")
+            driver.run(frame)
+            energies.append(frame.meta["energy"])
+    np.testing.assert_allclose(energies, energies[0], rtol=1e-10, atol=0)
+
+
 def test_evaluate_adds_polar_work_without_changing_other_forces():
     # Same neutral grounded 22-site pin as above. The sphere supplies
     # a nonzero independent contribution and all the forces of the sum.
