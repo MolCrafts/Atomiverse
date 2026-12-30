@@ -38,6 +38,9 @@ def test_gmp2_controls():
     method = atv.scf.GMP2(atv.scf.GHF("STO-3G", 3))
     with pytest.raises(ValueError, match="all electrons"):
         method.set_frozen(1)
+    doc = method.set_spin_scaling.__doc__
+    assert "(1, 1)" in doc and "SCS" in doc and "SOS" in doc and "unsupported" in doc
+    method.set_spin_scaling(1.0, 1.0)
     with pytest.raises(ValueError, match="spin scaling"):
         method.set_spin_scaling(1.0, 0.0)
     assert method.frozen == 0 and method.os_scale == method.ss_scale == 1.0

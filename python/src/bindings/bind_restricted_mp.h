@@ -4,7 +4,10 @@
 #include "reference_run.h"
 
 template <class Solver, class Reference, void (*Check)() = nullptr>
-void bind_restricted_mp(nb::module_& m, const char* name, const char* description, const char* reference = "rhf")
+void bind_restricted_mp(nb::module_& m, const char* name, const char* description, const char* reference = "rhf",
+                        const char* spin_scaling_doc =
+                            "Scale the opposite-spin and same-spin energies (finite, 1 and 1). "
+                            "SCS is (1.2, 1/3), SOS is (1.3, 0).")
 {
     using Method = ReferenceRun<Solver, Reference, Check>;
     nb::class_<Method> method(m, name, description);
@@ -26,9 +29,7 @@ void bind_restricted_mp(nb::module_& m, const char* name, const char* descriptio
                 [](Method& self, double os_scale, double ss_scale) {
                     self.solver.set_spin_scaling(os_scale, ss_scale);
                 },
-                nb::arg("os_scale"), nb::arg("ss_scale"),
-                "Scale the opposite-spin and same-spin energies (finite, 1 and 1). "
-                "SCS is (1.2, 1/3), SOS is (1.3, 0).")
+                nb::arg("os_scale"), nb::arg("ss_scale"), spin_scaling_doc)
             .def_prop_ro(
                 "os_scale", [](const Method& self) { return self.solver.os_scale(); }, "Opposite-spin coefficient.")
             .def_prop_ro(
