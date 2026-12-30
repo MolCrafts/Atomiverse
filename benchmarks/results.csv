@@ -18,7 +18,7 @@ component.constraint.settle,cpu,,,,,LAMMPS,,1.41,,2026-12-28
 component.constraint.shake-nvt,cpu,,,,,LAMMPS,,0.74,,2026-12-26
 component.dihedral.multi-harmonic,cpu,"46,656 atoms",,,,LAMMPS 20250722,,1.55,,2026-12-27
 component.dihedral.table,cpu,"50,616 atoms",,,,LAMMPS,,1.36,,2026-12-28
-component.dihedral.table-cut,cpu,"50653 beads, 46546 weighted spline torsions, LJ melt, 100 torsion kernel calls",1,AMD EPYC 9655 96-Core Processor,0.665608,LAMMPS 22 Jul 2025 Update 4,0.629475,0.95,630ef2ca5,2026-12-30
+component.dihedral.table-cut,cpu,"50653 beads, 46546 weighted spline torsions, LJ melt, 100 torsion kernel calls",1,AMD EPYC 9655 96-Core Processor,0.730479,LAMMPS 22 Jul 2025 Update 4,0.599415,0.82,9c013f1a7,2026-12-30
 component.fix.aveforce,cpu,,,,,LAMMPS,,1.56,,2026-12-28
 component.fix.dfield,cpu,"46,656 atoms",,,,LAMMPS,,3.02,,2026-12-27
 component.fix.dfield,cuda,"46,656 atoms",,,,LAMMPS,,7.50,,2026-12-27
