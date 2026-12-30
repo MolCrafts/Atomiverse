@@ -4,6 +4,7 @@
 ///        warning of `launch()`, and the Hubbard derivatives U^d.
 ///        Table pins: basis_data/test_dftb_3ob_hubbard_derivs.cpp.
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -52,6 +53,14 @@ TEST(DFTB3, BuildRejectsOddMolecularOccupation)
     qm::expect_throw_has<std::invalid_argument>([&] { method.build({ctx, frame}); }, {"even electron count"});
 }
 
+TEST(DFTB3, BuildRejectsMissingDerivativesBeforeLatticeSetup)
+{
+    auto f = qm::make_h2();
+    cpu::Context ctx;
+    DFTB3 d3{DftbSkSet::ThreeOb, DftbBoundary::lattice};
+    qm::expect_throw_has<std::invalid_argument>([&] { d3.build({ctx, f}); }, {"Z=1", "set_hubbard_derivatives"});
+}
+
 // ── launch(): Hubbard derivatives ──────────────────────────────────────
 
 TEST(DFTB3, LaunchRejectsUnsetHubbardDerivatives)
@@ -82,7 +91,16 @@ TEST(DFTB3, SetHubbardDerivativesRejectsNonfiniteValue)
     auto derivatives = basis_data::k3obHubbardDerivsHa;
     derivatives[1] = std::numeric_limits<double>::infinity();
     EXPECT_THROW(d3.set_hubbard_derivatives(derivatives), std::invalid_argument);
-    EXPECT_EQ(d3.hubbard_du_ha()[1], 0);
+    EXPECT_FALSE(d3.hubbard_du_ha().has_value());
+}
+
+TEST(DFTB3, HubbardDuHaDistinguishesAnExplicitSecondOrderTable)
+{
+    DFTB3 d3{DftbSkSet::ThreeOb};
+    EXPECT_FALSE(d3.hubbard_du_ha().has_value());
+    const std::array<double, 96> zeros{};
+    d3.set_hubbard_derivatives(zeros);
+    EXPECT_EQ(d3.hubbard_du_ha(), zeros);
 }
 
 TEST(DFTB3, ConstructorDerivesBoundaryAndMixingFromSkSet)

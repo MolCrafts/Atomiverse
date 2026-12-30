@@ -444,6 +444,63 @@ is still necessary: a wrong derivative can coexist with a correct energy
 ordering. Phase stability at equal pressure also requires volume relaxation
 and, at finite temperature, free-energy information.
 
+## Reactive hydrocarbon bonds
+
+In [second-generation REBO](https://doi.org/10.1088/0953-8984/14/4/312),
+stretching a bond changes the strength of neighbouring bonds. The energy of
+each unordered pair is
+
+$$
+E_{ij}=w_{ij}\left[(1+Q/r)A e^{-\alpha r}
+-b_{ij}\sum_m B_m e^{-\beta_m r}\right],\qquad
+b_{ij}=\tfrac12(p_{ij}+p_{ji})+\pi^{RC}+TD .
+$$
+
+The cosine taper $w$ drops from one to zero over 1.7–2.0 Å for C–C,
+1.3–1.8 Å for C–H and 1.1–1.7 Å for H–H. For each direction, count
+neighbours of each species with these weights, excluding the other end of
+the bond. Write $N_{ij}=N_C+N_H$. Then
+
+$$
+p_{ij}^{-2}=1+P_{ij}(N_C,N_H)+
+\sum_{k\ne j} w_{ik}G_i(\cos\theta_{jik},N_{ij})e^{\lambda_{ijk}} .
+$$
+
+Only hydrogen centres use a nonzero exponent,
+$\lambda_{ijk}=4[(\rho_{kH}-r_{ik})-(\rho_{jH}-r_{ij})]$ in angstrom units.
+Only carbon centres use $P$. The carbon angular fit blends two quintics
+between coordinations 3.2 and 3.7.
+
+Conjugation depends on the carbon neighbours of both endpoints. With $S$
+a decreasing cosine taper between 2 and 3, define
+$c_{ij}=\sum_{k\ne j,\;k\in C}w_{ik}S(N_{ki})$.
+The radical and conjugation correction $\pi^{RC}$ and the C–C coefficient
+$T$ use $(N_{ij},N_{ji},1+c_{ij}^2+c_{ji}^2)$, capped at $(4,4,9)$.
+Tensor products of cubic Hermite segments reproduce the fitted knot values
+and first partials. Mixed partials vanish at the knots. Between knots,
+changing either endpoint coordination also changes the weight of the
+slope at the other endpoint. Forces and virials include these terms when
+several bonds are in their switching ranges. The local coordinates avoid
+subtracting large powers of the absolute coordination.
+
+For distinct $k,i,j,l$, $D$ sums $\sin^2\omega_{kijl}$ weighted by the
+two outer bond switches (C–H ends at 1.6 Å here). Each bend also contributes
+a cubic factor rising from zero to one as its cosine goes from −1 to −0.995.
+The dihedral therefore affects bond order even without a separate torsion term.
+
+The force pass refreshes the counts, differentiates both directions and
+combines the spline derivatives as $\nabla\pi^{RC}+D\nabla T$ before
+adding $T\nabla D$. An edge $\mathbf d$ contributes
+$-\mathbf d\otimes\partial E/\partial\mathbf d$ to the extensive virial.
+Using shifted image coordinates on each edge keeps this valid across a
+periodic face. Conjugation reaches three bonds away, so the communication
+range is 6 Å plus skin even though neighbour enumeration uses 2 Å plus
+skin. At bounded coordination the work is linear in atom count. A bond
+with endpoint degrees $d_i,d_j$ has up to $(d_i-1)(d_j-1)$ outer-leg
+pairs for the dihedral.
+
+See the [Python hydrocarbon example](../user-guide/python.md#reactive-hydrocarbon-bonds).
+
 ## Reactive bond orders
 
 Use `atv.potentials.ReaxFFBonds` to inspect how coordination changes the
@@ -545,6 +602,79 @@ of the energy with respect to $T$, then both derivatives with respect to $U$.
 This exchange of sums keeps the work linear in the neighbor list and retained
 edges. For displacement $\mathbf d$ the force is
 $-(dE/dr)\mathbf d/r$ and the virial contribution is $\mathbf d\otimes\mathbf F$.
+
+## UF3 cubic splines
+
+[UF3](https://doi.org/10.1038/s41524-023-01092-7) adds one spline for
+each directed pair and one tensor product for each unordered pair of
+neighbours of a centre. Pass unified parameter text in metal units and
+map each Frame atomic number to its file label. A single-span example
+gives $V_2(r)=8(1-r/4)^3$ eV inside 4 Å. At 2 Å the dimer has 2 eV,
+since each endpoint contributes once.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+text = """#UF3 POT UNITS: metal
+2B Si Si 0 3 uk
+4 8
+0 0 0 0 4 4 4 4
+4
+8 0 0 0
+#
+"""
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(12)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+for key, values in zip("xyz", ([4.0, 6.0], [4.0, 4.0], [4.0, 4.0])):
+    atoms.insert(key, np.array(values))
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint64))
+frame["atoms"] = atoms
+term = atv.potentials.UF3(text, {14: "Si"}, threebody=False)
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
+driver.set_evaluator(term).run(frame)
+print(frame.meta["energy"])
+```
+
+For a fitted model, replace `text` with the contents of the unified file
+and omit `threebody=False`. Use the same evaluator and neighbour list with
+`atv.md.MD` in metal units for local dynamics. Give each atom a mass and
+three velocity components and set an integrator before running MD.
+
+Each block starts with `#UF3 POT UNITS: metal` and ends with `#`.
+Supply one `2B` block per unordered species pair and, by default, one
+`3B` block per centre and unordered neighbour pair. The supported trims
+are `0 3`. Use `uk` for uniform intervals or `nk` for nonuniform ones,
+with four copies of each endpoint and strictly increasing interior knots.
+A dimension with $N$ knots has $N-4$ coefficients. Pairs require positive
+distances at or above the first knot and vanish at the upper cutoff.
+Each pair range must cover the corresponding three-body legs.
+
+For a centre $i$ with neighbours $j,k$, let $u=x_j-x_i$, $v=x_k-x_i$
+use the listed periodic images. Set $a=|u|$, $b=|v|$ and $c=|v-u|$.
+The three-body block lists cutoffs $(2R,R,R)$ and knot vectors in
+$jk,ik,ij$ order. Coefficients run in the opposite order, with $jk$
+varying fastest. Like neighbours need identical leg grids and symmetric
+coefficients. Outside any of the three grids the term vanishes.
+At the upper endpoint use the limit of the last cubic.
+
+$$
+V_3=\sum_{lmn} C_{lmn} B_l(a) B_m(b) B_n(c).
+$$
+
+Four basis functions per axis are active. Contract the 64 entries along
+$c$, then $b$, then $a$, using the derivative of one basis at a time
+for the three partial derivatives. With $P=V_{3,a}u/a$, $Q=V_{3,b}v/b$
+and $S=V_{3,c}(v-u)/c$, the forces are $P+Q$, $S-P$ and $-Q-S$.
+The extensive virial is $u\otimes F_j+v\otimes F_k$. Read it from
+`frame.meta["stress"]` in $xx,yy,zz,xy,xz,yz$ order (eV).
+Both body orders contribute to `energy_pair` and `energy`.
 
 ## Forces and neighbor data
 

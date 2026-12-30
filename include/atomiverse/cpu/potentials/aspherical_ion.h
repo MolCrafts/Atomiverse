@@ -1,9 +1,10 @@
 /// @file cpu/potentials/aspherical_ion.h
-/// @brief Dipole aspherical ion model (DAIM).
+/// @brief Aspherical ion models (AIM and DAIM).
 #pragma once
 
-#include <array>
+#include <cstddef>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -36,14 +37,15 @@ struct IonLigand
     IonRadial radial;  ///< Terms acting on the distance between nuclei.
 };
 
-/// @brief Relax the radius and dipolar shape of one ion species on the full nearest-image list.
+/// @brief Relax the radius, dipolar and optional quadrupolar shape of one ion species on the full nearest-image list.
 ///
+/// Jahn and Madden, doi:10.1016/j.pepi.2007.04.002, Eqs. 5–6 (AIM).
 /// Serva et al., doi:10.1063/5.0029702, Eqs. 6–10. Includes the absolute self energy.
 /// Rigid pairs have no short-range term. Supply electrostatics and induced dipoles separately.
 class AsphericalIon : public Potential, public NeighborConsumer
 {
   public:
-    /// @brief Construct a DAIM potential with fixed atomic-unit coefficients.
+    /// @brief Construct an AIM or DAIM potential with fixed atomic-unit coefficients.
     /// All coefficients must be finite. Self and gap coefficients must be positive.
     /// Radial H, C6 and C8 may be zero. Their exponents h, m6 and m8 must stay positive.
     /// @param cutoff Positive finite nearest-image cutoff in run length units (strict).
@@ -53,8 +55,9 @@ class AsphericalIon : public Potential, public NeighborConsumer
     /// @param ligands Nonempty table indexed by distinct nonnegative rigid types other than ion_type.
     /// @param tol Positive finite bound on the absolute shape gradient [Ha/bohr].
     /// @param max_iter Positive limit on Newton steps per ion.
+    /// @param eta Positive finite inverse length [1/bohr] for AIM. Omit for dipolar DAIM.
     AsphericalIon(double cutoff, int ion_type, DipolarShape shape, IonRadial radial, std::map<int, IonLigand> ligands,
-                  double tol = 1e-13, int max_iter = 50);
+                  double tol = 1e-13, int max_iter = 50, std::optional<double> eta = std::nullopt);
 
     /// @return Cutoff in run length units.
     [[nodiscard]] double cutoff() const { return cutoff_; }
@@ -70,10 +73,17 @@ class AsphericalIon : public Potential, public NeighborConsumer
     [[nodiscard]] double tol() const { return tol_; }
     /// @return Maximum Newton steps per ion.
     [[nodiscard]] int max_iter() const { return max_iter_; }
+    /// @brief Quadrupolar self interaction.
+    /// @return Inverse length [1/bohr] for AIM, empty for DAIM.
+    [[nodiscard]] std::optional<double> eta() const { return eta_; }
     /// @return Signed radius changes in Frame order [bohr], zero for rigid sites.
     [[nodiscard]] std::span<const double> radius_changes() const { return radii_; }
     /// @return Packed xyz extensions in Frame order [bohr], zero for rigid sites.
     [[nodiscard]] std::span<const double> shape_vectors() const { return vectors_; }
+
+    /// @brief Last successful symmetric traceless shape tensors in Frame order.
+    /// @return Packed xx, yy, zz, xy, xz, yz [bohr], zero for rigid sites and DAIM.
+    [[nodiscard]] std::span<const double> shape_tensors() const { return tensors_; }
 
     [[nodiscard]] std::string name() const override { return "aspherical_ion"; }
     [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
@@ -85,6 +95,8 @@ class AsphericalIon : public Potential, public NeighborConsumer
     void launch(const LaunchContext& ctx) override;
 
   private:
+    template <std::size_t N>
+    void launch_shape_(const LaunchContext& ctx, auto eta);
     void assign_types_(const Frame& frame);
 
     double cutoff_;
@@ -94,8 +106,9 @@ class AsphericalIon : public Potential, public NeighborConsumer
     std::map<int, IonLigand> ligands_;
     double tol_;
     int max_iter_;
+    std::optional<double> eta_;
     std::vector<const IonLigand*> ligand_;
-    std::vector<std::array<double, 4>> trial_;
-    std::vector<double> radii_, vectors_;
+    std::vector<double> trial_;
+    std::vector<double> radii_, vectors_, tensors_;
 };
 } // namespace ATV::cpu

@@ -2,6 +2,8 @@
 #include "atomiverse/core/ewald_2d.h"
 #include "atomiverse/cpu/potentials/gaussian_charge.h"
 
+#include <algorithm>
+
 namespace ATV::cpu::electrodes::internal
 {
 GaussianEwald2D::GaussianEwald2D(double lx, double ly, double alpha, double cutoff, double accuracy, double min_eta)
@@ -19,6 +21,9 @@ GaussianEwald2D::GaussianEwald2D(double lx, double ly, double alpha, double cuto
         if (p.x > 0 || (p.x == 0 && p.y > 0))
             modes_.push_back({p.x, p.y, std::sqrt(p.square), p.gaussian});
     }
+    // Parry's exp(±gz) erfc(g/(2a) ± az) depends on the length g alone at fixed z.
+    // Group the modes once so each pair evaluates these factors once per shell.
+    std::ranges::sort(modes_, {}, &Mode::g);
 }
 
 SlabPair GaussianEwald2D::pair(Position i, Position j, double ei, double ej, bool self) const
@@ -79,9 +84,10 @@ SlabPair GaussianEwald2D::pair(Position i, Position j, double ei, double ej, boo
             v[3] += x * y * coeff;
         }
     }
-    for (auto [x, y, g, gaussian] : modes_)
+    for (auto mode = modes_.begin(); mode != modes_.end();)
     {
-        const double phase = x * dx + y * dy;
+        const double g = mode->g;
+        const double gaussian = mode->gaussian;
         const double u = g / (2 * a);
         const double common = normal * gaussian;
         // exp(±gz) erfc(u±az). For a large positive argument use
@@ -101,18 +107,27 @@ SlabPair GaussianEwald2D::pair(Position i, Position j, double ei, double ej, boo
         };
         double p = wave(u + az, g * z);
         double m = wave(u - az, -g * z);
-        double w = weight_ * std::cos(phase);
-        double energy = w * (p + m) / g;
-        out.value += energy;
-        double force = weight_ * std::sin(phase) * (p + m) / g;
-        f[0] += x * force;
-        f[1] += y * force;
-        f[2] -= w * (p - m);
-        // Planar strain changes area and reciprocal length at fixed phase.
-        double strain = (w * (z * (p - m) - 2 * common / (a * root)) - energy) / (g * g);
-        v[0] += energy + x * x * strain;
-        v[1] += energy + y * y * strain;
-        v[3] += x * y * strain;
+        // Keep each direction's phase and strain. Check both stored factors
+        // since distinct squared lengths can round to the same square root.
+        do
+        {
+            const double x = mode->x;
+            const double y = mode->y;
+            const double phase = x * dx + y * dy;
+            double w = weight_ * std::cos(phase);
+            double energy = w * (p + m) / g;
+            out.value += energy;
+            double force = weight_ * std::sin(phase) * (p + m) / g;
+            f[0] += x * force;
+            f[1] += y * force;
+            f[2] -= w * (p - m);
+            // Planar strain changes area and reciprocal length at fixed phase.
+            double strain = (w * (z * (p - m) - 2 * common / (a * root)) - energy) / (g * g);
+            v[0] += energy + x * x * strain;
+            v[1] += energy + y * y * strain;
+            v[3] += x * y * strain;
+            ++mode;
+        } while (mode != modes_.end() && mode->g == g && mode->gaussian == gaussian);
     }
     v[2] = z * f[2];
     v[4] = z * f[0];

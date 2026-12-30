@@ -272,25 +272,54 @@ bool try_contract_dense_cache(int n, int rank, int ranks, std::span<const double
     if (mj != 1 || mk == 0)
         return false;
 
-    // Only the single symmetric exchange folds K with its transpose. Multiple
-    // densities share the folded J but retain both orientations of each K.
-    if (mk == 1)
+    // Pair interchange gives K^T only for symmetric densities. Keep the
+    // interleaved, fully oriented contraction for a mixed batch.
+    for (int a = 0; a < n; ++a)
     {
-        for (int a = 0; a < n; ++a)
+        for (int b = 0; b < a; ++b)
         {
-            for (int b = 0; b < a; ++b)
+            const auto ab = static_cast<std::size_t>(a + b * n) * mk;
+            const auto ba = static_cast<std::size_t>(b + a * n) * mk;
+            if (!std::equal(pk + ab, pk + ab + mk, pk + ba))
             {
-                if (pk[a + b * n] != pk[b + a * n])
+                if (mk == 1)
                     return false;
+                const auto worker = mk == 2 ? contract_dense<2> : mk == 4 ? contract_dense<4> : contract_dense<0>;
+                worker(n, rank, ranks, eri, mk, pj, pk, sk, js, ks);
+                return true;
             }
         }
     }
+    if (mk == 1)
+    {
+        contract_dense<1>(n, rank, ranks, eri, mk, pj, pk, sk, js, ks);
+        return true;
+    }
 
-    const auto worker = mk == 1   ? contract_dense<1>
-                        : mk == 2 ? contract_dense<2>
-                        : mk == 4 ? contract_dense<4>
-                                  : contract_dense<0>;
-    worker(n, rank, ranks, eri, mk, pj, pk, sk, js, ks);
+    // A contiguous panel per exchange lets the SIMD loop fold the eight
+    // permutations into four updates and a final transpose. Each pass
+    // overwrites J from the same density, independent of the exchange scale.
+    const auto nn = static_cast<std::size_t>(n) * n;
+    std::vector<double> panel(nn);
+    std::vector<std::vector<double>> partial(ks.size());
+    for (auto& matrix : ks)
+        matrix.resize(nn * mk);
+    for (int t = 0; t < mk; ++t)
+    {
+        for (std::size_t i = 0; i < nn; ++i)
+            panel[i] = pk[i * mk + t];
+        // A dynamic OpenMP team may shrink between passes.
+        for (auto& matrix : js)
+            matrix.assign(nn, 0.0);
+        for (auto& matrix : partial)
+            matrix.clear();
+        contract_dense<1>(n, rank, ranks, eri, 1, pj, panel.data(), sk + t, js, partial);
+        for (std::size_t tid = 0; tid < ks.size(); ++tid)
+        {
+            for (std::size_t i = 0; i < partial[tid].size(); ++i)
+                ks[tid][i * mk + t] = partial[tid][i];
+        }
+    }
     return true;
 }
 
