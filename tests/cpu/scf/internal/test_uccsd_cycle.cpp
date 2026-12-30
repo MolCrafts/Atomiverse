@@ -131,6 +131,19 @@ TEST_F(UccsdCycle, EnergyCountsCoulombOnceWithExchangeSigns)
     EXPECT_DOUBLE_EQ(cycle.e_corr, -1. / 12.);
 }
 
+TEST_F(UccsdCycle, MixRecyclesOnlyTheRequestedHistory)
+{
+    internal::UccsdCycle cycle(ints.view(), det, 0., 2);
+    cycle.update();
+    cycle.mix();
+    cycle.update();
+    cycle.mix();
+    // Even a singular two-vector history must leave room for the next update.
+    ASSERT_EQ(cycle.count, 1);
+    EXPECT_EQ(cycle.amplitudes[cycle.count].size(), cycle.excitations.size());
+    EXPECT_EQ(cycle.errors[cycle.count].size(), cycle.excitations.size());
+}
+
 TEST_F(UccsdCycle, MixDropsSingularHistory)
 {
     internal::UccsdCycle cycle(ints.view(), det, 0., 8);

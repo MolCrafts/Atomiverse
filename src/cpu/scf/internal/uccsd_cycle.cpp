@@ -658,8 +658,8 @@ void UccsdCycle::mix()
     if (trivial)
         return;
     auto drop = [&] {
-        std::ranges::rotate(amplitudes, amplitudes.begin() + 1);
-        std::ranges::rotate(errors, errors.begin() + 1);
+        std::rotate(amplitudes.begin(), amplitudes.begin() + 1, amplitudes.begin() + history);
+        std::rotate(errors.begin(), errors.begin() + 1, errors.begin() + history);
         --count;
         for (int i = 0; i < count; ++i)
         {
@@ -700,9 +700,14 @@ void UccsdCycle::mix()
     for (size_t k = 0; k < excitations.size(); ++k)
     {
         auto [i, j, a, b, d] = excitations[k];
-        double value = 0;
-        for (int h = 0; h < count; ++h)
-            value += rhs[h] * amplitudes[h][k];
+        // With sum(c) = 1, extrapolate the differences from the newest
+        // iterate. This avoids amplifying rounding of the common amplitude
+        // when nearly parallel errors give large cancelling coefficients.
+        const double newest = amplitudes[count - 1][k];
+        double delta = 0.;
+        for (int h = 0; h < count - 1; ++h)
+            delta += rhs[h] * (amplitudes[h][k] - newest);
+        const double value = newest + delta;
         if (j < 0)
         {
             solution.t1(i, a) = value;
