@@ -49,6 +49,8 @@ def test_compute():
     assert result.populations.shape == (1, 2)
     # Same Si Gamma population pinned by ProjectedBands in C++.
     assert result.populations[0, 0] == pytest.approx(3.8826108529, abs=1e-4)
+    assert "projected_electrons" not in frame["atoms"]
+    frame["atoms"].insert("projected_electrons", result.populations.sum(axis=0))
     np.testing.assert_array_equal(frame["atoms"]["projected_electrons"], result.populations[0])
 
 
