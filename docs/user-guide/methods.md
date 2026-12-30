@@ -606,7 +606,9 @@ PM3, DFTB0, GFN0 and GFN1.
   damping. Read `method.hydrogen_damping` to check the setting. The
   mixed-set MioSketch calculation accepts only `None`.
 - **Extended tight binding** — `GFN0`, `GFN1`, `GFN2` and `IPEA`, each with
-  analytic forces and an FD Hessian. For an isolated H/C/N/O radical with one
+  analytic forces and an FD Hessian. GFN0 accepts isolated molecules containing H, C, N, O, P and S.
+  See the [phosphine sulfide example](../tutorial/methods/semiempirical-gfn0-xtb.md#phosphine-sulfide).
+  For a radical with one
   unpaired electron, use `GFN0{0, 2}` for a neutral doublet. See the
   [charged doublet example](../tutorial/methods/semiempirical-gfn0-xtb.md#integer-open-shells).
   For an isolated closed-shell H/C/N/O

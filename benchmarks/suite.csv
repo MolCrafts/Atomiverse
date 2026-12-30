@@ -296,3 +296,4 @@ md.pair-local-density,force-fields/type-selective-local-density-embedding,LAMMPS
 path.growing-string,optimization/growing-string,Closed form,--size 131072 --threads 1 --warmup 1 --repeats 5
 scf.gcp,dft/hf-3c-pbeh-3c,simple-dftd3,--threads 1
 component.kspace.multilevel-summation,force-fields/open-boundary-multilevel-summation-for-neutral-point-ions,LAMMPS,--size 36 --threads 1 --warmup 1 --repeats 5
+semiempirical.gfn0-ps,semiempirical/gfn0,xtb,--size 192 --threads 1

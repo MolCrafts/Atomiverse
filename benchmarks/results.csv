@@ -295,3 +295,4 @@ scf.ccsd-density,cpu,"9 waters, 27 atoms, 63 AOs, STO-3G",1,AMD EPYC 9655 96-Cor
 md.pair-local-density,cpu,"50653 atoms, binary liquid, two density windows",1,AMD EPYC 9655 96-Core Processor,0.0472426,LAMMPS 2025.7.22.4.0,0.0879852,1.86,f1a847ccc,2026-12-30
 scf.gcp,cpu,64800 C graphene HF/MINIX 60 Bohr,1,AMD EPYC 9655 96-Core Processor,0.958521,simple-dftd3 1.7.0,25.5811,26.69,d7e3163eb,2026-12-29
 component.kspace.multilevel-summation,cpu,"46656 ions, open 108 Å cube, order 6, mesh 32³",1,AMD EPYC 9655 96-Core Processor,0.0374953,LAMMPS 2025.7.22.4.0,0.116734,3.11,53771c9bc,2026-12-30
+semiempirical.gfn0-ps,cpu,"Phosphorothioate, 192 repeats (1545 atoms), GFN0 forces at 0 K",1,AMD EPYC 9655 96-Core Processor,45.4847,xtb 6.8.0,68.1438,1.50,0fd944f2b,2026-12-30
