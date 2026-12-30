@@ -4014,7 +4014,8 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `bond.SquaredDistance(K, r0)` | Harmonic in squared distance, `K(r² − r₀²)²`. Supply one coefficient [energy/length⁴] and one equilibrium length per bond type. |
 | `set_evaluator` | `bond.Morse(D0, alpha, r0)` | Unshifted Morse bond `D0 (1 − exp(−alpha (r − r0)))²`. Supply one positive, finite value per type for each parameter in run units of energy, inverse length and length, respectively. |
 | `set_evaluator` | `bond.Table(radii, energies, forces, points, fp=[])` | Tabulated bonds with independent linear energy and force lookup. |
-| `set_evaluator` | `dihedral.Table(angles, energies, torques, points)` | Periodic linear energy and torque lookup. |
+| `set_evaluator` | `dihedral.Table(angles, energies, torques, points)` | Periodic linear or spline energy and torque lookup. |
+| `set_evaluator` | `dihedral.TableCut(angles, energies, torques, points, K, theta_lo, theta_hi, spline=False)` | Weight a periodic table by both adjoining bends. |
 | `set_evaluator` | `bond.Fene(K, R0)` | Kremer-Grest FENE bond `−½KR₀²ln(1 − (r/R₀)²)`; `r ≥ R0` raises `RuntimeError` rather than reporting an infinite energy. `K` [eV/Å²], `R0` [Å], per bond type |
 | `set_evaluator` | `angle.Harmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
 | `set_evaluator` | `angle.Charmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
@@ -5514,6 +5515,56 @@ each grid interval, including the last to the first. The torque can
 therefore differ from the negative slope of the reported energy.
 Collinear triples with undefined torsion contribute zero. The table adds
 no endpoint pair interaction.
+
+#### Angle-weighted tabulated dihedrals
+
+Use `atv.potentials.dihedral.TableCut` in `Evaluate` or `MD` to couple
+the torsion to the bends $\alpha=\angle ijk$ and $\beta=\angle jkl$.
+For the [Salerno and Bernstein potential](https://doi.org/10.1021/acs.jctc.7b01229),
+the energy is $U(\phi)g(\alpha)g(\beta)$, where
+
+$$
+g(\theta) = K\left[1 - \left(
+\frac{\max(0,\theta-\theta_{\rm lo})}{\theta_{\rm hi}-\theta_{\rm lo}}
+\right)^2\right].
+$$
+
+Supply one dimensionless `K` and two thresholds in **radians** per type,
+with $0 \le \theta_{\rm lo} < \theta_{\rm hi} \le \pi$. Convert degree thresholds
+even when the table knots are already in radians. The three properties
+are read-only. Below both onsets the energy is $K^2 U$. At the upper
+threshold the weight vanishes, but its slope can still exert a force.
+Above it the quadratic continues and the weight changes sign for positive
+`K`. Keep the energy offset when preparing the table because it affects
+both bend forces.
+
+The periodic interpolation and empty torque rows follow `Table` above.
+For `TableCut` supply at least three knots per spline. The signed torque
+passes continuously through the $0/2\pi$ seam, including for a planar
+tuple with a nonzero tabulated torque. A collinear triple leaves the
+torsion undefined and contributes zero.
+
+Reuse the four-atom Frame above. Both bends are at $\pi/2$, halfway
+between the thresholds, so each weight is 0.6.
+
+```python
+weighted = atv.potentials.dihedral.TableCut(
+    angles=[[0, pi / 2, pi, 3 * pi / 2]],
+    energies=[[2, 1, 0, 1]],
+    torques=[[]],
+    points=128,
+    K=[0.8],
+    theta_lo=[pi / 3],
+    theta_hi=[2 * pi / 3],
+    spline=True,
+)
+driver = atv.Evaluate(units="metal")
+driver.set_evaluator(weighted)
+driver.run(frame)
+print(frame.meta["energy_dihedral"])  # 0.36 eV
+print(frame["atoms"]["fx"], frame["atoms"]["fy"], frame["atoms"]["fz"])
+print(frame.meta["stress"])  # extensive virial in xx, yy, zz, xy, xz, yz order
+```
 
 #### Restraining each bond to its initial length
 

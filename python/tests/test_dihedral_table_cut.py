@@ -70,3 +70,34 @@ def test_run_periodic_torsion(row, md):
         np.testing.assert_allclose(actual, pin[12:], rtol=1e-8, atol=0)
         np.testing.assert_allclose(forces.sum(axis=0), 0, atol=1e-12)
         assert abs(sum(frame.meta["stress"][:3])) < 1e-12
+
+
+@pytest.mark.parametrize("name", ["K", "theta_lo", "theta_hi"])
+def test_taper_properties_are_read_only(name):
+    parameters = {"K": [0.73], "theta_lo": [1.2], "theta_hi": [2.6]}
+    term = atv.potentials.dihedral.TableCut([[0, 1]], [[2, 1]], [[]], 4, **parameters)
+    values = getattr(term, name)
+    assert values == parameters[name]
+    values[0] = 0.0
+    with pytest.raises(AttributeError):
+        setattr(term, name, values)
+    assert getattr(term, name) == parameters[name]
+
+
+def test_shared_reversed_tuples(bonded_frame):
+    # At pi/2 both weights are on their plateaus. Reversing the four
+    # indices preserves phi, so the constant tables add 3*(.5)^2 + 2*2^2.
+    pairs = molpy.Block()
+    for i, key in enumerate("ijkl"):
+        pairs.insert("atom" + key, np.array([i, 3 - i], dtype=np.uint64))
+    pairs.insert("type_id", np.array([0, 1], dtype=np.uint64))
+    bonded_frame["dihedrals"] = pairs
+    driver = atv.Evaluate(units="lj")
+    driver.set_evaluator(
+        atv.potentials.dihedral.TableCut([[0, 1]] * 2, [[3, 3], [2, 2]], [[], []], 4, [0.5, 2], [1.7, 1.9], [3, 3])
+    )
+    driver.run(bonded_frame)
+    assert bonded_frame.meta["energy_dihedral"] == 8.75
+    for key in "xyz":
+        np.testing.assert_array_equal(bonded_frame["atoms"]["f" + key], 0)
+    np.testing.assert_array_equal(bonded_frame.meta["stress"], 0)

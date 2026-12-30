@@ -1,3 +1,9 @@
+// atv_perf run --case component.dihedral.table-cut-cpu --size 37 --steps 100 --threads 1
+// Add --warmup 1 --repeats 1 --artifacts snapshot. Best of five alternating samples,
+// one AMD EPYC 9655 thread, 50,653 beads, 46,546 torsions, density 0.8, LJ cutoff 2.5,
+// skin 0.3, all weights one. LAMMPS 22 Jul 2025 Update 4, same frozen coordinates.
+// 100 launches took 0.665608 s vs 0.629475 s for DihedralTableCut::compute(1, 1).
+// Five Python Evaluate.run calls took 0.0986204 s vs 0.394017 s for five run 0 pre yes post no.
 #include "../md/snapshot.h"
 #include "atomiverse/cpu/potentials/dihedral_table_cut.h"
 #include "bead_melt.h"
