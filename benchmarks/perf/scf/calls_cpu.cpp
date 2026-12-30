@@ -858,6 +858,44 @@ ATV_CALL("ee-adc2", waters, 4, {
     const auto hf = solved(rhf(), frame);
     return ADC{hf}.adc2().energy_ev.front();
 });
+/// Neutral doublet H(2p+1) with alternating 0.74 and 1.50 Å separations.
+Frame hydrogen_doublet(int pairs)
+{
+    if (pairs > 32)
+        throw UsageError("hydrogen doublet supports 1 to 32 pairs");
+    Frame frame(2 * pairs + 1);
+    frame.box = cpu::Box::cubic(200.);
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_mass)[i] = 1.008;
+        frame.span(kAtom_x)[i] = 0;
+        frame.span(kAtom_y)[i] = 0;
+        const int pair = i / 2;
+        frame.span(kAtom_z)[i] = pair * 2.24 + (i % 2) * 0.74;
+    }
+    return frame;
+}
+
+// atv_perf run --case scf.ueom-ea-ccsd-cpu --size 23 --threads 1 --warmup 0 --repeats 1
+// H47 doublet, STO-3G, four roots. Best of five alternating rounds after warm-up,
+// AMD EPYC 9655, one thread each. Atomiverse 0.1.0 took 31.736884 s and PySCF 2.15.1
+// (UHF + UCCSD + EOMEA with a 1e-9 Ha right residual) took 24.051397 s.
+// Same settings on H55 with three roots, UCCSD.eom_ea_ccsd(frame, n_states=3)
+// took 56.185963 s in Python and PySCF 2.15.1 took 60.050078 s.
+ATV_CALL("ueom-ea-ccsd", hydrogen_doublet, 7, {
+    const int pairs = frame.nlocal() / 2;
+    UHF hf(BasisSet::STO3G, pairs + 1, pairs, 0, 1e-11, 200);
+    hf.set_init_guess(InitGuess::MINAO);
+    hf.set_convergence(1e-11, 1e-8);
+    CCSD cc{hf};
+    cc.set_max_iter(200);
+    const auto result = cc.eom_ea_ccsd(frame, 4);
+    if (result.energy_ev.size() != 4 || !std::ranges::is_sorted(result.energy_ev) ||
+        !std::ranges::all_of(result.residual_norm_ha, [](double r) { return r < 1e-9; }))
+        throw std::runtime_error("Invalid attachment roots");
+    return std::accumulate(result.energy_ev.begin(), result.energy_ev.end(), 0.);
+});
 // atv_perf run --case scf.uadc3-ee-cpu --size 28 --threads 1 --repeats 5
 // H28+, Cartesian STO-3G, four spin-conserving roots. The suite compares
 // with PySCF 2.15.1 UADCEE.gen_matvec and davidson1 (lindep=1e-22).

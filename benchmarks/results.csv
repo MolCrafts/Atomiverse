@@ -302,3 +302,4 @@ semiempirical.dftb2-3ob-charge,cpu,"NH4+ with 460 waters, 1385 atoms, 3ob-3-1, 0
 md.ewald-slab,cpu,"50000 ions, 50x50x20 film, slab 3",1,AMD EPYC 9655 96-Core Processor,6.92239,LAMMPS 2025.7.22.4.0,46.6611,6.74,5d99d03fa,2026-12-29
 md.gb-hct,cpu,"50653 atoms, displaced periodic HCT with ACE, 10 Å cutoff",1,AMD EPYC 9655 96-Core Processor,0.237627,OpenMM 8.6.1.dev-b399af4 Reference,1.99649,8.40,d4b1f03de,2026-12-29
 md.improper-umbrella,cpu,"50,653 beads, 46,546 impropers, 10 evaluations",1,AMD EPYC 9655 96-Core Processor,0.241684,LAMMPS 22 Jul 2025 Update 4,0.8231,3.41,ea43c7dd8,2026-12-30
+scf.ueom-ea-ccsd,cpu,"H47 doublet, alternating 0.74/1.50 Å, STO-3G, four roots",1,AMD EPYC 9655 96-Core Processor,31.7369,PySCF 2.15.1,24.0514,0.76,3be87709c,2026-12-29
