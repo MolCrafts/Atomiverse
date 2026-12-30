@@ -153,7 +153,7 @@ md::PairRows PairLocalDensity::accumulate(const Frame& frame, const PairList& li
                 const int image = list.neighbors[first + p];
                 const int j = owner ? owner[image] : image;
                 partners_[first + count] = image;
-                count += !pairs[group_[j]].empty();
+                count += static_cast<int>(!pairs[group_[j]].empty());
             }
             counts_[i] = count;
         }
