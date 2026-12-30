@@ -181,8 +181,13 @@ The overlap change supplies \(M_s=-P_s S_x P_s\). Projecting the skeleton
 Fock derivative plus \(G[M]\) and the orbital-energy overlap term into
 virtual–occupied space gives \(B_x\). Solving the orbital-gap plus induced
 potential equations for \(U_x\) adds \(2B_x^T U_y\) to the metric and
-fixed-density terms. Small spaces use a dense solve. Larger spaces can
-apply the operator in batches without storing the full orbital Hessian.
+fixed-density terms. The dense solve budgets 24 bytes per matrix element
+for the matrix and factorization workspace, up to 5% of the memory set
+by `ks.set_max_memory_mb(mb)`. With an occupied–virtual gap below 0.001
+Hartree, the solver requires this dense workspace and reports the required
+bytes if it exceeds the budget. Otherwise, large spaces and low budgets
+use batched matrix-free response. For example, `ks.set_max_memory_mb(0)`
+selects this route for the triplet oxygen example above.
 The result is checked for finite entries and symmetry before averaging
 the two triangles. Use `atv.vibration.Hessian().run_from_cartesian(frame, h)`
 for a separate mass-weighted analysis with atomic masses on the frame.

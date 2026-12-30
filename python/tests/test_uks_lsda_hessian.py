@@ -104,13 +104,30 @@ def test_relaxed_hessian(z, na, nb, bond, axis, energy, s2, expected, capfd):
     np.testing.assert_allclose(h[:, :3] + h[:, 3:], 0.0, atol=1e-9, rtol=0)
 
 
-def test_fixed_grid_hessian():
+def test_small_gap_requires_dense_workspace():
+    axis = np.array([1.0, 1.0, 0.0])
+    frame = _make_frame([8, 1], [15.999, 1.008], [np.zeros(3), axis * (0.96966 / np.sqrt(2))])
+    ks = atv.scf.UKS("STO-3G", 5, 4, "LSDA", max_iter=300)
+    ks.set_init_guess("minao")
+    ks.set_grid("Fine")
+    ks.set_convergence(1e-11, 1e-9)
+    ks.set_level_shift(0.2)
+    ks.set_max_memory_mb(0)
+    # Five alpha and eight beta rotations need three 13 x 13 double matrices.
+    with pytest.raises(RuntimeError, match=r"requires 4056(?:\.0+)? bytes"):
+        atv.scf.Hessian(ks).run(frame)
+
+
+@pytest.mark.parametrize("matrix_free", [False, True])
+def test_fixed_grid_hessian(matrix_free):
     # PySCF 2.15.1 UKS Hessian.kernel, grid_response=False, O2 as above.
     axis = np.array([2.0, -3.0, 6.0])
     frame = _make_frame([8, 8], [15.999, 15.999], [np.zeros(3), axis * (1.2075 / 7)])
     ks = atv.scf.UKS("STO-3G", 9, 7, "LSDA", max_iter=200)
     ks.set_init_guess("minao")
     ks.set_convergence(1e-11, 1e-9)
+    if matrix_free:
+        ks.set_max_memory_mb(0)
     h = atv.scf.Hessian(ks, grid_response=False).run(frame) / (27.211386245988 * 1.8897261245650618**2)
     np.testing.assert_allclose(
         h[2],

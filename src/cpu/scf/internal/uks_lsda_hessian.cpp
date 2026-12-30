@@ -8,6 +8,7 @@
 #include <numeric>
 #include <omp.h>
 #include <stdexcept>
+#include <string>
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/views/xview.hpp>
 
@@ -70,9 +71,14 @@ struct Products
 
     void add(const Spins& weights, Directions& output) const
     {
+        const int rows = static_cast<int>(q.shape()[0]);
+        const int cols = static_cast<int>(pairs.size());
+        const int count = static_cast<int>(output.size());
+        RealMatrix potential = RealMatrix::from_shape({pairs.size(), output.size()});
         for (int s = 0; s < 2; ++s)
         {
-            const RealMatrix potential = dot(transpose(q), weights[s]);
+            linalg::internal::gemm('T', 'N', cols, count, rows, 1., q.data(), rows, weights[s].data(), rows, 0.,
+                                   potential.data(), cols);
             for (std::size_t x = 0; x < output.size(); ++x)
             {
                 for (std::size_t k = 0; k < pairs.size(); ++k)
@@ -109,6 +115,8 @@ Directions response(const ExactJK& jk, const XCGridBasis& basis, const Kernel& k
             continue;
         const Products products(block);
         Spins rho;
+        const int rows = block.ng;
+        const int cols = static_cast<int>(products.pairs.size());
         RealMatrix packed = RealMatrix::from_shape({products.pairs.size(), count});
         for (int s = 0; s < 2; ++s)
         {
@@ -120,7 +128,9 @@ Directions response(const ExactJK& jk, const XCGridBasis& basis, const Kernel& k
                     packed(k, x) = (i == j ? 1. : 2.) * density[x][s](i, j);
                 }
             }
-            rho[s] = dot(products.q, packed);
+            rho[s].resize({static_cast<std::size_t>(rows), count});
+            linalg::internal::gemm('N', 'N', rows, static_cast<int>(count), cols, 1., products.q.data(), rows,
+                                   packed.data(), cols, 0., rho[s].data(), rows);
         }
         apply_spin_kernel(std::span(kernel).subspan(block.g0, block.ng), rho[0], rho[1]);
         products.add(rho, result);
@@ -432,9 +442,17 @@ RealMatrix relax(const Orbitals& mo, const ExactJK& jk, const XCGridBasis& basis
 {
     const auto n = mo.gaps.size();
     const auto d = rhs.shape()[1];
+    // Budget 5% for the dense matrix and factorization workspace.
+    // Small and negative gaps make the PCG preconditioner unreliable.
+    const double budget = memory_mb * 5e4;
+    const double dense_bytes = 3. * sizeof(double) * n * n;
+    const bool small_gap = *std::ranges::min_element(mo.gaps) < 1e-3;
+    if (small_gap && dense_bytes > budget)
+        throw std::runtime_error("LSDA Hessian: small-gap response requires " + std::to_string(dense_bytes) +
+                                 " bytes of dense workspace. Raise the budget with set_max_memory_mb().");
     const auto batch = [&](std::size_t count) {
         const double bytes = 8. * (8 * mo.p[0].size() + 4 * n + std::size_t{4} * XCGridBasis::kBlockSize);
-        return static_cast<std::size_t>(std::clamp(memory_mb * 5e4 / bytes, 1., static_cast<double>(count)));
+        return static_cast<std::size_t>(std::clamp(budget / bytes, 1., static_cast<double>(count)));
     };
     const auto action = [&](const RealVector& input, const XCGridBasis& tiles) {
         Directions trial(input.size() / n);
@@ -450,8 +468,7 @@ RealMatrix relax(const Orbitals& mo, const ExactJK& jk, const XCGridBasis& basis
     };
     const auto apply = [&](const RealVector& input) { return action(input, basis); };
     RealMatrix u = RealMatrix::from_shape(rhs.shape());
-    const double min_gap = *std::ranges::min_element(mo.gaps);
-    if (min_gap < 1e-3 || (n <= 16 * d && 24. * n * n <= memory_mb * 5e4))
+    if (dense_bytes <= budget && (small_gap || n <= 16 * d))
     {
         RealMatrix a = RealMatrix::from_shape({n, n});
         for (std::size_t start = 0; start < n; start += batch(n))

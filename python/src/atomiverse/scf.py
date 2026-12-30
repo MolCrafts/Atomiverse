@@ -181,7 +181,10 @@ Constructors
     is written to the frame. Pure Cartesian all-electron UKS LSDA in vacuum
     with direct Coulomb uses analytic moving-grid response. Only this case
     accepts ``Hessian(ks, grid_response=False)`` to hold the points and weights
-    fixed. On the finite-difference path, both signs of each displacement inherit
+    fixed. For gaps below 0.001 Hartree the analytic response requires dense
+    workspace. If it exceeds 5% of ``ks.max_memory_mb``, a ``RuntimeError``
+    reports the required bytes. Raise the budget with ``ks.set_max_memory_mb(mb)``.
+    On the finite-difference path, both signs of each displacement inherit
     the core potential ``ks.ecp`` and the orbital shift ``ks.level_shift``
     (default zero Hartree). An unconverged SCF raises ``RuntimeError``. For UKS, both spin diagnostics describe the restored
     reference after success and raise ``RuntimeError`` after a failed call.
