@@ -145,7 +145,8 @@ TEST(MolpyExchange, ToMolpyWritesSelectedContactResults)
 TEST(MolpyExchange, FromMolpyReadsHeatFluxOnlyWithTemperature)
 {
     auto source = mesh();
-    const std::array<std::int32_t, 2> elements{1, 2}, faces{0, 3};
+    const std::array<std::int32_t, 2> elements{1, 2};
+    const std::array<std::int32_t, 2> faces{0, 3};
     const std::array<double, 2> flux{12, -12};
     molrs::frame_set_column_i32(*source, "heat_flux", "element_row", {elements.data(), elements.size()});
     EXPECT_THROW(from_molpy(*source, Conduction::kUnknowns), std::invalid_argument);

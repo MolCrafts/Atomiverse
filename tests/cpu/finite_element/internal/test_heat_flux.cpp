@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
@@ -34,9 +35,21 @@ TEST(HeatFlux, AddHeatFluxIntegratesEveryTiltedFace)
     const QuadraticTetrahedron tet10;
     const LinearHexahedron hex8;
     const QuadraticHexahedron hex20;
-    for (const Element* element : std::array<const Element*, 4>{&tet4, &tet10, &hex8, &hex20})
+    // For the oblique tetrahedral face the area vector is (3,2,3).
+    const std::array<double, 4> triangles{std::sqrt(22.0), 3, 2, 3};
+    constexpr std::array<double, 6> rectangles{6, 6, 4, 4, 6, 6};
+    struct Solid
     {
-        const bool tet = element == &tet4 || element == &tet10;
+        const Element* element;
+        std::span<const double> areas;
+        int corners;
+        double corner_flux;
+    };
+    // For q = 12 W/m² each loaded midside receives 4 A watts.
+    const std::array<Solid, 4> solids{
+        {{&tet4, triangles, 4, 4}, {&tet10, triangles, 4, 0}, {&hex8, rectangles, 8, 3}, {&hex20, rectangles, 8, -1}}};
+    for (const auto& [element, areas, corners, corner_flux] : solids)
+    {
         const int size = static_cast<int>(element->nodes().size());
         Frame mesh;
         auto& nodes = mesh.blocks.try_emplace("nodes", size).first->second;
@@ -56,23 +69,20 @@ TEST(HeatFlux, AddHeatFluxIntegratesEveryTiltedFace)
         }
         prescribe(mesh);
         mesh.span(kHeatFlux)[0] = 12;
-        for (int f = 0; f < (tet ? 4 : 6); ++f)
+        for (int f = 0; f < static_cast<int>(areas.size()); ++f)
         {
             mesh.span(kHeatFace)[0] = f;
             std::vector<double> load(size);
             add_heat_flux(mesh, *element, load);
-            // For the oblique tetrahedral face the area vector is (3,2,3).
-            const double area = tet ? (f == 0 ? std::sqrt(22.0) : (f == 2 ? 2 : 3)) : (f / 2 == 1 ? 4 : 6);
+            const double area = areas[f];
             EXPECT_NEAR(std::accumulate(load.begin(), load.end(), 0.0), 12 * area, 1e-12);
             for (int n = 0; n < size; ++n)
             {
                 const auto& r = element->nodes()[n];
-                const bool on = tet ? (f == 0 ? r.x() + r.y() + r.z() == 1 : r[f - 1] == 0) : r[f / 2] == f % 2;
-                double watts = 0;
-                if (on && element->order() == 1)
-                    watts = (tet ? 4 : 3) * area;
-                if (on && element->order() == 2)
-                    watts = tet ? (n < 4 ? 0 : 4 * area) : (n < 8 ? -area : 4 * area);
+                const std::array<double, 4> barycentric{1 - r.x() - r.y() - r.z(), r.x(), r.y(), r.z()};
+                const bool on = corners == 4 ? barycentric[f] == 0 : r[f / 2] == f % 2;
+                const double density = n < corners ? corner_flux : 4;
+                const double watts = on ? density * area : 0;
                 EXPECT_NEAR(load[n], watts, std::abs(watts) * 1e-12);
             }
         }
@@ -93,8 +103,10 @@ TEST(HeatFlux, AddHeatFluxSuperposesSignedPowerOnSharedNodes)
     add_heat_flux(mesh, hex, load);
     // Two 6 m² faces contribute +18 and -6 W per corner on top of 1 W.
     for (int n = 0; n < 8; ++n)
+    {
         EXPECT_EQ(load[n],
                   1 + (mesh.span(kNodePosition[0])[n] == 2 ? 18 : 0) - (mesh.span(kNodePosition[2])[n] == 2 ? 6 : 0));
+    }
 }
 
 TEST(HeatFlux, AddHeatFluxRejectsInteriorAndDuplicateFacesEvenAtZeroFlux)

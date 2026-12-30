@@ -51,9 +51,12 @@ double affine_area(const Face& face, std::span<const Vec3> reference, std::span<
         const int node = face[i].node;
         const Vec3 offset = reference[node] - reference[a];
         const Vec3 expected = edge * offset.dot(dual_u) + other * offset.dot(dual_v);
-        if (!((position[node] - position[a] - expected).norm() <= tolerance))
+        const double error = (position[node] - position[a] - expected).norm();
+        if (!std::isfinite(error) || error > tolerance)
+        {
             throw std::invalid_argument(
                 "heat_flux needs affine triangles or parallelograms with midside nodes at edge midpoints");
+        }
     }
     return area;
 }
@@ -62,8 +65,8 @@ double affine_area(const Face& face, std::span<const Vec3> reference, std::span<
 
 void add_heat_flux(const Frame& frame, const Element& element, std::span<double> load)
 {
-    const bool triangle =
-        dynamic_cast<const LinearTetrahedron*>(&element) || dynamic_cast<const QuadraticTetrahedron*>(&element);
+    const bool triangle = dynamic_cast<const LinearTetrahedron*>(&element) != nullptr ||
+                          dynamic_cast<const QuadraticTetrahedron*>(&element) != nullptr;
     if (!triangle && !dynamic_cast<const LinearHexahedron*>(&element) &&
         !dynamic_cast<const QuadraticHexahedron*>(&element))
         throw std::invalid_argument("heat_flux requires tetrahedra or hexahedra");
@@ -79,8 +82,10 @@ void add_heat_flux(const Frame& frame, const Element& element, std::span<double>
         load.size() != static_cast<std::size_t>(frame.block("nodes").rows()))
         throw std::invalid_argument("heat_flux needs matching element connectivity and one load per node");
     for (const auto& key : kNodePosition)
+    {
         if (frame.span(key).cols() != 1)
             throw std::invalid_argument("heat_flux needs scalar node coordinates");
+    }
 
     // On a conforming mesh corner IDs alone identify a face. Index only
     // requested faces, using O(F) space and one O(E log(F+1)) mesh walk.
@@ -127,8 +132,10 @@ void add_heat_flux(const Frame& frame, const Element& element, std::span<double>
     // Every request names a visited face. Use the original local order for
     // the integral of N_i, including zero and negative quadratic shares.
     for (const auto& item : requested)
+    {
         for (const auto& [node, share] : table[faces[item.row]])
             load[cells(elements[item.row], node)] += item.power * share;
+    }
 }
 
 } // namespace ATV::cpu::fem::internal
