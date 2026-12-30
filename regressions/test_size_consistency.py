@@ -11,8 +11,7 @@ def test_two_copies_have_twice_the_energy(method, baseline, check):
     system = method.system()
     one = baseline(method)
     if system.cell is None:
-        # The dipole interaction of two waters falls below 1e-8 eV.
-        pair = system.doubled([400.0, 0.0, 0.0])
+        pair = system.doubled([method.separation, 0.0, 0.0])
     else:
         pair = replace(system.doubled(system.cell[:, 0]), cell=system.cell * [2, 1, 1])
     two = method(pair, FORCE)

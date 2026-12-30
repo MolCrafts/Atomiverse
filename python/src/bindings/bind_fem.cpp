@@ -164,9 +164,11 @@ void bind_fem(nb::module_& m)
         .def(nb::init<double, double>(), nb::arg("axial_stiffness"), nb::arg("flexural_rigidity"))
         .def_prop_ro("axial_stiffness", &fem::EulerBernoulliBeam::axial_stiffness, "Axial stiffness EA [N].")
         .def_prop_ro("flexural_rigidity", &fem::EulerBernoulliBeam::flexural_rigidity, "Flexural rigidity EI [N m²].");
-    nb::class_<fem::Conduction, fem::WeakForm>(m, "Conduction",
-                                               "Steady heat conduction. Unknown: temperature [K]; load: heat flow "
-                                               "[W].")
+    nb::class_<fem::Conduction, fem::WeakForm>(
+        m, "Conduction",
+        "Steady conduction with conductivity [W/(m K)] and temperature [K]. "
+        "Optional heat_flux rows (element_row, face, flux) add uniform inward flux [W/m²] "
+        "on affine exterior solid faces to temperature_load [W]. Both indices start at zero.")
         .def(nb::init<double>(), nb::arg("conductivity"));
 
     nb::class_<fem::LinearSolver>(m, "_LinearSolver");

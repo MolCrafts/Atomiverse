@@ -24,6 +24,7 @@
 /// stress covers Γ RKS/UKS, multi-k RKS/UKS, and Dudarev DFT+U on Γ and
 /// multi-k (`GpwDft::calc_stress` via fixed-\(P_k^\sigma\) + BZ-averaged \(E_U\)).
 #pragma once
+#include "atomiverse/cpu/scf/xdm.h"
 
 #include <array>
 #include <complex>
@@ -114,6 +115,13 @@ struct GpwResult : ATV::electronic::EnergyResult
     /// @brief Hirshfeld volume ratios \(V/V_{\mathrm{free}}\) when
     ///        the dispersion uses them (empty for free-atom TS/MBD).
     std::vector<double> volume_ratios;
+    /// @brief Density-derived XDM atoms in Frame order (atomic units), otherwise empty.
+    std::vector<scf::XDM::Atom> xdm_atoms;
+    /// @brief Query density-derived XDM coefficients, including the diagonal.
+    /// @param i First Frame row.
+    /// @param j Second Frame row.
+    /// @return Coefficients and damped radius in atomic units.
+    [[nodiscard]] scf::XDM::Pair xdm_pair(std::size_t i, std::size_t j) const;
     double e_dftu = 0.0; ///< Dudarev DFT+U energy [Hartree] (0 without DFT+U).
     /// @brief Net blocks for active shells in atom then input order.
     std::vector<PlusUOccupation> plus_u_occupations;
@@ -494,12 +502,12 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// multi-k requires `ri`). Correlation self-energy is the
     /// spectral sum over finite-\(q\) RPA poles. Exact-exchange diagonals
     /// sum the occupied orbitals of all k points with the Coulomb interaction
-    /// cut off at the boundary of the crystal of the mesh. Local
+    /// cut off at the boundary of the crystal of the mesh by default. Local
     /// \(v_{\mathrm{xc}}\) matches the SCF.
     ///
     /// **UKS (Γ and multi-k):** spin-conserving dRPA over α→α ⊕ β→β
     /// (Coulomb kernel, spins explicit), same-spin spectral
-    /// \(\Sigma_c^\sigma\), per-spin MT \(\Sigma_x\), spin-resolved
+    /// \(\Sigma_c^\sigma\), per-spin \(\Sigma_x\), spin-resolved
     /// \(v_{\mathrm{xc}}^\sigma\). Multi-k uses finite-\(q\) inter-\(k\)
     /// \(W\) on `C_k` / `C_k_beta` (requires `ri`). Primary
     /// report is the **α-channel** spectrum / min-direct gap (that of
@@ -509,6 +517,8 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// Runs at the geometry the last `calc_energy()` converged on.
     /// @param max_virt Virtual orbitals of the screening per spin; not given, all.
     /// @param ri Assemble \((ia|jb)\) with RI-GPW. Isolated cells always use Poisson.
+    /// @param exchange Crystal truncation or periodic exchange without the zero mode.
+    /// @throws std::invalid_argument for smeared occupations or periodic exchange in an isolated cell.
     /// @return The owned G0W0 result (valid until the next `g0w0()`).
     /// @throws std::logic_error before `build()` or a converged `calc_energy()`,
     ///         or when UKS β orbitals are missing.
@@ -517,7 +527,8 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     ///         points of a uniform mesh along the axes of the cell, when no
     ///         virtuals remain, or for a vanishing HOMO–LUMO gap (< 1e-6 Ha).
     /// @throws std::runtime_error when the dRPA reduction is ill-conditioned.
-    const G0W0Result& g0w0(std::optional<int> max_virt = {}, bool ri = true);
+    const G0W0Result& g0w0(std::optional<int> max_virt = {}, bool ri = true,
+                           G0W0Exchange exchange = G0W0Exchange::crystal);
 
   private:
     friend struct internal::GpwDftAccess;

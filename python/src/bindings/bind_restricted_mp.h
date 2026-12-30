@@ -1,6 +1,7 @@
 /// @brief Shared Python bindings for MP methods.
 #pragma once
 
+#include "force_array.h"
 #include "reference_run.h"
 
 template <class Solver, class Reference, void (*Check)() = nullptr>
@@ -14,6 +15,15 @@ void bind_restricted_mp(nb::module_& m, const char* name, const char* descriptio
     if constexpr (requires(Solver& solver) { solver.set_semicanonical(true); })
     {
         method
+            .def(
+                "calc_forces",
+                [](Method& self, const nb::object& frame) {
+                    const auto result = self.invoke(frame, [&](auto& work) { return self.solver.calc_forces(work); });
+                    return to_force_array({result.forces.data(), result.forces.size()});
+                },
+                nb::arg("frame"),
+                "Return unscaled diagonal ROMP2 forces in eV/Å by central differences at ±1e-4 Bohr. "
+                "Write forces and total energy in Frame units.")
             .def(
                 "set_semicanonical", [](Method& self, bool enabled) { self.solver.set_semicanonical(enabled); },
                 nb::arg("enabled"), "Rotate occupied and virtual spin orbitals and include unscaled singles.")

@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <xtensor/generators/xbuilder.hpp>
 
@@ -52,6 +53,7 @@ double resident_mb()
 #endif
     return 0;
 }
+
 // Visit each symmetry-unique AO quartet once. Block-pair order is not AO-pair
 // order, so only a diagonal block quartet needs the ab >= cd filter.
 // The cache and its complement use opposite selections on the same bounds.
@@ -164,6 +166,112 @@ void visit_quartets(const ShellBlockPairList& pairs, int left, Consume&& consume
         }
     }
 }
+
+// Inversion about the bounding-box midpoint sends a Gaussian of degree l
+// to (-1)^l times its partner. Require an exact involution of the actual
+// contracted basis, including any local spherical transformations. The
+// O(shells^2) map lets one integral evaluation serve two distinct quartets
+// without assuming a symmetry of the density or changing the packed layout.
+struct ShellInversion
+{
+    std::vector<int> ao;
+    std::vector<int> pair;
+
+    ShellInversion(const ShellBlockPairList& list, const std::vector<RealMatrix>& transforms,
+                   const std::vector<int>& starts)
+    {
+        const auto& blocks = list.blocks;
+        std::array<double, 3> sum{};
+        for (int k = 0; k < 3; ++k)
+        {
+            const auto [lo, hi] = std::ranges::minmax_element(blocks, {}, [k](const auto& b) { return b.center[k]; });
+            sum[k] = lo->center[k] + hi->center[k];
+        }
+        const int count = static_cast<int>(blocks.size());
+        std::vector<int> image(count, -1);
+        bool moved = false;
+        for (int i = 0; i < count; ++i)
+        {
+            if (image[i] >= 0)
+                continue;
+            const auto& a = blocks[i];
+            for (int j = i; j < count; ++j)
+            {
+                const auto& b = blocks[j];
+                if (image[j] >= 0 || a.l != b.l || list.block_data[i] != list.block_data[j])
+                    continue;
+                // Check both differences so rounding cannot hide a displacement.
+                bool match = true;
+                for (int k = 0; k < 3; ++k)
+                    match &= sum[k] - a.center[k] == b.center[k] && sum[k] - b.center[k] == a.center[k];
+                if (!match || (!transforms.empty() && transforms[i] != transforms[j]))
+                    continue;
+                image[i] = j;
+                image[j] = i;
+                moved |= i != j;
+                break;
+            }
+            if (image[i] < 0)
+                return;
+        }
+        if (!moved)
+            return;
+
+        ao.resize(list.n_basis);
+        for (int i = 0; i < count; ++i)
+        {
+            const auto start = [&](int j) { return starts.empty() ? blocks[j].ao_start : starts[j]; };
+            const int size = starts.empty() ? blocks[i].n_cart : 2 * blocks[i].l + 1;
+            std::iota(ao.data() + start(i), ao.data() + start(i) + size, start(image[i]));
+        }
+        std::vector<int> index(blocks.size() * (blocks.size() + 1) / 2, -1);
+        for (int i = 0; i < static_cast<int>(list.pairs.size()); ++i)
+        {
+            const auto& p = list.pairs[i];
+            index[pair_index(p.si, p.sj)] = i;
+        }
+        pair.reserve(list.pairs.size());
+        for (const auto& p : list.pairs)
+            pair.push_back(index[pair_index(image[p.si], image[p.sj])]);
+    }
+
+    void fill_row(const ShellBlockPairList& list, int left, const auto& missing, double omega,
+                  const std::vector<RealMatrix>& transforms, const std::vector<int>& starts,
+                  const RysProducts& workspace, double* values) const
+    {
+        // The lower packed shell quartet owns both writes. A missing
+        // image or a different screening decision leaves a singleton.
+        int sign = 0;
+        const auto select = [&](const ShellBlockPair& bra, const ShellBlockPair& ket) {
+            if (!missing(bra, ket))
+                return false;
+            sign = 0;
+            const int right = static_cast<int>(&ket - list.pairs.data());
+            const int x = pair[left];
+            const int y = pair[right];
+            if (x < 0 || y < 0 || !missing(list.pairs[x], list.pairs[y]))
+                return true;
+            const auto here = pair_index(left, right);
+            const auto there = pair_index(x, y);
+            if (here < there)
+            {
+                const auto& b = list.blocks;
+                const int degree = b[bra.si].l + b[bra.sj].l + b[ket.si].l + b[ket.sj].l;
+                sign = degree % 2 ? -1 : 1;
+            }
+            return here <= there;
+        };
+        const auto store = [&](int a, int b, int c, int d, double v) {
+            values[pair_index(pair_index(a, b), pair_index(c, d))] = v;
+            if (sign)
+            {
+                values[pair_index(pair_index(ao[a], ao[b]), pair_index(ao[c], ao[d]))] = sign * v;
+            }
+        };
+        visit_quartets(list, left, store, select, omega, transforms.empty() ? nullptr : &transforms,
+                       starts.empty() ? nullptr : &starts, nullptr, {}, workspace.pairs);
+    }
+};
 
 // Compile-time density counts for the common cases (RHF/KS: 1, UHF: 2,
 // GHF: 4 exchange blocks), runtime loop otherwise.
@@ -492,9 +600,15 @@ void ExactJK::fill_cache(const IntegralView& ints, double previous_threshold, do
         return true;
     };
     const RysProducts workspace(pairs_, omega_);
+    const ShellInversion inversion(pairs_, transforms, starts);
 #pragma omp parallel for schedule(dynamic)
     for (int left = 0; left < static_cast<int>(pairs_.pairs.size()); ++left)
     {
+        if (!inversion.pair.empty() && stationary.empty())
+        {
+            inversion.fill_row(pairs_, left, missing, omega_, transforms, starts, workspace, values);
+            continue;
+        }
         visit_quartets(
             pairs_, left,
             [&](int a, int b, int c, int d, double v) { values[pair_index(pair_index(a, b), pair_index(c, d))] = v; },
@@ -658,6 +772,44 @@ void ExactJK::unpack_coulomb_cache_row(std::size_t pair, double* ao) const
             ao[b * n + a] = value;
         }
     }
+}
+
+ExactJK::CoulombStep::CoulombStep(const IntegralView& ints, double memory_mb, double threshold)
+{
+    engine_.prepare(ints, memory_mb, false, 0., threshold);
+    engine_.reserve_contraction(1, 0);
+    const auto nao = static_cast<std::size_t>(ints.n_basis);
+    j_.resize({nao, nao});
+    if (engine_.cached())
+        return;
+
+    j_.fill(0.);
+    previous_.resize(j_.shape());
+    previous_.fill(0.);
+    delta_.resize(j_.shape());
+    increment_.resize(j_.shape());
+    RysProducts::reserve_scratch(engine_.pairs_);
+}
+
+const RealMatrix& ExactJK::CoulombStep::step(const RealMatrix& density)
+{
+    if (density.shape() != j_.shape())
+        throw std::invalid_argument("Coulomb density dimension mismatch");
+    if (engine_.cached())
+    {
+        const JKRequest request{&density, &j_, nullptr};
+        engine_.compute({&request, 1});
+        return j_;
+    }
+
+    for (std::size_t i = 0; i < density.size(); ++i)
+        delta_.data()[i] = density.data()[i] - previous_.data()[i];
+    const JKRequest request{&delta_, &increment_, nullptr};
+    engine_.compute({&request, 1});
+    std::copy_n(density.data(), density.size(), previous_.data());
+    for (std::size_t i = 0; i < j_.size(); ++i)
+        j_.data()[i] += increment_.data()[i];
+    return j_;
 }
 
 void ExactJK::reserve_contraction(std::size_t nj, std::size_t nk)

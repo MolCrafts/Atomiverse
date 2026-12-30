@@ -35,3 +35,26 @@ TEST(GaussianEwald2D, PairPreservesDirectionalForcesAndShearWithinReciprocalShel
     EXPECT_NEAR(p.virial[1], -0.1842483973881447, 1e-14);
     EXPECT_NEAR(p.virial[3], -0.20395325102210926, 1e-14);
 }
+
+TEST(GaussianEwald2D, PairSumsPointImagesAcrossScreeningLengths)
+{
+    // Parry, Surf. Sci. 49, 433 (1975), corrected 54, 195 (1976). For points at z > 0,
+    // sum (2 pi / area) [−z + sum_{G != 0} cos(G.r) exp(−|G|z) / |G|].
+    // Differentiate in r and strain at fixed fractional coordinates. Python 3.12.3
+    // math.fsum with |h|, |k| <= 24 and 40 agrees for both cutoffs of the Fourier sum.
+    for (double alpha : {0.18, 0.5})
+    {
+        GaussianEwald2D kernel(6, 7, alpha, 10, 1e-20, 1);
+        const auto p = kernel.pair({1.25, -.75, 2.4}, {}, 0, 0, false);
+        EXPECT_NEAR(p.value, -0.3207872380729625, 1e-14);
+        EXPECT_NEAR(p.force[0], 0.037930879255067745, 1e-14);
+        EXPECT_NEAR(p.force[1], -0.028165879511324564, 1e-14);
+        EXPECT_NEAR(p.force[2], 0.18451121149748362, 1e-14);
+        EXPECT_NEAR(p.virial[0], -0.3401845487704078, 1e-14);
+        EXPECT_NEAR(p.virial[1], -0.4234295968965153, 1e-14);
+        EXPECT_NEAR(p.virial[2], 0.44282690759396065, 1e-14);
+        EXPECT_NEAR(p.virial[3], -0.026872036928657073, 1e-14);
+        EXPECT_NEAR(p.virial[4], 0.09103411021216258, 1e-14);
+        EXPECT_NEAR(p.virial[5], -0.06759811082717895, 1e-14);
+    }
+}

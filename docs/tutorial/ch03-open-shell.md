@@ -672,9 +672,30 @@ The core guess and CDIIS iterations retain all four components. Two successive
 energy changes must fall below `tol`. If supplied, `residual` also bounds the
 Frobenius norm of the unmixed virtual–occupied Fock block in Hartree,
 including negative-energy virtuals. The calculation uses (LL|LL) and
-(SS|LL), omitting (SS|SS), its energy correction, Gaunt and Breit terms.
+(SS|LL), omitting (SS|SS) and its energy correction.
 There are no analytic forces. The returned energy is in Hartree and the
 Frame receives the energy in its own units.
+
+#### Magnetic interaction
+
+The Gaunt operator \(-\boldsymbol{\alpha}_1\cdot\boldsymbol{\alpha}_2/r_{12}\)
+adds instantaneous magnetic coupling between the two electron currents.
+It changes both direct and exchange terms at each SCF iteration. The
+retardation part of the Breit interaction is omitted. To measure the
+energy change for the HCl geometry above, use the same basis and nuclear
+model for both solves.
+
+```python
+coulomb = dhf.energy()
+dhf.set_gaunt(True)
+magnetic = dhf.calc_energy(frame).energy_ha
+print(magnetic - coulomb)  # Hartree
+dhf.set_gaunt(False)
+```
+
+The read-only property `dhf.gaunt` defaults to `False`. Change it between
+solves with `set_gaunt`. Each solve starts from the core guess. Changing
+the setting leaves the last energy and the Frame untouched.
 
 ### When the extra freedom matters
 

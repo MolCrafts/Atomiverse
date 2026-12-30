@@ -1,10 +1,8 @@
 /// @file cpu/gpw/bands_dos.h
 /// @brief Band-structure and density-of-states post-processing on GPW.
 ///
-/// **Bands** — after multi-k closed-shell SCF on `cpu::gpw::GpwDft`, non-
-/// self-consistent diagonalization of
-/// \(H_k = T_k + V_\mathrm{nl}^k + V^k[V_\mathrm{eff}]\) on a high-symmetry
-/// fractional path yields \(\varepsilon_n(\mathbf{k})\) (Hartree).
+/// **Bands** — diagonalize the frozen Kohn–Sham Hamiltonian for each spin
+/// along a fractional path, including the Hubbard correction when requested.
 ///
 /// **Dos** — Gaussian-broadened \(D(E)\) from multi-k Bloch eigenvalues on the
 /// SCF mesh.
@@ -52,12 +50,10 @@ struct BandsResult
 ///
 /// The SCF is that of the method, with its k points, spin and smearing.
 ///
-/// Product paths:
-/// - closed-shell RKS, fixed integer occupations (`reg_gpw-bands-si`)
-/// - collinear UKS multi-k, frozen dual \(V_{\mathrm{eff}}^\sigma\)
-///   (`reg_gpw-bands-uks`)
-/// - metallic FD/MP smear, frozen \(V_{\mathrm{eff}}\) + report \(E_F\)
-///   (`reg_gpw-bands-metallic`)
+/// DFT+U freezes the SCF occupations. Gross Mulliken uses the path
+/// overlap in \( (V S_k + S_k V)/2 \). Net Mulliken keeps the on-site
+/// derivative from a Γ UKS reference without smearing or orbital transformation.
+/// The path never contributes to the density or to the SCF energy.
 ///
 /// D2, D3, D4, XDM and free-atom TS and MBD contribute once to
 /// `BandsResult::energy_ha`. At fixed geometry their density derivative
@@ -89,7 +85,7 @@ class Bands
     /// @brief Fractional k points of the path.
     [[nodiscard]] const std::vector<std::array<double, 3>>& kfrac() const { return kfrac_; }
 
-    /// @brief Multi-k SCF + NSCF bands for the geometry in `frame`.
+    /// @brief SCF + NSCF bands for the geometry in `frame`.
     ///
     /// @param method GPW DFT method (`build()` already done; k-mesh / list
     ///               used for the SCF density; not mutated).
@@ -97,7 +93,7 @@ class Bands
     ///               SCF energy [eV] is written to `frame.meta[kEnergy]`.
     /// @return Owned `BandsResult` with eigenvalues [Hartree] and gap / \(E_F\).
     /// @throws std::logic_error when `method` was not `build()`'d.
-    /// @throws std::invalid_argument for multigrid, nonperiodic cells, DFT+U,
+    /// @throws std::invalid_argument for multigrid, nonperiodic cells,
     ///         Hirshfeld volumes, nonlocal correlation or insufficient `n_bands`.
     [[nodiscard]] BandsResult compute(GpwDft& method, Frame& frame) const;
 

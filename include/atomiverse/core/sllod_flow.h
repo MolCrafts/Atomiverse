@@ -63,6 +63,7 @@ struct NvtSllodSpec
     double rate = 0;
     int direction = kFlowX;
     int tchain = 1;
+    bool psllod = false;
 };
 
 template <typename T>
@@ -175,9 +176,11 @@ ATV_MD_HD inline void sllod_deform_bias(double x, double y, double z, const doub
     bz = h_rate[2] * lam2 + h_ratelo[2];
 }
 
-/// Plain SLLOD at fixed position. With G = Hdot H^-1, update the laboratory
-/// velocity by v' = u + scale*c - dt/2 Gc, using c = v - u before scaling.
-template <class T>
+/// With G = Hdot H^-1 and c = v - u, the half-step at fixed position is
+/// v' = u + scale*c - dt/2 Gw. Use the incoming peculiar velocity w = c
+/// for plain SLLOD and the incoming laboratory velocity w = v for p-SLLOD.
+/// Edwards, Baig and Keffer, J. Chem. Phys. 124, 194104 (2006).
+template <bool Psllod = false, class T>
 ATV_MD_HD inline void sllod_velocity_half(const SllodFlow& flow, double scale, double x, double y, double z, T& vx,
                                           T& vy, T& vz)
 {
@@ -188,11 +191,14 @@ ATV_MD_HD inline void sllod_velocity_half(const SllodFlow& flow, double scale, d
     const double cx = vx - bx;
     const double cy = vy - by;
     const double cz = vz - bz;
+    const double wx = Psllod ? vx : cx;
+    const double wy = Psllod ? vy : cy;
+    const double wz = Psllod ? vz : cz;
     const double half = .5 * flow.dt;
     const auto* g = flow.grad_u;
-    vx = static_cast<T>(bx + (scale * cx - half * (g[0] * cx + g[5] * cy + g[4] * cz)));
-    vy = static_cast<T>(by + (scale * cy - half * (g[1] * cy + g[3] * cz)));
-    vz = static_cast<T>(bz + (scale * cz - half * g[2] * cz));
+    vx = static_cast<T>(bx + (scale * cx - half * (g[0] * wx + g[5] * wy + g[4] * wz)));
+    vy = static_cast<T>(by + (scale * cy - half * (g[1] * wy + g[3] * wz)));
+    vz = static_cast<T>(bz + (scale * cz - half * g[2] * wz));
 }
 
 /// Convert the initial peculiar velocity to the laboratory frame.
