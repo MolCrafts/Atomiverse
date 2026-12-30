@@ -14,13 +14,13 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-// atv_perf run --case component.improper.inversion-harmonic-cpu --size 36 --threads 1 --steps 100
-// 46,656 beads at density 0.8, shifted LJ cutoff 2.5, skin 0.3, all special weights one.
+// atv_perf run --case component.improper.inversion-harmonic-cpu --size 36 --threads 1 --steps 300 --warmup 1 --repeats 1
+// 46,656 beads, 22,032 inversions, density 0.8, shifted LJ cutoff 2.5, skin 0.3, all special weights one.
 // Time only the mounted inversion term on the frozen melt. For the same energy, forces
 // and virial, call inversion/harmonic compute(1,1) after run 0 with comm_modify cutoff 4.
 // Best of five alternating samples on one AMD EPYC 9655 thread, LAMMPS 22 Jul 2025 Update 4.
-// 100 inversion calls took 0.293041 s here and 0.558602 s in LAMMPS. Separately, five Python
-// Evaluate.run calls took 0.141591 s and five LAMMPS run 0 pre yes post no calls took 0.460800 s.
+// 300 inversion calls took 0.315761 s here and 1.83966 s in LAMMPS. Separately, five Python
+// Evaluate.run calls took 0.135101 s and five LAMMPS run 0 pre yes post no calls took 0.405833 s.
 ATV_PERF_CASE(s, {"component.improper.inversion-harmonic-cpu",
                   Backend::cpu,
                   Scope::kernel,
@@ -75,7 +75,7 @@ ATV_PERF_CASE(s, {"component.improper.inversion-harmonic-cpu",
     cpu::Evaluate eval;
     attach(eval);
     eval.build();
-    Timer timer(s, eval, inversion, frame, s.steps(100));
+    Timer timer(s, eval, inversion, frame, s.steps(300));
     timer.warmup();
     timer.measure();
     s.artifact("frozen.csv", [&](std::ostream& out) { write_snapshot(out, frame); });

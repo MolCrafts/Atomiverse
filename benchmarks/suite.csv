@@ -23,7 +23,7 @@ component.fix.setforce,molecular-dynamics/constant-force-replacement-lammps-fix-
 component.fix.smd-cvel,molecular-dynamics/steered-dynamics-lammps-fix-smd-cvel-tether,LAMMPS,
 component.fix.spring-self,molecular-dynamics/per-atom-springs-lammps-fix-spring-self,LAMMPS,
 component.fix.viscous,molecular-dynamics/linear-viscous-drag-lammps-fix-viscous,LAMMPS,
-component.improper.inversion-harmonic,force-fields/harmonic-inversion-improper,LAMMPS,--size 36 --threads 1 --steps 100
+component.improper.inversion-harmonic,force-fields/harmonic-inversion-improper,LAMMPS,--size 36 --threads 1 --steps 300
 component.integrator.brownian,molecular-dynamics/brownian-dynamics,LAMMPS,
 component.integrator.nve-limit,molecular-dynamics/nvelimit,LAMMPS,
 component.integrator.velocity-verlet,molecular-dynamics/velocity-verlet,LAMMPS,
