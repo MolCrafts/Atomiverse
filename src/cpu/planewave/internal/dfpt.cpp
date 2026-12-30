@@ -738,7 +738,7 @@ int solve_sternheimer_block(const PWWorkspace& ws, const Cx* occupied, int n_occ
     if (std::ranges::any_of(std::span(x, residual.size()), [](Cx value) { return value != Cx{}; }))
     {
         apply(x, bands);
-        std::transform(residual.begin(), residual.end(), image.begin(), residual.begin(), std::minus<>{});
+        std::ranges::transform(residual, image, residual.begin(), std::minus<>{});
         project(residual.data(), bands);
     }
 
