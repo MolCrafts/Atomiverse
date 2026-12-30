@@ -338,6 +338,20 @@ void bind_semiempirical(nb::module_& m)
     bind_entries(ipea);
     bind_last_results(ipea);
     bind_last_scc(ipea);
+#ifdef ATV_BUILD_TESTS
+    // calc_energy rebuilds the workspace. Launch the built copy directly so
+    // pytest exercises its retained buffers through both SCC solves.
+    m.def("_test_ipea_copy_vea", [](IPEA& source, const nb::object& frame_obj) {
+        auto frame = borrow_molpy_frame(frame_obj);
+        auto work = cpu::from_molpy(*frame);
+        cpu::Context ctx;
+        source.build({ctx, work});
+        IPEA copy(source);
+        source.set_compute_vea(false);
+        copy.launch({ctx, work, 0, 0});
+        return copy;
+    });
+#endif
 
     using cpu::semiempirical::GFN2;
     nb::class_<GFN2, cpu::Component> gfn2(m, "GFN2", "Closed-shell molecular GFN2-xTB for H/C/N/O/F.");

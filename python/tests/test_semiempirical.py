@@ -1138,6 +1138,18 @@ class TestIPEA:
         method.set_mixing(0.3)
         assert (method.tol, method.max_iter, method.mix_beta) == (1e-9, 150, 0.3)
 
+    def test_built_copy_computes_water_cation_affinity(self):
+        from atomiverse._binding import require_cpp
+
+        frame = _make_water_frame(np.array([[0.0, 0.0, 0.0], [0.96, 0.0, 0.0], [-0.24, 0.93, 0.0]]), 20.0)
+        source = atv.semiempirical.IPEA(charge=1, multiplicity=2)
+        source.set_compute_vea(True)
+        copied = require_cpp()._test_ipea_copy_vea(source, frame)
+        assert not source.compute_vea and np.isnan(source.last_vea())
+        assert copied.vea_multiplicity == 1
+        assert np.isfinite(copied.last_vea())
+        assert np.isnan(copied.last_vip())
+
     def test_vertical_energies_only_on_request(self, ch4_frame):
         method = atv.semiempirical.IPEA()
         method.calc_energy(ch4_frame)
