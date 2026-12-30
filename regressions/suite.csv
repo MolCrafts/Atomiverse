@@ -378,3 +378,4 @@ potentials.improper-distance-harmonic,force-fields/signed-distance-harmonic-impr
 potentials.improper-squared-distance-harmonic,force-fields/squared-distance-harmonic-improper
 md.qeq-shielded,force-fields/shielded-qeq-for-neutral-reaxff-charges
 potentials.dihedral-spherical,force-fields/spherical-coupled-torsions
+semiempirical.ipea-open-shell,semiempirical/ipea-xtb
