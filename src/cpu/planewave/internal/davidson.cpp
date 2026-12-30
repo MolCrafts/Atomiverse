@@ -890,6 +890,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     // and cubic diagonalizations of a potential about to change. A failed
     // warm start still needs the full enriched solve.
     const bool fresh_or_warm = warm || ws.wfc.dimension() != 2;
+    const int trial_start = warm ? 0 : 1;
     ws.wfc.resize({static_cast<std::size_t>(nb), static_cast<std::size_t>(ng)});
     auto& projectors = panel ? *panel : panel_;
     const std::span<const AccReal> kinetic = pairs_.empty() ? ws.gvec->ekin : kinetic_;
@@ -964,7 +965,10 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
                 reseed = !predict_density_(ws, kinetic);
                 break;
             }
-            if (idavid == 0)
+            // Without a prior Ritz block, use the first expansion to
+            // establish a variational starting point. Judge progress on
+            // its correction just as for a retained block.
+            if (idavid <= trial_start)
             {
                 initial_block2 = block2;
             }
