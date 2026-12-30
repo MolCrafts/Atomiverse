@@ -570,6 +570,7 @@ if(ATV_BUILD_FEM)
         src/cpu/finite_element/thin_shell.cpp
         src/cpu/finite_element/sparse_matrix.cpp
         src/cpu/finite_element/linear_solver.cpp
+        src/cpu/finite_element/rigid_plane.cpp
         src/cpu/finite_element/sparse_cholesky.cpp
         src/cpu/finite_element/assembly.cpp
         src/cpu/finite_element/elastic_modes.cpp

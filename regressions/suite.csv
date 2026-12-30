@@ -278,3 +278,4 @@ potentials.pppm-tip4p-slab,force-fields/implicit-tip4p-with-screened-coulomb-and
 scf.ri-ump2,post-hf/ri-mp2
 scf.ccsd-density,post-hf/ccsd-one-and-two-body-densities
 potentials.pair-local-density,force-fields/type-selective-local-density-embedding
+fem.rigid-plane-contact,finite-elements/plasticity-large-strain-contact
