@@ -6,7 +6,7 @@
 /// atv_perf run --case gpw.pdos-cpu --size 3 --warmup 0 --repeats 1 --json -
 /// and cp2k.psmp -i matched.inp (Quickstep ENERGY, CORE, ADDED_MOS -1, DOS NLUMO -1,
 /// PDOS COMPONENTS FALSE, same settings below). Best of five after one warm-up each
-/// was 58.2649 s for Atomiverse and 41.706 s for CP2K 2026.2 (total timer).
+/// was 51.3104 s for Atomiverse and 39.805 s for CP2K 2026.2 (total timer).
 
 #include <algorithm>
 #include <array>
