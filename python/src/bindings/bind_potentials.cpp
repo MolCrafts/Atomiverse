@@ -1354,6 +1354,17 @@ void bind_bonds_and_torsions(nb::module_& m)
                       std::vector<double>>(),
              nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("delta"));
 
+    nb::class_<cpu::DihedralHelix, cpu::Component>(
+        m, "DihedralHelix",
+        "Guo–Thirumalai torsion A(1-cos φ) + B(1+cos 3φ) + C(1+cos(φ+π/4)). "
+        "Supply finite energies per zero-based type. Local Evaluate and MD use a positive "
+        "1e-5 denominator when abs(sin φ) < 1e-5. No endpoint pair energy.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>>(), nb::arg("A"), nb::arg("B"),
+             nb::arg("C"))
+        .def_prop_ro("A", &cpu::DihedralHelix::A)
+        .def_prop_ro("B", &cpu::DihedralHelix::B)
+        .def_prop_ro("C", &cpu::DihedralHelix::C);
+
     nb::class_<cpu::DihedralCosineSquaredRestricted, cpu::Component>(
         m, "DihedralCosineSquaredRestricted",
         "Restricted torsion K(cos(phi)-cos(phi0))²/sin²(phi). Supply K in run energy units and phi0 in radians "
