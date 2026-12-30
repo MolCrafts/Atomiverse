@@ -41,6 +41,7 @@ class UKS : public MeanFieldMethod<UKS>
     [[nodiscard]] std::string_view name() const { return "uks"; }
 
     /// @brief Solve a vertical spin-conserving excitation with a frozen IMOM reference.
+    /// @pre At least one alpha orbital must be occupied, including for beta promotions.
     /// @param frame Molecular geometry, receives accepted excited energy.
     /// @param from Zero-based occupied MO index.
     /// @param to Zero-based virtual MO index.

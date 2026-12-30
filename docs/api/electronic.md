@@ -144,7 +144,8 @@ unconverged solve raises `RuntimeError`. See the
 electron within the chosen spin channel using frozen IMOM. Both indices
 are zero-based in that channel's ground-state spectrum. For example,
 `method.delta_scf(frame, 3, 4, spin="beta")` promotes the fourth beta
-electron of the water cation. VV10 and spin flips are unsupported.
+electron of the water cation. IMOM requires at least one occupied alpha
+orbital even for a beta promotion. VV10 and spin flips are unsupported.
 `DeltaScfResult` reports `e_ground` and `e_excited` in Hartree,
 `delta_e_ev` in eV, `ground_iterations`, excited `iterations` and
 dimensionless particle and hole projections. Successful calls publish

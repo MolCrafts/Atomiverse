@@ -18,9 +18,13 @@ Record of the comparison with the reference program: [`regressions/scf/uks/`](ht
 
 Choose an occupied orbital and a virtual orbital by their zero-based
 indices in the same ground-state spin channel. The keyword `spin`
-accepts `"alpha"` (default) or `"beta"`. This water cation has five alpha
-electrons and four beta electrons. Orbital 4 is therefore available for
-the beta promotion below, but already occupied in the alpha channel.
+accepts `"alpha"` (default) or `"beta"`. IMOM requires at least one
+occupied alpha orbital even when you promote a beta electron. For a
+one-electron system, assign the electron to alpha and use the default.
+
+This water cation has five alpha electrons and four beta electrons.
+Orbital 4 is available for the beta promotion below, but already occupied
+in the alpha channel.
 
 ```python
 import molpy

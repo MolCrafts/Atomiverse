@@ -670,6 +670,32 @@ ATV_CALL("rks-tda-cam-b3lyp", waters, 4, {
     const auto ks = solved(rks(XCType::CAMB3LYP), frame);
     return TDA{ks}.solve(1).energy_ev.front();
 });
+// atv_perf run --case scf.uks-beta-imom-cpu --size 7 --threads 1 --warmup 0 --repeats 1
+// Seven aligned waters (+1), 49 AOs, beta 33 to 34, wB97X/STO-3G, Fine/level 3.
+// Separate Python comparison on AMD EPYC 9655, one thread, best of five alternating warm calls:
+// UKS.delta_scf 13.8451 s, PySCF 2.15.1 UKS.kernel + mom_occ_ with the promoted density 58.1303 s.
+ATV_CALL(
+    "uks-beta-imom", water_chain::aligned, 7,
+    {
+        const int beta = 5 * (frame.nlocal() / 3) - 1;
+        UKS method{BasisSet::STO3G, beta + 1, beta, XCType::WB97X, 1};
+        method.set_grid(GridLevel::Fine);
+        method.set_convergence(1e-11, 1e-8);
+        method.set_max_iter(water_chain::kMaxIterations);
+        method.set_init_guess(InitGuess::MINAO);
+        method.set_damping(0.);
+        method.set_diis(8, 1);
+        const auto result = method.delta_scf(frame, beta - 1, beta, SlaterDeterminant::Spin::beta);
+        const double gap = (result.e_excited - result.e_ground) * units::kHartreeInEv;
+        if (!(std::abs(result.delta_e_ev - gap) <= 1e-10))
+            throw std::runtime_error("UKS vertical gap disagrees with the total energies");
+        return result.delta_e_ev;
+    },
+    [](Session& session, int count, double value) {
+        if (count == 7)
+            session.check_oracle("gap", value, 2.9092483453456497, 1e-6, 0., "eV",
+                                 "PySCF 2.15.1, seven aligned waters, charge +1, wB97X/STO-3G level 3, beta 33 to 34");
+    });
 ATV_CALL("uks-tda", oxygen, 2, {
     const auto ks = solved(uks(frame, XCType::LSDA), frame);
     return TDA{ks}.solve(1).energy_ev.front();

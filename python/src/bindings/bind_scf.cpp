@@ -2549,7 +2549,8 @@ void bind_scf(nb::module_& m)
         },
         nb::arg("frame"), nb::arg("from_mo"), nb::arg("to_mo"), nb::kw_only(), nb::arg("spin") = "alpha",
         "Promote an occupied MO to a virtual MO in the alpha (default) or beta spin channel (zero-based) with "
-        "frozen IMOM. Return energies in Ha and a vertical gap in eV.");
+        "frozen IMOM. Both choices require at least one occupied alpha orbital. "
+        "Return energies in Ha and a vertical gap in eV.");
     using SpinChannel = ATV::cpu::scf::SlaterDeterminant::Spin;
     for (auto [name, spin] :
          {std::pair{"occupations_alpha", SpinChannel::alpha}, std::pair{"occupations_beta", SpinChannel::beta}})
