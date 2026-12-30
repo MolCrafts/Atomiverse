@@ -14,7 +14,9 @@ TEST(StdaXtb, PromoteExcludesThePromotedTermFromLowering)
     // E = .25 Ha. With d = (.2,.3,.4) only the second state clears
     // 1e-4 Ha. The third contributes |.001|²/(.4-.2+1e-10).
     const double primary[] = {.2};
-    double lowering[] = {0.}, strong[] = {.01}, weak[] = {.001};
+    double lowering[] = {0.};
+    double strong[] = {.01};
+    double weak[] = {.001};
     EXPECT_TRUE(promote(.3, primary, strong, 1e-4, lowering));
     EXPECT_EQ(lowering[0], 0.);
     EXPECT_FALSE(promote(.4, primary, weak, 1e-4, lowering));

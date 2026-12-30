@@ -44,8 +44,10 @@ Moment integrals(const Shell& a, int i, const Point& ra, const Shell& b, int j, 
             out.kinetic += rho * ((3 - 2 * rho * r2) * s +
                                   2 * ss * ((static_cast<int>(i >= 0) + static_cast<int>(j >= 0)) * u * v + variance));
             for (int d = 0; d < 3; ++d)
+            {
                 out.position[d] +=
                     (rb[d] + p.a * inv * r[d]) * s + .5 * inv * ss * ((d == i ? v : 0) + (d == j ? u : 0));
+            }
         }
     }
     return out;
@@ -60,8 +62,10 @@ void subtract_population(std::span<double> charge, std::span<const int> owner, c
                          const RealMatrix& sc, int occupied)
 {
     for (int i = 0; i < occupied; ++i)
+    {
         for (std::size_t mu = 0; mu < owner.size(); ++mu)
             charge[owner[mu]] -= 2 * c(mu, i) * sc(mu, i);
+    }
 }
 
 namespace
@@ -126,6 +130,122 @@ double coupling(const Shell& a, const Shell& b, const Moment& m, bool extended)
     const double kp = extended ? 2.18 : 2.835;
     return average * (ks + .5 * (a.l + b.l) * (kp - ks)) - (extended ? .258 : .33) * m.kinetic;
 }
+
+void shell_block(const Shell& left, const Shell& right, const std::vector<Point>& xyz, bool extended, RealMatrix& h0,
+                 Orbitals& ref)
+{
+    const int a = left.atom;
+    const int b = right.atom;
+    for (int i = 0; i < left.nao; ++i)
+    {
+        for (int j = 0; j < right.nao; ++j)
+        {
+            const int mu = left.ao0 + i;
+            const int nu = right.ao0 + j;
+            if (mu < nu)
+                continue;
+            const auto moment = integrals(left, left.l ? i : -1, xyz[a], right, right.l ? j : -1, xyz[b]);
+            ref.overlap(mu, nu) = ref.overlap(nu, mu) = moment.overlap;
+            h0(mu, nu) = h0(nu, mu) = mu == nu ? left.h : coupling(left, right, moment, extended);
+            if (extended)
+            {
+                for (int d = 0; d < 3; ++d)
+                    ref.position[d](mu, nu) = ref.position[d](nu, mu) = moment.position[d];
+            }
+        }
+    }
+}
+
+void solve_basis(Orbitals& ref, const NearestPairs& pairs, const std::vector<Point>& xyz, const std::vector<int>& index,
+                 const std::vector<double>& cn, const RealMatrix& g, const std::vector<double>& baseline,
+                 std::vector<double>& charge, bool extended)
+{
+    const int n = static_cast<int>(xyz.size());
+    std::vector<double> potential(n);
+    auto& overlap = ref.overlap;
+    auto& coefficients = ref.coefficients;
+    auto& eps = ref.eps;
+    std::vector<int> owner;
+    std::vector<Shell> shells;
+    std::vector<int> start(n + 1);
+    for (int a = 0; a < n; ++a)
+    {
+        append_shells(a, index[a], cn[a], extended, shells, owner);
+        ref.offset[a + 1] = static_cast<int>(owner.size());
+        start[a + 1] = static_cast<int>(shells.size());
+    }
+    const auto size = owner.size();
+    const int m = static_cast<int>(size);
+    FactoredOrbitals solver(size);
+    overlap.resize({size, size});
+    eps.resize({size});
+    RealMatrix h0 = RealMatrix::from_shape({size, size});
+    if (extended)
+    {
+        for (auto& component : ref.position)
+            component.resize({size, size});
+    }
+
+    // A full row plus its own atom supplies all one-centre and two-centre blocks.
+#pragma omp parallel for schedule(dynamic)
+    for (int a = 0; a < n; ++a)
+    {
+        auto block = [&](int b) {
+            if (b > a)
+                return;
+            for (int ia = start[a]; ia < start[a + 1]; ++ia)
+            {
+                const auto& left = shells[ia];
+                for (int ib = start[b]; ib < start[b + 1]; ++ib)
+                {
+                    const auto& right = shells[ib];
+                    shell_block(left, right, xyz, extended, h0, ref);
+                }
+            }
+        };
+        block(a);
+        pairs.for_each(a, [&](int b, double, double, double, double) { block(b); });
+    }
+    solver.factor(overlap);
+    const int columns = extended ? m : ref.occupied;
+    RealMatrix sc = RealMatrix::from_shape({size, static_cast<std::size_t>(columns)});
+    RealMatrix hc = RealMatrix::from_shape(sc.shape());
+    for (int pass = 0; pass < (extended ? 1 : 2); ++pass)
+    {
+        for (int a = 0; a < n; ++a)
+            potential[a] = (extended ? 1. : .391) * std::inner_product(charge.begin(), charge.end(), &g(0, a), 0.);
+        RealMatrix h = h0;
+        for (int j = 0; j < m; ++j)
+        {
+            for (int i = 0; i < m; ++i)
+            {
+                if (std::abs(overlap(i, j)) > 1e-6)
+                    h(i, j) -= .5 * overlap(i, j) * (potential[owner[i]] + potential[owner[j]]);
+            }
+        }
+        coefficients = h;
+        solver.diagonalize(coefficients, eps);
+        solver.backtransform(coefficients, columns);
+        gemm('N', 'N', m, columns, m, 1, overlap.data(), m, coefficients.data(), m, 0, sc.data(), m);
+        gemm('N', 'N', m, columns, m, 1, h.data(), m, coefficients.data(), m, 0, hc.data(), m);
+        for (int j = 0; j < columns; ++j)
+        {
+            double norm2 = 0;
+            for (int i = 0; i < m; ++i)
+            {
+                const double diff = hc(i, j) - eps(j) * sc(i, j);
+                norm2 += diff * diff;
+            }
+            if (!(norm2 <= 1e-22))
+                throw std::runtime_error("StdaXtb: orbital residual exceeds 1e-11 Ha");
+        }
+        if (!extended)
+        {
+            charge = baseline;
+            subtract_population(charge, owner, coefficients, sc, ref.occupied);
+        }
+    }
+}
 } // namespace
 
 Orbitals::Orbitals(const Frame& frame)
@@ -154,7 +274,8 @@ Orbitals::Orbitals(const Frame& frame)
     {
         const auto column = whole.span(key);
         const double origin = column[0];
-        double lo = 0, hi = 0;
+        double lo = 0;
+        double hi = 0;
         for (int a = 0; a < n; ++a)
         {
             const double value = (column[a] - origin) * units::kAngstromInBohr;
@@ -178,7 +299,10 @@ Orbitals::Orbitals(const Frame& frame)
     coulomb.resize({count, count});
     exchange.resize({count, count});
     RealMatrix g = RealMatrix::from_shape({count, count});
-    std::vector<double> cn(n), chi(n), charge(n), baseline(n), potential(n);
+    std::vector<double> cn(n);
+    std::vector<double> chi(n);
+    std::vector<double> charge(n);
+    std::vector<double> baseline(n);
     for (int a = 0; a < n; ++a)
     {
         const auto& u = kStdaElements[index[a]];
@@ -215,96 +339,9 @@ Orbitals::Orbitals(const Frame& frame)
     }
 
     offset.resize(n + 1);
-    for (bool extended : {false, true})
-    {
-        std::vector<int> owner;
-        std::vector<Shell> shells;
-        std::vector<int> start(n + 1);
-        for (int a = 0; a < n; ++a)
-        {
-            append_shells(a, index[a], cn[a], extended, shells, owner);
-            offset[a + 1] = static_cast<int>(owner.size());
-            start[a + 1] = static_cast<int>(shells.size());
-        }
-        const auto size = owner.size();
-        const int m = static_cast<int>(size);
-        FactoredOrbitals solver(size);
-        overlap.resize({size, size});
-        eps.resize({size});
-        RealMatrix h0 = RealMatrix::from_shape({size, size});
-        if (extended)
-            for (auto& component : position)
-                component.resize({size, size});
 
-        // A full row plus its own atom supplies all one-centre and two-centre blocks.
-#pragma omp parallel for schedule(dynamic)
-        for (int a = 0; a < n; ++a)
-        {
-            auto block = [&](int b) {
-                if (b > a)
-                    return;
-                for (int ia = start[a]; ia < start[a + 1]; ++ia)
-                {
-                    const auto& left = shells[ia];
-                    for (int ib = start[b]; ib < start[b + 1]; ++ib)
-                    {
-                        const auto& right = shells[ib];
-                        for (int i = 0; i < left.nao; ++i)
-                            for (int j = 0; j < right.nao; ++j)
-                            {
-                                const int mu = left.ao0 + i, nu = right.ao0 + j;
-                                if (mu < nu)
-                                    continue;
-                                const auto moment =
-                                    integrals(left, left.l ? i : -1, xyz[a], right, right.l ? j : -1, xyz[b]);
-                                overlap(mu, nu) = overlap(nu, mu) = moment.overlap;
-                                h0(mu, nu) = h0(nu, mu) = mu == nu ? left.h : coupling(left, right, moment, extended);
-                                if (extended)
-                                    for (int d = 0; d < 3; ++d)
-                                        position[d](mu, nu) = position[d](nu, mu) = moment.position[d];
-                            }
-                    }
-                }
-            };
-            block(a);
-            pairs.for_each(a, [&](int b, double, double, double, double) { block(b); });
-        }
-        solver.factor(overlap);
-        const int columns = extended ? m : occupied;
-        RealMatrix sc = RealMatrix::from_shape({size, static_cast<std::size_t>(columns)});
-        RealMatrix hc = RealMatrix::from_shape(sc.shape());
-        for (int pass = 0; pass < (extended ? 1 : 2); ++pass)
-        {
-            for (int a = 0; a < n; ++a)
-                potential[a] = (extended ? 1. : .391) * std::inner_product(charge.begin(), charge.end(), &g(0, a), 0.);
-            RealMatrix h = h0;
-            for (int j = 0; j < m; ++j)
-                for (int i = 0; i < m; ++i)
-                    if (std::abs(overlap(i, j)) > 1e-6)
-                        h(i, j) -= .5 * overlap(i, j) * (potential[owner[i]] + potential[owner[j]]);
-            coefficients = h;
-            solver.diagonalize(coefficients, eps);
-            solver.backtransform(coefficients, columns);
-            gemm('N', 'N', m, columns, m, 1, overlap.data(), m, coefficients.data(), m, 0, sc.data(), m);
-            gemm('N', 'N', m, columns, m, 1, h.data(), m, coefficients.data(), m, 0, hc.data(), m);
-            for (int j = 0; j < columns; ++j)
-            {
-                double norm2 = 0;
-                for (int i = 0; i < m; ++i)
-                {
-                    const double diff = hc(i, j) - eps(j) * sc(i, j);
-                    norm2 += diff * diff;
-                }
-                if (!(norm2 <= 1e-22))
-                    throw std::runtime_error("StdaXtb: orbital residual exceeds 1e-11 Ha");
-            }
-            if (!extended)
-            {
-                charge = baseline;
-                subtract_population(charge, owner, coefficients, sc, occupied);
-            }
-        }
-    }
+    solve_basis(*this, pairs, xyz, index, cn, g, baseline, charge, false);
+    solve_basis(*this, pairs, xyz, index, cn, g, baseline, charge, true);
     for (int i = occupied; i < offset.back(); ++i)
         eps(i) += 3.1 / basis_data::kStdaFitEvPerHa;
 }
