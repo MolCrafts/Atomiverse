@@ -651,6 +651,20 @@ def _xc_provider(a, b, aa, ab, bb):
     return f, va, vb, derivative, 2 * derivative, derivative
 
 
+def _ks_d4(charge):
+    if charge:
+        method = atv.scf.UKS("STO-3G", 5, 4, "PBE", charge=charge, max_iter=200)
+    else:
+        method = atv.scf.RKS("STO-3G", "PBE", max_iter=200)
+    method.set_grid("Fine")
+    method.set_convergence(1e-11, residual=1e-9)
+    d4 = atv.scf.D4()
+    d4.set_charge(charge)
+    d4.set_three_body(1)
+    method.set_dispersion(d4)
+    return method
+
+
 def _provider_ks(open_shell):
     xc = atv.scf.XcFunctional(_xc_provider, ingredients="rho_sigma")
     if open_shell:
@@ -2094,7 +2108,9 @@ METHODS = [
     Method("rks-def2-msvp", water, evaluator(lambda: atv.scf.RKS("def2-mSVP", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("uhf-qmmm", _embedded_water_ion, classical(5.0, lambda: _embedded_ion(atv.scf.UHF("6-31G", 5, 4, charge=1))), frozenset({FORCE}), (_HF, *_PAIRS)),
     Method("uks-qmmm", _embedded_water_ion, classical(5.0, lambda: _embedded_ion(atv.scf.UKS("6-31G", 5, 4, xc="PBE", charge=1))), frozenset({FORCE}), (_HF, *_PAIRS)),
+    Method("rks-d4", water, evaluator(lambda: _ks_d4(0)), _ISOLATED - {SIZE}, (_HF,), grid=3e-4),
     Method("rks-provider", water, evaluator(lambda: _provider_ks(False)), _ISOLATED, (_HF,), grid=3e-4),
+    Method("uks-d4", water, evaluator(lambda: _ks_d4(1)), _ISOLATED - {SIZE}, (_HF,), grid=3e-4),
     Method("uks-provider", water, evaluator(lambda: _provider_ks(True)), _ISOLATED - {SIZE}, (_HF,), grid=3e-4),
     Method("casci-roots", water, energy_only(_casci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("fci-roots", hydrogen, energy_only(_fci_root), frozenset({SYMMETRY}), (_HF,)),

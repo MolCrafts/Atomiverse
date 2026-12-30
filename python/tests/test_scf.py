@@ -1719,6 +1719,108 @@ def test_esp_grid_rejects_invalid_sites(name):
             model.grid(_make_frame([1], [1.008], [xyz]))
 
 
+# PySCF 2.15.1 kernel and negative grad.kernel, PBE Cartesian STO-3G,
+# level 3, small_rho_cutoff=0, grid_response=True, thresholds below.
+# dftd4 4.3.1 get_dispersion, EEQ PBE BJ defaults, s9=0 and 1.
+# Coordinates in Å converted with _ANGSTROM_IN_BOHR. Each row of the
+# table holds Z, xyz, bare forces and the two D4 gradients (Ha/Bohr).
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestKSDispersion:
+    @pytest.mark.parametrize(
+        "start,stop,charge,spin,bare,pair,atm",
+        [
+            pytest.param(0, 3, 0, 0, -75.22556669754539, -0.00019530375269400597, -0.00019530371933102527, id="water"),
+            pytest.param(
+                3, 8, 1, 0, -56.12409686382772, -0.00039341842784026065, -0.00039341396594962493, id="ammonium"
+            ),
+            pytest.param(8, 11, 0, 1, -55.04680799087113, -0.00023109824501893039, -0.0002310981919259431, id="NH2"),
+            pytest.param(
+                11, 14, 1, 1, -74.86989631564103, -0.00009843627678665775, -0.00009843624342367707, id="water+"
+            ),
+            pytest.param(14, 20, 0, 0, -150.44888149662128, -0.0009771901016828637, -0.0009770344136827323, id="dimer"),
+        ],
+    )
+    def test_energy_and_forces(self, start, stop, charge, spin, bare, pair, atm):
+        rows = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/ks_d4.npy")[start:stop]
+        numbers = rows[:, 0].astype(int).tolist()
+        masses = {1: 1.008, 7: 14.007, 8: 15.999}
+        frame = _make_frame(numbers, [masses[z] for z in numbers], rows[:, 1:4].tolist())
+        f0, grad_pair, grad_atm = np.split(rows[:, 4:], 3, axis=1)
+        if spin:
+            method = atv.scf.UKS("STO-3G", 5, 4, "PBE", charge=charge, max_iter=200)
+        else:
+            method = atv.scf.RKS("STO-3G", "PBE", charge=charge, max_iter=200)
+        method.set_grid("Fine")
+        method.set_convergence(1e-11, residual=1e-9)
+        d4 = atv.scf.D4()
+        d4.set_charge(charge)
+
+        def check_energy(correction):
+            assert method.converged()
+            assert method.energy_disp() == pytest.approx(correction, abs=1e-12, rel=0)
+            assert method.energy() == pytest.approx(bare + correction, abs=1e-8, rel=0)
+            for key in ("energy", "energy_electronic"):
+                assert frame.meta[key] / _HARTREE_IN_EV == pytest.approx(bare + correction, abs=1e-8, rel=0)
+
+        def columns():
+            return np.column_stack([frame["atoms"][f"f{axis}"] for axis in "xyz"])
+
+        def solve(correction, gradient):
+            previous = columns()
+            assert method.calc_energy(frame).energy_ha == pytest.approx(bare + correction, abs=1e-8, rel=0)
+            check_energy(correction)
+            np.testing.assert_array_equal(columns(), previous)
+            forces = method.calc_forces(frame)
+            check_energy(correction)
+            np.testing.assert_array_equal(columns(), forces)
+            actual = forces / _HARTREE_PER_BOHR_IN_EV_PER_ANGSTROM
+            np.testing.assert_allclose(actual, f0 - gradient, atol=1e-6, rtol=0)
+            return actual
+
+        for axis in "xyz":
+            frame["atoms"].insert(f"f{axis}", np.full(len(rows), 42.0))
+        uncorrected = solve(0, 0)
+        method.set_dispersion(dispersion=d4)
+        two = solve(pair, grad_pair)
+        np.testing.assert_allclose(two - uncorrected, -grad_pair, atol=1e-6, rtol=0)
+        energy_pair = method.energy_disp()
+        d4.set_three_body(1)
+        method.set_dispersion(d4)
+        three = solve(atm, grad_atm)
+        np.testing.assert_allclose(three - uncorrected, -grad_atm, atol=1e-6, rtol=0)
+        assert method.energy_disp() - energy_pair == pytest.approx(atm - pair, abs=1e-12, rel=0)
+        np.testing.assert_allclose(three - two, grad_pair - grad_atm, atol=1e-10, rtol=0)
+        method.set_dispersion(None)
+        assert method.energy_disp() == pytest.approx(atm, abs=1e-12, rel=0)
+        solve(0, 0)
+        assert method.energy_disp() == 0
+
+    @pytest.mark.parametrize("charge", [0, 1])
+    def test_set_dispersion_snapshot_and_charge(self, charge):
+        method = atv.scf.UKS("STO-3G", 5, 4, "PBE", charge=1) if charge else atv.scf.RKS("STO-3G", "PBE")
+        assert method.dispersion is None
+        d4 = atv.scf.D4()
+        d4.set_charge(charge)
+        method.set_dispersion(d4)
+        d4.set_charge(charge + 1)
+        method.dispersion.set_three_body(1)
+        with pytest.raises(AttributeError):
+            method.dispersion = None
+        method.calc_energy(_h2o_pyscf_frame())
+        before = method.energy_disp()
+        with pytest.raises(ValueError, match="set_charge"):
+            method.set_dispersion(d4)
+        assert method.dispersion.charge == charge
+        assert method.dispersion.s9 == 0
+        assert method.energy_disp() == before
+        diagnostic = method.spin_square if charge else method.grid_electrons
+        assert np.isfinite(diagnostic())
+        method.set_dispersion(None)
+        assert method.dispersion is None
+        with pytest.raises(RuntimeError, match="converged"):
+            diagnostic()
+
+
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestD4:
     def test_constructor(self):

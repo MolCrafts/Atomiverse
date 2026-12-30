@@ -224,8 +224,10 @@ vibration.phonon-supplied,dft/fd-phonons-ω-q,Closed form,--threads 1 --repeats 
 md.bond-harmonic-restrain,force-fields/restrained-harmonic-bonds,LAMMPS,--size 36 --threads 1
 scf.uhf-polarizability,hartree-fock/uhf-static-polarizability,PySCF,--threads 1
 scf.rks-provider-energy,dft/external-cpu-xc-provider,PySCF,--threads 1
+scf.rks-d4-forces,dft/molecular-pbe-rks-and-uks-with-d4-energy-and-analytic-forces,PySCF,--size 18 --threads 1
 scf.rks-provider-forces,dft/external-cpu-xc-provider,PySCF,--threads 1
 scf.uks-provider-energy,dft/external-cpu-xc-provider,PySCF,--threads 1
+scf.uks-d4-forces,dft/molecular-pbe-rks-and-uks-with-d4-energy-and-analytic-forces,PySCF,--size 11 --threads 1
 scf.uks-provider-forces,dft/external-cpu-xc-provider,PySCF,--threads 1
 md.pppm,force-fields/pppm-hockney-eastwood-ik,LAMMPS,--size 36 --steps 100 --threads 1
 scf.ghf,hartree-fock/ghf-molecular-energy,PySCF,--variant cfmm-631g --size 16 --threads 1 --param cache_mb=0

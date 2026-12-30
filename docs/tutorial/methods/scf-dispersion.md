@@ -171,6 +171,56 @@ ignored. Forces are analytic negative energy gradients, returned as an
 independent float64 array of shape `(N, 3)`. This isolated calculation
 does not compute cell stress.
 
+### Adding D4 to molecular PBE
+
+Attach the correction once. The charge used for electronegativity
+equalization (EEQ) must equal the molecular charge, including for ions.
+This example compares neutral water with its doublet cation.
+
+```python
+import atomiverse as atv
+import molpy
+import molpy.io
+
+frame = molpy.io.read_xyz(
+    molpy.io.Text("""3
+water
+O 0 0 0.1173
+H 0 0.7572 -0.4692
+H 0 -0.7572 -0.4692
+""")
+)
+frame.meta["units_style"] = "electronic"
+molpy.Element.fill_atomic_numbers(frame)
+frame.box = molpy.Box.cube(20.0)
+
+neutral = atv.scf.RKS("STO-3G", "PBE")
+cation = atv.scf.UKS("STO-3G", 5, 4, "PBE", charge=1)
+for method in (neutral, cation):
+    method.set_grid("Fine")
+    d4 = atv.scf.D4()
+    d4.set_charge(method.charge)
+    d4.set_three_body(1)
+    method.set_dispersion(d4)
+    forces = method.calc_forces(frame)  # eV/Å
+    print(method.energy(), method.energy_disp())  # total and D4 in Ha
+    method.set_dispersion(None)
+    print(method.calc_energy(frame).energy_ha)  # bare PBE in Ha
+```
+
+D4 depends on geometry and charge, so it leaves the self-consistent
+orbitals unchanged. The total already includes D4. Adding the standalone
+result again would double count it. With electronic units the Frame holds
+the total in both `energy` and `energy_electronic` in eV. A force call
+overwrites `fx`, `fy`, and `fz` in eV/Å. An energy call preserves those
+columns.
+
+The method copies the parameters. To change them, edit the snapshot from
+`method.dispersion` and pass it back to `set_dispersion`. A charge mismatch
+raises `ValueError` and keeps the previous correction. Clearing the correction
+leaves the last run's energies available until the next calculation, when
+`energy_disp()` becomes zero. D4 cannot be combined with VV10.
+
 ### Method
 
 **Two-body DFT-D4 with BJ damping** (Caldeweyher et al., *J. Chem. Phys.*

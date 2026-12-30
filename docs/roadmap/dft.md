@@ -300,6 +300,7 @@ Campaign `9d6af9a65069414b83d739d432387d79`; profile `linux-x86_64-cpu1-acceptan
 | Molecular DFT+U / ΔSCF-DFT / GKS | ◐ | ○ | UKS ΔKS with frozen IMOM. Molecular DFT+U and GKS are open; periodic DFT+U is GPW (§4). [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/uks/delta-ks) |
 | Molecular XDM H/O free atoms | ✓ | ○ | [evidence](../../python/tests/test_xdm.py) |
 | Python access to molecular TS volumes and forces with retained RHF | ✓ | ○ | [evidence](../../python/tests/test_tkatchenko_scheffler.py) |
+| Molecular PBE RKS and UKS with D4 energy and analytic forces | ✓ | ○ | [evidence](../../python/tests/test_scf.py) |
 | Molecular D3(BJ) through Python Evaluate | ✓ | ○ | [evidence](../../python/tests/test_d3bj.py) |
 
 ## 2. Functionals (molecular + shared)
