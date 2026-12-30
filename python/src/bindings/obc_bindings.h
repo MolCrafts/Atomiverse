@@ -10,12 +10,12 @@ namespace ATV::python
 inline constexpr double obc1_gamma = 28.3919551 / (4 * std::numbers::pi);
 inline constexpr double obc2_gamma = 2.25936;
 
-template <class Term>
+template <class Cutoff = double, class Term>
 void bind_obc(nb::class_<Term>& cls, double gamma)
 {
     using Mode = Term::Mode;
-    cls.def(nb::init<std::vector<double>, std::vector<double>, Mode, double, double, double, double>(),
-            nb::arg("radii"), nb::arg("scales"), nb::arg("mode") = Mode::NoCutoff, nb::arg("cutoff") = 0.,
+    cls.def(nb::init<std::vector<double>, std::vector<double>, Mode, Cutoff, double, double, double>(),
+            nb::arg("radii"), nb::arg("scales"), nb::arg("mode") = Mode::NoCutoff, nb::arg("cutoff") = Cutoff{},
             nb::arg("solute") = 1., nb::arg("solvent") = 78.3, nb::arg("gamma") = gamma)
         .def_prop_ro(
             "born_radii", [](const Term& term) { return to_vector_array(term.born_radii()); }, nb::rv_policy::move,

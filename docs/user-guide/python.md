@@ -1311,9 +1311,12 @@ The ACE coefficient `gamma` defaults to $28.3919551/(4\pi)$ kJ/mol/nm²
 with a 0.14 nm probe. Set `gamma=0` for polar energy alone.
 
 Register a half list in all modes. For the default `GbHct.Mode.NoCutoff`,
-leave `cutoff=0` and cover the entire unwrapped solute. For a finite
-`cutoff` in run lengths, select `GbHct.Mode.CutoffNonPeriodic` for whole
-solute coordinates or `GbHct.Mode.CutoffPeriodic` for minimum images.
+omit `cutoff` or pass `None` and cover the entire unwrapped solute.
+The read-only `gb.cutoff` then returns `None`. Zero is invalid in every mode.
+
+Both cutoff modes require a finite positive `cutoff` in run lengths.
+Use `GbHct.Mode.CutoffNonPeriodic` for whole solute coordinates or
+`GbHct.Mode.CutoffPeriodic` for minimum images.
 The latter requires three periodic axes with cell heights at least twice
 the cutoff. The list cutoff must cover the solvent cutoff before adding
 skin. Both finite modes omit pairs at and beyond the boundary from every

@@ -8,7 +8,22 @@ using cpu::GbHct;
 TEST(GbHct, ConstructorRejectsInvalidTablesAndSettings)
 {
     atv_test::checkConstructorRejectsInvalidTablesAndSettings<GbHct>();
+    EXPECT_THROW(GbHct({1}, {1}, GbHct::Mode::NoCutoff, 0), std::invalid_argument);
+    EXPECT_THROW(GbHct({1}, {1}, GbHct::Mode::NoCutoff, std::nullopt, 0), std::invalid_argument);
     EXPECT_THROW(GbHct({1}, {1}, static_cast<GbHct::Mode>(3), 5), std::invalid_argument);
+}
+
+TEST(GbHct, CutoffDistinguishesAbsenceFromNeighborRange)
+{
+    const GbHct whole({1}, {1});
+    EXPECT_EQ(whole.cutoff(), std::nullopt);
+    EXPECT_EQ(whole.neighbor_cutoff(), 0);
+    for (auto mode : {GbHct::Mode::CutoffNonPeriodic, GbHct::Mode::CutoffPeriodic})
+    {
+        const GbHct finite({1}, {1}, mode, 5);
+        EXPECT_EQ(finite.cutoff(), 5);
+        EXPECT_EQ(finite.neighbor_cutoff(), 5);
+    }
 }
 
 TEST(GbHct, BuildRejectsNonpositiveOffsetRadius) { atv_test::checkBuildRejectsNonpositiveOffsetRadius<GbHct>(); }
@@ -28,7 +43,7 @@ TEST(GbHct, LaunchAddsIsolatedSelfAndSurfaceEnergies)
     test::ListedFrame fixture(f, 5);
     auto& ctx = fixture.context;
     ctx.units = units::from_style("real");
-    GbHct gb({1.09}, {1}, GbHct::Mode::NoCutoff, 0, 1, 2);
+    GbHct gb({1.09}, {1}, GbHct::Mode::NoCutoff, std::nullopt, 1, 2);
     gb.build({ctx, f});
     f.meta.get(kEnergy) = 3;
     gb.launch({ctx, f, 0, 0});
@@ -52,7 +67,7 @@ TEST(GbHct, LaunchDifferentiatesTheMovingLowerLimitOnANeutralScreen)
     test::ListedFrame fixture(f, 5);
     auto& ctx = fixture.context;
     ctx.units = units::from_style("real");
-    GbHct gb({1.09, 2.09}, {1, 1}, GbHct::Mode::NoCutoff, 0, 1, 2, 0);
+    GbHct gb({1.09, 2.09}, {1, 1}, GbHct::Mode::NoCutoff, std::nullopt, 1, 2, 0);
     gb.build({ctx, f});
     gb.launch({ctx, f, 0, 0});
     // HCT with a=1, b=2, r=1/2 Å has limits 3/2 and 5/2. Only atom 0

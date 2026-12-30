@@ -6,6 +6,7 @@
 #include "atomiverse/potentials/internal/gb_obc2.h"
 #include <array>
 #include <numbers>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -30,12 +31,13 @@ class GbHct final : public Potential, public NeighborConsumer
     /// @param radii Intrinsic radii greater than 0.009 nm, in run lengths.
     /// @param scales Dimensionless screening factors.
     /// @param mode Pair traversal convention.
-    /// @param cutoff Run length units, zero for NoCutoff.
+    /// @param cutoff Finite positive distance in run lengths for cutoff modes. Omit for NoCutoff.
     /// @param solute Relative solute permittivity.
     /// @param solvent Relative solvent permittivity.
     /// @param gamma ACE coefficient in kJ/mol/nm².
-    GbHct(std::vector<double> radii, std::vector<double> scales, Mode mode = Mode::NoCutoff, double cutoff = 0,
-          double solute = 1, double solvent = 78.3, double gamma = 28.3919551 / (4 * std::numbers::pi));
+    GbHct(std::vector<double> radii, std::vector<double> scales, Mode mode = Mode::NoCutoff,
+          std::optional<double> cutoff = std::nullopt, double solute = 1, double solvent = 78.3,
+          double gamma = 28.3919551 / (4 * std::numbers::pi));
     /// @brief Intrinsic radii indexed by atom type.
     /// @return Radii in run lengths before applying the offset.
     [[nodiscard]] std::span<const double> radii() const { return model_.radii; }
@@ -45,6 +47,12 @@ class GbHct final : public Potential, public NeighborConsumer
     /// @brief Configured pair traversal.
     /// @return Cutoff and periodicity convention.
     [[nodiscard]] Mode mode() const { return model_.mode; }
+    /// @brief Configured solvent cutoff.
+    /// @return Distance in run lengths, or std::nullopt for NoCutoff.
+    [[nodiscard]] std::optional<double> cutoff() const
+    {
+        return mode() == Mode::NoCutoff ? std::nullopt : std::optional{model_.cutoff};
+    }
     /// @brief Solute dielectric constant.
     /// @return Relative permittivity.
     [[nodiscard]] double solute() const { return model_.solute; }

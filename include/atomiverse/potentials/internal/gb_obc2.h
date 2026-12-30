@@ -60,7 +60,8 @@ struct ObcModel
         if (mode != Mode::NoCutoff && mode != Mode::CutoffPeriodic && mode != Mode::CutoffNonPeriodic)
             throw std::invalid_argument(std::string(name) + ": select a valid cutoff mode");
         if (!std::isfinite(cutoff) || (mode == Mode::NoCutoff ? cutoff != 0 : cutoff <= 0))
-            throw std::invalid_argument(std::string(name) + ": use zero for NoCutoff or a positive cutoff");
+            throw std::invalid_argument(std::string(name) +
+                                        ": cutoff modes require a finite positive cutoff, NoCutoff takes none");
     }
 
     [[nodiscard]] double dielectric_difference() const { return 1 / solvent - 1 / solute; }

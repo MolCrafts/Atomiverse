@@ -61,7 +61,7 @@ struct ObcWalk
         const int n = f.nlocal();
         if (self.tags_.size() != static_cast<size_t>(n))
             throw std::runtime_error(std::string(name) + ": rebuild after changing atom count");
-        const bool cut = self.model_.cutoff > 0;
+        const bool cut = self.model_.mode != Mode::NoCutoff;
         const auto* list = (listed || cut) ? ctx.runtime.md.pair_list : nullptr;
         if ((listed || cut) && !list)
             throw std::runtime_error(std::string(name) + ": install a half neighbor list");

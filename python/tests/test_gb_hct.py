@@ -37,6 +37,21 @@ def test_constructor_preserves_read_only_inputs():
     np.testing.assert_array_equal(gb.scales, inputs["scales"])
 
 
+def test_constructor_without_cutoff():
+    assert GbHct([1.5], [0.8]).cutoff is None
+    assert GbHct([1.5], [0.8], cutoff=None).cutoff is None
+
+
+@pytest.mark.parametrize("mode", [GbHct.Mode.CutoffNonPeriodic, GbHct.Mode.CutoffPeriodic])
+def test_constructor_requires_finite_positive_cutoff(mode):
+    assert GbHct([1.5], [0.8], mode, 5).cutoff == 5
+    with pytest.raises(ValueError, match="cutoff"):
+        GbHct([1.5], [0.8], mode)
+    for cutoff in (None, 0, -1, np.nan, np.inf):
+        with pytest.raises(ValueError, match="cutoff"):
+            GbHct([1.5], [0.8], mode, cutoff)
+
+
 @pytest.mark.parametrize("options", [{"kappa": 0.1}, {"SA": "LCPO"}])
 def test_constructor_rejects_unsupported_models(options):
     with pytest.raises(TypeError):
@@ -44,7 +59,7 @@ def test_constructor_rejects_unsupported_models(options):
 
 
 @pytest.mark.parametrize(
-    "options", [{"gamma": -1}, {"gamma": np.nan}, {"solvent": 0}, {"solute": np.inf}, {"cutoff": 1}]
+    "options", [{"gamma": -1}, {"gamma": np.nan}, {"solvent": 0}, {"solute": np.inf}, {"cutoff": 0}, {"cutoff": 1}]
 )
 def test_constructor_rejects_invalid_parameters(options):
     with pytest.raises(ValueError, match="GbHct"):
@@ -53,7 +68,7 @@ def test_constructor_rejects_invalid_parameters(options):
 
 @pytest.mark.parametrize("mode", _MODES)
 def test_run_requires_registered_list(mode):
-    gb = GbHct([1.5], [0.8], mode, 0 if mode == GbHct.Mode.NoCutoff else 5)
+    gb = GbHct([1.5], [0.8], mode, None if mode == GbHct.Mode.NoCutoff else 5)
     with pytest.raises(RuntimeError, match="neighbor"):
         atv.Evaluate(units="real").set_evaluator(gb).run(_frame())
 
@@ -70,7 +85,7 @@ if hasattr(_cpp._Evaluate, "set_neighbor"):
     @pytest.mark.parametrize("part", ["polar", "ace", "total"])
     def test_run_matches_directed_screening_and_cutoff_pins(mode, part):
         options = {"gamma": 0.0} if part == "polar" else {}
-        gb = GbHct([1.0, 2.0, 1.637], [1.0, 1.0, 0.73], _MODES[mode], 10.0 if mode else 0.0, **options)
+        gb = GbHct([1.0, 2.0, 1.637], [1.0, 1.0, 0.73], _MODES[mode], 10.0 if mode else None, **options)
         driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(12.0, 0.5)).set_evaluator(gb)
         for index, r in enumerate(_DISTANCES):
             a = np.array([38.75 if mode == 2 else 10.0, 10.0, 10.0])
