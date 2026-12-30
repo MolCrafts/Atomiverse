@@ -277,3 +277,4 @@ potentials.dispersion-d3,force-fields/classical-two-body-d3-dispersion-pbe
 potentials.pppm-tip4p-slab,force-fields/implicit-tip4p-with-screened-coulomb-and-ik-pppm
 scf.ri-ump2,post-hf/ri-mp2
 scf.ccsd-density,post-hf/ccsd-one-and-two-body-densities
+potentials.pair-local-density,force-fields/type-selective-local-density-embedding

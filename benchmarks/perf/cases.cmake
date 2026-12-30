@@ -48,6 +48,7 @@ atv_perf_cases(SOURCES md/metad_multi_cpu.cpp REQUIRES PATH MD POTENTIALS NEIGHB
 atv_perf_cases(SOURCES md/opes_1d_cpu.cpp REQUIRES PATH MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/pair_colloid_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/pair_morse_smooth_linear_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
+atv_perf_cases(SOURCES md/pair_local_density_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/pair_table_spline_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/pppm_tip4p_slab.cpp REQUIRES POTENTIALS NEIGHBOR KSPACE EVALUATE FP64)
 atv_perf_cases(SOURCES md/three_body_table_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)

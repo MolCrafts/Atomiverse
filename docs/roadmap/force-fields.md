@@ -160,6 +160,7 @@ stack, which reduces the total only.
 | ReaxFF corrected bond orders and bond energy | ✓ | ○ | Single rank, real or metal units. Dissociation and terminal triple-bond stabilization only. [evidence](../../python/tests/test_reaxff_bonds.py) |
 | Classical two-body D3 dispersion (PBE) | ✓ | ○ | Single rank in metal units, H through Pu. Zero, BJ and both modified fits with coordination forces and virial. [evidence](../../python/tests/test_dispersion_d3.py) |
 | Tabulated three-body potentials | ✓ | ○ | [evidence](../../python/tests/test_three_body_table.py) |
+| Type-selective local-density embedding | ✓ | ○ | [evidence](../../python/tests/test_pair_local_density.py) |
 | Tersoff | ✓ | ○ | Original style with ordered triples and radial shift through Evaluate in metal units. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/tersoff) |
 
 ## 5. Coarse-grained / ML

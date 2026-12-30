@@ -1239,6 +1239,70 @@ are in kcal/mol and kcal/(mol Å). The same mesh option works for local
 fixed-cell MD. Open z adds no confining force. The reported mesh virial
 omits the slab correction, so do not use it for slab stress or pressure.
 
+### Local-density embedding
+
+Use `atv.potentials.pair.LocalDensity(windows)` to assign each selected
+atom an energy that depends on the weighted number of neighbors of
+specified types. For example, this window counts type 1 neighbors of
+type 0 centers in a periodic cell.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(16.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("mass", np.full(2, 39.948))
+atoms.insert("x", np.array([4.0, 7.0]))
+atoms.insert("y", np.array([4.0, 4.0]))
+atoms.insert("z", np.array([4.0, 4.0]))
+frame["atoms"] = atoms
+
+windows = [(1.2, 4.6, [0], [1], 0, 4, [0.03, -0.20, 0.17, 0.09, 0.34])]
+term = atv.potentials.pair.LocalDensity(windows)
+run = atv.Evaluate(device="cpu", units="metal")
+run.set_neighbor(atv.neighbor.NeighborList(term.cutoff, 0.3))
+run.set_evaluator(term)
+run.run(frame)
+print(frame.meta["energy_pair"], term.channel_energies, frame["atoms"]["fx"])
+```
+
+Each tuple contains `(inner, outer, center_types, neighbor_types,
+rho_min, rho_max, energies)`. Give radii in run lengths with
+$0 \le R_{in} < R_{out}$, and at least two energies in run units on a
+uniform dimensionless grid including both bounds. The spacing is
+$(\rho_{max}-\rho_{min})/(M-1)$ for $M$ samples. Each type list contains
+distinct nonnegative `atoms.type_id` values. The two lists can overlap.
+Unlisted types are spectators. Any positive number of windows is valid.
+A warning flags a count different from the square of the number of
+participating types.
+
+For each window, $\rho_i=\sum_{j\in B} w(r_{ij}^2)$ counts neighbors
+of types $B$ using the registered half list and its periodic images.
+The weight is one inside the inner radius and zero beyond the outer
+radius. In the shell, $t=(r^2-R_{in}^2)/(R_{out}^2-R_{in}^2)$ and
+$w=1-3t^2+2t^3$. Special-bond weights do not scale these counts.
+
+The [Sanyal–Shell model](https://doi.org/10.1063/1.4958629) adds
+$\sum_{i\in A} F(\rho_i)$ for center types $A$, including isolated
+centers. The clamped cubic spline $F$ has zero endpoint slopes and
+constant extensions. In the shell each allowed direction contributes
+$12 t(1-t) F'(\rho_i)/(R_{out}^2-R_{in}^2)$ to the force multiplier
+on $\mathbf r_i-\mathbf r_j$. The two directions contribute to one
+pair virial. Read `term.windows` for the inputs and `term.channel_energies`
+for the latest sums in input order.
+
+Each rank needs a complete Frame. The driver rejects spatial decomposition
+before partitioning the atoms, leaving the input rows intact. The list must cover
+`term.cutoff`, the largest outer radius, before skin. For initial MD
+forces use `atv.md.MD(dt=0.005, device="cpu", units="metal")` with the
+same registrations and call `run.run(frame, 0)`.
+
 ### E3B water correction
 
 E3B adds a short-range oxygen repulsion and three hydrogen-bond terms

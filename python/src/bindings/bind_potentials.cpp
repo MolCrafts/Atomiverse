@@ -888,6 +888,18 @@ void bind_pairs(nb::module_& m)
             "cutoff", [](const Table& p) { return p.pair_cutoff(); },
             "Largest interaction radius in run length units.");
 
+    using Density = cpu::PairLocalDensity;
+    nb::class_<Density, cpu::Component>(
+        m, "PairLocalDensity",
+        "Local execution with a covering NeighborList. Each window is (inner, outer, center_types, "
+        "neighbor_types, rho_min, rho_max, energies). Use run lengths and energies, dimensionless "
+        "density bounds and uniformly spaced samples with flat endpoint tangents.")
+        .def(nb::init<std::vector<Density::Window>>(), nb::arg("windows"))
+        .def_prop_ro("windows", &Density::windows, "Input windows in channel order.")
+        .def_prop_ro(
+            "cutoff", [](const Density& p) { return p.pair_cutoff(); }, "Largest outer length before skin.")
+        .def_prop_ro("channel_energies", &Density::channel_energies, "Last site sums in run energy units.");
+
     using E3B = cpu::PairE3B;
     nb::class_<E3B>(
         m, "PairE3B",
