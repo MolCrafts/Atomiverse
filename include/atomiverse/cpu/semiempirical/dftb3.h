@@ -196,8 +196,8 @@ class DFTB3 : public cpu::Semiempirical,
     struct Molecular;
     std::shared_ptr<Molecular> workspace_;
     void prepare_(Frame& frame, Runtime* host);
-    void evaluate_(Frame& /*f*/, bool /*want_forces*/, bool /*accumulate*/, const LaunchContext* launch);
-    double molecular(Frame& /*f*/, bool /*want_forces*/, bool /*accumulate*/, const LaunchContext* launch);
+    void evaluate_(Frame& frame, bool want_forces, const LaunchContext* launch_ctx);
+    double molecular(Frame& frame, bool want_forces, const LaunchContext* launch_ctx);
     double e2_ = 0;
     double e3_ = 0;
     double scc_residual_ = 0;

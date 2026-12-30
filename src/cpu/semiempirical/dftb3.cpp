@@ -644,25 +644,27 @@ void DFTB3::set_hubbard_derivatives(const std::array<double, 96>& derivatives_ha
     hubbard_du_ha_ = derivatives_ha;
 }
 
-void DFTB3::launch(const LaunchContext& ctx) { evaluate_(ctx.frame, ctx.forces_requested, true, &ctx); }
+void DFTB3::launch(const LaunchContext& ctx) { evaluate_(ctx.frame, ctx.forces_requested, &ctx); }
 
 ATV::electronic::EnergyResult DFTB3::calc_energy(Frame& frame)
 {
-    evaluate_(frame, false, false, nullptr);
+    evaluate_(frame, false, nullptr);
     return result_();
 }
 
-void DFTB3::calc_forces(Frame& frame) { evaluate_(frame, true, false, nullptr); }
+void DFTB3::calc_forces(Frame& frame) { evaluate_(frame, true, nullptr); }
 
-void DFTB3::evaluate_(Frame& f, bool want_forces, bool accumulate, const LaunchContext* launch_ctx)
+void DFTB3::evaluate_(Frame& f, bool want_forces, const LaunchContext* launch_ctx)
 {
+    const bool accumulate = launch_ctx != nullptr;
+    auto* host = launch_ctx ? launch_ctx->runtime.exec.runtime : nullptr;
     if (sk_set_ != DftbSkSet::ThreeOb && units::needs_conversion(f, "electronic"))
     {
         units::evaluate_in(f, "electronic", [&](Frame& native) {
             std::optional<Runtime::ScopedFrame> binding;
-            if (launch_ctx && launch_ctx->runtime.exec.runtime)
-                binding.emplace(*launch_ctx->runtime.exec.runtime, native);
-            evaluate_(native, want_forces, accumulate, launch_ctx);
+            if (host)
+                binding.emplace(*host, native);
+            evaluate_(native, want_forces, launch_ctx);
         });
         accept_results_(f);
         return;
@@ -697,7 +699,7 @@ void DFTB3::evaluate_(Frame& f, bool want_forces, bool accumulate, const LaunchC
     };
     if (sk_set_ == DftbSkSet::ThreeOb)
     {
-        publish_energy(molecular(f, want_forces, accumulate, launch_ctx));
+        publish_energy(molecular(f, want_forces, launch_ctx));
         accept_results_(f);
         return;
     }
@@ -739,7 +741,7 @@ void DFTB3::evaluate_(Frame& f, bool want_forces, bool accumulate, const LaunchC
     const int n_occ = static_cast<int>(std::lround(n_elec)) / 2;
 
     const SccSolution sol = solve_scc(f, type.data(), x, y, z, el, hubbard_du_ev, ao0, n_at, n_ao, n_occ, tol(),
-                                      max_iter(), mix_beta(), launch_ctx ? launch_ctx->runtime.exec.runtime : nullptr);
+                                      max_iter(), mix_beta(), host);
     e2_ = sol.e2;
     e3_ = sol.e3;
     scc_residual_ = sol.residual;

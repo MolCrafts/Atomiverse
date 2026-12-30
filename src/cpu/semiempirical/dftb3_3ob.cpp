@@ -329,10 +329,10 @@ void DFTB3::destroy(const DestroyContext& ctx)
     workspace_.reset();
 }
 
-double DFTB3::molecular(Frame& f, bool want_forces, bool accumulate, const LaunchContext* launch_ctx)
+double DFTB3::molecular(Frame& f, bool want_forces, const LaunchContext* launch_ctx)
 {
     std::optional<Molecular> local;
-    if (!accumulate)
+    if (!launch_ctx)
     {
         local.emplace(f, nullptr, *this);
     }
@@ -347,14 +347,8 @@ double DFTB3::molecular(Frame& f, bool want_forces, bool accumulate, const Launc
     {
         const double reach = neighbor_cutoff() / w.to_angstrom;
         const double scale = w.to_angstrom * units::kAngstromInBohr;
-        if (launch_ctx)
-        {
-            rows.emplace(*launch_ctx, reach, scale);
-        }
-        else
-        {
-            rows.emplace(snapshot.emplace(f, reach, NeighborListMode::Full).context(), reach, scale);
-        }
+        const auto& ctx = launch_ctx ? *launch_ctx : snapshot.emplace(f, reach, NeighborListMode::Full).context();
+        rows.emplace(ctx, reach, scale);
     }
     const auto* images = rows ? &*rows : nullptr;
     const double rep = w.prepare_geometry(f, *this, images);
@@ -368,7 +362,7 @@ double DFTB3::molecular(Frame& f, bool want_forces, bool accumulate, const Launc
     set_energy_ev_((band + rep) * units::kHartreeInEv + e2_ + e3_);
     mutable_charges_().resize(w.q.size());
     std::ranges::transform(w.q, mutable_charges_().begin(), std::negate{});
-    w.publish(f, want_forces, accumulate, images);
+    w.publish(f, want_forces, launch_ctx != nullptr, images);
     return energy_ev_() * w.from_ev;
 }
 } // namespace ATV::cpu::semiempirical
