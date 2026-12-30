@@ -63,6 +63,7 @@ struct DFTB0::Workspace
     [[nodiscard]] int update_basis(const Frame& f);
     void solve(const Frame& f, bool want_forces);
     void solve_3ob(const internal::DftbImages& images, bool want_forces);
+    void forces_3ob(const internal::DftbImages& images);
     void assemble(const Frame& f);
     void analytic_forces(const Frame& f);
 
@@ -85,6 +86,34 @@ struct DFTB0::Workspace
         std::vector<std::array<double, 4>> nearest;
         std::vector<int> owners;
         std::vector<std::array<double, 3>> forces;
+
+        // A short cell can supply several shifted rows of the same owner.
+        // Reset only touched slots. Lexicographic order settles equal radii.
+        void bonds(const internal::DftbImages& images, int a, auto visit)
+        {
+            owners.clear();
+            images.bonds(a, [&](int b, double x, double y, double z, double r) {
+                if (b <= a)
+                    return;
+                auto& best = nearest[b];
+                const std::array candidate{r, x, y, z};
+                if (std::isinf(best[0]))
+                {
+                    owners.push_back(b);
+                }
+                else if (best < candidate)
+                {
+                    return;
+                }
+                best = candidate;
+            });
+            for (int b : owners)
+            {
+                auto& best = nearest[b];
+                visit(b, best);
+                best[0] = std::numeric_limits<double>::infinity();
+            }
+        }
     };
     std::vector<Row> rows;
     std::unique_ptr<linalg::GeneralizedEigenSolver> eigen;
@@ -100,9 +129,13 @@ DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
         throw std::invalid_argument("DFTB0: invalid atom count");
     n_at = f.nlocal();
     if (method.sk_set() == DftbSkSet::ThreeOb)
+    {
         threeob.resize(n_at);
+    }
     else
+    {
         el.resize(n_at);
+    }
     ao0.resize(n_at + 1, 0);
     n_occ = update_basis(f);
     n_ao = ao0.back();
@@ -465,28 +498,6 @@ void DFTB0::Workspace::solve_3ob(const internal::DftbImages& images, bool want_f
 {
     H0.fill(0.);
     S.fill(0.);
-    // A short cell can supply several shifted rows of the same owner.
-    // Reset only touched slots. Lexicographic order settles equal radii.
-    auto bonds = [&](int a, Row& row, auto visit) {
-        row.owners.clear();
-        images.bonds(a, [&](int b, double x, double y, double z, double r) {
-            if (b <= a)
-                return;
-            auto& best = row.nearest[b];
-            const std::array candidate{r, x, y, z};
-            if (std::isinf(best[0]))
-                row.owners.push_back(b);
-            else if (best < candidate)
-                return;
-            best = candidate;
-        });
-        for (int b : row.owners)
-        {
-            auto& best = row.nearest[b];
-            visit(b, best);
-            best[0] = std::numeric_limits<double>::infinity();
-        }
-    };
     double repulsion = 0.;
     bool coincident = false;
 #ifdef _OPENMP
@@ -508,7 +519,7 @@ void DFTB0::Workspace::solve_3ob(const internal::DftbImages& images, bool want_f
             S(ia + i, ia + i) = 1.;
         }
         double rep = 0.;
-        bonds(a, row, [&](int b, const auto& bond) {
+        row.bonds(images, a, [&](int b, const auto& bond) {
             const auto& [r, x, y, z] = bond;
             if (r <= 1e-12)
             {
@@ -557,8 +568,12 @@ void DFTB0::Workspace::solve_3ob(const internal::DftbImages& images, bool want_f
         if (!std::isfinite(charges[a]))
             throw std::runtime_error("DFTB0: non-finite Mulliken charge");
     }
-    if (!want_forces)
-        return;
+    if (want_forces)
+        forces_3ob(images);
+}
+
+void DFTB0::Workspace::forces_3ob(const internal::DftbImages& images)
+{
     // Recycle S for shift*P - W = 2 D D^T, D_i = sqrt(shift - eps_i) C_i.
     // The highest occupied energy bounds every weight even for mixed signs.
     const double shift = spectrum(n_occ - 1);
@@ -572,6 +587,7 @@ void DFTB0::Workspace::solve_3ob(const internal::DftbImages& images, bool want_f
     for (auto& row : rows)
         std::ranges::fill(row.forces, std::array<double, 3>{});
 #ifdef _OPENMP
+    const int workers = std::min(static_cast<int>(rows.size()), omp_get_max_threads());
 #pragma omp parallel for schedule(static, 1) num_threads(workers) if (workers > 1)
 #endif
     for (int a = 0; a < n_at; ++a)
@@ -584,7 +600,7 @@ void DFTB0::Workspace::solve_3ob(const internal::DftbImages& images, bool want_f
         auto& row = rows[thread];
         auto& [dh, ds] = derivatives[thread];
         const auto& ea = *threeob[a];
-        bonds(a, row, [&](int b, const auto& bond) {
+        row.bonds(images, a, [&](int b, const auto& bond) {
             const auto& [r, x, y, z] = bond;
             const auto& eb = *threeob[b];
             const double slope = internal::rep_3ob_dr(internal::pair_3ob(ea.z, eb.z), r) / r;

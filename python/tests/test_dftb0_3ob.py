@@ -169,7 +169,7 @@ def test_calc_forces_clears_results_after_coincidence():
     np.testing.assert_array_equal(frame["atoms"]["fx"], old[:, 0])
 
 
-@needs("ATV_BUILD_EVALUATE", "ATV_BUILD_POTENTIALS")
+@needs("ATV_BUILD_POTENTIALS")
 @pytest.mark.parametrize("units,reach", [("electron", 14.0), ("nano", 0.75)])
 def test_driver_uses_parent_length_for_list(units, reach):
     frame = atv.units.convert(_frame(A), units)
