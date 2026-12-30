@@ -1,3 +1,10 @@
+// atv_perf run --case md.bond-gaussian-cpu --size 37 --steps 10 --threads 1 --warmup 1 --repeats 1
+// Use --artifacts snapshots for the common melt. Join chains by tag, alternating types within each chain.
+// 50,653 beads, 1,369 chains, density 0.8, unshifted LJ cutoff 2.5, skin 0.3, unit special weights.
+// Best of five alternating samples on one AMD EPYC 9655 thread. LAMMPS 22 Jul 2025 Update 4
+// used ten run 0 pre yes post no calls per sample. Native 0.150248 s vs 1.001079 s.
+// Ten Python Evaluate.run calls took 0.167462 s vs 0.814504 s.
+
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
