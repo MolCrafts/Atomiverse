@@ -149,7 +149,7 @@ scf.tda-nac,excited-states/tda-nac-vectors,PySCF,
 scf.tdhf,excited-states/tdhf-rpa-rhf,PySCF,--size 30
 scf.uhf,hartree-fock/uhf-molecular-energy,PySCF,
 scf.uhf-tda,excited-states/spin-conserving-cis-tda-uhf,PySCF,--variant h32
-scf.uks-beta-imom,dft/uks-δks-frozen-imom,PySCF,--size 8 --threads 1
+scf.uks-beta-imom,dft/uks-δks-frozen-imom,PySCF,--size 7 --threads 1
 scf.uks-tda,excited-states/tda-tddft-uks,PySCF,
 scf.ump2,post-hf/ump2,PySCF,--variant warm --size 13
 semiempirical.dftb-d3-atm,semiempirical/dftb-d3-three-body-atm,DFTB+,
