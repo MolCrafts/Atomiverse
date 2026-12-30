@@ -3,6 +3,8 @@
 
 #include "atomiverse/cpu/scf/internal/pcm.h"
 
+#include "rys_pair.h"
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -13,6 +15,7 @@
 #include <xtensor/core/xmath.hpp>
 #include <xtensor/generators/xbuilder.hpp>
 
+#include "atomiverse/core/gto.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
@@ -391,7 +394,14 @@ void Pcm::prepare(const std::vector<native::Shell>& shells, const xt::xtensor<do
         return;
 
     const auto blocks = blocks_from_shells(shells);
-    const int n_blocks = static_cast<int>(blocks.size());
+    // Each AO product is independent of the surface point. Prepare it once
+    // for all columns, with zero Schwarz budget to keep every primitive.
+    std::vector<RysPair> pairs;
+    pairs.reserve(blocks.size() * (blocks.size() + 1) / 2);
+    for (std::size_t i = 0; i < blocks.size(); ++i)
+        for (std::size_t j = 0; j <= i; ++j)
+            pairs.emplace_back(blocks[i], blocks[j], 0.0);
+
     const int nt = n_tesserae();
     // One contiguous column per surface charge for both BLAS contractions.
 #pragma omp parallel
@@ -412,26 +422,45 @@ void Pcm::prepare(const std::vector<native::Shell>& shells, const xt::xtensor<do
             const double norm = native::phys_norm(alpha);
             const auto& point = pos_[ku];
             const native::ShellBlock probe{1, &alpha, &norm, {point[0], point[1], point[2]}, 0, 1, 0};
-            for (int i = 0; i < n_blocks; ++i)
+            const RysPair charge(probe, probe, 0.0);
+            for (const auto& pair : pairs)
             {
-                for (int j = 0; j <= i; ++j)
+                const auto& A = pair.a;
+                const auto& B = pair.b;
+                if (A.l == 0 && B.l == 0)
                 {
-                    const auto& A = blocks[static_cast<std::size_t>(i)];
-                    const auto& B = blocks[static_cast<std::size_t>(j)];
-                    const int nab = A.n_cart * B.n_cart;
-                    std::fill_n(buf, nab, 0.0);
-                    native::eri_block(A, B, probe, probe, buf);
-                    for (int ia = 0; ia < A.n_cart; ++ia)
+                    // The general ssss kernel recomputes the bra. For a unit
+                    // Gaussian of exponent q, an s product of exponent p gives
+                    // (2π/p) sqrt(t) F₀(pt |P-s|²), t = q/(p+q).
+                    const double q = 2.0 * alpha;
+                    double v = 0.0;
+                    for (const auto& product : pair.products)
                     {
-                        for (int ib = 0; ib < B.n_cart; ++ib)
-                        {
-                            const double v = buf[static_cast<std::size_t>(ia * B.n_cart + ib)];
-                            const int row = A.ao_start + ia;
-                            const int col = B.ao_start + ib;
-                            V[row * shells.size() + col] = -v;
-                            if (i != j)
-                                V[col * shells.size() + row] = -v;
-                        }
+                        const double p = product.exponent;
+                        const double t = q / (p + q);
+                        const double dx = product.center[0] - point[0];
+                        const double dy = product.center[1] - point[1];
+                        const double dz = product.center[2] - point[2];
+                        const double r2 = dx * dx + dy * dy + dz * dz;
+                        v += product.coefficient / p * std::sqrt(t) * ATV::boys_f0(p * t * r2);
+                    }
+                    buf[0] = 2.0 * units::pi * v;
+                }
+                else
+                {
+                    std::fill_n(buf, A.n_cart * B.n_cart, 0.0);
+                    pair.accumulate(charge, buf, 0.0);
+                }
+                for (int ia = 0; ia < A.n_cart; ++ia)
+                {
+                    for (int ib = 0; ib < B.n_cart; ++ib)
+                    {
+                        const double v = buf[static_cast<std::size_t>(ia * B.n_cart + ib)];
+                        const int row = A.ao_start + ia;
+                        const int col = B.ao_start + ib;
+                        V[row * shells.size() + col] = -v;
+                        if (A.ao_start != B.ao_start)
+                            V[col * shells.size() + row] = -v;
                     }
                 }
             }
