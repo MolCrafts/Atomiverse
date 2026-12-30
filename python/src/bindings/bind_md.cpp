@@ -1625,15 +1625,23 @@ void bind_md(nb::module_& m)
              "Set the CG iteration limit. Failure raises RuntimeError before charge write-back.")
         .def_prop_ro("tol", &BO::tol, "Relative CG residual tolerance.")
         .def_prop_ro("max_iter", &BO::max_iter, "Maximum iterations per CG solve.")
-        .def_prop_ro("last_iters", &BO::last_iters, "Last primary CG iteration count, zero for Cholesky.")
+        .def_prop_ro("last_iters", &BO::last_iters,
+                     "Last primary CG iteration count, zero for Cholesky. Changing the predictor order preserves it.")
         .def("set_predictor", &BO::set_predictor, nb::arg("order"),
-             "Use K+1 converged steps to seed finite-cell CG for orders K from 1 to 30. "
-             "Changing K clears history. Zero disables prediction and is the only slab setting. "
-             "Finite-cell orders above 30 raise OverflowError.")
+             "Use K+1 converged physical steps to seed CG for orders K from 1 to 30. "
+             "Cold slab CG shares the compensating charge equally. Warm guesses match the current total. "
+             "Changing K, including disabling prediction with zero, immediately clears history, "
+             "last_used_predictor and last_slab_guess but preserves last_iters. Setting the same K "
+             "preserves history and all diagnostics. Orders above 30 raise OverflowError.")
         .def_prop_ro("predictor_order", &BO::predictor_order, "ASPC order K, zero by default.")
         .def_prop_ro("predictor_history_size", &BO::predictor_history_size,
-                     "Stored unconstrained solutions, up to K+2 including the spare slot.")
-        .def_prop_ro("last_used_predictor", &BO::last_used_predictor, "Whether ASPC seeded the last primary CG solve.")
+                     "Stored physical slab or unconstrained finite-cell solutions, up to K+2 including the spare slot.")
+        .def_prop_ro("last_used_predictor", &BO::last_used_predictor,
+                     "Whether ASPC seeded the last primary CG solve. Changing the predictor order "
+                     "immediately resets this flag to False.")
+        .def_prop_ro("last_slab_guess", &BO::last_slab_guess,
+                     "Copy of the projected ASPC charges [e] in ascending tag order, empty unless ASPC seeded slab CG. "
+                     "Changing the predictor order immediately clears the guess.")
         .def("set_thomas_fermi", nb::overload_cast<double, double>(&BO::set_thomas_fermi), nb::arg("l_tf"),
              nb::arg("site_density"),
              "Set Thomas–Fermi screening length [Å] and common site density [1/Å³]. "

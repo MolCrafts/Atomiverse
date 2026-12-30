@@ -1505,13 +1505,15 @@ def _charged_slab():
     )
 
 
-def _electrode_slab_cg(frame, want):
+def _electrode_slab_cg(frame, want, order=0):
     bo = atv.md.ConstPotBO(1.4, 0.5, 10, 1e-20)
     bo.set_solver("cg")
     bo.set_convergence(1e-13)
     bo.add_electrode(1, -0.35)
     bo.add_electrode(2, 0.6, 1.9)
-    _start(frame, atv.md.ChargingWork([1, 2], [-0.35, 0.6]), observers=(bo,))
+    bo.set_predictor(order)
+    _start(frame, atv.md.ChargingWork([1, 2], [-0.35, 0.6]), observers=(bo,), steps=order + 2 if order else 0)
+    assert bo.last_used_predictor is (order > 0)
 
 
 def _electrode_slab_hardness(frame, want):
@@ -2844,6 +2846,7 @@ METHODS = [
     Method("widom-mixtures", lambda: replace(three_atoms(), types=np.array([0, 9, 3])), energy_only(_widom_insertion), frozenset({SYMMETRY}), ("ATV_BUILD_MC",)),
     Method("electrode-finite-field", three_atoms, _electrode_finite_field, frozenset({SYMMETRY}), (_FF, "ATV_BUILD_MD")),
     Method("electrode-slab-field", three_atoms, _electrode_slab_field, frozenset({FORCE, SYMMETRY}), (_FF, "ATV_BUILD_MD")),
+    Method("electrode-slab-aspc", _charged_slab, lambda frame, want: _electrode_slab_cg(frame, want, 2), frozenset({SYMMETRY}), ("ATV_BUILD_MD",)),
     Method("electrode-slab-cg", _charged_slab, _electrode_slab_cg, frozenset({FORCE, SYMMETRY}), ("ATV_BUILD_MD",)),
     Method("electrode-thomas-fermi", three_atoms, lambda frame, want: _electrode_finite_field(frame, want, screening=True), frozenset({SYMMETRY}), (_FF, "ATV_BUILD_MD")),
     Method("electrode-slab-hardness", polar_water, _electrode_slab_hardness, frozenset({FORCE}), (_FF, "ATV_BUILD_MD")),

@@ -373,3 +373,4 @@ semiempirical.dftb0-3ob,semiempirical/dftb0
 scf.rt-tdhf-uhf,excited-states/real-time-tdhf-uhf
 potentials.martini3,force-fields/martini-ibi
 md.spring-couple,molecular-dynamics/coupled-group-centers-of-mass-with-a-harmonic-spring
+md.electrode-slab-aspc,electrodes/charge-aspc-predictor
