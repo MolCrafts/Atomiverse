@@ -26,10 +26,9 @@ using linalg::c_mul;
 
 DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::map<int, double>& exponents, bool forces,
                    bool gaunt)
-    : pack(frame, basis, charge, false, {}, {}, false, true)
+    : pack(frame, basis, charge, false, {}, {}, false, true), n2(2 * pack.n_basis)
 {
     auto u = dhf_spinors(pack.view());
-    n2 = 2 * pack.n_basis;
     const auto [Vs, Ws] = dhf_attraction(pack.view(), u, exponents);
     const auto Ts = c_dagger_mul(u, c_mul(block_diag_real(pack.T), u));
     const auto Ss = c_dagger_mul(u, c_mul(block_diag_real(pack.S), u));
