@@ -348,7 +348,7 @@ scf.d3-atm,cpu,"1000 waters (3000 atoms), PBE-D3(BJ) with ATM, 3.1 Å spacing",1
 gpw.g0w0,cpu,"8 Si, SZV-GTH, 2x1x1 k mesh, 32 bands, PBE, 140 Ry, periodic exchange",1,AMD EPYC 9655 96-Core Processor,13.0265,PySCF 2.15.1,67.6009,5.19,b68818c6c,2026-12-30
 component.angle.cosine-periodic,cpu,"46,656 atoms, 23,328 angles, 600 steps",1,AMD EPYC 9655 96-Core Processor,0.15439,LAMMPS 2025.7.22.4.0,0.32485,2.10,0ff0a3424,2026-12-30
 gpw.xdm,cpu,"12 waters, GPW PBE DZVP-MOLOPT-GTH, isolated XDM",1,AMD EPYC 9655 96-Core Processor,3.90402,postg 1c227da0,37.8464,9.69,184138ac2,2026-12-30
-scf.dhf-forces,cpu,"11 HF molecules (22 atoms), STO-3G, full Dirac-Coulomb forces",1,AMD EPYC 9655 96-Core Processor,7.38018,PySCF 2.15.1,83.3703,11.30,ba490409c,2026-12-30
+scf.dhf-forces,cpu,"11 HF molecules (22 atoms), STO-3G, full Dirac-Coulomb forces",1,AMD EPYC 9655 96-Core Processor,7.00015,PySCF 2.15.1,85.5166,12.22,2c893e23f,2026-12-30
 scf.dhf,cpu,"23 HF (46 atoms), STO-3G, point nuclei, Gaunt",1,AMD EPYC 9655 96-Core Processor,8.41307,PySCF 2.15.1,79.0073,9.39,a9f804f70,2026-12-30
 scf.romp2-gradient,cpu,"OH + 9 waters, 29 atoms, STO-3G, diagonal doubles, 1e-4 Bohr",1,AMD EPYC 9655 96-Core Processor,23.2699,PySCF 2.15.1,83.5636,3.59,589cf5b98,2026-12-30
 scf.rks-ts-forces,cpu,"2 waters 4 Å apart, relaxed PBE/STO-3G Fine TS forces, 1e-11 Ha, residual 1e-10",1,AMD EPYC 9655 96-Core Processor,0.772847,PySCF 2.15.1 + HORTON 2.3.5 + libMBD 0.16.0 (four-point TS stencil),74.5911,96.51,f74018687,2026-12-30
