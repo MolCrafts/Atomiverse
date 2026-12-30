@@ -405,3 +405,4 @@ scf.uks-lsda-hessian,dft/rks-uks-hessian
 scf.sf-tda-direct,excited-states/spin-flip-tda-tddft
 scf.sf-tdhf-direct,excited-states/spin-flip-tda-tddft
 scf.ao-cross-overlap,hartree-fock/ao-cross-overlap-and-orbital-projection
+gpw.mlwf,dft/mlwf
