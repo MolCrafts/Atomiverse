@@ -9,6 +9,7 @@
 #include <exception>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <variant>
 
 #include <xtensor/containers/xtensor.hpp>
@@ -20,6 +21,7 @@
 #include "atomiverse/cpu/gpw/internal/one_electron.h"  // prim_overlap, prim_kinetic
 #include "atomiverse/cpu/gpw/internal/periodic.h"
 #include "atomiverse/cpu/gpw/internal/product_collint.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/orbital_tangent.h" // c_mul, c_dagger_mul (zgemm)
 
 #include <omp.h>
@@ -869,11 +871,19 @@ WindowPhases window_phases(const GaussianWindow& window, const UniformGrid& grid
         {
             const long first = image_index(window.lo[d], grid.n[d]);
             const long last = image_index(window.lo[d] + window.width[d] - 1, grid.n[d]);
+            const double fraction = std::remainder(kpts[k].frac[d], 1.0);
             for (long t = first; t <= last; ++t)
             {
+                // Preserve exact real phases at half-integral translations.
+                // sin(pi*t) roundoff would create spurious imaginary support.
+                if (std::abs(fraction) == 0.5)
+                {
+                    phases[k][d].emplace_back(t % 2 == 0 ? 1.0 : -1.0);
+                    continue;
+                }
                 // The function in image t of the window is the one of the
                 // atom moved by -t.
-                const double arg = -kTwoPi * kpts[k].frac[d] * static_cast<double>(t);
+                const double arg = -kTwoPi * fraction * static_cast<double>(t);
                 phases[k][d].emplace_back(std::cos(arg), std::sin(arg));
             }
         }
@@ -928,10 +938,168 @@ void sum_line_images(const GridBasisFunction& bf, const GaussianWindow& window, 
         }
     }
 }
+// Pack the columns X = [Re chi; Im chi] on their separate exact supports.
+// If a panel sees only home-cell values for an orbital, for example, it
+// needs no imaginary row even at general k. Both contractions now cost
+// O(points * (n_real + n_imag)^2) real operations without a phase cutoff.
+struct PanelWork
+{
+    static constexpr int width = 64;
+    BlochPanel scratch;
+    std::vector<unsigned char> present;
+    std::vector<double> y, matrix;
+
+    void pack(BlochPanel& panel, const Cplx* values, int nb, long first, int count)
+    {
+        auto& [active, x, nr, offset, length] = panel;
+        offset = first;
+        length = count;
+        present.assign(2 * static_cast<std::size_t>(nb), 0);
+        for (int g = 0; g < count; ++g)
+        {
+            const auto* row = reinterpret_cast<const double*>(values + static_cast<std::size_t>(g) * nb);
+            for (int i = 0; i < 2 * nb; ++i)
+                present[i] |= static_cast<unsigned char>(row[i] != 0);
+        }
+        active.clear();
+        for (int u = 0; u < nb; ++u)
+        {
+            if (present[2 * static_cast<std::size_t>(u)])
+                active.push_back(u);
+        }
+        nr = static_cast<int>(active.size());
+        for (int u = 0; u < nb; ++u)
+        {
+            if (present[2 * static_cast<std::size_t>(u) + 1])
+                active.push_back(u);
+        }
+        const auto n = active.size();
+        x.resize(n * count);
+        for (int g = 0; g < count; ++g)
+        {
+            const Cplx* row = values + static_cast<std::size_t>(g) * nb;
+            for (int i = 0; i < nr; ++i)
+                x[g * n + i] = row[active[i]].real();
+            for (std::size_t i = nr; i < n; ++i)
+                x[g * n + i] = row[active[i]].imag();
+        }
+    }
+
+    static long blocks(const KpointBasisGrid& grid, int ik)
+    {
+        return grid.panels.empty() ? (grid.npts + width - 1) / width : static_cast<long>(grid.panels[ik].size());
+    }
+
+    const BlochPanel& load(const KpointBasisGrid& grid, int ik, long t)
+    {
+        if (grid.panels.empty())
+        {
+            const long first = t * width;
+            pack(scratch, grid.chi[ik].data() + first * grid.nb, grid.nb, first,
+                 static_cast<int>(std::min<long>(width, grid.npts - first)));
+        }
+        const auto& panel = grid.panels.empty() ? scratch : grid.panels[ik][t];
+        y.resize(panel.x.size());
+        return panel;
+    }
+};
+
+// An xy strip owns all its z lines. Fold images exactly as for the dense
+// table, but keep only one strip per worker and pack neighbouring points
+// together. This limits the union of AO supports and pays the O(Ngrid Nao)
+// scan once per geometry, independent of spin and iteration count.
+void pack_spatial_panels(KpointBasisGrid& kbg, const UniformGrid& grid, const std::vector<GridBasisFunction>& basis,
+                         const std::vector<electronic::KPoint>& kpts, double eps)
+{
+    constexpr long side = 4;
+    const long nx = grid.n[0];
+    const long ny = grid.n[1];
+    const long nz = grid.n[2];
+    const long bx = (nx + side - 1) / side;
+    const long by = (ny + side - 1) / side;
+    const long bz = (nz + side - 1) / side;
+    struct Orbital
+    {
+        int index;
+        GaussianWindow window;
+        WindowPhases phases;
+    };
+    std::vector<Orbital> orbitals;
+    for (int u = 0; u < kbg.nb; ++u)
+    {
+        if (basis[u].empty())
+            continue;
+        GaussianWindow win(grid, basis[u], true, eps);
+        auto phases = window_phases(win, grid, kpts);
+        orbitals.push_back({u, std::move(win), std::move(phases)});
+    }
+    kbg.panels.resize(kpts.size());
+    for (auto& blocks : kbg.panels)
+        blocks.resize(bx * by * bz);
+#pragma omp parallel
+    {
+        PanelWork work;
+        std::vector<long> offsets(nz);
+        std::vector<double> line;
+        std::vector<Cplx> sums(kpts.size() * nz);
+        std::vector<Cplx> strip;
+#pragma omp for schedule(dynamic, 1)
+        for (long tile = 0; tile < bx * by; ++tile)
+        {
+            const long x0 = tile / by * side;
+            const long y0 = tile % by * side;
+            const long dx = std::min(side, nx - x0);
+            const long dy = std::min(side, ny - y0);
+            // All complete x strips precede this strip, then y strips of width dx.
+            const long base = (x0 * ny + dx * y0) * nz;
+            const long area = dx * dy;
+            const auto stride = static_cast<std::size_t>(area * nz) * kbg.nb;
+            strip.assign(kpts.size() * stride, Cplx{});
+            for (long row = 0; row < area; ++row)
+            {
+                const long i = x0 + row / dy;
+                const long j = y0 + row % dy;
+                for (long z = 0; z < nz; z += side)
+                {
+                    const long depth = std::min(side, nz - z);
+                    const long first = base + z * area + row * depth;
+                    for (long h = 0; h < depth; ++h)
+                    {
+                        offsets[z + h] = first + h - base;
+                        kbg.gidx[first + h] = (i * ny + j) * nz + z + h;
+                    }
+                }
+                for (const auto& [u, win, phases] : orbitals)
+                {
+                    const long x = wrap_index(i - win.lo[0], nx);
+                    const long y = wrap_index(j - win.lo[1], ny);
+                    if (x >= win.width[0] || y >= win.width[1])
+                        continue;
+                    line.resize(win.width[2]);
+                    sum_line_images(basis[u], win, grid, win.lo[0] + x, win.lo[1] + y, phases, eps, line, sums);
+                    for (std::size_t k = 0; k < kpts.size(); ++k)
+                    {
+                        for (long z = 0; z < nz; ++z)
+                            strip[k * stride + offsets[z] * kbg.nb + u] = sums[k * nz + z];
+                    }
+                }
+            }
+            for (std::size_t k = 0; k < kpts.size(); ++k)
+            {
+                for (long z = 0; z < nz; z += side)
+                {
+                    auto& panel = kbg.panels[k][tile * bz + z / side];
+                    work.pack(panel, strip.data() + k * stride + z * area * kbg.nb, kbg.nb, base + z * area,
+                              static_cast<int>(area * std::min(side, nz - z)));
+                }
+            }
+        }
+    }
+}
 } // namespace
 
 KpointBasisGrid build_kpoint_basis_grid(const UniformGrid& grid, const std::vector<GridBasisFunction>& basis,
-                                        const std::vector<electronic::KPoint>& kpts, double eps)
+                                        const std::vector<electronic::KPoint>& kpts, double eps, BlochLayout layout)
 {
     KpointBasisGrid kbg;
     const int nb = static_cast<int>(basis.size());
@@ -940,11 +1108,12 @@ KpointBasisGrid build_kpoint_basis_grid(const UniformGrid& grid, const std::vect
     kbg.nb = nb;
     kbg.npts = npts;
     kbg.weight = grid.weight();
-    // Diffuse bases in few-Bohr cells touch every point through some image, so
-    // every grid point is active (dense per-point storage; no CSR pruning).
-    kbg.gidx.resize(static_cast<std::size_t>(npts));
-    for (long g = 0; g < npts; ++g)
-        kbg.gidx[static_cast<std::size_t>(g)] = g;
+    if (layout == BlochLayout::panels)
+    {
+        kbg.gidx.resize(static_cast<std::size_t>(npts));
+        pack_spatial_panels(kbg, grid, basis, kpts, eps);
+        return kbg;
+    }
     kbg.chi.assign(static_cast<std::size_t>(nk), std::vector<Cplx>(static_cast<std::size_t>(npts) * nb, Cplx(0, 0)));
 
 #pragma omp parallel for schedule(dynamic, 1)
@@ -978,48 +1147,85 @@ KpointBasisGrid build_kpoint_basis_grid(const UniformGrid& grid, const std::vect
     return kbg;
 }
 
+std::vector<Cplx> KpointBasisGrid::unpack(std::size_t ik) const
+{
+    std::vector<Cplx> values(static_cast<std::size_t>(npts) * nb);
+    const auto& blocks = panels.at(ik);
+#pragma omp parallel for schedule(static)
+    for (const auto& panel : blocks)
+    {
+        const auto n = panel.active.size();
+        for (int g = 0; g < panel.count; ++g)
+        {
+            Cplx* row = values.data() + grid_index(panel.first + g) * nb;
+            for (int i = 0; i < panel.nr; ++i)
+                row[panel.active[i]].real(panel.x[g * n + i]);
+            for (std::size_t i = panel.nr; i < n; ++i)
+                row[panel.active[i]].imag(panel.x[g * n + i]);
+        }
+    }
+    return values;
+}
+
 void collocate_density_k(const KpointBasisGrid& kbg, int ik, const CplxMatrix& P_k, double wk, std::vector<double>& rho)
 {
-    const int nb = kbg.nb;
-    const long npts = kbg.npts;
-    const std::vector<Cplx>& chi = kbg.chi[static_cast<std::size_t>(ik)];
+    const long panels = PanelWork::blocks(kbg, ik);
 #pragma omp parallel
     {
-        std::vector<Cplx> y(static_cast<std::size_t>(nb));
-        std::vector<int> active(static_cast<std::size_t>(nb));
+        PanelWork work;
 #pragma omp for schedule(static)
-        for (long g = 0; g < npts; ++g)
+        for (long t = 0; t < panels; ++t)
         {
-            const Cplx* v = chi.data() + static_cast<std::size_t>(g) * nb;
-            int nactive = 0;
-            for (int u = 0; u < nb; ++u)
+            const auto& panel = work.load(kbg, ik, t);
+            const int count = panel.count;
+            const int n = static_cast<int>(panel.active.size());
+            if (n == 0)
+                continue;
+            // For X = [Re chi; Im chi], Re(chi^T P conj(chi)) = X^T M X
+            // with M = [[Re P, Im P], [-Im P, Re P]]. Hermitian P makes M
+            // symmetric. Pack each diagonal block and double its cross terms
+            // with earlier blocks. This halves the leading GEMM cost and
+            // bounds the packed matrix by block * n doubles per worker.
+            constexpr int block = 48;
+            work.matrix.resize(panel.active.size() * std::min(n, block));
+            for (int first = 0; first < n; first += block)
             {
-                if (v[u] != Cplx(0, 0))
-                    active[static_cast<std::size_t>(nactive++)] = u;
-            }
-            // rho_k(g) = sum_uv P_uv v_u conj(v_v). Exactly zero basis
-            // values contribute nothing for finite inputs. This temporary
-            // view retains ascending AO indices and the original sums; it
-            // introduces no screening threshold or persistent representation.
-            for (int au = 0; au < nactive; ++au)
-            {
-                const int u = active[static_cast<std::size_t>(au)];
-                Cplx s(0, 0);
-                const Cplx* Pu = &P_k(u, 0);
-                for (int aw = 0; aw < nactive; ++aw)
+                const int end = std::min(n, first + block);
+                const int rows = end - first;
+                const int split = std::clamp(panel.nr, first, end);
+                for (int j = 0; j < end; ++j)
                 {
-                    const int w = active[static_cast<std::size_t>(aw)];
-                    s += Pu[w] * std::conj(v[w]);
+                    const double scale = j < first ? 2.0 : 1.0;
+                    const Cplx* row = &P_k(panel.active[j], 0);
+                    double* dst = work.matrix.data() + static_cast<std::size_t>(j) * rows;
+                    if (j < panel.nr)
+                    {
+                        for (int i = first; i < split; ++i)
+                            dst[i - first] = scale * row[panel.active[i]].real();
+                        for (int i = split; i < end; ++i)
+                            dst[i - first] = scale * row[panel.active[i]].imag();
+                    }
+                    else
+                    {
+                        for (int i = first; i < split; ++i)
+                            dst[i - first] = -scale * row[panel.active[i]].imag();
+                        for (int i = split; i < end; ++i)
+                            dst[i - first] = scale * row[panel.active[i]].real();
+                    }
                 }
-                y[static_cast<std::size_t>(u)] = s;
+                linalg::internal::gemm('N', 'N', rows, count, end, 1, work.matrix.data(), rows, panel.x.data(), n, 0,
+                                       work.y.data() + first, n);
             }
-            double acc = 0.0;
-            for (int au = 0; au < nactive; ++au)
+            for (int g = 0; g < count; ++g)
             {
-                const int u = active[static_cast<std::size_t>(au)];
-                acc += (v[u] * y[static_cast<std::size_t>(u)]).real();
+                double acc = 0;
+                for (int i = 0; i < n; ++i)
+                {
+                    const auto p = static_cast<std::size_t>(g) * n + i;
+                    acc += panel.x[p] * work.y[p];
+                }
+                rho[kbg.grid_index(panel.first + g)] += wk * acc;
             }
-            rho[static_cast<std::size_t>(g)] += wk * acc;
         }
     }
 }
@@ -1027,59 +1233,76 @@ void collocate_density_k(const KpointBasisGrid& kbg, int ik, const CplxMatrix& P
 CplxMatrix integrate_potential_k(const KpointBasisGrid& kbg, int ik, const std::vector<double>& V_r)
 {
     const int nb = kbg.nb;
-    const long npts = kbg.npts;
-    const double w = kbg.weight;
-    const std::vector<Cplx>& chi = kbg.chi[static_cast<std::size_t>(ik)];
+    const long panels = PanelWork::blocks(kbg, ik);
     CplxMatrix V = xt::zeros<Cplx>({nb, nb});
-    // Reproducible reduction: a FIXED partition of the grid into chunks, one
-    // nb² accumulator each, folded in ascending chunk order. The per-thread
-    // block merged under `#pragma omp critical` this replaces mixed partials in
-    // thread-completion order, so S_k-metric quantities built from V_k differed
-    // run to run — which is what made the multi-k GW Newton QP solve
-    // intermittently miss its root. See cpu/device/chunked_range.h.
+    // Keep panel boundaries and the final fold independent of thread count.
     const std::size_t nn = static_cast<std::size_t>(nb) * nb;
-    const device::ChunkedRange range(npts, device::block_reduce_chunks(nn * sizeof(Cplx)));
+    const device::ChunkedRange range(panels, device::block_reduce_chunks(nn * sizeof(Cplx)));
     const long nc = range.chunks();
-    std::vector<Cplx> part(static_cast<std::size_t>(nc) * nn, Cplx(0, 0));
+    std::vector<Cplx> part(static_cast<std::size_t>(nc) * nn);
 #pragma omp parallel for schedule(dynamic, 1)
     for (long c = 0; c < nc; ++c)
     {
-        Cplx* Vloc = &part[static_cast<std::size_t>(c) * nn];
-        std::vector<int> active(static_cast<std::size_t>(nb));
-        const long glo = range.begin(c);
-        const long ghi = range.end(c);
-        for (long g = glo; g < ghi; ++g)
+        Cplx* Vloc = part.data() + static_cast<std::size_t>(c) * nn;
+        PanelWork work;
+        for (long t = range.begin(c); t < range.end(c); ++t)
         {
-            const double vg = w * V_r[static_cast<std::size_t>(g)];
-            if (vg == 0.0)
+            const auto& panel = work.load(kbg, ik, t);
+            const int count = panel.count;
+            const int n = static_cast<int>(panel.active.size());
+            if (n == 0)
                 continue;
-            const Cplx* v = chi.data() + static_cast<std::size_t>(g) * nb;
-            int nactive = 0;
-            for (int u = 0; u < nb; ++u)
+            // The diagonal blocks of X diag(w V) X^T contribute to Re V.
+            // The off-diagonal blocks enter Im V with opposite signs from
+            // conj(chi_u) chi_v. Scatter each block on its own AO support.
+            for (int g = 0; g < count; ++g)
             {
-                if (v[u] != Cplx(0, 0))
-                    active[static_cast<std::size_t>(nactive++)] = u;
-            }
-            for (int au = 0; au < nactive; ++au)
-            {
-                const int u = active[static_cast<std::size_t>(au)];
-                const Cplx cu = vg * std::conj(v[u]);
-                Cplx* row = Vloc + static_cast<std::size_t>(u) * nb;
-                for (int at = 0; at < nactive; ++at)
+                const double vg = kbg.weight * V_r[kbg.grid_index(panel.first + g)];
+                for (int i = 0; i < n; ++i)
                 {
-                    const int t = active[static_cast<std::size_t>(at)];
-                    row[t] += cu * v[t];
+                    const auto p = static_cast<std::size_t>(g) * n + i;
+                    work.y[p] = vg * panel.x[p];
+                }
+            }
+            // For X = [R; I] and signed D = diag(w V), X D X^T is symmetric.
+            // Each GEMM covers a diagonal block and the rows below it, so
+            // off-block pairs are computed only once. Both supports are sorted.
+            constexpr int block = 48;
+            work.matrix.resize(panel.active.size() * std::min(n, block));
+            for (int first = 0; first < n; first += block)
+            {
+                const int rows = n - first;
+                const int cols = std::min(rows, block);
+                linalg::internal::gemm('N', 'T', rows, cols, count, 1, work.y.data() + first, n, panel.x.data() + first,
+                                       n, 0, work.matrix.data(), rows);
+                for (int j = first; j < first + cols; ++j)
+                {
+                    Cplx* row = Vloc + static_cast<std::size_t>(panel.active[j]) * nb;
+                    const double* src = work.matrix.data() + static_cast<std::size_t>(j - first) * rows;
+                    const int end = j < panel.nr ? panel.nr : n;
+                    for (int i = j; i < end; ++i)
+                        row[panel.active[i]] += src[i - first];
+                    for (int i = end; i < n; ++i)
+                        row[panel.active[i]] += Cplx(0, src[i - first]);
                 }
             }
         }
     }
     for (long c = 0; c < nc; ++c)
     {
-        const Cplx* Vloc = &part[static_cast<std::size_t>(c) * nn];
-        for (int u = 0; u < nb; ++u)
+        const Cplx* block = part.data() + static_cast<std::size_t>(c) * nn;
+        for (std::size_t i = 0; i < nn; ++i)
+            V.data()[i] += block[i];
+    }
+    // The real upper triangle holds R D R^T + I D I^T. Antisymmetrize
+    // R D I^T once after the fold to recover Im(conj(chi) D chi^T).
+    for (int u = 0; u < nb; ++u)
+    {
+        V(u, u).imag(0);
+        for (int v = u + 1; v < nb; ++v)
         {
-            for (int t = 0; t < nb; ++t)
-                V(u, t) += Vloc[static_cast<std::size_t>(u) * nb + t];
+            V(u, v).imag(V(u, v).imag() - V(v, u).imag());
+            V(v, u) = std::conj(V(u, v));
         }
     }
     return V;

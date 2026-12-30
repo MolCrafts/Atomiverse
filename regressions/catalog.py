@@ -67,6 +67,22 @@ class Case:
         return f"{_AREA.get(flag, flag.removeprefix('ATV_BUILD_').lower())}.{self.name}"
 
 
+class GpwBerry(Case):
+    """The polarization of a translated neutral cell."""
+
+    name = "berry"
+    needs = ("ATV_BUILD_GPW",)
+
+    def polarization(self, system):
+        frame = system.frame()
+        method = _gpw()
+        method.build(frame)
+        berry = atv.gpw.BerryPolarization()
+        berry.set_strings(1, 2)
+        berry.set_directions([False, False, True])
+        return berry.compute(method, frame)
+
+
 class OrbitalTransfer(Case):
     """Occupied neutral water orbitals in two different AO spaces."""
 

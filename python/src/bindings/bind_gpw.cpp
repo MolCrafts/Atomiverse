@@ -29,6 +29,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/gpw/bands_dos.h"
+#include "atomiverse/cpu/gpw/berry_polarization.h"
 #include "atomiverse/cpu/gpw/gapw_augmentation.h"
 #include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/internal/gpw_atom.h"
@@ -812,6 +813,35 @@ void bind_gpw(nb::module_& m)
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
     bind_method<ATV::cuda::gpw::GpwDft>(m, "CudaGpwDft");
 #endif
+    nb::class_<BerryPolarizationResult>(
+        m, "GpwBerryPolarizationResult",
+        "Owned phases [rad], fractional polarizations and quantum [e], dipole [e Å] and final energy [Ha]. "
+        "phase_el is the spin mean. Only p_ion_frac includes unselected axes.")
+        .def_ro("phase_alpha", &BerryPolarizationResult::phase_alpha)
+        .def_ro("phase_beta", &BerryPolarizationResult::phase_beta)
+        .def_ro("phase_el", &BerryPolarizationResult::phase_el)
+        .def_ro("quantum", &BerryPolarizationResult::quantum)
+        .def_ro("p_el_frac", &BerryPolarizationResult::p_el_frac)
+        .def_ro("p_ion_frac", &BerryPolarizationResult::p_ion_frac)
+        .def_ro("p_frac", &BerryPolarizationResult::p_frac)
+        .def_ro("dipole_e_ang", &BerryPolarizationResult::dipole_e_ang)
+        .def_ro("computed", &BerryPolarizationResult::computed)
+        .def_ro("scf_converged", &BerryPolarizationResult::scf_converged)
+        .def_ro("energy_ha", &BerryPolarizationResult::energy_ha);
+    nb::class_<BerryPolarization>(m, "GpwBerryPolarization", "Berry phases of a neutral, insulating orthorhombic cell.")
+        .def(nb::init<>())
+        .def("set_strings", &BerryPolarization::set_strings, nb::arg("k_perp"), nb::arg("k_string"),
+             "Use k_perp squared strings of k_string points each (at least two points).")
+        .def_prop_ro("k_perp", &BerryPolarization::k_perp)
+        .def_prop_ro("k_string", &BerryPolarization::k_string)
+        .def("set_directions", &BerryPolarization::set_directions, nb::arg("directions"),
+             "Select at least one of x, y, z.")
+        .def_prop_ro("directions", &BerryPolarization::directions)
+        .def("string_kpoints", &BerryPolarization::string_kpoints, nb::arg("dir"),
+             "Fractional mesh for axis 0, 1 or 2.")
+        .def("compute", compute_spectrum<BerryPolarization>, nb::arg("method"), nb::arg("frame"),
+             "Call method.build(frame) first. Leaves frame unchanged and method.k_points and last_result "
+             "on the last selected direction. Requires converged fixed occupations with a common spin gap.");
     nb::class_<BandsResult>(m, "GpwBandsResult",
                             "Frozen levels in Hartree, ordered by path point "
                             "then band. The beta channel is empty for RKS.")

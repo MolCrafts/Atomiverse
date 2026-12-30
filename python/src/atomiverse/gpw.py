@@ -32,6 +32,8 @@ GpwResult = _cpp.GpwResult
 GpwRpaResult = _cpp.GpwRpaResult
 Bands = _cpp.GpwBands
 BandsResult = _cpp.GpwBandsResult
+BerryPolarization = _cpp.GpwBerryPolarization
+BerryPolarizationResult = _cpp.GpwBerryPolarizationResult
 Dos = _cpp.GpwDos
 DosResult = _cpp.GpwDosResult
 integrate_dos_to = _cpp.integrate_gpw_dos_to
@@ -43,6 +45,8 @@ __all__ = [
     "XDM",
     "Bands",
     "BandsResult",
+    "BerryPolarization",
+    "BerryPolarizationResult",
     "Dos",
     "DosResult",
     "G0W0Exchange",
