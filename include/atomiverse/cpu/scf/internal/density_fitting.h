@@ -37,6 +37,7 @@
 /// All quantities in atomic units (Bohr, Hartree).
 #pragma once
 
+#include <utility>
 #include <vector>
 
 #include "atomiverse/cpu/scf/basis_set.h"
@@ -93,7 +94,7 @@ class DensityFitting
 
     /// @brief Fitted Coulomb matrix J[P] via the γ_P route:
     ///        γ = V⁻¹·((μν|Q)·P), J_μν = Σ_P (μν|P) γ_P — evaluated as
-    ///        J = Bᵀ·(B·vec(P)) since V⁻¹ = Wᵀ·W.
+    ///        J = B·(Bᵀ·vec(P)) since V⁻¹ = Wᵀ·W.
     /// @param P_total Total density matrix in the Cartesian engine AO
     ///        space [n_ao × n_ao, dimensionless] (RHF: includes the
     ///        factor 2).
@@ -138,9 +139,12 @@ class DensityFitting
     double lindep_threshold_;
     RealMatrix V_; ///< (n_aux × n_aux) spherical Coulomb metric [Hartree].
     RealMatrix W_; ///< (n_aux × n_aux) whitening factor L⁻¹ [Hartree^-1/2].
-    RealMatrix B_; ///< (n_ao² × n_aux) W-contracted 3-center tensor
-                   ///< [Hartree^1/2]; column-major ⇒ contiguous per-P
-                   ///< slices.
+    // One row per retained shell pair entry, with both dense destinations.
+    std::vector<std::pair<int, int>> pair_rows_;
+    RealMatrix coulomb_pairs_; ///< Whitened factors before expansion for exchange.
+    RealMatrix B_;             ///< (n_ao² × n_aux) W-contracted 3-center tensor
+                               ///< [Hartree^1/2]; column-major ⇒ contiguous per-P
+                               ///< slices.
 };
 
 } // namespace ATV::cpu::scf::internal
