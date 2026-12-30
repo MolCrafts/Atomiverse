@@ -1,6 +1,6 @@
 #include "atomiverse/cpu/potentials/bond_squared_distance.h"
 #include "atomiverse/cpu/device/team.h"
-#include "atomiverse/cpu/potentials/force_scratch.h"
+#include "internal/bond_loop.h"
 #include "internal/resolve_bonds.h"
 
 #include <algorithm>
@@ -49,76 +49,13 @@ void BondSquaredDistance::compute(const LaunchContext& ctx)
     cache_.require_complete(ctx, "BondSquaredDistance", invalid);
     if (rebuild)
         cache_.mark_built(ctx);
-    if (cache_.flat.empty())
-        return;
-
-    auto& f = ctx.frame;
-    const StorageReal* x = f.span(kAtom_x);
-    const StorageReal* y = f.span(kAtom_y);
-    const StorageReal* z = f.span(kAtom_z);
-    const int* tuples = cache_.flat.data();
-    const int n = static_cast<int>(cache_.flat.size() / 3);
-    // Below half the shortest face height no lattice translation can shorten d.
-    const double interior = 0.49 * std::min({f.box.face_height(0), f.box.face_height(1), f.box.face_height(2)});
-    md::ForcePass pass(ctx);
-    pass.for_each_chunk(
-        n, cache_.rows, md::ForcePass::kMinTermsPerThread,
-        [&](int begin, int end) {
-            if (begin == end || !ctx.forces_requested)
-                return std::pair{0, 0};
-            // Owners are sorted. A partner may lie outside the owner interval.
-            int lo = tuples[3 * std::ptrdiff_t{begin}];
-            int hi = tuples[3 * (std::ptrdiff_t{end} - 1)];
-            for (std::ptrdiff_t t = begin; t < end; ++t)
-            {
-                lo = std::min(lo, tuples[3 * t + 1]);
-                hi = std::max(hi, tuples[3 * t + 1]);
-            }
-            return std::pair{lo, hi + 1};
-        },
-        [&](int chunk, int begin, int end, md::ForceRows rows) {
-            double energy = 0;
-            md::Voigt6 virial;
-            for (std::ptrdiff_t t = begin; t < end; ++t)
-            {
-                const int i = tuples[3 * t];
-                const int j = tuples[3 * t + 1];
-                const auto& coeff = coeffs_[tuples[3 * t + 2]];
-                double dx = static_cast<double>(x[i]) - x[j];
-                double dy = static_cast<double>(y[i]) - y[j];
-                double dz = static_cast<double>(z[i]) - z[j];
-                double rsq = dx * dx + dy * dy + dz * dz;
-                if (!(rsq < interior * interior))
-                {
-                    f.box.min_image(dx, dy, dz);
-                    rsq = dx * dx + dy * dy + dz * dz;
-                }
-                const double q = rsq - coeff.r0_squared;
-                const double p = coeff.k * q;
-                energy += p * q;
-                // -dE/dd = -4 K q d, including at zero separation.
-                const double fx = -4 * p * dx;
-                const double fy = -4 * p * dy;
-                const double fz = -4 * p * dz;
-                if (ctx.forces_requested)
-                {
-                    rows.fx[i] += fx;
-                    rows.fx[j] -= fx;
-                    rows.fy[i] += fy;
-                    rows.fy[j] -= fy;
-                    rows.fz[i] += fz;
-                    rows.fz[j] -= fz;
-                }
-                if (ctx.stress_requested)
-                    virial.add_pair(dx, dy, dz, fx, fy, fz);
-            }
-            pass.store(chunk, energy, virial);
-        });
-    const double energy = pass.energy();
-    f.meta.get(kEnergy) += energy;
-    f.meta.get(kEnergyBond) += energy;
-    if (ctx.stress_requested)
-        pass.virial().flush_to(f.meta.get(kStress));
+    internal::bond_loop(ctx, cache_, [&](int type, double rsq) {
+        const auto& coeff = coeffs_[type];
+        const double q = rsq - coeff.r0_squared;
+        const double p = coeff.k * q;
+        // -dE/dd = -4 K q d, including at zero separation.
+        return std::pair{p * q, -4 * p};
+    });
 }
 
 void BondSquaredDistance::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }

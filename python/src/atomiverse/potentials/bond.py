@@ -20,6 +20,9 @@ Fene = _cpp.BondFene
 #: Expanded FENE with a built-in repulsive LJ core at signed r - delta.
 FeneExpand = _cpp.BondFeneExpand
 
+#: Gaussian-mixture free energy, one (T, [(A, w, r0), ...]) row per raw bond type.
+Gaussian = _cpp.BondGaussian
+
 #: Unshifted Morse bonds, one (D0, alpha, r0) row per bond type.
 Morse = _cpp.BondMorse
 
@@ -32,7 +35,17 @@ SquaredDistance = _cpp.BondSquaredDistance
 #: Spline-resampled energies and signed radial forces per raw type.
 Table = _cpp.BondTable
 
-__all__ = ["Fene", "FeneExpand", "Harmonic", "HarmonicRestrain", "Morse", "NanotubeStretch", "SquaredDistance", "Table"]
+__all__ = [
+    "Fene",
+    "FeneExpand",
+    "Gaussian",
+    "Harmonic",
+    "HarmonicRestrain",
+    "Morse",
+    "NanotubeStretch",
+    "SquaredDistance",
+    "Table",
+]
 
 if hasattr(_cpp, "BondClass2"):
     Class2 = _cpp.BondClass2
