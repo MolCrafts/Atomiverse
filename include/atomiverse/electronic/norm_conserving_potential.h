@@ -63,7 +63,9 @@ struct NcProjectorSetView
 /// The local G=0 value is 4*pi/volume * integral r*(r*V+Z_val) dr; the divergent
 /// Coulomb term is cancelled with the existing Ewald/Hartree convention.
 ///
-/// Providers supply a finite smooth origin (dV/dr=0 at r=0), Coulomb tail
+/// Bare Coulomb ions have valence Z, no radial or projector data, and
+/// V = -Z/r only for r > 0. The finite G=0 contribution vanishes.
+/// All other providers supply a finite smooth origin (dV/dr=0 at r=0), Coulomb tail
 /// -Z_val/r, and a mesh extending past all short-range support. No overlap
 /// augmentation or spin-orbit channel is represented by this contract; a
 /// nonlinear core correction is the optional `core_density`.
@@ -78,6 +80,8 @@ class NormConservingPotential
     [[nodiscard]] virtual int atomic_number() const noexcept = 0;
     /// @brief Integral number of valence electrons, 0 < valence <= Z.
     [[nodiscard]] virtual int valence() const noexcept = 0;
+    /// @brief Whether this species is an unscreened point nucleus.
+    [[nodiscard]] virtual bool is_bare_coulomb() const noexcept { return false; }
     /// @brief Physical radial data only; no backend or solver workspace.
     [[nodiscard]] virtual NcProjectorSetView projectors() const = 0;
 
@@ -97,8 +101,11 @@ class NormConservingPotential
         };
         if (overlaps(radius, value) || overlaps(radius, derivative) || overlaps(value, derivative))
             throw std::invalid_argument("NC potential: local input and outputs must not overlap");
+        const bool bare = is_bare_coulomb();
         for (AccReal r : radius)
         {
+            if (bare && r == 0)
+                throw std::invalid_argument("NC potential: a bare ion requires strictly positive radii");
             if (!std::isfinite(r) || r < 0)
                 throw std::invalid_argument("NC potential: radius must be finite and nonnegative");
         }

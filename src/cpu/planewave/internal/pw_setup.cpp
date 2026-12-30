@@ -164,6 +164,11 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv, con
     int n_atoms = static_cast<int>(pos_bohr.size());
     int ng = gv.count();
     out.assign(n_atoms, {});
+    if (upf.bare_coulomb)
+    {
+        upf.validate();
+        return;
+    }
 
     // Precompute f_l(q) for each projector (radial integral, same for all atoms)
     int n_proj = upf.n_proj();

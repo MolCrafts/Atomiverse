@@ -11,6 +11,24 @@
 namespace ATV::cpu::pw
 {
 
+/// @brief Point nucleus with all Z electrons explicit and no projectors.
+class CoulombIon final : public ::ATV::electronic::NormConservingPotential
+{
+  public:
+    /// @brief Specify the nuclear charge and electron count together.
+    /// @param atomic_number Element number Z in [1,118].
+    explicit CoulombIon(int atomic_number);
+    [[nodiscard]] int atomic_number() const noexcept override { return z_; }
+    [[nodiscard]] int valence() const noexcept override { return z_; }
+    [[nodiscard]] bool is_bare_coulomb() const noexcept override { return true; }
+    [[nodiscard]] ::ATV::electronic::NcProjectorSetView projectors() const override { return {}; }
+
+  private:
+    void evaluate_local(std::span<const AccReal> radius, std::span<AccReal> value,
+                        std::span<AccReal> derivative) const override;
+    int z_;
+};
+
 /// @brief Published or explicitly supplied analytic GTH data, admitted as NC.
 class GthPseudopotential final : public ::ATV::electronic::NormConservingPotential
 {

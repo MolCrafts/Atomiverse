@@ -716,12 +716,16 @@ void bind_pw(nb::module_& m)
                    " Ry, iters=" + std::to_string(r.iterations) + ")";
         });
 
+    using ATV::cpu::pw::CoulombIon;
     using ATV::cpu::pw::GthPseudopotential;
     using ATV::cpu::pw::UpfPseudopotential;
     using ATV::electronic::NormConservingPotential;
     nb::class_<NormConservingPotential>(m, "NormConservingPotential")
         .def_prop_ro("atomic_number", &NormConservingPotential::atomic_number)
         .def_prop_ro("valence", &NormConservingPotential::valence);
+    nb::class_<CoulombIon, NormConservingPotential>(
+        m, "CoulombIon", "Bare point nucleus with potential -Z/r in atomic units. All Z electrons are explicit.")
+        .def(nb::init<int>(), nb::arg("atomic_number"));
     nb::class_<GthPseudopotential, NormConservingPotential>(m, "GthPseudopotential")
         .def(
             "__init__",

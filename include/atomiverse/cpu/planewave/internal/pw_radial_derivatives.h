@@ -39,7 +39,7 @@ inline LocalFourierJet operator+(LocalFourierJet a, LocalFourierJet b)
 /// @param s Weight. @param a Jet.
 /// @return Componentwise product.
 inline LocalFourierJet operator*(AccReal s, LocalFourierJet a) { return {s * a.value, s * a.slope}; }
-/// @brief Exact local transform at one g by direct radial quadrature.
+/// @brief Local transform by quadrature or the exact bare Coulomb formula.
 ///
 /// Production code evaluates this through LocalFourierTable; the direct
 /// form is the reference the table is tested against.
@@ -59,7 +59,8 @@ LocalFourierJet nc_vloc_short_range_jet(const NcPotentialData& data, AccReal g, 
 
 /// @brief Local pseudopotential transform by interpolation.
 ///
-/// Tabulates nc_vloc_short_range_jet on kRadialTableStep and adds the analytic
+/// Bare ions use the analytic transform directly. For smooth providers,
+/// tabulates nc_vloc_short_range_jet on kRadialTableStep and adds the analytic
 /// erf-Coulomb part −Z e^{−g²/4}/g² per g. The g = 0 finite part is evaluated
 /// once exactly. Not thread-safe.
 class LocalFourierTable

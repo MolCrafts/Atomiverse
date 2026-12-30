@@ -10,10 +10,26 @@
 
 namespace ATV::cpu::pw
 {
+CoulombIon::CoulombIon(int atomic_number) : z_(atomic_number)
+{
+    if (z_ < 1 || z_ > 118)
+        throw std::invalid_argument("CoulombIon: atomic number must be in [1,118]");
+}
+
+void CoulombIon::evaluate_local(std::span<const AccReal> radius, std::span<AccReal> value,
+                                std::span<AccReal> derivative) const
+{
+    for (std::size_t i = 0; i < radius.size(); ++i)
+    {
+        value[i] = -z_ / radius[i];
+        derivative[i] = -value[i] / radius[i];
+    }
+}
+
 namespace
 {
 
-// Both built-ins expose the same immutable physical tables. No Fourier or
+// Both radial providers expose the same immutable physical tables. No Fourier or
 // electronic state lives here; those belong to the representation consumer.
 struct RadialStorage
 {
