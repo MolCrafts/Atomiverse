@@ -61,6 +61,7 @@ md.gb-obc1,multiscale/obc-i-generalized-born-with-ace,OpenMM,
 md.gb-obc2,multiscale/obc-ii-generalized-born-with-ace,OpenMM,--size 37
 md.lj-pme,force-fields/lj-pme,LAMMPS,
 md.nanotube-stretch,force-fields/carbon-nanotube-axial-stretch-from-chirality,LAMMPS,--size 36 --steps 100 --threads 1
+md.nph,molecular-dynamics/nph-lammps-fix-nph,LAMMPS,--variant bath --size 36 --steps 100 --threads 1
 md.pair-colloid,force-fields/integrated-colloid-interactions,LAMMPS,--threads 1
 md.pressure-series,observables/pressureseries-sllod-p,LAMMPS,--size 36 --steps 100 --threads 1
 md.sw,force-fields/stillinger-weber,LAMMPS,

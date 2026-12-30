@@ -346,6 +346,13 @@ class MdHandle
         driver_.set_evaluator(std::move(comp));
     }
 
+    double barostat_reference_temperature() const
+    {
+        if (!work_ || !npt_owned_ || !npt_owned_->barostat())
+            throw std::runtime_error("Run MD with a local NoseHooverNH barostat first (zero steps suffice)");
+        return npt_owned_->reference_temperature();
+    }
+
     /// @brief Install a local selector outside the MPI task payload.
     void set_adaptive_timestep(double xmax, int every, std::optional<double> tmin, std::optional<double> tmax,
                                std::optional<double> emax, std::optional<int> group_mask)
@@ -2362,6 +2369,7 @@ void bind_md(nb::module_& m)
         .def_prop_ro(
             "adaptive_timestep", [](const MdHandle& self) { return self.driver().adaptive_timestep(); },
             nb::rv_policy::reference_internal)
+        .def_prop_ro("barostat_reference_temperature", &MdHandle::barostat_reference_temperature)
         .def_prop_ro("timestep", [](const MdHandle& self) { return self.driver().timestep(); })
         .def_prop_ro("time", [](const MdHandle& self) { return self.driver().time(); })
         .def(
@@ -2392,9 +2400,7 @@ void bind_md(nb::module_& m)
                                                            p.mtchain, p.mpchain, p.couple_axis, ramp_end(p.T_stop)});
             },
             nb::arg("comp"),
-            "Set the integrator. NoseHooverNH is integrator + thermostat + "
-            "barostat in one Trotter step, so it takes the integrator slot "
-            "and no separate thermostat or barostat is added with it.")
+            "Install NoseHooverNH in place of VelocityVerlet. With tau_T=0 an external bath is optional.")
         .def(
             "set_integrator",
             [](MdHandle& self, const cpu::task::ParrinelloRahmanNptParams& p) {

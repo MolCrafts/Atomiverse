@@ -4,8 +4,10 @@
 #include "atomiverse/cpu/component/barostat.h"
 #include "atomiverse/cpu/component/observer.h"
 #include "atomiverse/cpu/component/thermostat.h"
+#include "atomiverse/cpu/dynamics/berendsen.h"
 #include "atomiverse/cpu/dynamics/deform.h"
 #include "atomiverse/cpu/dynamics/fix_move.h"
+#include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
 
 namespace ATV::cpu::md
 {
@@ -64,6 +66,16 @@ void MD::compile_schedule_(const Plan<cpu::Component>& schedule)
                 dynamic_cast<const cpu::Barostat*>(op.component) || dynamic_cast<const ZeroMomentum*>(op.component))
                 throw std::invalid_argument("FixMove: remove the global update " + op.component->name());
         }
+    }
+
+    // Use the compiled order, including explicit phase registrations.
+    bool extended_energy = false;
+    for (const auto& op : slots[slot_of(Phase::end_of_step)].ops)
+    {
+        if (dynamic_cast<const NoseHooverNH*>(op.component))
+            extended_energy = true;
+        if (auto* bath = dynamic_cast<Berendsen*>(op.component))
+            bath->follows_mtk_ = extended_energy;
     }
 
     // Keep the published span valid until the entire replacement has passed.

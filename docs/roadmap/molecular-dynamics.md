@@ -54,7 +54,7 @@ failures in both reduced modes. Verification of the fixes on HIP remains open.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | NVE / NVT / NPT | ✓ | ✓ | |
-| NPH (LAMMPS `fix nph`) | ✓ | ✓ | `NoseHooverNH` with `tau_T = 0` (CUDA: orthorhombic; t0 read once at build, then graph-capturable): FixNH without the atom thermostat, barostat chain at the starting temperature (or `T_target` as `ptemp`); takes an outside thermostat (`fix nph` + `fix temp/csvr`). Steps match LAMMPS `fix nph iso` in lj, real and metal units ([units parity](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/benchmarks/compare/lammps-units/lammps_units.cpp)) |
+| NPH (LAMMPS `fix nph`) | ✓ | ✓ | `NoseHooverNH` with `tau_T = 0` (CUDA: orthorhombic; t0 read once at build, then graph-capturable): FixNH without the atom thermostat, barostat chain at the starting temperature (or `T_target` as `ptemp`); takes an outside thermostat (`fix nph` + `fix temp/csvr`). Steps match LAMMPS `fix nph iso` in lj, real and metal units ([units parity](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/benchmarks/compare/lammps-units/lammps_units.cpp)) [evidence](../../python/tests/test_nph.py) |
 | MTK NPT (diagonal) | ✓ | ✓ | `NoseHooverNH` (LAMMPS `fix npt`); CUDA orthorhombic, with PME or Ewald reciprocal virial [record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/npt/mtk.jsonl) |
 | Parrinello–Rahman NPT (full cell) | ✓ | ○ | CPU full-cell LJ regression; general-cell neighbor lists and spatial decomposition |
 | Surface-tension NPT | ✓ | ○ | Semi-isotropic |

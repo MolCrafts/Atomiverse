@@ -66,7 +66,7 @@ namespace ATV::cpu::md
 ///
 ///   * `initial_integrate @ 0`  -- steps P1 through P6
 ///   * `final_integrate   @ 0`  -- step  P7
-///   * `end_of_step      @ -40` -- steps P8 through P11
+///   * `end_of_step      @ -40` (-48 for isotropic NPH) -- steps P8 through P11
 ///                                 (after `Reduce @ -50` so
 ///                                  pressure & KE are global)
 ///
@@ -211,7 +211,7 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider
     {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 0),
-                ATV::make_binding(ATV::md::Phase::end_of_step, -40)};
+                ATV::make_binding(ATV::md::Phase::end_of_step, isotropic_nph() ? -48 : -40)};
     }
     void build(const cpu::BuildContext& ctx) override;
     void initialize_forces(const cpu::LaunchContext& ctx) override
@@ -309,7 +309,8 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider
     void compute_temp_target(BigInt step);
     void nhc_atoms_half(const cpu::LaunchContext& ctx, double half_dt);
     void nhc_baro_half(double half_dt);
-    void update_eps_dot(const cpu::LaunchContext& ctx, double half_dt);
+    void update_eps_dot(const cpu::LaunchContext& ctx, double half_dt, double mtk_kinetic);
+    [[nodiscard]] bool isotropic_nph() const { return !thermostat_ && pdim_ == 3 && !couple_xy_; }
     void scale_v_by_baro(const cpu::LaunchContext& ctx, double half_dt);
     /// @param drift With no barostat, the innermost drift step: `nve_x`
     ///        follows in the same sweep. Zero for the kick alone.
