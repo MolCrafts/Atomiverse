@@ -125,7 +125,7 @@ class FixSmdCvel final : public cpu::Bias, public cpu::TimestepConsumer
         double inv_mass = 0;
     };
     void validate(const std::string& mode) const;
-    void couple_force(const Direction& axes, bool advance);
+    void couple_force(const Direction& axes, const std::array<double, 3>& second_center, bool advance);
     void tether_force(const Anchor& anchor, bool advance);
     void evaluate(const LaunchContext& /*ctx*/, BigInt /*step*/);
     double k_, velocity_, r0_;

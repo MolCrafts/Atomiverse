@@ -1015,6 +1015,30 @@ cpu::md::GaussKind gauss_kind(const std::string& name)
         ("GaussThermostat: kind must be 'kinetic', 'flow' or 'transverse', got '" + name + "'").c_str());
 }
 
+cpu::md::FixSmdCvel::Direction smd_direction(const std::array<nb::object, 3>& direction)
+{
+    using Pull = cpu::md::FixSmdCvel;
+    Pull::Direction axes{};
+    for (int j = 0; j < 3; ++j)
+    {
+        const auto& value = direction[j];
+        if (value.is_none())
+            continue;
+        if (nb::isinstance<nb::str>(value))
+        {
+            if (nb::cast<std::string>(value) != "auto")
+                throw std::invalid_argument("FixSMD: the only direction keyword is 'auto'");
+            axes[j] = Pull::Axis::automatic;
+            continue;
+        }
+        double coordinate = 0;
+        if (nb::isinstance<nb::bool_>(value) || !nb::try_cast(value, coordinate))
+            throw std::invalid_argument("FixSMD: use a number, 'auto' or None per axis");
+        axes[j] = coordinate;
+    }
+    return axes;
+}
+
 cpu::md::FixRecenter::Target recenter_target(const std::array<nb::object, 3>& target)
 {
     using Recenter = cpu::md::FixRecenter;
@@ -2154,23 +2178,7 @@ void bind_md(nb::module_& m)
             "__init__",
             [](Pull* self, double K, double velocity, int group_mask, int couple_mask,
                const std::array<nb::object, 3>& direction, double r0, const std::string& mode) {
-                Pull::Direction axes{};
-                for (int j = 0; j < 3; ++j)
-                {
-                    const auto& value = direction[j];
-                    if (value.is_none())
-                        continue;
-                    if (nb::isinstance<nb::str>(value) && nb::cast<std::string>(value) == "auto")
-                    {
-                        axes[j] = Pull::Axis::automatic;
-                        continue;
-                    }
-                    double coordinate = 0;
-                    if (nb::isinstance<nb::bool_>(value) || !nb::try_cast(value, coordinate))
-                        throw std::invalid_argument("FixSMD: use a number, 'auto' or None per axis");
-                    axes[j] = coordinate;
-                }
-                new (self) Pull(K, velocity, group_mask, couple_mask, axes, r0, mode);
+                new (self) Pull(K, velocity, group_mask, couple_mask, smd_direction(direction), r0, mode);
             },
             nb::arg("K"), nb::arg("velocity"), nb::kw_only(), nb::arg("group_mask"), nb::arg("couple_mask"),
             nb::arg("direction"), nb::arg("r0") = 0., nb::arg("mode") = "cvel")

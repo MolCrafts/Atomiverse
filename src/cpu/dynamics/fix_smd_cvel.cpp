@@ -44,9 +44,13 @@ FixSmdCvel::FixSmdCvel(double K, double velocity, int group_mask, int couple_mas
             enabled = true;
         }
         else if (std::get<Axis>(axis) == Axis::automatic)
+        {
             enabled = true;
+        }
         else if (std::get<Axis>(axis) != Axis::disabled)
+        {
             throw std::invalid_argument("FixSMD: invalid direction axis");
+        }
     }
     if (!enabled)
         throw std::invalid_argument("FixSMD: enable at least one axis");
@@ -70,6 +74,16 @@ void FixSmdCvel::set_timestep(double dt)
         throw std::runtime_error("FixSmdCvel: cannot change the live timestep");
     dt_ = dt;
 }
+
+namespace
+{
+double inverse_mass(double total)
+{
+    if (!std::isfinite(total) || total <= 0)
+        throw std::invalid_argument("FixSmdCvel: select nonempty groups with finite mass");
+    return 1 / total;
+}
+} // namespace
 
 void FixSmdCvel::build(const BuildContext& ctx)
 {
@@ -99,7 +113,8 @@ void FixSmdCvel::build(const BuildContext& ctx)
     };
     first_ = {};
     second_ = {};
-    double total_a = 0, total_b = 0;
+    double total_a = 0;
+    double total_b = 0;
     const int n = owned_count(ctx);
     if (requires_tag_index())
     {
@@ -111,7 +126,7 @@ void FixSmdCvel::build(const BuildContext& ctx)
             if (group_mask_ && values[i] < 0)
                 throw std::invalid_argument("FixSMD: supply nonnegative atoms.group_mask");
             const bool a = group_mask_ ? (values[i] & *group_mask_) != 0 : values[i] == type_;
-            const bool b = couple && (values[i] & couple->mask);
+            const bool b = couple != nullptr && (values[i] & couple->mask) != 0;
             if (a && b)
                 throw std::invalid_argument("FixSMD: select disjoint groups");
             if (!a && !b)
@@ -130,11 +145,9 @@ void FixSmdCvel::build(const BuildContext& ctx)
         for (int i = 0; i < n; ++i)
             total_a += checked_mass(i);
     }
-    if (!std::isfinite(total_a) || total_a <= 0 || (couple && (!std::isfinite(total_b) || total_b <= 0)))
-        throw std::invalid_argument("FixSmdCvel: select nonempty groups with finite mass");
-    first_.inv_mass = 1 / total_a;
+    first_.inv_mass = inverse_mass(total_a);
     if (couple)
-        second_.inv_mass = 1 / total_b;
+        second_.inv_mass = inverse_mass(total_b);
     direction_.fill(1);
     com2_.reset();
     revision_ = f.row_revision();
@@ -200,11 +213,12 @@ void FixSmdCvel::evaluate(const LaunchContext& ctx, BigInt step)
     com_ = center(first_);
     if (couple)
     {
-        com2_ = center(second_);
-        couple_force(couple->axes, advance);
+        couple_force(couple->axes, center(second_), advance);
     }
     else
+    {
         tether_force(std::get<Anchor>(endpoint_), advance);
+    }
     f.meta.get(kEnergy) += last_energy_;
     if (advance)
     {
@@ -231,7 +245,9 @@ void FixSmdCvel::evaluate(const LaunchContext& ctx, BigInt step)
         const bool selected = !group.rows.empty();
         const int n = selected ? static_cast<int>(group.rows.size()) : owned_count(ctx);
         const double scale = sign * group.inv_mass;
-        const double ax = scale * force_[0], ay = scale * force_[1], az = scale * force_[2];
+        const double ax = scale * force_[0];
+        const double ay = scale * force_[1];
+        const double az = scale * force_[2];
         [[maybe_unused]] const int team = device::team_for(n, 4096);
 #pragma omp parallel for schedule(static) num_threads(team) if (team > 1)
         for (int a = 0; a < n; ++a)
@@ -284,27 +300,35 @@ void FixSmdCvel::tether_force(const Anchor& anchor, bool advance)
         accumulated_work_ -= projected_force_ * velocity_ * dt_;
 }
 
-void FixSmdCvel::couple_force(const Direction& axes, bool advance)
+void FixSmdCvel::couple_force(const Direction& axes, const std::array<double, 3>& second_center, bool advance)
 {
     using Vector = std::array<double, 3>;
     constexpr double guard = 0.001;
     const auto norm = [](const Vector& x) { return std::sqrt(std::inner_product(x.begin(), x.end(), x.begin(), 0.0)); };
-    Vector delta{}, seed{};
+    com2_ = second_center;
+    Vector delta{};
+    Vector seed{};
     for (int j = 0; j < 3; ++j)
     {
-        delta[j] = (*com2_)[j] - com_[j];
+        delta[j] = second_center[j] - com_[j];
         if (const auto* value = std::get_if<double>(&axes[j]))
+        {
             seed[j] = *value;
+        }
         else if (std::get<Axis>(axes[j]) == Axis::automatic)
+        {
             seed[j] = delta[j];
+        }
     }
     distance_ = norm(delta);
     if (!last_step_)
     {
         next_target_ = norm(seed);
         if (next_target_ > guard)
+        {
             for (int j = 0; j < 3; ++j)
                 direction_[j] = seed[j] / next_target_;
+        }
     }
     // Repeated force requests at one step must start from the same incoming direction.
     if (advance)
@@ -313,8 +337,10 @@ void FixSmdCvel::couple_force(const Direction& axes, bool advance)
         incoming_ = direction_;
     }
     for (int j = 0; j < 3; ++j)
+    {
         if (std::holds_alternative<double>(axes[j]))
             seed[j] = current_target_ * incoming_[j];
+    }
     const double length = norm(seed);
     Vector residual{};
     for (int j = 0; j < 3; ++j)

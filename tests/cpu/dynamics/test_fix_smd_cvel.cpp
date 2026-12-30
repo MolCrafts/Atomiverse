@@ -211,8 +211,7 @@ TEST(FixSmdCvel, InitializeForcesCouplesUnwrappedCentersWithoutVirial)
     pull.build({ctx, f});
     pull.initialize_forces({ctx, f, 0, 0});
     // B = (6,3,3), residual = (4,3,0). K=2 and extension 4 give F=(6.4,4.8,0).
-    ASSERT_TRUE(pull.com2());
-    EXPECT_EQ((*pull.com2())[0], 6);
+    EXPECT_EQ(pull.com2(), (std::array<double, 3>{6, 3, 3}));
     EXPECT_DOUBLE_EQ(pull.distance(), std::sqrt(54.0));
     EXPECT_DOUBLE_EQ(pull.force()[0], 6.4);
     EXPECT_DOUBLE_EQ(pull.force()[1], 4.8);
