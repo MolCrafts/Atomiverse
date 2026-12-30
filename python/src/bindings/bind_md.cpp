@@ -88,6 +88,7 @@
 #include "atomiverse/cpu/dynamics/fix_settle.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
 #include "atomiverse/cpu/dynamics/fix_smd_cvel.h"
+#include "atomiverse/cpu/dynamics/fix_spring_couple.h"
 #include "atomiverse/cpu/dynamics/fix_spring_self.h"
 #include "atomiverse/cpu/dynamics/fix_spring_tether.h"
 #include "atomiverse/cpu/dynamics/fix_viscous.h"
@@ -444,7 +445,7 @@ class MdHandle
         require_configurable_("set_evaluator");
         requires_velocity_ |= std::is_same_v<Wall, cpu::md::FixViscous>;
         if constexpr (std::is_same_v<Wall, cpu::md::FixSpringSelf> || std::is_same_v<Wall, cpu::md::FixSmdCvel> ||
-                      std::is_same_v<Wall, cpu::md::FixSpringTether>)
+                      std::is_same_v<Wall, cpu::md::FixSpringCouple> || std::is_same_v<Wall, cpu::md::FixSpringTether>)
         {
             attach_exclusive_(wall, wall.name());
         }
@@ -1624,15 +1625,23 @@ void bind_md(nb::module_& m)
              "Set the CG iteration limit. Failure raises RuntimeError before charge write-back.")
         .def_prop_ro("tol", &BO::tol, "Relative CG residual tolerance.")
         .def_prop_ro("max_iter", &BO::max_iter, "Maximum iterations per CG solve.")
-        .def_prop_ro("last_iters", &BO::last_iters, "Last primary CG iteration count, zero for Cholesky.")
+        .def_prop_ro("last_iters", &BO::last_iters,
+                     "Last primary CG iteration count, zero for Cholesky. Changing the predictor order preserves it.")
         .def("set_predictor", &BO::set_predictor, nb::arg("order"),
-             "Use K+1 converged steps to seed finite-cell CG for orders K from 1 to 30. "
-             "Changing K clears history. Zero disables prediction and is the only slab setting. "
-             "Finite-cell orders above 30 raise OverflowError.")
+             "Use K+1 converged physical steps to seed CG for orders K from 1 to 30. "
+             "Cold slab CG shares the compensating charge equally. Warm guesses match the current total. "
+             "Changing K, including disabling prediction with zero, immediately clears history, "
+             "last_used_predictor and last_slab_guess but preserves last_iters. Setting the same K "
+             "preserves history and all diagnostics. Orders above 30 raise OverflowError.")
         .def_prop_ro("predictor_order", &BO::predictor_order, "ASPC order K, zero by default.")
         .def_prop_ro("predictor_history_size", &BO::predictor_history_size,
-                     "Stored unconstrained solutions, up to K+2 including the spare slot.")
-        .def_prop_ro("last_used_predictor", &BO::last_used_predictor, "Whether ASPC seeded the last primary CG solve.")
+                     "Stored physical slab or unconstrained finite-cell solutions, up to K+2 including the spare slot.")
+        .def_prop_ro("last_used_predictor", &BO::last_used_predictor,
+                     "Whether ASPC seeded the last primary CG solve. Changing the predictor order "
+                     "immediately resets this flag to False.")
+        .def_prop_ro("last_slab_guess", &BO::last_slab_guess,
+                     "Copy of the projected ASPC charges [e] in ascending tag order, empty unless ASPC seeded slab CG. "
+                     "Changing the predictor order immediately clears the guess.")
         .def("set_thomas_fermi", nb::overload_cast<double, double>(&BO::set_thomas_fermi), nb::arg("l_tf"),
              nb::arg("site_density"),
              "Set Thomas–Fermi screening length [Å] and common site density [1/Å³]. "
@@ -2319,6 +2328,29 @@ void bind_md(nb::module_& m)
         .def_prop_ro("ramp", &spring_ramp, "Configured (K_stop, first, last) or None for constant stiffness.")
         .def_prop_ro("last_energy", &Spring::last_energy, "Spring energy in run units.");
     md.def("set_evaluator", &MdHandle::set_wall<Spring>, nb::arg("spring"), nb::keep_alive<1, 2>());
+    using Couple = cpu::md::FixSpringCouple;
+    nb::class_<Couple>(
+        m, "FixSpringCouple",
+        "Couple unwrapped centers of mass in single-rank Verlet. Use two distinct positive bits of "
+        "atoms.group_mask. Shared atoms receive both mass-weighted loads. Subtract offset from B minus A, "
+        "omitting None axes. K is energy/length², offset and r0 are lengths. The radius has a floor of "
+        "1e-10. No virial is added. Attach once per live MD driver with set_evaluator. "
+        "If all components accept edits, Verlet refreshes membership and masses before the next half-kick.")
+        .def(nb::init<double, int, int, std::array<std::optional<double>, 3>, double>(), nb::arg("K"),
+             nb::arg("group_a"), nb::arg("group_b"), nb::arg("offset"), nb::arg("r0") = 0.)
+        .def_prop_ro("device", [](const Couple&) { return "cpu"; })
+        .def_prop_ro("K", &Couple::stiffness)
+        .def_prop_ro("group_a", &Couple::group_a)
+        .def_prop_ro("group_b", &Couple::group_b)
+        .def_prop_ro("offset", &Couple::offset)
+        .def_prop_ro("r0", &Couple::r0)
+        .def_prop_ro("com_a", &Couple::com_a, "Unwrapped center of mass of A [length].")
+        .def_prop_ro("com_b", &Couple::com_b, "Unwrapped center of mass of B [length].")
+        .def_prop_ro("force", &Couple::force, "Load on A [energy/length].")
+        .def_prop_ro("reaction", &Couple::reaction, "Load on B [energy/length].")
+        .def_prop_ro("signed_force", &Couple::signed_force, "Force magnitude, negative in compression [energy/length].")
+        .def_prop_ro("last_energy", &Couple::last_energy, "Spring energy in run units.");
+    md.def("set_evaluator", &MdHandle::set_wall<Couple>, nb::arg("spring"), nb::keep_alive<1, 2>());
     using Tether = cpu::md::FixSpringTether;
     nb::class_<Tether>(m, "FixSpringTether",
                        "Restrain the unwrapped center of mass in single-rank Verlet. "
