@@ -31,7 +31,7 @@ std::pair<double, double> AngleCosineBuck6D::Endpoint::radial(double r2) const
         {
             const double q = 1 / r2;
             const double q6 = q * q * q;
-            const double z = damping * q6 * q6 * q;
+            const double z = damping == 0 ? 0 : damping * q6 * q6 * q;
             const double w = 1 / (1 + z);
             attraction = c * q6 * w;
             fraction = z * w;
@@ -83,14 +83,22 @@ AngleCosineBuck6D::AngleCosineBuck6D(std::vector<double> K, std::vector<int> n, 
         const auto [a, kappa, c, d, rc] = row;
         if (!std::ranges::all_of(row, [](double x) { return std::isfinite(x); }) || kappa <= 0 || d < 0 || rc <= 0 ||
             !std::isnormal(rc * rc) || !std::isfinite(kappa * rc))
+        {
             throw std::invalid_argument(
                 "AngleCosineBuck6D: require finite rows with positive kappa and cutoff, D >= 0");
+        }
         const double start = smooth * rc;
         Endpoint e{a, kappa, c, d, rc * rc, start, 0, 0};
         if (smooth < 1)
+        {
+            if (start == rc)
+                throw std::invalid_argument("AngleCosineBuck6D: switch width must be representable");
             e.inverse_width = 1 / (rc - start);
+        }
         else if (shift_)
+        {
             e.offset = e.radial(e.cutoff_sq).first;
+        }
         if (!std::isfinite(e.offset) || !std::isfinite(e.inverse_width))
             throw std::invalid_argument("AngleCosineBuck6D: unrepresentable switch or offset");
         table_[i * width_ + j] = table_[j * width_ + i] = e;
@@ -109,7 +117,8 @@ void AngleCosineBuck6D::build(const BuildContext& ctx)
 {
     const auto capacity = static_cast<std::size_t>(ctx.frame.capacity()) * ctx.frame.meta.get(kAnglePerAtom);
     cache_.flat.reserve(4 * capacity);
-    candidate_.resize(capacity);
+    candidate_.reserve(capacity);
+    list_ = nullptr;
     if (md::ChunkForces* arena = ctx.runtime.md.chunk_forces)
         arena->reserve(device::max_team(), ctx.frame.capacity());
 }
@@ -155,12 +164,15 @@ void AngleCosineBuck6D::compute(const LaunchContext& ctx)
             real = std::cos(t);
             imag = std::sin(t);
         }
-        return std::pair{k_[type] * (1 + real), Gradient ? k_[type] * m * imag / std::max(s, 0.001) : 0.};
+        // Half the squared chord avoids cancellation at a bend minimum.
+        const double energy = real < 0 ? 0.5 * ((1 + real) * (1 + real) + imag * imag) : 1 + real;
+        return std::pair{k_[type] * energy, Gradient ? k_[type] * m * imag / std::max(s, 0.001) : 0.};
     });
 
     const int count = static_cast<int>(cache_.flat.size() / 4);
     if (!count)
         return;
+    candidate_.resize(count);
     const auto tags = f.span(kAtom_tag);
     // Match image rows by tag before ordinary pair exclusions. Each angle
     // keeps its own bit, even when several centres share the same endpoints.
@@ -187,8 +199,10 @@ void AngleCosineBuck6D::compute(const LaunchContext& ctx)
         md::PairAcc sum;
         for (int t = begin; t < end; ++t)
         {
-            const int* tuple = cache_.flat.data() + 4 * t;
-            const int i = tuple[0], j = tuple[1], k = tuple[2];
+            const int* tuple = cache_.flat.data() + 4ULL * t;
+            const int i = tuple[0];
+            const int j = tuple[1];
+            const int k = tuple[2];
             if (refresh)
                 candidate_[t] = i == k || listed(i, k) || listed(k, i);
             if (!candidate_[t])
