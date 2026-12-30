@@ -202,7 +202,10 @@ block with int32 columns `tag`, `fixed_x`, `fixed_y` and `fixed_z`.
 Each listed tag must occur once and refer to a known atom. Both masks
 apply together. At least one coordinate must remain mobile and one fixed.
 Pair evaluators still need a neighbor list. Keep anchored positions inside
-the box so rebuilding that list leaves them unchanged.
+the box so rebuilding that list leaves them unchanged. In a tilted cell,
+a displacement along a free axis can cross a face and shift a locked
+coordinate. If that happens, `run_partial` rejects the geometry. Leave
+enough room for both ±0.001 Å displacements.
 
 For $D$ free coordinates, let $E$ insert a displacement into the full
 Frame in increasing xyz order. With $R=R_0+Eq$, the curvature is
