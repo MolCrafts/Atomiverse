@@ -20,6 +20,7 @@ md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale
 montecarlo.grand-canonical,sampling/gcmc-μvt
 montecarlo.isobaric,sampling/npt-mc
 montecarlo.metropolis,sampling/nvt-metropolis-with-shifted-pairljcut
+montecarlo.rigid-dimer,sampling/rigid-molecule-translations-and-rotations
 montecarlo.widom-mixtures,sampling/widom-insertion-in-lj-mixtures
 path.fixed-neb,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 path.fixed-string,optimization/fixed-substrate-atoms-in-neb-and-string-paths
@@ -27,12 +28,14 @@ path.rmsd-metadynamics,sampling/well-tempered-metad-1d
 path.neb-initial-band,optimization/neb-prescribed-initial-band
 potentials.agni,force-fields/elemental-agni-force-prediction
 potentials.angle-cosine,force-fields/cosine-angle-kremer-grest-bending
+potentials.angle-mm3,force-fields/mm3-anharmonic-angle
 potentials.atoms-on-a-solid,multiscale/atoms-tied-to-an-elastic-solid
 potentials.bonded,force-fields/harmonic-bond-angle
 potentials.born,force-fields/born-fumi-tosi
 potentials.born-solvent,multiscale/obc-ii-generalized-born-with-ace
 potentials.born-solvent-obc1,multiscale/obc-i-generalized-born-with-ace
 potentials.class2,force-fields/class2-dihedral-with-all-five-cross-groups
+potentials.colloid,force-fields/integrated-colloid-interactions
 potentials.dihedral-charmm,force-fields/charmm-torsion
 potentials.dihedral-multi-harmonic,force-fields/multi-harmonic-torsion-rb
 potentials.displacement-field,electrodes/constant-d-polarization-feedback
@@ -159,9 +162,6 @@ scf.rhf-ir,molecular-dynamics/harmonic-infrared-intensities
 potentials.mode-properties,molecular-dynamics/normal-mode-reduced-masses-and-harmonic-force-constants
 scf.casci-roots,post-hf/fixed-orbital-casci-and-fci-roots
 scf.fci-roots,post-hf/fixed-orbital-casci-and-fci-roots
-montecarlo.rigid-dimer,sampling/rigid-molecule-translations-and-rotations
-potentials.angle-mm3,force-fields/mm3-anharmonic-angle
-potentials.colloid,force-fields/integrated-colloid-interactions
 md.fix-move-rotate,molecular-dynamics/prescribed-rotation-about-a-fixed-axis
 md.rpmd-pile,molecular-dynamics/rpmd-pile-contraction
 potentials.ufm,force-fields/uhlenbeck-ford-reference-fluid
