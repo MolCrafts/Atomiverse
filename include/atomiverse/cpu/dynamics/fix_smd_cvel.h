@@ -25,7 +25,9 @@ class FixSmdCvel final : public cpu::Bias, public cpu::TimestepConsumer
     /// @param anchor Cartesian position [length], nullopt excludes an axis.
     /// @param r0 Nonnegative offset added to the target [length].
     /// @param type_id Select this initial atom type instead of a group mask.
-    /// @param group_mask Select atoms sharing any of these positive bits in kAtomGroupMask. Omit both selectors for all atoms.
+    /// @param group_mask Select atoms sharing any of these positive bits. Supply kAtomGroupMask
+    /// with one nonnegative ColDType::Int per atom and the kColMigrate flag.
+    /// Omit both selectors for all atoms.
     /// @param mode Steering law, must be "cvel".
     FixSmdCvel(double K, double velocity, std::array<std::optional<double>, 3> anchor, double r0 = 0,
                std::optional<int> type_id = std::nullopt, std::optional<int> group_mask = std::nullopt,
@@ -42,8 +44,9 @@ class FixSmdCvel final : public cpu::Bias, public cpu::TimestepConsumer
     /// @brief Couple two disjoint groups. The initial displacement norm sets the first target.
     /// @param K Positive stiffness [energy/length²].
     /// @param velocity Signed target speed [length/time].
-    /// @param group_mask Positive membership bits of group A.
-    /// @param couple_mask Positive membership bits of group B.
+    /// @param group_mask Positive membership bits of group A. Supply kAtomGroupMask
+    /// with one nonnegative ColDType::Int per atom and the kColMigrate flag.
+    /// @param couple_mask Positive membership bits of group B in the same column.
     /// @param direction Numeric components evolve with the target, automatic ones track B minus A.
     /// @param r0 Nonnegative equilibrium residual length [length].
     /// @param mode Steering law, must be "cvel".

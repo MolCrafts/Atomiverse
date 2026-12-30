@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 #include <limits>
+#include <utility>
 
 using namespace ATV;
 using cpu::md::FixSmdCvel;
@@ -144,12 +145,12 @@ namespace
 {
 using Axis = FixSmdCvel::Axis;
 
-void select_groups(cpu::Frame& frame)
+void select_groups(cpu::Frame& frame, int width = 1, unsigned flags = kColMigrate)
 {
-    frame.block("atoms").insert("group_mask", {ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
+    frame.block("atoms").insert(cpu::kAtomGroupMask.key, {ColDType::Int, width, ColGroup::Core, 0, flags});
     for (int i = 0; i < frame.nlocal(); ++i)
     {
-        frame.span(cpu::kAtomGroupMask)[i] = i == 0 ? 2 : 4;
+        frame.span(cpu::kAtomGroupMask)(i, 0) = i == 0 ? 2 : 4;
         frame.span(kAtom_mass)[i] = 1;
     }
     frame.rebuild_tag_index(0, frame.nlocal());
@@ -172,13 +173,20 @@ TEST(FixSmdCvel, BuildRejectsInvalidCoupledGroups)
     FixSmdCvel pull(2, 1, 2, 4, {1.0});
     pull.set_timestep(0.5);
     EXPECT_THROW(pull.build({ctx, f}), std::invalid_argument);
-    auto& atoms = f.block("atoms");
-    atoms.insert("group_mask", {ColDType::Int, 1, ColGroup::Core, 0, 0, kDynamicFieldId});
-    EXPECT_THROW(pull.build({ctx, f}), std::invalid_argument);
-    atoms.erase("group_mask");
-    atoms.insert("group_mask", {ColDType::Int, 2, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
-    EXPECT_THROW(pull.build({ctx, f}), std::invalid_argument);
-    atoms.erase("group_mask");
+    for (const auto& [width, flags] : {std::pair{1, kColNone}, std::pair{2, kColMigrate}})
+    {
+        cpu::Frame malformed(2);
+        select_groups(malformed, width, flags);
+        try
+        {
+            pull.build({ctx, malformed});
+            FAIL() << "Accepted invalid group_mask with width " << width;
+        }
+        catch (const std::invalid_argument& error)
+        {
+            EXPECT_STREQ(error.what(), "FixSMD: supply atoms.group_mask as one integer per atom with kColMigrate");
+        }
+    }
     select_groups(f);
     for (const int mask : {-1, 0, 6})
     {
