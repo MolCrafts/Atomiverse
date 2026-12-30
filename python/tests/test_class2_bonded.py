@@ -1,6 +1,7 @@
 """Numeric class2 bond, angle and dihedral rows through the public compiler."""
 
 import math
+from pathlib import Path
 
 import molpy
 import numpy as np
@@ -182,3 +183,107 @@ Dihedrals
         rtol=0,
     )
     assert (row.bb13_r1, row.bb13_r3) == (1.12, 1.56)
+
+
+def _hybrid(reflect=False):
+    ff = molpy.ff.forcefield.ForceField(units="real")
+    a = ff.def_style("atom", "full").def_type("A", mass=12.0)
+    ff.def_style("bond", "harmonic").def_type("one", a, a, k=42.0, r0=1.19, lammps_type_id=17)
+    ff.def_style("bond", "class2").def_type("two", a, a, r0=1.34, k2=32.0, k3=-2.0, k4=1.5, lammps_type_id=900000001)
+    ff.def_style("angle", "harmonic").def_type("one", a, a, a, k=8.0, theta0=106.0, lammps_type_id=17)
+    ff.def_style("angle", "class2").def_type(
+        "two",
+        a,
+        a,
+        a,
+        theta0=111.0,
+        k2=11.0,
+        k3=-1.0,
+        k4=0.7,
+        bb_m=1.2,
+        bb_r1=1.21,
+        bb_r2=1.38,
+        ba_n1=0.8,
+        ba_n2=-0.35,
+        ba_r1=1.24,
+        ba_r2=1.32,
+        lammps_type_id=900000001,
+    )
+    ff.def_style("dihedral", "multi/harmonic").def_type(
+        "one", a, a, a, a, a1=0.3, a2=-0.8, a3=0.25, a4=0.5, a5=-0.11, lammps_type_id=17
+    )
+    ff.def_style("dihedral", "charmm").def_type(
+        "two", a, a, a, a, k=0.72, periodicity=3, phase=37.0, w=0.0, lammps_type_id=900000001
+    )
+    ff.def_style("improper", "harmonic").def_type("one", a, a, a, a, k=0.83, chi0=0.0, lammps_type_id=17)
+    ff.def_style("improper", "cvff").def_type(
+        "two", a, a, a, a, k=0.41, sign=-1, periodicity=2, lammps_type_id=900000001
+    )
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "real"
+    frame.box = molpy.Box.ortho([16.0, 17.0, 18.0])
+    xyz = np.asarray(
+        [
+            (15.43, 3.21, 4.37),
+            (0.65, 3.51, 4.17),
+            (1.32, 4.62, 4.58),
+            (2.43, 4.25, 5.36),
+            (3.37, 5.29, 5.09),
+            (4.24, 5.07, 3.94),
+            (5.28, 6.04, 4.27),
+            (10.0, 12.0, 13.0),
+        ]
+    )
+    if reflect:
+        xyz[:, 2] = 18.0 - xyz[:, 2]
+    atoms = molpy.Block()
+    for key, values in zip("xyz", xyz.T, strict=True):
+        atoms.insert(key, values.copy())
+    atoms.insert("type", np.full(8, "A"))
+    atoms.insert("tag", np.arange(1, 9, dtype=np.int32))
+    frame["atoms"] = atoms
+    for name, width in (("bonds", 2), ("angles", 3), ("dihedrals", 4), ("impropers", 4)):
+        b = molpy.Block()
+        starts = np.arange(8 - width, dtype=np.uint64)
+        for j, end in enumerate("kjil" if name == "impropers" else "ijkl"[:width]):
+            b.insert("atom" + end, starts + j)
+        b.insert("type_id", np.where(starts % 2, 900000001, 17).astype(np.uint64))
+        frame[name] = b
+    return ff, frame
+
+
+# LAMMPS 22 Jul 2025 Update 4 (2025.7.22.4.0), real, periodic, pair_style zero 6,
+# run 0 on _hybrid with type 17 -> 1 and 900000001 -> 2. Each hybrid style
+# and its coefficients occur in definition order. thermo_modify norm no.
+# pe ebond eangle edihed eimp, compute bond/angle/dihedral/improper [1],[2],
+# gather_atoms f in tag order, then P * volume / nktv2p (xx yy zz xy xz yz).
+@pytest.mark.parametrize("reflect", [False, True])
+def test_compile_hybrid_bonded_pin(reflect):
+    pin = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/hybrid_bonded.npy")[int(reflect)]
+    ff, frame = _hybrid(reflect)
+    system = forcefield.compile(ff, frame, units="real")
+    assert len(system.evaluators) == 8
+    assert "mass" not in frame["atoms"]
+    for block in ("bonds", "angles", "dihedrals", "impropers"):
+        for end in frame[block]:
+            np.testing.assert_array_equal(system.frame[block][end], frame[block][end])
+    driver = atv.Evaluate(units="real")
+    for term in system.evaluators:
+        driver.set_evaluator(term)
+    f = system.frame
+    for _ in range(2):
+        driver.run(f)
+        forces = np.column_stack([f["atoms"]["f" + k] for k in "xyz"])[np.argsort(f["atoms"]["tag"])]
+        energy = [
+            f.meta[key] for key in ("energy", "energy_bond", "energy_angle", "energy_dihedral", "energy_improper")
+        ]
+        np.testing.assert_allclose(energy, pin[:5], rtol=1e-8, atol=0.0)
+        np.testing.assert_allclose(forces.ravel(), pin[13:37], rtol=1e-8, atol=0.0)
+        np.testing.assert_array_equal(forces[-1], 0.0)
+        np.testing.assert_allclose(f.meta["stress"], pin[37:], rtol=1e-8, atol=0.0)
+    for i, expected in enumerate(pin[5:13]):
+        fresh = forcefield.compile(ff, frame, units="real")
+        single = atv.Evaluate(units="real")
+        single.set_evaluator(fresh.evaluators[i])
+        single.run(fresh.frame)
+        np.testing.assert_allclose(fresh.frame.meta["energy"], expected, rtol=1e-8, atol=0.0)
