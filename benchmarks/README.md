@@ -119,7 +119,9 @@ This closed form has no comparison time.
 To add or renew a result:
 
 1. `python3 benchmarks/suite.py command scf.rhf` prints the `atv_perf` calls of a
-   case, on eight threads unless its `options` say otherwise.
+   case, on eight threads unless its `options` say otherwise. For serial BLAS with
+   parallel OpenMP, start `options` with `OMP_NUM_THREADS=16 OPENBLAS_NUM_THREADS=1`
+   and omit `--threads`, which sets both counts.
 2. Give the other program the same input, cutoffs and convergence, on one machine in one job.
 3. Check that the results agree within the tolerance of the unit test. A wrong answer has no time.
 4. Alternate the two programs, five warm runs each, and take the best time of each.
