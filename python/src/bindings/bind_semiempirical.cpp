@@ -115,6 +115,30 @@ ATV::semiempirical::NDDOResult run_am1(cpu::semiempirical::AM1& method, const nb
     return method_energy(method, frame_obj);
 }
 
+template <class Class>
+void bind_cell_stress(Class& cls)
+{
+    cls.def(
+        "calc_stress",
+        [](Class::Type& self, nb::object frame_obj) {
+            require_no_launcher();
+            auto fref = borrow_molpy_frame(std::move(frame_obj));
+            auto work = cpu::from_molpy(*fref);
+            std::array<double, 6> stress{};
+            {
+                nb::gil_scoped_release release;
+                stress = self.calc_stress(work);
+            }
+            publish_energy(work, *fref);
+            return stress;
+        },
+        nb::arg("frame"),
+        "Write energy, charges and extensive virial in Frame units. "
+        "Return intensive stress (xx, yy, zz, xy, xz, yz) in the "
+        "Frame pressure unit (eV/A^3 for electronic units). "
+        "Shear components are tensor entries at Gamma and on supported k meshes.");
+}
+
 /// @brief Convergence, iteration cap and mixing of an SCC method.
 template <class Class>
 void bind_scc_controls(Class& cls)
@@ -330,14 +354,6 @@ void bind_semiempirical(nb::module_& m)
     bind_last_results(ipea);
     bind_last_scc(ipea);
 
-    using cpu::semiempirical::GFN2;
-    nb::class_<GFN2, cpu::Component> gfn2(m, "GFN2", "Closed-shell molecular GFN2-xTB for H/C/N/O/F.");
-    gfn2.def(nb::init<int>(), nb::arg("charge") = 0).def_prop_ro("charge", &GFN2::charge, "Net molecular charge [e].");
-    bind_scc_controls(gfn2);
-    bind_entries(gfn2);
-    bind_last_results(gfn2);
-    bind_last_scc(gfn2);
-
     // ── SCC-DFTB2 ─────────────────────────────────────────────────────
     nb::enum_<DftbBoundary>(m, "DftbBoundary",
                             "Cluster or lattice Hamiltonian — an isolated molecule or a "
@@ -352,6 +368,18 @@ void bind_semiempirical(nb::module_& m)
         .value("lattice", DftbBoundary::lattice,
                "3-D lattice: image-summed H0/S/repulsive and, for SCC only, an Ewald-summed "
                "charge kernel.");
+
+    using cpu::semiempirical::GFN2;
+    nb::class_<GFN2, cpu::Component> gfn2(
+        m, "GFN2", "Closed-shell H/C/N/O/F GFN2-xTB. Lattice mode requires a neutral 3D periodic cell at Gamma.");
+    gfn2.def(nb::init<int, DftbBoundary>(), nb::arg("charge") = 0, nb::arg("boundary") = DftbBoundary::cluster)
+        .def_prop_ro("boundary", &GFN2::boundary)
+        .def_prop_ro("charge", &GFN2::charge, "Net molecular charge [e].");
+    bind_scc_controls(gfn2);
+    bind_entries(gfn2);
+    bind_cell_stress(gfn2);
+    bind_last_results(gfn2);
+    bind_last_scc(gfn2);
 
     nb::enum_<DftbSkSet>(m, "DftbSkSet",
                          "Which static Slater-Koster parameter set DFTB2 / "
@@ -474,27 +502,6 @@ void bind_semiempirical(nb::module_& m)
         .def_ro("a1", &DftbD3::a1, "BJ radius scale (dimensionless).")
         .def_ro("a2", &DftbD3::a2, "BJ radius offset [Bohr].");
     bind_monkhorst_pack(m);
-    auto bind_stress = []<class Method, class... Bases>(nb::class_<Method, Bases...>& cls) {
-        cls.def(
-            "calc_stress",
-            [](Method& self, nb::object frame_obj) {
-                require_no_launcher();
-                auto fref = borrow_molpy_frame(std::move(frame_obj));
-                auto work = cpu::from_molpy(*fref);
-                std::array<double, 6> stress{};
-                {
-                    nb::gil_scoped_release release;
-                    stress = self.calc_stress(work);
-                }
-                publish_energy(work, *fref);
-                return stress;
-            },
-            nb::arg("frame"),
-            "Write energy, charges and extensive virial in Frame units. "
-            "Return intensive stress (xx, yy, zz, xy, xz, yz) in the "
-            "Frame pressure unit (eV/A^3 for electronic units). "
-            "Shear components are tensor entries at Gamma and on k meshes.");
-    };
     nb::class_<DFTB0, cpu::Component> dftb0(
         m, "DFTB0", "Neutral closed-shell mio-1-1 tight binding. A lattice requires a global gap above 1e-8 Hartree.");
     dftb0.def(nb::init<DftbBoundary>(), nb::arg("boundary") = DftbBoundary::cluster)
@@ -516,7 +523,7 @@ void bind_semiempirical(nb::module_& m)
             "Sampled k points by ascending band, in Frame energy units.");
     bind_entries(dftb0);
     bind_last_results(dftb0);
-    bind_stress(dftb0);
+    bind_cell_stress(dftb0);
 
     // No Python base: DFTB2's cpu::Component base is not its first base
     // (Driver<scc::Phase> is), and the binding's base cast applies no pointer
@@ -619,11 +626,11 @@ void bind_semiempirical(nb::module_& m)
         .def("last_e_disp", &DFTB2::last_e_disp, "D3(BJ) energy including optional ATM; 0 without a correction.")
         .def("last_stress", &DFTB2::last_stress,
              "Intensive cell stress of the last evaluation as returned by "
-             "stress(frame). Zero when stress was not requested.")
+             "calc_stress(frame). Zero when stress was not requested.")
         .def("last_mulliken_spin", &DFTB2::last_mulliken_spin,
              "Per-atom Mulliken spin population m = N_alpha - N_beta [e].");
     bind_scc_controls(dftb2);
-    bind_stress(dftb2);
+    bind_cell_stress(dftb2);
     bind_entries(dftb2);
     bind_last_results(dftb2);
     bind_last_scc(dftb2);
