@@ -60,6 +60,14 @@ def test_compile_keeps_independent_rows_and_sums_terms_once():
     assert _evaluate(system).meta["energy"] == pytest.approx(expected, rel=1e-12)
 
 
+def test_compile_rejects_missing_periodic_amplitude_in_mixed_block():
+    ff, f = _torsions(["signed", "sum", "incomplete"])
+    a = ff.get_style("atom", "full").get_type_by_name("a")
+    ff.get_style("dihedral", "periodic").def_type("incomplete", a, a, a, a, periodicity1=2, phase1=90)
+    with pytest.raises(atv.forcefield.ForceFieldError, match=r"k1.*incomplete"):
+        atv.forcefield.compile(ff, f, units="real")
+
+
 def test_compile_zero_type_is_owned():
     ff, f = _torsions(["zero"])
     system = atv.forcefield.compile(ff, f, units="real")

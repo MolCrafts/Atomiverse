@@ -2094,6 +2094,11 @@ Run them locally, as in the example above. The MPI launcher can transport
 single-style CHARMM parameters but cannot send these live components to
 other ranks.
 
+For each `periodic` dihedral type, supply the first amplitude `k1`.
+Use `k1=0` for a zero first term. Omitting `k1` raises `ForceFieldError`
+even when another type supplies it. A shorter series can omit higher
+terms entirely.
+
 For CVFF impropers, set `sign` to −1 or +1 and `periodicity` to an
 integer from 0 through 6. The compiler raises `ForceFieldError` for
 fractional or out-of-range values, including in mixed blocks.

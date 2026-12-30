@@ -133,8 +133,9 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
     Each used type must have exactly one owner. Numeric-only rows match
     explicit source IDs. Labels and IDs must agree when supplied together.
     A mixed block retains its row order and source IDs, with one geometry
-    per periodic dihedral even when several terms contribute. Mount all
-    returned evaluators on the same driver and run the returned frame
+    per periodic dihedral even when several terms contribute. Each used
+    periodic dihedral type requires an explicit ``k1``, which may be zero.
+    Mount all returned evaluators on the same driver and run the returned frame
     locally without the MPI launcher when a block mixes styles.
     Recompile when the assignment changes.
 
@@ -1141,18 +1142,17 @@ def _multiplicity(n: float) -> int:
 
 def _periodic_dihedrals(block: Any, f_k: float, f_phase: float):
     """``dihedral periodic``: one CHARMM-form row per nonzero term."""
+    first_k = _dense(block, _PREFIX + "k1", "dihedrals")
     terms = sorted(
         int(key[len(_PREFIX) + 1 :])
         for key in block
         if key.startswith(_PREFIX + "k") and key[len(_PREFIX) + 1 :].isdigit()
     )
-    if not terms:
-        raise ForceFieldError("dihedrals carry no periodic parameters")
     rows: list[tuple[float, float, float]] = []
     source: list[int] = []
     for i in terms:
-        k = _column(block, f"{_PREFIX}k{i}")
-        valid = block.validity(f"{_PREFIX}k{i}")  # fewer terms leave cells null
+        k = first_k if i == 1 else _column(block, f"{_PREFIX}k{i}")
+        valid = None if i == 1 else block.validity(f"{_PREFIX}k{i}")
         period = _column(block, f"{_PREFIX}periodicity{i}")
         p_key = f"{_PREFIX}phase{i}"
         phase = _column(block, p_key) if p_key in block else np.zeros(len(k))
