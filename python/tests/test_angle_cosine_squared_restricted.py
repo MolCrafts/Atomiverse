@@ -161,3 +161,24 @@ def test_run_periodic_bend(case, driver):
         np.testing.assert_allclose(observed[nonzero], values[nonzero], rtol=1e-8, atol=0)
         # Exact planar zeros allow roundoff from two products and their sum.
         assert np.all(np.abs(observed[~nonzero]) <= 4 * np.finfo(float).eps * np.max(np.abs(values)))
+
+
+@pytest.mark.parametrize("end", [0, 1, 3])
+def test_run_rejects_singular_geometry(end):
+    frame = _frame([[2, 1, 1], [1, 1, 1], [end, 1, 1]])
+    run = atv.Evaluate(device="cpu", units="lj")
+    run.set_evaluator(atv.potentials.angle.CosineSquaredRestricted([5], [1.8]))
+    with pytest.raises(RuntimeError, match="singular bend"):
+        run.run(frame)
+
+
+def test_constructor_preserves_read_only_tables():
+    bend = atv.potentials.angle.CosineSquaredRestricted(K=[1, 3], theta0=[0.4, 1.8])
+    assert bend.K == [1, 3]
+    assert bend.theta0 == [0.4, 1.8]
+    with pytest.raises(AttributeError):
+        bend.K = [2, 3]
+    with pytest.raises(AttributeError):
+        bend.theta0 = [0, 1]
+    with pytest.raises(ValueError, match="finite"):
+        atv.potentials.angle.CosineSquaredRestricted([5], [np.nan])
