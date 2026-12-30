@@ -248,8 +248,8 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
     // F only depends on the four powers along its own axis. Per primitive
     // quartet, convolve at most 3 ∏(l+1) rows instead of 3 ∏ n_cart(l).
     // Each row needs at most Ltot + 3 terms including the two raises.
-    const int rows = 3 * (A.l + 1) * (B.l + 1) * (C.l + 1) * (D.l + 1);
-    if (axis_scratch.size() < static_cast<std::size_t>(rows * Ldim))
+    const std::size_t rows = 3U * (A.l + 1) * (B.l + 1) * (C.l + 1) * (D.l + 1);
+    if (axis_scratch.size() < rows * Ldim)
         axis_scratch.resize(rows * Ldim);
     std::vector<const AxisTerm*> cache(rows);
     const auto Rat = [&](int m, int t, int u, int v) -> double& {
@@ -342,7 +342,7 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                         }
                     }
 
-                    std::fill(cache.begin(), cache.end(), nullptr);
+                    std::ranges::fill(cache, nullptr);
                     for (int ia = 0; ia < na; ++ia)
                     {
                         for (int ib = 0; ib < nb; ++ib)
@@ -369,7 +369,7 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                         const int row = 3 * ((bra_index * (C.l + 1) + c) * (D.l + 1) + e) + d;
                                         if (!cache[row])
                                         {
-                                            auto* terms = axis_scratch.data() + row * Ldim;
+                                            auto* terms = axis_scratch.data() + static_cast<std::ptrdiff_t>(row) * Ldim;
                                             convolve_axis(terms, bra(p * B.n_prim + q, d, a, b), a + b,
                                                           ket(r * D.n_prim + s, d, c, e), c + e);
                                             cache[row] = terms;
