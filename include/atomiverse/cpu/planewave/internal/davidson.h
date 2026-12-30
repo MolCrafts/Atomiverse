@@ -26,6 +26,9 @@ void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::
 
 struct PWKMesh;
 
+/// Pair opposite momenta only when the kinetic and projector terms respect conjugation.
+std::vector<int> conjugate_indices(const PWWorkspace& ws);
+
 /// Packed nonlocal operator and scratch for one fixed k-sphere.
 struct PawBlock
 {

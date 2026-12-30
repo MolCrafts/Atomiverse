@@ -94,9 +94,6 @@ void project_real(Complex* v, std::span<const int> partner)
 
 } // namespace
 
-namespace
-{
-
 // Check Cartesian q too. A displaced sphere may share Γ's integer support.
 std::vector<int> conjugate_indices(const PWWorkspace& ws)
 {
@@ -132,6 +129,8 @@ std::vector<int> conjugate_indices(const PWWorkspace& ws)
     return partner;
 }
 
+namespace
+{
 /// FFT workers for the local part of H·V: one nr-point scratch grid each. Small
 /// grids, grids whose per-worker slices would lose the SIMD alignment, and
 /// calls from inside a parallel region stay serial.

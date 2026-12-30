@@ -44,6 +44,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include "atomiverse/cpu/planewave/internal/restricted_bands.h"
 #include "atomiverse/cpu/planewave/internal/solve_key.h"
+#include "atomiverse/cpu/planewave/internal/translation_predictor.h"
 #include "atomiverse/cpu/planewave/internal/ts_dispersion.h"
 #include "atomiverse/cpu/planewave/internal/veff_builder.h"
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
@@ -808,6 +809,17 @@ void PW::ScfRun::fixed()
     ws.wfc_k.resize(n_kpts);
     internal::BandTolerance band_tol{pw.tol()};
     bool trial_only = !band_tol.at_target() && pw.max_iter() > 1;
+    std::vector<std::optional<internal::TranslationPredictor>> translations(n_kpts);
+    if (trial_only && !paw)
+    {
+        const auto saved = band_ws.point();
+        for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
+        {
+            band_ws.bind(prob.mesh.point(ik));
+            translations[ik].emplace(prob.grid(), ws, band_ws, n_bands);
+        }
+        band_ws.bind(saved);
+    }
     pw.ensure_driver_built_(
         /*veff=*/
         [&] {
@@ -827,7 +839,12 @@ void PW::ScfRun::fixed()
             const auto target = paw && (!trial_only || band_tol.at_target())
                                     ? internal::band_residual_target(density_target)
                                     : pw.sweep_.band_tolerance;
-            pw.davidson_->set_tolerance(internal::fixed_band_solve_target(target));
+            const auto tolerance = internal::fixed_band_solve_target(target);
+            pw.davidson_->set_tolerance(tolerance);
+            // After the independent pool has tested the filling, never
+            // impose sector occupations again, even if bands have crossed.
+            if (!trial_only)
+                translations.clear();
             const auto saved_point = ws.point();
             const auto band_point = band_ws.point();
             pw.density_->begin(ws);
@@ -844,8 +861,13 @@ void PW::ScfRun::fixed()
                 // the band schedule reaches its target, fully converge
                 // even trial bands before feeding them to Pulay.
                 using Trial = internal::DavidsonSolver::Trial;
-                pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik],
-                                   band_tol.at_target() ? Trial::converge : Trial::fixed);
+                const auto trial = band_tol.at_target() ? Trial::converge : Trial::fixed;
+                const AccReal weight = prob.mesh.kg.weights[ik];
+                const bool folded =
+                    !translations.empty() && translations[ik] &&
+                    translations[ik]->step(band_ws, ws, weight, tolerance, trial, pw.density_->accumulation());
+                if (!folded)
+                    pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik], trial);
                 // Accumulate density on the requested grid.
                 if (compact.fft)
                 {
@@ -854,11 +876,11 @@ void PW::ScfRun::fixed()
                     compact.bind(band_point);
                 }
 
-                const AccReal weight = prob.mesh.kg.weights[ik];
                 for (int b = 0; b < n_bands; ++b)
                     e_band += weight * ws.eigenvalues[b] * static_cast<AccReal>(2);
 
-                pw.density_->accumulate_kpoint(ws, weight, n_bands);
+                if (!folded)
+                    pw.density_->accumulate_kpoint(ws, weight, n_bands);
                 if (paw)
                     paw->accumulate(panels[ik], weight, n_bands, nullptr);
                 std::swap(ws.wfc, orbitals);
