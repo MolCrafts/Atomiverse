@@ -3,6 +3,10 @@
 ///
 /// Twelve hydrogen dimers spaced 6 Bohr apart on a 3 × 2 × 2 lattice.
 /// All 24 bands at each of three k points, including GW factor construction.
+/// AMD EPYC 9655, one thread each, best of five alternating calls after warm-up.
+/// atv_perf run --case gpw.g0w0-cpu --threads 1 --warmup 0 --repeats 1 took 38.0245 s.
+/// Python GpwDft.g0w0 took 35.6759 s and PySCF 2.15.1 GDF.build + KRGWAC.kernel
+/// took 17.6130 s with the grid and fitting parameters given below.
 
 #include <stdexcept>
 
