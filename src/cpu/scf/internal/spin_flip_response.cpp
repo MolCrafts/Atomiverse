@@ -126,9 +126,9 @@ SpinFlipModes::SpinFlipModes(RealMatrix h, std::span<const int> metric)
     {
         if (!std::isfinite(real(j)) || !std::isfinite(imag(j)))
             throw std::runtime_error("SfTDHF: nonfinite eigenvalue");
-        const int width = imag(j) == 0. ? 1 : 2;
+        const int columns = width(j);
         double norm = 0.;
-        for (int col = j; col < j + width; ++col)
+        for (int col = j; col < j + columns; ++col)
         {
             for (int i = 0; i < n; ++i)
                 norm += metric[i] * vectors(i, col) * vectors(i, col);
@@ -137,14 +137,14 @@ SpinFlipModes::SpinFlipModes(RealMatrix h, std::span<const int> metric)
             throw std::runtime_error("SfTDHF: nonfinite eigenvector");
         if (real(j) > 1e-8 && std::abs(imag(j)) <= 1e-9 && norm > 1e-10)
         {
-            physical.insert(physical.end(), width, j);
-            for (int col = j; col < j + width; ++col)
+            physical.insert(physical.end(), columns, j);
+            for (int col = j; col < j + columns; ++col)
             {
                 for (int i = 0; i < n; ++i)
                     vectors(i, col) /= std::sqrt(norm);
             }
         }
-        j += width;
+        j += columns;
     }
     std::ranges::stable_sort(physical, [&](int a, int b) { return real(a) < real(b); });
 }

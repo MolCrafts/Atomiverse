@@ -45,6 +45,9 @@ struct SpinFlipModes
     RealMatrix vectors;
     std::vector<int> physical;
 
+    /// A conjugate pair occupies two adjacent real columns.
+    [[nodiscard]] int width(int j) const { return imag(j) == 0. ? 1 : 2; }
+
     /// Diagonalize JH in a basis of metric eigenvectors. Keep sorted forward poles with multiplicity.
     SpinFlipModes(RealMatrix h, std::span<const int> metric);
 };
