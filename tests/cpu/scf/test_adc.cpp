@@ -41,3 +41,9 @@ TEST(ADC, EaAdc2RequiresReference)
     RHF hf{BasisSet::STO3G};
     EXPECT_THROW(static_cast<void>(ADC{hf}.ea_adc2()), std::runtime_error);
 }
+
+TEST(ADC, EaAdc3RequiresReference)
+{
+    RHF hf{BasisSet::STO3G};
+    EXPECT_THROW(static_cast<void>(ADC{hf}.ea_adc3()), std::runtime_error);
+}

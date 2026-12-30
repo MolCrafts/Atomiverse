@@ -38,4 +38,7 @@ class EaAdc
     std::vector<double> diagonal_;
 };
 
+/// Spin-summed squared orbital projections for a panel of orthonormal roots.
+std::vector<double> ea_strengths(const EaAdc::Matrix& occupied, const EaAdc::Matrix& particles,
+                                 const EaAdc::Matrix& vectors);
 } // namespace ATV::cpu::scf::internal

@@ -31,8 +31,10 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/scf/internal/adc3_davidson.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/ea_adc.h"
+#include "atomiverse/cpu/scf/internal/ea_adc3.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/ip_adc.h"
@@ -79,18 +81,7 @@ xt::xtensor<double, 4> mp2_t2_(const xt::xtensor<double, 4>& ovvo, const RealVec
     return t2;
 }
 
-/// Extract chemist MO blocks with virtual indices 0..nvir-1.
-struct MoBlocks
-{
-    xt::xtensor<double, 4> oovv;     // (ij|ab)
-    xt::xtensor<double, 4> ovvo;     // (ia|bj)
-    xt::xtensor<double, 4> ovoo;     // (ia|jk)
-    xt::xtensor<double, 4> ovvv;     // (ia|bc)
-    xt::xtensor<double, 4> oooo;     // [IJ,ij] = (Ii|Jj)
-    xt::xtensor<double, 4> vvvv;     // [ab,CD] = (aC|bD)
-    xt::xtensor<double, 2> direct;   // [JD,ia] = (JD|ai)
-    xt::xtensor<double, 2> exchange; // [JD,ia] = (iJ|Da)
-};
+using internal::MoBlocks;
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the tensor indices of the working equations
 MoBlocks mo_blocks_(const xt::xtensor<double, 4>& eri_mo, int nocc, int nvir, bool extended)
@@ -1293,6 +1284,44 @@ EAADC2Result ADC<Method>::ea_adc2(int n_states) const
     auto out = internal::EaAdc(g, t2, eps).solve(n_states);
     out.e_corr_mp2_ha = mp2_corr_ha_(t2, ovvo, n_occ, n_vir);
     return out;
+}
+
+template <typename Method>
+EAADC3Result ADC<Method>::ea_adc3(int n_states) const
+{
+    const auto& mf = *mf_;
+    if (!mf.has_result() || !mf.converged() || mf.stages_stale_)
+        throw std::runtime_error("EA-ADC(3) requires converged RHF. Call calc_energy(frame) first.");
+    if (mf.coulomb() != Coulomb::Direct || mf.density_fitting() != RI::None)
+        throw std::invalid_argument("EA-ADC(3) requires direct Coulomb without density fitting");
+    constexpr auto spin = SlaterDeterminant::Spin::alpha;
+    const auto& det = mf.determinant();
+    const auto& c = det.coefficients(spin);
+    const auto& f = det.occupations(spin);
+    const auto& eps = det.orbital_energies(spin);
+    const auto nao = c.shape(0);
+    if (!nao || c.shape(1) > nao || nao > std::numeric_limits<int>::max() / nao / nao)
+        throw std::invalid_argument("Invalid EA-ADC(3) orbital dimensions");
+    const int n = static_cast<int>(c.shape(1));
+    const int o = det.n_electrons(spin);
+    const int v = n - o;
+    if (o <= 0 || v <= 0 || f.size() != c.shape(1) || eps.size() != f.size())
+        throw std::invalid_argument("EA-ADC(3) requires occupied and virtual orbitals");
+    if (n_states < 1 || n_states > v + o * v * v)
+        throw std::invalid_argument("EA-ADC(3) root count outside [1, v + o v²]");
+    for (int i = 0; i < n; ++i)
+        if (f(i) != (i < o ? 1. : 0.) || !std::isfinite(eps(i)))
+            throw std::invalid_argument("EA-ADC(3) requires integer occupied-first orbitals");
+    if (!std::ranges::all_of(c, [](double x) { return std::isfinite(x); }) ||
+        *std::max_element(eps.begin(), eps.begin() + o) >= *std::min_element(eps.begin() + o, eps.end()))
+        throw std::invalid_argument("EA-ADC(3) requires finite orbitals and a positive gap");
+    const auto pack = mf.integral_view_();
+    const auto blocks = [&] {
+        const auto eri = pack.ERI.size() ? ao2mo_full(pack.ERI, c, n) : ao2mo_full(pack.eri_working(), c, n);
+        return mo_blocks_(eri, o, v, true);
+    }();
+    internal::EaAdc3 matrix(blocks, mp2_t2_(blocks.ovvo, eps), eps);
+    return internal::adc3_davidson<EAADC3Result>(matrix, n_states);
 }
 
 template class ADC<RHF>;

@@ -1,8 +1,8 @@
 /// @file cpu/scf/adc.h
-/// @brief Neutral ADC(3) and IP-ADC(2) on UHF and the ADC(2) family on RHF.
+/// @brief Neutral ADC(3) and IP-ADC(2) on UHF and neutral and charged ADC on RHF.
 ///
 /// User path: `ADC<RHF>{mf}.adc2` / `adc2x` / `ip_adc2` /
-/// `cvs_ip_adc2` / `ea_adc2` after `mf.calc_energy` (not a member of `RHF`). EE is
+/// `cvs_ip_adc2` / `ea_adc2` / `ea_adc3` after `mf.calc_energy` (not a member of `RHF`). EE is
 /// `method_type='ee'` (`adc(2)` or `adc(2)-x`); IP and EA are
 /// `method_type='ip'` / `'ea'`.
 ///
@@ -65,7 +65,15 @@ struct EAADC2Result
     std::vector<double> spec_factor;
 };
 
-/// @brief ADC(2) family on a converged closed-shell mean-field reference.
+/// @brief Third-order electron attachment on a closed-shell reference.
+struct EAADC3Result
+{
+    std::vector<double> energy_ev;        ///< Ascending E(N+1) - E(N) [eV].
+    std::vector<double> spec_factor;      ///< Paired spin-summed pole strengths, dimensionless.
+    std::vector<double> residual_norm_ha; ///< Metric norms of the secular residuals [Ha].
+};
+
+/// @brief Neutral and charged ADC on a converged closed-shell mean-field reference.
 ///
 /// Not a method of `RHF` or `MeanFieldMethod`. Call `mf.calc_energy` first.
 /// Instantiated for `RHF`.
@@ -119,6 +127,13 @@ class ADC
     /// @throws std::invalid_argument when n_states is out of range or the
     ///         system has no virtual orbitals.
     [[nodiscard]] EAADC2Result ea_adc2(int n_states = 1) const;
+
+    /// @brief All-electron EA-ADC(3) on the latest canonical RHF result, with full transition moments.
+    /// @param n_states Lowest roots to return, from 1 through v + o v² for o occupied and v virtual orbitals.
+    /// @return Signed attachment energies [eV], pole strengths and residual norms [Ha].
+    /// @throws std::invalid_argument For unsupported references or invalid root counts.
+    /// @throws std::runtime_error For missing convergence or a failed residual check.
+    [[nodiscard]] EAADC3Result ea_adc3(int n_states = 1) const;
 
   private:
     [[nodiscard]] IPADC2Result solve_ip(int n_states, int n_core) const;
