@@ -189,7 +189,7 @@ With ``acoustic_sum_rule=True`` the driver projects translations out of
 the Cartesian matrix before mass weighting. Pass unit reciprocal coordinates to
 ``PhononDispersion().set_qfrac`` and call ``compute(result, frame)`` on that
 path for a ``PhononDispersionResult`` in cm⁻¹. With ``with_modes=True``,
-``dynamical_matrices`` (Hartree/Bohr²/amu) and ``polarizations`` are complex128
+``dynamical_matrices`` (Hartree/Bohr²/amu) and ``normal_modes`` are complex128
 arrays of shape (Q, 3n, 3n) for n unit atoms. Otherwise both are None.
 Dimensionless mass-weighted columns follow ascending signed frequencies
 and use cell phase exp(+2πi q·R). Phases and degenerate bases are arbitrary.

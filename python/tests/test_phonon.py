@@ -189,61 +189,28 @@ def test_compute_complex_chain_modes():
     result = phonon.run(unit)
     hessian = result.hessian
     path = atv.vibration.PhononDispersion()
-    points = (0.25, -0.25, 0.375, -0.375)
-    path.set_qfrac([[q, 0, 0] for q in points])
+    path.set_qfrac([[0.25, 0, 0]])
+    with pytest.raises(TypeError):
+        path.compute(result, unit, True)  # with_modes is keyword-only
+    plain = path.compute(result, unit)
+    assert plain.dynamical_matrices is plain.normal_modes is None
     bands = path.compute(result, unit, with_modes=True)
-    d, v, w = bands.dynamical_matrices, bands.polarizations, bands.frequencies_cm
+    d, v = bands.dynamical_matrices, bands.normal_modes
     for array in (d, v):
         assert array.dtype == np.complex128
-        assert array.shape == (4, 6, 6)
+        assert array.shape == (1, 6, 6)
         assert array.flags.c_contiguous
+    with pytest.raises(AttributeError):
+        bands.normal_modes = v
     bands.dynamical_matrices[:] = 0
-    bands.polarizations[:] = 0
+    bands.normal_modes[:] = 0
     np.testing.assert_array_equal(d, bands.dynamical_matrices)
-    np.testing.assert_array_equal(v, bands.polarizations)
-    plain = path.compute(result, unit)
-    assert plain.dynamical_matrices is plain.polarizations is None
-    np.testing.assert_allclose(plain.frequencies_cm, w, rtol=1e-10, atol=0)
+    np.testing.assert_array_equal(v, bands.normal_modes)
     np.testing.assert_array_equal(hessian, result.hessian)
     del bands, plain, path, result, phonon
     for key, before in columns.items():
         np.testing.assert_array_equal(unit["atoms"][key], before)
     np.testing.assert_array_equal(unit.box.matrix, box)
-    assert np.all(np.diff(w, axis=1) >= 0)
-
-    # Exact finite-step LJ curvatures at r = 64, 68 Å, evaluated with 50 decimal digits.
-    # g(r) = 24 x(1-2x)/r, x = (50/r)^6, h = 0.001 Å, t = sqrt(r²+h²).
-    # Longitudinal [g(r+h)-g(r-h)]/(2h), transverse g(t)/t, both in eV/Å².
-    springs = [(-0.0014498860891469316, -0.0023713885392686643), (0.0007264224540747881, 0.0005610033927055566)]
-    # IUPAC 2013 and CODATA 2014, Bohr = 1/1.8897261245650618 Å.
-    m, mass_si = 12.011, 28.085
-    scale, cm = 0.010290858417989178, 521.4709003339824
-    for iq, q in enumerate(points):
-        expected = np.zeros((6, 6), dtype=complex)
-        np.testing.assert_allclose(d[iq], d[iq].conj().T, atol=1e-16, rtol=0)
-        np.testing.assert_allclose(d[iq], d[iq ^ 1].conj(), atol=1e-16, rtol=0)
-        np.testing.assert_allclose(v[iq].conj().T @ v[iq], np.eye(6), atol=1e-10, rtol=0)
-        lam = scale * w[iq] * abs(w[iq]) / cm**2
-        residual = d[iq] @ v[iq] - v[iq] * lam
-        assert np.max(np.linalg.norm(residual, axis=0) / abs(lam)) < 1e-10
-        for axes, (k1, k2) in zip(((0,), (1, 2)), springs, strict=True):
-            a, c = (k1 + k2) / m, (k1 + k2) / mass_si
-            b = -(k1 + k2 * np.exp(-2j * np.pi * q)) / np.sqrt(m * mass_si)
-            block = np.array([[a, b], [b.conjugate(), c]])
-            gap = np.hypot(a - c, 2 * abs(b))
-            for sign in (-1, 1):
-                root, other = (a + c + sign * gap) / 2, (a + c - sign * gap) / 2
-                frequency = np.copysign(np.sqrt(abs(root)) * cm, root)
-                mask = np.isclose(w[iq], frequency, rtol=1e-8, atol=0)
-                assert mask.sum() == len(axes)
-                # Polynomial spectral projector, summed over the transverse doublet.
-                projector = np.zeros_like(expected)
-                for axis in axes:
-                    indices = np.ix_([axis, axis + 3], [axis, axis + 3])
-                    expected[indices] = scale * block
-                    projector[indices] = (block - other * np.eye(2)) / (root - other)
-                u, reverse = v[iq][:, mask], v[iq ^ 1][:, mask]
-                actual = u @ u.conj().T
-                np.testing.assert_allclose(actual, projector, rtol=1e-10, atol=1e-13)
-                np.testing.assert_allclose(actual, reverse.conj() @ reverse.T, rtol=0, atol=1e-10)
-        np.testing.assert_allclose(d[iq], expected, rtol=1e-8, atol=1e-18)
+    # Longitudinal C–Si element in Hartree/Bohr²/amu from ComputeResolvesFiniteDisplacementLJModes.
+    assert d[0, 0, 3] == pytest.approx(8.123790005817205e-7 - 1.32870179660493e-6j, rel=1e-8, abs=0)
+    assert v.any()

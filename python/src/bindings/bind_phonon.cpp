@@ -203,7 +203,7 @@ void bind_phonon(nb::module_& m)
             "dynamical_matrices", [](const Bands& r) { return mode_array(r.dynamical_matrices); }, nb::rv_policy::move,
             "Hermitian complex128 (Q, 3n, 3n) in Hartree/Bohr²/amu, or None.")
         .def_prop_ro(
-            "polarizations", [](const Bands& r) { return mode_array(r.polarizations); }, nb::rv_policy::move,
+            "normal_modes", [](const Bands& r) { return mode_array(r.normal_modes); }, nb::rv_policy::move,
             "Dimensionless orthonormal mass-weighted complex128 columns (Q, 3n, 3n) "
             "in signed frequency order, or None. Phases and degenerate bases are arbitrary.");
 
@@ -252,8 +252,8 @@ void bind_phonon(nb::module_& m)
             nb::arg("result"), nb::arg("unit"), nb::kw_only(), nb::arg("with_modes") = false,
             "Return PhononDispersionResult using the original unit frame and "
             "atom order. Projected results average equivalent cell origins before "
-            "interpolation. Raw results use only the home cell. Set with_modes=True for D(q) and "
-            "polarizations with phase exp(+2πi q·R) and no nonanalytic LO–TO correction.")
+            "interpolation. Raw results use only the home cell. Set with_modes=True for dynamical_matrices and "
+            "normal_modes with phase exp(+2πi q·R) and no nonanalytic LO–TO correction.")
         .def(
             "compute_from_cartesian",
             [](const Path& path, const nb::object& unit, const nb::object& supercell,

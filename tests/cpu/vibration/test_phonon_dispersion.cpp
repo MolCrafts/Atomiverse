@@ -17,6 +17,11 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
+#if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut.h"
+#include "atomiverse/cpu/vibration/phonon.h"
+#endif
 #include "atomiverse/cpu/vibration/phonon_dispersion.h"
 #include "atomiverse/cpu/vibration/supercell.h"
 
@@ -352,19 +357,19 @@ constexpr double chain_cm = 521.4709003339824;
 // Diatomic spring ring. Each direction reduces to a two-site block under
 // u(l,s) = v(s) exp(2πi q l) / sqrt(m_s). Use its quadratic roots and
 // P_± = (D - λ_∓ I)/(λ_± - λ_∓), independent of any numerical eigensolve.
-void check_chain_block(const PhononDispersionResult& modes, std::size_t q, bool transverse, double sign)
+void check_chain_block(const PhononDispersionResult& modes, std::size_t q, bool transverse, double sign,
+                       std::array<double, 2> springs)
 {
     using Complex = std::complex<double>;
     ASSERT_TRUE(modes.dynamical_matrices);
-    ASSERT_TRUE(modes.polarizations);
+    ASSERT_TRUE(modes.normal_modes);
     const auto& D = *modes.dynamical_matrices;
-    const auto& V = *modes.polarizations;
+    const auto& V = *modes.normal_modes;
     const auto& w = modes.frequencies_cm.at(q);
     const auto phase = std::polar(1.0, -2 * std::numbers::pi * modes.qfrac.at(q)[0]);
     constexpr double m = 12.011;
     constexpr double M = 28.085;
-    const double k1 = transverse ? 1 : 3;
-    const double k2 = transverse ? 2 : -1;
+    const auto [k1, k2] = springs;
     const double a = (k1 + k2) / m;
     const double d = (k1 + k2) / M;
     const Complex b = -(k1 + k2 * phase) / std::sqrt(m * M);
@@ -402,11 +407,64 @@ void check_chain_block(const PhononDispersionResult& modes, std::size_t q, bool 
         }
     }
 }
+
+void check_chain_modes(const PhononDispersion& path, const cpu::Frame& unit, const xt::xtensor<double, 2>& h,
+                       std::array<double, 2> longitudinal, std::array<double, 2> transverse)
+{
+    using Complex = std::complex<double>;
+    const auto plain = path.compute(h, unit, 4, 1, 1);
+    EXPECT_FALSE(plain.dynamical_matrices);
+    EXPECT_FALSE(plain.normal_modes);
+    const auto modes = path.compute(h, unit, 4, 1, 1, false, true);
+    ASSERT_TRUE(modes.dynamical_matrices);
+    ASSERT_TRUE(modes.normal_modes);
+    const auto& D = *modes.dynamical_matrices;
+    const auto& V = *modes.normal_modes;
+    const std::array<std::size_t, 3> shape{path.qfrac().size(), 6, 6};
+    ASSERT_EQ(D.shape(), shape);
+    ASSERT_EQ(V.shape(), shape);
+
+    for (std::size_t q = 0; q < path.qfrac().size(); ++q)
+    {
+        const auto& w = modes.frequencies_cm.at(q);
+        ASSERT_EQ(w.size(), 6u);
+        EXPECT_TRUE(std::ranges::is_sorted(w));
+        for (int i = 0; i < 6; ++i)
+        {
+            EXPECT_NEAR(w[i], plain.frequencies_cm.at(q).at(i), 1e-10 * std::min(1., std::abs(w[i])));
+            double residual_squared = 0;
+            const double lambda = chain_scale * w[i] * std::abs(w[i]) / (chain_cm * chain_cm);
+            for (int j = 0; j < 6; ++j)
+            {
+                EXPECT_LE(std::abs(D(q, i, j) - std::conj(D(q, j, i))), 1e-16);
+                EXPECT_LE(std::abs(D(q, i, j) - std::conj(D(q ^ 1, i, j))), 1e-16);
+                if (i % 3 != j % 3)
+                {
+                    EXPECT_LE(std::abs(D(q, i, j)), 1e-18);
+                }
+                Complex dot{};
+                Complex product{};
+                for (int k = 0; k < 6; ++k)
+                {
+                    dot += std::conj(V(q, k, i)) * V(q, k, j);
+                    product += D(q, j, k) * V(q, k, i);
+                }
+                EXPECT_LE(std::abs(dot - (i == j ? 1. : 0.)), 1e-10);
+                residual_squared += std::norm(product - lambda * V(q, j, i));
+            }
+            EXPECT_LT(std::sqrt(residual_squared), 1e-10 * std::abs(lambda));
+        }
+        for (double sign : {-1., 1.})
+        {
+            check_chain_block(modes, q, false, sign, longitudinal);
+            check_chain_block(modes, q, true, sign, transverse);
+        }
+    }
+}
 } // namespace
 
 TEST(PhononDispersion, ComputeResolvesComplexModesAndDegenerateSubspaces)
 {
-    using Complex = std::complex<double>;
     cpu::Frame unit(2);
     unit.span(kAtom_atomic_number)[0] = 6;
     unit.span(kAtom_atomic_number)[1] = 14;
@@ -425,50 +483,34 @@ TEST(PhononDispersion, ComputeResolvesComplexModesAndDegenerateSubspaces)
     PhononDispersion path;
     // Revisit the first pair in reverse order after an interpolated pair.
     path.set_qfrac({{0.25, 0, 0}, {-0.25, 0, 0}, {-0.375, 0, 0}, {0.375, 0, 0}, {-0.25, 0, 0}, {0.25, 0, 0}});
-    const auto plain = path.compute(h, unit, 4, 1, 1);
-    EXPECT_FALSE(plain.dynamical_matrices);
-    EXPECT_FALSE(plain.polarizations);
-    const auto modes = path.compute(h, unit, 4, 1, 1, false, true);
-    ASSERT_TRUE(modes.dynamical_matrices);
-    ASSERT_TRUE(modes.polarizations);
-    const auto& D = *modes.dynamical_matrices;
-    const auto& V = *modes.polarizations;
-    const std::array<std::size_t, 3> shape{path.qfrac().size(), 6, 6};
-    ASSERT_EQ(D.shape(), shape);
-    ASSERT_EQ(V.shape(), shape);
-
-    for (std::size_t q = 0; q < path.qfrac().size(); ++q)
-    {
-        const auto& w = modes.frequencies_cm.at(q);
-        ASSERT_EQ(w.size(), 6u);
-        EXPECT_TRUE(std::ranges::is_sorted(w));
-        for (int i = 0; i < 6; ++i)
-        {
-            EXPECT_NEAR(w[i], plain.frequencies_cm.at(q).at(i), 1e-10);
-            const double lambda = chain_scale * w[i] * std::abs(w[i]) / (chain_cm * chain_cm);
-            for (int j = 0; j < 6; ++j)
-            {
-                EXPECT_LE(std::abs(D(q, i, j) - std::conj(D(q, j, i))), 1e-14);
-                EXPECT_LE(std::abs(D(q, i, j) - std::conj(D(q ^ 1, i, j))), 1e-14);
-                if (i % 3 != j % 3)
-                {
-                    EXPECT_LE(std::abs(D(q, i, j)), 1e-14);
-                }
-                Complex dot{};
-                Complex product{};
-                for (int k = 0; k < 6; ++k)
-                {
-                    dot += std::conj(V(q, k, i)) * V(q, k, j);
-                    product += D(q, j, k) * V(q, k, i);
-                }
-                EXPECT_LE(std::abs(dot - (i == j ? 1. : 0.)), 1e-10);
-                EXPECT_LE(std::abs(product - lambda * V(q, j, i)), 1e-10 * std::abs(lambda));
-            }
-        }
-        for (double sign : {-1., 1.})
-        {
-            check_chain_block(modes, q, false, sign);
-            check_chain_block(modes, q, true, sign);
-        }
-    }
+    check_chain_modes(path, unit, h, {3., -1.}, {1., 2.});
 }
+
+#if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
+TEST(PhononDispersion, ComputeResolvesFiniteDisplacementLJModes)
+{
+    cpu::Frame unit(2);
+    unit.box = cpu::Box::orthorhombic(132., 256., 256.);
+    for (int i = 0; i < 2; ++i)
+    {
+        unit.span(kAtom_tag)[i] = i + 1;
+        unit.span(kAtom_atomic_number)[i] = i == 0 ? 6 : 14;
+        unit.span(kAtom_mass)[i] = i == 0 ? 12.011 : 28.085;
+        unit.span(kAtom_x)[i] = 64. * i;
+        unit.span(kAtom_y)[i] = unit.span(kAtom_z)[i] = 0.;
+    }
+    Phonon phonon(4, 1, 1);
+    phonon.set_evaluator(cpu::PairLJCut{1., 50., 96.});
+    phonon.set_neighbor(cpu::NeighborList<>{96., 0.3, 1, 0, true});
+    phonon.build();
+    const auto result = phonon.run(unit);
+    PhononDispersion path;
+    path.set_qfrac({{0.25, 0, 0}, {-0.25, 0, 0}, {0.375, 0, 0}, {-0.375, 0, 0}});
+
+    // Exact finite-step LJ curvatures at r = 64, 68 Å, evaluated with 50 decimal digits.
+    // g(r) = 24 x(1-2x)/r, x = (50/r)^6, h = 0.001 Å, t = sqrt(r²+h²).
+    // Longitudinal [g(r+h)-g(r-h)]/(2h), transverse g(t)/t, both in eV/Å².
+    check_chain_modes(path, unit, result.hessian, {-0.0014498860891469316, -0.0023713885392686643},
+                      {0.0007264224540747881, 0.0005610033927055566});
+}
+#endif

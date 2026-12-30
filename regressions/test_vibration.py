@@ -78,7 +78,7 @@ def _phonon_polarizations(system):
     path = atv.vibration.PhononDispersion()
     path.set_qfrac((cells / 4).tolist())
     bands = path.compute(result, unit.frame(), with_modes=True)
-    v, w = bands.polarizations, bands.frequencies_cm
+    v, w = bands.normal_modes, bands.frequencies_cm
     # CODATA 2014 converts signed cm^-1 directly to eV/Å²/amu.
     roots = w * abs(w) / 521.4709003339824**2
     cartesian = MASS[18] * ((v * roots[:, None, :]) @ v.conj().transpose(0, 2, 1))

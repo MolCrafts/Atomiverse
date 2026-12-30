@@ -487,7 +487,7 @@ PhononDispersionResult PhononDispersion::compute(const xt::xtensor<double, 2>& h
             throw std::invalid_argument("PhononDispersion: mode arrays or eigensolver workspace exceed index range");
         const std::array shape{count, n, n};
         out.dynamical_matrices.emplace(shape);
-        out.polarizations.emplace(shape);
+        out.normal_modes.emplace(shape);
     }
 
     xt::xtensor<double, 2> averaged;
@@ -512,7 +512,7 @@ PhononDispersionResult PhononDispersion::compute(const xt::xtensor<double, 2>& h
             {
                 const bool reverse = q != out.qfrac[source];
                 const auto size = static_cast<std::size_t>(out.n_branches) * out.n_branches;
-                for (auto* data : {out.dynamical_matrices->data(), out.polarizations->data()})
+                for (auto* data : {out.dynamical_matrices->data(), out.normal_modes->data()})
                 {
                     const auto* begin = data + source * size;
                     std::transform(begin, begin + size, data + iq * size,
@@ -529,7 +529,7 @@ PhononDispersionResult PhononDispersion::compute(const xt::xtensor<double, 2>& h
             linalg::eigh_hermitian(D, values, vectors);
             const auto offset = iq * D.size();
             std::copy_n(D.data(), D.size(), out.dynamical_matrices->data() + offset);
-            std::copy_n(vectors.data(), vectors.size(), out.polarizations->data() + offset);
+            std::copy_n(vectors.data(), vectors.size(), out.normal_modes->data() + offset);
         }
         else
         {

@@ -61,7 +61,7 @@ struct PhononDispersionResult
 
     /// @brief Dimensionless mass-weighted orthonormal columns (Q,3N,3N), in frequency order, if requested.
     /// Phases and bases within degenerate subspaces are arbitrary.
-    std::optional<xt::xtensor<std::complex<double>, 3>> polarizations;
+    std::optional<xt::xtensor<std::complex<double>, 3>> normal_modes;
 
     /// @brief Atoms in the unit cell (\(N\)); number of branches is \(3N\).
     int n_atoms_unit = 0;

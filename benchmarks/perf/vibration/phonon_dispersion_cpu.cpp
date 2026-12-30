@@ -1,8 +1,7 @@
 // Alternating C/Si chain with 64 and 68 Å bonds, eight repeats and 201 q points.
-// atv_perf run --case vibration.phonon-polarizations-cpu --variant modes --size 30 --threads 1 --warmup 1 --repeats 5 --json -
-// AMD EPYC 9655, one thread, best of five, 30 sites (240 after expansion).
-// Modes / frequencies took 102.359 / 59.628 ms natively and 118.320 / 54.210 ms from Python
-// including array copies. The closed-form diatomic chain has no reference runtime.
+// atv_perf run --case vibration.phonon-polarizations-cpu --variant modes --size 32 --threads 1 --warmup 1 --repeats 5 --json -
+// AMD EPYC 9655, one thread, 32 sites (256 after expansion), best of five 117.554 ms.
+// The closed-form diatomic chain has no reference runtime.
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -29,7 +28,7 @@ ATV_PERF_CASE(s, {"vibration.phonon-polarizations-cpu",
                   "Diatomic chain dispersion along the periodic axis",
                   {"modes", "frequencies"}})
 {
-    const int n = s.size(30);
+    const int n = s.size(32);
     if (n < 2 || n % 2 != 0)
         throw std::invalid_argument("Use an even --size of at least two sites");
     cpu::Frame unit(n);
@@ -63,7 +62,7 @@ ATV_PERF_CASE(s, {"vibration.phonon-polarizations-cpu",
 
     const auto dim = 3 * static_cast<std::size_t>(n);
     const auto count = path.qfrac().size();
-    if (bands.frequencies_cm.size() != count || bands.polarizations.has_value() != modes ||
+    if (bands.frequencies_cm.size() != count || bands.normal_modes.has_value() != modes ||
         bands.dynamical_matrices.has_value() != modes)
         throw std::runtime_error("Incomplete dispersion path");
     for (const auto& row : bands.frequencies_cm)
@@ -78,7 +77,7 @@ ATV_PERF_CASE(s, {"vibration.phonon-polarizations-cpu",
     if (!modes)
         return;
     const auto& D = *bands.dynamical_matrices;
-    const auto& V = *bands.polarizations;
+    const auto& V = *bands.normal_modes;
     const std::array shape{count, dim, dim};
     if (D.shape() != shape || V.shape() != shape)
         throw std::runtime_error("Invalid mode dimensions");

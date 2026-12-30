@@ -57,7 +57,7 @@ path = atv.vibration.PhononDispersion()
 path.set_qfrac([[q, 0, 0] for q in (0, 1 / 8, 1 / 4, 1 / 2)])
 bands = path.compute(result, unit, with_modes=True)
 print(bands.frequencies_cm)
-D, V = bands.dynamical_matrices, bands.polarizations
+D, V = bands.dynamical_matrices, bands.normal_modes
 print(D.shape, V.shape)  # both (4, 6, 6)
 # At q = (1/4, 0, 0), check that the mode columns diagonalize D.
 diagonal = V[2].conj().T @ D[2] @ V[2]
@@ -107,7 +107,7 @@ more distant copies, so check convergence by increasing the repeats.
 ### Complex polarizations along a path
 
 By default, `path.compute(result, unit)` returns frequencies and leaves
-`dynamical_matrices` and `polarizations` as `None`. With `with_modes=True`,
+`dynamical_matrices` and `normal_modes` as `None`. With `with_modes=True`,
 both are independent `complex128` arrays of shape `(Q, 3*n, 3*n)`.
 At each point `i`, `D[i]` is the Hermitian mass-weighted dynamical matrix
 in Hartree/Bohr²/amu. Rows follow unit atoms in frame order, then x, y, z.
