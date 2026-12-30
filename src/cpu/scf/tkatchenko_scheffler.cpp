@@ -1,8 +1,6 @@
 #include "atomiverse/cpu/scf/tkatchenko_scheffler.h"
 #include "atomiverse/core/dispersion/internal/ts.h"
 #include "atomiverse/core/dispersion/internal/ts_tables.h"
-#include "atomiverse/cpu/scf/internal/cphf_pack.h"
-#include "atomiverse/cpu/scf/internal/integral_derivatives.h"
 #include "atomiverse/cpu/scf/internal/ts_grid.h"
 #include "atomiverse/cpu/scf/internal/ts_host.h"
 #include "atomiverse/cpu/scf/nuclear_hessian.h"
@@ -101,18 +99,7 @@ GradientResult TkatchenkoScheffler::calc_forces(Frame& frame)
     ts.fixed_forces = -grad;
     for (int a = 0; a < n; ++a)
         atoms[a].adjoint = lambda[a];
-    const auto potential = grid.reverse(lambda, grad);
-    // RHF nuclear skeleton and overlap response as in Hessian<RHF>::run.
-    xt::xtensor<double, 4> rebuilt;
-    if (!pack.ERI.size())
-        rebuilt = pack.eri_working();
-    const auto& eri = pack.ERI.size() ? pack.ERI : rebuilt;
-    const internal::OrbitalHessian oh{det, eri};
-    const IntegralDerivPack derivatives{pack};
-    xt::xtensor<double, 4> df = derivatives.dT + derivatives.dV;
-    accumulate_two_electron_fock_derivative(df, pack, density);
-    internal::CphfPack cphf{det, oh, pack, eri, derivatives.dS, df};
-    grad += cphf.contract_density_response(potential);
+    grid.add_rhf_response(det, lambda, grad);
     ts.total = GradientResult{FromHartreeBohr{}, grad, energy};
     correction_ = std::move(ts);
     internal::apply_ts_correction(frame, result, correction_.total);
