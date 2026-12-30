@@ -243,6 +243,10 @@ TEST(ImproperCosineSquared, LaunchRebindsAfterInvalidTopologyAndTupleInsertion)
     term.build({ctx, f});
     term.launch({ctx, f});
     cpu::Frame other(f);
+    const auto slots = other.meta.get(kImproperPerAtom);
+    other.meta.get(kImproperPerAtom) = slots + 1;
+    EXPECT_THROW(term.launch({ctx, other}), std::runtime_error);
+    other.meta.get(kImproperPerAtom) = slots;
     other.span(kAtom_improper_type)(1, 0) = 1;
     EXPECT_THROW(term.launch({ctx, other}), std::runtime_error);
     other.span(kAtom_improper_type)(1, 0) = 0;

@@ -2,9 +2,8 @@
 
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
-#include "internal/local_partner.h"
+#include "internal/resolve_impropers.h"
 
-#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
@@ -39,54 +38,9 @@ void ImproperCosineSquared::build(const BuildContext& ctx)
         arena->reserve(device::max_team(), capacity);
 }
 
-std::string_view ImproperCosineSquared::resolve(const LaunchContext& ctx)
-{
-    // Invalidate even on failure so returning to the previous Frame must rebind.
-    md::BondedTupleCache fresh;
-    fresh.flat.swap(cache_.flat);
-    cache_ = std::move(fresh);
-    cache_.flat.clear();
-    const auto& frame = ctx.frame;
-    const auto count = frame.span(kAtom_num_improper);
-    const auto atom = frame.span(kAtom_improper_atom);
-    const auto type = frame.span(kAtom_improper_type);
-    const auto width = frame.meta.get(kImproperPerAtom);
-    if (width < 0 || width > type.cols() || width > atom.cols() / 3)
-        return "reserve the declared improper slots on the Frame";
-    const md::ResolveView view(ctx);
-    const auto partner = internal::local_partner(ctx, view);
-    for (int j = 0; j < view.n_local(); ++j)
-    {
-        if (count[j] < 0 || count[j] > width ||
-            static_cast<std::size_t>(count[j]) > (cache_.flat.capacity() - cache_.flat.size()) / 5)
-            return "invalid improper count or topology exceeds setup capacity";
-        for (int m = 0; m < count[j]; ++m)
-        {
-            const int t = type(j, m);
-            if (t < 0 || static_cast<std::size_t>(t) >= k_.size())
-                return "supply coefficients for every zero-based improper type";
-            const int i = partner(atom(j, 3 * m));
-            const int k = partner(atom(j, 3 * m + 1));
-            const int l = partner(atom(j, 3 * m + 2));
-            if (i < 0 || k < 0 || l < 0)
-            {
-                ++cache_.dropped_at_build;
-                continue;
-            }
-            cache_.flat.insert(cache_.flat.end(), {i, j, k, l, t});
-            cache_.rows = std::max({cache_.rows, i + 1, j + 1, k + 1, l + 1});
-        }
-    }
-    return {};
-}
-
 void ImproperCosineSquared::compute(const LaunchContext& ctx)
 {
-    const bool rebuild = cache_.stale(ctx);
-    const auto issue = rebuild ? resolve(ctx) : std::string_view{};
-    cache_.require_complete(ctx, "ImproperCosineSquared", issue);
-    if (rebuild)
-        cache_.mark_built(ctx);
+    internal::resolve_impropers(ctx, cache_, k_.size(), "ImproperCosineSquared");
 
     auto& frame = ctx.frame;
     const StorageReal* x = frame.span(kAtom_x);

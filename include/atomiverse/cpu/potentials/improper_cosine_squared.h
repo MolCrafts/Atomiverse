@@ -5,7 +5,6 @@
 
 #include <span>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace ATV::cpu
@@ -58,7 +57,6 @@ class ImproperCosineSquared final : public Improper
     std::vector<Phase> phases_;
     md::BondedTupleCache cache_;
 
-    std::string_view resolve(const LaunchContext& ctx);
     void compute(const LaunchContext& ctx) override;
 };
 } // namespace ATV::cpu
