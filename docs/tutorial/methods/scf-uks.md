@@ -123,7 +123,9 @@ ks.set_grid("Fine")
 ks.set_init_guess("minao")
 ks.set_convergence(ks.tol, residual=1e-8)
 ks.set_level_shift(0.2)  # Hartree
-h = atv.scf.Hessian(ks).run(frame)
+response = atv.scf.Hessian(ks)
+assert response.grid_response is True
+h = response.run(frame)
 print(ks.energy(), h.shape, h[2, 5])
 ```
 
@@ -163,7 +165,9 @@ The skeleton Fock derivative includes
 For a fixed quadrature, use
 `fixed = atv.scf.Hessian(ks, grid_response=False).run(frame)` with the
 analytic UKS LSDA reference above. In C++ use
-`Hessian<UKS>{ks, false}.run(frame)`. This holds the points and weights
+`Hessian<UKS>{ks, false}.run(frame)`. Read the constructor setting through
+the read-only Python property `response.grid_response` or the C++ getter
+`response.grid_response()`. A fixed grid holds the points and weights
 at the reference geometry, so \(w_x=w_{xy}=0\) and only the basis centers
 move in \(Q_x\) and \(Q_{xy}\). The orbital response still relaxes both
 spins. A rigid translation can then change the numerical energy. Use the

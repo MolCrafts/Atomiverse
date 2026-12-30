@@ -591,7 +591,7 @@ struct ScfHessian
 {
     std::variant<MethodHandle<Methods>*...> reference;
 
-    bool grid_response;
+    const bool grid_response;
 
     template <typename Method>
     explicit ScfHessian(MethodHandle<Method>& ref, bool moving = true) : reference(&ref), grid_response(moving)
@@ -2429,6 +2429,8 @@ void bind_scf(nb::module_& m)
         .def(nb::init<MethodHandle<RKS>&>(), nb::arg("ks"), nb::keep_alive<1, 2>())
         .def(nb::init<MethodHandle<UKS>&, bool>(), nb::arg("ks"), nb::kw_only(), nb::arg("grid_response") = true,
              nb::keep_alive<1, 2>())
+        .def_ro("grid_response", &KsHessian::grid_response,
+                "Grid response requested at construction (True by default, False for fixed UKS LSDA quadrature).")
         .def(
             "run", [](const KsHessian& self, const nb::object& frame) { return self.run(frame, false); },
             nb::arg("frame"),

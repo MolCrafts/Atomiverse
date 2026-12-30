@@ -44,6 +44,10 @@ class Hessian
     ///        derivatives. Other methods require the default (true).
     explicit Hessian(Method& mf, bool grid_response = true);
 
+    /// @brief Report the grid response requested at construction.
+    /// @return True by default, false for a fixed quadrature in analytic UKS LSDA.
+    [[nodiscard]] bool grid_response() const noexcept { return grid_response_; }
+
     /// @brief Nuclear Hessian [eV/Å²]. RHF also fills the atomic polar tensor.
     /// @param frame Geometry [Å]. Energy [eV] written to `kEnergy`.
     /// @param guess Optional density guess for the reference SCF (UHF/UKS

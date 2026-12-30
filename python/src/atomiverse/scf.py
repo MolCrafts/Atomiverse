@@ -181,7 +181,8 @@ Constructors
     is written to the frame. Pure Cartesian all-electron UKS LSDA in vacuum
     with direct Coulomb uses analytic moving-grid response. Only this case
     accepts ``Hessian(ks, grid_response=False)`` to hold the points and weights
-    fixed. For gaps below 0.001 Hartree the analytic response requires dense
+    fixed. The read-only property ``grid_response`` reports the constructor
+    setting (default ``True``). For gaps below 0.001 Hartree the analytic response requires dense
     workspace. If it exceeds 5% of ``ks.max_memory_mb``, a ``RuntimeError``
     reports the required bytes. Raise the budget with ``ks.set_max_memory_mb(mb)``.
     On the finite-difference path, both signs of each displacement inherit
