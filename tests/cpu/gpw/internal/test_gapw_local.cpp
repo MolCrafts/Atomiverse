@@ -38,3 +38,38 @@ TEST(GapwLocal, AddGridAdjointUsesTheSameMomentOnBothBranches)
     EXPECT_NEAR(vh[0], std::sqrt(std::numbers::pi) / 4, 1e-13);
     EXPECT_DOUBLE_EQ(vs[0], vh[0]);
 }
+
+TEST(GapwLocal, HartreeRejectsIncompleteMomentsBeforeWriting)
+{
+    // s and p products span 1 + 3 + 5 compensated harmonics and ten pairs.
+    const ATV::cpu::gpw::internal::GapwLocal local({1, {{0, 0.5}, {1, 1.}}, 1, 1, 4, 2}, 160,
+                                                   ATV::cpu::gpw::GapwTerm::hartree);
+    double density[10] = {};
+    double moments[10] = {42.};
+    double vh[10] = {};
+    double vs[10] = {};
+    std::vector<double> scratch;
+    for (const auto size : {1, 4, 8, 10})
+    {
+        EXPECT_THROW(local.hartree(density, density, scratch, std::span(moments).first(size), vh, vs),
+                     std::invalid_argument);
+        EXPECT_EQ(moments[0], 42.);
+    }
+    EXPECT_NO_THROW(local.hartree(density, density, scratch));
+}
+
+TEST(GapwLocal, AddGridAdjointRejectsMismatchedSpansBeforeWriting)
+{
+    const ATV::cpu::gpw::internal::GapwLocal local({1, {{0, 0.5}, {1, 1.}}, 1, 1, 4, 2}, 160,
+                                                   ATV::cpu::gpw::GapwTerm::hartree);
+    const double dual[10] = {1.};
+    double vh[10] = {};
+    double vs[10] = {};
+    const auto complete = std::span(dual).first(9);
+    EXPECT_THROW(local.add_grid_adjoint(complete.first(1), vh, vs), std::invalid_argument);
+    EXPECT_THROW(local.add_grid_adjoint(dual, vh, vs), std::invalid_argument);
+    EXPECT_THROW(local.add_grid_adjoint(complete, std::span(vh).first(9), vs), std::invalid_argument);
+    EXPECT_THROW(local.add_grid_adjoint(complete, vh, std::span(vs).first(9)), std::invalid_argument);
+    EXPECT_EQ(vh[0], 0.);
+    EXPECT_EQ(vs[0], 0.);
+}
