@@ -829,7 +829,6 @@ for key in ("y", "z", "vx", "vy", "vz"):
 frame["atoms"] = atoms
 sim = atv.md.MD(device="cpu", units="lj")
 sim.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
-sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
 spring = atv.md.FixSpringCouple(2, 1, 2, (0, None, 0), r0=1)
 sim.set_evaluator(spring)
 sim.run(frame, 0)
@@ -856,9 +855,12 @@ without a virial term.
 Use single-rank velocity Verlet and one spring instance per live driver.
 Repeated calls on the same frame continue the motion. You can edit
 `group_mask` or `mass` between calls if every component accepts the change.
-Verlet recomputes the spring force before the next half-kick. In C++, supply
-a populated integer mask column with the `kColMigrate` flag so it follows
-atoms through sorting. Marking the column unset invalidates its stored bits.
+Verlet recomputes the spring force before the next half-kick. This example
+needs no neighbor list. With a `NeighborList` attached, use a fresh frame
+for membership or mass changes.
+
+In C++, supply a populated integer mask column with the `kColMigrate` flag
+so it follows atoms through sorting. Marking the column unset invalidates its stored bits.
 
 ## Rotate atoms about a fixed line
 
