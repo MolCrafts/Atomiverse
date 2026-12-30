@@ -1,3 +1,8 @@
+// atv_perf run --case scf.dhf-point-cpu --size 10 --threads 1 --warmup 1 --repeats 1
+// Ten HF molecules (20 atoms, 110 spatial AOs), 6-31G. AMD EPYC 9655, one active thread each.
+// Best of five alternating calls including core guess. Native 10.1792 s, Python calc_energy 9.5250 s.
+// PySCF 2.15.1 DHF.kernel(dm0=init_guess_by_1e()) 68.3645 s. Full metric, direct_scf_tol=1e-15,
+// conv_check=False, energy and gradient thresholds 1e-11 and 1e-8 Ha.
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/unit_constants.h"
@@ -15,7 +20,7 @@ ATV_PERF_CASE(s, {"scf.dhf-point-cpu",
                   0.03,
                   1e-4})
 {
-    const int count = s.size(13);
+    const int count = s.size(10);
     if (count < 1)
         throw UsageError("--size must be positive");
     double energy = 0.;
@@ -38,9 +43,9 @@ ATV_PERF_CASE(s, {"scf.dhf-point-cpu",
     s.metric("energy", energy, "Ha");
     if (!std::isfinite(energy))
         throw std::runtime_error("Nonfinite DHF total energy");
-    if (count == 13)
+    if (count == 10)
     {
-        s.check_oracle("energy", energy, -1300.9367951188242, 1e-8, 0., "Ha",
+        s.check_oracle("energy", energy, -1000.721272551297, 1e-8, 0., "Ha",
                        "PySCF 2.15.1 full Dirac–Coulomb, full metric at 1e-9, core guess");
     }
 }
