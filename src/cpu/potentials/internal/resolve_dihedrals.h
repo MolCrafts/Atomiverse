@@ -4,6 +4,7 @@
 #include "local_partner.h"
 
 #include <algorithm>
+#include <string_view>
 #include <utility>
 
 namespace ATV::cpu::internal
@@ -11,11 +12,11 @@ namespace ATV::cpu::internal
 // Resolve the three partners of each j-owned tuple once per row revision.
 // Leave the cache unbound if any rank fails, even on a retry with the old Frame.
 inline void resolve_dihedrals(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size_t types,
-                              const char* style)
+                              const char* style, std::string_view issue = {})
 {
-    if (!cache.stale(ctx))
+    if (!issue.empty() || !cache.stale(ctx))
     {
-        cache.require_complete(ctx, style);
+        cache.require_complete(ctx, style, issue);
         return;
     }
     md::BondedTupleCache fresh;
@@ -29,7 +30,6 @@ inline void resolve_dihedrals(const LaunchContext& ctx, md::BondedTupleCache& ca
     const auto width = f.meta.get(kDihedralPerAtom);
     const md::ResolveView view(ctx);
     const auto resolve = local_partner(ctx, view);
-    std::string_view issue;
     if (width < 0 || width > atom.cols() / 3 || width > type.cols())
         issue = "reserve the declared dihedral slots on the Frame";
     for (int j = 0; j < view.n_local() && issue.empty(); ++j)

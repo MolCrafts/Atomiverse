@@ -56,6 +56,14 @@ enum class DftbBoundary
     lattice = 1,
 };
 
+/// @brief One element's on-site shell integrals in row-major order (s, p).
+struct DftbOnsiteIntegral
+{
+    int z;                     ///< Atomic number (H, C, N or O).
+    std::vector<double> uu_ha; ///< Parallel-spin integrals [Ha].
+    std::vector<double> ud_ha; ///< Opposite-spin integrals [Ha].
+};
+
 /// @brief D3(BJ) dispersion correction of `DFTB2`, with the published
 ///        DFTB3-D3(BJ) damping as the default.
 struct DftbD3
@@ -150,10 +158,10 @@ struct DftbD3
 /// `cpu::Semiempirical` (the Component identity) must be the FIRST base: the Python binding upcasts
 /// without a pointer adjustment, so the `Component` subobject must sit at offset zero.
 ///
-/// SccControls: the tolerance bounds the change of every atomic charge and
-/// active spin [e]; the cap defaults to 50 iterations and β to 0.3, which
-/// converges every in-tree case in ≤ 14 iterations. β ≳ 0.7 stops converging
-/// for hydrogen-bonded systems.
+/// The SCC tolerance bounds the change in every atomic charge, active spin
+/// and independent on-site population matrix element [e]. The default cap
+/// is 50 iterations and the default mixing fraction β is 0.3. Hydrogen-bonded
+/// systems can fail to converge for β ≳ 0.7.
 class DFTB2 : public cpu::Semiempirical,
               public cpu::Driver<ATV::scc::Phase>,
               public cpu::QmEvaluator,
@@ -252,6 +260,16 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief Brillouin-zone sampling.
     /// @return Monkhorst–Pack mesh.
     [[nodiscard]] const ATV::electronic::MonkhorstPack& k_points() const { return k_points_; }
+
+    /// @brief Mix orbital Mulliken blocks and include their projected on-site energy and forces.
+    /// @param rows One row per species, or nullopt to disable. Each spin matrix is symmetric
+    ///        with zero ss, one entry for H and four (ss, sp, ps, pp) otherwise [Ha].
+    /// @throws std::invalid_argument for invalid tables or outside restricted mio clusters
+    ///         at 0 K without Hubbard U or periodic dispersion. No stress or TD response.
+    void set_onsite_correction(std::optional<std::vector<DftbOnsiteIntegral>> rows);
+    /// @brief Current on-site table.
+    /// @return Shell integrals [Ha], or nullopt when disabled.
+    [[nodiscard]] const std::optional<std::vector<DftbOnsiteIntegral>>& onsite_correction() const { return onsite_; }
 
     /// @brief Set the on-site parameters that go with the spin and Hubbard terms.
     ///
@@ -451,7 +469,7 @@ class DFTB2 : public cpu::Semiempirical,
     double last_e_u() const { return in_frame_units_(e_u_); }
 
     /// @brief Largest absolute SCC input-output change at exit [e] over atomic
-    /// charges and active spins (atomic for HOAO, per shell for resolved spin).
+    /// charges, active spins and independent on-site block elements when enabled.
     double last_scc_residual() const { return scc_residual_; }
 
     /// @brief Last intensive Voigt stress, as returned by stress().
@@ -557,6 +575,7 @@ class DFTB2 : public cpu::Semiempirical,
     std::vector<basis_data::DftbSpinConstant> spin_w_ha_;
     bool shell_resolved_spin_ = false;
     std::array<double, 96> u_eff_{};
+    std::optional<std::vector<DftbOnsiteIntegral>> onsite_;
     std::unique_ptr<Workspace> workspace_;
     std::vector<double> occupations_;
     double entropy_ = 0, internal_energy_ = 0;

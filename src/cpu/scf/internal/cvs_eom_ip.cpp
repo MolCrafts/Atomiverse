@@ -7,21 +7,10 @@
 namespace ATV::cpu::scf::internal
 {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the tensor indices of the working equations
-CvsEomIp::CvsEomIp(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>& s,
-                   const xt::xtensor<double, 4>& doubles, const xt::xtensor<double, 1>& eps, int core)
-    : space(static_cast<int>(s.shape()[0]), static_cast<int>(s.shape()[1]), core), t(doubles), o(space.occupied()),
-      v(static_cast<int>(s.shape()[1])), c(core), w({s.shape()[0], s.shape()[0], s.shape()[0], s.shape()[0]}),
-      q({static_cast<size_t>(c), s.shape()[1], s.shape()[0], s.shape()[0]}),
-      g({static_cast<size_t>(space.dimension() - c), s.shape()[1]}), diagonal(space.dimension())
+void ChargedIntermediates::holes(const Tensor& e, const Matrix& s, const Tensor& t, Tensor& w, Tensor& q) const
 {
-    if (c < o && eps(c) - eps(c - 1) <= 1e-9)
-        throw std::invalid_argument("CVS boundary splits degenerate occupied orbitals");
+    const int c = static_cast<int>(q.shape()[0]);
     auto tau = [&](int i, int j, int d, int r) { return t(i, j, d, r) + s(i, d) * s(j, r); };
-    auto ov = [&](int k, int d, int l, int r) { return 2 * e(k, o + d, l, o + r) - e(k, o + r, l, o + d); };
-
-    ChargedIntermediates blocks(e, s, t, eps);
-    auto& a = blocks.a;
-    auto& b = blocks.b;
     for (int k = 0; k < o; ++k)
     {
         for (int l = 0; l < o; ++l)
@@ -62,7 +51,7 @@ CvsEomIp::CvsEomIp(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>
                     }
                     for (int d = 0; d < v; ++d)
                     {
-                        z += b(k, i, m, d) * s(j, d) + a(k, j, m, d) * s(i, d) + blocks.f(k, d) * t(i, j, d, m);
+                        z += b(k, i, m, d) * s(j, d) + a(k, j, m, d) * s(i, d) + f(k, d) * t(i, j, d, m);
                         for (int r = 0; r < v; ++r)
                             z += e(k, o + d, o + m, o + r) * tau(i, j, d, r);
                     }
@@ -71,7 +60,24 @@ CvsEomIp::CvsEomIp(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>
             }
         }
     }
+}
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the tensor indices of the working equations
+CvsEomIp::CvsEomIp(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>& s,
+                   const xt::xtensor<double, 4>& doubles, const xt::xtensor<double, 1>& eps, int core)
+    : space(static_cast<int>(s.shape()[0]), static_cast<int>(s.shape()[1]), core), t(doubles), o(space.occupied()),
+      v(static_cast<int>(s.shape()[1])), c(core), w({s.shape()[0], s.shape()[0], s.shape()[0], s.shape()[0]}),
+      q({static_cast<size_t>(c), s.shape()[1], s.shape()[0], s.shape()[0]}),
+      g({static_cast<size_t>(space.dimension() - c), s.shape()[1]}), diagonal(space.dimension())
+{
+    if (c < o && eps(c) - eps(c - 1) <= 1e-9)
+        throw std::invalid_argument("CVS boundary splits degenerate occupied orbitals");
+    auto ov = [&](int k, int d, int l, int r) { return 2 * e(k, o + d, l, o + r) - e(k, o + r, l, o + d); };
+
+    ChargedIntermediates blocks(e, s, t, eps);
+    auto& a = blocks.a;
+    auto& b = blocks.b;
+    blocks.holes(e, s, t, w, q);
     blocks.complete(e, s);
     loo = std::move(blocks.loo);
     lvv = std::move(blocks.lvv);

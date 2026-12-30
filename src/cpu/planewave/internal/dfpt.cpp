@@ -42,6 +42,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include "atomiverse/cpu/planewave/internal/response_mixer.h"
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
+#include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
 #include "atomiverse/cpu/planewave/rounded_units.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/electronic/smearing.h"
@@ -552,6 +553,74 @@ std::vector<std::complex<AccReal>> ewald_dynamical_matrix_q(const std::vector<Ve
     return C.values;
 }
 
+std::vector<std::vector<int>> gamma_translations(const cpu::Box& box_bohr, const PWIons& ions, const GVectorList& modes,
+                                                 bool gga, std::span<const Cx> density, AccReal tol)
+{
+    const int atoms = static_cast<int>(ions.positions.size());
+    std::vector<Vec3> sites;
+    sites.reserve(ions.positions.size());
+    for (const auto& position : ions.positions)
+        sites.push_back(box_bohr.to_fractional(position));
+
+    // A translation must send site 0 to a site of the same species. Test
+    // fractional coordinates modulo lattice vectors, including tilted cells.
+    constexpr AccReal roundoff = 64 * std::numeric_limits<AccReal>::epsilon();
+    const auto integral = [](AccReal x) { return std::abs(x - std::round(x)) <= roundoff; };
+    const std::array grid{modes.nx, modes.ny, modes.nz};
+    std::vector<std::vector<int>> translations;
+    for (int target = 1; target < atoms; ++target)
+    {
+        if (ions.atom_species[target] != ions.atom_species[0])
+            continue;
+        const Vec3 shift = sites[target] - sites[0];
+        bool compatible = true;
+        for (int d = 0; d < 3; ++d)
+        {
+            const int n = grid[d];
+            compatible =
+                compatible && integral(shift[d] * n) && integral(shift[d] * xc_quadrature_dimension(n, gga, modes));
+        }
+        if (!compatible)
+            continue;
+
+        std::vector<int> permutation;
+        std::vector<bool> used(sites.size());
+        for (int i = 0; i < atoms; ++i)
+        {
+            const Vec3 moved = sites[i] + shift;
+            for (int j = 0; j < atoms; ++j)
+            {
+                if (used[j] || ions.atom_species[j] != ions.atom_species[i])
+                    continue;
+                const Vec3 delta = moved - sites[j];
+                if (integral(delta[0]) && integral(delta[1]) && integral(delta[2]))
+                {
+                    permutation.push_back(j);
+                    used[j] = true;
+                    break;
+                }
+            }
+            if (static_cast<int>(permutation.size()) <= i)
+                break;
+        }
+        if (permutation.size() != sites.size())
+            continue;
+
+        // A symmetry-broken SCF solution need not follow the ions. Test
+        // ||T rho - rho||_2 in the same Fourier norm as SCF convergence.
+        AccReal error2 = 0;
+        for (int ig = 0; ig < modes.count(); ++ig)
+        {
+            const auto phase = modes.h[ig] * shift[0] + modes.k[ig] * shift[1] + modes.l[ig] * shift[2];
+            const auto difference = 2 * std::sin(units::pi * phase);
+            error2 += difference * difference * std::norm(density[ig]);
+        }
+        if (error2 <= tol * tol)
+            translations.push_back(std::move(permutation));
+    }
+    return translations;
+}
+
 // ── Sternheimer conduction-space CG ─────────────────────────────────
 
 namespace
@@ -641,6 +710,9 @@ int solve_sternheimer_block(const PWWorkspace& ws, const Cx* occupied, int n_occ
     std::vector<AccReal> stop(bands);
     std::vector<AccReal> rz(bands);
     std::vector<int> active(bands);
+    // A nearly in-band perturbation leaves roundoff of order epsilon * ||rhs||
+    // in the null space. Reproject before setting a relative tolerance on ||Q rhs||.
+    project(residual.data(), bands);
     project(residual.data(), bands);
     spectrum.guess(n_occ, energies, residual.data(), x, image.data());
     project(x, bands);
@@ -653,19 +725,21 @@ int solve_sternheimer_block(const PWWorkspace& ws, const Cx* occupied, int n_occ
             for (int g = 0; g < ng; ++g)
                 image[start + g] -= eps * in[start + g];
         }
-        project(image.data(), count);
     };
     for (int b = 0; b < bands; ++b)
     {
         active[b] = b;
         const auto* rhs = residual.data() + static_cast<std::size_t>(b) * ng;
-        stop[b] = tol * tol * real_overlap(ng, rhs, rhs);
+        const auto norm2 = real_overlap(ng, rhs, rhs);
+        stop[b] = tol * tol * norm2;
+        if (norm2 == 0)
+            std::fill_n(x + static_cast<std::size_t>(b) * ng, ng, Cx{});
     }
     if (std::ranges::any_of(std::span(x, residual.size()), [](Cx value) { return value != Cx{}; }))
     {
         apply(x, bands);
-        for (std::size_t i = 0; i < residual.size(); ++i)
-            residual[i] -= image[i];
+        std::ranges::transform(residual, image, residual.begin(), std::minus<>{});
+        project(residual.data(), bands);
     }
 
     int count = bands;
@@ -733,8 +807,17 @@ int solve_sternheimer_block(const PWWorkspace& ws, const Cx* occupied, int n_occ
             for (int g = 0; g < ng; ++g)
             {
                 x[dest + g] += alpha * direction[offset + g];
-                residual[dest + g] -= alpha * image[offset + g];
+                image[offset + g] = residual[dest + g] - alpha * image[offset + g];
             }
+        }
+        // p is in the complement, so p†QAp = p†Ap. Project the updated
+        // residual instead of Ap to keep roundoff out of the stopping test.
+        project(image.data(), count);
+        for (int i = 0; i < count; ++i)
+        {
+            const auto offset = static_cast<std::size_t>(i) * ng;
+            const auto dest = static_cast<std::size_t>(active[i]) * ng;
+            std::copy_n(image.data() + offset, ng, residual.data() + dest);
         }
     }
     project(x, bands);
@@ -829,7 +912,9 @@ struct BandBlock
 BandBlock solve_bands(DavidsonSolver& davidson, PWWorkspace& ws, PWKPointView point, int n_bands)
 {
     ws.bind(point);
-    davidson.step(ws);
+    // A matching column length need not mean the same k or reciprocal basis.
+    ws.wfc.resize({static_cast<std::size_t>(0)});
+    davidson.solve_frozen(ws);
     BandBlock block;
     block.ng = ws.n_g;
     block.eps.assign(ws.eigenvalues.begin(), ws.eigenvalues.begin() + n_bands);
@@ -1165,7 +1250,14 @@ class FrozenGroundState
         cpu::Box box;
         box.set_cell(frame.box.cell() * static_cast<AccReal>(units::kAngstromInBohr));
         const Vec3 q = cartesian_q(box, q_frac);
-        DavidsonSolver davidson{count.bands, band_residual_target(method.tol()), 40};
+        if (at_gamma && channels == 1 && ground.scf.converged)
+        {
+            translations = gamma_translations(box, ground.setup->ions, modes(), cpu::xc::is_gga(method.xc()),
+                                              ws.density().total, method.tol());
+        }
+
+        DavidsonSolver davidson{count.bands, final_band_solve_target(band_residual_target(method.tol())),
+                                kFinalSolveSweeps, true};
         davidson.prepare(ws);
         Filling filling(method);
         bands = solve_mesh_(davidson, mesh());
@@ -1235,6 +1327,7 @@ class FrozenGroundState
     /// Transitions between the bands of each block; empty unless a restricted
     /// calculation at Γ has smearing.
     std::vector<MetallicResponse> metallic;
+    std::vector<std::vector<int>> translations;
     GVectorList shifted; ///< G + q on the density sphere.
     std::vector<std::vector<AccReal>> form_factors;
     std::vector<std::vector<Scalar>> bare;
@@ -1683,7 +1776,7 @@ PWWorkspace clone_frozen(const GroundState& ground)
     return out;
 }
 
-/// Solve every coordinate and add its column of the matrix.
+/// Solve independent coordinates and fill all columns of the matrix.
 /// @return True when all of them converged.
 template <class Scalar>
 bool add_all_responses(CoordinateMatrix<Scalar>& C, const FrozenGroundState<Scalar>& state, const PW& method,
@@ -1693,14 +1786,44 @@ bool add_all_responses(CoordinateMatrix<Scalar>& C, const FrozenGroundState<Scal
     // writes only its own column, on scratch of the worker. The others leave
     // the threads to the transforms.
     const bool parallel = state.channels == 1;
-    const int workers = parallel ? std::min(C.dim, device::max_team()) : 1;
+    // At q = 0 a lattice translation T leaves each k unchanged. The
+    // common Bloch phase cancels in the response, so C(Ti,Tj) = C(i,j)
+    // for Cartesian 3x3 blocks. Solve three columns per orbit, then scatter
+    // the translated columns in O(N²) without imposing a sum rule.
+    const int atoms = C.dim / 3;
+    std::vector<int> representatives;
+    std::vector<const std::vector<int>*> image(atoms);
+    for (int i = 0; i < atoms; ++i)
+    {
+        if (image[i])
+            continue;
+        representatives.push_back(i);
+        for (const auto& permutation : state.translations)
+        {
+            const int j = permutation[i];
+            if (j > i && !image[j])
+                image[j] = &permutation;
+        }
+    }
+    const int columns = 3 * static_cast<int>(representatives.size());
+    const int workers = parallel ? std::min(columns, device::max_team()) : 1;
     const auto solve_columns = [&](int worker, PWWorkspace& ws) {
         PerturbationSolver<Scalar> solver(state, ws, method, limits, mix_beta);
         bool converged = true;
-        for (int mu = worker; mu < C.dim; mu += workers)
+        for (int column = worker; column < columns; column += workers)
         {
+            const int atom = representatives[column / 3];
+            const int mu = 3 * atom + column % 3;
             converged = solver.solve(mu) && converged;
             solver.add_response(C, mu);
+            for (const auto& permutation : state.translations)
+            {
+                const int j = permutation[atom];
+                if (image[j] != &permutation)
+                    continue;
+                for (int nu = 0; nu < C.dim; ++nu)
+                    C(3 * permutation[nu / 3] + nu % 3, 3 * j + mu % 3) = C(nu, mu);
+            }
         }
         return converged;
     };
