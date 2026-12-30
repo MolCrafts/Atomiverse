@@ -514,6 +514,15 @@ def dftb2(boundary: str):
     return method
 
 
+def _uhf_x2c():
+    method = atv.scf.UHF("6-31G*", 5, 4, charge=1, max_iter=200, x2c=True)
+    method.set_init_guess("minao")
+    method.set_damping(0.0)
+    method.set_diis(8, 1)
+    method.set_convergence(1e-11, residual=1e-8)
+    return method
+
+
 def _dhf(frame):
     method = atv.scf.DHF("6-31G", tol=1e-11, residual=1e-8, nuclear_exponents={1: 2e9})
     return method.calc_energy(frame).energy_ha * HARTREE
@@ -2244,6 +2253,7 @@ METHODS = [
     Method("rhf-svp", water, evaluator(lambda: spherical_hf(False)), _ISOLATED, (_HF,)),
     Method("uhf-svp", water, evaluator(lambda: spherical_hf(True)), _ISOLATED - {SIZE}, (_HF,)),
     Method("rhf-ri-jk", water, evaluator(lambda: _ri_jk(False)), frozenset({FORCE, SYMMETRY}), (_HF,)),
+    Method("uhf-x2c", water, evaluator(_uhf_x2c), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("uhf-ri-jk", water, evaluator(lambda: _ri_jk(True)), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("rhf-minao", water, evaluator(lambda: atv.scf.RHF("def2-SVP", tol=1e-11)), _ISOLATED, (_HF,)),
     # Two HCl molecules allow the symmetry check to exchange equal nuclei.

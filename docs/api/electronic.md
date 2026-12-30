@@ -45,6 +45,9 @@ For the correlation energy and full singlet spectrum, see the
 
 The [HCl example](../tutorial/ch04-basis-sets.md#hcl-in-sto-3g) uses
 Cartesian STO-3G and reads the energy and forces from one RHF calculation.
+For [open-shell X2C](../tutorial/ch04-basis-sets.md#open-shell-x2c), call
+`uhf.set_x2c(true)` in C++ or construct `atv.scf.UHF(..., x2c=True)` in Python.
+Both spin channels share the same scalar core.
 
 The [Python RHFHessian and UHFHessian example](../user-guide/python.md#gaussian-scf-single-point-and-forces)
 uses `Hessian<RHF>::run(frame)` and `Hessian<UHF>::run(frame)` for the

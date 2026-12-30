@@ -2004,16 +2004,22 @@ fz = np.asarray(frame["atoms"]["fz"])  # same values written back to the frame
 ```
 
 Set `tol` and `max_iter` when you construct the method. Both properties are
-read-only. To change either value, construct a new instance with the same
-basis, charge, spin counts and functional where applicable.
+read-only. Use `set_convergence(tol, residual=...)` and `set_max_iter(n)`
+to change the stopping criteria before another calculation.
 
 | Method | Signature |
 | --- | --- |
-| `RHF` | `RHF(basis, charge=0, tol=1e-9, max_iter=100)` |
-| `UHF` | `UHF(basis, n_alpha, n_beta, charge=0, tol=1e-8, max_iter=100)` |
+| `RHF` | `RHF(basis, charge=0, tol=1e-9, max_iter=100, x2c=False)` |
+| `UHF` | `UHF(basis, n_alpha, n_beta, charge=0, tol=1e-8, max_iter=100, x2c=False)` |
 | `RKS` | `RKS(basis, xc, charge=0, tol=1e-9, max_iter=100)` |
 | `UKS` | `UKS(basis, n_alpha, n_beta, xc="LSDA", charge=0, tol=1e-8, max_iter=100)` |
 | `ROKS` | `ROKS(basis, n_alpha, n_beta, xc="LSDA", charge=0, tol=1e-8, max_iter=100)` |
+
+For scalar relativity in RHF or UHF, pass `x2c=True` and read the choice
+from the method's `x2c` property. The [water cation example](../tutorial/ch04-basis-sets.md#open-shell-x2c)
+uses the contracted, spin-free one-electron Hamiltonian for energy and
+analytic forces. Use an all-electron basis. ECP centers and Hessians
+are incompatible with this option.
 
 Examples of `basis` names include `STO-3G`, `6-31G`, `6-31G*`, `6-31+G*`,
 `def2-SVP`, `def2-TZVP` and `aug-cc-pVDZ`.
