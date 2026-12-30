@@ -2,7 +2,6 @@
 /// @brief C-PCM / COSMO / IEF-PCM cavity + continuum solve + AO reaction field.
 
 #include "atomiverse/cpu/scf/internal/pcm.h"
-
 #include "rys_pair.h"
 
 #include <algorithm>
@@ -389,28 +388,34 @@ void Pcm::prepare(const std::vector<native::Shell>& shells, const xt::xtensor<do
 {
     const auto n = c2s.size() == 0 ? shells.size() : c2s.shape(1);
     n_ao_ = static_cast<int>(n);
-    V_unit_.resize(pos_.size() * n * n);
+    V_unit_.assign(pos_.size() * n * n, 0.0);
     if (n == 0)
         return;
 
     const auto blocks = blocks_from_shells(shells);
-    // Each AO product is independent of the surface point. Prepare it once
-    // for all columns, with zero Schwarz budget to keep every primitive.
+    // Prepare molecular Gaussian products once for all surface points. The Coulomb
+    // norm of a normalized probe is sqrt(ξ sqrt(2/π)). By Cauchy-Schwarz, limiting
+    // the discarded product norm to ε / max_probe_norm costs at most ε per AO
+    // potential. RysPair divides this budget among the primitive products.
+    const double max_probe_norm = std::sqrt(std::ranges::max(xi_) * std::sqrt(2.0 / units::pi));
     std::vector<RysPair> pairs;
     pairs.reserve(blocks.size() * (blocks.size() + 1) / 2);
     for (std::size_t i = 0; i < blocks.size(); ++i)
     {
         for (std::size_t j = 0; j <= i; ++j)
-            pairs.emplace_back(blocks[i], blocks[j], 0.0);
+        {
+            pairs.emplace_back(blocks[i], blocks[j], 1.0 / max_probe_norm);
+            if (pairs.back().products.empty())
+                pairs.pop_back();
+        }
     }
-
     const int nt = n_tesserae();
     // One contiguous column per surface charge for both BLAS contractions.
 #pragma omp parallel
     {
         xt::xtensor<double, 2> cart;
         if (c2s.size() != 0)
-            cart.resize({shells.size(), shells.size()});
+            cart = xt::zeros<double>({shells.size(), shells.size()});
         double buf[kMaxNCart * kMaxNCart];
 #pragma omp for schedule(static)
         for (int k = 0; k < nt; ++k)

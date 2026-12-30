@@ -42,6 +42,15 @@ using Cc2 = cpu::scf::CC2<cpu::scf::RHF>;
 
 // ── MP2 ───────────────────────────────────────────────────────────────────
 
+TEST(MP2, CalcDensityRefusesPeriodicReferencesBeforeSolving)
+{
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    rhf.set_periodic(true);
+    cpu::Frame frame;
+    cpu::scf::MP2 mp2(rhf);
+    EXPECT_THROW(mp2.calc_density(frame), std::invalid_argument);
+}
+
 TEST(MP2, RunPropagatesRefusalOfReferenceRun)
 {
     // Public wrapper configures CP; standalone reference run refuses it before

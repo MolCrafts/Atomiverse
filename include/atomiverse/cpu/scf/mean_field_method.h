@@ -101,6 +101,7 @@ template <typename Method>
 class FCI;
 class DMET;
 class SelectedCI;
+class ROHF;
 class UHF;
 template <typename Method>
 class CASCI;
@@ -314,7 +315,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     void set_x2c(bool enabled)
     {
         if (x2c_ != enabled)
-            invalidate_uhf_reference_();
+            invalidate_open_shell_reference_();
         x2c_ = enabled;
     }
     /// @brief Whether the core Hamiltonian is h^X2C.
@@ -776,11 +777,11 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     ///        at another geometry. Guess histories and the MOM reference stay behind.
     void copy_settings_(const MeanFieldMethod& other);
 
-    // UHF response combines the retained determinant with the current Hamiltonian.
+    // UHF and ROHF responses combine the retained determinant with the current Hamiltonian.
     // Keep this separate from stage rewiring because mixer changes leave the reference valid.
-    void invalidate_uhf_reference_()
+    void invalidate_open_shell_reference_()
     {
-        if constexpr (std::is_same_v<Derived, UHF>)
+        if constexpr (std::is_same_v<Derived, UHF> || std::is_same_v<Derived, ROHF>)
             *has_result_sp_ = false;
     }
 

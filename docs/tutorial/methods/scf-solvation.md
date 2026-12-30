@@ -13,6 +13,15 @@ exposes the wrapped method, and `calc_forces(frame)` returns the forces of the
 total free energy (`cpu::scf::GradientResult`). In Python, `scf.CPCM` has the
 same `calc_energy(frame)` and `calc_forces(frame)`.
 
+For [Kohn–Sham energies in Python](../molecular-environment.md#continuum-solvation),
+use `atv.scf.RKSCPCM("6-31G*", "PBE")` for closed shells or
+`atv.scf.UKSCPCM("6-31G*", 5, 4, "PBE", charge=1)` for the water cation.
+At each iteration the field responds to the doubly occupied density
+or the sum of both spin densities. The Kohn–Sham energy includes
+\(\Delta G_{\mathrm{el}}\) once. Read that term in Hartree with `e_solvent()`
+after `calc_energy(frame)` converges. The relaxed solvent and vacuum totals
+also differ by the electronic relaxation energy.
+
 The sections below cover vertical C-PCM energies, equilibrium IEF-PCM energies and equilibrium C-PCM forces.
 
 Record of the comparison with the reference program: [`regressions/scf/solvation/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/solvation).
@@ -28,7 +37,8 @@ Record of the comparison with the reference program: [`regressions/scf/solvation
   through the smooth switching function of Lange and Herbert
   ([doi:10.1063/1.3511297](https://doi.org/10.1063/1.3511297)), for C-PCM, COSMO and
   IEF-PCM alike, so the energy is smooth in the nuclear coordinates. PySCF uses
-  the same surface with Gaussian charges.
+  the same surface. Nuclei and electrons interact with normalized Gaussian
+  charges on the surface.
 - Oracle: PySCF **2.14.0** `solvent.PCM`.
 
 ## Vertical nonequilibrium C-PCM {#vertical-cpcm}
@@ -106,7 +116,7 @@ double e_solv = sol.e_solvent();   // ΔG_el [Ha]
 | -------- | -------: | --- |
 | \(\Delta G_{\mathrm{el}}\) | **−0.01265803490853** | **1e-8** |
 | \(E_{\mathrm{gas}}\) | −76.010504988256 | diagnostic |
-| \(E_{\mathrm{IEF}}\) total | −76.022025167150 | diagnostic |
+| \(E_{\mathrm{IEF}}\) total | −76.022025167150 | **1e-8** |
 
 #### Speed
 

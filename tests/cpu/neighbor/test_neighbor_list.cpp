@@ -18,6 +18,9 @@
 #include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/dynamics/atom_sort.h"
 #include "atomiverse/cpu/frame/frame.h"
+#ifdef ATV_HAS_MC
+#include "atomiverse/cpu/montecarlo/transaction.h"
+#endif
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 
 using namespace ATV;
@@ -241,6 +244,77 @@ TEST(NeighborList, LaunchAlwaysRebuilds)
     EXPECT_GT(ctx.md.pair_list->version, previous_version);
 }
 
+#ifdef ATV_HAS_MC
+TEST(NeighborList, LaunchRetainsSetupCapacityForFirstDeletion)
+{
+    for (bool full : {false, true})
+    {
+        auto frame = two_atoms();
+        cpu::Context ctx;
+        cpu::mc::Transaction proposal;
+        ctx.mc.proposal = &proposal;
+        cpu::NeighborList<> nl(2.0, 0.4);
+        nl.configure_lists(!full, full);
+        nl.build({ctx, frame});
+        nl.launch({ctx, frame, 0, -1});
+        const auto* list = full ? ctx.md.full_pair_list : ctx.md.pair_list;
+        ASSERT_NE(list, nullptr);
+        const auto rows = list->ilist.size();
+        // The serial half list also needs space for speculative writes.
+        const auto arena = list->neighbors.capacity();
+        ASSERT_GT(arena, 0u);
+
+        frame.set_nlocal(1);
+        nl.launch({ctx, frame, 0, 0});
+        EXPECT_EQ(list->total_pairs, 0);
+        EXPECT_GE(list->ilist.capacity(), rows);
+        EXPECT_GE(list->numneigh.capacity(), rows);
+        EXPECT_GE(list->firstneigh.capacity(), rows);
+        EXPECT_GE(list->neighbors.capacity(), arena);
+    }
+}
+
+TEST(NeighborList, LaunchRestoresTrialViewsOnlyForMatchingOwnerAndImageRows)
+{
+    auto frame = two_atoms();
+    cpu::Context ctx;
+    cpu::mc::Transaction proposal;
+    ctx.mc.proposal = &proposal;
+    cpu::NeighborList<> nl(2.0, 0.4);
+    nl.configure_lists(true, true);
+    nl.build({ctx, frame});
+    nl.launch({ctx, frame, 0, -1});
+    const auto* half = ctx.md.pair_list;
+    const auto* full = ctx.md.full_pair_list;
+    ASSERT_NE(half, nullptr);
+    ASSERT_NE(full, nullptr);
+    const auto version = half->version;
+
+    // A trial deletion followed by rollback restores a pair at distance 0.5.
+    frame.set_nlocal(1);
+    nl.launch({ctx, frame, 0, 0});
+    EXPECT_EQ(half->total_pairs, 0);
+    frame.set_nlocal(2);
+    nl.launch({ctx, frame, 0, 0});
+    EXPECT_EQ(half->total_pairs, 1);
+    EXPECT_EQ(full->total_pairs, 2);
+    EXPECT_EQ(half->version, version + 2);
+    EXPECT_EQ(full->version, version + 2);
+
+    // Same positions with a different owner boundary require a single full
+    // row. Moving just the image past the reach must remove its pair.
+    frame.set_nlocal(1);
+    frame.set_nghost(1);
+    nl.launch({ctx, frame, 0, 1});
+    nl.launch({ctx, frame, 0, 2});
+    EXPECT_EQ(full->total_pairs, 1);
+    frame.span(kAtom_x)[1] = 5.0;
+    nl.launch({ctx, frame, 0, 3});
+    EXPECT_EQ(full->total_pairs, 0);
+    EXPECT_EQ(half->total_pairs, 0);
+}
+#endif
+
 // Repeated single passes may change an image even with stationary owners.
 // The distance test is strict at the reach, including for a new default skin.
 TEST(NeighborList, LaunchRechecksImagesAndReachAcrossBuilds)
@@ -290,6 +364,21 @@ TEST(NeighborList, LaunchRechecksTriclinicOwnershipAcrossBuilds)
         EXPECT_EQ(nl.pairs().total_pairs, tag > 2 ? 1 : 0);
         nl.destroy({ctx, frame});
     }
+#ifdef ATV_HAS_MC
+    // Start MC on the same rows, then change only the owner tag on rollback.
+    cpu::mc::Transaction proposal;
+    ctx.mc.proposal = &proposal;
+    nl.build({ctx, frame});
+    nl.launch({ctx, frame, 0, -1});
+    EXPECT_EQ(nl.pairs().total_pairs, 0);
+    frame.set_nghost(0);
+    nl.launch({ctx, frame, 0, 0});
+    frame.set_nghost(1);
+    frame.span(kAtom_tag)[0] = 3;
+    nl.launch({ctx, frame, 0, 0});
+    EXPECT_EQ(nl.pairs().total_pairs, 1);
+    nl.destroy({ctx, frame});
+#endif
 }
 
 TEST(NeighborList, DestroyUnpublishesListAndAtomSort)
