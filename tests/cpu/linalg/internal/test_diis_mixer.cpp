@@ -45,6 +45,34 @@ TEST(DIISMixer, StepRegularizesDependentResidualsByTheirOwnNorm)
     }
 }
 
+TEST(DIISMixer, StepInPlaceReusesStorageAndDropsTheOldestResidual)
+{
+    DIISMixer mixer(2);
+    RealMatrix f = {{1., 0.}, {0., 1.}};
+    const RealMatrix x = {{1., 0.}, {0., 0.}};
+    const RealMatrix y = {{0., 0.}, {0., 2.}};
+    EXPECT_THROW(mixer.step_in_place(f, x), std::invalid_argument);
+    mixer.prepare(2, 2);
+    const auto* output = f.data();
+    const auto* gram = mixer.gram().data();
+    const auto* coefficients = mixer.coefficients().data();
+    mixer.step_in_place(f, x);
+    EXPECT_DOUBLE_EQ(f(0, 0), 1.);
+    f(0, 0) = 6.;
+    mixer.step_in_place(f, y);
+    // Orthogonal errors of norms 1 and 2 give weights 4/5 and 1/5.
+    EXPECT_NEAR(f(0, 0), 2., 1e-14);
+    f(0, 0) = 11.;
+    mixer.step_in_place(f, x);
+    EXPECT_NEAR(f(0, 0), 10., 1e-14);
+    f(0, 0) = 16.;
+    mixer.step_in_place(f, x);
+    EXPECT_DOUBLE_EQ(f(0, 0), 16.);
+    EXPECT_EQ(f.data(), output);
+    EXPECT_EQ(mixer.gram().data(), gram);
+    EXPECT_EQ(mixer.coefficients().data(), coefficients);
+}
+
 TEST(DIISMixer, RejectsNonpositiveHistoryDepth)
 {
     const cdiis_test::Threads threads;

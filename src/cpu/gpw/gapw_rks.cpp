@@ -167,7 +167,7 @@ GapwResult GapwRks::calc_energy(Frame& frame) const
             xt::noalias(error) = xt::transpose(product) - product;
             residual = std::max(change, xt::amax(xt::abs(error))());
         };
-        return std::tuple{build_ks, [&] { mixed = mixer.step(mixed, error); }, diagonalize, update_density};
+        return std::tuple{build_ks, [&] { mixer.step_in_place(mixed, error); }, diagonalize, update_density};
     };
     GpwDft driver({}, cutoff_ry_, xc::XCType::PBE);
     driver.set_convergence(tol_, tol_);
