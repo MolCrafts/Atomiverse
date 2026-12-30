@@ -15,6 +15,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <map>
 #include <optional>
 #include <stdexcept>
@@ -28,10 +29,12 @@
 #include "atomiverse/core/plan.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/unit_system.h"
+#include "atomiverse/cpu/component/bias.h"
 #include "atomiverse/cpu/component/constraint.h"
 #include "atomiverse/cpu/component/constraint_protocol.h"
 #include "atomiverse/cpu/component/criterion.h"
 #include "atomiverse/cpu/dynamics/fix_addforce.h"
+#include "atomiverse/cpu/dynamics/fix_move.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/nose_hoover.h"
 #include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
@@ -189,6 +192,21 @@ class StubConstraint : public ATV::cpu::Constraint, public ATV::cpu::ConstraintP
     void launch(const ATV::cpu::LaunchContext& /*ctx*/) override {}
 };
 
+class CountingBias : public ATV::cpu::Bias
+{
+  public:
+    [[nodiscard]] std::string name() const override { return "counting_bias"; }
+    [[nodiscard]] const std::vector<ATV::BigInt>& budgets() const { return budgets_; }
+    [[nodiscard]] int calls() const { return calls_; }
+
+  private:
+    void reserve_history(ATV::BigInt launches) override { budgets_.push_back(launches); }
+    void launch(const ATV::cpu::LaunchContext& /*ctx*/) override { ++calls_; }
+
+    std::vector<ATV::BigInt> budgets_;
+    int calls_ = 0;
+};
+
 class StubCharge : public ATV::cpu::Component
 {
   public:
@@ -272,22 +290,146 @@ TEST(MD, RunCompilesComponentsMountedAfterTheLastBuild)
 TEST(MD, RunReservesHistoryForEveryBindingOfTheSameBias)
 {
     using namespace ATV;
-    struct CountingBias : cpu::Bias
-    {
-        BigInt budget = 0;
-        [[nodiscard]] std::string name() const override { return "counting_bias"; }
-        void reserve_history(BigInt launches) override { budget = launches; }
-        void launch(const cpu::LaunchContext& /*ctx*/) override {}
-    } bias;
+    CountingBias bias;
+    CountingBias other;
     StubIntegrator integ;
     cpu::md::MD d;
     d.on(md::Phase::initial_integrate).add_ref(integ);
     d.set_evaluator_ref(bias);
     d.set_evaluator_ref(bias);
+    d.set_evaluator_ref(other);
     d.build();
     auto frame = make_trivial_frame();
+    d.run(frame, 0);
     d.run(frame, 4);
-    EXPECT_EQ(bias.budget, 8);
+    d.set_evaluator_ref(bias);
+    d.run(frame, 2);
+    EXPECT_EQ(bias.budgets(), (std::vector<BigInt>{0, 8, 6}));
+    EXPECT_EQ(other.budgets(), (std::vector<BigInt>{0, 4, 2}));
+}
+
+TEST(MD, RunStopsReservingAfterLastBiasIsRemoved)
+{
+    using namespace ATV;
+    CountingBias bias;
+    StubIntegrator integ;
+    StubForceEvaluator force;
+    cpu::md::MD d;
+    d.on(md::Phase::initial_integrate).add_ref(integ);
+    d.set_evaluator_ref(force);
+    d.set_evaluator_ref(bias);
+    auto frame = make_trivial_frame();
+    d.run(frame, 2);
+    d.unfix(bias.name());
+    d.run(frame, 3);
+    EXPECT_EQ(bias.budgets(), (std::vector<BigInt>{2}));
+    EXPECT_EQ(integ.step_count, 5);
+}
+
+TEST(MD, RunRejectsOverflowBeforeReservingOrLaunchingBias)
+{
+    using namespace ATV;
+    CountingBias bias;
+    StubIntegrator integ;
+    StopAtStep stop{0};
+    cpu::md::MD d;
+    d.on(md::Phase::initial_integrate).add_ref(integ);
+    d.set_evaluator_ref(bias);
+    d.set_evaluator_ref(bias);
+    d.on(md::Phase::end_of_step).add_ref(stop);
+    auto frame = make_trivial_frame();
+    EXPECT_THROW(d.run(frame, std::numeric_limits<BigInt>::max() / 2 + 1), std::overflow_error);
+    EXPECT_TRUE(bias.budgets().empty());
+    EXPECT_EQ(bias.calls(), 0);
+    EXPECT_EQ(integ.step_count, 0);
+}
+
+TEST(MD, RunRestoresParentHistoryBudgetAfterPhysicalChild)
+{
+    using namespace ATV;
+    CountingBias bias;
+    StubIntegrator inner_integ;
+    StubIntegrator outer_integ;
+    StubForceEvaluator force;
+    cpu::md::MD inner;
+    cpu::md::MD outer;
+    inner.on(md::Phase::initial_integrate).add_ref(inner_integ);
+    inner.set_evaluator_ref(force);
+    outer.on(md::Phase::initial_integrate).add_ref(outer_integ);
+    outer.set_evaluator_ref(bias);
+    outer.set_evaluator_ref(bias);
+    outer.on(md::Phase::end_of_step).add_ref(inner, 0, 1);
+    auto frame = make_trivial_frame();
+    outer.run(frame, 1);
+    outer.run(frame, 2);
+    EXPECT_EQ(inner_integ.step_count, 3);
+    EXPECT_EQ(bias.budgets(), (std::vector<BigInt>{2, 4}));
+}
+
+TEST(MD, UnfixReturnsDrivenTypeToVerletBetweenChunks)
+{
+    using namespace ATV;
+    auto frame = make_trivial_frame();
+    cpu::md::MD sim;
+    sim.set_integrator(cpu::md::VelocityVerlet{0.5});
+    sim.set_evaluator(NoOpForce{});
+    sim.set_observer(cpu::md::FixMove{1, 0, 0, 0});
+    sim.run(frame, 1);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_x)[0], 0.5);
+    sim.unfix("fix_move");
+    // Free drift continues at the last prescribed velocity.
+    sim.run(frame, 1);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_x)[0], 1);
+}
+
+TEST(MD, RunRejectsSecondLiveMotionForSameType)
+{
+    using namespace ATV;
+    auto frame = make_trivial_frame();
+    cpu::md::MD sim;
+    sim.set_integrator(cpu::md::VelocityVerlet{0.5});
+    sim.set_evaluator(NoOpForce{});
+    sim.set_observer(cpu::md::FixMove{1, 0, 0, 0});
+    sim.run(frame, 1);
+    struct Duplicate : cpu::md::FixMove
+    {
+        using FixMove::FixMove;
+        void build(const cpu::BuildContext& /*ctx*/) override { ADD_FAILURE() << "Duplicate motion reached build"; }
+    };
+    sim.set_observer(Duplicate{0, 1, 0, 0});
+    EXPECT_THROW(sim.run(frame, 1), std::invalid_argument);
+}
+
+TEST(MD, RunNestedUsesChildMotionAndRestoresParentSelection)
+{
+    using namespace ATV;
+    struct CheckParent : cpu::Component
+    {
+        [[nodiscard]] std::string name() const override { return "check_parent"; }
+        void launch(const cpu::LaunchContext& ctx) override
+        {
+            const auto types = ctx.runtime.md.driven_types;
+            ASSERT_EQ(types.size(), 1u);
+            EXPECT_EQ(types.front(), 0);
+        }
+    };
+    auto frame = make_trivial_frame(2);
+    frame.span(kAtom_type)[1] = 1;
+    cpu::md::MD child;
+    cpu::md::MD parent;
+    for (auto* sim : {&parent, &child})
+    {
+        sim->set_integrator(cpu::md::VelocityVerlet{0.5});
+        sim->set_evaluator(NoOpForce{});
+    }
+    parent.set_observer(cpu::md::FixMove{1, 0, 0, 0});
+    child.set_observer(cpu::md::FixMove{0, 1, 0, 1});
+    parent.on(md::Phase::end_of_step).add_ref(child, 0, 1);
+    parent.on(md::Phase::end_of_step).add(CheckParent{}, 1);
+    parent.run(frame, 1);
+    // Type 0 moves once under prescription and once freely in the child.
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_x)[0], 1);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_y)[1], 0.5);
 }
 
 TEST(MD, RunRejectsNestedHistoryBiasBeforeStepping)

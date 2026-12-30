@@ -25,6 +25,9 @@
 #include "atomiverse/cpu/potentials/sw.h"
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #endif
+#ifdef ATV_HAS_PW
+#include "atomiverse/cpu/planewave/pw.h"
+#endif
 #include "atomiverse/cpu/task/task_spec.h"
 
 using namespace ATV;
@@ -35,18 +38,14 @@ namespace
 
 struct PhononHandle
 {
-    // The frame must outlive driver teardown. All output belongs to the
-    // result, so never write a displaced frame back into the caller.
-    cpu::Frame unit{0};
     Phonon driver;
-    bool built = false;
     std::mutex running;
 
     PhononHandle(int a, int b, int c, bool asr) : driver(a, b, c, asr) {}
 
     Phonon& configurable()
     {
-        if (built)
+        if (driver.is_built())
             throw std::runtime_error("Configure Phonon before the first run()");
         return driver;
     }
@@ -74,16 +73,22 @@ struct PhononHandle
     {
         auto lock = acquire();
         auto ref = borrow_molpy_frame(frame);
-        unit = cpu::from_molpy_for_run(*ref, driver.units().name());
-        if (!built)
-        {
+        auto unit = cpu::from_molpy_for_run(*ref, driver.units().name());
+        if (!driver.is_built())
             driver.build();
-            built = true;
-        }
         nb::gil_scoped_release release;
         return driver.run(unit);
     }
 };
+
+cpu::Frame dispersion_frame(const PhononResult& result, const nb::object& unit)
+{
+    auto ref = borrow_molpy_frame(unit);
+    auto frame = cpu::from_molpy_for_run(*ref, "metal");
+    if (frame.nlocal() != result.n_unit)
+        throw std::invalid_argument("unit atom count must match PhononResult.n_unit");
+    return frame;
+}
 
 MatrixArray rows_array(const auto& rows, std::size_t columns)
 {
@@ -153,6 +158,13 @@ void bind_phonon(nb::module_& m)
         nb::arg("comp"), nb::keep_alive<1, 2>(),
         "Append a Stillinger-Weber force source. Set a NeighborList covering comp.neighbor_cutoff.");
 #endif
+#ifdef ATV_HAS_PW
+    phonon.def(
+        "set_evaluator", [](PhononHandle& self, cpu::pw::PW& method) { self.configurable().set_evaluator_ref(method); },
+        nb::arg("comp"), nb::keep_alive<1, 2>(),
+        "Keep PW alive for all displacements. Configure its grid and k points for the expanded periodic cell. "
+        "Every displaced SCF must converge.");
+#endif
 #ifdef ATV_HAS_NEIGHBOR
     phonon.def(
         "set_neighbor",
@@ -188,12 +200,30 @@ void bind_phonon(nb::module_& m)
         .def("set_diamond_path", &Path::set_diamond_path, nb::arg("n_seg") = 4,
              "Sample Gamma-X-W-L-Gamma-K with n_seg points per segment.")
         .def(
+            "gamma_frequencies_cm",
+            [](const Path& path, const R& result, const nb::object& unit,
+               const std::vector<std::array<double, 3>>& directions,
+               const std::vector<std::array<std::array<double, 3>, 3>>& born_charges,
+               const std::array<std::array<double, 3>, 3>& dielectric) {
+                auto frame = dispersion_frame(result, unit);
+                std::vector<std::vector<double>> rows;
+                {
+                    nb::gil_scoped_release release;
+                    rows = path.gamma_frequencies_cm(result.hessian, frame, result.na, result.nb, result.nc, directions,
+                                                     born_charges, dielectric, result.acoustic_sum_rule);
+                }
+                return rows_array(rows, std::size_t{3} * result.n_unit);
+            },
+            nb::arg("result"), nb::arg("unit"), nb::kw_only(), nb::arg("directions"), nb::arg("born_charges"),
+            nb::arg("dielectric"), nb::rv_policy::move,
+            "Return ascending signed (Q, 3N) Γ limits in cm^-1 from analytic zero-field IFCs of a 3D insulator. "
+            "Supply nonzero Cartesian directions (Q, 3), neutral Born tensors (N, 3, 3) in e in unit atom order "
+            "(polarization, displacement) and symmetric positive definite relative electronic dielectric (3, 3). "
+            "Invalid values raise ValueError. The fractional path is unchanged.")
+        .def(
             "compute",
             [](const Path& path, const R& result, const nb::object& unit) {
-                auto ref = borrow_molpy_frame(unit);
-                auto frame = cpu::from_molpy_for_run(*ref, "metal");
-                if (frame.nlocal() != result.n_unit)
-                    throw std::invalid_argument("unit atom count must match PhononResult.n_unit");
+                auto frame = dispersion_frame(result, unit);
                 // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): set_qfrac may run without our GIL.
                 const auto snapshot = path;
                 nb::gil_scoped_release release;

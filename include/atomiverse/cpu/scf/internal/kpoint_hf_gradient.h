@@ -1,0 +1,27 @@
+/// @file
+/// @brief Fixed-cell derivatives for the periodic Gaussian basis.
+#pragma once
+#include "atomiverse/cpu/scf/native_integrals.h"
+#include <array>
+#include <complex>
+#include <span>
+#include <vector>
+
+namespace ATV::cpu::scf::internal
+{
+/// @brief Derivatives of the bra center only, in Cartesian AO order.
+struct BlochDerivative
+{
+    std::array<std::complex<double>, 3> overlap{}, kinetic{};
+};
+
+/// @brief Bloch sums of dS and dT [1/Bohr, Ha/Bohr], row major.
+std::vector<BlochDerivative> bloch_derivatives(const std::vector<native::Shell>& shells,
+                                               std::span<const std::array<double, 3>> images,
+                                               const std::array<double, 3>& kpt);
+
+/// @brief Add twice the real bra trace of D dT − (D F D / filling) dS to the gradient [Ha/Bohr].
+void contract_bloch(std::span<const BlochDerivative> derivatives, std::span<const int> owner,
+                    std::span<const std::complex<double>> density, std::span<const std::complex<double>> fock,
+                    double filling, int nk, std::span<double> gradient);
+} // namespace ATV::cpu::scf::internal
