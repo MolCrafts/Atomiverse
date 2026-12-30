@@ -152,7 +152,8 @@ void DhfJK::Gaunt::contract(DhfJK& jk)
     // Sum D_ab times A_ma 2Re tr(A_mb P_SL) for J_LS. Exchange uses
     // A_ma P_SL A_mb, A_ma P_SS A_mb† and A_ma† P_LL A_mb respectively.
     // Σ_m σ_m X σ_m = 2 tr(X) I − X reduces the spin sum to the trace,
-    // axial vector and symmetric part of D. Cost is constant per surviving
+    // axial vector and symmetric part of D. In particular, LS exchange
+    // sums σ_a X σ_b − 4 v_a σ_b. Cost is constant per surviving
     // quartet each iteration, with O(N²) extra space for streamed rows.
     auto apply = [&](int i, int j, int k, int l, const double d[3][3], bool reverse) {
         const Spin direct = read_spin(jk.sl_, n, l, k);
@@ -171,11 +172,11 @@ void DhfJK::Gaunt::contract(DhfJK& jk)
             const int c = (a + 2) % 3;
             const double v = reverse ? d[c][b] - d[b][c] : d[b][c] - d[c][b];
             current += v * direct.v[a].real();
-            ls.s += imag * v * cross.v[a];
+            ls.s -= imag * v * cross.v[a];
             ll.s -= 3. * imag * v * small.v[a];
             ss.s += imag * v * large.v[a];
             double spin = t * direct.v[a].real() - v * direct.s.imag();
-            ls.v[a] = t * cross.v[a] + imag * v * cross.s;
+            ls.v[a] = -t * cross.v[a] + imag * v * cross.s;
             ll.v[a] = t * small.v[a] - imag * v * small.s;
             ss.v[a] = t * large.v[a] + 3. * imag * v * large.s;
             for (int r = 0; r < 3; ++r)
@@ -183,7 +184,7 @@ void DhfJK::Gaunt::contract(DhfJK& jk)
                 const double symmetric = d[a][r] + d[r][a];
                 const double transposed = reverse ? d[a][r] : d[r][a];
                 spin -= transposed * direct.v[r].real();
-                ls.v[a] -= (symmetric + 2 * transposed) * cross.v[r];
+                ls.v[a] += (symmetric - 4 * transposed) * cross.v[r];
                 ll.v[a] -= symmetric * small.v[r];
                 ss.v[a] -= symmetric * large.v[r];
             }
