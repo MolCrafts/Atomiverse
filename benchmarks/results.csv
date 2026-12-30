@@ -272,7 +272,9 @@ md.three-body-table,cpu,"50653 atoms, binary liquid, 16 radial knots, 5.5 A cuto
 gpw.mp2,cpu,"12 H, PBE, 3 k points, 6 occupied and 18 virtual per k",1,AMD EPYC 9655 96-Core Processor,9.05177,PySCF 2.15.1,48.3078,5.34,235d33941,2026-12-29
 scf.uks-tddft,cpu,"C5H7 doublet, 12 atoms, STO-3G LSDA 99x770, three roots",1,AMD EPYC 9655 96-Core Processor,14.7614,PySCF 2.15.1,70.5901,4.78,24461e40f,2026-12-29
 scf.krhf,cpu,"2 distorted H2O (6 atoms) STO-3G, shifted 2x1x1, 35x35x75, spin 0",1,AMD EPYC 9655 96-Core Processor,7.62909,PySCF 2.15.1,60.313,7.91,2f408ff7a,2026-12-29
+scf.krhf-stress,cpu,"H8 STO-3G, 7 Bohr cube, shifted 2x1x1, 21x21x21, spin 0, six stress components",1,AMD EPYC 9655 96-Core Processor,0.205187,PySCF 2.15.1,33.2414,162.01,a3cf253e6,2026-12-30
 scf.kuhf,cpu,"2 OH radicals (4 atoms) STO-3G, shifted 2x1x1, 35x35x75, spin 4",1,AMD EPYC 9655 96-Core Processor,4.9199,PySCF 2.15.1,73.3057,14.90,2f408ff7a,2026-12-29
+scf.kuhf-stress,cpu,"H8 STO-3G, 7 Bohr cube, shifted 2x1x1, 21x21x21, spin 4, six stress components",1,AMD EPYC 9655 96-Core Processor,0.303259,PySCF 2.15.1,116.609,384.52,a3cf253e6,2026-12-30
 vibration.phonon-pw,cpu,"Si4 diamond 2x1x1, 24 displacements, Gamma PZ 20/80 Ry, 64x32x32, SCF Coulomb error <=1e-16 Ry",1,AMD EPYC 9655 96-Core Processor,9.54004,Quantum ESPRESSO 7.6,88.2652,9.25,0d269f36a,2026-12-29
 gpw.gapw-xc,cpu,"640 waters (80 periodic images of 8), frozen PBE DZVP-ALL",1,AMD EPYC 9655 96-Core Processor,3.5424,CP2K 2026.2,77.1227,21.77,1c5fad2d6,2026-12-29
 md.pair-morse-smooth-linear,cpu,"50653 atoms, binary liquid, cutoffs 8/8.5/7.75 Å, 4 evaluations",1,AMD EPYC 9655 96-Core Processor,0.105744,LAMMPS 22 Jul 2025 Update 4,0.20825,1.97,6c83deae1,2026-12-29

@@ -16,7 +16,10 @@ using namespace atv_perf;
 // PySCF 2.15.1 FFTDF kernel(), H8/STO-3G, 7 Bohr cube, shifted 2x1x1,
 // 21³ grid, Ewald exchange, core guess, no DIIS, 1e-11 Ha and 1e-8
 // orbital norm. Six symmetric central differences at strain 5e-4.
-// atv_perf run --case 'scf.*hf-stress-cpu' --threads 1
+// atv_perf run --case 'scf.*hf-stress-cpu' --threads 1 --repeats 1
+// Best of five alternating calls on AMD EPYC 9655, one active thread each.
+// KRHF (spin 0) took 0.205187 s and PySCF took 33.2414 s.
+// KUHF (spin 4) took 0.303259 s and PySCF took 116.609 s.
 void measure_stress(Session& s, bool unrestricted, const std::array<double, 6>& reference)
 {
     static constexpr double xyz[][3] = {{.11, .23, .39},  {.55, .31, 1.87},  {2.68, 2.03, .38}, {3.03, 2.4, 2.31},
