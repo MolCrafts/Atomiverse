@@ -1,6 +1,8 @@
 #include "atomiverse/cpu/potentials/tersoff_modified.h"
+#include "support/reference.h"
 #include "tersoff_helpers.h"
 #include <cmath>
+#include <format>
 #include <gtest/gtest.h>
 #include <numbers>
 
@@ -37,6 +39,83 @@ TEST(TersoffModified, ConstructorRejectsInconsistentOffsetColumns)
     for (int i = 0; i < 420; ++i)
         ambiguous += "1 ";
     EXPECT_THROW(TersoffModified(ambiguous, {{1, "1"}}), std::invalid_argument);
+}
+
+// LAMMPS 22 Jul 2025 update 4 (2025.7.22.4.0), metal, atomic, p p p,
+// 12 x 13 x 14 angstrom, newton on, neighbor 0.3 bin, run 0 post no.
+// Inputs are Z, tersoff/mod or tersoff/mod/c coefficients (Si.tersoff.modc
+// for silicon) and xyz. Outputs are pe, compute pair epair, pressure NULL
+// pair * volume / 1602176.5 and gather_atoms f alongside xyz in tag order.
+struct Pin
+{
+    int z{};
+    std::vector<double> coefficients;
+    double energy{}, pair{};
+    MetaF64x6 stress{};
+    xt::xarray<double> atoms;
+
+    void read(atv_test::Reference& in) { in(z, coefficients, energy, pair, stress, atoms); }
+};
+
+TEST(TersoffModified, LaunchMatchesSignedRepulsiveOffsets)
+{
+    const auto pins = atv_test::Reference::load<std::vector<Pin>>("tersoff_mod_c");
+    ASSERT_EQ(pins.size(), 21u);
+    for (const auto& pin : pins)
+    {
+        ASSERT_TRUE(pin.z == 6 || pin.z == 14);
+        ASSERT_TRUE(pin.coefficients.size() == 17 || pin.coefficients.size() == 18);
+        ASSERT_EQ(pin.atoms.shape(1), 6u);
+        const auto label = pin.z == 6 ? "C" : "Si";
+        auto text = std::format("{0} {0} {0}", label);
+        for (double value : pin.coefficients)
+            text += std::format(" {}", value);
+        SCOPED_TRACE(text);
+        SCOPED_TRACE(pin.energy);
+        const auto evaluate = [&](const std::string& table) {
+            TersoffModified term(table, {{pin.z, label}});
+            EXPECT_EQ(term.neighbor_cutoff(), pin.coefficients[7] + pin.coefficients[8]);
+            cpu::Frame frame(static_cast<LocalInt>(pin.atoms.shape(0)));
+            frame.box = cpu::Box::orthorhombic(12, 13, 14);
+            for (LocalInt i = 0; i < frame.nlocal(); ++i)
+            {
+                frame.span(kAtom_tag)[i] = i + 1;
+                frame.span(kAtom_atomic_number)[i] = pin.z;
+                frame.span(kAtom_x)[i] = pin.atoms(i, 0);
+                frame.span(kAtom_y)[i] = pin.atoms(i, 1);
+                frame.span(kAtom_z)[i] = pin.atoms(i, 2);
+            }
+            test::launch_tersoff(term, frame);
+            return frame;
+        };
+        const auto frame = evaluate(text);
+        EXPECT_NEAR(frame.meta.get(kEnergy), pin.energy, 1e-8 * std::abs(pin.energy));
+        EXPECT_NEAR(frame.meta.get(kEnergyPair), pin.pair, 1e-8 * std::abs(pin.pair));
+        for (std::size_t d = 0; d < pin.stress.size(); ++d)
+            EXPECT_NEAR(frame.meta.get(kStress)[d], pin.stress[d], 1e-8 * std::abs(pin.stress[d]));
+        for (LocalInt i = 0; i < frame.nlocal(); ++i)
+        {
+            const auto row = frame.span(kAtom_tag)[i] - 1;
+            int column = 3;
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            {
+                const double expected = pin.atoms(row, column++);
+                EXPECT_NEAR(frame.span(key)[i], expected, 1e-8 * std::abs(expected));
+            }
+        }
+        if (pin.coefficients.size() == 17)
+        {
+            const auto zero = evaluate(text + " 0");
+            EXPECT_EQ(zero.meta.get(kEnergy), frame.meta.get(kEnergy));
+            EXPECT_EQ(zero.meta.get(kEnergyPair), frame.meta.get(kEnergyPair));
+            EXPECT_EQ(zero.meta.get(kStress), frame.meta.get(kStress));
+            for (LocalInt i = 0; i < frame.nlocal(); ++i)
+            {
+                for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+                    EXPECT_EQ(zero.span(key)[i], frame.span(key)[i]);
+            }
+        }
+    }
 }
 
 TEST(TersoffModified, LaunchSelectsOrderedEnvironmentWithUnusedBondFields)

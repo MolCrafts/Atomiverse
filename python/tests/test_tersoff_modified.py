@@ -1,7 +1,6 @@
 """Modified Tersoff through Evaluate and local MD in metal units."""
 
 import gc
-from pathlib import Path
 
 import molpy
 import numpy as np
@@ -144,30 +143,14 @@ def test_run_requires_positive_distances(r, shift):
         driver.set_evaluator(term).run(_frame([[4, 4, 4], [4 + r, 4, 4]]))
 
 
-# LAMMPS 22 Jul 2025 update 4 (2025.7.22.4.0), metal, atomic, p p p,
-# 12 x 13 x 14 angstrom, newton on, neighbor 0.3 bin, run 0 post no.
-# Each record stores Z, tersoff/mod or tersoff/mod/c coefficients, pe,
-# compute pair epair, pressure NULL pair * volume / 1602176.5 and
-# (xyz, gather_atoms f) in tag order. The Si table is Si.tersoff.modc.
-def _offset_cases():
-    values = iter(np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/tersoff_mod_c.npy"))
-    for _ in range(int(next(values))):
-        z, width = int(next(values)), int(next(values))
-        coeff = [float(next(values)) for _ in range(width)]
-        reference = [next(values) for _ in range(8)]
-        n, columns = int(next(values)), int(next(values))
-        atoms = np.array([next(values) for _ in range(n * columns)]).reshape(n, columns)
-        label = {6: "C", 14: "Si"}[z]
-        text = (label + " ") * 3 + " ".join(map(str, coeff))
-        yield z, text, coeff[7] + coeff[8], atoms[:, :3], np.r_[reference[:2], atoms[:, 3:].ravel(), reference[2:]]
-    assert next(values, None) is None
-
-
-@pytest.mark.parametrize("z,text,cutoff,points,expected", list(_offset_cases()))
 @pytest.mark.parametrize("md", [False, pytest.param(True, marks=needs("ATV_BUILD_MD"))])
-def test_run_signed_repulsive_offset(z, text, cutoff, points, expected, md):
-    actual = _evaluate(text, points, md, (12, 13, 14), z, cutoff)
-    np.testing.assert_allclose(actual, expected, rtol=1e-8, atol=0)
-    if len(text.split()) == 20:
-        zero = _evaluate(text + " 0", points, md, (12, 13, 14), z, cutoff)
-        np.testing.assert_array_equal(zero, actual)
+def test_run_signed_repulsive_offset(md):
+    # Two-carbon switch case from TersoffModified.LaunchMatchesSignedRepulsiveOffsets.
+    text = (
+        "C C C 3 0.8 -0.57058 0.72751 1 2.2119 346.7 1.95 0.15 3.4879 1393.6 0.72751 1.5724e-7 12.04 18.908 0.2 6 -0.35"
+    )
+    actual = _evaluate(text, [[3, 4, 5], [4.95, 4, 5]], md, box=(12, 13, 14), z=6, cutoff=2.1)
+    energy = -1.7212653691632793
+    fx = 29.468871728987583
+    xx = -57.464299871525796
+    np.testing.assert_allclose(actual, [energy, energy, fx, 0, 0, -fx, 0, 0, xx, 0, 0, 0, 0, 0], rtol=1e-8, atol=0)

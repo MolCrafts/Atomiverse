@@ -189,8 +189,13 @@ on bond records $(i,j,j)$. Use $c_3>0$ and $R\ge D>0$ throughout.
 Comments start with `#` and records can span lines.
 
 For `tersoff/mod/c` (MODC), append a signed constant $c_0$ in eV to
-every record. Use one width throughout the table. The 17-field form
-sets $c_0=0$. To apply an illustrative offset to the silicon example,
+every record. The 17-coefficient form sets $c_0=0$. Use one width
+throughout the table. The reader infers the width from the entire
+token stream before matching element labels. It rejects even a uniform
+table if the tokens fit both the 17- and 18-coefficient formats.
+Use nonnumeric labels such as `Si` and `C` to avoid this ambiguity.
+
+To apply an illustrative offset to the silicon example,
 replace the line that constructs `term` with
 
 ```python

@@ -20,6 +20,8 @@ class TersoffModified : public Potential, public NeighborConsumer
     /// @brief Read one record per ordered triple of selected elements.
     /// @param text Modified Tersoff table with 17 coefficients per triple (eV, angstrom).
     /// Append a signed repulsive offset c0 (eV) to every triple for MODC.
+    /// The reader rejects a token stream that fits both record widths.
+    /// Use nonnumeric element labels to avoid ambiguity.
     /// @param mapping Atomic number to unique file label.
     /// @param shift Amount added to each radial distance (angstrom).
     TersoffModified(const std::string& text, const std::map<int, std::string>& mapping, double shift = 0);
