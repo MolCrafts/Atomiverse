@@ -42,6 +42,7 @@ atv_perf_cases(SOURCES md/adaptive_timestep_cpu.cpp REQUIRES MD POTENTIALS NEIGH
 atv_perf_cases(SOURCES md/addforce_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/agni_cpu.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE MOLPY)
 atv_perf_cases(SOURCES md/berendsen_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
+atv_perf_cases(SOURCES md/bond_fene_nm_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES md/bond_gaussian_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES md/bond_harmonic_restrain_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES md/bond_mm3_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)

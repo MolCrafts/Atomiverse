@@ -641,6 +641,63 @@ For dynamics, pass the same kind of evaluator to `atv.md.MD.set_evaluator`
 and set an integrator. The example reports eV and eV/Å. See the
 [force-field roadmap](../roadmap/force-fields.md#1-bonded) for backend coverage.
 
+## Generalized FENE bonds
+
+Use `atv.potentials.bond.FeneNM` for a finitely extensible spring with
+a short-range core whose exponents you choose. Each argument is a table
+indexed by the zero-based bond `type_id`. Supply one edge per bond.
+In run units, `K` is a positive energy per length squared, `R0` and `r0`
+are positive lengths and `E0` is a nonnegative energy. All parameters
+must be finite. The dimensionless exponents `n` and `m` can be distinct
+positive real numbers in either order.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("x", np.array([3.0, 3.9375]))
+atoms.insert("y", np.full(2, 4.0))
+atoms.insert("z", np.full(2, 5.0))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint64))
+frame["bonds"] = bonds
+
+term = atv.potentials.bond.FeneNM(K=[30], R0=[1.5], E0=[1], r0=[1], n=[14], m=[7])
+sim = atv.Evaluate(device="cpu", units="lj")
+sim.set_evaluator(term)
+sim.run(frame)
+print(frame.meta["energy_bond"])  # 16.043242298164717 in reduced LJ units
+```
+
+For minimum-image distance $r$, the spring contributes
+$-K R_0^2 \log(q)/2$ with $q=1-r^2/R_0^2$. Below $r_0$, the bond
+also contributes $E_0(m x^n-n x^m)/(n-m)$ with $x=r_0/r$.
+The core force approaches zero at $r_0$. Its energy jumps from
+$-E_0$ to zero there because the core is unshifted. Set `E0` to zero to
+omit it. Both contributions count toward `energy_bond`.
+
+At $q < 0.02$ the evaluator warns and uses 0.02 for both spring energy
+and force. In this region the force no longer follows the derivative
+of the clamped energy. Coincident endpoints, nonfinite distances and
+$q \le -0.21$ raise an error. Avoid crossing the energy jump or entering
+the clamp when testing energy conservation.
+
+For local dynamics pass the term to `atv.md.MD.set_evaluator`. Pair
+interactions are independent. To exclude only directly bonded pairs,
+register `atv.neighbor.NeighborList(2.5, 0.3)` with `set_neighbor` and
+`atv.potentials.pair.LJCut(1, 1, 2.5, s12=0, s13=1, s14=1, energy_shift=False)`
+with `set_evaluator` before running. See the
+[force-field roadmap](../roadmap/force-fields.md#1-bonded) for backend coverage.
+
 ## Expanded FENE bonds
 
 Use `atv.potentials.bond.FeneExpand` for beads whose spring and repulsive Lennard-Jones
@@ -4531,6 +4588,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `dihedral.Table(angles, energies, torques, points)` | Periodic linear or spline energy and torque lookup. |
 | `set_evaluator` | `dihedral.TableCut(angles, energies, torques, points, K, theta_lo, theta_hi, spline=False)` | Weight a periodic table by both adjoining bends. |
 | `set_evaluator` | `bond.Fene(K, R0)` | Kremer-Grest FENE bond `−½KR₀²ln(1 − (r/R₀)²)`; `r ≥ R0` raises `RuntimeError` rather than reporting an infinite energy. `K` [eV/Å²], `R0` [Å], per bond type |
+| `set_evaluator` | `bond.FeneNM(K, R0, E0, r0, n, m)` | [Generalized FENE spring with an unshifted n–m core](#generalized-fene-bonds) |
 | `set_evaluator` | `angle.Harmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
 | `set_evaluator` | `angle.Charmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
 | `set_evaluator` | `angle.Fourier(K, C0, C1, C2)` | Three-term Fourier bending energy |

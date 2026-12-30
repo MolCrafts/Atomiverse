@@ -368,3 +368,4 @@ path.hremd-slot,sampling/h-remd-λ-ladder
 potentials.lj-phonon-polarizations,dft/phonon-dynamical-matrices-and-complex-polarizations
 potentials.tersoff-mod-c,force-fields/modified-tersoff-with-cutoff-weighted-repulsion-offset
 semiempirical.stda-xtb,excited-states/stda-stddft-stda-xtb
+potentials.bond-fene-nm,force-fields/generalized-fene-bond-fene-nm
