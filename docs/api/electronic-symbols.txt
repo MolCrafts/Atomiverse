@@ -150,6 +150,7 @@
 ::: ATV::cpu::scf::TDDFT::calc_forces
 ::: ATV::cpu::scf::TDHF
 ::: ATV::cpu::scf::TkatchenkoScheffler
+::: ATV::cpu::scf::TkatchenkoScheffler::calc_volumes
 ::: ATV::cpu::scf::UBSEResult
 ::: ATV::cpu::scf::UHF
 ::: ATV::cpu::scf::UHF::initial_density

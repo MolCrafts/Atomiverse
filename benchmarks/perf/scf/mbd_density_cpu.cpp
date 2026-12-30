@@ -15,8 +15,8 @@ using namespace atv_perf;
 // atv_perf run --case scf.mbd-density-cpu --size 4 --threads 1 --warmup 1 --repeats 1
 // Parallel methanols 9 Bohr apart. Integrate the converged RHF density without force response.
 // AMD EPYC 9655, 24 atoms, one active thread, best of five alternating warm calls.
-// Atomiverse 40.31183 s, PySCF 2.15.1 with signed level 3, HORTON 2.3.5 neutral tables
-// and libMBD 0.16.0 (15 nodes, beta=0.83, a=6) 1.15814 s. RHF thresholds 1e-11 and 1e-12.
+// Atomiverse 0.51497 s, PySCF 2.15.1 with signed level 3, HORTON 2.3.5 neutral tables
+// and libMBD 0.16.0 (15 nodes, beta=0.83, a=6) 1.05740 s. RHF thresholds 1e-11 and 1e-12.
 ATV_PERF_CASE(s, {"scf.mbd-density-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
