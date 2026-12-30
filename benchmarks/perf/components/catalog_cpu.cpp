@@ -404,8 +404,8 @@ ATV_COMPONENT("kspace.fmm", kNoGradientIonic, backend::PeriodicFMM{});
 using namespace atv_perf;
 using namespace atv_perf::component;
 
-template <const auto& Count, const auto& Type, class Make, class Key>
-void time_mixed_chains(Session& s, Make make, const char* metric, const Key& energy_key)
+template <const ColKey<int>& Count, const ColKey<int>& Type, class Make>
+void time_mixed_chains(Session& s, Make make, const char* metric, const MetaKey<double>& energy_key)
 {
     const auto mixed = [](int side) {
         auto frame = chains(side);

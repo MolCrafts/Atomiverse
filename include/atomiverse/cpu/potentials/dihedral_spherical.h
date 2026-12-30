@@ -47,13 +47,13 @@ class DihedralSpherical final : public Dihedral
   private:
     struct Factor
     {
-        double multiplier, shift, offset;
+        double multiplier{}, shift{}, offset{};
         double cosine = 0, sine = 0;
         int harmonic = -1;
     };
     struct Product
     {
-        double amplitude;
+        double amplitude{};
         std::array<Factor, 3> factors;
     };
     void compute(const LaunchContext& ctx) override;

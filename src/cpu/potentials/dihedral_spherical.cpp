@@ -66,7 +66,7 @@ namespace
 {
 struct AngularCoordinate
 {
-    double cosine, sine;
+    double cosine{}, sine{};
     std::optional<double> radians{};
 
     double value()
@@ -120,7 +120,11 @@ void DihedralSpherical::compute(const LaunchContext& ctx)
             for (int index = begin; index < end; ++index)
             {
                 const auto* tuple = cache_.flat.data() + 5 * static_cast<std::size_t>(index);
-                const int i = tuple[0], j = tuple[1], k = tuple[2], l = tuple[3], type = tuple[4];
+                const int i = tuple[0];
+                const int j = tuple[1];
+                const int k = tuple[2];
+                const int l = tuple[3];
+                const int type = tuple[4];
                 dihedral_geom::Geometry g;
                 if (!dihedral_geom::fill(
                         x[i], y[i], z[i], x[j], y[j], z[j], x[k], y[k], z[k], x[l], y[l], z[l],
@@ -129,7 +133,9 @@ void DihedralSpherical::compute(const LaunchContext& ctx)
                     invalid.store(true, std::memory_order_relaxed);
                     continue;
                 }
-                const Vec3 a(g.b1x, g.b1y, g.b1z), b(g.b2x, g.b2y, g.b2z), d(g.b3x, g.b3y, g.b3z);
+                const Vec3 a(g.b1x, g.b1y, g.b1z);
+                const Vec3 b(g.b2x, g.b2y, g.b2z);
+                const Vec3 d(g.b3x, g.b3y, g.b3z);
                 const double ab = 1 / (a.norm() * g.b2_len);
                 const double bd = 1 / (d.norm() * g.b2_len);
                 std::array<AngularCoordinate, 3> angles{
@@ -140,16 +146,20 @@ void DihedralSpherical::compute(const LaunchContext& ctx)
                 for (auto p = offsets_[type]; p < offsets_[type + 1]; ++p)
                 {
                     const auto& product = products_[p];
-                    std::array<double, 3> h{}, dh{};
+                    std::array<double, 3> h{};
+                    std::array<double, 3> dh{};
                     for (int r = 0; r < 3; ++r)
                     {
                         const auto& f = product.factors[r];
                         auto& angle = angles[r];
                         if (f.harmonic == 0)
+                        {
                             h[r] = f.offset - 1;
+                        }
                         else if (f.harmonic > 0)
                         {
-                            double cn = 0, sn = 0;
+                            double cn = 0;
+                            double sn = 0;
                             multiple_angle(f.harmonic, angle.cosine, angle.sine, cn, sn);
                             h[r] = f.offset - (cn * f.cosine + sn * f.sine);
                             if (gradient)
@@ -173,7 +183,10 @@ void DihedralSpherical::compute(const LaunchContext& ctx)
                 }
                 if (!gradient)
                     continue;
-                Vec3 fi, fj, fk, fl;
+                Vec3 fi;
+                Vec3 fj;
+                Vec3 fk;
+                Vec3 fl;
                 dihedral_geom::forces_from_dE_dphi(g, derivative[0], fi.x(), fi.y(), fi.z(), fj.x(), fj.y(), fj.z(),
                                                    fk.x(), fk.y(), fk.z(), fl.x(), fl.y(), fl.z());
                 bend(a, b, derivative[1] * g.n1_inv, fi, fj, fk);
