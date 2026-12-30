@@ -418,7 +418,9 @@ void time_mixed_chains(Session& s, Make make, const char* metric, const MetaKey<
                 q = frame.box.wrap_axis(q - shift, axis);
             ++axis;
         }
+        // NOLINTNEXTLINE(readability-redundant-parentheses): span requires call parentheses around the template argument
         const auto count = frame.span(Count);
+        // NOLINTNEXTLINE(readability-redundant-parentheses): span requires call parentheses around the template argument
         auto types = frame.span(Type);
         int index = 0;
         for (int i = 0; i < frame.nlocal(); ++i)
@@ -460,6 +462,11 @@ ATV_PERF_CASE(s, {"component.angle.mwlc-cpu", Backend::cpu, Scope::kernel, "Melt
     time_mixed_chains<kAtom_num_angle, kAtom_angle_type>(s, bend, "angle_energy", kEnergyAngle);
 }
 
+// atv_perf run --case component.dihedral.spherical-cpu --size 36 --steps 200 --threads 1 --warmup 1 --repeats 5
+// 46,656 atoms, 11,664 periodic torsions, density 0.8, shifted LJ cutoff 2.5, skin 0.3, unit special weights.
+// AMD EPYC 9655, one thread, best of five alternating batches, dt 1e-5. Component 0.267596 s vs
+// LAMMPS 22 Jul 2025 Update 4 Bond 0.38428 s (spherical only, thermo 1, run 200).
+// Same system, five alternating warmed calls including LJ. Python Evaluate.run(frame) 14.145 ms vs run 0 52.615 ms.
 ATV_PERF_CASE(
     s, {"component.dihedral.spherical-cpu", Backend::cpu, Scope::kernel, "Coupled spherical torsions", {"default"}})
 {

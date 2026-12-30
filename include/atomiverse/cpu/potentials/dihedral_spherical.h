@@ -8,7 +8,7 @@
 
 namespace ATV::cpu
 {
-/// @brief One product C [u − cos K(φ − a)] [v − cos L(α − b)] [w − cos M(β − c)].
+/// @brief One product C (u − cos K(φ − a)) (v − cos L(α − b)) (w − cos M(β − c)).
 struct SphericalTerm
 {
     double C;       ///< Amplitude [run energy units].
