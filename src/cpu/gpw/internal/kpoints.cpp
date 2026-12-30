@@ -998,7 +998,7 @@ struct BlochPanel
         {
             const Cplx* row = values + static_cast<std::size_t>(g) * nb;
             for (int u = 0; u < nb; ++u)
-                present[u] |= row[u] != Cplx{};
+                present[u] |= static_cast<unsigned char>(row[u] != Cplx{});
         }
         active.clear();
         for (int u = 0; u < nb; ++u)
