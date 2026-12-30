@@ -15,6 +15,7 @@ import molpy
 import numpy as np
 import pytest
 from _domains import skip_module_unless
+from atomiverse._binding import _cpp
 
 skip_module_unless("ATV_BUILD_FEM")
 
@@ -24,6 +25,13 @@ _YOUNGS = 70e9  # [Pa]
 _POISSON = 0.33
 _TRACTION = 70e6  # [Pa]
 _ELEMENTS = [fe.LinearTetrahedron, fe.QuadraticTetrahedron]
+
+
+def test_finite_element_exports_native_bindings() -> None:
+    assert {"StaticProblem", "LinearSegment", "AxialBar", "BandCholesky"} <= set(fe.__all__)
+    assert fe.__all__ == sorted(set(fe.__all__))
+    for name in fe.__all__:
+        assert getattr(fe, name) is getattr(_cpp, name)
 
 
 def _unit_cube(element) -> tuple[np.ndarray, np.ndarray]:
