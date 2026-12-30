@@ -239,10 +239,9 @@ double IPEA::Workspace::solve(const IPEA& method, int delta, int multiplicity, b
             electrostatic(q);
             for (int i = 0; i < sys.n_sh; ++i)
                 std::fill_n(ao_shift.data() + sys.sh[i].ao0, sys.sh[i].nao, V[i]);
-            // The factorized solver reads the lower triangle only.
             for (int j = 0; j < sys.n_ao; ++j)
             {
-                for (int i = j; i < sys.n_ao; ++i)
+                for (int i = 0; i < sys.n_ao; ++i)
                     C(i, j) = sys.H0(i, j) + 0.5 * (ao_shift[i] + ao_shift[j]) * sys.S(i, j);
             }
         },
