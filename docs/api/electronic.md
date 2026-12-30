@@ -7,9 +7,12 @@ Rendered from the header comments by the C++ handler of
 
 --8<-- "electronic-symbols.txt"
 
-For [molecular TS dispersion](../tutorial/methods/scf-dispersion.md#pbe-energy-in-python),
+For [molecular TS dispersion](../tutorial/methods/scf-dispersion.md#pbe-energy-and-relaxed-forces-in-python),
 `atv.scf.TkatchenkoScheffler(ks, sr, damping)` retains a PBE/STO-3G RKS reference.
 `calc_energy(frame)` returns the corrected `EnergyResult` in Hartree.
+`calc_forces(frame)` returns the relaxed total forces in eV/Å and writes
+the energy and forces in Frame units. Read `correction.forces` in eV/Å
+and `correction.fixed_forces` in Ha/Bohr after a force calculation.
 Read `sr` and `damping` from construction onward. After a successful call,
 `correction_ha`, `volume_ratios`, `c6` (Ha Bohr⁶) and `volume_derivatives_ha`
 are available until the next call on the same TS object.

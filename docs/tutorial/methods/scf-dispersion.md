@@ -283,7 +283,7 @@ and ammonium, including the change when ATM is switched on.
 
 ## Molecular Tkatchenko–Scheffler dispersion
 
-### PBE energy in Python
+### PBE energy and relaxed forces in Python
 
 For a neutral closed-shell molecule containing only H, C and O, supply a
 Frame without a box. The following calculation uses conventional Coulomb
@@ -313,15 +313,23 @@ print(ts.sr, ts.damping)
 result = ts.calc_energy(frame)
 print(ks.energy(), ts.correction_ha, result.energy_ha)
 print(ts.volume_ratios, ts.c6, ts.volume_derivatives_ha)
+forces = ts.calc_forces(frame)
+print(forces, ts.correction.forces, ts.correction.fixed_forces)
 ```
 
 The three energies are the bare PBE energy including nuclear repulsion,
 the TS correction and their sum, all in Hartree. Both `energy` and
 `energy_electronic` on the Frame receive the sum in Frame units (here eV).
-A failed solve publishes no energy. Even a Frame conversion error invalidates
+A failed PBE or TS response solve leaves the Frame energy and forces unchanged.
+Even a Frame conversion error invalidates
 the results on that TS object until its next successful call. Other TS objects
 that share the reference keep their own results.
-The RKS calculation leaves forces untouched and provides no relaxed TS forces.
+The energy call leaves Frame forces untouched. The force call solves PBE
+once and writes the corrected forces in Frame units. It returns an
+$(N,3)$ array in eV/Å. The snapshot `ts.correction.forces` gives the TS
+contribution alone in eV/Å. `ts.correction.fixed_forces`
+gives the pair forces in Ha/Bohr with volume ratios held constant.
+A subsequent energy call returns both force arrays to empty.
 
 TS samples the final density on the signed Fine grid. Each dimensionless
 volume ratio is the third radial moment of the Hirshfeld density divided by
@@ -333,6 +341,23 @@ The read-only Fermi radius scale `sr` and steepness `damping` are available
 before the solve. Both are dimensionless, here 0.94 and 20 respectively.
 Every distinct pair contributes once, including pairs within a molecule.
 The correction never enters the Kohn–Sham potential.
+
+For a nuclear coordinate $x$, the relaxed correction is
+
+$$
+F_x^{\rm TS}=-\left.\partial_x E_{\rm TS}\right|_P
+              - V:\partial_x P,\qquad V=\partial E_{\rm TS}/\partial P .
+$$
+
+The first term includes motion of the grid, basis and Hirshfeld weights
+at fixed AO density matrix $P$. The second uses one singlet response solve
+for all coordinates. With $V$ held fixed in the moving AO basis, the
+derivative of the stationary nuclear gradient of
+$E_{\rm PBE}+t\,\mathrm{Tr}(VP)$ with respect to $t$ gives $V:\partial_x P$.
+Two gradient evaluations at opposite perturbations approximate this mixed
+derivative. The occupied orbitals are reorthonormalized and the overlap
+derivative includes the perturbed Fock matrix. This requires a gapped
+closed shell with integer occupations and unmodified PBE exchange.
 
 ### Relaxed RHF forces
 
