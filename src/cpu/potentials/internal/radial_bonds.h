@@ -1,15 +1,12 @@
 #pragma once
 
 #include "atomiverse/cpu/device/team.h"
-#include "atomiverse/cpu/frame/box_simd.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "resolve_bonds.h"
 
 #include <algorithm>
 #include <cstddef>
-#include <cstdint>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 
 namespace ATV::cpu::internal
@@ -19,86 +16,6 @@ inline void reserve_bonds(const BuildContext& ctx, md::BondedTupleCache& cache)
     cache.flat.reserve(std::size_t{3} * ctx.frame.capacity() * ctx.frame.meta.get(kBondPerAtom));
     if (auto* arena = ctx.runtime.md.chunk_forces)
         arena->reserve(device::max_team(), ctx.frame.capacity());
-}
-
-// Gather by row and type, then scatter in tuple order because either
-// endpoint can occur more than once per batch. Triclinic cells and
-// incomplete batches retain the scalar walk.
-template <class Law>
-int radial_batches(const LaunchContext& ctx, const StorageReal* x, const StorageReal* y, const StorageReal* z,
-                   const int* tuples, int begin, int end, md::ForceRows rows, double& energy, md::Voigt6& virial,
-                   const Law& law)
-{
-    using B = xsimd::batch<double>;
-    using Id = xsimd::batch<std::int64_t>;
-    constexpr int width = B::size;
-    const auto& f = ctx.frame;
-    if (!f.box.is_orthorhombic() || end - begin < width)
-        return begin;
-    B sum(0.);
-    B stress[6] = {B(0.), B(0.), B(0.), B(0.), B(0.), B(0.)};
-    int t = begin;
-    for (; end - t >= width; t += width)
-    {
-        const int* batch = tuples + 3 * std::ptrdiff_t{t};
-        alignas(Id) std::int64_t owners[width];
-        alignas(Id) std::int64_t partners[width];
-        alignas(Id) std::int64_t types[width];
-        for (std::ptrdiff_t k = 0; k < width; ++k)
-        {
-            owners[k] = batch[3 * k];
-            partners[k] = batch[3 * k + 1];
-            types[k] = batch[3 * k + 2];
-        }
-        const Id i = Id::load_aligned(owners);
-        const Id j = Id::load_aligned(partners);
-        B dx = B::gather(x, i) - B::gather(x, j);
-        B dy = B::gather(y, i) - B::gather(y, j);
-        B dz = B::gather(z, i) - B::gather(z, j);
-        f.box.min_image_batch(dx, dy, dz);
-        const auto [value, g] = law(Id::load_aligned(types), dx * dx + dy * dy + dz * dz);
-        sum += value;
-        if (xsimd::all(g == B(0.))) // Rejected geometry can have nonfinite displacements.
-            continue;
-        const B fx = g * dx;
-        const B fy = g * dy;
-        const B fz = g * dz;
-        if (ctx.forces_requested)
-        {
-            alignas(B) double ax[width];
-            alignas(B) double ay[width];
-            alignas(B) double az[width];
-            fx.store_aligned(ax);
-            fy.store_aligned(ay);
-            fz.store_aligned(az);
-            for (std::ptrdiff_t k = 0; k < width; ++k)
-            {
-                const int a = batch[3 * k];
-                const int b = batch[3 * k + 1];
-                rows.fx[a] += ax[k];
-                rows.fx[b] -= ax[k];
-                rows.fy[a] += ay[k];
-                rows.fy[b] -= ay[k];
-                rows.fz[a] += az[k];
-                rows.fz[b] -= az[k];
-            }
-        }
-        stress[0] += dx * fx;
-        stress[1] += dy * fy;
-        stress[2] += dz * fz;
-        stress[3] += dx * fy;
-        stress[4] += dx * fz;
-        stress[5] += dy * fz;
-    }
-    // Reduce lanes within each chunk, then combine chunks in the usual order.
-    // Energy and virial are checked to 1e-8 relative to the reference.
-    energy = xsimd::reduce_add(sum);
-    if (ctx.stress_requested)
-    {
-        for (int k = 0; k < 6; ++k)
-            virial.v[k] = xsimd::reduce_add(stress[k]);
-    }
-    return t;
 }
 
 // The radial law returns (energy, -U'(r)/r) given the raw type and squared distance.
@@ -144,8 +61,6 @@ void radial_bonds(const LaunchContext& ctx, md::BondedTupleCache& cache, std::si
         [&](int chunk, int begin, int end, md::ForceRows rows) {
             double energy = 0;
             md::Voigt6 virial;
-            if constexpr (std::is_invocable_v<Law, xsimd::batch<std::int64_t>, xsimd::batch<double>>)
-                begin = radial_batches(ctx, x, y, z, tuples, begin, end, rows, energy, virial, law);
             for (std::ptrdiff_t t = begin; t < end; ++t)
             {
                 const int i = tuples[3 * t];

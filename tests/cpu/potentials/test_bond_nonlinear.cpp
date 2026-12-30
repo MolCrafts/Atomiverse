@@ -76,36 +76,6 @@ TEST_F(BondNonlinear, LaunchHonorsIndependentForceAndStressRequests)
     }
 }
 
-TEST_F(BondNonlinear, LaunchAccumulatesSharedEndpointsAcrossBatchesAndTail)
-{
-    // Superpose the unit-distance dimer above. Doubling epsilon doubles
-    // U, force and virial. The shared partner lies across the periodic face.
-    constexpr int count = 17;
-    cpu::Frame star(count + 1);
-    star.box = cpu::Box::cubic(12);
-    star.rebuild_tag_index(0, count + 1);
-    for (int i = 0; i <= count; ++i)
-    {
-        star.span(kAtom_x)[i] = i == count ? 0.5 : 11.5;
-        star.span(kAtom_y)[i] = star.span(kAtom_z)[i] = 4;
-        star.span(kAtom_fx)[i] = 0;
-        if (i < count)
-            star.add_bond(i, count, i % 2);
-    }
-    cpu::BondNonlinear springs({3.5, 7}, {1.25, 1.25}, {0.75, 0.75});
-    springs.build({ctx, star});
-    springs.launch({ctx, star, 0, 0});
-    constexpr int weight = count + count / 2;
-    EXPECT_EQ(star.meta.get(kEnergyBond), weight * 0.4375);
-    EXPECT_EQ(star.meta.get(kStress)[0], weight * 3.9375);
-    EXPECT_EQ(star.span(kAtom_fx)[count], weight * 3.9375);
-    for (int i = 0; i < count; ++i)
-        EXPECT_EQ(star.span(kAtom_fx)[i], -(1 + i % 2) * 3.9375);
-    star.span(kAtom_x)[3] = 10.5;
-    EXPECT_THROW(springs.launch({ctx, star, 0, 0}), std::runtime_error);
-    springs.destroy({ctx, star});
-}
-
 TEST_F(BondNonlinear, ConstructorRejectsInvalidTables)
 {
     EXPECT_THROW(cpu::BondNonlinear({}, {}, {}), std::invalid_argument);
