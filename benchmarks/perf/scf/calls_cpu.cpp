@@ -815,13 +815,13 @@ ATV_CALL("eom-ip-ea-ccsd", waters, 2, {
     return cc.eom_ip_ccsd(frame).energy_ev.front() + cc.eom_ea_ccsd(frame).energy_ev.front();
 });
 // Fresh UHF through four right ionizations of an aligned (H2O)n+ chain.
-// atv_perf run --case scf.ueom-ip-ccsd-cpu --size 5 --threads 1 --warmup 0 --repeats 1
+// atv_perf run --case scf.ueom-ip-ccsd-cpu --size 6 --threads 1 --warmup 0 --repeats 1
 // PySCF 2.15.1 UHF, UCCSD and EOMIP with the same MO integrals reused.
 // Rescale the DIIS vectors by 1e5 before extrapolation and undo it afterward
 // to keep the absolute dependence cutoff below the 1e-10 increment threshold.
 // Davidson residual 1e-9 Ha, dependence cutoff 1e-24, subspace 40 in PySCF.
-// Best of five alternating samples after one warm-up, AMD EPYC 9655, 15 atoms, one thread.
-// Native 10.0248 s, PySCF 4.49540 s.
+// Best of five alternating samples after one warm-up, AMD EPYC 9655, 18 atoms, one thread.
+// Native 15.9152 s, PySCF 9.41934 s.
 ATV_PERF_CASE(s, {"scf.ueom-ip-ccsd-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
@@ -848,7 +848,7 @@ ATV_PERF_CASE(s, {"scf.ueom-ip-ccsd-cpu",
         result = method.eom_ip_ccsd(frame, 4);
         return result.energy_ev.at(0);
     };
-    measure(s, chain, 5, call, [&result](Session& session, int count, double first_ip) {
+    measure(s, chain, 6, call, [&result](Session& session, int count, double first_ip) {
         const auto& e = result.energy_ev;
         const auto& residual = result.residual_norm_ha;
         const bool valid = result.converged && e.size() == 4 && std::ranges::is_sorted(e) &&
