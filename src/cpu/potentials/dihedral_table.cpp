@@ -4,7 +4,7 @@
 #include "atomiverse/core/dihedral_geom.h"
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
-#include "atomiverse/cpu/potentials/resolve_view.h"
+#include "internal/resolve_dihedrals.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -279,49 +279,7 @@ template <bool Spline>
 void DihedralTable::accumulate(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;
-    const bool rebuild = cache_.stale(ctx);
-    std::string_view issue;
-    if (rebuild)
-    {
-        const auto count = f.span(kAtom_num_dihedral);
-        const auto atom = f.span(kAtom_dihedral_atom);
-        const auto type = f.span(kAtom_dihedral_type);
-        const md::ResolveView rv(ctx);
-        cache_.flat.clear();
-        cache_.dropped_at_build = 0;
-        cache_.rows = 0;
-        for (int j = 0; j < rv.n_local(); ++j)
-        {
-            if (count[j] < 0 || count[j] > f.meta.get(kDihedralPerAtom) ||
-                static_cast<std::size_t>(count[j]) > (cache_.flat.capacity() - cache_.flat.size()) / 5)
-            {
-                issue = "invalid tuple count or topology exceeds setup capacity";
-                continue;
-            }
-            for (int m = 0; m < count[j]; ++m)
-            {
-                const int t = type(j, m);
-                if (t < 0 || static_cast<std::size_t>(t) >= (Spline ? cubic_.size() : grid_.size()) / points_)
-                {
-                    issue = "supply a table for every zero-based dihedral type";
-                    continue;
-                }
-                const int i = rv.resolve(atom(j, 3 * m));
-                const int k = rv.resolve(atom(j, 3 * m + 1));
-                const int l = rv.resolve(atom(j, 3 * m + 2));
-                if (i < 0 || k < 0 || l < 0)
-                {
-                    ++cache_.dropped_at_build;
-                    continue;
-                }
-                cache_.flat.insert(cache_.flat.end(), {i, j, k, l, t});
-                cache_.rows = std::max({cache_.rows, i + 1, j + 1, k + 1, l + 1});
-            }
-        }
-    }
-    cache_.require_complete(ctx, "DihedralTable", issue);
-    if (rebuild)
-        cache_.mark_built(ctx);
+    internal::resolve_dihedrals(ctx, cache_, (Spline ? cubic_.size() : grid_.size()) / points_, "DihedralTable");
     const int n_tuples = static_cast<int>(cache_.flat.size()) / 5;
     std::atomic<bool> invalid{false};
     const int* __restrict tup = cache_.flat.data();

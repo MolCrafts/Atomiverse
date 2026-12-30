@@ -59,9 +59,9 @@ struct BandsResult
 /// - metallic FD/MP smear, frozen \(V_{\mathrm{eff}}\) + report \(E_F\)
 ///   (`reg_gpw-bands-metallic`)
 ///
-/// D2 depends only on geometry. Its correction contributes to the SCF total
-/// in `BandsResult::energy_ha` without changing the frozen band Hamiltonian.
-/// Bands rejects other dispersion models, multigrid, nonperiodic cells and DFT+U.
+/// D2, D3, D4, XDM and free-atom TS and MBD contribute once to
+/// `BandsResult::energy_ha`. At fixed geometry their density derivative
+/// vanishes, so they leave the frozen eigenvalues and the gap unchanged.
 class Bands
 {
   public:
@@ -98,7 +98,7 @@ class Bands
     /// @return Owned `BandsResult` with eigenvalues [Hartree] and gap / \(E_F\).
     /// @throws std::logic_error when `method` was not `build()`'d.
     /// @throws std::invalid_argument for multigrid, nonperiodic cells, DFT+U,
-    ///         dispersion models other than D2 or insufficient `n_bands`.
+    ///         Hirshfeld volumes, nonlocal correlation or insufficient `n_bands`.
     [[nodiscard]] BandsResult compute(GpwDft& method, Frame& frame) const;
 
   private:

@@ -53,6 +53,20 @@ TEST(WithSolvent, ConstructorAndSettersRejectNonpositiveCavityValues)
     }
 }
 
+TEST(WithSolvent, SetNonequilibriumRequiresMatchingEquilibriumCpcm)
+{
+    using namespace cpu::scf;
+    auto reference = in_water(SolventModel::CPCM);
+    auto target = in_water(SolventModel::CPCM);
+    EXPECT_FALSE(target.eps_optical().has_value());
+    EXPECT_THROW(target.set_nonequilibrium(reference, 2), std::runtime_error);
+    EXPECT_THROW(reference.set_nonequilibrium(reference, 2), std::invalid_argument);
+    for (auto model : {SolventModel::COSMO, SolventModel::IEFPCM})
+        EXPECT_THROW(in_water(model).set_nonequilibrium(reference, 2), std::invalid_argument);
+    reference.set_radii_scale(1.1);
+    EXPECT_THROW(target.set_nonequilibrium(reference, 2), std::invalid_argument);
+}
+
 TEST(WithSolvent, CalcForcesIsTheNegativeEnergySlope)
 {
     for (auto model : {cpu::scf::SolventModel::CPCM, cpu::scf::SolventModel::IEFPCM})

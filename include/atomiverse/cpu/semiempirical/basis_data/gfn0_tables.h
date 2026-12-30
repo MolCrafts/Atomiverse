@@ -1,7 +1,8 @@
 /// @file cpu/semiempirical/basis_data/gfn0_tables.h
-/// @brief Static GFN0-xTB H/C/N/O rows.
+/// @brief Static GFN0-xTB H/C/N/O/P/S rows.
 #pragma once
 
+#include "atomiverse/core/dispersion/dftd3_tables.h"
 #include <cstddef>
 
 namespace ATV {
@@ -9,23 +10,23 @@ namespace cpu {
 namespace semiempirical {
 namespace basis_data {
 
-/// @brief One GFN0 element (two valence shells for H/C/N/O).
+/// @brief One GFN0 element (Pracht et al., DOI 10.26434/chemrxiv.8326202.v1).
 struct Gfn0Element {
     int z = 0;
-    int n_shell = 0;           ///< 2 for H/C/N/O.
-    int pqn[2] = {0, 0};       ///< Principal quantum numbers.
-    int ang[2] = {0, 0};       ///< 0=s, 1=p.
-    int valence[2] = {0, 0};   ///< 1 = valence, 0 = polarisation.
-    int nprim[2] = {0, 0};     ///< STO-nG primitive count.
-    double zeta[2] = {0, 0};   ///< Slater exponents.
-    double self_e[2] = {0, 0}; ///< Atomic levels [eV].
-    double k_cn[2] = {0, 0};   ///< CN shift of levels [eV].
-    double k_q_shell[2] = {0, 0};
+    int n_shell = 0;           ///< Two shells for H/C/N/O, three for P/S.
+    int pqn[3] = {};       ///< Principal quantum numbers.
+    int ang[3] = {};       ///< 0=s, 1=p, 2=d.
+    int valence[3] = {};   ///< 1 = valence, 0 = polarisation.
+    int nprim[3] = {};     ///< STO-nG primitive count.
+    double zeta[3] = {};   ///< Slater exponents.
+    double self_e[3] = {}; ///< Atomic levels [eV].
+    double k_cn[3] = {};   ///< CN shift of levels [eV].
+    double k_q_shell[3] = {};
     double k_q_atom = 0;
-    double shell_poly[2] = {0, 0}; ///< s, p polynomial strengths.
+    double shell_poly[3] = {}; ///< s, p, d polynomial strengths.
     double en_ham = 0;             ///< Hamiltonian electronegativity.
     double rad_ang = 0;            ///< Atomic radius [Å] (converted internally).
-    double ref_occ[2] = {0, 0};
+    double ref_occ[3] = {};
     double rep_alpha = 0;
     double zeff = 0;
     double eeq_chi = 0;
@@ -63,6 +64,17 @@ inline constexpr Gfn0Element kGfn0Elements[] = {
      {0.5947188, 0.0916715}, -0.0504985, {-16.1325184, -5.51085690}, 3.44, 0.64,
      {2.0, 4.0}, 2.1037547, 4.7850603, 1.5378836, 0.0581228, 0.1394809, 1.6974795,
      4.51078438, 0.76716063, 0.30470380, 0.63},
+    // P and S. The CN slopes are in eV (0.1 times the tabulated values).
+    {15, 3, {3, 3, 3}, {0, 1, 2}, {1, 1, 1}, {4, 3, 4}, {1.8253512, 1.7857588, 1.6661366},
+     {-15.7071105, -9.8725694, -1.6270802}, {0.07048836, -0.02076245, -0.09160855},
+     {0.0638088, -0.0488732, 0.1144146}, -0.4636669, {-22.5131801, -15.1342971, 31.3131980},
+     2.19, 1.09, {1.5, 3.5, 0}, 1.0684151, 16.7912135, 1.4789559, 0.2124917, 0.1651461, 1.3730859,
+     0, 0, 0, dispersion::tables::kRcovPyykko[15 - 1]},
+    {16, 3, {3, 3, 3}, {0, 1, 2}, {1, 1, 1}, {4, 3, 4}, {1.8928587, 1.9498486, 1.6934107},
+     {-20.1581637, -11.1864809, -0.8356505}, {-0.01240442, -0.00611739, -0.00694984},
+     {-0.3628979, -0.1162502, 0.5229391}, 0.0175812, {-27.9640046, -12.6286929, 25.8298106},
+     2.58, 1.04, {2, 4, 0}, 1.1882871, 13.3874290, 1.3926377, 0.0580720, 0.0914418, 1.7936326,
+     0, 0, 0, dispersion::tables::kRcovPyykko[16 - 1]},
 };
 
 inline constexpr std::size_t kGfn0NElements =
@@ -71,9 +83,11 @@ inline constexpr std::size_t kGfn0NElements =
 // Global GFN0 Hamiltonian / repulsion / SRB scales (gfn0Globals).
 inline constexpr double kGfn0Kss = 2.0000000;
 inline constexpr double kGfn0Kpp = 2.4868000;
+inline constexpr double kGfn0Kdd = 2.27;
 inline constexpr double kGfn0Kdiff = 1.1241000;
 inline constexpr double kGfn0EnScaleS = 0.6;
 inline constexpr double kGfn0EnScaleP = -0.1;
+inline constexpr double kGfn0EnScaleD = -0.2;
 inline constexpr double kGfn0EnScale4 = 4.0;
 inline constexpr double kGfn0RepEnScale = -0.0900000;
 inline constexpr double kGfn0SrbShift = 0.0537000;
