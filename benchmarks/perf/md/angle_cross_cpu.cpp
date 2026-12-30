@@ -1,3 +1,8 @@
+// atv_perf run --case md.angle-cross-cpu --size 37 --threads 1 --steps 10 --warmup 1 --repeats 1 --artifacts snapshots
+// Frozen melt of 50,653 beads, 47,915 angles at density 0.8, unshifted LJ cutoff 2.5, skin 0.3, unit special weights.
+// Best of five alternating warmed batches of ten calls on one AMD EPYC 9655 thread.
+// Native 0.101207 s, Python Evaluate.run 0.272785 s, LAMMPS 22 Jul 2025 Update 4 run 0 pre yes post no 0.712602 s.
+
 #include "atomiverse/cpu/potentials/angle_cross.h"
 #include "chain_melt.h"
 #include "snapshot.h"
