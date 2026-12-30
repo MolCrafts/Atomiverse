@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/scf/internal/ip_adc2x.h"
+#include <cmath>
 #include <gtest/gtest.h>
 #include <numbers>
 
@@ -79,5 +80,23 @@ TEST_F(IpAdc2xTest, RootsFindIsolatedSatelliteBelowOneHoleState)
     const IpAdc2x op({1, 96, 1}, mij, eps, ovoc, ovvo, oovv, coco, ccoo);
     // D = 0.195 - 2(-1) - 2(0.7) = 0.795 Ha, below the 1 Ha pole.
     EXPECT_NEAR(op.roots(1).at(0), 0.795, 1e-14);
+}
+
+TEST_F(IpAdc2xTest, RootsRecoverRelaxedHoleBelowDisconnectedSatellites)
+{
+    // One hole at 2 Ha couples only to the last double at 3 Ha.
+    // All other doubles are isolated at 1.5 Ha, below both diagonals.
+    // The lower eigenvalue of [[2,-2],[-2,3]] is (5-sqrt(17))/2.
+    mij(0, 0) = -2;
+    eps = xt::ones<double>({97});
+    eps(0) = -1;
+    ovoc = xt::zeros<double>({1, 96, 1, 1});
+    ovoc(0, 95, 0, 0) = 2;
+    ovvo = xt::zeros<double>({1, 96, 96, 1});
+    oovv = xt::zeros<double>({1, 1, 96, 96});
+    for (int a = 0; a < 95; ++a)
+        oovv(0, 0, a, a) = 0.75;
+    const IpAdc2x op({1, 96, 1}, mij, eps, ovoc, ovvo, oovv, coco, ccoo);
+    EXPECT_NEAR(op.roots(1).at(0), (5 - std::sqrt(17.)) / 2, 1e-14);
 }
 } // namespace

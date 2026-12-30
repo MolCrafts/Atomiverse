@@ -182,6 +182,28 @@ IpAdc2x::Vector IpAdc2x::roots(int count) const
         x[order[k]] = 1;
         basis.append(std::move(x));
     }
+    // A low satellite may be symmetry-decoupled from a one-hole pole
+    // that lies below it only after relaxation. Include every missing
+    // one-hole direction and its first Davidson correction (E-D)^-1 B_i
+    // when satellites enter the trial space. This costs at most 2c extra
+    // vectors, so the initial basis fits in limit >= max(2*seeds, 4*c).
+    if (seeds < d && std::any_of(order.begin(), order.begin() + seeds, [c](int i) { return i >= c; }))
+    {
+        for (int i = 0; i < c; ++i)
+        {
+            if (std::find(order.begin(), order.begin() + seeds, i) == order.begin() + seeds)
+            {
+                Vector x(d);
+                x[i] = 1;
+                basis.append(std::move(x));
+            }
+            Vector correction(d);
+            for (int r = c; r < d; ++r)
+                correction[r] = coupling_(r - c, i);
+            precondition(correction, trial[i], diagonal_);
+            basis.append(std::move(correction));
+        }
+    }
     linalg::RealMatrix store = xt::zeros<double>({limit, limit});
     for (int step = 0; step < 150; ++step)
     {

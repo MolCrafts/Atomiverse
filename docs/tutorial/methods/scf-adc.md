@@ -380,6 +380,9 @@ Using its square root on the doubles gives a symmetric Davidson problem.
 The initial trial vectors are ranked by the diagonal of this symmetric
 matrix, including the first-order interactions. These terms can lower a
 satellite below a one-hole state even when the two states do not couple.
+When the initial subspace includes satellites, the solver also represents
+each one-hole state and its first Davidson correction. This lets a relaxed
+core ionization fall below a satellite of different symmetry.
 The normalized right residual in the original coordinates is bounded by
 \(10^{-9}\) Ha. A failed solve raises an exception.
 
