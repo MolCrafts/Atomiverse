@@ -16,6 +16,7 @@ namespace ATV::cpu::semiempirical::internal
 class Gfn1Filling
 {
   public:
+    static constexpr double reference_kb_eh = 3.166808578545117e-6;
     struct HartreeWidth
     {
         double value;
@@ -26,22 +27,34 @@ class Gfn1Filling
         // Open shells use the k_B [Eh/K] of the reference data.
         // Preserve the existing paired GFN1 and DFTB width convention.
         if (unpaired && width_ > 0)
-            width_ = kelvin * 3.166808578545117e-6;
+            width_ = kelvin * reference_kb_eh;
     }
-    Gfn1Filling(int orbitals, int pairs, HartreeWidth width, int unpaired = 0)
-        : pairs_(pairs), unpaired_(unpaired), width_(width.value)
+    Gfn1Filling(int orbitals, int pairs, HartreeWidth width, int unpaired = 0) : width_(width.value)
     {
         if (!std::isfinite(width_) || width_ < 0)
             throw std::invalid_argument("Invalid Fermi width");
-        if (orbitals <= 0 || pairs < 0 || pairs > orbitals || unpaired < 0 || unpaired > orbitals - pairs)
-            throw std::invalid_argument("GFN1: electron count outside orbital capacity");
-        if (unpaired && width_ > 0)
+        if (orbitals <= 0)
+            throw std::invalid_argument("GFN1: expected a positive orbital count");
+        occ_.resize(orbitals);
+        reset_counts(pairs, unpaired);
+        if (width_ > 0)
             alpha_.resize(orbitals);
         eps_.resize(orbitals);
-        occ_.assign(orbitals, 0.);
+        scaled_.resize({occ_.size(), occ_.size()});
+    }
+
+    // Reuse the spectrum and density storage at fixed width for another spin sector.
+    void reset_counts(int pairs, int unpaired)
+    {
+        const int orbitals = static_cast<int>(occ_.size());
+        if (pairs < 0 || pairs > orbitals || unpaired < 0 || unpaired > orbitals - pairs)
+            throw std::invalid_argument("GFN1: electron count outside orbital capacity");
+        pairs_ = pairs;
+        unpaired_ = unpaired;
+        entropy_ = 0;
         std::fill_n(occ_.begin(), pairs, 2.);
         std::fill_n(occ_.begin() + pairs, unpaired, 1.);
-        scaled_.resize({occ_.size(), occ_.size()});
+        std::fill(occ_.begin() + pairs + unpaired, occ_.end(), 0.);
     }
 
     // Sorted orbital energies [Eh]. Entropy includes both spins in units of kB.
@@ -164,7 +177,7 @@ class Gfn1Filling
 
     std::vector<double> occ_;
     double entropy_ = 0;
-    int pairs_, unpaired_;
+    int pairs_ = 0, unpaired_ = 0;
     std::vector<double> alpha_;
     double width_;
     std::vector<double> eps_;

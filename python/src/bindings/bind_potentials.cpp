@@ -1456,6 +1456,28 @@ void bind_bonds_and_torsions(nb::module_& m)
         .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("phi0"))
         .def_prop_ro("K", &cpu::DihedralCosineSquaredRestricted::K)
         .def_prop_ro("phi0", &cpu::DihedralCosineSquaredRestricted::phi0);
+    nb::class_<cpu::SphericalTerm>(
+        m, "SphericalTerm",
+        "C times three offset-minus-cosine factors for torsion and bends. Shifts a, b, c in radians.")
+        .def(nb::init<double, double, double, double, double, double, double, double, double, double>(), nb::arg("C"),
+             nb::arg("K"), nb::arg("a"), nb::arg("u"), nb::arg("L"), nb::arg("b"), nb::arg("v"), nb::arg("M"),
+             nb::arg("c"), nb::arg("w"))
+        .def_ro("C", &cpu::SphericalTerm::C)
+        .def_ro("K", &cpu::SphericalTerm::K)
+        .def_ro("a", &cpu::SphericalTerm::a)
+        .def_ro("u", &cpu::SphericalTerm::u)
+        .def_ro("L", &cpu::SphericalTerm::L)
+        .def_ro("b", &cpu::SphericalTerm::b)
+        .def_ro("v", &cpu::SphericalTerm::v)
+        .def_ro("M", &cpu::SphericalTerm::M)
+        .def_ro("c", &cpu::SphericalTerm::c)
+        .def_ro("w", &cpu::SphericalTerm::w);
+    nb::class_<cpu::DihedralSpherical, cpu::Component>(
+        m, "DihedralSpherical",
+        "Couple the ordered torsion in [0, 2*pi) and both interior bends. Supply one sequence of "
+        "SphericalTerm per type_id. Only unused types may have empty rows.")
+        .def(nb::init<std::vector<std::vector<cpu::SphericalTerm>>>(), nb::arg("terms"))
+        .def_prop_ro("terms", &cpu::DihedralSpherical::terms);
     nb::class_<cpu::DihedralTable, cpu::Component>(m, "DihedralTable",
                                                    "Periodic linear or cubic spline tables per type (rad, energy, "
                                                    "energy/rad). "
@@ -2066,6 +2088,13 @@ void bind_list_and_angles(nb::module_& m)
         "K (cos(theta) - cos(theta0))^2. Supply K in run energy units and "
         "theta0 in radians per angle type.")
         .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("theta0"));
+    nb::class_<cpu::AngleDipole, cpu::Component>(
+        m, "AngleDipole",
+        "Ordered (dipole, reference, dummy) angles. K in energy units and gamma0 in radians per raw type. "
+        "Fixed laboratory moments, zero angle virial and no energy for a vanishing force couple.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("gamma0"))
+        .def_prop_ro("K", &cpu::AngleDipole::K)
+        .def_prop_ro("gamma0", &cpu::AngleDipole::gamma0);
     nb::class_<cpu::AngleCharmm, cpu::Component>(
         m, "AngleCharmm",
         "Local CHARMM angle for Evaluate or MD. Supply K (energy/rad²), theta0 "
@@ -2102,6 +2131,14 @@ void bind_list_and_angles(nb::module_& m)
                                                   "K has energy units and C0, C1, C2 are dimensionless.")
         .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, std::vector<double>>(),
              nb::arg("K"), nb::arg("C0"), nb::arg("C1"), nb::arg("C2"));
+
+    nb::class_<cpu::AngleFourierSimple, cpu::Component>(
+        m, "AngleFourierSimple",
+        "Local Evaluate or MD bend K(1 + C cos(n theta)). Give one finite triple per zero-based angle type. "
+        "K uses run energy units, C and n are dimensionless. Active noninteger modes have no gradient at pi.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("C"),
+             nb::arg("n"))
+        .def_prop_ro("rows", &cpu::AngleFourierSimple::rows, "Signed (K, C, n) triples in angle type order.");
 
     nb::class_<cpu::AngleGaussian, cpu::Component>(
         m, "AngleGaussian",

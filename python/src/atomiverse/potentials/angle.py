@@ -25,8 +25,12 @@ CosineShiftExp = _cpp.AngleCosineShiftExp
 #: Squared cosine difference with per-type K [energy] and theta0 [rad].
 CosineSquared = _cpp.AngleCosineSquared
 
+#: Permanent dipole restraint on ordered (dipole, reference, dummy) triples.
+Dipole = _cpp.AngleDipole
+
 Charmm = _cpp.AngleCharmm
 Fourier = _cpp.AngleFourier
+FourierSimple = _cpp.AngleFourierSimple
 Gaussian = _cpp.AngleGaussian
 MM3 = _cpp.AngleMM3
 NanotubeBend = _cpp.AngleNanotubeBend
@@ -44,7 +48,9 @@ __all__ = [
     "CosineShift",
     "CosineShiftExp",
     "CosineSquared",
+    "Dipole",
     "Fourier",
+    "FourierSimple",
     "Gaussian",
     "Harmonic",
     "NanotubeBend",
