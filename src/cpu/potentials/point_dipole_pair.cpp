@@ -201,13 +201,13 @@ void PointDipolePair::compute(const LaunchContext& ctx)
                     const int count = std::min(width, stop - entry);
                     const int* partners = rows.neighbors + entry;
                     entry += count;
-                    // Pad with a valid index for gathers. Zero weights exclude
+                    // Pad with a valid index for gathers. The validity mask excludes
                     // padded lanes even from the coincident-site check.
                     int tail[width];
                     if (count < width)
                     {
                         std::copy_n(partners, count, tail);
-                        std::fill(tail + count, tail + width, i);
+                        std::fill(tail + count, tail + width, partners[0]);
                         partners = tail;
                     }
                     const auto ids = Indices::load_unaligned(partners);
@@ -218,47 +218,55 @@ void PointDipolePair::compute(const LaunchContext& ctx)
                     if (xsimd::all(r2 >= B(rc2)))
                         continue;
 
-                    alignas(B) double cut2[width];
-                    alignas(B) double lj1[width];
-                    alignas(B) double lj2[width];
-                    alignas(B) double lj3[width];
-                    alignas(B) double lj4[width];
-                    alignas(B) double offset[width];
-                    alignas(B) double edge[width];
-                    alignas(B) double coul2[width];
-                    alignas(B) double inverse_cut[width];
-                    alignas(B) double weights[width];
-                    alignas(B) double electric_weights[width];
+                    // Partner types often repeat within a vector, even in mixtures.
+                    // Broadcast a common row entry or gather each field in lane order.
+                    int partner_types[width];
+                    const int first = types[partners[0]];
+                    bool uniform = true;
                     for (int lane = 0; lane < width; ++lane)
                     {
-                        const int j = partners[lane];
-                        const auto& lj = coeff[types[j]];
-                        cut2[lane] = lj.epsilon == 0 ? 0 : lj.cut_ljsq;
-                        lj1[lane] = lj.lj1;
-                        lj2[lane] = lj.lj2;
-                        lj3[lane] = lj.lj3;
-                        lj4[lane] = lj.lj4;
-                        offset[lane] = lj.offset;
-                        weights[lane] = lane < count ? 1. : 0.;
-                        electric_weights[lane] = lane < count ? k : 0.;
-                        if constexpr (Shifted)
-                        {
-                            const auto& shift = tangents_[&lj - table_.pairs().data()];
-                            edge[lane] = shift.edge_force;
-                            coul2[lane] = shift.coul_sq;
-                            inverse_cut[lane] = shift.inv_coul;
-                            electric_weights[lane] *= shift.scale;
-                        }
-                        if constexpr (Scaled)
-                        {
-                            weights[lane] *= lj_.scale(tags[i], tags[j]);
-                            electric_weights[lane] *= electro_.scale(tags[i], tags[j]);
-                        }
+                        partner_types[lane] = types[partners[lane]];
+                        uniform &= partner_types[lane] == first;
                     }
-                    const B w = B::load_aligned(weights);
-                    const B h = B::load_aligned(electric_weights);
-                    const auto radial = (r2 < B::load_aligned(cut2)) & (w != zero);
-                    const auto electric = (r2 < (Shifted ? B::load_aligned(coul2) : B(el2))) & (h != zero);
+                    const auto field = [&](const auto* row, auto member) {
+                        if (uniform)
+                            return B(row[first].*member);
+                        alignas(B) double values[width];
+                        for (int lane = 0; lane < width; ++lane)
+                            values[lane] = row[partner_types[lane]].*member;
+                        return B::load_aligned(values);
+                    };
+                    const auto valid = B::batch_bool_type::from_mask((std::uint64_t{1} << count) - 1);
+                    B w = one;
+                    B h(k);
+                    B edge = zero;
+                    B coul2(el2);
+                    B inverse_cut = zero;
+                    if constexpr (Shifted)
+                    {
+                        const auto* shift = tangents_.data() + (coeff - table_.pairs().data());
+                        edge = field(shift, &Tangent::edge_force);
+                        coul2 = field(shift, &Tangent::coul_sq);
+                        inverse_cut = field(shift, &Tangent::inv_coul);
+                        h *= field(shift, &Tangent::scale);
+                    }
+                    if constexpr (Scaled)
+                    {
+                        alignas(B) double weights[width];
+                        alignas(B) double electric_weights[width];
+                        for (int lane = 0; lane < width; ++lane)
+                        {
+                            const int j = partners[lane];
+                            weights[lane] = lj_.scale(tags[i], tags[j]);
+                            electric_weights[lane] = electro_.scale(tags[i], tags[j]);
+                        }
+                        w = B::load_aligned(weights);
+                        h *= B::load_aligned(electric_weights);
+                    }
+                    const B cut2 = field(coeff, &LJPairCoeff::cut_ljsq);
+                    const auto radial =
+                        valid & (r2 < cut2) & (field(coeff, &LJPairCoeff::epsilon) != zero) & (w != zero);
+                    const auto electric = valid & (r2 < coul2) & (h != zero);
                     const auto active = (radial | electric) & (r2 > zero);
                     const B qj = B::gather(q, ids);
                     const B jx = B::gather(mx, ids);
@@ -272,9 +280,10 @@ void PointDipolePair::compute(const LaunchContext& ctx)
                     }
                     const B u = one / xsimd::select(active, r2, one);
                     const B u3 = u * u * u;
-                    B lj_energy = u3 * (B::load_aligned(lj3) * u3 - B::load_aligned(lj4)) - B::load_aligned(offset);
+                    B lj_energy = u3 * (field(coeff, &LJPairCoeff::lj3) * u3 - field(coeff, &LJPairCoeff::lj4)) -
+                                  field(coeff, &LJPairCoeff::offset);
                     if constexpr (Shifted)
-                        lj_energy += 0.5 * B::load_aligned(edge) * (r2 - B::load_aligned(cut2));
+                        lj_energy += 0.5 * edge * (r2 - cut2);
                     energy[0] += xsimd::select(radial, w * lj_energy, zero);
                     const B a = px * dx + py * dy + pz * dz;
                     const B b = jx * dx + jy * dy + jz * dz;
@@ -283,16 +292,16 @@ void PointDipolePair::compute(const LaunchContext& ctx)
                     const B s = xsimd::select(electric, h * inv, zero);
                     // t = 0 gives the unshifted law, with the shift factors
                     // folded to one at compile time for every cutoff pair.
-                    const B t = Shifted ? xsimd::select(electric, r2 * inv * B::load_aligned(inverse_cut), zero) : zero;
+                    const B t = Shifted ? xsimd::select(electric, r2 * inv * inverse_cut, zero) : zero;
                     const auto m = LJSFDipoleSFKernel::multipoles(t, u, s, qi, qj, a, b, c);
                     energy[1] += m.qq;
                     energy[2] += m.qmu;
                     energy[3] += m.mumu;
                     if (!force && !stress)
                         continue;
-                    B lj_force = u * u3 * (B::load_aligned(lj1) * u3 - B::load_aligned(lj2));
+                    B lj_force = u * u3 * (field(coeff, &LJPairCoeff::lj1) * u3 - field(coeff, &LJPairCoeff::lj2));
                     if constexpr (Shifted)
-                        lj_force -= B::load_aligned(edge);
+                        lj_force -= edge;
                     const B fd = xsimd::select(radial, w * lj_force, zero) + m.radial;
                     const B fp = m.along_u;
                     const B fm = m.along_v;
