@@ -126,16 +126,46 @@ def test_run_remeasures_edited_peculiar_energy(field):
     assert frame.box.matrix[0][1] == pytest.approx(5, abs=1e-12)
 
 
+def test_run_edit_wraps_deferred_crossing_before_pending_flip():
+    sim, frame, _ = _deck(5, 1, 3, True)
+    # Cross y during list reuse, one step before the xy flip.
+    frame["atoms"]["y"] = frame["atoms"]["y"] + [0, 0, 0.002]
+    sim.run(frame, 3)
+    atoms = frame["atoms"]
+    h = np.asarray(frame.box.matrix)
+    assert h[0, 1] > 5 and atoms["y"][2] > 8
+    r = np.array([atoms[k][2] for k in "xyz"])
+    cx = atoms["vx"][2] - r[1]  # R = 1
+    atoms["vx"] = atoms["vx"] + [0.5, 0, 0]
+    sim.run(frame, 0)
+    atoms = frame["atoms"]
+    np.testing.assert_array_equal(frame.box.matrix, h)
+    assert 0 <= atoms["y"][2] < 8
+    assert atoms["vx"][2] - atoms["y"][2] == pytest.approx(cx, abs=1e-12)
+    wrapped, image = (np.array([atoms[p + k][2] for k in "xyz"]) for p in ("", "i"))
+    np.testing.assert_allclose(wrapped + h @ image, r, rtol=0, atol=1e-12)
+    sim.run(frame, 1)
+    assert frame.box.matrix[0][1] == pytest.approx(-5 + 16 * _DT, abs=1e-12)
+
+
 @pytest.mark.parametrize("field", ["cell", "mass"])
 def test_run_rejects_incompatible_live_inputs(field):
     sim, frame, _ = _deck(5, 1, 3, True)
     sim.run(frame, 3)
     if field == "cell":
+        original = frame.box
         frame.box = molpy.Box.cube(10.0)
     else:
+        original = frame["atoms"]["mass"].copy()
         frame["atoms"]["mass"] = np.array([1.0, 2.0, 1.0])
     with pytest.raises(RuntimeError, match="fresh Frame"):
         sim.run(frame, 1)
+    if field == "cell":
+        frame.box = original
+    else:
+        frame["atoms"]["mass"] = original
+    sim.run(frame, 1)
+    _check_state(frame, _PINS[5, 1, 1, 1, 3], 5, 1)
 
 
 def test_run_distinct_frame_restarts_strain_and_chain():
