@@ -67,7 +67,7 @@ gpw.si-kpoints,cpu,8 atoms,,,,CP2K,,1.19,,2026-12-28
 gpw.smearing,cpu,,,,,CP2K,,1.05,,2026-12-28
 gpw.stress,cpu,24 atoms,,,,CP2K,,5.99,,2026-12-28
 gpw.uks,cpu,,,,,CP2K,,2.86,,2026-12-28
-gpw.xdm,cpu,"12 waters, GPW PBE DZVP-MOLOPT-GTH, isolated XDM",1,AMD EPYC 9655 96-Core Processor,7.16901,postg 1c227da0,42.0582,5.87,b860c7205,2026-12-30
+gpw.xdm,cpu,"12 waters, GPW PBE DZVP-MOLOPT-GTH, isolated XDM",1,AMD EPYC 9655 96-Core Processor,3.90402,postg 1c227da0,37.8464,9.69,184138ac2,2026-12-30
 md.agni,cpu,"50653 liquid Al, Batra 2019, 2.37 g/cm³",1,AMD EPYC 9655 96-Core Processor,3.96978,LAMMPS 22 Jul 2025 Update 4,6.07609,1.53,e156872e0,2026-12-29
 md.gb-n,cpu,"50,653 atoms, periodic GBn with ACE, 10 Å cutoff",1,AMD EPYC 9655 96-Core Processor,0.265577,OpenMM 8.6.1.dev-b399af4 CPU,1.21376,4.57,bfb9b5c91,2026-12-29
 md.gb-obc1,cpu,,,,,OpenMM,,3.53,,2026-12-27
