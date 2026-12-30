@@ -89,6 +89,7 @@ semiempirical.dftb3,semiempirical/dftb3
 semiempirical.gfn0,semiempirical/gfn0
 semiempirical.gfn1,semiempirical/gfn1
 semiempirical.gfn2,semiempirical/gfn2
+semiempirical.gfn2-field,semiempirical/gfn2-static-electric-field
 semiempirical.ipea,semiempirical/ipea-xtb
 semiempirical.mndo,semiempirical/mndo
 semiempirical.pm3,semiempirical/pm3

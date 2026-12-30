@@ -282,6 +282,12 @@ def rhf_sto3g():
     return method
 
 
+def gfn2_field():
+    method = atv.semiempirical.GFN2()
+    method.set_external_field((0.001, -0.001, 0.0005))
+    return method
+
+
 def dftb3(exponent=4.0):
     method = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob)
     method.set_hubbard_derivatives(atv.semiempirical.k3obHubbardDerivsHa)
@@ -1855,6 +1861,7 @@ METHODS = [
     Method("gfn1", water, evaluator(lambda: atv.semiempirical.GFN1()), _ISOLATED, (_SQM,)),
     Method("gfn1-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN1(electronic_temperature=300)), _ISOLATED, (_SQM,)),
     Method("gfn2", water, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,)),
+    Method("gfn2-field", water, evaluator(gfn2_field), frozenset({FORCE}), (_SQM,)),
     Method("ipea", water, evaluator(lambda: atv.semiempirical.IPEA()), _ISOLATED, (_SQM,)),
     # molecular orbitals and densities
     Method("ghf-cfmm", hydrogen, _ghf_cfmm, frozenset({SIZE}), (_HF,)),

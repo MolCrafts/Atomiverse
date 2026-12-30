@@ -73,6 +73,39 @@ components were compared with xtb 6.8.0, including the two water components affe
 by the 6.7.1 orientation error. The [reference record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/gfn2-xtb/REFERENCE.md)
 explains how the reference was checked.
 
+## Static electric field
+
+Use the same isolated, closed-shell molecule and Frame as above. Supply a
+finite Cartesian field in atomic units \(E_h/(e\,a_0)\), independent of the
+Frame units. Each call replaces the previous field. Changing it clears
+the method's last results and SCC diagnostics.
+
+```python
+method.set_max_iter(250)
+method.set_external_field((0.001, 0.0, 0.0))
+forces_in_field = method.calc_forces(frame)
+energy_in_field = method.last_energy()
+print(method.external_field, forces_in_field)
+method.set_external_field((0.0, 0.0, 0.0))
+method.calc_energy(frame)
+print("Relaxed energy shift (eV)", energy_in_field - method.last_energy())
+```
+
+The field couples to the Mulliken charges \(q_A\) and local electronic
+dipoles \(\boldsymbol\mu_A\) at each SCC iteration. In atomic units the
+extra energy is
+
+\[
+E_{\rm field}=-\mathbf F\cdot\sum_A(q_A\mathbf R_A+\boldsymbol\mu_A).
+\]
+
+Positions \(\mathbf R_A\) are measured in Bohr from the input coordinate
+origin. Translating a molecule of net charge \(Q\) by \(\mathbf t\)
+changes its energy by \(-Q\mathbf F\cdot\mathbf t\). The total force is
+\(Q\mathbf F\). Individual forces include both the explicit \(q_A\mathbf F\)
+and the effects of the relaxed density. The field stays fixed when the
+molecule rotates.
+
 ## Method
 
 **GFN2-xTB energy** (Bannwarth et al., *J. Chem. Theory Comput.* **15**, 1652
@@ -84,7 +117,7 @@ E = \operatorname{Tr}(P H^{0})
   + E^{(3)}
   + E_{\mathrm{rep}}
   + E_{\mathrm{D4}}
-  + E_{\mathrm{AES}}.
+  + E_{\mathrm{AES}} + E_{\mathrm{field}}.
 \]
 
 | Term | Role |
@@ -93,6 +126,7 @@ E = \operatorname{Tr}(P H^{0})
 | \(E_{\mathrm{IES}}\) | Shell-resolved (DFTB2-style) isotropic electrostatics, \(\gamma_{AB}\) with \(g_{\exp}=2\) |
 | \(E^{(3)}\) | On-site cubic \(\frac13\sum_l \Gamma_l q_l^3\) in the shell charge \(q_l\) |
 | \(E_{\mathrm{rep}}\) | Screened \(Z_{\mathrm{eff}}\) pair repulsion |
+| \(E_{\mathrm{field}}\) | [Uniform field](#static-electric-field) coupled to charges and dipoles, zero by default |
 | \(E_{\mathrm{D4}}\) | Self-consistent Grimme D4 (\(C_6\) scaled by the SCC Mulliken charges) — **Fock potential** \(\partial E/\partial q\); GFN2 damping \(s_6=1\), \(s_8=2.7\), \(a_1=0.52\), \(a_2=5\), \(s_9=5\) |
 | \(E_{\mathrm{AES}}\) | Anisotropic electrostatics (charge–dipole \(f_3\), charge–quadrupole and dipole–dipole \(f_5\)) + dipole/quadrupole AXC on the cumulative multipoles of every atom (H included) — **Fock potential** |
 

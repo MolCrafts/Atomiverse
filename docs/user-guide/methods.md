@@ -576,7 +576,10 @@ PM3, DFTB0, GFN0 and GFN1.
   in eV from `last_internal_energy()`. See the [thermal example](../tutorial/methods/semiempirical-gfn1-xtb.md#electronic-temperature).
   GFN2 also accepts fluorine in isolated, closed-shell molecules with
   integer occupations. See the [hydrogen fluoride example](../tutorial/methods/semiempirical-gfn2-xtb.md#single-point-with-forces)
-  for energy, charges and signed forces in input order.
+  for energy, charges and signed forces in input order. Apply a
+  [static electric field](../tutorial/methods/semiempirical-gfn2-xtb.md#static-electric-field)
+  with `method.set_external_field((0.001, 0.0, 0.0))` in atomic units.
+  The origin is the input coordinate origin. Pass `(0, 0, 0)` to remove the field.
 
 Mount an NDDO method directly in the parent phase; its SCF uses the parent's
 Runtime. Standalone `calc_energy(Frame&)` overwrites energy and charges and
