@@ -388,6 +388,10 @@ For `scf.romp2-cpu`, `--size` counts oxygen atoms (default 8) in a neutral doubl
 OH·(H₂O)ₙ₋₁ spaced 4 Å along the dipoles. The call returns the STO-3G ROHF plus
 semicanonical ROMP2 total energy in Ha and checks both doubles components and singles.
 
+For `scf.romp2-gradient-cpu`, `--size` counts oxygen atoms in the same chain
+(default 5). The result is the Euclidean norm of the diagonal ROMP2 forces
+in eV/Å. Both signs of every displacement use the central spin densities.
+
 For `scf.td-amplitudes-cpu`, run
 `OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1 atv_perf run --case scf.td-amplitudes-cpu --size 2 --warmup 0 --repeats 1`.
 Use neutral planar naphthalene (18 atoms, C–C 1.40 Å and C–H 1.08 Å), Cartesian 6-31G*,
@@ -516,6 +520,20 @@ Python package.
 
 How to measure, compare and capture is in
 [docs/developer/profiling.md](../../docs/developer/profiling.md).
+
+### vibration
+
+`vibration.phonon-polarizations-cpu` measures a 201-point path from
+−½ to ½ along an alternating C/Si chain (32 basis sites, 64 and 68 Å
+bonds). Eight repeats give a 256-site supercell. The LJ Hessian is
+prepared before warm-up. The default `modes` variant retains both
+complex arrays and checks Hermiticity and column orthonormality after
+timing. Use `--variant frequencies` for eigenvalues only. For a shorter
+profile, `--size 16` keeps the same path with 128 supercell sites.
+
+```bash
+atv_perf run --case vibration.phonon-polarizations-cpu --variant modes --size 32 --threads 1 --warmup 1 --repeats 5 --json -
+```
 
 ## Separate executables
 

@@ -5,11 +5,13 @@
 // clang-format off
 #include "atomiverse/cpu/longrange/ewald_group_group.h"
 #include "atomiverse/cpu/potentials/adp.h"
+#include "atomiverse/cpu/potentials/eam.h"
 #include "atomiverse/cpu/potentials/agni.h"
 #include "atomiverse/cpu/potentials/angle_charmm.h"
 #include "atomiverse/cpu/potentials/angle_cosine.h"
 #include "atomiverse/cpu/potentials/angle_cosine_periodic.h"
 #include "atomiverse/cpu/potentials/angle_cosine_shift.h"
+#include "atomiverse/cpu/potentials/angle_cosine_shift_exp.h"
 #include "atomiverse/cpu/potentials/angle_cosine_squared.h"
 #include "atomiverse/cpu/potentials/angle_fourier.h"
 #include "atomiverse/cpu/potentials/angle_gaussian.h"

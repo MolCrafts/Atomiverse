@@ -1,6 +1,53 @@
 #include "bond_angle_helpers.h"
+#include "support/reference.h"
+#include <limits>
+#include <numbers>
 
 using namespace ATV::test;
+
+TEST(AngleClass2, LaunchSixthOrderWithBothCouplings)
+{
+    // LAMMPS 22 Jul 2025 Update 4, units lj, periodic 12-cube, pair zero 3.5.
+    // class2/p6 125 2.1 -0.8 1.4 -2.3 3.7, bb and ba as below, run 0.
+    // First row: pe, eangle, volume times pressure NULL angle, then atom forces.
+    auto frame = molecule();
+    const Positions xyz{Vec3{11.15, 0.35, 11.80}, Vec3{0.35, 11.55, 0.45}, Vec3{1.40, 11.13, 1.81}};
+    for (int i = 0; i < 3; ++i)
+    {
+        frame.span(kAtom_x)[i] = xyz[i].x();
+        frame.span(kAtom_y)[i] = xyz[i].y();
+        frame.span(kAtom_z)[i] = xyz[i].z();
+    }
+    frame.add_angle(tags[0], tags[1], tags[2], 64);
+    cpu::AngleClass2 angle(
+        {{64, 125 * std::numbers::pi / 180, 2.1, -0.8, 1.4, -3.9, 1.2, 1.8, 2.7, -1.3, 0.95, 1.55, -2.3, 3.7}});
+    cpu::Context runtime;
+    angle.build({runtime, frame});
+    angle.launch({runtime, frame, 0, 0});
+    std::array<double, 17> pin{};
+    atv_test::Reference reference("angle_class2_p6");
+    reference(pin);
+    EXPECT_NEAR(frame.meta.get(kEnergy), pin[0], 1e-12);
+    EXPECT_NEAR(frame.meta.get(kEnergyAngle), pin[1], 1e-12);
+    for (int v = 0; v < 6; ++v)
+        EXPECT_NEAR(frame.meta.get(kStress)[v], pin[2 + v], 1e-12);
+    for (int i = 0; i < 3; ++i)
+    {
+        EXPECT_NEAR(frame.span(kAtom_fx)[i], pin[8 + 3 * i], 1e-12);
+        EXPECT_NEAR(frame.span(kAtom_fy)[i], pin[9 + 3 * i], 1e-12);
+        EXPECT_NEAR(frame.span(kAtom_fz)[i], pin[10 + 3 * i], 1e-12);
+    }
+}
+
+TEST(AngleClass2, ConstructorRejectsNonfiniteHigherPowers)
+{
+    AngleClass2Coeff row{1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 1, 1};
+    row.k5 = std::numeric_limits<double>::infinity();
+    EXPECT_THROW((cpu::AngleClass2{{row}}), std::invalid_argument);
+    row.k5 = 0;
+    row.k6 = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW((cpu::AngleClass2{{row}}), std::invalid_argument);
+}
 
 TEST(AngleClass2, LaunchSeparateBBandBAReferences)
 {

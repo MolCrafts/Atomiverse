@@ -7,9 +7,12 @@ Rendered from the header comments by the C++ handler of
 
 --8<-- "electronic-symbols.txt"
 
-For [molecular TS dispersion](../tutorial/methods/scf-dispersion.md#pbe-energy-in-python),
+For [molecular TS dispersion](../tutorial/methods/scf-dispersion.md#pbe-energy-and-relaxed-forces-in-python),
 `atv.scf.TkatchenkoScheffler(ks, sr, damping)` retains a PBE/STO-3G RKS reference.
 `calc_energy(frame)` returns the corrected `EnergyResult` in Hartree.
+`calc_forces(frame)` returns the relaxed total forces in eV/Å and writes
+the energy and forces in Frame units. Read `correction.forces` in eV/Å
+and `correction.fixed_forces` in Ha/Bohr after a force calculation.
 Read `sr` and `damping` from construction onward. After a successful call,
 `correction_ha`, `volume_ratios`, `c6` (Ha Bohr⁶) and `volume_derivatives_ha`
 are available until the next call on the same TS object.
@@ -185,8 +188,12 @@ unconverged solve raises `RuntimeError`. See the
 
 ## Vertical UKS excitations
 
-`UKS.delta_scf(frame, from_mo, to_mo)` promotes one alpha electron
-between zero-based ground-state MO indices using frozen IMOM.
+`UKS.delta_scf(frame, from_mo, to_mo, *, spin="alpha")` promotes one
+electron within the chosen spin channel using frozen IMOM. Both indices
+are zero-based in that channel's ground-state spectrum. For example,
+`method.delta_scf(frame, 3, 4, spin="beta")` promotes the fourth beta
+electron of the water cation. IMOM requires at least one occupied alpha
+orbital even for a beta promotion. VV10 and spin flips are unsupported.
 `DeltaScfResult` reports `e_ground` and `e_excited` in Hartree,
 `delta_e_ev` in eV, `ground_iterations`, excited `iterations` and
 dimensionless particle and hole projections. Successful calls publish

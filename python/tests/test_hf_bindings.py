@@ -450,6 +450,101 @@ def test_romp2_restores_diagonal_convention_on_same_reference():
         assert frame.meta["energy"] == pytest.approx(result.e_tot * 27.211386245988 * 23.060547830619, abs=1e-8, rel=0)
 
 
+# PySCF 2.15.1, Cartesian 6-31G, doublet ROHF (5 alpha, 4 beta), MINAO,
+# CDIIS(12), 1e-12 Ha and 1e-10 residual. At each displacement start from
+# both center densities, retain shared C, use diag(C.T F_spin C) and
+# mp.UMP2(...).set(exclude_t1=True).kernel(with_t2=False). Negative central
+# differences at 1e-4 and 2e-4 Bohr, respectively, in Ha/Bohr.
+@pytest.mark.parametrize(
+    "charge,constructor,hf,total,small,large",
+    [
+        (
+            0,
+            scf.ROMP2,
+            -75.36184864621117,
+            -75.45147724518384,
+            [[7.10543e-11, 7.10543e-11, -0.01973490988405], [2.84217e-10, 1.42109e-10, 0.01973491016827]],
+            [[0, -7.10543e-11, -0.01973491905005], [3.55271e-11, 3.55271e-11, 0.01973491890794]],
+        ),
+        (
+            1,
+            scf.MP2,
+            -75.5784259669895,
+            -75.66980610551285,
+            [
+                [7.10543e-11, 7.10543e-11, 0.03139755435200],
+                [-2.84217e-10, 0.05699504008305, -0.01569877611018],
+                [2.84217e-10, -0.05699504029621, -0.01569877625229],
+            ],
+            [
+                [1.42109e-10, 1.42109e-10, 0.03139755804682],
+                [1.42109e-10, 0.05699504420420, -0.01569877724705],
+                [1.06581e-10, -0.05699504434631, -0.01569877721153],
+            ],
+        ),
+    ],
+)
+def test_romp2_forces_preserve_center(charge, constructor, hf, total, small, large):
+    if charge:
+        frame = water_frame()
+        frame.meta["units_style"] = "real"
+    else:
+        frame = diatomic_frame(0.96966, element=8, mass=15.999)
+        frame["atoms"]["atomic_number"] = np.array([8, 1], dtype=np.uint32)
+        frame["atoms"]["mass"] = np.array([15.999, 1.008])
+    xyz = np.column_stack([frame["atoms"][k] for k in "xyz"])
+    scale = 23.060547830619 if charge else 1.0
+    mf = scf.ROHF("6-31G", 5, 4, charge=charge, max_iter=200)
+    mf.set_init_guess("minao")
+    mf.set_diis(12, start=1)
+    mf.set_damping(0.0)
+    method = constructor(mf)
+    tolerances = mf.tol, mf.residual_tol
+    for _ in range(2):
+        forces = method.calc_forces(frame)
+        for expected in (small, large):
+            np.testing.assert_allclose(forces / (27.211386245988 * 1.8897261245650618), expected, atol=1e-6, rtol=0)
+        columns = np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")])
+        np.testing.assert_allclose(columns, forces * scale, atol=1e-10, rtol=0)
+        np.testing.assert_array_equal(np.column_stack([frame["atoms"][k] for k in "xyz"]), xyz)
+        assert frame.meta["energy"] / (27.211386245988 * scale) == pytest.approx(total, abs=1e-8, rel=0)
+        assert mf.energy() == pytest.approx(hf, abs=1e-8, rel=0)
+        assert mf.converged() and (mf.tol, mf.residual_tol) == tolerances
+    assert method.calc_energy(frame).e_corr_singles == 0.0
+
+
+def test_romp2_forces_resolve_small_open_shell_rotations():
+    # PySCF 2.15.1, same diagonal recipe as above at h=1e-4 Bohr,
+    # STO-3G doublet OH + water. Scale displaced CDIIS errors by 1e5
+    # before the Gram solve, keeping conv_tol_grad=1e-10.
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.array([8, 1, 8, 1, 1], dtype=np.uint32))
+    atoms.insert("mass", np.array([15.999, 1.008, 15.999, 1.008, 1.008]))
+    atoms.insert("x", np.zeros(5))
+    atoms.insert("y", np.array([0.0, 0.0, 0.0, 0.7572, -0.7572]))
+    atoms.insert("z", np.array([0.1173, -0.85236, 4.1173, 3.5308, 3.5308]))
+    frame["atoms"] = atoms
+    frame.box = molpy.Box.cube(40.0)
+    mf = scf.ROHF("STO-3G", 10, 9, max_iter=200)
+    mf.set_init_guess("minao")
+    mf.set_diis(12, start=1)
+    mf.set_damping(0.0)
+    forces = scf.ROMP2(mf).calc_forces(frame)
+    norm = np.linalg.norm(forces) / (27.211386245988 * 1.8897261245650618)
+    assert norm == pytest.approx(0.1649669051479182, abs=1e-6, rel=0)
+    assert frame.meta["energy"] / 27.211386245988 == pytest.approx(-149.37724285533926, abs=1e-8, rel=0)
+
+
+def test_romp2_forces_restore_thresholds_after_failure():
+    mf = scf.ROHF("6-31G", 5, 4, charge=1, max_iter=1)
+    mf.set_convergence(1e-8, residual=1e-7)
+    with pytest.raises(ValueError, match="did not converge"):
+        scf.ROMP2(mf).calc_forces(water_frame())
+    assert (mf.tol, mf.residual_tol) == (1e-8, 1e-7)
+
+
 def test_mp2_reference_dispatch():
     for mf in (scf.RHF("STO-3G"), scf.UHF("STO-3G", 1, 1)):
         assert not hasattr(scf.MP2(mf), "set_semicanonical")

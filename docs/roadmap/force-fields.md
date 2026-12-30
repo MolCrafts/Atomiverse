@@ -69,6 +69,7 @@ improper topology. The CPU class2 bond, angle, dihedral and improper retain the 
 | Periodic cosine angle (cosine/periodic) | ✓ | ○ | [evidence](../../python/tests/test_angle_cosine_periodic.py) |
 | Restricted squared-cosine torsion | ✓ | ○ | [evidence](../../python/tests/test_dihedral_cosine_squared_restricted.py) |
 | Displaced cosine angle (cosine/shift and cosine/delta) | ✓ | ○ | CosineShift in local Evaluate and MD uses a common regularized force and convention-specific energy. [evidence](../../python/tests/test_angle_cosine_shift.py) |
+| Exponentially shifted cosine angle (cosine/shift/exp) | ✓ | ○ | CosineShiftExp in local Evaluate and MD with signed shaping, periodic legs and a regularized sine. [evidence](../../python/tests/test_angle_cosine_shift_exp.py) |
 | CHARMM angle with Urey–Bradley coupling | ✓ | ✓ | Local Evaluate and MD with zero-based type tables, including Urey–Bradley endpoint forces and virials. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/angle-charmm) |
 | Carbon nanotube axial stretch from chirality | ✓ | ○ | Local Evaluate and MD with carbon and custom rows. [evidence](../../python/tests/test_bond_nanotube_stretch.py) |
 | Carbon nanotube bending and buckling | ✓ | ○ | Local Evaluate and MD, carbon and custom rows. [evidence](../../python/tests/test_angle_nanotube_bend.py) |
@@ -79,6 +80,7 @@ improper topology. The CPU class2 bond, angle, dihedral and improper retain the 
 | Cosine-squared improper | ✓ | ○ | Ordered outer bonds with separate shifted energy and force laws. Local Python Evaluate and MD. [evidence](../../tests/cpu/potentials/test_improper_cosine_squared.cpp) |
 | CVFF improper (Amber/GAFF) | ✓ | ✓ | `ImproperCvff` with either sign, local Python MD and Evaluate (single GPU on CUDA). C++ Evaluate also covers the near-planar CVFF 8 virial ([`forcefield/small-force-resolution`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/small-force-resolution)). [Four-style LAMMPS pins](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/gaff/REFERENCE.md#lammps-22-jul-2025-four-atom-references) |
 | Class2 quartic bond and angle, BondBond and BondAngle | ✓ | ✓ | `ATV_BUILD_CLASS2` enables `BondClass2` and `AngleClass2`. Each cross term has its own pair of reference lengths and contributes to the angle energy and virial. CUDA (C++, single GPU) runs the same laws. [27589 isolated terms](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/pcff-nemd/REFERENCE.md#bond-and-angle-single-points), [CUDA bonded](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/pcff-nemd/REFERENCE.md#cuda-bonded-terms) |
+| Sixth-order class-II bend with BondBond and BondAngle | ✓ | ○ | [evidence](../../python/tests/test_angle_class2_p6.py) |
 | Class2 dihedral with all five cross groups | ✓ | ✓ | `DihedralClass2` uses signed phases and ordered end references. All terms contribute to `energy_dihedral`. CUDA (C++, single GPU) runs the same laws. [27589 and the four-atom BondBond13 pin](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/pcff-nemd/REFERENCE.md#dihedral-single-points), [CUDA bonded](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/pcff-nemd/REFERENCE.md#cuda-bonded-terms) |
 | Class2 improper with AngleAngle | ✓ | ✓ | `ImproperClass2` averages the three Wilson out-of-plane angles (central atom second) and adds the AngleAngle coupling; rows with only AngleAngle evaluate. CUDA (C++, single GPU) runs the same laws. The complete CPU PCFF+ single point on 27589 matches LAMMPS term by term. [27589 improper and full single point](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/pcff-nemd/REFERENCE.md#improper-and-complete-single-points), [CUDA bonded](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/pcff-nemd/REFERENCE.md#cuda-bonded-terms) |
 | OPLS / CMAP improper | ○ | ○ | |
@@ -168,6 +170,7 @@ stack, which reduces the total only.
 | EAM | ✓ | ○ | MPI; ghost-of-ghost halo |
 | Stillinger–Weber | ✓ | ◐ | Si and GaN, with or without angular terms. MPI tested for Si. See [`forcefield/sw/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/sw/REFERENCE.md). CPU Python Evaluate supports both tables and angular settings. |
 | Angular-dependent potential (ADP) | ✓ | ○ | Tabulated alloy site energies, forces and virial in metal units. [evidence](../../python/tests/test_adp.py) |
+| One-site concentration-dependent EAM (CD-EAM) | ✓ | ○ | [evidence](../../tests/cpu/potentials/test_eam_cd.cpp) |
 | MEAM / ReaxFF / AIREBO | ○ | ○ |  |
 | REBO | ✓ | ○ | [evidence](../../python/tests/test_rebo.py) |
 | E3B explicit three-body water correction | ✓ | ○ | [evidence](../../python/tests/test_pair_e3b.py) |
@@ -177,6 +180,7 @@ stack, which reduces the total only.
 | Type-selective local-density embedding | ✓ | ○ | [evidence](../../python/tests/test_pair_local_density.py) |
 | Tersoff | ✓ | ○ | Original style with ordered triples and radial shift through Evaluate in metal units. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/tersoff) |
 | Modified Tersoff bond order | ✓ | ○ | [evidence](../../python/tests/test_tersoff_modified.py) |
+| Modified Tersoff with cutoff-weighted repulsion offset | ✓ | ○ | [evidence](../../python/tests/test_tersoff_modified.py) |
 
 ## 5. Coarse-grained / ML
 

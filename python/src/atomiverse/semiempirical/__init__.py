@@ -241,6 +241,9 @@ DftbSkSet = _cpp.DftbSkSet
 #: D3(BJ) dispersion parameters for ``DFTB2.set_dispersion``.
 DftbD3 = _cpp.DftbD3
 
+#: Shell integrals [Ha] for the molecular on-site correction.
+DftbOnsiteIntegral = _cpp.DftbOnsiteIntegral
+
 #: Regular k-point mesh for ``DFTB2.set_k_points``.
 MonkhorstPack = _cpp.MonkhorstPack
 
@@ -271,6 +274,7 @@ __all__ = [
     "AM1Result",
     "DftbBoundary",
     "DftbD3",
+    "DftbOnsiteIntegral",
     "DftbSkSet",
     "DftbSpinConstant",
     "EnergyResult",

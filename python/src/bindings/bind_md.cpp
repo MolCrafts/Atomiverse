@@ -259,7 +259,7 @@ class MdHandle
     // span, exactly as the launcher path gets it from the task materializer.
     // Declared BEFORE `driver_`: members are destroyed in reverse declaration
     // order, so a borrowed component outlives the driver that references it.
-    std::optional<cpu::md::NoseHooverNH> npt_owned_;
+    std::unique_ptr<cpu::md::NoseHooverNH> npt_owned_;
     std::unique_ptr<cpu::md::Berendsen> berendsen_;
     std::vector<std::unique_ptr<cpu::md::TempRescale>> rescale_owned_;
     std::vector<std::unique_ptr<cpu::md::FixLangevin>> langevin_owned_;
@@ -345,6 +345,13 @@ class MdHandle
             unmirrored_coulomb_ = true;
         unmirrored_.emplace_back(name);
         driver_.set_evaluator(std::move(comp));
+    }
+
+    double barostat_reference_temperature() const
+    {
+        if (!work_ || !npt_owned_ || !npt_owned_->barostat())
+            throw std::runtime_error("Run MD with a local NoseHooverNH barostat first (zero steps suffice)");
+        return npt_owned_->reference_temperature();
     }
 
     /// @brief Install a local selector outside the MPI task payload.
@@ -699,13 +706,11 @@ class MdHandle
         }
         else if constexpr (std::is_same_v<P, cpu::task::NoseHooverNhParams>)
         {
-            // Borrowed, not transferred: `run()` re-installs the `[0,
-            // n_steps]` span before every launch. A second NPT replaces the
-            // first in place (setters are refused once the driver has run,
-            // so nothing is built from the old one yet); the slot then
-            // already holds this address.
-            npt_owned_.emplace(std::forward<Component>(comp));
-            driver_.set_integrator_ref(*npt_owned_);
+            // Keep the old instance alive until the driver has registered the
+            // replacement's mode-dependent phase order at a distinct address.
+            auto owned = std::make_unique<cpu::md::NoseHooverNH>(std::forward<Component>(comp));
+            driver_.set_integrator_ref(*owned);
+            npt_owned_ = std::move(owned);
         }
         else if constexpr (std::is_same_v<P, cpu::task::NoseHooverParams> ||
                            std::is_same_v<P, cpu::task::FixCsvrParams>)
@@ -2434,6 +2439,7 @@ void bind_md(nb::module_& m)
         .def_prop_ro(
             "adaptive_timestep", [](const MdHandle& self) { return self.driver().adaptive_timestep(); },
             nb::rv_policy::reference_internal)
+        .def_prop_ro("barostat_reference_temperature", &MdHandle::barostat_reference_temperature)
         .def_prop_ro("timestep", [](const MdHandle& self) { return self.driver().timestep(); })
         .def_prop_ro("time", [](const MdHandle& self) { return self.driver().time(); })
         .def(
@@ -2464,9 +2470,7 @@ void bind_md(nb::module_& m)
                                                            p.mtchain, p.mpchain, p.couple_axis, ramp_end(p.T_stop)});
             },
             nb::arg("comp"),
-            "Set the integrator. NoseHooverNH is integrator + thermostat + "
-            "barostat in one Trotter step, so it takes the integrator slot "
-            "and no separate thermostat or barostat is added with it.")
+            "Install NoseHooverNH in place of VelocityVerlet. With tau_T=0 an external bath is optional.")
         .def(
             "set_integrator",
             [](MdHandle& self, const cpu::task::ParrinelloRahmanNptParams& p) {
@@ -2629,6 +2633,9 @@ void bind_md(nb::module_& m)
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator", [](MdHandle& self, cpu::ADP& term) { self.set_local_evaluator(term, "adp"); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator", [](MdHandle& self, cpu::EAM& term) { self.set_local_evaluator(term, "eam"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator", [](MdHandle& self, cpu::ReaxFFBonds& term) { self.set_local_evaluator(term, "reaxff/bonds"); },

@@ -9,10 +9,10 @@ namespace ATV::cpu
 TersoffModified::TersoffModified(const std::string& text, const std::map<int, std::string>& mapping, double shift)
     : shift_(shift)
 {
-    internal::read_tersoff<17>(
+    internal::read_tersoff<18, 17>(
         text, mapping, shift, index_, count_, table_, cutoff_,
-        [](Triple& p, const double (&a)[17], const std::string& i, const std::string& j, const std::string& k) {
-            const auto [m, alpha, h, eta, beta, l2, B, R, D, l1, A, n, c1, c2, c3, c4, c5] = a;
+        [](Triple& p, const double (&a)[18], const std::string& i, const std::string& j, const std::string& k) {
+            const auto [m, alpha, h, eta, beta, l2, B, R, D, l1, A, n, c1, c2, c3, c4, c5, c0] = a;
             if ((m != 1 && m != 3) || eta < 0 || n < 0 || (j == k && (eta == 0 || n == 0)) || beta < 0 || l2 < 0 ||
                 B < 0 || D <= 0 || R < D || l1 < 0 || A < 0 || c1 < 0 || c2 < 0 || c3 <= 0 || c4 < 0 || c5 < 0)
                 throw std::invalid_argument(std::format("TersoffModified: invalid parameters for {} {} {}", i, j, k));
@@ -33,6 +33,7 @@ TersoffModified::TersoffModified(const std::string& text, const std::map<int, st
                  c3,
                  c4,
                  c5,
+                 c0,
                  R + D,
                  std::numbers::pi / (2 * D),
                  j == k ? std::pow(2 * n * 1e-16, -1 / eta) : 0};

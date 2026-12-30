@@ -1810,7 +1810,10 @@ run.set_neighbor(atv.neighbor.NeighborList(8.5, 0.3))
 run.run(frame, n_exchanges=1)
 run.run(frame, n_exchanges=3, continue_run=True)
 assert run.exchange_attempts == 6
-cold = run.slot_frame(0)
+for slot, walker in enumerate(run.assignment):
+    state = run.replica(slot)
+    print(slot, walker, state.meta["energy"])
+cold = run.replica(0)
 print(run.exchange_accepts, frame.meta["energy"], cold["atoms"]["fx"])
 ```
 
@@ -1826,20 +1829,25 @@ Incoming velocities scale by \(\sqrt{T_{\rm new}/T_{\rm old}}\), so the
 two kinetic contributions to the log probability exchange places and the
 joint Jacobian is one. Forces and images follow the configuration by atom tag.
 
-By default, `run` starts fresh from the supplied Frame and restarts the seed.
-To keep the programs, thermostat states, random streams, alternating schedule
-and cumulative counters, pass `continue_run=True` on the same unchanged output
-Frame. A successful setter or a failure while continuing requires a fresh
-start. A rejected setter leaves the settings, slots and counters intact.
+Calling `run` on the same unchanged output Frame continues the thermostat
+states, random streams, alternating schedule, assignment and cumulative
+counters. Edits to simulation inputs raise `ValueError`. A different Frame
+starts from the seed with an identity assignment. Use `continue_run=True`
+to require continuation or `continue_run=False` to force a fresh start. A successful setter or a propagation failure during
+continuation requires a fresh start. A rejected setter leaves the settings, slots and counters intact.
 For example, `set_neighbor` raises `ValueError` for a negative skin and
 `RuntimeError` for a negative or nonfinite cutoff or a nonfinite sum of
 cutoff and skin. For scalar `LJCut`, `set_evaluator` requires nonnegative
 epsilon and positive sigma and cutoff. These values and the special
 weights must be finite or the setter raises `ValueError`. The run checks
 list coverage and the bond types present in the Frame.
-After a successful run, `slot_frame(i)` returns an independent
+After a successful run, `replica(i)` returns an independent
 copy in input order and units, including the physical velocities and forces.
 Slots are numbered from zero in increasing temperature order.
+The read-only `assignment` property returns a new list. Entry `i` is the
+original walker now in slot `i`. Each accepted exchange swaps two entries.
+Snapshots survive later rounds. Reading before a successful run or outside
+the ladder raises `IndexError`.
 
 The input Frame receives the
 coldest slot's coordinates in input order and its serializable metadata,
@@ -1848,7 +1856,7 @@ The kinetic energy and kinetic tensor describe the replica after CSVR and
 exchange rescaling. Accumulated thermostat work stays with its temperature
 slot, so `conserved` is the sum of the final potential, kinetic and bath
 energies and may jump at an exchange. The Frame's velocities, forces and box retain their
-input values. Use `slot_frame(0)` for the corresponding dynamical state.
+input values. Use `replica(0)` for the corresponding dynamical state.
 
 
 ## Compare two couplings at fixed coordinates

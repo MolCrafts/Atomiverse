@@ -89,6 +89,15 @@
 namespace
 {
 
+ATV::cpu::scf::SlaterDeterminant::Spin parse_spin(const std::string& name)
+{
+    if (name == "alpha")
+        return ATV::cpu::scf::SlaterDeterminant::Spin::alpha;
+    if (name == "beta")
+        return ATV::cpu::scf::SlaterDeterminant::Spin::beta;
+    throw std::invalid_argument("spin must be alpha or beta");
+}
+
 template <typename Method>
 struct MethodOptions
 {
@@ -654,6 +663,31 @@ void bind_exact_exchange(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>&
             "Semilocal weights and the range-separated correction stay fixed. None restores the default. "
             "After changing the override, call calc_energy(frame) again before solving for excited states. "
             "VV10 rejects any override and custom functionals reject positive values at solve time.");
+}
+
+template <typename Method>
+void bind_dispersion(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
+{
+    using Handle = MethodHandle<Method>;
+    using ATV::cpu::scf::D4;
+    cls.def(
+           "set_dispersion",
+           [](Handle& self, std::optional<D4> dispersion) {
+               self.method.set_dispersion(dispersion);
+               self.completed = false;
+           },
+           nb::arg("dispersion").none(),
+           "Copy a D4 correction into subsequent energies and forces, or pass None to clear it. "
+           "Attaching, replacing or clearing D4 preserves the last energy() and energy_disp() "
+           "but requires a new converged solve before reading grid or spin diagnostics. "
+           "Use D4.set_charge to match the molecular charge [e]. A mismatch raises ValueError "
+           "and leaves the correction and diagnostics unchanged. Incompatible with VV10.")
+        .def_prop_ro(
+            "dispersion", [](const Handle& self) { return self.method.dispersion(); },
+            "Independent snapshot of the attached D4 parameters, or None.")
+        .def(
+            "energy_disp", [](const Handle& self) { return self.method.energy_disp(); },
+            "D4 contribution to the last run's total energy [Hartree], zero if that run omitted D4.");
 }
 
 template <typename Method>
@@ -2733,19 +2767,12 @@ void bind_scf(nb::module_& m)
             [](const MethodHandle<GHF>& self, const std::string& bra, const std::string& ket) {
                 if (!self.method.converged())
                     throw std::logic_error("GHF.spin_density_block requires a converged solve");
-                auto spin = [](const std::string& name) {
-                    if (name == "alpha")
-                        return ATV::cpu::scf::SlaterDeterminant::Spin::alpha;
-                    if (name == "beta")
-                        return ATV::cpu::scf::SlaterDeterminant::Spin::beta;
-                    throw std::invalid_argument("spin must be alpha or beta");
-                };
                 // C++ SCF matrices are column-major; the shared numpy helper
                 // expects row-major storage. Let the tensor library perform that layout copy.
                 xt::xtensor<double, 2, xt::layout_type::row_major> block;
                 {
                     nb::gil_scoped_release release;
-                    block = self.method.determinant().spin_block(spin(bra), spin(ket));
+                    block = self.method.determinant().spin_block(parse_spin(bra), parse_spin(ket));
                 }
                 return to_matrix_array(std::span<const double>(block.data(), block.size()), block.shape()[0],
                                        block.shape()[1]);
@@ -2815,6 +2842,7 @@ void bind_scf(nb::module_& m)
         "WB97X selects the original range-separated hybrid for energies and analytic forces. "
         "WB97M omits VV10 unless set_vv10(True) selects the complete wB97M-V.");
     bind_exact_exchange(rks);
+    bind_dispersion(rks);
     bind_vv10(rks);
     bind_tkatchenko_scheffler<MethodHandle<RHF>, MethodHandle<RKS>>(m);
     bind_xdm<MethodHandle<RKS>>(m);
@@ -2978,6 +3006,7 @@ void bind_scf(nb::module_& m)
         "WB97X selects the original range-separated hybrid for energies and analytic forces. "
         "WB97M omits VV10 unless set_vv10(True) selects the complete wB97M-V.");
     bind_exact_exchange(uks);
+    bind_dispersion(uks);
     bind_vv10(uks);
     uks.def(
         "__init__",
@@ -2991,22 +3020,24 @@ void bind_scf(nb::module_& m)
     bind_open_shell_ks<XCScope::CpuMolecular>(uks);
     uks.def(
         "delta_scf",
-        [](MethodHandle<UKS>& self, const nb::object& frame, int from, int to) {
+        [](MethodHandle<UKS>& self, const nb::object& frame, int from, int to, const std::string& spin) {
             self.completed = false;
+            const auto channel = parse_spin(spin);
             auto fref = borrow_molpy_frame(frame);
             auto work = ATV::cpu::from_molpy(*fref);
             DeltaScfResult result;
             {
                 nb::gil_scoped_release release;
-                result = self.method.delta_scf(work, from, to);
+                result = self.method.delta_scf(work, from, to, channel);
             }
-            self.mark_completed();
             ATV::cpu::to_molpy(work, *fref);
+            self.mark_completed();
             return result;
         },
-        nb::arg("frame"), nb::arg("from_mo"), nb::arg("to_mo"),
-        "Promote an occupied alpha MO to a virtual MO (zero-based) with "
-        "frozen IMOM. Return energies in Ha and a vertical gap in eV.");
+        nb::arg("frame"), nb::arg("from_mo"), nb::arg("to_mo"), nb::kw_only(), nb::arg("spin") = "alpha",
+        "Promote an occupied MO to a virtual MO in the alpha (default) or beta spin channel (zero-based) with "
+        "frozen IMOM. Both choices require at least one occupied alpha orbital. "
+        "Return energies in Ha and a vertical gap in eV.");
     using SpinChannel = ATV::cpu::scf::SlaterDeterminant::Spin;
     for (auto [name, spin] :
          {std::pair{"occupations_alpha", SpinChannel::alpha}, std::pair{"occupations_beta", SpinChannel::beta}})
