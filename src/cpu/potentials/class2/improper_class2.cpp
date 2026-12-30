@@ -8,7 +8,11 @@ ImproperClass2::ImproperClass2(std::vector<ImproperClass2Coeff> rows)
     : rows_(potentials::class2::prepare_rows(std::move(rows), "ImproperClass2"))
 {
 }
-void ImproperClass2::build(const BuildContext& ctx) { internal::reserve_bonded_forces(ctx); }
+void ImproperClass2::build(const BuildContext& ctx)
+{
+    cache_.flat.reserve(5ULL * ctx.frame.capacity() * ctx.frame.meta.get(kImproperPerAtom));
+    internal::reserve_bonded_forces(ctx);
+}
 void ImproperClass2::compute(const LaunchContext& ctx)
 {
     const auto partner = ctx.frame.span(kAtom_improper_atom);

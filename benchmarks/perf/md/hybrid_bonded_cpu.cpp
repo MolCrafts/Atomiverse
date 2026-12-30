@@ -68,6 +68,7 @@ ATV_PERF_CASE(s, {"md.hybrid-bonded-cpu",
             initial.add_improper(i + 3, i + 2, i + 1, i + 4, type);
         }
     }
+    initial.build_special_list();
     cpu::md::MD md;
     md.set_units("lj");
     md.set_integrator(cpu::md::VelocityVerlet{0.0002});
@@ -87,12 +88,14 @@ ATV_PERF_CASE(s, {"md.hybrid-bonded-cpu",
     attach(cpu::DihedralMultiHarmonic{{{0.3, -0.8, 0.25, 0.5, -0.11}}}, cpu::DihedralFourier{{{{0.72, 3, 37 * rad}}}},
            0);
     attach(cpu::ImproperHarmonic{{0.83}, {0}}, cpu::ImproperCvff{{0.41}, {-1}, {2}}, 0);
-    cpu::PairLJCut pair(1, 1, 2.5);
+    cpu::PairLJCut pair({{0, 0, 1, 1}}, 2.5);
     pair.set_special_bonds(0, 0, 0.5);
     pair.set_energy_shift(false);
     md.set_evaluator(std::move(pair));
     md.build();
     advance(md, initial, 5);
+    s.check_oracle("warm_energy", initial.meta.get(kEnergy), 196245.44850046048, 0, 1e-8, "lj",
+                   "LAMMPS 22 Jul 2025 Update 4, 50000 beads as above, fix nve, dt 0.0002, run 5, unnormalized pe");
     cpu::Frame frame(initial);
     Timer timer(s, md, frame, s.steps(100));
     timer.set_reset([&] {
