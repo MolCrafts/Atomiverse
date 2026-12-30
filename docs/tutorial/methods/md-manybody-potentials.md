@@ -188,10 +188,16 @@ The independent exponents $\eta$ and $n=1/(2\delta)$ must be positive
 on bond records $(i,j,j)$. Use $c_3>0$ and $R\ge D>0$ throughout.
 Comments start with `#` and records can span lines.
 
-Each directed bond contributes half the attraction
-$-b_{ij} B e^{-\lambda_2 r_j} f(r_j)$. Each pair contributes the
-repulsion $A e^{-\lambda_1 r_j} f(r_j)$ once. With
-$t=(\cos\theta_{ijk}-h)^2$, each other neighbour adds
+Each pair contributes the repulsion $A e^{-\lambda_1 r_j} f(r_j)$ once.
+For unlike species, the atom tags determine which record supplies it,
+$(i,j,j)$ or $(j,i,i)$. Give both records the same repulsive function,
+usually by matching $A$, $\lambda_1$, $R$ and $D$. Otherwise, renumbering
+the atoms can change the repulsion.
+
+The attraction and environment terms are directional. Each directed bond
+contributes half the attraction $-b_{ij} B e^{-\lambda_2 r_j} f(r_j)$
+using its own $(i,j,j)$ record. With $t=(\cos\theta_{ijk}-h)^2$, each
+other neighbour adds
 
 $$
 f(r_k)\left[c_1+\frac{c_2t(1+c_4 e^{-c_5t})}{c_3+t}\right]
