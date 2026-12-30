@@ -563,46 +563,66 @@ void add_poles(const CorrelationOrbitals<T>& orbitals, const Transfer& transfer,
     // Project before mixing modes. J[mp,t] = <rho_t|v|rho_mp>/nk, so
     // sqrt(f) J (X+Y)† is the conjugate of the residue amplitude. Only
     // its norm enters Σ_c. This avoids constructing a grid per mode.
-    constexpr std::size_t panel = 64;
+    // The projection costs O(K N² P (G + P)) for N orbitals, P modes
+    // and G grid points. Reuse the occupied–virtual rows of the Gram
+    // matrix for both the projection and periodic exchange.
+    constexpr std::size_t panel = 256;
     std::vector<Pair<T>> products;
+    std::vector<std::array<int, 2>> indices;
     products.reserve(panel);
-    std::vector<T> elements(panel * pairs.size());
+    indices.reserve(panel);
+    std::vector<T> elements(std::min(panel, n_orb * n_orb) * pairs.size());
     std::size_t first_pair = 0;
     for (const auto& [from, to] : transfer.steps)
     {
-        if (periodic_exchange != nullptr)
-        {
-            // The first channel comes first within each step of transitions().
-            for (int i = 0; i < channel.n_occ; ++i)
+        const auto project = [&](const T* integrals) {
+            multiply_adjoint(static_cast<int>(indices.size()), modes, modes, std::sqrt(orbitals.degeneracy()),
+                             integrals, excitations.amplitudes.data(), modes, 0.0, elements.data(), modes);
+            for (std::size_t j = 0; j < indices.size(); ++j)
             {
-                for (int a = 0; a < channel.n_virt; ++a)
-                {
-                    const auto t = first_pair + static_cast<std::size_t>(i) * channel.n_virt + a;
-                    (*periodic_exchange)[to][channel.n_occ + a] -= real_part(gram[t * pairs.size() + t]);
-                }
-            }
-            first_pair += pairs.size() / transfer.steps.size();
-        }
-        for (std::size_t start = 0; start < n_orb * n_orb; start += panel)
-        {
-            const auto count = std::min(panel, n_orb * n_orb - start);
-            products.clear();
-            for (std::size_t j = start; j < start + count; ++j)
-                products.push_back({channel.orbital(from, static_cast<int>(j / n_orb)),
-                                    channel.orbital(to, static_cast<int>(j % n_orb)), 0.0});
-            const auto integrals = repulsion(orbitals, potentials, products, false);
-            multiply_adjoint(static_cast<int>(count), modes, modes, std::sqrt(orbitals.degeneracy()), integrals.data(),
-                             excitations.amplitudes.data(), modes, 0.0, elements.data(), modes);
-            for (std::size_t j = 0; j < count; ++j)
-            {
-                const auto m = (start + j) / n_orb;
-                const double sign = std::cmp_less(m, channel.n_occ) ? -1.0 : 1.0;
-                auto& list = poles[to][(start + j) % n_orb];
+                const auto [m, p] = indices[j];
+                const double sign = m < channel.n_occ ? -1.0 : 1.0;
                 for (std::size_t s = 0; s < pairs.size(); ++s)
-                    list.push_back({channel.energies[from][m] + sign * excitations.energies[s],
-                                    squared_norm(elements[j * pairs.size() + s])});
+                    poles[to][p].push_back({channel.energies[from][m] + sign * excitations.energies[s],
+                                            squared_norm(elements[j * pairs.size() + s])});
+            }
+            indices.clear();
+        };
+        // The first channel comes first within each step of transitions().
+        std::size_t t = first_pair;
+        for (int i = 0; i < channel.n_occ; ++i)
+        {
+            for (int a = channel.n_occ; a < channel.n_occ + channel.n_virt; ++a, ++t)
+            {
+                indices.push_back({i, a});
+                if (periodic_exchange != nullptr)
+                    (*periodic_exchange)[to][a] -= real_part(gram[t * pairs.size() + t]);
+                if (indices.size() == panel)
+                    project(gram.data() + (t + 1 - panel) * pairs.size());
             }
         }
+        if (!indices.empty())
+            project(gram.data() + (t - indices.size()) * pairs.size());
+        first_pair += pairs.size() / transfer.steps.size();
+
+        const auto integrate = [&] {
+            project(repulsion(orbitals, potentials, products, false).data());
+            products.clear();
+        };
+        for (int m = 0; std::cmp_less(m, n_orb); ++m)
+        {
+            for (int p = 0; std::cmp_less(p, n_orb); ++p)
+            {
+                if (m < channel.n_occ && p >= channel.n_occ && p < channel.n_occ + channel.n_virt)
+                    continue;
+                products.push_back({channel.orbital(from, m), channel.orbital(to, p), 0.0});
+                indices.push_back({m, p});
+                if (products.size() == panel)
+                    integrate();
+            }
+        }
+        if (!products.empty())
+            integrate();
     }
 }
 

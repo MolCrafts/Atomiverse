@@ -9,6 +9,7 @@ atv_perf_cases(SOURCES components/pppm_charge_subset.cpp REQUIRES MD MINIMIZER P
 atv_perf_cases(SOURCES components/reaxff_bonds_cpu.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE MOLPY)
 atv_perf_cases(SOURCES gpw/gapw_augmentation_cpu.cpp REQUIRES GPW)
 atv_perf_cases(SOURCES gpw/correlation_cpu.cpp REQUIRES GPW)
+atv_perf_cases(SOURCES gpw/g0w0_cpu.cpp REQUIRES GPW)
 atv_perf_cases(SOURCES gpw/gpw_cpu.cpp REQUIRES GPW)
 atv_perf_cases(SOURCES gpw/vv10_cpu.cpp REQUIRES GPW)
 atv_perf_cases(SOURCES gpw/rks_cpu.cpp REQUIRES GPW)

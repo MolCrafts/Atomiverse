@@ -1410,6 +1410,16 @@ def _sdk_mixture():
     return replace(system, types=np.arange(len(system.numbers)) % 3)
 
 
+def _gpw_g0w0(frame):
+    method = _gpw()
+    method.set_k_points(atv.gpw.KPointList([(0, 0, 0), (0, 1 / 3, 0), (0, -1 / 3, 0)], [1, 1, 1]))
+    method.build(frame)
+    assert method.calc_energy(frame).converged
+    result = method.g0w0(exchange=atv.gpw.G0W0Exchange.periodic)
+    assert result.converged
+    return result.indirect_gap_ev
+
+
 def _gpw_rpa(frame):
     method = _gpw()
     method.build(frame)
@@ -1820,6 +1830,7 @@ METHODS = [
     Method("gapw-augmentation", water, energy_only(_gapw), frozenset({SIZE}), ("ATV_BUILD_GPW",)),
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
     Method("gpw-custom-kind", hydrogen_cell, evaluator(_gpw_custom_kind), frozenset({FORCE, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
+    Method("gpw-g0w0", hydrogen_cell, energy_only(_gpw_g0w0), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-rpa", hydrogen_cell, energy_only(_gpw_rpa), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-d2", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.pw.D2())), frozenset({FORCE, STRESS}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
     Method("gpw-vv10", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.gpw.NonlocalCorrelation.vv10)), frozenset({FORCE}), ("ATV_BUILD_GPW",)),

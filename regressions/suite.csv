@@ -144,6 +144,7 @@ potentials.lj-pirani,force-fields/improved-lennard-jones-lj-pirani
 gpw.gapw-augmentation,dft/frozen-gapw-one-center-hartree-correction
 potentials.electrode-slab-hardness,electrodes/thomas-fermi-metallicity
 potentials.electrode-joint-slab,electrodes/dipole-electrode-joint-scf
+gpw.gpw-g0w0,dft/periodic-g0w0-ugw
 gpw.gpw-rpa,dft/periodic-drpa-urpa
 scf.rhf-minao,hartree-fock/hcore-minao-initial-guesses
 path.hremd-soft,sampling/h-remd-λ-ladder

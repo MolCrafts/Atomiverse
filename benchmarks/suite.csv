@@ -199,6 +199,7 @@ scf.local-cc,post-hf/open-shell-df-f12-local-cc,PySCF,--size 4 --threads 1
 md.opes-1d,sampling/multi-walker-opes-abf,Closed form,--size 37 --steps 100 --threads 1
 component.pair.lj-pirani,force-fields/improved-lennard-jones-lj-pirani,LAMMPS,--size 36 --threads 1
 gpw.gapw-augmentation,dft/frozen-gapw-one-center-hartree-correction,CP2K,--threads 1 --size 256
+gpw.g0w0,dft/periodic-g0w0-ugw,PySCF,--threads 1
 gpw.rpa,dft/periodic-drpa-urpa,CP2K,--threads 16
 scf.hf-guess,hartree-fock/hcore-minao-initial-guesses,PySCF,--variant seed-def2svp --size 120 --threads 1
 scf.uhf-stability,hartree-fock/hf-stability-analysis,PySCF,--size 15 --threads 1
