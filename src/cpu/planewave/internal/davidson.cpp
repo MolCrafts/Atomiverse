@@ -932,6 +932,30 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             if (idavid == 0)
             {
                 initial_block2 = block2;
+                // For a near-stationary smeared predictor, take one simultaneous
+                // inverse iteration Q = qr(Ψ - D⁻¹R) in ascending Ritz order.
+                // QR preserves the nested occupied spans. The stationary
+                // Rayleigh quotients change only to second order in the step.
+                // This costs one O(width * nb²) QR and saves H on a second
+                // block and the enlarged eigensolve. Acceptance still uses
+                // the independent pool and the full Davidson residual test.
+                if (!occupations.empty() && worst <= kPoorWarmStart2 && max_iter_ > 1)
+                {
+                    for (int b = 0; b < nb; ++b)
+                    {
+                        const auto start = static_cast<std::ptrdiff_t>(b) * width;
+                        auto* column = applied_.data() + start;
+                        precondition(kinetic, residuals_.data() + start, ws.eigenvalues[b], column);
+                        for (int ig = 0; ig < width; ++ig)
+                            column[ig] += ws.wfc.data()[start + ig];
+                    }
+                    if (orthonormalize(applied_, width, 0, nb, panel_.overlaps, !pairs_.empty()) == nb)
+                    {
+                        std::copy_n(applied_.data(), residuals_.size(), ws.wfc.data());
+                        reseed = false;
+                    }
+                    break;
+                }
             }
             else if (block2 < initial_block2)
             {
