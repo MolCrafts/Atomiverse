@@ -607,7 +607,14 @@ def test_initial_density_occupied_projector(guess, index, tol, restricted):
     overlap = seed[-1]
     np.testing.assert_allclose(overlap, matrices[0], rtol=0, atol=1e-12)
     np.testing.assert_allclose(q, matrices[index], rtol=0, atol=tol)
-    np.testing.assert_allclose(q @ overlap, matrices[index + 1], rtol=0, atol=tol)
+    projector = q @ overlap
+    np.testing.assert_allclose(projector, matrices[index + 1], rtol=0, atol=tol)
+    if not restricted:
+        # Four occupied orbitals coincide. The rotated alpha HOMO projects onto beta with cos(20°).
+        alpha_projector = seed[0] @ overlap
+        assert np.trace(alpha_projector) == pytest.approx(5, abs=1e-12, rel=0)
+        shared = 4 + math.cos(math.radians(20)) ** 2
+        assert np.trace(alpha_projector @ projector) == pytest.approx(shared, abs=1e-12, rel=0)
 
 
 @pytest.mark.parametrize("guess,first,tol", [("huckel", -74.9555466595855, 1e-8), ("sap", -75.74767500812746, 1e-6)])
