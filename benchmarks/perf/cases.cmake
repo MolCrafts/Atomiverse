@@ -24,6 +24,7 @@ atv_perf_cases(SOURCES md/agni_cpu.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE MOL
 atv_perf_cases(SOURCES md/bond_harmonic_restrain_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES md/config_temperature_equilibrium_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/bond_mm3_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)
+atv_perf_cases(SOURCES md/bond_nonlinear_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES md/const_pot_bo.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/const_pot_bo.cu REQUIRES CUDA MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/deform_wiggle_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)

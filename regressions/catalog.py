@@ -2150,6 +2150,7 @@ METHODS = [
     ), _bond_harmonic_restrain, frozenset({FORCE, STRESS}), (_FF,)),
     Method("angle-mm3", chain, classical(None, lambda: atv.potentials.angle.MM3([0.0, 2.5], [0.0, 1.95])), frozenset({SYMMETRY, SIZE}), (_FF,)),
     Method("bond-mm3", chain, classical(None, lambda: atv.potentials.bond.MM3([2.0, 3.5], [1.5, 1.6])), _ISOLATED, (_FF,)),
+    Method("bond-nonlinear", chain, classical(None, lambda: atv.potentials.bond.Nonlinear([2.0, 3.5], [1.5, 1.6], [1.5, 1.75])), _ISOLATED, (_FF,)),
     Method("bond-squared-distance", chain, classical(None, lambda: atv.potentials.bond.SquaredDistance([0.0, 2.0], [0.0, 1.53])), _ISOLATED, (_FF,)),
     Method("rrho-springs", chain, classical(None, lambda: atv.potentials.bond.Harmonic([0.0, 2.0], [0.0, 0.0])), _ISOLATED, (_FF,)),
     Method("bonded", chain, classical(

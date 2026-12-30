@@ -299,4 +299,5 @@ scf.ump2,post-hf/ump2
 scf.ump2-hessian,post-hf/mp2-hessian
 potentials.dihedral-cosine-squared-restricted,force-fields/restricted-squared-cosine-torsion
 potentials.bond-mm3,force-fields/anharmonic-mm3-bond-stretching
+potentials.bond-nonlinear,force-fields/nonlinear-bond
 scf.ghf-direct-spinor,hartree-fock/direct-scf-spinor-ghf

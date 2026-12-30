@@ -25,7 +25,7 @@ void radial_bonds(const LaunchContext& ctx, md::BondedTupleCache& cache, std::si
 {
     const bool rebuild = cache.stale(ctx);
     const auto invalid =
-        rebuild ? internal::resolve_bonds(ctx, cache, types, "supply K and r0 for every zero-based bond type")
+        rebuild ? internal::resolve_bonds(ctx, cache, types, "supply a coefficient row for every zero-based bond type")
                 : std::string_view{};
     // All ranks check together. A failed revision remains stale for retry.
     cache.require_complete(ctx, name, invalid);

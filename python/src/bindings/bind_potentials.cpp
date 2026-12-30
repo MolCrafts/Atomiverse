@@ -1360,6 +1360,17 @@ void bind_bonds_and_torsions(nb::module_& m)
         "a physical unit scale. The force is zero at overlap.")
         .def(nb::init<const std::vector<cpu::BondNanotubeStretch::Row>&>(), nb::arg("rows"));
 
+    nb::class_<cpu::BondNonlinear, cpu::Component>(
+        m, "BondNonlinear",
+        "Nonlinear spring epsilon*s**2/(lambda_**2-s**2), s=r-r0. Supply finite epsilon [energy], "
+        "nonnegative r0 and positive lambda_ [length] per zero-based type. Use abs(s) < lambda_ "
+        "for physical springs. The law continues beyond the poles. Coincidence and poles raise RuntimeError.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>>(), nb::arg("epsilon"),
+             nb::arg("r0"), nb::arg("lambda_"))
+        .def_prop_ro("epsilon", &cpu::BondNonlinear::epsilon, "Per-type energy scales in run energy units.")
+        .def_prop_ro("r0", &cpu::BondNonlinear::r0, "Per-type equilibrium distances in run length units.")
+        .def_prop_ro("lambda_", &cpu::BondNonlinear::lambda, "Per-type extension limits in run length units.");
+
     nb::class_<cpu::task::BondFeneParams>(m, "BondFene",
                                           "Kremer-Grest FENE bond U = -K R0^2 ln(1 - (r/R0)^2) / 2.\n\n"
                                           "FENE is Finitely Extensible Nonlinear Elastic: the energy diverges "
