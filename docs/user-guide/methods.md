@@ -747,6 +747,11 @@ PM3, DFTB0, GFN0 and GFN1.
   For a radical with one
   unpaired electron, use `GFN0{0, 2}` for a neutral doublet. See the
   [charged doublet example](../tutorial/methods/semiempirical-gfn0-xtb.md#integer-open-shells).
+  For vertical gaps of a neutral doublet, use `atv.semiempirical.IPEA(multiplicity=2)`.
+  Enable removal and addition independently with `set_compute_vip(True)` and
+  `set_compute_vea(True)`. Both default to singlet ions. Pass
+  `daughter_multiplicity=3` to either setter to select a triplet.
+  See [IPEA spin and charge selection](../tutorial/methods/semiempirical-ipea-xtb.md#python-single-point).
   For an isolated closed-shell H/C/N/O
   molecule, `GFN1{0, 1, 10000}` sets a 10000 K electronic temperature.
   The default is 0 K. The device constructor uses the same arguments.
@@ -758,8 +763,8 @@ PM3, DFTB0, GFN0 and GFN1.
   in the same units. For the [GFN1 orbital spectrum](../tutorial/methods/semiempirical-gfn1-xtb.md#open-shells),
   call `last_orbital_energies()` and `last_homo_lumo_gap()` after evaluation.
   Both use eV even when the Frame uses another energy unit.
-  GFN2 also accepts fluorine in isolated, closed-shell molecules with
-  integer occupations. See the [hydrogen fluoride example](../tutorial/methods/semiempirical-gfn2-xtb.md#single-point-with-forces)
+  GFN2 also accepts fluorine, phosphorus and sulfur in isolated, closed-shell molecules with
+  integer occupations. See the [phosphine sulfide example](../tutorial/methods/semiempirical-gfn2-xtb.md#single-point-with-forces)
   for energy, charges and signed forces in input order. For isolated molecules, apply a
   [static electric field](../tutorial/methods/semiempirical-gfn2-xtb.md#static-electric-field)
   with `method.set_electric_field((0.001, 0.0, 0.0))` in atomic units.

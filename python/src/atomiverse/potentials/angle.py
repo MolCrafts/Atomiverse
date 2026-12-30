@@ -25,8 +25,12 @@ CosineSquared = _cpp.AngleCosineSquared
 #: Ordered stretch–stretch and stretch–bend couplings, with theta0 in radians.
 Cross = _cpp.AngleCross
 
+#: Permanent dipole restraint on ordered (dipole, reference, dummy) triples.
+Dipole = _cpp.AngleDipole
+
 Charmm = _cpp.AngleCharmm
 Fourier = _cpp.AngleFourier
+FourierSimple = _cpp.AngleFourierSimple
 Gaussian = _cpp.AngleGaussian
 MM3 = _cpp.AngleMM3
 NanotubeBend = _cpp.AngleNanotubeBend
@@ -44,7 +48,9 @@ __all__ = [
     "CosineShiftExp",
     "CosineSquared",
     "Cross",
+    "Dipole",
     "Fourier",
+    "FourierSimple",
     "Gaussian",
     "Harmonic",
     "NanotubeBend",
