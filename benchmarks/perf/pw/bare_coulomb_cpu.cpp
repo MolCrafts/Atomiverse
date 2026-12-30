@@ -17,8 +17,8 @@ using namespace atv_perf;
 // QE 7.6 pw.x, PBE Gamma, is_coulomb, no beta functions, nosym, noinv,
 // fixed occupations, conv_thr=1e-8 Ry, mixing_beta=.35, tprnfor and tstress.
 // 54 H, 27 bands, 30/120 Ry, 96³ FFT, AMD EPYC 9655, one thread each,
-// load 109–221. Best of five alternating runs after warm-up gave 31.6882 s
-// for the three calls sharing one SCF and 11.4219 s for pw.x -in h.in.
+// load 131–210. Best of five alternating runs after warm-up gave 25.4759 s
+// for the three calls sharing one SCF and 11.8755 s for pw.x -in h.in.
 ATV_PERF_CASE(s, {"pw.bare-coulomb-ions-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
