@@ -671,9 +671,9 @@ ATV_CALL("rks-tda-cam-b3lyp", waters, 4, {
     return TDA{ks}.solve(1).energy_ev.front();
 });
 // atv_perf run --case scf.uks-beta-imom-cpu --size 7 --threads 1 --warmup 0 --repeats 1
-// Seven aligned waters (+1), 49 AOs, beta 33 to 34, wB97X/STO-3G, Fine/level 3.
-// Separate Python comparison on AMD EPYC 9655, one thread, best of five alternating warm calls:
-// UKS.delta_scf 13.8451 s, PySCF 2.15.1 UKS.kernel + mom_occ_ with the promoted density 58.1303 s.
+// Seven aligned waters (+1), 49 AOs, beta 33 to 34, wB97X/STO-3G, Fine/level 3, thresholds 1e-11 and 1e-8.
+// AMD EPYC 9655, one thread, best of five alternating warm calls against PySCF 2.15.1 UKS.kernel + mom_occ_.
+// Native 13.0178 s vs 62.3525 s. Separate Python UKS.delta_scf comparison 13.8451 s vs 58.1303 s.
 ATV_CALL(
     "uks-beta-imom", water_chain::aligned, 7,
     {
