@@ -334,4 +334,5 @@ scf.cvs-ip-adc2x,cpu,"20 waters, STO-3G, 20 core orbitals, 3 roots",1,AMD EPYC 9
 md.sllod-psllod,cpu,"46656 LJ atoms, x erate .01, p-SLLOD, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.656393,LAMMPS 2025.7.22.4.0,1.62685,2.48,1473e5435,2026-12-30
 component.dihedral.helix,cpu,"46,656 beads, 42,768 torsions, 100 fixed-melt evaluations",1,AMD EPYC 9655 96-Core Processor,0.409058,LAMMPS 22 Jul 2025 Update 4,0.49421,1.21,823916a1a,2026-12-30
 scf.gks,cpu,H3 (120 deg) + 8 waters (27 atoms),1,AMD EPYC 9655 96-Core Processor,3.83129,PySCF 2.15.1,92.1653,24.06,8187087e2,2026-12-29
+scf.gks-multicollinear-pbe,cpu,"H3 + H2O (6 atoms), STO-3G PBE SCF, 770 spin directions",24,AMD EPYC 9655 96-Core Processor,2.00901,PySCF 2.15.1,49.0576,24.42,0d3dd5666,2026-12-30
 component.pair.tersoff-mod,cpu,50653 liquid Si at 2500 K,1,AMD EPYC 9655 96-Core Processor,0.133923,LAMMPS 2025.7.22.4.0,0.387721,2.90,30bb16eec,2026-12-30

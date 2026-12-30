@@ -670,8 +670,12 @@ ATV_CALL("gks", hydrogen_triangle, 8, {
     set_triangle_density(method, frame, 0.);
     return method.calc_energy(frame).energy_ha;
 });
-// H3 (azimuth offset 15 degrees) in water, STO-3G, multi-collinear PBE, Fine/level 3,
-// 770 spin directions, no density pruning, energy 1e-11 Ha, gradient 1e-8 Ha.
+// OMP_NUM_THREADS=24 OPENBLAS_NUM_THREADS=1 atv_perf run --case scf.gks-multicollinear-pbe-cpu
+//   --size 1 --warmup 1 --repeats 1
+// H3 (azimuth offset 15 degrees) + H2O, 6 atoms, 10 STO-3G AOs, multi-collinear PBE, Fine/level 3,
+// 770 spin directions, no density pruning, energy 1e-11 Ha, gradient 1e-8 Ha, at most 200 steps.
+// AMD EPYC 9655, 24 workers each, one-minute load 98–204. Best of five alternating warm rounds:
+// calc_energy 2.00901 s, PySCF 2.15.1 GKS.kernel 49.0576 s (mcfun 0.3.0, LibXC 7.2.2).
 ATV_CALL("gks-multicollinear-pbe", hydrogen_triangle, 1, {
     GKS method(BasisSet::STO3G, 0, 1e-11, 200, XCType::PBE, 770);
     set_triangle_density(method, frame, std::numbers::pi / 12);
