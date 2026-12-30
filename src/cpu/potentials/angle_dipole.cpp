@@ -131,38 +131,7 @@ void AngleDipole::launch(const LaunchContext& ctx)
     const bool buffered = force && team > 1;
     md::ForceRows direct{f.span(kPointTorques[0]).data(), f.span(kPointTorques[1]).data(),
                          f.span(kPointTorques[2]).data()};
-    if (buffered)
-    {
-        torques_.bind(f, true, kPointTorques);
-        torques_.open(team, f.n_total());
-    }
-    // Owners j are ordered by resolve_(). Dipoles i can be on either side
-    // of that range, including in the ghost shell. Only i receives torque.
-    const int* tuples = cache_.flat.data();
-    const auto dipoles = [tuples](int begin, int end) {
-        int lo = tuples[3 * std::ptrdiff_t{begin}];
-        int hi = lo;
-        for (std::ptrdiff_t a = begin + 1; a < end; ++a)
-        {
-            lo = std::min(lo, tuples[3 * a]);
-            hi = std::max(hi, tuples[3 * a]);
-        }
-        return std::pair{lo, hi + 1};
-    };
-    const auto window = [&](int begin, int end) {
-        if (!buffered || begin == end)
-            return std::pair{0, 0};
-        const auto [lo, hi] = dipoles(begin, end);
-        return std::pair{std::min(lo, tuples[3 * std::ptrdiff_t{begin} + 1]),
-                         std::max(hi, tuples[3 * std::ptrdiff_t{end} - 2] + 1)};
-    };
-    const auto accumulate = [&](int c, int begin, int end, md::ForceRows df) {
-        auto tq = direct;
-        if (buffered && begin != end)
-        {
-            const auto [lo, hi] = dipoles(begin, end);
-            tq = torques_.slot(c, lo, hi);
-        }
+    const auto accumulate = [&](int c, int begin, int end, md::ForceRows df, md::ForceRows tq) {
         double energy = 0;
         for (int a = begin; a < end; ++a)
         {
@@ -206,9 +175,44 @@ void AngleDipole::launch(const LaunchContext& ctx)
         }
         forces.store(c, energy, {});
     };
-    forces.for_each_chunk(n, f.n_total(), md::ForcePass::kMinTermsPerThread, window, accumulate);
     if (buffered)
+    {
+        torques_.bind(f, true, kPointTorques);
+        torques_.open(team, f.n_total());
+        // Owners j are ordered by resolve_(). Dipoles i can be on either side
+        // of that range, including in the ghost shell. Only i receives torque.
+        const int* tuples = cache_.flat.data();
+        const auto dipoles = [tuples](int begin, int end) {
+            int lo = tuples[3 * std::ptrdiff_t{begin}];
+            int hi = lo;
+            for (std::ptrdiff_t a = begin + 1; a < end; ++a)
+            {
+                lo = std::min(lo, tuples[3 * a]);
+                hi = std::max(hi, tuples[3 * a]);
+            }
+            return std::pair{lo, hi + 1};
+        };
+        const auto window = [&](int begin, int end) {
+            if (begin == end)
+                return std::pair{0, 0};
+            const auto [lo, hi] = dipoles(begin, end);
+            return std::pair{std::min(lo, tuples[3 * std::ptrdiff_t{begin} + 1]),
+                             std::max(hi, tuples[3 * std::ptrdiff_t{end} - 2] + 1)};
+        };
+        const auto scatter = [&](int c, int begin, int end, md::ForceRows df) {
+            if (begin == end)
+                return;
+            const auto [lo, hi] = dipoles(begin, end);
+            accumulate(c, begin, end, df, torques_.slot(c, lo, hi));
+        };
+        forces.for_each_chunk(n, f.n_total(), md::ForcePass::kMinTermsPerThread, window, scatter);
         torques_.flush();
+    }
+    else
+    {
+        forces.for_each_chunk(
+            n, [&](int c, int begin, int end, md::ForceRows df) { accumulate(c, begin, end, df, direct); });
+    }
     f.meta.get(kEnergy) += forces.energy();
     f.meta.get(kEnergyAngle) += forces.energy();
 }

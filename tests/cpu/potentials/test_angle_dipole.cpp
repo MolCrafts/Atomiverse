@@ -250,9 +250,19 @@ TEST_F(AngleDipole, LaunchReducesSharedMomentsAcrossChunks)
 {
     // For d = x and mu = y, K=1, gamma0=0, each term gives U=1, F_R=2y, tau=-2z.
     constexpr int terms = 2 * cpu::md::ForcePass::kMinTermsPerThread;
-    frame.grow_angle_per_atom(terms);
+    frame.grow_angle_per_atom(terms + 1);
     for (int i = 1; i < terms; ++i)
+    {
+        // The high dipole row is inside the second chunk, away from its endpoints.
+        if (i == 3 * terms / 4)
+            frame.add_angle(15, 8, 1, 0);
         frame.add_angle(1, 8, 15, 0);
+    }
+    frame.span(kAtom_x)[2] = 0;
+    frame.span(kAtom_y)[2] = frame.span(kAtom_y)[0];
+    frame.span(kAtom_z)[2] = frame.span(kAtom_z)[0];
+    frame.span(cpu::kPointMoments[1])[2] = 1;
+    frame.span(cpu::kPointTorques[2])[2] = 0;
     frame.span(kAtom_x)[0] = 0;
     frame.span(kAtom_x)[1] = 1;
     frame.span(kAtom_y)[1] = frame.span(kAtom_y)[0];
@@ -271,9 +281,11 @@ TEST_F(AngleDipole, LaunchReducesSharedMomentsAcrossChunks)
     arena.flush();
     omp_set_num_threads(previous);
     context.md.chunk_forces = nullptr;
-    EXPECT_DOUBLE_EQ(frame.meta.get(kEnergyAngle), terms);
+    EXPECT_DOUBLE_EQ(frame.meta.get(kEnergyAngle), terms + 1);
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fy)[0], -2 * terms);
-    EXPECT_DOUBLE_EQ(frame.span(kAtom_fy)[1], 2 * terms);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fy)[1], 2 * (terms + 1));
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fy)[2], -2);
+    EXPECT_DOUBLE_EQ(frame.span(cpu::kPointTorques[2])[2], -2);
     EXPECT_DOUBLE_EQ(frame.span(cpu::kPointTorques[2])[0], -2 * terms);
 }
 #endif
