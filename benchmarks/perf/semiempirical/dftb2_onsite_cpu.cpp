@@ -1,6 +1,9 @@
 /// @file benchmarks/perf/semiempirical/dftb2_onsite_cpu.cpp
 /// @brief All-trans OHC–(CH=CH)n–CHO with explicit H, 4n+6 atoms and 10n+18 orbitals.
-/// atv_perf run --case semiempirical.dftb2-onsite-cpu --size 180 --threads 1
+/// atv_perf run --case semiempirical.dftb2-onsite-cpu --size 270 --threads 1
+/// AMD EPYC 9655, 1086 atoms, 2718 orbitals, one busy thread each, load average 128–240.
+/// Energy, charges and forces, mio-1-1 at 0 K, SCC 1e-11 e, no restart. Best of five
+/// alternating calls after warm-up: native 44.886 s, Python 39.582 s, DFTB+ 26.1 72.255 s.
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
@@ -19,7 +22,7 @@ ATV_PERF_CASE(s, {"semiempirical.dftb2-onsite-cpu",
 {
     using namespace ATV;
     using namespace ATV::cpu::semiempirical;
-    const int n = s.size(180);
+    const int n = s.size(270);
     cpu::Frame frame(4 * n + 6);
     frame.box = cpu::Box(Mat3::diagonal(4. * n + 50., 50., 50.));
     int a = 0;
