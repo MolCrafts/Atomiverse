@@ -1107,6 +1107,14 @@ nb::tuple recenter_axes(const cpu::md::FixRecenter& fix)
     return nb::tuple(axes);
 }
 
+nb::object wall_ramp(const cpu::md::FixWallLJ93& face)
+{
+    const auto& ramp = face.ramp();
+    if (!ramp)
+        return nb::none();
+    return nb::make_tuple(ramp->stop, ramp->first, ramp->last);
+}
+
 struct MdPhaseBuilder
 {
     MdHandle* handle;
@@ -2341,15 +2349,7 @@ void bind_md(nb::module_& m)
              nb::arg("side"), nb::arg("wall_pos"), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"),
              nb::arg("stop"), nb::arg("first"), nb::arg("last"),
              "Move the face to stop over inclusive Verlet steps [first, last].")
-        .def_prop_ro(
-            "ramp",
-            [](const cpu::md::FixWallLJ93& face) -> nb::object {
-                const auto& ramp = face.ramp();
-                if (!ramp)
-                    return nb::none();
-                return nb::make_tuple(ramp->stop, ramp->first, ramp->last);
-            },
-            "Prescribed (stop, first, last) or None for a fixed face.");
+        .def_prop_ro("ramp", &wall_ramp, "Prescribed (stop, first, last) or None for a fixed face.");
     bind_wall.operator()<cpu::md::FixWallLJ126>("FixWallLJ126");
     bind_wall.operator()<cpu::md::FixWallMorse>("FixWallMorse");
     bind_wall.operator()<cpu::md::FixWallLJ1043>("FixWallLJ1043");
