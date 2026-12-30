@@ -6,6 +6,7 @@
 
 #include "atomiverse/cpu/scf/internal/eom_ccsd_common.h"
 
+#include <cblas.h>
 #include <cstddef>
 #include <utility>
 #include <vector>
@@ -52,7 +53,8 @@ xt::xtensor<double, 4> make_tau(const xt::xtensor<double, 4>& t2, const xt::xten
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the tensor indices of the working equations
-EomImds::EomImds(const CCSDSolution& sol) : Woovv(sol.oovv), t2(sol.t2), t1(sol.t1), no(sol.no), nv(sol.nv)
+EomImds::EomImds(const CCSDSolution& sol, Sector sector)
+    : Woovv(sol.oovv), t2(sol.t2), t1(sol.t1), no(sol.no), nv(sol.nv)
 {
     const auto No = static_cast<std::size_t>(no);
     const auto Nv = static_cast<std::size_t>(nv);
@@ -159,52 +161,140 @@ EomImds::EomImds(const CCSDSolution& sol) : Woovv(sol.oovv), t2(sol.t2), t1(sol.
     }
     Fov = ccFov;
 
-    // cc_Woooo
-    T2 ccWoooo = oooo;
+    // Wooov = ooov + t1·oovv
+    Wooov = ooov;
     for (int m = 0; m < no; ++m)
     {
         for (int n = 0; n < no; ++n)
         {
             for (int i = 0; i < no; ++i)
             {
-                for (int j = 0; j < no; ++j)
+                for (int e = 0; e < nv; ++e)
                 {
-                    double s = ccWoooo(m, n, i, j);
-                    for (int e = 0; e < nv; ++e)
-                    {
-                        s += t1(j, e) * ooov(m, n, i, e);
-                        s -= t1(i, e) * ooov(m, n, j, e);
-                    }
-                    for (int e = 0; e < nv; ++e)
-                    {
-                        for (int f = 0; f < nv; ++f)
-                            s += 0.25 * tau(i, j, e, f) * oovv(m, n, e, f);
-                    }
-                    ccWoooo(m, n, i, j) = s;
+                    double s = Wooov(m, n, i, e);
+                    for (int f = 0; f < nv; ++f)
+                        s += t1(i, f) * oovv(m, n, f, e); // mnfe with f,e
+                    Wooov(m, n, i, e) = s;
                 }
             }
         }
     }
-    // Woooo = cc_Woooo + 0.25 tau oovv
-    Woooo = ccWoooo;
+
+    const int oo = no * no;
+    const int vv = nv * nv;
+    const int ov = no * nv;
+    // W_mnij = <mn||ij> + P(ij) <mn||ie> t_j^e + 1/2 <mn||ef> tau_ij^ef.
+    // Batch the three spectator indices. Exchange the last pair in
+    // place before adding the ladder, with no second o^4 buffer.
+    Woooo.resize(oooo.shape());
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, oo * no, no, nv, 1., ooov.data(), nv, t1.data(), nv, 0.,
+                Woooo.data(), no);
     for (int m = 0; m < no; ++m)
     {
         for (int n = 0; n < no; ++n)
         {
             for (int i = 0; i < no; ++i)
             {
-                for (int j = 0; j < no; ++j)
+                Woooo(m, n, i, i) = 0.;
+                for (int j = 0; j < i; ++j)
                 {
-                    double s = Woooo(m, n, i, j);
-                    for (int e = 0; e < nv; ++e)
-                    {
-                        for (int f = 0; f < nv; ++f)
-                            s += 0.25 * tau(i, j, e, f) * oovv(m, n, e, f);
-                    }
-                    Woooo(m, n, i, j) = s;
+                    const double value = oooo(m, n, i, j) + Woooo(m, n, i, j) - Woooo(m, n, j, i);
+                    Woooo(m, n, i, j) = value;
+                    Woooo(m, n, j, i) = -value;
                 }
             }
         }
+    }
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, oo, oo, vv, 0.5, oovv.data(), vv, tau.data(), vv, 1.,
+                Woooo.data(), oo);
+
+    // Contract paired indices (ne) in both W_maei and W_maij. Dressing
+    // <mn||ie> first absorbs the disconnected t1*t2 term of W_maij
+    // into a single O(o^4 v^2) product instead of a seven-index sum.
+    {
+        T2 doubles = xt::empty<double>({No, Nv, No, Nv});
+        T2 interaction = xt::empty<double>({No, Nv, No, Nv});
+        T2 holes = xt::empty<double>({No, No, No, Nv});
+        for (int i = 0; i < no; ++i)
+        {
+            for (int n = 0; n < no; ++n)
+            {
+                for (int a = 0; a < nv; ++a)
+                {
+                    for (int e = 0; e < nv; ++e)
+                    {
+                        doubles(i, a, n, e) = t2(i, n, a, e);
+                        interaction(i, a, n, e) = oovv(i, n, a, e);
+                    }
+                }
+                for (int j = 0; j < no; ++j)
+                {
+                    for (int e = 0; e < nv; ++e)
+                    {
+                        holes(i, j, n, e) = Wooov(i, n, j, e);
+                    }
+                }
+            }
+        }
+        T2 pair = xt::empty<double>({No, Nv, No, Nv});
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ov, ov, ov, 1., interaction.data(), ov, doubles.data(), ov,
+                    0., pair.data(), ov);
+        Wovvo.resize({No, Nv, Nv, No});
+        for (int m = 0; m < no; ++m)
+        {
+            for (int a = 0; a < nv; ++a)
+            {
+                for (int e = 0; e < nv; ++e)
+                {
+                    for (int i = 0; i < no; ++i)
+                    {
+                        double value = pair(m, e, i, a) - ovov(m, a, i, e);
+                        for (int f = 0; f < nv; ++f)
+                        {
+                            value += t1(i, f) * ovvv(m, a, e, f);
+                        }
+                        for (int n = 0; n < no; ++n)
+                        {
+                            value += t1(n, a) * Wooov(m, n, i, e);
+                        }
+                        Wovvo(m, a, e, i) = value;
+                    }
+                }
+            }
+        }
+        T2 exchange = xt::empty<double>({No, No, No, Nv});
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, oo, ov, ov, 1., holes.data(), ov, doubles.data(), ov, 0.,
+                    exchange.data(), ov);
+        Wovoo.resize({No, Nv, No, No});
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ov, oo, vv, 0.5, ovvv.data(), vv, tau.data(), vv, 0.,
+                    Wovoo.data(), oo);
+        for (int m = 0; m < no; ++m)
+        {
+            for (int a = 0; a < nv; ++a)
+            {
+                for (int i = 0; i < no; ++i)
+                {
+                    for (int j = 0; j < no; ++j)
+                    {
+                        double value = ooov(i, j, m, a) + exchange(m, i, j, a) - exchange(m, j, i, a);
+                        for (int e = 0; e < nv; ++e)
+                        {
+                            value +=
+                                t1(j, e) * ovov(m, a, i, e) - t1(i, e) * ovov(m, a, j, e) - Fov(m, e) * t2(i, j, a, e);
+                        }
+                        for (int n = 0; n < no; ++n)
+                        {
+                            value -= t1(n, a) * Woooo(m, n, i, j);
+                        }
+                        Wovoo(m, a, i, j) += value;
+                    }
+                }
+            }
+        }
+    }
+    if (sector == Sector::Ionization)
+    {
+        return;
     }
 
     // cc_Wvvvv
@@ -258,78 +348,6 @@ EomImds::EomImds(const CCSDSolution& sol) : Woovv(sol.oovv), t2(sol.t2), t1(sol.
         }
     }
 
-    // cc_Wovvo: Wmbej = ovvo + t1·ovvv - t1·oovo - 0.5 t2 oovv - t1 t1 oovv
-    // ovvo(m,b,e,j) = -ovov(m,b,j,e)
-    T2 ccWovvo = xt::zeros<double>({No, Nv, Nv, No});
-    for (int m = 0; m < no; ++m)
-    {
-        for (int b = 0; b < nv; ++b)
-        {
-            for (int e = 0; e < nv; ++e)
-            {
-                for (int j = 0; j < no; ++j)
-                {
-                    double s = -ovov(m, b, j, e);
-                    for (int f = 0; f < nv; ++f)
-                        s += t1(j, f) * ovvv(m, b, e, f);
-                    for (int n = 0; n < no; ++n)
-                        s -= t1(n, b) * (-ooov(m, n, j, e)); // oovo = -ooov
-                    for (int n = 0; n < no; ++n)
-                    {
-                        for (int f = 0; f < nv; ++f)
-                            s -= 0.5 * t2(j, n, f, b) * oovv(m, n, e, f);
-                    }
-                    for (int n = 0; n < no; ++n)
-                    {
-                        for (int f = 0; f < nv; ++f)
-                            s -= t1(j, f) * t1(n, b) * oovv(m, n, e, f);
-                    }
-                    ccWovvo(m, b, e, j) = s;
-                }
-            }
-        }
-    }
-    // Wovvo = cc_Wovvo - 0.5 t2 oovv
-    Wovvo = ccWovvo;
-    for (int m = 0; m < no; ++m)
-    {
-        for (int b = 0; b < nv; ++b)
-        {
-            for (int e = 0; e < nv; ++e)
-            {
-                for (int j = 0; j < no; ++j)
-                {
-                    double s = Wovvo(m, b, e, j);
-                    for (int n = 0; n < no; ++n)
-                    {
-                        for (int f = 0; f < nv; ++f)
-                            s -= 0.5 * t2(j, n, f, b) * oovv(m, n, e, f);
-                    }
-                    Wovvo(m, b, e, j) = s;
-                }
-            }
-        }
-    }
-
-    // Wooov = ooov + t1·oovv
-    Wooov = ooov;
-    for (int m = 0; m < no; ++m)
-    {
-        for (int n = 0; n < no; ++n)
-        {
-            for (int i = 0; i < no; ++i)
-            {
-                for (int e = 0; e < nv; ++e)
-                {
-                    double s = Wooov(m, n, i, e);
-                    for (int f = 0; f < nv; ++f)
-                        s += t1(i, f) * oovv(m, n, f, e); // mnfe with f,e
-                    Wooov(m, n, i, e) = s;
-                }
-            }
-        }
-    }
-
     // Wvovv: Wamef = -t1·oovv - ovvv.T(1,0,2,3)
     // Wamef[a,m,e,f] = -Σ_n t1(n,a) oovv(n,m,e,f) - ovvv(m,a,e,f)
     Wvovv = xt::zeros<double>({Nv, No, Nv, Nv});
@@ -345,69 +363,6 @@ EomImds::EomImds(const CCSDSolution& sol) : Woovv(sol.oovv), t2(sol.t2), t1(sol.
                     for (int n = 0; n < no; ++n)
                         s -= t1(n, a) * oovv(n, m, e, f);
                     Wvovv(a, m, e, f) = s;
-                }
-            }
-        }
-    }
-
-    // Wovoo (Wmbij) — full formula from gintermediates.Wovoo
-    Wovoo = xt::zeros<double>({No, Nv, No, No});
-    for (int m = 0; m < no; ++m)
-    {
-        for (int b = 0; b < nv; ++b)
-        {
-            for (int i = 0; i < no; ++i)
-            {
-                for (int j = 0; j < no; ++j)
-                {
-                    // eris.ooov.conj().T(2,3,0,1) → ooov(i,j,m,b) for real
-                    double s = ooov(i, j, m, b);
-                    // -Fov · t2
-                    for (int e = 0; e < nv; ++e)
-                        s -= Fov(m, e) * t2(i, j, b, e); // ijbe with e→ last
-                    // -t1 · Woooo
-                    for (int n = 0; n < no; ++n)
-                        s -= t1(n, b) * Woooo(m, n, i, j);
-                    // 0.5 ovvv · tau
-                    for (int e = 0; e < nv; ++e)
-                    {
-                        for (int f = 0; f < nv; ++f)
-                            s += 0.5 * ovvv(m, b, e, f) * tau(i, j, e, f);
-                    }
-                    // tmp1 = ooov · t2 : Σ_ne ooov(m,n,i,e) t2(j,n,b,e)  P(ij)
-                    double t1a = 0.0;
-                    double t1b = 0.0;
-                    for (int n = 0; n < no; ++n)
-                    {
-                        for (int e = 0; e < nv; ++e)
-                        {
-                            t1a += ooov(m, n, i, e) * t2(j, n, b, e);
-                            t1b += ooov(m, n, j, e) * t2(i, n, b, e);
-                        }
-                    }
-                    s += t1a - t1b;
-                    // tmp2 = t1 · ovvo − t1 t2 oovv : P(ij)
-                    // ovvo(m,b,e,j) = -ovov(m,b,j,e)
-                    double u1 = 0.0;
-                    double u2 = 0.0;
-                    for (int e = 0; e < nv; ++e)
-                    {
-                        u1 += t1(i, e) * (-ovov(m, b, j, e));
-                        u2 += t1(j, e) * (-ovov(m, b, i, e));
-                    }
-                    for (int n = 0; n < no; ++n)
-                    {
-                        for (int e = 0; e < nv; ++e)
-                        {
-                            for (int f = 0; f < nv; ++f)
-                            {
-                                u1 -= t1(i, e) * t2(n, j, b, f) * oovv(m, n, e, f);
-                                u2 -= t1(j, e) * t2(n, i, b, f) * oovv(m, n, e, f);
-                            }
-                        }
-                    }
-                    s += u1 - u2;
-                    Wovoo(m, b, i, j) = s;
                 }
             }
         }

@@ -1304,6 +1304,14 @@ def _uadc_cvs_ip(frame):
     return atv.scf.UADC(mf).cvs_ip_adc2(1).energy_ev[0]
 
 
+def _ueom_ip_ccsd(frame):
+    """First vertical ionization of the water cation in eV."""
+    mf = atv.scf.UHF("STO-3G", 5, 4, charge=1, tol=1e-11, max_iter=200)
+    mf.set_init_guess("minao")
+    mf.set_convergence(1e-11, residual=1e-8)
+    return atv.scf.UCCSD(mf).eom_ip_ccsd(frame).energy_ev[0]
+
+
 def _bse(frame):
     """Recover the first bright transition energy [eV] from the length-gauge strength."""
     mf = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=200)
@@ -3398,6 +3406,7 @@ METHODS = [
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
     Method("uadc3-ip", water, energy_only(_uadc3_ip), frozenset({SYMMETRY}), (_HF,)),
     Method("uadc-cvs-ip", water, energy_only(_uadc_cvs_ip), frozenset({SYMMETRY}), (_HF,)),
+    Method("ueom-ip-ccsd", water, energy_only(_ueom_ip_ccsd), frozenset({SYMMETRY}), (_HF,)),
     Method("bse", water, energy_only(_bse), frozenset({SYMMETRY}), (_HF,)),
     Method("ubse", water, energy_only(_ubse), frozenset({SYMMETRY}), (_HF,)),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),

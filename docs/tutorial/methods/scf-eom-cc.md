@@ -7,8 +7,8 @@ cluster wavefunction. Each channel is a method on the concrete ground-state
 cluster type, which drives the SCF reference itself:
 `cpu::scf::CCSD<RHF>::eom_ee_ccsd` / `eom_ip_ccsd` / `eom_ea_ccsd` (closed-shell
 excitation, ionization, attachment), `cvs_eom_ip_ccsd` (core ionization),
-`cpu::scf::CCSD<UHF>::eom_sf_ccsd` / `eom_ea_ccsd`
-(open-shell spin-flip and attachment) and `cpu::scf::CC2<RHF>::eom_cc2` (EOM-EE at CC2
+`cpu::scf::CCSD<UHF>::eom_sf_ccsd` / `eom_ip_ccsd` / `eom_ea_ccsd`
+(open-shell spin-flip, ionization and attachment) and `cpu::scf::CC2<RHF>::eom_cc2` (EOM-EE at CC2
 amplitudes). Every call runs SCF and the ground-state
 amplitudes, refuses a non-converged reference (no silent fallback), then
 solves the EOM eigenproblem. CVS-IP restricts the space to configurations
@@ -31,8 +31,8 @@ Ground state: cluster operator \(T = T_1 + T_2\) on a reference determinant
 
 The projected commutator \([\bar{H},R_k]\lvert\Phi_0\rangle\) gives
 \(\omega_k R_k\lvert\Phi_0\rangle\), with a channel-specific right operator
-\(R_k = R_1 + R_2\). Singlet EE-CCSD, IP, CVS-IP and restricted EA use block
-Davidson in spatial orbitals. Unrestricted EA uses block Davidson in spin
+\(R_k = R_1 + R_2\). Singlet EE-CCSD, restricted IP, CVS-IP and EA use block
+Davidson in spatial orbitals. Unrestricted IP and EA use block Davidson in spin
 orbitals. CC2 and SF diagonalize dense spin-orbital Jacobians.
 The result reports \(\omega\)
 in eV via the \(E_{\mathrm{h}}\rightarrow\mathrm{eV}\) conversion in
@@ -175,6 +175,63 @@ the basis. Oracle: `pyscf.cc.CCSD(mf)` (`conv_tol=1e-12`), then
 
 FCI excitation ladder on this basis (eV): 16.504 (triplet),
 **26.366 (singlet)**, 44.094 — EOM-EE-CCSD matches FCI for 2e.
+
+## Unrestricted EOM-IP-CCSD {#ueom-ip-ccsd}
+
+The parent may already be charged. Removing one electron from the doublet
+water cation at fixed nuclei gives a dication. The first root in this example
+is about 26.037 eV.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+uhf = atv.scf.UHF("STO-3G", 5, 4, charge=1, tol=1e-11, max_iter=200)
+uhf.set_init_guess("minao")
+uhf.set_convergence(1e-11, residual=1e-8)
+cc = atv.scf.UCCSD(uhf)
+cc.set_convergence(1e-10)
+cc.set_diis(8)
+cc.set_max_iter(200)
+ip = cc.eom_ip_ccsd(frame, n_states=4)
+print(ip.energy_ev, ip.residual_norm_ha, ip.e_ccsd_ha)
+```
+
+Each call runs fresh canonical UHF and all-electron UCCSD with exact molecular
+integrals. With DIIS enabled, the first Jacobi update from the perturbative
+guess enters the history. Extrapolation can begin on the second update.
+For slowly relaxing singles, UCCSD preconditions each DIIS proposal with
+two extra sweeps of the linearized singles equation. For positive orbital
+gaps \(D_{ia}=\epsilon_a-\epsilon_i\) and \(V_{ia,me}=\langle ie\Vert ma\rangle\),
+it adds \((B+B^2)\delta t_1\) to the proposal, where \(B=D^{-1}V\).
+Both the DIIS weights and the convergence test use the original increments.
+The amplitude test uses the packed increment norm and an energy
+change below \(10^{-12}\) Ha. Only a successful call writes the parent total
+to the Frame in its unit style. The result always gives vertical differences
+\(E_k(N-1)-E_{\mathrm{CCSD}}(N)\) in eV and normalized right residuals in Ha.
+
+The one-hole and antisymmetric two-hole–one-particle space splits into
+alpha and beta removal sectors. Same-spin holes use one triangular pair.
+Reversing a mixed pair changes its sign. The solver retains up to
+`n_states` lowest real roots per sector and merges them in ascending order.
+Equal roots count separately. This excludes spin changes of \(\pm 3/2\).
+The default is one root. Requesting more states than the space holds raises
+an error. Every returned residual is below \(10^{-9}\) Ha.
+
+For OH at 0.96966 Å and the cation above, the four lowest roots agree
+with PySCF 2.15.1 to \(10^{-5}\) eV absolute in Cartesian STO-3G using
+the convergence settings shown above.
 
 ## eom-ip-ccsd — EOM-IP-CCSD, H₂O / STO-3G lowest IP {#eom-ip-ccsd}
 

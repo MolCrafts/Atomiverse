@@ -135,6 +135,12 @@ The solver checks the increment again after mixing. Omit the fitting call
 to use exact integrals. Coulomb-only fitting (`"J"`) is unsupported. See the
 [UCCSD roadmap](../roadmap/post-hf.md) for basis and backend limits.
 
+For [vertical ionizations](../tutorial/methods/scf-eom-cc.md#ueom-ip-ccsd),
+call `cc.eom_ip_ccsd(frame, n_states=4)` on an all-electron `atv.scf.UCCSD`
+object. It returns an `EOMIPCCSDResult` with both removal spins in
+`energy_ev` and normalized right residuals in `residual_norm_ha`.
+The Frame receives the parent UCCSD total in run units on success.
+
 For vertical electron attachment, call `cc.eom_ea_ccsd(frame, n_states=1)`.
 The result pairs ascending signed gaps in eV with normalized right residuals
 in Hartree. The [water cation example](../tutorial/methods/scf-eom-cc.md#vertical-attachment-to-an-open-shell)

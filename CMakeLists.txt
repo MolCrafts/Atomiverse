@@ -1088,6 +1088,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/ccsd.cpp
             src/cpu/scf/internal/uccsd_cycle.cpp
             src/cpu/scf/internal/ueom_ea_ccsd.cpp
+            src/cpu/scf/internal/ueom_ip.cpp
             src/cpu/scf/internal/unrestricted_gw.cpp
             src/cpu/scf/ccsd_spatial.cpp
             src/cpu/scf/internal/ccsd_density.cpp

@@ -130,7 +130,8 @@ void build_fock(const Integrals& g, const xt::xtensor<double, 2>& ha, const xt::
 }
 
 /// @brief Every independent single and double that conserves the spin, with its denominator.
-std::vector<UccsdCycle::Excitation> spin_conserving_excitations(const CCSDSolution& s)
+std::vector<UccsdCycle::Excitation> spin_conserving_excitations(const CCSDSolution& s,
+                                                                std::array<UccsdCycle::Ladder, 3>& ladders)
 {
     const int no = s.no;
     const int na = s.n_alpha;
@@ -144,37 +145,50 @@ std::vector<UccsdCycle::Excitation> spin_conserving_excitations(const CCSDSoluti
             throw std::invalid_argument("UCCSD: invalid spin-conserving denominator");
         return d;
     };
-    for (int spin = 0; spin < 2; ++spin)
+    const int occ[] = {0, na, na + nb};
+    const int vir[] = {0, nva, nva + nvb};
+    for (int sector = 0; sector < 3; ++sector)
     {
-        int oi = spin ? na : 0;
-        int oe = spin ? na + nb : na;
-        int vi = spin ? nva : 0;
-        int ve = spin ? nva + nvb : nva;
-        for (int i = oi; i < oe; ++i)
+        const int first = sector == 2 ? 0 : sector;
+        const int second = sector == 2 ? 1 : sector;
+        if (first == second)
         {
-            for (int a = vi; a < ve; ++a)
-                list.push_back({i, -1, a, -1, gap(i, a)});
-        }
-        for (int i = oi; i < oe; ++i)
-        {
-            for (int j = oi; j < i; ++j)
+            for (int i = occ[first]; i < occ[first + 1]; ++i)
             {
-                for (int a = vi; a < ve; ++a)
-                {
-                    for (int b = vi; b < a; ++b)
-                        list.push_back({i, j, a, b, gap(i, a) + gap(j, b)});
-                }
+                for (int a = vir[first]; a < vir[first + 1]; ++a)
+                    list.push_back({i, -1, a, -1, gap(i, a)});
             }
         }
-    }
-    for (int i = 0; i < na; ++i)
-    {
-        for (int j = na; j < na + nb; ++j)
-        {
-            for (int a = 0; a < nva; ++a)
+        auto& block = ladders[sector];
+        auto pairs = [&](auto& indices, const int* starts) {
+            for (int i = starts[first]; i < starts[first + 1]; ++i)
             {
-                for (int b = nva; b < nva + nvb; ++b)
-                    list.push_back({i, j, a, b, gap(i, a) + gap(j, b)});
+                const int end = first == second ? i : starts[second + 1];
+                for (int j = starts[second]; j < end; ++j)
+                    indices.emplace_back(i, j);
+            }
+        };
+        pairs(block.holes, occ);
+        pairs(block.particles, vir);
+        block.offset = list.size();
+        const auto o = block.holes.size();
+        const auto v = block.particles.size();
+        if (o == 0 || v == 0)
+            continue;
+        if (s.vvvv.size() != 0)
+        {
+            block.Wmnij.resize({o, o});
+            block.Wabef.resize({v, v});
+            block.tau.resize({o, v});
+            block.integrals.resize({o, v});
+        }
+        for (const auto& [i, j] : block.holes)
+        {
+            for (const auto& [a, b] : block.particles)
+            {
+                if (block.integrals.size() != 0)
+                    block.integrals.data()[list.size() - block.offset] = s.oovv(i, j, a, b);
+                list.push_back({i, j, a, b, gap(i, a) + gap(j, b)});
             }
         }
     }
@@ -267,15 +281,6 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
         build_fock(g, ha, hb, solution);
         occupied_blocks(g, solution);
         fitted_.emplace(factors, solution);
-        // Reserve the occupied Fock block, or the larger ring half transform when left is too small.
-        if (no > nv)
-        {
-            Wmnij.resize(solution.ooov.shape());
-        }
-        else
-        {
-            Wmnij.resize({No, No, 1, 1});
-        }
     }
     else
     {
@@ -283,10 +288,8 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
         build_fock(g, ha, hb, solution);
         occupied_blocks(g, solution);
         virtual_block(g, solution);
-        Wabef.resize(solution.vvvv.shape());
-        Wmnij.resize(solution.oooo.shape());
     }
-    excitations = spin_conserving_excitations(solution);
+    excitations = spin_conserving_excitations(solution, ladders);
     for (int k = 0; k < history; ++k)
     {
         amplitudes[k].resize(excitations.size());
@@ -297,19 +300,47 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
     Fvv.resize(solution.fvv.shape());
     Foo.resize(solution.foo.shape());
     Fme.resize(solution.fov.shape());
-    for (auto* block : {&tau, &tau_h, &ladder})
-        block->resize(solution.t2.shape());
-    for (auto* block : {&left, &right, &ring, &interaction})
-        block->resize(solution.ovov.shape());
+    Fvv_doubles.resize(solution.fvv.shape());
+    Foo_doubles.resize(solution.foo.shape());
+    tau.resize(solution.t2.shape());
+    tau_h.resize(solution.t2.shape());
+    ladder.resize(excitations.size());
+    ring.resize(solution.ovov.shape());
+    hole_term.resize({Nv, No * Nv});
+    particle_term.resize({Nv * Nv, No});
     for (int m = 0; m < no; ++m)
     {
         for (int e = 0; e < nv; ++e)
+            sectors[1 + static_cast<int>(m >= na) - static_cast<int>(e >= nva)].pairs.emplace_back(m, e);
+    }
+    singles_in.resize(sectors[1].pairs.size());
+    singles_out.resize(singles_in.size());
+    for (int d = 0; d < 3; ++d)
+    {
+        auto& block = sectors[d];
+        const auto& opposite = sectors[2 - d].pairs;
+        const auto rows = block.pairs.size();
+        const auto cols = opposite.size();
+        if (rows == 0 || cols == 0)
+            continue;
+        block.bare.resize({rows, rows});
+        block.dressed.resize({rows, rows});
+        block.interaction.resize({rows, cols});
+        block.doubles.resize({cols, rows});
+        block.singles.resize({cols, rows});
+        block.product.resize({cols, rows});
+        for (size_t p = 0; p < rows; ++p)
         {
-            particle_holes[1 + static_cast<int>(m >= na) - static_cast<int>(e >= nva)].emplace_back(m, e);
-            for (int n = 0; n < no; ++n)
+            const auto [m, e] = block.pairs[p];
+            for (size_t q = 0; q < rows; ++q)
             {
-                for (int f = 0; f < nv; ++f)
-                    interaction(m, e, n, f) = solution.oovv(m, n, e, f);
+                const auto [j, b] = block.pairs[q];
+                block.bare(p, q) = solution.ovov(m, b, j, e);
+            }
+            for (size_t q = 0; q < cols; ++q)
+            {
+                const auto [n, f] = opposite[q];
+                block.interaction(p, q) = solution.oovv(m, n, e, f);
             }
         }
     }
@@ -321,6 +352,8 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
         amplitudes[0][k] = (j < 0 ? solution.fov(i, a) : solution.oovv(i, j, a, b)) / d;
     }
 
+    // Unpack the perturbative guess without storing its zero placeholder error.
+    // The first Jacobi update already supplies a valid (T_new, R/D) pair for DIIS.
     mix();
     count = 0;
     energy();
@@ -397,224 +430,243 @@ void UccsdCycle::update()
         }
     }
 
-    for (int m = 0; m < no; ++m)
+    // In Fvv, reversing the virtual pair of both antisymmetric tensors
+    // cancels the two signs and makes (mnf,a) and (mnf,e) contiguous.
+    // Foo contracts their existing (m,nef) and (i,nef) rows.
+    const int ov = no * nv;
+    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv, no * ov, -0.5, tau_h.data(), nv, oovv.data(), nv, 1.,
+                Fvv.data(), nv);
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, no, no, nv * ov, 0.5, oovv.data(), nv * ov, tau_h.data(),
+                nv * ov, 1., Foo.data(), no);
+    // Only spin-preserving singles enter Fme.
+    const auto& neutral = sectors[1];
+    const auto nph = static_cast<int>(neutral.pairs.size());
+    for (int p = 0; p < nph; ++p)
     {
-        for (int e = 0; e < nv; ++e)
-        {
-            double s = fov(m, e);
-            for (int n = 0; n < no; ++n)
-            {
-                for (int f = 0; f < nv; ++f)
-                    s += t1(n, f) * oovv(m, n, e, f);
-            }
-            Fme(m, e) = s;
-        }
+        const auto [i, a] = neutral.pairs[p];
+        singles_in[p] = t1(i, a);
+        singles_out[p] = fov(i, a);
+    }
+    cblas_dgemv(CblasRowMajor, CblasNoTrans, nph, nph, 1., neutral.interaction.data(), nph, singles_in.data(), 1, 1.,
+                singles_out.data(), 1);
+    Fme.fill(0.);
+    for (int p = 0; p < nph; ++p)
+    {
+        const auto [i, a] = neutral.pairs[p];
+        Fme(i, a) = singles_out[p];
     }
 
-    const std::size_t No = t1.shape(0);
-    const std::size_t Nv = t1.shape(1);
-    const int oo = no * no;
-    const int vv = nv * nv;
-    const int ov = no * nv;
-    // Both virtual pairs change sign under exchange, so f can be
-    // contracted as the penultimate index of both contiguous tensors.
-    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv, oo * nv, -0.5, tau_h.data(), nv, oovv.data(), nv, 1.,
-                Fvv.data(), nv);
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, no, no, no * vv, 0.5, oovv.data(), no * vv, tau_h.data(),
-                no * vv, 1., Foo.data(), no);
+    // ── W intermediates ──────────────────────────────────────────
 
-    // Only independent pairs enter the ladder. Each contracted triangular
-    // pair absorbs a factor 1/2. The two quadratic terms are identical
-    // (tau G^T tau), so put their sum on the occupied side.
-    const int op = no * (no - 1) / 2;
-    const int vp = nv * (nv - 1) / 2;
     if (fitted_)
     {
-        fitted_->ladders(solution, tau, ladder);
+        // The half-dressed tau is dead after the Fock contractions.
+        // Gather the independent entries before the residual reuses its storage.
+        fitted_->ladders(solution, tau, tau_h);
+        for (size_t k = 0; k < excitations.size(); ++k)
+        {
+            const auto& x = excitations[k];
+            if (x.j >= 0)
+                ladder[k] = tau_h(x.i, x.j, x.a, x.b);
+        }
     }
-    else if (vp > 0)
+    // Both ladders conserve pair spin. Summing one orientation cancels
+    // each 1/2 from a contracted antisymmetric pair. For O hole and V
+    // particle pairs this costs O(OV(O+V)) for the matrix products.
+    for (auto& block : ladders)
     {
-        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, oo * no, no, nv, 1., ooov.data(), nv, t1.data(), nv, 0.,
-                    Wmnij.data(), no);
-        cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv * vv, no, 1., t1.data(), nv, ovvv.data(), nv * vv,
-                    0., Wabef.data(), nv * vv);
-        // Antisymmetrize before compacting, as the exchanged row may
-        // precede the write cursor. Only a>b is subsequently read.
-        for (int a = 1; a < nv; ++a)
+        const int o = static_cast<int>(block.holes.size());
+        const int v = static_cast<int>(block.particles.size());
+        if (fitted_ || o == 0 || v == 0)
+            continue;
+        auto& packed = block.tau;
+        auto& Wmnij = block.Wmnij;
+        auto& Wabef = block.Wabef;
+        for (int x = 0; x < o; ++x)
         {
-            for (int b = 0; b < a; ++b)
+            const auto [m, n] = block.holes[x];
+            for (int y = 0; y < v; ++y)
             {
-                for (int e = 1; e < nv; ++e)
+                const auto [a, b] = block.particles[y];
+                packed(x, y) = tau(m, n, a, b);
+            }
+            for (int y = 0; y < o; ++y)
+            {
+                const auto [i, j] = block.holes[y];
+                double s = oooo(m, n, i, j);
+                for (int e = 0; e < nv; ++e)
                 {
-                    for (int f = 0; f < e; ++f)
-                        Wabef(a, b, e, f) = vvvv(a, b, e, f) - Wabef(a, b, e, f) + Wabef(b, a, e, f);
+                    s += t1(j, e) * ooov(m, n, i, e);
+                    s -= t1(i, e) * ooov(m, n, j, e);
                 }
+                Wmnij(x, y) = s;
             }
         }
-        // Compact in increasing row order. Packed writes always trail
-        // unread rows. The ring scratch is idle during these products.
-        auto* g = left.data();
-        auto* t = right.data();
-        std::size_t ab = 0;
-        for (int a = 1; a < nv; ++a)
+        for (int x = 0; x < v; ++x)
         {
-            for (int b = 0; b < a; ++b)
+            const auto [a, b] = block.particles[x];
+            for (int y = 0; y < v; ++y)
             {
-                for (int e = 1; e < nv; ++e)
+                const auto [e, f] = block.particles[y];
+                double s = vvvv(a, b, e, f);
+                for (int m = 0; m < no; ++m)
                 {
-                    for (int f = 0; f < e; ++f)
-                        Wabef.data()[ab++] = Wabef(a, b, e, f);
+                    s -= t1(m, b) * ovvv(m, a, f, e);
+                    s += t1(m, a) * ovvv(m, b, f, e);
                 }
+                Wabef(x, y) = s;
             }
         }
-        std::size_t mn = 0;
-        std::size_t ia = 0;
-        for (int m = 1; m < no; ++m)
+
+        // Each ladder contributes half of tau * <oo||vv>^T * tau.
+        // Add it once through the smaller square intermediate.
+        const auto* g = block.integrals.data();
+        if (o < v)
         {
-            for (int n = 0; n < m; ++n)
-            {
-                for (int i = 1; i < no; ++i)
-                {
-                    for (int j = 0; j < i; ++j)
-                        Wmnij.data()[mn++] = oooo(m, n, i, j) + Wmnij(m, n, i, j) - Wmnij(m, n, j, i);
-                }
-                for (int a = 1; a < nv; ++a)
-                {
-                    for (int b = 0; b < a; ++b)
-                    {
-                        g[ia] = oovv(m, n, a, b);
-                        t[ia++] = tau(m, n, a, b);
-                    }
-                }
-            }
+            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, o, o, v, 1., g, v, packed.data(), v, 1., Wmnij.data(),
+                        o);
         }
-        if (op > 0)
+        else
         {
-            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, op, op, vp, 1., g, vp, t, vp, 1., Wmnij.data(), op);
-            cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, op, vp, op, 1., Wmnij.data(), op, t, vp, 0.,
-                        ladder.data(), vp);
-            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, op, vp, vp, 1., t, vp, Wabef.data(), vp, 1.,
-                        ladder.data(), vp);
+            cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, v, v, o, 1., packed.data(), v, g, v, 1., Wabef.data(),
+                        v);
         }
+        auto* result = ladder.data() + block.offset;
+        cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, o, v, o, 1., Wmnij.data(), o, packed.data(), v, 0., result,
+                    v);
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, o, v, v, 1., packed.data(), v, Wabef.data(), v, 1., result,
+                    v);
     }
-    // W_mbej before the two-amplitude terms. Both contractions have o²v² entries.
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ov * nv, no, nv, 1., ovvv.data(), nv, t1.data(), nv, 0.,
-                left.data(), no);
+
+    // W[me,jb] conserves spin transfer. Contract the two terms linear
+    // in T1 for a fixed m, then gather only the allowed (e,j,b) entries.
+    // The row counters follow the same (m,e) order as the pair lists.
+    std::array<size_t, 3> row{};
     for (int m = 0; m < no; ++m)
     {
         cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, ov, no, 1., t1.data(), nv, &ooov(m, 0, 0, 0), ov, 0.,
-                    &ring(m, 0, 0, 0), ov);
+                    hole_term.data(), ov);
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, nv * nv, no, nv, 1., &ovvv(m, 0, 0, 0), nv, t1.data(), nv,
+                    0., particle_term.data(), no);
+        for (int d = 0; d < 3; ++d)
+        {
+            auto& block = sectors[d];
+            if (sectors[2 - d].pairs.empty())
+                continue;
+            auto& p = row[d];
+            while (p < block.pairs.size() && block.pairs[p].first == m)
+            {
+                const int e = block.pairs[p].second;
+                for (size_t q = 0; q < block.pairs.size(); ++q)
+                {
+                    const auto [j, b] = block.pairs[q];
+                    block.dressed(p, q) = hole_term(b, j * nv + e) + particle_term(b * nv + e, j) - block.bare(p, q);
+                }
+                ++p;
+            }
+        }
+    }
+
+    // For r pairs of transfer d and c of -d, G[me,nf] is r x c.
+    // T[ia,me] = t_im^ae and S[ia,me] = t_i^e t_m^a are c x r.
+    // Pair exchange leaves both unchanged, so W += G (T/2 - S).
+    // R = T W + S V costs O(c r^2) per sector, V[me,jb] = <mb||je>.
+    for (int d = 0; d < 3; ++d)
+    {
+        auto& block = sectors[d];
+        const auto& opposite = sectors[2 - d].pairs;
+        const int r = static_cast<int>(block.pairs.size());
+        const int c = static_cast<int>(opposite.size());
+        if (r == 0 || c == 0)
+            continue;
+        for (int p = 0; p < c; ++p)
+        {
+            const auto [i, a] = opposite[p];
+            for (int q = 0; q < r; ++q)
+            {
+                const auto [m, e] = block.pairs[q];
+                const double t = t2(i, m, a, e);
+                const double s = t1(i, e) * t1(m, a);
+                block.doubles(p, q) = t;
+                block.singles(p, q) = s;
+                block.product(p, q) = 0.5 * t - s;
+            }
+        }
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, r, r, c, 1., block.interaction.data(), c,
+                    block.product.data(), r, 1., block.dressed.data(), r);
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, c, r, r, 1., block.doubles.data(), r,
+                    block.dressed.data(), r, 0., block.product.data(), r);
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, c, r, r, 1., block.singles.data(), r, block.bare.data(),
+                    r, 1., block.product.data(), r);
+        for (int p = 0; p < c; ++p)
+        {
+            const auto [i, a] = opposite[p];
+            for (int q = 0; q < r; ++q)
+            {
+                const auto [j, b] = block.pairs[q];
+                ring(i, a, j, b) = block.product(p, q);
+            }
+        }
     }
     for (int a = 0; a < nv; ++a)
         Fvv(a, a) -= eps_so[no + a];
     for (int i = 0; i < no; ++i)
         Foo(i, i) -= eps_so[static_cast<std::size_t>(i)];
 
-    // The double residual uses the same two dressed Fock blocks for
-    // every excitation. Keep the single residual's Fvv and Foo unchanged.
-    auto* fe = tau_h.data();
-    // Electron attachment reads the full tau after the final update.
-    auto* fm = Wmnij.data();
-    std::copy_n(Fvv.data(), vv, fe);
-    std::copy_n(Foo.data(), oo, fm);
-    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv, no, -0.5, t1.data(), nv, Fme.data(), nv, 1., fe, nv);
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, no, no, nv, 0.5, Fme.data(), nv, t1.data(), nv, 1., fm, no);
+    // Singles use F unchanged. Dress it once for all doubles, reducing
+    // the extra contractions from O(no^3 nv^3) to O(no nv (no + nv)).
+    std::copy_n(Fvv.data(), Fvv.size(), Fvv_doubles.data());
+    std::copy_n(Foo.data(), Foo.size(), Foo_doubles.data());
+    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv, no, -0.5, t1.data(), nv, Fme.data(), nv, 1.,
+                Fvv_doubles.data(), nv);
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, no, no, nv, 0.5, Fme.data(), nv, t1.data(), nv, 1.,
+                Foo_doubles.data(), no);
 
-    // Form the doubles residual in particle–hole pairs. For transfer d on
-    // (m,e), W[me,jb] requires d on (j,b), while G[me,nf] and T[ia,me]
-    // require -d on the other pair. Pack W first, freeing left and ring.
-    // Folding (δ_mj F_be - δ_eb F_mj)/2 into W supplies both Fock terms:
-    // P(ij)P(ab) counts each twice by antisymmetry of T.
-    auto* w = right.data();
-    for (const auto& block : particle_holes)
-    {
-        for (auto [m, e] : block)
-        {
-            for (auto [j, b] : block)
-            {
-                double value = -ovov(m, b, j, e) + left.data()[((m * Nv + b) * Nv + e) * No + j] + ring(m, b, j, e);
-                if (m == j)
-                    value += 0.5 * fe[b * Nv + e];
-                if (e == b)
-                    value -= 0.5 * fm[m * No + j];
-                *w++ = value;
-            }
-        }
-    }
-    // For p pairs of transfer d and q of -d, contract p×q with q×p,
-    // then q×p with p×p. Cost scales as sum_d p²q instead of (ov)³.
-    w = right.data();
-    auto* product = tau_h.data();
-    for (int d = 0; d < 3; ++d)
-    {
-        const auto& block = particle_holes[d];
-        const auto& opposite = particle_holes[2 - d];
-        const int p = static_cast<int>(block.size());
-        const int q = static_cast<int>(opposite.size());
-        if (p && q)
-        {
-            std::size_t k = 0;
-            for (auto [j, b] : block)
-            {
-                for (auto [n, f] : opposite)
-                {
-                    const double t = t2(j, n, b, f);
-                    product[k] = interaction(j, b, n, f);
-                    left.data()[k] = t1(j, f) * t1(n, b) - 0.5 * t;
-                    ring.data()[k++] = t;
-                }
-            }
-            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, p, p, q, -1., product, q, left.data(), q, 1., w, p);
-            // T[ia,me] = T[me,ia]. The output replaces G in the same space.
-            cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, q, p, p, 1., ring.data(), q, w, p, 0., product, p);
-            product += k;
-        }
-        w += block.size() * block.size();
-    }
-    // t_ie t_ma <mb||je> factors into two fifth-order products.
-    // Use the idle occupied workspace when the o³v product exceeds o²v².
-    auto* half = no > nv ? Wmnij.data() : left.data();
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ov * no, no, nv, 1., ovov.data(), nv, t1.data(), nv, 0., half,
-                no);
-    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv * oo, no, 1., t1.data(), nv, half, nv * oo, 0.,
-                right.data(), nv * oo);
-    // Combine the two linear singles terms with the same permutation.
-    // Z[ij,ab] = (t_ie <je||ba> - t_ma <ij||mb>)/2. Each term is
-    // already antisymmetric in one pair. Reuse left after the half transform.
-    for (int j = 0; j < no; ++j)
-    {
-        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, no, vv, nv, -0.5, t1.data(), nv, &ovvv(j, 0, 0, 0), vv,
-                    0., left.data() + j * Nv * Nv, no * vv);
-        for (int i = 0; i < no; ++i)
-        {
-            cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv, no, -0.5, t1.data(), nv, &ooov(i, j, 0, 0), nv,
-                        1., left.data() + (i * No + j) * vv, nv);
-        }
-    }
-    product = tau_h.data();
-    for (int d = 0; d < 3; ++d)
-    {
-        for (auto [i, a] : particle_holes[2 - d])
-        {
-            for (auto [j, b] : particle_holes[d])
-            {
-                ring(i, a, j, b) = *product++ + right.data()[((a * Nv + b) * No + j) * No + i] +
-                                   left.data()[((i * No + j) * Nv + a) * Nv + b];
-            }
-        }
-    }
-    constexpr auto pair = [](std::size_t a, std::size_t b) {
-        const auto hi = std::max(a, b);
-        return hi * (hi - 1) / 2 + std::min(a, b);
-    };
-    // The last entry for 305 orbitals per side exceeds a signed 32-bit offset.
-    static_assert(pair(304, 303) * 46360 + pair(304, 303) == 46360ULL * 46360 - 1);
-    // The ring is complete. Reuse left for the singles contribution from the ovvv block.
+    // Gauss–Stanton Table III: batch the fifth-order residual terms by
+    // spectator hole. Reuse the half-dressed tau and ring scratch. Exchanging
+    // the holes of t2 changes the sign of the ovvv term in the singles.
+    const int vv = nv * nv;
+    auto& singles = particle_term; // first nv rows, indexed (a,i)
+    auto& doubles = tau_h;
+    std::fill_n(singles.data(), ov, 0.);
     for (int m = 0; m < no; ++m)
     {
-        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, no, nv, vv, -0.5, t2.data() + static_cast<size_t>(m) * vv,
-                    no * vv, ovvv.data() + static_cast<size_t>(m) * nv * vv, vv, m == 0 ? 0. : 1., left.data(), nv);
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, nv, no, vv, 0.5, &ovvv(m, 0, 0, 0), vv, &t2(m, 0, 0, 0),
+                    vv, 1., singles.data(), no);
+
+        // P(ij) [ t_j^e <me||ab> - F_nj t_mn^ab ] with m = i.
+        auto* slice = &doubles(m, 0, 0, 0);
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, no, vv, nv, 1., t1.data(), nv, &ovvv(m, 0, 0, 0), vv, 0.,
+                    slice, vv);
+        cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, no, vv, no, -1., Foo_doubles.data(), no, &t2(m, 0, 0, 0),
+                    vv, 1., slice, vv);
     }
+    for (const auto& block : ladders)
+    {
+        if (block.particles.empty())
+        {
+            continue;
+        }
+        for (const auto& [m, n] : block.holes)
+        {
+            // The two orientations of mn cancel the 1/2 in the singles.
+            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, nv, no, nv, -1., &t2(m, n, 0, 0), nv,
+                        &ooov(m, n, 0, 0), nv, 1., singles.data(), no);
+
+            // P(ab) [ t_mn^ae F_be + <mn||ia> t_i^b ]. Add it to just
+            // the stored orientation so the final P(mn) counts it once.
+            auto* pair = hole_term.data();
+            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, nv, nv, nv, 1., &t2(m, n, 0, 0), nv,
+                        Fvv_doubles.data(), nv, 0., pair, nv);
+            cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv, no, 1., &ooov(m, n, 0, 0), nv, t1.data(), nv,
+                        1., pair, nv);
+            for (const auto& [a, b] : block.particles)
+            {
+                doubles(m, n, a, b) += pair[a * nv + b] - pair[b * nv + a];
+            }
+        }
+    }
+
     maximum = l2 = 0;
     for (size_t k = 0; k < excitations.size(); ++k)
     {
@@ -637,22 +689,12 @@ void UccsdCycle::update()
                 for (int f = 0; f < nv; ++f)
                     s -= t1(n, f) * ovov(n, a, i, f);
             }
-            s += left.data()[i * Nv + a];
-            for (int m = 0; m < no; ++m)
-            {
-                for (int n = 0; n < no; ++n)
-                {
-                    for (int e = 0; e < nv; ++e)
-                        s -= 0.5 * t2(m, n, a, e) * ooov(m, n, i, e);
-                }
-            }
+            s += singles(a, i);
         }
         else
         {
-            // Mixed pairs are both ascending and same-spin pairs both
-            // descending, so the two permutation signs cancel.
-            const double ladders = fitted_ ? ladder(i, j, a, b) : ladder.data()[pair(i, j) * vp + pair(a, b)];
-            s = oovv(i, j, a, b) + ladders;
+            s = oovv(i, j, a, b) + ladder[k] + doubles(i, j, a, b) - doubles(j, i, a, b);
+            // P(ij)P(ab) ring
             s += ring(i, a, j, b) - ring(j, a, i, b) - ring(i, b, j, a) + ring(j, b, i, a);
         }
         double next = s / d;
@@ -671,6 +713,33 @@ void UccsdCycle::mix()
 {
     if (trivial)
         return;
+    // The singles Jacobian at zero amplitudes is D - V, with positive
+    // orbital gaps D and V[ia,me] = <ie||ma>. Two extra Jacobi sweeps
+    // give (I + B + B^2) delta, B = D^-1 V, for the proposal only.
+    // This accelerates soft singles modes at O((no nv)^2) cost without
+    // changing the error vectors used for Pulay weights or convergence.
+    if (history > 1)
+    {
+        const auto& neutral = sectors[1];
+        const int nph = static_cast<int>(neutral.pairs.size());
+        // Alpha doubles separate the two singles ranges in the history.
+        const auto alpha_doubles = ladders[1].offset - neutral.pairs.size();
+        const auto index = [&](size_t p) { return p < ladders[0].offset ? p : p + alpha_doubles; };
+        for (int p = 0; p < nph; ++p)
+            singles_in[p] = errors[count][index(p)];
+        for (int sweep = 0; sweep < 2; ++sweep)
+        {
+            cblas_dgemv(CblasRowMajor, CblasNoTrans, nph, nph, 1., neutral.bare.data(), nph, singles_in.data(), 1, 0.,
+                        singles_out.data(), 1);
+            for (int p = 0; p < nph; ++p)
+            {
+                const auto k = index(p);
+                singles_in[p] = -singles_out[p] / excitations[k].denominator;
+                amplitudes[count][k] += singles_in[p];
+            }
+        }
+    }
+
     auto drop = [&] {
         std::rotate(amplitudes.begin(), amplitudes.begin() + 1, amplitudes.begin() + count);
         std::rotate(errors.begin(), errors.begin() + 1, errors.begin() + count);

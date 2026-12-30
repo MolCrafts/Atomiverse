@@ -421,3 +421,4 @@ gpw.mlwf,cpu,"32 Si atoms, 64 occupied bands, full 2x2x2 mesh",1,AMD EPYC 9655 9
 pw.bare-coulomb-ions,cpu,"128 H, PBE Gamma, 30/120 Ry, 128^3, energy + forces + stress",1,AMD EPYC 9655 96-Core Processor,21.3242,Quantum ESPRESSO 7.6,65.0454,3.05,4089d4c2a,2026-12-30
 gpw.gapw-rks,cpu,"27 waters (81 atoms), Gamma GAPW PBE DZVP-ALL, 600/60 Ry, SCF 1e-8",8,AMD EPYC 9655 96-Core Processor,14.1144,CP2K 2026.2,73.6186,5.22,a1d18be72,2026-12-30
 pw.blyp-occupation-stress,cpu,"64 Si, sheared diamond, Gamma BLYP, GTH-PBE-q4, 12/48 Ry, 50^3 grid, 160 bands, Gaussian 0.02 Ry, tol 1e-8",1,AMD EPYC 9655 96-Core Processor,7.07924,Quantum ESPRESSO 7.6,7.39859,1.05,cc6da0639,2026-12-30
+scf.ueom-ip-ccsd,cpu,"Aligned (H2O)8+, 24 atoms, STO-3G, fresh UHF through four EOM-IP-CCSD roots",1,AMD EPYC 9655 96-Core Processor,31.476,PySCF 2.15.1,52.9678,1.68,cf2a59923,2026-12-30

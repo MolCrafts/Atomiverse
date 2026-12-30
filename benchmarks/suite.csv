@@ -431,3 +431,4 @@ gpw.mlwf,dft/mlwf,CP2K,--threads 1
 pw.bare-coulomb-ions,dft/pw-bare-coulomb-ions,Quantum ESPRESSO,--size 4 --threads 1
 gpw.gapw-rks,dft/self-consistent-gapw-γ-rks-pbe-energy,CP2K,--threads 8
 pw.blyp-occupation-stress,dft/pw-blyp-rks-and-uks-fixed-gaussian-and-mp1-stress,Quantum ESPRESSO,--size 2 --threads 1
+scf.ueom-ip-ccsd,excited-states/unrestricted-eom-ip-ccsd,PySCF,--size 8 --threads 1
