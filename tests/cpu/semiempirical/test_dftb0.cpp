@@ -119,3 +119,32 @@ TEST(DFTB0, CalcForcesOfAWrappedMoleculeEqualTheWholeOnes)
     atv_test::expect_wrap_changes_nothing(
         atv_test::semiempirical::make_stretched_water(), [&](cpu::Frame& f) { method.calc_forces(f); }, 1e-8);
 }
+
+TEST(DFTB0, ConstructorRejectsInvalidTablesAndThreeObLattice)
+{
+    EXPECT_EQ(DFTB0().sk_set(), DftbSkSet::MioSketch);
+    EXPECT_THROW(DFTB0(DftbBoundary::cluster, static_cast<DftbSkSet>(99)), std::invalid_argument);
+    EXPECT_THROW(DFTB0(DftbBoundary::lattice, DftbSkSet::ThreeOb), std::invalid_argument);
+}
+
+TEST(DFTB0, CalcForcesThreeObUsesOnlyTheNearestImage)
+{
+    DFTB0 method(DftbBoundary::cluster, DftbSkSet::ThreeOb);
+    auto frame = atv_test::semiempirical::make_stretched_water();
+    frame.box = cpu::Box::cubic(5.);
+    atv_test::expect_wrap_changes_nothing(frame, [&](cpu::Frame& f) { method.calc_forces(f); }, 1e-8);
+}
+
+TEST(DFTB0, LaunchRejectsInsufficientThreeObCutoff)
+{
+    DFTB0 method(DftbBoundary::cluster, DftbSkSet::ThreeOb);
+    ASSERT_EQ(method.as_neighbor_consumer(), &method);
+    ASSERT_GT(method.neighbor_cutoff(), 1.);
+    auto frame = atv_test::semiempirical::make_water();
+    cpu::FramePairs pairs(frame, 1., cpu::NeighborListMode::Full);
+    auto ctx = pairs.context();
+    for (int i = 0; i < frame.nlocal(); ++i)
+        ctx.frame.span(kAtom_atomic_number)[i] = frame.span(kAtom_atomic_number)[i];
+    method.build({ctx.runtime, ctx.frame});
+    EXPECT_THROW(method.launch(ctx), std::runtime_error);
+}

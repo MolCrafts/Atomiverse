@@ -178,7 +178,7 @@ def AM1BCCCharges(method=None, correction: str = "bcc", *, device: str | None = 
 
 
 IPEA = _cpp.IPEA
-#: Non-SCC mio-1-1 for neutral closed-shell CHNO molecules and insulating lattices.
+#: Non-SCC neutral closed-shell CHNO molecules (mio or threeob) and insulating lattices (mio).
 DFTB0 = _cpp.DFTB0
 GFN0 = _cpp.GFN0
 
@@ -220,8 +220,8 @@ GFN2 = _cpp.GFN2
 #: box is NOT a way to get an isolated molecule once γ is Ewald-summed.
 DftbBoundary = _cpp.DftbBoundary
 
-#: Which transcribed Slater-Koster set DFTB2 and DFTB3 use (``mio`` or
-#: ``threeob``); the required first argument of both.
+#: Slater-Koster set (``mio`` or ``threeob``). DFTB0 defaults to mio.
+#: Pass the set first to DFTB2 and DFTB3.
 DftbSkSet = _cpp.DftbSkSet
 
 #: D3(BJ) dispersion parameters for ``DFTB2.set_dispersion``.

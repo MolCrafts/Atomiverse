@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/dftb0.cpp
-/// Non-SCC DFTB0 (H/C/N/O): transcribed mio-1-1 SK tables for every pair.
+/// Non-SCC DFTB0 (H/C/N/O): mio-1-1 or 3ob-3-1 SK tables for every pair.
 /// Nuclear forces are the closed-form non-SCC gradient (Hellmann–Feynman +
 /// Pulay + repulsive). There is no SCC shift and no γ term.
 #include "atomiverse/cpu/semiempirical/dftb0.h"
@@ -26,6 +26,8 @@
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_tables.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
 #include "atomiverse/cpu/semiempirical/internal/mio_sk_block.h"
 #include "atomiverse/cpu/semiempirical/internal/mio_sk_table.h"
 #include "atomiverse/semiempirical/internal/dftb0_density.h"
@@ -59,6 +61,7 @@ struct DFTB0::Workspace
     explicit Workspace(const Frame& f, const DFTB0& method);
     [[nodiscard]] int update_basis(const Frame& f);
     void solve(const Frame& f, bool want_forces);
+    void solve_3ob(const internal::DftbImages& images, bool want_forces);
     void assemble(const Frame& f);
     void analytic_forces(const Frame& f);
 
@@ -71,6 +74,16 @@ struct DFTB0::Workspace
         linalg::RealMatrix dH0[3], dS[3];
     };
     std::vector<Derivatives> derivatives;
+    std::vector<const internal::Dftb3obElement*> threeob;
+    std::vector<double> populations;
+    struct Row
+    {
+        // Radius followed by the shifted displacement, in Bohr.
+        std::vector<std::array<double, 4>> nearest;
+        std::vector<int> owners;
+        std::vector<std::array<double, 3>> forces;
+    };
+    std::vector<Row> rows;
     std::unique_ptr<linalg::GeneralizedEigenSolver> eigen;
     std::vector<double> scratch, charges, fx, fy, fz;
     std::unique_ptr<internal::Dftb0Lattice> lattice;
@@ -83,7 +96,10 @@ DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
     if (f.nlocal() < 1 || f.nlocal() > std::numeric_limits<int>::max() / 8)
         throw std::invalid_argument("DFTB0: invalid atom count");
     n_at = f.nlocal();
-    el.resize(n_at);
+    if (method.sk_set() == DftbSkSet::ThreeOb)
+        threeob.resize(n_at);
+    else
+        el.resize(n_at);
     ao0.resize(n_at + 1, 0);
     n_occ = update_basis(f);
     n_ao = ao0.back();
@@ -115,7 +131,18 @@ DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
             block.dS[k].resize({4, 4});
         }
     }
-    scratch.resize(3 * n * static_cast<std::size_t>(n_occ));
+    if (!threeob.empty())
+    {
+        populations.resize(n);
+        rows.resize(derivatives.size());
+        for (auto& row : rows)
+        {
+            row.nearest.resize(n_at, {std::numeric_limits<double>::infinity(), 0., 0., 0.});
+            row.owners.reserve(n_at);
+            row.forces.resize(n_at);
+        }
+    }
+    scratch.resize((threeob.empty() ? 3 : 1) * n * static_cast<std::size_t>(n_occ));
 }
 
 // A neighbour rebuild can reorder rows after build. The lattice solver
@@ -126,9 +153,18 @@ int DFTB0::Workspace::update_basis(const Frame& f)
     int n_elec = 0;
     for (int a = 0; a < n_at; ++a)
     {
-        el[a] = &element_row(type[a]);
-        n_elec += static_cast<int>(el[a]->n_val);
-        ao0[a + 1] = ao0[a] + el[a]->n_ao;
+        if (!threeob.empty())
+        {
+            threeob[a] = &internal::element_3ob(type[a]);
+            n_elec += static_cast<int>(threeob[a]->n_val);
+            ao0[a + 1] = ao0[a] + threeob[a]->n_ao;
+        }
+        else
+        {
+            el[a] = &element_row(type[a]);
+            n_elec += static_cast<int>(el[a]->n_val);
+            ao0[a + 1] = ao0[a] + el[a]->n_ao;
+        }
     }
     if (n_elec % 2)
         throw std::invalid_argument("DFTB0: odd valence electron count not supported");
@@ -414,8 +450,160 @@ void DFTB0::Workspace::analytic_forces(const Frame& f)
     }
 }
 
-DFTB0::DFTB0(DftbBoundary boundary) : boundary_(boundary)
+// Keep this solve in Ha and Bohr up to the publication boundary. One symmetric
+// block per unordered pair, then one generalized solve and occupied-column
+// products for P and (only for forces) W.
+void DFTB0::Workspace::solve_3ob(const internal::DftbImages& images, bool want_forces)
 {
+    H0.fill(0.);
+    S.fill(0.);
+    // A short cell can supply several shifted rows of the same owner.
+    // Reset only touched slots. Lexicographic order settles equal radii.
+    auto bonds = [&](int a, Row& row, auto visit) {
+        row.owners.clear();
+        images.bonds(a, [&](int b, double x, double y, double z, double r) {
+            if (b <= a)
+                return;
+            auto& best = row.nearest[b];
+            const std::array candidate{r, x, y, z};
+            if (std::isinf(best[0]))
+                row.owners.push_back(b);
+            else if (best < candidate)
+                return;
+            best = candidate;
+        });
+        for (int b : row.owners)
+        {
+            auto& best = row.nearest[b];
+            visit(b, best);
+            best[0] = std::numeric_limits<double>::infinity();
+        }
+    };
+    double repulsion = 0.;
+    bool coincident = false;
+#ifdef _OPENMP
+    const int workers = std::min(static_cast<int>(rows.size()), omp_get_max_threads());
+#pragma omp parallel for schedule(static, 1) num_threads(workers) if (workers > 1) reduction(|| : coincident)
+#endif
+    for (int a = 0; a < n_at; ++a)
+    { // NOLINT(openmp-exception-escape): all ordered pairs exist for the validated elements
+#ifdef _OPENMP
+        auto& row = rows[omp_get_thread_num()];
+#else
+        auto& row = rows.front();
+#endif
+        const auto& ea = *threeob[a];
+        const int ia = ao0[a];
+        for (int i = 0; i < ea.n_ao; ++i)
+        {
+            H0(ia + i, ia + i) = i == 0 ? ea.e_s : ea.e_p;
+            S(ia + i, ia + i) = 1.;
+        }
+        double rep = 0.;
+        bonds(a, row, [&](int b, const auto& bond) {
+            const auto& [r, x, y, z] = bond;
+            if (r <= 1e-12)
+            {
+                coincident = true;
+                return;
+            }
+            const auto& eb = *threeob[b];
+            rep += internal::rep_3ob(internal::pair_3ob(ea.z, eb.z), r);
+            if (r < internal::sk_cutoff_3ob(ea.z, eb.z))
+                internal::fill_sk_block_3ob(ea, eb, ea.z, eb.z, x, y, z, r, H0, S, ia, ao0[b]);
+        });
+        charges[a] = rep;
+    }
+    if (coincident)
+        throw std::invalid_argument("DFTB0: coincident atoms");
+    for (double rep : charges)
+        repulsion += rep;
+    eigen->solve(H0, S);
+    const auto& eps = eigen->eigenvalues();
+    const auto& c = eigen->eigenvectors();
+    double total = repulsion;
+    for (int i = 0; i < n_occ; ++i)
+        total += 2 * eps(i);
+    energy = total * units::kHartreeInEv;
+    if (!std::isfinite(energy))
+        throw std::runtime_error("DFTB0: non-finite energy");
+    internal::build_density(c, n_ao, n_occ, 2., P);
+    internal::ps_diagonal(P, S, n_ao, populations);
+    for (int a = 0; a < n_at; ++a)
+    {
+        charges[a] = threeob[a]->n_val;
+        for (int i = ao0[a]; i < ao0[a + 1]; ++i)
+            charges[a] -= populations[i];
+        if (!std::isfinite(charges[a]))
+            throw std::runtime_error("DFTB0: non-finite Mulliken charge");
+    }
+    if (!want_forces)
+        return;
+    internal::weighted_density(c, eps, n_ao, n_occ, 2., W, scratch);
+    for (auto& row : rows)
+        std::ranges::fill(row.forces, std::array<double, 3>{});
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static, 1) num_threads(workers) if (workers > 1)
+#endif
+    for (int a = 0; a < n_at; ++a)
+    { // NOLINT(openmp-exception-escape): validated pairs and preallocated scratch
+#ifdef _OPENMP
+        const int thread = omp_get_thread_num();
+#else
+        constexpr int thread = 0;
+#endif
+        auto& row = rows[thread];
+        auto& [dh, ds] = derivatives[thread];
+        const auto& ea = *threeob[a];
+        bonds(a, row, [&](int b, const auto& bond) {
+            const auto& [r, x, y, z] = bond;
+            const auto& eb = *threeob[b];
+            const double slope = internal::rep_3ob_dr(internal::pair_3ob(ea.z, eb.z), r) / r;
+            std::array force{x * slope, y * slope, z * slope};
+            if (r < internal::sk_cutoff_3ob(ea.z, eb.z))
+            {
+                internal::fill_sk_block_deriv_3ob(ea, eb, ea.z, eb.z, x, y, z, r, dh, ds, 0, 0);
+                // d = R_b - R_a. The transpose doubles P dH - W dS.
+                for (int j = 0; j < eb.n_ao; ++j)
+                {
+                    for (int i = 0; i < ea.n_ao; ++i)
+                    {
+                        const double p = P(ao0[a] + i, ao0[b] + j);
+                        const double w = W(ao0[a] + i, ao0[b] + j);
+                        for (int k = 0; k < 3; ++k)
+                            force[k] += 2 * (p * dh[k](i, j) - w * ds[k](i, j));
+                    }
+                }
+            }
+            for (int k = 0; k < 3; ++k)
+            {
+                row.forces[a][k] += force[k];
+                row.forces[b][k] -= force[k];
+            }
+        });
+    }
+    for (int a = 0; a < n_at; ++a)
+    {
+        std::array<double, 3> sum{};
+        for (const auto& row : rows)
+        {
+            for (int k = 0; k < 3; ++k)
+                sum[k] += row.forces[a][k];
+        }
+        fx[a] = sum[0] * units::kHartreePerBohrInEvPerAngstrom;
+        fy[a] = sum[1] * units::kHartreePerBohrInEvPerAngstrom;
+        fz[a] = sum[2] * units::kHartreePerBohrInEvPerAngstrom;
+        if (!std::isfinite(fx[a]) || !std::isfinite(fy[a]) || !std::isfinite(fz[a]))
+            throw std::runtime_error("DFTB0: non-finite force");
+    }
+}
+
+DFTB0::DFTB0(DftbBoundary boundary, DftbSkSet sk_set) : sk_set_(sk_set), boundary_(boundary)
+{
+    if (sk_set != DftbSkSet::MioSketch && sk_set != DftbSkSet::ThreeOb)
+        throw std::invalid_argument("DFTB0: invalid Slater-Koster set");
+    if (sk_set == DftbSkSet::ThreeOb && boundary == DftbBoundary::lattice)
+        throw std::invalid_argument("DFTB0: 3ob requires boundary=cluster");
     if (boundary != DftbBoundary::cluster && boundary != DftbBoundary::lattice)
         throw std::invalid_argument("DFTB0: invalid boundary");
 }
@@ -437,17 +625,19 @@ void DFTB0::set_k_points(const ATV::electronic::MonkhorstPack& points)
 
 const NeighborConsumer* DFTB0::as_neighbor_consumer() const
 {
-    return boundary_ == DftbBoundary::lattice ? this : nullptr;
+    return boundary_ == DftbBoundary::lattice || sk_set_ == DftbSkSet::ThreeOb ? this : nullptr;
 }
 
 AccReal DFTB0::neighbor_cutoff() const
 {
+    if (sk_set_ == DftbSkSet::ThreeOb)
+        return internal::DftbImages::bond_cutoff();
     return workspace_ && workspace_->lattice ? internal::Dftb0Lattice::cutoff() / workspace_->length : 0.;
 }
 
 std::span<const GhostField> DFTB0::declare_ghosts() const
 {
-    if (boundary_ == DftbBoundary::cluster)
+    if (!as_neighbor_consumer())
         return {};
     static constexpr std::array positions = {GhostField::read_each_step(kAtom_x, "DFTB0"),
                                              GhostField::read_each_step(kAtom_y, "DFTB0"),
@@ -472,7 +662,7 @@ std::vector<std::vector<double>> DFTB0::last_eigenvalues() const
     for (auto& row : bands)
     {
         for (double& e : row)
-            e = in_frame_units_(e);
+            e = in_frame_units_(sk_set_ == DftbSkSet::ThreeOb ? e * units::kHartreeInEv : e);
     }
     return bands;
 }
@@ -490,10 +680,10 @@ void DFTB0::prepare_(const Frame& frame, bool allow_resize)
             throw std::invalid_argument("DFTB0: basis dimensions changed, rebuild the driver before launch");
         workspace_ = std::make_unique<Workspace>(frame, *this);
     }
-    if (!workspace_->lattice)
+    if (!as_neighbor_consumer())
         return;
-    if (!(frame.box.volume() > 0) || !std::isfinite(frame.box.volume()) ||
-        frame.box.periodic() != std::array{true, true, true})
+    if (workspace_->lattice && (!(frame.box.volume() > 0) || !std::isfinite(frame.box.volume()) ||
+                                frame.box.periodic() != std::array{true, true, true}))
         throw std::invalid_argument("DFTB0: lattice requires a three-dimensional periodic cell");
     for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
     {
@@ -504,6 +694,8 @@ void DFTB0::prepare_(const Frame& frame, bool allow_resize)
                 throw std::invalid_argument("DFTB0: non-finite position");
         }
     }
+    if (!workspace_->lattice)
+        return;
     const auto native = units::PhysicalUnits::from_style("electronic");
     const auto run = units::has_frame_units(frame) ? units::PhysicalUnits::from_style(units::frame_profile(frame),
                                                                                       units::reduced_reference(frame))
@@ -540,9 +732,18 @@ void DFTB0::evaluate_(const Frame& frame, bool want_forces, bool stress, const L
     }
     prepare_(frame, run == nullptr);
     auto& work = *workspace_;
-    if (work.lattice)
+    if (as_neighbor_consumer())
     {
         auto solve = [&](const LaunchContext& ctx) {
+            if (sk_set_ == DftbSkSet::ThreeOb)
+            {
+                // Positions are in Å even if the driver published its list in another unit.
+                const auto* parent = ctx.runtime.exec.inherited_units;
+                const double reach = run ? cutoff_conversion(parent ? *parent : ctx.runtime.units)(neighbor_cutoff())
+                                         : neighbor_cutoff();
+                work.solve_3ob(internal::DftbImages(ctx, reach), want_forces);
+                return;
+            }
             work.energy =
                 work.lattice->solve(ctx, work.length, want_forces || stress, work.charges, work.fx, work.fy, work.fz);
         };

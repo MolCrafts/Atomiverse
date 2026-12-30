@@ -151,6 +151,7 @@ fem.elastic-modes,finite-elements/dynamics-vibration-modes
 scf.uhf-stability,hartree-fock/hf-stability-analysis
 path.dimer,optimization/dimer
 fem.tet4-nodal,finite-elements/linear-tetrahedron-4-nodes
+semiempirical.dftb0-3ob,semiempirical/dftb0
 semiempirical.dftb0-periodic,semiempirical/dftb0-periodic
 scf.ubse,excited-states/spin-conserving-bse-g0w0-uhf
 scf.qmmm-electrostatic,multiscale/electrostatic-embedding

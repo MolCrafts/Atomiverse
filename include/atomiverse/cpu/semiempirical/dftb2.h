@@ -23,7 +23,7 @@
 namespace ATV::cpu::semiempirical
 {
 
-/// @brief Which static SK parameter set DFTB2 / DFTB3 uses.
+/// @brief Static SK parameter set for DFTB0, DFTB2 and DFTB3.
 ///
 /// Hubbard derivatives \(U^{\mathrm d}\) and collinear spin constants \(W\)
 /// are **not** part of the SK set: the caller gives them through
