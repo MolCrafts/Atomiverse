@@ -1,8 +1,8 @@
 #pragma once
-
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
+#include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
@@ -14,10 +14,10 @@
 
 namespace atv_perf
 {
-/// @brief Use unshifted LJ interactions with unit pair weights.
-inline void attach_liquid(auto& driver)
+inline void attach_lj(auto& driver)
 {
     using namespace ATV;
+
     driver.set_units("lj");
     driver.set_neighbor(cpu::NeighborList<>{2.5, 0.3});
     cpu::PairLJCut pair(1, 1, 2.5);
@@ -25,13 +25,13 @@ inline void attach_liquid(auto& driver)
     driver.set_evaluator(std::move(pair));
 }
 
-/// @brief Equilibrate wrapped chains of length side at reduced density 0.8.
-inline void equilibrate_chains(ATV::cpu::Frame& frame, ATV::cpu::md::MD& melt, int side)
+inline void prepare_chain_melt(ATV::cpu::md::MD& melt, ATV::cpu::Frame& frame, int side)
 {
     using namespace ATV;
     const int n = side * side * side;
     const double edge = std::cbrt(n / 0.8);
     const double spacing = edge / side;
+
     frame.box = cpu::Box::cubic(edge);
     std::mt19937_64 rng(20261029);
     std::normal_distribution<double> velocity(0, std::numbers::sqrt2);
@@ -56,7 +56,7 @@ inline void equilibrate_chains(ATV::cpu::Frame& frame, ATV::cpu::md::MD& melt, i
             frame.add_bond(i, i + 1, i % side % 2);
     }
 
-    attach_liquid(melt);
+    attach_lj(melt);
     melt.set_integrator(cpu::md::VelocityVerlet{0.002});
     melt.set_evaluator(cpu::BondHarmonic{{30, 30}, {spacing, spacing}});
     melt.build();

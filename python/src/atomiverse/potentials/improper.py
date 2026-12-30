@@ -22,7 +22,10 @@ Cvff = _cpp.ImproperCvff
 #: conservative away from the roundoff correction for |cos θ| > 1.
 CosineSquared = _cpp.ImproperCosineSquared
 
-__all__ = ["CosineSquared", "Cvff", "Harmonic"]
+#: Ordered I,J,K,L umbrella. IL leaves the IJK plane about I.
+Umbrella = _cpp.ImproperUmbrella
+
+__all__ = ["CosineSquared", "Cvff", "Harmonic", "Umbrella"]
 
 if hasattr(_cpp, "ImproperClass2"):
     Class2 = _cpp.ImproperClass2

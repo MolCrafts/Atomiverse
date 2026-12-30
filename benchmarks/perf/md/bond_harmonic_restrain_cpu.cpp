@@ -5,7 +5,6 @@
 // LAMMPS 22 Jul 2025 Update 4 repeated run 0 pre yes post no ten times per sample.
 // Native 0.255148 s vs 0.985292 s. Python Evaluate.run 0.499013 s vs 1.026666 s.
 
-#include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/potentials/bond_harmonic_restrain.h"
 #include "chain_melt.h"
 #include "snapshot.h"
@@ -27,12 +26,12 @@ ATV_PERF_CASE(s, {"md.bond-harmonic-restrain-cpu",
     const int n = side * side * side;
     cpu::Frame frame(n);
     cpu::md::MD melt;
-    equilibrate_chains(frame, melt, side);
+    prepare_chain_melt(melt, frame, side);
     cpu::Frame reference(frame);
     atv_perf::advance(melt, frame, 10);
 
     cpu::Evaluate eval;
-    attach_liquid(eval);
+    attach_lj(eval);
     eval.set_evaluator(cpu::BondHarmonicRestrain{{2, 3.5}});
     eval.build();
     eval.run(reference);

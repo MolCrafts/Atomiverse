@@ -6,10 +6,12 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "atomiverse/core/role.h"
 #include "atomiverse/cpu/bias/collective_variable.h"
+#include "atomiverse/cpu/bias/coordination_cv.h"
 #include "atomiverse/cpu/component/bias.h"
 
 namespace ATV::cpu::bias
@@ -17,7 +19,7 @@ namespace ATV::cpu::bias
 
 class RmsdCV;
 
-/// @brief Harmonic restraint. Built-in distance, angle, dihedral and RMSD CVs also
+/// @brief Harmonic restraint. Built-in distance, angle, dihedral, coordination and RMSD CVs also
 /// contribute the requested virial. Torsion differences are direct by default.
 class HarmonicBias : public cpu::Bias
 {
@@ -38,8 +40,28 @@ class HarmonicBias : public cpu::Bias
     HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k, std::optional<double> lower,
                  std::optional<double> upper);
 
+    /// @brief Restrain the smooth number of contacts on a single rank.
+    /// @param cv Coordination switch in run length units.
+    /// @param k Positive stiffness [run energy].
+    /// @param center Target contact count [dimensionless].
+    HarmonicBias(CoordinationCV cv, double k, double center);
+
+    /// @brief Inspect the coordinate owned by this window.
+    /// @return A read-only pointer valid for the lifetime of the window.
+    [[nodiscard]] std::variant<const CollectiveVariable*, const CoordinationCV*> cv() const
+    {
+        if (const auto* contacts = std::get_if<CoordinationCV>(&cv_))
+            return contacts;
+        return std::get<OwnedCV>(cv_).get();
+    }
+    /// @brief Window stiffness.
     /// @return Force constant [run energy / CV-unit²].
-    [[nodiscard]] double k() const { return k_; }
+    [[nodiscard]] double k() const noexcept { return k_; }
+    /// @brief Point target, reduced modulo 2π for a periodic torsion.
+    /// @return Target coordinate [CV unit].
+    /// @throws std::domain_error For an interval or a one-sided restraint.
+    [[nodiscard]] double center() const;
+
     /// @return Lower bound or point center [CV unit], if present.
     [[nodiscard]] std::optional<double> lower() const { return lower_; }
     /// @return Upper bound or point center [CV unit], if present.
@@ -47,6 +69,14 @@ class HarmonicBias : public cpu::Bias
 
     /// @brief Whether the bias wraps torsion differences. The measured CV stays signed.
     [[nodiscard]] bool periodic() const { return periodic_; }
+
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override
+    {
+        return std::get_if<CoordinationCV>(&cv_);
+    }
+    [[nodiscard]] bool requires_full_frame() const override { return as_neighbor_consumer() != nullptr; }
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
+
     [[nodiscard]] std::string name() const override { return "harmonic_bias"; }
     /* role via Potential/kind base */
 
@@ -58,7 +88,8 @@ class HarmonicBias : public cpu::Bias
 
   private:
     friend class HarmonicWindows;
-    std::unique_ptr<CollectiveVariable> cv_;
+    using OwnedCV = std::unique_ptr<CollectiveVariable>;
+    std::variant<OwnedCV, CoordinationCV> cv_;
     double k_;
     std::optional<double> lower_;
     std::optional<double> upper_;

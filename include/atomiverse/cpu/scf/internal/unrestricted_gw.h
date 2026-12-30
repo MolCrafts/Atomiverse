@@ -2,7 +2,6 @@
 /// @brief Spectral G0W0 data retained for the spin-conserving response.
 #pragma once
 
-#include <algorithm>
 #include <array>
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
@@ -24,13 +23,6 @@ struct UnrestrictedGW
     std::array<RealMatrix, 2> vv;
     xt::xtensor<double, 2> qp;
 };
-
-/// Lower triangle in row order, with symmetric addressing.
-inline int symmetric_pair(int p, int q)
-{
-    const int hi = std::max(p, q);
-    return hi * (hi + 1) / 2 + std::min(p, q);
-}
 
 /// Return the finite-width diagonal root seeded at center [Ha].
 /// Columns hold the poles and squared residues for each intermediate orbital.

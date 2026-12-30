@@ -27,7 +27,7 @@ ATV_PERF_CASE(s, {"md.improper-cosine-squared-cpu",
     const int n = side * side * side;
     cpu::Frame frame(n);
     cpu::md::MD melt;
-    equilibrate_chains(frame, melt, side);
+    prepare_chain_melt(melt, frame, side);
 
     for (int i = 0; i < n; ++i)
     {
@@ -35,7 +35,7 @@ ATV_PERF_CASE(s, {"md.improper-cosine-squared-cpu",
             frame.add_improper(i, i + 1, i + 2, i + 3, i % 2);
     }
     cpu::Evaluate eval;
-    attach_liquid(eval);
+    attach_lj(eval);
     eval.set_evaluator(cpu::ImproperCosineSquared{{2, 3.25}, {0, 27 * std::numbers::pi / 180}});
     eval.build();
     Timer timer(s, eval, frame, s.steps(10));

@@ -83,12 +83,10 @@ bonds per line of 37, 24,642 bonds). In metal units use
 (best of five fresh ladders after one warm-up, excluding setup of the input).
 The canonical weight ratio has a closed form with no executable to time.
 
-One component timed inside a stock driver, one row of
-[`components/catalog.h`](components/catalog.h) each; the row builds
-`component.<name>-cpu` and `component.<name>-cuda`. The time of a sample is the
-time the engine's profile attributes to that component, in every phase it runs
-in. [`components/host.h`](components/host.h) chooses the driver around it and
-the checks from what the component declares:
+Each `ATV_COMPONENT` row times one component inside a stock driver. A sample
+sums the profile time for that component across all its phases.
+[`components/host.h`](components/host.h) chooses the driver and checks
+from what the component declares.
 
 | Component | Driver | Checks |
 | --- | --- | --- |
@@ -96,10 +94,25 @@ the checks from what the component declares:
 | integrator, thermostat, observer, ... | MD of a Lennard-Jones liquid | the state stays finite |
 | optimizer | Minimize on a Lennard-Jones crystal, restarted per sample | the energy does not rise |
 
-Reduced units, density 0.8, `--size`³ atoms (32, even). `atv_perf list` shows
-the rows. To add a component, include its header in `catalog_cpu.cpp` and
-`catalog_cuda.cu` and write one `ATV_COMPONENT` row in `catalog.h`. A component
-that runs on one backend only has its row in the file of that backend.
+Use `atv_perf list` to see the compiled cases. Most liquid and lattice cases
+use reduced units, density 0.8 and `--size`³ atoms. The water case counts
+molecules and the cylindrical pore takes the number of axial layers.
+For `md.wall-region-cpu`, every sample starts a fresh trajectory from the
+same pore. The timer includes neighbor construction and the full Verlet run.
+With `--timing components`, the JSON profile covers all measured repeats
+and excludes warm-up. For example, `--steps 10 --repeats 3` reports 30 steps.
+Use `component.wall.region-cpu` for the wall force alone.
+
+- For a shared case, include the component headers in
+  [`catalog_cpu.cpp`](components/catalog_cpu.cpp) and
+  [`catalog_cuda.cu`](components/catalog_cuda.cu). Add one `ATV_COMPONENT` row
+  to [`catalog.h`](components/catalog.h) for both `component.<name>-cpu`
+  and `component.<name>-cuda`.
+- For a CPU-only case, add a source under [`catalog_cpu/`](components/catalog_cpu/)
+  with `#include "../case_cpu.h"`, the component header and its row.
+  Add one sorted `atv_perf_cases` line with the required domains to
+  [`cases.cmake`](cases.cmake). Including `catalog.h` here would register
+  the shared cases twice.
 
 ### md
 
@@ -319,6 +332,15 @@ for six waters (18 atoms). For `atv.scf.UHFHessian(ref).run(frame)` with
 OH and three waters (11 atoms), the best times were 27.1657 s and 41.8628 s.
 The one-minute load average ranged from 121 to 204 across these trials.
 
+For `scf.gcp`, time Python `Evaluate.run(frame)` with `GCP.Method.HF3c`
+and `NeighborList(60, 0.3)` in electron units on an isolated 180 × 180
+graphene rhombus (64,800 atoms, C–C 2.683 Bohr). Alternate with simple-dftd3
+1.7.0 `dftd3_get_counterpoise` (HF/MINIX, 60 Bohr, energy and gradient).
+One AMD EPYC 9655 thread took 0.958521 s and 25.5811 s respectively
+(best of three after warm-up, unchanged over five).
+Rounding the carbon Slater exponents to single precision in the analytic
+2s overlap explains the 8.9853e-6 Ha difference to within 5.4e-9 Ha.
+
 `atv_perf run --case scf.dmet-cpu --size 92 --threads 1 --json scf.dmet-cpu.json`
 times one-shot molecular DMET including RHF/STO-3G (energy tolerance 1e-12 Ha,
 residual tolerance 1e-9) and the impurity FCI solves. Here `--size` counts hydrogen
@@ -448,6 +470,8 @@ thread).
 
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
+| `semiempirical.gfn1-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `formamide polyene` | SCC and analytic forces. The suite uses 88 formamide molecules on both backends. |
+| `semiempirical.gfn1-orbitals-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `polyene` | SCC and analytic forces. `--size` counts double bonds. Check the level count, shell residual and frontier gap. |
 | `semiempirical.nddo-forces-cold-cuda` | `semiempirical/nddo_forces.cu` | CUDA, SEMIEMPIRICAL, EVALUATE, FP64 | `am1 rm1 mndo pm3` | fresh CUDA method, `forces()`; CPU twin, monomer OpenMOPAC pins |
 | `semiempirical.nddo-forces-resident-cuda` | `semiempirical/nddo_forces.cu` | as above | `<method>-fixed|moving` | `--steps` (20) resident Evaluate steps; CPU twin at the final geometry |
 | `semiempirical.nddo-energy-cold-cuda` | `semiempirical/nddo_energy.cu` | as above | `am1 rm1` | fresh CUDA method, `run()` (energy, charges); CPU twin, net charge, monomer pins |
@@ -458,6 +482,12 @@ thread).
 | `semiempirical.nddo-forces-warm-cpu` | `semiempirical/nddo_forces_cpu.cpp` | SEMIEMPIRICAL | `<method>-fixed|moving` | `--steps` (20) calls on one CPU method; cold restart at the final geometry |
 | `semiempirical.nddo-energy-cold-cpu` | `semiempirical/nddo_energy_cpu.cpp` | SEMIEMPIRICAL | `am1 rm1` | fresh CPU method, `run()`; net charge, monomer pins |
 | `semiempirical.nddo-energy-warm-cpu` | `semiempirical/nddo_energy_cpu.cpp` | SEMIEMPIRICAL | `am1 rm1` | `--steps` (20) `run()` calls on one CPU method; cold restart, net charge, monomer pins |
+
+For all-trans C560H562 (1122 atoms, 3364 spatial levels), alternate
+`atv_perf run --case semiempirical.gfn1-orbitals-cpu --variant polyene --size 280 --threads 1 --warmup 0 --repeats 1`
+with `xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --etemp 300 --acc 0.0001 --iterations 500 --norestart --grad --json`.
+The maximum shell residual target is 2e-9 e. On AMD EPYC 9655 with one thread each,
+the best of five after warm-up was 68.8326 s for Atomiverse and 72.4271 s for xtb 6.8.0.
 
 See [`semiempirical/nddo_forces/README.md`](semiempirical/nddo_forces/README.md)
 and [`semiempirical/nddo_energy/README.md`](semiempirical/nddo_energy/README.md)
