@@ -12,7 +12,9 @@ def test_ea_adc3_keeps_reference_alive():
     frame = h2_frame(0.8)
     frame["atoms"]["atomic_number"] = np.array([2, 1], dtype=np.uint32)
     frame["atoms"]["mass"] = np.array([4.0026, 1.008])
-    mf = atv.scf.RHF("STO-3G", charge=1)
+    mf = atv.scf.RHF("STO-3G", charge=1, max_iter=200)
+    mf.set_init_guess("minao")
+    mf.set_convergence(1e-11, 1e-9)
     solver = atv.scf.ADC(mf)
     mf.calc_energy(frame)
     energy = frame.meta["energy"]
