@@ -153,7 +153,7 @@ semiempirical.gfn0-forces,semiempirical/gfn0,xtb,--size 256
 semiempirical.gfn1,semiempirical/gfn1,xtb,--size 88
 semiempirical.gfn2,semiempirical/gfn2,xtb,
 semiempirical.gfn2-open-shell,semiempirical/gfn2,xtb,--size 384 --threads 1
-semiempirical.gfn2-spin,semiempirical/gfn2-spin-polarization,tblite,--size 416 --threads 1
+semiempirical.gfn2-spin,semiempirical/gfn2-spin-polarization,tblite,--variant peptide --size 152 --threads 1
 semiempirical.ipea-forces,semiempirical/ipea-xtb,xtb,--size 256
 semiempirical.ipea-hessian,semiempirical/ipea-xtb,xtb,
 semiempirical.nddo-forces-cold,semiempirical/nuclear-forces-chno-molecules,MOPAC,--variant am1 --size 128 --threads 1
