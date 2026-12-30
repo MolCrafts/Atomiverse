@@ -594,6 +594,12 @@ ATV_PERF_CASE(
         });
 }
 
+ATV_CALL("mbd-forces", methanols, 5, {
+    RHF hf{BasisSet::STO3G, 0, 1e-11, 200};
+    hf.set_convergence(1e-11, 1e-9);
+    return magnitude(MBD{hf}.calc_forces(frame).forces);
+});
+
 // Hartree-Fock and its options
 ATV_CALL("hf-damping", waters, 16, {
     auto hf = rhf();

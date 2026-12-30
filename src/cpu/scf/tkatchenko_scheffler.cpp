@@ -128,12 +128,24 @@ std::vector<double> TkatchenkoScheffler::calc_volumes(Frame& frame)
     if (!std::holds_alternative<RHF*>(reference_))
         throw std::invalid_argument("TS calc_volumes requires RHF");
     auto& hf = *std::get<RHF*>(reference_);
+    const auto pack = solve_rhf(hf, frame, nullptr);
+    const auto density = hf.determinant().density_total();
+    return internal::TsGrid(pack, density).volumes();
+}
+
+internal::IntegralView TkatchenkoScheffler::solve_rhf(RHF& hf, Frame& frame, GradientResult* forces)
+{
     validate_reference(hf, frame);
-    hf.calc_energy(frame);
+    if (forces)
+        *forces = hf.calc_forces(frame);
+    else
+        hf.calc_energy(frame);
     if (!hf.converged() || !hf.has_result())
         throw std::runtime_error("Hirshfeld volumes require a converged RHF density");
-    const auto density = hf.determinant().density_total();
-    return internal::TsGrid(hf.integral_view_(), density).volumes();
+    const auto pack = hf.integral_view_();
+    if (forces)
+        check_hessian_preconditions("Hirshfeld response", hf.converged(), hf.stop_reason(), pack);
+    return pack;
 }
 
 template <bool forces, class Method>

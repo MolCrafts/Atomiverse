@@ -8,6 +8,8 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/gpw/internal/mbd_dispersion.h"
+#include "atomiverse/cpu/scf/internal/ts_grid.h"
+#include "atomiverse/cpu/scf/internal/ts_host.h"
 #include "atomiverse/cpu/scf/tkatchenko_scheffler.h"
 #include "atomiverse/cpu/units/frame.h"
 
@@ -21,7 +23,9 @@ MBD::MBD(double beta, double damping) : beta_(beta), damping_(damping)
 
 MBD::MBD(RHF& reference, double beta, double damping) : MBD(beta, damping) { reference_ = &reference; }
 
-double MBD::calc_energy(const Frame& frame)
+namespace
+{
+void validate_frame(const Frame& frame)
 {
     const int n = frame.nlocal();
     if (n <= 0 || frame.nghost() != 0 || frame.box.volume() != 0)
@@ -31,6 +35,21 @@ double MBD::calc_energy(const Frame& frame)
         if (!frame.has("atoms", key) || frame.block("atoms").unset(key))
             throw std::invalid_argument(std::string("MBD requires atoms.") + key + " for every atom");
     }
+}
+} // namespace
+
+const MBD::Correction& MBD::correction() const
+{
+    if (!correction_)
+        throw std::logic_error("MBD requires a successful calc_forces call");
+    return *correction_;
+}
+
+double MBD::calc_energy(const Frame& frame)
+{
+    correction_.reset();
+    validate_frame(frame);
+    const int n = frame.nlocal();
     if (units::needs_conversion(frame, "electronic"))
         return calc_energy(units::convert(frame, "electronic"));
     std::vector<double> volumes;
@@ -38,8 +57,9 @@ double MBD::calc_energy(const Frame& frame)
     {
         // The bare RHF energy belongs to the reference. Keep the input Frame read-only.
         Frame work = frame;
-        // TS damping does not enter the stockholder integral.
-        volumes = TkatchenkoScheffler(*reference_, 0.94, 20.0).calc_volumes(work);
+        const auto pack = TkatchenkoScheffler::solve_rhf(*reference_, work, nullptr);
+        const auto density = reference_->determinant().density_total();
+        volumes = internal::TsGrid(pack, density).volumes();
     }
     else
     {
@@ -50,6 +70,42 @@ double MBD::calc_energy(const Frame& frame)
             throw std::invalid_argument("MBD requires one atoms.hirshfeld_ratio per atom");
         volumes.assign(ratio.data(), ratio.data() + n);
     }
+    return dispersion(frame, volumes, nullptr);
+}
+
+GradientResult MBD::calc_forces(Frame& frame)
+{
+    correction_.reset();
+    if (!reference_ || reference_->charge() != 0)
+        throw std::invalid_argument("MBD forces require a neutral RHF reference");
+    validate_frame(frame);
+    const auto compute = [&](Frame& work) {
+        GradientResult result;
+        const auto pack = TkatchenkoScheffler::solve_rhf(*reference_, work, &result);
+        const auto& det = reference_->determinant();
+        const auto density = det.density_total();
+        const internal::TsGrid grid(pack, density);
+        Correction correction;
+        const double energy = dispersion(work, grid.volumes(), &correction);
+        RealMatrix gradient = -correction.fixed_forces;
+        grid.add_rhf_response(det, correction.adjoint, gradient);
+        correction.total = GradientResult{FromHartreeBohr{}, gradient, energy};
+        internal::apply_ts_correction(work, result, correction.total);
+        correction_ = std::move(correction);
+        return result;
+    };
+    // Avoid publishing the bare RHF forces if screening or response fails.
+    if (units::needs_conversion(frame, "electronic"))
+        return units::evaluate_in(frame, "electronic", compute);
+    Frame work(frame);
+    auto result = compute(work);
+    units::publish_electronic_results(work, frame);
+    return result;
+}
+
+double MBD::dispersion(const Frame& frame, const std::vector<double>& volumes, Correction* correction)
+{
+    const int n = frame.nlocal();
     const auto numbers = frame.span(kAtom_atomic_number);
     const auto x = frame.span(kAtom_x);
     const auto y = frame.span(kAtom_y);
@@ -58,7 +114,20 @@ double MBD::calc_energy(const Frame& frame)
     constexpr double scale = units::kAngstromInBohr;
     for (int i = 0; i < n; ++i)
         positions[i] = {scale * x[i], scale * y[i], scale * z[i]};
-    return gpw::internal::mbd_rsscs_energy({numbers.data(), numbers.data() + n}, positions, nullptr, false, beta_,
-                                           damping_, volumes, nullptr, &screened_alpha_);
+    gpw::internal::MbdDerivatives derivatives;
+    const double energy = gpw::internal::mbd_rsscs_energy({numbers.data(), numbers.data() + n}, positions, nullptr,
+                                                          false, beta_, damping_, volumes, nullptr, &screened_alpha_,
+                                                          correction ? &derivatives : nullptr);
+    if (correction)
+    {
+        correction->adjoint = std::move(derivatives.adjoint);
+        correction->fixed_forces = xt::empty<double>({n, 3});
+        for (int i = 0; i < n; ++i)
+        {
+            for (int d = 0; d < 3; ++d)
+                correction->fixed_forces(i, d) = -derivatives.gradient[i][d];
+        }
+    }
+    return energy;
 }
 } // namespace ATV::cpu::scf

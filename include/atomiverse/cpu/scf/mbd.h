@@ -1,9 +1,12 @@
 #pragma once
 
+#include <optional>
 #include <vector>
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/hirshfeld_ratio.h"
+
+#include "atomiverse/cpu/scf/gradient_result.h"
 
 namespace ATV::cpu::scf
 {
@@ -35,14 +38,35 @@ class MBD
     /// @return Dispersion energy [Ha].
     double calc_energy(const Frame& frame);
 
+    /// @brief Calculate relaxed RHF + MBD forces for a neutral closed shell.
+    /// @param frame Unboxed H/C/O geometry. Receives total energy and forces in Frame units.
+    /// @return Total energy [eV] and forces [eV/Å]. Requires the RHF constructor.
+    GradientResult calc_forces(Frame& frame);
+
+    /// @brief Dispersion terms from a relaxed force calculation, in Frame order.
+    struct Correction
+    {
+        GradientResult total;                ///< Relaxed dispersion alone [eV, eV/Å].
+        xt::xtensor<double, 2> fixed_forces; ///< Dispersion at fixed volume ratios [Ha/Bohr].
+        std::vector<double> adjoint;         ///< dE/d(V/V_free) [Ha].
+    };
+
+    /// @brief Inspect the most recent force evaluation.
+    /// @return Dispersion terms. Throws before calc_forces or after an energy-only call.
+    [[nodiscard]] const Correction& correction() const;
+
     /// @brief Static screened isotropic polarizabilities from the last successful evaluation.
     /// @return Values in Frame order [Bohr³], empty before the first evaluation.
     [[nodiscard]] const std::vector<double>& screened_alpha() const { return screened_alpha_; }
 
   private:
+    double dispersion(const Frame& frame, const std::vector<double>& volumes, Correction* correction);
+    std::optional<Correction> correction_;
     RHF* reference_ = nullptr;
     double beta_;
     double damping_;
     std::vector<double> screened_alpha_;
 };
 } // namespace ATV::cpu::scf
+
+namespace ATV::cpu::scf

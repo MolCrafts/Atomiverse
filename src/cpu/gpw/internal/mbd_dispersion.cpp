@@ -21,6 +21,7 @@
 #include "atomiverse/core/dispersion/internal/ts_tables.h"
 #include "atomiverse/cpu/gpw/internal/periodic.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
@@ -488,9 +489,9 @@ class IsolatedCoupling
 {
   public:
     IsolatedCoupling(const std::vector<std::array<double, 3>>& pos, const std::vector<double>& radius, double beta,
-                     double steepness)
+                     double steepness, bool derivatives)
         : dim_(3 * static_cast<int>(pos.size())), matrix_(9 * pos.size() * pos.size()), rhs_(9 * pos.size()),
-          work_(64 * static_cast<std::size_t>(dim_))
+          work_(64 * static_cast<std::size_t>(dim_)), derivatives_(derivatives)
     {
         const int n = static_cast<int>(pos.size());
         Frame frame(n);
@@ -547,7 +548,7 @@ class IsolatedCoupling
 
     // Solve AX = 1_N ⊗ I_3. Each block of X sums one block row of the inverse,
     // including the response of every other atom. Only three RHS are needed.
-    void screen(std::vector<double>& alpha, const std::vector<double>& sigma)
+    void screen(std::vector<double>& alpha, const std::vector<double>& sigma, double weight)
     {
         const auto assemble = [&] {
             for (std::size_t i = 0; i < alpha.size(); ++i)
@@ -570,6 +571,7 @@ class IsolatedCoupling
             rhs_[k + (k % 3) * dim_] = 1.0;
         constexpr int nrhs = 3;
         int info = 0;
+        std::vector<int> pivots;
         dpotrf_("L", &dim_, matrix_.data(), &dim_, &info);
         if (info == 0)
         {
@@ -579,15 +581,17 @@ class IsolatedCoupling
         {
             // Indefinite response is not itself a negative coupled mode.
             assemble();
-            std::vector<int> pivots(dim_);
+            pivots.resize(dim_);
             const int lwork = static_cast<int>(work_.size());
             dsysv_("L", &dim_, &nrhs, matrix_.data(), &dim_, pivots.data(), rhs_.data(), &dim_, work_.data(), &lwork,
                    &info);
         }
         if (info != 0)
             throw std::runtime_error("MBD: screening solve failed with info=" + std::to_string(info));
+        if (derivatives_)
+            screens_.push_back({matrix_, std::move(pivots), rhs_, alpha, sigma, weight});
         for (std::size_t i = 0; i < alpha.size(); ++i)
-            alpha[i] = (rhs_[3 * i] + rhs_[3 * i + 1 + dim_] + rhs_[3 * i + 2 + std::size_t{2} * dim_]) / 3.0;
+            alpha[i] = trace_field(rhs_, i);
     }
 
     long double coupled_frequencies(const Oscillators& atoms, const std::vector<double>& pre, double beta,
@@ -604,7 +608,7 @@ class IsolatedCoupling
         }
         int info = 0;
         const int lwork = static_cast<int>(work_.size());
-        dsyev_("N", "L", &dim_, matrix_.data(), &dim_, rhs_.data(), work_.data(), &lwork, &info);
+        dsyev_(derivatives_ ? "V" : "N", "L", &dim_, matrix_.data(), &dim_, rhs_.data(), work_.data(), &lwork, &info);
         if (info != 0)
             throw std::runtime_error("MBD: coupled eigensolve failed with info=" + std::to_string(info));
         long double sum = 0;
@@ -618,12 +622,181 @@ class IsolatedCoupling
         return sum;
     }
 
+    // Blood-Forsythe et al., Chem. Sci. 7, 1712 (2016). The scalar energy needs
+    // one adjoint per frequency, not a 3N x 3N inverse per perturbation.
+    internal::MbdDerivatives reverse(const Oscillators& atoms, const std::vector<double>& pre,
+                                     const std::vector<double>& radius, std::span<const double> volumes, double beta,
+                                     double steepness)
+    {
+        const auto n = atoms.alpha.size();
+        internal::MbdDerivatives result;
+        result.gradient.resize(n);
+        result.adjoint.resize(n);
+
+        // G = dE/dH = U diag(lambda^(-1/2)) U^T / 4, including degenerate modes.
+        for (int k = 0; k < dim_; ++k)
+        {
+            const double scale = 0.5 / std::sqrt(std::sqrt(rhs_[k]));
+            for (int row = 0; row < dim_; ++row)
+                matrix_[static_cast<std::size_t>(k) * dim_ + row] *= scale;
+        }
+        std::vector<double> g(matrix_.size());
+        linalg::internal::syrk_lower('N', dim_, dim_, 1., matrix_.data(), dim_, 0., g.data(), dim_);
+
+        // Accumulate derivatives with respect to log(A), log(Omega).
+        // R' = R_free (A / alpha_free)^(1/3) has no explicit volume dependence.
+        std::vector<double> log_alpha(n), log_omega(n);
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            const double w = atoms.omega[i];
+            log_omega[i] = -1.5 * w;
+            for (int a = 0; a < 3; ++a)
+                log_omega[i] += 2 * w * w * g[(3 * i + a) * (dim_ + 1)];
+        }
+        for (const auto& p : pairs_)
+        {
+            Block bar{};
+            for (int a = 0; a < 3; ++a)
+            {
+                for (int b = 0; b < 3; ++b)
+                    bar[a][b] = 2 * g[(3 * p.i + a) * dim_ + 3 * p.j + b] * pre[3 * p.i] * pre[3 * p.j];
+            }
+            const double coupling = p.contract(bar, atoms.radius, {}, beta, steepness, result.gradient, log_alpha);
+            for (const auto i : {p.i, p.j})
+            {
+                log_omega[i] += coupling;
+                log_alpha[i] += 0.5 * coupling;
+            }
+        }
+        for (std::size_t i = 0; i < n; ++i)
+            log_alpha[i] -= 2 * log_omega[i];
+
+        for (const auto& screen : screens_)
+        {
+            // X = M^-1 J. Solve M^T Y = dE/dX using the same factorization.
+            // Omega = 4 sum_u w_u s(u)^2 / (pi A^2), s = tr(X_i)/3.
+            std::ranges::fill(rhs_, 0.);
+            for (std::size_t i = 0; i < n; ++i)
+            {
+                const double alpha = atoms.alpha[i];
+                const double s = trace_field(screen.fields, i);
+                const double ds = screen.weight == 0
+                                      ? log_alpha[i] / alpha
+                                      : 8 * screen.weight * s * log_omega[i] / (M_PI * alpha * alpha * atoms.omega[i]);
+                for (int a = 0; a < 3; ++a)
+                    rhs_[3 * i + a * (dim_ + 1)] = ds / 3;
+            }
+            const int nrhs = 3;
+            int info = 0;
+            if (screen.pivots.empty())
+                dpotrs_("L", &dim_, &nrhs, screen.factors.data(), &dim_, rhs_.data(), &dim_, &info);
+            else
+                dsytrs_("L", &dim_, &nrhs, screen.factors.data(), &dim_, screen.pivots.data(), rhs_.data(), &dim_,
+                        &info);
+            if (info != 0)
+                throw std::runtime_error("MBD: adjoint screening solve failed with info=" + std::to_string(info));
+            // dE = -tr(Y^T dM X). The free oscillator frequency is independent
+            // of v, so d(1/alpha(u))/d log(v) = -1/alpha(u).
+            for (std::size_t k = 0; k < rhs_.size(); ++k)
+            {
+                const auto i = (k % dim_) / 3;
+                result.adjoint[i] += rhs_[k] * screen.fields[k] / screen.alpha[i];
+            }
+            for (const auto& p : pairs_)
+            {
+                if (p.short_range == 0)
+                    continue;
+                const auto bar = screening_block(p, screen.fields);
+                p.contract(bar, radius, screen.sigma, beta, steepness, result.gradient, result.adjoint);
+            }
+        }
+        for (std::size_t i = 0; i < volumes.size(); ++i)
+            result.adjoint[i] /= volumes[i];
+        return result;
+    }
+
   private:
+    using Block = std::array<std::array<double, 3>, 3>;
     struct Pair
     {
         std::size_t i, j;
         double x, y, z, r, short_range;
+
+        // Contract the independent block with c (q I + t nn^T) / r^3.
+        // At short range q = erf(zeta) - theta, b = 2 zeta² theta,
+        // t = b - 3q. Their log(zeta) derivatives are b and -2 zeta² b.
+        double contract(const Block& bar, std::span<const double> radius, std::span<const double> sigma, double beta,
+                        double steepness, std::vector<std::array<double, 3>>& gradient,
+                        std::vector<double>& log_ratio) const
+        {
+            const double n[]{x / r, y / r, z / r};
+            double trace = 0, project = 0;
+            double action[3]{};
+            for (int a = 0; a < 3; ++a)
+            {
+                trace += bar[a][a];
+                for (int b = 0; b < 3; ++b)
+                {
+                    project += n[a] * bar[a][b] * n[b];
+                    action[a] += (bar[a][b] + bar[b][a]) * n[b];
+                }
+            }
+            const double sum = radius[i] + radius[j];
+            const double scale = beta * sum;
+            const double f = sigma.empty() ? damping_fermi(r, scale, steepness) : 1 - short_range;
+            const double c = sigma.empty() ? f : short_range;
+            const double inv3 = 1 / (r * r * r);
+            double q = 1, t = -3, width = 0;
+            if (!sigma.empty())
+            {
+                const double si = sigma[i] * sigma[i], sj = sigma[j] * sigma[j];
+                const double zeta = r / std::sqrt(si + sj);
+                const double theta = 2 * zeta / std::sqrt(M_PI) * std::exp(-zeta * zeta);
+                const double b = 2 * zeta * zeta * theta;
+                q = std::erf(zeta) - theta;
+                t = b - 3 * q;
+                width = c * inv3 * b * (trace - 2 * zeta * zeta * project);
+                log_ratio[i] -= width * si / (3 * (si + sj));
+                log_ratio[j] -= width * sj / (3 * (si + sj));
+            }
+            const double bare = inv3 * (q * trace + t * project);
+            const double value = c * bare;
+            const double damping = (sigma.empty() ? 1 : -1) * steepness * r / scale * f * (1 - f) * bare;
+            log_ratio[i] -= damping * radius[i] / (3 * sum);
+            log_ratio[j] -= damping * radius[j] / (3 * sum);
+            for (int a = 0; a < 3; ++a)
+            {
+                const double dr =
+                    ((damping + width - 3 * value) * n[a] + c * inv3 * t * (action[a] - 2 * project * n[a])) / r;
+                gradient[i][a] += dr;
+                gradient[j][a] -= dr;
+            }
+            return value;
+        }
     };
+
+    double trace_field(const std::vector<double>& field, std::size_t i) const
+    {
+        return (field[3 * i] + field[3 * i + 1 + dim_] + field[3 * i + 2 + std::size_t{2} * dim_]) / 3.0;
+    }
+
+    Block screening_block(const Pair& p, const std::vector<double>& fields) const
+    {
+        Block bar{};
+        for (int a = 0; a < 3; ++a)
+        {
+            for (int b = 0; b < 3; ++b)
+            {
+                for (int k = 0; k < 3; ++k)
+                {
+                    const auto i = 3 * p.i + a + k * dim_;
+                    const auto j = 3 * p.j + b + k * dim_;
+                    bar[a][b] -= rhs_[i] * fields[j] + fields[i] * rhs_[j];
+                }
+            }
+        }
+        return bar;
+    }
 
     void diagonal(std::size_t i, double value)
     {
@@ -646,6 +819,15 @@ class IsolatedCoupling
     int dim_;
     std::vector<Pair> pairs_;
     std::vector<double> matrix_, rhs_, work_;
+    bool derivatives_;
+    struct Screen
+    {
+        std::vector<double> factors;
+        std::vector<int> pivots;
+        std::vector<double> fields, alpha, sigma;
+        double weight;
+    };
+    std::vector<Screen> screens_;
 };
 
 /// Self-consistent screening by the short-range coupling.
@@ -669,7 +851,7 @@ Oscillators screened_oscillators(const Oscillators& atoms, const std::vector<std
         }
         if (isolated)
         {
-            isolated->screen(alpha, sigma);
+            isolated->screen(alpha, sigma, freq_w[iu]);
         }
         else
         {
@@ -757,17 +939,24 @@ namespace internal
 
 double mbd_rsscs_energy(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos_bohr,
                         const double cell_bohr[3], bool periodic, double beta, double a_fermi,
-                        const std::vector<double>& vol_ratio, const int* k_mesh_in, std::vector<double>* screened_alpha)
+                        const std::vector<double>& vol_ratio, const int* k_mesh_in, std::vector<double>* screened_alpha,
+                        MbdDerivatives* derivatives)
 {
     constexpr int kDefaultMesh[3] = {2, 2, 2};
     const int* k_mesh = k_mesh_in ? k_mesh_in : kDefaultMesh;
     check_mbd_input(Z, pos_bohr, cell_bohr, periodic, beta, a_fermi, vol_ratio, {k_mesh, 3});
+    if (derivatives && periodic)
+        throw std::invalid_argument("MBD screening derivatives require an isolated molecule");
     if (Z.empty())
+    {
+        if (derivatives)
+            *derivatives = {};
         return 0.0;
+    }
     const auto free_atoms = free_oscillators(Z, vol_ratio);
     std::optional<IsolatedCoupling> isolated;
     if (!periodic)
-        isolated.emplace(pos_bohr, free_atoms.radius, beta, a_fermi);
+        isolated.emplace(pos_bohr, free_atoms.radius, beta, a_fermi, derivatives != nullptr);
     auto atoms = screened_oscillators(free_atoms, pos_bohr, beta, a_fermi, isolated ? &*isolated : nullptr, cell_bohr);
 
     std::vector<double> pre;
@@ -789,6 +978,8 @@ double mbd_rsscs_energy(const std::vector<int>& Z, const std::vector<std::array<
     else
     {
         coupled = isolated->coupled_frequencies(atoms, pre, beta, a_fermi);
+        if (derivatives)
+            *derivatives = isolated->reverse(atoms, pre, free_atoms.radius, vol_ratio, beta, a_fermi);
     }
     if (screened_alpha)
         *screened_alpha = std::move(atoms.alpha);

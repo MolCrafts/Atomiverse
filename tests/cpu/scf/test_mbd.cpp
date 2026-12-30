@@ -7,6 +7,8 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/unit_constants.h"
+#include "atomiverse/cpu/scf/rhf.h"
+#include "support/mbd_trimer.h"
 
 namespace
 {
@@ -133,5 +135,49 @@ TEST(MBD, CalcEnergyRejectsEmptyOrGhostAtoms)
     frame.set_nlocal(1);
     frame.set_nghost(1);
     EXPECT_THROW(model.calc_energy(frame), std::invalid_argument);
+}
+
+TEST(MBD, CalcForcesRelaxesTheHirshfeldDensity)
+{
+    constexpr double force_unit = units::kHartreeInEv * units::kAngstromInBohr;
+    for (const auto& pin : atv_test::Reference::load<std::array<atv_test::MbdTrimer, 2>>("molecular_mbd_forces"))
+    {
+        Frame frame(9);
+        for (int i = 0; i < 9; ++i)
+        {
+            frame.span(kAtom_atomic_number)[i] = i % 3 == 0 ? 8 : 1;
+            frame.span(kAtom_x)[i] = pin.xyz[i][0] * units::kBohrInAngstrom;
+            frame.span(kAtom_y)[i] = pin.xyz[i][1] * units::kBohrInAngstrom;
+            frame.span(kAtom_z)[i] = pin.xyz[i][2] * units::kBohrInAngstrom;
+        }
+        scf::RHF hf(scf::BasisSet::STO3G, 0, 1e-11, 200);
+        hf.set_convergence(1e-11, 1e-9);
+        MBD model(hf);
+        const auto result = model.calc_forces(frame);
+        const auto& corr = model.correction();
+        EXPECT_NEAR(corr.total.energy / units::kHartreeInEv, pin.energy, 1e-8);
+        EXPECT_NEAR(result.energy / units::kHartreeInEv, pin.rhf + pin.energy, 1e-8);
+        EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), result.energy);
+        EXPECT_DOUBLE_EQ(frame.meta.get(kEnergyElectronic), result.energy);
+        int d = 0;
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        {
+            double net = 0;
+            for (int i = 0; i < 9; ++i)
+            {
+                EXPECT_NEAR(corr.adjoint[i], pin.adjoint[i], 1e-8);
+                EXPECT_EQ(frame.span(key)[i], static_cast<StorageReal>(result.forces(i, d)));
+                net += result.forces(i, d) / force_unit;
+                for (int h = 0; h < 2; ++h)
+                {
+                    EXPECT_NEAR(corr.fixed_forces(i, d), pin.fixed_fd[h][i][d], 2e-6);
+                    EXPECT_NEAR(corr.total.forces(i, d) / force_unit, pin.relaxed[h][i][d], 2e-6);
+                    EXPECT_NEAR(result.forces(i, d) / force_unit, pin.total[h][i][d], 2e-6);
+                }
+            }
+            EXPECT_NEAR(net, 0, 2e-6);
+            ++d;
+        }
+    }
 }
 } // namespace
