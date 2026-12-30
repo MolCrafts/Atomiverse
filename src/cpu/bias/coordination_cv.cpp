@@ -72,8 +72,8 @@ double CoordinationCV::evaluate(const LaunchContext& ctx, double* gradient, md::
             const int partners = ((mask[i] & 1) << 1) | ((mask[i] & 2) >> 1);
             if (!partners)
                 continue;
-            pairs.for_each(i, [&](int j, double dx, double dy, double dz, double r2) {
-                if (!(partners & mask[j]) || i == j || r2 >= outer)
+            const auto accumulate = [&](int j, double dx, double dy, double dz, double r2) {
+                if (r2 >= outer)
                     return;
                 if (r2 <= inner)
                 {
@@ -107,7 +107,8 @@ double CoordinationCV::evaluate(const LaunchContext& ctx, double* gradient, md::
                 }
                 if (strain)
                     sum.strain.add_pair(dx, dy, dz, gx, gy, gz);
-            });
+            };
+            pairs.for_each(i, accumulate, [&](int j) { return i != j && (partners & mask[j]); });
         }
         partials_[c] = sum;
     }
