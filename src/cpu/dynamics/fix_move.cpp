@@ -18,6 +18,8 @@ namespace ATV::cpu::md
 FixMove::FixMove(Triple point, Triple axis, double period, int type_id, double dt)
     : type_id_(type_id), timestep_(checked_timestep(dt))
 {
+    if (type_id < 0)
+        throw std::invalid_argument("FixMove: use a nonnegative atom type_id");
     for (int k = 0; k < 3; ++k)
     {
         if (!std::isfinite(point[k]) || !std::isfinite(axis[k]))
@@ -44,30 +46,30 @@ void FixMove::build(const BuildContext& ctx)
         throw std::runtime_error("FixMove: spatial decomposition is unsupported; "
                                  "trajectory origins are not migrated");
     }
+    if (!timestep_)
+        throw std::runtime_error("FixMove: register VelocityVerlet to supply the timestep");
     origins_.clear();
     origin_time_.reset();
-    origin_set_ = false;
     internal::for_each_move_origin(ctx.frame, owned_count(ctx), type_id_, [&](int, TagInt tag, const auto& origin) {
         if (!origins_.emplace(tag, origin).second)
             throw std::invalid_argument("FixMove: selected atoms must have unique global tags");
     });
     if (origins_.empty())
-        throw std::runtime_error("FixMove: no atoms of requested type");
-    origin_set_ = true;
+        throw std::runtime_error("FixMove: no atoms of requested type, set atoms.type_id to select driven atoms");
 }
 
 void FixMove::initialize_forces(const LaunchContext& ctx)
 {
     // Continuation can refresh forces without rebuilding the origins.
-    if (!origin_time_)
-        origin_time_ = ctx.runtime.md.clock.time_at(ctx.step, timestep_);
+    if (!origin_time_ && timestep_)
+        origin_time_ = ctx.runtime.md.clock.time_at(ctx.step, *timestep_);
     launch(ctx);
 }
 
 void FixMove::launch(const LaunchContext& ctx)
 {
-    if (!origin_set_)
-        return;
+    if (!timestep_ || origins_.empty())
+        throw std::runtime_error("FixMove: build the trajectory with a timestep before launch");
     if (multi_rank_dd(ctx.runtime))
     {
         throw std::runtime_error("FixMove: spatial decomposition is unsupported; "
@@ -114,7 +116,7 @@ void FixMove::launch(const LaunchContext& ctx)
     auto vz_a = ctx.frame.span(kAtom_vz);
     const auto image = std::as_const(ctx.frame).span(kAtom_image);
     // The driver numbers the first drift zero.
-    const double t = ctx.runtime.md.clock.time_at(ctx.step + 1, timestep_) - origin_time_.value_or(0.0);
+    const double t = ctx.runtime.md.clock.time_at(ctx.step + 1, *timestep_) - origin_time_.value_or(0.0);
     const auto drift = [&](auto trajectory) {
         bool first = true;
         for (int i = 0; i < n; ++i)
@@ -170,7 +172,6 @@ void FixMove::destroy(const DestroyContext& /*ctx*/)
 {
     origins_.clear();
     origin_time_.reset();
-    origin_set_ = false;
 }
 
 } // namespace ATV::cpu::md

@@ -1,12 +1,7 @@
 /// @file cpu/semiempirical/td_dftb2.h
 /// @brief Excited-state result types of the linear-response TD-DFTB (Casida)
-///        solver on an SCC-DFTB2 ground state (public, **result-only** header —
-///        `cpu/scf/tdhf.h` precedent).
-///
-/// User path: `cpu::semiempirical::DFTB2::td_casida(frame, n_states, channel)`
-/// (see `dftb2.h`). The Casida assembly, the Slater–Koster / γ tables and the
-/// self-consistent-charge solve are private workspace of `DFTB2` and are not
-/// part of this header — there is no `*Config` bag, no `*System`, no factory.
+///        solver on an SCC-DFTB2 or molecular SCC-DFTB3 ground state.
+///        See DFTB2::td_casida and DFTB3::td_casida.
 ///
 /// Reference: T. A. Niehaus, S. Suhai, F. Della Sala, P. Lugli, M. Elstner,
 /// G. Seifert, Th. Frauenheim, "Tight-binding approach to time-dependent
@@ -20,12 +15,13 @@
 namespace ATV::cpu::semiempirical
 {
 
-/// @brief Spin symmetry of the excitation out of a closed-shell SCC-DFTB2
+/// @brief Spin symmetry of the excitation out of a closed-shell SCC
 ///        reference (dimensionless selector).
 ///
 /// - `singlet`: spin-conserving channel, coupling kernel
 ///   \(K^{S}_{ia,jb}=\sum_{AB}q^{ia}_A\gamma_{AB}q^{jb}_B\) — the same
-///   \(\gamma_{AB}\) [eV] the second-order SCC energy uses.
+///   \(\gamma_{AB}\) [eV] the second-order SCC energy uses. For DFTB3 replace γ by the
+///   full charge Hessian at the converged electron excess.
 /// - `triplet`: magnetization channel, on-site kernel
 ///   \(K^{T}_{ia,jb}=\sum_{A}q^{ia}_A W_A q^{jb}_A\). \(W_A\) [eV] is the
 ///   highest-occupied atomic orbital (HOAO) diagonal of

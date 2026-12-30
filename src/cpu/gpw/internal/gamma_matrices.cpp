@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "atomiverse/core/internal/environment.h"
+#include "atomiverse/cpu/device/chunked_range.h"
 #include "atomiverse/cpu/gpw/internal/one_electron.h"
 
 namespace ATV::cpu::gpw::internal
@@ -167,11 +168,15 @@ struct LocalPotential
         }
     }
 
-    /// Add c ⟨p|V|q⟩ of one atom at the image nearest to the product center P,
+    /// Visit c ⟨p|V|q⟩ of one atom at the image nearest to the product center P,
     /// unless its largest possible magnitude is below the screen.
-    void add_atom(const GpwAtom& atom, const Prim& p, const Prim& q, const double P[3], double bound, double c,
-                  double& sum) const
+    template <class Visit>
+    void visit_atom(int index, const Prim& p, const Prim& q, const double P[3], double bound, double c,
+                    Visit visit) const
     {
+        const auto& atom = atoms[index];
+        if (atom.cloc.empty())
+            return;
         const double width = widest_potential(atom);
         const double kappa = 1.0 / (2.0 * width * width);
         const double g = p.alpha + q.alpha;
@@ -187,12 +192,12 @@ struct LocalPotential
         }
         if (bound * std::exp(-(g * kappa / (g + kappa)) * distance2) < kBuildScreen)
             return;
-        if (!atom.cloc.empty())
-            sum += c * gth_local_sr(p, q, center, atom.rloc, atom.cloc);
+        visit(index, c * gth_local_sr(p, q, center, atom.rloc, atom.cloc));
     }
 
-    /// Add c ⟨p|V|q⟩ summed over the atoms near the product of p and q.
-    void add_pair(const GridPrimitive& bra, const GridPrimitive& ket, double c, double& sum) const
+    /// Visit c ⟨p|V|q⟩ for the atoms near the product of p and q.
+    template <class Visit>
+    void visit_pair(const GridPrimitive& bra, const GridPrimitive& ket, double c, Visit visit) const
     {
         const double a = bra.alpha;
         const double b = ket.alpha;
@@ -214,16 +219,15 @@ struct LocalPotential
         // passes its own screen.
         const double kappa = 1.0 / (2.0 * widest * widest);
         const double radius = std::sqrt(std::max(0.0, std::log(bound / kBuildScreen) * (g + kappa) / (g * kappa)));
-        bins.query(P, radius,
-                   [&](int atom) { add_atom(atoms[static_cast<std::size_t>(atom)], p, q, P, bound, c, sum); });
+        bins.query(P, radius, [&](int atom) { visit_atom(atom, p, q, P, bound, c, visit); });
     }
 
     /// ⟨μ|V|ν⟩ with the ket summed over its images. The potential is short, so
     /// each atom needs only the image nearest to the product.
-    [[nodiscard]] double element(const GridBasisFunction& mu, const GridBasisFunction& nu, const int m[3],
-                                 double reach) const
+    template <class Visit>
+    void for_each_term(const GridBasisFunction& mu, const GridBasisFunction& nu, const int m[3], double reach,
+                       Visit visit) const
     {
-        double sum = 0.0;
         for (const GridPrimitive& p : mu)
         {
             for (const GridPrimitive& q : nu)
@@ -241,11 +245,10 @@ struct LocalPotential
                     GridPrimitive image = q;
                     for (int d = 0; d < 3; ++d)
                         image.center[d] += shift[d];
-                    add_pair(p, image, c, sum);
+                    visit_pair(p, image, c, visit);
                 });
             }
         }
-        return sum;
     }
 };
 
@@ -432,10 +435,65 @@ GammaMatrices gamma_matrices(const GpwAoBasis& ao, const std::vector<GpwAtom>& a
     for_each_pair(ao, cell, periodic, bins, [&](int i, int j, double reach) {
         contracted_ST_periodic(ao.basis[i], ao.basis[j], cell, ao.mimg, reach, m.S(i, j), m.T(i, j));
         if (!local_on_grid)
-            m.V_pseudo(i, j) = local.element(ao.basis[i], ao.basis[j], ao.mimg, reach);
+        {
+            double sum = 0.0;
+            local.for_each_term(ao.basis[i], ao.basis[j], ao.mimg, reach, [&](int, double term) { sum += term; });
+            m.V_pseudo(i, j) = sum;
+        }
     });
     add_nonlocal(m.V_pseudo, ao, atoms, cell, bins);
     return m;
+}
+
+void add_local_gamma_forces(const GpwGeometry& geometry, std::span<const std::array<GridBasisFunction, 3>> derivatives,
+                            std::span<const std::array<double, 3>> radii, std::span<const int> owner,
+                            const int images[3], const linalg::RealMatrix& density,
+                            std::vector<std::array<double, 3>>& forces)
+{
+    const auto& ao = geometry.ao;
+    const bool periodic = images[0] != 0 || images[1] != 0 || images[2] != 0;
+    const LocalPotential local(geometry.atoms, geometry.cell.data(), periodic);
+    // Each surviving derivative integral contributes once to each moving center.
+    // Fixed chunks bound scratch space and preserve the sum order at any thread count.
+    const device::ChunkedRange rows(ao.nb(), device::block_reduce_chunks(forces.size() * sizeof(forces.front())));
+    using Forces = std::vector<std::array<double, 3>>;
+    std::vector<Forces> partial(rows.chunks(), Forces(forces.size()));
+#pragma omp parallel for schedule(dynamic, 1)
+    for (long chunk = 0; chunk < rows.chunks(); ++chunk)
+    {
+        auto& delta = partial[chunk];
+        for (long mu = rows.begin(chunk); mu < rows.end(chunk); ++mu)
+        {
+            const int bra = owner[mu];
+            for (int nu = 0; nu < ao.nb(); ++nu)
+            {
+                const double weight = 2.0 * density(mu, nu);
+                if (weight == 0.0)
+                    continue;
+                for (int d = 0; d < 3; ++d)
+                {
+                    // Translational invariance gives ∂_C V = −(∂_A + ∂_B) V.
+                    // Symmetry of P accounts for the ket in the factor two.
+                    local.for_each_term(derivatives[mu][d], ao.basis[nu], images, radii[mu][d] + ao.radii[nu],
+                                        [&](int center, double term) {
+                                            if (center == bra)
+                                                return;
+                                            const double f = weight * term;
+                                            delta[bra][d] -= f;
+                                            delta[center][d] += f;
+                                        });
+                }
+            }
+        }
+    }
+    for (const auto& delta : partial)
+    {
+        for (std::size_t a = 0; a < forces.size(); ++a)
+        {
+            for (int d = 0; d < 3; ++d)
+                forces[a][d] += delta[a][d];
+        }
+    }
 }
 
 RealMatrix gamma_overlap(const GpwAoBasis& ao, const double cell[3], bool periodic)

@@ -28,6 +28,11 @@ def water(data):
         i, j = np.tril_indices(sum(2 * ell + 1 for ell, _ in kind.shells))
         rows.append([np.full_like(i, tag), i, j, [next(values) for _ in i], [next(values) for _ in i]])
     assert next(values, None) is None
+    return atv.gpw.GapwAugmentation(kinds), projected_frame(numbers, rows), energy, np.array(expected)
+
+
+def projected_frame(numbers, rows):
+    """Attach tagged primitive projection triangles to the water frame."""
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     frame.box = molpy.Box.cube(10)
@@ -41,7 +46,7 @@ def water(data):
     for key, col in zip(("tag", "i", "j", "hard", "soft"), np.hstack(rows), strict=True):
         block.insert(key, col.astype(np.float64 if key in ("hard", "soft") else np.int32))
     frame["gapw"] = block
-    return atv.gpw.GapwAugmentation(kinds), frame, energy, np.array(expected)
+    return frame
 
 
 @pytest.mark.parametrize("via_gpw", [False, True])
