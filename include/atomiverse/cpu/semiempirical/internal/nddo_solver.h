@@ -13,24 +13,13 @@
 #include "atomiverse/cpu/semiempirical/nddo_fock.h"
 #include "atomiverse/cpu/semiempirical/nddo_hcore.h"
 #include "atomiverse/cpu/semiempirical/nddo_matrix.h"
-// internal only
+#include "atomiverse/semiempirical/nddo_controls.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV::cpu::semiempirical
+{
 
-struct NDDOConfig {
-    ATV::semiempirical::SemiEmpiricalMethod method =
-        ATV::semiempirical::SemiEmpiricalMethod::AM1;
-    int charge = 0;
-    int multiplicity = 1;
-    int max_iter = 200;
-    double density_tol = 1.0e-8;
-    double energy_tol = 1.0e-10;
-    bool sqm = false;
-};
-
-struct NDDOScfState {
+struct NDDOScfState
+{
     std::vector<double> initial_diagonal_density;
     std::vector<double> initial_packed_density;
     std::vector<double> initial_spin_density;
@@ -57,18 +46,22 @@ struct NDDOScfState {
 /// F P - P F) for the next diagonalization; energy and the density/energy
 /// convergence residuals always use the unextrapolated F(P).
 /// Forces feed Evaluate / MD / Minimize through `AM1` / `RM1`.
-class NDDOSolver {
+class NDDOSolver : public ATV::semiempirical::NddoControls
+{
   public:
-    explicit NDDOSolver(NDDOConfig config);
+    /// @param method Parameter set.
+    /// @param charge Total molecular charge [e].
+    /// @param multiplicity Spin multiplicity 2S+1.
+    /// @param sto6g STO-6G overlaps and rounded electrostatic constants.
+    explicit NDDOSolver(ATV::semiempirical::SemiEmpiricalMethod method = ATV::semiempirical::SemiEmpiricalMethod::AM1,
+                        int charge = 0, int multiplicity = 1, bool sto6g = false);
 
     void build(const cpu::Frame& reference);
 
-    /// @brief Update numeric SCF controls without rebuilding method workspace.
-    /// @param max_iter Positive SCF iteration budget.
-    /// @param density_tol Positive finite packed-density residual tolerance [e].
-    /// @param energy_tol Positive finite energy-change tolerance [eV].
-    /// @throws std::invalid_argument if any supplied control is invalid.
-    void set_scf_controls(int max_iter, double density_tol, double energy_tol);
+    /// @brief Take the tolerances and the iteration cap of the owning method.
+    ///        The workspace stays.
+    /// @param method Owner of this solver.
+    void set_controls(const ATV::semiempirical::NddoControls& method);
 
     /// @brief Guess Fock and warm-start density for one SCF.
     /// @param frame Geometry [Å]. Not modified.
@@ -104,15 +97,15 @@ class NDDOSolver {
 
     /// @brief Max absolute packed-density change of this iteration.
     /// @return |ΔP|, or +∞ before `scf_density`.
-    const double& density_residual() const { return scf_delta_; }
+    [[nodiscard]] const double& density_residual() const { return scf_delta_; }
 
     /// @brief Absolute total-energy change of this iteration [eV].
     /// @return |ΔE| [eV], or +∞ before `scf_check`.
-    const double& energy_residual() const { return scf_energy_delta_; }
+    [[nodiscard]] const double& energy_residual() const { return scf_energy_delta_; }
 
     /// @brief Max |F P - P F| of the last Fock build [eV]; the DIIS residual.
     /// @return Commutator norm, or +∞ before the first `scf_fock`.
-    double commutator_residual() const { return scf_commutator_; }
+    [[nodiscard]] double commutator_residual() const { return scf_commutator_; }
 
     /// @brief Mutable result of the SCF in progress or just finished.
     ATV::semiempirical::NDDOResult& result() { return result_; }
@@ -124,41 +117,37 @@ class NDDOSolver {
     /// or a non-finite derivative.
     ATV::semiempirical::NDDOResult& compute_forces(cpu::Frame& frame);
 
-    const ATV::semiempirical::NDDOResult& last_result() const {
-        return result_;
-    }
-    const NDDOConfig& config() const { return config_; }
-    const NDDOSystem& system() const { return system_; }
-    const NDDOScfState& state() const { return state_; }
-    bool built() const noexcept { return built_; }
-    bool has_density() const noexcept { return has_density_; }
+    [[nodiscard]] const ATV::semiempirical::NDDOResult& last_result() const { return result_; }
+    [[nodiscard]] const NDDOSystem& system() const { return system_; }
+    [[nodiscard]] const NDDOScfState& state() const { return state_; }
+    [[nodiscard]] bool built() const noexcept { return built_; }
+    [[nodiscard]] bool has_density() const noexcept { return has_density_; }
 
   protected:
     void validate_supported_atoms_(const cpu::Frame& frame) const;
 
   private:
     /// Per-thread force workspace, retained across force evaluations.
-    struct ForceThread {
+    struct ForceThread
+    {
         NDDOSystem pair;
         std::vector<double> forces;
     };
-    int force_thread_count_() const noexcept;
-    int dense_thread_count_() const noexcept;
+    [[nodiscard]] int force_thread_count_() const noexcept;
+    [[nodiscard]] int dense_thread_count_() const noexcept;
     /// F(P) of the current SCF density, from cached two-center blocks.
     void build_scf_focks_();
-    double commutator_(const std::vector<double>& fock,
-                       const std::vector<double>& density, double* error);
+    double commutator_(const std::vector<double>& fock, const std::vector<double>& density, double* error);
     /// Pulay DIIS on F(P): fills `scf_fock_diis_` and the commutator norm.
     void extrapolate_fock_();
+    /// Density for the gradient; `trial` stores it when it is not the SCF one.
+    const std::vector<double>& relaxed_projector_(std::vector<double>& trial);
     /// One (i, j) pair's fixed-density gradient added into `forces`.
-    void
-    accumulate_pair_force_(int i, int j,
-                           const std::array<const StorageReal*, 3>& coordinates,
-                           const std::vector<double>& projector,
-                           NDDOSystem& pair, std::vector<double>& forces) const;
+    void accumulate_pair_force_(int i, int j, const std::array<const StorageReal*, 3>& coordinates,
+                                const std::vector<double>& projector, NDDOSystem& pair,
+                                std::vector<double>& forces) const;
 
-  private:
-    NDDOConfig config_;
+    bool sto6g_;
     bool built_ = false;
     bool has_density_ = false;
     int n_atoms_ = 0;
@@ -189,9 +178,8 @@ class NDDOSolver {
     std::vector<double> scf_coeff_;
     /// Pulay history: packed F(P), strict-lower commutators and their Gram.
     static constexpr int kDiisVectors = 6;
-    std::array<std::vector<double>, kDiisVectors> diis_fock_, diis_error_,
-        beta_history_;
-    std::array<double, kDiisVectors * kDiisVectors> diis_gram_{};
+    std::array<std::vector<double>, kDiisVectors> diis_fock_, diis_error_, beta_history_;
+    std::array<double, std::size_t{kDiisVectors} * kDiisVectors> diis_gram_{};
     int diis_count_ = 0, diis_next_ = 0;
     std::vector<double> diis_f_, diis_p_, diis_fp_; ///< Dense n x n scratch.
     double scf_commutator_ = 0.0;
@@ -205,6 +193,4 @@ class NDDOSolver {
     int scf_iter_ = 0;
 };
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

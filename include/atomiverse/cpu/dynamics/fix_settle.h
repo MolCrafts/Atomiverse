@@ -19,60 +19,42 @@
 #include "atomiverse/cpu/component/constraint.h"
 #include "atomiverse/cpu/component/constraint_protocol.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV::cpu::md
+{
 
 /// @brief SETTLE: analytic rigid water constraint (one molecule or list).
 ///
 /// Constructor takes OH and HH target distances [Å]. Add waters by O/H tags
 /// via `add_water(tag_O, tag_H1, tag_H2)`.
 ///
-/// ## What SETTLE actually is
+/// The closed-form solution of the SHAKE equations for a three-site rigid body (Miyamoto & Kollman).
+/// It depends on the *reference* triangle at time `t`, which satisfies the constraints, as well as on
+/// the unconstrained triangle at `t + dt`: the reference is rotated about the unconstrained centre of
+/// mass by three analytic angles (φ about the body x′ axis, ψ about y′, θ about z′).
 ///
-/// SETTLE is the closed-form solution of the SHAKE equations for a three-site
-/// rigid body. It is **not** "snap the triangle back to its ideal shape": the
-/// answer depends on the *reference* (constraint-satisfying) triangle at time
-/// `t` as well as on the unconstrained triangle at `t + dt`. Miyamoto &
-/// Kollman rotate the reference triangle, about the unconstrained
-/// configuration's centre of mass, onto the orientation SHAKE would have
-/// converged to — three rotations (φ about the body x′ axis, ψ about y′, θ
-/// about z′), each with an analytic sine.
+/// Rebuilding the ideal triangle from the unconstrained geometry alone would keep the bond lengths
+/// but may mirror the molecule. Hence the reference snapshot at `initial_integrate` @ −500, ahead of
+/// every integrator, as in `FixRattle`.
 ///
-/// Reconstructing the ideal triangle from the *unconstrained* geometry alone
-/// reproduces the bond lengths and nothing else: with no memory of where the
-/// molecule was, the reconstruction is free to mirror it, and the molecule
-/// teleports every step while the geometry check stays perfectly green. Hence
-/// the reference snapshot at `initial_integrate` @ −500, ahead of every
-/// integrator — the same shadow-array discipline `FixRattle` uses, and for the
-/// same reason.
+/// ## Rows
 ///
-/// ## Rows are not stable
-///
-/// Tags are the identity; rows are a per-rebuild accident (`atom_modify sort`
-/// spatially reorders owned atoms at reneighbour). Rows are therefore
-/// refreshed from the Frame tag index when the row revision changes,
-/// including before the final velocity projection.
+/// Waters are stored by tag, because the atom sort reorders rows. Rows are refreshed from the
+/// Frame tag index when the row revision changes, including before the final velocity projection.
 ///
 /// ## Assumptions
 ///
-/// Three sites, isosceles: the two hydrogens must carry the same mass, which
-/// is what makes the closed form exist. A water whose H masses differ throws
-/// at `build()` rather than being silently mis-constrained — use `FixRattle`,
-/// which is iterative and general.
-class FixSettle : public Constraint,
-                  public ConstraintProvider,
-                  public ForwardPacker,
-                  public cpu::TimestepConsumer {
+/// Three sites, isosceles: the two hydrogens must carry the same mass, which is what makes the
+/// closed form exist. Otherwise `build()` throws; use `FixRattle` there.
+class FixSettle : public Constraint, public ConstraintProvider, public ForwardPacker, public cpu::TimestepConsumer
+{
   public:
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
-    bool timestep_required() const override { return false; }
+    [[nodiscard]] bool timestep_required() const override { return false; }
     /// @brief Update the timestep used for the displacement impulse.
     /// @param dt Positive finite time increment in run units.
-    void set_timestep(double dt) override {
-        if (!std::isfinite(dt) || dt <= 0.0)
-            throw std::invalid_argument(
-                "FixSettle: timestep must be finite and positive");
+    void set_timestep(double dt) override
+    {
+        validate_timestep_(dt);
         dt_ = dt;
     }
 
@@ -80,7 +62,7 @@ class FixSettle : public Constraint,
     /// @param dt Timestep [time, fs in real units].
     /// @param d_oh O–H distance [length, Å in real units] (TIP3P default 0.9572).
     /// @param d_hh H–H distance [length, Å in real units] (TIP3P default 1.5139).
-    FixSettle(double dt, double d_oh = 0.9572, double d_hh = 1.5139);
+    explicit FixSettle(double dt, double d_oh = 0.9572, double d_hh = 1.5139);
 
     /// @brief Register one water by stable tags before build.
     /// @param tag_O Oxygen atom tag.
@@ -88,45 +70,51 @@ class FixSettle : public Constraint,
     /// @param tag_H2 Second hydrogen atom tag.
     void add_water(TagInt tag_O, TagInt tag_H1, TagInt tag_H2);
 
-    std::string name() const override { return "settle"; }
+    [[nodiscard]] std::string name() const override { return "settle"; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
                 ATV::make_binding(ATV::md::Phase::post_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, +200)};
     }
 
-    const ConstraintProvider* as_constraint() const override { return this; }
+    [[nodiscard]] const ConstraintProvider* as_constraint() const override { return this; }
 
     /// @brief SETTLE names its waters by **tag** and hangs them on no topology,
     /// so a rigid-water box can legitimately carry no bonds at all. The Frame
     /// tag index is what turns those tags into rows, every step, after the
     /// spatial sort has renumbered them.
-    bool requires_tag_index() const override { return true; }
+    [[nodiscard]] bool requires_tag_index() const override { return true; }
 
-    int n_constraints(const cpu::Context& /*ctx*/,
-                      const cpu::Frame& /*frame*/) const override {
+    [[nodiscard]] int n_constraints(const cpu::Context& /*ctx*/, const cpu::Frame& /*frame*/) const override
+    {
         return 3 * static_cast<int>(waters_.size());
     }
     /// @brief Three constraints per water, on the oxygen's type; a water
     ///        is counted on the rank owning its oxygen.
-    void count_constraints_by_type(const cpu::Context& ctx,
-                                   const cpu::Frame& frame,
+    void count_constraints_by_type(const cpu::Context& ctx, const cpu::Frame& frame,
                                    std::vector<BigInt>& by_type) const override;
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
-    /// @brief LAMMPS RATTLE/SHAKE packer mode. XSHAKE adds the lattice translation H·pbc [Å].
-    enum class CommMode { XSHAKE, VP, V };
+    /// @brief What the packer sends. XSHAKE adds the lattice translation H·pbc
+    /// [Å].
+    enum class CommMode
+    {
+        XSHAKE,
+        VP,
+        V
+    };
 
     /// @brief Select the packer mode.
     /// @param mode Packer mode.
     void set_comm_mode(CommMode mode) { comm_mode_ = mode; }
 
-    /// @brief Three doubles per atom (x/y/z [Å] or vx/vy/vz [Å/fs]).
+    /// @brief Three doubles per atom (x/y/z [Å] or vx/vy/vz [Å / run time unit]).
     /// @return 3.
-    int comm_forward() const override { return 3; }
+    [[nodiscard]] int comm_forward() const override { return 3; }
 
     /// @brief Pack sendlist rows. XSHAKE adds the image's lattice translation
     ///        `H·pbc` [Å] (general triclinic cells); VP/V do not.
@@ -136,8 +124,7 @@ class FixSettle : public Constraint,
     /// @param pbc_flag 1 when this swap crosses a periodic image.
     /// @param pbc Per-axis image flags in `{-1,0,+1}`.
     /// @return Number of doubles written.
-    int pack_forward_comm(int n, const int* list, double* buf, int pbc_flag,
-                          const int* pbc) override;
+    int pack_forward_comm(int n, const int* list, double* buf, int pbc_flag, const int* pbc) override;
 
     /// @brief Unpack received rows into ghost slots `[first, first+n)`.
     /// @param n Number of ghost rows [dimensionless].
@@ -146,11 +133,17 @@ class FixSettle : public Constraint,
     void unpack_forward_comm(int n, int first, const double* buf) override;
 
   private:
-    struct Water {
-        TagInt o, h1, h2;
+    struct Water
+    {
+        TagInt o{}, h1{}, h2{};
         int io = -1, ih1 = -1, ih2 = -1;
     };
 
+    static void validate_timestep_(double dt)
+    {
+        if (!std::isfinite(dt) || dt <= 0.0)
+            throw std::invalid_argument("FixSettle: timestep must be finite and positive");
+    }
     bool try_resolve_rows_(const Frame& f);
     void resolve_rows_(Frame& f);
     void settle_positions_(Frame& f) const;
@@ -169,6 +162,4 @@ class FixSettle : public Constraint,
     std::uint64_t rows_revision_ = 0;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

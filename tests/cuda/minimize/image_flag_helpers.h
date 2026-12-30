@@ -19,16 +19,17 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "cuda/precision_helpers.h"
 
-namespace atv_test::minimize {
+namespace atv_test::minimize
+{
 
 inline constexpr double kL = 10.0;
 // A drift and wrap each round two positions within a box of edge kL.
-inline constexpr double kImageTol =
-    atv_test::tolerance<ATV::cuda::pos_t>(1e-12, 4 * kL);
+inline constexpr double kImageTol = atv_test::tolerance<ATV::cuda::pos_t>(1e-12, 4 * kL);
 
 // One atom just inside +x with a pre-existing image count past int8 range,
 // pushed out through +x by a unit force.
-inline ATV::cpu::Frame edge_atom(double x0) {
+inline ATV::cpu::Frame edge_atom(double x0)
+{
     using namespace ATV;
     cpu::Frame f(1);
     f.box = cpu::Box::cubic(kL);
@@ -43,44 +44,52 @@ inline ATV::cpu::Frame edge_atom(double x0) {
 }
 
 /// Device copy of a host frame with a unit +x force on atom 0.
-struct EdgeDevice {
+struct EdgeDevice
+{
     ATV::cuda::Frame frame;
     ATV::cuda::Context context;
-    explicit EdgeDevice(const ATV::cpu::Frame& host)
-        : frame(ATV::cpu::to_cuda(host)) {
+    explicit EdgeDevice(const ATV::cpu::Frame& host) : frame(ATV::cpu::to_cuda(host))
+    {
         ATV::cuda::geom_t cell[9];
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 cell[3 * i + j] = host.box.cell()(i, j);
+        }
         context.host_box.assign_cell(cell);
         // Upload resets forces; set the unit +x force directly.
-        ATV::cuda::fixed_t fx{};
-        if (!ATV::cuda::encode_force(1.0, fx))
-            throw std::logic_error("unit force not representable");
-        ATV_CUDA_CHECK(cudaMemcpy(frame.atoms.fx, &fx, sizeof(fx),
-                                  cudaMemcpyHostToDevice));
+        set_force(1.0);
     }
     ~EdgeDevice() { ATV::cuda::destroy(frame); }
-    void set_energy(double e) {
-        ATV_CUDA_CHECK(cudaMemcpy(&frame.scalars->energy, &e, sizeof(e),
-                                  cudaMemcpyHostToDevice));
+    EdgeDevice(const EdgeDevice&) = delete;
+    EdgeDevice& operator=(const EdgeDevice&) = delete;
+    void set_force(double value) const
+    {
+        ATV::cuda::fixed_t fx{};
+        if (!ATV::cuda::encode_force(value, fx))
+            throw std::logic_error("force not representable");
+        ATV_CUDA_CHECK(cudaMemcpy(frame.atoms.fx, &fx, sizeof(fx), cudaMemcpyHostToDevice));
     }
-    ATV::cuda::LaunchContext at(ATV::minimizer::Phase phase) {
-        return {context, frame, ATV::slot_of(phase), 0};
+    void set_energy(double e) const
+    {
+        ATV_CUDA_CHECK(cudaMemcpy(&frame.scalars->energy, &e, sizeof(e), cudaMemcpyHostToDevice));
     }
-    void retrieve(ATV::cpu::Frame& host) {
+    ATV::cuda::LaunchContext at(ATV::minimizer::Phase phase) { return {context, frame, ATV::slot_of(phase), 0}; }
+    void retrieve(ATV::cpu::Frame& host) const
+    {
         ATV_CUDA_CHECK(cudaDeviceSynchronize());
         ATV::cuda::to_cpu(frame, host);
     }
 };
 
-inline double unwrapped_x(const ATV::cpu::Frame& f) {
+inline double unwrapped_x(const ATV::cpu::Frame& f)
+{
     using namespace ATV;
     return f.span(kAtom_x)[0] + kL * f.span(kAtom_image)(0, 0);
 }
 
-inline void expect_crossed_once(const ATV::cpu::Frame& host,
-                                double expected_unwrapped) {
+inline void expect_crossed_once(const ATV::cpu::Frame& host, double expected_unwrapped)
+{
     using namespace ATV;
     EXPECT_EQ(host.span(kAtom_image)(0, 0), 128);
     EXPECT_EQ(host.span(kAtom_image)(0, 1), -3);
@@ -94,7 +103,8 @@ inline void expect_crossed_once(const ATV::cpu::Frame& host,
 ///        moves the atom by `expected_dx` through +x: the wrapped position
 ///        stays in the cell and image x counts the crossing once.
 template <class Optimizer>
-void expect_step_counts_crossing(Optimizer optimizer, double expected_dx) {
+void expect_step_counts_crossing(Optimizer optimizer, double expected_dx)
+{
     ATV::cpu::Frame host = edge_atom(9.95);
     const double u0 = unwrapped_x(host);
     {

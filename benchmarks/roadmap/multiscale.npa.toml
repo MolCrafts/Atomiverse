@@ -1,7 +1,0 @@
-chapter = "multiscale.md"
-label = "Natural population analysis"
-scope = "All-electron RHF water in STO-3G, Cartesian 6-31G* and spherical def2-SVP, and UHF OH and water cation doublets in STO-3G."
-rows = []
-cpu = "implemented"
-cuda = "implemented"
-reason = "Public C++ NPA populations, charges and spin agree with PySCF 2.15.1 within 1e-6 e per atom. Archived cases in regressions/scf/properties/npa."

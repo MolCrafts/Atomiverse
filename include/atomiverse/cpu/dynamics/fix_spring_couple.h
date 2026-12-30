@@ -7,14 +7,15 @@
 #include <vector>
 
 #include "atomiverse/core/binding.h"
-#include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/bias.h"
 
-namespace ATV::cpu::md {
+namespace ATV::cpu::md
+{
 
 /// @brief Harmonic restraint between two unwrapped centers of mass.
-class FixSpringCouple final : public cpu::Bias {
+class FixSpringCouple final : public cpu::Bias
+{
   public:
     /// @brief Couple two nonempty groups, allowing overlap.
     /// @param K Positive stiffness [energy/length²].
@@ -22,15 +23,15 @@ class FixSpringCouple final : public cpu::Bias {
     /// @param group_b Distinct second membership bit.
     /// @param offset Subtracted from B minus A [length], null disables an axis.
     /// @param r0 Nonnegative equilibrium distance [length].
-    FixSpringCouple(double K, int group_a, int group_b,
-                    std::array<std::optional<double>, 3> offset, double r0 = 0);
+    FixSpringCouple(double K, int group_a, int group_b, std::array<std::optional<double>, 3> offset, double r0 = 0);
 
     /// @brief Identify the component.
     /// @return Diagnostic name.
     std::string name() const override { return "fix_spring_couple"; }
     /// @brief Schedule after physical forces.
     /// @return Verlet post-force binding.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, 100)};
     }
     /// @brief Check runtime and Frame fields.
@@ -42,6 +43,30 @@ class FixSpringCouple final : public cpu::Bias {
     /// @brief Accumulate spring energy and requested forces.
     /// @param ctx Current Frame and force request.
     void launch(const LaunchContext& ctx) override;
+    /// @brief Return the stiffness.
+    /// @return Energy per squared length.
+    double stiffness() const noexcept { return k_; }
+    /// @brief Return the first membership bit.
+    /// @return Bit selecting group A.
+    int group_a() const noexcept { return a_; }
+    /// @brief Return the second membership bit.
+    /// @return Bit selecting group B.
+    int group_b() const noexcept { return b_; }
+    /// @brief Return the projected equilibrium offset.
+    /// @return Lengths or null for excluded axes.
+    std::array<std::optional<double>, 3> offset() const noexcept { return offset_; }
+    /// @brief Return the rest length.
+    /// @return Distance in run units.
+    double r0() const noexcept { return r0_; }
+    /// @brief Read the unwrapped center of mass of A.
+    /// @return Cartesian coordinates [length].
+    std::array<double, 3> com_a() const noexcept { return com_a_; }
+    /// @brief Read the unwrapped center of mass of B.
+    /// @return Cartesian coordinates [length].
+    std::array<double, 3> com_b() const noexcept { return com_b_; }
+    /// @brief Read the spring force on B.
+    /// @return Cartesian force in run units.
+    std::array<double, 3> reaction() const noexcept { return {-force_[0], -force_[1], -force_[2]}; }
     /// @brief Read the latest spring contribution.
     /// @return Energy in run units.
     double last_energy() const noexcept { return energy_; }
@@ -51,13 +76,13 @@ class FixSpringCouple final : public cpu::Bias {
     std::array<double, 3> force() const noexcept { return force_; }
     /// @brief Read tension (negative under compression).
     /// @return Signed force magnitude in run units.
-    double signed_magnitude() const noexcept { return signed_magnitude_; }
+    double signed_force() const noexcept { return signed_force_; }
 
   private:
     double k_, r0_;
     int a_, b_;
     std::array<std::optional<double>, 3> offset_;
-    std::array<double, 3> force_{};
-    double energy_ = 0, signed_magnitude_ = 0;
+    std::array<double, 3> force_{}, com_a_{}, com_b_{};
+    double energy_ = 0, signed_force_ = 0;
 };
 } // namespace ATV::cpu::md

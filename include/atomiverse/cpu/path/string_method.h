@@ -2,56 +2,65 @@
 /// @brief Simplified string method (E–Ren–Vanden-Eijnden) (CPU).
 #pragma once
 
-#include <array>
-#include <functional>
 #include <vector>
 
-#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/path/internal/static_forces.h"
+#include "atomiverse/cpu/path/internal/string_band.h"
 
-namespace ATV::cuda::path {
-class StringMethod;
-}
-namespace ATV {
-namespace cpu {
-namespace path {
+namespace ATV::cpu::path
+{
 
 /// @brief Simplified string method with fixed endpoints and uniform Cartesian arc spacing.
-class StringMethod {
+///
+/// Mount the forces with `set_evaluator` and any neighbor list with
+/// `set_neighbor`. The band has converged once the perpendicular force of every
+/// image fell below f_tol (`AllReplicasConverged`), unless `add_criterion`
+/// supplies another requirement.
+class StringMethod : private internal::StaticForces
+{
   public:
-    /// @brief Interior + endpoints count (≥ 3).
-    int n_images = 12;
-    /// @brief Maximum steepest-descent step [length/force].
-    double step = 0.01;
-    /// @brief Outer iterations.
-    BigInt max_iter = 200;
-    /// @brief Stop when max |F_perp| < f_tol.
-    double f_tol = 0.05;
-
     /// @brief Configure a fixed number of images.
     /// @param n_images Image count (≥ 3).
     /// @param step Maximum steepest-descent step [length/force].
     /// @param max_iter Outer iterations.
     /// @param f_tol Perpendicular force threshold [energy/length].
-    explicit StringMethod(int n_images = 12, double step = 0.01,
-                          BigInt max_iter = 200, double f_tol = 0.05);
+    explicit StringMethod(int n_images = 12, double step = 0.01, BigInt max_iter = 200, double f_tol = 0.05);
 
-    /// @brief Write physical energy and all three force columns only.
-    using ForceFn = std::function<void(cpu::Frame&)>;
-    /// @brief Select a physical evaluator.
-    /// @param fn Energy and force callback in consistent units.
-    void set_force_fn(ForceFn fn);
-    /// @brief Select the dimensionless one-particle Müller–Brown potential.
-    void use_muller_brown();
-    /// @brief Select the sum of dimensionless (x²−1)² + (y²+z²)/2 wells.
-    /// @param coupling Nonnegative spring constant between adjacent rows (model units).
-    void use_double_well(double coupling = 0);
+    /// @brief Choose when the band has converged.
+    /// @param f_tol Largest perpendicular force of an image [energy/length] (≥ 0).
+    /// @throws std::invalid_argument when the value is out of range.
+    void set_convergence(double f_tol);
+    /// @brief Choose the largest number of updates.
+    /// @param max_iter Update budget (≥ 1).
+    /// @throws std::invalid_argument when the value is out of range.
+    void set_max_iter(BigInt max_iter);
+
+    /// @return Images with both end points.
+    [[nodiscard]] int n_images() const { return n_images_; }
+    /// @return Largest steepest-descent step [length/force].
+    [[nodiscard]] double step() const { return step_; }
+    /// @return Update budget.
+    [[nodiscard]] BigInt max_iter() const { return max_iter_; }
+    /// @return Perpendicular force threshold [energy/length].
+    [[nodiscard]] double f_tol() const { return f_tol_; }
+
+    using StaticForces::add_criterion;
+    using StaticForces::set_evaluator;
+    using StaticForces::set_evaluator_ref;
+    using StaticForces::set_neighbor;
+    using StaticForces::set_neighbor_ref;
+    using StaticForces::set_units;
+    using StaticForces::stop_reason;
+
     /// @brief Copy the perpendicular force used for the last update.
     /// @param i Interior image index, starting at one.
     /// @return Atom-major xyz components [energy/length] before redistribution.
     std::vector<double> projected_force(int i) const;
     /// @brief Interpolate, evolve and reevaluate the redistributed images.
     /// @param start First endpoint and image template.
-    /// @param end Last endpoint with corresponding Cartesian rows.
+    /// @param end Last endpoint with corresponding Cartesian rows and matching
+    ///        atoms.fixed flags. Locked positions must match bit for bit.
+    ///        Only mobile atoms enter arc length and projected forces.
     /// @return Completed updates, at most max_iter.
     BigInt run(const cpu::Frame& start, const cpu::Frame& end);
 
@@ -67,31 +76,22 @@ class StringMethod {
     /// @param out Destination Frame.
     void image(int i, cpu::Frame& out) const;
     /// @brief Inspect the last update.
-    /// @return Whether its maximum perpendicular force fell below f_tol.
-    bool converged() const { return ready_ && converged_; }
+    /// @return Whether the criteria accepted it.
+    bool converged() const { return ready_ && StaticForces::converged(); }
 
   private:
-    /// @cond
-    friend class ATV::cuda::path::StringMethod;
-    /// @endcond
-    void validate_endpoints_(const cpu::Frame&, const cpu::Frame&);
-    void validate_() const;
-    void evaluate_();
-    void reparameterize_();
-    void evolve_once_();
+    void install_defaults() override;
+    void evaluate_band_();
 
-    ForceFn force_;
-    double coupling_ = 0;
-    bool double_well_ = false;
+    int n_images_;
+    double step_;
+    BigInt max_iter_;
+    double f_tol_;
+
+    cpu::internal::BandRows rows_;
     std::vector<cpu::Frame> images_;
-    std::vector<std::array<const StorageReal*, 3>> positions_;
-    std::vector<std::vector<StorageReal>> evolved_;
-    std::vector<double> arc_;
-    std::vector<std::vector<double>> projections_;
+    internal::StringBand band_;
     bool ready_ = false;
-    bool converged_ = false;
 };
 
-} // namespace path
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::path

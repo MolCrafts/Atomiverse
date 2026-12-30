@@ -26,23 +26,29 @@
 
 using namespace ATV;
 
-namespace {
+// NOLINTNEXTLINE(misc-anonymous-namespace-in-header): every file that includes it compiles its own kernels.
+namespace
+{
 
 // Torsions combine three bond differences from a 14 Å cell in polynomial cross
 // terms.
-constexpr double kParity =
-    atv_test::tolerance<ATV::cuda::force_t>(1e-9, 14 * 3 * 16);
+constexpr double kParity = atv_test::tolerance<ATV::cuda::force_t>(1e-9, 14 * 3 * 16);
 constexpr double kBox = 14.0;
 constexpr int kTypeA = 3, kTypeB = 17; // sparse topology type IDs
 
 /// Three five-atom chains with off-plane kinks; chain 2 is wrapped through
 /// x = L. Each chain has 4 bonds, 3 angles, 2 dihedrals and 2 impropers
 /// alternating between the two topology types.
-cpu::Frame chains() {
-    constexpr int kChains = 3, kPer = 5, n = kChains * kPer;
+cpu::Frame chains()
+{
+    constexpr int kChains = 3;
+    constexpr int kPer = 5;
+    constexpr int n = kChains * kPer;
     cpu::Frame f(n);
     for (int c = 0; c < kChains; ++c)
-        for (int k = 0; k < kPer; ++k) {
+    {
+        for (int k = 0; k < kPer; ++k)
+        {
             const int i = c * kPer + k;
             const double x = 1.0 + 4.0 * c + 1.1 * k + (c == 2 ? 3.0 : 0.0);
             f.span(kAtom_x)[i] = std::fmod(x, kBox);
@@ -51,11 +57,13 @@ cpu::Frame chains() {
             f.span(kAtom_tag)[i] = i;
             f.span(kAtom_mass)[i] = 1.0;
         }
+    }
     f.box = cpu::Box::cubic(kBox);
     f.clear_tag_index();
     f.rebuild_tag_index(0, n);
     auto type = [](int k) { return k % 2 ? kTypeB : kTypeA; };
-    for (int c = 0; c < kChains; ++c) {
+    for (int c = 0; c < kChains; ++c)
+    {
         const int b = c * kPer;
         for (int k = 0; k + 1 < kPer; ++k)
             f.add_bond(b + k, b + k + 1, type(k));
@@ -70,15 +78,14 @@ cpu::Frame chains() {
     return f;
 }
 
-std::vector<BondClass2Coeff> bonds() {
-    return {{kTypeA, 1.05, 30.0, -40.0, 55.0}, {kTypeB, 1.2, 22.0, 15.0, 8.0}};
+std::vector<BondClass2Coeff> bonds() { return {{kTypeA, 1.05, 30.0, -40.0, 55.0}, {kTypeB, 1.2, 22.0, 15.0, 8.0}}; }
+std::vector<AngleClass2Coeff> angles()
+{
+    return {{kTypeA, 2.0, 4.0, -2.5, 1.2, 3.1, 1.1, 1.15, 1.8, 2.4, 1.05, 1.2},
+            {kTypeB, 1.9, 3.0, 1.5, -0.6, -2.0, 1.2, 1.1, -1.3, 0.7, 1.15, 1.0}};
 }
-std::vector<AngleClass2Coeff> angles() {
-    return {
-        {kTypeA, 2.0, 4.0, -2.5, 1.2, 3.1, 1.1, 1.15, 1.8, 2.4, 1.05, 1.2},
-        {kTypeB, 1.9, 3.0, 1.5, -0.6, -2.0, 1.2, 1.1, -1.3, 0.7, 1.15, 1.0}};
-}
-std::vector<DihedralClass2Coeff> dihedrals() {
+std::vector<DihedralClass2Coeff> dihedrals()
+{
     DihedralClass2Coeff a{kTypeA,
                           {0.6, -0.4, 0.25},
                           {0.3, 2.1, -1.0},
@@ -106,25 +113,28 @@ std::vector<DihedralClass2Coeff> dihedrals() {
     b.bb13_n = -1.7;
     return {a, b};
 }
-std::vector<ImproperClass2Coeff> impropers() {
-    return {{kTypeA, 3.8, -0.34, -1.7, 3.1, 0.85, 1.6, 1.8, 2.1},
-            {kTypeB, 2.2, 0.2, 0.9, -0.4, 1.3, 1.9, 2.2, 1.7}};
+std::vector<ImproperClass2Coeff> impropers()
+{
+    return {{kTypeA, 3.8, -0.34, -1.7, 3.1, 0.85, 1.6, 1.8, 2.1}, {kTypeB, 2.2, 0.2, 0.9, -0.4, 1.3, 1.9, 2.2, 1.7}};
 }
 
-struct DeviceInput {
+struct DeviceInput
+{
     cuda::Frame frame;
     cuda::Context context;
-    explicit DeviceInput(const cpu::Frame& source)
-        : frame(cpu::to_cuda(source)) {
+    explicit DeviceInput(const cpu::Frame& source) : frame(cpu::to_cuda(source))
+    {
         cuda::geom_t cell[9] = {kBox, 0, 0, 0, kBox, 0, 0, 0, kBox};
         context.host_box.assign_cell(cell);
     }
     ~DeviceInput() { cuda::destroy(frame); }
+    DeviceInput(const DeviceInput&) = delete;
+    DeviceInput& operator=(const DeviceInput&) = delete;
 };
 
 template <class CpuStyle, class CudaStyle>
-void expect_parity(CpuStyle cpu_style, CudaStyle cuda_style,
-                   const MetaKey<double>& term) {
+void expect_parity(CpuStyle cpu_style, CudaStyle cuda_style, const MetaKey<double>& term)
+{
     cpu::Frame c = chains();
     cpu::Context cpu_ctx;
     cpu_style.build({cpu_ctx, c});
@@ -142,24 +152,24 @@ void expect_parity(CpuStyle cpu_style, CudaStyle cuda_style,
     const double e = c.meta.get(term);
     ASSERT_GT(std::abs(e), 1e-3) << "vacuous: the style has no energy";
     EXPECT_NEAR(g.meta.get(term), e, kParity * (1 + std::abs(e)));
-    EXPECT_NEAR(g.meta.get(kEnergy), c.meta.get(kEnergy),
-                kParity * (1 + std::abs(e)));
+    EXPECT_NEAR(g.meta.get(kEnergy), c.meta.get(kEnergy), kParity * (1 + std::abs(e)));
     double fmax = 0;
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < c.nlocal(); ++i)
             fmax = std::max(fmax, std::abs(c.span(key)[i]));
+    }
     ASSERT_GT(fmax, 1e-3);
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < c.nlocal(); ++i)
-            EXPECT_NEAR(g.span(key)[i], c.span(key)[i], kParity * (1 + fmax))
-                << "row " << i;
+            EXPECT_NEAR(g.span(key)[i], c.span(key)[i], kParity * (1 + fmax)) << "row " << i;
+    }
     double wmax = 0;
     for (int k = 0; k < 6; ++k)
         wmax = std::max(wmax, std::abs(c.meta.get(kStress)[k]));
     for (int k = 0; k < 6; ++k)
-        EXPECT_NEAR(g.meta.get(kStress)[k], c.meta.get(kStress)[k],
-                    kParity * (1 + wmax))
-            << "virial " << k;
+        EXPECT_NEAR(g.meta.get(kStress)[k], c.meta.get(kStress)[k], kParity * (1 + wmax)) << "virial " << k;
 }
 
 } // namespace

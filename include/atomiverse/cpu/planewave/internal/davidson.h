@@ -5,43 +5,65 @@
 /// `cpu::Component` subclass and never registered into a Plan.
 #pragma once
 
+#include "atomiverse/cpu/device/fft_buffer.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include "atomiverse/cpu/planewave/internal/wave_fft.h"
+#include <span>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace pw {
-namespace internal {
+namespace ATV::cpu::pw::internal
+{
 
 /// @brief One H·ψ application on the bound k-sphere of `ws` — the exact
 /// code path DavidsonSolver uses (T_G diagonal + real-space V_eff + KB).
 /// Shared by the DFPT Sternheimer solver and validation tests.
 /// @param work_buf Caller-owned FFT scratch of size `ws.nr`.
-void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
-                std::complex<AccReal>* hpsi_g, fftw_complex* work_buf);
+void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::complex<AccReal>* hpsi_g,
+                fftw_complex* work_buf);
 
 /// @brief Convenience overload allocating its own FFT scratch per call.
-void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
-                std::complex<AccReal>* hpsi_g);
+void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::complex<AccReal>* hpsi_g);
 
 struct PWKMesh;
 
 /// Packed nonlocal operator and scratch for one fixed k-sphere.
-struct ProjectorPanel {
+struct PawBlock
+{
+    int size;
+    std::vector<double> d, q;
+};
+
+struct ProjectorPanel
+{
     std::vector<std::complex<AccReal>> beta;
     std::vector<double> coupling;
     std::vector<double> overlaps;
 
-    void prepare(PWKPointView point, int bands);
+    std::span<const PawBlock> blocks;
+    using Scalar = std::complex<double>;
+    std::vector<Scalar> coefficients, weighted, ritz;
+    void prepare(PWKPointView point, int bands, std::span<const PawBlock> onsite = {});
+    void project(const Scalar* vectors, int ng, int first, int count);
+    void add(Scalar* images, int ng, int first, int count, bool metric);
+    int orthogonalize(std::vector<Scalar>& basis, std::vector<Scalar>& metric, int ng, int first, int end,
+                      bool real_bloch = false, std::vector<int>* dropped = nullptr);
 };
+
+/// @brief Apply the bound Hamiltonian to contiguous bands, with one FFT grid per worker.
+/// The panel and Fourier indices belong to this k-sphere. A nonempty partner map
+/// permits packing pairs of Bloch-real bands in a single complex transform.
+/// For PAW, first selects the matching columns of the cached projector coefficients.
+void apply_hamiltonian(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::complex<AccReal>* Hpsi_g,
+                       fftw_complex* work_buf, int columns, const WaveFFT& fft, ProjectorPanel& panel,
+                       std::span<const int> partner = {}, int workers = 1, int first = 0);
 
 /// @brief Block Davidson with FFT-based H·ψ and KB non-local potential.
 ///
 /// Diagonalizes the current-k-point Hamiltonian (T_G diagonal +
 /// real-space V_eff + KB projectors) for the lowest `n_bands` states,
 /// writing `ws.wfc` and `ws.eigenvalues`.
-class DavidsonSolver {
+class DavidsonSolver
+{
   public:
     /// @param n_bands  Number of lowest eigenpairs to compute.
     /// @param tol      Band residual norm threshold ‖Hψ − εψ‖₂ [Hartree]; SCF
@@ -50,21 +72,21 @@ class DavidsonSolver {
     /// @param max_iter Maximum Davidson expansion sweeps.
     /// @param adaptive_restart Retain the full Ritz space when a frozen
     /// solve falls behind the geometric residual reduction needed to finish.
-    DavidsonSolver(int n_bands, AccReal tol, int max_iter = 50,
-                   bool adaptive_restart = false)
-        : n_bands_(n_bands), tol_(tol), max_iter_(max_iter),
-          adaptive_restart_(adaptive_restart) {}
+    DavidsonSolver(int n_bands, AccReal tol, int max_iter = 50, bool adaptive_restart = false)
+        : n_bands_(n_bands), tol_(tol), max_iter_(max_iter), adaptive_restart_(adaptive_restart)
+    {
+    }
 
     /// @brief Size FFT and block scratch for the solve.
     /// @param ws Workspace with the FFT grid.
     /// @param mesh All k-spheres visited by the staged solver.
-    void prepare(const PWWorkspace& ws, const PWKMesh* mesh = nullptr);
+    /// @param paw Reserve the overlap images of the basis and Ritz vectors.
+    void prepare(const PWWorkspace& ws, const PWKMesh* mesh = nullptr, bool paw = false);
 
     /// @brief Prepare the independent starting pool before SCF launch.
     /// @param ws Workspace bound to one local k point.
     /// @param seeds Geometry-specific cache for this point.
-    void prepare_seeds(const PWWorkspace& ws,
-                       std::vector<std::complex<AccReal>>& seeds);
+    void prepare_seeds(const PWWorkspace& ws, std::vector<std::complex<AccReal>>& seeds);
 
     /// @brief Refresh convergence control while retaining FFT scratch.
     /// @param tol Residual tolerance in the workspace's energy units.
@@ -79,25 +101,40 @@ class DavidsonSolver {
     /// @param panel Prepacked operator for the current SCF k-point.
     /// @param converge_trial Require the scheduled residual even on a warm
     /// fixed-occupation trial, where all bands contribute to the density.
-    void step(PWWorkspace& ws,
-              std::vector<std::complex<AccReal>>* seeds = nullptr,
-              bool predict = false, ProjectorPanel* panel = nullptr,
-              bool converge_trial = false);
+    void step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* seeds = nullptr, bool predict = false,
+              ProjectorPanel* panel = nullptr, bool converge_trial = false);
 
   private:
+    struct Start
+    {
+        int count; // Orthonormal starting vectors.
+        bool warm; // They are the last Ritz block alone.
+    };
+    /// Fill `basis_`. Clears @p partner when a vector is not Bloch-real.
+    Start start_basis_(const PWWorkspace& ws, std::vector<std::complex<AccReal>>* seeds, bool predict,
+                       std::vector<int>& partner);
+    /// Turn the images H ψ in `residuals_` into Hψ − εψ and store the energies.
+    /// @return Largest squared residual norm.
+    AccReal form_residuals_(PWWorkspace& ws, std::span<const double> eigenvalues);
+    /// Replace the basis and its images by the Ritz block.
+    void restart_basis_(const PWWorkspace& ws, std::span<const double> eigenvalues);
+    /// Append orthonormal corrections for the unconverged bands.
+    /// @return New number of basis vectors.
+    int append_corrections_(const PWWorkspace& ws, std::span<const double> eigenvalues, int count, int capacity,
+                            std::span<const int> partner);
+
     int n_bands_;
     AccReal tol_;
     int max_iter_ = 50;
     bool adaptive_restart_;
-    FFTWBuffer<fftw_complex> work_buf_;
+    device::FftBuffer<fftw_complex> work_buf_;
     WaveFFT wave_fft_;
     ProjectorPanel panel_;
     std::vector<int> bands_, dropped_;
     std::vector<std::complex<AccReal>> basis_, applied_, residuals_;
     std::vector<AccReal> residual_norm2_;
+    std::vector<std::complex<double>> metric_, ritz_metric_;
+    ProjectorPanel* paw_ = nullptr;
 };
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

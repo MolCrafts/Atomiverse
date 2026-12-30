@@ -8,7 +8,7 @@ import pytest
 from atomiverse._binding import _cpp, extension_available
 
 if extension_available() and hasattr(_cpp, "RKS"):
-    from atomiverse.scf import Hessian, RKS, UKS
+    from atomiverse.scf import RKS, UKS, Hessian
 
     @pytest.fixture
     def molecule():
@@ -30,21 +30,12 @@ if extension_available() and hasattr(_cpp, "RKS"):
 
     @pytest.mark.parametrize("unrestricted", [False, True])
     def test_hessian_owns_matrix_and_only_publishes_energy(molecule, unrestricted):
-        method = (
-            UKS("STO-3G", 1, 0, "LSDA", charge=1)
-            if unrestricted
-            else RKS("STO-3G", "LSDA")
-        )
-        columns = {
-            key: np.array(molecule["atoms"][key])
-            for key in ("x", "y", "z", "fx", "fy", "fz")
-        }
+        method = UKS("STO-3G", 1, 0, "LSDA", charge=1) if unrestricted else RKS("STO-3G", "LSDA")
+        columns = {key: np.array(molecule["atoms"][key]) for key in ("x", "y", "z", "fx", "fy", "fz")}
         driver = Hessian(method)
         matrix = driver.run(molecule)
         assert method.converged()
-        assert molecule.meta["energy"] == pytest.approx(
-            method.energy() * 27.211386245988
-        )
+        assert molecule.meta["energy"] == pytest.approx(method.energy() * 27.211386245988)
         for key, values in columns.items():
             np.testing.assert_array_equal(molecule["atoms"][key], values)
         snapshot = matrix.copy()
@@ -60,10 +51,8 @@ if extension_available() and hasattr(_cpp, "RKS"):
 
     @pytest.mark.parametrize("unrestricted", [False, True])
     def test_hessian_respects_zero_eri_cache_budget(molecule, unrestricted, capfd):
-        method = (
-            UKS("STO-3G", 1, 1, "PBE0") if unrestricted else RKS("STO-3G", "PBE0")
-        )
-        method.max_memory_mb = 0
+        method = UKS("STO-3G", 1, 1, "PBE0") if unrestricted else RKS("STO-3G", "PBE0")
+        method.set_max_memory_mb(0)
         Hessian(method).run(molecule)
         log = capfd.readouterr()
         # H2 has twelve displacements, plus the initial and restored reference.
@@ -73,7 +62,7 @@ if extension_available() and hasattr(_cpp, "RKS"):
     @pytest.mark.parametrize("shift", [0.0, 0.2])
     def test_hessian_propagates_level_shift(molecule, unrestricted, shift, capfd):
         method = UKS("STO-3G", 1, 1, "LSDA") if unrestricted else RKS("STO-3G", "LSDA")
-        method.level_shift = shift
+        method.set_level_shift(shift)
         Hessian(method).run(molecule)
         log = capfd.readouterr()
         # The converged Hessian alone cannot reveal a dropped virtual shift.
@@ -81,7 +70,7 @@ if extension_available() and hasattr(_cpp, "RKS"):
         assert [float(value) for value in shifts] == [shift] * 14
 
     def test_hessian_requires_frame():
-        with pytest.raises(RuntimeError, match="molpy.Frame"):
+        with pytest.raises(RuntimeError, match=r"molpy\.Frame"):
             Hessian(RKS("STO-3G", "LSDA")).run(object())
 
     def test_hessian_rejects_bad_occupations(molecule):

@@ -33,12 +33,12 @@ The easiest way to understand the codebase is as three layers.
 
 ### 1. Core — the shared contract
 
-The core contracts live under [`core`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/core)
+The contracts under [`core`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/core)
 define the smallest shared concepts:
 
 - role-specific numeric tiers such as `StorageReal`, `AccReal`, and `TagInt`
 - small value types such as `Mat3`
-- execution traits such as `Scheduling`
+- the scalar formulas and rules that both backends read
 - device tags used for compile-time backend selection
 - default binding metadata used by components
 
@@ -140,11 +140,12 @@ CPU MD has one rebuild boundary: wrap owned coordinates, exchange owners,
 sort owned rows, create borders, then build neighbors. Runtime schedules it;
 `DomainDecomposition` owns fractional partitions and topology, `CommBrick`
 owns transport and explicit periodic images, `NeighborList` owns rebuild
-cadence and owned-position history, and `CellList` owns spatial indexing.
+cadence and owned-position history, and `CellList` owns spatial indexing. Every pair
+style reads the list: `build()` throws when none is registered.
 `Frame` alone records owned, ghost and allocated row counts. `PairList` stores
 row indices; pair kernels use raw Cartesian differences for every rank count
 and cell shape. Integrators advance owned rows only. Owned rows may be
-spatially reordered at a rebuild (`atom_modify sort`), on one rank as on
+spatially reordered at a rebuild, on one rank as on
 many: an atom's identity is its `tag`, which the write-back and every gather
 carry, and `gather_to_root` returns owners in tag order at any rank count.
 
@@ -176,7 +177,7 @@ The project uses two separate frame types on purpose.
 
 [`cpu::Frame`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/frame/frame.h) stores host-resident data in
 xtensor arrays. It is the natural type for examples, input preparation, CPU
-solvers, and final results.
+methods, and final results.
 
 [`cuda::Frame`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cuda/frame/frame.cuh) stores device pointers,
 device-only work buffers, and host-cached metadata such as atom counts. It is
@@ -200,9 +201,9 @@ The plan system is the reason examples can read like a script instead of a
 handwritten event loop.
 
 Each component can either declare `default_bindings()` or be attached manually.
-`driver.add(Component{...})` and `driver.on(phase).add(Component{...}, order)`
-transfer ownership to the driver. Borrowing requires the explicit `add_ref`
-spelling on the corresponding path; plain `add(lvalue)` is deleted. The driver
+The setters of a preset (`set_integrator(...)`, `set_thermostat(...)`) use the defaults;
+`driver.on(phase).add(Component{...}, order)` names the phase. Both transfer ownership to
+the driver. Borrowing requires `set_*_ref` or `add_ref`; `add(lvalue)` is deleted. The driver
 stores those requests as pending bindings. When `build()` is called,
 `PlanBuilder` resolves them into one `StageSlot` per phase, with operations
 sorted by `order`.
@@ -228,8 +229,8 @@ device uploads, and handle creation. On CPU it can include workspace allocation
 or preprocessing.
 
 `launch()` is the hot path. It should do the per-step computation only. For CUDA
-components that means no hidden host-device copies, no synchronization unless
-the component explicitly exists to bridge data, and no repeated allocation.
+components that means no host-device copies, no synchronization and no
+allocation.
 
 `destroy()` is the cleanup phase. The backend runs it in reverse plan order so
 that dependent resources are torn down safely.
@@ -268,7 +269,7 @@ distinguished by its *termination rule* rather than its algorithm.
 
 ### Molecular dynamics
 
-`md::MD` defines a LAMMPS-like phase order. The full `ATV::md::Phase` enum has
+`md::MD` defines the phase order. The full `ATV::md::Phase` enum has
 ten phases:
 
 `initial_integrate -> post_integrate -> pre_exchange -> pre_neighbor -> neighbor -> pre_force -> force -> post_force -> final_integrate -> end_of_step`
@@ -329,73 +330,24 @@ home of single-point energy and force calculations.
 "electronic structure" category beside MD and Minimize. Gaussian SCF is a
 concrete method (`cpu::scf::RHF` / `UHF` / `RKS` / `UKS`), and the CRTP base
 they share, `cpu::scf::MeanFieldMethod<D>`, **is** a `cpu::Driver<scf::Phase>`
-— the same loop-node shape as MD and Minimize. CPU plane-wave DFT also runs
-through `Driver<pw::Phase>`; both `cpu::pw::PW` and `cuda::pw::PW` mount
-directly as nested nodes on a force slot. CPU PW publishes actual iteration
-energy, energy change and density residual before user checks. Standalone
-stages receive an owned geometry snapshot, while nested stages and criteria
-use the parent's actual Frame and restore its services afterwards. A private,
-call-scoped final-band state owns all local C/f/k weights and orbital densities,
-retaining reference metadata separately. CPU Gamma semilocal fixed/FD/Gaussian RKS/populated UKS,
-semilocal fixed/FD/Gaussian general-k derivatives with populated spins share one unstrained sweep and
-closed-form tensor. Separately qualified MP1/PBE Gamma RKS/populated-UKS slices
-retain their signed occupations and generalized entropy. Gamma fixed-LSDA with Na>0/Nb=0 additionally carries a
-producer declaration and canonical zero-row beta blocks. Collective admission
-checks the declaration, counts, layout and exactly zero beta densities,
-including ranks without local k points; reference result metadata stays
-independent. Actual auxiliary residual/normalization checks reject an
-incomplete state within the existing budget; local auxiliary failures are
-synchronized before later spectrum/density collectives. CUDA PW uses one typed-stage SCF
-loop for `run`, `forces` and `stress`. Nested calls borrow the parent's
-Backend, device Frame and stream, then restore the parent's loop services.
-The CUDA Gamma RKS fixed/FD LSDA/PBE-family epilogue builds a separate certified orbital
-density, preserves the retained reference density/result and shares its raw
-full-D projection between requested force and virial terms. Its per-call
-workspace owns device scratch and drains the borrowed stream before release;
-it never owns or destroys that stream. Finite/reference/antisymmetry checks
-precede one nested E/F/W publication kernel. Energy-only calls construct no
-derivative workspace. Force-only requests skip XC tensor quadrature; PBE-family
-virials reuse the existing XC point law with distinct raw-gradient and flux
-buffers. Spin SCF mixes concatenated alpha/beta histories through the same
-Pulay engine as RKS, retaining the unmixed joint stopping norm. Fixed-size host
-coefficient upload storage lives through its stream fences; cold upload arrays
-also outlive normal and exceptional stream draining. FD refills the final spectrum at one chemical potential and retains
-every nonzero final occupation. The fixed nonempty UKS owner packs independent
-spin band sums and checks each spin's completion and charge. It reuses the
-positive-spin XC component with distinct six-gradient/six-flux storage. A
-typed per-call finish result distinguishes completion from a finite XC domain
-outside the supported interior. The latter stages the inherited stress and
-force candidates from the same accepted state before one publication; actual
-auxiliary, reference and nonfinite failures still throw. The nested caller
-uses the actual per-call publication result. No persistent solver flag or
-second static selector decides whether to publish. This owner has
-scoped native GH200 qualification
-(2026-10-28)
-with the current joint mixer for Gamma fixed nonempty UKS LSDA/PBE-family;
-UKS FD, multiple k points and empty endpoints remain separate gaps.
-Cold radial/Ewald setup, host scalar filling
-and its small occupation upload, and requested host-output boundaries remain explicit; other stress domains retain their numerical paths.
-Both PW backends
-preserve user stages and criteria when rebuilding their internal callbacks,
-and compile the current mount table before an SCF execution. There is no
-`Capability` write-set — components write Frame keys and plug into the
-*same* Evaluate, MD, and Minimize drivers ("swap the
-energy source, keep the driver").
+— the same loop-node shape as MD and Minimize. Plane-wave DFT (`Driver<pw::Phase>`) and GPW
+(`Driver<gpw::Phase>`) are loop nodes too, on both backends. There is no write-set to
+declare: components write Frame keys and plug into the *same* Evaluate, MD and Minimize
+drivers ("swap the energy source, keep the driver").
 
-CPU and CUDA GPW likewise own `Driver<gpw::Phase>` execution. CPU DIIS and
-all six supported OT outer paths use that loop; bounded OT line searches
-remain numerical helpers inside a stage. CUDA Γ RKS/UKS, RKS multigrid and
-multi-k RKS use one stage loop. Derivative calls consume one accepted SCF
-state. Standalone calls materialize the input Frame; nested calls borrow the
-parent execution services and restore them on success or exception. Internal
-callback refresh preserves user stages and criteria, and nested budgets also
-bound OT polish. Live-bound methods reject moves, mutation and recursive
-execution. Public geometry is expressed through `Frame` and `Kind`.
-Driver conformance has separate device-residency checks. Γ RKS single-grid
-forces now contract accepted device P, physical raw-H W and resident grid
-potentials using immutable derivative tables prepared before SCF. Final payload
-retrieval follows force assembly. Other GPW force branches, cold setup and
-numerical diagonal cell stress retain open residency work in the DFT roadmap.
+The rules a nested electronic node follows:
+
+- It mounts directly on a force slot, borrows the parent's execution services (on CUDA its
+  Backend, device Frame and stream), and restores the parent's loop services on success or
+  exception.
+- User stages and criteria survive when the method rebuilds its internal callbacks. A method
+  that is mounted refuses to be moved, changed or run again from inside.
+- Forces and stress use one accepted SCF state. The plane-wave method makes one more band
+  sweep for it, a call-scoped `FinalBandState` that never changes the result of the SCF
+  ([Plane-wave stress](pw-analytic-stress.md)); energy-only calls build none of it.
+- On CUDA the scratch memory of a call is released after its stream has drained; the borrowed
+  stream itself is never destroyed. A stress outside the domain of the closed-form tensor
+  falls back to the numerical path. Coverage is in the [DFT roadmap](../roadmap/dft.md).
 
 The SCF cycle is a typed stage sequence, `fock → mix → diagonalize → density
 → check`. Each stage under
@@ -407,15 +359,15 @@ builders) stay `internal::` helpers that never register into a foreign Plan.
 banned shape is a free-floating phase enum with no node.
 
 So the SCF loop is neither a monolithic function nor a user-pluggable phase
-order: the method fixes the stage sequence, and members on the method
-(`mixer`, `tol`, `max_iter`, guess) select the algorithm inside each stage.
+order: the method fixes the stage sequence, and the setters of the method
+(`set_mixer`, `set_convergence`, `set_max_iter`, `set_init_guess`) select the algorithm inside each stage.
 
 ## Why CPU And CUDA SCF Both Exist
 
 A common question is why the repository has both a CPU and a CUDA SCF stack
-when they now present the same public shape (`cpu::scf::RHF{basis}.run(frame)`
-vs `cuda::scf::RHF{basis}.run(frame)`, and
-`UHF{basis, n_alpha, n_beta, charge}.run(frame)` / `.forces(frame)` on both).
+when they now present the same public shape (`cpu::scf::RHF{basis}.calc_energy(frame)`
+vs `cuda::scf::RHF{basis}.calc_energy(frame)`, and
+`UHF{basis, n_alpha, n_beta, charge}.calc_energy(frame)` / `.calc_forces(frame)` on both).
 
 They solve different engineering problems. The CPU stack is the clearest place
 to express reference algorithms with xtensor and dense linear algebra: it is
@@ -429,8 +381,8 @@ against back-transformed densities. See the
 [Hartree–Fock roadmap](../roadmap/hartree-fock.md) for coverage.
 
 So the duplication is not accidental: one emphasizes breadth and
-reference-quality clarity, the other device-resident execution. Their
-agreement is what the dual-device SCF end-to-end cases pin.
+reference-quality clarity, the other device-resident execution. The CUDA unit tests
+compare the two.
 
 Shared physical contracts and immutable model data live under `electronic/`.
 The PBE family uses one `PbeParameters` definition for exchange μ/κ,
@@ -457,4 +409,4 @@ If you are adding new host-only analysis or a reference chemistry algorithm,
 start in `cpu`.
 
 If you are adding a new staged GPU component, start in the CUDA public headers
-and `src/cuda`, then add a matching example or test.
+and `src/cuda`, then add a matching unit test.

@@ -8,27 +8,30 @@
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 
-namespace {
+namespace
+{
 using namespace ATV;
-using Trial = ATV::cuda::mc::internal::Trial;
+using ATV::cuda::mc::internal::Trial;
 
-struct Replay final : ATV::cuda::mc::TranslateMove {
+struct Replay final : ATV::cuda::mc::TranslateMove
+{
     Replay() : TranslateMove(0.5) {}
 
     // Empty trial, downhill across x, then reject the reverse crossing.
-    Trial sequence[3] = {
-        {-1, {}, 0}, {1, {0.5, 0, 0}, 0.9}, {1, {-0.5, 0, 0}, 0.9}};
-    std::span<const Trial> trials() const override { return sequence; }
+    Trial sequence[3] = {{-1, {}, 0}, {1, {0.5, 0, 0}, 0.9}, {1, {-0.5, 0, 0}, 0.9}};
+    [[nodiscard]] std::span<const Trial> trials() const override { return sequence; }
 };
 
-TEST(MC, ResolvePublishesCommittedWordsAfterRollback) {
+TEST(MC, ResolvePublishesCommittedWordsAfterRollback)
+{
     using ATV::cuda::fixed_t;
     using ATV::cuda::mc::internal::Transaction;
     using thrust::raw_pointer_cast;
     fixed_t expected[6];
     for (int i = 0; i < 6; ++i)
         ASSERT_TRUE(ATV::cuda::encode_force((i - 3.5) / 7, expected[i]));
-    thrust::device_vector<fixed_t> live(expected, expected + 6), saved(6);
+    thrust::device_vector<fixed_t> live(expected, expected + 6);
+    thrust::device_vector<fixed_t> saved(6);
     ATV::cuda::Frame::Atoms atoms{};
     atoms.fx = raw_pointer_cast(live.data());
     atoms.fy = atoms.fx + 2;
@@ -46,8 +49,7 @@ TEST(MC, ResolvePublishesCommittedWordsAfterRollback) {
     auto* device = raw_pointer_cast(tx.data());
     auto* frame = raw_pointer_cast(scalars.data());
     auto* snapshot = raw_pointer_cast(saved.data());
-    ATV::cuda::mc::internal::resolve<<<1, 32>>>(device, atoms, frame, snapshot,
-                                                2);
+    ATV::cuda::mc::internal::resolve<<<1, 32>>>(device, atoms, frame, snapshot, 2);
     ATV_CUDA_CHECK(cudaGetLastError());
     state = tx[0];
     EXPECT_EQ(state.accepted.energy, accepted.energy);
@@ -55,34 +57,34 @@ TEST(MC, ResolvePublishesCommittedWordsAfterRollback) {
     tx[0] = state;
     scalars[0] = SystemScalars{};
     ATV_CUDA_CHECK(cudaMemset(atoms.fx, 0, sizeof(expected)));
-    ATV::cuda::mc::internal::resolve<<<1, 32>>>(device, atoms, frame, snapshot,
-                                                2);
+    ATV::cuda::mc::internal::resolve<<<1, 32>>>(device, atoms, frame, snapshot, 2);
     ATV_CUDA_CHECK(cudaGetLastError());
     // Read the live Frame slots an end-of-step observer sees.
     fixed_t observed[6];
-    ATV_CUDA_CHECK(cudaMemcpy(observed, atoms.fx, sizeof(observed),
-                              cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpy(observed, atoms.fx, sizeof(observed), cudaMemcpyDeviceToHost));
     const SystemScalars result = scalars[0];
     EXPECT_EQ(result.energy, accepted.energy);
     EXPECT_EQ(result.energy_pair, accepted.energy_pair);
-    for (int k = 0; k < 6; ++k) {
+    for (int k = 0; k < 6; ++k)
+    {
         EXPECT_EQ(observed[k], expected[k]);
         EXPECT_EQ(result.stress[k], accepted.stress[k]);
     }
 }
 
-TEST(MC, RunRejectsInvalidReplayBeforeDispatch) {
-    struct Reader final : ATV::cuda::Component {
+TEST(MC, RunRejectsInvalidReplayBeforeDispatch)
+{
+    struct Reader final : ATV::cuda::Component
+    {
         int samples = 0;
-        std::string name() const override { return "reader"; }
-        Role role() const override {
-            return role_bit(RoleFlag::FrameImmutable);
-        }
-        void launch(const ATV::cuda::LaunchContext&) override { ++samples; }
+        [[nodiscard]] std::string name() const override { return "reader"; }
+        [[nodiscard]] Role role() const override { return role_bit(RoleFlag::FrameImmutable); }
+        void launch(const ATV::cuda::LaunchContext& /*ctx*/) override { ++samples; }
     } reader;
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(12);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_mass)[i] = 1;
         f.span(kAtom_type)[i] = 0;
@@ -105,7 +107,8 @@ TEST(MC, RunRejectsInvalidReplayBeforeDispatch) {
     EXPECT_EQ(reader.samples, 0);
 }
 
-TEST(MC, BuildRequiresTranslation) {
+TEST(MC, BuildRequiresTranslation)
+{
     ATV::cuda::mc::MC chain(1, 1);
     chain.set_neighbor(ATV::cuda::NeighborList{3, 0.3});
     chain.set_evaluator(ATV::cuda::PairLJCut{1, 1, 3});

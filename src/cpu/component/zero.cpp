@@ -6,13 +6,27 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/frame/point_dipole.h"
+#include <algorithm>
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
+
+namespace
+{
+// Only the pair level contributes point energies and torques. Keep its
+// last evaluation in the Frame while the other levels update their forces.
+bool evaluates_pairs(const LaunchContext& ctx)
+{
+    const auto& md = ctx.runtime.md;
+    return md.respa_level < 0 || md.respa_level == md.respa->level(ATV::md::RespaTerm::pair);
+}
+} // namespace
 
 // ── ZeroForces ───────────────────────────────────────────────────
 
-void ZeroForces::launch(const cpu::LaunchContext& ctx) {
+void ZeroForces::launch(const cpu::LaunchContext& ctx)
+{
     if (!ctx.forces_requested)
         return;
     auto& f = ctx.frame;
@@ -26,6 +40,14 @@ void ZeroForces::launch(const cpu::LaunchContext& ctx) {
     // Single-rank: `owned_count` == atoms.size() and n_ghost == 0, so this is
     // the full (and only) array. See owned_range.h for the row-range contract.
     const int n = owned_count(ctx);
+    if (evaluates_pairs(ctx))
+    {
+        for (auto key : kPointTorques)
+        {
+            if (f.has("atoms", key.key))
+                std::fill_n(f.span(key).data(), n, 0.);
+        }
+    }
     // Hoisted once before the OMP region -- never span() inside a parallel
     // region (data race + the runtime resolution-budget assertion).
     AccReal* __restrict sp_fx = f.span(kAtom_fx);
@@ -40,7 +62,8 @@ void ZeroForces::launch(const cpu::LaunchContext& ctx) {
     constexpr int kRowsPerThread = 1024;
     [[maybe_unused]] const int team = device::team_for(n, kRowsPerThread);
 #pragma omp parallel for schedule(static) num_threads(team) if (team > 1)
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         sp_fx[i] = 0;
         sp_fy[i] = 0;
         sp_fz[i] = 0;
@@ -49,20 +72,26 @@ void ZeroForces::launch(const cpu::LaunchContext& ctx) {
 
 // ── ZeroEnergy ───────────────────────────────────────────────────
 
-void ZeroEnergy::launch(const cpu::LaunchContext& ctx) {
-    // Each evaluator accumulates into both `energy` and its term-specific
-    // field, so all of them clear in lockstep. The honest invariant is
-    //     energy == Σ per-term + unclassified,
-    // NOT `energy == Σ per-term`: a `Bias` component accumulates into
-    // `energy` and carries no per-term key of its own (named debt,
-    // esmm-contract-05, "Out of scope").
+void ZeroEnergy::launch(const cpu::LaunchContext& ctx)
+{
+    // Each evaluator accumulates into both `energy` and its term-specific field, so all of them are
+    // cleared together. A `Bias` component adds to `energy` only, so `energy` can differ from the sum
+    // of the terms.
     for (const auto* key : kEnergyAccumulators)
         ctx.frame.meta.get(*key) = 0;
+    if (!evaluates_pairs(ctx))
+        return;
+    for (auto key : kPointEnergies)
+    {
+        if (ctx.frame.meta.contains(key.key))
+            ctx.frame.meta.get(key) = 0;
+    }
 }
 
 // ── ZeroStress ───────────────────────────────────────────────────
 
-void ZeroStress::launch(const cpu::LaunchContext& ctx) {
+void ZeroStress::launch(const cpu::LaunchContext& ctx)
+{
     if (!ctx.stress_requested)
         return;
     auto& f = ctx.frame;
@@ -78,9 +107,6 @@ void ZeroStress::launch(const cpu::LaunchContext& ctx) {
 
 // ── ZeroKinetic ──────────────────────────────────────────────────
 
-void ZeroKinetic::launch(const cpu::LaunchContext& ctx) {
-    ctx.frame.meta.get(kKinetic) = 0;
-}
+void ZeroKinetic::launch(const cpu::LaunchContext& ctx) { ctx.frame.meta.get(kKinetic) = 0; }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

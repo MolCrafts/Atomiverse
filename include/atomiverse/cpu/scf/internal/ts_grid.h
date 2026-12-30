@@ -3,15 +3,16 @@
 #include "atomiverse/cpu/scf/internal/becke_grid.h"
 #include "atomiverse/cpu/scf/internal/integral_view.h"
 
-namespace ATV::cpu::scf::internal {
+namespace ATV::cpu::scf::internal
+{
 // Two sweeps. The reverse sweep contracts the volume adjoints in situ.
-class TsGrid {
+class TsGrid
+{
   public:
     TsGrid(IntegralView ints, const RealMatrix& density);
-    std::size_t size() const { return points_.size(); }
-    std::vector<double> volumes() const;
-    RealMatrix reverse(std::span<const double> adjoints,
-                       RealMatrix& gradient) const;
+    [[nodiscard]] std::size_t size() const { return points_.size(); }
+    [[nodiscard]] std::vector<double> volumes() const;
+    RealMatrix reverse(std::span<const double> adjoints, RealMatrix& gradient) const;
 
   private:
     IntegralView ints_;
@@ -20,7 +21,7 @@ class TsGrid {
     std::vector<GridPoint> points_;
     std::vector<NeutralAtom> neutral_;
     template <bool Reverse>
-    void integrate(std::span<double> volumes, std::span<const double> adjoints,
-                   RealMatrix& gradient, RealMatrix& potential) const;
+    void integrate(std::span<double> volumes, std::span<const double> adjoints, RealMatrix& gradient,
+                   RealMatrix& potential) const;
 };
 } // namespace ATV::cpu::scf::internal

@@ -1,23 +1,20 @@
 # Plane-wave restricted Kohn–Sham DFT
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Spin-unpolarized periodic plane-wave Kohn–Sham DFT with norm-conserving
 pseudopotentials and Monkhorst–Pack k-point sampling. The concrete method is
-`cpu::pw::PW{std::make_shared<UpfPseudopotential>(path), ecut_ry, k_mesh, xc}` with members
-(`tol`, `max_iter`, `mix_beta`, `pulay_depth`, …) — no `*Config`, no factories.
-`build(frame)` → `run(frame)` returns a `PWResult` (energy in Ry / Ha,
-`converged`, `iterations`, `n_kpts`, `n_kpts_local`); `PW::forces(frame)`
+`cpu::pw::PW{std::make_shared<UpfPseudopotential>(path), ecut_ry, xc}`; `set_k_points`, `set_convergence`,
+`set_max_iter`, `set_mixing`, … tune the SCF.
+`build(frame)` → `calc_energy(frame)` returns a `PWResult` (energy in Ry / Ha,
+`converged`, `iterations`, `n_kpts`, `n_kpts_local`); `PW::calc_forces(frame)`
 writes analytic ionic forces to `kAtom_f*` [eV/Å] and `kEnergy` [eV];
-`PW::stress(frame)` returns the Nielsen–Martin Voigt stress [eV/Å³] and writes
+`PW::calc_stress(frame)` returns the Nielsen–Martin Voigt stress [eV/Å³] and writes
 \(W = \sigma\Omega\) [eV] to `kStress`; `cpu::single_point(frame, method)`
 (Evaluate driver) writes `kEnergy` [eV]. A Driver can mount a moved `PW` as a
 nested node; it then writes `kStress` when the plan consumes stress. The
 sections cover CPU energy (LDA and true PBE GGA), symmetry forces, analytic
 stress and MPI k-point scaling of bulk silicon.
 
-The case also carries sections without a tutorial page; their oracle records
-live in the case `REFERENCE.md`: `h_force_analytic` / `h_force_fd` (analytic
+The archived case has further sections: `h_force_analytic` / `h_force_fd` (analytic
 and FD PW forces vanish for a single atom by symmetry), `h_stress_cubic`
 (cubic monoatomic stress off-diagonals vanish), `pw-cuda-lda-si` (the
 [pw-lda-si](#pw-lda-si) literature window run with `--device=cpu|cuda|both`),
@@ -27,11 +24,10 @@ max\(|F_\mathrm{cuda}-F_\mathrm{cpu}|<5\times10^{-3}\) eV/Å) and
 max\(|\sigma_\mathrm{cuda}-\sigma_\mathrm{cpu}|<5\times10^{-2}\) eV/Å³ plus
 cubic symmetry).
 
-Case: `ctest -R '^pw/rks$'` — sources and oracle record in [`regressions/pw/rks/`](../../../regressions/pw/rks/). One section of the case per `##` heading below: `atv_regressions --case pw/rks --section <name>`.
+Record of the comparison with the reference program: [`regressions/pw/rks/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/rks).
 
 Roadmap: [dft.md](../../roadmap/dft.md) § Periodic DFT / plane-wave; § Periodic
-response — analytic stress. Requires `ATV_BUILD_PW=ON` (CPU build environment
-`buildenv-gcc/2026.03-mpich`); the MPI section also needs an MPI build.
+response — analytic stress. Requires `ATV_BUILD_PW=ON`; the MPI section also needs an MPI build.
 
 ## Method
 
@@ -50,12 +46,12 @@ The SCF loop (owned by `PW`) is: Poisson
 FFT real-space grid → \(V_\mathrm{eff}\) → Davidson diagonalization → density +
 Pulay mix → residual. Ion–ion energy is 3D Ewald. Core electrons are replaced by
 a **norm-conserving** pseudopotential (UPF). Spin-unpolarized, fixed
-closed-shell occupations (`Smearing::none`); uniform Monkhorst–Pack mesh of
-size `k_mesh`³. Total energy is in Rydberg on `PWResult`; the Frame gets eV with
-\(E[\mathrm{eV}] = E[\mathrm{Ry}]\times 13.605693\) (`cpu/planewave/qe_units.h`).
+closed-shell occupations (`Smearing::none`); uniform Monkhorst–Pack mesh
+(`set_k_points`). Total energy is in Rydberg on `PWResult`; the Frame gets eV with
+\(E[\mathrm{eV}] = E[\mathrm{Ry}]\times 13.605693\) (`cpu/planewave/rounded_units.h`).
 
 `PW`'s XC default may be GGA-PBE; pure LDA (Slater + PW92,
-`cpu::scf::XCType::LSDA`) must be passed to the constructor. Each section passes its in-tree UPF in the list of element providers.
+`cpu::xc::XCType::LSDA`) must be passed to the constructor. Each section passes its in-tree UPF in the list of element providers.
 
 ## Common setup
 
@@ -66,7 +62,7 @@ size `k_mesh`³. Total energy is in Rydberg on `PWResult`; the Frame gets eV wit
 | Basis atoms | \((0,0,0)\), \((a/4,a/4,a/4)\) |
 | Cell | \((a/2)(0,1,1)\), \((a/2)(1,0,1)\), \((a/2)(1,1,0)\) |
 | \(E_\mathrm{cut}\) | 15 Ry (tutorial; ONCV production ~60 Ry) |
-| k-mesh | \(2\times 2\times 2\) (`k_mesh = 2`, 8 k-points) |
+| k-mesh | \(2\times 2\times 2\) centered on Γ (8 k-points, each its own −k) |
 
 **Pseudopotential.** `tests/data/pw/Si_lda_nc.upf` (in-tree), PseudoDojo
 ONCVPSP-LDA-SR-noCC v0.4, generated with ONCVPSP 3.3.0 (D. R. Hamann; LDA,
@@ -111,15 +107,7 @@ of Atomiverse output.
 **CP2K.** Quickstep bulk-Si decks use **GTH-PADE + DZVP-GTH**; absolute total
 energies and `STRESS_TENSOR` values are **not** comparable to ONCV plane waves —
 the fair cross-code science metric is the EOS (\(a_0\), \(B_0\)) / structural
-response. The CP2K inputs (same geometry / \(2\times 2\times 2\) MP) are offline
-wall-only skeletons. Nothing runs CP2K, ABINIT or QE at ctest time.
-
-**Performance (all CPU single-rank sections): `perf_exempt`** — no CP2K / QE /
-ABINIT binary on the build host for a fair NC-UPF PW wall twin;
-\(T_\mathrm{CP2K}\), \(r = T_\mathrm{ATV}/T_\mathrm{CP2K}\) and the ≤10× check
-are n/a. When a plane-wave oracle binary is available offline, time the same
-geometry, record \(r\) in REFERENCE.md and require \(r\le 10\) (same-geometry
-wall only, not absolute-energy parity).
+response. There is no timing comparison with another plane-wave program.
 
 ## Limitations (all sections)
 
@@ -148,15 +136,16 @@ wall only, not absolute-energy parity).
 
 Plane-wave Kohn–Sham LDA total energy of diamond Si on the
 [Common setup](#common-setup), run through the Evaluate driver:
-Frame in, `PW` members, energy on `PWResult` [Ry/Ha] and
+Frame in, energy on `PWResult` [Ry/Ha] and
 `frame.meta.get(kEnergy)` [eV], gated against the PseudoDojo / ABINIT-class
 band (not CP2K Quickstep absolute energy).
 
 ```cpp
-PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, /*ecut Ry*/ 15.0,
-          /*k_mesh 2×2×2*/ 2, cpu::scf::XCType::LSDA};
-method.tol = 1e-6;
-method.max_iter = 50;
+PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")}, /*ecut Ry*/ 15.0,
+          cpu::xc::XCType::LSDA};
+method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
+method.set_convergence(1e-6);
+method.set_max_iter(50);
 
 cpu::single_point(frame, method);
 
@@ -172,13 +161,13 @@ SCF tol \(10^{-6}\) (density change), `max_iter` 50.
 | -------- | ---------------: | -------: | ---------- | ----- |
 | \(E_\mathrm{min}\) (converged PP) | — | **−16.916316 Ry** | literature pin | PseudoDojo / ABINIT-class |
 | \(E_\mathrm{tot}\) | band gate | same \(E_\mathrm{min}\) | \([-16.916316,\,-15.416316]\) Ry | \(E_\mathrm{min} \le E_\mathrm{ATV} \le E_\mathrm{min}+1.50\) Ry |
-| Measured (informative) | **≈ −15.670898 Ry** (5 iters) | — | inside band (~1.25 Ry above \(E_\mathrm{min}\)) | Release, 16 OMP |
-| Frame \(E\) [eV] | \(E_\mathrm{Ry}\times 13.605693\) | engine conversion | \(10^{-4}\) eV | `qe_units.h` |
+| Measured (informative) | **≈ −15.671384 Ry** (5 iters) | — | inside band (~1.25 Ry above \(E_\mathrm{min}\)) | Release, 16 OMP |
+| Frame \(E\) [eV] | \(E_\mathrm{Ry}\times 13.605693\) | engine conversion | \(10^{-4}\) eV | `rounded_units.h` |
 | SCF | `converged == true` | — | — | |
 
 ### Performance
 
-ATV wall ≈ 7–8 s (informative), inside the ≤ 60 s budget; `perf_exempt`.
+ATV wall ≈ 7–8 s (informative), inside the ≤ 60 s budget.
 
 ### Limitations
 
@@ -187,7 +176,7 @@ Energy only; forces / stress / GGA are the other sections.
 ## BLYP free energy and analytic stress
 
 Select `xc="BLYP"` for Becke 88 exchange and Lee–Yang–Parr correlation.
-Leave `qe_pw92` off because LYP has no PW92 term. This displaced silicon
+Leave `rounded_pw92` off because LYP has no PW92 term. This displaced silicon
 pair uses the same GTH-PBE pseudopotential as its PBE control so that
 only the functional changes.
 
@@ -206,26 +195,24 @@ atoms.insert("atomic_number", np.array([14, 14], dtype=np.uint32))
 atoms.insert("mass", np.full(2, 28.0855))
 frame["atoms"] = atoms
 
-pw = PW(potentials=[GthPseudopotential(14, "GTH-PBE-q4")],
-        ecut_ry=12.0, k_mesh=1, xc="BLYP")
-pw.fft_grid = (40, 40, 40)
-pw.smearing = "fermi_dirac"
-pw.degauss = 0.02  # Ry
-pw.extra_bands = 2
-pw.mix_beta = 0.2
-pw.max_iter = 200
-pw.tol = 1e-9
-result = pw.run(frame)
+pw = PW(potentials=[GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=12.0, xc="BLYP")
+pw.set_grid((40, 40, 40))
+pw.set_smearing("fermi_dirac", width_ry=0.02)  # Ry
+pw.set_extra_bands(2)
+pw.set_mixing(0.2)
+pw.set_max_iter(200)
+pw.set_convergence(1e-9)
+result = pw.calc_energy(frame)
 if not result.converged:
     raise RuntimeError("PW did not converge")
-print(result.energy_ha, pw.forces(frame), pw.stress(frame))
+print(result.energy_ha, pw.calc_forces(frame), pw.calc_stress(frame))
 ```
 
 The output gives the free energy in Ha, forces in eV/Å and stress in
 eV/Å³ ordered xx, yy, zz, xy, xz, yz. Positive diagonal entries indicate
 compression. BLYP uses analytic stress for Fermi–Dirac occupations only.
-For a collinear spin calculation set `pw.spin_polarized = True` and choose
-`pw.multiplicity` before the run. This seeds the spin imbalance while the
+For a collinear spin calculation call `pw.set_spin(True, multiplicity=...)`
+before the run. This seeds the spin imbalance while the
 two channels share one chemical potential.
 
 ## pw-pbe-gga-si — True PBE GGA on bulk Si (energy + symmetry forces) {#pw-pbe-gga-si}
@@ -234,16 +221,14 @@ two channels share one chemical potential.
 
 Plane-wave KS with the **true GGA PBE** functional on the FFT grid: density
 gradients enter both \(E_{\mathrm{xc}}\) and \(v_{\mathrm{xc}}\) — not PBE called
-with \(\sigma = 0\). No CP2K / QE binary is available on the pin host
-(`module avail cp2k` / `qe` empty; no `cp2k.psmp` / `pw.x` on `PATH`), so
-correctness uses crystal-symmetry force zeros plus a PBE–LSDA energy-gap
-activation pin; no absolute total energy is claimed.
+with \(\sigma = 0\). The checks are zero forces by crystal symmetry and a
+PBE–LSDA energy difference; no absolute total energy is claimed.
 
 ### Method
 
 When `is_gga(xc)` (e.g. `XCType::PBE`), spectral \(\nabla\rho\) is built from
 \(\rho(G)\); pointwise \(e_{\mathrm{xc}}(\rho,\sigma)\) and potential
-contributions go through the shared `cpu::scf::evaluate_xc` (libxc-parity
+contributions go through the shared `cpu::xc::evaluate_xc` (libxc-parity
 tree). Closed shell:
 
 \[
@@ -258,20 +243,22 @@ v_\rho
 \]
 
 `XCType::LSDA` selects the pointwise density-only path. **Forces:** analytic
-Hellmann–Feynman (plus PP projectors) via `pw.forces(frame)`; on ideal diamond
+Hellmann–Feynman (plus PP projectors) via `pw.calc_forces(frame)`; on ideal diamond
 sites lattice symmetry requires \(\mathbf{F}=\mathbf{0}\) for every atom.
 
 ```cpp
-PW pbe{{std::make_shared<UpfPseudopotential>(upf)}, 15.0, 2, cpu::scf::XCType::PBE};  // true GGA (spectral ∇ρ)
-pbe.tol      = 1e-5;
-pbe.max_iter = 40;
-pbe.mix_beta = 0.5;
+PW pbe{{std::make_shared<UpfPseudopotential>(upf)}, 15.0, cpu::xc::XCType::PBE};  // true GGA (spectral ∇ρ)
+pbe.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
+pbe.set_convergence(1e-5);
+pbe.set_max_iter(40);
+pbe.set_mixing(0.5);
 
 pbe.build(frame);
-const PWResult r_pbe = pbe.run(frame);  // copy: forces() overwrites last_result()
-pbe.forces(frame);                      // own SCF; kAtom_fx/fy/fz [eV/Å], kEnergy [eV]
+const PWResult r_pbe = pbe.calc_energy(frame);  // copy: forces() overwrites last_result()
+pbe.calc_forces(frame);                      // own SCF; kAtom_fx/fy/fz [eV/Å], kEnergy [eV]
 
-PW lda{{std::make_shared<UpfPseudopotential>(upf)}, 15.0, 2, cpu::scf::XCType::LSDA};  // activation twin
+PW lda{{std::make_shared<UpfPseudopotential>(upf)}, 15.0, cpu::xc::XCType::LSDA};  // activation twin
+lda.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 ```
 
 Internal XC: `xc_builder.h`, `src/cpu/planewave/internal/xc_builder.cpp`
@@ -288,14 +275,14 @@ UPF is LDA-generated; here it is a fixed NC valence potential for the GGA path.
 
 | Quantity | Gate | Reference | Tol / bound | Measured (Release, single rank) |
 | -------- | ---- | --------- | ----------- | ------------------------------- |
-| \(E_{\mathrm{PBE}}\) | finite (SCF converged) | — | finite | −15.70481672 Ry (6 iters) |
-| \(E_{\mathrm{LSDA}}\) | finite (SCF converged) | — | finite | −15.67175235 Ry (5 iters) |
-| \(\lvert F_i\rvert\) (both Si) | symmetry residual | crystal symmetry \(\mathbf{F}=\mathbf{0}\) | \(< 0.5\) eV/Å | \(\sim 0.0015\) eV/Å |
-| \(\lvert E_{\mathrm{PBE}}-E_{\mathrm{LSDA}}\rvert\) | GGA activation | internal dual run | \(> 10^{-4}\) Ry | 0.0330644 Ry |
+| \(E_{\mathrm{PBE}}\) | finite (SCF converged) | — | finite | −15.70442891 Ry (5 iters) |
+| \(E_{\mathrm{LSDA}}\) | finite (SCF converged) | — | finite | −15.67138389 Ry (5 iters) |
+| \(\lvert F_i\rvert\) (both Si) | symmetry residual | crystal symmetry \(\mathbf{F}=\mathbf{0}\) | \(< 0.5\) eV/Å | \(< 10^{-6}\) eV/Å |
+| \(\lvert E_{\mathrm{PBE}}-E_{\mathrm{LSDA}}\rvert\) | GGA activation | internal dual run | \(> 10^{-4}\) Ry | 0.0330450 Ry |
 
 ### Performance
 
-Informational wall (PBE + forces + LSDA dual): \(\sim 27\) s; `perf_exempt`.
+Informational wall (PBE + forces + LSDA dual): \(\sim 27\) s.
 
 ### Limitations
 
@@ -314,7 +301,7 @@ Informational wall (PBE + forces + LSDA dual): \(\sim 27\) s; `perf_exempt`.
 
 Nielsen–Martin cell stress for plane-wave LDA on the
 [Common setup](#common-setup) (same twin as [pw-lda-si](#pw-lda-si)).
-`PW::stress`: one SCF, then Hellmann–Feynman cell derivatives under symmetric
+`PW::calc_stress`: one SCF, then Hellmann–Feynman cell derivatives under symmetric
 strain at fixed fractional coordinates, returning Voigt \(\sigma\) in
 **eV/Å³**. The multi-SCF strain finite difference `pw_stress_fd` is the
 dual-gate oracle only (not the hot path); the section gates the analytic stress
@@ -343,19 +330,20 @@ cells (\(h = 2\times 10^{-3}\) default).
 
 | Symbol | Definition | Unit |
 | ------ | ---------- | ---- |
-| \(\sigma_v\) | Analytic Voigt stress from `PW::stress` | eV/Å³ |
+| \(\sigma_v\) | Analytic Voigt stress from `PW::calc_stress` | eV/Å³ |
 | \(\sigma_v^\mathrm{FD}\) | Multi-SCF strain-FD from `pw_stress_fd` / offline pin | eV/Å³ |
-| `kStress` | Frame meta write (virial σΩ) by `PW::stress`, or by a mounted `PW` when the plan consumes stress | eV |
+| `kStress` | Frame meta write (virial σΩ) by `PW::calc_stress`, or by a mounted `PW` when the plan consumes stress | eV |
 
 ```cpp
-PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, 15.0, 2,
-          cpu::scf::XCType::LSDA};
-method.tol = 1e-6;
-method.max_iter = 50;
+PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")}, 15.0,
+          cpu::xc::XCType::LSDA};
+method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
+method.set_convergence(1e-6);
+method.set_max_iter(50);
 
 // Analytic Nielsen–Martin stress [eV/Å³], Voigt xx,yy,zz,xy,xz,yz.
 // Also writes W = σ·Ω [eV] to kStress and E [eV] to kEnergy.
-const std::array<double, 6> san = method.stress(frame);
+const std::array<double, 6> san = method.calc_stress(frame);
 
 // Dual-gate oracle only (12 SCFs): pw_stress_fd(frame, method, /*h=*/2e-3);
 // Driver binding: opt.on(minimizer::Phase::force).add(std::move(method)); σΩ lands
@@ -369,14 +357,14 @@ analytic and FD stress (H toy, symmetry).
 ### Validation
 
 Offline multi-SCF strain-FD (`pw_stress_fd`, \(h=2\times 10^{-3}\)) on the same
-NC-UPF twin, Arrhenius epyc, Release, `OMP_NUM_THREADS=16`; SCF tol
+NC-UPF twin, x86_64, Release, `OMP_NUM_THREADS=16`; SCF tol
 \(10^{-6}\), `max_iter` 50, LSDA.
 
 | Quantity | Atomiverse / pin | Oracle | Tol | Notes |
 | -------- | ---------------: | -----: | --- | ----- |
 | \(\sigma_{xx},\sigma_{yy},\sigma_{zz}\) | dual-gate | **+0.05755** eV/Å³ (mean FD diagonals) | 0.05 eV/Å³ | the energy-derivative sign \(+\frac1\Omega\partial E/\partial\varepsilon\) gives −0.05755 |
 | \(\sigma_{xy},\sigma_{xz},\sigma_{yz}\) | dual-gate | **0** | 0.05 eV/Å³ | crystal symmetry zero |
-| Offline \(\max_v\lvert\sigma^\mathrm{an}-\sigma^\mathrm{FD}\rvert\) | **\(7.3\times 10^{-5}\)** eV/Å³ | same twin | ≪ 0.05 | measured offline, not in ctest |
+| Offline \(\max_v\lvert\sigma^\mathrm{an}-\sigma^\mathrm{FD}\rvert\) | **\(7.3\times 10^{-5}\)** eV/Å³ | same twin | ≪ 0.05 | measured once |
 | Soft symmetry \(\lvert\sigma_{xy,xz,yz}\rvert\) | — | 0 | **0.025** eV/Å³ | incomplete ecut/k residual |
 | Soft symmetry \(\lvert\sigma_{xx}-\sigma_{yy}\rvert,\ldots\) | — | 0 | **0.025** eV/Å³ | cubic isotropy of the diagonal |
 | Sign of hydrostatic \(\sigma_{xx}\) | compressive **> 0** | EOS context | qualitative | \(a=5.43\) Å compressed vs PseudoDojo \(a_0\approx 5.468\) Å (\(B_0\) = 89.96 GPa) |
@@ -385,7 +373,7 @@ NC-UPF twin, Arrhenius epyc, Release, `OMP_NUM_THREADS=16`; SCF tol
 
 ATV analytic wall ≈ **30** s (Release, 16 threads; 1 SCF + stress pass),
 inside the ≤ 60 s budget; the analytic + full FD dual run takes ≈ 116 s and is
-offline only. `perf_exempt`.
+offline only.
 
 ### Limitations
 
@@ -414,10 +402,10 @@ initial guess is seeded by subspace index (not rank), so the SCF trajectory is
 
 | Symbol | Member | Meaning |
 | ------ | ------ | ------- |
-| \(n_k\) | `PWResult::n_kpts` | Total MP k-points of the run (`k_mesh`³ set) |
+| \(n_k\) | `PWResult::n_kpts` | Solved k-points of the run, after time-reversal folding |
 | \(n_k^\mathrm{local}\) | `PWResult::n_kpts_local` | k-points owned by **this** rank under RR |
 | \(E\) | `PWResult::energy` | Total energy [Ry] |
-| \(T_\mathrm{run}\) | section wall | `MPI_Wtime` around `run()` (max over ranks) |
+| \(T_\mathrm{run}\) | section wall | `MPI_Wtime` around `calc_energy()` (max over ranks) |
 
 Serial / MPI-inactive: \(n_k^\mathrm{local} = n_k\). Partition identity:
 
@@ -430,18 +418,18 @@ Serial / MPI-inactive: \(n_k^\mathrm{local} = n_k\). Partition identity:
 For \(k_\mathrm{mesh}=2\) (8 k-points) at 4 ranks each rank owns exactly 2.
 
 ```cpp
-PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, 15.0, 2};
-method.tol = 1e-6;
-method.max_iter = 50;
+PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")}, 15.0};
+method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
+method.set_convergence(1e-6);
+method.set_max_iter(50);
 method.build(frame);
-const PWResult& r = method.run(frame);   // under mpiexec -n N
+const PWResult& r = method.calc_energy(frame);   // under mpiexec -n N
 // r.n_kpts (global), r.n_kpts_local (this rank)
 ```
 
 ### Validation
 
-Equal `OMP_NUM_THREADS` per rank in both launches. The section self-launches
-via the build-configured `mpiexec` (compile-time `ATV_MPIEXEC`).
+Equal `OMP_NUM_THREADS` per rank in both launches.
 
 | Check | Bound |
 | ----- | ----- |

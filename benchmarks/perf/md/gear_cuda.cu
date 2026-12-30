@@ -1,5 +1,5 @@
 /// @brief Matched Gear MD on CUDA.
-#include "../harness/perf.h"
+#include "../core/perf.h"
 #include "atomiverse/cuda/dynamics/gear_pc.cuh"
 #include "atomiverse/cuda/dynamics/md.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"

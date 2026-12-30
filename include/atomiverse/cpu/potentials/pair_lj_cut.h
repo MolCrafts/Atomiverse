@@ -1,5 +1,5 @@
 /// @file cpu/potentials/pair_lj_cut.h
-/// @brief LAMMPS-style PairLJCut — 12-6 with shifted potential (CPU).
+/// @brief PairLJCut — 12-6 with shifted potential (CPU).
 #pragma once
 
 #include <array>
@@ -18,27 +18,29 @@
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV::internal {
+namespace ATV::internal
+{
 struct Charmm14;
 }
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Lennard-Jones 12-6, shifted at the cutoff by default.
 ///
 /// V(r) = 4ε[(σ/r)¹² − (σ/r)⁶] − V_shift   (V_shift = 0 with set_energy_shift(false))
 /// F(r) = (24ε/r)·[2·(σ/r)¹² − (σ/r)⁶]·r̂
 ///
-/// Optional special-bonds (LAMMPS convention): 1-2 / 1-3 / 1-4 weights
-/// multiply pair energy and force. Scale 0 drops the pair; Amber/GAFF uses
+/// Optional special-bonds: 1-2 / 1-3 / 1-4 weights multiply pair energy and
+/// force. Scale 0 drops the pair; Amber/GAFF uses
 /// `set_special_bonds(0.0, 0.0, 0.5)`. Lists come from `kAtom_nspecial` /
 /// `kAtom_special` (via `Frame::build_special_list`). Default: no specials.
 ///
 /// Walked by `md::PairLoop` (chunk-owned force slots, Newton's 3rd law) with
-/// the xsimd ket loop as its row kernel (Track B.2, 1.21× over scalar on
+/// the SIMD ket loop as its row kernel (Track B.2, 1.21× over scalar on
 /// NEON64).
-class PairLJCut : public Pair {
+class PairLJCut : public Pair
+{
   public:
     /// @param epsilon Well depth [eV].
     /// @param sigma   Size parameter [Å].
@@ -47,25 +49,16 @@ class PairLJCut : public Pair {
 
     /// @brief Per-type constructor: one Lennard-Jones system, fully specified.
     ///
-    /// Use this whenever the system has more than one element. The coefficient table is
-    /// an argument, not something you attach afterwards, so the object is complete the
-    /// moment it is constructed — symmetric with the single-type constructor above, and
-    /// with no state in which a `PairLJCut` exists but cannot be used.
+    /// Use this whenever the system has more than one element. It takes no system-wide epsilon/sigma.
     ///
-    /// It takes NO system-wide epsilon/sigma, because there is no such thing in a
-    /// multi-element system. Supplying dummy values for the table to override would be
-    /// a fallback value, and this engine does not have those.
-    ///
-    /// The table is completed with LAMMPS `PairLJCut::init_one` semantics
-    /// (`core/lj_type_table.h`): a pair you do NOT give is mixed from the diagonal by
-    /// **Lorentz-Berthelot** (geometric epsilon, arithmetic sigma) and gets the
-    /// arithmetic mean of the two diagonal cutoffs; an explicit (i,j) row overrides
-    /// the mix and uses its own `cutoff` (unset = `cutoff` below). A type with **no
-    /// diagonal to mix from has no LJ site**: every pair involving it that has no
-    /// explicit row gets epsilon = 0 and does not interact. That is deliberate —
-    /// TIP3P's hydrogens have no LJ site, and falling back to some other sigma would
-    /// silently reintroduce the bug this exists to fix. With the energy shift on (the
-    /// default, `set_energy_shift`) every pair is shifted to zero at its own cutoff.
+    /// The table is completed by the rules of `core/lj_type_table.h`: a pair
+    /// you do NOT give is mixed from the diagonal by **Lorentz-Berthelot**
+    /// (geometric epsilon, arithmetic sigma) and gets the arithmetic mean of
+    /// the two diagonal cutoffs; an explicit (i,j) row overrides the mix and
+    /// uses its own `cutoff` (unset = `cutoff` below). A type with **no
+    /// explicit row gets epsilon = 0 and does not interact (e.g. the hydrogens of TIP3P). With the
+    /// energy shift on (the default, `set_energy_shift`) every pair is shifted to zero at its own
+    /// cutoff.
     /// The neighbor cutoff this style reports is the largest
     /// per-pair cutoff (LJ or r⁻⁴).
     ///
@@ -78,11 +71,11 @@ class PairLJCut : public Pair {
     ///                               {28, 28, eps_Ni, sig_Ni}}, cutoff});
     /// @endcode
     ///
-    /// **Performance.** The single-type constructor keeps the hoisted xsimd ket loop —
-    /// the kernel benchmarked against LAMMPS. Per-type coefficients cannot hoist out of
-    /// the inner loop, so this constructor runs the gathered xsimd loop (each lane's
-    /// table record packed next to its coordinates); a table with r⁻⁴ rows runs the
-    /// scalar per-pair kernel.
+    /// **Performance.** The single-type constructor keeps the hoisted SIMD ket
+    /// loop. Per-type coefficients cannot hoist out of the inner loop, so this
+    /// constructor runs the gathered SIMD loop (each lane's table record packed
+    /// next to its coordinates); a table with r⁻⁴ rows runs the scalar per-pair
+    /// kernel.
     ///
     /// @param coeffs Type-pair coefficients; must not be empty.
     /// @param cutoff Global LJ cutoff [Å] for rows that name none.
@@ -98,78 +91,69 @@ class PairLJCut : public Pair {
     /// raises the reported neighbor cutoff.
     ///
     /// @param row Type pair, epsilon [eV], sigma [Å] and optional cutoff [Å].
-    /// @return `*this` (lvalue) or the moved evaluator (rvalue).
     /// @throws std::logic_error if this PairLJCut is single-type (there is no table).
-    PairLJCut& set_type_coeff(const LJTypeCoeff& row) &;
-    PairLJCut set_type_coeff(const LJTypeCoeff& row) &&;
+    void set_type_coeff(const LJTypeCoeff& row);
 
     /// @brief Add a force-shifted r⁻⁴ attraction on listed type pairs.
     ///
     /// U(r) = −S [ (σ/r)⁴ − (σ/r_c)⁴ + 4 (σ/r_c)⁴ (r/r_c − 1) ] for r < r_c,
     /// else 0, so U and F vanish at r_c (`ATV::r4_attraction`). Evaluated in
     /// the same per-pair table walk as LJ, scaled by the same special-bond
-    /// weight, and part of energy and virial. Pairs without a row have no
-    /// such term. An ATV-native term, not a LAMMPS style. Replaces any rows
-    /// set before; the neighbor cutoff grows to cover the largest r_c.
+    /// weight, and part of energy and virial. Pairs without a row have no such
+    /// term. Replaces any rows set before; the neighbor cutoff grows to cover
+    /// the largest r_c.
     ///
     /// @param rows Rows {type_i, type_j, S [eV], σ [Å], r_c [Å]}.
-    /// @return `*this` (lvalue) or the moved evaluator (rvalue).
     /// @throws std::logic_error on a single-type PairLJCut (no type table).
     /// @throws std::invalid_argument on a negative type, non-finite S, or
     ///         σ / r_c <= 0.
-    PairLJCut& set_r4_attraction(std::vector<R4TypeCoeff> rows) &;
-    PairLJCut set_r4_attraction(std::vector<R4TypeCoeff> rows) &&;
+    void set_r4_attraction(std::vector<R4TypeCoeff> rows);
 
     /// @brief True when a per-type coefficient table is active (scalar path).
-    bool is_multi_type() const { return table_.has_value(); }
+    [[nodiscard]] bool is_multi_type() const { return table_.has_value(); }
 
-    std::string name() const override { return "lj"; }
+    [[nodiscard]] std::string name() const override { return "lj"; }
     /// A pure function of the geometry (no trial-dependent state).
-    bool trial_invariant() const override { return true; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
 
-    /// @brief Enable/disable LAMMPS-style "special bonds" exclusions.
-    /// See the class-level special-bonds description for full semantics.
-    PairLJCut& set_special_bonds(double s12, double s13, double s14) &;
-    PairLJCut set_special_bonds(double s12, double s13, double s14) &&;
+    /// @brief Enable/disable "special bonds" exclusions. See the class-level
+    /// special-bonds description for full semantics.
+    void set_special_bonds(double s12, double s13, double s14);
 
-    /// @brief LAMMPS `pair_modify tail yes` — analytic LJ tail energy and
-    ///        pressure beyond each pair's own cutoff (homogeneous g(r) = 1,
-    ///        `ATV::lj_tail_pair`; the r⁻⁴ term has no tail).
+    /// @brief Analytic LJ tail energy and pressure beyond each pair's own
+    ///        cutoff (homogeneous g(r) = 1, `ATV::lj_tail_pair`; the r⁻⁴ term
+    ///        has no tail).
     ///
     /// Global per-type counts (every atom one type on the single-type form)
     /// are gathered on the first evaluation after `build()`; every step adds
     /// E = etail/V to the energy and ptail/V to each diagonal virial
-    /// component at the current box volume. Independent of the energy
-    /// shift, as in LAMMPS. Default off (same on `cuda::PairLJCut`).
+    /// component at the current box volume. Independent of the energy shift.
+    /// Default off (same on `cuda::PairLJCut`).
     /// @param on Whether the tail is added.
-    /// @return `*this` (lvalue) or the moved evaluator (rvalue).
-    PairLJCut& set_tail_correction(bool on) &;
-    PairLJCut set_tail_correction(bool on) &&;
+    void set_tail_correction(bool on);
+    /// @brief Whether analytic tails assume fixed type populations.
+    [[nodiscard]] bool tail_correction() const noexcept { return tail_; }
 
     /// @brief Enable/disable per-pair virial (stress) accumulation.
     ///
     /// The pair virial (6 Voigt components) feeds the pressure / barostat
     /// path only; a plain NVE run never consumes it. Disabling it when no
-    /// stress consumer is active mirrors LAMMPS's per-step `vflag` gating and
-    /// skips both SIMD and scalar virial products. Forces and energy are
-    /// unaffected. Enabled by default.
-    PairLJCut& set_compute_stress(bool on) &;
-    PairLJCut set_compute_stress(bool on) &&;
+    /// stress consumer is active skips both SIMD and scalar virial products.
+    /// Forces and energy are unaffected. Enabled by default.
+    void set_compute_stress(bool on);
 
-    /// @brief LAMMPS `pair_modify shift`: subtract V(r_c) from every counted
-    ///        pair (per-type form: at that pair's own cutoff) so the energy
-    ///        is continuous at the cutoff. Read at `build()`. Forces are
-    ///        unaffected. Default on (the historical behaviour of this style);
-    ///        a force field that states no shift runs it off.
-    PairLJCut& set_energy_shift(bool on) &;
-    PairLJCut set_energy_shift(bool on) &&;
+    /// @brief Energy shift: subtract V(r_c) from every counted pair (per-type
+    ///        form: at that pair's own cutoff) so the energy is continuous at
+    /// the cutoff. Read at `build()`. Forces are unaffected. On by default.
+    void set_energy_shift(bool on);
 
     /// @brief The per-type table reads the neighbour's force-field type
     /// (`k_type[j]`); the single-pair form reads no type at all.
     static constexpr std::array kTypedGhosts = {
         GhostField::read_stable(kAtom_type, "PairLJCut"),
     };
-    std::span<const GhostField> declare_ghosts() const override {
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override
+    {
         if (table_)
             return kTypedGhosts;
         return {};
@@ -181,7 +165,7 @@ class PairLJCut : public Pair {
     /// @brief Resident heap bytes: the exclusion map + filtered neighbor
     /// list (special-bonds runs); chunk force buffers belong to the Runtime.
     /// Classified under the "Pair" category by the driver memory summary.
-    std::size_t memory_bytes() const override;
+    [[nodiscard]] std::size_t memory_bytes() const override;
 
   protected:
     void compute(const LaunchContext& ctx) override;
@@ -189,25 +173,25 @@ class PairLJCut : public Pair {
   private:
     friend struct ATV::internal::Charmm14;
     /// @brief Report the largest per-pair cutoff as this style's cutoff.
-    void refresh_cutoff_();
+    void refresh_cutoff_(const LJTypeTable& table);
 
     double epsilon_, sigma_;
 
-    /// Per-type coefficient table (LAMMPS `init_one`, `core/lj_type_table.h`).
-    /// Empty = the single-epsilon fast path. Resolved at `build()` over every
-    /// type the Frame carries.
+    /// Per-type coefficient table (`core/lj_type_table.h`). Empty = the
+    /// single-epsilon fast path. Resolved at `build()` over every type the
+    /// Frame carries.
     std::optional<LJTypeTable> table_;
     int n_types_ = 0; ///< Types the resolved table covers (0 before build).
     std::vector<std::uint8_t> active_lj_types_;
     // Neighbor build whose row types were last checked against the table.
-    const md::PairList* types_source_ = nullptr;
+    const PairList* types_source_ = nullptr;
     unsigned long long types_version_ = 0;
-    double sigma6_, cutoff_sq_, v_shift_;
+    double sigma6_, cutoff_sq_{}, v_shift_;
 
-    /// `pair_modify shift` — see set_energy_shift. Applied at build().
+    /// Energy shift — see set_energy_shift. Applied at build().
     bool energy_shift_ = true;
 
-    // Special-bonds weights (LAMMPS special_bonds). Amber: (0, 0, 0.5).
+    // Special-bonds weights. Amber: (0, 0, 0.5).
     double s12_ = 1.0, s13_ = 1.0, s14_ = 1.0;
 
     bool tail_ = false;
@@ -216,8 +200,8 @@ class PairLJCut : public Pair {
     double etail_pref_ = 0.0, ptail_pref_ = 0.0;
 
     // When false, the inner loop skips the 6-component pair virial and the
-    // final stress write (LAMMPS-style vflag gating). Forces/energy are
-    // unchanged. Default true to preserve behavior for pressure/NPT runs.
+    // final stress write (computed only when the virial is due). Forces/energy
+    // are unchanged. Default true to preserve behavior for pressure/NPT runs.
     bool compute_stress_ = true;
 
     internal::SpecialPairRows special_;
@@ -225,12 +209,11 @@ class PairLJCut : public Pair {
     std::vector<std::array<int, 2>> short_pairs_;
     std::vector<std::pair<std::size_t, int>> offsets_;
     std::vector<int> full_rows_;
-    md::PairList inner_;
+    PairList inner_;
     std::array<std::vector<StorageReal>, 3> reference_;
-    const md::PairList* split_source_ = nullptr;
+    const PairList* split_source_ = nullptr;
     unsigned long long split_version_ = 0;
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -12,17 +12,15 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-Profile two_sites() {
+Profile two_sites()
+{
     Profile p("cpu", "steady_clock");
     p.set_level(ProfileLevel::components);
-    p.record(p.register_site(ProfileKey{"md", "force", ProfileCategory::pair,
-                                        "lj_cut", ""}),
-             4.0);
-    p.record(p.register_site(ProfileKey{"md", "force", ProfileCategory::bond,
-                                        "bond_harmonic", ""}),
-             1.0);
+    p.record(p.register_site(ProfileKey{"md", "force", ProfileCategory::pair, "lj_cut", ""}), 4.0);
+    p.record(p.register_site(ProfileKey{"md", "force", ProfileCategory::bond, "bond_harmonic", ""}), 1.0);
     p.set_loop(5.0, 1, 100, 250);
     return p;
 }
@@ -31,7 +29,8 @@ std::size_t cat(ProfileCategory c) { return static_cast<std::size_t>(c); }
 
 } // namespace
 
-TEST(ProfileReport, ReduceProfileReturnsSingleRankStatistics) {
+TEST(ProfileReport, ReduceProfileReturnsSingleRankStatistics)
+{
     const cpu::Context ctx;
     const Profile reduced = cpu::reduce_profile(two_sites(), ctx);
     const Profile::Ranks* r = reduced.ranks();
@@ -49,7 +48,8 @@ TEST(ProfileReport, ReduceProfileReturnsSingleRankStatistics) {
     EXPECT_DOUBLE_EQ(r->nghost.min, 250.0);
 }
 
-TEST(ProfileReport, ReduceProfileLeavesScopeSitesRankLocal) {
+TEST(ProfileReport, ReduceProfileLeavesScopeSitesRankLocal)
+{
     Profile p = two_sites();
     const ProfileSite region("test_profile_report/region");
     p.record(p.scope_site(0, region.id()), 2.0);
@@ -58,17 +58,18 @@ TEST(ProfileReport, ReduceProfileLeavesScopeSitesRankLocal) {
     EXPECT_DOUBLE_EQ(reduced.stat(2).total_s, 2.0);
 }
 
-TEST(ProfileReport, EmitProfileTableThrowsOnUnreducedProfile) {
-    EXPECT_THROW(cpu::emit_profile_table(two_sites(), "md"),
-                 std::invalid_argument);
+TEST(ProfileReport, EmitProfileTableThrowsOnUnreducedProfile)
+{
+    EXPECT_THROW(cpu::emit_profile_table(two_sites(), "md"), std::invalid_argument);
 }
 
-TEST(ProfileReport, EmitProfileTableAcceptsReducedProfile) {
-    EXPECT_NO_THROW(cpu::emit_profile_table(
-        cpu::reduce_profile(two_sites(), cpu::Context{}), "md"));
+TEST(ProfileReport, EmitProfileTableAcceptsReducedProfile)
+{
+    EXPECT_NO_THROW(cpu::emit_profile_table(cpu::reduce_profile(two_sites(), cpu::Context{}), "md"));
 }
 
-TEST(ProfileReport, ReduceMemoryBucketsByDeclaredCategory) {
+TEST(ProfileReport, ReduceMemoryBucketsByDeclaredCategory)
+{
     cpu::ComponentMemory m;
     m.by_category[cat(ProfileCategory::pair)] = 10;
     m.by_category[cat(ProfileCategory::kspace)] = 5;

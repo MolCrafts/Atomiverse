@@ -9,8 +9,9 @@
 using ATV::cpu::pw::VeffStage;
 
 // The default binding targets the matching pw::Phase slot of the SCF loop.
-TEST(VeffStage, DefaultBindingsTargetVeffSlot) {
-    const VeffStage stage([]() {});
+TEST(VeffStage, DefaultBindingsTargetVeffSlot)
+{
+    const VeffStage stage([] {});
     const auto bindings = stage.default_bindings();
     ASSERT_EQ(bindings.size(), 1u);
     EXPECT_EQ(bindings[0].kind, ATV::PhaseKind::SCF);

@@ -24,31 +24,33 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 constexpr double kBox = 30.0;
 // Four vector operations per component round coordinates at the box scale.
-constexpr double kTolerance =
-    atv_test::tolerance<ATV::cuda::force_t>(1e-11, 12 * kBox);
+constexpr double kTolerance = atv_test::tolerance<ATV::cuda::force_t>(1e-11, 12 * kBox);
 
 // Three angles (60°, 120°, 150° at distinct arm lengths), two types, the
 // third one wrapped across the periodic boundary so min-image is exercised.
-cpu::Frame angles_frame() {
+cpu::Frame angles_frame()
+{
     constexpr int n = 9;
     cpu::Frame f(n);
     const double deg[3] = {60.0, 120.0, 150.0};
     const double r1[3] = {1.0, 1.2, 0.9};
     const double r2[3] = {1.1, 0.8, 1.3};
     const double cx[3] = {5.0, 15.0, 29.6};
-    for (int a = 0; a < 3; ++a) {
+    for (int a = 0; a < 3; ++a)
+    {
         const double th = deg[a] * units::pi / 180.0;
         const double c[3] = {cx[a], 4.0 + a, 6.0};
         const double pi[3] = {c[0] + r1[a], c[1], c[2]};
-        const double pk[3] = {c[0] + r2[a] * std::cos(th),
-                              c[1] + r2[a] * std::sin(th) * 0.6,
+        const double pk[3] = {c[0] + r2[a] * std::cos(th), c[1] + r2[a] * std::sin(th) * 0.6,
                               c[2] + r2[a] * std::sin(th) * 0.8};
         const double* rows[3] = {pi, c, pk};
-        for (int m = 0; m < 3; ++m) {
+        for (int m = 0; m < 3; ++m)
+        {
             const int row = 3 * a + m;
             // Wrap into [0, L): the third tuple straddles x = L.
             f.span(kAtom_x)[row] = std::fmod(rows[m][0] + kBox, kBox);
@@ -56,7 +58,8 @@ cpu::Frame angles_frame() {
             f.span(kAtom_z)[row] = rows[m][2];
         }
     }
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         f.span(kAtom_tag)[i] = i;
         f.span(kAtom_mass)[i] = 1.0;
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
@@ -72,20 +75,24 @@ cpu::Frame angles_frame() {
     return f;
 }
 
-struct DeviceInput {
+struct DeviceInput
+{
     ATV::cuda::Frame frame;
     ATV::cuda::Context context;
-    explicit DeviceInput(const cpu::Frame& source)
-        : frame(cpu::to_cuda(source)) {
+    explicit DeviceInput(const cpu::Frame& source) : frame(cpu::to_cuda(source))
+    {
         ATV::cuda::geom_t cell[9] = {kBox, 0, 0, 0, kBox, 0, 0, 0, kBox};
         context.host_box.assign_cell(cell);
     }
     ~DeviceInput() { ATV::cuda::destroy(frame); }
+    DeviceInput(const DeviceInput&) = delete;
+    DeviceInput& operator=(const DeviceInput&) = delete;
 };
 
 } // namespace
 
-TEST(AngleCosine, LaunchMatchesAnalyticEnergyAndCpuForcesAndVirial) {
+TEST(AngleCosine, LaunchMatchesAnalyticEnergyAndCpuForcesAndVirial)
+{
     const std::vector<double> K = {0.3, 1.7};
     cpu::Frame cpu_frame = angles_frame();
     cpu::Context cpu_ctx;
@@ -105,39 +112,34 @@ TEST(AngleCosine, LaunchMatchesAnalyticEnergyAndCpuForcesAndVirial) {
     angle.destroy({input.context, input.frame});
 
     const double deg[3] = {60.0, 120.0, 150.0};
-    const double analytic = K[0] * (1 + std::cos(deg[0] * units::pi / 180))
-                            + K[1] * (1 + std::cos(deg[1] * units::pi / 180))
-                            + K[1] * (1 + std::cos(deg[2] * units::pi / 180));
+    const double analytic = K[0] * (1 + std::cos(deg[0] * units::pi / 180)) +
+                            K[1] * (1 + std::cos(deg[1] * units::pi / 180)) +
+                            K[1] * (1 + std::cos(deg[2] * units::pi / 180));
     EXPECT_NEAR(host.meta.get(kEnergy), analytic, kTolerance);
     EXPECT_NEAR(cpu_frame.meta.get(kEnergy), analytic, 1e-13);
-    for (int i = 0; i < host.nlocal(); ++i) {
-        EXPECT_NEAR(host.span(kAtom_fx)[i], cpu_frame.span(kAtom_fx)[i],
-                    kTolerance)
-            << "row " << i;
-        EXPECT_NEAR(host.span(kAtom_fy)[i], cpu_frame.span(kAtom_fy)[i],
-                    kTolerance)
-            << "row " << i;
-        EXPECT_NEAR(host.span(kAtom_fz)[i], cpu_frame.span(kAtom_fz)[i],
-                    kTolerance)
-            << "row " << i;
+    for (int i = 0; i < host.nlocal(); ++i)
+    {
+        EXPECT_NEAR(host.span(kAtom_fx)[i], cpu_frame.span(kAtom_fx)[i], kTolerance) << "row " << i;
+        EXPECT_NEAR(host.span(kAtom_fy)[i], cpu_frame.span(kAtom_fy)[i], kTolerance) << "row " << i;
+        EXPECT_NEAR(host.span(kAtom_fz)[i], cpu_frame.span(kAtom_fz)[i], kTolerance) << "row " << i;
     }
     for (int c = 0; c < 6; ++c)
-        EXPECT_NEAR(host.meta.get(kStress)[c], cpu_frame.meta.get(kStress)[c],
-                    kTolerance)
-            << "virial component " << c;
+        EXPECT_NEAR(host.meta.get(kStress)[c], cpu_frame.meta.get(kStress)[c], kTolerance) << "virial component " << c;
     // Not a vacuous comparison: the CPU forces and virial are non-zero. The
     // end-atom force is normal to its bond (here along x), so test y.
     EXPECT_GT(std::abs(cpu_frame.span(kAtom_fy)[0]), 1e-3);
     EXPECT_GT(std::abs(cpu_frame.meta.get(kStress)[0]), 1e-3);
 }
 
-#if defined(ATV_CUDA_PRECISION_DOUBLE)
-TEST(AngleCosine, LaunchPreservesSmallCenterForceAfterCancellation) {
+#ifdef ATV_CUDA_PRECISION_DOUBLE
+TEST(AngleCosine, LaunchPreservesSmallCenterForceAfterCancellation)
+{
     // Opposing end forces leave a center component small enough that a
     // single coarse tick exceeds its relative error budget.
     auto frame = angles_frame();
     constexpr double xyz[][3] = {{4, 4, 4}, {4.75, 4.5, 4.25}, {5.9, 4.3, 5.3}};
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         frame.span(kAtom_x)[i] = xyz[i][0];
         frame.span(kAtom_y)[i] = xyz[i][1];
         frame.span(kAtom_z)[i] = xyz[i][2];
@@ -162,7 +164,8 @@ TEST(AngleCosine, LaunchPreservesSmallCenterForceAfterCancellation) {
 }
 #endif
 
-TEST(AngleCosine, LaunchWithoutEnergyOrStressRequestLeavesThemUntouched) {
+TEST(AngleCosine, LaunchWithoutEnergyOrStressRequestLeavesThemUntouched)
+{
     cpu::Frame host = angles_frame();
     DeviceInput input(host);
     ATV::cuda::AngleCosine angle({0.3, 1.7});
@@ -181,13 +184,14 @@ TEST(AngleCosine, LaunchWithoutEnergyOrStressRequestLeavesThemUntouched) {
     EXPECT_GT(std::abs(host.span(kAtom_fy)[0]), 1e-3);
 }
 
-TEST(AngleCosine, LaunchReportsEnergyInAngleTermLikeCpu) {
+TEST(AngleCosine, LaunchReportsEnergyInAngleTermLikeCpu)
+{
     const std::vector<double> K = {1.4, 0.8};
-    atv_test::potentials::expect_bonded_term(
-        cpu::AngleCosine(K), ATV::cuda::AngleCosine(K), kEnergyAngle);
+    atv_test::potentials::expect_bonded_term(cpu::AngleCosine(K), ATV::cuda::AngleCosine(K), kEnergyAngle);
 }
 
-TEST(AngleCosine, BuildRejectsAngleTypeOutsideTable) {
+TEST(AngleCosine, BuildRejectsAngleTypeOutsideTable)
+{
     cpu::Frame host = angles_frame();
     DeviceInput input(host);
     ATV::cuda::AngleCosine angle({0.3}); // type 1 is used by two angles
@@ -196,7 +200,7 @@ TEST(AngleCosine, BuildRejectsAngleTypeOutsideTable) {
     angle.destroy({input.context, input.frame});
 }
 
-TEST(AngleCosine, ConstructorRejectsEmptyTable) {
-    EXPECT_THROW(ATV::cuda::AngleCosine(std::vector<double>{}),
-                 std::invalid_argument);
+TEST(AngleCosine, ConstructorRejectsEmptyTable)
+{
+    EXPECT_THROW(ATV::cuda::AngleCosine(std::vector<double>{}), std::invalid_argument);
 }

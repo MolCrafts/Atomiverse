@@ -3,7 +3,6 @@
 import gc
 
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")

@@ -16,9 +16,7 @@
 /// reference calculation contracts the density with `native::nuclear_block`
 /// for a unit point charge at each grid point.
 ///
-/// GRID CONVENTIONS (deterministic; Atomiverse's own, replicated verbatim
-/// by the external pinning script `tools/pin_charges_oracle.py` — grids are
-/// defined in Å in both implementations):
+/// GRID CONVENTIONS (deterministic; Atomiverse's own, defined in Å):
 ///
 /// - **MK** (Besler, Merz, Kollman, J. Comput. Chem. 11, 431 (1990),
 ///   DOI 10.1002/jcc.540110404): per atom A and shell scale s in
@@ -51,24 +49,30 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Merz-Singh-Kollman ESP charges on nested scaled-Bondi shells.
-class MKCharges {
+class MKCharges
+{
   public:
-    /// @brief vdW shell scale factors (dimensionless); the literature MK
-    ///        set 1.4/1.6/1.8/2.0 by default.
-    std::vector<double> shell_scales{1.4, 1.6, 1.8, 2.0};
+    /// @brief Choose the nested shells.
+    /// @param shell_scales vdW shell scale factors (> 0, dimensionless). The
+    ///        default is the literature MK set.
+    /// @param density_per_ang2 Target surface density of each shell [points/Å²] (> 0).
+    /// @throws std::invalid_argument when a value is out of range.
+    explicit MKCharges(std::vector<double> shell_scales = {1.4, 1.6, 1.8, 2.0}, double density_per_ang2 = 1.0);
 
-    /// @brief Target surface point density [points/Å²] per shell.
-    double density_per_ang2 = 1.0;
+    /// @return vdW shell scale factors.
+    [[nodiscard]] const std::vector<double>& shell_scales() const { return shell_scales_; }
+    /// @return Target surface density of each shell [points/Å²].
+    [[nodiscard]] double density_per_ang2() const { return density_per_ang2_; }
 
     /// @brief Generate the MK sampling grid for a geometry.
     /// @param frame Geometry (positions in Frame length units, species Z in `kAtom_atomic_number`).
     /// @return Grid points in Frame length units, in the documented deterministic order.
     /// @throws std::invalid_argument for an element without a Bondi radius.
-    std::vector<std::array<double, 3>> grid(const Frame& frame) const;
+    [[nodiscard]] std::vector<std::array<double, 3>> grid(const Frame& frame) const;
 
     /// @brief Fit ESP charges from a converged mean-field wavefunction.
     /// @param outputs A method's `result_handle()` (determinant + shells +
@@ -78,8 +82,7 @@ class MKCharges {
     ///         charge constraint Σq = Z_tot − N_el holds by construction.
     /// @throws std::invalid_argument on a null / not-ready handle or an
     ///         element without a Bondi radius.
-    std::vector<double> fit(const scf::MeanFieldOutputs& outputs,
-                            const Frame& frame) const;
+    [[nodiscard]] std::vector<double> fit(const scf::MeanFieldOutputs& outputs, const Frame& frame) const;
 
     /// @brief Constrained LSQ fit from an externally supplied potential —
     ///        the shared kernel behind `fit()`, public so the fit path is
@@ -92,31 +95,39 @@ class MKCharges {
     /// @param grid_unit Override Frame length units (Å if unannotated).
     /// @return Per-atom fitted charges in Frame charge units, Frame atom order.
     /// @throws std::invalid_argument when V and grid sizes differ.
-    std::vector<double>
-    fit_potential(const std::vector<double>& V,
-                  const std::vector<std::array<double, 3>>& grid_ang,
-                  const Frame& frame, double q_tot,
-                  std::optional<units::Unit> potential_unit = {},
-                  std::optional<units::Unit> grid_unit = {}) const;
+    [[nodiscard]] std::vector<double> fit_potential(const std::vector<double>& V,
+                                                    const std::vector<std::array<double, 3>>& grid_ang,
+                                                    const Frame& frame, double q_tot,
+                                                    std::optional<units::Unit> potential_unit = {},
+                                                    std::optional<units::Unit> grid_unit = {}) const;
+
+  private:
+    std::vector<double> shell_scales_;
+    double density_per_ang2_;
 };
 
 /// @brief CHELPG ESP charges on a cubic grid over the padded bounding box.
-class ChelpgCharges {
+class ChelpgCharges
+{
   public:
-    /// @brief Cubic grid spacing [Å]; 0.3 Å per Breneman-Wiberg.
-    double spacing_ang = 0.3;
+    /// @brief Choose the cubic grid. The defaults are those of Breneman and Wiberg.
+    /// @param spacing_ang Grid spacing [Å] (> 0).
+    /// @param band_ang Width of the band beyond the vdW surface and padding of the
+    ///        bounding box [Å] (≥ 0).
+    /// @throws std::invalid_argument when a value is out of range.
+    explicit ChelpgCharges(double spacing_ang = 0.3, double band_ang = 2.8);
 
-    /// @brief Band width beyond the vdW surface [Å]; 2.8 Å per
-    ///        Breneman-Wiberg (also the bounding-box padding).
-    double band_ang = 2.8;
+    /// @return Grid spacing [Å].
+    [[nodiscard]] double spacing_ang() const { return spacing_ang_; }
+    /// @return Width of the band beyond the vdW surface [Å].
+    [[nodiscard]] double band_ang() const { return band_ang_; }
 
     /// @brief Generate the CHELPG sampling grid for a geometry.
     /// @param frame Geometry (positions in Frame length units, species Z in `kAtom_atomic_number`).
     /// @return Grid points in Frame length units, in the documented deterministic order.
     /// @throws std::invalid_argument for an element without a Bondi radius.
-    /// @throws std::invalid_argument for an empty geometry, nonpositive spacing,
-    ///         negative padding or nonfinite grid parameters.
-    std::vector<std::array<double, 3>> grid(const Frame& frame) const;
+    /// @throws std::invalid_argument for an empty geometry.
+    [[nodiscard]] std::vector<std::array<double, 3>> grid(const Frame& frame) const;
 
     /// @brief Fit ESP charges from a converged mean-field wavefunction.
     /// @param outputs A method's `result_handle()`.
@@ -125,8 +136,7 @@ class ChelpgCharges {
     ///         molecular net charge by construction.
     /// @throws std::invalid_argument on a null / not-ready handle or an
     ///         element without a Bondi radius.
-    std::vector<double> fit(const scf::MeanFieldOutputs& outputs,
-                            const Frame& frame) const;
+    [[nodiscard]] std::vector<double> fit(const scf::MeanFieldOutputs& outputs, const Frame& frame) const;
 
     /// @brief Constrained LSQ fit from an externally supplied potential
     ///        (same kernel and contract as `MKCharges::fit_potential`).
@@ -138,13 +148,15 @@ class ChelpgCharges {
     /// @param grid_unit Override Frame length units (Å if unannotated).
     /// @return Per-atom fitted charges in Frame charge units, Frame atom order.
     /// @throws std::invalid_argument when V and grid sizes differ.
-    std::vector<double>
-    fit_potential(const std::vector<double>& V,
-                  const std::vector<std::array<double, 3>>& grid_ang,
-                  const Frame& frame, double q_tot,
-                  std::optional<units::Unit> potential_unit = {},
-                  std::optional<units::Unit> grid_unit = {}) const;
+    [[nodiscard]] std::vector<double> fit_potential(const std::vector<double>& V,
+                                                    const std::vector<std::array<double, 3>>& grid_ang,
+                                                    const Frame& frame, double q_tot,
+                                                    std::optional<units::Unit> potential_unit = {},
+                                                    std::optional<units::Unit> grid_unit = {}) const;
+
+  private:
+    double spacing_ang_;
+    double band_ang_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

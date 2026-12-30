@@ -7,21 +7,19 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
-from atomiverse import AngleFourier
+import atomiverse as atv
 from atomiverse._binding import _cpp
 from atomiverse.driver import Evaluate
 from atomiverse.potentials.angle import Fourier
 
 
 def test_constructor_checks_table_lengths():
-    assert AngleFourier is Fourier
+    assert atv.potentials.angle.Fourier is Fourier
     with pytest.raises(ValueError, match="equal length"):
         Fourier([1], [2], [3, 4], [5])
 
 
-@pytest.mark.parametrize(
-    "device", ["cpu"] + (["cuda"] if hasattr(_cpp, "_CudaEvaluate") else [])
-)
+@pytest.mark.parametrize("device", ["cpu"] + (["cuda"] if hasattr(_cpp, "_CudaEvaluate") else []))
 def test_evaluate_right_angle(device):
     frame = molpy.Frame()
     frame.box = molpy.Box.cube(20.0)

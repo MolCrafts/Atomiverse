@@ -28,9 +28,9 @@ import shutil
 import subprocess
 import sys
 import sysconfig
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Dict, List, Mapping, Optional, Sequence
 
 from atomiverse.cli.config import (
     ConfigError,
@@ -45,7 +45,7 @@ _STATE_NAME = "atomiverse_cli_state.json"
 
 # Build-time packages `pip wheel --no-build-isolation` needs in this env.
 _NATIVE_REQUIRES = {
-    "scikit_build_core": "scikit-build-core>=0.10",
+    "scikit_build_core": "scikit-build-core>=1.0",
     "nanobind": "nanobind>=2.4",
     "maturin": "maturin>=1.0,<2.0",
 }
@@ -70,9 +70,7 @@ def read_active_build_dir() -> Path:
     """Resolve the active build dir from the environment pointer."""
     path = active_build_pointer_path()
     if not path.is_file():
-        raise ConfigError(
-            "no active build — run `python -m atomiverse config … --src …` first"
-        )
+        raise ConfigError("no active build — run `python -m atomiverse config … --src …` first")
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         bdir = Path(data["build_dir"])
@@ -89,14 +87,14 @@ class BuildState:
     source_root: str  # Atomiverse repo root (contains CMakeLists.txt)
     python_dir: str  # python/ project pip builds
     build_dir: str
-    defines: Dict[str, str] = field(default_factory=dict)
-    modules: List[str] = field(default_factory=list)
+    defines: dict[str, str] = field(default_factory=dict)
+    modules: list[str] = field(default_factory=list)
     fingerprint: str = ""
     wheel: str = ""  # native wheel produced by compile
     molpy_wheel: str = ""  # molpy wheel built from the local molpy checkout by compile
     installed: bool = False
 
-    def save(self, path: Optional[Path] = None) -> Path:
+    def save(self, path: Path | None = None) -> Path:
         p = path if path is not None else state_file_in_build(Path(self.build_dir))
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(
@@ -106,15 +104,10 @@ class BuildState:
         return p
 
     @classmethod
-    def load(cls, path: Optional[Path] = None) -> "BuildState":
-        p = Path(path) if path is not None else state_file_in_build(
-            read_active_build_dir()
-        )
+    def load(cls, path: Path | None = None) -> BuildState:
+        p = Path(path) if path is not None else state_file_in_build(read_active_build_dir())
         if not p.is_file():
-            raise ConfigError(
-                "no build state — run `python -m atomiverse config …` first "
-                f"(looked for {p})"
-            )
+            raise ConfigError(f"no build state — run `python -m atomiverse config …` first (looked for {p})")
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
@@ -127,8 +120,8 @@ def build_wheel_command(
     build_dir: Path,
     defines: Mapping[str, str],
     *,
-    python: Optional[str] = None,
-) -> List[str]:
+    python: str | None = None,
+) -> list[str]:
     """Assemble the ``pip wheel`` command for the native wheel (no execution).
 
     Every define is passed as ``-C cmake.define.KEY=VALUE``, overriding the
@@ -136,7 +129,7 @@ def build_wheel_command(
     """
     if defines.get("ATV_BUILD_PYTHON", "").upper() not in ("ON", "TRUE", "1"):
         raise ConfigError("native wheel requires ATV_BUILD_PYTHON=ON")
-    cmd: List[str] = [
+    cmd: list[str] = [
         python or sys.executable,
         "-m",
         "pip",
@@ -160,8 +153,8 @@ def build_wheel_command(
 
 
 def build_molpy_wheel_command(
-    source_root: Path, build_dir: Path, *, python: Optional[str] = None, molpy_root: Optional[Path] = None
-) -> List[str]:
+    source_root: Path, build_dir: Path, *, python: str | None = None, molpy_root: Path | None = None
+) -> list[str]:
     """Assemble the ``pip wheel`` command for molpy from the local molpy checkout.
 
     Run with ``CARGO_TARGET_DIR=<build_dir>/molpy-target`` (see
@@ -186,9 +179,7 @@ def molpy_target_dir(build_dir: Path) -> Path:
     return build_dir / "molpy-target"
 
 
-def build_install_command(
-    wheels: Sequence[Path], *, python: Optional[str] = None
-) -> List[str]:
+def build_install_command(wheels: Sequence[Path], *, python: str | None = None) -> list[str]:
     """``pip install`` of the native and molpy wheels.
 
     ``--force-reinstall`` because the pure and native wheels share a
@@ -207,20 +198,14 @@ def build_install_command(
 
 
 def _require_native_build_deps() -> None:
-    missing = [
-        req
-        for mod, req in _NATIVE_REQUIRES.items()
-        if importlib.util.find_spec(mod) is None
-    ]
+    missing = [req for mod, req in _NATIVE_REQUIRES.items() if importlib.util.find_spec(mod) is None]
     if missing:
         raise ConfigError(
-            "native build needs "
-            + ", ".join(missing)
-            + " in this environment — run `pip install 'atomiverse[native]'`"
+            "native build needs " + ", ".join(missing) + " in this environment — run `pip install 'atomiverse[native]'`"
         )
 
 
-def build_env(jobs: Optional[int] = None) -> Dict[str, str]:
+def build_env(jobs: int | None = None) -> dict[str, str]:
     """Environment of the two ``pip wheel`` builds.
 
     maturin's PEP 517 hook execs the ``maturin`` executable from PATH, and an
@@ -241,7 +226,7 @@ def _run_streaming(
     cmd: Sequence[str],
     *,
     dry_run: bool = False,
-    env: Optional[Mapping[str, str]] = None,
+    env: Mapping[str, str] | None = None,
 ) -> int:
     """Run *cmd* with inherited stdio (raw pip/cmake output)."""
     print("+", " ".join(cmd), flush=True)
@@ -256,7 +241,7 @@ def run_config(
     cfg: InstallConfig,
     source: SourceSpec,
     *,
-    build_dir: Optional[Path] = None,
+    build_dir: Path | None = None,
     dry_run: bool = False,
 ) -> int:
     """Resolve defines and record the build (no compilation)."""
@@ -264,11 +249,7 @@ def run_config(
     defines["ATV_MOLPY_PATH"] = str(molpy_source_root(source.root))
     fp = define_fingerprint(defines)
     modules = enabled_modules_from_defines(defines)
-    bdir = (
-        build_dir.expanduser().resolve()
-        if build_dir is not None
-        else default_build_dir(source.root)
-    )
+    bdir = build_dir.expanduser().resolve() if build_dir is not None else default_build_dir(source.root)
 
     print("atomiverse config", flush=True)
     print(f"  version:     {source.version}", flush=True)
@@ -302,9 +283,7 @@ def run_config(
     print(f"  state:  {state.save()}", flush=True)
     pointer = active_build_pointer_path()
     pointer.parent.mkdir(parents=True, exist_ok=True)
-    pointer.write_text(
-        json.dumps({"build_dir": str(bdir)}, indent=2) + "\n", encoding="utf-8"
-    )
+    pointer.write_text(json.dumps({"build_dir": str(bdir)}, indent=2) + "\n", encoding="utf-8")
     print(f"  active: {pointer}", flush=True)
     print("config complete", flush=True)
     return 0
@@ -312,9 +291,9 @@ def run_config(
 
 def run_compile(
     *,
-    jobs: Optional[int] = None,
+    jobs: int | None = None,
     dry_run: bool = False,
-    state_file: Optional[Path] = None,
+    state_file: Path | None = None,
 ) -> int:
     """Build the native wheel (``pip wheel`` → scikit-build-core → CMake)."""
     state = BuildState.load(state_file)
@@ -372,17 +351,14 @@ def _one_wheel(dist: Path, pattern: str) -> Path:
 def run_install_stage(
     *,
     dry_run: bool = False,
-    state_file: Optional[Path] = None,
+    state_file: Path | None = None,
 ) -> int:
     """Install the native and molpy wheels into this environment with pip."""
     state = BuildState.load(state_file)
     wheels = [state.wheel, state.molpy_wheel]
-    if not all(w and Path(w).is_file() for w in wheels):
-        if not dry_run:
-            raise ConfigError("no compiled wheels — run `atomiverse compile` first")
-    cmd = build_install_command(
-        [Path(state.wheel or "<wheel>"), Path(state.molpy_wheel or "<molpy-wheel>")]
-    )
+    if not dry_run and not all(w and Path(w).is_file() for w in wheels):
+        raise ConfigError("no compiled wheels — run `atomiverse compile` first")
+    cmd = build_install_command([Path(state.wheel or "<wheel>"), Path(state.molpy_wheel or "<molpy-wheel>")])
 
     print("atomiverse install", flush=True)
     print(f"  wheel:   {state.wheel or '(not compiled yet)'}", flush=True)

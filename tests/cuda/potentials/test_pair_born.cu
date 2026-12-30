@@ -8,12 +8,13 @@
 #include "atomiverse/cuda/potentials/pair_born.cuh"
 #include "cuda/dynamics/nacl_parity.h"
 
-TEST(PairBorn, LaunchMatchesCpuEnergyForceAndVirialOnNaClMelt) {
+TEST(PairBorn, LaunchMatchesCpuEnergyForceAndVirialOnNaClMelt)
+{
     nacl_parity::expect_energy_force_virial_match_cpu(
         {/*born=*/true, /*coulomb=*/false, /*tail=*/false, /*field=*/0.0});
 }
 
-TEST(PairBorn, SetTailCorrectionMatchesCpuEnergyForceAndVirialOnNaClMelt) {
-    nacl_parity::expect_energy_force_virial_match_cpu(
-        {/*born=*/true, /*coulomb=*/false, /*tail=*/true, /*field=*/0.0});
+TEST(PairBorn, SetTailCorrectionMatchesCpuEnergyForceAndVirialOnNaClMelt)
+{
+    nacl_parity::expect_energy_force_virial_match_cpu({/*born=*/true, /*coulomb=*/false, /*tail=*/true, /*field=*/0.0});
 }

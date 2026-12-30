@@ -1,16 +1,16 @@
 # Periodic Hartree–Fock
 
 For a truncated real-space lattice at Γ, use `cpu::scf::RHF{basis}` with
-`periodic = true`. For a Monkhorst–Pack mesh, use `KRHF` or `KUHF`.
+`set_periodic(true)`. For a Monkhorst–Pack mesh, use `KRHF` or `KUHF`.
 See the [HF roadmap](../../roadmap/hartree-fock.md) for backend coverage.
-The standalone example `regressions/scf/periodic-hf/kuhf.cpp` exercises
-both overloads of `run` on the geometries in the accompanying `REFERENCE.md`.
+The standalone example [`scf/periodic-hf/kuhf.cpp`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/periodic-hf/kuhf.cpp) exercises
+both energy overloads.
 
 ## periodic-kpoint-hf — Periodic k-point Hartree–Fock {#periodic-kpoint-hf}
 
 Restricted and unrestricted Hartree–Fock with a Monkhorst–Pack mesh on
-an orthorhombic cell. The Coulomb and exchange matrices are the PySCF
-FFT density-fitting kernels (discrete Fourier transform of the AO
+an orthorhombic cell. The Coulomb and exchange matrices use
+FFT density fitting (discrete Fourier transform of the AO
 products, Coulomb kernel `4π/G²`, Ewald probe charge on the exchange
 `G = 0` term). The nuclear repulsion is the Ewald sum.
 
@@ -21,49 +21,107 @@ products, Coulomb kernel `4π/G²`, Ewald probe charge on the exchange
 `density`, and `check`. Mix is the identity (no DIIS). The absolute energy
 change is published on `ConvergenceMetrics`; a Criterion judges it and
 `Driver::converged()` is that verdict. The method does not assign
-convergence. Basis, mesh, charge, `tol`, and `max_iter` are constructor
-arguments. `KUHF` also takes mesh-total `n_alpha` and `n_beta`
+convergence. Basis, charge, `tol`, and `max_iter` are constructor
+arguments. `set_k_points` chooses the mesh; without it the solve samples Γ
+alone. `KUHF` also takes mesh-total `n_alpha` and `n_beta`
 (`KUHF.nelec`; spin is not scaled by the number of k-points). Its fock
 stage builds `J = Ja+Jb` and `vhf = J−K` per spin (`KUHF.get_veff`);
 occupation fill is 1 (`get_occ`).
 
 Frame in is an orthorhombic cell: positions [Å], species in `kAtom_atomic_number`.
-`run(Frame&)` overwrites `kEnergy` and `kEnergyElectronic` [eV].
-`run(const Frame&)` writes nothing. `energy()` is the total in Hartree,
+`calc_energy(Frame&)` overwrites `kEnergy` and `kEnergyElectronic` [eV].
+`calc_energy(const Frame&)` writes nothing. `energy()` is the total in Hartree,
 nuclear repulsion included. `iterations()` is the count of that run.
-`forces(Frame&)` throws `krhf_nuclear_forces`. An outer driver that mounts
-the method with `on(phase).add` accumulates energy instead of overwriting it.
-Shells with l > 0 throw `krhf_ao_lgt0`. CPU `requires_full_frame()` is true.
-`KUHF::forces` throws `kuhf_nuclear_forces`.
+With integer occupations, `calc_forces(frame)` solves the SCF and returns
+an independent `(n_atoms, 3)` array in eV/Å. The C++ `GradientResult` also
+carries the total cell energy in eV. Both methods write the total energy to
+`energy` and `energy_electronic` and the forces to `fx`, `fy`, `fz` in the
+Frame's unit style. Mounted evaluators add their contributions when the
+parent requests forces. An energy-only call preserves the force columns.
 
-```cpp
-cpu::Frame frame = /* orthorhombic cell, positions in Å, species in kAtom_atomic_number */;
-cpu::scf::KRHF krhf{cpu::scf::BasisSet::STO3G, /*k_mesh=*/{2, 1, 1},
-                    /*charge=*/0, /*tol=*/1e-10, /*max_iter=*/40};
-krhf.run(frame);                              // overwrite kEnergy, kEnergyElectronic [eV]
-double e_ev = frame.meta.get(kEnergy);        // eV
-double e_ha = krhf.energy();                  // Hartree
-bool ok = krhf.converged();                   // Driver verdict
+Use all-electron s and Cartesian p functions. Higher angular momenta are
+unsupported. A positive restricted Fermi width disables forces because
+the stationary derivative at fixed temperature is that of the free energy.
+The zero-width criterion requires both the energy change below `tol` (Ha)
+and the norm of the occupied–virtual orbital gradient below 1e-8.
 
-// Mesh totals, not a per-k copy. Triplet H₂ with cell.spin = 2 on a
-// 2-point mesh is Nα = 3, Nβ = 1 (PySCF KUHF.nelec).
-cpu::scf::KUHF kuhf{cpu::scf::BasisSet::STO3G, {2, 1, 1},
-                    /*n_alpha=*/3, /*n_beta=*/1, 0, 1e-10, 40};
-kuhf.run(frame);
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
 
-// Both Frame energy fields hold this method's total contribution in eV.
-double triplet_ha = kuhf.energy();
+bohr = 1 / 1.8897261245650618  # Å
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(4 * bohr)
+atoms = molpy.Block()
+xyz = np.array([[0.13, 0.28, 0.31], [0.42, 0.51, 1.66]]) * bohr
+for axis, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(axis, column.copy())
+atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
+atoms.insert("mass", np.full(2, 1.008))
+frame["atoms"] = atoms
 
-// Restricted calculation with the same mesh and Frame.
-cuda::scf::KRHF gpu{cpu::scf::BasisSet::STO3G, {2, 1, 1}};
-gpu.run(frame);
+mesh = atv.scf.MonkhorstPack((2, 1, 1), time_reversal=False)
+for method in (atv.scf.KRHF("STO-3G", tol=1e-11), atv.scf.KUHF("STO-3G", 2, 2, tol=1e-11)):
+    method.set_k_points(mesh)
+    method.set_fft_mesh((31, 31, 31))
+    print(method.calc_forces(frame))
 ```
 
-`k_mesh = {1,1,1}` is the single Γ point of this kernel (not the
-truncated real-space lattice behind `RHF::periodic`). Shells with
-angular momentum above s throw (`krhf_ao_lgt0`). `forces` throws
-(`krhf_nuclear_forces`) — there is no analytic nuclear gradient on
-this path. `provides_force()` is false.
+`set_fft_mesh` fixes three positive odd dimensions. Omit it to estimate
+them from the Gaussian exponents. Tight all-electron cores may need very
+fine meshes. Check convergence by refining the mesh and inspecting the
+raw sum of forces. A finite grid can break translation symmetry.
+
+Exchange stores one FFT grid per ordered pair of k points. Both setters
+require $N_k^2 N_{\mathrm{FFT}} \le 2^{31}-1$, where each count is the
+product of the three mesh dimensions. With automatic quadrature,
+`set_k_points` checks $N_k^2$ alone. Setup checks the estimated grid and
+the basis size once the Frame is available.
+
+Changing either mesh clears the convergence flag, energy, iteration count
+and any restricted occupations. If a setter rejects a mesh, it raises
+`ValueError` and leaves both meshes and the last solve intact.
+
+The mesh is the `MonkhorstPack` of the other periodic methods. An axis with an
+even number of points avoids Γ unless `gamma_centered` is set. The exchange sums
+over every pair of k points, so `time_reversal` must be `false`; a folded mesh is
+refused. A list of points is not accepted either: the Ewald correction of the
+exchange is that of the cell repeated by a uniform mesh.
+
+The default mesh `{1, 1, 1}` is the single Γ point of this kernel (not the
+truncated real-space lattice of `RHF::set_periodic(true)`).
+
+### Fixed-cell gradient
+
+At fixed lattice, mesh and absolute k points the stationary overlap
+constraint contributes $-\mathrm{Tr}(W S')$ with $W = D F D/f$ per spin
+and k point. The filling $f$ is two for restricted and one for unrestricted
+orbitals. Both $D$ and $F$ come from the accepted energy trace.
+The kinetic and overlap derivatives sum translated shell pairs with their
+Bloch phases. The explicit ionic derivative contracts the Fourier density
+with $i\mathbf G Z_A e^{-i\mathbf G\cdot R_A}4\pi/G^2$ at nonzero $G$.
+The nuclear Ewald derivative enters once per cell.
+
+The Coulomb and exchange maps are self-adjoint under the full mesh trace.
+This cancels the half in the two-electron energy. Contracting one differentiated
+AO leg and taking twice the real part includes its conjugate. A final exchange
+pass reuses the ordinary pair potential for all three directions, retaining
+the zero-mode exchange correction. For $M$ grid points, $K$ k points and
+$n$ orbitals the solver can cache the Gram matrix of Coulomb-weighted Fourier
+products. If the Ewald weight is negative, its zero mode enters separately
+as a signed outer product. This costs $O(K^2 n^4)$ storage and contractions per iteration.
+It streams pair potentials instead when the cache and temporary panel would
+exceed 512 MiB.
+
+For negative Madelung correction $M_{\rm Mad}$ at integer filling,
+the exchange term raises occupied levels and can reverse the orbital
+ordering between steps. The orbital update applies a Saunders–Hillier
+level shift $-M_{\rm Mad}$ to virtual levels in the previous orthonormal
+orbital basis. This diagonal addition costs $O(Kn)$ and leaves the
+occupied–virtual residual unchanged. Energy and forces use the full
+unshifted Fock matrix.
 
 ### Finite-temperature restricted filling
 
@@ -80,8 +138,9 @@ for (int i = 0; i < 2; ++i) {
     frame.span(kAtom_x)[i] = frame.span(kAtom_y)[i] = 0;
     frame.span(kAtom_z)[i] = i * 1.4 * bohr;
 }
-cpu::scf::KRHF warm{cpu::scf::BasisSet::STO3G, {1, 1, 2}, 0, 1e-12, 40, 0.10};
-warm.run(frame);
+cpu::scf::KRHF warm{cpu::scf::BasisSet::STO3G, 0, 1e-12, 40, 0.10};
+warm.set_k_points({.mesh = {1, 1, 2}, .gamma_centered = true, .time_reversal = false});
+warm.calc_energy(frame);
 double a_ha = warm.free_energy();
 auto mu_ha = warm.chemical_potential();
 ```
@@ -94,7 +153,7 @@ energy against `tol` and the largest occupation change against 1e-10.
 The free energy per cell equals `energy() - sigma_ha * entropy()`, with
 entropy in units of kB. Both Frame fields retain the internal energy in eV.
 
-The complete example in `regressions/scf/periodic-hf/krhf-fermi.cpp`
+The complete example in [`scf/periodic-hf/krhf-fermi.cpp`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/periodic-hf/krhf-fermi.cpp)
 checks both Frame overloads against PySCF, including an H₄ chain spanning
 three quarters of the cell. Use a standalone run for CUDA smearing.
 Nested CUDA calculations require zero width.
@@ -102,9 +161,10 @@ Nested CUDA calculations require zero width.
 ### Integer reference values
 
 H₂ / STO-3G in a 4 Bohr cube (shorter than the STO-3G pair reach) has
-PySCF total energies −1.4471748215213558 Ha for `KRHF` with
-`k_mesh = {2,1,1}`, and −0.7658470471886634 Ha for triplet `KUHF` on that
-mesh (`cell.spin = 2`, Nα = 3, Nβ = 1). The archive also records `KRHF` with
-`k_mesh = {1,1,2}` (along the bond) at −1.3541438798330374 Ha. These values come from
-PySCF 2.14.0 `pyscf.pbc.scf` (default `FFTDF`, `exxdiv='ewald'`), gated at
-`|E − E_pin| ≤ 1e-6` Ha.
+PySCF total energies −1.4471748215213558 Ha for `KRHF` on the Γ-centered
+2×1×1 mesh, and −0.7658470471886634 Ha for triplet `KUHF` on that
+mesh (`cell.spin = 2`, Nα = 3, Nβ = 1). `KRHF` with
+the Γ-centered 1×1×2 mesh (along the bond) gives −1.3541438798330374 Ha. Without
+`gamma_centered` the points are ±1/4, and `KRHF` gives −1.4751374324036237 Ha for
+2×1×1 and −1.425968883468805 Ha for 1×1×2. These values come from
+PySCF 2.14.0 `pyscf.pbc.scf` (default `FFTDF`, `exxdiv='ewald'`); the tolerance is 1e-6 Ha.

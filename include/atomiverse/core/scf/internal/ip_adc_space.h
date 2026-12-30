@@ -10,21 +10,23 @@
 #define ATV_IP_HD
 #endif
 
-namespace ATV::scf::internal {
+namespace ATV::scf::internal
+{
 
 /// One-hole rows followed by ordered (a,j,k) rows with at least one core hole.
 /// For each a, the first c rows of the hole square are full, the rest width c.
-class IpAdcSpace {
+class IpAdcSpace
+{
   public:
-    struct Double {
+    struct Double
+    {
         int a, j, k;
     };
 
-    IpAdcSpace(int occupied, int virtuals, int core)
-        : occupied_(occupied), core_(core) {
+    IpAdcSpace(int occupied, int virtuals, int core) : occupied_(occupied), core_(core)
+    {
         if (core < 1 || core > occupied || virtuals < 1)
-            throw std::invalid_argument(
-                "IP-ADC requires 1 <= core <= occupied and virtual orbitals");
+            throw std::invalid_argument("IP-ADC requires 1 <= core <= occupied and virtual orbitals");
         const std::int64_t pairs = (2LL * occupied - core) * core;
         if (pairs > (std::numeric_limits<int>::max() - core) / virtuals)
             throw std::overflow_error("IP-ADC dimension exceeds integer range");
@@ -33,21 +35,19 @@ class IpAdcSpace {
     }
 
     // Allow numerical noise near zero in real ADC eigenvalues [Ha].
-    ATV_IP_HD static constexpr bool eligible_root(double energy) {
-        return energy > -1e-6;
+    ATV_IP_HD static constexpr bool eligible_root(double energy) { return energy > -1e-6; }
+
+    ATV_IP_HD [[nodiscard]] int core() const { return core_; }
+    ATV_IP_HD [[nodiscard]] int occupied() const { return occupied_; }
+    ATV_IP_HD [[nodiscard]] int dimension() const { return dimension_; }
+
+    ATV_IP_HD [[nodiscard]] int index(int a, int j, int k) const
+    {
+        return core_ + a * pairs_ + (j < core_ ? j * occupied_ : (occupied_ + (j - core_)) * core_) + k;
     }
 
-    ATV_IP_HD int core() const { return core_; }
-    ATV_IP_HD int occupied() const { return occupied_; }
-    ATV_IP_HD int dimension() const { return dimension_; }
-
-    ATV_IP_HD int index(int a, int j, int k) const {
-        return core_ + a * pairs_
-               + (j < core_ ? j * occupied_ : (occupied_ + (j - core_)) * core_)
-               + k;
-    }
-
-    ATV_IP_HD Double unpack(int row) const {
+    ATV_IP_HD [[nodiscard]] Double unpack(int row) const
+    {
         const int a = (row - core_) / pairs_;
         const int p = (row - core_) % pairs_;
         const int tail = p - core_ * occupied_;

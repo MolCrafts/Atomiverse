@@ -7,16 +7,17 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/bias/collective_variable.h"
 
-namespace ATV::cpu::bias::internal {
+namespace ATV::cpu::bias::internal
+{
 struct BuiltinCV;
 }
 
-namespace ATV {
-namespace cpu {
-namespace bias {
+namespace ATV::cpu::bias
+{
 
 /// @brief ξ = torsion φ(i–j–k–l) ∈ (−π, π] [rad]; gradients via dihedral_geom.
-class DihedralCV : public CollectiveVariable {
+class DihedralCV : public CollectiveVariable
+{
   public:
     /// @param tag_i Tag of atom i.
     /// @param tag_j Tag of atom j.
@@ -30,11 +31,9 @@ class DihedralCV : public CollectiveVariable {
 
   private:
     friend struct internal::BuiltinCV;
-    TagInt tags_[4];
+    TagInt tags_[4]{};
     mutable int rows_[4]{};
     mutable std::uint64_t revision_ = 0;
 };
 
-} // namespace bias
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::bias

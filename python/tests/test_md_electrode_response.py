@@ -41,7 +41,8 @@ def test_run_keeps_live_solver_and_observers():
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_evaluator(FixEfield(0, 0, 0))
     bo = ConstPotBO(1)
-    assert bo.add_electrode(1, 0).add_electrode(2, 1, 1.5) is bo
+    bo.add_electrode(1, 0)
+    bo.add_electrode(2, 1, 1.5)
     corr = ChargeChargeAutocorr(bo, every=2, max_lag=2)
     obs = ElastanceObserver(bo)
     sim.set_observer(bo).set_observer(corr).set_observer(obs)
@@ -57,7 +58,7 @@ def test_run_keeps_live_solver_and_observers():
     for count in (1, 1, 2, 2, 3, 3, 3):
         sim.run(frame, 1)
         assert corr.n_samples == count
-        assert corr.C0 == pytest.approx(0, abs=1e-12)
+        assert pytest.approx(0, abs=1e-12) == corr.C0
     assert obs.last_condition == pytest.approx(1.944092713109559, rel=1e-9, abs=0)
     assert obs.last_capacitance == pytest.approx(0.04646120690863767, rel=1e-9, abs=0)
 
@@ -89,19 +90,18 @@ def test_registration_releases_solver_with_driver():
 
 @pytest.mark.parametrize("fixed_charge", [False, True])
 @pytest.mark.parametrize(
-    ("second_type", "error", "message"),
+    "second_type, error, message",
     [
         (9, RuntimeError, "electrode type 9"),
         (1, ValueError, "duplicate electrode type 1"),
     ],
 )
-def test_run_requires_distinct_present_electrode_types(
-    fixed_charge, second_type, error, message
-):
+def test_run_requires_distinct_present_electrode_types(fixed_charge, second_type, error, message):
     sim = MD(units="metal")
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_evaluator(FixEfield(0, 0, 0))
-    bo = ConstPotBO(1).add_electrode(1, 0)
+    bo = ConstPotBO(1)
+    bo.add_electrode(1, 0)
     if fixed_charge:
         bo.add_electrode_charge(second_type, 1)
     else:
@@ -115,14 +115,16 @@ def test_run_requires_charge():
     sim = MD(units="metal")
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_evaluator(FixEfield(0, 0, 0))
-    sim.set_observer(ConstPotBO(1).add_electrode(1, 0))
+    bo = ConstPotBO(1)
+    bo.add_electrode(1, 0)
+    sim.set_observer(bo)
     with pytest.raises(RuntimeError, match="charge"):
         sim.run(cell(False), 0)
 
 
 def test_registration_rejects_other_device():
     sim = MD(units="metal")
-    sim.device = "cuda"  # exercise the Python device guard without a GPU
+    sim._device = "cuda"  # exercise the Python device guard without a GPU
     bo = ConstPotBO(1)
     for component in (bo, ChargeChargeAutocorr(bo), ElastanceObserver(bo)):
         with pytest.raises(ValueError, match="device"):
@@ -138,9 +140,19 @@ def test_add_electrode_charge_rejects_nonfinite_before_registration(q_total):
         bo.electrode_potential(0)
 
 
+def test_set_neutrality_accepts_named_modes():
+    bo = ConstPotBO(2)
+    assert bo.neutrality == "electrodes"
+    for mode in ("none", "system", "electrodes"):
+        bo.set_neutrality(mode)
+        assert bo.neutrality == mode
+    with pytest.raises(ValueError, match="neutrality"):
+        bo.set_neutrality("ions")
+
+
 def test_add_electrode_charge_with_fixed_potential():
     bo = ConstPotBO(2)
-    assert bo.add_electrode_charge(type=2, q_total=0.25) is bo
+    bo.add_electrode_charge(type=2, q_total=0.25)
     bo.add_electrode(1, -1)
     assert bo.electrode_potential(0) == 0
     assert bo.delta_psi == -1
@@ -170,14 +182,14 @@ def test_add_electrode_charge_with_fixed_potential():
 def test_run_rejects_conflicting_electrode_controls(charge_first):
     bo = ConstPotBO(2)
     if charge_first:
-        bo.add_electrode_charge(1, 0.25).add_electrode(1, 1)
+        bo.add_electrode_charge(1, 0.25)
+        bo.add_electrode(1, 1)
     else:
-        bo.add_electrode(1, 1).add_electrode_charge(1, 0.25)
+        bo.add_electrode(1, 1)
+        bo.add_electrode_charge(1, 0.25)
     sim = MD(units="metal")
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_evaluator(FixEfield(0, 0, 0))
     sim.set_observer(bo)
-    with pytest.raises(
-        ValueError, match="duplicate electrode type 1.*register each type once"
-    ):
+    with pytest.raises(ValueError, match=r"duplicate electrode type 1.*register each type once"):
         sim.run(cell(), 0)

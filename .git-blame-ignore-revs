@@ -1,0 +1,7 @@
+# Commits that only format. git config blame.ignoreRevsFile .git-blame-ignore-revs
+# The C++ and CUDA sources in the Microsoft style
+50f6e20e865098e35fc969271637b0ba078664e9
+# The Python code with ruff
+0683f1fee47c9303de9eb9341eb3c94af4849b49
+# The CMake files with gersemi
+a4a8374eb5541e32f7336106e477d891dd3bcda6

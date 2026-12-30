@@ -55,18 +55,21 @@
 
 #include "atomiverse/core/capture_buffer.h"
 
-namespace ATV {
+namespace ATV
+{
 
 /// @brief One consumer's handle on one capture.
-struct CaptureTicket {
-    std::uint64_t index = 0; ///< Capture sequence number since `start()`.
-    std::uint64_t slot = 0;  ///< Buffer slot (`index % capacity`).
-    long long step = 0;      ///< Step label [completed steps / iterations].
+struct CaptureTicket
+{
+    std::uint64_t index = 0;              ///< Capture sequence number since `start()`.
+    std::uint64_t slot = 0;               ///< Buffer slot (`index % capacity`).
+    long long step = 0;                   ///< Step label [completed steps / iterations].
     CaptureKind kind = CaptureKind::step; ///< Why it was captured.
 };
 
 /// @brief The consumer side of a capture buffer (one per async consumer).
-class CaptureSink {
+class CaptureSink
+{
   public:
     virtual ~CaptureSink() = default;
     /// @brief Consume one capture. Runs on this consumer's worker thread,
@@ -76,18 +79,20 @@ class CaptureSink {
     virtual void consume_capture(const CaptureTicket& ticket) = 0;
     /// @brief Name in errors and warnings, e.g. `cuda::MrecRecorder
     ///        'traj.mrec'`.
-    virtual std::string capture_name() const = 0;
+    [[nodiscard]] virtual std::string capture_name() const = 0;
 };
 
 /// @brief Host-side admission / fan-out / release engine of one driver's
 ///        capture buffer.
-class CaptureLedger {
+class CaptureLedger
+{
   public:
     /// Consumers per buffer (one bit each in a capture's due mask).
     static constexpr int kMaxConsumers = 64;
 
     /// @brief Result of a `join`.
-    struct Join {
+    struct Join
+    {
         CaptureTicket ticket; ///< The capture this consumer reads.
         bool opened = false;  ///< True: a new capture — copy the frame now.
     };
@@ -115,9 +120,7 @@ class CaptureLedger {
 
     /// @brief Frames a budget holds: `budget / frame_bytes`.
     /// @throws std::invalid_argument naming both sizes when it is 0.
-    static std::uint64_t capacity_for(const std::string& owner,
-                                      std::uint64_t budget,
-                                      std::uint64_t frame_bytes,
+    static std::uint64_t capacity_for(const std::string& owner, std::uint64_t budget, std::uint64_t frame_bytes,
                                       const std::string& what_frame);
 
     /// @brief Size the ring and start one worker per consumer.
@@ -127,8 +130,7 @@ class CaptureLedger {
     /// @param what_frame  Description of the frame for the too-small error.
     /// @throws std::invalid_argument when the budget cannot hold one frame,
     ///         naming both sizes.
-    void start(std::uint64_t budget, std::uint64_t frame_bytes, ReadyFn ready,
-               const std::string& what_frame);
+    void start(std::uint64_t budget, std::uint64_t frame_bytes, ReadyFn ready, const std::string& what_frame);
     bool running() const noexcept { return running_; }
     /// @brief Frames the budget holds (0 before `start()`).
     std::uint64_t capacity() const noexcept { return capacity_; }
@@ -147,9 +149,7 @@ class CaptureLedger {
     void notify_published();
 
     /// @brief A consumer failed (lock-free, for the per-step check).
-    bool failed() const noexcept {
-        return failed_.load(std::memory_order_acquire);
-    }
+    bool failed() const noexcept { return failed_.load(std::memory_order_acquire); }
     /// @brief Throw the recorded failure, if any (every call).
     void check();
 
@@ -173,7 +173,8 @@ class CaptureLedger {
     std::string failure() const;
 
   private:
-    struct Consumer {
+    struct Consumer
+    {
         CaptureSink* sink = nullptr;
         int id = 0;
         std::uint64_t cursor = 0; ///< Next capture index to examine.

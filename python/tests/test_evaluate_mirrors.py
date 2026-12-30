@@ -14,9 +14,7 @@ from atomiverse._binding import _cpp
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials import angle, bond, dihedral, pair
 
-needs_neighbor = pytest.mark.skipif(
-    not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR"
-)
+needs_neighbor = pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
 
 
 def _frame(topology=None, *, typed=True, charges=None):
@@ -24,7 +22,7 @@ def _frame(topology=None, *, typed=True, charges=None):
     f.meta["units_style"] = "lj"
     f.box = molpy.Box.cube(12)
     atoms = molpy.Block()
-    for key, col in zip("xyz", ([4, 5, 5.5, 6], [4, 4.5, 5, 5.2], [4, 4.25, 5, 6])):
+    for key, col in zip("xyz", ([4, 5, 5.5, 6], [4, 4.5, 5, 5.2], [4, 4.25, 5, 6]), strict=True):
         atoms.insert(key, np.array(col, dtype=np.float64))
     if typed:
         atoms.insert("type_id", np.zeros(4, dtype=np.uint64))
@@ -33,13 +31,32 @@ def _frame(topology=None, *, typed=True, charges=None):
     f["atoms"] = atoms
     if topology:
         block = molpy.Block()
-        for i, key in enumerate(
-            {"bonds": "ij", "angles": "ijk", "dihedrals": "ijkl"}[topology]
-        ):
+        for i, key in enumerate({"bonds": "ij", "angles": "ijk", "dihedrals": "ijkl"}[topology]):
             block.insert("atom" + key, np.array([i], dtype=np.uint64))
         block.insert("type_id", np.array([1], dtype=np.uint64))
         f[topology] = block
     return f
+
+
+@pytest.mark.parametrize(
+    "capsule, diagnostic",
+    [
+        (None, "object has no _ffi_frameref_capsule"),
+        (object, "did not return a PyCapsule"),
+        (lambda: np.zeros(1).__dlpack__(), 'capsule is named "dltensor"'),
+    ],
+)
+def test_run_rejects_invalid_frame_capsule_and_recovers(capsule, diagnostic):
+    class InvalidFrame:
+        if capsule is not None:
+            _ffi_frameref_capsule = staticmethod(capsule)
+
+    ev = Evaluate(units="lj").set_evaluator(bond.Harmonic([0, 3], [1, 1.2]))
+    with pytest.raises(RuntimeError, match=diagnostic):
+        ev.run(InvalidFrame())
+    frame = _frame("bonds")
+    ev.run(frame)
+    assert frame.meta["energy"] == pytest.approx(3 * (np.sqrt(1.3125) - 1.2) ** 2)
 
 
 def test_run_rechecks_bond_tags_after_reordering_and_rejects_duplicates():
@@ -114,12 +131,8 @@ def test_harmonic_preserves_zero_normal_force_in_tilted_cell():
     np.testing.assert_array_equal(frame["atoms"]["fz"], [0, 0])
     for key in ("fx", "fy"):
         np.testing.assert_allclose(frame["atoms"][key], [-f, f], rtol=1e-9, atol=0)
-    np.testing.assert_allclose(
-        frame.meta["energy"], 2 * (np.sqrt(2) - 2.5) ** 2, rtol=1e-9, atol=0
-    )
-    np.testing.assert_allclose(
-        frame.meta["stress"], [f, f, 0, f, 0, 0], rtol=1e-8, atol=0
-    )
+    np.testing.assert_allclose(frame.meta["energy"], 2 * (np.sqrt(2) - 2.5) ** 2, rtol=1e-9, atol=0)
+    np.testing.assert_allclose(frame.meta["stress"], [f, f, 0, f, 0, 0], rtol=1e-8, atol=0)
 
 
 @pytest.mark.parametrize(
@@ -168,9 +181,7 @@ def _bond_geometry(device):
     return 1.2, (0.75, 0.5, 0.25)
 
 
-@pytest.mark.parametrize(
-    "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"]
-)
+@pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"])
 @pytest.mark.parametrize("positive_rest", [False, True])
 @pytest.mark.parametrize("origin,coincident", [(4, True), (4, False), (11.75, False)])
 def test_harmonic_bond_force_and_virial(device, positive_rest, origin, coincident):
@@ -180,11 +191,9 @@ def test_harmonic_bond_force_and_virial(device, positive_rest, origin, coinciden
     if coincident:
         offset = (0, 0, 0)
     f = _frame("bonds")
-    for key, start, delta in zip("xyz", (origin, 4, 4), offset):
+    for key, start, delta in zip("xyz", (origin, 4, 4), offset, strict=True):
         f["atoms"].insert(key, np.array([float(start), (start + delta) % 12, 5, 6]))
-    Evaluate(device=device, units="lj").set_evaluator(
-        bond.Harmonic([0, 3], [0, rest])
-    ).run(f)
+    Evaluate(device=device, units="lj").set_evaluator(bond.Harmonic([0, 3], [0, rest])).run(f)
 
     r = np.linalg.norm(offset)
     energy = 3 * (r - rest) ** 2
@@ -193,9 +202,7 @@ def test_harmonic_bond_force_and_virial(device, positive_rest, origin, coinciden
 
 
 @needs("ATV_BUILD_MD")
-@pytest.mark.parametrize(
-    "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"]
-)
+@pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"])
 @pytest.mark.parametrize("types", [(1, 2), (2, 1)])
 def test_harmonic_bond_coincidence_in_mixed_chain(device, types):
     from atomiverse.md import MD
@@ -203,12 +210,12 @@ def test_harmonic_bond_coincidence_in_mixed_chain(device, types):
     f = _frame()
     length, offset = _bond_geometry(device)
     d = np.array(offset)
-    for key, delta in zip("xyz", d):
+    for key, delta in zip("xyz", d, strict=True):
         f["atoms"].insert(key, np.array([4.0, 4.0, 4 + delta, 6.0]))
         f["atoms"].insert("v" + key, np.zeros(4))
     f["atoms"].insert("mass", np.ones(4))
     bonds = molpy.Block()
-    for key, values in zip(("atomi", "atomj", "type_id"), ([0, 1], [1, 2], types)):
+    for key, values in zip(("atomi", "atomj", "type_id"), ([0, 1], [1, 2], types), strict=True):
         bonds.insert(key, np.array(values, dtype=np.uint64))
     f["bonds"] = bonds
     k, rest = [0, 3, 4], [0, 0, length]
@@ -355,7 +362,7 @@ def test_pppm_rejects_invalid_mesh():
 @needs_neighbor
 @pytest.mark.parametrize("explicit", [True, False])
 def test_run_preserves_atom_and_topology_identity_after_sort(explicit):
-    from atomiverse import GbObc2
+    from atomiverse.potentials import GbObc2
 
     f = _frame(charges=[0.1, -0.3, 0.4, -0.2])
     f.meta["units_style"] = "real"
@@ -392,22 +399,19 @@ def test_run_preserves_atom_and_topology_identity_after_sort(explicit):
         driver.run(f)
         if fresh:
             assert not np.array_equal(gb.radius_tags, tags)
-        returned = np.asarray(f["atoms"]["tag"])
+        assert ("tag" in f["atoms"]) == explicit
+        returned = np.asarray(f["atoms"]["tag"]) if explicit else tags
         np.testing.assert_array_equal(returned, tags)
         for key, values in {**columns, "charge": charges}.items():
             np.testing.assert_array_equal(f["atoms"][key], values)
         for name, keys in endpoints.items():
             resolved = [returned[f[name]["atom" + key][0]] for key in keys]
-            np.testing.assert_array_equal(resolved, tags[rows[:len(keys)]])
+            np.testing.assert_array_equal(resolved, tags[rows[: len(keys)]])
 
 
 def test_multi_harmonic_requires_a_row_for_the_raw_type():
     f = _frame("dihedrals")
     with pytest.raises(ValueError, match="raw type_id 1 outside Cn table of size 1"):
-        Evaluate(device="cpu", units="lj").set_evaluator(
-            dihedral.MultiHarmonic([[2.0]])
-        ).run(f)
-    Evaluate(device="cpu", units="lj").set_evaluator(
-        dihedral.MultiHarmonic([[0.0], [2.0]])
-    ).run(f)
+        Evaluate(device="cpu", units="lj").set_evaluator(dihedral.MultiHarmonic([[2.0]])).run(f)
+    Evaluate(device="cpu", units="lj").set_evaluator(dihedral.MultiHarmonic([[0.0], [2.0]])).run(f)
     assert f.meta["energy"] == 2.0

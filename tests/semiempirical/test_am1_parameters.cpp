@@ -11,9 +11,11 @@
 
 using atv_test::semiempirical::expect_row_matches_calpar;
 
-TEST(Am1Parameters, Am1ParameterRowsMatchCalparDerivedColumns) {
+TEST(Am1Parameters, Am1ParameterRowsMatchCalparDerivedColumns)
+{
     int rows = 0;
-    for (int z = 1; z <= 100; ++z) {
+    for (int z = 1; z <= 100; ++z)
+    {
         const auto* p = ATV::semiempirical::am1_parameter(z);
         if (p == nullptr)
             continue;

@@ -4,20 +4,18 @@
 /// User path: `CC2<RHF>{rhf}.eom_cc2(frame, n_states)` — drives closed-shell RHF,
 /// spin-orbital Christiansen–Koch–Jørgensen CC2 ground state, then the
 /// EOM-EE Jacobian of the similarity-transformed Hamiltonian on those
-/// amplitudes (same right-hand σ as EOM-EE-CCSD / PySCF `eom_gccsd`,
-/// evaluated at the CC2 T₁/T₂). Matches PySCF
-/// `cc.RCCSD(mf); my.cc2=True; my.kernel(); my.eomee_ccsd_singlet()`.
+/// amplitudes (same right-hand σ as EOM-EE-CCSD, evaluated at the CC2 T₁/T₂).
 #pragma once
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
 
 /// @brief Singlet EOM-CC2 electronic excitation energies on a closed-shell
 ///        RHF → CC2 reference.
-struct EOMCC2Result {
+struct EOMCC2Result
+{
     /// @brief Singlet excitation energies ω [eV], ascending (dense non-symmetric
     ///        eigen-solve of the spin-orbital EOM-EE Jacobian at CC2 amplitudes,
     ///        singlet-selected).
@@ -33,6 +31,4 @@ struct EOMCC2Result {
     bool converged = false;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

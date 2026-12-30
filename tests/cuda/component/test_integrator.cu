@@ -10,16 +10,16 @@
 
 #include "atomiverse/cuda/component/integrator.cuh"
 
-namespace {
+namespace
+{
 
-class ProbeStub : public ATV::cuda::Integrator {
+class ProbeStub : public ATV::cuda::Integrator
+{
   public:
-    std::string name() const override { return "probe_stub"; }
+    [[nodiscard]] std::string name() const override { return "probe_stub"; }
     void launch(const ATV::cuda::LaunchContext& ctx) override { (void)ctx; }
 };
 
 } // namespace
 
-TEST(Integrator, ProfileCategoryIsModify) {
-    EXPECT_EQ(ProbeStub{}.profile_category(), ATV::ProfileCategory::modify);
-}
+TEST(Integrator, ProfileCategoryIsModify) { EXPECT_EQ(ProbeStub{}.profile_category(), ATV::ProfileCategory::modify); }

@@ -8,13 +8,14 @@
 #include "atomiverse/cuda/dynamics/brownian.cuh"
 #include "cuda/dynamics/noise_helpers.h"
 
-TEST(Brownian, LaunchNoiseFollowsFullWidthTagNotRowOrder) {
+TEST(Brownian, LaunchNoiseFollowsFullWidthTagNotRowOrder)
+{
     atv_test::dynamics::expect_noise_independent_of_row_order(
         /*langevin=*/false);
 }
 
-TEST(Brownian,
-     LaunchNoiseIsUnitNormalAndIndependentAcrossAxesStepsSeedsAndTags) {
+TEST(Brownian, LaunchNoiseIsUnitNormalAndIndependentAcrossAxesStepsSeedsAndTags)
+{
     atv_test::dynamics::expect_unit_normal_independent_noise(
         /*langevin=*/false);
 }

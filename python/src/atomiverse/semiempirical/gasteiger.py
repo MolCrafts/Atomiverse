@@ -23,7 +23,7 @@ class GasteigerCharges:
     def __init__(self, charge: int | None = None, *, device: str = "cpu"):
         if device not in ("cpu", "cuda"):
             raise ValueError(f"GasteigerCharges does not support device {device!r}")
-        self.device = device
+        self._device = device
         self._charge = None if charge is None else operator.index(charge)
         self._equalize = None
         if device == "cuda":
@@ -32,6 +32,11 @@ class GasteigerCharges:
                 raise ValueError("CUDA Gasteiger assignment is unavailable in this build")
         self._typifier = AtdTypifier(parameter_set="gas")
         self._model = GasteigerModel() if device == "cpu" else None
+
+    @property
+    def device(self) -> str:
+        """Backend of this assignment, ``"cpu"`` or ``"cuda"``."""
+        return self._device
 
     def _expected_charge(self, molecule):
         topology = molecule.topology()

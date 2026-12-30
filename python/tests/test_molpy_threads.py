@@ -17,7 +17,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
 
-import atomiverse as av
+import atomiverse as atv
 
 #: CH4 H offset per axis [Å], the geometry test_semiempirical.py pins.
 _H = 0.629118
@@ -52,7 +52,7 @@ def unraisable():
 
 
 def _single_point(frame: molpy.Frame) -> tuple[float, list[float]]:
-    av.single_point(frame, av.AM1(charge=0))
+    atv.single_point(frame, atv.semiempirical.AM1(charge=0))
     return frame.meta["energy"], frame["atoms"]["charge"].tolist()
 
 

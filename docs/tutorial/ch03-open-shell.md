@@ -55,8 +55,8 @@ electrons.
 
 RHF also has no way to describe a genuine odd-electron system such as the
 hydrogen atom. There is simply no second electron available to occupy the same
-spatial orbital with opposite spin. That is why the UHF example in this
-repository begins with the hydrogen atom: it is the smallest case that forces
+spatial orbital with opposite spin. That is why the UHF example
+`examples/cpp/02_open_shell.cpp` uses the hydrogen atom: it is the smallest case that forces
 you to abandon the restricted ansatz.
 
 ## Spin-resolved equations
@@ -114,7 +114,7 @@ spin symmetry, the contamination rises. That is not automatically a bug. In the
 bond-breaking regime it is part of the mechanism by which UHF escapes the
 artificially restricted RHF picture.
 
-The repository example makes this tangible. Near equilibrium, RHF and UHF stay
+The [H₂ dissociation scan](#reference-results-h2-dissociation) makes this tangible. Near equilibrium, RHF and UHF stay
 close because the electrons still behave like a closed-shell pair. As the bond
 is stretched, the unrestricted solution lowers the energy by letting the two
 spins localize differently. The growth of spin contamination is the visible
@@ -151,13 +151,13 @@ interpreting that lowering as a complete solution to bond breaking.
 
 The key change in the code is as small as the key change in the theory:
 instead of one occupation pattern, you now choose one for each spin channel.
-In the example, that choice appears directly in calls such as
+That choice appears directly in calls such as
 
 ```cpp
 cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, n_alpha, n_beta};
-uhf.tol = tol;
-uhf.max_iter = max_iter;
-uhf.run(frame);                       // eV energy on frame.meta.get(kEnergy)
+uhf.set_convergence(tol);
+uhf.set_max_iter(max_iter);
+uhf.calc_energy(frame);                       // eV energy on frame.meta.get(kEnergy)
 double e_ha = uhf.energy();           // total energy [Hartree]
 const auto& det = uhf.determinant();  // per-spin orbitals and occupations
 ```
@@ -167,17 +167,14 @@ const auto& det = uhf.determinant();  // per-spin orbitals and occupations
 `cuda::scf::UHF` is that call on the device, for STO-3G shells with
 l ≤ 1 only. The constructor is
 `cuda::scf::UHF{basis, n_alpha, n_beta, charge}`, the same arguments as
-`cpu::scf::UHF{basis, n_alpha, n_beta, charge}`. There is no const `run`.
-The SCF is `cuda::Driver<scf::Phase>`
+`cpu::scf::UHF{basis, n_alpha, n_beta, charge}`. There is no `calc_energy`
+for a const Frame. The SCF is `cuda::Driver<scf::Phase>`
 (`fock`, `mix`, `diagonalize`, `density`, `check`). Fock, CDIIS, both
 densities, and the analytic gradient stay on the device. The start is
-the spin-averaged MINAO density for H, C, N, O, and F; any other element
-keeps the core Hamiltonian. Anything outside STO-3G l ≤ 1 throws
-(`launch_eri_sp`, `launch_uhf_forces_sp`) and does not fill ERIs on the
-host.
+the spin-averaged MINAO density. Anything outside STO-3G l ≤ 1 throws.
 
-H₂⁺ is two protons and one α electron. `run` writes the energy onto the
-Frame; `forces` writes that energy and the nuclear forces.
+H₂⁺ is two protons and one α electron. `calc_energy` writes the energy onto the
+Frame; `calc_forces` writes that energy and the nuclear forces.
 
 ```cpp
 cpu::Frame frame(2);
@@ -191,10 +188,10 @@ frame.span(kAtom_y)[1] = 0;
 frame.span(kAtom_z)[1] = 0.74;
 frame.box = cpu::Box::cubic(20.0);
 
-cuda::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/1,
+ATV::cuda::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/1,
                    /*n_beta=*/0, /*charge=*/1};
-uhf.run(frame);  // frame.meta.get(kEnergy) [eV]; uhf.energy() [Hartree]
-cpu::scf::GradientResult g = uhf.forces(frame); // kAtom_fx/fy/fz [eV/Å]
+uhf.calc_energy(frame);  // frame.meta.get(kEnergy) [eV]; uhf.energy() [Hartree]
+cpu::scf::GradientResult g = uhf.calc_forces(frame); // kAtom_fx/fy/fz [eV/Å]
 ```
 
 The input you must choose carefully is the spin occupation. `n_alpha` and
@@ -202,10 +199,9 @@ The input you must choose carefully is the spin occupation. `n_alpha` and
 must equal the total number of electrons, and their difference fixes
 $M_S = (N_\alpha - N_\beta)/2$.
 
-This is why the first example in the file is the hydrogen atom. It forces the
-issue immediately: one electron means one occupied spin channel and one empty
-spin channel. The second and third examples then show what happens when the
-same unrestricted machinery is applied to $\mathrm{H}_2$ near equilibrium and
+The hydrogen atom forces the issue immediately: one electron means one
+occupied spin channel and one empty spin channel. $\mathrm{H}_2$ then shows
+what the same unrestricted machinery does near equilibrium and
 far from equilibrium.
 
 An equilibrium closed-shell system such as $\mathrm{H}_2$ at $0.74$
@@ -252,19 +248,16 @@ const int multiplicity = 2;                                 // M = 2S + 1
 const int n_alpha = (n_electrons + multiplicity - 1) / 2;   // 5
 const int n_beta  = (n_electrons - multiplicity + 1) / 2;   // 4
 
-cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, n_alpha, n_beta};   // (5, 4)
+cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, n_alpha, n_beta, /*charge=*/1};   // (5, 4)
 ```
 
 Guard the two validity conditions yourself before constructing: $N_e$ and
 $M - 1$ must share parity (otherwise the integer divisions silently truncate),
-and $M \le N_e + 1$ (otherwise $n_\beta$ goes negative). The engine performs
-the same check internally — `cpu::scf::internal`'s occupation resolver throws
-`std::invalid_argument` on either violation — but that type lives under
-`cpu/scf/internal/` and is **not** part of the public API; do not include or
-name it.
+and $M \le N_e + 1$ (otherwise $n_\beta$ goes negative). `calc_energy` throws
+`std::invalid_argument` when a count is negative or when
+$n_\alpha + n_\beta \ne N_e$.
 
-Worked table (all rows are validated against PySCF 2.13.1 and
-regression-locked — see below):
+Worked table:
 
 | System | charge | $M$ | $N_e$ | $n_\alpha$ | $n_\beta$ |
 |---|---|---|---|---|---|
@@ -273,7 +266,7 @@ regression-locked — see below):
 | $\mathrm{H_2O^+}$ | +1 | 2 | 9 | 5 | 4 |
 | O atom | 0 | 3 | 8 | 5 | 3 |
 
-Rejected combinations (the internal resolver throws `std::invalid_argument`):
+Combinations of charge and $M$ that do not exist:
 $\mathrm{H_2O}(0, 2)$ — even $N_e = 10$ with even $M$ breaks parity;
 $\mathrm{H_2O^+}(+1, 1)$ — odd $N_e = 9$ with odd $M$ breaks parity;
 $\mathrm{H}(0, 4)$ — $M = 4 > N_e + 1 = 2$ would need $n_\beta = -1$.
@@ -281,25 +274,17 @@ $\mathrm{H}(0, 4)$ — $M = 4 > N_e + 1 = 2$ would need $n_\beta = -1$.
 One convention contrast worth memorizing: PySCF's `mol.spin` is **not** the
 multiplicity — it is $2S = n_\alpha - n_\beta = M - 1$. A PySCF doublet is
 `spin=1`; here you write the same state as $M = 2$, i.e.
-`cpu::scf::UHF{basis, 5, 4}`.
+`cpu::scf::UHF{basis, 5, 4, charge}`.
 
 **Limitations.** Resolving the occupation fixes bookkeeping only. It cannot tell you
 *which* multiplicity is the ground state (the O atom is a triplet because of
 Hund's rule, not because $M=3$ is the only valid input), and it does not
-protect against spin contamination — that diagnostic is the next section.
-
-<!-- Every (charge, M, n_alpha, n_beta) tuple and every rejected combination
-     in this section is regression-locked by
-     tests/cpu/scf/test_methods_spin_resolution.cpp (test_cpu_scf_spin_resolution):
-     WorkedTableMatchesTutorialCh03, OhMinusChargeFoldsIntoElectronCount,
-     RejectsInvalidCombinations, FeedsUhfConfigRawCounts,
-     FeedsUksConfigRawCounts. Change one side only in lockstep with the
-     other. -->
+protect against [spin contamination](#spin-contamination).
 
 ## State-specific ionization
 
-The previous chapter's Koopmans section (see the Koopmans discussion in
-[Hartree–Fock Theory](ch02-rhf.md)) estimated the ionization
+The [Koopmans section](ch02-rhf.md#koopmans-approximation) of
+Hartree–Fock Theory estimated the ionization
 energy of a closed-shell molecule as $I_K = -\varepsilon_\text{HOMO}$: the
 negative of the highest occupied orbital energy. That estimate is free — you
 already have the orbital energies once the neutral SCF converges — but it rests
@@ -334,8 +319,8 @@ There is one clean teaching case where the two estimates are *exactly* equal.
 For He and H₂ in a minimal (STO-3G) basis the cation has a single electron in a
 spatial orbital that is fixed by symmetry — there is no second electron to
 relax and no other orbital of the right symmetry to mix in. The relaxation
-energy is identically zero, and the example prints $I_K = I_{\Delta\text{SCF}}$
-to solver precision. Watch that row: it is the boundary condition that makes the
+energy is identically zero, and $I_K = I_{\Delta\text{SCF}}$
+to solver precision. This limit is the boundary condition that makes the
 inequality meaningful everywhere else.
 
 ### Spin Bookkeeping for the Cation
@@ -363,9 +348,9 @@ channels with half of the converged neutral density,
 using Spin = cpu::scf::SlaterDeterminant::Spin;
 
 cpu::scf::RHF neutral{basis, /*charge=*/0};
-neutral.tol = tol;
-neutral.max_iter = max_iter;
-neutral.run(frame);
+neutral.set_convergence(tol);
+neutral.set_max_iter(max_iter);
+neutral.calc_energy(frame);
 
 cpu::scf::SCFInitialGuess guess;                              // scf_guess.h
 guess.P_alpha = neutral.determinant().density(Spin::alpha);   // half the total
@@ -373,12 +358,12 @@ guess.P_beta  = guess.P_alpha;                                // restricted dens
 guess.has_alpha = guess.has_beta = true;
 
 cpu::scf::UHF cation{basis, N/2, N/2 - 1, /*charge=*/1};
-cation.tol = tol;
-cation.run(frame, &guess);
+cation.set_convergence(tol);
+cation.calc_energy(frame, &guess);
 ```
 
-A bare Hcore cold start converges to the same energy on these small systems —
-the example and its tests check that the two agree — but density warm-starting
+A bare Hcore cold start usually converges to the same energy on such small
+systems, but density warm-starting
 is the habit to build: on larger or near-degenerate cations it is the
 difference between the ground-state ion and a plausible-looking excited
 solution.
@@ -391,9 +376,8 @@ same way the previous section did. A clean doublet has
 $$ \langle \hat S^2 \rangle = S(S+1) = \tfrac{1}{2}\cdot\tfrac{3}{2} = 0.75, $$
 
 so the cation's `determinant().spin_contamination()` (which reports
-$\langle \hat S^2 \rangle - S(S+1)$) should sit at ≈ 0. The example prints $\langle \hat S^2 \rangle =
-\text{spin\_contamination} + 0.75$ for every cation; values noticeably above
-0.75 warn that the unrestricted determinant has picked up higher-spin character
+$\langle \hat S^2 \rangle - S(S+1)$) should sit at ≈ 0. Values of
+$\langle \hat S^2 \rangle$ noticeably above 0.75 warn that the unrestricted determinant has picked up higher-spin character
 and the ΔSCF number should be read with caution.
 
 ### Vertical Versus Experiment
@@ -406,17 +390,13 @@ an experimental ionization energy in a small basis — useful for trends and for
 the pedagogy of relaxation, not for spectroscopic accuracy. Enlarging the basis
 (STO-3G → 6-31G) and, eventually, adding correlation (a later chapter) moves the
 numbers toward experiment; relaxing the cation geometry would convert vertical
-to adiabatic. The worked table for all five systems in both bases is
-a second UHF run on the cation with adjusted `charge` / `n_alpha` / `n_beta`.
+to adiabatic.
 
 ## Running the example
 
-The build path is straightforward:
-
-The example is a good companion to this chapter because it places RHF and UHF
-side by side instead of treating UHF as a separate world. You can watch the
-method collapse back to RHF when the restricted approximation is safe, then
-watch it diverge only when that extra freedom becomes physically necessary.
+With `-DATV_BUILD_HF=ON -DATV_BUILD_EXAMPLES=ON`, the target `02_open_shell`
+runs UHF and UKS-LSDA on the hydrogen atom, and `03_ionization` compares the
+Koopmans and ΔSCF ionization energies of water in STO-3G.
 
 ## SCF stability analysis
 
@@ -459,23 +439,22 @@ imply external stability. Stretched H₂ sits in exactly that trap.
 
 ### Example: stability of stretched H₂
 
-`Stability<RHF>::run()` after `run()` returns the lowest eigenvalues, stability
+`Stability<RHF>::run()` after `calc_energy()` returns the lowest eigenvalues, stability
 flags, and—when external instability is found—orbitals rotated along the
 unstable mode for use as a UHF guess:
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.tol = 1e-12;
-rhf.run(frame); // H2, R = 1.5 Å
+rhf.set_convergence(1e-12);
+rhf.calc_energy(frame); // H2, R = 1.5 Å
 
 auto st = cpu::scf::Stability<cpu::scf::RHF>{rhf}.run();
 // st.internal_eigenvalue ≈ +0.71 Ha  → internally stable
 // st.external_eigenvalue ≈ −0.21 Ha  → externally unstable
 if (!st.external_stable) {
-    // Build a broken-symmetry guess from st.rotated_C; see
-    // `h2_rhf_stability` for the full construction.
+    // guess: spin densities of a broken-symmetry state built from st.rotated_C.
     cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/1, /*n_beta=*/1};
-    uhf.run(frame, &guess);
+    uhf.calc_energy(frame, &guess);
     // uhf.energy() ≈ −0.958 Ha < rhf.energy() ≈ −0.911 Ha
 }
 ```
@@ -500,7 +479,67 @@ second-order SCF, CPHF response, and TDHF excitation energies.
 
 PySCF’s `mf.stability(external=True)` at \(R=1.5\,\mathrm{Å}\) reports the
 same internal-stable / external-unstable diagnosis. Geometry and commands are
-in section `h2_rhf_stability` of case `scf/rhf`.
+in this [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rhf).
+
+### Test a UHF determinant
+
+A real UHF solution can lower its energy in three ways. The following
+example starts each H₂ calculation from the same spatial orbitals for both
+spins. This keeps the stretched molecule at the stationary point whose
+instability we want to detect.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+for distance in (0.74, 1.50):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    frame.box = molpy.Box.cube(20.0)
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+    atoms.insert("mass", np.full(2, 1.008))
+    atoms.insert("x", np.zeros(2))
+    atoms.insert("y", np.zeros(2))
+    atoms.insert("z", np.array([0.0, distance]))
+    frame["atoms"] = atoms
+    mf = atv.scf.UHF("STO-3G", 1, 1)
+    mf.set_init_guess("minao")
+    mf.set_convergence(1e-11, 1e-8)
+    mf.calc_energy(frame)
+    result = atv.scf.Stability(mf).run()
+    print(distance, result.internal_eigenvalue, result.internal_stable)
+    print(result.real_to_complex_eigenvalue, result.real_to_complex_stable)
+    print(result.uhf_to_ghf_eigenvalue, result.uhf_to_ghf_stable)
+```
+
+| Rotation | What can change | 0.74 Å (Ha) | 1.50 Å (Ha) |
+|---|---|---:|---:|
+| Internal | Real orbitals of each spin independently | 0.809551 | −0.418494 |
+| Real to complex | Imaginary orbital amplitudes at fixed spin | 0.767196 | 0.249825 |
+| UHF to GHF | Coupled rotations between opposite spins | 0.404775 | −0.209247 |
+
+Each flag is false when that minimum is below −0.00001 Ha. A spin rotation
+can have zero curvature even at a stable open-shell solution. At 1.50 Å the
+real and spin-mixing channels both reveal a descent direction. The analysis
+reads the latest converged solution and leaves its orbitals unchanged.
+
+The [Seeger–Pople analysis](https://doi.org/10.1063/1.434318) uses real UHF
+coefficients, integer occupations, exact Coulomb and exchange, and no
+continuum solvent. Each channel needs at least one occupied-to-virtual
+rotation across its two spin blocks. The search includes all spatial symmetries.
+
+For a rotation \(X_{st}\) from occupied spin \(t\) to virtual spin \(s\),
+write \(D_{st}=V_s X_{st} O_t^T\). Davidson applies the physical Fock
+difference \(F_{vv,s} X_{st}-X_{st} F_{oo,t}\) plus \(V_s^T W_{st} O_t\).
+Real internal rotations use \(P_s=D_{ss}+D_{ss}^T\) and
+\(W_{ss}=J(P_\alpha+P_\beta)-K(P_s)\), with a factor of two on the whole product.
+Imaginary rotations use \(W_{ss}=-K(D_{ss}-D_{ss}^T)\).
+Spin mixing uses \(W_{\alpha\beta}=-K(D_{\alpha\beta}+D_{\beta\alpha}^T)\) and its transpose.
+Both external products use unit normalization. Each trial needs one batch
+of AO integral contractions and cubic orbital transformations. The orbital
+Hessian is never stored.
 
 ## Restricted Open-Shell HF
 
@@ -534,17 +573,17 @@ bug report.
 ```cpp
 // O2 triplet, R = 1.2075 Å, (n_alpha, n_beta) = (9, 7), STO-3G
 cpu::scf::ROHF rohf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7}; // requires n_alpha >= n_beta
-rohf.tol = 1e-12;
-rohf.run(frame);
+rohf.set_convergence(1e-12);
+rohf.calc_energy(frame);
 // energy ≈ −147.632167 Ha; spin contamination = 0
 
 // planar D3h methyl, R(C–H) = 1.079 Å, (5, 4)
 cpu::scf::ROHF ch3{cpu::scf::BasisSet::STO3G, /*n_alpha=*/5, /*n_beta=*/4};
-ch3.run(frame_ch3); // ≈ −39.072133 Ha, <S²> = 0.75
+ch3.calc_energy(frame);     // a CH3 frame: ≈ −39.072133 Ha, <S²> = 0.75
 ```
 
-Unsupported paths raise rather than take a wrong branch: `forces()`,
-`mp2()`/`fci()`, `soscf`, and `level_shift` are not available for ROHF.
+ROHF gives analytic forces (`calc_forces`) and an MP2 energy (`MP2{rohf}`).
+FCI, SOSCF, MOM and a level shift throw for ROHF.
 
 ### When to choose ROHF or UHF
 
@@ -588,44 +627,54 @@ fields by broken symmetries. The real-algebra GHF implemented here corresponds
 to a torsional spin-density-wave sector: magnetisation lies in one spin plane
 (\(\sigma_x,\sigma_z\) real; \(\sigma_y\) imaginary).
 
-Complex coefficients and one-electron spin–orbit coupling are a separate
-method, `cpu::scf::ComplexGHF` : `cpu::Driver<scf::Phase>` + `cpu::HF`,
-not a `MeanFieldMethod` and not a member of real `GHF`. The SCF stages
-are fock, mix (CDIIS), diagonalize, density, and check. A Criterion
-judges two successive energy changes; the method does not assign
-convergence. Constructor argument `x2c` defaults to true: the core is
-the spin-orbital X2C-1e Hamiltonian (PySCF `GHF.x2c1e`, contracted
-basis). `x2c = false` is non-relativistic complex GHF (block-diagonal
-T+V). Two-electron integrals stay non-relativistic. `provides_force()`
-is false; `forces` throws `complex_ghf_nuclear_forces`. On the X2C path,
-shells with l > 3 throw `complex_ghf_ao_lgt3`. There is no device path.
-The CPU call is Frame in / Frame out:
+For complex coefficients use [direct spinor GHF](methods/scf-ghf.md#direct-complex-spinor-energy).
+The default contracted X2C-1e core includes one-electron spin–orbit
+coupling. With `x2c=False` the core is block diagonal in spin. Both
+choices stream the real spatial integrals for Coulomb and exchange.
+The convergence criterion checks two successive energy changes and
+the current occupied–virtual Fock norm before mixing. Only energies
+are available for complex spinors.
 
-```cpp
-cpu::Frame frame = /* positions [Å], species in kAtom_atomic_number */;
-cpu::scf::ComplexGHF ghf{cpu::scf::BasisSet::STO3G}; // charge 0, tol 1e-10, max_iter 80, x2c true
-ghf.run(frame);   // kEnergy and kEnergyElectronic [eV]; ghf.energy() [Ha]
+### Dirac–Hartree–Fock with Gaussian nuclei
+
+Use `atv.scf.DHF` or `ATV::cpu::scf::DHF` for four-component Dirac–Coulomb
+energies in an all-electron s and p basis. This example places hydrogen
+1.2746 Å from chlorine.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([17, 1], dtype=np.uint32))
+for axis, distance in zip("xyz", (0.0, 0.0, 1.2746)):
+    atoms.insert(axis, np.array([0.0, distance]))
+frame["atoms"] = atoms
+
+dhf = atv.scf.DHF("6-31G", tol=1e-11, residual=1e-8, nuclear_exponents={17: 4e8, 1: 2e9})
+v, w = dhf.nuclear_attraction(frame)
+print(dhf.calc_energy(frame).energy_ha)
 ```
 
-Four-component Dirac–Hartree–Fock is `cpu::scf::DHF` :
-`cpu::Driver<scf::Phase>` + `cpu::HF`, not a `MeanFieldMethod` and not a
-member of `ComplexGHF`. The SCF stages are fock, mix (CDIIS),
-diagonalize, density, and check. A Criterion judges two successive
-energy changes; the method does not assign convergence. It follows
-PySCF `scf.DHF`: complex j-adapted spinors, a kinetically balanced
-large/small metric, and Dirac–Coulomb (LL|LL)+(SS|LL). The (SS|SS)
-block is not assembled, and there is no Gaunt or Breit term. Shells
-with l > 1 throw `dhf_ao_lgt1`. `provides_force()` is false; `forces`
-throws `dhf_nuclear_forces`. There is no device path.
-The CPU call is Frame in / Frame out. `run(Frame&)` overwrites
-`kEnergy` and `kEnergyElectronic` [eV]; `run(const Frame&)` writes
-nothing; `energy()` is the total in Hartree.
+Each key is an atomic number. Its positive exponent \(\zeta\) in Bohr⁻²
+gives the electronic potential \(-Z\,\mathrm{erf}(\sqrt{\zeta}r)/r\).
+Omitted elements retain point charges. Nuclear repulsion always uses
+\(Z_A Z_B/R_{AB}\). The independent complex matrices are the attraction
+\(V\) in Hartree and raw \(W=\sigma\cdot p\,V\,\sigma\cdot p\) in Hartree/Bohr².
+Both use normalized j-spinors in shell order. For N spatial functions
+each has shape (2N, 2N). Restricted kinetic balance gives the small
+Hamiltonian block \(W/(4c^2)-T\).
 
-```cpp
-cpu::Frame frame = /* positions [Å], species in kAtom_atomic_number */;
-cpu::scf::DHF dhf{cpu::scf::BasisSet::CcPVDZ}; // hydrogen example, charge 0, tol 1e-10, max_iter 80
-dhf.run(frame);   // kEnergy and kEnergyElectronic [eV]; dhf.energy() [Ha]
-```
+The core guess and CDIIS iterations retain all four components. Two successive
+energy changes must fall below `tol`. If supplied, `residual` also bounds the
+Frobenius norm of the unmixed virtual–occupied Fock block in Hartree,
+including negative-energy virtuals. The calculation uses (LL|LL) and
+(SS|LL), omitting (SS|SS), its energy correction, Gaunt and Breit terms.
+There are no analytic forces. The returned energy is in Hartree and the
+Frame receives the energy in its own units.
 
 ### When the extra freedom matters
 
@@ -646,31 +695,30 @@ convergence the Mulliken spin vectors (real algebra: magnetisation in the
 ```cpp
 // equilateral H3, side 1.0 Å, STO-3G
 cpu::scf::GHF ghf{cpu::scf::BasisSet::STO3G, /*n_electrons=*/3}; // total electron count for spinor aufbau
-ghf.tol = 1e-12;
-ghf.guess_spin_rotation = 2.0 * M_PI / 3.0; // geometry-adapted Néel angle
-ghf.run(frame);
+ghf.set_convergence(1e-12);
+ghf.set_guess_spin_rotation(2.0 * M_PI / 3.0); // geometry-adapted Néel angle
+ghf.calc_energy(frame);
 // energy ≈ −1.340440 Ha, below best collinear UHF by ~4.5 mHa
 ```
 
 **The initial guess must break collinearity.** A collinear guess is invariant
 under the SCF map (the Fock matrix stays block diagonal), so DIIS can converge
-cleanly to a collinear saddle whose energy equals UHF. Setting
-`guess_spin_rotation = 0` exhibits that trap (unit-tested). Construction of
+cleanly to a collinear saddle whose energy equals UHF.
+A rotation of 0 exhibits that trap. Construction of
 the non-collinear guess follows the usual local-moment recipe: unrotated
 charge density plus site moments with angles
-\(\theta_\mu = \texttt{guess\_spin\_rotation}\cdot\mu\). Angles that are too
+\(\theta_\mu = \theta\,\mu\), where \(\theta\) is the argument of
+`set_guess_spin_rotation`. Angles that are too
 small fall back into the collinear basin; for triangular H₃ use \(2\pi/3\).
 
 On the same geometry collinear UHF itself has two stationary points (a pure
 doublet and a lower broken-symmetry solution). Cold-start UHF in this engine
 lands on the former; PySCF’s MINAO often lands on the latter. The non-collinear
-GHF minimum lies below both; full verification is in
-section `h3_ghf_sto3g` of case `scf/ghf`.
+GHF minimum lies below both ([record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/ghf)).
 
-Analytic nuclear forces are supported (`ghf.forces(frame)`; pin in section
-`ghf-grad-h3-sto3g` of case `scf/ghf`). Unsupported (explicit errors):
-`mp2()`/`fci()`, `soscf`, `level_shift`, EDIIS/ADIIS, non-Hcore guesses.
-Spinor exchange requires a stored dense ERI (`compute_eri`, on by default).
+`ghf.calc_forces(frame)` gives analytic nuclear forces; see the
+[GHF page](methods/scf-ghf.md#ghf-grad-h3-sto3g). MP2, FCI, SOSCF, MOM, a level shift,
+EDIIS/ADIIS and guesses other than Hcore throw for GHF.
 
 | System | Quantity | Engine | PySCF 2.14.0 |
 |---|---|---:|---:|
@@ -681,14 +729,54 @@ Spinor exchange requires a stored dense ERI (`compute_eri`, on by default).
 | equilateral H₃ | max \|g\| GHF / Ha·Bohr⁻¹ | 0.109386 | 0.109386 |
 | H₂ (\(R=0.74\)) | \(E_{\mathrm{GHF}}-E_{\mathrm{UHF}}\) / Ha | \(<10^{-15}\) | 0 (theorem) |
 
+### Spin-summed Coulomb matrix in real GHF
+
+The default `direct` calculation uses analytic two-electron integrals.
+With `cfmm`, the [far-field expansion](ch19-hf-large-systems.md#cfmm-for-the-hf-j-matrix)
+acts on the sum of the two diagonal spin densities. All four exchange
+blocks still use analytic integrals, including the two that mix spins.
+Density fitting, continuum solvent and distributed J/K are unavailable
+with this choice.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+# Two equilateral H3 radicals, 40 Å apart.
+xyz = np.array([(x, y, z) for z in (0.0, 40.0) for x, y in ((0.0, 0.0), (1.4, 0.0), (0.7, 0.7 * np.sqrt(3)))])
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+for key, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(key, column.copy())
+atoms.insert("atomic_number", np.ones(6, dtype=np.uint32))
+atoms.insert("mass", np.full(6, 1.008))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(200.0)
+ghf = atv.scf.GHF("6-31G", 6, max_iter=1000, spin_rotation=np.pi / 3)
+ghf.set_coulomb("cfmm", cfmm_order=10, cfmm_threshold=1e-9)
+ghf.set_convergence(1e-11, residual=1e-10)
+ghf.set_diis(8, start=0)
+ghf.set_damping(0.0)
+ghf.set_max_memory_mb(0.0)
+ghf.calc_energy(frame)
+print(ghf.energy(), ghf.coulomb_matrix().shape)
+```
+
+`coulomb_matrix()` returns an owned spatial AO matrix in Hartree (12 × 12
+here). It uses the input density of the last physical Fock build, before
+the last orbital update. A failed solve makes the result unavailable.
+Read the settings through `coulomb`, `cfmm_order` and `cfmm_threshold`.
+Use `ghf.set_coulomb("direct")` to restore the default.
+The analytic force contraction uses exact integral derivatives and the
+converged spinors. It omits derivatives of the far-field approximation,
+so check forces against direct GHF before using low expansion orders.
+
 The next chapter keeps the spin-resolved structure of UHF but changes the mean
 field itself. Instead of explicit Hartree–Fock exchange, it uses an
 exchange-correlation functional on a real-space grid:
 [Density Functional Theory](ch05-kohn-sham-dft.md).
-
-The following numerical material is retained from the source snapshot.
-It was not rerun for this editorial revision; match its input and provenance
-before using it as a validation target.
 
 ## Reference results: H₂ Dissociation
 

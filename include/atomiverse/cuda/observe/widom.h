@@ -4,10 +4,12 @@
 
 #include "atomiverse/cpu/observe/widom.h"
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 
 /// @brief Standalone test-particle insertion on reduced LJ snapshots (kB = 1).
-class Widom {
+class Widom
+{
   public:
     /// @brief Use a cut-and-shifted Lennard-Jones ghost interaction.
     /// @param temperature Reduced temperature.
@@ -16,8 +18,7 @@ class Widom {
     /// @param cutoff Truncation distance [length].
     /// @param n_trials Attempts per sample.
     /// @param seed MT19937-64 seed.
-    Widom(double temperature, double epsilon, double sigma, double cutoff,
-          int n_trials = 1000, std::uint64_t seed = 1);
+    Widom(double temperature, double epsilon, double sigma, double cutoff, int n_trials = 1000, std::uint64_t seed = 1);
 
     /// @brief Use hard-sphere exclusion.
     /// @param temperature Reduced temperature.
@@ -25,8 +26,7 @@ class Widom {
     /// @param n_trials Attempts per sample.
     /// @param seed MT19937-64 seed.
     /// @param tag Must be cpu::WidomPotential::hard_sphere.
-    Widom(double temperature, double diameter, int n_trials, std::uint64_t seed,
-          cpu::WidomPotential tag);
+    Widom(double temperature, double diameter, int n_trials, std::uint64_t seed, cpu::WidomPotential tag);
     /// @brief Release cached snapshot storage and streams.
     ~Widom();
 
@@ -37,13 +37,13 @@ class Widom {
     void reset() { state_.reset(); }
     /// @brief Count attempted insertions.
     /// @return Attempts including exclusions.
-    long long n_insertions() const { return state_.n_insertions(); }
+    [[nodiscard]] long long n_insertions() const { return state_.n_insertions(); }
     /// @brief Read the mean Boltzmann weight.
     /// @return Dimensionless mean, zero before sampling.
-    double boltzmann_avg() const { return state_.boltzmann_avg(); }
+    [[nodiscard]] double boltzmann_avg() const { return state_.boltzmann_avg(); }
     /// @brief Read the excess chemical potential.
     /// @return Reduced energy, NaN until a finite trial occurs.
-    double mu_ex() const { return state_.mu_ex(); }
+    [[nodiscard]] double mu_ex() const { return state_.mu_ex(); }
 
   private:
     struct Workspace;

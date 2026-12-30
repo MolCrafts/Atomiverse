@@ -3,12 +3,11 @@
 ///        kernel. Users never construct this; Frame is the only I/O currency.
 #pragma once
 
+#include <optional>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
-namespace internal {
+namespace ATV::cpu::semiempirical::internal
+{
 
 /// @brief Second- and third-order SCC energy and atomic potential for DFTB3.
 ///
@@ -24,8 +23,8 @@ namespace internal {
 /// values \f$\gamma_{AA} = U_A\f$, \f$\Gamma_{AA} = U^{\mathrm{d}}_A\f$.
 ///
 /// **\f$\Gamma_{AB}\neq\Gamma_{BA}\f$**, so \f$\partial E^{(3)}/\partial\Delta
-/// q_C\f$ has two distinct contractions and dropping either one silently
-/// breaks the Euler identity \f$\sum_A\Delta q_A V^{(3)}_A = 3E^{(3)}\f$:
+/// q_C\f$ has two distinct contractions, and both are needed for
+/// the Euler identity \f$\sum_A\Delta q_A V^{(3)}_A = 3E^{(3)}\f$:
 ///
 /// \f[ V^{(3)}_C = \tfrac{2}{3}\,\Delta q_C\sum_B \Gamma_{CB}\,\Delta q_B
 ///                + \tfrac{1}{3}\sum_B \Delta q_B^2\,\Gamma_{BC} \f]
@@ -37,7 +36,8 @@ namespace internal {
 ///
 /// Units: Hubbard U and \f$U^{\mathrm{d}}\f$ [eV], distances [Å], energies
 /// [eV], potentials [eV/e].
-class Dftb3Scc {
+class Dftb3Scc
+{
   public:
     /// @brief Freeze the Hubbard data and geometry of one SCC solve.
     /// @param hubbard_u Per-atom Hubbard U [eV], size n.
@@ -47,41 +47,37 @@ class Dftb3Scc {
     ///        image already applied; diagonal ignored).
     /// @throws std::invalid_argument on an empty or size-mismatched input,
     ///         or when any Hubbard derivative is zero or non-finite.
-    Dftb3Scc(std::vector<double> hubbard_u,
-             std::vector<double> hubbard_derivative,
-             std::vector<double> distance);
+    Dftb3Scc(std::vector<double> hubbard_u, std::vector<double> hubbard_derivative, std::vector<double> distance);
 
     /// @brief Molecular 3ob kernel, with raw distances in Bohr, U and
     /// derivatives in Ha and species as atomic numbers. All output units
     /// below use Ha instead of eV and Bohr instead of Å for this overload.
     /// The on-site directed coefficient is half the Hubbard derivative.
-    Dftb3Scc(std::vector<double> u_ha, std::vector<double> du_ha,
-             std::vector<double> distance_bohr,
-             const std::vector<int>& species);
+    Dftb3Scc(const std::vector<double>& u_ha, const std::vector<double>& du_ha,
+             const std::vector<double>& distance_bohr, const std::vector<int>& species, std::optional<double> exponent);
 
     /// @brief Reserve molecular pair storage for a fixed atom count.
     explicit Dftb3Scc(int atoms);
     /// @brief Refill every pair from the current 3ob parameters and geometry.
-    void refresh(const std::vector<double>& u_ha,
-                 const std::vector<double>& du_ha,
-                 const std::vector<double>& distance_bohr,
-                 const std::vector<int>& species);
+    void refresh(const std::vector<double>& u_ha, const std::vector<double>& du_ha,
+                 const std::vector<double>& distance_bohr, const std::vector<int>& species,
+                 std::optional<double> exponent);
 
     /// @brief Number of atoms.
-    int size() const { return n_; }
+    [[nodiscard]] int size() const { return n_; }
 
     /// @brief Charge-charge kernel \f$\gamma_{AB}\f$ [eV]; on-site \f$U_A\f$.
     /// @param a Atom index A (0-based).
     /// @param b Atom index B (0-based).
     /// @return \f$\gamma_{AB}\f$ [eV].
-    double gamma(int a, int b) const;
+    [[nodiscard]] double gamma(int a, int b) const;
 
     /// @brief \f$\Gamma_{AB}=\partial\gamma_{AB}/\partial q_A\f$ [eV/e];
     ///        on-site \f$U^{\mathrm{d}}_A\f$. Not symmetric in (A,B).
     /// @param a Atom index A (0-based) — the differentiated charge.
     /// @param b Atom index B (0-based).
     /// @return \f$\Gamma_{AB}\f$ [eV/e].
-    double gamma_charge_derivative(int a, int b) const;
+    [[nodiscard]] double gamma_charge_derivative(int a, int b) const;
 
     /// @brief \f$\partial\gamma_{AB}/\partial R_{AB}\f$ [eV/Å].
     ///
@@ -90,7 +86,7 @@ class Dftb3Scc {
     /// @param a Atom index A (0-based).
     /// @param b Atom index B (0-based).
     /// @return \f$\partial\gamma_{AB}/\partial R\f$ [eV/Å].
-    double gamma_distance_derivative(int a, int b) const;
+    [[nodiscard]] double gamma_distance_derivative(int a, int b) const;
 
     /// @brief \f$\partial^2\gamma_{AB}/\partial q_A\,\partial R_{AB} =
     ///        \partial\Gamma_{AB}/\partial R_{AB}\f$ [eV/(e·Å)].
@@ -100,7 +96,7 @@ class Dftb3Scc {
     /// @param a Atom index A (0-based) — the differentiated charge.
     /// @param b Atom index B (0-based).
     /// @return \f$\partial\Gamma_{AB}/\partial R\f$ [eV/(e·Å)].
-    double gamma_charge_distance_derivative(int a, int b) const;
+    [[nodiscard]] double gamma_charge_distance_derivative(int a, int b) const;
 
     /// @brief Radial derivative of the A–B pair contribution to
     ///        \f$E^{(2)}+E^{(3)}\f$ at **fixed** Δq [eV/Å].
@@ -121,42 +117,43 @@ class Dftb3Scc {
     /// @param b Atom index B (0-based).
     /// @param dq Mulliken charge fluctuations Δq [e], size n.
     /// @return \f$\partial(E^{(2)}+E^{(3)})_{AB}/\partial R\f$ [eV/Å].
-    double pair_energy_distance_derivative(int a, int b,
-                                           const std::vector<double>& dq) const;
+    [[nodiscard]] double pair_energy_distance_derivative(int a, int b, const std::vector<double>& dq) const;
 
     /// @brief Second-order SCC energy \f$E^{(2)}\f$ [eV].
     /// @param dq Mulliken charge fluctuations Δq [e], size n.
     /// @return \f$E^{(2)}\f$ [eV].
-    double second_order_energy(const std::vector<double>& dq) const;
+    [[nodiscard]] double second_order_energy(const std::vector<double>& dq) const;
 
     /// @brief Third-order SCC energy \f$E^{(3)}\f$ [eV].
     /// @param dq Mulliken charge fluctuations Δq [e], size n.
     /// @return \f$E^{(3)}\f$ [eV].
-    double third_order_energy(const std::vector<double>& dq) const;
+    [[nodiscard]] double third_order_energy(const std::vector<double>& dq) const;
 
     /// @brief Second-order atomic potential
     ///        \f$V^{(2)}_A=\partial E^{(2)}/\partial\Delta q_A\f$ [eV/e].
     /// @param dq Mulliken charge fluctuations Δq [e], size n.
     /// @return Per-atom \f$V^{(2)}\f$ [eV/e], size n.
-    std::vector<double>
-    second_order_potential(const std::vector<double>& dq) const;
+    [[nodiscard]] std::vector<double> second_order_potential(const std::vector<double>& dq) const;
 
     /// @brief Third-order atomic potential
     ///        \f$V^{(3)}_A=\partial E^{(3)}/\partial\Delta q_A\f$ [eV/e].
     /// @param dq Mulliken charge fluctuations Δq [e], size n.
     /// @return Per-atom \f$V^{(3)}\f$ [eV/e], size n.
-    std::vector<double>
-    third_order_potential(const std::vector<double>& dq) const;
+    [[nodiscard]] std::vector<double> third_order_potential(const std::vector<double>& dq) const;
 
     /// @brief Full SCC atomic potential
     ///        \f$\partial(E^{(2)}+E^{(3)})/\partial\Delta q_A\f$ [eV/e].
     /// @param dq Mulliken charge fluctuations Δq [e], size n.
     /// @return Per-atom \f$V^{(2)}+V^{(3)}\f$ [eV/e], size n.
-    std::vector<double> potential(const std::vector<double>& dq) const;
+    [[nodiscard]] std::vector<double> potential(const std::vector<double>& dq) const;
 
     /// Write the molecular potential into preallocated SCC storage.
-    void molecular_potential(const std::vector<double>& q,
-                             std::vector<double>& v) const;
+    void molecular_potential(const std::vector<double>& q, std::vector<double>& v) const;
+
+    /// @brief Charge Hessian of the molecular SCC energy at fixed geometry.
+    /// @param q Electron excess per atom [e].
+    /// @return Symmetric row-major atom matrix [Ha/e²].
+    [[nodiscard]] std::vector<double> molecular_hessian(const std::vector<double>& q) const;
 
     static double screening_cutoff(double ua, double ub);
 
@@ -167,14 +164,12 @@ class Dftb3Scc {
     std::vector<double> u_;
     std::vector<double> ud_;
     std::vector<double> r_;
-    struct Pair {
+    struct Pair
+    {
         double gamma, radial, directed, mixed;
     };
     std::vector<Pair> pairs_;
     int n_ = 0;
 };
 
-} // namespace internal
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical::internal

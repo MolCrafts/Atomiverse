@@ -5,11 +5,10 @@
 ///        the single-rank partition and decides who keeps the tag maps.
 ///
 /// `DomainRuntime` frees the tag→row map when nothing resolves global tags at
-/// run time (~50 B/atom, twice). The predicate used to be
-/// `!frame.has_bonded()`, which asks the wrong question: a component can name
-/// atoms by tag and carry no topology at all (`FixSettle` is handed water
-/// triples as tags and has no bonds). The need is now declared
-/// (`Component::requires_tag_index`) and handed to `bind_frame`; the
+/// run time (~50 B/atom, twice). `!frame.has_bonded()` is not the right
+/// predicate: a component can name atoms by tag and carry no topology at all
+/// (`FixSettle` is handed water triples as tags and has no bonds). The need is
+/// declared (`Component::requires_tag_index`) and handed to `bind_frame`; the
 /// driver-side scan that feeds it is tested with `Driver`.
 
 #include <gtest/gtest.h>
@@ -24,12 +23,15 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// Two tagged atoms without bonded topology, tag index already built.
-cpu::Frame two_atoms() {
+cpu::Frame two_atoms()
+{
     cpu::Frame f(2);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_x)[i] = 1.0 * i;
         f.span(kAtom_y)[i] = 0.0;
         f.span(kAtom_z)[i] = 0.0;
@@ -42,10 +44,12 @@ cpu::Frame two_atoms() {
     return f;
 }
 
-cpu::Frame make_small_frame(int n) {
+cpu::Frame make_small_frame(int n)
+{
     cpu::Frame frame(n);
     frame.box = ATV::cpu::Box::cubic(10.0);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         frame.span(ATV::kAtom_x)[i] = 0.1 * i;
         frame.span(ATV::kAtom_y)[i] = 0.2 * i;
         frame.span(ATV::kAtom_z)[i] = 0.3 * i;
@@ -60,7 +64,8 @@ cpu::Frame make_small_frame(int n) {
 
 /// The decomposition and the communicator are published on the context even
 /// on a single rank (serial CommBrick methods no-op).
-TEST(DomainRuntime, AllocatePublishesDecompositionAndComm) {
+TEST(DomainRuntime, AllocatePublishesDecompositionAndComm)
+{
     cpu::Context ctx;
     cpu::communication::DomainRuntime domain;
     domain.allocate(ctx);
@@ -73,7 +78,8 @@ TEST(DomainRuntime, AllocatePublishesDecompositionAndComm) {
 // ── bind_frame ───────────────────────────────────────────────────────────
 
 /// Single rank: identity topology, every row owned, no ghosts.
-TEST(DomainRuntime, BindFrameLeavesSingleRankIdentityPartition) {
+TEST(DomainRuntime, BindFrameLeavesSingleRankIdentityPartition)
+{
     auto frame = make_small_frame(64);
     cpu::Context ctx;
     cpu::communication::DomainRuntime domain;
@@ -94,7 +100,8 @@ TEST(DomainRuntime, BindFrameLeavesSingleRankIdentityPartition) {
 }
 
 /// A frame carrying bonded topology keeps an identity tag→local map.
-TEST(DomainRuntime, BindFrameMapsTagsToRowsForBondedFrame) {
+TEST(DomainRuntime, BindFrameMapsTagsToRowsForBondedFrame)
+{
     const int n = 48;
     auto frame = make_small_frame(n);
     // Give the frame bonded topology so the map is maintained.
@@ -109,18 +116,19 @@ TEST(DomainRuntime, BindFrameMapsTagsToRowsForBondedFrame) {
 
     ASSERT_NE(ctx.md.dd, nullptr);
     EXPECT_EQ(static_cast<int>(ctx.md.dd->tag_to_local.size()), n);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         auto it = ctx.md.dd->tag_to_local.find(frame.span(ATV::kAtom_tag)[i]);
         ASSERT_NE(it, ctx.md.dd->tag_to_local.end())
-            << "tag " << frame.span(ATV::kAtom_tag)[i]
-            << " missing from tag_to_local";
+            << "tag " << frame.span(ATV::kAtom_tag)[i] << " missing from tag_to_local";
         EXPECT_EQ(it->second, i);
     }
 }
 
 /// Nothing resolves tags (no bonds, nobody declared the need): both maps
 /// are released, and the per-atom hash-node memory is never paid.
-TEST(DomainRuntime, BindFrameReleasesTagMapsWhenNothingResolvesTags) {
+TEST(DomainRuntime, BindFrameReleasesTagMapsWhenNothingResolvesTags)
+{
     cpu::Frame f = two_atoms();
     ASSERT_FALSE(f.has_bonded());
     ASSERT_EQ(f.meta.get(cpu::kTagIndex).size(), 2u);
@@ -130,17 +138,16 @@ TEST(DomainRuntime, BindFrameReleasesTagMapsWhenNothingResolvesTags) {
     dr.allocate(ctx);
     dr.bind_frame(f, ctx, /*tag_index_required=*/false);
 
-    EXPECT_TRUE(f.meta.get(cpu::kTagIndex).empty())
-        << "the local tag index must be released without bonded topology";
+    EXPECT_TRUE(f.meta.get(cpu::kTagIndex).empty()) << "the local tag index must be released without bonded topology";
     ASSERT_NE(ctx.md.dd, nullptr);
-    EXPECT_TRUE(ctx.md.dd->tag_to_local.empty())
-        << "tag_to_local must not be populated for a frame without "
-           "bonded topology";
+    EXPECT_TRUE(ctx.md.dd->tag_to_local.empty()) << "tag_to_local must not be populated for a frame without "
+                                                    "bonded topology";
 }
 
-TEST(DomainRuntime, BindFrameKeepsTagIndexWhenRequired) {
+TEST(DomainRuntime, BindFrameKeepsTagIndexWhenRequired)
+{
     cpu::Frame f = two_atoms();
-    ASSERT_FALSE(f.has_bonded()); // the old predicate would drop it here
+    ASSERT_FALSE(f.has_bonded()); // a has_bonded() predicate would drop the index
 
     cpu::Context ctx;
     cpu::communication::DomainRuntime dr;

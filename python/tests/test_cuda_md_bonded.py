@@ -16,11 +16,12 @@ import molpy
 import numpy as np
 import pytest
 from _domains import skip_module_unless
+from _precision import motion_tolerance, tolerance
 from atomiverse._binding import _cpp, extension_available
 
 skip_module_unless("ATV_BUILD_MD")
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse.md import MD
 from atomiverse.md.integrator import VelocityVerlet
 from atomiverse.neighbor import NeighborList
@@ -41,10 +42,7 @@ def _chains() -> molpy.Frame:
     every dihedral has a nonzero torque), small random velocities."""
     rng = np.random.default_rng(2026)
     xyz, vel, charge, bonds, angles, dihedrals = [], [], [], [], [], []
-    base = np.array(
-        [[0.0, 0.0, 0.0], [1.25, 0.88, 0.0], [2.5, 0.0, 0.0],
-         [3.75, 0.88, 0.0], [5.0, 0.0, 0.0]]
-    )
+    base = np.array([[0.0, 0.0, 0.0], [1.25, 0.88, 0.0], [2.5, 0.0, 0.0], [3.75, 0.88, 0.0], [5.0, 0.0, 0.0]])
     n = 0
     for gx in range(3):
         for gy in range(2):
@@ -71,8 +69,8 @@ def _chains() -> molpy.Frame:
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
     frame["atoms"] = atoms
-    for name, rows in (("bonds", bonds), ("angles", angles), ("dihedrals", dihedrals)):
-        rows = np.asarray(rows, dtype=np.uint32)
+    for name, table in (("bonds", bonds), ("angles", angles), ("dihedrals", dihedrals)):
+        rows = np.asarray(table, dtype=np.uint32)
         block = molpy.Block()
         for c, end in enumerate(("atomi", "atomj", "atomk", "atoml")[: rows.shape[1]]):
             block.insert(end, np.ascontiguousarray(rows[:, c]))
@@ -87,22 +85,34 @@ def _molecular_md(device: str, *, charmm: bool, inner: float = 0.0) -> MD:
     alpha = 3.5 / _CUTOFF
     sim = MD(device=device, units="metal")
     sim.set_neighbor(NeighborList(_CUTOFF, _SKIN))
+    pair = atv.potentials.pair.LJCutCoulLong([atv.potentials.pair.LJTypeCoeff(1, 1, 0.0045, 3.5)], alpha, _CUTOFF)
+    pair.set_force_switch(inner)
+    sim.set_evaluator(pair)
+    sim.set_evaluator(atv.longrange.KSpacePPPM(alpha, 1.0, 5))
+    sim.set_evaluator(atv.potentials.bond.Harmonic([1e3, 13.0], [9.0, 1.53]))
+    sim.set_evaluator(atv.potentials.angle.Harmonic([1e3, 2.6], [0.1, math.radians(112.0)]))
     sim.set_evaluator(
-        av.PairLJCutCoulLong([av.LJTypeCoeff(1, 1, 0.0045, 3.5)], alpha, _CUTOFF)
-        .set_force_switch(inner)
-    )
-    sim.set_evaluator(av.KSpacePPPM(alpha, 1.0, 5))
-    sim.set_evaluator(av.BondHarmonic([1e3, 13.0], [9.0, 1.53]))
-    sim.set_evaluator(av.AngleHarmonic([1e3, 2.6], [0.1, math.radians(112.0)]))
-    sim.set_evaluator(
-        av.DihedralMultiHarmonic(
-            [[5.0, 5.0, 5.0, 5.0, 5.0], [0.06, -0.12, 0.03, 0.15, -0.02]]
-        )
+        atv.potentials.dihedral.MultiHarmonic([[5.0, 5.0, 5.0, 5.0, 5.0], [0.06, -0.12, 0.03, 0.15, -0.02]])
     )
     if charmm:
-        sim.set_evaluator(av.DihedralCharmm([3.0, 0.02], [2, 3], [1.0, 0.0]))
+        sim.set_evaluator(atv.potentials.dihedral.Charmm([3.0, 0.02], [2, 3], [1.0, 0.0]))
     sim.set_integrator(VelocityVerlet(0.001))
     return sim
+
+
+#: 1 amu·Å²/ps² in eV (CODATA 2018), and the second derivative of a bond term,
+#: 2K [eV/Å²]: by far the stiffest term of the chain.
+_MVV2E = 1.0364269656262175e-4
+_BOND_STIFFNESS = 2 * 13.0
+
+
+def _bond_energy_rounding(frame: molpy.Frame) -> float:
+    """Σ|dE/dr|·L of the bond terms [eV]: the bond energy per relative rounding
+    of the coordinates, errors of the independent bonds added in quadrature."""
+    xyz = _cols(frame, ("x", "y", "z"))
+    i, j = (np.asarray(frame["bonds"][k], dtype=int) for k in ("atomi", "atomj"))
+    r = np.linalg.norm(xyz[j] - xyz[i], axis=1)
+    return float(np.linalg.norm(_BOND_STIFFNESS * (r - 1.53)) * _BOX)
 
 
 def _by_tag(frame: molpy.Frame) -> np.ndarray:
@@ -112,15 +122,13 @@ def _by_tag(frame: molpy.Frame) -> np.ndarray:
 
 def _cols(frame: molpy.Frame, keys) -> np.ndarray:
     a = frame["atoms"]
-    return np.stack([np.asarray(a[k], dtype=np.float64) for k in keys], axis=1)[
-        _by_tag(frame)
-    ]
+    return np.stack([np.asarray(a[k], dtype=np.float64) for k in keys], axis=1)[_by_tag(frame)]
 
 
 @needs_cuda
 @needs_kspace
 class TestCudaMolecularParity:
-    @pytest.mark.parametrize(("charmm", "inner"), [(False, 0.0), (True, 0.0), (False, 4.0)])
+    @pytest.mark.parametrize("charmm, inner", [(False, 0.0), (True, 0.0), (False, 4.0)])
     def test_one_step_matches_cpu(self, charmm: bool, inner: float) -> None:
         frames = {}
         for device in ("cpu", "cuda"):
@@ -132,17 +140,35 @@ class TestCudaMolecularParity:
         # The bonded forces did act (the step is not a free flight).
         dv = _cols(cpu, ("vx", "vy", "vz")) - _cols(start, ("vx", "vy", "vz"))
         assert np.max(np.abs(dv)) > 1e-3
-        np.testing.assert_allclose(
-            _cols(gpu, ("vx", "vy", "vz")), _cols(cpu, ("vx", "vy", "vz")),
-            rtol=0, atol=1e-8,
+        # Two bonds meet at an inner atom; no bond is stretched past 1 Å.
+        dx, dv = motion_tolerance(
+            "cuda",
+            1,
+            0.001,
+            stiffness=2 * _BOND_STIFFNESS,
+            force=2 * _BOND_STIFFNESS,
+            mass=14.027 * _MVV2E,
+            extent=_BOX,
+            speed=np.max(np.abs(_cols(cpu, ("vx", "vy", "vz")))),
         )
         np.testing.assert_allclose(
-            _cols(gpu, ("x", "y", "z")), _cols(cpu, ("x", "y", "z")),
-            rtol=0, atol=1e-10,
+            _cols(gpu, ("vx", "vy", "vz")),
+            _cols(cpu, ("vx", "vy", "vz")),
+            rtol=0,
+            atol=max(1e-8, dv),
+        )
+        np.testing.assert_allclose(
+            _cols(gpu, ("x", "y", "z")),
+            _cols(cpu, ("x", "y", "z")),
+            rtol=0,
+            atol=max(1e-10, dx),
         )
         for key in ("energy", "energy_bond", "energy_angle", "energy_dihedral"):
             np.testing.assert_allclose(
-                float(gpu.meta[key]), float(cpu.meta[key]), rtol=1e-9, atol=1e-9,
+                float(gpu.meta[key]),
+                float(cpu.meta[key]),
+                rtol=1e-9,
+                atol=tolerance("cuda", 1e-9, _bond_energy_rounding(start)),
                 err_msg=key,
             )
 
@@ -160,12 +186,13 @@ class TestCudaMolecularParity:
         for device in ("cpu", "cuda"):
             f = _chains()
             _molecular_md(device, charmm=False).run(f, 0)
-            assert float(f.meta["energy_bond"]) == pytest.approx(expect, rel=1e-10)
+            bound = tolerance(device, 1e-10 * expect, _bond_energy_rounding(frame))
+            assert float(f.meta["energy_bond"]) == pytest.approx(expect, rel=0, abs=bound)
 
     def test_multi_harmonic_beyond_cos4_is_refused_on_cuda(self) -> None:
         sim = MD(device="cuda", units="metal")
-        with pytest.raises(ValueError, match="cos\\^0..cos\\^4"):
-            sim.set_evaluator(av.DihedralMultiHarmonic([[0.0] * 6]))
+        with pytest.raises(ValueError, match=r"cos\^0\.\.cos\^4"):
+            sim.set_evaluator(atv.potentials.dihedral.MultiHarmonic([[0.0] * 6]))
 
 
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=needs_cuda)])
@@ -189,13 +216,13 @@ def test_torsion_registration(bonded_frame, device, driver, style, sign):
     offset = half_pi - target
     # Each entry gives the evaluator, energy channel, energy and first derivative.
     cases = {
-        "charmm": (av.DihedralCharmm([0.1], [1], [0.0]), "dihedral", 0.1, -0.1),
+        "charmm": (atv.potentials.dihedral.Charmm([0.1], [1], [0.0]), "dihedral", 0.1, -0.1),
         "fourier": (
-            av.DihedralFourier(
+            atv.potentials.dihedral.Fourier(
                 terms=[
                     [
-                        av.TorsionTerm(K=0.25, n=1, delta=half_pi),
-                        av.TorsionTerm(K=0.125, n=3, delta=0.0),
+                        atv.potentials.dihedral.TorsionTerm(K=0.25, n=1, delta=half_pi),
+                        atv.potentials.dihedral.TorsionTerm(K=0.125, n=3, delta=0.0),
                     ],
                     [],
                 ]
@@ -204,19 +231,15 @@ def test_torsion_registration(bonded_frame, device, driver, style, sign):
             0.625,
             0.375,
         ),
-        "cvff": (av.ImproperCvff([0.2], [sign], [3]), "improper", 0.2, 0.6 * sign),
+        "cvff": (atv.potentials.improper.Cvff([0.2], [sign], [3]), "improper", 0.2, 0.6 * sign),
         "harmonic": (
-            av.ImproperHarmonic([0.4], [target]),
+            atv.potentials.improper.Harmonic([0.4], [target]),
             "improper",
             0.4 * offset**2,
             0.8 * offset,
         ),
     }
-    sim = (
-        av.Evaluate(device=device, units="lj")
-        if driver == "Evaluate"
-        else MD(device=device, units="lj", dt=0.001)
-    )
+    sim = atv.Evaluate(device=device, units="lj") if driver == "Evaluate" else MD(device=device, units="lj", dt=0.001)
     tags = np.arange(4)
     if style == "combined":
         tags = np.array([2, 0, 3, 1], dtype=np.int32)
@@ -225,9 +248,7 @@ def test_torsion_registration(bonded_frame, device, driver, style, sign):
         bonded_frame["atoms"] = atoms
     energy = {"dihedral": 0.0, "improper": 0.0}
     fz0 = 0.0
-    for potential, channel, value, derivative in (
-        cases.values() if style == "combined" else [cases[style]]
-    ):
+    for potential, channel, value, derivative in cases.values() if style == "combined" else [cases[style]]:
         sim.set_evaluator(potential)
         energy[channel] += value
         fz0 += derivative
@@ -252,20 +273,22 @@ def test_torsion_registration(bonded_frame, device, driver, style, sign):
     "potential, message",
     [
         (
-            av.DihedralCharmm([1.0], [1], [0.0], [math.nan], [av.LJTypeCoeff(0, 0, 1, 1)]),
+            atv.potentials.dihedral.Charmm(
+                [1.0], [1], [0.0], [math.nan], [atv.potentials.pair.LJTypeCoeff(0, 0, 1, 1)]
+            ),
             "weight outside",
         ),
-        (av.DihedralCharmm([1.0], [0], [0.0]), "multiplicity n must be >= 1"),
+        (atv.potentials.dihedral.Charmm([1.0], [0], [0.0]), "multiplicity n must be >= 1"),
         (
-            av.DihedralFourier([[], [av.TorsionTerm(0.25, 7, 0.0)]]),
+            atv.potentials.dihedral.Fourier([[], [atv.potentials.dihedral.TorsionTerm(0.25, 7, 0.0)]]),
             "multiplicity 7 at type 1",
         ),
-        (av.ImproperCvff([1.0], [0], [3]), r"d must be \+1 or -1"),
-        (av.ImproperHarmonic([1.0], [math.inf]), "non-finite K or chi0"),
+        (atv.potentials.improper.Cvff([1.0], [0], [3]), r"d must be \+1 or -1"),
+        (atv.potentials.improper.Harmonic([1.0], [math.inf]), "non-finite K or chi0"),
     ],
 )
 def test_torsion_rejects_invalid_coefficients(device, potential, message):
-    sim = av.Evaluate(device=device, units="lj")
+    sim = atv.Evaluate(device=device, units="lj")
     with pytest.raises(ValueError, match=message):
         sim.set_evaluator(potential)
 
@@ -283,13 +306,9 @@ def test_weighted_charmm(bonded_frame, device, driver, epsilon):
     bonds.insert("atomj", np.arange(1, 4, dtype=np.uint32))
     bonds.insert("type_id", np.zeros(3, dtype=np.uint32))
     bonded_frame["bonds"] = bonds
-    sim = (
-        av.Evaluate(device=device, units="lj")
-        if driver == "Evaluate"
-        else MD(device=device, units="lj", dt=0.001)
-    )
+    sim = atv.Evaluate(device=device, units="lj") if driver == "Evaluate" else MD(device=device, units="lj", dt=0.001)
     sim.set_evaluator(
-        av.DihedralCharmm([0.0], [1], [0.0], [0.5], [av.LJTypeCoeff(0, 0, epsilon, 1.0)])
+        atv.potentials.dihedral.Charmm([0.0], [1], [0.0], [0.5], [atv.potentials.pair.LJTypeCoeff(0, 0, epsilon, 1.0)])
     )
     if driver == "Evaluate":
         sim.run(bonded_frame)
@@ -303,16 +322,10 @@ def test_weighted_charmm(bonded_frame, device, driver, epsilon):
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=needs_cuda)])
 @pytest.mark.parametrize("driver", ["Evaluate", "MD"])
 def test_weighted_charmm_requires_charges(bonded_frame, device, driver):
-    sim = (
-        av.Evaluate(device=device, units="lj")
-        if driver == "Evaluate"
-        else MD(device=device, units="lj", dt=0.001)
-    )
+    sim = atv.Evaluate(device=device, units="lj") if driver == "Evaluate" else MD(device=device, units="lj", dt=0.001)
     sim.set_evaluator(
-        av.DihedralCharmm([0.0], [1], [0.0], [1.0], [av.LJTypeCoeff(0, 0, 1, 1)])
+        atv.potentials.dihedral.Charmm([0.0], [1], [0.0], [1.0], [atv.potentials.pair.LJTypeCoeff(0, 0, 1, 1)])
     )
-    with pytest.raises(RuntimeError, match="requires.*charge"):
-        if driver == "Evaluate":
-            sim.run(bonded_frame)
-        else:
-            sim.run(bonded_frame, 0)
+    steps = () if driver == "Evaluate" else (0,)
+    with pytest.raises(RuntimeError, match=r"requires.*charge"):
+        sim.run(bonded_frame, *steps)

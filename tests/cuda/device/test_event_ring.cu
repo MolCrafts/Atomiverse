@@ -16,56 +16,70 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// Spins until the host sets `*flag` (host-mapped memory).
-__global__ void wait_flag_k(volatile int* flag) {
-    while (*flag == 0) {
+__global__ void wait_flag_k(const volatile int* flag)
+{
+    while (*flag == 0)
+    {
     }
 }
 
 /// A short, measurable amount of device work.
-__global__ void busy_k(unsigned long long cycles) {
+__global__ void busy_k(unsigned long long cycles)
+{
     const long long t0 = clock64();
-    while (static_cast<unsigned long long>(clock64() - t0) < cycles) {
+    while (static_cast<unsigned long long>(clock64() - t0) < cycles)
+    {
     }
 }
 
-__global__ void add_k(unsigned long long* counter, unsigned long long n) {
+__global__ void add_k(unsigned long long* counter, unsigned long long n)
+{
     if (counter)
         atomicAdd(counter, n);
 }
 
 /// A stream, a profile with one component site, and a ring bound to it.
-struct Fixture {
+struct Fixture
+{
     cudaStream_t stream = nullptr;
     Profile profile{"cuda", "cuda_event"};
     SiteId site = kNoSite;
-    explicit Fixture(ProfileLevel level = ProfileLevel::components) {
+    explicit Fixture(ProfileLevel level = ProfileLevel::components)
+    {
         ATV_CUDA_CHECK(cudaStreamCreate(&stream));
         profile.set_level(level);
-        site = profile.register_site(
-            ProfileKey{"md", "force", ProfileCategory::pair, "probe", ""});
+        site = profile.register_site(ProfileKey{"md", "force", ProfileCategory::pair, "probe", ""});
     }
     ~Fixture() { cudaStreamDestroy(stream); }
+    Fixture(const Fixture&) = delete;
+    Fixture& operator=(const Fixture&) = delete;
 };
 
 /// Host-mapped int the device spins on.
-struct Flag {
+struct Flag
+{
     int* host = nullptr;
     int* device = nullptr;
-    Flag() {
+    Flag()
+    {
         ATV_CUDA_CHECK(cudaHostAlloc(&host, sizeof(int), cudaHostAllocMapped));
         *host = 0;
         ATV_CUDA_CHECK(cudaHostGetDevicePointer(&device, host, 0));
     }
     ~Flag() { cudaFreeHost(host); }
-    void release() { *reinterpret_cast<volatile int*>(host) = 1; }
+    Flag(const Flag&) = delete;
+    Flag& operator=(const Flag&) = delete;
+    void release() const { *reinterpret_cast<volatile int*>(host) = 1; }
 };
 
 } // namespace
 
-TEST(EventRing, HarvestAllRecordsElapsed) {
+TEST(EventRing, HarvestAllRecordsElapsed)
+{
     Fixture f;
     cuda::EventRing ring(8);
     ring.init(f.profile);
@@ -80,7 +94,8 @@ TEST(EventRing, HarvestAllRecordsElapsed) {
     EXPECT_EQ(f.profile.dropped_samples(), 0u);
 }
 
-TEST(EventRing, HarvestReadyLeavesPendingSample) {
+TEST(EventRing, HarvestReadyLeavesPendingSample)
+{
     Fixture f;
     Flag flag;
     cuda::EventRing ring(8);
@@ -98,7 +113,8 @@ TEST(EventRing, HarvestReadyLeavesPendingSample) {
     EXPECT_EQ(ring.pending(), 0u);
 }
 
-TEST(EventRing, HarvestAllDropsIntervalLeftOpen) {
+TEST(EventRing, HarvestAllDropsIntervalLeftOpen)
+{
     Fixture f;
     cuda::EventRing ring(4);
     ring.init(f.profile);
@@ -110,13 +126,15 @@ TEST(EventRing, HarvestAllDropsIntervalLeftOpen) {
     EXPECT_EQ(ring.pending(), 0u);
 }
 
-TEST(EventRing, BeginDropsSampleWhenFull) {
+TEST(EventRing, BeginDropsSampleWhenFull)
+{
     Fixture f;
     Flag flag;
     cuda::EventRing ring(2);
     ring.init(f.profile);
     wait_flag_k<<<1, 1, 0, f.stream>>>(flag.device); // nothing completes
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         const auto t = ring.begin(f.stream, f.site);
         ring.end(t, f.stream);
     }
@@ -128,7 +146,8 @@ TEST(EventRing, BeginDropsSampleWhenFull) {
     EXPECT_EQ(f.profile.stat(f.site).calls, 2u);
 }
 
-TEST(EventRing, BeginDropsUnknownSite) {
+TEST(EventRing, BeginDropsUnknownSite)
+{
     Fixture f;
     cuda::EventRing ring(2);
     ring.init(f.profile);
@@ -136,7 +155,8 @@ TEST(EventRing, BeginDropsUnknownSite) {
     EXPECT_EQ(f.profile.dropped_samples(), 1u);
 }
 
-TEST(EventRing, HarvestReadyTracesOffsetsFromOrigin) {
+TEST(EventRing, HarvestReadyTracesOffsetsFromOrigin)
+{
     Fixture f(ProfileLevel::trace);
     cuda::EventRing ring(4);
     ring.init(f.profile);
@@ -155,13 +175,13 @@ TEST(EventRing, HarvestReadyTracesOffsetsFromOrigin) {
     EXPECT_GT(e.t1_ns, e.t0_ns);
 }
 
-TEST(EventRing, EndCaptureResolvesEventRecordNodes) {
+TEST(EventRing, EndCaptureResolvesEventRecordNodes)
+{
     Fixture f;
     cuda::EventRing ring(8);
     ring.init(f.profile);
     cuda::GraphBrackets brackets;
-    ATV_CUDA_CHECK(
-        cudaStreamBeginCapture(f.stream, cudaStreamCaptureModeThreadLocal));
+    ATV_CUDA_CHECK(cudaStreamBeginCapture(f.stream, cudaStreamCaptureModeThreadLocal));
     ring.begin_capture(brackets);
     const auto t = ring.begin(f.stream, f.site);
     busy_k<<<1, 1, 0, f.stream>>>(1000);
@@ -177,13 +197,13 @@ TEST(EventRing, EndCaptureResolvesEventRecordNodes) {
     cudaGraphDestroy(graph);
 }
 
-TEST(EventRing, ArmTimesEveryGraphReplay) {
+TEST(EventRing, ArmTimesEveryGraphReplay)
+{
     Fixture f;
     cuda::EventRing ring(64);
     ring.init(f.profile);
     cuda::GraphBrackets brackets;
-    ATV_CUDA_CHECK(
-        cudaStreamBeginCapture(f.stream, cudaStreamCaptureModeThreadLocal));
+    ATV_CUDA_CHECK(cudaStreamBeginCapture(f.stream, cudaStreamCaptureModeThreadLocal));
     ring.begin_capture(brackets);
     const auto t = ring.begin(f.stream, f.site);
     busy_k<<<1, 1, 0, f.stream>>>(20000);
@@ -196,21 +216,22 @@ TEST(EventRing, ArmTimesEveryGraphReplay) {
     // Back-to-back replays of one instance: each owns its ring events, so
     // none overwrites a sample of an earlier replay still in flight.
     constexpr int kReplays = 20;
-    for (int i = 0; i < kReplays; ++i) {
+    for (int i = 0; i < kReplays; ++i)
+    {
         ring.arm(brackets, exec);
         ATV_CUDA_CHECK(cudaGraphLaunch(exec, f.stream));
     }
     ATV_CUDA_CHECK(cudaStreamSynchronize(f.stream));
     ring.harvest_all();
-    EXPECT_EQ(f.profile.stat(f.site).calls,
-              static_cast<std::uint64_t>(kReplays));
+    EXPECT_EQ(f.profile.stat(f.site).calls, static_cast<std::uint64_t>(kReplays));
     EXPECT_GT(f.profile.stat(f.site).min_s, 0.0);
     EXPECT_EQ(f.profile.dropped_samples(), 0u);
     cudaGraphExecDestroy(exec);
     cudaGraphDestroy(graph);
 }
 
-TEST(EventRing, CountAddsToRunningSiteAndEveryCapturedReplay) {
+TEST(EventRing, CountAddsToRunningSiteAndEveryCapturedReplay)
+{
     Fixture f;
     cuda::EventRing ring(8);
     ring.count(Metric::bytes_d2h, 4); // inactive ring: nothing
@@ -219,8 +240,7 @@ TEST(EventRing, CountAddsToRunningSiteAndEveryCapturedReplay) {
     f.profile.set_active(f.site);
     ring.count(Metric::bytes_d2h, 8); // eager: added at once
     cuda::GraphBrackets brackets;
-    ATV_CUDA_CHECK(
-        cudaStreamBeginCapture(f.stream, cudaStreamCaptureModeThreadLocal));
+    ATV_CUDA_CHECK(cudaStreamBeginCapture(f.stream, cudaStreamCaptureModeThreadLocal));
     ring.begin_capture(brackets);
     busy_k<<<1, 1, 0, f.stream>>>(10);
     ring.count(Metric::bytes_d2h, 16); // captured: added per replay
@@ -228,14 +248,12 @@ TEST(EventRing, CountAddsToRunningSiteAndEveryCapturedReplay) {
     ATV_CUDA_CHECK(cudaStreamEndCapture(f.stream, &graph));
     ring.end_capture(graph);
     f.profile.set_active(kNoSite);
-    const auto bytes = [&] {
-        return f.profile.metrics(
-            f.site)[static_cast<std::size_t>(Metric::bytes_d2h)];
-    };
+    const auto bytes = [&] { return f.profile.metrics(f.site)[static_cast<std::size_t>(Metric::bytes_d2h)]; };
     EXPECT_EQ(bytes(), 8u);
     cudaGraphExec_t exec = nullptr;
     ATV_CUDA_CHECK(cudaGraphInstantiate(&exec, graph, 0));
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         ring.arm(brackets, exec);
         ATV_CUDA_CHECK(cudaGraphLaunch(exec, f.stream));
     }
@@ -245,7 +263,8 @@ TEST(EventRing, CountAddsToRunningSiteAndEveryCapturedReplay) {
     cudaGraphDestroy(graph);
 }
 
-TEST(EventRing, CollectCountersFoldsDeviceCounts) {
+TEST(EventRing, CollectCountersFoldsDeviceCounts)
+{
     Fixture f;
     cuda::EventRing ring(2);
     unsigned long long* none = ring.counter(f.site, Metric::neighbor_rebuilds);
@@ -257,12 +276,11 @@ TEST(EventRing, CollectCountersFoldsDeviceCounts) {
     add_k<<<1, 1, 0, f.stream>>>(c, 1);
     ring.collect_counters(f.stream);
     ring.collect_counters(f.stream); // the block was zeroed: adds nothing
-    EXPECT_EQ(f.profile.metrics(
-                  f.site)[static_cast<std::size_t>(Metric::neighbor_rebuilds)],
-              3u);
+    EXPECT_EQ(f.profile.metrics(f.site)[static_cast<std::size_t>(Metric::neighbor_rebuilds)], 3u);
 }
 
-TEST(ProfileScope, ConstructorRecordsOnContextStream) {
+TEST(ProfileScope, ConstructorRecordsOnContextStream)
+{
     Fixture f(ProfileLevel::scopes);
     cuda::EventRing ring(8);
     ring.init(f.profile);
@@ -277,12 +295,12 @@ TEST(ProfileScope, ConstructorRecordsOnContextStream) {
     ASSERT_EQ(f.profile.size(), 2u);
     const auto scope = static_cast<SiteId>(1);
     EXPECT_TRUE(f.profile.is_scope(scope));
-    EXPECT_EQ(f.profile.key(scope).path(),
-              "md/force/probe/test_event_ring/scope");
+    EXPECT_EQ(f.profile.key(scope).path(), "md/force/probe/test_event_ring/scope");
     EXPECT_EQ(f.profile.stat(scope).calls, 1u);
 }
 
-TEST(ProfileScope, ConstructorRecordsNothingBelowScopes) {
+TEST(ProfileScope, ConstructorRecordsNothingBelowScopes)
+{
     Fixture f(ProfileLevel::components);
     cuda::EventRing ring(8);
     ring.init(f.profile);
@@ -292,8 +310,7 @@ TEST(ProfileScope, ConstructorRecordsNothingBelowScopes) {
         ATV_PROFILE_SCOPE_ON(&ring, "test_event_ring/quiet");
     }
     {
-        ATV_PROFILE_SCOPE_ON(static_cast<cuda::EventRing*>(nullptr),
-                             "test_event_ring/null");
+        ATV_PROFILE_SCOPE_ON(static_cast<cuda::EventRing*>(nullptr), "test_event_ring/null");
     }
     EXPECT_EQ(f.profile.size(), 1u);
     EXPECT_EQ(ring.pending(), 0u);

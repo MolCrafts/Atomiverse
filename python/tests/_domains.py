@@ -8,7 +8,6 @@ without it (or on a pure-Python install).
 from __future__ import annotations
 
 import pytest
-
 from atomiverse._binding import DOMAINS, extension_available, has_domain
 
 # The package's own probe table, keyed by flag for the skip reasons.

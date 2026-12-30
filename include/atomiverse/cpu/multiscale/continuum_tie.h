@@ -14,25 +14,22 @@
 #include "atomiverse/cpu/finite_element/element.h"
 #include "atomiverse/cpu/finite_element/mesh.h"
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 
 /// Force of the ties on each node, written at every force evaluation.
-inline constexpr std::array kNodeTieForce{fem::node_column<AccReal>("fx"),
-                                          fem::node_column<AccReal>("fy"),
+inline constexpr std::array kNodeTieForce{fem::node_column<AccReal>("fx"), fem::node_column<AccReal>("fy"),
                                           fem::node_column<AccReal>("fz")};
 
 /// Tag of each tied atom.
-inline constexpr ColKey<TagInt> kTieAtom{"ties", "atom", kDynamicFieldId,
-                                         ColDType::Tag};
+inline constexpr ColKey<TagInt> kTieAtom{"ties", "atom", kDynamicFieldId, ColDType::Tag};
 
 /// Rows of the nodes that carry the point each atom is tied to.
-inline constexpr ColKey<int> kTieNodes{"ties", "nodes", kDynamicFieldId,
-                                       ColDType::Int};
+inline constexpr ColKey<int> kTieNodes{"ties", "nodes", kDynamicFieldId, ColDType::Int};
 
 /// Weight of each of those nodes. The weights of a tie add up to one; a node
 /// of weight zero fills a row that needs fewer nodes than the others.
-inline constexpr ColKey<AccReal> kTieWeights{"ties", "weights", kDynamicFieldId,
-                                             ColDType::Acc};
+inline constexpr ColKey<AccReal> kTieWeights{"ties", "weights", kDynamicFieldId, ColDType::Acc};
 
 /// @brief Tie atoms to points of a mesh: write the block `ties` with the shape
 ///        functions of the element around each point as weights.
@@ -42,8 +39,7 @@ inline constexpr ColKey<AccReal> kTieWeights{"ties", "weights", kDynamicFieldId,
 /// @param point   Its point in the undeformed solid.
 /// @throws std::invalid_argument if the two differ in length, a point lies
 ///         outside the mesh, or the frame already has ties.
-void add_ties(Frame& frame, const fem::Element& element,
-              std::span<const TagInt> atom, std::span<const Vec3> point);
+void add_ties(Frame& frame, const fem::Element& element, std::span<const TagInt> atom, std::span<const Vec3> point);
 
 /// @brief Springs between atoms and points of a solid.
 ///
@@ -67,15 +63,16 @@ void add_ties(Frame& frame, const fem::Element& element,
 /// ContinuumTie tie{stiffness};
 /// sim.set_observer_ref(tie);
 /// @endcode
-class ContinuumTie : public Bias {
+class ContinuumTie : public Bias
+{
   public:
     /// @param stiffness Spring constant k [energy/length²], positive.
     /// @throws std::invalid_argument if it is not.
     explicit ContinuumTie(double stiffness);
 
-    std::string name() const override { return "continuum_tie"; }
-    std::vector<DefaultBinding> default_bindings() const override;
-    bool requires_tag_index() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "continuum_tie"; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override;
+    [[nodiscard]] bool requires_tag_index() const override { return true; }
 
     /// @throws std::invalid_argument for a tie that names no atom or no node,
     ///         or whose weights do not add up to one.
@@ -83,7 +80,7 @@ class ContinuumTie : public Bias {
     void launch(const LaunchContext& ctx) override;
 
     /// @return U of the last force evaluation, over all ranks [energy].
-    double last_energy() const { return energy_; }
+    [[nodiscard]] double last_energy() const { return energy_; }
 
   private:
     double stiffness_, energy_ = 0;

@@ -4,9 +4,8 @@
 ///        one bonded term == independent brute force, at 1 and 8 ranks.
 ///
 /// A conserving integrator can still be systematically wrong if a rank
-/// silently drops a bonded tuple whose partner lives across a domain cut (the
-/// stale-ghost / O(n_total) class of defect the ResolveView +
-/// BondedForceScratch rework addressed). The check pins the *absolute*
+/// silently drops a bonded tuple whose partner lives across a domain cut. The
+/// check pins the *absolute*
 /// energy of one bonded term on a fixed configuration against an
 /// O(Σtuples) min-image brute force computed from a pristine copy of the
 /// global topology — decomposition-independent, so the same oracle is checked
@@ -41,7 +40,8 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 
-namespace atv_test::potentials {
+namespace atv_test::potentials
+{
 
 using namespace ATV;
 
@@ -55,7 +55,8 @@ inline constexpr double kAngleTheta0 = 109.5 * units::pi / 180.0;
 
 inline double bond_K_eV() { return kBondK_kcal * kKcalPerMolToEv; }
 inline double angle_K_eV() { return kAngleK_kcal * kKcalPerMolToEv; }
-inline std::vector<double> dihedral_Cn_eV() {
+inline std::vector<double> dihedral_Cn_eV()
+{
     return {
         1.73 * kKcalPerMolToEv,  // C0  (MSU paper, Tschopp 2010)
         -4.49 * kKcalPerMolToEv, // C1
@@ -67,7 +68,8 @@ inline std::vector<double> dihedral_Cn_eV() {
 
 // Cubic minimum image, multi-wrap safe and independent of Box::min_image's
 // internal implementation (the honest-oracle requirement).
-inline void min_image_cubic(double& dx, double& dy, double& dz, double L) {
+inline void min_image_cubic(double& dx, double& dy, double& dz, double L)
+{
     while (dx > 0.5 * L)
         dx -= L;
     while (dx < -0.5 * L)
@@ -82,7 +84,8 @@ inline void min_image_cubic(double& dx, double& dy, double& dz, double L) {
         dz += L;
 }
 
-struct BondedEnergies {
+struct BondedEnergies
+{
     double bond = 0.0;
     double angle = 0.0;
     double dihedral = 0.0;
@@ -91,7 +94,8 @@ struct BondedEnergies {
 // Build C20 zig-zag chains, one per axis, each centred on the box centre so it
 // straddles the central cut of the 8-rank 2×2×2 grid. A small deterministic
 // per-atom perturbation drives every tuple off equilibrium (non-zero energy).
-inline ATV::cpu::Frame make_axis_crossing_chains(double box_len) {
+inline ATV::cpu::Frame make_axis_crossing_chains(double box_len)
+{
     const int n_carbons = 20;
     const int n_chains = 3; // one along x, one along y, one along z
     const int n_atoms = n_chains * n_carbons;
@@ -107,7 +111,8 @@ inline ATV::cpu::Frame make_axis_crossing_chains(double box_len) {
 
     auto place = [&](int base, int axis) {
         const double start = c - 0.5 * (n_carbons - 1) * along;
-        for (int i = 0; i < n_carbons; ++i) {
+        for (int i = 0; i < n_carbons; ++i)
+        {
             const double a = start + i * along;        // along the chain axis
             const double t = (i % 2 == 0) ? 0.0 : zig; // transverse zig-zag
             double p[3];
@@ -137,15 +142,15 @@ inline ATV::cpu::Frame make_axis_crossing_chains(double box_len) {
     const int n_d_per = n_carbons - 3;
     frame.clear_tag_index();
     frame.rebuild_tag_index(0, frame.nlocal());
-    for (int chain = 0; chain < n_chains; ++chain) {
+    for (int chain = 0; chain < n_chains; ++chain)
+    {
         const int base = chain * n_carbons;
         for (int k = 0; k < n_b_per; ++k)
             frame.add_bond(base + k, base + k + 1, 0);
         for (int k = 0; k < n_a_per; ++k)
             frame.add_angle(base + k, base + k + 1, base + k + 2, 0);
         for (int k = 0; k < n_d_per; ++k)
-            frame.add_dihedral(base + k, base + k + 1, base + k + 2,
-                               base + k + 3, 0);
+            frame.add_dihedral(base + k, base + k + 1, base + k + 2, base + k + 3, 0);
     }
     frame.build_special_list();
 
@@ -158,7 +163,8 @@ inline ATV::cpu::Frame make_axis_crossing_chains(double box_len) {
 // etc. directly, so it matches the kernels' ownership convention by
 // construction and the energy formulas verbatim (bond K(r-r0)²; angle
 // K(θ-θ0)²; dihedral Σ Cn cosⁿφ with φ from the b1×b2, b2×b3 normals).
-inline BondedEnergies brute_force_bonded(const ATV::cpu::Frame& f) {
+inline BondedEnergies brute_force_bonded(const ATV::cpu::Frame& f)
+{
     const auto x = f.span(kAtom_x);
     const auto y = f.span(kAtom_y);
     const auto z = f.span(kAtom_z);
@@ -180,16 +186,20 @@ inline BondedEnergies brute_force_bonded(const ATV::cpu::Frame& f) {
     };
 
     BondedEnergies e;
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         double ri[3];
         pos(i, ri);
 
         // Bonds owned by i.
-        for (int m = 0; m < num_bond[i]; ++m) {
+        for (int m = 0; m < num_bond[i]; ++m)
+        {
             const int j = static_cast<int>(bond_atom(i, m));
             double rj[3];
             pos(j, rj);
-            double dx = ri[0] - rj[0], dy = ri[1] - rj[1], dz = ri[2] - rj[2];
+            double dx = ri[0] - rj[0];
+            double dy = ri[1] - rj[1];
+            double dz = ri[2] - rj[2];
             min_image_cubic(dx, dy, dz, L);
             const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
             const double dr = r - kBondR0;
@@ -197,16 +207,20 @@ inline BondedEnergies brute_force_bonded(const ATV::cpu::Frame& f) {
         }
 
         // Angles centred on i.
-        for (int m = 0; m < num_angle[i]; ++m) {
+        for (int m = 0; m < num_angle[i]; ++m)
+        {
             const int pi = static_cast<int>(angle_atom(i, 2 * m + 0));
             const int pk = static_cast<int>(angle_atom(i, 2 * m + 1));
-            double rpi[3], rpk[3];
+            double rpi[3];
+            double rpk[3];
             pos(pi, rpi);
             pos(pk, rpk);
-            double jix = rpi[0] - ri[0], jiy = rpi[1] - ri[1],
-                   jiz = rpi[2] - ri[2];
-            double jkx = rpk[0] - ri[0], jky = rpk[1] - ri[1],
-                   jkz = rpk[2] - ri[2];
+            double jix = rpi[0] - ri[0];
+            double jiy = rpi[1] - ri[1];
+            double jiz = rpi[2] - ri[2];
+            double jkx = rpk[0] - ri[0];
+            double jky = rpk[1] - ri[1];
+            double jkz = rpk[2] - ri[2];
             min_image_cubic(jix, jiy, jiz, L);
             min_image_cubic(jkx, jky, jkz, L);
             const double rji = std::sqrt(jix * jix + jiy * jiy + jiz * jiz);
@@ -218,20 +232,26 @@ inline BondedEnergies brute_force_bonded(const ATV::cpu::Frame& f) {
         }
 
         // Dihedrals owned by i (= the i2 / second atom of i1-i2-i3-i4).
-        for (int m = 0; m < num_dihedral[i]; ++m) {
+        for (int m = 0; m < num_dihedral[i]; ++m)
+        {
             const int i1 = static_cast<int>(dihedral_atom(i, 3 * m + 0));
             const int i3 = static_cast<int>(dihedral_atom(i, 3 * m + 1));
             const int i4 = static_cast<int>(dihedral_atom(i, 3 * m + 2));
-            double r1[3], r3[3], r4[3];
+            double r1[3];
+            double r3[3];
+            double r4[3];
             pos(i1, r1);
             pos(i3, r3);
             pos(i4, r4); // r2 == ri (owner)
-            double b1x = ri[0] - r1[0], b1y = ri[1] - r1[1],
-                   b1z = ri[2] - r1[2];
-            double b2x = r3[0] - ri[0], b2y = r3[1] - ri[1],
-                   b2z = r3[2] - ri[2];
-            double b3x = r4[0] - r3[0], b3y = r4[1] - r3[1],
-                   b3z = r4[2] - r3[2];
+            double b1x = ri[0] - r1[0];
+            double b1y = ri[1] - r1[1];
+            double b1z = ri[2] - r1[2];
+            double b2x = r3[0] - ri[0];
+            double b2y = r3[1] - ri[1];
+            double b2z = r3[2] - ri[2];
+            double b3x = r4[0] - r3[0];
+            double b3y = r4[1] - r3[1];
+            double b3z = r4[2] - r3[2];
             min_image_cubic(b1x, b1y, b1z, L);
             min_image_cubic(b2x, b2y, b2z, L);
             min_image_cubic(b3x, b3y, b3z, L);
@@ -246,11 +266,12 @@ inline BondedEnergies brute_force_bonded(const ATV::cpu::Frame& f) {
             const double n2sq = n2x * n2x + n2y * n2y + n2z * n2z;
             if (n1sq < 1e-20 || n2sq < 1e-20)
                 continue;
-            double cosp =
-                (n1x * n2x + n1y * n2y + n1z * n2z) / std::sqrt(n1sq * n2sq);
+            double cosp = (n1x * n2x + n1y * n2y + n1z * n2z) / std::sqrt(n1sq * n2sq);
             cosp = std::max(-1.0, std::min(1.0, cosp));
-            double pw = 1.0, sum = 0.0;
-            for (std::size_t k = 0; k < cn.size(); ++k) {
+            double pw = 1.0;
+            double sum = 0.0;
+            for (std::size_t k = 0; k < cn.size(); ++k)
+            {
                 sum += cn[k] * pw;
                 pw *= cosp;
             }
@@ -264,9 +285,9 @@ inline BondedEnergies brute_force_bonded(const ATV::cpu::Frame& f) {
 ///        the global per-term energy) and compare `frame.meta.get(key)` with
 ///        the `term` member of the brute-force oracle.
 template <class Potential, class Key>
-void expect_bonded_term_matches_brute_force(Potential potential, const Key& key,
-                                            double BondedEnergies::* term,
-                                            const char* name) {
+void expect_bonded_term_matches_brute_force(Potential potential, const Key& key, double BondedEnergies::* term,
+                                            const char* name)
+{
     int world_size = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world_size);
     ASSERT_TRUE(atv_test::world_size_is({1, 8}));
@@ -281,9 +302,8 @@ void expect_bonded_term_matches_brute_force(Potential potential, const Key& key,
     ASSERT_GT(std::abs(oracle), 1e-9) << "degenerate " << name << " oracle";
 
     cpu::md::MD sim;
-    sim.set_integrator(
-        cpu::md::VelocityVerlet{0.0}); // dt = 0 → positions frozen
-    sim.set_neighbor(cpu::md::NeighborList<>{cutoff});
+    sim.set_integrator(cpu::md::VelocityVerlet{0.0}); // dt = 0 → positions frozen
+    sim.set_neighbor(cpu::NeighborList<>{cutoff});
     sim.on(ATV::md::Phase::force).add(std::move(potential));
     sim.build();
 
@@ -294,9 +314,8 @@ void expect_bonded_term_matches_brute_force(Potential potential, const Key& key,
     const double dist = frame.meta.get(key);
     const double rel = std::abs(dist - oracle) / std::abs(oracle);
     EXPECT_LT(rel, kEnergyRelativeTolerance)
-        << "rank " << my_rank << " world=" << world_size << ": distributed "
-        << name << " energy " << dist << " disagrees with brute force "
-        << oracle << " (rel=" << rel
+        << "rank " << my_rank << " world=" << world_size << ": distributed " << name << " energy " << dist
+        << " disagrees with brute force " << oracle << " (rel=" << rel
         << ") — a bonded tuple's cross-cut partner was dropped or "
            "mis-resolved";
 }

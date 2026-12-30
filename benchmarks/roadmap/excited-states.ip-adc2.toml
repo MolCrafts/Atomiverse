@@ -1,7 +1,0 @@
-chapter = "excited-states.md"
-label = "Closed-shell IP-ADC(2)"
-scope = "Five lowest ordinary ionizations of water and formaldehyde in Cartesian STO-3G."
-rows = []
-cpu = "pending_migration"
-cuda = "pending_migration"
-reason = "Public CPU and CUDA roots match PySCF 2.15.1 in regressions/scf/adc. The scientific campaign has no live ADC adapter."

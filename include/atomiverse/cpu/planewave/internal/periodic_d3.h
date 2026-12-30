@@ -1,6 +1,6 @@
 /// @file cpu/planewave/internal/periodic_d3.h
 /// @brief Periodic PBE-D3 on the host: lattice images, per-species reference
-///        tables and the energy/force/virial evaluation (QE 7.6 dft-d3).
+///        tables and the energy/force/virial evaluation.
 #pragma once
 
 #include <array>
@@ -10,11 +10,13 @@
 #include "atomiverse/core/planewave/internal/d3.h"
 #include "atomiverse/cpu/planewave/internal/dispersion_term.h"
 
-namespace ATV::cpu::pw::internal {
+namespace ATV::cpu::pw::internal
+{
 
 /// @brief Species of a frame and the reference data of every species pair,
 ///        condensed from the shared tables (`dispersion::D3Params`).
-struct D3Species {
+struct D3Species
+{
     /// @brief Tables for the atomic numbers present in `frame`.
     /// @param frame Atoms with `kAtom_atomic_number`.
     /// @throws std::invalid_argument for an atomic number without D3 C6
@@ -30,9 +32,9 @@ struct D3Species {
 ///
 /// Two-body sum over pairs within √9000 Bohr, coordination numbers and the
 /// optional ATM triangles within 40 Bohr, then the C6 chain rule through the
-/// coordination numbers (QE `pbcgdisp`). Each pair and each triangle is one
-/// translation orbit: the least site sits at translation zero, a self pair
-/// uses only the positive half of its images.
+/// coordination numbers. Each pair and each triangle is one translation orbit:
+/// the least site sits at translation zero, a self pair uses only the positive
+/// half of its images.
 /// @param frame Atoms [Å], atomic numbers and the periodic cell.
 /// @param model Damping and the three-body switch.
 /// @return The term in atomic units, forces for every local atom.

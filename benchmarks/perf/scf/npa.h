@@ -2,9 +2,11 @@
 #include "water_chain.h"
 #include <limits>
 
-namespace atv_perf::npa {
+namespace atv_perf::npa
+{
 template <class Solve>
-void measure(Session& s, Solve solve) {
+void measure(Session& s, Solve solve)
+{
     const int waters = s.size(4);
     if (waters > std::numeric_limits<int>::max() / 7)
         throw UsageError("STO-3G orbital count exceeds the index range");

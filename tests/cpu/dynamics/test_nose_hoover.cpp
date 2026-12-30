@@ -28,7 +28,8 @@ using namespace ATV;
 // A zero / negative / non-finite setpoint, coupling time or step would make
 // the chain mass Q = N k_B T tau^2 vanish: refused at construction, the same
 // refusal as cuda::md::NoseHoover.
-TEST(NoseHoover, ConstructorRejectsNonPositiveOrNonFiniteParameters) {
+TEST(NoseHoover, ConstructorRejectsNonPositiveOrNonFiniteParameters)
+{
     using cpu::md::NoseHoover;
     const double inf = std::numeric_limits<double>::infinity();
     EXPECT_THROW(NoseHoover(0.0, 100.0, 1.0), std::invalid_argument);
@@ -38,27 +39,29 @@ TEST(NoseHoover, ConstructorRejectsNonPositiveOrNonFiniteParameters) {
     EXPECT_THROW(NoseHoover(inf, 100.0, 1.0), std::invalid_argument);
 }
 
-TEST(NoseHoover, SetTTargetRejectsNonPositive) {
+TEST(NoseHoover, SetTTargetRejectsNonPositive)
+{
     cpu::md::NoseHoover nh(300.0, 100.0, 1.0);
     EXPECT_THROW(nh.set_T_target(0.0), std::invalid_argument);
     EXPECT_NO_THROW(nh.set_T_target(250.0));
 }
 
-TEST(NoseHoover, SetTimestepReplacesConstructorTimestep) {
+TEST(NoseHoover, SetTimestepReplacesConstructorTimestep)
+{
     atv_test::dynamics::expect_consumer_uses_published_timestep(
-        [](double dt) { return cpu::md::NoseHoover(300, 100, dt); },
-        md::Phase::initial_integrate);
+        [](double dt) { return cpu::md::NoseHoover(300, 100, dt); }, md::Phase::initial_integrate);
 }
 
-TEST(NoseHoover, LaunchUsesUpdatedConstraintDofWithoutRebuilding) {
+TEST(NoseHoover, LaunchUsesUpdatedConstraintDofWithoutRebuilding)
+{
     atv_test::dynamics::expect_launch_uses_live_dof_count(
-        cpu::md::NoseHoover{300.0, 100.0, 1.0},
-        cpu::md::NoseHoover{300.0, 100.0, 1.0}, md::Phase::initial_integrate);
+        cpu::md::NoseHoover{300.0, 100.0, 1.0}, cpu::md::NoseHoover{300.0, 100.0, 1.0}, md::Phase::initial_integrate);
 }
 
 // With zero published DOF `launch()` leaves velocities alone and does not
 // poison the chain for a later valid DOF publication.
-TEST(NoseHoover, LaunchWithZeroDofLeavesVelocitiesAndChain) {
+TEST(NoseHoover, LaunchWithZeroDofLeavesVelocitiesAndChain)
+{
     cpu::Context context;
     cpu::Frame single(1);
     single.span(kAtom_mass)[0] = 39.9;
@@ -68,8 +71,8 @@ TEST(NoseHoover, LaunchWithZeroDofLeavesVelocitiesAndChain) {
     ASSERT_EQ(context.md.n_dof_global, 0);
     cpu::md::NoseHoover thermostat(300, 100, 1);
     thermostat.build({context, single});
-    for (auto phase :
-         {md::Phase::initial_integrate, md::Phase::final_integrate}) {
+    for (auto phase : {md::Phase::initial_integrate, md::Phase::final_integrate})
+    {
         thermostat.launch({context, single, slot_of(phase), 0});
         EXPECT_EQ(single.span(kAtom_vx)[0], 0.01);
         EXPECT_EQ(single.span(kAtom_vy)[0], -0.02);
@@ -78,7 +81,8 @@ TEST(NoseHoover, LaunchWithZeroDofLeavesVelocitiesAndChain) {
 
     // A later valid DOF publication must see an unpoisoned thermostat chain.
     cpu::Frame pair(2);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         pair.span(kAtom_mass)[i] = 39.9;
         pair.span(kAtom_vx)[i] = i ? -0.01 : 0.01;
     }
@@ -86,14 +90,12 @@ TEST(NoseHoover, LaunchWithZeroDofLeavesVelocitiesAndChain) {
     cpu::publish_global_dof(context, pair, 0);
     cpu::md::NoseHoover reference(300, 100, 1);
     reference.build({context, reference_frame});
-    thermostat.launch(
-        {context, pair, slot_of(md::Phase::initial_integrate), 1});
-    reference.launch(
-        {context, reference_frame, slot_of(md::Phase::initial_integrate), 1});
-    for (int i = 0; i < 2; ++i) {
+    thermostat.launch({context, pair, slot_of(md::Phase::initial_integrate), 1});
+    reference.launch({context, reference_frame, slot_of(md::Phase::initial_integrate), 1});
+    for (int i = 0; i < 2; ++i)
+    {
         EXPECT_TRUE(std::isfinite(pair.span(kAtom_vx)[i]));
-        EXPECT_DOUBLE_EQ(pair.span(kAtom_vx)[i],
-                         reference_frame.span(kAtom_vx)[i]);
+        EXPECT_DOUBLE_EQ(pair.span(kAtom_vx)[i], reference_frame.span(kAtom_vx)[i]);
     }
     EXPECT_GT(std::abs(pair.span(kAtom_vx)[0] - 0.01), 1e-12);
 }

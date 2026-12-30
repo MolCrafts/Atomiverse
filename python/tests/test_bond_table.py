@@ -2,8 +2,8 @@
 
 import gc
 
+import atomiverse as atv
 import pytest
-from atomiverse import BondTable
 from atomiverse.driver import Evaluate
 from atomiverse.md import MD
 from atomiverse.md.integrator import VelocityVerlet
@@ -11,7 +11,7 @@ from atomiverse.potentials.bond import Table
 
 
 def test_constructor_rejects_incomplete_tables():
-    assert BondTable is Table
+    assert atv.potentials.bond.Table is Table
     with pytest.raises(ValueError, match="matching"):
         Table([[1, 2]], [], [[1, 2]], 5)
 

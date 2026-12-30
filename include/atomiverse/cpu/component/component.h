@@ -2,11 +2,12 @@
 /// @brief cpu::Component — OOP base for CPU simulation components.
 ///
 /// Lifecycle: build() → optional initial force evaluation → launch() × N → destroy().
-/// Role is a RoleFlag set (see facade/component_role.h).
+/// Role is a RoleFlag set (see core/role.h).
 ///
 /// Intermediate kinds (Potential, HF, Integrator, …) live in their own
-/// headers under this directory — one class per file. Concrete components
-/// inherit at most one kind: Concrete → Kind → Component.
+/// headers under this directory — one class per file. A concrete component
+/// inherits one kind: Concrete → Kind → Component. Some kinds have a level
+/// more for what their subclasses share (Pair, KSpace, DistanceConstraints).
 #pragma once
 
 #include <cstdint>
@@ -30,8 +31,8 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 class DriverNode;
 class Runtime;
@@ -45,16 +46,18 @@ class CurvatureSource;
 class ExternalDrive;
 class CurvatureConsumer;
 
-struct BuildContext {
+struct BuildContext
+{
     cpu::Context& runtime;
     cpu::Frame& frame;
 };
 
-struct LaunchContext {
+struct LaunchContext
+{
     cpu::Context& runtime;
     cpu::Frame& frame;
-    int stage;
-    BigInt step;
+    int stage{};
+    BigInt step{};
     /// @brief When false, force-writing components should skip force writes
     ///        (MC energy-only trials).
     bool forces_requested = true;
@@ -62,12 +65,14 @@ struct LaunchContext {
     bool stress_requested = true;
 
     template <typename PhaseEnum>
-    bool at(PhaseEnum phase) const {
+    [[nodiscard]] bool at(PhaseEnum phase) const
+    {
         return stage == ATV::slot_of(phase);
     }
 };
 
-struct DestroyContext {
+struct DestroyContext
+{
     cpu::Context& runtime;
     cpu::Frame& frame;
 };
@@ -76,10 +81,9 @@ struct DestroyContext {
 ///
 /// Deliberately NOT a `ForwardPacker`. The extra-field forward path is
 /// self-initiated — a plugin calls `ctx.md.comm->forward_comm(*this)` when
-/// it has dirtied owned rows (`fix_settle.cpp`, `fix_rattle.cpp`,
+/// it has dirtied owned rows (the SETTLE and RATTLE constraints,
 /// `ChargePacker::forward`) — so nothing in the engine scans for a packer
-/// and no probe accessor is needed. Inheriting it here put three empty
-/// virtuals in every component's vtable for the benefit of three classes.
+/// and no accessor is needed.
 /// @brief Liveness flag of one Component object.
 ///
 /// A borrowed component (`add_ref`, `set_*_ref`) may be destroyed before the
@@ -87,30 +91,33 @@ struct DestroyContext {
 /// The Runtime records this flag when it builds the component and checks it
 /// before `destroy()`. Copies and moves get a fresh flag: they are different
 /// objects with their own lifetime.
-class ComponentLifetime {
+class ComponentLifetime
+{
   public:
     ComponentLifetime() = default;
-    ComponentLifetime(const ComponentLifetime&) {}
-    ComponentLifetime(ComponentLifetime&&) noexcept {}
-    ComponentLifetime& operator=(const ComponentLifetime&) { return *this; }
-    ComponentLifetime& operator=(ComponentLifetime&&) noexcept { return *this; }
+    ComponentLifetime(const ComponentLifetime& /*unused*/) {}
+    ComponentLifetime(ComponentLifetime&& /*unused*/) noexcept {}
+    // NOLINTNEXTLINE(bugprone-unhandled-self-assignment): assignment keeps the own flag, so there is nothing to handle
+    ComponentLifetime& operator=(const ComponentLifetime& /*unused*/) { return *this; }
+    ComponentLifetime& operator=(ComponentLifetime&& /*unused*/) noexcept { return *this; }
     ~ComponentLifetime() { *alive_ = false; }
 
     /// @brief Shared view of the flag; false once the object is destroyed.
     /// @return Flag that outlives the object.
-    std::shared_ptr<const bool> token() const noexcept { return alive_; }
+    [[nodiscard]] std::shared_ptr<const bool> token() const noexcept { return alive_; }
 
   private:
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };
 
-class Component {
+class Component
+{
     friend class Runtime; // reads lifetime_ when it takes the object in
 
   public:
     virtual ~Component() = default;
 
-    virtual std::string name() const = 0;
+    [[nodiscard]] virtual std::string name() const = 0;
 
     /// @brief Reporting section of this component's profile site.
     ///
@@ -121,36 +128,26 @@ class Component {
     /// modify, NeighborList → neigh, electronic methods → electronic);
     /// bonded styles override to bond, reciprocal-space solvers to kspace.
     /// @return The category (default `ProfileCategory::other`).
-    virtual ProfileCategory profile_category() const {
-        return ProfileCategory::other;
-    }
+    [[nodiscard]] virtual ProfileCategory profile_category() const { return ProfileCategory::other; }
 
     /// @brief Behavioural RoleFlag set (may combine several flags).
     /// Default 0: main-loop required, may mutate the frame.
-    virtual Role role() const { return 0; }
+    [[nodiscard]] virtual Role role() const { return 0; }
 
     /// Nested loop boundary for lifecycle refresh and active-plan contracts.
-    virtual DriverNode* nested_node() const { return nullptr; }
+    [[nodiscard]] virtual DriverNode* nested_node() const { return nullptr; }
 
-    virtual const NeighborConsumer* as_neighbor_consumer() const {
-        return nullptr;
-    }
-    virtual const NeighborProvider* as_neighbor_provider() const {
-        return nullptr;
-    }
+    [[nodiscard]] virtual const NeighborConsumer* as_neighbor_consumer() const { return nullptr; }
+    [[nodiscard]] virtual const NeighborProvider* as_neighbor_provider() const { return nullptr; }
     /// @brief Mutable supply side, for a driver that must CONFIGURE the
     /// neighbor structure it was handed (Monte Carlo forbids row reordering).
     /// Mirrors `as_timestep_consumer()`.
     virtual NeighborProvider* neighbor_provider() { return nullptr; }
-    virtual const LongRangeParticipant* as_long_range_participant() const {
-        return nullptr;
-    }
-    virtual const ConstraintProvider* as_constraint() const { return nullptr; }
+    [[nodiscard]] virtual const LongRangeParticipant* as_long_range_participant() const { return nullptr; }
+    [[nodiscard]] virtual const ConstraintProvider* as_constraint() const { return nullptr; }
     /// @brief This component owns the MD clock (integrators).
     /// @see component/timestep_protocol.h
-    virtual const TimestepProvider* as_timestep_provider() const {
-        return nullptr;
-    }
+    [[nodiscard]] virtual const TimestepProvider* as_timestep_provider() const { return nullptr; }
     /// @brief This component must be handed the nuclear timestep [fs].
     /// @see component/timestep_protocol.h
     virtual TimestepConsumer* as_timestep_consumer() { return nullptr; }
@@ -161,53 +158,47 @@ class Component {
     /// @brief This force term is an applied drive outside the interaction
     ///        potential (excluded from the configurational temperature).
     /// @see component/curvature_protocol.h
-    virtual const ExternalDrive* as_external_drive() const { return nullptr; }
+    [[nodiscard]] virtual const ExternalDrive* as_external_drive() const { return nullptr; }
     /// @brief This component must be handed every curvature source and
     ///        drive of its run.
     /// @see component/curvature_protocol.h
     virtual CurvatureConsumer* as_curvature_consumer() { return nullptr; }
     /// @brief True for CommBrick / Neighbor engine ops the MD Verlet
     ///        coordinator calls by name. The Plan walk skips them.
-    virtual bool verlet_engine() const { return false; }
+    [[nodiscard]] virtual bool verlet_engine() const { return false; }
 
     /// @brief Plan needs a system-stress Observer (NPT / barostat).
-    virtual bool requires_system_stress() const { return false; }
+    [[nodiscard]] virtual bool requires_system_stress() const { return false; }
     /// @brief Writes system stress meta (kinetic and/or assembled virial).
-    virtual bool provides_system_stress() const { return false; }
+    [[nodiscard]] virtual bool provides_system_stress() const { return false; }
 
     /// @brief True when this plugin contributes a system energy term.
     /// @return Dimensionless predicate. Default false; energy kinds override.
-    virtual bool provides_energy() const { return false; }
+    [[nodiscard]] virtual bool provides_energy() const { return false; }
     /// @brief True when this plugin contributes a force / gradient term.
     /// @return Dimensionless predicate. Default false; force kinds override.
-    virtual bool provides_force() const { return false; }
+    [[nodiscard]] virtual bool provides_force() const { return false; }
     /// @brief True when this plugin assembles Hessian rows.
     /// @return Dimensionless predicate. Default false.
-    virtual bool provides_hessian() const { return false; }
+    [[nodiscard]] virtual bool provides_hessian() const { return false; }
     /// @brief Rewrites owned per-atom charges mid-step (constant-potential
     /// electrode solvers). After writing `kAtom_charge` the solver calls
     /// `ChargePacker::forward(ctx)` so ghost rows see the new charges
     /// [e] before the force stages read them.
-    virtual bool updates_owned_charges() const { return false; }
+    [[nodiscard]] virtual bool updates_owned_charges() const { return false; }
     /// Requires all atoms on each executing rank (serial or full replica).
     /// Spatial decomposition must reject this component before partitioning.
-    virtual bool requires_full_frame() const { return false; }
+    [[nodiscard]] virtual bool requires_full_frame() const { return false; }
 
     /// @brief Resolves global tags through the Frame tag index at run time.
     ///
-    /// `DomainRuntime` frees the Frame tag index (and the DD mirror, ~50 B per
-    /// atom each) when nothing needs it. "Nothing needs it" used to mean
-    /// `!frame.has_bonded()`, which is wrong: a component can name atoms by
-    /// **tag** and carry no topology at all. `FixSettle` does exactly that — it
-    /// is handed water triples as tags, and rows are not identity (the spatial
-    /// sort renumbers them at its own cadence). Declaring the need here keeps
-    /// the index alive for the whole run, and under domain decomposition gets
-    /// it rebuilt for the owned rows after the initial partition instead of
-    /// dropped.
-    ///
-    /// A payload-free declaration, so it is a predicate here rather than an
-    /// `as_*` protocol object — same shape as `requires_system_stress()`.
-    virtual bool requires_tag_index() const { return false; }
+    /// `DomainRuntime` frees the Frame tag index (and its copy in the domain decomposition) when
+    /// nothing
+    /// needs it. Bonded topology keeps it alive; a component that names atoms by tag without topology
+    /// (`FixSettle`) must declare the need here. Under domain decomposition the index is then
+    /// rebuilt for
+    /// the owned rows after the initial partition.
+    [[nodiscard]] virtual bool requires_tag_index() const { return false; }
 
     /// @brief A trial evaluation of this component is as good as a committed one.
     ///
@@ -219,46 +210,41 @@ class Component {
     /// accepts instead of replaying the force phase at the same geometry
     /// (`OptimizeServices::trial_forces_reusable`). Opt-in: the default is
     /// false, so an unknown component always gets its committed evaluation.
-    virtual bool trial_invariant() const { return false; }
+    [[nodiscard]] virtual bool trial_invariant() const { return false; }
 
     /// @brief The force-field term this component computes, which places it
     ///        on that term's rRESPA level (`ATV::md::respa_op_levels`);
     ///        none for anything else.
     /// @return Force kind, or an empty optional for a component without a force term.
-    virtual std::optional<ATV::md::RespaTerm> respa_term() const {
-        return std::nullopt;
-    }
-    /// @brief Whether this component runs correctly under `run_style respa`
-    ///        (LAMMPS `*_respa` hooks). It then reads `ctx.md.respa_level` /
-    ///        `respa_loop`; the rule is `ATV::md::respa_op_levels`.
+    [[nodiscard]] virtual std::optional<ATV::md::RespaTerm> respa_term() const { return std::nullopt; }
+    /// @brief Whether this component runs correctly under rRESPA. It then reads
+    ///        `ctx.md.respa_level` / `respa_loop`; the rule is
+    ///        `ATV::md::respa_op_levels`.
     /// @return True when the component implements the required level hooks.
-    virtual bool supports_respa() const { return false; }
+    [[nodiscard]] virtual bool supports_respa() const { return false; }
 
-    virtual Scheduling scheduling() const { return Scheduling::blocking; }
-    virtual int frequency() const { return 0; }
+    [[nodiscard]] virtual Scheduling scheduling() const { return Scheduling::blocking; }
+    [[nodiscard]] virtual int frequency() const { return 0; }
     /// @brief Cadence phase: with `frequency() = N > 0` the Runtime launches
     ///        this component when `step % N == frequency_phase()`, `step`
     ///        being the zero-based index of the step in progress.
     ///
     /// Default 0 (steps 0, N, 2N, …). End-of-step output keyed on the
-    /// completed-step count (LAMMPS `update->ntimestep`, incremented at the
-    /// top of `Verlet::run`) returns `N - 1`, so it fires after steps
-    /// N, 2N, ….
-    virtual int frequency_phase() const { return 0; }
+    /// completed-step count (incremented at the top of every step or iteration)
+    /// returns `N - 1`, so it fires after steps N, 2N, ….
+    [[nodiscard]] virtual int frequency_phase() const { return 0; }
 
     /// @brief Identify mutable force parameters between runs on one Frame.
     /// @return A key that changes when the cached initial force must be
     /// recomputed. Components with fixed parameters return zero.
-    virtual std::uint64_t force_revision() const { return 0; }
-    virtual std::size_t memory_bytes() const { return 0; }
-    virtual std::vector<DefaultBinding> default_bindings() const { return {}; }
+    [[nodiscard]] virtual std::uint64_t force_revision() const { return 0; }
+    [[nodiscard]] virtual std::size_t memory_bytes() const { return 0; }
+    [[nodiscard]] virtual std::vector<DefaultBinding> default_bindings() const { return {}; }
 
     /// @brief What this component needs of the ghost copies it uses.
     ///
-    /// A **static property of the type**, in the same family as
-    /// `default_bindings()`: hand back a `static constexpr` table and the
-    /// Driver folds every mounted component's answer once at `build()`.
-    /// Nothing here runs during a step and nothing allocates.
+    /// A static property of the type, like `default_bindings()`: return a `static constexpr` table; the
+    /// Driver folds the answers of all mounted components once at `build()`.
     ///
     /// @code{.cpp}
     /// static constexpr std::array kGhosts = {
@@ -271,27 +257,24 @@ class Component {
     /// }
     /// @endcode
     ///
-    /// This is a **Component-author** surface, like `launch()` — no user
-    /// script ever writes a `GhostField`. Owned rows need no declaration;
-    /// this is only about what has to travel and what guarantee it carries.
-    ///
-    /// `read_each_step` is a **freshness level**, not a lifecycle event: it
-    /// says the value must be current when this component reads it, not that
-    /// anything happens per step. To *act* at a point in the loop, bind to a
-    /// `Phase` (`on(phase).add(...)`) — that is the engine's event system.
+    /// For component authors. Owned rows need no declaration. `read_each_step` says that the value
+    /// must be
+    /// current when this component reads it; to act at a point in the loop, bind to a
+    /// `Phase` (`on(phase).add(...)`).
     ///
     /// @return This component's declarations; empty by default, because most
     ///         components only touch rows they already own.
-    virtual std::span<const GhostField> declare_ghosts() const { return {}; }
+    [[nodiscard]] virtual std::span<const GhostField> declare_ghosts() const { return {}; }
 
     /// Numeric inputs are read at launch. Population/schema changes require
     /// explicit support so an unknown row-indexed cache is never reused.
-    virtual bool supports_input_changes(InputChange changes) const {
+    [[nodiscard]] virtual bool supports_input_changes(InputChange changes) const
+    {
         return !has_input_change(changes, InputChange::Identity);
     }
     /// Called after whole-plan preflight, before force/neighbor preparation.
     /// Update only owned caches; never replay initialization or reset a clock/RNG.
-    virtual void invalidate_inputs(InputChange, const BuildContext&) {}
+    virtual void invalidate_inputs(InputChange /*unused*/, const BuildContext& /*unused*/) {}
 
     virtual void build(const BuildContext& ctx) { (void)ctx; }
     virtual void launch(const LaunchContext& ctx) = 0;
@@ -300,27 +283,24 @@ class Component {
     /// use launch() with runtime.exec.initializing_forces set.
     /// Opt in only to establish forces at the current configuration.
     virtual void initialize_forces(const LaunchContext& ctx) { (void)ctx; }
-    /// @brief Output of the current state at the start of a run (LAMMPS
-    ///        `Output::setup`, src/output.cpp).
+    /// @brief Output of the current state at the start of a run.
     ///
     /// The MD and minimizer drivers call it once per `run()` — fresh or
-    /// continued — after the setup force evaluation and before the first
-    /// step (LAMMPS `Min::setup` ends with `output->setup` too), on every
-    /// rank in lockstep, with `ctx.step` = the steps / iterations completed
-    /// so far (LAMMPS `update->ntimestep`; 0 on a fresh run). Default: nothing. Recorders
+    /// continued — after the setup force evaluation and before the first step,
+    /// on every rank in lockstep, with `ctx.step` = the steps / iterations
+    /// completed so far (0 on a fresh run). Default: nothing. Recorders
     /// override it to write the initial state; their in-loop end_of_step
     /// writes are labelled with the completed-step count `ctx.step + 1`, so
     /// a frame labelled `s` is always the state after `s` steps.
     virtual void setup_output(const LaunchContext& ctx) { (void)ctx; }
-    /// @brief Forced output of the final state when a minimization stops
-    ///        before its iteration budget (LAMMPS `Min::run`, src/min.cpp:
-    ///        on any stop condition but MAXITER, `output->write` runs at the
-    ///        final `update->ntimestep` with every dump and thermo due).
+    /// @brief Forced output of the final state when a minimization stops before
+    ///        its iteration budget (on any stop condition but the iteration
+    ///        limit, the final step is written with every dump and thermo due).
     ///
     /// `cpu::minimizer::Minimize` calls it once after its loop, on every
     /// rank in lockstep, with `ctx.step` = iterations completed. Recorders
-    /// write the current state unless that step was already written
-    /// (LAMMPS `last_dump` / `last_thermo`). Default: nothing.
+    /// write the current state unless that step was already written. Default:
+    /// nothing.
     virtual void final_output(const LaunchContext& ctx) { (void)ctx; }
     virtual void destroy(const DestroyContext& ctx) { (void)ctx; }
 
@@ -328,5 +308,4 @@ class Component {
     ComponentLifetime lifetime_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

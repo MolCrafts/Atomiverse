@@ -1,12 +1,7 @@
 /// @file cuda/evaluate/single_point.cuh
-/// @brief cuda::single_point — free-function syntactic sugar for one-shot
-///        CUDA evaluator runs.
+/// @brief cuda::single_point — one CUDA evaluation with one evaluator.
 ///
-/// **NOT a class.** The CUDA driver-taxonomy chain permits a helper
-/// function as sugar for the `cuda::Evaluate + Evaluator` pattern, but
-/// explicitly forbids a `cuda::scf::SinglePoint` driver class —
-/// single-point CUDA energy is one outer `cuda::Evaluate` task, not its
-/// own driver category. Mirrors `cpu::single_point`.
+/// Builds a `cuda::Evaluate`, runs it once and returns. Mirrors `cpu::single_point`.
 ///
 /// Usage:
 /// @code
@@ -24,8 +19,10 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 
 /// @brief Run a single-pass CUDA evaluation with one evaluator component.
 /// @tparam Evaluator Concrete evaluator component type (deduced).
@@ -35,26 +32,25 @@ namespace cuda {
 ///                   `evaluate::Phase::evaluate`. Override only if the
 ///                   evaluator must run during `prepare` or `finalize`.
 template <typename Evaluator>
-void single_point(cpu::Frame& frame, Evaluator& evaluator,
-                  ATV::evaluate::Phase phase = ATV::evaluate::Phase::evaluate,
-                  std::optional<ATV::units::Style> requested_style = {}) {
+void single_point(cpu::Frame& frame, Evaluator& evaluator, ATV::evaluate::Phase phase = ATV::evaluate::Phase::evaluate,
+                  std::optional<ATV::units::Style> requested_style = {})
+{
     cuda::Evaluate eval;
-    const auto style = requested_style.value_or(
-        ATV::units::has_frame_units(frame)
-                && ATV::units::frame_profile(frame) != "electronic"
-            ? ATV::units::frame_style(frame)
-            : ATV::units::Style::metal);
+    const auto style =
+        requested_style.value_or(ATV::units::has_frame_units(frame) && ATV::units::frame_profile(frame) != "electronic"
+                                     ? ATV::units::frame_style(frame)
+                                     : ATV::units::Style::metal);
     eval.set_units(ATV::units::style_name(style));
     eval.on(phase).add_ref(evaluator); // lvalue borrow — caller retains
     eval.build();
-    if (ATV::units::has_frame_units(frame)
-        && ATV::units::frame_profile(frame) == "electronic") {
-        auto prepared =
-            ATV::units::convert(frame, ATV::units::style_name(style));
+    if (ATV::units::has_frame_units(frame) && ATV::units::frame_profile(frame) == "electronic")
+    {
+        auto prepared = ATV::units::convert(frame, ATV::units::style_name(style));
         eval.run(prepared);
         auto restored = ATV::units::convert(std::move(prepared), "electronic");
         ATV::units::publish_electronic_results(restored, frame);
-    } else
+    }
+    else
         eval.run(frame);
 }
 

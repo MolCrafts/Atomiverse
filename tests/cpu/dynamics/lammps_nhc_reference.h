@@ -12,35 +12,39 @@
 #include <cmath>
 #include <vector>
 
-namespace atv_test {
+namespace atv_test
+{
 
-struct LammpsNhc {
+struct LammpsNhc
+{
     int mtchain;
     double tdof, kT, t_freq, dt;
     std::vector<double> eta, eta_dot, eta_dotdot, eta_mass;
 
     LammpsNhc(int m, double dof, double kt, double tau, double step)
-        : mtchain(m), tdof(dof), kT(kt), t_freq(1.0 / tau), dt(step),
-          eta(m, 0.0), eta_dot(m + 1, 0.0), eta_dotdot(m, 0.0),
-          eta_mass(m, 0.0) {
+        : mtchain(m), tdof(dof), kT(kt), t_freq(1.0 / tau), dt(step), eta(m, 0.0), eta_dot(m + 1, 0.0),
+          eta_dotdot(m, 0.0), eta_mass(m, 0.0)
+    {
         eta_mass[0] = tdof * kT / (t_freq * t_freq);
         for (int ich = 1; ich < mtchain; ich++)
             eta_mass[ich] = kT / (t_freq * t_freq);
         for (int ich = 1; ich < mtchain; ich++)
-            eta_dotdot[ich] =
-                (eta_mass[ich - 1] * eta_dot[ich - 1] * eta_dot[ich - 1] - kT)
-                / eta_mass[ich];
+            eta_dotdot[ich] = (eta_mass[ich - 1] * eta_dot[ich - 1] * eta_dot[ich - 1] - kT) / eta_mass[ich];
     }
 
     /// One half-step. `kinetic` [eV] leaves scaled (`t_current *=
     /// factor_eta^2`). @return `factor_eta`.
-    double integrate(double& kinetic) {
-        const double dthalf = 0.5 * dt, dt4 = 0.25 * dt, dt8 = 0.125 * dt;
+    double integrate(double& kinetic)
+    {
+        const double dthalf = 0.5 * dt;
+        const double dt4 = 0.25 * dt;
+        const double dt8 = 0.125 * dt;
         const double ke_target = tdof * kT;
         double kecurrent = 2.0 * kinetic;
         eta_dotdot[0] = (kecurrent - ke_target) / eta_mass[0];
-        double expfac;
-        for (int ich = mtchain - 1; ich > 0; ich--) {
+        double expfac = 0.0;
+        for (int ich = mtchain - 1; ich > 0; ich--)
+        {
             expfac = std::exp(-dt8 * eta_dot[ich + 1]);
             eta_dot[ich] *= expfac;
             eta_dot[ich] += eta_dotdot[ich] * dt4;
@@ -59,12 +63,11 @@ struct LammpsNhc {
         eta_dot[0] *= expfac;
         eta_dot[0] += eta_dotdot[0] * dt4;
         eta_dot[0] *= expfac;
-        for (int ich = 1; ich < mtchain; ich++) {
+        for (int ich = 1; ich < mtchain; ich++)
+        {
             expfac = std::exp(-dt8 * eta_dot[ich + 1]);
             eta_dot[ich] *= expfac;
-            eta_dotdot[ich] =
-                (eta_mass[ich - 1] * eta_dot[ich - 1] * eta_dot[ich - 1] - kT)
-                / eta_mass[ich];
+            eta_dotdot[ich] = (eta_mass[ich - 1] * eta_dot[ich - 1] * eta_dot[ich - 1] - kT) / eta_mass[ich];
             eta_dot[ich] += eta_dotdot[ich] * dt4;
             eta_dot[ich] *= expfac;
         }

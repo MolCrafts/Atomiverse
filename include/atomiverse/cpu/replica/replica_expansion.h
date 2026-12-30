@@ -1,14 +1,12 @@
 /// @file cpu/replica/replica_expansion.h
 /// @brief ReplicaExpansion — the strategy that turns ONE Frame into N replicas.
 ///
-/// The Driver facade takes a single Frame (`run(frame, ...)`), and that is not an
-/// accident to be worked around: Frame is the engine's sole input/output currency. A
-/// category that advances N coupled replicas must therefore *generate* its replicas
-/// rather than ask the user for them — which is also how the methods actually work:
+/// The driver takes one Frame. The expansion owns the recipe for generating
+/// replicas, including any prescribed Cartesian geometries.
 ///
 /// | Method   | Expansion                     | Per-replica parameter |
 /// |----------|-------------------------------|-----------------------|
-/// | NEB      | interpolate between endpoints | path coordinate       |
+/// | NEB      | linear or prescribed geometry | path coordinate       |
 /// | PIMD     | identity × P beads            | bead index            |
 /// | REMD     | identity × N                  | temperature           |
 /// | Umbrella | identity × N                  | bias centre           |
@@ -22,14 +20,18 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cuda {
+namespace ATV
+{
+namespace cuda
+{
 class PathDriver;
 } // namespace cuda
-namespace cpu {
+namespace cpu
+{
 
 /// @brief One replica: a Frame plus the scalar that distinguishes it from its siblings.
-struct Replica {
+struct Replica
+{
     cpu::Frame frame; ///< This replica's own copy of the system state.
 
     /// @brief The scalar that makes this replica different from the others.
@@ -39,24 +41,23 @@ struct Replica {
     /// would write the temperature [K], PIMD the bead index. The coupling component
     /// reads it back and knows what it means because it was written for that component.
     ///
-    /// A scalar covers every expansion listed in the file header. Umbrella sampling with
-    /// a multi-dimensional bias centre would need more — at which point this becomes a
-    /// small struct, not a double. It is not one today because nothing needs it to be.
+    /// A scalar covers every expansion listed in the file header.
     double parameter = 0.0;
 };
 
 /// @brief Abstract strategy: one Frame in, N replicas out (and back again).
-class ReplicaExpansion {
+class ReplicaExpansion
+{
   public:
     virtual ~ReplicaExpansion() = default;
 
     /// @brief How many replicas this expansion produces. Known before expanding.
-    virtual int n_replicas() const = 0;
+    [[nodiscard]] virtual int n_replicas() const = 0;
 
     /// @brief Expand the single input Frame into `n_replicas()` replicas.
     /// @param initial The Frame handed to `Driver::run()`.
     /// @return Exactly `n_replicas()` replicas, each a full independent Frame.
-    virtual std::vector<Replica> expand(const cpu::Frame& initial) const = 0;
+    [[nodiscard]] virtual std::vector<Replica> expand(const cpu::Frame& initial) const = 0;
 
     /// @brief Fold the converged replicas back into the single output Frame.
     ///
@@ -66,8 +67,7 @@ class ReplicaExpansion {
     ///
     /// @param replicas The advanced replica set.
     /// @param out The caller's Frame, overwritten with the result geometry.
-    virtual void collapse(const std::vector<Replica>& replicas,
-                          cpu::Frame& out) const = 0;
+    virtual void collapse(const std::vector<Replica>& replicas, cpu::Frame& out) const = 0;
 };
 
 /// @brief Interpolate between the run's initial Frame and a final Frame (NEB).
@@ -82,16 +82,18 @@ class ReplicaExpansion {
 /// for real reaction paths, where atoms can be interpolated straight through each other
 /// — IDPP (Smidstrup et al., J. Chem. Phys. 140, 214106 (2014)) is the fix, and it is a
 /// second ReplicaExpansion, not a flag on this one.
-class LinearInterpolation : public ReplicaExpansion {
+class LinearInterpolation : public ReplicaExpansion
+{
   public:
     /// @param final_state Geometry of the product state. Must match the initial Frame's
-    ///        atom count — a band between systems with different atoms is not a band.
+    ///        rows and optional atoms.fixed flags. Supply at least one mobile atom.
+    ///        Locked positions must be finite and bit-identical across endpoints.
     /// @param n_images Total images INCLUDING both endpoints. Must be >= 3: with 2 there
     ///        is nothing between the endpoints to relax, which is not a path calculation.
     LinearInterpolation(cpu::Frame final_state, int n_images);
 
-    int n_replicas() const override { return n_images_; }
-    std::vector<Replica> expand(const cpu::Frame& initial) const override;
+    [[nodiscard]] int n_replicas() const override { return n_images_; }
+    [[nodiscard]] std::vector<Replica> expand(const cpu::Frame& initial) const override;
 
     /// @brief Collapse to the highest-energy image — the saddle-point estimate.
     ///
@@ -99,8 +101,7 @@ class LinearInterpolation : public ReplicaExpansion {
     /// energy replica" and "the climbing image" are the same row, and reading the energy
     /// keeps this correct even for a plain (non-climbing) band, where it degrades
     /// gracefully to the best available estimate rather than silently returning image 0.
-    void collapse(const std::vector<Replica>& replicas,
-                  cpu::Frame& out) const override;
+    void collapse(const std::vector<Replica>& replicas, cpu::Frame& out) const override;
 
   private:
     /// @cond
@@ -112,30 +113,25 @@ class LinearInterpolation : public ReplicaExpansion {
 
 /// @brief N identical copies of the input Frame, each tagged with its own parameter.
 ///
-/// The shape PIMD (bead index), REMD (temperature) and umbrella sampling (bias centre)
-/// all need. **Nothing in this repository uses it yet**, and it ships anyway: it is the
-/// proof that `ReplicaExpansion` is a general strategy and not an NEB constructor
-/// wearing a strategy's name. If the abstraction only ever admitted one implementation,
-/// it would not have earned the indirection.
-class IdentityReplication : public ReplicaExpansion {
+/// For replica sets that differ in one parameter only: bead index (PIMD), temperature (REMD), bias
+/// centre (umbrella sampling).
+class IdentityReplication : public ReplicaExpansion
+{
   public:
     /// @param parameters One entry per replica — the temperature ladder, the bead
     ///        indices, the bias centres. Its length IS the replica count, so a caller
     ///        cannot ask for 8 replicas and supply 7 temperatures.
     explicit IdentityReplication(std::vector<double> parameters);
 
-    int n_replicas() const override {
-        return static_cast<int>(parameters_.size());
-    }
-    std::vector<Replica> expand(const cpu::Frame& initial) const override;
+    [[nodiscard]] int n_replicas() const override { return static_cast<int>(parameters_.size()); }
+    [[nodiscard]] std::vector<Replica> expand(const cpu::Frame& initial) const override;
 
     /// @brief Collapse to replica 0.
     ///
     /// For REMD that is the physical (lowest-temperature) ensemble; for PIMD the
     /// centroid would be the right answer instead. Whichever it is, it belongs to the
     /// expansion — which is the argument this class exists to make.
-    void collapse(const std::vector<Replica>& replicas,
-                  cpu::Frame& out) const override;
+    void collapse(const std::vector<Replica>& replicas, cpu::Frame& out) const override;
 
   private:
     /// @cond

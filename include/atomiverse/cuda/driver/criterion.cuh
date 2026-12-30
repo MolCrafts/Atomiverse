@@ -18,24 +18,24 @@
 #include "atomiverse/cuda/component/criterion.cuh"
 #include "atomiverse/cuda/frame/frame.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV::cuda
+{
 
 // ─── Built-in handlers ──────────────────────────────────────────────────────
 //
-// Each of these used to BE a driver category. They are now ~10 lines apiece, and they
-// compose: a Minimize run that must also give up on a blown-up geometry is
-// `ForceConverged{} + StopOnNaN{}`, which needed a new class before.
+// Criteria compose: a Minimize run that must also stop on a blown-up geometry uses
+// `ForceConverged{} + StopOnNaN{}`.
 
-namespace driver::internal {
-struct ForceThresholds {
+namespace driver::internal
+{
+struct ForceThresholds
+{
     double force, rms_force, displacement, rms_displacement, energy;
-    __host__ __device__ Verdict operator()(const ConvergenceMetrics& m) const {
-        const bool disp_ok = !m.has_displacement
-                             || (m.max_displacement < displacement
-                                 && m.rms_displacement < rms_displacement);
-        return m.max_force < force && m.rms_force < rms_force && disp_ok
-                       && m.energy_change < energy
+    __host__ __device__ Verdict operator()(const ConvergenceMetrics& m) const
+    {
+        const bool disp_ok =
+            !m.has_displacement || (m.max_displacement < displacement && m.rms_displacement < rms_displacement);
+        return m.max_force < force && m.rms_force < rms_force && disp_ok && m.energy_change < energy
                    ? Verdict::Converged
                    : Verdict::Continue;
     }
@@ -53,34 +53,34 @@ struct ForceThresholds {
 /// Identical rule, identical defaults, identical units as `cpu::ForceConverged` — the
 /// two backends must converge on the same criteria or a CPU/GPU parity test means
 /// nothing.
-class ForceConverged : public Criterion {
+class ForceConverged : public Criterion
+{
   public:
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
     /// @brief Construct the convergence test from its five tolerances.
     /// @param ftol Max force [eV/Å].
     /// @param rms_ftol RMS force [eV/Å].
     /// @param max_dtol Max displacement [Å].
     /// @param rms_dtol RMS displacement [Å].
     /// @param etol Energy change [eV].
-    explicit ForceConverged(double ftol = 0.05, double rms_ftol = 0.03,
-                            double max_dtol = 0.002, double rms_dtol = 0.001,
-                            double etol = 1e-5)
-        : thresholds_{ftol, rms_ftol, max_dtol, rms_dtol, etol} {}
+    explicit ForceConverged(double ftol = 0.05, double rms_ftol = 0.03, double max_dtol = 0.002,
+                            double rms_dtol = 0.001, double etol = 1e-5)
+        : thresholds_{ftol, rms_ftol, max_dtol, rms_dtol, etol}
+    {
+    }
 
     /// @brief Identifier reported as the stop reason.
     /// @return `"force_converged"`.
-    std::string name() const override { return "force_converged"; }
+    [[nodiscard]] std::string name() const override { return "force_converged"; }
 
     /// @brief Declare convergence when all five criteria hold.
     /// @param s Iteration index, frame, context, metrics.
     /// @return `Converged` if every criterion holds, else `Continue`.
-    Verdict verdict(const LoopState& s) override {
-        return thresholds_(s.metrics);
-    }
+    Verdict verdict(const LoopState& s) override { return thresholds_(s.metrics); }
 
     /// @brief Bind the five tolerances to the CUDA convergence kernel.
     /// @return The stream-ordered policy for this criterion.
-    DevicePolicy device_policy() const override;
+    [[nodiscard]] DevicePolicy device_policy() const override;
 
   private:
     driver::internal::ForceThresholds thresholds_;
@@ -94,24 +94,25 @@ class ForceConverged : public Criterion {
 ///
 /// Reads only `ConvergenceMetrics::energy`, i.e. what a component already brought back to the
 /// host. It does not — and on this backend must not — read the device frame.
-class StopOnNaN : public Criterion {
+class StopOnNaN : public Criterion
+{
   public:
     /// @brief Identifier reported as the stop reason.
     /// @return `"stop_on_nan"`.
-    std::string name() const override { return "stop_on_nan"; }
+    [[nodiscard]] std::string name() const override { return "stop_on_nan"; }
 
     /// @brief Bind the nonfinite energy guard.
     /// @return The stream-ordered policy for this criterion.
-    DevicePolicy device_policy() const override;
+    [[nodiscard]] DevicePolicy device_policy() const override;
 
     /// @brief Abandon the run when the measured energy is not finite.
     /// @param s Iteration index, frame, context, metrics.
     /// @return `Stop` if `metrics.energy` [eV] is NaN or infinite, else `Continue`.
-    Verdict verdict(const LoopState& s) override {
+    Verdict verdict(const LoopState& s) override
+    {
         const double e = s.metrics.energy;
         return std::isfinite(e) ? Verdict::Continue : Verdict::Stop;
     }
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

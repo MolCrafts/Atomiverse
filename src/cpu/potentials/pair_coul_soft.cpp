@@ -1,75 +1,107 @@
 /// @file src/cpu/potentials/pair_coul_soft.cpp
-/// @brief Beutler/GROMACS one-leg soft-core Coulomb (neighbor-list walk).
+/// @brief Beutler one-leg soft-core Coulomb (neighbor-list walk).
 
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 
+#include <array>
+#include <cmath>
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
+#include "internal/soft_cross.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
-PairCoulSoft::PairCoulSoft(double cutoff, double sigma_c, double alpha,
-                           double p)
-    : Pair(cutoff), coeffs_(cutoff, sigma_c, alpha, p) {}
+PairCoulSoft::PairCoulSoft(double cutoff, double sigma_c, double alpha, double p, bool cross_only)
+    : Pair(cutoff), coeffs_(cutoff, sigma_c, alpha, p), cross_only_(cross_only)
+{
+}
 
-void PairCoulSoft::build(const BuildContext& ctx) {
+void PairCoulSoft::build(const BuildContext& ctx)
+{
+    if (!ctx.runtime.md.pair_list)
+        throw std::runtime_error("PairCoulSoft requires a NeighborList before the potential");
+    if (cross_only_)
+        internal::SoftCross::validate(ctx.frame);
     loop_.build(ctx);
     dU_dlambda_ = 0;
 }
 
-namespace {
+std::span<const GhostField> PairCoulSoft::declare_ghosts() const
+{
+    static constexpr std::array fields = {GhostField::read_stable(kAtom_charge, "PairCoulSoft"),
+                                          GhostField::read_stable(kAtomGroupMask, "PairCoulSoft")};
+    return std::span(fields).first(cross_only_ ? fields.size() : fields.size() - 1);
+}
+
+void PairCoulSoft::invalidate_inputs(InputChange changes, const BuildContext& ctx)
+{
+    if (cross_only_)
+        internal::SoftCross::validate(ctx.frame);
+    if (has_input_change(changes, InputChange::Identity))
+        loop_.reset();
+}
+
+namespace
+{
 
 /// Beutler one-leg soft-core Coulomb pair, with its dU/dλ as the extra.
-struct CoulSoftKernel {
+struct CoulSoftKernel
+{
     const StorageReal* q = nullptr;
     double rc_sq, inv_rc, qqr2e;
     potentials::internal::BeutlerKernel law;
+    internal::SoftCross selection;
 
-    struct Row {
+    struct Row
+    {
+        int i;
         double qi;
     };
 
-    bool singular_at_zero(int j) const {
-        return law.offset == 0.0 && q[j] != 0.0;
+    [[nodiscard]] bool singular_at_zero(int i, int j) const
+    {
+        return (law.offset == 0.0 || !selection.coupled(i, j)) && q[j] != 0.0;
     }
-    double cutoff_sq() const { return rc_sq; }
-    Row row(int i) const { return {static_cast<double>(q[i])}; }
-    bool skip(const Row& ri) const { return ri.qi == 0.0; }
+    [[nodiscard]] double cutoff_sq() const { return rc_sq; }
+    [[nodiscard]] Row row(int i) const { return {i, static_cast<double>(q[i])}; }
+    [[nodiscard]] bool skip(const Row& ri) const { return ri.qi == 0.0; }
 
-    md::PairTermX operator()(const Row& ri, const md::PairSite& p,
-                             const md::PairChunk&) const {
+    md::PairTermX operator()(const Row& ri, const md::PairSite& p, const md::PairChunk& /*unused*/) const
+    {
         const double qj = q[p.j];
         if (qj == 0.0)
             return {};
-        const auto c = law.coulomb(p.r2, qqr2e * ri.qi * qj, inv_rc);
+        const double qq = qqr2e * ri.qi * qj;
+        if (!selection.coupled(ri.i, p.j))
+        {
+            const double g = qq / std::sqrt(p.r2);
+            const double fpair = g / p.r2;
+            return {fpair, g - qq * inv_rc, 0, fpair};
+        }
+        const auto c = law.coulomb(p.r2, qq, inv_rc);
         return {c.fpair, c.energy, c.derivative, c.fpair};
     }
 };
 
 } // namespace
 
-void PairCoulSoft::compute(const LaunchContext& ctx) {
-    if (!ctx.runtime.md.pair_list) {
-        throw std::runtime_error(
-            "PairCoulSoft::compute: runtime.md.pair_list is null");
-    }
-    const auto& pairs = *ctx.runtime.md.pair_list;
-
-    const CoulSoftKernel kernel{ctx.frame.span(kAtom_charge).data(),
-                                cutoff_ * cutoff_,
+void PairCoulSoft::compute(const LaunchContext& ctx)
+{
+    const CoulSoftKernel kernel{std::as_const(ctx.frame).span(kAtom_charge).data(),
+                                pair_cutoff() * pair_cutoff(),
                                 coeffs_.inv_rc,
                                 ctx.runtime.units.coulomb_constant(),
-                                {lambda, coeffs_.alpha_sigma6, coeffs_.power}};
-    const md::PairTotals sums = loop_.run(ctx, md::PairRows::of(pairs), kernel);
+                                {lambda_, coeffs_.alpha_sigma6, coeffs_.power},
+                                {ctx.frame, cross_only_}};
+    const md::PairTotals sums = loop_.run(ctx, kernel, "PairCoulSoft");
     sums.flush_to(ctx);
     dU_dlambda_ = sums.extra;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

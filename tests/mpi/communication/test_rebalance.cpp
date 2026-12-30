@@ -31,15 +31,18 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 // Skewed cluster: pack `n_atoms` atoms into the bottom-left quadrant of a
 // `box_len`-wide cubic box. Default uniform brick decomposition will leave
 // the high-x ranks empty; a successful RCB rebalance must redistribute.
-cpu::Frame make_skewed_frame(double box_len, int n_atoms) {
+cpu::Frame make_skewed_frame(double box_len, int n_atoms)
+{
     cpu::Frame frame(n_atoms);
     const double cluster_box = box_len * 0.4;
-    for (int i = 0; i < n_atoms; ++i) {
+    for (int i = 0; i < n_atoms; ++i)
+    {
         const double t = static_cast<double>(i) / std::max(1, n_atoms - 1);
         frame.span(ATV::kAtom_x)[i] = t * cluster_box;
         frame.span(ATV::kAtom_y)[i] = std::fmod(t * 7.0, 1.0) * cluster_box;
@@ -53,7 +56,8 @@ cpu::Frame make_skewed_frame(double box_len, int n_atoms) {
 
 } // namespace
 
-TEST(Rebalance, LaunchIsNoOpOnOneRank) {
+TEST(Rebalance, LaunchIsNoOpOnOneRank)
+{
     int world_size = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world_size);
     ASSERT_TRUE(atv_test::world_size_is({1}));
@@ -72,8 +76,7 @@ TEST(Rebalance, LaunchIsNoOpOnOneRank) {
     cpu::LaunchContext lctx{backend.context(), frame, 0, /*step=*/1};
     rcb.launch(lctx);
 
-    EXPECT_EQ(dd->neighbor_generation, gen0)
-        << "single-rank Rebalance must not bump generation";
+    EXPECT_EQ(dd->neighbor_generation, gen0) << "single-rank Rebalance must not bump generation";
     EXPECT_FALSE(dd->partition_dirty);
     EXPECT_TRUE(dd->cuts[0].empty());
     EXPECT_TRUE(dd->cuts[1].empty());
@@ -82,7 +85,8 @@ TEST(Rebalance, LaunchIsNoOpOnOneRank) {
     backend.shutdown();
 }
 
-TEST(Rebalance, LaunchRebalancesSkewedDistributionOnEightRanks) {
+TEST(Rebalance, LaunchRebalancesSkewedDistributionOnEightRanks)
+{
     int world_size = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world_size);
     ASSERT_TRUE(atv_test::world_size_is({8}));
@@ -100,16 +104,13 @@ TEST(Rebalance, LaunchRebalancesSkewedDistributionOnEightRanks) {
     // Baseline: uniform brick. High-coord ranks should be (near) empty.
     const int n_local_uniform = frame.nlocal();
     int min_uniform = 0, max_uniform = 0;
-    MPI_Allreduce(&n_local_uniform, &min_uniform, 1, MPI_INT, MPI_MIN,
-                  MPI_COMM_WORLD);
-    MPI_Allreduce(&n_local_uniform, &max_uniform, 1, MPI_INT, MPI_MAX,
-                  MPI_COMM_WORLD);
+    MPI_Allreduce(&n_local_uniform, &min_uniform, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+    MPI_Allreduce(&n_local_uniform, &max_uniform, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
 
     // The skewed distribution should produce a meaningful imbalance under
     // uniform decomposition (some ranks have 0 atoms, one has many). If this
     // assertion fails the test fixture is too gentle to be informative.
-    ASSERT_GT(max_uniform, min_uniform)
-        << "fixture not skewed enough: uniform brick already balanced";
+    ASSERT_GT(max_uniform, min_uniform) << "fixture not skewed enough: uniform brick already balanced";
 
     const auto gen_before = dd->neighbor_generation;
 
@@ -121,15 +122,16 @@ TEST(Rebalance, LaunchRebalancesSkewedDistributionOnEightRanks) {
     rcb.launch(lctx);
 
     // Cuts populated for each axis with dims[d] > 1.
-    for (int d = 0; d < 3; ++d) {
-        if (dd->dims[d] > 1) {
-            ASSERT_EQ(static_cast<int>(dd->cuts[d].size()), dd->dims[d] + 1)
-                << "axis " << d << " cuts size mismatch";
+    for (int d = 0; d < 3; ++d)
+    {
+        if (dd->dims[d] > 1)
+        {
+            ASSERT_EQ(static_cast<int>(dd->cuts[d].size()), dd->dims[d] + 1) << "axis " << d << " cuts size mismatch";
             EXPECT_DOUBLE_EQ(dd->cuts[d].front(), 0.0) << "axis " << d;
             EXPECT_DOUBLE_EQ(dd->cuts[d].back(), 1.0) << "axis " << d;
-            for (int k = 1; k < static_cast<int>(dd->cuts[d].size()); ++k) {
-                EXPECT_GE(dd->cuts[d][k], dd->cuts[d][k - 1])
-                    << "axis " << d << " cuts not monotonic at index " << k;
+            for (int k = 1; k < static_cast<int>(dd->cuts[d].size()); ++k)
+            {
+                EXPECT_GE(dd->cuts[d][k], dd->cuts[d][k - 1]) << "axis " << d << " cuts not monotonic at index " << k;
             }
         }
     }
@@ -144,12 +146,9 @@ TEST(Rebalance, LaunchRebalancesSkewedDistributionOnEightRanks) {
     // Post-migration: per-rank counts should be much more balanced.
     const int n_local_post = frame.nlocal();
     int min_post = 0, max_post = 0, sum_post = 0;
-    MPI_Allreduce(&n_local_post, &min_post, 1, MPI_INT, MPI_MIN,
-                  MPI_COMM_WORLD);
-    MPI_Allreduce(&n_local_post, &max_post, 1, MPI_INT, MPI_MAX,
-                  MPI_COMM_WORLD);
-    MPI_Allreduce(&n_local_post, &sum_post, 1, MPI_INT, MPI_SUM,
-                  MPI_COMM_WORLD);
+    MPI_Allreduce(&n_local_post, &min_post, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+    MPI_Allreduce(&n_local_post, &max_post, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    MPI_Allreduce(&n_local_post, &sum_post, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
 
     EXPECT_EQ(sum_post, 512) << "atom count not conserved across migration";
 
@@ -159,24 +158,25 @@ TEST(Rebalance, LaunchRebalancesSkewedDistributionOnEightRanks) {
     // uniform-brick baseline where many ranks have 0 atoms.
     const double mean = static_cast<double>(sum_post) / world_size;
     EXPECT_LE(max_post - min_post, static_cast<int>(mean * 1.5 + 1))
-        << "RCB rebalance left too much imbalance: min=" << min_post
-        << " max=" << max_post << " mean=" << mean;
-    if (my_rank == 0) {
-        std::printf(
-            "RCB rebalance: uniform [%d, %d] -> RCB [%d, %d] (mean %.1f)\n",
-            min_uniform, max_uniform, min_post, max_post, mean);
+        << "RCB rebalance left too much imbalance: min=" << min_post << " max=" << max_post << " mean=" << mean;
+    if (my_rank == 0)
+    {
+        std::printf("RCB rebalance: uniform [%d, %d] -> RCB [%d, %d] (mean %.1f)\n", min_uniform, max_uniform, min_post,
+                    max_post, mean);
     }
 
     backend.shutdown();
 }
 
-TEST(Rebalance, LaunchKeepsFractionalCutsUnderTriclinicShearOnEightRanks) {
+TEST(Rebalance, LaunchKeepsFractionalCutsUnderTriclinicShearOnEightRanks)
+{
     int world = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world);
     ASSERT_TRUE(atv_test::world_size_is({8}));
     cpu::Frame frame(512);
     frame.box = cpu::Box::cubic(20.0);
-    for (int i = 0; i < 512; ++i) {
+    for (int i = 0; i < 512; ++i)
+    {
         // Interior bin samples avoid arithmetic ties at histogram edges.
         frame.span(kAtom_x)[i] = 20.0 * ((i % 32) + 0.371) / 80.0;
         frame.span(kAtom_y)[i] = 20.0 * (((i / 32) % 8) + 0.371) / 20.0;
@@ -195,20 +195,22 @@ TEST(Rebalance, LaunchKeepsFractionalCutsUnderTriclinicShearOnEightRanks) {
     cell(1, 0) = 3.0;
     cell(2, 1) = -4.0;
     frame.box.set_cell(cell);
-    for (int i = 0; i < frame.nlocal(); ++i) {
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
         const Vec3 point = frame.box.to_cartesian(
-            {frame.span(kAtom_x)[i] / 20.0, frame.span(kAtom_y)[i] / 20.0,
-             frame.span(kAtom_z)[i] / 20.0});
+            {frame.span(kAtom_x)[i] / 20.0, frame.span(kAtom_y)[i] / 20.0, frame.span(kAtom_z)[i] / 20.0});
         frame.span(kAtom_x)[i] = point[0];
         frame.span(kAtom_y)[i] = point[1];
         frame.span(kAtom_z)[i] = point[2];
     }
     balance.launch(ctx);
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         ASSERT_EQ(dd->cuts[d].size(), expected[d].size());
         for (std::size_t k = 0; k < expected[d].size(); ++k)
             EXPECT_DOUBLE_EQ(dd->cuts[d][k], expected[d][k]);
-        if (dd->dims[d] > 1) {
+        if (dd->dims[d] > 1)
+        {
             EXPECT_DOUBLE_EQ(dd->sublo[d], dd->cuts[d][dd->coords[d]]);
             EXPECT_DOUBLE_EQ(dd->subhi[d], dd->cuts[d][dd->coords[d] + 1]);
         }

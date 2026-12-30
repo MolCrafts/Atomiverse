@@ -12,27 +12,26 @@
 #include "atomiverse/cpu/scf/internal/integral_view.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
 
-namespace internal {
-inline native::ShellBlock shell_block(const native::Shell& sh, int start) {
-    return {sh.n_prim, sh.alpha,
-            sh.coeff,  {sh.center[0], sh.center[1], sh.center[2]},
-            sh.l,      n_cart_of(sh.l),
-            start};
+namespace internal
+{
+inline native::ShellBlock shell_block(const native::Shell& sh, int start)
+{
+    return {sh.n_prim, sh.alpha, sh.coeff, {sh.center[0], sh.center[1], sh.center[2]}, sh.l, n_cart_of(sh.l), start};
 }
 } // namespace internal
 
-// ── Shell-block pair list (libcint/PySCF approach) ────────────────────
+// ── Shell-block pair list ────────────────────
 
 /// @brief Canonical shell-block pair with block-level Cauchy-Schwarz bound.
 ///
 /// The Schwarz bound is Q_{AB} = sqrt(max_{ia,ib} |(ia ib|ia ib)|), covering
 /// all AO combinations within the block pair.  Used to screen entire block
 /// quartets before computing eri_block().
-struct ShellBlockPair {
+struct ShellBlockPair
+{
     int si;         ///< Block index i (si >= sj, canonical ordering).
     int sj;         ///< Block index j.
     double schwarz; ///< Block-level Schwarz bound sqrt(max_diag (AB|AB)).
@@ -45,13 +44,13 @@ struct ShellBlockPair {
 /// (73 AOs), this gives 47 shell blocks vs 73 AO-level shells.
 ///
 /// The list owns all shell-block data so it can outlive the integral view.
-struct ShellBlockPairList {
-    std::vector<ShellBlockPair> pairs;      ///< Screened canonical block pairs.
-    std::vector<native::ShellBlock> blocks; ///< Owned shell-block descriptors.
-    std::vector<std::vector<double>>
-        block_data;  ///< Backing [α..., c...] per block (length 2*n_prim).
-    int n_basis = 0; ///< Total AO basis functions.
-    double threshold = 1e-10; ///< Schwarz screening threshold.
+struct ShellBlockPairList
+{
+    std::vector<ShellBlockPair> pairs;           ///< Screened canonical block pairs.
+    std::vector<native::ShellBlock> blocks;      ///< Owned shell-block descriptors.
+    std::vector<std::vector<double>> block_data; ///< Backing [α..., c...] per block (length 2*n_prim).
+    int n_basis = 0;                             ///< Total AO basis functions.
+    double threshold = 1e-10;                    ///< Schwarz screening threshold.
 
     /// @brief Empty block pair list (fields filled by the caller or left
     ///        default).
@@ -61,17 +60,17 @@ struct ShellBlockPairList {
     ///
     /// Groups consecutive AO-level shells into shell blocks, then computes
     /// block-level Schwarz bounds Q_{AB} = sqrt(max_{ia,ib} (ia ib|ia ib))
-    /// [Hartree^(1/2)] using eri_block().  Pairs with Q_{AB} ≤ thr are dropped.
+    /// [Hartree^(1/2)] for the selected operator.  Pairs with Q_{AB} ≤ thr are dropped.
     ///
     /// @param ints Non-owning integral view.
     /// @param thr  Cauchy-Schwarz screening threshold [Hartree^(1/2),
     ///             default 1e-10].
-    explicit ShellBlockPairList(const internal::IntegralView& ints,
-                                double thr = 1e-10);
+    /// @param omega Range separation [1/Bohr], zero for bare Coulomb.
+    explicit ShellBlockPairList(const internal::IntegralView& ints, double thr = 1e-10, double omega = 0.);
 };
 
-/// @brief Group a flat vector of AO-level `native::Shell` entries into
-///        libcint-style l-blocks without materializing Schwarz bounds.
+/// @brief Group a flat vector of AO-level `native::Shell` entries into l-blocks
+///        without materializing Schwarz bounds.
 ///
 /// Consecutive shells sharing an angular momentum (same `l`) collapse
 /// into one `native::ShellBlock` with `n_cart = n_cart_of(l)`. Callers
@@ -81,9 +80,6 @@ struct ShellBlockPairList {
 ///
 /// Returned blocks alias the input's `alpha` / `coeff` pointers, so the
 /// source storage must outlive the returned vector.
-[[nodiscard]] std::vector<native::ShellBlock>
-blocks_from_shells(const std::vector<native::Shell>& shells);
+[[nodiscard]] std::vector<native::ShellBlock> blocks_from_shells(const std::vector<native::Shell>& shells);
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

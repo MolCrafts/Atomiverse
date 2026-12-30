@@ -1,16 +1,16 @@
 /// @file cpu/semiempirical/basis_data/dftb_mio_sk_tables.h
 /// @brief Static mio-1-1 Slater–Koster + repulsive tables (H/C/N/O).
 ///
-/// **GENERATED** by `tools/gen_dftb_mio_tables.py` from DFTB.org /
+/// **GENERATED** from DFTB.org /
 /// dftbparams mio-1-1 `*.skf` (Elstner et al., Phys. Rev. B 58, 7260
 /// (1998)). Do not edit by hand — re-run the generator.
 ///
-/// In-tree data only — no runtime `.skf` parser. SK grid distances in
-/// **Bohr**; integral energies in **Hartree** (DFTB+ convention).
-/// Public ATV conversion to eV/Å is done in `internal/mio_sk_table.h`.
+/// In-tree data only — no runtime `.skf` parser. SK grid distances in **Bohr**;
+/// integral energies in **Hartree**. Public ATV conversion to eV/Å is done in
+/// `internal/mio_sk_table.h`.
 ///
-/// Column channels (sp subset of the SKF 10-pack): ssσ, spσ, ppσ, ppπ.
-/// nGrid = fileN − 1 (DFTB+); distFudge handled at evaluation time.
+/// Column channels (sp subset of the SKF 10-pack): ssσ, spσ, ppσ, ppπ. nGrid =
+/// fileN − 1; distFudge handled at evaluation time.
 #pragma once
 
 #include <cstddef>
@@ -20,13 +20,7 @@ namespace cpu {
 namespace semiempirical {
 namespace basis_data {
 
-/// @brief Hartree → eV (CODATA-consistent with DFTB+ printout).
-inline constexpr double kMioSk_HaToEV = 27.211386245988;
-/// @brief Bohr → Å.
-inline constexpr double kMioSk_BohrToA = 0.529177210903;
-/// @brief Å → Bohr.
-inline constexpr double kMioSk_AToBohr = 1.0 / kMioSk_BohrToA;
-/// @brief New-style SK interpolation fudge [Bohr] (DFTB+ distFudge).
+/// @brief New-style SK interpolation fudge [Bohr].
 inline constexpr double kMioSk_distFudge_Bohr = 1.0;
 
 /// @brief One ordered element pair of transcribed mio-1-1 tables.
@@ -17385,8 +17379,6 @@ inline constexpr MioSkPairData kMioSkPairs[] = {
      {1.7888674529772171e+00, 3.0892850992533401e+00, -4.7674436476273158e-01},
      kMioSk_OO_xStart, kMioSk_OO_spCoeffs, kMioSk_OO_spLast},
 };
-inline constexpr std::size_t kMioSkNPairs = sizeof(kMioSkPairs) / sizeof(kMioSkPairs[0]);
-
 } // namespace basis_data
 } // namespace semiempirical
 } // namespace cpu

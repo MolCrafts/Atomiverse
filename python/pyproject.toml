@@ -3,7 +3,7 @@
 # native extension is built from a source checkout by `python -m atomiverse
 # compile`, which runs `pip wheel --no-build-isolation -C wheel.cmake=true` in
 # the user's environment — hence the `native` extra.
-requires = ["scikit-build-core>=0.10"]
+requires = ["scikit-build-core>=1.0"]
 build-backend = "scikit_build_core.build"
 
 [project]
@@ -13,7 +13,6 @@ name = "atomiverse"
 dynamic = ["version"]
 description = "Molecular simulation compute backend (CPU + optional CUDA)"
 readme = "README.md"
-license = "GPL-2.0-only"
 # molcrafts-molpy (the Frame currency) requires >=3.12.
 requires-python = ">=3.12"
 # The local molpy wheel and CXX bridge must come from the same tree.
@@ -26,8 +25,7 @@ dev      = ["pytest", "pytest-cov", "numpy"]
 # and nanobind for the extension, maturin for molpy from the local checkout. Not
 # required for the pure wheel; the build runs without isolation, so all three
 # live in this env.
-native   = ["nanobind>=2.4", "scikit-build-core>=0.10", "maturin>=1.0,<2.0"]
-benchmark = ["pyscf>=2.11,<3", "threadpoolctl>=3.5", "pydantic>=2.11"]
+native   = ["nanobind>=2.4", "scikit-build-core>=1.0", "maturin>=1.0,<2.0"]
 # Docs: only the theme (+ zensical). MolVis and MolPlot fences both live in
 # molcrafts-zensical-theme; browser bundles load from the npm CDN in
 # zensical.toml. Do NOT add molcrafts-molplot here.
@@ -41,7 +39,7 @@ testpaths = ["tests"]
 addopts   = "-v --tb=short"
 
 [dependency-groups]
-ci = ["build>=1.2", "twine>=6", "pip>=25", "molcrafts-ci>=0.3"]
+ci = ["build>=1.2", "twine>=6", "pip>=25", "molcrafts-ci>=0.3", "clang-tidy==23.1.8"]
 
 [tool.uv.sources]
 molcrafts-molpy = { path = "../../molpy/molpy", editable = true }

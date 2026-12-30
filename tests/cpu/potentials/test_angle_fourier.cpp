@@ -4,15 +4,18 @@
 #include <cmath>
 #include <gtest/gtest.h>
 
-namespace {
+namespace
+{
 using namespace ATV;
-class AngleFourier : public ::testing::Test {
-  protected:
+struct AngleFourier : testing::Test
+{
     cpu::Frame f{3};
     cpu::Context ctx;
-    void SetUp() override {
+    void SetUp() override
+    {
         f.box = cpu::Box::cubic(10);
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 3; ++i)
+        {
             f.span(kAtom_tag)[i] = i;
             f.span(kAtom_x)[i] = i == 0 ? 3 : 0;
             f.span(kAtom_y)[i] = i == 2 ? 4 : 0;
@@ -25,17 +28,16 @@ class AngleFourier : public ::testing::Test {
     }
 };
 
-TEST_F(AngleFourier, ConstructorRejectsBadTables) {
+TEST_F(AngleFourier, ConstructorRejectsBadTables)
+{
     EXPECT_THROW(cpu::AngleFourier({}, {}, {}, {}), std::invalid_argument);
-    EXPECT_THROW(cpu::AngleFourier({1}, {2}, {3}, {4, 5}),
-                 std::invalid_argument);
-    EXPECT_THROW(cpu::AngleFourier({1}, {2}, {NAN}, {4}),
-                 std::invalid_argument);
-    EXPECT_THROW(cpu::AngleFourier({1}, {INFINITY}, {0}, {0}),
-                 std::invalid_argument);
+    EXPECT_THROW(cpu::AngleFourier({1}, {2}, {3}, {4, 5}), std::invalid_argument);
+    EXPECT_THROW(cpu::AngleFourier({1}, {2}, {NAN}, {4}), std::invalid_argument);
+    EXPECT_THROW(cpu::AngleFourier({1}, {INFINITY}, {0}, {0}), std::invalid_argument);
 }
 
-TEST_F(AngleFourier, RowsPreserveTypeOrderAndSignedCoefficients) {
+TEST_F(AngleFourier, RowsPreserveTypeOrderAndSignedCoefficients)
+{
     const cpu::AngleFourier angle({0, 2}, {3, -4}, {-5, 6}, {7, -8});
     const auto& rows = angle.rows();
     ASSERT_EQ(rows.size(), 2u);
@@ -46,7 +48,8 @@ TEST_F(AngleFourier, RowsPreserveTypeOrderAndSignedCoefficients) {
     EXPECT_DOUBLE_EQ(rows[1].c2, -8);
 }
 
-TEST_F(AngleFourier, LaunchBalancesRightAngleForces) {
+TEST_F(AngleFourier, LaunchBalancesRightAngleForces)
+{
     cpu::AngleFourier angle({2}, {3}, {6}, {1});
     angle.build({ctx, f});
     angle.launch({ctx, f, 0, 0, true, true});
@@ -61,7 +64,8 @@ TEST_F(AngleFourier, LaunchBalancesRightAngleForces) {
     EXPECT_DOUBLE_EQ(f.meta.get(kStress)[3], -12);
 }
 
-TEST_F(AngleFourier, LaunchUsesPeriodicLegsForVirialOnly) {
+TEST_F(AngleFourier, LaunchUsesPeriodicLegsForVirialOnly)
+{
     f.span(kAtom_x)[0] = 7;
     cpu::AngleFourier angle({-2}, {0}, {6}, {0});
     angle.build({ctx, f});
@@ -71,7 +75,8 @@ TEST_F(AngleFourier, LaunchUsesPeriodicLegsForVirialOnly) {
     EXPECT_DOUBLE_EQ(f.span(kAtom_fy)[0], 0);
 }
 
-TEST_F(AngleFourier, LaunchRefreshesCenterForEnergyOnly) {
+TEST_F(AngleFourier, LaunchRefreshesCenterForEnergyOnly)
+{
     cpu::AngleFourier angle({1}, {0}, {1}, {0});
     angle.build({ctx, f});
     angle.launch({ctx, f, 0, 0, false, false});
@@ -90,7 +95,8 @@ TEST_F(AngleFourier, LaunchRefreshesCenterForEnergyOnly) {
     EXPECT_DOUBLE_EQ(f.meta.get(kStress)[3], 0);
 }
 
-TEST_F(AngleFourier, LaunchDifferentiatesSecondHarmonicNearStraight) {
+TEST_F(AngleFourier, LaunchDifferentiatesSecondHarmonicNearStraight)
+{
     f.span(kAtom_x)[2] = -1;
     f.span(kAtom_y)[2] = 0.0005;
     cpu::AngleFourier angle({3}, {0}, {0}, {1});
@@ -99,7 +105,8 @@ TEST_F(AngleFourier, LaunchDifferentiatesSecondHarmonicNearStraight) {
     EXPECT_NEAR(f.span(kAtom_fy)[0], 0.002 / (1 + 0.0005 * 0.0005), 1e-10);
 }
 
-TEST_F(AngleFourier, LaunchConstantOnlyLeavesForcesZero) {
+TEST_F(AngleFourier, LaunchConstantOnlyLeavesForcesZero)
+{
     cpu::AngleFourier angle({2}, {-3}, {0}, {0});
     angle.build({ctx, f});
     angle.launch({ctx, f, 0, 0, true, true});
@@ -108,12 +115,12 @@ TEST_F(AngleFourier, LaunchConstantOnlyLeavesForcesZero) {
     EXPECT_DOUBLE_EQ(f.meta.get(kStress)[3], 0);
 }
 
-TEST_F(AngleFourier, LaunchRejectsPeriodicCoincidenceOnEitherLeg) {
+TEST_F(AngleFourier, LaunchRejectsPeriodicCoincidenceOnEitherLeg)
+{
     cpu::AngleFourier angle({2}, {3}, {6}, {1});
     angle.build({ctx, f});
     f.span(kAtom_x)[0] = 10;
-    EXPECT_THROW(angle.launch({ctx, f, 0, 0, false, false}),
-                 std::runtime_error);
+    EXPECT_THROW(angle.launch({ctx, f, 0, 0, false, false}), std::runtime_error);
 
     f.span(kAtom_x)[0] = 3;
     f.span(kAtom_y)[2] = -10;
@@ -124,14 +131,16 @@ TEST_F(AngleFourier, LaunchRejectsPeriodicCoincidenceOnEitherLeg) {
     EXPECT_DOUBLE_EQ(f.meta.get(kStress)[3], 0);
 }
 
-TEST_F(AngleFourier, LaunchRejectsMissingEndpoint) {
+TEST_F(AngleFourier, LaunchRejectsMissingEndpoint)
+{
     f.span(kAtom_angle_atom)(1, 0) = 42;
     cpu::AngleFourier angle({1}, {1}, {1}, {1});
     angle.build({ctx, f});
     EXPECT_THROW(angle.launch({ctx, f, 0, 0}), std::runtime_error);
 }
 
-TEST_F(AngleFourier, LaunchRejectsUnknownTypeEvenWithZeroScale) {
+TEST_F(AngleFourier, LaunchRejectsUnknownTypeEvenWithZeroScale)
+{
     f.span(kAtom_angle_type)(1, 0) = 1;
     cpu::AngleFourier angle({0}, {0}, {0}, {0});
     angle.build({ctx, f});

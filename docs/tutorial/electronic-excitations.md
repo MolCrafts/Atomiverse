@@ -54,35 +54,26 @@ States can exchange energy order when numerical or model settings change.
 
 Test polarization functions for valence states and diffuse functions for
 Rydberg character. Do not expect basis refinement to repair missing
-double-excitation physics. The following response examples and result data
-are relocated unchanged from the former combined properties chapter.
+double-excitation physics.
 
 ## TDHF / TDA excitation energies
 
 ### Theory
 
 Excitation energies are poles of the frequency-dependent polarisability.
-TDHF/RPA:
-
-\[
-\begin{pmatrix}A&B\\-B&-A\end{pmatrix}
-\begin{pmatrix}X\\Y\end{pmatrix}
-=\omega\begin{pmatrix}X\\Y\end{pmatrix}.
-\]
-
 **TDA** drops \(B\) (CIS on HF). \(\omega_{\mathrm{RPA}}\le\omega_{\mathrm{TDA}}\)
 for corresponding roots. Triplet-unstable references make RPA \(\omega^2\)
-non-physical; `TDHF<RHF>::run` runs a stability check first. Oscillator strengths use
+non-physical; `TDHF<RHF>::solve` runs a stability check first. Oscillator strengths use
 the length-gauge transition dipole.
 
 ### Practice
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs, 0, 1e-12};
-rhf.run(frame); // formaldehyde geometry in regressions
+rhf.calc_energy(frame);  // formaldehyde
 
-auto tda  = cpu::scf::TDA<cpu::scf::RHF>{rhf}.run(3);
-auto tdhf = cpu::scf::TDHF<cpu::scf::RHF>{rhf}.run(3);
+auto tda  = cpu::scf::TDA<cpu::scf::RHF>{rhf}.solve(3);
+auto tdhf = cpu::scf::TDHF<cpu::scf::RHF>{rhf}.solve(3);
 ```
 
 ### Run a closed-shell response on the GPU
@@ -105,12 +96,12 @@ int main() {
         frame.span(kAtom_x)[i] = frame.span(kAtom_y)[i] = 0;
         frame.span(kAtom_z)[i] = 0.74 * i;
     }
-    cuda::scf::RHF mf{cpu::scf::BasisSet::STO3G, 0, 1e-12, 200};
-    mf.with_gradient(false);
-    mf.run(frame);
-    cuda::scf::TDHF<cuda::scf::RHF> response{mf};
-    const auto s = response.run(1);
-    const auto t = response.run(1, cpu::scf::ExcitationChannel::triplet);
+    ATV::cuda::scf::RHF mf{cpu::scf::BasisSet::STO3G, 0, 1e-12, 200};
+    mf.set_compute_force(false);
+    mf.calc_energy(frame);
+    ATV::cuda::scf::TDHF<ATV::cuda::scf::RHF> response{mf};
+    const auto s = response.solve(1);
+    const auto t = response.solve(1, cpu::scf::ExcitationChannel::triplet);
     std::cout << s.energy_ev[0] << ' ' << s.oscillator_strength[0]
               << ' ' << t.energy_ev[0] << '\n';
 }
@@ -133,7 +124,7 @@ Use one converged reference for both spin channels. For H₂ in STO-3G there
 is one occupied and one virtual orbital, so each channel has one root.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -147,33 +138,43 @@ atoms.insert("y", np.zeros(2))
 atoms.insert("z", np.array([0.0, 0.74]))  # angstrom
 frame["atoms"] = atoms
 
-rhf = av.RHF("STO-3G", tol=1e-12)
-rhf.run(frame)
+rhf = atv.scf.RHF("STO-3G", tol=1e-12)
+rhf.calc_energy(frame)
 if not rhf.converged():
     raise RuntimeError("RHF did not converge")
-cis = av.TDA(rhf)
-singlet = cis.run(1)
-triplet = cis.run(1, av.ExcitationChannel.triplet)
+cis = atv.scf.TDA(rhf)
+singlet = cis.solve(1)
+triplet = cis.solve(1, atv.scf.ExcitationChannel.triplet)
 print(singlet.energy_ev, singlet.oscillator_strength, singlet.transition_dipole_au)
 print(triplet.energy_ev)
-print(cis.forces(frame, state=0))  # total singlet forces in eV/Å
+print(cis.calc_forces(frame, state=0))  # total singlet forces in eV/Å
 
-response = av.TDHF(rhf)
-full = response.run(1)
+response = atv.scf.TDHF(rhf)
+full = response.solve(1)
+metric = sum(np.sum(x[0] ** 2 - y[0] ** 2) for x, y in zip(full.x, full.y))
+np.testing.assert_allclose(metric, 1, rtol=0, atol=1e-9)
 print("CIS and TDHF singlet energies (eV)", singlet.energy_ev, full.energy_ev)
-print("TDHF triplet (eV)", response.run(1, av.ExcitationChannel.triplet).energy_ev)
+print("TDHF triplet (eV)", response.solve(1, atv.scf.ExcitationChannel.triplet).energy_ev)
 ```
 
 Both `TDA` and `TDHF` keep the RHF reference alive and read its latest solve.
 Full TDHF includes de-excitations and returns `tda=False` and `alda=False`.
-If the selected channel has an unstable A+B block, `TDHF.run` raises
-`RuntimeError`. Check the reference with `av.Stability(rhf).run()`.
+If the selected channel has an unstable A+B block, `TDHF.solve` raises
+`RuntimeError`. Check the reference with `atv.scf.Stability(rhf).run()`.
 
 Request between one and the number of occupied times virtual orbitals.
 For example, on a larger molecule with at least eight pairs, use
-`cis.run(8, av.ExcitationChannel.triplet)` for the eight lowest triplets.
+`cis.solve(8, atv.scf.ExcitationChannel.triplet)` for the eight lowest triplets.
 In large spaces, CIS keeps the lowest states and nearby roots when it
 restarts Davidson. Each requested residual must fall below 1e-9 Ha.
+For a partial TDHF spectrum, `response.solve(1, atv.scf.ExcitationChannel.singlet)`
+requests the lowest singlet. In large spaces, TDHF restarts with both
+excitation and de-excitation amplitudes and nearby states. The initial space also includes nearby low-gap rotations to sample
+other symmetry sectors. For one requested root, the solver expands up to
+eight modes and retains up to 16 at restart. Both coupled
+residual norms must fall below 1e-9 Ha. The trial space holds at most
+`max(128, 12 * n_states)` vectors. A frontier seed block larger than that
+raises `RuntimeError` to avoid splitting a near-degenerate group.
 A stalled expansion or failure to converge in 300 iterations raises
 `RuntimeError`.
 Each `ExcitedStatesResult` returns independent NumPy arrays of ascending energies
@@ -182,9 +183,22 @@ row per root). Triplet strengths and dipoles vanish exactly. A dipole can
 change sign with the eigenvector. For degenerate roots compare the summed
 strength and `M.T @ M` for the group's dipole rows `M`.
 
+The forward amplitudes `full.x` and backward amplitudes `full.y` obey
+$\sum_{\sigma,i,a}(X_{ia,\sigma}^2-Y_{ia,\sigma}^2)=1$ for each root.
+In a restricted reference each α amplitude is the spin-adapted amplitude
+divided by $\sqrt{2}$. The β amplitudes equal α for a singlet and reverse
+sign for the $M_s=0$ triplet. This gives the $\sqrt{2}$ factor in the
+spin-adapted singlet dipole and cancels the triplet dipole. Unrestricted
+response uses the two spin blocks directly. TDA sets Y to zero.
+
+When comparing amplitudes, align orbital phases consistently across roots.
+A root can change sign as a whole, including both spins and both directions.
+For degenerate roots compare the subspace spanned by the stacked X and Y
+vectors after aligning any degenerate orbital shells.
+
 ### Forces on an excited state
 
-For a stable, closed-shell molecule, `cis.forces(frame, state=0)` gives
+For a stable, closed-shell molecule, `cis.calc_forces(frame, state=0)` gives
 $-\nabla(E_{\rm RHF}+\omega_0)$ on the **first excited singlet**.
 Use `state=1` for the second singlet when there are at least two roots.
 Check the nearby excitation energies and transition character first.
@@ -196,8 +210,9 @@ NumPy array of shape `(N, 3)`. It leaves Frame energy and force columns
 unchanged. The `electronic` style uses eV/Å and `electron` uses Ha/Bohr.
 The analytic path needs memory for packed integrals and the occupied–virtual
 response blocks. For a numerical check use
-`cis.forces(frame, analytic=False, h=1e-4)`. The displacement uses Frame
-length units. Tighten `rhf.conv_tol_grad` when small displacements amplify
+`cis.calc_forces(frame, analytic=False, h=1e-4)`. The displacement uses Frame
+length units. Tighten the `residual` of
+`rhf.set_convergence` when small displacements amplify
 SCF error.
 
 ### Singlet derivative couplings
@@ -207,7 +222,7 @@ along the first as the nuclei move. Each row gives the x, y and z
 components for one atom in Å⁻¹.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -216,13 +231,13 @@ frame.meta["units_style"] = "electronic"
 frame.box = molpy.Box.cube(30.0)
 atoms = molpy.Block()
 atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
-xyz = np.array([[0., 0., 0.], [0.92, 0.12, 0.25], [-0.34, 0.81, 0.39]])
+xyz = np.array([[0.0, 0.0, 0.0], [0.92, 0.12, 0.25], [-0.34, 0.81, 0.39]])
 for key, column in zip("xyz", xyz.T):
     atoms.insert(key, column.copy())
 frame["atoms"] = atoms
-rhf = av.RHF("STO-3G", tol=1e-12, max_iter=200)
-rhf.conv_tol_grad = 1e-10
-cis = av.TDA(rhf)
+rhf = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+rhf.set_convergence(rhf.tol, residual=1e-10)
+cis = atv.scf.TDA(rhf)
 d = cis.nac_vectors(frame, state_i=0, state_j=1)
 print(d, cis.nac_strength(frame, 0, 1))
 ```
@@ -240,6 +255,74 @@ below 0.001 Ha, gaps at or below 1e-6 Ha in the tracked spectrum and
 ambiguous overlaps (magnitude at most 0.8) raise `RuntimeError`.
 Avoid crossings, where the individual roots lose their identity.
 
+### Coherent amplitudes along a prescribed path
+
+Use a series of Frames to evolve a superposition of excited singlets.
+The example moves one hydrogen at 0.01 Å/fs. Each sample needs positions,
+velocities and atomic numbers in the same atom order. Include stable tags
+to distinguish atoms of the same element. Times are always in fs. The
+`electronic` style uses Å/fs for velocity and `metal` uses Å/ps.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+times = np.linspace(0.0, 0.2, 5)
+frames = []
+for t in times:
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    frame.box = molpy.Box.cube(30.0)
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+    xyz = np.array([[0.0, 0.0, 0.0], [0.92, 0.12, 0.25], [-0.34, 0.81, 0.39]])
+    v = np.zeros_like(xyz)
+    v[1, 0] = 0.01
+    for key, x, speed in zip("xyz", (xyz + t * v).T, v.T):
+        atoms.insert(key, x.copy())
+        atoms.insert("v" + key, speed.copy())
+    frame["atoms"] = atoms
+    frames.append(frame)
+
+rhf = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+rhf.set_convergence(rhf.tol, residual=1e-10)
+path = atv.scf.AdiabaticPropagation(atv.scf.TDA(rhf), [1.0, 0.0])
+c = path.run(frames, times)
+populations = abs(c) ** 2
+coherence = c[:, 0] * c[:, 1].conj()
+print(populations[-1], coherence[-1])
+```
+
+The read-only property `path.evaluator` returns the supplied solver or callable.
+`path.initial_amplitudes` returns a copy of the normalized input vector.
+Editing the copy leaves the starting state of every run unchanged.
+The vector length selects the lowest singlets, starting with the first
+excitation. The returned complex array includes the initial row and owns
+its data. The reference retains
+its previous result. No forces feed back into the path and no hops occur.
+
+For a model, replace `atv.scf.TDA(rhf)` with a function of a Frame copy.
+Return a tuple \((E,\tau,Q)\) with \(n\) energies in eV, a real skew
+\(n\times n\) velocity coupling in fs⁻¹ and \(n\) real orthonormal
+state columns in one fixed basis. Use the same instantaneous root order
+and signs for all three arrays.
+
+We follow the [adiabatic amplitude equation](https://doi.org/10.1063/1.459170),
+\(\dot c=(-i\,\mathrm{diag}(E)/\hbar-\tau)c\). For molecular TDA the common
+ground energy is omitted. The velocity coupling comes from two centered
+overlap displacements along the velocity, with largest displacement
+0.002 Å. Zero velocity gives zero coupling. The singlet restrictions
+above apply. At adjacent samples each tracked state needs a unique
+absolute overlap above 0.8 in the same active set. A lost root raises
+an error. Shorten the sampling interval if the states rotate too far.
+
+Signs and permutations are transported from the first Frame before
+averaging the endpoint generators. Exponentiating this Hermitian
+Hamiltonian gives a second-order unitary update without renormalization.
+Populations are insensitive to sign flips. Compare complex coherences
+only in the same initial gauge, or transform the density to a common basis.
+
 ### Results
 
 CH₂O RHF/6-31G* singlets (eV; \(f\) dimensionless):
@@ -250,8 +333,8 @@ CH₂O RHF/6-31G* singlets (eV; \(f\) dimensionless):
 | 2 | \(\sigma\to\pi^*\) | 9.9505 | 9.7075 | ~0.001 |
 | 3 | \(\pi\to\pi^*\) (bright) | 10.3002 | 9.7559 | 0.180 |
 
-Matches PySCF TDA/TDHF to \(10^{-4}\) eV / \(10^{-3}\) in \(f\). Regression:
-`ch2o_tdhf`. Single-excitation theories are semi-quantitative, not
+Matches PySCF TDA/TDHF to \(10^{-4}\) eV / \(10^{-3}\) in \(f\); the
+[linked record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/tddft/REFERENCE.md) has the geometry. Single-excitation theories are semi-quantitative, not
 spectroscopic standards.
 
 ---
@@ -284,8 +367,8 @@ int main() {
         frame.span(kAtom_z)[i] = i ? .37 : -.37; // angstrom
     }
     frame.box = cpu::Box::cubic(40.);
-    cuda::scf::RHF hf(cpu::scf::BasisSet::STO3G, 0, 1e-12, 200, 0., false);
-    cuda::scf::RTTDHF rt(hf, .01, 100, {0., 0., 1e-4}, false, 10);
+    ATV::cuda::scf::RHF hf(cpu::scf::BasisSet::STO3G, 0, 1e-12, 200, 0., false);
+    ATV::cuda::scf::RTTDHF rt(hf, .01, 100, {0., 0., 1e-4}, false, 10);
     auto trace = rt.run(frame);
     std::cout << trace.samples.back().dipole[2] << '\n';
 }
@@ -319,7 +402,7 @@ require up to six Cartesian tensors. Increasing the stride saves snapshot
 space only. If the estimate exceeds the budget, `run` throws
 `std::length_error`.
 
-For the [water-chain replay](https://github.com/MolCrafts/Atomiverse/tree/dev/regressions/scf/rt-td),
+For the [water-chain replay](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rt-td),
 allow 22000 MB on a host with enough free memory. With a populated CPU
 `frame` and the CPU headers `atomiverse/cpu/scf/rhf.h` and
 `atomiverse/cpu/scf/rt_td.h`, use
@@ -327,7 +410,7 @@ allow 22000 MB on a host with enough free memory. With a populated CPU
 ```cpp
 using namespace ATV::cpu::scf;
 RHF hf(BasisSet::STO3G, 0, 1e-10, 200);
-hf.max_memory_mb = 22000;
+hf.set_max_memory_mb(22000);
 RTTDHF rt(hf, .01, 10, {0., 0., 1e-4}, false, 10);
 auto trace = rt.run(frame);
 ```
@@ -342,7 +425,7 @@ For device propagation, replace both names in the last import with
 ```python
 import molpy
 import numpy as np
-from atomiverse import RHF, RTTDHF
+from atomiverse.scf import RHF, RTTDHF
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -404,7 +487,8 @@ int main() {
         h2.span(kAtom_z)[i] = 0.74 * i;
     }
     ATV::cuda::scf::RHF hf{cpu::scf::BasisSet::STO3G, 0, 1e-12, 100};
-    hf.with_gradient(false).run(h2);
+    hf.set_compute_force(false);
+    hf.calc_energy(h2);
     const ATV::cuda::scf::DirectRPA<ATV::cuda::scf::RHF> response{hf};
     const auto result = response.run();
     std::printf("Ec = %.12f Ha\n", result.e_corr);
@@ -415,8 +499,8 @@ int main() {
 
 - Dreuw & Head-Gordon, *Chem. Rev.* **105**, 4009 (2005).
 - Szabo & Ostlund, *Modern Quantum Chemistry*, chapter 7.
-- [Reference provenance](appendix-pyscf-oracle.md) describes the requirements
-  for reproducing the retained response data.
+- [Reference provenance](appendix-pyscf-oracle.md) describes how to compare with
+  other programs.
 
 ## Questions for reflection
 

@@ -15,7 +15,7 @@
 ///          an empty list instead of throwing in `launch()`.
 ///
 /// The gate is decided on the device for the current step and selects a
-/// conditional rebuild graph; the host never reads it (iron law 10).
+/// conditional rebuild graph; the host never reads it.
 /// `cuda::NeighborList::rebuild_count()` reads the device rebuild counter.
 
 #include <gtest/gtest.h>
@@ -40,23 +40,28 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// Build a frozen LJ-style lattice — uniform spacing, zero velocities.
 /// No forces are added (test drives NeighborList in isolation), so
 /// positions are pure inputs that don't evolve between launch() calls.
-cpu::Frame make_frozen_lattice(int n_side, double spacing) {
+cpu::Frame make_frozen_lattice(int n_side, double spacing)
+{
     int n = n_side * n_side * n_side;
-    double box_len = double(n_side) * spacing;
+    double box_len = static_cast<double>(n_side) * spacing;
 
     cpu::Frame frame(n);
     int idx = 0;
     for (int ix = 0; ix < n_side; ++ix)
+    {
         for (int iy = 0; iy < n_side; ++iy)
-            for (int iz = 0; iz < n_side; ++iz) {
-                frame.span(kAtom_x)[idx] = (double(ix) + 0.5) * spacing;
-                frame.span(kAtom_y)[idx] = (double(iy) + 0.5) * spacing;
-                frame.span(kAtom_z)[idx] = (double(iz) + 0.5) * spacing;
+        {
+            for (int iz = 0; iz < n_side; ++iz)
+            {
+                frame.span(kAtom_x)[idx] = (static_cast<double>(ix) + 0.5) * spacing;
+                frame.span(kAtom_y)[idx] = (static_cast<double>(iy) + 0.5) * spacing;
+                frame.span(kAtom_z)[idx] = (static_cast<double>(iz) + 0.5) * spacing;
                 frame.span(kAtom_mass)[idx] = 1.0;
                 frame.span(kAtom_type)[idx] = 0;
                 frame.span(kAtom_vx)[idx] = 0.0;
@@ -64,11 +69,14 @@ cpu::Frame make_frozen_lattice(int n_side, double spacing) {
                 frame.span(kAtom_vz)[idx] = 0.0;
                 ++idx;
             }
+        }
+    }
     frame.box = cpu::Box::cubic(box_len);
     return frame;
 }
 
-double min_image_r2(double dx, double dy, double dz, double L) {
+double min_image_r2(double dx, double dy, double dz, double L)
+{
     auto wrap = [L](double d) {
         d -= L * std::nearbyint(d / L);
         return d;
@@ -80,54 +88,57 @@ double min_image_r2(double dx, double dy, double dz, double L) {
 }
 
 /// @brief Cluster-pair CSR, masks and original indices copied to the host.
-struct HostPairList {
+struct HostPairList
+{
     int nc = 0;
     std::vector<int> row_ptr, col, orig;
     std::vector<std::uint64_t> masks;
 
-    explicit HostPairList(const ATV::cuda::PairList& pl) : nc(pl.num_clusters) {
-        const int CS = ATV::cuda::kOpenmmClusterSize;
-        const int MW = ATV::cuda::kOpenmmMaskWords;
+    explicit HostPairList(const ATV::cuda::PairList& pl) : nc(pl.num_clusters)
+    {
+        const int CS = ATV::cuda::kNeighborClusterSize;
+        const int MW = ATV::cuda::kClusterMaskWords;
         row_ptr.resize(nc + 1);
-        cudaMemcpy(row_ptr.data(), pl.cl_row_ptr, (nc + 1) * sizeof(int),
-                   cudaMemcpyDeviceToHost);
+        cudaMemcpy(row_ptr.data(), pl.cl_row_ptr, (nc + 1) * sizeof(int), cudaMemcpyDeviceToHost);
         col.resize(row_ptr[nc]);
-        cudaMemcpy(col.data(), pl.cl_col_idx, col.size() * sizeof(int),
-                   cudaMemcpyDeviceToHost);
+        cudaMemcpy(col.data(), pl.cl_col_idx, col.size() * sizeof(int), cudaMemcpyDeviceToHost);
         orig.resize(static_cast<std::size_t>(nc) * CS);
-        cudaMemcpy(orig.data(), pl.cl_orig_index, orig.size() * sizeof(int),
-                   cudaMemcpyDeviceToHost);
+        cudaMemcpy(orig.data(), pl.cl_orig_index, orig.size() * sizeof(int), cudaMemcpyDeviceToHost);
         masks.resize(col.size() * MW);
-        cudaMemcpy(masks.data(), pl.cl_mask,
-                   masks.size() * sizeof(std::uint64_t),
-                   cudaMemcpyDeviceToHost);
+        cudaMemcpy(masks.data(), pl.cl_mask, masks.size() * sizeof(std::uint64_t), cudaMemcpyDeviceToHost);
     }
 
     /// @return Every (i, j) carried by a set mask bit, i < j.
-    std::vector<std::pair<int, int>> pairs() const {
-        const int CS = ATV::cuda::kOpenmmClusterSize;
+    [[nodiscard]] std::vector<std::pair<int, int>> pairs() const
+    {
+        const int CS = ATV::cuda::kNeighborClusterSize;
         std::vector<std::pair<int, int>> out;
         for (int ci = 0; ci < nc; ++ci)
+        {
             for (int p = row_ptr[ci]; p < row_ptr[ci + 1]; ++p)
-                for (int si = 0; si < CS; ++si) {
+            {
+                for (int si = 0; si < CS; ++si)
+                {
                     const int ai = orig[ci * CS + si];
-                    const std::uint32_t bits =
-                        ATV::cuda::openmm_mask_jbits(masks.data(), p, si);
-                    for (int sj = 0; sj < CS; ++sj) {
+                    const std::uint32_t bits = ATV::cuda::cluster_mask_jbits(masks.data(), p, si);
+                    for (int sj = 0; sj < CS; ++sj)
+                    {
                         const int aj = orig[col[p] * CS + sj];
-                        if (ai >= 0 && aj >= 0 && ai != aj
-                            && (bits & (1u << sj)))
-                            out.emplace_back(std::min(ai, aj),
-                                             std::max(ai, aj));
+                        if (ai >= 0 && aj >= 0 && ai != aj && (bits & (1u << sj)))
+                            out.emplace_back(std::min(ai, aj), std::max(ai, aj));
                     }
                 }
-        std::sort(out.begin(), out.end());
-        out.erase(std::unique(out.begin(), out.end()), out.end());
+            }
+        }
+        std::ranges::sort(out);
+        const auto repeated = std::ranges::unique(out);
+        out.erase(repeated.begin(), repeated.end());
         return out;
     }
 };
 
-int rebuilds_after_strain(double edge, double move) {
+int rebuilds_after_strain(double edge, double move)
+{
     auto frame = make_frozen_lattice(4, 1.5); // box 6.0
     cuda::Backend backend;
     backend.init();
@@ -158,7 +169,9 @@ int rebuilds_after_strain(double edge, double move) {
 
 // ── Published cluster-pair CSR and masks ───────────────────────────────────
 
-TEST(NeighborList, LaunchMasksCoverSearchRadiusAndClearFarBits) {
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the check visits every pair of every tile.
+TEST(NeighborList, LaunchMasksCoverSearchRadiusAndClearFarBits)
+{
     // Large spacing → sparse: many cluster-pair slots outside search radius.
     constexpr int n_side = 4;
     constexpr double spacing = 4.0;
@@ -169,7 +182,7 @@ TEST(NeighborList, LaunchMasksCoverSearchRadiusAndClearFarBits) {
 
     auto frame = make_frozen_lattice(n_side, spacing);
     const int n = n_side * n_side * n_side;
-    const double L = double(n_side) * spacing;
+    const double L = static_cast<double>(n_side) * spacing;
 
     ATV::cuda::Backend backend;
     backend.init();
@@ -195,30 +208,29 @@ TEST(NeighborList, LaunchMasksCoverSearchRadiusAndClearFarBits) {
     ASSERT_GT(pl->num_clusters, 0);
 
     const int nc = pl->num_clusters;
-    const int CS = ATV::cuda::kOpenmmClusterSize;
-    const int MW = ATV::cuda::kOpenmmMaskWords;
+    const int CS = ATV::cuda::kNeighborClusterSize;
+    const int MW = ATV::cuda::kClusterMaskWords;
 
     std::vector<int> row_ptr(nc + 1);
-    cudaMemcpy(row_ptr.data(), pl->cl_row_ptr, (nc + 1) * sizeof(int),
-               cudaMemcpyDeviceToHost);
+    cudaMemcpy(row_ptr.data(), pl->cl_row_ptr, (nc + 1) * sizeof(int), cudaMemcpyDeviceToHost);
     const int npairs = row_ptr[nc];
     ASSERT_GT(npairs, 0);
 
     std::vector<int> col(npairs);
-    cudaMemcpy(col.data(), pl->cl_col_idx, npairs * sizeof(int),
-               cudaMemcpyDeviceToHost);
+    cudaMemcpy(col.data(), pl->cl_col_idx, npairs * sizeof(int), cudaMemcpyDeviceToHost);
 
     std::vector<int> orig(static_cast<std::size_t>(nc) * CS);
-    cudaMemcpy(orig.data(), pl->cl_orig_index, orig.size() * sizeof(int),
-               cudaMemcpyDeviceToHost);
+    cudaMemcpy(orig.data(), pl->cl_orig_index, orig.size() * sizeof(int), cudaMemcpyDeviceToHost);
 
     std::vector<std::uint64_t> masks(static_cast<std::size_t>(npairs) * MW);
-    cudaMemcpy(masks.data(), pl->cl_mask, masks.size() * sizeof(std::uint64_t),
-               cudaMemcpyDeviceToHost);
+    cudaMemcpy(masks.data(), pl->cl_mask, masks.size() * sizeof(std::uint64_t), cudaMemcpyDeviceToHost);
 
     // Host positions
-    std::vector<double> x(n), y(n), z(n);
-    for (int i = 0; i < n; ++i) {
+    std::vector<double> x(n);
+    std::vector<double> y(n);
+    std::vector<double> z(n);
+    for (int i = 0; i < n; ++i)
+    {
         x[i] = frame.span(kAtom_x)[i];
         y[i] = frame.span(kAtom_y)[i];
         z[i] = frame.span(kAtom_z)[i];
@@ -227,8 +239,10 @@ TEST(NeighborList, LaunchMasksCoverSearchRadiusAndClearFarBits) {
     // Some mask bits must be clear on this sparse lattice (not all-ones).
     bool any_zero_bit = false;
     bool any_set_bit = false;
-    for (int p = 0; p < npairs; ++p) {
-        for (int w = 0; w < MW; ++w) {
+    for (int p = 0; p < npairs; ++p)
+    {
+        for (int w = 0; w < MW; ++w)
+        {
             std::uint64_t word = masks[static_cast<std::size_t>(p) * MW + w];
             if (word != ~std::uint64_t{0})
                 any_zero_bit = true;
@@ -242,23 +256,27 @@ TEST(NeighborList, LaunchMasksCoverSearchRadiusAndClearFarBits) {
     // Completeness: every atom pair with r < r_search appears as a set mask bit
     // in some cluster-pair expansion (FULL list → may appear twice).
     auto has_pair = [&](int ai, int aj) -> bool {
-        for (int ci = 0; ci < nc; ++ci) {
+        for (int ci = 0; ci < nc; ++ci)
+        {
             int si = -1;
-            for (int s = 0; s < CS; ++s) {
-                if (orig[ci * CS + s] == ai) {
+            for (int s = 0; s < CS; ++s)
+            {
+                if (orig[ci * CS + s] == ai)
+                {
                     si = s;
                     break;
                 }
             }
             if (si < 0)
                 continue;
-            for (int p = row_ptr[ci]; p < row_ptr[ci + 1]; ++p) {
+            for (int p = row_ptr[ci]; p < row_ptr[ci + 1]; ++p)
+            {
                 int cj = col[p];
-                for (int sj = 0; sj < CS; ++sj) {
+                for (int sj = 0; sj < CS; ++sj)
+                {
                     if (orig[cj * CS + sj] != aj)
                         continue;
-                    std::uint32_t bits =
-                        ATV::cuda::openmm_mask_jbits(masks.data(), p, si);
+                    std::uint32_t bits = ATV::cuda::cluster_mask_jbits(masks.data(), p, si);
                     if (bits & (1u << sj))
                         return true;
                 }
@@ -269,8 +287,10 @@ TEST(NeighborList, LaunchMasksCoverSearchRadiusAndClearFarBits) {
 
     int missing = 0;
     int checked = 0;
-    for (int i = 0; i < n; ++i) {
-        for (int j = 0; j < n; ++j) {
+    for (int i = 0; i < n; ++i)
+    {
+        for (int j = 0; j < n; ++j)
+        {
             if (i == j)
                 continue;
             double r2 = min_image_r2(x[j] - x[i], y[j] - y[i], z[j] - z[i], L);
@@ -282,15 +302,15 @@ TEST(NeighborList, LaunchMasksCoverSearchRadiusAndClearFarBits) {
         }
     }
     EXPECT_GT(checked, 0);
-    EXPECT_EQ(missing, 0) << "missing " << missing << " of " << checked
-                          << " pairs under search radius";
+    EXPECT_EQ(missing, 0) << "missing " << missing << " of " << checked << " pairs under search radius";
 
     ATV::cuda::DestroyContext dctx{backend.context(), backend.frame()};
     nl.destroy(dctx);
     backend.shutdown();
 }
 
-TEST(NeighborList, LaunchKeepsEveryPairOfSkewCellAndRejectsFarClusters) {
+TEST(NeighborList, LaunchKeepsEveryPairOfSkewCellAndRejectsFarClusters)
+{
     // Strongly tilted LAMMPS-form cell (upper-triangular H: lattice vectors
     // are the columns a = (L,0,0), b = (xy,0.9L,0), c = (xz,yz,1.1L)),
     // atoms hugging every face, a final
@@ -298,7 +318,9 @@ TEST(NeighborList, LaunchKeepsEveryPairOfSkewCellAndRejectsFarClusters) {
     // wide clusters. Pairs at the search radius ± 1e-4 A are present.
     // Liquid number density (~0.1 / A^3) so clusters are compact, as in MD.
     constexpr int n = 6337; // not a multiple of 32: partial final cluster
-    constexpr double L = 40.0, cutoff = 6.0, skin = 1.0;
+    constexpr double L = 40.0;
+    constexpr double cutoff = 6.0;
+    constexpr double skin = 1.0;
     const double rs = cutoff + skin;
     Mat3 cell = Mat3::diagonal(L, 0.9 * L, 1.1 * L);
     cell(0, 1) = 0.45 * L;  // xy
@@ -309,20 +331,24 @@ TEST(NeighborList, LaunchKeepsEveryPairOfSkewCellAndRejectsFarClusters) {
     std::uint64_t state = 12345;
     auto uniform = [&state] {
         state = state * 6364136223846793005ull + 1442695040888963407ull;
-        return double(state >> 11) * (1.0 / 9007199254740992.0);
+        return static_cast<double>(state >> 11) * (1.0 / 9007199254740992.0);
     };
     std::vector<std::array<double, 3>> frac(n);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         for (int d = 0; d < 3; ++d)
             frac[i][d] = uniform();
-        if (i % 7 == 0) { // hug one face (alternating sides and axes)
+        if (i % 7 == 0)
+        { // hug one face (alternating sides and axes)
             const int d = (i / 7) % 3;
             frac[i][d] = (i / 21) % 2 ? 1e-6 : 1.0 - 1e-6;
         }
     }
     // Critical pairs: partner placed at exactly rs ∓ 1e-4 A along x.
-    for (int k = 0; k < 8; ++k) {
-        const int a = 3 + 2 * k, b = a + 1;
+    for (int k = 0; k < 8; ++k)
+    {
+        const int a = 3 + 2 * k;
+        const int b = a + 1;
         const double offset = rs + (k % 2 ? 1e-4 : -1e-4);
         frac[b] = frac[a];
         frac[b][0] += offset / L;
@@ -330,7 +356,9 @@ TEST(NeighborList, LaunchKeepsEveryPairOfSkewCellAndRejectsFarClusters) {
     }
     std::vector<std::array<double, 3>> pos(n);
     for (int i = 0; i < n; ++i)
-        for (int a = 0; a < 3; ++a) {
+    {
+        for (int a = 0; a < 3; ++a)
+        {
             double r = 0;
             for (int k = 0; k < 3; ++k)
                 r += cell(a, k) * frac[i][k];
@@ -338,7 +366,9 @@ TEST(NeighborList, LaunchKeepsEveryPairOfSkewCellAndRejectsFarClusters) {
             const auto& key = a == 0 ? kAtom_x : (a == 1 ? kAtom_y : kAtom_z);
             frame.span(key)[i] = r;
         }
-    for (int i = 0; i < n; ++i) {
+    }
+    for (int i = 0; i < n; ++i)
+    {
         frame.span(kAtom_mass)[i] = 1.0;
         frame.span(kAtom_type)[i] = 0;
         frame.span(kAtom_tag)[i] = i;
@@ -363,11 +393,15 @@ TEST(NeighborList, LaunchKeepsEveryPairOfSkewCellAndRejectsFarClusters) {
     const auto found = host.pairs();
 
     const Mat3 inv = frame.box.inv_cell();
-    int missing = 0, expected = 0;
+    int missing = 0;
+    int expected = 0;
     for (int i = 0; i < n; ++i)
-        for (int j = i + 1; j < n; ++j) {
+    {
+        for (int j = i + 1; j < n; ++j)
+        {
             double s[3];
-            for (int k = 0; k < 3; ++k) {
+            for (int k = 0; k < 3; ++k)
+            {
                 s[k] = 0;
                 for (int a = 0; a < 3; ++a)
                     s[k] += inv(k, a) * (pos[j][a] - pos[i][a]);
@@ -376,7 +410,8 @@ TEST(NeighborList, LaunchKeepsEveryPairOfSkewCellAndRejectsFarClusters) {
             // fractional image is the exact minimum image of any pair that
             // lies inside the search radius.
             double best = 0;
-            for (int a = 0; a < 3; ++a) {
+            for (int a = 0; a < 3; ++a)
+            {
                 double r = 0;
                 for (int k = 0; k < 3; ++k)
                     r += cell(a, k) * (s[k] - std::nearbyint(s[k]));
@@ -385,20 +420,18 @@ TEST(NeighborList, LaunchKeepsEveryPairOfSkewCellAndRejectsFarClusters) {
             if (best >= rs * rs * (1 - 1e-9))
                 continue;
             ++expected;
-            if (!std::binary_search(found.begin(), found.end(),
-                                    std::make_pair(i, j)))
+            if (!std::ranges::binary_search(found, std::make_pair(i, j)))
                 ++missing;
         }
+    }
     EXPECT_GT(expected, 0);
-    EXPECT_EQ(missing, 0) << missing << " of " << expected
-                          << " pairs inside the search radius are absent";
+    EXPECT_EQ(missing, 0) << missing << " of " << expected << " pairs inside the search radius are absent";
     // The bound must actually reject far cluster pairs.
     const long long all = static_cast<long long>(host.nc) * host.nc;
     EXPECT_LT(static_cast<long long>(host.col.size()), all / 2)
         << "candidate tiles " << host.col.size() << " of " << all;
-    std::printf(
-        "skew cell: %d clusters, %zu candidate tiles of %lld, %d pairs\n",
-        host.nc, host.col.size(), all, expected);
+    std::printf("skew cell: %d clusters, %zu candidate tiles of %lld, %d pairs\n", host.nc, host.col.size(), all,
+                expected);
 
     ATV::cuda::DestroyContext dctx{backend.context(), backend.frame()};
     nl.destroy(dctx);
@@ -407,7 +440,8 @@ TEST(NeighborList, LaunchKeepsEveryPairOfSkewCellAndRejectsFarClusters) {
 
 // ── Verlet-skin rebuild gate ───────────────────────────────────────────────
 
-TEST(NeighborList, LaunchSkipsRebuildForFrozenLattice) {
+TEST(NeighborList, LaunchSkipsRebuildForFrozenLattice)
+{
     // Build a frozen 64-atom cubic lattice. We drive only the
     // NeighborList (no integrator, no forces), so positions never
     // change → per-atom displacement is exactly zero → the skin gate
@@ -444,24 +478,25 @@ TEST(NeighborList, LaunchSkipsRebuildForFrozenLattice) {
     EXPECT_EQ(nl.rebuild_count(), 0);
 
     const int n_steps = 30;
-    for (int step = 0; step < n_steps; ++step) {
+    for (int step = 0; step < n_steps; ++step)
+    {
         backend.step(step);
     }
     backend.sync();
 
     // The first launch always rebuilds; the current-step gate then sees
     // exactly zero displacement on every later step.
-    EXPECT_EQ(nl.rebuild_count(), 1)
-        << "Skin gate should suppress rebuilds for a frozen lattice (got "
-        << nl.rebuild_count() << " rebuilds over " << n_steps << " steps)";
+    EXPECT_EQ(nl.rebuild_count(), 1) << "Skin gate should suppress rebuilds for a frozen lattice (got "
+                                     << nl.rebuild_count() << " rebuilds over " << n_steps << " steps)";
 
     cuda::DestroyContext dctx{backend.context(), backend.frame()};
     nl.destroy(dctx);
     backend.shutdown();
 }
 
-TEST(NeighborList, LaunchRebuildsWhenDisplacementExceedsHalfSkin) {
-    // Same geometry as `FrozenLatticeStaysAtOneRebuild`. We perturb
+TEST(NeighborList, LaunchRebuildsWhenDisplacementExceedsHalfSkin)
+{
+    // Same geometry as `LaunchSkipsRebuildForFrozenLattice`. We perturb
     // atom 0 by 0.5 Å (just above half_skin = 0.45) so the gate must
     // fire on the next-launch-after-lag.
     auto frame = make_frozen_lattice(4, 1.5);
@@ -510,7 +545,8 @@ TEST(NeighborList, LaunchRebuildsWhenDisplacementExceedsHalfSkin) {
     backend.shutdown();
 }
 
-TEST(NeighborList, LaunchCountsDeviceRebuildsIntoProfileSite) {
+TEST(NeighborList, LaunchCountsDeviceRebuildsIntoProfileSite)
+{
     // As `LaunchRebuildsWhenDisplacementExceedsHalfSkin`, profiled: the
     // two device-decided rebuilds reach the site's `neighbor_rebuilds`
     // counter at retrieve, the skipped launch adds none.
@@ -534,14 +570,15 @@ TEST(NeighborList, LaunchCountsDeviceRebuildsIntoProfileSite) {
     backend.step(2);
     backend.retrieve(frame);
     const Profile& profile = backend.profile();
-    std::uint64_t rebuilds = 0, calls = 0;
-    for (std::size_t i = 0; i < profile.size(); ++i) {
+    std::uint64_t rebuilds = 0;
+    std::uint64_t calls = 0;
+    for (std::size_t i = 0; i < profile.size(); ++i)
+    {
         const auto id = static_cast<SiteId>(i);
         if (profile.key(id).component != "neighbor_list")
             continue;
         calls += profile.stat(id).calls;
-        rebuilds += profile.metrics(
-            id)[static_cast<std::size_t>(Metric::neighbor_rebuilds)];
+        rebuilds += profile.metrics(id)[static_cast<std::size_t>(Metric::neighbor_rebuilds)];
     }
     EXPECT_EQ(calls, 3u);
     EXPECT_EQ(rebuilds, 2u);
@@ -551,12 +588,14 @@ TEST(NeighborList, LaunchCountsDeviceRebuildsIntoProfileSite) {
     backend.shutdown();
 }
 
-TEST(NeighborList, LaunchIgnoresSubSkinCellStrain) {
+TEST(NeighborList, LaunchIgnoresSubSkinCellStrain)
+{
     // Each edge +0.2: the hi corner moves 0.35 < skin 0.9.
     EXPECT_EQ(rebuilds_after_strain(6.2, 0.0), 1);
 }
 
-TEST(NeighborList, LaunchShrinksDisplacementTriggerByCellStrain) {
+TEST(NeighborList, LaunchShrinksDisplacementTriggerByCellStrain)
+{
     // Trigger 0.5 (0.9 - 0.346) = 0.277: 0.35 (below half skin 0.45)
     // rebuilds, 0.2 does not.
     EXPECT_EQ(rebuilds_after_strain(6.2, 0.35), 2);
@@ -565,21 +604,83 @@ TEST(NeighborList, LaunchShrinksDisplacementTriggerByCellStrain) {
     EXPECT_EQ(rebuilds_after_strain(6.0, 0.35), 1);
 }
 
-TEST(NeighborList, LaunchRebuildsWhenCellChangeConsumesSkin) {
+TEST(NeighborList, LaunchRebuildsWhenCellChangeConsumesSkin)
+{
     // Each edge +0.6: the hi corner moves 1.04 > skin.
     EXPECT_EQ(rebuilds_after_strain(6.6, 0.0), 2);
 }
 
+// ── MD cadence: the constructor shared with `cpu::NeighborList` ────────
+
+namespace
+{
+/// Steps (0-based) on which a frozen lattice rebuilds in an MD plan.
+std::vector<int> rebuild_steps(cuda::NeighborList nl, ATV::PhaseKind kind)
+{
+    auto frame = make_frozen_lattice(4, 1.5);
+    cuda::Backend backend;
+    backend.init();
+    backend.materialize(frame);
+    PlanBuilder<cuda::Component> builder;
+    builder.add({0, 0, &nl});
+    auto plan = builder.build(ATV::slot_count<md::Phase>());
+    plan.kind = kind;
+    backend.load(plan);
+    nl.build({backend.context(), backend.frame()});
+    std::vector<int> steps;
+    int seen = 0;
+    for (int step = 0; step < 8; ++step)
+    {
+        backend.step(step);
+        backend.sync();
+        if (nl.rebuild_count() != seen)
+            steps.push_back(step);
+        seen = nl.rebuild_count();
+    }
+    nl.destroy({backend.context(), backend.frame()});
+    backend.shutdown();
+    return steps;
+}
+} // namespace
+
+TEST(NeighborList, ConstructorRejectsInvalidCadence)
+{
+    EXPECT_THROW((cuda::NeighborList{3.0, -1.0}), std::invalid_argument);
+    EXPECT_THROW((cuda::NeighborList{3.0, 0.9, 0}), std::invalid_argument);
+    EXPECT_THROW((cuda::NeighborList{3.0, 0.9, 1, -1}), std::invalid_argument);
+}
+
+TEST(NeighborList, SetClusterPairCapacityRejectsNegativeCount)
+{
+    cuda::NeighborList nl{3.0};
+    EXPECT_THROW(nl.set_cluster_pair_capacity(-1), std::invalid_argument);
+}
+
+TEST(NeighborList, LaunchAppliesEveryAndDelayInMdOnly)
+{
+    using Steps = std::vector<int>;
+    using List = cuda::NeighborList;
+    const auto md = ATV::PhaseKind::MD;
+    // `check = false` rebuilds on each eligible step without any motion.
+    EXPECT_EQ(rebuild_steps(List{3.0, 0.9, 3, 0, false}, md), (Steps{0, 3, 6}));
+    // The first multiple of 2 not below 3 is 4.
+    EXPECT_EQ(rebuild_steps(List{3.0, 0.9, 2, 3, false}, md), (Steps{0, 4}));
+    EXPECT_EQ(rebuild_steps(List{3.0, 0.9, 1, 0, true}, md), (Steps{0}));
+    EXPECT_EQ(rebuild_steps(List{3.0, 0.9, 3, 0, false}, ATV::PhaseKind::Minimizer), (Steps{0}));
+}
+
 // ── Reserve overflow is a device fault, not a host check ───────────────────
 
-TEST(NeighborList, LaunchRaisesCapacityFaultAndEmptiesListOnOutgrownReserve) {
+TEST(NeighborList, LaunchRaisesCapacityFaultAndEmptiesListOnOutgrownReserve)
+{
     // Two clusters whose full directed CSR needs four entries; reserve one.
     auto frame = make_frozen_lattice(4, 1.5);
     cuda::Backend backend;
     backend.init();
     backend.materialize(frame);
 
-    cuda::NeighborList nl{3.0, 0.9, 1};
+    cuda::NeighborList nl{3.0, 0.9};
+    nl.set_cluster_pair_capacity(1);
     PlanBuilder<cuda::Component> builder;
     builder.add({0, 0, &nl});
     auto plan = builder.build(ATV::slot_count<md::Phase>());
@@ -593,12 +694,10 @@ TEST(NeighborList, LaunchRaisesCapacityFaultAndEmptiesListOnOutgrownReserve) {
     backend.step(2); // folds the completed fault copies in
     backend.sync();
     EXPECT_TRUE(backend.fault_observed());
-    EXPECT_EQ(nl.candidate_tiles(), 0)
-        << "an outgrown reserve must leave an empty CSR, never a partial one";
+    EXPECT_EQ(nl.candidate_tiles(), 0) << "an outgrown reserve must leave an empty CSR, never a partial one";
 
     cuda::ForceFault fault{};
-    ASSERT_EQ(cudaSuccess, cudaMemcpy(&fault, backend.frame().force_fault,
-                                      sizeof(fault), cudaMemcpyDeviceToHost));
+    ASSERT_EQ(cudaSuccess, cudaMemcpy(&fault, backend.frame().force_fault, sizeof(fault), cudaMemcpyDeviceToHost));
     EXPECT_NE(fault.kinds & cuda::ForceFault::kCapacity, 0u);
     EXPECT_GT(fault.required, 1);
     EXPECT_THROW(backend.retrieve(frame), std::runtime_error);
@@ -618,61 +717,68 @@ TEST(NeighborList, LaunchRaisesCapacityFaultAndEmptiesListOnOutgrownReserve) {
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/driver/backend.cuh"
 
-namespace {
+namespace
+{
 thread_local int* forbidden_calls = nullptr;
 
-class SyncAudit {
+class SyncAudit
+{
   public:
     SyncAudit() { forbidden_calls = &calls; }
     ~SyncAudit() { forbidden_calls = nullptr; }
     int calls = 0;
 };
 
-void record_sync() {
+void record_sync()
+{
     if (forbidden_calls)
         ++*forbidden_calls;
 }
 } // namespace
 
 extern "C" hipError_t __real_hipStreamSynchronize(hipStream_t);
-extern "C" hipError_t __wrap_hipStreamSynchronize(hipStream_t stream) {
+extern "C" hipError_t __wrap_hipStreamSynchronize(hipStream_t stream)
+{
     record_sync();
     return __real_hipStreamSynchronize(stream);
 }
 
 extern "C" hipError_t __real_hipEventSynchronize(hipEvent_t);
-extern "C" hipError_t __wrap_hipEventSynchronize(hipEvent_t event) {
+extern "C" hipError_t __wrap_hipEventSynchronize(hipEvent_t event)
+{
     record_sync();
     return __real_hipEventSynchronize(event);
 }
 
 extern "C" hipError_t __real_hipDeviceSynchronize();
-extern "C" hipError_t __wrap_hipDeviceSynchronize() {
+extern "C" hipError_t __wrap_hipDeviceSynchronize()
+{
     record_sync();
     return __real_hipDeviceSynchronize();
 }
 
-extern "C" hipError_t __real_hipMemcpy(void*, const void*, size_t,
-                                       hipMemcpyKind);
-extern "C" hipError_t __wrap_hipMemcpy(void* dst, const void* src, size_t bytes,
-                                       hipMemcpyKind kind) {
+extern "C" hipError_t __real_hipMemcpy(void*, const void*, size_t, hipMemcpyKind);
+extern "C" hipError_t __wrap_hipMemcpy(void* dst, const void* src, size_t bytes, hipMemcpyKind kind)
+{
     record_sync();
     return __real_hipMemcpy(dst, src, bytes, kind);
 }
 
-namespace ATV::cuda::md::nlist {
-namespace {
+namespace ATV::cuda::md::nlist
+{
+namespace
+{
 
 template <typename T>
-std::vector<T> read_device(const T* data, std::size_t count) {
+std::vector<T> read_device(const T* data, std::size_t count)
+{
     std::vector<T> host(count);
-    ATV_CUDA_CHECK(cudaMemcpy(host.data(), data, count * sizeof(T),
-                              cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpy(host.data(), data, count * sizeof(T), cudaMemcpyDeviceToHost));
     return host;
 }
 
-TEST(NeighborList,
-     LaunchWithClearGatePreservesListAndSetGateRebuildsInSameEvaluation) {
+TEST(NeighborList, LaunchWithClearGatePreservesListAndSetGateRebuildsInSameEvaluation)
+{
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(10.0);
     frame.span(kAtom_x)[1] = 3.5;
@@ -696,8 +802,7 @@ TEST(NeighborList,
     const auto rows = read_device(pairs.cl_row_ptr, pairs.num_clusters + 1);
     const auto cols = read_device(pairs.cl_col_idx, rows.back());
     const auto masks = read_device(pairs.cl_mask, rows.back() * kMaskWords);
-    const auto ids =
-        read_device(pairs.cl_orig_index, pairs.num_clusters * kClusterSize);
+    const auto ids = read_device(pairs.cl_orig_index, pairs.num_clusters * kClusterSize);
     const auto generation = read_device(pairs.generation, 1);
 
     frame.span(kAtom_x)[1] += 0.3;
@@ -727,7 +832,7 @@ TEST(NeighborList,
 } // namespace ATV::cuda::md::nlist
 #endif
 
-TEST(NeighborList, ProfileCategoryIsNeigh) {
-    EXPECT_EQ(cuda::NeighborList(2.5).profile_category(),
-              ProfileCategory::neigh);
+TEST(NeighborList, ProfileCategoryIsNeigh)
+{
+    EXPECT_EQ(cuda::NeighborList(2.5).profile_category(), ProfileCategory::neigh);
 }

@@ -7,8 +7,10 @@
 ///        coordinates) — at a column-plan resolution cost independent of the
 ///        atom count.
 
+#include <cmath>
 #include <gtest/gtest.h>
 
+#include <limits>
 #include <stdexcept>
 
 #include "atomiverse/core/precision.h"
@@ -18,8 +20,10 @@
 using namespace ATV;
 using Verb = cpu::mc::Transaction::Verb;
 
-namespace {
-cpu::Frame make_frame(int n) {
+namespace
+{
+cpu::Frame make_frame(int n)
+{
     cpu::Frame frame(n);
     auto x = frame.span(kAtom_x);
     auto y = frame.span(kAtom_y);
@@ -34,7 +38,8 @@ cpu::Frame make_frame(int n) {
     auto charge = frame.span(kAtom_charge);
     auto type = frame.span(kAtom_type);
     auto image = frame.span(kAtom_image);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         x[i] = 0.11 + i;
         y[i] = 0.22 + i;
         z[i] = 0.33 + i;
@@ -61,22 +66,37 @@ cpu::Frame make_frame(int n) {
 
 /// @brief Bitwise equality of every per-atom field and the box, rows
 ///        `[0, a.nlocal)`.
-void expect_frames_identical(const cpu::Frame& f, const cpu::Frame& ref) {
+void expect_frames_identical(const cpu::Frame& f, const cpu::Frame& ref)
+{
     ASSERT_EQ(f.nlocal(), ref.nlocal());
-    const auto ax = f.span(kAtom_x), bx = ref.span(kAtom_x);
-    const auto ay = f.span(kAtom_y), by = ref.span(kAtom_y);
-    const auto az = f.span(kAtom_z), bz = ref.span(kAtom_z);
-    const auto avx = f.span(kAtom_vx), bvx = ref.span(kAtom_vx);
-    const auto avy = f.span(kAtom_vy), bvy = ref.span(kAtom_vy);
-    const auto avz = f.span(kAtom_vz), bvz = ref.span(kAtom_vz);
-    const auto afx = f.span(kAtom_fx), bfx = ref.span(kAtom_fx);
-    const auto afy = f.span(kAtom_fy), bfy = ref.span(kAtom_fy);
-    const auto afz = f.span(kAtom_fz), bfz = ref.span(kAtom_fz);
-    const auto amass = f.span(kAtom_mass), bmass = ref.span(kAtom_mass);
-    const auto aq = f.span(kAtom_charge), bq = ref.span(kAtom_charge);
-    const auto atype = f.span(kAtom_type), btype = ref.span(kAtom_type);
-    const auto atag = f.span(kAtom_tag), btag = ref.span(kAtom_tag);
-    const auto aimage = f.span(kAtom_image), bimage = ref.span(kAtom_image);
+    const auto ax = f.span(kAtom_x);
+    const auto bx = ref.span(kAtom_x);
+    const auto ay = f.span(kAtom_y);
+    const auto by = ref.span(kAtom_y);
+    const auto az = f.span(kAtom_z);
+    const auto bz = ref.span(kAtom_z);
+    const auto avx = f.span(kAtom_vx);
+    const auto bvx = ref.span(kAtom_vx);
+    const auto avy = f.span(kAtom_vy);
+    const auto bvy = ref.span(kAtom_vy);
+    const auto avz = f.span(kAtom_vz);
+    const auto bvz = ref.span(kAtom_vz);
+    const auto afx = f.span(kAtom_fx);
+    const auto bfx = ref.span(kAtom_fx);
+    const auto afy = f.span(kAtom_fy);
+    const auto bfy = ref.span(kAtom_fy);
+    const auto afz = f.span(kAtom_fz);
+    const auto bfz = ref.span(kAtom_fz);
+    const auto amass = f.span(kAtom_mass);
+    const auto bmass = ref.span(kAtom_mass);
+    const auto aq = f.span(kAtom_charge);
+    const auto bq = ref.span(kAtom_charge);
+    const auto atype = f.span(kAtom_type);
+    const auto btype = ref.span(kAtom_type);
+    const auto atag = f.span(kAtom_tag);
+    const auto btag = ref.span(kAtom_tag);
+    const auto aimage = f.span(kAtom_image);
+    const auto bimage = ref.span(kAtom_image);
     const auto anbond = f.span(kAtom_num_bond);
     const auto bnbond = ref.span(kAtom_num_bond);
     const auto abond_atom = f.span(kAtom_bond_atom);
@@ -93,7 +113,8 @@ void expect_frames_identical(const cpu::Frame& f, const cpu::Frame& ref) {
     const auto bnspecial = ref.span(kAtom_nspecial);
     const auto aspecial = f.span(kAtom_special);
     const auto bspecial = ref.span(kAtom_special);
-    for (int i = 0; i < ref.nlocal(); ++i) {
+    for (int i = 0; i < ref.nlocal(); ++i)
+    {
         EXPECT_EQ(ax[i], bx[i]) << "row " << i;
         EXPECT_EQ(ay[i], by[i]);
         EXPECT_EQ(az[i], bz[i]);
@@ -110,12 +131,14 @@ void expect_frames_identical(const cpu::Frame& f, const cpu::Frame& ref) {
         for (int d = 0; d < 3; ++d)
             EXPECT_EQ(aimage(i, d), bimage(i, d));
         EXPECT_EQ(anbond[i], bnbond[i]) << "row " << i;
-        for (int m = 0; m < bnbond[i]; ++m) {
+        for (int m = 0; m < bnbond[i]; ++m)
+        {
             EXPECT_EQ(abond_atom(i, m), bbond_atom(i, m));
             EXPECT_EQ(abond_type(i, m), bbond_type(i, m));
         }
         EXPECT_EQ(anangle[i], bnangle[i]);
-        for (int m = 0; m < bnangle[i]; ++m) {
+        for (int m = 0; m < bnangle[i]; ++m)
+        {
             EXPECT_EQ(aangle_atom(i, 2 * m + 0), bangle_atom(i, 2 * m + 0));
             EXPECT_EQ(aangle_atom(i, 2 * m + 1), bangle_atom(i, 2 * m + 1));
             EXPECT_EQ(aangle_type(i, m), bangle_type(i, m));
@@ -126,13 +149,16 @@ void expect_frames_identical(const cpu::Frame& f, const cpu::Frame& ref) {
             EXPECT_EQ(aspecial(i, s), bspecial(i, s));
     }
     for (int r = 0; r < 3; ++r)
+    {
         for (int c = 0; c < 3; ++c)
             EXPECT_EQ(f.box.cell()(r, c), ref.box.cell()(r, c));
+    }
 }
 
 } // namespace
 
-TEST(Transaction, RecordTouchCopiesOriginalRowsIntoPatch) {
+TEST(Transaction, RecordTouchCopiesOriginalRowsIntoPatch)
+{
     cpu::Frame frame(6);
     frame.span(ATV::kAtom_x)[2] = 1.5;
     frame.span(ATV::kAtom_x)[5] = 2.5;
@@ -143,7 +169,7 @@ TEST(Transaction, RecordTouchCopiesOriginalRowsIntoPatch) {
     t.record_touch(frame, 5);
 
     ASSERT_EQ(t.size(), 2u);
-    EXPECT_EQ(t.verb, cpu::mc::Transaction::Verb::Displace);
+    EXPECT_EQ(t.verb(), cpu::mc::Transaction::Verb::Displace);
     EXPECT_EQ(t.touched(0), LocalInt(2));
     EXPECT_EQ(t.touched(1), LocalInt(5));
     EXPECT_EQ(t.patch().nlocal(), 2);
@@ -151,13 +177,15 @@ TEST(Transaction, RecordTouchCopiesOriginalRowsIntoPatch) {
     EXPECT_EQ(t.patch().span(ATV::kAtom_x)[1], StorageReal(2.5));
 }
 
-TEST(Transaction, RollbackRejectsCallWithoutBegin) {
+TEST(Transaction, RollbackRejectsCallWithoutBegin)
+{
     cpu::Frame frame(2);
     cpu::mc::Transaction t;
     EXPECT_THROW(t.rollback(frame), std::logic_error);
 }
 
-TEST(Transaction, ClearResetsVerbRowsAndBeginState) {
+TEST(Transaction, ClearResetsVerbRowsAndBeginState)
+{
     cpu::Frame frame(3);
     cpu::mc::Transaction t;
     t.begin(cpu::mc::Transaction::Verb::Delete, frame);
@@ -165,11 +193,12 @@ TEST(Transaction, ClearResetsVerbRowsAndBeginState) {
     ASSERT_EQ(t.size(), 1u);
     t.clear();
     EXPECT_EQ(t.size(), 0u);
-    EXPECT_EQ(t.verb, cpu::mc::Transaction::Verb::None);
+    EXPECT_EQ(t.verb(), cpu::mc::Transaction::Verb::None);
     EXPECT_THROW(t.rollback(frame), std::logic_error); // begin state gone too
 }
 
-TEST(Transaction, RollbackRestoresDisplacedRow) {
+TEST(Transaction, RollbackRestoresDisplacedRow)
+{
     cpu::Frame frame = make_frame(4);
     const cpu::Frame before = frame;
 
@@ -184,7 +213,8 @@ TEST(Transaction, RollbackRestoresDisplacedRow) {
     expect_frames_identical(frame, before);
 }
 
-TEST(Transaction, RollbackRemovesInsertedRow) {
+TEST(Transaction, RollbackRemovesInsertedRow)
+{
     cpu::Frame frame = make_frame(3);
     const cpu::Frame before = frame;
 
@@ -206,7 +236,8 @@ TEST(Transaction, RollbackRemovesInsertedRow) {
     expect_frames_identical(frame, before);
 }
 
-TEST(Transaction, RollbackResurrectsDeletedAtomWithTopology) {
+TEST(Transaction, RollbackResurrectsDeletedAtomWithTopology)
+{
     cpu::Frame frame = make_frame(5);
     const cpu::Frame before = frame;
 
@@ -225,7 +256,8 @@ TEST(Transaction, RollbackResurrectsDeletedAtomWithTopology) {
     expect_frames_identical(frame, before);
 }
 
-TEST(Transaction, RollbackRestoresBoxAndCoordinatesOfVolumeMove) {
+TEST(Transaction, RollbackRestoresBoxAndCoordinatesOfVolumeMove)
+{
     cpu::Frame frame = make_frame(4);
     const cpu::Frame before = frame;
 
@@ -233,7 +265,8 @@ TEST(Transaction, RollbackRestoresBoxAndCoordinatesOfVolumeMove) {
     t.begin(Verb::Box, frame);
     t.record_box(frame);
     const double s = 1.03;
-    for (int i = 0; i < frame.nlocal(); ++i) {
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
         t.record_touch(frame, i);
         frame.span(ATV::kAtom_x)[i] *= s;
         frame.span(ATV::kAtom_y)[i] *= s;
@@ -251,7 +284,8 @@ TEST(Transaction, RollbackRestoresBoxAndCoordinatesOfVolumeMove) {
 /// `clone_structure` of the source and rows move by `copy_row_from`, which
 /// walks the Block's own column map — so the whole operation resolves
 /// NOTHING, at any atom count.
-TEST(Transaction, RecordTouchResolvesNoColumnPlanAtAnyAtomCount) {
+TEST(Transaction, RecordTouchResolvesNoColumnPlanAtAnyAtomCount)
+{
     cpu::Frame frame = make_frame(256);
     cpu::mc::Transaction t;
 
@@ -259,16 +293,16 @@ TEST(Transaction, RecordTouchResolvesNoColumnPlanAtAnyAtomCount) {
     t.begin(Verb::Box, frame);
     for (int i = 0; i < frame.nlocal(); ++i)
         t.record_touch(frame, i);
-    EXPECT_EQ(frame.resolution_count(), 0u)
-        << "recording a whole-frame patch must not resolve a column plan at "
-           "all, let alone one per row";
+    EXPECT_EQ(frame.resolution_count(), 0u) << "recording a whole-frame patch must not resolve a column plan at "
+                                               "all, let alone one per row";
     EXPECT_NO_THROW(frame.end_resolution_window("transaction_record_all"));
 }
 
 /// Grow the main frame after recording: the atoms Block's structural
 /// generation changes, so the patch is re-cloned at the operation boundary —
 /// and the row loop of `rollback` still resolves nothing.
-TEST(Transaction, RollbackResolvesNoColumnPlanAfterFrameGrows) {
+TEST(Transaction, RollbackResolvesNoColumnPlanAfterFrameGrows)
+{
     cpu::Frame frame = make_frame(256);
     cpu::mc::Transaction t;
 
@@ -281,4 +315,52 @@ TEST(Transaction, RollbackResolvesNoColumnPlanAfterFrameGrows) {
     t.rollback(frame);
     EXPECT_EQ(frame.resolution_count(), 0u);
     EXPECT_NO_THROW(frame.end_resolution_window("transaction_rollback_all"));
+}
+
+TEST(Transaction, SettersRejectInvalidRatioAndMass)
+{
+    cpu::Frame frame = make_frame(3);
+    cpu::mc::Transaction t;
+    t.begin(Verb::Insert, frame);
+    EXPECT_THROW(t.set_log_proposal_ratio(std::nan("")), std::invalid_argument);
+    EXPECT_THROW(t.set_log_proposal_ratio(std::numeric_limits<double>::infinity()), std::invalid_argument);
+    EXPECT_THROW((void)t.require_log_proposal_ratio(), std::invalid_argument);
+    t.set_log_proposal_ratio(-std::numeric_limits<double>::infinity());
+    EXPECT_EQ(t.require_log_proposal_ratio(), -std::numeric_limits<double>::infinity());
+    EXPECT_THROW(t.set_exchange_mass(0.0), std::invalid_argument);
+    EXPECT_FALSE(t.exchange_mass().has_value());
+}
+
+TEST(Transaction, BeginClearsWhatThePreviousTrialDeclared)
+{
+    cpu::Frame frame = make_frame(3);
+    cpu::mc::Transaction t;
+    t.begin(Verb::Insert, frame);
+    t.set_log_proposal_ratio(1.0);
+    t.set_exchange_mass(2.0);
+    t.mark_connectivity_changed();
+    t.begin(Verb::Displace, frame);
+    EXPECT_EQ(t.verb(), Verb::Displace);
+    EXPECT_FALSE(t.log_proposal_ratio().has_value());
+    EXPECT_FALSE(t.exchange_mass().has_value());
+    EXPECT_FALSE(t.connectivity_changed());
+}
+
+TEST(Transaction, MarkConnectivityChangedInvalidatesAcrossRollbackClearAndBegin)
+{
+    cpu::Frame frame(2);
+    cpu::mc::Transaction txn;
+    const auto initial = txn.connectivity_epoch();
+    txn.begin(Verb::Displace, frame);
+    txn.mark_connectivity_changed();
+    EXPECT_TRUE(txn.connectivity_changed());
+    txn.rollback(frame);
+    txn.clear();
+    EXPECT_FALSE(txn.connectivity_changed());
+    EXPECT_GT(txn.connectivity_epoch(), initial);
+    const auto next = txn.connectivity_epoch();
+    txn.begin(Verb::None, frame);
+    EXPECT_EQ(txn.connectivity_epoch(), next);
+    txn.mark_connectivity_changed();
+    EXPECT_GT(txn.connectivity_epoch(), next);
 }

@@ -2,17 +2,14 @@
 /// @brief ConvCheck — the shared convergence-METRIC reduction for the CUDA Optimizer
 ///        components (`SteepestDescent` / `CG` / `LBFGS`).
 ///
-/// **It measures. It does not decide.** It used to do both: it carried the five
-/// tolerances and wrote `outer_status.converged = true` itself. So the criteria could
-/// not be changed without touching the algorithm, and — the part that shipped as a bug
-/// on the CPU twice — an inner loop's convergence stopped the loop above it.
+/// It measures; the criterion decides.
 ///
 /// The device reduces and normalizes the metrics and retains the previous
 /// energy. Host criteria still require a pinned record and a stream wait per
 /// measurement. A host trace may discard samples without losing energy history.
 ///
 /// @see cuda/driver/criterion.cuh for the handler that judges these metrics
-/// @see cpu/minimizer/lbfgs.cpp for the CPU publish-don't-decide sibling
+/// @see cpu/minimize/lbfgs.cpp for the CPU publish-don't-decide sibling
 #pragma once
 
 #include <vector>
@@ -21,9 +18,8 @@
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace minimizer {
+namespace ATV::cuda::minimizer
+{
 
 /// @brief Fused force/displacement metric reduction, published to the loop.
 ///
@@ -33,7 +29,8 @@ namespace minimizer {
 ///
 /// Copyable only before `build()` (raw device pointers; components are
 /// copied into the Plan at registration time, before any allocation).
-class ConvCheck {
+class ConvCheck
+{
   public:
     /// @brief Allocate device metric accumulators + pinned host mirror.
     /// @param n_atoms Atom count (fixes the RMS normalizations).
@@ -62,10 +59,10 @@ class ConvCheck {
                  std::vector<ATV::minimizer::OptRecord>& trace);
 
     /// @brief Potential energy read back by the most recent measure() [eV].
-    double last_energy() const { return last_energy_; }
+    [[nodiscard]] double last_energy() const { return last_energy_; }
 
     /// @brief Max force magnitude from the most recent measure() [eV/Angstrom].
-    double max_force() const { return max_force_; }
+    [[nodiscard]] double max_force() const { return max_force_; }
 
   private:
     friend class Minimize;
@@ -73,9 +70,8 @@ class ConvCheck {
     // Publish the latest sample without retaining a trajectory.
     void publish(const LaunchContext& ctx, const mixed_t* x_prev, BigInt step);
 
-    bool image_aligned_ =
-        false;  ///< Previous positions already shifted by image counters.
-    int n_ = 0; ///< Atom count.
+    bool image_aligned_ = false; ///< Previous positions already shifted by image counters.
+    int n_ = 0;                  ///< Atom count.
     acc_t* d_metrics_ = nullptr; ///< Device {max_f, sum_f2, max_disp, sum_d2}.
     ATV::minimizer::OptRecord* d_record_ = nullptr;
     ATV::minimizer::OptRecord* h_record_ = nullptr;
@@ -84,6 +80,4 @@ class ConvCheck {
     double max_force_ = 0;   ///< Max |F| at the latest measure [eV/Angstrom].
 };
 
-} // namespace minimizer
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::minimizer

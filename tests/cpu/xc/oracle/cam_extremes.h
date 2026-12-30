@@ -1,4 +1,4 @@
-// PySCF 2.15.1, LibXC 7.2.2 via tools/pyscf_oracle/pin_cam_xc.py
+// PySCF 2.15.1, LibXC 7.2.2
 // clang-format off
 #pragma once
 #include <array>

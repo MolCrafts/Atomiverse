@@ -43,7 +43,8 @@
 #include "../../cpu/dynamics/nacl_fixture.h"
 #include "virial_demand.cuh"
 
-namespace nacl_parity {
+namespace nacl_parity
+{
 
 using namespace ATV;
 
@@ -51,7 +52,8 @@ inline constexpr double kSkin = 0.5;      ///< [Å]; list cutoff 6.0 > L/2
 inline constexpr double kAccuracy = 1e-6; ///< Ewald k-space accuracy
 
 /// Which parts of the model a run mounts.
-struct Terms {
+struct Terms
+{
     bool born = true;
     bool coulomb = true;   ///< CoulLong + KSpaceEwald
     bool tail = false;     ///< Born `pair_modify tail`
@@ -59,22 +61,28 @@ struct Terms {
     bool weighted = false; ///< Bond the first four tags and scale their shells.
 };
 
-inline std::vector<cuda::BornTypeCoeff> cuda_tosi_fumi() {
+inline std::vector<cuda::BornTypeCoeff> cuda_tosi_fumi()
+{
     std::vector<cuda::BornTypeCoeff> rows;
     for (const cpu::BornTypeCoeff& c : nacl_fixture::tosi_fumi())
         rows.push_back({c.type_i, c.type_j, c.A, c.rho, c.sigma, c.C, c.D});
     return rows;
 }
 
-inline void mount(cpu::md::MD& sim, const Terms& t) {
+inline void mount(cpu::md::MD& sim, const Terms& t)
+{
     using namespace nacl_fixture;
     sim.set_units("metal");
-    sim.set_neighbor(cpu::md::NeighborList<>{kCut, kSkin});
+    sim.set_neighbor(cpu::NeighborList<>{kCut, kSkin});
     if (t.born)
-        sim.set_evaluator(cpu::PairBorn{tosi_fumi(), kCut}
-                              .set_energy_shift(false)
-                              .set_tail_correction(t.tail));
-    if (t.coulomb) {
+    {
+        cpu::PairBorn pair{tosi_fumi(), kCut};
+        pair.set_energy_shift(false);
+        pair.set_tail_correction(t.tail);
+        sim.set_evaluator(std::move(pair));
+    }
+    if (t.coulomb)
+    {
         cpu::CoulLong pair{kAlpha, kCut};
         if (t.weighted)
             pair.set_special_bonds(0, 0.5, 0.75);
@@ -86,16 +94,21 @@ inline void mount(cpu::md::MD& sim, const Terms& t) {
         sim.set_evaluator(cpu::md::FixEfield{t.field, 0, 0});
 }
 
-inline void mount(cuda::md::MD& sim, const Terms& t) {
+inline void mount(cuda::md::MD& sim, const Terms& t)
+{
     using namespace nacl_fixture;
     sim.set_units("metal");
     sim.set_neighbor(cuda::NeighborList{kCut, kSkin});
     sim.on(md::Phase::post_force).add(cuda_parity::VirialDemand{}, -50);
     if (t.born)
-        sim.set_evaluator(cuda::PairBorn{cuda_tosi_fumi(), kCut}
-                              .set_energy_shift(false)
-                              .set_tail_correction(t.tail));
-    if (t.coulomb) {
+    {
+        cuda::PairBorn pair{cuda_tosi_fumi(), kCut};
+        pair.set_energy_shift(false);
+        pair.set_tail_correction(t.tail);
+        sim.set_evaluator(std::move(pair));
+    }
+    if (t.coulomb)
+    {
         cuda::CoulLong pair{kAlpha, kCut};
         if (t.weighted)
             pair.set_special_bonds(0, 0.5, 0.75);
@@ -107,21 +120,24 @@ inline void mount(cuda::md::MD& sim, const Terms& t) {
 }
 
 /// One atom's state, keyed by tag (the CPU run may permute its rows).
-struct Atom {
+struct Atom
+{
     std::array<double, 3> unwrapped, v, f;
 };
 
-inline std::map<std::int64_t, Atom> atoms(const cpu::Frame& f) {
+inline std::map<std::int64_t, Atom> atoms(const cpu::Frame& f)
+{
     std::map<std::int64_t, Atom> out;
     const auto& h = f.box.cell();
-    for (int i = 0; i < f.nlocal(); ++i) {
-        Atom a;
-        a.unwrapped = {f.span(kAtom_x)[i], f.span(kAtom_y)[i],
-                       f.span(kAtom_z)[i]};
+    for (int i = 0; i < f.nlocal(); ++i)
+    {
+        Atom a{};
+        a.unwrapped = {f.span(kAtom_x)[i], f.span(kAtom_y)[i], f.span(kAtom_z)[i]};
         for (int d = 0; d < 3; ++d)
+        {
             for (int b = 0; b < 3; ++b)
-                a.unwrapped[d] +=
-                    h(d, b) * static_cast<double>(f.span(kAtom_image)(i, b));
+                a.unwrapped[d] += h(d, b) * static_cast<double>(f.span(kAtom_image)(i, b));
+        }
         a.v = {f.span(kAtom_vx)[i], f.span(kAtom_vy)[i], f.span(kAtom_vz)[i]};
         a.f = {f.span(kAtom_fx)[i], f.span(kAtom_fy)[i], f.span(kAtom_fz)[i]};
         out[f.span(kAtom_tag)[i]] = a;
@@ -131,13 +147,16 @@ inline std::map<std::int64_t, Atom> atoms(const cpu::Frame& f) {
 
 /// Largest |got − want| of one per-atom vector field, relative to the
 /// largest reference magnitude (a vacuous reference field fails).
-inline double worst(const std::map<std::int64_t, Atom>& got,
-                    const std::map<std::int64_t, Atom>& want,
-                    std::array<double, 3> Atom::* field, const char* what) {
-    double scale = 0.0, diff = 0.0;
-    for (const auto& [tag, w] : want) {
+inline double worst(const std::map<std::int64_t, Atom>& got, const std::map<std::int64_t, Atom>& want,
+                    std::array<double, 3> Atom::* field, const char* what)
+{
+    double scale = 0.0;
+    double diff = 0.0;
+    for (const auto& [tag, w] : want)
+    {
         const Atom& g = got.at(tag);
-        for (int d = 0; d < 3; ++d) {
+        for (int d = 0; d < 3; ++d)
+        {
             scale = std::max(scale, std::abs((w.*field)[d]));
             diff = std::max(diff, std::abs((g.*field)[d] - (w.*field)[d]));
         }
@@ -152,25 +171,28 @@ inline double worst(const std::map<std::int64_t, Atom>& got,
 /// two backends differ by summation order and the fixed-point force grid.
 // Steep inverse-power derivatives amplify coordinate rounding across the 64-ion
 // sum.
-inline constexpr double kTermTol =
-    atv_test::tolerance<ATV::cuda::force_t>(1e-9, 12 * nacl_fixture::kN);
+inline constexpr double kTermTol = atv_test::tolerance<ATV::cuda::force_t>(1e-9, 12 * nacl_fixture::kN);
 inline constexpr double kSampleStep = 1e-9; // [ps]
 
 /// Per-atom curvature rows by tag: H·F, ∇²U, ∇ Σ∇²U.
-struct Curvature {
+struct Curvature
+{
     std::array<double, 3> hf, grad;
     double lap;
 };
 
-struct Evaluation {
+struct Evaluation
+{
     cpu::Frame frame;
     std::map<std::int64_t, Curvature> rows;
     double force_sq = 0, laplacian = 0, temperature = 0;
 };
 
-inline cpu::Frame sample_frame(const Terms& terms) {
+inline cpu::Frame sample_frame(const Terms& terms)
+{
     auto frame = nacl_fixture::nacl(1500.0, 3);
-    if (terms.weighted) {
+    if (terms.weighted)
+    {
         for (int i = 1; i <= 3; ++i)
             frame.add_bond(i, i + 1, 0);
         frame.build_special_list();
@@ -178,7 +200,8 @@ inline cpu::Frame sample_frame(const Terms& terms) {
     return frame;
 }
 
-inline Evaluation evaluate_cpu(const Terms& terms) {
+inline Evaluation evaluate_cpu(const Terms& terms)
+{
     Evaluation out{sample_frame(terms)};
     // Borrowed: declared first so that it outlives the driver.
     cpu::ConfigurationalTemperature observer;
@@ -190,9 +213,11 @@ inline Evaluation evaluate_cpu(const Terms& terms) {
     sim.run(out.frame, 1);
     const int n = out.frame.nlocal();
     const auto& a = observer.assembly();
-    for (int i = 0; i < n; ++i) {
-        Curvature c;
-        for (int d = 0; d < 3; ++d) {
+    for (int i = 0; i < n; ++i)
+    {
+        Curvature c{};
+        for (int d = 0; d < 3; ++d)
+        {
             c.hf[d] = a.hessian_force()[d * n + i];
             c.grad[d] = a.laplacian_gradient()[d * n + i];
         }
@@ -205,15 +230,15 @@ inline Evaluation evaluate_cpu(const Terms& terms) {
     return out;
 }
 
-inline std::vector<double> download(const double* device, int n) {
+inline std::vector<double> download(const double* device, int n)
+{
     std::vector<double> host(static_cast<std::size_t>(n));
-    EXPECT_EQ(cudaMemcpy(host.data(), device, n * sizeof(double),
-                         cudaMemcpyDeviceToHost),
-              cudaSuccess);
+    EXPECT_EQ(cudaMemcpy(host.data(), device, n * sizeof(double), cudaMemcpyDeviceToHost), cudaSuccess);
     return host;
 }
 
-inline Evaluation evaluate_cuda(const Terms& terms) {
+inline Evaluation evaluate_cuda(const Terms& terms)
+{
     Evaluation out{sample_frame(terms)};
     // Borrowed: declared first so that it outlives the driver.
     cuda::ConfigurationalTemperature observer;
@@ -225,14 +250,14 @@ inline Evaluation evaluate_cuda(const Terms& terms) {
     sim.run(out.frame, 1);
     const int n = out.frame.nlocal();
     const cuda::CurvatureRows& r = observer.assembly().rows();
-    const std::vector<double> h[3] = {download(r.hx, n), download(r.hy, n),
-                                      download(r.hz, n)};
-    const std::vector<double> g[3] = {download(r.gx, n), download(r.gy, n),
-                                      download(r.gz, n)};
+    const std::vector<double> h[3] = {download(r.hx, n), download(r.hy, n), download(r.hz, n)};
+    const std::vector<double> g[3] = {download(r.gx, n), download(r.gy, n), download(r.gz, n)};
     const std::vector<double> lap = download(r.lap, n);
-    for (int i = 0; i < n; ++i) {
-        Curvature c;
-        for (int d = 0; d < 3; ++d) {
+    for (int i = 0; i < n; ++i)
+    {
+        Curvature c{};
+        for (int d = 0; d < 3; ++d)
+        {
             c.hf[d] = h[d][i];
             c.grad[d] = g[d][i];
         }
@@ -248,12 +273,15 @@ inline Evaluation evaluate_cuda(const Terms& terms) {
 /// Largest deviation of one curvature field over the atoms, relative to
 /// its largest reference magnitude.
 template <class Get>
-double worst_row(const Evaluation& got, const Evaluation& want, Get get,
-                 const char* what) {
-    double scale = 0.0, diff = 0.0;
-    for (const auto& [tag, w] : want.rows) {
+double worst_row(const Evaluation& got, const Evaluation& want, Get get, const char* what)
+{
+    double scale = 0.0;
+    double diff = 0.0;
+    for (const auto& [tag, w] : want.rows)
+    {
         const Curvature& g = got.rows.at(tag);
-        for (int d = 0; d < 3; ++d) {
+        for (int d = 0; d < 3; ++d)
+        {
             scale = std::max(scale, std::abs(get(w, d)));
             diff = std::max(diff, std::abs(get(g, d) - get(w, d)));
         }
@@ -264,7 +292,8 @@ double worst_row(const Evaluation& got, const Evaluation& want, Get get,
 
 /// @brief One sampling step of `terms` on both drivers: energy, pair energy,
 ///        forces and virial of the CUDA run match the CPU run.
-inline void expect_energy_force_virial_match_cpu(const Terms& terms) {
+inline void expect_energy_force_virial_match_cpu(const Terms& terms)
+{
     const Evaluation want = evaluate_cpu(terms);
     const Evaluation got = evaluate_cuda(terms);
     const auto g = atoms(got.frame);
@@ -274,11 +303,9 @@ inline void expect_energy_force_virial_match_cpu(const Terms& terms) {
 
     const double e_want = want.frame.meta.get(kEnergy);
     ASSERT_GT(std::abs(e_want), 1e-3) << "vacuous energy";
-    EXPECT_NEAR(got.frame.meta.get(kEnergy), e_want,
-                kTermTol * std::abs(e_want));
+    EXPECT_NEAR(got.frame.meta.get(kEnergy), e_want, kTermTol * std::abs(e_want));
     const double pair_want = want.frame.meta.get(kEnergyPair);
-    EXPECT_NEAR(got.frame.meta.get(kEnergyPair), pair_want,
-                kTermTol * std::abs(e_want));
+    EXPECT_NEAR(got.frame.meta.get(kEnergyPair), pair_want, kTermTol * std::abs(e_want));
 
     const auto& sg = got.frame.meta.get(kStress);
     const auto& sw = want.frame.meta.get(kStress);
@@ -294,37 +321,25 @@ inline void expect_energy_force_virial_match_cpu(const Terms& terms) {
 ///        curvature rows (H·F, Laplacian, Laplacian gradient) and the
 ///        configurational sums N, D and T_C of the CUDA
 ///        `ConfigurationalTemperature` match the CPU observer.
-inline void expect_curvature_matches_cpu(const Terms& terms) {
+inline void expect_curvature_matches_cpu(const Terms& terms)
+{
     const Evaluation want = evaluate_cpu(terms);
     const Evaluation got = evaluate_cuda(terms);
     ASSERT_EQ(got.rows.size(), want.rows.size());
-    EXPECT_LT(worst_row(
-                  got, want, [](const Curvature& c, int d) { return c.hf[d]; },
-                  "H·F"),
-              kTermTol);
-    EXPECT_LT(worst_row(
-                  got, want, [](const Curvature& c, int) { return c.lap; },
-                  "Laplacian"),
-              kTermTol);
+    EXPECT_LT(worst_row(got, want, [](const Curvature& c, int d) { return c.hf[d]; }, "H·F"), kTermTol);
+    EXPECT_LT(worst_row(got, want, [](const Curvature& c, int) { return c.lap; }, "Laplacian"), kTermTol);
     // For pure Coulomb, the Laplacian vanishes off-site: the uncancelled
     // real-space tail scales as exp(-(alpha*cut)^2) relative to its summands.
     const double ac = nacl_fixture::kAlpha * nacl_fixture::kCut;
     const double grad_tol =
-        terms.coulomb && !terms.born
-            ? atv_test::tolerance<cuda::force_t>(kTermTol, std::exp(ac * ac))
-            : kTermTol;
-    EXPECT_LT(worst_row(
-                  got, want,
-                  [](const Curvature& c, int d) { return c.grad[d]; },
-                  "Laplacian gradient"),
-              grad_tol);
+        terms.coulomb && !terms.born ? atv_test::tolerance<cuda::force_t>(kTermTol, std::exp(ac * ac)) : kTermTol;
+    EXPECT_LT(
+        worst_row(got, want, [](const Curvature& c, int d) { return c.grad[d]; }, "Laplacian gradient"), grad_tol);
     ASSERT_GT(want.force_sq, 0.0);
     ASSERT_GT(std::abs(want.laplacian), 0.0);
     EXPECT_NEAR(got.force_sq, want.force_sq, kTermTol * want.force_sq);
-    EXPECT_NEAR(got.laplacian, want.laplacian,
-                kTermTol * std::abs(want.laplacian));
-    EXPECT_NEAR(got.temperature, want.temperature,
-                kTermTol * std::abs(want.temperature));
+    EXPECT_NEAR(got.laplacian, want.laplacian, kTermTol * std::abs(want.laplacian));
+    EXPECT_NEAR(got.temperature, want.temperature, kTermTol * std::abs(want.temperature));
 }
 
 } // namespace nacl_parity

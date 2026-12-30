@@ -5,7 +5,8 @@
 #include "pz81.h"
 #include "si_supercell.h"
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 using namespace atv_perf::pw_si;
@@ -16,7 +17,8 @@ ATV_PERF_CASE(s, {"pw.si-supercell-cpu",
                   "CPU plane-wave LSDA SCF call, diamond-Si supercell",
                   {"lsda"},
                   0.03,
-                  1e-3}) {
+                  1e-3})
+{
     const auto o = settings(s);
     run_case<cpu::pw::PW>(s, o, make_si_supercell(size_of(s)), [] {});
 }
@@ -27,7 +29,8 @@ ATV_PERF_CASE(s, {"pw.pz81-derivatives-cpu",
                   "PZ81 Gamma forces and stress including setup",
                   {"al2", "h3"},
                   0.03,
-                  1e-3}) {
+                  1e-3})
+{
     pz81_derivatives<cpu::pw::PW>(s);
 }
 

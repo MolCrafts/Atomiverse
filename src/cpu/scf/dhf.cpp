@@ -2,11 +2,8 @@
 /// @file cpu/scf/dhf.cpp
 /// @brief cpu::scf::DHF — Driver<scf::Phase> over the Dirac–Coulomb kernel.
 ///
-/// PySCF 2.14.0 `pyscf/scf/dhf.py` (`DHF.get_hcore`, `get_ovlp`,
-/// `get_jk_coulomb`, `get_occ`, `energy_elec`, `kernel`) and
-/// `pyscf/scf/hf.py` (`kernel`, `get_fock`, `eig`, `make_rdm1`,
-/// `energy_elec`, `energy_tot`). CDIIS is the mix stage. The residual is
-/// |ΔE|; two successive steps inside `tol` is the convergence requirement.
+/// The criterion checks two successive energy changes and, if requested,
+/// the current occupied–virtual Fock norm before CDIIS mixing.
 /// The method does not assign convergence.
 
 #include "atomiverse/cpu/scf/dhf.h"
@@ -16,35 +13,49 @@
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/component/criterion.h"
 #include "atomiverse/cpu/driver/runtime.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/scf/internal/dhf.h"
+#include "atomiverse/cpu/scf/internal/dhf_attraction.h"
+#include "atomiverse/cpu/scf/internal/integrals.h"
 
 #include <stdexcept>
 #include <string>
 #include <utility>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace {
+namespace ATV::cpu::scf
+{
+namespace
+{
 
 using Cycle = internal::DhfCycle;
 using CyclePtr = std::unique_ptr<Cycle>;
 
-CyclePtr* require_cycle(CyclePtr* cycle) {
+CyclePtr* require_cycle(CyclePtr* cycle)
+{
     if (!cycle || !*cycle)
         throw std::runtime_error("cpu::scf::DHF: SCF cycle is not open");
     return cycle;
 }
 
 /// One plan op for every SCF phase. Mix is CDIIS (`hf.get_fock`).
-class Stage : public cpu::Component {
+class Stage : public cpu::Component
+{
   public:
-    enum class Kind { Fock, Mix, Diag, Density, Check };
+    enum class Kind
+    {
+        Fock,
+        Mix,
+        Diag,
+        Density,
+        Check
+    };
 
     Stage(CyclePtr* cycle, Kind kind) : cycle_(cycle), kind_(kind) {}
 
-    std::string name() const override {
-        switch (kind_) {
+    [[nodiscard]] std::string name() const override
+    {
+        switch (kind_)
+        {
         case Kind::Fock:
             return "dhf_fock";
         case Kind::Mix:
@@ -59,30 +70,35 @@ class Stage : public cpu::Component {
         throw std::logic_error("cpu::scf::DHF: unknown stage");
     }
 
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         // Bound to one phase, so the runtime only calls this on that phase.
         auto& cycle = **require_cycle(cycle_);
-        if (kind_ == Kind::Fock) {
+        if (kind_ == Kind::Fock)
+        {
             // get_jk_coulomb, then dhf.energy_elec + hf.energy_tot.
             cycle.fock();
             return;
         }
-        if (kind_ == Kind::Mix) {
+        if (kind_ == Kind::Mix)
+        {
             cycle.mix();
             return;
         }
-        if (kind_ == Kind::Diag) {
+        if (kind_ == Kind::Diag)
+        {
             cycle.diagonalize();
             return;
         }
-        if (kind_ == Kind::Density) {
+        if (kind_ == Kind::Density)
+        {
             cycle.density();
             return;
         }
         if (!ctx.runtime.loop.metrics)
-            throw std::runtime_error(
-                "cpu::scf::DHF: check stage has no ConvergenceMetrics");
-        const double ha = cycle.energy;
+            throw std::runtime_error("cpu::scf::DHF: check stage has no ConvergenceMetrics");
+        ctx.runtime.loop.metrics->residual = cycle.gradient();
+        const double ha = cycle.energy();
         const double dha = cycle.delta();
         ctx.runtime.loop.metrics->energy = ha * units::kHartreeInEv;
         ctx.runtime.loop.metrics->energy_change = dha * units::kHartreeInEv;
@@ -95,26 +111,31 @@ class Stage : public cpu::Component {
 
 /// @brief Two successive |ΔE| steps. Matches the previous Dirac gate:
 ///        one close step is not enough. Does not write loop status.
-class EnergyDelta : public cpu::Criterion {
+class EnergyDelta : public cpu::Criterion
+{
   public:
-    explicit EnergyDelta(double tol_ha)
-        : tol_ev_(tol_ha * units::kHartreeInEv) {}
+    explicit EnergyDelta(double tol_ha, std::optional<double> residual)
+        : tol_ev_(tol_ha * units::kHartreeInEv), residual_(residual)
+    {
+    }
 
-    std::string name() const override { return "dhf_energy_delta"; }
+    [[nodiscard]] std::string name() const override { return "dhf_energy_delta"; }
 
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
 
-    void launch(const cpu::LaunchContext&) override {}
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
 
     /// @brief Forget history so the next solve starts on its first energy.
-    void reset_history() {
+    void reset_history()
+    {
         seen_ = false;
         was_close_ = false;
     }
 
-    ATV::Verdict verdict(const cpu::LoopState& s) override {
+    ATV::Verdict verdict(const cpu::LoopState& s) override
+    {
         const bool close = seen_ && s.metrics.energy_change < tol_ev_;
-        const bool done = close && was_close_;
+        const bool done = close && was_close_ && (!residual_ || s.metrics.residual < *residual_);
         was_close_ = close;
         seen_ = true;
         if (done)
@@ -124,30 +145,29 @@ class EnergyDelta : public cpu::Criterion {
 
   private:
     double tol_ev_ = 0.0;
+    std::optional<double> residual_;
     bool seen_ = false;
     bool was_close_ = false;
 };
 
-void require_controls(double tol, int max_iter) {
-    if (!(tol > 0.0) || max_iter < 1)
-        throw std::invalid_argument(
-            "DHF::run: tol must be positive and max_iter >= 1");
-}
-
 } // namespace
 
-struct DHF::Loop {
+struct DHF::Loop
+{
     /// Opens one SCF cycle and drops it on every exit, including a throw.
-    struct Hold {
+    struct Hold
+    {
         Loop* loop = nullptr;
 
-        Hold(Loop& loop_in, const Frame& frame, BasisSet basis, int charge)
-            : loop(&loop_in) {
+        Hold(Loop& loop_in, const Frame& frame, const DHF& method) : loop(&loop_in)
+        {
             loop->criterion.reset_history();
-            loop->cycle = std::make_unique<Cycle>(frame, basis, charge);
+            loop->cycle = std::make_unique<Cycle>(frame, method.basis(), method.charge(), method.nuclear_exponents(),
+                                                  method.residual().has_value());
         }
 
-        ~Hold() {
+        ~Hold()
+        {
             if (loop)
                 loop->cycle.reset();
         }
@@ -164,16 +184,31 @@ struct DHF::Loop {
     Stage check;
     EnergyDelta criterion;
 
-    explicit Loop(double tol_ha)
-        : fock(&cycle, Stage::Kind::Fock), mix(&cycle, Stage::Kind::Mix),
-          diag(&cycle, Stage::Kind::Diag),
-          density(&cycle, Stage::Kind::Density),
-          check(&cycle, Stage::Kind::Check), criterion(tol_ha) {}
+    Loop(double tol_ha, std::optional<double> residual)
+        : fock(&cycle, Stage::Kind::Fock), mix(&cycle, Stage::Kind::Mix), diag(&cycle, Stage::Kind::Diag),
+          density(&cycle, Stage::Kind::Density), check(&cycle, Stage::Kind::Check), criterion(tol_ha, residual)
+    {
+    }
 };
 
-DHF::DHF(BasisSet basis_in, int charge_in, double tol_in, int max_iter_in)
-    : basis(basis_in), charge(charge_in), tol(tol_in), max_iter(max_iter_in),
-      loop_(std::make_unique<Loop>(tol)) {
+DHF::DHF(BasisSet basis_in, int charge_in, double tol_in, int max_iter_in, std::map<int, double> nuclear_exponents_in,
+         std::optional<double> residual_in)
+    : basis_(basis_in), charge_(charge_in), tol_(tol_in), max_iter_(max_iter_in),
+      nuclear_exponents_(std::move(nuclear_exponents_in)), residual_(residual_in),
+      loop_(std::make_unique<Loop>(tol_, residual_))
+{
+    if (!(tol_ > 0) || !std::isfinite(tol_) || max_iter_ < 1)
+        throw std::invalid_argument("DHF: tol must be finite and > 0, max_iter at least 1");
+    if (residual_ && (!std::isfinite(*residual_) || *residual_ <= 0))
+        throw std::invalid_argument("DHF: residual must be finite and positive");
+    for (const auto& [z, exponent] : nuclear_exponents_)
+    {
+        if (z < 1 || z > 118 || !std::isfinite(exponent) || exponent <= 0)
+        {
+            throw std::invalid_argument(
+                "DHF: nuclear_exponents requires Z in 1..118 and finite positive exponents in Bohr^-2");
+        }
+    }
     this->on(ATV::scf::Phase::fock).add_ref(loop_->fock);
     this->on(ATV::scf::Phase::mix).add_ref(loop_->mix);
     this->on(ATV::scf::Phase::diagonalize).add_ref(loop_->diag);
@@ -184,81 +219,98 @@ DHF::DHF(BasisSet basis_in, int charge_in, double tol_in, int max_iter_in)
     this->build();
 }
 
-DHF::~DHF() {
+// NOLINTNEXTLINE(bugprone-exception-escape): destroying a driver while it dispatches has to end the program
+DHF::~DHF()
+{
     if (loop_)
         loop_->cycle.reset();
     // Drop built stages while the heap loop is still alive.
     this->shutdown();
 }
 
-DHF::DHF(DHF&& other) noexcept
-    : cpu::Driver<ATV::scf::Phase>(std::move(other)), HF(std::move(other)),
-      basis(other.basis), charge(other.charge), tol(other.tol),
-      max_iter(other.max_iter), loop_(std::move(other.loop_)),
-      energy_ha_(other.energy_ha_), iterations_(other.iterations_) {}
+// NOLINTNEXTLINE(bugprone-exception-escape): moving a driver bound to a Runtime has to end the program
+DHF::DHF(DHF&&) noexcept = default;
 
-void DHF::destroy_on(cpu::Runtime& rt) {
+void DHF::destroy_on(cpu::Runtime& rt)
+{
     if (loop_)
         loop_->cycle.reset();
     cpu::Driver<ATV::scf::Phase>::destroy_on(rt);
 }
 
-void DHF::commit(Frame& frame, int executed, int cap, Write write) {
-    const double last = loop_->cycle->energy;
-    if (!this->converged()) {
-        throw std::runtime_error(
-            "DHF: SCF did not converge in " + std::to_string(cap)
-            + " iterations (last |energy| = " + std::to_string(last) + " Ha)");
+void DHF::commit(Frame& frame, int executed, int cap, Write write)
+{
+    const double last = loop_->cycle->energy();
+    if (!this->converged())
+    {
+        throw std::runtime_error("DHF: SCF did not converge in " + std::to_string(cap) +
+                                 " iterations (last |energy| = " + std::to_string(last) + " Ha)");
     }
     energy_ha_ = last;
     iterations_ = executed;
     if (write == Write::None)
         return;
     const double e_ev = energy_ha_ * units::kHartreeInEv;
-    if (write == Write::Accumulate) {
+    if (write == Write::Accumulate)
+    {
         frame.meta.get(kEnergy) += e_ev;
         frame.meta.get(kEnergyElectronic) += e_ev;
-    } else {
+    }
+    else
+    {
         frame.meta.get(kEnergy) = e_ev;
         frame.meta.get(kEnergyElectronic) = e_ev;
     }
 }
 
-void DHF::solve(Frame& frame, Write write) {
-    if (units::needs_conversion(frame, "electronic")) {
-        units::evaluate_in(frame, "electronic",
-                           [&](Frame& native) { solve(native, write); });
+void DHF::solve(Frame& frame, Write write)
+{
+    if (units::needs_conversion(frame, "electronic"))
+    {
+        units::evaluate_in(frame, "electronic", [&](Frame& native) { solve(native, write); });
         return;
     }
-    require_controls(tol, max_iter);
+    const cpu::internal::OpenPositions open(frame);
     this->setup_pass(frame);
-    try {
-        Loop::Hold hold(*loop_, frame, basis, charge);
+    try
+    {
+        Loop::Hold hold(*loop_, frame, *this);
         int executed = 0;
-        for (int it = 0; it < max_iter; ++it) {
+        for (int it = 0; it < max_iter_; ++it)
+        {
             this->mutable_outer_status().reset();
             this->step_once(it);
             ++executed;
             if (this->poll_criteria_(it) != ATV::Verdict::Continue)
                 break;
         }
-        commit(frame, executed, max_iter, write);
+        commit(frame, executed, max_iter_, write);
         this->teardown_pass();
-    } catch (...) {
+    }
+    catch (...)
+    {
         this->teardown_pass();
         throw;
     }
 }
 
-void DHF::run(const Frame& frame) {
+ATV::electronic::EnergyResult DHF::calc_energy(const Frame& frame)
+{
     Frame scratch(frame);
     solve(scratch, Write::None);
+    return {energy_ha_, this->converged(), iterations_};
 }
 
-void DHF::run(Frame& frame) { solve(frame, Write::Overwrite); }
+ATV::electronic::EnergyResult DHF::calc_energy(Frame& frame)
+{
+    solve(frame, Write::Overwrite);
+    return {energy_ha_, this->converged(), iterations_};
+}
 
-int DHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) {
-    if (units::needs_conversion(frame, "electronic")) {
+BigInt DHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget)
+{
+    if (units::needs_conversion(frame, "electronic"))
+    {
         return units::evaluate_in(frame, "electronic", [&](Frame& native) {
             Runtime::ScopedFrame binding(*ctx.exec.runtime, native);
             return run_nested_erased(ctx, native, budget);
@@ -266,22 +318,27 @@ int DHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) {
     }
     if (!ctx.exec.runtime)
         throw std::runtime_error("cpu::scf::DHF: nested run has no Runtime");
-    require_controls(tol, max_iter);
-    Loop::Hold hold(*loop_, frame, basis, charge);
-    const int cap = budget > 0 ? budget : max_iter;
-    const int executed =
-        cpu::Driver<ATV::scf::Phase>::run_nested(ctx, frame, cap);
+    const cpu::internal::OpenPositions open(frame);
+    Loop::Hold hold(*loop_, frame, *this);
+    const int cap = budget > 0 ? ATV::detail::iteration_cap(budget) : max_iter_;
+    const auto executed = static_cast<int>(cpu::Driver<ATV::scf::Phase>::run_nested(ctx, frame, cap));
     commit(frame, executed, cap, Write::Accumulate);
     return executed;
 }
 
-GradientResult DHF::forces(Frame& /*frame*/) {
-    throw std::runtime_error(
-        "DHF::forces: analytic Dirac–Hartree–Fock nuclear forces are not "
-        "implemented (missing kernel dhf_nuclear_forces; PySCF entry is "
-        "pyscf.grad.dhf.Gradients, outside this product)");
+std::pair<linalg::CplxMatrix, linalg::CplxMatrix> DHF::nuclear_attraction(const Frame& frame) const
+{
+    auto native = units::needs_conversion(frame, "electronic") ? units::convert(frame, "electronic") : Frame(frame);
+    const cpu::internal::OpenPositions open(native);
+    const internal::IntegralWorkspace pack{native, basis_, charge_, false};
+    const auto u = internal::dhf_spinors(pack.view());
+    return internal::dhf_attraction(pack.view(), u, nuclear_exponents_);
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+GradientResult DHF::calc_forces(Frame& /*frame*/)
+{
+    throw std::runtime_error("DHF::calc_forces: analytic Dirac–Hartree–Fock nuclear forces are not "
+                             "implemented (missing kernel dhf_nuclear_forces)");
+}
+
+} // namespace ATV::cpu::scf

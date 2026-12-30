@@ -1,65 +1,100 @@
 ---
 name: atomiverse-cluster
-description: Sets up the cluster build environment for Atomiverse and runs CPU or CUDA builds and tests as batch jobs on the cluster, the aarch64 GH200 node or a long-lived GPU devbox. Use when building on the cluster, hitting libopenblas.so.0 or GLIBCXX errors, or running anything CUDA.
+description: >-
+  Configure a cluster environment and run Atomiverse CPU, CUDA or MPI builds and tests.
+  Use for batch jobs, GPU selection, profiling, or OpenBLAS and GLIBCXX loader errors.
+compatibility: >-
+  Requires an Atomiverse checkout, Bash, CMake 3.25+, a C++20 compiler, Rust, molpy,
+  BLAS and FFTW. GPU runs need CUDA and suitable hardware. Batch submission needs
+  the site's scheduler and an authorized allocation.
 ---
 
-# atomiverse-cluster
+# Build and test Atomiverse on a cluster
 
-Interactive cluster builds need Lmod and the right runtime paths; CUDA runs
-only on the GH200 node. AGENTS.md `## Build and gates` (Cluster) owns the
-rules, `docs/developer/project-contract.md` the full recipe.
+Start at the checkout root. Read the [build options](../../../docs/developer/project-contract.md)
+and [build rules](../../../AGENTS.md#build-and-gates). For test design and selection
+see [atomiverse-test](../atomiverse-test/SKILL.md).
 
-## Steps
+## Prepare the node
 
-1. **Use a login shell.** Run interactive builds with `bash -lc '...'` so
-   `module` is defined; never pipe `module load`.
-2. **Load the CPU environment.** Inside that shell:
+1. Confirm the revision, backend, required tests, hardware and resource budget.
+   Check the queue and reuse an existing job when possible. If submission is
+   uncertain, inspect the scheduler before trying again. Use one job per GPU.
+2. Keep site settings in a trusted shell file outside the repository. Set
+   `ATV_ENV_FILE` to its absolute path. Both templates source it in a login shell.
+   Load the compiler, CMake, BLAS, FFTW and any MPI and CUDA modules there.
+   Never pipe `module load`. Check `rustc -vV` against the build node and put
+   the intended `nvcc` on `PATH` for CUDA. For missing `libopenblas.so.0` or
+   `GLIBCXX` symbols check the compiler runtime and `LD_LIBRARY_PATH`.
+   The runner adds `LIBRARY_PATH` to the loader path.
+3. Use the same molpy checkout and Rust toolchain for the CXX bridge and
+   Python wheel. Set `ATV_MOLPY_PATH` if the checkout is outside `../molpy`.
 
-   ```bash
-   module load buildenv-gcc/2026.03-mpich
-   export OPENBLAS_ROOT="$OPENBLASDIR"
-   export RUSTUP_TOOLCHAIN=stable-x86_64-unknown-linux-gnu
-   export LD_LIBRARY_PATH="$LIBRARY_PATH:$LD_LIBRARY_PATH"
-   ```
+## Choose the job
 
-3. **Point at molpy.** Keep `ATV_MOLPY_PATH` (default `../molpy`) on one
-   checkout for both `molcxx/` and the `molpy/` wheel.
-4. **Send full builds to a batch job.** Use `tools/cpu_job.sh`, configured
-   by `ATV_CMAKE_FLAGS`, `ATV_TARGETS` and `ATV_CTEST_RE` (knobs in its
-   header); never write a new script per task.
-5. **Run CUDA work on a GPU host.** Either the GH200 batch path,
-   `tools/gpu_job.sh` with the same knobs (it loads
-   `GPU/buildenv-gcccuda/2026.03-cu13.0`), or a long-lived devbox through
-   `tools/devbox/atv_devbox.py`: `sync NAME`, then
-   `run NAME [--gpu-lock] -- cmake --workflow --preset cuda-unit`
-   (`--gpu-lock` serializes GPU use on a shared box; `pull NAME REMOTE_REL
-   LOCAL` copies results back). For timing and Nsight work, prefer
-   `python -m benchmarks perf run|ab` / `profile nsys|ncu` with
-   `--cluster atv-NAME`: it does sync, `run --gpu-lock` and pull for you
-   (`--build-dir` and `--out` relative to the repository; see
-   `docs/developer/profiling.md`, Workflow).
-6. **Run the multi-GPU tests on a box with that many GPUs.** They are
-   registered only for `-DATV_TEST_GPUS=<count>` (AGENTS.md, Testing): on a
-   2-GPU devbox,
-   `run NAME -- 'export ATV_CUDA_ARCHITECTURES=120; cmake --preset cuda-unit
-   -DATV_TEST_GPUS=2 && cmake --build build-cuda-unit -j48 && ctest
-   --test-dir build-cuda-unit -L multigpu --output-on-failure'` (then
-   `-L cuda` for the whole CUDA suite; GH200 batch: `ATV_TEST_GPUS` knob of
-   `gpu_job.sh`). The sync-free step loop of `cuda::md::MultiGpu` is checked
-   with the `md.multi-gpu-nve` case (`python -m benchmarks profile nsys --case md.multi-gpu-nve --cluster mg`):
-   no synchronize and no blocking `cudaMemcpy` inside the `multi_gpu/run`
-   range.
-7. **Never hard-code the GPU architecture.** Set
-   `ATV_CUDA_ARCHITECTURES` for the target card (90 GH200, 120 RTX 5090,
-   80 A100); `gpu_job.sh` and the `cuda-unit` / `cuda-perf` presets read it.
-8. **Submit and inspect through `molq`.** Use the public `molq` CLI (see
-   `molq --help`) within the authorized budget; reuse a running job and
-   never resubmit when unsure whether a submission landed.
-9. **Time BLAS paths unbound.** Never set `OMP_PROC_BIND` / `OMP_PLACES`
-   for SCF, GPW, plane-wave or DFTB SCC timing.
+Submit [the CPU template](scripts/cpu_job.sh) or [the GPU template](scripts/gpu_job.sh)
+from the repository root. Keep [the shared runner](scripts/run_job.sh) in the same
+checkout. Pass resource requests to the scheduler. Both templates enable HF,
+PW, GPW and KSpace by default. With Slurm, choose one authorized command below
+and adapt it to the queue. PBS jobs use `PBS_O_WORKDIR`.
 
-## Done when
+```bash
+export ATV_ENV_FILE="$HOME/atomiverse-env.sh"
+sbatch -c 16 -t 00:40:00 .agents/skills/atomiverse-cluster/scripts/cpu_job.sh
+sbatch --gpus 1 -c 8 -t 01:00:00 .agents/skills/atomiverse-cluster/scripts/gpu_job.sh
+```
 
-- the build links and runs without `libopenblas.so.0` / `GLIBCXX` errors
-- the job's ctest selection passed and its job reference is reported
-- no duplicate job was submitted
+| Selection | Settings |
+| --- | --- |
+| CPU units | CPU template defaults exclude CUDA, MPI and regression labels |
+| CUDA units | GPU template defaults to the CUDA label and excludes regressions |
+| MPI | Set `ATV_CTEST_LABEL=mpi` to enable MPI and select its tests. Supply the required ranks |
+| A custom label | `ATV_CTEST_LABEL` replaces the default selection with a CTest `-L` regular expression. Enable any needed build options explicitly |
+| Two GPUs | Allocate two devices and set `ATV_TEST_GPUS=2` and `ATV_CTEST_LABEL=multigpu` |
+
+`ATV_CTEST_RE` narrows the selection by name. For example, use `^mpi_communication_`
+with the MPI label. A filter that matches nothing fails. Set the literal `^$`
+only to build or profile without testing. Set `ATV_CTEST_JOBS` for CTest
+concurrency (default 8) and `CMAKE_BUILD_PARALLEL_LEVEL` for compilation.
+
+## CUDA without a scheduler
+
+On a GPU host use `cmake --workflow --preset cuda-unit` or
+`python3 .github/check.py cuda`. Set `ATV_CUDA_ARCHITECTURES` for the GPU,
+for example 80 for A100, 90 for GH200 or 120 for RTX 5090. Configure
+`ATV_TEST_GPUS` for the actual allocation (default 1). For two devices:
+
+```bash
+cmake --preset cuda-unit -DATV_TEST_GPUS=2 &&
+  cmake --build --preset cuda-unit &&
+  ctest --test-dir build-cuda-unit --no-tests=error -L multigpu --output-on-failure
+```
+
+For CUDA numerics also test `mixed` and `single` values of `ATV_CUDA_PREC_MODE`
+in separate builds.
+
+## Reuse a build or profile a run
+
+- `ATV_CMAKE_FLAGS` and `ATV_TARGETS` accept whitespace-separated arguments.
+  Use the default build unless all selected executables are current.
+- The default private build directory is removed on exit. Set `ATV_KEEP_BUILD=1`
+  to retain it or `ATV_BUILD_DIR` to use an existing directory, which is preserved.
+  Never share a writable tree between running jobs or across toolchains.
+- `ATV_RUN` executes a trusted Bash command after CTest, even on test failure.
+  It can use `$BUILD`. Never interpolate untrusted input. For benchmarks request
+  the node exclusively, set `ATV_CMAKE_FLAGS=-DATV_BUILD_BENCHMARKS=ON`,
+  `ATV_TARGETS=atv_perf`, `ATV_CTEST_RE='^$'` and `ATV_RUN='"$BUILD/bin/atv_perf" list'`.
+  Follow [the profiling workflow](../../../docs/developer/profiling.md#workflow)
+  for measurements and Nsight. Leave `OMP_PROC_BIND` and `OMP_PLACES` unset
+  when timing BLAS-bound paths.
+
+## Verify the outcome
+
+Report the job reference, revision, hardware, configuration, selected tests,
+counts and exit status. For a test job require a nonempty selection and
+`status=0`. A staged copy may carry a [source stamp](../../../cmake/AtvSourceStamp.cmake).
+If the revision is unknown, avoid attributing results to a commit.
+
+After changing the templates run [the offline check](scripts/check_jobs.sh)
+with Bash and CMake 3.25+. It uses real CTest in a temporary project and
+requires no scheduler or GPU.

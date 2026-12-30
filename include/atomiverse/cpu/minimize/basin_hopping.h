@@ -3,11 +3,14 @@
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/minimize/internal/basin_acceptance.h"
 
-namespace ATV::cpu::minimizer {
+namespace ATV::cpu::minimizer
+{
 class Minimize;
 
-namespace internal {
-struct BasinSnapshots {
+namespace internal
+{
+struct BasinSnapshots
+{
     Frame current;
     Frame best{current};
 
@@ -16,7 +19,9 @@ struct BasinSnapshots {
 } // namespace internal
 
 /// @brief Fixed-cell, single-rank Metropolis search over local minima.
-class BasinHopping final : private Driver<ATV::sampling::Phase> {
+// NOLINTNEXTLINE(bugprone-exception-escape): moving a driver that is bound to a Runtime has to throw.
+class BasinHopping final : private Driver<ATV::sampling::Phase>
+{
   public:
     /// @brief Configure uniform Cartesian proposals and independent quenches.
     /// @param local Borrowed minimizer with energy and force sources.
@@ -25,8 +30,7 @@ class BasinHopping final : private Driver<ATV::sampling::Phase> {
     /// @param displacement Positive per-coordinate half-width in run length units.
     /// @param seed Random stream seed, reset on each run.
     /// @param max_iter Positive iteration budget for each quench.
-    BasinHopping(Minimize& local, double temperature, double displacement,
-                 std::uint64_t seed, BigInt max_iter);
+    BasinHopping(Minimize& local, double temperature, double displacement, std::uint64_t seed, BigInt max_iter);
 
     /// @brief Quench once, then attempt hops. Failed trial quenches are rejected.
     /// @param frame Input system, replaced with the lowest accepted minimum.

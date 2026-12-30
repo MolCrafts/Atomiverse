@@ -1,9 +1,11 @@
 #pragma once
 #include "water_chain.h"
 
-namespace atv_perf::water_chain {
+namespace atv_perf::water_chain
+{
 template <class Method, class Reference>
-void measure_impulse(Session& s, Reference& hf) {
+void measure_impulse(Session& s, Reference& hf)
+{
     const int waters = s.size(16);
     if (waters < 1)
         throw UsageError("--size must be positive");

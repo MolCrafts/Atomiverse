@@ -1,4 +1,4 @@
-static double POLY_SMALLX_R0[] = {
+double POLY_SMALLX_R0[] = {
     // nroots = 1
     5.0000000000000000e-01,
     // nroots = 2
@@ -528,7 +528,7 @@ static double POLY_SMALLX_R0[] = {
     6.7479733097461019e+02,
 };
 
-static double POLY_SMALLX_R1[] = {
+double POLY_SMALLX_R1[] = {
     // nroots = 1
     -2.0000000000000001e-01,
     // nroots = 2
@@ -1058,7 +1058,7 @@ static double POLY_SMALLX_R1[] = {
     -1.0796757295593762e+01,
 };
 
-static double POLY_SMALLX_W0[] = {
+double POLY_SMALLX_W0[] = {
     // nroots = 1
     1.0000000000000000e+00,
     // nroots = 2
@@ -1588,7 +1588,7 @@ static double POLY_SMALLX_W0[] = {
     1.8992056795136905e-03,
 };
 
-static double POLY_SMALLX_W1[] = {
+double POLY_SMALLX_W1[] = {
     // nroots = 1
     -3.3333333333333331e-01,
     // nroots = 2
@@ -2118,7 +2118,7 @@ static double POLY_SMALLX_W1[] = {
     -1.8660755178749769e-03,
 };
 
-static double POLY_LARGEX_RT[] = {
+double POLY_LARGEX_RT[] = {
     // nroots = 1
     5.0000000000000000e-01,
     // nroots = 2
@@ -2648,7 +2648,7 @@ static double POLY_LARGEX_RT[] = {
     1.0700113899010603e+02,
 };
 
-static double POLY_LARGEX_WW[] = {
+double POLY_LARGEX_WW[] = {
     // nroots = 1
     1.0000000000000000e+00,
     // nroots = 2

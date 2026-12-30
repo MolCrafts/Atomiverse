@@ -25,10 +25,12 @@
 ///   Fukutome, Int. J. Quantum Chem. 20, 955 (1981) -- GHF / spinor HF
 #pragma once
 
+#include <optional>
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/dense_matrix.h"
+#include "atomiverse/cpu/scf/dftd4.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
 #include "atomiverse/cpu/scf/grid.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
@@ -36,10 +38,8 @@
 #include "atomiverse/cpu/scf/slater_determinant.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV::cpu::scf::internal
+{
 
 /// @brief Unified analytic nuclear gradient for all mean-field methods.
 ///
@@ -50,7 +50,8 @@ namespace internal {
 ///
 /// The UHF two-electron formula naturally reduces to the RHF fused form for
 /// restricted cases (P_alpha = P_beta = P/2).
-class ScfGradient {
+class ScfGradient
+{
   public:
     /// @brief Capture the discrete method parameters that drive the gradient.
     /// @param method    HF or KS mean field.
@@ -59,14 +60,10 @@ class ScfGradient {
     /// @param grid_level DFT integration-grid quality level (KS only).
     /// @param n_radial  Radial grid points per atom (SG0 grid only).
     /// @param n_angular Angular grid points per atom (SG0 grid only).
-    /// @param xc_grad_project_translation Project out the net translational XC
-    ///        gradient (debug / fixed-grid comparison; production leaves false).
-    /// @param d4      The method adds PBE-D4 dispersion to its total energy
-    ///        with the matching force leg.
-    ScfGradient(MeanFieldType method, SpinType spin, xc::XCType xc_type,
-                GridLevel grid_level, int n_radial, int n_angular,
-                bool xc_grad_project_translation, bool d4,
-                const ATV::electronic::XcFunctional* functional = nullptr);
+    /// @param dispersion D4 parameters when the total energy contains D4; adds the
+    ///        matching forces.
+    ScfGradient(MeanFieldType method, SpinType spin, xc::XCType xc_type, GridLevel grid_level, int n_radial,
+                int n_angular, std::optional<D4> dispersion, const ATV::electronic::XcFunctional* functional = nullptr);
 
     /// @brief Unified analytic nuclear gradient at the current geometry.
     /// @param frame     System geometry (positions in Angstrom, type_id = Z).
@@ -76,9 +73,8 @@ class ScfGradient {
     /// @param e_scf_ha  Converged SCF total energy [Hartree] (reported on the
     ///                  returned GradientResult in eV).
     /// @return Forces on all atoms (eV/Angstrom) and total energy (eV).
-    GradientResult compute(const Frame& frame,
-                           const internal::IntegralView& integrals,
-                           const SlaterDeterminant& det, double e_scf_ha) const;
+    [[nodiscard]] GradientResult compute(const Frame& frame, const internal::IntegralView& integrals,
+                                         const SlaterDeterminant& det, double e_scf_ha) const;
 
     /// @brief Analytic nuclear gradient at an arbitrary (non-stationary)
     ///        electronic state — the Car–Parrinello force.
@@ -115,21 +111,18 @@ class ScfGradient {
     /// @throws std::invalid_argument for ROHF/ROKS/GHF spin treatments (their
     ///         weights are not this one), on a shape mismatch, or when a
     ///         restricted call supplies β matrices.
-    GradientResult compute_at_density(const Frame& frame,
-                                      const internal::IntegralView& integrals,
-                                      const RealMatrix& C_occ_alpha,
-                                      const RealMatrix& F_alpha,
-                                      const RealMatrix& C_occ_beta,
-                                      const RealMatrix& F_beta,
-                                      double e_ha) const;
+    /// @param fitted Optional RI-JK two-electron gradient [Hartree/Bohr].
+    [[nodiscard]] GradientResult compute_at_density(const Frame& frame, const internal::IntegralView& integrals,
+                                                    const RealMatrix& C_occ_alpha, const RealMatrix& F_alpha,
+                                                    const RealMatrix& C_occ_beta, const RealMatrix& F_beta, double e_ha,
+                                                    const xt::xtensor<double, 2>* fitted = nullptr) const;
 
     /// XC-only fixed-density nuclear derivative [Hartree/Bohr], including
     /// basis centers, parent-grid coordinates and Becke weight response.
     /// Densities are per-spin in the workspace AO convention. No projection.
-    xt::xtensor<double, 2>
-    xc_contribution(const internal::IntegralView& integrals,
-                    const xt::xtensor<double, 2>& Pa,
-                    const xt::xtensor<double, 2>& Pb) const;
+    [[nodiscard]] xt::xtensor<double, 2> xc_contribution(const internal::IntegralView& integrals,
+                                                         const xt::xtensor<double, 2>& Pa,
+                                                         const xt::xtensor<double, 2>& Pb) const;
 
   private:
     /// @brief The gradient assembly shared by both entry points.
@@ -148,27 +141,21 @@ class ScfGradient {
     ///        only by the `SpinType::Generalized` exchange contraction, which
     ///        needs all four spin blocks; null for every other spin treatment.
     /// @return Forces [eV/Å] + energy [eV].
-    GradientResult assemble_(const Frame& frame,
-                             const internal::IntegralView& integrals,
-                             const xt::xtensor<double, 2>& P_total,
-                             const xt::xtensor<double, 2>& P_alpha,
-                             const xt::xtensor<double, 2>& P_beta,
-                             const xt::xtensor<double, 2>& W, double e_ha,
-                             const SlaterDeterminant* generalized_det) const;
+    GradientResult assemble_(const Frame& frame, const internal::IntegralView& integrals,
+                             const xt::xtensor<double, 2>& P, const xt::xtensor<double, 2>& Pa,
+                             const xt::xtensor<double, 2>& Pb, const xt::xtensor<double, 2>& W, double e_scf_ha,
+                             const SlaterDeterminant* generalized_det,
+                             const xt::xtensor<double, 2>* fitted = nullptr) const;
 
     MeanFieldType method_; ///< HF or KS mean field.
     SpinType spin_;        ///< Restricted / unrestricted.
     xc::XCType xc_type_;
     const ATV::electronic::XcFunctional*
-        functional_; ///< Borrowed matching XC mathematics.                   ///< XC functional (KS only).
-    GridLevel grid_level_;             ///< DFT grid quality (KS only).
-    int n_radial_;                     ///< Radial grid points (SG0 only).
-    int n_angular_;                    ///< Angular grid points (SG0 only).
-    bool xc_grad_project_translation_; ///< Project net translational XC.
-    bool d4_;                          ///< Add the D4 dispersion leg.
+        functional_;       ///< Borrowed matching XC mathematics.                   ///< XC functional (KS only).
+    GridLevel grid_level_; ///< DFT grid quality (KS only).
+    int n_radial_;         ///< Radial grid points (SG0 only).
+    int n_angular_;        ///< Angular grid points (SG0 only).
+    std::optional<D4> dispersion_; ///< D4 forces to add.
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

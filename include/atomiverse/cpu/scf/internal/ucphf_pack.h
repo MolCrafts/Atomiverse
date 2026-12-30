@@ -41,15 +41,14 @@
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV::cpu::scf::internal
+{
 
 /// @brief Unrestricted CPHF for all 3N nuclear perturbations + analytic
 ///        UHF Hessian assembly. Constructor-wired private workspace: all
 ///        inputs are borrowed const references the caller keeps alive.
-class UCphfPack {
+class UCphfPack
+{
   public:
     /// @brief Wire the solver to a converged unrestricted reference.
     /// @param det    Converged unrestricted determinant (C^σ, ε^σ [Hartree]).
@@ -61,67 +60,72 @@ class UCphfPack {
     /// @param dFb_ao Skeleton β Fock derivatives (same layout).
     /// @throws std::invalid_argument on a restricted determinant, a missing
     ///         virtual space on either spin, or dimension mismatches.
-    UCphfPack(const SlaterDeterminant& det, const internal::IntegralView& pack,
-              const xt::xtensor<double, 4>& eri_ao,
-              const xt::xtensor<double, 4>& dS_ao,
-              const xt::xtensor<double, 4>& dFa_ao,
+    UCphfPack(const SlaterDeterminant& det, const internal::IntegralView& pack, const xt::xtensor<double, 4>& eri_ao,
+              const xt::xtensor<double, 4>& dS_ao, const xt::xtensor<double, 4>& dFa_ao,
               const xt::xtensor<double, 4>& dFb_ao);
 
     /// @brief Relative CG residual tolerance ‖r‖/max(1, ‖b‖).
-    double cg_tol = 1e-12;
+    static constexpr double cg_tol = 1e-12;
     /// @brief CG iteration budget per right-hand side.
-    int cg_max_iter = 400;
-    /// @brief Dense direct solve when n_rot ≤ this (0 forces CG).
-    int dense_threshold = 256;
+    static constexpr int cg_max_iter = 400;
+    /// @brief Set the size of the rotation space up to which a dense matrix is solved.
+    /// @param n_rotations Occupied-virtual pairs (>= 0, default 256); 0 always iterates.
+    void set_dense_threshold(int n_rotations);
+    /// @brief Largest rotation space solved with a dense matrix.
+    [[nodiscard]] int dense_threshold() const { return dense_threshold_; }
 
     /// @brief Apply the unrestricted (A+B) orbital Hessian to a trial
     ///        vector concatenated [α; β] of length n_rot.
     /// @param v Trial amplitudes (dimensionless).
     /// @return (A+B)·v [Hartree].
-    RealVector apply_lhs(const RealVector& v) const;
+    [[nodiscard]] RealVector apply_lhs(const RealVector& v) const;
 
     /// @brief Solve (A+B) U^x = −B^x for every nuclear coordinate x.
     /// @throws std::runtime_error when CG fails to reach `cg_tol`.
     void solve();
 
     /// @brief RHS B^x [3·n_atoms, n_rot] [Hartree/Bohr], α block then β.
-    const xt::xtensor<double, 2>& rhs() const { return B_; }
+    [[nodiscard]] const xt::xtensor<double, 2>& rhs() const { return B_; }
 
     /// @brief Responses U^x [3·n_atoms, n_rot] (dimensionless).
     /// @pre `solve()` has run.
-    const xt::xtensor<double, 2>& response() const { return U_; }
+    [[nodiscard]] const xt::xtensor<double, 2>& response() const { return U_; }
 
     /// @brief Number of right-hand sides solved by the iterative (PCG) path
     ///        (0 for the dense path). The shared `linalg::solve_pcg` returns
     ///        only the solution, so this counts iteratively-solved
     ///        perturbations rather than summed CG iterations.
-    int iterations() const { return iterations_; }
+    [[nodiscard]] int iterations() const { return iterations_; }
 
     /// @brief Spin-α AO density response ∂P^α/∂x (dimensionless).
     /// @param x Coordinate index 3·atom + axis.
     /// @pre `solve()` has run.
-    RealMatrix density_response_alpha(int x) const;
+    [[nodiscard]] RealMatrix density_response_alpha(int x) const;
 
     /// @brief Spin-β AO density response ∂P^β/∂x (dimensionless).
     /// @param x Coordinate index 3·atom + axis.
     /// @pre `solve()` has run.
-    RealMatrix density_response_beta(int x) const;
+    [[nodiscard]] RealMatrix density_response_beta(int x) const;
 
     /// @brief Assemble the analytic Hessian E^{xy} [Hartree/Bohr²], shape
     ///        [3N, 3N], symmetrized.
     /// @pre `solve()` has run.
-    xt::xtensor<double, 2> hessian() const;
+    [[nodiscard]] xt::xtensor<double, 2> hessian() const;
 
   private:
     /// @brief AO Fock response F^{σ(x)} + G^σ[P^{α,x}, P^{β,x}].
-    void fock_response_(int x, const RealMatrix& dPa, const RealMatrix& dPb,
-                        RealMatrix& dFa, RealMatrix& dFb) const;
+    void fock_response_(int x, const RealMatrix& dPa, const RealMatrix& dPb, RealMatrix& dFa, RealMatrix& dFb) const;
+
+    /// @brief Right-hand side of coordinate x for one spin, written from `offset` on.
+    void set_rhs_block_(int x, int offset, const RealMatrix& F_vo, const RealMatrix& S_vo, const RealMatrix& S_same,
+                        const RealMatrix& S_other, const RealVector& eps_o, const xt::xtensor<double, 4>& vooo_same,
+                        const xt::xtensor<double, 4>& vooo_other);
 
     /// @brief Diagonal of (A+B) for CG preconditioning [Hartree].
-    RealVector diagonal_lhs_() const;
+    [[nodiscard]] RealVector diagonal_lhs_() const;
 
     /// @brief Dense (A+B) matrix [n_rot, n_rot] [Hartree].
-    RealMatrix dense_lhs_() const;
+    [[nodiscard]] RealMatrix dense_lhs_() const;
 
     const SlaterDeterminant& det_;
     internal::IntegralView pack_;
@@ -153,9 +157,7 @@ class UCphfPack {
     xt::xtensor<double, 2> U_;
     bool solved_ = false;
     int iterations_ = 0; ///< RHS solved by the iterative PCG path.
+    int dense_threshold_ = 256;
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

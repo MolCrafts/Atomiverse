@@ -10,16 +10,16 @@
 
 #include "atomiverse/cuda/component/thermostat.cuh"
 
-namespace {
+namespace
+{
 
-class ProbeStub : public ATV::cuda::Thermostat {
+class ProbeStub : public ATV::cuda::Thermostat
+{
   public:
-    std::string name() const override { return "probe_stub"; }
+    [[nodiscard]] std::string name() const override { return "probe_stub"; }
     void launch(const ATV::cuda::LaunchContext& ctx) override { (void)ctx; }
 };
 
 } // namespace
 
-TEST(Thermostat, ProfileCategoryIsModify) {
-    EXPECT_EQ(ProbeStub{}.profile_category(), ATV::ProfileCategory::modify);
-}
+TEST(Thermostat, ProfileCategoryIsModify) { EXPECT_EQ(ProbeStub{}.profile_category(), ATV::ProfileCategory::modify); }

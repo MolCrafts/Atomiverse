@@ -14,12 +14,14 @@ using namespace ATV;
 using ATV::cuda::md::FixOscillatingEfield;
 using atv_test::dynamics::StreamDeviceInput;
 
-TEST(FixOscillatingEfield, LaunchMatchesCpuAcrossPartialFinalBlock) {
+TEST(FixOscillatingEfield, LaunchMatchesCpuAcrossPartialFinalBlock)
+{
     constexpr int n = ATV::cuda::kDefaultBlock + 3;
     cpu::Frame host(n);
     host.box = cpu::Box::cubic(10.);
     host.meta.get(kEnergy) = 0.;
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         host.span(kAtom_tag)[i] = i + 1;
         host.span(kAtom_mass)[i] = 1.;
         host.span(kAtom_charge)[i] = i % 2 ? -.5 : 1.;
@@ -40,16 +42,16 @@ TEST(FixOscillatingEfield, LaunchMatchesCpuAcrossPartialFinalBlock) {
     ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
     cpu::Frame result(n);
     ATV::cuda::to_cpu(input.frame, result);
-    EXPECT_NEAR(result.meta.get(kEnergy), host.meta.get(kEnergy),
-                1e-9 * std::abs(host.meta.get(kEnergy)));
+    EXPECT_NEAR(result.meta.get(kEnergy), host.meta.get(kEnergy), 1e-9 * std::abs(host.meta.get(kEnergy)));
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < n; ++i)
-            EXPECT_NEAR(result.span(key)[i], host.span(key)[i],
-                        1e-9 * std::abs(host.span(key)[i]))
-                << i;
+            EXPECT_NEAR(result.span(key)[i], host.span(key)[i], 1e-9 * std::abs(host.span(key)[i])) << i;
+    }
 }
 
-TEST(FixOscillatingEfield, LaunchSelectsSetupOrDeviceStepAndHonoursRequests) {
+TEST(FixOscillatingEfield, LaunchSelectsSetupOrDeviceStepAndHonoursRequests)
+{
     cpu::Frame host(1);
     host.box = cpu::Box::cubic(10.);
     host.span(kAtom_charge)[0] = -.5;
@@ -69,8 +71,7 @@ TEST(FixOscillatingEfield, LaunchSelectsSetupOrDeviceStepAndHonoursRequests) {
     input.context.device_step = step;
     FixOscillatingEfield field(2., -1., 0., 4., 2., M_PI / 3);
     field.as_timestep_consumer()->set_timestep(1.);
-    ATV::cuda::LaunchContext ctx{input.context, input.frame,
-                                 slot_of(md::Phase::post_force), 0};
+    ATV::cuda::LaunchContext ctx{input.context, input.frame, slot_of(md::Phase::post_force), 0};
     ctx.initializing_forces = true;
     ctx.forces_requested = false;
     field.initialize_forces(ctx);
@@ -90,7 +91,8 @@ TEST(FixOscillatingEfield, LaunchSelectsSetupOrDeviceStepAndHonoursRequests) {
     EXPECT_NEAR(host.meta.get(kEnergy), -6.5, 1e-11);
 }
 
-TEST(FixOscillatingEfield, LaunchSamplesConstantLimitInRealUnits) {
+TEST(FixOscillatingEfield, LaunchSamplesConstantLimitInRealUnits)
+{
     cpu::Frame host(1);
     host.span(kAtom_charge)[0] = 1.;
     host.span(kAtom_tag)[0] = 1;
@@ -105,33 +107,42 @@ TEST(FixOscillatingEfield, LaunchSamplesConstantLimitInRealUnits) {
     EXPECT_NEAR(host.span(kAtom_fx)[0], .6918164349185708, 1e-9);
 }
 
-TEST(FixOscillatingEfield, GraphEpochTracksAllScheduleParameters) {
+TEST(FixOscillatingEfield, GraphEpochTracksAllScheduleParameters)
+{
     FixOscillatingEfield field(1, 2, 3, 4, 5, 6);
     const auto original = field.graph_epoch();
-    field.Ex0 = -field.Ex0;
-    field.Ey0 = -field.Ey0;
+    field.set_field(-1, -2, 3);
     EXPECT_NE(field.graph_epoch(), original);
 
-    for (auto* p : {&field.Ex0, &field.Ey0, &field.Ez0, &field.period,
-                    &field.dt, &field.phase}) {
-        const auto before = field.graph_epoch();
-        *p += .125;
-        EXPECT_NE(field.graph_epoch(), before);
-    }
+    auto changed = [&, before = field.graph_epoch()]() mutable {
+        const auto now = field.graph_epoch();
+        EXPECT_NE(now, before);
+        before = now;
+    };
+    field.set_field(-1.125, -2, 3);
+    changed();
+    field.set_field(-1.125, -2.125, 3);
+    changed();
+    field.set_field(-1.125, -2.125, 3.125);
+    changed();
+    field.set_waveform(4.125, 6);
+    changed();
+    field.set_waveform(4.125, 6.125);
+    changed();
+    field.set_timestep(5.125);
+    changed();
 }
 
-TEST(FixOscillatingEfield, LaunchRejectsInvalidSchedules) {
-    ATV::cuda::Context ctx;
-    ATV::cuda::Frame frame;
+TEST(FixOscillatingEfield, SettersRejectInvalidSchedules)
+{
     FixOscillatingEfield field(1, 2, 3, 4, 5, 6);
-    for (auto* p : {&field.Ex0, &field.Ey0, &field.Ez0, &field.period,
-                    &field.dt, &field.phase}) {
-        const auto saved = *p;
-        *p = std::numeric_limits<double>::infinity();
-        EXPECT_THROW(field.launch({ctx, frame, 0, 0}), std::invalid_argument);
-        *p = saved;
-    }
+    const double inf = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(field.set_field(inf, 2, 3), std::invalid_argument);
+    EXPECT_THROW(field.set_field(1, inf, 3), std::invalid_argument);
+    EXPECT_THROW(field.set_field(1, 2, inf), std::invalid_argument);
+    EXPECT_THROW(field.set_waveform(inf, 6), std::invalid_argument);
+    EXPECT_THROW(field.set_waveform(4, inf), std::invalid_argument);
+    EXPECT_THROW(field.set_timestep(inf), std::invalid_argument);
     EXPECT_THROW(field.set_timestep(0.), std::invalid_argument);
-    field.period = -1.;
-    EXPECT_THROW(field.launch({ctx, frame, 0, 0}), std::invalid_argument);
+    EXPECT_THROW(field.set_waveform(-1., 6), std::invalid_argument);
 }

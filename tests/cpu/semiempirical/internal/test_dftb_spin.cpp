@@ -12,7 +12,8 @@
 
 using namespace ATV::cpu::semiempirical;
 
-TEST(DftbSpin, CollapseSpinWEvTakesHoaoValueInEv) {
+TEST(DftbSpin, CollapseSpinWEvTakesHoaoValueInEv)
+{
     using basis_data::kDftbSpinConstantsPbeHa;
     const int species[] = {8, 1, 6, 7};
     std::vector<double> w;
@@ -24,20 +25,20 @@ TEST(DftbSpin, CollapseSpinWEvTakesHoaoValueInEv) {
     EXPECT_NEAR(w[3], -0.707496042396, 1e-12);
 }
 
-TEST(ShellSpin, ContractCouplesShellsAndKeepsHydrogenScalar) {
+TEST(ShellSpin, ContractCouplesShellsAndKeepsHydrogenScalar)
+{
     internal::ShellSpin shells;
     shells.append(8, 4, basis_data::kDftbSpinConstantsPbeHa);
     shells.append(1, 1, basis_data::kDftbSpinConstantsPbeHa);
     EXPECT_EQ(shells.ao_shell, (std::vector<int>{0, 1, 1, 1, 2}));
     shells.contract({0.25, -0.25, 1.0});
-    EXPECT_NEAR(shells.shift[0], -0.005 * 0.25 * ATV::units::kHartreeInEv,
-                1e-14);
-    EXPECT_NEAR(shells.shift[1], -0.002 * 0.25 * ATV::units::kHartreeInEv,
-                1e-14);
+    EXPECT_NEAR(shells.shift[0], -0.005 * 0.25 * ATV::units::kHartreeInEv, 1e-14);
+    EXPECT_NEAR(shells.shift[1], -0.002 * 0.25 * ATV::units::kHartreeInEv, 1e-14);
     EXPECT_NEAR(shells.shift[2], -0.072 * ATV::units::kHartreeInEv, 1e-14);
 }
 
-TEST(ShellSpin, AppendRejectsInvalidActiveBlocks) {
+TEST(ShellSpin, AppendRejectsInvalidActiveBlocks)
+{
     auto table = basis_data::kDftbSpinConstantsPbeHa;
     internal::ShellSpin shells;
     EXPECT_THROW(shells.append(8, 4, {}), std::invalid_argument);

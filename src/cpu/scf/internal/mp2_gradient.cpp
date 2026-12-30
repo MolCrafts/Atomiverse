@@ -1,16 +1,19 @@
 /// @file cpu/scf/internal/mp2_gradient.cpp
-/// @brief Closed-shell RMP2 analytic nuclear gradient (PySCF-compatible).
+/// @brief Restricted and unrestricted MP2 analytic nuclear gradients.
 ///
-/// Algorithm mirrors pyscf.grad.mp2.grad_elec (no frozen orbitals):
+/// Algorithm (no frozen orbitals):
 ///   T₂ → unrelaxed 1-RDM (doo,dvv) + non-separable 2-RDM
 ///   I-matrix + L_vo Lagrangian → Z-vector on ¹(A+B)
 ///   contract relaxed densities with skeleton integral derivatives.
 
 #include "atomiverse/cpu/scf/internal/mp2_gradient.h"
 
+#include <algorithm>
 #include <cmath>
+#include <functional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <xtensor-blas/xlinalg.hpp>
@@ -21,336 +24,410 @@
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
+#include "atomiverse/cpu/scf/internal/mp2_density.h"
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
+#include "atomiverse/cpu/scf/internal/rys_eri_derivatives.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/internal/spin_orbital_eri.h"
-#include "atomiverse/cpu/scf/rys_eri.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV::cpu::scf::internal
+{
 
-namespace {
+namespace
+{
 
 /// Closed-shell G[X]_{μν} = Σ_{λσ} X_{λσ} [(μν|λσ) − ½(μλ|νσ)].
-RealMatrix g_contraction(const xt::xtensor<double, 4>& eri,
-                         const RealMatrix& X) {
+RealMatrix g_contraction(const xt::xtensor<double, 4>& eri, const RealMatrix& X)
+{
     const int n = static_cast<int>(X.shape()[0]);
     RealMatrix G = xt::zeros<double>({n, n});
     for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j) {
+    {
+        for (int j = 0; j < n; ++j)
+        {
             double acc = 0.0;
             for (int k = 0; k < n; ++k)
+            {
                 for (int l = 0; l < n; ++l)
                     acc += X(k, l) * (eri(i, j, k, l) - 0.5 * eri(i, k, j, l));
+            }
             G(i, j) = acc;
         }
+    }
     return G;
 }
 
-} // namespace
-
-xt::xtensor<double, 4> mp2_pair_density(const xt::xtensor<double, 4>& t2,
-                                        const RealMatrix& Co,
-                                        const RealMatrix& Cv) {
+// Four successive AO transforms cost O(n^5) with O(n^4) workspace.
+// Same-spin unrestricted amplitudes are already antisymmetric in a,b.
+// Only the restricted spin sum needs the direct/exchange combination.
+template <bool Restricted>
+void add_pair_density(const xt::xtensor<double, 4>& t2, const RealMatrix& Co, const RealMatrix& Cv,
+                      const RealMatrix& Co2, const RealMatrix& Cv2, xt::xtensor<double, 4>& gamma)
+{
     using linalg::internal::gemm;
     const int n = static_cast<int>(Co.shape(0));
     const int no = static_cast<int>(Co.shape(1));
     const int nv = static_cast<int>(Cv.shape(1));
-    xt::xtensor<double, 4> part = xt::empty<double>({no, n, n, no});
-    RealMatrix tmp = xt::empty<double>({n, nv});
+    const int nj = static_cast<int>(Co2.shape(1));
+    const int nb = static_cast<int>(Cv2.shape(1));
+    if (t2.size() == 0)
+        return;
+    xt::xtensor<double, 4> part = xt::empty<double>({no, n, n, nj});
+    RealMatrix tmp = xt::empty<double>({n, nb});
     RealMatrix pair = xt::empty<double>({n, n});
     for (int i = 0; i < no; ++i)
-        for (int j = 0; j < no; ++j) {
-            // Cv T_ij Cv^T. BLAS sees the transpose of each row-major T slice.
-            gemm('N', 'T', n, nv, nv, 1., Cv.data(), n, &t2(i, j, 0, 0), nv, 0.,
-                 tmp.data(), n);
-            gemm('N', 'T', n, n, nv, 1., tmp.data(), n, Cv.data(), n, 0.,
-                 pair.data(), n);
+    {
+        for (int j = 0; j < nj; ++j)
+        {
+            // Cv T_ij Cv2^T. BLAS sees the transpose of each row-major T slice.
+            gemm('N', 'T', n, nb, nv, 1., Cv.data(), n, &t2(i, j, 0, 0), nb, 0., tmp.data(), n);
+            gemm('N', 'T', n, n, nb, 1., tmp.data(), n, Cv2.data(), n, 0., pair.data(), n);
             for (int q = 0; q < n; ++q)
+            {
                 for (int r = 0; r < n; ++r)
-                    part(i, q, r, j) = 4 * pair(q, r) - 2 * pair(r, q);
+                {
+                    if constexpr (Restricted)
+                    {
+                        part(i, q, r, j) = 4 * pair(q, r) - 2 * pair(r, q);
+                    }
+                    else
+                    {
+                        part(i, q, r, j) = pair(q, r);
+                    }
+                }
+            }
         }
+    }
     // Flatten (q,r,j) to transform i, then add the p,q exchange before
     // transforming j. Keep just one full AO tensor.
-    xt::xtensor<double, 4> half = xt::empty<double>({n, n, n, no});
-    const int width = n * n * no;
-    gemm('N', 'T', width, n, no, 1., part.data(), width, Co.data(), n, 0.,
-         half.data(), width);
-    xt::xtensor<double, 4> gamma = xt::empty<double>({n, n, n, n});
+    xt::xtensor<double, 4> half = xt::empty<double>({n, n, n, nj});
+    const int width = n * n * nj;
+    gemm('N', 'T', width, n, no, 1., part.data(), width, Co.data(), n, 0., half.data(), width);
     for (int p = 0; p < n; ++p)
-        for (int q = 0; q <= p; ++q) {
+    {
+        for (int q = 0; q <= p; ++q)
+        {
             for (int r = 0; r < n; ++r)
-                for (int j = 0; j < no; ++j)
+            {
+                for (int j = 0; j < nj; ++j)
                     half(p, q, r, j) += half(q, p, r, j);
-            gemm('N', 'N', n, n, no, 1., Co.data(), n, &half(p, q, 0, 0), no,
-                 0., &gamma(p, q, 0, 0), n);
+            }
+            gemm('N', 'N', n, n, nj, 1., Co2.data(), n, &half(p, q, 0, 0), nj, 0., pair.data(), n);
             // A dense contraction counts both orders of the final AO pair.
             for (int r = 0; r < n; ++r)
-                for (int s = 0; s <= r; ++s) {
-                    const double val =
-                        0.5 * (gamma(p, q, r, s) + gamma(p, q, s, r));
+            {
+                for (int s = 0; s <= r; ++s)
+                {
+                    const double val = gamma(p, q, r, s) + 0.5 * (pair(s, r) + pair(r, s));
                     gamma(p, q, r, s) = gamma(p, q, s, r) = val;
                     gamma(q, p, r, s) = gamma(q, p, s, r) = val;
                 }
+            }
         }
-    return gamma;
+    }
 }
 
-GradientResult mp2_analytic_forces(const Frame& frame,
-                                   const internal::IntegralView& pack,
-                                   const SlaterDeterminant& det,
-                                   double e_scf_ha, double e_corr_ha) {
-    if (!det.restricted())
-        throw std::invalid_argument(
-            "mp2_analytic_forces: closed-shell RHF reference required");
-    if (pack.ERI.size() == 0)
-        throw std::invalid_argument(
-            "mp2_analytic_forces: dense ERI required (compute_eri=true)");
-    if (pack.spherical())
-        throw std::invalid_argument(
-            "mp2_analytic_forces: spherical-convention packs are not "
-            "supported in this link — use a Cartesian basis (STO-3G / Pople)");
-
-    using Spin = SlaterDeterminant::Spin;
-    const RealMatrix C = det.coefficients(Spin::alpha);
-    const RealVector eps = det.orbital_energies(Spin::alpha);
-    const int n = static_cast<int>(C.shape()[0]);
-    const int n_mo = static_cast<int>(C.shape()[1]);
-    const int nocc = det.n_electrons(Spin::alpha);
-    const int nvir = n_mo - nocc;
-    const int natm = static_cast<int>(frame.nlocal());
-    if (nvir <= 0)
-        throw std::invalid_argument(
-            "mp2_analytic_forces: no virtual orbitals (n_virt=0)");
-    if (n != pack.n_basis)
-        throw std::invalid_argument(
-            "mp2_analytic_forces: AO dimension mismatch between det and pack");
-
-    const xt::xtensor<double, 4>& eri = pack.ERI;
-    const RealMatrix Co = xt::view(C, xt::all(), xt::range(0, nocc));
-    const RealMatrix Cv = xt::view(C, xt::all(), xt::range(nocc, n_mo));
-
-    // t2[i,j,a,b] = (ia|jb) / (ε_i + ε_j − ε_a − ε_b)
-    const xt::xtensor<double, 4> ovov = ao2mo_ovov(eri, C, nocc, n_mo);
-    xt::xtensor<double, 4> t2 = xt::zeros<double>({nocc, nocc, nvir, nvir});
-    for (int i = 0; i < nocc; ++i)
-        for (int j = 0; j < nocc; ++j)
-            for (int a = 0; a < nvir; ++a)
-                for (int b = 0; b < nvir; ++b) {
-                    const double denom = mp_denominator(
-                        eps(i), eps(j), eps(nocc + a), eps(nocc + b));
-                    t2(i, j, a, b) = ovov(i, a, j, b) / denom;
-                }
-
-    // Unrelaxed 1-RDM (PySCF _gamma1_intermediates; returns −dm1occ, +dm1vir)
-    RealMatrix doo = xt::zeros<double>({nocc, nocc});
-    RealMatrix dvv = xt::zeros<double>({nvir, nvir});
-    for (int i = 0; i < nocc; ++i) {
-        // dm1occ(p,q) += Σ_ab [2 t[i,p,a,b] t[i,q,a,b] − t[i,p,a,b] t[i,q,b,a]]
-        for (int p = 0; p < nocc; ++p)
-            for (int q = 0; q < nocc; ++q) {
-                double s2 = 0.0, sx = 0.0;
-                for (int a = 0; a < nvir; ++a)
-                    for (int b = 0; b < nvir; ++b) {
-                        s2 += t2(i, p, a, b) * t2(i, q, a, b);
-                        sx += t2(i, p, a, b) * t2(i, q, b, a);
-                    }
-                doo(p, q) += 2.0 * s2 - sx;
-            }
-        // dm1vir: einsum('jca,jcb->ba') → out(b,a) += t[i,j,c,a] t[i,j,c,b]
-        for (int a = 0; a < nvir; ++a)
-            for (int b = 0; b < nvir; ++b) {
-                double s2 = 0.0, sx = 0.0;
-                for (int j = 0; j < nocc; ++j)
-                    for (int c = 0; c < nvir; ++c) {
-                        s2 += t2(i, j, c, a) * t2(i, j, c, b);
-                        sx += t2(i, j, c, a) * t2(i, j, b, c);
-                    }
-                dvv(b, a) += 2.0 * s2 - sx;
-            }
-    }
-    doo = -doo;
-
-    const auto Gamma = mp2_pair_density(t2, Co, Cv);
-
+/// I(mu,nu) = sum_p,rs (p mu|rs) Gamma(p,nu,r,s).
+RealMatrix pair_lagrangian(const xt::xtensor<double, 4>& eri, const xt::xtensor<double, 4>& Gamma)
+{
+    const int n = static_cast<int>(eri.shape(0));
     // Each row-major (alpha,rs) ERI panel is (rs,alpha) to BLAS.
     RealMatrix Imat = xt::zeros<double>({n, n});
     for (int p = 0; p < n; ++p)
-        linalg::internal::gemm('T', 'N', n, n, n * n, 1., &eri(p, 0, 0, 0),
-                               n * n, &Gamma(p, 0, 0, 0), n * n, 1.,
-                               Imat.data(), n);
-    xt::xtensor<double, 2> de = xt::zeros<double>({natm, 3});
-    const RealMatrix P_hf = det.density_total();
-
-    // First-index dERI loop (int2e_ip1 analogue): non-separable 2-RDM
-    // contribution + PySCF-style vhf1 = G-like skeleton from P_HF.
-    // vhf1[A,d] is n×n, built exactly as pyscf.grad.mp2 (both index blocks).
-    xt::xtensor<double, 4> vhf1 = xt::zeros<double>({natm, 3, n, n});
     {
-        const ShellBlockPairList bpl{pack, /*thr=*/1e-14};
-        // A first-centre derivative needs each orientation of the bra.
-        std::vector<std::vector<std::pair<int, int>>> bras(natm);
-        for (const auto& pair : bpl.pairs) {
-            const auto add = [&](int i, int j) {
-                const int atom = pack.shell_atom[bpl.blocks[i].ao_start];
-                bras[atom].emplace_back(i, j);
-            };
-            add(pair.si, pair.sj);
-            if (pair.si != pair.sj)
-                add(pair.sj, pair.si);
+        linalg::internal::gemm('T', 'N', n, n, n * n, 1., &eri(p, 0, 0, 0), n * n, &Gamma(p, 0, 0, 0), n * n, 1.,
+                               Imat.data(), n);
+    }
+    return Imat;
+}
+
+} // namespace
+
+xt::xtensor<double, 4> mp2_pair_density(const xt::xtensor<double, 4>& t2, const RealMatrix& Co, const RealMatrix& Cv)
+{
+    const auto n = Co.shape(0);
+    xt::xtensor<double, 4> gamma = xt::zeros<double>({n, n, n, n});
+    add_pair_density<true>(t2, Co, Cv, Co, Cv, gamma);
+    return gamma;
+}
+
+xt::xtensor<double, 4> ump2_pair_density(const xt::xtensor<double, 4>& t2, const RealMatrix& Co, const RealMatrix& Cv,
+                                         const RealMatrix& Co2, const RealMatrix& Cv2)
+{
+    const auto n = Co.shape(0);
+    xt::xtensor<double, 4> gamma = xt::zeros<double>({n, n, n, n});
+    add_pair_density<false>(t2, Co, Cv, Co2, Cv2, gamma);
+    return gamma;
+}
+
+namespace
+{
+
+/// −Cᵀ I S C
+RealMatrix lagrangian_mo(const RealMatrix& Imat, const RealMatrix& S, const RealMatrix& C)
+{
+    const RealMatrix IS = xt::linalg::dot(Imat, S);
+    return -xt::linalg::dot(xt::transpose(C), xt::linalg::dot(IS, C));
+}
+
+/// Orbital gradient X_vo = C_vᵀ G C_o + I_ovᵀ − I_vo
+RealMatrix rotation_gradient(const SpinOrbitals& o, const RealMatrix& G, const RealMatrix& Imat_mo)
+{
+    RealMatrix X = xt::linalg::dot(xt::transpose(o.Cv), xt::linalg::dot(G, o.Co));
+    for (int a = 0; a < o.nvir; ++a)
+    {
+        for (int i = 0; i < o.nocc; ++i)
+            X(a, i) += Imat_mo(i, o.nocc + a) - Imat_mo(o.nocc + a, i);
+    }
+    return X;
+}
+
+/// Put the Z-vector, from `offset` on, in both occupied–virtual blocks.
+void relax_density(const SpinOrbitals& o, const RealVector& z, int offset, RealMatrix& dm1)
+{
+    for (int a = 0; a < o.nvir; ++a)
+    {
+        for (int i = 0; i < o.nocc; ++i)
+            dm1(o.nocc + a, i) = dm1(i, o.nocc + a) = z(offset + a * o.nocc + i);
+    }
+}
+
+/// Copy the occupied–virtual block of the Lagrangian to its transpose.
+void hermitianize(const SpinOrbitals& o, RealMatrix& Imat_mo)
+{
+    for (int i = 0; i < o.nocc; ++i)
+    {
+        for (int a = 0; a < o.nvir; ++a)
+            Imat_mo(o.nocc + a, i) = Imat_mo(i, o.nocc + a);
+    }
+}
+
+/// Energy-weighted correlation density in the AO basis.
+RealMatrix weighted_density(const SpinOrbitals& o, const RealMatrix& dm1)
+{
+    RealMatrix zeta = xt::zeros<double>({o.nmo, o.nmo});
+    for (int p = 0; p < o.nmo; ++p)
+    {
+        for (int q = 0; q < o.nmo; ++q)
+        {
+            // An occupied–virtual pair takes the occupied energy.
+            const bool mixed = (p < o.nocc) != (q < o.nocc);
+            const double energy = mixed ? o.eps(std::min(p, q)) : 0.5 * (o.eps(p) + o.eps(q));
+            zeta(p, q) = energy * dm1(p, q);
         }
-        // Each atom owns one independent derivative slice of de and vhf1.
-#ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic)
-#endif
-        for (int A = 0; A < natm; ++A) {
-            std::vector<double> deriv;
-            // Derivatives on p preserve r,s symmetry. Evaluate one ket block
-            // per pair but contract both orders for unlike blocks.
-            auto accumulate = [&](int p, int q, int r, int s, int ao,
-                                  int stride) {
-                for (int ax = 0; ax < 3; ++ax) {
-                    // PySCF int2e_ip1 uses the opposite sign to d/dA.
-                    const double der = -deriv[ax * stride + ao];
-                    de(A, ax) -= 2 * der * Gamma(p, q, r, s);
-                    vhf1(A, ax, r, s) += der * P_hf(p, q);
-                    vhf1(A, ax, r, q) -= 0.5 * der * P_hf(p, s);
-                    vhf1(A, ax, p, q) += der * P_hf(r, s);
-                    vhf1(A, ax, p, s) -= 0.5 * der * P_hf(q, r);
-                }
-            };
-            for (const auto& [bi, bj] : bras[A]) {
-                const auto& BA = bpl.blocks[bi];
-                const auto& BB = bpl.blocks[bj];
-                for (const auto& ket : bpl.pairs) {
-                    const auto& BC = bpl.blocks[ket.si];
-                    const auto& BD = bpl.blocks[ket.sj];
-                    const int na = BA.n_cart, nb = BB.n_cart, nc = BC.n_cart,
-                              nd = BD.n_cart;
-                    const int block_n = na * nb * nc * nd;
-                    deriv.assign(static_cast<std::size_t>(3 * block_n), 0.);
-                    native::rys_eri_block_deriv(BA, BB, BC, BD,
-                                                /*deriv_center=*/0,
-                                                deriv.data());
-                    for (int ia = 0; ia < na; ++ia) {
-                        const int p = BA.ao_start + ia;
-                        for (int ib = 0; ib < nb; ++ib) {
-                            const int q = BB.ao_start + ib;
-                            for (int ic = 0; ic < nc; ++ic) {
-                                const int r = BC.ao_start + ic;
-                                for (int id = 0; id < nd; ++id) {
-                                    const int s = BD.ao_start + id;
-                                    const int ao =
-                                        ((ia * nb + ib) * nc + ic) * nd + id;
-                                    accumulate(p, q, r, s, ao, block_n);
-                                    if (ket.si != ket.sj)
-                                        accumulate(p, q, s, r, ao, block_n);
-                                }
-                            }
-                        }
+    }
+    return o.to_ao(zeta);
+}
+
+/// Adds the energy-weighted density of the reference.
+void add_reference_weighted(const SpinOrbitals& o, double occupation, RealMatrix& W)
+{
+    const int n = static_cast<int>(W.shape(0));
+    for (int i = 0; i < o.nocc; ++i)
+    {
+        for (int mu = 0; mu < n; ++mu)
+        {
+            for (int nu = 0; nu < n; ++nu)
+                W(mu, nu) += occupation * o.eps(i) * o.C(mu, i) * o.C(nu, i);
+        }
+    }
+}
+
+/// Adds the one-electron and overlap terms of nuclear coordinate (A, d).
+void add_one_electron(const IntegralDerivPack& derivatives, int A, int d, const RealMatrix& im1,
+                      const RealMatrix& density, const RealMatrix& zeta, const RealMatrix& vhf_s1occ, double& de)
+{
+    // dS and dH are full derivatives, bra and ket.
+    const RealMatrix dS = xt::view(derivatives.dS, A, d, xt::all(), xt::all());
+    const RealMatrix dH =
+        xt::view(derivatives.dT, A, d, xt::all(), xt::all()) + xt::view(derivatives.dV, A, d, xt::all(), xt::all());
+    de += xt::sum(dS * im1)();
+    de += xt::sum(dH * xt::transpose(density))();
+    de -= xt::sum(dS * zeta)();
+    de -= xt::sum(dS * vhf_s1occ)();
+}
+
+/// Exchange averaged over the two ket orders, for symmetric AO densities.
+double exchange(const RealMatrix& P, const RealMatrix& D, int p, int q, int r, int s)
+{
+    return 0.5 * (P(p, s) * D(q, r) + P(q, r) * D(p, s) + P(p, r) * D(q, s) + P(q, s) * D(p, r));
+}
+
+/// Contract the relaxed two-particle density directly, after the Z solve.
+/// Averaging the first-centre formula over the eight ERI permutations
+/// gives each centre 1/4 of the ket-averaged weight. Translation fixes
+/// the fourth derivative. O(n^4) work, one quartet per worker in scratch.
+template <class Weight>
+void contract_derivatives(const IntegralView& pack, xt::xtensor<double, 2>& de, Weight weight)
+{
+    const ShellBlockPairList list{pack, 1e-14};
+    const native::internal::RysDerivativePairs derivatives{list};
+    const int pairs = static_cast<int>(list.pairs.size());
+    const int size = static_cast<int>(de.size());
+    double* grad = de.data();
+#pragma omp parallel reduction(+ : grad[ : size])
+    {
+        std::vector<double> weights;
+        std::vector<double> deriv;
+#pragma omp for schedule(static, 1)
+        for (int left = 0; left < pairs; ++left)
+        {
+            const auto& bra = list.pairs[left];
+            const auto& A = list.blocks[bra.si];
+            const auto& B = list.blocks[bra.sj];
+            const int ia = pack.shell_atom[A.ao_start];
+            const int ib = pack.shell_atom[B.ao_start];
+            for (int right = 0; right <= left; ++right)
+            {
+                const auto& ket = list.pairs[right];
+                const auto& C = list.blocks[ket.si];
+                const auto& D = list.blocks[ket.sj];
+                const int ic = pack.shell_atom[C.ao_start];
+                const int id = pack.shell_atom[D.ao_start];
+                if (ia == ib && ia == ic && ia == id)
+                    continue;
+
+                // Equal blocks already enumerate all their AO orders.
+                const double scale =
+                    (bra.si == bra.sj ? 1 : 2) * (ket.si == ket.sj ? 1 : 2) * (left == right ? 1 : 2) / 4.;
+                const int stride = A.n_cart * B.n_cart * C.n_cart * D.n_cart;
+                weights.resize(stride);
+                double peak = 0.;
+                for (int ij = 0; ij < A.n_cart * B.n_cart; ++ij)
+                {
+                    const int p = A.ao_start + ij / B.n_cart;
+                    const int q = B.ao_start + ij % B.n_cart;
+                    for (int kl = 0; kl < C.n_cart * D.n_cart; ++kl)
+                    {
+                        const int r = C.ao_start + kl / D.n_cart;
+                        const int s = D.ao_start + kl % D.n_cart;
+                        const double w = scale * weight(p, q, r, s);
+                        weights[ij * C.n_cart * D.n_cart + kl] = w;
+                        peak = std::max(peak, std::abs(w));
                     }
+                }
+                // Density-weighted Schwarz estimate, with guard digits for
+                // the angular raise and subsequent nuclear differences.
+                if (peak * bra.schwarz * ket.schwarz < 1e-18)
+                    continue;
+                deriv.assign(std::size_t{9} * stride, 0.);
+                derivatives.accumulate_abc(left, right, deriv.data(), deriv.data() + std::ptrdiff_t{3} * stride,
+                                           deriv.data() + std::ptrdiff_t{6} * stride);
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    double da = 0.;
+                    double db = 0.;
+                    double dc = 0.;
+                    for (int k = 0; k < stride; ++k)
+                    {
+                        da += weights[k] * deriv[axis * stride + k];
+                        db += weights[k] * deriv[(axis + 3) * stride + k];
+                        dc += weights[k] * deriv[(axis + 6) * stride + k];
+                    }
+                    grad[3 * ia + axis] += da;
+                    grad[3 * ib + axis] += db;
+                    grad[3 * ic + axis] += dc;
+                    grad[3 * id + axis] -= da + db + dc;
                 }
             }
         }
     }
-    IntegralDerivPack dpack{pack};
+}
 
-    // Unrelaxed dm1_mo
-    RealMatrix dm1mo = xt::zeros<double>({n_mo, n_mo});
+} // namespace
+
+GradientResult mp2_analytic_forces(const Frame& frame, const internal::IntegralView& pack, const SlaterDeterminant& det,
+                                   double e_scf_ha, double e_corr_ha)
+{
+    if (!det.restricted())
+        throw std::invalid_argument("mp2_analytic_forces: closed-shell RHF reference required");
+    if (pack.ERI.size() == 0)
+        throw std::invalid_argument("mp2_analytic_forces: dense ERI required (compute_eri=true)");
+    if (pack.spherical())
+    {
+        throw std::invalid_argument("mp2_analytic_forces: spherical-convention packs are not "
+                                    "supported in this link — use a Cartesian basis (STO-3G / Pople)");
+    }
+
+    const SpinOrbitals o(det, SlaterDeterminant::Spin::alpha);
+    const auto& eps = o.eps;
+    const int n = static_cast<int>(o.C.shape(0));
+    const int nocc = o.nocc;
+    const int nvir = o.nvir;
+    const int natm = frame.nlocal();
+    if (nvir <= 0)
+        throw std::invalid_argument("mp2_analytic_forces: no virtual orbitals (n_virt=0)");
+    if (n != pack.n_basis)
+        throw std::invalid_argument("mp2_analytic_forces: AO dimension mismatch between det and pack");
+
+    const xt::xtensor<double, 4>& eri = pack.ERI;
+
+    // t2[i,j,a,b] = (ia|jb) / (ε_i + ε_j − ε_a − ε_b)
+    const xt::xtensor<double, 4> ovov = ao2mo_ovov(eri, o.C, nocc, o.nmo);
+    xt::xtensor<double, 4> t2 = xt::zeros<double>({nocc, nocc, nvir, nvir});
     for (int i = 0; i < nocc; ++i)
+    {
         for (int j = 0; j < nocc; ++j)
-            dm1mo(i, j) = doo(i, j) + doo(j, i);
-    for (int a = 0; a < nvir; ++a)
-        for (int b = 0; b < nvir; ++b)
-            dm1mo(nocc + a, nocc + b) = dvv(a, b) + dvv(b, a);
+        {
+            for (int a = 0; a < nvir; ++a)
+            {
+                for (int b = 0; b < nvir; ++b)
+                {
+                    const double denom = mp_denominator(eps(i), eps(j), eps(nocc + a), eps(nocc + b));
+                    t2(i, j, a, b) = ovov(i, a, j, b) / denom;
+                }
+            }
+        }
+    }
 
-    // Imat_mo = − Cᵀ Imat S C
-    const RealMatrix Imat_S = xt::linalg::dot(Imat, pack.S);
-    RealMatrix Imat_mo =
-        -xt::linalg::dot(xt::transpose(C), xt::linalg::dot(Imat_S, C));
+    const CorrelationBlocks blocks = restricted_correlation(t2);
+    const auto Gamma = mp2_pair_density(t2, o.Co, o.Cv);
 
-    // Xvo = C_vᵀ (2 G[dm1_ao]) C_o + I_ovᵀ − I_vo
-    RealMatrix dm1_ao =
-        xt::linalg::dot(C, xt::linalg::dot(dm1mo, xt::transpose(C)));
-    const RealMatrix vhf = g_contraction(eri, dm1_ao) * 2.0;
-    RealMatrix Xvo =
-        xt::linalg::dot(xt::transpose(Cv), xt::linalg::dot(vhf, Co));
-    for (int a = 0; a < nvir; ++a)
-        for (int i = 0; i < nocc; ++i)
-            Xvo(a, i) += Imat_mo(i, nocc + a) - Imat_mo(nocc + a, i);
+    const RealMatrix Imat = pair_lagrangian(eri, Gamma);
+    xt::xtensor<double, 2> de = xt::zeros<double>({natm, 3});
+    const RealMatrix P_hf = det.density_total();
 
-    // Z-vector: ¹(A+B) Z = −Xvo  (PySCF cphf.solve sign for h1=Xvo)
-    OrbitalHessian oh{det, eri};
-    const int nov = nocc * nvir;
-    const RealMatrix Aplus = oh.dense_plus(Channel::singlet);
-    RealVector rhs = xt::zeros<double>({static_cast<std::size_t>(nov)});
+    const IntegralDerivPack dpack{pack};
+
+    RealMatrix dm1mo = unrelaxed_density(blocks.oo, blocks.vv, 1.0);
+    RealMatrix Imat_mo = lagrangian_mo(Imat, pack.S, o.C);
+    const RealMatrix vhf = g_contraction(eri, o.to_ao(dm1mo)) * 2.0;
+    const RealMatrix Xvo = rotation_gradient(o, vhf, Imat_mo);
+
+    // Z-vector: ¹(A+B) Z = −Xvo
+    const OrbitalHessian oh{det, eri};
+    RealVector rhs = xt::zeros<double>({static_cast<std::size_t>(nocc) * nvir});
     for (int a = 0; a < nvir; ++a)
+    {
         for (int i = 0; i < nocc; ++i)
             rhs(a * nocc + i) = -Xvo(a, i);
-    const RealVector zvec = xt::linalg::solve(Aplus, rhs);
-    for (int a = 0; a < nvir; ++a)
-        for (int i = 0; i < nocc; ++i) {
-            dm1mo(nocc + a, i) = zvec(a * nocc + i);
-            dm1mo(i, nocc + a) = zvec(a * nocc + i);
-        }
-
-    for (int i = 0; i < nocc; ++i)
-        for (int a = 0; a < nvir; ++a)
-            Imat_mo(nocc + a, i) = Imat_mo(i, nocc + a);
-    const RealMatrix im1 =
-        xt::linalg::dot(C, xt::linalg::dot(Imat_mo, xt::transpose(C)));
-
-    // zeta_mo = ζ ⊙ dm1mo
-    RealMatrix zeta_mo = xt::zeros<double>({n_mo, n_mo});
-    for (int p = 0; p < n_mo; ++p)
-        for (int q = 0; q < n_mo; ++q)
-            zeta_mo(p, q) = 0.5 * (eps(p) + eps(q));
-    for (int a = 0; a < nvir; ++a)
-        for (int i = 0; i < nocc; ++i) {
-            zeta_mo(nocc + a, i) = eps(i);
-            zeta_mo(i, nocc + a) = eps(i);
-        }
-    for (int p = 0; p < n_mo; ++p)
-        for (int q = 0; q < n_mo; ++q)
-            zeta_mo(p, q) *= dm1mo(p, q);
-    RealMatrix zeta =
-        xt::linalg::dot(C, xt::linalg::dot(zeta_mo, xt::transpose(C)));
-
-    dm1_ao = xt::linalg::dot(C, xt::linalg::dot(dm1mo, xt::transpose(C)));
-    const RealMatrix P_occ = xt::linalg::dot(Co, xt::transpose(Co));
-    const RealMatrix dm1_sym = dm1_ao + xt::transpose(dm1_ao);
-    const RealMatrix g_dm1 = g_contraction(eri, dm1_sym);
-    const RealMatrix vhf_s1occ =
-        xt::linalg::dot(P_occ, xt::linalg::dot(g_dm1, P_occ));
-
-    const RealMatrix dm1p = P_hf + dm1_ao * 2.0;
-    const RealMatrix dm1_tot = P_hf + dm1_ao;
-
-    // HF energy-weighted density (closed-shell factor-2 occupations)
+    }
+    const RealVector zvec = xt::linalg::solve(oh.dense_plus(Channel::singlet), rhs);
+    relax_density(o, zvec, 0, dm1mo);
+    hermitianize(o, Imat_mo);
+    const RealMatrix im1 = o.to_ao(Imat_mo);
+    RealMatrix zeta = weighted_density(o, dm1mo);
     RealMatrix W_hf = xt::zeros<double>({n, n});
-    for (int i = 0; i < nocc; ++i)
-        for (int mu = 0; mu < n; ++mu)
-            for (int nu = 0; nu < n; ++nu)
-                W_hf(mu, nu) += 2.0 * eps(i) * C(mu, i) * C(nu, i);
+    add_reference_weighted(o, 2.0, W_hf);
     zeta += W_hf;
 
-    // Final assembly. IntegralDerivPack dS/dH are FULL ∂/∂R_A (bra+ket).
-    for (int A = 0; A < natm; ++A) {
-        for (int d = 0; d < 3; ++d) {
-            const RealMatrix dS =
-                xt::view(dpack.dS, A, d, xt::all(), xt::all());
-            const RealMatrix dH =
-                xt::view(dpack.dT, A, d, xt::all(), xt::all())
-                + xt::view(dpack.dV, A, d, xt::all(), xt::all());
-            const RealMatrix v1 = xt::view(vhf1, A, d, xt::all(), xt::all());
+    const RealMatrix dm1_ao = o.to_ao(dm1mo);
+    const RealMatrix P_occ = xt::linalg::dot(o.Co, xt::transpose(o.Co));
+    const RealMatrix dm1_sym = dm1_ao + xt::transpose(dm1_ao);
+    const RealMatrix g_dm1 = g_contraction(eri, dm1_sym);
+    const RealMatrix vhf_s1occ = xt::linalg::dot(P_occ, xt::linalg::dot(g_dm1, P_occ));
+    const RealMatrix dm1p = P_hf + dm1_ao * 2.0;
+    const RealMatrix dm1_tot = P_hf + dm1_ao;
+    contract_derivatives(pack, de, [&](int p, int q, int r, int s) {
+        return 2 * Gamma(p, q, r, s) + P_hf(p, q) * dm1p(r, s) + P_hf(r, s) * dm1p(p, q) -
+               0.5 * exchange(P_hf, dm1p, p, q, r, s);
+    });
 
-            de(A, d) += xt::sum(dS * im1)();
-            de(A, d) += xt::sum(dH * xt::transpose(dm1_tot))();
-            de(A, d) -= xt::sum(dS * zeta)();
-            de(A, d) -= xt::sum(dS * vhf_s1occ)();
-            de(A, d) -= xt::sum(v1 * dm1p)();
+    for (int A = 0; A < natm; ++A)
+    {
+        for (int d = 0; d < 3; ++d)
+        {
+            add_one_electron(dpack, A, d, im1, dm1_tot, zeta, vhf_s1occ, de(A, d));
             de(A, d) += dpack.dV_nuc(A, d);
         }
     }
@@ -358,655 +435,294 @@ GradientResult mp2_analytic_forces(const Frame& frame,
     return GradientResult{FromHartreeBohr{}, de, e_scf_ha + e_corr_ha};
 }
 
-namespace {
+namespace
+{
 
 /// Four-index AO→MO transform with independent coefficient blocks (chemist
 /// (C0 C1 | C2 C3)). Same pattern as mp2.cpp ao2mo_mixed_.
-xt::xtensor<double, 4> ao2mo_mixed(const xt::xtensor<double, 4>& eri_ao,
-                                   const xt::xtensor<double, 2>& C0,
-                                   const xt::xtensor<double, 2>& C1,
-                                   const xt::xtensor<double, 2>& C2,
-                                   const xt::xtensor<double, 2>& C3) {
+xt::xtensor<double, 4> ao2mo_mixed(const xt::xtensor<double, 4>& eri_ao, const xt::xtensor<double, 2>& C0,
+                                   const xt::xtensor<double, 2>& C1, const xt::xtensor<double, 2>& C2,
+                                   const xt::xtensor<double, 2>& C3)
+{
     xt::xtensor<double, 4> cur = eri_ao;
     const xt::xtensor<double, 2>* Cs[4] = {&C3, &C2, &C1, &C0};
-    for (int round = 0; round < 4; ++round) {
+    for (auto& C : Cs)
+    {
         const auto sh = cur.shape();
         auto flat = xt::reshape_view(cur, {sh[0] * sh[1] * sh[2], sh[3]});
-        xt::xtensor<double, 2> h = xt::linalg::dot(flat, *Cs[round]);
-        xt::xtensor<double, 4> next =
-            xt::reshape_view(h, {sh[0], sh[1], sh[2], Cs[round]->shape()[1]});
+        xt::xtensor<double, 2> h = xt::linalg::dot(flat, *C);
+        xt::xtensor<double, 4> next = xt::reshape_view(h, {sh[0], sh[1], sh[2], C->shape()[1]});
         cur = xt::transpose(next, {3, 0, 1, 2});
     }
     return cur;
 }
 
+void require_negative(double denominator, const char* label)
+{
+    if (denominator >= 0.0)
+    {
+        throw std::invalid_argument(std::string("ump2_analytic_forces: non-negative ") + label +
+                                    " orbital-energy denominator");
+    }
+}
+
 /// Unrestricted Coulomb+exchange: G^σ = J[Pα+Pβ] − K[P^σ].
-void g_uhf(const xt::xtensor<double, 4>& eri, const RealMatrix& Pa,
-           const RealMatrix& Pb, RealMatrix& Ga, RealMatrix& Gb) {
+void g_uhf(const xt::xtensor<double, 4>& eri, const RealMatrix& Pa, const RealMatrix& Pb, RealMatrix& Ga,
+           RealMatrix& Gb)
+{
     const int n = static_cast<int>(Pa.shape()[0]);
     RealMatrix J = xt::zeros<double>({n, n});
     RealMatrix Ka = xt::zeros<double>({n, n});
     RealMatrix Kb = xt::zeros<double>({n, n});
     for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j) {
-            double jv = 0.0, ka = 0.0, kb = 0.0;
+    {
+        for (int j = 0; j < n; ++j)
+        {
+            double jv = 0.0;
+            double ka = 0.0;
+            double kb = 0.0;
             for (int k = 0; k < n; ++k)
-                for (int l = 0; l < n; ++l) {
+            {
+                for (int l = 0; l < n; ++l)
+                {
                     jv += eri(i, j, k, l) * (Pa(k, l) + Pb(k, l));
                     ka += eri(i, k, j, l) * Pa(k, l);
                     kb += eri(i, k, j, l) * Pb(k, l);
                 }
+            }
             J(i, j) = jv;
             Ka(i, j) = ka;
             Kb(i, j) = kb;
         }
+    }
     Ga = J - Ka;
     Gb = J - Kb;
 }
 
+/// t2[i,j,a,b] = (ia|jb) − (ib|ja) over the orbital-energy denominator. Empty
+/// without electrons of this spin.
+xt::xtensor<double, 4> same_spin_amplitudes(const xt::xtensor<double, 4>& eri, const SpinOrbitals& o, const char* label)
+{
+    xt::xtensor<double, 4> t2 = xt::zeros<double>({o.nocc, o.nocc, o.nvir, o.nvir});
+    if (o.nocc == 0)
+        return t2;
+    const xt::xtensor<double, 4> ovov = ao2mo_mixed(eri, o.Co, o.Cv, o.Co, o.Cv);
+    for (int i = 0; i < o.nocc; ++i)
+    {
+        for (int j = 0; j < o.nocc; ++j)
+        {
+            for (int a = 0; a < o.nvir; ++a)
+            {
+                for (int b = 0; b < o.nvir; ++b)
+                {
+                    const double denom = o.eps(i) + o.eps(j) - o.eps(o.nocc + a) - o.eps(o.nocc + b);
+                    require_negative(denom, label);
+                    t2(i, j, a, b) = (ovov(i, a, j, b) - ovov(i, b, j, a)) / denom;
+                }
+            }
+        }
+    }
+    return t2;
+}
+
+/// t2[i,j,a,b] = (ia|jb) over the denominator, with i, a of α and j, b of β.
+xt::xtensor<double, 4> opposite_spin_amplitudes(const xt::xtensor<double, 4>& eri, const SpinOrbitals& alpha,
+                                                const SpinOrbitals& beta)
+{
+    xt::xtensor<double, 4> t2 = xt::zeros<double>({alpha.nocc, beta.nocc, alpha.nvir, beta.nvir});
+    if (alpha.nocc == 0 || beta.nocc == 0)
+        return t2;
+    const xt::xtensor<double, 4> ovov = ao2mo_mixed(eri, alpha.Co, alpha.Cv, beta.Co, beta.Cv);
+    for (int i = 0; i < alpha.nocc; ++i)
+    {
+        for (int j = 0; j < beta.nocc; ++j)
+        {
+            for (int a = 0; a < alpha.nvir; ++a)
+            {
+                for (int b = 0; b < beta.nvir; ++b)
+                {
+                    const double denom =
+                        alpha.eps(i) + beta.eps(j) - alpha.eps(alpha.nocc + a) - beta.eps(beta.nocc + b);
+                    require_negative(denom, "αβ");
+                    t2(i, j, a, b) = ovov(i, a, j, b) / denom;
+                }
+            }
+        }
+    }
+    return t2;
+}
+
+/// Same-spin block of the unrestricted (A+B) with its rotations from `offset` on.
+void same_spin_hessian(const xt::xtensor<double, 4>& eri, const SpinOrbitals& o, int offset, RealMatrix& H)
+{
+    const xt::xtensor<double, 4> ovov = ao2mo_mixed(eri, o.Cv, o.Co, o.Cv, o.Co); // (ai|bj)
+    const xt::xtensor<double, 4> oovv = ao2mo_mixed(eri, o.Co, o.Co, o.Cv, o.Cv); // (ij|ab)
+    for (int a = 0; a < o.nvir; ++a)
+    {
+        for (int i = 0; i < o.nocc; ++i)
+        {
+            const int p = offset + a * o.nocc + i;
+            for (int b = 0; b < o.nvir; ++b)
+            {
+                for (int j = 0; j < o.nocc; ++j)
+                {
+                    const double gap = a == b && i == j ? o.eps(o.nocc + a) - o.eps(i) : 0.0;
+                    H(p, offset + b * o.nocc + j) =
+                        gap + (2.0 * ovov(a, i, b, j) - oovv(i, j, a, b) - ovov(a, j, b, i));
+                }
+            }
+        }
+    }
+}
+
+/// Opposite-spin blocks of the unrestricted (A+B), α rotations first.
+void opposite_spin_hessian(const xt::xtensor<double, 4>& eri, const SpinOrbitals& alpha, const SpinOrbitals& beta,
+                           RealMatrix& H)
+{
+    const xt::xtensor<double, 4> ovov = ao2mo_mixed(eri, alpha.Cv, alpha.Co, beta.Cv, beta.Co);
+    const int offset = alpha.nvir * alpha.nocc;
+    for (int a = 0; a < alpha.nvir; ++a)
+    {
+        for (int i = 0; i < alpha.nocc; ++i)
+        {
+            const int p = a * alpha.nocc + i;
+            for (int b = 0; b < beta.nvir; ++b)
+            {
+                for (int j = 0; j < beta.nocc; ++j)
+                {
+                    const int q = offset + b * beta.nocc + j;
+                    H(p, q) = H(q, p) = 2.0 * ovov(a, i, b, j);
+                }
+            }
+        }
+    }
+}
+
 } // namespace
 
-GradientResult ump2_analytic_forces(const Frame& frame,
-                                    const internal::IntegralView& pack,
-                                    const SlaterDeterminant& det,
-                                    double e_scf_ha, double e_corr_ha) {
+RealVector ump2_orbital_response(const RealMatrix& Aplus, const RealVector& rhs)
+{
+    // A continuous rotation of degenerate open-shell orbitals can be
+    // exactly free. Solve in the range of A+B (minimum-norm response)
+    // instead of amplifying roundoff in the null space. Keep signed
+    // curvatures and reject an inconsistent right-hand side.
+    const auto [curvature, modes] = xt::linalg::eigh(Aplus);
+    RealVector weights = xt::linalg::dot(xt::transpose(modes), rhs);
+    constexpr double resolution = 1e-10; // Hartree, orbital stationarity
+    for (std::size_t k = 0; k < curvature.size(); ++k)
+    {
+        if (std::abs(curvature(k)) > resolution)
+        {
+            weights(k) /= curvature(k);
+        }
+        else
+        {
+            if (std::abs(weights(k)) > resolution)
+                throw std::runtime_error("UMP2: singular orbital response with nonzero gradient");
+            weights(k) = 0;
+        }
+    }
+    return xt::linalg::dot(modes, weights);
+}
+
+GradientResult ump2_analytic_forces(const Frame& frame, const internal::IntegralView& pack,
+                                    const SlaterDeterminant& det, double e_scf_ha, double e_corr_ha)
+{
     if (det.restricted())
-        throw std::invalid_argument(
-            "ump2_analytic_forces: unrestricted UHF reference required");
+        throw std::invalid_argument("ump2_analytic_forces: unrestricted UHF reference required");
     if (det.generalized())
-        throw std::invalid_argument(
-            "ump2_analytic_forces: GHF reference is not supported");
+        throw std::invalid_argument("ump2_analytic_forces: GHF reference is not supported");
     if (pack.ERI.size() == 0)
-        throw std::invalid_argument(
-            "ump2_analytic_forces: dense ERI required (compute_eri=true)");
+        throw std::invalid_argument("ump2_analytic_forces: dense ERI required (compute_eri=true)");
     if (pack.spherical())
-        throw std::invalid_argument(
-            "ump2_analytic_forces: spherical-convention packs are not "
-            "supported — use a Cartesian basis (STO-3G / Pople)");
+    {
+        throw std::invalid_argument("ump2_analytic_forces: spherical-convention packs are not "
+                                    "supported — use a Cartesian basis (STO-3G / Pople)");
+    }
 
     using Spin = SlaterDeterminant::Spin;
-    const RealMatrix Ca = det.coefficients(Spin::alpha);
-    const RealMatrix Cb = det.coefficients(Spin::beta);
-    const RealVector ea = det.orbital_energies(Spin::alpha);
-    const RealVector eb = det.orbital_energies(Spin::beta);
-    const int n = static_cast<int>(Ca.shape()[0]);
-    const int nmoa = static_cast<int>(Ca.shape()[1]);
-    const int nmob = static_cast<int>(Cb.shape()[1]);
-    const int nocca = det.n_electrons(Spin::alpha);
-    const int noccb = det.n_electrons(Spin::beta);
-    const int nvira = nmoa - nocca;
-    const int nvirb = nmob - noccb;
-    const int natm = static_cast<int>(frame.nlocal());
-    if (nvira <= 0 || nvirb <= 0)
-        throw std::invalid_argument(
-            "ump2_analytic_forces: each spin needs n_virt > 0");
-    if (n != pack.n_basis || static_cast<int>(Cb.shape()[0]) != n)
-        throw std::invalid_argument(
-            "ump2_analytic_forces: AO dimension mismatch between det and pack");
+    const SpinOrbitals alpha(det, Spin::alpha);
+    const SpinOrbitals beta(det, Spin::beta);
+    const int n = static_cast<int>(alpha.C.shape(0));
+    const int natm = frame.nlocal();
+    if (alpha.nvir <= 0 || beta.nvir <= 0)
+        throw std::invalid_argument("ump2_analytic_forces: each spin needs n_virt > 0");
+    if (n != pack.n_basis || static_cast<int>(beta.C.shape(0)) != n)
+        throw std::invalid_argument("ump2_analytic_forces: AO dimension mismatch between det and pack");
 
     const xt::xtensor<double, 4>& eri = pack.ERI;
-    const RealMatrix Coa = xt::view(Ca, xt::all(), xt::range(0, nocca));
-    const RealMatrix Cva = xt::view(Ca, xt::all(), xt::range(nocca, nmoa));
-    const RealMatrix Cob = xt::view(Cb, xt::all(), xt::range(0, noccb));
-    const RealMatrix Cvb = xt::view(Cb, xt::all(), xt::range(noccb, nmob));
-
-    // --- T2 amplitudes (PySCF ump2.kernel convention) --------------------
-    // t2aa[i,j,a,b] = [(ia|jb) − (ib|ja)] / Δ
-    // t2ab[i,j,a,b] = (ia|jb) / Δ_αβ
-    // t2bb likewise.
-    xt::xtensor<double, 4> t2aa =
-        xt::zeros<double>({nocca, nocca, nvira, nvira});
-    xt::xtensor<double, 4> t2bb =
-        xt::zeros<double>({noccb, noccb, nvirb, nvirb});
-    xt::xtensor<double, 4> t2ab =
-        xt::zeros<double>({nocca, noccb, nvira, nvirb});
-
-    if (nocca >= 1 && nvira >= 1) {
-        const xt::xtensor<double, 4> ovov_aa =
-            ao2mo_mixed(eri, Coa, Cva, Coa, Cva);
-        for (int i = 0; i < nocca; ++i)
-            for (int j = 0; j < nocca; ++j)
-                for (int a = 0; a < nvira; ++a)
-                    for (int b = 0; b < nvira; ++b) {
-                        const double denom =
-                            ea(i) + ea(j) - ea(nocca + a) - ea(nocca + b);
-                        if (denom >= 0.0)
-                            throw std::invalid_argument(
-                                "ump2_analytic_forces: non-negative αα "
-                                "orbital-energy denominator");
-                        const double iajb = ovov_aa(i, a, j, b);
-                        const double ibja = ovov_aa(i, b, j, a);
-                        t2aa(i, j, a, b) = (iajb - ibja) / denom;
-                    }
-    }
-    if (noccb >= 1 && nvirb >= 1) {
-        const xt::xtensor<double, 4> ovov_bb =
-            ao2mo_mixed(eri, Cob, Cvb, Cob, Cvb);
-        for (int i = 0; i < noccb; ++i)
-            for (int j = 0; j < noccb; ++j)
-                for (int a = 0; a < nvirb; ++a)
-                    for (int b = 0; b < nvirb; ++b) {
-                        const double denom =
-                            eb(i) + eb(j) - eb(noccb + a) - eb(noccb + b);
-                        if (denom >= 0.0)
-                            throw std::invalid_argument(
-                                "ump2_analytic_forces: non-negative ββ "
-                                "orbital-energy denominator");
-                        const double iajb = ovov_bb(i, a, j, b);
-                        const double ibja = ovov_bb(i, b, j, a);
-                        t2bb(i, j, a, b) = (iajb - ibja) / denom;
-                    }
-    }
-    if (nocca >= 1 && noccb >= 1 && nvira >= 1 && nvirb >= 1) {
-        const xt::xtensor<double, 4> ovov_ab =
-            ao2mo_mixed(eri, Coa, Cva, Cob, Cvb);
-        for (int i = 0; i < nocca; ++i)
-            for (int j = 0; j < noccb; ++j)
-                for (int a = 0; a < nvira; ++a)
-                    for (int b = 0; b < nvirb; ++b) {
-                        const double denom =
-                            ea(i) + eb(j) - ea(nocca + a) - eb(noccb + b);
-                        if (denom >= 0.0)
-                            throw std::invalid_argument(
-                                "ump2_analytic_forces: non-negative αβ "
-                                "orbital-energy denominator");
-                        t2ab(i, j, a, b) = ovov_ab(i, a, j, b) / denom;
-                    }
-    }
-
-    // --- Unrelaxed 1-RDM intermediates (PySCF _gamma1_intermediates) ----
-    // dooa = −½ Σ t2aa t2aa − Σ t2ab t2ab;  dvva = +½ Σ t2aa t2aa + Σ t2ab
-    RealMatrix dooa = xt::zeros<double>({nocca, nocca});
-    RealMatrix doob = xt::zeros<double>({noccb, noccb});
-    RealMatrix dvva = xt::zeros<double>({nvira, nvira});
-    RealMatrix dvvb = xt::zeros<double>({nvirb, nvirb});
-    for (int i = 0; i < nocca; ++i)
-        for (int j = 0; j < nocca; ++j) {
-            double s = 0.0;
-            for (int m = 0; m < nocca; ++m)
-                for (int e = 0; e < nvira; ++e)
-                    for (int f = 0; f < nvira; ++f)
-                        s += t2aa(i, m, e, f) * t2aa(j, m, e, f);
-            dooa(i, j) -= 0.5 * s;
-            s = 0.0;
-            for (int m = 0; m < noccb; ++m)
-                for (int e = 0; e < nvira; ++e)
-                    for (int f = 0; f < nvirb; ++f)
-                        s += t2ab(i, m, e, f) * t2ab(j, m, e, f);
-            dooa(i, j) -= s;
-        }
-    for (int i = 0; i < noccb; ++i)
-        for (int j = 0; j < noccb; ++j) {
-            double s = 0.0;
-            for (int m = 0; m < noccb; ++m)
-                for (int e = 0; e < nvirb; ++e)
-                    for (int f = 0; f < nvirb; ++f)
-                        s += t2bb(i, m, e, f) * t2bb(j, m, e, f);
-            doob(i, j) -= 0.5 * s;
-            s = 0.0;
-            for (int m = 0; m < nocca; ++m)
-                for (int e = 0; e < nvira; ++e)
-                    for (int f = 0; f < nvirb; ++f)
-                        s += t2ab(m, i, e, f) * t2ab(m, j, e, f);
-            doob(i, j) -= s;
-        }
-    for (int a = 0; a < nvira; ++a)
-        for (int b = 0; b < nvira; ++b) {
-            double s = 0.0;
-            for (int m = 0; m < nocca; ++m)
-                for (int n_ = 0; n_ < nocca; ++n_)
-                    for (int e = 0; e < nvira; ++e)
-                        s += t2aa(m, n_, a, e) * t2aa(m, n_, b, e);
-            dvva(b, a) += 0.5 * s;
-            s = 0.0;
-            for (int m = 0; m < nocca; ++m)
-                for (int n_ = 0; n_ < noccb; ++n_)
-                    for (int e = 0; e < nvirb; ++e)
-                        s += t2ab(m, n_, a, e) * t2ab(m, n_, b, e);
-            dvva(b, a) += s;
-        }
-    for (int a = 0; a < nvirb; ++a)
-        for (int b = 0; b < nvirb; ++b) {
-            double s = 0.0;
-            for (int m = 0; m < noccb; ++m)
-                for (int n_ = 0; n_ < noccb; ++n_)
-                    for (int e = 0; e < nvirb; ++e)
-                        s += t2bb(m, n_, a, e) * t2bb(m, n_, b, e);
-            dvvb(b, a) += 0.5 * s;
-            s = 0.0;
-            for (int m = 0; m < nocca; ++m)
-                for (int n_ = 0; n_ < noccb; ++n_)
-                    for (int e = 0; e < nvira; ++e)
-                        s += t2ab(m, n_, e, a) * t2ab(m, n_, e, b);
-            dvvb(b, a) += s;
-        }
-
-    // part_dm2aa[i,u,v,j] = ½ (part[i,j,u,v] − part[i,j,v,u])
-    // part[i,j,u,v] = Σ_ab t2aa[i,j,a,b] Cva[u,a] Cva[v,b]
-    auto make_part_ss = [&](const xt::xtensor<double, 4>& t2,
-                            const RealMatrix& Cv, int no, int nv) {
-        xt::xtensor<double, 4> part = xt::zeros<double>({no, no, n, n});
-        for (int i = 0; i < no; ++i)
-            for (int j = 0; j < no; ++j)
-                for (int u = 0; u < n; ++u)
-                    for (int v = 0; v < n; ++v) {
-                        double s = 0.0;
-                        for (int a = 0; a < nv; ++a)
-                            for (int b = 0; b < nv; ++b)
-                                s += t2(i, j, a, b) * Cv(u, a) * Cv(v, b);
-                        part(i, j, u, v) = s;
-                    }
-        xt::xtensor<double, 4> part_dm2 = xt::zeros<double>({no, n, n, no});
-        for (int i = 0; i < no; ++i)
-            for (int j = 0; j < no; ++j)
-                for (int u = 0; u < n; ++u)
-                    for (int v = 0; v < n; ++v)
-                        part_dm2(i, u, v, j) =
-                            0.5 * (part(i, j, u, v) - part(i, j, v, u));
-        return part_dm2;
-    };
-    const xt::xtensor<double, 4> part_dm2aa =
-        make_part_ss(t2aa, Cva, nocca, nvira);
-    const xt::xtensor<double, 4> part_dm2bb =
-        make_part_ss(t2bb, Cvb, noccb, nvirb);
-    // part_dm2ab[i,p,q,j] = Σ_ab t2ab[i,j,a,b] Cva[p,a] Cvb[q,b]
-    xt::xtensor<double, 4> part_dm2ab = xt::zeros<double>({nocca, n, n, noccb});
-    for (int i = 0; i < nocca; ++i)
-        for (int j = 0; j < noccb; ++j)
-            for (int p = 0; p < n; ++p)
-                for (int q = 0; q < n; ++q) {
-                    double s = 0.0;
-                    for (int a = 0; a < nvira; ++a)
-                        for (int b = 0; b < nvirb; ++b)
-                            s += t2ab(i, j, a, b) * Cva(p, a) * Cvb(q, b);
-                    part_dm2ab(i, p, q, j) = s;
-                }
-
-    // Full AO non-separable 2-RDM Gamma_a / Gamma_b (chemist pqrs).
-    // Alpha buffer (PySCF dm2bufa before pack_tril):
-    //   Coa[p]*part_aa[i,q,r,j]*Coa[s] + Coa[q]*part_aa[i,p,r,j]*Coa[s]
-    // + Coa[p]*part_ab[i,q,r,j]*Cob[s] + Coa[q]*part_ab[i,p,r,j]*Cob[s]
-    // then (r,s) symmetrization × ½ (s2kl diagonal packing).
-    xt::xtensor<double, 4> Gamma_a = xt::zeros<double>({n, n, n, n});
-    for (int p = 0; p < n; ++p)
-        for (int q = 0; q < n; ++q)
-            for (int r = 0; r < n; ++r)
-                for (int s = 0; s < n; ++s) {
-                    double acc = 0.0;
-                    for (int i = 0; i < nocca; ++i)
-                        for (int j = 0; j < nocca; ++j) {
-                            acc +=
-                                Coa(p, i) * part_dm2aa(i, q, r, j) * Coa(s, j);
-                            acc +=
-                                Coa(q, i) * part_dm2aa(i, p, r, j) * Coa(s, j);
-                        }
-                    for (int i = 0; i < nocca; ++i)
-                        for (int j = 0; j < noccb; ++j) {
-                            acc +=
-                                Coa(p, i) * part_dm2ab(i, q, r, j) * Cob(s, j);
-                            acc +=
-                                Coa(q, i) * part_dm2ab(i, p, r, j) * Cob(s, j);
-                        }
-                    Gamma_a(p, q, r, s) = acc;
-                }
-    {
-        const xt::xtensor<double, 4> Gs = Gamma_a;
-        for (int p = 0; p < n; ++p)
-            for (int q = 0; q < n; ++q)
-                for (int r = 0; r < n; ++r)
-                    for (int s = 0; s < n; ++s)
-                        Gamma_a(p, q, r, s) =
-                            0.5 * (Gs(p, q, r, s) + Gs(p, q, s, r));
-    }
-
-    // Beta buffer (PySCF dm2bufb):
-    //   ss: Cob[p]*part_bb[i,q,r,j]*Cob[s] + Cob[q]*part_bb[i,p,r,j]*Cob[s]
-    //   os: tmp_iqrs = part_ab[i,q,r,j]*Cob[s] + part_ab[i,q,s,j]*Cob[r]
-    //       dm2bufb(s,r,p,q) += Coa[p,i]*tmp_iqrs
-    // then (r,s) symmetrization × ½.
-    xt::xtensor<double, 4> Gamma_b = xt::zeros<double>({n, n, n, n});
-    for (int p = 0; p < n; ++p)
-        for (int q = 0; q < n; ++q)
-            for (int r = 0; r < n; ++r)
-                for (int s = 0; s < n; ++s) {
-                    double acc = 0.0;
-                    for (int i = 0; i < noccb; ++i)
-                        for (int j = 0; j < noccb; ++j) {
-                            acc +=
-                                Cob(p, i) * part_dm2bb(i, q, r, j) * Cob(s, j);
-                            acc +=
-                                Cob(q, i) * part_dm2bb(i, p, r, j) * Cob(s, j);
-                        }
-                    Gamma_b(p, q, r, s) = acc;
-                }
-    for (int p = 0; p < n; ++p)
-        for (int q = 0; q < n; ++q)
-            for (int r = 0; r < n; ++r)
-                for (int s = 0; s < n; ++s) {
-                    double acc = 0.0;
-                    for (int i = 0; i < nocca; ++i)
-                        for (int j = 0; j < noccb; ++j) {
-                            acc +=
-                                Coa(p, i) * part_dm2ab(i, q, r, j) * Cob(s, j);
-                            acc +=
-                                Coa(p, i) * part_dm2ab(i, q, s, j) * Cob(r, j);
-                        }
-                    Gamma_b(s, r, p, q) += acc;
-                }
-    {
-        const xt::xtensor<double, 4> Gs = Gamma_b;
-        for (int p = 0; p < n; ++p)
-            for (int q = 0; q < n; ++q)
-                for (int r = 0; r < n; ++r)
-                    for (int s = 0; s < n; ++s)
-                        Gamma_b(p, q, r, s) =
-                            0.5 * (Gs(p, q, r, s) + Gs(p, q, s, r));
-    }
-
-    // Imat_σ[α,β] = Σ_{p,r,s} (p α | r s) Gamma_σ[p, β, r, s]
-    RealMatrix Imata = xt::zeros<double>({n, n});
-    RealMatrix Imatb = xt::zeros<double>({n, n});
-    for (int p = 0; p < n; ++p)
-        for (int alpha = 0; alpha < n; ++alpha)
-            for (int beta = 0; beta < n; ++beta) {
-                double aa = 0.0, bb = 0.0;
-                for (int r = 0; r < n; ++r)
-                    for (int s = 0; s < n; ++s) {
-                        aa += eri(p, alpha, r, s) * Gamma_a(p, beta, r, s);
-                        bb += eri(p, alpha, r, s) * Gamma_b(p, beta, r, s);
-                    }
-                Imata(alpha, beta) += aa;
-                Imatb(alpha, beta) += bb;
-            }
+    const xt::xtensor<double, 4> t2aa = same_spin_amplitudes(eri, alpha, "αα");
+    const xt::xtensor<double, 4> t2bb = same_spin_amplitudes(eri, beta, "ββ");
+    const xt::xtensor<double, 4> t2ab = opposite_spin_amplitudes(eri, alpha, beta);
+    const CorrelationBlocks blocks_a = spin_correlation(t2aa, t2ab, Spin::alpha);
+    const CorrelationBlocks blocks_b = spin_correlation(t2bb, t2ab, Spin::beta);
+    // The beta-alpha contribution exchanges the two symmetric AO pairs.
+    auto gamma_a = ump2_pair_density(t2ab, alpha.Co, alpha.Cv, beta.Co, beta.Cv);
+    xt::xtensor<double, 4> gamma_b = xt::transpose(gamma_a, {2, 3, 0, 1});
+    add_pair_density<false>(t2aa, alpha.Co, alpha.Cv, alpha.Co, alpha.Cv, gamma_a);
+    add_pair_density<false>(t2bb, beta.Co, beta.Cv, beta.Co, beta.Cv, gamma_b);
 
     xt::xtensor<double, 2> de = xt::zeros<double>({natm, 3});
     const RealMatrix P_hf_a = det.density(Spin::alpha);
     const RealMatrix P_hf_b = det.density(Spin::beta);
-    const RealMatrix P_hf = P_hf_a + P_hf_b;
+    const IntegralDerivPack dpack{pack};
 
-    // vhf1[A,spin,d,μ,ν] from skeleton int2e_ip1 (bra nabla, sign-flipped
-    // to match PySCF) + non-separable 2-RDM · dERI.
-    xt::xtensor<double, 5> vhf1 = xt::zeros<double>({natm, 2, 3, n, n});
-    {
-        const ShellBlockPairList bpl{pack, /*thr=*/1e-14};
-        const int n_blocks = static_cast<int>(bpl.blocks.size());
-        std::vector<int> block_to_atom(bpl.blocks.size(), -1);
-        for (std::size_t b = 0; b < bpl.blocks.size(); ++b) {
-            const auto& Bl = bpl.blocks[b];
-            for (int a = 0; a < natm; ++a) {
-                const double dx = Bl.center[0] - pack.atoms[a].pos[0];
-                const double dy = Bl.center[1] - pack.atoms[a].pos[1];
-                const double dz = Bl.center[2] - pack.atoms[a].pos[2];
-                if (dx * dx + dy * dy + dz * dz < 1e-20) {
-                    block_to_atom[b] = a;
-                    break;
-                }
-            }
-        }
-        for (int bi = 0; bi < n_blocks; ++bi) {
-            const int A = block_to_atom[static_cast<std::size_t>(bi)];
-            if (A < 0)
-                continue;
-            const auto& BA = bpl.blocks[static_cast<std::size_t>(bi)];
-            for (int bj = 0; bj < n_blocks; ++bj) {
-                const auto& BB = bpl.blocks[static_cast<std::size_t>(bj)];
-                for (int bk = 0; bk < n_blocks; ++bk) {
-                    const auto& BC = bpl.blocks[static_cast<std::size_t>(bk)];
-                    for (int bl = 0; bl < n_blocks; ++bl) {
-                        const auto& BD =
-                            bpl.blocks[static_cast<std::size_t>(bl)];
-                        const int na = BA.n_cart, nb = BB.n_cart,
-                                  nc = BC.n_cart, nd = BD.n_cart;
-                        const int block_n = na * nb * nc * nd;
-                        std::vector<double> deriv(
-                            static_cast<std::size_t>(3 * block_n), 0.0);
-                        native::rys_eri_block_deriv(BA, BB, BC, BD,
-                                                    /*deriv_center=*/0,
-                                                    deriv.data());
-                        for (int ia = 0; ia < na; ++ia) {
-                            const int p = BA.ao_start + ia;
-                            for (int ib = 0; ib < nb; ++ib) {
-                                const int q = BB.ao_start + ib;
-                                for (int ic = 0; ic < nc; ++ic) {
-                                    const int r = BC.ao_start + ic;
-                                    for (int id = 0; id < nd; ++id) {
-                                        const int s = BD.ao_start + id;
-                                        const int ao =
-                                            ((ia * nb + ib) * nc + ic) * nd
-                                            + id;
-                                        const double ga = Gamma_a(p, q, r, s);
-                                        const double gb = Gamma_b(p, q, r, s);
-                                        for (int ax = 0; ax < 3; ++ax) {
-                                            const double der =
-                                                -deriv[static_cast<std::size_t>(
-                                                    ax * block_n + ao)];
-                                            de(A, ax) -= 2.0 * der * ga;
-                                            de(A, ax) -= 2.0 * der * gb;
-                                            // UHF vhf1 (PySCF): J from P_tot,
-                                            // −K from P_σ (no ½).
-                                            vhf1(A, 0, ax, r, s) +=
-                                                der * P_hf(p, q);
-                                            vhf1(A, 1, ax, r, s) +=
-                                                der * P_hf(p, q);
-                                            vhf1(A, 0, ax, r, q) -=
-                                                der * P_hf_a(p, s);
-                                            vhf1(A, 1, ax, r, q) -=
-                                                der * P_hf_b(p, s);
-                                            vhf1(A, 0, ax, p, q) +=
-                                                der * P_hf(r, s);
-                                            vhf1(A, 1, ax, p, q) +=
-                                                der * P_hf(r, s);
-                                            vhf1(A, 0, ax, p, s) -=
-                                                der * P_hf_a(q, r);
-                                            vhf1(A, 1, ax, p, s) -=
-                                                der * P_hf_b(q, r);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    RealMatrix dm1a = unrelaxed_density(blocks_a.oo, blocks_a.vv, 0.5);
+    RealMatrix dm1b = unrelaxed_density(blocks_b.oo, blocks_b.vv, 0.5);
+    RealMatrix Ia = lagrangian_mo(pair_lagrangian(eri, gamma_a), pack.S, alpha.C);
+    RealMatrix Ib = lagrangian_mo(pair_lagrangian(eri, gamma_b), pack.S, beta.C);
+    RealMatrix Ga;
+    RealMatrix Gb;
+    g_uhf(eri, alpha.to_ao(dm1a), beta.to_ao(dm1b), Ga, Gb);
+    const RealMatrix Xa = rotation_gradient(alpha, Ga, Ia);
+    const RealMatrix Xb = rotation_gradient(beta, Gb, Ib);
 
-    IntegralDerivPack dpack{pack};
-
-    // Unrelaxed dm1_mo (PySCF: (doo+doo.T)*0.5)
-    RealMatrix dm1a = xt::zeros<double>({nmoa, nmoa});
-    RealMatrix dm1b = xt::zeros<double>({nmob, nmob});
-    for (int i = 0; i < nocca; ++i)
-        for (int j = 0; j < nocca; ++j)
-            dm1a(i, j) = 0.5 * (dooa(i, j) + dooa(j, i));
-    for (int a = 0; a < nvira; ++a)
-        for (int b = 0; b < nvira; ++b)
-            dm1a(nocca + a, nocca + b) = 0.5 * (dvva(a, b) + dvva(b, a));
-    for (int i = 0; i < noccb; ++i)
-        for (int j = 0; j < noccb; ++j)
-            dm1b(i, j) = 0.5 * (doob(i, j) + doob(j, i));
-    for (int a = 0; a < nvirb; ++a)
-        for (int b = 0; b < nvirb; ++b)
-            dm1b(noccb + a, noccb + b) = 0.5 * (dvvb(a, b) + dvvb(b, a));
-
-    // Imat_mo = − C† Imat S C
-    auto to_mo = [&](const RealMatrix& Imat, const RealMatrix& C) {
-        const RealMatrix IS = xt::linalg::dot(Imat, pack.S);
-        return -xt::linalg::dot(xt::transpose(C), xt::linalg::dot(IS, C));
-    };
-    RealMatrix Imata_mo = to_mo(Imata, Ca);
-    RealMatrix Imatb_mo = to_mo(Imatb, Cb);
-
-    // Xvo = C_v† G[dm1_ao] C_o + I_ov† − I_vo
-    RealMatrix dm1_ao_a =
-        xt::linalg::dot(Ca, xt::linalg::dot(dm1a, xt::transpose(Ca)));
-    RealMatrix dm1_ao_b =
-        xt::linalg::dot(Cb, xt::linalg::dot(dm1b, xt::transpose(Cb)));
-    RealMatrix Ga, Gb;
-    g_uhf(eri, dm1_ao_a, dm1_ao_b, Ga, Gb);
-    RealMatrix Xvo =
-        xt::linalg::dot(xt::transpose(Cva), xt::linalg::dot(Ga, Coa));
-    RealMatrix XVO =
-        xt::linalg::dot(xt::transpose(Cvb), xt::linalg::dot(Gb, Cob));
-    for (int a = 0; a < nvira; ++a)
-        for (int i = 0; i < nocca; ++i)
-            Xvo(a, i) += Imata_mo(i, nocca + a) - Imata_mo(nocca + a, i);
-    for (int a = 0; a < nvirb; ++a)
-        for (int i = 0; i < noccb; ++i)
-            XVO(a, i) += Imatb_mo(i, noccb + a) - Imatb_mo(noccb + a, i);
-
-    // Z-vector: (A+B) Z = −X  via dense solve on the unrestricted Hessian.
-    const int rota = nvira * nocca;
-    const int rotb = nvirb * noccb;
-    const int nrot = rota + rotb;
-    // MO-ERI blocks for (A+B)
-    const xt::xtensor<double, 4> ovov_aa =
-        ao2mo_mixed(eri, Cva, Coa, Cva, Coa); // (ai|bj)
-    const xt::xtensor<double, 4> oovv_aa =
-        ao2mo_mixed(eri, Coa, Coa, Cva, Cva); // (ij|ab)
-    const xt::xtensor<double, 4> ovov_bb = ao2mo_mixed(eri, Cvb, Cob, Cvb, Cob);
-    const xt::xtensor<double, 4> oovv_bb = ao2mo_mixed(eri, Cob, Cob, Cvb, Cvb);
-    const xt::xtensor<double, 4> ovov_ab = ao2mo_mixed(eri, Cva, Coa, Cvb, Cob);
-
-    auto apply_aplus = [&](const RealVector& v) {
-        RealVector y = xt::zeros<double>({static_cast<std::size_t>(nrot)});
-        for (int a = 0; a < nvira; ++a)
-            for (int i = 0; i < nocca; ++i) {
-                const int p = a * nocca + i;
-                double acc = (ea(nocca + a) - ea(i)) * v(p);
-                for (int b = 0; b < nvira; ++b)
-                    for (int j = 0; j < nocca; ++j)
-                        acc += (2.0 * ovov_aa(a, i, b, j) - oovv_aa(i, j, a, b)
-                                - ovov_aa(a, j, b, i))
-                               * v(b * nocca + j);
-                for (int b = 0; b < nvirb; ++b)
-                    for (int j = 0; j < noccb; ++j)
-                        acc +=
-                            2.0 * ovov_ab(a, i, b, j) * v(rota + b * noccb + j);
-                y(p) = acc;
-            }
-        for (int a = 0; a < nvirb; ++a)
-            for (int i = 0; i < noccb; ++i) {
-                const int p = rota + a * noccb + i;
-                double acc = (eb(noccb + a) - eb(i)) * v(p);
-                for (int b = 0; b < nvirb; ++b)
-                    for (int j = 0; j < noccb; ++j)
-                        acc += (2.0 * ovov_bb(a, i, b, j) - oovv_bb(i, j, a, b)
-                                - ovov_bb(a, j, b, i))
-                               * v(rota + b * noccb + j);
-                for (int b = 0; b < nvira; ++b)
-                    for (int j = 0; j < nocca; ++j)
-                        acc += 2.0 * ovov_ab(b, j, a, i) * v(b * nocca + j);
-                y(p) = acc;
-            }
-        return y;
-    };
+    // Z-vector: (A+B) Z = −X
+    const int rota = alpha.nvir * alpha.nocc;
+    const int nrot = rota + beta.nvir * beta.nocc;
     RealMatrix Aplus = xt::zeros<double>({nrot, nrot});
-    for (int p = 0; p < nrot; ++p) {
-        RealVector e = xt::zeros<double>({static_cast<std::size_t>(nrot)});
-        e(p) = 1.0;
-        const RealVector col = apply_aplus(e);
-        for (int q = 0; q < nrot; ++q)
-            Aplus(q, p) = col(q);
-    }
+    same_spin_hessian(eri, alpha, 0, Aplus);
+    same_spin_hessian(eri, beta, rota, Aplus);
+    opposite_spin_hessian(eri, alpha, beta, Aplus);
     RealVector rhs = xt::zeros<double>({static_cast<std::size_t>(nrot)});
-    for (int a = 0; a < nvira; ++a)
-        for (int i = 0; i < nocca; ++i)
-            rhs(a * nocca + i) = -Xvo(a, i);
-    for (int a = 0; a < nvirb; ++a)
-        for (int i = 0; i < noccb; ++i)
-            rhs(rota + a * noccb + i) = -XVO(a, i);
-    const RealVector zvec = xt::linalg::solve(Aplus, rhs);
-    for (int a = 0; a < nvira; ++a)
-        for (int i = 0; i < nocca; ++i) {
-            dm1a(nocca + a, i) = zvec(a * nocca + i);
-            dm1a(i, nocca + a) = zvec(a * nocca + i);
-        }
-    for (int a = 0; a < nvirb; ++a)
-        for (int i = 0; i < noccb; ++i) {
-            dm1b(noccb + a, i) = zvec(rota + a * noccb + i);
-            dm1b(i, noccb + a) = zvec(rota + a * noccb + i);
-        }
+    std::ranges::transform(Xa, rhs.begin(), std::negate{});
+    std::ranges::transform(Xb, rhs.begin() + rota, std::negate{});
+    const RealVector zvec = ump2_orbital_response(Aplus, rhs);
+    relax_density(alpha, zvec, 0, dm1a);
+    relax_density(beta, zvec, rota, dm1b);
+    hermitianize(alpha, Ia);
+    hermitianize(beta, Ib);
+    const RealMatrix im1 = alpha.to_ao(Ia) + beta.to_ao(Ib);
+    RealMatrix W_hf = xt::zeros<double>({n, n});
+    add_reference_weighted(alpha, 1.0, W_hf);
+    add_reference_weighted(beta, 1.0, W_hf);
+    const RealMatrix zeta = weighted_density(alpha, dm1a) + weighted_density(beta, dm1b) + W_hf;
 
-    // Hermitianize I_vo blocks
-    for (int i = 0; i < nocca; ++i)
-        for (int a = 0; a < nvira; ++a)
-            Imata_mo(nocca + a, i) = Imata_mo(i, nocca + a);
-    for (int i = 0; i < noccb; ++i)
-        for (int a = 0; a < nvirb; ++a)
-            Imatb_mo(noccb + a, i) = Imatb_mo(i, noccb + a);
-    const RealMatrix im1 =
-        xt::linalg::dot(Ca, xt::linalg::dot(Imata_mo, xt::transpose(Ca)))
-        + xt::linalg::dot(Cb, xt::linalg::dot(Imatb_mo, xt::transpose(Cb)));
-
-    // zeta_σ
-    auto make_zeta = [&](const RealMatrix& C, const RealVector& eps,
-                         const RealMatrix& dm1mo, int nocc, int nmo) {
-        RealMatrix zeta_mo = xt::zeros<double>({nmo, nmo});
-        for (int p = 0; p < nmo; ++p)
-            for (int q = 0; q < nmo; ++q)
-                zeta_mo(p, q) = 0.5 * (eps(p) + eps(q));
-        for (int a = 0; a < nmo - nocc; ++a)
-            for (int i = 0; i < nocc; ++i) {
-                zeta_mo(nocc + a, i) = eps(i);
-                zeta_mo(i, nocc + a) = eps(i);
-            }
-        for (int p = 0; p < nmo; ++p)
-            for (int q = 0; q < nmo; ++q)
-                zeta_mo(p, q) *= dm1mo(p, q);
-        return xt::linalg::dot(C, xt::linalg::dot(zeta_mo, xt::transpose(C)));
-    };
-    RealMatrix zeta_a = make_zeta(Ca, ea, dm1a, nocca, nmoa);
-    RealMatrix zeta_b = make_zeta(Cb, eb, dm1b, noccb, nmob);
-
-    dm1_ao_a = xt::linalg::dot(Ca, xt::linalg::dot(dm1a, xt::transpose(Ca)));
-    dm1_ao_b = xt::linalg::dot(Cb, xt::linalg::dot(dm1b, xt::transpose(Cb)));
+    const RealMatrix dm1_ao_a = alpha.to_ao(dm1a);
+    const RealMatrix dm1_ao_b = beta.to_ao(dm1b);
     const RealMatrix dm1_sym_a = dm1_ao_a + xt::transpose(dm1_ao_a);
     const RealMatrix dm1_sym_b = dm1_ao_b + xt::transpose(dm1_ao_b);
-    RealMatrix G_s1a, G_s1b;
-    g_uhf(eri, dm1_sym_a, dm1_sym_b, G_s1a, G_s1b);
-    const RealMatrix P_occ_a = xt::linalg::dot(Coa, xt::transpose(Coa));
-    const RealMatrix P_occ_b = xt::linalg::dot(Cob, xt::transpose(Cob));
-    // PySCF: 0.5 * (Pocc_a G_a Pocc_a + Pocc_b G_b Pocc_b)
-    const RealMatrix vhf_s1occ =
-        0.5
-        * (xt::linalg::dot(P_occ_a, xt::linalg::dot(G_s1a, P_occ_a))
-           + xt::linalg::dot(P_occ_b, xt::linalg::dot(G_s1b, P_occ_b)));
-
+    g_uhf(eri, dm1_sym_a, dm1_sym_b, Ga, Gb);
+    const RealMatrix P_occ_a = xt::linalg::dot(alpha.Co, xt::transpose(alpha.Co));
+    const RealMatrix P_occ_b = xt::linalg::dot(beta.Co, xt::transpose(beta.Co));
+    const RealMatrix vhf_s1occ = 0.5 * (xt::linalg::dot(P_occ_a, xt::linalg::dot(Ga, P_occ_a)) +
+                                        xt::linalg::dot(P_occ_b, xt::linalg::dot(Gb, P_occ_b)));
     const RealMatrix dm1pa = P_hf_a + dm1_ao_a * 2.0;
     const RealMatrix dm1pb = P_hf_b + dm1_ao_b * 2.0;
-    const RealMatrix dm1_tot = P_hf + dm1_ao_a + dm1_ao_b;
+    const RealMatrix P = P_hf_a + P_hf_b;
+    const RealMatrix dm1_tot = P + dm1_ao_a + dm1_ao_b;
+    const RealMatrix dm1p = dm1pa + dm1pb;
+    contract_derivatives(pack, de, [&](int p, int q, int r, int s) {
+        // Only the spin sum of Gamma is symmetric under bra-ket exchange.
+        return 2 * (gamma_a(p, q, r, s) + gamma_b(p, q, r, s)) + P(p, q) * dm1p(r, s) + P(r, s) * dm1p(p, q) -
+               exchange(P_hf_a, dm1pa, p, q, r, s) - exchange(P_hf_b, dm1pb, p, q, r, s);
+    });
 
-    // HF energy-weighted density (factor-1 occupations per spin)
-    RealMatrix W_hf = xt::zeros<double>({n, n});
-    for (int i = 0; i < nocca; ++i)
-        for (int mu = 0; mu < n; ++mu)
-            for (int nu = 0; nu < n; ++nu)
-                W_hf(mu, nu) += ea(i) * Ca(mu, i) * Ca(nu, i);
-    for (int i = 0; i < noccb; ++i)
-        for (int mu = 0; mu < n; ++mu)
-            for (int nu = 0; nu < n; ++nu)
-                W_hf(mu, nu) += eb(i) * Cb(mu, i) * Cb(nu, i);
-    RealMatrix zeta = zeta_a + zeta_b + W_hf;
-
-    for (int A = 0; A < natm; ++A) {
-        for (int d = 0; d < 3; ++d) {
-            const RealMatrix dS =
-                xt::view(dpack.dS, A, d, xt::all(), xt::all());
-            const RealMatrix dH =
-                xt::view(dpack.dT, A, d, xt::all(), xt::all())
-                + xt::view(dpack.dV, A, d, xt::all(), xt::all());
-            const RealMatrix v1a =
-                xt::view(vhf1, A, 0, d, xt::all(), xt::all());
-            const RealMatrix v1b =
-                xt::view(vhf1, A, 1, d, xt::all(), xt::all());
-
-            de(A, d) += xt::sum(dS * im1)();
-            de(A, d) += xt::sum(dH * xt::transpose(dm1_tot))();
-            de(A, d) -= xt::sum(dS * zeta)();
-            de(A, d) -= xt::sum(dS * vhf_s1occ)();
-            de(A, d) -= xt::sum(v1a * dm1pa)();
-            de(A, d) -= xt::sum(v1b * dm1pb)();
+    for (int A = 0; A < natm; ++A)
+    {
+        for (int d = 0; d < 3; ++d)
+        {
+            add_one_electron(dpack, A, d, im1, dm1_tot, zeta, vhf_s1occ, de(A, d));
             de(A, d) += dpack.dV_nuc(A, d);
         }
     }
@@ -1014,7 +730,4 @@ GradientResult ump2_analytic_forces(const Frame& frame,
     return GradientResult{FromHartreeBohr{}, de, e_scf_ha + e_corr_ha};
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

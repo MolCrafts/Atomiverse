@@ -10,17 +10,16 @@
 
 using namespace ATV;
 
-TEST(UnitConstants, ConvertAngstromToBohrUsesAngstromInBohr) {
-    const AccReal bohr = units::convert(AccReal(5.43), units::Length::Angstrom,
-                                        units::Length::Bohr);
+TEST(UnitConstants, ConvertAngstromToBohrUsesAngstromInBohr)
+{
+    const AccReal bohr = units::convert(static_cast<AccReal>(5.43), units::Length::Angstrom, units::Length::Bohr);
     EXPECT_NEAR(bohr, 5.43 * units::kAngstromInBohr, 1e-12);
 }
 
-TEST(UnitConstants, ConvertBohrToAngstromInvertsAngstromToBohr) {
+TEST(UnitConstants, ConvertBohrToAngstromInvertsAngstromToBohr)
+{
     const AccReal a = 5.43;
-    const AccReal b =
-        units::convert(a, units::Length::Angstrom, units::Length::Bohr);
-    const AccReal back =
-        units::convert(b, units::Length::Bohr, units::Length::Angstrom);
+    const AccReal b = units::convert(a, units::Length::Angstrom, units::Length::Bohr);
+    const AccReal back = units::convert(b, units::Length::Bohr, units::Length::Angstrom);
     EXPECT_NEAR(back, a, 1e-12);
 }

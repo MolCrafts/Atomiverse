@@ -3,9 +3,11 @@
 #include "atomiverse/cuda/scf/rt_td.cuh"
 #include <gtest/gtest.h>
 
-namespace {
+namespace
+{
 using namespace ATV::cuda::scf;
-TEST(RTTDHF, RunRejectsOpenShellBeforeSCF) {
+TEST(RTTDHF, RunRejectsOpenShellBeforeSCF)
+{
     RHF hf;
     ATV::cpu::Frame frame(1);
     frame.span(ATV::kAtom_atomic_number)[0] = 1;

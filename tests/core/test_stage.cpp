@@ -14,19 +14,20 @@
 
 using namespace ATV;
 
-TEST(Stage, KindOfRoutesSelfConsistencyPhasesToScf) {
+TEST(Stage, KindOfRoutesSelfConsistencyPhasesToScf)
+{
     // ADL tag dispatch, exactly like evaluate::kind_of.
     EXPECT_EQ(kind_of(scf::Phase::fock), PhaseKind::SCF);
     EXPECT_EQ(kind_of(scf::Phase::check), PhaseKind::SCF);
-    static_assert(kind_of(scf::Phase::fock) == PhaseKind::SCF,
-                  "every scf::Phase routes to PhaseKind::SCF");
+    static_assert(kind_of(scf::Phase::fock) == PhaseKind::SCF, "every scf::Phase routes to PhaseKind::SCF");
     EXPECT_EQ(nddo::kind_of(nddo::Phase{}), PhaseKind::SCF);
     EXPECT_EQ(scc::kind_of(scc::Phase{}), PhaseKind::SCF);
     EXPECT_EQ(gpw::kind_of(gpw::Phase{}), PhaseKind::SCF);
     EXPECT_EQ(pw::kind_of(pw::Phase{}), PhaseKind::SCF);
 }
 
-TEST(Stage, SlotOfOrdersSelfConsistencyPhases) {
+TEST(Stage, SlotOfOrdersSelfConsistencyPhases)
+{
     // Driver-like phase order frozen for the private cycle.
     EXPECT_EQ(slot_of(scf::Phase::fock), 0);
     EXPECT_EQ(slot_of(scf::Phase::mix), 1);
@@ -42,7 +43,8 @@ TEST(Stage, SlotOfOrdersSelfConsistencyPhases) {
     EXPECT_EQ(slot_of(scc::Phase::check), 4);
 }
 
-TEST(Stage, SlotCountCountsPhasesOfEachSelfConsistencyEnum) {
+TEST(Stage, SlotCountCountsPhasesOfEachSelfConsistencyEnum)
+{
     EXPECT_EQ(slot_count<scf::Phase>(), 5);
     EXPECT_EQ(slot_count<nddo::Phase>(), 4);
     EXPECT_EQ(slot_count<scc::Phase>(), 5);
@@ -50,9 +52,9 @@ TEST(Stage, SlotCountCountsPhasesOfEachSelfConsistencyEnum) {
     EXPECT_EQ(slot_count<pw::Phase>(), 5);
 }
 
-TEST(Stage, PhaseNamesListsSelfConsistencyPhasesInSlotOrder) {
-    const std::vector<std::string> nddo_names =
-        nddo::phase_names(nddo::Phase{});
+TEST(Stage, PhaseNamesListsSelfConsistencyPhasesInSlotOrder)
+{
+    const std::vector<std::string> nddo_names = nddo::phase_names(nddo::Phase{});
     ASSERT_EQ(nddo_names.size(), 4u);
     EXPECT_EQ(nddo_names[0], "diagonalize");
     EXPECT_EQ(nddo_names[1], "density");
@@ -68,7 +70,8 @@ TEST(Stage, PhaseNamesListsSelfConsistencyPhasesInSlotOrder) {
     EXPECT_EQ(scc_names[4], "check");
 }
 
-TEST(Stage, MakeBindingCarriesScfKindSlotAndOrder) {
+TEST(Stage, MakeBindingCarriesScfKindSlotAndOrder)
+{
     // make_binding fuses the discriminant with the slot so the two can never disagree.
     const DefaultBinding b = make_binding(scf::Phase::fock, 0);
     EXPECT_EQ(b.kind, PhaseKind::SCF);

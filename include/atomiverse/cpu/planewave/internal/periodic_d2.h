@@ -1,6 +1,6 @@
 /// @file cpu/planewave/internal/periodic_d2.h
 /// @brief Periodic Grimme D2 on the host: per-species pair parameters and the
-///        energy/force/virial lattice sum (QE 7.6 `mm_dispersion.f90`).
+///        energy/force/virial lattice sum.
 #pragma once
 
 #include <vector>
@@ -9,10 +9,12 @@
 #include "atomiverse/core/planewave/internal/d2.h"
 #include "atomiverse/cpu/planewave/internal/dispersion_term.h"
 
-namespace ATV::cpu::pw::internal {
+namespace ATV::cpu::pw::internal
+{
 
 /// @brief Species of a frame and the D2 parameters of every species pair.
-struct D2Species {
+struct D2Species
+{
     /// @brief Pair parameters for the atomic numbers present in `frame`.
     /// @param frame Atoms with `kAtom_atomic_number`.
     /// @param model Scale and per-element replacements of the Grimme table.
@@ -28,10 +30,9 @@ struct D2Species {
 
 /// @brief Periodic D2 energy, forces and virial of `frame`.
 ///
-/// Every pair and periodic image within `model.cutoff_bohr` (QE
-/// `energy_london`, `force_london`, `stres_london`). Each pair i < j is one
-/// translation orbit over all images; a self pair uses the positive half of
-/// its images, which equals QE's ½ Σ_ij over the full sum.
+/// Every pair and periodic image within `model.cutoff_bohr`. Each pair i < j is
+/// one translation orbit over all images; a self pair uses the positive half of
+/// its images, which equals ½ Σ_ij over the full sum.
 /// @param frame Atoms [Å], atomic numbers and the periodic cell.
 /// @param model Scale, cutoff and per-element parameters.
 /// @return The term in atomic units, forces for every local atom.

@@ -10,9 +10,11 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-cpu::Frame dimer_with_bond(double r) {
+cpu::Frame dimer_with_bond(double r)
+{
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_y)[0] = 0;
@@ -33,8 +35,11 @@ cpu::Frame dimer_with_bond(double r) {
 
 } // namespace
 
-TEST(BondFene, LaunchMatchesAnalyticEnergyAndAttractiveForce) {
-    const double K = 30.0, R0 = 1.5, r = 1.0;
+TEST(BondFene, LaunchMatchesAnalyticEnergyAndAttractiveForce)
+{
+    const double K = 30.0;
+    const double R0 = 1.5;
+    const double r = 1.0;
     const double U = -0.5 * K * R0 * R0 * std::log(1.0 - (r / R0) * (r / R0));
 
     auto f = dimer_with_bond(r);
@@ -54,7 +59,8 @@ TEST(BondFene, LaunchMatchesAnalyticEnergyAndAttractiveForce) {
     bond.destroy({ctx, f});
 }
 
-TEST(BondFene, LaunchThrowsAtOrBeyondR0) {
+TEST(BondFene, LaunchThrowsAtOrBeyondR0)
+{
     auto f = dimer_with_bond(1.5);
     f.meta.get(kEnergy) = 0;
     cpu::Context ctx;
@@ -64,7 +70,8 @@ TEST(BondFene, LaunchThrowsAtOrBeyondR0) {
     bond.destroy({ctx, f});
 }
 
-TEST(BondFene, LaunchRejectsMissingPartnerBeforePartialEvaluation) {
+TEST(BondFene, LaunchRejectsMissingPartnerBeforePartialEvaluation)
+{
     auto f = dimer_with_bond(1.0);
     f.add_bond(0, 1, 0);
     // Simulate a missing halo partner after the valid topology was built.
@@ -81,7 +88,8 @@ TEST(BondFene, LaunchRejectsMissingPartnerBeforePartialEvaluation) {
     bond.destroy({ctx, f});
 }
 
-TEST(BondFene, LaunchRefreshesCachedTuplesAfterAddedTopology) {
+TEST(BondFene, LaunchRefreshesCachedTuplesAfterAddedTopology)
+{
     auto f = dimer_with_bond(1.0);
     cpu::Context ctx;
     cpu::BondFene bond({30.0}, {1.5});
@@ -96,7 +104,8 @@ TEST(BondFene, LaunchRefreshesCachedTuplesAfterAddedTopology) {
     bond.destroy({ctx, f});
 }
 
-TEST(BondFene, LaunchHonoursRequestsAndRefreshesTuplesOnFrameRebinding) {
+TEST(BondFene, LaunchHonoursRequestsAndRefreshesTuplesOnFrameRebinding)
+{
     auto f = dimer_with_bond(1.0);
     cpu::Context ctx;
     cpu::BondFene bond({30.0}, {1.5});
@@ -105,7 +114,8 @@ TEST(BondFene, LaunchHonoursRequestsAndRefreshesTuplesOnFrameRebinding) {
     f.meta.get(kStress).fill(0);
     f.span(kAtom_fx)[0] = f.span(kAtom_fx)[1] = 0;
     bond.launch({ctx, f, 0, 0});
-    const double energy = f.meta.get(kEnergy), force = f.span(kAtom_fx)[0];
+    const double energy = f.meta.get(kEnergy);
+    const double force = f.span(kAtom_fx)[0];
     const auto stress = f.meta.get(kStress);
     auto reordered = f;
     reordered.copy_row_from(f, 0, 1);
@@ -113,19 +123,19 @@ TEST(BondFene, LaunchHonoursRequestsAndRefreshesTuplesOnFrameRebinding) {
     reordered.clear_tag_index();
     reordered.rebuild_tag_index(0, 2);
     for (bool forces : {false, true})
-        for (bool virial : {false, true}) {
+    {
+        for (bool virial : {false, true})
+        {
             reordered.meta.get(kEnergy) = 0;
             reordered.meta.get(kStress).fill(7);
             reordered.span(kAtom_fx)[0] = reordered.span(kAtom_fx)[1] = 8;
             bond.launch({ctx, reordered, 0, 1, forces, virial});
             EXPECT_NEAR(reordered.meta.get(kEnergy), energy, 1e-12);
-            EXPECT_NEAR(reordered.span(kAtom_fx)[1], 8 + (forces ? force : 0),
-                        1e-12);
-            EXPECT_NEAR(reordered.span(kAtom_fx)[0], 8 - (forces ? force : 0),
-                        1e-12);
+            EXPECT_NEAR(reordered.span(kAtom_fx)[1], 8 + (forces ? force : 0), 1e-12);
+            EXPECT_NEAR(reordered.span(kAtom_fx)[0], 8 - (forces ? force : 0), 1e-12);
             for (int d = 0; d < 6; ++d)
-                EXPECT_NEAR(reordered.meta.get(kStress)[d],
-                            7 + (virial ? stress[d] : 0), 1e-12);
+                EXPECT_NEAR(reordered.meta.get(kStress)[d], 7 + (virial ? stress[d] : 0), 1e-12);
         }
+    }
     bond.destroy({ctx, reordered});
 }

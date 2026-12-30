@@ -3,12 +3,11 @@
 import molpy
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse._binding import _cpp
 
 
@@ -36,9 +35,10 @@ def test_evaluate_replaces_charge_at_fixed_total(device):
     frame["atoms"].insert("charge", np.array([0.25, 0.0]))
     keys = set(frame["atoms"].keys())
     k = 14.399645478487882
-    model = av.QEq(2.0, 0.25, device=device)
-    model.set_type(1, 4 * k, 12 * k).set_type(2, 7 * k, 14 * k)
-    evaluation = av.Evaluate(device=device, units="metal").set_evaluator(model)
+    model = atv.md.QEq(2.0, 0.25, device=device)
+    model.set_type(1, 4 * k, 12 * k)
+    model.set_type(2, 7 * k, 14 * k)
+    evaluation = atv.Evaluate(device=device, units="metal").set_evaluator(model)
     evaluation.run(frame)
     assert set(frame["atoms"].keys()) == keys
     np.testing.assert_allclose(frame["atoms"]["charge"], [-0.005, 0.255], atol=1e-12, rtol=0)
@@ -52,8 +52,9 @@ def test_run_publishes_only_charge_in_original_row_order(device):
     frame = _pair()
     keys = set(frame["atoms"].keys())
     k = 14.399645478487882
-    model = av.QEq(cutoff=2.0, qtot=0.25, device=device)
-    assert model.set_type(1, 4 * k, 12 * k).set_type(2, 7 * k, 14 * k) is model
+    model = atv.md.QEq(cutoff=2.0, qtot=0.25, device=device)
+    model.set_type(1, 4 * k, 12 * k)
+    model.set_type(2, 7 * k, 14 * k)
     model.run(frame, units="metal")
     assert model.charges == pytest.approx([-0.005, 0.255], abs=1e-12)
     assert model.net_charge == pytest.approx(0.25, abs=1e-12)
@@ -64,15 +65,11 @@ def test_run_publishes_only_charge_in_original_row_order(device):
 
     # Solve in SI and restore the Frame's charge unit (e).
     e = 1.602176634e-19
-    si = (
-        av.QEq(3.0e-10, device=device)
-        .set_type(1, 4 * k, 12 * k / e)
-        .set_type(2, 7 * k, 14 * k / e)
-    )
+    si = atv.md.QEq(3.0e-10, device=device)
+    si.set_type(1, 4 * k, 12 * k / e)
+    si.set_type(2, 7 * k, 14 * k / e)
     si.run(frame, units="si")
-    np.testing.assert_allclose(
-        si.charges, np.array([-0.12, 0.12]) * e, rtol=1e-12, atol=0
-    )
+    np.testing.assert_allclose(si.charges, np.array([-0.12, 0.12]) * e, rtol=1e-12, atol=0)
     np.testing.assert_allclose(frame["atoms"]["charge"], [-0.12, 0.12], rtol=1e-12)
     assert frame.meta["units_style"] == "metal"
 
@@ -81,9 +78,9 @@ def test_run_publishes_only_charge_in_original_row_order(device):
 def test_run_includes_translated_cutoff_pair_in_si(device, x):
     frame = _pair(x=x)
     e = 1.602176634e-19
-    model = (
-        av.QEq(2e-10, device=device).set_type(2, 50, 120 / e).set_type(1, 70, 140 / e)
-    )
+    model = atv.md.QEq(2e-10, device=device)
+    model.set_type(2, 50, 120 / e)
+    model.set_type(1, 70, 140 / e)
     model.run(frame, units="si")
     # Neutral pair at 2 Å, q = (chi2 - chi1) / (eta1 + eta2 - 2 k / r).
     q = 20 / (260 - 14.399645478487882)
@@ -92,26 +89,27 @@ def test_run_includes_translated_cutoff_pair_in_si(device, x):
 
 
 def test_run_requires_registered_force_field_types(device):
-    model = av.QEq(2.0, device=device).set_type(1, 4.0, 12.0)
+    model = atv.md.QEq(2.0, device=device)
+    model.set_type(1, 4.0, 12.0)
     with pytest.raises(RuntimeError, match="type_id"):
         model.run(_pair(types=False), units="metal")
     frame = _pair()
     with pytest.raises(RuntimeError, match="atom type 2"):
         model.run(frame, units="metal")
-    assert "charge" not in frame["atoms"].keys()
+    assert "charge" not in frame["atoms"]
 
 
 def test_run_refreshes_periodic_geometry_and_preserves_charge_on_failure(device):
     frame = _pair()
     frame.box = molpy.Box.cube(10.0)
-    model = av.QEq(2.0, device=device).set_type(1, 4, 12).set_type(2, 7, 14)
+    model = atv.md.QEq(2.0, device=device)
+    model.set_type(1, 4, 12)
+    model.set_type(2, 7, 14)
     frame.meta["units_style"] = "lj"
     for distance, expected in [(8, 3 / 25), (7, 3 / 26)]:
         frame["atoms"].insert("x", np.array([1.0, 1.0 + distance]))
         model.run(frame, units="lj")
-        np.testing.assert_allclose(
-            frame["atoms"]["charge"], [-expected, expected], rtol=1e-12
-        )
+        np.testing.assert_allclose(frame["atoms"]["charge"], [-expected, expected], rtol=1e-12)
         assert tuple(model.pcg_iterations) == (0, 0)
 
     before = np.array(frame["atoms"]["charge"], copy=True)
@@ -122,7 +120,9 @@ def test_run_refreshes_periodic_geometry_and_preserves_charge_on_failure(device)
 
 
 def test_run_clears_previous_population_on_empty_neutral_frame(device):
-    model = av.QEq(2.0, device=device).set_type(1, 4, 12).set_type(2, 7, 14)
+    model = atv.md.QEq(2.0, device=device)
+    model.set_type(1, 4, 12)
+    model.set_type(2, 7, 14)
     model.run(_pair(), units="metal")
     empty = molpy.Frame()
     empty.meta["units_style"] = "metal"
@@ -135,4 +135,4 @@ def test_run_clears_previous_population_on_empty_neutral_frame(device):
     assert len(model.charges) == len(empty["atoms"]["charge"]) == 0
     assert model.net_charge == model.qeq_energy == 0
     with pytest.raises(ValueError, match="nonzero target"):
-        av.QEq(2, 0.25, device=device).run(empty, units="metal")
+        atv.md.QEq(2, 0.25, device=device).run(empty, units="metal")

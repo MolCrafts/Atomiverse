@@ -14,23 +14,28 @@
 #include <cstring>
 #include <initializer_list>
 
-namespace ATV {
-namespace test {
-namespace xc_oracle {
+namespace ATV
+{
+namespace test
+{
+namespace xc_oracle
+{
 
-namespace {
+namespace
+{
 
 constexpr double kRhoMin = 1e-12; ///< Match native xc::evaluate_xc cutoff.
 
 /// @brief Run an XC functional pair (X+C) in spin-polarized LSDA mode,
 ///        sum into the output struct.
-void run_lsda_pair(int func_x_id, int func_c_id, double rho_a, double rho_b,
-                   ::ATV::cpu::xc::XCOutput& out) {
+void run_lsda_pair(int func_x_id, int func_c_id, double rho_a, double rho_b, ::ATV::cpu::xc::XCOutput& out)
+{
     const double rho[2] = {rho_a, rho_b};
     double exc[1] = {0.0};
     double vrho[2] = {0.0, 0.0};
 
-    for (int fid : {func_x_id, func_c_id}) {
+    for (int fid : {func_x_id, func_c_id})
+    {
         xc_func_type func;
         xc_func_init(&func, fid, XC_POLARIZED);
         double exc_i[1] = {0.0};
@@ -52,16 +57,17 @@ void run_lsda_pair(int func_x_id, int func_c_id, double rho_a, double rho_b,
 
 /// @brief Run an XC functional pair (X+C) in spin-polarized GGA mode,
 ///        sum into the output struct.
-void run_gga_pair(int func_x_id, int func_c_id, double rho_a, double rho_b,
-                  double sigma_aa, double sigma_ab, double sigma_bb,
-                  ::ATV::cpu::xc::XCOutput& out) {
+void run_gga_pair(int func_x_id, int func_c_id, double rho_a, double rho_b, double sigma_aa, double sigma_ab,
+                  double sigma_bb, ::ATV::cpu::xc::XCOutput& out)
+{
     const double rho[2] = {rho_a, rho_b};
     const double sigma[3] = {sigma_aa, sigma_ab, sigma_bb};
     double exc[1] = {0.0};
     double vrho[2] = {0.0, 0.0};
     double vsigma[3] = {0.0, 0.0, 0.0};
 
-    for (int fid : {func_x_id, func_c_id}) {
+    for (int fid : {func_x_id, func_c_id})
+    {
         xc_func_type func;
         xc_func_init(&func, fid, XC_POLARIZED);
         double exc_i[1] = {0.0};
@@ -85,16 +91,17 @@ void run_gga_pair(int func_x_id, int func_c_id, double rho_a, double rho_b,
     out.vsigma_bb = vsigma[2];
 }
 
-::ATV::cpu::xc::XCOutput zero_output() {
+::ATV::cpu::xc::XCOutput zero_output()
+{
     ::ATV::cpu::xc::XCOutput out{};
     std::memset(&out, 0, sizeof(out));
     return out;
 }
 
 /// @brief Run a single GGA functional in spin-polarized mode.
-void run_gga_single(int func_id, double rho_a, double rho_b, double sigma_aa,
-                    double sigma_ab, double sigma_bb,
-                    ::ATV::cpu::xc::XCOutput& out) {
+void run_gga_single(int func_id, double rho_a, double rho_b, double sigma_aa, double sigma_ab, double sigma_bb,
+                    ::ATV::cpu::xc::XCOutput& out)
+{
     const double rho[2] = {rho_a, rho_b};
     const double sigma[3] = {sigma_aa, sigma_ab, sigma_bb};
     double exc[1] = {0.0};
@@ -115,8 +122,8 @@ void run_gga_single(int func_id, double rho_a, double rho_b, double sigma_aa,
 }
 
 /// @brief Run a single LDA functional in spin-polarized mode.
-void run_lda_single(int func_id, double rho_a, double rho_b,
-                    ::ATV::cpu::xc::XCOutput& out) {
+void run_lda_single(int func_id, double rho_a, double rho_b, ::ATV::cpu::xc::XCOutput& out)
+{
     const double rho[2] = {rho_a, rho_b};
     double exc[1] = {0.0};
     double vrho[2] = {0.0, 0.0};
@@ -136,49 +143,47 @@ void run_lda_single(int func_id, double rho_a, double rho_b,
 
 } // namespace
 
-::ATV::cpu::xc::XCOutput evaluate_lsda(double rho_a, double rho_b, bool pz81) {
+::ATV::cpu::xc::XCOutput evaluate_lsda(double rho_a, double rho_b, bool pz81)
+{
     if (rho_a + rho_b < kRhoMin)
         return zero_output();
     ::ATV::cpu::xc::XCOutput out = zero_output();
-    run_lsda_pair(XC_LDA_X, pz81 ? XC_LDA_C_PZ : XC_LDA_C_VWN, rho_a, rho_b,
-                  out);
+    run_lsda_pair(XC_LDA_X, pz81 ? XC_LDA_C_PZ : XC_LDA_C_VWN, rho_a, rho_b, out);
     return out;
 }
 
-::ATV::cpu::xc::XCOutput evaluate_pbe(double rho_a, double rho_b,
-                                      double sigma_aa, double sigma_ab,
-                                      double sigma_bb, bool pw86) {
+::ATV::cpu::xc::XCOutput evaluate_pbe(double rho_a, double rho_b, double sigma_aa, double sigma_ab, double sigma_bb,
+                                      bool pw86)
+{
     if (rho_a + rho_b < kRhoMin)
         return zero_output();
     ::ATV::cpu::xc::XCOutput out = zero_output();
-    run_gga_pair(pw86 ? XC_GGA_X_PW86 : XC_GGA_X_PBE, XC_GGA_C_PBE, rho_a,
-                 rho_b, sigma_aa, sigma_ab, sigma_bb, out);
+    run_gga_pair(pw86 ? XC_GGA_X_PW86 : XC_GGA_X_PBE, XC_GGA_C_PBE, rho_a, rho_b, sigma_aa, sigma_ab, sigma_bb, out);
     return out;
 }
 
-::ATV::cpu::xc::XCOutput evaluate_gga_x_b88(double rho_a, double rho_b,
-                                            double sigma_aa, double sigma_ab,
-                                            double sigma_bb) {
+::ATV::cpu::xc::XCOutput evaluate_gga_x_b88(double rho_a, double rho_b, double sigma_aa, double sigma_ab,
+                                            double sigma_bb)
+{
     if (rho_a + rho_b < kRhoMin)
         return zero_output();
     ::ATV::cpu::xc::XCOutput out = zero_output();
-    run_gga_single(XC_GGA_X_B88, rho_a, rho_b, sigma_aa, sigma_ab, sigma_bb,
-                   out);
+    run_gga_single(XC_GGA_X_B88, rho_a, rho_b, sigma_aa, sigma_ab, sigma_bb, out);
     return out;
 }
 
-::ATV::cpu::xc::XCOutput evaluate_gga_c_lyp(double rho_a, double rho_b,
-                                            double sigma_aa, double sigma_ab,
-                                            double sigma_bb) {
+::ATV::cpu::xc::XCOutput evaluate_gga_c_lyp(double rho_a, double rho_b, double sigma_aa, double sigma_ab,
+                                            double sigma_bb)
+{
     if (rho_a + rho_b < kRhoMin)
         return zero_output();
     ::ATV::cpu::xc::XCOutput out = zero_output();
-    run_gga_single(XC_GGA_C_LYP, rho_a, rho_b, sigma_aa, sigma_ab, sigma_bb,
-                   out);
+    run_gga_single(XC_GGA_C_LYP, rho_a, rho_b, sigma_aa, sigma_ab, sigma_bb, out);
     return out;
 }
 
-::ATV::cpu::xc::XCOutput evaluate_lda_c_vwn_rpa(double rho_a, double rho_b) {
+::ATV::cpu::xc::XCOutput evaluate_lda_c_vwn_rpa(double rho_a, double rho_b)
+{
     if (rho_a + rho_b < kRhoMin)
         return zero_output();
     ::ATV::cpu::xc::XCOutput out = zero_output();
@@ -186,7 +191,8 @@ void run_lda_single(int func_id, double rho_a, double rho_b,
     return out;
 }
 
-::ATV::cpu::xc::XCOutput evaluate_lda_x(double rho_a, double rho_b) {
+::ATV::cpu::xc::XCOutput evaluate_lda_x(double rho_a, double rho_b)
+{
     if (rho_a + rho_b < kRhoMin)
         return zero_output();
     const double rho[2] = {rho_a, rho_b};

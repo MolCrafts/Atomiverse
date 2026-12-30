@@ -7,7 +7,7 @@ below fold thermostatting and barostatting into that same step, so they
 at constant particle number, pressure and temperature.)
 
 Canonical deep path: ``atomiverse.md.integrator.VelocityVerlet``; the
-top-level convenience name ``atomiverse.VelocityVerlet`` is the same class.
+top-level convenience name ``atomiverse.md.integrator.VelocityVerlet`` is the same class.
 
 Install via ``MD.set_integrator(VelocityVerlet(dt))``.
 """
@@ -23,12 +23,12 @@ Brownian = _cpp.Brownian
 #: Displacement-limited Verlet for initial relaxation, in run-style units.
 NVELimit = _cpp.NVELimit
 
-#: LAMMPS FixNH with a barostat: ``fix npt`` (``tau_T > 0``) or ``fix nph``
+#: Nosé–Hoover chains with a barostat: NPT (``tau_T > 0``) or NPH
 #: (``tau_T = 0``, no atom thermostat) — ``cpu::md::NoseHooverNH(T_target [temperature], tau_T [time],
 #: P_target [pressure], tau_P [time], dt [time], drag = 0, mtchain = 3,
-#: mpchain = 3, couple_axis = [True, True, True], T_stop = -1 [temperature])``.
-#: The five leading arguments are required; the rest are optional LAMMPS
-#: ``fix npt``/``fix nph`` knobs (see the class docstring). Replaces the plain
+#: mpchain = 3, couple_axis = [True, True, True], T_stop = None [temperature])``.
+#: The five leading arguments are required; the rest are optional
+#: (see the class docstring). Replaces the plain
 #: integrator; the cell breathes along the enabled axes only.
 NoseHooverNH = _cpp.NoseHooverNH
 
@@ -40,14 +40,21 @@ NoseHooverNH = _cpp.NoseHooverNH
 #: coupling times — the reverse pairing of ``NoseHooverNH``.
 ParrinelloRahmanNPT = _cpp.ParrinelloRahmanNPT
 
-#: NVT SLLOD (LAMMPS ``fix nvt/sllod`` + ``fix deform`` ERATE, ``remap v``).
+#: NVT SLLOD at a constant engineering strain rate.
 #: ``NvtSllod(temperature [temperature], tau [time], dt [time], rate [1/time], direction,
 #: tchain=1)``. ``direction`` is 0..5 for x, y, z, yz, xz, xy; ``tchain`` is
-#: the Nose-Hoover chain length (LAMMPS ``fix nvt/sllod`` default 1). A tilt
-#: beyond half its box length flips the cell (LAMMPS ``flip yes``). Replaces
+#: the Nose-Hoover chain length. Supply peculiar velocities on a fresh Frame.
+#: After the first step velocities are laboratory values. Reuse the same Frame
+#: to preserve strain, chain and pending flips across blocks. A tilt beyond
+#: half its box length flips after the next drift. Replaces
 #: ``VelocityVerlet`` and includes the peculiar-velocity thermostat, so do not
 #: add another thermostat. The MPI launcher cannot carry this integrator.
 NvtSllod = _cpp.NvtSllod
+
+#: RigidNVT(temperature, tau, dt, tchain=10, titer=1, order=3) couples rigid
+#: translation and rotation separately. Supply positive atoms.body_id values.
+RigidNVT = _cpp.RigidNVT
+
 
 def GearPC(dt: float, thermostat: object = None, *, device: str = "cpu"):
     """Fifth-order Gear predictor-corrector on the first-order equations of motion.
@@ -69,11 +76,12 @@ def GearPC(dt: float, thermostat: object = None, *, device: str = "cpu"):
 
 
 __all__ = [
-    "VelocityVerlet",
     "Brownian",
+    "GearPC",
     "NVELimit",
     "NoseHooverNH",
-    "ParrinelloRahmanNPT",
     "NvtSllod",
-    "GearPC",
+    "ParrinelloRahmanNPT",
+    "RigidNVT",
+    "VelocityVerlet",
 ]

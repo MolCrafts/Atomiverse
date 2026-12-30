@@ -5,10 +5,11 @@
 #include "molpy_frame_bridge.h"
 
 template <template <class> class Property, class Handle, class... Bases>
-void bind_npa(nb::class_<Handle, Bases...>& cls) {
+void bind_npa(nb::class_<Handle, Bases...>& cls)
+{
     cls.def(
         "npa",
-        [](Handle& self, nb::object frame) {
+        [](Handle& self, const nb::object& frame) {
             if constexpr (requires { Handle::require_local(); })
                 Handle::require_local();
             if constexpr (requires { self.completed; })
@@ -19,9 +20,11 @@ void bind_npa(nb::class_<Handle, Bases...>& cls) {
             // preserving the original results if the next solve fails.
             nb::object input;
             using namespace ATV::cpu::scf;
-            if (molrs::frame_has_block(*ref, "atoms")) {
+            if (molrs::frame_has_block(*ref, "atoms"))
+            {
                 nb::object atoms = frame["atoms"];
-                for (auto key : internal::npa_columns) {
+                for (auto key : internal::npa_columns)
+                {
                     if (!nb::cast<bool>(atoms.attr("__contains__")(key.key)))
                         continue;
                     if (!input.is_valid())
@@ -29,8 +32,7 @@ void bind_npa(nb::class_<Handle, Bases...>& cls) {
                     input["atoms"].attr("__delitem__")(key.key);
                 }
             }
-            auto work = ATV::cpu::from_molpy(
-                input.is_valid() ? *borrow_molpy_frame(input) : *ref);
+            auto work = ATV::cpu::from_molpy(input.is_valid() ? *borrow_molpy_frame(input) : *ref);
             {
                 nb::gil_scoped_release release;
                 Property<decltype(self.method)>{self.method}.run(work);

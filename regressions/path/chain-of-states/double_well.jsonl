@@ -1,1 +1,0 @@
-{"formula": "quartic-v1", "python": "3.12.16", "units": "metal", "tags": [41, 7], "midpoint": [0, 1.75], "energy": -0.12109375, "ordinary": [[0.9375, 0, 0], [0, 0, 0]], "climbing": [[0.9375, 0, 0], [0.9375, 0, 0]], "stationary_r": [1, 2, 3], "stationary_energy": [-1, 0, -1], "barrier": 1}

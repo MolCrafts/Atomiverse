@@ -1,8 +1,10 @@
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 #include "apply_wall.h"
-namespace ATV::cpu::md {
+namespace ATV::cpu::md
+{
 template <int P>
-void FixWallLJ<P>::launch(const LaunchContext& ctx) {
+void FixWallLJ<P>::launch(const LaunchContext& ctx)
+{
     reaction_ = internal::apply_wall(ctx, wall_);
 }
 

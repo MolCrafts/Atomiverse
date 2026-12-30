@@ -11,17 +11,18 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
-namespace pw {
+namespace ATV::cpu::pw
+{
 
 /// @brief Density-mixing stage for the plane-wave Driver loop.
 ///
 /// Restricted / metallic paths: `DensityBuilder::finish` (FFT ρ(G) +
 /// Pulay). Collinear: linear mix of spin channels + residual on total ρ.
 /// Unlike Gaussian SCF / GPW (H-space DIIS before diagonalize), PW mixes
-/// **after** the density rebuild. Also writes residual → `loop_converged_`.
-class MixStage : public cpu::Component {
+/// **after** the density rebuild. Publishes the density residual on the loop's
+/// `ConvergenceMetrics`; `PwConverged` judges it.
+class MixStage : public cpu::Component
+{
   public:
     /// @brief Zero-arg step body for one density mix.
     using StepFn = std::function<void()>;
@@ -31,17 +32,19 @@ class MixStage : public cpu::Component {
 
     /// @brief Component name.
     /// @return `"pw_mix_stage"`.
-    std::string name() const override { return "pw_mix_stage"; }
+    [[nodiscard]] std::string name() const override { return "pw_mix_stage"; }
 
     /// @brief Default binding: `pw::Phase::mix` @ 0.
     /// @return Single binding vector.
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::pw::Phase::mix, 0)};
     }
 
     /// @brief Mix the density.
     /// @param ctx Launch context; self-guards on `pw::Phase::mix`.
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         if (!ctx.at(ATV::pw::Phase::mix))
             return;
         step_();
@@ -51,6 +54,4 @@ class MixStage : public cpu::Component {
     StepFn step_;
 };
 
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw

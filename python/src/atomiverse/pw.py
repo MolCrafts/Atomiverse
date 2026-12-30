@@ -17,51 +17,59 @@ Compute forces and stress for a periodic silicon pair at Gamma::
     frame["atoms"] = atoms
 
     potential = GthPseudopotential(14, "GTH-PBE-q4")
-    pw = PW(potentials=[potential], ecut_ry=12.0, k_mesh=1, xc="PBEsol", qe_pw92=True)
-    pw.fft_grid = (40, 40, 40)
-    pw.smearing = "fermi_dirac"
-    pw.degauss = 0.02  # Ry
-    pw.extra_bands = 2
-    pw.mix_beta = 0.2
-    pw.max_iter = 200
-    pw.tol = 1e-9
-    forces = pw.forces(frame)
+    pw = PW(potentials=[potential], ecut_ry=12.0, xc="PBEsol", rounded_pw92=True)
+    pw.set_grid((40, 40, 40))
+    pw.set_smearing("fermi_dirac", width_ry=0.02)  # Ry
+    pw.set_extra_bands(2)
+    pw.set_mixing(0.2)
+    pw.set_max_iter(200)
+    pw.set_convergence(1e-9)
+    forces = pw.calc_forces(frame)
     if not pw.last_result.converged:
         raise RuntimeError("PW did not converge")
-    stress = pw.stress(frame)
+    stress = pw.calc_stress(frame)
     print(pw.last_result.energy_ha, forces, stress)
 
-Set ``qe_pw92=True`` at construction to reproduce Quantum ESPRESSO 7.6
+Set ``rounded_pw92=True`` at construction for the published
 rounding of PW92 correlation in the PBE family and ``xc="PW86PBE"``.
-The default uses native LibXC-compatible coefficients except for
+The default uses higher-precision coefficients except for
 spin-polarized first-order Methfessel–Paxton (MP1) calculations with
-PBE, PBEsol, RevPBE or RPBE. Those use QE rounding regardless of
-``qe_pw92``. Other functionals reject this option.
+PBE, PBEsol, RevPBE or RPBE. Those use the published rounding regardless of
+``rounded_pw92``. For these four functionals, rounding also retains signed
+density samples and clips local polarization with fixed or Gaussian spin
+occupations. This matters when the minority channel contains only a
+Fourier-truncated core density. PW86PBE accepts coefficient rounding but
+still projects negative spin densities to zero. Other functionals reject
+this option.
 
 With unchanged geometry and settings these calls share one SCF. Use
-``pw.run(frame)`` for energy alone. The energy includes the entropy term
+``pw.calc_energy(frame)`` for energy alone. The energy includes the entropy term
 ``e_entropy`` (−TS in Ry). Read ``n_dn`` directly for the spin-down
 population, including signed MP1 tails. For collinear smearing,
 ``scf_occupations`` holds the unweighted last iterate in spin, k point,
 band order. Stress is compression-positive in xx, yy, zz,
 xy, xz, yz order. Multiply by the volume in Å³ to obtain the extensive
 virial in ``frame.meta["stress"]`` (eV). For spin-polarized Fermi–Dirac
-calculations set ``spin_polarized = True`` and use ``multiplicity`` to seed
+calculations call ``set_spin(True)``; its ``multiplicity`` seeds
 the spin split. The two channels share one chemical potential.
 
 To include periodic Grimme D2 with PBE on the same frame::
 
-    from atomiverse.pw import D2
+    from atomiverse.pw import D2, MonkhorstPack
 
-    pw = PW(potentials=[potential], ecut_ry=15.0, k_mesh=2, dispersion=D2())
-    result = pw.run(frame)
+    pw = PW(potentials=[potential], ecut_ry=15.0, dispersion=D2())
+    pw.set_k_points(MonkhorstPack((2, 2, 2), gamma_centered=True))
+    result = pw.calc_energy(frame)
 
-CudaPW requires CUDA 12.4+, ``k_mesh=1`` and positive ``max_iter``. Set
-``smearing="fermi_dirac"`` before solving. Fixed occupations require
-``spin_polarized=True`` and exclude TS. CUDA TS is standalone only.
+CudaPW requires CUDA 12.4+. It takes fixed
+occupations or ``set_smearing("fermi_dirac")``, closed-shell or spin-polarized, on
+any k mesh. CUDA TS requires standalone restricted Gamma calculations
+with Fermi–Dirac occupations.
 
-Use ``dispersion=TS()`` with PW or CudaPW for restricted Gamma PBE,
-Fermi–Dirac smearing and UPF atomic densities (H through Ar). PWResult
+Use ``dispersion=TS()`` with PBE and norm-conserving UPF atomic densities
+(H through Ar). PW accepts fixed or Fermi–Dirac occupations on any supported
+k mesh, restricted or collinear. TS uses the total valence density, and
+both spin channels see the same dispersion potential. PWResult
 includes the explicit correction in ``ts_energy_ha``, site volumes in Bohr³
 in ``ts_volumes`` and dimensionless effective/free ratios in ``ts_ratios``.
 
@@ -77,22 +85,41 @@ provider must match the atom's ``atomic_number``. Without this column, supply
 exactly one provider for each atomic number in the frame.
 Scalar XML UPFs support nonlinear core correction when core_correction is true
 and PP_NLCC supplies the radial core density. Positional UPF v1 cores, USPP,
-PAW and spin-orbit potentials are refused.
-Gamma phonons also exclude NLCC. Use ``DfptPhonon().compute(pw, frame)``
+PAW and spin-orbit potentials are refused by the NC provider.
+
+Use ``PawPseudopotential(path)`` for scalar PBE UPF v2 PAW datasets with
+resolved augmentation and full partial waves. Use PAW providers throughout
+the cell. Restricted ``calc_energy`` accepts fixed or Fermi-Dirac occupations
+without dispersion. On ``PWResult``, ``paw_terms_ha`` holds signed Hartree AE,
+Hartree PS, XC AE and XC PS terms. Their sum is ``paw_energy_ha``. Forces,
+stress and frozen-Hamiltonian analyses are unavailable for PAW.
+
+Phonons exclude NLCC and Grimme D2. Use ``phonon = DfptPhonon()`` and
+``phonon.set_q((0.13, 0.21, 0.0))`` for fractional reciprocal coordinates
+(default Gamma). Call ``phonon.compute(pw, frame)``
 for signed frequencies in cm⁻¹ and Cartesian force constants in eV/Å².
-Choose fixed occupations or restricted ``gaussian`` or ``methfessel_paxton``
-(order 1) and converge ``extra_bands`` at the chosen ``degauss`` in Ry.
+Direct finite q requires LDA. GGA requires Gamma or a folded supercell.
+Each supercell image retains the primitive ``atoms.pw_species`` slots.
+For a supercell of N copies, set the grid and mesh for that cell and use
+fixed multiplicity ``1 + N * (primitive_multiplicity - 1)``. Restore primitive
+settings for direct q. Finite q requires fixed occupations. Gamma (all
+components below 1e-14 in magnitude) also accepts restricted ``gaussian``
+or ``methfessel_paxton`` (order 1). Converge ``set_extra_bands`` at the chosen width in Ry.
 
 Frame positions and forces use Angstrom and eV/Angstrom; PWResult energies use
-Ry (``energy``) and Ha (``energy_ha``). ``run`` preserves force columns;
-``forces`` overwrites them. ``stress`` returns mechanical stress in eV/A^3.
-SCF controls remain writable on the method. Mount the method with
+Ry (``energy``) and Ha (``energy_ha``). ``calc_energy`` preserves force columns;
+``calc_forces`` overwrites them. ``calc_stress`` returns mechanical stress in
+eV/A^3. The ``set_*`` methods tune the SCF; properties of the same name as the
+value report it. Mount the method with
 ``MD.set_evaluator(pw)`` to reuse the same electronic loop in dynamics.
 The C++ public NC interface also supports independent third-party providers;
 Python subclass callbacks are outside this implementation slice.
 """
+
 from __future__ import annotations
+
 from atomiverse._binding import _cpp, require_domain
+
 require_domain(__name__, "pw")
 D2 = _cpp.D2
 TS = _cpp.TS
@@ -100,6 +127,9 @@ DfptPhonon = _cpp.DfptPhonon
 DfptPhononResult = _cpp.DfptPhononResult
 PW = _cpp.PW
 PWResult = _cpp.PWResult
+PawPseudopotential = _cpp.PawPseudopotential
+PeriodicWannier = _cpp.PeriodicWannier
+PeriodicWannierResult = _cpp.PeriodicWannierResult
 BerryPolarization = _cpp.BerryPolarization
 BerryPolarizationResult = _cpp.BerryPolarizationResult
 NormConservingPotential = _cpp.NormConservingPotential
@@ -109,11 +139,27 @@ Bands = _cpp.Bands
 BandsResult = _cpp.BandsResult
 Dos = _cpp.Dos
 DosResult = _cpp.DosResult
+MonkhorstPack = _cpp.MonkhorstPack
 __all__ = [
-    "Bands", "BandsResult", "Dos", "DosResult",
-    "D2", "TS", "PW", "PWResult", "DfptPhonon", "DfptPhononResult",
-    "BerryPolarization", "BerryPolarizationResult",
-    "NormConservingPotential", "GthPseudopotential", "UpfPseudopotential",
+    "D2",
+    "PW",
+    "TS",
+    "Bands",
+    "BandsResult",
+    "BerryPolarization",
+    "BerryPolarizationResult",
+    "DfptPhonon",
+    "DfptPhononResult",
+    "Dos",
+    "DosResult",
+    "GthPseudopotential",
+    "MonkhorstPack",
+    "NormConservingPotential",
+    "PWResult",
+    "PawPseudopotential",
+    "PeriodicWannier",
+    "PeriodicWannierResult",
+    "UpfPseudopotential",
 ]
 if hasattr(_cpp, "CudaPW"):
     CudaPW = _cpp.CudaPW

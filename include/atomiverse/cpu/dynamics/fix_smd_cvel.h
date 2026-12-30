@@ -11,10 +11,12 @@
 #include <string>
 #include <vector>
 
-namespace ATV::cpu::md {
+namespace ATV::cpu::md
+{
 /// @brief Constant-velocity radial spring on a group's unwrapped center of mass.
 /// Setup and each Verlet step advance the target once. All quantities use run units.
-class FixSmdCvel final : public cpu::Bias, public cpu::TimestepConsumer {
+class FixSmdCvel final : public cpu::Bias, public cpu::TimestepConsumer
+{
   public:
     /// @brief Start a tether with target equal to the initial projected radius.
     /// @param K Positive stiffness [energy/length²].
@@ -23,29 +25,29 @@ class FixSmdCvel final : public cpu::Bias, public cpu::TimestepConsumer {
     /// @param r0 Nonnegative offset added to the target [length].
     /// @param type_id Select this initial atom type instead of a group mask.
     /// @param group_mask Select atoms sharing any of these positive bits in kAtomGroupMask. Omit both selectors for all atoms.
-    /// @param mode Steering law, currently only "cvel".
-    FixSmdCvel(double K, double velocity,
-               std::array<std::optional<double>, 3> anchor, double r0 = 0,
-               std::optional<int> type_id = std::nullopt,
-               std::optional<int> group_mask = std::nullopt,
+    /// @param mode Steering law, must be "cvel".
+    FixSmdCvel(double K, double velocity, std::array<std::optional<double>, 3> anchor, double r0 = 0,
+               std::optional<int> type_id = std::nullopt, std::optional<int> group_mask = std::nullopt,
                const std::string& mode = "cvel");
     /// @brief Identify the bias.
     /// @return Diagnostic name.
-    std::string name() const override { return "fix_smd_cvel"; }
+    [[nodiscard]] std::string name() const override { return "fix_smd_cvel"; }
     /// @brief Schedule after physical forces.
     /// @return Verlet post-force binding.
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, 100)};
     }
     /// @brief Request identity tracking for sparse selections.
     /// @return True when selecting by type or group.
-    bool requires_tag_index() const override { return type_ || group_mask_; }
+    [[nodiscard]] bool requires_tag_index() const override { return type_ || group_mask_; }
     /// @brief Participate in timestep negotiation.
     /// @return This consumer.
     TimestepConsumer* as_timestep_consumer() override { return this; }
     /// @brief Require the integrator clock.
     /// @return Always true.
-    bool timestep_required() const override { return true; }
+    [[nodiscard]] bool supports_adaptive_timestep() const override { return false; }
+    [[nodiscard]] bool timestep_required() const override { return true; }
     /// @brief Receive the Verlet step.
     /// @param dt Positive interval [time].
     void set_timestep(double dt) override;
@@ -54,44 +56,40 @@ class FixSmdCvel final : public cpu::Bias, public cpu::TimestepConsumer {
     void build(const BuildContext& ctx) override;
     /// @brief Apply the setup force before the first kick.
     /// @param ctx Initial or refreshed force request.
-    void initialize_forces(const LaunchContext& ctx) override {
-        evaluate(ctx, ctx.step);
-    }
+    void initialize_forces(const LaunchContext& ctx) override { evaluate(ctx, ctx.step); }
     /// @brief Add the spring contribution after drift.
     /// @param ctx Production force request.
-    void launch(const LaunchContext& ctx) override {
-        evaluate(ctx, ctx.step + 1);
-    }
+    void launch(const LaunchContext& ctx) override { evaluate(ctx, ctx.step + 1); }
     /// @brief Release the trajectory.
     /// @param ctx Ending run.
     void destroy(const DestroyContext& ctx) override;
     /// @brief Unwrapped center of mass [length].
     /// @return Latest value in run units.
-    std::array<double, 3> com() const noexcept { return com_; }
+    [[nodiscard]] std::array<double, 3> com() const noexcept { return com_; }
     /// @brief Total applied force [energy/length].
     /// @return Latest value in run units.
-    std::array<double, 3> force() const noexcept { return force_; }
+    [[nodiscard]] std::array<double, 3> force() const noexcept { return force_; }
     /// @brief Applied force along the initial direction [energy/length].
     /// @return Latest value in run units.
-    double projected_force() const noexcept { return projected_force_; }
+    [[nodiscard]] double projected_force() const noexcept { return projected_force_; }
     /// @brief Target R used for this force [length].
     /// @return Latest value in run units.
-    double current_target() const noexcept { return current_target_; }
+    [[nodiscard]] double current_target() const noexcept { return current_target_; }
     /// @brief Advanced target R [length].
     /// @return Latest value in run units.
-    double next_target() const noexcept { return next_target_; }
+    [[nodiscard]] double next_target() const noexcept { return next_target_; }
     /// @brief Full anchor distance with omitted coordinates zero [length].
     /// @return Latest value in run units.
-    double distance() const noexcept { return distance_; }
+    [[nodiscard]] double distance() const noexcept { return distance_; }
     /// @brief Spring energy [energy].
     /// @return Latest value in run units.
-    double last_energy() const noexcept { return last_energy_; }
+    [[nodiscard]] double last_energy() const noexcept { return last_energy_; }
     /// @brief Signed pulling work since setup [energy].
     /// @return Latest value in run units.
-    double accumulated_work() const noexcept { return accumulated_work_; }
+    [[nodiscard]] double accumulated_work() const noexcept { return accumulated_work_; }
 
   private:
-    void evaluate(const LaunchContext&, BigInt);
+    void evaluate(const LaunchContext& /*ctx*/, BigInt /*step*/);
     double k_, velocity_, r0_;
     std::array<std::optional<double>, 3> anchor_;
     std::optional<int> type_, group_mask_;
@@ -102,7 +100,7 @@ class FixSmdCvel final : public cpu::Bias, public cpu::TimestepConsumer {
     double dt_ = 0, inv_mass_ = 0;
     std::optional<BigInt> last_step_;
     std::array<double, 3> direction_{}, com_{}, force_{};
-    double projected_force_ = 0, current_target_ = 0, next_target_ = 0,
-           distance_ = 0, last_energy_ = 0, accumulated_work_ = 0;
+    double projected_force_ = 0, current_target_ = 0, next_target_ = 0, distance_ = 0, last_energy_ = 0,
+           accumulated_work_ = 0;
 };
 } // namespace ATV::cpu::md

@@ -7,16 +7,19 @@
 #include <memory>
 #include <string_view>
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 class Frame;
 }
 
-namespace ATV::cuda::md {
+namespace ATV::cuda::md
+{
 
 /// @brief Full-frame point-charge equilibration before pair forces.
 /// Requires a geometric neighbor list covering cutoff and positive definite
 /// hardness. Diagnostics become available after the driver retrieves the run.
-class QEq : public Component, public NeighborConsumer {
+class QEq : public Component, public NeighborConsumer
+{
   public:
     /// @brief Construct a constrained point-charge solver.
     /// @param cutoff Inclusive coupling radius [length].
@@ -30,8 +33,10 @@ class QEq : public Component, public NeighborConsumer {
 #endif
     /// @brief Count paired PCG updates.
     /// @return Updates for -chi and -1, zero for a direct solve.
-    std::array<int, 2> pcg_iterations() const { return iterations_; }
+    [[nodiscard]] std::array<int, 2> pcg_iterations() const { return iterations_; }
     ~QEq() override;
+    QEq(const QEq&) = delete;
+    QEq& operator=(const QEq&) = delete;
     QEq(QEq&&) noexcept;
     QEq& operator=(QEq&&) noexcept;
 
@@ -39,47 +44,51 @@ class QEq : public Component, public NeighborConsumer {
     /// @param type Force-field type index.
     /// @param chi Electronegativity [energy/charge].
     /// @param eta Positive hardness [energy/charge²].
-    /// @return This solver.
-    QEq& set_type(int type, double chi, double eta) &;
-    /// @copydoc set_type
-    QEq set_type(int type, double chi, double eta) &&;
+    void set_type(int type, double chi, double eta);
 
-    double cutoff;   ///< Coupling radius [length].
-    double qtot = 0; ///< Constrained total [charge].
+    /// @return Coupling cutoff [length].
+    [[nodiscard]] double cutoff() const noexcept { return cutoff_; }
+
+    /// @brief Replace the constrained total charge.
+    /// @param qtot Finite target \(q_{\mathrm{tot}}\) [charge], nonzero for
+    ///        a net-charged system.
+    void set_total_charge(double qtot);
+    /// @return Constrained total charge [charge].
+    [[nodiscard]] double qtot() const noexcept { return qtot_; }
 
     /// @brief Read the final FP64 solution in Frame order.
     /// @return Equilibrated charges [charge].
-    const std::vector<double>& charges() const { return charges_; }
+    [[nodiscard]] const std::vector<double>& charges() const { return charges_; }
     /// @brief Read the minimized objective separately from pair energy.
     /// @return Objective [energy].
-    double qeq_energy() const { return energy_; }
+    [[nodiscard]] double qeq_energy() const { return energy_; }
     /// @brief Sum the retrieved solution.
     /// @return Total [charge].
-    double net_charge() const;
+    [[nodiscard]] double net_charge() const;
     /// @brief Count equilibrated atoms.
     /// @return Size of the retrieved solution.
-    int n_solved() const { return static_cast<int>(charges_.size()); }
+    [[nodiscard]] int n_solved() const { return static_cast<int>(charges_.size()); }
 
-    std::string name() const override { return "qeq"; }
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
-    const NeighborConsumer* as_neighbor_consumer() const override {
-        return this;
-    }
-    double neighbor_cutoff() const override { return cutoff; }
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::string name() const override { return "qeq"; }
+    [[nodiscard]] bool updates_owned_charges() const override { return true; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    [[nodiscard]] double neighbor_cutoff() const override { return cutoff_; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::pre_force, -50)};
     }
-    bool graph_capturable() const override { return true; }
-    std::uint64_t graph_epoch() const override;
-    void build(const BuildContext&) override;
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::uint64_t graph_epoch() const override;
+    void build(const BuildContext& /*ctx*/) override;
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
-    void launch(const LaunchContext&) override;
-    void on_retrieve(const BuildContext&) override;
-    void destroy(const DestroyContext&) override;
+    void launch(const LaunchContext& /*ctx*/) override;
+    void on_retrieve(const BuildContext& /*ctx*/) override;
+    void destroy(const DestroyContext& /*ctx*/) override;
 
   private:
+    double cutoff_;
+    double qtot_;
     struct State;
     std::unique_ptr<State> state_;
     std::vector<double> charges_;

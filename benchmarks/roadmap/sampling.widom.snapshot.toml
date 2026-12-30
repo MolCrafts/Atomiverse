@@ -1,7 +1,0 @@
-chapter = "sampling.md"
-label = "Widom snapshot insertion"
-scope = "Public Python single-species hard-sphere and cut-and-shifted Lennard-Jones insertions in orthorhombic reduced-unit snapshots."
-rows = []
-cpu = "implemented"
-cuda = "implemented"
-reason = "Analytic hard-sphere free volume, OpenMM shifted LJ pins and CPU/CUDA Python replay in regressions/mc/metropolis. No live benchmark row."

@@ -1,7 +1,0 @@
-chapter = "optimization.md"
-label = "Fixed-image simplified string"
-scope = "Python StringMethod with fixed Cartesian endpoints, uniform arc redistribution and final physical forces."
-rows = []
-cpu = "implemented"
-cuda = "implemented"
-reason = "Native double-well and Müller–Brown checks in regressions/path/chain-of-states. Callbacks are CPU only."

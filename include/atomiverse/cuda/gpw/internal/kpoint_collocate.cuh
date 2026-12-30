@@ -2,7 +2,7 @@
 /// @brief Device multi-k density collocate from χ^k · P_k · χ^{k†}.
 ///
 /// CUDA twin of host `cpu::gpw::internal::collocate_density_k`. Geometry-
-/// fixed Bloch basis values χ_u^k(g) are uploaded once per `run`; each SCF
+/// fixed Bloch basis values χ_u^k(g) are uploaded once per `calc_energy`; each SCF
 /// iteration only refreshes the small Hermitian P_k and accumulates
 ///   ρ(g) += w_k · Re[ Σ_{uv} P_uv χ_u(g) conj(χ_v(g)) ]
 /// into a device density buffer (no host grid loop / mid-SCF H2D ρ).
@@ -15,17 +15,16 @@
 
 #include "atomiverse/cuda/gpw/internal/kpoint_basis.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace gpw {
-namespace internal {
+namespace ATV::cuda::gpw::internal
+{
 
 /// @brief Device workspace for multi-k χ^k density collocation.
 ///
 /// Borrows χ and owns the P_k scratch (nb · nb).
 /// Caller owns `d_rho` and zeros it before the first `collocate_k` of an
-/// SCF iteration (or use `collocate_zero` to clear).
-class KpointCollocateDevice {
+/// SCF iteration .
+class KpointCollocateDevice
+{
   public:
     KpointCollocateDevice() = default;
     ~KpointCollocateDevice() { destroy(); }
@@ -45,35 +44,33 @@ class KpointCollocateDevice {
     /// matvec matching host `collocate_density_k`. No host loop over g.
     ///
     /// @param ik     k index.
-    /// @param P_host Host Hermitian density, row-major nb×nb
-    ///               (`CplxMatrix` / xtensor default).
+    /// @param P_host Host Hermitian density, row-major nb×nb (`CplxMatrix`
+    ///               default).
     /// @param wk     k-point quadrature weight.
     /// @param d_rho  Device density, length npts (accumulated).
     /// @note Prefer `collocate_k_device_cm` mid-SCF (no H2D of P).
-    void collocate_k(int ik, const std::complex<double>* P_host, double wk,
-                     double* d_rho);
+    void collocate_k(int ik, const std::complex<double>* P_host, double wk, double* d_rho);
 
     /// @brief Accumulate w_k · ρ_k from **device col-major** P (DIIS layout).
     ///
     /// Transposes CM→RM into internal scratch (D2D only), then same kernel
-    /// as `collocate_k`. CUDA-only iron law path for multi-k mid-SCF.
+    /// as `collocate_k`.
     ///
     /// @param ik       k index.
     /// @param d_P_cm   Device Hermitian density, **column-major** nb×nb
     ///                 complex (matches `KpointDiisEigenDevice::d_P(ik)`).
     /// @param wk       k-point weight.
     /// @param d_rho    Device density, length npts (accumulated).
-    void collocate_k_device_cm(int ik, const void* d_P_cm, double wk,
-                               double* d_rho);
+    void collocate_k_device_cm(int ik, const void* d_P_cm, double wk, double* d_rho);
 
     /// @brief Free device memory.
     void destroy();
 
-    bool built() const { return built_; }
-    int nk() const { return nk_; }
-    int nb() const { return nb_; }
-    long npts() const { return npts_; }
-    cudaStream_t stream() const { return stream_; }
+    [[nodiscard]] bool built() const { return built_; }
+    [[nodiscard]] int nk() const { return nk_; }
+    [[nodiscard]] int nb() const { return nb_; }
+    [[nodiscard]] long npts() const { return npts_; }
+    [[nodiscard]] cudaStream_t stream() const { return stream_; }
 
   private:
     cudaStream_t stream_ = nullptr;
@@ -86,7 +83,4 @@ class KpointCollocateDevice {
     bool built_ = false;
 };
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

@@ -1,7 +1,0 @@
-chapter = "molecular-dynamics.md"
-label = "Fixed specular walls (wall/reflect)"
-scope = "Ordered numeric faces on all owned particles after ordinary Velocity Verlet drift on nonperiodic axes."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "LAMMPS 20250722 trajectories in regressions/md/wall-reflect and paired runs in benchmarks/compare/wall-reflect."

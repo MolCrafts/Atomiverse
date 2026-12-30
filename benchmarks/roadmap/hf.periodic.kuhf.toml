@@ -1,7 +1,0 @@
-chapter = "hartree-fock.md"
-label = "k-point UHF"
-scope = "H2/STO-3G in a 4 Bohr cube, two-point triplet meshes along a and c and a closed-shell control along a."
-rows = []
-cpu = "implemented"
-cuda = "implemented"
-reason = "Standalone CPU and CUDA C++ Frame runs checked against PySCF 2.15.1. Benchmark migration remains open."

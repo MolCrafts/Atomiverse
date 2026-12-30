@@ -23,18 +23,18 @@
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/core/precision.h"
 
-namespace ATV {
-
-namespace cpu {
+namespace ATV::cpu
+{
 
 class Frame;
 
-namespace md {
-namespace mpi {
+namespace md::mpi
+{
 
 struct DomainDecomposition;
 
-struct GatheredColumn {
+struct GatheredColumn
+{
     std::string key;
     ColDType dtype = ColDType::Storage;
     int cols = 1;
@@ -50,7 +50,8 @@ struct GatheredColumn {
 /// in ascending order so callers see a deterministic atom order regardless of
 /// the underlying decomposition. On non-root ranks: every per-atom field is
 /// empty (size 0); only `n_total` and `box` are populated for ergonomics.
-struct GatheredFrame {
+struct GatheredFrame
+{
     /// @brief Total atom count across all ranks (populated on every rank).
     int n_total = 0;
     /// @brief Root rank that holds the data (defaults to 0).
@@ -95,6 +96,9 @@ struct GatheredFrame {
     /// (`Block::resolve_columns`); no gather-only field list, and no
     /// borrowed wire plan.
     std::vector<GatheredColumn> runtime_columns;
+    /// Schema columns whose zeros mean "not given" on every rank
+    /// (`Column::unset`); `to_frame` keeps the mark.
+    std::vector<std::string> unset;
     /// @brief Simulation cell (replicated to every rank from the local frame).
     Mat3 box{};
 };
@@ -110,7 +114,7 @@ struct GatheredFrame {
 /// (i.e. the I/O output is independent of how atoms were partitioned across
 /// ranks).
 ///
-/// Single-rank and non-MPI builds sort by `tag` as well: `atom_modify sort`
+/// Single-rank and non-MPI builds sort by `tag` as well: the spatial sort
 /// reorders owned rows at every rank count, and the gathered frame is the
 /// tag-ordered view, never the row layout.
 ///
@@ -118,8 +122,7 @@ struct GatheredFrame {
 /// @param dd Domain decomposition state (for `n_local` and the active comm).
 /// @param root Rank index that receives the gathered data. Defaults to 0.
 /// @return Gathered frame -- populated on `root`, empty buffers on others.
-GatheredFrame gather_to_root(const cpu::Frame& frame,
-                             const DomainDecomposition& dd, int root = 0);
+GatheredFrame gather_to_root(const cpu::Frame& frame, const DomainDecomposition& dd, int root = 0);
 
 /// @brief Materialize a `GatheredFrame` into a host `cpu::Frame` (root-side
 /// I/O convenience for recorders that consume `Frame`-shaped geometry, e.g.
@@ -131,7 +134,6 @@ GatheredFrame gather_to_root(const cpu::Frame& frame,
 /// Called on a non-root rank (empty buffers) it returns a 0-atom Frame.
 cpu::Frame to_frame(const GatheredFrame& gathered);
 
-} // namespace mpi
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace md::mpi
+
+} // namespace ATV::cpu

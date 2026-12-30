@@ -1,15 +1,13 @@
 /// @file cpu/task/task_protocol.h
-/// @brief The two-verb MPI task protocol: RUN_TASK / SHUTDOWN
-///        (mpi-launcher-embedded-python-03).
+/// @brief The two-verb MPI task protocol: RUN_TASK / SHUTDOWN.
 ///
 /// Rank 0 (`TaskDispatcher`) makes ONE task-granular broadcast per submitted
-/// task — a fixed `CommandHeader`, the TaskSpec bytes (02's codec), and the
-/// Frame (01's `cpu::comm::bcast_frame`) — then EVERY rank (rank 0 included)
+/// task — a fixed `CommandHeader`, the TaskSpec bytes (`task_codec.h`), and the
+/// Frame (`cpu::comm::bcast_frame`) — then EVERY rank (rank 0 included)
 /// enters the same native compute path: `TaskMaterializer` (construction is
 /// materialize + build) followed by its task-kind-agnostic `run(frame)`.
 /// Worker ranks (`WorkerLoop`) block between tasks and never exit before
-/// SHUTDOWN. There are exactly two verbs; per-object sync verbs
-/// (CREATE_SYSTEM/…) are contractually out of scope.
+/// SHUTDOWN.
 ///
 /// **Lockstep discipline.** Every rank participates in every collective in
 /// the same order. Local failures in unpack/materialize/build and in run are
@@ -18,33 +16,29 @@
 /// every rank skip the rest of the task in unison; `dispatch()` throws on
 /// rank 0 and workers return to blocking (the session survives). Collectives
 /// *inside* `build()`/`run()` stay lockstep because the same TaskSpec runs
-/// the same deterministic code path on every rank; an asymmetric mid-run
-/// collective failure is out of this protocol's recovery scope (same
-/// boundary as today's native MPI runs).
+/// the same deterministic code path on every rank; an asymmetric collective failure in the middle of a
+/// run cannot be recovered.
 ///
 /// **Results.** After an MD or Minimize task the owning decomposition is released from
-/// the materialized driver (`test_eam_multirank` pattern) and the owners are
+/// the materialized driver and the owners are
 /// gathered to rank 0 (`gather_to_root` → `to_frame`, which carries
 /// x/v/f/mass/charge/type/tag/image + cell); serializable Frame metadata needs no gather
 /// (the Reduce component all-reduces global scalars onto every rank each
 /// step). SinglePoint frames are full replicas — rank 0's own post-run frame
-/// IS the result. Frame remains the only state currency; `TaskResult` is a
-/// separate control-plane record (iterations, convergence, stop reason).
+/// IS the result. `TaskResult` is a
 ///
 /// **Communicator.** The protocol supports `comm == MPI_COMM_WORLD` (or a congruent
 /// communicator with identical ranks): the Frame broadcast rides
-/// `cpu::comm::bcast_frame`, which is WORLD-fixed by the
-/// `scatter_atoms_from_root` precedent. Communicator parameterization is a
-/// chain-01 boundary, not this layer's.
+/// `cpu::comm::bcast_frame`, which uses MPI_COMM_WORLD.
 ///
 /// **Shutdown ordering.** Neither class owns its communicator (no dup, no
 /// free) and destructors make no MPI calls; each task's driver is a local of
-/// the execution path, so `Backend::shutdown()`/`release_comm()` complete
+/// the execution path, so its MPI resources are released
 /// before the worker re-enters its blocking broadcast. The caller (the
 /// launcher's `main`) owns `MPI_Finalize`.
 ///
-/// @see cpu/task/task_spec.h / task_codec.h / task_materializer.h  (02)
-/// @see cpu/comm/bcast_frame.h                                     (01)
+/// @see cpu/task/task_spec.h / task_codec.h / task_materializer.h
+/// @see cpu/communication/bcast_frame.h
 #pragma once
 
 #ifdef ATV_HAS_MPI
@@ -56,31 +50,38 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/task/task_spec.h"
 
-namespace ATV {
-namespace cpu {
-namespace task {
+namespace ATV
+{
+namespace cpu
+{
+namespace task
+{
 
 /// @brief Protocol verbs. Values start at 1 so a zero-initialized buffer is
 ///        never a valid command.
-enum class Command : std::int32_t {
+enum class Command : std::int32_t
+{
     RUN_TASK = 1, ///< One task follows: TaskSpec bytes + Frame broadcast.
     SHUTDOWN = 2, ///< Session over; WorkerLoop::run() returns.
 };
 
 /// @brief Fixed-size per-command header, broadcast as raw bytes.
-struct CommandHeader {
+struct CommandHeader
+{
     std::int32_t command = 0;       ///< A `Command` value.
     std::int64_t payload_bytes = 0; ///< TaskSpec byte count (RUN_TASK).
 };
 
 /// @brief One dispatched task's state and control-plane result.
-struct DispatchResult {
+struct DispatchResult
+{
     cpu::Frame frame;
     TaskResult control;
 };
 
 /// @brief Worker-side blocking command loop (ranks != root).
-class WorkerLoop {
+class WorkerLoop
+{
   public:
     /// @brief Validating constructor; makes no collective call.
     /// @param comm Communicator shared with the dispatcher (not owned; the
@@ -102,7 +103,8 @@ class WorkerLoop {
 };
 
 /// @brief Rank-0 dispatch endpoint: one broadcast per task, typed result back.
-class TaskDispatcher {
+class TaskDispatcher
+{
   public:
     /// @brief Validating constructor; makes no collective call, so the
     ///        launcher's `main` and the bindings' dispatch seam (a separate

@@ -12,16 +12,16 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// Planar-ish trigonal centre (atom 2 is central in Amber order i-j-k-l).
-cpu::Frame make_improper() {
+cpu::Frame make_improper()
+{
     cpu::Frame frame(4);
-    const double xyz[4][3] = {{1.2, 0.1, 0.0},
-                              {-0.6, 1.1, 0.1},
-                              {0.0, 0.0, 0.25},
-                              {-0.6, -1.0, -0.1}};
-    for (int i = 0; i < 4; ++i) {
+    const double xyz[4][3] = {{1.2, 0.1, 0.0}, {-0.6, 1.1, 0.1}, {0.0, 0.0, 0.25}, {-0.6, -1.0, -0.1}};
+    for (int i = 0; i < 4; ++i)
+    {
         frame.span(kAtom_x)[i] = xyz[i][0] + 5.0;
         frame.span(kAtom_y)[i] = xyz[i][1] + 5.0;
         frame.span(kAtom_z)[i] = xyz[i][2] + 5.0;
@@ -35,8 +35,10 @@ cpu::Frame make_improper() {
     return frame;
 }
 
-double eval_torsion(cpu::Frame& frame, cpu::ImproperCvff& pot) {
-    for (int i = 0; i < frame.nlocal(); ++i) {
+double eval_torsion(cpu::Frame& frame, cpu::ImproperCvff& pot)
+{
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
         frame.span(kAtom_fx)[i] = 0;
         frame.span(kAtom_fy)[i] = 0;
         frame.span(kAtom_fz)[i] = 0;
@@ -50,15 +52,22 @@ double eval_torsion(cpu::Frame& frame, cpu::ImproperCvff& pot) {
     return frame.meta.get(kEnergy);
 }
 
-double cos_phi(const cpu::Frame& f) {
+double cos_phi(const cpu::Frame& f)
+{
     double p[4][3];
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         p[i][0] = f.span(kAtom_x)[i];
         p[i][1] = f.span(kAtom_y)[i];
         p[i][2] = f.span(kAtom_z)[i];
     }
-    double b1[3], b2[3], b3[3], n1[3], n2[3];
-    for (int d = 0; d < 3; ++d) {
+    double b1[3];
+    double b2[3];
+    double b3[3];
+    double n1[3];
+    double n2[3];
+    for (int d = 0; d < 3; ++d)
+    {
         b1[d] = p[1][d] - p[0][d];
         b2[d] = p[2][d] - p[1][d];
         b3[d] = p[3][d] - p[2][d];
@@ -78,55 +87,60 @@ double cos_phi(const cpu::Frame& f) {
 
 } // namespace
 
-TEST(ImproperCvff, LaunchEnergyMatchesLammpsForm) {
+TEST(ImproperCvff, LaunchEnergyMatchesLammpsForm)
+{
     for (int d : {1, -1})
-        for (int n : {0, 1, 2, 3, 4, 5, 6}) {
+    {
+        for (int n : {0, 1, 2, 3, 4, 5, 6})
+        {
             auto frame = make_improper();
             const double phi = std::acos(cos_phi(frame));
             const double K = 0.0477;
             cpu::ImproperCvff pot({K}, {d}, {n});
             const double expect = K * (1.0 + d * std::cos(n * phi));
-            EXPECT_NEAR(eval_torsion(frame, pot), expect, 1e-14)
-                << "d=" << d << " n=" << n;
+            EXPECT_NEAR(eval_torsion(frame, pot), expect, 1e-14) << "d=" << d << " n=" << n;
             EXPECT_NEAR(frame.meta.get(kEnergyImproper), expect, 1e-14);
             EXPECT_EQ(frame.meta.get(kEnergyDihedral), 0.0);
         }
+    }
 }
 
-TEST(ImproperCvff, LaunchForceMatchesFiniteDifference) {
+TEST(ImproperCvff, LaunchForceMatchesFiniteDifference)
+{
     cpu::ImproperCvff pot({0.455}, {-1}, {2});
     auto frame = make_improper();
     eval_torsion(frame, pot);
     const ColKey<StorageReal> pos[3] = {kAtom_x, kAtom_y, kAtom_z};
-    const ColKey<StorageReal> frc[3] = {kAtom_fx, kAtom_fy, kAtom_fz};
+    const ColKey<AccReal> frc[3] = {kAtom_fx, kAtom_fy, kAtom_fz};
     constexpr double h = 1e-6;
     double net[3] = {0, 0, 0};
     for (int i = 0; i < 4; ++i)
-        for (int d = 0; d < 3; ++d) {
+    {
+        for (int d = 0; d < 3; ++d)
+        {
             auto plus = make_improper();
             auto minus = make_improper();
             plus.span(pos[d])[i] += h;
             minus.span(pos[d])[i] -= h;
-            const double fd =
-                -(eval_torsion(plus, pot) - eval_torsion(minus, pot))
-                / (2.0 * h);
-            EXPECT_NEAR(frame.span(frc[d])[i], fd, 1e-8)
-                << "atom " << i << " axis " << d;
+            const double fd = -(eval_torsion(plus, pot) - eval_torsion(minus, pot)) / (2.0 * h);
+            EXPECT_NEAR(frame.span(frc[d])[i], fd, 1e-8) << "atom " << i << " axis " << d;
             net[d] += frame.span(frc[d])[i];
         }
+    }
     for (double v : net)
         EXPECT_NEAR(v, 0.0, 1e-12);
 }
 
-TEST(ImproperCvff, ConstructorRejectsBadParams) {
+TEST(ImproperCvff, ConstructorRejectsBadParams)
+{
     EXPECT_THROW(cpu::ImproperCvff({}, {}, {}), std::invalid_argument);
     EXPECT_THROW(cpu::ImproperCvff({1.0}, {0}, {2}), std::invalid_argument);
     EXPECT_THROW(cpu::ImproperCvff({1.0}, {1}, {7}), std::invalid_argument);
-    EXPECT_THROW(cpu::ImproperCvff({1.0, 2.0}, {1}, {2}),
-                 std::invalid_argument);
+    EXPECT_THROW(cpu::ImproperCvff({1.0, 2.0}, {1}, {2}), std::invalid_argument);
 }
 
-TEST(ImproperCvff, LaunchNearPlanarVirialMatchesStrainDerivative) {
+TEST(ImproperCvff, LaunchNearPlanarVirialMatchesStrainDerivative)
+{
     auto frame = make_improper();
     constexpr double z = 1.0 / 4096;
     // u = (0,1,0), v = (1,0,0), w = (0,-1,z).

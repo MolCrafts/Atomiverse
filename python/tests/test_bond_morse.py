@@ -3,8 +3,8 @@
 import gc
 import math
 
+import atomiverse as atv
 import pytest
-from atomiverse import BondMorse
 from atomiverse.driver import Evaluate
 from atomiverse.md import MD
 from atomiverse.md.integrator import VelocityVerlet
@@ -12,7 +12,7 @@ from atomiverse.potentials.bond import Morse
 
 
 def test_constructor_rejects_incomplete_tables():
-    assert BondMorse is Morse
+    assert atv.potentials.bond.Morse is Morse
     with pytest.raises(ValueError, match="matching"):
         Morse(D0=[1], alpha=[], r0=[1])
 

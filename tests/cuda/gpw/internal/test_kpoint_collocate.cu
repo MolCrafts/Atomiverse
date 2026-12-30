@@ -4,10 +4,9 @@
 ///        `collocate_density_k`.
 ///
 /// Fragment-level only (not full SCF): build χ^k on a small H₂ grid, fixed
-/// P_k, compare device ρ to host oracle pointwise. Energy dual-gate lives
-/// in regressions/gpw/cuda-gpw-kpoint-device-collocate.
+/// P_k, compare device ρ to host oracle pointwise.
 #include "atomiverse/cpu/gpw/gaussian_basis.h"
-#include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/gth_potential.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 #include "atomiverse/cpu/gpw/internal/multigrid.h"
@@ -18,6 +17,7 @@
 #include <gtest/gtest.h>
 #include <vector>
 
+using ATV::cpu::electronic::KPoint;
 using ATV::cpu::gpw::GaussianBasis;
 using ATV::cpu::gpw::GridBasisFunction;
 using ATV::cpu::gpw::GthPotential;
@@ -26,15 +26,16 @@ using ATV::cpu::gpw::internal::build_kpoint_basis_grid;
 using ATV::cpu::gpw::internal::collocate_density_k;
 using ATV::cpu::gpw::internal::CplxMatrix;
 using ATV::cpu::gpw::internal::GpwAtom;
-using ATV::cpu::gpw::internal::KPoint;
 using ATV::cpu::gpw::internal::KpointBasisGrid;
 using ATV::cuda::gpw::internal::KpointBasisDevice;
 using ATV::cuda::gpw::internal::KpointCollocateDevice;
 using Cplx = std::complex<double>;
 
-namespace {
+namespace
+{
 
-std::vector<GpwAtom> h2_atoms() {
+std::vector<GpwAtom> h2_atoms()
+{
     const auto basis = GaussianBasis(molrs::Element::H, "DZV-GTH-PADE");
     const auto pot = GthPotential(molrs::Element::H, "GTH-PADE-q1");
     const double rA[3] = {5.5, 6.0, 6.0};
@@ -42,20 +43,25 @@ std::vector<GpwAtom> h2_atoms() {
     return {GpwAtom(rA, basis, pot, 1), GpwAtom(rB, basis, pot, 1)};
 }
 
-std::vector<GridBasisFunction> flatten(const std::vector<GpwAtom>& atoms) {
+std::vector<GridBasisFunction> flatten(const std::vector<GpwAtom>& atoms)
+{
     std::vector<GridBasisFunction> out;
     for (const auto& a : atoms)
+    {
         for (const auto& bf : a.basis)
             out.push_back(bf);
+    }
     return out;
 }
 
-CplxMatrix herm_identity_scaled(int nb, double scale) {
+CplxMatrix herm_identity_scaled(int nb, double scale)
+{
     CplxMatrix P = xt::zeros<Cplx>({nb, nb});
     for (int i = 0; i < nb; ++i)
         P(i, i) = Cplx(scale, 0.0);
     // off-diagonal Hermitian fill so the path is not pure diagonal.
-    if (nb >= 2) {
+    if (nb >= 2)
+    {
         P(0, 1) = Cplx(0.05, 0.02);
         P(1, 0) = std::conj(P(0, 1));
     }
@@ -64,14 +70,15 @@ CplxMatrix herm_identity_scaled(int nb, double scale) {
 
 } // namespace
 
-TEST(KpointCollocateDevice, CollocateKMatchesHostCollocateDensityK) {
+TEST(KpointCollocateDevice, CollocateKMatchesHostCollocateDensityK)
+{
     auto atoms = h2_atoms();
     const auto basis = flatten(atoms);
     const int nb = static_cast<int>(basis.size());
     ASSERT_GE(nb, 2);
 
     double cell[3] = {12.0, 12.0, 12.0};
-    const auto mg = make_multigrid(cell, /*cutoff_ry=*/40.0, /*nlev=*/1);
+    const auto mg = make_multigrid(cell, /*cutoff_ry=*/40.0, /*ngrids=*/1);
     ASSERT_FALSE(mg.levels.empty());
     const auto& grid = mg.levels[0];
     const long npts = grid.npts();
@@ -83,8 +90,7 @@ TEST(KpointCollocateDevice, CollocateKMatchesHostCollocateDensityK) {
     kpts[1].frac[0] = -0.25;
     kpts[1].weight = 0.5;
 
-    const KpointBasisGrid kbg =
-        build_kpoint_basis_grid(grid, basis, kpts, /*eps=*/1e-8);
+    const KpointBasisGrid kbg = build_kpoint_basis_grid(grid, basis, kpts, /*eps=*/1e-8);
     ASSERT_EQ(kbg.nb, nb);
     ASSERT_EQ(kbg.npts, npts);
     ASSERT_EQ(static_cast<int>(kbg.chi.size()), 2);
@@ -96,33 +102,34 @@ TEST(KpointCollocateDevice, CollocateKMatchesHostCollocateDensityK) {
     // Host oracle
     std::vector<double> rho_host(static_cast<std::size_t>(npts), 0.0);
     for (int ik = 0; ik < 2; ++ik)
-        collocate_density_k(kbg, ik, P_k[static_cast<std::size_t>(ik)],
-                            kpts[static_cast<std::size_t>(ik)].weight,
+    {
+        collocate_density_k(kbg, ik, P_k[static_cast<std::size_t>(ik)], kpts[static_cast<std::size_t>(ik)].weight,
                             rho_host);
+    }
 
     // Device
     double* d_rho = nullptr;
-    ASSERT_EQ(cudaMalloc(&d_rho, static_cast<size_t>(npts) * sizeof(double)),
-              cudaSuccess);
+    ASSERT_EQ(cudaMalloc(&d_rho, static_cast<size_t>(npts) * sizeof(double)), cudaSuccess);
     const KpointBasisDevice device_basis(nullptr, kbg);
     KpointCollocateDevice coll;
     coll.build(device_basis);
     coll.zero_rho(d_rho);
     for (int ik = 0; ik < 2; ++ik)
-        coll.collocate_k(ik, P_k[static_cast<std::size_t>(ik)].data(),
-                         kpts[static_cast<std::size_t>(ik)].weight, d_rho);
+    {
+        coll.collocate_k(ik, P_k[static_cast<std::size_t>(ik)].data(), kpts[static_cast<std::size_t>(ik)].weight,
+                         d_rho);
+    }
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<double> rho_dev(static_cast<std::size_t>(npts));
-    ASSERT_EQ(cudaMemcpy(rho_dev.data(), d_rho,
-                         static_cast<size_t>(npts) * sizeof(double),
-                         cudaMemcpyDeviceToHost),
+    ASSERT_EQ(cudaMemcpy(rho_dev.data(), d_rho, static_cast<size_t>(npts) * sizeof(double), cudaMemcpyDeviceToHost),
               cudaSuccess);
     cudaFree(d_rho);
 
     double max_abs = 0.0;
     double peak = 0.0;
-    for (long g = 0; g < npts; ++g) {
+    for (long g = 0; g < npts; ++g)
+    {
         const double h = rho_host[static_cast<std::size_t>(g)];
         const double d = rho_dev[static_cast<std::size_t>(g)];
         peak = std::max(peak, std::abs(h));
@@ -131,6 +138,5 @@ TEST(KpointCollocateDevice, CollocateKMatchesHostCollocateDensityK) {
     // Device twin of host continuous matvec — expect near bit-stable.
     constexpr double kAbsTol = 1e-12;
     constexpr double kRelPeak = 1e-10;
-    EXPECT_LE(max_abs, std::max(kAbsTol, kRelPeak * peak))
-        << "max|Δρ|=" << max_abs << " peak=" << peak;
+    EXPECT_LE(max_abs, std::max(kAbsTol, kRelPeak * peak)) << "max|Δρ|=" << max_abs << " peak=" << peak;
 }

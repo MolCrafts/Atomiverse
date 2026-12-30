@@ -7,36 +7,36 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV::cpu::md {
+namespace ATV::cpu::md
+{
 
 /// @brief Keep the force component parallel to a fixed direction.
-class FixLineForce final : public Component {
+class FixLineForce final : public Component
+{
   public:
     /// @brief Normalize a finite, nonzero direction once.
     /// @param dx Dimensionless x component.
     /// @param dy Dimensionless y component.
     /// @param dz Dimensionless z component.
     /// @param type_id Positive current atom type, omitted for all owned atoms.
-    FixLineForce(double dx, double dy, double dz,
-                 std::optional<int> type_id = std::nullopt);
+    FixLineForce(double dx, double dy, double dz, std::optional<int> type_id = std::nullopt);
 
     /// @brief Identify the component.
     /// @return Component name.
-    std::string name() const override { return "fix_lineforce"; }
+    [[nodiscard]] std::string name() const override { return "fix_lineforce"; }
 
     /// @brief Account for time spent projecting forces.
     /// @return Modify category.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
 
     /// @brief Advertise the force contribution.
     /// @return Always true.
-    bool provides_force() const override { return true; }
+    [[nodiscard]] bool provides_force() const override { return true; }
 
     /// @brief Project forces after force evaluation.
     /// @return MD phase and order.
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, +105)};
     }
 
@@ -58,33 +58,32 @@ class FixLineForce final : public Component {
 };
 
 /// @brief Remove the force component parallel to a fixed direction.
-class FixPlaneForce final : public Component {
+class FixPlaneForce final : public Component
+{
   public:
     /// @brief Normalize a finite, nonzero direction once.
     /// @param dx Dimensionless x component.
     /// @param dy Dimensionless y component.
     /// @param dz Dimensionless z component.
     /// @param type_id Positive current atom type, omitted for all owned atoms.
-    FixPlaneForce(double dx, double dy, double dz,
-                  std::optional<int> type_id = std::nullopt);
+    FixPlaneForce(double dx, double dy, double dz, std::optional<int> type_id = std::nullopt);
 
     /// @brief Identify the component.
     /// @return Component name.
-    std::string name() const override { return "fix_planeforce"; }
+    [[nodiscard]] std::string name() const override { return "fix_planeforce"; }
 
     /// @brief Account for time spent projecting forces.
     /// @return Modify category.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
 
     /// @brief Advertise the force contribution.
     /// @return Always true.
-    bool provides_force() const override { return true; }
+    [[nodiscard]] bool provides_force() const override { return true; }
 
     /// @brief Project forces after force evaluation.
     /// @return MD phase and order.
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, +105)};
     }
 

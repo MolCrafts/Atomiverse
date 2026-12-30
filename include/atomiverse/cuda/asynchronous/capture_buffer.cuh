@@ -7,7 +7,7 @@
 /// `Context::capture`. Admission, fan-out, release and failure semantics are
 /// `ATV::CaptureLedger`'s (core/capture_ledger.h) — identical to
 /// `cpu::CaptureBuffer`; this class adds pinned, host-mapped storage the
-/// device writes directly and the capture kernels (iron law 10).
+/// device writes directly and the capture kernels.
 ///
 /// @code
 ///   run boundary   ensure(): lay out the union of the consumers' columns
@@ -18,8 +18,7 @@
 ///                  join(step) on the host ledger: the first consumer of a
 ///                  step opens a capture — with space this is host counters
 ///                  only, no device read, no wait; full: wait on a condition
-///                  variable for a release (the sanctioned exception to iron
-///                  law 10) — the others join it
+///                  variable for a release — the others join it
 ///   compute stream, each due consumer (graph-capturable, device step)
 ///     acquire_k    the first launch of a step takes slot captures % capacity
 ///                  (a later one of the same step label reuses it)
@@ -46,8 +45,8 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/system_scalars.h"
 
-namespace ATV {
-namespace cuda {
+namespace ATV::cuda
+{
 
 class AsyncConsumer;
 struct BuildContext;
@@ -57,7 +56,8 @@ struct LaunchContext;
 ///        it on its worker thread. A column no consumer of the buffer asked
 ///        for is null; values are FP64 (positions primary + correction,
 ///        forces decoded). Rows are in device order.
-struct CaptureView {
+struct CaptureView
+{
     long long step = 0;                   ///< [completed steps]
     CaptureKind kind = CaptureKind::step; ///< Why it was captured.
     int n_atoms = 0;
@@ -65,12 +65,12 @@ struct CaptureView {
     const SystemScalars* scalars = nullptr;
     const double *x = nullptr, *y = nullptr, *z = nullptr; ///< [run length]
     const double *vx = nullptr, *vy = nullptr,
-                 *vz = nullptr; ///< [run length/time]
+                 *vz = nullptr;                               ///< [run length/time]
     const double *fx = nullptr, *fy = nullptr, *fz = nullptr; ///< [run force]
     const double* charge = nullptr;                           ///< [run charge]
     const double* mass = nullptr;                             ///< [run mass]
     const std::int64_t* tag = nullptr;                        ///< Global tags.
-    const ImageInt* image = nullptr; ///< Row-major 3 × n.
+    const ImageInt* image = nullptr;                          ///< Row-major 3 × n.
     /// Static identity, copied once when the buffer was allocated (null when
     /// the device frame has no such column).
     const int* type = nullptr;
@@ -82,7 +82,8 @@ struct CaptureView {
 };
 
 /// @brief One CUDA driver's shared capture buffer (pinned host memory).
-class CaptureBuffer {
+class CaptureBuffer
+{
   public:
     CaptureBuffer();
     ~CaptureBuffer();
@@ -92,8 +93,7 @@ class CaptureBuffer {
     /// @brief Bytes one captured frame of @p n_atoms atoms with @p columns
     ///        and @p payload_bytes of consumer payload occupies (header and
     ///        alignment included): the smallest valid budget.
-    static std::uint64_t frame_bytes(int n_atoms, CaptureColumns columns,
-                                     std::uint64_t payload_bytes = 0);
+    static std::uint64_t frame_bytes(int n_atoms, CaptureColumns columns, std::uint64_t payload_bytes = 0);
 
     /// @brief Byte budget [bytes; >= 1]; applied at the next `ensure()`.
     void set_budget(std::uint64_t bytes);
@@ -119,8 +119,7 @@ class CaptureBuffer {
 
     /// @brief Host admission of @p consumer's capture labelled @p step
     ///        (see `CaptureLedger::join`).
-    CaptureLedger::Join join(AsyncConsumer& consumer, long long step,
-                             CaptureKind kind);
+    CaptureLedger::Join join(AsyncConsumer& consumer, long long step, CaptureKind kind);
 
     /// @brief Enqueue @p consumer's capture on the compute stream. The label
     ///        is `*step + offset` (in-loop: the device step, +1) or `offset`
@@ -128,12 +127,10 @@ class CaptureBuffer {
     ///        device's last label (an eager capture the host just opened);
     ///        otherwise the first launch of a label packs and later launches
     ///        of the same label only publish. Device work only.
-    void launch(AsyncConsumer& consumer, const LaunchContext& ctx,
-                const long long* step, long long offset, bool force);
+    void launch(AsyncConsumer& consumer, const LaunchContext& ctx, const long long* step, long long offset, bool force);
 
     /// @brief View of @p ticket's slot for @p consumer (worker side).
-    CaptureView view(const AsyncConsumer& consumer,
-                     const CaptureTicket& ticket) const;
+    CaptureView view(const AsyncConsumer& consumer, const CaptureTicket& ticket) const;
 
     /// @brief Throw a consumer failure (an atomic flag test).
     void check() { ledger_.check(); }
@@ -162,5 +159,4 @@ class CaptureBuffer {
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

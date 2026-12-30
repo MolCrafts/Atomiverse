@@ -6,29 +6,19 @@
 /// `cpu::Evaluate::install_defaults` mounts `md::mpi::Reduce`. Halo /
 /// exchange / reverse live on `ctx.md.comm` (`Runtime::step_linear_`).
 ///
-/// The consequence is silent, not loud. `Runtime::set_frame` still partitions
-/// the frame into per-rank slabs (`src/cpu/communication/domain_runtime.cpp:73`),
-/// so every rank ends up owning a slab with ZERO ghost atoms; the neighbor list
-/// then enumerates intra-slab pairs only and every cross-boundary interaction
-/// is dropped outright — no throw, no warning, just a systematically too-small
-/// energy that gets worse the more ranks you use (measured: 2.3-5% per bonded
-/// component on a 24k-atom GAFF system at np=2). Nothing reduces the per-rank
-/// partials either, so `frame.meta.get(kEnergy)` is a rank-local number
-/// masquerading as a system total.
+/// Without them the result is silently wrong: `Runtime::set_frame` partitions the
+/// frame into per-rank slabs, so without ghosts every cross-boundary interaction
+/// is dropped, and without the reduction `frame.meta.get(kEnergy)` is a
+/// rank-local number.
 ///
-/// The two cases below state the contract Evaluate must satisfy, mirroring
-/// Minimize's single-phase shape on `evaluate::Phase::evaluate` (which is also
-/// this workflow's `neighbor_phase`, `include/atomiverse/cpu/driver/driver.h:128`):
+/// The two cases below state the contract Evaluate must satisfy on
+/// `evaluate::Phase::evaluate` (which is also this workflow's `neighbor_phase`):
 ///
 ///   1. `RunLeavesSystemEnergyMatchingBruteForce` — the energy a user reads off the Frame
 ///      after `eval.run(frame)` equals the O(N^2) minimum-image oracle,
-///      independent of rank count. Fails today at 2 ranks (missing ghosts AND
-///      missing reduction), passes at 1 rank (the serial guardrail: the fix
-///      must not perturb the single-rank number by so much as a ULP).
+///      independent of rank count.
 ///   2. `RunPopulatesGhostShellOnSpatialRanks` — the halo shell is non-empty at 2 ranks and
-///      the partition conserves the lattice. This is the halo-specific
-///      statement: a fix that only added the reduction would satisfy neither
-///      case, and a fix that only added the halo would satisfy this one alone.
+///      the partition conserves the lattice. This is the halo-specific statement.
 ///
 /// Oracle: in-file O(N^2) minimum-image sum over a pristine copy of the global
 /// frame. No third-party read, no RNG, no wall clock — the lattice is fixed and
@@ -60,7 +50,8 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 constexpr double kEps = 0.0104;    // [eV]
 constexpr double kSigma = 3.4;     // [A]
@@ -75,13 +66,15 @@ constexpr double kEnergyRelativeTolerance = 1.0e-9;
 /// (Local copy of the `make_sc_lattice` shape in
 /// `tests/mpi/communication/test_halo.cpp` — test files do not include
 /// each other.)
-cpu::Frame make_sc_lattice(int n_side, double a0) {
+cpu::Frame make_sc_lattice(int n_side, double a0)
+{
     const int n = n_side * n_side * n_side;
     cpu::Frame frame(n);
     int idx = 0;
     for (int i = 0; i < n_side; ++i)
         for (int j = 0; j < n_side; ++j)
-            for (int k = 0; k < n_side; ++k) {
+            for (int k = 0; k < n_side; ++k)
+            {
                 frame.span(ATV::kAtom_x)[idx] = (i + 0.5) * a0;
                 frame.span(ATV::kAtom_y)[idx] = (j + 0.5) * a0;
                 frame.span(ATV::kAtom_z)[idx] = (k + 0.5) * a0;
@@ -94,7 +87,8 @@ cpu::Frame make_sc_lattice(int n_side, double a0) {
 }
 
 /// Shifted LJ pair energy, replicating PairLJCut (energy shifted to 0 at rc).
-double lj_pair_energy(double r2, double cutoff) {
+double lj_pair_energy(double r2, double cutoff)
+{
     const double rc2 = cutoff * cutoff;
     if (r2 >= rc2)
         return 0.0;
@@ -108,20 +102,19 @@ double lj_pair_energy(double r2, double cutoff) {
 
 /// O(N^2) minimum-image total LJ energy oracle over the GLOBAL frame; legal
 /// exactly while `cutoff <= L_d / 2` on every axis.
-double brute_force_energy(const cpu::Frame& frame, double cutoff) {
+double brute_force_energy(const cpu::Frame& frame, double cutoff)
+{
     const int n = frame.nlocal();
     const double lx = frame.box.length(0);
     const double ly = frame.box.length(1);
     const double lz = frame.box.length(2);
     double total = 0.0;
     for (int i = 0; i < n; ++i)
-        for (int j = i + 1; j < n; ++j) {
-            double dx =
-                frame.span(ATV::kAtom_x)[i] - frame.span(ATV::kAtom_x)[j];
-            double dy =
-                frame.span(ATV::kAtom_y)[i] - frame.span(ATV::kAtom_y)[j];
-            double dz =
-                frame.span(ATV::kAtom_z)[i] - frame.span(ATV::kAtom_z)[j];
+        for (int j = i + 1; j < n; ++j)
+        {
+            double dx = frame.span(ATV::kAtom_x)[i] - frame.span(ATV::kAtom_x)[j];
+            double dy = frame.span(ATV::kAtom_y)[i] - frame.span(ATV::kAtom_y)[j];
+            double dz = frame.span(ATV::kAtom_z)[i] - frame.span(ATV::kAtom_z)[j];
             dx -= lx * std::round(dx / lx);
             dy -= ly * std::round(dy / ly);
             dz -= lz * std::round(dz / lz);
@@ -135,11 +128,13 @@ double brute_force_energy(const cpu::Frame& frame, double cutoff) {
 /// user-extension path (a `Component` reading `ctx.runtime.md.dd`) is how a
 /// test observes it — same shape as `GhostCountProbe` in
 /// `tests/mpi/communication/test_halo.cpp`.
-class GhostCountProbe : public cpu::Component {
+class GhostCountProbe : public cpu::Component
+{
   public:
     std::string name() const override { return "evaluate_ghost_count_probe"; }
 
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         const auto* dd = ctx.runtime.md.dd;
         if (dd == nullptr)
             return;
@@ -156,9 +151,10 @@ class GhostCountProbe : public cpu::Component {
 /// The minimal public Evaluate pipeline: neighbor list + LJ evaluator, one
 /// pass. Nothing communication-related is registered — auto-injecting it is
 /// exactly the responsibility under test.
-void run_single_point(cpu::Frame& frame, GhostCountProbe* probe = nullptr) {
+void run_single_point(cpu::Frame& frame, GhostCountProbe* probe = nullptr)
+{
     cpu::Evaluate eval;
-    eval.set_neighbor(cpu::md::NeighborList<>{kCutoff});
+    eval.set_neighbor(cpu::NeighborList<>{kCutoff});
     eval.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff});
     if (probe != nullptr)
         eval.on(ATV::evaluate::Phase::evaluate).add_ref(*probe, +500);
@@ -170,11 +166,11 @@ void run_single_point(cpu::Frame& frame, GhostCountProbe* probe = nullptr) {
 
 // ── 1. The energy on the Frame is the system energy, at any rank count ──
 //
-// RED at world == 2: with no auto-injected halo the cross-slab pairs never
-// enter the CSR, and with no auto-injected reduction the number left on the
-// Frame is this rank's partial. GREEN guardrail at world == 1, where every
-// injected component is a documented no-op.
-TEST(Evaluate, RunLeavesSystemEnergyMatchingBruteForceOnOneOrTwoRanks) {
+// Without the halo the cross-slab pairs never enter the CSR, and without the
+// reduction the number left on the Frame is this rank's partial. At world == 1
+// both are no-ops.
+TEST(Evaluate, RunLeavesSystemEnergyMatchingBruteForceOnOneOrTwoRanks)
+{
     int world = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world);
     ASSERT_TRUE(atv_test::world_size_is({1, 2}));
@@ -198,11 +194,9 @@ TEST(Evaluate, RunLeavesSystemEnergyMatchingBruteForceOnOneOrTwoRanks) {
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     const double rel = std::abs(e_frame - e_bf) / std::abs(e_bf);
     EXPECT_LT(rel, kEnergyRelativeTolerance)
-        << "rank " << rank << " world=" << world << ": Evaluate left "
-        << e_frame << " on the Frame vs brute force " << e_bf << " (rel=" << rel
-        << "); sum of per-rank partials " << e_sum << " (deficit "
-        << (100.0 * (e_sum - e_bf) / std::abs(e_bf))
-        << "%) — Evaluate linear wrap / Reduce missing";
+        << "rank " << rank << " world=" << world << ": Evaluate left " << e_frame << " on the Frame vs brute force "
+        << e_bf << " (rel=" << rel << "); sum of per-rank partials " << e_sum << " (deficit "
+        << (100.0 * (e_sum - e_bf) / std::abs(e_bf)) << "%) — Evaluate linear wrap / Reduce missing";
 }
 
 // ── 2. The halo shell exists and the partition conserves the lattice ────
@@ -210,7 +204,8 @@ TEST(Evaluate, RunLeavesSystemEnergyMatchingBruteForceOnOneOrTwoRanks) {
 // The energy identity alone cannot say WHICH missing piece broke it. This
 // case is the halo-specific statement: at 2 ranks some rank must hold ghost
 // rows, and the owned rows must still sum to the global lattice.
-TEST(Evaluate, RunPopulatesGhostShellOnOneOrTwoRanks) {
+TEST(Evaluate, RunPopulatesGhostShellOnOneOrTwoRanks)
+{
     int world = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world);
     ASSERT_TRUE(atv_test::world_size_is({1, 2}));
@@ -223,18 +218,14 @@ TEST(Evaluate, RunPopulatesGhostShellOnOneOrTwoRanks) {
     ASSERT_EQ(probe.launches, 1) << "the probe never ran: test is vacuous";
 
     int owned_total = 0;
-    MPI_Allreduce(&probe.n_local, &owned_total, 1, MPI_INT, MPI_SUM,
-                  MPI_COMM_WORLD);
-    EXPECT_EQ(owned_total, n_atoms)
-        << "atoms lost or duplicated by the Evaluate decomposition";
+    MPI_Allreduce(&probe.n_local, &owned_total, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+    EXPECT_EQ(owned_total, n_atoms) << "atoms lost or duplicated by the Evaluate decomposition";
 
     if (world == 1)
         return; // single rank owns everything; there is no shell to fill
 
     int ghost_max = 0;
-    MPI_Allreduce(&probe.n_ghost, &ghost_max, 1, MPI_INT, MPI_MAX,
-                  MPI_COMM_WORLD);
-    EXPECT_GT(ghost_max, 0)
-        << "no ghosts anywhere at world=" << world
-        << ": Evaluate linear wrap did not populate the halo";
+    MPI_Allreduce(&probe.n_ghost, &ghost_max, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    EXPECT_GT(ghost_max, 0) << "no ghosts anywhere at world=" << world
+                            << ": Evaluate linear wrap did not populate the halo";
 }

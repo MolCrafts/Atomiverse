@@ -9,11 +9,12 @@
 
 using namespace ATV;
 
-TEST(FixRattle, InitializeForcesCountsEachCrossRankPairOnce) {
+TEST(FixRattle, InitializeForcesCountsEachCrossRankPairOnce)
+{
     atv_test::dynamics::expect_cross_rank_initial_virial<cpu::md::FixRattle>();
 }
 
-TEST(FixRattle, LaunchKeepsZeroMolecularPressureAcrossRanks) {
-    atv_test::dynamics::expect_cross_rank_zero_molecular_pressure<
-        cpu::md::FixRattle>();
+TEST(FixRattle, LaunchKeepsZeroMolecularPressureAcrossRanks)
+{
+    atv_test::dynamics::expect_cross_rank_zero_molecular_pressure<cpu::md::FixRattle>();
 }

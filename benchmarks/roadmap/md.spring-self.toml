@@ -1,7 +1,0 @@
-chapter = "molecular-dynamics.md"
-label = "Per-atom springs (LAMMPS fix spring/self)"
-scope = "Single-rank Verlet, constant stiffness, projected unwrapped displacement and optional initial type selection."
-rows = []
-cpu = "implemented"
-cuda = "implemented"
-reason = "Public MD replay of LAMMPS 20250722 in regressions/md/spring-self, including tilted cells and split runs."

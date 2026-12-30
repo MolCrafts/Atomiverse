@@ -4,37 +4,41 @@
 
 #include "atomiverse/cpu/scf/ghf.h"
 
+#include "atomiverse/cpu/scf/internal/density_builder.h"
+
 #include <stdexcept>
 #include <string>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
 
-GHF::GHF(BasisSet basis_in, int n)
-    : MeanFieldMethod<GHF>(basis_in, 0), n_electrons(n) {
+GHF::GHF(BasisSet basis_in, int n) : MeanFieldMethod<GHF>(basis_in, 0)
+{
     spin_ = SpinType::Generalized;
     method_ = MeanFieldType::HF;
-    init_guess = InitGuess::Hcore;
-    damping_factor = 0.7;
-    diis_max_vectors = 6;
-    diis_start_iter = 5;
-    tol = 1e-8;
-    compute_force = false; // forces() sets DriveOpts::forces explicitly
+    if (n <= 0)
+        throw std::invalid_argument("GHF: n_electrons must be > 0, got " + std::to_string(n));
+    // The single spinor channel carries every electron.
+    n_alpha_ = n;
+    set_init_guess(InitGuess::Hcore);
+    set_damping(0.7);
+    set_diis(6, 5);
+    set_convergence(1e-8);
+    set_compute_force(false);
 }
 
-void GHF::resolve_occupation(int) {
-    if (n_electrons <= 0)
-        throw std::invalid_argument(
-            "GHF::run: n_electrons must be > 0 — got "
-            + std::to_string(n_electrons)
-            + ". The spinor aufbau needs the total electron count.");
-    // The single spinor channel carries all N electrons; the β channel is
-    // unused for the generalized form.
-    n_alpha_ = n_electrons;
-    n_beta_ = 0;
+RealMatrix GHF::coulomb_matrix() const
+{
+    if (!has_result() || !converged())
+        throw std::logic_error("GHF.coulomb_matrix requires a converged solve");
+    return internal::DensityBuilder::spin_block(J_, 0, 0);
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+void GHF::set_guess_spin_rotation(double angle)
+{
+    if (!std::isfinite(angle))
+        throw std::invalid_argument("GHF::set_guess_spin_rotation: angle must be finite");
+    guess_spin_rotation_ = angle;
+}
+
+} // namespace ATV::cpu::scf

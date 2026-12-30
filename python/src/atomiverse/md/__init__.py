@@ -23,20 +23,17 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from atomiverse._binding import _cpp, has_domain, require_domain, backend_type
+from atomiverse._binding import _cpp, backend_type, has_domain, require_domain
 
 require_domain(__name__, "md")
-from atomiverse._dispatch import (
-    EVALUATOR_DISPATCH as _EVALUATOR_DISPATCH,  # noqa: F401  (tests compare the facades)
-    bind_evaluator as _bind_evaluator,
-)
+from atomiverse._dispatch import EVALUATOR_DISPATCH as _EVALUATOR_DISPATCH  # noqa: F401  (tests compare the facades)
+from atomiverse._dispatch import bind_evaluator as _bind_evaluator
 from atomiverse._units import resolve as _resolve_units
-from atomiverse._units import set_units as set_units, units_style as units_style
-from atomiverse.md import (
-    barostat as barostat,
-    integrator as integrator,
-    thermostat as thermostat,
-)
+from atomiverse._units import set_units as set_units
+from atomiverse._units import units_style as units_style
+from atomiverse.md import barostat as barostat
+from atomiverse.md import integrator as integrator
+from atomiverse.md import thermostat as thermostat
 
 # ---------------------------------------------------------------------------
 # Phase name → C++ enum (escape hatch for on(phase).add)
@@ -79,16 +76,12 @@ def _device_types(cpu_name: str, cuda_name: str) -> dict[type, str]:
 
 #: Components that couple the atoms to a solid; absent from a build without FEM.
 _SOLID_TYPES = tuple(
-    getattr(_cpp, name)
-    for name in ("ContinuumTie", "ElasticSolid")
-    if hasattr(_cpp, name)
+    getattr(_cpp, name) for name in ("ContinuumContact", "ContinuumTie", "ElasticSolid") if hasattr(_cpp, name)
 )
 
 #: The live (borrowed) components of thermostatted NEMD, by device.
 _GEAR_PC_TYPES = _device_types("GearPC", "_CudaGearPC")
-_CONFIGURATIONAL_TEMPERATURE_TYPES = _device_types(
-    "ConfigurationalTemperature", "_CudaConfigurationalTemperature"
-)
+_CONFIGURATIONAL_TEMPERATURE_TYPES = _device_types("ConfigurationalTemperature", "_CudaConfigurationalTemperature")
 
 _SITE_AND_WALL_TYPES = {
     **_device_types("VirtualSites", "_CudaVirtualSites"),
@@ -111,7 +104,6 @@ _PHASE_DISPATCH: dict[type, str] = {
 }
 
 
-
 class PhaseBuilder:
     """Fluent builder returned by :meth:`MD.on` (escape hatch).
 
@@ -127,10 +119,7 @@ class PhaseBuilder:
         method_name = _PHASE_DISPATCH.get(type(component))
         if method_name is None:
             supported = ", ".join(t.__name__ for t in _PHASE_DISPATCH)
-            raise TypeError(
-                f"Cannot add {type(component).__name__} to a phase. "
-                f"Supported: {supported}"
-            )
+            raise TypeError(f"Cannot add {type(component).__name__} to a phase. Supported: {supported}")
         add = getattr(self._cpp, method_name, None)
         if add is None:
             raise TypeError("CUDA MD.on supports only FixEfield at post_force")
@@ -154,18 +143,18 @@ class MD:
         multi-harmonic, CHARMM and Fourier dihedral, CVFF and harmonic
         improper, Coulomb/PME/PPPM, uniform
         electric field (``FixEfield``), neighbor list, Langevin,
-        NoseHoover, Berendsen and NoseHooverNH (orthorhombic cells)
+        NoseHoover, BerendsenBarostat and NoseHooverNH (orthorhombic cells)
         parameter objects as the CPU driver, plus AM1/RM1/MNDO/PM3. One
         angle style per CUDA run (singular slot). Continuation stays on one
         molpy.Frame; another frame starts an independent simulation (both
         devices).
     units : str, optional
-        LAMMPS ``units`` style of the run (``"lj"``, ``"real"``,
+        Unit style of the run (``"lj"``, ``"real"``,
         ``"metal"``, ``"si"``, ``"cgs"``, ``"electron"``, ``"micro"``,
         ``"nano"``). Every parameter, ``dt``, temperature, pressure and the
         numeric parameters use that style. Annotated Frame data is adapted
-        at import and results are written back in its source units. Default: :func:`atomiverse.units_style`
-        (``"lj"`` unless :func:`atomiverse.set_units` chose another).
+        at import and results are written back in its source units. Default: :func:`atomiverse.units.units_style`
+        (``"lj"`` unless :func:`atomiverse.units.set_units` chose another).
     capture_buffer_bytes : int, optional
         Byte budget [bytes, >= 1] of the driver's ONE shared asynchronous
         capture buffer. Every asynchronous recorder (on CUDA:
@@ -181,12 +170,12 @@ class MD:
 
     Example (mirrors ``examples/cpp/08_md_lj.cpp``)::
 
-        import atomiverse as av
+        import atomiverse as atv
 
-        sim = av.MD(units="real")  # LAMMPS units: kcal/mol, Å, fs, K, atm
-        sim.set_evaluator(av.PairLJCut(0.2381, 3.4, 8.5))  # argon
-        sim.set_neighbor(av.NeighborList(8.5, 0.5))
-        sim.set_integrator(av.VelocityVerlet(1.0))
+        sim = atv.md.MD(units="real")  # kcal/mol, Å, fs, K, atm
+        sim.set_evaluator(atv.potentials.pair.LJCut(0.2381, 3.4, 8.5))  # argon
+        sim.set_neighbor(atv.neighbor.NeighborList(8.5, 0.5))
+        sim.set_integrator(atv.md.integrator.VelocityVerlet(1.0))
         sim.set_thermo(200)
         sim.build()
         sim.run(frame, 1000)
@@ -203,27 +192,29 @@ class MD:
         capture_buffer_bytes: int | None = None,
         units: str | None = None,
     ) -> None:
-        self.device = device
+        self._device = device
         self._deforming = False
         self._cpp = backend_type(device, "MD", "_CudaMD")()
         self._cpp.set_units(_resolve_units(units))
         self._built = False
         if capture_buffer_bytes is not None:
             if int(capture_buffer_bytes) < 1:
-                raise ValueError(
-                    "capture_buffer_bytes must be >= 1 byte, got "
-                    f"{capture_buffer_bytes}"
-                )
+                raise ValueError(f"capture_buffer_bytes must be >= 1 byte, got {capture_buffer_bytes}")
             self._cpp.set_capture_buffer_bytes(int(capture_buffer_bytes))
         if dt is not None:
             self.set_integrator(_cpp.VelocityVerlet(dt))
 
     # ------------------------------------------------------------------
-    # Categorical setters (LAMMPS-shaped; match cpu::md::MD / Driver)
+    # Categorical setters (match cpu::md::MD / Driver)
     # ------------------------------------------------------------------
 
+    @property
+    def device(self) -> str:
+        """Backend of this driver, ``"cpu"`` or ``"cuda"``."""
+        return self._device
+
     def set_units(self, style: str) -> MD:
-        """LAMMPS ``units <style>`` of this run (before the first :meth:`run`)."""
+        """Set the unit style of this run (before the first :meth:`run`)."""
         self._cpp.set_units(style)
         # The style's defaults (neighbor skin, …) are applied at build.
         self._built = False
@@ -231,7 +222,7 @@ class MD:
 
     @property
     def units_style(self) -> str:
-        """LAMMPS ``units`` style of this run."""
+        """Unit style of this run."""
         return self._cpp.units_style
 
     def set_integrator(self, component: object) -> MD:
@@ -244,16 +235,20 @@ class MD:
         ``VelocityVerlet`` covers NVE (fixed particle number, volume and
         energy) and, with a thermostat added, NVT (fixed temperature
         instead of energy). For NPT (fixed pressure instead of volume),
-        ``NoseHooverNH`` (LAMMPS ``fix npt``) and ``ParrinelloRahmanNPT``
+        ``NoseHooverNH`` and ``ParrinelloRahmanNPT``
         (the same scheme with a full, shearable cell matrix) *replace* the
         plain integrator — they integrate, thermostat and barostat in one
         step, so do not add a separate thermostat or barostat with them.
+        ``RigidNVT`` integrates all sites as rigid bodies in a fixed cell.
+        It has its own thermostat and uses the Frame's ``atoms.body_id``.
         ``NvtSllod`` likewise replaces the plain integrator and already
         thermostats peculiar velocities. Do not add a thermostat beside it.
         It runs on CPU and CUDA. The MPI launcher cannot carry it.
         ``Brownian(dt, D, temperature=300, seed=1)`` moves positions with
-        Gaussian noise and force drift. Use it without a thermostat or
-        MPI task launcher. Velocities are unchanged.
+        Gaussian noise of variance ``2 D dt`` per coordinate and drift
+        ``D F dt / (k_B T)``. Velocities stay unchanged. Supply positive
+        masses, distinct tags and no thermostat. Under the MPI launcher,
+        submit all steps in one call to preserve the noise sequence.
 
         ``GearPC`` (fifth-order Gear predictor-corrector) replaces it too,
         with its thermostat — none, ``GaussThermostat`` or
@@ -271,8 +266,8 @@ class MD:
         ``ParrinelloRahmanNPT`` is CPU only.
         Both devices refuse a thermostat beside an integrator that
         thermostats, and a barostat beside one that barostats, in either
-        call order. ``NoseHooverNH`` is LAMMPS FixNH: ``fix npt``, ``fix
-        nph`` (``tau_T = 0``) or ``fix nvt`` (``tau_P = 0``).
+        call order. ``NoseHooverNH`` runs NPT, NPH (``tau_T = 0``) or NVT
+        (``tau_P = 0``).
         """
         gear_pc = type(component) in _GEAR_PC_TYPES
         if not gear_pc and type(component) not in (
@@ -282,13 +277,14 @@ class MD:
             _cpp.NoseHooverNH,
             _cpp.ParrinelloRahmanNPT,
             _cpp.NvtSllod,
+            _cpp.RigidNVT,
         ):
             raise TypeError(
                 f"set_integrator expects VelocityVerlet, Brownian, NVELimit, NoseHooverNH, "
-                f"ParrinelloRahmanNPT, NvtSllod, or GearPC, got "
+                f"ParrinelloRahmanNPT, NvtSllod, RigidNVT, or GearPC, got "
                 f"{type(component).__name__}"
             )
-        if type(component) in (_cpp.Brownian, _cpp.NVELimit) and self.device != "cpu":
+        if type(component) in (_cpp.Brownian, _cpp.NVELimit, _cpp.RigidNVT) and self.device != "cpu":
             raise ValueError(f"{type(component).__name__} requires MD(device='cpu')")
         if gear_pc:
             self._require_same_device("GearPC", _GEAR_PC_TYPES[type(component)])
@@ -298,28 +294,30 @@ class MD:
                 "NoseHooverNH on an orthorhombic cell with device='cuda', or "
                 "run ParrinelloRahmanNPT with device='cpu'"
             )
-        if type(component) is _cpp.NvtSllod and getattr(self, "_thermostatted", False):
-            raise ValueError(
-                "NvtSllod already thermostats; do not also set a thermostat"
-            )
-        if gear_pc and getattr(self, "_thermostatted", False):
+        has_bath = getattr(self, "_thermostat_type", None) is not None
+        if type(component) is _cpp.NvtSllod and has_bath:
+            raise ValueError("NvtSllod already thermostats; do not also set a thermostat")
+        if gear_pc and has_bath:
             raise ValueError(
                 "GearPC carries its own thermostat (GaussThermostat or "
                 "ConfigurationalThermostat); do not also set a thermostat"
             )
-        # LAMMPS FixNH: `fix nph` (tau_T = 0) barostats only and takes an
-        # outside thermostat; `fix nvt` (tau_P = 0) thermostats only and
+        # NPH (tau_T = 0) barostats only and takes an
+        # outside thermostat; NVT (tau_P = 0) thermostats only and
         # takes an outside barostat.
         nh = type(component) is _cpp.NoseHooverNH
         pr = type(component) is _cpp.ParrinelloRahmanNPT
-        thermostats = type(component) is _cpp.Brownian or pr or (nh and component.tau_T > 0)
+        rigid = type(component) is _cpp.RigidNVT
+        if rigid and (self._deforming or getattr(self, "_barostatted", False)):
+            raise ValueError("RigidNVT requires a fixed box")
+        thermostats = rigid or type(component) is _cpp.Brownian or pr or (nh and component.tau_T > 0)
         barostats = pr or (nh and component.tau_P > 0)
         sllod = type(component) is _cpp.NvtSllod
         if self._deforming and (barostats or sllod):
             raise ValueError("set_deform already controls the box")
         clash = (
             "thermostat"
-            if thermostats and getattr(self, "_thermostatted", False)
+            if thermostats and has_bath
             else "barostat"
             if barostats and getattr(self, "_barostatted", False)
             else None
@@ -337,6 +335,7 @@ class MD:
         self._integrator_thermostats = thermostats
         self._integrator_barostats = barostats
         self._nvt_sllod = sllod
+        self._rigid_nvt = rigid
         self._gear_pc = gear_pc
         self._built = False
         return self
@@ -353,13 +352,21 @@ class MD:
     def set_thermostat(self, component: object) -> MD:
         """Install a thermostat (``cpu::md::MD::set_thermostat``).
 
-        ``NoseHoover`` (single chain, LAMMPS ``fix nvt``), ``Langevin`` and
-        ``CSVR`` (Bussi, LAMMPS ``fix temp/csvr``) run on both devices. The
+        ``NoseHoover`` (single chain), ``Langevin`` and
+        ``CSVR`` (Bussi) run on both devices. The
         slot is plural: several ``CSVR(..., types=[...], bias="com")``
         thermostats, each on its own type group with its own seed, may be
-        set on one driver (LAMMPS one ``fix temp/csvr`` per group with
-        ``fix_modify temp`` a ``compute temp/com``). A thermostat never
+        set on one driver. A thermostat never
         joins ``NvtSllod`` or an NPT integrator, which already thermostat.
+
+        ``Berendsen(T_start, tau, dt, T_stop=None)`` weakly couples the whole
+        system after each completed step. Use it alone on a local CPU run.
+        A ``Dpd`` evaluator can accompany it only with ``gamma=0``.
+        The integrator supplies the timestep when available. The Frame's
+        ``thermostat_energy`` counts heat removed from the atoms.
+
+        ``TempRescale`` corrects the whole system every N completed steps.
+        It uses no timestep and requires a local CPU run.
 
         On CPU and CUDA, ``NoseHoover``, ``Langevin`` and ``CSVR`` use the
         timestep published by the integrator. Langevin scales its random
@@ -367,9 +374,7 @@ class MD:
         Its constructor ``dt`` applies only if no component publishes a timestep.
         """
         if getattr(self, "_nvt_sllod", False):
-            raise ValueError(
-                "NvtSllod already thermostats; do not also set a thermostat"
-            )
+            raise ValueError("NvtSllod already thermostats; do not also set a thermostat")
         if getattr(self, "_gear_pc", False):
             raise ValueError(
                 "GearPC carries its own thermostat (GaussThermostat or "
@@ -380,25 +385,32 @@ class MD:
                 "the integrator already thermostats; do not also set a "
                 "thermostat (use VelocityVerlet + set_thermostat + "
                 "set_barostat(BerendsenBarostat) for the split recipe, or "
-                "NoseHooverNH with tau_T = 0, LAMMPS fix nph)"
+                "NoseHooverNH with tau_T = 0 for NPH)"
             )
-        if type(component) not in (_cpp.NoseHoover, _cpp.Langevin, _cpp.CSVR):
+        previous = getattr(self, "_thermostat_type", None)
+        if previous is _cpp.Berendsen or (previous is not None and type(component) is _cpp.Berendsen):
+            raise ValueError("Berendsen acts on all atoms and cannot share the driver with another thermostat")
+        if type(component) in (_cpp.Berendsen, _cpp.TempRescale):
+            if self.device != "cpu":
+                raise ValueError(f"{type(component).__name__} requires MD(device='cpu')")
+        elif type(component) not in (_cpp.NoseHoover, _cpp.Langevin, _cpp.CSVR):
             raise TypeError(
-                f"set_thermostat expects NoseHoover, Langevin, or CSVR, got "
-                f"{type(component).__name__}"
+                "set_thermostat expects Berendsen, TempRescale, NoseHoover, Langevin, or CSVR, "
+                f"got {type(component).__name__}"
             )
-        self._thermostatted = True
         self._cpp.set_thermostat(component)
+        self._thermostat_type = type(component)
         self._built = False
         return self
 
     def set_run_span(self, nfirst: int, nlast: int) -> MD:
         """Fix the temperature ramp to ``[nfirst, nlast]`` before the first chunk.
 
-        Applies to the ``Langevin`` thermostat and the ``NoseHooverNH``
+        Applies to ``Berendsen``, ``TempRescale``, ``Langevin`` and the ``NoseHooverNH``
         ``T_stop`` ramp. Continuation keeps the step counter (both
         devices), so one cool is many ``run(chunk)`` calls on one driver and
-        the span is the whole cool. Without it the first ``run(n)`` sets
+        the span is the whole cool. For Berendsen and TempRescale, setup
+        leaves the implicit span open until the first positive run sets
         ``[0, n]``. Call this after ``set_thermostat`` / ``set_integrator``
         and before ``run``.
         """
@@ -407,14 +419,54 @@ class MD:
         self._cpp.set_run_span(int(nfirst), int(nlast))
         return self
 
+    def set_adaptive_timestep(
+        self,
+        xmax: float,
+        *,
+        every: int = 1,
+        tmin: float | None = None,
+        tmax: float | None = None,
+        emax: float | None = None,
+        group_mask: int | None = None,
+    ) -> MD:
+        """Select the next Verlet interval at setup and every *every* completed steps.
+
+        Use run length for *xmax*, run time for bounds and run energy for the
+        optional force-norm times speed work estimate *emax*. A positive
+        *group_mask* restricts estimation to matching atoms.group_mask bits.
+        The selected interval applies to all atoms. Choose before the first run.
+        """
+        self._require_same_device("adaptive timestep", "cpu")
+        self._cpp.set_adaptive_timestep(xmax, every=every, tmin=tmin, tmax=tmax, emax=emax, group_mask=group_mask)
+        self._built = False
+        return self
+
+    @property
+    def adaptive_timestep(self) -> _cpp.AdaptiveTimestep | None:
+        """Read-only interval limits, or None for fixed steps. Omitted limits remain None."""
+        self._require_same_device("adaptive timestep", "cpu")
+        return self._cpp.adaptive_timestep
+
+    @property
+    def timestep(self) -> float:
+        """Interval for the next step in run time units."""
+        self._require_same_device("timestep", "cpu")
+        return self._cpp.timestep
+
+    @property
+    def time(self) -> float:
+        """Time of the last completed step in run time units."""
+        self._require_same_device("time", "cpu")
+        return self._cpp.time
+
     def set_respa(self, loop: list[int], levels: dict[str, int] | None = None) -> MD:
-        """LAMMPS ``run_style respa N n1 ... n(N-1) [term level ...]``.
+        """Integrate with the multiple-timestep rRESPA scheme.
 
         ``loop`` is ``[n1, ..., n(N-1)]``: level k runs ``loop[k-1]`` times
         per step of level k+1, and the outermost level steps with ``dt``.
         ``levels`` maps ``bond``, ``angle``, ``dihedral``, ``improper``,
         ``pair`` or ``kspace`` to a level counted from 1 (innermost). Unset
-        terms follow LAMMPS: bond innermost, angle with bond, dihedral with
+        terms default to: bond innermost, angle with bond, dihedral with
         angle, improper with dihedral, pair outermost, kspace with pair.
         On one rank or one GPU, Langevin acts at the outermost ``post_force``
         with the outer timestep. Use ``set_run_span`` to ramp across runs.
@@ -425,16 +477,39 @@ class MD:
         self._built = False
         return self
 
-    def set_deform(self, mode: str, rate: float, dt: float, axis: int = 0) -> MD:
-        """Apply uniaxial strain after drift, preserving fractional coordinates.
+    def set_deform(
+        self,
+        mode: str,
+        rate: float | None = None,
+        dt: float | None = None,
+        axis: int = 0,
+        *,
+        amplitude: float | None = None,
+        period: float | None = None,
+        remap: str | None = None,
+        elapsed_steps: int | None = None,
+    ) -> MD:
+        """Drive one edge or tilt of the periodic cell.
 
-        For elapsed time t, scale Cartesian row *axis* (0, 1, 2 for x, y, z)
-        of the initial cell by 1 + rate*t (erate) or exp(rate*t) (trate).
+        For "wiggle", run locally without the MPI launcher.
+        Omit rate and dt. Add amplitude (run length units)
+        times sin(2πt/period) to entry x, y, z, yz, xz or xy (axis 0..5).
+        The period uses run time units. After each final kick, remap="x"
+        (default) preserves fractional positions. With remap="v", lab
+        positions stay fixed and wrapping corrects velocity at exchange.
+        Use a periodic upper triangular cell that needs no basis flips.
+        For a fresh driver on a saved frame, supply elapsed_steps. Keep
+        the same driver and frame for uninterrupted force and rate history.
+
+        For "erate" and "trate", scale Cartesian row *axis* (0, 1, 2 for x, y, z)
+        of the initial cell by 1 + rate*t or exp(rate*t) at elapsed time t.
         The remap leaves velocities unchanged. Use inverse run time units
         for *rate* and run time units for *dt*. An integrator that publishes
         its timestep overrides *dt*. Keep 1 + rate*t positive for engineering
         compression. Only one component may control the box.
         """
+        if getattr(self, "_rigid_nvt", False):
+            raise ValueError("RigidNVT requires a fixed box")
         if (
             self._deforming
             or getattr(self, "_barostatted", False)
@@ -442,7 +517,22 @@ class MD:
             or getattr(self, "_nvt_sllod", False)
         ):
             raise ValueError("another component already controls the box")
-        self._cpp.set_deform(mode, rate, dt, axis)
+        if mode == "wiggle":
+            if self.device != "cpu":
+                raise ValueError("set_deform wiggle requires a local CPU driver")
+            if rate is not None or dt is not None or amplitude is None or period is None:
+                raise ValueError("set_deform wiggle requires amplitude and period and uses the integrator timestep")
+            if remap not in (None, "x", "v"):
+                raise ValueError("set_deform wiggle remap must be 'x' or 'v'")
+            self._cpp.set_deform_wiggle(
+                axis, amplitude, period, remap == "v", 0 if elapsed_steps is None else elapsed_steps
+            )
+        else:
+            if mode not in ("erate", "trate"):
+                raise ValueError("set_deform mode must be erate, trate or wiggle")
+            if rate is None or dt is None or any(v is not None for v in (amplitude, period, remap, elapsed_steps)):
+                raise ValueError("set_deform erate and trate take only rate, dt and axis")
+            self._cpp.set_deform(mode, rate, dt, axis)
         self._deforming = True
         self._built = False
         return self
@@ -458,14 +548,13 @@ class MD:
         The NPT integrators (``NoseHooverNH``, ``ParrinelloRahmanNPT``)
         replace the integrator instead and take no separate barostat.
 
-        Pressure targets are in the run's LAMMPS pressure unit (metal: bar,
+        Pressure targets are in the run's pressure unit (metal: bar,
         real: atm; positive means compressive).
         """
-        if type(component) not in (_cpp.BerendsenBarostat,):
-            raise TypeError(
-                f"set_barostat expects BerendsenBarostat, got "
-                f"{type(component).__name__}"
-            )
+        if getattr(self, "_rigid_nvt", False):
+            raise ValueError("RigidNVT requires a fixed box")
+        if type(component) is not _cpp.BerendsenBarostat:
+            raise TypeError(f"set_barostat expects BerendsenBarostat, got {type(component).__name__}")
         if self._deforming:
             raise ValueError("set_deform already controls the box")
         if getattr(self, "_integrator_barostats", False):
@@ -473,7 +562,7 @@ class MD:
                 "the integrator already barostats; do not also set a "
                 "barostat (use VelocityVerlet + set_thermostat + "
                 "set_barostat(BerendsenBarostat) for the split recipe, or "
-                "NoseHooverNH with tau_P = 0, LAMMPS fix nvt)"
+                "NoseHooverNH with tau_P = 0 for NVT)"
             )
         self._cpp.set_barostat(component)
         self._barostatted = True
@@ -495,8 +584,8 @@ class MD:
         read the last evaluation (``temperature``, ``force_sq``,
         ``laplacian``) and the run's ``T_CONF`` (``mean_temperature``) on the
         object. Every force term must then supply its curvature.
-        ``ElasticSolid`` and ``ContinuumTie`` (borrowed, CPU only) move a solid
-        with the atoms; see ``help(atomiverse.multiscale)``.
+        ``ElasticSolid``, ``ContinuumTie`` and ``ContinuumContact`` (borrowed, CPU only)
+        couple a solid to atoms by ties or frictionless contact. See ``help(atomiverse.multiscale)``.
 
         A single ``VirtualSites`` table is copied on registration. Fixed
         LJ walls are borrowed so their last diagnostics remain readable.
@@ -514,7 +603,23 @@ class MD:
         ``binned_counts``, ``density`` and ``mean_density`` in type order.
         Register each density profile instance only once per driver.
         Species density requires a local CPU driver.
+        Register ``FixMove(vx, vy, vz, type_id)`` for translation in run
+        length/time units or supply a point, axis and period for rotation.
+        VelocityVerlet supplies the timestep and skips driven atoms.
+        FixMove tracks unwrapped positions by tag and zeros the selected
+        forces even at setup. Register one motion per type and one driver
+        per instance. Later force writers such as Langevin are rejected.
+
+        Register ``FixRecenter(("INIT", None, 0.0))`` to restore the initial x
+        center of mass and set its z coordinate to zero after each drift.
+
         Register one FixWallReflect per nonperiodic face for specular reflection after drift.
+
+        ``DipoleElectrodeJoint(eta, alpha_by_type)`` writes electrode charges
+        before force evaluation. For moving electrodes, call
+        ``joint.set_rebuild_matrix_every_step(True)`` before registration.
+        The periodic constructor with beta, cutoff and accuracy always
+        rebuilds. Read ``joint.last_mu`` in ascending atom tag order.
 
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
         and ``ElastanceObserver``. Each solver belongs to one live driver.
@@ -547,8 +652,10 @@ class MD:
         cpu_only = isinstance(
             component,
             (
+                _cpp.FixMove,
                 _cpp.FixWallLJ1043,
                 _cpp.FixWallReflect,
+                _cpp.FixRecenter,
                 _cpp.SpeciesDensityProfile,
                 _cpp.FixSettle,
             ),
@@ -571,31 +678,36 @@ class MD:
             _cpp.CapacitanceChargeFluctuation,
             _cpp.ChargeChargeAutocorr,
             _cpp.ConstPotBO,
+            _cpp.DipoleElectrodeJoint,
             _cpp.ElastanceObserver,
         ):
             self._require_same_device(type(component).__name__, "cpu")
-        elif not local and not configurational and type(component) not in (
-            _cpp.InitVelocity,
-            _cpp.ZeroMomentum,
-            _cpp.FixShake,
-            _cpp.FixRattle,
-            _cpp.FixLincs,
-            *_SOLID_TYPES,
+        elif (
+            not local
+            and not configurational
+            and type(component)
+            not in (
+                _cpp.InitVelocity,
+                _cpp.ZeroMomentum,
+                _cpp.FixShake,
+                _cpp.FixRattle,
+                _cpp.FixLincs,
+                *_SOLID_TYPES,
+            )
         ):
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
                 "VirtualSites, ClassicalPolarization, PotentialProfile, "
-                "SpeciesDensityProfile, a fixed LJ wall, FixWallReflect, "
-                "FixLincs, FixSettle, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, "
+                "SpeciesDensityProfile, a fixed LJ wall, FixMove, FixWallReflect, FixRecenter, "
+                "FixLincs, FixSettle, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, DipoleElectrodeJoint, "
                 "CapacitanceChargeFluctuation, ChargeChargeAutocorr, "
                 "ElastanceObserver, ElectrodeChargeObserver, "
-                "ElasticSolid or ContinuumTie, got "
+                "ElasticSolid, ContinuumTie or ContinuumContact, got "
                 f"{type(component).__name__}"
             )
         if self.device == "cuda" and type(component) is _cpp.FixLincs:
             raise ValueError(
-                "FixLincs is implemented on device='cpu' only; use FixShake "
-                "or FixRattle with device='cuda'"
+                "FixLincs is implemented on device='cpu' only; use FixShake or FixRattle with device='cuda'"
             )
         if isinstance(component, _cpp.ZeroMomentum):
             self._require_same_device("ZeroMomentum", "cpu")
@@ -618,6 +730,13 @@ class MD:
         raises ``TypeError`` listing the accepted types, including both LJ
         wall styles.
 
+        Register one ``atv.bias.ABF`` to estimate the radial mean force on an
+        unconstrained pair. It reads conservative forces after the force
+        phase and applies feedback before drives and Langevin noise.
+
+        ``FixSetForce`` replaces selected axes before each Verlet kick. Use
+        None to preserve a component and read original_force for the incoming sum.
+
         In single-rank CPU Verlet runs, ``FixLineForce`` keeps the component
         of the accumulated force along its direction. ``FixPlaneForce`` removes
         that component. Both modify forces in place after loads such as gravity
@@ -626,8 +745,13 @@ class MD:
         the first half-kick. Omit ``type_id`` to project all owned atoms or
         supply a positive value to select atoms by their current ``type_id``.
 
-        Register one ``FixWallLJ93``, ``FixWallLJ126`` or ``FixWallMorse``
-        per plane. MD keeps
+        Use ``FixWallRegion`` for a fixed harmonic sphere or infinite cylinder
+        on one rank. Its ``last_reaction`` is the vector force on the wall.
+        Edits to ``atoms.group_mask`` between Verlet runs take effect before
+        the next half-kick if all components accept identity changes.
+
+        Register one ``FixWallHarmonic``, ``FixWallLJ93``, ``FixWallLJ126``
+        or ``FixWallMorse`` per plane. MD keeps
         each face alive, applies it before the first kick and after each
         force evaluation, and updates its signed ``last_reaction`` in run
         force units. Run without the MPI launcher.
@@ -635,6 +759,10 @@ class MD:
         ``ChargingWork`` reads ``type_id`` and ``charge`` [e] on each evaluation.
         Use metal units without the MPI launcher. The work [eV] contributes
         to ``energy`` and ``energy_charging_work`` and is available as ``last_work``.
+
+        On CUDA the electronic methods with forces in a loop are ``CudaRHF``,
+        ``CudaUHF``, ``GFN1``, ``AM1``, ``RM1``, ``MNDO`` and ``PM3``; any other
+        raises ``TypeError``.
 
         Gaussian methods (``RHF``, ``UHF``, ``RKS``, ``UKS``) and ``DFTB2``
         are borrowed as live native nodes/components. This driver keeps their
@@ -657,6 +785,13 @@ class MD:
         cell, ``ecut_ry`` and ``max_iter`` for the number of steps you
         actually want.
 
+        With ``potentials.pair.LJDipoleCut``, local MD keeps ``mux, muy, muz``
+        fixed in the laboratory frame and writes ``tqx, tqy, tqz`` at each force evaluation.
+
+        For implicit TIP4P water, register both ``potentials.pair.LJCutTip4pLong`` and
+        ``longrange.KSpacePPPMTip4p`` with local CPU MD. Use the pair's
+        ``neighbor_cutoff()`` to cover the displaced charge sites.
+
         For a neutral slab, register ``Ewald2D(device=...)`` once on the same
         device with a neighbor list covering the cutoff (half list on CPU).
         It provides the complete electrostatics for local fixed-cell
@@ -670,12 +805,11 @@ class MD:
           rejects a lone half at :meth:`build`, not here.
         * every Coulomb style reads the per-atom ``charge`` column [e] of
           the frame, and :meth:`run` refuses a frame that has none.
-        * ``PairDpd`` is a thermostat as well as a potential — its
-          dissipative and random terms are what hold the temperature — so
-          register it *instead of* ``NoseHoover`` / ``Langevin`` / ``CSVR``,
-          and give it the same ``dt`` as the integrator. Nothing here
-          refuses a second thermostat beside it; the result is simply
-          double-thermostatted.
+        * With ``gamma > 0``, ``potentials.pair.Dpd`` supplies a pairwise
+          thermostat. Omit other thermostats and use the integrator's
+          ``dt``. Combining it with ``Berendsen`` raises ``ValueError`` on
+          the second registration in either order. Set ``gamma=0`` for
+          conservative DPD forces alone.
         """
         if isinstance(component, _cpp.FixGravity) and self.device != "cpu":
             raise ValueError("FixGravity requires local CPU MD")
@@ -685,7 +819,14 @@ class MD:
         if method_device is not None and method_device != self.device:
             raise ValueError("Evaluator and driver must use the same device")
         if self.device == "cuda":
-            self._cpp.set_evaluator(component)
+            try:
+                self._cpp.set_evaluator(component)
+            except TypeError:
+                raise TypeError(
+                    f"CUDA MD does not support {type(component).__name__} as an evaluator. Electronic methods "
+                    "with forces in a CUDA loop: CudaRHF, CudaUHF, GFN1, AM1, RM1, MNDO and PM3. "
+                    'Use MD(device="cpu") for the others.'
+                ) from None
         else:
             _bind_evaluator(self._cpp, component, _MD_EVALUATORS)
         self._built = False
@@ -694,27 +835,26 @@ class MD:
     def set_neighbor(self, component: object) -> MD:
         """Install the neighbor list (``Driver::set_neighbor``)."""
         if type(component) is not _cpp.NeighborList:
-            raise TypeError(
-                f"set_neighbor expects NeighborList, got {type(component).__name__}"
-            )
+            raise TypeError(f"set_neighbor expects NeighborList, got {type(component).__name__}")
         self._cpp.set_neighbor(component)
         self._built = False
         return self
 
-    def set_pressure_series(
-        self, path: str, every: int, epsilon_ev: float, direction: int
-    ) -> MD:
-        """Record −P* during one continuous CUDA run.
+    def set_pressure_series(self, path: str, every: int, epsilon_ev: float, direction: int) -> MD:
+        """Write strain, −P* and cell at step zero and every stride thereafter.
 
-        ``NvtSllod`` restarts its strain clock when the driver is built
-        again, and a chunked ``run`` builds again. The series is written
-        from inside the single deform ``run``. ``direction`` is 0..5.
-        Rows follow the LAMMPS ``dump`` step convention: the initial state
-        (step 0, strain 0), then the state after every ``every``-th
-        completed step; the ``step`` column counts completed steps.
+        Use directions 0..5 for x, y, z, yz, xz, xy. Extension is relative
+        to the initial edge. Shear is the current tilt divided by the initial
+        perpendicular edge, including any initial tilt and jumps at flips.
+        Pressure includes lab-frame kinetic stress. Step zero uses the input
+        velocities before the first streaming kick. Use a positive energy
+        scale in eV (σ = 1 Å) or reduced units for unscaled LJ.
+
+        CPU files include the run unit style and any LJ reference in a
+        comment below the column names. Runs on the same CPU Frame retain
+        the reference cell and omit duplicate rows. On CUDA use one
+        continuous deformation run.
         """
-        if self.device != "cuda":
-            raise ValueError("pressure series is recorded on the CUDA driver")
         self._cpp.set_pressure_series(str(path), int(every), float(epsilon_ev), int(direction))
         self._built = False
         return self
@@ -730,13 +870,12 @@ class MD:
         ``cuda::md::MD::set_thermo`` (lines printed by a worker thread from
         the driver's shared capture buffer, never a stepping-thread sync).
 
-        LAMMPS ``thermo`` step convention: the ``step`` column counts
+        The ``step`` column counts
         completed MD steps and each line is the state after that many
         steps. A run prints the header and the initial state, then the
         state after every ``every``-th step and after its last step —
         ``run(frame, 1000)`` at ``every=100`` prints steps 0, 100, …, 1000.
-        ``every=0`` prints the first and last step of each run only
-        (LAMMPS ``thermo 0``).
+        ``every=0`` prints the first and last step of each run only.
         """
         self._cpp.set_thermo(int(every), [] if keywords is None else keywords)
         self._built = False
@@ -745,10 +884,10 @@ class MD:
     def set_record(self, component: object) -> MD:
         """Install a recorder (``Driver::set_record``, plural).
 
-        Recorders bind at ``end_of_step`` and own their stride gate. They
-        follow the LAMMPS ``dump``/``thermo`` step convention: a record's
+        Recorders bind at ``end_of_step`` and own their stride gate. A
+        record's
         ``step`` is the number of completed MD steps and it holds the state
-        after exactly that many steps (``time = step · dt``). A run of ``n``
+        after exactly that many steps (elapsed time). A run of ``n``
         steps at cadence ``k`` records the initial state and the states
         after steps ``k, 2k, …`` up to and including ``n`` (``0, k, …, n``
         when ``k`` divides ``n``); a step is never recorded twice.
@@ -776,17 +915,14 @@ class MD:
         An unsupported component raises ``TypeError`` naming the
         supported ones for this device.
         """
-        supported_types = (
-            _CUDA_RECORDER_TYPES if self.device == "cuda" else _RECORDER_TYPES
-        )
+        supported_types = _CUDA_RECORDER_TYPES if self.device == "cuda" else _RECORDER_TYPES
         if type(component) in supported_types:
             self._cpp.set_record(component)
             self._built = False
             return self
         supported = ", ".join(t.__name__ for t in supported_types) or "none"
         raise TypeError(
-            f"set_record on device {self.device!r} does not support "
-            f"{type(component).__name__}. Supported: {supported}"
+            f"set_record on device {self.device!r} does not support {type(component).__name__}. Supported: {supported}"
         )
 
     def on(self, phase: str) -> PhaseBuilder:
@@ -843,8 +979,9 @@ class MD:
         The next run refreshes the boundary force before the first kick.
         The integrator's timestep takes precedence over the field's dt.
 
-        On both devices a ``run`` on the frame the previous one returned,
-        unedited, continues that trajectory (LAMMPS ``run N pre no``): the
+        The MPI launcher creates a new driver for each call, restarting
+        the step counter. For a local run on either device, passing the
+        unedited frame the previous call returned continues the trajectory. The
         integrator's history and thermostat variables (Gear history, ξ,
         Nosé–Hoover chains), the step count and the recorders' step axis
         carry over. Editing that frame between runs restarts what depends
@@ -905,7 +1042,7 @@ class MD:
 from atomiverse.md import _names
 from atomiverse.md._names import *  # noqa: F403
 
-#: Constant uniform electric field (LAMMPS ``fix efield``) —
+#: Constant uniform electric field —
 #: ``cpu::md::FixEfield`` / ``cuda::md::FixEfield``. ``Ex, Ey, Ez`` in the
 #: run's electric-field unit (V/Å for ``real`` and ``metal``); register it with
 #: :meth:`MD.set_evaluator`. F = qE in the run's force unit (real:
@@ -916,27 +1053,47 @@ FixEfield = _cpp.FixEfield
 _MD_EVALUATORS = (
     _cpp.ChargingWork,
     _cpp.Ewald2D,
+    _cpp.PeriodicFMM,
+    _cpp.FixAveForce,
     _cpp.FixDfield,
     _cpp.FixGravity,
     _cpp.FixLineForce,
     _cpp.FixOscillatingEfield,
     _cpp.FixPlaneForce,
+    _cpp.FixSetForce,
     _cpp.FixSMD,
-    _cpp.FixSpringCouple,
     _cpp.FixSpringSelf,
+    _cpp.FixSpringCouple,
+    _cpp.FixSpringTether,
     _cpp.FixViscous,
+    _cpp.FixWallHarmonic,
     _cpp.FixWallLJ126,
     _cpp.FixWallLJ93,
     _cpp.FixWallMorse,
+    _cpp.FixWallRegion,
     _cpp.PairCoulSoft,
+    _cpp.PairLJDipoleCut,
+    _cpp.PairLJCutTip4pLong,
     _cpp.PairLJSoft,
+    _cpp.PairLJPirani,
     _cpp.PairMieCut,
     _cpp.PairZBL,
     _cpp.PairSDK,
+    _cpp.REBO,
+    _cpp.PimInducedDipole,
+    _cpp.PairE3B,
+    _cpp.StillingerWeber,
+    _cpp.DispersionD3,
+    _cpp.ADP,
+    _cpp.AGNI,
+    _cpp.ReaxFFBonds,
     _cpp.Tersoff,
+    _cpp.ThreeBodyTable,
+    _cpp.UF3,
 )
 if has_domain("kspace"):
-    _MD_EVALUATORS += (_cpp.PairLJPME,)
+    _MD_EVALUATORS += (_cpp.KSpacePPPMTip4p, _cpp.PairLJPME)
+
 
 def ClassicalPolarization(*, device: str = "cpu"):
     """Measure the itinerant dipole and polarization after each local MD step.
@@ -968,20 +1125,21 @@ def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
     ``cuda::ConfigurationalTemperature(every)``: install it on an ``MD`` of
     the same device with :meth:`MD.set_observer`, then read the last
     evaluation (``temperature`` / ``force_sq`` / ``laplacian``) and the run
-    average ``mean_temperature`` = <N>/(k_B <D>) on it. The CUDA observer
+    average ``mean_temperature`` = <N>/(k_B <D>) on it. With velocity
+    Verlet the observer samples completed steps 1, 1 + every, and so on.
+    Continuing on the unedited frame preserves this cadence. Each call
+    restarts the averages and the sample count. The CUDA observer
     keeps its sums on the device and publishes them when ``run`` returns.
     """
-    return backend_type(
-        device, "ConfigurationalTemperature", "_CudaConfigurationalTemperature"
-    )(every)
+    return backend_type(device, "ConfigurationalTemperature", "_CudaConfigurationalTemperature")(every)
 
 
 __all__ = [
+    "MD",
     "ClassicalPolarization",
     "ConfigurationalTemperature",
     "ElectrodeChargeObserver",
     "FixEfield",
-    "MD",
     "PhaseBuilder",
 ]
 __all__ += [name for name in vars(_names) if not name.startswith("_")]

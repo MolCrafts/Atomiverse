@@ -1,6 +1,5 @@
 /// @file tests/mpi/communication/test_bcast_frame.cpp
-/// @brief cpu::comm::bcast_frame roundtrip tests
-///        (mpi-launcher-embedded-python-01).
+/// @brief cpu::comm::bcast_frame roundtrip tests.
 ///
 /// Launched under `mpirun -n N`. Runs at N=1, 2, 4 per CTest config.
 /// bcast_frame is a collective on MPI_COMM_WORLD: the root rank packs every
@@ -41,15 +40,18 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-int world_size() {
+int world_size()
+{
     int s = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &s);
     return s;
 }
 
-int world_rank() {
+int world_rank()
+{
     int r = 0;
     MPI_Comm_rank(MPI_COMM_WORLD, &r);
     return r;
@@ -67,10 +69,12 @@ constexpr TagInt kRefTags[8] = {700000003, 101, 13, 55, 2, 89, 34, 68};
 ///        orthorhombic non-cubic box, and nonzero typed meta. Constructed
 ///        from literals only, so two independent constructions are bitwise
 ///        identical — each rank builds its own expected copy locally.
-cpu::Frame make_reference_frame() {
+cpu::Frame make_reference_frame()
+{
     constexpr int n = 8;
     cpu::Frame f(n);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         f.span(ATV::kAtom_x)[i] = StorageReal(0.5 + 1.25 * i);
         f.span(ATV::kAtom_y)[i] = StorageReal(-1.0 + 0.5 * i);
         f.span(ATV::kAtom_z)[i] = StorageReal(2.0 + 0.75 * i);
@@ -81,8 +85,7 @@ cpu::Frame make_reference_frame() {
         f.span(ATV::kAtom_fy)[i] = AccReal(0.25 * i + 0.125);
         f.span(ATV::kAtom_fz)[i] = AccReal(-0.5 * i + 1.0);
         f.span(ATV::kAtom_mass)[i] = StorageReal(12.011 + i);
-        f.span(ATV::kAtom_charge)[i] =
-            StorageReal((i % 2 == 0 ? 0.42 : -0.42) + 0.01 * i); // nonzero
+        f.span(ATV::kAtom_charge)[i] = StorageReal((i % 2 == 0 ? 0.42 : -0.42) + 0.01 * i); // nonzero
         f.span(ATV::kAtom_type)[i] = 1 + (i % 3);
         f.span(ATV::kAtom_tag)[i] = kRefTags[i]; // noncontiguous
         f.span(ATV::kAtom_image)(i, 0) = static_cast<ATV::ImageInt>(i - 4);
@@ -111,7 +114,8 @@ cpu::Frame make_reference_frame() {
     f.meta.get(ATV::kEnergyDihedral) = -3.5;
     f.meta.get(ATV::kKinetic) = 45.75;
     f.meta.get(ATV::kConserved) = -77.75;
-    for (int k = 0; k < 6; ++k) {
+    for (int k = 0; k < 6; ++k)
+    {
         f.meta.get(ATV::kStress)[k] = 0.5 * (k + 1);
         f.meta.get(ATV::kStressKinetic)[k] = -0.25 * (k + 1);
     }
@@ -119,31 +123,28 @@ cpu::Frame make_reference_frame() {
 }
 
 /// @brief Assert `got.box` == `want.box` element-for-element (exact).
-void expect_box_equal(const cpu::Frame& got, const cpu::Frame& want) {
+void expect_box_equal(const cpu::Frame& got, const cpu::Frame& want)
+{
     for (int r = 0; r < 3; ++r)
         for (int c = 0; c < 3; ++c)
-            EXPECT_EQ(got.box.cell()(r, c), want.box.cell()(r, c))
-                << "box(" << r << ", " << c << ")";
+            EXPECT_EQ(got.box.cell()(r, c), want.box.cell()(r, c)) << "box(" << r << ", " << c << ")";
     EXPECT_EQ(got.box.is_orthorhombic(), want.box.is_orthorhombic());
 }
 
 /// @brief Assert every serializable built-in typed-meta value equal (exact).
-void expect_meta_equal(const cpu::Frame& got, const cpu::Frame& want) {
+void expect_meta_equal(const cpu::Frame& got, const cpu::Frame& want)
+{
     EXPECT_EQ(got.meta.get(ATV::kEnergy), want.meta.get(ATV::kEnergy));
     EXPECT_EQ(got.meta.get(ATV::kEnergyPair), want.meta.get(ATV::kEnergyPair));
     EXPECT_EQ(got.meta.get(ATV::kEnergyBond), want.meta.get(ATV::kEnergyBond));
-    EXPECT_EQ(got.meta.get(ATV::kEnergyAngle),
-              want.meta.get(ATV::kEnergyAngle));
-    EXPECT_EQ(got.meta.get(ATV::kEnergyDihedral),
-              want.meta.get(ATV::kEnergyDihedral));
+    EXPECT_EQ(got.meta.get(ATV::kEnergyAngle), want.meta.get(ATV::kEnergyAngle));
+    EXPECT_EQ(got.meta.get(ATV::kEnergyDihedral), want.meta.get(ATV::kEnergyDihedral));
     EXPECT_EQ(got.meta.get(ATV::kKinetic), want.meta.get(ATV::kKinetic));
     EXPECT_EQ(got.meta.get(ATV::kConserved), want.meta.get(ATV::kConserved));
-    for (int k = 0; k < 6; ++k) {
-        EXPECT_EQ(got.meta.get(ATV::kStress)[k], want.meta.get(ATV::kStress)[k])
-            << "k=" << k;
-        EXPECT_EQ(got.meta.get(ATV::kStressKinetic)[k],
-                  want.meta.get(ATV::kStressKinetic)[k])
-            << "k=" << k;
+    for (int k = 0; k < 6; ++k)
+    {
+        EXPECT_EQ(got.meta.get(ATV::kStress)[k], want.meta.get(ATV::kStress)[k]) << "k=" << k;
+        EXPECT_EQ(got.meta.get(ATV::kStressKinetic)[k], want.meta.get(ATV::kStressKinetic)[k]) << "k=" << k;
     }
 }
 
@@ -153,13 +154,15 @@ void expect_meta_equal(const cpu::Frame& got, const cpu::Frame& want) {
 ///        Topology strides may legitimately differ (the receiver grows
 ///        defensively), so wide arrays are compared through the per-row
 ///        counts, never by full stride.
-void expect_frame_equal(const cpu::Frame& got, const cpu::Frame& want) {
+void expect_frame_equal(const cpu::Frame& got, const cpu::Frame& want)
+{
     const int n = want.nlocal();
     ASSERT_EQ(got.nlocal(), n);
     EXPECT_EQ(got.nghost(), 0);
     EXPECT_EQ(got.has_bonded(), want.has_bonded());
 
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         SCOPED_TRACE("atom row " + std::to_string(i));
         EXPECT_EQ(got.span(ATV::kAtom_x)[i], want.span(ATV::kAtom_x)[i]);
         EXPECT_EQ(got.span(ATV::kAtom_y)[i], want.span(ATV::kAtom_y)[i]);
@@ -171,14 +174,11 @@ void expect_frame_equal(const cpu::Frame& got, const cpu::Frame& want) {
         EXPECT_EQ(got.span(ATV::kAtom_fy)[i], want.span(ATV::kAtom_fy)[i]);
         EXPECT_EQ(got.span(ATV::kAtom_fz)[i], want.span(ATV::kAtom_fz)[i]);
         EXPECT_EQ(got.span(ATV::kAtom_mass)[i], want.span(ATV::kAtom_mass)[i]);
-        EXPECT_EQ(got.span(ATV::kAtom_charge)[i],
-                  want.span(ATV::kAtom_charge)[i]);
+        EXPECT_EQ(got.span(ATV::kAtom_charge)[i], want.span(ATV::kAtom_charge)[i]);
         EXPECT_EQ(got.span(ATV::kAtom_type)[i], want.span(ATV::kAtom_type)[i]);
         EXPECT_EQ(got.span(ATV::kAtom_tag)[i], want.span(ATV::kAtom_tag)[i]);
         for (int d = 0; d < 3; ++d)
-            EXPECT_EQ(got.span(ATV::kAtom_image)(i, d),
-                      want.span(ATV::kAtom_image)(i, d))
-                << "image axis " << d;
+            EXPECT_EQ(got.span(ATV::kAtom_image)(i, d), want.span(ATV::kAtom_image)(i, d)) << "image axis " << d;
 
         // tag → local map is rebuilt and usable on the replica.
         const auto& tag_index = got.meta.get(cpu::kTagIndex);
@@ -186,41 +186,32 @@ void expect_frame_equal(const cpu::Frame& got, const cpu::Frame& want) {
         EXPECT_EQ(tag_index.at(want.span(ATV::kAtom_tag)[i]), i);
 
         // Per-atom bonded topology, through the counts (stride-agnostic).
-        ASSERT_EQ(got.span(ATV::kAtom_num_bond)[i],
-                  want.span(ATV::kAtom_num_bond)[i]);
-        for (int m = 0; m < want.span(ATV::kAtom_num_bond)[i]; ++m) {
-            EXPECT_EQ(got.span(ATV::kAtom_bond_atom)(i, m),
-                      want.span(ATV::kAtom_bond_atom)(i, m));
-            EXPECT_EQ(got.span(ATV::kAtom_bond_type)(i, m),
-                      want.span(ATV::kAtom_bond_type)(i, m));
+        ASSERT_EQ(got.span(ATV::kAtom_num_bond)[i], want.span(ATV::kAtom_num_bond)[i]);
+        for (int m = 0; m < want.span(ATV::kAtom_num_bond)[i]; ++m)
+        {
+            EXPECT_EQ(got.span(ATV::kAtom_bond_atom)(i, m), want.span(ATV::kAtom_bond_atom)(i, m));
+            EXPECT_EQ(got.span(ATV::kAtom_bond_type)(i, m), want.span(ATV::kAtom_bond_type)(i, m));
         }
-        ASSERT_EQ(got.span(ATV::kAtom_num_angle)[i],
-                  want.span(ATV::kAtom_num_angle)[i]);
-        for (int m = 0; m < want.span(ATV::kAtom_num_angle)[i]; ++m) {
-            EXPECT_EQ(got.span(ATV::kAtom_angle_atom)(i, 2 * m + 0),
-                      want.span(ATV::kAtom_angle_atom)(i, 2 * m + 0));
-            EXPECT_EQ(got.span(ATV::kAtom_angle_atom)(i, 2 * m + 1),
-                      want.span(ATV::kAtom_angle_atom)(i, 2 * m + 1));
-            EXPECT_EQ(got.span(ATV::kAtom_angle_type)(i, m),
-                      want.span(ATV::kAtom_angle_type)(i, m));
+        ASSERT_EQ(got.span(ATV::kAtom_num_angle)[i], want.span(ATV::kAtom_num_angle)[i]);
+        for (int m = 0; m < want.span(ATV::kAtom_num_angle)[i]; ++m)
+        {
+            EXPECT_EQ(got.span(ATV::kAtom_angle_atom)(i, 2 * m + 0), want.span(ATV::kAtom_angle_atom)(i, 2 * m + 0));
+            EXPECT_EQ(got.span(ATV::kAtom_angle_atom)(i, 2 * m + 1), want.span(ATV::kAtom_angle_atom)(i, 2 * m + 1));
+            EXPECT_EQ(got.span(ATV::kAtom_angle_type)(i, m), want.span(ATV::kAtom_angle_type)(i, m));
         }
-        ASSERT_EQ(got.span(ATV::kAtom_num_dihedral)[i],
-                  want.span(ATV::kAtom_num_dihedral)[i]);
-        for (int m = 0; m < want.span(ATV::kAtom_num_dihedral)[i]; ++m) {
+        ASSERT_EQ(got.span(ATV::kAtom_num_dihedral)[i], want.span(ATV::kAtom_num_dihedral)[i]);
+        for (int m = 0; m < want.span(ATV::kAtom_num_dihedral)[i]; ++m)
+        {
             for (int k = 0; k < 3; ++k)
                 EXPECT_EQ(got.span(ATV::kAtom_dihedral_atom)(i, 3 * m + k),
                           want.span(ATV::kAtom_dihedral_atom)(i, 3 * m + k));
-            EXPECT_EQ(got.span(ATV::kAtom_dihedral_type)(i, m),
-                      want.span(ATV::kAtom_dihedral_type)(i, m));
+            EXPECT_EQ(got.span(ATV::kAtom_dihedral_type)(i, m), want.span(ATV::kAtom_dihedral_type)(i, m));
         }
         for (int k = 0; k < 3; ++k)
-            ASSERT_EQ(got.span(ATV::kAtom_nspecial)(i, k),
-                      want.span(ATV::kAtom_nspecial)(i, k))
+            ASSERT_EQ(got.span(ATV::kAtom_nspecial)(i, k), want.span(ATV::kAtom_nspecial)(i, k))
                 << "nspecial tier " << k;
         for (int s = 0; s < want.span(ATV::kAtom_nspecial)(i, 2); ++s)
-            EXPECT_EQ(got.span(ATV::kAtom_special)(i, s),
-                      want.span(ATV::kAtom_special)(i, s))
-                << "special slot " << s;
+            EXPECT_EQ(got.span(ATV::kAtom_special)(i, s), want.span(ATV::kAtom_special)(i, s)) << "special slot " << s;
     }
 
     expect_box_equal(got, want);
@@ -236,10 +227,10 @@ void expect_frame_equal(const cpu::Frame& got, const cpu::Frame& want) {
 // untouched) must equal an independently constructed reference bit-for-bit.
 // Also runs at N=1, where it degenerates to the root-untouched assertion.
 
-TEST(BcastFrame, BcastFrameReplicatesEveryFieldExactly) {
+TEST(BcastFrame, BcastFrameReplicatesEveryFieldExactly)
+{
     const cpu::Frame want = make_reference_frame();
-    cpu::Frame frame =
-        (world_rank() == 0) ? make_reference_frame() : cpu::Frame(0);
+    cpu::Frame frame = (world_rank() == 0) ? make_reference_frame() : cpu::Frame(0);
 
     cpu::comm::bcast_frame(frame, /*root=*/0);
 
@@ -252,7 +243,8 @@ TEST(BcastFrame, BcastFrameReplicatesEveryFieldExactly) {
 // Only meaningful at N=1 (at N>1 non-root frames are legitimately rewritten);
 // skipping is world-uniform, so lockstep is preserved.
 
-TEST(BcastFrame, BcastFrameIsNoOpOnOneRank) {
+TEST(BcastFrame, BcastFrameIsNoOpOnOneRank)
+{
     ASSERT_TRUE(atv_test::world_size_is({1}));
 
     const cpu::Frame want = make_reference_frame();
@@ -267,9 +259,11 @@ TEST(BcastFrame, BcastFrameIsNoOpOnOneRank) {
 //
 // No payload rows; the header (box + scalars) must still land on non-root.
 
-TEST(BcastFrame, BcastFrameSendsHeaderOnlyForZeroAtoms) {
+TEST(BcastFrame, BcastFrameSendsHeaderOnlyForZeroAtoms)
+{
     cpu::Frame frame(0);
-    if (world_rank() == 0) {
+    if (world_rank() == 0)
+    {
         frame.box = ATV::cpu::Box::orthorhombic(6.0, 7.5, 9.0);
         frame.meta.get(ATV::kEnergy) = -42.125;
         frame.meta.get(ATV::kKinetic) = 3.5;
@@ -288,11 +282,14 @@ TEST(BcastFrame, BcastFrameSendsHeaderOnlyForZeroAtoms) {
 
 // ── (d) No-topology frame: replica stays atom_style atomic ─────────────────
 
-TEST(BcastFrame, BcastFrameKeepsNoTopologyFrameAtomic) {
+TEST(BcastFrame, BcastFrameKeepsNoTopologyFrameAtomic)
+{
     constexpr int n = 4;
     cpu::Frame frame = (world_rank() == 0) ? cpu::Frame(n) : cpu::Frame(0);
-    if (world_rank() == 0) {
-        for (int i = 0; i < n; ++i) {
+    if (world_rank() == 0)
+    {
+        for (int i = 0; i < n; ++i)
+        {
             frame.span(ATV::kAtom_x)[i] = StorageReal(1.0 + i);
             frame.span(ATV::kAtom_y)[i] = StorageReal(2.0 + i);
             frame.span(ATV::kAtom_z)[i] = StorageReal(3.0 + i);
@@ -306,7 +303,8 @@ TEST(BcastFrame, BcastFrameKeepsNoTopologyFrameAtomic) {
 
     EXPECT_EQ(frame.nlocal(), n);
     EXPECT_FALSE(frame.has_bonded());
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         EXPECT_EQ(frame.span(ATV::kAtom_x)[i], StorageReal(1.0 + i));
         EXPECT_EQ(frame.span(ATV::kAtom_tag)[i], TagInt(20 + 3 * i));
         EXPECT_EQ(frame.span(ATV::kAtom_num_bond)[i], 0);
@@ -319,18 +317,23 @@ TEST(BcastFrame, BcastFrameKeepsNoTopologyFrameAtomic) {
 // coarse-grained frame has no species). The receivers start from Frame(0),
 // which has both; after the broadcast they hold exactly the root's set, and
 // the root's values.
-TEST(BcastFrame, BcastFrameAdoptsRootIdentityColumns) {
+TEST(BcastFrame, BcastFrameAdoptsRootIdentityColumns)
+{
     constexpr int n = 3;
     cpu::Frame frame = (world_rank() == 0) ? cpu::Frame(n) : cpu::Frame(0);
-    if (world_rank() == 0) {
+    if (world_rank() == 0)
+    {
         frame.block("atoms").erase(ATV::kAtom_atomic_number.key);
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
+        {
             frame.span(ATV::kAtom_x)[i] = StorageReal(1.0 + i);
             frame.span(ATV::kAtom_tag)[i] = TagInt(i);
             frame.span(ATV::kAtom_type)[i] = 7 + i;
         }
         frame.box = ATV::cpu::Box::cubic(10.0);
-    } else {
+    }
+    else
+    {
         // A receiver that arrives without the root's type column gets it.
         frame.block("atoms").erase(ATV::kAtom_type.key);
     }
@@ -344,23 +347,36 @@ TEST(BcastFrame, BcastFrameAdoptsRootIdentityColumns) {
         EXPECT_EQ(frame.span(ATV::kAtom_type)[i], 7 + i);
 }
 
+TEST(BcastFrame, BcastFrameCarriesUnsetMarks)
+{
+    cpu::Frame frame(3);
+    if (world_rank() == 0)
+        for (const char* key : {"charge", "image", "vx"})
+            frame.block("atoms").mark_unset(key);
+    cpu::comm::bcast_frame(frame, /*root=*/0);
+    for (const char* key : {"charge", "image", "vx"})
+        EXPECT_TRUE(frame.block("atoms").unset(key)) << key;
+    EXPECT_FALSE(frame.block("atoms").unset("vy"));
+}
+
 // ── (e-i) Exchanged extension column rides the roundtrip exactly ────────────
 //
 // Precondition of bcast_frame: exchanged extension-column registration must
 // match on every rank. Here it does — the column's values must transit
 // bit-exactly alongside the schema fields.
 
-TEST(BcastFrame, BcastFrameCarriesExchangedExtensionColumn) {
+TEST(BcastFrame, BcastFrameCarriesExchangedExtensionColumn)
+{
     constexpr int n = 3;
     cpu::Frame frame = (world_rank() == 0) ? cpu::Frame(n) : cpu::Frame(0);
-    const ColKey<StorageReal> aux_key{"atoms", "aux", kDynamicFieldId,
-                                      ColDType::Storage};
+    const ColKey<StorageReal> aux_key{"atoms", "aux", kDynamicFieldId, ColDType::Storage};
     frame.block("atoms").insert(
-        "aux", cpu::ColumnSpec{ColDType::Storage, 2, ColGroup::Core, 0,
-                               kColMigrate | kColExchange, kDynamicFieldId});
-    if (world_rank() == 0) {
+        "aux", cpu::ColumnSpec{ColDType::Storage, 2, ColGroup::Core, 0, kColMigrate | kColExchange, kDynamicFieldId});
+    if (world_rank() == 0)
+    {
         auto aux = frame.span(aux_key);
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
+        {
             frame.span(ATV::kAtom_x)[i] = StorageReal(0.5 * i);
             frame.span(ATV::kAtom_tag)[i] = TagInt(i + 1);
             aux(i, 0) = StorageReal(10.0 + i);
@@ -373,7 +389,8 @@ TEST(BcastFrame, BcastFrameCarriesExchangedExtensionColumn) {
 
     ASSERT_EQ(frame.nlocal(), n);
     auto aux = frame.span(aux_key);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         EXPECT_EQ(frame.span(ATV::kAtom_x)[i], StorageReal(0.5 * i));
         EXPECT_EQ(aux(i, 0), StorageReal(10.0 + i)) << "row " << i;
         EXPECT_EQ(aux(i, 1), StorageReal(-20.0 - i)) << "row " << i;
@@ -386,32 +403,38 @@ TEST(BcastFrame, BcastFrameCarriesExchangedExtensionColumn) {
 // fingerprint gate makes every rank throw before the fixed header or payload.
 // At N=1 there is no non-root rank and the call is a no-op.
 
-TEST(BcastFrame, BcastFrameThrowsOnMismatchedExchangedRegistration) {
+TEST(BcastFrame, BcastFrameThrowsOnMismatchedExchangedRegistration)
+{
     constexpr int n = 4;
     cpu::Frame frame = (world_rank() == 0) ? cpu::Frame(n) : cpu::Frame(0);
-    if (world_rank() == 0) {
-        for (int i = 0; i < n; ++i) {
+    if (world_rank() == 0)
+    {
+        for (int i = 0; i < n; ++i)
+        {
             frame.span(ATV::kAtom_x)[i] = StorageReal(i);
             frame.span(ATV::kAtom_tag)[i] = TagInt(i);
         }
         frame.box = ATV::cpu::Box::cubic(5.0);
-    } else {
+    }
+    else
+    {
         // The registration divergence under test: non-root only.
-        frame.block("atoms").insert(
-            "rogue",
-            cpu::ColumnSpec{ColDType::Storage, 1, ColGroup::Core, 0,
-                            kColMigrate | kColExchange, kDynamicFieldId});
+        frame.block("atoms").insert("rogue", cpu::ColumnSpec{ColDType::Storage, 1, ColGroup::Core, 0,
+                                                             kColMigrate | kColExchange, kDynamicFieldId});
     }
 
-    if (world_size() == 1) {
+    if (world_size() == 1)
+    {
         EXPECT_NO_THROW(cpu::comm::bcast_frame(frame, /*root=*/0));
-    } else {
-        EXPECT_THROW(cpu::comm::bcast_frame(frame, /*root=*/0),
-                     std::runtime_error);
+    }
+    else
+    {
+        EXPECT_THROW(cpu::comm::bcast_frame(frame, /*root=*/0), std::runtime_error);
     }
 }
 
-TEST(BcastFrame, BcastFrameAdoptsRootMetadataIntoFreshFrame) {
+TEST(BcastFrame, BcastFrameAdoptsRootMetadataIntoFreshFrame)
+{
     // A task worker starts from an empty Frame: it takes the root's typed
     // entries instead of requiring a matching schema.
     constexpr MetaKey<std::string> label{"run_label", true};
@@ -422,7 +445,8 @@ TEST(BcastFrame, BcastFrameAdoptsRootMetadataIntoFreshFrame) {
     EXPECT_EQ(frame.meta.get(label), "initial-state");
 }
 
-TEST(BcastFrame, BcastFramePreservesTypedRuntimeMetadata) {
+TEST(BcastFrame, BcastFramePreservesTypedRuntimeMetadata)
+{
     constexpr MetaKey<bool> enabled{"runtime_enabled", true};
     constexpr MetaKey<std::uint64_t> epoch{"runtime_epoch", true};
     constexpr MetaKey<std::string> label{"runtime_label", true};
@@ -435,7 +459,8 @@ TEST(BcastFrame, BcastFramePreservesTypedRuntimeMetadata) {
     frame.meta.insert(label, std::string{});
     frame.meta.insert(origin, MetaF64x3{});
     frame.meta.insert(counters, MetaI64x3{});
-    if (world_rank() == 0) {
+    if (world_rank() == 0)
+    {
         frame.meta.set(enabled, true);
         frame.meta.set(epoch, std::uint64_t{9007199254740993ull});
         frame.meta.set(label, std::string{"native-meta"});

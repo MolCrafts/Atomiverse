@@ -3,20 +3,26 @@
 #pragma once
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV::cuda::semiempirical::internal {
-struct Gfn1Geometry {
-    struct Atom {
+namespace ATV::cuda::semiempirical::internal
+{
+struct Gfn1Geometry
+{
+    struct Atom
+    {
         double radius, rcov; // polynomial and CN radii [Bohr]
         double alpha, zeff;
     };
-    struct Shell {
+    struct Shell
+    {
         int ao, size, first, count; // AO and primitive ranges
         double level, kcn, poly, hardness;
     };
-    struct Primitive {
+    struct Primitive
+    {
         double exponent, coefficient; // normalized, including H 2s projection
     };
-    struct Vector {
+    struct Vector
+    {
         double x[3];
     };
 
@@ -36,8 +42,7 @@ struct Gfn1Geometry {
 
     // Requires ds. Use the accepted input potential and output excess.
     // Writes Hartree/Bohr excluding dispersion. Scratch has nat doubles.
-    void gradient(int nat, int nao, const double* p, const double* w,
-                  const double* v, const double* q, double* scratch,
+    void gradient(int nat, int nao, const double* p, const double* w, const double* v, const double* q, double* scratch,
                   Vector* result, cudaStream_t stream) const;
 };
 } // namespace ATV::cuda::semiempirical::internal

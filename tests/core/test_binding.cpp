@@ -8,6 +8,4 @@
 
 using namespace ATV;
 
-TEST(Binding, PhaseKindNameNamesScf) {
-    EXPECT_STREQ(phase_kind_name(PhaseKind::SCF), "SCF");
-}
+TEST(Binding, PhaseKindNameNamesScf) { EXPECT_STREQ(phase_kind_name(PhaseKind::SCF), "SCF"); }

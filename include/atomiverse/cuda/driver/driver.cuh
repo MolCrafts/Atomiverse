@@ -1,37 +1,11 @@
 /// @file cuda/driver/driver.cuh
-/// @brief cuda::Driver — a loop node: stages + plan + handlers. **Not a category.**
+/// @brief cuda::Driver — a loop node: stages, plan and criteria.
 ///
-/// ## There is no category any more
-///
-/// There used to be three classes here — `cuda::EvaluateDriver`, `cuda::DynamicsDriver`,
-/// `cuda::OptimizeDriver` — one per "task type", and they differed from one another by
-/// an `if`. Evaluate ran one pass. Dynamics ran a budget. Optimize stopped when a
-/// component had written `outer_status.converged`. Every new method demanded a fourth,
-/// and no user could write a fifth, because "when do we stop" was a private `if` inside
-/// a driver class.
-///
-/// Stripped to the bone, a Driver is only three things:
-///
-///   1. **Stages**      — a typed phase sequence (an enum); the Plan binds nodes to it.
-///   2. **Iteration**   — walk the stages, repeatedly.
-///   3. **Termination** — when to stop.
-///
-/// (3) was the one welded into the class hierarchy, and it is the only thing the three
-/// classes disagreed about. Take it out and hand it to a policy object, and there is
-/// nothing left for a category to be. So:
-///
-/// @code
-///   Driver<PhaseEnum, DeviceTag>       ← plan / dispatch primitive (facade/driver.h)
-///     ├─ cpu::Driver<PhaseEnum>     ← the CPU loop node
-///     └─ cuda::Driver<PhaseEnum>   ← THE loop node             (this file)
-///          └─ {cuda::Evaluate, cuda::md::MD, cuda::minimizer::Minimize}  ← presets
-/// @endcode
-///
-/// Four levels became two. A **preset** is not an architectural layer: it is a class
-/// whose *constructor* (or `install_defaults()`) attaches the default handler and
-/// infrastructure that a given kind of run wants (`Minimize` attaches `ForceConverged`;
-/// `MD` attaches none — a step budget IS its termination). It contributes defaults, not
-/// semantics, and a user can override every one of them.
+/// A Driver has a typed phase sequence (an enum) to which the Plan binds nodes, walks it repeatedly,
+/// and stops when a criterion says so. `cuda::Evaluate`, `cuda::md::MD` and `cuda::minimizer::Minimize`
+/// are presets: their constructor or `install_defaults()` adds the default criterion and infrastructure
+/// of that kind of run, which the user can override. `Minimize` adds `ForceConverged`; `MD` adds none
+/// and stops at its step budget.
 ///
 /// ## What this class provides
 ///
@@ -50,12 +24,11 @@
 /// Categorical setters (`set_evaluator` / `set_neighbor` / `set_observer` /
 /// `set_record`) live here, same as `cpu::Driver`. Presets add only
 /// loop-specific slots (`set_integrator`, `set_optimizer`, `set_thermo`).
-/// There is no MPI: the CUDA driver loop is single-rank, so
-/// `poll_criteria_` reduces nothing. When a multi-GPU driver loop lands,
-/// the reduction goes in `poll_criteria_` and no handler changes.
+/// The CUDA driver loop is single-rank, so `poll_criteria_` reduces nothing.
 ///
 /// User code does not subclass this directly — it constructs a preset.
 #pragma once
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/units/frame.h"
 
 #include <algorithm>
@@ -90,8 +63,8 @@
 #include "atomiverse/cuda/driver/criterion.cuh"
 #include "atomiverse/cuda/driver/internal/device_verdict.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV::cuda
+{
 
 /// @brief Phase traits for each CUDA workflow's phase enum.
 ///
@@ -102,21 +75,24 @@ template <typename PhaseEnum>
 struct PhaseTraits;
 
 template <>
-struct PhaseTraits<ATV::md::Phase> {
+struct PhaseTraits<ATV::md::Phase>
+{
     static constexpr auto eval_phase = ATV::md::Phase::force;
     static constexpr auto neighbor_phase = ATV::md::Phase::neighbor;
     static constexpr auto end_phase = ATV::md::Phase::end_of_step;
 };
 
 template <>
-struct PhaseTraits<ATV::minimizer::Phase> {
+struct PhaseTraits<ATV::minimizer::Phase>
+{
     static constexpr auto eval_phase = ATV::minimizer::Phase::force;
     static constexpr auto neighbor_phase = ATV::minimizer::Phase::force;
     static constexpr auto end_phase = ATV::minimizer::Phase::end_of_step;
 };
 
 template <>
-struct PhaseTraits<ATV::evaluate::Phase> {
+struct PhaseTraits<ATV::evaluate::Phase>
+{
     static constexpr auto eval_phase = ATV::evaluate::Phase::evaluate;
     static constexpr auto neighbor_phase = ATV::evaluate::Phase::evaluate;
     static constexpr auto end_phase = ATV::evaluate::Phase::finalize;
@@ -125,7 +101,8 @@ struct PhaseTraits<ATV::evaluate::Phase> {
 /// SCF (`cuda::scf::RHF : Driver<scf::Phase>`): the loop is the method.
 /// No neighbor list; end-of-iteration is `check`.
 template <>
-struct PhaseTraits<ATV::scf::Phase> {
+struct PhaseTraits<ATV::scf::Phase>
+{
     static constexpr auto eval_phase = ATV::scf::Phase::fock;
     static constexpr auto neighbor_phase = ATV::scf::Phase::fock;
     static constexpr auto end_phase = ATV::scf::Phase::check;
@@ -133,7 +110,8 @@ struct PhaseTraits<ATV::scf::Phase> {
 
 /// Plane-wave SCF uses potential, band, density, mix and check phases.
 template <>
-struct PhaseTraits<ATV::pw::Phase> {
+struct PhaseTraits<ATV::pw::Phase>
+{
     static constexpr auto eval_phase = ATV::pw::Phase::veff;
     static constexpr auto neighbor_phase = ATV::pw::Phase::veff;
     static constexpr auto end_phase = ATV::pw::Phase::check;
@@ -141,7 +119,8 @@ struct PhaseTraits<ATV::pw::Phase> {
 
 /// GPW builds the KS operator before mixing, orbitals and density updates.
 template <>
-struct PhaseTraits<ATV::gpw::Phase> {
+struct PhaseTraits<ATV::gpw::Phase>
+{
     static constexpr auto eval_phase = ATV::gpw::Phase::ks_build;
     static constexpr auto neighbor_phase = ATV::gpw::Phase::ks_build;
     static constexpr auto end_phase = ATV::gpw::Phase::check;
@@ -149,7 +128,8 @@ struct PhaseTraits<ATV::gpw::Phase> {
 
 /// NDDO methods use the rebuilt Fock before publishing residuals at check.
 template <>
-struct PhaseTraits<ATV::nddo::Phase> {
+struct PhaseTraits<ATV::nddo::Phase>
+{
     static constexpr auto eval_phase = ATV::nddo::Phase::fock;
     static constexpr auto neighbor_phase = ATV::nddo::Phase::fock;
     static constexpr auto end_phase = ATV::nddo::Phase::check;
@@ -160,7 +140,9 @@ struct PhaseTraits<ATV::nddo::Phase> {
 /// @tparam PhaseEnum Phase enum type for the workflow (must end with a `COUNT`
 ///         sentinel).
 template <typename PhaseEnum>
-class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
+// NOLINTNEXTLINE(bugprone-exception-escape): a driver bound to a Runtime refuses to move.
+class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
+{
   public:
     using Base = ATV::Driver<PhaseEnum, cuda::device_tag>;
     using Traits = PhaseTraits<PhaseEnum>;
@@ -171,7 +153,8 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     /// preset's default handler — are visible to validation and to the compiled Plan),
     /// `validate_components()` second (so a build with a missing required component
     /// throws before the Plan is compiled), `Base::build()` last.
-    void build() {
+    void build()
+    {
         this->require_mutable_();
         install_defaults();
         validate_long_range_contract_();
@@ -183,18 +166,18 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
 
     // ── Termination policy ─────────────────────────────────────────────────
 
-    /// @brief Attach a termination policy. Plural — handlers compose.
+    /// @brief Add a criterion; several compose.
     ///
     /// `min.add_criterion(cuda::ForceConverged{0.01});`
     /// `sim.add_criterion(cuda::StopOnNaN{});`
     ///
-    /// This is the seam that used to be a class hierarchy.
     /// @see cuda/driver/criterion.cuh
     /// @param h A Criterion subclass, moved in.
     /// @return Reference to self, for chaining.
     template <typename H>
         requires(!std::is_lvalue_reference_v<H>)
-    Driver& add_criterion(H&& h) {
+    Driver& add_criterion(H&& h)
+    {
         this->require_mutable_();
         using D = std::decay_t<H>;
         static_assert(std::is_base_of_v<cuda::Criterion, D>);
@@ -209,7 +192,8 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
 
     /// @brief Borrow a criterion; the caller retains ownership.
     template <typename C>
-    Driver& add_criterion_ref(C& c) {
+    Driver& add_criterion_ref(C& c)
+    {
         this->require_mutable_();
         static_assert(std::is_base_of_v<cuda::Criterion, C>);
         if (!c.default_bindings().empty())
@@ -225,10 +209,10 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     bool has_criterion() const { return !criteria_.empty(); }
 
     /// @brief Whether a successful-convergence requirement is attached.
-    bool has_convergence_criterion() const {
-        return std::any_of(
-            criteria_.begin(), criteria_.end(),
-            [](const auto& h) { return h->contributes_to_convergence(); });
+    bool has_convergence_criterion() const
+    {
+        return std::any_of(criteria_.begin(), criteria_.end(),
+                           [](const auto& h) { return h->contributes_to_convergence(); });
     }
 
     /// @brief Did this loop terminate because a handler declared success?
@@ -242,7 +226,7 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     /// @brief Which handler ended the loop (empty if it simply ran out of budget).
     const std::string& stop_reason() const { return status_.reason; }
 
-    /// @brief Unmount one plugin by `name()` (LAMMPS `unfix`).
+    /// @brief Unmount one plugin by `name()`.
     ///
     /// Destroys the node if it has been built, drops it from the live table,
     /// recompiles the Plan, and re-runs `validate_components()`.
@@ -250,10 +234,9 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     /// @param name_or_id Exact `Component::name()`.
     /// @throws std::runtime_error if none / several match, if called during
     ///         launch, or if the remaining set fails `validate_components`.
-    void unfix(std::string_view name_or_id) {
-        this->unmount_(
-            name_or_id, launching_,
-            [&](cuda::Component* c) { release_mounted_(c); }, criteria_);
+    void unfix(std::string_view name_or_id)
+    {
+        this->unmount_(name_or_id, launching_, [&](cuda::Component* c) { release_mounted_(c); }, criteria_);
         clear_singular_on_unfix_(name_or_id);
         if (neighbor_set_ && *neighbor_set_ == name_or_id)
             neighbor_set_.reset();
@@ -261,54 +244,60 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     }
 
     /// @brief Register an energy/force source at the driver's eval/force phase.
-    template <typename E,
-              std::enable_if_t<!std::is_lvalue_reference_v<E>, int> = 0>
-    void set_evaluator(E&& e) {
+    template <typename E>
+    void set_evaluator(E&& e)
+        requires(!std::is_lvalue_reference_v<E>)
+    {
         this->on(Traits::eval_phase).add(std::forward<E>(e), /*order=*/0);
     }
     template <typename E>
-    void set_evaluator_ref(E& e) {
+    void set_evaluator_ref(E& e)
+    {
         this->on(Traits::eval_phase).add_ref(e, /*order=*/0);
     }
     template <typename E>
     void set_evaluator(E&) = delete;
 
     /// @brief Neighbor list at `neighbor_phase` @ -10.
-    template <typename N,
-              std::enable_if_t<!std::is_lvalue_reference_v<N>, int> = 0>
-    void set_neighbor(N&& n_comp) {
-        set_singular_at_owned_(std::forward<N>(n_comp), neighbor_set_,
-                               "set_neighbor", Traits::neighbor_phase, -10);
+    template <typename N>
+    void set_neighbor(N&& n_comp)
+        requires(!std::is_lvalue_reference_v<N>)
+    {
+        set_singular_at_owned_(std::forward<N>(n_comp), neighbor_set_, "set_neighbor", Traits::neighbor_phase, -10);
     }
     template <typename N>
-    void set_neighbor_ref(N& n_comp) {
-        set_singular_at_ref_(n_comp, neighbor_set_, "set_neighbor_ref",
-                             Traits::neighbor_phase, -10);
+    void set_neighbor_ref(N& n_comp)
+    {
+        set_singular_at_ref_(n_comp, neighbor_set_, "set_neighbor_ref", Traits::neighbor_phase, -10);
     }
     template <typename N>
     void set_neighbor(N&) = delete;
 
     /// @brief Derived-quantity observer (uses `default_bindings()`). Plural.
-    template <typename Obs,
-              std::enable_if_t<!std::is_lvalue_reference_v<Obs>, int> = 0>
-    void set_observer(Obs&& obs) {
+    template <typename Obs>
+    void set_observer(Obs&& obs)
+        requires(!std::is_lvalue_reference_v<Obs>)
+    {
         this->bind_defaults(std::forward<Obs>(obs));
     }
     template <typename Obs>
-    void set_observer_ref(Obs& obs) {
+    void set_observer_ref(Obs& obs)
+    {
         this->bind_defaults_ref(obs);
     }
     template <typename Obs>
     void set_observer(Obs&) = delete;
 
     /// @brief Recorder / I/O sink (uses `default_bindings()`). Plural.
-    template <typename R,
-              std::enable_if_t<!std::is_lvalue_reference_v<R>, int> = 0>
-    void set_record(R&& r) {
+    template <typename R>
+    void set_record(R&& r)
+        requires(!std::is_lvalue_reference_v<R>)
+    {
         this->bind_defaults(std::forward<R>(r));
     }
     template <typename R>
-    void set_record_ref(R& r) {
+    void set_record_ref(R& r)
+    {
         this->bind_defaults_ref(r);
     }
     template <typename R>
@@ -336,7 +325,8 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     /// @tparam Fn Callable invoked as `fn(const cuda::Component&)`.
     /// @param fn Visitor applied to each pending component.
     template <typename Fn>
-    void for_each_pending(Fn&& fn) const {
+    void for_each_pending(Fn&& fn) const
+    {
         for (const auto& pb : this->pending_)
             fn(*pb.component);
         for (auto* c : criteria_)
@@ -346,7 +336,8 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     /// @brief Mutable variant of for_each_pending — visitor may mutate the
     /// component. @tparam Fn Callable `fn(cuda::Component&)`.
     template <typename Fn>
-    void for_each_pending_mut(Fn&& fn) {
+    void for_each_pending_mut(Fn&& fn)
+    {
         for (auto& pb : this->pending_)
             fn(*pb.component);
         for (auto* c : criteria_)
@@ -362,39 +353,47 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     /// (`materialize`, H2D) before building components.
     /// @param frame Host-resident system state, transferred to the device.
     virtual bool uses_electronic_frame() const { return false; }
-    virtual void prepare_clocks_(const units::UnitSystem&) {}
+    virtual void prepare_clocks_(const units::UnitSystem& /*unused*/) {}
     /// @brief Publish the run's integration schedule (rRESPA) on the
     ///        Context before any component builds; mirrors the CPU hook.
-    virtual void publish_schedule_(cuda::Context&) {}
+    virtual void publish_schedule_(cuda::Context& /*unused*/) {}
 
-    void setup_pass(cpu::Frame& frame) {
+    void setup_pass(cpu::Frame& frame)
+    {
+        // An uncompiled component would be skipped without a word.
+        if (!this->is_built())
+            build();
         if (!units::has_frame_units(frame))
-            units::annotate(frame, uses_electronic_frame()
-                                       ? "electronic"
-                                       : this->units_.name());
-        if (uses_electronic_frame()) {
+            units::annotate(frame, uses_electronic_frame() ? "electronic" : this->units_.name());
+        if (uses_electronic_frame())
+        {
             if (units::needs_conversion(frame, "electronic"))
-                throw std::invalid_argument(
-                    "electronic driver requires a prepared electronic Frame");
-        } else
+                throw std::invalid_argument("electronic driver requires a prepared electronic Frame");
+        }
+        else
+        {
             units::require_frame_units(frame, this->units_.style);
+        }
         if (!this->backend_)
             this->backend_ = std::make_unique<typename Base::BackendT>();
         // Evaluate retrieves immediately after its only step. Retrieval
         // checks the device fault record before publishing results, so no
         // later step can consume a poll from the pinned ring.
         if constexpr (kind_of(PhaseEnum{}) == PhaseKind::Evaluate)
+        {
             this->backend_->init_pass_();
+        }
         else
+        {
             this->backend_->init();
-        // LAMMPS `units`: one style for the run, on the Context before any
-        // component builds.
+        }
+        // One unit style for the run, on the Context before any component
+        // builds.
         this->backend_->context().units =
-            uses_electronic_frame() ? units::UnitSystem::electronic()
-                                    : units::for_frame(this->units_, frame);
-        this->units_bound_ = true;
+            uses_electronic_frame() ? units::UnitSystem::electronic() : units::for_frame(this->units_, frame);
+        this->mark_units_bound_();
         prepare_clocks_(this->backend_->context().units);
-        this->backend_->capture().set_budget(this->capture_buffer_bytes_);
+        this->backend_->capture().set_budget(this->capture_buffer_bytes());
         this->backend_->load(this->plan_);
         this->backend_->materialize(frame);
         // Point the Context at THIS loop's status + metrics. The loop owns them; the
@@ -412,29 +411,33 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     /// @brief Acquire this method's stages on an existing parent execution owner.
     /// Repeated calls reuse built stages and acquire only newly mounted components.
     /// The borrowed Frame must be the parent's resident Frame in this implementation.
-    void build_borrowed_(cuda::Context& ctx, cuda::Frame& frame) {
+    void build_borrowed_(cuda::Context& ctx, cuda::Frame& frame)
+    {
         auto* execution = ctx.exec.backend;
-        if (!execution || &execution->context() != &ctx
-            || &execution->frame() != &frame)
+        if (!execution || &execution->context() != &ctx || &execution->frame() != &frame)
+        {
             throw std::invalid_argument("CUDA nested driver requires its "
                                         "parent Backend and device Frame");
-        if (borrowed_backend_) {
+        }
+        if (borrowed_backend_)
+        {
             if (borrowed_backend_ != execution || borrowed_frame_ != &frame)
-                throw std::logic_error(
-                    "CUDA nested driver is bound to another parent");
+                throw std::logic_error("CUDA nested driver is bound to another parent");
             flush_new_mounts_();
             return;
         }
-        this->adopt_parent_units_(
-            ctx.exec.inherited_units ? *ctx.exec.inherited_units : ctx.units);
+        this->adopt_parent_units_(ctx.exec.inherited_units ? *ctx.exec.inherited_units : ctx.units);
         this->build();
         borrowed_backend_ = execution;
         borrowed_frame_ = &frame;
-        try {
+        try
+        {
             execution->build_plan(this->plan_);
             mark_built_from_pending_();
             this->mutation_lock_ = execution->mutation_lock();
-        } catch (...) {
+        }
+        catch (...)
+        {
             borrowed_backend_ = nullptr;
             borrowed_frame_ = nullptr;
             built_plugins_.clear();
@@ -443,64 +446,64 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     }
 
     // Keep the same mutation lock across host votes and device policy launches.
-    struct DispatchGuard {
+    struct DispatchGuard
+    {
         Driver& driver;
         bool previous;
         const bool* lock;
-        explicit DispatchGuard(Driver& d)
-            : driver(d), previous(d.launching_), lock(d.mutation_lock_) {
+        explicit DispatchGuard(Driver& d) : driver(d), previous(d.launching_), lock(d.mutation_lock_)
+        {
             d.launching_ = true;
             d.mutation_lock_ = &d.launching_;
         }
-        ~DispatchGuard() {
+        ~DispatchGuard()
+        {
             driver.launching_ = previous;
             driver.mutation_lock_ = lock;
         }
+        DispatchGuard(const DispatchGuard&) = delete;
+        DispatchGuard& operator=(const DispatchGuard&) = delete;
     };
 
     /// @brief Dispatch one child iteration without loading over the parent Plan.
     /// The method owns loop-status binding and convergence; this guard owns the
     /// mutation lock, and Backend owns requests, frequencies and stream dispatch.
-    void step_borrowed_(cuda::Context& ctx, cuda::Frame& frame, BigInt step) {
-        if (!borrowed_backend_ || ctx.exec.backend != borrowed_backend_
-            || &borrowed_backend_->context() != &ctx
-            || borrowed_frame_ != &frame)
-            throw std::logic_error(
-                "CUDA nested driver has no matching live parent");
+    void step_borrowed_(cuda::Context& ctx, cuda::Frame& frame, BigInt step)
+    {
+        if (!borrowed_backend_ || ctx.exec.backend != borrowed_backend_ || &borrowed_backend_->context() != &ctx ||
+            borrowed_frame_ != &frame)
+            throw std::logic_error("CUDA nested driver has no matching live parent");
         DispatchGuard guard{*this};
-        borrowed_backend_->execute_phases(
-            this->plan_, step, 0, static_cast<int>(this->plan_.slots.size()));
+        borrowed_backend_->execute_phases(this->plan_, step, 0, static_cast<int>(this->plan_.slots.size()));
     }
 
     /// @brief Release mounted stages without freeing the parent's streams/Frame.
     /// Safe after an unsuccessful initial build; identity mismatch is rejected.
-    void destroy_borrowed_(cuda::Context& ctx, cuda::Frame& frame) {
+    void destroy_borrowed_(cuda::Context& ctx, cuda::Frame& frame)
+    {
         if (!borrowed_backend_)
             return;
-        if (ctx.exec.backend != borrowed_backend_
-            || &borrowed_backend_->context() != &ctx
-            || borrowed_frame_ != &frame)
-            throw std::logic_error(
-                "CUDA nested driver belongs to another parent");
+        if (ctx.exec.backend != borrowed_backend_ || &borrowed_backend_->context() != &ctx || borrowed_frame_ != &frame)
+            throw std::logic_error("CUDA nested driver belongs to another parent");
         Plan<cuda::Component> acquired;
         for (auto* c : this->plan_.components())
-            if (built_plugins_.count(c))
+        {
+            if (built_plugins_.contains(c))
                 acquired.lifecycle_only.push_back(c);
-        struct Guard {
-            Driver* self;
-            ~Guard() {
-                self->borrowed_backend_ = nullptr;
-                self->borrowed_frame_ = nullptr;
-                self->built_plugins_.clear();
-                self->mutation_lock_ = nullptr;
-            }
-        } guard{this};
+        }
+        const ATV::detail::ScopeExit guard([this] {
+            borrowed_backend_ = nullptr;
+            borrowed_frame_ = nullptr;
+            built_plugins_.clear();
+            this->mutation_lock_ = nullptr;
+        });
         borrowed_backend_->destroy_plan(acquired);
     }
 
     /// @brief Single iteration through the compiled Plan.
     /// @param iter_index Zero-based iteration index passed to components.
-    void step_once(BigInt iter_index) {
+    void step_once(BigInt iter_index)
+    {
         DispatchGuard guard{*this};
         this->backend_->step(iter_index);
     }
@@ -509,7 +512,8 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     ///        shut down the backend.
     /// @param frame Host-resident frame populated from the device.
     /// @param copy_forces Retrieve force columns; false preserves host values.
-    void teardown_pass(cpu::Frame& frame, bool copy_forces = true) {
+    void teardown_pass(cpu::Frame& frame, bool copy_forces = true)
+    {
         // retrieve synchronizes and calls on_retrieve on live device storage.
         this->backend_->retrieve(frame, copy_forces);
         this->backend_->destroy_components();
@@ -532,21 +536,22 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     ///
     /// @param iteration Index of the iteration just completed.
     /// @return The reduced verdict.
-    Verdict poll_criteria_(BigInt iteration) {
-        return poll_criteria_(iteration, this->backend_->frame(),
-                              this->backend_->context());
+    Verdict poll_criteria_(BigInt iteration)
+    {
+        return poll_criteria_(iteration, this->backend_->frame(), this->backend_->context());
     }
 
     /// @brief Same composition as `poll_criteria_(int)`, on a borrowed
     ///        frame and context. Nested SCF uses the parent's device frame
     ///        instead of `this->backend_`.
-    Verdict poll_criteria_(BigInt iteration, const cuda::Frame& frame,
-                           const cuda::Context& ctx) {
+    Verdict poll_criteria_(BigInt iteration, const cuda::Frame& frame, const cuda::Context& ctx)
+    {
         DispatchGuard guard{*this};
         const cuda::LoopState st{iteration, frame, ctx, metrics_};
         driver::internal::DeviceVerdict decision;
         decision.stopped = status_.stop_requested;
-        for (std::size_t i = 0; i < criteria_.size(); ++i) {
+        for (std::size_t i = 0; i < criteria_.size(); ++i)
+        {
             auto* h = criteria_[i];
             const Verdict vote = h->verdict(st);
             decision.add(i, vote, h->contributes_to_convergence());
@@ -555,16 +560,17 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     }
 
     /// Publish a completed vote from host polling or device retrieval.
-    Verdict publish_verdict_(const driver::internal::DeviceVerdict& decision) {
+    Verdict publish_verdict_(const driver::internal::DeviceVerdict& decision)
+    {
         if (decision.invalid)
-            throw std::logic_error(
-                "Criterion returned Converged without declaring "
-                "contributes_to_convergence()");
+        {
+            throw std::logic_error("Criterion returned Converged without declaring "
+                                   "contributes_to_convergence()");
+        }
         const Verdict result = decision.result();
         status_.converged = result == Verdict::Converged;
         status_.stop_requested = result == Verdict::Stop;
-        if (result != Verdict::Continue
-            && decision.reason != driver::internal::DeviceVerdict::none)
+        if (result != Verdict::Continue && decision.reason != driver::internal::DeviceVerdict::none)
             status_.reason = criteria_[decision.reason]->name();
         return result;
     }
@@ -576,21 +582,22 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     /// @brief Throw a clear exception when a required role or capability
     ///        is absent at `validate_components()` time.
     /// @param what Human-readable name of the missing requirement.
-    [[noreturn]] static void throw_missing(const char* what) {
-        throw std::runtime_error(std::string("driver build: missing required ")
-                                 + what);
+    [[noreturn]] static void throw_missing(const char* what)
+    {
+        throw std::runtime_error(std::string("driver build: missing required ") + what);
     }
 
     /// @brief Aggregate of pending-component facts for install_defaults /
     ///        require_*. Single pass over `pending_`.
-    struct InfraScan {
+    struct InfraScan
+    {
         bool has_neighbor_list = false; ///< A NeighborProvider is registered.
         bool has_charge_updater = false;
-        bool has_energy = false;     ///< Some plugin provides_energy().
-        bool has_force = false;      ///< Some plugin provides_force().
-        bool has_integrator = false; ///< An Integrator kind is registered.
-        bool has_optimizer = false;  ///< An Optimizer kind is registered.
-        bool has_hessian = false;    ///< Some plugin provides_hessian().
+        bool has_energy = false;            ///< Some plugin provides_energy().
+        bool has_force = false;             ///< Some plugin provides_force().
+        bool has_integrator = false;        ///< An Integrator kind is registered.
+        bool has_optimizer = false;         ///< An Optimizer kind is registered.
+        bool has_hessian = false;           ///< Some plugin provides_hessian().
         std::string neighbor_consumer_name; ///< First NeighborConsumer.
     };
 
@@ -599,7 +606,8 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     /// Energy/force come from `provides_*`. A nested driver reports them
     /// through the slot built at `on(phase).add`. No family type list,
     /// no `name()==langevin`.
-    InfraScan scan_pending_infra_() const {
+    InfraScan scan_pending_infra_() const
+    {
         InfraScan s;
         for_each_pending([&](const cuda::Component& c) {
             if (c.updates_owned_charges())
@@ -623,40 +631,48 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     }
 
     /// @brief Throw unless some plugin provides energy.
-    void require_energy() const {
+    void require_energy() const
+    {
         if (!scan_pending_infra_().has_energy)
             throw_missing("energy source");
     }
     /// @brief Throw unless some plugin provides force.
-    void require_force() const {
+    void require_force() const
+    {
         if (!scan_pending_infra_().has_force)
             throw_missing("force source");
     }
     /// @brief Throw unless some plugin provides energy or force.
-    void require_energy_or_force() const {
+    void require_energy_or_force() const
+    {
         const InfraScan s = scan_pending_infra_();
         if (!s.has_energy && !s.has_force)
             throw_missing("energy or force source");
     }
     /// @brief Throw unless an Integrator is registered.
-    void require_integrator() const {
+    void require_integrator() const
+    {
         if (!scan_pending_infra_().has_integrator)
             throw_missing("Integrator");
     }
     /// @brief Throw unless an Optimizer is registered.
-    void require_optimizer() const {
+    void require_optimizer() const
+    {
         if (!scan_pending_infra_().has_optimizer)
             throw_missing("Optimizer");
     }
     /// @brief Throw unless some plugin assembles Hessian rows.
-    void require_hessian() const {
+    void require_hessian() const
+    {
         if (!scan_pending_infra_().has_hessian)
             throw_missing("hessian accumulator");
     }
 
     /// @brief Fail closed on incomplete split long-range electrostatics.
-    void validate_long_range_contract_() const {
-        struct Found {
+    void validate_long_range_contract_() const
+    {
+        struct Found
+        {
             const cuda::Component* component = nullptr;
             LongRangeContract contract{};
         };
@@ -671,18 +687,17 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
             const auto* participant = c.as_long_range_participant();
             if (!participant)
                 return;
-            const LongRangeContract contract =
-                participant->long_range_contract();
-            if (!std::isfinite(contract.alpha)
-                || contract.alpha <= AccReal(0)) {
-                throw std::runtime_error(
-                    "Driver::build(): long-range component '" + c.name()
-                    + "' reports invalid alpha "
-                    + std::to_string(static_cast<double>(contract.alpha)));
+            const LongRangeContract contract = participant->long_range_contract();
+            if (!std::isfinite(contract.alpha) || contract.alpha <= static_cast<AccReal>(0))
+            {
+                throw std::runtime_error("Driver::build(): long-range component '" + c.name() +
+                                         "' reports invalid alpha " +
+                                         std::to_string(static_cast<double>(contract.alpha)));
             }
             std::optional<Found>* slot = nullptr;
             const char* role_name = nullptr;
-            switch (contract.role) {
+            switch (contract.role)
+            {
             case LongRangeRole::RealSpace:
                 slot = &real;
                 role_name = "real-space";
@@ -692,47 +707,41 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
                 role_name = "reciprocal-space";
                 break;
             default:
-                throw std::runtime_error(
-                    "Driver::build(): long-range component '" + c.name()
-                    + "' reports an unknown role");
+                throw std::runtime_error("Driver::build(): long-range component '" + c.name() +
+                                         "' reports an unknown role");
             }
-            if (*slot) {
-                throw std::runtime_error(
-                    "Driver::build(): duplicate " + std::string(role_name)
-                    + " long-range components '" + (*slot)->component->name()
-                    + "' and '" + c.name() + "'");
+            if (*slot)
+            {
+                throw std::runtime_error("Driver::build(): duplicate " + std::string(role_name) +
+                                         " long-range components '" + (*slot)->component->name() + "' and '" +
+                                         c.name() + "'");
             }
             *slot = Found{&c, contract};
         });
 
         if (!real && !reciprocal)
             return;
-        if (!real) {
-            throw std::runtime_error(
-                "Driver::build(): reciprocal-space long-range component '"
-                + reciprocal->component->name()
-                + "' requires exactly one real-space partner");
+        if (!real)
+        {
+            throw std::runtime_error("Driver::build(): reciprocal-space long-range component '" +
+                                     reciprocal->component->name() + "' requires exactly one real-space partner");
         }
-        if (!reciprocal) {
-            throw std::runtime_error(
-                "Driver::build(): real-space long-range component '"
-                + real->component->name()
-                + "' requires exactly one reciprocal-space partner");
+        if (!reciprocal)
+        {
+            throw std::runtime_error("Driver::build(): real-space long-range component '" + real->component->name() +
+                                     "' requires exactly one reciprocal-space partner");
         }
 
         const AccReal a = real->contract.alpha;
         const AccReal b = reciprocal->contract.alpha;
-        const AccReal scale =
-            std::max(AccReal(1), std::max(std::abs(a), std::abs(b)));
-        const AccReal tolerance =
-            AccReal(64) * std::numeric_limits<AccReal>::epsilon() * scale;
-        if (std::abs(a - b) > tolerance) {
-            throw std::runtime_error(
-                "Driver::build(): long-range alpha mismatch between '"
-                + real->component->name() + "' ("
-                + std::to_string(static_cast<double>(a)) + ") and '"
-                + reciprocal->component->name() + "' ("
-                + std::to_string(static_cast<double>(b)) + ")");
+        const AccReal scale = std::max({static_cast<AccReal>(1), std::abs(a), std::abs(b)});
+        const AccReal tolerance = static_cast<AccReal>(64) * std::numeric_limits<AccReal>::epsilon() * scale;
+        if (std::abs(a - b) > tolerance)
+        {
+            throw std::runtime_error("Driver::build(): long-range alpha mismatch between '" + real->component->name() +
+                                     "' (" + std::to_string(static_cast<double>(a)) + ") and '" +
+                                     reciprocal->component->name() + "' (" + std::to_string(static_cast<double>(b)) +
+                                     ")");
         }
     }
 
@@ -742,7 +751,8 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     ///        `CurvatureConsumer` mounted, every `provides_force()` term
     ///        must be a `CurvatureSource` or an `ExternalDrive`.
     /// @see cuda/component/curvature_protocol.cuh
-    void negotiate_curvature_() {
+    void negotiate_curvature_()
+    {
         std::vector<cuda::CurvatureConsumer*> consumers;
         std::unordered_set<const cuda::Component*> seen;
         for_each_pending_mut([&](cuda::Component& c) {
@@ -767,38 +777,38 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
             if (drive)
                 drives.push_back(drive);
             if (c.provides_force() && !source && !drive)
-                throw std::runtime_error(
-                    "Driver::build(): force term '" + c.name()
-                    + "' supplies no curvature (CurvatureSource) and is not "
-                      "an ExternalDrive, so the configurational temperature "
-                      "cannot account for it");
+            {
+                throw std::runtime_error("Driver::build(): force term '" + c.name() +
+                                         "' supplies no curvature (CurvatureSource) and is not "
+                                         "an ExternalDrive, so the configurational temperature "
+                                         "cannot account for it");
+            }
         });
         for (cuda::CurvatureConsumer* cc : consumers)
             cc->set_curvature_terms(sources, drives);
     }
 
-    void throw_if_missing_neighbor_list_(const InfraScan& s,
-                                         const char* driver_name,
-                                         const char* setter_help) const {
-        if (!s.neighbor_consumer_name.empty() && !s.has_neighbor_list) {
-            throw std::runtime_error(std::string(driver_name)
-                                     + "::build(): component '"
-                                     + s.neighbor_consumer_name
-                                     + "' is a pair evaluator but no "
-                                       "neighbor list was registered. "
-                                     + setter_help);
+    void throw_if_missing_neighbor_list_(const InfraScan& s, const char* driver_name, const char* setter_help) const
+    {
+        if (!s.neighbor_consumer_name.empty() && !s.has_neighbor_list)
+        {
+            throw std::runtime_error(std::string(driver_name) + "::build(): component '" + s.neighbor_consumer_name +
+                                     "' is a pair evaluator but no "
+                                     "neighbor list was registered. " +
+                                     setter_help);
         }
     }
 
-    void mark_built_from_pending_() {
+    void mark_built_from_pending_()
+    {
         built_plugins_.clear();
         for (auto* c : this->plan_.components())
             built_plugins_.insert(c);
     }
 
-    void flush_new_mounts_(const cpu::Frame* boundary_inputs = nullptr) {
-        auto* execution =
-            borrowed_backend_ ? borrowed_backend_ : this->backend_.get();
+    void flush_new_mounts_(const cpu::Frame* boundary_inputs = nullptr)
+    {
+        auto* execution = borrowed_backend_ ? borrowed_backend_ : this->backend_.get();
         if (!execution)
             return;
         rebind_from_live_table_();
@@ -806,8 +816,10 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
             execution->validate_inputs(*boundary_inputs);
         Plan<cuda::Component> added;
         for (auto* c : this->plan_.components())
-            if (c && !built_plugins_.count(c))
+        {
+            if (c && !built_plugins_.contains(c))
                 added.lifecycle_only.push_back(c);
+        }
         // Acquire additions together so a later failed build rolls back every
         // new component from this refresh, preserving the accepted live set.
         execution->build_plan(added);
@@ -815,10 +827,12 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
             built_plugins_.insert(c);
     }
 
-    void rebind_from_live_table_() {
+    void rebind_from_live_table_()
+    {
         PlanBuilder<cuda::Component> builder;
-        for (auto& pb : this->pending_) {
-            typename PlanBuilder<cuda::Component>::Entry e;
+        for (auto& pb : this->pending_)
+        {
+            PlanBuilder<cuda::Component>::Entry e;
             e.phase = pb.phase;
             e.order = pb.order;
             e.component = pb.component;
@@ -839,10 +853,11 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
 
     /// @brief Backend side of unmounting `c`: destroy it if it was built,
     ///        and drop it as a criterion.
-    void release_mounted_(cuda::Component* c) {
-        auto* execution =
-            borrowed_backend_ ? borrowed_backend_ : this->backend_.get();
-        if (execution && built_plugins_.count(c)) {
+    void release_mounted_(cuda::Component* c)
+    {
+        auto* execution = borrowed_backend_ ? borrowed_backend_ : this->backend_.get();
+        if (execution && built_plugins_.contains(c))
+        {
             Plan<cuda::Component> one;
             one.slots.resize(1);
             one.slots[0].ops.push_back({c});
@@ -850,13 +865,11 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
             built_plugins_.erase(c);
         }
         std::erase(criteria_, c);
-        std::erase_if(criteria_owned_,
-                      [c](const auto& owned) { return owned.get() == c; });
+        std::erase_if(criteria_owned_, [c](const auto& owned) { return owned.get() == c; });
     }
 
     // A singular slot holds one component. A re-call with a component of the
-    // same name replaces the mounted one (LAMMPS `fix ID style args` with an
-    // existing ID of the same style); another name is refused. Same rule as
+    // same name replaces the mounted one; another name is refused. Same rule as
     // `cpu::Driver::mount_singular_`.
 
     /// @brief Mount a singular component named `n` with `mount()`, replacing
@@ -864,16 +877,18 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     ///        re-mounting the borrowed `incoming` already there is a no-op.
     /// @throws std::invalid_argument when the slot holds another name.
     template <typename Mount>
-    void mount_singular_(std::optional<std::string>& slot, const std::string& n,
-                         const char* setter_name,
-                         const cuda::Component* incoming, Mount&& mount) {
+    void mount_singular_(std::optional<std::string>& slot, const std::string& n, const char* setter_name,
+                         const cuda::Component* incoming, Mount&& mount)
+    {
         this->require_mutable_();
         cuda::Component* old = nullptr;
-        if (slot) {
+        if (slot)
+        {
             if (*slot != n)
-                throw std::invalid_argument(
-                    std::string(setter_name) + " already configured with '"
-                    + *slot + "', rejected re-call with '" + n + "'");
+            {
+                throw std::invalid_argument(std::string(setter_name) + " already configured with '" + *slot +
+                                            "', rejected re-call with '" + n + "'");
+            }
             old = this->mounted_named_(n, criteria_);
             if (old == incoming)
                 return;
@@ -883,48 +898,50 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
         if (!old)
             return;
         const auto planned = this->plan_.components();
-        const bool in_plan =
-            std::find(planned.begin(), planned.end(), old) != planned.end();
-        this->erase_mounted_(old,
-                             [&](cuda::Component* c) { release_mounted_(c); });
+        const bool in_plan = std::find(planned.begin(), planned.end(), old) != planned.end();
+        this->erase_mounted_(old, [&](cuda::Component* c) { release_mounted_(c); });
         // A compiled plan must not keep the retired one.
         if (in_plan)
             rebind_from_live_table_();
     }
 
     template <typename C>
-    void set_singular_at_owned_(C&& comp, std::optional<std::string>& slot,
-                                const char* setter_name, PhaseEnum phase,
-                                int order) {
+    void set_singular_at_owned_(C&& comp, std::optional<std::string>& slot, const char* setter_name, PhaseEnum phase,
+                                int order)
+    {
         static_assert(!std::is_lvalue_reference_v<C>);
         const std::string n = comp.name();
-        mount_singular_(slot, n, setter_name, nullptr, [&] {
-            this->on(phase).add(std::forward<C>(comp), order);
-        });
+        mount_singular_(slot, n, setter_name, nullptr, [&] { this->on(phase).add(std::forward<C>(comp), order); });
     }
 
     template <typename C>
-    void set_singular_at_ref_(C& comp, std::optional<std::string>& slot,
-                              const char* setter_name, PhaseEnum phase,
-                              int order) {
+    void set_singular_at_ref_(C& comp, std::optional<std::string>& slot, const char* setter_name, PhaseEnum phase,
+                              int order)
+    {
         const std::string n = comp.name();
-        mount_singular_(slot, n, setter_name, &comp,
-                        [&] { this->on(phase).add_ref(comp, order); });
+        mount_singular_(slot, n, setter_name, &comp, [&] { this->on(phase).add_ref(comp, order); });
     }
 
-  protected:
     /// This loop's own status and metrics. **Not on the Context** — see LoopServices.
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it.
     IterationStatus status_{};
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it.
     ConvergenceMetrics metrics_{};
     /// Termination policies — plural, composed by severity. @see poll_criteria_
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it.
     std::vector<cuda::Criterion*> criteria_;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it.
     std::vector<std::unique_ptr<cuda::Criterion>> criteria_owned_;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it.
     Backend* borrowed_backend_ = nullptr;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it.
     cuda::Frame* borrowed_frame_ = nullptr;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it.
     bool launching_ = false; ///< True inside `step_once` / `launch()`.
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it.
     std::unordered_set<cuda::Component*> built_plugins_;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it.
     std::optional<std::string> neighbor_set_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

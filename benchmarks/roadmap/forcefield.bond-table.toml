@@ -1,7 +1,0 @@
-chapter = "force-fields.md"
-label = "Tabulated bond"
-scope = "Single-rank Evaluate and MD with independent per-type energy and force tables and linear lookup."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "LAMMPS 20250722 replay in regressions/forcefield/bond-table and chain melt in benchmarks/compare/bond-table."

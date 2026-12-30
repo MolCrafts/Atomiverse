@@ -15,9 +15,9 @@ def FixDfield(
 
     Pass to MD.set_evaluator on the same device. Supply charges and an
     orthorhombic cell. Feedback screens only z and requires positive volume.
-    Edit Dx, Dy, Dz or polarization_feedback between runs. Read last_energy,
+    Call set_field or set_polarization_feedback between runs. Read last_energy,
     last_Pz (charge per area) and last_Ez (field units) after MD.run.
     """
     field = backend_type(device, "FixDfield", "_CudaFixDfield")(Dx, Dy, Dz)
-    field.polarization_feedback = polarization_feedback
+    field.set_polarization_feedback(polarization_feedback)
     return field

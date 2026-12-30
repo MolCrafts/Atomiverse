@@ -7,23 +7,29 @@
 #include <mutex>
 #include <thrust/device_vector.h>
 #endif
-namespace ATV::cuda::scf::internal {
-void ts_skeleton(const SCFWorkspace&, const double* density,
-                 const double* overlap, double* gradient, cudaStream_t);
+namespace ATV::cuda::scf::internal
+{
+void ts_skeleton(const SCFWorkspace& /*w*/, const double* D, const double* W, double* grad, cudaStream_t /*s*/);
 #ifndef ATV_GPU_HIP
-class TsResponse {
+class TsResponse
+{
   public:
     TsResponse() = default;
     TsResponse(const TsResponse&) = delete;
     TsResponse& operator=(const TsResponse&) = delete;
     ~TsResponse();
-    void prepare(const SCFWorkspace&, cudaStream_t);
-    void solve(const SCFWorkspace&, const double* potential);
+    void prepare(const SCFWorkspace& /*w*/, cudaStream_t /*s*/);
+    void solve(const SCFWorkspace& /*w*/, const double* potential);
     void check() const;
-    cublasHandle_t blas{};
-    thrust::device_vector<double> density, overlap;
+    [[nodiscard]] cublasHandle_t blas() const { return blas_; }
+    /// @brief Relaxed density of the solved response.
+    [[nodiscard]] thrust::device_vector<double>& density() { return density_; }
+    /// @brief Energy-weighted density that contracts with the overlap derivatives.
+    [[nodiscard]] thrust::device_vector<double>& overlap() { return overlap_; }
 
   private:
+    cublasHandle_t blas_{};
+    thrust::device_vector<double> density_, overlap_;
     cudaStream_t stream{};
     thrust::device_vector<int> info;
     thrust::device_vector<double> kernel, rhs, work, temp, scalars;

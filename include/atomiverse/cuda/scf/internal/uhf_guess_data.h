@@ -4,10 +4,12 @@
 
 #include <vector>
 
-namespace ATV::cuda::scf::internal {
+namespace ATV::cuda::scf::internal
+{
 
 /// Empty for unsupported elements. UHF then starts from Hcore.
-struct UhfMinaoData {
+struct UhfMinaoData
+{
     // Device auxiliary coverage is independent of the target STO-3G table.
     static constexpr bool supports(int z) { return z >= 1 && z <= 9; }
 

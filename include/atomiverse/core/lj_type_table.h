@@ -1,24 +1,8 @@
 /// @file core/lj_type_table.h
 /// @brief One typed LJ (+ r⁻⁴) coefficient table for every backend.
 ///
-/// Ported from LAMMPS `PairLJCut::init_one` (`src/pair_lj_cut.cpp`),
-/// `PairLJCutCoulLong::init_one` (`src/KSPACE/pair_lj_cut_coul_long.cpp`)
-/// and `Pair::mix_energy` / `Pair::mix_distance` (`src/pair.cpp`, mix
-/// arithmetic), LAMMPS checkout `e8c4c278a8`:
-///
-///   LAMMPS - Large-scale Atomic/Molecular Massively Parallel Simulator
-///   https://www.lammps.org/, Sandia National Laboratories
-///   LAMMPS development team: developers@lammps.org
-///
-///   Copyright (2003) Sandia Corporation.  Under the terms of Contract
-///   DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
-///   certain rights in this software.  This software is distributed under
-///   the GNU General Public License.
-///
-/// ATV differences, each deliberate: a type with no diagonal row has no LJ
-/// site (every pair it is in that has no explicit row gets ε = 0 and a zero
-/// cutoff) where LAMMPS refuses to run; the r⁻⁴ attraction is an ATV-native
-/// term carried in the same per-pair record.
+/// A type with no diagonal row has no LJ site: every pair it is in that has no explicit row gets
+/// ε = 0 and a zero cutoff. The r⁻⁴ attraction is in the same per-pair record.
 #pragma once
 
 #include <cmath>
@@ -26,17 +10,18 @@
 
 #include "atomiverse/core/lj_type_coeff.h"
 
-namespace ATV {
+namespace ATV
+{
 
 /// @brief Resolved coefficients of one ordered type pair (i, j).
 ///
-/// The default 12-6 table follows LAMMPS: with r6inv = r⁻⁶,
-/// F·r̂/r = r⁻² r6inv (lj1 r6inv − lj2) and
-/// E = r6inv (lj3 r6inv − lj4) − offset, both for r² < cut_ljsq.
+/// The default 12-6 table: with r6inv = r⁻⁶, F·r̂/r = r⁻² r6inv (lj1 r6inv −
+/// lj2) and E = r6inv (lj3 r6inv − lj4) − offset, both for r² < cut_ljsq.
 /// Class2 uses inverse ninth powers for the repulsive terms and the 9-6
 /// prefactors (18, 18, 2, 3) in place of (48, 24, 4, 4).
 /// The r⁻⁴ term is evaluated by `r4_attraction` for r² < r4_cutsq.
-struct LJPairCoeff {
+struct LJPairCoeff
+{
     double epsilon = 0.0;   ///< Resolved well depth ε_ij [eV].
     double sigma = 0.0;     ///< Resolved length σ_ij [Å].
     double cut_lj = 0.0;    ///< Resolved LJ cutoff [Å]; 0 = no LJ site.
@@ -55,7 +40,8 @@ struct LJPairCoeff {
 /// @brief Energy and pair force of one r⁻⁴ interaction.
 /// @tparam T Arithmetic type of the evaluating kernel.
 template <typename T>
-struct R4Term {
+struct R4Term
+{
     T energy; ///< U(r) [eV].
     T fpair;  ///< −(dU/dr)/r [eV/Å²]: F_i = fpair · (x_i − x_j).
 };
@@ -81,7 +67,8 @@ struct R4Term {
 /// @param e0 5 S σ⁴ / r_c⁴ [eV] (`LJPairCoeff::r4_e0`).
 /// @return Energy [eV] and pair force −(dU/dr)/r [eV/Å²].
 template <typename T>
-ATV_LJ_TABLE_HD inline R4Term<T> r4_attraction(T r2, T a, T rc5inv, T e0) {
+ATV_LJ_TABLE_HD inline R4Term<T> r4_attraction(T r2, T a, T rc5inv, T e0)
+{
     const T r2inv = T(1) / r2;
 #if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     const T rinv = rsqrt(r2);
@@ -97,42 +84,42 @@ ATV_LJ_TABLE_HD inline R4Term<T> r4_attraction(T r2, T a, T rc5inv, T e0) {
 
 #undef ATV_LJ_TABLE_HD
 
-/// @brief LJ long-range tail prefactors (LAMMPS `pair_modify tail yes`).
+/// @brief LJ long-range tail prefactors.
 ///
 /// With V the cell volume, the correction energy is `energy / V` and each
 /// diagonal virial component gains `virial / V`, so the pressure gains
-/// `virial / V²` (LAMMPS `ComputePressure::virial_compute`).
-struct LJTail {
+/// `virial / V²`.
+struct LJTail
+{
     double energy = 0.0; ///< Σ etail_ij [eV·Å³].
     double virial = 0.0; ///< Σ ptail_ij [eV·Å³].
 };
 
-/// @brief Tail of one ordered type pair, LAMMPS `PairLJCut::init_one`:
-///        etail_ij = 8π N_i N_j ε σ⁶ (σ⁶ − 3 r_c⁶) / (9 r_c⁹),
-///        ptail_ij = 16π N_i N_j ε σ⁶ (2σ⁶ − 3 r_c⁶) / (9 r_c⁹)
-///        (homogeneous g(r) = 1 beyond each pair's own LJ cutoff).
+/// @brief Tail of one ordered type pair: etail_ij = 8π N_i N_j ε σ⁶ (σ⁶ − 3
+///        r_c⁶) / (9 r_c⁹), ptail_ij = 16π N_i N_j ε σ⁶ (2σ⁶ − 3 r_c⁶) / (9
+///        r_c⁹) (homogeneous g(r) = 1 beyond each pair's own LJ cutoff).
 /// @param epsilon ε_ij [eV].
 /// @param sigma σ_ij [Å].
 /// @param cut_lj The pair's LJ cutoff r_c [Å]; ≤ 0 = no LJ site (no tail).
 /// @param n_i Global count of type i atoms [dimensionless].
 /// @param n_j Global count of type j atoms [dimensionless].
 /// @return The pair's prefactors; summed over ordered (i, j) they give the
-///         LAMMPS `Pair::init` total (off-diagonal pairs counted twice).
-LJTail lj_tail_pair(double epsilon, double sigma, double cut_lj, double n_i,
-                    double n_j);
+///         total (off-diagonal pairs counted twice).
+LJTail lj_tail_pair(double epsilon, double sigma, double cut_lj, double n_i, double n_j);
 
-/// @brief Typed LJ coefficient table with LAMMPS `init_one` semantics.
+/// @brief Typed LJ coefficient table with every type pair resolved.
 ///
 /// Built from the rows a pair style was constructed with:
 /// - an explicit (i, j) row uses its own ε, σ and cutoff (unset = the
 ///   global cutoff);
-/// - a pair with no row mixes from the diagonals: ε geometric, σ and the
-///   cutoff arithmetic (LAMMPS `pair_modify mix arithmetic`);
+/// - a pair with no row mixes from the diagonals: ε geometric, σ and the cutoff
+///   arithmetic;
 /// - a type with no diagonal row has no LJ site: every unlisted pair it is
 ///   in has ε = 0 and cutoff 0;
-/// - lj1..lj4, cut_ljsq and (when shifted) offset as in LAMMPS.
-/// r⁻⁴ rows land on their own pairs only. Later rows override earlier ones.
-class LJTypeTable {
+/// - lj1..lj4, cut_ljsq and, when shifted, offset. r⁻⁴ rows land on their own
+/// pairs only. Later rows override earlier ones.
+class LJTypeTable
+{
   public:
     /// @brief Validate and store the LJ rows.
     /// @param coeffs LJ rows; must not be empty.
@@ -153,7 +140,7 @@ class LJTypeTable {
 
     /// @brief Global LJ cutoff given at construction.
     /// @return Cutoff [Å].
-    double cutoff() const { return cutoff_; }
+    [[nodiscard]] double cutoff() const { return cutoff_; }
 
     /// @brief Largest LJ or r⁻⁴ cutoff any pair can reach.
     ///
@@ -161,52 +148,49 @@ class LJTypeTable {
     /// is attained on a row. Known before `build`, so a style can report its
     /// neighbor cutoff at construction.
     /// @return Cutoff [Å].
-    double max_cutoff() const;
+    [[nodiscard]] double max_cutoff() const;
 
     /// @brief One past the largest type any row names.
     /// @return Type count [dimensionless].
-    int named_types() const;
+    [[nodiscard]] int named_types() const;
 
     /// @brief Whether any r⁻⁴ row is present.
     /// @return True when the r⁻⁴ term is active.
-    bool has_r4() const { return !r4_.empty(); }
+    [[nodiscard]] bool has_r4() const { return !r4_.empty(); }
 
     /// @brief Resolve every ordered pair of `max(n_types, named_types())`
-    ///        types (LAMMPS `init_one` over all i, j).
+    ///        types.
     /// @param n_types Minimum type count to cover (e.g. 1 + max Frame type).
-    /// @param shift LAMMPS `pair_modify shift`: subtract the LJ energy at
-    ///        each pair's own cutoff.
+    /// @param shift Subtract the LJ energy at each pair's own cutoff.
     void build(int n_types, bool shift);
 
     /// @brief Number of types the last `build` covered.
     /// @return Type count; 0 before `build`.
-    int n_types() const { return n_types_; }
+    [[nodiscard]] int n_types() const { return n_types_; }
 
     /// @brief Resolved coefficients of (i, j) after `build`.
     /// @param i First type, 0 ≤ i < n_types().
     /// @param j Second type, 0 ≤ j < n_types().
     /// @return The pair record.
-    const LJPairCoeff& operator()(int i, int j) const {
-        return pairs_[static_cast<std::size_t>(i) * n_types_ + j];
-    }
+    const LJPairCoeff& operator()(int i, int j) const { return pairs_[static_cast<std::size_t>(i) * n_types_ + j]; }
 
     /// @brief Row-major n_types() × n_types() pair records after `build`.
     /// @return The flattened table.
-    const std::vector<LJPairCoeff>& pairs() const { return pairs_; }
+    [[nodiscard]] const std::vector<LJPairCoeff>& pairs() const { return pairs_; }
 
     /// @brief Whether the built table is pure Lorentz–Berthelot on the
     ///        diagonals with every interacting pair at the global cutoff and
     ///        no r⁻⁴ term — the condition for per-atom (σ/2, 2√ε) kernels.
     /// @return True when such a per-atom form reproduces every pair.
-    bool lorentz_berthelot_uniform() const;
+    [[nodiscard]] bool lorentz_berthelot_uniform() const;
 
     /// @brief LJ tail prefactors of the built table over global type counts
-    ///        (LAMMPS `Pair::init` sum of `init_one` etail_ij / ptail_ij,
-    ///        each pair at its own LJ cutoff; the r⁻⁴ term has no tail).
+    ///        (sum over type pairs, each pair at its own LJ cutoff; the r⁻⁴
+    ///        term has no tail).
     /// @param counts Global atom count of each type, `counts.size()` ≥
     ///        n_types() [dimensionless]; types past the table have no LJ.
     /// @return Energy and virial prefactors [eV·Å³].
-    LJTail tail(const std::vector<double>& counts) const;
+    [[nodiscard]] LJTail tail(const std::vector<double>& counts) const;
 
   protected:
     // The row inventory and ordered-pair traversal are common to LJ forms.

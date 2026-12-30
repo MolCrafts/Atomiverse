@@ -1,32 +1,75 @@
 # GFN1-xTB
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 GFN1-xTB (Grimme, Bannwarth, Shushkov, *J. Chem. Theory Comput.* **13**, 1989
 (2017)) is first-generation extended tight binding on a Stewart STO-\(n\)G
 valence basis: EHT \(H^0\) from overlap, shell-resolved Klopman–Ohno SCC,
 on-site third-order \(\Gamma q^3\), exponential pair repulsion and D3(BJ) with
-the GFN1 damping set. GFN-xTB is **not** DFTB3++ — different Hamiltonian,
-tables, and oracle (xtb only).
+the GFN1 damping set. GFN-xTB is **not** DFTB3: the Hamiltonian and the tables
+differ.
+For isolated calculations the xtb 6.8.0 convention limits coordination
+and repulsion to 25 Bohr. Dispersion switches smoothly to zero between
+49.95 and 50 Bohr. The long-range shell Coulomb interaction remains active
+beyond both distances. These limits also apply to the analytic forces.
+
+## Phosphorus and sulfur
+
+For an isolated molecule, pass atomic numbers and Cartesian coordinates in Å.
+This distorted phosphine sulfide has 14 valence electrons and 24 orbitals.
+The [roadmap](../../roadmap/semiempirical.md) lists element coverage by backend.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(30.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([15, 16, 1, 1, 1], dtype=np.uint32))
+xyz = np.array([[0, 0, 0], [0.12, -0.08, 1.94], [1.31, 0.03, -0.53], [-0.62, 1.18, -0.44], [-0.71, -1.11, -0.48]])
+for key, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(key, column.copy())
+frame["atoms"] = atoms
+method = atv.semiempirical.GFN1(electronic_temperature=300, device="cpu")
+method.set_convergence(2e-9)
+method.set_max_iter(500)
+forces = method.calc_forces(frame)  # eV/Å
+print(method.last_energy(), method.last_charges())  # eV, e
+```
+
+P and S each supply one 3s, three 3p and five real 3d orbitals.
+Their neutral shell populations are \((2,3,0)\) and \((2,4,0)\).
+The empty d shell still uses valence scaling and participates in the
+self-consistent charge calculation. For an energy and charge calculation
+alone, call `method.calc_energy(frame)`.
 
 ## Electronic temperature
 
 Use `cpu::semiempirical::GFN1{charge, multiplicity, electronic_temperature}`
-for an isolated closed-shell H/C/N/O molecule. The defaults are 0, 1 and
+for an isolated H/C/N/O/P/S molecule. The defaults are 0, 1 and
 0 K. The temperature must be finite and nonnegative. At or below 0.1 K the
-lowest orbitals hold integer pairs. Above that threshold the chemical
+occupations are integers. Above that threshold the chemical
 potential adjusts at every SCC iteration to conserve electron count.
 The solver measures it relative to the highest occupied orbital in units
 of \(k_B T\), so degenerate levels can share electrons even just above 0.1 K.
-If CPU SCC exhausts `max_scc`, the exception reports the maximum shell
-charge residual and `scc_tol` in scientific notation (electrons).
+If CPU SCC exhausts `max_iter`, the exception reports the maximum shell
+charge residual and `tol` in scientific notation (electrons).
 
-In Python, choose `device="cuda"` for the CUDA solver or omit the device
-argument for CPU. This water example uses Å and eV. The occupation and
-charge arrays are independent copies.
+For weakly coupled groups of atoms, CPU GFN1 can estimate the initial
+charges with smaller orbital solves. These steps count toward
+`last_scc_iterations()` and use at most half of `max_iter`, capped at 16.
+Only a full molecular solve can satisfy `tol`. Atom ordering can
+affect which groups the predictor finds and how many iterations it takes.
+
+### Open shells
+
+On CPU, set `multiplicity` to one plus the number of unpaired electrons
+(xtb's `--uhf` argument). For example, removing one electron from water
+leaves seven valence electrons in a doublet.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -35,30 +78,73 @@ frame.meta["units_style"] = "electronic"
 atoms = molpy.Block()
 atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
 atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
-atoms.insert("x", np.array([0., 0.96, -0.24]))
-atoms.insert("y", np.array([0., 0., 0.93]))
+atoms.insert("x", np.array([0.0, 0.96, -0.24]))
+atoms.insert("y", np.array([0.0, 0.0, 0.93]))
 atoms.insert("z", np.zeros(3))
 frame["atoms"] = atoms
-frame.box = molpy.Box.cube(30.)
-method = av.GFN1(electronic_temperature=10000, device="cuda")
-forces = method.forces(frame)
+frame.box = molpy.Box.cube(30.0)
+method = atv.semiempirical.GFN1(charge=1, multiplicity=2, device="cpu")
+forces = method.calc_forces(frame)
+print(method.last_occupations())  # 2 2 2 1 0 0 0 0
+```
+
+Subtract the molecular charge from the neutral valence count to get N.
+At or below 0.1 K with u unpaired electrons, (N − u)/2 orbitals hold pairs, followed by u
+singly occupied orbitals. Both counts must be nonnegative integers and
+their sum must fit the basis. The two spins share one orbital spectrum
+and one charge density. There is no spin polarization term. Above 0.1 K two chemical potentials keep
+(N + u)/2 alpha and (N − u)/2 beta electrons. The returned occupations
+sum the two channels. Open shells use the xtb 6.8.0 Boltzmann constant
+(3.166808578545117 × 10⁻⁶ Ha/K) for both filling and free energy.
+Singlets retain the run-independent CODATA 2018 constant.
+
+Using the same water ion and frame above, request the free-energy gradient
+with its sign reversed to obtain forces.
+
+```python
+hot = atv.semiempirical.GFN1(charge=1, multiplicity=2, electronic_temperature=20000)
+forces = hot.calc_forces(frame)
+print(hot.last_entropy(), hot.last_occupations())
+```
+
+### Thermal singlets
+
+In Python, choose `device="cuda"` for the CUDA solver or omit the device
+argument for CPU. This water example uses Å and eV. The occupation and
+charge arrays are independent copies.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.array([0.0, 0.96, -0.24]))
+atoms.insert("y", np.array([0.0, 0.0, 0.93]))
+atoms.insert("z", np.zeros(3))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(30.0)
+method = atv.semiempirical.GFN1(electronic_temperature=10000, device="cuda")
+forces = method.calc_forces(frame)
 print(frame.meta["energy"], forces, method.last_occupations())
 ```
 
 To mount the same instance, continue with the same device and Å/eV units.
-The driver retains the method. Set `with_forces` before running to request
-analytic forces. After an SCC failure, correct the controls and rerun the
-same evaluation. The last accepted charges remain available.
+The driver retains the method and requests its analytic forces. After an SCC
+failure, correct the controls and rerun the same evaluation.
 
 ```python
 frame.meta["units_style"] = "metal"
-method.with_forces = True
-evaluation = av.Evaluate(device=method.device, units="metal").set_evaluator(method)
+evaluation = atv.Evaluate(device=method.device, units="metal").set_evaluator(method)
 evaluation.run(frame)
 print(method.last_charges(), method.last_scc_residual())
 ```
 
-For a single point, `run`, `forces` and CUDA `Evaluate` use the original
+For a single point, `calc_energy`, `calc_forces` and CUDA `Evaluate` use the original
 Frame coordinates even in single precision. Reusing the Frame preserves
 that geometry. In dynamics, GFN1 reads the current device coordinates
 at the integration precision.
@@ -84,17 +170,17 @@ int main() {
         frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
     }
     cpu::semiempirical::GFN1 method{0, 1, 10000};
-    method.forces(frame);
+    method.calc_forces(frame);
     std::cout << frame.meta.get(kEnergy) << " eV\n";
     for (double n : method.last_occupations())
         std::cout << n << " electrons\n";
 }
 ```
 
-Use `method.run(frame)` for energy alone. It leaves existing forces intact.
-`method.forces(frame)` replaces them and also writes the free energy. Both
-calls use Frame units (Å and eV by default) and leave `with_forces` unchanged.
-That setting controls force evaluation when you attach the method to a driver.
+Use `method.calc_energy(frame)` for energy alone. It leaves existing forces intact.
+`method.calc_forces(frame)` replaces them and also writes the free energy. Both
+calls use Frame units (Å and eV by default). A driver asks an attached method
+for forces unless the step needs the energy alone, as a Monte Carlo trial does.
 
 For a CUDA translation unit replace the GFN1 header with
 `atomiverse/cuda/semiempirical/gfn1.cuh` and use
@@ -106,7 +192,7 @@ Read diagnostics only after a successful return.
 
 The Frame receives Helmholtz free energy \(A=U-TS\) and the requested
 forces \(-\nabla A\) in run units. After a successful evaluation,
-`last_energy()` and `last_internal_energy()` report A and U in eV,
+`last_energy()` and `last_internal_energy()` report A and U in the same unit,
 `last_entropy()` gives S in units of the Boltzmann constant, and
 `last_electron_count()` gives the density trace. `last_charges()` returns
 Mulliken charges in Frame order, positive for electron loss. Copy charge
@@ -114,7 +200,7 @@ and occupation spans before running the method again.
 
 ## Method
 
-Closed-shell internal energy on the public surface (internals in Hartree / Bohr):
+Internal energy on the public surface (internals in Hartree / Bohr):
 
 \[
 E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
@@ -134,10 +220,17 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
 | \(E_{\mathrm{D3}}\) | Molecular D3(BJ); GFN1 set \(s_6=1\), \(s_8=2.4\), \(a_1=0.63\), \(a_2=5.0\) (xtb \(s_9=0\)) |
 
 1. **Basis / overlap.** Per-element Stewart STO-\(n\)G primitives
-   (tblite `basis/slater.f90` coefficients). H: 1s (4G, valence) + 2s (3G,
+   (Stewart's coefficients). H: 1s (4G, valence) + 2s (3G,
    polarization, Gram–Schmidt against 1s), i.e. hydrogen is double-ζ.
-   C/N/O: 2s + 2p (6G). Cartesian overlap \(S_{\mu\nu}\) from Gaussian
-   product integrals.
+   C/N/O use 2s and 2p (6G). P/S use 3s and 3p (6G) and 3d (4G).
+   For a Gaussian pair with exponents \(a,b\), let \(v=1/[2(a+b)]\).
+   The angular average of two solid harmonics at the product centre is
+   \(fg+v\nabla f\cdot\nabla g+(v^2/2)\nabla^2 f:\nabla^2 g\),
+   where the last term contracts the two Hessians. Traces vanish and
+   polynomials through d have no higher derivatives. Grouping terms by
+   powers of the centre offsets lets all orbital pairs share three radial
+   sums. Differentiating those sums and the angular factors gives the
+   overlap gradient with the same primitive screening.
 2. **EHT \(H^0\).** On-site \(h_l - k_{\mathrm{CN},l}\,\mathrm{CN}_A\) with D3
    exponential coordination numbers (Pyykkö \(r_{\mathrm{cov}}\), \(k_1=16\)).
    Off-site
@@ -148,17 +241,18 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
        \bigl(1+k_{\mathrm{poly},\nu}\sqrt{R/(r_\mu+r_\nu)}\bigr)
        S_{\mu\nu},
    \]
-   \(k_{\mu\nu}\) from \(k_s=1.85\), \(k_p=2.25\), \(k_{sp}=2.08\),
+   \(k_{\mu\nu}\) from \(k_s=1.85\), \(k_p=2.25\), \(k_d=2.00\), \(k_{sp}=2.08\),
    \(k_{\mathrm{diff}}=2.85\) (polarization), pair scales \(k_{\mathrm{HH}}=0.96\),
    \(k_{\mathrm{NH}}=1.04\), and \(k_{\mathrm{EN}}=-7\times10^{-3}\) on
-   \((\Delta\chi)^2\).
-3. **SCC.** Shell charges \(q_i = n_i - n_i^0\) (Mulliken). Klopman–Ohno
+   \((\Delta\chi)^2\). Mixed pairs with d use the arithmetic mean of
+   the shell factors, including \(k_{\mathrm{diff}}\) for hydrogen 2s.
+3. **SCC.** Shell charges \(q_i = n_i^0 - n_i\) (Mulliken). Klopman–Ohno
    \(\gamma_{ij}\) with \(g_{\exp}=2\) and harmonic-mean shell hardness.
    On-site third-order \(E_{\Gamma}=\frac13\sum_A\Gamma_A q_A^3\). Anderson
    mixing uses the fraction `mix_beta`. For \(M\) shells, both backends retain up
    to \(\min(16, \max(6, \lfloor\sqrt{M}\rfloor))\) residuals.
    Both require \(\max|\Delta q_{\mathrm{shell}}| <
-   \texttt{scc\_tol}\). Equality requires another iteration. A negative or
+   \texttt{tol}\). Equality requires another iteration. A negative or
    nonfinite residual stops the calculation with an error before results
    are published. Use spin-summed occupations in both the density and energy-weighted density.
 4. **Repulsion.**
@@ -172,47 +266,48 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
 
 Parameter path: static tables → D3 exponential CN → shifted atomic levels
 \(\varepsilon_{A\ell}\) → \(H/S\) → generalized eigen → Mulliken shell \(q\) →
-Anderson SCC → repulsion/D3 → \(E/F\), with parameters as members of `GFN1`
-and static H/C/N/O tables (tblite `gfn1.f90` / xtb `param_gfn1-xtb.txt`) in
+Anderson SCC → repulsion/D3 → \(E/F\), with static H/C/N/O/P/S tables in
 `basis_data/gfn1_tables.h`. Unsupported \(Z\) throws.
 
 | Path | Role |
 | ---- | ---- |
-| `gfn1.h` | Public `GFN1` (`charge`, `multiplicity`, `scc_tol`, `with_forces`) |
-| `gfn1_tables.h` | Static GFN1 H/C/N/O rows + global scales |
+| `gfn1.h` | Public `GFN1` |
+| `basis_data/gfn1_tables.h` | Static GFN1 H/C/N/O/P/S rows + global scales |
 | `src/cpu/semiempirical/gfn1.cpp` | Stewart overlap / EHT+SCC / rep / D3 / analytic \(\nabla E\) (private) |
-| `tests/cpu/semiempirical/test_gfn1.cpp` | Unit: tables, Z throw, finite \(E\), analytic-vs-FD + net-force invariance |
 
 ## Oracle
 
-The thermal archive uses **xtb 6.8.0** for methane, water, stretched hydrogen and formamide at 0, 300, 10000 and 20000 K. The historical sections below used **xtb 6.7.1** (EasyBuild `xtb/6.7.1-gcc-2025b-eb` on Arrhenius,
-`OMP_NUM_THREADS=1`), `--acc 0.01` (xtb SCF \(10^{-8}\) Eh); the GFN family is
-locked to xtb — never DFTB+ or OpenMOPAC as reference. Offline pins are
-hard-coded in the section binaries; xtb is never launched from ctest.
-Conversion: \(E[\mathrm{eV}] = E[\mathrm{Ha}] \times 27.211386245988\) (ATV
-CODATA, `units::kHartreeInEv`, `units::kHartreePerBohrInEvPerAngstrom`).
-Re-pin offline only (`--gfn 1 --chrg 0 --uhf 0 --acc 0.01 [--grad]`; record
-TOTAL ENERGY [Eh] and `gradient.txt` into `REFERENCE.md`).
+The [reference record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/gfn1-xtb/REFERENCE.md)
+compares energies, forces, occupations and charges with **xtb 6.8.0** for
+methane, water, stretched hydrogen and formamide at 0, 300, 10000 and 20000 K.
+For P and S the 300 K singlet tests compare H₃PS with formamide, P₂H₄
+and H₂S₂ against xtb 6.8.0 at accuracy 0.0001. The absolute limits are
+0.00001 eV per molecule, 0.000001 e per charge and 0.0001 eV/Å per force
+component. The shell residual limit is 2 × 10⁻⁹ e, applied to the maximum
+here and the RMS in the reference.
+
+The sections below use **xtb 6.7.1** (`OMP_NUM_THREADS=1`, `--acc 0.01`, SCF
+\(10^{-8}\) Eh). Energies convert with
+\(E[\mathrm{eV}] = E[\mathrm{Ha}] \times 27.211386245988\)
+(`units::kHartreeInEv`).
 
 ```text
 oracle: xtb
 oracle_version: 6.7.1
 ```
 
-Build with the SE-only module closure (`module load buildenv-gcc/2026.03-mpich`;
-`-DATV_BUILD_SEMIEMPIRICAL=ON -DATV_BUILD_EVALUATE=ON`; MD/MINIMIZER/HF/PW/GPW/CUDA
-stay OFF).
+Build with `ATV_BUILD_SEMIEMPIRICAL`, and `ATV_BUILD_EVALUATE` for
+`cpu::Evaluate`.
 
 ## Limitations
 
-- **H/C/N/O tables only.** Unsupported \(Z\) throws with a how-to; other GFN1
-  elements are not in-tree (beyond-CHNO exists on GFN2 only).
-- **Closed-shell only.** `multiplicity != 1` throws.
+- **H/C/N/O/P/S tables only.** Unsupported \(Z\) throws with a how-to; other GFN1
+  elements are not in-tree.
+- CUDA requires a singlet.
 - **Halogen-bond correction** (xtb term) is not implemented; it is identically
   0 on CH₄ and H₂O.
-- No ALPB/GBSA, CPCM-X/ddCOSMO, PBC, spin, sTDA; no `libxtb` / runtime
-  `param_gfn1-xtb.txt` parser. GFN-FF is classical and outside this method.
-- Organic energy + analytic \(G\) do not make the whole GFN family closed.
+- No ALPB/GBSA, CPCM-X/ddCOSMO, PBC, spin polarization or sTDA. GFN-FF is
+  classical and outside this method.
 
 Sibling methods: GFN0 is [`gfn0-xtb-forces`](semiempirical-gfn0-xtb.md#gfn0-xtb-forces);
 GFN2 forces [`gfn2-xtb-forces`](semiempirical-gfn2-xtb.md#gfn2-xtb-forces); AES-in-Fock
@@ -229,61 +324,46 @@ IPEA energy / \(G\) / FD Hessian / VIP/VEA are [`ipea-xtb-small`](semiempirical-
   1989 (2017), DOI [10.1021/acs.jctc.7b00118](https://doi.org/10.1021/acs.jctc.7b00118)
 - C. Bannwarth, E. Caldeweyher, S. Ehlert, A. Hansen, P. Pracht, J. Seibert,
   S. Spicher, S. Grimme, *WIREs Comput. Mol. Sci.* **11**, e01493 (2021) (xtb)
-- Offline twins under `tools/tb_oracle/inputs/xtb/`; roadmap
-  `docs/roadmap/semiempirical.md` §3.
+- xtb inputs and outputs: [`tools/tb_oracle/inputs/xtb`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/tb_oracle/inputs/xtb)
 
 ## gfn1-xtb-organic — CH₄ organic energy {#gfn1-xtb-organic}
 
 ### Summary
 
-GFN1-xTB total energy for isolated methane on the organic tables. The section
-asserts
-
-\[
-\bigl|E_{\mathrm{ATV}} - (-116.30778398\,\mathrm{eV})\bigr| \le 0.02\,\mathrm{eV}
-\]
-
-against an offline xtb `--gfn 1` pin (−4.274232224875 Ha). The corrected cubic term
-and molecular dispersion give the zero-temperature xtb 6.8.0 reference
-of −116.30778402676677 eV within 2 × 10⁻¹¹ eV at `scc_tol = 1e-11`.
-Historical wall ratio:
-\(T_{\mathrm{ATV}}/T_{\mathrm{xtb}} = 0.5 \le 10\).
+GFN1-xTB total energy for isolated methane. xtb 6.7.1 gives −4.274232224875 Ha
+= −116.30778398 eV, and the zero-temperature xtb 6.8.0 value is
+−116.30778402676677 eV. Atomiverse agrees with the latter within
+2 × 10⁻¹¹ eV at `tol = 1e-11`.
 
 ### System and settings
 
 | Item | Setting |
 | ---- | ------- |
 | System | CH₄, tetrahedral, C at origin; H at \(\pm s,\pm s,\pm s\) with \(s=1.09/\sqrt{3}\), \(r(\mathrm{C{-}H})=1.09\) Å |
-| Spin / charge | Closed-shell (`--uhf 0`; ATV `multiplicity = 1`), charge 0 (`--chrg 0`) |
-| Cell | cubic 20 Å on ATV (isolated; xtb molecular) |
+| Spin / charge | Closed-shell (`--uhf 0`, `multiplicity = 1`), charge 0 (`--chrg 0`) |
+| Cell | cubic 20 Å (xtb: molecular) |
 | Basis | 12 AOs (C 2s2p + 4×H 1s2s), 10 shells, 8 electrons |
-| Forces | off (`with_forces = false`) |
-| SCC | `scc_tol = 1e-8`, `max_scc = 80` |
+| Forces | not requested (`calc_energy`) |
+| SCC | `tol = 1e-8`, `max_iter = 80` |
 
 Occupation is integer: the CH₄ HOMO–LUMO gap is ~10 eV, so xtb's 300 K Fermi
 fill is integer here.
 
 ```cpp
-const double s = 1.09 / std::sqrt(3.0);   // H at (±s, ±s, ±s), C at origin
+cpu::Frame frame(5);                      // C at origin, H at (±s, ±s, ±s), s = 1.09 / std::sqrt(3.0)
 frame.box = cpu::Box::cubic(20.0);
-cpu::Evaluate eval;
 cpu::semiempirical::GFN1 gfn1;
-gfn1.with_forces = false;
-gfn1.scc_tol = 1e-8;
-gfn1.max_scc = 80;
-eval.on(evaluate::Phase::evaluate).add_ref(gfn1);
-eval.build();
-eval.run(frame);
+gfn1.set_convergence(1e-8);
+gfn1.set_max_iter(80);
+gfn1.calc_energy(frame);
 const double e_eV = frame.meta.get(kEnergy);  // [eV]
-// gfn1.last_scc_residual() < gfn1.scc_tol is gated
 ```
 
 ### Validation (vs xtb)
 
-Command: `xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --acc 0.01` (twin `mol.xyz` +
-`xtb.out.txt`).
+Command: `xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --acc 0.01`.
 
-**xtb energy decomposition (documentation; Ha):**
+**xtb energy decomposition (Ha):**
 
 | Term | Ha |
 | ---- | --: |
@@ -294,26 +374,8 @@ Command: `xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --acc 0.01` (twin `mol.xyz` +
 | halogen | 0 |
 | **Total** | **−4.274232224875** |
 
-Public pin: **−116.30778398 eV**.
-
-| Quantity | Atomiverse / pin | xtb 6.7.1 | Tol | Notes |
-| -------- | ---------------: | --------: | --- | ----- |
-| \(E_{\mathrm{tot}}\) | **−116.30778398 eV** | **−4.274232224875 Ha** | **0.02 eV** | gate `\|E − pin\| ≤ 0.02` |
-| Zero-temperature pin | −116.30778402676677 eV | xtb 6.8.0 | 0.0001 eV | Full thermal comparison |
-| SCC residual | \(<\) `scc_tol` | 9 iter (xtb) | `1e-8` e | gated |
-| Finite energy | required | — | finite | gated |
-
-The archived 6.7.1 methane gate remains 0.02 eV. The 6.8.0 comparison
-checks every temperature to 0.0001 eV.
-
-### Performance
-
-Informative only — **not** asserted by this section
-(\(r = T_{\mathrm{ATV}}/T_{\mathrm{xtb}} \le 10\) convention).
-
-| Twin | \(T_{\mathrm{xtb}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r = T_{\mathrm{ATV}}/T_{\mathrm{xtb}}\) | ≤10× | Caveat |
-| ---- | -----------------------: | -----------------------: | ----------------------------------------: | ---- | ------ |
-| CH₄ GFN1 Evaluate (forces off) | **0.02** (xtb 6.7.1, `OMP_NUM_THREADS=1`) | **0.01** (Release, 1 thread) | **0.5** | ✓ | Tiny molecule; both walls are I/O-scale |
+xtb needs 9 SCC iterations. The molecule is tiny: xtb takes about 0.02 s and
+`Evaluate` 0.01 s with one thread.
 
 ## gfn1-xtb-forces — analytic nuclear forces, off-eq H₂O {#gfn1-xtb-forces}
 
@@ -323,15 +385,13 @@ Closed-form nuclear gradient of GFN1-xTB on off-equilibrium water. After one
 shell-resolved Klopman–Ohno SCC solve, forces are \(\mathbf{F}=-\nabla E\) at
 that density — Hellmann–Feynman + Pulay on \(\partial S\), CN/shell-polynomial
 chains, \(\partial\gamma/\partial R\), pair repulsion, and D3(BJ) — written to
-`frame.span(kAtom_f*)` in eV/Å. This is the **xtb `--gfn 1 --grad` module
-boundary**, **not** a \(6N\) energy finite-difference and **not** SCC-DFTB3.
-Fair wall \(T_{\mathrm{ATV}}/T_{\mathrm{xtb}}\approx 0.16\le 10\).
+`frame.span(kAtom_f*)` in eV/Å. This is the quantity of xtb `--gfn 1 --grad`,
+**not** a \(6N\) energy finite-difference.
 
 ### Ionic forces
 
-`nuclear_gradient` in `src/cpu/semiempirical/gfn1.cpp` at frozen SCC density.
-xtb prints \(\nabla E\) [Eh/\(a_0\)]; ATV stores \(\mathbf{F}=-\nabla E\)
-[eV/Å] via `units::kHartreePerBohrInEvPerAngstrom`:
+The gradient is taken at the frozen SCC density. xtb prints \(\nabla E\)
+[Eh/\(a_0\)]; Atomiverse stores \(\mathbf{F}=-\nabla E\) [eV/Å]:
 
 \[
 \mathbf{F}_A = -\frac{\partial E}{\partial\mathbf{R}_A}
@@ -355,16 +415,11 @@ chains:
 | Repulsive | \(\partial E_{\mathrm{rep}}/\partial R\) of the \(e^{-\sqrt{\alpha_A\alpha_B}\,r^{1.5}}/r\) pair |
 | D3 | Analytic two-body D3(BJ) forces (`gpw::D3MolecularWorkspace`, GFN1 damping) |
 
-The \(6N\) central-FD path is **not** the production force. The section
-compares two selected components against a **central energy-only** FD of
-ATV’s own \(E\) (\(h=10^{-4}\) Å) as an identity gate.
-
 ### System and settings
 
 Isolated H₂O, **off-equilibrium** so \(\|F\|\neq 0\), closed shell,
-`charge = 0`, cubic 20 Å cell (isolated; min-image present, images not
-engaged). SCC at class defaults `scc_tol = 1e-8`, `max_scc = 250`.
-Masses 15.999 (O) / 1.008 (H) amu.
+`charge = 0`, cubic 20 Å cell. SCC at class defaults `tol = 1e-8`,
+`max_iter = 250`.
 
 | Atom | \(Z\) | \(x\) [Å] | \(y\) [Å] | \(z\) [Å] |
 | ---- | ----: | ----: | ----: | ----: |
@@ -374,8 +429,8 @@ Masses 15.999 (O) / 1.008 (H) amu.
 
 ```cpp
 cpu::semiempirical::GFN1 gfn1;       // charge 0, multiplicity 1
-gfn1.with_forces = true;
 cpu::Evaluate eval;
+eval.set_units("metal");             // Å, eV
 eval.on(evaluate::Phase::evaluate).add_ref(gfn1);
 eval.build();
 eval.run(frame);
@@ -384,11 +439,10 @@ eval.run(frame);
 
 ### Validation (xtb)
 
-Command: `xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --acc 0.01 --grad`; twin
-`mol.xyz`, `xtb.out.txt`, `gradient.txt`. Conversion
+Command: `xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --acc 0.01 --grad`. Conversion
 \(F=-\nabla E\times\) `units::kHartreePerBohrInEvPerAngstrom`.
 
-**xtb \(\nabla E\) [Eh/\(a_0\)]** (`gradient.txt`):
+**xtb \(\nabla E\) [Eh/\(a_0\)]**:
 
 | Atom | \(\partial E/\partial x\) | \(\partial E/\partial y\) | \(\partial E/\partial z\) |
 | ---- | ------------------------: | ------------------------: | ------------------------: |
@@ -399,7 +453,7 @@ Command: `xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --acc 0.01 --grad`; twin
 xtb also printed TOTAL ENERGY **−5.768641651774 Eh** and
 \(\|\nabla E\|=0.004979646520\) Eh/\(a_0\).
 
-**xtb energy decomposition (documentation; Eh):**
+**xtb energy decomposition (Eh):**
 
 | Term | Eh |
 | ---- | --: |
@@ -410,25 +464,19 @@ xtb also printed TOTAL ENERGY **−5.768641651774 Eh** and
 | halogen | 0 |
 | **Total** | **−5.768641651774** |
 
-**Hard-coded gates:**
+| Quantity | xtb 6.7.1 | Difference of Atomiverse |
+| -------- | --------: | -----------------------: |
+| \(E\) | **−5.768641651774 Eh** | \(1.2\times10^{-7}\) eV |
+| \(F_{O,x}\) | **+0.175295563850 eV/Å** | \(6\times10^{-8}\) eV/Å |
+| \(F_{H2,y}\) | **−0.096212437395 eV/Å** | \(4\times10^{-8}\) eV/Å |
 
-| Quantity | Atomiverse | xtb 6.7.1 | Tol | Notes |
-| -------- | ---------: | --------: | --- | ----- |
-| \(E\) | `kEnergy` | **−5.768641651774 Eh** | \(5\times10^{-3}\) eV | family TB energy floor |
-| \(F_{O,x}\) | `kAtom_fx[0]` | **+0.175295563850 eV/Å** | \(5\times10^{-3}\) eV/Å | \(-\nabla E\) converted |
-| \(F_{H2,y}\) | `kAtom_fy[2]` | **−0.096212437395 eV/Å** | \(5\times10^{-3}\) eV/Å | dual-component gate |
-| \(\lvert\sum_i F_{i,d}\rvert\) | identity | 0 | \(1\times10^{-10}\) eV/Å | translation invariance, each Cartesian |
-| \(F_{O,x}\), \(F_{H2,y}\) vs energy FD | identity | — | \(3\times10^{-5}\) eV/Å | \(h=10^{-4}\) Å; unit test same |
-
-The archived 6.7.1 check retains both selected force components.
-The 6.8.0 comparison checks every Cartesian component to 0.0001 eV/Å.
-The two xtb versions give different oxygen y gradients for this geometry.
+The analytic forces agree with central differences of the energy
+(\(h=10^{-4}\) Å) within \(6.1\times10^{-7}\) eV/Å. The two xtb versions give
+different oxygen y gradients for this geometry; Atomiverse agrees with 6.8.0
+within 0.0001 eV/Å on every component.
 
 ### Performance
 
-Fair wall asserted in the section (`ratio > 10` fails). The analytic path is
-one SCC + one gradient (replaces 18 energy solves of a \(6N\) FD).
-
-| Twin | \(T_{\mathrm{xtb}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r = T_{\mathrm{ATV}}/T_{\mathrm{xtb}}\) | ≤10× | Caveat |
-| ---- | -----------------------: | -----------------------: | ----------------------------------------: | ---- | ------ |
-| H₂O GFN1 `--gfn 1 --grad` | **0.004** (1 thread) | **6.4×10⁻⁴** | **≈ 0.16** | ✓ | xtb cold wall from archived `xtb.out.txt`; ATV tables are static |
+The analytic path is one SCC + one gradient; a \(6N\) FD would need 18 energy
+solves. With one thread xtb takes about 0.004 s and Atomiverse
+6.4×10⁻⁴ s.

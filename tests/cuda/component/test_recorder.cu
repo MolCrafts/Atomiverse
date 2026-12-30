@@ -11,22 +11,22 @@
 #include "atomiverse/core/role.h"
 #include "atomiverse/cuda/component/recorder.cuh"
 
-namespace {
+namespace
+{
 
-class ProbeStub : public ATV::cuda::Recorder {
+class ProbeStub : public ATV::cuda::Recorder
+{
   public:
-    std::string name() const override { return "probe_stub"; }
+    [[nodiscard]] std::string name() const override { return "probe_stub"; }
     void launch(const ATV::cuda::LaunchContext& ctx) override { (void)ctx; }
 };
 
 } // namespace
 
-TEST(Recorder, RoleIncludesExternalIO) {
+TEST(Recorder, RoleIncludesExternalIO)
+{
     const ATV::Role r = ProbeStub{}.role();
-    EXPECT_EQ(r, ATV::RoleFlag::FrameImmutable | ATV::RoleFlag::Deferred
-                     | ATV::RoleFlag::ExternalIO);
+    EXPECT_EQ(r, ATV::RoleFlag::FrameImmutable | ATV::RoleFlag::Deferred | ATV::RoleFlag::ExternalIO);
 }
 
-TEST(Recorder, ProfileCategoryIsOutput) {
-    EXPECT_EQ(ProbeStub{}.profile_category(), ATV::ProfileCategory::output);
-}
+TEST(Recorder, ProfileCategoryIsOutput) { EXPECT_EQ(ProbeStub{}.profile_category(), ATV::ProfileCategory::output); }

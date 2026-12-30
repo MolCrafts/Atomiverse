@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 
 def _installed_build_info_path() -> Path:
@@ -15,7 +15,7 @@ def _installed_build_info_path() -> Path:
     return Path(atomiverse.__file__).resolve().parent / "_build_info.json"
 
 
-def _read_json(path: Path) -> Optional[Dict[str, Any]]:
+def _read_json(path: Path) -> dict[str, Any] | None:
     if not path.is_file():
         return None
     try:
@@ -24,12 +24,12 @@ def _read_json(path: Path) -> Optional[Dict[str, Any]]:
         return None
 
 
-def load_installed_build() -> Optional[Dict[str, Any]]:
+def load_installed_build() -> dict[str, Any] | None:
     """Defines the installed extension was compiled with, or None."""
     return _read_json(_installed_build_info_path())
 
 
-def load_active_build() -> Optional[Dict[str, Any]]:
+def load_active_build() -> dict[str, Any] | None:
     """State of the active ``config``/``compile`` build tree, or None."""
     from atomiverse.cli.build import read_active_build_dir, state_file_in_build
     from atomiverse.cli.config import ConfigError
@@ -41,11 +41,11 @@ def load_active_build() -> Optional[Dict[str, Any]]:
 
 
 def format_status(
-    installed: Optional[Dict[str, Any]],
-    active: Optional[Dict[str, Any]],
+    installed: dict[str, Any] | None,
+    active: dict[str, Any] | None,
     *,
     extension: bool,
-    load_error: Optional[BaseException] = None,
+    load_error: BaseException | None = None,
 ) -> str:
     from atomiverse.cli.config import enabled_modules_from_defines
 
@@ -61,15 +61,12 @@ def format_status(
         modules = enabled_modules_from_defines(defines)
         lines.append("  extension: installed")
         lines.append("  modules:   " + (", ".join(modules) or "(none)"))
-        for key in ("ATV_USE_MPI", "ATV_REAL_STORAGE", "ATV_REAL_WORK", "ATV_ID_SIZE"):
-            if key in defines:
-                lines.append(f"    {key}={defines[key]}")
+        settings = ("ATV_USE_MPI", "ATV_REAL_STORAGE", "ATV_REAL_WORK", "ATV_ID_SIZE")
+        lines.extend(f"    {key}={defines[key]}" for key in settings if key in defines)
 
     if active is None:
         lines.append("  build:     (none — run `atomiverse config …` first)")
-        lines.append(
-            "  hint: python -m atomiverse config md --src /path/to/Atomiverse"
-        )
+        lines.append("  hint: python -m atomiverse config md --src /path/to/Atomiverse")
         return "\n".join(lines)
     lines.append(f"  build:     {active.get('build_dir', '?')}")
     lines.append(f"    source:  {active.get('source_root', '?')}")

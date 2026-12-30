@@ -17,7 +17,8 @@
 
 using namespace ATV;
 
-TEST(EcpDef2, EcpDef2MatchesPyscfChannelsOfIodineAndGold) {
+TEST(EcpDef2, EcpDef2MatchesPyscfChannelsOfIodineAndGold)
+{
     const auto& t = cpu::scf::basis_data::ecp_def2();
     ASSERT_GE(static_cast<int>(t.size()), 87); // Z = 0..86
 
@@ -62,11 +63,12 @@ TEST(EcpDef2, EcpDef2MatchesPyscfChannelsOfIodineAndGold) {
 
 // All-electron rows are empty: light elements, and the lanthanide gap
 // Ce-Lu (not part of the def2 family); Rb and Rn carry an ECP.
-TEST(EcpDef2, EcpDef2LeavesAllElectronRowsEmpty) {
+TEST(EcpDef2, EcpDef2LeavesAllElectronRowsEmpty)
+{
     const auto& t = cpu::scf::basis_data::ecp_def2();
     ASSERT_GE(static_cast<int>(t.size()), 87); // Z = 0..86
     EXPECT_TRUE(t[8].channels.empty());        // O
-    EXPECT_TRUE(t[36].channels.empty()); // Kr (def2: Z <= 36 all-electron)
+    EXPECT_TRUE(t[36].channels.empty());       // Kr (def2: Z <= 36 all-electron)
     for (int z = 58; z <= 71; ++z)
         EXPECT_TRUE(t[static_cast<std::size_t>(z)].channels.empty()) << z;
     EXPECT_FALSE(t[37].channels.empty()); // Rb

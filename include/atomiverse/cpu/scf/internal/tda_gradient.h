@@ -4,7 +4,7 @@
 /// Excited-state force F_n = −∇_R (E_HF + ω_n) in eV/Å using skeleton
 /// integral derivatives + unrelaxed CIS difference / transition densities
 /// (Foresman et al.; Maurice & Head-Gordon). Orbital response via one
-/// Z-vector solve on the link-08 singlet (A+B) kernel.
+/// Z-vector solve on the singlet (A+B) kernel of `OrbitalHessian`.
 #pragma once
 
 #include <vector>
@@ -12,10 +12,8 @@
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV::cpu::scf::internal
+{
 class ExactJK;
 class OrbitalHessian;
 /// Solve the singlet orbital adjoint in virtual-major order.
@@ -24,25 +22,28 @@ RealVector cis_adjoint(const OrbitalHessian& oh, const RealVector& rhs);
 RealMatrix cis_difference(const RealMatrix& u);
 
 /// Extra AO densities for the single-pass derivative ERI contraction.
-struct CisDerivative {
+struct ResponseDerivative
+{
     RealMatrix relaxed;    ///< Symmetric relaxed difference density.
-    RealMatrix transition; ///< Cv U Co^T for the unit-normalized root U.
+    RealMatrix transition; ///< Ordered CIS transition or spin-summed symmetric LSDA transition.
+    enum class Kind
+    {
+        Cis,
+        Lsda
+    };
+    Kind kind = Kind::Cis;
 
     /// Extra coefficient of (ij|kl), averaged over all eight permutations.
-    double weight(const xt::xtensor<double, 2>& ground, int i, int j, int k,
-                  int l) const {
+    [[nodiscard]] double weight(const xt::xtensor<double, 2>& ground, int i, int j, int k, int l) const
+    {
         const auto& t = transition;
         const auto& d = relaxed;
-        const auto cross = [&](int a, int b, int c, int e) {
-            return ground(a, b) * d(c, e) + d(a, b) * ground(c, e);
-        };
-        return 0.5
-                   * (cross(i, j, k, l)
-                      + (t(i, j) + t(j, i)) * (t(k, l) + t(l, k)))
-               - 0.125 * (cross(i, k, j, l) + cross(i, l, j, k))
-               - 0.25
-                     * (t(i, k) * t(j, l) + t(k, i) * t(l, j)
-                        + t(i, l) * t(j, k) + t(l, i) * t(k, j));
+        const auto cross = [&](int a, int b, int c, int e) { return ground(a, b) * d(c, e) + d(a, b) * ground(c, e); };
+        if (kind == Kind::Lsda)
+            return 0.5 * cross(i, j, k, l) + t(i, j) * t(k, l);
+        return 0.5 * (cross(i, j, k, l) + (t(i, j) + t(j, i)) * (t(k, l) + t(l, k))) -
+               0.125 * (cross(i, k, j, l) + cross(i, l, j, k)) -
+               0.25 * (t(i, k) * t(j, l) + t(k, i) * t(l, j) + t(i, l) * t(j, k) + t(l, i) * t(k, j));
     }
 };
 
@@ -52,12 +53,7 @@ struct CisDerivative {
 /// @param det   Converged closed-shell RHF determinant.
 /// @param state 0-based TDA root index.
 /// @return Force array fx0,fy0,fz0,... [eV/Å].
-std::vector<double> tda_analytic_forces(const IntegralView& pack,
-                                        const ExactJK& jk,
-                                        const SlaterDeterminant& det,
+std::vector<double> tda_analytic_forces(const IntegralView& pack, const ExactJK& jk, const SlaterDeterminant& det,
                                         int state);
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

@@ -5,7 +5,6 @@ import gc
 import molpy
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
@@ -80,7 +79,7 @@ def test_run_requires_type_id(sim):
     frame["atoms"] = atoms
     sim.set_observer(SpeciesDensityProfile([7], 4, 2, 10))
     gc.collect()
-    with pytest.raises((RuntimeError, ValueError), match="atoms.type_id"):
+    with pytest.raises((RuntimeError, ValueError), match=r"atoms\.type_id"):
         sim.run(frame, 1)
 
 
@@ -97,14 +96,12 @@ def test_set_observer_rejects_only_the_same_profile_instance(sim):
 
 
 def test_set_observer_rejects_cuda(sim):
-    sim.device = "cuda"
+    sim._device = "cuda"
     with pytest.raises(ValueError, match="local CPU"):
         sim.set_observer(SpeciesDensityProfile([7], 4, 2, 10))
 
 
-@pytest.mark.parametrize(
-    "args", [([], 1, 0, 1), ([2, 2], 1, 0, 1), ([7], 1, 0, np.inf)]
-)
+@pytest.mark.parametrize("args", [([], 1, 0, 1), ([2, 2], 1, 0, 1), ([7], 1, 0, np.inf)])
 def test_constructor_rejects_invalid_input(args):
     with pytest.raises(ValueError, match="SpeciesDensityProfile"):
         SpeciesDensityProfile(*args)

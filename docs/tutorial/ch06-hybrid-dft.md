@@ -77,8 +77,31 @@ established by their authors:
   (libxc `XC_HYB_GGA_XC_PBEH`).
 
 The word "global" means the fraction is a single constant everywhere in
-space (as opposed to range-separated hybrids, where it varies with
-interelectronic distance — out of scope here).
+space, as opposed to range-separated hybrids such as CAM-B3LYP, where it varies
+with interelectronic distance.
+
+## Original ωB97X
+
+[Chai and Head-Gordon (2008)](https://doi.org/10.1063/1.2834918)
+use exact exchange with kernel
+$[0.157706 + 0.842294\,\mathrm{erf}(0.3r)]/r$ for $r$ in Bohr.
+The exact fraction reaches unity at long range. The short-range semilocal
+exchange already includes the complementary weight.
+
+For spin $s$, let $q_s=|\nabla n_s|^2/n_s^{8/3}$ and
+$u_\gamma(q)=\gamma q/(1+\gamma q)$. With the three fourth-degree
+polynomials of the original fit, the semilocal energy density is
+
+$$
+f=\sum_s \left[X_s P_x(u_{0.004}(q_s))+C_s P_{ss}(u_{0.2}(q_s))\right]
++(C-\sum_s C_s)P_{os}\left(u_{0.006}((q_\alpha+q_\beta)/2)\right).
+$$
+
+$X_s$ is the short-range uniform-gas exchange density, $C_s$ is fully
+polarized PW92 correlation at $n_s$, and $C$ is PW92 at the total density
+and actual polarization. The cross-gradient derivative vanishes. Analytic
+forces include both exchange kernels, basis motion, moving grid points
+and the derivative of the partition weights.
 
 ## Practice plan
 
@@ -87,26 +110,31 @@ than symmetry-enforced zeros. Compare two hybrids at the same geometry and
 numerical settings. Then check oxygen and hydrogen force components with
 finite differences and test the net force for an isolated field-free model.
 
-The code's placeholder frame must be replaced by an explicit initialized
-geometry. Record settings instead of treating historical comments about
-defaults as guarantees. Attach the evaluator to optimization only after its
+Fill the frame in the code with an explicit geometry and record the settings.
+Attach the evaluator to optimization only after its
 energy and force conventions have been checked.
 
 ## Matrix construction
 
 Atomiverse selects a functional with the `XCType` enum
-([`xc_functional.h`cpp
-enum class XCType { LSDA, PBE, B3LYP, PBE0 };
-```
+([`xc_functional.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/xc/xc_functional.h)):
 
-`LSDA` and `PBE` are pure; `B3LYP` and `PBE0` are hybrids. The split between
+| Family | `XCType` |
+|---|---|
+| LDA | `LSDA`, `PADE`, `PZ81`, `PW92` (correlation only) |
+| GGA | `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `BLYP`, `PW86PBE`, `OptB88VdW` |
+| global hybrid | `B3LYP`, `PBE0` |
+| double hybrid | `B2PLYP` |
+| range-separated hybrid | `CAMB3LYP`, `WB97X`, `WB97M` |
+
+The split between
 semi-local and exact exchange is handled cleanly: the grid engine's
 `evaluate_xc` returns only the **semi-local** part, and the Fock builder adds
 the HF-exchange admixture separately, weighted by the functional's fraction:
 
 ```cpp
-double a = cpu::scf::hybrid_exchange_fraction(cpu::scf::XCType::B3LYP); // 0.20
-bool   g = cpu::scf::is_gga(cpu::scf::XCType::B3LYP);                   // true
+double a = cpu::xc::hybrid_exchange_fraction(cpu::xc::XCType::B3LYP); // 0.20
+bool   g = cpu::xc::is_gga(cpu::xc::XCType::B3LYP);                   // true
 ```
 
 `hybrid_exchange_fraction` returns `0.0` for pure functionals — the signal
@@ -120,51 +148,52 @@ self-interaction correction.
 
 ## Hybrid energies and forces
 
-For all-electron molecules with real centers from H through F, `RKS`
+For all-electron molecules with real centers from H through Cl, `RKS`
 projects the MINAO guess into the working basis, including spherical
 def2-SVP when no overlap modes are dropped. With an effective core potential or missing atomic MINAO data,
 the initial guess uses the core Hamiltonian.
 
 Constructing `RKS` with a hybrid `XCType` presets a production-grade
 closed-shell configuration — restricted KS, the PySCF-matching
-`GridLevel::MatchPySCF` integration grid, MINAO initial guess, `tol = 1e-9`,
+`GridLevel::Fine` integration grid, MINAO initial guess, `tol = 1e-9`,
 DIIS on — the two hybrids differ only in the functional:
 
 ```cpp
 using namespace ATV;
 
-cpu::Frame frame = /* H2O, positions in Å, type = Z */;
+cpu::Frame frame(3); // H2O: positions in Å, atomic numbers
 
-cpu::scf::RKS rks{cpu::scf::BasisSet::Pople631Gs, cpu::scf::XCType::B3LYP};  // or XCType::PBE0
-rks.max_iter = 300;
+cpu::scf::RKS rks{cpu::scf::BasisSet::Pople631Gs, cpu::xc::XCType::B3LYP};  // or XCType::PBE0
+rks.set_max_iter(300);
 
-rks.run(frame);                  // eV energy on frame.meta[kEnergy]
+rks.calc_energy(frame);                  // eV energy on frame.meta[kEnergy]
 double e_ha = rks.energy();      // total energy [Hartree]
 bool   ok   = rks.converged();   // loop state lives on the method's driver
 ```
 
-Either constructor argument sets only the functional, so everything else —
-grid, guess, convergence — is the same locked production default. The
-hybrids use a GGA grid, so a polarized basis such as
+The `XCType` argument sets only the functional; the grid, guess and
+convergence defaults are the same for both. The hybrids use a GGA grid, so a polarized basis such as
 6-31G* (`Pople631Gs`) or def2-SVP is the natural choice; see
 [Basis Sets](ch04-basis-sets.md).
 
-Forces come from `forces(frame)` on the same method object, which runs a
+Forces come from `calc_forces(frame)` on the same method object, which runs a
 fresh SCF and then the analytic gradient. The return type is
-[`gradient_result.h`cpp
-cpu::scf::GradientResult grad = rks.forces(frame);
+[`GradientResult`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/scf/gradient_result.h):
+
+```cpp
+cpu::scf::GradientResult grad = rks.calc_forces(frame);
 
 // grad.forces : xtensor [n_atoms, 3] in eV/Å   (FORCE = -dE/dR)
 // grad.energy : total energy in eV
 ```
 
-`forces()` is the *unified* analytic gradient for every mean-field
+`calc_forces()` is the *unified* analytic gradient for every mean-field
 method — underneath, one routine computes the HF Coulomb+exchange
 two-electron terms for HF methods and Coulomb + XC-grid contributions for KS,
 with the hybrid case adding the exchange gradient weighted by
 $\alpha_{\text{HF}}$. The same entry point serves RHF, UHF, RKS, UKS, and both
 hybrids; you never pick a method-specific gradient routine. Note the units
-and sign: `forces()` returns **forces** (the negative energy gradient) in
+and sign: `calc_forces()` returns **forces** (the negative energy gradient) in
 eV/Å, consistent with what the frame's `fx/fy/fz` arrays expect, whereas
 PySCF's `grad` returns $\partial E/\partial R$ in Hartree/Bohr — convert with
 `core/units.h` before comparing.
@@ -173,10 +202,10 @@ Putting the pieces together, a complete single-point-energy-and-forces
 routine for a hybrid is:
 
 ```cpp
-auto run_hybrid = [](cpu::Frame& frame, cpu::scf::XCType xc) {
+auto run_hybrid = [](cpu::Frame& frame, cpu::xc::XCType xc) {
     cpu::scf::RKS rks{cpu::scf::BasisSet::Pople631Gs, xc};
-    rks.max_iter = 300;
-    return rks.forces(frame);   // runs the SCF, then the analytic gradient
+    rks.set_max_iter(300);
+    return rks.calc_forces(frame);   // runs the SCF, then the analytic gradient
 };
 ```
 
@@ -184,7 +213,7 @@ auto run_hybrid = [](cpu::Frame& frame, cpu::scf::XCType xc) {
 
 Everything in this chapter produced a `GradientResult` by hand, which is the
 right way to *validate* a gradient. In a real workflow you rarely call
-`forces()` directly — you bind the **method itself** at the `force` phase.
+`calc_forces()` directly — you bind the **method itself** at the `force` phase.
 Nested there, `RKS` runs exactly this "rebuild integrals → run SCF → compute
 analytic gradient → write forces into the frame" sequence on every outer
 step, and it is functional-agnostic: construct it with `XCType::B3LYP` and it
@@ -193,9 +222,10 @@ provides B3LYP forces to whichever driver it is plugged into.
 ```cpp
 // B3LYP geometry optimization: hybrid forces into the Minimize driver
 cpu::minimizer::Minimize opt;
-opt.set_optimizer(cpu::minimizer::LBFGS{/* memory, alpha0, max_ls */});
-opt.add_criterion(cpu::ForceConverged{/* the five tolerances */});
-cpu::scf::RKS rks{cpu::scf::BasisSet::Pople631Gs, cpu::scf::XCType::B3LYP};
+opt.set_units("metal"); // eV, Å
+opt.set_optimizer(cpu::minimizer::LBFGS{/*memory=*/5, /*alpha0=*/0.01, /*max_ls=*/10});
+opt.add_criterion(cpu::ForceConverged{/*ftol=*/0.05, /*rms_ftol=*/0.03});
+cpu::scf::RKS rks{cpu::scf::BasisSet::Pople631Gs, cpu::xc::XCType::B3LYP};
 opt.on(minimizer::Phase::force).add(std::move(rks));
 opt.build();
 opt.run(frame, /*max_iter=*/100);
@@ -209,15 +239,11 @@ method, keep the driver" architecture that
 [Comparing Models](ch15-cross-method.md) makes explicit. The functional you chose
 in this chapter travels with the method wherever forces are needed.
 
-The following numerical material is retained from the source snapshot.
-It was not rerun for this editorial revision; match its input and provenance
-before using it as a validation target.
-
 ## Energy and force reference data
 
 For a closed-shell molecule at a sensible geometry, a hybrid SCF should
 converge in a modest number of DIIS iterations (the MINAO guess and
-`GridLevel::MatchPySCF` grid are chosen for reliable convergence), and the
+`GridLevel::Fine` grid are chosen for reliable convergence), and the
 analytic forces should reproduce PySCF's `grad.RKS` component by component.
 As a concrete anchor, B3LYP/6-31G* on water yields forces on the order of a
 few times $10^{-3}$ Ha/Bohr with the correct symmetry (the two O–H forces
@@ -240,7 +266,7 @@ deliberate:
 1. **Against PySCF (`grad.RKS`).** The Atomiverse analytic force is compared,
    component by component, against a genuine PySCF 2.x `nuc_grad_method`
    reference at the same functional / basis / grid, to **≤ 1e-5 Ha/Bohr** on
-   H₂O, CH₄, and NH₃. These retained cases provide evidence of agreement
+   H₂O, CH₄, and NH₃. These cases are evidence of agreement
    with an independent engine at the stated settings, not universal certification.
 2. **Against a moving-grid finite difference.** Because a shared bug could in
    principle affect *both* Atomiverse and PySCF's analytic derivations, the
@@ -249,20 +275,20 @@ deliberate:
    again to **≤ 1e-5 Ha/Bohr**. This oracle trusts nothing but the energy
    itself (the pattern from [Systems and Units](ch01-foundations.md)), and you can
    write it from the public surface alone — each displaced energy is just a
-   fresh `run(frame)`:
+   fresh `calc_energy(frame)`. For atom 0 along z:
 
 ```cpp
 const double h_ang = 1e-3 / ATV::units::kAngstromInBohr;   // 1e-3 Bohr in Å
-auto e_at = [&](int A, int d, double h) {         // E at a displaced geometry
+auto e_at = [&](double h) {                       // E at a displaced geometry
     cpu::Frame moved = frame;
-    /* shift atom A's coordinate d by h [Å] */
-    cpu::scf::RKS rks{cpu::scf::BasisSet::Pople631Gs, cpu::scf::XCType::B3LYP};
-    rks.run(moved);
+    moved.span(kAtom_z)[0] += h;                  // [Å]
+    cpu::scf::RKS rks{cpu::scf::BasisSet::Pople631Gs, cpu::xc::XCType::B3LYP};
+    rks.calc_energy(moved);
     return rks.energy();                          // [Hartree]
 };
 const double f_fd =                               // force, central difference
-    -(e_at(A, d, +h_ang) - e_at(A, d, -h_ang)) / (2 * h_ang);
-// compare (after unit conversion) against rks.forces(frame).forces(A, d)
+    -(e_at(+h_ang) - e_at(-h_ang)) / (2 * h_ang);
+// compare (after unit conversion) against rks.calc_forces(frame).forces(0, 2)
 ```
 
 The moving-grid FD check matters for hybrids specifically: the XC grid moves
@@ -282,12 +308,8 @@ optimized-geometry-vs-experiment gap is a **physical-approximation** claim
 
 ## Reference provenance
 
-Hybrid single-point energies are pinned against PySCF in
-`b3lyp-fused-jk-h2o`
-and, for the range-separated case,
-`cam-b3lyp-h2-sto3g`;
-the double hybrid is
-`b2plyp-h2o`.
+Single-point energies of B3LYP, CAM-B3LYP and B2PLYP are compared with PySCF in
+this [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rks).
 The semi-local XC parts are checked against libxc to 1e-12 in
 [`tests/cpu/xc/oracle/test_xc_functional.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/xc/oracle/test_xc_functional.cpp)
 (built only with `ATV_BUILD_XC_ORACLE=ON`; libxc is never a runtime

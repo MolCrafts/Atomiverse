@@ -7,19 +7,24 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include <gtest/gtest.h>
 
-namespace atv_test {
+namespace atv_test
+{
 using namespace ATV;
 
 template <class HostWall, class DeviceWall>
-void compare_wall(int side) {
+void compare_wall(int side)
+{
     constexpr int n = 517;
     cpu::Context cpu_ctx;
     ATV::cuda::Context gpu_ctx;
     for (bool forces : {false, true})
-        for (bool stress : {false, true}) {
+    {
+        for (bool stress : {false, true})
+        {
             cpu::Frame f(n);
             f.box = cpu::Box::cubic(32);
-            for (int i = 0; i < n; ++i) {
+            for (int i = 0; i < n; ++i)
+            {
                 f.span(kAtom_tag)[i] = i + 1;
                 f.span(kAtom_mass)[i] = 1;
                 f.span(kAtom_y)[i] = 12 - side * (1.5 + 0.5 * (i % 8));
@@ -43,25 +48,29 @@ void compare_wall(int side) {
             const auto compare = [](double got, double expected) {
                 EXPECT_NEAR(got, expected, 1e-9 * std::abs(expected));
             };
-            compare(result.meta.get(kEnergy),
-                    ctx.energy_requested ? f.meta.get(kEnergy) : 0);
+            compare(result.meta.get(kEnergy), ctx.energy_requested ? f.meta.get(kEnergy) : 0);
             compare(wall.last_reaction(), ref.last_reaction());
             for (int k = 0; k < 6; ++k)
                 compare(result.meta.get(kStress)[k], f.meta.get(kStress)[k]);
             for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            {
                 for (int i = 0; i < n; ++i)
                     compare(result.span(key)[i], f.span(key)[i]);
+            }
             wall.destroy({gpu_ctx, device});
             ATV::cuda::destroy(device);
         }
+    }
 }
 
 template <class Wall>
-void wall_contact() {
+void wall_contact()
+{
     constexpr int n = 301;
     cpu::Frame f(n);
     f.box = cpu::Box::cubic(32);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_mass)[i] = 1;
         f.span(kAtom_z)[i] = 3;
@@ -73,22 +82,24 @@ void wall_contact() {
     ATV::cuda::Context ctx;
     Wall wall(2, -1, 1, 0.5, 2, 4);
     wall.build({ctx, device});
-    const ATV::cuda::pos_t bad[] = {0, 1}, good[] = {3, 3};
-    for (int row : {299, 0}) {
+    const ATV::cuda::pos_t bad[] = {0, 1};
+    const ATV::cuda::pos_t good[] = {3, 3};
+    for (int row : {299, 0})
+    {
         auto* z = device.atoms.z + row;
         ATV_CUDA_CHECK(cudaMemcpy(z, bad, sizeof(bad), cudaMemcpyHostToDevice));
         wall.launch({ctx, device, 0, 0});
-        ATV_CUDA_CHECK(
-            cudaMemcpy(z, good, sizeof(good), cudaMemcpyHostToDevice));
+        ATV_CUDA_CHECK(cudaMemcpy(z, good, sizeof(good), cudaMemcpyHostToDevice));
     }
-    try {
+    try
+    {
         wall.on_retrieve({ctx, device});
         FAIL() << "missing contact";
-    } catch (const std::runtime_error& e) {
-        EXPECT_NE(
-            std::string(e.what()).find(
-                "atom 299 on axis z, plane 1.000000, coordinate 0.000000"),
-            std::string::npos);
+    }
+    catch (const std::runtime_error& e)
+    {
+        EXPECT_NE(std::string(e.what()).find("atom 299 on axis z, plane 1.000000, coordinate 0.000000"),
+                  std::string::npos);
     }
     ATV::cuda::to_cpu(device, f);
     EXPECT_EQ(f.meta.get(kEnergy), 0);

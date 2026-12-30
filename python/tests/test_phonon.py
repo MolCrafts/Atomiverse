@@ -1,14 +1,13 @@
-"""Public crystal spectra pinned by regressions/response/phonons/analytic_chain.py."""
+"""Crystal spectra from a diatomic chain and zone folding in fcc argon."""
 
 import molpy
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_VIB", "ATV_BUILD_POTENTIALS")
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.pair import LJCut
 
@@ -63,7 +62,7 @@ def chain(n):
 
 
 def driver(na=4, nb=1):
-    phonon = av.Phonon(na=na, nb=nb)
+    phonon = atv.vibration.Phonon(na=na, nb=nb)
     phonon.set_evaluator(LJCut(1.0, 64 / 1.2, 96.0))
     phonon.set_neighbor(NeighborList(96.0, 0.3))
     return phonon
@@ -80,27 +79,22 @@ def check_spectrum(actual, expected):
 @pytest.mark.parametrize("n, expected", [(1, MONO), (2, ALTERNATING)])
 def test_crystal_spectrum(n, expected):
     unit = chain(n)
-    columns = {
-        key: np.array(unit["atoms"][key])
-        for key in ("x", "y", "z", "atomic_number", "mass")
-    }
+    columns = {key: np.array(unit["atoms"][key]) for key in ("x", "y", "z", "atomic_number", "mass")}
     box = np.array(unit.box.matrix)
     result = driver().run(unit)
-    assert isinstance(result, av.PhononResult)
+    assert isinstance(result, atv.vibration.PhononResult)
     assert (result.n_unit, result.n_atoms) == (n, 4 * n)
     assert (result.na, result.nb, result.nc) == (4, 1, 1)
     assert result.frequency_units == "cm^-1"
     assert result.hessian_units == "eV/Angstrom^2"
     assert result.hessian.shape == result.normal_modes.shape == (12 * n, 12 * n)
     # Gamma of four repeats folds q = 0, ±1/4, 1/2.
-    check_spectrum(
-        result.frequencies, sorted(expected[0] + 2 * expected[2] + expected[3])
-    )
-    path = av.PhononDispersion()
-    path.qfrac = Q
+    check_spectrum(result.frequencies, sorted(expected[0] + 2 * expected[2] + expected[3]))
+    path = atv.vibration.PhononDispersion()
+    path.set_qfrac(Q)
     result.hessian[:] = 0  # exported arrays are independent copies
     bands = path.compute(result, unit)
-    assert isinstance(bands, av.PhononDispersionResult)
+    assert isinstance(bands, atv.vibration.PhononDispersionResult)
     assert (bands.n_atoms_unit, bands.n_branches) == (n, 3 * n)
     assert (bands.na, bands.nb, bands.nc) == (4, 1, 1)
     q, frequencies = bands.qfrac, bands.frequencies_cm
@@ -112,19 +106,58 @@ def test_crystal_spectrum(n, expected):
     np.testing.assert_array_equal(unit.box.matrix, box)
 
 
-def test_unsigned_image_fails_between_grid_points():
-    # Using +3 instead of -1 cancels the +1 phase at q=1/8. The
-    # Hermitian part then predicts the q=1/4 spectrum.
-    q = Q[1][0]
-    wrong = 2 - np.cos(2 * np.pi * q) - np.cos(6 * np.pi * q)
-    unsigned = np.array(MONO[3]) * np.sqrt(wrong / 4)
-    with pytest.raises(AssertionError):
-        check_spectrum(unsigned, MONO[1])
+def test_compute_from_cartesian_folds_argon_supercell():
+    # The 64 commensurate q points must reproduce all 768 supercell modes.
+    mass = 39.948
+    basis = np.array([[0, 0, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]])
+    cells = np.indices((4, 4, 4)).reshape(3, -1).T
+    xyz = (cells[:, None, :] + basis).reshape(-1, 3) * 5.3
+    unit, supercell = molpy.Frame(), molpy.Frame()
+    for frame, repeats, positions in ((unit, 1, xyz[:4]), (supercell, 4, xyz)):
+        frame.meta["units_style"] = "metal"
+        frame.box = molpy.Box.cube(5.3 * repeats)
+        atoms = molpy.Block()
+        for key, column in zip("xyz", positions.T, strict=True):
+            atoms.insert(key, column.copy())
+        atoms.insert("atomic_number", np.full(len(positions), 18, dtype=np.uint32))
+        atoms.insert("mass", np.full(len(positions), mass))
+        frame["atoms"] = atoms
+
+    phonon = atv.vibration.Phonon()
+    phonon.set_evaluator(LJCut(0.0104, 3.4, 8.5))
+    phonon.set_neighbor(NeighborList(8.5, 0.3))
+    h = phonon.run(supercell).hessian
+    result = atv.vibration.Phonon().run_from_cartesian(supercell, h)
+    path = atv.vibration.PhononDispersion()
+    path.set_qfrac((cells / 4).tolist())
+    bands = path.compute_from_cartesian(unit, supercell, h, 4, 4, 4, hessian_units=result.hessian_units)
+
+    # The grid Fourier transform unitarily block-diagonalizes the periodic
+    # extension of the home rows. Weyl bounds the effect of displacement
+    # roundoff by the largest absolute row sum of the translation residual
+    # divided by the common mass (also bounds its symmetric part by using
+    # the larger of the row and column sums).
+    offsets = (cells[None, :, :] - cells[:, None, :]) % 4
+    indices = np.ravel_multi_index(offsets.transpose(2, 0, 1), (4, 4, 4))
+    blocks = h.reshape(64, 12, 64, 12)
+    periodic = blocks[0].transpose(1, 0, 2)[indices].transpose(0, 2, 1, 3).reshape(h.shape)
+    residual = abs(h - periodic)
+    bound = max(residual.sum(axis=0).max(), residual.sum(axis=1).max()) / mass
+    # Include backward error of the two symmetric eigensolves, including
+    # the three translations. Compare signed eigenvalues to avoid sqrt at zero.
+    bound += len(h) * np.finfo(float).eps * np.linalg.norm(h, np.inf) / mass
+
+    def spectrum(w):
+        # CODATA 2014 conversion from cm^-1 to signed curvature in eV/Å²/amu.
+        return np.sort((w * abs(w)).ravel()) / 521.4709003339824**2
+
+    assert bands.frequencies_cm.shape == (64, 12)
+    assert np.max(abs(spectrum(bands.frequencies_cm) - spectrum(result.frequencies))) <= bound
 
 
 def test_configuration_and_path_errors():
-    with pytest.raises(ValueError):
-        av.Phonon(0)
+    with pytest.raises(ValueError, match="supercell factors"):
+        atv.vibration.Phonon(0)
     oversized = driver(65536, 65536)
     with pytest.raises(ValueError, match="index range"):
         oversized.run(chain(1))
@@ -134,11 +167,11 @@ def test_configuration_and_path_errors():
         p.set_neighbor(NeighborList(96.0, 0.3))
     with pytest.raises(RuntimeError):
         p.set_evaluator(LJCut(1.0, 64 / 1.2, 96.0))
-    path = av.PhononDispersion()
+    path = atv.vibration.PhononDispersion()
     with pytest.raises(TypeError):
-        path.qfrac = [[0, 1]]
+        path.set_qfrac([[0, 1]])
     with pytest.raises(ValueError, match="finite"):
-        path.qfrac = [[0, np.inf, 0]]
+        path.set_qfrac([[0, np.inf, 0]])
     path.set_diamond_path(3)
     assert path.qfrac.shape == (11, 3)
     with pytest.raises(ValueError, match="atom count"):

@@ -22,13 +22,12 @@ using atv_test::basis_data::expect_rows_non_empty;
 
 // ── Third period (Z = 11–18) ──
 
-TEST(Def2Svp, Def2SvpCarriesThirdPeriodRows) {
-    expect_rows_non_empty(cpu::scf::basis_data::def2_svp(), 11, 18);
-}
+TEST(Def2Svp, Def2SvpCarriesThirdPeriodRows) { expect_rows_non_empty(cpu::scf::basis_data::def2_svp(), 11, 18); }
 
 // ── Heavy-element valence rows (paired with def2-ECP) ──
 
-TEST(Def2Svp, Def2SvpMatchesHeavyValenceRowsOfIodineAndGold) {
+TEST(Def2Svp, Def2SvpMatchesHeavyValenceRowsOfIodineAndGold)
+{
     const auto& t = cpu::scf::basis_data::def2_svp();
     ASSERT_GE(static_cast<int>(t.size()), 87);
 
@@ -51,7 +50,8 @@ TEST(Def2Svp, Def2SvpMatchesHeavyValenceRowsOfIodineAndGold) {
 }
 
 // Full def2 heavy coverage Rb-La + Hf-Rn; lanthanides stay absent.
-TEST(Def2Svp, Def2SvpCoversRbToLaAndHfToRnWithoutLanthanides) {
+TEST(Def2Svp, Def2SvpCoversRbToLaAndHfToRnWithoutLanthanides)
+{
     const auto& t = cpu::scf::basis_data::def2_svp();
     ASSERT_GE(static_cast<int>(t.size()), 87);
     for (int z = 37; z <= 57; ++z)

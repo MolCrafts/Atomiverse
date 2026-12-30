@@ -9,9 +9,8 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/mover.h"
 
-namespace ATV {
-namespace cpu {
-namespace mc {
+namespace ATV::cpu::mc
+{
 
 /// @brief Monte Carlo trial move: displace one random atom by a uniform
 ///        vector in the symmetric box `[-δ, δ]³` [Å].
@@ -31,9 +30,10 @@ namespace mc {
 /// way down to N = 0) there is no atom to pick, so it proposes nothing either
 /// and stamps `Transaction::Verb::None` for the policy to reject.
 ///
-/// Role `Mover`, capabilities `None` (it moves atoms; it writes no energy /
+/// A `Mover` (it moves atoms; it writes no energy /
 /// force field).
-class TranslateMove : public cpu::Mover {
+class TranslateMove : public cpu::Mover
+{
   public:
     /// @param delta Displacement half-width δ [Å] (must be > 0). Each axis is
     ///        displaced by a uniform draw in `[-δ, δ]`.
@@ -42,15 +42,14 @@ class TranslateMove : public cpu::Mover {
 
     /// @brief Component identifier.
     /// @return "translate".
-    std::string name() const override { return "translate"; }
+    [[nodiscard]] std::string name() const override { return "translate"; }
 
-    /// @brief Structural role.
-    /// @return `ComponentRole::Mover`.
     /* role via Mover base */
 
     /// @brief Default binding: the `propose` phase, order 0.
     /// @return One binding on `sampling::Phase::propose`.
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::sampling::Phase::propose, 0)};
     }
 
@@ -63,6 +62,4 @@ class TranslateMove : public cpu::Mover {
     double delta_; ///< Displacement half-width δ [Å].
 };
 
-} // namespace mc
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::mc

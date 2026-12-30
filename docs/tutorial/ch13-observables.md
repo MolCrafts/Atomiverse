@@ -45,6 +45,73 @@ uses blocks longer than the relevant correlation time. More frequent
 output may add little independent information. Longer sampling reduces
 statistical error, not finite-size effects or bias in the force model.
 
+## Configurational temperature in equilibrium
+
+A periodic canonical fluid offers a temperature check independent of velocity.
+Write $N=\sum_i|\mathbf F_i|^2$ for the squared **net** interaction forces
+and $D=\sum_i\nabla_i^2 U$ for the trace of the potential Hessian. Each
+unordered radial pair contributes $2(\phi''+2\phi'/r)$ to $D$.
+For continuous forces the integral of
+$\nabla\cdot(e^{-U/(k_B T)}\nabla U)$ vanishes by periodicity. Hence
+$\langle N\rangle=k_B T\langle D\rangle$.
+
+The example uses a shifted Born potential
+$\phi=A e^{(R-r)/\rho}-1/r^6+B/r^8-\phi_\mathrm{raw}(R)$ inside $R$,
+zero outside. The choices $\rho=R/6$, $A=2/(3R^6)$ and $B=R^2/4$
+make both radial derivatives vanish at $R$. Shifting the energy alone
+can leave a force jump and an extra surface term in the trace.
+Every interaction must supply curvature. Use a neighbor list covering $R$.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+xyz = (np.indices((6, 6, 6)).reshape(3, -1) + 0.5) / np.cbrt(0.8)
+atoms = molpy.Block()
+for axis, values in zip("xyz", xyz):
+    atoms.insert(axis, values.copy())
+atoms.insert("tag", np.arange(1, 217, dtype=np.int32))
+atoms.insert("type_id", np.ones(216, dtype=np.uint32))
+atoms.insert("mass", np.ones(216))
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(6 / np.cbrt(0.8))
+frame["atoms"] = atoms
+
+r = 2.5
+md = atv.md.MD(units="lj")
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
+md.set_neighbor(atv.neighbor.NeighborList(r, 0.3))
+md.set_evaluator(
+    atv.potentials.pair.Born([1], [1], [2 / (3 * r**6)], [r / 6], [r], [1.0], [r**2 / 4], r, energy_shift=True)
+)
+md.set_observer(atv.md.InitVelocity(1.0, 42))
+md.set_thermostat(atv.md.thermostat.CSVR(1.0, 0.1, 0.002, 101))
+obs = atv.md.ConfigurationalTemperature(every=10)
+md.set_observer(obs)
+md.run(frame, 4001)
+md.run(frame, 2000)
+print(obs.samples, obs.temperature, obs.mean_temperature)
+```
+
+With velocity Verlet and `every=10`, the first sample is at completed step 1.
+The cadence continues across calls on an unedited frame. Each call starts
+fresh sums. After 4001 equilibration steps the next call samples steps
+4011 through 6001 in strides of ten. In reduced units $k_B=1$.
+
+- `temperature` is the last $T_{C1}=N/(k_B D)$. Its average can have a
+  finite-size bias because $N$ and $D$ fluctuate together.
+- `mean_temperature` is $T_{\rm CONF}=\sum N/(k_B\sum D)$
+  (Petravic and Delhommelle, JCP **118**, 7477, 2003, Eqs. 5 and 7).
+  To combine calls, weight `mean_force_sq` and `mean_laplacian` by
+  `samples` separately before dividing. A zero denominator gives no estimate.
+
+For a zero-momentum system of $n$ unconstrained particles, compare with
+$2\langle K\rangle/[(3n-3)k_B]$. Use paired samples from independent runs
+and [check the uncertainty](ch11-ensembles.md#from-a-trajectory-to-an-estimate).
+A single short run illustrates the measurement only.
+
 ## Defining an observable
 
 Let a trajectory be the sequence of frames $\{r_i(t), v_i(t)\}$ for atoms $i$ at
@@ -86,15 +153,15 @@ Observables are where that pattern pays off a second time.
 An observer never asks *how* the trajectory was produced. It subscribes to the
 driver's capture buffer, receives `positions` and/or `velocities`, and
 computes. So the exact same `ATV::MSD` measures self-diffusion whether the
-forces came from `PairLJCut` (classical MD), an `SCFEvaluator` (AIMD,
+forces came from `PairLJCut` (classical MD), an `RKS` method (AIMD,
 [Comparing Models](ch15-cross-method.md)), or a plane-wave evaluator. The
 capture buffer is the universal seam between *producing* state and
 *analysing* it, exactly as the `Force` capability is the universal seam
 between the loop and the physics.
 
-And because the analysis itself lives in molpy, adding an observable is a matter
-of bridging one more `compute`/`fit` kernel and wrapping it in a ~60-line
-observer — never of writing new numerics in C++.
+Because the analysis itself lives in molpy, adding an observable means
+bridging one more `compute`/`fit` kernel and wrapping it in a small
+observer, not writing new numerics in C++.
 
 ## Practice plan
 
@@ -107,11 +174,6 @@ Compare Einstein and Green–Kubo diffusion estimates with uncertainty,
 vary fitting windows and output stride, and inspect cell-size effects.
 Check normalization and drift before interpreting disagreement as new physics.
 
-## Setup fragments
-
-These original fragments and build notes are retained for reference.
-They may omit initialization; use the complete model example when running code.
-
 > **The engine measures; molpy analyzes.** The C++ side captures state as the
 > loop runs and hands it to [molpy](https://github.com/MolCrafts/molpy) — the
 > infrastructure library — which owns every piece of analysis math
@@ -121,8 +183,7 @@ They may omit initialization; use the complete model example when running code.
 
 ## Capturing analysis data
 
-A derived quantity is a **Component** with `role() == ComponentRole::Observer`
-— the Atomiverse spelling of a LAMMPS `compute`. But an observer has a problem
+A derived quantity is a **Component** of the kind `Observer` — the Atomiverse spelling of a LAMMPS `compute`. But an observer has a problem
 the integrator does not: analysis (an FFT, a histogram sweep, a curve fit) is
 often more expensive than a single MD step, and running it inline would throttle
 the hot loop.
@@ -132,12 +193,20 @@ derives from `cpu::md::AsyncObserver` and declares, through
 `CaptureColumns`, exactly which fields it needs:
 
 ```cpp
-ATV::CaptureColumns capture_columns() const override {
-    ATV::CaptureColumns c;
-    c.positions  = true;   // RDF, MSD
-    // c.velocities = true; // VACF
-    return c;
-}
+class FrameCounter : public cpu::md::AsyncObserver {
+  public:
+    std::string name() const override { return "frame_counter"; }
+    ATV::CaptureColumns capture_columns() const override {
+        ATV::CaptureColumns c;
+        c.positions = true;      // RDF, MSD; VACF asks for c.velocities
+        return c;
+    }
+    void on_snapshot(const cpu::FrameSnapshot&) override { ++n_; }
+    int frames() const { return n_; }
+
+  private:
+    int n_ = 0;
+};
 ```
 
 At its configured `frequency()` (the initial state, then every N-th completed
@@ -148,14 +217,14 @@ observer's own worker thread calls its `on_snapshot(const
 cpu::FrameSnapshot&)` with that immutable copy, in step order. Nothing is
 skipped: if the analysis falls behind and the buffer's byte budget
 (`set_capture_buffer_bytes`, default 256 MiB) is full, the integrator waits
-for it, and `capture_stats()` reports how long. When the observer is
-destroyed the driver calls `finalize()`, where it produces its result.
+for it, and `capture_stats()` reports how long. When the driver ends the
+trajectory it calls `finalize()`, where the observer produces its result.
+Consecutive `run` calls extend one trajectory, so the result appears only after
+`sim.shutdown()` or when the driver is destroyed, not when `run` returns.
 
 The CUDA driver has the same mechanism (`cuda::CaptureBuffer`, with the
 step frozen on the device into pinned memory), so recorders and observers
-behave identically on both backends. This is the same "one loop, many
-physics" seam from [Comparing Models](ch15-cross-method.md), seen from the
-analysis side.
+behave identically on both backends.
 
 Inside `on_snapshot`/`finalize`, the observer does **no analysis math** and holds
 **no record type**. It packs each snapshot's raw numbers (positions for MSD/RDF,
@@ -164,11 +233,7 @@ molpy accumulator (`cpu::compute::RDF::accumulator()`, and the
 `CorrelatorAccumulator` of `cpu::compute::MSD` / `cpu::compute::VACF`);
 `finalize()` just reads the finished curve back. State stays
 bounded — O(bins) for g(r), O(window · n_atoms) for the correlation rings —
-never O(trajectory), so million-step runs stream at constant memory. This is
-the infrastructure-in-molpy policy:
-molpy already ships a freud-class analysis library, validated by its own Rust
-test suite (including streaming-equals-batch equivalence tests). Atomiverse
-exposes it through a thin CXX FFI bridge rather than porting the numerics.
+never O(trajectory), so million-step runs stream at constant memory.
 
 ## Observers and results
 
@@ -181,7 +246,7 @@ the book:
   inside the driver and you cannot read its curve afterwards.
 - `set_observer_ref(Obs&)` **borrows** an observer you declared yourself. This
   is the form you want whenever you intend to call `rdf.gr()` / `msd.curve()`
-  after the run. Declare the observer *before* the driver so the driver is
+  after `sim.shutdown()`. Declare the observer *before* the driver so the driver is
   destroyed first.
 
 Passing an lvalue to `set_observer` is `= delete`d — there is no implicit
@@ -198,9 +263,10 @@ is already available each step:
 auto frame = make_fcc_argon(4, /*a=*/5.32);        // 256 Ar atoms, Å
 
 cpu::md::MD sim;
+sim.set_units("metal");                            // eV, Å, ps, K
 sim.set_evaluator(cpu::PairLJCut{/*eps=*/0.0104, /*sigma=*/3.4, /*cutoff=*/6.8});
-sim.set_neighbor(cpu::md::NeighborList<>{6.8, 0.3});
-sim.set_integrator(cpu::md::VelocityVerlet{/*dt=*/4.0});   // NVE — no thermostat
+sim.set_neighbor(cpu::NeighborList<>{6.8, 0.3});
+sim.set_integrator(cpu::md::VelocityVerlet{/*dt [ps]=*/0.004});   // NVE — no thermostat
 sim.set_thermo(1000);   // print step, T, PE, KE, E_total every 1000 steps
 sim.build();
 sim.run(frame, 100'000);
@@ -218,8 +284,7 @@ integrator and force field are wired correctly.
 
 When you want the frames themselves — for external analysis or visualisation —
 register a **Recorder**. A Recorder is the Component kind whose only job is
-writing outside the process; it is Atomiverse's answer to the LAMMPS `dump`
-command. The trajectory Recorder is `cpu::XyzRecorder`, and you install it with
+writing outside the process. The trajectory Recorder is `cpu::XyzRecorder`, and you install it with
 `set_record`:
 
 ```cpp
@@ -234,12 +299,11 @@ you want a different one — `on(phase).add(...)` still works if you do.
 
 Three details decide what ends up in the file:
 
-- **The cadence is a stride on the step index.** A frame is written whenever
-  `step % freq == 0`, and the driver counts steps from zero
-  (`0, 1, …, n-1` for `run(frame, n)`), cumulatively across consecutive
-  `run(cpu::Frame&, …)` calls. So a 10-step run at `freq=5` writes **two**
-  frames — steps 0 and 5 — not three: there is no extra end-of-run write at
-  step 10.
+- **The cadence is a stride on completed steps.** A frame's step is the number of
+  completed MD steps, counted across consecutive `run` calls on the same frame.
+  The initial state is step 0, and a frame is written whenever the step is a
+  multiple of `freq`. So a 10-step run at `freq=5` writes three frames: steps 0,
+  5 and 10.
 - **The first write truncates, later writes append.** One recorder therefore
   owns one trajectory file, and a freshly constructed recorder on the same path
   starts that file over instead of extending the previous run's.
@@ -261,11 +325,9 @@ sim.run(frame, 1'000'000);
 const int n_frames = traj.n_frames_written();   // rank 0
 ```
 
-The element symbol on each atom line comes from the frame's per-atom `type`
-column, which the writer hands to molpy as an atomic number $Z$ — type 18 is
-written as `Ar`. Frames typed with LAMMPS-style `1..N` type indices will
-therefore carry the element names of those small $Z$ values, which is a
-labelling artefact, not a physics one.
+The element symbol on each atom line comes from the atomic number in
+`kAtom_atomic_number`: 18 is written as `Ar`. The force-field type is never used
+as an element, and a frame without atomic numbers is refused.
 
 Underneath the Recorder sits `cpu::XYZ`, a plain writer with `write(frame)` and
 `append(frame)` and no Component base. Use it directly when the frames are not
@@ -284,23 +346,20 @@ shell-volume normalisation and the bin centres all come from molpy; the
 observer keeps only O(n_bins) state:
 
 ```cpp
-// r_max (Å), n_bins, capture frequency [steps], output file
-ATV::RDF rdf{/*r_max=*/6.0, /*n_bins=*/200, /*freq=*/100, "rdf.dat"};
+// r_max (Å), n_bins, capture frequency [steps]
+ATV::RDF rdf{/*r_max=*/6.0, /*n_bins=*/200, /*freq=*/100};
 sim.set_observer_ref(rdf);   // borrow: rdf must outlive sim
 sim.build();
 sim.run(frame, 1'000'000);
-// rdf.dat now holds two columns: r (Å), g(r); rdf.gr() exposes the curve
+sim.shutdown();              // ends the trajectory and finalizes the observers
+// rdf.bin_centers() is r (Å), rdf.gr() is g(r)
+// cpu::rdf_write_curve("rdf.dat", rdf.bin_centers(), rdf.gr()) writes them
 ```
 
 Choose `r_max` no larger than half the shortest box length (the minimum-image
 convention), and enough bins that the first peak is well resolved. The output is
 a **physical** result: for the FCC argon system the first g(r) peak sits at the
 nearest-neighbour distance $a/\sqrt{2}$.
-
-> **The engine measures, molpy analyses.** Like `ATV::MSD` and `ATV::VACF`
-> below, the C++ observer only *captures* state — every line of binning and
-> normalisation lives in molpy `compute::Rdf`, reused verbatim across the
-> Python and WASM bindings. The engine holds no duplicate histogram.
 
 ### Transport, Einstein route: `ATV::MSD` and self-diffusion
 
@@ -311,28 +370,29 @@ composed from it exactly as molpy documents: a molpy `LinearFit` of the curve
 over the 20–80 % lag window, then $D = \text{slope}/(2d)$ with $d = 3$:
 
 ```cpp
-// dt between captured frames = timestep * freq = 4 fs * 25 = 100 fs
-ATV::MSD msd{/*dt=*/100.0, /*freq=*/25, "msd.dat"};
+// dt between captured frames = timestep * freq = 0.004 ps * 25 = 0.1 ps
+ATV::MSD msd{/*dt=*/0.1, /*freq=*/25};
 sim.set_observer_ref(msd);   // borrow: msd must outlive sim
 sim.build();
 sim.run(frame, 2'000'000);
+sim.shutdown();
 
 const std::vector<double>& curve = msd.curve();   // MSD(t) [Å²], lags 0..window
-const double D = msd.diffusion();                 // Einstein D [Å²/fs]
+const double D = msd.diffusion();                 // Einstein D [Å²/ps]
 ```
 
 The `dt` you pass **must** equal `timestep * freq` — it is the physical time
-between captured frames, the abscissa of MSD(t). The optional fourth
+between captured frames, the abscissa of MSD(t). The optional third
 constructor argument `window` (default 256, at least 1) is the largest lag of
 the curve and of the fit; it also bounds the observer's memory to
 O(`window` · n_atoms), so arbitrarily long runs stream at constant footprint.
 The run must capture at least `window + 1` frames: molpy refuses a lag with no
 time origin instead of clamping it, and the observer then logs a warning and
-writes nothing (`curve()` stays empty, `diffusion()` stays `NaN`). Positions
+has no result (`curve()` stays empty, `diffusion()` stays `NaN`). Positions
 must be continuous across the periodic boundary — the cell travels with every
 frame, and molpy refuses (and the observer counts and reports) a frame whose
 step from the previous one exceeds half the cell height.
-Convert to laboratory units with $1\ \text{Å}^2/\text{fs} = 0.1\ \text{cm}^2/\text{s}$.
+Convert to laboratory units with $1\ \text{Å}^2/\text{ps} = 10^{-4}\ \text{cm}^2/\text{s}$.
 
 ### Transport, Green-Kubo route: `ATV::VACF`
 
@@ -343,27 +403,24 @@ degrees of freedom — equal to the FFT batch autocorrelation to round-off) and
 reads the curve at `finalize()`:
 
 ```cpp
-// dt (fs), resolution (max lag in captured frames, >= 1), freq [steps], output
-ATV::VACF vacf{/*dt=*/100.0, /*resolution=*/256, /*freq=*/25, "vacf.dat"};
+// dt (ps), resolution (max lag in captured frames, >= 1), freq [steps]
+ATV::VACF vacf{/*dt=*/0.1, /*resolution=*/256, /*freq=*/25};
 sim.set_observer_ref(vacf);  // borrow: vacf must outlive sim
 sim.build();
 sim.run(frame, 2'000'000);
+sim.shutdown();
 
 const std::vector<double>& c = vacf.curve();   // VACF(t), c[0] == ⟨δv_d²⟩
 ```
 
 `resolution` bounds both the max lag of the curve and the observer's memory
 (O(`resolution` · n_atoms)); the run must capture at least `resolution + 1`
-frames, or the observer warns and writes nothing.
+frames, or the observer warns and has no result.
 
 The VACF requires a constant atom count over the captured window (single rank,
 no domain migration). Its running time-integral is the Green-Kubo diffusion
 coefficient — a second, independent estimate of the same $D$ obtained above from
 the MSD — and its power spectrum is the vibrational density of states.
-
-The following numerical material is retained from the source snapshot.
-It was not rerun for this editorial revision; match its input and provenance
-before using it as a validation target.
 
 ## Reference behavior
 
@@ -385,59 +442,34 @@ above), a well-formed run gives:
   dense liquid dips negative (backscattering from the cage) before relaxing to
   zero.
 
-Every one of these carries its **validation class** (see [Systems and Units](ch01-foundations.md) and the table below): energy conservation and g(r) are
+Every one of these has its **validation class** (see [Systems and Units](ch01-foundations.md)): energy conservation and g(r) are
 *physical* checks, the MSD analytic test is a *numerical* check, and the
 Einstein-vs-Green-Kubo agreement is a *physical-consistency* check.
 
 ## Validation
 
-The analysis chain is validated at two levels, matching the "engine measures,
-molpy analyzes" split.
+molpy tests each `compute`/`fit` kernel itself. The unit tests of Atomiverse
+check that the observers reproduce those results:
 
-**molpy owns the numerics.** Each `compute`/`fit` kernel has its own Rust unit
-test inside molpy; those are the source of truth for the mathematics.
+- **MSD** ([`test_msd.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/observe/test_msd.cpp))
+  — atoms that move by a fixed step per frame have a curve proportional to
+  $t^2$. The curve and the Einstein slope match the closed form to 1e-9. A run
+  that is too short gives no result.
+- **VACF** ([`test_vacf.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/observe/test_vacf.cpp))
+  — velocities that change sign every frame give a curve computed by hand, matched
+  to 1e-12.
+- **RDF** ([`test_trajectory_metrics.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/observe/test_trajectory_metrics.cpp))
+  — one pair falls in one bin with the shell-volume normalization. The
+  [CUDA observer](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cuda/observe/test_rdf.cu)
+  matches the CPU accumulator to 1e-6.
 
-**The C++ side validates the FFI round-trip and the physics.** Atomiverse tests
-assert that the bridge reproduces the Rust result and that the observable is
-physically correct:
+A physical consistency check for your own data: the Einstein $D$ from `ATV::MSD`
+and the Green–Kubo $D$ from the `ATV::VACF` integral must agree within their
+uncertainties on the same trajectory.
 
-- **MSD** — a two-atom trajectory with known linear displacement (atom 0 moves
-  $+a$ per frame in $x$, atom 1 moves $+b$ per frame in $y$) has the closed form
-  $\text{MSD}(t) = t^2 (a^2 + b^2)/2$. The test asserts the FFI curve matches
-  this to `1e-9` (a **numerical** check) and that a degenerate trajectory
-  returns an empty curve rather than aborting.
-- **Einstein D** — a valid trajectory yields a finite $D$; degenerate input
-  yields `NaN`. Numerical correctness of the fit is molpy's responsibility.
-- **RDF** — on an FCC argon lattice the first g(r) peak falls at the FCC
-  nearest-neighbour distance (a **physical** check), and the histogram
-  accumulates across snapshots at the configured frequency.
-- **Energy conservation** — bounded NVE drift is exercised by the MD regression
-  suite and the LJ/PE benchmark cases.
-
-The designed physical-consistency check for this chapter is that the **Einstein
-$D$ (from `ATV::MSD`) and the Green-Kubo $D$ (from the `ATV::VACF` integral)
-agree** within a documented tolerance on the same trajectory — two routes, one
-number.
-
-## Reference provenance
-
-The three observers are exercised as fast, millisecond-scale unit tests that
-assert the molpy FFI round-trip and the observer plumbing:
-
-- MSD (analytic curve to `1e-9`, exact Einstein `LinearFit` slope,
-  throw-on-degenerate):
-  [`tests/cpu/observe/test_msd.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/observe/test_msd.cpp)
-- VACF (hand-computed curve to `1e-12`, throw-on-degenerate):
-  [`tests/cpu/observe/test_vacf.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/observe/test_vacf.cpp)
-- RDF: the g(r) histogram math lives in molpy, not in C++, so the check that
-  matters is the accumulator-parity test
-  [`tests/cuda/observe/test_rdf_molpy.cu`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cuda/observe/test_rdf_molpy.cu)
-
-Energy conservation and ensemble-level observable averages are physical
-regression and benchmark cases (`regressions/md`,
-[`benchmarks/compare/lj-lammps`](https://github.com/MolCrafts/Atomiverse/blob/master/benchmarks/compare/lj-lammps)), not unit tests. The molpy analysis kernels
-(`compute::Msd`/`Vacf`/`Rdf`/`LinearFit`) are validated by molpy's
-own Rust test suite, which is the source of truth for the analysis mathematics.
+Recorded end-to-end comparisons for Lennard-Jones argon are in
+[`md`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md) and
+[`lj-lammps`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/benchmarks/compare/lj-lammps).
 
 ## Questions for reflection
 

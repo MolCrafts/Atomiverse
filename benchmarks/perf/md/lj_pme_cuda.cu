@@ -1,5 +1,5 @@
 /// @brief Full LJ-PME MD on CUDA.
-#include "../harness/perf.h"
+#include "../core/perf.h"
 #include "atomiverse/cuda/dynamics/md.cuh"
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
 #include "atomiverse/cuda/longrange/lj_pme.cuh"

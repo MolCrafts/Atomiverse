@@ -17,14 +17,12 @@
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 
 #include <fftw3.h>
 
-namespace ATV {
-namespace cpu {
-namespace pw {
-namespace internal {
+namespace ATV::cpu::pw::internal
+{
 
 /// @brief Analytic q = 0 ion–ion (Ewald) force-constant matrix.
 ///
@@ -37,8 +35,7 @@ namespace internal {
 /// @param cell    Simulation cell [Å].
 /// @return Row-major `3N × 3N` matrix [Hartree/Bohr²],
 ///         index `3·I + α`.
-std::vector<AccReal> ewald_dynamical_matrix(const std::vector<Vec3>& pos_ang,
-                                            const std::vector<AccReal>& charges,
+std::vector<AccReal> ewald_dynamical_matrix(const std::vector<Vec3>& pos_ang, const std::vector<AccReal>& charges,
                                             const cpu::Box& cell);
 
 /// @brief Analytic finite-q ion–ion (Ewald) dynamical matrix \(C(q)\).
@@ -53,10 +50,9 @@ std::vector<AccReal> ewald_dynamical_matrix(const std::vector<Vec3>& pos_ang,
 /// @param charges Point charges (valence Z for UPF).
 /// @param cell    Simulation cell [Å].
 /// @param q_frac  Phonon wavevector in fractional crystal coordinates.
-std::vector<std::complex<AccReal>>
-ewald_dynamical_matrix_q(const std::vector<Vec3>& pos_ang,
-                         const std::vector<AccReal>& charges,
-                         const cpu::Box& cell, const Vec3& q_frac);
+std::vector<std::complex<AccReal>> ewald_dynamical_matrix_q(const std::vector<Vec3>& pos_ang,
+                                                            const std::vector<AccReal>& charges, const cpu::Box& cell,
+                                                            const Vec3& q_frac);
 
 /// @brief Conduction-space projected preconditioned CG for the Sternheimer
 ///        equation `P_c (H − ε) P_c x = P_c b` at the bound k-sphere of `ws`.
@@ -76,31 +72,32 @@ ewald_dynamical_matrix_q(const std::vector<Vec3>& pos_ang,
 /// @param max_iter CG iteration cap.
 /// @param work_buf Caller-owned FFT scratch of size `ws.nr`.
 /// @return Iterations taken (max_iter + 1 if not converged).
-int sternheimer_cg(const PWWorkspace& ws, const std::complex<AccReal>* occ_wfc,
-                   int n_occ, AccReal eps, const std::complex<AccReal>* rhs,
-                   std::complex<AccReal>* x, AccReal tol, int max_iter,
+int sternheimer_cg(const PWWorkspace& ws, const std::complex<AccReal>* occ_wfc, int n_occ, AccReal eps,
+                   const std::complex<AccReal>* rhs, std::complex<AccReal>* x, AccReal tol, int max_iter,
                    fftw_complex* work_buf);
 
 /// @brief Result of the Γ-point DFPT force-constant assembly.
-struct DfptGammaOutput {
+struct DfptGammaOutput
+{
     /// Cartesian force constants [Hartree/Bohr²], row-major `3N × 3N`,
     /// symmetrized; index `3·I + α`.
     std::vector<AccReal> force_constants;
     bool scf_converged = false;      ///< Ground-state SCF converged.
     bool response_converged = false; ///< All 3N response SCFs converged.
     /// Max |C − Cᵀ|/2 before symmetrization [Hartree/Bohr²] (diagnostic).
-    AccReal max_asymmetry = AccReal(0);
+    AccReal max_asymmetry = static_cast<AccReal>(0);
 };
 
 /// @brief Result of a finite-q DFPT force-constant assembly.
-struct DfptQOutput {
+struct DfptQOutput
+{
     /// Complex Hermitian Cartesian force constants [Hartree/Bohr²],
     /// row-major `3N × 3N`, Hermitian-projected; index `3·I + α`.
     std::vector<std::complex<AccReal>> force_constants;
     bool scf_converged = false;
     bool response_converged = false;
     /// Max |C − C†|/2 before projection [Hartree/Bohr²].
-    AccReal max_asymmetry = AccReal(0);
+    AccReal max_asymmetry = static_cast<AccReal>(0);
 };
 
 /// @brief Assemble the q = 0 DFPT force-constant matrix for `frame`.
@@ -124,10 +121,8 @@ struct DfptQOutput {
 /// @param cg_max_iter       Sternheimer CG iteration cap.
 /// @param mix_beta          Pulay damping fraction for the response density;
 ///                         `method.pulay_depth` sets its history per perturbation.
-DfptGammaOutput
-dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
-                           AccReal response_tol, int response_max_iter,
-                           AccReal cg_tol, int cg_max_iter, AccReal mix_beta);
+DfptGammaOutput dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method, AccReal response_tol,
+                                           int response_max_iter, AccReal cg_tol, int cg_max_iter, AccReal mix_beta);
 
 /// @brief Assemble the finite-q DFPT force-constant matrix \(C(q)\).
 ///
@@ -142,13 +137,10 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
 /// matches the Γ path (use the Γ entry for production Γ runs — this path
 /// always builds k and k+q tables).
 ///
-/// @param q_frac Phonon wavevector in fractional crystal coordinates.
-DfptQOutput dfpt_q_force_constants(const cpu::Frame& frame, const PW& method,
-                                   const Vec3& q_frac, AccReal response_tol,
-                                   int response_max_iter, AccReal cg_tol,
-                                   int cg_max_iter, AccReal mix_beta);
+/// @param q_frac Phonon wavevector in fractional crystal coordinates. The
+///        perturbation tells k from −k, so the ground state is solved on the
+///        whole mesh of `method` even when that is folded by time reversal.
+DfptQOutput dfpt_q_force_constants(const cpu::Frame& frame, const PW& method, const Vec3& q_frac, AccReal response_tol,
+                                   int response_max_iter, AccReal cg_tol, int cg_max_iter, AccReal mix_beta);
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

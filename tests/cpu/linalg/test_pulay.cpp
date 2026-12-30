@@ -9,7 +9,8 @@
 
 using namespace ATV::cpu::linalg;
 
-TEST(Pulay, PulayCoefficientsMinimizeResidualWithUnitSum) {
+TEST(Pulay, PulayCoefficientsMinimizeResidualWithUnitSum)
+{
     const RealMatrix gram = {{4.0, 0.0}, {0.0, 1.0}};
     const auto c = pulay_coefficients(gram);
     ASSERT_EQ(c.size(), 2u);
@@ -20,19 +21,16 @@ TEST(Pulay, PulayCoefficientsMinimizeResidualWithUnitSum) {
     EXPECT_EQ(single(0), 1.0);
 }
 
-TEST(Pulay, PulayCoefficientsRejectInvalidGramAndSingularHistory) {
-    EXPECT_THROW(pulay_coefficients(RealMatrix(xt::zeros<double>({0, 0}))),
-                 std::invalid_argument);
-    EXPECT_THROW(pulay_coefficients(RealMatrix{{1.0, 2.0}}),
-                 std::invalid_argument);
-    EXPECT_THROW(pulay_coefficients(
-                     RealMatrix{{std::numeric_limits<double>::quiet_NaN()}}),
-                 std::invalid_argument);
-    EXPECT_THROW(pulay_coefficients(RealMatrix{{1.0, 1.0}, {1.0, 1.0}}),
-                 std::runtime_error);
+TEST(Pulay, PulayCoefficientsRejectInvalidGramAndSingularHistory)
+{
+    EXPECT_THROW(pulay_coefficients(RealMatrix(xt::zeros<double>({0, 0}))), std::invalid_argument);
+    EXPECT_THROW(pulay_coefficients(RealMatrix{{1.0, 2.0}}), std::invalid_argument);
+    EXPECT_THROW(pulay_coefficients(RealMatrix{{std::numeric_limits<double>::quiet_NaN()}}), std::invalid_argument);
+    EXPECT_THROW(pulay_coefficients(RealMatrix{{1.0, 1.0}, {1.0, 1.0}}), std::runtime_error);
 }
 
-TEST(Pulay, DiisErrorIsCommutatorInOrthonormalBasis) {
+TEST(Pulay, DiisErrorIsCommutatorInOrthonormalBasis)
+{
     const RealMatrix F = {{2.0, 1.0}, {1.0, 3.0}};
     const RealMatrix P = {{1.0, 0.0}, {0.0, 0.0}};
     const RealMatrix S = {{1.0, 0.0}, {0.0, 1.0}};

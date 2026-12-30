@@ -1,52 +1,71 @@
-"""Public two-group spring with spatial sorting and split Verlet calls."""
+"""Two mobile centers of mass through the public Verlet driver."""
 
-import molpy
-import numpy as np
+from pathlib import Path
+
 import pytest
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
-from atomiverse.md import FixSpringCouple, MD
-from atomiverse.md.integrator import VelocityVerlet
-from atomiverse.neighbor import NeighborList
+import atomiverse as atv
+import molpy
+import numpy as np
+
+# LAMMPS 22 Jul 2025, LJ, atomic, periodic cells and initial values below.
+# A id 1 2, B id 2 3 (prism) or 3 4 (cube). Pair zero 3, skin 0.003,
+# nve dt 0.002, fix c A spring couple B 2.5 0.5 NULL -1 r0, energy yes,
+# norm no. Rows indexed by crossing, r0 (1,9), step (run 0,1,1 or run 2).
+# PE = f_c, f_c[1:4], compute com A and B, then image, x, v, f by tag.
+_PINS = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/spring_couple.npy")
 
 
-def test_set_evaluator_rejects_duplicate():
-    sim = MD(device="cpu", units="lj")
-    spring = FixSpringCouple(1, 1, 2, (0, None, 0))
-    sim.set_evaluator(spring)
-    with pytest.raises(ValueError, match="already attached"):
-        sim.set_evaluator(spring)
-
-
-def test_run_tracks_sorted_groups_across_split_steps():
+@pytest.mark.parametrize("crossing", [False, True])
+@pytest.mark.parametrize("r0", [1, 9])
+@pytest.mark.parametrize("chunks", [(0, 1, 1), (2,)])
+def test_run_matches_coupled_groups(crossing, r0, chunks):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
-    frame.box = molpy.Box.cube(16)
+    frame.box = (
+        molpy.Box.cube(16) if crossing else molpy.Box(molpy.core.Cell.matrix([[16, 2, 1], [0, 16, -1], [0, 0, 16]]))
+    )
     atoms = molpy.Block()
-    atoms.insert("tag", np.array([1, 2], dtype=np.int32))
-    atoms.insert("type_id", np.ones(2, dtype=np.uint64))
-    atoms.insert("group_mask", np.array([1, 2], dtype=np.uint64))
-    atoms.insert("mass", np.array([1.0, 2.0]))
-    atoms.insert("x", np.array([7.0, 2.0]))
-    for key in ("y", "z", "vx", "vy", "vz"):
-        atoms.insert(key, np.zeros(2))
+    atoms.insert("tag", np.arange(4, 0, -1, dtype=np.int32))
+    atoms.insert("type_id", np.array([1, 3, 2, 1], dtype=np.uint64))
+    atoms.insert("group_mask", np.array([2, 2, 1, 1] if crossing else [0, 2, 3, 1], dtype=np.uint64))
+    atoms.insert("mass", np.array([1.0, 3.0, 2.0, 1.0]))
+    for axis, pos in zip(
+        "xyz", ([9.0, 7.0, 4.0, 15.999 if crossing else 2.0], [9.0, 6.0, 5.0, 2.0], [9.0, 5.0, 3.0, 2.0]), strict=True
+    ):
+        atoms.insert(axis, np.array(pos))
+        atoms.insert("v" + axis, np.array([0.0, 0.0, 0.0, 2.0 if crossing and axis == "x" else 0.0]))
+        atoms.insert("i" + axis, np.array([0, int(not crossing and axis == "y"), 0, 0], dtype=np.int32))
     frame["atoms"] = atoms
-    sim = MD(device="cpu", units="lj")
-    sim.set_integrator(VelocityVerlet(0.002))
-    spring = FixSpringCouple(2, 1, 2, (0, None, 0), r0=1)
-    sim.set_neighbor(NeighborList(2.5, 0.3))
+    sim = atv.md.MD(units="lj")
+    sim.enable_profiling("off")
+    sim.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
+    sim.set_neighbor(atv.neighbor.NeighborList(3.0, 0.003))
+    spring = atv.md.FixSpringCouple(2.5, 1, 2, (0.5, None, -1), r0)
     sim.set_evaluator(spring)
-    sim.run(frame, 0)
-    assert spring.last_energy == 16
-    assert spring.force[0] == -8
-    for _ in range(2):
-        sim.run(frame, 1)
+    step = 0
+    for n in chunks:
+        sim.run(frame, n)
+        step += n
+        pin = _PINS[int(crossing), int(r0 == 9), step]
         atoms = frame["atoms"]
         order = np.argsort(atoms["tag"])
-        distance = atoms["x"][order[0]] - atoms["x"][order[1]]
-        assert distance < 5
-        np.testing.assert_allclose(
-            atoms["fx"][order], [-2 * (distance - 1), 2 * (distance - 1)]
+        np.testing.assert_array_equal(atoms["tag"][order], [1, 2, 3, 4])
+        image, x, v, f = (
+            np.column_stack([atoms[prefix + axis][order] for axis in "xyz"]) for prefix in ("i", "", "v", "f")
         )
+        np.testing.assert_array_equal(image.ravel(), pin[11:23])
+        state = np.r_[spring.com_a, spring.com_b, x.ravel(), v.ravel()]
+        expected = np.r_[pin[5:11], pin[23:47]]
+        assert np.isfinite(state).all()
+        assert np.all(np.abs(state - expected) <= 1e-8 * np.maximum(1, np.abs(expected)))
+        loads = np.r_[
+            frame.meta["energy"], spring.last_energy, spring.force, spring.signed_force, spring.reaction, f.ravel()
+        ]
+        reference = np.r_[pin[0], pin[:5], -pin[1:4], pin[47:]]
+        assert np.isfinite(loads).all()
+        assert np.all(np.abs(loads - reference) <= np.where(reference == 0, 1e-10, 1e-8 * np.abs(reference)))
+        np.testing.assert_allclose(f.sum(axis=0), 0, atol=1e-10)

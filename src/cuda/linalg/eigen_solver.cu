@@ -18,31 +18,35 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV {
-namespace cuda {
-namespace linalg {
+namespace ATV::cuda::linalg
+{
 using internal::kMaxSweeps;
 using internal::kRelativeTolerance;
 using internal::kThreads;
 
-namespace {
+namespace
+{
 // Above one warp, batched syevj downloads the off-diagonal norm and
 // synchronizes the stream between sweeps on CUDA 13.
 constexpr int kLibraryLimit = EigenSolver::library_limit;
 constexpr int kDenseLimit = EigenSolver::jacobi_limit;
 
-void check_solver(cusolverStatus_t status, const char* operation) {
+void check_solver(cusolverStatus_t status, const char* operation)
+{
     if (status != CUSOLVER_STATUS_SUCCESS)
-        throw std::runtime_error(std::string("CUDA eigensolver ") + operation
-                                 + " failed with status "
-                                 + std::to_string(static_cast<int>(status)));
+    {
+        throw std::runtime_error(std::string("CUDA eigensolver ") + operation + " failed with status " +
+                                 std::to_string(static_cast<int>(status)));
+    }
 }
 
-__global__ void pack_lower_kernel(const double* H, double* C, int n,
-                                  int* status) {
+__global__ void pack_lower_kernel(const double* H, double* C, int n, int* status)
+{
     const int ij = blockIdx.x * blockDim.x + threadIdx.x;
-    if (ij < n * n) {
-        const int i = ij % n, j = ij / n;
+    if (ij < n * n)
+    {
+        const int i = ij % n;
+        const int j = ij / n;
         const double value = H[i >= j ? ij : j + i * n];
         C[ij] = isfinite(value) ? value : 0.;
         if (!isfinite(value))
@@ -54,36 +58,46 @@ __global__ void pack_lower_kernel(const double* H, double* C, int n,
 /// unordered 2x2 tile and its transpose, another updates each vector row.
 /// Grid barriers protect the old diagonal during rotation construction
 /// and separate consecutive rounds. Global scratch holds A and O(n) scalars.
-__global__ void large_jacobi_kernel(const double* H, double* A, double* C,
-                                    double* eig, int n, int* status) {
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel; its rounds share the grid barriers
+__global__ void large_jacobi_kernel(const double* H, double* A, double* C, double* eig, int n, int* status)
+{
     auto grid = cooperative_groups::this_grid();
     using Reduce = cub::BlockReduce<double, kThreads>;
     __shared__ Reduce::TempStorage storage;
-    int tid = grid.thread_rank(), stride = grid.size();
-    int nn = n * n, leading = n;
-    int padded = n + (n & 1), pairs = padded / 2;
+    int tid = static_cast<int>(grid.thread_rank());
+    int stride = static_cast<int>(grid.size());
+    int nn = n * n;
+    int leading = n;
+    int padded = n + (n & 1);
+    int pairs = padded / 2;
     double* stats = A + nn;
     double* cosine = stats + 3;
     double* sine = cosine + pairs;
     double* tangent = sine + pairs;
     int* left = reinterpret_cast<int*>(tangent + pairs);
     int* right = left + pairs;
-    if (!tid) {
+    if (!tid)
+    {
         status[0] = status[1] = 0;
         stats[0] = stats[1] = stats[2] = 0;
     }
     grid.sync();
     double local_max = 0;
-    for (int ij = tid; ij < nn; ij += stride) {
-        const int i = ij % n, j = ij / n;
+    for (int ij = tid; ij < nn; ij += stride)
+    {
+        const int i = ij % n;
+        const int j = ij / n;
         const double value = H[i >= j ? ij : j + i * n];
         if (!isfinite(value))
+        {
             atomicExch(status, n + 2);
+        }
         else
+        {
             local_max = fmax(local_max, fabs(value));
+        }
     }
-    const double maximum =
-        Reduce(storage).Reduce(local_max, ::cuda::maximum<>{});
+    const double maximum = Reduce(storage).Reduce(local_max, ::cuda::maximum<>{});
     if (!threadIdx.x)
         atomic_max_nonneg(stats, maximum);
     grid.sync();
@@ -92,8 +106,10 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
         return;
 
     double local_norm2 = 0;
-    for (int ij = tid; ij < nn; ij += stride) {
-        const int i = ij % n, j = ij / n;
+    for (int ij = tid; ij < nn; ij += stride)
+    {
+        const int i = ij % n;
+        const int j = ij / n;
         const double value = H[i >= j ? ij : j + i * n] / scale;
         A[i + j * leading] = value;
         C[i + j * leading] = i == j ? 1 : 0;
@@ -103,22 +119,28 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
     if (!threadIdx.x)
         atomicAdd(stats + 1, norm2);
     grid.sync();
-    const double threshold2 =
-        kRelativeTolerance * kRelativeTolerance * stats[1];
+    const double threshold2 = kRelativeTolerance * kRelativeTolerance * stats[1];
     // Leave tiny pivots in A for the full norm check. Even if every
     // off-diagonal entry were this small, their combined Frobenius norm
     // would be less than half the stopping threshold.
     const double pivot_floor = 0.5 * sqrt(threshold2) / n;
     bool done = false;
-    for (int sweep = 0; sweep <= kMaxSweeps; ++sweep) {
+    for (int sweep = 0; sweep <= kMaxSweeps; ++sweep)
+    {
         double off2 = 0;
-        for (int ij = tid; ij < nn; ij += stride) {
-            const int i = ij % n, j = ij / n;
+        for (int ij = tid; ij < nn; ij += stride)
+        {
+            const int i = ij % n;
+            const int j = ij / n;
             const double value = A[i + j * leading];
             if (!isfinite(value))
+            {
                 atomicExch(status, n + 2);
+            }
             else if (i != j)
+            {
                 off2 = fma(value, value, off2);
+            }
         }
         const double off_norm2 = Reduce(storage).Sum(off2);
         if (!threadIdx.x)
@@ -133,21 +155,23 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
         if (done || sweep == kMaxSweeps)
             break;
 
-        for (int round = 0; round < padded - 1; ++round) {
-            for (int pair = tid; pair < pairs; pair += stride) {
-                const int i =
-                    pair == 0 ? padded - 1 : (round + pair) % (padded - 1);
-                const int j = pair == 0
-                                  ? round
-                                  : (round - pair + padded - 1) % (padded - 1);
+        for (int round = 0; round < padded - 1; ++round)
+        {
+            for (int pair = tid; pair < pairs; pair += stride)
+            {
+                const int i = pair == 0 ? padded - 1 : (round + pair) % (padded - 1);
+                const int j = pair == 0 ? round : (round - pair + padded - 1) % (padded - 1);
                 left[pair] = i;
                 right[pair] = j;
-                double t = 0, c = 1, s = 0;
-                if (i < n && j < n) {
+                double t = 0;
+                double c = 1;
+                double s = 0;
+                if (i < n && j < n)
+                {
                     const double b = A[i + j * leading];
-                    if (fabs(b) > pivot_floor) {
-                        const double delta =
-                            0.5 * (A[j + j * leading] - A[i + i * leading]);
+                    if (fabs(b) > pivot_floor)
+                    {
+                        const double delta = 0.5 * (A[j + j * leading] - A[i + i * leading]);
                         t = b / (delta + copysign(hypot(delta, b), delta));
                         c = 1.0 / sqrt(::fma(t, t, 1.0));
                         s = t * c;
@@ -159,19 +183,23 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
             }
             grid.sync();
 
-            for (int task = tid; task < pairs * pairs; task += stride) {
-                const int r = task / pairs, q = task % pairs;
+            for (int task = tid; task < pairs * pairs; task += stride)
+            {
+                const int r = task / pairs;
+                const int q = task % pairs;
                 if (r > q || (sine[r] == 0 && sine[q] == 0))
                     continue;
-                const int i = left[r], j = right[r];
-                const int k = left[q], l = right[q];
-                if (r == q) {
-                    if (i < n && j < n) {
+                const int i = left[r];
+                const int j = right[r];
+                const int k = left[q];
+                const int l = right[q];
+                if (r == q)
+                {
+                    if (i < n && j < n)
+                    {
                         const double b = A[i + j * leading];
-                        A[i + i * leading] =
-                            fma(-tangent[r], b, A[i + i * leading]);
-                        A[j + j * leading] =
-                            fma(tangent[r], b, A[j + j * leading]);
+                        A[i + i * leading] = fma(-tangent[r], b, A[i + i * leading]);
+                        A[j + j * leading] = fma(tangent[r], b, A[j + j * leading]);
                         A[i + j * leading] = 0;
                         A[j + i * leading] = 0;
                     }
@@ -181,8 +209,10 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
                 const double a01 = i < n && l < n ? A[i + l * leading] : 0;
                 const double a10 = j < n && k < n ? A[j + k * leading] : 0;
                 const double a11 = j < n && l < n ? A[j + l * leading] : 0;
-                const double cr = cosine[r], sr = sine[r];
-                const double cq = cosine[q], sq = sine[q];
+                const double cr = cosine[r];
+                const double sr = sine[r];
+                const double cq = cosine[q];
+                const double sq = sine[q];
                 const double t00 = fma(-sr, a10, cr * a00);
                 const double t01 = fma(-sr, a11, cr * a01);
                 const double t10 = fma(sr, a00, cr * a10);
@@ -202,12 +232,15 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
             }
             // Rows are the fast dimension: adjacent lanes read/write adjacent
             // elements of the two eigenvector columns owned by this pair.
-            for (int task = tid; task < n * pairs; task += stride) {
-                const int row = task % n, pair = task / n;
+            for (int task = tid; task < n * pairs; task += stride)
+            {
+                const int row = task % n;
+                const int pair = task / n;
                 // An odd-order bye always has zero sine as well.
                 if (sine[pair] == 0)
                     continue;
-                const int i = left[pair], j = right[pair];
+                const int i = left[pair];
+                const int j = right[pair];
                 const double x = C[row + i * leading];
                 const double y = C[row + j * leading];
                 C[row + i * leading] = fma(-sine[pair], y, cosine[pair] * x);
@@ -216,7 +249,8 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
             grid.sync();
         }
     }
-    if (!done) {
+    if (!done)
+    {
         if (tid == 0)
             *status = n + 1;
         return;
@@ -225,12 +259,14 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
     // Rank by (diagonal, original column). O(n^2) comparisons avoid
     // a separate sort dispatch and handle repeated eigenvalues.
     int* permutation = left;
-    for (int i = tid; i < n; i += stride) {
+    for (int i = tid; i < n; i += stride)
+    {
         const double x = A[i * (n + 1)];
         int rank = 0;
-        for (int j = 0; j < n; ++j) {
+        for (int j = 0; j < n; ++j)
+        {
             const double y = A[j * (n + 1)];
-            rank += y < x || (y == x && j < i);
+            rank += static_cast<int>(y < x || (y == x && j < i));
         }
         if (!isfinite(x * scale))
             atomicExch(status, n + 2);
@@ -244,7 +280,8 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
     for (int ij = tid; ij < nn; ij += stride)
         C[ij] = A[ij];
 }
-__global__ void retain_error(const int* info, int* first_error) {
+__global__ void retain_error(const int* info, int* first_error)
+{
     const int code = info[1] ? info[1] : info[0];
     if (code)
         atomicCAS(first_error, 0, code);
@@ -252,128 +289,102 @@ __global__ void retain_error(const int* info, int* first_error) {
 
 } // namespace
 
-void EigenSolver::build(int n, double* vectors, double* values,
-                        cudaStream_t stream, bool allow_readback) {
+void EigenSolver::build(int n, double* vectors, double* values, cudaStream_t stream)
+{
     if (n_)
         throw std::logic_error("CUDA eigensolver: build called twice");
     if (n <= 0 || n > std::numeric_limits<int>::max() / n)
         throw std::invalid_argument("CUDA eigensolver: invalid matrix order");
     if (!vectors || !values)
-        throw std::invalid_argument(
-            "CUDA eigensolver: missing C/eig workspace");
+        throw std::invalid_argument("CUDA eigensolver: missing C/eig workspace");
     n_ = n;
-    try {
-        if (n_ <= kLibraryLimit || (allow_readback && n_ > kDenseLimit)) {
+    try
+    {
+        if (n_ <= kLibraryLimit)
+        {
             cusolverDnHandle_t handle = nullptr;
             check_solver(cusolverDnCreate(&handle), "cusolverDnCreate");
             cusolver_handle_ = handle;
-            check_solver(cusolverDnSetStream(handle, stream),
-                         "cusolverDnSetStream");
-            if (n_ <= kLibraryLimit) {
-                syevjInfo_t params = nullptr;
-                check_solver(cusolverDnCreateSyevjInfo(&params),
-                             "cusolverDnCreateSyevjInfo");
-                jacobi_params_ = params;
-                check_solver(cusolverDnXsyevjSetTolerance(params, 1e-14),
-                             "cusolverDnXsyevjSetTolerance");
-                check_solver(cusolverDnXsyevjSetMaxSweeps(params, kMaxSweeps),
-                             "cusolverDnXsyevjSetMaxSweeps");
-                check_solver(cusolverDnXsyevjSetSortEig(params, 1),
-                             "cusolverDnXsyevjSetSortEig");
-                check_solver(cusolverDnDsyevjBatched_bufferSize(
-                                 handle, CUSOLVER_EIG_MODE_VECTOR,
-                                 CUBLAS_FILL_MODE_LOWER, n_, vectors, n_,
-                                 values, &library_work_elements_, params, 1),
-                             "cusolverDnDsyevjBatched_bufferSize");
-            } else {
-                // Preserve the generic synthetic helper's original dimension
-                // contract. Molecular HF rejects n^4 overflow upstream and
-                // cannot enter this legacy library norm-readback path.
-                check_solver(cusolverDnDsyevd_bufferSize(
-                                 handle, CUSOLVER_EIG_MODE_VECTOR,
-                                 CUBLAS_FILL_MODE_LOWER, n_, vectors, n_,
-                                 values, &library_work_elements_),
-                             "cusolverDnDsyevd_bufferSize");
-            }
-            device_work_bytes_ =
-                static_cast<std::size_t>(library_work_elements_)
-                * sizeof(double);
-        } else if (n_ <= kDenseLimit) {
+            check_solver(cusolverDnSetStream(handle, stream), "cusolverDnSetStream");
+            syevjInfo_t params = nullptr;
+            check_solver(cusolverDnCreateSyevjInfo(&params), "cusolverDnCreateSyevjInfo");
+            jacobi_params_ = params;
+            check_solver(cusolverDnXsyevjSetTolerance(params, 1e-14), "cusolverDnXsyevjSetTolerance");
+            check_solver(cusolverDnXsyevjSetMaxSweeps(params, kMaxSweeps), "cusolverDnXsyevjSetMaxSweeps");
+            check_solver(cusolverDnXsyevjSetSortEig(params, 1), "cusolverDnXsyevjSetSortEig");
+            check_solver(cusolverDnDsyevjBatched_bufferSize(handle, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER,
+                                                            n_, vectors, n_, values, &library_work_elements_, params,
+                                                            1),
+                         "cusolverDnDsyevjBatched_bufferSize");
+            device_work_bytes_ = static_cast<std::size_t>(library_work_elements_) * sizeof(double);
+        }
+        else if (n_ <= kDenseLimit)
+        {
             blocks_ = jacobi_blocks(n_);
             device_work_bytes_ = (n_ * n_ + blocks_) * sizeof(double);
-        } else {
-            int device, sms, resident;
+        }
+        else
+        {
+            int device = 0;
+            int sms = 0;
+            int resident = 0;
             ATV_CUDA_CHECK(cudaGetDevice(&device));
-            ATV_CUDA_CHECK(cudaDeviceGetAttribute(
-                &sms, cudaDevAttrMultiProcessorCount, device));
-            ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
-                &resident, large_jacobi_kernel, kThreads, 0));
-            blocks_ = std::min(sms * resident,
-                               grid_size(n_ * ((n_ + 1) / 2), kThreads));
-            device_work_bytes_ =
-                (static_cast<size_t>(n_) * n_ + 3 + 4 * ((n_ + 1) / 2))
-                * sizeof(double);
+            ATV_CUDA_CHECK(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device));
+            ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&resident, large_jacobi_kernel, kThreads, 0));
+            blocks_ = std::min(sms * resident, grid_size(n_ * ((n_ + 1) / 2), kThreads));
+            device_work_bytes_ = (static_cast<size_t>(n_) * n_ + 3 + 4 * ((n_ + 1) / 2)) * sizeof(double);
         }
         if (device_work_bytes_ > 0)
-            ATV_CUDA_CHECK(
-                ATV::cuda::device_malloc(&d_work_, device_work_bytes_));
-    } catch (...) {
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_work_, device_work_bytes_));
+    }
+    catch (...)
+    {
         destroy();
         throw;
     }
 }
 
-void EigenSolver::launch(int n, const double* matrix, double* vectors,
-                         double* values, cudaStream_t stream, int* status,
-                         int* first_error) {
+void EigenSolver::launch(int n, const double* matrix, double* vectors, double* values, cudaStream_t stream, int* status,
+                         int* first_error)
+{
     if (!n_ || !status || n != n_ || !matrix || !vectors || !values)
-        throw std::logic_error(
-            "CUDA eigensolver: missing or changed workspace");
-    if (cusolver_handle_) {
-        auto handle = static_cast<cusolverDnHandle_t>(cusolver_handle_);
-        check_solver(cusolverDnSetStream(handle, stream),
-                     "cusolverDnSetStream");
+        throw std::logic_error("CUDA eigensolver: missing or changed workspace");
+    if (cusolver_handle_)
+    {
+        auto* handle = static_cast<cusolverDnHandle_t>(cusolver_handle_);
+        check_solver(cusolverDnSetStream(handle, stream), "cusolverDnSetStream");
         ATV_CUDA_CHECK(cudaMemsetAsync(status, 0, 2 * sizeof(int), stream));
-        pack_lower_kernel<<<(n_ * n_ - 1) / kThreads + 1, kThreads, 0,
-                            stream>>>(matrix, vectors, n_, status);
+        pack_lower_kernel<<<(n_ * n_ - 1) / kThreads + 1, kThreads, 0, stream>>>(matrix, vectors, n_, status);
         ATV_CUDA_CHECK(cudaGetLastError());
-        if (n_ <= kLibraryLimit) {
-            auto params = static_cast<syevjInfo_t>(jacobi_params_);
-            check_solver(cusolverDnDsyevjBatched(
-                             handle, CUSOLVER_EIG_MODE_VECTOR,
-                             CUBLAS_FILL_MODE_LOWER, n_, vectors, n_, values,
-                             static_cast<double*>(d_work_),
-                             library_work_elements_, status, params, 1),
-                         "cusolverDnDsyevjBatched");
-        } else {
-            check_solver(cusolverDnDsyevd(handle, CUSOLVER_EIG_MODE_VECTOR,
-                                          CUBLAS_FILL_MODE_LOWER, n_, vectors,
-                                          n_, values,
-                                          static_cast<double*>(d_work_),
-                                          library_work_elements_, status),
-                         "cusolverDnDsyevd");
-        }
-    } else if (n_ <= kDenseLimit) {
-        launch_jacobi(n, matrix, vectors, values, stream, blocks_,
-                      static_cast<double*>(d_work_), status, true);
-    } else {
+        auto* params = static_cast<syevjInfo_t>(jacobi_params_);
+        check_solver(cusolverDnDsyevjBatched(handle, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n_, vectors, n_,
+                                             values, static_cast<double*>(d_work_), library_work_elements_, status,
+                                             params, 1),
+                     "cusolverDnDsyevjBatched");
+    }
+    else if (n_ <= kDenseLimit)
+    {
+        launch_jacobi(n, matrix, vectors, values, stream, blocks_, static_cast<double*>(d_work_), status, true);
+    }
+    else
+    {
         void* args[] = {&matrix, &d_work_, &vectors, &values, &n, &status};
 #ifdef ATV_GPU_HIP
-        ATV_CUDA_CHECK(hipLaunchCooperativeKernel(
-            reinterpret_cast<void*>(large_jacobi_kernel), blocks_, kThreads,
-            args, 0, stream));
+        ATV_CUDA_CHECK(hipLaunchCooperativeKernel(reinterpret_cast<void*>(large_jacobi_kernel), blocks_, kThreads, args,
+                                                  0, stream));
 #else
-        ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(large_jacobi_kernel, blocks_,
-                                                   kThreads, args, 0, stream));
+        ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(large_jacobi_kernel, blocks_, kThreads, args, 0, stream));
 #endif
     }
-    if (first_error) {
+    if (first_error)
+    {
         retain_error<<<1, 1, 0, stream>>>(status, first_error);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
 }
 
-void EigenSolver::destroy() {
+void EigenSolver::destroy()
+{
     if (jacobi_params_)
         cusolverDnDestroySyevjInfo(static_cast<syevjInfo_t>(jacobi_params_));
     jacobi_params_ = nullptr;
@@ -389,6 +400,4 @@ void EigenSolver::destroy() {
     n_ = 0;
 }
 
-} // namespace linalg
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::linalg

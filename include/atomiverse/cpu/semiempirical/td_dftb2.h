@@ -1,12 +1,7 @@
 /// @file cpu/semiempirical/td_dftb2.h
 /// @brief Excited-state result types of the linear-response TD-DFTB (Casida)
-///        solver on an SCC-DFTB2 ground state (public, **result-only** header —
-///        `cpu/scf/tdhf.h` precedent).
-///
-/// User path: `cpu::semiempirical::DFTB2::td_casida(frame, n_states, channel)`
-/// (see `dftb2.h`). The Casida assembly, the Slater–Koster / γ tables and the
-/// self-consistent-charge solve are private workspace of `DFTB2` and are not
-/// part of this header — there is no `*Config` bag, no `*System`, no factory.
+///        solver on an SCC-DFTB2 or molecular SCC-DFTB3 ground state.
+///        See DFTB2::td_casida and DFTB3::td_casida.
 ///
 /// Reference: T. A. Niehaus, S. Suhai, F. Della Sala, P. Lugli, M. Elstner,
 /// G. Seifert, Th. Frauenheim, "Tight-binding approach to time-dependent
@@ -14,35 +9,40 @@
 /// DOI 10.1103/PhysRevB.63.085108.
 #pragma once
 
+#include <complex>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV::cpu::semiempirical
+{
 
-/// @brief Spin symmetry of the excitation out of a closed-shell SCC-DFTB2
+/// @brief Spin symmetry of the excitation out of a closed-shell SCC
 ///        reference (dimensionless selector).
 ///
 /// - `singlet`: spin-conserving channel, coupling kernel
 ///   \(K^{S}_{ia,jb}=\sum_{AB}q^{ia}_A\gamma_{AB}q^{jb}_B\) — the same
-///   \(\gamma_{AB}\) [eV] the second-order SCC energy uses.
+///   \(\gamma_{AB}\) [eV] the second-order SCC energy uses. For DFTB3 replace γ by the
+///   full charge Hessian at the converged electron excess.
 /// - `triplet`: magnetization channel, on-site kernel
 ///   \(K^{T}_{ia,jb}=\sum_{A}q^{ia}_A W_A q^{jb}_A\). \(W_A\) [eV] is the
 ///   highest-occupied atomic orbital (HOAO) diagonal of
 ///   `DFTB2::spin_w_ha` (H \(W_{ss}\), C/N/O \(W_{pp}\)) converted Ha→eV;
-///   `spin_w_ha` itself is
-///   [Ha] (atomic units, as in DFTB+ HubbardDerivs / SpinConstants — NOT eV)
-///   and must be set or `DFTB2::td_casida` throws. Same collapse as
-///   collinear ground-state `launch()`.
-enum class TdDftbChannel { singlet, triplet };
+///   `spin_w_ha` itself is [Ha] (atomic units — NOT eV) and must be set or
+///   `DFTB2::td_casida` throws. Same collapse as collinear ground-state
+///   `launch()`.
+enum class TdDftbChannel
+{
+    singlet,
+    triplet
+};
 
 /// @brief Vertical excitation energies and the assembled Casida quantities of
 ///        one TD-DFTB linear-response solve.
 ///
-/// Vertical excitation energies, Casida matrix, and oscillator strengths.
-/// Excited-state gradients are still out of scope. Every field is a plain
-/// value type; nothing here is an input parameter bag.
-struct TdDftbResult {
+/// At Γ, use transition_charge and casida_ev2. On a mesh these and both
+/// length-form optical arrays are empty. The four Bloch arrays below are
+/// populated only on a mesh. Excited-state gradients are not available.
+struct TdDftbResult
+{
     /// @brief Excitation energies \(\omega_n\) [eV], ascending,
     ///        `n_states` entries.
     std::vector<double> energy_ev;
@@ -101,6 +101,18 @@ struct TdDftbResult {
     /// is a real check rather than a tautology.
     std::vector<double> casida_ev2;
 
+    /// @brief Complex Mulliken charges [e], row-major [n_pair, n_atoms].
+    std::vector<std::complex<double>> bloch_transition_charge;
+
+    /// @brief Hermitian weighted response [eV²], row-major [n_pair, n_pair].
+    std::vector<std::complex<double>> bloch_casida_ev2;
+
+    /// @brief Fractional reciprocal coordinates, row-major [n_pair, 3].
+    std::vector<double> pair_k_frac;
+
+    /// @brief Normalized point weight per pair, repeated for each band pair.
+    std::vector<double> pair_k_weight;
+
     /// @brief Number of occupied→virtual pairs in the active window
     ///        (dimensionless).
     int n_pair = 0;
@@ -118,6 +130,4 @@ struct TdDftbResult {
     double coupling_scale = 1.0;
 };
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

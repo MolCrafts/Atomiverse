@@ -3,8 +3,10 @@
 ///        (cpu/vibration/phonon_dispersion.h): q-path set-up, Fourier
 ///        force constants C(q) and frequencies ω(q).
 
+#include <array>
 #include <cmath>
 #include <complex>
+#include <limits>
 #include <numbers>
 #include <stdexcept>
 #include <vector>
@@ -15,14 +17,17 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/vibration/phonon_dispersion.h"
+#include "atomiverse/cpu/vibration/supercell.h"
 
 using namespace ATV;
 using namespace ATV::cpu::vib;
 
-namespace {
+namespace
+{
 
 /// @brief 1-atom cubic cell (mass via Z=14).
-cpu::Frame mono_cubic(double a) {
+cpu::Frame mono_cubic(double a)
+{
     cpu::Frame f(1);
     f.span(kAtom_atomic_number)[0] = 14;
     f.span(kAtom_mass)[0] = 28.085;
@@ -46,10 +51,12 @@ cpu::Frame mono_cubic(double a) {
 ///        Unit: 1 atom. Supercell 2×1×1 → N_sc=2.
 ///        Φ between 0 and 1: -k on diagonal Cartesian (same α);
 ///        self: +k (ASR).
-xt::xtensor<double, 2> nn_spring_hessian_2x1x1(double k) {
+xt::xtensor<double, 2> nn_spring_hessian_2x1x1(double k)
+{
     // N_sc = 2, dim = 6
     xt::xtensor<double, 2> H = xt::zeros<double>({6, 6});
-    for (int a = 0; a < 3; ++a) {
+    for (int a = 0; a < 3; ++a)
+    {
         // self
         H(a, a) = k;
         H(3 + a, 3 + a) = k;
@@ -62,25 +69,38 @@ xt::xtensor<double, 2> nn_spring_hessian_2x1x1(double k) {
 
 } // namespace
 
-TEST(PhononDispersion, SetDiamondPathSamplesEverySegmentFromGamma) {
+TEST(PhononDispersion, SetDiamondPathSamplesEverySegmentFromGamma)
+{
     PhononDispersion path;
     path.set_diamond_path(3);
     // 5 segments × (3-1) + 1 start = 5*2 + 1 = 11 points
-    EXPECT_EQ(path.qfrac.size(), 11u);
-    EXPECT_NEAR(path.qfrac.front()[0], 0.0, 1e-15);
-    EXPECT_NEAR(path.qfrac.front()[1], 0.0, 1e-15);
-    EXPECT_NEAR(path.qfrac.front()[2], 0.0, 1e-15);
+    ASSERT_EQ(path.qfrac().size(), 11u);
+    const std::array<double, 3> gamma{0.0, 0.0, 0.0};
+    const std::array<double, 3> k{0.375, 0.375, 0.75};
+    EXPECT_EQ(path.qfrac().front(), gamma);
+    EXPECT_EQ(path.qfrac().back(), k);
+    EXPECT_THROW(path.set_diamond_path(1), std::invalid_argument);
 }
 
-TEST(PhononDispersion, ComputeRejectsBadHessianShapeOrSupercell) {
+TEST(PhononDispersion, SetQfracRejectsNonfiniteCoordinates)
+{
+    PhononDispersion path;
+    EXPECT_THROW(path.set_qfrac({{0.0, std::numeric_limits<double>::infinity(), 0.0}}), std::invalid_argument);
+    EXPECT_TRUE(path.qfrac().empty());
+}
+
+TEST(PhononDispersion, ComputeRejectsBadHessianShapeOrSupercell)
+{
     cpu::Frame unit = mono_cubic(5.0);
     xt::xtensor<double, 2> bad = xt::zeros<double>({3, 3});
     PhononDispersion path;
-    EXPECT_THROW(path.compute(bad, unit, 2, 1, 1), std::invalid_argument);
-    EXPECT_THROW(path.compute(bad, unit, 0, 1, 1), std::invalid_argument);
+    EXPECT_THROW((void)path.compute(bad, unit, 2, 1, 1), std::invalid_argument);
+    EXPECT_THROW((void)path.compute(bad, unit, 0, 1, 1), std::invalid_argument);
+    EXPECT_THROW((void)path.compute(bad, unit, 65536, 65536, 1), std::invalid_argument);
 }
 
-TEST(PhononDispersion, FrequenciesAtQVanishAtGammaAndAreFiniteAtZoneBoundary) {
+TEST(PhononDispersion, FrequenciesAtQVanishAtGammaAndAreFiniteAtZoneBoundary)
+{
     // 1-atom unit, 2×1×1 supercell, NN springs → acoustic branch at Γ is 0,
     // and finite frequency at the zone-boundary q = (0.5, 0, 0).
     cpu::Frame unit = mono_cubic(4.0);
@@ -96,7 +116,8 @@ TEST(PhononDispersion, FrequenciesAtQVanishAtGammaAndAreFiniteAtZoneBoundary) {
     auto wX = path.frequencies_at_q(H, unit, 2, 1, 1, {0.5, 0.0, 0.0});
     ASSERT_EQ(wX.size(), 3u);
     // All three Cartesian springs equal → three equal finite modes at X.
-    for (double w : wX) {
+    for (double w : wX)
+    {
         EXPECT_GT(w, 50.0) << "zone-boundary mode should be finite";
         EXPECT_TRUE(std::isfinite(w));
     }
@@ -104,7 +125,8 @@ TEST(PhononDispersion, FrequenciesAtQVanishAtGammaAndAreFiniteAtZoneBoundary) {
     EXPECT_NEAR(wX[1], wX[2], 1e-6);
 }
 
-TEST(PhononDispersion, ComputeUsesDefaultPathWhenQfracEmpty) {
+TEST(PhononDispersion, ComputeUsesDefaultPathWhenQfracEmpty)
+{
     cpu::Frame unit = mono_cubic(4.0);
     auto H = nn_spring_hessian_2x1x1(5.0);
     PhononDispersion path; // qfrac empty
@@ -113,7 +135,8 @@ TEST(PhononDispersion, ComputeUsesDefaultPathWhenQfracEmpty) {
     EXPECT_EQ(r.n_atoms_unit, 1);
     EXPECT_EQ(r.n_branches, 3);
     EXPECT_EQ(r.frequencies_cm.size(), r.qfrac.size());
-    for (const auto& br : r.frequencies_cm) {
+    for (const auto& br : r.frequencies_cm)
+    {
         ASSERT_EQ(br.size(), 3u);
         for (double w : br)
             EXPECT_TRUE(std::isfinite(w));
@@ -122,31 +145,38 @@ TEST(PhononDispersion, ComputeUsesDefaultPathWhenQfracEmpty) {
 
 // Analytic monatomic nearest-neighbor chain: C(q)=2k[1−cos(2πq)].
 // The raw on-site supercell block is 2k, which is NOT C(X)=4k.
-TEST(PhononDispersion, ForceConstantsAtQMatchesAnalyticSpringChain) {
+TEST(PhononDispersion, ForceConstantsAtQMatchesAnalyticSpringChain)
+{
     const auto unit = mono_cubic(4.0);
     constexpr int cells = 4;
     constexpr double spring = 7.5; // eV/Å²; output must remain unweighted
     xt::xtensor<double, 2> H = xt::zeros<double>({12, 12});
     for (int cell = 0; cell < cells; ++cell)
-        for (int axis = 0; axis < 3; ++axis) {
-            const int a = 3 * cell + axis, b = 3 * ((cell + 1) % cells) + axis;
+    {
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const int a = 3 * cell + axis;
+            const int b = 3 * ((cell + 1) % cells) + axis;
             H(a, a) += spring;
             H(b, b) += spring;
             H(a, b) -= spring;
             H(b, a) -= spring;
         }
+    }
     PhononDispersion path;
-    for (double q : {0.0, 0.125, 0.25, 0.5}) {
+    for (double q : {0.0, 0.125, 0.25, 0.5})
+    {
         double asym = 0;
-        const auto C =
-            path.force_constants_at_q(H, unit, cells, 1, 1, {q, 0, 0}, &asym);
-        const double want =
-            2 * spring * (1 - std::cos(2 * std::numbers::pi * q));
+        const auto C = path.force_constants_at_q(H, unit, cells, 1, 1, {q, 0, 0}, &asym);
+        const double want = 2 * spring * (1 - std::cos(2 * std::numbers::pi * q));
         for (int i = 0; i < 3; ++i)
-            for (int j = 0; j < 3; ++j) {
+        {
+            for (int j = 0; j < 3; ++j)
+            {
                 EXPECT_NEAR(C(i, j).real(), i == j ? want : 0.0, 2e-13);
                 EXPECT_NEAR(C(i, j).imag(), 0.0, 2e-13);
             }
+        }
         EXPECT_NEAR(asym, 0.0, 2e-13);
     }
 }
@@ -154,7 +184,8 @@ TEST(PhononDispersion, ForceConstantsAtQMatchesAnalyticSpringChain) {
 // Alternating A/B chain: C_AB(q)=−k(1+exp(−2πiq)),
 // C_BA=conj(C_AB), while C_AA=C_BB=2k. This also checks the imaginary
 // observable, which cannot be obtained from the top-left primitive block.
-TEST(PhononDispersion, ForceConstantsAtQRetainsComplexPhaseAndRawAsymmetry) {
+TEST(PhononDispersion, ForceConstantsAtQRetainsComplexPhaseAndRawAsymmetry)
+{
     cpu::Frame unit(2);
     unit.span(kAtom_atomic_number)[0] = unit.span(kAtom_atomic_number)[1] = 14;
     unit.box = cpu::Box::cubic(4.0);
@@ -168,45 +199,39 @@ TEST(PhononDispersion, ForceConstantsAtQRetainsComplexPhaseAndRawAsymmetry) {
         H(3 * a, 3 * b) -= spring;
         H(3 * b, 3 * a) -= spring;
     };
-    for (int cell = 0; cell < cells; ++cell) {
+    for (int cell = 0; cell < cells; ++cell)
+    {
         bond(2 * cell, 2 * cell + 1);
         bond(2 * cell + 1, 2 * ((cell + 1) % cells));
     }
     PhononDispersion path;
-    const auto C =
-        path.force_constants_at_q(H, unit, cells, 1, 1, {0.25, 0, 0});
+    const auto C = path.force_constants_at_q(H, unit, cells, 1, 1, {0.25, 0, 0});
     EXPECT_NEAR(C(0, 0).real(), 2 * spring, 2e-13);
     EXPECT_NEAR(C(3, 3).real(), 2 * spring, 2e-13);
-    EXPECT_NEAR(std::abs(C(0, 3) - std::complex<double>(-spring, spring)), 0.0,
-                2e-13);
+    EXPECT_NEAR(std::abs(C(0, 3) - std::complex<double>(-spring, spring)), 0.0, 2e-13);
     EXPECT_NEAR(std::abs(C(3, 0) - std::conj(C(0, 3))), 0.0, 2e-13);
     // A deliberately nonsymmetric IFC proves publication is raw, with the
     // asymmetry diagnostic retaining the discarded-information magnitude.
-    const auto pos =
-        path.force_constants_at_q(H, unit, cells, 1, 1, {0.125, 0, 0});
-    const auto neg =
-        path.force_constants_at_q(H, unit, cells, 1, 1, {-0.125, 0, 0});
-    const auto expected =
-        -spring * (1.0 + std::polar(1.0, -std::numbers::pi / 4));
+    const auto pos = path.force_constants_at_q(H, unit, cells, 1, 1, {0.125, 0, 0});
+    const auto neg = path.force_constants_at_q(H, unit, cells, 1, 1, {-0.125, 0, 0});
+    const auto expected = -spring * (1.0 + std::polar(1.0, -std::numbers::pi / 4));
     EXPECT_NEAR(std::abs(pos(0, 3) - expected), 0, 2e-13);
     EXPECT_NEAR(std::abs(neg(0, 3) - std::conj(pos(0, 3))), 0, 2e-13);
     // With B half a cell to the right, B in cell +2 is closer via
     // -2. Ignoring the basis offset would incorrectly split the weight.
     H(0, 15) = 1;
-    const auto shifted =
-        path.force_constants_at_q(H, unit, cells, 1, 1, {0.125, 0, 0});
-    EXPECT_NEAR(std::abs(shifted(0, 3) - expected + std::complex<double>(0, 1)),
-                0, 2e-13);
+    const auto shifted = path.force_constants_at_q(H, unit, cells, 1, 1, {0.125, 0, 0});
+    EXPECT_NEAR(std::abs(shifted(0, 3) - expected + std::complex<double>(0, 1)), 0, 2e-13);
     H(0, 15) = 0;
     H(0, 3) += 0.02;
     double asym = 0;
-    const auto raw =
-        path.force_constants_at_q(H, unit, cells, 1, 1, {0.25, 0, 0}, &asym);
+    const auto raw = path.force_constants_at_q(H, unit, cells, 1, 1, {0.25, 0, 0}, &asym);
     EXPECT_NEAR((raw(0, 3) - C(0, 3)).real(), 0.02, 2e-13);
     EXPECT_NEAR(asym, 0.01, 2e-13);
 }
 
-TEST(PhononDispersion, ForceConstantsAtQAveragesEquidistantImagesInSkewCell) {
+TEST(PhononDispersion, ForceConstantsAtQAveragesEquidistantImagesInSkewCell)
+{
     auto unit = mono_cubic(4);
     auto cell = unit.box.cell();
     cell(0, 1) = 3;
@@ -224,4 +249,94 @@ TEST(PhononDispersion, ForceConstantsAtQAveragesEquidistantImagesInSkewCell) {
     H(0, 9) = 2;
     C = path.force_constants_at_q(H, unit, 2, 2, 1, {0.125, 0.125, 0});
     EXPECT_NEAR(std::abs(C(0, 0) - 2.0), 0, 2e-13);
+}
+
+TEST(PhononDispersion, GammaFrequenciesCmSplitsOneOpticalMode)
+{
+    cpu::Frame unit(2);
+    unit.box = cpu::Box::cubic(5);
+    unit.span(kAtom_atomic_number)[0] = 11;
+    unit.span(kAtom_atomic_number)[1] = 17;
+    const auto h = nn_spring_hessian_2x1x1(2);
+    using Tensor = std::array<std::array<double, 3>, 3>;
+    const Tensor positive{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
+    const Tensor negative{{{-1, 0, 0}, {0, -1, 0}, {0, 0, -1}}};
+    const Tensor eps{{{4, 0, 0}, {0, 4, 0}, {0, 0, 4}}};
+    const auto rows = PhononDispersion{}.gamma_frequencies_cm(h, unit, 1, 1, 1, {{1, 2, 3}}, {positive, negative}, eps);
+    // Gonze & Lee (1997), 5 Å Na/Cl cell, ±I, ε=4I, k=2 eV/Å².
+    // CODATA 2014 and IUPAC 2013. Two k S roots and one (k + π/Ω) S, in atomic units.
+    constexpr double to = 8.09616102829325e-7;
+    constexpr std::array<double, 6> expected{0, 0, 0, to, to, 9.56117173014657e-7};
+    ASSERT_EQ(rows.size(), 1u);
+    ASSERT_EQ(rows.front().size(), expected.size());
+    for (std::size_t i = 0; i < expected.size(); ++i)
+    {
+        const double w = rows.front()[i] / 219474.63111558533;
+        EXPECT_NEAR(w * std::abs(w), expected[i], 1e-12);
+    }
+}
+
+TEST(PhononDispersion, GammaFrequenciesCmRejectsOpenCellsAndNonfiniteForceConstants)
+{
+    auto unit = mono_cubic(5);
+    const std::array<std::array<double, 3>, 3> eps{{{4, 0, 0}, {0, 4, 0}, {0, 0, 4}}};
+    xt::xtensor<double, 2> h = xt::zeros<double>({3, 3});
+    const auto solve = [&] {
+        return PhononDispersion{}.gamma_frequencies_cm(h, unit, 1, 1, 1, {{1, 0, 0}}, {{}}, eps);
+    };
+    unit.box = cpu::Box(Mat3::diagonal(5, 5, 5), {true, true, false});
+    EXPECT_THROW(solve(), std::invalid_argument);
+    unit.box = cpu::Box{};
+    EXPECT_THROW(solve(), std::invalid_argument);
+    unit.box = cpu::Box::cubic(5);
+    h(0, 0) = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(solve(), std::invalid_argument);
+}
+
+TEST(PhononDispersion, ComputeFromCartesianSplitsSignedSpringOverTiedImages)
+{
+    auto unit = mono_cubic(4);
+    unit.span(kAtom_atomic_number)[0] = 6;
+    const auto repeated = expand_supercell(unit, 2, 1, 1);
+    // Two folded bonds k = -1.25 eV/Å². At q=1/8, lambda =
+    // 4 k sin²(pi/8) / 12.011. CODATA 2014 SI conversion to cm^-1.
+    const auto h = nn_spring_hessian_2x1x1(-2.5);
+    PhononDispersion path;
+    path.set_qfrac({{0.125, 0, 0}});
+    const auto bands = path.compute_from_cartesian(unit, repeated, h, 2, 1, 1);
+    ASSERT_EQ(bands.frequencies_cm.at(0).size(), 3u);
+    for (double mode : bands.frequencies_cm.front())
+        EXPECT_NEAR(mode, -128.7553126444312, 1e-8 * 128.7553126444312);
+}
+
+TEST(PhononDispersion, ComputeFromCartesianRejectsInconsistentSupercell)
+{
+    const auto unit = mono_cubic(4);
+    auto repeated = expand_supercell(unit, 2, 1, 1);
+    auto h = nn_spring_hessian_2x1x1(2);
+    PhononDispersion path;
+    EXPECT_THROW((void)path.compute_from_cartesian(unit, repeated, h, 65536, 65536, 1), std::invalid_argument);
+    EXPECT_THROW((void)path.compute_from_cartesian(unit, repeated, h, 3, 1, 1), std::invalid_argument);
+    EXPECT_THROW((void)path.compute_from_cartesian(unit, repeated, h, 1, 2, 1), std::invalid_argument);
+    EXPECT_THROW((void)path.compute_from_cartesian(unit, unit, h, 2, 1, 1), std::invalid_argument);
+    h(5, 5) += 0.25;
+    EXPECT_THROW((void)path.compute_from_cartesian(unit, repeated, h, 2, 1, 1), std::invalid_argument);
+    h(5, 5) -= 0.25;
+    h(0, 1) = 0.5;
+    EXPECT_THROW((void)path.compute_from_cartesian(unit, repeated, h, 2, 1, 1), std::invalid_argument);
+    h(0, 1) = 0;
+    repeated.box = cpu::Box(repeated.box.cell(), {true, false, true});
+    EXPECT_THROW((void)path.compute_from_cartesian(unit, repeated, h, 2, 1, 1), std::invalid_argument);
+}
+
+TEST(PhononDispersion, ComputeFromCartesianRejectsUnrepresentableImage)
+{
+    cpu::Frame unit(2);
+    unit.box = cpu::Box::cubic(1);
+    unit.span(kAtom_atomic_number)[0] = unit.span(kAtom_atomic_number)[1] = 6;
+    unit.span(kAtom_x)[1] = 1.e12;
+    PhononDispersion path;
+    path.set_qfrac({{0.125, 0, 0}});
+    const auto h = nn_spring_hessian_2x1x1(1);
+    EXPECT_THROW((void)path.compute_from_cartesian(unit, unit, h, 1, 1, 1), std::invalid_argument);
 }

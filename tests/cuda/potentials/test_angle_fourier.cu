@@ -5,10 +5,10 @@
 using namespace ATV;
 using namespace atv_test::potentials;
 
-TEST(AngleFourier, LaunchMatchesCpuOnWrappedChains) {
+TEST(AngleFourier, LaunchMatchesCpuOnWrappedChains)
+{
     auto frame = chains_frame();
-    cpu::AngleFourier reference({1.25, 2}, {-1, 2}, {0.5, -0.75},
-                                {-0.25, 0.625});
+    cpu::AngleFourier reference({1.25, 2}, {-1, 2}, {0.5, -0.75}, {-0.25, 0.625});
     ATV::cuda::AngleFourier angle(reference.rows());
     ChainsDeviceInput input(frame);
     cpu::Context ctx;
@@ -22,18 +22,18 @@ TEST(AngleFourier, LaunchMatchesCpuOnWrappedChains) {
     angle.destroy({input.context, input.frame});
     expect_only_term(result, frame, kEnergyAngle, kParity);
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < frame.nlocal(); ++i)
-            EXPECT_NEAR(result.span(key)[i], frame.span(key)[i],
-                        rel(frame.span(key)[i], kParity));
+            EXPECT_NEAR(result.span(key)[i], frame.span(key)[i], rel(frame.span(key)[i], kParity));
+    }
     for (int c = 0; c < 6; ++c)
-        EXPECT_NEAR(result.meta.get(kStress)[c], frame.meta.get(kStress)[c],
-                    rel(frame.meta.get(kStress)[c], kParity));
+        EXPECT_NEAR(result.meta.get(kStress)[c], frame.meta.get(kStress)[c], rel(frame.meta.get(kStress)[c], kParity));
 }
 
-TEST(AngleFourier, BuildRejectsMissingType) {
+TEST(AngleFourier, BuildRejectsMissingType)
+{
     auto frame = chains_frame();
     ChainsDeviceInput input(frame);
     ATV::cuda::AngleFourier angle({1}, {2}, {3}, {4});
-    EXPECT_THROW(angle.build({input.context, input.frame}),
-                 std::invalid_argument);
+    EXPECT_THROW(angle.build({input.context, input.frame}), std::invalid_argument);
 }

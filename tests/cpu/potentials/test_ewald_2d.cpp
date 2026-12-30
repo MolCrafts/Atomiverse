@@ -5,13 +5,15 @@
 
 using namespace ATV;
 
-TEST(Ewald2D, ConstructorRejectsInvalidSplit) {
+TEST(Ewald2D, ConstructorRejectsInvalidSplit)
+{
     EXPECT_THROW(cpu::Ewald2D(0, 4), std::invalid_argument);
     EXPECT_THROW(cpu::Ewald2D(1, INFINITY), std::invalid_argument);
     EXPECT_THROW(cpu::Ewald2D(1, 4, NAN), std::invalid_argument);
 }
 
-TEST(Ewald2D, BuildRejectsInvalidSlabAndMultipleRanks) {
+TEST(Ewald2D, BuildRejectsInvalidSlabAndMultipleRanks)
+{
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(10);
     cpu::Context runtime;
@@ -32,17 +34,19 @@ TEST(Ewald2D, BuildRejectsInvalidSlabAndMultipleRanks) {
     EXPECT_THROW(solver.build({runtime, f}), std::invalid_argument);
 }
 
-TEST(Ewald2D, LaunchAccumulatesSheetForceAndExtensiveVirial) {
+TEST(Ewald2D, LaunchAccumulatesSheetForceAndExtensiveVirial)
+{
     cpu::Frame f(2);
     f.box = cpu::Box::orthorhombic(10, 10, 100);
     cpu::Context runtime;
-    cpu::md::PairList list;
+    cpu::PairList list;
     list.inum = 2;
     list.ilist = {0, 1};
     list.numneigh = {0, 0};
     list.firstneigh = {0, 0};
     list.version = 1;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_charge)[i] = i ? -1 : 1;
         f.span(kAtom_x)[i] = f.span(kAtom_y)[i] = 1;
         f.span(kAtom_z)[i] = 1 + 80 * i;
@@ -72,7 +76,7 @@ TEST(Ewald2D, LaunchAccumulatesSheetForceAndExtensiveVirial) {
     EXPECT_NEAR(f.meta.get(kStress)[2], 3 - 160 * field, 1e-12);
 }
 
-TEST(Ewald2D, DeclareGhostsRequestsStableCharge) {
-    atv_test::potentials::expect_declares_ghost_charge_read_at_stable_freshness(
-        cpu::Ewald2D{1.35, 4.7});
+TEST(Ewald2D, DeclareGhostsRequestsStableCharge)
+{
+    atv_test::potentials::expect_declares_ghost_charge_read_at_stable_freshness(cpu::Ewald2D{1.35, 4.7});
 }

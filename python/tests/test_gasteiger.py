@@ -15,7 +15,7 @@ class TestGasteigerCharges:
     def test_assign_preserves_graph_and_returns_owned_atom_order(self):
         mol = _tetrahedron(6)
         before = _snapshot(mol)
-        model = atv.GasteigerCharges(device="cpu")
+        model = atv.semiempirical.GasteigerCharges(device="cpu")
         assert type(model) is atv.semiempirical.GasteigerCharges
         q = model.assign(mol)
         assert _snapshot(mol) == before
@@ -32,57 +32,58 @@ class TestGasteigerCharges:
     def test_assign_cuda_matches_cpu(self):
         for mol in (_tetrahedron(6), _tetrahedron(7, formal_charge=1)):
             before = _snapshot(mol)
-            reference = atv.GasteigerCharges().assign(mol)
-            q = atv.GasteigerCharges(device="cuda").assign(mol)
+            reference = atv.semiempirical.GasteigerCharges().assign(mol)
+            q = atv.semiempirical.GasteigerCharges(device="cuda").assign(mol)
             assert _snapshot(mol) == before
             assert q.dtype == np.float64 and q.flags.owndata
             np.testing.assert_allclose(q, reference, atol=0, rtol=1e-9)
         with pytest.raises(ValueError, match="expected 0 e"):
-            atv.GasteigerCharges(charge=0, device="cuda").assign(mol)
+            atv.semiempirical.GasteigerCharges(charge=0, device="cuda").assign(mol)
         with pytest.raises(ValueError, match="atom type"):
-            atv.GasteigerCharges(device="cuda").assign(_tetrahedron(0))
+            atv.semiempirical.GasteigerCharges(device="cuda").assign(_tetrahedron(0))
 
     def test_assign_checks_molecular_charge_without_rescaling(self):
         mol = _tetrahedron(7, formal_charge=1)
-        q = atv.GasteigerCharges().assign(mol)
+        q = atv.semiempirical.GasteigerCharges().assign(mol)
         assert abs(q.sum() - 1) <= 1e-10
         with pytest.raises(ValueError, match="expected 0 e"):
-            atv.GasteigerCharges(charge=0).assign(mol)
+            atv.semiempirical.GasteigerCharges(charge=0).assign(mol)
 
     def test_assign_rejects_missing_connectivity(self):
         mol = _tetrahedron(6)
         mol.del_bond(next(iter(mol.bonds)))
         with pytest.raises(ValueError, match="connected"):
-            atv.GasteigerCharges().assign(mol)
+            atv.semiempirical.GasteigerCharges().assign(mol)
 
     @pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"])
     def test_assign_rejects_duplicate_bond(self, device):
         mol = _tetrahedron(6)
         mol.add_bond(mol.atoms[0], mol.atoms[2], bond_type=1, bond_number=1)
         with pytest.raises(ValueError, match="distinct"):
-            atv.GasteigerCharges(device=device).assign(mol)
+            atv.semiempirical.GasteigerCharges(device=device).assign(mol)
 
     def test_assign_rejects_dummy_site(self):
         with pytest.raises(ValueError, match="atom type"):
-            atv.GasteigerCharges().assign(_tetrahedron(0))
+            atv.semiempirical.GasteigerCharges().assign(_tetrahedron(0))
 
     def test_assign_requires_graph(self):
         with pytest.raises(TypeError, match="Atomistic"):
-            atv.GasteigerCharges().assign(_tetrahedron(6).to_frame())
+            atv.semiempirical.GasteigerCharges().assign(_tetrahedron(6).to_frame())
 
     def test_constructor_rejects_unknown_device(self):
         with pytest.raises(ValueError, match="device"):
-            atv.GasteigerCharges(device="unknown")
+            atv.semiempirical.GasteigerCharges(device="unknown")
 
     @pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"])
     def test_evaluate_writes_only_charges_and_retypes_each_frame(self, device):
-        driver = atv.Evaluate(device=device).set_evaluator(atv.GasteigerCharges(device=device))
+        driver = atv.Evaluate(device=device).set_evaluator(atv.semiempirical.GasteigerCharges(device=device))
         for mol in (_tetrahedron(6), _tetrahedron(7, formal_charge=1)):
             frame = mol.to_frame()
             original = list(frame["atoms"]["type"])
             driver.run(frame)
-            np.testing.assert_allclose(frame["atoms"]["charge"], atv.GasteigerCharges().assign(mol),
-                                       atol=0, rtol=1e-9)
+            np.testing.assert_allclose(
+                frame["atoms"]["charge"], atv.semiempirical.GasteigerCharges().assign(mol), atol=0, rtol=1e-9
+            )
             assert list(frame["atoms"]["type"]) == original
 
     @pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"])
@@ -93,8 +94,8 @@ class TestGasteigerCharges:
             mol.del_bond(next(iter(mol.bonds)))
         frame = mol.to_frame()
         before = list(frame["atoms"]["charge"])
+        model = atv.semiempirical.GasteigerCharges(charge=0, device=device)
         with pytest.raises(ValueError, match=reason):
-            model = atv.GasteigerCharges(charge=0, device=device)
             atv.Evaluate(device=device).set_evaluator(model).run(frame)
         np.testing.assert_array_equal(frame["atoms"]["charge"], before)
 
@@ -102,7 +103,10 @@ class TestGasteigerCharges:
         mol = _tetrahedron(6)
         frame = mol.to_frame()
         frame.meta["units_style"] = "si"
-        atv.Evaluate(units="metal").set_evaluator(atv.GasteigerCharges()).run(frame)
-        np.testing.assert_allclose(frame["atoms"]["charge"],
-                                   atv.GasteigerCharges().assign(mol) * 1.602176634e-19,
-                                   atol=0, rtol=1e-9)
+        atv.Evaluate(units="metal").set_evaluator(atv.semiempirical.GasteigerCharges()).run(frame)
+        np.testing.assert_allclose(
+            frame["atoms"]["charge"],
+            atv.semiempirical.GasteigerCharges().assign(mol) * 1.602176634e-19,
+            atol=0,
+            rtol=1e-9,
+        )

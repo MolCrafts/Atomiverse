@@ -7,7 +7,8 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_HF")
 
 import molpy
-from atomiverse import EOMIPCCSDResult, scf
+from atomiverse import scf
+from atomiverse.scf import EOMIPCCSDResult
 
 
 def test_cvs_eom_ip_ccsd():
@@ -27,12 +28,12 @@ def test_cvs_eom_ip_ccsd():
     rhf = scf.RHF("STO-3G")
     method = scf.CCSD(rhf)
     for core, states in [(0, 1), (1, 0), (2, 1), (1, 3)]:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"positive counts|core <= occupied|Too many"):
             method.cvs_eom_ip_ccsd(frame, core, states)
-    rhf.ri = "JK"
+    rhf.set_density_fitting("JK")
     with pytest.raises(ValueError, match="exact integrals"):
         method.cvs_eom_ip_ccsd(frame, 1)
-    rhf.ri = "none"
+    rhf.set_density_fitting("none")
     result = method.cvs_eom_ip_ccsd(frame, n_core=1)
     assert isinstance(result, EOMIPCCSDResult)
     assert result.converged and result.ccsd_iterations > 0

@@ -7,10 +7,12 @@
 
 #include <cmath>
 
-namespace ATV {
+namespace ATV
+{
 
 template <typename T>
-struct FeneTerm {
+struct FeneTerm
+{
     T energy;
     T fpair;
     bool overstretched;
@@ -23,7 +25,8 @@ struct FeneTerm {
 #endif
 
 template <typename T>
-ATV_FENE_HD inline FeneTerm<T> fene_term(T r, T K, T R0) {
+ATV_FENE_HD inline FeneTerm<T> fene_term(T r, T K, T R0)
+{
     const T one_m = T(1) - (r / R0) * (r / R0);
     if (!(r < R0) || !(one_m > T(0)))
         return FeneTerm<T>{T(0), T(0), true};

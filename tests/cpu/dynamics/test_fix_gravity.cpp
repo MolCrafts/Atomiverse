@@ -11,21 +11,23 @@
 using namespace ATV;
 using cpu::md::FixGravity;
 
-TEST(FixGravity, ConstructorRejectsUndefinedFields) {
+TEST(FixGravity, ConstructorRejectsUndefinedFields)
+{
     const double inf = std::numeric_limits<double>::infinity();
     EXPECT_THROW(FixGravity(0, 0, 0, 0), std::invalid_argument);
     EXPECT_THROW(FixGravity(inf, 1, 0, 0), std::invalid_argument);
     EXPECT_THROW(FixGravity(1, 0, -inf, 0), std::invalid_argument);
-    EXPECT_THROW(FixGravity(1, 1, 0, std::numeric_limits<double>::quiet_NaN()),
-                 std::invalid_argument);
+    EXPECT_THROW(FixGravity(1, 1, 0, std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
 }
 
-TEST(FixGravity, LaunchAddsMassWeightedForceAndStoredPositionEnergy) {
+TEST(FixGravity, LaunchAddsMassWeightedForceAndStoredPositionEnergy)
+{
     cpu::Frame f(3);
     cpu::Context ctx;
     FixGravity gravity(5, 3e307, -4e307, 0);
     f.meta.get(kEnergy) = 10;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         f.span(kAtom_mass)[i] = i;
         f.span(kAtom_x)[i] = 2;
         f.span(kAtom_y)[i] = 1;
@@ -35,7 +37,8 @@ TEST(FixGravity, LaunchAddsMassWeightedForceAndStoredPositionEnergy) {
         f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
     }
     gravity.launch({ctx, f, 0, 0});
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[i], 1 + 3 * i);
         EXPECT_DOUBLE_EQ(f.span(kAtom_fy)[i], -4 * i);
         EXPECT_EQ(f.span(kAtom_fz)[i], 0);
@@ -44,7 +47,8 @@ TEST(FixGravity, LaunchAddsMassWeightedForceAndStoredPositionEnergy) {
     EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 4);
 }
 
-TEST(FixGravity, LaunchEnergyOnlyPreservesForce) {
+TEST(FixGravity, LaunchEnergyOnlyPreservesForce)
+{
     cpu::Frame f(1);
     cpu::Context ctx;
     f.span(kAtom_mass)[0] = 2;
@@ -56,7 +60,8 @@ TEST(FixGravity, LaunchEnergyOnlyPreservesForce) {
     EXPECT_EQ(gravity.last_energy(), 6);
 }
 
-TEST(FixGravity, InitializeForcesSeedsFirstKick) {
+TEST(FixGravity, InitializeForcesSeedsFirstKick)
+{
     cpu::Frame f(1);
     cpu::Context ctx;
     f.span(kAtom_mass)[0] = 2;
@@ -66,7 +71,8 @@ TEST(FixGravity, InitializeForcesSeedsFirstKick) {
     EXPECT_EQ(f.span(kAtom_fz)[0], -2);
 }
 
-TEST(FixGravity, ForceRevisionTracksEffectiveVectorAcrossAssignment) {
+TEST(FixGravity, ForceRevisionTracksEffectiveVectorAcrossAssignment)
+{
     FixGravity gravity(1, 1, 0, 0);
     const auto revision = gravity.force_revision();
     gravity = FixGravity(1, 2, 0, 0);

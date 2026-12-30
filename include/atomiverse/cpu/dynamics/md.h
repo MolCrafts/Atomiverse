@@ -6,13 +6,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
-#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
-#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -26,13 +24,13 @@
 #include "atomiverse/cpu/component/integrator.h"
 #include "atomiverse/cpu/component/pair_evaluator.h"
 #include "atomiverse/cpu/component/path_coupling.h"
-#include "atomiverse/cpu/component/plane_wave.h"
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/component/timestep_protocol.h"
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/driver/runtime.h"
+#include "atomiverse/cpu/dynamics/adaptive_timestep.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/init.h"
 #include "atomiverse/cpu/dynamics/nose_hoover.h"
@@ -40,68 +38,53 @@
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/record/profile_report.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV::cpu::md
+{
 
 /// @brief CPU MD simulation driver.
 ///
-/// Convenience class that auto-adds always-on infrastructure components
-/// in the constructor, exposes a LAMMPS-shaped categorical setter API
-/// (set_evaluator, set_evaluator, set_neighbor, set_integrator, set_thermostat,
-/// set_barostat, set_observer, set_record, set_thermo — the first six
-/// are inherited from Driver), and runs `install_defaults()` at `build()`
-/// time to derive opt-in infrastructure from declared component requirements:
+/// Adds the always-on components in the constructor and, in `install_defaults()` at `build()`
+/// time, those that the declared component requirements need:
 ///
 ///   - The kinetic stress `kStressKinetic` is written with the kinetic
 ///     energy by the always-on `KineticEnergy` (end_of_step), from the
 ///     velocities of the state the step leaves.
 ///   - Halo / exchange live on `ctx.md.comm` (`CommBrick`); the Plan
 ///     does not mount `CommBrick` / `Comm::exchange` / `CommBrick::forward_comm`.
-///   - A `NeighborConsumer` (pair evaluator / real-space Coulomb) was
-///     registered without a corresponding `set_neighbor()` →
-///     `build()` throws naming the offending component.
+/// A `NeighborConsumer` (pair evaluator, real-space Coulomb) without a `set_neighbor()` makes
+/// `build()` throw, naming the component.
 ///
-/// Inheritance: MD → Driver<md::Phase> → Driver<md::Phase, cpu::device_tag>.
-/// There is no `DynamicsDriver` category in between any more: "run a step budget" is a
-/// loop bound, not a taxonomy.
-/// Driver provides the shared categorical setter API (set_evaluator,
-/// set_evaluator, set_angle, set_dihedral, set_neighbor, set_observer,
-/// set_record, set_thermo) and the slot variables. MD adds
-/// driver-specific setters (set_integrator, set_thermostat, set_barostat).
+/// The shared setters (set_evaluator, set_neighbor, set_observer, set_record, set_thermo) come
+/// from Driver; MD adds set_integrator, set_thermostat and set_barostat. A run ends with its step
+/// budget. A criterion may stop it earlier: `sim.add_criterion(cpu::StopOnNaN{})`.
 ///
-/// **No default criterion.** The step budget IS the termination, and time evolution has
-/// no convergence success path. But MD is a loop like any other, so a user can now
-/// attach one: `sim.add_criterion(cpu::StopOnNaN{})`, or their own `StopWhenTooHot{2000}` —
-/// LAMMPS's `fix halt`, which was impossible to write when "stop or not" was a private
-/// `if` inside DynamicsDriver.
+/// `on(phase).add()` binds any other component; the phase is always explicit.
 ///
-/// `on(phase).add()` from the underlying `Driver<>` remains public — it
-/// is the documented escape hatch for user-defined hooks (custom
-/// observers, recorders, etc.) that do not yet have a categorical
-/// setter. There is no bare `add()`: the phase is always explicit.
-///
-/// Phase skeleton is LAMMPS `Verlet::run` (`src/verlet.cpp`): after
-/// `initial_integrate`, `nflag = neighbor->decide()`; `nflag==0` →
-/// `comm->forward_comm()`; else `comm->exchange()` + `comm->borders()` +
-/// `neighbor->build()`; after force, `comm->reverse_comm()` (newton).
-/// Halo/Migrate/NeighborList are Verlet engine ops, not independent
+/// Phase skeleton: after `initial_integrate`, `nflag = neighbor->decide()`;
+/// `nflag==0` → `comm->forward_comm()`; else `comm->exchange()` +
+/// `comm->borders()` + `neighbor->build()`; after force, `comm->reverse_comm()`
+/// (newton). Halo/Migrate/NeighborList are Verlet engine ops, not independent
 /// Plan cadences.
 ///
-/// Usage (LAMMPS-shaped):
+/// Usage:
 /// @code{.cpp}
 /// cpu::md::MD sim;
 /// sim.set_evaluator(cpu::PairLJCut{0.0104, 3.4, 6.8});
-/// sim.set_neighbor(cpu::md::NeighborList<>{6.8, 0.3});
+/// sim.set_neighbor(cpu::NeighborList<>{6.8, 0.3});
 /// sim.set_integrator(cpu::md::VelocityVerlet{0.001});
 /// sim.set_thermo(100);
 /// sim.build();
 /// sim.run(frame, 1000);
 /// @endcode
-class MD : public Driver<ATV::md::Phase> {
+class MD : public Driver<ATV::md::Phase>
+{
   public:
     /// @brief Flush the deferred component `destroy()` of a live continuable run.
-    ~MD() { this->flush_live_(); }
+    ~MD() override { this->flush_live_(); }
+    MD(const MD&) = delete;
+    MD& operator=(const MD&) = delete;
+    MD(MD&&) = delete;
+    MD& operator=(MD&&) = delete;
 
     /// @brief Advance the system for `n_steps` MD steps.
     ///
@@ -112,29 +95,34 @@ class MD : public Driver<ATV::md::Phase> {
     /// @param n_steps Step budget.
     /// @return Number of iterations actually executed (may be below the
     ///         budget when a user criterion stops the loop).
-    BigInt run(cpu::Frame& frame, BigInt n_steps) {
+    BigInt run(cpu::Frame& frame, BigInt n_steps)
+    {
         if (n_steps < 0)
             throw std::invalid_argument("MD step budget must be nonnegative");
         setup_only_ = n_steps == 0;
         this->begin_run_(frame);
-        // History advances per operation, even for repeated bindings of one bias.
-        std::unordered_map<cpu::Bias*, BigInt> bindings;
-        for (const auto& slot : this->plan().slots)
-            for (const auto& op : slot.ops)
-                if (auto* bias = dynamic_cast<cpu::Bias*>(op.component))
-                    ++bindings[bias];
-        for (auto [bias, count] : bindings) {
-            if (n_steps > std::numeric_limits<BigInt>::max() / count)
-                throw std::overflow_error("MD bias launch budget overflow");
-            bias->reserve_history(n_steps * count);
-        }
+        // The state a later run continues from is always part of the result,
+        // also where the caller's Frame had no such column (`Column::unset`).
+        for (const auto& key : {kAtom_vx, kAtom_vy, kAtom_vz})
+            (void)frame.span(key);
+        for (const auto& key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            (void)frame.span(key);
+        (void)frame.span(kAtom_image);
+        (void)frame.span(kAtom_tag);
+        this->backend_->reserve_bias_history(n_steps);
         this->backend_->prepare_run(this->step_counter_);
-        // LAMMPS Run::command → Output::setup: every run writes the current
-        // state first (recorders on cadence, never a step twice), so a
-        // recorder's frame `s` is the state after `s` steps.
+        if (adaptive_timestep())
+        {
+            Runtime::DispatchScope dispatch(this->backend_.get());
+            prepare_adaptive_step_(frame);
+        }
+        // Every run writes the current state first (recorders on cadence, never
+        // a step twice), so a recorder's frame `s` is the state after `s`
+        // steps.
         this->backend_->setup_output(this->step_counter_);
         BigInt iterations = 0;
-        for (BigInt s = 0; s < n_steps; ++s) {
+        for (BigInt s = 0; s < n_steps; ++s)
+        {
             this->mutable_outer_status().reset();
             // Flag the final step so cadence-gated end-of-step collectives
             // (mpi::Reduce under set_scalar_reduce_every > 1) always publish
@@ -150,23 +138,20 @@ class MD : public Driver<ATV::md::Phase> {
         // returns (continuation defers teardown, so the barrier is explicit);
         // a consumer failure fails the run here.
         this->backend_->drain_capture();
-        // Built-in end-of-run report (time + memory), like LAMMPS's loop summary.
-        // Collective + rank-0 render; always emitted.
+        // Built-in end-of-run report (time + memory). Collective + rank-0
+        // render; always emitted.
         this->emit_run_summary("md");
         this->backend_->checkpoint_inputs();
         return iterations;
     }
 
-    MD() {
+    MD()
+    {
         // Force/energy accumulators every force eval. Stress zeroing is
         // opt-in in install_defaults() (NVT does not need a stress tensor),
         // and Verlet nflag skips exchange on forward_comm steps.
-        this->on(ATV::md::Phase::pre_force)
-            .add(ZeroForces{}, -1000)
-            .add(ZeroEnergy{}, -999);
-        this->on(ATV::md::Phase::end_of_step)
-            .add(ZeroKinetic{}, -1000)
-            .add(KineticEnergy{}, -100);
+        this->on(ATV::md::Phase::pre_force).add(ZeroForces{}, -1000).add(ZeroEnergy{}, -999);
+        this->on(ATV::md::Phase::end_of_step).add(ZeroKinetic{}, -1000).add(KineticEnergy{}, -100);
     }
 
     // ─── MD-specific categorical setters ────────────────────────────
@@ -174,107 +159,128 @@ class MD : public Driver<ATV::md::Phase> {
     // set_evaluator, set_neighbor, set_observer, set_record, set_thermo
     // are inherited from Driver.
 
-    /// @brief Configure the time integrator (LAMMPS `fix … nve|nvt|npt`).
+    /// @brief Choose the next Verlet interval at setup and after every N completed steps.
+    /// @param xmax Positive displacement limit [run length].
+    /// @param every Positive number of steps between production estimates.
+    /// @param tmin Optional lower bound [run time], nonnegative.
+    /// @param tmax Optional positive upper bound [run time], above tmin.
+    /// @param emax Optional positive work estimate limit [run energy].
+    /// @param group_mask Positive bits selecting atoms.group_mask, or all integrated rows.
+    void set_adaptive_timestep(double xmax, int every = 1, std::optional<double> tmin = {},
+                               std::optional<double> tmax = {}, std::optional<double> emax = {},
+                               std::optional<int> group_mask = {});
+
+    /// @brief Inspect the active interval limits.
+    /// @return Borrowed selector until unfix("adaptive_timestep"), or nullptr for fixed steps.
+    [[nodiscard]] const AdaptiveTimestep* adaptive_timestep() const;
+
+    /// @brief Read the integrator clock.
+    /// @return Upcoming interval [run time].
+    [[nodiscard]] double timestep() const;
+
+    /// @brief Read the completed trajectory time.
+    /// @return Elapsed time [run time].
+    [[nodiscard]] double time() const
+    {
+        if (!this->live_ || !this->backend_ || this->backend_->failed())
+            return 0;
+        return this->backend_->context().md.clock.time_at(this->step_counter_, timestep());
+    }
+
+    void build_on(cpu::Runtime& rt) override
+    {
+        if (adaptive_timestep())
+            throw std::logic_error("Adaptive timesteps require a top-level MD run");
+        Driver<ATV::md::Phase>::build_on(rt);
+    }
+
+    /// @brief Configure the time integrator.
     template <typename I>
         requires(!std::is_lvalue_reference_v<I>)
-    MD& set_integrator(I&& integ) {
-        this->set_singular_default_owned_(std::forward<I>(integ),
-                                          integrator_set_, "set_integrator");
-        return *this;
+    void set_integrator(I&& integ)
+    {
+        this->set_singular_default_owned_(std::forward<I>(integ), integrator_set_, "set_integrator");
     }
 
     template <typename I>
-    MD& set_integrator_ref(I& integ) {
-        this->set_singular_default_ref_(integ, integrator_set_,
-                                        "set_integrator_ref");
-        return *this;
+    void set_integrator_ref(I& integ)
+    {
+        this->set_singular_default_ref_(integ, integrator_set_, "set_integrator_ref");
     }
 
     template <typename I>
-    MD& set_integrator(I&) = delete;
+    void set_integrator(I&) = delete;
 
-    /// @brief Add a thermostat (LAMMPS `fix … langevin / temp/berendsen`).
-    /// Plural: each call appends; insertion order preserved.
+    /// @brief Add a thermostat. Plural: each call appends; insertion order
+    /// preserved.
     template <typename T>
         requires(!std::is_lvalue_reference_v<T>)
-    MD& set_thermostat(T&& t) {
+    void set_thermostat(T&& t)
+    {
         this->bind_defaults(std::forward<T>(t));
-        return *this;
     }
 
     template <typename T>
-    MD& set_thermostat_ref(T& t) {
+    void set_thermostat_ref(T& t)
+    {
         this->bind_defaults_ref(t);
-        return *this;
     }
 
     template <typename T>
-    MD& set_thermostat(T&) = delete;
+    void set_thermostat(T&) = delete;
 
-    /// @brief Add a barostat (LAMMPS `fix … press/berendsen`). Plural.
+    /// @brief Add a barostat. Plural.
     template <typename Bs>
         requires(!std::is_lvalue_reference_v<Bs>)
-    MD& set_barostat(Bs&& b) {
+    void set_barostat(Bs&& b)
+    {
         this->bind_defaults(std::forward<Bs>(b));
-        return *this;
     }
 
     template <typename Bs>
-    MD& set_barostat_ref(Bs& b) {
-        this->bind_defaults_ref(b);
-        return *this;
-    }
+    void set_barostat(Bs&) = delete;
 
-    template <typename Bs>
-    MD& set_barostat(Bs&) = delete;
-
-    /// @brief Configure a canonical (NVT) ensemble in one call — LAMMPS
-    /// `fix nvt` style: velocity-Verlet integration bundled with a selectable
-    /// thermostat (Nose-Hoover or CSVR), instead of a separate
-    /// `set_integrator` + `set_thermostat`.
+    /// @brief Configure a canonical (NVT) ensemble in one call: velocity-Verlet
+    /// integration bundled with a selectable thermostat (Nose-Hoover or CSVR),
+    /// instead of a separate `set_integrator` + `set_thermostat`.
     ///
     /// Expands the `NVT` config into the existing `VelocityVerlet` integrator
     /// plus the chosen thermostat, each registered with its own validated phase
     /// bindings (Nose-Hoover half-steps on initial/final integrate; CSVR rescale
-    /// on end_of_step). Equivalent to the explicit two-call form, so it composes
-    /// with `set_evaluator`/`set_neighbor`/`on(force).add(<DFT evaluator>)` exactly as
-    /// before.
+    /// on end_of_step). Equivalent to the explicit two-call form.
     ///
     /// @param cfg NVT configuration (dt, T, tau, thermostat kind, seed, ramp).
-    MD& set_nvt(const NVT& cfg) {
-        this->set_integrator(VelocityVerlet{cfg.dt});
-        if (cfg.thermo == NVT::Thermostat::CSVR) {
-            FixCSVR th{cfg.T, cfg.tau, cfg.dt, cfg.seed};
-            if (cfg.has_ramp())
-                th.set_T_stop(cfg.T_stop)
-                    .set_run_span(cfg.ramp_first, cfg.ramp_last);
-            this->bind_defaults(std::move(th));
-        } else {
-            NoseHoover th{cfg.T, cfg.tau, cfg.dt};
-            if (cfg.has_ramp())
-                th.set_T_stop(cfg.T_stop)
-                    .set_run_span(cfg.ramp_first, cfg.ramp_last);
-            this->bind_defaults(std::move(th));
+    void set_nvt(const NVT& cfg)
+    {
+        this->set_integrator(VelocityVerlet{cfg.dt()});
+        const auto bind = [&](auto thermostat) {
+            if (const auto& ramp = cfg.ramp())
+                thermostat.set_ramp(ramp->T_stop, ramp->first, ramp->last);
+            this->bind_defaults(std::move(thermostat));
+        };
+        if (cfg.thermostat() == NVT::Thermostat::CSVR)
+        {
+            bind(FixCSVR{cfg.T(), cfg.tau(), cfg.dt(), cfg.seed()});
         }
-        return *this;
+        else
+        {
+            bind(NoseHoover{cfg.T(), cfg.tau(), cfg.dt()});
+        }
     }
 
-    /// @brief LAMMPS `run_style respa N n1 ... n(N-1) [term level ...]`:
-    ///        integrate with the multiple-timestep rRESPA scheme instead of
+    /// @brief Integrate with the multiple-timestep rRESPA scheme instead of
     ///        velocity Verlet.
     ///
     /// The integrator's timestep is the outermost level's. Single rank only.
     /// Components that cannot take part are refused at the first run
     /// (`ATV::md::respa_op_levels`).
     /// @param schedule Levels, loop counts and term levels; checked here.
-    /// @return `*this`.
-    MD& set_respa(ATV::md::Respa schedule) {
+    void set_respa(ATV::md::Respa schedule)
+    {
         if (this->live_)
-            throw std::logic_error(
-                "run_style respa must be chosen before the first run()");
+            throw std::logic_error("run_style respa must be chosen before the first run()");
         schedule.check();
         respa_.emplace(std::move(schedule));
-        return *this;
     }
     /// @brief Inspect this driver’s integration schedule.
     /// @return The rRESPA schedule, or null for velocity Verlet.
@@ -284,33 +290,32 @@ class MD : public Driver<ATV::md::Phase> {
     /// kinetic / stress). Default 1 = every step. A value > 1 fires the reduce
     /// only at setup, after every Nth completed step and on the last step of
     /// a run — the steps a thermo / recorder of cadence N writes (completed
-    /// step N, 2N, …; LAMMPS `update->ntimestep % N`) — eliding the per-step
-    /// latency-bound collective. ONLY valid when no per-step consumer reads the
-    /// reduced scalars (NVE / per-atom Langevin, where the global energy/stress
-    /// are pure diagnostics sampled every N steps). MUST stay 1 whenever a
-    /// NoseHoover thermostat or barostat is active — those integrate the global
-    /// temperature/pressure every step. Set N to align with the thermo /
-    /// recorder sampling stride so sampled steps see globally-reduced scalars.
-    MD& set_scalar_reduce_every(int every) {
-        scalar_reduce_every_ = every < 1 ? 1 : every;
-        return *this;
+    /// step N, 2N, …) — eliding the per-step latency-bound collective. ONLY
+    /// valid when no per-step consumer reads the reduced scalars (NVE /
+    /// per-atom Langevin, where the global energy/stress are pure diagnostics
+    /// sampled every N steps). MUST stay 1 whenever a NoseHoover thermostat or
+    /// barostat is active — those integrate the global temperature/pressure
+    /// every step. Set N to align with the thermo / recorder sampling stride so
+    /// sampled steps see globally-reduced scalars.
+    /// @param every Steps between reductions, >= 1.
+    void set_scalar_reduce_every(int every)
+    {
+        if (every < 1)
+            throw std::invalid_argument("MD: scalar_reduce_every must be >= 1");
+        scalar_reduce_every_ = every;
     }
 
-    /// @brief Hand off the spatial `DomainDecomposition` from a previously-
-    ///        torn-down MD instance.
+    /// @brief Take over the spatial `DomainDecomposition` that another MD released.
     ///
-    /// Call BEFORE `build()` to make the new MD reuse the partition state
-    /// (`n_local`, `tag_to_local`, `sublo/subhi`, `cuts`) of the prior
-    /// stage's DD. The companion `release_dd()` is invoked on the prior
-    /// MD just before its destructor; the orchestrator (e.g.
-    /// polyethylene_tension's per-stage loop) shuttles the unique_ptr
-    /// through. Without this, every new MD ⇒ new Backend ⇒ new DD ⇒
-    /// `first_partition=true` re-scan that misinterprets the previous
-    /// stage's stale frame tail as owned atoms.
-    void adopt_dd(std::unique_ptr<cpu::md::mpi::DomainDecomposition> dd) {
-        using Base = ATV::Driver<ATV::md::Phase, cpu::device_tag>;
+    /// Call BEFORE `build()`. The new MD then reuses the partition state (`n_local`,
+    /// `tag_to_local`, `sublo/subhi`, `cuts`) of the previous stage, whose `release_dd()` returned it.
+    /// Without this a new MD partitions from scratch (`first_partition = true`) and takes the ghost
+    /// rows
+    /// left in the frame for owned atoms.
+    void adopt_dd(std::unique_ptr<cpu::md::mpi::DomainDecomposition> dd)
+    {
         if (!this->backend_)
-            this->backend_ = std::make_unique<typename Base::BackendT>();
+            this->backend_ = std::make_unique<BackendT>();
         this->backend_->adopt_dd(std::move(dd));
     }
 
@@ -318,47 +323,51 @@ class MD : public Driver<ATV::md::Phase> {
     ///
     /// Call AFTER the last `run()` of this stage and BEFORE letting this
     /// MD destruct. Returns nullptr if no DD is owned.
-    std::unique_ptr<cpu::md::mpi::DomainDecomposition> release_dd() {
+    std::unique_ptr<cpu::md::mpi::DomainDecomposition> release_dd()
+    {
         if (!this->backend_)
             return nullptr;
         return this->backend_->release_dd();
     }
 
-    /// @brief Built-in end-of-run summary: the LAMMPS-style time breakdown
-    /// (one row per profile category + Loop), the load balance, a
-    /// per-component table (harmonic_bond / charmm_dihedral / pppm / …) so
-    /// bonded terms are not opaque, and a memory breakdown. Emitted at the end
-    /// of every `run()` while the profile records components (the CPU
-    /// default); `enable_profiling(ProfileLevel::off)` silences it. Collective
-    /// over the domain communicator; rendered on rank 0.
-    void emit_run_summary(std::string_view stage) override {
-        if (!this->backend_
-            || this->backend_->profile().level() < ProfileLevel::components)
+    /// @brief Built-in end-of-run summary: the time breakdown (one row per
+    /// profile category + Loop), the load balance, a per-component table
+    /// (harmonic_bond / charmm_dihedral / pppm / …) so bonded terms are not
+    /// opaque, and a memory breakdown. Emitted at the end of every `run()`
+    /// while the profile records components (the CPU default);
+    /// `enable_profiling(ProfileLevel::off)` silences it. Collective over the
+    /// domain communicator; rendered on rank 0.
+    void emit_run_summary(std::string_view stage) override
+    {
+        if (!this->backend_ || this->backend_->profile().level() < ProfileLevel::components)
             return;
         const cpu::Context& ctx = this->backend_->context();
-        cpu::emit_profile_table(
-            cpu::reduce_profile(this->backend_->profile(), ctx), stage);
+        cpu::emit_profile_table(cpu::reduce_profile(this->backend_->profile(), ctx), stage);
         cpu::emit_memory_table(
-            cpu::reduce_memory(this->backend_->collect_component_memory(),
-                               cpu::read_peak_rss_kb(), ctx),
-            stage);
+            cpu::reduce_memory(this->backend_->collect_component_memory(), cpu::read_peak_rss_kb(), ctx), stage);
     }
 
   protected:
-    void validate_components() const override {
+    void validate_components() const override
+    {
         this->require_integrator();
         this->require_force();
     }
 
-    void publish_schedule_(cpu::Context& context) override {
+    void publish_schedule_(cpu::Context& context) override
+    {
+        if (respa_ && !driven_types_.empty())
+            throw std::invalid_argument("FixMove: use ordinary VelocityVerlet without rRESPA");
         if (respa_ && context.mpi_size > 1)
-            throw std::runtime_error(
-                "run_style respa runs on a single rank only");
+            throw std::runtime_error("run_style respa runs on a single rank only");
+        context.md.driven_types = driven_types_;
+        context.md.clock = {};
         context.md.setup_only = setup_only_;
         context.md.respa = respa_ ? &*respa_ : nullptr;
     }
 
-    void install_defaults() override {
+    void install_defaults() override
+    {
         const auto s = this->scan_pending_infra_();
 
         // Global scalar reduction (single-rank no-op). Same on().add path
@@ -366,11 +375,9 @@ class MD : public Driver<ATV::md::Phase> {
         if (!this->pending_named_("reduce"))
             this->bind_defaults(mpi::Reduce{scalar_reduce_every_});
 
-        // Force styles accumulate the virial into `kStress` on every force
-        // phase, consumer or not, and the Frame exports it (to_molpy, the
-        // XYZ comment, *.mrec meta). Never carry the previous virial through
-        // another force evaluation or MPI scalar reduction: without this
-        // zeroing an unconsumed `stress` was a running sum over all steps.
+        // Force styles accumulate the virial into `kStress` on every force phase, whether or not a
+        // component reads it, and the Frame exports it (to_molpy, the XYZ comment, *.mrec meta). It is
+        // therefore zeroed before each evaluation, or it would sum over all steps.
         if (!this->pending_named_("zero_stress"))
             this->on(ATV::md::Phase::pre_force).add(ZeroStress{}, -998);
 
@@ -379,18 +386,17 @@ class MD : public Driver<ATV::md::Phase> {
         // owned by the plugin packer
         // (`ctx.md.comm->forward_comm(*this)` / `ChargePacker`).
 
-        this->throw_if_missing_neighbor_list_(
-            s, "MD",
-            "Add `sim.set_neighbor(cpu::md::NeighborList<>{cutoff, skin})`.");
+        this->throw_if_missing_neighbor_list_(s, "MD", "Add `sim.set_neighbor(cpu::NeighborList<>{cutoff, skin})`.");
     }
 
   private:
+    void compile_schedule_(const Plan<cpu::Component>& schedule) override;
+    std::vector<int> driven_types_;
+    void prepare_adaptive_step_(cpu::Frame& frame);
     std::optional<std::string> integrator_set_;
     int scalar_reduce_every_ = 1;
     bool setup_only_ = false;
     std::optional<ATV::md::Respa> respa_;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

@@ -26,13 +26,16 @@
 using ATV::Mat3;
 using ATV::cpu::Box;
 
-namespace {
+namespace
+{
 
-/// @brief Reference: branchy single-period min-image (matches the form
-///        copied across pre-refactor bonded/ and lj.cpp scalar tail).
+/// @brief Reference: branchy single-period min-image .
 ///        Valid for `|d_*| <= 1.5 * L_*`.
-void min_image_reference(double& dx, double& dy, double& dz, const Mat3& cell) {
-    const double lx = cell(0, 0), ly = cell(1, 1), lz = cell(2, 2);
+void min_image_reference(double& dx, double& dy, double& dz, const Mat3& cell)
+{
+    const double lx = cell(0, 0);
+    const double ly = cell(1, 1);
+    const double lz = cell(2, 2);
     if (dx > 0.5 * lx)
         dx -= lx;
     if (dx < -0.5 * lx)
@@ -47,9 +50,9 @@ void min_image_reference(double& dx, double& dy, double& dz, const Mat3& cell) {
         dz += lz;
 }
 
-/// @brief Reference: floor-based axis wrap (matches the pre-refactor
-///        `wrap_to_box` static-inline copies).
-double wrap_axis_reference(double q, double L) {
+/// @brief Reference: floor-based axis wrap.
+double wrap_axis_reference(double q, double L)
+{
     if (L <= 0.0)
         return q;
     double w = q - std::floor(q / L) * L;
@@ -61,55 +64,72 @@ double wrap_axis_reference(double q, double L) {
 }
 
 // Independent lattice enumeration oracle for these bounded test fixtures.
-void min_image_triclinic_reference(double& dx, double& dy, double& dz,
-                                   const Mat3& cell, const Mat3&) {
+void min_image_triclinic_reference(double& dx, double& dy, double& dz, const Mat3& cell, const Mat3& /*unused*/)
+{
     const ATV::Vec3 original{dx, dy, dz};
     double best2 = original.norm_squared();
     for (int i = -4; i <= 4; ++i)
+    {
         for (int j = -4; j <= 4; ++j)
-            for (int k = -4; k <= 4; ++k) {
+        {
+            for (int k = -4; k <= 4; ++k)
+            {
                 const auto r = original - cell * ATV::Vec3(i, j, k);
-                if (r.norm_squared() < best2) {
+                if (r.norm_squared() < best2)
+                {
                     best2 = r.norm_squared();
                     dx = r[0];
                     dy = r[1];
                     dz = r[2];
                 }
             }
+        }
+    }
 }
 
-double frob_norm(const Mat3& m) {
+double frob_norm(const Mat3& m)
+{
     double s = 0.0;
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             s += m(i, j) * m(i, j);
+    }
     return std::sqrt(s);
 }
 
-Mat3 mat_mul(const Mat3& a, const Mat3& b) {
+Mat3 mat_mul(const Mat3& a, const Mat3& b)
+{
     Mat3 c{};
     for (int i = 0; i < 3; ++i)
-        for (int j = 0; j < 3; ++j) {
+    {
+        for (int j = 0; j < 3; ++j)
+        {
             double s = 0.0;
             for (int k = 0; k < 3; ++k)
                 s += a(i, k) * b(k, j);
             c(i, j) = s;
         }
+    }
     return c;
 }
 
-Mat3 mat_sub(const Mat3& a, const Mat3& b) {
+Mat3 mat_sub(const Mat3& a, const Mat3& b)
+{
     Mat3 c{};
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             c(i, j) = a(i, j) - b(i, j);
+    }
     return c;
 }
 
 Mat3 identity_3x3() { return Mat3::cubic(1.0); }
 
 /// @brief A general (non-upper-triangular) cell with every off-diagonal kind.
-Mat3 general_cell() {
+Mat3 general_cell()
+{
     Mat3 h = Mat3::diagonal(4, 5, 6);
     h(0, 1) = 2;
     h(1, 0) = -1;
@@ -120,9 +140,10 @@ Mat3 general_cell() {
 
 } // namespace
 
-// ── ac-001: API surface ────────────────────────────────────────────────
+// ── API surface ────────────────────────────────────────────────
 
-TEST(Box, OrthorhombicSetsLengthsAndVolume) {
+TEST(Box, OrthorhombicSetsLengthsAndVolume)
+{
     auto bx = Box::orthorhombic(10.0, 12.0, 8.0);
     EXPECT_DOUBLE_EQ(bx.length(0), 10.0);
     EXPECT_DOUBLE_EQ(bx.length(1), 12.0);
@@ -131,7 +152,8 @@ TEST(Box, OrthorhombicSetsLengthsAndVolume) {
     EXPECT_DOUBLE_EQ(bx.volume(), 10.0 * 12.0 * 8.0);
 }
 
-TEST(Box, CubicSetsEqualLengthsAndVolume) {
+TEST(Box, CubicSetsEqualLengthsAndVolume)
+{
     auto cube = Box::cubic(7.5);
     EXPECT_DOUBLE_EQ(cube.length(0), 7.5);
     EXPECT_DOUBLE_EQ(cube.length(1), 7.5);
@@ -139,14 +161,16 @@ TEST(Box, CubicSetsEqualLengthsAndVolume) {
     EXPECT_DOUBLE_EQ(cube.volume(), 7.5 * 7.5 * 7.5);
 }
 
-TEST(Box, ConstructorDefaultsToZeroCell) {
+TEST(Box, ConstructorDefaultsToZeroCell)
+{
     Box bx;
     EXPECT_DOUBLE_EQ(bx.length(0), 0.0);
     EXPECT_DOUBLE_EQ(bx.volume(), 0.0);
     EXPECT_TRUE(bx.is_orthorhombic());
 }
 
-TEST(Box, ConstructorFromTriclinicCellCachesInverse) {
+TEST(Box, ConstructorFromTriclinicCellCachesInverse)
+{
     Mat3 cell = Mat3::diagonal(10.0, 10.0, 10.0);
     cell(0, 1) = 0.5; // small shear
     Box bx(cell);
@@ -158,9 +182,9 @@ TEST(Box, ConstructorFromTriclinicCellCachesInverse) {
 }
 
 /// @brief `recip = 2π (cell^{-1})^T` ⇒ `recip^T · cell = 2π I`.
-///        Hard-coded analytical identity — covers the cold path retained
-///        when `core/box.h` was deleted in favour of `cpu::Box`.
-TEST(Box, RecipCellTransposeTimesCellIsTwoPiIdentity) {
+///        Analytical identity.
+TEST(Box, RecipCellTransposeTimesCellIsTwoPiIdentity)
+{
     using ATV::units::pi;
     const double two_pi = 2.0 * pi;
 
@@ -169,16 +193,19 @@ TEST(Box, RecipCellTransposeTimesCellIsTwoPiIdentity) {
         const Mat3 recip = bx.recip_cell();
         Mat3 recip_T{};
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 recip_T(i, j) = recip(j, i);
+        }
         const Mat3 prod = mat_mul(recip_T, bx.cell());
         for (int i = 0; i < 3; ++i)
-            for (int j = 0; j < 3; ++j) {
+        {
+            for (int j = 0; j < 3; ++j)
+            {
                 const double expected = (i == j) ? two_pi : 0.0;
-                EXPECT_NEAR(prod(i, j), expected, tol)
-                    << tag << " recip^T*cell != 2πI at (" << i << "," << j
-                    << ")";
+                EXPECT_NEAR(prod(i, j), expected, tol) << tag << " recip^T*cell != 2πI at (" << i << "," << j << ")";
             }
+        }
     };
 
     check(Box::orthorhombic(5.0, 12.0, 9.0), 1e-12, "ortho");
@@ -190,7 +217,8 @@ TEST(Box, RecipCellTransposeTimesCellIsTwoPiIdentity) {
 }
 
 /// @brief `lengths()` = Euclidean norms of cell columns (not only diagonal).
-TEST(Box, LengthsAreCellColumnNorms) {
+TEST(Box, LengthsAreCellColumnNorms)
+{
     auto ortho = Box::cubic(10.0);
     const auto lo = ortho.lengths();
     EXPECT_NEAR(lo[0], 10.0, 1e-12);
@@ -211,15 +239,19 @@ TEST(Box, LengthsAreCellColumnNorms) {
     EXPECT_NEAR(lt[2], 5.0, 1e-12);
 }
 
-// ── ac-006: ortho min-image numerical parity ───────────────────────────
+// ── Ortho min-image numerical parity ───────────────────────────
 
-TEST(Box, MinImageMatchesOrthorhombicReference) {
+TEST(Box, MinImageMatchesOrthorhombicReference)
+{
     std::mt19937 rng(0xA70125u);
     std::uniform_real_distribution<double> Ldist(5.0, 50.0);
     std::uniform_real_distribution<double> dxdist(-2.0, 2.0); // multiplied by L
 
-    for (int trial = 0; trial < 10000; ++trial) {
-        const double Lx = Ldist(rng), Ly = Ldist(rng), Lz = Ldist(rng);
+    for (int trial = 0; trial < 10000; ++trial)
+    {
+        const double Lx = Ldist(rng);
+        const double Ly = Ldist(rng);
+        const double Lz = Ldist(rng);
         const auto bx = Box::orthorhombic(Lx, Ly, Lz);
 
         double dx0 = dxdist(rng) * Lx;
@@ -233,10 +265,14 @@ TEST(Box, MinImageMatchesOrthorhombicReference) {
         if (std::abs(dz0) > 1.5 * Lz)
             dz0 = std::copysign(1.5 * Lz - 1e-9, dz0);
 
-        double dx = dx0, dy = dy0, dz = dz0;
+        double dx = dx0;
+        double dy = dy0;
+        double dz = dz0;
         bx.min_image(dx, dy, dz);
 
-        double rdx = dx0, rdy = dy0, rdz = dz0;
+        double rdx = dx0;
+        double rdy = dy0;
+        double rdz = dz0;
         min_image_reference(rdx, rdy, rdz, bx.cell());
 
         EXPECT_NEAR(dx, rdx, 1e-12) << "trial=" << trial << " Lx=" << Lx;
@@ -250,9 +286,10 @@ TEST(Box, MinImageMatchesOrthorhombicReference) {
     }
 }
 
-// ── ac-007: triclinic min-image roundtrip identity ─────────────────────
+// ── Triclinic min-image roundtrip identity ─────────────────────
 
-TEST(Box, MinImageMatchesLatticeOracleForSingleShear) {
+TEST(Box, MinImageMatchesLatticeOracleForSingleShear)
+{
     Mat3 cell = Mat3::diagonal(10.0, 10.0, 10.0);
     cell(0, 1) = 1.5; // xy shear
     Box bx(cell);
@@ -260,13 +297,20 @@ TEST(Box, MinImageMatchesLatticeOracleForSingleShear) {
     std::mt19937 rng(0x7E1C0u);
     std::uniform_real_distribution<double> dist(-15.0, 15.0);
 
-    for (int trial = 0; trial < 1000; ++trial) {
-        const double dx0 = dist(rng), dy0 = dist(rng), dz0 = dist(rng);
+    for (int trial = 0; trial < 1000; ++trial)
+    {
+        const double dx0 = dist(rng);
+        const double dy0 = dist(rng);
+        const double dz0 = dist(rng);
 
-        double dx = dx0, dy = dy0, dz = dz0;
+        double dx = dx0;
+        double dy = dy0;
+        double dz = dz0;
         bx.min_image(dx, dy, dz);
 
-        double rdx = dx0, rdy = dy0, rdz = dz0;
+        double rdx = dx0;
+        double rdy = dy0;
+        double rdz = dz0;
         min_image_triclinic_reference(rdx, rdy, rdz, bx.cell(), bx.inv_cell());
 
         EXPECT_NEAR(dx, rdx, 1e-10);
@@ -279,7 +323,8 @@ TEST(Box, MinImageMatchesLatticeOracleForSingleShear) {
     EXPECT_LT(frob_norm(mat_sub(prod, identity_3x3())), 1e-12);
 }
 
-TEST(Box, MinImageMatchesLatticeOracleForTwoShears) {
+TEST(Box, MinImageMatchesLatticeOracleForTwoShears)
+{
     Mat3 cell = Mat3::diagonal(10.0, 12.0, 8.0);
     cell(0, 1) = 1.0;
     cell(0, 2) = 0.5;
@@ -289,9 +334,13 @@ TEST(Box, MinImageMatchesLatticeOracleForTwoShears) {
     Mat3 prod = mat_mul(bx.cell(), bx.inv_cell());
     EXPECT_LT(frob_norm(mat_sub(prod, identity_3x3())), 1e-12);
 
-    double dx = 9.0, dy = 11.0, dz = 7.0;
+    double dx = 9.0;
+    double dy = 11.0;
+    double dz = 7.0;
     bx.min_image(dx, dy, dz);
-    double rx = 9, ry = 11, rz = 7;
+    double rx = 9;
+    double ry = 11;
+    double rz = 7;
     min_image_triclinic_reference(rx, ry, rz, bx.cell(), bx.inv_cell());
     EXPECT_NEAR(dx, rx, 1e-12);
     EXPECT_NEAR(dy, ry, 1e-12);
@@ -300,13 +349,17 @@ TEST(Box, MinImageMatchesLatticeOracleForTwoShears) {
 
 // ── wrap_axis parity ───────────────────────────────────────────────────
 
-TEST(Box, WrapAxisMatchesFloorReference) {
+TEST(Box, WrapAxisMatchesFloorReference)
+{
     std::mt19937 rng(0xBEAD0u);
     std::uniform_real_distribution<double> Ldist(5.0, 50.0);
     std::uniform_real_distribution<double> qdist(-3.0, 3.0);
 
-    for (int trial = 0; trial < 10000; ++trial) {
-        const double Lx = Ldist(rng), Ly = Ldist(rng), Lz = Ldist(rng);
+    for (int trial = 0; trial < 10000; ++trial)
+    {
+        const double Lx = Ldist(rng);
+        const double Ly = Ldist(rng);
+        const double Lz = Ldist(rng);
         const auto bx = Box::orthorhombic(Lx, Ly, Lz);
 
         const double qx = qdist(rng) * Lx;
@@ -334,19 +387,25 @@ TEST(Box, WrapAxisMatchesFloorReference) {
     }
 }
 
-TEST(Box, WrapIntoWrapsEveryAxis) {
+TEST(Box, WrapIntoWrapsEveryAxis)
+{
     auto bx = Box::orthorhombic(10.0, 12.0, 8.0);
-    double x = 25.0, y = -5.0, z = 19.5;
+    double x = 25.0;
+    double y = -5.0;
+    double z = 19.5;
     bx.wrap_into(x, y, z, nullptr);
     EXPECT_DOUBLE_EQ(x, 5.0);
     EXPECT_DOUBLE_EQ(y, 7.0);
     EXPECT_DOUBLE_EQ(z, 3.5);
 }
 
-TEST(Box, WrapIntoCountsOrthorhombicTranslationsIntoImage) {
+TEST(Box, WrapIntoCountsOrthorhombicTranslationsIntoImage)
+{
     auto bx = Box::orthorhombic(10.0, 12.0, 8.0);
     // Far beyond an int8 counter: 1000 cells along x, -300 along y.
-    double x = 10000.0 + 5.0, y = -300.0 * 12.0 + 7.0, z = 19.5;
+    double x = 10000.0 + 5.0;
+    double y = -300.0 * 12.0 + 7.0;
+    double z = 19.5;
     ATV::ImageInt image[3] = {127, -128, 5};
     bx.wrap_into(x, y, z, image);
     EXPECT_NEAR(x, 5.0, 1e-9);
@@ -357,9 +416,12 @@ TEST(Box, WrapIntoCountsOrthorhombicTranslationsIntoImage) {
     EXPECT_EQ(image[2], 5 + 2);
 }
 
-TEST(Box, WrapIntoLeavesImageOfInsidePoint) {
+TEST(Box, WrapIntoLeavesImageOfInsidePoint)
+{
     auto bx = Box::orthorhombic(10.0, 12.0, 8.0);
-    double x = 0.0, y = 11.999, z = 4.0;
+    double x = 0.0;
+    double y = 11.999;
+    double z = 4.0;
     ATV::ImageInt image[3] = {3, -4, 0};
     bx.wrap_into(x, y, z, image);
     EXPECT_EQ(image[0], 3);
@@ -367,7 +429,8 @@ TEST(Box, WrapIntoLeavesImageOfInsidePoint) {
     EXPECT_EQ(image[2], 0);
 }
 
-TEST(Box, ToFractionalInvertsToCartesianForGeneralCell) {
+TEST(Box, ToFractionalInvertsToCartesianForGeneralCell)
+{
     const Box box(general_cell());
     const ATV::Vec3 fractional{-1.25, 2.5, .75};
     const auto r = box.to_cartesian(fractional);
@@ -376,10 +439,13 @@ TEST(Box, ToFractionalInvertsToCartesianForGeneralCell) {
         EXPECT_NEAR(restored[d], fractional[d], 1e-14);
 }
 
-TEST(Box, WrapIntoCountsGeneralCellImages) {
+TEST(Box, WrapIntoCountsGeneralCellImages)
+{
     const Box box(general_cell());
     const auto r = box.to_cartesian({-1.25, 2.5, .75});
-    double x = r[0], y = r[1], z = r[2];
+    double x = r[0];
+    double y = r[1];
+    double z = r[2];
     ATV::ImageInt image[3] = {0, 0, 0};
     box.wrap_into(x, y, z, image);
     const auto wrapped = box.to_fractional({x, y, z});
@@ -392,7 +458,8 @@ TEST(Box, WrapIntoCountsGeneralCellImages) {
     EXPECT_EQ(image[2], 0);
 }
 
-TEST(Box, CartesianBoundsEncloseGeneralCell) {
+TEST(Box, CartesianBoundsEncloseGeneralCell)
+{
     const Box box(general_cell());
     const auto [lo, hi] = box.cartesian_bounds({0, 0, 0}, {1, 1, 1});
     EXPECT_DOUBLE_EQ(lo[0], 0);
@@ -403,7 +470,8 @@ TEST(Box, CartesianBoundsEncloseGeneralCell) {
     EXPECT_DOUBLE_EQ(hi[2], 6.5);
 }
 
-TEST(Box, FaceHeightIsVolumeOverFaceArea) {
+TEST(Box, FaceHeightIsVolumeOverFaceArea)
+{
     const Mat3 h = general_cell();
     const Box box(h);
     const auto a = h * ATV::Vec3{1, 0, 0};
@@ -414,13 +482,17 @@ TEST(Box, FaceHeightIsVolumeOverFaceArea) {
     EXPECT_NEAR(box.face_height(2), box.volume() / a.cross(b).norm(), 1e-13);
 }
 
-TEST(Box, MinImagePreservesCartesianComponentsWhenTranslationIsZero) {
+TEST(Box, MinImagePreservesCartesianComponentsWhenTranslationIsZero)
+{
     Mat3 tilted = Mat3::diagonal(16, 20, 24);
     tilted(0, 1) = 2;
     tilted(0, 2) = 1;
     tilted(1, 2) = 3;
-    for (double sign : {-1., 1.}) {
-        double x = sign, y = sign, z = 0;
+    for (double sign : {-1., 1.})
+    {
+        double x = sign;
+        double y = sign;
+        double z = 0;
         Box(tilted).min_image(x, y, z);
         EXPECT_EQ(x, sign);
         EXPECT_EQ(y, sign);
@@ -433,34 +505,44 @@ TEST(Box, MinImagePreservesCartesianComponentsWhenTranslationIsZero) {
     // Babai selects b for (0, 5.25, 0) and zero for (4, 4.875, 0).
     // Enumeration must reverse both choices. At exactly a/2 nearbyint
     // retains the even seed, independently of the minimum norm.
-    for (auto r :
-         {// Translated residuals inside, on and outside the
-          // conservative radius of 2.5 along c.
-          ATV::Vec3{4, 10, 14.25}, ATV::Vec3{4, 10, 14.5},
-          ATV::Vec3{4, 10, 14.75}, ATV::Vec3{0, 5.25, 0},
-          ATV::Vec3{4, 4.875, 0}, ATV::Vec3{std::nextafter(5., 0.), 0, 0},
-          ATV::Vec3{5, 0, 0}, ATV::Vec3{std::nextafter(5., 6.), 0, 0}}) {
-        double rx = r[0], ry = r[1], rz = r[2];
+    for (auto r : {// Translated residuals inside, on and outside the
+                   // conservative radius of 2.5 along c.
+                   ATV::Vec3{4, 10, 14.25}, ATV::Vec3{4, 10, 14.5}, ATV::Vec3{4, 10, 14.75}, ATV::Vec3{0, 5.25, 0},
+                   ATV::Vec3{4, 4.875, 0}, ATV::Vec3{std::nextafter(5., 0.), 0, 0}, ATV::Vec3{5, 0, 0},
+                   ATV::Vec3{std::nextafter(5., 6.), 0, 0}})
+    {
+        double rx = r[0];
+        double ry = r[1];
+        double rz = r[2];
         min_image_triclinic_reference(rx, ry, rz, h, box.inv_cell());
-        double x = r[0], y = r[1], z = r[2];
+        double x = r[0];
+        double y = r[1];
+        double z = r[2];
         box.min_image(x, y, z);
         EXPECT_EQ(x * x + y * y + z * z, rx * rx + ry * ry + rz * rz);
         EXPECT_EQ(x, rx);
         EXPECT_EQ(y, ry);
         EXPECT_EQ(z, rz);
         if (r[0] == 5)
+        {
             EXPECT_EQ(x, 5);
+        }
     }
 }
 
-TEST(Box, MinImageFindsNearestImageWhereFractionalRoundingFails) {
+TEST(Box, MinImageFindsNearestImageWhereFractionalRoundingFails)
+{
     Mat3 h = Mat3::diagonal(10, 2, 8);
     h(0, 1) = 9;
     const Box box(h);
     const auto r = box.to_cartesian({.49, .49, 0});
-    double x = r[0], y = r[1], z = r[2];
+    double x = r[0];
+    double y = r[1];
+    double z = r[2];
     box.min_image(x, y, z);
-    double rx = r[0], ry = r[1], rz = r[2];
+    double rx = r[0];
+    double ry = r[1];
+    double rz = r[2];
     min_image_triclinic_reference(rx, ry, rz, h, box.inv_cell());
     EXPECT_NEAR(x, rx, 1e-12);
     EXPECT_NEAR(y, ry, 1e-12);
@@ -468,7 +550,8 @@ TEST(Box, MinImageFindsNearestImageWhereFractionalRoundingFails) {
     EXPECT_LT(x * x + y * y + z * z, r.norm_squared());
 }
 
-TEST(Box, SetCellRejectsSingularOrNonFiniteCellWithoutChange) {
+TEST(Box, SetCellRejectsSingularOrNonFiniteCellWithoutChange)
+{
     Box box = Box::cubic(5);
     const auto revision = box.revision();
     Mat3 singular = Mat3::identity();
@@ -482,9 +565,10 @@ TEST(Box, SetCellRejectsSingularOrNonFiniteCellWithoutChange) {
     EXPECT_DOUBLE_EQ(box.volume(), 125);
 }
 
-// ── ac-009: cache coherence after mutation ─────────────────────────────
+// ── Cache coherence after mutation ─────────────────────────────
 
-TEST(Box, ScaleIsotropicRefreshesCache) {
+TEST(Box, ScaleIsotropicRefreshesCache)
+{
     auto bx = Box::orthorhombic(10.0, 10.0, 10.0);
     bx.scale_isotropic(1.5);
     EXPECT_DOUBLE_EQ(bx.length(0), 15.0);
@@ -493,7 +577,8 @@ TEST(Box, ScaleIsotropicRefreshesCache) {
     EXPECT_NEAR(bx.cell()(2, 2) * bx.inv_cell()(2, 2), 1.0, 1e-12);
 }
 
-TEST(Box, ScaleIsotropicShiftsMinImageBoundary) {
+TEST(Box, ScaleIsotropicShiftsMinImageBoundary)
+{
     auto bx = Box::orthorhombic(10.0, 10.0, 10.0);
     bx.scale_isotropic(1.5); // L = 15 → half_L = 7.5
     double dx = 9.0;
@@ -503,7 +588,8 @@ TEST(Box, ScaleIsotropicShiftsMinImageBoundary) {
     EXPECT_NEAR(dx, 9.0 - 15.0, 1e-12); // -6.0
 }
 
-TEST(Box, ScaleDiagonalScalesEachAxis) {
+TEST(Box, ScaleDiagonalScalesEachAxis)
+{
     auto bx = Box::orthorhombic(10.0, 10.0, 10.0);
     bx.scale_diagonal(1.0, 2.0, 3.0);
     EXPECT_DOUBLE_EQ(bx.length(0), 10.0);
@@ -513,7 +599,8 @@ TEST(Box, ScaleDiagonalScalesEachAxis) {
     EXPECT_NEAR(bx.cell()(2, 2) * bx.inv_cell()(2, 2), 1.0, 1e-12);
 }
 
-TEST(Box, ScaleAxisScalesOneAxis) {
+TEST(Box, ScaleAxisScalesOneAxis)
+{
     auto bx = Box::orthorhombic(10.0, 10.0, 10.0);
     bx.scale_axis(1, 0.5);
     EXPECT_DOUBLE_EQ(bx.length(0), 10.0);
@@ -522,7 +609,8 @@ TEST(Box, ScaleAxisScalesOneAxis) {
     EXPECT_NEAR(bx.cell()(1, 1) * bx.inv_cell()(1, 1), 1.0, 1e-12);
 }
 
-TEST(Box, SetCellRefreshesCache) {
+TEST(Box, SetCellRefreshesCache)
+{
     Box empty;
     empty.set_cell(Mat3::cubic(5.0));
     EXPECT_DOUBLE_EQ(empty.length(0), 5.0);
@@ -542,7 +630,8 @@ TEST(Box, SetCellRefreshesCache) {
     EXPECT_LT(frob_norm(mat_sub(prod, identity_3x3())), 1e-12);
 }
 
-TEST(Box, RevisionAdvancesOnEveryMutationAndAssignment) {
+TEST(Box, RevisionAdvancesOnEveryMutationAndAssignment)
+{
     auto box = Box::cubic(10.0);
     const auto initial = box.revision();
     box.scale_isotropic(1.0);
@@ -560,9 +649,10 @@ TEST(Box, RevisionAdvancesOnEveryMutationAndAssignment) {
     EXPECT_DOUBLE_EQ(box.length(1), 9.0);
 }
 
-// ── ac-008: xsimd batch parity ─────────────────────────────────────────
+// ── xsimd batch parity ─────────────────────────────────────────
 
-TEST(Box, MinImageBatchMatchesScalarMinImage) {
+TEST(Box, MinImageBatchMatchesScalarMinImage)
+{
     using batch_t = xsimd::batch<double>;
     constexpr std::size_t W = batch_t::size;
 
@@ -571,9 +661,13 @@ TEST(Box, MinImageBatchMatchesScalarMinImage) {
     std::mt19937 rng(0xBA7C0u);
     std::uniform_real_distribution<double> dist(-8.0, 8.0);
 
-    for (int trial = 0; trial < 1000; ++trial) {
-        alignas(64) double xb[16] = {}, yb[16] = {}, zb[16] = {};
-        for (std::size_t lane = 0; lane < W; ++lane) {
+    for (int trial = 0; trial < 1000; ++trial)
+    {
+        alignas(64) double xb[16] = {};
+        alignas(64) double yb[16] = {};
+        alignas(64) double zb[16] = {};
+        for (std::size_t lane = 0; lane < W; ++lane)
+        {
             xb[lane] = dist(rng) * bx.length(0);
             yb[lane] = dist(rng) * bx.length(1);
             zb[lane] = dist(rng) * bx.length(2);
@@ -584,15 +678,20 @@ TEST(Box, MinImageBatchMatchesScalarMinImage) {
         batch_t bdz = batch_t::load_aligned(zb);
         bx.min_image_batch(bdx, bdy, bdz);
 
-        alignas(64) double bxr[16], byr[16], bzr[16];
+        alignas(64) double bxr[16];
+        alignas(64) double byr[16];
+        alignas(64) double bzr[16];
         bdx.store_aligned(bxr);
         bdy.store_aligned(byr);
         bdz.store_aligned(bzr);
 
-        for (std::size_t lane = 0; lane < W; ++lane) {
-            double sx = xb[lane], sy = yb[lane], sz = zb[lane];
+        for (std::size_t lane = 0; lane < W; ++lane)
+        {
+            double sx = xb[lane];
+            double sy = yb[lane];
+            double sz = zb[lane];
             bx.min_image(sx, sy, sz);
-            // Both paths use the same division and nearest-integer reduction.
+            // Both paths use the same reciprocal and nearest-integer reduction.
             EXPECT_EQ(bxr[lane], sx) << "trial=" << trial << " lane=" << lane;
             EXPECT_EQ(byr[lane], sy);
             EXPECT_EQ(bzr[lane], sz);
@@ -600,7 +699,8 @@ TEST(Box, MinImageBatchMatchesScalarMinImage) {
     }
 }
 
-TEST(Box, MinImageHandlesExtremeIntegerShear) {
+TEST(Box, MinImageHandlesExtremeIntegerShear)
+{
     // The same Z^3 lattice in a catastrophically skew basis. The old
     // reciprocal-box loop started beyond 2^53, where double += 1 stalls.
     Mat3 h = Mat3::identity();
@@ -609,17 +709,23 @@ TEST(Box, MinImageHandlesExtremeIntegerShear) {
     const Box box(h);
     // Enumerate in the equivalent unit basis on both sides of the
     // interior certificate, including its strict boundary.
-    for (double u : {std::nextafter(.25, 0.), .25, std::nextafter(.25, 1.)}) {
-        double x = u, y = 0, z = 0;
-        double rx = x, ry = y, rz = z;
-        min_image_triclinic_reference(rx, ry, rz, Mat3::identity(),
-                                      Mat3::identity());
+    for (double u : {std::nextafter(.25, 0.), .25, std::nextafter(.25, 1.)})
+    {
+        double x = u;
+        double y = 0;
+        double z = 0;
+        double rx = x;
+        double ry = y;
+        double rz = z;
+        min_image_triclinic_reference(rx, ry, rz, Mat3::identity(), Mat3::identity());
         box.min_image(x, y, z);
         EXPECT_EQ(x, rx);
         EXPECT_EQ(y, ry);
         EXPECT_EQ(z, rz);
     }
-    double x = .25, y = .49, z = -.2;
+    double x = .25;
+    double y = .49;
+    double z = -.2;
     box.min_image(x, y, z);
     EXPECT_NEAR(x, .25, 1e-13);
     EXPECT_NEAR(y, .49, 1e-13);
@@ -640,7 +746,8 @@ TEST(Box, MinImageHandlesExtremeIntegerShear) {
     EXPECT_NEAR(z, -.2, 1e-13);
 }
 
-TEST(Box, MinImageMatchesLatticeOracleForRotatedCell) {
+TEST(Box, MinImageMatchesLatticeOracleForRotatedCell)
+{
     Mat3 h = Mat3::diagonal(4, 3, 5);
     h(0, 1) = 2.7;
     h(1, 2) = -.8;
@@ -654,8 +761,10 @@ TEST(Box, MinImageMatchesLatticeOracleForRotatedCell) {
     const Box box(h);
     // Direct subtraction of a single lattice vector preserves the
     // structural zeros of a short Cartesian residual in a rotated cell.
-    for (int j = 0; j < 3; ++j) {
-        for (double sign : {-1., 1.}) {
+    for (int j = 0; j < 3; ++j)
+    {
+        for (double sign : {-1., 1.})
+        {
             double x = sign * h(0, j) + .25;
             double y = sign * h(1, j);
             double z = sign * h(2, j);
@@ -666,9 +775,14 @@ TEST(Box, MinImageMatchesLatticeOracleForRotatedCell) {
             EXPECT_EQ(z, 0);
         }
     }
-    for (double tiny : {0., 1e-30}) {
-        double x = 1.125, y = -.375, z = tiny;
-        double rx = x, ry = y, rz = z;
+    for (double tiny : {0., 1e-30})
+    {
+        double x = 1.125;
+        double y = -.375;
+        double z = tiny;
+        double rx = x;
+        double ry = y;
+        double rz = z;
         min_image_triclinic_reference(rx, ry, rz, h, box.inv_cell());
         EXPECT_EQ(rx, x);
         EXPECT_EQ(ry, y);
@@ -689,11 +803,15 @@ TEST(Box, MinImageMatchesLatticeOracleForRotatedCell) {
     }
     std::mt19937 rng(147u);
     std::uniform_real_distribution<double> fraction(-1.5, 1.5);
-    for (int trial = 0; trial < 80; ++trial) {
-        const auto r =
-            h * ATV::Vec3{fraction(rng), fraction(rng), fraction(rng)};
-        double x = r[0], y = r[1], z = r[2];
-        double rx = x, ry = y, rz = z;
+    for (int trial = 0; trial < 80; ++trial)
+    {
+        const auto r = h * ATV::Vec3{fraction(rng), fraction(rng), fraction(rng)};
+        double x = r[0];
+        double y = r[1];
+        double z = r[2];
+        double rx = x;
+        double ry = y;
+        double rz = z;
         min_image_triclinic_reference(rx, ry, rz, h, box.inv_cell());
         box.min_image(x, y, z);
         EXPECT_NEAR(x, rx, 2e-12);
@@ -702,7 +820,8 @@ TEST(Box, MinImageMatchesLatticeOracleForRotatedCell) {
     }
 }
 
-TEST(Box, ConstructorKeepsSignedTransformForNegativeDiagonal) {
+TEST(Box, ConstructorKeepsSignedTransformForNegativeDiagonal)
+{
     const Box box(Mat3::diagonal(-4, -5, 6));
     EXPECT_FALSE(box.is_orthorhombic());
     EXPECT_DOUBLE_EQ(box.volume(), 120);
@@ -710,23 +829,29 @@ TEST(Box, ConstructorKeepsSignedTransformForNegativeDiagonal) {
     const auto r = box.to_cartesian({.25, .3, .4});
     EXPECT_DOUBLE_EQ(r[0], -1);
     EXPECT_DOUBLE_EQ(r[1], -1.5);
-    double x = 3.2, y = -4.1, z = 5.3;
+    double x = 3.2;
+    double y = -4.1;
+    double z = 5.3;
     box.min_image(x, y, z);
     EXPECT_NEAR(x, -.8, 1e-13);
     EXPECT_NEAR(y, .9, 1e-13);
     EXPECT_NEAR(z, -.7, 1e-13);
 }
 
-TEST(Box, OrthorhombicRejectsNonPositiveLengths) {
+TEST(Box, OrthorhombicRejectsNonPositiveLengths)
+{
     EXPECT_THROW(Box::orthorhombic(-4, -5, 6), std::invalid_argument);
     EXPECT_THROW(Box::cubic(0), std::invalid_argument);
 }
 
-TEST(Box, WrapIntoKeepsTinyNegativeFractionAtLowerFace) {
+TEST(Box, WrapIntoKeepsTinyNegativeFractionAtLowerFace)
+{
     Mat3 h = Mat3::diagonal(4, 5, 6);
     h(0, 1) = 1;
     const Box box(h);
-    double x = -1e-300, y = 0, z = 0;
+    double x = -1e-300;
+    double y = 0;
+    double z = 0;
     // The fraction rounds back to 0, not to the upper face: no lattice
     // vector was removed, so the image must not move either.
     ATV::ImageInt image[3] = {0, 0, 0};
@@ -735,16 +860,20 @@ TEST(Box, WrapIntoKeepsTinyNegativeFractionAtLowerFace) {
     EXPECT_EQ(image[1], 0);
     EXPECT_EQ(image[2], 0);
     const auto f = box.to_fractional({x, y, z});
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         EXPECT_GE(f[d], 0);
         EXPECT_LT(f[d], 1);
     }
     EXPECT_DOUBLE_EQ(x, 0);
 }
 
-TEST(Box, WrapIntoLeavesOpenAxisAndImageUnchanged) {
+TEST(Box, WrapIntoLeavesOpenAxisAndImageUnchanged)
+{
     Box box(Mat3::cubic(8), {true, false, true});
-    double x = -1, y = 8, z = 9;
+    double x = -1;
+    double y = 8;
+    double z = 9;
     ATV::ImageInt images[3]{};
     box.wrap_into(x, y, z, images);
     EXPECT_EQ(x, 7);
@@ -755,9 +884,12 @@ TEST(Box, WrapIntoLeavesOpenAxisAndImageUnchanged) {
     EXPECT_EQ(images[2], 1);
 }
 
-TEST(Box, MinImagePreservesSeparationAcrossOpenFaces) {
+TEST(Box, MinImagePreservesSeparationAcrossOpenFaces)
+{
     Box box(Mat3::cubic(8), {false, true, true});
-    double x = 7, y = -7, z = 7;
+    double x = 7;
+    double y = -7;
+    double z = 7;
     box.min_image(x, y, z);
     EXPECT_EQ(x, 7);
     EXPECT_EQ(y, 1);

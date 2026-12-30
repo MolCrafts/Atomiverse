@@ -15,21 +15,27 @@
 
 using ATV::cuda::pw::internal::veff_assemble_g;
 
-namespace {
-void* dmalloc(size_t bytes) {
+namespace
+{
+void* dmalloc(size_t bytes)
+{
     void* p = nullptr;
     EXPECT_EQ(cudaMalloc(&p, bytes), cudaSuccess);
     return p;
 }
 } // namespace
 
-TEST(Veff, VeffAssembleGMatchesHostSum) {
+TEST(Veff, VeffAssembleGMatchesHostSum)
+{
     const int n_g = 3333;
-    std::vector<cufftDoubleComplex> vloc(n_g), vh(n_g), vxc(n_g);
+    std::vector<cufftDoubleComplex> vloc(n_g);
+    std::vector<cufftDoubleComplex> vh(n_g);
+    std::vector<cufftDoubleComplex> vxc(n_g);
     std::mt19937 rng(99);
     std::uniform_real_distribution<double> d(-2, 2);
     double max_im_vloc = 0;
-    for (int i = 0; i < n_g; ++i) {
+    for (int i = 0; i < n_g; ++i)
+    {
         vloc[i] = {d(rng), d(rng)};
         vh[i] = {d(rng), d(rng)};
         vxc[i] = {d(rng), d(rng)};
@@ -38,31 +44,24 @@ TEST(Veff, VeffAssembleGMatchesHostSum) {
     // Guard the guard: the inputs must actually exercise Im[V_loc].
     ASSERT_GT(max_im_vloc, 0.1);
 
-    auto* d_vloc = static_cast<cufftDoubleComplex*>(
-        dmalloc(n_g * sizeof(cufftDoubleComplex)));
-    auto* d_vh = static_cast<cufftDoubleComplex*>(
-        dmalloc(n_g * sizeof(cufftDoubleComplex)));
-    auto* d_vxc = static_cast<cufftDoubleComplex*>(
-        dmalloc(n_g * sizeof(cufftDoubleComplex)));
-    auto* d_veff = static_cast<cufftDoubleComplex*>(
-        dmalloc(n_g * sizeof(cufftDoubleComplex)));
+    auto* d_vloc = static_cast<cufftDoubleComplex*>(dmalloc(n_g * sizeof(cufftDoubleComplex)));
+    auto* d_vh = static_cast<cufftDoubleComplex*>(dmalloc(n_g * sizeof(cufftDoubleComplex)));
+    auto* d_vxc = static_cast<cufftDoubleComplex*>(dmalloc(n_g * sizeof(cufftDoubleComplex)));
+    auto* d_veff = static_cast<cufftDoubleComplex*>(dmalloc(n_g * sizeof(cufftDoubleComplex)));
 
-    cudaMemcpy(d_vloc, vloc.data(), n_g * sizeof(cufftDoubleComplex),
-               cudaMemcpyHostToDevice);
-    cudaMemcpy(d_vh, vh.data(), n_g * sizeof(cufftDoubleComplex),
-               cudaMemcpyHostToDevice);
-    cudaMemcpy(d_vxc, vxc.data(), n_g * sizeof(cufftDoubleComplex),
-               cudaMemcpyHostToDevice);
+    cudaMemcpy(d_vloc, vloc.data(), n_g * sizeof(cufftDoubleComplex), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_vh, vh.data(), n_g * sizeof(cufftDoubleComplex), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_vxc, vxc.data(), n_g * sizeof(cufftDoubleComplex), cudaMemcpyHostToDevice);
 
     veff_assemble_g(d_vloc, d_vh, d_vxc, d_veff, n_g);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<cufftDoubleComplex> veff(n_g);
-    cudaMemcpy(veff.data(), d_veff, n_g * sizeof(cufftDoubleComplex),
-               cudaMemcpyDeviceToHost);
+    cudaMemcpy(veff.data(), d_veff, n_g * sizeof(cufftDoubleComplex), cudaMemcpyDeviceToHost);
 
     double max_err = 0;
-    for (int i = 0; i < n_g; ++i) {
+    for (int i = 0; i < n_g; ++i)
+    {
         double rx = vloc[i].x + vh[i].x + vxc[i].x;
         double ry = vloc[i].y + vh[i].y + vxc[i].y;
         max_err = std::max(max_err, std::abs(veff[i].x - rx));
@@ -77,38 +76,36 @@ TEST(Veff, VeffAssembleGMatchesHostSum) {
 }
 
 // In-place aliasing onto the V_xc buffer.
-TEST(Veff, VeffAssembleGSupportsInPlaceAliasing) {
+TEST(Veff, VeffAssembleGSupportsInPlaceAliasing)
+{
     const int n_g = 777;
-    std::vector<cufftDoubleComplex> vloc(n_g), vh(n_g), vxc(n_g);
+    std::vector<cufftDoubleComplex> vloc(n_g);
+    std::vector<cufftDoubleComplex> vh(n_g);
+    std::vector<cufftDoubleComplex> vxc(n_g);
     std::mt19937 rng(3);
     std::uniform_real_distribution<double> d(-1, 1);
-    for (int i = 0; i < n_g; ++i) {
+    for (int i = 0; i < n_g; ++i)
+    {
         vloc[i] = {d(rng), d(rng)};
         vh[i] = {d(rng), d(rng)};
         vxc[i] = {d(rng), d(rng)};
     }
-    auto* d_vloc = static_cast<cufftDoubleComplex*>(
-        dmalloc(n_g * sizeof(cufftDoubleComplex)));
-    auto* d_vh = static_cast<cufftDoubleComplex*>(
-        dmalloc(n_g * sizeof(cufftDoubleComplex)));
-    auto* d_vxc = static_cast<cufftDoubleComplex*>(
-        dmalloc(n_g * sizeof(cufftDoubleComplex)));
-    cudaMemcpy(d_vloc, vloc.data(), n_g * sizeof(cufftDoubleComplex),
-               cudaMemcpyHostToDevice);
-    cudaMemcpy(d_vh, vh.data(), n_g * sizeof(cufftDoubleComplex),
-               cudaMemcpyHostToDevice);
-    cudaMemcpy(d_vxc, vxc.data(), n_g * sizeof(cufftDoubleComplex),
-               cudaMemcpyHostToDevice);
+    auto* d_vloc = static_cast<cufftDoubleComplex*>(dmalloc(n_g * sizeof(cufftDoubleComplex)));
+    auto* d_vh = static_cast<cufftDoubleComplex*>(dmalloc(n_g * sizeof(cufftDoubleComplex)));
+    auto* d_vxc = static_cast<cufftDoubleComplex*>(dmalloc(n_g * sizeof(cufftDoubleComplex)));
+    cudaMemcpy(d_vloc, vloc.data(), n_g * sizeof(cufftDoubleComplex), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_vh, vh.data(), n_g * sizeof(cufftDoubleComplex), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_vxc, vxc.data(), n_g * sizeof(cufftDoubleComplex), cudaMemcpyHostToDevice);
 
     veff_assemble_g(d_vloc, d_vh, d_vxc, d_vxc, n_g); // output aliases V_xc
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<cufftDoubleComplex> veff(n_g);
-    cudaMemcpy(veff.data(), d_vxc, n_g * sizeof(cufftDoubleComplex),
-               cudaMemcpyDeviceToHost);
+    cudaMemcpy(veff.data(), d_vxc, n_g * sizeof(cufftDoubleComplex), cudaMemcpyDeviceToHost);
 
     double max_err = 0;
-    for (int i = 0; i < n_g; ++i) {
+    for (int i = 0; i < n_g; ++i)
+    {
         double rx = vloc[i].x + vh[i].x + vxc[i].x;
         double ry = vloc[i].y + vh[i].y + vxc[i].y;
         max_err = std::max(max_err, std::abs(veff[i].x - rx));

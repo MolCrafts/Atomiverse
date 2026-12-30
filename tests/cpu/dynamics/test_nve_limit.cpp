@@ -11,7 +11,8 @@
 #include "atomiverse/cpu/component/timestep_protocol.h"
 #include "atomiverse/cpu/dynamics/nve_limit.h"
 
-namespace {
+namespace
+{
 
 constexpr double kDt = 0.5;   // [fs] — the nuclear timestep under test
 constexpr double kXmax = 0.1; // [Å]  — NVELimit displacement cap
@@ -19,34 +20,42 @@ constexpr double kXmax = 0.1; // [Å]  — NVELimit displacement cap
 } // namespace
 
 /// The ctor is `(dt, xmax)`: the published timestep is the first argument.
-TEST(NVELimit, AsTimestepProviderPublishesConstructorTimestep) {
+TEST(NVELimit, AsTimestepProviderPublishesConstructorTimestep)
+{
     ATV::cpu::md::NVELimit nve{kDt, kXmax};
     const ATV::cpu::TimestepProvider* p = nve.as_timestep_provider();
     ASSERT_NE(p, nullptr) << "NVELimit must be a TimestepProvider";
     EXPECT_DOUBLE_EQ(p->timestep(), kDt);
 }
 
-TEST(NVELimit, ConstructorRejectsInvalidTimeOrDistance) {
-    for (double bad : {0., -1., std::numeric_limits<double>::infinity(),
-                       std::numeric_limits<double>::quiet_NaN()}) {
+TEST(NVELimit, ConstructorRejectsInvalidTimeOrDistance)
+{
+    for (double bad : {0., -1., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+    {
         EXPECT_THROW(ATV::cpu::md::NVELimit(bad, kXmax), std::invalid_argument);
         EXPECT_THROW(ATV::cpu::md::NVELimit(kDt, bad), std::invalid_argument);
     }
 }
 
-TEST(NVELimit, BuildRejectsNegativeOrNonfiniteMass) {
+TEST(NVELimit, BuildRejectsMassThatIsNotPositive)
+{
     using namespace ATV;
     cpu::Context ctx;
     cpu::Frame f(1);
     cpu::md::NVELimit limit(kDt, kXmax);
-    for (double bad : {-1., std::numeric_limits<double>::infinity(),
-                       std::numeric_limits<double>::quiet_NaN()}) {
+    for (double bad : {0., -1., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+    {
         f.span(kAtom_mass)[0] = bad;
         EXPECT_THROW(limit.build({ctx, f}), std::invalid_argument);
     }
+    // The one zero that VirtualSites declares.
+    f.span(kAtom_mass)[0] = 0;
+    ctx.md.n_massless_sites = 1;
+    EXPECT_NO_THROW(limit.build({ctx, f}));
 }
 
-TEST(NVELimit, LaunchCapsVectorAfterBothKicksAndDriftsOnlyOnce) {
+TEST(NVELimit, LaunchCapsVectorAfterBothKicksAndDriftsOnlyOnce)
+{
     using namespace ATV;
     cpu::Context ctx;
     ctx.units = units::from_style("lj");

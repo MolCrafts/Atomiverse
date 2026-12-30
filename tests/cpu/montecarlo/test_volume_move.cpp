@@ -20,30 +20,29 @@ using namespace ATV;
 using Verb = cpu::mc::Transaction::Verb;
 using atv_test::montecarlo::MoverHarness;
 
-TEST(VolumeMove, ConstructorRejectsNonPositiveDvMax) {
+TEST(VolumeMove, ConstructorRejectsNonPositiveDvMax)
+{
     EXPECT_THROW((cpu::mc::VolumeMove{0.0}), std::invalid_argument);
     EXPECT_THROW((cpu::mc::VolumeMove{-1.0}), std::invalid_argument);
 }
 
-TEST(VolumeMove, LaunchRescalesBoxAndEveryCoordinateIsotropically) {
+TEST(VolumeMove, LaunchRescalesBoxAndEveryCoordinateIsotropically)
+{
     MoverHarness h{3};
     const cpu::Frame before = h.frame;
     cpu::mc::VolumeMove mv{100.0};
     mv.launch(h.launch());
 
-    ASSERT_EQ(h.txn.verb, Verb::Box);
-    ASSERT_EQ(h.txn.size(), 3u); // every row snapshotted
-    const double s =
-        h.frame.box.length(0) / before.box.length(0); // isotropic factor
+    ASSERT_EQ(h.txn.verb(), Verb::Box);
+    ASSERT_EQ(h.txn.size(), 3u);                                   // every row snapshotted
+    const double s = h.frame.box.length(0) / before.box.length(0); // isotropic factor
     EXPECT_NEAR(h.frame.box.length(1), before.box.length(1) * s, 1e-12);
     EXPECT_NEAR(h.frame.box.length(2), before.box.length(2) * s, 1e-12);
-    for (int i = 0; i < 3; ++i) {
-        EXPECT_EQ(h.frame.span(ATV::kAtom_x)[i],
-                  static_cast<StorageReal>(before.span(ATV::kAtom_x)[i] * s));
-        EXPECT_EQ(h.frame.span(ATV::kAtom_y)[i],
-                  static_cast<StorageReal>(before.span(ATV::kAtom_y)[i] * s));
-        EXPECT_EQ(h.frame.span(ATV::kAtom_z)[i],
-                  static_cast<StorageReal>(before.span(ATV::kAtom_z)[i] * s));
+    for (int i = 0; i < 3; ++i)
+    {
+        EXPECT_EQ(h.frame.span(ATV::kAtom_x)[i], static_cast<StorageReal>(before.span(ATV::kAtom_x)[i] * s));
+        EXPECT_EQ(h.frame.span(ATV::kAtom_y)[i], static_cast<StorageReal>(before.span(ATV::kAtom_y)[i] * s));
+        EXPECT_EQ(h.frame.span(ATV::kAtom_z)[i], static_cast<StorageReal>(before.span(ATV::kAtom_z)[i] * s));
     }
     // ΔV bounded by δV.
     const double v0 = before.box.volume();
@@ -55,23 +54,29 @@ TEST(VolumeMove, LaunchRescalesBoxAndEveryCoordinateIsotropically) {
     EXPECT_EQ(h.frame.box.cell()(2, 2), before.box.cell()(2, 2));
 }
 
-TEST(VolumeMove, LaunchProposesNothingWhenDrawClampsVolume) {
+TEST(VolumeMove, LaunchProposesNothingWhenDrawClampsVolume)
+{
     MoverHarness h{2};
     h.frame.box.set_cell(Mat3::diagonal(1.0, 1.0, 1.0)); // V = 1 Å³
-    cpu::mc::VolumeMove mv{1e6}; // most draws land below V' <= 0
+    cpu::mc::VolumeMove mv{1e6};                         // most draws land below V' <= 0
     int none_seen = 0;
-    for (int k = 0; k < 50; ++k) {
+    for (int k = 0; k < 50; ++k)
+    {
         mv.launch(h.launch());
-        if (h.txn.verb == Verb::None) {
+        if (h.txn.verb() == Verb::None)
+        {
             ++none_seen;
-        } else {
+        }
+        else
+        {
             h.txn.rollback(h.frame); // keep V at 1 Å³ for the next draw
         }
     }
     EXPECT_GT(none_seen, 0); // ~50% of draws are negative-volume clamps
 }
 
-TEST(VolumeMove, LaunchSkipsBootstrapPass) {
+TEST(VolumeMove, LaunchSkipsBootstrapPass)
+{
     MoverHarness h{2};
     const cpu::Frame before = h.frame;
     cpu::mc::VolumeMove mv{10.0};

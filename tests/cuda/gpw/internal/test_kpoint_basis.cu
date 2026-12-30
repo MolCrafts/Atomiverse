@@ -10,7 +10,8 @@
 
 using ATV::cuda::gpw::internal::KpointBasisDevice;
 
-TEST(KpointBasisDevice, ConstructorRejectsEmptyOrInconsistentBasisGrid) {
+TEST(KpointBasisDevice, ConstructorRejectsEmptyOrInconsistentBasisGrid)
+{
     ATV::cpu::gpw::internal::KpointBasisGrid kbg;
     EXPECT_THROW(KpointBasisDevice(nullptr, kbg), std::invalid_argument);
     kbg.nb = 2;

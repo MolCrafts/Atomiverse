@@ -10,7 +10,8 @@
 
 using namespace ATV;
 
-TEST(BondedTupleCache, StaleIsTrueExactlyWhenRowsChange) {
+TEST(BondedTupleCache, StaleIsTrueExactlyWhenRowsChange)
+{
     cpu::Frame f(3);
     cpu::Context ctx;
     const cpu::LaunchContext lc{ctx, f, 0, 0};

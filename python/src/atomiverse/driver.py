@@ -11,19 +11,19 @@ from atomiverse._units import resolve as _resolve_units
 
 
 def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
-    """Compute energy (and any evaluator-specific properties) for one fixed
-    geometry — a *single point*, as opposed to a trajectory or an
-    optimization.
+    """Compute the energy of one fixed geometry — a *single point*, as
+    opposed to a trajectory or an optimization.
 
-    Energy lands in the frame's typed ``meta`` map (run units); charge-capable
-    evaluators (AM1) write per-atom charges [e] back into the same
-    ``molpy.Frame``. The evaluator is borrowed — inspect
-    ``evaluator.last_result()`` afterwards for solver-internal quantities.
+    For a method with ``run(frame)`` (Gaussian SCF, plane waves, every
+    semiempirical method) this is exactly ``evaluator.run(frame)``: the energy
+    goes to the frame's typed ``meta`` map in run units, charge-capable
+    methods write the atom charges, and force columns are neither created nor
+    changed. Call ``evaluator.calc_forces(frame)`` for forces. The evaluator is
+    borrowed; read its ``last_*()`` methods afterwards for further results.
 
-    A method's public ``run(frame)`` entry owns its standalone solve (Gaussian
-    SCF, PW and DFTB2). Evaluator components use the C++ ``Evaluate`` preset.
-    AM1 keeps its MPI single-point task; generic components reject launcher
-    mode when no task payload can represent them.
+    A force-field term has no ``run``. It goes through one ``Evaluate`` pass,
+    which writes energy and forces, and it rejects the MPI launcher when no
+    task payload can represent it. Under the launcher AM1 runs as an MPI task.
 
     Parameters
     ----------
@@ -31,8 +31,6 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
         System state, updated in place in the run's units.
     evaluator : method or evaluator component
         A method with ``run(frame)``, or a native evaluator Component.
-        Forces follow that object's run policy; use ``forces(frame)`` when
-        the method's standalone run is energy-only.
     device : str, optional
         Execution backend, ``"cpu"`` or ``"cuda"``. The method must use
         the same backend; unavailable bindings fail before compute.
@@ -55,25 +53,16 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
     method_device = getattr(evaluator, "device", "cpu")
     if method_device != device:
         raise ValueError(f"Method device={method_device!r} does not match requested device={device!r}")
+    run = getattr(evaluator, "calc_energy", None)
+    if callable(run):
+        run(frame)
+        return
     if device == "cuda" or (
-        has_domain("potentials") and isinstance(evaluator, (_cpp.GbObc1, _cpp.GbObc2))
+        has_domain("potentials") and isinstance(evaluator, (_cpp.GbObc1, _cpp.GbObc2, _cpp.PbSphere))
     ):
         evaluation = Evaluate(device=device, units=_cpp._frame_run_style(frame))
         evaluation.set_evaluator(evaluator)
         evaluation.run(frame)
-        return
-    # Preserve AM1's existing single-point/MPI task behavior, including forces.
-    if has_domain("am1") and isinstance(evaluator, _cpp.AM1):
-        _cpp.single_point(frame, evaluator)
-        return
-    if has_domain("am1") and isinstance(evaluator, (_cpp.RM1, _cpp.MNDO, _cpp.PM3)):
-        evaluator.forces(frame)
-        return
-    # Methods own their standalone Frame entry. This also covers PW and
-    # DFTB2 without a second per-family list of supported methods.
-    run = getattr(evaluator, "run", None)
-    if callable(run):
-        run(frame)
         return
     if isinstance(evaluator, _cpp._Component):
         _cpp._single_point_component(frame, evaluator)
@@ -81,29 +70,28 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
         hint = (
             ""
             if has_domain("am1")
-            else "; the NDDO evaluators (AM1, RM1, MNDO, PM3) need an "
-            "extension built with ATV_BUILD_SEMIEMPIRICAL"
+            else "; the NDDO evaluators (AM1, RM1, MNDO, PM3) need an extension built with ATV_BUILD_SEMIEMPIRICAL"
         )
         raise TypeError(
             f"single_point cannot run {type(evaluator).__name__}: "
-            "expected a method with run(frame) or an evaluator component" + hint
+            "expected a method with calc_energy(frame) or an evaluator component" + hint
         )
 
 
 class Evaluate:
     """One native energy, force or charge evaluation with owned terms or borrowed methods.
 
-    ``units`` is the run's LAMMPS ``units`` style (see
-    :class:`atomiverse.MD`); default :func:`atomiverse.units_style`.
+    ``units`` is the run's unit style (see
+    :class:`atomiverse.md.MD`); default :func:`atomiverse.units.units_style`.
     """
 
     def __init__(self, device: str = "cpu", units: str | None = None) -> None:
-        self.device = device
+        self._device = device
         self._gasteiger = None
         self._qeq = None
         self._has_terms = False
+        self._has_group_observer = False
         self._multipole_source = None
-        self._has_sw = False
         self._harmonic_only = False
         self._work_cache = None
         self._charge_source: str | None = None
@@ -114,8 +102,13 @@ class Evaluate:
         self._cpp.set_units(_resolve_units(units))
         self._built = False
 
+    @property
+    def device(self) -> str:
+        """Backend of this driver, ``"cpu"`` or ``"cuda"``."""
+        return self._device
+
     def set_units(self, style: str):
-        """LAMMPS ``units <style>`` of this run (before the first ``run``)."""
+        """Set the unit style of this run (before the first ``run``)."""
         self._cpp.set_units(style)
         # The style's defaults (neighbor skin, …) are applied at build.
         self._built = False
@@ -123,7 +116,7 @@ class Evaluate:
 
     @property
     def units_style(self) -> str:
-        """LAMMPS ``units`` style of this run."""
+        """Unit style of this run."""
         return self._cpp.units_style
 
     def set_evaluator(self, method: object, *, multipoles: bool = False):
@@ -136,9 +129,10 @@ class Evaluate:
         Mount QEq alone to replace only atoms.charge using the driver units.
         Read the constrained objective from the method's qeq_energy.
 
-        Register QmmmOniom at most once. Combining it with PairLJCut or
-        PairLJCutCoulLong raises ValueError in either order. A separate
-        PairCoulCut is allowed only when QmmmOniom has Coulomb disabled.
+        Register QmmmOniom at most once. Combining it with
+        atv.potentials.pair.LJCut, LJCutCoulLong or LJDipoleCut raises
+        ValueError in either order. Disabling ONIOM Coulomb allows a
+        separate CoulCut but leaves the LJ conflict in place.
         """
         # A classical parameter mirror has no device. A borrowed electronic
         # method does, and it has to match this driver.
@@ -156,9 +150,7 @@ class Evaluate:
                 raise ValueError("Multipoles require a CPU RHF evaluator")
             self._cpp.set_rhf_multipoles(method)
             self._multipole_source = method
-        elif has_domain("md") and isinstance(
-            method, backend_type(self.device, "QEq", "_CudaQEq")
-        ):
+        elif has_domain("md") and isinstance(method, backend_type(self.device, "QEq", "_CudaQEq")):
             if self._has_terms:
                 raise ValueError("QEq requires a separate Evaluate pass")
             self._qeq = method
@@ -177,7 +169,7 @@ class Evaluate:
         check_low = self.device == "cpu" and hasattr(_cpp, "QmmmOniom")
         if check_low:
             oniom = isinstance(method, _cpp.QmmmOniom)
-            lj = isinstance(method, (_cpp.PairLJCut, _cpp.PairLJCutCoulLong))
+            lj = isinstance(method, (_cpp.PairLJCut, _cpp.PairLJCutCoulLong, _cpp.PairLJDipoleCut))
             coul = isinstance(method, _cpp.PairCoulCut)
             if oniom and self._oniom is not None:
                 raise ValueError("Register QmmmOniom only once")
@@ -203,26 +195,54 @@ class Evaluate:
             self._spring_revision = object()
         self._work_cache = None
         self._has_terms = True
-        if has_domain("potentials") and isinstance(method, _cpp.StillingerWeber):
-            self._has_sw = True
-        if self.device == "cpu" and self._charge_source is None:
-            if (
+        if (
+            self.device == "cpu"
+            and self._charge_source is None
+            and (
                 (
                     has_domain("potentials")
                     and isinstance(
                         method,
                         (
                             _cpp.PairLJCutCoulLong,
+                            _cpp.PairLJDipoleCut,
                             _cpp.PairLJCutTip4pCut,
+                            _cpp.PairLJCutTip4pLong,
                             _cpp.PairCoulCut,
                             _cpp.CoulLong,
                         ),
                     )
                 )
-                or (has_domain("kspace") and isinstance(method, (_cpp.KSpacePME, _cpp.KSpacePPPM)))
+                or (
+                    has_domain("kspace") and isinstance(method, (_cpp.KSpacePME, _cpp.KSpacePPPM, _cpp.KSpacePPPMTip4p))
+                )
                 or (has_domain("md") and isinstance(method, _cpp.FixEfield))
-            ):
-                self._charge_source = type(method).__name__
+            )
+        ):
+            self._charge_source = type(method).__name__
+        self._built = False
+        return self
+
+    def set_observer(self, observer: object):
+        """Measure a group interaction alongside evaluators or on its own.
+
+        Register at most one EwaldGroupGroup per driver and install a
+        covering NeighborList. The observer writes ``ewald_group_energy``
+        and ``ewald_group_force`` to Frame metadata. Each run clears both
+        keys before input validation, so they remain absent if validation
+        fails. Save any values you need before rerunning.
+        """
+        if getattr(observer, "device", None) != self.device:
+            raise ValueError("Observer and driver must use the same device")
+        if self._qeq is not None or self._gasteiger is not None:
+            raise ValueError("Charge equilibration requires a separate Evaluate pass")
+        if self._has_group_observer:
+            raise ValueError("Register EwaldGroupGroup only once")
+        self._cpp.set_observer(observer)
+        self._has_group_observer = True
+        self._has_terms = True
+        self._harmonic_only = False
+        self._work_cache = None
         self._built = False
         return self
 
@@ -238,8 +258,6 @@ class Evaluate:
         return self
 
     def build(self) -> None:
-        if self._has_sw and self.units_style != "metal":
-            raise ValueError('StillingerWeber requires metal units. Set units="metal" on Evaluate.')
         if self._qeq is None:
             self._cpp.build()
         self._built = True
@@ -256,6 +274,10 @@ class Evaluate:
         ``dU_dlambda()`` after a successful run, before changing the
         coupling, starting another run or releasing the driver.
         """
+        if self._has_group_observer:
+            for key in ("ewald_group_energy", "ewald_group_force"):
+                if key in frame.meta:
+                    del frame.meta[key]
         if self._multipole_source is not None:
             # A failed solve or a not-ready observer must leave no stale result.
             for key in ("dipole", "quadrupole", "multipole_origin"):
@@ -266,9 +288,7 @@ class Evaluate:
         if not self._built:
             self.build()
         if self._charge_source and "charge" not in frame["atoms"]:
-            raise RuntimeError(
-                f"{self._charge_source} requires a charge column in frame['atoms']"
-            )
+            raise RuntimeError(f"{self._charge_source} requires a charge column in frame['atoms']")
         if self._qeq is not None:
             self._qeq.run(frame, units=self.units_style)
         elif self._gasteiger is not None:

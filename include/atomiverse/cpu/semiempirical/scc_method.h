@@ -6,16 +6,16 @@
 
 #include "atomiverse/cpu/driver/driver.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV::cpu::semiempirical
+{
 
 /// @brief Result of one `SccDriver::solve`.
 ///
 /// `iterations` counts iterations that ran. `residual` is the charge residual
 /// of the last one [e], or 0 when `max_iter` is 0. `converged` is the loop's
 /// verdict: the residual Criterion returned `Converged`.
-struct SccOutcome {
+struct SccOutcome
+{
     int iterations = 0;
     double residual = 0;
     bool converged = false;
@@ -37,7 +37,8 @@ struct SccOutcome {
 /// which is the parent of an in-progress `launch`. Null builds a scratch
 /// Runtime for a solve that has no parent (a unit test, or an entry outside a
 /// driver). The stages do not request forces or stress.
-class SccDriver : public cpu::Driver<ATV::scc::Phase> {
+class SccDriver : public cpu::Driver<ATV::scc::Phase>
+{
   public:
     bool uses_electronic_frame() const override { return true; }
 
@@ -56,8 +57,8 @@ class SccDriver : public cpu::Driver<ATV::scc::Phase> {
     ///        density step already stored them).
     /// @param mix Anderson-mix the output charges into the input.
     /// @return Iterations, last residual [e], and the loop verdict.
-    SccOutcome solve(cpu::Runtime* host, int max_iter, double tol, Step shift,
-                     Step diagonalize, Step charges, Step accept, Step mix);
+    SccOutcome solve(cpu::Runtime* host, int max_iter, double tol, Step shift, Step diagonalize, Step charges,
+                     Step accept, Step mix);
 
     /// @brief Publish the charge residual of the current iteration [e].
     /// @param residual Max |q_out − q_in| [e].
@@ -69,8 +70,8 @@ class SccDriver : public cpu::Driver<ATV::scc::Phase> {
 
   protected:
     void validate_components() const override {}
-    bool phase_wants_forces(ATV::scc::Phase) const override { return false; }
-    bool phase_wants_stress(ATV::scc::Phase) const override { return false; }
+    bool phase_wants_forces(ATV::scc::Phase /*unused*/) const override { return false; }
+    bool phase_wants_stress(ATV::scc::Phase /*phase*/) const override { return false; }
 
   private:
     friend class IPEA;
@@ -80,6 +81,4 @@ class SccDriver : public cpu::Driver<ATV::scc::Phase> {
     double residual_ = 0;
 };
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

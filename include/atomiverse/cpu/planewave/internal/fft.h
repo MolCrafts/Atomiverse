@@ -1,46 +1,46 @@
 /// @file cpu/planewave/internal/fft.h
-/// @brief RAII wrappers around FFTW3 3D transforms (full and pruned).
+/// @brief RAII wrappers around 3D transforms (full and pruned).
 #pragma once
 
 #include "atomiverse/core/precision.h"
+#include "atomiverse/cpu/device/fft_buffer.h"
 #include <array>
 #include <cstddef>
+#include <cstdlib>
 #include <fftw3.h>
 #include <memory>
-#include <new>
 #include <stdexcept>
 #include <type_traits>
 
-namespace ATV {
-namespace cpu {
-namespace pw {
-namespace internal {
+namespace ATV::cpu::pw::internal
+{
 
-/// @brief Deleter that destroys an FFTW plan under the shared planner mutex.
-struct DestroyFFTWPlan {
-    /// @brief Destroy @p plan (FFTW's planner is not thread-safe).
+/// @brief Deleter that destroys a plan under the shared planner mutex.
+struct DestroyFftPlan
+{
+    /// @brief Destroy @p plan (the planner is not thread-safe).
     /// @param plan Plan to destroy; null is ignored.
     void operator()(fftw_plan plan) const;
 };
-/// @brief Owning FFTW plan handle.
-using FFTWPlan =
-    std::unique_ptr<std::remove_pointer_t<fftw_plan>, DestroyFFTWPlan>;
+/// @brief Owning plan handle.
+using FftPlan = std::unique_ptr<std::remove_pointer_t<fftw_plan>, DestroyFftPlan>;
 
-/// @brief One 3D FFTW plan set (r2c, c2r, in-place c2c) for an nx·ny·nz grid.
+/// @brief One 3D plan set (r2c, c2r, in-place c2c) for an nx·ny·nz grid.
 ///
-/// Plans are created and destroyed under `device::fftw_planner_mutex()`.
-/// Executions use FFTW's new-array interface on caller arrays: an array that
-/// is not `fftw_malloc`-aligned is staged through the plan's own buffers for
-/// r2c/c2r, and rejected for c2c (which has no staging buffer).
-class FFTPlan3D {
-    fftw_plan fwd_ = nullptr;    // r2c: real → complex (Hermitian)
-    fftw_plan bwd_ = nullptr;    // c2r: complex (Hermitian) → real
-    fftw_plan fwd_cc_ = nullptr; // c2c forward: complex → complex
-    fftw_plan bwd_cc_ = nullptr; // c2c backward: complex → complex
+/// Plans are created and destroyed under `device::fft_planner_mutex()`.
+/// Executions use the new-array interface on caller arrays: an array without
+/// SIMD alignment is staged through the plan's own buffers for r2c/c2r, and
+/// rejected for c2c (which has no staging buffer).
+class FFTPlan3D
+{
     int nx_, ny_, nz_;
     int nr_, nc_; // real size, complex (half) size
-    AccReal* rbuf_ = nullptr;
-    fftw_complex* cbuf_ = nullptr;
+    device::FftBuffer<AccReal> rbuf_;
+    device::FftBuffer<fftw_complex> cbuf_;
+    FftPlan fwd_;    // r2c: real → complex (Hermitian)
+    FftPlan bwd_;    // c2r: complex (Hermitian) → real
+    FftPlan fwd_cc_; // c2c forward: complex → complex
+    FftPlan bwd_cc_; // c2c backward: complex → complex
 
   public:
     /// @brief Plan the transforms (FFTW_ESTIMATE, threads sized by grid).
@@ -48,9 +48,6 @@ class FFTPlan3D {
     /// @param ny Middle grid extent (points).
     /// @param nz Slowest-varying grid extent (points).
     FFTPlan3D(int nx, int ny, int nz);
-    ~FFTPlan3D();
-    FFTPlan3D(const FFTPlan3D&) = delete;
-    FFTPlan3D& operator=(const FFTPlan3D&) = delete;
 
     /// @brief Unnormalized forward real→half-complex transform.
     /// @param in Real grid of nr() samples; preserved.
@@ -61,24 +58,24 @@ class FFTPlan3D {
     /// @param out Real grid of nr() samples.
     void c2r(const fftw_complex* in, AccReal* out);
     /// @brief c2r() without the defensive input copy.
-    /// @param scratch Half-complex spectrum of nc() entries; overwritten
-    ///        (FFTW c2r destroys its input). A misaligned array is first
-    ///        staged into the plan's own buffer and is then left intact.
+    /// @param scratch Half-complex spectrum of nc() entries; overwritten (c2r
+    ///        destroys its input). A misaligned array is first staged into the
+    ///        plan's own buffer and is then left intact.
     /// @param out Real grid of nr() samples.
     void c2r_consume(fftw_complex* scratch, AccReal* out);
     /// @brief Unnormalized in-place forward complex transform.
     /// @param inout Full complex grid of nr() entries, `fftw_malloc`-aligned
-    ///        (e.g. an FFTWBuffer); throws std::invalid_argument otherwise.
+    ///        (e.g. an FftBuffer); throws std::invalid_argument otherwise.
     void c2c_fwd(fftw_complex* inout);
     /// @brief Unnormalized in-place backward complex transform.
     /// @param inout Full complex grid of nr() entries, `fftw_malloc`-aligned
-    ///        (e.g. an FFTWBuffer); throws std::invalid_argument otherwise.
+    ///        (e.g. an FftBuffer); throws std::invalid_argument otherwise.
     void c2c_bwd(fftw_complex* inout);
-    int nx() const { return nx_; }
-    int ny() const { return ny_; }
-    int nz() const { return nz_; }
-    int nr() const { return nr_; }
-    int nc() const { return nc_; }
+    [[nodiscard]] int nx() const { return nx_; }
+    [[nodiscard]] int ny() const { return ny_; }
+    [[nodiscard]] int nz() const { return nz_; }
+    [[nodiscard]] int nr() const { return nr_; }
+    [[nodiscard]] int nc() const { return nc_; }
 };
 
 /// @brief Storage index of a signed Fourier mode on an n-point FFT axis.
@@ -86,6 +83,13 @@ class FFTPlan3D {
 /// @param n Axis length (points), positive.
 /// @return The FFT array index in [0, n).
 inline int fft_index(int mode, int n) { return (mode % n + n) % n; }
+
+/// @brief Whether a Fourier mode lies strictly below Nyquist on every axis.
+/// A truncated band mesh must not fold high augmentation modes onto orbital products.
+inline bool below_nyquist(int h, int k, int l, int nx, int ny, int nz)
+{
+    return std::abs(h) < (nx + 1) / 2 && std::abs(k) < (ny + 1) / 2 && std::abs(l) < (nz + 1) / 2;
+}
 
 /// @brief Half-complex (r2c) storage index of a signed Fourier mode.
 ///
@@ -99,11 +103,14 @@ inline int fft_index(int mode, int n) { return (mode % n + n) % n; }
 /// @param nz Grid extent along z (points).
 /// @param conj Set to whether the stored value is the conjugate.
 /// @return Flat index in [0, (nx/2+1)·ny·nz).
-inline int half_complex_index(int h, int k, int l, int nx, int ny, int nz,
-                              bool& conj) {
-    int x = fft_index(h, nx), y = fft_index(k, ny), z = fft_index(l, nz);
+inline int half_complex_index(int h, int k, int l, int nx, int ny, int nz, bool& conj)
+{
+    int x = fft_index(h, nx);
+    int y = fft_index(k, ny);
+    int z = fft_index(l, nz);
     conj = x > nx / 2;
-    if (conj) {
+    if (conj)
+    {
         x = nx - x;
         y = (ny - y) % ny;
         z = (nz - z) % nz;
@@ -122,11 +129,13 @@ inline int half_complex_index(int h, int k, int l, int nx, int ny, int nz,
 /// write only modes inside them (and zero the input before a backward pass).
 /// A mirrored window that would overlap itself falls back to all y rows.
 /// Plans use FFTW_ESTIMATE and are created and destroyed under
-/// `device::fftw_planner_mutex()` with threads sized by the grid.
-class PrunedFFT3D {
+/// `device::fft_planner_mutex()` with threads sized by the grid.
+class PrunedFFT3D
+{
   public:
     /// @brief Storage of the transformed grid.
-    enum class Layout {
+    enum class Layout
+    {
         complex,     ///< In-place c2c on nx·ny·nz complex points.
         half_complex ///< r2c/c2r with (nx/2+1)·ny·nz complex modes.
     };
@@ -140,8 +149,7 @@ class PrunedFFT3D {
     ///        nx/2+1) that hold modes.
     /// @param active_y Leading y rows that hold modes.
     /// @param mirrored_y Whether rows [ny − active_y, ny) also hold modes.
-    PrunedFFT3D(Layout layout, int nx, int ny, int nz, int active_x,
-                int active_y, bool mirrored_y);
+    PrunedFFT3D(Layout layout, int nx, int ny, int nz, int active_x, int active_y, bool mirrored_y);
 
     /// @brief Unnormalized in-place forward c2c (complex layout).
     /// @param grid nr() complex points, `fftw_malloc`-aligned.
@@ -160,76 +168,20 @@ class PrunedFFT3D {
     void c2r_consume(fftw_complex* modes, AccReal* field) const;
 
     /// @return Grid extent along x (points).
-    int nx() const { return nx_; }
+    [[nodiscard]] int nx() const { return nx_; }
     /// @return Grid extent along y (points).
-    int ny() const { return ny_; }
+    [[nodiscard]] int ny() const { return ny_; }
     /// @return Grid extent along z (points).
-    int nz() const { return nz_; }
+    [[nodiscard]] int nz() const { return nz_; }
     /// @return Real-space points nx·ny·nz.
-    int nr() const { return nx_ * ny_ * nz_; }
+    [[nodiscard]] int nr() const { return nx_ * ny_ * nz_; }
     /// @return Stored complex modes (nr() or (nx/2+1)·ny·nz).
-    int nc() const {
-        return layout_ == Layout::complex ? nr() : (nx_ / 2 + 1) * ny_ * nz_;
-    }
+    [[nodiscard]] int nc() const { return layout_ == Layout::complex ? nr() : (nx_ / 2 + 1) * ny_ * nz_; }
 
   private:
     Layout layout_;
     int nx_, ny_, nz_;
-    std::array<FFTWPlan, 3> forward_, backward_; // x, y, z passes
+    std::array<FftPlan, 3> forward_, backward_; // x, y, z passes
 };
 
-/// @brief RAII `fftw_malloc` buffer (SIMD-aligned), for pre-allocated
-///        step-helper scratch. `resize()` is idempotent for equal sizes,
-///        so `prepare()` can be re-invoked across geometry changes without
-///        reallocating when the grid is unchanged.
-/// @tparam T Element type (`AccReal` or `fftw_complex`).
-template <typename T>
-class FFTWBuffer {
-    T* p_ = nullptr;
-    std::size_t n_ = 0;
-
-  public:
-    FFTWBuffer() = default;
-    explicit FFTWBuffer(std::size_t n) { resize(n); }
-    ~FFTWBuffer() {
-        if (p_)
-            fftw_free(p_);
-    }
-    FFTWBuffer(const FFTWBuffer&) = delete;
-    FFTWBuffer& operator=(const FFTWBuffer&) = delete;
-    FFTWBuffer(FFTWBuffer&& o) noexcept : p_(o.p_), n_(o.n_) {
-        o.p_ = nullptr;
-        o.n_ = 0;
-    }
-    FFTWBuffer& operator=(FFTWBuffer&& o) noexcept {
-        if (this != &o) {
-            if (p_)
-                fftw_free(p_);
-            p_ = o.p_;
-            n_ = o.n_;
-            o.p_ = nullptr;
-            o.n_ = 0;
-        }
-        return *this;
-    }
-
-    /// @brief Ensure capacity for `n` elements (no-op when unchanged).
-    void resize(std::size_t n) {
-        if (n == n_)
-            return;
-        if (p_)
-            fftw_free(p_);
-        p_ = static_cast<T*>(fftw_malloc(sizeof(T) * n));
-        if (!p_)
-            throw std::bad_alloc();
-        n_ = n;
-    }
-    T* data() { return p_; }
-    const T* data() const { return p_; }
-    std::size_t size() const { return n_; }
-};
-
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

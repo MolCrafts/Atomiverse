@@ -1,8 +1,0 @@
-{"openmm": "8.6.1.dev-b399af4", "case": "dimer_saddle", "step": 0, "position_A": [0.15, 0.2, 0], "energy_eV": -0.017500000000000022, "force_eV_A": [-0.30000000000000004, 0.4000000000000001, 0.0]}
-{"openmm": "8.6.1.dev-b399af4", "case": "dimer_saddle", "step": 1, "position_A": [0.156, 0.208, 0], "energy_eV": -0.018927999999999993, "force_eV_A": [-0.31200000000000006, 0.416, 0.0]}
-{"openmm": "8.6.1.dev-b399af4", "case": "dimer_saddle", "step": 2, "position_A": [0.144, 0.192, 0], "energy_eV": -0.016128000000000007, "force_eV_A": [-0.28800000000000003, 0.38400000000000006, 0.0]}
-{"openmm": "8.6.1.dev-b399af4", "case": "dimer_saddle", "step": 3, "position_A": [0.15, 0.21000000000000002, 0], "energy_eV": -0.021600000000000025, "force_eV_A": [-0.30000000000000004, 0.42000000000000015, 0.0]}
-{"openmm": "8.6.1.dev-b399af4", "case": "dimer_saddle", "step": 4, "position_A": [0.15, 0.19, 0], "energy_eV": -0.013600000000000013, "force_eV_A": [-0.30000000000000004, 0.3800000000000001, 0.0]}
-{"openmm": "8.6.1.dev-b399af4", "case": "dimer_saddle", "step": 5, "position_A": [0.15, 0.21, 0], "energy_eV": -0.021600000000000008, "force_eV_A": [-0.30000000000000004, 0.42000000000000004, 0.0]}
-{"openmm": "8.6.1.dev-b399af4", "case": "dimer_saddle", "step": 6, "position_A": [0.15, 0.19, 0], "energy_eV": -0.013600000000000013, "force_eV_A": [-0.30000000000000004, 0.3800000000000001, 0.0]}
-{"openmm": "8.6.1.dev-b399af4", "case": "dimer_saddle", "step": 7, "position_A": [0.132, 0.176, 0], "energy_eV": -0.013551999999999998, "force_eV_A": [-0.26400000000000007, 0.3520000000000001, 0.0]}

@@ -86,8 +86,12 @@ frame.meta["units_style"] = "lj"
 frame.box = molpy.Box.cube(12.0)
 atoms = molpy.Block()
 for key, values in {
-    "x": [4.0, 5.002], "y": [4.0, 4.0], "z": [5.0, 5.0],
-    "vx": [0.25, 0.38], "vy": [0.14, 0.10], "vz": [0.16, 0.14],
+    "x": [4.0, 5.002],
+    "y": [4.0, 4.0],
+    "z": [5.0, 5.0],
+    "vx": [0.25, 0.38],
+    "vy": [0.14, 0.10],
+    "vz": [0.16, 0.14],
     "mass": [2.0, 1.0],
 }.items():
     atoms.insert(key, np.array(values))
@@ -108,8 +112,7 @@ sim.set_observer(fix)
 for steps in (0, 17, 23, 60):
     sim.run(frame, steps)
     atoms = frame["atoms"]
-    r, dv = (np.array([np.diff(atoms[p + d])[0] for d in "xyz"])
-             for p in ("", "v"))
+    r, dv = (np.array([np.diff(atoms[p + d])[0] for d in "xyz"]) for p in ("", "v"))
     r -= 12.0 * np.rint(r / 12.0)
     assert abs(r @ r - 1.0) <= 1e-12
     assert abs(r @ dv) <= 1e-12
@@ -142,11 +145,12 @@ exceeding it stops the run. The converged positions, velocities and virial are
 those of RATTLE, so the two are interchangeable in a run.
 
 ```python
-from atomiverse.md import FixLincs
+from atomiverse.md import FixLincs, MD
 
+sim = MD(device="cpu", units="real")
 constraint = FixLincs(1.0, tolerance=1e-8, order=4)
 constraint.constrain_bond(1, 1.0969)
-sim.set_observer(constraint)  # device="cpu"
+sim.set_observer(constraint)
 ```
 
 The expansion converges only while the spectral radius of \(A\) is below
@@ -174,10 +178,9 @@ void constrain(ATV::cuda::md::MD& sim, double dt) {
 The timestep-only constructor uses `FixLincs::default_tolerance()`, 500 sweeps
 and order 4. Use a positive order. The GPU tolerance has a floor of 64 times the
 integration precision’s machine epsilon. A failed projection raises a
-constraint error when the driver retrieves the result. For a complete
-force-free example with input, see
-[`client.cpp`](https://github.com/MolCrafts/Atomiverse/tree/dev/regressions/dynamics/lincs)
-and the replay instructions in its `REFERENCE.md`.
+constraint error when the driver retrieves the result. A complete
+force-free example is in the
+[LINCS record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/dynamics/lincs).
 
 ## SETTLE for rigid water
 
@@ -232,14 +235,20 @@ is perpendicular to the water plane. In the H–H rotation test, the
 hydrogens retain equal velocities at 1e-11 rad/fs with uniform translation.
 Motion below the floating-point resolution of the drift can be lost.
 
-At the same angular speed, rotation about either O–H bond can cause
-`MD.run` to raise a velocity constraint error, even without translation.
-SETTLE checks the component of the stored relative velocity along each
-bond. When two sites move together, even a small rounding error can be
-large compared with their relative speed.
+For slow rotation around either O–H bond, SETTLE stores the same velocity
+for oxygen and the hydrogen on the axis when their relative motion is
+below the projection resolution. The other hydrogen moves relative to
+them along the water plane normal. For example, with oxygen at the
+origin and the first O–H bond along x, set the second hydrogen's
+additional z velocity to its y coordinate times 1e-11 rad/fs.
+Use the same registration and timestep as above. An O–H bond is generally
+not a principal axis, so this describes the initial motion. SETTLE still
+checks the stored velocity along each bond and raises an error if rounding
+leaves a relative directional residual of 1e-8 or greater.
 
 Register every water before `set_observer`, which copies the current list.
-Use a local CPU run without the MPI launcher. SETTLE supplies the constraints
+Python supports local CPU runs without the MPI launcher; C++ also has
+`cuda::md::FixSettle` for one GPU. SETTLE supplies the constraints
 only. Configure nonbonded exclusions separately if the hydrogen sites interact.
 Use `FixRattle` for unequal hydrogen masses or for a constraint virial.
 

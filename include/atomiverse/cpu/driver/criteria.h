@@ -1,22 +1,11 @@
 /// @file cpu/driver/criteria.h
-/// @brief The built-in termination Criteria — the loop node's stock verdicts.
+/// @brief The built-in termination criteria.
 ///
-/// Each of these used to BE a driver category, then a non-component policy
-/// object. They are now ~10 lines apiece of verdict-only `Criterion`, and they
-/// compose: a
-/// Minimize run that must also give up on numerical insanity is
-/// `add_criterion(ForceConverged{}) + add_criterion(StopOnNaN{})`, which needed
-/// a new class twice over before.
-///
-/// They live in `cpu/driver/` — not `cpu/component/` — because they are the
-/// loop node's built-in termination defaults (`Minimize` attaches
-/// `ForceConverged` as a build-time default in `install_defaults()`,
-/// `PathDriver` attaches `AllReplicasConverged` in its constructor), and
-/// because their whole point is cross-workflow
-/// generality: `StopOnNaN` serves MD, Minimize, Path and MC alike. The
-/// `Criterion` base (the component KIND) is `cpu/component/criterion.h`;
-/// domain-specific criteria stay in their domain (SCF's `ScfConverged` is in
-/// `cpu/scf/stages/`).
+/// They serve every workflow and compose: `add_criterion(ForceConverged{})` with
+/// `add_criterion(StopOnNaN{})`. `Minimize` attaches `ForceConverged` by default in
+/// `install_defaults()`, `PathDriver` attaches `AllReplicasConverged` in its constructor. The
+/// `Criterion` base is in `cpu/component/criterion.h`; criteria of one domain stay there (SCF's
+/// `ScfConverged` is in `cpu/scf/stages/`).
 ///
 /// ## Writing your own
 ///
@@ -36,13 +25,12 @@
 ///
 ///   sim.add_criterion(StopWhenTooHot{2000.0});
 /// @endcode
-///
-/// This is LAMMPS's `fix halt`, written from OUTSIDE the library.
 #pragma once
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -50,9 +38,10 @@
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/component/criterion.h"
+#include "atomiverse/cpu/driver/stress_target.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief The five-criteria geometry-optimization convergence test.
 ///
@@ -61,11 +50,12 @@ namespace cpu {
 /// not (as they did) as five of the eight positional constructor arguments of
 /// `LBFGS`, where changing a tolerance meant touching the algorithm and where
 /// `CG` had to duplicate the identical test.
-class ForceConverged : public Criterion {
+class ForceConverged : public Criterion
+{
   public:
     /// @brief This criterion must be satisfied for the loop to converge.
     /// @return True.
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
 
     /// @brief Construct the convergence test from its five tolerances.
     /// @param ftol Max force [eV/Å].
@@ -73,23 +63,24 @@ class ForceConverged : public Criterion {
     /// @param max_dtol Max displacement [Å].
     /// @param rms_dtol RMS displacement [Å].
     /// @param etol Energy change [eV].
-    explicit ForceConverged(double ftol = 0.05, double rms_ftol = 0.03,
-                            double max_dtol = 0.002, double rms_dtol = 0.001,
-                            double etol = 1e-5)
-        : ftol_(ftol), rms_ftol_(rms_ftol), max_dtol_(max_dtol),
-          rms_dtol_(rms_dtol), etol_(etol) {}
+    explicit ForceConverged(double ftol = 0.05, double rms_ftol = 0.03, double max_dtol = 0.002,
+                            double rms_dtol = 0.001, double etol = 1e-5)
+        : ftol_(ftol), rms_ftol_(rms_ftol), max_dtol_(max_dtol), rms_dtol_(rms_dtol), etol_(etol)
+    {
+    }
 
     /// @brief Identifier reported as the stop reason.
     /// @return `"force_converged"`.
-    std::string name() const override { return "force_converged"; }
+    [[nodiscard]] std::string name() const override { return "force_converged"; }
 
     /// @brief Verdict-only: nothing to measure, nothing to launch.
-    void launch(const LaunchContext&) override {}
+    void launch(const LaunchContext& /*ctx*/) override {}
 
     /// @brief Declare convergence when all five criteria hold.
     /// @param s Iteration index, frame, context, metrics.
     /// @return `Converged` if every criterion holds, else `Continue`.
-    Verdict verdict(const LoopState& s) override {
+    Verdict verdict(const LoopState& s) override
+    {
         const ConvergenceMetrics& m = s.metrics;
         // Judge the METRICS — never the iteration counter. Whether a displacement is
         // meaningful is a fact only the component knows (it has the previous geometry),
@@ -99,11 +90,8 @@ class ForceConverged : public Criterion {
         // `convergence_check` runs, so driver-iteration 0 is not the optimizer's first
         // step. Skipping the displacement test there declared an untouched lattice
         // converged, having moved nothing.
-        const bool disp_ok = !m.has_displacement
-                             || (m.max_displacement < max_dtol_
-                                 && m.rms_displacement < rms_dtol_);
-        const bool ok = m.max_force < ftol_ && m.rms_force < rms_ftol_
-                        && disp_ok && m.energy_change < etol_;
+        const bool disp_ok = !m.has_displacement || (m.max_displacement < max_dtol_ && m.rms_displacement < rms_dtol_);
+        const bool ok = m.max_force < ftol_ && m.rms_force < rms_ftol_ && disp_ok && m.energy_change < etol_;
         return ok ? Verdict::Converged : Verdict::Continue;
     }
 
@@ -119,32 +107,30 @@ class ForceConverged : public Criterion {
 /// as (xx, yy, zz, xy, xz, yz). That key is **extensive**: it holds a
 /// whole-cell energy \(W_{ab}\) in the style's energy unit, not a stress, for
 /// every producer (`core/frame_schema.h`). The pressure is therefore its trace
-/// over three times the cell volume \(V\), in the run's pressure unit
-/// (LAMMPS `compute pressure`: × nktv2p; real atm, metal bar),
+/// over three times the cell volume \(V\), in the run's pressure unit (×
+/// nktv2p; real atm, metal bar),
 ///
 /// \[ P = \frac{W_{xx}+W_{yy}+W_{zz}}{3V}\,\texttt{nktv2p}, \]
 ///
 /// and this criterion returns `Converged` once \(|P - P_{\mathrm{target}}|\)
-/// drops below `ptol`. Sign convention is LAMMPS's, compression-positive.
-/// The default `ptol` is 1e-5 eV/Å³ (16 bar, 15.8 atm) in the run's style
-/// (`units::kStyleDefault`, resolved per run; 1e-5 in lj).
+/// drops below `ptol`. Compression is positive. The default `ptol` is 1e-5
+/// eV/Å³ (16 bar, 15.8 atm) in the run's style (`units::kStyleDefault`,
+/// resolved per run; 1e-5 in lj).
 ///
-/// The kinetic (ideal-gas) term is deliberately not included — it lives on
-/// its own key `kStressKinetic` — which is what makes this the right test for
-/// a 0 K `IsotropicCellRelax` / `JointIsotropicRelax` run, where the atoms
-/// have no velocities to speak of.
+/// The kinetic (ideal-gas) term is not included (it has its own key `kStressKinetic`), as fits a 0 K
+/// `IsotropicCellRelax` / `JointIsotropicRelax` run.
 ///
 /// `StressConverged` is the per-axis sibling: it reads the same extensive key
-/// and divides by the same volume, but judges each diagonal component on its
-/// own instead of their mean, and can mask axes out.
-class PressureConverged : public Criterion {
+/// and compares each selected normal or shear pressure with its own target.
+class PressureConverged : public Criterion
+{
   public:
     /// @brief Reads the system stress (kStress) every iteration.
     /// @return True.
-    bool requires_system_stress() const override { return true; }
+    [[nodiscard]] bool requires_system_stress() const override { return true; }
     /// @brief This criterion must be satisfied for the loop to converge.
     /// @return True.
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
 
     /// @brief Construct the isotropic-pressure test.
     /// @param P_target Target pressure [run's pressure unit]; 0 is a relaxed cell, negative
@@ -154,41 +140,40 @@ class PressureConverged : public Criterion {
     ///             style.
     /// @throws std::invalid_argument for a nonfinite target or a nonpositive
     ///         or nonfinite tolerance.
-    explicit PressureConverged(double P_target = 0.0,
-                               double ptol = units::kStyleDefault)
-        : P_target_(P_target), ptol_(ptol) {
-        if (!std::isfinite(P_target) || !std::isfinite(ptol)
-            || !(ptol > 0.0 || ptol == units::kStyleDefault))
+    explicit PressureConverged(double P_target = 0.0, double ptol = units::kStyleDefault)
+        : P_target_(P_target), ptol_(ptol)
+    {
+        if (!std::isfinite(P_target) || !std::isfinite(ptol) || !(ptol > 0.0 || ptol == units::kStyleDefault))
+        {
             throw std::invalid_argument("PressureConverged: finite target and "
                                         "positive finite ptol required");
+        }
     }
 
     /// @brief Identifier reported as the stop reason.
     /// @return `"pressure_converged"`.
-    std::string name() const override { return "pressure_converged"; }
+    [[nodiscard]] std::string name() const override { return "pressure_converged"; }
 
     /// @brief Verdict-only: nothing to measure, nothing to launch.
-    void launch(const LaunchContext&) override {}
+    void launch(const LaunchContext& /*ctx*/) override {}
 
     /// @brief Judge the isotropic virial pressure of the current Frame.
     /// @param s Iteration index, frame, context, metrics.
     /// @return `Converged` when |P − P_target| < ptol; `Stop` when the
     ///         volume is nonpositive/nonfinite or pressure is nonfinite;
     ///         otherwise `Continue`.
-    Verdict verdict(const LoopState& s) override {
+    Verdict verdict(const LoopState& s) override
+    {
         const double V = s.frame.box.volume();
         if (!std::isfinite(V) || !(V > 0.0))
             return Verdict::Stop;
         const auto& st = s.frame.meta.get(kStress);
-        // In the run's pressure unit (LAMMPS: virial / V · nktv2p).
-        const double P = (st[0] / V + st[1] / V + st[2] / V) / 3.0
-                         * s.runtime.units.pressure.scale();
+        // In the run's pressure unit (virial / V · nktv2p).
+        const double P = (st[0] / V + st[1] / V + st[2] / V) / 3.0 * s.runtime.units.pressure.scale();
         if (!std::isfinite(P))
             return Verdict::Stop;
-        const double ptol = units::resolve_style_default(
-            ptol_, 1e-5 * s.runtime.units.ev_per_cubic_angstrom());
-        return (std::fabs(P - P_target_) < ptol) ? Verdict::Converged
-                                                 : Verdict::Continue;
+        const double ptol = units::resolve_style_default(ptol_, 1e-5 * s.runtime.units.ev_per_cubic_angstrom());
+        return (std::fabs(P - P_target_) < ptol) ? Verdict::Converged : Verdict::Continue;
     }
 
   private:
@@ -196,130 +181,106 @@ class PressureConverged : public Criterion {
     double ptol_;
 };
 
-/// @brief Converged when every relaxed diagonal stress is at its target.
-///
-/// Same input as `PressureConverged` — the **extensive** Voigt virial
-/// \(W_{ab}\) [style energy] on `kStress`, for every producer
-/// (`core/frame_schema.h`) — and the same divide by the cell volume \(V\).
-/// What differs is the *shape* of the test: instead of the mean
-/// \(\mathrm{tr}(W)/(3V)\), this one judges each diagonal component
-/// separately as the intensive stress in the run's pressure unit
-///
-/// \[ \sigma_{dd} = W_{dd}/V\,\texttt{nktv2p},\qquad d \in \{x,y,z\}, \]
-///
-/// and returns `Converged` once \(\max_d |\sigma_{dd} -
-/// \sigma_{\mathrm{target}}|\) over the **unmasked** axes falls below `stol`
-/// (default 1e-4 eV/Å³ in the run's style, `units::kStyleDefault`).
-/// Producers that naturally compute an intensive stress (a nested `PW`
-/// when the plan reads stress, GPW `GPWEvaluator::compute_stress`) multiply by
-/// the volume at the Frame write, so they land on the same convention as the
-/// classical pair/bonded virials and need no special handling here.
-///
-/// Per-axis maskable: pair the mask with `AnisotropicCellRelax::relax_*` so a
-/// constrained axis's reaction stress — the stress the frozen axis pushes back
-/// with, which no cell step is driving to the target — cannot block
-/// convergence (CP2K `CELL_OPT` `CONSTRAINT` twin).
-class StressConverged : public Criterion {
+/// @brief Test the maximum absolute error over selected stress components.
+/// With no explicit objective Minimize uses the mounted component targets.
+/// The standalone default tests the three normal pressures against zero.
+class StressConverged : public Criterion
+{
   public:
     /// @brief Reads the system stress (kStress) every iteration.
     /// @return True.
-    bool requires_system_stress() const override { return true; }
+    [[nodiscard]] bool requires_system_stress() const override { return true; }
     /// @brief This criterion must be satisfied for the loop to converge.
     /// @return True.
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
 
-    /// @brief Construct the per-axis diagonal-stress test.
-    /// @param sigma_target Target diagonal stress [run's pressure unit]
-    ///        (0 = relaxed cell).
-    /// @param stol Absolute stress tolerance [run's pressure unit]; > 0, or
-    ///             `units::kStyleDefault` for 1e-4 eV/Å³ in the run's style.
-    /// @param check_x Judge σ_xx.
-    /// @param check_y Judge σ_yy.
-    /// @param check_z Judge σ_zz.
-    /// @throws std::invalid_argument for a nonfinite target, a nonpositive
-    ///         or nonfinite tolerance, or when every axis is masked.
-    explicit StressConverged(double sigma_target = 0.0,
-                             double stol = units::kStyleDefault,
-                             bool check_x = true, bool check_y = true,
-                             bool check_z = true)
-        : sigma_target_(sigma_target), stol_(stol),
-          check_{check_x, check_y, check_z} {
-        if (!std::isfinite(sigma_target) || !std::isfinite(stol)
-            || !(stol > 0.0 || stol == units::kStyleDefault))
-            throw std::invalid_argument("StressConverged: finite target and "
-                                        "positive finite stol required");
-        if (!check_x && !check_y && !check_z)
-            throw std::invalid_argument("StressConverged: every axis masked");
+    /// @brief Follow the cell objective when one is mounted.
+    /// @param stol Absolute tolerance [style pressure].
+    explicit StressConverged(std::nullopt_t /*follow_optimizer*/ = std::nullopt, double stol = units::kStyleDefault)
+        : StressConverged(StressTarget(0.), stol)
+    {
+        follow_ = true;
+    }
+
+    /// @brief Judge a uniform diagonal pressure with independent axis selection.
+    /// @param sigma_target Pressure [style pressure].
+    /// @param stol Absolute tolerance [style pressure].
+    /// @param check_x,check_y,check_z Active normal components.
+    explicit StressConverged(double sigma_target, double stol = units::kStyleDefault, bool check_x = true,
+                             bool check_y = true, bool check_z = true)
+        : StressConverged(StressTarget(sigma_target, {check_x, check_y, check_z}), stol)
+    {
+    }
+
+    /// @brief Judge a selected stress tensor.
+    /// @param target Component pressures and selection.
+    /// @param stol Strict tolerance [style pressure], default 1e-4 eV/Å³ in the run style.
+    explicit StressConverged(StressTarget target, double stol = units::kStyleDefault) : target_(target), stol_(stol)
+    {
+        if (!std::isfinite(stol) || !(stol > 0.0 || stol == units::kStyleDefault))
+            throw std::invalid_argument("StressConverged: positive finite stol required");
+    }
+
+    /// @brief Check an explicit target against the mounted optimizer without changing the criterion.
+    /// @param objective Selected component pressures [style pressure].
+    void validate_target(const StressTarget& objective) const
+    {
+        if (!follow_ && target_ != objective)
+            throw std::invalid_argument("StressConverged target or selection conflicts with cell optimizer");
     }
 
     /// @brief Identifier reported as the stop reason.
     /// @return `"stress_converged"`.
-    std::string name() const override { return "stress_converged"; }
+    [[nodiscard]] std::string name() const override { return "stress_converged"; }
 
     /// @brief Verdict-only: nothing to measure, nothing to launch.
-    void launch(const LaunchContext&) override {}
+    void launch(const LaunchContext& /*ctx*/) override {}
 
-    /// @brief Judge every unmasked diagonal stress of the current Frame.
-    /// @param s Iteration index, frame, context, metrics.
-    /// @return `Converged` when the largest unmasked |σ_dd − sigma_target| is
-    ///         below `stol` [run's pressure unit], else `Continue`.
-    /// Invalid volume or nonfinite stress on a selected axis returns `Stop`.
-    Verdict verdict(const LoopState& s) override {
-        // kStress is the extensive Voigt virial [eV] (core/frame_schema.h), so
-        // the intensive stress this criterion judges is st[d]/V. Comparing
-        // st[d] itself against `stol` would put an energy against a pressure
-        // tolerance — off by the cell volume (~10³ Å³), which fires on the
-        // first iteration and reports an unrelaxed cell as converged.
-        const double V = s.frame.box.volume();
-        if (!std::isfinite(V) || !(V > 0.0))
+    /// @brief Judge the current geometry, without strain scaling or clipping.
+    /// @param s Current iteration state.
+    /// @return Stop on invalid data, Converged below tolerance, otherwise Continue.
+    Verdict verdict(const LoopState& s) override
+    {
+        const auto& target = follow_ && s.stress_target ? *s.stress_target : target_;
+        const auto r =
+            target.residual(s.frame.meta.get(kStress), s.frame.box.volume(), s.runtime.units.pressure.scale());
+        if (!std::isfinite(r.peak))
             return Verdict::Stop;
-        const auto& st = s.frame.meta.get(kStress);
-        double r = 0.0;
-        for (std::size_t d = 0; d < 3; ++d)
-            if (check_[d]) {
-                const double residual =
-                    std::fabs(st[d] / V * s.runtime.units.pressure.scale()
-                              - sigma_target_);
-                if (!std::isfinite(residual))
-                    return Verdict::Stop;
-                r = std::max(r, residual);
-            }
-        const double stol = units::resolve_style_default(
-            stol_, 1e-4 * s.runtime.units.ev_per_cubic_angstrom());
-        return (r < stol) ? Verdict::Converged : Verdict::Continue;
+        const double stol = units::resolve_style_default(stol_, 1e-4 * s.runtime.units.ev_per_cubic_angstrom());
+        return (r.peak < stol) ? Verdict::Converged : Verdict::Continue;
     }
 
   private:
-    double sigma_target_;
+    StressTarget target_;
     double stol_;
-    bool check_[3];
+    bool follow_ = false;
 };
 
-/// @brief A coupled chain is converged when EVERY replica is — never when the first is.
+/// @brief A coupled chain is converged when every replica is.
 ///
-/// The AND that `PathDriver` used to spell out inline. Reads
-/// `ConvergenceMetrics::replicas_converged`, which the band optimizer publishes
+/// Reads `ConvergenceMetrics::replicas_converged`, which the band optimizer publishes
 /// as a fraction.
-class AllReplicasConverged : public Criterion {
+class AllReplicasConverged : public Criterion
+{
   public:
     /// @brief This criterion must be satisfied for the loop to converge.
     /// @return True.
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
 
     /// @brief Identifier reported as the stop reason.
     /// @return `"all_replicas_converged"`.
-    std::string name() const override { return "all_replicas_converged"; }
+    [[nodiscard]] std::string name() const override { return "all_replicas_converged"; }
 
     /// @brief Verdict-only: nothing to measure, nothing to launch.
-    void launch(const LaunchContext&) override {}
+    void launch(const LaunchContext& /*ctx*/) override {}
 
     /// @brief Declare convergence when the whole band has converged.
     /// @param s Iteration index, frame, context, metrics.
     /// @return `Converged` when `metrics.replicas_converged` reaches 1.0, else
     ///         `Continue`.
-    Verdict verdict(const LoopState& s) override {
-        return (s.metrics.replicas_converged >= 1.0) ? Verdict::Converged
-                                                     : Verdict::Continue;
+    Verdict verdict(const LoopState& s) override
+    {
+        return (s.metrics.replicas_converged >= 1.0) ? Verdict::Converged : Verdict::Continue;
     }
 };
 
@@ -329,23 +290,24 @@ class AllReplicasConverged : public Criterion {
 /// system has zero force on every atom (they are all NaN, and NaN fails every `<`
 /// comparison... but a *diverged* one can genuinely park at a force minimum of garbage).
 /// Reporting success for it would be worse than crashing.
-class StopOnNaN : public Criterion {
+class StopOnNaN : public Criterion
+{
   public:
     /// @brief Identifier reported as the stop reason.
     /// @return `"stop_on_nan"`.
-    std::string name() const override { return "stop_on_nan"; }
+    [[nodiscard]] std::string name() const override { return "stop_on_nan"; }
 
     /// @brief Verdict-only: nothing to measure, nothing to launch.
-    void launch(const LaunchContext&) override {}
+    void launch(const LaunchContext& /*ctx*/) override {}
 
     /// @brief Abandon the run when the measured energy is not finite.
     /// @param s Iteration index, frame, context, metrics.
     /// @return `Stop` if `metrics.energy` [eV] is NaN or infinite, else `Continue`.
-    Verdict verdict(const LoopState& s) override {
+    Verdict verdict(const LoopState& s) override
+    {
         const double e = s.metrics.energy;
         return std::isfinite(e) ? Verdict::Continue : Verdict::Stop;
     }
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

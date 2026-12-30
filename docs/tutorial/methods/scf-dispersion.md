@@ -1,18 +1,16 @@
 # Molecular dispersion corrections (D3 zero, D3BJ, D4, TS)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Grimme-type dispersion corrections add a geometry-only London dispersion
 energy to a molecular SCF; the correction is independent of the electronic
 density and basis. `cpu::scf::D3BJ` is a single-pass Potential with constructor
-parameters (PBE defaults). Its `run(const Frame&)` returns an owned energy and
+parameters (PBE defaults). Its `calc_energy(const Frame&)` returns an owned energy and
 force result in Hartree and Hartree/Bohr without modifying Frame.
-`run(Frame&)` overwrites Frame energy in eV; `forces(Frame&)` also overwrites
+`calc_energy(Frame&)` overwrites Frame energy in eV; `calc_forces(Frame&)` also overwrites
 Frame forces in eV/Å. Mounted beside RKS/UKS, it accumulates one correction
 into the parent's energy and requested forces. There is no molecular SCF
 `d3bj` flag.
 
-Use `D4.energy(frame)` and `D4.forces(frame)` for a standalone dispersion
+Use `D4.calc_energy(frame)` and `D4.calc_forces(frame)` for a standalone dispersion
 correction. Both read the same geometry and leave the Frame unchanged.
 When a mean-field calculation already includes D4, adding the standalone
 energy again would count the correction twice.
@@ -24,7 +22,7 @@ dispersion correction alone. No basis or SCF calculation is needed.
 This example uses a C–O pair with coordinates in Å.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 from molpy.io import read_xyz
 
@@ -32,7 +30,7 @@ frame = read_xyz(b"2\nC-O pair\nC 0 0 0\nO 3.35 0.1 0.2\n")
 molpy.Element.fill_atomic_numbers(frame)
 frame.meta["units_style"] = "metal"
 frame.box = molpy.Box.cube(100)
-driver = av.Evaluate(device="cpu", units="metal").set_evaluator(av.D3Zero())
+driver = atv.Evaluate(device="cpu", units="metal").set_evaluator(atv.scf.D3Zero())
 driver.run(frame)
 print(frame.meta["energy"])  # eV
 for key in ("fx", "fy", "fz"):
@@ -41,16 +39,57 @@ for key in ("fx", "fy", "fz"):
 
 Forces are the negative Cartesian energy gradient. Supply elemental
 `atomic_number` values from 1 through 103 and use physical run units.
-`av.D3Zero` and `atomiverse.scf.D3Zero` name the same evaluator. Its
+The
 Python constructor uses fixed PBE parameters with hard cutoffs of 40 Bohr
 for coordination and 60 Bohr for dispersion. It ignores periodic images
 and excludes three-body ATM terms and stress.
 
 ## Composing molecular D3(BJ)
 
-For omegaB97M-D3BJ, use the two-body parameters below (ATM is disabled).
-The Frame supplies elemental atomic numbers and positions in Å, including
-the original elemental Z for atoms treated with an ECP.
+With HF and Evaluate enabled, mount `atv.scf.D3BJ()` alone for the
+isolated two-body correction. To get the corrected total, mount it once
+after the electronic method. This example uses the PBE defaults and
+prints the energy in eV and forces in eV/Å for each calculation.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+from molpy.io import read_xyz
+
+frame = read_xyz(b"3\nwater\nO 0 0 0.1173\nH 0 0.7572 -0.4692\nH 0 -0.7572 -0.4692\n")
+molpy.Element.fill_atomic_numbers(frame)
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(100)
+
+correction = atv.Evaluate(device="cpu", units="metal").set_evaluator(atv.scf.D3BJ())
+rks = atv.scf.RKS("STO-3G", "PBE", tol=1e-12)
+rks.set_grid("SG1")
+total = atv.Evaluate(device="cpu", units="metal").set_evaluator(rks)
+total.set_evaluator(atv.scf.D3BJ())
+for driver in (correction, total):
+    driver.run(frame)
+    print(frame.meta["energy"])
+    print(np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")]))
+```
+
+Each run replaces the previous results on the Frame. Supply elemental
+`atomic_number` values from 1 through 103. With `units="electron"`,
+use Bohr for positions and read energy in Hartree and forces in Hartree/Bohr.
+The model excludes periodic images, three-body ATM terms and stress.
+
+The PBE defaults are `s6=1.0, s8=0.7875, a1=0.4289, a2=4.4407`.
+For ωB97M, use `atv.scf.D3BJ(1.0, 0.3908, 0.5660, 3.1280)`.
+The cutoffs `cn_cutoff=40.0` and `pair_cutoff=60.0` independently limit
+coordination and dispersion pairs. Both cutoffs and `a2` use Bohr in
+every unit style.
+
+All six arguments must be finite. The coefficients `s6`, `s8`, `a1` and
+`a2` must be nonnegative, and at least one of `a1` and `a2` must be
+positive. Both cutoffs must be positive.
+
+The same composition in C++ uses the original elemental Z even for
+atoms treated with an ECP. Here the Frame positions are in Å.
 
 ```cpp
 #include "atomiverse/cpu/evaluate/evaluate.h"
@@ -62,39 +101,32 @@ cpu::scf::RKS rks{cpu::scf::BasisSet::Def2TZVPPD, cpu::xc::XCType::WB97M};
 cpu::scf::D3BJ d3{1.0, 0.3908, 0.5660, 3.1280};
 cpu::Evaluate evaluation;
 evaluation.set_serial_on_replica();
+evaluation.set_units("metal");
 evaluation.on(evaluate::Phase::evaluate).add_ref(rks);
 evaluation.on(evaluate::Phase::evaluate).add_ref(d3, 1);
 evaluation.build();
 evaluation.run(frame); // Frame receives combined energy and forces.
 ```
 
-The default independent CN/pair cutoffs are 40/60 Bohr. See the CPU D3(BJ) qualification record
-(`tools/pyscf_oracle/wb97m_d3bj_cpu.md` in the repository) for source provenance, offline dual-oracle pins and scoped validation.
+The default independent CN/pair cutoffs are 40/60 Bohr. The [comparison record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/pyscf_oracle/wb97m_d3bj_cpu.md) lists the sources and reference values.
 
-## Archived molecular dispersion cases
+## Molecular and periodic corrections
 
-All sections run on CPU and evaluate isolated (non-periodic) molecules — the
-Frame box is ignored. Besides the D4 section below, the case carries
-`d3bj-molecular-pbe` (H₂O D3(BJ) energy with PBE parameters,
-historically `cpu::scf::D3BJ{}.energy(frame)`), whose oracle record lives in
-the case `REFERENCE.md`. The current standalone equivalent is
-`cpu::scf::D3BJ{}.run(static_cast<const cpu::Frame&>(frame)).energy`.
-Periodic D3 / D4 live under GPW
+These evaluators treat isolated (non-periodic) molecules; the
+Frame box is ignored. Periodic D3 / D4 live under GPW
 ([gpw-d3.md](gpw-d3.md), [gpw-d4.md](gpw-d4.md)).
 
-Case: `ctest -R '^scf/dispersion$'` — sources and oracle record in [`regressions/scf/dispersion/`](../../../regressions/scf/dispersion/). One section of the case per `##` heading below: `atv_regressions --case scf/dispersion --section <name>`.
+Record of the comparison with the reference program: [`regressions/scf/dispersion/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/dispersion).
 
 ## Common setup and oracle
 
 - System: H₂O, charge 0, O (0, 0, 0.1173); H (0, 0.7572, −0.4692);
   H (0, −0.7572, −0.4692) Å; `Box::cubic(20.0)` on the Frame (ignored). STO-3G with Cartesian shells is recorded
   only for protocol consistency with the molecular KS path.
-- Oracle: offline PySCF **2.14.0** + `pyscf-dispersion` (an external-engine
-  pin, not a golden of Atomiverse output); never imported by ctest. Protocol:
-  `docs/tutorial/appendix-pyscf-oracle.md`.
-- Build: `-DATV_BUILD_HF=ON -DATV_BUILD_REGRESSIONS=ON` (CPU build environment
-  `buildenv-gcc/2026.03-mpich`, see the repository build notes).
-- Roadmap: `docs/roadmap/dft.md` §8 Dispersion corrections.
+- Oracle: PySCF **2.14.0** + `pyscf-dispersion`; see
+  [External References](../appendix-pyscf-oracle.md).
+- Build: a CPU build with `-DATV_BUILD_HF=ON`.
+- Backends: [DFT roadmap](../../roadmap/dft.md).
 
 ## dft-d4-h2o-pbe — DFT-D4 dispersion, H₂O / PBE parameters {#dft-d4-h2o-pbe}
 
@@ -109,25 +141,29 @@ import molpy
 import molpy.io
 from atomiverse.scf import D4
 
-frame = molpy.io.read_xyz(molpy.io.Text("""3
+frame = molpy.io.read_xyz(
+    molpy.io.Text("""3
 water
 O 0 0 0.1173
 H 0 0.7572 -0.4692
 H 0 -0.7572 -0.4692
-"""))
+""")
+)
 frame.meta["units_style"] = "electronic"  # coordinates in Å
 molpy.Element.fill_atomic_numbers(frame)
-d4 = D4(charge=0, s9=1)
-print(d4.energy(frame))  # Ha
-print(d4.forces(frame))  # Ha/Bohr, one xyz row per atom
+d4 = D4()
+d4.set_three_body(1)
+print(d4.calc_energy(frame))  # Ha
+print(d4.calc_forces(frame))  # Ha/Bohr, one xyz row per atom
 ```
 
-`atomiverse.D4` is the same class. Its keyword arguments are read-only
-after construction. The BJ defaults below use PBE. The charge-scaling
-parameters are `ga=3` and `gc=2`, and `wf=6` sets the Gaussian weight
-for coordination numbers. Set the net molecular charge for EEQ in units
-of the elementary charge (default zero, `charge=1` for ammonium).
-The default `s9=0` omits ATM. Setting `s9=1` retains the same pair fit.
+The BJ defaults below use PBE, and
+`set_damping(s6, s8, a1, a2)` takes those of another functional.
+`set_reference_weighting(ga, gc, wf)` changes the charge scaling (`ga=3`,
+`gc=2`) and the Gaussian weight for coordination numbers (`wf=6`). Set the
+net molecular charge for EEQ in units of the elementary charge with
+`set_charge` (default zero, 1 for ammonium). The default omits ATM.
+`set_three_body(1)` adds it and retains the same pair fit.
 
 Supply a nonempty Frame with declared units, distinct atomic positions and unsigned
 `atomic_number` values with D4 reference states (Z = 1–94). The box is
@@ -173,55 +209,49 @@ here):
 ```cpp
 #include "atomiverse/cpu/scf/dftd4.h"
 
-const ATV::cpu::scf::D4 d4{};              // PBE-D4 defaults as members
-const double e_disp = d4.energy(frame);    // [Hartree]
+const ATV::cpu::scf::D4 d4{};              // PBE-D4 defaults
+const double e_disp = d4.calc_energy(frame);    // [Hartree]
 ```
 
-Optional fold-in on a mean-field method (not used by the section):
+To add the correction to a mean-field energy:
 
 ```cpp
-ATV::cpu::scf::RKS rks{ATV::cpu::scf::BasisSet::STO3G, ATV::cpu::scf::XCType::PBE};
-rks.d4 = true;
-rks.run(frame);
+ATV::cpu::scf::RKS rks{ATV::cpu::scf::BasisSet::STO3G, ATV::cpu::xc::XCType::PBE};
+rks.set_dispersion(ATV::cpu::scf::D4{});
+rks.calc_energy(frame);
 const double ed = rks.energy_disp();       // [Hartree]
 ```
-
-The section binary takes an optional repeat count (`2000` for the wall twin).
 
 | Path | Role |
 | ---- | ---- |
 | `dftd4.h` | Public `cpu::scf::D4` |
-| `mean_field_method.h` | `d4` flag, `energy_disp()` |
+| `mean_field_method.h` | `set_dispersion()`, `energy_disp()` |
 
-### Historical two-body water measurement (vs PySCF)
+### Two-body water energy (vs PySCF)
 
 Oracle call: `DFTD4Dispersion(mol, xc='pbe', version='d4', atm=True)`
 (libdftd4).
 
-| Quantity | Atomiverse / pin | PySCF (offline) | Tol | Notes |
+| Quantity | Atomiverse / pin | PySCF | Tol | Notes |
 | -------- | ---------------: | --------------: | --- | ----- |
 | \(E_{\mathrm{disp}}\) [Ha] | −0.000195303719 | −0.00019530371933102527 | \(1\times 10^{-6}\) Ha | Two-body ATV vs full D4 (ATM \(\sim 3\times 10^{-11}\) Ha) |
 
 **Tolerance rationale.** Matching geometry, PBE-D4 parameters, EEQ2019
 charges, and in-tree polarizability tables track the two-body term of
-simple-dftd4 / PySCF well below a micro-Hartree. The gate is
+simple-dftd4 / PySCF well below a micro-Hartree. The tolerance is
 \(1\times 10^{-6}\) Ha on the pure dispersion energy.
 
-### Historical water timing
+### Water timing
 
-Both sides loop **2000** evaluations (ATV via argv; PySCF in-process) so
+Both sides loop **2000** evaluations so
 process startup does not dominate the microsecond-scale kernel. Median of 5
 repeats.
 
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | -------------------------: | -----------------------: | ----: | ---- | ------ |
-| D4 energy × 2000 | 0.01143 | 0.02485 | **2.17** | ✓ | Micro-kernel; multi-iter required |
+| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}}\) |
+| ---- | -------------------------: | -----------------------: | ----: |
+| D4 energy × 2000 | 0.01143 | 0.02485 | **2.17** |
 
-Gate: \(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}} \le 10\). Accuracy gate (single
-eval): PASS at \(1\times 10^{-6}\) Ha vs the offline pin.
-
-The historical timing covers water energy only. The molecular replay
-in `regressions/scf/dispersion/d4-molecular.py` checks energies and every
+The script [`scf/dispersion/d4-molecular.py`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/dispersion/d4-molecular.py) checks energies and every
 force component against dftd4 4.3.1 for water, a mixed-halogen cluster
 and ammonium, including the change when ATM is switched on.
 
@@ -232,10 +262,109 @@ and ammonium, including the change when ATM is switched on.
 
 ## Molecular Tkatchenko–Scheffler dispersion
 
-For an isolated closed-shell H, C or O molecule use a vacuum STO-3G RHF
-reference with occupied and virtual orbitals. The reference must outlive
-the correction. This example evaluates H₂ at 0.74 Å with radius scale
-0.94 and Fermi steepness 20.
+### PBE energy in Python
+
+For a neutral closed-shell molecule containing only H, C and O, supply a
+Frame without a box. The following calculation uses conventional Coulomb
+integrals and the Fine grid. The reference must have no ghost centres,
+effective core potentials, external fields, embedding or other dispersion.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+
+ks = atv.scf.RKS("STO-3G", "PBE", tol=1e-11, max_iter=150)
+ks.set_convergence(1e-11, residual=1e-10)
+ks.set_grid("Fine")
+ts = atv.scf.TkatchenkoScheffler(ks, 0.94, 20.0)
+print(ts.sr, ts.damping)
+result = ts.calc_energy(frame)
+print(ks.energy(), ts.correction_ha, result.energy_ha)
+print(ts.volume_ratios, ts.c6, ts.volume_derivatives_ha)
+```
+
+The three energies are the bare PBE energy including nuclear repulsion,
+the TS correction and their sum, all in Hartree. Both `energy` and
+`energy_electronic` on the Frame receive the sum in Frame units (here eV).
+A failed solve publishes no energy. Even a Frame conversion error invalidates
+the results on that TS object until its next successful call. Other TS objects
+that share the reference keep their own results.
+The RKS calculation leaves forces untouched and provides no relaxed TS forces.
+
+TS samples the final density on the signed Fine grid. Each dimensionless
+volume ratio is the third radial moment of the Hirshfeld density divided by
+that of the neutral free atom. The atomic C6 coefficients (Ha Bohr⁶) scale
+with the square of that ratio. `volume_derivatives_ha` gives the partial
+derivative of the TS energy in Hartree with respect to each ratio at fixed
+geometry and fixed other ratios. All three arrays follow Frame order.
+The read-only Fermi radius scale `sr` and steepness `damping` are available
+before the solve. Both are dimensionless, here 0.94 and 20 respectively.
+Every distinct pair contributes once, including pairs within a molecule.
+The correction never enters the Kohn–Sham potential.
+
+### Relaxed RHF forces
+
+Use a closed-shell molecule containing only H, C and O. The reference
+must be vacuum RHF with STO-3G, occupied and virtual orbitals, and no
+density fitting, X2C, other dispersion, ghosts, point charges or external
+field. Leave the Frame unboxed, even for a molecule in a large cell.
+
+The Python object keeps the RHF reference alive. One call solves RHF and
+adds the TS correction. For H₂ at 0.74 Å, use a dimensionless radius scale
+of 0.94 and Fermi steepness of 20. The read-only properties `ts.sr` and
+`ts.damping` report these two settings.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = None
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+
+rhf = atv.scf.RHF("STO-3G", charge=0, max_iter=200)
+rhf.set_convergence(1e-13, residual=1e-12)
+ts = atv.scf.TkatchenkoScheffler(rhf, sr=0.94, damping=20)
+forces = ts.calc_forces(frame)
+correction = ts.correction
+print(frame.meta["energy"], forces)  # RHF + TS, eV and eV/Å
+print(correction.energy, correction.forces)  # TS alone, eV and eV/Å
+print([atom.volume for atom in correction.atoms])
+```
+
+`calc_forces` returns an independent (N, 3) array in eV/Å. It writes the
+totals to `energy`, `energy_electronic` and the `fx`, `fy`, `fz` columns in
+Frame units. `rhf.energy()` remains the bare RHF energy in Hartree.
+
+`ts.correction` returns a snapshot of the last successful calculation and
+raises `RuntimeError` before the first success. Its `grid_points` counts
+quadrature points before screening. Each entry of `atoms` gives the
+dimensionless Hirshfeld volume ratio, scaled `alpha` (Bohr³), `c6`
+(Ha Bohr⁶), `radius` (Bohr) and `adjoint`, the energy derivative with
+respect to that ratio (Ha), in Frame order. Compare `forces` with
+`fixed_forces` (Ha/Bohr) after converting units to see the effect of
+volume relaxation.
+
+In C++, keep the reference alive for the lifetime of the correction.
 
 ```cpp
 #include "atomiverse/cuda/scf/tkatchenko_scheffler.cuh"
@@ -252,21 +381,21 @@ int main() {
     }
     ATV::cuda::scf::RHF hf(ATV::cpu::scf::BasisSet::STO3G, 0, 1e-13, 200);
     ATV::cuda::scf::TkatchenkoScheffler ts(hf, .94, 20.);
-    auto total = ts.run(frame);
-    std::cout << total.energy << " " << ts.correction.energy << "\n";
+    auto total = ts.calc_forces(frame);
+    std::cout << total.energy << " " << ts.correction().total.energy << "\n";
 }
 ```
 
 For the CPU version include `atomiverse/cpu/scf/tkatchenko_scheffler.h`
 and replace both `ATV::cuda::scf` qualifiers with `ATV::cpu::scf`.
 To isolate the dispersion force by subtraction on CUDA, call
-`auto bare = hf.forces(frame);` immediately before `ts.run(frame)`.
+`auto bare = hf.calc_forces(frame);` immediately before `ts.calc_forces(frame)`.
 For unchanged species and coordinates the correction uses the same
 RHF density and bare forces. Changing the geometry triggers a new solve.
 
-The returned total and `correction` use eV and eV/Å. The Frame receives
+The returned total and `correction().total` use eV and eV/Å. The Frame receives
 the total in run units. The relaxed force includes changes in the moving
-quadrature, Hirshfeld weights and RHF orbitals. Inspect `atoms` for scaled
-atomic parameters and `fixed_forces` for the pair forces at frozen volumes
+quadrature, Hirshfeld weights and RHF orbitals. Inspect `correction().atoms`
+for scaled atomic parameters and `correction().fixed_forces` for the pair forces at frozen volumes
 (Ha/Bohr). The CUDA response requires a stable RHF solution. It stops at a relative residual of 1e-12 and throws if it fails to converge within 400 iterations. The AO integral storage grows as the
 fourth power of the AO count. Point charges and periodic boxes are unsupported.

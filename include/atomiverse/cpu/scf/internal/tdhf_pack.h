@@ -1,7 +1,5 @@
 /// @file cpu/scf/internal/tdhf_pack.h
-/// @brief **PRIVATE** TDA and TDHF/RPA eigen-solvers over the link-08
-///        `OrbitalHessian` A/B kernel — the kernel's fourth configuration
-///        (after stability analysis, SOSCF, and CPHF).
+/// @brief **PRIVATE** TDA and TDHF/RPA eigen-solvers over the `OrbitalHessian` A/B kernel.
 ///
 /// TDA (Hirata & Head-Gordon 1999, DOI 10.1016/S0009-2614(99)01149-5):
 /// drop B and solve the Hermitian A X = ω X (CIS on an HF reference), with
@@ -12,8 +10,8 @@
 /// Ostlund §7): [[A,B],[−B,−A]](X;Y) = ω(X;Y), solved for real orbitals via
 /// the Hermitian reduced form (A−B)^{1/2}(A+B)(A−B)^{1/2} Z = ω² Z. This
 /// reduction is well-defined only while (A−B) is positive definite; a
-/// negative ω² is exactly the link-08 instability of the channel's (A+B)
-/// block (triplet instability ⇒ imaginary ω) and throws — no fallback.
+/// negative ω² is an instability of the channel's (A+B) block (triplet instability ⇒ imaginary ω) and
+/// throws.
 ///
 /// Small rotation spaces and full RPA spectra solve densely. Other requests
 /// run a deterministic matrix-free Davidson (the RPA
@@ -25,22 +23,23 @@
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
 #include "atomiverse/cpu/scf/internal/xc_response_kernel.h"
+#include "atomiverse/cpu/scf/tdhf.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV::cpu::scf::internal
+{
 
 // Host diagnostics shared by direct and matrix-free RPA solves.
 // Inputs are the metric and squared norms accumulated by either backend.
-struct TdhfResidual {
+struct TdhfResidual
+{
     double metric, plus_squared, minus_squared, norm_squared;
-    bool converged(bool singlet, int root, int count) const;
+    [[nodiscard]] bool converged(bool singlet, int root, int count) const;
 };
 
 /// @brief Lowest-roots excitation solver bound to one channel of a borrowed
 ///        OrbitalHessian. Construction is wiring only; each call solves.
-class TDHFPack {
+class TDHFPack
+{
   public:
     /// @brief Bind the A/B kernel and the excitation channel to solve.
     ///
@@ -52,27 +51,35 @@ class TDHFPack {
     /// @param alpha_hf Exact-exchange fraction in [0, 1].
     /// @param fxc      Optional f^xc kernel bound to the same channel
     ///                 (borrowed; must outlive this).
-    TDHFPack(const OrbitalHessian& hessian, Channel ch, double alpha_hf = 1.0,
-             const XcResponseKernel* fxc = nullptr)
-        : hessian_(hessian), ch_(ch), alpha_hf_(alpha_hf), fxc_(fxc) {}
+    TDHFPack(const OrbitalHessian& hessian, Channel ch, double alpha_hf = 1.0, const XcResponseKernel* fxc = nullptr)
+        : hessian_(hessian), ch_(ch), alpha_hf_(alpha_hf), fxc_(fxc)
+    {
+    }
 
-    /// @brief Rotation-space size at or below which the solvers build the
-    ///        dense matrices. Full RPA spectra always use dense matrices.
-    ///        (dimensionless; member, not a config bag —
-    ///        `StabilityAnalysis::dense_threshold` precedent).
-    int dense_threshold = 512;
+    /// @brief Set the size of the rotation space up to which a dense matrix is solved.
+    ///        A full RPA spectrum always uses one.
+    /// @param n_rotations Occupied-virtual pairs (>= 0, default 512); 0 always iterates.
+    void set_dense_threshold(int n_rotations);
+    /// @brief Largest rotation space solved with a dense matrix.
+    [[nodiscard]] int dense_threshold() const { return dense_threshold_; }
 
     /// @brief Lowest excitation roots of one solve.
-    struct Roots {
+    struct Roots
+    {
         /// @brief Excitation energies ω [Hartree], ascending, size n_states.
         RealVector omega;
         /// @brief Excitation amplitudes X, shape [n_states, n_ov], composite
-        ///        column index a·n_occ + i (dimensionless). TDA: unit-norm
+        ///        index a·n_occ + i (restricted) or offset + i·n_virt + a (unrestricted). TDA: unit-norm
         ///        rows; RPA: normalized with Y so that XᵀX − YᵀY = 1 per root.
         RealMatrix X;
         /// @brief De-excitation amplitudes Y, shape [n_states, n_ov]
         ///        (dimensionless). Exactly zero for TDA.
         RealMatrix Y;
+
+        /// Expand spin-adapted columns using the result channel.
+        void pack(ExcitedStatesResult& result, int no, int nv) const;
+        /// Split consecutive spin blocks with independent occupied and virtual counts.
+        void pack(ExcitedStatesResult& result, std::array<int, 2> no, std::array<int, 2> nv) const;
     };
 
     /// @brief Tamm-Dancoff lowest roots: A X = ω X with
@@ -82,7 +89,7 @@ class TDHFPack {
     /// @return {ω [Hartree], X, Y = 0}.
     /// @throws std::invalid_argument when n_states is outside [1, n_ov].
     /// @throws std::runtime_error on Davidson non-convergence (no fallback).
-    Roots tda(int n_states) const;
+    [[nodiscard]] Roots tda(int n_states) const;
 
     /// @brief Full TDHF/RPA lowest roots via the Hermitian reduced form
     ///        (A−B)^{1/2}(A+B)(A−B)^{1/2} Z = ω² Z, back-substituted to
@@ -94,28 +101,22 @@ class TDHFPack {
     /// @throws std::invalid_argument when n_states is outside [1, n_ov].
     /// @throws std::runtime_error when (A−B) is not positive definite, when
     ///         a requested ω² is negative beyond the numerical-zero guard
-    ///         (channel instability ⇒ imaginary ω — the link-08 trap; the
-    ///         message carries the offending ω² [Hartree²]), or on Davidson
-    ///         non-convergence. No fallback values.
-    Roots rpa(int n_states, std::span<const Transition> pairs = {}) const;
+    /// (channel instability ⇒ imaginary ω; the message carries the offending ω² [Hartree²]), or on
+    /// Davidson non-convergence.
+    [[nodiscard]] Roots rpa(int n_states, std::span<const Transition> pairs = {}) const;
 
   private:
-    Roots tda_dense_(int n_states) const;    ///< Explicit A build + eigh.
-    Roots tda_davidson_(int n_states) const; ///< Matrix-free block Davidson.
-    Roots rpa_dense_(int n_states, std::span<const Transition> pairs = {})
-        const;                                    ///< Dense reduced form.
-    Roots rpa_davidson_(int n_states) const;      ///< Reduced-subspace scheme.
-    void check_n_states_(int n_states) const;     ///< [1, n_ov] gate (throws).
-    RealVector plus_(const RealVector& v) const;  ///< (A+B)·v.
-    RealVector minus_(const RealVector& v) const; ///< (A−B)·v.
+    [[nodiscard]] Roots tda_dense_(int n_states) const;    ///< Explicit A build + eigh.
+    [[nodiscard]] Roots tda_davidson_(int n_states) const; ///< Matrix-free block Davidson.
+    [[nodiscard]] Roots rpa_dense_(int n_states, std::span<const Transition> pairs = {}) const; ///< Dense reduced form.
+    [[nodiscard]] Roots rpa_davidson_(int n_states) const; ///< Reduced-subspace scheme.
+    void check_n_states_(int n_states) const;              ///< [1, n_ov] gate (throws).
 
     const OrbitalHessian& hessian_;         ///< Borrowed kernel.
     Channel ch_;                            ///< Bound excitation channel.
     double alpha_hf_ = 1.0;                 ///< Exact-exchange fraction.
     const XcResponseKernel* fxc_ = nullptr; ///< Optional f^xc (borrowed).
+    int dense_threshold_ = 512;
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

@@ -1,7 +1,0 @@
-chapter = "electrodes.md"
-label = "Per-electrode charge totals"
-scope = "Local Python MD end-of-step sums by requested atom type and the three-value Frame prefix."
-rows = []
-cpu = "implemented"
-cuda = "implemented"
-reason = "Closed-form fixed-charge sums and Python replay in regressions/md/electrode-observables. Retained history is tracked separately from latest totals."

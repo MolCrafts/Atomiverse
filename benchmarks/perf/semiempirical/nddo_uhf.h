@@ -1,20 +1,21 @@
 /// Standalone aminoalkoxy doublets. Three methylene groups reproduce the
-/// OpenMOPAC aminoalkoxy geometry in tools/tb_oracle/inputs/mopac/uhf-23.2.5.
+/// OpenMOPAC aminoalkoxy geometry (version 23.2.5).
 #pragma once
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
+#include "atomiverse/cpu/semiempirical/am1.h"
 #include "nddo_water.h"
 #include <limits>
 #include <memory>
 
-namespace atv_perf::nddo_uhf {
+namespace atv_perf::nddo_uhf
+{
 template <class Method>
-void measure(Session& s) {
+void measure(Session& s)
+{
     using namespace ATV;
     nddo_water::require_single_thread(s);
     const int groups = s.size(3);
     if (groups < 1 || groups > (std::numeric_limits<int>::max() - 10) / 6)
-        throw UsageError(
-            "expected a positive methylene count within the AO index range");
+        throw UsageError("expected a positive methylene count within the AO index range");
     const bool peroxy = s.variant().starts_with("peroxy-");
     cpu::Frame frame(4 + 3 * groups + peroxy);
     int i = 0;
@@ -29,7 +30,8 @@ void measure(Session& s) {
     atom(7, 14.007, 0, 0, 0);
     atom(1, 1.008, -.83, .58, 0);
     atom(1, 1.008, 0, -.58, .83);
-    for (int j = 1; j <= groups; ++j) {
+    for (int j = 1; j <= groups; ++j)
+    {
         const double x = j * 1.252;
         atom(6, 12.011, x, j % 2 ? .885 : 0, 0);
         for (double z : {-.89, .89})
@@ -38,18 +40,23 @@ void measure(Session& s) {
     atom(8, 15.999, groups * 1.252 + 1.17, groups % 2 ? .058 : .827, 0);
     if (peroxy)
         atom(8, 15.999, groups * 1.252 + 2.34, groups % 2 ? .885 : 0, 0);
-    cpu::semiempirical::AM1 reference(0, 2, 1000, 1e-10, 1e-12);
-    const auto& twin = reference.forces(frame);
+    cpu::semiempirical::AM1 reference(0, 2);
+    reference.set_convergence(1e-10, 1e-12);
+    reference.set_max_iter(1000);
+    const auto& twin = reference.calc_forces(frame);
     std::unique_ptr<Method> method;
     const bool cold = s.variant().ends_with("cold");
     auto call = [&] {
         if (cold || !method)
-            method = std::make_unique<Method>(0, 2, 1000, 1e-10, 1e-12);
-        method->forces(frame);
+        {
+            method = std::make_unique<Method>(0, 2);
+            method->set_convergence(1e-10, 1e-12);
+            method->set_max_iter(1000);
+        }
+        method->calc_forces(frame);
     };
     call();
-    nddo_water::check_twin(s, method->last_result(), twin,
-                           "doublet, fresh CPU AM1 at the same geometry");
+    nddo_water::check_twin(s, method->last_result(), twin, "doublet, fresh CPU AM1 at the same geometry");
     s.warmup(call);
     s.measure(1, "call", call);
     const auto& result = method->last_result();
