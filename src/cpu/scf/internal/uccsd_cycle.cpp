@@ -267,9 +267,11 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
         build_fock(g, ha, hb, solution);
         occupied_blocks(g, solution);
         fitted_.emplace(factors, solution);
-        // The ring half transform needs more space than left for occupied-rich references.
+        // Reserve the occupied Fock block, or the larger ring half transform when left is too small.
         if (no > nv)
             Wmnij.resize(solution.ooov.shape());
+        else
+            Wmnij.resize({No, No, 1, 1});
     }
     else
     {
@@ -423,7 +425,9 @@ void UccsdCycle::update()
     const int op = no * (no - 1) / 2;
     const int vp = nv * (nv - 1) / 2;
     if (fitted_)
+    {
         fitted_->ladders(solution, tau, ladder);
+    }
     else if (vp > 0)
     {
         cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, oo * no, no, nv, 1., ooov.data(), nv, t1.data(), nv, 0.,
@@ -505,7 +509,8 @@ void UccsdCycle::update()
     // The double residual uses the same two dressed Fock blocks for
     // every excitation. Keep the single residual's Fvv and Foo unchanged.
     auto* fe = tau_h.data();
-    auto* fm = tau.data();
+    // Electron attachment reads the full tau after the final update.
+    auto* fm = Wmnij.data();
     std::copy_n(Fvv.data(), vv, fe);
     std::copy_n(Foo.data(), oo, fm);
     cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv, no, -0.5, t1.data(), nv, Fme.data(), nv, 1., fe, nv);

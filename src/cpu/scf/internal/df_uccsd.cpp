@@ -241,7 +241,7 @@ void DfUccsd::ladders(const CCSDSolution& s, const Tensor& tau, Tensor& ladder)
                         for (int b = 0; b < (same ? a : v.v); ++b)
                         {
                             ladder(i + u.first_o, j + v.first_o, a + u.first_v, b + v.first_v) =
-                                output_[static_cast<size_t>(row) * vv + a * v.v + b];
+                                output_[static_cast<size_t>(row) * vv + static_cast<size_t>(a) * v.v + b];
                         }
                     }
                 }

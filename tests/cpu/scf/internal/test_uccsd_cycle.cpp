@@ -52,6 +52,9 @@ TEST_F(UccsdCycle, UpdateCountsOneMixedDoubleAndTwoSingles)
     cycle.update();
     EXPECT_DOUBLE_EQ(cycle.maximum, 12.);
     EXPECT_DOUBLE_EQ(cycle.residual(), 13.);
+    // Electron attachment consumes tau = t2 + t1 wedge t1 after the update.
+    EXPECT_DOUBLE_EQ(cycle.tau(0, 1, 0, 1), 24.);
+    EXPECT_DOUBLE_EQ(cycle.tau(0, 0, 0, 0), 0.);
 }
 
 TEST_F(UccsdCycle, UpdateProjectsTwoElectronPairResidual)
