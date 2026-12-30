@@ -117,6 +117,20 @@ def test_evaluate_ordered_outer_bonds(phase, order, mirror, pin):
     np.testing.assert_allclose(frame.meta["stress"], np.array(virial) * [1, 1, 1, 1, sign, sign], rtol=1e-8, atol=0)
 
 
+@pytest.mark.parametrize("sign", [1, -1])
+@pytest.mark.parametrize("a,energy", [((1, 1, 1), 0.9980010000000005), ((1, 0, 0), 1.0)])
+def test_evaluate_collinear_outer_bonds(a, energy, sign):
+    # LAMMPS 22 Jul 2025 Update 4, units lj, periodic 12 × 13 × 14, pair_style zero 5.9,
+    # improper_style cossq, improper_coeff 1 2 0, run 0, thermo_modify norm no, eimp and gather_atoms f.
+    # Only the diagonal rounds beyond |cos θ| = 1 in double precision.
+    i = np.array([2.0, 2.0, 2.0])
+    k = np.array([5.0, 4.0, 4.0])
+    frame = _frame([i, i + a, k, k + sign * np.array(a)], [(0, 1, 2, 3, 0)])
+    atv.Evaluate(units="lj").set_evaluator(atv.potentials.improper.CosineSquared([2], [0])).run(frame)
+    assert frame.meta["energy_improper"] == pytest.approx(energy, rel=1e-14, abs=0)
+    np.testing.assert_array_equal(_forces(frame), 0)
+
+
 @needs("ATV_BUILD_MD")
 def test_md_mixed_types_and_phase_minimum():
     # Two disjoint copies. The second has θ=135° and δ=45° so q=0.

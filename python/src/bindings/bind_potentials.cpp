@@ -1340,7 +1340,9 @@ void bind_bonds_and_torsions(nb::module_& m)
         m, "ImproperCosineSquared",
         "Ordered I→J and K→L bonds with unsigned angle theta. Supply K in run energy units and chi0 "
         "in radians per zero-based type. For q = cos(theta - chi0), U = K*q*q/2 and forces are "
-        "-K*q times the gradient of cos(theta). Use chi0=0 for energy-conserving dynamics.")
+        "-K*q times the gradient of cos(theta). For nonzero chi0 these forces are generally nonconservative. "
+        "If roundoff takes |cos(theta)| above 1, its magnitude is reduced by 0.001 before computing q. "
+        "Even at chi0=0 this can change U from K/2 to about 0.998001*K/2.")
         .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("chi0"))
         .def_prop_ro("K", &cpu::ImproperCosineSquared::K)
         .def_prop_ro("chi0", &cpu::ImproperCosineSquared::chi0);

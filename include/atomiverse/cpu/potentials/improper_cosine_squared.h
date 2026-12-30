@@ -13,6 +13,9 @@ namespace ATV::cpu
 /// @brief Cosine-squared improper on the directed outer bonds I→J and K→L.
 ///
 /// For their unsigned angle θ and phase δ, q = cos(θ − δ) and U = K q²/2.
+/// If roundoff takes |cos θ| above 1, its magnitude is reduced by 0.001
+/// before computing q. Exact endpoints are unchanged. Even at zero phase
+/// this can lower U from K/2 to about 0.998001 K/2 for collinear bonds.
 /// The force law is −K q ∇cos θ. For nonzero phase it generally differs
 /// from −∇U. Both bonds must have nonzero length in the images nearest J.
 class ImproperCosineSquared final : public Improper

@@ -4074,10 +4074,18 @@ atv.Evaluate(units="lj").set_evaluator(term).run(frame)
 assert np.isclose(frame.meta["energy_improper"], 1.0)
 ```
 
-**Use zero phase for energy-conserving dynamics.** This style follows
-the LAMMPS 22 Jul 2025 Update 4 `improper_style cossq` executable, which
-uses the outer bonds even when the plane angle differs. It reports
-\(F=-Kq\,\nabla\cos\theta\). At nonzero phase this generally differs
+**Nearly collinear bonds.** This style follows LAMMPS 22 Jul 2025 Update 4
+`improper_style cossq`. If roundoff puts the computed cosine \(c\) just
+outside \([-1,1]\), the evaluator reduces its magnitude by 0.001 before
+computing \(q\). Exact endpoints stay unchanged. For example, with
+\(a=(1,1,1)\) and \(b=\pm a\), the magnitude can round to
+1.0000000000000002. At zero phase with \(K=2\), the energy then drops
+from 1 to about 0.998001. This jump can affect energy conservation even
+at zero phase.
+
+Away from that correction, zero phase gives conservative forces. The
+evaluator reports \(F=-Kq\,\nabla\cos\theta\) using the outer bonds.
+At nonzero phase this generally differs
 from the negative energy gradient by the missing factor
 \(\sin(\theta-\delta)/\sin\theta\). The virial in `frame.meta["stress"]`
 uses the reported forces, in the order xx, yy, zz, xy, xz, yz.

@@ -40,6 +40,7 @@
 #include "atomiverse/cpu/potentials/bond_table.h"
 #include "atomiverse/cpu/potentials/dihedral_multi_harmonic.h"
 #include "atomiverse/cpu/potentials/dihedral_table.h"
+#include "atomiverse/cpu/potentials/improper_cosine_squared.h"
 #include "atomiverse/cpu/potentials/pair_buck.h"
 #include "atomiverse/cpu/potentials/pair_coul_slater_cut.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
@@ -109,6 +110,15 @@ constexpr Workload kDipolarLiquid{[](int side) {
                                       return frame;
                                   },
                                   36, 10, 0.002};
+// The outer bonds point along x and back across the next row, near 135 degrees.
+constexpr Workload kImpropers{[](int side) {
+                                  auto frame = lattice(side);
+                                  for (int i = 0; i < frame.nlocal(); ++i)
+                                      if (i % side < side - 2 && i / side % side < side - 1)
+                                          frame.add_improper(i, i + 1, i + 2, i + side + 1, 0);
+                                  return frame;
+                              },
+                              36, 100, 1e-5};
 constexpr Workload kChargedLiquid{[](int side) {
                                       auto frame = liquid(side);
                                       for (int i = 0; i < frame.nlocal(); ++i)
@@ -354,6 +364,7 @@ ATV_COMPONENT("angle.cosine-squared", kChains, backend::AngleCosineSquared{{5.},
 ATV_COMPONENT("angle.fourier", kChains, backend::AngleFourier{{5.}, {1.}, {0.5}, {0.2}});
 ATV_COMPONENT("dihedral.multi-harmonic", kChains, backend::DihedralMultiHarmonic{{{1., -1., 0.5, 0.2, 0.1}}});
 ATV_COMPONENT("dihedral.table", kNoGradientChains, tabulated_dihedral());
+ATV_COMPONENT("improper.cosine-squared", kImpropers, backend::ImproperCosineSquared{{2.}, {0.}});
 
 // Barostats
 ATV_COMPONENT("barostat.berendsen", kLiquid, backend::md::Barostat{1.0, 1.0, 0.002});

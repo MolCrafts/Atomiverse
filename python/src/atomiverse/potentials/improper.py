@@ -18,7 +18,8 @@ Harmonic = _cpp.ImproperHarmonic
 Cvff = _cpp.ImproperCvff
 
 #: Outer-bond angle θ between I→J and K→L. For q = cos(θ − chi0),
-#: U = K q²/2 and F = −K q ∇cos θ. Use zero phase for conservative forces.
+#: U = K q²/2 and F = −K q ∇cos θ. At zero phase these forces are
+#: conservative away from the roundoff correction for |cos θ| > 1.
 CosineSquared = _cpp.ImproperCosineSquared
 
 __all__ = ["CosineSquared", "Cvff", "Harmonic"]
