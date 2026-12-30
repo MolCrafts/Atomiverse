@@ -1043,12 +1043,66 @@ print(d.last_internal_energy() - d.last_e_rep() - d.last_e_disp())
 ```
 
 The default 0 K retains integer filling. Positive temperatures require an
-even electron count, singlet multiplicity, cluster boundary and Γ sampling.
-Use mio or threeob, including [molecular ions](#ionic-3ob). Periodic dispersion, shell spin, +U and TD-DFTB
-are incompatible with thermal filling. Molecular D3 contributes equally to
-both energies. Restricted Γ occupations include both spins and sum to
-`last_electron_count()`. Entropy is in units of Boltzmann's constant.
-`last_internal_energy()` reports U and `last_energy()` reports F = U − TS,
-both in the Frame's energy unit. `calc_energy` and `calc_forces` publish F in Frame units and gross atomic charges
-in electrons. Forces are the negative gradient of F at fixed temperature
-and electron count.
+even electron count and singlet multiplicity. Use mio for a lattice or
+a cluster. With threeob use a cluster, including [molecular ions](#ionic-3ob).
+Periodic dispersion, shell spin, on-site correction, +U and TD-DFTB are
+incompatible with thermal filling. Molecular D3 contributes equally to
+both energies. At Γ alone the occupations sum to `last_electron_count()`.
+
+For a periodic mio calculation, supply the cell and choose a mesh.
+Omitting `set_k_points` gives Γ alone. This example uses a stretched
+hydrogen pair with three points along the first reciprocal vector.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame(
+    {
+        "atoms": {
+            "atomic_number": np.ones(2, dtype=np.uint32),
+            "x": np.array([0.0, 2.1]),
+            "y": np.zeros(2),
+            "z": np.zeros(2),
+        }
+    }
+)
+frame.box = molpy.Box.ortho([4.5, 8.0, 8.0])
+frame.meta["units_style"] = "electronic"
+method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, electronic_temperature=3000.0)
+method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
+stress = method.calc_stress(frame)
+occupations = method.last_occupations().reshape(2, 2)
+print(np.average(occupations.sum(axis=1), weights=[2, 1]))
+print(method.last_electron_count(), method.last_internal_energy(), method.last_energy())
+print(stress)  # xx, yy, zz, xy, xz, yz in eV/Å³
+```
+
+All k points share one chemical potential. The restricted occupations
+include both spins and lie in [0, 2]. Each sampled point contributes a
+block in increasing band energy order. The mesh runs with the last axis
+varying fastest. By default the first of each inversion pair carries both
+weights, so the example retains −1/3 and Γ with weights 2/3 and 1/3.
+With `time_reversal=False`, all three points have weight 1/3.
+Only the weighted count \(N=\sum_k w_k\sum_i n_{ki}\) is fixed.
+
+For a thermal mesh beyond Γ, Anderson mixing screens trial charge
+updates with an estimate of the static response from the first spectrum.
+This estimate uses atomic projectors in the Cholesky basis and a common
+chemical potential. The convergence test still uses the largest unscreened
+Mulliken charge residual. Energies and derivatives use the full eigensystem
+of the accepted iteration.
+
+At positive electronic temperature, changing the mesh or its time-reversal
+setting clears the method's previous results, including stress and SCC
+diagnostics. Evaluate the frame again to get results for the new mesh.
+Setting the same mesh keeps the results.
+
+`last_entropy()` reports \(s=S/k_B\). The internal energy
+`last_internal_energy()` and the Mermin free energy
+`last_energy()` use the Frame's energy unit. All three evaluation calls
+publish \(F=U-k_BT s\) and the gross atomic charges in electrons. At fixed temperature
+and electron count the occupation term in the derivative is
+\(\mu\,dN=0\). Thus forces are the negative gradient of F, and mechanical
+stress is minus its strain derivative per volume at fixed fractional k.

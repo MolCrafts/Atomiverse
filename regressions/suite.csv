@@ -417,3 +417,4 @@ scf.dhf-forces,hartree-fock/dhf-point-nucleus-analytic-forces
 potentials.improper-cosine-squared,force-fields/cosine-squared-improper
 potentials.hybrid-bonded,force-fields/hybrid-bonded-styles
 scf.gks-multicollinear-pbe,dft/molecular-dft-u-δscf-dft-gks
+semiempirical.dftb2-fermi-periodic,semiempirical/multi-k-periodic-dftb2

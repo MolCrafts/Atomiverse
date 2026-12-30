@@ -416,3 +416,4 @@ md.improper-cosine-squared,force-fields/cosine-squared-improper,LAMMPS,--size 36
 md.hybrid-bonded,force-fields/hybrid-bonded-styles,LAMMPS,--steps 100 --threads 1
 md.hybrid-bonded-evaluate,force-fields/hybrid-bonded-styles,LAMMPS,--size 250000 --threads 1
 scf.gks-multicollinear-pbe,dft/molecular-dft-u-δscf-dft-gks,PySCF,--threads 24 --size 1
+semiempirical.dftb2-fermi-periodic,semiempirical/multi-k-periodic-dftb2,DFTB+,--threads 1 --size 6

@@ -697,6 +697,13 @@ def dftb2(boundary: str):
     return method
 
 
+def _dftb2_fermi_periodic():
+    method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, electronic_temperature=30000)
+    method.set_convergence(1e-11)
+    method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
+    return method
+
+
 def _cvs_ip_adc2x(frame):
     rhf = atv.scf.RHF("STO-3G", tol=1e-12)
     rhf.set_convergence(rhf.tol, residual=1e-12)
@@ -3164,6 +3171,7 @@ METHODS = [
     Method("dftb2-3ob-periodic", water_box, evaluator(dftb2_3ob_periodic), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("stda-xtb", water, differenced(lambda frame: atv.semiempirical.StdaXtb(frame, 12.0).solve(1).energy_ev[0], step=0.00125), frozenset({SYMMETRY}), (_SQM,)),
     Method("td-dftb-kpoints", hydrogen_cell, energy_only(_td_dftb_mesh), frozenset({SYMMETRY}), (_SQM,)),
+    Method("dftb2-fermi-periodic", hydrogen_cell, evaluator(_dftb2_fermi_periodic), frozenset({FORCE, STRESS}), (_SQM,)),
     # The third singlet is coupled.
     Method("td-dftb3", water, energy_only(lambda frame: dftb3().td_casida(frame, 3).energy_ev[2]), frozenset({SYMMETRY}), (_SQM,)),
     Method("dftb2-onsite", water, evaluator(dftb2_onsite), _ISOLATED, (_SQM,)),

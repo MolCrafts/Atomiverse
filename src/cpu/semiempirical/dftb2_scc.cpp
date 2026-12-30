@@ -186,8 +186,15 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
     const double e_scc = gam.energy(dq);
     const double e_rep = repulsive_energy(n_at, type, x, y, z, box, el, gam.periodic());
     double e_band = 0;
-    for (int o = 0; o < (filling ? n_ao : n_occ); ++o)
-        e_band += (filling ? filling->occupations()[o] : 2.) * eps(o);
+    if (periodic_filling)
+    {
+        e_band = periodic_filling->band_energy();
+    }
+    else
+    {
+        for (int o = 0; o < (filling ? n_ao : n_occ); ++o)
+            e_band += (filling ? filling->occupations()[o] : 2.) * eps(o);
+    }
 
     SccResult out;
     // E = Tr(ρH⁰) + E² + E_rep. NOT E_band − E²: the band energy is
@@ -505,7 +512,8 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
         }
         else
         {
-            weighted_density(*res.C, *res.eps, n_ao, res.n_occ, 1., Wa, scaled);
+            const int active = periodic_filling ? periodic_filling->active_columns(0) : res.n_occ;
+            weighted_density(*res.C, *res.eps, n_ao, active, 1., Wa, scaled);
         }
         // dE_on/dS = (TP + PT)/2. The gradient subtracts Wa once per spin.
         if (onsite)

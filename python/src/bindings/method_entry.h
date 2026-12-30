@@ -157,5 +157,5 @@ void bind_last_thermal(nb::class_<Method, Extra...>& cls)
             "Electrons in the last density.")
         .def(
             "last_occupations", [](const Method& m) { return to_vector_array(m.last_occupations()); },
-            "Orbital occupations [e], copied in energy order.");
+            "Orbital occupations [e] in energy order within each sampled k point, without k weights.");
 }

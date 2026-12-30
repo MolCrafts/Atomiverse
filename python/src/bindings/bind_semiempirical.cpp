@@ -626,9 +626,11 @@ void bind_semiempirical(nb::module_& m)
              "spin multiplicity 2S+1 and electronic_temperature [K]. A "
              "declared cell counts as a lattice, so an isolated molecule must "
              "say boundary=cluster. A positive temperature needs a "
-             "closed-shell cluster. For threeob, positive charge removes electrons and negative charge "
+             "closed shell. Lattice mio shares one chemical potential across k points. "
+             "For threeob, positive charge removes electrons and negative charge "
              "adds them. The singlet count must be even and fit the basis. At positive temperature "
-             "the energy and forces use the Mermin free energy. A threeob lattice must be neutral "
+             "energy, forces and stress use the Mermin free energy at fixed electron count. "
+             "A threeob lattice must be neutral "
              "and closed-shell at 0 K. It uses undamped second-order SCC at Gamma and needs a "
              "NeighborList in a driver.")
         .def_prop_ro("neighbor_cutoff", &DFTB2::neighbor_cutoff, "Maximum periodic 3ob and D3 cutoff [Å].")
@@ -661,7 +663,8 @@ void bind_semiempirical(nb::module_& m)
         .def_prop_ro("u_eff", &DFTB2::u_eff, "Effective Hubbard parameter per atomic number [eV].")
         .def("set_k_points", &DFTB2::set_k_points, nb::arg("k_points"),
              "Sample the Brillouin zone on a MonkhorstPack mesh. More than Gamma "
-             "needs mio with boundary=lattice.")
+             "needs mio with boundary=lattice. At positive electronic temperature, changing "
+             "the mesh clears the last results and SCC convergence status.")
         .def_prop_ro("k_points", &DFTB2::k_points, nb::rv_policy::copy, "Monkhorst-Pack mesh; Gamma by default.")
         .def("set_dispersion", &DFTB2::set_dispersion, nb::arg("d3").none(),
              "Add the DFT-D3(BJ) correction with the given DftbD3 parameters; None removes it.")
@@ -705,7 +708,7 @@ void bind_semiempirical(nb::module_& m)
             "512 pairs maximum). Scale 0 gives bare gaps. Triplets require "
             "the constants of set_spin. A zero or negative squared excitation energy raises RuntimeError.")
         .def("last_e_band", &DFTB2::last_e_band,
-             "Band-structure energy sum(n_i eps_i). This and the other "
+             "Band-structure energy sum(w_k n_ki eps_ki). This and the other "
              "last_e_* terms use the units of last_energy().")
         .def("last_e_scc", &DFTB2::last_e_scc, "Second-order charge-fluctuation energy.")
         .def("last_e_rep", &DFTB2::last_e_rep,
