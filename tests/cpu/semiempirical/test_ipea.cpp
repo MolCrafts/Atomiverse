@@ -79,16 +79,30 @@ TEST(IPEA, LaunchRejectsInfeasibleAttachmentAfterBuild)
 TEST(IPEA, CopyRetainsIndependentDaughterSettingsAndWorkspace)
 {
     cpu::Context ctx;
-    auto f = qm::make_water();
-    IPEA method(1, 2);
+    cpu::Frame f(1);
+    f.span(kAtom_atomic_number)[0] = 1;
+    IPEA method(-2, 2);
     method.build({ctx, f});
     method.set_compute_vea(true);
     IPEA copy(method);
     method.set_compute_vea(false);
     EXPECT_FALSE(method.compute_vea());
     EXPECT_EQ(copy.vea_multiplicity(), 1);
-    copy.launch({ctx, f, 0, 0});
-    EXPECT_TRUE(std::isfinite(copy.last_vea()));
+
+    // A four-electron triplet exceeds H's two orbitals. This check needs
+    // the copied basis and runs before either SCC solve.
+    copy.set_compute_vea(true, 3);
+    EXPECT_FALSE(method.vea_multiplicity());
+    try
+    {
+        copy.launch({ctx, f, 0, 0});
+        FAIL() << "expected orbital capacity error";
+    }
+    catch (const std::runtime_error& e)
+    {
+        EXPECT_STREQ(e.what(), "IPEA: spin population exceeds orbital capacity");
+    }
+    EXPECT_TRUE(std::isnan(copy.last_vea()));
     EXPECT_TRUE(std::isnan(copy.last_vip()));
     EXPECT_TRUE(std::isnan(method.last_vea()));
 }

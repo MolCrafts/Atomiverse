@@ -160,7 +160,7 @@ semiempirical.gfn1,semiempirical/gfn1,xtb,--size 88
 semiempirical.gfn2,semiempirical/gfn2,xtb,
 semiempirical.ipea-forces,semiempirical/ipea-xtb,xtb,--size 256
 semiempirical.ipea-hessian,semiempirical/ipea-xtb,xtb,
-semiempirical.ipea-open-shell,semiempirical/ipea-xtb,tblite,--size 128 --threads 1
+semiempirical.ipea-open-shell,semiempirical/ipea-xtb,xtb,--size 160 --threads 1
 semiempirical.nddo-forces-cold,semiempirical/nuclear-forces-chno-molecules,MOPAC,--variant am1 --size 128 --threads 1
 semiempirical.xtb-bomd,molecular-dynamics/dftb-xtb-md,xtb,
 vibration.hessian-lj,molecular-dynamics/fd-hessian-cpu-vib-hessian-cuda-vib-hessian,OpenMM,

@@ -181,7 +181,6 @@ semiempirical.gfn1,cuda,528 atoms,,,,xtb,,2.13,,2026-12-28
 semiempirical.gfn2,cpu,,,,,xtb,,1.46,,2026-12-28
 semiempirical.ipea-forces,cpu,768 atoms,,,,xtb 6.8.0,,7.12,,2026-12-27
 semiempirical.ipea-hessian,cpu,,1,,,xtb 6.8.0,,1.65,,2026-12-27
-semiempirical.ipea-open-shell,cpu,NH2 + 127 waters (384 atoms),1,AMD EPYC 9655 96-Core Processor,23.144,tblite 0.8.0,37.0909,1.60,af8429598,2026-12-30
 semiempirical.nddo-forces-cold,cpu,384 atoms,,,,MOPAC,,3.09,,2026-12-28
 semiempirical.nddo-forces-cold,cuda,384 atoms,,,,MOPAC,,4.79,,2026-12-28
 semiempirical.xtb-bomd,cpu,,,,,xtb,,1.08,,2026-12-27
