@@ -113,8 +113,10 @@ void EAM::unpack_reverse_comm(int n, const int* list, const double* buf)
     if (!coefficients_.empty())
     {
         for (int k = 0; k < n; ++k)
+        {
             for (int d = 0; d < 3; ++d)
                 sums_[list[k]][d] += *buf++;
+        }
         return;
     }
     for (int k = 0; k < n; ++k)

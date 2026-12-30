@@ -24,6 +24,7 @@
 ::: ATV::cpu::ChargeSites
 ::: ATV::cpu::DihedralTable
 ::: ATV::cpu::DipolarShape
+::: ATV::cpu::EAM
 ::: ATV::cpu::ElastanceObserver
 ::: ATV::cpu::electrodes::ChargingWork
 ::: ATV::cpu::ElectrodeChargeObserver

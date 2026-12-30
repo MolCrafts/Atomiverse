@@ -210,12 +210,75 @@ sim.run(frame, 1000);
 ```
 
 `EAMPotential(molrs::Element, name)` looks up a built-in
-table and throws on an element or parameterization it does not have. EAM does not
-read `setfl` / `.eam.alloy` files.
+table and throws on an element or parameterization it does not have.
 
 A note on the cutoff. Sutton–Chen is a **power law** — it has no intrinsic range, so
 the cutoff is a convergence parameter you own. The pair term is shifted to zero at the
 cutoff. It matters; see the results below.
+
+### One-site concentration-dependent alloys
+
+The first two labels of a `cdeam` file designate A and B. Map both labels
+exactly once by atomic number. The order of Frame rows and the force-field
+type IDs have no effect on the mapping. Supply the full file in metal units
+(eV and Å), including the setfl tables through $r\phi$, an optional
+`#` comment and the polynomial degree followed by coefficients in ascending
+powers. Ordinary alloy files lack this trailer.
+
+In the one-site model of Stukowski, Sadigh, Erhart and Caro
+(*Modelling Simul. Mater. Sci. Eng.* **17**, 075005, 2009, Eq. 21),
+each site's fraction of density from B is $x_i=b_i/\rho_i$, where
+$b_i=\sum_{j\in B}f_j(r_{ij})$. An A–B bond with two nonzero densities
+has weight $w_{ij}=[h(x_i)+h(x_j)]/2$. All other bonds have unit weight.
+
+$$
+E=\sum_i F_i(\rho_i)+\sum_{i<j}w_{ij}\phi_{ij}(r_{ij}).
+$$
+
+The first pass accumulates the unweighted A–B pair sum $S_i$ at each
+site alongside the densities. For an active A or B site define
+$q_i=S_i h'(x_i)/(2\rho_i)$ and $u_i=F'_i-x_i q_i$. In the second
+pass the coefficient of $f'_j$ is $u_i+q_i$ for a B donor and $u_i$
+otherwise. Thus like bonds also carry a composition force. Zero-density
+sites use only $F'_i$ and still contribute $F_i(0)$. Embedding above the
+density grid uses the final value and slope. Pairs at or beyond the
+file cutoff contribute nothing. This format uses the one-site average,
+which differs from evaluating $h$ at the mean fraction.
+
+Run this periodic dimer from the repository root with the synthetic test
+table. Substitute a fitted one-site table for material calculations.
+
+```python
+from pathlib import Path
+
+import molpy
+import numpy as np
+import atomiverse as atv
+
+text = Path("tests/data/synthetic.cdeam").read_text()
+term = atv.potentials.EAM(text, {26: "Fe", 24: "Cr"}, format="cdeam")
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(16)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("atomic_number", np.array([26, 24], dtype=np.uint64))
+atoms.insert("mass", np.array([55.845, 51.996]))
+atoms.insert("x", np.array([1.0, 14.5]))
+atoms.insert("y", np.array([2.0, 2.0]))
+atoms.insert("z", np.array([3.0, 3.0]))
+frame["atoms"] = atoms
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
+driver.set_evaluator(term)
+driver.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+```
+
+The result includes embedding in both `energy` and `energy_pair` (eV).
+For dynamics, pass the same term and a covering neighbor list to
+`atv.md.MD` with metal units and a velocity Verlet integrator.
 
 ### Results — copper
 

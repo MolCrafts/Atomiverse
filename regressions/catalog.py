@@ -1535,6 +1535,7 @@ METHODS = [
     ), _ISOLATED, _PAIRS),
     Method("agni", silicon, classical(5, lambda: atv.potentials.AGNI(_AGNI, {14: "Si"})), frozenset({FORCE_SYMMETRY}), _PAIRS),
     Method("adp", salt, classical(5.0, lambda: atv.potentials.ADP(_ADP, {11: "A", 17: "B"})), _CRYSTAL, _PAIRS),
+    Method("eam-cd", salt, classical(5.5, lambda: atv.potentials.EAM((Path(__file__).resolve().parents[1] / "tests/data/synthetic.cdeam").read_text(), {11: "Fe", 17: "Cr"}, "cdeam")), _CRYSTAL, _PAIRS),
     Method("tersoff", silicon, classical(3.2, lambda: atv.potentials.Tersoff(_TERSOFF, {14: "Si"})), _CRYSTAL, _PAIRS),
     Method("alchemical-cross-pairs", alchemical_argon, classical(
         4.35,

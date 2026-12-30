@@ -24,7 +24,7 @@ EAM::EAM(std::istringstream stream, const std::map<int, std::string>& mapping, s
     for (const auto& entry : mapping)
     {
         const int a = std::get<internal::Setfl>(pot_).element(entry.first);
-        if (a < 2)
+        if (a >= 0 && a < 2)
             mapped[a] = true;
     }
     if (!mapped[0] || !mapped[1])
@@ -35,7 +35,7 @@ EAM::EAM(std::istringstream stream, const std::map<int, std::string>& mapping, s
     int degree{};
     if (!(stream >> degree) || degree < 0 || !std::isspace(stream.peek()))
         throw std::invalid_argument("EAM: supply a nonnegative polynomial degree and coefficients");
-    for (int k = 0; k <= degree; ++k)
+    for (int k = degree; k >= 0; --k)
     {
         double value{};
         if (!(stream >> value) || !std::isfinite(value))
@@ -141,8 +141,10 @@ void EAM::evaluate_cd(const LaunchContext& ctx, bool distributed)
             for (int i = 0; i < active; ++i)
             {
                 for (int t = 1; t < workers; ++t)
+                {
                     for (int d = 0; d < 3; ++d)
                         sums_[i][d] += sums_[stride * t + i][d];
+                }
             }
         }
 #pragma omp master
