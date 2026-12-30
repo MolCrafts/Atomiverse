@@ -5,8 +5,7 @@ component.angle.fourier,force-fields/fourier-angle,LAMMPS,
 component.angle.harmonic,force-fields/harmonic-bond-angle,LAMMPS,
 component.barostat.berendsen,molecular-dynamics/berendsen-barostat,LAMMPS,
 component.barostat.mtk,molecular-dynamics/mtk-npt-diagonal,LAMMPS,
-component.bond.fene-expand,force-fields/expanded-fene-bond-fene-expand,LAMMPS,
-component.bond.fene-wca,force-fields/fene-bond,LAMMPS,--size 36 --steps 400 --threads 1
+component.bond.fene-expand,force-fields/expanded-fene-bond-fene-expand,LAMMPS,--variant zero-offset --size 36 --steps 1200 --threads 1
 component.bond.harmonic,force-fields/harmonic-bond-angle,LAMMPS,
 component.bond.morse,force-fields/morse-bond,LAMMPS,
 component.bond.table,force-fields/tabulated-bond,LAMMPS,

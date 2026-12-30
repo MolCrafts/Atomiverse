@@ -341,12 +341,6 @@ ATV_COMPONENT("pair.table", kNoGradientLattice, tabulated_pair());
 
 // Bonded terms
 ATV_COMPONENT("bond.morse", kLattice, backend::BondMorse{{10.}, {2.}, {1.}});
-ATV_COMPONENT("bond.fene-expand", kLattice, backend::BondFeneExpand{{30.}, {1.5}, {1.}, {1.}, {0.1}});
-// atv_perf run --case component.bond.fene-wca-cpu --size 36 --steps 400 --threads 1 --warmup 0 --repeats 1 --json -
-// 46,656 atoms, 23,328 dimers at density 0.8, Velocity Verlet dt 1e-5. Best of five alternating runs after warm-up.
-// AMD EPYC 9655, one thread each. Atomiverse component 0.073643 s, LAMMPS 2025.7.22.4.0 Bond 0.10743 s
-// (special_bonds fene, pair_style zero 2.5, energy and virial every step). Python MD calls 0.210347 s and 0.280804 s.
-ATV_COMPONENT("bond.fene-wca", kLattice, backend::BondFeneExpand{{30.}, {1.5}, {1.}, {1.}});
 ATV_COMPONENT("bond.squared-distance", kLattice, backend::BondSquaredDistance{{2.0}, {1.0}});
 ATV_COMPONENT("bond.table", kNoGradientLattice, tabulated_bond());
 ATV_COMPONENT("angle.harmonic", kChains, backend::AngleHarmonic{{5.}, {1.8}});
@@ -407,6 +401,18 @@ ATV_COMPONENT("kspace.fmm", kNoGradientIonic, backend::PeriodicFMM{});
 
 using namespace atv_perf;
 using namespace atv_perf::component;
+
+ATV_PERF_CASE(s, {"component.bond.fene-expand-cpu",
+                  Backend::cpu,
+                  Scope::kernel,
+                  "FENE spring with bonded WCA core",
+                  {"default", "zero-offset"}})
+{
+    const auto bond = [delta = s.variant() == "zero-offset" ? 0. : 0.1] {
+        return cpu::BondFeneExpand{{30.}, {1.5}, {1.}, {1.}, {delta}};
+    };
+    measure<Cpu>(s, kLattice, bond, bond);
+}
 
 // atv_perf run --case component.angle.mwlc-cpu --size 36 --steps 200 --threads 1 --warmup 1 --repeats 1 --json -
 // 46,656 atoms at density 0.8, 23,328 alternating angles, periodic chains. LJ cutoff 2.5, skin 0.3.
