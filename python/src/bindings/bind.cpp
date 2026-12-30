@@ -80,6 +80,18 @@
 
 namespace nb = nanobind;
 
+#ifdef ATV_HAS_MD
+namespace
+{
+template <typename Wall>
+void open_wall_axis(const ATV::cpu::Component* component, ATV::cpu::internal::AtomViews& views)
+{
+    if (const auto* wall = dynamic_cast<const Wall*>(component))
+        views.open_axes[wall->axis()] = true;
+}
+} // namespace
+#endif
+
 // NOLINTNEXTLINE(misc-use-anonymous-namespace,cppcoreguidelines-pro-type-cstyle-cast,readability-function-cognitive-complexity): the macro of the binding library
 NB_MODULE(_atomiverse, m)
 {
@@ -454,10 +466,8 @@ NB_MODULE(_atomiverse, m)
 #ifdef ATV_HAS_MD
                 for (const auto* c : components)
                 {
-                    if (const auto* wall = dynamic_cast<const ATV::cpu::md::FixWallHarmonic*>(c))
-                        views.open_axes[wall->axis()] = true;
-                    if (const auto* wall = dynamic_cast<const ATV::cpu::md::FixWallLJ93*>(c))
-                        views.open_axes[wall->axis()] = true;
+                    open_wall_axis<ATV::cpu::md::FixWallHarmonic>(c, views);
+                    open_wall_axis<ATV::cpu::md::FixWallLJ93>(c, views);
                 }
 #endif
 #ifdef ATV_HAS_KSPACE
