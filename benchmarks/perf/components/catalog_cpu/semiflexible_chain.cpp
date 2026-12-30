@@ -55,6 +55,7 @@ ATV_PERF_CASE(
 template <const ColKey<int>& Count, const ColKey<int>& Type, class Make>
 void time_mixed_chains(Session& s, int steps, Make make, const char* metric, const MetaKey<double>& energy_key)
 {
+    // NOLINTNEXTLINE(readability-redundant-parentheses): the call requires parentheses around its template arguments
     const auto mixed = [](int side) { return periodic_chains(side, Count, Type); };
     check_gradient<Cpu>(s, {mixed, 36, steps, kChains.dt}, make);
 
