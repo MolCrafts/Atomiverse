@@ -831,6 +831,26 @@ check convergence. Smaller positive `leaf_capacity` reduces mean
 occupancy and increases storage for translations. The power-of-two
 grid controls mean occupancy, so individual boxes can hold more atoms.
 
+### Per-atom direct Ewald results
+
+In a fully periodic local 3D cell, pass `per_atom=True` to
+`sim.set_evaluator(atv.longrange.KSpaceEwald(alpha, accuracy), per_atom=True)`.
+Also install `CoulLong` with the same `alpha` and a covering neighbor list.
+See the [worked example](../tutorial/methods/longrange-ewald-pme.md#per-atom-energy-and-virial).
+
+After `sim.run(frame)`, read `frame["atoms"]["ewald_energy"]` and
+`ewald_virial_xx`, `ewald_virial_yy`, `ewald_virial_zz`, `ewald_virial_xy`,
+`ewald_virial_xz`, `ewald_virial_yz` from the same block in input tag order.
+All seven columns use the Frame's energy unit and exclude real-space pairs.
+For example, `Evaluate(units="metal")` writes kcal/mol to a `real` Frame.
+To convert a `metal` result to kcal/mol while keeping the original in eV,
+use `converted = atv.units.convert(frame, "real")`.
+Energy includes self and background contributions. The raw reciprocal
+virial has the sign of pressure times volume and excludes the diagonal
+background term included in `frame.meta["stress"]`.
+Save the columns before reusing the frame. Each Evaluate call clears
+them before validation, even when site output is disabled.
+
 ### Energy and net force between two groups
 
 Use `Evaluate.set_observer` with `atv.longrange.EwaldGroupGroup` to measure
@@ -1098,6 +1118,44 @@ For noncentral forces, `stress` reports the extensive upper triangle of
 the displacement–force outer product in xx, yy, zz, xy, xz, yz order.
 For example, xy uses the x displacement times the y force without averaging
 with yx.
+
+### Force-shifted permanent dipoles
+
+Use `LJSFDipoleSF` when the energy, force and torque must approach zero
+continuously at each cutoff. With the same two-site frame as above, run
+
+```python
+term = pair.LJSFDipoleSF([pair.LJTypeCoeff(1, 1, 0.36, 1.05)], 2.5, 3.0, scale=0.81)
+term.set_electrostatics(1, 1, 0.5, 2.8)
+term.set_electrostatics(1, 1, 0.75)
+assert term.electrostatics(1, 1) == (0.75, 2.8)
+driver = atv.Evaluate(units="lj")
+driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
+driver.set_evaluator(term)
+driver.run(frame)
+print(frame.meta["energy_pair"], frame["atoms"]["tqz"])
+```
+
+The frame columns, units, energy breakdown, bonded weights and restrictions
+on local MD, rotations and ONIOM are the same as for `LJDipoleCut`.
+A single radius sets both cutoffs. An explicit `LJTypeCoeff` cutoff also
+sets both radii for that pair. Missing cross rows mix both radii and
+diameters arithmetically and well depths geometrically. The dimensionless
+`scale` (default 1) multiplies all electrostatic terms. Before registration,
+`term.set_electrostatics(i, j, scale, cut_coul=None)` overrides the scale
+for both type orders and optionally replaces the electrostatic radius.
+Omit the radius to keep an explicit cutoff or continue mixing the diagonal
+cutoffs. Read the effective `(scale, cut_coul)` tuple in either order with
+`term.electrostatics(i, j)`. The properties `term.scale` and `term.cut_coul`
+always give the constructor defaults.
+
+For the LJ cutoff $L$, subtract the tangent in squared distance,
+$U(L)+U'(L)(r^2-L^2)/(2L)$. For each multipole interaction proportional
+to $r^{-n}$ at fixed orientation, multiply the energy by
+$1-(n+1)t^n+nt^{n+1}$ with $t=r/C$ and electrostatic cutoff $C$.
+The exponents are 1 for two charges, 2 for a charge and dipole and 3 for
+two dipoles. Differentiation includes the direction of the separation.
+There is no tail correction.
 
 ### Implicit TIP4P water with cutoff electrostatics
 
@@ -2415,6 +2473,18 @@ A positive charge means an electron deficit. A negative spin population
 means more beta than alpha
 electrons on that atom. Mulliken populations depend on the basis set, so
 compare results at the same basis and geometry.
+
+### Density-fitted open-shell correlation
+
+Set `mf.set_density_fitting("JK", aux_basis="def2-universal-jkfit")` on
+an `atv.scf.UHF` reference before calling `atv.scf.UCCSD(mf).calc_energy(frame)`.
+Each call recomputes the reference and the fit for the current geometry.
+Read the selected mode and basis from `mf.density_fitting` and `mf.aux_basis`.
+Use `mf.set_density_fitting("none")` to return to exact integrals.
+Changing the fit invalidates the UHF reference. Run `mf.calc_energy(frame)`
+again before calling `atv.scf.UHFStability(mf).run()` with exact integrals.
+The [triplet oxygen example](../api/electronic.md#uccsd-ground-state-energy)
+shows the convergence settings and the total and correlation energies in Hartree.
 
 ### Reading excitation amplitudes
 
@@ -4270,7 +4340,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `bond.SquaredDistance(K, r0)` | Harmonic in squared distance, `K(r² − r₀²)²`. Supply one coefficient [energy/length⁴] and one equilibrium length per bond type. |
 | `set_evaluator` | [`bond.MM3(K, r0)`](#mm3-bond-stretching) | Anharmonic stretch with per-type stiffness [energy/length²] and equilibrium distance [length]. Requires a physical length scale. |
 | `set_evaluator` | `bond.Morse(D0, alpha, r0)` | Unshifted Morse bond `D0 (1 − exp(−alpha (r − r0)))²`. Supply one positive, finite value per type for each parameter in run units of energy, inverse length and length, respectively. |
-| `set_evaluator` | `bond.Table(radii, energies, forces, points, fp=[])` | Tabulated bonds with independent linear energy and force lookup. |
+| `set_evaluator` | `bond.Table(radii, energies, forces, points, fp=[], interpolation="linear")` | Independent linear or cubic spline lookup of bond energy and radial force. |
 | `set_evaluator` | `dihedral.Table(angles, energies, torques, points)` | Periodic linear energy and torque lookup. |
 | `set_evaluator` | `bond.Fene(K, R0)` | Kremer-Grest FENE bond `−½KR₀²ln(1 − (r/R₀)²)`; `r ≥ R0` raises `RuntimeError` rather than reporting an infinite energy. `K` [eV/Å²], `R0` [Å], per bond type |
 | `set_evaluator` | `angle.Harmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
@@ -5754,59 +5824,67 @@ print(frame.meta["energy"], frame["atoms"]["fx"])
 
 #### Tabulated bonds
 
-Use `atomiverse.potentials.bond.Table` with
-`Evaluate` or `MD`. Each zero-based bond type selects one row in each
+Use `atv.potentials.bond.Table` with `atv.Evaluate` or `atv.md.MD`.
+Each zero-based bond type selects one row in each
 array. Give at least two strictly increasing nonnegative radii per row,
 with matching energies and signed radial forces. Positive forces push
-atoms apart. All values use run units.
+atoms apart. Use the run’s length, energy and energy/length units.
+The example evaluates a quadratic potential at 1.625 Å, halfway between
+two lookup points.
 
 ```python
 import atomiverse as atv
 import molpy
 import numpy as np
-from atomiverse.driver import Evaluate
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
 frame.box = molpy.Box.cube(20.0)
 atoms = molpy.Block()
-atoms.insert("x", np.array([4.0, 5.5]))
+atoms.insert("x", np.array([4.0, 5.625]))
 atoms.insert("y", np.full(2, 4.0))
 atoms.insert("z", np.full(2, 4.0))
 atoms.insert("mass", np.ones(2))
 frame["atoms"] = atoms
 bonds = molpy.Block()
-bonds.insert("atomi", np.array([0], dtype=np.uint64))
-bonds.insert("atomj", np.array([1], dtype=np.uint64))
-bonds.insert("type_id", np.array([0], dtype=np.uint64))
+bonds.insert("atomi", np.array([0], dtype=np.uint32))
+bonds.insert("atomj", np.array([1], dtype=np.uint32))
+bonds.insert("type_id", np.array([0], dtype=np.uint32))
 frame["bonds"] = bonds
 
-driver = Evaluate(device="cpu", units="metal")
+driver = atv.Evaluate(device="cpu", units="metal")
 driver.set_evaluator(
     atv.potentials.bond.Table(
         radii=[[1.0, 1.5, 2.0]],
         energies=[[0.25, 0.0, 0.25]],
         forces=[[1.0, 0.0, -1.0]],
-        points=101,
+        points=5,
         fp=[(-2.0, -2.0)],
+        interpolation="spline",
     )
 )
 driver.run(frame)
-print(frame.meta["energy_bond"])  # 0.0 eV at 1.5 Å
+print(frame.meta["energy_bond"])  # 0.015625 eV at 1.625 Å
 ```
 
 The constructor fits separate cubic splines for energy and force and
 samples them at `points` equally spaced radii (at least three). Endpoint
 energy slopes are minus the supplied forces. The optional `fp` gives two
 force slopes per type in energy/length². Omit it or use `None` for a row
-to use the adjacent secants. Both quantities are then interpolated
-linearly and independently, so the force can differ from the negative
-slope of the reported energy.
+to use the adjacent secants of the original force data.
 
-Use positive minimum-image distances within the sampled range. For
-LAMMPS compatibility, lookup also extrapolates less than one uniform
-grid spacing past either endpoint. Greater excursions, exactly one
-spacing outside, and coincident atoms raise a run error.
+The default `interpolation="linear"` joins the resampled values by straight
+lines. With `interpolation="spline"`, the constructor fits a second pair of
+clamped cubics on the uniform grid, retaining the endpoint slope rules.
+Both modes interpolate energy and force independently in distance.
+Inconsistent input can give a force different from the negative energy
+derivative. Read the selected mode from `table.interpolation`.
+
+Use positive minimum-image distances in the sampled range. Both modes
+allow excursions of less than one grid spacing past either endpoint.
+For spline lookup, Atomiverse continues the first or last cubic, including
+above the upper endpoint. Exactly one spacing outside, larger excursions,
+and coincident atoms raise a run error.
 
 #### Restricted squared-cosine torsions
 

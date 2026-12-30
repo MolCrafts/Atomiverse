@@ -1278,6 +1278,10 @@ def test_gfn1_open_shell(pin):
         atol=1e-6,
     )
     occupations = method.last_occupations()
+    # The C API converts the fitted eV levels to Hartree with the 2010 constant.
+    np.testing.assert_allclose(
+        method.last_orbital_energies(), np.array(pin["eigenvalues_Eh"]) * 27.21138505, rtol=0, atol=1e-4
+    )
     np.testing.assert_allclose(occupations, pin["occupations"], rtol=0, atol=1e-5)
     np.testing.assert_allclose(method.last_charges(), pin["charges"], rtol=0, atol=1e-6)
     assert method.last_electron_count() == pytest.approx(sum(pin["occupations"]), abs=1e-9)
@@ -1288,6 +1292,143 @@ def test_gfn1_open_shell(pin):
     # The reference code's own Boltzmann constant [Hartree/K].
     ts = 3.166808578545117e-6 * hartree * kelvin * method.last_entropy()
     assert method.last_internal_energy() == pytest.approx(method.last_energy() + ts, abs=1e-10)
+
+
+# xtb 6.8.0 (103e542), xtbout.json "orbital energies / eV" and "HOMO-LUMO gap / eV".
+# The water below and the CH3 geometry in gfn1_open_shell.jsonl, --gfn 1 --chrg 0
+# --uhf 0 (water) or 1 (CH3) --etemp T --acc 0.0001 --iterations 500 --norestart --grad --json.
+_GFN1_LEVELS = {
+    ("water", 300): (
+        9.31237305,
+        [-20.63884255, -16.62329414, -14.93780715, -13.61667517, -4.30430212, -1.37007988, 9.02531367, 12.55538382],
+    ),
+    ("water", 10000): (
+        9.34284106,
+        [-20.66414538, -16.64578161, -14.96753018, -13.64998271, -4.30714164, -1.37142142, 9.01363601, 12.54560730],
+    ),
+    ("ch3", 300): (
+        6.40532902,
+        [
+            -16.68063618,
+            -14.28404835,
+            -14.18936553,
+            -9.89949586,
+            -3.49416684,
+            -1.73934819,
+            -1.71301114,
+            7.98519365,
+            8.93968963,
+            11.36640936,
+        ],
+    ),
+    ("ch3", 10000): (
+        6.37350123,
+        [
+            -16.65115334,
+            -14.25527290,
+            -14.16417751,
+            -9.85510514,
+            -3.48160391,
+            -1.73374561,
+            -1.70032184,
+            8.00640848,
+            8.96407051,
+            11.39540232,
+        ],
+    ),
+}
+
+
+@pytest.mark.parametrize("case, kelvin", _GFN1_LEVELS)
+def test_gfn1_orbital_spectrum(case, kelvin):
+    gap, expected = _GFN1_LEVELS[case, kelvin]
+    if case == "water":
+        frame = _make_water_frame(np.array([[0, 0, 0], [0.96, 0, 0], [-0.24, 0.93, 0]]), 30)
+    else:
+        pin = next(p for p in _GFN1_OPEN_SHELL if p["case"] == case and p["temperature_K"] == kelvin)
+        frame = _gfn_frame(pin["Z"], np.array(pin["xyz_A"]).reshape(-1, 3))
+    method = atv.semiempirical.GFN1(multiplicity=2 if case == "ch3" else 1, electronic_temperature=kelvin)
+    method.set_max_iter(500)
+    method.set_convergence(2e-9)
+    assert method.calc_energy(frame).converged
+    levels = method.last_orbital_energies()
+    assert levels.shape == method.last_occupations().shape == (len(expected),)
+    assert np.all(np.diff(levels) >= 0)
+    assert method.last_homo_lumo_gap() == levels[4] - levels[3]
+    assert method.last_homo_lumo_gap() == pytest.approx(gap, abs=1e-4, rel=0)
+    np.testing.assert_allclose(levels, expected, rtol=0, atol=1e-4)
+    levels[0] = 42
+    assert method.last_orbital_energies()[0] == pytest.approx(expected[0], abs=1e-4, rel=0)
+    frame.meta["units_style"] = "real"
+    method.calc_forces(frame)
+    np.testing.assert_allclose(method.last_orbital_energies(), expected, rtol=0, atol=1e-4)
+    assert method.last_homo_lumo_gap() == pytest.approx(gap, abs=1e-4, rel=0)
+    assert levels[0] == 42
+    if case == "water" and kelvin == 10000:
+        # Thermal filling must not move the integer frontier.
+        assert method.last_occupations().shape == (8,)
+        assert 0 < method.last_occupations()[4] < 1
+
+
+@pytest.mark.parametrize("charge", [2, -6])
+def test_gfn1_gap_requires_both_frontier_levels(charge):
+    # H2 has four spatial levels and 2 - charge electrons. Either all
+    # levels are empty (no HOMO) or all are doubly occupied (no LUMO).
+    method = atv.semiempirical.GFN1(charge=charge)
+    assert method.calc_energy(_make_h2_frame(0.74)).converged
+    assert method.last_orbital_energies().size == 4
+    assert np.isnan(method.last_homo_lumo_gap())
+
+
+@pytest.mark.parametrize(
+    "setter, control, value",
+    [("set_convergence", "tol", 1e-10), ("set_mixing", "mix_beta", 0.3), ("set_max_iter", "max_iter", 500)],
+)
+def test_gfn1_orbital_controls(setter, control, value):
+    method = atv.semiempirical.GFN1(electronic_temperature=10000)
+    method.calc_energy(_make_ch4_frame())
+    levels = method.last_orbital_energies()
+    # Tetrahedral symmetry gives a triply degenerate occupied t2 manifold.
+    assert levels.size == 12
+    np.testing.assert_allclose(levels[1:4], levels[1], atol=1e-10, rtol=0)
+    change = getattr(method, setter)
+    with pytest.raises(ValueError, match="GFN1"):
+        change(0)
+    np.testing.assert_array_equal(method.last_orbital_energies(), levels)
+    change(getattr(method, control))
+    np.testing.assert_array_equal(method.last_orbital_energies(), levels)
+    change(value)
+    _assert_gfn1_empty(method)
+
+
+def _assert_gfn1_empty(method):
+    assert method.last_orbital_energies().size == method.last_occupations().size == method.last_charges().size == 0
+    assert np.isnan(method.last_homo_lumo_gap())
+    assert np.isnan(method.last_energy()) and np.isnan(method.last_internal_energy())
+    assert method.last_electron_count() == method.last_entropy() == 0
+    assert method.last_scc_iterations() == method.last_scc_residual() == 0
+
+
+def test_gfn1_orbital_retry():
+    method = atv.semiempirical.GFN1(electronic_temperature=10000)
+    _assert_gfn1_empty(method)
+    frame = _make_ch4_frame()
+    method.calc_forces(frame)
+    saved = method.last_orbital_energies()
+    energy = frame.meta["energy"]
+    columns = {name: frame["atoms"][name].copy() for name in ("charge", "fx", "fy", "fz")}
+    frame["atoms"]["atomic_number"] = np.array([9, 1, 1, 1, 1], dtype=np.uint32)
+    with pytest.raises((ValueError, RuntimeError), match="Z=9"):
+        method.calc_forces(frame)
+    _assert_gfn1_empty(method)
+    assert frame.meta["energy"] == energy
+    for key, values in columns.items():
+        np.testing.assert_array_equal(frame["atoms"][key], values)
+    method.calc_energy(_make_h2_frame(0.74))
+    levels = method.last_orbital_energies()
+    assert levels.size == 4 and saved.size == 12
+    method.calc_energy(_make_h2_frame(1.1))
+    assert not np.allclose(levels, method.last_orbital_energies())
 
 
 def test_gfn1_thermal_water():
@@ -1325,7 +1466,7 @@ def test_gfn1_thermal_water():
 
 
 def test_gfn1_borrowed_evaluate_retry():
-    """A rejected SCC trial must leave the last accepted result intact."""
+    """A rejected SCC trial preserves the Frame. CPU diagnostics clear on failure."""
     from atomiverse._binding import _cpp
 
     xyz = np.array([[0, 0, 0], [0.96, 0, 0], [-0.24, 0.93, 0]])
@@ -1353,9 +1494,11 @@ def test_gfn1_borrowed_evaluate_retry():
             np.testing.assert_array_equal(method.last_charges(), charges)
             method.set_max_iter(250)
         else:
+            assert method.last_homo_lumo_gap() == pytest.approx(_GFN1_LEVELS["water", 10000][0], abs=1e-4, rel=0)
             method.set_max_iter(1)
             with pytest.raises(RuntimeError, match=r"SCC did not converge.*tol 1\.0+e-11"):
                 method.calc_energy(frame)
+            _assert_gfn1_empty(method)
             method.set_max_iter(250)
         del method
         driver.run(frame)

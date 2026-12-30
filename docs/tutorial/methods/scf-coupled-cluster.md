@@ -298,6 +298,23 @@ CCSD oracle: `pyscf.cc.CCSD(mf)`, `conv_tol=1e-12`.
 The H₂ example uses a restricted reference. For open-shell ground-state
 energies, pass a UHF reference to CCSD as in the
 [triplet O₂ example](../../api/electronic.md#uccsd-ground-state-energy).
+For density-fitted UCCSD, select `"JK"` on the molecular UHF reference.
+The solver transforms each whitened auxiliary matrix into the two orbital
+bases as \(B^s_P = C_s^T B_P C_s\). It rebuilds the physical Fock matrix
+at the accepted density and uses its diagonal in the amplitude denominators.
+The same fit supplies the correlation integrals.
+
+In the Gauss–Stanton equations (J. Chem. Phys. **103**, 3561, Table III),
+the bare virtual ladder in a spin channel \(s,t\) becomes
+\(\sum_{Pef} B^s_{P,ae} B^t_{P,bf} \tau_{ij}^{ef}\).
+The antisymmetry of the doubles includes exchange for equal spins.
+For opposite spins the two spin orderings cancel the factor of one half.
+Tiling the virtual pairs avoids storing a four-virtual tensor. The occupied
+ladder also supplies the quadratic doubles term of the virtual ladder.
+
+Use exact integrals for spin-flip EOM. The fitted energy assumes a
+ground-state molecule with full exchange and no dispersion correction,
+embedding environment or effective core potentials.
 UCCSD treats all electrons and provides neither triples
 corrections nor gradients. The example does not compute λ amplitudes,
 a density or a Hessian.

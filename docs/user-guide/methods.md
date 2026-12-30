@@ -673,8 +673,10 @@ PM3, DFTB0, GFN0 and GFN1.
   redistribution between shells uses a fraction `1 - (1 - mix_beta)²`.
   The stopping test still uses the largest unmixed shell residual.
   Pair `cuda::semiempirical::GFN1` with `cuda::Evaluate` for a device-resident SCC loop.
-  Read free energy from the Frame and internal energy
-  in eV from `last_internal_energy()`. See the [thermal example](../tutorial/methods/semiempirical-gfn1-xtb.md#electronic-temperature).
+  Read free energy from the Frame and internal energy from `last_internal_energy()`
+  in the same units. For the [GFN1 orbital spectrum](../tutorial/methods/semiempirical-gfn1-xtb.md#open-shells),
+  call `last_orbital_energies()` and `last_homo_lumo_gap()` after evaluation.
+  Both use eV even when the Frame uses another energy unit.
   GFN2 also accepts fluorine in isolated, closed-shell molecules with
   integer occupations. See the [hydrogen fluoride example](../tutorial/methods/semiempirical-gfn2-xtb.md#single-point-with-forces)
   for energy, charges and signed forces in input order.

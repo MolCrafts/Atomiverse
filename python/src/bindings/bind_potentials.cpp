@@ -786,6 +786,13 @@ void bind_pairs(nb::module_& m)
             "Add the analytic LJ tail energy etail/V and pressure beyond "
             "each pair's cutoff (default off).");
 
+    using Solvation = cpu::PairSolvationWindows;
+    nb::class_<Solvation, cpu::Component>(m, "_PairSolvationWindows")
+        .def(nb::init<double, double, double, double, const std::vector<std::array<double, 2>>&, std::array<double, 2>,
+                      std::array<double, 2>>())
+        .def("set_source", &Solvation::set_source)
+        .def_prop_ro("results", &Solvation::results);
+
     using Cubic = cpu::PairLJCubic;
     nb::class_<Cubic, cpu::Component>(
         m, "PairLJCubic",
@@ -998,23 +1005,49 @@ void bind_pairs(nb::module_& m)
              nb::arg("mesh"), nb::arg("order") = 5, nb::arg("slab_factor") = nb::none())
         .def_prop_ro("slab_factor", &cpu::KSpacePPPM::slab_factor, "Reciprocal z multiplier or None for 3D.");
 #endif
+    const auto bind_point_pair = []<class PairType>(nb::class_<PairType>& cls) {
+        cls.def_prop_ro("cut_lj", [](const PairType& pair) { return pair.cut_lj(); })
+            .def_prop_ro("cut_coul", [](const PairType& pair) { return pair.cut_coul(); })
+            .def_prop_ro("neighbor_cutoff", [](const PairType& pair) { return pair.neighbor_cutoff(); })
+            .def_prop_ro(
+                "special_bonds", [](const PairType& pair) { return pair.special_bonds(); },
+                "LJ then electrostatic weights for shells 1-2 to 1-4.")
+            .def(
+                "set_special_bonds",
+                [](PairType& pair, double lj12, double lj13, double lj14, double c12, double c13, double c14) {
+                    pair.set_special_bonds(lj12, lj13, lj14, c12, c13, c14);
+                },
+                nb::arg("lj12"), nb::arg("lj13"), nb::arg("lj14"), nb::arg("c12"), nb::arg("c13"), nb::arg("c14"),
+                "Before build, set LJ and electrostatic shell weights (default zero).");
+    };
     using Dipole = cpu::PairLJDipoleCut;
-    nb::class_<Dipole>(
+    nb::class_<Dipole> dipole(
         m, "PairLJDipoleCut",
         "LJ and permanent point dipoles. Supply charge and mux, muy, muz (charge times length). "
         "Returns tqx, tqy, tqz in energy units. Local Evaluate and MD keep moments fixed during each run. "
-        "Edit moment values between MD calls to refresh forces and torques before the next kick.")
+        "Edit moment values between MD calls to refresh forces and torques before the next kick.");
+    bind_point_pair(dipole);
+    dipole
         .def(nb::init<std::vector<LJTypeCoeff>, double, std::optional<double>>(), nb::arg("coeffs"), nb::arg("cut_lj"),
              nb::arg("cut_coul") = nb::none())
-        .def_prop_ro("cut_lj", &Dipole::cut_lj)
-        .def_prop_ro("cut_coul", &Dipole::cut_coul)
-        .def_prop_ro("neighbor_cutoff", [](const Dipole& pair) { return pair.neighbor_cutoff(); })
         .def_prop_ro("energy_shift", &Dipole::energy_shift)
-        .def_prop_ro("special_bonds", &Dipole::special_bonds, "LJ then electrostatic weights for shells 1-2 to 1-4.")
-        .def("set_energy_shift", &Dipole::set_energy_shift, nb::arg("on"), "Before build, shift only the LJ energy.")
-        .def("set_special_bonds", &Dipole::set_special_bonds, nb::arg("lj12"), nb::arg("lj13"), nb::arg("lj14"),
-             nb::arg("c12"), nb::arg("c13"), nb::arg("c14"),
-             "Before build, set LJ and electrostatic shell weights (default zero).");
+        .def("set_energy_shift", &Dipole::set_energy_shift, nb::arg("on"), "Before build, shift only the LJ energy.");
+
+    using ShiftedDipole = cpu::PairLJSFDipoleSF;
+    nb::class_<ShiftedDipole> shifted_dipole(
+        m, "PairLJSFDipoleSF",
+        "Force-shifted LJ and fixed point dipoles. Supply charge and mux, muy, muz (charge times length). "
+        "Evaluate and local MD return tqx, tqy, tqz in energy units. A row cutoff sets both radii.");
+    bind_point_pair(shifted_dipole);
+    shifted_dipole
+        .def(nb::init<std::vector<LJTypeCoeff>, double, std::optional<double>, double>(), nb::arg("coeffs"),
+             nb::arg("cut_lj"), nb::arg("cut_coul") = nb::none(), nb::arg("scale") = 1.)
+        .def_prop_ro("scale", &ShiftedDipole::scale)
+        .def("electrostatics", &ShiftedDipole::electrostatics, nb::arg("i"), nb::arg("j"),
+             "Return the effective (scale, cut_coul) tuple for either order of the type pair.")
+        .def("set_electrostatics", &ShiftedDipole::set_electrostatics, nb::arg("i"), nb::arg("j"), nb::arg("scale"),
+             nb::arg("cut_coul") = nb::none(),
+             "Override the scale and optionally the radius for a symmetric type pair.");
 
     using Tip4p = cpu::PairLJCutTip4pCut;
     nb::class_<Tip4p>(m, "PairLJCutTip4pCut",
@@ -1311,12 +1344,15 @@ void bind_bonds_and_torsions(nb::module_& m)
                                                    "(centered for linear).")
         .def(nb::init<Samples, Samples, Samples, int, bool>(), nb::arg("angles"), nb::arg("energies"),
              nb::arg("torques"), nb::arg("points"), nb::arg("spline") = false);
-    nb::class_<cpu::BondTable, cpu::Component>(m, "BondTable",
-                                               "Linear lookup of spline-resampled energies and outward forces. "
-                                               "Supply rows per zero-based type in run units and optional endpoint "
-                                               "force derivatives (None per row uses secants).")
-        .def(nb::init<Samples, Samples, Samples, int, Slopes>(), nb::arg("radii"), nb::arg("energies"),
-             nb::arg("forces"), nb::arg("points"), nb::arg("fp") = Slopes{});
+    nb::class_<cpu::BondTable, cpu::Component>(
+        m, "BondTable",
+        "Independent linear or clamped spline lookup of energy and outward force in distance. "
+        "Supply rows per zero-based type in run units and optional endpoint "
+        "force derivatives (None per row uses secants).")
+        .def(nb::init<Samples, Samples, Samples, int, Slopes, const std::string&>(), nb::arg("radii"),
+             nb::arg("energies"), nb::arg("forces"), nb::arg("points"), nb::arg("fp") = Slopes{},
+             nb::arg("interpolation") = "linear")
+        .def_prop_ro("interpolation", &cpu::BondTable::interpolation, "Distance lookup mode, linear or spline.");
 
     nb::class_<cpu::BondHarmonicRestrain, cpu::Component>(
         m, "BondHarmonicRestrain",
@@ -1763,7 +1799,9 @@ void bind_long_range(nb::module_& m)
                                              "net-charge terms. O(N k) and FFT-free, so it exists in every build; "
                                              "in 3D it supplies the curvature the configurational temperature needs "
                                              "(KSpacePME and KSpacePPPM do not). Install it with CoulLong at the "
-                                             "SAME alpha. It is not carried by the MPI task wire.")
+                                             "SAME alpha. It is not carried by the MPI task wire. "
+                                             "Evaluate.set_evaluator(method, per_atom=True) writes ewald_energy "
+                                             "and six ewald_virial_* columns in energy units for a local 3D cell.")
         .def(
             "__init__",
             [set_slab_factor](cpu::task::KSpaceEwaldParams* p, double alpha, double accuracy,

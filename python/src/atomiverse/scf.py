@@ -116,6 +116,15 @@ Constructors
     gives the total, both in Hartree. The Frame stores the total in run units.
     Check ``converged()`` before reading either energy. Both raise
     ``RuntimeError`` unless the latest run completed and converged.
+    ``set_convergence(tol, residual=None)`` sets the energy threshold in
+    Hartree and the orbital-gradient threshold (default square root of tol).
+    For a vertical energy, call ``target.set_nonequilibrium(reference, eps_optical)``
+    with a distinct converged equilibrium CPCM and ``1 <= eps_optical <= eps``.
+    Read-only ``eps_optical`` is ``None`` at equilibrium.
+    The target retains the slow charges and their preparation work while
+    the optical response relaxes in ``target.calc_energy(frame)``. Match the
+    ordered geometry, static dielectric and radii scale. Charge and basis
+    may differ. Vertical calculations reject forces and scale changes.
 
 ``UHFCPCM(basis, n_alpha, n_beta, eps=78.4, charge=0, tol=1e-11, max_iter=200)``
     Molecular unrestricted Hartree-Fock energies in the same cavity as
@@ -371,6 +380,13 @@ Constructors
     ascending ``energy_ev`` across both spins, including satellites, and
     all-electron ``e_corr_mp2_ha``. The Frame retains its UHF energy.
 
+``UADC(uhf).ip_adc3(n_states=1)``
+    Compute signed ionization energies after ``uhf.calc_energy(frame)`` with
+    all-electron direct UHF and integer Aufbau occupations. The result
+    ``UIPADC3Result`` owns ascending ``energy_ev``, ``removed_spin`` (alpha
+    or beta) and ``residual_norm_ha``. Repeat the UHF calculation after
+    changing settings. The ionization calculation leaves the Frame unchanged.
+
 ``CC2(rhf)``
     Each ``calc_energy(frame)`` repeats closed-shell RHF and returns a ``CC2Result``
     with ``e_corr`` and ``e_tot`` in Hartree, ``iterations`` and ``converged``.
@@ -472,7 +488,10 @@ Constructors
     doubly occupied core and places an even number of electrons in the
     next ncas orbitals. Each call leaves the RHF energy on the Frame.
     Choose one through the determinant count, subject to the same dense
-    limits as full CI.
+    limits as full CI. With ``rhf.set_density_fitting("J")`` or
+    ``rhf.set_density_fitting("JK")``, CASCI uses the same auxiliary
+    factors for both Coulomb and exchange, including in the frozen core.
+    Mode ``"J"`` retains exact exchange during RHF. Use ``"none"`` for exact CASCI.
 
 ``CudaRHF(basis, charge=0, tol=1e-9, max_iter=100)`` and
 ``CudaUHF(basis, n_alpha, n_beta, charge=0, tol=1e-8, max_iter=100)``

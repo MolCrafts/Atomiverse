@@ -81,6 +81,7 @@
 ::: ATV::cpu::scf::CC2Result
 ::: ATV::cpu::scf::CASCI
 ::: ATV::cpu::scf::CASCI::calc_energy
+::: ATV::cpu::scf::CASCI::calc_forces
 ::: ATV::cpu::scf::CASCI::n_states
 ::: ATV::cpu::scf::CASCI::set_n_states
 ::: ATV::cpu::scf::CASCIResult
@@ -106,6 +107,9 @@
 ::: ATV::cpu::scf::EAADC2Result
 ::: ATV::cpu::scf::EOMEACCSDResult
 ::: ATV::cpu::scf::EOMIPCCSDResult
+::: ATV::cpu::scf::F12PairResult
+::: ATV::cpu::scf::F12PairTerms
+::: ATV::cpu::scf::F12Pairs
 ::: ATV::cpu::scf::FCI
 ::: ATV::cpu::scf::FCI::calc_energy
 ::: ATV::cpu::scf::FCI::n_states
@@ -174,8 +178,11 @@
 ::: ATV::cpu::scf::UBSEResult
 ::: ATV::cpu::scf::UHF
 ::: ATV::cpu::scf::UHF::initial_density
+::: ATV::cpu::scf::UIPADC3Result
 ::: ATV::cpu::scf::UKS
 ::: ATV::cpu::scf::WithSolvent
+::: ATV::cpu::scf::WithSolvent::eps_optical
+::: ATV::cpu::scf::WithSolvent::set_nonequilibrium
 ::: ATV::cpu::scf::XDM
 ::: ATV::cpu::semiempirical::AM1
 ::: ATV::cpu::semiempirical::AM1BCCCharges
@@ -190,8 +197,10 @@
 ::: ATV::cpu::semiempirical::GFN1
 ::: ATV::cpu::semiempirical::GFN1::last_electron_count
 ::: ATV::cpu::semiempirical::GFN1::last_entropy
+::: ATV::cpu::semiempirical::GFN1::last_homo_lumo_gap
 ::: ATV::cpu::semiempirical::GFN1::last_internal_energy
 ::: ATV::cpu::semiempirical::GFN1::last_occupations
+::: ATV::cpu::semiempirical::GFN1::last_orbital_energies
 ::: ATV::cpu::semiempirical::GFN1::last_scc_residual
 ::: ATV::cpu::semiempirical::GFN2
 ::: ATV::cpu::semiempirical::GFN2::boundary

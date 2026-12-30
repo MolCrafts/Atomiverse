@@ -71,6 +71,7 @@ scf.basis,hartree-fock/rhf-molecular-energy
 scf.configurations,post-hf/casscf
 scf.d3,
 scf.d4,
+scf.df-uccsd,post-hf/open-shell-df-f12-local-cc
 scf.excited-state,excited-states/cis-tda-analytic-forces
 scf.mp2,post-hf/rmp2
 scf.mp2-analytic,post-hf/mp2-hessian
@@ -305,3 +306,17 @@ scf.ghf-direct-spinor,hartree-fock/direct-scf-spinor-ghf
 fem.j2-plasticity,finite-elements/plasticity-large-strain-contact
 pw.ts,dft/periodic-dispersion
 md.spring-self-ramp,molecular-dynamics/linear-stiffness-ramp-for-per-atom-springs
+scf.df-casci,post-hf/df-casci
+scf.qmmm-mechanical-rks,multiscale/mechanical-embedding
+md.addforce-virial,molecular-dynamics/constant-force-pull
+scf.vertical-cpcm,multiscale/vertical-nonequilibrium-c-pcm-free-energy
+potentials.ewald-per-atom,force-fields/direct-ewald-per-atom-energy-and-virial
+scf.f12-pairs,post-hf/occupied-slater-geminal-and-yukawa-matrix-elements
+potentials.solvation-windows,sampling/mbar-absolute-solvation-bar-campaigns
+scf.uadc3-ip,excited-states/unrestricted-ip-adc-3-on-uhf
+semiempirical.gfn1-orbitals,semiempirical/gfn1-orbital-spectrum
+md.smd-couple,molecular-dynamics/steered-dynamics-lammps-fix-smd-cvel-couple
+path.metad-history,sampling/well-tempered-metad-1d
+scf.casci-gradient,post-hf/casci-analytic-gradient
+potentials.lj-sf-dipole-sf,force-fields/force-shifted-point-dipoles-with-lennard-jones-sites
+potentials.bond-table-spline,force-fields/tabulated-bond

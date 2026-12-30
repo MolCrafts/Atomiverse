@@ -7,6 +7,8 @@
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/shared_ptr.h>
+#include <nanobind/stl/string.h>
+#include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
 
 #include "bind_modules.h"
@@ -199,12 +201,56 @@ void bind_bias(nb::module_& m)
         .def("heights", &Metadynamics::heights, "Copy deposited heights in run energy units.")
         .def("last_cv", &Metadynamics::last_cv, "Copy the last coordinate vector in CV units.")
         .def("last_bias_energy", &Metadynamics::last_bias_energy, "Return the updated bias in run energy units.");
+    using History = MetadynamicsHistory1D;
+    using Reference = std::tuple<std::string, double, double, double>;
+    nb::class_<History>(m, "MetadynamicsHistory1D",
+                        "Immutable ordered hills and production clock. Use run energy, temperature and CV units. "
+                        "The optional LJ reference is (identity, mass_kg, length_m, energy_j).")
+        .def(
+            "__init__",
+            [](History* self, std::vector<double> centers, std::vector<double> heights, double sigma, double height,
+               double temperature, double bias_factor, int pace, ATV::BigInt calls, std::string kind,
+               std::vector<TagInt> tags, std::string style, const std::optional<Reference>& reference, bool periodic) {
+                std::optional<ATV::units::ReducedReference> ref;
+                if (reference)
+                {
+                    const auto& [id, mass, length, energy] = *reference;
+                    ref = ATV::units::ReducedReference{id, mass, length, energy};
+                }
+                new (self)
+                    History(std::move(centers), std::move(heights), sigma, height, temperature, bias_factor, pace,
+                            calls, std::move(kind), std::move(tags), std::move(style), std::move(ref), periodic);
+            },
+            "centers"_a, "heights"_a, "sigma"_a, "height"_a, "temperature"_a, "bias_factor"_a, "pace"_a,
+            "production_calls"_a, "cv_kind"_a, "tags"_a, "units_style"_a, "reference"_a = nb::none(), nb::kw_only(),
+            "periodic"_a = false)
+        .def_prop_ro("centers", [](const History& h) { return nb::tuple(nb::cast(h.centers())); })
+        .def_prop_ro("heights", [](const History& h) { return nb::tuple(nb::cast(h.heights())); })
+        .def_prop_ro("widths", [](const History& h) { return nb::tuple(nb::cast(h.widths())); })
+        .def_prop_ro("tags", [](const History& h) { return nb::tuple(nb::cast(h.tags())); })
+        .def_prop_ro("sigma", &History::sigma)
+        .def_prop_ro("height", &History::height)
+        .def_prop_ro("temperature", &History::temperature)
+        .def_prop_ro("bias_factor", &History::bias_factor)
+        .def_prop_ro("pace", &History::pace)
+        .def_prop_ro("production_calls", &History::production_calls)
+        .def_prop_ro("phase", &History::phase)
+        .def_prop_ro("cv_kind", &History::cv_kind)
+        .def_prop_ro("cv_units", &History::cv_units)
+        .def_prop_ro("periodic", &History::periodic, "Whether torsion differences wrap. Centers stay in [-pi, pi].")
+        .def_prop_ro("units_style", &History::units_style)
+        .def_prop_ro("reference", [](const History& h) -> std::optional<Reference> {
+            if (!h.reference())
+                return std::nullopt;
+            const auto& ref = *h.reference();
+            return Reference{ref.identity, ref.mass_kg, ref.length_m, ref.energy_j};
+        });
     auto meta = nb::class_<Metadynamics1D, ATV::cpu::Component>(
         m, "Metadynamics1D",
         "Single-rank top-level MD only. Own a copy of cv. Deposit a Gaussian every pace "
         "production calls "
         "starting at pace + 1. Use run energy for height, CV units for sigma "
-        "and kelvin for temperature. Set bias_factor=1 for constant heights. "
+        "and run temperature units. Set bias_factor=1 for constant heights. "
         "For RMSD use whole tagged coordinates and sigma in angstroms with an angstrom run style.");
     auto opes = nb::class_<OPES1D, ATV::cpu::Component>(
         m, "OPES1D",
@@ -249,7 +295,13 @@ void bind_bias(nb::module_& m)
         .def("last_bias_energy", &OPES1D::last_bias_energy, "Return the updated bias in run energy units.")
         .def("last_bias_gradient", &OPES1D::last_bias_gradient, "Return dV/ds in run energy per CV unit.")
         .def_prop_ro("device", [](const OPES1D&) { return "cpu"; });
-    meta.def("n_hills", &Metadynamics1D::n_hills, "Return the number of hills since the last build.")
+    meta.def("history", &Metadynamics1D::history,
+             "Between MD runs, copy the distance, angle or dihedral history and production clock.")
+        .def("set_history", &Metadynamics1D::set_history, "history"_a,
+             "Restore once on a fresh bias with matching parameters and periodicity. MD checks units at setup. The "
+             "import stays pending until "
+             "the first successful CV evaluation.")
+        .def("n_hills", &Metadynamics1D::n_hills, "Return the number of hills including imported hills.")
         .def_prop_ro("periodic", &Metadynamics1D::periodic, "Whether torsion differences wrap.")
         .def("last_cv", &Metadynamics1D::last_cv, "Return the last coordinate in length units or radians.")
         .def("last_bias_energy", &Metadynamics1D::last_bias_energy,

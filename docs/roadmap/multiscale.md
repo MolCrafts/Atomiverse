@@ -34,6 +34,7 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | GBn generalized Born with ACE | ✓ | ○ | Single-rank zero-salt GbN through Python Evaluate with a covering half list. OpenMM Reference energies and forces for open, nonperiodic cutoff and periodic cutoff modes. [evidence](../../python/tests/test_gb_n.py) |
 | Linearized Poisson–Boltzmann reaction in a fixed sphere | ✓ | ○ | PbSphere through Evaluate and single_point, checked against the spherical Green function. [evidence](../../tests/cpu/potentials/test_pb_sphere.cpp) |
 | SMD / other GB models / PB / nonequilibrium PCM | ○ | ○ | |
+| Vertical nonequilibrium C-PCM free energy | ✓ | ○ | Molecular RHF with frozen slow polarization and a self-consistent optical response. [evidence](../../python/tests/test_scf.py) |
 
 ## 3. QM/MM
 
@@ -44,7 +45,7 @@ link cuts derived from mask × bonds.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Mechanical embedding | ✓ | ○ | `QmmmMechanical` RHF, link projection and OpenMM cross forces [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/qmmm) |
+| Mechanical embedding | ✓ | ○ | `QmmmMechanical` RHF, link projection and OpenMM cross forces [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/qmmm) Python Evaluate with capped vacuum RKS/PBE, projected link forces and independent classical cross charges. [evidence](../../python/tests/test_qmmm_mechanical.py) |
 | Three-layer mechanical ONIOM | ✓ | ○ | Nonperiodic QmmmOniom with nested RHF regions, link forces and classical subtraction [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/oniom_three) |
 | Electrostatic embedding | ✓ | ○ | `QmmmElectrostatic` Python Evaluate with RHF, RKS or nuclear charges [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/qmmm_electrostatic) UHF and PBE UKS doublet energies and forces on QM atoms and MM sites checked against PySCF. [evidence](../../python/tests/test_qmmm_electrostatic.py) |
 | Polarizable embedding | ✓ | ○ | `QmmmPolarizable` [evidence](../../python/tests/test_qmmm_polarizable.py) |
