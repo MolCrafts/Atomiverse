@@ -373,6 +373,7 @@ component.angle.dipole,cpu,"46656 sites, 23328 dipole angles, 100 Verlet steps",
 pw.projected-bands,cpu,"64 atoms 3C-SiC, Gamma PBE, 128 bands, 20/80 Ry, 64^3 FFT",1,AMD EPYC 9655 96-Core Processor,6.40211,Quantum ESPRESSO 7.6,14.8283,2.32,d85e43bb0,2026-12-30
 semiempirical.gfn2,cpu,"HO-[P(=S)(OH)-O]90-H, 453 atoms, 2436 AOs, 0 K gradient",1,AMD EPYC 9655 96-Core Processor,20.2922,xtb 6.8.0,27.6567,1.36,c3814336f,2026-12-30
 semiempirical.gfn2-open-shell,cpu,"C384H769 doublet, 0 K, analytic forces",1,AMD EPYC 9655 96-Core Processor,14.7516,xtb 6.8.0,25.3516,1.72,d8f177303,2026-12-29
+semiempirical.gfn2-spin,cpu,"Polyglycine alpha radical, 144 residues, 1010 atoms, 2741 AOs, 0 K doublet forces",1,AMD EPYC 9655 96-Core Processor,43.6578,tblite 0.8.0,96.9642,2.22,5aedd6536,2026-12-30
 multiscale.pb-molecular,cpu,"2IAH chain A, 11641 atoms, 1 Å, 150 mM, grounded",1,AMD EPYC 9655 96-Core Processor,1.04347,AmberTools 26.0 Sander,11.3075,10.84,6f314dcca,2026-12-30
 component.improper.distance,cpu,"50653 beads, 46546 impropers, 100 launches",1,AMD EPYC 9655 96-Core Processor,0.12769,LAMMPS 22 Jul 2025 Update 4,0.369124,2.89,70132971e,2026-12-30
 component.pair.buffered-147,cpu,"52,728 atoms, bonded water, one Evaluate call",1,AMD EPYC 9655 96-Core Processor,0.191629,LAMMPS 2025-07-22 update 4,0.344696,1.80,e0b5c7ceb,2026-12-30

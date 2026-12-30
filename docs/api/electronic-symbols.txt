@@ -244,6 +244,7 @@
 ::: ATV::cpu::semiempirical::GFN2
 ::: ATV::cpu::semiempirical::GFN2::electric_field
 ::: ATV::cpu::semiempirical::GFN2::set_electric_field
+::: ATV::cpu::semiempirical::GFN2::spin_scale
 ::: ATV::cpu::semiempirical::GFN2::boundary
 ::: ATV::cpu::semiempirical::GFN2::calc_stress
 ::: ATV::cpu::semiempirical::IPEA

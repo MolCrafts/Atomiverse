@@ -230,8 +230,10 @@ DFTB3 = _cpp.DFTB3
 #: Published 3ob-3-1 Hubbard derivatives [Ha], indexed by atomic number.
 k3obHubbardDerivsHa = _cpp.k3obHubbardDerivsHa
 
-#: Restricted GFN2-xTB for H/C/N/O/F/P/S at 0 K. The default is an isolated singlet.
+#: GFN2-xTB for H/C/N/O/F/P/S at 0 K. The default is an isolated singlet.
 #: Set multiplicity=2 for a doublet or multiplicity=3 for a triplet.
+#: Isolated molecules accept spin_scale=1 for collinear spin polarization.
+#: Zero (default) shares spatial orbitals and is required on a lattice.
 #: For a neutral periodic singlet, use boundary=DftbBoundary.lattice and
 #: calc_stress(frame) for compression-positive tensor stress at Gamma.
 GFN2 = _cpp.GFN2

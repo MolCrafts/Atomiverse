@@ -91,6 +91,7 @@ semiempirical.gfn0,semiempirical/gfn0
 semiempirical.gfn1,semiempirical/gfn1
 semiempirical.gfn2,semiempirical/gfn2
 semiempirical.gfn2-open-shell,semiempirical/gfn2
+semiempirical.gfn2-spin,semiempirical/gfn2-spin-polarization
 semiempirical.ipea,semiempirical/ipea-xtb
 semiempirical.mndo,semiempirical/mndo
 semiempirical.pm3,semiempirical/pm3

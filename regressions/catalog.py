@@ -923,6 +923,10 @@ def _methylene():
     return System(np.array([6, 1, 1]), np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.4], [-1.0, 0.0, 0.4]]))
 
 
+def _tilted_methylene():
+    return System(np.array([6, 1, 1]), np.array([[0.0, 0.0, 0.0], [1.08, 0.08, -0.02], [-0.63, 0.94, 0.11]]))
+
+
 def _spin_flip(frame, solver, count, populations=(5, 3), memory_mb=None):
     mf = atv.scf.UHF("STO-3G", *populations, max_iter=200)
     if memory_mb is not None:
@@ -3289,6 +3293,7 @@ METHODS = [
         np.array([6, 1, 1, 1]),
         np.array([[0, 0, 0], [1.09, 0.03, 0.02], [-0.56, 0.94, -0.04], [-0.51, -0.96, 0.05]]),
     ), evaluator(lambda: atv.semiempirical.GFN2(multiplicity=2)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("gfn2-spin", _tilted_methylene, evaluator(lambda: atv.semiempirical.GFN2(multiplicity=3, spin_scale=1.0)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     # The H3PS dipole interaction falls as R^-3 and still exceeds the energy bound at 400 Å.
     Method("gfn2-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,), separation=800.0),
     Method("gfn2-field", water, evaluator(gfn2_field), frozenset({FORCE}), (_SQM,)),
