@@ -330,3 +330,4 @@ md.sllod-psllod,molecular-dynamics/nvt-p-sllod-laboratory-velocity-coupling
 potentials.dihedral-helix,force-fields/helical-torsion-harmonics
 scf.gks,dft/molecular-dft-u-δscf-dft-gks
 potentials.tersoff-mod,force-fields/modified-tersoff-bond-order
+potentials.tersoff-mod-c,force-fields/modified-tersoff-with-cutoff-weighted-repulsion-offset

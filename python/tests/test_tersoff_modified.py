@@ -1,6 +1,7 @@
 """Modified Tersoff through Evaluate and local MD in metal units."""
 
 import gc
+from pathlib import Path
 
 import molpy
 import numpy as np
@@ -59,36 +60,34 @@ PINS = {
 }  # fmt: skip
 
 
-def _frame(points, box=12):
+def _frame(points, box=(12, 12, 12), z=14):
     xyz = np.array(points, dtype=float)
     frame = molpy.Frame()
-    frame.box = molpy.Box.cube(box)
+    frame.box = molpy.Box.ortho(list(box))
     frame.meta["units_style"] = "metal"
     atoms = molpy.Block()
     for k, c in zip("xyz", xyz.T, strict=True):
         atoms.insert(k, c.copy())
     atoms.insert("tag", np.arange(1, len(xyz) + 1, dtype=np.int32))
-    atoms.insert("atomic_number", np.full(len(xyz), 14, dtype=np.uint64))
+    atoms.insert("atomic_number", np.full(len(xyz), z, dtype=np.uint64))
     atoms.insert("type_id", np.zeros(len(xyz), dtype=np.uint64))
     frame["atoms"] = atoms
     return frame
 
 
-@pytest.mark.parametrize("case", PINS)
-@pytest.mark.parametrize("md", [False, pytest.param(True, marks=needs("ATV_BUILD_MD"))])
-def test_run_retains_evaluator_and_matches_reference(case, md):
-    text, points, energy, forces, virial = PINS[case]
-    frame = _frame(points)
+def _evaluate(text, points, md, box=(12, 12, 12), z=14, cutoff=3.3):
+    label, mass = {6: ("C", 12.011), 14: ("Si", 28.0855)}[z]
+    frame = _frame(points, box, z)
     if md:
         for k in ("vx", "vy", "vz"):
             frame["atoms"].insert(k, np.zeros(len(points)))
-        frame["atoms"].insert("mass", np.full(len(points), 28.0855))
+        frame["atoms"].insert("mass", np.full(len(points), mass))
         driver = atv.md.MD(device="cpu", units="metal")
         driver.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
     else:
         driver = atv.Evaluate(units="metal")
-    term = atv.potentials.TersoffModified(text, {14: "Si"})
-    assert term.neighbor_cutoff == 3.3
+    term = atv.potentials.TersoffModified(text, {z: label})
+    assert term.neighbor_cutoff == cutoff
     assert term.device == "cpu"
     driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
     driver.set_evaluator(term)
@@ -100,7 +99,14 @@ def test_run_retains_evaluator_and_matches_reference(case, md):
         driver.run(frame)
     atoms = frame["atoms"]
     f = np.column_stack([atoms["f" + key] for key in "xyz"])[np.argsort(atoms["tag"])]
-    actual = np.r_[frame.meta["energy"], frame.meta["energy_pair"], f.ravel(), frame.meta["stress"]]
+    return np.r_[frame.meta["energy"], frame.meta["energy_pair"], f.ravel(), frame.meta["stress"]]
+
+
+@pytest.mark.parametrize("case", PINS)
+@pytest.mark.parametrize("md", [False, pytest.param(True, marks=needs("ATV_BUILD_MD"))])
+def test_run_retains_evaluator_and_matches_reference(case, md):
+    text, points, energy, forces, virial = PINS[case]
+    actual = _evaluate(text, points, md)
     expected = np.r_[energy, energy, forces, virial]
     nonzero = expected != 0
     np.testing.assert_array_equal(actual[~nonzero], 0)
@@ -136,3 +142,32 @@ def test_run_requires_positive_distances(r, shift):
     driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
     with pytest.raises(ValueError, match="positive"):
         driver.set_evaluator(term).run(_frame([[4, 4, 4], [4 + r, 4, 4]]))
+
+
+# LAMMPS 22 Jul 2025 update 4 (2025.7.22.4.0), metal, atomic, p p p,
+# 12 x 13 x 14 angstrom, newton on, neighbor 0.3 bin, run 0 post no.
+# Each record stores Z, tersoff/mod or tersoff/mod/c coefficients, pe,
+# compute pair epair, pressure NULL pair * volume / 1602176.5 and
+# (xyz, gather_atoms f) in tag order. The Si table is Si.tersoff.modc.
+def _offset_cases():
+    values = iter(np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/tersoff_mod_c.npy"))
+    for _ in range(int(next(values))):
+        z, width = int(next(values)), int(next(values))
+        coeff = [float(next(values)) for _ in range(width)]
+        reference = [next(values) for _ in range(8)]
+        n, columns = int(next(values)), int(next(values))
+        atoms = np.array([next(values) for _ in range(n * columns)]).reshape(n, columns)
+        label = {6: "C", 14: "Si"}[z]
+        text = (label + " ") * 3 + " ".join(map(str, coeff))
+        yield z, text, coeff[7] + coeff[8], atoms[:, :3], np.r_[reference[:2], atoms[:, 3:].ravel(), reference[2:]]
+    assert next(values, None) is None
+
+
+@pytest.mark.parametrize("z,text,cutoff,points,expected", _offset_cases())
+@pytest.mark.parametrize("md", [False, pytest.param(True, marks=needs("ATV_BUILD_MD"))])
+def test_run_signed_repulsive_offset(z, text, cutoff, points, expected, md):
+    actual = _evaluate(text, points, md, (12, 13, 14), z, cutoff)
+    np.testing.assert_allclose(actual, expected, rtol=1e-8, atol=0)
+    if len(text.split()) == 20:
+        zero = _evaluate(text + " 0", points, md, (12, 13, 14), z, cutoff)
+        np.testing.assert_array_equal(zero, actual)

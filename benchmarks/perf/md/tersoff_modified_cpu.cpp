@@ -27,37 +27,34 @@ using namespace atv_perf;
 constexpr auto silicon = "Si Si Si 1 2.3890327 -.365 1 1 1.345797 121.00047 3.0 0.3 3.2300135 "
                          "3281.5905 .93810551 0.20173476 730418.72 1000000 1 26";
 
-ATV_PERF_CASE(s, {"component.pair.tersoff-mod-cpu",
-                  Backend::cpu,
-                  Scope::warm_e2e,
-                  "Modified Tersoff on liquid silicon",
-                  {"periodic"}})
+void measure_liquid(Session& s, const char* table, int z, const char* label, double mass, double density,
+                    double temperature, double dt)
 {
     const int side = s.size(37);
     if (side < 5 || side > 1290)
         throw UsageError("choose a lattice side in [5,1290]");
-    auto frame = liquid::make_liquid(side, .055, false);
+    auto frame = liquid::make_liquid(side, density, false);
     const int n = frame.nlocal();
-    const double scale = std::sqrt(5000 * liquid::kMass / (2 * liquid::kTemperature * 28.0855));
+    const double scale = std::sqrt(temperature * liquid::kMass / (liquid::kTemperature * mass));
     for (int i = 0; i < n; ++i)
     {
-        frame.span(kAtom_atomic_number)[i] = 14;
-        frame.span(kAtom_mass)[i] = 28.0855;
+        frame.span(kAtom_atomic_number)[i] = z;
+        frame.span(kAtom_mass)[i] = mass;
         for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
             frame.span(key)[i] *= scale;
     }
-    cpu::TersoffModified term{silicon, {{14, "Si"}}};
+    cpu::TersoffModified term{table, {{z, label}}};
     cpu::md::MD melt;
     melt.set_units("metal");
     melt.set_neighbor(cpu::NeighborList<>{term.neighbor_cutoff(), .3});
-    melt.set_integrator(cpu::md::VelocityVerlet{.002});
-    melt.set_evaluator(cpu::TersoffModified{silicon, {{14, "Si"}}});
-    melt.set_thermostat(cpu::md::TempRescale{10, 2500, 2500, 0, .5});
+    melt.set_integrator(cpu::md::VelocityVerlet{dt});
+    melt.set_evaluator(cpu::TersoffModified{table, {{z, label}}});
+    melt.set_thermostat(cpu::md::TempRescale{10, temperature, temperature, 0, .5});
     melt.build();
     atv_perf::advance(melt, frame, 200);
 
     // Loss of the initial simple cubic Bragg peak along each axis.
-    const double box = std::cbrt(n / .055);
+    const double box = std::cbrt(n / density);
     const double wave = 2 * std::numbers::pi * side / box;
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
     {
@@ -93,5 +90,26 @@ ATV_PERF_CASE(s, {"component.pair.tersoff-mod-cpu",
             sum += frame.span(key)[i];
         s.check_invariant(key.key, sum / n, 1e-10, "eV/angstrom", "Zero net force per atom");
     }
+}
+
+ATV_PERF_CASE(s, {"component.pair.tersoff-mod-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Modified Tersoff on liquid silicon",
+                  {"periodic"}})
+{
+    measure_liquid(s, silicon, 14, "Si", 28.0855, .055, 2500, .002);
+}
+
+// Synthetic carbon table. Melt for 200 steps of 0.5 fs before timing the full evaluation.
+ATV_PERF_CASE(s, {"component.pair.tersoff-mod-c-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Modified Tersoff with a repulsive offset on liquid carbon",
+                  {"periodic"}})
+{
+    constexpr auto carbon = "C C C 3 0.8 -0.57058 0.72751 1 2.2119 346.7 1.95 0.15 3.4879 1393.6 "
+                            "0.72751 1.5724e-7 12.04 18.908 0.2 6 -0.35";
+    measure_liquid(s, carbon, 6, "C", 12.011, .11, 6000, .0005);
 }
 } // namespace

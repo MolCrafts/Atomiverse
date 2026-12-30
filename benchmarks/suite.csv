@@ -340,3 +340,4 @@ md.sllod-psllod,molecular-dynamics/nvt-p-sllod-laboratory-velocity-coupling,LAMM
 component.dihedral.helix,force-fields/helical-torsion-harmonics,LAMMPS,--size 36 --threads 1
 scf.gks,dft/molecular-dft-u-δscf-dft-gks,PySCF,--threads 1
 component.pair.tersoff-mod,force-fields/modified-tersoff-bond-order,LAMMPS,--threads 1
+component.pair.tersoff-mod-c,force-fields/modified-tersoff-with-cutoff-weighted-repulsion-offset,LAMMPS,--threads 1

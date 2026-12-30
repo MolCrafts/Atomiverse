@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <map>
 #include <sstream>
@@ -21,7 +22,28 @@
 
 namespace ATV::cpu::internal
 {
-template <int Width, class Triple, class Parse>
+// Line breaks need not coincide with record boundaries. Check the entire
+// stream for each candidate width so even numeric labels are unambiguous.
+inline bool fits_tersoff_table(std::stringstream& records, int width)
+{
+    records.clear();
+    records.seekg(0);
+    std::string label;
+    while (records >> label)
+    {
+        if (!(records >> label >> label))
+            return false;
+        for (int field = 0; field < width; ++field)
+        {
+            double value = 0;
+            if (!(records >> value) || !std::isfinite(value) || (!records.eof() && !std::isspace(records.peek())))
+                return false;
+        }
+    }
+    return true;
+}
+
+template <int Width, int MinWidth = Width, class Triple, class Parse>
 void read_tersoff(const std::string& text, const std::map<int, std::string>& mapping, double shift,
                   std::array<int, 119>& index, int& count, std::vector<Triple>& table, double& cutoff, Parse parse)
 {
@@ -61,15 +83,26 @@ void read_tersoff(const std::string& text, const std::map<int, std::string>& map
         }
         records << line << '\n';
     }
+    int width = Width;
+    if constexpr (MinWidth != Width)
+    {
+        const bool shorter = fits_tersoff_table(records, MinWidth);
+        if (shorter == fits_tersoff_table(records, Width))
+            throw std::invalid_argument(
+                std::format("Tersoff: use a uniform table of {} or {} finite values per triple", MinWidth, Width));
+        width = shorter ? MinWidth : Width;
+        records.clear();
+        records.seekg(0);
+    }
     while (records >> i)
     {
-        double a[Width];
+        double a[Width]{};
         if (!(records >> j >> k))
             throw std::invalid_argument("Tersoff: expected three labels");
-        for (double& value : a)
+        for (int field = 0; field < width; ++field)
         {
-            if (!(records >> value) || !std::isfinite(value))
-                throw std::invalid_argument(std::format("Tersoff: expected {} finite values per triple", Width));
+            if (!(records >> a[field]) || !std::isfinite(a[field]))
+                throw std::invalid_argument(std::format("Tersoff: expected {} finite values per triple", width));
         }
         if (!labels.contains(i) || !labels.contains(j) || !labels.contains(k))
             continue;
@@ -233,9 +266,12 @@ struct TersoffWalk
                     if (owner)
                     {
                         const double rep = p.A * std::exp(-p.lambda1 * a.r);
-                        energy += fc * rep;
+                        double offset = 0;
+                        if constexpr (requires { p.c0; })
+                            offset = p.c0;
+                        energy += fc * (rep + offset);
                         if constexpr (derivatives)
-                            radial = rep * (p.lambda1 * fc - df);
+                            radial = rep * (p.lambda1 * fc - df) - offset * df;
                     }
                     double zeta = 0;
                     // Resolve dq/da and dq/db in the two unit-vector directions.
