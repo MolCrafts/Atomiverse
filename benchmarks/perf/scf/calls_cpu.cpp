@@ -650,11 +650,15 @@ ATV_PERF_CASE(
             if (session.variant() == "def2-mtzvp")
             {
                 if (count == 1)
+                {
                     session.check_oracle("energy", value, -76.36965851773238, 1e-8, 0, "Ha",
                                          "PySCF 2.15.1 PBE/def2-mTZVP, level 3, water chain monomer, Hcore guess");
+                }
                 else if (count == 11)
+                {
                     session.check_oracle("energy", value, -840.0538467564929, 1e-8, 0, "Ha",
                                          "PySCF 2.15.1 PBE/def2-mTZVP, level 3, 11 waters 4 Å apart, Hcore guess");
+                }
             }
             else if (count == 1)
             {
