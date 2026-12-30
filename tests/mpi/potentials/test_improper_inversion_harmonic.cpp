@@ -21,7 +21,7 @@ TEST(ImproperInversionHarmonic, LaunchRejectsOneOwnersSingularGeometryOnTwoRanks
     if (ctx.mpi_rank == 0)
     {
         frame.rebuild_tag_index(0, 4);
-        dd.tag_to_local = frame.meta.get(kTagIndex);
+        dd.tag_to_local = frame.meta.get(cpu::kTagIndex);
         frame.add_improper(0, 1, 2, 3, 0);
         frame.span(kAtom_x)[1] = 1;
         frame.span(kAtom_x)[2] = 2;
