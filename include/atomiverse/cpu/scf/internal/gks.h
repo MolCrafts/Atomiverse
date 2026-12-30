@@ -43,10 +43,11 @@ class GksCycle
     {
         Fields potential;
         std::array<std::array<double, XCGridBasis::kBlockSize>, 4> values;
-        std::array<std::array<double, 3 * XCGridBasis::kBlockSize>, 4> gradients;
+        std::array<std::array<double, std::size_t{3} * XCGridBasis::kBlockSize>, 4> gradients;
         std::vector<double> compact, product;
         double energy = 0;
     };
+    void evaluate_pbe(const XCGridBasis::Block& block, Workspace& w, EnergySum& sum) const;
     void evaluate_lsda(const XCGridBasis::Block& block, Workspace& w, EnergySum& sum) const;
     template <bool Gga>
     void integrate_block(const XCGridBasis::Block& block, Workspace& w, EnergySum& sum) const;

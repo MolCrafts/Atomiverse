@@ -196,6 +196,33 @@ void GksCycle::evaluate_lsda(const XCGridBasis::Block& block, Workspace& w, Ener
     }
 }
 
+void GksCycle::evaluate_pbe(const XCGridBasis::Block& block, Workspace& w, EnergySum& sum) const
+{
+    auto& v = w.values;
+    const int ng = block.ng;
+    for (int g = 0; g < ng; ++g)
+    {
+        MulticollinearPbe::Fields rho{};
+        for (int k = 0; k < 4; ++k)
+        {
+            rho[k][0] = v[k][g];
+            for (int d = 0; d < 3; ++d)
+                rho[k][d + 1] = w.gradients[k][d * ng + g];
+        }
+        const auto point = pbe_->evaluate(rho);
+        const double weight = grid_.points[block.g0 + g].weight;
+        sum.add(weight * point.energy_density);
+        // X = w (v_rho phi / 2 + v_grad . grad phi). Add both
+        // derivatives of the AO product via phi^T X + X^T phi below.
+        for (int k = 0; k < 4; ++k)
+        {
+            v[k][g] = 0.5 * weight * point.potential[k][0];
+            for (int d = 0; d < 3; ++d)
+                w.gradients[k][d * ng + g] = weight * point.potential[k][d + 1];
+        }
+    }
+}
+
 template <bool Gga>
 void GksCycle::integrate_block(const XCGridBasis::Block& block, Workspace& w, EnergySum& sum) const
 {
@@ -223,27 +250,7 @@ void GksCycle::integrate_block(const XCGridBasis::Block& block, Workspace& w, En
     }
     if constexpr (Gga)
     {
-        for (int g = 0; g < ng; ++g)
-        {
-            MulticollinearPbe::Fields rho{};
-            for (int k = 0; k < 4; ++k)
-            {
-                rho[k][0] = v[k][g];
-                for (int d = 0; d < 3; ++d)
-                    rho[k][d + 1] = w.gradients[k][d * ng + g];
-            }
-            const auto point = pbe_->evaluate(rho);
-            const double weight = grid_.points[block.g0 + g].weight;
-            sum.add(weight * point.energy_density);
-            // X = w (v_rho phi / 2 + v_grad . grad phi). Add both
-            // derivatives of the AO product via phi^T X + X^T phi below.
-            for (int k = 0; k < 4; ++k)
-            {
-                v[k][g] = 0.5 * weight * point.potential[k][0];
-                for (int d = 0; d < 3; ++d)
-                    w.gradients[k][d * ng + g] = weight * point.potential[k][d + 1];
-            }
-        }
+        evaluate_pbe(block, w, sum);
     }
     else
     {
@@ -295,9 +302,13 @@ void GksCycle::integrate()
         for (const auto& block : ao_.blocks)
         {
             if (pbe_)
+            {
                 integrate_block<true>(block, w, sum);
+            }
             else
+            {
                 integrate_block<false>(block, w, sum);
+            }
         }
         w.energy = sum.value();
     }

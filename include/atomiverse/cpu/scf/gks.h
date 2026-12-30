@@ -22,10 +22,10 @@ class GKS : public cpu::Driver<ATV::scf::Phase>, public HF
     /// @param charge Molecular charge [e].
     /// @param tol Absolute energy change threshold [Ha].
     /// @param max_iter Maximum number of SCF steps.
-    /// @param xc Slater exchange with VWN5 correlation or PBE.
+    /// @param functional Slater exchange with VWN5 correlation or PBE.
     /// @param spin_samples Full Lebedev spin sphere size for PBE (default 770). Omit for LSDA.
     explicit GKS(BasisSet basis, int charge = 0, double tol = 1e-11, int max_iter = 200,
-                 xc::XCType xc = xc::XCType::LSDA, std::optional<int> spin_samples = {});
+                 xc::XCType functional = xc::XCType::LSDA, std::optional<int> spin_samples = {});
     ~GKS() override;
     GKS(GKS&&) noexcept;
     GKS(const GKS&) = delete;
