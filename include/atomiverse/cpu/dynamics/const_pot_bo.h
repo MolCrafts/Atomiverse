@@ -22,6 +22,11 @@
 #include "atomiverse/cpu/electrodes/charge_aspc.h"
 #include "atomiverse/cpu/electrodes/internal/gaussian_ewald_2d.h"
 
+namespace ATV::python
+{
+struct ConstPotBinding;
+}
+
 namespace ATV::cpu
 {
 class ElastanceObserver;
@@ -96,7 +101,9 @@ class ConstPotBO : public cpu::Component
     /// @param eta Gaussian charge width \(\eta\) [1/Å] (shared default for
     ///            every electrode group registered without its own width).
     explicit ConstPotBO(double eta);
-    /// @brief Globally neutral, dense xy-periodic constant-potential solve with open z.
+    /// @brief Globally neutral xy-periodic constant-potential solve with open z.
+    /// Both Cholesky (default) and CG solve for neutral variations around the
+    /// uniform charge that balances the ions. Slab CG starts without a predictor.
     /// The slab energy includes Thomas–Fermi self energy when enabled. Add
     /// ChargingWork once for the fixed-voltage potential.
     /// @param eta Default electrode width [1/Å].
@@ -108,13 +115,13 @@ class ConstPotBO : public cpu::Component
     /// @return Row-major matrix in run energy per charge squared.
     [[nodiscard]] const std::vector<double>& last_matrix() const { return A_; }
     /// @brief Inspect the common neutrality shift.
-    /// @return Mean AQ+b-Psi in run energy per charge.
+    /// @return Mean \(AQ+b-\Psi-E_z z\) at unwrapped heights in run energy per charge.
     [[nodiscard]] double potential_offset() const { return offset_; }
     /// @brief Inspect the projected slab solve error.
     /// @return Maximum absolute potential error after removing the shift.
     [[nodiscard]] double constrained_residual() const { return projected_error_; }
     /// @brief Inspect the ionic contribution in electrode tag order.
-    /// @return Slab potentials in run energy per charge.
+    /// @return Slab potentials excluding the applied field, in run energy per charge.
     [[nodiscard]] const std::vector<double>& ion_potentials() const { return b_; }
 
     /// @brief Register one electrode group (type + applied potential) using
@@ -153,7 +160,7 @@ class ConstPotBO : public cpu::Component
     /// @return True for the four-argument constructor.
     [[nodiscard]] bool provides_energy() const override { return alpha_ > 0; }
 
-    /// @brief Refresh initial charges and forces after screening or image range changes.
+    /// @brief Refresh initial charges and forces after interaction or solver changes.
     /// @return Revision of the electrode interaction parameters.
     [[nodiscard]] std::uint64_t force_revision() const override { return force_revision_; }
 
@@ -205,7 +212,8 @@ class ConstPotBO : public cpu::Component
     [[nodiscard]] int n_electrode() const { return static_cast<int>(elec_atoms_.size()); }
 
     /// @brief CG iterations used on the last launch (0 if dense Cholesky).
-    /// @return Iteration count of the primary \(A Q = \mathrm{rhs}\) CG.
+    /// @return Primary CG count, zero for a single slab site. The slab retains
+    /// the last successful count after driver release until the next build.
     [[nodiscard]] int last_iters() const { return last_iters_; }
 
     /// @brief Whether the last CG launch used an ASPC warm-start guess.
@@ -280,12 +288,12 @@ class ConstPotBO : public cpu::Component
     /// @brief Whether every launch builds the matrix.
     [[nodiscard]] bool rebuild_matrix_every_step() const noexcept { return rebuild_matrix_every_step_; }
 
-    /// @brief Uniform external field on the BO RHS (Dufils single-electrode /
-    ///        3D PBC). It only changes \(Q\): compose with `FixEfield` for the
-    ///        forces on the electrolyte.
-    /// @param Ex Field along x [V/Å].
-    /// @param Ey Field along y [V/Å].
-    /// @param Ez Field along z [V/Å].
+    /// @brief Include the uniform field in the charge solve. The open-z slab
+    ///        uses unwrapped heights. Add FixEfield once for the applied
+    ///        energy and force on all charges.
+    /// @param Ex Field along x [run field units], zero for a slab.
+    /// @param Ey Field along y [run field units], zero for a slab.
+    /// @param Ez Field along z [run field units, V/Å in metal].
     void set_field(double Ex, double Ey, double Ez);
     [[nodiscard]] double Ex() const noexcept { return Ex_; } ///< Field along x [V/Å].
     [[nodiscard]] double Ey() const noexcept { return Ey_; } ///< Field along y [V/Å].
@@ -298,6 +306,10 @@ class ConstPotBO : public cpu::Component
     [[nodiscard]] Solver solver() const noexcept { return solver_; }
 
     /// @brief Convergence of the conjugate gradient.
+    /// Tightening the tolerance refreshes finite-cell CG constraint responses
+    /// on the next solve. Slab CG checks the recomputed reduced residual with
+    /// an additional absolute cap of 1e-12 in run energy per charge. Failure
+    /// throws before writing the charges to the Frame.
     /// @param tol Bound on \(\lVert A Q - \mathrm{rhs}\rVert_2
     ///            / \lVert\mathrm{rhs}\rVert_2\), > 0.
     void set_convergence(double tol);
@@ -330,20 +342,21 @@ class ConstPotBO : public cpu::Component
     /// @brief Thomas–Fermi hardness \(A_{ii}\mathrel{+}= 4\pi k_e
     ///        l_{\mathrm{TF}}^{2}/v_i\) with one volume per site (Scalfi et al. 2020).
     /// @param l_tf Screening length \(l_{\mathrm{TF}}\) [Å], >= 0.
-    /// @param site_volume Static volumes \(v_i\) [Å³] in Frame row order at build.
-    ///        With screening, supply one entry per owned atom. Electrode volumes
-    ///        must be finite and positive and follow tags across sorts. Ion
-    ///        entries are ignored. This replaces the common density.
+    /// @param site_volume Static volumes \(v_i\) [Å³] in owned input-row order.
+    ///        With positive screening, build checks for one entry per owned atom
+    ///        and finite positive electrode volumes. Other rows are ignored.
+    ///        Volumes replace the common density and follow tags across sorts.
     void set_thomas_fermi(double l_tf, std::vector<double> site_volume);
     /// @brief Thomas–Fermi screening length [Å].
     [[nodiscard]] double l_tf() const noexcept { return l_tf_; }
     /// @brief Common site density [1/Å³], 0 with per-site volumes.
     [[nodiscard]] double site_density() const noexcept { return site_density_; }
-    /// @brief Volumes by Frame row at build [Å³], empty with a common density.
+    /// @brief Volumes by owned input row [Å³], empty with a common density.
     [[nodiscard]] const std::vector<double>& site_volume() const noexcept { return site_volume_; }
 
   private:
     friend class cpu::ElastanceObserver;
+    friend struct ATV::python::ConstPotBinding;
     double eta_;
     ATV::md::ElectrodeNeutrality neutrality_ = ATV::md::ElectrodeNeutrality::Electrodes;
     bool write_electrode_forces_ = false;
@@ -357,6 +370,7 @@ class ConstPotBO : public cpu::Component
     double l_tf_ = 0.0;
     double site_density_ = 0.0;
     std::vector<double> site_volume_;
+    TagIndex volume_rows_; ///< Python input rows before the MD handle restores engine order.
     /// @brief Refuse an option that only the finite-cell solve has.
     void require_finite_cell_(const char* option) const;
     [[nodiscard]] bool neutral_() const noexcept { return neutrality_ != ATV::md::ElectrodeNeutrality::None; }
@@ -364,6 +378,7 @@ class ConstPotBO : public cpu::Component
 
     double alpha_ = 0, cutoff_ = 0, accuracy_ = 0, offset_ = 0, projected_error_ = 0;
     using Kernel = electrodes::internal::GaussianEwald2D;
+    static constexpr double kSlabPotentialTolerance = 1e-12;
     std::optional<Kernel> slab_;
     std::vector<Kernel::Position> positions_, cached_sites_;
     std::vector<double> widths_;
@@ -436,7 +451,7 @@ class ConstPotBO : public cpu::Component
     void build_matrix_(const cpu::Frame& frame);
     void factor_matrix_();
     /// @brief Adds the Thomas-Fermi hardness to the diagonal of the elastance.
-    void add_thomas_fermi_(int nlocal);
+    void add_thomas_fermi_(const Frame& frame);
     void build_rhs_(const cpu::Frame& frame);
     void solve_(bool use_history);
     /// @brief CG solve \(A x = b\) (row-major SPD \(A\)), starting from \(x\).

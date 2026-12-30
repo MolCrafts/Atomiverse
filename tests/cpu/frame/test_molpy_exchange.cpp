@@ -30,6 +30,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/frame/point_dipole.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/molpy.hpp"
@@ -60,6 +61,35 @@ auto tagged_chain()
 void column(molrs::FrameRef& fr, const char* block, const char* key, std::initializer_list<std::uint64_t> rows)
 {
     molrs::frame_set_column_u64(fr, block, key, {rows.begin(), rows.size()});
+}
+
+TEST(MolpyExchange, FromMolpyRejectsIncompleteMomentComponents)
+{
+    auto fr = tagged_chain();
+    const double data[]{1, 2, 3, 4};
+    for (const char* key : {"muy", "muz"})
+        molrs::frame_set_column_f64(*fr, "atoms", key, {data, 4});
+    EXPECT_THROW(from_molpy(*fr), std::runtime_error);
+}
+
+TEST(MolpyExchange, ToMolpyPreservesPointVectorsByTagAfterSorting)
+{
+    using namespace ATV::cpu;
+    auto fr = tagged_chain();
+    const double data[] = {1, 2, 3, 4};
+    for (const char* key : {"mux", "muy", "muz", "tqx", "tqy", "tqz"})
+        molrs::frame_set_column_f64(*fr, "atoms", key, {data, 4});
+    auto work = from_molpy(*fr);
+    const ATV::TagInt order[] = {17, 91, 4, 80};
+    ASSERT_TRUE(work.restore_import_order(order, 4));
+    to_molpy(work, *fr);
+    for (const char* key : {"mux", "muy", "muz", "tqx", "tqy", "tqz"})
+    {
+        const auto values = molrs::frame_column_f64(*fr, "atoms", key);
+        ASSERT_EQ(values.size(), 4u);
+        for (int i = 0; i < 4; ++i)
+            EXPECT_EQ(values[i], 4 - i);
+    }
 }
 
 TEST(MolpyExchange, RefreshGeometryStagesCoordinatesWithoutReplacingPositions)

@@ -43,7 +43,7 @@ void MeanFieldMethod<D>::materialize_eri_()
 template <typename D>
 const RealMatrix& MeanFieldMethod<D>::post_hf_fitted_pairs_() const
 {
-    return fock_stage_->hamiltonian_.fitted_pairs();
+    return fock_stage_->hamiltonian_.fit().b_tensor();
 }
 
 template <typename D>
@@ -55,7 +55,8 @@ const internal::ExactJK* MeanFieldMethod<D>::response_exchange_() const
 template <typename D>
 const internal::ExactJK* MeanFieldMethod<D>::post_hf_coulomb_cache_() const
 {
-    if constexpr (std::is_same_v<D, RHF> || std::is_same_v<D, UHF> || std::is_same_v<D, ROHF> || std::is_same_v<D, RKS>)
+    if constexpr (std::is_same_v<D, RHF> || std::is_same_v<D, UHF> || std::is_same_v<D, ROHF> ||
+                  std::is_same_v<D, RKS> || std::is_same_v<D, UKS>)
     {
         if (ri_ == RI::None && coulomb_ == Coulomb::Direct && fock_stage_ && ints_ERI_.size() == 0)
         {

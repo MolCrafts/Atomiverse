@@ -20,6 +20,7 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/component/timestep_protocol.h"
 #include "atomiverse/cpu/driver/dof.h"
+#include "atomiverse/cpu/dynamics/init.h"
 #include "atomiverse/cpu/frame/frame.h"
 
 namespace atv_test::dynamics
@@ -46,6 +47,8 @@ void expect_consumer_uses_published_timestep(Make make, ATV::md::Phase phase)
         frame.span(kAtom_vx)[i] = i ? -0.01 : 0.01;
     }
     frame.meta.get(kStress).fill(10);
+    cpu::Context context;
+    cpu::md::KineticEnergy{}.launch({context, frame, slot_of(md::Phase::end_of_step), 3});
     auto reference_frame = frame;
     auto old_frame = frame;
     auto consumer = make(0.5);
@@ -57,7 +60,6 @@ void expect_consumer_uses_published_timestep(Make make, ATV::md::Phase phase)
     EXPECT_THROW(consumer.as_timestep_consumer()->set_timestep(0), std::invalid_argument);
     EXPECT_THROW(consumer.as_timestep_consumer()->set_timestep(std::numeric_limits<double>::infinity()),
                  std::invalid_argument);
-    cpu::Context context;
     // Direct owner calls need the same constraint-aware DOF publication
     // that Driver performs before component build (two atoms => 3 DOF).
     cpu::publish_global_dof(context, frame, 0);

@@ -19,10 +19,13 @@ namespace ATV::cpu::scf
 {
 
 struct SCFInitialGuess;
+class UHF;
 
 /// @brief Nuclear Hessian beside a mean-field method. Not a member of it.
 ///
-/// `run` drives a fresh SCF. RHF and UHF solve nuclear CPHF. RKS, UKS, and ROHF
+/// `run` drives a fresh SCF. RHF and UHF solve nuclear CPHF with Cartesian
+/// or real spherical all-electron AOs, without RI or X2C. The nuclear axes
+/// always follow atom-major Cartesian xyz order. RKS, UKS, and ROHF
 /// differentiate analytic `forces` with `central_difference_nuclear_hessian`;
 /// the closed form for Kohn–Sham is not this path. For `MP2<RHF>`, central
 /// differences of all-electron Cartesian MP2 forces use a fresh vacuum
@@ -40,7 +43,7 @@ class Hessian
     explicit Hessian(Method& mf);
 
     /// @brief Nuclear Hessian [eV/Å²]. RHF also fills the atomic polar tensor.
-    /// @param frame Geometry [Å]. Energy [eV] written to `kEnergy`.
+    /// @param frame Geometry and output energy in Frame units.
     /// @param guess Optional density guess for the reference SCF (UHF/UKS
     ///        multi-minima). Ignored by callers that pass nullptr.
     /// @return Symmetric `[3N, 3N]` Hessian. Frequency fields stay empty.
@@ -50,12 +53,13 @@ class Hessian
     Method* mf_ = nullptr;
 };
 
-/// @brief Static dipole polarizability of a converged closed-shell RHF.
+/// @brief Static dipole polarizability of a converged RHF or UHF reference.
 ///
-/// Mirrors a property object on the mean field, not `RHF` itself. Call
+/// For UHF use a stable, integer-occupation, all-electron vacuum reference
+/// with exact Coulomb and exchange and no applied field. Call
 /// `mf.calc_energy` first. `run` solves the three electric-field CPHF responses
 /// and returns α_ab = ∂μ_a/∂F_b [a.u.].
-/// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
+/// @tparam Method Concrete mean-field type. Instantiated for `RHF` and `UHF`.
 template <typename Method>
 class Polarizability
 {
@@ -72,6 +76,9 @@ class Polarizability
   private:
     Method* mf_ = nullptr;
 };
+
+template <>
+xt::xtensor<double, 2> Polarizability<UHF>::run() const;
 
 /// @brief Result of the Seeger-Pople stability analysis of a converged RHF
 ///        solution (Seeger & Pople, J. Chem. Phys. 66, 3045 (1977),
@@ -123,8 +130,6 @@ class Stability
   private:
     const Method* mf_ = nullptr;
 };
-
-class UHF;
 
 /// @brief Lowest Seeger–Pople curvatures of a real unrestricted determinant [Hartree].
 struct UHFStabilityResult

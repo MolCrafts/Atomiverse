@@ -14,6 +14,7 @@
 #include <xtensor/views/xview.hpp>
 
 #include "atomiverse/cpu/linalg/linear_solve.h"
+#include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
 
 namespace ATV::cpu::scf::internal
@@ -21,24 +22,6 @@ namespace ATV::cpu::scf::internal
 
 namespace
 {
-
-/// @brief Four-index MO transform (same pattern as OrbitalHessian /
-///        SOSCFStepper::mo_transform_).
-xt::xtensor<double, 4> mo_transform(const xt::xtensor<double, 4>& eri_ao, const RealMatrix& C0, const RealMatrix& C1,
-                                    const RealMatrix& C2, const RealMatrix& C3)
-{
-    xt::xtensor<double, 4> cur = eri_ao;
-    const RealMatrix* Cs[4] = {&C3, &C2, &C1, &C0};
-    for (auto& C : Cs)
-    {
-        const auto sh = cur.shape();
-        auto flat = xt::reshape_view(cur, {sh[0] * sh[1] * sh[2], sh[3]});
-        xt::xtensor<double, 2> h = xt::linalg::dot(flat, *C);
-        xt::xtensor<double, 4> next = xt::reshape_view(h, {sh[0], sh[1], sh[2], C->shape()[1]});
-        cur = xt::transpose(next, {3, 0, 1, 2});
-    }
-    return cur;
-}
 
 /// @brief UHF Coulomb J[X]_{μν} = Σ_{λσ} X_{λσ} (μν|λσ).
 RealMatrix j_contraction(const xt::xtensor<double, 4>& eri, const RealMatrix& X)
@@ -163,15 +146,20 @@ UCphfPack::UCphfPack(const SlaterDeterminant& det, const internal::IntegralView&
     select_orbitals(Cb, eb, virt_b, Cv_b_, eps_vb_);
 
     // MO-ERI blocks for (A+B) and for the RHS occ–occ contractions.
-    ovov_aa_ = mo_transform(eri_, Cv_a_, Co_a_, Cv_a_, Co_a_); // (ai|bj)
-    oovv_aa_ = mo_transform(eri_, Co_a_, Co_a_, Cv_a_, Cv_a_); // (ij|ab)
-    ovov_bb_ = mo_transform(eri_, Cv_b_, Co_b_, Cv_b_, Co_b_);
-    oovv_bb_ = mo_transform(eri_, Co_b_, Co_b_, Cv_b_, Cv_b_);
-    ovov_ab_ = mo_transform(eri_, Cv_a_, Co_a_, Cv_b_, Co_b_); // (aαiα|bβjβ)
-    vooo_aa_ = mo_transform(eri_, Cv_a_, Co_a_, Co_a_, Co_a_); // (ai|kl) αα
-    vooo_ab_ = mo_transform(eri_, Cv_a_, Co_a_, Co_b_, Co_b_); // (aαiα|kβlβ)
-    vooo_bb_ = mo_transform(eri_, Cv_b_, Co_b_, Co_b_, Co_b_);
-    vooo_ba_ = mo_transform(eri_, Cv_b_, Co_b_, Co_a_, Co_a_); // (aβiβ|kαlα)
+    // Pack each coefficient block once in the row-major transform layout.
+    const xt::xtensor<double, 2> occ_a_coeff = Co_a_;
+    const xt::xtensor<double, 2> virt_a_coeff = Cv_a_;
+    const xt::xtensor<double, 2> occ_b_coeff = Co_b_;
+    const xt::xtensor<double, 2> virt_b_coeff = Cv_b_;
+    ovov_aa_ = ao2mo_block(eri_, virt_a_coeff, occ_a_coeff, virt_a_coeff, occ_a_coeff); // (ai|bj)
+    oovv_aa_ = ao2mo_block(eri_, occ_a_coeff, occ_a_coeff, virt_a_coeff, virt_a_coeff); // (ij|ab)
+    ovov_bb_ = ao2mo_block(eri_, virt_b_coeff, occ_b_coeff, virt_b_coeff, occ_b_coeff);
+    oovv_bb_ = ao2mo_block(eri_, occ_b_coeff, occ_b_coeff, virt_b_coeff, virt_b_coeff);
+    ovov_ab_ = ao2mo_block(eri_, virt_a_coeff, occ_a_coeff, virt_b_coeff, occ_b_coeff); // (aαiα|bβjβ)
+    vooo_aa_ = ao2mo_block(eri_, virt_a_coeff, occ_a_coeff, occ_a_coeff, occ_a_coeff);  // (ai|kl) αα
+    vooo_ab_ = ao2mo_block(eri_, virt_a_coeff, occ_a_coeff, occ_b_coeff, occ_b_coeff);  // (aαiα|kβlβ)
+    vooo_bb_ = ao2mo_block(eri_, virt_b_coeff, occ_b_coeff, occ_b_coeff, occ_b_coeff);
+    vooo_ba_ = ao2mo_block(eri_, virt_b_coeff, occ_b_coeff, occ_a_coeff, occ_a_coeff); // (aβiβ|kαlα)
 
     // Skeleton derivative MO blocks + RHS B^x.
     const int n3 = 3 * natm_;

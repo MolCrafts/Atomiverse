@@ -38,13 +38,20 @@ namespace ATV::cpu::scf
 /// supported via the spinor energy-weighted density and the unsymmetrized
 /// four-block exchange contraction (`calc_forces()`). Not supported (throws):
 /// `mp2()`, `fci()`, SOSCF, a level shift, EDIIS/ADIIS mixers,
-/// the ASPC predictor, and non-Hcore initial guesses. Uses
-/// the automatic exact J/K engine, including nonsymmetric spin blocks.
+/// the ASPC predictor, density fitting and non-Hcore initial guesses.
+/// Direct J is the default. Coulomb::CFMM corrects the spin-summed J only.
+/// Exchange remains exact, including nonsymmetric spin blocks. Analytic
+/// forces use exact integral derivatives at the converged density.
 class GHF : public MeanFieldMethod<GHF>
 {
   public:
     /// @brief Electrons N; the aufbau fills the lowest N of the 2n spinors.
     [[nodiscard]] int n_electrons() const { return n_alpha_; }
+
+    /// @brief Spatial Coulomb matrix from the last physical spinor Fock build.
+    /// @return Owned AO matrix [Hartree] for the density before the final orbital update.
+    /// @throws std::logic_error if no converged result is available.
+    [[nodiscard]] RealMatrix coulomb_matrix() const;
 
     /// @brief Angle between the local moments of successive AOs in the initial guess.
     ///

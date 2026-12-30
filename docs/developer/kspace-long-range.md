@@ -12,11 +12,29 @@ CUDA.
 | CUDA counterpart | `include/atomiverse/cuda/longrange/`, `src/cuda/longrange/` | the same split on device (cuFFT); single-GPU only |
 | Build flag | `ATV_BUILD_KSPACE` | Gates FFTW3 / mesh reciprocal |
 | Tests | `tests/cpu/longrange/` | `test_ewald_sum.cpp`, `test_pme_spline.cpp`, `test_pme_influence.cpp` for the math; `test_ewald.cpp`, `test_pme.cpp`, `test_pppm.cpp` for the styles |
-| Accuracy → (α, mesh) | `core/pppm_accuracy.h`, `src/core/pppm_accuracy.cpp` | mesh size and Ewald parameter from a relative accuracy (ik error estimate of Hockney and Eastwood), used by `cpu::KSpacePPPM::from_accuracy`, `cuda::KSpacePPPM::from_accuracy` and Python `KSpacePPPM.from_accuracy`; gate `tests/core/test_pppm_accuracy.cpp` (reference values) |
+| Accuracy → (α, mesh) | `core/pppm_accuracy.h`, `src/core/pppm_accuracy.cpp` | mesh size and Ewald parameter from a relative or absolute RMS force target (ik error estimate of Hockney and Eastwood), used by `cpu::KSpacePPPM::from_accuracy`, `cuda::KSpacePPPM::from_accuracy` and Python `KSpacePPPM.from_accuracy`; gate `tests/core/test_pppm_accuracy.cpp` (reference values) |
 
 A backend does not reach into another backend's `longrange/`. References:
 Ewald 1921 (DOI: 10.1002/andp.19213690304); Essmann et al. 1995
 (DOI: 10.1063/1.470117).
+
+## Selecting a PPPM split
+
+`PppmAccuracyRequest::kind` defaults to `PppmAccuracyKind::relative`.
+The selector converts a relative fraction to a force once with
+`UnitSystem::two_charge_force()`. With `PppmAccuracyKind::absolute` it uses
+the supplied force directly. Both paths use the dielectric-scaled Coulomb
+constant in \(Q = k_e \sum_i q_i^2\).
+
+For cutoff \(R\), atom count \(N\) and volume \(V\), the real-space RMS
+estimate is \(B = 2 Q \exp(-\alpha^2 R^2)/\sqrt{N R V}\). The initial split
+sets the scale for the Deserno–Holm ik mesh search. Each count rounds up
+to a product of powers of 2, 3 and 5 and spans at least order plus one
+points. At fixed counts the selector balances \(B\) against the RMS of
+the three axis estimates \(K\) unless the caller supplied α. An explicit
+mesh skips the search. The reported estimate \(\sqrt{B^2+K^2}\) omits a
+table term because the screened pair uses analytic erfc. No FFT or MD
+step is needed to select the parameters.
 
 ## Pairing (fail closed)
 
