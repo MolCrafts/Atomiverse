@@ -1400,19 +1400,29 @@ namespace
 {
 /// Weights that minimize the residual with unit sum, by elimination with
 /// partial pivoting.
-/// @param gram Inner products of the residuals.
-/// @return Nothing when a pivot is below 1e-14, as for a converged history.
-std::vector<double> pulay_weights(const linalg::RealMatrix& gram)
+/// @param gram Packed square of residual inner products, overwritten with the coefficients.
+/// @param m Active history length.
+/// @param M Scratch for the bordered system and its right-hand side.
+/// @return Nothing for a zero history or a scaled pivot smaller than 1e-14.
+std::span<const double> pulay_weights(std::span<double> gram, std::size_t m, std::span<double> M)
 {
-    const std::size_t m = gram.shape(0);
+    // Scale only the Gram block by the largest squared residual norm.
+    // In B c = lambda 1 with sum(c) = 1 this changes only lambda. A small
+    // but independent history then survives the same relative pivot test.
+    double scale = 0.0;
+    for (std::size_t i = 0; i < m; ++i)
+        scale = std::max(scale, gram[i * m + i]);
+    if (!(scale > 0.0))
+        return {};
+
     const std::size_t dim = m + 1;
     // Row major, with the right-hand side as the last column.
-    std::vector<double> M(dim * (dim + 1), 0.0);
+    std::fill_n(M.begin(), dim * (dim + 1), 0.0);
     const auto at = [&](std::size_t row, std::size_t column) -> double& { return M[row * (dim + 1) + column]; };
     for (std::size_t i = 0; i < m; ++i)
     {
         for (std::size_t j = 0; j < m; ++j)
-            at(i, j) = gram(i, j);
+            at(i, j) = gram[i * m + j] / scale;
         at(m, i) = at(i, m) = -1.0;
     }
     at(m, dim) = -1.0;
@@ -1437,79 +1447,98 @@ std::vector<double> pulay_weights(const linalg::RealMatrix& gram)
                 at(row, j) -= factor * at(column, j);
         }
     }
-    std::vector<double> weights(m);
     for (std::size_t i = 0; i < m; ++i)
-        weights[i] = at(i, dim) / at(i, i);
-    return weights;
+        gram[i] = at(i, dim) / at(i, i);
+    return gram.first(m);
 }
 } // namespace
 
-std::vector<CplxMatrix> KDiis::step(const std::vector<CplxMatrix>& H, const std::vector<CplxMatrix>& e)
+KDiis::KDiis(int max_vectors, std::vector<double> weights, const SpinMatrices& H, const SpinMatrices& e, Reducer sum)
+    : weights_(std::move(weights)), sum_(std::move(sum))
 {
-    h_hist_.push_back(H);
-    e_hist_.push_back(e);
-    while (static_cast<int>(h_hist_.size()) > max_vectors_)
-    {
-        h_hist_.erase(h_hist_.begin());
-        e_hist_.erase(e_hist_.begin());
-        local_gram_.erase(local_gram_.begin());
-        for (auto& row : local_gram_)
-            row.erase(row.begin());
-    }
-    const int m = static_cast<int>(h_hist_.size());
-    local_gram_.emplace_back(m);
+    if (max_vectors < 1)
+        throw std::invalid_argument("KDiis: history depth must be positive");
+    const auto depth = static_cast<std::size_t>(max_vectors);
+    h_hist_.assign(depth, H);
+    e_hist_.assign(depth, e);
+    local_gram_.resize({depth, depth});
+    packed_.resize(depth * depth);
+    augmented_.resize((depth + 1) * (depth + 2));
+}
 
-    const int nk = static_cast<int>(H.size());
-    // Only the newest residual has changed. Keep the rank-local triangle
-    // so the reducer still receives the same unreduced block at each step.
-    const int newest = m - 1;
+void KDiis::step(SpinMatrices& H, const SpinMatrices& e)
+{
+    const auto depth = h_hist_.size();
+    const auto slot = [&](std::size_t i) { return (first_ + i) % depth; };
+    if (count_ == depth)
+    {
+        first_ = slot(1);
+    }
+    else
+    {
+        ++count_;
+    }
+    const auto m = count_;
+    const auto newest = slot(m - 1);
+    for (std::size_t spin = 0; spin < H.size(); ++spin)
+    {
+        for (std::size_t k = 0; k < weights_.size(); ++k)
+        {
+            std::copy_n(H[spin][k].data(), H[spin][k].size(), h_hist_[newest][spin][k].data());
+            std::copy_n(e[spin][k].data(), e[spin][k].size(), e_hist_[newest][spin][k].data());
+        }
+    }
+
+    // Only one physical slot changed. Keep its products local and pack the
+    // active block in chronological order for the reducer and pivot search.
 #pragma omp parallel for schedule(static)
-    for (int j = 0; j < m; ++j)
+    for (std::size_t j = 0; j < m; ++j)
     {
         double val = 0.0;
-        for (int ik = 0; ik < nk; ++ik)
+        for (std::size_t spin = 0; spin < e.size(); ++spin)
         {
-            const CplxMatrix& ei = e_hist_[newest][static_cast<std::size_t>(ik)];
-            const CplxMatrix& ej = e_hist_[static_cast<std::size_t>(j)][static_cast<std::size_t>(ik)];
-            // Empty (zero-size) slots are non-owned k under MPI RR —
-            // their contribution is Allreduced in from the owner rank.
-            if (ei.size() == 0 || ej.size() == 0)
-                continue;
-            double s = 0.0;
-            const std::size_t nn = ei.size();
-            const Cplx* pi = ei.data();
-            const Cplx* pj = ej.data();
-            for (std::size_t t = 0; t < nn; ++t)
-                s += (std::conj(pi[t]) * pj[t]).real();
-            val += std::abs(weights_[static_cast<std::size_t>(ik)]) * s;
+            for (std::size_t ik = 0; ik < weights_.size(); ++ik)
+            {
+                const CplxMatrix& ei = e_hist_[newest][spin][ik];
+                const CplxMatrix& ej = e_hist_[j][spin][ik];
+                // Non-owned k points are empty and contribute on the owning rank.
+                if (ei.size() == 0 || ej.size() == 0)
+                    continue;
+                double product = 0.0;
+                for (std::size_t t = 0; t < ei.size(); ++t)
+                    product += (std::conj(ei.data()[t]) * ej.data()[t]).real();
+                val += std::abs(weights_[ik]) * product;
+            }
         }
-        local_gram_[newest][j] = val;
+        local_gram_(newest, j) = local_gram_(j, newest) = val;
     }
     if (m < 2)
-        return h_hist_.back();
-    linalg::RealMatrix B = linalg::RealMatrix::from_shape({h_hist_.size(), h_hist_.size()});
-    for (int i = 0; i < m; ++i)
+        return;
+    for (std::size_t i = 0; i < m; ++i)
     {
-        for (int j = 0; j <= i; ++j)
-            B(i, j) = B(j, i) = local_gram_[i][j];
+        for (std::size_t j = 0; j < m; ++j)
+            packed_[i * m + j] = local_gram_(slot(i), slot(j));
     }
-    // The caller owns the distribution and supplies its matching reduction.
     if (sum_)
-        sum_(B.data(), m * m);
-    const std::vector<double> c = pulay_weights(B);
+        sum_(packed_.data(), static_cast<int>(m * m));
+    const auto c = pulay_weights(packed_, m, augmented_);
     if (c.empty())
-        return h_hist_.back();
+        return;
 
-    std::vector<CplxMatrix> out;
-    out.reserve(static_cast<std::size_t>(nk));
-    for (int ik = 0; ik < nk; ++ik)
+    for (std::size_t spin = 0; spin < H.size(); ++spin)
     {
-        CplxMatrix Hd = xt::zeros<Cplx>(h_hist_.back()[static_cast<std::size_t>(ik)].shape());
-        for (int i = 0; i < m; ++i)
-            Hd += c[static_cast<std::size_t>(i)] * h_hist_[static_cast<std::size_t>(i)][static_cast<std::size_t>(ik)];
-        out.push_back(std::move(Hd));
+        for (std::size_t k = 0; k < weights_.size(); ++k)
+        {
+            auto& mixed = H[spin][k];
+            mixed.fill(Cplx{});
+            for (std::size_t i = 0; i < m; ++i)
+            {
+                const auto& saved = h_hist_[slot(i)][spin][k];
+                for (std::size_t t = 0; t < mixed.size(); ++t)
+                    mixed.data()[t] += c[i] * saved.data()[t];
+            }
+        }
     }
-    return out;
 }
 
 } // namespace ATV::cpu::gpw::internal

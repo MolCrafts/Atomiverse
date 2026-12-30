@@ -34,6 +34,7 @@
 #include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/internal/gpw_atom.h"
 #include "atomiverse/cpu/gpw/internal/xdm_moments.h"
+#include "atomiverse/cpu/gpw/periodic_wannier.h"
 #include "atomiverse/cpu/scf/basis_data/xdm_neutral.h"
 
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
@@ -907,6 +908,62 @@ void bind_gpw(nb::module_& m)
         .def_prop_ro("window_ha", &Dos::window_ha)
         .def("compute", compute_spectrum<Dos>, nb::arg("method"), nb::arg("frame"),
              "Run SCF on a built method and return an independent DosResult.");
+    nb::class_<PeriodicWannierResult>(
+        m, "GpwPeriodicWannierResult",
+        "Owned centers [Å] and spreads [Å²], once per restricted orbital or alpha then beta. "
+        "total_spread_initial uses the unrotated bands. energy_ha is the SCF energy [Ha].")
+        .def_ro("centers", &PeriodicWannierResult::centers)
+        .def_ro("spreads", &PeriodicWannierResult::spreads)
+        .def_ro("spin", &PeriodicWannierResult::spin)
+        .def_ro("total_spread", &PeriodicWannierResult::total_spread)
+        .def_ro("total_spread_initial", &PeriodicWannierResult::total_spread_initial)
+        .def_ro("iterations", &PeriodicWannierResult::iterations)
+        .def_ro("converged", &PeriodicWannierResult::converged)
+        .def_ro("scf_converged", &PeriodicWannierResult::scf_converged)
+        .def_ro("energy_ha", &PeriodicWannierResult::energy_ha)
+        .def_ro("n_wann", &PeriodicWannierResult::n_wann)
+        .def_ro("n_wann_up", &PeriodicWannierResult::n_wann_up)
+        .def_ro("n_wann_dn", &PeriodicWannierResult::n_wann_dn);
+    nb::class_<PeriodicWannier>(m, "GpwPeriodicWannier",
+                                "Localize the occupied bands of a periodic RKS or UKS insulator.")
+        .def(nb::init<>())
+        .def("set_k_points", &PeriodicWannier::set_k_points, nb::arg("mesh"),
+             "Use the full mesh for SCF and localization. Each axis needs at least two points and time_reversal=False.")
+        .def_prop_ro("k_points", &PeriodicWannier::k_points)
+        .def("set_convergence", &PeriodicWannier::set_convergence, nb::arg("tol"), "Largest gradient allowed [Å²].")
+        .def_prop_ro("tol", &PeriodicWannier::tol)
+        .def("set_max_iter", &PeriodicWannier::set_max_iter, nb::arg("max_iter"),
+             "Limit line searches. Zero evaluates the initial gauge only and reports converged=True.")
+        .def_prop_ro("max_iter", &PeriodicWannier::max_iter)
+        .def("set_step", &PeriodicWannier::set_step, nb::arg("step"), "First step in units of 1/(4 Σ w_b).")
+        .def_prop_ro("step", &PeriodicWannier::step)
+        .def(
+            "set_projection",
+            [](PeriodicWannier& self, std::optional<double> alpha_ang, std::vector<std::array<double, 3>> centers) {
+                if (alpha_ang)
+                {
+                    self.set_projection(ATV::cpu::electronic::GaussianProjection{*alpha_ang, std::move(centers)});
+                }
+                else if (centers.empty())
+                {
+                    self.set_projection(std::nullopt);
+                }
+                else
+                {
+                    throw std::invalid_argument("PeriodicWannier: projection centers need an alpha_ang");
+                }
+            },
+            nb::arg("alpha_ang").none() = 1.0, nb::arg("centers") = std::vector<std::array<double, 3>>{},
+            "Gaussian exponent [Å⁻²] and one center [Å] per occupied band per channel. "
+            "Empty centers select the four-site diamond cell. None starts from the bands.")
+        .def_prop_ro("projection",
+                     [](const PeriodicWannier& self) -> nb::object {
+                         if (const auto& p = self.projection())
+                             return nb::make_tuple(p->alpha_ang, p->centers);
+                         return nb::none();
+                     })
+        .def("compute", compute_spectrum<PeriodicWannier>, nb::arg("method"), nb::arg("frame"),
+             "Run SCF on a built method and localize its isolated occupied bands. Check result.converged.");
     m.def("integrate_gpw_dos_to", &ATV::cpu::electronic::integrate_dos_to, nb::arg("energy_ha"), nb::arg("dos"),
           nb::arg("cutoff_ha"),
           "Integrate finite DOS samples on strictly increasing finite energies "

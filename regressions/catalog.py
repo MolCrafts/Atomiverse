@@ -291,7 +291,7 @@ class State:
 class Method(Case):
     name: str
     system: Callable[[], System]
-    solve: Callable[[object, set], None]  # (frame, what is wanted of FORCE, STRESS)
+    solve: Callable[[object, set], tuple[np.ndarray, np.ndarray] | None]  # Centers [Å] and spreads [Å²].
     claims: frozenset
     needs: tuple[str, ...]  # ATV_BUILD_* flags
     noise: float = 1e-9  # reproducibility of the energy under a small change [eV]
@@ -2309,6 +2309,28 @@ def _gpw(dispersion=None):
     return method
 
 
+def _gpw_mlwf(frame, _want):
+    method = _gpw()
+    method.set_grid(1, 40)
+    method.set_local_pp_on_grid(False)
+    method.set_eps_default(1e-12)
+    method.build(frame)
+    w = atv.gpw.PeriodicWannier()
+    w.set_max_iter(1000)
+    w.set_convergence(1e-9)
+    centers, spreads = [], []
+    for projected in (False, True):
+        if projected:
+            w.set_projection(1.0, [[np.mean(frame["atoms"][axis]) for axis in "xyz"]])
+        else:
+            w.set_projection(None)
+        result = w.compute(method, frame)
+        assert result.scf_converged and result.converged and result.n_wann == 1
+        centers.append(result.centers[0])
+        spreads.append(result.total_spread)
+    return np.array(centers), np.array(spreads)
+
+
 def _gpw_u_gap(frame):
     shell = atv.gpw.GaussianBasisSet(
         1,
@@ -2738,6 +2760,7 @@ endVar
 -0.45 0.1 0 -0.8
 """
 FORCE_SYMMETRY = "force-symmetry"
+CENTER_SYMMETRY = "center-symmetry"
 # Linear channels keep the derivative stencil smooth across knots. The
 # cutoff lies between the third and fourth shells of the distorted salt.
 _CD_EAM = """Synthetic
@@ -3386,6 +3409,7 @@ METHODS = [
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
     Method("gpw-xdm", hydrogen_cell, energy_only(_gpw_xdm), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-custom-kind", hydrogen_cell, evaluator(_gpw_custom_kind), frozenset({FORCE, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
+    Method("mlwf", hydrogen_cell, _gpw_mlwf, frozenset({CENTER_SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-g0w0", hydrogen_cell, energy_only(_gpw_g0w0), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-scs-mp2", lambda: _hydrogen_cluster(4), energy_only(_gpw_scs_mp2), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-ump2", lambda: _hydrogen_cluster(3), energy_only(_gpw_ump2), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),

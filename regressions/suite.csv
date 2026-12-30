@@ -428,3 +428,4 @@ scf.rhf-x2c-analytic,hartree-fock/rhf-analytic-hessian
 scf.m06-2x,dft/m06-2x-molecular-energy-and-gradient
 scf.dhf-point,hartree-fock/dirac-coulomb-hf
 gpw.berry,dft/berry-polarization
+gpw.mlwf,dft/mlwf

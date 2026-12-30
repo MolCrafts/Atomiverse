@@ -44,6 +44,7 @@ namespace ATV::cpu::gpw::internal
 
 /// @brief Complex dense matrix (row-major), the k-space sibling of RealMatrix.
 using CplxMatrix = xt::xtensor<std::complex<double>, 2>;
+using SpinMatrices = std::vector<std::vector<CplxMatrix>>; ///< Bloch matrices indexed by spin and k point.
 
 /// Run independent local Bloch operations and propagate failures in mesh order.
 template <class Op>
@@ -289,35 +290,35 @@ CplxMatrix k_diis_error(const CplxMatrix& H, const CplxMatrix& P, const CplxMatr
 
 /// @brief k-summed Pulay DIIS on the per-k KS matrices.
 ///
-/// One shared extrapolation: B_ij = Σ_k |w_k| Re Tr(e_i^k† e_j^k) with the
-/// commutator residual e^k = X†(H_k P_k S_k − S_k P_k H_k)X — the standard
-/// k-point generalization of the Γ `linalg::DIISMixer`. The magnitudes
+/// One shared extrapolation: B_ij = Σ_{s,k} |w_k| Re Tr(e_i^{s,k}† e_j^{s,k}) with the
+/// commutator residual of each spin s at k. This is the
+/// k-point generalization of the Γ `linalg::internal::DIISMixer`. The magnitudes
 /// define a nonnegative residual norm for signed quadrature rules.
 class KDiis
 {
   public:
     using Reducer = std::function<void(double*, int)>;
     /// @param max_vectors History depth (≥ 1). @param weights k weights.
+    /// @param H Hamiltonian layout, including empty matrices for non-owned k points.
+    /// @param e Residual layout in the retained orthogonal basis at each k point.
     /// @param sum Optional in-place reduction of the packed Pulay block.
-    /// Empty means local histories; the helper never chooses a communicator.
-    KDiis(int max_vectors, std::vector<double> weights, Reducer sum = {})
-        : max_vectors_(max_vectors), weights_(std::move(weights)), sum_(std::move(sum))
-    {
-        if (max_vectors < 1)
-            throw std::invalid_argument("KDiis: history depth must be positive");
-    }
+    KDiis(int max_vectors, std::vector<double> weights, const SpinMatrices& H, const SpinMatrices& e, Reducer sum = {});
 
-    /// @brief Store {H_k}, {e_k} and return the extrapolated {H_k}.
-    ///        Latest H during warm-up or on a singular B system.
-    std::vector<CplxMatrix> step(const std::vector<CplxMatrix>& H, const std::vector<CplxMatrix>& e);
+    /// @brief Save physical matrices and extrapolate all spins with the same coefficients.
+    /// @param[in,out] H Hamiltonians [Ha], unchanged during warm-up or on a singular solve.
+    /// @param e Orthonormal commutator residuals [Ha]. Both layouts stay fixed throughout the SCF.
+    void step(SpinMatrices& H, const SpinMatrices& e);
 
   private:
-    int max_vectors_;
     std::vector<double> weights_;
     Reducer sum_;
-    std::vector<std::vector<CplxMatrix>> h_hist_;
-    std::vector<std::vector<CplxMatrix>> e_hist_;
-    std::vector<std::vector<double>> local_gram_;
+    std::vector<SpinMatrices> h_hist_;
+    std::vector<SpinMatrices> e_hist_;
+    std::size_t first_ = 0;
+    std::size_t count_ = 0;
+    linalg::RealMatrix local_gram_;
+    std::vector<double> packed_;
+    std::vector<double> augmented_;
 };
 
 } // namespace ATV::cpu::gpw::internal

@@ -48,7 +48,6 @@ namespace
 
 using Cplx = std::complex<double>;
 using BlochMatrices = std::vector<CplxMatrix>;                   ///< One matrix per k point.
-using SpinMatrices = std::vector<BlochMatrices>;                 ///< One set per spin channel.
 using SpinBands = std::vector<std::vector<std::vector<double>>>; ///< [channel][k point][band].
 
 /// The k points of this process, and the sums over all processes.
@@ -325,7 +324,6 @@ class KpointScf
     SpinBands occupations_;
 
     // Mixing.
-    std::vector<KDiis> diis_;
     SpinMatrices errors_;
     SpinBands energies_;
 
@@ -739,9 +737,21 @@ void KpointScf::mix_densities_(const ScfDrive& scf)
     const auto nk = static_cast<std::size_t>(nk_);
     errors_.assign(H_.size(), BlochMatrices(nk));
     energies_.assign(H_.size(), std::vector<std::vector<double>>(nk));
-    for (int s = 0; use_diis && s < spins_; ++s)
+    // Both spin potentials depend on the same total density. Keep their
+    // histories paired through the pivot test and any fallback to physical H.
+    std::optional<KDiis> diis;
+    if (use_diis)
     {
-        diis_.emplace_back(cfg_.diis_history(), weights_, [ranks = ranks_](double* values, int count) {
+        for (int ik = ranks_.rank; ik < nk_; ik += ranks_.nprocs)
+        {
+            const auto rank = orth_[ik].X.shape(1);
+            for (int s = 0; s < spins_; ++s)
+            {
+                H_[s][ik].resize(S_[ik].shape());
+                errors_[s][ik].resize({rank, rank});
+            }
+        }
+        diis.emplace(cfg_.diis_history(), weights_, H_, errors_, [ranks = ranks_](double* values, int count) {
             ranks.sum({values, static_cast<std::size_t>(count)});
         });
     }
@@ -759,8 +769,8 @@ void KpointScf::mix_densities_(const ScfDrive& scf)
                 }
             };
             MixStage::Op mix = [&] {
-                for (std::size_t s = 0; s < diis_.size(); ++s)
-                    H_[s] = diis_[s].step(H_[s], errors_[s]);
+                if (diis)
+                    diis->step(H_, errors_);
             };
             DiagonalizeStage::Op diagonalize = [&] { diagonalize_(); };
             DensityStage::Op density = [&] { update_density_(); };

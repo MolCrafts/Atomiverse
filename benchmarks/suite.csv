@@ -427,3 +427,4 @@ scf.rks-m06-2x,dft/m06-2x-molecular-energy-and-gradient,PySCF,--size 18 --thread
 scf.uks-m06-2x,dft/m06-2x-molecular-energy-and-gradient,PySCF,--size 14 --threads 8
 scf.dhf-point,hartree-fock/dirac-coulomb-hf,PySCF,--threads 1 --size 10
 gpw.berry,dft/berry-polarization,CP2K,--threads 8
+gpw.mlwf,dft/mlwf,CP2K,--threads 1

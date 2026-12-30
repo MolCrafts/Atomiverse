@@ -36,6 +36,8 @@ BerryPolarization = _cpp.GpwBerryPolarization
 BerryPolarizationResult = _cpp.GpwBerryPolarizationResult
 Dos = _cpp.GpwDos
 DosResult = _cpp.GpwDosResult
+PeriodicWannier = _cpp.GpwPeriodicWannier
+PeriodicWannierResult = _cpp.GpwPeriodicWannierResult
 integrate_dos_to = _cpp.integrate_gpw_dos_to
 __all__ = [
     "D3",
@@ -68,6 +70,8 @@ __all__ = [
     "Kind",
     "MonkhorstPack",
     "NonlocalCorrelation",
+    "PeriodicWannier",
+    "PeriodicWannierResult",
     "PlusU",
     "PlusUProjector",
     "XDMReference",
