@@ -1,6 +1,7 @@
 #pragma once
 #include "atomiverse/cpu/scf/rhf.h"
 #include <optional>
+#include <span>
 #include <variant>
 
 namespace ATV::cpu::scf
@@ -26,6 +27,10 @@ class TkatchenkoScheffler
     /// @brief Steepness of the Fermi damping function.
     /// @return Dimensionless steepness.
     [[nodiscard]] double damping() const { return damping_; }
+    /// @brief Solve RHF and integrate Hirshfeld volumes without computing forces or a TS correction.
+    /// @param frame Isolated H/C/O molecule in run units. Receives the bare RHF energy in run units.
+    /// @return Dimensionless third-moment ratios in Frame order.
+    std::vector<double> calc_volumes(Frame& frame);
     /// @brief Solve RKS once and write the corrected energy in Frame units.
     /// @param frame Isolated molecule in run units (default Å). Forces are unchanged.
     /// @return Total [Ha] with the bare reference's convergence and iteration count.
@@ -56,6 +61,8 @@ class TkatchenkoScheffler
     [[nodiscard]] const Correction& correction() const;
 
   private:
+    template <class Method>
+    static void validate_reference(const Method& method, const Frame& frame, std::span<std::size_t> index = {});
     template <bool forces, class Method>
     auto calculate_(Method& method, Frame& frame);
     std::variant<RHF*, RKS*> reference_;

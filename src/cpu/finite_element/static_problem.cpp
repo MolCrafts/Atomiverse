@@ -11,6 +11,7 @@
 #include <xtensor/generators/xbuilder.hpp>
 
 #include "atomiverse/cpu/finite_element/assembly.h"
+#include "atomiverse/cpu/finite_element/internal/heat_flux.h"
 #include "atomiverse/cpu/finite_element/internal/number_equations.h"
 #include "atomiverse/cpu/finite_element/internal/reduced_equations.h"
 
@@ -131,17 +132,29 @@ ReducedEquations::ReducedEquations(const StaticProblem& problem, const Frame& fr
       rhs_(xt::zeros<double>(
           {static_cast<std::size_t>(std::ranges::count_if(equation_, [](int row) { return row >= 0; }))}))
 {
+    const bool prescribed_flux =
+        frame.blocks.contains(kHeatFlux.block) && dynamic_cast<const Conduction*>(problem.weak_form_.get()) != nullptr;
     const auto width = fields_.size();
     for (std::size_t i = 0; i < width; ++i)
     {
         const auto values = frame.span(fields_[i].value);
         const auto loads = frame.span(fields_[i].load);
-        for (std::size_t n = 0; n < equation_.size() / width; ++n)
+        if (values.cols() != 1 || loads.cols() != 1)
+            throw std::invalid_argument("finite elements: supply one value and load per node and component");
+        std::span<const double> applied(loads.data(), equation_.size() / width);
+        std::vector<double> power;
+        if (prescribed_flux)
+        {
+            power.assign(applied.begin(), applied.end());
+            add_heat_flux(frame, *problem.element_, power);
+            applied = power;
+        }
+        for (std::size_t n = 0; n < applied.size(); ++n)
         {
             const auto index = n * width + i;
             if (const int row = equation_[index]; row >= 0)
             {
-                rhs_(row) = loads[n];
+                rhs_(row) = applied[n];
             }
             else
             {
