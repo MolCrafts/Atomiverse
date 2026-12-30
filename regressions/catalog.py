@@ -2700,6 +2700,7 @@ METHODS = [
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("cvs-ip-adc2x", water, energy_only(_cvs_ip_adc2x), frozenset({SYMMETRY}), (_HF,)),
     Method("gks", water, energy_only(lambda frame: atv.scf.GKS("STO-3G").calc_energy(frame).energy_ha * HARTREE), frozenset({SYMMETRY, SIZE}), (_HF,), grid=3e-4),
+    Method("gks-multicollinear-pbe", water, energy_only(lambda frame: atv.scf.GKS("STO-3G", xc="PBE", spin_samples=6).calc_energy(frame).energy_ha * HARTREE), frozenset({SYMMETRY, SIZE}), (_HF,), grid=3e-4),
     Method("ccsd-density", water, energy_only(_ccsd_density), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("krhf", _periodic_dimer, evaluator(_krhf), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("kuhf", _periodic_dimer, evaluator(lambda: atv.scf.KUHF("STO-3G", 2, 0, tol=1e-11)), frozenset({FORCE, SYMMETRY}), (_HF,)),

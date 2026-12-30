@@ -641,6 +641,23 @@ ATV_CALL("uhf-polarizability", hydrated_oh, 1, {
 });
 
 // Density functionals
+void set_triangle_density(GKS& method, const Frame& frame, double azimuth)
+{
+    const std::size_t n = 3 + 7 * ((frame.nlocal() - 3) / 3);
+    cpu::linalg::CplxMatrix seed({2 * n, 2 * n});
+    seed.fill(0.);
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+        seed(i, i) = seed(i + n, i + n) = 0.5;
+        seed(i, i + n) = std::polar(0.5, -azimuth - 2 * std::numbers::pi * i / 3);
+        seed(i + n, i) = std::conj(seed(i, i + n));
+    }
+    constexpr std::array occupations{1., 1., 2. / 3., 2. / 3., 2. / 3., 0.5, 0.5};
+    for (std::size_t i = 3; i < n; ++i)
+        seed(i, i) = seed(i + n, i + n) = occupations[(i - 3) % occupations.size()];
+    method.set_initial_density(seed);
+}
+
 // atv_perf run --case scf.gks-cpu --size 8 --threads 1 --warmup 1 --repeats 1 (27 atoms, 59 spatial AOs).
 // AMD EPYC 9655, one busy thread each, one-minute load 111–195. Five alternating warm rounds with
 // PySCF 2.15.1 GKS.kernel. Best times were 3.83129 s for the driver, 3.70487 s for calc_energy
@@ -649,21 +666,16 @@ ATV_CALL("uhf-polarizability", hydrated_oh, 1, {
 // Equilateral H3 (side 4 Bohr), with one xy spin per hydrogen at
 // azimuths 0, 120 and 240 degrees. Neutral, unpolarized atoms in the waters.
 ATV_CALL("gks", hydrogen_triangle, 8, {
-    const std::size_t n = 3 + 7 * ((frame.nlocal() - 3) / 3);
-    cpu::linalg::CplxMatrix seed({2 * n, 2 * n});
-    seed.fill(0.);
-    for (std::size_t i = 0; i < 3; ++i)
-    {
-        seed(i, i) = seed(i + n, i + n) = 0.5;
-        seed(i, i + n) = std::polar(0.5, -2 * std::numbers::pi * i / 3);
-        seed(i + n, i) = std::conj(seed(i, i + n));
-    }
-    constexpr std::array occupations{1., 1., 2. / 3., 2. / 3., 2. / 3., 0.5, 0.5};
-    for (std::size_t i = 3; i < n; ++i)
-        seed(i, i) = seed(i + n, i + n) = occupations[(i - 3) % occupations.size()];
     GKS method(BasisSet::STO3G);
-    method.set_initial_density(seed);
+    set_triangle_density(method, frame, 0.);
     return method.calc_energy(frame).energy_ha;
+});
+// H3 with the same solvating waters and an azimuth offset of 0.23 rad.
+// One fixed-density energy and both potentials on the Fine grid.
+ATV_CALL("gks-multicollinear-pbe", hydrogen_triangle, 40, {
+    GKS method(BasisSet::STO3G, 0, 1e-11, 200, XCType::PBE, 770);
+    set_triangle_density(method, frame, 0.23);
+    return method.calc_fixed_energy(frame);
 });
 // atv_perf run --case scf.rks-cpu --variant def2-msvp --size 32 --threads 8
 // AMD EPYC 9655, 8 threads, best of five alternating warm runs per system.

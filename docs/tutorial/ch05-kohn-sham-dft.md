@@ -352,7 +352,7 @@ result = ks.calc_energy(frame)
 print(result.energy_ha, ks.exc_ha, ks.veff)
 ```
 
-The optional `xc` keyword defaults to `"LSDA"`, the only supported functional.
+The optional `xc` keyword defaults to `"LSDA"`. Use `"PBE"` for multi-collinear PBE.
 Other names raise `ValueError`.
 
 Use a Hermitian complex matrix of shape $(2N,2N)$ for $N$ spatial AOs.
@@ -371,7 +371,7 @@ because the antisymmetric part cancels between real basis functions.
 Each block of $g$ points and $b$ active AOs costs $O(gb^2)$.
 Slater exchange and VWN5 correlation on the Fine grid use the eigenvalues
 $(n\pm |\mathbf m|)/2$. For a fully polarized spinor, $|\mathbf m|=n$.
-GKS treats a minority eigenvalue within roundoff of zero as empty so
+LSDA treats a minority eigenvalue within roundoff of zero as empty so
 that rotating the spin rotates the potential without changing its eigenvalues.
 With $v_\pm$ the two density derivatives,
 
@@ -386,9 +386,44 @@ blocks. The energy includes half the Hartree trace and the full integrated
 XC energy. The method occupies one spinor per electron and checks both
 the energy change (default $10^{-11}$ Ha) and the occupied–virtual
 gradient norm ($10^{-8}$ Ha). It raises an error after `max_iter`
-unsuccessful steps (default 200). This nonrelativistic LSDA method
+unsuccessful steps (default 200). This nonrelativistic method
 uses normalized STO-3G contractions when that basis is selected.
 It supplies no analytic nuclear forces.
+
+### Multi-collinear PBE
+
+Project the magnetization and all three of its spatial derivatives onto
+a spin direction $u$. Call the resulting four-vector $s$ and write
+$t=(n,\nabla n)$. For the polarized PBE energy density $f(t,s)$,
+[Pu et al.](https://doi.org/10.1103/PhysRevResearch.5.013036) average
+$h=f+s\cdot f_s$ over the spin sphere. Differentiating along
+$s\mapsto\lambda s$ at $\lambda=1$ gives $h_t=f_t+\dot f_t$ and
+$h_s=2 f_s+\dot f_s$. This gives all potential terms without forming
+the full Hessian. Interchanging spins pairs opposite directions, so a
+rule of size $L$ adds $O(gL)$ work per spatial block with $L/2$ projections
+per point. The AO product rule includes gradients on both orbitals.
+
+Use the hydrogen Frame above with a partially polarized density to
+compare two angular resolutions at the same geometry.
+
+```python
+density = np.array([[0.6, 0.1 - 0.2j], [0.1 + 0.2j, 0.4]])
+for count in (50, 770):
+    ks = atv.scf.GKS("STO-3G", xc="PBE", spin_samples=count)
+    ks.set_initial_density(density)
+    print(ks.spin_samples, ks.calc_fixed_energy(frame), ks.vxc[0, 1])
+```
+
+`spin_samples` counts the full Lebedev sphere and defaults to 770 for PBE.
+The available sizes are 6, 38, 50, 86, 110, 194, 266, 302, 350, 434, 590,
+770 and 1454. The read-only properties `xc` and `spin_samples` report the
+resolved choices. Omit `spin_samples` for LSDA.
+
+For a common spin axis, continuous averaging recovers collinear PBE by
+integrating $d[z f(t,zs)]/dz$ from zero to one. Finite rules can retain
+orientation dependence. Check convergence of both energy and potential,
+especially near full polarization where a sampled direction can leave
+an empty minority channel and a large response.
 
 ## Questions for reflection
 
