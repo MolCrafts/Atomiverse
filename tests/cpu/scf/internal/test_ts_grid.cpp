@@ -114,28 +114,15 @@ TEST(TsGrid, AddRhfResponseRelaxesMbdForces)
     {
         cpu::Frame frame(9);
         RealMatrix gradient = xt::zeros<double>({9, 3});
+        pin.populate(frame);
         for (int i = 0; i < 9; ++i)
         {
-            frame.span(kAtom_atomic_number)[i] = i % 3 == 0 ? 8 : 1;
-            frame.span(kAtom_x)[i] = pin.xyz[i][0] * units::kBohrInAngstrom;
-            frame.span(kAtom_y)[i] = pin.xyz[i][1] * units::kBohrInAngstrom;
-            frame.span(kAtom_z)[i] = pin.xyz[i][2] * units::kBohrInAngstrom;
             for (int d = 0; d < 3; ++d)
                 gradient(i, d) = -pin.fixed[i][d];
         }
 
         internal::IntegralWorkspace ints(frame, BasisSet::STO3G);
-        RealMatrix coefficients = xt::empty<double>({21, 21});
-        RealVector energies = xt::empty<double>({21});
-        RealVector occupation = xt::zeros<double>({21});
-        for (int i = 0; i < 21; ++i)
-        {
-            energies(i) = pin.orbital_energies[i];
-            occupation(i) = i < 15 ? 1.0 : 0.0;
-            for (int j = 0; j < 21; ++j)
-                coefficients(i, j) = pin.coefficients[i][j];
-        }
-        const SlaterDeterminant det(coefficients, energies, occupation, 15);
+        const auto det = pin.determinant();
         const auto density = det.density_total();
         const internal::TsGrid grid(ints, density);
         grid.add_rhf_response(det, pin.adjoint, gradient);
