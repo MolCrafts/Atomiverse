@@ -890,7 +890,6 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     // and cubic diagonalizations of a potential about to change. A failed
     // warm start still needs the full enriched solve.
     const bool fresh_or_warm = warm || ws.wfc.dimension() != 2;
-    const int trial_start = warm ? 0 : 1;
     ws.wfc.resize({static_cast<std::size_t>(nb), static_cast<std::size_t>(ng)});
     auto& projectors = panel ? *panel : panel_;
     const std::span<const AccReal> kinetic = pairs_.empty() ? ws.gvec->ekin : kinetic_;
@@ -960,21 +959,22 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         if (check_trial)
         {
             const auto block2 = trial_residual2(residual_norm2_, occupations);
+            // Refine a smeared predictor once, either directly from a
+            // stationary trial or after a variational correction reduces
+            // the density residual. A first density has no filling yet,
+            // so carry its corrected Ritz vectors into the next sweep.
             if (idavid == 0 && !occupations.empty() && worst <= kPoorWarmStart2 && max_iter_ > 1)
             {
                 reseed = !predict_density_(ws, kinetic);
                 break;
             }
-            // Without a prior Ritz block, use the first expansion to
-            // establish a variational starting point. Judge progress on
-            // its correction just as for a retained block.
-            if (idavid <= trial_start)
+            if (idavid == 0)
             {
                 initial_block2 = block2;
             }
             else if (block2 < initial_block2)
             {
-                reseed = false;
+                reseed = !occupations.empty() && !predict_density_(ws, kinetic);
                 break;
             }
             else if (reseed && idavid == 2 && initial_worst > kPoorWarmStart2)
