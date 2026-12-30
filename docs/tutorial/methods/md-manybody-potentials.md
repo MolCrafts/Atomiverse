@@ -197,8 +197,8 @@ replace the line that constructs `term` with
 term = atv.potentials.TersoffModified(text + " -0.35", {14: "Si"})
 ```
 
-Each pair contributes the repulsion $(A e^{-\\lambda_1 r_j}+c_0)f(r_j)$ once.
-The offset changes the force on $j$ by $-c_0 f'(r_j)\\hat{r}_{ij}$,
+Each pair contributes the repulsion $(A e^{-\lambda_1 r_j}+c_0)f(r_j)$ once.
+The offset changes the force on $j$ by $-c_0 f'(r_j)\hat{r}_{ij}$,
 where the unit vector points from $i$ to $j$. Inside the plateau it
 changes only the energy. It applies to every mapped species and leaves
 the bond order and neighbour range unchanged.

@@ -163,7 +163,7 @@ def _offset_cases():
     assert next(values, None) is None
 
 
-@pytest.mark.parametrize("z,text,cutoff,points,expected", _offset_cases())
+@pytest.mark.parametrize("z,text,cutoff,points,expected", list(_offset_cases()))
 @pytest.mark.parametrize("md", [False, pytest.param(True, marks=needs("ATV_BUILD_MD"))])
 def test_run_signed_repulsive_offset(z, text, cutoff, points, expected, md):
     actual = _evaluate(text, points, md, (12, 13, 14), z, cutoff)

@@ -24,6 +24,21 @@ TEST(TersoffModified, ConstructorRejectsInvalidRecords)
         EXPECT_THROW(TersoffModified(text, {{14, "Si"}}), std::invalid_argument);
 }
 
+TEST(TersoffModified, ConstructorRejectsInconsistentOffsetColumns)
+{
+    const std::string base = record;
+    const std::string other = "C C C 1 0 0 1 1 0 2 3 .25 0 0 1 1 0 1 0 0\n";
+    EXPECT_THROW(TersoffModified(base + other + "-1", {{14, "Si"}}), std::invalid_argument);
+    EXPECT_THROW(TersoffModified(base + "1\n" + other, {{14, "Si"}}), std::invalid_argument);
+    for (const auto* suffix : {"nan", "inf", "1e999", "-1.0x", "1 2"})
+        EXPECT_THROW(TersoffModified(base + suffix, {{14, "Si"}}), std::invalid_argument);
+    // 420 numeric tokens could be either 20 MODC records or 21 MOD records.
+    std::string ambiguous;
+    for (int i = 0; i < 420; ++i)
+        ambiguous += "1 ";
+    EXPECT_THROW(TersoffModified(ambiguous, {{1, "1"}}), std::invalid_argument);
+}
+
 TEST(TersoffModified, LaunchSelectsOrderedEnvironmentWithUnusedBondFields)
 {
     std::string text;
@@ -67,32 +82,64 @@ TEST(TersoffModified, LaunchSelectsOrderedEnvironmentWithUnusedBondFields)
 
 TEST(TersoffModified, LaunchDifferentiatesShiftedSwitchForIndependentRequests)
 {
-    TersoffModified term(record, {{14, "Si"}}, -.25);
-    // With zero coordination E=-2f. At R the slope is 3 pi/(4D).
-    for (double r : {3., 3.25, 3.5})
+    // E = (c0 - 2) f, with f'(R) = -3 pi / (8D). Use the physical arm for stress.
+    for (const auto& [suffix, amplitude] :
+         {std::pair{"", -2.0}, std::pair{"# next line\n-2", -4.0}, std::pair{" +4", 2.0}})
     {
-        for (bool forces : {false, true})
+        TersoffModified term(std::string(record) + suffix, {{14, "Si"}}, -.25);
+        EXPECT_DOUBLE_EQ(term.neighbor_cutoff(), 3.5);
+        for (const auto& [r, weight, slope] :
+             {std::array{3., 1., 0.}, std::array{3.25, .5, -amplitude * 1.5 * std::numbers::pi},
+              std::array{3.5, 0., 0.}})
         {
-            for (bool stress : {false, true})
+            for (bool forces : {false, true})
             {
-                cpu::Frame frame(2);
-                frame.box = cpu::Box::cubic(12);
-                for (int i = 0; i < 2; ++i)
+                for (bool stress : {false, true})
                 {
-                    frame.span(kAtom_tag)[i] = i + 1;
-                    frame.span(kAtom_atomic_number)[i] = 14;
-                    frame.span(kAtom_x)[i] = 4 + r * i;
-                    frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 4;
+                    cpu::Frame frame(2);
+                    frame.box = cpu::Box::cubic(12);
+                    for (int i = 0; i < 2; ++i)
+                    {
+                        frame.span(kAtom_tag)[i] = i + 1;
+                        frame.span(kAtom_atomic_number)[i] = 14;
+                        frame.span(kAtom_x)[i] = 4 + r * i;
+                        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 4;
+                    }
+                    test::launch_tersoff(term, frame, forces, stress);
+                    EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), amplitude * weight);
+                    EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], forces ? slope : 0);
+                    EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[1], forces ? -slope : 0);
+                    EXPECT_DOUBLE_EQ(frame.meta.get(kStress)[0], stress ? -r * slope : 0);
                 }
-                test::launch_tersoff(term, frame, forces, stress);
-                const double slope = r == 3.25 ? 3 * std::numbers::pi : 0;
-                EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), r == 3 ? -2 : r == 3.25 ? -1 : 0);
-                EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], forces ? slope : 0);
-                EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[1], forces ? -slope : 0);
-                EXPECT_DOUBLE_EQ(frame.meta.get(kStress)[0], stress ? -r * slope : 0);
             }
         }
     }
+}
+
+TEST(TersoffModified, LaunchUsesOnlyOwnerBondOffset)
+{
+    std::string text;
+    for (char i : {'A', 'B'})
+        for (char j : {'A', 'B'})
+            for (char k : {'A', 'B'})
+            {
+                text += std::string(1, i) + " " + j + " " + k + " 1 0 0 1 1 0 0 3 .25 0 0 1 1 0 1 0 0 ";
+                text += i == 'B' && j == 'A' && k == 'A' ? "-1\n" : "4\n";
+            }
+    TersoffModified term(text, {{14, "A"}, {6, "B"}});
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(12);
+    for (int i = 0; i < 2; ++i)
+    {
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_atomic_number)[i] = i == 0 ? 14 : 6;
+        frame.span(kAtom_x)[i] = 4 + 2 * i;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 4;
+    }
+    // Tags 1 and 2 have odd sum. Tag 2 owns the plateau repulsion, with A = B = 0.
+    test::launch_tersoff(term, frame);
+    EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), -1);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[1], 0);
 }
 
 TEST(TersoffModified, LaunchIncludesEveryLegBeyondCache)
