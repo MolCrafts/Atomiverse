@@ -23,6 +23,7 @@
 ::: ATV::gpw::XDM
 ::: ATV::electronic::KPointList
 ::: ATV::electronic::MonkhorstPack
+::: ATV::electronic::NormConservingPotential
 ::: ATV::cpu::gpw::GpwResult
 ::: ATV::cpu::gpw::GpwResult::fixed_rks_columns
 ::: ATV::cpu::gpw::GpwResult::vv10_density

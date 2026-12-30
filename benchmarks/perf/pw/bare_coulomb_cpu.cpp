@@ -6,6 +6,7 @@
 #include <cmath>
 #include <memory>
 #include <stdexcept>
+#include <string>
 
 namespace
 {
@@ -15,6 +16,9 @@ using namespace atv_perf;
 // atv_perf run --case pw.bare-coulomb-ions-cpu --size 3 --threads 1
 // QE 7.6 pw.x, PBE Gamma, is_coulomb, no beta functions, nosym, noinv,
 // fixed occupations, conv_thr=1e-8 Ry, mixing_beta=.35, tprnfor and tstress.
+// 54 H, 27 bands, 30/120 Ry, 96³ FFT, AMD EPYC 9655, one thread each,
+// load 66–204. Best of five alternating runs after warm-up: 31.0936 s
+// native, 33.3119 s via Python and 10.8346 s for pw.x 7.6.
 ATV_PERF_CASE(s, {"pw.bare-coulomb-ions-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
@@ -65,9 +69,24 @@ ATV_PERF_CASE(s, {"pw.bare-coulomb-ions-cpu",
     s.warmup(solve);
     s.measure(1, "call", solve);
     s.check_invariant("population", population - frame.nlocal(), 1e-8, "electrons", "One electron per proton");
-    // QE 7.6, same cell and grids, data-file-schema.xml total_energy/etot [Ha].
+    // QE 7.6, same cell and grids, data-file-schema.xml total_energy/etot,
+    // forces on the first pair [Ha/Bohr] and stress [Ha/Bohr³ converted to eV/Å³].
     if (n == 3)
+    {
         s.check_oracle("energy", energy, -30.89142729593657, 1e-5, 0, "Ha", "QE 7.6");
+        constexpr std::array<double, 6> forces{-0.003067623466475464, -0.001160226294745866, -0.0008992364652855596,
+                                               0.003067842244117572,  0.00116027206576337,   0.000899273521704272};
+        constexpr std::array<double, 6> tensor{-0.007439137801201287,  -0.0071283272934326005,
+                                               -0.007118558835125337,  -5.3989132985680954e-05,
+                                               -3.631265137931552e-05, -1.6702546107551023e-05};
+        constexpr std::array keys{kAtom_fx, kAtom_fy, kAtom_fz};
+        for (std::size_t i = 0; i < forces.size(); ++i)
+        {
+            const auto component = frame.span(keys[i % 3])[i / 3] * units::kEvPerAngstromInHartreePerBohr;
+            s.check_oracle("force_" + std::to_string(i), component, forces[i], 1e-4, 0, "Ha/Bohr", "QE 7.6");
+            s.check_oracle("stress_" + std::to_string(i), stress[i], tensor[i], 2e-3, 0, "eV/A^3", "QE 7.6");
+        }
+    }
     s.metric("atoms", frame.nlocal(), "count");
     s.metric("energy", energy, "Ha");
     s.metric("force_x", frame.span(kAtom_fx)[0], "eV/A");

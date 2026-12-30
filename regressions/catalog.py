@@ -1432,10 +1432,10 @@ def silicon_pw(volume, nx=2, *, density_factor=None):
 
 
 def _bare_coulomb_ions():
-    # In hydrogen_cell the nearest orbital or density shell is over 0.04 Ry
+    # In hydrogen_cell the nearest orbital or density shell is over 0.024 Ry
     # away in wavefunction cutoff units, beyond all sampled strains.
-    pw = atv.pw.PW(potentials=[atv.pw.CoulombIon(1)], ecut_ry=9.57, xc="PBE", rounded_pw92=True)
-    pw.set_grid((48, 48, 48))
+    pw = atv.pw.PW(potentials=[atv.pw.CoulombIon(1)], ecut_ry=31.73, xc="PBE", rounded_pw92=True)
+    pw.set_grid((64, 64, 64))
     pw.set_mixing(0.35)
     pw.set_convergence(1e-10)
     pw.set_max_iter(250)
