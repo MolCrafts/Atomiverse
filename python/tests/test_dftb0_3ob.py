@@ -3,7 +3,7 @@
 import molpy
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
 
@@ -138,3 +138,47 @@ def test_calc_forces_mio(kwargs):
     assert abs(method.last_energy() - MIO[0]) < 1e-5
     np.testing.assert_allclose(method.last_charges(), MIO[1], atol=1e-5, rtol=0)
     np.testing.assert_allclose(actual, MIO[2], atol=1e-4, rtol=0)
+
+
+def test_calc_energy_preserves_forces_and_reports_spectrum():
+    method = s.DFTB0(sk_set=s.DftbSkSet.threeob)
+    frame = _frame(A)
+    frame["atoms"]["fx"] = np.arange(len(A), dtype=float)
+    method.calc_energy(frame)
+    assert abs(frame.meta["energy"] - MONOMER[0]) < 1e-5
+    np.testing.assert_allclose(frame["atoms"]["charge"], MONOMER[1], atol=1e-5, rtol=0)
+    np.testing.assert_array_equal(frame["atoms"]["fx"], np.arange(len(A)))
+    # DFTB+ 26.1 band.out, 3ob-3-1 monomer above. Bands 9 and 10,
+    # occupied by 2 and 0 electrons, printed to four decimals in eV.
+    bands = method.last_eigenvalues()
+    assert bands.shape == (1, 15)
+    np.testing.assert_allclose(bands[0, 8:10], [-7.3745, -0.7237], atol=5e-5, rtol=0)
+
+
+def test_calc_forces_clears_results_after_coincidence():
+    method = s.DFTB0(sk_set=s.DftbSkSet.threeob)
+    frame = _frame(A)
+    old = method.calc_forces(frame)
+    for axis in "xyz":
+        frame["atoms"][axis][1] = frame["atoms"][axis][0]
+    with pytest.raises(ValueError, match="coincident"):
+        method.calc_forces(frame)
+    assert np.isnan(method.last_energy())
+    assert len(method.last_charges()) == 0
+    assert method.last_eigenvalues().size == 0
+    np.testing.assert_array_equal(frame["atoms"]["fx"], old[:, 0])
+
+
+@needs("ATV_BUILD_EVALUATE", "ATV_BUILD_POTENTIALS")
+@pytest.mark.parametrize("units,reach", [("electron", 14.0), ("nano", 0.75)])
+def test_driver_uses_parent_length_for_list(units, reach):
+    frame = atv.units.convert(_frame(A), units)
+    method = s.DFTB0(sk_set=s.DftbSkSet.threeob)
+    driver = atv.Evaluate(units=units)
+    driver.set_neighbor(atv.neighbor.NeighborList(reach, 0.3))
+    driver.set_evaluator(method).run(frame)
+    result = atv.units.convert(frame, "electronic")
+    assert abs(result.meta["energy"] - MONOMER[0]) < 1e-5
+    np.testing.assert_allclose(result["atoms"]["charge"], MONOMER[1], atol=1e-5, rtol=0)
+    force = np.column_stack([result["atoms"]["f" + axis] for axis in "xyz"])
+    np.testing.assert_allclose(force, MONOMER[2], atol=1e-4, rtol=0)

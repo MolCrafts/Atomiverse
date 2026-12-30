@@ -28,6 +28,7 @@
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_tables.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
+#include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
 #include "atomiverse/cpu/semiempirical/internal/mio_sk_block.h"
 #include "atomiverse/cpu/semiempirical/internal/mio_sk_table.h"
 #include "atomiverse/semiempirical/internal/dftb0_density.h"
@@ -75,6 +76,8 @@ struct DFTB0::Workspace
     };
     std::vector<Derivatives> derivatives;
     std::vector<const internal::Dftb3obElement*> threeob;
+    std::unique_ptr<internal::FactoredOrbitals> orbitals;
+    linalg::RealVector spectrum;
     std::vector<double> populations;
     struct Row
     {
@@ -112,12 +115,10 @@ DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
         lattice = std::make_unique<internal::Dftb0Lattice>(el, ao0, n_occ, method.k_points());
         return;
     }
-    eigen = std::make_unique<linalg::GeneralizedEigenSolver>(n_ao);
     const auto n = static_cast<std::size_t>(n_ao);
     H0.resize({n, n});
     S.resize({n, n});
     P.resize({n, n});
-    W.resize({n, n});
 #ifdef _OPENMP
     derivatives.resize(std::clamp(n_at / 4, 1, omp_get_max_threads()));
 #else
@@ -133,6 +134,8 @@ DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
     }
     if (!threeob.empty())
     {
+        orbitals = std::make_unique<internal::FactoredOrbitals>(n);
+        spectrum.resize({n});
         populations.resize(n);
         rows.resize(derivatives.size());
         for (auto& row : rows)
@@ -142,7 +145,12 @@ DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
             row.forces.resize(n_at);
         }
     }
-    scratch.resize((threeob.empty() ? 3 : 1) * n * static_cast<std::size_t>(n_occ));
+    else
+    {
+        eigen = std::make_unique<linalg::GeneralizedEigenSolver>(n_ao);
+        W.resize({n, n});
+        scratch.resize(3 * n * static_cast<std::size_t>(n_occ));
+    }
 }
 
 // A neighbour rebuild can reorder rows after build. The lattice solver
@@ -518,17 +526,29 @@ void DFTB0::Workspace::solve_3ob(const internal::DftbImages& images, bool want_f
         throw std::invalid_argument("DFTB0: coincident atoms");
     for (double rep : charges)
         repulsion += rep;
-    eigen->solve(H0, S);
-    const auto& eps = eigen->eigenvalues();
-    const auto& c = eigen->eigenvectors();
+    // Retain the complete spectrum but backtransform only occupied columns.
+    // H0 now holds C. Both density products need only the lower triangle.
+    orbitals->factor(S);
+    orbitals->diagonalize(H0, spectrum, [this](const auto&) { return n_occ; });
+    orbitals->backtransform(H0, n_occ);
     double total = repulsion;
     for (int i = 0; i < n_occ; ++i)
-        total += 2 * eps(i);
+        total += 2 * spectrum(i);
     energy = total * units::kHartreeInEv;
     if (!std::isfinite(energy))
         throw std::runtime_error("DFTB0: non-finite energy");
-    internal::build_density(c, n_ao, n_occ, 2., P);
-    internal::ps_diagonal(P, S, n_ao, populations);
+    linalg::internal::syrk_lower('N', n_ao, n_occ, 2., H0.data(), n_ao, 0., P.data(), n_ao);
+    for (int i = 0; i < n_ao; ++i)
+        populations[i] = P(i, i); // unit diagonal of S
+    for (int j = 0; j < n_ao; ++j)
+    {
+        for (int i = j + 1; i < n_ao; ++i)
+        {
+            const double contribution = P(i, j) * S(i, j);
+            populations[i] += contribution;
+            populations[j] += contribution;
+        }
+    }
     for (int a = 0; a < n_at; ++a)
     {
         charges[a] = threeob[a]->n_val;
@@ -539,7 +559,16 @@ void DFTB0::Workspace::solve_3ob(const internal::DftbImages& images, bool want_f
     }
     if (!want_forces)
         return;
-    internal::weighted_density(c, eps, n_ao, n_occ, 2., W, scratch);
+    // Recycle S for shift*P - W = 2 D D^T, D_i = sqrt(shift - eps_i) C_i.
+    // The highest occupied energy bounds every weight even for mixed signs.
+    const double shift = spectrum(n_occ - 1);
+    for (int i = 0; i < n_occ; ++i)
+    {
+        const double scale = std::sqrt(shift - spectrum(i));
+        for (int j = 0; j < n_ao; ++j)
+            H0(j, i) *= scale;
+    }
+    linalg::internal::syrk_lower('N', n_ao, n_occ, 2., H0.data(), n_ao, 0., S.data(), n_ao);
     for (auto& row : rows)
         std::ranges::fill(row.forces, std::array<double, 3>{});
 #ifdef _OPENMP
@@ -568,8 +597,8 @@ void DFTB0::Workspace::solve_3ob(const internal::DftbImages& images, bool want_f
                 {
                     for (int i = 0; i < ea.n_ao; ++i)
                     {
-                        const double p = P(ao0[a] + i, ao0[b] + j);
-                        const double w = W(ao0[a] + i, ao0[b] + j);
+                        const double p = P(ao0[b] + j, ao0[a] + i);
+                        const double w = shift * p - S(ao0[b] + j, ao0[a] + i);
                         for (int k = 0; k < 3; ++k)
                             force[k] += 2 * (p * dh[k](i, j) - w * ds[k](i, j));
                     }
@@ -656,7 +685,7 @@ std::vector<std::vector<double>> DFTB0::last_eigenvalues() const
     }
     else
     {
-        const auto& eps = workspace_->eigen->eigenvalues();
+        const auto& eps = workspace_->orbitals ? workspace_->spectrum : workspace_->eigen->eigenvalues();
         bands.emplace_back(eps.begin(), eps.end());
     }
     for (auto& row : bands)

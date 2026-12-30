@@ -25,7 +25,7 @@ ATV_PERF_CASE(s, {"semiempirical.dftb0-3ob-cpu",
     constexpr double motif[][3] = {{0, 0, .326},         {0, 0, .595},        {.145, .145, .175},
                                    {-.145, -.145, .175}, {.144, .144, -.039}, {-.144, -.144, -.039},
                                    {.257, .257, .282},   {-.257, -.257, .282}};
-    const int molecules = s.size(128);
+    const int molecules = s.size(400);
     const int n = static_cast<int>(std::ceil(std::cbrt(molecules / 2.)));
     cpu::Frame frame(8 * molecules);
     frame.box = cpu::Box::cubic(6. * n + 40.);
