@@ -608,18 +608,20 @@ void precondition(std::span<const AccReal> kinetic, const Complex* residual, Acc
 // ||(HΨ − ΨΛ) F||²_F = Σ f_b² ||r_b||² measures the residual of the
 // columns contributing to the next density, even for signed occupations.
 // A fixed filling (or an entirely empty channel) keeps the block norm.
-AccReal trial_residual2(std::span<const AccReal> norms2, std::span<const AccReal> occupations)
+bool trial_improved(std::span<const AccReal> norms2, std::span<const AccReal> occupations,
+                    std::optional<AccReal>& initial_block2)
 {
     if (!occupations.empty() && occupations.size() != norms2.size())
     {
         throw std::invalid_argument("PW Davidson: expected one trial occupation per band");
     }
-    if (std::ranges::all_of(occupations, [](AccReal f) { return f == 0; }))
-    {
-        return std::accumulate(norms2.begin(), norms2.end(), AccReal{});
-    }
-    return std::inner_product(norms2.begin(), norms2.end(), occupations.begin(), AccReal{}, std::plus<>{},
-                              [](AccReal r2, AccReal f) { return r2 * f * f; });
+    const bool uniform = std::ranges::all_of(occupations, [](AccReal f) { return f == 0; });
+    const auto block2 = uniform ? std::accumulate(norms2.begin(), norms2.end(), AccReal{})
+                                : std::inner_product(norms2.begin(), norms2.end(), occupations.begin(), AccReal{},
+                                                     std::plus<>{}, [](AccReal r2, AccReal f) { return r2 * f * f; });
+    if (!initial_block2)
+        initial_block2 = block2;
+    return block2 < *initial_block2;
 }
 
 // A retained Ritz block Q is usually orthonormal to rounding error.
@@ -906,7 +908,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     SubspaceHamiltonian subspace(width, !pairs_.empty());
     const AccReal tolerance2 = tol_ * tol_;
     AccReal initial_worst = 0;
-    AccReal initial_block2 = 0;
+    std::optional<AccReal> initial_block2;
     bool reseed = warm;
     residual_norm2_.resize(nb);
     const auto rotate = [&](int first, int end) {
@@ -958,23 +960,16 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         // worst-band test above, including every virtual band.
         if (check_trial)
         {
-            const auto block2 = trial_residual2(residual_norm2_, occupations);
-            // Refine a smeared predictor once, either directly from a
-            // stationary trial or after a variational correction reduces
-            // the density residual. A first density has no filling yet,
-            // so carry its corrected Ritz vectors into the next sweep.
-            if (idavid == 0 && !occupations.empty() && worst <= kPoorWarmStart2 && max_iter_ > 1)
+            const bool improved = trial_improved(residual_norm2_, occupations, initial_block2);
+            // A first density has no filling yet. Carry its corrected
+            // Ritz vectors into the next sweep. For smeared trials add
+            // one ordered QR step after the weighted orbital residual
+            // falls, or directly if every root is near stationary.
+            const bool refine = !occupations.empty() && idavid + 1 < max_iter_;
+            const bool stationary = refine && idavid == 0 && worst <= kPoorWarmStart2;
+            if (stationary || improved)
             {
-                reseed = !predict_density_(ws, kinetic);
-                break;
-            }
-            if (idavid == 0)
-            {
-                initial_block2 = block2;
-            }
-            else if (block2 < initial_block2)
-            {
-                reseed = !occupations.empty() && !predict_density_(ws, kinetic);
+                reseed = refine && !predict_density_(ws, kinetic);
                 break;
             }
             else if (reseed && idavid == 2 && initial_worst > kPoorWarmStart2)
