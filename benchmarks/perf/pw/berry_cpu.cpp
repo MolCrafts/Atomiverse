@@ -2,6 +2,8 @@
 /// Polar 3C-SiC, 8 atoms per layer, PBE, GTH-PBE-q4, 25/100 Ry, Gamma SCF.
 /// QE 7.6 pw.x SCF + lberry NSCF, gdir=3, nppstr=9, four strings, one empty band.
 /// conv_thr=1e-10, NSCF CG with diago_thr_init=1e-12 and diago_cg_maxiter=200.
+/// AMD EPYC 9655, Si8C8, one thread, best of five alternating runs after warm-up.
+/// Native 17.6273 s, Python BerryPolarization.compute 16.9859 s, Quantum ESPRESSO 66.6895 s.
 #include "../core/perf.h"
 #include "atomiverse/cpu/electronic/berry_phase.h"
 #include "atomiverse/cpu/planewave/berry_polarization.h"
