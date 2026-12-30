@@ -44,10 +44,15 @@ TEST(TwoElectronFockDerivative, AccumulateTwoElectronFockDerivativeUhfMatchesOrd
     f.span(kAtom_x)[1] = .6;
     f.span(kAtom_z)[1] = .8;
     internal::IntegralWorkspace ints(f, BasisSet::STO3G);
-    xt::xtensor<double, 2> pa = xt::eye<double>(6), pb = pa * .5;
+    xt::xtensor<double, 2> pa = xt::eye<double>(6);
+    xt::xtensor<double, 2> pb = pa * .5;
     pa(1, 5) = pa(5, 1) = .3;
     pb(0, 3) = pb(3, 0) = -.2;
-    xt::xtensor<double, 4> a = xt::zeros<double>({2, 3, 6, 6}), b = a, j = a, ka = a, kb = a;
+    xt::xtensor<double, 4> a = xt::zeros<double>({2, 3, 6, 6});
+    auto b = a;
+    auto j = a;
+    auto ka = a;
+    auto kb = a;
     accumulate_two_electron_fock_derivative_uhf(a, b, ints, pa, pb);
     accumulate_two_electron_fock_derivative(j, ints, pa + pb, 0.);
     accumulate_two_electron_fock_derivative(ka, ints, pa * 2., 1.);

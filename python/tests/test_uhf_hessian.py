@@ -75,7 +75,7 @@ def test_uhf_hessian_cartesian_run(beta, energy, s2, entries, memory):
     ref.set_diis(8, 1)
     driver = atv.scf.UHFHessian(ref)
     matrix = driver.run(frame)
-    assert ref.converged and (ref.n_alpha, ref.n_beta) == (5, beta)
+    assert ref.converged() and (ref.n_alpha, ref.n_beta) == (5, beta)
     assert ref.spin_square() == pytest.approx(s2, abs=1e-8, rel=0)
     del ref
     gc.collect()

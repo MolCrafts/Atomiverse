@@ -29,11 +29,31 @@ namespace
 void add_spin_potential(const ExactJK& jk, const RealMatrix& pa, const RealMatrix& pb, RealMatrix& fa, RealMatrix& fb)
 {
     const RealMatrix total = pa + pb;
-    RealMatrix j, ka, kb;
+    RealMatrix j;
+    RealMatrix ka;
+    RealMatrix kb;
     const JKRequest requests[] = {{&total, &j}, {&pa, nullptr, &ka}, {&pb, nullptr, &kb}};
     jk.compute(requests);
     fa += j - ka;
     fb += j - kb;
+}
+
+void check_and_symmetrize(xt::xtensor<double, 2>& H)
+{
+    const int n3 = static_cast<int>(H.shape(0));
+    if (!std::ranges::all_of(H, [](double value) { return std::isfinite(value); }))
+        throw std::runtime_error("UCphfPack: nonfinite nuclear Hessian");
+    for (int x = 0; x < n3; ++x)
+    {
+        for (int y = 0; y < x; ++y)
+        {
+            if (std::abs(H(x, y) - H(y, x)) > 1e-6)
+                throw std::runtime_error("UCphfPack: nuclear Hessian asymmetry exceeds 1e-6 Hartree/Bohr^2");
+            const double s = 0.5 * H(x, y) + 0.5 * H(y, x);
+            H(x, y) = s;
+            H(y, x) = s;
+        }
+    }
 }
 
 /// Coefficient columns and energies of the listed orbitals.
@@ -444,7 +464,8 @@ xt::xtensor<double, 2> UCphfPack::hessian(const ExactJK& jk) const
     const RealMatrix P = Pa + Pb;
 
     // Converged Fock matrices F^σ = h + J[P] − K[P^σ].
-    RealMatrix Fa = pack_.Hcore, Fb = pack_.Hcore;
+    RealMatrix Fa = pack_.Hcore;
+    RealMatrix Fb = pack_.Hcore;
     add_spin_potential(jk, Pa, Pb, Fa, Fb);
 
     // Energy-weighted density W = Σ_σ C_o^σ diag(ε) C_o^{σ⊤}.
@@ -526,19 +547,7 @@ xt::xtensor<double, 2> UCphfPack::hessian(const ExactJK& jk) const
         }
     }
 
-    if (!std::all_of(H.begin(), H.end(), [](double value) { return std::isfinite(value); }))
-        throw std::runtime_error("UCphfPack: nonfinite nuclear Hessian");
-    for (int x = 0; x < n3; ++x)
-    {
-        for (int y = 0; y < x; ++y)
-        {
-            if (std::abs(H(x, y) - H(y, x)) > 1e-6)
-                throw std::runtime_error("UCphfPack: nuclear Hessian asymmetry exceeds 1e-6 Hartree/Bohr^2");
-            const double s = 0.5 * H(x, y) + 0.5 * H(y, x);
-            H(x, y) = s;
-            H(y, x) = s;
-        }
-    }
+    check_and_symmetrize(H);
     return H;
 }
 

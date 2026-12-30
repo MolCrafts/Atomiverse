@@ -566,7 +566,7 @@ ATV_CALL("rhf-hessian", waters, 4, {
     return magnitude(Hessian{hf}.run(frame).hessian);
 });
 ATV_CALL("rhf-hessian-svp", waters, 2, { return spherical_hessian(RHF{BasisSet::Def2SVP, 0, 1e-11, 200}, frame); });
-ATV_CALL("uhf-hessian-sto3g", hydroxyl_shells, 7, {
+ATV_CALL("uhf-hessian-sto3g", hydroxyl_shells, 6, {
     const int up = 5 * ((frame.nlocal() + 1) / 3);
     UHF hf{BasisSet::STO3G, up, up - 1, 0, 1e-12, 200};
     hf.set_convergence(1e-12, 1e-10);
