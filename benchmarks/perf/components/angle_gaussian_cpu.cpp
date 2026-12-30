@@ -84,8 +84,10 @@ ATV_PERF_CASE(s, {"component.angle.gaussian-cpu",
     const double drop = per_type * (temperature[1] + temperature[2]) * std::numbers::ln2;
     auto peaks = angle.peaks();
     for (auto& row : peaks)
+    {
         for (auto& peak : row)
             peak[0] *= 2;
+    }
     cpu::Evaluate doubled;
     doubled.set_units("lj");
     doubled.set_evaluator(cpu::AngleGaussian{temperature, std::move(peaks)});
