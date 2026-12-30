@@ -436,7 +436,7 @@ ATV_CALL("rks-ts", waters, 28, {
 });
 // atv_perf run --case scf.rks-ts-forces-cpu --size 2 --threads 1
 // Two waters 4 Å apart, PBE/STO-3G Fine. Best of five on one AMD EPYC 9655 thread
-// (load 113–292): 0.753679 s in C++, 0.747021 s in Python, 97.3464 s for PySCF 2.15.1
+// (load 62–133): 0.772847 s in C++, 0.779888 s in Python, 74.5911 s for PySCF 2.15.1
 // with HORTON 2.3.5 and libMBD 0.16.0 (moving-grid gradient plus four-point TS
 // energies at h = 0.0005 Bohr, displaced solves seeded with the central density).
 ATV_CALL("rks-ts-forces", waters, 2, {
