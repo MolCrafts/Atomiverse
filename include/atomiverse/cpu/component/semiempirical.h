@@ -3,6 +3,7 @@
 #pragma once
 
 #include <limits>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -60,7 +61,7 @@ class Semiempirical : public Component
 
   protected:
     /// @brief Drop the last results: energies read as NaN, charges as empty.
-    void clear_results_();
+    virtual void clear_results_();
     /// @brief Accept a finished evaluation and report it in Frame units.
     /// @param frame Frame that receives the results.
     void accept_results_(const Frame& frame);
@@ -86,9 +87,17 @@ class Semiempirical : public Component
     /// @return Energy [Hartree] and iterations.
     [[nodiscard]] ATV::electronic::EnergyResult result_() const;
 
-  private:
-    void evaluate_alone_(Frame& frame, bool forces);
+    /// @brief Interaction radius in Å for the standalone electronic pass.
+    /// @return No radius for methods without an image list.
+    [[nodiscard]] virtual std::optional<double> native_neighbor_cutoff_() const { return std::nullopt; }
 
+    /// @brief Evaluate on a private copy and publish only requested results after success.
+    /// @param frame Geometry and results in run units.
+    /// @param forces Publish nuclear forces.
+    /// @param stress Publish the extensive cell virial.
+    void evaluate_alone_(Frame& frame, bool forces, bool stress = false);
+
+  private:
     /// Last energy [eV].
     double energy_ = 0;
     /// Run energy units per eV; NaN while there is no result.

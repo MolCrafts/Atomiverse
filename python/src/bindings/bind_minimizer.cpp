@@ -18,6 +18,9 @@
 #include "bind_eigenvector_following.h"
 #include "bind_modules.h"
 #endif
+#ifdef ATV_HAS_HF
+#include "atomiverse/cpu/multiscale/qmmm_electrostatic.h"
+#endif
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
 #include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
 #endif
@@ -31,6 +34,7 @@
 #include "units_binding.h"
 
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
@@ -54,6 +58,7 @@
 #include "atomiverse/cpu/minimize/internal_coordinates.h"
 #include "atomiverse/cpu/minimize/lbfgs.h"
 #include "atomiverse/cpu/minimize/minimize.h"
+#include "atomiverse/cpu/minimize/projected_gradient.h"
 #include "atomiverse/cpu/minimize/sd.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
@@ -208,10 +213,14 @@ struct MinimizeHandle
     void set_local_evaluator(Evaluator& evaluator, const char* name)
     {
         require_configurable_("set_evaluator");
-#if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+#ifdef ATV_HAS_HF
         if constexpr (std::is_same_v<Evaluator, cpu::Component>)
         {
-            if (dynamic_cast<cpu::QmmmMechanical*>(&evaluator))
+            bool coupling = dynamic_cast<cpu::QmmmElectrostatic*>(&evaluator) != nullptr;
+#if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+            coupling = coupling || dynamic_cast<cpu::QmmmMechanical*>(&evaluator) != nullptr;
+#endif
+            if (coupling)
             {
                 qm_mask = true;
                 unmirrored_coulomb = true;
@@ -479,8 +488,7 @@ struct MinimizeHandle
 #if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
                     views.qm_intermediate = oniom != nullptr && oniom->has_middle_evaluators();
 #endif
-                    auto work =
-                        cpu::minimizer::internal::import_search_frame(*frame, {}, driver.units().name(), true, views);
+                    auto work = cpu::internal::import_search_frame(*frame, {}, driver.units().name(), true, views);
                     iterations = driver.run(work, max_iter);
                     cpu::to_molpy(work, *frame);
                 }
@@ -649,6 +657,31 @@ void bind_minimizer(nb::module_& m)
         .value("force", minimizer::Phase::force)
         .value("convergence_check", minimizer::Phase::convergence_check)
         .value("end_of_step", minimizer::Phase::end_of_step);
+
+    using Targets = std::map<int, double>;
+    using cpu::minimizer::DistanceConverged;
+    using cpu::minimizer::ProjectedGradient;
+    nb::class_<ProjectedGradient>(m, "ProjectedGradient",
+                                  "Constrain Frame bonds by type in run length units and angles by type in radians. "
+                                  "Use DistanceConverged with a fixed cell on one CPU rank.")
+        .def(nb::init<Targets, double, double, double, int, int, Targets>(), nb::arg("targets") = Targets{},
+             nb::arg("scale") = 0.1, nb::arg("max_step") = 0.2, nb::arg("tolerance") = 1e-12,
+             nb::arg("projections") = 32, nb::arg("trials") = 32, nb::kw_only(), nb::arg("angle_targets") = Targets{})
+        .def_prop_ro("targets", &ProjectedGradient::targets, "Copy of the bond lengths by type in run units.")
+        .def_prop_ro("angle_targets", &ProjectedGradient::angle_targets, "Copy of the angles by type in radians.")
+        .def_prop_ro("scale", &ProjectedGradient::scale, "Initial displacement per unit force.")
+        .def_prop_ro("max_step", &ProjectedGradient::max_step, "Maximum displacement per atom before projection.")
+        .def_prop_ro("tolerance", &ProjectedGradient::tolerance,
+                     "Projection limit on fractional length and radian errors.")
+        .def_prop_ro("projections", &ProjectedGradient::projections, "Maximum Newton corrections per component.")
+        .def_prop_ro("trials", &ProjectedGradient::trials, "Maximum backtracking trials per step.");
+    nb::class_<DistanceConverged>(m, "DistanceConverged",
+                                  "Require maximum projected atomic force and maximum constraint error "
+                                  "(fractional length or absolute radians) within their bounds.")
+        .def(nb::init<double, double>(), nb::arg("force") = 1e-10, nb::arg("tolerance") = 1e-12)
+        .def_prop_ro("force", &DistanceConverged::force, "Maximum projected force norm per mobile atom.")
+        .def_prop_ro("tolerance", &DistanceConverged::tolerance,
+                     "Stopping limit on fractional length and radian errors.");
 
     // ── Optimizers (the singular set_optimizer slot) ──
 
@@ -1014,6 +1047,23 @@ void bind_minimizer(nb::module_& m)
             },
             nb::arg("criterion"))
 #endif
+        .def(
+            "set_optimizer",
+            [](MinimizeHandle& self, cpu::minimizer::ProjectedGradient& optimizer) {
+                self.require_configurable_("set_optimizer");
+                self.driver.set_optimizer_ref(optimizer);
+                self.local_optimizer = "ProjectedGradient";
+            },
+            nb::arg("comp"), nb::keep_alive<1, 2>())
+        .def(
+            "add_criterion",
+            [](MinimizeHandle& self, cpu::minimizer::DistanceConverged& criterion) {
+                self.require_configurable_("add_criterion");
+                self.driver.add_criterion_ref(criterion);
+                ++self.user_criteria;
+                self.unmirrored.emplace_back("DistanceConverged");
+            },
+            nb::arg("criterion"), nb::keep_alive<1, 2>())
         .def("set_optimizer", &MinimizeHandle::install_internal, nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_optimizer", &MinimizeHandle::set_optimizer, nb::arg("comp"))
         .def(

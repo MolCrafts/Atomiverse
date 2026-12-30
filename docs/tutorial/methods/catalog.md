@@ -156,7 +156,8 @@ when Coulomb is enabled raise an error that identifies both rows.
 
 Python `Evaluate.set_evaluator` raises `ValueError` for a second
 `QmmmOniom` or for combining it with `atv.potentials.pair.LJCut`,
-`atv.potentials.pair.LJCutCoulLong` or `atv.potentials.pair.LJDipoleCut`.
+`atv.potentials.pair.LJCutCoulLong`, `atv.potentials.pair.LJDipoleCut` or
+`atv.potentials.pair.LJSFDipoleSF`.
 Disabling ONIOM Coulomb allows a separate `atv.potentials.pair.CoulCut`.
 The LJ conflict remains because ONIOM still evaluates the LJ interaction.
 These checks apply in either registration order. In C++, avoid registering

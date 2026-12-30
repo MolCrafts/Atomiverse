@@ -15,14 +15,21 @@ struct Transition
     double gap; // Hartree
 };
 
-/// Ordered projection of a restricted determinant's rotation space.
+/// Ordered projection of one spin's rotation space.
 class TransitionSpace
 {
   public:
+    enum class Empty
+    {
+        Reject,
+        Allow
+    };
+
     /// Select lowest occupied orbitals (CVS).
     TransitionSpace(const RealVector& occupied, const RealVector& virtuals, int n_core);
     /// Select inclusive orbital gaps in eV (REW).
-    TransitionSpace(const RealVector& occupied, const RealVector& virtuals, double min_ev, double max_ev);
+    TransitionSpace(const RealVector& occupied, const RealVector& virtuals, double min_ev, double max_ev,
+                    Empty empty = Empty::Reject);
 
     [[nodiscard]] std::span<const Transition> pairs() const { return pairs_; }
 
