@@ -26,7 +26,9 @@ ATV_PERF_CASE(s, {"component.dihedral.table-cut-cpu",
     });
     const int n = frame.nlocal();
     constexpr double rad = std::numbers::pi / 180;
-    std::vector<double> x, first, second;
+    std::vector<double> x;
+    std::vector<double> first;
+    std::vector<double> second;
     for (int i = 0; i < 32; ++i)
     {
         const double phi = i * 2 * std::numbers::pi / 32;

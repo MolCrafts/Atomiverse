@@ -310,9 +310,13 @@ void DihedralTable::launch(const LaunchContext& ctx)
 void DihedralTableCut::launch(const LaunchContext& ctx)
 {
     if (uses_spline())
+    {
         accumulate<true>(ctx, taper_.data());
+    }
     else
+    {
         accumulate<false>(ctx, taper_.data());
+    }
 }
 
 template <bool Spline, typename Tapers>
@@ -422,7 +426,8 @@ void DihedralTable::accumulate(const LaunchContext& ctx, Tapers tapers)
                     dt += fraction * (coeff.t2 + fraction * coeff.t3);
                 }
                 const double energy = entry.energy + fraction * de;
-                Bend alpha, beta;
+                Bend alpha;
+                Bend beta;
                 if constexpr (cut)
                 {
                     const auto& taper = tapers[type];

@@ -75,8 +75,10 @@ TEST_F(DihedralTableCut, LaunchVanishesAtDoubleZero)
     term.launch({ctx, frame, 0, 0});
     EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), 0);
     for (const auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < 4; ++i)
             EXPECT_DOUBLE_EQ(frame.span(key)[i], 0);
+    }
     term.destroy({ctx, frame});
 }
 
@@ -90,8 +92,10 @@ TEST_F(DihedralTableCut, LaunchPreservesSignedPlanarTorqueAtOnset)
     cpu::DihedralTableCut term{{{0, pi}, {0, pi}}, {{3, 3}, {2, 2}}, {{1, 1}, {-2, -2}}, 4, {2, .5},
                                {pi / 2, pi / 2},   {pi, pi}};
     term.build({ctx, frame});
-    term.launch({ctx, frame, 0, 0});
+    term.launch({ctx, frame, 0, 0, false, false});
     EXPECT_DOUBLE_EQ(frame.meta.get(kEnergyDihedral), 12.5);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fz)[0], 0);
+    term.launch({ctx, frame, 0, 1});
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fz)[0], -3.5);
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fz)[3], 3.5);
     term.destroy({ctx, frame});
