@@ -59,6 +59,10 @@ The [Python RHFHessian and UHFHessian example](../user-guide/python.md#gaussian-
 uses `Hessian<RHF>::run(frame)` and `Hessian<UHF>::run(frame)` for the
 unweighted nuclear Hessian in eV/Å². Cartesian and real spherical atomic
 orbitals give the same nuclear indexing, with three rows per atom.
+UHF holds the spin populations fixed. Both dense and iterative solves check
+the coupled residual for each coordinate against `1e-12 * max(1, norm(rhs))`.
+A failed solve, nonfinite matrix or raw asymmetry above 1e-6 Ha/Bohr²
+raises `std::runtime_error` before returning the symmetrized Hessian.
 
 After `rhf.calc_energy(frame)`, use `Stability<RHF>{rhf}.run()` for real orbital
 stability. The [RHF tutorial](../tutorial/ch02-rhf.md#check-whether-a-converged-rhf-state-is-stable)

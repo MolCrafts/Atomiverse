@@ -597,6 +597,7 @@ atv_unit_test(cpu/scf/internal/test_two_electron_fock_derivative.cpp REQUIRES HF
 atv_unit_test(cpu/scf/internal/test_two_electron_hessian.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_uadc3.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_uccsd_cycle.cpp REQUIRES HF)
+atv_unit_test(cpu/scf/internal/test_ucphf_pack.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_ueom_ea_ccsd.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_uhf_polarizability.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_uhf_stability.cpp REQUIRES HF)

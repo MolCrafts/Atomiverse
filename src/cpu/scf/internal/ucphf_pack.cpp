@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -104,6 +105,9 @@ UCphfPack::UCphfPack(const SlaterDeterminant& det, const internal::IntegralView&
                                     " n_occ_b=" + std::to_string(no_b_) + " n_virt_b=" + std::to_string(nv_b_) + ")");
     }
 
+    const auto rotations = static_cast<std::size_t>(nv_a_) * no_a_ + static_cast<std::size_t>(nv_b_) * no_b_;
+    if (rotations > std::numeric_limits<int>::max())
+        throw std::length_error("UCphfPack: rotation count exceeds the linear algebra index range");
     rot_a_ = nv_a_ * no_a_;
     rot_b_ = nv_b_ * no_b_;
     n_rot_ = rot_a_ + rot_b_;
@@ -249,6 +253,71 @@ void UCphfPack::set_dense_threshold(int n_rotations)
     dense_threshold_ = n_rotations;
 }
 
+void UCphfPack::multiply_(RealMatrix& panel, const RealMatrix& trial, RealMatrix& result, int count) const
+{
+    const int width = static_cast<int>(panel.shape(1));
+    for (int first = 0; first < n_rot_; first += width)
+    {
+        const int rows = std::min(width, n_rot_ - first);
+        if (width != n_rot_)
+            pack_lhs_(panel, first, rows);
+        cblas_dgemm(CblasColMajor, CblasTrans, CblasNoTrans, rows, count, n_rot_, 1., panel.data(), n_rot_,
+                    trial.data(), n_rot_, 0., &result(first, 0), n_rot_);
+    }
+}
+
+void UCphfPack::iterate_(RealMatrix& panel, const RealVector& diag, const RealVector& limit, RealMatrix& solution,
+                         RealMatrix& residual, RealMatrix& product, int& steps) const
+{
+    const int n3 = 3 * natm_;
+    RealMatrix direction = xt::zeros<double>({n_rot_, n3});
+    RealVector rz = xt::zeros<double>({n3});
+    std::vector<int> active;
+    for (int x = 0; x < n3; ++x)
+    {
+        if (cblas_dnrm2(n_rot_, &residual(0, x), 1) > limit(x))
+            active.push_back(x);
+    }
+    while (!active.empty() && steps < cg_max_iter)
+    {
+        const int count = static_cast<int>(active.size());
+        for (int k = 0; k < count; ++k)
+        {
+            const int x = active[k];
+            double next = 0;
+            for (int p = 0; p < n_rot_; ++p)
+                next += residual(p, x) * residual(p, x) / diag(p);
+            const double beta = rz(x) == 0 ? 0 : next / rz(x);
+            rz(x) = next;
+            for (int p = 0; p < n_rot_; ++p)
+                direction(p, k) = residual(p, x) / diag(p) + beta * direction(p, k);
+        }
+        multiply_(panel, direction, product, count);
+        int keep = 0;
+        for (int k = 0; k < count; ++k)
+        {
+            const int x = active[k];
+            // A stationary open shell may be a saddle. Signed pivots
+            // still give conjugate directions. Reject breakdown and
+            // require the true equation residual in all cases.
+            const double pivot = cblas_ddot(n_rot_, &direction(0, k), 1, &product(0, k), 1);
+            if (pivot == 0 || !std::isfinite(pivot))
+                throw std::runtime_error("UCphfPack: singular response direction");
+            const double step = rz(x) / pivot;
+            cblas_daxpy(n_rot_, step, &direction(0, k), 1, &solution(0, x), 1);
+            cblas_daxpy(n_rot_, -step, &product(0, k), 1, &residual(0, x), 1);
+            if (cblas_dnrm2(n_rot_, &residual(0, x), 1) > limit(x))
+            {
+                if (keep != k)
+                    std::copy_n(&direction(0, k), n_rot_, &direction(0, keep));
+                active[keep++] = x;
+            }
+        }
+        active.resize(keep);
+        ++steps;
+    }
+}
+
 void UCphfPack::solve()
 {
     solved_ = false;
@@ -279,18 +348,7 @@ void UCphfPack::solve()
     // Independent CG recurrences share one matrix product per sweep.
     // Also use the full operator to re-evaluate -B - A U, even for zero
     // perturbations. Restart on this residual if the recurrence drifted.
-    const auto multiply = [&](const RealMatrix& trial, RealMatrix& result, int count) {
-        for (int first = 0; first < n_rot_; first += width)
-        {
-            const int rows = std::min(width, n_rot_ - first);
-            if (width != n_rot_)
-                pack_lhs_(panel, first, rows);
-            cblas_dgemm(CblasColMajor, CblasTrans, CblasNoTrans, rows, count, n_rot_, 1., panel.data(), n_rot_,
-                        trial.data(), n_rot_, 0., &result(first, 0), n_rot_);
-        }
-    };
     RealMatrix product = xt::empty<double>({n_rot_, n3});
-    RealMatrix direction = xt::zeros<double>({n_rot_, n3});
     RealVector diag = xt::empty<double>({n_rot_});
     if (!dense)
     {
@@ -318,53 +376,9 @@ void UCphfPack::solve()
         }
         else
         {
-            RealVector rz = xt::zeros<double>({n3});
-            std::vector<int> active;
-            for (int x = 0; x < n3; ++x)
-            {
-                if (cblas_dnrm2(n_rot_, &residual(0, x), 1) > limit(x))
-                    active.push_back(x);
-            }
-            while (!active.empty() && steps < cg_max_iter)
-            {
-                const int count = static_cast<int>(active.size());
-                for (int k = 0; k < count; ++k)
-                {
-                    const int x = active[k];
-                    double next = 0;
-                    for (int p = 0; p < n_rot_; ++p)
-                        next += residual(p, x) * residual(p, x) / diag(p);
-                    const double beta = rz(x) == 0 ? 0 : next / rz(x);
-                    rz(x) = next;
-                    for (int p = 0; p < n_rot_; ++p)
-                        direction(p, k) = residual(p, x) / diag(p) + beta * direction(p, k);
-                }
-                multiply(direction, product, count);
-                int keep = 0;
-                for (int k = 0; k < count; ++k)
-                {
-                    const int x = active[k];
-                    // A stationary open shell may be a saddle. Signed pivots
-                    // still give conjugate directions. Reject breakdown and
-                    // require the true equation residual in all cases.
-                    const double pivot = cblas_ddot(n_rot_, &direction(0, k), 1, &product(0, k), 1);
-                    if (pivot == 0 || !std::isfinite(pivot))
-                        throw std::runtime_error("UCphfPack: singular response direction");
-                    const double step = rz(x) / pivot;
-                    cblas_daxpy(n_rot_, step, &direction(0, k), 1, &solution(0, x), 1);
-                    cblas_daxpy(n_rot_, -step, &product(0, k), 1, &residual(0, x), 1);
-                    if (cblas_dnrm2(n_rot_, &residual(0, x), 1) > limit(x))
-                    {
-                        if (keep != k)
-                            std::copy_n(&direction(0, k), n_rot_, &direction(0, keep));
-                        active[keep++] = x;
-                    }
-                }
-                active.resize(keep);
-                ++steps;
-            }
+            iterate_(panel, diag, limit, solution, residual, product, steps);
         }
-        multiply(solution, product, n3);
+        multiply_(panel, solution, product, n3);
         residual = -xt::transpose(B_) - product;
         bool converged = true;
         for (int x = 0; x < n3; ++x)

@@ -2186,6 +2186,42 @@ Nuclear coordinates remain Cartesian in both cases. This matrix is unweighted
 and includes translations and rotations.
 Frequency analysis is a separate operation.
 
+For a triplet with eight electrons, fix the spin populations at five and three.
+For example, the following computes the unprojected Hessian of neutral methylene.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([6, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([12.011, 1.008, 1.008]))
+atoms.insert("x", np.array([0.0, 1.0, -1.0]))
+atoms.insert("y", np.zeros(3))
+atoms.insert("z", np.array([0.0, 0.4, 0.4]))
+frame["atoms"] = atoms
+
+triplet = atv.scf.UHF("STO-3G", 5, 3, max_iter=200)
+triplet.set_init_guess("minao")
+triplet.set_convergence(1e-12, 1e-10)
+triplet.set_diis(8, 1)
+triplet.set_damping(0.0)
+h = atv.scf.UHFHessian(triplet).run(frame)
+print(h.shape, triplet.spin_square())  # (9, 9), about 2.02
+```
+
+The driver keeps the reference alive and returns a separate array on each
+call. Check the energy and spin to identify the electronic state. A converged
+state can be a saddle point. For each nuclear coordinate, the coupled alpha
+and beta equations must have a finite residual norm at most
+`1e-12 * max(1, norm(rhs))`. The driver raises `RuntimeError` on a failed SCF
+or response solve, nonfinite curvature, or a difference above 1e-6 Ha/Bohr²
+between transposed entries before symmetrization.
+
 **Infrared intensities from the same RHF response.** The keyword-only
 `return_dipole_derivatives` defaults to `False`. Set it to `True` to obtain
 both the Cartesian Hessian and the atomic polar tensor in one solve.

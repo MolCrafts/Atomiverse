@@ -118,6 +118,10 @@ class UCphfPack
     /// Pack consecutive rows of (A+B) as columns.
     void pack_lhs_(RealMatrix& panel, int first, int count) const;
 
+    void multiply_(RealMatrix& panel, const RealMatrix& trial, RealMatrix& result, int count) const;
+    void iterate_(RealMatrix& panel, const RealVector& diag, const RealVector& limit, RealMatrix& solution,
+                  RealMatrix& residual, RealMatrix& product, int& steps) const;
+
     /// @brief Right-hand side of coordinate x for one spin, written from `offset` on.
     void set_rhs_block_(int x, int offset, const RealMatrix& F_vo, const RealMatrix& S_vo, const RealMatrix& S_same,
                         const RealMatrix& S_other, const RealVector& eps_o, const xt::xtensor<double, 4>& vooo_same,

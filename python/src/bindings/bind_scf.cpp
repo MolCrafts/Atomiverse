@@ -2110,7 +2110,9 @@ void bind_scf(nb::module_& m)
             nb::arg("frame"),
             "Run fresh UHF and nuclear UCPHF. Return an independent float64 "
             "(3N, 3N) array in eV/Å², atom-major xyz order. Write the UHF "
-            "energy to frame.meta['energy'] in the Frame units.");
+            "energy to frame.meta['energy'] in the Frame units. Forces are unchanged. "
+            "RuntimeError on SCF or response failure, coupled residual norm above "
+            "1e-12 * max(1, norm(rhs)), nonfinite results or raw asymmetry above 1e-6 Ha/Bohr².");
 
     using ATV::cpu::scf::ADC3Result;
     using Uadc = ATV::cpu::scf::ADC<UHF>;

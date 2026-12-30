@@ -288,6 +288,7 @@ scf.cpcm-rks,multiscale/c-pcm-cosmo-ief-pcm,PySCF,--threads 1
 scf.cpcm-uks,multiscale/c-pcm-cosmo-ief-pcm,PySCF,--threads 1
 sampling.flat-bottom-bias,sampling/flat-bottom-and-one-sided-cv-restraints,OpenMM,--size 36 --steps 100 --threads 1
 scf.rhf-hessian-svp,hartree-fock/rhf-analytic-hessian,PySCF,
+scf.uhf-hessian-sto3g,hartree-fock/uhf-analytic-hessian,PySCF,--size 7 --threads 4
 scf.uhf-hessian-svp,hartree-fock/uhf-analytic-hessian,PySCF,
 vibration.mass-weighting,molecular-dynamics/normal-modes,IUPAC 2013 and harmonic stretch closed form,--variant mixed-heavy --size 256 --steps 512 --threads 1 --warmup 1 --repeats 5
 component.pair.dispersion-d3,force-fields/classical-two-body-d3-dispersion-pbe,LAMMPS,--threads 1
