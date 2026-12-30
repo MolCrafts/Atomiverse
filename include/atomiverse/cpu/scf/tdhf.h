@@ -46,6 +46,9 @@ struct ExcitedStatesResult
     /// @brief Excitation energies ω_0n [eV], ascending.
     std::vector<double> energy_ev;
 
+    /// @brief Full residual norms [Ha] per root, empty for solvers without diagnostics.
+    std::vector<double> residual_norm_ha;
+
     /// @brief Length-gauge transition dipole moments μ_0n [a.u., e·Bohr],
     ///        shape [n_states, 3]. In spin-adapted singlet coordinates:
     ///        μ_0n = √2 Σ_ia (X+Y)_ia ⟨φ_i|r|φ_a⟩ (overall sign is the
@@ -272,9 +275,9 @@ class SfTDA
     explicit SfTDA(const Method& mf);
 
     /// @brief Lowest signed spin-flip roots, including negative and zero energies.
-    /// @param n_states Number of roots (1 through the forward dimension, capped at 512 singles).
+    /// @param n_states Number of roots (1 through the forward dimension). Large spaces use block Davidson.
     /// @return Energies [eV] with zero dipoles [e Bohr] and oscillator strengths.
-    /// @throws std::runtime_error if UHF has not converged or the space is empty or exceeds the cap.
+    /// @throws std::runtime_error if UHF has not converged or the space is empty or Davidson fails.
     [[nodiscard]] ExcitedStatesResult solve(int n_states) const;
 
   private:
@@ -297,9 +300,9 @@ class SfTDHF
     /// @brief Lowest real poles above 1e-8 Ha with positive metric norm.
     /// The imaginary part must be at most 1e-9 Ha in magnitude and the
     /// metric norm of a Euclidean unit vector must exceed 1e-10.
-    /// @param n_states Number of roots (1 through the forward dimension, capped at 256 singles).
+    /// @param n_states Number of roots (1 through the forward dimension). Large spaces use block Davidson.
     /// @return Energies [eV] with zero dipoles [e Bohr] and oscillator strengths.
-    /// @throws std::runtime_error for insufficient physical roots or residual above 1e-9 Ha.
+    /// @throws std::runtime_error for insufficient physical roots or residual at or above 1e-9 Ha.
     [[nodiscard]] ExcitedStatesResult solve(int n_states) const;
 
   private:

@@ -996,6 +996,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/ts_grid.cpp
             src/cpu/scf/internal/orbital_hessian.cpp
             src/cpu/scf/internal/rohf_stability.cpp
+            src/cpu/scf/internal/spin_flip_response.cpp
             src/cpu/scf/internal/stability.cpp
             src/cpu/scf/internal/uhf_stability.cpp
             src/cpu/scf/tdhf.cpp
