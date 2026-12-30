@@ -78,10 +78,18 @@ void check_link_arguments(const std::vector<GridBasisFunction>& basis, const std
     }
 }
 
-/// Indices of the links with equal momentum, which share their integrals.
-std::vector<std::vector<std::size_t>> links_by_momentum(std::span<const FourierOverlapLink> links)
+/// For real Gaussian products F(−q) = conj(F(q)) at each image.
+/// Only the integral is conjugated. Each link keeps its own ket phase.
+struct MomentumGroup
 {
-    std::vector<std::vector<std::size_t>> groups;
+    std::array<double, 3> q;
+    std::vector<std::size_t> direct;
+    std::vector<std::size_t> opposite;
+};
+
+std::vector<MomentumGroup> links_by_momentum(std::span<const FourierOverlapLink> links)
+{
+    std::vector<MomentumGroup> groups;
     for (std::size_t link = 0; link < links.size(); ++link)
     {
         for (int d = 0; d < 3; ++d)
@@ -89,15 +97,22 @@ std::vector<std::vector<std::size_t>> links_by_momentum(std::span<const FourierO
             if (!std::isfinite(links[link].ket_frac[d]) || !std::isfinite(links[link].q_bohr[d]))
                 throw std::invalid_argument("Fourier overlap: link vectors must be finite");
         }
-        std::size_t group = 0;
-        for (; group < groups.size(); ++group)
+        const auto& q = links[link].q_bohr;
+        const std::array minus_q{-q[0], -q[1], -q[2]};
+        const auto group =
+            std::ranges::find_if(groups, [&](const MomentumGroup& g) { return g.q == q || g.q == minus_q; });
+        if (group == groups.end())
         {
-            if (links[link].q_bohr == links[groups[group][0]].q_bohr)
-                break;
+            groups.push_back({q, {link}, {}});
         }
-        if (group == groups.size())
-            groups.emplace_back();
-        groups[group].push_back(link);
+        else if (group->q == q)
+        {
+            group->direct.push_back(link);
+        }
+        else
+        {
+            group->opposite.push_back(link);
+        }
     }
     return groups;
 }
@@ -129,7 +144,7 @@ std::vector<std::vector<std::complex<double>>> build_fourier_overlap_links(const
 {
     const int nb = static_cast<int>(basis.size());
     check_link_arguments(basis, radii, L, m, screen);
-    const std::vector<std::vector<std::size_t>> groups = links_by_momentum(links);
+    const auto groups = links_by_momentum(links);
     // The phase does not depend on the Gaussian pair.
     const std::vector<LatticeImage> images = lattice_images(m, L);
     std::vector<std::vector<Cplx>> phases(links.size());
@@ -157,7 +172,6 @@ std::vector<std::vector<std::complex<double>>> build_fourier_overlap_links(const
                 if (a.empty())
                     continue;
                 const auto& group_links = groups[static_cast<std::size_t>(group)];
-                const auto& q_bohr = links[group_links[0]].q_bohr;
                 for (int j = 0; j < nb; ++j)
                 {
                     const auto& b = basis[static_cast<std::size_t>(j)];
@@ -176,9 +190,11 @@ std::vector<std::vector<std::complex<double>>> build_fourier_overlap_links(const
                         const double dz = ac[2] - bc[2] - T[2];
                         if (dx * dx + dy * dy + dz * dz > reach2)
                             continue;
-                        const Cplx local = shifted_overlap_fourier(a, b, T, q_bohr);
-                        for (const std::size_t link : group_links)
+                        const Cplx local = shifted_overlap_fourier(a, b, T, group_links.q);
+                        for (const std::size_t link : group_links.direct)
                             operators[link][element] += phases[link][image] * local;
+                        for (const std::size_t link : group_links.opposite)
+                            operators[link][element] += phases[link][image] * std::conj(local);
                     }
                 }
             }
