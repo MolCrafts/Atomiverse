@@ -119,6 +119,27 @@ std::vector<std::string> slot_names(const Plan<cpu::Component>& plan, std::size_
 }
 
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
+// LAMMPS 22 Jul 2025 Update 4, units lj, bond_style fene, special_bonds fene.
+// The file stores xyz and K, R0, epsilon, sigma by bond type for each deck.
+// Pair style zero 2.5 or shifted lj/cut as below. Run 0, thermo_modify norm no,
+// pe, ebond, epair, gather_atoms f in ID order and compute pressure NULL pair
+// bond times volume (xx, yy, zz, xy, xz, yz).
+struct FenePin
+{
+    std::string name;
+    std::vector<std::array<double, 3>> xyz;
+    std::vector<double> stiffness, extension, epsilon, sigma;
+    bool with_pair{};
+    double energy{}, bond{}, pair{};
+    std::vector<std::array<double, 3>> forces;
+    std::array<double, 6> virial{};
+
+    void read(atv_test::Reference& in)
+    {
+        in(name, xyz, stiffness, extension, epsilon, sigma, with_pair, energy, bond, pair, forces, virial);
+    }
+};
+
 constexpr double kCutoff = 6.0;
 constexpr double kEps = 0.0104;
 constexpr double kSigma = 3.4;
@@ -245,27 +266,6 @@ TEST(Evaluate, RunSumsAccumulatingSourcesIntoEnergy)
 }
 
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
-// LAMMPS 22 Jul 2025 Update 4, units lj, bond_style fene, special_bonds fene.
-// The file stores xyz and K, R0, epsilon, sigma by bond type for each deck.
-// Pair style zero 2.5 or shifted lj/cut as below. Run 0, thermo_modify norm no,
-// pe, ebond, epair, gather_atoms f in ID order and compute pressure NULL pair
-// bond times volume (xx, yy, zz, xy, xz, yz).
-struct FenePin
-{
-    std::string name;
-    std::vector<std::array<double, 3>> xyz;
-    std::vector<double> stiffness, extension, epsilon, sigma;
-    bool with_pair{};
-    double energy{}, bond{}, pair{};
-    std::vector<std::array<double, 3>> forces;
-    std::array<double, 6> virial{};
-
-    void read(atv_test::Reference& in)
-    {
-        in(name, xyz, stiffness, extension, epsilon, sigma, with_pair, energy, bond, pair, forces, virial);
-    }
-};
-
 TEST(Evaluate, RunSeparatesBondedFeneCoreFromNonbondedRepulsion)
 {
     for (const auto& pin : atv_test::Reference::load<std::array<FenePin, 6>>("bond_fene_wca"))
