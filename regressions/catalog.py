@@ -292,6 +292,11 @@ def _mbar_reduced(frame, want):
     frame.meta["energy"] = record.reduced_potentials[1] * atv.units.from_style("metal").thermal_energy(350)
 
 
+def _open_salt(frame, want):
+    frame.box = molpy.Box(frame.box.matrix, pbc=[False] * 3)
+    classical(6.0, lambda: atv.longrange.MultilevelSummation(6.0, (8, 8, 8), order=6))(frame, want)
+
+
 def _ti_window(frame, want):
     term = atv.potentials.pair.CoulSoft(8, 3, p=2, lambda_=0.68)
     windows = [("water", term.lambda_, 300, [(0, frame)])]
@@ -2196,6 +2201,7 @@ METHODS = [
     )), frozenset({FORCE, STRESS, SYMMETRY}), (*_PAIRS, "ATV_BUILD_KSPACE")),
     Method("pppm", salt, ionic(lambda: atv.longrange.KSpacePPPM(0.7, 0.35, 7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE"), grid=1e-5),
     Method("neb-evaluators", lambda: System(np.array([1]), np.array([[9., 10., 10.]]), np.eye(3) * 20, "metal"), _neb_evaluators, frozenset({SIZE}), ("ATV_BUILD_PATH",)),
+    Method("multilevel-summation", lambda: replace(salt().moved([4.3, 4.1, 4.2]), cell=20.0 * np.eye(3)), _open_salt, frozenset({FORCE, STRESS}), (*_PAIRS, "ATV_BUILD_KSPACE"), strain="axes"),
     Method("pppm-stagger", salt, ionic(lambda: atv.longrange.KSpacePPPM(0.7, 0.35, 7, staggered=True)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE"), strain="axes", grid=1e-5),
     Method("pppm-absolute", salt, _pppm_absolute, frozenset({FORCE, SYMMETRY}), (*_PAIRS, "ATV_BUILD_KSPACE"), grid=1e-5),
     Method("neb-initial-band", _neb_dimer, _neb_initial_band, frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),

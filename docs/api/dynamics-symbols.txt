@@ -109,6 +109,7 @@
 ::: ATV::cpu::md::FixWallRegion
 ::: ATV::cpu::md::MD
 ::: ATV::cpu::Mover
+::: ATV::cpu::MultilevelSummation
 ::: ATV::cpu::NeighborList
 ::: ATV::cpu::md::NVELimit
 ::: ATV::cpu::md::PressureSeries

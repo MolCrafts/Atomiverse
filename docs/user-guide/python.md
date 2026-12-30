@@ -887,6 +887,52 @@ background energy. The observer adds nothing to the system energy,
 atomic forces or stress. To compute these too, mount physical evaluators
 on the same driver. Use a separate pass for charge equilibration.
 
+### Multilevel summation for an isolated salt droplet
+
+Use `atv.longrange.MultilevelSummation(cutoff, mesh, order=10)` with the
+`kspace` module for a single-frame evaluation of neutral point ions.
+The evaluator includes the pair correction and the smooth Coulomb sum.
+Install it once and give the neighbor list at least the same cutoff.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(32.0, pbc=[False] * 3)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("mass", np.array([22.99, 35.45]))
+atoms.insert("charge", np.array([1.0, -1.0]))
+atoms.insert("x", np.array([12.25, 18.75]))
+atoms.insert("y", np.array([16.0, 16.0]))
+atoms.insert("z", np.array([16.0, 16.0]))
+frame["atoms"] = atoms
+
+sim = atv.Evaluate(device="cpu", units="metal")
+sim.set_neighbor(atv.neighbor.NeighborList(10.0, 1.0))
+sim.set_evaluator(atv.longrange.MultilevelSummation(10.0, (16, 16, 16), order=6))
+sim.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
+```
+
+The example gives about −2.21531 eV. Forces are in eV/Å and `stress` is the
+extensive virial in eV, ordered xx, yy, zz, xy, xz, yz. Both parts contribute
+to `energy_pair`. All pairs have unit weight, including bonded neighbors.
+Use a complete frame on one process, with finite charges summing to within
+$10^{-5}$ elementary charges of zero. There is no neutralizing background.
+
+Set all faces open and keep coordinates in $[0,L)$ on each axis of a
+zero-origin orthorhombic cell. The three mesh entries count intervals along
+each edge and must be powers of two. Choose order 4, 6, 8 or 10. The cutoff
+and order fix the polynomial that smooths the interaction inside the cutoff.
+The mesh extends past the faces to hold the full interpolation stencil.
+It stays anchored to the box, so translating the ions can change the
+discretization error. Refine the mesh at fixed cutoff to check convergence.
+
 ### A slab periodic in x and y
 
 Use `atv.longrange.Ewald2D` once for the complete Coulomb interaction of a neutral

@@ -48,6 +48,7 @@
 #ifdef ATV_HAS_KSPACE
 #include "atomiverse/core/pppm_accuracy.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/longrange/multilevel_summation.h"
 #include "atomiverse/cpu/longrange/pppm.h"
 #include "frame_guards.h"
 #include "lj_pme_params.h"
@@ -128,6 +129,21 @@ void bind_three_body_table(nb::module_& m)
         .def_prop_ro("neighbor_cutoff", &cpu::ThreeBodyTable::neighbor_cutoff)
         .def_prop_ro("device", [](const cpu::ThreeBodyTable&) { return "cpu"; });
 }
+
+#ifdef ATV_HAS_KSPACE
+void bind_multilevel_summation(nb::module_& m)
+{
+    using MSM = cpu::MultilevelSummation;
+    nb::class_<MSM>(m, "MultilevelSummation",
+                    "Open Coulomb sum for neutral point ions. Includes the short-range correction. "
+                    "Use Evaluate with an open orthorhombic cell and a NeighborList covering cutoff.")
+        .def(nb::init<double, std::array<int, 3>, int>(), nb::arg("cutoff"), nb::arg("mesh"), nb::arg("order") = 10)
+        .def_prop_ro(
+            "cutoff", [](const MSM& term) { return term.pair_cutoff(); }, "Split radius in run length units.")
+        .def_prop_ro("mesh", &MSM::mesh, "Finest power-of-two interval counts.")
+        .def_prop_ro("order", &MSM::order, "Interpolation order (4, 6, 8 or 10).");
+}
+#endif
 
 void bind_ewald_group_group(nb::module_& m)
 {
@@ -1479,6 +1495,8 @@ void bind_coulomb(nb::module_& m)
 void bind_long_range(nb::module_& m)
 {
 #ifdef ATV_HAS_KSPACE
+    bind_multilevel_summation(m);
+
     using longrange::LJMix;
     using longrange::LJPart;
     nb::enum_<LJMix>(m, "LJMix", "Sigma mixing rule for missing cross rows.")

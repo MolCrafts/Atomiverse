@@ -42,6 +42,7 @@
 #include "atomiverse/cpu/electrodes/charging_work.h"
 #endif
 #ifdef ATV_HAS_KSPACE
+#include "atomiverse/cpu/longrange/multilevel_summation.h"
 #include "atomiverse/cpu/longrange/pme.h"
 #include "atomiverse/cpu/longrange/pppm.h"
 #endif
@@ -468,6 +469,10 @@ NB_MODULE(_atomiverse, m)
 #endif
 #ifdef ATV_HAS_POTENTIALS
                 views.open_solute = std::ranges::any_of(components, [](const ATV::cpu::Component* c) {
+#ifdef ATV_HAS_KSPACE
+                    if (dynamic_cast<const ATV::cpu::MultilevelSummation*>(c))
+                        return true;
+#endif
                     const auto* gb = dynamic_cast<const ATV::cpu::GbN2*>(c);
                     return gb && gb->mode() != ATV::cpu::GbN2::Mode::CutoffPeriodic;
                 });
@@ -607,6 +612,13 @@ NB_MODULE(_atomiverse, m)
         },
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
 #ifdef ATV_HAS_KSPACE
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::MultilevelSummation& pair) {
+            self.driver.set_evaluator_ref(pair);
+            self.requires_charge = true;
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
     evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, ATV::cpu::KSpacePPPM& pair) {

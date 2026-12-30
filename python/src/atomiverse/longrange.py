@@ -147,7 +147,7 @@ def Ewald2D(alpha: float, cutoff: float, accuracy: float = 1e-16, *, device: str
 
 
 __all__ = ["CoulLong", "Ewald2D", "EwaldGroupGroup", "KSpaceEwald", "PeriodicFMM"]
-_KSPACE_EXPORTS = ("KSpacePME", "KSpacePPPM", "KSpacePPPMTip4p", "LJMix", "LJPart", "PairLJPME")
+_KSPACE_EXPORTS = ("KSpacePME", "KSpacePPPM", "KSpacePPPMTip4p", "LJMix", "LJPart", "MultilevelSummation", "PairLJPME")
 
 if has_domain("kspace"):
     #: Reciprocal-space Ewald/PME half —
@@ -165,6 +165,7 @@ if has_domain("kspace"):
     #: ``charge_threshold`` limits mesh assignment.
     KSpacePPPM = _cpp.KSpacePPPM
     KSpacePPPMTip4p = _cpp.KSpacePPPMTip4p
+    MultilevelSummation = _cpp.MultilevelSummation
     LJMix = _cpp.LJMix
     LJPart = _cpp.LJPart
     PairLJPME = _cpp.PairLJPME
