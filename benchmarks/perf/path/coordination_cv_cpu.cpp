@@ -14,6 +14,12 @@ using namespace atv_perf;
 
 // 100 energy and force evaluations at the same 50,653 jittered sites, with 512
 // centers and 50,141 partners. Reduced density 0.8 and cutoff 2.5 sigma.
+// atv_perf run --case sampling.coordination-cv-cpu --threads 1 --warmup 1 --repeats 1
+// Best of five alternating warm samples on AMD EPYC 9655, one thread each, load
+// 120-243 on 384 logical CPUs. Native 3.06548 s, Python Evaluate.run with force
+// extraction 3.43544 s, OpenMM 8.6.1.dev-b399af4 CPU getState 37.4314 s.
+// CustomCVForce used one switched constant interaction group, CutoffPeriodic,
+// no exclusions or tail correction and Threads=1 in both contexts.
 ATV_PERF_CASE(s, {"sampling.coordination-cv-cpu", Backend::cpu, Scope::steady_loop, "Smooth coordination umbrella", {}})
 {
     constexpr int side = 37;
