@@ -1844,7 +1844,9 @@ void bind_list_and_angles(nb::module_& m)
         m, "AngleCosineBuck6D",
         "K (1 + cos(n theta - phase)) per angle type (phase in radians). Supply coeffs as a full "
         "unordered type-pair map to (A, kappa, C, D, cutoff) in run units. Register a NeighborList "
-        "covering every cutoff and exclude ordinary 1-3 dispersion. smooth < 1 selects a nonconservative "
+        "covering every cutoff and exclude ordinary 1-3 dispersion. Each replica needs a complete Frame. "
+        "Use a single rank or run serially per replica with spatial decomposition disabled. "
+        "smooth < 1 selects a nonconservative "
         "switch starting at smooth times cutoff. energy_shift applies only at smooth=1.")
         .def(nb::init<std::vector<double>, std::vector<int>, std::vector<double>, Buck6D::TypePairs, double, bool>(),
              nb::arg("K"), nb::arg("n"), nb::arg("phase"), nb::arg("coeffs"), nb::arg("smooth") = 1.,

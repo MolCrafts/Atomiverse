@@ -198,6 +198,8 @@ Provide every unordered pair of atom types from zero, including diagonals.
 Each row gives $A,\kappa,C,D,r_c$ in run units of energy, inverse length,
 energy times length⁶, length¹⁴ and length. Use positive $\kappa,r_c$ and
 nonnegative $D$. Register a neighbor list covering the largest cutoff.
+Each replica needs a complete Frame. Run `CosineBuck6D` on a single rank
+or use serial execution per replica with spatial decomposition disabled.
 When adding ordinary dispersion, supply the bonds and set its 1–3 weight
 to zero to avoid double counting. The angle adds no charge term.
 
