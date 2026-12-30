@@ -448,8 +448,10 @@ RealMatrix relax(const Orbitals& mo, const ExactJK& jk, const XCGridBasis& basis
     const double dense_bytes = 3. * sizeof(double) * n * n;
     const bool small_gap = *std::ranges::min_element(mo.gaps) < 1e-3;
     if (small_gap && dense_bytes > budget)
+    {
         throw std::runtime_error("LSDA Hessian: small-gap response requires " + std::to_string(dense_bytes) +
                                  " bytes of dense workspace. Raise the budget with set_max_memory_mb().");
+    }
     const auto batch = [&](std::size_t count) {
         const double bytes = 8. * (8 * mo.p[0].size() + 4 * n + std::size_t{4} * XCGridBasis::kBlockSize);
         return static_cast<std::size_t>(std::clamp(budget / bytes, 1., static_cast<double>(count)));
