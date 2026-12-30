@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 import atomiverse as atv
 import molpy
 import numpy as np
-from catalog import ROTATIONS, Case, SllodContinuation, cases, dftb2
+from catalog import ROTATIONS, AdiabaticPath, Case, SllodContinuation, cases, dftb2
 from systems import System, argon, rigid_waters, three_atoms, water
 
 KB = 8.617333262e-5  # [eV/K]
@@ -102,6 +102,7 @@ class Contact(Case):
 
 
 ROWS = [
+    AdiabaticPath(),
     Contact("continuum-contact", 0.001),
     Dynamics("adaptive-timestep", lambda: _with_velocities(argon(), 94.4), _adaptive, 0.010, 400, 1e-4),
     Bath("berendsen", lambda: atv.md.thermostat.Berendsen(2.0, 0.02, 0.002, T_stop=0.25)),
@@ -189,6 +190,19 @@ def test_constrained_bath_work(row, check):
     check("missing_heat_exchange", float(np.ptp(heat) == 0), 0, "1")
     check("relative_energy_drift", abs(np.array(totals) - totals[0]) / totals[0], 1e-13, "1")
     check("published_energy_error", abs(np.array(published) - totals) / totals[0], 1e-13, "1")
+
+
+@cases("row", (row for row in ROWS if isinstance(row, AdiabaticPath)))
+def test_adiabatic_norm_and_reversibility(row, check):
+    densities = []
+    for steps in (64, 128, 256):
+        c = row.propagate(steps)
+        check(f"norm_error_{steps}", abs(np.sum(abs(c) ** 2, axis=1) - 1), 1e-10, "1")
+        densities.append(np.outer(c[-1], c[-1].conj()))
+    reverse = row.propagate(256, reverse=c[-1])
+    check("time_reversal", abs(reverse - c[::-1].conj()), 1e-10, "1")
+    coarse, fine = np.linalg.norm(np.diff(densities, axis=0), axis=(1, 2))
+    check("second_order", abs(coarse / fine - 4), 0.2, "1")
 
 
 @cases("row", (row for row in ROWS if isinstance(row, Contact)))

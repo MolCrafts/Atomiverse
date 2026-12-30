@@ -18,7 +18,7 @@ namespace ATV::cpu::mc
 {
 
 /// @brief Grand-canonical Metropolis acceptance (Frenkel & Smit §5.6,
-///        Algorithms 13–14), single species:
+///        Algorithms 13–14), with N exchangeable guests:
 ///
 ///   - displacement: `min(1, exp(-β ΔE))`
 ///   - insertion  (N → N+1): `min(1, V / (Λ³ (N+1)) · exp(β(μ − ΔE)))`
@@ -26,7 +26,10 @@ namespace ATV::cpu::mc
 ///
 /// with `Λ = h/√(2π m k_B T)` the thermal de Broglie wavelength
 /// (`units::lambda_thermal`) and `ΔE = E_trial − E_accepted`. The trial verb
-/// is read off `ctx.mc.proposal`; N and V off the trial frame.
+/// is read from the transaction. The policy uses a reference proposal uniform
+/// over all M owners. For N guests before the trial, InsertDeleteMove adds
+/// log((M+1)/(N+1)) on insertion or log(N/M) on deletion to the log ratio.
+/// This replaces M by N exactly once, while ΔE includes every host interaction.
 class GcmcMetropolis : public OutcomePolicy
 {
   public:
