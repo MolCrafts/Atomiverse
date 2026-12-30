@@ -3737,9 +3737,18 @@ by the zero-based `type_id`. Use run energy per radian squared for `K`
 
 For each minimum-image leg from the centre, measure its unsigned elevation
 above the plane of the other two legs. Each angle lies between zero and
-π/2. The energy is $K\\sum_{i=1}^3 (\\omega_i-\\omega_0)^2/3$.
-Reflecting the group leaves this energy unchanged. Each angle at or below
-$10^{-12}$ radians contributes zero force, even at a nonzero target.
+π/2. The energy is $K\sum_{i=1}^3 (\omega_i-\omega_0)^2/3$.
+Reflecting the group leaves this energy unchanged.
+
+For an exactly planar group all three elevations vanish, so the energy is
+$K\omega_0^2$. For example, $K=4.125$ and $\omega_0=23\pi/180$ give
+$0.6647132871520715$ in run energy units. Use this value when checking
+planar geometries. Recovering a small angle from a rounded cosine can
+produce a spurious elevation even when all four atoms have the same height.
+At a nonzero target the unsigned angle gives a cusp at the plane. Atomiverse
+assigns zero force and virial there. The zero-force convention applies to
+each elevation at or below $10^{-12}$ radians and leaves the energy unchanged.
+
 Avoid coincident atoms and collinear legs, which leave a plane undefined.
 An exactly perpendicular leg has no unique force direction and raises an
 error when forces or stress are requested.

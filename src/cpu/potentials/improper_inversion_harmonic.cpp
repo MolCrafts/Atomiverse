@@ -88,6 +88,8 @@ bool inversion(const Legs<T>& r, T k, T target, T& energy, Legs<T>& force)
         if (!xsimd::all(a[i] > T(0.)) || !xsimd::all(b[i] > T(0.)) || !xsimd::all(xsimd::isfinite(p)) ||
             (Gradient && xsimd::any(p == T(0.))))
             return false;
+        // A zero triple product gives zero elevation exactly. Recovering it from
+        // a rounded cosine would perturb the planar energy linearly in the angle.
         const T angle = xsimd::atan2(s, p);
         const T delta = angle - target;
         squared += delta * delta;

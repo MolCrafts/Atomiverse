@@ -74,6 +74,39 @@ def test_inversion(index, copies, driver):
     assert abs(sum(stress[:3])) < 1e-12
 
 
+# LAMMPS 22 Jul 2025 Update 4, same deck as above, IDs 1 2 3 4, K=4.125.
+# Each row gives the wrapped fourth site and pe = eimp for targets 0, 23, 46 degrees.
+# At exact planarity E(0) must vanish. Where rounding gives a residual elevation,
+# [E(2t) - 2E(t) + E(0)] / 2 isolates K t², cancelling the constant and linear terms.
+@pytest.mark.parametrize(
+    "x4, y4, e0, e23, e46",
+    [
+        (10.875, 10.875, 6.106226635438362e-16, 0.6647132638886817, 2.6588531020815056),
+        (11.125, 10.875, 1.2212453270876724e-15, 0.6647132406252919, 2.6588530555547254),
+        (10.875, 10.625, 0.0, 0.6647132871520713, 2.6588531486082854),
+    ],
+)
+def test_planar_inversion(bonded_frame, x4, y4, e0, e23, e46):
+    frame = bonded_frame
+    frame.box = molpy.Box.cube(12.0)
+    atoms = frame["atoms"]
+    atoms["x"][:] = [11.875, 0.875, 11.875, x4]
+    atoms["y"][:] = [0.125, 0.125, 1.125, y4]
+    atoms["z"][:] = 11.5
+    target = np.deg2rad(23)
+    term = atv.potentials.improper.InversionHarmonic([4.125], [target])
+    atv.Evaluate(units="lj").set_evaluator(term).run(frame)
+
+    energies = [frame.meta["energy"], frame.meta["energy_improper"]]
+    np.testing.assert_allclose(energies, 4.125 * target**2, rtol=1e-12, atol=0)
+    np.testing.assert_allclose(energies, (e46 - 2 * e23 + e0) / 2, rtol=1e-12, atol=0)
+    if e0 == 0:
+        np.testing.assert_allclose(energies, e23, rtol=1e-12, atol=0)
+    for key in ("fx", "fy", "fz"):
+        np.testing.assert_array_equal(frame["atoms"][key], 0)
+    np.testing.assert_array_equal(frame.meta["stress"], 0)
+
+
 def test_coefficients_are_read_only():
     term = atv.potentials.improper.InversionHarmonic([3.75], [0.2])
     assert term.K == [3.75]
