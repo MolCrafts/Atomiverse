@@ -621,6 +621,16 @@ def test_rhf_guess_first_energy(guess, first, tol):
     assert result.energy_ha == pytest.approx(first, abs=tol, rel=0)
 
 
+def test_sap_explicit_grid_refines_first_energy():
+    # Same analytic sapgrasplarge energy_tot pin as above, on an unpruned grid.
+    method = atv.scf.RHF("6-31G", max_iter=1)
+    method.set_init_guess("sap")
+    method.set_damping(0.0)
+    method.set_grid(150, 770)
+    assert (method.grid, method.n_radial, method.n_angular) == ("SG0", 150, 770)
+    assert method.calc_energy(water_frame()).energy_ha == pytest.approx(-75.74767500812746, abs=1e-8, rel=0)
+
+
 def test_huckel_rejects_missing_vsip():
     method = atv.scf.RHF("6-31G")
     method.set_init_guess("huckel")

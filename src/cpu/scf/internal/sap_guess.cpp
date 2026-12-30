@@ -78,19 +78,25 @@ SapGuess::SapGuess(const std::vector<native::Shell>& shells, const RealMatrix& T
             product.resize(block.ao.size() * block.ao.size());
             const double* phi = block.phi.data();
             for (int k = 0; k < m; ++k)
+            {
                 for (int g = 0; g < ng; ++g)
                     scaled[k * ng + g] = weights[g] * phi[k * ng + g];
+            }
             linalg::internal::gemm('T', 'N', m, m, ng, 1.0, phi, ng, scaled.data(), ng, 0.0, product.data(), m);
             for (int j = 0; j < m; ++j)
+            {
                 for (int i = 0; i <= j; ++i)
                     local(block.ao[i], block.ao[j]) += product[j * m + i];
+            }
         }
     }
     for (const auto& local : partial)
         V_cart += local;
     for (int i = 0; i < n_cart; ++i)
+    {
         for (int j = 0; j < i; ++j)
             V_cart(i, j) = V_cart(j, i);
+    }
 
     V = spherical ? RealMatrix(xt::linalg::dot(xt::transpose(c2s), xt::linalg::dot(V_cart, c2s))) : std::move(V_cart);
     F = T + V;

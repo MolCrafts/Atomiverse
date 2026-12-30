@@ -60,6 +60,7 @@
 #include "xc_names.h"
 #include "xc_provider.h"
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <optional>
@@ -325,10 +326,11 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
 {
     using Handle = MethodHandle<Method>;
     using ATV::cpu::scf::InitGuess;
-    static constexpr std::pair<const char*, InitGuess> guesses[] = {{"hcore", InitGuess::Hcore},
-                                                                    {"minao", InitGuess::MINAO},
-                                                                    {"huckel", InitGuess::Hueckel},
-                                                                    {"sap", InitGuess::SAP}};
+    using Guess = std::pair<const char*, InitGuess>;
+    static constexpr Guess guesses[] = {{"hcore", InitGuess::Hcore},
+                                        {"minao", InitGuess::MINAO},
+                                        {"huckel", InitGuess::Hueckel},
+                                        {"sap", InitGuess::SAP}};
     cls.def("calc_energy", &Handle::run, nb::arg("frame"),
             "Iterate the SCF (self-consistent field) loop to convergence at "
             "the frame's geometry. Writes the total energy [eV] to "
@@ -431,24 +433,19 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
         .def_prop_ro(
             "init_guess",
             [](const Handle& self) {
-                for (const auto& [name, policy] : guesses)
-                    if (self.method.init_guess() == policy)
-                        return name;
-                throw std::logic_error("unknown initial density policy");
+                const auto entry = std::ranges::find(guesses, self.method.init_guess(), &Guess::second);
+                if (entry == std::end(guesses))
+                    throw std::logic_error("unknown initial density policy");
+                return entry->first;
             },
             "Cold-start density policy: hcore, minao, huckel or sap.")
         .def(
             "set_init_guess",
             [](Handle& self, const std::string& guess) {
-                for (const auto& [name, policy] : guesses)
-                {
-                    if (guess == name)
-                    {
-                        self.method.set_init_guess(policy);
-                        return;
-                    }
-                }
-                throw std::invalid_argument("init_guess must be hcore, minao, huckel or sap");
+                const auto entry = std::ranges::find(guesses, guess, &Guess::first);
+                if (entry == std::end(guesses))
+                    throw std::invalid_argument("init_guess must be hcore, minao, huckel or sap");
+                self.method.set_init_guess(entry->second);
             },
             nb::arg("guess"),
             "Choose a cold start when no compatible density is available. "
