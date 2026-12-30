@@ -43,5 +43,6 @@ class ImproperInversionHarmonic final : public ImproperPotential
     void compute(const LaunchContext& ctx) override;
     std::vector<double> k_, omega0_;
     md::BondedTupleCache cache_;
+    std::vector<int> tag_rows_;
 };
 } // namespace ATV::cpu

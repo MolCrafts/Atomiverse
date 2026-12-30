@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/potentials/resolve_view.h"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
@@ -18,7 +19,8 @@ namespace ATV::cpu
 namespace
 {
 // Topology belongs to J even though I is the physical centre.
-std::string_view resolve_impropers(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size_t types)
+std::string_view resolve_impropers(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size_t types,
+                                   std::span<int> tag_rows)
 {
     const md::ResolveView view(ctx);
     const auto count = ctx.frame.span(kAtom_num_improper);
@@ -31,7 +33,29 @@ std::string_view resolve_impropers(const LaunchContext& ctx, md::BondedTupleCach
     fresh.flat.swap(cache.flat);
     cache = std::move(fresh);
     cache.flat.clear();
-    for (int j = 0; j < view.n_local(); ++j)
+    // A spatial sort permutes even consecutive tags. Bucket the owned rows in one pass
+    // and verify each hit against the live tags. Collisions, incomplete indices and halos
+    // still use the authoritative map. A stale bucket cannot match an absent tag.
+    const auto tags = std::as_const(ctx.frame).span(kAtom_tag);
+    const int n = view.n_local();
+    const bool local = !tag_rows.empty() && !multi_rank_dd(ctx.runtime) && n == view.n_force() &&
+                       ctx.frame.meta.get(kTagIndex).size() == static_cast<std::size_t>(n);
+    const auto bucket = [mask = tag_rows.size() - 1](TagInt tag) { return static_cast<std::size_t>(tag) & mask; };
+    if (local)
+    {
+        for (int row = 0; row < n; ++row)
+            tag_rows[bucket(tags[row])] = row;
+    }
+    const auto resolve = [&](TagInt tag) {
+        if (local)
+        {
+            const int row = tag_rows[bucket(tag)];
+            if (row < n && tags[row] == tag)
+                return row;
+        }
+        return view.resolve(tag);
+    };
+    for (int j = 0; j < n; ++j)
     {
         if (count[j] < 0 || count[j] > slots)
             return "invalid improper count, check the Frame topology";
@@ -40,9 +64,9 @@ std::string_view resolve_impropers(const LaunchContext& ctx, md::BondedTupleCach
             const int type = kind(j, m);
             if (type < 0 || static_cast<std::size_t>(type) >= types)
                 return "supply coefficients for every zero-based improper type";
-            const int i = view.resolve(partner(j, 3 * m));
-            const int k = view.resolve(partner(j, 3 * m + 1));
-            const int l = view.resolve(partner(j, 3 * m + 2));
+            const int i = resolve(partner(j, 3 * m));
+            const int k = resolve(partner(j, 3 * m + 1));
+            const int l = resolve(partner(j, 3 * m + 2));
             if (i < 0 || k < 0 || l < 0)
             {
                 ++cache.dropped_at_build;
@@ -206,16 +230,23 @@ ImproperInversionHarmonic::ImproperInversionHarmonic(std::vector<double> K, std:
 void ImproperInversionHarmonic::build(const BuildContext& ctx)
 {
     cache_.flat.reserve(5ULL * ctx.frame.capacity() * ctx.frame.meta.get(kImproperPerAtom));
+    if (!multi_rank_dd(ctx.runtime) && ctx.frame.meta.get(kImproperPerAtom) > 0)
+        tag_rows_.resize(std::bit_ceil(static_cast<std::size_t>(ctx.frame.nlocal())));
     if (md::ChunkForces* arena = ctx.runtime.md.chunk_forces)
         arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
-void ImproperInversionHarmonic::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
+void ImproperInversionHarmonic::destroy(const DestroyContext& /*ctx*/)
+{
+    cache_.clear();
+    tag_rows_.clear();
+    tag_rows_.shrink_to_fit();
+}
 
 void ImproperInversionHarmonic::compute(const LaunchContext& ctx)
 {
     const bool stale = cache_.stale(ctx);
-    const auto error = stale ? resolve_impropers(ctx, cache_, k_.size()) : std::string_view{};
+    const auto error = stale ? resolve_impropers(ctx, cache_, k_.size(), tag_rows_) : std::string_view{};
     cache_.require_complete(ctx, "ImproperInversionHarmonic", error);
     if (stale)
         cache_.mark_built(ctx);
