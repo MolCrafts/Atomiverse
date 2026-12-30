@@ -576,8 +576,8 @@ TEST(BuiltinXc, EvaluateBatchM062XMatchesSpinAndRestrictedPartials)
           {-2.015526293444483e-7, -0.026825306812053303, -0.026825306812053303, -8.396568001070966e16,
            -1.6793136002141933e17, -8.396568001070966e16, -12945063682.419321, -12945063682.419321});
     // Only vtau below comes from 95-digit central differences of the Zhao–Truhlar M06-2X
-    // energy (doi:10.1007/s00214-007-0310-x), since a one-ulp tau step changes Libxc
-    // 7.2.2 vtau by more than the scaled tolerance at each of these three points.
+    // energy (doi:10.1007/s00214-007-0310-x). At these points cancellation in
+    // Libxc 7.2.2 affects vtau beyond the scaled tolerance.
     check(XcSpin::Restricted, {0.0005, 0.0005, 0, 0, 0, 5e-21, 5e-21},
           {-8.960328713529588e-5, -0.11802741471246109, -0.11802741471246109, -2.2668771693282848e17,
            -4.5337543386565696e17, -2.2668771693282848e17, -755651.082108719, -755651.082108719});

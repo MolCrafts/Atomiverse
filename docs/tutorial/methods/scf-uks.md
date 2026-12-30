@@ -22,7 +22,10 @@ densities, with 54% exact exchange in each spin channel. The analytic
 forces include the response of the molecular quadrature grid.
 The two π orbitals are degenerate about the bond axis. On a finite
 angular grid, different orientations of the occupied beta orbital
-can give slightly different stationary energies and forces.
+can give slightly different stationary energies and forces. When comparing
+calculations, match the orbital orientation and compare the energy and
+forces from the same stationary solution. Check angular convergence
+by increasing the number of Lebedev points per shell.
 
 ```python
 import atomiverse as atv

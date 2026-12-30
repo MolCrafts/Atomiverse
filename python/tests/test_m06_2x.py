@@ -82,11 +82,14 @@ def test_m06_2x(numbers, xyz, spin, charge, energy, forces, observable):
     if numbers == [8, 1]:
         # The OH pi doublet has no preferred azimuth. The discrete grid
         # splits its stationary solutions. PySCF 2.15.1 as above with
-        # dm0 = MINAO + 1e-5 |p><p| in the beta O 2p block, p along
-        # x or (x+y)/sqrt(2). Keep each energy paired with its own force.
+        # dm0 = MINAO + 1e-5 |p><p| in the beta O 2p block. Start p at
+        # 0, 22, 32 or 45 degrees from x in the xy plane, respectively.
+        # Keep each stationary energy paired with its own force.
         references.extend(
             [
                 (-75.63317488812747, [[0, 0, -0.007603710114576945], [0, 0, 0.007603710114579609]]),
+                (-75.63317458343666, [[0, 0, -0.007603416574854194], [0, 0, 0.00760341657485597]]),
+                (-75.63321593346295, [[0, 0, -0.007600432237657273], [0, 0, 0.007600432237657717]]),
                 (-75.633172444316, [[0, 0, -0.007596789887274191], [0, 0, 0.007596789887274191]]),
             ]
         )
