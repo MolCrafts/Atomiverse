@@ -575,8 +575,10 @@ void accumulate_grimme_atm(AtmWorkspace& work, double cutoff2, D3Result& result,
                     const auto& bc = pairs[pair_slot(j, k)];
                     const double weight = Molecular ? scale : image_multiplicity(i, j, k);
                     const double c9 = weight * ab.root * ac.root * bc.root;
-                    const auto term =
-                        ATV::pw::internal::d3::triangle(ij.squared, ik.squared, z, ab.radius * ac.radius * bc.radius);
+                    namespace d3 = ATV::pw::internal::d3;
+                    const double damping = ab.damping * ac.damping * bc.damping;
+                    const auto term = Molecular ? d3::triangle_with_power(ij.squared, ik.squared, z, damping)
+                                                : d3::triangle(ij.squared, ik.squared, z, damping);
                     const double e = c9 * term.energy;
                     local.energy += e;
                     if constexpr (!Derivatives)
@@ -1007,7 +1009,12 @@ void store_atm_edge(AtmWorkspace& atm, int i, int j, double r2, const Vec3& v, c
     if (c6.value > 0)
     {
         const double half_inv = 0.5 / c6.value;
-        pair = {std::sqrt(c6.value), radius, half_inv * c6.da, half_inv * c6.db};
+        // The geometric mean gives one (s_r,3 R0/r)^(α/3) factor per edge.
+        // Compute the fractional power once per pair instead of once per triangle.
+        using P = ATV::pw::internal::d3::AtmDamping;
+        const double scaled = P::radius_scale * radius;
+        const double factor = std::pow(scaled * scaled / r2, P::alpha / 6);
+        pair = {std::sqrt(c6.value), factor, half_inv * c6.da, half_inv * c6.db};
         if (a == j)
             std::swap(pair.left, pair.right);
         atm.images[a].push_back({b, r2, a == j ? v : Vec3{-v[0], -v[1], -v[2]}});

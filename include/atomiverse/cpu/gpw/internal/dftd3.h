@@ -65,7 +65,8 @@ struct AtmWorkspace
     // Logarithmic derivatives of sqrt(C6) multiply the whole triangle energy.
     struct AtmPair
     {
-        double root, radius, left, right;
+        // Molecular edges store the damping power factor, periodic pairs the image-independent radius.
+        double root, damping, left, right;
     };
     struct AtmImage
     {

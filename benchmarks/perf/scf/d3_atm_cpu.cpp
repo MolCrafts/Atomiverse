@@ -11,10 +11,7 @@ namespace
 using namespace atv_perf;
 using namespace ATV;
 
-// atv_perf run --case scf.d3-atm-cpu --variant bj --size 11 --threads 1 --warmup 1 --repeats 1
-// Best of five alternating energy and force calls on 1331 waters (3993 atoms, 4 Å spacing).
-// AMD EPYC 9655, one thread each, Atomiverse and simple-dftd3 1.7.0 respectively.
-// --variant bj took 30.114 s and 58.627 s. --variant zero took 26.937 s and 58.338 s.
+// atv_perf run --case scf.d3-atm-cpu --variant bj --size 10 --threads 1 --warmup 1 --repeats 1
 ATV_PERF_CASE(s, {"scf.d3-atm-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
@@ -26,6 +23,7 @@ ATV_PERF_CASE(s, {"scf.d3-atm-cpu",
     const int side = s.size(8);
     if (side < 1 || side > 894)
         throw UsageError("--size must give a positive water cube fitting int atom indices");
+    constexpr double spacing = 3.1; // Å, one water per 29.791 Å³ (1.004 g/cm³)
     const int waters = side * side * side;
     auto frame = water_chain::make(waters);
     frame.box = cpu::Box::cubic(160 + 8 * side);
@@ -34,9 +32,9 @@ ATV_PERF_CASE(s, {"scf.d3-atm-cpu",
         const int w = i / 3;
         const int layer = w / side / side;
         frame.span(kAtom_tag)[i] = i + 1;
-        frame.span(kAtom_x)[i] = (40 + 4 * (w % side)) * units::kAngstromInBohr;
-        frame.span(kAtom_y)[i] = (40 + 4 * (w / side % side) + frame.span(kAtom_y)[i]) * units::kAngstromInBohr;
-        frame.span(kAtom_z)[i] = (40 + 4 * layer + frame.span(kAtom_z)[i]) * units::kAngstromInBohr;
+        frame.span(kAtom_x)[i] = (40 + spacing * (w % side)) * units::kAngstromInBohr;
+        frame.span(kAtom_y)[i] = (40 + spacing * (w / side % side) + frame.span(kAtom_y)[i]) * units::kAngstromInBohr;
+        frame.span(kAtom_z)[i] = (40 + spacing * layer + frame.span(kAtom_z)[i]) * units::kAngstromInBohr;
     }
     cpu::Evaluate driver;
     driver.set_units("electron");
