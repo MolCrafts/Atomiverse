@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -195,36 +196,63 @@ std::vector<double> xc_potential(const CorrelationOrbitals<T>& orbitals, xc::XCT
         .vxc_a;
 }
 
-/// Levels at the k point of the smallest direct gap.
-template <class T>
-G0W0Result report_levels(const CorrelationOrbitals<T>& orbitals, const internal::Quasiparticles& levels)
+} // namespace
+
+G0W0Result internal::report_levels(Quasiparticles levels, std::vector<std::vector<double>> reference, int n_occ)
 {
-    const OrbitalChannel<T>& channel = orbitals.channels.front();
-    const int homo = channel.n_occ - 1;
-    const int lumo = channel.n_occ;
+    const int homo = n_occ - 1;
+    const int lumo = n_occ;
     const auto smallest_gap = [&](const std::vector<std::vector<double>>& energies) {
         return std::ranges::min_element(energies, {}, [&](const std::vector<double>& e) { return e[lumo] - e[homo]; });
     };
     const auto best = smallest_gap(levels.energies);
-    const auto best_reference = smallest_gap(channel.energies);
+    const auto best_reference = smallest_gap(reference);
     const auto k = best - levels.energies.begin();
 
     G0W0Result out;
     out.qp_energy_ha = *best;
-    out.mf_energy_ha = channel.energies[k];
+    out.mf_energy_ha = reference[k];
     out.sigma_x_ha = levels.exchange[k];
     out.vxc_ha = levels.xc[k];
     out.gap_ev = ((*best)[lumo] - (*best)[homo]) * units::kHartreeInEv;
     out.mf_gap_ev = ((*best_reference)[lumo] - (*best_reference)[homo]) * units::kHartreeInEv;
     out.ip_ev = -(*best)[homo] * units::kHartreeInEv;
     out.ea_ev = (*best)[lumo] * units::kHartreeInEv;
-    out.n_occ = channel.n_occ;
-    out.n_virt = count_virtual(orbitals);
+    out.n_occ = n_occ;
     out.converged = levels.converged;
+    out.direct_k = static_cast<int>(k);
+    out.k_indices.resize(levels.energies.size());
+    std::iota(out.k_indices.begin(), out.k_indices.end(), 0);
+    out.qp_energy_k_ha = std::move(levels.energies);
+    out.mf_energy_k_ha = std::move(reference);
+    out.sigma_x_k_ha = std::move(levels.exchange);
+    out.vxc_k_ha = std::move(levels.xc);
+
+    // Corrections can reorder levels inside either KS occupation sector.
+    out.cbm_band = n_occ;
+    const auto& qp = out.qp_energy_k_ha;
+    for (const int row : out.k_indices)
+    {
+        for (int band = 0; band < n_occ; ++band)
+        {
+            if (qp[row][band] > qp[out.vbm_k][out.vbm_band])
+            {
+                out.vbm_k = row;
+                out.vbm_band = band;
+            }
+        }
+        for (int band = n_occ; std::cmp_less(band, qp[row].size()); ++band)
+        {
+            if (qp[row][band] < qp[out.cbm_k][out.cbm_band])
+            {
+                out.cbm_k = row;
+                out.cbm_band = band;
+            }
+        }
+    }
+    out.indirect_gap_ev = (qp[out.cbm_k][out.cbm_band] - qp[out.vbm_k][out.vbm_band]) * units::kHartreeInEv;
     return out;
 }
-
-} // namespace
 
 void GpwDft::check_correlation_(const std::string& caller, std::optional<int> max_virt, bool ri) const
 {
@@ -240,9 +268,18 @@ void GpwDft::check_correlation_(const std::string& caller, std::optional<int> ma
         throw std::invalid_argument(caller + ": k points need ri = true");
 }
 
+void GpwDft::require_fixed_occupations_(const std::string& caller) const
+{
+    if (smearing() != ATV::electronic::Smearing::none || !result_.f_k.empty() || !result_.f_k_beta.empty())
+        throw std::invalid_argument(caller + " requires fixed occupations: run the SCF again without smearing");
+}
+
 const Mp2Result& GpwDft::mp2(std::optional<int> max_virt, bool ri, double os_scale, double ss_scale)
 {
+    if (!std::isfinite(os_scale) || !std::isfinite(ss_scale))
+        throw std::invalid_argument("GpwDft::mp2: os_scale and ss_scale must be finite");
     check_correlation_("GpwDft::mp2", max_virt, ri);
+    require_fixed_occupations_("GpwDft::mp2");
     const OrbitalRequest request{"GpwDft::mp2", max_virt};
     const bool use_ri = ri && !nonperiodic();
     const auto evaluate = [&](const auto& orbitals) {
@@ -272,11 +309,7 @@ const Mp2Result& GpwDft::mp2(std::optional<int> max_virt, bool ri, double os_sca
 const RpaResult& GpwDft::direct_rpa(std::optional<int> max_virt, bool ri)
 {
     check_correlation_("GpwDft::direct_rpa", max_virt, ri);
-    if (smearing() != ATV::electronic::Smearing::none || !result_.f_k.empty() || !result_.f_k_beta.empty())
-    {
-        throw std::invalid_argument("GpwDft::direct_rpa requires fixed occupations: run the SCF again "
-                                    "without smearing");
-    }
+    require_fixed_occupations_("GpwDft::direct_rpa");
     const OrbitalRequest request{"GpwDft::direct_rpa", max_virt};
     const bool use_ri = ri && !nonperiodic();
     const auto evaluate = [&](const auto& orbitals) {
@@ -302,14 +335,19 @@ const RpaResult& GpwDft::direct_rpa(std::optional<int> max_virt, bool ri)
     return rpa_result_;
 }
 
-const G0W0Result& GpwDft::g0w0(std::optional<int> max_virt, bool ri)
+const G0W0Result& GpwDft::g0w0(std::optional<int> max_virt, bool ri, G0W0Exchange exchange)
 {
     check_correlation_("GpwDft::g0w0", max_virt, ri);
+    require_fixed_occupations_("GpwDft::g0w0");
     if (is_uks() && n_alpha() < 1)
         throw std::invalid_argument("GpwDft::g0w0: the reported alpha channel has no electrons");
     const OrbitalRequest request{"GpwDft::g0w0", max_virt, true};
-    const auto evaluate = [&](const auto& orbitals) {
-        g0w0_result_ = report_levels(orbitals, quasiparticles(orbitals, xc_potential(orbitals, xc())));
+    const auto evaluate = [&](auto orbitals) {
+        auto levels = quasiparticles(orbitals, xc_potential(orbitals, xc()), exchange);
+        auto& channel = orbitals.channels.front();
+        g0w0_result_ = internal::report_levels(std::move(levels), std::move(channel.energies), channel.n_occ);
+        g0w0_result_.k_frac = std::move(orbitals.k_frac);
+        g0w0_result_.n_virt = count_virtual(orbitals);
     };
     if (result_.n_kpts > 0)
     {

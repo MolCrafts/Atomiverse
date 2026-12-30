@@ -563,6 +563,53 @@ TEST(TDHFPack, TdaRejectsUnconvergedFullSpace)
     EXPECT_THROW(static_cast<void>(solver.tda(2)), std::runtime_error);
 }
 
+TEST(TDHFPack, RpaDavidsonFindsLowerRootInDisconnectedSector)
+{
+    // With B=0, the isolated gap 1 is above the lowest eigenvalue
+    // of the separate block [[1.1, -0.3], [-0.3, 1.2]].
+    RealMatrix C = xt::eye<double>(4);
+    SlaterDeterminant det{C, RealVector{-1., 0., .1, .2}, RealVector{1., 0., 0., 0.}, 1};
+    xt::xtensor<double, 4> eri = xt::zeros<double>({4, 4, 4, 4});
+    eri(0, 0, 2, 3) = eri(0, 0, 3, 2) = eri(2, 3, 0, 0) = eri(3, 2, 0, 0) = .3;
+    OrbitalHessian h{det, eri};
+    TDHFPack solver{h, Channel::singlet};
+    solver.set_dense_threshold(0);
+    const auto roots = solver.rpa(1);
+    EXPECT_NEAR(roots.omega(0), 1.15 - std::hypot(.05, .3), 1e-12);
+    EXPECT_NEAR(roots.X(0, 0), 0., 1e-12);
+}
+
+TEST(TDHFPack, RpaDavidsonExpandsSixthModeBeyondInitialSeeds)
+{
+    // B = 0 and the first 16 gaps seed the projection. Coupling 1 to 17
+    // forces an expansion, but only expanding 6 to 18 finds the lowest root.
+    constexpr int n = 19;
+    RealVector energies = (xt::arange<double>(n) - 1.) * .01;
+    energies(0) = -1.;
+    RealVector occupations = xt::zeros<double>({n});
+    occupations(0) = 1.;
+    SlaterDeterminant det{RealMatrix(xt::eye<double>(n)), energies, occupations, 1};
+    xt::xtensor<double, 4> eri = xt::zeros<double>({n, n, n, n});
+    eri(0, 0, 1, 17) = eri(0, 0, 17, 1) = eri(1, 17, 0, 0) = eri(17, 1, 0, 0) = .02;
+    eri(0, 0, 6, 18) = eri(0, 0, 18, 6) = eri(6, 18, 0, 0) = eri(18, 6, 0, 0) = .144;
+    OrbitalHessian h{det, eri};
+    TDHFPack solver{h, Channel::singlet};
+    solver.set_dense_threshold(0);
+    const auto roots = solver.rpa(1);
+
+    // [[1.05, -.144], [-.144, 1.17]] has eigenpair (.954, ±(3, 2)/√13).
+    EXPECT_NEAR(roots.omega(0), .954, 1e-12);
+    const double scale = std::copysign(1. / std::sqrt(13.), roots.X(0, 5));
+    RealVector expected = xt::zeros<double>({n - 1});
+    expected(5) = 3. * scale;
+    expected(17) = 2. * scale;
+    for (int a = 0; a < n - 1; ++a)
+    {
+        EXPECT_NEAR(roots.X(0, a), expected(a), 1e-12);
+        EXPECT_NEAR(roots.Y(0, a), 0., 1e-12);
+    }
+}
+
 TEST(TDHFPack, RpaDavidsonMatchesDense)
 {
     auto syn = make_synthetic(7, 3, 0xf00dULL, 0.03); // n_ov = 12
@@ -658,4 +705,63 @@ TEST(TDHFPack, RpaRejectsNStatesOutOfRange)
     TDHFPack pack{h, Channel::singlet};
     EXPECT_THROW(static_cast<void>(pack.rpa(0)), std::invalid_argument);
     EXPECT_THROW(static_cast<void>(pack.rpa(2)), std::invalid_argument);
+}
+
+TEST(TDHFPack, PackExpandsRestrictedTripletInOccupiedMajorOrder)
+{
+    TDHFPack::Roots roots;
+    roots.omega = {1., 2.};
+    roots.X = {{1., 2., 3., 4., 5., 6.}, {7., 8., 9., 10., 11., 12.}};
+    roots.Y = {{12., 11., 10., 9., 8., 7.}, {6., 5., 4., 3., 2., 1.}};
+    cpu::scf::ExcitedStatesResult result;
+    result.channel = cpu::scf::ExcitationChannel::triplet;
+    roots.pack(result, 2, 3);
+    ASSERT_TRUE(result.amplitudes.has_value());
+    const auto& [x, y] = *result.amplitudes;
+    EXPECT_DOUBLE_EQ(x[0](1, 0, 2), 11. / std::sqrt(2.));
+    EXPECT_DOUBLE_EQ(x[1](0, 1, 0), -2. / std::sqrt(2.));
+    EXPECT_DOUBLE_EQ(y[0](1, 1, 1), 3. / std::sqrt(2.));
+    EXPECT_DOUBLE_EQ(y[1](0, 0, 1), -10. / std::sqrt(2.));
+}
+
+TEST(TDHFPack, PackSplitsUnrestrictedRowsWithoutRescaling)
+{
+    TDHFPack::Roots roots;
+    roots.omega = {1., 2.};
+    roots.X = {{1., 2., 3., 4., 5.}, {6., 7., 8., 9., 10.}};
+    roots.Y = {{10., 9., 8., 7., 6.}, {5., 4., 3., 2., 1.}};
+    cpu::scf::ExcitedStatesResult result;
+    using cpu::scf::internal::Transition;
+    const Transition alpha[] = {{0, 0, 1.}, {0, 1, 1.}};
+    const Transition beta[] = {{0, 0, 1.}, {1, 0, 1.}, {2, 0, 1.}};
+    roots.pack(result, {2, 1}, {1, 3}, {alpha, beta});
+    ASSERT_TRUE(result.amplitudes.has_value());
+    const auto& [x, y] = *result.amplitudes;
+    EXPECT_EQ(x[0](1, 1, 0), 7.);
+    EXPECT_EQ(x[1](0, 0, 2), 5.);
+    EXPECT_EQ(y[0](0, 1, 0), 9.);
+    EXPECT_EQ(y[1](1, 0, 0), 3.);
+    const Transition all[] = {{0, 0, 1.}, {1, 0, 1.}, {2, 0, 1.}, {3, 0, 1.}, {4, 0, 1.}};
+    roots.pack(result, {1, 0}, {5, 6}, {all, {}});
+    ASSERT_TRUE(result.amplitudes.has_value());
+    EXPECT_EQ(result.amplitudes->x[1].shape(), (std::array<std::size_t, 3>{2, 0, 6}));
+}
+
+TEST(TDHFPack, PackRestoresSelectedBetaIndicesWithEmptyAlpha)
+{
+    TDHFPack::Roots roots;
+    roots.omega = {1., 2.};
+    roots.X = {{1., 2.}, {3., 4.}};
+    roots.Y = {{5., 6.}, {7., 8.}};
+    const cpu::scf::internal::Transition beta[] = {{2, 0, 1.}, {0, 1, 2.}};
+    cpu::scf::ExcitedStatesResult result;
+    roots.pack(result, {3, 2}, {2, 3}, {std::span<const cpu::scf::internal::Transition>{}, beta});
+    ASSERT_TRUE(result.amplitudes.has_value());
+    const auto& [x, y] = *result.amplitudes;
+    EXPECT_EQ(xt::sum(xt::abs(x[0]))(), 0.);
+    EXPECT_EQ(xt::sum(xt::abs(y[0]))(), 0.);
+    EXPECT_EQ(x[1](1, 0, 2), 3.);
+    EXPECT_EQ(y[1](0, 1, 0), 6.);
+    EXPECT_EQ(x[1](0, 0, 0), 0.);
+    EXPECT_EQ(y[1](1, 1, 2), 0.);
 }

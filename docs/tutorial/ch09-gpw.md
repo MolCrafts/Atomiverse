@@ -432,6 +432,56 @@ energy includes the electronic entropy. Check convergence before using it.
 
 ### Spectra from a Python Frame
 
+Choose a dispersion correction before calling `build(frame)`. D2, D3
+(zero or Becke–Johnson damping), D4, XDM, and free-atom TS and MBD
+depend only on geometry. At fixed positions and cell their derivative
+with respect to either spin density matrix is zero. The SCF total
+`path.energy_ha` includes `method.last_result.e_disp` once. The levels,
+band edges and gap stay unchanged. This also holds with the D3 or D4
+three-body term and with a periodic MBD mesh.
+
+For band paths use one grid and a periodic orthorhombic cell.
+With [DFT+U](methods/gpw-dft-plus-u.md#frozen-bands-with-dftu), the
+Hubbard occupations stay fixed along the path.
+Leave `hirshfeld=False` for TS and MBD. Hirshfeld volumes require the
+converged density, and nonlocal correlation contributes a potential.
+The frozen path rejects both. To remove a correction call
+`method.set_dispersion(None)` and rebuild the method.
+
+For example, compute four bands of periodic hydrogen with D3-BJ.
+The D3 tables cover H, O, Na, Cl, Ar and Zn.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(6.0)  # Å
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
+atoms.insert("mass", np.full(2, 1.008))
+for axis, values in zip("xyz", ([2.8, 3.5], [2.7, 3.0], [2.3, 2.6]), strict=True):
+    atoms.insert(axis, np.array(values))
+frame["atoms"] = atoms
+
+h = atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")
+method = atv.gpw.GpwDft([h], 320, "PBE")
+method.set_grid(1)
+method.set_local_pp_on_grid(False)
+method.set_dispersion(atv.gpw.D3(becke_johnson=True))
+method.build(frame)
+bands = atv.gpw.Bands()
+bands.set_path([(0, 0, 0), (0.25, 0, 0), (0.5, 0, 0)])
+bands.set_n_bands(4)
+path = bands.compute(method, frame)
+assert path.scf_converged
+print(path.energy_ha, method.last_result.e_disp, path.gap_ha)  # Hartree
+```
+
+### Bands and DOS on a silicon cell
+
 Build the method once for the species in the cell. Each `compute` call
 runs its own SCF. Save `last_result` immediately afterwards to keep that
 solve's fractional mesh, normalized weights and levels.
@@ -673,6 +723,72 @@ with their identity. Each entry gives the positive-electron populations
 in electrons, and the four energy terms in Ha. Python publishes the
 correction in Frame units only if `energy` is absent, preserving any
 earlier total. Always use the return value in Ha for repeated calls.
+
+### Frozen one-center PBE exchange and correlation
+
+For a restricted, spin-summed projection, select `GapwTerm.pbe_xc` on either
+evaluator. Continue the example above with the same Frame and kind.
+
+```python
+xc = atv.gpw.GapwAugmentation([kind], radial_points=160, term=atv.gpw.GapwTerm.pbe_xc)
+delta = xc.calc_energy(frame)
+center = xc.xc_centers[0]
+assert delta == center.e_h - center.e_s
+assert center.e_s == 0 and center.v_s == [0.0]
+print(delta, center.v_h[0])
+```
+
+To switch the same `GpwDft` instance from Hartree to PBE XC, set the term
+explicitly and rebuild. The constructor's `"PBE"` alone leaves the frozen
+term at its Hartree default. Read the XC correction from `energy_ha` because
+the Frame still holds the earlier Hartree energy.
+
+```python
+method.set_gapw_augmentation([kind], radial_points=160, term=atv.gpw.GapwTerm.pbe_xc)
+method.build(frame)
+result = method.calc_energy(frame)
+assert result.energy_ha == delta and not result.gapw_centers
+print(result.energy_ha, result.xc_centers[0].v_h[0])
+```
+
+For each center and branch $t=h,s$, form $\rho_t=\phi^T D_t\phi$ and
+$\mathbf g_t=\nabla\rho_t$. With the PBE energy per volume $f$, the
+correction and its variation are
+
+$$
+\Delta E = \sum_A(E_h-E_s),\qquad E_t=\sum_q w_q f(\rho_t,\mathbf g_t),
+\qquad \delta\Delta E=\sum_A(V_h:\delta D_h - V_s:\delta D_s).
+$$
+
+Both branch matrices use the same sign convention,
+$V_{t,ij}=\sum_q w_q[f_\rho\phi_i\phi_j+
+\mathbf f_g\cdot\nabla(\phi_i\phi_j)]$. Each `xc_centers` entry gives
+`e_h`, `e_s` in Ha and `v_h`, `v_s` in atomic units. Read the symmetric
+matrix at row $i$, column $j\le i$ from offset $i(i+1)/2+j$. Double
+off-diagonal contributions when contracting a triangle. A density–potential
+trace generally differs from the XC energy. The snapshots follow atom
+order and survive a rejected projection. Hartree uses `result.gapw_centers`
+on `GpwDft` and `centers` on the standalone evaluator.
+
+Both branches use the same GC_SIMPLE radii $r=(1+u)/(1-u)$ with
+$u=\cos\theta$, $\theta=j\pi/(R+1)$, $j=1,\ldots,R$. Multiply
+$2\pi r^2\sin\theta/[(R+1)(1-u)^2]$ by $4\pi$ and the normalized
+302-point Lebedev weights. The density cutoff is $10^{-10}$ in atomic
+units. At or below it the integrand and derivatives vanish. The gradient
+derivative vanishes for $|\mathbf g|\le10^{-10}$. This convention uses
+the rounded PW92 coefficient $0.031091$, $\beta=0.066725$,
+$\mu=\beta\pi^2/3$ and $\kappa=0.804$.
+
+The product expansion retains every degree through $2l_{\max}$. The
+angular gradient combines the radial derivative along the unit vector
+with the surface gradient divided by $r$. Applying the transposed
+angular and radial transforms to the weighted derivatives gives both
+matrices without a grid traversal per primitive pair. With $M$ harmonics,
+$K$ distinct radial products and $A$ angular nodes, each transform costs
+$O(RM(K+A))$ plus the sparse Gaunt contractions. Only electronic
+densities enter. No nuclear, compensation or nonlinear core density is
+added. This local correction excludes smooth-grid XC and orbital
+optimization.
 
 ### Local energy and compensation
 

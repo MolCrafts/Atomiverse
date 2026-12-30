@@ -16,12 +16,18 @@ D3 = _cpp.GpwD3
 D4 = _cpp.GpwD4
 TS = _cpp.GpwTS
 XDM = _cpp.GpwXDM
+XDMReference = _cpp.GpwXDMReference
 MBD = _cpp.GpwMBD
 NonlocalCorrelation = _cpp.GpwNonlocalCorrelation
 GapwAugmentation = _cpp.GapwAugmentation
 GapwCenter = _cpp.GapwCenter
 GapwKind = _cpp.GapwKind
+GapwTerm = _cpp.GapwTerm
+GapwXcCenter = _cpp.GapwXcCenter
 GpwDft = _cpp.GpwDft
+G0W0Exchange = _cpp.G0W0Exchange
+GpwG0W0Result = _cpp.GpwG0W0Result
+GpwMp2Result = _cpp.GpwMp2Result
 GpwResult = _cpp.GpwResult
 GpwRpaResult = _cpp.GpwRpaResult
 Bands = _cpp.GpwBands
@@ -41,12 +47,17 @@ __all__ = [
     "BandsResult",
     "Dos",
     "DosResult",
+    "G0W0Exchange",
     "GapwAugmentation",
     "GapwCenter",
     "GapwKind",
+    "GapwTerm",
+    "GapwXcCenter",
     "GaussianBasis",
     "GaussianBasisSet",
     "GpwDft",
+    "GpwG0W0Result",
+    "GpwMp2Result",
     "GpwResult",
     "GpwRpaResult",
     "GthNonlocalChannel",
@@ -59,6 +70,7 @@ __all__ = [
     "PeriodicWannierResult",
     "PlusU",
     "PlusUProjector",
+    "XDMReference",
     "integrate_dos_to",
 ]
 if hasattr(_cpp, "CudaGpwDft"):

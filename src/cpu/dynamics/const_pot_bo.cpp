@@ -92,10 +92,10 @@ void matvec(const std::vector<double>& A, int n, const std::vector<double>& x, s
     }
 }
 
-double dot(const std::vector<double>& a, const std::vector<double>& b)
+double dot(const std::vector<double>& a, const std::vector<double>& b, std::size_t n)
 {
     double s = 0.0;
-    for (std::size_t i = 0; i < a.size(); ++i)
+    for (std::size_t i = 0; i < n; ++i)
         s += a[i] * b[i];
     return s;
 }
@@ -113,7 +113,7 @@ void ConstPotBO::require_finite_cell_(const char* option) const
     if (alpha_ != 0.0)
     {
         throw std::invalid_argument(
-            std::string("ConstPotBO: the slab solve is dense and neutral as a whole, it has no ") + option);
+            std::string("ConstPotBO: the slab requires global neutrality and does not support ") + option);
     }
 }
 
@@ -153,27 +153,38 @@ void ConstPotBO::set_field(double Ex, double Ey, double Ez)
 {
     if (!std::isfinite(Ex) || !std::isfinite(Ey) || !std::isfinite(Ez))
         throw std::invalid_argument("ConstPotBO: field Ex, Ey, Ez must be finite [V/Å]");
-    if (Ex != 0.0 || Ey != 0.0 || Ez != 0.0)
-        require_finite_cell_("field");
-    Ex_ = Ex;
-    Ey_ = Ey;
-    Ez_ = Ez;
+    if (Ex != 0.0 || Ey != 0.0)
+        require_finite_cell_("in-plane field (use Ex=Ey=0 for a slab)");
+    if (Ex != Ex_ || Ey != Ey_ || Ez != Ez_)
+    {
+        Ex_ = Ex;
+        Ey_ = Ey;
+        Ez_ = Ez;
+        ++force_revision_;
+    }
 }
 
 void ConstPotBO::set_solver(Solver solver)
 {
-    if (solver != Solver::Cholesky)
-        require_finite_cell_("conjugate-gradient solver");
-    // Only the dense solver keeps a factorization.
     if (solver != solver_)
+    {
+        solver_ = solver;
         matrix_ready_ = false;
-    solver_ = solver;
+        ++force_revision_;
+    }
 }
 
 void ConstPotBO::set_convergence(double tol)
 {
     if (!(tol > 0.0) || !std::isfinite(tol))
         throw std::invalid_argument("ConstPotBO: tol must be finite and > 0");
+    if (use_cg_() && tol < tol_)
+    {
+        // Only finite-cell constraint responses and their Schur factor depend on tol.
+        if (alpha_ == 0.0 && !multipliers_.empty())
+            matrix_ready_ = false;
+        ++force_revision_;
+    }
     tol_ = tol;
 }
 
@@ -181,16 +192,21 @@ void ConstPotBO::set_max_iter(int max_iter)
 {
     if (max_iter < 1)
         throw std::invalid_argument("ConstPotBO: max_iter must be >= 1");
-    max_iter_ = max_iter;
+    if (max_iter != max_iter_)
+    {
+        max_iter_ = max_iter;
+        ++force_revision_;
+    }
 }
 
 void ConstPotBO::set_predictor(int order)
 {
     if (order < 0)
         throw std::invalid_argument("ConstPotBO: predictor order must be >= 0");
-    if (order > 0)
-        require_finite_cell_("predictor");
+    if (order == predictor_order())
+        return;
     aspc_.select_order_(order);
+    last_used_predictor_ = false;
 }
 
 void ConstPotBO::set_thomas_fermi(double l_tf, double site_density)
@@ -290,14 +306,25 @@ void ConstPotBO::build(const BuildContext& ctx)
     last_used_predictor_ = false;
 }
 
+void ConstPotBO::invalidate_inputs(InputChange changes, const BuildContext& /*ctx*/)
+{
+    if (slab_ && changes != InputChange::None)
+    {
+        aspc_.prepare_(n_electrode());
+        last_used_predictor_ = false;
+    }
+}
+
 void ConstPotBO::launch(const LaunchContext& ctx)
 {
     sites_.refresh(ctx, elec_atoms_, "ConstPotBO");
+    const bool use_history =
+        predictor_order() > 0 && !ctx.runtime.exec.initializing_forces && !ctx.runtime.exec.trial_evaluation;
     if (alpha_ != 0.0)
     {
         if (!slab_)
             throw std::logic_error("ConstPotBO: build before launch");
-        launch_slab_(ctx, *slab_);
+        launch_slab_(ctx, *slab_, use_history);
         return;
     }
     if (!matrix_ready_ || rebuild_matrix_every_step_)
@@ -306,13 +333,12 @@ void ConstPotBO::launch(const LaunchContext& ctx)
         matrix_ready_ = true;
     }
     build_rhs_(ctx.frame);
-    const bool use_history = !ctx.runtime.exec.initializing_forces && !ctx.runtime.exec.trial_evaluation;
     solve_(use_history);
     write_charges_(ctx.frame);
     ChargePacker::forward(ctx);
     if (write_electrode_forces_)
         add_electrode_forces_(ctx.frame);
-    if (use_history && predictor_order() > 0)
+    if (use_history)
         aspc_.record(aspc_record_);
 }
 
@@ -336,8 +362,6 @@ void ConstPotBO::destroy(const DestroyContext& /*ctx*/)
     decltype(site_pairs_){}.swap(site_pairs_);
     partials_.clear();
     aspc_.reset();
-    last_iters_ = 0;
-    last_used_predictor_ = false;
 }
 
 double ConstPotBO::total_charge(std::size_t ie) const
@@ -643,18 +667,36 @@ void ConstPotBO::build_rhs_(const cpu::Frame& frame)
     }
 }
 
-int ConstPotBO::cg_solve_(const std::vector<double>& A, int n, const std::vector<double>& b, std::vector<double>& x)
+int ConstPotBO::cg_solve_(const std::vector<double>& A, int n, const std::vector<double>& b, std::vector<double>& x,
+                          bool cold_slab)
 {
     auto& r = cg_r_;
     auto& p = cg_p_;
     auto& Ap = cg_product_;
-    matvec(A, n, x, Ap);
-    for (int i = 0; i < n; ++i)
-        r[static_cast<std::size_t>(i)] = b[static_cast<std::size_t>(i)] - Ap[static_cast<std::size_t>(i)];
-    p = r;
-    double rsold = dot(r, r);
-    const double bnorm = std::sqrt(std::max(dot(b, b), 1e-300));
-    const double tol2 = (tol_ * bnorm) * (tol_ * bnorm);
+    const bool slab = alpha_ != 0.0;
+    const auto recompute_residual = [&] {
+        matvec(A, n, x, Ap);
+        for (int i = 0; i < n; ++i)
+            r[i] = b[i] - Ap[i];
+    };
+    // The uniform compensating charge is zero in reduced coordinates.
+    if (cold_slab)
+    {
+        std::fill_n(x.begin(), n, 0.0);
+        std::copy_n(b.begin(), n, r.begin());
+    }
+    else
+    {
+        recompute_residual();
+    }
+    std::copy_n(r.begin(), n, p.begin());
+    double rsold = dot(r, r, n);
+    const double rhs2 = cold_slab ? rsold : dot(b, b, n);
+    const double bnorm = std::sqrt(slab ? rhs2 : std::max(rhs2, 1e-300));
+    double target = tol_ * bnorm;
+    if (slab)
+        target = std::min(target, kSlabPotentialTolerance);
+    const double tol2 = target * target;
 
     if (rsold <= tol2)
         return 0;
@@ -662,7 +704,9 @@ int ConstPotBO::cg_solve_(const std::vector<double>& A, int n, const std::vector
     for (int it = 0; it < max_iter_; ++it)
     {
         matvec(A, n, p, Ap);
-        const double pAp = dot(p, Ap);
+        const double pAp = dot(p, Ap, n);
+        if (slab && (!(pAp > 0.0) || !std::isfinite(pAp)))
+            throw std::runtime_error("ConstPotBO: invalid slab CG curvature");
         if (!(std::abs(pAp) > 1e-300))
             throw std::runtime_error("ConstPotBO: CG breakdown (p·Ap ≈ 0)");
         const double alpha = rsold / pAp;
@@ -671,9 +715,19 @@ int ConstPotBO::cg_solve_(const std::vector<double>& A, int n, const std::vector
             x[static_cast<std::size_t>(i)] += alpha * p[static_cast<std::size_t>(i)];
             r[static_cast<std::size_t>(i)] -= alpha * Ap[static_cast<std::size_t>(i)];
         }
-        const double rsnew = dot(r, r);
+        const double rsnew = dot(r, r, n);
         if (rsnew <= tol2)
-            return it + 1;
+        {
+            if (!slab)
+                return it + 1;
+            // Roundoff can make the recurrence underestimate the reduced residual.
+            recompute_residual();
+            rsold = dot(r, r, n);
+            if (rsold <= tol2)
+                return it + 1;
+            std::copy_n(r.begin(), n, p.begin());
+            continue;
+        }
         const double beta = rsnew / rsold;
         for (int i = 0; i < n; ++i)
             p[static_cast<std::size_t>(i)] = r[static_cast<std::size_t>(i)] + beta * p[static_cast<std::size_t>(i)];
@@ -701,7 +755,7 @@ void ConstPotBO::solve_(bool use_history)
     if (use_cg_())
     {
         auto& guess = cg_guess_;
-        if (use_history && predictor_order() > 0 && aspc_.predict(guess) && static_cast<int>(guess.size()) == m)
+        if (use_history && aspc_.predict(guess) && static_cast<int>(guess.size()) == m)
         {
             last_used_predictor_ = true;
         }
@@ -718,7 +772,7 @@ void ConstPotBO::solve_(bool use_history)
     }
 
     // ASPC predicts the unconstrained solution, before projection.
-    if (use_history && predictor_order() > 0)
+    if (use_history)
         aspc_record_ = Q_;
 
     // S lambda = t - D^T Q0. Only conq multipliers are group potentials.
@@ -740,7 +794,9 @@ void ConstPotBO::solve_(bool use_history)
     }
 
     // Preserve the raw residual, including the neutrality shift.
-    residual_ = 0.0;
+    // Fixed-charge group potentials already include their multipliers.
+    const bool project = neutral_() && constrained_.empty();
+    offset_ = residual_ = projected_error_ = 0.0;
     total_Q_.assign(groups_.size(), 0.0);
     for (int i = 0; i < m; ++i)
     {
@@ -752,8 +808,13 @@ void ConstPotBO::solve_(bool use_history)
         total_Q_[g] += Q_[i];
         if (!std::isfinite(error) || !std::isfinite(total_Q_[g]))
             throw std::runtime_error("ConstPotBO: nonfinite charge solution");
+        cg_r_[i] = error;
         residual_ = std::max(residual_, std::abs(error));
+        if (project)
+            offset_ += error / m;
     }
+    for (double error : cg_r_)
+        projected_error_ = std::max(projected_error_, std::abs(error - offset_));
 }
 
 void ConstPotBO::write_charges_(cpu::Frame& frame) const

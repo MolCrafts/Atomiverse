@@ -21,12 +21,14 @@ namespace ATV::cpu::md
 
 /// @brief Prescribe uniform translation or rotation of atoms of one type.
 ///
-/// Register the same instance after VelocityVerlet at `initial_integrate`
+/// Register with `sim.set_observer(FixMove{vx, vy, vz, type_id})` for translation.
+/// MD excludes the driven type from both Verlet kicks and drift. The same
+/// component runs after VelocityVerlet at `initial_integrate`
 /// (+200) and at `post_force` (+150). The first drift advances by one
 /// timestep. Origins are unwrapped at build and follow tags through sorting.
 /// Force projection at setup and after each force evaluation leaves the
-/// interaction energy and virial intact. Do not combine with FixLangevin,
-/// whose later forces change the prescribed velocity in the final kick.
+/// interaction energy and virial intact. MD rejects force writers
+/// after projection, including FixLangevin.
 class FixMove : public cpu::Component, public cpu::TimestepConsumer
 {
   public:
@@ -35,7 +37,7 @@ class FixMove : public cpu::Component, public cpu::TimestepConsumer
     ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     /// @brief Consume the enclosing integrator's timestep [time].
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
-    bool timestep_required() const override { return false; }
+    bool timestep_required() const override { return !timestep_; }
     void set_timestep(double timestep) override { timestep_ = checked_timestep(timestep); }
 
     /// @brief Prescribe all three velocity components in the run unit style.
@@ -43,12 +45,16 @@ class FixMove : public cpu::Component, public cpu::TimestepConsumer
     /// @param vy Velocity y [length/time]
     /// @param vz Velocity z [length/time]
     /// @param type_id Atom type to move
-    /// @param dt Timestep [time] used to advance the imposed trajectory
-    FixMove(double vx, double vy, double vz, int type_id, double dt)
-        : motion_(Triple{vx, vy, vz}), type_id_(type_id), timestep_(checked_timestep(dt))
+    /// @param dt Optional timestep [time]. MD supplies the integrator step before build.
+    FixMove(double vx, double vy, double vz, int type_id, std::optional<double> dt = std::nullopt)
+        : motion_(Triple{vx, vy, vz}), type_id_(type_id)
     {
         if (!std::isfinite(vx) || !std::isfinite(vy) || !std::isfinite(vz))
             throw std::invalid_argument("FixMove: velocity vx, vy, vz must be finite");
+        if (type_id < 0)
+            throw std::invalid_argument("FixMove: use a nonnegative atom type_id");
+        if (dt)
+            timestep_ = checked_timestep(*dt);
     }
 
     /// @brief Rotate right-handed about a fixed line in unwrapped space.
@@ -71,8 +77,14 @@ class FixMove : public cpu::Component, public cpu::TimestepConsumer
     [[nodiscard]] std::array<double, 3> axis() const { return rotation().axis; }
     /// @brief Time per turn [time], for rotation only.
     [[nodiscard]] double period() const { return rotation().period; }
-    [[nodiscard]] int type_id() const noexcept { return type_id_; }      ///< Atom type that moves.
-    [[nodiscard]] double timestep() const noexcept { return timestep_; } ///< Timestep [time].
+    [[nodiscard]] int type_id() const noexcept { return type_id_; }                     ///< Atom type that moves.
+    [[nodiscard]] std::optional<double> timestep() const noexcept { return timestep_; } ///< Timestep [time].
+
+    /// @brief External cell changes invalidate the unwrapped origins.
+    bool supports_input_changes(InputChange changes) const override
+    {
+        return Component::supports_input_changes(changes) && !has_input_change(changes, InputChange::Cell);
+    }
 
     /// @brief Origins are local component state; spatial migration is unsupported.
     bool requires_full_frame() const override { return true; }
@@ -122,10 +134,9 @@ class FixMove : public cpu::Component, public cpu::TimestepConsumer
     }
     std::variant<Triple, Rotation> motion_;
     int type_id_;
-    double timestep_;
+    std::optional<double> timestep_;
     std::unordered_map<TagInt, std::array<double, 3>> origins_;
     std::optional<double> origin_time_;
-    bool origin_set_ = false;
     double last_z_ = 0.0;
 };
 

@@ -564,6 +564,20 @@ TEST(CasscfCycle, LowestCurvatureIsEmptyWithoutRotations)
     EXPECT_FALSE(cycle.lowest_curvature().has_value());
 }
 
+TEST(CasscfCycle, GradientScalesEnsembleStepByOccupationAndOrbitalGap)
+{
+    OrbitalInput input;
+    constexpr std::array weights{0.5, 0.5};
+    CasscfCycle cycle(input.ints.view(), input.det, 0, 2, 2, CasscfCycle::Nevpt2Reference{{}, 1e-12}, weights);
+    cycle.casci();
+    cycle.gradient();
+    ASSERT_TRUE(cycle.bfgs.has_value());
+    // Equal mixture of a doubly occupied level and a single excitation:
+    // n0 = 1.5, n1 = 0.5, n2 = 0. Curvatures are 2 (np-nq) (eq-ep).
+    EXPECT_NEAR(cycle.bfgs->inverse(0, 0), 1. / 9, 1e-14);
+    EXPECT_NEAR(cycle.bfgs->inverse(1, 1), 1. / 2, 1e-14);
+}
+
 TEST(CasscfCycle, GradientReusesDensityStorage)
 {
     OrbitalInput input;

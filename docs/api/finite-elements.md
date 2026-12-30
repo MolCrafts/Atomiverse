@@ -13,9 +13,43 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::fem::StaticProblem::set_linear_solver
 
+::: ATV::cpu::fem::StaticProblem::set_contact
+
+::: ATV::cpu::fem::StaticProblem::contact
+
+::: ATV::cpu::fem::RigidPlane
+
+::: ATV::cpu::fem::RigidPlane::normal
+
+::: ATV::cpu::fem::RigidPlane::offset
+
+::: ATV::cpu::fem::kContactCandidate
+
+::: ATV::cpu::fem::kContactResults
+
 ::: ATV::cpu::fem::StaticProblem::unknowns
 
 ::: ATV::cpu::fem::StaticProblem::run
+
+::: ATV::cpu::fem::J2Plasticity
+
+::: ATV::cpu::fem::J2Plasticity::youngs_modulus
+
+::: ATV::cpu::fem::J2Plasticity::poisson_ratio
+
+::: ATV::cpu::fem::J2Plasticity::yield_stress
+
+::: ATV::cpu::fem::J2Plasticity::hardening_modulus
+
+::: ATV::cpu::fem::J2Plasticity::tol
+
+::: ATV::cpu::fem::J2Plasticity::max_iter
+
+::: ATV::cpu::fem::J2Plasticity::set_element
+
+::: ATV::cpu::fem::J2Plasticity::set_linear_solver
+
+::: ATV::cpu::fem::J2Plasticity::run
 
 ::: ATV::cpu::fem::ElasticModes
 
@@ -28,6 +62,8 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::fem::ElasticModes::unknowns
 
 ::: ATV::cpu::fem::ElasticModes::run
+
+::: ATV::cpu::fem::add_brick_mesh
 
 ::: ATV::cpu::fem::Element
 

@@ -5,11 +5,29 @@
 #include "atomiverse/cpu/linalg/matrix.h"
 #include <cstddef>
 #include <deque>
+#include <span>
 #include <utility>
 #include <vector>
 
 namespace ATV::cpu::linalg::internal
 {
+
+/// Bordered Gram solve with reusable LAPACK storage, including the
+/// divide-and-conquer fallback for clustered near-zero eigenvalues.
+class CdiisWorkspace
+{
+  public:
+    explicit CdiisWorkspace(std::size_t depth);
+    /// Solve on the leading count slots. The result lasts until the next solve.
+    std::span<const double> solve(const RealMatrix& gram, std::size_t count);
+    [[nodiscard]] std::span<const double> spectrum() const { return spectrum_; }
+    [[nodiscard]] bool projected() const { return projected_; }
+
+  private:
+    std::vector<double> h_, a_, v_, spectrum_, rhs_, work_;
+    std::vector<int> support_, iwork_;
+    bool projected_ = false;
+};
 
 /// @brief Gaussian CDIIS coefficient policy; other Pulay callers are unchanged.
 /// @param gram Physical-slot residual Gram matrix.
