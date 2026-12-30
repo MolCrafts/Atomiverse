@@ -8,8 +8,8 @@
 
 namespace ATV::python
 {
-// Between runs a slot is immutable. Export it once in caller order and units,
-// then deep-copy the private Frame so even writable column views are detached.
+// A slot is immutable between runs. Keep an export only on a repeat read:
+// a caller sampling once per run pays for just the Frame it receives.
 class ReplicaSnapshots
 {
   public:
@@ -19,18 +19,30 @@ class ReplicaSnapshots
     nb::object read(const Ladder& driver, int index, const nb::object& prototype)
     {
         const auto slot = static_cast<std::size_t>(index);
-        if (slot >= slots_.size() || !slots_[slot].is_valid())
+        if (slot < slots_.size() && slots_[slot].frame.is_valid())
+            return slots_[slot].frame.attr("copy")();
+
+        const auto frame = driver.replica(index);
+        auto copy = prototype.attr("copy")();
+        cpu::to_molpy(frame, *borrow_molpy_frame(copy));
+        slots_.resize(driver.assignment().size());
+        auto& entry = slots_[slot];
+        if (!entry.seen)
         {
-            const auto frame = driver.replica(index);
-            auto copy = prototype.attr("copy")();
-            cpu::to_molpy(frame, *borrow_molpy_frame(copy));
-            slots_.resize(driver.assignment().size());
-            slots_[slot] = std::move(copy);
+            entry.seen = true;
+            return copy;
         }
-        return slots_[slot].attr("copy")();
+        // Never expose the retained buffers, even through writable column views.
+        entry.frame = std::move(copy);
+        return entry.frame.attr("copy")();
     }
 
   private:
-    std::vector<nb::object> slots_;
+    struct Slot
+    {
+        bool seen = false;
+        nb::object frame;
+    };
+    std::vector<Slot> slots_;
 };
 } // namespace ATV::python

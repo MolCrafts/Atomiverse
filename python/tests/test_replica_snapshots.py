@@ -147,6 +147,9 @@ def test_replica_survives_mutation_continuation_and_deletion(kind):
     original = _vectors(held, "")
     velocity = np.array(held["atoms"]["vx"], copy=True)
     edit = driver.replica(2)
+    # Read again after the first repeat, then edit both copies.
+    repeated = driver.replica(2)
+    np.asarray(repeated["atoms"]["vx"])[:] = -42.0
     # A writable column view must be private to this read.
     np.asarray(edit["atoms"]["vx"])[:] = 42.0
     np.testing.assert_array_equal(driver.replica(2)["atoms"]["vx"], velocity)
