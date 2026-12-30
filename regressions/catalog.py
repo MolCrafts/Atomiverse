@@ -2223,6 +2223,17 @@ def silicon_pw(volume, nx=2, *, density_factor=None):
     return pw
 
 
+def _bare_coulomb_ions():
+    # In hydrogen_cell the nearest orbital or density shell is over 0.024 Ry
+    # away in wavefunction cutoff units, beyond all sampled strains.
+    pw = atv.pw.PW(potentials=[atv.pw.CoulombIon(1)], ecut_ry=31.73, xc="PBE", rounded_pw92=True)
+    pw.set_grid((64, 64, 64))
+    pw.set_mixing(0.35)
+    pw.set_convergence(1e-10)
+    pw.set_max_iter(250)
+    return pw
+
+
 def _pw(frame, want):
     evaluator(lambda: silicon_pw(frame.box.volume()))(frame, want)
 
@@ -3400,6 +3411,7 @@ METHODS = [
     Method("xdm", water, energy_only(_xdm), frozenset({SIZE}), (_HF,)),
     Method("xdm-fixed-forces", water, _xdm_fixed_forces, frozenset({FORCE_SYMMETRY}), (_HF,)),
     # plane waves
+    Method("bare-coulomb-ions", hydrogen_cell, evaluator(_bare_coulomb_ions), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5),
     Method("projected-bands", silicon_cell, energy_only(_projected_bands), frozenset({SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5),
     Method("mp3", silicon_cell, evaluator(pw_mp3), frozenset({FORCE}), ("ATV_BUILD_PW",)),
     Method("pw", silicon_cell, _pw, frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),

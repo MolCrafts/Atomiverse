@@ -1399,6 +1399,7 @@ if(ATV_BUILD_PW)
             src/cpu/planewave/internal/xc_builder.cpp
             src/cpu/planewave/internal/veff_builder.cpp
             src/cpu/planewave/internal/davidson.cpp
+            src/cpu/planewave/internal/translation_predictor.cpp
             src/cpu/planewave/internal/paw_augmentation.cpp
             src/cpu/planewave/internal/paw_one_center.cpp
             src/cpu/planewave/internal/paw_overlap.cpp

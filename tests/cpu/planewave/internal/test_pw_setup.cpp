@@ -33,6 +33,80 @@ namespace
 namespace pwt = atv_test::planewave;
 } // namespace
 
+TEST(PwSetup, SetupKbProjectorsRetainsEmptySlotsForBareIons)
+{
+    NcPotentialData ion(cpu::pw::CoulombIon{1});
+    KBProjectors panels;
+    const std::vector<Vec3> positions{{0, 0, 0}, {1, 0, 0}};
+    setup_kb_projectors(panels, {}, ion, positions, 64);
+    ASSERT_EQ(panels.size(), positions.size());
+    EXPECT_TRUE(panels[0].empty());
+    EXPECT_TRUE(panels[1].empty());
+    ion.rho_core.push_back(1);
+    EXPECT_THROW(setup_kb_projectors(panels, {}, ion, positions, 64), std::invalid_argument);
+}
+
+TEST(PwSetup, SetupPwProblemPhasesBareIonsAndSeedsOnlyUniformCharge)
+{
+    const std::array<std::shared_ptr<const electronic::NormConservingPotential>, 1> ions{
+        std::make_shared<cpu::pw::CoulombIon>(1)};
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(4);
+    for (int i = 0; i < 2; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_x)[i] = i;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
+    }
+    PWSetup setup;
+    PWWorkspace ws;
+    setup_pw_problem(frame, ions, 5, {{2, 1, 1}, true, false}, setup, ws);
+    EXPECT_EQ(setup.ions.n_elec, 2);
+    EXPECT_EQ(setup.V_loc_G[0], std::complex<AccReal>{});
+    EXPECT_NEAR(std::abs(ws.rho_G[0] * ws.omega - 2.), 0, 1e-14);
+    // Point ions at fractional x = 0 and 1/4 give S(G) = 1 + (-i)^h.
+    for (int i = 1; i < setup.gv0.count(); ++i)
+    {
+        const auto phase = std::polar(1., -pwt::kPi * setup.gv0.h[i] / 2);
+        const double scale = -4 * pwt::kPi / (ws.omega * setup.gv0.g[i].norm_squared());
+        EXPECT_NEAR(std::abs(setup.V_loc_G[i] - scale * (1. + phase)), 0, 1e-13);
+        EXPECT_EQ(ws.rho_G[i], std::complex<AccReal>{});
+    }
+    ASSERT_EQ(setup.mesh.kb_proj_k.size(), 2u);
+    for (const auto& panels : setup.mesh.kb_proj_k)
+    {
+        ASSERT_EQ(panels.size(), 2u);
+        EXPECT_TRUE(panels[0].empty());
+        EXPECT_TRUE(panels[1].empty());
+    }
+}
+
+TEST(PwSetup, SetupPwProblemFixedBasisKeepsBareAndSmoothProjectorsSeparate)
+{
+    const std::array<std::shared_ptr<const electronic::NormConservingPotential>, 2> providers{
+        std::make_shared<cpu::pw::CoulombIon>(1), std::make_shared<pwt::SampledNc>()};
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(4);
+    for (int i = 0; i < 2; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = i + 1;
+        frame.span(kAtom_x)[i] = i;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
+    }
+    PWSetup setup;
+    PWWorkspace ws;
+    setup_pw_problem(frame, providers, 5, {}, setup, ws);
+    frame.box = cpu::Box::cubic(4.1);
+    PWSetup strained;
+    PWWorkspace sample;
+    setup_pw_problem_fixed_basis(frame, setup.strain_reference(), 5, strained, sample);
+    EXPECT_EQ(strained.ions.species, setup.ions.species);
+    EXPECT_EQ(strained.ions.n_elec, 3);
+    const auto& panels = strained.mesh.kb_proj_k.at(0);
+    EXPECT_TRUE(panels.at(0).empty());
+    EXPECT_EQ(panels.at(1).size(), 1u);
+}
+
 TEST(PwSetup, TranslationPeriodsRespectSpeciesAndWrappedSkewCoordinates)
 {
     // Three copies along a and two along c, with one atom wrapped by -a.

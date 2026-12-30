@@ -43,9 +43,8 @@ constexpr AccReal kRealBlochDefect2 = static_cast<AccReal>(1e-26);
 /// (1/Bohr) when pairing G with −G−2k: double rounding of the reciprocal
 /// lattice, far below any distinct mode spacing.
 constexpr AccReal kReflectionTolerance = static_cast<AccReal>(1e-13);
-/// A warm first Davidson sweep with a squared residual above this (0.01 Ha
-/// residual norm) means the predicted subspace is poor; restart from the
-/// full seed pool.
+/// Maximum squared residual of an intermediate warm predictor (0.01 Ha
+/// residual norm). Larger defects require the full independent seed pool.
 constexpr AccReal kPoorWarmStart2 = static_cast<AccReal>(1e-4);
 /// Squared norm below which a projected correction is numerically zero
 /// (1e-12 in norm, a few ulps of a unit band); same value as the CUDA
@@ -96,9 +95,6 @@ void project_real(Complex* v, std::span<const int> partner)
 
 } // namespace
 
-namespace
-{
-
 // Check Cartesian q too. A displaced sphere may share Γ's integer support.
 std::vector<int> conjugate_indices(const PWWorkspace& ws)
 {
@@ -134,6 +130,8 @@ std::vector<int> conjugate_indices(const PWWorkspace& ws)
     return partner;
 }
 
+namespace
+{
 /// FFT workers for the local part of H·V: one nr-point scratch grid each. Small
 /// grids, grids whose per-worker slices would lose the SIMD alignment, and
 /// calls from inside a parallel region stay serial.
@@ -415,7 +413,14 @@ void DavidsonSolver::prepare(const PWWorkspace& ws, const PWKMesh* mesh, bool pa
     if (ws.nr > 0)
     {
         work_buf_.resize(static_cast<std::size_t>(ws.nr) * fft_workers(n_bands_, ws.nr));
-        wave_fft_.prepare(ws);
+        // A measured plan costs about 0.3 s for both signs and saves
+        // roughly 2 ns per grid point on repeated strided passes. Budget
+        // 30 transforms per band over the SCF (including paired columns).
+        // Use the total panel work so short solves avoid that setup cost.
+        constexpr std::size_t kMeasurePoints = 5'000'000;
+        const auto points = static_cast<std::size_t>(ws.nr) * n_bands_;
+        using Planning = PrunedFFT3D::Planning;
+        wave_fft_.prepare(ws, points >= kMeasurePoints ? Planning::measure : Planning::estimate);
     }
 }
 
@@ -827,9 +832,15 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         const auto worst = form_residuals_(ws, subspace.eigenvalues());
         if (worst <= tolerance2)
             return;
-        // Retry a poor warm start with the full seed pool, as for a stalled
-        // expansion below.
-        if (warm && idavid == 0 && worst > kPoorWarmStart2)
+        // A change of potential can give good orbitals a large initial
+        // residual. Judge a trial predictor after its two corrections,
+        // before paying for independent seeds and their Hamiltonian images.
+        // Only fixed occupations depend solely on the occupied subspace.
+        // Smearing also needs reliable energies to redistribute charge.
+        if (idavid == 0)
+            initial_worst = worst;
+        const bool fixed = refinement == TrialRefinement::fixed_warm || refinement == TrialRefinement::include_seeds;
+        if (warm && idavid == (fixed ? 2 : 0) && worst > kPoorWarmStart2)
             break;
 
         // An unaccepted density changes H again. A fixed-occupation trial
@@ -837,8 +848,6 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         // retry). Carry it forward only once its largest residual is small
         // enough for a warm start. Each avoided block saves H on the new
         // directions and both growing Ritz rotations.
-        if (idavid == 0)
-            initial_worst = worst;
         const bool can_predict =
             warm ? refinement != TrialRefinement::full && idavid == 2
                  : refinement == TrialRefinement::include_seeds && idavid >= 2 && worst <= kPoorWarmStart2;

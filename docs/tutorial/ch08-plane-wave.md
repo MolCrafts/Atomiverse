@@ -89,6 +89,64 @@ pseudopotential ships with the repository at
 `tests/data/pw/Si_lda_nc.upf` (for Si,
 $Z_{\mathrm{val}} = 4$).
 
+### Bare nuclei in a periodic cell
+
+Use `atv.pw.CoulombIon(atomic_number=1)` to treat hydrogen as a proton.
+For $1 \le Z \le 118$ the nucleus contributes $Z$ electrons and the potential
+$-Z/r$ in atomic units. The potential is singular at the origin. There is no
+radial table, frozen core or nonlocal projector. Choose the provider directly
+for a neutral 3D periodic cell. The radial UPF reader still requires smooth
+local data. A mixture can include smooth norm-conserving species.
+
+For cell volume $\Omega$ and $g=|\mathbf G|>0$, Poisson's equation gives
+$v(g)=-4\pi Z/(\Omega g^2)$ and $dv/dg=-2v/g$. Both are set to zero at
+$\mathbf G=0$ because the finite remainder $r(rV+Z)$ vanishes. The usual
+ionic Ewald self and background terms remain. The public results give totals.
+They do not separate the zero mode, projector and Ewald contributions or
+decompose stress by operator.
+
+This displaced hydrogen pair uses positions and box lengths in Å, cutoffs in
+Ry and a fixed FFT grid. The three calls share a converged solution.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+bohr = 1 / 1.8897261245650618  # Å
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(8 * bohr)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.full(2, 1.008))
+xyz = np.array([[3.12, 3.41, 3.72], [4.46, 3.88, 4.07]])
+for axis, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(axis, column * bohr)
+frame["atoms"] = atoms
+pw = atv.pw.PW(potentials=[atv.pw.CoulombIon(1)], ecut_ry=30, ecutrho_ry=120, xc="PBE", rounded_pw92=True)
+pw.set_grid((48, 48, 48))
+pw.set_mixing(0.35)
+pw.set_max_iter(250)
+pw.set_convergence(1e-10)
+result = pw.calc_energy(frame)
+if not result.converged:
+    raise RuntimeError("PW did not converge")
+print(result.energy_ha)  # Ha
+print(pw.calc_forces(frame))  # eV/Å
+print(pw.calc_stress(frame))  # eV/Å³, compression positive, xx yy zz xy xz yz
+```
+
+For closed-shell PBE, `rounded_pw92=True` also uses the local limit for
+exchange and correlation wherever the squared total density gradient
+$|\nabla\rho|^2 \le 10^{-10}\,\mathrm{bohr}^{-8}$. This choice can affect
+the total energy when a cell contains many low-density regions. The default
+keeps the gradient correction at those points.
+
+The nuclear cusp slows plane-wave convergence, especially at larger $Z$.
+For this pair increasing the cutoffs from 30/120 to 60/240 Ry lowers the
+energy by about 0.0141 Ha. Check both cutoffs and the grid for each observable.
+
 ### Nonlinear core correction in Python
 
 For a scalar norm-conserving XML UPF, `core_correction="T"` must accompany

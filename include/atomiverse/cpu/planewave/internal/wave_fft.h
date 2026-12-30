@@ -29,7 +29,8 @@ class WaveFFT
     /// @brief Plan the pruned transforms for the workspace grid (idempotent
     ///        while the grid is unchanged).
     /// @param ws Workspace whose fft_nx/ny/nz and nr define the grid.
-    void prepare(const PWWorkspace& ws);
+    /// @param planning Effort for a new grid. Existing plans are reused.
+    void prepare(const PWWorkspace& ws, PrunedFFT3D::Planning planning = PrunedFFT3D::Planning::estimate);
 
     /// @brief Translate the workspace's bound k-sphere into the pruned box,
     ///        or fall back to the full transform when it does not fit.
@@ -55,6 +56,7 @@ class WaveFFT
   private:
     std::unique_ptr<PrunedFFT3D> pruned_;
     std::vector<int> indices_; // translated grid index per sphere mode
+    void scatter_(const PWWorkspace& ws, const std::complex<AccReal>* psi, fftw_complex* grid) const;
     [[nodiscard]] int index(const PWWorkspace& ws, int mode) const;
 };
 

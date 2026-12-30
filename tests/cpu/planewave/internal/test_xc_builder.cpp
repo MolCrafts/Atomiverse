@@ -725,6 +725,24 @@ TEST(XCBuilder, StepMatchesSinglePointValueForUniformDensity)
     }
 }
 
+TEST(XCBuilder, StepScreensWeakTotalGradientsForRoundedRestrictedPbe)
+{
+    GVectorList modes;
+    PWWorkspace ws;
+    configure(ws, modes, 1);
+    modes.explicit_fft_grid = true;
+    ws.rho_G = xt::xarray<Complex>{1e-5, 1.75e-6, 1.75e-6, 0., 0.};
+    XCBuilder builder(true);
+    builder.prepare(ws);
+    builder.step(ws, cpu::xc::XCType::PBE);
+
+    // rho(x) = 1e-5 + 3.5e-6 cos(pi x), x_j = 6j/8 Bohr. Only j=2,6
+    // have |grad rho|² > 1e-10. Sum (336/8) rho_j eps_xc over j=0..7
+    // with PBE (1996), Eqs. 7, 8, 14 and original PW92, setting s=t=0
+    // at the other six points. Dropping all gradients gives -8.40108e-5 Ha.
+    EXPECT_NEAR(ws.E_xc, -8.68365499580469e-5, 1e-12);
+}
+
 TEST(XCBuilder, StepSpinMatchesSinglePointValueForUniformDensity)
 {
     for (auto type : kFunctionals)

@@ -506,6 +506,7 @@ converged state. `GPWEvaluator` wraps it for the electronic propagators.
 | Bands / DOS post-process | ✓ | ○ | [PW Si₂ paths and meshes][pw-bands] (QE 7.6, fixed and FD, restricted and collinear), [gpw/bands-dos][gpw-bands] |
 | GPW bands / DOS | ✓ | ○ | Si and smeared Na₂ spectra match CP2K 2026.2. Na₂ paths and meshes use analytic local GTH at 150 and 600 Ry with EPS_DEFAULT 1e-7. Grid sampling misses the Na₂ spectral gates and is checked separately for 150 Ry energy stability. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/bands-dos) Frozen DFT+U paths match CP2K 2026.2 for Γ UKS H₃, net and single-s gross Mulliken. [evidence](../../python/tests/test_gpw.py) |
 | PW projected bands and Löwdin populations | ✓ | ○ | [evidence](../../python/tests/test_pw_projected_bands.py) [evidence](../../tests/cpu/planewave/test_projected_bands.cpp) |
+| PW bare Coulomb ions | ✓ | ○ | [evidence](../../tests/cpu/planewave/internal/test_pw_radial_derivatives.cpp) |
 
 ## 7. Validation gaps
 

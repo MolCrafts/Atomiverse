@@ -45,6 +45,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include "atomiverse/cpu/planewave/internal/restricted_bands.h"
 #include "atomiverse/cpu/planewave/internal/solve_key.h"
+#include "atomiverse/cpu/planewave/internal/translation_predictor.h"
 #include "atomiverse/cpu/planewave/internal/ts_dispersion.h"
 #include "atomiverse/cpu/planewave/internal/veff_builder.h"
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
@@ -441,7 +442,7 @@ struct PW::ScfRun
     void smeared();
     void fixed_spin();
     void fixed();
-    void seed_translations();
+    void seed_translations(std::span<std::optional<internal::TranslationPredictor>> translations);
 };
 
 void PW::ScfRun::smeared_spin()
@@ -836,9 +837,20 @@ void PW::ScfRun::fixed_spin()
 // O(G B²) Davidson products by M² over the M sectors. The resulting trial
 // space need not have the right filling across sectors. Always restore
 // independent seeds and solve on the original cell before acceptance.
-void PW::ScfRun::seed_translations()
+void PW::ScfRun::seed_translations(std::span<std::optional<internal::TranslationPredictor>> translations)
 {
-    if (paw || layout.active)
+    bool local_sectors = false;
+    const auto saved = band_ws.point();
+    for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
+    {
+        band_ws.bind(prob.mesh.point(ik));
+        const auto& predictor = translations[ik].emplace(prob.grid(), ws, band_ws, n_bands);
+        local_sectors = local_sectors || predictor.available();
+    }
+    band_ws.bind(saved);
+    // A local sector solve supplies its own orbitals and density.
+    // Otherwise try a repeated ionic motif, including nonlocal projectors.
+    if (local_sectors || layout.active)
         return;
     std::vector<int> rows;
     const auto repeats = internal::translation_periods(frame, prob.ions.atom_species, rows);
@@ -969,8 +981,11 @@ void PW::ScfRun::fixed()
     internal::BandTolerance band_tol{pw.tol()};
     bool trial_only = !band_tol.at_target() && pw.max_iter() > 1;
     bool converge_trial = false;
-    if (trial_only)
-        seed_translations();
+    std::vector<std::optional<internal::TranslationPredictor>> translations(n_kpts);
+    bool allow_translation = trial_only && !paw;
+    bool used_translation = false;
+    if (allow_translation)
+        seed_translations(translations);
     pw.ensure_driver_built_(
         /*veff=*/
         [&] {
@@ -991,10 +1006,16 @@ void PW::ScfRun::fixed()
             const auto target = paw && (!trial_only || band_tol.at_target())
                                     ? internal::band_residual_target(density_target)
                                     : pw.sweep_.band_tolerance;
-            pw.davidson_->set_tolerance(internal::fixed_band_solve_target(target));
+            const auto tolerance = internal::fixed_band_solve_target(target);
+            pw.davidson_->set_tolerance(tolerance);
+            // After the independent pool has tested the filling, never
+            // impose sector occupations again, even if bands have crossed.
+            allow_translation = allow_translation && trial_only;
+            used_translation = false;
             const auto refinement = !trial_only || converge_trial ? TrialRefinement::full
                                     : paw                         ? TrialRefinement::warm_only
                                                                   : TrialRefinement::include_seeds;
+            const auto sector_refinement = band_tol.at_target() ? TrialRefinement::full : TrialRefinement::fixed_warm;
             const auto saved_point = ws.point();
             const auto band_point = band_ws.point();
             pw.density_->begin(ws);
@@ -1007,7 +1028,13 @@ void PW::ScfRun::fixed()
                     compact.bind(prob.mesh.point(ik));
                 auto& orbitals = ws.wfc_k[ik];
                 std::swap(band_ws.wfc, orbitals);
-                pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik], refinement);
+                const AccReal weight = prob.mesh.kg.weights[ik];
+                const bool folded =
+                    allow_translation && translations[ik]->step(band_ws, ws, weight, tolerance, sector_refinement,
+                                                                pw.density_->accumulation());
+                used_translation = used_translation || folded;
+                if (!folded)
+                    pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik], refinement);
                 // Accumulate density on the requested grid.
                 if (compact.fft)
                 {
@@ -1016,11 +1043,11 @@ void PW::ScfRun::fixed()
                     compact.bind(band_point);
                 }
 
-                const AccReal weight = prob.mesh.kg.weights[ik];
                 for (int b = 0; b < n_bands; ++b)
                     e_band += weight * ws.eigenvalues[b] * static_cast<AccReal>(2);
 
-                pw.density_->accumulate_kpoint(ws, weight, n_bands);
+                if (!folded)
+                    pw.density_->accumulate_kpoint(ws, weight, n_bands);
                 if (paw)
                     paw->accumulate(panels[ik], weight, n_bands, nullptr);
                 std::swap(ws.wfc, orbitals);
@@ -1033,7 +1060,11 @@ void PW::ScfRun::fixed()
             {
                 MPI_Allreduce(MPI_IN_PLACE, pw.density_->accumulation(), ws.nr, mpi_real_type(), MPI_SUM,
                               MPI_COMM_WORLD);
-                MPI_Allreduce(MPI_IN_PLACE, &e_band, 1, mpi_real_type(), MPI_SUM, MPI_COMM_WORLD);
+                // Every rank must take the same predictor decision.
+                std::array<AccReal, 2> totals{e_band, static_cast<AccReal>(used_translation)};
+                MPI_Allreduce(MPI_IN_PLACE, totals.data(), 2, mpi_real_type(), MPI_SUM, MPI_COMM_WORLD);
+                e_band = totals[0];
+                used_translation = totals[1] > 0;
             }
 #endif
         },
@@ -1047,11 +1078,13 @@ void PW::ScfRun::fixed()
             // before finish() saves it and applies the Pulay update.
             auto terms = iteration_energy(e_band);
             const auto residual = paw ? paw->finish(ws, *pw.density_, terms.total) : pw.density_->finish(ws);
-            // As for smeared spins, a crossing calls for an independent
-            // seed pool before accepting a sweep. Restore it within one
-            // decade of convergence and on the last allowed iteration.
+            // Finish the cheaper sector prediction to the density target
+            // before transferring to the full space. Ordinary warm starts
+            // restore the independent pool one decade earlier. Always
+            // test for crossings on the last allowed sweep.
             band_tol.tighten(residual);
-            trial_only = residual > 10 * density_target && iter_log + 2 < pw.max_iter();
+            const auto transfer = used_translation ? density_target : 10 * density_target;
+            trial_only = residual > transfer && iter_log + 2 < pw.max_iter();
             // The band schedule can reach its floor several decades before
             // the guarded density. Keep the two-correction Davidson predictor
             // while the density residual falls. Resolve stalled trials and

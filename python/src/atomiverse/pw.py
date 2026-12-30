@@ -32,6 +32,8 @@ Compute forces and stress for a periodic silicon pair at Gamma::
 
 Set ``rounded_pw92=True`` at construction for the published
 rounding of PW92 correlation in the PBE family and ``xc="PW86PBE"``.
+For closed-shell PBE this also omits gradient corrections on the FFT grid
+where the squared total density gradient is at most 1e-10 Bohr⁻⁸.
 The default uses higher-precision coefficients except for
 spin-polarized first-order Methfessel–Paxton (MP1) calculations with
 PBE, PBEsol, RevPBE or RPBE. Those use the published rounding regardless of
@@ -78,7 +80,10 @@ uses PBE's s6 and the inclusive image cutoff in Bohr. Optional ``elements``
 maps atomic numbers to (C6 in Ry Bohr⁶, radius in Bohr) overrides.
 
 ``UpfPseudopotential(path)`` reads a scalar NC UPF once and checks its element,
-valence and physical channels. Both providers use the same PW operators.
+valence and physical channels. Use ``CoulombIon(atomic_number=1)`` for a bare
+proton in a neutral periodic cell. It has no radial grid, projectors or core
+correction. Its potential is −Z/r with zero cell average. Increase both
+cutoffs to check convergence at the nuclear cusp.
 To use multiple providers for one element, set ``atoms.pw_species`` to a
 ``uint64`` column of zero-based indices into ``potentials``. Each selected
 provider must match the atom's ``atomic_number``. Without this column, supply
@@ -133,6 +138,7 @@ PeriodicWannierResult = _cpp.PeriodicWannierResult
 BerryPolarization = _cpp.BerryPolarization
 BerryPolarizationResult = _cpp.BerryPolarizationResult
 NormConservingPotential = _cpp.NormConservingPotential
+CoulombIon = _cpp.CoulombIon
 GthPseudopotential = _cpp.GthPseudopotential
 UpfPseudopotential = _cpp.UpfPseudopotential
 ProjectedBands = _cpp.ProjectedBands
@@ -150,6 +156,7 @@ __all__ = [
     "BandsResult",
     "BerryPolarization",
     "BerryPolarizationResult",
+    "CoulombIon",
     "DfptPhonon",
     "DfptPhononResult",
     "Dos",

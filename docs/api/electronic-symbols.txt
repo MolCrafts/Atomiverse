@@ -30,6 +30,7 @@
 ::: ATV::gpw::xdm_references
 ::: ATV::electronic::KPointList
 ::: ATV::electronic::MonkhorstPack
+::: ATV::electronic::NormConservingPotential
 ::: ATV::cpu::gpw::GpwResult
 ::: ATV::cpu::gpw::GpwResult::fixed_rks_columns
 ::: ATV::cpu::gpw::GpwResult::xdm_pair
@@ -54,6 +55,7 @@
 ::: ATV::cpu::lowdin_spin
 ::: ATV::cpu::pw::BerryPolarization
 ::: ATV::cpu::pw::BerryPolarizationResult
+::: ATV::cpu::pw::CoulombIon
 ::: ATV::cpu::pw::DfptPhonon
 ::: ATV::cpu::pw::DfptPhononResult
 ::: ATV::cpu::pw::Dos

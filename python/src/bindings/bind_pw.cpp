@@ -330,7 +330,9 @@ void bind_method(nb::module_& m, const char* name)
             .def_prop_ro("ecutrho_ry", &PW::ecutrho_ry, "Density cutoff in Ry (default and minimum 4 * ecut_ry).")
             .def_prop_ro("rounded_pw92", &PW::rounded_pw92,
                          "Use the published PW92 rounding in PBE-family correlation "
-                         "(default False). Spin-polarized MP1 with PBE, PBEsol, "
+                         "(default False). Restricted PBE also takes the local limit at squared "
+                         "total density gradients up to 1e-10 Bohr^-8 on the FFT grid. "
+                         "Spin-polarized MP1 with PBE, PBEsol, "
                          "RevPBE or RPBE always uses it. For these four functionals, True also "
                          "retains signed spin densities with fixed or Gaussian occupations. "
                          "PW86PBE accepts rounding but still projects negative spin densities to zero.");
@@ -718,12 +720,16 @@ void bind_pw(nb::module_& m)
                    " Ry, iters=" + std::to_string(r.iterations) + ")";
         });
 
+    using ATV::cpu::pw::CoulombIon;
     using ATV::cpu::pw::GthPseudopotential;
     using ATV::cpu::pw::UpfPseudopotential;
     using ATV::electronic::NormConservingPotential;
     nb::class_<NormConservingPotential>(m, "NormConservingPotential")
         .def_prop_ro("atomic_number", &NormConservingPotential::atomic_number)
         .def_prop_ro("valence", &NormConservingPotential::valence);
+    nb::class_<CoulombIon, NormConservingPotential>(
+        m, "CoulombIon", "Bare point nucleus with potential -Z/r in atomic units. All Z electrons are explicit.")
+        .def(nb::init<int>(), nb::arg("atomic_number"));
     nb::class_<GthPseudopotential, NormConservingPotential>(m, "GthPseudopotential")
         .def(
             "__init__",

@@ -418,3 +418,4 @@ scf.uks-m06-2x,cpu,"OH + 14 waters, M06-2X/def2-SVP forces, level 3",8,AMD EPYC 
 scf.dhf-point,cpu,"10 HF (20 atoms), 6-31G, point nuclei",1,AMD EPYC 9655 96-Core Processor,8.95478,PySCF 2.15.1,67.4508,7.53,324b27954,2026-12-30
 gpw.berry,cpu,"128 H, PBE 160 Ry, 1x1x2",8,AMD EPYC 9655 96-Core Processor,4.79962,CP2K 2026.2,14.903,3.11,a490d64d3,2026-12-30
 gpw.mlwf,cpu,"32 Si atoms, 64 occupied bands, full 2x2x2 mesh",1,AMD EPYC 9655 96-Core Processor,30.4507,CP2K 2026.2 + PySCF 2.15.1 + Wannier90 3.1.0,42.8792,1.41,7dd13a764,2026-12-30
+pw.bare-coulomb-ions,cpu,"128 H, PBE Gamma, 30/120 Ry, 128^3, energy + forces + stress",1,AMD EPYC 9655 96-Core Processor,21.3242,Quantum ESPRESSO 7.6,65.0454,3.05,4089d4c2a,2026-12-30
