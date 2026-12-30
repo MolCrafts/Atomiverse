@@ -105,8 +105,8 @@ class Compiled(NamedTuple):
 
 
 def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
-    forcefield: Any,
-    frame: Any,
+    forcefield: Any = None,
+    frame: Any = None,
     units: str | None = None,
     *,
     reference: Any = None,
@@ -114,8 +114,15 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
     kspace_order: int | None = None,
     kspace_alpha: float | None = None,
     kspace_mesh: tuple[int, int, int] | None = None,
+    pairs: dict | None = None,
+    **martini3: Any,
 ) -> Compiled:
-    """Translate ``forcefield`` against the typed ``frame``, style by style.
+    """Compile a molpy force field or explicit Martini 3 bead tables.
+
+    Use ``compile(forcefield, frame, ...)`` for molpy styles. For Martini 3
+    use ``compile(frame, pairs=..., bonds=..., angles=...)`` with no force
+    field or kspace settings. See :func:`compile_martini3` for the table
+    formats, Frame requirements and dielectric and cutoff options.
 
     Parameters
     ----------
@@ -128,7 +135,12 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         ``Atomistic.to_frame()`` writes a typed molecule. It is not modified.
     units : str, optional
         Unit style of the run the evaluators are for; default
-        :func:`atomiverse.units.units_style`. Parameters are converted from the force field's declared units.
+        :func:`atomiverse.units.units_style` for molpy styles or ``"real"`` for Martini 3.
+    pairs : dict, optional
+        Explicit Martini 3 pair table keyed by unordered bead pairs.
+    **martini3
+        Optional ``bonds``, ``angles``, ``cutoff_nm``, ``dielectric_in`` and
+        ``dielectric_out`` for the explicit pair table.
 
     kspace_accuracy, kspace_order
         Required relative force accuracy and interpolation order for the class2
@@ -150,6 +162,22 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         is present.
     """
     import molpy
+
+    has_kspace = any(x is not None for x in (kspace_accuracy, kspace_order, kspace_alpha, kspace_mesh))
+    if pairs is not None:
+        if forcefield is not None and frame is not None:
+            raise ForceFieldError("supply a Martini 3 Frame and pairs without a force field")
+        beads = frame if frame is not None else forcefield
+        if not isinstance(beads, molpy.Frame):
+            raise TypeError("compile(frame, pairs=...) requires a molpy.Frame")
+        if has_kspace:
+            raise ForceFieldError("kspace settings require a reciprocal pair style")
+        return compile_martini3(
+            beads, pairs=pairs, units="real" if units is None else units, reference=reference, **martini3
+        )
+    if martini3 or forcefield is None or frame is None:
+        raise TypeError("use compile(forcefield, frame) or compile(frame, pairs=...)")
+
     from molpy.ff import style_registry
 
     run_units = _resolve_units(units)
@@ -177,7 +205,7 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         require_domain("coul/long/pme", "kspace")
         if kspace_accuracy is None or kspace_order is None:
             raise ForceFieldError("class2 requires explicit kspace_accuracy and kspace_order")
-    elif any(x is not None for x in (kspace_accuracy, kspace_order, kspace_alpha, kspace_mesh)):
+    elif has_kspace:
         raise ForceFieldError("kspace settings require a reciprocal pair style")
     if frame.box is None:
         raise KeyError("the frame has no box; the neighbor list needs one")
@@ -200,9 +228,9 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         indices = np.asarray(atoms["type_id"])
         if np.any(indices > np.iinfo(np.int32).max):
             raise ForceFieldError("atoms.type_id exceeds the engine integer range")
-        pairs = set(zip(labels, map(int, indices), strict=True))
-        atom_types = dict(pairs)
-        if len(pairs) != len(atom_types) or len(pairs) != len(set(atom_types.values())):
+        identities = set(zip(labels, map(int, indices), strict=True))
+        atom_types = dict(identities)
+        if len(identities) != len(atom_types) or len(identities) != len(set(atom_types.values())):
             raise ForceFieldError("each atoms.type label must correspond to exactly one type_id and vice versa")
     else:
         atom_types = {name: i for i, name in enumerate(sorted(set(labels)))}
@@ -303,6 +331,165 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         if term is not None:
             evaluators.append(term)
     return Compiled(out, evaluators, max(cutoffs) if cutoffs else None, run_units)
+
+
+def compile_martini3(
+    frame: Any,
+    *,
+    pairs: dict,
+    bonds: dict | None = None,
+    angles: dict | None = None,
+    cutoff_nm: float = 1.1,
+    dielectric_in: float = 15.0,
+    dielectric_out: float = math.inf,
+    units: str = "real",
+    reference: Any = None,
+) -> Compiled:
+    """Compile a periodic Martini 3 bead Frame with direct-bond exclusions.
+
+    Only atoms, bonds and angles may contain rows. In each block, supply
+    type labels or nonnegative integer type_id values. If both columns
+    are present, they must correspond one to one within that block.
+    Use the labels as parameter keys whenever present.
+
+    Map each unordered pair of bead labels (or integer type IDs) to
+    (sigma in nm, epsilon in kJ/mol). Map bond types to (r0 in nm, k in
+    kJ/mol/nm²) and angle types to (theta0 in degrees, k in kJ/mol).
+    The stretches and squared-cosine bends both include a factor of 1/2.
+    Charges and masses belong to the input Frame in its declared units.
+    Both dielectric arguments are relative permittivities. The default
+    exterior is conducting. No mixing, switching or tail terms are added.
+
+    Returns a separate Frame with compact type IDs and the combined pair,
+    then any bond and angle evaluators. Recompile after changing types,
+    topology or parameters. Register a neighbor list covering the returned
+    cutoff in run units.
+    """
+    from atomiverse.units import _reference
+
+    if "units_style" not in frame.meta:
+        raise ForceFieldError("declare the source units_style on the Martini 3 Frame")
+    if "atoms" not in frame or not frame["atoms"].n_rows:
+        raise ForceFieldError("supply a nonempty atoms block")
+    if frame.box is None or not all(frame.box.pbc):
+        raise ForceFieldError("supply a fully periodic box")
+    if not (0 < cutoff_nm < math.inf and 0 < dielectric_in < math.inf and dielectric_out > 0):
+        raise ForceFieldError("supply positive cutoff and dielectrics, finite except for the exterior")
+    for key in frame.keys():  # noqa: SIM118 - a Frame has no iterator
+        if key not in ("atoms", "bonds", "angles") and frame[key].n_rows:
+            raise ForceFieldError(f"unsupported Martini 3 block: {key}")
+    if ("nrexcl" in frame.meta and frame.meta["nrexcl"] != 1) or any(
+        key in frame.meta for key in ("exclusions", "special_bonds")
+    ):
+        raise ForceFieldError("only direct-bond exclusions (nrexcl=1) are supported")
+
+    def column(block, key):
+        if key not in block:
+            raise ForceFieldError(f"missing required Martini 3 column {key}")
+        valid = block.validity(key)
+        if valid is not None and not all(valid):
+            raise ForceFieldError(f"missing values in {key}")
+        return _column(block, key)
+
+    def identities(block):
+        ids = column(block, "type_id") if "type_id" in block else None
+        if ids is not None and (ids.dtype.kind not in "iu" or np.any(ids < 0)):
+            raise ForceFieldError("supply nonnegative integer type_id values")
+        if "type" not in block:
+            if ids is None:
+                raise ForceFieldError("supply type labels or type_id")
+            return ids
+        labels = column(block, "type")
+        if any(not isinstance(label, str) or not label for label in labels):
+            raise ForceFieldError("supply nonempty type labels")
+        if ids is not None:
+            mapping = set(zip(labels, ids, strict=True))
+            if len(mapping) != len(set(labels)) or len(mapping) != len(set(ids)):
+                raise ForceFieldError("type and type_id must correspond one to one")
+        return labels
+
+    work = frame.copy()
+    atoms = work["atoms"]
+    for key in ("x", "y", "z", "mass", "charge"):
+        values = column(atoms, key)
+        if not np.isfinite(values).all() or (key == "mass" and np.any(values <= 0)):
+            raise ForceFieldError(f"invalid Martini 3 atoms.{key}")
+    for key in ("id", "tag"):
+        if key in atoms:
+            tags = column(atoms, key)
+            if (
+                tags.dtype.kind not in "iu"
+                or np.any(tags < 0)
+                or np.any(tags > np.iinfo(np.int32).max)
+                or len(np.unique(tags)) != atoms.n_rows
+            ):
+                raise ForceFieldError(f"supply unique nonnegative i32 atoms.{key} values")
+            atoms[key] = tags.astype(np.int32)
+    names, indices = np.unique(identities(atoms), return_inverse=True)
+    atoms["type_id"] = indices.reshape(-1).astype(np.uint64)
+    out = _driver_frame(work, {})
+    run_units = _resolve_units(units)
+    reference = reference or _reference(frame)
+    args = reference._args() if reference else (None, "")
+    if out.meta["units_style"] != run_units:
+        _cpp._convert_frame_units(out, run_units, *args)
+    conv = _Converter({}, "real", run_units, args)
+    length = 10 * conv.factor("L")
+    energy = conv.factor("E") / 4.184
+    cutoff = cutoff_nm * length
+    matrix = np.asarray(out.box.matrix)
+    if (
+        not np.isfinite(matrix).all()
+        or np.linalg.det(matrix) <= 0
+        or np.any(2 * cutoff * np.linalg.norm(np.linalg.inv(matrix), axis=1) >= 1)
+    ):
+        raise ForceFieldError("supply a valid periodic box wider than twice the cutoff")
+
+    rows = []
+    for i, first in enumerate(names):
+        for j in range(i, len(names)):
+            second = names[j]
+            key = (first, second)
+            reverse = (second, first)
+            if key not in pairs and reverse not in pairs:
+                raise ForceFieldError(f"missing Martini 3 pair {key}")
+            if key in pairs and reverse in pairs and not np.array_equal(pairs[key], pairs[reverse]):
+                raise ForceFieldError(f"conflicting reversed pair {key}")
+            sigma, epsilon = pairs[key] if key in pairs else pairs[reverse]
+            if not (0 < sigma < math.inf and 0 <= epsilon < math.inf):
+                raise ForceFieldError(f"invalid Martini 3 pair {key}")
+            rows.append(_cpp.LJTypeCoeff(i, j, epsilon * energy, sigma * length))
+    # CODATA 2018 e² N_A/(4 pi epsilon_0) in kJ nm/mol for charges in e.
+    coulomb = 138.93545764438198 * conv.factor("E*L/Q^2") * 10 / (4.184 * dielectric_in)
+    terms = [_cpp._PairMartini3(rows, cutoff, coulomb, dielectric_out / dielectric_in)]
+    for category, params in (("bond", bonds), ("angle", angles)):
+        name, ends = _BLOCKS[category]
+        if name not in work or not work[name].n_rows:
+            continue
+        block = work[name]
+        endpoints = [column(block, end) for end in ends]
+        if any(col.dtype.kind not in "iu" or np.any(col < 0) or np.any(col >= atoms.n_rows) for col in endpoints):
+            raise ForceFieldError(f"{name} require zero-based atom rows")
+        if np.any(np.diff(np.sort(np.stack(endpoints), axis=0), axis=0) == 0):
+            raise ForceFieldError(f"{name} require distinct endpoints")
+        labels, kinds = np.unique(identities(block), return_inverse=True)
+        if params is None or not set(labels).issubset(params):
+            raise ForceFieldError(f"missing {category} type parameters")
+        table = np.asarray([params[label] for label in labels], dtype=float)
+        if table.shape != (len(labels), 2) or not np.isfinite(table).all() or np.any(table[:, 1] < 0):
+            raise ForceFieldError(f"invalid {category} parameters")
+        equilibrium, stiffness = table.T
+        k = stiffness * (energy / 2)
+        if category == "bond":
+            if np.any(equilibrium <= 0):
+                raise ForceFieldError("bond lengths must be positive")
+            terms.append(_cpp.BondHarmonic((k / length**2).tolist(), (equilibrium * length).tolist()))
+        else:
+            if np.any((equilibrium < 0) | (equilibrium > 180)):
+                raise ForceFieldError("angle must be in [0, 180] degrees")
+            terms.append(_cpp.AngleCosineSquared(k.tolist(), np.deg2rad(equilibrium).tolist()))
+        out[name] = _topology(block, ends, kinds.reshape(-1).astype(np.uint64))
+    return Compiled(out, terms, cutoff, run_units)
 
 
 # ── Styles and units ─────────────────────────────────────────────────────
@@ -811,4 +998,4 @@ def _periodic_dihedrals(block: Any, f_k: float, f_phase: float, out: Any) -> Any
     return _make_bonded("dihedral", "periodic", table)
 
 
-__all__ = ["Compiled", "ForceFieldError", "compile"]
+__all__ = ["Compiled", "ForceFieldError", "compile", "compile_martini3"]

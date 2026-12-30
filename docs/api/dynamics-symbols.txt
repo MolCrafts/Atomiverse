@@ -5,7 +5,9 @@
 ::: ATV::cpu::ADP
 ::: ATV::cpu::AGNI
 ::: ATV::cpu::AngleCharmm
+::: ATV::cpu::AngleDipole
 ::: ATV::cpu::AngleFourier
+::: ATV::cpu::AngleFourierSimple
 ::: ATV::cpu::AngleGaussian
 ::: ATV::cpu::AngleMM3
 ::: ATV::cpu::AngleMM3::K
@@ -28,6 +30,7 @@
 ::: ATV::cpu::bias::MetadynamicsHistory1D
 ::: ATV::cpu::bias::OPES1D
 ::: ATV::cpu::BondFeneExpand
+::: ATV::cpu::BondFeneNM
 ::: ATV::cpu::BondGaussian
 ::: ATV::cpu::BondHarmonic
 ::: ATV::cpu::BondHarmonicRestrain
@@ -41,9 +44,11 @@
 ::: ATV::cpu::ChargeSites
 ::: ATV::cpu::DihedralHelix
 ::: ATV::cpu::DihedralCosineSquaredRestricted
+::: ATV::cpu::DihedralSpherical
 ::: ATV::cpu::DihedralTable
 ::: ATV::cpu::DihedralTableCut
 ::: ATV::cpu::DipolarShape
+::: ATV::cpu::EAM
 ::: ATV::cpu::DispersionD3
 ::: ATV::cpu::ElastanceObserver
 ::: ATV::cpu::electrodes::ChargeASPC
@@ -69,6 +74,7 @@
 ::: ATV::cpu::FramePairs
 ::: ATV::cpu::GbObc1
 ::: ATV::cpu::GbObc2
+::: ATV::cpu::ImproperDistanceHarmonic
 ::: ATV::cpu::ImproperUmbrella
 ::: ATV::cpu::IonLigand
 ::: ATV::cpu::IonRadial
@@ -126,6 +132,7 @@
 ::: ATV::cpu::kAtomInducedDipole
 ::: ATV::cpu::kInducedDipoleColumn
 ::: ATV::cpu::md::FixSmdCvel
+::: ATV::cpu::md::FixSpringCouple
 ::: ATV::cpu::md::FixSpringSelf
 ::: ATV::cpu::md::FixSpringTether
 ::: ATV::cpu::md::FixViscous
@@ -182,6 +189,7 @@
 ::: ATV::cpu::PairLJSmooth
 ::: ATV::cpu::PairLJSoft
 ::: ATV::cpu::PairLocalDensity
+::: ATV::cpu::PairMartini3
 ::: ATV::cpu::PairMieCut
 ::: ATV::cpu::PairMorseSmoothLinear
 ::: ATV::cpu::PairSDK
@@ -206,7 +214,8 @@
 ::: ATV::cpu::path::Rest2::coeffs
 ::: ATV::cpu::path::kAtomSolute
 ::: ATV::cpu::path::Remd
-::: ATV::cpu::path::Remd::slot_frame
+::: ATV::cpu::path::Remd::assignment
+::: ATV::cpu::path::Remd::replica
 ::: ATV::cpu::PbSphere
 ::: ATV::cpu::path::Rpmd
 ::: ATV::cpu::path::Rpmd::pile_seed
@@ -217,6 +226,7 @@
 ::: ATV::cpu::PimInducedDipole::dipole_tags
 ::: ATV::cpu::PimInducedDipole::force_revision
 ::: ATV::cpu::ReaxFFBonds
+::: ATV::cpu::SphericalTerm
 ::: ATV::cpu::Tersoff
 ::: ATV::cpu::TersoffModified
 ::: ATV::cpu::ThreeBodyTable

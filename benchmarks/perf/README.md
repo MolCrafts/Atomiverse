@@ -500,6 +500,7 @@ thread).
 | `semiempirical.nddo-energy-cold-cuda` | `semiempirical/nddo_energy.cu` | as above | `am1 rm1` | fresh CUDA method, `run()` (energy, charges); CPU twin, net charge, monomer pins |
 | `semiempirical.nddo-energy-warm-cuda` | `semiempirical/nddo_energy.cu` | as above | `am1 rm1` | `--steps` (20) `run()` calls on one CUDA method; same checks |
 | `semiempirical.nddo-energy-resident-cuda` | `semiempirical/nddo_energy.cu` | as above | `am1 rm1` | `--steps` (20) resident Evaluate steps requesting energy only; same checks |
+| `semiempirical.dftb0-3ob-cpu` | `semiempirical/dftb0_3ob_cpu.cpp` | SEMIEMPIRICAL | `urea` | Non-SCC molecular 3ob-3-1 forces and net charge check. `--size` counts molecules in a finite cut of a tetragonal crystal. |
 | `semiempirical.dftb0-periodic-cpu` | `semiempirical/dftb0_periodic_cpu.cpp` | SEMIEMPIRICAL | `forces diamond` | Neutral mio-1-1 forces and net charge check. Default `forces` uses `--size` waters (128) on a 3×1×1 mesh. For `--variant diamond --size 4`, the size is the number of conventional cells per axis and must divide 8. The mesh has 8/size points per axis before time-reversal folding. |
 | `semiempirical.nddo-forces-cold-cpu` | `semiempirical/nddo_forces_cpu.cpp` | SEMIEMPIRICAL | `am1 rm1 mndo pm3` | fresh CPU method, `forces()`; net force, finite-difference force, monomer pins |
 | `semiempirical.nddo-forces-warm-cpu` | `semiempirical/nddo_forces_cpu.cpp` | SEMIEMPIRICAL | `<method>-fixed|moving` | `--steps` (20) calls on one CPU method; cold restart at the final geometry |
@@ -520,6 +521,20 @@ Python package.
 
 How to measure, compare and capture is in
 [docs/developer/profiling.md](../../docs/developer/profiling.md).
+
+### vibration
+
+`vibration.phonon-polarizations-cpu` measures a 201-point path from
+−½ to ½ along an alternating C/Si chain (32 basis sites, 64 and 68 Å
+bonds). Eight repeats give a 256-site supercell. The LJ Hessian is
+prepared before warm-up. The default `modes` variant retains both
+complex arrays and checks Hermiticity and column orthonormality after
+timing. Use `--variant frequencies` for eigenvalues only. For a shorter
+profile, `--size 16` keeps the same path with 128 supercell sites.
+
+```bash
+atv_perf run --case vibration.phonon-polarizations-cpu --variant modes --size 32 --threads 1 --warmup 1 --repeats 5 --json -
+```
 
 ## Separate executables
 

@@ -12,6 +12,13 @@ call `QEq::run(frame, "metal")` after registering the atom types. In MD,
 attach the component at `pre_force` to refresh charges as atoms move. It then
 needs a neighbor list that covers its cutoff.
 
+For [neutral shielded charges](../tutorial/ch20-hf-properties-environment.md#neutral-shielded-qeq),
+use `set_type(type, chi, eta, gamma)` for every type. Supply the full hardness
+in energy per charge squared and positive shielding in inverse length.
+The all-atom solve uses one process, zero lower radius and no external
+field. In Python, `sim.set_observer(model)` installs the pre-force update.
+Supply forces separately.
+
 ::: ATV::cpu::md::QEq
 
 ::: ATV::cuda::md::QEq
@@ -571,6 +578,8 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 ## Displaced cosine angles
 
 ::: ATV::cpu::AngleCosineShift
+
+::: ATV::cpu::AngleCosineShiftExp
 
 ## Squared cosine angles
 

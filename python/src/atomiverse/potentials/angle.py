@@ -16,11 +16,18 @@ CosinePeriodic = _cpp.AngleCosinePeriodic
 #: Displaced cosine with per-type depth (shift) or amplitude (delta) and theta0 [rad].
 CosineShift = _cpp.AngleCosineShift
 
+#: Exponentially shaped bend with per-type Umin [energy], theta0 [rad] and signed a.
+CosineShiftExp = _cpp.AngleCosineShiftExp
+
 #: Squared cosine difference with per-type K [energy] and theta0 [rad].
 CosineSquared = _cpp.AngleCosineSquared
 
+#: Permanent dipole restraint on ordered (dipole, reference, dummy) triples.
+Dipole = _cpp.AngleDipole
+
 Charmm = _cpp.AngleCharmm
 Fourier = _cpp.AngleFourier
+FourierSimple = _cpp.AngleFourierSimple
 Gaussian = _cpp.AngleGaussian
 MM3 = _cpp.AngleMM3
 NanotubeBend = _cpp.AngleNanotubeBend
@@ -35,8 +42,11 @@ __all__ = [
     "Cosine",
     "CosinePeriodic",
     "CosineShift",
+    "CosineShiftExp",
     "CosineSquared",
+    "Dipole",
     "Fourier",
+    "FourierSimple",
     "Gaussian",
     "Harmonic",
     "NanotubeBend",
@@ -45,6 +55,8 @@ __all__ = [
 ]
 
 if hasattr(_cpp, "AngleClass2"):
+    #: Ordered class-II bends with independent bond-bond and bond-angle references.
     Class2 = _cpp.AngleClass2
+    #: Supply theta0 in radians. Keyword-only k5 and k6 default to zero (quartic).
     Class2Coeff = _cpp.AngleClass2Coeff
     __all__ += ["Class2", "Class2Coeff"]
