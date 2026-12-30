@@ -27,6 +27,7 @@
 #include "atomiverse/cpu/observe/esp_charges.h"
 #include "atomiverse/cpu/observe/lowdin.h"
 #include "atomiverse/cpu/scf/adc.h"
+#include "atomiverse/cpu/scf/bse.h"
 #include "atomiverse/cpu/scf/counterpoise.h"
 #include "atomiverse/cpu/scf/dmet.h"
 #include "atomiverse/cpu/scf/f12.h"
@@ -1508,6 +1509,19 @@ ATV_CALL("eom-ip-ea-ccsd", waters, 2, {
 ATV_CALL("cvs-eom-ip-ccsd", waters, 2, {
     auto hf = rhf();
     return CCSD{hf}.cvs_eom_ip_ccsd(frame, frame.nlocal() / 3).energy_ev.front();
+});
+// atv_perf run --case scf.bse-cpu --size 15 --threads 1 --warmup 1 --repeats 1
+// 15 STO-3G waters at 4 Å, RHF (1e-11, 1e-9) through five full singlet strengths.
+// AMD EPYC 9655, one thread, five alternating pairs. Native best 9.01843 s,
+// PySCF 2.15.1 best 80.3481 s (RKS HF, all dRPA poles, GWExact, exact ERI
+// factors, BSE.kernel, 225 trial vectors, residual 1e-9 Ha).
+ATV_CALL("bse", waters, 15, {
+    auto reference = rhf();
+    reference.set_convergence(1e-11, 1e-9);
+    const auto hf = solved(std::move(reference), frame);
+    const auto states = BSE<RHF>{hf}.solve(5);
+    const auto& f = states.oscillator_strength;
+    return std::sqrt(std::inner_product(f.begin(), f.end(), f.begin(), 0.));
 });
 ATV_CALL("g0w0", waters, 4, {
     const auto hf = solved(rhf(), frame);

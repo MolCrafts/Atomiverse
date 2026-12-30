@@ -390,3 +390,4 @@ component.improper.distance,force-fields/distance-dependent-improper-restraint,L
 component.pair.buffered-147,force-fields/amoeba-buffered-14-7-van-der-waals,LAMMPS,--size 26 --threads 1 --repeats 5
 md.wall-lj93-moving,molecular-dynamics/linearly-moving-lj-9-3-wall,LAMMPS,--threads 1
 md.dihedral-cosine-shift-exp,force-fields/exponential-shifted-cosine-torsion,LAMMPS,--size 36 --steps 15 --threads 1
+scf.bse,excited-states/bse-g0w0,PySCF,--size 15 --threads 1
