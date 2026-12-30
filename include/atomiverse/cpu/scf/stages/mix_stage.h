@@ -146,6 +146,7 @@ class MixStage : public cpu::Component
     void reset(bool enabled, int start, int depth)
     {
         diis_ = linalg::internal::DIISMixer(depth, 0, 0);
+        restricted_error_scale_ = 1.;
         use_diis_ = enabled;
         diis_start_iter_ = start;
         if (S_.size() && X_.size())
@@ -164,6 +165,7 @@ class MixStage : public cpu::Component
         switched_ = false;
     }
 
+    double restricted_error_scale_ = 1.; ///< Common scale for the single-channel CDIIS history only.
     bool restricted_;
     bool use_diis_;
     int diis_start_iter_;
