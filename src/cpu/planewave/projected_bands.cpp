@@ -43,12 +43,32 @@ ProjectedBandsResult ProjectedBands::compute(const PW& method, const Frame& fram
     const auto& ions = setup.ions;
     const auto& mesh = setup.mesh;
     const auto& ws = *solver.workspace_;
+    for (std::size_t i = 0; i < ions.positions.size(); ++i)
+    {
+        const auto& nc = *ions.species[ions.atom_species[i]];
+        if (!nc.nwfc)
+        {
+            throw std::invalid_argument("ProjectedBands: atom " + std::to_string(i) +
+                                        " (Z=" + std::to_string(nc.atomic_number) +
+                                        ") requires a potential with atomic orbitals (PP_CHI)");
+        }
+    }
+    auto grid = setup.grid();
+    grid.local_potential = ws.V_loc_G;
+    const auto state = internal::extract_final_bands(grid, ions, mesh, ws.density(), ws.wfc, solver, scf, 0, ws.wfc_k);
+    return internal::project_bands(setup, state, method.spin_polarized());
+}
+
+ProjectedBandsResult internal::project_bands(const PWSetup& setup, const FinalBandState& state, bool spin_polarized)
+{
+    const auto& ions = setup.ions;
+    const auto& mesh = setup.mesh;
+    const auto& scf = state.reference_result;
     ProjectedBandsResult out;
     out.energy_ha = scf.energy_ha;
     out.e_entropy_ha = scf.e_entropy / 2;
     out.scf_converged = scf.converged;
-    out.spins =
-        method.spin_polarized() ? std::vector<std::string>{"up", "down"} : std::vector<std::string>{"restricted"};
+    out.spins = spin_polarized ? std::vector<std::string>{"up", "down"} : std::vector<std::string>{"restricted"};
     out.k_weights = mesh.kg.weights;
     for (const auto& k : mesh.kg.kpoints)
         out.kfrac.push_back({k[0], k[1], k[2]});
@@ -58,12 +78,6 @@ ProjectedBandsResult ProjectedBands::compute(const PW& method, const Frame& fram
     for (std::size_t i = 0; i < atoms; ++i)
     {
         const auto& nc = *ions.species[ions.atom_species[i]];
-        if (!nc.nwfc)
-        {
-            throw std::invalid_argument("ProjectedBands: atom " + std::to_string(i) +
-                                        " (Z=" + std::to_string(nc.atomic_number) +
-                                        ") requires a potential with atomic orbitals (PP_CHI)");
-        }
         for (int iw = 0; iw < nc.nwfc; ++iw)
         {
             const int l = nc.lchi[iw];
@@ -78,9 +92,6 @@ ProjectedBandsResult ProjectedBands::compute(const PW& method, const Frame& fram
             }
         }
     }
-    auto grid = setup.grid();
-    grid.local_potential = ws.V_loc_G;
-    const auto state = internal::extract_final_bands(grid, ions, mesh, ws.density(), ws.wfc, solver, scf, 0, ws.wfc_k);
     const auto ns = out.spins.size();
     const auto nk = out.kfrac.size();
     const auto na = components.size();

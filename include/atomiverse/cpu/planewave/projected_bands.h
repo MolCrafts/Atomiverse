@@ -27,6 +27,12 @@ struct ProjectedBandsResult
     xt::xtensor<double, 2> populations;       ///< Projected electrons [spin,atom].
 };
 
+namespace internal
+{
+/// Project the certified blocks of the entire mesh without repeating the ground-state solve.
+ProjectedBandsResult project_bands(const PWSetup& setup, const FinalBandState& state, bool spin_polarized);
+} // namespace internal
+
 /// @brief Symmetric Löwdin projection onto scalar norm-conserving pseudo-atomic orbitals.
 class ProjectedBands
 {
