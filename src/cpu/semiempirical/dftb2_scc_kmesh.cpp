@@ -192,7 +192,7 @@ std::pair<std::vector<double>, CplxMatrix> diagonalize_fock_k(CplxMatrix& H, con
     CplxMatrix C;
     linalg::eigh_hermitian(H, eps, C);
     if (orthogonal)
-        *orthogonal = C;
+        std::copy_n(C.data(), C.size(), orthogonal->data());
     // Solve L† C = C' as Cᵀ U† = C'ᵀ.
     const Cplx one(1, 0);
     ztrsm_("R", "U", "C", "N", &n, &n, reinterpret_cast<const double*>(&one), reinterpret_cast<const double*>(L.data()),
@@ -206,7 +206,7 @@ std::pair<std::vector<double>, CplxMatrix> diagonalize_fock_k(CplxMatrix& H, con
 void occupied_product_k(const CplxMatrix& L, const CplxMatrix& R, int n_occ, CplxMatrix& P)
 {
     const int n = static_cast<int>(L.shape(0));
-    P = xt::empty<Cplx>({n, n});
+    P.resize(L.shape());
     const Cplx two(2, 0);
     const Cplx zero(0, 0);
     zgemm_("C", "N", &n, &n, &n_occ, reinterpret_cast<const double*>(&two), reinterpret_cast<const double*>(R.data()),
@@ -214,15 +214,14 @@ void occupied_product_k(const CplxMatrix& L, const CplxMatrix& R, int n_occ, Cpl
            reinterpret_cast<double*>(P.data()), &n);
 }
 
-linalg::RealMatrix fixed_count_screening(linalg::RealMatrix& response, const std::vector<double>& slope,
-                                         const internal::GammaLattice& gam)
+void fixed_count_screening(linalg::RealMatrix& response, const std::vector<double>& slope,
+                           const internal::GammaLattice& gam, linalg::RealMatrix& system)
 {
     const auto atoms = slope.size();
     // Eliminate the common chemical potential at fixed electron count:
     // R_N = R_mu - slope slopeᵀ / sum(slope). Set the diagonal by the
     // constant-potential null mode, including the insulating limit.
     const double total = std::accumulate(slope.begin(), slope.end(), 0.);
-    linalg::RealMatrix gamma = xt::empty<double>({atoms, atoms});
     for (std::size_t a = 0; a < atoms; ++a)
     {
         for (std::size_t b = 0; b < a; ++b)
@@ -233,10 +232,28 @@ linalg::RealMatrix fixed_count_screening(linalg::RealMatrix& response, const std
             response(a, a) -= response(a, b);
             response(b, b) -= response(a, b);
         }
-        for (std::size_t b = 0; b < atoms; ++b)
-            gamma(a, b) = gam.pair(static_cast<int>(a), static_cast<int>(b));
     }
-    return xt::linalg::inv(xt::eye<double>(atoms) + xt::linalg::dot(response, gamma));
+    // GammaLattice stores contiguous rows, RealMatrix stores columns.
+    const int n = gam.size();
+    linalg::internal::gemm('N', 'T', n, n, n, 1., response.data(), n, gam.row(0), n, 0., system.data(), n);
+    for (int a = 0; a < n; ++a)
+        system(a, a) += 1.;
+}
+
+} // namespace
+
+void internal::dftb2::TrialCharges::prepare(std::size_t nk, std::size_t bands, std::size_t atoms)
+{
+    basis_.resize(nk);
+    for (auto& u : basis_)
+        u.resize({bands, bands});
+    for (auto* matrix : {&scaled_, &left_, &right_})
+        matrix->resize({bands, bands});
+    response_.resize({atoms, atoms});
+    lu_.resize({atoms, atoms});
+    slope_.resize(atoms);
+    factors_.resize(bands);
+    pivots_.resize(atoms);
 }
 
 /// Frozen independent-particle response for the Anderson residual only.
@@ -247,30 +264,26 @@ linalg::RealMatrix fixed_count_screening(linalg::RealMatrix& response, const std
 /// With G_t = U diag(g_t) U†, summing Re[G_t(a,b) G_(1-t)(b,a)] over
 /// AO blocks costs O(n^2) per node after two O(n^3) products. No transition
 /// tensor is needed. The physical populations still use Mulliken charges.
-linalg::RealMatrix charge_screening(const internal::Dftb2Filling& filling, double mu,
-                                    const std::vector<CplxMatrix>& basis, const std::vector<std::vector<double>>& eps,
-                                    const std::vector<int>& ao0, const internal::GammaLattice& gam)
+void internal::dftb2::TrialCharges::factor(const Dftb2Filling& filling, double mu,
+                                           const std::vector<std::vector<double>>& eps, const std::vector<int>& ao0,
+                                           const GammaLattice& gam)
 {
     const int n = filling.bands();
-    const auto atoms = static_cast<std::size_t>(gam.size());
+    const auto atoms = slope_.size();
     const double width = filling.width();
-    linalg::RealMatrix response = xt::zeros<double>({atoms, atoms});
-    std::vector<double> slope(atoms);
-    CplxMatrix scaled = xt::empty<Cplx>({n, n});
-    CplxMatrix left;
-    CplxMatrix right;
-    std::vector<double> factors(n);
-    for (std::size_t k = 0; k < basis.size(); ++k)
+    response_.fill(0.);
+    std::ranges::fill(slope_, 0.);
+    for (std::size_t k = 0; k < basis_.size(); ++k)
     {
         const double weight = filling.points()[k].weight;
-        const auto& u = basis[k];
+        const auto& u = basis_[k];
         const auto* occ = filling.occupations().data() + k * n;
         for (std::size_t a = 0; a < atoms; ++a)
         {
             for (int i = ao0[a]; i < ao0[a + 1]; ++i)
             {
                 for (int j = 0; j < n; ++j)
-                    slope[a] += weight * std::norm(u(i, j)) * occ[j] * (1 - 0.5 * occ[j]) / width;
+                    slope_[a] += weight * std::norm(u(i, j)) * occ[j] * (1 - 0.5 * occ[j]) / width;
             }
         }
 
@@ -279,14 +292,14 @@ linalg::RealMatrix charge_screening(const internal::Dftb2Filling& filling, doubl
             {
                 const double x = (eps[k][j] - mu) / width;
                 // occupied_product_k supplies the factor two.
-                factors[j] = 0.5 * std::exp(x > 0 ? (t - 1) * x : t * x) / (1 + std::exp(-std::abs(x)));
+                factors_[j] = 0.5 * std::exp(x > 0 ? (t - 1) * x : t * x) / (1 + std::exp(-std::abs(x)));
             }
             for (int i = 0; i < n; ++i)
             {
                 for (int j = 0; j < n; ++j)
-                    scaled(i, j) = factors[j] * u(i, j);
+                    scaled_(i, j) = factors_[j] * u(i, j);
             }
-            occupied_product_k(scaled, u, n, result);
+            occupied_product_k(scaled_, u, n, result);
         };
 
         // Fold t about 1/2 and use t=s²/2 to resolve the low-temperature
@@ -298,8 +311,8 @@ linalg::RealMatrix charge_screening(const internal::Dftb2Filling& filling, doubl
         for (std::size_t q = 0; q < std::size(nodes); ++q)
         {
             const double t = 0.5 * nodes[q] * nodes[q];
-            propagate(t, left);
-            propagate(1 - t, right);
+            propagate(t, left_);
+            propagate(1 - t, right_);
             const double scale = 4 * weight * weights[q] * nodes[q] / width;
             for (std::size_t a = 0; a < atoms; ++a)
             {
@@ -308,58 +321,41 @@ linalg::RealMatrix charge_screening(const internal::Dftb2Filling& filling, doubl
                     for (int i = ao0[a]; i < ao0[a + 1]; ++i)
                     {
                         for (int j = ao0[b]; j < ao0[b + 1]; ++j)
-                            response(a, b) += scale * (left(i, j) * std::conj(right(i, j))).real();
+                            response_(a, b) += scale * (left_(i, j) * std::conj(right_(i, j))).real();
                     }
                 }
             }
         }
     }
 
-    return fixed_count_screening(response, slope, gam);
+    fixed_count_screening(response_, slope_, gam, lu_);
+    const int count = gam.size();
+    if (cxxlapack::getrf(count, count, lu_.data(), count, pivots_.data()) != 0)
+        throw std::runtime_error("DFTB2 multi-k: singular charge response");
+    factored_ = true;
 }
 
-/// Own the first orthogonal orbitals until the first rejected SCC step,
-/// then retain only the atom-space inverse for the rest of this solve.
-class TrialCharges
+void internal::dftb2::TrialCharges::screen(const Dftb2Filling& filling, double mu,
+                                           const std::vector<std::vector<double>>& eps, const std::vector<int>& ao0,
+                                           const GammaLattice& gam, const std::vector<double>& dq,
+                                           std::vector<double>& dq_out)
 {
-  public:
-    TrialCharges(bool thermal, std::size_t nk, int pairs, int bands)
-        : basis(thermal && pairs > 0 && pairs < bands ? nk : 0)
-    {
-    }
+    if (!factored_)
+        factor(filling, mu, eps, ao0, gam);
 
-    CplxMatrix* orbitals(std::size_t k) { return basis.empty() ? nullptr : &basis[k]; }
+    // Only the trial update solves (I + R_N gamma) delta = dq_out - dq.
+    // The criterion has already tested the unscreened Mulliken residual.
+    const int n = gam.size();
+    for (int a = 0; a < n; ++a)
+        dq_out[a] -= dq[a];
+    if (cxxlapack::getrs('N', n, 1, lu_.data(), n, pivots_.data(), dq_out.data(), n) != 0)
+        throw std::runtime_error("DFTB2 multi-k: charge screening solve failed");
+    for (int a = 0; a < n; ++a)
+        dq_out[a] += dq[a];
+}
 
-    void screen(const internal::Dftb2Filling& filling, std::optional<double> mu_ev,
-                const std::vector<std::vector<double>>& eps_k, const std::vector<int>& ao0,
-                const internal::GammaLattice& gam, const std::vector<double>& dq, std::vector<double>& dq_out,
-                std::vector<double>& scratch)
-    {
-        const auto n = dq.size();
-        if (!basis.empty() && mu_ev)
-        {
-            screening = charge_screening(filling, *mu_ev, basis, eps_k, ao0, gam);
-            basis.clear();
-        }
-        if (screening)
-        {
-            // Only the trial update sees (I + R_N gamma)^-1. The criterion
-            // has already tested the full, unscreened Mulliken residual.
-            for (std::size_t a = 0; a < n; ++a)
-                scratch[a] = dq_out[a] - dq[a];
-            for (std::size_t a = 0; a < n; ++a)
-            {
-                dq_out[a] = dq[a];
-                for (std::size_t b = 0; b < n; ++b)
-                    dq_out[a] += (*screening)(a, b) * scratch[b];
-            }
-        }
-    }
-
-  private:
-    std::vector<CplxMatrix> basis;
-    std::optional<linalg::RealMatrix> screening;
-};
+namespace
+{
 
 /// P += Σ_o C_o C_o† over the lowest n_occ orbitals.
 void add_occupied_density(const CplxMatrix& C, int n_occ, CplxMatrix& P)
@@ -459,7 +455,7 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
     std::vector<CplxMatrix> Ck(nk);
     std::vector<std::vector<double>> eps_k(nk);
     std::optional<double> mu_ev;
-    TrialCharges trial(periodic_filling.has_value(), nk, n_occ, n_ao);
+    trial.reset();
     std::vector<double> atom_shift;
     std::vector<double> q_ao;
 
@@ -522,8 +518,8 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
         },
         [&] { dq = dq_out; },
         [&] {
-            if (periodic_filling)
-                trial.screen(*periodic_filling, mu_ev, eps_k, ao0, gam, dq, dq_out, atom_shift);
+            if (mu_ev)
+                trial.screen(*periodic_filling, *mu_ev, eps_k, ao0, gam, dq, dq_out);
             dq = mixer.next(dq, dq_out);
         });
     iterations = outcome.iterations;

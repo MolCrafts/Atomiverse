@@ -1,13 +1,22 @@
 /// @file tests/cpu/semiempirical/test_dftb2_scc_kmesh.cpp
 /// @brief Unit tests of the k-point charge loop of DFTB2 (src/cpu/semiempirical/dftb2_scc_kmesh.cpp).
 
+#include "../../../src/cpu/semiempirical/dftb2_workspace.h"
+
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <numbers>
+#include <numeric>
+#include <span>
+#include <vector>
 
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 
 #include "cpu/semiempirical/qm_molecule_helpers.h"
+#include "support/reference.h"
 
 using namespace ATV;
 using namespace ATV::cpu::semiempirical;
@@ -29,4 +38,195 @@ TEST(DFTB2, SetKPointsShiftsAnEvenMeshToGamma)
     EXPECT_GT(std::abs(energy(2, true, true) - energy(2, false, true)), 1e-4);
     EXPECT_NEAR(energy(2, true, true), energy(2, true, false), 1e-10);
     EXPECT_DOUBLE_EQ(energy(3, true, true), energy(3, false, true));
+}
+
+TEST(TrialCharges, ScreenReusesOrbitalsAndRebuildsTheResponseForEachGeometry)
+{
+    namespace se = ATV::cpu::semiempirical::internal;
+    se::Dftb2Filling filling({.mesh = {3, 1, 1}}, 2, 1.);
+    const std::vector<std::vector<double>> levels(2, {0., 0.});
+    for (std::size_t k = 0; k < levels.size(); ++k)
+        filling.set_spectrum(k, levels[k]);
+    const auto mu = filling.fill(1);
+    ASSERT_TRUE(mu);
+    se::dftb2::TrialCharges trial;
+    trial.prepare(2, 2, 2);
+    const auto* storage = trial.orbitals(0)->data();
+    ASSERT_NE(storage, nullptr);
+    for (double separation : {1., 2.})
+    {
+        const double u[] = {10., 10.};
+        const double x[] = {0., separation};
+        const double zeros[] = {0., 0.};
+        const se::GammaLattice gam(2, u, x, zeros, zeros, cpu::Box::cubic(12.), false, 10., 1e-10);
+        trial.reset();
+        for (std::size_t k = 0; k < levels.size(); ++k)
+        {
+            auto* basis = trial.orbitals(k);
+            ASSERT_NE(basis, nullptr);
+            ASSERT_EQ(basis->size(), 4u);
+            basis->fill(0.);
+            (*basis)(0, 0) = (*basis)(1, 1) = 1.;
+        }
+        EXPECT_EQ(trial.orbitals(0)->data(), storage);
+        // Each site has slope 1/2 at half filling and kT = 1 eV.
+        // The fixed-count projection preserves this eigenvalue on (1,-1).
+        for (double residual : {1., .25})
+        {
+            std::vector<double> out{residual, -residual};
+            trial.screen(filling, *mu, levels, {0, 1, 2}, gam, {0., 0.}, out);
+            const double expected = residual / (1. + .5 * (u[0] - gam.pair(0, 1)));
+            EXPECT_NEAR(out[0], expected, 1e-12);
+            EXPECT_NEAR(out[1], -expected, 1e-12);
+            EXPECT_EQ(trial.orbitals(0), nullptr);
+        }
+    }
+}
+
+namespace
+{
+// DFTB+ 26.1, mio-1-1 C(s,p), neutral restricted SCC, no dispersion,
+// max 300 iterations, tolerance 1e-9 e, Ewald 1e-11, Fermi 3000 K (kBT in Ha),
+// IndependentKFilling=No. Per mesh: detailed.out Total energy, results.tag
+// mermin_energy, gross_atomic_charges, forces, stress and filling.
+// Converted with 27.211386245988 eV/Ha and 1.8897261245650618 bohr/angstrom.
+struct GraphiteRow
+{
+    electronic::MonkhorstPack mesh;
+    std::vector<int> weights;
+    double internal{}, free{};
+    std::array<double, 36> charges{};
+    std::array<std::array<double, 3>, 36> forces{};
+    std::array<double, 9> stress{};
+    std::vector<double> occupations{};
+};
+
+class ThermalGraphite : public testing::Test
+{
+  protected:
+    cpu::Frame frame{36};
+    DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::lattice, 0, 1, 3000.};
+    std::array<GraphiteRow, 5> rows{{
+        {{}, {1}},
+        {{.mesh = {3, 1, 1}}, {2, 1}},
+        {{.mesh = {3, 1, 1}, .time_reversal = false}, {1, 1, 1}},
+        {{.mesh = {2, 2, 2}}, {1, 1, 1, 1}},
+        {{.mesh = {2, 2, 2}, .time_reversal = false}, {1, 1, 1, 1, 1, 1, 1, 1}},
+    }};
+
+    void SetUp() override
+    {
+        atv_test::Reference in("dftb2_fermi_periodic");
+        for (auto& row : rows)
+        {
+            row.occupations.resize(row.weights.size() * 144);
+            std::span occupations(row.occupations);
+            in(row.internal, row.free, row.charges, row.forces, row.stress, occupations);
+        }
+
+        constexpr double a = 2.46, c = 6.70, height = a * std::numbers::sqrt3 / 2;
+        auto cell = Mat3::diagonal(3 * a, 3 * height, c);
+        cell(0, 1) = -3 * a / 2;
+        frame.box = cpu::Box(cell);
+        constexpr double basis[][3] = {{0, 0, 0}, {1. / 3, 2. / 3, 0}, {1. / 3, 2. / 3, .5}, {2. / 3, 1. / 3, .5}};
+        int atom = 0;
+        for (int i = 0; i < 3; ++i)
+        {
+            for (int j = 0; j < 3; ++j)
+            {
+                for (const auto& site : basis)
+                {
+                    const double t = atom + 1;
+                    frame.span(kAtom_atomic_number)[atom] = 6;
+                    frame.span(kAtom_x)[atom] = a * (i + site[0] - (j + site[1]) / 2) + .011 * std::sin(t * 1.3);
+                    frame.span(kAtom_y)[atom] = height * (j + site[1]) + .011 * std::sin(t * 2.1);
+                    frame.span(kAtom_z)[atom] = c * site[2] + .011 * std::sin(t * 3.7);
+                    ++atom;
+                }
+            }
+        }
+        method.set_convergence(1e-9);
+        method.set_max_iter(300);
+        method.set_ewald(12., 1e-11);
+    }
+};
+} // namespace
+
+TEST_F(ThermalGraphite, CalcEnergySharesOneChemicalPotentialAcrossTheMesh)
+{
+    std::array<double, 5> energies{};
+    for (std::size_t i = 0; i < rows.size(); ++i)
+    {
+        SCOPED_TRACE(i);
+        const auto& row = rows[i];
+        method.set_k_points(row.mesh);
+        EXPECT_TRUE(method.last_occupations().empty());
+        const auto result = method.calc_energy(frame);
+        ASSERT_TRUE(result.converged);
+        energies[i] = method.last_energy();
+        EXPECT_NEAR(method.last_internal_energy(), row.internal, 1e-5);
+        EXPECT_NEAR(energies[i], row.free, 1e-5);
+        EXPECT_NEAR(frame.meta.get(kEnergy), row.free, 1e-5);
+        EXPECT_NEAR(result.energy_ha * 27.211386245988, row.free, 1e-5);
+        EXPECT_NEAR(method.last_internal_energy() - energies[i],
+                    3000 * (1.380649e-23 / 1.602176634e-19) * method.last_entropy(), 1e-12);
+        const auto charges = method.last_charges();
+        ASSERT_EQ(charges.size(), row.charges.size());
+        for (std::size_t a = 0; a < charges.size(); ++a)
+            EXPECT_NEAR(charges[a], row.charges[a], 1e-5) << a;
+        const auto occ = method.last_occupations();
+        ASSERT_EQ(occ.size(), row.occupations.size());
+        for (std::size_t j = 0; j < occ.size(); ++j)
+            EXPECT_NEAR(occ[j], row.occupations[j], 1e-5) << j;
+        double electrons = 0, deviation = 0;
+        for (std::size_t k = 0; k < row.weights.size(); ++k)
+        {
+            const auto point = occ.subspan(144 * k, 144);
+            const double count = std::accumulate(point.begin(), point.end(), 0.);
+            electrons += row.weights[k] * count;
+            deviation = std::max(deviation, std::abs(count - 144));
+        }
+        EXPECT_NEAR(electrons / std::accumulate(row.weights.begin(), row.weights.end(), 0), 144., 1e-9);
+        EXPECT_NEAR(method.last_electron_count(), 144., 1e-9);
+        if (row.weights.size() == 2)
+            EXPECT_GT(deviation, 1e-3);
+    }
+    EXPECT_NEAR(energies[1], energies[2], 1e-9);
+    EXPECT_NEAR(energies[3], energies[4], 1e-9);
+    method.set_k_points({});
+    EXPECT_TRUE(method.last_occupations().empty());
+    method.calc_energy(frame);
+    EXPECT_EQ(method.last_occupations().size(), 144u);
+    EXPECT_NEAR(method.last_energy(), energies[0], 1e-9);
+}
+
+TEST_F(ThermalGraphite, CalcForcesMatchesMerminGradient)
+{
+    for (const auto& row : rows)
+    {
+        SCOPED_TRACE(row.weights.size());
+        method.set_k_points(row.mesh);
+        method.calc_forces(frame);
+        EXPECT_NEAR(frame.meta.get(kEnergy), row.free, 1e-5);
+        for (int a = 0; a < frame.nlocal(); ++a)
+        {
+            EXPECT_NEAR(frame.span(kAtom_fx)[a], row.forces[a][0], 1e-4);
+            EXPECT_NEAR(frame.span(kAtom_fy)[a], row.forces[a][1], 1e-4);
+            EXPECT_NEAR(frame.span(kAtom_fz)[a], row.forces[a][2], 1e-4);
+        }
+    }
+}
+
+TEST_F(ThermalGraphite, CalcStressMatchesAllTensorComponents)
+{
+    constexpr std::array voigt{0, 3, 4, 3, 1, 5, 4, 5, 2};
+    for (const auto& row : rows)
+    {
+        SCOPED_TRACE(row.weights.size());
+        method.set_k_points(row.mesh);
+        const auto stress = method.calc_stress(frame);
+        EXPECT_NEAR(frame.meta.get(kEnergy), row.free, 1e-5);
+        for (std::size_t i = 0; i < voigt.size(); ++i)
+            EXPECT_NEAR(stress[voigt[i]], row.stress[i], 1e-5);
+    }
 }

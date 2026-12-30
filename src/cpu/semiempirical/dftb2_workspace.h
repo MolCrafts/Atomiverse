@@ -41,6 +41,31 @@ inline constexpr const char* kDftbSpinHowto = "; call set_spin(basis_data::kDftb
 /// Retained iterates in the Anderson charge mixer (dimensionless).
 inline constexpr int kSccMixDepth = 6;
 
+/// Storage persists across launches. The first rejected iterate of each
+/// geometry supplies the spectrum for its frozen charge response.
+class TrialCharges
+{
+  public:
+    void prepare(std::size_t nk, std::size_t bands, std::size_t atoms);
+    void reset() { factored_ = false; }
+    CplxMatrix* orbitals(std::size_t k) { return basis_.empty() || factored_ ? nullptr : &basis_[k]; }
+
+    void screen(const Dftb2Filling& filling, double mu, const std::vector<std::vector<double>>& eps,
+                const std::vector<int>& ao0, const GammaLattice& gam, const std::vector<double>& dq,
+                std::vector<double>& dq_out);
+
+  private:
+    void factor(const Dftb2Filling& filling, double mu, const std::vector<std::vector<double>>& eps,
+                const std::vector<int>& ao0, const GammaLattice& gam);
+
+    std::vector<CplxMatrix> basis_;
+    CplxMatrix scaled_, left_, right_;
+    linalg::RealMatrix response_, lu_;
+    std::vector<double> slope_, factors_;
+    std::vector<int> pivots_;
+    bool factored_ = false;
+};
+
 /// Converged solution of the 3ob charge loop.
 struct Scc3obResult
 {
@@ -115,6 +140,7 @@ struct DFTB2::Workspace
 
     std::optional<internal::Gfn1Filling> filling;
     std::optional<internal::Dftb2Filling> periodic_filling;
+    internal::dftb2::TrialCharges trial;
     std::vector<double> scaled;
     int pairs = -1;
     template <class Lookup>
@@ -139,6 +165,10 @@ struct DFTB2::Workspace
                     scaled.reserve(static_cast<std::size_t>(n) * n);
                 periodic_filling.emplace(owner->k_points_, n, owner->electronic_temperature_ * units::kB_ev_per_k);
             }
+            if (internal::dftb2::beyond_gamma(owner->k_points_) && occupied > 0 && occupied < n)
+                trial.prepare(periodic_filling->points().size(), n, frame.nlocal());
+            else
+                trial = {};
             owner->occupations_.reserve(periodic_filling->occupations().size());
             return;
         }

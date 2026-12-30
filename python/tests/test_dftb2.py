@@ -1,7 +1,5 @@
 """DFTB2 k mesh validation and periodic result layout."""
 
-from pathlib import Path
-
 import molpy
 import numpy as np
 import pytest
@@ -125,98 +123,29 @@ def test_d3_options():
     assert d.dispersion is None
 
 
-# DFTB+ 26.1, mio-1-1 C(s,p), neutral restricted SCC, no dispersion,
-# max 300 iterations, tolerance 1e-9 e, Ewald 1e-11, Fermi 3000 K
-# (kBT in Ha), IndependentKFilling=No. Distorted AB graphite below.
-# Concatenated per mesh in this order: detailed.out Total energy, results.tag
-# mermin_energy, gross_atomic_charges, forces, stress and filling. Conversion
-# factors: 27.211386245988 eV/Ha and 1.8897261245650618 bohr/angstrom.
-_MESHES = [
-    ((1, 1, 1), True, [1]),
-    ((3, 1, 1), True, [2, 1]),
-    ((3, 1, 1), False, [1] * 3),
-    ((2, 2, 2), True, [1] * 4),
-    ((2, 2, 2), False, [1] * 8),
-]
-
-
-@pytest.fixture
-def graphite():
-    cell = np.array([[2.46, 0, 0], [-1.23, 1.23 * np.sqrt(3), 0], [0, 0, 6.70]])
-    basis = np.array([[0, 0, 0], [1 / 3, 2 / 3, 0], [1 / 3, 2 / 3, 0.5], [2 / 3, 1 / 3, 0.5]])
-    xyz = np.vstack([np.add(basis, [i, j, 0]) for i in range(3) for j in range(3)]) @ cell
-    xyz += 0.011 * np.sin(np.outer(np.arange(1, 37), [1.3, 2.1, 3.7]))
-    frame = molpy.Frame(
-        {
-            "atoms": {
-                "atomic_number": np.full(36, 6, dtype=np.uint32),
-                **dict(zip("xyz", xyz.T.copy(), strict=True)),
-            }
-        }
-    )
-    frame.box = molpy.Box(molpy.core.Cell.matrix((cell.T * [3, 3, 1]).tolist()))
-    frame.meta["units_style"] = "electronic"
+def test_periodic_fermi_results(hydrogen):
     method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, electronic_temperature=3000)
-    method.set_convergence(1e-9)
-    method.set_max_iter(300)
-    method.set_ewald(12.0, 1e-11)
-    return method, frame
+    method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
+    result = method.calc_energy(hydrogen)
+    assert result.converged and method.electronic_temperature == 3000
+    assert result.energy_ha * 27.211386245988 == pytest.approx(hydrogen.meta["energy"], abs=1e-12)
+    assert method.last_electron_count() == pytest.approx(2, abs=1e-9)
+    assert method.last_occupations().shape == (4,)
+    assert method.last_charges().shape == (2,)
+    assert method.calc_forces(hydrogen).shape == (2, 3)
+    assert len(method.calc_stress(hydrogen)) == 6
 
 
-@pytest.fixture(params=range(len(_MESHES)), ids=["gamma", "folded3", "full3", "folded8", "full8"])
-def thermal_cell(request, graphite):
-    method, frame = graphite
-    mesh, fold, weights = _MESHES[request.param]
-    method.set_k_points(atv.semiempirical.MonkhorstPack(mesh, time_reversal=fold))
-    data = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/dftb2_fermi_periodic.npy")
-    sizes = [155 + 144 * len(w) for _, _, w in _MESHES]
-    row = np.split(data, np.cumsum(sizes)[:-1])[request.param]
-    return method, frame, np.array(weights) / sum(weights), row
-
-
-def test_calc_energy_periodic_fermi(thermal_cell):
-    method, frame, weights, row = thermal_cell
-    result = method.calc_energy(frame)
-    assert result.converged
-    np.testing.assert_allclose(
-        [method.last_internal_energy(), method.last_energy(), frame.meta["energy"], result.energy_ha * 27.211386245988],
-        row[[0, 1, 1, 1]],
-        atol=1e-5,
-        rtol=0,
-    )
-    ts = 3000 * (1.380649e-23 / 1.602176634e-19) * method.last_entropy()
-    assert method.last_internal_energy() - method.last_energy() == pytest.approx(ts, abs=1e-12)
-    np.testing.assert_allclose(method.last_charges(), row[2:38], atol=1e-5, rtol=0)
-    occ = method.last_occupations()
-    np.testing.assert_allclose(occ, row[155:], atol=1e-5, rtol=0)
-    per_k = occ.reshape(-1, 144).sum(axis=1)
-    assert weights @ per_k == pytest.approx(144, abs=1e-9)
-    assert method.last_electron_count() == pytest.approx(144, abs=1e-9)
-    if len(weights) == 2:
-        assert np.max(abs(per_k - 144)) > 1e-3
-
-
-def test_calc_forces_periodic_fermi(thermal_cell):
-    method, frame, _, row = thermal_cell
-    np.testing.assert_allclose(method.calc_forces(frame), row[38:146].reshape(36, 3), atol=1e-4, rtol=0)
-    assert frame.meta["energy"] == pytest.approx(row[1], abs=1e-5)
-
-
-def test_calc_stress_periodic_fermi(thermal_cell):
-    method, frame, _, row = thermal_cell
-    stress = np.array(method.calc_stress(frame))
-    np.testing.assert_allclose(stress[[0, 3, 4, 3, 1, 5, 4, 5, 2]], row[146:155], atol=1e-5, rtol=0)
-    assert frame.meta["energy"] == pytest.approx(row[1], abs=1e-5)
-
-
-def test_set_k_points_invalidates_thermal_stress_and_scc(graphite):
-    method, frame = graphite
+def test_set_k_points_invalidates_thermal_stress_and_scc(hydrogen):
+    frame = hydrogen
+    frame["atoms"]["atomic_number"] = np.array([6, 8], dtype=np.uint32)
+    method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, electronic_temperature=3000)
     stress = method.calc_stress(frame)
     method.set_k_points(method.k_points)
     np.testing.assert_array_equal(method.last_stress(), stress)
     assert method.last_scc_iterations() > 0
     assert method.last_scc_residual() > 0
-    assert len(method.last_mulliken_spin()) == 36
+    assert len(method.last_mulliken_spin()) == 2
 
     method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
     np.testing.assert_array_equal(method.last_stress(), np.zeros(6))
@@ -226,19 +155,11 @@ def test_set_k_points_invalidates_thermal_stress_and_scc(graphite):
     assert np.isnan([method.last_energy(), method.last_internal_energy()]).all()
 
 
-def test_thermal_mesh_changes_and_failure(graphite):
-    method, frame = graphite
-    energies = []
-    for i in (0, 1, 2, 3, 4, 0):
-        mesh, fold, weights = _MESHES[i]
-        method.set_k_points(atv.semiempirical.MonkhorstPack(mesh, time_reversal=fold))
-        assert len(method.last_occupations()) == 0
-        method.calc_energy(frame)
-        assert len(method.last_occupations()) == len(weights) * 144
-        energies.append(method.last_energy())
-    np.testing.assert_allclose(
-        [energies[0], energies[1], energies[3]], [energies[5], energies[2], energies[4]], atol=1e-9, rtol=0
-    )
+def test_periodic_fermi_failed_solve(hydrogen):
+    frame = hydrogen
+    frame["atoms"]["atomic_number"] = np.array([6, 8], dtype=np.uint32)
+    method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, electronic_temperature=3000)
+    method.calc_energy(frame)
     method.set_max_iter(1)
     with pytest.raises(RuntimeError, match="SCC did not converge"):
         method.calc_energy(frame)
