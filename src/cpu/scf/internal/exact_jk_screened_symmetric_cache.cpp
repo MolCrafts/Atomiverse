@@ -20,6 +20,8 @@ constexpr int width = Vec::size;
 
 void ExactJK::ScreenedCache::prepare(const ShellBlockPairList& pairs, int n)
 {
+    const auto nao = static_cast<std::size_t>(n);
+    p.resize(nao * (nao + 1) / 2);
     const auto blocks = pairs.blocks.size();
     if (pairs.pairs.size() == blocks * (blocks + 1) / 2)
         return;
@@ -33,8 +35,7 @@ void ExactJK::ScreenedCache::prepare(const ShellBlockPairList& pairs, int n)
         const auto& block = pairs.blocks[s];
         offsets[s + 1] = offsets[s] + (spherical ? 2 * block.l + 1 : block.n_cart);
     }
-    const auto nao = static_cast<std::size_t>(n);
-    bounds.resize(nao * (nao + 1) / 2);
+    bounds.resize(p.size());
     for (const auto& pair : pairs.pairs)
     {
         const int first = offsets[pair.sj];
@@ -49,7 +50,6 @@ void ExactJK::ScreenedCache::prepare(const ShellBlockPairList& pairs, int n)
         if (bounds[ab] == 0.0)
             skipped += ab + 1;
     }
-    p.resize(bounds.size());
     exchange.resize(nao * nao);
     panel.resize(nao * nao);
     partial.resize(omp_get_max_threads());
@@ -86,9 +86,17 @@ void ExactJK::ScreenedCache::prepare(const ShellBlockPairList& pairs, int n)
         {
             if (upper * bounds[cd] < pairs.threshold)
                 continue;
-            if (runs.empty() || runs.back().c != c || runs.back().last != d)
-                runs.push_back({c, d, d, cd - d});
-            ++runs.back().last;
+            // A screened gap shorter than one SIMD batch contains only
+            // zeros. Span it to share the exchange reductions and scalar
+            // tail across both runs, always within the same ket row.
+            if (runs.empty() || runs.back().c != c || d - runs.back().last >= width)
+            {
+                runs.push_back({c, d, d + 1, cd - d});
+            }
+            else
+            {
+                runs.back().last = d + 1;
+            }
         }
         // A gap in this traversal is guaranteed zero in the S8 cache.
         // Borrow just enough of a gap to replace a scalar tail with one
@@ -116,7 +124,7 @@ void ExactJK::ScreenedCache::prepare(const ShellBlockPairList& pairs, int n)
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel over the packed integrals
 bool ExactJK::ScreenedCache::contract_symmetric(int n, int rank, int ranks, std::span<const double> eri,
-                                                const double* pj, const double* pk, const double* sk,
+                                                const double* pk, const double* sk,
                                                 std::vector<std::vector<double>>& js,
                                                 std::vector<std::vector<double>>& ks)
 {
@@ -130,16 +138,7 @@ bool ExactJK::ScreenedCache::contract_symmetric(int n, int rank, int ranks, std:
     }
 
     const auto nn = static_cast<std::size_t>(n) * n;
-    const auto np = static_cast<std::size_t>(n) * (n + 1) / 2;
-    // Fold both orientations even when the Coulomb density is nonsymmetric.
-    std::size_t index = 0;
-    for (int a = 0; a < n; ++a)
-    {
-        for (int b = 0; b < a; ++b, ++index)
-            p[index] = pj[a + b * n] + pj[b + a * n];
-        p[index++] = pj[a + a * n];
-    }
-
+    const auto np = p.size();
     // Apply the exchange prefactor once per density entry, as in the
     // direct worker, instead of once per integral.
     std::transform(pk, pk + nn, exchange.begin(), [scale = sk[0]](double x) { return scale * x; });

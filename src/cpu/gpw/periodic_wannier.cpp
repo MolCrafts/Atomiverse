@@ -1,9 +1,8 @@
 /// @file cpu/gpw/periodic_wannier.cpp
-/// @brief Multi-k Marzari–Vanderbilt MLWF on frozen GPW multi-k RKS orbitals.
+/// @brief Multi-k Marzari–Vanderbilt MLWF on frozen GPW Bloch orbitals.
 
 #include "atomiverse/cpu/gpw/periodic_wannier.h"
 
-#include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/electronic/wannier_localization.h"
 #include "atomiverse/cpu/gpw/internal/collocate.h"
@@ -31,6 +30,9 @@ namespace
 
 using Cdouble = std::complex<double>;
 using linalg::CplxMatrix;
+
+constexpr std::array<std::array<double, 3>, 4> diamond_sites{
+    {{0, 0, 0}, {0.5, 0.5, 0.5}, {0.5, 0, 0.25}, {0, 0.5, 0.75}}};
 
 /// Bloch-phased AO–Gaussian overlap
 /// ⟨φ_μ^k | g_τ⟩ = Σ_T e^{i k·T} ⟨χ_μ | g_τ(·−T)⟩ [dimensionless].
@@ -115,9 +117,25 @@ std::vector<std::array<double, 3>> resolve_trials(const std::vector<std::array<d
 {
     if (trial_centers.empty() && n_wann == 8 && geometry.atoms.size() == 4)
     {
-        // cell = (a/√2, a/√2, a)
-        const auto mids = diamond_bct_bond_midpoints(geometry.cell[2] * units::kBohrInAngstrom);
-        return {mids.begin(), mids.end()};
+        const auto& cell = geometry.cell;
+        constexpr double tolerance = 1e-6; // fractional coordinates and edge ratios
+        const auto present = [&](const auto& site) {
+            return std::ranges::any_of(geometry.atoms, [&](const auto& atom) {
+                for (int d = 0; d < 3; ++d)
+                {
+                    if (std::abs(std::remainder(atom.pos[d] / cell[d] - site[d], 1.0)) > tolerance)
+                        return false;
+                }
+                return atom.z == geometry.atoms.front().z;
+            });
+        };
+        if (std::abs(cell[0] / cell[2] - 1 / std::numbers::sqrt2) <= tolerance &&
+            std::abs(cell[1] / cell[2] - 1 / std::numbers::sqrt2) <= tolerance &&
+            std::ranges::all_of(diamond_sites, present))
+        {
+            const auto mids = diamond_bct_bond_midpoints(cell[2] * units::kBohrInAngstrom);
+            return {mids.begin(), mids.end()};
+        }
     }
     if (static_cast<int>(trial_centers.size()) != n_wann)
     {
@@ -137,14 +155,13 @@ std::array<std::array<double, 3>, 8> diamond_bct_bond_midpoints(double a_ang)
     if (!(a_ang > 0.0))
         throw std::invalid_argument("diamond_bct_bond_midpoints: a_ang must be > 0");
     const double at = a_ang / std::numbers::sqrt2;
-    // Atoms [Å]
-    const std::array<std::array<double, 3>, 4> atoms = {{
-        {{0.0, 0.0, 0.0}},
-        {{0.5 * at, 0.5 * at, 0.5 * a_ang}},
-        {{0.5 * at, 0.0, 0.25 * a_ang}},
-        {{0.0, 0.5 * at, 0.75 * a_ang}},
-    }};
     const double L[3] = {at, at, a_ang};
+    auto atoms = diamond_sites;
+    for (auto& site : atoms)
+    {
+        for (int d = 0; d < 3; ++d)
+            site[d] *= L[d];
+    }
     const double bond = a_ang * std::numbers::sqrt3 / 4.0;
     const double bond2_lo = (bond * 0.98) * (bond * 0.98);
     const double bond2_hi = (bond * 1.02) * (bond * 1.02);
@@ -230,6 +247,14 @@ void PeriodicWannier::set_projection(std::optional<electronic::GaussianProjectio
 {
     if (projection && (!(projection->alpha_ang > 0) || !std::isfinite(projection->alpha_ang)))
         throw std::invalid_argument("gpw::PeriodicWannier: the projection alpha_ang must be finite and > 0");
+    if (projection)
+    {
+        for (const auto& center : projection->centers)
+        {
+            if (!std::ranges::all_of(center, [](double x) { return std::isfinite(x); }))
+                throw std::invalid_argument("gpw::PeriodicWannier: projection centers must be finite");
+        }
+    }
     projection_ = std::move(projection);
 }
 
@@ -250,29 +275,29 @@ PeriodicWannierResult PeriodicWannier::compute(GpwDft& method, Frame& frame) con
     method.set_k_points(k_points_);
 
     const GpwResult& res = method.calc_energy(frame);
+    internal::require_converged(res, method.max_iter());
+
+    const int n_up = uks ? method.n_alpha() : method.n_occ();
+    const auto n_down = uks ? std::optional{method.n_beta()} : std::nullopt;
+    internal::require_isolated_manifold(res, n_up, n_down, std::max(method.tol(), method.residual_tol()));
+    return internal::localize_occupied(*this, internal::GpwDftAccess::geometry(method), res, n_up, n_down,
+                                       method.eps_default());
+}
+
+PeriodicWannierResult internal::localize_occupied(const PeriodicWannier& wannier, const GpwGeometry& geometry,
+                                                  const GpwResult& res, int n_up, std::optional<int> n_down,
+                                                  double screen)
+{
     PeriodicWannierResult out;
     out.scf_converged = res.converged;
     out.energy_ha = res.energy_ha;
-    if (!res.converged)
-    {
-        ATV_WARN("PeriodicWannier: SCF did not converge; continuing with "
-                 "last orbitals");
-    }
-    if (res.n_kpts < 1 || res.k_frac.empty())
-    {
-        throw std::runtime_error("PeriodicWannier::compute: multi-k payload missing after run");
-    }
-
-    const int n_up = uks ? method.n_alpha() : method.n_occ();
-    const int n_dn = uks ? method.n_beta() : 0;
-    const int n_total = n_up + n_dn;
-
-    const auto& geometry = internal::GpwDftAccess::geometry(method);
+    const bool uks = n_down.has_value();
+    const int n_dn = n_down.value_or(0);
     const double a0 = units::kBohrInAngstrom;
     Mat3 cell;
     for (int d = 0; d < 3; ++d)
         cell(d, d) = geometry.cell[d] * a0;
-    const electronic::WannierMesh mesh(res.k_frac, k_points_.mesh, cell);
+    const electronic::WannierMesh mesh(res.k_frac, wannier.k_points().mesh, cell);
     std::vector<internal::KpointLink> steps;
     steps.reserve(mesh.links.size());
     for (const auto& link : mesh.links)
@@ -280,12 +305,12 @@ PeriodicWannierResult PeriodicWannier::compute(GpwDft& method, Frame& frame) con
         const auto& b = mesh.star[link.star].b_cart;
         steps.push_back({link.from, link.to, {b[0] * a0, b[1] * a0, b[2] * a0}});
     }
-    const internal::OccupiedLinks links(geometry, res.k_frac, std::move(steps), method.eps_default());
+    const internal::OccupiedLinks links(geometry, res.k_frac, std::move(steps), screen);
 
     out.converged = true;
     out.n_wann_up = uks ? n_up : 0;
     out.n_wann_dn = uks ? n_dn : 0;
-    out.n_wann = n_total;
+    out.n_wann = n_up + n_dn;
     for (int s = 0; s < (uks ? 2 : 1); ++s)
     {
         const int n = s == 0 ? n_up : n_dn;
@@ -293,13 +318,13 @@ PeriodicWannierResult PeriodicWannier::compute(GpwDft& method, Frame& frame) con
             continue;
         const auto& orbitals = s == 0 ? res.C_k : res.C_k_beta;
         auto gauge = std::vector<CplxMatrix>(res.n_kpts, CplxMatrix(xt::eye<Cdouble>(n)));
-        if (projection_)
+        if (const auto& projection = wannier.projection())
         {
-            gauge = projection_gauge(geometry, res.k_frac, orbitals, resolve_trials(projection_->centers, n, geometry),
-                                     projection_->alpha_ang);
+            gauge = projection_gauge(geometry, res.k_frac, orbitals, resolve_trials(projection->centers, n, geometry),
+                                     projection->alpha_ang);
         }
-        const auto channel =
-            electronic::localize_wannier(mesh, links.overlaps(orbitals, n), std::move(gauge), max_iter_, tol_, step_);
+        const auto channel = electronic::localize_wannier(mesh, links.overlaps(orbitals, n), std::move(gauge),
+                                                          wannier.max_iter(), wannier.tol(), wannier.step());
         for (int w = 0; w < n; ++w)
         {
             out.centers.push_back(channel.spread.centers[w]);

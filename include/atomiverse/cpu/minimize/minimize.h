@@ -56,11 +56,11 @@
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/driver/criteria.h"
 #include "atomiverse/cpu/driver/driver.h"
+#include "atomiverse/cpu/frame/internal/search_axes.h"
 #include "atomiverse/cpu/minimize/anisotropic_cell_relax.h"
-#include "atomiverse/cpu/minimize/internal/search_axes.h"
 #include "atomiverse/cpu/minimize/triclinic_cell_relax.h"
 #ifdef ATV_HAS_MOLPY
-#include "atomiverse/cpu/minimize/internal/search_frame.h"
+#include "atomiverse/cpu/frame/internal/search_frame.h"
 #endif
 
 namespace ATV::cpu::minimizer
@@ -123,7 +123,7 @@ class Minimize : public Driver<ATV::minimizer::Phase>
 #ifdef ATV_HAS_MOLPY
     BigInt run(molrs::FrameRef& frame, BigInt max_iter)
     {
-        cpu::Frame work = internal::import_search_frame(frame, std::move(import_index_), this->units().name());
+        cpu::Frame work = cpu::internal::import_search_frame(frame, std::move(import_index_), this->units().name());
         const BigInt iters = run(work, max_iter);
         cpu::to_molpy(work, frame);
         import_index_ = std::move(work.meta.get(kTagIndex));
@@ -265,7 +265,7 @@ class Minimize : public Driver<ATV::minimizer::Phase>
         if ((frame.has("atoms", "fixed") || frame.blocks.contains("fixed_axes")) &&
             this->scan_pending_infra_().has_neighbor_list)
         {
-            internal::SearchAxes mask;
+            cpu::internal::SearchAxes mask;
             mask.build(frame, false);
             mask.require_independent_wrapping(frame);
             const auto* fixed = mask.data();

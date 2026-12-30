@@ -111,6 +111,26 @@ void column_phase(const EwaldPhases& ph, int mx, int my, int j0, int jn, const S
     }
 }
 
+// k = g + m c. Expand h kk^T once per column using its three moments.
+// The identity part is the site energy and enters at the final store.
+void add_column_virial(int jn, const std::array<double, 3>& g, const double* c, const double* h0, const double* h1,
+                       const double* h2, double virial[6][kBlock])
+{
+    constexpr int row[] = {0, 1, 2, 0, 0, 1};
+    constexpr int col_index[] = {0, 1, 2, 1, 2, 2};
+    for (int d = 0; d < 6; ++d)
+    {
+        const int u = row[d];
+        const int v = col_index[d];
+        const double gg = g[u] * g[v];
+        const double gc = g[u] * c[v] + c[u] * g[v];
+        const double cc = c[u] * c[v];
+#pragma omp simd
+        for (int j = 0; j < jn; ++j)
+            virial[d][j] += gg * h0[j] + gc * h1[j] + cc * h2[j];
+    }
+}
+
 } // namespace
 
 bool EwaldSum::rebuild(const Mat3& inv_cell)
@@ -345,7 +365,36 @@ void EwaldSum::structure_factor(const EwaldPhases& ph, const StorageReal* q, int
 // F_j = 2K q_j Σ_k A_k Im(e^{ik·r_j} S̄_k) k, with k = (m₀b₀ + m₁b₁) + m₂b₂
 // split per column: Σ_k t_k k = (m₀b₀ + m₁b₁) Σ t_k + b₂ Σ m₂ t_k.
 void EwaldSum::add_forces(const EwaldPhases& ph, const StorageReal* q, int n, double volume, const double* sr,
-                          const double* si, AccReal* fx, AccReal* fy, AccReal* fz) const
+                          const double* si, AccReal* fx, AccReal* fy, AccReal* fz,
+                          std::array<std::span<AccReal>, 7> sites) const
+{
+    if ((fx == nullptr) != (fy == nullptr) || (fx == nullptr) != (fz == nullptr))
+        throw std::invalid_argument("EwaldSum: supply all three force arrays or none");
+    for (const auto& site : sites)
+    {
+        if (site.size() != sites.front().size() || (!site.empty() && site.size() != static_cast<std::size_t>(n)))
+            throw std::invalid_argument("EwaldSum: expected seven per-atom columns of length n");
+    }
+
+    if (sites.front().empty())
+    {
+        if (fx)
+            gather<false, true>(ph, q, n, volume, sr, si, fx, fy, fz, sites);
+    }
+    else if (fx)
+    {
+        gather<true, true>(ph, q, n, volume, sr, si, fx, fy, fz, sites);
+    }
+    else
+    {
+        gather<true, false>(ph, q, n, volume, sr, si, fx, fy, fz, sites);
+    }
+}
+
+template <bool Sites, bool Forces>
+void EwaldSum::gather(const EwaldPhases& ph, const StorageReal* q, int n, double volume, const double* sr,
+                      const double* si, AccReal* fx, AccReal* fy, AccReal* fz,
+                      std::array<std::span<AccReal>, 7> sites) const
 {
     // Half-sphere: energy prefactor is 4π k_e / V; force factor uses 2·ug.
     const double K2 = 2.0 * (qqrd2e_ * 4.0 * ATV::units::pi / volume);
@@ -370,16 +419,29 @@ void EwaldSum::add_forces(const EwaldPhases& ph, const StorageReal* q, int n, do
         alignas(64) double ax[kBlock];
         alignas(64) double ay[kBlock];
         alignas(64) double az[kBlock];
+        alignas(64) double energy[kBlock];
+        alignas(64) double h0[kBlock];
+        alignas(64) double h1[kBlock];
+        alignas(64) double h2[kBlock];
         for (int b = b0; b < b1; ++b)
         {
             const int j0 = blocks.begin(b);
             const int jn = blocks.end(b) - j0;
+            alignas(64) double virial[6][kBlock]{};
+            if constexpr (Sites)
+                std::fill_n(energy, jn, 0.0);
             std::fill_n(ax, jn, 0.0);
             std::fill_n(ay, jn, 0.0);
             std::fill_n(az, jn, 0.0);
             for (const Column& col : columns_)
             {
                 column_phase(ph, col.mx, col.my, j0, jn, nullptr, pr, pi);
+                if constexpr (Sites)
+                {
+                    std::fill_n(h0, jn, 0.0);
+                    std::fill_n(h1, jn, 0.0);
+                    std::fill_n(h2, jn, 0.0);
+                }
                 std::fill_n(t1, jn, 0.0);
                 std::fill_n(t2, jn, 0.0);
                 for (int k = col.begin; k < col.end; ++k)
@@ -394,9 +456,24 @@ void EwaldSum::add_forces(const EwaldPhases& ph, const StorageReal* q, int n, do
 #pragma omp simd
                     for (int j = 0; j < jn; ++j)
                     {
-                        const double t = pr[j] * (ar * sz[j] - ai * cz[j]) + pi[j] * (ar * cz[j] + ai * sz[j]);
-                        t1[j] += t;
-                        t2[j] += m2 * t;
+                        const double a = ar * cz[j] + ai * sz[j];
+                        const double b_im = ar * sz[j] - ai * cz[j];
+                        if constexpr (Forces)
+                        {
+                            const double t = pr[j] * b_im + pi[j] * a;
+                            t1[j] += t;
+                            t2[j] += m2 * t;
+                        }
+                        if constexpr (Sites)
+                        {
+                            // Sum q_j Re(exp(i k.r_j) conj(S)) = |S|², once per +/- pair.
+                            const double p = pr[j] * a - pi[j] * b_im;
+                            const double h = kvterm_[k] * p;
+                            energy[j] += p;
+                            h0[j] += h;
+                            h1[j] += m2 * h;
+                            h2[j] += m2 * m2 * h;
+                        }
                     }
                 }
                 const double g0 = col.mx * b_[0][0] + col.my * b_[1][0];
@@ -405,20 +482,39 @@ void EwaldSum::add_forces(const EwaldPhases& ph, const StorageReal* q, int n, do
                 const double c0 = b_[2][0];
                 const double c1 = b_[2][1];
                 const double c2 = b_[2][2];
-#pragma omp simd
-                for (int j = 0; j < jn; ++j)
+                if constexpr (Sites)
                 {
-                    ax[j] += g0 * t1[j] + c0 * t2[j];
-                    ay[j] += g1 * t1[j] + c1 * t2[j];
-                    az[j] += g2 * t1[j] + c2 * t2[j];
+                    add_column_virial(jn, {g0, g1, g2}, b_[2], h0, h1, h2, virial);
+                }
+                if constexpr (Forces)
+                {
+#pragma omp simd
+                    for (int j = 0; j < jn; ++j)
+                    {
+                        ax[j] += g0 * t1[j] + c0 * t2[j];
+                        ay[j] += g1 * t1[j] + c1 * t2[j];
+                        az[j] += g2 * t1[j] + c2 * t2[j];
+                    }
                 }
             }
             for (int j = 0; j < jn; ++j)
             {
                 const double s = K2 * q[j0 + j];
-                fx[j0 + j] += s * ax[j];
-                fy[j0 + j] += s * ay[j];
-                fz[j0 + j] += s * az[j];
+                if constexpr (Forces)
+                {
+                    fx[j0 + j] += s * ax[j];
+                    fy[j0 + j] += s * ay[j];
+                    fz[j0 + j] += s * az[j];
+                }
+                if constexpr (Sites)
+                {
+                    sites[0][j0 + j] = .5 * s * energy[j];
+                    for (int d = 0; d < 3; ++d)
+                    {
+                        sites[d + 1][j0 + j] = .5 * s * (virial[d][j] + energy[j]);
+                        sites[d + 4][j0 + j] = .5 * s * virial[d + 3][j];
+                    }
+                }
             }
         }
     }

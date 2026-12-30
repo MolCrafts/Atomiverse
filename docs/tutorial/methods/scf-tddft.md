@@ -160,6 +160,46 @@ quadratic storage per thread and cubic diagonalization cost. The orbital
 integral transform still uses the full reference. Selecting every pair
 uses the ordinary `solve` path.
 
+For a water doublet cation, reuse the geometry above with five alpha
+and four beta electrons. The oxygen 1s hole has two alpha and three beta
+virtual partners. The beta space includes the empty partner of the
+singly occupied alpha orbital.
+
+```python
+import atomiverse as atv
+
+ion = atv.scf.UKS("STO-3G", 5, 4, "LSDA", charge=1, max_iter=200)
+ion.set_init_guess("minao")
+ion.set_convergence(1e-11, 1e-9)
+ion.set_grid(99, 770)
+ion.calc_energy(frame)
+if not ion.converged():
+    raise RuntimeError("The water cation did not converge")
+td = atv.scf.TDDFT(ion)
+core = td.cvs(n_states=5, n_core=1)
+band = td.rew(n_states=5, min_ev=200, max_ev=800)
+np.testing.assert_allclose(core.energy_ev, band.energy_ev, rtol=0, atol=1e-8)
+print(core.energy_ev, core.oscillator_strength)
+```
+
+For `TDDFT<UKS>`, select the pairs independently in each spin and keep
+the complete ground-state densities in the LSDA kernel. Let \(P\) contain
+the selected columns of the identity, ordered by spin, occupied orbital
+and virtual orbital. The gap matrix \(D'=P^T D P\) is diagonal.
+With \(K'=P^T(J+F_{\rm xc})P\), the projected equations are
+
+\[
+ A'=D'+K',\qquad B'=K',\qquad
+ \sqrt{D'}(D'+2K')\sqrt{D'}z=\omega^2z .
+\]
+
+The mixed block \(P_\alpha^T K_{\alpha\beta}P_\beta\) couples the two
+spins. Both contribute to the same transition dipole with amplitudes
+\(X+Y=\sqrt{D'/\omega}\,z\). Diagonal gap scaling commutes with selection,
+so forming only the retained transition columns gives the projected
+spectrum. Filtering full-space roots would keep couplings to excluded pairs.
+The dense diagonalization costs \(O(m^3)\) for \(m\) retained pairs.
+
 ### Isolated UKS forces
 
 For an isolated root \(I\), [`calc_forces(frame, state=I)`](../../user-guide/python.md#total-forces-on-an-excited-radical)
@@ -204,7 +244,7 @@ check state identity before following a root through a crossing.
 - Both Davidson solvers count restarts toward the 300-iteration limit.
   TDA requires a residual norm below 1e-9 Ha per root.
 - Custom functionals and VV10 throw. Range-separated hybrids throw except
-  CAM-B3LYP with `TDA`. UKS and spin-flip response are dense-only.
+  CAM-B3LYP with `TDA`. UKS response is dense-only.
 - Analytic CIS forces and derivative couplings use `TDA<RHF>`.
   Full LSDA response has the [isolated-root force](#isolated-uks-forces).
   Hybrid and spin-flip response do not provide these derivatives.
@@ -420,7 +460,10 @@ uses collinear UHF with integer occupations. After ordinary UHF
 convergence the physical Fock matrix is diagonalized separately within
 each occupied and virtual spin subspace. This preserves the density and
 removes the effect of mixing on the orbital gaps, even for an empty spin
-channel.
+channel. For tight UHF tolerances the mixer rescales a small joint DIIS
+Gram matrix before solving the bordered system. This preserves small
+error differences that its absolute cutoff would otherwise discard. Convergence
+still uses the original commutators in Hartree.
 
 With alpha in the majority,
 the forward space \(F\) contains \(i_\alpha\to a_\beta\) and the reverse
@@ -447,23 +490,50 @@ H=\begin{pmatrix}A_F&C\\C^T&A_R\end{pmatrix},\qquad
 J=\operatorname{diag}(I_p,-I_q).
 \]
 
-`SfTDHF<UHF>::solve` diagonalizes \(JH\) once. Each nonzero integral block
-uses four successive one-index contractions, at most \(O(N^5)\) work for
-\(N\) basis functions. The dense solve costs \(O((p+q)^3)\) with
-\(p\le256\). An empty reverse space needs only \(A_F\).
+For up to 256 forward pairs, `SfTDHF<UHF>::solve` can diagonalize
+\(JH\) directly when the integral cache and dense workspace fit.
+An empty reverse sector needs only \(A_F\). Otherwise block Davidson
+projects \(H\) onto trial columns in separate forward and reverse sectors.
+This keeps the projected metric diagonal, with one sign per column.
+The projected problem uses the same nonsymmetric eigensolver and pole
+selection as the dense problem. Near-zero and complex candidates are
+checked before accepting higher poles.
+
+Let \(O,V\) be the forward occupied and virtual coefficient blocks and
+\(R,S\) their reverse counterparts. For a trial \((X,Y)\), form
+
+\[
+P=OXV^T+SY^TR^T,\qquad
+K(P)_{\mu\lambda}=\sum_{\nu\sigma}(\mu\nu|\lambda\sigma)P_{\nu\sigma}.
+\]
+
+The forward and reverse products subtract \(O^TK(P)V\) and
+\(R^TK(P)^TS\) from their gap terms. Interchanging the two integral
+pairs gives \(K(P^T)=K(P)^T\), so a single nonsymmetric exchange build
+includes both rectangular couplings. Only the diagonal preconditioner
+uses Coulomb builds to obtain \((ii|aa)\). For \(N\) AOs this costs
+\(O(N^4)\) per new direction before screening. Storing \(m\) trial
+vectors and their products takes \(O((p+q)m)\) space in addition to
+the integral engine and \(O(m^2)\) projected problem. Thick restarts
+rotate the saved products with the retained vectors. A request for
+all poles can require the full space. Iteration stops with an error
+after 300 iterations or if no independent correction survives.
 
 For Euclidean unit vectors keep \(z^\dagger Jz>10^{-10}\),
 \(\mathrm{Re}\,\omega>10^{-8}\) Ha and
 \(|\mathrm{Im}\,\omega|\le10^{-9}\) Ha. This excludes the zero-frequency
 spin rotation. After normalizing to unit positive metric, the residual
-at the reported real frequency must be at most \(10^{-9}\) Ha. Requesting
+at the reported real frequency must be below \(10^{-9}\) Ha. Requesting
 more physical poles than survive raises an error. No negative frequency
 is reflected into the forward spectrum.
 
 ## Spin-flip TDA of triplet O₂ {#spin-flip-tda-o2}
 
-`SfTDA<UHF>::solve` diagonalizes \(A_F\) alone for \(p\le512\), keeping
-signed roots and multiplicities. The lowest root can describe a multiplet
+`SfTDA<UHF>::solve` uses only \(A_F\), keeping signed roots and
+multiplicities. Up to 512 pairs it can diagonalize the dense block.
+Otherwise symmetric Davidson applies the forward product above with
+\(Y=0\). Both solvers recompute the final residuals with fresh exchange
+products and report their norms in `residual_norm_ha`. The lowest root can describe a multiplet
 partner near zero or a state below the reference. For example, triplet
 H₂/STO-3G at 0.74 Å has a root at −16.503991 eV and an empty reverse space.
 Both methods use only HF exchange. The spin-diagonal position operator

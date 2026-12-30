@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 #include <xtensor/generators/xbuilder.hpp>
 
+#include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/linalg/orbital_tangent.h"
 
 using namespace ATV::cpu::gpw::internal;
@@ -60,4 +61,28 @@ TEST(OccupiedLinks, OccupiedColumnsRejectsMissingOrbitals)
     EXPECT_EQ(occupied_columns(c, 2), (CplxMatrix{{1, 2}, {4, 5}}));
     EXPECT_THROW(occupied_columns(c, 4), std::invalid_argument);
     EXPECT_THROW(occupied_columns(c, 0), std::invalid_argument);
+}
+
+// A direct gap of 2 at each point can still leave no common gap.
+TEST(OccupiedLinks, RequireIsolatedManifoldChecksBothSpinsAndEveryPoint)
+{
+    ATV::cpu::gpw::GpwResult result;
+    result.n_kpts = 2;
+    result.k_frac.resize(2);
+    result.C_k.resize(2, CplxMatrix(xt::eye<Cplx>(2)));
+    result.eps_k = {{-2, 0}, {-1, 1}};
+    EXPECT_NO_THROW(require_isolated_manifold(result, 1, std::nullopt, 1e-8));
+    result.C_k_beta = result.C_k;
+    result.eps_k_beta = {{-3, -1}, {-2, 0}};
+    EXPECT_THROW(require_isolated_manifold(result, 1, 1, 1e-8), std::invalid_argument);
+    result.eps_k_beta[0][1] = -1 + 1e-9;
+    EXPECT_THROW(require_isolated_manifold(result, 1, 1, 1e-8), std::invalid_argument);
+    EXPECT_NO_THROW(require_isolated_manifold(result, 1, 1, 1e-10));
+    result.eps_k[1] = {0.5, 2.5};
+    EXPECT_THROW(require_isolated_manifold(result, 1, std::nullopt, 1e-8), std::invalid_argument);
+    result.eps_k[1] = {-1};
+    result.C_k[1] = CplxMatrix(xt::eye<Cplx>(1));
+    EXPECT_THROW(require_isolated_manifold(result, 1, std::nullopt, 1e-8), std::invalid_argument);
+    result.eps_k.pop_back();
+    EXPECT_THROW(require_isolated_manifold(result, 1, std::nullopt, 1e-8), std::runtime_error);
 }

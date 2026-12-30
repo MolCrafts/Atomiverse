@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/planewave/internal/convergence.h"
 #include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
@@ -699,8 +700,70 @@ int DavidsonSolver::append_corrections_(const PWWorkspace& ws, std::span<const d
     return count;
 }
 
+void DavidsonSolver::solve_frozen(PWWorkspace& ws)
+{
+    step(ws);
+    const auto certified = [&] {
+        // A stalled expansion can return before reaching its target. Check
+        // the final Ritz vectors independently of the cached H images.
+        const auto target = tol_ / kFinalSolveMargin;
+        for (int b = 0; b < n_bands_; ++b)
+        {
+            const auto* c = ws.wfc.data() + static_cast<std::size_t>(b) * ws.n_g;
+            auto* hpsi = residuals_.data();
+            pw_apply_h(ws, c, hpsi, work_buf_.data());
+            AccReal residual2 = 0;
+            AccReal norm2 = 0;
+            for (int g = 0; g < ws.n_g; ++g)
+            {
+                residual2 += std::norm(hpsi[g] - ws.eigenvalues[b] * c[g]);
+                norm2 += std::norm(c[g]);
+            }
+            if (!std::isfinite(residual2))
+                throw std::runtime_error("PW NSCF: nonfinite band residual");
+            if (!(std::abs(norm2 - 1) <= 1e-8) || residual2 > target * target)
+                return false;
+        }
+        return true;
+    };
+    if (certified())
+        return;
+
+    // Include extra partners in the Ritz space without changing the
+    // spectrum used for occupations or the response projector.
+    if (ws.n_g > n_bands_)
+    {
+        const int count = std::min(ws.n_g, n_bands_ + (n_bands_ + 7) / 8);
+        DavidsonSolver wider(count, tol_, max_iter_, adaptive_restart_);
+        wider.prepare(ws);
+        wider.step(ws);
+        if (certified())
+            return;
+    }
+    if (adaptive_restart_)
+    {
+        // A rank-deficient correction can also stall before the adaptive
+        // restart reaches the full sphere. Complete that same Rayleigh–Ritz
+        // solve with the orthonormal Fourier basis. The response still
+        // retains only the requested bands. Bound the dense basis by the
+        // normal storage for the trial vectors and their H images.
+        const auto ng = static_cast<std::size_t>(ws.n_g);
+        if (ng <= 2 * subspace_capacity(ws.point(), n_bands_))
+        {
+            std::vector<Complex> fourier(ng * ng);
+            for (std::size_t i = 0; i < ng; ++i)
+                fourier[i * (ng + 1)] = 1;
+            ws.wfc.resize({static_cast<std::size_t>(0)});
+            step(ws, &fourier);
+            if (certified())
+                return;
+        }
+    }
+    throw std::runtime_error("PW NSCF: unconverged band residual");
+}
+
 void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* seeds, bool predict,
-                          ProjectorPanel* panel, bool converge_trial)
+                          ProjectorPanel* panel, TrialRefinement refinement)
 {
     const int ng = ws.n_g;
     const int nb = n_bands_;
@@ -769,13 +832,17 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         if (warm && idavid == 0 && worst > kPoorWarmStart2)
             break;
 
-        // A trial density will change H again. Carry the improved Ritz
-        // block forward after two corrections instead of converging empty
-        // states of this temporary H. Stagnation and accepting sweeps still
-        // use the full solver with independent seeds.
+        // An unaccepted density changes H again. A fixed-occupation trial
+        // may also start from independent seeds (including a poor-start
+        // retry). Carry it forward only once its largest residual is small
+        // enough for a warm start. Each avoided block saves H on the new
+        // directions and both growing Ritz rotations.
         if (idavid == 0)
             initial_worst = worst;
-        if (!converge_trial && warm && idavid == 2 && worst < initial_worst)
+        const bool can_predict =
+            warm ? refinement != TrialRefinement::full && idavid == 2
+                 : refinement == TrialRefinement::include_seeds && idavid >= 2 && worst <= kPoorWarmStart2;
+        if (can_predict && worst < initial_worst)
             return;
         if (idavid == max_iter_ - 1)
             break;
@@ -810,7 +877,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         }
     }
     if (warm)
-        step(ws, seeds, false, panel);
+        step(ws, seeds, false, panel, refinement);
 }
 
 } // namespace ATV::cpu::pw::internal

@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/electrodes/internal/gaussian_ewald_2d.h"
 #include "atomiverse/core/ewald_2d.h"
+#include "atomiverse/cpu/potentials/ewald_erfc.h"
 #include "atomiverse/cpu/potentials/gaussian_charge.h"
 
 #include <algorithm>
@@ -42,6 +43,42 @@ SlabPair GaussianEwald2D::pair(Position i, Position j, double ei, double ej, boo
     out.value = -weight_ * (z * std::erf(az) + normal / (a * root));
     v[0] = v[1] = out.value;
     f[2] = weight_ * std::erf(az);
+    const auto add_force = [&](double x, double y, double coeff) {
+        f[0] += x * coeff;
+        f[1] += y * coeff;
+        f[2] += z * coeff;
+        v[0] += x * x * coeff;
+        v[1] += y * y * coeff;
+        v[3] += x * y * coeff;
+    };
+    const auto scalar_image = [&](double x, double y, double s) {
+        double coeff = 0;
+        if ((b != 0.0) && s * std::max(a * a, b * b) < 1e-4)
+        {
+            // erf(cr)/r and -2 d/d(r²), regular through exact overlap.
+            for (double c : {b, -a})
+            {
+                double t = s * c * c;
+                out.value += 2 * c / root * (1 - t * (1. / 3 - t * (.1 - t / 42)));
+                coeff += 4 * c * c * c / root * (1. / 3 - t * (.2 - t * (1. / 14 - t / 54)));
+            }
+        }
+        else
+        {
+            double r = std::sqrt(s);
+            double u = (std::erfc(a * r) - ((b != 0.0) ? std::erfc(b * r) : 0)) / r;
+            out.value += u;
+            coeff = (u + 2 / root * (a * std::exp(-a * a * s) - b * std::exp(-b * b * s))) / s;
+        }
+        add_force(x, y, coeff);
+    };
+    // Batch the screened point-ion factors across images, summing in lattice order.
+    // Keep the scalar Gaussian overlap limit, self subtraction and incomplete tail.
+    constexpr int width = xsimd::batch<double>::size;
+    double xs[width];
+    double ys[width];
+    double r2[width];
+    int pending = 0;
     for (int h = -nx_; h <= nx_; ++h)
     {
         for (int k = -ny_; k <= ny_; ++k)
@@ -58,32 +95,29 @@ SlabPair GaussianEwald2D::pair(Position i, Position j, double ei, double ej, boo
             }
             if ((s == 0.0) && (b == 0.0))
                 throw std::invalid_argument("ConstPotBO: coincident point ions");
-            double coeff = 0;
-            if ((b != 0.0) && s * std::max(a * a, b * b) < 1e-4)
+            if (b != 0.0 || self)
             {
-                // erf(cr)/r and -2 d/d(r²), regular through exact overlap.
-                for (double c : {b, -a})
-                {
-                    double t = s * c * c;
-                    out.value += 2 * c / root * (1 - t * (1. / 3 - t * (.1 - t / 42)));
-                    coeff += 4 * c * c * c / root * (1. / 3 - t * (.2 - t * (1. / 14 - t / 54)));
-                }
+                scalar_image(x, y, s);
+                continue;
             }
-            else
+            xs[pending] = x;
+            ys[pending] = y;
+            r2[pending++] = s;
+            if (pending != width)
+                continue;
+            double energy[width];
+            double coeff[width];
+            md::ewald_pair_factors(r2, width, a, energy, coeff);
+            for (int lane = 0; lane < width; ++lane)
             {
-                double r = std::sqrt(s);
-                double u = (std::erfc(a * r) - ((b != 0.0) ? std::erfc(b * r) : 0)) / r;
-                out.value += u;
-                coeff = (u + 2 / root * (a * std::exp(-a * a * s) - b * std::exp(-b * b * s))) / s;
+                out.value += energy[lane];
+                add_force(xs[lane], ys[lane], coeff[lane]);
             }
-            f[0] += x * coeff;
-            f[1] += y * coeff;
-            f[2] += z * coeff;
-            v[0] += x * x * coeff;
-            v[1] += y * y * coeff;
-            v[3] += x * y * coeff;
+            pending = 0;
         }
     }
+    for (int lane = 0; lane < pending; ++lane)
+        scalar_image(xs[lane], ys[lane], r2[lane]);
     for (auto mode = modes_.begin(); mode != modes_.end();)
     {
         const double g = mode->g;

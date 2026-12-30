@@ -164,8 +164,18 @@ class SpecialPairRows
             const int jn = pairs.numneigh[i];
             if (filter)
                 firstneigh_[i] = static_cast<int>(neighbors_.size());
-            for (int k = 0; k < owners.counts(i, 2); ++k)
-                stamp[bucket(owners.partners(i, k))] = ii + 1;
+            // Counts are cumulative. Only non-unit shells can change a pair's weight.
+            int first = 0;
+            for (int tier = 0; tier < 3; ++tier)
+            {
+                const int end = owners.counts(i, tier);
+                if (weights_[tier] != 1.0)
+                {
+                    for (int k = first; k < end; ++k)
+                        stamp[bucket(owners.partners(i, k))] = ii + 1;
+                }
+                first = end;
+            }
             for (int jj = 0; jj < jn; ++jj)
             {
                 const int j = pairs.neighbors[off + jj];

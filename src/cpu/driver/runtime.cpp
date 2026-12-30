@@ -22,6 +22,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <stdexcept>
@@ -298,9 +299,9 @@ InputChange Runtime::refresh_external_inputs()
         {
             if (!component->supports_input_changes(changes))
             {
-                throw std::runtime_error(component->name() + ": cannot refresh changed input "
-                                                             "identity/topology; end this "
-                                                             "run before replacing its inputs");
+                throw std::runtime_error(component->name() +
+                                         ": cannot refresh changed input cell or identity/topology. "
+                                         "Start a new run with a fresh Frame.");
             }
         }
     }
@@ -360,6 +361,19 @@ void Runtime::checkpoint_inputs()
 void Runtime::load(const Plan<cpu::Component>& plan, BigInt step_idx)
 {
     plan_ = &plan;
+    bias_bindings_.clear();
+    if (plan.kind == PhaseKind::MD)
+    {
+        // Count operations, since components() collapses repeated bindings.
+        for (const auto& slot : plan.slots)
+        {
+            for (const auto& op : slot.ops)
+            {
+                if (auto* bias = dynamic_cast<Bias*>(op.component))
+                    ++bias_bindings_[bias];
+            }
+        }
+    }
     if (components_built_)
         refresh_plan_(step_idx);
 }
@@ -462,6 +476,16 @@ void Runtime::refresh_plan_(BigInt step_idx)
                   plan_->kind == PhaseKind::Minimizer || plan_->kind == PhaseKind::Vib))
         setup_verlet_comm_(step_idx);
     contracts_ready_ = true;
+}
+
+void Runtime::reserve_bias_history(BigInt steps)
+{
+    for (const auto& [bias, count] : bias_bindings_)
+    {
+        if (steps > std::numeric_limits<BigInt>::max() / count)
+            throw std::overflow_error("MD bias launch budget overflow");
+        bias->reserve_history(steps * count);
+    }
 }
 
 void Runtime::launch_op_(std::size_t s, std::size_t o, BigInt step_idx)
@@ -750,6 +774,7 @@ void Runtime::comm_rebuild_(int exchange_slot, int borders_slot, BigInt step)
     if (!context_.opt.line_search_trial && (multi_rank_dd(context_) || verlet_.neighbor_comp != nullptr))
         md::wrap_owned(*frame_, owned_count(comm_ctx));
     apply_ghost_cutoff_();
+    const int prepared_capacity = frame_->capacity();
     cpu::Comm* comm = context_.md.comm;
     Profile& reg = device_.profile();
     if (comm && comm_contract_stale_)
@@ -777,6 +802,15 @@ void Runtime::comm_rebuild_(int exchange_slot, int borders_slot, BigInt step)
     comm_ctx.stage = borders_slot;
     if (comm)
         timed(reg, comm_handle_bord_, [&] { comm->borders(comm_ctx); });
+    // Migration and periodic images can enlarge the Frame after cell preparation.
+    // Refresh capacity-dependent scratch here, before any force component launches.
+    if (frame_->capacity() > prepared_capacity)
+    {
+        for (const auto* consumer : verlet_.consumers)
+        {
+            consumer->prepare_neighbor_cell(*frame_);
+        }
+    }
 }
 
 void Runtime::comm_before_force_(int slot, BigInt step_idx)

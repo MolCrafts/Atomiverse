@@ -60,11 +60,11 @@ struct ShellBlockPairList
     ///
     /// Groups consecutive AO-level shells into shell blocks, then computes
     /// block-level Schwarz bounds Q_{AB} = sqrt(max_{ia,ib} (ia ib|ia ib))
-    /// [Hartree^(1/2)] for the selected operator.  Pairs with Q_{AB} ≤ thr are dropped.
+    /// [Hartree^(1/2)] for the selected operator.  Positive thresholds drop pairs with Q_{AB} ≤ thr.
     ///
     /// @param ints Non-owning integral view.
     /// @param thr  Cauchy-Schwarz screening threshold [Hartree^(1/2),
-    ///             default 1e-10].
+    ///             default 1e-10]. Zero keeps even pairs whose self integral underflows.
     /// @param omega Range separation [1/Bohr], zero for bare Coulomb.
     explicit ShellBlockPairList(const internal::IntegralView& ints, double thr = 1e-10, double omega = 0.);
 };

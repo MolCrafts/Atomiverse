@@ -90,7 +90,7 @@ class PWParameters
     [[nodiscard]] std::optional<int> multiplicity() const { return multiplicity_; }
 
     /// @brief Occupation of the bands around the Fermi level.
-    /// @param kind PAW accepts only fixed or Fermi–Dirac occupations.
+    /// @param kind PAW and TS accept only fixed or Fermi–Dirac occupations.
     ///        `Smearing::none` (default) keeps fixed occupations. With
     ///        spin, both channels share one chemical potential.
     /// @param width_ry Smearing width [Ry], > 0.

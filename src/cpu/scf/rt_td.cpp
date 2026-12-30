@@ -1,16 +1,39 @@
 #include "atomiverse/cpu/scf/rt_td.h"
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/scf/internal/rt_dipoles.h"
 #include "atomiverse/cpu/scf/internal/rt_propagator.h"
 #include "atomiverse/cpu/scf/rhf.h"
+#include "atomiverse/cpu/scf/uhf.h"
 #include "atomiverse/cpu/units/frame.h"
 #include <algorithm>
 #include <cmath>
-#include <xtensor-blas/xlinalg.hpp>
+#include <tuple>
+#include <type_traits>
 
 namespace ATV::cpu::scf
 {
 namespace
 {
+void require_aufbau(const internal::IntegralView& ints, const SlaterDeterminant& det)
+{
+    using Spin = SlaterDeterminant::Spin;
+    if (!ints.embed_charges.empty() || ints.solvent_eps > 0 || ints.has_ecp || ints.n_electrons <= 0 ||
+        det.n_electrons_total() != ints.n_electrons)
+        throw std::invalid_argument("RTTDHF requires an all-electron HF reference in vacuum");
+    for (auto spin : {Spin::alpha, Spin::beta})
+    {
+        const auto& occ = det.occupations(spin);
+        const auto no = static_cast<std::size_t>(det.n_electrons(spin));
+        if (no > occ.size())
+            throw std::invalid_argument("RTTDHF has too few orbitals for the spin population");
+        for (std::size_t i = 0; i < occ.size(); ++i)
+        {
+            if (occ(i) != (i < no ? 1. : 0.))
+                throw std::invalid_argument("RTTDHF requires integral Aufbau occupations");
+        }
+    }
+}
+
 class Advance final : public Component
 {
     internal::RTPropagator& rt_;
@@ -23,12 +46,7 @@ class Advance final : public Component
     {
         if (impulse_.frozen)
         {
-            for (std::size_t j = 0; j < rt_.q.shape()[1]; ++j)
-            {
-                for (std::size_t i = 0; i < rt_.q.shape()[0]; ++i)
-                    rt_.q(i, j) *= rt_.h(i, i);
-            }
-            rt_.density(rt_.q);
+            rt_.advance_frozen();
         }
         else
         {
@@ -41,18 +59,18 @@ class Observe final : public Component
 {
     internal::RTPropagator& rt_;
     const internal::IntegralView& ints_;
-    std::array<double, 3> nuclear_{};
+    const internal::RTDipoles& dipoles_;
     ATV::scf::RTTrajectory& trace_;
     std::size_t index_ = 0;
 
   public:
     Observe(internal::RTPropagator& rt, const internal::IntegralView& ints, ATV::scf::RTTrajectory& trace,
-            const std::array<double, 3>& nuclear)
-        : rt_(rt), ints_(ints), nuclear_(nuclear), trace_(trace)
+            const internal::RTDipoles& dipoles)
+        : rt_(rt), ints_(ints), dipoles_(dipoles), trace_(trace)
     {
     }
     [[nodiscard]] std::string name() const override { return "rt_tdhf_observe"; }
-    void record() { rt_.sample(trace_.samples[index_++], ints_.S, nuclear_); }
+    void record() { rt_.sample(trace_.samples[index_++], ints_.S, dipoles_.position, dipoles_.nuclear); }
     void launch(const LaunchContext& /*ctx*/) override { record(); }
 };
 
@@ -85,7 +103,12 @@ class Propagation final : public cpu::Driver<ATV::scf::Phase>
 } // namespace
 
 RTTDHF::RTTDHF(RHF& reference, double timestep, BigInt steps, std::array<double, 3> kick, bool frozen, BigInt stride)
-    : reference_(reference), impulse_(timestep, steps, kick, frozen, stride)
+    : reference_(&reference), impulse_(timestep, steps, kick, frozen, stride)
+{
+}
+
+RTTDHF::RTTDHF(UHF& reference, double timestep, BigInt steps, std::array<double, 3> kick, bool frozen, BigInt stride)
+    : reference_(&reference), impulse_(timestep, steps, kick, frozen, stride)
 {
 }
 
@@ -93,50 +116,47 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const
 {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [this](Frame& native) { return run(native); });
-    if (reference_.level_shift() != 0 || reference_.periodic() || reference_.density_fitting() != RI::None ||
-        reference_.coulomb() != Coulomb::Direct || reference_.x2c() || !reference_.ghost_atoms().empty() ||
-        reference_.external_field() != std::array<double, 3>{})
-    {
-        throw std::invalid_argument("RTTDHF requires unshifted, field-free, "
-                                    "nonrelativistic molecular RHF with "
-                                    "exact J/K and no ghost atoms");
-    }
-    {
-        // A residual orbital gradient drives motion even without a kick.
-        struct RestoreResidual
+    const auto prepare = [&]<class Method>(Method* hf) {
+        if constexpr (std::is_same_v<Method, RHF>)
         {
-            RestoreResidual(RHF& method, std::optional<double> value) : rhf(method), saved(value) {}
-            RestoreResidual(const RestoreResidual&) = delete;
-            RestoreResidual& operator=(const RestoreResidual&) = delete;
-            ~RestoreResidual() { rhf.set_convergence(rhf.tol(), saved, rhf.density_tol()); }
-            RHF& rhf;
-            std::optional<double> saved;
+            if (hf->periodic())
+                throw std::invalid_argument("RTTDHF requires a molecular reference");
+        }
+        if (hf->level_shift() != 0 || hf->density_fitting() != RI::None || hf->coulomb() != Coulomb::Direct ||
+            hf->x2c() || !hf->ghost_atoms().empty() || hf->external_field() != std::array<double, 3>{})
+        {
+            throw std::invalid_argument("RTTDHF requires unshifted, field-free, "
+                                        "nonrelativistic molecular HF with exact J/K and no ghost atoms");
+        }
+        // A residual orbital gradient drives motion even without a kick.
+        const auto set_residual = [hf](std::optional<double> value) {
+            if constexpr (std::is_same_v<Method, RHF>)
+            {
+                hf->set_convergence(hf->tol(), value, hf->density_tol());
+            }
+            else
+            {
+                hf->set_convergence(hf->tol(), value);
+            }
         };
-        const RestoreResidual restore{reference_, reference_.residual_};
-        reference_.set_convergence(reference_.tol(),
-                                   std::min(reference_.residual_tol(), ATV::scf::internal::RTImpulse::gradient_limit),
-                                   reference_.density_tol());
-        reference_.calc_energy(frame);
-    }
-    if (!reference_.has_result() || !reference_.converged())
-        throw std::runtime_error("RTTDHF requires converged RHF");
-    const auto ints = reference_.integral_view_();
-    const auto& det = reference_.determinant();
-    constexpr auto spin = SlaterDeterminant::Spin::alpha;
-    const auto& c = det.coefficients(spin);
-    const auto& occ = det.occupations(spin);
-    const auto& eps = det.orbital_energies(spin);
-    const int no = ints.n_occ();
-    if (!ints.embed_charges.empty() || ints.solvent_eps > 0 || ints.has_ecp || no <= 0 ||
-        no > static_cast<int>(occ.size()) || 2 * no != ints.n_electrons)
-        throw std::invalid_argument("RTTDHF requires an all-electron closed shell in vacuum");
-    for (std::size_t i = 0; i < occ.size(); ++i)
-    {
-        if (occ(i) != (i < static_cast<std::size_t>(no) ? 1. : 0.))
-            throw std::invalid_argument("RTTDHF requires integral Aufbau occupations");
-    }
+        const ATV::detail::ScopeExit restore([&, saved = hf->residual_] { set_residual(saved); });
+        set_residual(std::min(hf->residual_tol(), ATV::scf::internal::RTImpulse::gradient_limit));
+        hf->calc_energy(frame);
+        if (!hf->has_result() || !hf->converged())
+            throw std::runtime_error("RTTDHF requires converged HF");
+        const auto& det = hf->determinant();
+        if constexpr (std::is_same_v<Method, UHF>)
+        {
+            if (det.restricted() || det.n_electrons(SlaterDeterminant::Spin::alpha) != hf->n_alpha() ||
+                det.n_electrons(SlaterDeterminant::Spin::beta) != hf->n_beta())
+                throw std::invalid_argument("RTTDHF requires matching UHF spin counts");
+        }
+        return std::tuple{hf->integral_view_(), &det, hf->post_hf_coulomb_cache_(), hf->max_memory_mb()};
+    };
+    const auto [ints, determinant, cache, budget] = std::visit(prepare, reference_);
+    const auto& det = *determinant;
+    require_aufbau(ints, det);
 
-    const auto* cache = impulse_.frozen ? nullptr : reference_.post_hf_coulomb_cache_();
     const double cart = ints.n_ao_cart();
     const auto& snapshots = impulse_.snapshots;
     // eri_to_spherical retains the Cartesian input and several intermediate
@@ -145,33 +165,20 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const
                              : impulse_.frozen || cache
                                  ? 0.
                                  : (ints.spherical() ? 6. : 1.) * sizeof(double) * std::pow(cart, 4);
-    internal::RTPropagator::require_memory(ints.n_basis, snapshots, eri_bytes, cache, reference_.max_memory_mb());
+    internal::RTPropagator::require_memory(ints.n_basis, snapshots, eri_bytes, cache, budget, !det.restricted(),
+                                           impulse_.frozen);
     ATV::scf::RTTrajectory trace{ints.n_basis, {}};
     snapshots.prepare(trace, impulse_.dt);
 
     xt::xtensor<double, 4> eri;
     if (!impulse_.frozen && !ints.ERI.size() && !cache)
         eri = ints.eri_working();
-    internal::RTPropagator rt(c, no, ints.Hcore, ints.ERI.size() ? ints.ERI : eri, cache);
+    internal::RTPropagator rt(det, ints.Hcore, ints.ERI.size() ? ints.ERI : eri, impulse_.frozen ? nullptr : cache);
     const internal::RTDipoles dipoles(ints.atoms, ints.shells, ints.c2s);
-    rt.h.fill(0.);
-    for (int a = 0; a < 3; ++a)
-    {
-        const RealMatrix temp = xt::linalg::dot(dipoles.position[a], c);
-        rt.position[a] = xt::linalg::dot(xt::transpose(c), temp);
-        rt.h += impulse_.kick[a] * rt.position[a];
-    }
-    Observe observe(rt, ints, trace, dipoles.nuclear);
+    Observe observe(rt, ints, trace, dipoles);
     observe.record();
-    rt.action(rt.h, 1., rt.q);
-    rt.density(rt.q);
+    rt.impulse(dipoles.position, impulse_);
     observe.record();
-    if (impulse_.frozen)
-    {
-        rt.h.fill(0.);
-        for (std::size_t i = 0; i < eps.size(); ++i)
-            rt.h(i, i) = std::polar(1., -eps(i) * impulse_.dt);
-    }
     Advance advance(rt, impulse_);
     Propagation{}.run(frame, advance, observe, snapshots.steps);
     return trace;
