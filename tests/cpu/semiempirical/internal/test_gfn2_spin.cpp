@@ -56,6 +56,21 @@ TEST(Gfn2Spin, Gfn2SpinReturnsScaledDerivativeForOpposingShells)
     EXPECT_EQ(b[1], 0.);
 }
 
+TEST(Gfn2Spin, Gfn2SpinMatchesStationaryEnergyDerivative)
+{
+    // tblite 0.8.0, PH2 geometry of GFN2.CalcForcesMatchesSpinPolarizedMolecules.
+    // At scale 1, bin diag((Pα-Pβ)S) by orbital-map. Compare the contraction
+    // with dE/dscale from symmetric single points at 1 ± 0.0005 (eV).
+    constexpr std::array<double, 3> phosphorus{0.017022902143010648, 1.1139341285706585, -0.005729323278069025};
+    constexpr std::array<double, 2> hydrogen{-0.060918528692834095, -0.06430917874276493};
+    std::array<double, 3> b{};
+    ASSERT_EQ(kGfn2Elements[5].z, 15);
+    double energy = gfn2_spin(kGfn2Elements[5], 1., phosphorus, b);
+    for (double m : hydrogen)
+        energy += gfn2_spin(kGfn2Elements[0], 1., std::span(&m, 1), std::span(b).first(1));
+    EXPECT_NEAR(energy * 27.211386245988, -0.26549937895481435, 1e-4);
+}
+
 TEST(Gfn2Spin, Gfn2SpinRejectsUnsupportedElementOrShells)
 {
     auto atom = kGfn2Elements[1];
