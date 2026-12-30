@@ -2,7 +2,7 @@
 // Add --warmup 1 --repeats 1 --artifacts snapshots. Alternate five warmed samples.
 // 46,656 beads, 1,296 chains, 42,768 impropers, density 0.8, unshifted LJ cutoff 2.5,
 // skin 0.3, unit pair weights. LAMMPS 22 Jul 2025 Update 4, run 0 pre yes post no.
-// Best batch of 20 calls on one AMD EPYC 9655 thread, 0.153372 s vs 1.22439 s.
+// Best batch of 20 calls on one AMD EPYC 9655 thread, 0.152959 s vs 1.23084 s.
 
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/potentials/improper_cosine_squared.h"
