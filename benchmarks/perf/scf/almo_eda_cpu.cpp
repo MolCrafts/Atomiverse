@@ -28,11 +28,12 @@ ATV_PERF_CASE(s, {"scf.almo-eda-cpu",
     {
         const int layer = i / (3 * waters);
         const int water = i / 3 % waters;
+        const int row = water / 4;
         const int atom = i % 3;
         frame.span(kAtom_atomic_number)[i] = atom == 0 ? 8 : 1;
         frame.span(kAtom_mass)[i] = atom == 0 ? 15.999 : 1.008;
         frame.span(kAtom_x)[i] = x[atom] + 3.4 * (water % 4) + .25 * layer;
-        frame.span(kAtom_y)[i] = y[atom] + 3.4 * (water / 4) + .31 * layer;
+        frame.span(kAtom_y)[i] = y[atom] + 3.4 * row + .31 * layer;
         frame.span(kAtom_z)[i] = 3.1 * layer;
         frame.span(cpu::kAtomGroupMask)[i] = layer + 1;
     }
