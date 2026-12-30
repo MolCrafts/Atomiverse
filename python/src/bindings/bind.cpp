@@ -17,9 +17,12 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #ifdef ATV_HAS_HF
 #include "atomiverse/cpu/multiscale/qmmm_electrostatic.h"
+#include "atomiverse/cpu/scf/krhf.h"
+#include "atomiverse/cpu/scf/kuhf.h"
 #endif
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
 #include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
+#include "atomiverse/cpu/multiscale/qmmm_polarizable.h"
 #endif
 #if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
 #include "atomiverse/cpu/multiscale/qmmm_oniom.h"
@@ -250,6 +253,10 @@ NB_MODULE(_atomiverse, m)
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::DispersionD3& method) { self.driver.set_evaluator_ref(method); },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::ReaxFFBonds& method) { self.driver.set_evaluator_ref(method); },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
@@ -269,6 +276,10 @@ NB_MODULE(_atomiverse, m)
                 self.driver.set_evaluator_ref(method);
                 self.requires_charge = true;
             },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::ThreeBodyTable& method) { self.driver.set_evaluator_ref(method); },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
@@ -315,6 +326,15 @@ NB_MODULE(_atomiverse, m)
             nb::arg("method"))
 #endif
 #ifdef ATV_HAS_HF
+        // DriverNode is a secondary base. Let C++ adjust the concrete method pointer.
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::scf::KRHF& method) { self.driver.set_evaluator_ref(method); },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::scf::KUHF& method) { self.driver.set_evaluator_ref(method); },
+            nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_rhf_multipoles",
             [](EvaluateHandle& self, ATV::cpu::DriverNode& method) { mount_rhf_multipoles(self.driver, method); },
@@ -336,7 +356,8 @@ NB_MODULE(_atomiverse, m)
                 }
 #endif
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
-                if (dynamic_cast<ATV::cpu::QmmmMechanical*>(&method))
+                if (dynamic_cast<ATV::cpu::QmmmMechanical*>(&method) ||
+                    dynamic_cast<ATV::cpu::QmmmPolarizable*>(&method))
                 {
                     self.qm_mask = true;
                     self.requires_charge = true;
@@ -425,7 +446,15 @@ NB_MODULE(_atomiverse, m)
                 for (const auto* c : components)
                 {
                     if (const auto* wall = dynamic_cast<const ATV::cpu::md::FixWallHarmonic*>(c))
-                        views.wall_axes[wall->axis()] = true;
+                        views.open_axes[wall->axis()] = true;
+                }
+#endif
+#ifdef ATV_HAS_KSPACE
+                for (const auto* c : components)
+                {
+                    const auto* mesh = dynamic_cast<const ATV::cpu::KSpacePPPM*>(c);
+                    if (mesh && mesh->slab_factor())
+                        views.open_axes[2] = true;
                 }
 #endif
                 views.defer_tag_index = std::ranges::none_of(
@@ -476,7 +505,8 @@ NB_MODULE(_atomiverse, m)
                 if (std::is_same_v<ATV::StorageReal, double> && !components.empty() &&
                     std::ranges::all_of(components, [&](const ATV::cpu::Component* c) {
                         using namespace ATV::cpu;
-                        return dynamic_cast<const bias::HarmonicBias*>(c) || standard_stage(c);
+                        return dynamic_cast<const bias::HarmonicBias*>(c) ||
+                               dynamic_cast<const bias::HarmonicWindows*>(c) || standard_stage(c);
                     }))
                 {
                     special = SpecialList::omit;
@@ -558,6 +588,13 @@ NB_MODULE(_atomiverse, m)
     evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, ATV::cpu::PairLJCutTip4pCut& pair) {
+            self.driver.set_evaluator_ref(pair);
+            self.requires_charge = true;
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::PairLJDipoleCut& pair) {
             self.driver.set_evaluator_ref(pair);
             self.requires_charge = true;
         },

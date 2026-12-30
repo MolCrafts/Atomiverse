@@ -268,9 +268,18 @@ void GpwDft::check_correlation_(const std::string& caller, std::optional<int> ma
         throw std::invalid_argument(caller + ": k points need ri = true");
 }
 
+void GpwDft::require_fixed_occupations_(const std::string& caller) const
+{
+    if (smearing() != ATV::electronic::Smearing::none || !result_.f_k.empty() || !result_.f_k_beta.empty())
+        throw std::invalid_argument(caller + " requires fixed occupations: run the SCF again without smearing");
+}
+
 const Mp2Result& GpwDft::mp2(std::optional<int> max_virt, bool ri, double os_scale, double ss_scale)
 {
+    if (!std::isfinite(os_scale) || !std::isfinite(ss_scale))
+        throw std::invalid_argument("GpwDft::mp2: os_scale and ss_scale must be finite");
     check_correlation_("GpwDft::mp2", max_virt, ri);
+    require_fixed_occupations_("GpwDft::mp2");
     const OrbitalRequest request{"GpwDft::mp2", max_virt};
     const bool use_ri = ri && !nonperiodic();
     const auto evaluate = [&](const auto& orbitals) {
@@ -300,11 +309,7 @@ const Mp2Result& GpwDft::mp2(std::optional<int> max_virt, bool ri, double os_sca
 const RpaResult& GpwDft::direct_rpa(std::optional<int> max_virt, bool ri)
 {
     check_correlation_("GpwDft::direct_rpa", max_virt, ri);
-    if (smearing() != ATV::electronic::Smearing::none || !result_.f_k.empty() || !result_.f_k_beta.empty())
-    {
-        throw std::invalid_argument("GpwDft::direct_rpa requires fixed occupations: run the SCF again "
-                                    "without smearing");
-    }
+    require_fixed_occupations_("GpwDft::direct_rpa");
     const OrbitalRequest request{"GpwDft::direct_rpa", max_virt};
     const bool use_ri = ri && !nonperiodic();
     const auto evaluate = [&](const auto& orbitals) {
@@ -333,8 +338,7 @@ const RpaResult& GpwDft::direct_rpa(std::optional<int> max_virt, bool ri)
 const G0W0Result& GpwDft::g0w0(std::optional<int> max_virt, bool ri, G0W0Exchange exchange)
 {
     check_correlation_("GpwDft::g0w0", max_virt, ri);
-    if (smearing() != ATV::electronic::Smearing::none || !result_.f_k.empty() || !result_.f_k_beta.empty())
-        throw std::invalid_argument("GpwDft::g0w0 requires fixed occupations: run the SCF again without smearing");
+    require_fixed_occupations_("GpwDft::g0w0");
     if (is_uks() && n_alpha() < 1)
         throw std::invalid_argument("GpwDft::g0w0: the reported alpha channel has no electrons");
     const OrbitalRequest request{"GpwDft::g0w0", max_virt, true};

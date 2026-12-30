@@ -55,9 +55,12 @@ MeanFieldEnergy mean_field_energy_at_density(bool restricted, bool is_hf, const 
     }
     else
     {
-        E_total = 0.5 * (xt::sum((Hcore + F_alpha) * P_alpha)() + xt::sum((Hcore + F_beta) * P_beta)()) + v_nuc -
-                  e_pcm_fock_half + e_solvent;
-        E_one = xt::sum(Hcore * P_alpha)() + xt::sum(Hcore * P_beta)();
+        // Keep both spin traces in extended precision until after cancellation.
+        // Otherwise summation noise can exceed the SCF energy threshold.
+        const long double trace =
+            xt::sum<long double>((Hcore + F_alpha) * P_alpha)() + xt::sum<long double>((Hcore + F_beta) * P_beta)();
+        E_total = static_cast<double>(0.5L * trace + v_nuc - e_pcm_fock_half + e_solvent);
+        E_one = static_cast<double>(xt::sum<long double>(Hcore * P_alpha)() + xt::sum<long double>(Hcore * P_beta)());
     }
     return {E_total, E_one, 0.0};
 }

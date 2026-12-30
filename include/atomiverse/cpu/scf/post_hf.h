@@ -24,6 +24,7 @@
 #include "atomiverse/cpu/scf/casscf.h"
 #include "atomiverse/cpu/scf/cc2.h"
 #include "atomiverse/cpu/scf/ccsd.h"
+#include "atomiverse/cpu/scf/ccsd_density.h"
 #include "atomiverse/cpu/scf/eom_cc2.h"
 #include "atomiverse/cpu/scf/eom_ea_ccsd.h"
 #include "atomiverse/cpu/scf/eom_ee_ccsd.h"
@@ -49,8 +50,9 @@ class UHF;
 /// @brief Canonical MP2 on a mean-field reference.
 ///
 /// `set_frozen` and `set_spin_scaling` choose what the correlation sum counts.
-/// Closed-shell `RHF`/`RKS` → RMP2 or RI-MP2; `UHF` → UMP2; `ROHF` → ROMP2.
-/// `forces` is the nuclear gradient of E_HF + E_corr.
+/// Closed-shell `RHF`/`RKS` → RMP2 or RI-MP2; `UHF` → UMP2 or RI-UMP2; `ROHF` → ROMP2.
+/// Fitted UHF uses all electrons and reuses the J or JK fit for the energy [Hartree].
+/// `calc_forces` requires unfitted, unscaled, all-electron RHF or UHF.
 /// @tparam Method Concrete mean-field type (`RHF`, `UHF`, `ROHF`, `RKS`, …).
 template <typename Method>
 class MP2
@@ -109,6 +111,14 @@ class MP2
     /// @param guess Optional density guess for the reference SCF.
     /// @return Correlation and total energy [Hartree].
     MP2Result calc_energy(Frame& frame, const SCFInitialGuess* guess = nullptr);
+
+    /// @brief Solve molecular HF and unscaled all-electron canonical MP2 once.
+    /// @param frame Geometry in run units. Receives the correlated total in run units.
+    /// @param order 1 for the one-body density, 2 to include dense pair blocks (8 n_AO⁴ bytes each).
+    /// @param guess Optional starting density for HF.
+    /// @return MP2 energies [Hartree] and unrelaxed AO densities (dimensionless).
+    MP2DensityResult calc_density(Frame& frame, int order = 1, const SCFInitialGuess* guess = nullptr)
+        requires(std::is_same_v<Method, RHF> || std::is_same_v<Method, UHF>);
 
     /// @brief Analytic nuclear forces on E_HF + E_corr [eV/Å].
     /// @param frame Geometry; forces written to fx/fy/fz, energy to meta.
@@ -570,6 +580,13 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     /// @return Correlation and total energy [Hartree].
     CCSDResult calc_energy(Frame& frame);
 
+    /// @brief Solve both sides of restricted CCSD at fixed RHF orbitals.
+    /// @param frame Molecular geometry in run units. Receives the total energy on success.
+    /// @return Spin-summed AO densities (including frozen orbitals), energies [Ha] and increment norms.
+    /// @throws std::invalid_argument for unsupported references or a failed solve.
+    CCSDDensityResult calc_density(Frame& frame)
+        requires std::is_same_v<Method, RHF>;
+
     /// @brief Same solve, without writing `frame`.
     /// @param frame Geometry [Å], read only.
     /// @return Correlation and total energy [Hartree].
@@ -675,7 +692,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     ///        already converged the reference SCF.
     CCSDResult solve_amplitudes(Frame& frame, Write write, const PriorEnergy& prior, int cap, cpu::Context* nested);
     /// @brief Run the open cycle on this driver's runtime.
-    CCSDResult walk_amplitudes(Frame& frame, Write write, const PriorEnergy& prior, int cap);
+    CCSDResult walk_amplitudes(Frame& frame, Write write, const PriorEnergy& prior, int cap, double* packed = nullptr);
     /// @brief Read the cycle the criterion accepted and write energy if asked.
     CCSDResult finish(Frame& frame, int executed, int cap, Write write, const PriorEnergy& prior);
     /// @brief Reference SCF plus finite-difference forces.
