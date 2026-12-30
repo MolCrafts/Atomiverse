@@ -1,6 +1,9 @@
 // atv_perf run --case component.dihedral.helix-cpu --size 36 --threads 1 --warmup 1
 // --steps 100 --repeats 1 --artifacts snapshots. Five alternating samples on a fixed melt.
 // 46,656 beads, 42,768 torsions, density 0.8, unshifted LJ cutoff 2.5, skin 0.3, unit special weights.
+// AMD EPYC 9655, one thread each, load 179–266. Best 100 calls after warm-up, Helix 0.450873 s,
+// LAMMPS 22 Jul 2025 Update 4 Bond timer 0.542930 s (only helix, bond_style none, no integration,
+// thermo 1 with energy and dihedral pressure tensor, run 100 pre no).
 // Separate single calls on AMD EPYC 9655, one thread each, load 135–165, best of five after warm-up.
 // Python Evaluate.run 0.0298715 s, LAMMPS 22 Jul 2025 Update 4 run 0 pre yes post no 0.0937485 s.
 
