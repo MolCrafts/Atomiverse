@@ -37,6 +37,33 @@ CASES = [
 ]
 
 
+def test_read_only_parameters():
+    coeffs = {2: [3, 1], 7: [4, 2, 0.75]}
+    defaults = Buffered147(coeffs, 9, bond_bound=1.2)
+    assert defaults.coeffs == coeffs
+    assert defaults.overrides == {}
+    assert defaults.bond_bound == 1.2
+    assert defaults.taper == 8.1
+    assert defaults.special == [0, 0, 1, 1]
+
+    overrides = {(7, 2): [3.5, 1.5]}
+    weights = [0, 0.2, 0.45, 0.65]
+    pair = Buffered147(coeffs, 9, bond_bound=2, taper=7.5, special=weights, overrides=overrides)
+    for name in ("coeffs", "overrides", "bond_bound", "taper", "special", "cutoff", "neighbor_cutoff"):
+        with pytest.raises(AttributeError):
+            setattr(pair, name, getattr(pair, name))
+    pair.coeffs[7][2] = 0
+    pair.overrides[7, 2][0] = 0
+    pair.special[0] = 1
+    assert pair.coeffs == coeffs
+    assert pair.overrides == overrides
+    assert pair.special == weights
+    assert pair.bond_bound == 2
+    assert pair.taper == 7.5
+    assert pair.cutoff == 9
+    assert pair.neighbor_cutoff == 10
+
+
 def system(case, reverse=False):
     if case == "chain":
         xyz = np.array(

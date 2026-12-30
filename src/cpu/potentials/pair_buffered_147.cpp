@@ -11,7 +11,8 @@ namespace ATV::cpu
 PairBuffered147::PairBuffered147(const std::map<int, std::vector<double>>& coeffs, double cutoff, double bond_bound,
                                  std::optional<double> taper, std::array<double, 4> special,
                                  const std::map<std::pair<int, int>, std::array<double, 2>>& overrides)
-    : PairPotential(cutoff), cutoff_(cutoff), bound_(bond_bound), onset_(taper.value_or(.9 * cutoff)), special_(special)
+    : PairPotential(cutoff), cutoff_(cutoff), bound_(bond_bound), onset_(taper.value_or(.9 * cutoff)),
+      special_(special), coeffs_(coeffs), overrides_(overrides)
 {
     if (coeffs.empty() || !(onset_ > 0 && onset_ < cutoff && bound_ > 0 && std::isfinite(bound_)))
         throw std::invalid_argument("Buffered147 needs coefficients, 0 < taper < cutoff and positive bond_bound");
@@ -87,8 +88,21 @@ void PairBuffered147::build(const BuildContext& ctx)
 {
     if (multi_rank_dd(ctx.runtime))
         throw std::invalid_argument("Buffered147 requires local execution");
-    sites_.resize(ctx.frame.capacity());
-    marks_.resize(ctx.frame.capacity());
+    const auto& frame = ctx.frame;
+    if (frame.has_bonded() &&
+        (special_ != std::array<double, 4>{1, 1, 1, 1} || std::ranges::any_of(shifts_, [](double s) { return s > 0; })))
+    {
+        const auto bonds = frame.span(kAtom_num_bond);
+        const auto counts = frame.span(kAtom_nspecial);
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
+            if (bonds[i] && !counts(i, 0))
+                throw std::invalid_argument(
+                    "Buffered147 requires Frame::build_special_list() after adding or changing bonds");
+        }
+    }
+    sites_.resize(frame.capacity());
+    marks_.resize(frame.capacity());
 }
 
 // Rebind every step so a sort, a changed bond graph or a different Frame

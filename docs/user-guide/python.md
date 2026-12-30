@@ -4013,7 +4013,12 @@ with zero depth for two zeros. To replace both mixed values, pass
 depth. Convert sigma inputs to diameters by multiplying by $2^{1/6}$.
 
 With $0<k<1$, supply Frame bonds using zero-based row indices and unique
-atom tags. A singly bonded atom receives fraction $k$ of the site force
+atom tags. Python builds the special list automatically when importing
+bonds. In C++, call `frame.build_special_list()` after adding or changing
+bonds and before evaluation. If a bond owner has an empty first shell,
+setup rejects the frame when reduction or special scaling needs the list.
+
+A singly bonded atom receives fraction $k$ of the site force
 and its parent receives the rest. Atoms with other coordination keep their
 nuclear sites, as do omitted reductions, parameter-file zeros and $k=1$.
 Set `bond_bound` to cover the longest reduced bond throughout the run.
@@ -4027,6 +4032,10 @@ shortest bond path on the original atoms. The site energy follows Halgren
 switch brings energy and force smoothly to zero between `taper`
 (default 0.9 times the cutoff) and `cutoff`. The virial uses site
 separations. Interacting sites must be distinct.
+
+Read the supplied `coeffs`, `overrides`, `bond_bound`, `cutoff` and `special`
+as read-only properties. `pair.taper` gives the resolved switch onset,
+8.1 Å in this example.
 
 #### Mie pairs
 
