@@ -959,7 +959,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
                 reseed = !predict_density_(ws, kinetic);
                 break;
             }
-            else if (idavid == 0)
+            if (idavid == 0)
             {
                 initial_block2 = block2;
             }
@@ -983,11 +983,11 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         // retain those directions through the remaining sweeps. The basis remains
         // bounded by the sphere and the original sweep budget.
         const bool needs_restart = capacity < ng && n_sub + unconverged > capacity;
-        if (needs_restart && adaptive_restart_)
+        const AccReal fraction = static_cast<AccReal>(idavid) / (max_iter_ - 1);
+        if (needs_restart && adaptive_restart_ &&
+            worst >= initial_worst * std::pow(tolerance2 / initial_worst, fraction))
         {
-            const AccReal fraction = static_cast<AccReal>(idavid) / (max_iter_ - 1);
-            if (worst >= initial_worst * std::pow(tolerance2 / initial_worst, fraction))
-                capacity = ng;
+            capacity = ng;
         }
         // The images H(Vc) = R + εψ of the retained Ritz block and its
         // projection diag(ε) need no new H·ψ.
