@@ -1779,6 +1779,17 @@ void bind_list_and_angles(nb::module_& m)
         .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, std::vector<double>>(),
              nb::arg("K"), nb::arg("C0"), nb::arg("C1"), nb::arg("C2"));
 
+    nb::class_<cpu::AngleGaussian, cpu::Component>(
+        m, "AngleGaussian",
+        "Gaussian mixture bending energy -kBT log(sum of densities). For each zero-based angle type "
+        "supply a fixed positive temperature in run units and one or more (area, width, center) triples "
+        "in radians. Area and width must be positive. The standard deviation is width/2. "
+        "Forces use a sine floor of 0.001.")
+        .def(nb::init<std::vector<double>, std::vector<std::vector<std::array<double, 3>>>>(), nb::arg("temperature"),
+             nb::arg("peaks"))
+        .def_prop_ro("temperature", &cpu::AngleGaussian::temperature)
+        .def_prop_ro("peaks", &cpu::AngleGaussian::peaks);
+
     nb::class_<cpu::AngleMM3, cpu::Component>(
         m, "AngleMM3",
         "MM3 bend with independent energy and force polynomials. Supply K (energy/rad², half factor included) "

@@ -18,6 +18,7 @@ CosineSquared = _cpp.AngleCosineSquared
 
 Charmm = _cpp.AngleCharmm
 Fourier = _cpp.AngleFourier
+Gaussian = _cpp.AngleGaussian
 MM3 = _cpp.AngleMM3
 SDK = _cpp.AngleSDK
 Table = _cpp.AngleTable
@@ -31,6 +32,7 @@ __all__ = [
     "CosineShift",
     "CosineSquared",
     "Fourier",
+    "Gaussian",
     "Harmonic",
     "Table",
     "WormLikeChain",
