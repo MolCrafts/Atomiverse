@@ -3,6 +3,11 @@
 
 #include "atomiverse/cpu/linalg/orbital_tangent.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/linalg/internal/blas_threads.h"
+
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -48,44 +53,51 @@ RealMatrix lowdin_orthonormalize(const RealMatrix& C, const RealMatrix& S)
 
 // ── Complex (Bloch) twins ──────────────────────────────────────────────────
 
-// Row-major complex products via BLAS zgemm. A row-major matrix X [r x c] is
-// bitwise the column-major X^T [c x r], so both products are evaluated
-// transposed (C^T = op(B)^T op(A)^T) with no copies and no layout flags.
-CplxMatrix c_mul(const CplxMatrix& A, const CplxMatrix& B)
+namespace
 {
-    const int n = static_cast<int>(A.shape(0));
-    const int m = static_cast<int>(A.shape(1));
-    const int p = static_cast<int>(B.shape(1));
-    CplxMatrix C = xt::zeros<Cplx>({n, p});
-    if (n == 0 || m == 0 || p == 0)
-        return C;
-    const Cplx alpha(1.0, 0.0);
-    const Cplx beta(0.0, 0.0);
-    // Column-major view: C^T [p x n] = B^T [p x m] · A^T [m x n].
-    zgemm_("N", "N", &p, &n, &m, reinterpret_cast<const double*>(&alpha), reinterpret_cast<const double*>(B.data()), &p,
-           reinterpret_cast<const double*>(A.data()), &m, reinterpret_cast<const double*>(&beta),
-           reinterpret_cast<double*>(C.data()), &p);
-    return C;
-}
+// The column-major view of the output is C^T = B^T op(A^T). Each task
+// writes whole rows of C, so it needs neither a temporary nor a reduction.
+// With an adjoint, a row of the left operand starts at a column of A.
+CplxMatrix orbital_product(const CplxMatrix& A, const CplxMatrix& B, char op)
+{
+    const int stride = static_cast<int>(A.shape(1));
+    const int rows = static_cast<int>(A.shape(op == 'N' ? 0 : 1));
+    const int depth = static_cast<int>(A.shape(op == 'N' ? 1 : 0));
+    const int cols = static_cast<int>(B.shape(1));
+    if (rows == 0 || depth == 0 || cols == 0)
+        return xt::zeros<Cplx>({rows, cols});
 
-// A† B
-CplxMatrix c_dagger_mul(const CplxMatrix& A, const CplxMatrix& B)
-{
-    const int n = static_cast<int>(A.shape(0));
-    const int m = static_cast<int>(A.shape(1));
-    const int p = static_cast<int>(B.shape(1));
-    CplxMatrix C = xt::zeros<Cplx>({m, p});
-    if (n == 0 || m == 0 || p == 0)
+    auto C = CplxMatrix::from_shape({static_cast<std::size_t>(rows), static_cast<std::size_t>(cols)});
+    const auto panel = [=, a = A.data(), b = B.data(), c = C.data()](std::size_t first, int count) {
+        const double one[2] = {1., 0.};
+        const double zero[2] = {0., 0.};
+        const auto* left = a + first * (op == 'N' ? stride : 1);
+        zgemm_("N", &op, &cols, &count, &depth, one, reinterpret_cast<const double*>(b), &cols,
+               reinterpret_cast<const double*>(left), &stride, zero, reinterpret_cast<double*>(c + first * cols),
+               &cols);
+    };
+#if defined(_OPENMP) && _OPENMP >= 201511
+    // A team distributing k points can also share the work within each
+    // point. Use tasks on that team only when BLAS itself runs serially.
+    // Keep the full contraction length and join before returning C.
+    constexpr int block = 32;
+    if (rows > block && static_cast<double>(rows) * cols * depth >= 1048576 && omp_in_parallel() &&
+        internal::blas_thread_count() == 1)
+    {
+#pragma omp taskloop grainsize(1)
+        for (int i = 0; i < rows; i += block)
+            panel(i, std::min(block, rows - i));
         return C;
-    const Cplx alpha(1.0, 0.0);
-    const Cplx beta(0.0, 0.0);
-    // Column-major view: C^T [p x m] = B^T [p x n] · conj(A) [n x m], where
-    // conj(A) = (A^T)^H is exactly op('C') on the column-major image of A.
-    zgemm_("N", "C", &p, &m, &n, reinterpret_cast<const double*>(&alpha), reinterpret_cast<const double*>(B.data()), &p,
-           reinterpret_cast<const double*>(A.data()), &m, reinterpret_cast<const double*>(&beta),
-           reinterpret_cast<double*>(C.data()), &p);
+    }
+#endif
+    panel(0, rows);
     return C;
 }
+} // namespace
+
+CplxMatrix c_mul(const CplxMatrix& A, const CplxMatrix& B) { return orbital_product(A, B, 'N'); }
+
+CplxMatrix c_dagger_mul(const CplxMatrix& A, const CplxMatrix& B) { return orbital_product(A, B, 'C'); }
 
 CplxMatrix s_tangent_k(const CplxMatrix& C, const CplxMatrix& S, const CplxMatrix& d)
 {

@@ -1280,6 +1280,7 @@ if(ATV_BUILD_GPW)
             src/cpu/gpw/internal/gpw_geometry.cpp
             src/cpu/gpw/internal/kpoint_scf.cpp
             src/cpu/gpw/internal/plus_u_shells.cpp
+            src/cpu/gpw/internal/shell_projection.cpp
             src/cpu/gpw/internal/spin_densities.cpp
             src/cpu/gpw/internal/ks_grid_build.cpp
             src/cpu/gpw/internal/product_collint.cpp
