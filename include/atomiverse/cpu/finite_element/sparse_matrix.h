@@ -50,7 +50,7 @@ class SparseMatrix
 
   private:
     friend class internal::ReducedEquations;
-    friend SparseMatrix stiffness(const Frame&, const Element&, const WeakForm&);
+    friend SparseMatrix stiffness(const Frame& frame, const Element& element, const WeakForm& form);
 
     std::vector<int> start_, column_;
     std::vector<double> value_;

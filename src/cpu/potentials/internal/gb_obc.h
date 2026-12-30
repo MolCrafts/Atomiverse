@@ -290,7 +290,7 @@ struct ObcWalk
                     virial.add_pair(dx, dy, dz, fx, fy, fz);
             };
             // Each direction has its own lower limit and neck parameters.
-            auto screen = [&]<bool derivative>(int i, int j, double r, double r2) {
+            auto screen = [&]<bool derivative>(int i, int j, double r, [[maybe_unused]] double r2) {
                 const auto& a = self.types_[type[i]];
                 const auto& b = self.types_[type[j]];
                 const double inv_r = 1 / r;

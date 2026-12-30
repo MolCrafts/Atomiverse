@@ -49,8 +49,8 @@ class ThreeBodyTable : public Potential, public NeighborConsumer
     class Walk;
     struct Section
     {
-        double cut_sq, lower, upper, step;
-        std::size_t n;
+        double cut_sq = 0, lower = 0, upper = 0, step = 0;
+        std::size_t n = 0;
         std::vector<Sample> rows;
         struct AngleEdge
         {
