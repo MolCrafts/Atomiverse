@@ -4,6 +4,7 @@
 ///        functional assembly from one unstrained band sweep, no SCF, checked
 ///        against finite differences of the frozen primal energy.
 ///        Each test needs the whole unit timeout: registered SERIAL.
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/cpu/planewave/internal/frozen_functional_virial.h"
 #include "atomiverse/cpu/planewave/internal/frozen_operator_virial.h"
@@ -13,10 +14,14 @@
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
 
 #include "cpu/planewave/internal/frozen_virial_helpers.h"
+#include "support/reference.h"
 
+#include <algorithm>
+#include <array>
 #include <complex>
 #include <cstdio>
 #include <gtest/gtest.h>
+#include <map>
 using namespace ATV;
 using namespace ATV::cpu::pw::internal;
 namespace
@@ -329,4 +334,148 @@ TEST(FrozenFunctionalVirial, AssembleFrozenFunctionalVirialMatchesFrozenPrimalFo
 TEST(FrozenFunctionalVirial, AssembleFrozenFunctionalVirialMatchesFrozenPrimalForUksFermiDiracBlyp)
 {
     EXPECT_NO_THROW(run(true, false, false, cpu::xc::XCType::BLYP));
+}
+
+// Quantum ESPRESSO 7.6 pw.x, BLYP SCF, Gamma, native GTH-PBE, nosym/noinv,
+// conv_thr=diago_thr_init=1e-12, ecutrho=4*ecutwfc, same dense and smooth grids.
+// Si2 has 4/6 bands and H3 has 2/5 per spin (fixed/smeared). H3 uses
+// tot_magnetization=1 for fixed and starting_magnetization=(mult-1)/3 otherwise.
+// One final band sweep at each converged density avoids an SCF loop in the test.
+TEST(FrozenFunctionalVirial, AssembleFrozenFunctionalVirialMatchesBlypStress)
+{
+    using electronic::Smearing;
+    struct Pin
+    {
+        int mult;
+        Smearing filling;
+        double energy_ha;             // ! total energy / 2
+        double minus_ts_ry;           // smearing contrib. (-TS)
+        double moment;                // total magnetization
+        std::array<double, 6> stress; // total stress [Ry/bohr³] converted to eV/Å³ (xx yy zz xy xz yz)
+    };
+    constexpr std::array<double, 6> h3{-0.05095316, 0.01503391, -0.04492913, 0.01593554, 0.00644363, 0.02358196};
+    constexpr Pin pins[] = {
+        {1,
+         Smearing::none,
+         -7.47413885,
+         0,
+         0,
+         {0.06992781, 0.02590674, -0.04650744, 0.03274334, 0.00811743, -0.01203797}},
+        {1,
+         Smearing::gaussian,
+         -7.55831571,
+         -0.02196774,
+         0,
+         {-0.01629363, -0.01257509, -0.01119142, -0.00590284, -0.00525186, -0.00511506}},
+        {1,
+         Smearing::methfessel_paxton,
+         -7.55279291,
+         -0.00987312,
+         0,
+         {-0.01659111, -0.01255489, -0.01101973, -0.00574491, -0.00513067, -0.00499294}},
+        {1,
+         Smearing::fermi_dirac,
+         -7.57656846,
+         -0.06718591,
+         0,
+         {-0.01595758, -0.01250255, -0.01129609, -0.00680630, -0.00596160, -0.00555118}},
+        {2, Smearing::none, -1.44714817, 0, 1, h3},
+        {2, Smearing::gaussian, -1.44714817, 0, 1, h3},
+        {2, Smearing::methfessel_paxton, -1.44714817, 0, 1, h3},
+        {2,
+         Smearing::fermi_dirac,
+         -1.447478385,
+         -0.00374947,
+         0.97,
+         {-0.05073188, 0.01475020, -0.04496769, 0.01572070, 0.00630591, 0.02338915}},
+        {4, Smearing::methfessel_paxton, -1.44714817, 0, 1, h3},
+    };
+    // charge-density.hdf5 in pin order, one Gamma half-sphere per case.
+    // MillerIndices, then real/imaginary parts of rhotot_g and rhodiff_g (zero for Si).
+    using Density = std::vector<std::array<double, 7>>;
+    const auto densities = atv_test::Reference::load<std::vector<Density>>("pw_blyp_density");
+    ASSERT_EQ(densities.size(), std::size(pins));
+    for (std::size_t index = 0; index < densities.size(); ++index)
+    {
+        SCOPED_TRACE(index);
+        const auto& pin = pins[index];
+        const bool spin = pin.mult != 1;
+        const std::vector<Vec3> positions = spin ? std::vector<Vec3>{{1.2, 1.1, 1.0}, {2.1, 1.6, 1.3}, {1.6, 2.25, 1.8}}
+                                                 : std::vector<Vec3>{{2., 2., 2.}, {3.8, 3.2, 3.}};
+        cpu::Frame frame(spin ? 3 : 2);
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
+            frame.span(kAtom_atomic_number)[i] = spin ? 1 : 14;
+            frame.span(kAtom_x)[i] = positions[i][0];
+            frame.span(kAtom_y)[i] = positions[i][1];
+            frame.span(kAtom_z)[i] = positions[i][2];
+        }
+        auto cell = spin ? Mat3::diagonal(4.2, 4., 3.8) : Mat3::cubic(pin.filling == Smearing::none ? 4.2 : 6.);
+        cell(0, 1) = 0.3;
+        cell(0, 2) = 0.2;
+        cell(1, 2) = 0.1;
+        frame.box.set_cell(cell);
+        auto potential = std::make_shared<cpu::pw::GthPseudopotential>(spin ? molrs::Element::H : molrs::Element::Si,
+                                                                       spin ? "GTH-PBE-q1" : "GTH-PBE-q4");
+        cpu::pw::PW method{{potential}, spin ? 6. : 12., cpu::xc::XCType::BLYP};
+        method.set_convergence(1e-9);
+        method.set_spin(spin, pin.mult);
+        method.set_smearing(pin.filling, 0.02, 1);
+        method.set_extra_bands(spin ? 3 : 2);
+        const int grid = spin ? 72 : 40;
+        PWSetup p;
+        PWWorkspace ws;
+        setup_pw_problem(frame, method.potentials(), method.ecut_ry(), method.k_points(), p, ws, {grid, grid, grid});
+        std::map<std::array<int, 3>, std::array<C, 2>> modes;
+        for (const auto& [h, k, l, re, im, mr, mi] : densities[index])
+        {
+            const int a = static_cast<int>(h), b = static_cast<int>(k), c = static_cast<int>(l);
+            modes[{a, b, c}] = {C{re, im}, C{mr, mi}};
+            modes[{-a, -b, -c}] = {C{re, -im}, C{mr, -mi}};
+        }
+        ASSERT_EQ(modes.size(), p.gv0.g.size());
+        if (spin)
+        {
+            ws.nspin = 2;
+            ws.rho_spin_G = {ws.rho_G, ws.rho_G};
+        }
+        for (int i = 0; i < p.gv0.count(); ++i)
+        {
+            const auto& [rho, mag] = modes.at({p.gv0.h[i], p.gv0.k[i], p.gv0.l[i]});
+            ws.rho_G[i] = rho;
+            if (spin)
+            {
+                ws.rho_spin_G[0][i] = (rho + mag) * 0.5;
+                ws.rho_spin_G[1][i] = (rho - mag) * 0.5;
+            }
+        }
+        const auto bands = extract_final_bands(p.grid(), p.ions, p.mesh, ws.density(), ws.wfc, method, {});
+        const EwaldSummation ionic(positions, p.ions.ionic_charges, frame.box);
+        XCBuilder scratch;
+        scratch.configure_spin(method);
+        const auto tensor = assemble_frozen_functional_virial(p.ions, p.gv0, p.mesh.gv_k, p.mesh.kg.weights,
+                                                              ws.density(), bands, method.xc(), ionic, scratch);
+        const double minus_ts_ry = -method.degauss() * bands.auxiliary_entropy;
+        EXPECT_NEAR(tensor.total.energy_ha + 0.5 * minus_ts_ry, pin.energy_ha, 1e-5);
+        EXPECT_NEAR(minus_ts_ry, pin.minus_ts_ry, 1e-5);
+        EXPECT_NEAR(bands.auxiliary_magnetization, pin.moment, 0.005);
+        if (spin && pin.filling == Smearing::methfessel_paxton)
+        {
+            ASSERT_FALSE(bands.occupations.empty());
+            EXPECT_LT(std::ranges::min(bands.occupations), 0);
+            EXPECT_GT(std::ranges::max(bands.occupations), 1);
+        }
+        EXPECT_LE(tensor.max_antisymmetric_ha, 1e-9);
+        constexpr std::array<int, 6> voigt{0, 4, 8, 1, 2, 5};
+        for (std::size_t i = 0; i < voigt.size(); ++i)
+        {
+            const double stress = tensor.total.virial_ha[voigt[i]] * units::kHartreeInEv / frame.box.volume();
+            EXPECT_NEAR(stress, pin.stress[i], 2e-3) << i;
+            if (i >= 3)
+            {
+                ASSERT_GT(std::abs(pin.stress[i]), 2e-3);
+                EXPECT_GT(stress * pin.stress[i], 0);
+            }
+        }
+    }
 }
