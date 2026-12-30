@@ -239,6 +239,18 @@ TEST_F(ImproperInversionHarmonic, LaunchRetriesMissingPartner)
     EXPECT_NEAR(state().meta.get(kEnergy), 2.459084800959136, 1e-12);
 }
 
+TEST_F(ImproperInversionHarmonic, LaunchRechecksPartnersAfterTopologyEdit)
+{
+    launch(state());
+    state().notify_topology_changed();
+    launch(state());
+    EXPECT_NEAR(state().meta.get(kEnergy), 2 * 2.459084800959136, 1e-12);
+
+    state().span(kAtom_improper_atom)(1, 2) = 5;
+    state().notify_topology_changed();
+    EXPECT_THROW(launch(state()), std::runtime_error);
+}
+
 TEST_F(ImproperInversionHarmonic, LaunchRejectsInvalidCount)
 {
     state().span(kAtom_num_improper)[1] = static_cast<int>(state().meta.get(kImproperPerAtom)) + 1;

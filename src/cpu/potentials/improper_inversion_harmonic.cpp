@@ -29,6 +29,37 @@ std::string_view resolve_impropers(const LaunchContext& ctx, md::BondedTupleCach
     const auto kind = frame.span(kAtom_improper_type);
     const auto slots = std::min<std::int64_t>({frame.meta.get(kImproperPerAtom), kind.cols(), partner.cols() / 3});
 
+    const auto* tags = frame.span(kAtom_tag).data();
+    const int n = view.n_local();
+    const auto& runtime = ctx.runtime.md;
+    const bool self_images = runtime.image_owner != nullptr && runtime.image_owner_rows == view.n_force();
+    const bool local = !tag_rows.empty() && !multi_rank_dd(ctx.runtime) && (n == view.n_force() || self_images) &&
+                       frame.meta.get(kTagIndex).size() == static_cast<std::size_t>(n);
+
+    // A halo refresh can change the row revision without moving any owned partner.
+    // Verify the complete ordered topology in one pass before rebuilding the tag buckets.
+    const auto same_tuples = [&] {
+        std::span<const int> remaining(cache.flat);
+        for (int j = 0; j < n; ++j)
+        {
+            if (count[j] < 0 || count[j] > slots)
+                return false;
+            for (int m = 0; m < count[j]; ++m)
+            {
+                if (remaining.size() < 5 || remaining[1] != j || remaining[4] != kind(j, m))
+                    return false;
+                const auto* triple = &partner(j, 3 * m);
+                if (remaining[0] >= n || remaining[2] >= n || remaining[3] >= n || tags[remaining[0]] != triple[0] ||
+                    tags[remaining[2]] != triple[1] || tags[remaining[3]] != triple[2])
+                    return false;
+                remaining = remaining.subspan(5);
+            }
+        }
+        return remaining.empty();
+    };
+    if (local && !cache.flat.empty() && cache.dropped_at_build == 0 && same_tuples())
+        return {};
+
     // Keep the reserved storage, but a failed rebuild must leave no valid Frame identity.
     md::BondedTupleCache fresh;
     fresh.flat.swap(cache.flat);
@@ -37,12 +68,6 @@ std::string_view resolve_impropers(const LaunchContext& ctx, md::BondedTupleCach
     // A spatial sort permutes even consecutive tags. Bucket the owned rows in one pass
     // and verify each hit against the live tags. Collisions, incomplete indices and remote ghosts
     // still use the authoritative map. A stale bucket cannot match an absent tag.
-    const auto* tags = frame.span(kAtom_tag).data();
-    const int n = view.n_local();
-    const auto& runtime = ctx.runtime.md;
-    const bool self_images = runtime.image_owner != nullptr && runtime.image_owner_rows == view.n_force();
-    const bool local = !tag_rows.empty() && !multi_rank_dd(ctx.runtime) && (n == view.n_force() || self_images) &&
-                       frame.meta.get(kTagIndex).size() == static_cast<std::size_t>(n);
     const auto bucket = [mask = tag_rows.size() - 1](TagInt tag) { return static_cast<std::size_t>(tag) & mask; };
     if (local)
     {
