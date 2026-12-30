@@ -1855,6 +1855,7 @@ METHODS = [
     Method("gfn1", water, evaluator(lambda: atv.semiempirical.GFN1()), _ISOLATED, (_SQM,)),
     Method("gfn1-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN1(electronic_temperature=300)), _ISOLATED, (_SQM,)),
     Method("gfn2", water, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,)),
+    Method("gfn2-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,)),
     Method("ipea", water, evaluator(lambda: atv.semiempirical.IPEA()), _ISOLATED, (_SQM,)),
     # molecular orbitals and densities
     Method("ghf-cfmm", hydrogen, _ghf_cfmm, frozenset({SIZE}), (_HF,)),

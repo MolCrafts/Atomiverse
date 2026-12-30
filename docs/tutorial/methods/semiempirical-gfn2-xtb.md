@@ -13,11 +13,11 @@ differ.
 
 ## Single point with forces
 
-Use an isolated, closed-shell molecule containing H, C, N, O and F in any
+Use an isolated, closed-shell molecule containing H, C, N, O, F, P and S in any
 combination. Supply atomic numbers and positions in Å. Use a box large
 enough that no pair wraps across a face. The charge defaults to zero and
 must give an even valence electron count that fits the basis. Occupations
-are integers. This example stretches neutral hydrogen fluoride to 1.12 Å.
+are integers. This example evaluates a distorted phosphine sulfide (H₃PS).
 
 ```python
 import atomiverse as atv
@@ -28,11 +28,11 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
 frame.box = molpy.Box.cube(20.0)
 atoms = molpy.Block()
-atoms.insert("atomic_number", np.array([1, 9], dtype=np.uint32))
-atoms.insert("mass", np.array([1.008, 18.998403163]))
-atoms.insert("x", np.array([0.0, 1.12]))
-atoms.insert("y", np.zeros(2))
-atoms.insert("z", np.zeros(2))
+atoms.insert("atomic_number", np.array([15, 16, 1, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([30.974, 32.06, 1.008, 1.008, 1.008]))
+atoms.insert("x", np.array([0.0, 0.08, 1.360, -0.695, -0.635]))
+atoms.insert("y", np.array([0.0, -0.06, 0.035, 1.153, -1.201]))
+atoms.insert("z", np.array([0.0, 1.94, -0.47, -0.51, -0.44]))
 frame["atoms"] = atoms
 
 method = atv.semiempirical.GFN2(charge=0)
@@ -109,6 +109,22 @@ D4 + AES. The tables are in `basis_data/gfn2_xtb_tables.h`. Unsupported
 `get_hamiltonian` scales \(k_{s}=1.85\), \(k_{p}=2.23\),
 \(w_{\mathrm{exp}}=0.5\)). Occupation is restricted integer filling (8 valence
 electrons on H₂O).
+
+Phosphorus and sulfur each add nine orbitals. The 3s and 3p shells use
+four Gaussian primitives each and the 3d shell uses three. The reference
+shell populations are (1.5, 3.5, 0) for P and (2, 4, 0) for S. The empty
+reference d shell participates in the eigenproblem and charge response.
+The off-site couplings are \(K_{sd}=K_{pd}=2\) and \(K_{dd}=2.23\).
+The cubic coefficient scales by 1, 1/2 and 1/4 for s, p and d.
+
+For pairs involving d, each primitive pair shares one table per axis for
+overlap and moments through second order. The derivative on the first
+center uses \(2\alpha I_{i+1}-iI_{i-1}\) for Cartesian power \(i\).
+After contraction, the six Cartesian products transform to five real
+traceless harmonics. The work is linear in the number of primitive pairs
+for fixed angular momenta. Both energies and derivatives omit pairs with
+\(\alpha\beta R^2/(\alpha+\beta)>25\). One-center s–d quadrupoles and
+p–d dipoles contribute even when the overlap vanishes.
 
 ### Anisotropic electrostatics {#anisotropic-electrostatics}
 
@@ -208,7 +224,7 @@ are not assembled.
 
 | Piece | Atomiverse | Reference |
 | ----- | ---------- | --------- |
-| H/C/N/O/F element rows (ζ, ε, Hubbard, \(d/q_{\mathrm{kernel}}\), AES radii) | `basis_data/gfn2_xtb_tables.h` | xtb `param_gfn2-xtb.txt` / tblite `gfn2.f90` |
+| H/C/N/O/F/P/S element rows (ζ, ε, Hubbard, \(d/q_{\mathrm{kernel}}\), AES radii) | `basis_data/gfn2_xtb_tables.h` | xtb `param_gfn2-xtb.txt` / tblite `gfn2.f90` |
 | AES damping exponents (\(a_3=3\), \(a_5=4\)) | same header | tblite 0d molecular kernel |
 | D4 damping | self-consistent D4 with GFN2 atom and hydrogen reference charges at the SCC charges + GFN2 \(s_{6,8,9},a_{1,2}\) | xtb GFN2 D4 |
 | Other elements | **unsupported** (throw) | xtb is all-element |
@@ -324,7 +340,7 @@ Atomiverse matches FD of xtb’s own energies, rotated-frame xtb and tblite
 
 ## Limitations
 
-- **H/C/N/O/F tables only.** Unsupported \(Z\) throws.
+- **H/C/N/O/F/P/S tables only.** Unsupported \(Z\) throws.
 - **Closed-shell even-electron only.** Odd / non-integer valence count throws.
 - **No dipole–quadrupole / quadrupole–quadrupole pair ranks** (not GFN2
   terms).

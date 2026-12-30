@@ -45,18 +45,24 @@ struct AxisMoments
     {
         const double t = 0.5 / (a + b);
         const double p = (a * A + b * B) / (a + b);
-        for (int i = 0; i <= la + Gradient; ++i)
+        for (int i = 0; i <= la + (Gradient ? 1 : 0); ++i)
         {
             for (int j = 0; j <= lb; ++j)
             {
                 auto& m = integral[i][j];
                 if (j)
+                {
                     m[0] = (p - B) * integral[i][j - 1][0] +
                            t * ((i ? i * integral[i - 1][j - 1][0] : 0.) + (j > 1 ? integral[i][0][0] : 0.));
+                }
                 else if (i)
+                {
                     m[0] = (p - A) * integral[i - 1][0][0] + (i > 1 ? t * (i - 1) * integral[i - 2][0][0] : 0.);
+                }
                 else
+                {
                     m[0] = 1.;
+                }
                 for (int k = 0; k < 2; ++k)
                 {
                     m[k + 1] = p * m[k] + t * ((i ? i * integral[i - 1][j][k] : 0.) +
@@ -65,8 +71,10 @@ struct AxisMoments
                 if constexpr (Gradient)
                 {
                     if (i)
+                    {
                         for (int k = 0; k < 3; ++k)
                             slope[i - 1][j][k] = 2 * a * m[k] - (i > 1 ? (i - 1) * integral[i - 2][j][k] : 0.);
+                    }
                 }
             }
         }
@@ -160,8 +168,10 @@ struct MultipoleBlock
                 {
                     const double factor = (x == y ? 0.5 : 1.) * h[x][y];
                     if (factor != 0)
+                    {
                         for (std::size_t m = 0; m < result.size(); ++m)
                             result[m] += factor * input(c)[m];
+                    }
                 }
             }
         }

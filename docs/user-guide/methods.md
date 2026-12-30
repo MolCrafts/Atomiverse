@@ -574,8 +574,8 @@ PM3, DFTB0, GFN0 and GFN1.
   Pair `cuda::semiempirical::GFN1` with `cuda::Evaluate` for a device-resident SCC loop.
   Read free energy from the Frame and internal energy
   in eV from `last_internal_energy()`. See the [thermal example](../tutorial/methods/semiempirical-gfn1-xtb.md#electronic-temperature).
-  GFN2 also accepts fluorine in isolated, closed-shell molecules with
-  integer occupations. See the [hydrogen fluoride example](../tutorial/methods/semiempirical-gfn2-xtb.md#single-point-with-forces)
+  GFN2 also accepts fluorine, phosphorus and sulfur in isolated, closed-shell molecules with
+  integer occupations. See the [phosphine sulfide example](../tutorial/methods/semiempirical-gfn2-xtb.md#single-point-with-forces)
   for energy, charges and signed forces in input order.
 
 Mount an NDDO method directly in the parent phase; its SCF uses the parent's
