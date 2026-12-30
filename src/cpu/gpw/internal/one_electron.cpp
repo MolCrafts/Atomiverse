@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 #include <stdexcept>
 #include <vector>
 
@@ -273,7 +274,7 @@ struct SsPairPack
     double pref[kMaxPairs]; // c_a c_b (π/p)^{3/2}
     int np = 0;
 
-    void build(const GridBasisFunction& a, const GridBasisFunction& b)
+    [[nodiscard]] bool build(const GridBasisFunction& a, const GridBasisFunction& b)
     {
         np = 0;
         for (const auto& pa : a)
@@ -281,7 +282,7 @@ struct SsPairPack
             for (const auto& pb : b)
             {
                 if (np >= kMaxPairs)
-                    return; // caller falls back if truncated
+                    return false;
                 const double p = pa.alpha + pb.alpha;
                 const double m = pa.alpha * pb.alpha / p;
                 const double pi_over_p = M_PI / p;
@@ -292,6 +293,7 @@ struct SsPairPack
                 ++np;
             }
         }
+        return true;
     }
 };
 
@@ -306,12 +308,10 @@ inline void contracted_ST_ss_simd(const GridBasisFunction& a, const GridBasisFun
     constexpr int W = static_cast<int>(batch_t::size);
 
     SsPairPack pack;
-    pack.build(a, b);
+    const bool complete = pack.build(a, b);
     const int np = pack.np;
-    const int na = static_cast<int>(a.size());
-    const int nb = static_cast<int>(b.size());
     // Truncation or tiny work → pure scalar (no SIMD tax).
-    if (np != na * nb || np < W)
+    if (!complete || np < W)
     {
         double s = 0.0;
         double t = 0.0;
@@ -528,11 +528,11 @@ struct HermiteAxisBatch
 
 /// Mixed-angular multi-image ST: image-axis SIMD Hermite. Monoms that share
 /// (α_a, α_b) share one Hermite fill per image batch. Not bit-identical (vector
-/// exp + reduce).
+/// exp + reduce). Leave both outputs untouched if a group does not fit.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): vectorized kernel, one loop per recursion step
-inline void contracted_ST_angular_images_simd(const GridBasisFunction& a, const GridBasisFunction& b, const double* dx,
-                                              const double* dy, const double* dz, int nimg, double& s_out,
-                                              double& t_out)
+[[nodiscard]] inline bool contracted_ST_angular_images_simd(const GridBasisFunction& a, const GridBasisFunction& b,
+                                                            const double* dx, const double* dy, const double* dz,
+                                                            int nimg, double& s_out, double& t_out)
 {
     using batch_t = xsimd::batch<double>;
     constexpr int W = static_cast<int>(batch_t::size);
@@ -544,78 +544,55 @@ inline void contracted_ST_angular_images_simd(const GridBasisFunction& a, const 
     HermiteAxisBatch hz; // NOLINT(cppcoreguidelines-pro-type-member-init): filled below, hot path
     const batch_t three(3.0);
     const batch_t two(2.0);
-    const int na = static_cast<int>(a.size());
-    const int nb = static_cast<int>(b.size());
-
-    for (int ia0 = 0; ia0 < na; ++ia0)
+    // Group each exponent once, even when its terms are not consecutive.
+    struct Group
     {
-        const auto& pa0 = a[static_cast<std::size_t>(ia0)];
-        bool seen_a = false;
-        for (int ja = 0; ja < ia0; ++ja)
+        std::size_t indices[64];
+        std::size_t count = 0;
+        int max_l = 0;
+    };
+    const auto pack = [](const GridBasisFunction& basis, std::size_t first, Group& group) {
+        const double alpha = basis[first].alpha;
+        for (std::size_t i = 0; i < basis.size(); ++i)
         {
-            if (a[static_cast<std::size_t>(ja)].alpha == pa0.alpha)
-            {
-                seen_a = true;
-                break;
-            }
+            const auto& term = basis[i];
+            if (term.alpha != alpha)
+                continue;
+            if (i < first)
+                return true; // Already processed. Leave this group empty.
+            if (group.count == std::size(group.indices))
+                return false;
+            group.indices[group.count++] = i;
+            group.max_l = std::max({group.max_l, term.l[0], term.l[1], term.l[2]});
         }
-        if (seen_a)
+        return true;
+    };
+
+    for (std::size_t ia0 = 0; ia0 < a.size(); ++ia0)
+    {
+        Group bra{};
+        if (!pack(a, ia0, bra))
+            return false;
+        if (bra.count == 0)
             continue;
-        for (int ib0 = 0; ib0 < nb; ++ib0)
+        const auto& pa0 = a[ia0];
+        const int imax = bra.max_l;
+        for (std::size_t ib0 = 0; ib0 < b.size(); ++ib0)
         {
-            const auto& pb0 = b[static_cast<std::size_t>(ib0)];
-            bool seen_b = false;
-            for (int jb = 0; jb < ib0; ++jb)
-            {
-                if (b[static_cast<std::size_t>(jb)].alpha == pb0.alpha)
-                {
-                    seen_b = true;
-                    break;
-                }
-            }
-            if (seen_b)
+            Group ket{};
+            if (!pack(b, ib0, ket))
+                return false;
+            if (ket.count == 0)
                 continue;
-
-            int ia_list[64];
-            int ib_list[64];
-            int na_g = 0;
-            int nb_g = 0;
-            int imax = 0;
-            int jmax_l = 0;
-            bool all_ss = true;
-            for (int ia = 0; ia < na; ++ia)
+            const auto& pb0 = b[ib0];
+            if (imax == 0 && ket.max_l == 0)
             {
-                const auto& pa = a[static_cast<std::size_t>(ia)];
-                if (pa.alpha != pa0.alpha)
-                    continue;
-                if (na_g < 64)
-                    ia_list[na_g++] = ia;
-                imax = std::max({imax, pa.l[0], pa.l[1], pa.l[2]});
-                if (pa.l[0] || pa.l[1] || pa.l[2])
-                    all_ss = false;
-            }
-            for (int ib = 0; ib < nb; ++ib)
-            {
-                const auto& pb = b[static_cast<std::size_t>(ib)];
-                if (pb.alpha != pb0.alpha)
-                    continue;
-                if (nb_g < 64)
-                    ib_list[nb_g++] = ib;
-                jmax_l = std::max({jmax_l, pb.l[0], pb.l[1], pb.l[2]});
-                if (pb.l[0] || pb.l[1] || pb.l[2])
-                    all_ss = false;
-            }
-            if (na_g == 0 || nb_g == 0)
-                continue;
-
-            if (all_ss)
-            {
-                for (int ka = 0; ka < na_g; ++ka)
+                for (std::size_t ka = 0; ka < bra.count; ++ka)
                 {
-                    const auto& pa = a[static_cast<std::size_t>(ia_list[ka])];
-                    for (int kb = 0; kb < nb_g; ++kb)
+                    const auto& pa = a[bra.indices[ka]];
+                    for (std::size_t kb = 0; kb < ket.count; ++kb)
                     {
-                        const auto& pb = b[static_cast<std::size_t>(ib_list[kb])];
+                        const auto& pb = b[ket.indices[kb]];
                         const double p = pa.alpha + pb.alpha;
                         const double mu = pa.alpha * pb.alpha / p;
                         const double pi_over_p = M_PI / p;
@@ -648,51 +625,7 @@ inline void contracted_ST_angular_images_simd(const GridBasisFunction& a, const 
                 continue;
             }
 
-            const int jmax = jmax_l + 2;
-            if (imax > kHermSimdAng || jmax > kHermSimdAng)
-            {
-                for (int ka = 0; ka < na_g; ++ka)
-                {
-                    const auto& pa = a[static_cast<std::size_t>(ia_list[ka])];
-                    for (int kb = 0; kb < nb_g; ++kb)
-                    {
-                        const auto& pb = b[static_cast<std::size_t>(ib_list[kb])];
-                        for (int im = 0; im < nimg; ++im)
-                        {
-                            const double bcs[3] = {pa.center[0] - dx[im], pa.center[1] - dy[im], pa.center[2] - dz[im]};
-                            HermiteTab hx_s;
-                            HermiteTab hy_s;
-                            HermiteTab hz_s;
-                            hx_s.init(pa.alpha, pb.alpha, pa.center[0], bcs[0]);
-                            hy_s.init(pa.alpha, pb.alpha, pa.center[1], bcs[1]);
-                            hz_s.init(pa.alpha, pb.alpha, pa.center[2], bcs[2]);
-                            const int ifill = std::min(kMaxAng, imax);
-                            const int jfill = std::min(kMaxAng, jmax);
-                            hx_s.fill_upto(ifill, jfill);
-                            hy_s.fill_upto(ifill, jfill);
-                            hz_s.fill_upto(ifill, jfill);
-                            auto kin1d = [](const HermiteTab& h, int i, int j, double b_exp) {
-                                double tt = -2.0 * b_exp * b_exp * h.S1d_filled(i, j + 2) +
-                                            b_exp * (2 * j + 1) * h.S1d_filled(i, j);
-                                if (j >= 2)
-                                    tt -= 0.5 * j * (j - 1) * h.S1d_filled(i, j - 2);
-                                return tt;
-                            };
-                            const double sx = hx_s.S1d_filled(pa.l[0], pb.l[0]);
-                            const double sy = hy_s.S1d_filled(pa.l[1], pb.l[1]);
-                            const double sz = hz_s.S1d_filled(pa.l[2], pb.l[2]);
-                            const double tx = kin1d(hx_s, pa.l[0], pb.l[0], pb.alpha);
-                            const double ty = kin1d(hy_s, pa.l[1], pb.l[1], pb.alpha);
-                            const double tz = kin1d(hz_s, pa.l[2], pb.l[2], pb.alpha);
-                            const double c = pa.coeff * pb.coeff;
-                            s += c * sx * sy * sz;
-                            t += c * (tx * sy * sz + sx * ty * sz + sx * sy * tz);
-                        }
-                    }
-                }
-                continue;
-            }
-
+            const int jmax = ket.max_l + 2;
             int im = 0;
             for (; im + W <= nimg; im += W)
             {
@@ -702,12 +635,12 @@ inline void contracted_ST_angular_images_simd(const GridBasisFunction& a, const 
                 hx.fill(xab_x, pa0.alpha, pb0.alpha, imax, jmax);
                 hy.fill(xab_y, pa0.alpha, pb0.alpha, imax, jmax);
                 hz.fill(xab_z, pa0.alpha, pb0.alpha, imax, jmax);
-                for (int ka = 0; ka < na_g; ++ka)
+                for (std::size_t ka = 0; ka < bra.count; ++ka)
                 {
-                    const auto& pa = a[static_cast<std::size_t>(ia_list[ka])];
-                    for (int kb = 0; kb < nb_g; ++kb)
+                    const auto& pa = a[bra.indices[ka]];
+                    for (std::size_t kb = 0; kb < ket.count; ++kb)
                     {
-                        const auto& pb = b[static_cast<std::size_t>(ib_list[kb])];
+                        const auto& pb = b[ket.indices[kb]];
                         const batch_t sx = hx.S1d(pa.l[0], pb.l[0]);
                         const batch_t sy = hy.S1d(pa.l[1], pb.l[1]);
                         const batch_t sz = hz.S1d(pa.l[2], pb.l[2]);
@@ -739,12 +672,12 @@ inline void contracted_ST_angular_images_simd(const GridBasisFunction& a, const 
                         tt -= 0.5 * j * (j - 1) * h.S1d_filled(i, j - 2);
                     return tt;
                 };
-                for (int ka = 0; ka < na_g; ++ka)
+                for (std::size_t ka = 0; ka < bra.count; ++ka)
                 {
-                    const auto& pa = a[static_cast<std::size_t>(ia_list[ka])];
-                    for (int kb = 0; kb < nb_g; ++kb)
+                    const auto& pa = a[bra.indices[ka]];
+                    for (std::size_t kb = 0; kb < ket.count; ++kb)
                     {
-                        const auto& pb = b[static_cast<std::size_t>(ib_list[kb])];
+                        const auto& pb = b[ket.indices[kb]];
                         const double sx = hx_s.S1d_filled(pa.l[0], pb.l[0]);
                         const double sy = hy_s.S1d_filled(pa.l[1], pb.l[1]);
                         const double sz = hz_s.S1d_filled(pa.l[2], pb.l[2]);
@@ -761,6 +694,7 @@ inline void contracted_ST_angular_images_simd(const GridBasisFunction& a, const 
     }
     s_out = s;
     t_out = t;
+    return true;
 }
 
 /// Scalar pure-s multi-image ST (no heap, no SIMD). Used when the live image
@@ -812,11 +746,9 @@ inline void contracted_ST_ss_images_simd(const GridBasisFunction& a, const GridB
     constexpr int W = static_cast<int>(batch_t::size);
 
     SsPairPack pack;
-    pack.build(a, b);
+    const bool complete = pack.build(a, b);
     const int np = pack.np;
-    const int na = static_cast<int>(a.size());
-    const int nb = static_cast<int>(b.size());
-    if (np != na * nb)
+    if (!complete)
     {
         double s = 0.0;
         double t = 0.0;
@@ -932,7 +864,11 @@ inline void contracted_ST_periodic_impl(const GridBasisFunction& a, const GridBa
         {
             // Screened-down: scalar over the already-packed r² (do not rescreen).
             SsPairPack pack;
-            pack.build(a, b);
+            if (!pack.build(a, b))
+            {
+                contracted_ST_ss_images_scalar(a, b, L, m, reach2, s_out, t_out);
+                return;
+            }
             double s = 0.0;
             double t = 0.0;
             for (int im = 0; im < nimg; ++im)
@@ -974,13 +910,11 @@ inline void contracted_ST_periodic_impl(const GridBasisFunction& a, const GridBa
             t_out = 0.0;
             return;
         }
-        if (nimg < kImgMax && nimg >= kSimdImgMin)
-        {
-            contracted_ST_angular_images_simd(a, b, dx_live, dy_live, dz_live, nimg, s_out, t_out);
-            return;
-        }
         if (nimg < kImgMax)
         {
+            if (nimg >= kSimdImgMin &&
+                contracted_ST_angular_images_simd(a, b, dx_live, dy_live, dz_live, nimg, s_out, t_out))
+                return;
             double s = 0.0;
             double t = 0.0;
             for (int im = 0; im < nimg; ++im)

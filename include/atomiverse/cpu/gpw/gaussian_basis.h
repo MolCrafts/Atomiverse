@@ -23,6 +23,8 @@ namespace ATV::cpu::gpw
 /// (s-shells first, then p, then d, ...).
 struct GaussianBasisSet
 {
+    static constexpr int kMaxL = 6; ///< Highest angular momentum in the harmonic table.
+
     int n = 0;                ///< principal quantum number label.
     int lmin = 0;             ///< lowest angular momentum in the set.
     int lmax = 0;             ///< highest angular momentum in the set.
