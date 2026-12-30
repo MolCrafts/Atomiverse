@@ -82,7 +82,7 @@ TEST_F(AngleDipole, LaunchMatchesOrderedDipoleForcesAndTorques)
     constexpr std::array force{kAtom_fx, kAtom_fy, kAtom_fz};
     for (auto row : {one, two, shared, mixed, parallel, equilibrium, rotated, step})
     {
-        SCOPED_TRACE(row);
+        SCOPED_TRACE(static_cast<int>(row));
         cpu::Frame sites(4);
         sites.box = cpu::Box::cubic(12);
         for (auto key : cpu::kPointMoments)
