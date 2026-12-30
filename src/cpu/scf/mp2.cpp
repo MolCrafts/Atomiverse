@@ -726,8 +726,8 @@ MP2Result mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant
     return evaluate(ao2mo_ovov(ints.eri_working(), C, n_active, n_mo - n_frozen));
 }
 
-MP2Result gmp2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
-                      const internal::ExactJK* cached_jk)
+MP2Result internal::gmp2_energy(const IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
+                                const ExactJK* cached_jk)
 {
     if (!det.generalized())
         throw std::invalid_argument("GMP2 requires a generalized determinant");

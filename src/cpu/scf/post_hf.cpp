@@ -469,7 +469,7 @@ MP2Result MP2<Method>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
     }
     else if (mf.spin_ == SpinType::Generalized)
     {
-        result = gmp2_energy(mf.integral_view_(), mf.determinant(), mf.energy(), cached_jk);
+        result = internal::gmp2_energy(mf.integral_view_(), mf.determinant(), mf.energy(), cached_jk);
     }
     else if (mf.spin_ == SpinType::RestrictedOpen)
     {
