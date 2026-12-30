@@ -285,7 +285,10 @@ class Evaluate:
         ``dU_dlambda()`` after a successful run, before changing the
         coupling, starting another run or releasing the driver.
         """
-        if has_domain("potentials") and "atoms" in frame:
+        import molpy
+
+        # Leave capsule-only objects to the bridge for validation.
+        if has_domain("potentials") and isinstance(frame, molpy.Frame) and "atoms" in frame:
             atoms = frame["atoms"]
             for key in _cpp._ewald_columns:
                 if key in atoms:
