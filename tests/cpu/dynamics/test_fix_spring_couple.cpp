@@ -160,3 +160,16 @@ TEST_F(FixSpringCouple, LaunchTracksMassAndMaskAfterPermutation)
     EXPECT_EQ(f.span(kAtom_fx)[0], 0.125);
     EXPECT_EQ(f.span(kAtom_fx)[1], -0.125);
 }
+
+TEST_F(FixSpringCouple, LaunchCancelsSharedLoadsBeforeAccumulation)
+{
+    f.span(cpu::kAtomGroupMask)[0] = 3;
+    f.span(cpu::kAtomGroupMask)[1] = 3;
+    f.span(kAtom_fx)[0] = 1;
+    cpu::md::FixSpringCouple offset(1e18, 1, 2, {1, 0, 0});
+    offset.build({ctx, f});
+    offset.launch({ctx, f, 0, 0});
+    EXPECT_EQ(offset.force()[0], -1e18);
+    EXPECT_EQ(f.span(kAtom_fx)[0], 1);
+    EXPECT_EQ(f.span(kAtom_fx)[1], 0);
+}

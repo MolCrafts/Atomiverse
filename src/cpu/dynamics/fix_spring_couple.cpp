@@ -124,11 +124,15 @@ void FixSpringCouple::launch(const LaunchContext& ctx)
         return;
 
     // dC_g/dx_i = m_i/M_g. Apply both loads in the same owned-row pass.
-    std::array<double, 3> fa{}, fb{};
+    // For an overlap, combine 1/Ma - 1/Mb before touching the physical
+    // force. Equal masses then cancel exactly, even on a loaded atom.
+    const double shared = (group.mb - group.ma) / std::max(group.ma, group.mb) / std::min(group.ma, group.mb);
+    std::array<double, 3> fa{}, fb{}, both{};
     for (int j = 0; j < 3; ++j)
     {
         fa[j] = force_[j] / group.ma;
-        fb[j] = force_[j] / group.mb;
+        fb[j] = -force_[j] / group.mb;
+        both[j] = shared * force_[j];
     }
     const int* mask = group.mask;
     const StorageReal* m = f.span(kAtom_mass);
@@ -138,18 +142,13 @@ void FixSpringCouple::launch(const LaunchContext& ctx)
 #pragma omp parallel for schedule(static) num_threads(team) if (team > 1)
     for (int i = 0; i < n; ++i)
     {
-        if (mask[i] & a_)
-        {
-            fx[i] += m[i] * fa[0];
-            fy[i] += m[i] * fa[1];
-            fz[i] += m[i] * fa[2];
-        }
-        if (mask[i] & b_)
-        {
-            fx[i] -= m[i] * fb[0];
-            fy[i] -= m[i] * fb[1];
-            fz[i] -= m[i] * fb[2];
-        }
+        const int membership = mask[i] & (a_ | b_);
+        if (!membership)
+            continue;
+        const auto& load = membership == a_ ? fa : (membership == b_ ? fb : both);
+        fx[i] += m[i] * load[0];
+        fy[i] += m[i] * load[1];
+        fz[i] += m[i] * load[2];
     }
 }
 } // namespace ATV::cpu::md
