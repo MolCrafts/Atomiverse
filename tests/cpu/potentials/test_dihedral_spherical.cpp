@@ -103,7 +103,8 @@ TEST_F(DihedralSpherical, LaunchMatchesSphericalProducts)
         for (int d = 0; d < 6; ++d)
             check(stress[d], pin[17 + d]);
         EXPECT_LT(std::abs(stress[0] + stress[1] + stress[2]), 1e-12);
-        Vec3 net{}, torque{};
+        Vec3 net{};
+        Vec3 torque{};
         std::array<Vec3, 5> forces{};
         for (int i = 0; i < n; ++i)
         {
