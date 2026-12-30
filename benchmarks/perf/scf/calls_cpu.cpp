@@ -859,6 +859,64 @@ ATV_CALL("tdhf", waters, 7, {
     const auto hf = solved(rhf(), frame);
     return TDHF{hf}.solve(1).energy_ev.front();
 });
+
+// Triplet hexatriene, Cartesian 6-31G* (106 AOs), 1955 forward and 1743 reverse flips.
+// PySCF 2.15.1 UHF and ao2mo.incore.general, then direct diagonalization of A or JH.
+template <class Solver>
+void measure_spin_flip(Session& s, const std::array<double, 5>& ev)
+{
+    constexpr double left[][2] = {{-.67, 0.},      {-1.40, -1.2644}, {-2.74, -1.2644}, {-1.21, .935},
+                                  {-.86, -2.1994}, {-3.28, -.3294},  {-3.28, -2.1994}};
+    Frame start(14);
+    start.box = cpu::Box::cubic(20.);
+    for (int i = 0; i < start.nlocal(); ++i)
+    {
+        const int site = i % 7;
+        const double sign = i < 7 ? 1. : -1.;
+        start.span(kAtom_atomic_number)[i] = site < 3 ? 6 : 1;
+        start.span(kAtom_mass)[i] = site < 3 ? 12.011 : 1.008;
+        start.span(kAtom_x)[i] = sign * left[site][0];
+        start.span(kAtom_y)[i] = sign * left[site][1];
+        start.span(kAtom_z)[i] = 0.;
+    }
+
+    ExcitedStatesResult result;
+    double energy_ha = 0.;
+    const auto sample = [&] {
+        Frame frame = start;
+        UHF mf(BasisSet::Pople631Gs, 23, 21, 0, 1e-11, 200);
+        mf.set_init_guess(InitGuess::MINAO);
+        mf.set_convergence(1e-11, 1e-10);
+        const auto hf = solved(std::move(mf), frame);
+        energy_ha = hf.energy();
+        result = Solver{hf}.solve(ev.size());
+    };
+    s.warmup(sample);
+    s.measure(1, "call", sample);
+    s.metric("atoms", start.nlocal(), "count");
+    constexpr auto source = "PySCF 2.15.1 UHF and integrals, direct spin-flip diagonalization";
+    s.check_oracle("uhf", energy_ha, -231.73050200213933, 1e-7, 0., "Ha", source);
+    for (std::size_t i = 0; i < ev.size(); ++i)
+    {
+        const auto label = std::to_string(i + 1);
+        s.check_oracle("energy_" + label, result.energy_ev.at(i), ev[i], 1e-5, 0., "eV", source);
+        s.check_invariant("residual_" + label, result.residual_norm_ha.at(i), 1e-9, "Ha", "full eigenpair residual");
+    }
+}
+
+ATV_PERF_CASE(s,
+              {"scf.sf-tda-cpu", Backend::cpu, Scope::warm_e2e, "C6H8 UHF and five spin-flip TDA roots", {"default"}})
+{
+    measure_spin_flip<SfTDA<UHF>>(
+        s, {-2.29885099653541, .86865202299237, 2.46138368006479, 3.01414560384543, 5.90305177366287});
+}
+ATV_PERF_CASE(s,
+              {"scf.sf-tdhf-cpu", Backend::cpu, Scope::warm_e2e, "C6H8 UHF and five spin-flip TDHF roots", {"default"}})
+{
+    measure_spin_flip<SfTDHF<UHF>>(
+        s, {2.16336736101564, 2.83335575263615, 5.78225373296066, 5.86463741964754, 6.02149727220141});
+}
+
 ATV_CALL("rks-tda", waters, 4, {
     const auto ks = solved(rks(XCType::PBE), frame);
     return TDA{ks}.solve(1).energy_ev.front();

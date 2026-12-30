@@ -6,6 +6,12 @@
 #include <span>
 #include <vector>
 
+namespace ATV::cpu::scf
+{
+class SlaterDeterminant;
+struct ExcitedStatesResult;
+} // namespace ATV::cpu::scf
+
 namespace ATV::cpu::scf::internal
 {
 class ExactJK;
@@ -14,6 +20,10 @@ class ExactJK;
 class SpinFlipResponse
 {
   public:
+    /// Lowest spin-flip roots for a fixed unrestricted determinant and its AO exchange engine.
+    static ExcitedStatesResult solve(const SlaterDeterminant& det, const ExactJK& jk, double max_memory_mb,
+                                     int n_states, bool tda);
+
     struct Sector
     {
         const RealMatrix& occupied;

@@ -147,6 +147,8 @@ scf.rt-tdhf,excited-states/real-time-tdhf-rhf,PySCF,--variant warm --size 30 --s
 scf.sa-casscf,post-hf/state-averaged-cas-ras-gas-dmrg,PySCF,
 scf.scs-mp2,post-hf/scs-mp2-sos-mp2,PySCF,
 scf.selected-ci,post-hf/variational-selected-ci,PySCF,
+scf.sf-tda,excited-states/spin-flip-tda-tddft,PySCF,--threads 1
+scf.sf-tdhf,excited-states/spin-flip-tda-tddft,PySCF,--threads 1
 scf.tda-nac,excited-states/tda-nac-vectors,PySCF,
 scf.tdhf,excited-states/tdhf-rpa-rhf,PySCF,--size 30
 scf.uhf,hartree-fock/uhf-molecular-energy,PySCF,

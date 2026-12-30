@@ -2272,7 +2272,20 @@ ExcitedStatesResult sf_response(const UHF& mf, const internal::IntegralView& pac
 {
     if (!mf.has_result() || !mf.converged())
         throw std::runtime_error("Spin-flip response: converge UHF with calc_energy(frame) first");
-    const auto& det = mf.determinant();
+    internal::ExactJK local;
+    if (!cache)
+    {
+        local.prepare(pack, mf.max_memory_mb(), mf.mpi(), 0., 1e-15);
+        cache = &local;
+    }
+    return internal::SpinFlipResponse::solve(mf.determinant(), *cache, mf.max_memory_mb(), n_states, tda);
+}
+
+} // namespace
+
+ExcitedStatesResult internal::SpinFlipResponse::solve(const SlaterDeterminant& det, const ExactJK& jk,
+                                                      double max_memory_mb, int n_states, bool tda)
+{
     if (det.restricted() || det.generalized())
         throw std::runtime_error("Spin-flip response requires an unrestricted determinant");
 
@@ -2308,26 +2321,19 @@ ExcitedStatesResult sf_response(const UHF& mf, const internal::IntegralView& pac
     if (q)
         fill_gaps(minor, major, p);
 
-    internal::ExactJK local;
-    if (!cache)
-    {
-        local.prepare(pack, mf.max_memory_mb(), mf.mpi(), 0., 1e-15);
-        cache = &local;
-    }
-    const internal::SpinFlipResponse action(*cache, {major.Co, minor.Cv}, {minor.Co, major.Cv}, gaps);
-    const double budget = mf.max_memory_mb() * 1e6;
-    const bool dense = internal::SpinFlipResponse::small(p, tda) && cache->cached() &&
-                       8. * sizeof(double) * n * n + cache->cache_bytes() <= budget;
+    const SpinFlipResponse action(jk, {major.Co, minor.Cv}, {minor.Co, major.Cv}, gaps);
+    const double budget = max_memory_mb * 1e6;
+    const bool dense = small(p, tda) && jk.cached() && 8. * sizeof(double) * n * n + jk.cache_bytes() <= budget;
     internal::SfRoots roots;
     if (dense)
     {
-        RealMatrix matrix = sf_cis_A(major, minor, *cache, gaps, 0);
+        RealMatrix matrix = sf_cis_A(major, minor, jk, gaps, 0);
         if (q)
         {
             RealMatrix full = xt::empty<double>({n, n});
             xt::view(full, xt::range(0, p), xt::range(0, p)) = matrix;
-            xt::view(full, xt::range(p, n), xt::range(p, n)) = sf_cis_A(minor, major, *cache, gaps, p);
-            const auto ibaj = ao2mo_cached_ov(*cache, major.Co, major.Cv, minor.Cv, minor.Co);
+            xt::view(full, xt::range(p, n), xt::range(p, n)) = sf_cis_A(minor, major, jk, gaps, p);
+            const auto ibaj = ao2mo_cached_ov(jk, major.Co, major.Cv, minor.Cv, minor.Co);
             const auto na = minor.virt.size();
             const auto nb = major.virt.size();
             for (int col = 0; col < q; ++col)
@@ -2400,8 +2406,6 @@ ExcitedStatesResult sf_response(const UHF& mf, const internal::IntegralView& pac
     }
     return out;
 }
-
-} // namespace
 
 template <typename Method>
 ExcitedStatesResult SfTDA<Method>::solve(int n_states) const
