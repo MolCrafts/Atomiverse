@@ -10,6 +10,9 @@
 #include "atomiverse/cpu/frame/point_dipole.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
 #include "atomiverse/cpu/units/frame.h"
+#ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cpu/longrange/ewald_columns.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -65,6 +68,10 @@ Columns validate_columns(const molrs::FrameRef& src, const char* block, std::ini
             continue;
         if (std::string_view(block) == "atoms" && internal::is_induced_dipole(column))
             continue;
+#ifdef ATV_HAS_POTENTIALS
+        if (std::string_view(block) == "atoms" && internal::is_ewald_column(column))
+            continue;
+#endif
         if (!(intermediate && column == "qm_intermediate") && !(qm_mask && column == "qm") &&
             !contains(column, allowed))
             throw std::runtime_error("cpu::from_molpy: unsupported column '" + std::string(block) + "." + column + "'");
@@ -334,15 +341,20 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& colu
     copy_triple(frame, columns, kPointMoments, kMomentColumn, copy_real);
     copy_triple(frame, columns, kPointTorques, kTorqueColumn, copy_real);
 
-    for (const auto& key : kAtomInducedDipole)
-    {
-        if (has_column(columns, key.key))
+    const auto copy_results = [&](const auto& keys, ColumnSpec spec) {
+        for (const auto& key : keys)
         {
+            if (!has_column(columns, key.key))
+                continue;
             if (!frame.has(key.block, key.key))
-                frame.block(key.block).insert(key.key, kInducedDipoleColumn);
+                frame.block(key.block).insert(key.key, spec);
             copy_real(key);
         }
-    }
+    };
+    copy_results(kAtomInducedDipole, kInducedDipoleColumn);
+#ifdef ATV_HAS_POTENTIALS
+    copy_results(kAtomEwald, kEwaldColumn);
+#endif
 
     // molpy stores ix/iy/iz as i32 (`DType::Int`, core/schema `IX`), the
     // exact width of ATV's per-component `ImageInt`, so images cross with no
@@ -383,8 +395,13 @@ bool can_reuse_storage(const molrs::FrameRef& src, const Columns& columns, const
     if (!views.integer.contains("tag") || has_column(columns, "group_mask") || has_column(columns, "pw_species") ||
         has_column(columns, "body_id") || has_column(columns, "mux") || has_column(columns, "tqx"))
         return false;
-    if (std::ranges::any_of(kAtomInducedDipole, [&](const auto& key) { return has_column(columns, key.key); }))
+    const auto present = [&](const auto& key) { return has_column(columns, key.key); };
+    if (std::ranges::any_of(kAtomInducedDipole, present))
         return false;
+#ifdef ATV_HAS_POTENTIALS
+    if (std::ranges::any_of(kAtomEwald, present))
+        return false;
+#endif
     const auto unborrowed = [&](const auto& borrowed) {
         return [&](const char* key) { return has_column(columns, key) && !borrowed.contains(key); };
     };
@@ -496,16 +513,18 @@ void scatter_centered(const molrs::FrameRef& src, Frame& frame, std::span<const 
     constexpr bool angle = Group == ColGroup::Angle;
     constexpr bool improper = Group == ColGroup::Improper;
     constexpr int stride = angle ? 2 : 3;
-    const char* block = angle ? "angles" : improper ? "impropers" : "dihedrals";
-    const auto& num = angle ? kAtom_num_angle : improper ? kAtom_num_improper : kAtom_num_dihedral;
+    constexpr auto block = angle ? "angles" : improper ? "impropers" : "dihedrals";
+    constexpr auto num = angle ? kAtom_num_angle : improper ? kAtom_num_improper : kAtom_num_dihedral;
     const auto atomi = endpoint_tags(src, block, "atomi", count, tags);
     const auto owners = topology_column(src, block, "atomj", count);
     check_endpoints({owners.data(), owners.size()}, block, "atomj", tags.size());
     const auto atomk = endpoint_tags(src, block, "atomk", count, tags);
-    const auto atoml = angle ? std::vector<TagInt>{} : endpoint_tags(src, block, "atoml", count, tags);
+    std::vector<TagInt> atoml;
+    if constexpr (!angle)
+        atoml = endpoint_tags(src, block, "atoml", count, tags);
     const auto kind = topology_column(src, block, "type_id", count);
-    // J is already an atom row. Count its slots once, then scatter partner
-    // tags in input order without resolving tags back to rows per tuple.
+    // J is already an atom row. Size its storage once, then scatter the
+    // ordered partner tags directly, preserving input order within each J.
     auto degrees = frame.span(num);
     int width = 0;
     for (auto row : owners)

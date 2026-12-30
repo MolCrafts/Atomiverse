@@ -36,29 +36,29 @@ void bind_tkatchenko_scheffler(nb::module_& m)
         auto calc_energy(const nb::object& frame)
         {
             // Frame exchange can fail before the native TS calculation begins.
-            energy_ready_ = false;
+            result_ready_ = false;
             auto* run = std::get_if<RksRun>(&run_);
             if (!run)
                 throw std::invalid_argument("TS calc_energy requires RKS");
             auto result = run->run(frame);
-            energy_ready_ = true;
+            result_ready_ = true;
             return result;
         }
 
         ForceArray calc_forces(const nb::object& frame)
         {
-            energy_ready_ = false;
-            auto* run = std::get_if<RhfRun>(&run_);
-            if (!run)
-                throw std::invalid_argument("TS forces require RHF");
-            auto result = run->invoke(frame, [&](auto& work) { return run->solver.calc_forces(work); });
+            result_ready_ = false;
+            auto result = std::visit(
+                [&](auto& run) { return run.invoke(frame, [&](auto& work) { return run.solver.calc_forces(work); }); },
+                run_);
+            result_ready_ = true;
             return to_force_array({result.forces.data(), result.forces.size()});
         }
 
         [[nodiscard]] const Correction& correction() const
         {
-            if (std::holds_alternative<RksRun>(run_) && !energy_ready_)
-                throw std::logic_error("TS requires a successful calc_energy call");
+            if (std::holds_alternative<RksRun>(run_) && !result_ready_)
+                throw std::logic_error("TS requires a successful calc_energy or calc_forces call");
             return solver().correction();
         }
 
@@ -72,12 +72,12 @@ void bind_tkatchenko_scheffler(nb::module_& m)
 
       private:
         std::variant<RhfRun, RksRun> run_;
-        bool energy_ready_ = false;
+        bool result_ready_ = false;
     };
 
     nb::class_<Handle> ts(m, "TkatchenkoScheffler",
                           "Post-SCF dispersion for isolated H, C and O molecules. Use vacuum STO-3G RHF for "
-                          "relaxed forces or neutral Fine-grid PBE/STO-3G RKS for energy.");
+                          "relaxed forces or neutral Fine-grid PBE/STO-3G RKS for energy and relaxed forces.");
     nb::class_<Atom>(ts, "Atom", "Hirshfeld ratio and scaled parameters in Frame order.")
         .def_ro("volume", &Atom::volume, "Dimensionless third-moment ratio.")
         .def_ro("alpha", &Atom::alpha, "Polarizability [Bohr³].")
@@ -106,16 +106,16 @@ void bind_tkatchenko_scheffler(nb::module_& m)
     ts.def(nb::init<RHFHandle&, double, double>(), nb::arg("rhf"), nb::arg("sr"), nb::arg("damping"),
            nb::keep_alive<1, 2>(), "Retain the RHF reference for subsequent force calculations.")
         .def(nb::init<RKSHandle&, double, double>(), nb::arg("ks"), nb::arg("sr"), nb::arg("damping"),
-             nb::keep_alive<1, 2>(), "Retain the RKS reference for subsequent energy calculations.")
+             nb::keep_alive<1, 2>(), "Retain the RKS reference for subsequent energy and force calculations.")
         .def_prop_ro(
             "sr", [](const Handle& self) { return self.solver().sr(); }, "Dimensionless radius scale.")
         .def_prop_ro(
             "damping", [](const Handle& self) { return self.solver().damping(); }, "Dimensionless Fermi steepness.")
         .def("calc_forces", &Handle::calc_forces, nb::arg("frame"),
-             "Solve RHF on an unboxed Frame and return total RHF + TS forces (N, 3) [eV/Å]. "
+             "Solve RHF or PBE RKS on an unboxed Frame and return relaxed total forces (N, 3) [eV/Å]. "
              "Write total energy and forces in Frame units.")
         .def_prop_ro("correction", &Handle::correction, nb::rv_policy::copy,
-                     "Independent snapshot of the last successful RHF correction or current RKS energy correction.")
+                     "Independent snapshot of the last successful RHF correction or current RKS correction.")
         .def("calc_energy", &Handle::calc_energy, nb::arg("frame"),
              "Return the corrected EnergyResult [Ha] and write total energy in Frame units. "
              "The reference keeps the bare energy. No TS potential or forces are computed. "

@@ -186,6 +186,7 @@ enum class BasisSet {
     Def2TZVPPDCartesian, // the same contractions with Cartesian functions
     MINIX,       // spherical minimal basis for HF-3c
     Def2MSVP,    // def2-mSVP modified split-valence basis
+    Def2mTZVP,   // spherical def2-mTZVP orbitals
 };
 ```
 
@@ -227,12 +228,61 @@ Each header in `cpu/scf/basis_data/` lists its elements:
 | def2-TZVP, aug-cc-pVDZ | H, C–F, Na–Ar |
 | cc-pVDZ | H, O |
 | def2-TZVPPD | H–Rn (without Ce–Lu) |
+| def2-mTZVP | H–Yb, Hf–Rn, Th–Lr |
 
 If you ask for a
 basis/element combination that is not tabulated, the shell-list build inside
 `calc_energy(frame)` **throws** `std::runtime_error` rather than
 silently substituting a nearby basis. There are *no fallback values* by
 design — a wrong answer that runs is worse than an exception that stops you.
+
+### def2-mTZVP orbitals
+
+The modified triple-zeta basis of [Brandenburg et al. (2018)](https://doi.org/10.1063/1.5012601)
+uses three s contractions on each hydrogen. Oxygen has five s, three p and
+two d contractions. With spherical harmonics that gives water 30 orbitals.
+Selecting this basis supplies only the orbitals of B97-3c. The example
+computes a PBE energy without the composite method's corrections.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+
+ks = atv.scf.RKS("def2-mTZVP", "PBE", tol=1e-11, max_iter=200)
+ks.set_init_guess("hcore")
+ks.set_grid("Fine")
+ks.set_convergence(1e-11, residual=1e-8)
+result = ks.calc_energy(frame)
+assert ks.converged() and ks.electron_count == 10
+print(result.energy_ha)  # about -76.369659 Ha
+```
+
+The Basis Set Exchange v1 orbital table contains no core potentials.
+The default `def2-ECP+Stuttgart-RSC` pairs H–Kr with all electrons,
+Rb–La and Hf–Rn with def2-ECP, and Ce–Yb and Th–Lr with Stuttgart RSC
+1997 small cores of 28 and 60 electrons, respectively. Lu lacks a matched
+core here and Fr–Ac lack orbital rows. A real center above Kr requires
+its matching core even when you call `set_ecp` explicitly. X2C would count
+scalar relativity twice and is rejected for such centers. Ghosts carry
+only basis functions.
+
+For example, Th⁴⁺ has 26 electrons after core removal and charge adjustment.
+Its 29 contractions yield 99 spherical functions, including nine g functions.
+The Fine grid uses elemental Z, with 105 radial points and up to 434 angular
+points for period seven. For Th the Bragg radius is 1.80 Å and the
+Treutler–Ahlrichs scale is 1.5.
 
 ### HCl in STO-3G
 

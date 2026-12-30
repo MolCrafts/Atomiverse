@@ -205,7 +205,7 @@ TEST(MolpyExchange, MaterializeOmitsOnlySpecialShellsForBondedForces)
     EXPECT_EQ(f.span(kAtom_bond_type)(0, 0), 5);
 }
 
-TEST(MolpyExchange, FromMolpyPreservesAngleOrderWithinEachOwner)
+TEST(MolpyExchange, FromMolpyPreservesAngleOrderWithinEachCenter)
 {
     using namespace ATV;
     auto fr = tagged_chain();

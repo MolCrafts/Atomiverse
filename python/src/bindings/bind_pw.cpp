@@ -885,7 +885,7 @@ void bind_pw(nb::module_& m)
                            "Sternheimer phonons at fractional q for fixed occupations. "
                            "Direct finite q requires LDA. GGA is available at Gamma and folded q. "
                            "For folded q, set the mesh, grid and spin multiplicity for the supercell. "
-                           "Gamma also accepts restricted Gaussian and MP1 smearing.")
+                           "Gamma also accepts restricted Gaussian and MP orders 1–3.")
         .def(nb::init<>())
         .def("set_q", &DfptPhonon::set_q, nb::arg("q_frac"),
              "Set three finite fractional reciprocal coordinates of the input cell. "
@@ -915,7 +915,7 @@ void bind_pw(nb::module_& m)
                     (method.spin_polarized() && method.smearing() != Smearing::none))
                 {
                     throw std::invalid_argument("Python Gamma DFPT requires fixed occupations or "
-                                                "restricted Gaussian or Methfessel-Paxton order 1");
+                                                "restricted Gaussian or Methfessel-Paxton orders 1–3");
                 }
                 auto fref = borrow_molpy_frame(frame_obj);
                 const auto work = periodic_frame(*fref);
@@ -926,8 +926,10 @@ void bind_pw(nb::module_& m)
             "Run ground-state SCF and all displacement responses without modifying "
             "the periodic Frame. Folded cells repeat atoms.pw_species for each image. "
             "Grimme D2 raises ValueError at every q because its force constants are unavailable. "
-            "For restricted Gaussian or MP1 "
-            "converge method.set_extra_bands. "
+            "For restricted Gaussian or MP orders 1–3, "
+            "converge method.set_extra_bands. If the frozen eigenpair checks fail, "
+            "compute raises RuntimeError before response iteration and returns no flags. "
+            "set_cg controls only the response solves. "
             "No acoustic sum rule is imposed. Check both convergence flags "
             "before using the result.");
 #else
