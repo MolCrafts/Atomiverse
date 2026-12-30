@@ -166,9 +166,13 @@ struct DFTB2::Workspace
                 periodic_filling.emplace(owner->k_points_, n, owner->electronic_temperature_ * units::kB_ev_per_k);
             }
             if (internal::dftb2::beyond_gamma(owner->k_points_) && occupied > 0 && occupied < n)
+            {
                 trial.prepare(periodic_filling->points().size(), n, frame.nlocal());
+            }
             else
+            {
                 trial = {};
+            }
             owner->occupations_.reserve(periodic_filling->occupations().size());
             return;
         }
