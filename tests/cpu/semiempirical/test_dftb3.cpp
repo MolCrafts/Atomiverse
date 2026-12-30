@@ -319,7 +319,9 @@ TEST(DFTB3, CalcForcesMatchesPeriodicKPointQuadratures)
             expected.expect_energy_and_charges(frame);
             expected.expect_forces(frame);
             if (name != "gamma")
+            {
                 EXPECT_GT(std::abs(frame.meta.get(kEnergy) - pins.gamma.energy), 1e-3);
+            }
         };
         check("gamma", electronic::KPointList{{{0, 0, 0}}, {7}}, pins.gamma);
         check("full", electronic::MonkhorstPack{{3, 1, 1}, false, false}, pins.full);
