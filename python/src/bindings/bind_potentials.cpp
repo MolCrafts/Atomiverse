@@ -1950,6 +1950,16 @@ void bind_list_and_angles(nb::module_& m)
             "finite tables. K includes the half factor. Forces use the "
             "minimum image of each leg and a sine floor of 0.001.");
 
+    nb::class_<cpu::AngleCosinePeriodic, cpu::Component>(
+        m, "AngleCosinePeriodic",
+        "2 C [1 - B (-1)^n cos(n theta)] / n^2 on nonzero minimum-image legs. "
+        "Supply finite C in run energy units, signs B (+1 or -1) and positive integer n per raw angle type_id.")
+        .def(nb::init<std::vector<double>, std::vector<int>, std::vector<int>>(), nb::arg("C"), nb::arg("B"),
+             nb::arg("n"))
+        .def_prop_ro("C", &cpu::AngleCosinePeriodic::C)
+        .def_prop_ro("B", &cpu::AngleCosinePeriodic::B)
+        .def_prop_ro("n", &cpu::AngleCosinePeriodic::n);
+
     bind_angle_cosine_shift(m);
 
     nb::class_<cpu::AngleCosineSquared, cpu::Component>(

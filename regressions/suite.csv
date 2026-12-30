@@ -349,3 +349,4 @@ potentials.partial-hessian,molecular-dynamics/fixed-environment-partial-hessian-
 scf.d3bj-atm,dft/molecular-d3-bj-and-d3-0-three-body-atm
 scf.d3zero-atm,dft/molecular-d3-bj-and-d3-0-three-body-atm
 gpw.gpw-g0w0,dft/periodic-g0w0-ugw
+potentials.angle-cosine-periodic,force-fields/periodic-cosine-angle-cosine-periodic

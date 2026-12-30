@@ -125,6 +125,58 @@ the same clock as the integrator, so pass the same `dt`.
 See [Chapter 10](../tutorial/ch10-classical-md.md) and
 [Chapter 11](../tutorial/ch11-ensembles.md).
 
+### Periodic cosine angles
+
+Use `atv.potentials.angle.CosinePeriodic(C, B, n)` to give a bend multiple
+preferred angles. For each raw `angles.type_id`, supply a finite scale $C$
+in run energy units, a sign $B$ of $+1$ or $-1$, and a positive integer
+multiplicity $n$. Give all three tables the same nonzero length, including
+valid entries for unused indices. The energy is
+
+$$
+E = \frac{2C}{n^2}\left[1-B(-1)^n\cos(n\theta)\right].
+$$
+
+At a straight angle, $B=+1$ gives zero energy and $B=-1$ gives $4C/n^2$.
+The middle atom is the vertex. Both minimum-image legs must have nonzero
+length. With $c=\cos\theta$, one Chebyshev recurrence of $n-1$ steps gives
+$T_n=cU_{n-1}-U_{n-2}$ and $T'_n=nU_{n-1}$. This evaluates the energy and
+its derivative in $c$ without dividing by $\sin\theta$, even at linear angles.
+
+Here the first leg wraps across the box and the angle is $90^\circ$.
+With $n=3$ the cosine term vanishes, giving $E=10/9$.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(10.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("x", np.array([9.25, 0.25, 0.25]))
+atoms.insert("y", np.array([9.75, 9.75, 1.25]))
+atoms.insert("z", np.full(3, 0.5))
+atoms.insert("mass", np.ones(3))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for field, value in (("atomi", 0), ("atomj", 1), ("atomk", 2), ("type_id", 0)):
+    angles.insert(field, np.array([value], dtype=np.uint64))
+frame["angles"] = angles
+
+bend = atv.potentials.angle.CosinePeriodic(C=[5.0], B=[1], n=[3])
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_evaluator(bend)
+driver.run(frame)
+print(frame.meta["energy_angle"])  # 1.1111111111111112
+```
+
+For dynamics, register the bend with `atv.md.MD.set_evaluator` and choose
+an integrator. See the [bonded roadmap](../roadmap/force-fields.md#1-bonded)
+for backend support.
+
 ### Displaced cosine angles
 
 Use `atv.potentials.angle.CosineShift(scale, theta0, convention="shift")` for
