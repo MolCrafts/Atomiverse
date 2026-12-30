@@ -59,6 +59,10 @@ boundary between them falls:
     (``ConfigurationalTemperature``, ``GearPC`` with
     ``ConfigurationalThermostat``). ``KSpaceEwald.recommend_alpha(cutoff,
     accuracy)`` is a heuristic for ``alpha``.
+    In local 3D Evaluate, use ``sim.set_evaluator(method, per_atom=True)``
+    to write ``ewald_energy`` (including self and background) and raw
+    ``ewald_virial_*`` (xx, yy, zz, xy, xz, yz) in run energy units.
+    These columns exclude the real-space pair contribution.
 
 ``KSpacePPPM``
     The same split with Hockney–Eastwood PPPM and ik

@@ -1596,7 +1596,9 @@ void bind_potentials(nb::module_& m)
                                              "net-charge terms. O(N k) and FFT-free, so it exists in every build; "
                                              "it also supplies the curvature the configurational temperature needs "
                                              "(KSpacePME and KSpacePPPM do not). Install it with CoulLong at the "
-                                             "SAME alpha. It is not carried by the MPI task wire.")
+                                             "SAME alpha. It is not carried by the MPI task wire. "
+                                             "Evaluate.set_evaluator(method, per_atom=True) writes ewald_energy "
+                                             "and six ewald_virial_* columns in energy units for a local 3D cell.")
         .def(
             "__init__",
             [](cpu::task::KSpaceEwaldParams* p, double alpha, double accuracy) {

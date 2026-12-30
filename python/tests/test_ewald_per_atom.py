@@ -108,3 +108,28 @@ def test_run_site_results_by_tag_on_reused_frame(ions):
         stress = np.array(pressure_volume)
         stress[:3] -= np.pi * atoms["charge"].sum() ** 2 / (2 * 24**3 * 0.3**2)
         np.testing.assert_allclose(ions.meta["stress"], stress, rtol=1e-8, atol=0)
+
+
+def test_run_disabled_clears_site_outputs(ions):
+    evaluate().run(ions)
+    assert all(key in ions["atoms"] for key in KEYS)
+    evaluate(per_atom=False).run(ions)
+    assert not any(key in ions["atoms"] for key in KEYS)
+    assert ions.meta["energy"] == pytest.approx(TOTALS[0][0], rel=1e-8, abs=0)
+
+
+def test_run_missing_input_clears_site_outputs(ions):
+    sim = evaluate()
+    sim.run(ions)
+    del ions["atoms"]["charge"]
+    with pytest.raises(RuntimeError, match="charge"):
+        sim.run(ions)
+    assert not any(key in ions["atoms"] for key in KEYS)
+
+
+def test_set_evaluator_rejects_incompatible_site_requests():
+    sim = atv.Evaluate(units="lj")
+    with pytest.raises(ValueError, match="per_atom"):
+        sim.set_evaluator(atv.longrange.CoulLong(0.3, 10.0), per_atom=True)
+    with pytest.raises(ValueError, match="per_atom"):
+        sim.set_evaluator(atv.longrange.KSpaceEwald(0.3), multipoles=True, per_atom=True)

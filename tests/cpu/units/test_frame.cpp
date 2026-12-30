@@ -12,6 +12,9 @@
 #include "atomiverse/core/physical_units.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/units/frame.h"
+#ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cpu/longrange/ewald_columns.h"
+#endif
 
 using namespace ATV;
 
@@ -135,6 +138,23 @@ TEST(Frame, ConvertScalesMomentsOfTheElectronicMethods)
     EXPECT_NEAR(nano.meta.get(kScfDipole)[1], .2, 1e-14);
     EXPECT_NEAR(nano.meta.get(kScfQuadrupoleRaw)[8], .03, 1e-14);
 }
+
+#ifdef ATV_HAS_POTENTIALS
+TEST(Frame, ConvertScalesOnlyKnownEwaldColumnsAsEnergy)
+{
+    auto f = physical_frame();
+    for (const auto& key : cpu::kAtomEwald)
+    {
+        f.block(key.block).insert(key.key, cpu::kEwaldColumn);
+        f.span(key)[0] = 23.060547830619; // kcal/mol per eV
+    }
+    const auto metal = units::convert(f, "metal");
+    for (const auto& key : cpu::kAtomEwald)
+        EXPECT_NEAR(metal.span(key)[0], 1., 1e-12);
+    f.block("atoms").insert("ewald_virial_unknown", cpu::kEwaldColumn);
+    EXPECT_THROW(units::convert(f, "metal"), std::invalid_argument);
+}
+#endif
 
 TEST(Frame, ConvertRejectsUnknownFloatingFieldsWithoutChangingSource)
 {

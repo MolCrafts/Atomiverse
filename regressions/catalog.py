@@ -265,6 +265,19 @@ def _pppm_absolute(frame, want):
     classical(5.0, lambda: atv.longrange.CoulLong(p.alpha, 5.0), lambda: p)(frame, want)
 
 
+def _ewald_per_atom(frame, want):
+    """The neutral salt has no pairs within the short cutoff, even under strain."""
+    sim = atv.Evaluate(units="metal")
+    sim.set_neighbor(atv.neighbor.NeighborList(1.5, 0.2))
+    sim.set_evaluator(atv.longrange.CoulLong(0.7, 1.5))
+    sim.set_evaluator(atv.longrange.KSpaceEwald(0.7, 1e-13), per_atom=True)
+    sim.run(frame)
+    atoms = frame["atoms"]
+    frame.meta["energy"] = float(np.sum(atoms["ewald_energy"]))
+    if STRESS in want:
+        frame.meta["stress"] = [float(np.sum(atoms["ewald_virial_" + d])) for d in ("xx", "yy", "zz", "xy", "xz", "yz")]
+
+
 def _ewald_group_group(frame, want):
     """Cation–anion interaction. Each singleton sees the opposite species."""
     sim = atv.Evaluate(units="metal")
@@ -1753,6 +1766,7 @@ METHODS = [
     Method("continuum-contact", three_atoms, _continuum_contact, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),
     Method("atoms-on-a-solid", three_atoms, _tied_atoms, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),
     Method("born-solvent", polar_water, classical(None, lambda: atv.potentials.GbObc2([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
+    Method("ewald-per-atom", salt, _ewald_per_atom, _CRYSTAL, _PAIRS),
     Method("ewald-group-group", salt, _ewald_group_group, frozenset({FORCE, SYMMETRY}), _PAIRS),
     Method("ewald", salt, ionic(lambda: atv.longrange.KSpaceEwald(0.7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE")),
     Method("pme", salt, ionic(lambda: atv.longrange.KSpacePME(0.7, 0.35, 6)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE"), grid=1e-4),
