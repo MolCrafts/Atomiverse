@@ -51,8 +51,10 @@ ATV_PERF_CASE(s, {"md.bond-fene-nm-cpu",
     }
     frame.rebuild_tag_index(0, n);
     for (int i = 0; i < n; ++i)
+    {
         if (i % side != side - 1)
             frame.add_bond(i, i + 1, i % side % 2);
+    }
     frame.build_special_list();
 
     const auto attach = [](auto& driver) {

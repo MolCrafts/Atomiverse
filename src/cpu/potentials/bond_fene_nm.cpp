@@ -26,8 +26,10 @@ BondFeneNM::BondFeneNM(const std::vector<double>& K, const std::vector<double>& 
         if (!(K[i] > 0 && R0[i] > 0 && r0[i] > 0 && E0[i] >= 0 && n[i] > 0 && m[i] > 0 && n[i] != m[i]) ||
             !std::isfinite(E0[i]) || !std::isfinite(n[i]) || !std::isfinite(m[i]) || !std::isfinite(spring) ||
             spring == 0 || !std::isfinite(cutoff2) || cutoff2 == 0)
+        {
             throw std::invalid_argument("BondFeneNM: require finite positive K, R0, r0, distinct positive exponents, "
                                         "nonnegative E0 and representable squared scales");
+        }
         coeffs_.push_back({K[i], R0[i], E0[i], r0[i], n[i], m[i], extension2, cutoff2, spring, std::abs(n[i] - m[i])});
     }
 }
@@ -57,13 +59,10 @@ void BondFeneNM::compute(const LaunchContext& ctx)
     const auto z = f.span(kAtom_z);
     const int* tuples = cache_.flat.data();
     md::ForcePass pass(ctx);
-    enum Fault
-    {
-        clamped = 1,
-        stretched = 2,
-        singular = 4,
-        overflow = 8
-    };
+    constexpr int clamped = 1;
+    constexpr int stretched = 2;
+    constexpr int singular = 4;
+    constexpr int overflow = 8;
     const auto accumulate = [&](int chunk, int begin, int end, md::ForceRows rows) {
         double energy = 0;
         md::Voigt6 virial;
