@@ -45,6 +45,7 @@ potentials.electrode-finite-field,electrodes/finite-field-single-electrode
 potentials.ewald,force-fields/direct-ewald-pme-spme
 potentials.ewald-slab,force-fields/open-z-point-charge-ewald
 potentials.gaussian-charges,force-fields/gaussian-charge-coulomb
+potentials.improper-cosine-squared,force-fields/cosine-squared-improper
 potentials.improper-cvff,force-fields/cvff-improper-amber-gaff
 potentials.improper-harmonic,force-fields/harmonic-improper
 potentials.lj,force-fields/lj-12-6

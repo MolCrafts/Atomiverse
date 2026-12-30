@@ -1336,6 +1336,15 @@ void bind_bonds_and_torsions(nb::module_& m)
             "Positive weights require charges and a three-bond path. The "
             "total weight for each endpoint pair must be at most one.");
 
+    nb::class_<cpu::ImproperCosineSquared, cpu::Component>(
+        m, "ImproperCosineSquared",
+        "Ordered I→J and K→L bonds with unsigned angle theta. Supply K in run energy units and chi0 "
+        "in radians per zero-based type. For q = cos(theta - chi0), U = K*q*q/2 and forces are "
+        "-K*q times the gradient of cos(theta). Use chi0=0 for energy-conserving dynamics.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("chi0"))
+        .def_prop_ro("K", &cpu::ImproperCosineSquared::K)
+        .def_prop_ro("chi0", &cpu::ImproperCosineSquared::chi0);
+
     nb::class_<cpu::task::ImproperHarmonicParams>(m, "ImproperHarmonic",
                                                   "Harmonic improper torsion V = K(chi - chi0)^2 with signed chi in "
                                                   "[-pi, pi] and unwrapped displacement. Conventions with an unsigned "
