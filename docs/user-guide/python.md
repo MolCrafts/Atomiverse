@@ -6901,7 +6901,7 @@ and both the timestep and CSVR coupling time in ps.
 ```python
 import molpy
 import numpy as np
-from atomiverse.path import HRemd
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
@@ -6914,7 +6914,7 @@ for axis in "yz":
     atoms.insert(axis, np.zeros(2))
 frame["atoms"] = atoms
 
-ladder = HRemd(
+ladder = atv.path.HRemd(
     73,
     11,
     center=4.0,
@@ -6927,6 +6927,9 @@ ladder = HRemd(
     units="metal",
 )
 ladder.run(frame, n_exchanges=2)
+for slot, walker in enumerate(ladder.assignment):
+    snapshot = ladder.replica(slot)
+    print(slot, walker, snapshot.meta["energy"], snapshot["atoms"]["vx"])
 print(ladder.exchange_accepts(), ladder.exchange_attempts(), frame.meta["energy"])
 ```
 
@@ -6939,9 +6942,19 @@ its potential energy under `lambdas[0]`, including after a swap.
 The virial describes the final coordinates. The kinetic energy and kinetic
 tensor use the final velocities after CSVR, even when slot zero rejects a
 swap or sits out the last round. The bath keeps its accumulated heat, so
-`conserved` equals `energy + kinetic + thermostat_energy`. Replica velocities
-stay internal. Continue on that unchanged Frame or construct a new ladder
-for new inputs.
+`conserved` equals `energy + kinetic + thermostat_energy`. Continue on that unchanged Frame or
+construct a new ladder for new inputs.
+
+Both `atv.path.HRemd` and `atv.md.Remd` expose the original walker at each
+fixed slot through the read-only list property `assignment`. Each read
+returns a copy. After a run, `replica(i)` returns a detached Frame in caller
+units and tag order. Indices start at zero. An invalid index or a read
+before the first run raises `IndexError`. The snapshot includes velocities,
+forces and virial for the receiving slot. Hamiltonian exchange keeps the
+incoming velocities unchanged and recomputes forces for that slot.
+Temperature exchange rescales velocities to the destination temperature.
+See the [temperature ladder example](../tutorial/sampling.md) for restart
+and continuation options.
 
 ### Soft-core coupling ladder
 

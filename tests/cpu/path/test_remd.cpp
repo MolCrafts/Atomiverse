@@ -209,15 +209,15 @@ TEST(Remd, RunRefreshesIndependentListsAcrossAcceptedCutoffCrossing)
             md.set_evaluator(cpu::PairLJCut{1., 1., 2.5});
         },
         &lists);
-    EXPECT_THROW((void)driver.slot_frame(0), std::logic_error);
+    EXPECT_THROW((void)driver.replica(0), std::out_of_range);
     driver.run(f, 1);
     ASSERT_EQ(driver.exchange_accepts(), 1);
     ASSERT_GE(cold.n_rebuilds(), 2);
     ASSERT_GE(hot.n_rebuilds(), 2);
     const auto old_cold = cold.n_rebuilds();
     const auto old_hot = hot.n_rebuilds();
-    const auto slot = driver.slot_frame(0);
-    const auto other = driver.slot_frame(1);
+    const auto slot = driver.replica(0);
+    const auto other = driver.replica(1);
     EXPECT_EQ(other.meta.get(kEnergyPair), 0.);
     EXPECT_EQ(other.span(kAtom_fx)[0], 0.);
     const double dx = slot.span(kAtom_x)[0] - slot.span(kAtom_x)[1];
@@ -230,7 +230,7 @@ TEST(Remd, RunRefreshesIndependentListsAcrossAcceptedCutoffCrossing)
     EXPECT_NEAR(slot.span(kAtom_fx)[0], fx, 1e-12);
     const double x = slot.span(kAtom_x)[0] + dt * (slot.span(kAtom_vx)[0] + .5 * dt * fx);
     EXPECT_THROW(driver.set_program_builder(&build_lj), std::logic_error);
-    EXPECT_THROW((void)driver.slot_frame(2), std::out_of_range);
+    EXPECT_THROW((void)driver.replica(2), std::out_of_range);
     auto changed = f;
     changed.span(kAtom_tag)[0] = 3;
     EXPECT_THROW(driver.run(changed, 1), std::invalid_argument);
@@ -257,8 +257,10 @@ TEST(Remd, ExchangeRoundKeepsRejectedConfigurations)
     hot.span(kAtom_x)[0] = 3;
     BigInt attempts = 0;
     BigInt accepts = 0;
+    std::vector<int> assignment{1, 0};
     // exp(-1) < .5
-    exchange::exchange_round(band, 1, true, [](int) { return .5; }, attempts, accepts);
+    exchange::exchange_round(band, 1, true, [](int) { return .5; }, attempts, accepts, assignment);
+    EXPECT_EQ(assignment, (std::vector<int>{1, 0}));
     EXPECT_EQ(attempts, 1);
     EXPECT_EQ(accepts, 0);
     EXPECT_EQ(cold.span(kAtom_fx)[0], 1);

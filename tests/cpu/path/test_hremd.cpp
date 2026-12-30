@@ -7,6 +7,14 @@
 
 using namespace ATV;
 
+TEST(HRemd, ReplicaRequiresAValidPopulatedSlot)
+{
+    cpu::path::HRemd h({0., 1.});
+    EXPECT_EQ(h.assignment(), (std::vector<int>{0, 1}));
+    for (int index : {-1, 0, 2})
+        EXPECT_THROW((void)h.replica(index), std::out_of_range);
+}
+
 TEST(HRemd, SetThermostatTauRejectsNonPositiveTime)
 {
     cpu::path::HRemd h({0., 1.});
