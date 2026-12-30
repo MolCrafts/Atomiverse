@@ -71,6 +71,25 @@ def test_run_matches_coupled_groups(crossing, r0, chunks):
         np.testing.assert_allclose(f.sum(axis=0), 0, atol=1e-10)
 
 
+def test_run_refreshes_group_before_next_half_kick(argon_frame):
+    atoms = argon_frame["atoms"]
+    atoms["mass"][:] = 1
+    atoms["x"][:3] = [1, 3, 5]
+    atoms.insert("group_mask", np.array([1, 2, 0, 0, 0, 0, 0, 0], dtype=np.uint64))
+    sim = atv.md.MD(units="lj")
+    sim.set_integrator(atv.md.integrator.VelocityVerlet(0.25))
+    sim.set_evaluator(atv.md.FixSpringCouple(1, 1, 2, (0, None, None), r0=2))
+    sim.run(argon_frame, 1)
+
+    # Move B from x=3 (equilibrium) to x=5. The initial load is 2, so
+    # each selected atom drifts by dt², leaving a load of 1.875.
+    argon_frame["atoms"]["group_mask"][1:3] = [0, 2]
+    sim.run(argon_frame, 1)
+    atoms = argon_frame["atoms"]
+    np.testing.assert_array_equal(atoms["x"][:3], [1.0625, 3, 4.9375])
+    np.testing.assert_array_equal(atoms["vx"][:3], [0.484375, 0, -0.484375])
+
+
 def test_set_evaluator_attaches_exclusively():
     spring = atv.md.FixSpringCouple(K=2.5, group_a=1, group_b=2, offset=(0.5, None, -1))
     assert (spring.device, spring.K, spring.group_a, spring.group_b, tuple(spring.offset), spring.r0) == (

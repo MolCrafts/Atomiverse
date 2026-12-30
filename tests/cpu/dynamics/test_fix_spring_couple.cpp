@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/frame/group_mask.h"
 #include <gtest/gtest.h>
 #include <limits>
+#include <string>
 
 namespace
 {
@@ -57,6 +58,20 @@ TEST_F(FixSpringCouple, BuildRejectsInvalidGroupColumn)
     f.span(cpu::kAtomGroupMask)[0] = 1;
     f.span(cpu::kAtomGroupMask)[1] = 2;
     EXPECT_THROW(spring.build({ctx, f}), std::invalid_argument);
+}
+
+TEST_F(FixSpringCouple, BuildRejectsUnsetGroupMask)
+{
+    f.block("atoms").mark_unset("group_mask");
+    try
+    {
+        spring.build({ctx, f});
+        FAIL() << "An unset mask must not select the stored groups";
+    }
+    catch (const std::invalid_argument& error)
+    {
+        EXPECT_NE(std::string(error.what()).find("supply atoms.group_mask"), std::string::npos);
+    }
 }
 
 TEST_F(FixSpringCouple, BuildRejectsInvalidMass)
