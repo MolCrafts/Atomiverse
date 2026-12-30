@@ -1,7 +1,9 @@
 // atv_perf run --case md.bond-mm3-cpu --size 37 --steps 500 --threads 1 --warmup 1 --repeats 5
 // Fixed snapshot (--artifacts), 50,653 beads, 49,284 bonds, metal units, 8 Å cutoff, 0.5 Å skin.
 // LAMMPS 22 Jul 2025 Update 4, pair_style zero 8, bond_style mm3, thermo 1, no integration.
-// Separate Python comparison on one AMD EPYC 9655 thread, best of five alternating batches.
+// Five alternating warmed samples (--repeats 1) on one AMD EPYC 9655 thread.
+// Best 500 calls of the MM3 component 0.398880 s, LAMMPS Bond timer (run 500 pre no) 0.22385 s.
+// Separate Python comparison on the same CPU model, one thread, best of five alternating batches.
 // Ten Evaluate.run calls took 0.0773208 s and ten run 0 pre yes post no calls took 5.04278 s.
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
