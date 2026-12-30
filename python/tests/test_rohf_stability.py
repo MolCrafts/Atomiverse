@@ -56,6 +56,10 @@ def test_run_keeps_latest_reference_alive_and_owns_previous_result():
     analysis = atv.scf.ROHFStability(mf)
     mf.calc_energy(diatomic_frame(1.2075, element=8, mass=15.999))
     first = analysis.run()
+    mf.set_ecp("def2-ECP")
+    mf.set_ecp("")
+    with pytest.raises(RuntimeError, match="converged"):
+        analysis.run()
     mf.calc_energy(diatomic_frame(1.6, element=8, mass=15.999))
     del mf
     second = analysis.run()

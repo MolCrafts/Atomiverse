@@ -14,6 +14,7 @@
 #include "atomiverse/cpu/scf/response.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/rks.h"
+#include "atomiverse/cpu/scf/rohf.h"
 #include "atomiverse/cpu/scf/solvent.h"
 #include "atomiverse/cpu/scf/uhf.h"
 
@@ -32,16 +33,17 @@ namespace
 // Seed only the two flags read by the response guard. The last loop stays
 // converged when a setter withdraws its result, so convergence alone cannot
 // explain the rejection. No integrals or SCF iterations are needed.
-class RetainedUhf : public cpu::scf::UHF
+template <typename Method>
+class RetainedReference : public Method
 {
   public:
-    RetainedUhf() : UHF{cpu::scf::BasisSet::STO3G, 1, 0, 1} {}
+    RetainedReference() : Method{cpu::scf::BasisSet::STO3G, 1, 0, 1} {}
 
     void mark_ready()
     {
-        mutable_outer_status().converged = true;
+        this->mutable_outer_status().converged = true;
         // The method owns a mutable bool and shares a read-only view with observers.
-        *std::const_pointer_cast<bool>(result_handle().ready) = true;
+        *std::const_pointer_cast<bool>(this->result_handle().ready) = true;
     }
 };
 } // namespace
@@ -49,7 +51,7 @@ class RetainedUhf : public cpu::scf::UHF
 TEST(Polarizability, RunRejectsUhfAfterDisablingX2c)
 {
     using namespace cpu::scf;
-    RetainedUhf uhf;
+    RetainedReference<UHF> uhf;
     uhf.set_x2c(true);
     uhf.mark_ready();
     ASSERT_TRUE(uhf.has_result());
@@ -69,7 +71,7 @@ TEST(Polarizability, RunRejectsUhfAfterDisablingX2c)
 TEST(Polarizability, RunRejectsUhfAfterDisablingDensityFitting)
 {
     using namespace cpu::scf;
-    RetainedUhf uhf;
+    RetainedReference<UHF> uhf;
     uhf.set_density_fitting(RI::JK);
     uhf.mark_ready();
     ASSERT_TRUE(uhf.has_result());
@@ -82,7 +84,7 @@ TEST(Polarizability, RunRejectsUhfAfterDisablingDensityFitting)
 TEST(Polarizability, RunRejectsUhfAfterClearingMom)
 {
     using namespace cpu::scf;
-    RetainedUhf uhf;
+    RetainedReference<UHF> uhf;
     const RealMatrix c = {{1., 0.}, {0., 1.}};
     const RealVector eps = {-0.5, 0.5};
     uhf.mark_ready();
@@ -102,6 +104,21 @@ TEST(Stability, RunRejectsReferenceThatHasNotRun)
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
     using Stab = cpu::scf::Stability<cpu::scf::RHF>;
     EXPECT_THROW(static_cast<void>(Stab{rhf}.run()), std::runtime_error);
+}
+
+TEST(Stability, RunRejectsRohfAfterSwitchingFromCfmmToDirect)
+{
+    using namespace cpu::scf;
+    RetainedReference<ROHF> rohf;
+    rohf.set_coulomb(Coulomb::CFMM);
+    rohf.mark_ready();
+    Stability<ROHF> analysis{rohf};
+    rohf.set_coulomb(Coulomb::CFMM);
+    ASSERT_TRUE(rohf.has_result());
+    rohf.set_coulomb(Coulomb::Direct);
+    ASSERT_TRUE(rohf.converged());
+    ASSERT_FALSE(rohf.has_result());
+    EXPECT_THROW(static_cast<void>(analysis.run()), std::runtime_error);
 }
 
 TEST(Hessian, RunRejectsDensityFittedRHFBeforeSCF)
