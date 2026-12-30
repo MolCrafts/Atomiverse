@@ -1,9 +1,9 @@
 /// @file tests/cpu/semiempirical/test_dftb3.cpp
 /// @brief Unit tests of `cpu::semiempirical::DFTB3` (cpu/semiempirical/dftb3.h):
-///        the force capability switch and the refusals and the mixed-set
-///        warning of `launch()`, and the Hubbard derivatives U^d.
+///        periodic k-point observables, launch errors and Hubbard derivatives.
 ///        Table pins: basis_data/test_dftb_3ob_hubbard_derivs.cpp.
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -11,6 +11,8 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -19,9 +21,15 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_hubbard_derivs.h"
 #include "atomiverse/cpu/semiempirical/dftb3.h"
+#include "atomiverse/cpu/units/frame.h"
+#ifdef ATV_HAS_EVALUATE
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#endif
 
 #include "cpu/record/mrec_helpers.h"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
+#include "support/reference.h"
 #include "support/wrapped_molecule.h"
 
 using namespace ATV;
@@ -175,6 +183,199 @@ TEST(DFTB3, SetKPointsRequiresPeriodicThreeObAndNonnegativeWeights)
     const electronic::KPointList negative{{{0, 0, 0}, {.25, 0, 0}}, {-1., -2.}};
     EXPECT_THROW(method.set_k_points(negative), std::invalid_argument);
     EXPECT_EQ(std::get<electronic::MonkhorstPack>(method.k_points()).mesh, points.mesh);
+    const electronic::KPointList valid{{{.25, 0, 0}, {-.25, 0, 0}}, {1., 2.}};
+    method.set_k_points(valid);
+    for (const auto& weights :
+         std::vector<std::vector<double>>{{-1., 2.}, {0., 0.}, {1.}, {1., std::numeric_limits<double>::infinity()}})
+    {
+        qm::expect_throw_has<std::invalid_argument>(
+            [&] { method.set_k_points(electronic::KPointList{negative.points, weights}); }, {"weight"});
+        const auto& saved = std::get<electronic::KPointList>(method.k_points());
+        EXPECT_EQ(saved.points, valid.points);
+        EXPECT_EQ(saved.weights, valid.weights);
+    }
     method.set_k_points(electronic::KPointList{{{0., 0., 0.}}, {5.}});
     EXPECT_EQ(method.as_neighbor_consumer(), nullptr);
 }
+
+namespace
+{
+// DFTB+ 26.1 results.tag, neutral periodic 3ob-3-1 at 0 K, H(s), C/O(sp).
+// ThirdOrderFull, Damping exponent 4, HubbardDerivs H -0.1857, C -0.1492, O -0.1575.
+// Atomic SCC, SCCTolerance 1e-10, MaxSCCIterations 200, EwaldTolerance 1e-13.
+// Coordinates and lattice in Å times 1.8897261245650618 for Bohr input.
+// mermin_energy, gross_atomic_charges and forces in eV, e and eV/Å (27.211386245988 eV/Ha).
+struct KMeshResult
+{
+    double energy;
+    std::vector<double> charges;
+    std::vector<std::array<double, 3>> forces;
+
+    void read(atv_test::Reference& in) { in(energy, charges, forces); }
+
+    void expect_energy_and_charges(const cpu::Frame& frame) const
+    {
+        EXPECT_NEAR(frame.meta.get(kEnergy), energy, 1e-5);
+        ASSERT_EQ(charges.size(), static_cast<std::size_t>(frame.nlocal()));
+        double total = 0.;
+        for (std::size_t i = 0; i < charges.size(); ++i)
+        {
+            const double charge = frame.span(kAtom_charge)[i];
+            EXPECT_NEAR(charge, charges[i], 1e-5) << "atom " << i;
+            total += charge;
+        }
+        EXPECT_LT(std::abs(total), 1e-9);
+    }
+
+    void expect_forces(const cpu::Frame& frame) const
+    {
+        ASSERT_EQ(forces.size(), static_cast<std::size_t>(frame.nlocal()));
+        std::size_t axis = 0;
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        {
+            double total = 0.;
+            for (std::size_t i = 0; i < forces.size(); ++i)
+            {
+                const double force = frame.span(key)[i];
+                EXPECT_NEAR(force, forces[i][axis], 1e-4) << "atom " << i << ", axis " << axis;
+                total += force;
+            }
+            EXPECT_NEAR(total, 0., 1e-9);
+            ++axis;
+        }
+    }
+};
+
+struct KMeshPins
+{
+    KMeshResult gamma, full, even, weighted;
+    void read(atv_test::Reference& in) { in(gamma, full, even, weighted); }
+};
+
+const auto& kmesh_pins()
+{
+    // Water then diamond. Time reversal gives the same reference as the full odd mesh.
+    static const auto pins = atv_test::Reference::load<std::array<KMeshPins, 2>>("dftb3_kmesh");
+    return pins;
+}
+
+cpu::Frame periodic_water()
+{
+    auto frame = qm::make_water();
+    units::annotate(frame, "electronic");
+    auto cell = Mat3::diagonal(4.8, 4.9, 5.1);
+    cell(0, 1) = .41;
+    cell(0, 2) = -.27;
+    cell(1, 2) = .31;
+    frame.box = cpu::Box(cell);
+    constexpr double xyz[3][3] = {{.25, .35, .45}, {1.23, .37, .42}, {-.01, 1.31, .57}};
+    for (int i = 0; i < 3; ++i)
+    {
+        frame.span(kAtom_x)[i] = xyz[i][0];
+        frame.span(kAtom_y)[i] = xyz[i][1];
+        frame.span(kAtom_z)[i] = xyz[i][2];
+    }
+    return frame;
+}
+
+void configure_mesh(DFTB3& method, const DFTB3::Sampling& sampling)
+{
+    method.set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa);
+    method.set_max_iter(200);
+    method.set_convergence(1e-10);
+    method.set_k_points(sampling);
+}
+} // namespace
+
+TEST(DFTB3, CalcForcesMatchesPeriodicKPointQuadratures)
+{
+    cpu::Frame diamond(8);
+    units::annotate(diamond, "electronic");
+    diamond.box = cpu::Box::cubic(3.567);
+    constexpr double xyz[8][3] = {{0, 0, 0},
+                                  {.037, 1.7605000000000002, 1.8025},
+                                  {1.7835, 0, 1.7835},
+                                  {1.7835, 1.7835, 0},
+                                  {.89175, .89175, .89175},
+                                  {.89175, 2.67525, 2.67525},
+                                  {2.67525, .89175, 2.67525},
+                                  {2.67525, 2.67525, .89175}};
+    for (int i = 0; i < diamond.nlocal(); ++i)
+    {
+        diamond.span(kAtom_atomic_number)[i] = 6;
+        diamond.span(kAtom_tag)[i] = i + 1;
+        diamond.span(kAtom_x)[i] = xyz[i][0];
+        diamond.span(kAtom_y)[i] = xyz[i][1];
+        diamond.span(kAtom_z)[i] = xyz[i][2];
+    }
+    const auto check_cell = [](const cpu::Frame& cell, const KMeshPins& pins) {
+        SCOPED_TRACE(cell.nlocal());
+        const auto check = [&](std::string_view name, const DFTB3::Sampling& sampling, const KMeshResult& expected) {
+            SCOPED_TRACE(name);
+            auto frame = cell;
+            DFTB3 method{DftbSkSet::ThreeOb, DftbBoundary::lattice};
+            configure_mesh(method, sampling);
+            method.calc_forces(frame);
+            expected.expect_energy_and_charges(frame);
+            expected.expect_forces(frame);
+            if (name != "gamma")
+                EXPECT_GT(std::abs(frame.meta.get(kEnergy) - pins.gamma.energy), 1e-3);
+        };
+        check("gamma", electronic::KPointList{{{0, 0, 0}}, {7}}, pins.gamma);
+        check("full", electronic::MonkhorstPack{{3, 1, 1}, false, false}, pins.full);
+        check("folded", electronic::MonkhorstPack{{3, 1, 1}}, pins.full);
+        check("even", electronic::MonkhorstPack{{2, 1, 1}, false, false}, pins.even);
+        check("weighted", electronic::KPointList{{{0, 0, 0}, {.25, 0, 0}}, {1, 3}}, pins.weighted);
+    };
+    check_cell(periodic_water(), kmesh_pins()[0]);
+    check_cell(diamond, kmesh_pins()[1]);
+}
+
+TEST(DFTB3, CalcEnergyPreservesForcesAcrossCellBoundaries)
+{
+    const auto& expected = kmesh_pins()[0].full;
+    for (bool oxygen_only : {true, false})
+    {
+        SCOPED_TRACE(oxygen_only);
+        auto frame = periodic_water();
+        for (int i = 0; i < (oxygen_only ? 1 : frame.nlocal()); ++i)
+        {
+            frame.span(kAtom_x)[i] += oxygen_only ? .41 : 4.75;
+            frame.span(kAtom_y)[i] += oxygen_only ? 4.9 : -.8;
+            frame.span(kAtom_z)[i] += oxygen_only ? 0. : 5.03;
+        }
+        DFTB3 method{DftbSkSet::ThreeOb, DftbBoundary::lattice};
+        configure_mesh(method, electronic::MonkhorstPack{{3, 1, 1}});
+        method.calc_forces(frame);
+        expected.expect_forces(frame);
+        for (int i = 0; i < frame.nlocal(); ++i)
+            frame.span(kAtom_fx)[i] = 42.;
+        method.calc_energy(frame);
+        for (int i = 0; i < frame.nlocal(); ++i)
+            EXPECT_EQ(frame.span(kAtom_fx)[i], 42.);
+        expected.expect_energy_and_charges(frame);
+    }
+}
+
+#ifdef ATV_HAS_EVALUATE
+TEST(DFTB3, LaunchUsesFullImageRowsInFrameUnits)
+{
+    const auto& expected = kmesh_pins()[0].full;
+    for (std::string_view style : {"metal", "electron"})
+    {
+        SCOPED_TRACE(style);
+        auto frame = units::convert(periodic_water(), style);
+        DFTB3 method{DftbSkSet::ThreeOb, DftbBoundary::lattice};
+        configure_mesh(method, electronic::MonkhorstPack{{3, 1, 1}});
+        cpu::Evaluate driver;
+        driver.set_units(style);
+        driver.set_neighbor(cpu::NeighborList<>{driver.units().length_from_angstrom(method.neighbor_cutoff()), .3});
+        driver.set_evaluator_ref(method);
+        driver.build();
+        driver.run(frame);
+        const auto result = units::convert(frame, "electronic");
+        expected.expect_energy_and_charges(result);
+        expected.expect_forces(result);
+    }
+}
+#endif
