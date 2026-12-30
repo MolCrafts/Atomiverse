@@ -55,4 +55,4 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Widom insertion in LJ mixtures | ✓ | ○ | Explicit probe–host rows and per-site insertion energies, forces and weights on snapshots. [evidence](../../python/tests/test_widom.py) |
 | Bidirectional endpoint work records | ✓ | ✓ | Two fixed-topology Evaluate instances, signed work pinned to OpenMM Reference and the harmonic oscillator partition function |
 | Nonequilibrium switching work | ✓ | ○ | [evidence](../../python/tests/test_perturbation.py) |
-| MBAR / absolute solvation / BAR campaigns | ○ | ○ | |
+| MBAR / absolute solvation / BAR campaigns | ◐ | ○ | [evidence](../../python/tests/test_reduced_potentials.py) |

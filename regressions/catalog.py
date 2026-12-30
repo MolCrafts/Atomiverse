@@ -278,6 +278,19 @@ def classical(cutoff: float | None, *terms: Callable[[], object]):
     return solve
 
 
+def _mbar_reduced(frame, want):
+    frame.meta["trajectory_id"] = "chain"
+    source, target = (
+        atv.Evaluate(units="metal").set_evaluator(atv.potentials.bond.Harmonic([0.0, k], [0.0, 1.53]))
+        for k in (10.0, 15.0)
+    )
+    states = [("a", source, 300), ("b", target, 350)]
+    record = next(atv.sampling.reduced_potentials(states, [("a", 0, frame)]))
+    if FORCE in want:
+        target.run(frame)
+    frame.meta["energy"] = record.reduced_potentials[1] * atv.units.from_style("metal").thermal_energy(350)
+
+
 def _ti_window(frame, want):
     term = atv.potentials.pair.CoulSoft(8, 3, p=2, lambda_=0.68)
     windows = [("water", term.lambda_, 300, [(0, frame)])]
@@ -1932,6 +1945,7 @@ METHODS = [
         6.166772,
         lambda: atv.potentials.pair.E3B(0, 1, *(e / 96.48533212331002 for e in (150, -1005, 1880, 453000)), 1.907, 4.872, 5.0, 5.2, 5.2, 0.966772),
     ), frozenset({FORCE, STRESS, SYMMETRY}), _PAIRS),
+    Method("mbar-reduced", chain, _mbar_reduced, frozenset({FORCE, SIZE}), (_FF,)),
     Method("ti-window-records", polar_water, _ti_window, frozenset({SIZE}), _PAIRS),
     Method("tip4p", tip4p_pair, classical(12.3, lambda: atv.potentials.pair.LJCutTip4pCut(0, 1, 0.15, 0.9572, 1.8242, 0.0067, 3.154, 12.0)), frozenset({FORCE, SYMMETRY}), _PAIRS),
     Method("born-solvent-gbn2", polar_water, classical(12.0, lambda: atv.potentials.GbN2([1.5, 1.2], [1.061039, 1.425952], [0.867814, 0.788440], [0.876635, 0.798699], [0.387882, 0.437334], atv.potentials.GbN2.Mode.CutoffNonPeriodic, 12.0)), _ISOLATED, _PAIRS),
