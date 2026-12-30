@@ -19,20 +19,30 @@ ATV_PERF_CASE(
     const auto tags = frame.span(kAtom_tag);
     for (int i = 0; i < frame.nlocal(); ++i)
         mask[i] = tags[i] < frame.nlocal() / 2 ? 1 : 2;
+    const cpu::Frame initial(frame);
+    cpu::Frame restart(initial);
     cpu::md::FixSpringCouple spring(2.5, 1, 2, {0.5, std::nullopt, -1}, 1);
     cpu::md::MD sim;
     sim.set_units("lj");
     sim.set_integrator(cpu::md::VelocityVerlet{component::kLiquid.dt});
     sim.set_neighbor(cpu::NeighborList<>{component::kLjCutoff, component::kSkin});
-    sim.set_evaluator(cpu::PairLJCut{1, 1, component::kLjCutoff});
+    cpu::PairLJCut pair(1, 1, component::kLjCutoff);
+    pair.set_energy_shift(false);
+    sim.set_evaluator(std::move(pair));
     sim.on(md::Phase::post_force).add_ref(spring, spring.default_bindings().front().order);
     sim.build();
-    sim.run(frame, 0);
     Timer timer(s, sim, frame, s.steps(100));
+    timer.set_reset([&] {
+        // Switch frames to invalidate the neighbor list before restoring the same thermal start.
+        sim.run(restart, 0);
+        frame = initial;
+        sim.run(frame, 10);
+    });
     timer.warmup();
     timer.measure();
 
     s.metric("atoms", frame.nlocal(), "count");
+    s.metric("potential_energy", frame.meta.get(kEnergy), "lj");
     s.metric("spring_energy", spring.last_energy(), "lj");
     bool finite = std::isfinite(frame.meta.get(kEnergy)) && std::isfinite(spring.last_energy());
     for (const auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})

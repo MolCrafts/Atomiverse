@@ -69,3 +69,36 @@ def test_run_matches_coupled_groups(crossing, r0, chunks):
         assert np.isfinite(loads).all()
         assert np.all(np.abs(loads - reference) <= np.where(reference == 0, 1e-10, 1e-8 * np.abs(reference)))
         np.testing.assert_allclose(f.sum(axis=0), 0, atol=1e-10)
+
+
+def test_set_evaluator_attaches_exclusively():
+    spring = atv.md.FixSpringCouple(K=2.5, group_a=1, group_b=2, offset=(0.5, None, -1))
+    assert (spring.device, spring.K, spring.group_a, spring.group_b, tuple(spring.offset), spring.r0) == (
+        "cpu",
+        2.5,
+        1,
+        2,
+        (0.5, None, -1),
+        0.0,
+    )
+    for name in (
+        "device",
+        "K",
+        "group_a",
+        "group_b",
+        "offset",
+        "r0",
+        "com_a",
+        "com_b",
+        "force",
+        "reaction",
+        "signed_force",
+        "last_energy",
+    ):
+        with pytest.raises(AttributeError):
+            setattr(spring, name, getattr(spring, name))
+    first, second = atv.md.MD(units="lj"), atv.md.MD(units="lj")
+    first.set_evaluator(spring)
+    for driver in (first, second):
+        with pytest.raises(ValueError, match="already attached"):
+            driver.set_evaluator(spring)

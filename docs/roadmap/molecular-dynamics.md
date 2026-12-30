@@ -130,7 +130,7 @@ cluster hardware.
 | Linear stiffness ramp for per-atom springs | ✓ | ○ | [evidence](../../python/tests/test_md_spring_self.py) |
 | Steered dynamics (LAMMPS fix smd cvel tether) | ✓ | ○ | FixSMD steers the unwrapped center of mass of a Frame group, one type or all atoms during single-rank Verlet integration. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/smd-cvel) |
 | Fixed-point center-of-mass spring tether | ✓ | ○ | [evidence](../../python/tests/test_md_spring_tether.py) |
-| Coupled group centers of mass with a harmonic spring | ○ | ○ |  |
+| Coupled group centers of mass with a harmonic spring | ✓ | ○ | [evidence](../../python/tests/test_md_spring_couple.py) |
 | NVT SLLOD xy shear through a box flip | ✓ | ✓ | [LAMMPS 22 Jul 2025 comparison](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/dynamics/sllod/REFERENCE.md) through public C++ MD on CPU and CUDA covers positive and negative xy shear, an exact half-length tilt and a boundary crossing on the flip step. For crossings one and two steps before the flip, CPU with neighbor list reuse and CUDA both match the LAMMPS trajectory rebuilt every step and preserve the peculiar velocity across the wrap. |
 | Lees–Edwards / heat flux | ○ | ○ | |
 

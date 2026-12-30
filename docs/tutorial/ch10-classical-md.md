@@ -813,8 +813,7 @@ Zero selects neither. Each group needs members with finite positive mass.
 ```python
 import molpy
 import numpy as np
-from atomiverse.md import FixSpringCouple, MD
-from atomiverse.md.integrator import VelocityVerlet
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "lj"
@@ -828,12 +827,15 @@ atoms.insert("x", np.array([7.0, 2.0]))
 for key in ("y", "z", "vx", "vy", "vz"):
     atoms.insert(key, np.zeros(2))
 frame["atoms"] = atoms
-sim = MD(device="cpu", units="lj")
-sim.set_integrator(VelocityVerlet(0.002))
-spring = FixSpringCouple(2, 1, 2, (0, None, 0), r0=1)
+sim = atv.md.MD(device="cpu", units="lj")
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
+sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+spring = atv.md.FixSpringCouple(2, 1, 2, (0, None, 0), r0=1)
 sim.set_evaluator(spring)
 sim.run(frame, 0)
 print(spring.last_energy, spring.force)  # 16 and (-8, 0, 0)
+sim.run(frame, 1)
+sim.run(frame, 1)  # continue to step two
 ```
 
 The spring subtracts the offset from the unwrapped center of mass of B
@@ -842,9 +844,18 @@ lattice tilt, with no minimum-image reduction. For projected distance
 `r` (floored at 1e-10 in run lengths), the potential includes
 `K * (r - r0)**2 / 2` exactly once. Use finite positive stiffness in energy
 per squared length, finite offsets and a finite nonnegative rest length.
-`force` is the force on A and `signed_magnitude` is negative in compression.
-There is no virial term. Use single-rank Verlet and a separate spring per
-live driver. Further calls to `sim.run(frame, steps)` continue the motion.
+Read the unwrapped centers from `com_a` and `com_b`. For projected displacement
+`d`, the load on A is `force = K * (r - r0) * d / r`. The floor leaves the
+numerator's displacement unchanged, so coincident centers exert zero force.
+Group B receives `reaction = -force`. Each member receives its mass fraction
+of its group's load. The magnitude `signed_force` is negative in compression.
+The latest contribution `last_energy` is included in `frame.meta["energy"]`
+without a virial term.
+
+Use single-rank velocity Verlet and one spring instance per live driver.
+Repeated calls on the same frame continue the motion. The spring reads the
+current membership and masses at every force evaluation. In C++, give the
+integer mask column the `kColMigrate` flag so it follows atoms through sorting.
 
 ## Rotate atoms about a fixed line
 
