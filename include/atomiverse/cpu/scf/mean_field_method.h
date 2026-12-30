@@ -98,7 +98,9 @@ template <typename Method>
 class MP4;
 template <typename Method>
 class FCI;
+class DMET;
 class SelectedCI;
+class ROHF;
 class UHF;
 template <typename Method>
 class CASCI;
@@ -221,6 +223,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     friend class MP4;
     template <typename Method>
     friend class FCI;
+    friend class DMET;
     friend class SelectedCI;
     template <typename Method>
     friend class CASCI;
@@ -290,7 +293,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// semi-local U in the core Hamiltonian); the others keep all electrons
     /// (def2 convention: Z ≤ 36).
     /// @param family "def2-ECP" (Weigend–Ahlrichs, Rb–Rn), or empty for the
-    ///        default of the basis set (Def2TZVPPD has "def2-ECP").
+    ///        default of the basis set (MINIX, Def2MSVP and both Def2TZVPPD variants use "def2-ECP").
     /// @throws std::runtime_error for an unknown family.
     void set_ecp(std::string family);
     /// @brief ECP family set by the caller; empty means the default of the basis set.
@@ -311,7 +314,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     void set_x2c(bool enabled)
     {
         if (x2c_ != enabled)
-            invalidate_uhf_reference_();
+            invalidate_open_shell_reference_();
         x2c_ = enabled;
     }
     /// @brief Whether the core Hamiltonian is h^X2C.
@@ -457,7 +460,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
 
     // ── Fock build ────────────────────────────────────────────────────
     /// @brief Fit the two-electron integrals (RI). RHF / UHF / RKS / UKS energies;
-    ///        ROHF, GHF, SOSCF and analytic forces throw.
+    ///        molecular RHF/UHF analytic forces require RI::JK and include the
+    ///        auxiliary basis response. ROHF, GHF and SOSCF reject fitting.
     /// @param mode `RI::None` is the exact integrals, `RI::J` fits the Coulomb
     ///        matrix, `RI::JK` also the exchange.
     /// @param aux_basis Auxiliary basis; an element without a row throws in
@@ -772,11 +776,11 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     ///        at another geometry. Guess histories and the MOM reference stay behind.
     void copy_settings_(const MeanFieldMethod& other);
 
-    // UHF response combines the retained determinant with the current Hamiltonian.
+    // UHF and ROHF responses combine the retained determinant with the current Hamiltonian.
     // Keep this separate from stage rewiring because mixer changes leave the reference valid.
-    void invalidate_uhf_reference_()
+    void invalidate_open_shell_reference_()
     {
-        if constexpr (std::is_same_v<Derived, UHF>)
+        if constexpr (std::is_same_v<Derived, UHF> || std::is_same_v<Derived, ROHF>)
             *has_result_sp_ = false;
     }
 

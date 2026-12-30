@@ -47,6 +47,7 @@ struct HessianWorkspace
     ///        current coordinate, flattened length `3N` (eV/Angstrom).
     ///        `HessianAccumulator` stores the `+h` forces here, then pairs
     ///        them with the next `-h` forces to write one Hessian row.
+    ///        Finalization reuses the buffer for mass factors and QR work.
     std::vector<double> f_plus;
 
     // ── Vibrational frequencies ──────────────
@@ -66,7 +67,7 @@ struct HessianWorkspace
     bool mass_weighted = false;
 
     /// @brief Per-atom masses [amu] used for mass-weighting, length `N`.
-    ///        Populated by `MassWeighting` from `mass_amu(frame type)`.
+    ///        Populated by `MassWeighting` from `mass_amu(atomic_number)`.
     std::vector<double> mass_amu;
 
     /// @brief Vibrational wavenumbers [cm^-1] produced by `HessianDiagonalizer`,
