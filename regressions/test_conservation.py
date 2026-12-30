@@ -1,4 +1,4 @@
-"""An isolated system keeps its energy and its momentum.
+"""Isolated dynamics conserve energy and momentum. Rigid rotation preserves geometry.
 
 One row for each kind of dynamics. Whether the forces of a method fit its
 energy is the business of ``test_force.py``.
@@ -12,8 +12,8 @@ from dataclasses import dataclass, replace
 import atomiverse as atv
 import molpy
 import numpy as np
-from catalog import Case, cases, dftb2
-from systems import argon, rigid_waters, three_atoms, water
+from catalog import ROTATIONS, AdiabaticPath, Case, cases, dftb2
+from systems import System, argon, rigid_waters, three_atoms, water
 
 KB = 8.617333262e-5  # [eV/K]
 
@@ -44,6 +44,10 @@ def _md(dt, *terms, cutoff=None):
 
 def _classical(dt):
     return _md(dt, atv.potentials.pair.LJCut(0.0104, 3.4, 8.5), cutoff=8.5)
+
+
+def _adaptive(dt):
+    return _classical(dt).set_adaptive_timestep(5.0 * dt, tmax=dt)
 
 
 def _electronic(dt):
@@ -90,7 +94,18 @@ class Bath(Case):
     needs: tuple[str, ...] = ("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS", "ATV_BUILD_NEIGHBOR")
 
 
+@dataclass(frozen=True)
+class Contact(Case):
+    name: str
+    dt: float
+    needs: tuple[str, ...] = ("ATV_BUILD_MD", "ATV_BUILD_FEM", "ATV_BUILD_POTENTIALS")
+
+
 ROWS = [
+    AdiabaticPath(),
+    Contact("continuum-contact", 0.001),
+    Dynamics("adaptive-timestep", lambda: _with_velocities(argon(), 94.4), _adaptive, 0.010, 400, 1e-4),
+    Bath("berendsen", lambda: atv.md.thermostat.Berendsen(2.0, 0.02, 0.002, T_stop=0.25)),
     Bath("temp-rescale", lambda: atv.md.thermostat.TempRescale(2, 2.0, 0.25, 0.01, 0.5)),
     Dynamics("force-field", lambda: _with_velocities(argon(), 94.4), _classical, 0.010, 400, 1e-4),
     Dynamics(
@@ -109,14 +124,18 @@ ROWS = [
 
 def _run(row, dt, steps, samples=20):
     frame, driver = row.frame(), row.driver(dt)
-    energies, momenta = [], []
+    energies, momenta, intervals = [], [], []
     for count in [0] + [steps // samples] * samples:
         driver.run(frame, count)
+        if row.driver is _adaptive:
+            intervals.append(driver.timestep)
         atoms = frame["atoms"]
         mass = np.asarray(atoms["mass"])
         v = np.column_stack([atoms["v" + k] for k in "xyz"])
         energies.append(frame.meta["energy"] + 0.5 * 1.0364269e-4 * np.sum(mass[:, None] * v**2))
         momenta.append(abs(mass @ v).max() / np.sum(mass[:, None] * abs(v)))
+    if row.driver is _adaptive:
+        assert 0 < min(intervals) < max(intervals) <= dt
     return np.array(energies) - energies[0], max(momenta)
 
 
@@ -171,3 +190,102 @@ def test_constrained_bath_work(row, check):
     check("missing_heat_exchange", float(np.ptp(heat) == 0), 0, "1")
     check("relative_energy_drift", abs(np.array(totals) - totals[0]) / totals[0], 1e-13, "1")
     check("published_energy_error", abs(np.array(published) - totals) / totals[0], 1e-13, "1")
+
+
+@cases("row", (row for row in ROWS if isinstance(row, AdiabaticPath)))
+def test_adiabatic_norm_and_reversibility(row, check):
+    densities = []
+    for steps in (64, 128, 256):
+        c = row.propagate(steps)
+        check(f"norm_error_{steps}", abs(np.sum(abs(c) ** 2, axis=1) - 1), 1e-10, "1")
+        densities.append(np.outer(c[-1], c[-1].conj()))
+    reverse = row.propagate(256, reverse=c[-1])
+    check("time_reversal", abs(reverse - c[::-1].conj()), 1e-10, "1")
+    coarse, fine = np.linalg.norm(np.diff(densities, axis=0), axis=(1, 2))
+    check("second_order", abs(coarse / fine - 4), 0.2, "1")
+
+
+@cases("row", (row for row in ROWS if isinstance(row, Contact)))
+def test_atom_and_free_solid_conserve_momentum(row, check):
+    """An atom crosses a face seam and leaves the moving pyramid over four MD calls."""
+    frame = System(
+        np.array([18]),
+        np.array([[6.125, 6.0, 9.875]]),
+        np.eye(3) * 20,
+        "lj",
+        columns={"mass": [1.0], "vx": [-1.0], "vz": [0.125]},
+    ).frame()
+    vertices = np.array([[4, 4, 10], [8, 4, 10], [8, 8, 10], [4, 8, 10], [6, 6, 6]], dtype=float)
+    nodes, elements = molpy.Block(), molpy.Block()
+    for axis, column in zip("xyz", vertices.T, strict=True):
+        nodes[axis] = column.copy()
+        nodes["v" + axis] = np.full(5, 0.125 if axis == "z" else 0.0)
+        nodes["u" + axis] = np.zeros(5)
+        nodes["u" + axis + "_load"] = np.zeros(5)
+        nodes["u" + axis + "_held"] = np.zeros(5, dtype=np.int32)
+    elements["nodes"] = np.array([[0, 2, 1, 4], [0, 3, 2, 4]], dtype=np.uint64)
+    frame["nodes"], frame["elements"] = nodes, elements
+    solid = atv.multiscale.ElasticSolid(density=3 / 8)
+    solid.set_element(atv.finite_element.LinearTetrahedron())
+    solid.set_weak_form(atv.finite_element.Elasticity(2.0, 0.25))
+    contact = atv.multiscale.ContinuumContact(stiffness=8.0)
+    driver = atv.md.MD(units="lj")
+    driver.set_integrator(atv.md.integrator.VelocityVerlet(row.dt))
+    driver.set_neighbor(atv.neighbor.NeighborList(2.5, 0.5))
+    driver.set_evaluator(atv.potentials.pair.LJCut(0.0, 1.0, 2.5))
+    driver.set_observer(solid)
+    driver.set_observer(contact)
+
+    # Each tetrahedron contributes (3/8)*(32/3)/4 = 1 to each corner.
+    masses = np.array([2, 1, 2, 1, 2])
+    for steps in (0, 1, 199, 500):
+        driver.run(frame, steps)
+        atoms, nodes = frame["atoms"], frame["nodes"]
+        momentum = np.array([atoms["v" + k][0] + masses @ nodes["v" + k] for k in "xyz"])
+        check(f"momentum_segment_{steps}", abs(momentum - [-1, 0, 9 / 8]), 1e-13, "lj")
+        if steps <= 1:
+            check(f"wrong_initial_face_{steps}", not (nodes["fz"][1] < 0 and nodes["fz"][3] == 0), 0, "1")
+        elif steps == 199:
+            check("missed_seam_crossing", not (nodes["fz"][1] == 0 and nodes["fz"][3] < 0), 0, "1")
+        else:
+            check("release_energy", abs(contact.last_energy), 0, "lj")
+            check("release_force", np.abs([nodes["f" + k] for k in "xyz"]), 0, "lj")
+
+
+@cases("row", ROTATIONS)
+def test_rotation_preserves_rigid_geometry(row, check):
+    """A driven rotor preserves distances and axial projections through a turn."""
+    system = replace(
+        three_atoms(),
+        cell=10 * np.eye(3),
+        xyz=np.array([[9.8, 5, 6.2], [0.3, 6.3, 5], [0.5, 5, 4.9]]),
+        types=np.ones(3, dtype=np.uint64),
+        columns={key: np.array([-int(key == "ix"), 0, 0], dtype=np.int32) for key in ("ix", "iy", "iz")},
+    )
+    dt = row.period / 80
+    axis = row.axis / np.linalg.norm(row.axis)
+    omega = 2 * np.pi * axis / row.period
+    initial = system.xyz + system.columns["ix"][:, None] * system.cell[:, 0] - row.point
+    distances = np.linalg.norm(initial - np.roll(initial, 1, axis=0), axis=1)
+    endpoints = []
+    for chunks in ((1, 16, 37, 26), (80,)):
+        frame = system.frame()
+        driver = atv.md.MD(units="lj")
+        driver.set_integrator(atv.md.integrator.VelocityVerlet(dt))
+        driver.set_neighbor(atv.neighbor.NeighborList(2.5, 0.1))
+        driver.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5))
+        driver.set_observer(atv.md.FixMove(row.point, row.axis, row.period, 1, dt))
+        for steps in chunks:
+            driver.run(frame, steps)
+            atoms = frame["atoms"]
+            order = np.argsort(atoms["tag"])
+            xyz, images, v = (np.column_stack([atoms[prefix + k] for k in "xyz"])[order] for prefix in ("", "i", "v"))
+            r = xyz + images @ system.cell.T - row.point
+            current = np.linalg.norm(r - np.roll(r, 1, axis=0), axis=1)
+            check("rigid_distances", abs(current - distances), 1e-12, "sigma")
+            check("axis_projection", abs((r - initial) @ axis), 1e-12, "sigma")
+            check("tangential_velocity", abs(v - np.cross(omega, r)), 1e-12, "lj")
+        check("full_turn", abs(r - initial), 1e-12, "sigma")
+        endpoints.append((r, v))
+    check("split_position", abs(endpoints[0][0] - endpoints[1][0]), 1e-12, "sigma")
+    check("split_velocity", abs(endpoints[0][1] - endpoints[1][1]), 1e-12, "lj")

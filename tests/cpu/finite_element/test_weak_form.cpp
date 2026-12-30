@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cmath>
 #include <stdexcept>
 #include <vector>
 
@@ -36,6 +37,39 @@ TEST(Elasticity, ConstructorRejectsUnphysicalModuli)
     EXPECT_THROW(Elasticity(1, 0.5), std::invalid_argument);
     EXPECT_THROW(Elasticity(1, -1), std::invalid_argument);
     EXPECT_NO_THROW(Elasticity(1, 0));
+}
+
+TEST(Elasticity, ConstructorSelectsVolumeRule)
+{
+    EXPECT_EQ(Elasticity(2.998, 0.499).volumetric_strain(), VolumetricStrain::Element);
+    const Elasticity material(2.998, 0.499, VolumetricStrain::Nodal);
+    EXPECT_EQ(material.volumetric_strain(), VolumetricStrain::Nodal);
+    EXPECT_THROW(Elasticity(1, 0, static_cast<VolumetricStrain>(-1)), std::invalid_argument);
+}
+
+TEST(Elasticity, BulkModulusMatchesHydrostaticCompression)
+{
+    // Isotropic Hooke's law gives B = E / (3 (1 − 2ν)). As ν approaches −1,
+    // B approaches E/9 even though λ and μ diverge with opposite signs.
+    const Elasticity material(2.998, 0.499, VolumetricStrain::Nodal);
+    EXPECT_NEAR(material.bulk_modulus(), 1499.0 / 3, 1e-12 * (1499.0 / 3));
+    const Elasticity auxetic(9, std::nextafter(-1.0, 0.0), VolumetricStrain::Nodal);
+    EXPECT_NEAR(auxetic.bulk_modulus(), 1, 1e-12);
+}
+
+TEST(Elasticity, AddNodalKeepsOnlyDeviatoricStress)
+{
+    // On the reference tetrahedron ux at node 1 gives ε = diag(1,0,0).
+    // For μ=1 its deviatoric stress is diag(4/3,-2/3,-2/3).
+    std::vector<double> matrix(144);
+    const auto gradient = gradients();
+    Elasticity(2.998, 0.499, VolumetricStrain::Nodal).add(gradient, kVolume, matrix);
+    for (int r = 0; r < 12; ++r)
+    {
+        const double stress = r % 3 == 0 ? 4.0 / 3 : -2.0 / 3;
+        const double expected = kVolume * stress * gradient[r / 3][r % 3];
+        EXPECT_NEAR(matrix[12 * r + 3], expected, 1e-12 * kVolume);
+    }
 }
 
 TEST(Elasticity, AddMatchesWorkOfUniformStrain)

@@ -111,10 +111,11 @@ class ScfGradient
     /// @throws std::invalid_argument for ROHF/ROKS/GHF spin treatments (their
     ///         weights are not this one), on a shape mismatch, or when a
     ///         restricted call supplies β matrices.
+    /// @param fitted Optional RI-JK two-electron gradient [Hartree/Bohr].
     [[nodiscard]] GradientResult compute_at_density(const Frame& frame, const internal::IntegralView& integrals,
                                                     const RealMatrix& C_occ_alpha, const RealMatrix& F_alpha,
-                                                    const RealMatrix& C_occ_beta, const RealMatrix& F_beta,
-                                                    double e_ha) const;
+                                                    const RealMatrix& C_occ_beta, const RealMatrix& F_beta, double e_ha,
+                                                    const xt::xtensor<double, 2>* fitted = nullptr) const;
 
     /// XC-only fixed-density nuclear derivative [Hartree/Bohr], including
     /// basis centers, parent-grid coordinates and Becke weight response.
@@ -143,7 +144,8 @@ class ScfGradient
     GradientResult assemble_(const Frame& frame, const internal::IntegralView& integrals,
                              const xt::xtensor<double, 2>& P, const xt::xtensor<double, 2>& Pa,
                              const xt::xtensor<double, 2>& Pb, const xt::xtensor<double, 2>& W, double e_scf_ha,
-                             const SlaterDeterminant* generalized_det) const;
+                             const SlaterDeterminant* generalized_det,
+                             const xt::xtensor<double, 2>* fitted = nullptr) const;
 
     MeanFieldType method_; ///< HF or KS mean field.
     SpinType spin_;        ///< Restricted / unrestricted.

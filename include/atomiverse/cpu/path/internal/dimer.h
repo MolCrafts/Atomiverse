@@ -5,8 +5,8 @@
 namespace ATV::cpu::path::internal
 {
 
-// Cartesian arrays are interleaved (x0,y0,z0,...). The residual is a force,
-// not a curvature derivative. Keep it in force units for the stopping test.
+// Vectors pack free coordinates in atom order, then xyz order. The stopping
+// test uses the residual in force units.
 struct DimerRotation : ATV::path::internal::DimerAngles
 {
     DimerRotation(std::span<const double> mode, std::span<double> difference, double delta);
