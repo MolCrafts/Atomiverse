@@ -793,7 +793,9 @@ void bind_gpw(nb::module_& m)
         .def("set_diamond_path", &Bands::set_diamond_path, nb::arg("n_seg") = 4,
              "Use n_seg samples per segment including both endpoints.")
         .def("compute", compute_spectrum<Bands>, nb::arg("method"), nb::arg("frame"),
-             "Run SCF on a built method and return an independent BandsResult.");
+             "Run SCF on a built method and return an independent BandsResult in Hartree. "
+             "DFT+U freezes the SCF occupations. GrossMulliken uses each path overlap, "
+             "NetMulliken requires Gamma UKS without smearing or orbital transformation.");
     nb::class_<Dos>(m, "GpwDos", "Gaussian DOS on a k mesh.")
         .def(nb::init<>())
         .def("set_k_points", &Dos::set_k_points, nb::arg("mesh").none(),

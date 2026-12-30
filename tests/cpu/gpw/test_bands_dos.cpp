@@ -129,6 +129,31 @@ TEST(Bands, ComputeRestoresGammaAfterFailedRun)
     EXPECT_FALSE(method.uses_kpath());
 }
 
+TEST(Bands, ComputeKeepsNativeGammaForNetMulliken)
+{
+    auto [method, frame] = UnbuiltHydrogen{};
+    method.set_spin(1, 1);
+    method.set_max_iter(1);
+    method.set_local_pp_on_grid(false);
+    method.set_plus_u({PlusU{molrs::Element::H, 0, 1., PlusUProjector::NetMulliken}});
+    method.build(frame);
+    // One SCF step suffices to check that reading a path never changes Q.
+    const auto occupations = method.calc_energy(frame).plus_u_occupations;
+    ASSERT_EQ(occupations.size(), 2U);
+    Bands bands;
+    bands.set_path({{0, 0, 0}, {0.25, 0, 0}});
+    const auto result = bands.compute(method, frame);
+    EXPECT_FALSE(method.uses_kpath());
+    EXPECT_EQ(result.scf_converged, method.last_result().converged);
+    const auto& after = method.last_result().plus_u_occupations;
+    ASSERT_EQ(after.size(), occupations.size());
+    for (std::size_t k = 0; k < after.size(); ++k)
+    {
+        EXPECT_EQ(after[k].alpha, occupations[k].alpha);
+        EXPECT_EQ(after[k].beta, occupations[k].beta);
+    }
+}
+
 // ── Dos ───────────────────────────────────────────────────────────────────
 
 TEST(Dos, ComputeRejectsGammaOnlyMesh)
