@@ -429,6 +429,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         APPEND ATOMIVERSE_SRCS
         src/cpu/semiempirical/gfn1.cpp
         src/cpu/semiempirical/gfn2.cpp
+        src/cpu/semiempirical/gfn2_lattice.cpp
         src/cpu/semiempirical/ipea.cpp
     )
     if(NOT ATV_BUILD_PW)
@@ -943,6 +944,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/exact_jk_screened_cache.cpp
             src/cpu/scf/internal/periodic_hf.cpp
             src/cpu/scf/internal/kpoint_hf.cpp
+            src/cpu/scf/internal/kpoint_hf_gradient.cpp
             src/cpu/scf/internal/krhf_fermi.cpp
             src/cpu/scf/internal/cfmm_j.cpp
             src/cpu/scf/internal/density_fitting.cpp
@@ -996,6 +998,8 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/rt_propagator.cpp
             src/cpu/scf/cisd.cpp
             src/cpu/scf/adc.cpp
+            src/cpu/scf/uadc.cpp
+            src/cpu/scf/internal/uadc_ip.cpp
             src/cpu/scf/uadc3.cpp
             src/cpu/scf/internal/uadc3.cpp
             src/cpu/scf/internal/ea_adc.cpp
@@ -1016,6 +1020,8 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/complex_ghf.cpp
             src/cpu/scf/dhf.cpp
             src/cpu/scf/internal/dhf.cpp
+            src/cpu/scf/internal/dhf_attraction.cpp
+            src/cpu/scf/internal/dhf_jk.cpp
             src/cpu/scf/rks.cpp
             src/cpu/scf/uks.cpp
             src/cpu/scf/roks.cpp
@@ -1192,6 +1198,7 @@ if(ATV_BUILD_GPW)
             src/cpu/gpw/internal/collocate.cpp
             src/cpu/gpw/internal/multigrid.cpp
             src/cpu/gpw/internal/xc_grid.cpp
+            src/cpu/gpw/internal/gapw_xc.cpp
             src/cpu/gpw/internal/one_electron.cpp
         # The propagators of GPWEvaluator (cpu/electronic/) and the D3 engine
         # are in the always-on and HF source lists.

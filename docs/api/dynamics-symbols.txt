@@ -11,6 +11,7 @@
 ::: ATV::cpu::bias::DihedralCV
 ::: ATV::cpu::bias::DistanceCV
 ::: ATV::cpu::bias::HarmonicBias
+::: ATV::cpu::bias::Metadynamics
 ::: ATV::cpu::bias::Metadynamics1D
 ::: ATV::cpu::bias::OPES1D
 ::: ATV::cpu::BondFeneExpand
@@ -44,6 +45,8 @@
 ::: ATV::cpu::mc::ExtendedCBMCMove
 ::: ATV::cpu::mc::Gibbs
 ::: ATV::cpu::mc::InterphaseRotationMove
+::: ATV::cpu::mc::Gibbs::Trial
+::: ATV::cpu::mc::Gibbs::VolumeExchange
 ::: ATV::cpu::mc::InterchainBridgeMove
 ::: ATV::cpu::mc::MC
 ::: ATV::cpu::mc::ParallelRotationMove
@@ -134,6 +137,7 @@
 ::: ATV::cpu::PairLJSmooth
 ::: ATV::cpu::PairLJSoft
 ::: ATV::cpu::PairMieCut
+::: ATV::cpu::PairMorseSmoothLinear
 ::: ATV::cpu::PairSDK
 ::: ATV::cpu::PairSDK::Coefficient
 ::: ATV::cpu::PairTable
@@ -167,6 +171,7 @@
 ::: ATV::cpu::PimInducedDipole::force_revision
 ::: ATV::cpu::ReaxFFBonds
 ::: ATV::cpu::Tersoff
+::: ATV::cpu::ThreeBodyTable
 ::: ATV::cpu::UF3
 ::: ATV::cpu::VoronoiVolume
 ::: ATV::cpu::vib::Hessian::run_from_cartesian

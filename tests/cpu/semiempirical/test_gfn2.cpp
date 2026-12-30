@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/semiempirical/gfn2.h"
 
 #include "cpu/semiempirical/qm_molecule_helpers.h"
@@ -48,4 +49,27 @@ TEST(GFN2, LaunchRejectsChangedBasisBeforeScc)
     auto h2 = qm::make_h2();
     method.build({ctx, water});
     EXPECT_THROW(method.launch({ctx, h2, 0, 0}), std::logic_error);
+}
+
+TEST(GFN2, ConstructorRejectsChargedLattice) { EXPECT_THROW((GFN2{1, DftbBoundary::lattice}), std::invalid_argument); }
+
+TEST(GFN2, BuildRejectsSlabForLattice)
+{
+    GFN2 method(0, DftbBoundary::lattice);
+    auto frame = qm::make_water();
+    frame.box = cpu::Box(Mat3::diagonal(6., 6., 6.), {true, true, false});
+    cpu::Context context;
+    cpu::PairList full;
+    full.cutoff = 27.;
+    context.md.full_pair_list = &full;
+    EXPECT_THROW(method.build({context, frame}), std::invalid_argument);
+}
+
+TEST(GFN2, BuildRequiresNeighborProviderForLattice)
+{
+    GFN2 method(0, DftbBoundary::lattice);
+    auto frame = qm::make_water();
+    frame.box = cpu::Box::cubic(6.);
+    cpu::Context context;
+    EXPECT_THROW(method.build({context, frame}), std::invalid_argument);
 }

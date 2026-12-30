@@ -3169,6 +3169,16 @@ rotations are projected out. For a crystal use `atv.vibration.Phonon` and
 `PhononDispersion`. Hartree-Fock has an analytic Hessian in
 `atv.scf.RHFHessian`.
 
+### Crystal phonons with plane-wave forces
+
+Pass a configured `atv.pw.PW` to `atv.vibration.Phonon(na, nb, nc).set_evaluator`
+before the first run. The driver keeps the evaluator alive. Use a periodic
+frame with atomic numbers 1–18 and choose the FFT grid and electronic k
+mesh for the repeated cell. The lattice stays fixed. All 6N displaced
+SCFs must converge. The [silicon example](../tutorial/methods/response-phonons.md#plane-wave-forces-in-python)
+returns force constants in eV/Å² and all supercell Γ frequencies in cm⁻¹,
+including translations.
+
 ### Crystal phonons
 
 `atv.vibration.Phonon(na=1, nb=1, nc=1, *, acoustic_sum_rule=False)`
@@ -3431,7 +3441,15 @@ column.
 ### Gibbs transfers
 
 Use `atv.montecarlo.Gibbs(temperature, seed, units="lj")` for two periodic
-boxes at fixed volumes and a common temperature. Register a separate
+boxes at a common temperature. By default the chain transfers particles
+at fixed volumes. Supply both keyword arguments `dv_max` and
+`volume_probability` to exchange volume at fixed total volume.
+For example, `atv.montecarlo.Gibbs(1.0, 19, units="lj", dv_max=400.0, volume_probability=0.5)`
+chooses either move with equal probability. Use a finite positive half-width
+in run length cubed and a probability in (0, 1]. A probability of 1
+keeps each particle count fixed.
+
+Register a separate
 `set_neighbor(i, list)` and `set_evaluator(i, pair)` for each box index 0
 and 1, even when one is empty. Each list must cover its `LJCut` cutoff.
 Use one rank and the same unit style and reduced reference for both Frames.
@@ -3447,16 +3465,20 @@ With 64-bit native tags (`bigbig`, the CMake default), all int32 tags fit.
 Use matching identity columns (`type_id` and/or
 `atomic_number`) and the same optional charge, velocity and image fields.
 Absent optional fields stay absent. When supplied, image counters reset
-to zero for the transferred particle. Bonds, additional annotations and
-volume moves are unsupported.
+to zero for the transferred particle. Volume exchange scales both cell matrices and
+positions isotropically and leaves particle attributes and image counters
+unchanged. Bonds and additional annotations are unsupported.
 
 `a, b = chain.run(a, b, n_trials)` returns two new Frames with energies and
 forces and leaves both inputs unchanged. Pass the returned pair to the same chain to
 continue its seeded stream. Zero trials score both boxes without a draw.
-Read cumulative `attempts` and `accepts`, and `last` for the donor index,
-tag, proposed position, joint energy change, log ratio and decision.
-An empty donor leaves the tag, position and both energy-related fields
-unset. See the [six-particle example](../tutorial/sampling.md#transfer-particles-between-two-boxes).
+Read cumulative `attempts` and `accepts` across both move types. Before the
+first attempt `last` is `None`. Afterwards this dictionary reports
+`delta_energy`, the unclipped `log_ratio` and `accepted`. A transfer sets
+`donor`, `tag` and `position`. A volume attempt sets `delta_volume`, the
+signed proposal for box 0, even on rejection. Unused entries are `None`.
+An empty donor or invalid volume counts as a rejection without scoring
+a trial, so both energy-related entries remain `None`. See the [six-particle example](../tutorial/sampling.md#transfer-particles-between-two-boxes).
 
 ### Semigrand transmutation
 
@@ -3851,6 +3873,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_observer` | `md.InitVelocity(T, seed)` | Maxwell-Boltzmann init |
 | `set_observer` | `md.ConstPotBO(eta)` | Call `bo.set_field(Ex, Ey, Ez)` [V/Å] before attachment for the [finite-field charge response](../tutorial/methods/md-electric-fields.md#neutral-electrode-python). Add `md.FixEfield(*E)` once via `set_evaluator` for the applied forces. Use `bo.set_thomas_fermi` with a common site density or per-row volumes for [finite screening](../tutorial/methods/md-thomas-fermi.md#python-screening). |
 | `set_observer` | `md.ConstPotBO(eta, alpha, cutoff, accuracy)` | For an [open-z slab](../tutorial/methods/md-constant-potential.md#open-z-ewald-cell), choose `bo.set_solver("cg")` before attachment to solve in the neutral subspace, or keep the default `"cholesky"`. Set CG limits with `bo.set_convergence(tol)` and `bo.set_max_iter(max_iter)`. Read `bo.last_iters` after the run. Call `bo.set_thomas_fermi(l_tf=0.5, site_density=1/16)` for a length in Å and density in Å⁻³. Alternatively supply `site_volume` in Å³ in the row order of the next run. Zero length disables screening. |
+| `set_observer` | `md.ConstPotBO(eta, alpha, cutoff, accuracy)` | For a [normal field in an open-z cell](../tutorial/methods/md-constant-potential.md#normal-electric-field), call `bo.set_field(0, 0, Ez)` before attachment. Register one matching `md.FixEfield` for applied work and forces. |
 | `set_observer` | `md.PotentialProfile(n_bins, z_min, z_max)` | [Planar charge density, field and potential](../tutorial/methods/md-electrode-observables.md#potential-profile-observer) from explicit charges on either local device. The last registered window writes its edge drop to `frame.meta["potential_drop"]` |
 | `set_observer` | `md.SpeciesDensityProfile(species_types, n_bins, z_min, z_max)` | [Planar number density](../tutorial/methods/md-electrode-observables.md#species-density-profile) by force-field type, with in-window counts and a mean over steps |
 | `set_thermostat` | `NoseHoover(T, tau_T, dt)` | NVT thermostat |
@@ -3874,7 +3897,9 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `pair.Colloid(coeffs, cutoff, shift=False, special=(1, 1, 1))` | [Integrated colloid interactions](#integrated-colloid-interactions) between spheres and points |
 | `set_evaluator` | `pair.UhlenbeckFord(epsilon, sigma, cutoff)` | [Repulsive reference fluid](#uhlenbeckford-reference-fluid) with geometric mixing and optional energy shift |
 | `set_evaluator` | `pair.Table(radii, energy, force, length)` | [Linear or cubic pair tables](#pair-tables) with independent energy and radial force columns |
+| `set_evaluator` | `pair.ThreeBodyTable(mapping, tables)` | [Tabulated triplets](#tabulated-three-body-interactions) with independent forces and energies |
 | `set_evaluator` | `pair.Morse(D, alpha, r0, cutoff)` | Morse well `D(1−e^{−α(r−r₀)})²`, shifted at the cutoff. `D` [eV], `alpha` [1/Å], `r0` [Å], `cutoff` [Å] |
+| `set_evaluator` | `pair.MorseSmoothLinear(D, alpha, r0, cutoff)` | [Force-shifted Morse pairs](#force-shifted-morse-pairs) with optional type-specific cutoffs |
 | `set_evaluator` | `pair.Buck(A, rho, C, cutoff)` | Buckingham `A e^{−r/ρ} − C/r⁶`, shifted at the cutoff. `A` [eV], `rho` [Å], `C` [eV·Å⁶], `cutoff` [Å] |
 | `set_evaluator` | `pair.BornGauss(A0, alpha, A1, beta, r0, cutoff)` | [Born repulsion and a Gaussian well](#born-repulsion-and-a-gaussian-well) with optional energy shift |
 | `set_evaluator` | `pair.Born(type_i, type_j, A, rho, sigma, C, D, cutoff)` | Born-Mayer-Huggins / Fumi-Tosi table, one entry per row across the parallel sequences; type keys are **force-field types** (the frame's `type_id`), unlisted pairs do not interact. `A` [eV], `rho` [Å], `sigma` [Å], `C` [eV·Å⁶], `D` [eV·Å⁸], `cutoff` [Å] |
@@ -4448,6 +4473,69 @@ driver.run(frame)
 print(frame.meta["energy_pair"])  # about -0.129278 eV
 ```
 
+#### Force-shifted Morse pairs
+
+Use `atv.potentials.pair.MorseSmoothLinear(D, alpha, r0, cutoff)` when a
+pair crossing the cutoff should contribute zero energy and zero force.
+The ordinary `pair.Morse` subtracts a constant from the energy. This
+variant subtracts the tangent to the Morse curve at the cutoff $c$.
+
+With $x=\exp[-\alpha(r-r_0)]$, $U(r)=D x(x-2)$ and $q=x(c)$,
+the cutoff slope is $g=2D\alpha q(1-q)$. For $0<r<c$ the energy and
+outward radial force at unit weight are
+
+$$
+E(r)=U(r)-U(c)-(r-c)g,\qquad F_r=2D\alpha x(x-1)+g.
+$$
+
+Both are zero for $r\ge c$. At the bare equilibrium separation $r_0$
+the shifted force is $g$. For $D>0$ and $q<1/2$ the minimum moves to
+$r_*=r_0-\log(1-q)/\alpha$. A shorter cutoff with $q\ge1/2$ leaves no
+interior minimum.
+
+Supply a nonnegative depth in energy units, a positive inverse width
+in inverse length, and positive distances in the run's length units.
+For several types, give one row per unordered pair of zero-based
+`atoms.type_id` values, including every cross interaction. The fourth
+entry overrides the default cutoff. The example uses eV and Å.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.ortho([24.0, 24.0, 24.0])
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("mass", np.array([39.948, 39.948]))
+atoms.insert("x", np.array([2.0, 6.0]))
+atoms.insert("y", np.array([3.0, 3.0]))
+atoms.insert("z", np.array([4.0, 4.0]))
+frame["atoms"] = atoms
+
+coeffs = {
+    (0, 0): (0.0104, 1.4, 3.8, 8.0),
+    (1, 0): (0.0124, 1.3, 3.9),
+    (1, 1): (0.009, 1.5, 3.7, 7.75),
+}
+pair = atv.potentials.pair.MorseSmoothLinear(coeffs, cutoff=8.5)
+ev = atv.Evaluate(device="cpu", units="metal")
+ev.set_neighbor(atv.neighbor.NeighborList(pair.cutoff, 0.3))
+ev.set_evaluator(pair)
+ev.run(frame)
+print(frame.meta["energy_pair"], frame["atoms"]["fx"])
+```
+
+Register a neighbor list covering `pair.cutoff`, the largest resolved
+radius. Inspect the rows with `pair.coeffs`. The uniform constructor
+reports its row under `(0, 0)` and needs no type column. Both constructors
+accept `special=(1, 1, 1)` for 1–2, 1–3 and 1–4 weights in $[0,1]$.
+A zero depth or weight disables the interaction. Other coincident sites
+raise `RuntimeError` because the radial direction is undefined.
+
 #### Born repulsion and a Gaussian well
 
 The Bomont–Bretonnet potential (J. Chem. Phys. **124**, 054504, 2006) uses
@@ -4612,6 +4700,74 @@ driver.set_evaluator(pair)
 driver.run(frame)
 np.testing.assert_allclose(frame.meta["energy"], 2.25)
 ```
+
+#### Tabulated three-body interactions
+
+Use `atv.potentials.pair.ThreeBodyTable(mapping, tables)` to supply independent
+forces and energies for a centre and two neighbours. The following example
+has one contributing triplet. Its two legs have length 2 Å and their endpoints
+lie 4 Å apart, beyond the 3 Å leg cutoff.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+atoms.insert("x", np.array([6.0, 4.0, 8.0]))
+atoms.insert("y", np.full(3, 6.0))
+atoms.insert("z", np.full(3, 6.0))
+frame["atoms"] = atoms
+
+# N = 2 gives three radial pairs and four angular bins per pair.
+rows = [(0.1, 0.1, -0.1, 0.0, -0.1, 0.0, 0.25)] * 12
+term = atv.potentials.pair.ThreeBodyTable({0: "A"}, {("A", "A", "A"): (3.0, 2, 1.0, 3.0, rows)})
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
+driver.set_evaluator(term)
+driver.run(frame)
+assert frame.meta["energy_pair"] == 0.25
+```
+
+Map each nonnegative `type_id` to a label. Labels may repeat. Supply a
+`(cut, N, rmin, rmax, rows)` tuple for every ordered label triple
+`(I, J, K)`, including both orders of unlike neighbours. All lengths are
+in run units. An image of J at centre I enters strictly inside the cutoff
+of `(I, J, J)`. The mixed cutoff contributes to the required list coverage.
+There is no additional cutoff between neighbours or two-body energy.
+
+The lower neighbour tag selects J. Images sharing a tag use lexicographic
+displacement order. For order-sensitive data this can differ from programs
+that follow neighbour-list order. Supply exchange-consistent tables when
+the answer should be invariant to renumbering.
+
+Each radial axis has $N \ge 2$ equally spaced knots from positive `rmin` to
+`rmax`. For each first radial index, enumerate the second index in ascending
+order, starting at the first index for like neighbours and at zero otherwise.
+For each pair supply $2N$ angle midpoints in ascending order from 0° to 180°.
+This takes $N^2(N+1)$ rows for like neighbours and $2N^3$ otherwise.
+The linear table convention selects the nearest sample. Both outer half
+intervals include their endpoints. A positive leg length outside these
+intervals gives zero contribution. Every leg inside a positive cutoff must
+have positive length. Coincident atoms raise `ValueError` even outside the
+sampled interval or when the centre has no second neighbour.
+Subtracting $10^{-8}$ in length units or degrees before binning assigns
+interior ties to the lower bin.
+
+Each row is `(f11, f12, f21, f22, f31, f32, U)`. With the table already
+selected, order the displacement vectors $a,b$ by increasing length, keeping
+tag order on a tie. Their lengths index the two radial axes. The centre,
+first radial neighbour and second radial neighbour receive respectively
+$a f_{11}+b f_{12}$, $a f_{21}+(b-a) f_{22}$ and $b f_{31}+(b-a) f_{32}$.
+Coefficients have units of energy per length squared. The extensive virial
+uses the outer products of each leg with its neighbour force. Each triplet
+adds $U$ once. Choose balanced coefficients for momentum conservation.
+The tabulated forces need not differentiate the piecewise constant energy.
 
 #### ZBL nuclear repulsion
 

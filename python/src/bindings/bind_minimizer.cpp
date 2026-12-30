@@ -24,6 +24,9 @@
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
 #include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
 #endif
+#if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+#include "atomiverse/cpu/multiscale/qmmm_oniom.h"
+#endif
 #include "evaluator_setters.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
@@ -219,6 +222,19 @@ struct MinimizeHandle
             {
                 qm_mask = true;
                 unmirrored_coulomb = true;
+            }
+        }
+#endif
+#if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+        if constexpr (std::is_same_v<Evaluator, cpu::Component>)
+        {
+            if (auto* term = dynamic_cast<cpu::QmmmOniom*>(&evaluator))
+            {
+                if (oniom != nullptr)
+                    throw std::invalid_argument("Register QmmmOniom only once");
+                qm_mask = true;
+                oniom = term;
+                unmirrored_coulomb |= term->with_coulomb();
             }
         }
 #endif
@@ -466,7 +482,12 @@ struct MinimizeHandle
                         if (!has_molpy_column(*frame, "atoms", field))
                             throw std::runtime_error(std::string("QM/MM requires atoms.") + field);
                     }
-                    auto work = cpu::minimizer::internal::import_search_frame(*frame, {}, driver.units().name(), true);
+                    cpu::internal::AtomViews views;
+#if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+                    views.qm_intermediate = oniom != nullptr && oniom->has_middle_evaluators();
+#endif
+                    auto work =
+                        cpu::minimizer::internal::import_search_frame(*frame, {}, driver.units().name(), true, views);
                     iterations = driver.run(work, max_iter);
                     cpu::to_molpy(work, *frame);
                 }
@@ -524,6 +545,9 @@ struct MinimizeHandle
     /// mirror; see `require_wire_representable_`.
     std::vector<std::string> unmirrored;
     bool qm_mask = false;
+#if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+    const cpu::QmmmOniom* oniom = nullptr;
+#endif
     /// True once an unmirrored registration was electrostatic; see
     /// `require_charge_column`.
     bool unmirrored_coulomb = false;

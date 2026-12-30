@@ -73,6 +73,20 @@ def _sw_phonon(system):
     return driver.run(system.frame()).hessian
 
 
+def _phonon_silicon():
+    # Keep the first nucleus off the FFT origin. A common translation leaves
+    # the bonds unchanged and avoids sampling a density minimum at the nucleus.
+    system = silicon_cell()
+    return system.moved(system.cell @ np.full(3, 1 / 128))
+
+
+def _pw_phonon(system):
+    frame = system.frame()
+    driver = atv.vibration.Phonon()
+    driver.set_evaluator(silicon_pw(frame.box.volume()))
+    return driver.run(frame).hessian
+
+
 def _silicon_pair():
     cell = silicon_cell()
     return replace(cell.doubled(cell.cell[:, 0]), cell=cell.cell * [2, 1, 1])
@@ -127,6 +141,7 @@ ROWS = [
     PolarSpectrum(),
     # Force noise from the XC grid and a 1e-3 Å central difference.
     Curvature("dfpt", _silicon_pair, _dfpt, _dfpt_forces, (), 1e-3),
+    Curvature("phonon", _phonon_silicon, _pw_phonon, method("pw"), ("ATV_BUILD_VIB",), 1e-3),
     Curvature("rhf-analytic", water, _rhf, method("rhf"), (), 1e-4),
     Curvature("mp2-analytic", water, _mp2, method("mp2"), (), 1e-4),
     Curvature("am1-displacements", water, _am1, method("am1"), ("ATV_BUILD_VIB",), 1e-3),

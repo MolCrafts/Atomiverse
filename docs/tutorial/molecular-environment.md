@@ -514,10 +514,12 @@ charges with PySCF and checks a link atom and an MD run.
 
 ### Geometry checks for other QM/MM couplings
 
-`QmmmMechanical` and `QmmmElectrostatic` reconstruct the molecule and
-reject cut bonds of zero minimum-image length. For `QmmmPolarizable` and
-`QmmmOniom`, supply each cut bond with its endpoints in the intended images.
-These couplings use the supplied coordinates and reject coincident endpoints.
+`QmmmMechanical`, `QmmmElectrostatic` and `QmmmOniom` reconstruct each compact
+molecule and reject cut bonds of zero minimum-image length. In a fixed cell,
+[mechanical ONIOM](methods/catalog.md#two-layer-mechanical-oniom) treats
+the capped molecule in vacuum and uses periodic images for both classical
+terms. For `QmmmPolarizable`, supply the cut endpoints in the intended
+images. This coupling rejects coincident endpoints.
 
 `QmmmElectrostatic` and `QmmmPolarizable` also reject a QM–MM pair with
 positive Lennard–Jones well depth if the sites coincide after minimum

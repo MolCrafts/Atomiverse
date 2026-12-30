@@ -347,6 +347,27 @@ See the [distance example](../tutorial/sampling.md#estimate-a-density-with-fixed
 for normalization, the deposition clock and continuation.
 Use `md.set_evaluator(bias)` in Python or `md.set_evaluator_ref(bias)` in C++.
 
+## Joint metadynamics
+
+Register `atv.bias.Metadynamics(cvs, height, sigma, temperature, bias_factor=10, pace=10)`
+with `md.set_evaluator(bias)` in top-level, single-rank Verlet MD without rRESPA.
+In C++ use `md.set_evaluator_ref(bias)`. The bias copies a nonempty Python
+sequence of `DistanceCV`, `AngleCV`, `DihedralCV` or `RmsdCV` objects.
+Give one positive finite width per coordinate in order, in run lengths for distances,
+radians for angles and torsions, and Å for aligned RMSD. Use whole coordinates
+and an Å run style for RMSD. Torsion differences are unwrapped.
+Use finite positive height and temperature in run units, a finite bias factor
+of at least one (one for constant heights), and positive integer pace.
+
+Python exposes read-only constructor parameters, `ndim` and `device`.
+Read `n_hills()`, `last_cv()` and `last_bias_energy()` after a run.
+The energy includes any new hill. Python returns independent snapshots from
+`centers()` (one CV vector per hill) and `heights()` (run energies), both in
+deposition order. C++ stores centers consecutively with stride `ndim()`.
+Deposits start at production call `pace + 1` and repeat every `pace` calls.
+Use `md.run(frame, 0)` on the same Frame to probe without depositing.
+A new Frame resets history. See the [joint hill example](../tutorial/sampling.md#deposit-joint-hills-on-a-distance-and-an-angle).
+
 ## Aligned RMSD biases
 
 Pass a tagged reference Frame to `RmsdCV` and give the CV to `HarmonicBias`.

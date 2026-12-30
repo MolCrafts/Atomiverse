@@ -25,7 +25,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Rigid molecule translations and rotations | ✓ | ○ | [evidence](../../python/tests/test_mc.py) |
 | Semigrand transmutation | ✓ | ○ | Equal-mass binary label flips with LJCut. Shifted periodic pair energy and forces, binomial composition. [evidence](../../python/tests/test_semigrand_transmutation.py) |
 | Atom identity exchange | ✓ | ○ | Fixed-composition site swaps between unbonded particles and between terminals with equal bond types on one center. Neither site may enter higher-order terms. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/metropolis/identity_exchange) Fixed composition, unbonded or equal common-center terminal bonds with invariant typed angles, proper paths and ordered impropers. [evidence](../../python/tests/test_mc_identity_topology.py) The higher-order exclusion in the earlier record now applies only to unbonded sites. |
-| Gibbs | ◐ | ○ | Fixed-volume particle transfers between two unbonded periodic boxes. Volume exchange remains open. [evidence](../../python/tests/test_gibbs.py) |
+| Gibbs | ✓ | ○ | Particle transfers and uniform volume exchange between two unbonded periodic boxes at fixed total volume. [evidence](../../python/tests/test_gibbs.py) |
 | Wang–Landau density of states | ✓ | ○ | Fixed volume and population, uniform bins, three-site exchange with minimum stage growth [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/wang-landau) |
 
 ## 2. Enhanced sampling
@@ -39,7 +39,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Umbrella (aligned RMSD) | ✓ | ✓ | Single rank, fixed reference tags and whole Cartesian coordinates. C++ `Evaluate` and sorted MD continuation report energy, forces and all six virial components. OpenMM pins in [`sampling/rmsd`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/rmsd). |
 | Well-tempered metaD (1D) | ✓ | ○ | Single-rank Metadynamics1D with analytic distance pins for constant and well-tempered hills, energies and forces through Python and C++ MD. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/metadynamics) Tagged aligned RMSD has analytic pins for both height laws, energy, forces and all six virial components. [evidence](../../python/tests/test_bias.py) CPU periodic torsions include analytic force and virial pins. [evidence](../../python/tests/test_metadynamics_1d.py) |
 | REST2 solute tempering | ✓ | ○ | [evidence](../../tests/cpu/path/test_rest2.cpp) [evidence](../../python/tests/test_rest2.py) |
-| Multi-CV well-tempered metaD | ✓ | ○ | `Metadynamics` |
+| Multi-CV well-tempered metaD | ✓ | ○ | `Metadynamics` [evidence](../../python/tests/test_metadynamics.py) |
 | T-REMD | ✓ | ○ | Python Remd with BondHarmonic, cold-slot geometry and exchange counters. Analytic dimer pins. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/replica-exchange) Python Remd combines LJCut and harmonic bonds with per-slot neighbor lists, explicit continuation and detached slot Frames. Analytic dimer pins. [evidence](../../python/tests/test_remd.py) |
 | H-REMD (λ ladder) | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/replica-exchange) [evidence](../../python/tests/test_hremd_soft.py) |
 | Multi-walker / OPES / ABF | ◐ | ○ | Single-rank [distance ABF](../../tests/cpu/bias/test_abf.cpp) and [fixed-width 1D OPES](../../python/tests/test_opes_1d.py) have analytic pins. Multi-walker sampling remains open. |
@@ -55,4 +55,4 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Widom insertion in LJ mixtures | ✓ | ○ | Explicit probe–host rows and per-site insertion energies, forces and weights on snapshots. [evidence](../../python/tests/test_widom.py) |
 | Bidirectional endpoint work records | ✓ | ✓ | Two fixed-topology Evaluate instances, signed work pinned to OpenMM Reference and the harmonic oscillator partition function |
 | Nonequilibrium switching work | ✓ | ○ | [evidence](../../python/tests/test_perturbation.py) |
-| MBAR / absolute solvation / BAR campaigns | ○ | ○ | |
+| MBAR / absolute solvation / BAR campaigns | ◐ | ○ | [evidence](../../python/tests/test_reduced_potentials.py) |
