@@ -85,6 +85,23 @@ def _open_gas():
         yield len(frame["atoms"]["x"])
 
 
+def _mixture_gas():
+    """Ideal guest counts are Poisson(zV) independent of the fixed host population."""
+    frame = System(
+        np.full(8, 18), np.indices((2, 2, 2)).reshape(3, -1).T * 4.0, 8 * np.eye(3), "lj", types=np.ones(8)
+    ).frame()
+    mass = frame["atoms"]["mass"][0]
+    wavelength = 1 / np.sqrt(2 * np.pi * mass)
+    chain = atv.montecarlo.GCMC(1, np.log(4 * wavelength**3 / 8**3), mass, 29, units="lj")
+    chain.set_mover(atv.montecarlo.InsertDeleteMove(2, 18, mass, allow_hosts=True))
+    chain.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    chain.set_evaluator(atv.potentials.pair.LJCut(0, 1, 2.5))
+    chain.run(frame, 500)
+    while True:
+        chain.run(frame, 20)
+        yield np.count_nonzero(np.asarray(frame["atoms"]["type_id"]) == 2)
+
+
 # Type 0 beside the probe costs one k_B T more than type 1.
 _IDENTITY_P = 1 / (1 + np.exp(1.0))
 
@@ -126,6 +143,23 @@ def _gibbs():
     while True:
         a, b = chain.run(a, b, 5)
         yield len(a["atoms"]["tag"])
+
+
+def _gibbs_volume():
+    """At fixed counts, the ideal-gas volume fraction has law Beta(4 + 1, 8 + 1)."""
+    a, b = _gas(4, 8.0), _gas(8, 1024.0 ** (1 / 3))
+    b["atoms"].insert("tag", np.arange(5, 13, dtype=np.int32))
+    total = 1536.0
+    chain = atv.montecarlo.Gibbs(1.0, 19, units="lj", dv_max=0.3 * total, volume_probability=1.0)
+    for box in (0, 1):
+        chain.set_neighbor(box, atv.neighbor.NeighborList(1.0, 0.1))
+        chain.set_evaluator(box, atv.potentials.pair.LJCut(0.0, 1.0, 1.0))
+    a, b = chain.run(a, b, 200)
+    while True:
+        a, b = chain.run(a, b, 5)
+        assert (len(a["atoms"]["tag"]), len(b["atoms"]["tag"])) == (4, 8)
+        assert abs(a.box.volume() + b.box.volume() - total) <= 1e-8 * total
+        yield a.box.volume() / total
 
 
 def _semigrand():
@@ -195,7 +229,9 @@ ROWS = [
     Sampler("rigid-dimer", _rigid_dimer, 1.0, 1 / 6, (_MC,)),
     Sampler("metropolis", _spring, 1.5, 1.5, (_MC,)),
     Sampler("gibbs", _gibbs, 2.0, 4 / 3, (_MC,)),
+    Sampler("gibbs-volume", _gibbs_volume, 5 / 14, 3 / 196, (_MC,)),
     Sampler("grand-canonical", _open_gas, 20.0, 20.0, (_MC,)),
+    Sampler("mixture-gcmc", _mixture_gas, 4.0, 4.0, (_MC,)),
     Sampler("identity-exchange", _identity_exchange, _IDENTITY_P, _IDENTITY_P * (1 - _IDENTITY_P), (_MC,)),
     Sampler("interphase-rotation", _interphase_rotation, 0.5, 0.25, (_MC,), 32),
     # Sum exp(-U)/D over axial signs per path. The products of these sums

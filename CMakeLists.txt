@@ -429,6 +429,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         APPEND ATOMIVERSE_SRCS
         src/cpu/semiempirical/gfn1.cpp
         src/cpu/semiempirical/gfn2.cpp
+        src/cpu/semiempirical/gfn2_lattice.cpp
         src/cpu/semiempirical/ipea.cpp
     )
     if(NOT ATV_BUILD_PW)
@@ -569,6 +570,7 @@ if(ATV_BUILD_FEM)
         src/cpu/finite_element/thin_shell.cpp
         src/cpu/finite_element/sparse_matrix.cpp
         src/cpu/finite_element/linear_solver.cpp
+        src/cpu/finite_element/rigid_plane.cpp
         src/cpu/finite_element/sparse_cholesky.cpp
         src/cpu/finite_element/assembly.cpp
         src/cpu/finite_element/elastic_modes.cpp
@@ -647,6 +649,7 @@ if(ATV_BUILD_PATH)
         src/cpu/path/dimer.cpp
         src/cpu/path/mecp.cpp
         src/cpu/path/eigenvector_following.cpp
+        src/cpu/path/growing_string.cpp
         src/cpu/path/string_method.cpp
         src/cpu/path/irc.cpp
         $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/bias/abf.cpp>
@@ -725,6 +728,7 @@ if(ATV_BUILD_KSPACE)
         src/cpu/longrange/grid_remap.cpp # pencil remap (MPI)
         src/cpu/longrange/pencil_fft.cpp # pencil FFT (MPI)
         src/cpu/longrange/lj_pme.cpp
+        src/cpu/longrange/multilevel_summation.cpp
         src/cpu/longrange/pppm.cpp
     ) # true Hockney–Eastwood PPPM (r2c + HE green)
 endif()
@@ -943,6 +947,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/exact_jk_screened_cache.cpp
             src/cpu/scf/internal/periodic_hf.cpp
             src/cpu/scf/internal/kpoint_hf.cpp
+            src/cpu/scf/internal/kpoint_hf_gradient.cpp
             src/cpu/scf/internal/krhf_fermi.cpp
             src/cpu/scf/internal/cfmm_j.cpp
             src/cpu/scf/internal/density_fitting.cpp
@@ -988,6 +993,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/tkatchenko_scheffler.cpp
             src/cpu/scf/internal/ts_grid.cpp
             src/cpu/scf/internal/orbital_hessian.cpp
+            src/cpu/scf/internal/rohf_stability.cpp
             src/cpu/scf/internal/stability.cpp
             src/cpu/scf/internal/uhf_stability.cpp
             src/cpu/scf/tdhf.cpp
@@ -996,6 +1002,8 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/rt_propagator.cpp
             src/cpu/scf/cisd.cpp
             src/cpu/scf/adc.cpp
+            src/cpu/scf/uadc.cpp
+            src/cpu/scf/internal/uadc_ip.cpp
             src/cpu/scf/uadc3.cpp
             src/cpu/scf/internal/uadc3.cpp
             src/cpu/scf/internal/ea_adc.cpp
@@ -1009,6 +1017,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/kuhf.cpp
             src/cpu/scf/gf2.cpp
             src/cpu/scf/rohf.cpp
+            src/cpu/scf/rohf_stability.cpp
             src/cpu/scf/uhf.cpp
             src/cpu/scf/uhf_stability.cpp
             src/cpu/scf/ghf.cpp
@@ -1016,6 +1025,8 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/complex_ghf.cpp
             src/cpu/scf/dhf.cpp
             src/cpu/scf/internal/dhf.cpp
+            src/cpu/scf/internal/dhf_attraction.cpp
+            src/cpu/scf/internal/dhf_jk.cpp
             src/cpu/scf/rks.cpp
             src/cpu/scf/uks.cpp
             src/cpu/scf/roks.cpp
@@ -1036,8 +1047,11 @@ if(ATV_BUILD_HF)
             src/cpu/scf/mp4.cpp
             src/cpu/scf/ccsd.cpp
             src/cpu/scf/internal/uccsd_cycle.cpp
+            src/cpu/scf/internal/ueom_ea_ccsd.cpp
             src/cpu/scf/internal/unrestricted_gw.cpp
             src/cpu/scf/ccsd_spatial.cpp
+            src/cpu/scf/internal/ccsd_density.cpp
+            src/cpu/scf/internal/ccsd_lambda.cpp
             src/cpu/scf/ccsd_triples.cpp
             src/cpu/scf/eom_ee_ccsd.cpp
             src/cpu/scf/eom_ea_ccsd.cpp
@@ -1062,6 +1076,7 @@ if(ATV_BUILD_HF)
             src/cpu/gpw/internal/hirshfeld_volumes.cpp
             src/cpu/scf/dftd3.cpp
             src/cpu/scf/d3_zero.cpp
+            src/cpu/scf/gcp.cpp
             src/cpu/scf/xdm.cpp
             src/cpu/scf/dftd4.cpp
             # Selects the dispersion evaluator for forces, mp2_forces and
@@ -1192,6 +1207,7 @@ if(ATV_BUILD_GPW)
             src/cpu/gpw/internal/collocate.cpp
             src/cpu/gpw/internal/multigrid.cpp
             src/cpu/gpw/internal/xc_grid.cpp
+            src/cpu/gpw/internal/gapw_xc.cpp
             src/cpu/gpw/internal/one_electron.cpp
         # The propagators of GPWEvaluator (cpu/electronic/) and the D3 engine
         # are in the always-on and HF source lists.

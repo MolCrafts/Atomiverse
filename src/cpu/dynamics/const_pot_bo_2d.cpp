@@ -170,6 +170,11 @@ void ConstPotBO::solve_slab_(const Frame& frame, const Kernel& slab)
     const int m = n_electrode();
     const int count = frame.nlocal();
     const double mean = neutrality_target_ / m;
+    // The neutral projection removes any common voltage. Center the field
+    // before projecting so a distant image cannot swamp the potential drop.
+    const double ez = field_units_(Ez_);
+    const double z0 = cached_sites_.front()[2];
+    const double reference = ez * z0;
     const size_t ions = count - m;
     const size_t triangle = static_cast<size_t>(m) * (m + 1) / 2;
     const size_t cached = cached_mixed_rows_(ions);
@@ -191,7 +196,7 @@ void ConstPotBO::solve_slab_(const Frame& frame, const Kernel& slab)
             if (static_cast<size_t>(i) < cached)
                 mixed[i * ions + ion++] = pair;
         }
-        Q_[i] = psi_vec_[i] - b_[i];
+        Q_[i] = psi_vec_[i] - b_[i] + ez * (cached_sites_[i][2] - z0);
         for (int j = 0; j < m; ++j)
             Q_[i] -= mean * A_[static_cast<size_t>(i) * m + j];
     }
@@ -222,17 +227,18 @@ void ConstPotBO::solve_slab_(const Frame& frame, const Kernel& slab)
     offset_ = residual_ = projected_error_ = 0;
     for (int i = 0; i < m; ++i)
     {
-        double e = b_[i] - psi_vec_[i];
+        double e = b_[i] - psi_vec_[i] - ez * (cached_sites_[i][2] - z0);
         for (int j = 0; j < m; ++j)
             e += A_[static_cast<size_t>(i) * m + j] * Q_[j];
-        if (!std::isfinite(e))
+        if (!std::isfinite(e) || !std::isfinite(e - reference))
             throw std::runtime_error("ConstPotBO: nonfinite slab solution");
         cg_r_[i] = e;
-        residual_ = std::max(residual_, std::abs(e));
+        residual_ = std::max(residual_, std::abs(e - reference));
         offset_ += e / m;
     }
     for (int i = 0; i < m; ++i)
         projected_error_ = std::max(projected_error_, std::abs(cg_r_[i] - offset_));
+    offset_ -= reference;
     if (neutrality_residual() > 1e-12 || projected_error_ > kSlabPotentialTolerance)
         throw std::runtime_error("ConstPotBO: unsatisfied slab constraints");
     last_iters_ = iterations;

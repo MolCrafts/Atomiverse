@@ -255,8 +255,11 @@ void MeanFieldMethod<D>::seed_density_(const internal::IntegralView& ints, const
         // An arbitrary rotation at a partially occupied degeneracy seeds a
         // different charge on the finite angular grid. Fix the initial axes
         // before splitting the spin projectors, leaving later Focks unconstrained.
-        if (pcm_ && n_alpha != n_beta)
+        // The XC grid needs the same orientation in vacuum and at unit dielectric.
+        if ((pcm_ || std::is_same_v<D, UKS>) && n_alpha != n_beta)
+        {
             internal::orient_degenerate(eig0, C0);
+        }
         RealMatrix C_alpha_init = C0;
         // See the MINAO branch: ROHF skips the UHF symmetry-breaking guess.
         // Different spin occupations already give a polarized Hcore

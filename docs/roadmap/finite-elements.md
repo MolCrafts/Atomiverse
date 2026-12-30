@@ -14,9 +14,9 @@ CPU-only, and `StaticProblem` is serial. Legend: [Roadmap index](index.md).
 | Steady heat conduction | ◐ | ○ | Exact for uniform heat flow in unit tests; no end-to-end pin |
 | Several materials in one mesh | ○ | ○ | |
 | Body forces, thermal strain | ○ | ○ | Node loads only |
-| Plasticity, large strain, contact | ○ | ○ | |
+| Plasticity, large strain, contact | ◐ | ○ | Frictionless nodal contact with one rigid plane under small strain. Plasticity, large strain and general contact remain open. [evidence](../../python/tests/test_fem_contact.py) |
 | Dynamics, vibration modes | ✓ | ○ | Verlet with lumped masses inside `ElasticSolid` only; no modes are discarded by `ElasticModes`, which retains all free rigid motions under the prescribed constraints. [evidence](../../python/tests/test_fem_modes.py) |
-| Stress and flux output | ○ | ○ | Only the unknowns are written back |
+| Stress and flux output | ○ | ○ | Only the unknowns are written back when contact is disabled. With contact, the solver also writes nodal gaps, contact forces and support forces. |
 
 ## 2. Elements
 

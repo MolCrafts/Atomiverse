@@ -15,6 +15,7 @@
 
 #include "atomiverse/cpu/electronic/spectrum.h"
 #include "atomiverse/cpu/gpw/internal/gamma_matrices.h"
+#include "atomiverse/cpu/gpw/internal/geometry_dispersion.h"
 #include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
 #include "atomiverse/cpu/gpw/internal/gpw_workspace.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
@@ -89,9 +90,15 @@ void reject_unsupported(const GpwDft& m)
         throw std::invalid_argument("gpw::Bands: DFT+U on the band path is not product yet "
                                     "(set_plus_u({}))");
     }
-    if (!std::holds_alternative<std::monostate>(m.dispersion()) && !std::holds_alternative<ATV::pw::D2>(m.dispersion()))
+    // A geometry-only term shifts the SCF total once and has zero density derivative.
+    if (internal::nonlocal_correlation(m.dispersion()))
     {
-        throw std::invalid_argument("gpw::Bands: the band path supports D2 dispersion only");
+        throw std::invalid_argument("gpw::Bands: the frozen Hamiltonian does not include nonlocal correlation");
+    }
+    if (internal::needs_volumes(m.dispersion()))
+    {
+        throw std::invalid_argument("gpw::Bands: Hirshfeld volumes depend on the density. "
+                                    "Use TS or MBD with hirshfeld=false for fixed free-atom volumes");
     }
 }
 
