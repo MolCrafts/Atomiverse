@@ -889,6 +889,11 @@ weights, so the example retains −1/3 and Γ with weights 2/3 and 1/3.
 With `time_reversal=False`, all three points have weight 1/3.
 Only the weighted count \(N=\sum_k w_k\sum_i n_{ki}\) is fixed.
 
+At positive electronic temperature, changing the mesh or its time-reversal
+setting clears the method's previous results, including stress and SCC
+diagnostics. Evaluate the frame again to get results for the new mesh.
+Setting the same mesh keeps the results.
+
 `last_entropy()` reports \(s=S/k_B\). The internal energy
 `last_internal_energy()` and the Mermin free energy
 `last_energy()` use the Frame's energy unit. All three evaluation calls

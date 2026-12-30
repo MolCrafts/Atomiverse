@@ -229,6 +229,8 @@ class DFTB2 : public cpu::Semiempirical,
     /// Folding ±k changes neither energy nor forces, because the folded entry
     /// stands for its own conjugate partner (\(P(-k)=\overline{P(k)}\)). The
     /// full mesh also arms the imaginary-residue check of the gradient.
+    /// At positive electronic temperature, changing the mesh clears the
+    /// previous results and SCC convergence status.
     /// @param k_points Mesh with at least one point per axis. Default Γ alone,
     ///        which uses the real solver.
     /// @throws std::invalid_argument for an empty axis, or for a cluster with
@@ -524,6 +526,7 @@ class DFTB2 : public cpu::Semiempirical,
     void compute(Frame& frame, bool forces, bool stress, bool history_step, Runtime* host);
     void publish(Frame& frame, bool forces, bool stress, bool accumulate) const;
     void accept_units(const Frame& frame);
+    void invalidate_results();
     [[nodiscard]] bool has_hubbard_u() const;
     struct Workspace;
     DftbSkSet sk_set_;

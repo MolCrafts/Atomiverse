@@ -133,7 +133,12 @@ struct DFTB2::Workspace
         if (owner->boundary_ == DftbBoundary::lattice)
         {
             if (!periodic_filling || periodic_filling->bands() != n)
+            {
+                // At Gamma the Pulay contraction can need every band as the geometry changes.
+                if (!internal::dftb2::beyond_gamma(owner->k_points_))
+                    scaled.reserve(static_cast<std::size_t>(n) * n);
                 periodic_filling.emplace(owner->k_points_, n, owner->electronic_temperature_ * units::kB_ev_per_k);
+            }
             owner->occupations_.reserve(periodic_filling->occupations().size());
             return;
         }

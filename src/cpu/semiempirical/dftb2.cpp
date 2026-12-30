@@ -88,9 +88,7 @@ void DFTB2::set_k_points(const ATV::electronic::MonkhorstPack& k_points)
     {
         workspace_->periodic_filling.reset();
         workspace_->spin_species.clear();
-        occupations_.clear();
-        entropy_ = internal_energy_ = 0;
-        clear_results_();
+        invalidate_results();
     }
     k_points_ = k_points;
     reset_predictor();
@@ -131,6 +129,20 @@ std::array<double, 6> DFTB2::last_stress() const
     for (double& value : stress)
         value *= stress_scale_;
     return stress;
+}
+
+void DFTB2::invalidate_results()
+{
+    clear_results_();
+    occupations_.clear();
+    entropy_ = internal_energy_ = 0;
+    last_dq_.clear();
+    last_spin_.clear();
+    last_stress_.fill(0.);
+    stress_scale_ = 1.;
+    scc_residual_ = 0.;
+    mutable_scc_iterations_() = 0;
+    mutable_outer_status().reset();
 }
 
 void DFTB2::accept_units(const Frame& frame)
@@ -413,18 +425,10 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     occupations_.clear();
     entropy_ = internal_energy_ = 0;
     bool success = false;
-    auto invalidate = [&] {
+    const ATV::detail::ScopeExit on_exit([&] {
         if (!success)
-        {
-            clear_results_();
-            occupations_.clear();
-            entropy_ = internal_energy_ = 0;
-            last_dq_.clear();
-            last_spin_.clear();
-            mutable_outer_status().reset();
-        }
-    };
-    const ATV::detail::ScopeExit on_exit(invalidate);
+            invalidate_results();
+    });
     mutable_outer_status().reset();
     for (auto& component : workspace_->force)
         component.assign(static_cast<std::size_t>(f.nlocal()), 0.0);

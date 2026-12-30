@@ -209,6 +209,23 @@ def test_calc_stress_periodic_fermi(thermal_cell):
     assert frame.meta["energy"] == pytest.approx(row[1], abs=1e-5)
 
 
+def test_set_k_points_invalidates_thermal_stress_and_scc(graphite):
+    method, frame = graphite
+    stress = method.calc_stress(frame)
+    method.set_k_points(method.k_points)
+    np.testing.assert_array_equal(method.last_stress(), stress)
+    assert method.last_scc_iterations() > 0
+    assert method.last_scc_residual() > 0
+    assert len(method.last_mulliken_spin()) == 36
+
+    method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
+    np.testing.assert_array_equal(method.last_stress(), np.zeros(6))
+    assert method.last_scc_iterations() == method.last_scc_residual() == 0
+    assert len(method.last_occupations()) == len(method.last_charges()) == len(method.last_mulliken_spin()) == 0
+    assert not method.last_electron_count() and not method.last_entropy()
+    assert np.isnan([method.last_energy(), method.last_internal_energy()]).all()
+
+
 def test_thermal_mesh_changes_and_failure(graphite):
     method, frame = graphite
     energies = []
