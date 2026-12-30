@@ -148,7 +148,9 @@ TEST_F(AngleDipole, LaunchMatchesOrderedDipoleForcesAndTorques)
         Vec3 net_torque = Vec3::zeros();
         for (int i = 0; i < 4; ++i)
         {
-            Vec3 arm, df, tau;
+            Vec3 arm;
+            Vec3 df;
+            Vec3 tau;
             for (int k = 0; k < 3; ++k)
             {
                 arm[k] = sites.span(position[k])[i] - sites.span(position[k])[0];

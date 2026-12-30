@@ -166,7 +166,7 @@ void AngleDipole::launch(const LaunchContext& ctx)
         double energy = 0;
         for (int a = begin; a < end; ++a)
         {
-            const int* tuple = tuples + 3 * std::ptrdiff_t{a};
+            const int* tuple = cache_.flat.data() + 3 * std::ptrdiff_t{a};
             const int i = tuple[0];
             const int j = tuple[1];
             const int type = tuple[2];
