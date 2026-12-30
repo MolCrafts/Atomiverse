@@ -573,6 +573,51 @@ void UccsdCycle::update()
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, no, no, nv, 0.5, Fme.data(), nv, t1.data(), nv, 1.,
                 Foo_doubles.data(), no);
 
+    // Gauss–Stanton Table III: batch the fifth-order residual terms by
+    // spectator hole. Reuse the expired tau and ring scratch. Exchanging
+    // the holes of t2 changes the sign of the ovvv term in the singles.
+    const int vv = nv * nv;
+    auto& singles = particle_term; // first nv rows, indexed (a,i)
+    auto& doubles = tau_h;
+    std::fill_n(singles.data(), ov, 0.);
+    for (int m = 0; m < no; ++m)
+    {
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, nv, no, vv, 0.5, &ovvv(m, 0, 0, 0), vv, &t2(m, 0, 0, 0),
+                    vv, 1., singles.data(), no);
+
+        // P(ij) [ t_j^e <me||ab> - F_nj t_mn^ab ] with m = i.
+        auto* slice = &doubles(m, 0, 0, 0);
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, no, vv, nv, 1., t1.data(), nv, &ovvv(m, 0, 0, 0), vv, 0.,
+                    slice, vv);
+        cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, no, vv, no, -1., Foo_doubles.data(), no, &t2(m, 0, 0, 0),
+                    vv, 1., slice, vv);
+    }
+    for (const auto& block : ladders)
+    {
+        if (block.particles.empty())
+        {
+            continue;
+        }
+        for (const auto& [m, n] : block.holes)
+        {
+            // The two orientations of mn cancel the 1/2 in the singles.
+            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, nv, no, nv, -1., &t2(m, n, 0, 0), nv,
+                        &ooov(m, n, 0, 0), nv, 1., singles.data(), no);
+
+            // P(ab) [ t_mn^ae F_be + <mn||ia> t_i^b ]. Add it to just
+            // the stored orientation so the final P(mn) counts it once.
+            auto* pair = hole_term.data();
+            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, nv, nv, nv, 1., &t2(m, n, 0, 0), nv,
+                        Fvv_doubles.data(), nv, 0., pair, nv);
+            cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv, no, 1., &ooov(m, n, 0, 0), nv, t1.data(), nv,
+                        1., pair, nv);
+            for (const auto& [a, b] : block.particles)
+            {
+                doubles(m, n, a, b) += pair[a * nv + b] - pair[b * nv + a];
+            }
+        }
+    }
+
     maximum = l2 = 0;
     for (size_t k = 0; k < excitations.size(); ++k)
     {
@@ -595,52 +640,13 @@ void UccsdCycle::update()
                 for (int f = 0; f < nv; ++f)
                     s -= t1(n, f) * ovov(n, a, i, f);
             }
-            for (int m = 0; m < no; ++m)
-            {
-                for (int e = 0; e < nv; ++e)
-                {
-                    for (int f = 0; f < nv; ++f)
-                        s -= 0.5 * t2(i, m, e, f) * ovvv(m, a, e, f);
-                }
-            }
-            for (int m = 0; m < no; ++m)
-            {
-                for (int n = 0; n < no; ++n)
-                {
-                    for (int e = 0; e < nv; ++e)
-                        s -= 0.5 * t2(m, n, a, e) * ooov(m, n, i, e);
-                }
-            }
+            s += singles(a, i);
         }
         else
         {
-            s = oovv(i, j, a, b) + ladder[k];
-            for (int e = 0; e < nv; ++e)
-                s += t2(i, j, a, e) * Fvv_doubles(b, e) - t2(i, j, b, e) * Fvv_doubles(a, e);
-            for (int m = 0; m < no; ++m)
-                s -= t2(i, m, a, b) * Foo_doubles(m, j) - t2(j, m, a, b) * Foo_doubles(m, i);
+            s = oovv(i, j, a, b) + ladder[k] + doubles(i, j, a, b) - doubles(j, i, a, b);
             // P(ij)P(ab) ring
             s += ring(i, a, j, b) - ring(j, a, i, b) - ring(i, b, j, a) + ring(j, b, i, a);
-
-            // + P(ij) einsum('ie,jeba->ijab', t1, ovvv)
-            double v1 = 0.0;
-            double v2 = 0.0;
-            for (int e = 0; e < nv; ++e)
-            {
-                v1 += t1(i, e) * ovvv(j, e, b, a);
-                v2 += t1(j, e) * ovvv(i, e, b, a);
-            }
-            s += v1 - v2;
-
-            // − P(ab) einsum('ma,ijmb->ijab', t1, ooov)
-            double o1 = 0.0;
-            double o2 = 0.0;
-            for (int m = 0; m < no; ++m)
-            {
-                o1 += t1(m, a) * ooov(i, j, m, b);
-                o2 += t1(m, b) * ooov(i, j, m, a);
-            }
-            s -= o1 - o2;
         }
         double next = s / d;
         double delta = next - (j < 0 ? t1(i, a) : t2(i, j, a, b));
