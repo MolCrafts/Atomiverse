@@ -32,7 +32,7 @@ ADC3Result ADC<UHF>::solve(int n_states) const
     }
     const int na = det.n_electrons(Spin::alpha);
     const int nb = det.n_electrons(Spin::beta);
-    Vector energies;
+    internal::NeutralADC3::Vector energies;
     for (bool occupied : {true, false})
     {
         for (auto spin : {Spin::alpha, Spin::beta})
