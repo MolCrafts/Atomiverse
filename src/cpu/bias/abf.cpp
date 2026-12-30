@@ -14,7 +14,7 @@
 namespace ATV::cpu::bias
 {
 ABF::ABF(DistanceCV cv, double lower, double upper, int bins, double temperature, BigInt full_samples)
-    : cv_(std::move(cv)), lower_(lower), upper_(upper), width_(0), bins_(bins), temperature_(temperature),
+    : cv_(std::move(cv)), lower_(lower), upper_(upper), bins_(bins), temperature_(temperature),
       full_samples_(full_samples)
 {
     if (!std::isfinite(lower) || !std::isfinite(upper) || lower < 0 || upper <= lower || bins < 1 ||

@@ -39,6 +39,7 @@
 #pragma once
 
 #include <array>
+#include <memory>
 #include <vector>
 
 #include <xtensor/containers/xtensor.hpp>
@@ -57,6 +58,21 @@ namespace ATV::cpu::scf::internal
 /// @throws std::invalid_argument when Z is outside the table.
 [[nodiscard]] double bondi_radius_ang(int Z);
 
+/// Frozen slow polarization in the ordered reference cavity. Only C-PCM
+/// (x = 0) has this scalar dielectric split.
+struct FrozenPolarization
+{
+    std::vector<native::Atom> atoms;
+    std::vector<std::array<double, 3>> positions;
+    double eps_static;
+    double eps_optical;
+    double radii_scale;
+    int lebedev_n;
+    xt::xtensor<double, 1> charges;                       ///< Slow apparent charges [e].
+    std::shared_ptr<const xt::xtensor<double, 2>> factor; ///< Cholesky factor shared with the reference.
+    double work;                                          ///< Preparation work [Hartree].
+};
+
 /// @brief PCM reaction-field workspace (geometry-scoped).
 ///
 /// Positions and matrices are internal Hartree–Bohr units after construction
@@ -68,8 +84,7 @@ class Pcm
     struct Result
     {
         xt::xtensor<double, 2> V_pcm; ///< Reaction-field AO matrix [Hartree].
-        double delta_g_el = 0;        ///< Electrostatic free energy ½ q·V
-                                      ///< [Hartree].
+        double delta_g_el = 0;        ///< Electrostatic free energy including any frozen work [Hartree].
     };
 
     /// @brief Build the cavity from nuclear geometry and solvent parameters.
@@ -84,14 +99,21 @@ class Pcm
     /// @param lebedev_n     Lebedev points per sphere: 6, 38, 50, 86, 110,
     ///                      194, 302 (default), 590 or 770.
     /// @param model         Continuum model (default C-PCM).
+    /// @param frozen        Optional slow polarization for a vertical energy.
     /// @throws std::invalid_argument on empty atoms, non-positive ε, unknown
     ///         Lebedev order, or unsupported element.
     Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale = 1.2, double x = 0.0, int lebedev_n = 302,
-        SolventModel model = SolventModel::CPCM);
+        SolventModel model = SolventModel::CPCM, std::shared_ptr<const FrozenPolarization> frozen = {});
 
-    /// @brief Generate tesserae, factor the PCM kernel, and cache unit-charge
-    ///        AO potential matrices ⟨μ|1/|r−s_k||ν⟩ via `nuclear_block` (Z=1)
-    ///        at each tessera. Call once per geometry / basis.
+    /// @brief Freeze the slow response at the accepted spin-summed density.
+    /// @param density Total AO density [e].
+    /// @param eps_optical Fast dielectric constant, in [1, ε].
+    /// @return Owned, basis-independent slow charges and work.
+    [[nodiscard]] std::shared_ptr<const FrozenPolarization> freeze(const xt::xtensor<double, 2>& density,
+                                                                   double eps_optical) const;
+
+    /// @brief Cache the electron attraction −(μν|ρ_k) for each unit Gaussian
+    ///        surface charge. Call once per geometry and basis.
     /// @param shells Cartesian AO shell list (engine convention).
     /// @param c2s    Optional Cartesian→spherical transform (n_cart × n_sph);
     ///               empty ⇒ keep matrices in the Cartesian AO basis.
@@ -126,6 +148,9 @@ class Pcm
 
   private:
     std::vector<native::Atom> atoms_; ///< Nuclei [Bohr].
+    double radii_scale_;
+    int lebedev_n_;
+    std::shared_ptr<const FrozenPolarization> frozen_;
     double eps_ = 0;
     double x_ = 0;
     double f_eps_ = 0;
@@ -139,20 +164,19 @@ class Pcm
     std::vector<double> R_sphere_;           ///< Sphere radius of parent
                                              ///< atom [Bohr] (per tessera).
     std::vector<double> xi_;                 ///< Lange–Herbert Gaussian ξ.
-    std::vector<double> v_nuc_;              ///< Nuclear potential at tesserae
+    xt::xtensor<double, 1> v_nuc_;           ///< Nuclear potential at tesserae
                                              ///< [Hartree/e].
-    xt::xtensor<double, 2> S_;               ///< Single-layer Coulomb matrix
-                                             ///< [Hartree/e²].
-    /// Inverse of S for conductor models (C-PCM / COSMO). Empty for IEF-PCM.
-    xt::xtensor<double, 2> S_inv_;
+    /// Single-layer Coulomb matrix [Hartree/e²], factored in place for conductors.
+    xt::xtensor<double, 2> S_;
+    /// The immutable conductor factor is independent of dielectric and AO basis.
+    std::shared_ptr<const xt::xtensor<double, 2>> factor_;
+    [[nodiscard]] xt::xtensor<double, 1> conductor_charges_(const xt::xtensor<double, 1>& v, double scale) const;
     /// IEF-PCM kernel K and right-hand-side matrix R (empty for conductor).
     xt::xtensor<double, 2> K_;
     xt::xtensor<double, 2> R_;
 
-    /// Cached unit-charge nuclear-attraction matrices at each tessera
-    /// (nuclear_block Z=1 = −⟨μ|1/r|ν⟩), AO basis after optional c2s
-    /// sandwich [Hartree/e].
-    std::vector<xt::xtensor<double, 2>> V_unit_;
+    /// Column-major (AO pair, tessera) matrix of −(μν|ρ_k) [Hartree/e].
+    std::vector<double> V_unit_;
     int n_ao_ = 0;
 
     mutable std::vector<double> last_q_; ///< Last solved ASC [e].
@@ -163,7 +187,8 @@ class Pcm
     /// Fills S and returns the double-layer matrix D (empty for conductors).
     [[nodiscard]] xt::xtensor<double, 2> surface_matrices_();
     void set_iefpcm_kernel_(const xt::xtensor<double, 2>& D);
-    Result solve_and_contract_(const std::vector<double>& V) const;
+    [[nodiscard]] xt::xtensor<double, 1> potential_(const xt::xtensor<double, 2>& P_total) const;
+    Result solve_and_contract_(const xt::xtensor<double, 1>& v) const;
 };
 
 } // namespace ATV::cpu::scf::internal

@@ -1,8 +1,10 @@
 #pragma once
+#include "atomiverse/core/dispersion/xdm.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 #include <array>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -18,16 +20,8 @@ struct XDMQuadrature;
 class XDM
 {
   public:
-    /// @brief Caller-supplied neutral atom data in atomic units.
-    struct Reference
-    {
-        int z{};         ///< Atomic number.
-        double volume{}; ///< Free volume [Bohr³].
-        double alpha{};  ///< Free polarizability [Bohr³].
-        /// Cubics for r²ρ⁰ in ascending powers of q-i/N, q=r/(r+Z^(-1/3)).
-        /// N uniform intervals, i=0,...,N-1. Radius is in Bohr.
-        std::vector<std::array<double, 4>> spline;
-    };
+    /// @brief Neutral H/O reference shared with GPW.
+    using Reference = dispersion::XDMReference;
     /// @brief Squared moments [Bohr², Bohr⁴, Bohr⁶], volume and alpha [Bohr³], population [e].
     struct Atom
     {
@@ -39,12 +33,23 @@ class XDM
         double c6, c8, c10, radius;
     };
 
+    /// @brief Use tabulated neutral H/O densities and PBE free volumes.
+    /// @param basis STO-3G orbital basis.
+    /// @param a1 BJ scale (dimensionless).
+    /// @param a2 BJ offset [Å].
+    XDM(BasisSet basis, double a1, double a2);
     /// @brief Set up the molecular correction.
     /// @param basis STO-3G orbital basis.
     /// @param a1 BJ scale (dimensionless).
     /// @param a2 BJ offset [Å].
     /// @param references One neutral reference per element.
     XDM(BasisSet basis, double a1, double a2, std::vector<Reference> references);
+    /// @brief Orbital basis. @return Basis selected at construction.
+    [[nodiscard]] BasisSet basis() const { return basis_; }
+    /// @brief BJ damping scale. @return Dimensionless slope.
+    [[nodiscard]] double a1() const { return a1_; }
+    /// @brief BJ damping offset. @return Offset in Å.
+    [[nodiscard]] double a2() const { return a2_; }
     /// @brief Evaluate the correction and replace the diagnostics.
     /// @param frame Isolated geometry [Å] and atomic numbers.
     /// @param determinant Matched restricted orbitals in Atomiverse AO order.
@@ -67,7 +72,7 @@ class XDM
 
     BasisSet basis_;
     double a1_, a2_;
-    std::vector<Reference> references_;
+    std::shared_ptr<const std::vector<Reference>> references_;
     std::vector<Atom> atoms_;
     std::vector<std::array<double, 3>> forces_;
 };

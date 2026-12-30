@@ -210,12 +210,82 @@ sim.run(frame, 1000);
 ```
 
 `EAMPotential(molrs::Element, name)` looks up a built-in
-table and throws on an element or parameterization it does not have. EAM does not
-read `setfl` / `.eam.alloy` files.
+table and throws on an element or parameterization it does not have.
 
 A note on the cutoff. Sutton–Chen is a **power law** — it has no intrinsic range, so
 the cutoff is a convergence parameter you own. The pair term is shifted to zero at the
 cutoff. It matters; see the results below.
+
+### One-site concentration-dependent alloys
+
+The first two labels of a `cdeam` file designate A and B. Map both labels
+exactly once by atomic number. The order of Frame rows and the force-field
+type IDs have no effect on the mapping. Supply the full file in metal units
+(eV and Å), including the setfl tables through $r\phi$, an optional
+`#` comment and the polynomial degree followed by coefficients in ascending
+powers. Ordinary alloy files lack this trailer.
+
+In the one-site model of Stukowski, Sadigh, Erhart and Caro
+(*Modelling Simul. Mater. Sci. Eng.* **17**, 075005, 2009, Eq. 21),
+each site's fraction of density from B is $x_i=b_i/\rho_i$, where
+$b_i=\sum_{j\in B}f_j(r_{ij})$. An A–B bond with two nonzero densities
+has weight $w_{ij}=[h(x_i)+h(x_j)]/2$. All other bonds have unit weight.
+
+$$
+E=\sum_i F_i(\rho_i)+\sum_{i<j}w_{ij}\phi_{ij}(r_{ij}).
+$$
+
+Let $S_i$ sum the unweighted $\phi_{ij}$ over A–B bonds with **both**
+densities nonzero. A unit-weight bond with a zero-density endpoint
+contributes no composition derivative at either site. For an active A or B site define
+$q_i=S_i h'(x_i)/(2\rho_i)$ and $u_i=F'_i-x_i q_i$. In the force
+pass the coefficient of $f'_j$ is $u_i+q_i$ for a B donor and $u_i$
+otherwise. Thus like bonds also carry a composition force. Zero-density
+sites use only $F'_i$ and still contribute $F_i(0)$. Above the last density knot $\rho_m$,
+the embedding continues linearly as $F_i(\rho_m)+F'_i(\rho_m)(\rho_i-\rho_m)$
+so that its energy and force have the same slope convention.
+
+If the cutoff exceeds the last radial knot $r_m$, the donor densities and
+the tabulated product $r\phi$ stay constant for $r_m < r < r_c$. The pair
+potential there is $\phi(r)=r_m\phi(r_m)/r$, with derivative $-\phi(r)/r$.
+At $r_m$ the force uses the slope from inside the grid. Pairs at or beyond
+the file cutoff $r_c$ contribute nothing. This format uses the one-site average,
+which differs from evaluating $h$ at the mean fraction.
+
+Run this periodic dimer from the repository root with the synthetic test
+table. Substitute a fitted one-site table for material calculations.
+
+```python
+from pathlib import Path
+
+import molpy
+import numpy as np
+import atomiverse as atv
+
+text = Path("tests/data/synthetic.cdeam").read_text()
+term = atv.potentials.EAM(text, {26: "Fe", 24: "Cr"}, format="cdeam")
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(16)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("atomic_number", np.array([26, 24], dtype=np.uint64))
+atoms.insert("mass", np.array([55.845, 51.996]))
+atoms.insert("x", np.array([1.0, 14.5]))
+atoms.insert("y", np.array([2.0, 2.0]))
+atoms.insert("z", np.array([3.0, 3.0]))
+frame["atoms"] = atoms
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
+driver.set_evaluator(term)
+driver.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+```
+
+The result includes embedding in both `energy` and `energy_pair` (eV).
+For dynamics, pass the same term and a covering neighbor list to
+`atv.md.MD` with metal units and a velocity Verlet integrator.
 
 ### Results — copper
 
@@ -248,6 +318,74 @@ increases. They motivate a convergence study, but three values
 do not establish the infinite-cutoff limit. If a trend differs, investigate
 the state, units, parameterization, truncation convention, and numerical
 implementation before assigning a unique cause.
+
+## Angular-dependent alloys
+
+Two neighborhoods can have the same radial density and different bond angles.
+The [angular-dependent potential of Apostol and Mishin](https://doi.org/10.1103/PhysRevB.83.054116)
+adds a vector and a symmetric tensor to the embedding model. For an atom of
+species $a$ and neighbors of species $b$, write $d=x_i-x_j$ using the periodic
+image of $j$, with $r=|d|$. Then
+
+$$
+\rho_i=\sum_j f_b(r),\qquad \mu_i=\sum_j u_{ab}(r)d,\qquad
+\Lambda_i=\sum_j w_{ab}(r)dd^T,\qquad Q_i=\Lambda_i-I\,\mathrm{tr}(\Lambda_i)/3,
+$$
+
+$$
+E_i=F_a(\rho_i)+\tfrac12\sum_j \phi_{ab}(r)
++\tfrac12|\mu_i|^2+\tfrac12 Q_i:Q_i .
+$$
+
+Each full neighbor row gives one site's energy and its gradient. The
+derivative of the last term is $Q_i:d\Lambda_i$, since $Q_i$ has zero trace.
+Applying each bond gradient to both ends counts both site derivatives and
+one pair force. The work grows linearly with the number of listed neighbors.
+
+Supply the text of an ADP file in metal units and map each Frame atomic number
+to a distinct element label. The file starts with three comment lines, the
+element count and labels, then $N_\rho,\Delta\rho,N_r,\Delta r,r_c$.
+Each element has a metadata record, embedding table and donor density.
+Three lower triangles follow in order, for $r\phi$, $u$ and $w$. Only the
+first is divided by distance. Cubic Hermite interpolation continues the
+first interval for negative density and uses the final value and slope above
+the last knot. Choose tables covering the intended density range. Only bonds
+with $0<r<r_c$ contribute. Coincident sites raise an error.
+
+This example uses a small synthetic table from the repository root. Replace
+it with a fitted alloy file for physical calculations.
+
+```python
+from pathlib import Path
+
+import molpy
+import numpy as np
+import atomiverse as atv
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(16)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("atomic_number", np.array([13, 29], dtype=np.uint64))
+for key, values in zip("xyz", ([1.0, 14.25], [6.0, 6.0], [7.0, 7.0])):
+    atoms.insert(key, np.array(values))
+frame["atoms"] = atoms
+
+text = Path("tests/data/synthetic.adp").read_text()
+term = atv.potentials.ADP(text, {13: "Al", 29: "Cu"})
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
+driver.set_evaluator(term)
+driver.run(frame)
+print(frame.meta["energy_pair"], frame["atoms"]["fx"], frame.meta["stress"])
+```
+
+The whole energy enters both `energy` and `energy_pair` in eV. Forces are
+in eV/Å. The configurational virial in `stress` is in eV, ordered xx, yy, zz,
+xy, xz, yz. The same term and neighbor list work with local `atv.md.MD`
+in metal units. Provide masses and velocities on the Frame for dynamics.
 
 ## Angular interactions
 
@@ -376,6 +514,238 @@ is still necessary: a wrong derivative can coexist with a correct energy
 ordering. Phase stability at equal pressure also requires volume relaxation
 and, at finite temperature, free-energy information.
 
+## Reactive hydrocarbon bonds
+
+In [second-generation REBO](https://doi.org/10.1088/0953-8984/14/4/312),
+stretching a bond changes the strength of neighbouring bonds. The energy of
+each unordered pair is
+
+$$
+E_{ij}=w_{ij}\left[(1+Q/r)A e^{-\alpha r}
+-b_{ij}\sum_m B_m e^{-\beta_m r}\right],\qquad
+b_{ij}=\tfrac12(p_{ij}+p_{ji})+\pi^{RC}+TD .
+$$
+
+The cosine taper $w$ drops from one to zero over 1.7–2.0 Å for C–C,
+1.3–1.8 Å for C–H and 1.1–1.7 Å for H–H. For each direction, count
+neighbours of each species with these weights, excluding the other end of
+the bond. Write $N_{ij}=N_C+N_H$. Then
+
+$$
+p_{ij}^{-2}=1+P_{ij}(N_C,N_H)+
+\sum_{k\ne j} w_{ik}G_i(\cos\theta_{jik},N_{ij})e^{\lambda_{ijk}} .
+$$
+
+Only hydrogen centres use a nonzero exponent,
+$\lambda_{ijk}=4[(\rho_{kH}-r_{ik})-(\rho_{jH}-r_{ij})]$ in angstrom units.
+Only carbon centres use $P$. The carbon angular fit blends two quintics
+between coordinations 3.2 and 3.7.
+
+Conjugation depends on the carbon neighbours of both endpoints. With $S$
+a decreasing cosine taper between 2 and 3, define
+$c_{ij}=\sum_{k\ne j,\;k\in C}w_{ik}S(N_{ki})$.
+The radical and conjugation correction $\pi^{RC}$ and the C–C coefficient
+$T$ use $(N_{ij},N_{ji},1+c_{ij}^2+c_{ji}^2)$, capped at $(4,4,9)$.
+Tensor products of cubic Hermite segments reproduce the fitted knot values
+and first partials. Mixed partials vanish at the knots. Between knots,
+changing either endpoint coordination also changes the weight of the
+slope at the other endpoint. Forces and virials include these terms when
+several bonds are in their switching ranges. The local coordinates avoid
+subtracting large powers of the absolute coordination.
+
+For distinct $k,i,j,l$, $D$ sums $\sin^2\omega_{kijl}$ weighted by the
+two outer bond switches (C–H ends at 1.6 Å here). Each bend also contributes
+a cubic factor rising from zero to one as its cosine goes from −1 to −0.995.
+The dihedral therefore affects bond order even without a separate torsion term.
+
+The force pass refreshes the counts, differentiates both directions and
+combines the spline derivatives as $\nabla\pi^{RC}+D\nabla T$ before
+adding $T\nabla D$. An edge $\mathbf d$ contributes
+$-\mathbf d\otimes\partial E/\partial\mathbf d$ to the extensive virial.
+Using shifted image coordinates on each edge keeps this valid across a
+periodic face. Conjugation reaches three bonds away, so the communication
+range is 6 Å plus skin even though neighbour enumeration uses 2 Å plus
+skin. At bounded coordination the work is linear in atom count. A bond
+with endpoint degrees $d_i,d_j$ has up to $(d_i-1)(d_j-1)$ outer-leg
+pairs for the dihedral.
+
+See the [Python hydrocarbon example](../user-guide/python.md#reactive-hydrocarbon-bonds).
+
+## Reactive bond orders
+
+Use `atv.potentials.ReaxFFBonds` to inspect how coordination changes the
+strength of a bond. The energy includes dissociation and terminal triple-bond
+stabilization. A complete reactive force field would also need the remaining
+many-body terms, nonbonded interactions and a charge model. A trajectory
+with this term alone therefore has limited physical meaning.
+
+This example uses the CHO parameters from [Chenoweth, van Duin and Goddard
+(2008)](https://doi.org/10.1021/jp709896w). Run it from the repository root.
+
+```python
+from pathlib import Path
+
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(28)
+frame.meta["units_style"] = "real"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("atomic_number", np.array([6, 8], dtype=np.uint64))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("x", np.array([27.7, 0.81]))
+atoms.insert("y", np.array([5.1, 5.22]))
+atoms.insert("z", np.array([8.2, 8.31]))
+frame["atoms"] = atoms
+
+text = Path("tests/data/reaxff_cho.txt").read_text()
+term = atv.potentials.ReaxFFBonds(text, {1: "H", 6: "C", 8: "O"})
+ev = atv.Evaluate(units="real")
+ev.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.5))
+ev.set_evaluator(term)
+ev.run(frame)
+print(term.bond_tags, term.bond_orders)  # [[1 2]], about 2.42055
+print(frame.meta["energy_bond"], frame["atoms"]["fx"], frame.meta["stress"])
+```
+
+The C and O atoms bond across the periodic boundary. Each positive corrected
+order has one row of endpoint tags, smaller tag first. Distinct periodic
+images can repeat a tag pair. Both arrays are copies and the fixed topology
+stays unchanged. The term adds to `energy` and `energy_bond` in kcal/mol
+(`real`) or eV (`metal`). Forces use that energy per Å and `stress` is the
+extensive virial in energy units, ordered xx, yy, zz, xy, xz, yz.
+
+Use a single rank and a neighbor list covering 5 Å, also for local MD.
+The reader expects real-unit text with a title, counted general parameters,
+four-line atom records, two-line bond records and off-diagonal records.
+If the title declares units, use `UNITS: real` even after `#` or `!` and
+even for a `metal` run. Later sections are ignored. Supply distinct labels
+for all atomic numbers and decaying order parameters for every selected pair.
+For a frame of $N$ atoms the evaluator retains at most $32N$ half-list edges.
+Denser graphs raise an error even after a larger frame.
+See the [force-field roadmap](../roadmap/force-fields.md) for coverage.
+
+### From distance to force
+
+Following [van Duin et al. (2001)](https://doi.org/10.1021/jp004368u),
+each active channel has radial factor $a_k=\exp[p_k(r/r_k)^{n_k}]$.
+A nonpositive elemental π radius disables its channel. With order cutoff
+$c$, keep edges with $b=(1+c)a_\sigma+a_\pi+a_{\pi\pi}-c\ge0$.
+Let $U_i=\sum_{e\ni i} b_e$ and $d_i=U_i-V_i$ for valence $V_i$.
+The overcoordination correction uses
+
+$$
+f_2=\sum_{k=i,j}e^{-p_1d_k},\quad
+f_3=-\log[(e^{-p_2d_i}+e^{-p_2d_j})/2]/p_2,\quad
+F=\frac12\sum_{k=i,j}\frac{V_k+f_2}{V_k+f_2+f_3}.
+$$
+
+For the 1–3 correction use
+$G_k=[1+\exp(p_3(U_k-V'_k-p_4 b^2)+p_5)]^{-1}$,
+with geometrically mixed parameters. For each endpoint $k$, the mass in
+the parameter file selects $V'_k$. Use `Val(angle)` for masses below 21 u
+and `Val(boc)` for masses of 21 u or more.
+Disabled corrections equal one. Set $B=bFG_iG_j$,
+$(P,Q)=(a_\pi,a_{\pi\pi})F^2G_iG_j$ and $S=B-P-Q$.
+The dissociation energy is
+
+$$
+-D_\sigma S\exp[p_{be1}(1-S^{p_{be2}})]-D_\pi P-D_{\pi\pi} Q.
+$$
+
+For $B\ge1$ on terminal C–O candidates (file masses 12 and 15.999),
+or all such pairs when the integer part of $g_{37}$ is 2, add the following
+term with $T_i=\sum_{e\ni i}B_e$ and zero-based general parameters $g$.
+
+$$
+\frac{g_{10}e^{-g_7(B-2.5)^2}
+(e^{-g_3(T_i-B)}+e^{-g_3(T_j-B)})}
+{1+25e^{g_4(T_i-V_i+T_j-V_j)}}.
+$$
+
+The evaluator forms derivatives before zeroing individual corrected orders
+below $10^{-10}$. In reverse, each edge receives both endpoint derivatives
+of the energy with respect to $T$, then both derivatives with respect to $U$.
+This exchange of sums keeps the work linear in the neighbor list and retained
+edges. For displacement $\mathbf d$ the force is
+$-(dE/dr)\mathbf d/r$ and the virial contribution is $\mathbf d\otimes\mathbf F$.
+
+## UF3 cubic splines
+
+[UF3](https://doi.org/10.1038/s41524-023-01092-7) adds one spline for
+each directed pair and one tensor product for each unordered pair of
+neighbours of a centre. Pass unified parameter text in metal units and
+map each Frame atomic number to its file label. A single-span example
+gives $V_2(r)=8(1-r/4)^3$ eV inside 4 Å. At 2 Å the dimer has 2 eV,
+since each endpoint contributes once.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+text = """#UF3 POT UNITS: metal
+2B Si Si 0 3 uk
+4 8
+0 0 0 0 4 4 4 4
+4
+8 0 0 0
+#
+"""
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(12)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+for key, values in zip("xyz", ([4.0, 6.0], [4.0, 4.0], [4.0, 4.0])):
+    atoms.insert(key, np.array(values))
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint64))
+frame["atoms"] = atoms
+term = atv.potentials.UF3(text, {14: "Si"}, threebody=False)
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
+driver.set_evaluator(term).run(frame)
+print(frame.meta["energy"])
+```
+
+For a fitted model, replace `text` with the contents of the unified file
+and omit `threebody=False`. Use the same evaluator and neighbour list with
+`atv.md.MD` in metal units for local dynamics. Give each atom a mass and
+three velocity components and set an integrator before running MD.
+
+Each block starts with `#UF3 POT UNITS: metal` and ends with `#`.
+Supply one `2B` block per unordered species pair and, by default, one
+`3B` block per centre and unordered neighbour pair. The supported trims
+are `0 3`. Use `uk` for uniform intervals or `nk` for nonuniform ones,
+with four copies of each endpoint and strictly increasing interior knots.
+A dimension with $N$ knots has $N-4$ coefficients. Pairs require positive
+distances at or above the first knot and vanish at the upper cutoff.
+Each pair range must cover the corresponding three-body legs.
+
+For a centre $i$ with neighbours $j,k$, let $u=x_j-x_i$, $v=x_k-x_i$
+use the listed periodic images. Set $a=|u|$, $b=|v|$ and $c=|v-u|$.
+The three-body block lists cutoffs $(2R,R,R)$ and knot vectors in
+$jk,ik,ij$ order. Coefficients run in the opposite order, with $jk$
+varying fastest. Like neighbours need identical leg grids and symmetric
+coefficients. Outside any of the three grids the term vanishes.
+At the upper endpoint use the limit of the last cubic.
+
+$$
+V_3=\sum_{lmn} C_{lmn} B_l(a) B_m(b) B_n(c).
+$$
+
+Four basis functions per axis are active. Contract the 64 entries along
+$c$, then $b$, then $a$, using the derivative of one basis at a time
+for the three partial derivatives. With $P=V_{3,a}u/a$, $Q=V_{3,b}v/b$
+and $S=V_{3,c}(v-u)/c$, the forces are $P+Q$, $S-P$ and $-Q-S$.
+The extensive virial is $u\otimes F_j+v\otimes F_k$. Read it from
+`frame.meta["stress"]` in $xx,yy,zz,xy,xz,yz$ order (eV).
+Both body orders contribute to `energy_pair` and `energy`.
+
 ## Forces and neighbor data
 
 ### Two passes for EAM
@@ -414,7 +784,7 @@ You register one `NeighborList` in every case. Each evaluator declares through
 `cpu::NeighborConsumer::neighbor_list_mode()` whether it reads half or full
 rows, and the driver builds what the registered evaluators need. `cpu::EAM` uses a half
 list: it adds the density to both endpoints of a pair, and in a parallel run sums the
-ghost contributions back to the owners. `cpu::StillingerWeber` and `cpu::Tersoff`
+ghost contributions back to the owners. `cpu::ADP`, `cpu::StillingerWeber` and `cpu::Tersoff`
 use the full list.
 
 A stable-looking trajectory does not rule out a missing environment

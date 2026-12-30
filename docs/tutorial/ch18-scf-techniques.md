@@ -117,7 +117,7 @@ The orbitals have already advanced when the call returns.
 ```python
 import molpy
 import numpy as np
-from atomiverse.scf import UHF
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -128,7 +128,7 @@ atoms.insert("atomic_number", np.array([11], dtype=np.uint32))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
 
-method = UHF("6-31G", n_alpha=6, n_beta=5, max_iter=1)
+method = atv.scf.UHF("6-31G", n_alpha=6, n_beta=5, max_iter=1)
 method.set_init_guess("minao")
 alpha, beta, overlap = method.initial_density(frame, with_overlap=True)
 print(np.trace((alpha + beta) @ overlap))  # about 10.99944 electrons
@@ -143,7 +143,24 @@ the metric for electron counts. Like `calc_energy`, `initial_density` reads the
 geometry in the Frame’s declared units. It ignores previous densities and
 leaves the Frame and any previous SCF result unchanged.
 
-UHF projects occupied MINAO (ANO-RCC) orbitals onto a full-rank
+For RHF, `method.initial_density(frame)` returns one array containing the total
+density. To compare the two guesses on the same geometry, use the sodium
+Frame above with charge +1 (ten electrons).
+
+```python
+ion = atv.scf.RHF("def2-SVP", charge=1)
+for guess in ("minao", "hcore"):
+    ion.set_init_guess(guess)
+    density, overlap = ion.initial_density(frame, with_overlap=True)
+    print(guess, np.trace(density @ overlap))
+```
+
+Hcore fills the lowest eigenvectors of \(H C = S C \varepsilon\) with two
+electrons each for RHF. UHF fills the two spin populations separately and
+rotates the alpha frontier pair by 20 degrees for equal populations when
+a virtual orbital is available.
+
+Molecular RHF and UHF project occupied MINAO (ANO-RCC) orbitals onto a full-rank
 Cartesian or spherical all-electron basis. Each populated UHF spin
 channel starts with half the
 projected density. Ghosts contribute only target orbitals. Projection can
@@ -166,7 +183,7 @@ uses spherical def2-SVP and the equal-spin MINAO start of PySCF UHF with
 ```python
 import molpy
 import numpy as np
-from atomiverse.scf import UHF
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -178,7 +195,7 @@ atoms.insert("y", np.zeros(10))
 atoms.insert("z", np.tile([0.0, 0.96966], 5))
 frame["atoms"] = atoms
 
-method = UHF("def2-SVP", 25, 20, tol=1e-12, max_iter=200)
+method = atv.scf.UHF("def2-SVP", 25, 20, tol=1e-12, max_iter=200)
 method.set_init_guess("minao")
 method.set_damping(0.0)
 method.set_diis(6, start=1)
@@ -201,7 +218,7 @@ stationary point.
 | Hcore | Diagonalise \(T+V_{ne}\). Always available; poorest. |
 | MINAO / SAD | Projection of neutral atomic densities. |
 | Extended Hückel | Empirical \(F\); one diagonalisation → orbitals (H–Ar tables). |
-| SAP | Superposition of atomic potentials; density-free (\(Z\le 118\)). |
+| SAP | Superposition of atomic potentials on the molecular grid (\(Z \le 86\)). |
 
 Open-shell spin polarisation still needs mixing/occupation after a
 spin-symmetric guess.
@@ -214,19 +231,31 @@ rhf.set_init_guess(cpu::scf::InitGuess::Hueckel); // or SAP, MINAO, Hcore
 rhf.calc_energy(frame);
 ```
 
-### Results
+### Comparing guesses
 
-Water / def2-SVP / RHF / \(10^{-9}\):
+With `set_init_guess("huckel")`, each atomic orbital has a tabulated
+valence ionization energy \(d_i\) with a negative sign. In the full AO basis,
+\(F_{ii}=d_i\) and \(F_{ij}=0.875(d_i+d_j)S_{ij}\) for distinct orbitals
+(Hoffmann, *J. Chem. Phys.* **39**, 1397, 1963). This model covers H through Ar
+and angular momenta through d. A Hückel model built in an occupied atomic
+orbital subspace can yield a different density.
 
-| Guess | Iterations (this engine) | Note |
-|---|---:|---|
-| Hcore | 16 | baseline |
-| MINAO | 16 | RHF starts from Hcore in a spherical basis |
-| Hückel | 14 | fewer than Hcore |
-| SAP | 14 | fewer than Hcore |
+With `set_init_guess("sap")`, the guess matrix adds the
+[atomic potentials](https://doi.org/10.1063/5.0004046) to the kinetic energy.
+Each potential already includes nuclear attraction. The molecular grid
+integrates this matrix in blocks as \(\Phi^T \operatorname{diag}(w V) \Phi\),
+where \(\Phi\) holds the AO values. The default Fine grid prunes angular
+points. Use `set_grid(150, 770)` to check sensitivity to quadrature.
 
-Compare *ordering* across codes, not absolute iteration counts (Hückel
-parameterisations differ). Inputs are in this [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rhf).
+Both guesses require real all-electron centers. GHF requires Hcore.
+The occupied orbitals supply the initial density only. The first energy
+uses the physical Hamiltonian. See the [Python water example](../user-guide/python.md).
+
+For a water calculation, start a fresh RHF object for each
+guess. A compatible converged density can otherwise take priority.
+Compare the initial energy with zero damping and one iteration, then
+check convergence with the same thresholds and DIIS settings. Different
+initial densities can lead to different stationary states.
 
 ---
 

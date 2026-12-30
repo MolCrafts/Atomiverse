@@ -33,6 +33,32 @@ namespace
 namespace pwt = atv_test::planewave;
 } // namespace
 
+TEST(PwSetup, TranslationPeriodsRespectSpeciesAndWrappedSkewCoordinates)
+{
+    // Three copies along a and two along c, with one atom wrapped by -a.
+    cpu::Frame frame(6);
+    auto cell = Mat3::diagonal(6., 3., 4.);
+    cell(0, 2) = 1.;
+    frame.box.set_cell(cell);
+    for (int i = 0; i < 6; ++i)
+    {
+        const int layer = i / 3;
+        frame.span(kAtom_x)[i] = static_cast<StorageReal>(2 * (i % 3) + .5 * layer - (i == 1 ? 6 : 0));
+        frame.span(kAtom_y)[i] = 1;
+        frame.span(kAtom_z)[i] = static_cast<StorageReal>(2 * layer);
+    }
+    std::array<std::size_t, 6> species{};
+    std::vector<int> rows;
+    EXPECT_EQ(translation_periods(frame, species, rows), (std::array{3, 1, 2}));
+    EXPECT_EQ(rows, std::vector<int>{0});
+    species[3] = species[4] = species[5] = 1;
+    EXPECT_EQ(translation_periods(frame, species, rows), (std::array{3, 1, 1}));
+    EXPECT_EQ(rows, (std::vector<int>{0, 3}));
+    frame.span(kAtom_z)[5] += .25;
+    EXPECT_EQ(translation_periods(frame, species, rows), (std::array{1, 1, 1}));
+    EXPECT_TRUE(rows.empty());
+}
+
 TEST(PwSetup, SeedStrainedSpinDensityMatchesMillerIndicesAndScalesVolume)
 {
     PWSetup reference;

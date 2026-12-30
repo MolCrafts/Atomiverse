@@ -18,6 +18,7 @@
 /// @endcode
 #pragma once
 
+#include "atomiverse/cpu/planewave/paw_pseudopotential.h"
 #include <array>
 #include <functional>
 #include <memory>
@@ -65,7 +66,11 @@ class DensityBuilder;
 /// @brief Result of a plane-wave DFT total energy calculation.
 struct PWResult : ATV::electronic::EnergyResult
 {
-    double energy = 0; ///< `energy_ha` in Rydberg.
+    std::array<double, 4> paw_terms_ha{};         ///< Signed AE and PS Hartree, then AE and PS XC [Ha].
+    double paw_energy_ha = 0;                     ///< Sum of one-centre terms [Ha].
+    double paw_residual = 0;                      ///< Unmixed on-site density residual norm.
+    std::vector<std::vector<double>> paw_density; ///< Per-atom upper triangles in row order, off-diagonals doubled.
+    double energy = 0;                            ///< `energy_ha` in Rydberg.
     /// @brief Collinear magnetization N↑ − N↓ [electrons] after SCF.
     ///        Zero when `spin_polarized == false`. Fixed occupations set this
     ///        exactly to `multiplicity - 1`. With metallic smearing it is the
@@ -126,6 +131,15 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
        cpu::xc::XCType xc = cpu::xc::XCType::PBE, ATV::pw::Dispersion dispersion = {}, bool rounded_pw92 = false,
        std::optional<double> ecutrho_ry = {});
 
+    /// @brief Restricted scalar PAW energy with PBE.
+    /// @param potentials Ordered PAW datasets.
+    /// @param ecut_ry Wavefunction cutoff [Ry].
+    /// @param rounded_pw92 Use rounded PW92 parameters throughout.
+    /// @param ecutrho_ry Density cutoff [Ry].
+    PW(std::vector<std::shared_ptr<const PawPseudopotential>> potentials, double ecut_ry, bool rounded_pw92,
+       std::optional<double> ecutrho_ry);
+    /// @brief PAW providers in species order, empty for norm-conserving potentials.
+    [[nodiscard]] const auto& paw_potentials() const { return paw_; }
     ~PW() override;
     PW(PW&&) noexcept;
     PW& operator=(PW&&) = delete;
@@ -135,7 +149,8 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
     /// @brief Resolved charge-density cutoff [Ry].
     [[nodiscard]] double ecutrho_ry() const { return ecutrho_ry_; }
     /// @brief Whether PBE correlation uses the rounded PW92 coefficients.
-    ///        Gaussian spin smearing then uses the signed spin endpoint.
+    ///        With fixed or Gaussian occupations, PBE, PBEsol, RevPBE and RPBE
+    ///        then retain signed spin densities. PW86PBE still projects them to nonnegative values.
     [[nodiscard]] bool rounded_pw92() const { return rounded_pw92_; }
 
     /// @brief Allocate step helpers and validate Frame species against the
@@ -234,8 +249,8 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
     /// @return true.
     bool provides_energy() const override { return true; }
     /// @brief Force source for an outer loop's validation.
-    /// @return true.
-    bool provides_force() const override { return true; }
+    /// @return True for norm-conserving potentials, false for energy-only PAW.
+    bool provides_force() const override { return paw_.empty(); }
 
     /// @brief Nested mount: remember the parent Runtime the SCF runs on.
     /// @param rt Parent Runtime.
@@ -260,6 +275,7 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
     const PWResult& last_result() const { return result_; }
 
   private:
+    friend class ProjectedBands;
     friend class internal::Derivatives;
     friend PW internal::copy_pw_params(const PW& /*method*/);
     friend internal::GroundState internal::solve_ground_state(const Frame& /*frame*/, const PW& /*method*/);
@@ -303,6 +319,8 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
     /// @param reference Geometry of a standalone loop.
     void drive_stage_loop_(int max_iter_in, PWResult& res, const cpu::Frame& reference);
 
+    std::vector<std::shared_ptr<const PawPseudopotential>> paw_;
+    std::vector<std::shared_ptr<const internal::NcPotentialData>> radial_;
     double ecutrho_ry_;
     bool rounded_pw92_;
     bool built_ = false;

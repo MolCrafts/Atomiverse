@@ -26,13 +26,17 @@
 namespace ATV::cpu
 {
 
+class StressTarget;
+
 /// @brief Everything a criterion is allowed to look at.
 struct LoopState
 {
-    BigInt iteration;                  ///< 0-based index of the iteration just completed.
+    BigInt iteration = 0;              ///< 0-based index of the iteration just completed.
     const cpu::Frame& frame;           ///< The system state as it now stands.
     const cpu::Context& runtime;       ///< Execution context (threads, MPI, service slices).
     const ConvergenceMetrics& metrics; ///< What this loop's components measured. @see core/verdict.h
+    /// Component pressures selected by this loop's cell optimizer, if any.
+    const StressTarget* stress_target = nullptr;
 };
 
 /// @brief A termination criterion: a Component the driver polls once per iteration.

@@ -96,6 +96,38 @@ TEST(PwSubspace, InitSubspacePadsKineticSphereBySurfaceArea)
         EXPECT_EQ(seeds[b * 32 + 31 - b], std::complex<ATV::AccReal>(1));
 }
 
+TEST(PwSubspace, OrthonormalizePreservesOrderedDirectionsAfterPrefixProjection)
+{
+    using Complex = std::complex<ATV::AccReal>;
+    const Complex i{0, 1};
+    for (bool reflected : {false, true})
+    {
+        // An upper triangular combination of e0, (0,i,-i)/√2 and
+        // (0,1,1)/√2 has that ordered QR basis for positive diagonal.
+        const auto a = reflected ? Complex{1} : i;
+        std::vector<Complex> basis{1, 0, 0, 2, i, -i, -1, 1. + a * i, 1. - a * i};
+        std::vector<double> scratch;
+        scratch.reserve(16);
+        ASSERT_EQ(orthonormalize(basis, 3, 1, 3, scratch, reflected), 3);
+        const double u = std::sqrt(.5);
+        const std::array<Complex, 9> expected{1, 0, 0, 0, i * u, -i * u, 0, u, u};
+        for (std::size_t j = 0; j < expected.size(); ++j)
+            EXPECT_NEAR(std::abs(basis[j] - expected[j]), 0, 1e-14);
+    }
+}
+
+TEST(PwSubspace, OrthonormalizeRetainsDirectionBelowGramResolution)
+{
+    // The squared 1e-10 component rounds away in the Gram matrix, but
+    // direct projection resolves it above the 1e-12 norm cutoff.
+    std::vector<std::complex<ATV::AccReal>> basis{1, 0, 1, 1e-10};
+    std::vector<double> scratch;
+    scratch.reserve(16);
+    ASSERT_EQ(orthonormalize(basis, 2, 0, 2, scratch, false, 1e-24), 2);
+    EXPECT_NEAR(std::abs(basis[2]), 0, 1e-14);
+    EXPECT_NEAR(std::abs(basis[3] - 1.), 0, 1e-14);
+}
+
 TEST(PwSubspace, OrthonormalizeCompactsDependentColumnsAcrossPanels)
 {
     using Complex = std::complex<ATV::AccReal>;
@@ -127,4 +159,13 @@ TEST(PwSubspace, OrthonormalizeCompactsDependentColumnsAcrossPanels)
             }
         }
     }
+}
+
+TEST(PwSubspace, OrthonormalizeEmptyPanelPreservesCachedProjection)
+{
+    std::vector<std::complex<ATV::AccReal>> basis;
+    std::vector<std::complex<ATV::AccReal>> projected{2.};
+    std::vector<double> scratch;
+    EXPECT_EQ(orthonormalize(basis, 1, 0, 0, scratch, false, 1e-12, nullptr, {}, projected), 0);
+    EXPECT_DOUBLE_EQ(projected[0].real(), 2.);
 }

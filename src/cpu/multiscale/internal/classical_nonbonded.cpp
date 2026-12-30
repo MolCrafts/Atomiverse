@@ -55,7 +55,7 @@ ClassicalNonbonded::PairParam ClassicalNonbonded::lookup_(int ti, int tj) const
                                 "an explicit pair)");
 }
 
-ClassicalNonbonded::Energies ClassicalNonbonded::launch(const LaunchContext& ctx, const std::vector<int>& model_rows,
+ClassicalNonbonded::Energies ClassicalNonbonded::launch(const LaunchContext& ctx, std::span<const int> in_model,
                                                         bool forces_requested) const
 {
     auto& frame = ctx.frame;
@@ -72,9 +72,6 @@ ClassicalNonbonded::Energies ClassicalNonbonded::launch(const LaunchContext& ctx
         fy = frame.span(kAtom_fy);
         fz = frame.span(kAtom_fz);
     }
-    std::vector<char> in_model(frame.nlocal());
-    for (const int i : model_rows)
-        in_model[i] = 1;
 
     Energies total;
     for (int i = 0; i < frame.nlocal(); ++i)
@@ -115,7 +112,7 @@ ClassicalNonbonded::Energies ClassicalNonbonded::launch(const LaunchContext& ctx
                 fpair += qq / (r2 * r);
             }
             total.real += e;
-            if (in_model[i] && in_model[j])
+            if (!in_model.empty() && in_model[i] && in_model[j])
             {
                 // The forces of the two sums cancel.
                 total.model += e;

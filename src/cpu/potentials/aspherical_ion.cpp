@@ -1,11 +1,12 @@
 #include "atomiverse/cpu/potentials/aspherical_ion.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <numeric>
 #include <stdexcept>
-#include <tuple>
 #include <utility>
 
 #include "atomiverse/core/units.h"
@@ -16,7 +17,11 @@ namespace ATV::cpu
 {
 namespace
 {
-using Shape = std::array<double, 4>;
+template <std::size_t N>
+using Shape = std::array<double, N>;
+
+constexpr double inv_sqrt2 = 1 / std::numbers::sqrt2;
+constexpr double inv_sqrt6 = inv_sqrt2 / std::numbers::sqrt3;
 
 void check_radial(const IonRadial& p)
 {
@@ -61,7 +66,10 @@ Radial dispersion(double r, double coefficient, double exponent)
             damping += tail;
         }
     }
-    const double scale = coefficient / std::pow(r, Order);
+    static_assert(Order == 6 || Order == 8);
+    const double r2 = r * r;
+    const double r4 = r2 * r2;
+    const double scale = coefficient / (r4 * (Order == 6 ? r2 : r4));
     return {-scale * damping, scale * (exponent * term - Order * damping / r)};
 }
 
@@ -86,22 +94,23 @@ Repulsion repulsion(double gap, const IonLigand& p)
 }
 
 // Each deformed gap touches only one variable site. Its gradient is S w and
-// its Hessian P'' w w^T, w = (1,u). The positive self curvature makes each
-// four-dimensional block SPD. Store only its lower triangle (column-major).
+// its Hessian P'' w w^T. The positive self curvature makes each block SPD.
+// Store only its lower triangle (column-major).
+template <std::size_t N>
 struct ShapeBlock
 {
-    double energy;
-    Shape gradient{};
-    std::array<double, 16> hessian{};
+    double energy = 0;
+    Shape<N> gradient{};
+    std::array<double, N * N> hessian{};
 
     // Solve H step = gradient in this ion's storage. Symmetric elimination
     // factors H = L D L^T and applies the same updates to the single RHS.
     // The forward sweep leaves D^-1 L^-1 gradient in step and multipliers in
     // the lower triangle. This avoids a library dispatch per Newton step.
-    bool solve(Shape& step)
+    bool solve(Shape<N>& step)
     {
         step = gradient;
-        constexpr int n = std::tuple_size_v<Shape>;
+        constexpr int n = N;
         for (int k = 0; k < n; ++k)
         {
             const double pivot = hessian[n * k + k];
@@ -127,39 +136,85 @@ struct ShapeBlock
     }
 };
 
-ShapeBlock self_block(const Shape& x, DipolarShape p)
+template <std::size_t N>
+ShapeBlock<N> self_block(const Shape<N>& x, DipolarShape p, auto eta)
 {
     const double plus = p.D * std::exp(p.beta * x[0]);
     const double minus = p.D * std::exp(-p.beta * x[0]);
-    const double z2 = p.zeta * p.zeta;
-    const double shape = std::exp(z2 * std::inner_product(x.begin() + 1, x.end(), x.begin() + 1, 0.0));
-    ShapeBlock block{plus + minus + (shape - 1)};
+    ShapeBlock<N> block{plus + minus};
     block.gradient[0] = p.beta * (plus - minus);
     block.hessian[0] = p.beta * p.beta * (plus + minus);
-    const double factor = 2 * z2 * shape;
-    for (std::size_t d = 1; d < 4; ++d)
-    {
-        block.gradient[d] = factor * x[d];
-        block.hessian[5 * d] = factor;
-        for (std::size_t e = 1; e <= d; ++e)
-            block.hessian[4 * e + d] += 2 * z2 * block.gradient[d] * x[e];
-    }
+    const auto add_self = [&](std::size_t first, std::size_t end, double exponent) {
+        const double lambda = exponent * exponent;
+        const double energy =
+            std::expm1(lambda * std::inner_product(x.begin() + first, x.begin() + end, x.begin() + first, 0.0));
+        block.energy += energy;
+        const double factor = 2 * lambda * (1 + energy);
+        for (std::size_t d = first; d < end; ++d)
+        {
+            block.gradient[d] = factor * x[d];
+            block.hessian[(N + 1) * d] = factor;
+            for (std::size_t e = first; e <= d; ++e)
+                block.hessian[N * e + d] += 2 * lambda * block.gradient[d] * x[e];
+        }
+    };
+    add_self(1, 4, p.zeta);
+    if constexpr (N == 9)
+        add_self(4, N, eta);
     return block;
 }
 
-void add_gap(ShapeBlock& block, const Shape& x, const Shape& w, double r, const IonLigand& ligand)
+template <std::size_t N>
+void add_gap(ShapeBlock<N>& block, const Shape<N>& x, double ux, double uy, double uz, double r,
+             const IonLigand& ligand)
 {
+    Shape<N> w{1, ux, uy, uz};
+    if constexpr (N == 9)
+    {
+        // 3 u^T E_m u for an orthonormal basis of traceless symmetric tensors.
+        // The off-diagonal pairs each contribute twice to the Frobenius product.
+        w[4] = 3 * inv_sqrt2 * (ux * ux - uy * uy);
+        w[5] = 3 * inv_sqrt6 * (2 * uz * uz - ux * ux - uy * uy);
+        w[6] = 6 * inv_sqrt2 * ux * uy;
+        w[7] = 6 * inv_sqrt2 * ux * uz;
+        w[8] = 6 * inv_sqrt2 * uy * uz;
+    }
     const auto rep = repulsion(r - std::inner_product(w.begin(), w.end(), x.begin(), 0.0), ligand);
     block.energy += rep.energy;
-    for (std::size_t d = 0; d < 4; ++d)
+    for (std::size_t d = 0; d < N; ++d)
     {
         block.gradient[d] += rep.slope * w[d];
         for (std::size_t e = 0; e <= d; ++e)
-            block.hessian[4 * e + d] += rep.curvature * w[d] * w[e];
+            block.hessian[N * e + d] += rep.curvature * w[d] * w[e];
     }
 }
 
-double residual(const ShapeBlock& block)
+template <std::size_t N>
+std::array<double, 3> gap_force(const double* x, const double* tensor, const std::array<double, 3>& u, double r,
+                                const IonLigand& ligand)
+{
+    // The shift contains 3 u^T κ u. Its angular derivative contains 6 κ u.
+    std::array<double, 3> angular{x[1], x[2], x[3]};
+    double shift = std::inner_product(u.begin(), u.end(), angular.begin(), 0.0);
+    if constexpr (N == 9)
+    {
+        const std::array<double, 3> ku{tensor[0] * u[0] + tensor[3] * u[1] + tensor[4] * u[2],
+                                       tensor[3] * u[0] + tensor[1] * u[1] + tensor[5] * u[2],
+                                       tensor[4] * u[0] + tensor[5] * u[1] + tensor[2] * u[2]};
+        shift += 3 * std::inner_product(u.begin(), u.end(), ku.begin(), 0.0);
+        for (int d = 0; d < 3; ++d)
+            angular[d] += 6 * ku[d];
+    }
+    const double projection = std::inner_product(u.begin(), u.end(), angular.begin(), 0.0);
+    const double slope = repulsion(r - x[0] - shift, ligand).slope;
+    std::array<double, 3> f{};
+    for (int d = 0; d < 3; ++d)
+        f[d] = slope * (u[d] - (angular[d] - projection * u[d]) / r);
+    return f;
+}
+
+template <std::size_t N>
+double residual(const ShapeBlock<N>& block)
 {
     double norm = 0;
     for (double g : block.gradient)
@@ -171,12 +226,11 @@ double residual(const ShapeBlock& block)
     return norm;
 }
 
-template <class EvaluateBlock>
-double relax(Shape& x, double tol, int max_iter, const EvaluateBlock& evaluate)
+template <std::size_t N, class EvaluateBlock>
+double relax(Shape<N>& x, double tol, int max_iter, const EvaluateBlock& evaluate)
 {
     constexpr double failed = std::numeric_limits<double>::infinity();
-    x = {};
-    ShapeBlock current = evaluate(x);
+    ShapeBlock<N> current = evaluate(x);
     for (int iter = 0;; ++iter)
     {
         const double norm = residual(current);
@@ -184,7 +238,7 @@ double relax(Shape& x, double tol, int max_iter, const EvaluateBlock& evaluate)
             return current.energy;
         if (iter == max_iter || !std::isfinite(norm))
             return failed;
-        Shape step{};
+        Shape<N> step{};
         if (!current.solve(step))
             return failed;
         const double descent = std::inner_product(step.begin(), step.end(), current.gradient.begin(), 0.0);
@@ -193,10 +247,10 @@ double relax(Shape& x, double tol, int max_iter, const EvaluateBlock& evaluate)
         {
             if (scale < std::numeric_limits<double>::epsilon())
                 return failed;
-            Shape trial{};
+            Shape<N> trial{};
             for (std::size_t d = 0; d < trial.size(); ++d)
                 trial[d] = x[d] - scale * step[d];
-            const ShapeBlock next = evaluate(trial);
+            const ShapeBlock<N> next = evaluate(trial);
             if (next.energy < current.energy - 1e-4 * scale * descent ||
                 (next.energy <= current.energy + noise && residual(next) < norm))
             {
@@ -210,9 +264,9 @@ double relax(Shape& x, double tol, int max_iter, const EvaluateBlock& evaluate)
 } // namespace
 
 AsphericalIon::AsphericalIon(double cutoff, int ion_type, DipolarShape shape, IonRadial radial,
-                             std::map<int, IonLigand> ligands, double tol, int max_iter)
+                             std::map<int, IonLigand> ligands, double tol, int max_iter, std::optional<double> eta)
     : cutoff_(cutoff), ion_type_(ion_type), shape_(shape), radial_(radial), ligands_(std::move(ligands)), tol_(tol),
-      max_iter_(max_iter)
+      max_iter_(max_iter), eta_(eta)
 {
     for (double v : {cutoff, shape.D, shape.beta, shape.zeta, tol})
     {
@@ -222,6 +276,8 @@ AsphericalIon::AsphericalIon(double cutoff, int ion_type, DipolarShape shape, Io
                 "AsphericalIon: cutoff, self parameters and tolerance must be finite and positive");
         }
     }
+    if (eta && (!std::isfinite(*eta) || *eta <= 0))
+        throw std::invalid_argument("AsphericalIon: eta must be finite and positive");
     if (ion_type < 0 || max_iter < 1 || ligands_.empty())
     {
         throw std::invalid_argument(
@@ -252,15 +308,16 @@ std::span<const GhostField> AsphericalIon::declare_ghosts() const
 
 void AsphericalIon::build(const BuildContext& ctx)
 {
-    // Evaluate restores the Frame after the pass. Keep both shape arrays in
+    // Evaluate restores the Frame after the pass. Keep all shape arrays in
     // that same input order even when another evaluator requests a sort.
     if (auto* sort = ctx.runtime.md.atom_sort)
         sort->disable();
     const auto capacity = static_cast<std::size_t>(std::max(64, ctx.frame.capacity()));
     ligand_.resize(capacity);
-    trial_.resize(capacity);
+    trial_.resize((eta_ ? 9 : 4) * capacity);
     radii_.reserve(capacity);
     vectors_.reserve(3 * capacity);
+    tensors_.reserve(6 * capacity);
 }
 
 // Resolve coefficients again after a row permutation or a type change.
@@ -279,10 +336,23 @@ void AsphericalIon::assign_types_(const Frame& frame)
 
 void AsphericalIon::launch(const LaunchContext& ctx)
 {
+    if (eta_)
+    {
+        launch_shape_<9>(ctx, *eta_);
+    }
+    else
+    {
+        launch_shape_<4>(ctx, std::nullopt);
+    }
+}
+
+template <std::size_t N>
+void AsphericalIon::launch_shape_(const LaunchContext& ctx, auto eta)
+{
     auto& frame = ctx.frame;
     const int n = frame.nlocal();
     const auto count = static_cast<std::size_t>(n);
-    if (count > trial_.size())
+    if (count > ligand_.size())
         throw std::runtime_error("AsphericalIon: rebuild after growing the Frame beyond the shape workspace");
     const NearestPairs pairs(ctx, NeighborListMode::Full, cutoff_, "AsphericalIon");
     assign_types_(frame);
@@ -299,12 +369,12 @@ void AsphericalIon::launch(const LaunchContext& ctx)
     {
         if (ligand_[i])
         {
-            trial_[i] = {};
             pairs.for_each(i, [&](int, double, double, double, double r2) { overlap |= !(r2 > 0); });
             continue;
         }
-        total += relax(trial_[i], tol_, max_iter_, [&](const Shape& x) {
-            ShapeBlock block = self_block(x, shape_);
+        Shape<N> solution{};
+        total += relax(solution, tol_, max_iter_, [&](const Shape<N>& x) {
+            auto block = self_block(x, shape_, eta);
             pairs.for_each(i, [&](int j, double dx, double dy, double dz, double r2) {
                 if (!(r2 > 0))
                 {
@@ -314,11 +384,11 @@ void AsphericalIon::launch(const LaunchContext& ctx)
                 if (r2 >= cutoff2 || !ligand_[j])
                     return;
                 const double r = std::sqrt(r2);
-                const Shape w = {1, -dx / r, -dy / r, -dz / r};
-                add_gap(block, x, w, length(r), *ligand_[j]);
+                add_gap(block, x, -dx / r, -dy / r, -dz / r, length(r), *ligand_[j]);
             });
             return block;
         });
+        std::copy(solution.begin(), solution.end(), trial_.data() + N * i);
     }
     if (overlap)
         throw std::runtime_error("AsphericalIon: overlapping ions or nonfinite separation");
@@ -327,13 +397,39 @@ void AsphericalIon::launch(const LaunchContext& ctx)
 
     // The solve already included P and the self energy. Add V once per edge.
     // Stationarity removes the response derivative, but rotation of u remains.
+    radii_.resize(count);
+    vectors_.resize(3 * count);
+    tensors_.resize(6 * count);
     std::array<double, 6> virial{};
     const std::array<AccReal*, 3> forces = {frame.span(kAtom_fx), frame.span(kAtom_fy), frame.span(kAtom_fz)};
     for (int i = 0; i < n; ++i)
     {
+        const auto row = static_cast<std::size_t>(i);
+        auto* tensor = tensors_.data() + 6 * row;
+        auto* vector = vectors_.data() + 3 * row;
         if (ligand_[i])
+        {
+            radii_[i] = 0;
+            std::fill_n(vector, 3, 0.0);
+            std::fill_n(tensor, 6, 0.0);
             continue;
-        const auto& x = trial_[i];
+        }
+        const auto* x = trial_.data() + N * i;
+        radii_[i] = x[0];
+        std::copy_n(x + 1, 3, vector);
+        if constexpr (N == 9)
+        {
+            tensor[0] = inv_sqrt2 * x[4] - inv_sqrt6 * x[5];
+            tensor[1] = -inv_sqrt2 * x[4] - inv_sqrt6 * x[5];
+            tensor[2] = 2 * inv_sqrt6 * x[5];
+            tensor[3] = inv_sqrt2 * x[6];
+            tensor[4] = inv_sqrt2 * x[7];
+            tensor[5] = inv_sqrt2 * x[8];
+        }
+        else
+        {
+            std::fill_n(tensor, 6, 0.0);
+        }
         pairs.for_each(i, [&](int j, double dx, double dy, double dz, double r2) {
             const auto* p = ligand_[j];
             if (r2 >= cutoff2 || (!p && i >= j))
@@ -345,12 +441,12 @@ void AsphericalIon::launch(const LaunchContext& ctx)
             total += radial.energy;
             if (!ctx.forces_requested && !ctx.stress_requested)
                 return;
-            const double projection = std::inner_product(u.begin(), u.end(), x.begin() + 1, 0.0);
-            const double slope = p ? repulsion(r - x[0] - projection, *p).slope : 0;
             std::array<double, 3> f{};
+            if (p)
+                f = gap_force<N>(x, tensor, u, r, *p);
             for (int d = 0; d < 3; ++d)
             {
-                f[d] = (radial.force + slope) * u[d] - slope * (x[d + 1] - projection * u[d]) / r;
+                f[d] += radial.force * u[d];
                 if (ctx.forces_requested)
                 {
                     forces[d][i] -= force(f[d]);
@@ -369,13 +465,6 @@ void AsphericalIon::launch(const LaunchContext& ctx)
     {
         for (int d = 0; d < 6; ++d)
             frame.meta.get(kStress)[d] += energy(virial[d]);
-    }
-    radii_.resize(count);
-    vectors_.resize(3 * count);
-    for (std::size_t i = 0; i < count; ++i)
-    {
-        radii_[i] = trial_[i][0];
-        std::copy_n(trial_[i].begin() + 1, 3, vectors_.data() + 3 * i);
     }
 }
 } // namespace ATV::cpu

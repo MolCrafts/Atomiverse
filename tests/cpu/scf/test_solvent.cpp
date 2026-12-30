@@ -53,6 +53,20 @@ TEST(WithSolvent, ConstructorAndSettersRejectNonpositiveCavityValues)
     }
 }
 
+TEST(WithSolvent, SetNonequilibriumRequiresMatchingEquilibriumCpcm)
+{
+    using namespace cpu::scf;
+    auto reference = in_water(SolventModel::CPCM);
+    auto target = in_water(SolventModel::CPCM);
+    EXPECT_FALSE(target.eps_optical().has_value());
+    EXPECT_THROW(target.set_nonequilibrium(reference, 2), std::runtime_error);
+    EXPECT_THROW(reference.set_nonequilibrium(reference, 2), std::invalid_argument);
+    for (auto model : {SolventModel::COSMO, SolventModel::IEFPCM})
+        EXPECT_THROW(in_water(model).set_nonequilibrium(reference, 2), std::invalid_argument);
+    reference.set_radii_scale(1.1);
+    EXPECT_THROW(target.set_nonequilibrium(reference, 2), std::invalid_argument);
+}
+
 TEST(WithSolvent, CalcForcesIsTheNegativeEnergySlope)
 {
     for (auto model : {cpu::scf::SolventModel::CPCM, cpu::scf::SolventModel::IEFPCM})
@@ -79,8 +93,7 @@ TEST(WithSolvent, CalcForcesIsTheNegativeEnergySlope)
 }
 
 // PySCF 2.14.0, RHF/6-31G* (Cartesian d), solvent.PCM: method "IEF-PCM", eps 78.4, vdw_scale 1.2,
-// lebedev_order 29 (302 points), conv_tol 1e-10: with_solvent.e and e_tot. It switches the surface points the same way,
-// but the electrons also see each surface charge as a Gaussian: the shift, (π/ξ²) times the density there, is about 1e-5 Ha.
+// lebedev_order 29 (302 points), conv_tol 1e-10: with_solvent.e and e_tot.
 TEST(WithSolvent, CalcEnergyMatchesPyscfForIefPcmWater)
 {
     cpu::Frame frame(3);
@@ -99,8 +112,8 @@ TEST(WithSolvent, CalcEnergyMatchesPyscfForIefPcmWater)
     rhf.set_convergence(1e-10);
     cpu::scf::WithSolvent<cpu::scf::RHF> method{std::move(rhf), cpu::scf::SolventModel::IEFPCM, 78.4};
     method.calc_energy(frame);
-    EXPECT_NEAR(method.e_solvent(), -0.01265803490853, 1.2e-5);
-    EXPECT_NEAR(method.mf().energy(), -76.022025167150, 1.2e-5);
+    EXPECT_NEAR(method.e_solvent(), -0.01265803490853, 1e-8);
+    EXPECT_NEAR(method.mf().energy(), -76.022025167150, 1e-8);
 }
 
 TEST(WithSolvent, CalcEnergyOfAConstFrameGivesTheSameEnergy)

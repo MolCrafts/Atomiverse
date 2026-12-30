@@ -23,6 +23,14 @@ struct HfPin
 inline const std::vector<HfPin>& hf()
 {
     static const std::vector<HfPin> pins = {
+        // All-trans C8H18 and C18H38 as in hf_cpu.cpp, Å × 1.8897261245650618, Cartesian
+        // 6-31G, NORMALIZE_GTO=False, kernel(dm0) with 1e-11 Ha, gradient 1e-8.
+        // Full-AO Kgwh(updated_rule=False), C s/p, H s = -0.7864355/-0.4189423/-0.4997915 Ha,
+        // or init_guess_by_sap with sapgrasplarge.
+        {"rhf-huckel-631g", 8, -313.30157006690433, {}},
+        {"rhf-huckel-631g", 18, -703.4755217064817, {}},
+        {"rhf-sap-631g", 8, -313.30157006690354, {}},
+        {"rhf-sap-631g", 18, -703.4755217064808, {}},
         {"rhf-water-sto3g",
          1,
          -74.963023138462859,
@@ -152,6 +160,9 @@ inline const std::vector<HfPin>& hf()
          -149.47055171825735,
          {5.9929567331562374, 2.2417225623054251e-15, 9.6345371731064501e-15, -5.9929567331560545,
           -2.2417225623074126e-15, -9.6345371731071096e-15}},
+        // Direct GHF.kernel, tabulated contractions (NORMALIZE_GTO=False), Hcore
+        // local moments at i*pi/3, DIIS(8) from cycle 0, 1e-11 Ha / 1e-8 gradient.
+        {"ghf-cfmm-631g", 16, -23.901204753067365, {}},
         {"ghf-h2-sto3g", 1, -1.1167593073964259, {1.4233422952625749, -0, -0, -1.4233422952625807, -0, -0}},
         {"ghf-h3-sto3g",
          1,

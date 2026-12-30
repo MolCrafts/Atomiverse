@@ -325,10 +325,7 @@ inline std::pair<RealVector, RealMatrix> diagonalize_fock_generalized(const Real
 ///              conjugate pair (j, j+1) columns j and j+1 hold the LAPACK real
 ///              and imaginary parts (v(j) = vr[:,j] + i·vr[:,j+1],
 ///              v(j+1) = vr[:,j] - i·vr[:,j+1]).
-///              **Indexing trap:** `RealMatrix` is row-major, so element i of
-///              eigenvector j is `vr->data()[j * n + i]`, which reads as
-///              `(*vr)(j, i)` — the matrix appears transposed under the natural
-///              `(row, col)` accessor. No transposition is done here.
+///              Element i of column j is `(*vr)(i, j)` in column-major RealMatrix.
 /// @param label Diagnostic tag folded into the throw message on dgeev failure.
 /// @throws std::runtime_error when dgeev returns info != 0 — no fallback value.
 inline void eig_nonsymmetric(const RealMatrix& A, RealVector& wr, RealVector& wi, RealMatrix* vr = nullptr,

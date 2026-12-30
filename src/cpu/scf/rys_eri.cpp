@@ -527,7 +527,7 @@ const auto angular_layouts = [] {
 thread_local std::vector<double> tls_swap_scratch;
 
 // Geometry of each primitive pair.
-using PrimitivePair = ATV::cpu::scf::internal::RysPair::Primitive;
+using internal::PrimitivePair;
 void prepare_pairs(const ShellBlock& a, const ShellBlock& b, std::vector<PrimitivePair>& pairs)
 {
     pairs.clear();
@@ -549,6 +549,36 @@ void prepare_pairs(const ShellBlock& a, const ShellBlock& b, std::vector<Primiti
             pairs.push_back(p);
         }
     }
+}
+
+// Bound each Cartesian product by an s Gaussian of exponent g/2.
+// For r = |x-P|, r^k exp(-g r²/2) <= (L/g)^(k/2) for every k <= L.
+// Include the extra power for a derivative. At shell distance bound R,
+// raising multiplies the envelope by 2 alpha R and lowering by at most l/R.
+// Cauchy-Schwarz then bounds the derivative ERI by two such Coulomb norms.
+template <bool Derivative>
+double product_norm(const PrimitivePair& p, const ShellBlock& a, const ShellBlock& b)
+{
+    const double g = p.exponent;
+    const double radius = std::sqrt((a.l + b.l + Derivative) / g);
+    double envelope = std::abs(p.coefficient);
+    double scale = 1.;
+    for (int side = 0; side < 2; ++side)
+    {
+        const auto& shell = side == 0 ? a : b;
+        double r2 = 0.;
+        for (int d = 0; d < 3; ++d)
+        {
+            const double dx = p.center[d] - shell.center[d];
+            r2 += dx * dx;
+        }
+        const double distance = std::sqrt(r2) + radius;
+        for (int l = 0; l < shell.l; ++l)
+            envelope *= distance;
+        if constexpr (Derivative)
+            scale = std::max(scale, 2. * p.alpha[side] * distance + shell.l / distance);
+    }
+    return scale * envelope * std::sqrt(4 * kTwoPi25 / (g * g * std::sqrt(g)));
 }
 
 struct Products
@@ -863,8 +893,7 @@ void enlarge_env_for_deriv(RysEnv& env, int deriv_center)
     env.g_size = env.nroots * env.dli * env.dlk * env.dll * env.dlj;
 }
 
-// Pair geometry and angular offsets do not depend on the density. All
-// primitives are kept: there is no primitive screening here.
+// The standalone single-center evaluator retains every primitive.
 struct AngIdxDeriv
 {
     int ox, oy, oz, n_deriv_x, n_deriv_y, n_deriv_z;
@@ -1155,41 +1184,17 @@ void rys_eri_block_deriv_canonical(const ShellBlock& A, const ShellBlock& B, con
 
 // Three-center shared-quadrature derivative kernel (bare Coulomb): one Rys
 // grid serves dA, dB and dC of the same quartet.
-// Populate the enlarged-grid env used by the deriv kernel.
-// Input env is the plain init_env output (i_base and k_base enforced true
-// by the outer wrapper below). We bump one dimension on the appropriate
-// side and recompute strides / nroots.
-//
-// deriv_center semantics:
-//   0 → ∂/∂R_A (bra, i-side): VRR extended by 1 on bra  (dli += 1)
-//   1 → ∂/∂R_B (bra, j-side): VRR extended by 1 on bra  (dli += 1)
-//                              AND HRR extended by 1 on j (dlj += 1)
-//   2 → ∂/∂R_C (ket, k-side): VRR extended by 1 on ket  (dlk += 1)
-//   3 → ∂/∂R_D (ket, l-side): VRR extended by 1 on ket  (dlk += 1)
-//                              AND HRR extended by 1 on l (dll += 1)
-void enlarge_env_for_three_center_deriv(RysEnv& env, int deriv_center, bool three_centers)
+void enlarge_env_for_three_center_deriv(RysEnv& env, int deriv_center)
 {
-    const bool bra_deriv = (deriv_center == 0 || deriv_center == 1);
-    const bool j_side = three_centers || deriv_center == 1;
-    const bool l_side = (deriv_center == 3);
-
     // The shared grid contains both raises, but each integral uses only one.
     const int derivative_roots = (env.nmax + env.mmax + 1) / 2 + 1;
-    if (bra_deriv || three_centers)
-    {
-        env.nmax += 1; // extend 2D-VRR on i axis
-        env.dli = env.li + env.lj + 2;
-        if (j_side)
-            env.dlj = env.lj + 2; // extend HRR on j axis
-    }
-    if (!bra_deriv || three_centers)
-    {
-        env.mmax += 1; // extend 2D-VRR on k axis
-        env.dlk = env.lk + env.ll + 2;
-        if (l_side)
-            env.dll = env.ll + 2; // extend HRR on l axis
-    }
-
+    ++env.nmax;
+    ++env.dli;
+    ++env.dlj;
+    ++env.mmax;
+    ++env.dlk;
+    if (deriv_center == 3)
+        ++env.dll;
     env.nroots = derivative_roots;
     env.di = env.nroots;
     env.dk = env.nroots * env.dli;
@@ -1198,24 +1203,18 @@ void enlarge_env_for_three_center_deriv(RysEnv& env, int deriv_center, bool thre
     env.g_size = env.nroots * env.dli * env.dlk * env.dll * env.dlj;
 }
 
-// ── Canonical-order derivative kernel ────────────────────────────────
-// Requires A.l >= B.l (i_base) and C.l >= D.l (k_base). The outer
-// wrapper `rys_eri_block_deriv` swaps shells to enforce this.
-//
-// Output layout: out_axes[axis * n_out + ia*nbcd + ib*ncd + ic*nd + id]
-// for axis ∈ {0,1,2} = {x,y,z}.
-// For three centers, deriv_center identifies the original C after swapping.
-// out_i and out_j receive the two canonical bra derivatives.
-template <int Roots, bool ThreeCenters = false>
+// Both pairs are in canonical angular order. deriv_center identifies the
+// original C after swapping. out_i and out_j receive the canonical bra derivatives.
+template <int Roots, class Products>
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel, its loops are the recurrence
 void rys_eri_block_deriv_three_center_canonical(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C,
-                                                const ShellBlock& D, int deriv_center, double omega, double* out_axes,
-                                                double* out_i = nullptr, double* out_j = nullptr, bool swap_ab = false,
-                                                bool swap_cd = false)
+                                                const ShellBlock& D, const Products& bra, const Products& ket,
+                                                int deriv_center, double* out_axes, double* out_i, double* out_j,
+                                                bool swap_ab, bool swap_cd)
 {
     RysEnv env; // NOLINT(cppcoreguidelines-pro-type-member-init): filled below, hot path
     init_env(env, A, B, C, D);
-    enlarge_env_for_three_center_deriv(env, deriv_center, ThreeCenters);
+    enlarge_env_for_three_center_deriv(env, deriv_center);
     const int nroots = Roots ? Roots : env.nroots;
 
     const size_t need = static_cast<size_t>(env.g_size) * 3;
@@ -1239,18 +1238,13 @@ void rys_eri_block_deriv_three_center_canonical(const ShellBlock& A, const Shell
     const int nbcd = nb * ncd;
     const int n_out = env.nfi * nbcd;
 
-    // Which shell is the deriv target, and on which Cartesian axis-stride
-    // do we shift? For bra_deriv with i-side/j-side we shift by `di`/`dj`
-    // on the axis-specific cartesian slot; for ket_deriv by `dk`/`dl`.
-    const bool bra_deriv = (deriv_center == 0 || deriv_center == 1);
-    const bool j_side = (deriv_center == 1);
-    const bool l_side = (deriv_center == 3);
-    const int nabla_stride = bra_deriv ? (j_side ? env.dj : env.di) : (l_side ? env.dl : env.dk);
+    const bool l_side = deriv_center == 3;
+    const int nabla_stride = l_side ? env.dl : env.dk;
     // Store the powers needed by each lowering term alongside the offsets.
     struct DerivComponent
     {
         int ox, oy, oz, out_idx;
-        CartComp powers[ThreeCenters ? 3 : 1];
+        CartComp powers[3];
     };
     std::vector<DerivComponent> ang_idx(static_cast<size_t>(n_out));
     {
@@ -1267,19 +1261,12 @@ void rys_eri_block_deriv_three_center_canonical(const ShellBlock& A, const Shell
                         a.ox = ci[ia].nx * env.di + cj[ib].nx * env.dj + ck[ic].nx * env.dk + cl[id].nx * env.dl;
                         a.oy = ci[ia].ny * env.di + cj[ib].ny * env.dj + ck[ic].ny * env.dk + cl[id].ny * env.dl;
                         a.oz = ci[ia].nz * env.di + cj[ib].nz * env.dj + ck[ic].nz * env.dk + cl[id].nz * env.dl;
-                        a.out_idx = c;
-                        a.powers[0] = (deriv_center == 0)   ? ci[ia]
-                                      : (deriv_center == 1) ? cj[ib]
-                                      : (deriv_center == 2) ? ck[ic]
-                                                            : cl[id];
-                        if constexpr (ThreeCenters)
-                        {
-                            a.powers[1] = ci[ia];
-                            a.powers[2] = cj[ib];
-                            const int bra = swap_ab ? ib * env.nfi + ia : ia * nb + ib;
-                            const int ket = swap_cd ? id * nc + ic : ic * nd + id;
-                            a.out_idx = bra * ncd + ket;
-                        }
+                        a.powers[0] = l_side ? cl[id] : ck[ic];
+                        a.powers[1] = ci[ia];
+                        a.powers[2] = cj[ib];
+                        const int bra_index = swap_ab ? ib * env.nfi + ia : ia * nb + ib;
+                        const int ket_index = swap_cd ? id * nc + ic : ic * nd + id;
+                        a.out_idx = bra_index * ncd + ket_index;
                         ++c;
                     }
                 }
@@ -1287,208 +1274,131 @@ void rys_eri_block_deriv_three_center_canonical(const ShellBlock& A, const Shell
         }
     }
 
-    // Precompute ket geometry (invariant across bra primitives).
-    struct KetPair
-    {
-        double akl, rkl[3], kcd_coeff;
-    };
-    // Size primitive-pair storage from the actual contraction; a fixed 8x8
-    // buffer overflows longer shells.
-    static thread_local std::vector<KetPair> ket_pairs;
-    ket_pairs.resize(static_cast<size_t>(C.n_prim) * D.n_prim);
-    const int nket = C.n_prim * D.n_prim;
-    {
-        int k = 0;
-        for (int r = 0; r < C.n_prim; ++r)
-        {
-            const double ac = C.alpha[r];
-            for (int s = 0; s < D.n_prim; ++s)
-            {
-                const double ad = D.alpha[s];
-                const double akl = ac + ad;
-                ket_pairs[k].akl = akl;
-                for (int d = 0; d < 3; ++d)
-                    ket_pairs[k].rkl[d] = (ac * C.center[d] + ad * D.center[d]) / akl;
-                const double dCD[3] = {C.center[0] - D.center[0], C.center[1] - D.center[1], C.center[2] - D.center[2]};
-                const double rCD2 = dCD[0] * dCD[0] + dCD[1] * dCD[1] + dCD[2] * dCD[2];
-                ket_pairs[k].kcd_coeff = C.coeff[r] * D.coeff[s] * std::exp(-ac * ad / akl * rCD2);
-                ++k;
-            }
-        }
-    }
-
-    // HRR ranges — extended on whichever side the deriv lives.
-    //   max_j/max_l: the HRR iteration bound in its own shift loop.
-    //   max_k/max_l passed into g_shift_ij_to: the set of (k,l) slots at
-    //     j=1..max_j that nabla will read. For ket-deriv the nabla
-    //     reads beyond env.lk / env.ll so HRR must also cover those
-    //     extended slots.
-    const int hrr_max_j = env.lj + (ThreeCenters || j_side);
+    const int hrr_max_j = env.lj + 1;
     const int hrr_max_l = env.ll + l_side;
     // Raising l leaves k unchanged. The corner (lk+1,ll+1) is unbuilt.
-    const int hrr_ij_max_k = env.lk + (!bra_deriv && !l_side);
+    const int hrr_ij_max_k = env.lk + !l_side;
     const int hrr_ij_max_l = hrr_max_l;
 
-    for (int p = 0; p < A.n_prim; ++p)
+    for (const auto& [ij, bra_bound] : bra)
     {
-        const double aa = A.alpha[p];
-        const double ca = A.coeff[p];
-
-        for (int q = 0; q < B.n_prim; ++q)
+        const double aij = ij.exponent;
+        const double* rij = ij.center;
+        for (const auto& [kl, ket_bound] : ket)
         {
-            const double ab = B.alpha[q];
-            const double cb = B.coeff[q];
-            const double aij = aa + ab;
-            const double rij[3] = {
-                (aa * A.center[0] + ab * B.center[0]) / aij,
-                (aa * A.center[1] + ab * B.center[1]) / aij,
-                (aa * A.center[2] + ab * B.center[2]) / aij,
+            // The bounds include the number of primitive pairs. Budget one
+            // absolute roundoff unit per contracted component, including dD.
+            if (bra_bound * ket_bound < std::numeric_limits<double>::epsilon() / 3)
+                continue;
+            const double akl = kl.exponent;
+            const double* rkl = kl.center;
+            const double prim_coeff = ij.coefficient * kl.coefficient;
+            const double two_alpha = 2.0 * kl.alpha[l_side];
+            const double a1 = aij * akl;
+            const double delta = aij + akl;
+            const double a0 = a1 / delta;
+            const double rijkl[3] = {
+                rij[0] - rkl[0],
+                rij[1] - rkl[1],
+                rij[2] - rkl[2],
             };
-            const double dAB[3] = {
-                A.center[0] - B.center[0],
-                A.center[1] - B.center[1],
-                A.center[2] - B.center[2],
-            };
-            const double rAB2 = dAB[0] * dAB[0] + dAB[1] * dAB[1] + dAB[2] * dAB[2];
-            const double K_AB = std::exp(-aa * ab / aij * rAB2);
-            const double bra_coeff = ca * cb * K_AB;
+            const double rr = rijkl[0] * rijkl[0] + rijkl[1] * rijkl[1] + rijkl[2] * rijkl[2];
+            const double x = a0 * rr;
 
-            // Primitive exponent on the deriv shell, picked per primitive.
-            // For deriv on A: varies with p. For deriv on B: varies with q.
-            // For deriv on C/D: varies inside the ket loop below.
-            const double alpha_bra_deriv = (deriv_center == 0) ? aa : (deriv_center == 1) ? ab : 0.0;
+            const double fac1 = kTwoPi25 * std::sqrt(a0 / (a1 * a1 * a1));
+            const double gz_seed = fac1 * prim_coeff;
 
-            for (int kk = 0; kk < nket; ++kk)
+            double u[kRysMaxRoots];
+            double w[kRysMaxRoots];
+            rys_roots(nroots, x, u, w);
+
+            Rys2eCoeff bc; // NOLINT(cppcoreguidelines-pro-type-member-init): filled below, hot path
+            for (int irys = 0; irys < nroots; ++irys)
             {
-                const double akl = ket_pairs[kk].akl;
-                const double* rkl = ket_pairs[kk].rkl;
-                const double prim_coeff = bra_coeff * ket_pairs[kk].kcd_coeff;
+                const double u2 = a0 * u[irys];
+                const double tmp4 = 0.5 / (u2 * delta + a1);
+                const double tmp5 = u2 * tmp4;
+                const double tmp1 = 2.0 * tmp5;
+                const double tmp2 = tmp1 * akl;
+                const double tmp3 = tmp1 * aij;
+                bc.b00[irys] = tmp5;
+                bc.b10[irys] = tmp5 + tmp4 * akl;
+                bc.b01[irys] = tmp5 + tmp4 * aij;
+                bc.c00x[irys] = (rij[0] - A.center[0]) - tmp2 * rijkl[0];
+                bc.c00y[irys] = (rij[1] - A.center[1]) - tmp2 * rijkl[1];
+                bc.c00z[irys] = (rij[2] - A.center[2]) - tmp2 * rijkl[2];
+                bc.c0px[irys] = (rkl[0] - C.center[0]) + tmp3 * rijkl[0];
+                bc.c0py[irys] = (rkl[1] - C.center[1]) + tmp3 * rijkl[1];
+                bc.c0pz[irys] = (rkl[2] - C.center[2]) + tmp3 * rijkl[2];
+            }
 
-                // Primitive exponent on the deriv shell for ket targets.
-                double alpha_ket_deriv = 0.0;
-                if (deriv_center == 2 || deriv_center == 3)
-                {
-                    const int r = kk / D.n_prim;
-                    const int s = kk % D.n_prim;
-                    alpha_ket_deriv = (deriv_center == 2) ? C.alpha[r] : D.alpha[s];
-                }
-                const double two_alpha = bra_deriv ? (2.0 * alpha_bra_deriv) : (2.0 * alpha_ket_deriv);
+            // g0_2e_2d initializes the x and y seeds for every root.
+            for (int irys = 0; irys < nroots; ++irys)
+                g[env.g_size * 2 + irys] = w[irys] * gz_seed;
 
-                const double a1 = aij * akl;
-                const double delta = aij + akl;
-                double a0 = a1 / delta;
-                const double theta = omega > 0.0 ? 1.0 / (1.0 + a0 / (omega * omega)) : 1.0;
-                a0 *= theta;
-                const double rijkl[3] = {
-                    rij[0] - rkl[0],
-                    rij[1] - rkl[1],
-                    rij[2] - rkl[2],
-                };
-                const double rr = rijkl[0] * rijkl[0] + rijkl[1] * rijkl[1] + rijkl[2] * rijkl[2];
-                const double x = a0 * rr;
+            g0_2e_2d<Roots>(g, bc, env);
 
-                const double fac1 = kTwoPi25 * std::sqrt(a0 / (a1 * a1 * a1));
-                const double gz_seed = fac1 * prim_coeff;
+            // HRR (with extended j / k / l ranges when the deriv
+            // lives on the corresponding side).
+            for (int ax = 0; ax < 3; ++ax)
+            {
+                double* ga = g + static_cast<std::ptrdiff_t>(ax) * env.g_size;
+                g_shift_kl_to(ga, env, env.rkrl[ax], hrr_max_l);
+                g_shift_ij_to(ga, env, env.rirj[ax], hrr_max_j, hrr_ij_max_k, hrr_ij_max_l);
+            }
 
-                double u[kRysMaxRoots];
-                double w[kRysMaxRoots];
-                rys_roots(nroots, x, u, w);
+            // Nabla recurrence → 3 axes of derivative. The "raise"
+            // term ((a+1_d b|cd) or analogous) shifts one Cartesian
+            // index by +nabla_stride on the axis-specific g-channel;
+            // the "lower" term shifts by -nabla_stride (only if the
+            // target component's Cartesian exponent is > 0).
+            const int gs = env.g_size;
+            for (int c = 0; c < n_out; ++c)
+            {
+                const DerivComponent& a = ang_idx[c];
+                const double* gx = g + a.ox;
+                const double* gy = g + gs + a.oy;
+                const double* gz = g + std::ptrdiff_t{2} * gs + a.oz;
 
-                Rys2eCoeff bc; // NOLINT(cppcoreguidelines-pro-type-member-init): filled below, hot path
-                for (int irys = 0; irys < nroots; ++irys)
-                {
-                    // Rys roots store u=t^2/(1-t^2). Attenuation maps
-                    // t^2 -> theta*t^2, hence u -> theta*u /
-                    // (1+(1-theta)*u); rescaling rho alone is insufficient
-                    // for off-center angular integrals and their derivatives.
-                    const double u2 = ThreeCenters ? a0 * u[irys] : a0 * u[irys] / (1.0 + (1.0 - theta) * u[irys]);
-                    const double tmp4 = 0.5 / (u2 * delta + a1);
-                    const double tmp5 = u2 * tmp4;
-                    const double tmp1 = 2.0 * tmp5;
-                    const double tmp2 = tmp1 * akl;
-                    const double tmp3 = tmp1 * aij;
-                    bc.b00[irys] = tmp5;
-                    bc.b10[irys] = tmp5 + tmp4 * akl;
-                    bc.b01[irys] = tmp5 + tmp4 * aij;
-                    bc.c00x[irys] = (rij[0] - A.center[0]) - tmp2 * rijkl[0];
-                    bc.c00y[irys] = (rij[1] - A.center[1]) - tmp2 * rijkl[1];
-                    bc.c00z[irys] = (rij[2] - A.center[2]) - tmp2 * rijkl[2];
-                    bc.c0px[irys] = (rkl[0] - C.center[0]) + tmp3 * rijkl[0];
-                    bc.c0py[irys] = (rkl[1] - C.center[1]) + tmp3 * rijkl[1];
-                    bc.c0pz[irys] = (rkl[2] - C.center[2]) + tmp3 * rijkl[2];
-                }
-
-                // g0_2e_2d initializes the x and y seeds for every root.
-                for (int irys = 0; irys < nroots; ++irys)
-                    g[env.g_size * 2 + irys] = w[irys] * gz_seed;
-
-                g0_2e_2d<Roots>(g, bc, env);
-
-                // HRR (with extended j / k / l ranges when the deriv
-                // lives on the corresponding side).
-                for (int ax = 0; ax < 3; ++ax)
-                {
-                    double* ga = g + static_cast<std::ptrdiff_t>(ax) * env.g_size;
-                    g_shift_kl_to(ga, env, env.rkrl[ax], hrr_max_l);
-                    g_shift_ij_to(ga, env, env.rirj[ax], hrr_max_j, hrr_ij_max_k, hrr_ij_max_l);
-                }
-
-                // Nabla recurrence → 3 axes of derivative. The "raise"
-                // term ((a+1_d b|cd) or analogous) shifts one Cartesian
-                // index by +nabla_stride on the axis-specific g-channel;
-                // the "lower" term shifts by -nabla_stride (only if the
-                // target component's Cartesian exponent is > 0).
-                const int gs = env.g_size;
-                for (int c = 0; c < n_out; ++c)
-                {
-                    const DerivComponent& a = ang_idx[c];
-                    const double* gx = g + a.ox;
-                    const double* gy = g + gs + a.oy;
-                    const double* gz = g + std::ptrdiff_t{2} * gs + a.oz;
-
-                    // Each center retains its own increasing-root reductions.
-                    const auto contract = [&](int stride, double scale, const CartComp& power, double* out) {
-                        double xp = 0.0;
-                        double yp = 0.0;
-                        double zp = 0.0;
-                        for (int r = 0; r < nroots; ++r)
-                        {
-                            const double x0 = gx[r];
-                            const double y0 = gy[r];
-                            const double z0 = gz[r];
-                            xp += gx[stride + r] * y0 * z0;
-                            yp += x0 * gy[stride + r] * z0;
-                            zp += x0 * y0 * gz[stride + r];
-                        }
-                        double xm = 0.0;
-                        double ym = 0.0;
-                        double zm = 0.0;
-                        if (power.nx > 0)
-                        {
-                            for (int r = 0; r < nroots; ++r)
-                                xm += gx[r - stride] * gy[r] * gz[r];
-                        }
-                        if (power.ny > 0)
-                        {
-                            for (int r = 0; r < nroots; ++r)
-                                ym += gx[r] * gy[r - stride] * gz[r];
-                        }
-                        if (power.nz > 0)
-                        {
-                            for (int r = 0; r < nroots; ++r)
-                                zm += gx[r] * gy[r] * gz[r - stride];
-                        }
-                        out[a.out_idx] += scale * xp - power.nx * xm;
-                        out[n_out + a.out_idx] += scale * yp - power.ny * ym;
-                        out[2 * n_out + a.out_idx] += scale * zp - power.nz * zm;
-                    };
-                    contract(nabla_stride, two_alpha, a.powers[0], out_axes);
-                    if constexpr (ThreeCenters)
+                // Each center retains its own increasing-root reductions.
+                const auto contract = [&](int stride, double scale, const CartComp& power, double* out) {
+                    double xp = 0.0;
+                    double yp = 0.0;
+                    double zp = 0.0;
+                    for (int r = 0; r < nroots; ++r)
                     {
-                        contract(env.di, 2.0 * aa, a.powers[1], out_i);
-                        contract(env.dj, 2.0 * ab, a.powers[2], out_j);
+                        const double x0 = gx[r];
+                        const double y0 = gy[r];
+                        const double z0 = gz[r];
+                        xp += gx[stride + r] * y0 * z0;
+                        yp += x0 * gy[stride + r] * z0;
+                        zp += x0 * y0 * gz[stride + r];
                     }
-                }
+                    double xm = 0.0;
+                    double ym = 0.0;
+                    double zm = 0.0;
+                    if (power.nx > 0)
+                    {
+                        for (int r = 0; r < nroots; ++r)
+                            xm += gx[r - stride] * gy[r] * gz[r];
+                    }
+                    if (power.ny > 0)
+                    {
+                        for (int r = 0; r < nroots; ++r)
+                            ym += gx[r] * gy[r - stride] * gz[r];
+                    }
+                    if (power.nz > 0)
+                    {
+                        for (int r = 0; r < nroots; ++r)
+                            zm += gx[r] * gy[r] * gz[r - stride];
+                    }
+                    out[a.out_idx] += scale * xp - power.nx * xm;
+                    out[n_out + a.out_idx] += scale * yp - power.ny * ym;
+                    out[2 * n_out + a.out_idx] += scale * zp - power.nz * zm;
+                };
+                contract(nabla_stride, two_alpha, a.powers[0], out_axes);
+                contract(env.di, 2.0 * ij.alpha[0], a.powers[1], out_i);
+                contract(env.dj, 2.0 * ij.alpha[1], a.powers[2], out_j);
             }
         }
     }
@@ -1516,17 +1426,44 @@ inline int remap_deriv_center(int dc, bool swap_ab, bool swap_cd)
 
 } // namespace
 
-void internal::rys_eri_block_deriv_abc(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C,
-                                       const ShellBlock& D, double* out_a, double* out_b, double* out_c)
+internal::RysDerivativePairs::RysDerivativePairs(const ShellBlockPairList& shells)
+    : shells_(shells), products_(shells.pairs.size())
 {
+    // O(sum n_a n_b) once per geometry, instead of rebuilding both product
+    // lists for each quartet. The canonical order also fixes alpha[0,1].
+    std::vector<PrimitivePair> pairs;
+    for (std::size_t i = 0; i < shells.pairs.size(); ++i)
+    {
+        const auto& pair = shells.pairs[i];
+        const auto& first = shells.blocks[pair.si];
+        const auto& second = shells.blocks[pair.sj];
+        const auto& a = first.l < second.l ? second : first;
+        const auto& b = first.l < second.l ? first : second;
+        prepare_pairs(a, b, pairs);
+        auto& products = products_[i];
+        products.reserve(pairs.size());
+        for (const auto& p : pairs)
+            products.push_back({p, pairs.size() * product_norm<true>(p, a, b)});
+    }
+}
+
+void internal::RysDerivativePairs::accumulate_abc(int left, int right, double* out_a, double* out_b,
+                                                  double* out_c) const
+{
+    const auto& bra = shells_.pairs[left];
+    const auto& ket = shells_.pairs[right];
+    const auto& A = shells_.blocks[bra.si];
+    const auto& B = shells_.blocks[bra.sj];
+    const auto& C = shells_.blocks[ket.si];
+    const auto& D = shells_.blocks[ket.sj];
     check_root_budget(A, B, C, D, /*extra_l=*/1);
     const bool swap_ab = A.l < B.l;
     const bool swap_cd = C.l < D.l;
     const int dc = remap_deriv_center(2, swap_ab, swap_cd);
     const auto evaluate = [&]<int Roots> {
-        rys_eri_block_deriv_three_center_canonical<Roots, true>(
-            swap_ab ? B : A, swap_ab ? A : B, swap_cd ? D : C, swap_cd ? C : D, dc, 0.0, out_c, swap_ab ? out_b : out_a,
-            swap_ab ? out_a : out_b, swap_ab, swap_cd);
+        rys_eri_block_deriv_three_center_canonical<Roots>(
+            swap_ab ? B : A, swap_ab ? A : B, swap_cd ? D : C, swap_cd ? C : D, products_[left], products_[right], dc,
+            out_c, swap_ab ? out_b : out_a, swap_ab ? out_a : out_b, swap_ab, swap_cd);
     };
     switch ((A.l + B.l + C.l + D.l + 1) / 2 + 1)
     {
@@ -1858,6 +1795,25 @@ void rys_eri_erf_block(const ShellBlock& A, const ShellBlock& B, const ShellBloc
 
 namespace internal
 {
+void RysProducts::reserve_scratch(const ShellBlockPairList& shells)
+{
+    // The largest angular momentum on all four centres bounds every
+    // recurrence and output permutation assigned to any worker.
+    const auto& largest = *std::ranges::max_element(shells.blocks, {}, &native::ShellBlock::l);
+    native::RysEnv env{};
+    native::init_env(env, largest, largest, largest, largest);
+#pragma omp parallel
+    {
+        native::tls_g_buf.reserve(3 * static_cast<std::size_t>(env.g_size));
+        if (largest.l >= native::kCachedAngularKinds)
+        {
+            const auto size = static_cast<std::size_t>(env.nfi) * env.nfj * env.nfk * env.nfl;
+            native::tls_ang_idx.reserve(size);
+            native::tls_swap_scratch.reserve(size);
+        }
+    }
+}
+
 RysPair::RysPair(const native::ShellBlock& first, const native::ShellBlock& second, double schwarz)
     : a(first), b(second)
 {
@@ -1870,28 +1826,9 @@ RysPair::RysPair(const native::ShellBlock& first, const native::ShellBlock& seco
         native::prepare_pairs(a, b, products);
     }
 
-    // Bound each Cartesian product by an s Gaussian of exponent g/2.
-    // For r = |x-P| and L = la+lb, r^k exp(-g r²/2) <= (L/g)^(k/2)
-    // for every k <= L. Expand the two triangle bounds about P. Discard
-    // at most one roundoff unit of the pair's total Coulomb norm.
+    // Discard at most one roundoff unit of the pair's total Coulomb norm.
     const double budget = schwarz * std::numeric_limits<double>::epsilon() / products.size();
-    std::erase_if(products, [&](const Primitive& p) {
-        const double g = p.exponent;
-        const double radius = std::sqrt((a.l + b.l) / g);
-        double envelope = std::abs(p.coefficient);
-        for (const auto* shell : {&a, &b})
-        {
-            double r2 = 0.;
-            for (int d = 0; d < 3; ++d)
-            {
-                const double dx = p.center[d] - shell->center[d];
-                r2 += dx * dx;
-            }
-            for (int l = 0; l < shell->l; ++l)
-                envelope *= std::sqrt(r2) + radius;
-        }
-        return envelope * std::sqrt(4 * native::kTwoPi25 / (g * g * std::sqrt(g))) < budget;
-    });
+    std::erase_if(products, [&](const auto& p) { return native::product_norm<false>(p, a, b) < budget; });
 }
 
 void RysPair::accumulate(const RysPair& ket, double* out, double omega) const

@@ -138,8 +138,8 @@ GridEnergy grid_energy(const GpwGeometry& geometry, const GpwDft& cfg, const Gri
     e.electrostatic = es.e_hartree - core_self_energy(geometry.atoms) +
                       core_overlap_energy(geometry.atoms, geometry.cell.data(), periodic);
     e.xc = xc_energy(grid, density, cfg.xc());
-    const auto nonlocal = nonlocal_correlation(cfg.dispersion());
-    e.dispersion = nonlocal ? nonlocal_vdw_on_grid(grid, rho, *nonlocal, /*potential=*/false).energy
+    NonlocalGrid nonlocal(grid, nonlocal_correlation(cfg.dispersion()));
+    e.dispersion = nonlocal ? nonlocal.evaluate(rho, /*potential=*/false).energy
                             : geometry_dispersion_energy(geometry.atoms, geometry.cell, periodic, cfg.dispersion());
     return e;
 }
@@ -432,6 +432,8 @@ std::array<double, 6> gpw_stress_fd_impl(const std::vector<GpwAtom>& atoms, cons
 {
     validate_stress_projector(method);
     validate_stress_args(atoms, method.cell_bohr(), h, axes, "gpw_stress_fd");
+    if (ATV::gpw::xdm_references(method.dispersion()))
+        require_fixed_volumes(method.dispersion());
 
     // Every strained solve starts from the same converged reference with the
     // densities of both spins, so the result does not depend on the order.
@@ -484,6 +486,8 @@ std::array<double, 6> gpw_stress_fd(const Frame& frame, const GpwDft& method, do
 
 std::array<double, 6> GpwDft::calc_stress(Frame& frame)
 {
+    if (treatment_ == DensityTreatment::GAPW)
+        throw std::logic_error("Frozen GAPW supports only calc_energy(frame)");
     internal::validate_stress_projector(*this);
     if (units::needs_conversion(frame, "electronic"))
     {
