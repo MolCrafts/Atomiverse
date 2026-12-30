@@ -1,89 +1,73 @@
-#include <Python.h>
-
-#include "atomiverse/core/internal/scope_exit.h"
-#include "build_info.h"
-#include "perf.h"
-
+#include "atomiverse/core/frame_schema.h"
+#include "polyglycine.h"
+#include <array>
 #include <cmath>
-#include <fstream>
-#include <sstream>
-#include <stdexcept>
-#include <string>
+#include <limits>
+#include <xtensor-blas/xlinalg.hpp>
 
-namespace
+namespace atv_perf::polyglycine
 {
-using namespace atv_perf;
+using namespace ATV;
+using namespace ATV::cpu::scf;
 
-// atv_perf run --case scf.ao-cross-overlap-cpu --size 128 --threads 1 --warmup 0 --repeats 1 --param occupied=C.npy
-// H-(Gly)128-OH, 899 atoms, 5389 to 9112 AOs. Save the 1925 occupied columns from prepare(128)[1][2]
-// once for both programs (RHF energy tolerance 1e-11 Ha, residual 1e-8 Ha). Only project is timed.
-// One warm-up pair then five alternating pairs against PySCF 2.15.1 project_mo_nr2nr.
-// AMD EPYC 9655, one thread each, best times 11.9885 s here and 71.3749 s for PySCF.
-ATV_PERF_CASE(s, {"scf.ao-cross-overlap-cpu",
-                  Backend::cpu,
-                  Scope::warm_e2e,
-                  "Project occupied polyglycine RHF orbitals from 6-31G to distorted def2-SVP",
-                  {"default"}})
+std::pair<cpu::Frame, cpu::Frame> chain(int residues)
 {
-    const int residues = s.size(128);
-    if (residues < 1)
-        throw UsageError("Polyglycine needs at least one residue");
-    PyConfig config;
-    PyConfig_InitPythonConfig(&config);
-    auto status = PyConfig_SetBytesString(&config, &config.executable, build_info::kPythonExecutable);
-    if (!PyStatus_Exception(status))
-        status = Py_InitializeFromConfig(&config);
-    PyConfig_Clear(&config);
-    if (PyStatus_Exception(status))
-        throw std::runtime_error("Cannot initialize Python for orbital projection");
-    const ATV::detail::ScopeExit finalize([] { Py_FinalizeEx(); });
-
-    const std::string path = std::string(build_info::kSourceDir) + "/benchmarks/perf/scf/ao_cross_overlap.py";
-    std::ifstream file(path);
-    std::ostringstream script;
-    if (!(script << file.rdbuf()))
-        throw std::runtime_error("Cannot read " + path);
-    const auto occupied = s.param("occupied", "");
-    auto* globals = PyModule_GetDict(PyImport_AddModule("__main__"));
-    auto* path_arg = PyUnicode_DecodeFSDefault(occupied.c_str());
-    if (!path_arg)
-        throw std::runtime_error("Cannot decode occupied matrix path");
-    const int stored_path = PyDict_SetItemString(globals, "occupied_file", path_arg);
-    Py_DECREF(path_arg);
-    script << "\ntransfer, args = prepare(" << residues << ", occupied_file)\nproject = transfer.project\n";
-    if (stored_path != 0 || PyRun_SimpleString(script.str().c_str()) != 0)
-        throw std::runtime_error("Cannot prepare polyglycine");
-    auto* call = PyDict_GetItemString(globals, "project");
-    auto* args = PyDict_GetItemString(globals, "args");
-    const auto run = [&] {
-        auto* result = PyObject_CallObject(call, args);
-        if (!result)
-        {
-            PyErr_Print();
-            throw std::runtime_error("Orbital projection failed");
-        }
-        const int stored = PyDict_SetItemString(globals, "projection", result);
-        Py_DECREF(result);
-        if (stored != 0)
-            throw std::runtime_error("Cannot retain projection result");
+    if (residues < 1 || residues > (std::numeric_limits<int>::max() - 24) / 71)
+        throw UsageError("Polyglycine needs a positive residue count fitting the target AO dimension");
+    cpu::Frame source(7 * residues + 3);
+    source.box = cpu::Box::cubic(3.61 * residues + 32.);
+    int i = 0;
+    const auto atom = [&](int number, double mass, double x, double y, double z) {
+        source.span(kAtom_atomic_number)[i] = number;
+        source.span(kAtom_mass)[i] = mass;
+        source.span(kAtom_x)[i] = x;
+        source.span(kAtom_y)[i] = y;
+        source.span(kAtom_z)[i] = z;
+        ++i;
     };
-    s.warmup(run);
-    s.measure(1, "call", run);
-    if (PyRun_SimpleString(R"py(
-source_frame, target_frame, occupied = args
-y, target_rank, column_rank = projection
-t = transfer.cross_overlap(source_frame, target_frame)
-metric = atv.scf.OrbitalProjection("def2-SVP", "def2-SVP").cross_overlap(target_frame, target_frame)
-residual = float(np.max(np.abs(metric @ y - t @ occupied)))
-norm = float(np.linalg.norm(y))
-)py") != 0)
-        throw std::runtime_error("Cannot check projected orbitals");
-    s.metric("atoms", 7 * residues + 3, "count");
-    s.metric("coefficient_norm", PyFloat_AsDouble(PyDict_GetItemString(globals, "norm")), "1");
-    s.check_invariant("normal_equations", PyFloat_AsDouble(PyDict_GetItemString(globals, "residual")), 1e-9, "1",
-                      "S Y = T C");
-    s.check_invariant("column_loss",
-                      std::abs(PyLong_AsDouble(PyDict_GetItemString(globals, "column_rank")) - (15. * residues + 5.)),
-                      0., "count", "Occupied RHF space retains its rank");
+    // Alternate peptide planes and cap the NH2 and COOH termini.
+    double direction = 1.;
+    for (int r = 0; r < residues; ++r)
+    {
+        const double x = 3.61 * r;
+        const double y = 0.70 * (r % 2);
+        atom(7, 14.007, x, y, 0.);
+        atom(1, 1.008, x - 0.04, y - 1.01 * direction, 0.);
+        atom(6, 12.011, x + 1.20, y + 0.81 * direction, 0.);
+        atom(1, 1.008, x + 1.18, y + 1.44 * direction, 0.89);
+        atom(1, 1.008, x + 1.18, y + 1.44 * direction, -0.89);
+        atom(6, 12.011, x + 2.48, y, 0.);
+        atom(8, 15.999, x + 2.50, y - 1.23 * direction, 0.);
+        direction = -direction;
+    }
+    atom(1, 1.008, -0.86, 0.51, 0.);
+    atom(8, 15.999, 3.61 * residues, 0.70 * (residues % 2), 0.);
+    atom(1, 1.008, 3.61 * residues + 0.82, 0.70 * (residues % 2) + 0.50 * direction, 0.);
+
+    cpu::Frame target = source;
+    const std::array axes{kAtom_x, kAtom_y, kAtom_z};
+    for (int j = 0; j < target.nlocal(); ++j)
+    {
+        for (int d = 0; d < 3; ++d)
+            target.span(axes[d])[j] += 0.025 * std::sin((3 * j + d) * 0.71);
+    }
+    return {std::move(source), std::move(target)};
 }
-} // namespace
+
+void check(Session& s, const OrbitalProjection& transfer, const cpu::Frame& source, const cpu::Frame& target,
+           const RealMatrix& occupied, const OrbitalProjection::Result& result)
+{
+    using xt::linalg::dot;
+    const auto& y = result.coefficients;
+    const auto rhs = dot(transfer.cross_overlap(source, target), occupied);
+    const OrbitalProjection square(transfer.target_basis(), transfer.target_basis());
+    const auto lhs = dot(square.cross_overlap(target, target), y);
+    s.metric("atoms", source.nlocal(), "count");
+    s.metric("coefficient_norm", xt::linalg::norm(y), "1");
+    s.check_invariant("normal_equations", xt::amax(xt::abs(lhs - rhs))(), 1e-9, "1", "S Y = T C");
+    s.check_invariant("column_loss", result.projected_rank - static_cast<int>(occupied.shape(1)), 0., "count",
+                      "Occupied RHF space retains its rank");
+    s.check_invariant("target_loss", result.target_rank - static_cast<int>(y.shape(0)), 0., "count",
+                      "Distorted def2-SVP basis retains its rank");
+}
+} // namespace atv_perf::polyglycine

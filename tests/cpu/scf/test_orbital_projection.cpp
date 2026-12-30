@@ -2,6 +2,7 @@
 #include "cpu/scf/mean_field_helpers.h"
 #include "support/reference.h"
 #include <gtest/gtest.h>
+#include <xtensor-blas/xlinalg.hpp>
 
 namespace
 {
@@ -21,6 +22,14 @@ struct WaterPin
     xt::xtensor<double, 2> projector;
 
     void read(atv_test::Reference& in) { in(coefficients, overlap, metric, projected, projector); }
+};
+
+struct WaterPins
+{
+    WaterPin regular;
+    WaterPin nearly_coincident;
+
+    void read(atv_test::Reference& in) { in(regular, nearly_coincident); }
 };
 
 struct WaterPair
@@ -47,14 +56,18 @@ struct WaterPair
 
 TEST(OrbitalProjection, CrossOverlapMatchesMixedAngularIntegralsInBothDirections)
 {
-    atv_test::Reference pins("hf_ao_cross_overlap");
+    const auto pins = atv_test::Reference::load<WaterPins>("hf_ao_cross_overlap");
     const OrbitalProjection forward(BasisSet::Pople631G, BasisSet::Def2SVP);
     const OrbitalProjection reverse(BasisSet::Def2SVP, BasisSet::Pople631G);
     for (bool near : {false, true})
     {
         WaterPair pair(near);
-        WaterPin pin;
-        pins(pin);
+        const auto& pin = near ? pins.nearly_coincident : pins.regular;
+        const OrbitalProjection square(BasisSet::Def2SVP, BasisSet::Def2SVP);
+        const auto metric = square.cross_overlap(pair.target, pair.target);
+        ASSERT_EQ(metric.shape(), pin.metric.shape());
+        EXPECT_LE(xt::amax(xt::abs(metric - pin.metric))(), 1e-9);
+
         const auto& t = pin.overlap;
         const auto ab = forward.cross_overlap(pair.source, pair.target);
         const auto ba = reverse.cross_overlap(pair.target, pair.source);
@@ -74,13 +87,12 @@ TEST(OrbitalProjection, CrossOverlapMatchesMixedAngularIntegralsInBothDirections
 
 TEST(OrbitalProjection, ProjectMatchesRawCoefficientsWithAndWithoutRankLoss)
 {
-    atv_test::Reference pins("hf_ao_cross_overlap");
+    const auto pins = atv_test::Reference::load<WaterPins>("hf_ao_cross_overlap");
     const OrbitalProjection transfer(BasisSet::Pople631G, BasisSet::Def2SVP);
     for (bool near : {false, true})
     {
         WaterPair pair(near);
-        WaterPin pin;
-        pins(pin);
+        const auto& pin = near ? pins.nearly_coincident : pins.regular;
         const auto& y = pin.projected;
         const auto result = transfer.project(pair.source, pair.target, RealMatrix(pin.coefficients));
         EXPECT_EQ(result.target_rank, near ? 19 : 24);
@@ -91,6 +103,23 @@ TEST(OrbitalProjection, ProjectMatchesRawCoefficientsWithAndWithoutRankLoss)
             for (size_t j = 0; j < y.shape(1); ++j)
                 EXPECT_NEAR(result.coefficients(i, j), y(i, j), 1e-8);
         }
+
+        // Compare occupied spaces in retained orthonormal coordinates. The
+        // reference stores P_AO = X Q Q^T X^T for canonical orthogonalizer X.
+        using xt::linalg::dot;
+        const auto [values, vectors] = xt::linalg::eigh(pin.metric);
+        RealMatrix root = xt::transpose(vectors);
+        for (size_t i = 0; i < values.size(); ++i)
+        {
+            const double scale = values(i) > transfer.threshold() ? std::sqrt(values(i)) : 0.;
+            for (size_t j = 0; j < root.shape(1); ++j)
+                root(i, j) *= scale;
+        }
+        const auto [q, singular, vt] = xt::linalg::svd(dot(root, result.coefficients), false);
+        ASSERT_EQ(xt::sum(singular > 1e-10)(), result.projected_rank);
+        const auto reference = dot(dot(root, pin.projector), xt::transpose(root));
+        EXPECT_NEAR(xt::linalg::trace(reference)(), result.projected_rank, 1e-10);
+        EXPECT_LT(xt::linalg::norm(dot(q, xt::transpose(q)) - reference, 2), 1e-7);
     }
 }
 } // namespace

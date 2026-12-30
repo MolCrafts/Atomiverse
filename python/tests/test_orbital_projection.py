@@ -1,7 +1,5 @@
 """Public Gaussian cross-overlap, projection and occupied column readout."""
 
-from pathlib import Path
-
 import atomiverse as atv
 import molpy
 import numpy as np
@@ -16,47 +14,19 @@ def water(positions):
     return _make_frame([8, 1, 1], [15.999, 1.008, 1.008], positions)
 
 
-def test_project_matches_occupied_space_after_independent_rhf():
-    # PySCF 2.15.1, neutral water RHF, 6-31G Cartesian (NORMALIZE_GTO=False),
-    # conv_tol=1e-11 and conv_tol_grad=1e-8, project_mo_nr2nr into normalized
-    # def2-SVP. P_ao = X Q Q.T X.T for retained canonical X and Q from the
-    # SVD of X.T S Y with singular values > 1e-10. Positions below in Å.
-    path = Path(__file__).resolve().parents[2] / "tests/data/reference/hf_ao_cross_overlap.npy"
-    data = np.load(path)
-    source = water([[0, 0, 0], [0.9572, 0, 0], [-0.239, 0.927, 0]])
-    rhf = atv.scf.RHF("6-31G", tol=1e-11, max_iter=200)
-    rhf.set_convergence(1e-11, residual=1e-8)
+def test_project_accepts_owned_rhf_columns():
+    source = _make_frame([1, 1], [1.008, 1.008], [(0, 0, 0), (0, 0, 0.74)])
+    rhf = atv.scf.RHF("STO-3G")
     rhf.calc_energy(source)
     assert rhf.converged()
     occupied = rhf.occupied_coefficients()
-    assert occupied.shape == (13, 5)
-    transfer = atv.scf.OrbitalProjection("6-31G", "def2-SVP")
-    for hydrogen, expected_rank in (([-0.211, 0.946, 0.059], 24), ([0.97301, 0.031, -0.022], 19)):
-        target = water([[0.012, -0.018, 0.033], [0.973, 0.031, -0.022], hydrogen])
-        matrices = []
-        for _ in range(5):
-            rows, cols = data[:2].astype(int)
-            end = 2 + rows * cols
-            matrices.append(data[2:end].reshape(rows, cols))
-            data = data[end:]
-        c, t, metric, y, projector = matrices
-        np.testing.assert_allclose(transfer.cross_overlap(source, target), t, atol=1e-9, rtol=0)
-        square = atv.scf.OrbitalProjection("def2-SVP", "def2-SVP")
-        np.testing.assert_allclose(square.cross_overlap(target, target), metric, atol=1e-9, rtol=0)
-        fixed, rank, columns = transfer.project(source, target, np.asfortranarray(c))
-        assert (rank, columns) == (expected_rank, 5)
-        np.testing.assert_allclose(fixed, y, atol=1e-8, rtol=0)
-        result, rank, columns = transfer.project(source, target, occupied)
-        assert (rank, columns) == (expected_rank, 5)
-        values, vectors = np.linalg.eigh(metric)
-        keep = values > transfer.threshold
-        root = np.sqrt(values[keep])[:, None] * vectors[:, keep].T
-        q, singular, _ = np.linalg.svd(root @ result, full_matrices=False)
-        assert np.count_nonzero(singular > 1e-10) == columns
-        reference = root @ projector @ root.T
-        assert np.trace(reference) == pytest.approx(columns, abs=1e-10, rel=0)
-        assert np.linalg.norm(q @ q.T - reference, ord=2) < 1e-7
-    assert not data.size
+    assert occupied.shape == (2, 1)
+    transfer = atv.scf.OrbitalProjection("STO-3G", "6-31G")
+    assert transfer.cross_overlap(source, source).shape == (4, 2)
+    result, rank, columns = transfer.project(source, source, occupied)
+    assert result.shape == (4, 1)
+    assert (rank, columns) == (4, 1)
+    assert np.isfinite(result).all()
     occupied.fill(0)
     assert np.any(rhf.occupied_coefficients())
 
