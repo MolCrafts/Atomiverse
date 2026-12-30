@@ -2194,7 +2194,13 @@ analytic forces. Use an all-electron basis. ECP centers and Hessians
 are incompatible with this option.
 
 Examples of `basis` names include `STO-3G`, `6-31G`, `6-31G*`, `6-31+G*`,
-`def2-SVP`, `def2-TZVP` and `aug-cc-pVDZ`.
+`def2-SVP`, `def2-mTZVP`, `def2-TZVP` and `aug-cc-pVDZ`.
+
+For example, `atv.scf.RKS("def2-mTZVP", "PBE")` uses spherical orbitals
+with PBE. The [water example](../tutorial/ch04-basis-sets.md#def2-mtzvp-orbitals)
+shows the Frame and convergence settings. H–Kr retain all electrons.
+Rb–La and Hf–Rn use def2-ECP, Ce–Yb and Th–Lr use Stuttgart RSC 1997
+with 28 and 60 core electrons respectively. Lu and Fr–Ac are unavailable.
 
 The `ROKS`, `RKS` and `UKS` constructors accept these `xc` names.
 `LSDA`, `PZ81`, `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `BLYP`, `OptB88VdW`,

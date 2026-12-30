@@ -324,6 +324,13 @@ singlet TDHF roots, including the spin-block metric check). The metric
 `value` is the number to compare with another program. Check: the same number after
 x, y and z are exchanged.
 
+For 11 waters 4 Å apart (33 atoms, 330 spherical AOs), alternate
+`atv_perf run --case scf.rks-cpu --variant def2-mtzvp --size 11 --threads 1 --warmup 0 --repeats 1`
+with fresh Python RKS calls and PySCF 2.15.1. Use PBE, Hcore, Fine
+(level 3 Treutler), 4000 MB, 1e-11 Ha and 1e-8 residual tolerance.
+On AMD EPYC 9655 with one thread, the best of five after one warm-up was
+23.9446 s native, 23.2309 s via Python and 66.2656 s for PySCF.
+
 For the def2-SVP Hessian norm in eV/Å², run
 `atv_perf run --case scf.rhf-hessian-svp-cpu --size 2 --threads 4 --warmup 1 --repeats 1 --json -`
 or use `scf.uhf-hessian-svp-cpu` for the OH doublet beside two asymmetric waters.

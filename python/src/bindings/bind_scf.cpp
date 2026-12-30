@@ -421,8 +421,9 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
         .def(
             "set_ecp", [](Handle& self, const std::string& family) { self.method.set_ecp(family); }, nb::arg("family"),
             "Effective core potential family for the next solve. Set "
-            "'def2-ECP' or use the empty string for the orbital basis "
-            "default. Atoms without a family entry retain all electrons.")
+            "'def2-ECP' or 'def2-ECP+Stuttgart-RSC' (the def2-mTZVP default). "
+            "An empty string restores the basis default. Real heavy centers "
+            "in def2-mTZVP require the matching core, including on override.")
         .def_prop_ro(
             "electron_count", [](const Handle& self) { return self.method.determinant().n_electrons_total(); },
             "Electron count of the last determinant after core removal "

@@ -156,6 +156,14 @@ def _n2_frame() -> molpy.Frame:
     return _make_frame([7, 7], [14.007, 14.007], [(0.0, 0.0, 0.0), (0.0, 0.0, 1.0977)])
 
 
+def _hi_frame() -> molpy.Frame:
+    return _make_frame([53, 1], [126.90, 1.008], [(0, 0, 0), (0, 0, 1.61)])
+
+
+def _th4_frame() -> molpy.Frame:
+    return _make_frame([90], [232.04], [(0, 0, 0)])
+
+
 def _o2_frame() -> molpy.Frame:
     """O₂ at 1.2075 Å — the triplet ground state, an open-shell UKS smoke."""
     return _make_frame([8, 8], [15.999, 15.999], [(0.0, 0.0, 0.0), (0.0, 0.0, 1.2075)])
@@ -727,6 +735,27 @@ class TestSpinSquare:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestUHF:
+    # PySCF 2.15.1 spherical def2-mTZVP int1e_ovlp, sorted eigenvalues.
+    # Coordinates in Å times _ANGSTROM_IN_BOHR. I uses def2-tzvp ECP28,
+    # Th uses Stuttgart RSC 1997 ECP60. ThF3+ probes off-center g coupling.
+    @pytest.mark.parametrize(
+        "frame_factory,charge,occupied,start,nao",
+        [
+            (_h2o_pyscf_frame, 0, 5, 0, 30),
+            (_n2_frame, 0, 7, 30, 38),
+            (_hi_frame, 0, 13, 68, 39),
+            (_th4_frame, 4, 13, 107, 99),
+            (lambda: _make_frame([90, 9], [232.04, 18.998], [(0, 0, 0), (0.2, 0.3, 2.1)]), 3, 18, 206, 118),
+        ],
+        ids=["water", "N2", "HI", "Th4+", "ThF3+"],
+    )
+    def test_def2_mtzvp_overlap(self, frame_factory, charge, occupied, start, nao):
+        method = atv.scf.UHF("def2-mTZVP", occupied, occupied, charge=charge)
+        overlap = method.initial_density(frame_factory(), with_overlap=True)[2]
+        expected = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/def2_mtzvp.npy")
+        assert overlap.shape == (nao, nao)
+        np.testing.assert_allclose(np.linalg.eigvalsh(overlap), expected[start : start + nao], atol=1e-10, rtol=0)
+
     def test_x2c_constructor(self):
         assert atv.scf.UHF("6-31G*", 5, 4, 1, 1e-11, 200).x2c is False
         method = atv.scf.UHF("6-31G*", 5, 4, charge=1, x2c=True)
@@ -923,6 +952,29 @@ def test_pbe0_forces_match_pyscf(cls, frame_factory, spin, energy, forces):
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestRKS:
+    # PySCF 2.15.1 RKS/PBE def2-mTZVP, spherical, geometry in Å times
+    # _ANGSTROM_IN_BOHR, Hcore, level 3 Treutler grid, small_rho_cutoff=0,
+    # conv_tol=1e-11 and conv_tol_grad=1e-8. I uses def2-tzvp ECP28,
+    # Th uses Stuttgart RSC 1997 ECP60.
+    @pytest.mark.parametrize(
+        "frame_factory,charge,nelec,energy",
+        [
+            (_h2o_pyscf_frame, 0, 10, -76.36965851773238),
+            (_n2_frame, 0, 14, -109.44458172083459),
+            (_hi_frame, 0, 26, -298.1921598553011),
+            (_th4_frame, 4, 26, -405.04971555851756),
+        ],
+    )
+    def test_def2_mtzvp_pbe(self, frame_factory, charge, nelec, energy):
+        method = atv.scf.RKS("def2-mTZVP", "PBE", charge=charge, tol=1e-11, max_iter=200)
+        method.set_init_guess("hcore")
+        method.set_grid("Fine")
+        method.set_convergence(1e-11, residual=1e-8)
+        result = method.calc_energy(frame_factory())
+        assert method.converged()
+        assert method.electron_count == nelec
+        assert result.energy_ha == pytest.approx(energy, abs=1e-8, rel=0)
+
     def test_b2plyp_water(self) -> None:
         frame = _h2o_pyscf_frame()
         method = RKS("STO-3G", "B2PLYP", tol=1e-12)

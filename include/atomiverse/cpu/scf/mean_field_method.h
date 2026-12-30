@@ -294,8 +294,9 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// Atoms with a row in the table run valence-only (nuclear terms with Z_val,
     /// semi-local U in the core Hamiltonian); the others keep all electrons
     /// (def2 convention: Z ≤ 36).
-    /// @param family "def2-ECP" (Weigend–Ahlrichs, Rb–Rn), or empty for the
-    ///        default of the basis set (MINIX, Def2MSVP and both Def2TZVPPD variants use "def2-ECP").
+    /// @param family "def2-ECP" (default for MINIX, Def2MSVP and both Def2TZVPPD variants),
+    ///        "def2-ECP+Stuttgart-RSC" (default for Def2mTZVP) or empty for the basis default.
+    ///        Required cores cannot be omitted.
     /// @throws std::runtime_error for an unknown family.
     void set_ecp(std::string family);
     /// @brief ECP family set by the caller; empty means the default of the basis set.

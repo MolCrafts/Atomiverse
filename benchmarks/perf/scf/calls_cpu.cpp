@@ -673,24 +673,40 @@ ATV_CALL("gks", hydrogen_triangle, 8, {
 // Separately, RKS.calc_energy(_alkane_frame(21)) from python/tests/test_gil_release.py,
 // all-trans C21H44 (65 atoms, 403 AOs): 40.520 s before and 37.886 s after,
 // PySCF 2.15.1 RKS.kernel 105.569 s. One-minute load ranged from 113 to 218.
-ATV_PERF_CASE(s, {"scf.rks-cpu", Backend::cpu, Scope::warm_e2e, "waters", {"default", "def2-msvp"}, 0.03, 1e-4})
+ATV_PERF_CASE(
+    s, {"scf.rks-cpu", Backend::cpu, Scope::warm_e2e, "waters", {"default", "def2-msvp", "def2-mtzvp"}, 0.03, 1e-4})
 {
     if (s.variant() == "default")
     {
         measure(s, waters, 16, [](Frame& frame, bool) { return energy(rks(XCType::PBE), frame); });
         return;
     }
+    const bool triple_zeta = s.variant() == "def2-mtzvp";
     measure(
-        s, waters, 32,
-        [](Frame& frame, bool) {
-            RKS method{BasisSet::Def2MSVP, XCType::PBE};
+        s, waters, triple_zeta ? 4 : 32,
+        [triple_zeta](Frame& frame, bool) {
+            RKS method{triple_zeta ? BasisSet::Def2mTZVP : BasisSet::Def2MSVP, XCType::PBE};
+            method.set_grid(GridLevel::Fine);
             method.set_init_guess(InitGuess::Hcore);
             method.set_max_iter(water_chain::kMaxIterations);
             method.set_convergence(1e-11, 1e-8);
             return energy(std::move(method), frame);
         },
         [](Session& session, int count, double value) {
-            if (count == 1)
+            if (session.variant() == "def2-mtzvp")
+            {
+                if (count == 1)
+                {
+                    session.check_oracle("energy", value, -76.36965851773238, 1e-8, 0, "Ha",
+                                         "PySCF 2.15.1 PBE/def2-mTZVP, level 3, water chain monomer, Hcore guess");
+                }
+                else if (count == 11)
+                {
+                    session.check_oracle("energy", value, -840.0538467564929, 1e-8, 0, "Ha",
+                                         "PySCF 2.15.1 PBE/def2-mTZVP, level 3, 11 waters 4 Å apart, Hcore guess");
+                }
+            }
+            else if (count == 1)
             {
                 session.check_oracle("energy", value, -76.3137755729656, 1e-8, 0, "Ha",
                                      "PySCF 2.15.1 PBE/def2-mSVP, level 3, water chain monomer, Hcore guess");
