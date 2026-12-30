@@ -852,6 +852,8 @@ TEST(XCBuilder, StepRejectsMolecularFunctionals)
     XCBuilder builder;
     builder.prepare(ws);
     EXPECT_THROW(builder.step(ws, cpu::xc::XCType::PW92), std::invalid_argument);
+    EXPECT_THROW(builder.step(ws, cpu::xc::XCType::M062X), std::invalid_argument);
+    EXPECT_THROW(builder.step(ws, cpu::xc::XCType::WB97M), std::invalid_argument);
     EXPECT_THROW(builder.step(ws, cpu::xc::XCType::WB97X), std::invalid_argument);
 }
 
@@ -1005,6 +1007,12 @@ TEST(XCBuilder, StepSpinContractsSignedMp1GgaWithOriginalValence)
         qe.prepare(ws);
         qe.configure_spin(method);
         qe.step_spin(ws, type);
+        EXPECT_NEAR(ws.V_xc_spin_G[1][0].real(), -.19279332738966373, 1e-13);
+        method.set_smearing(electronic::Smearing::none);
+        qe.configure_spin(method);
+        qe.step_spin(ws, type);
+        EXPECT_NEAR(ws.E_xc / ws.omega, energy, 1e-13);
+        EXPECT_NEAR(ws.e_xc_int_spin / ws.omega, integral, 1e-13);
         EXPECT_NEAR(ws.V_xc_spin_G[1][0].real(), -.19279332738966373, 1e-13);
     }
 }

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "dftb2_hamiltonian.h"
+#include "dftb2_onsite.h"
 #include "dftb2_scc.h"
 
 #include <algorithm>
@@ -25,6 +26,7 @@
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb2_filling.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_spin.h"
@@ -42,6 +44,31 @@ inline constexpr const char* kDftbSpinHowto = "; call set_spin(basis_data::kDftb
 
 /// Retained iterates in the Anderson charge mixer (dimensionless).
 inline constexpr int kSccMixDepth = 6;
+
+/// Storage persists across launches. The first rejected iterate of each
+/// geometry supplies the spectrum for its frozen charge response.
+class TrialCharges
+{
+  public:
+    void prepare(std::size_t nk, std::size_t bands, std::size_t atoms);
+    void reset() { factored_ = false; }
+    CplxMatrix* orbitals(std::size_t k) { return basis_.empty() || factored_ ? nullptr : &basis_[k]; }
+
+    void screen(const Dftb2Filling& filling, double mu, const std::vector<std::vector<double>>& eps,
+                const std::vector<int>& ao0, const GammaLattice& gam, const std::vector<double>& dq,
+                std::vector<double>& dq_out);
+
+  private:
+    void factor(const Dftb2Filling& filling, double mu, const std::vector<std::vector<double>>& eps,
+                const std::vector<int>& ao0, const GammaLattice& gam);
+
+    std::vector<CplxMatrix> basis_;
+    CplxMatrix scaled_, left_, right_;
+    linalg::RealMatrix response_, lu_;
+    std::vector<double> slope_, factors_;
+    std::vector<int> pivots_;
+    bool factored_ = false;
+};
 
 /// Converged solution of the 3ob charge loop.
 struct Scc3obResult
@@ -123,6 +150,8 @@ struct DFTB2::Workspace
     }
 
     std::optional<internal::Gfn1Filling> filling;
+    std::optional<internal::Dftb2Filling> periodic_filling;
+    internal::dftb2::TrialCharges trial;
     std::vector<double> scaled;
     int pairs = -1;
     template <class Lookup>
@@ -134,21 +163,55 @@ struct DFTB2::Workspace
         for (int a = 0; a < frame.nlocal(); ++a)
         {
             const auto& element = lookup(species[a]);
+            if (n > std::numeric_limits<int>::max() - element.n_ao)
+                throw std::runtime_error("DFTB2: orbital count out of range");
             n += element.n_ao;
             electrons += element.n_val;
         }
+        if (electrons < 0 || electrons > 2. * n || electrons > std::numeric_limits<int>::max())
+            throw std::runtime_error("DFTB2: electron count outside orbital capacity");
         const int occupied = internal::dftb2::resolve_occupancy(electrons, 1).n_alpha;
-        if (!filling || pairs != occupied || filling->occupations().size() != static_cast<std::size_t>(n))
+        if (owner->electronic_temperature_ > 0 && owner->boundary_ == DftbBoundary::lattice)
+        {
+            if (!periodic_filling || periodic_filling->bands() != n)
+            {
+                // At Gamma the Pulay contraction can need every band as the geometry changes.
+                if (!internal::dftb2::beyond_gamma(owner->k_points_))
+                    scaled.reserve(static_cast<std::size_t>(n) * n);
+                periodic_filling.emplace(owner->k_points_, n, owner->electronic_temperature_ * units::kB_ev_per_k);
+            }
+            if (internal::dftb2::beyond_gamma(owner->k_points_) && occupied > 0 && occupied < n)
+            {
+                trial.prepare(periodic_filling->points().size(), n, frame.nlocal());
+            }
+            else
+            {
+                trial = {};
+            }
+            owner->occupations_.reserve(periodic_filling->occupations().size());
+            return;
+        }
+        if (owner->electronic_temperature_ > 0 &&
+            (!filling || pairs != occupied || filling->occupations().size() != static_cast<std::size_t>(n)))
         {
             filling.emplace(n, occupied,
                             internal::Gfn1Filling::HartreeWidth{owner->electronic_temperature_ * units::kB_ev_per_k /
                                                                 units::kHartreeInEv});
-            pairs = occupied;
         }
+        pairs = occupied;
     }
     void restricted_density(int n, int occupied, double to_ha)
     {
-        if (filling)
+        if (periodic_filling)
+        {
+            periodic_filling->set_spectrum(0, {eps.data(), eps.size()});
+            periodic_filling->fill(occupied);
+            const int active = periodic_filling->active_columns(0);
+            eigen->backtransform(H, active);
+            periodic_filling->scale_columns(0, H);
+            internal::build_density(H, n, active, 2., P);
+        }
+        else if (filling)
         {
             filling->fill(eps, to_ha);
             eigen->backtransform(H, filling->active_columns());
@@ -157,7 +220,7 @@ struct DFTB2::Workspace
         else
         {
             // TD-DFTB consumes the virtual orbitals too.
-            eigen->backtransform(H, owner->sk_set_ == DftbSkSet::ThreeOb ? occupied : n);
+            eigen->backtransform(H, owner->sk_set_ == DftbSkSet::ThreeOb || onsite ? occupied : n);
             internal::build_density(H, n, occupied, 2., P);
         }
     }
@@ -207,6 +270,7 @@ struct DFTB2::Workspace
         owner->add_criterion_ref(criterion);
     }
 
+    std::optional<internal::dftb2::OnsiteBlocks> onsite;
     internal::ChargeMixer mixer{0.3, internal::dftb2::kSccMixDepth};
 
     // Gamma-point scientific buffers survive geometries and SCC iterations.
@@ -233,18 +297,9 @@ struct DFTB2::Workspace
     {
         if (owner->sk_set_ != DftbSkSet::ThreeOb || frame.nlocal() == 0)
             return;
-        const auto species = frame.span(kAtom_atomic_number);
-        int orbitals = 0;
-        double electrons = 0;
-        for (int a = 0; a < frame.nlocal(); ++a)
-        {
-            const auto& element = internal::element_3ob(species[a]);
-            orbitals += element.n_ao;
-            electrons += element.n_val;
-        }
-        const int occupied = static_cast<int>(std::lround(electrons)) / 2;
-        if (!force_3ob || !force_3ob->fits(orbitals, occupied))
-            force_3ob.emplace(orbitals, occupied);
+        const int orbitals = offsets_3ob.back();
+        if (!force_3ob || !force_3ob->fits(orbitals, pairs))
+            force_3ob.emplace(orbitals, pairs);
     }
 
     std::vector<int> spin_species;
@@ -280,19 +335,22 @@ struct DFTB2::Workspace
         if (owner->multiplicity_ == 1)
         {
             if (owner->sk_set_ == DftbSkSet::ThreeOb && n > 0)
+            {
+                prepare_filling(frame, internal::element_3ob);
                 prepare_3ob(frame);
+            }
+            else if (owner->electronic_temperature_ > 0 && n > 0 && owner->sk_set_ == DftbSkSet::MioSketch)
+            {
+                prepare_filling(frame, internal::dftb2::element_row);
+            }
             // Both molecular SK sets have at most four orbitals per atom.
             owner->occupations_.reserve(4 * static_cast<std::size_t>(n));
-            if (owner->electronic_temperature_ > 0 && n > 0)
+            if (owner->onsite_)
             {
-                if (owner->sk_set_ == DftbSkSet::ThreeOb)
-                {
-                    prepare_filling(frame, internal::element_3ob);
-                }
-                else if (owner->sk_set_ == DftbSkSet::MioSketch)
-                {
-                    prepare_filling(frame, internal::dftb2::element_row);
-                }
+                if (!onsite)
+                    onsite.emplace();
+                onsite->prepare({species, static_cast<std::size_t>(n)}, *owner->onsite_);
+                mixer.reset(onsite->packed_size(), owner->mix_beta());
             }
             atomic_w.assign(n, 0.0);
             spin_species.assign(species, species + n);

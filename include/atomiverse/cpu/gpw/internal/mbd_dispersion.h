@@ -28,7 +28,14 @@ namespace ATV::cpu::gpw
 namespace internal
 {
 
-/// @brief PBE-MBD@rsSCS energy [Hartree], without ionic force evaluation.
+/// Partial derivatives of the isolated dispersion energy before density response.
+struct MbdDerivatives
+{
+    std::vector<std::array<double, 3>> gradient; ///< Fixed-volume gradient [Ha/Bohr].
+    std::vector<double> adjoint;                 ///< Derivative with respect to each volume ratio [Ha].
+};
+
+/// @brief PBE-MBD@rsSCS energy [Hartree].
 /// @param Z Atomic numbers; positions and optional volume ratios match its size.
 /// @param pos_bohr Atomic positions [Bohr].
 /// @param cell_bohr Positive orthorhombic edges [Bohr] when periodic.
@@ -37,10 +44,13 @@ namespace internal
 /// @param a_fermi Positive Fermi steepness (PBE: 6).
 /// @param vol_ratio Optional positive finite V/V_free; empty means one.
 /// @param k_mesh Periodic mesh with positive components; null selects {2,2,2}.
+/// @param screened_alpha Optional static polarizabilities [Bohr³], written on success.
+/// @param derivatives Optional isolated partials, before response of the supplied ratios.
 /// @throws std::runtime_error for invalid physical input.
 double mbd_rsscs_energy(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos_bohr,
                         const double cell_bohr[3], bool periodic, double beta = 0.83, double a_fermi = 6.0,
-                        const std::vector<double>& vol_ratio = {}, const int* k_mesh = nullptr);
+                        const std::vector<double>& vol_ratio = {}, const int* k_mesh = nullptr,
+                        std::vector<double>* screened_alpha = nullptr, MbdDerivatives* derivatives = nullptr);
 
 } // namespace internal
 

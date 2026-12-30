@@ -5,8 +5,10 @@
 
 #include "atomiverse/cpu/scf/internal/cphf_pack.h"
 
+#include "atomiverse/cpu/scf/internal/x2c_hessian.h"
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -276,10 +278,12 @@ RealMatrix CphfPack::fock_response_(int x, const RealMatrix& Px) const
     return F + g_contraction(eri_, Px);
 }
 
-xt::xtensor<double, 2> CphfPack::hessian() const
+xt::xtensor<double, 2> CphfPack::hessian(const X2cHessian* x2c) const
 {
     if (!solved_)
         throw std::runtime_error("CphfPack::hessian: call solve() first");
+    if ((x2c != nullptr) != (pack_.W.size() != 0))
+        throw std::invalid_argument("CphfPack::hessian: X2C workspace and pVp integrals must be supplied together");
     const int n3 = 3 * natm_;
 
     // Converged density, Fock, and energy-weighted density.
@@ -298,28 +302,43 @@ xt::xtensor<double, 2> CphfPack::hessian() const
     // ── Skeleton second-derivative part ──────────────────────────────
     const IntegralSecondDerivPack d2{pack_};
     xt::xtensor<double, 2> H = xt::zeros<double>({n3, n3});
-    for (int A = 0; A < natm_; ++A)
+    std::exception_ptr failure;
+#pragma omp parallel for schedule(dynamic) if (x2c != nullptr)
+    for (int x = 0; x < n3; ++x)
     {
-        for (int di = 0; di < 3; ++di)
+        try
         {
-            for (int Bt = 0; Bt < natm_; ++Bt)
+            for (int y = 0; y <= x; ++y)
             {
-                for (int dj = 0; dj < 3; ++dj)
+                const int A = x / 3;
+                const int di = x % 3;
+                const int Bt = y / 3;
+                const int dj = y % 3;
+                RealMatrix core;
+                if (x2c)
+                    core = x2c->block(d2, x, y);
+                double acc = d2.d2V_nuc(A, di, Bt, dj);
+                for (int mu = 0; mu < n_; ++mu)
                 {
-                    double acc = d2.d2V_nuc(A, di, Bt, dj);
-                    for (int mu = 0; mu < n_; ++mu)
+                    for (int nu = 0; nu < n_; ++nu)
                     {
-                        for (int nu = 0; nu < n_; ++nu)
-                        {
-                            const double h2 = d2.d2T(A, di, Bt, dj, mu, nu) + d2.d2V(A, di, Bt, dj, mu, nu);
-                            acc += P(mu, nu) * h2 - W(mu, nu) * d2.d2S(A, di, Bt, dj, mu, nu);
-                        }
+                        const double h2 =
+                            x2c ? core(mu, nu) : d2.d2T(A, di, Bt, dj, mu, nu) + d2.d2V(A, di, Bt, dj, mu, nu);
+                        acc += P(mu, nu) * h2 - W(mu, nu) * d2.d2S(A, di, Bt, dj, mu, nu);
                     }
-                    H(3 * A + di, 3 * Bt + dj) += acc;
                 }
+                H(x, y) = H(y, x) = acc;
             }
         }
+        catch (...)
+        {
+#pragma omp critical(x2c_hessian_failure)
+            if (!failure)
+                failure = std::current_exception();
+        }
     }
+    if (failure)
+        std::rethrow_exception(failure);
     accumulate_two_electron_hessian(H, pack_, P);
 
     // ── CPHF response part: Tr[P^y F^{(x)}] − Tr[W^y S^{(x)}] ─────────

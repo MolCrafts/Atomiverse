@@ -1,7 +1,7 @@
 /// @file cpu/scf/internal/eom_ccsd_common.h
 /// @brief **PRIVATE** shared spin-orbital EOM-CCSD pieces: the τ amplitude, the
 ///        full Gauss–Stanton one-/two-body intermediates, and the dense dgeev
-///        glue used by EOM-EE / EA / IP / CC2 / SF.
+///        glue used by EOM-CC2 and EOM-SF.
 ///
 /// The intermediates are built by the constructor `EomImds(const CCSDSolution&)`. The ionization
 /// sector omits Wvvvo, Wvvvv and Wvovv.

@@ -266,6 +266,8 @@ AccReal compensated_xc_energy(const AccReal* point_energy, int nr, AccReal dV)
 // an exception thrown inside them would terminate.
 void require_builtin(cpu::xc::XCType xc)
 {
+    if (cpu::xc::internal::requires_tau(xc))
+        throw std::invalid_argument("PW XC: kinetic energy density is unavailable, use molecular RKS or UKS");
     if (xc == cpu::xc::XCType::WB97X)
         throw std::invalid_argument("PW XC: WB97X requires molecular RKS or UKS");
     if (xc == cpu::xc::XCType::PW92)
@@ -537,8 +539,11 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc, Quadrature quadrature)
 
 void XCBuilder::configure_spin(const PW& method)
 {
+    // Even fixed occupations can give signed grid samples. In an empty
+    // minority channel only the Fourier-truncated core contributes.
     signed_spin_ = (method.smearing() == electronic::Smearing::methfessel_paxton && method.mp_order() == 1) ||
-                   (rounded_pw92_ && method.smearing() == electronic::Smearing::gaussian);
+                   (rounded_pw92_ && (method.smearing() == electronic::Smearing::gaussian ||
+                                      method.smearing() == electronic::Smearing::none));
 }
 
 namespace

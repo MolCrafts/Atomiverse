@@ -1,9 +1,8 @@
 /// @file core/dispersion/dftd3_tables.h
 /// @brief Grimme DFT-D3 static parameter tables — plain C++ data, no parsing.
 ///
-/// The one copy of the D3 reference data in the code base. GPW, molecular
-/// D3(BJ), DFTB/xTB D3 and plane-wave D3 all read it through `D3Params`
-/// (core/dispersion/dftd3_parameters.h).
+/// Reduced reference set used by D3Params. The complete molecular and classical
+/// pair grids live in internal/dftd3_reference.h.
 ///
 /// PROVENANCE: Grimme, Antony, Ehrlich, Krieg, JCP 132, 154104 (2010); covalent
 /// radii Pyykko & Atsumi, Chem. Eur. J. 15, 188 (2009).

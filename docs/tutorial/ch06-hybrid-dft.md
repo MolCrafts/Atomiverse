@@ -80,6 +80,59 @@ The word "global" means the fraction is a single constant everywhere in
 space, as opposed to range-separated hybrids such as CAM-B3LYP, where it varies
 with interelectronic distance.
 
+### Changing only the full-range exchange
+
+Use `set_exact_exchange(a)` on molecular `atv.scf.RKS` or `atv.scf.UKS` to
+vary the dimensionless coefficient of full-range HF exchange. With PBE0
+this gives
+
+$$
+E_{\mathrm{xc}}(a) = a E_x^{\mathrm{HF}} + 0.75 E_x^{\mathrm{PBE}} + E_c^{\mathrm{PBE}}.
+$$
+
+The PBE exchange weight stays at 0.75 even at $a=0$, so that limit differs
+from pure PBE. Each solve relaxes the density for the selected coefficient.
+Analytic forces use the same coefficient. The example computes water
+energies in Hartree and forces in eV/Å, then restores stock PBE0.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+ks = atv.scf.RKS("STO-3G", "PBE0", max_iter=200)
+ks.set_grid("Fine")
+ks.set_convergence(1e-11, residual=1e-8)
+for a in (0.0, 0.40, None):
+    ks.set_exact_exchange(a)
+    result = ks.calc_energy(frame)
+    assert result.converged
+    print(ks.exact_exchange, result.energy_ha)
+    forces = ks.calc_forces(frame)
+```
+
+The read-only `exact_exchange` property reports the override. It returns
+`None` when the functional supplies the coefficient. Explicit values must
+be finite and nonnegative. For range-separated hybrids the additional
+long-range coefficient and screening parameter stay fixed. VV10 rejects
+every explicit override, including zero. Custom XC providers reject
+positive coefficients.
+
+After changing or clearing the override, call `ks.calc_energy(frame)`
+again before solving for excited states. Repeating the current setting
+or passing a value that the setter rejects preserves the converged reference.
+
 ## Original ωB97X
 
 [Chai and Head-Gordon (2008)](https://doi.org/10.1063/1.2834918)
@@ -123,14 +176,24 @@ Atomiverse selects a functional with the `XCType` enum
 |---|---|
 | LDA | `LSDA`, `PADE`, `PZ81`, `PW92` (correlation only) |
 | GGA | `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `BLYP`, `PW86PBE`, `OptB88VdW` |
-| global hybrid | `B3LYP`, `PBE0` |
+| global hybrid | `B3LYP`, `PBE0`, `M062X` |
 | double hybrid | `B2PLYP` |
 | range-separated hybrid | `CAMB3LYP`, `WB97X`, `WB97M` |
 
-The split between
-semi-local and exact exchange is handled cleanly: the grid engine's
-`evaluate_xc` returns only the **semi-local** part, and the Fock builder adds
-the HF-exchange admixture separately, weighted by the functional's fraction:
+The molecular grid engine evaluates the **semilocal** energy density
+and first derivatives with `BuiltinXc::evaluate`. The meta-GGAs `M062X`
+and `WB97M` need the orbital kinetic energy density τ in each batch.
+The scalar `evaluate_xc` interface has no τ argument and rejects both.
+The Fock builder adds exact exchange separately. For M06-2X it uses
+54% at all distances. The fitted semilocal exchange already includes
+its weight.
+
+In both RKS and UKS, the M06-2X same-spin correlation polynomial is
+damped near zero kinetic energy density. For each spin density \(n\)
+and its kinetic energy density \(\tau\), the multiplier is
+\(1-\exp[-(2\tau/(10^{-10} n^{5/3}))^2]\). The grid potential and
+analytic forces include the derivative of this factor. The rational
+same-spin term and the opposite-spin terms retain their original weights.
 
 ```cpp
 double a = cpu::xc::hybrid_exchange_fraction(cpu::xc::XCType::B3LYP); // 0.20

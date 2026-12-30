@@ -462,6 +462,31 @@ TEST(EwaldSum, AddForcesMatchesDirectTrigonometricSum)
     EXPECT_EQ(team.fz, got.fz);
 }
 
+TEST(EwaldSum, AddForcesPartitionsOneReciprocalShellWithoutForceWrites)
+{
+    // Unit cube, alpha = pi. Only the three positive axial modes survive.
+    // One charge at the origin gives S=1. Each mode contributes u=e^-1/pi
+    // and a virial u (I - 4 ee^T) along its unit direction e.
+    EwaldSum sum(ATV::units::pi, .25);
+    sum.rebuild(inv_cubic(1.));
+    ASSERT_EQ(sum.size(), 3u);
+    const StorageReal zero[] = {0.};
+    const StorageReal q[] = {1.};
+    const double sr[] = {1., 1., 1.};
+    const double si[] = {0., 0., 0.};
+    ATV::longrange::EwaldPhases ph;
+    sum.phases(zero, zero, zero, 1, ph);
+    std::array<double, 7> result{};
+    std::array<std::span<double>, 7> sites{};
+    for (std::size_t d = 0; d < sites.size(); ++d)
+        sites[d] = std::span(&result[d], 1);
+    sum.add_forces(ph, q, 1, 1., sr, si, nullptr, nullptr, nullptr, sites);
+    const double u = std::exp(-1.) / ATV::units::pi;
+    EXPECT_NEAR(result[0], 3 * u, 1e-14);
+    for (int d = 1; d <= 6; ++d)
+        EXPECT_NEAR(result[d], d <= 3 ? -u : 0., 1e-14);
+}
+
 TEST(EwaldSum, ReciprocalEnergyVirialMatchesDirectTrigonometricSum)
 {
     const GeneralCell c;

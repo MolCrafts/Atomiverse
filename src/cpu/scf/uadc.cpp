@@ -14,6 +14,7 @@
 
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/scf/internal/adc_integrals.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/spin_orbital_eri.h"
@@ -87,42 +88,6 @@ std::array<int, 2> sector_dimensions(const std::array<Orbitals, 2>& spaces, int 
     return dimensions;
 }
 
-double cache_error(const internal::IntegralView& ints, const SlaterDeterminant& det, const internal::ExactJK*& cache,
-                   std::optional<internal::ExactJK>& refined)
-{
-    // Refine screened quartets once. If the Cartesian Frobenius bound
-    // amplified by four MO transforms is significant, use exact ERIs.
-    double error = 0;
-    if (cache)
-    {
-        auto bound = cache->coulomb_cache_frobenius_bound();
-        if (bound && *bound > 1e-20)
-        {
-            refined.emplace(ints, *cache, 1e-26);
-            cache = &*refined;
-            bound = cache->coulomb_cache_frobenius_bound();
-        }
-        if (bound && *bound > 0)
-        {
-            double norm = 0;
-            for (Spin spin : {Spin::alpha, Spin::beta})
-            {
-                Matrix coeff = det.coefficients(spin);
-                if (ints.spherical())
-                    coeff = xt::linalg::dot(ints.c2s, coeff);
-                norm = std::max(norm, coefficient_norm_squared(coeff));
-            }
-            error = *bound * norm * norm;
-        }
-        if (!bound || !(error <= 1e-16))
-        {
-            cache = nullptr;
-            error = 0;
-        }
-    }
-    return error;
-}
-
 // Stream the full MP2 sum once per channel. Store only core rows for
 // X = t g^T, columns indexed by (d,l,e). The reversed unlike-spin view
 // updates the beta holes without a second transform or energy sum.
@@ -187,7 +152,7 @@ IPADC2Result ADC<UHF>::cvs_ip_adc2(std::optional<int> n_core, int n_states) cons
 
     const auto* cache = mf_.post_hf_coulomb_cache_();
     std::optional<internal::ExactJK> refined;
-    const double error = cache_error(ints, det, cache, refined);
+    const double error = internal::adc_cache_error(ints, det, cache, refined);
     Tensor dense;
     if (!cache && !ints.ERI.size())
         dense = ints.eri_working();

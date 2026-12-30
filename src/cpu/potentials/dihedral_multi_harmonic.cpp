@@ -38,6 +38,7 @@ DihedralMultiHarmonic::DihedralMultiHarmonic(std::vector<std::vector<double>> Cn
 
 void DihedralMultiHarmonic::build(const BuildContext& ctx)
 {
+    cache_.flat.reserve(5ULL * ctx.frame.capacity() * ctx.frame.meta.get(kDihedralPerAtom));
     int n_threads = 1;
 #ifdef _OPENMP
     n_threads = omp_get_max_threads();
@@ -64,6 +65,7 @@ void DihedralMultiHarmonic::compute(const LaunchContext& ctx)
     long long invalid = valid;
     if (rebuild)
     {
+        cache_.invalidate();
         cache_.flat.clear();
         cache_.dropped_at_build = 0;
         for (int i2 = 0; i2 < nlocal; ++i2)
@@ -71,7 +73,10 @@ void DihedralMultiHarmonic::compute(const LaunchContext& ctx)
             const int nd = num_dihedral[i2];
             for (int m = 0; m < nd; ++m)
             {
-                const int type = dihedral_type(i2, m);
+                const auto key = cache_.coefficient(dihedral_type(i2, m));
+                if (!key)
+                    continue;
+                const int type = *key;
                 if (type < 0 || static_cast<std::size_t>(type) >= Cn_.size())
                 {
                     invalid = std::max(invalid, static_cast<long long>(type));
@@ -107,7 +112,7 @@ void DihedralMultiHarmonic::compute(const LaunchContext& ctx)
     }
 #endif
     if (missing)
-        std::exchange(cache_, {}).require_complete(ctx, "DihedralMultiHarmonic");
+        cache_.require_complete(ctx, "DihedralMultiHarmonic");
     if (invalid != valid)
     {
         cache_.clear();

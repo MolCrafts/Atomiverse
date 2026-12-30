@@ -2,7 +2,7 @@
 /// @brief Unit tests of `cpu::md::QEq` (cpu/dynamics/qeq.h): constructor,
 ///        setter and `build()` checks, the accessors other code reads,
 ///        and the charges and energy of `launch()` and `run()` against the
-///        two-atom closed form and the direct sum of a periodic cell.
+///        two-atom closed form, periodic direct sum and shielded water charges.
 
 #include <gtest/gtest.h>
 
@@ -118,6 +118,54 @@ void expect_equal_electronegativity(const std::function<void(cpu::md::QEq&, cpu:
             }
             EXPECT_NEAR(qeq.net_charge(), 0.5, 1e-12);
         }
+    }
+}
+
+cpu::Frame water()
+{
+    constexpr double xyz[][3] = {{16.05, 16.02, 16.11}, {16.03, 16.80, 15.53}, {15.94, 15.28, 15.49}};
+    cpu::Frame frame(3);
+    frame.box = cpu::Box::cubic(32.);
+    for (int i = 0; i < 3; ++i)
+    {
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_type)[i] = i == 0 ? 1 : 2;
+        frame.span(kAtom_x)[i] = xyz[i][0];
+        frame.span(kAtom_y)[i] = xyz[i][1];
+        frame.span(kAtom_z)[i] = xyz[i][2];
+        frame.span(kAtom_charge)[i] = 1.;
+    }
+    return frame;
+}
+
+void expect_shielded_water(const auto& solve)
+{
+    // LAMMPS 22 Jul 2025 Update 4 (2025.7.22.4.0), units metal, periodic 32 Å cube,
+    // atom_style charge, pair_style zero 10, neighbor 2 bin. Type parameters below.
+    // fix eq all qeq/reaxff 1 0 10 1e-12 params maxiter 500
+    // gather_atoms("q", 1, 1) [e] after run 0, then set atom 3 x 16.24 and run 0.
+    constexpr double expected[][3] = {{-0.5117842036688979, 0.2557478619985834, 0.2560363416703144},
+                                      {-0.5078468714995208, 0.2568583499857721, 0.2509885215137487}};
+    auto frame = water();
+    cpu::md::QEq model(10.);
+    model.set_type(1, 8.5000, 17.9978, 1.0503);
+    model.set_type(2, 5.3200, 14.8732, 1.0206);
+    for (int step = 0; step < 2; ++step)
+    {
+        SCOPED_TRACE(step);
+        if (step == 1)
+            frame.span(kAtom_x)[2] = 16.24;
+        solve(model, frame, step);
+        ASSERT_EQ(model.charges().size(), 3u);
+        double total = 0.;
+        for (int i = 0; i < 3; ++i)
+        {
+            const double q = expected[step][i];
+            EXPECT_NEAR(frame.span(kAtom_charge)[i], q, 1.e-8 * std::abs(q)) << i;
+            EXPECT_NEAR(model.charges()[i], q, 1.e-8 * std::abs(q)) << i;
+            total += frame.span(kAtom_charge)[i];
+        }
+        EXPECT_LT(std::abs(total), 1.e-12);
     }
 }
 
@@ -491,4 +539,100 @@ TEST(QEq, PcgIterationsCountsActiveRightHandSidesAndResetsForDirectSolve)
     auto pair = diatomic(2.);
     model.run(pair, "lj");
     EXPECT_EQ(model.pcg_iterations(), (std::array<int, 2>{0, 0}));
+}
+
+TEST(QEq, SetTypeRejectsMixedOrInvalidShielding)
+{
+    cpu::md::QEq model(10);
+    for (double gamma : {0., -1., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_THROW(model.set_type(1, 4, 12, gamma), std::invalid_argument);
+    model.set_type(1, 4, 12, 1.);
+    EXPECT_THROW(model.set_type(2, 7, 14), std::invalid_argument);
+    EXPECT_THROW(model.set_total_charge(1), std::invalid_argument);
+    cpu::md::QEq point(10, 1);
+    EXPECT_THROW(point.set_type(1, 4, 12, 1.), std::invalid_argument);
+    point.set_type(1, 4, 12);
+    EXPECT_THROW(point.set_type(2, 7, 14, 1.), std::invalid_argument);
+}
+
+TEST(QEq, RunShieldedPairUsesFullHardnessAndTaper)
+{
+    // Neutral dimer: dE(q,-q)/dq = chi1-chi2 + (eta1+eta2-2H12)q.
+    // At half range the taper is 1/2. The mixed shielding volume is 1 Å³.
+    cpu::md::QEq model(4.);
+    model.set_type(1, 4, 17, 2.);
+    model.set_type(2, 7, 14, .5);
+    for (double r : {2., 4., 5., 38.})
+    {
+        auto f = diatomic(r);
+        model.run(f, "metal");
+        const double w = r == 2. || r == 38. ? 7.2 / std::cbrt(9.) : 0.;
+        const double q = 3 / (31 - 2 * w);
+        EXPECT_NEAR(f.span(kAtom_charge)[0], q, 1.e-12);
+        EXPECT_NEAR(f.span(kAtom_charge)[1], -q, 1.e-12);
+        EXPECT_NEAR(model.qeq_energy(), -1.5 * q, 1.e-12);
+        EXPECT_GT(model.pcg_iterations()[0], 0);
+    }
+}
+
+TEST(QEq, RunShieldedWaterTracksHydrogenDisplacement)
+{
+    expect_shielded_water([](cpu::md::QEq& model, cpu::Frame& frame, int) { model.run(frame, "metal"); });
+}
+
+TEST(QEq, RunShieldedIdenticalTypesAreNeutral)
+{
+    auto frame = water();
+    for (int i = 0; i < frame.nlocal(); ++i)
+        frame.span(kAtom_type)[i] = 2;
+    cpu::md::QEq model(10.);
+    model.set_type(2, 5.3200, 14.8732, 1.0206);
+    model.run(frame, "metal");
+    // Equal chi makes q = 0 stationary under the neutrality constraint.
+    for (int i = 0; i < frame.nlocal(); ++i)
+        EXPECT_NEAR(frame.span(kAtom_charge)[i], 0., 1.e-12);
+}
+
+TEST(QEq, LaunchShieldedWaterTracksHydrogenDisplacement)
+{
+    cpu::Context ctx;
+    ctx.units = units::from_style("metal");
+    const auto pairs = atv_test::all_pairs_half(3);
+    ctx.md.pair_list = &pairs;
+    expect_shielded_water([&](cpu::md::QEq& model, cpu::Frame& frame, int step) {
+        if (step == 0)
+            model.build({ctx, frame});
+        model.launch({ctx, frame, 0, step});
+    });
+}
+
+TEST(QEq, LaunchShieldedPairRequiresPhysicalUnitsAndCoveringList)
+{
+    auto f = diatomic(1.5);
+    cpu::Context ctx;
+    cpu::md::QEq model(10.);
+    model.set_type(1, 0, 17, 1.);
+    model.set_type(2, 0, 14, 1.);
+    EXPECT_THROW(model.build({ctx, f}), std::invalid_argument);
+    ctx.units = units::from_style("metal");
+    model.build({ctx, f});
+    EXPECT_THROW(model.launch({ctx, f, 0, 0}), std::runtime_error);
+    auto list = atv_test::all_pairs_half(2);
+    ctx.md.pair_list = &list;
+    model.launch({ctx, f, 0, 0});
+    EXPECT_EQ(model.pcg_iterations()[0], 0);
+    EXPECT_EQ(model.charges()[0], 0.);
+    EXPECT_EQ(model.charges()[1], 0.);
+}
+
+TEST(QEq, RunShieldedBreakdownPreservesFrameCharges)
+{
+    auto f = diatomic(1.);
+    f.span(kAtom_charge)[1] = 0.5;
+    cpu::md::QEq model(10.);
+    model.set_type(1, 1, 1, 1.);
+    model.set_type(2, -1, 1, 1.);
+    // Opposite electronegativities excite the negative eigenvalue eta-H12.
+    EXPECT_THROW(model.run(f, "metal"), std::runtime_error);
+    EXPECT_EQ(f.span(kAtom_charge)[1], 0.5);
 }

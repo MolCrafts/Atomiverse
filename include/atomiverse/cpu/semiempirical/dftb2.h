@@ -23,7 +23,12 @@
 namespace ATV::cpu::semiempirical
 {
 
-/// @brief Which static SK parameter set DFTB2 / DFTB3 uses.
+namespace internal
+{
+struct Dftb2PredictorProbe;
+}
+
+/// @brief Static SK parameter set for DFTB0, DFTB2 and DFTB3.
 ///
 /// Hubbard derivatives \(U^{\mathrm d}\) and collinear spin constants \(W\)
 /// are **not** part of the SK set: the caller gives them through
@@ -54,6 +59,14 @@ enum class DftbBoundary
     /// 3-D lattice: image-summed \(H^0\)/\(S\)/repulsive inside the SK cutoff
     /// and an **Ewald-summed** \(\gamma\).
     lattice = 1,
+};
+
+/// @brief One element's on-site shell integrals in row-major order (s, p).
+struct DftbOnsiteIntegral
+{
+    int z;                     ///< Atomic number (H, C, N or O).
+    std::vector<double> uu_ha; ///< Parallel-spin integrals [Ha].
+    std::vector<double> ud_ha; ///< Opposite-spin integrals [Ha].
 };
 
 /// @brief D3(BJ) dispersion correction of `DFTB2`, with the published
@@ -108,8 +121,8 @@ struct DftbD3
 ///   intensive cell stress is `last_stress()` [eV/Å³], with the extensive
 ///   virial on `kStress` [eV]: the pair virial of the same image bond terms.
 /// - `DftbSkSet::ThreeOb`: `basis_data/dftb_3ob_tables.h` 3ob-3-1 radial H/S +
-///   repulsive (Gaus et al., JCTC 2013; organic CHNO). Neutral closed-shell
-///   clusters and fully periodic Γ cells. The latter require 0 K, sum the
+///   repulsive (Gaus et al., JCTC 2013; organic CHNO). Closed-shell neutral or ionic
+///   clusters and neutral periodic Γ cells. The latter require 0 K, sum the
 ///   undamped second-order charge interaction by Ewald and include self-images
 ///   in the analytic cell stress. An attached run needs a full NeighborList
 ///   covering neighbor_cutoff().
@@ -150,10 +163,10 @@ struct DftbD3
 /// `cpu::Semiempirical` (the Component identity) must be the FIRST base: the Python binding upcasts
 /// without a pointer adjustment, so the `Component` subobject must sit at offset zero.
 ///
-/// SccControls: the tolerance bounds the change of every atomic charge and
-/// active spin [e]; the cap defaults to 50 iterations and β to 0.3, which
-/// converges every in-tree case in ≤ 14 iterations. β ≳ 0.7 stops converging
-/// for hydrogen-bonded systems.
+/// The SCC tolerance bounds the change in every atomic charge, active spin
+/// and independent on-site population matrix element [e]. The default cap
+/// is 50 iterations and the default mixing fraction β is 0.3. Hydrogen-bonded
+/// systems can fail to converge for β ≳ 0.7.
 class DFTB2 : public cpu::Semiempirical,
               public cpu::Driver<ATV::scc::Phase>,
               public cpu::QmEvaluator,
@@ -181,16 +194,18 @@ class DFTB2 : public cpu::Semiempirical,
     [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
 
     /// @brief SCC-DFTB2.
-    /// @param sk_set Slater–Koster parameter set. ThreeOb covers neutral
-    ///        closed-shell clusters and Γ lattices.
+    /// @param sk_set Slater–Koster parameter set. ThreeOb covers closed-shell
+    ///        molecules and neutral closed-shell Γ lattices at 0 K.
     /// @param boundary Cluster or lattice Hamiltonian. A Frame always carries
     ///        a Box, so the box alone cannot say whether the caller means a
     ///        crystal or a molecule in a large empty cell. A declared cell
     ///        counts as a lattice; an isolated molecule must say `cluster`.
-    /// @param charge Net molecular charge [e].
+    /// @param charge Net molecular charge [e]. Positive values remove electrons.
+    ///        For ThreeOb the resulting count must be even and fit the basis.
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless), >= 1.
     /// @param electronic_temperature Fermi temperature [K], finite and >= 0.
-    ///        A positive value needs a closed-shell cluster.
+    ///        A positive value needs a closed shell. Periodic mio uses one
+    ///        chemical potential across the mesh at fixed electron count.
     /// @throws std::invalid_argument for a value out of range or a combination
     ///         that has no implementation.
     explicit DFTB2(DftbSkSet sk_set, DftbBoundary boundary = DftbBoundary::lattice, int charge = 0,
@@ -243,6 +258,8 @@ class DFTB2 : public cpu::Semiempirical,
     /// Folding ±k changes neither energy nor forces, because the folded entry
     /// stands for its own conjugate partner (\(P(-k)=\overline{P(k)}\)). The
     /// full mesh also arms the imaginary-residue check of the gradient.
+    /// At positive electronic temperature, changing the mesh clears the
+    /// previous results and SCC convergence status.
     /// @param k_points Mesh with at least one point per axis. Default Γ alone,
     ///        which uses the real solver.
     /// @throws std::invalid_argument for an empty axis, or for a cluster or ThreeOb with
@@ -251,6 +268,16 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief Brillouin-zone sampling.
     /// @return Monkhorst–Pack mesh.
     [[nodiscard]] const ATV::electronic::MonkhorstPack& k_points() const { return k_points_; }
+
+    /// @brief Mix orbital Mulliken blocks and include their projected on-site energy and forces.
+    /// @param rows One row per species, or nullopt to disable. Each spin matrix is symmetric
+    ///        with zero ss, one entry for H and four (ss, sp, ps, pp) otherwise [Ha].
+    /// @throws std::invalid_argument for invalid tables or outside restricted mio clusters
+    ///         at 0 K without Hubbard U or periodic dispersion. No stress or TD response.
+    void set_onsite_correction(std::optional<std::vector<DftbOnsiteIntegral>> rows);
+    /// @brief Current on-site table.
+    /// @return Shell integrals [Ha], or nullopt when disabled.
+    [[nodiscard]] const std::optional<std::vector<DftbOnsiteIntegral>>& onsite_correction() const { return onsite_; }
 
     /// @brief Set the on-site parameters that go with the spin and Hubbard terms.
     ///
@@ -296,11 +323,12 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return Values [eV]; zero where the correction is off.
     [[nodiscard]] const std::array<double, 96>& u_eff() const { return u_eff_; }
 
-    /// @brief Restricted Gamma occupations of the last solve.
-    /// @return Electrons per orbital, empty outside restricted Gamma, valid
-    ///         until the next evaluation.
+    /// @brief Restricted occupations at Gamma or on a thermal mesh.
+    /// @return Unweighted electrons per orbital [0,2] in sampled point order,
+    ///         band index fastest. Empty for open shells and zero-temperature
+    ///         meshes beyond Gamma. Valid until evaluation or mesh change.
     std::span<const double> last_occupations() const { return occupations_; }
-    /// @brief Sum of the last restricted occupations.
+    /// @brief Sum of the reported occupations with k-point weights.
     /// @return Electron count [e].
     double last_electron_count() const;
     /// @brief Last electronic entropy.
@@ -327,7 +355,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief Evaluate and overwrite energy, charges and forces.
     /// @param frame Geometry and physical output fields.
     void calc_forces(Frame& frame) override;
-    /// @brief Evaluate energy, charges and cell stress.
+    /// @brief Evaluate free energy, charges and mechanical cell stress at fixed N and T.
     /// @param frame Geometry; kStress receives the extensive virial [eV].
     /// @return Intensive Voigt stress in Frame pressure units [eV/Å³ without
     ///         units].
@@ -427,7 +455,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// This and the other `last_e_*` terms use the units of last_energy().
     double last_e_disp() const { return in_frame_units_(e_disp_); }
 
-    /// @brief Last band-structure energy \(\sum_i n_i \varepsilon_i\).
+    /// @brief Last band-structure energy \(\sum_k w_k\sum_i n_{ki} \varepsilon_{ki}\).
     ///
     /// The band energy, k-weighted on a mesh and summed over both spin channels
     /// when open shell. It is **not** \(\mathrm{Tr}(\rho H^0)\): the SCC shift
@@ -450,7 +478,7 @@ class DFTB2 : public cpu::Semiempirical,
     double last_e_u() const { return in_frame_units_(e_u_); }
 
     /// @brief Largest absolute SCC input-output change at exit [e] over atomic
-    /// charges and active spins (atomic for HOAO, per shell for resolved spin).
+    /// charges, active spins and independent on-site block elements when enabled.
     double last_scc_residual() const { return scc_residual_; }
 
     /// @brief Last intensive Voigt stress, as returned by stress().
@@ -542,7 +570,9 @@ class DFTB2 : public cpu::Semiempirical,
     void compute(Frame& frame, bool forces, bool stress, bool history_step, const LaunchContext* mounted);
     void publish(Frame& frame, bool forces, bool stress, bool accumulate) const;
     void accept_units(const Frame& frame);
+    void invalidate_results();
     [[nodiscard]] bool has_hubbard_u() const;
+    friend struct internal::Dftb2PredictorProbe;
     struct Workspace;
     DftbSkSet sk_set_;
     DftbBoundary boundary_;
@@ -556,6 +586,7 @@ class DFTB2 : public cpu::Semiempirical,
     std::vector<basis_data::DftbSpinConstant> spin_w_ha_;
     bool shell_resolved_spin_ = false;
     std::array<double, 96> u_eff_{};
+    std::optional<std::vector<DftbOnsiteIntegral>> onsite_;
     std::unique_ptr<Workspace> workspace_;
     std::vector<double> occupations_;
     double entropy_ = 0, internal_energy_ = 0;

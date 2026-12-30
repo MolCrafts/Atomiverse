@@ -2,7 +2,7 @@
 /// @brief Semiempirical bindings: the NDDO methods, GFN-xTB, IPEA-xTB, DFTB
 ///        and the AM1-BCC / ABCG2 charge model.
 ///
-/// Every method has the same entries: `calc_energy(frame)` writes energy and charges
+/// StdaXtb solves a singlet eigenproblem on an owned snapshot. For evaluators, `calc_energy(frame)` writes energy and charges
 /// to the borrowed molpy.Frame, `calc_forces(frame)` also writes and returns the
 /// forces, and the `last_*()` methods read the results of the last evaluation
 /// (`method_entry.h`).
@@ -16,6 +16,7 @@
 #include "result_array.h"
 
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -25,6 +26,7 @@
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/string_view.h>
+#include <nanobind/stl/variant.h>
 #include <nanobind/stl/vector.h>
 
 #include "atomiverse/core/frame_schema.h"
@@ -45,6 +47,7 @@
 #include "atomiverse/cpu/semiempirical/mndo.h"
 #include "atomiverse/cpu/semiempirical/pm3.h"
 #include "atomiverse/cpu/semiempirical/rm1.h"
+#include "atomiverse/cpu/semiempirical/stda_xtb.h"
 #include "atomiverse/cpu/task/task_spec.h"
 
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
@@ -172,6 +175,16 @@ void bind_gfn1(nb::module_& m, const char* name, const char* device)
     bind_last_results(cls);
     bind_last_scc(cls);
     bind_last_thermal(cls);
+    if constexpr (std::is_same_v<Method, cpu::semiempirical::GFN1>)
+    {
+        cls.def(
+               "last_orbital_energies",
+               [](const Method& method) { return to_vector_array(method.last_orbital_energies()); },
+               "Owned copy of all accepted spatial levels in ascending order [eV]. Empty before success, "
+               "after failure or after an SCC control change.")
+            .def("last_homo_lumo_gap", &Method::last_homo_lumo_gap,
+                 "Gap [eV] at the integer alpha count before smearing. NaN without a spectrum or frontier pair.");
+    }
 }
 
 template <class AM1BCCCharges>
@@ -267,6 +280,7 @@ void bind_semiempirical(nb::module_& m)
     using cpu::semiempirical::DFTB0;
     using cpu::semiempirical::DFTB2;
     using cpu::semiempirical::DftbBoundary;
+    using cpu::semiempirical::DftbOnsiteIntegral;
     using cpu::semiempirical::DftbSkSet;
     using cpu::semiempirical::GFN0;
     using cpu::semiempirical::TdDftbChannel;
@@ -318,7 +332,7 @@ void bind_semiempirical(nb::module_& m)
 
     nb::class_<GFN0, cpu::Component> gfn0(
         m, "GFN0",
-        "Non-SCC GFN0-xTB for isolated H/C/N/O molecules with restricted "
+        "Non-SCC GFN0-xTB for isolated H/C/N/O/P/S molecules with restricted "
         "integer occupations at 0 K. Set multiplicity to one plus the number of unpaired electrons. Every evaluation "
         "replaces the atom charges with Hamiltonian EEQ charges (e).");
     gfn0.def(nb::init<int, int>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1)
@@ -329,19 +343,28 @@ void bind_semiempirical(nb::module_& m)
 
     using cpu::semiempirical::IPEA;
     nb::class_<IPEA, cpu::Component> ipea(m, "IPEA",
-                                          "Closed-shell H/C/N/O IPEA-xTB. SCC failure raises RuntimeError. Call "
+                                          "Restricted H/C/N/O IPEA-xTB free energy at 300 K, including open shells. "
+                                          "SCC failure raises RuntimeError. Call "
                                           "set_compute_vip or set_compute_vea for the vertical ionization energy or "
                                           "electron affinity. For isolated NVE dynamics pass the method to "
                                           "MD.set_evaluator, for vibrations to Hessian.set_evaluator, which "
                                           "copies the ground-state settings.");
     ipea.def(nb::init<int, int>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1)
         .def_prop_ro("charge", &IPEA::charge, "Net molecular charge [e].")
-        .def_prop_ro("multiplicity", &IPEA::multiplicity, "Spin multiplicity 2S+1; always 1.")
+        .def_prop_ro("multiplicity", &IPEA::multiplicity, "Parent spin multiplicity 2S+1.")
         .def("set_compute_vip", &IPEA::set_compute_vip, nb::arg("enabled"),
+             nb::arg("daughter_multiplicity") = nb::none(),
+             "Choose parent multiplicity ±1 (default lower positive value). Omit when disabled. "
              "Also solve the ion with one electron less for the vertical ionization energy.")
         .def("set_compute_vea", &IPEA::set_compute_vea, nb::arg("enabled"),
+             nb::arg("daughter_multiplicity") = nb::none(),
+             "Choose parent multiplicity ±1 (default lower positive value). Omit when disabled. "
              "Also solve the ion with one electron more for the vertical electron affinity.")
+        .def_prop_ro("vip_multiplicity", &IPEA::vip_multiplicity,
+                     "Resolved daughter multiplicity or None when disabled.")
         .def_prop_ro("compute_vip", &IPEA::compute_vip, "Whether the ionization energy is computed.")
+        .def_prop_ro("vea_multiplicity", &IPEA::vea_multiplicity,
+                     "Resolved daughter multiplicity or None when disabled.")
         .def_prop_ro("compute_vea", &IPEA::compute_vea, "Whether the electron affinity is computed.")
         .def("last_vip", &IPEA::last_vip,
              "Vertical ionization energy in the units of last_energy(); NaN "
@@ -371,10 +394,14 @@ void bind_semiempirical(nb::module_& m)
 
     using cpu::semiempirical::GFN2;
     nb::class_<GFN2, cpu::Component> gfn2(
-        m, "GFN2", "Closed-shell H/C/N/O/F GFN2-xTB. Lattice mode requires a neutral 3D periodic cell at Gamma.");
+        m, "GFN2", "Closed-shell H/C/N/O/F/P/S GFN2-xTB. Lattice mode requires a neutral 3D periodic cell at Gamma.");
     gfn2.def(nb::init<int, DftbBoundary>(), nb::arg("charge") = 0, nb::arg("boundary") = DftbBoundary::cluster)
         .def_prop_ro("boundary", &GFN2::boundary)
-        .def_prop_ro("charge", &GFN2::charge, "Net molecular charge [e].");
+        .def_prop_ro("charge", &GFN2::charge, "Net molecular charge [e].")
+        .def("set_electric_field", &GFN2::set_electric_field, nb::arg("field"),
+             "Replace the static Cartesian electric field [Eh/(e·Bohr)] at the input coordinate origin. "
+             "Pass (0, 0, 0) to remove it. Nonzero fields require cluster boundary.")
+        .def_prop_ro("electric_field", &GFN2::electric_field, "Uniform electric field [Eh/(e·Bohr)], initially zero.");
     bind_scc_controls(gfn2);
     bind_entries(gfn2);
     bind_cell_stress(gfn2);
@@ -382,7 +409,7 @@ void bind_semiempirical(nb::module_& m)
     bind_last_scc(gfn2);
 
     nb::enum_<DftbSkSet>(m, "DftbSkSet",
-                         "Which static Slater-Koster parameter set DFTB2 / "
+                         "Which static Slater-Koster parameter set DFTB0 / DFTB2 / "
                          "DFTB3 uses. Both mio and 3ob are transcribed into "
                          "the library; there is no runtime .skf reader. "
                          "Hubbard U^d and collinear W are NOT part of the "
@@ -391,9 +418,19 @@ void bind_semiempirical(nb::module_& m)
         .value("mio", DftbSkSet::MioSketch,
                "DFTB.org mio-1-1 H/C/N/O — onsite energies, Hubbard U, the "
                "two-centre grids and the spline repulsive.")
-        .value("threeob", DftbSkSet::ThreeOb,
-               "DFTB.org 3ob-3-1 organic CHNO. DFTB2 accepts neutral closed-shell "
-               "clusters and fully periodic Gamma cells at zero temperature.");
+        .value(
+            "threeob", DftbSkSet::ThreeOb,
+            "DFTB.org 3ob-3-1 organic CHNO. DFTB0 accepts neutral closed-shell clusters. "
+            "DFTB2 accepts closed-shell molecules and ions, and neutral closed-shell Gamma cells at zero temperature.");
+
+    nb::class_<DftbOnsiteIntegral>(
+        m, "DftbOnsiteIntegral",
+        "Symmetric on-site shell matrices [Hartree], flattened ss, sp, ps, pp or just ss for H.")
+        .def(nb::init<int, std::vector<double>, std::vector<double>>(), nb::arg("z"), nb::arg("uu_ha"),
+             nb::arg("ud_ha"))
+        .def_ro("z", &DftbOnsiteIntegral::z, "Atomic number.")
+        .def_ro("uu_ha", &DftbOnsiteIntegral::uu_ha, "Parallel-spin integrals [Hartree].")
+        .def_ro("ud_ha", &DftbOnsiteIntegral::ud_ha, "Opposite-spin integrals [Hartree].");
 
     nb::class_<DftbSpinConstant>(m, "DftbSpinConstant",
                                  "One element's shell-resolved collinear spin constants W^A_ll' "
@@ -419,6 +456,35 @@ void bind_semiempirical(nb::module_& m)
     m.attr("kDftbSpinConstantsPbeHa") = nb::cast(cpu::semiempirical::basis_data::kDftbSpinConstantsPbeHa);
     m.attr("kDftbSpinConstantsLdaHa") = nb::cast(cpu::semiempirical::basis_data::kDftbSpinConstantsLdaHa);
 
+    using cpu::semiempirical::StdaXtb;
+    using cpu::semiempirical::StdaXtbResult;
+    nb::class_<StdaXtbResult>(m, "StdaXtbResult", "Vertical singlet sticks and selected configurations.")
+        .def_prop_ro("pair_occ", &StdaXtbResult::pair_occ, "Zero-based occupied MO indices, primary pairs first.")
+        .def_prop_ro("pair_virt", &StdaXtbResult::pair_virt, "Zero-based virtual MO indices in the full basis.")
+        .def_prop_ro("n_primary", &StdaXtbResult::n_primary, "Pair count before perturbative promotion.")
+        .def_prop_ro("gap_ev", &StdaXtbResult::gap_ev, "Shifted gaps [eV] in selected pair order.")
+        .def_prop_ro("energy_ev", &StdaXtbResult::energy_ev, "Ascending excitation energies [eV].")
+        .def_prop_ro("oscillator_strength", &StdaXtbResult::oscillator_strength,
+                     "Dimensionless strengths including dark roots.")
+        .def_prop_ro("residual_ha", &StdaXtbResult::residual_ha, "Residual norm per root [Ha].");
+    nb::class_<StdaXtb>(m, "StdaXtb",
+                        "Prepare isolated neutral H/C/N/O closed-shell singlets at 0 K from a Frame snapshot.")
+        .def(
+            "__init__",
+            [](StdaXtb* self, nb::object frame_obj, double cutoff, double threshold) {
+                require_no_launcher();
+                auto fref = borrow_molpy_frame(std::move(frame_obj));
+                auto work = cpu::from_molpy(*fref);
+                nb::gil_scoped_release release;
+                new (self) StdaXtb(work, cutoff, threshold);
+            },
+            nb::arg("frame"), nb::arg("energy_cutoff_ev"), nb::arg("pt_threshold_ha") = 1e-4,
+            "Use a positive cutoff [eV] and nonnegative PT2 promotion threshold [Ha]. Leaves the Frame unchanged.")
+        .def_prop_ro("energy_cutoff_ev", &StdaXtb::energy_cutoff_ev, "Inclusive upper energy bound [eV].")
+        .def_prop_ro("pt_threshold_ha", &StdaXtb::pt_threshold_ha, "PT2 promotion threshold [Ha].")
+        .def("solve", &StdaXtb::solve, nb::arg("n_states"), nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest positive singlets through the cutoff. Raises ValueError for unavailable counts.");
+
     nb::enum_<TdDftbChannel>(m, "TdDftbChannel", "Closed-shell TD-DFTB spin symmetry.")
         .value("singlet", TdDftbChannel::singlet)
         .value("triplet", TdDftbChannel::triplet);
@@ -440,18 +506,24 @@ void bind_semiempirical(nb::module_& m)
         .def_ro("channel", &TdDftbResult::channel)
         .def_ro("coupling_scale", &TdDftbResult::coupling_scale);
 
+    bind_monkhorst_pack(m);
+    bind_k_point_list(m);
     using cpu::semiempirical::DFTB3;
     m.attr("k3obHubbardDerivsHa") = nb::cast(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
     nb::class_<DFTB3> dftb3(m, "DFTB3",
                             "Neutral closed-shell CHNO. Choose threeob for cluster "
-                            "(default) or lattice Γ Ewald and call set_hubbard_derivatives. "
+                            "(default) or lattice Ewald (Gamma by default) and call set_hubbard_derivatives. "
                             "Both use hydrogen damping with exponent 4.0 by default. "
                             "Call set_hydrogen_damping(3.5) or set_hydrogen_damping(None). Pass the "
                             "method to Evaluate.set_evaluator for a driver run.");
     dftb3.def(nb::init<DftbSkSet>(), nb::arg("sk_set"))
         .def(nb::init<DftbSkSet, DftbBoundary>(), nb::arg("sk_set"), nb::arg("boundary"))
         .def_prop_ro("sk_set", &DFTB3::sk_set, "Slater-Koster parameter set.")
-        .def_prop_ro("boundary", &DFTB3::boundary, "Cluster or periodic Γ lattice. MioSketch is always a lattice.")
+        .def_prop_ro("boundary", &DFTB3::boundary, "Cluster or periodic lattice. MioSketch requires Gamma.")
+        .def_prop_ro("neighbor_cutoff", &DFTB3::neighbor_cutoff, "Required periodic mesh neighbor cutoff [Å].")
+        .def("set_k_points", &DFTB3::set_k_points, nb::arg("sampling"),
+             "Sample periodic threeob at 0 K with a MonkhorstPack mesh or a KPointList of nonnegative weights.")
+        .def_prop_ro("k_points", &DFTB3::k_points, nb::rv_policy::copy, "Configured sampling, Gamma by default.")
         .def("set_hydrogen_damping", &DFTB3::set_hydrogen_damping, nb::arg("exponent").none(),
              "Set a finite positive exponent for 3ob X-H and H-H screening (default 4.0) in clusters or lattices. "
              "Pass None to keep full third order without damping. MioSketch accepts only None.")
@@ -501,10 +573,17 @@ void bind_semiempirical(nb::module_& m)
         .def_ro("s8", &DftbD3::s8, "C8 scale (dimensionless).")
         .def_ro("a1", &DftbD3::a1, "BJ radius scale (dimensionless).")
         .def_ro("a2", &DftbD3::a2, "BJ radius offset [Bohr].");
-    bind_monkhorst_pack(m);
     nb::class_<DFTB0, cpu::Component> dftb0(
-        m, "DFTB0", "Neutral closed-shell mio-1-1 tight binding. A lattice requires a global gap above 1e-8 Hartree.");
-    dftb0.def(nb::init<DftbBoundary>(), nb::arg("boundary") = DftbBoundary::cluster)
+        m, "DFTB0",
+        "Neutral closed-shell tight binding with mio-1-1 (default) or 3ob-3-1 (clusters only). "
+        "A mio lattice requires a global gap above 1e-8 Hartree.");
+    dftb0
+        .def(nb::init<DftbBoundary, DftbSkSet>(), nb::arg("boundary") = DftbBoundary::cluster,
+             nb::arg("sk_set") = DftbSkSet::MioSketch)
+        .def_prop_ro("sk_set", &DFTB0::sk_set, "Slater-Koster parameter set.")
+        .def_prop_ro("neighbor_cutoff", &DFTB0::neighbor_cutoff,
+                     "3ob reach in Å, available before build. Zero for mio clusters. "
+                     "For mio lattices, zero until prepared, then in Frame length units.")
         .def_prop_ro("boundary", &DFTB0::boundary, "Cluster or lattice Hamiltonian.")
         .def("set_k_points", &DFTB0::set_k_points, nb::arg("k_points"), "Select a Monkhorst-Pack mesh for a lattice.")
         .def_prop_ro("k_points", &DFTB0::k_points, nb::rv_policy::copy, "Mesh, Gamma by default.")
@@ -547,8 +626,13 @@ void bind_semiempirical(nb::module_& m)
              "spin multiplicity 2S+1 and electronic_temperature [K]. A "
              "declared cell counts as a lattice, so an isolated molecule must "
              "say boundary=cluster. A positive temperature needs a "
-             "closed-shell cluster. Threeob requires a neutral closed shell. Its lattice "
-             "uses undamped second-order SCC at Gamma and needs a NeighborList in a driver.")
+             "closed shell. Lattice mio shares one chemical potential across k points. "
+             "For threeob, positive charge removes electrons and negative charge "
+             "adds them. The singlet count must be even and fit the basis. At positive temperature "
+             "energy, forces and stress use the Mermin free energy at fixed electron count. "
+             "A threeob lattice must be neutral "
+             "and closed-shell at 0 K. It uses undamped second-order SCC at Gamma and needs a "
+             "NeighborList in a driver.")
         .def_prop_ro("neighbor_cutoff", &DFTB2::neighbor_cutoff, "Maximum periodic 3ob and D3 cutoff [Å].")
         .def_prop_ro("sk_set", &DFTB2::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("boundary", &DFTB2::boundary, "Cluster or lattice Hamiltonian (see DftbBoundary).")
@@ -557,6 +641,12 @@ void bind_semiempirical(nb::module_& m)
                      "Spin multiplicity 2S+1. Anything but 1 runs the collinear "
                      "spin-polarized path and needs the constants of set_spin.")
         .def_prop_ro("electronic_temperature", &DFTB2::electronic_temperature, "Electronic temperature [K].")
+        .def("set_onsite_correction", &DFTB2::set_onsite_correction, nb::arg("rows").none(),
+             "Supply DftbOnsiteIntegral rows for every element or None to disable. Restricted mio clusters at 0 K "
+             "without U, periodic D3, stress or TD response. Both ss entries must be zero. "
+             "The SCC tolerance applies to each block entry and each atomic charge (block trace change).")
+        .def_prop_ro("onsite_correction", &DFTB2::onsite_correction, nb::rv_policy::copy,
+                     "Copy of the on-site integral rows [Hartree], or None.")
         .def("set_spin", &DFTB2::set_spin, nb::arg("w_ha") = std::vector<DftbSpinConstant>{},
              nb::arg("shell_resolved") = false, nb::arg("u_eff") = std::array<double, 96>{},
              "Set the on-site spin and Hubbard parameters together. w_ha are the "
@@ -573,7 +663,8 @@ void bind_semiempirical(nb::module_& m)
         .def_prop_ro("u_eff", &DFTB2::u_eff, "Effective Hubbard parameter per atomic number [eV].")
         .def("set_k_points", &DFTB2::set_k_points, nb::arg("k_points"),
              "Sample the Brillouin zone on a MonkhorstPack mesh. More than Gamma "
-             "needs mio with boundary=lattice.")
+             "needs mio with boundary=lattice. At positive electronic temperature, changing "
+             "the mesh clears the last results and SCC convergence status.")
         .def_prop_ro("k_points", &DFTB2::k_points, nb::rv_policy::copy, "Monkhorst-Pack mesh; Gamma by default.")
         .def("set_dispersion", &DFTB2::set_dispersion, nb::arg("d3").none(),
              "Add the DFT-D3(BJ) correction with the given DftbD3 parameters; None removes it.")
@@ -617,7 +708,7 @@ void bind_semiempirical(nb::module_& m)
             "512 pairs maximum). Scale 0 gives bare gaps. Triplets require "
             "the constants of set_spin. A zero or negative squared excitation energy raises RuntimeError.")
         .def("last_e_band", &DFTB2::last_e_band,
-             "Band-structure energy sum(n_i eps_i). This and the other "
+             "Band-structure energy sum(w_k n_ki eps_ki). This and the other "
              "last_e_* terms use the units of last_energy().")
         .def("last_e_scc", &DFTB2::last_e_scc, "Second-order charge-fluctuation energy.")
         .def("last_e_rep", &DFTB2::last_e_rep,

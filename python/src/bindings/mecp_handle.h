@@ -1,5 +1,5 @@
 #pragma once
-#include "atomiverse/cpu/minimize/internal/search_frame.h"
+#include "atomiverse/cpu/frame/internal/search_frame.h"
 #include "atomiverse/cpu/path/mecp.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "path_evaluator.h"
@@ -58,7 +58,7 @@ struct PythonMECP
         a.require_idle();
         ready = false;
         auto ref = borrow_molpy_frame(input);
-        auto frame = cpu::minimizer::internal::import_search_frame(*ref);
+        auto frame = cpu::internal::import_search_frame(*ref);
         method->set_units(units::frame_profile(frame));
         a.prototype = b.prototype = input.attr("copy")();
         BigInt updates = 0;

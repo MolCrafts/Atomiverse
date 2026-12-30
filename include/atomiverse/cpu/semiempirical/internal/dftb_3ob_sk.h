@@ -22,6 +22,7 @@ inline double sk_cutoff_3ob(int a, int b)
     const auto& pair = pair_3ob(a, b);
     return pair.grid * pair.n_grid + 1.;
 }
+double rep_3ob_dr(const Dftb3obPair& p, double r_bohr);
 double rep_3ob(const Dftb3obPair& p, double r_bohr);
 void fill_sk_block_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb, int za, int zb, double dx, double dy,
                        double dz, double r, linalg::RealMatrix& H0, linalg::RealMatrix& S, int ia0, int ib0);
@@ -44,12 +45,12 @@ struct ForceScratch3ob
 
 class DftbImages;
 class Dftb3Lattice;
-void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ,
-                         const std::vector<const Dftb3obElement*>& el, const std::vector<int>& ao0,
-                         const std::vector<int>& Z, const std::vector<double>& x_b, const std::vector<double>& y_b,
-                         const std::vector<double>& z_b, const std::vector<double>& dq, const linalg::RealMatrix& C,
-                         const linalg::RealVector& eps, AccReal* fx, AccReal* fy, AccReal* fz, bool want_forces,
+class Dftb3KMesh;
+void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<const Dftb3obElement*>& el,
+                         const std::vector<int>& ao0, const std::vector<int>& Z, const std::vector<double>& x_b,
+                         const std::vector<double>& y_b, const std::vector<double>& z_b, const std::vector<double>& dq,
+                         AccReal* fx, AccReal* fy, AccReal* fz, bool want_forces,
                          double* stress_voigt /* nullable, length 6 */, double vol_a3, const Dftb3Scc* third,
                          const std::vector<double>& dV, const linalg::RealMatrix& P, Dftb3Lattice* lattice = nullptr,
-                         bool weighted_ready = false, const DftbImages* images = nullptr);
+                         const Dftb3KMesh* mesh = nullptr, const DftbImages* images = nullptr);
 } // namespace ATV::cpu::semiempirical::internal

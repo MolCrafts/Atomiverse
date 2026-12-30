@@ -2,6 +2,7 @@
 /// Increments are packed without redundant amplitudes.
 #include "atomiverse/cpu/scf/internal/uccsd_cycle.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
+#include "atomiverse/cpu/scf/internal/fitted_mo.h"
 #include "atomiverse/cpu/scf/internal/spin_orbital_integrals.h"
 #include <algorithm>
 #include <cblas.h>
@@ -13,8 +14,9 @@ namespace ATV::cpu::scf::internal
 {
 namespace
 {
-/// @brief Fill the six independent occupied and virtual blocks.
-void gather_blocks(const SpinOrbitalIntegrals& g, CCSDSolution& solution)
+/// Fill only blocks with occupied indices. The fitted route never constructs a virtual quartet.
+template <class Integrals>
+void occupied_blocks(const Integrals& g, CCSDSolution& solution)
 {
     const int no = solution.no;
     const int nv = solution.nv;
@@ -30,8 +32,6 @@ void gather_blocks(const SpinOrbitalIntegrals& g, CCSDSolution& solution)
     ovov = xt::zeros<double>({No, Nv, No, Nv});
     auto& ovvv = solution.ovvv;
     ovvv = xt::zeros<double>({No, Nv, Nv, Nv});
-    auto& vvvv = solution.vvvv;
-    vvvv = xt::zeros<double>({Nv, Nv, Nv, Nv});
 
     for (int p = 0; p < no; ++p)
     {
@@ -67,6 +67,15 @@ void gather_blocks(const SpinOrbitalIntegrals& g, CCSDSolution& solution)
             }
         }
     }
+}
+
+void virtual_block(const SpinOrbitalIntegrals& g, CCSDSolution& solution)
+{
+    const int no = solution.no;
+    const int nv = solution.nv;
+    const auto Nv = static_cast<std::size_t>(nv);
+    auto& vvvv = solution.vvvv;
+    vvvv.resize({Nv, Nv, Nv, Nv});
     for (int p = 0; p < nv; ++p)
     {
         for (int q = 0; q < nv; ++q)
@@ -82,7 +91,8 @@ void gather_blocks(const SpinOrbitalIntegrals& g, CCSDSolution& solution)
 
 /// @brief Physical Fock matrix of the accepted density.
 /// @param ha Bare Hamiltonian in the alpha orbitals [Ha], `hb` in the beta ones.
-void build_fock(const SpinOrbitalIntegrals& g, const xt::xtensor<double, 2>& ha, const xt::xtensor<double, 2>& hb,
+template <class Integrals>
+void build_fock(const Integrals& g, const xt::xtensor<double, 2>& ha, const xt::xtensor<double, 2>& hb,
                 CCSDSolution& solution)
 {
     const int no = solution.no;
@@ -165,15 +175,19 @@ std::vector<UccsdCycle::Excitation> spin_conserving_excitations(const CCSDSoluti
         const auto v = block.particles.size();
         if (o == 0 || v == 0)
             continue;
-        block.Wmnij.resize({o, o});
-        block.Wabef.resize({v, v});
-        block.tau.resize({o, v});
-        block.integrals.resize({o, v});
+        if (s.vvvv.size() != 0)
+        {
+            block.Wmnij.resize({o, o});
+            block.Wabef.resize({v, v});
+            block.tau.resize({o, v});
+            block.integrals.resize({o, v});
+        }
         for (const auto& [i, j] : block.holes)
         {
             for (const auto& [a, b] : block.particles)
             {
-                block.integrals.data()[list.size() - block.offset] = s.oovv(i, j, a, b);
+                if (block.integrals.size() != 0)
+                    block.integrals.data()[list.size() - block.offset] = s.oovv(i, j, a, b);
                 list.push_back({i, j, a, b, gap(i, a) + gap(j, b)});
             }
         }
@@ -182,11 +196,12 @@ std::vector<UccsdCycle::Excitation> spin_conserving_excitations(const CCSDSoluti
 }
 } // namespace
 
-UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, double reference, int diis_history)
+UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, double reference, int diis_history,
+                       const RealMatrix* fit)
     : e_scf(reference), history(std::max(diis_history, 1))
 {
     using Spin = SlaterDeterminant::Spin;
-    if (ints.ERI.size() == 0)
+    if (!fit && ints.ERI.size() == 0)
     {
         throw std::invalid_argument("UCCSD: ERI is not materialized; need compute_eri=true.");
     }
@@ -221,7 +236,7 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
         return std::all_of(values.begin(), values.end(), [](double x) { return std::isfinite(x); });
     };
     if (!std::isfinite(reference) || !finite(eps_a) || !finite(eps_b) || !finite(Ca) || !finite(Cb) ||
-        !finite(ints.ERI) || !finite(ints.Hcore))
+        !(fit ? finite(*fit) : finite(ints.ERI)) || !finite(ints.Hcore))
         throw std::invalid_argument("UCCSD: nonfinite reference");
     solution.n_alpha = solution.n_occ_sp = na;
     solution.n_beta = nb;
@@ -244,19 +259,36 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
     {
         return;
     }
-    const SpinOrbitalIntegrals g(ints.ERI, Ca, Cb, na, nb);
     const int no = na + nb;
     const int nv = nva + nvb;
     const auto No = static_cast<std::size_t>(no);
     const auto Nv = static_cast<std::size_t>(nv);
-    gather_blocks(g, solution);
 
     // Use the physical Fock at the accepted density. A converged DIIS
     // extrapolate can have different eigenvalues even for the identical
     // occupied projector.
     const auto ha = mo_hcore(ints.Hcore, Ca, n_mo);
     const auto hb = mo_hcore(ints.Hcore, Cb, n_mo);
-    build_fock(g, ha, hb, solution);
+    if (fit)
+    {
+        const auto transform = [&](const RealMatrix& c) {
+            if (ints.spherical())
+                return fitted_mo(xt::linalg::dot(ints.c2s, c), *fit);
+            return fitted_mo(c, *fit);
+        };
+        const std::array factors{transform(Ca), transform(Cb)};
+        const FittedIntegrals g(factors, na, nb, n_mo);
+        build_fock(g, ha, hb, solution);
+        occupied_blocks(g, solution);
+        fitted_.emplace(factors, solution);
+    }
+    else
+    {
+        const SpinOrbitalIntegrals g(ints.ERI, Ca, Cb, na, nb);
+        build_fock(g, ha, hb, solution);
+        occupied_blocks(g, solution);
+        virtual_block(g, solution);
+    }
     excitations = spin_conserving_excitations(solution, ladders);
     for (int k = 0; k < history; ++k)
     {
@@ -270,6 +302,7 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
     Fme.resize(solution.fov.shape());
     Fvv_doubles.resize(solution.fvv.shape());
     Foo_doubles.resize(solution.foo.shape());
+    tau.resize(solution.t2.shape());
     tau_h.resize(solution.t2.shape());
     ladder.resize(excitations.size());
     ring.resize(solution.ovov.shape());
@@ -354,6 +387,7 @@ void UccsdCycle::update()
                 for (int b = 0; b < nv; ++b)
                 {
                     double v = t1(i, a) * t1(j, b) - t1(i, b) * t1(j, a);
+                    tau(i, j, a, b) = t2(i, j, a, b) + v;
                     tau_h(i, j, a, b) = t2(i, j, a, b) + 0.5 * v;
                 }
             }
@@ -423,6 +457,18 @@ void UccsdCycle::update()
 
     // ── W intermediates ──────────────────────────────────────────
 
+    if (fitted_)
+    {
+        // The half-dressed tau is dead after the Fock contractions.
+        // Gather the independent entries before the residual reuses its storage.
+        fitted_->ladders(solution, tau, tau_h);
+        for (size_t k = 0; k < excitations.size(); ++k)
+        {
+            const auto& x = excitations[k];
+            if (x.j >= 0)
+                ladder[k] = tau_h(x.i, x.j, x.a, x.b);
+        }
+    }
     // Both ladders conserve pair spin. Summing one orientation cancels
     // each 1/2 from a contracted antisymmetric pair. For O hole and V
     // particle pairs this costs O(OV(O+V)) for the matrix products.
@@ -430,9 +476,9 @@ void UccsdCycle::update()
     {
         const int o = static_cast<int>(block.holes.size());
         const int v = static_cast<int>(block.particles.size());
-        if (o == 0 || v == 0)
+        if (fitted_ || o == 0 || v == 0)
             continue;
-        auto& tau = block.tau;
+        auto& packed = block.tau;
         auto& Wmnij = block.Wmnij;
         auto& Wabef = block.Wabef;
         for (int x = 0; x < o; ++x)
@@ -441,7 +487,7 @@ void UccsdCycle::update()
             for (int y = 0; y < v; ++y)
             {
                 const auto [a, b] = block.particles[y];
-                tau(x, y) = t2(m, n, a, b) + (t1(m, a) * t1(n, b) - t1(m, b) * t1(n, a));
+                packed(x, y) = tau(m, n, a, b);
             }
             for (int y = 0; y < o; ++y)
             {
@@ -476,16 +522,18 @@ void UccsdCycle::update()
         const auto* g = block.integrals.data();
         if (o < v)
         {
-            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, o, o, v, 1., g, v, tau.data(), v, 1., Wmnij.data(), o);
+            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, o, o, v, 1., g, v, packed.data(), v, 1., Wmnij.data(),
+                        o);
         }
         else
         {
-            cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, v, v, o, 1., tau.data(), v, g, v, 1., Wabef.data(), v);
+            cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, v, v, o, 1., packed.data(), v, g, v, 1., Wabef.data(),
+                        v);
         }
         auto* result = ladder.data() + block.offset;
-        cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, o, v, o, 1., Wmnij.data(), o, tau.data(), v, 0., result,
+        cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, o, v, o, 1., Wmnij.data(), o, packed.data(), v, 0., result,
                     v);
-        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, o, v, v, 1., tau.data(), v, Wabef.data(), v, 1., result,
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, o, v, v, 1., packed.data(), v, Wabef.data(), v, 1., result,
                     v);
     }
 
@@ -574,7 +622,7 @@ void UccsdCycle::update()
                 Foo_doubles.data(), no);
 
     // Gauss–Stanton Table III: batch the fifth-order residual terms by
-    // spectator hole. Reuse the expired tau and ring scratch. Exchanging
+    // spectator hole. Reuse the half-dressed tau and ring scratch. Exchanging
     // the holes of t2 changes the sign of the ovvv term in the singles.
     const int vv = nv * nv;
     auto& singles = particle_term; // first nv rows, indexed (a,i)
@@ -665,8 +713,8 @@ void UccsdCycle::mix()
     if (trivial)
         return;
     auto drop = [&] {
-        std::rotate(amplitudes.begin(), amplitudes.begin() + 1, amplitudes.begin() + history);
-        std::rotate(errors.begin(), errors.begin() + 1, errors.begin() + history);
+        std::rotate(amplitudes.begin(), amplitudes.begin() + 1, amplitudes.begin() + count);
+        std::rotate(errors.begin(), errors.begin() + 1, errors.begin() + count);
         --count;
         for (int i = 0; i < count; ++i)
         {

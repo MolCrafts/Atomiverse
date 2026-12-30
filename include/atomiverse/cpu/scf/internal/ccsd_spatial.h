@@ -30,6 +30,11 @@
 namespace ATV::cpu::scf
 {
 
+namespace internal
+{
+struct TriplesResponse;
+}
+
 /// @brief One closed-shell spatial CCSD amplitude state.
 ///
 /// Construction builds denominators, the MP2 T₂ guess, and the DIIS
@@ -55,8 +60,9 @@ struct CcsdSpatialCycle
                      std::optional<double> pno_threshold = std::nullopt);
 
     /// @brief Canonical restricted perturbative triples.
+    /// @param response Optional fixed-amplitude derivatives for the Lambda and orbital equations.
     /// @return Energy increment [Hartree].
-    [[nodiscard]] double triples() const;
+    [[nodiscard]] double triples(internal::TriplesResponse* response = nullptr) const;
 
     /// @brief One `rccsd.update_amps` step. Stores the Jacobi increment.
     ///        Doubles follow `if cc.cc2` when `cc2` is set.
@@ -115,7 +121,6 @@ struct CcsdSpatialCycle
     xt::xtensor<double, 4> pajb, iajb;
     xt::xtensor<double, 3> virtual_panel, occupied_panel;
 
-  private:
     std::optional<internal::CcPairDomains> domains_;
     std::optional<std::array<double, 2>> first_residual_;
     std::array<double, 2> projected_residual_{};
@@ -125,6 +130,7 @@ struct CcsdSpatialCycle
     xt::xtensor<double, 4> woooo_, wvvvv_, singles_, a_, b_;
     xt::xtensor<double, 4> w_, v_, ring_, exchange_, t_, x_, dressed_;
 
+  private:
     void allocate_residuals();
     void update_cc2_doubles();
     void update_ccsd_doubles();
