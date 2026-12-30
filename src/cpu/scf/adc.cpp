@@ -1158,18 +1158,31 @@ std::vector<double> ip_eigenpairs(ATV::scf::internal::IpAdcSpace space, const xt
     const double upper = pole - 1e-5 * std::max(1.0, std::abs(pole));
     if (upper <= 0)
         return dense();
-    xt::xtensor<double, 2> scaled = xt::empty_like(coupling);
+    // Below the first pole the doubles contribution is a Gram matrix
+    // of (D-x)^(-1/2) S B. Accumulate one triangle in panels so the
+    // weighted rows need only O(c) scratch instead of another n by c copy.
+    const int panel = std::min(n, 256);
+    xt::xtensor<double, 2> scaled = xt::empty<double>({panel, c});
     const auto schur = [&](double x) {
-        for (int r = 0; r < n; ++r)
-        {
-            const double weight = 1 / (diagonal[r] - x);
-            for (int i = 0; i < c; ++i)
-                scaled(r, i) = weight * coupling(r, i);
-        }
-        // The doubles block of H-xI is positive definite, so the negative
-        // inertia equals that of its c-by-c Schur complement.
         xt::xtensor<double, 2> h = -mij;
-        linalg::internal::gemm('N', 'T', c, c, n, -1, coupling.data(), c, scaled.data(), c, 1, h.data(), c);
+        for (int first = 0; first < n;)
+        {
+            const int rows = std::min(panel, n - first);
+            for (int r = 0; r < rows; ++r)
+            {
+                const double weight = 1 / std::sqrt(diagonal[first + r] - x);
+                for (int i = 0; i < c; ++i)
+                    scaled(r, i) = weight * coupling(first + r, i);
+            }
+            linalg::internal::syrk_lower('N', c, rows, -1, scaled.data(), c, 1, h.data(), c);
+            first += rows;
+        }
+        // BLAS wrote the upper triangle of the row-major matrix.
+        for (int i = 0; i < c; ++i)
+        {
+            for (int j = 0; j < i; ++j)
+                h(i, j) = h(j, i);
+        }
         return h;
     };
     if (xt::linalg::eigvalsh(schur(0))(0) < 0 || xt::linalg::eigvalsh(schur(upper))(count - 1) >= upper)
@@ -1204,7 +1217,9 @@ std::vector<double> ip_eigenpairs(ATV::scf::internal::IpAdcSpace space, const xt
             {
                 hi = x;
             }
-            const auto z = xt::linalg::dot(scaled, xt::view(u, xt::all(), k));
+            auto z = xt::linalg::dot(coupling, xt::view(u, xt::all(), k));
+            for (int r = 0; r < n; ++r)
+                z(r) /= diagonal[r] - x;
             const double slope = 1 + xt::sum(xt::square(z))();
             const double next = x + f / slope;
             if (step > 80)
