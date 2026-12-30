@@ -6,7 +6,7 @@ external force on a selected atom type: `cpu::md::FixAddForce`, a
 `Bias` Component (default `md::Phase::post_force`) bound on `cpu::md::MD` via
 `set_evaluator`, or added at `evaluate::Phase::evaluate` on `cpu::Evaluate` for
 a single point. It mirrors the constant-force path of LAMMPS `fix addforce`.
-`cuda::md::FixAddForce` is its single-GPU counterpart. Both are C++ only.
+See the [MD roadmap](../../roadmap/molecular-dynamics.md) for backend coverage.
 
 Build with `-DATV_BUILD_MD=ON`.
 
@@ -32,12 +32,19 @@ launch accumulates
 U \mathrel{+}= -\mathbf{F}^{\mathrm{add}}\cdot\mathbf{r}_i^{\mathrm{u}},
 \]
 
-with \(\mathbf{F}^{\mathrm{add}}\) and \(\mathbf{F}\) in eV/Å and \(U\) in eV.
-Unwrapped coordinates use orthorhombic image flags
-(\(\mathbf{r}^{\mathrm{u}} = \mathbf{r} + \mathrm{image}\cdot\mathbf{L}\)).
-Atoms of other types receive zero added force. There is no pair potential on
-this pin (LAMMPS twin: `pair_style zero`); the only PE is the bias scalar above
-(LAMMPS fix scalar `f_1`).
+in the run's force and energy units (eV/Å and eV for `metal`). The signed
+image columns `ix`, `iy`, `iz` give the vector \(n_i\). With the current
+lattice vectors in the columns of \(H\), the application point is
+\(\mathbf r_i^{\mathrm u}=\mathbf r_i+Hn_i\), including across tilted faces.
+Other types receive zero added force. For a fixed load the work delivered
+between two frames is the initial bias energy minus the final bias energy.
+
+The default leaves the interaction virial unchanged. Set `virial=True` to add
+\(W_{ab}=F^{\mathrm{add}}_a\sum_i r^{\mathrm u}_{ib}\) over selected atoms to
+`frame.meta["stress"]` when requested. The entries are xx, yy, zz, xy, xz, yz
+in energy units, with no volume scaling or kinetic term. For example, xy
+uses the x force times the unwrapped y position without symmetrizing.
+Both the energy and this external virial depend on the choice of origin.
 
 **Trajectory (Gate B).** From rest under constant \(F_z\) with VelocityVerlet
 NVE, the ion accelerates along \(z\). Work proxy and bias energy at the final
@@ -62,15 +69,38 @@ half-kick, as LAMMPS does in its setup.
 | Gate A | `cpu::Evaluate` + `FixAddForce` single-point |
 | Gate B | `cpu::md::MD` + `VelocityVerlet`, \(dt = 1\) fs, 100 NVE steps |
 
-**Out of scope:** variable (`v_`) forces, the region keyword, `energy v_…`,
-RESPA levels; a virial tally for the added force; triclinic unwrap
-(orthorhombic only). A moving spring (LAMMPS `fix smd cvel`) is
-`cpu::md::FixSmdCvel`, `atv.md.FixSMD` in Python.
-
 ### Usage
 
+This single point puts the first atom one image below the tilted cell.
+Its unwrapped position is (7, 4.5, −1) Å, so the bias is −2.25 eV.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box(molpy.core.Cell.matrix([[20, 3, -2], [0, 18, 1.5], [0, 0, 16]]))
+atoms = molpy.Block()
+atoms.insert("type_id", np.array([1, 2], dtype=np.uint64))
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+for axis, values in zip("xyz", ([5.0, 9.0], [6.0, 12.0], [15.0, 7.0]), strict=True):
+    atoms.insert(axis, np.array(values))
+    atoms.insert("i" + axis, np.array([-1 if axis == "z" else 0, 0], dtype=np.int32))
+frame["atoms"] = atoms
+
+pull = atv.md.FixAddForce(0.5, -0.25, 0.125, type_id=1, virial=True)
+atv.Evaluate(units="metal").set_evaluator(pull).run(frame)
+print(pull.last_energy, frame.meta["stress"])
+```
+
+Register the same load with `sim.set_evaluator(pull)` for MD. Use
+`pull.set_force(Fx, Fy, Fz)` to change the load between runs. The read-only
+`pull.last_energy` reports only this load's contribution at the latest evaluation.
+
 Parameters are constructor arguments (`Fx`, `Fy`, `Fz`,
-`type_id`); bias energy accumulates on `kEnergy`, force on `kAtom_f*`. The
+`type_id`, optional `virial`). Bias energy accumulates on `kEnergy`, force on `kAtom_f*`. The
 external force is a Component, never a Driver category and never folded into
 `KSpace*`. Single point (Gate A):
 
@@ -139,21 +169,11 @@ the type-1 group, `pair_style zero`, Gate A `run 0` + Gate B NVE 100 steps at
 | \(z_{\mathrm{bg}}\) [Å] | **15** | 15 | \(10^{-12}\) | unmoved |
 | \(F_z\) ion still [eV/Å] | **0.05** | 0.05 | \(10^{-12}\) | constant force path |
 
-### Performance
-
-Pure-addforce workload (pair zero / inert, NVE, addforce on one
-type; one thread; same machine):
-
-| Twin | \(T_{\mathrm{LAMMPS}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(T_{\mathrm{ATV}}/T_{\mathrm{LAMMPS}}\) |
-| ---- | --------------------------: | -----------------------: | ----: |
-| 1000 atoms, 5000 steps, `fix addforce` / `FixAddForce` + NVE, \(dt=1\) fs | **0.455** (Loop time) | **0.055** (chrono around `MD::run`) | **0.12** |
-
 ### Limitations
 
-- **Constant path only.** No variable force expressions, regions, or RESPA
-  levels; no `energy v_…` override of the default \(-\mathbf{F}\cdot\mathbf{r}^{\mathrm{u}}\) bias.
-- **Orthorhombic unwrap.** Triclinic image unwrap throws.
-- **No virial for the added force.**
+The load is uniform within one atom type. Variable force expressions,
+region selection, RESPA levels and a custom energy are unsupported.
+For a moving spring use `atv.md.FixSMD`.
 
 ### References
 
