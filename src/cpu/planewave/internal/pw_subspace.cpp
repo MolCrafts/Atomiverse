@@ -41,13 +41,13 @@ void compute_ylm(AccReal x, AccReal y, AccReal z, AccReal r, int l, AccReal* out
         out[m] = real_spherical_harmonic(l, m, x, y, z, r);
 }
 
-// The prefix has already passed both projection sweeps. Compact only
+// The prefix is already orthonormal. Compact only
 // independent new directions into the same column storage.
 int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int kept, int n_sub,
                    std::vector<double>& overlaps, bool real_bloch, AccReal min_norm2, std::vector<int>* dropped)
 {
     // Split each panel in two. Once the left half is orthonormal, project
-    // all remaining columns twice with X -= Q (Q† X). For reflected Bloch
+    // all remaining columns with X -= Q (Q† X). For reflected Bloch
     // columns the imaginary part of Q† X cancels pairwise.
     const int rows = real_bloch ? 2 * ng : ng;
     const auto gemm = real_bloch ? dgemm_ : zgemm_;
@@ -65,11 +65,32 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int 
             const auto size = static_cast<std::size_t>(rank) * count * (real_bloch ? 1 : 2);
             if (overlaps.size() < size)
                 overlaps.resize(size);
-            for (int pass = 0; pass < 2; ++pass)
-            {
+            const auto project = [&] {
                 gemm(real_bloch ? "T" : "C", "N", &rank, &count, &rows, one, q, &rows, x, &rows, zero, overlaps.data(),
                      &rank);
                 gemm("N", "N", &rows, &count, &rank, minus_one, q, &rows, overlaps.data(), &rank, one, x, &rows);
+            };
+            project();
+            // Daniel–Gragg–Kaufman–Stewart reorthogonalization. By Pythagoras,
+            // a column retains at most half its squared norm iff ||x_new||²
+            // <= ||Q†x_old||². A partial norm can rule this out early. If
+            // any column needs the second pass, keep the whole BLAS panel.
+            const int stride = real_bloch ? rank : 2 * rank;
+            for (int j = 0; j < count; ++j)
+            {
+                const auto* coefficients = overlaps.data() + static_cast<std::size_t>(j) * stride;
+                AccReal removed = 0;
+                for (int i = 0; i < stride; ++i)
+                    removed += coefficients[i] * coefficients[i];
+                const auto* v = column(first + j);
+                AccReal retained = 0;
+                for (int i = 0; i < ng && retained <= removed; ++i)
+                    retained += std::norm(v[i]);
+                if (retained <= removed)
+                {
+                    project();
+                    break;
+                }
             }
         }
         if (count > 1)
