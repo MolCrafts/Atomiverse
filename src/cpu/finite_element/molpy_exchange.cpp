@@ -5,6 +5,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "atomiverse/cpu/finite_element/internal/j2_return.h"
@@ -37,8 +38,9 @@ void insert_column(Frame& dst, const ColKey<T>& key, const Values& values)
     auto& block = dst.block(key.block);
     if (values.size() != static_cast<std::size_t>(block.rows()))
     {
-        throw std::invalid_argument("fem::from_molpy: the column '" + std::string(key.key) +
-                                    "' needs one value per row");
+        const char* unit = std::string_view(key.block) == "nodes" ? "node" : "row";
+        throw std::invalid_argument("fem::from_molpy: the column '" + std::string(key.key) + "' needs one value per " +
+                                    unit);
     }
     block.insert(key.key, {.dtype = key.dtype});
     std::copy(values.begin(), values.end(), dst.span(key).data());
