@@ -48,6 +48,7 @@
 #include "bind_dhf.h"
 #include "bind_gks.h"
 #include "bind_kpoint_hf.h"
+#include "bind_mbd.h"
 #include "bind_restricted_mp.h"
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
@@ -2903,6 +2904,7 @@ void bind_kohn_sham(nb::module_& m)
     bind_exact_exchange(rks);
     bind_dispersion(rks);
     bind_vv10(rks);
+    bind_mbd<MethodHandle<RHF>>(m);
     bind_tkatchenko_scheffler<MethodHandle<RHF>, MethodHandle<RKS>>(m);
     bind_xdm<MethodHandle<RKS>>(m);
     rks.def(

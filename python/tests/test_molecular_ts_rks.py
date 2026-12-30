@@ -131,6 +131,10 @@ def test_constructor_selects_reference_and_preserves_result_contract():
     frame = _frame([1, 1], [[0, 0, 0], [0, 0, 1.4]])
     rhf.calc_forces(frame)
     saved = rhf.correction.energy
+    assert rhf.calc_volumes(frame).shape == (2,)
+    assert rhf.correction.energy == saved
+    with pytest.raises(ValueError, match="RHF"):
+        rks.calc_volumes(frame)
     rks.calc_energy(frame)
     assert rks.correction.energy == pytest.approx(rks.correction_ha * 27.211386245988, abs=1e-12, rel=0)
     assert rks.correction.forces.size == rks.correction.fixed_forces.size == 0

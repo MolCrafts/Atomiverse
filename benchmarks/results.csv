@@ -384,3 +384,5 @@ scf.bse,cpu,"15 waters at 4 Å, STO-3G, RHF + spectral G0W0 + full BSE, 5 single
 component.bond.fene-expand,cpu,"46,656 atoms, 23,328 dimers, zero offset, 1200 steps",1,AMD EPYC 9655 96-Core Processor,0.220272,LAMMPS 2025-07-22,0.3258,1.48,9aa0f9bf8,2026-12-30
 component.dihedral.quadratic,cpu,"46,656 atoms, 11,664 mixed torsions, 600 steps",1,AMD EPYC 9655 96-Core Processor,0.136643,LAMMPS 20250722 Update 4,0.43311,3.17,e9cbd4d5d,2026-12-30
 component.angle.cosine-buck6d,cpu,"46656 atoms, 23328 mixed periodic angles, density 0.8, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.13044,LAMMPS 22 Jul 2025 Update 4,0.11994,0.92,d1c3da292,2026-12-30
+scf.mbd,cpu,"420 parallel waters (1260 atoms), 4 Å spacing, fixed OHH volumes, PBE damping, 15 nodes",1,AMD EPYC 9655 96-Core Processor,5.15599,libMBD 0.16.0,40.7176,7.90,0b5dfda20,2026-12-30
+scf.mbd-density,cpu,"15 methanols (90 atoms), 9 Bohr spacing, RHF/STO-3G, signed level 3, PBE damping, 15 nodes",1,AMD EPYC 9655 96-Core Processor,9.03382,PySCF 2.15.1 + Hirshfeld integration + libMBD 0.16.0,66.7663,7.39,0b5dfda20,2026-12-30
