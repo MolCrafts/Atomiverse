@@ -125,7 +125,7 @@ internal::IntegralView MeanFieldMethod<D>::rebuild_integrals_(const Frame& frame
         if (basis_ == BasisSet::STO3G)
         {
             const int* z = frame.span(kAtom_atomic_number);
-            static_cast<UHF*>(this)->sto3g_basis_z_.assign(z, z + frame.nlocal());
+            static_cast<D*>(this)->sto3g_basis_z_.assign(z, z + frame.nlocal());
         }
     }
     ints_atoms_ = std::move(fill.atoms);
