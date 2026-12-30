@@ -150,6 +150,7 @@
 ::: ATV::cpu::scf::MeanFieldMethod::set_vv10
 ::: ATV::cpu::scf::MeanFieldType
 ::: ATV::cpu::scf::MP2
+::: ATV::cpu::scf::MP2::calc_forces
 ::: ATV::cpu::scf::MP2::semicanonical
 ::: ATV::cpu::scf::MP2::set_semicanonical
 ::: ATV::cpu::scf::MP2DensityResult

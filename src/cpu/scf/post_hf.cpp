@@ -16,6 +16,7 @@
 #include <string>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/core/verdict.h"
@@ -91,6 +92,32 @@ void write_gradient(Frame& frame, const GradientResult& gr)
         fz[A] = gr.forces(A, 2);
     }
     frame.meta.get(kEnergy) = gr.energy;
+}
+
+// Differentiate the full energy in Hartree. Both signs start from the same
+// reference geometry, giving O(h²) truncation error in the gradient [Ha/Bohr].
+template <typename Energy>
+xt::xtensor<double, 2> central_energy_gradient(const Frame& frame, Energy energy)
+{
+    constexpr double step_bohr = 1e-4;
+    constexpr double step = step_bohr * units::kBohrInAngstrom;
+    Frame displaced(frame);
+    const auto n_atoms = static_cast<std::size_t>(frame.nlocal());
+    xt::xtensor<double, 2> gradient = xt::zeros<double>({n_atoms, std::size_t{3}});
+    for (std::size_t atom = 0; atom < n_atoms; ++atom)
+    {
+        std::size_t axis = 0;
+        for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
+        {
+            const double center = frame.span(key)[atom];
+            displaced.span(key)[atom] = center + step;
+            const double plus = energy(displaced);
+            displaced.span(key)[atom] = center - step;
+            gradient(atom, axis++) = (plus - energy(displaced)) / (2.0 * step_bohr);
+            displaced.span(key)[atom] = center;
+        }
+    }
+    return gradient;
 }
 
 template <typename Method, typename Input>
@@ -567,12 +594,6 @@ GradientResult MP2<Method>::calc_forces(Frame& frame, const SCFInitialGuess* gue
                                     "(RKS). UKS and ROKS are not that product — use RKS or an HF "
                                     "reference.");
     }
-    if (mf.spin_ != SpinType::Restricted && mf.spin_ != SpinType::Unrestricted)
-    {
-        throw std::invalid_argument("MP2::calc_forces: RMP2 (RHF) or UMP2 "
-                                    "(UHF) analytic gradient only — "
-                                    "ROHF/ROMP2 gradients are a follow-up");
-    }
     if (mf.density_fitting() != RI::None)
     {
         throw std::invalid_argument("MP2::calc_forces: RI-MP2 gradients are not implemented — use "
@@ -589,6 +610,39 @@ GradientResult MP2<Method>::calc_forces(Frame& frame, const SCFInitialGuess* gue
         throw std::invalid_argument("MP2::calc_forces: spin-component-scaled MP2 gradients are not "
                                     "implemented — keep os_scale=ss_scale=1");
     }
+
+    if constexpr (std::is_same_v<Method, ROHF>)
+    {
+        if (semicanonical_)
+            throw std::invalid_argument("MP2::calc_forces: ROMP2 requires set_semicanonical(false)");
+        if (!mf.trial_invariant() || mf.mom() != MomStyle::Off || mf.solvent_eps_ > 0 || !mf.point_charges().empty())
+        {
+            throw std::invalid_argument("MP2::calc_forces: ROMP2 requires a stationary reference without MOM, "
+                                        "orbital propagation, a density predictor, solvent or point charges");
+        }
+
+        // Correlation is not stationary in the shared orbitals. Tighten both
+        // the center and probes, including the response of the spin denominators.
+        const ATV::detail::ScopeExit restore(
+            [&mf, tol = mf.tol(), residual = mf.residual_] { mf.set_convergence(tol, residual); });
+        mf.set_convergence(std::min(mf.tol(), 1e-12), std::min(mf.residual_tol(), 1e-10));
+        const auto center = calc_energy(frame, guess);
+        using Spin = SlaterDeterminant::Spin;
+        const auto& det = mf.determinant();
+        const SCFInitialGuess seed{det.density(Spin::alpha), det.density(Spin::beta), true, true};
+        auto gradient = central_energy_gradient(frame, [&](Frame& displaced) {
+            ROHF probe{mf.basis(), mf.n_alpha(), mf.n_beta(), mf.charge()};
+            probe.copy_settings_(mf);
+            probe.central_jk_ = mf.post_hf_coulomb_cache_();
+            return MP2<ROHF>{probe}.calc_energy(displaced, &seed).e_tot;
+        });
+        // The total already includes dispersion at both displaced geometries.
+        mf.last_grad_ = GradientResult{FromHartreeBohr{}, std::move(gradient), center.e_tot};
+        write_gradient(frame, mf.last_grad_);
+        return mf.last_grad_;
+    }
+    if (mf.spin_ != SpinType::Restricted && mf.spin_ != SpinType::Unrestricted)
+        throw std::invalid_argument("MP2::calc_forces: use RHF, UHF or ROHF");
 
     drive_converged(mf, frame, guess, "MP2::calc_forces");
     mf.materialize_eri_();
@@ -1521,11 +1575,8 @@ template <typename Method>
 xt::xtensor<double, 2> CCSD<Method>::differentiate_(const Frame& frame) const
     requires std::is_same_v<Method, RHF>
 {
-    constexpr double step_bohr = 1e-4;
-    constexpr double step = step_bohr * units::kBohrInAngstrom;
     const RHF& reference = *mf_;
-    Frame displaced(frame);
-    const auto energy = [&] {
+    return central_energy_gradient(frame, [&](Frame& displaced) {
         // A fresh solver per geometry leaves the reference state alone.
         RHF rhf{reference.basis(), reference.charge()};
         rhf.copy_settings_(reference);
@@ -1538,23 +1589,7 @@ xt::xtensor<double, 2> CCSD<Method>::differentiate_(const Frame& frame) const
         ccsd.set_max_iter(std::max(max_iter(), 100));
         ccsd.set_diis(diis_history());
         return ccsd.calc_energy(displaced).e_tot;
-    };
-    const auto n_atoms = static_cast<std::size_t>(frame.nlocal());
-    xt::xtensor<double, 2> gradient = xt::zeros<double>({n_atoms, std::size_t{3}});
-    for (std::size_t atom = 0; atom < n_atoms; ++atom)
-    {
-        std::size_t axis = 0;
-        for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
-        {
-            const double center = frame.span(key)[atom];
-            displaced.span(key)[atom] = center + step;
-            const double plus = energy();
-            displaced.span(key)[atom] = center - step;
-            gradient(atom, axis++) = (plus - energy()) / (2.0 * step_bohr);
-            displaced.span(key)[atom] = center;
-        }
-    }
-    return gradient;
+    });
 }
 
 template <typename Method>

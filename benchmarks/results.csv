@@ -349,3 +349,4 @@ gpw.g0w0,cpu,"8 Si, SZV-GTH, 2x1x1 k mesh, 32 bands, PBE, 140 Ry, periodic excha
 component.angle.cosine-periodic,cpu,"46,656 atoms, 23,328 angles, 600 steps",1,AMD EPYC 9655 96-Core Processor,0.15439,LAMMPS 2025.7.22.4.0,0.32485,2.10,0ff0a3424,2026-12-30
 gpw.xdm,cpu,"12 waters, GPW PBE DZVP-MOLOPT-GTH, isolated XDM",1,AMD EPYC 9655 96-Core Processor,3.90402,postg 1c227da0,37.8464,9.69,184138ac2,2026-12-30
 scf.dhf,cpu,"23 HF (46 atoms), STO-3G, point nuclei, Gaunt",1,AMD EPYC 9655 96-Core Processor,8.41307,PySCF 2.15.1,79.0073,9.39,a9f804f70,2026-12-30
+scf.romp2-gradient,cpu,"OH + 9 waters, 29 atoms, STO-3G, diagonal doubles, 1e-4 Bohr",1,AMD EPYC 9655 96-Core Processor,23.2699,PySCF 2.15.1,83.5636,3.59,589cf5b98,2026-12-30

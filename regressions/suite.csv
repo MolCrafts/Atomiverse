@@ -353,3 +353,4 @@ potentials.angle-cosine-periodic,force-fields/periodic-cosine-angle-cosine-perio
 gpw.gpw-u-bands,dft/gpw-bands-dos
 gpw.gpw-xdm,dft/isolated-gpw-xdm-energy-from-restricted-pbe-h-o-orbitals
 scf.dhf-gaunt,hartree-fock/dhf-gaunt
+scf.romp2-gradient,post-hf/romp2-gradient

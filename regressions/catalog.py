@@ -985,6 +985,15 @@ def _romp2(frame):
     return method.calc_energy(frame).e_tot * HARTREE
 
 
+def _romp2_gradient():
+    mf = atv.scf.ROHF("6-31G", 5, 4, charge=1, tol=1e-12, max_iter=200)
+    mf.set_init_guess("minao")
+    mf.set_damping(0.0)
+    mf.set_diis(12, start=1)
+    mf.set_convergence(mf.tol, residual=1e-10)
+    return atv.scf.ROMP2(mf)
+
+
 def _wb97m_triplet(frame, want):
     """Neutral triplet methylene avoids the 1/R repulsion of two water cations."""
     copies = int(np.count_nonzero(frame["atoms"]["atomic_number"] == 6))
@@ -2862,6 +2871,7 @@ METHODS = [
     Method("casci-gradient", water, _casci_gradient, frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("open-casscf", _oxygen, energy_only(_open_casscf), frozenset({SYMMETRY}), (_HF,)),
     Method("romp2", lambda: System(np.array([8, 8]), np.array([[0., 0., 0.], [0., 0., 1.2075]])), energy_only(_romp2), frozenset({SYMMETRY}), (_HF,)),
+    Method("romp2-gradient", water, evaluator(_romp2_gradient), frozenset({FORCE}), (_HF,)),
     Method("ueom-ea-ccsd", water, energy_only(_ueom_ea_ccsd), frozenset({SYMMETRY}), (_HF,)),
     Method("sf-tda", _methylene, energy_only(lambda frame: _spin_flip(frame, atv.scf.SfTDA, 3)), frozenset({SYMMETRY}), (_HF,)),
     Method("sf-tdhf", _methylene, energy_only(lambda frame: _spin_flip(frame, atv.scf.SfTDHF, 2)), frozenset({SYMMETRY}), (_HF,)),

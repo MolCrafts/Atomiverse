@@ -113,6 +113,8 @@ for reference in (atv.scf.UHF, atv.scf.ROHF):
     print(reference.__name__, mf.energy(), result.e_corr_ss, result.e_corr_os, result.e_corr, result.e_tot)  # Hartree
     print(frame.meta["energy"])  # correlated total in eV
     if reference is atv.scf.ROHF:
+        forces = method.calc_forces(frame)
+        print(forces[:, 2])  # forces along the O–O bond in eV/Å
         method.set_semicanonical(True)
         result = method.calc_energy(frame)
         print(mf.energy(), result.e_corr_singles, result.e_tot)  # Hartree
@@ -133,6 +135,33 @@ Switching on semicanonical rotations changes the ROMP2 total from −147.728886 
 account for the rest of the change. Read `method.semicanonical` to
 check the setting or call `method.set_semicanonical(False)` to restore the
 diagonal convention.
+
+### Forces with shared ROHF orbitals
+
+Use `calc_forces(frame)` before enabling semicanonical rotations. The returned
+array has shape \((N,3)\) and units of eV/Å. The Frame receives the forces
+and the correlated total energy in its own units. The reference keeps its
+undisplaced ROHF determinant and energy.
+
+For each coordinate \(R_k\), the method computes
+
+$$
+F_k = -\frac{E(R+h e_k)-E(R-h e_k)}{2h} + O(h^2),
+\qquad h=10^{-4}\ \mathrm{Bohr}.
+$$
+
+Each of the \(6N\) displaced solves starts from both central spin densities
+with an independent DIIS history. Reconverging the shared orbitals and
+recomputing the spin-Fock diagonals includes their response in the force.
+The center and probes use energy and residual thresholds of at most
+\(10^{-12}\) Ha and \(10^{-10}\), respectively. For seeded ROHF, a common
+scale on the DIIS error vectors keeps small rotations above the numerical
+cutoff of the extrapolation solve. Convergence uses the unscaled residual.
+
+Use all electrons, four-center integrals and unit spin scales. Forces exclude
+maximum-overlap occupations, density prediction, orbital propagation, continuum
+solvent and point charges. A failed SCF raises an exception. Near a state
+crossing, check that the occupied orbitals describe the same state on both sides.
 
 ### Density fitting for UMP2
 
@@ -720,7 +749,7 @@ $$
 Empty spaces contribute zero. Single-excitation denominators must be
 finite and strictly negative. In the closed-shell limit singles vanish
 and the result reduces to RMP2. ROMP2 requires all electrons and
-four-center integrals and provides energy only. The spin rotations cost
+four-center integrals. Semicanonical ROMP2 provides energy only. The spin rotations cost
 \(O(N^3)\) alongside the \(O(N^5)\) doubles transform.
 
 ### Validation
