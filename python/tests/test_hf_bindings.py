@@ -1960,6 +1960,41 @@ def test_cvs_ip_adc2x_full_spectrum_and_lowest_roots(molecule, counts, correlati
     assert frame.meta["energy"] == energy
 
 
+def test_cvs_ip_adc2x_dimer_partial_spectra_include_both_satellite_partners():
+    # PySCF 2.15.1, two water_frame geometries 4 Å apart along x, Cartesian
+    # STO-3G, RHF 1e-11/1e-9. All-electron IP-ADC(2)-x, ncvs=2, no properties,
+    # approximate transition moments, residual 1e-9. First ten sorted energies
+    # from kernel(nroots=146)[0] in Ha times 27.211386245988.
+    expected = [
+        541.6240184756381,
+        541.6240613490911,
+        556.121461006588,
+        556.1214739938175,
+        557.7945450147807,
+        557.7945484123079,
+        557.8249151105251,
+        557.8249277133808,
+        558.0304039386187,
+        558.0304092461324,
+    ]
+    frame = water_frame()
+    atoms = molpy.Block()
+    for key in ("atomic_number", "mass", "x", "y", "z"):
+        values = np.tile(frame["atoms"][key], 2)
+        if key == "x":
+            values[3:] += 4.0
+        atoms.insert(key, values)
+    frame["atoms"] = atoms
+    rhf = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=200)
+    rhf.set_convergence(rhf.tol, residual=1e-9)
+    rhf.calc_energy(frame)
+    assert rhf.converged()
+    adc = atv.scf.ADC(rhf)
+    for count in range(1, len(expected) + 1):
+        roots = adc.cvs_ip_adc2x(n_core=2, n_states=count).energy_ev
+        np.testing.assert_allclose(roots, expected[:count], rtol=0, atol=1e-5)
+
+
 def test_ea_adc2_reads_latest_retained_reference():
     import atomiverse
 

@@ -383,6 +383,11 @@ satellite below a one-hole state even when the two states do not couple.
 When the initial subspace includes satellites, the solver also represents
 each one-hole state and its first Davidson correction. This lets a relaxed
 core ionization fall below a satellite of different symmetry.
+The solver also adds reproducible mixtures of all two-hole, one-particle
+configurations and refines extra roots beyond the requested cutoff. This
+lets satellites of different symmetries compete for the last place in
+the returned spectrum, even when the lowest diagonal entries miss one
+of those symmetries.
 The normalized right residual in the original coordinates is bounded by
 \(10^{-9}\) Ha. A failed solve raises an exception.
 

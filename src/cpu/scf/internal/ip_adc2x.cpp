@@ -6,6 +6,7 @@
 #include <cmath>
 #include <numbers>
 #include <numeric>
+#include <random>
 #include <stdexcept>
 #include <xtensor-blas/xlinalg.hpp>
 
@@ -185,9 +186,10 @@ IpAdc2x::Vector IpAdc2x::roots(int count) const
     // A low satellite may be symmetry-decoupled from a one-hole pole
     // that lies below it only after relaxation. Include every missing
     // one-hole direction and its first Davidson correction (E-D)^-1 B_i
-    // when satellites enter the trial space. This costs at most 2c extra
-    // vectors, so the initial basis fits in limit >= max(2*seeds, 4*c).
-    if (seeds < d && std::any_of(order.begin(), order.begin() + seeds, [c](int i) { return i >= c; }))
+    // when satellites enter the trial space.
+    const bool satellites =
+        seeds < d && std::any_of(order.begin(), order.begin() + seeds, [c](int i) { return i >= c; });
+    if (satellites)
     {
         for (int i = 0; i < c; ++i)
         {
@@ -203,13 +205,28 @@ IpAdc2x::Vector IpAdc2x::roots(int count) const
             precondition(correction, trial[i], diagonal_);
             basis.append(std::move(correction));
         }
+        // Diagonal ranking can miss an entire symmetry sector of the
+        // interacting doubles. Give each requested root an independent
+        // mixture of all satellites, including both hole orientations.
+        std::mt19937 generator(42);
+        std::uniform_real_distribution<double> sample(-1., 1.);
+        for (int k = 0; k < count; ++k)
+        {
+            Vector x(d);
+            std::generate(x.begin() + c, x.end(), [&] { return sample(generator); });
+            basis.append(std::move(x));
+        }
     }
-    linalg::RealMatrix store = xt::zeros<double>({limit, limit});
+    // Also refine neighbouring Ritz pairs so a cluster straddling the
+    // requested boundary can change order before we accept its prefix.
+    const int tracked = satellites ? 2 * count : count;
+    const int capacity = std::max(limit, basis.size());
+    linalg::RealMatrix store = xt::zeros<double>({capacity, capacity});
     for (int step = 0; step < 150; ++step)
     {
         const auto [values, vectors] = xt::linalg::eigh(basis.project(store));
         std::vector<Vector> corrections;
-        for (int k = 0; k < count; ++k)
+        for (int k = 0; k < tracked; ++k)
         {
             auto [x, residual] = basis.combine(vectors, k);
             subtract_scaled(residual, values(k), x);
@@ -223,7 +240,7 @@ IpAdc2x::Vector IpAdc2x::roots(int count) const
         }
         if (corrections.empty())
             return {values.data(), values.data() + count};
-        if (basis.size() + static_cast<int>(corrections.size()) > limit)
+        if (basis.size() + static_cast<int>(corrections.size()) > capacity)
         {
             // Retain neighbours too. In a cluster of equivalent core
             // orbitals the identity of the lowest poles can change.
