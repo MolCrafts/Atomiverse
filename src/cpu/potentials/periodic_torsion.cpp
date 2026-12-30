@@ -167,7 +167,7 @@ void PeriodicTorsionSet::compute(const LaunchContext& ctx)
                 const int t = tup[5 * q + 4];
 
                 dihedral_geom::Geometry g;
-                bool angle;
+                bool angle = false;
                 if constexpr (Helix)
                 {
                     // Image the sites about the tuple owner before subtracting nearby coordinates.
