@@ -46,6 +46,7 @@ class EAM : public cpu::Potential, public cpu::NeighborConsumer, private cpu::Fo
     /// @param mapping Frame atomic numbers to distinct labels, including the first two (A, B).
     /// @param format Use `"cdeam"` for the one-site model of Stukowski et al. (2009).
     /// Above the last density knot the embedding continues along its tangent.
+    /// Beyond the last radial knot the donor densities and r*phi stay constant up to the cutoff.
     EAM(const std::string& text, const std::map<int, std::string>& mapping, std::string_view format);
 
     [[nodiscard]] std::string name() const override { return "eam"; }

@@ -243,8 +243,13 @@ pass the coefficient of $f'_j$ is $u_i+q_i$ for a B donor and $u_i$
 otherwise. Thus like bonds also carry a composition force. Zero-density
 sites use only $F'_i$ and still contribute $F_i(0)$. Above the last density knot $\rho_m$,
 the embedding continues linearly as $F_i(\rho_m)+F'_i(\rho_m)(\rho_i-\rho_m)$
-so that its energy and force have the same slope convention. Pairs at or beyond the
-file cutoff contribute nothing. This format uses the one-site average,
+so that its energy and force have the same slope convention.
+
+If the cutoff exceeds the last radial knot $r_m$, the donor densities and
+the tabulated product $r\phi$ stay constant for $r_m < r < r_c$. The pair
+potential there is $\phi(r)=r_m\phi(r_m)/r$, with derivative $-\phi(r)/r$.
+At $r_m$ the force uses the slope from inside the grid. Pairs at or beyond
+the file cutoff $r_c$ contribute nothing. This format uses the one-site average,
 which differs from evaluating $h$ at the mean fraction.
 
 Run this periodic dimer from the repository root with the synthetic test

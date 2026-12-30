@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/eam.h"
 #include "support/data_path.h"
+#include <algorithm>
 #include <fstream>
 #include <gtest/gtest.h>
 #include <iterator>
@@ -99,6 +100,38 @@ TEST(EAM, LaunchConcentrationExtendsEmbeddingLinearlyInsideStrictCutoff)
         EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), r < 3 ? 18 + 4 * r : 2);
         EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], r < 3 ? 4 : 0);
         EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], r < 3 ? -4 : 0);
+    }
+}
+
+TEST(EAM, LaunchConcentrationClampsRadialTablesBeforeDividingByDistance)
+{
+    // F(rho) = rho, f = min(r,3). For AA the pair term vanishes. For AB,
+    // h(x) = x gives weight 1/2 and r*phi = 2f, so E = 2f + f/r.
+    EAM term("a\nb\nc\n2 A B\n5 1 4 1 4\n26 56 3 bcc\n0 1 2 3 4\n0 1 2 3\n"
+             "24 52 3 bcc\n0 1 2 3 4\n0 1 2 3\n0 0 0 0\n0 2 4 6\n0 0 0 0\n# h\n1 0 1",
+             {{26, "A"}, {24, "B"}}, "cdeam");
+    for (bool mixed : {false, true})
+    {
+        for (double r : {2.75, 3., 3.25, 3.5, 3.75})
+        {
+            cpu::Frame f(2);
+            f.box = cpu::Box::cubic(16);
+            for (int i = 0; i < 2; ++i)
+            {
+                f.span(kAtom_tag)[i] = i + 1;
+                f.span(kAtom_atomic_number)[i] = mixed && i == 1 ? 24 : 26;
+                f.span(kAtom_x)[i] = 5 + r * i;
+                f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 6;
+            }
+            launch(term, f, true, true);
+            const double density = std::min(r, 3.);
+            const double pair = mixed ? density / r : 0;
+            const double fx = r <= 3 ? 2 : -pair / r;
+            EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 2 * density + pair);
+            EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], fx);
+            EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], -fx);
+            EXPECT_DOUBLE_EQ(f.meta.get(kStress)[0], -r * fx);
+        }
     }
 }
 

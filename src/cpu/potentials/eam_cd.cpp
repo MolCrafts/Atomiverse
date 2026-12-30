@@ -126,6 +126,7 @@ bool EAM::accumulate_cd(const AlloyRows& rows, Sums* local, const Response* site
 template <bool Forces, bool Stress>
 double EAM::pair_cd(const AlloyRows& rows, md::ForceRows force, md::Voigt6& virial) const noexcept
 {
+    const double max_radius = rows.table.max_radius();
     double energy = 0;
 #pragma omp for schedule(static)
     for (int row = 0; row < rows.list.inum; ++row)
@@ -148,7 +149,10 @@ double EAM::pair_cd(const AlloyRows& rows, md::ForceRows force, md::Voigt6& viri
                 continue;
             const double r = std::sqrt(rr);
             const double inv = 1 / r;
-            const auto p = rows.table.radius(r);
+            auto p = rows.table.radius(r);
+            // Beyond the last knot, f and r*phi are constant. Only the explicit 1/r varies.
+            if (r > max_radius)
+                p.inverse_step = 0;
             const int b = rows.table.element(rows.species[j]);
             const auto& other = response_[j];
             const auto radial = rows.table.pair(internal::Setfl::pair_index(a, b)).sample(p);
