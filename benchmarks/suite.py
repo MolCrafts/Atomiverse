@@ -134,7 +134,7 @@ def case_ids():
     sources = sorted(path for path in (HERE / "perf").rglob("*") if path.suffix in {".h", ".cpp", ".cu", ".cuh"})
     for path in sources:
         text = re.sub(r"//[^\n]*", "", path.read_text(encoding="utf-8"))
-        backends = {"catalog_cpu.cpp": ("cpu",), "catalog_cuda.cu": ("cuda",)}.get(path.name, BACKENDS)
+        backends = {".cpp": ("cpu",), ".cu": ("cuda",)}.get(path.suffix, BACKENDS)
         found = [
             f"component.{name}-{backend}"
             for name in re.findall(r'ATV_COMPONENT\(\s*"([^"]+)"', text)

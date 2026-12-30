@@ -76,7 +76,7 @@ class Stage : public cpu::Component
         auto& cycle = **require_cycle(cycle_);
         if (kind_ == Kind::Fock)
         {
-            // get_jk_coulomb, then dhf.energy_elec + hf.energy_tot.
+            // Build J and K for the selected interaction before measuring energy.
             cycle.fock();
             return;
         }
@@ -163,7 +163,7 @@ struct DHF::Loop
         {
             loop->criterion.reset_history();
             loop->cycle = std::make_unique<Cycle>(frame, method.basis(), method.charge(), method.nuclear_exponents(),
-                                                  method.residual().has_value());
+                                                  method.residual().has_value(), method.gaunt());
         }
 
         ~Hold()
@@ -230,6 +230,13 @@ DHF::~DHF()
 
 // NOLINTNEXTLINE(bugprone-exception-escape): moving a driver bound to a Runtime has to end the program
 DHF::DHF(DHF&&) noexcept = default;
+
+void DHF::set_gaunt(bool enabled)
+{
+    if (loop_->cycle)
+        throw std::logic_error("DHF: cannot change Gaunt interaction during SCF");
+    gaunt_ = enabled;
+}
 
 void DHF::destroy_on(cpu::Runtime& rt)
 {

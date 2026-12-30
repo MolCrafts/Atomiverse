@@ -220,9 +220,50 @@ for method in (neutral, cation):
     print("Total (Ha)", method.energy(), "Charging energy (Ha)", method.e_solvent())
 ```
 
-Changing a setting clears the last result. When reusing a C-PCM solver, check `converged()` after each run. Before the
+Changing a setting or installing a frozen state clears the previous result. Then `converged()`
+returns `False` and `iterations()` returns zero. Solve again before reading
+`energy()` or `e_solvent()` or using an equilibrium calculation as a reference.
+
+When reusing a C-PCM solver, check `converged()` after each run. Before the
 first successful solve and after a failed or unconverged run, it returns
 `False` and both energy accessors raise `RuntimeError`.
+
+### Vertical C-PCM energies
+
+Use the same water frame for vertical double ionization.
+
+```python
+# Vertical double ionization of the same water molecule.
+reference = atv.scf.CPCM("STO-3G", eps=78.4, max_iter=150)
+target = atv.scf.CPCM("STO-3G", eps=78.4, charge=2, max_iter=150)
+for method in (reference, target):
+    method.set_convergence(1e-11, residual=1e-11)
+if not reference.calc_energy(frame).converged:
+    raise RuntimeError("Equilibrium reference did not converge")
+target.set_nonequilibrium(reference, eps_optical=1.78)
+vertical = target.calc_energy(frame)
+if not vertical.converged:
+    raise RuntimeError("Vertical state did not converge")
+print("Vertical gap (Ha)", vertical.energy_ha - reference.energy())
+print("Vertical solvent contribution (Ha)", target.e_solvent())
+```
+
+The example freezes the slow solvent polarization of neutral water while
+the fast part relaxes with the dication density. The vertical gap is about
+1.09628 Hartree. The target owns the frozen charges and the work needed to
+prepare them. Reusing or deleting the reference leaves the target unchanged.
+
+Use distinct molecular RHF C-PCM objects with the same static dielectric
+and radii scale. The optical dielectric must lie between one and the static
+value, inclusive. The read-only `eps_optical` property gives that value
+on the target and `None` at equilibrium. The charge or basis may change. Keep the ordered nuclei
+and coordinates fixed, even if you pass a fresh Frame. To change the geometry,
+solve the reference there and call `set_nonequilibrium` again. A change of
+radii scale requires a fresh target. Vertical calculations return energies
+only and reject force requests.
+
+See the [free-energy derivation](methods/scf-solvation.md#vertical-cpcm)
+for the preparation work and the limiting cases.
 
 ### Results
 
@@ -273,15 +314,34 @@ print(term.last_qm_energy(), term.last_mm_energy(), term.last_coul_energy())
 
 Supply a `uint64` mask with 1 for QM and 0 for MM, including at least one
 QM atom. Use a single rank and build with HF, SEMIEMPIRICAL, EVALUATE,
-POTENTIALS and PYTHON. The Python coupling borrows and retains an RHF method.
+POTENTIALS and PYTHON. The Python coupling borrows and retains an RHF or RKS method.
 Use the frame's `atomic_number` for species and `type_id` for LJ coefficients.
+
+For a closed-shell PBE calculation, replace the RHF line above with this
+block before constructing the driver. Choose the charge and spin state for
+the capped molecule. For this example it is a neutral singlet.
+
+```python
+ks = atv.scf.RKS("STO-3G", "PBE", tol=1e-11, max_iter=100)
+ks.set_init_guess("minao")
+ks.set_convergence(1e-11, residual=1e-8)
+ks.set_grid("Fine")
+term.set_evaluator(ks)
+```
+
+Mechanical embedding clears any point charges left on the method by an
+earlier electrostatic calculation before each vacuum solve. The classical
+cross terms use the original frame charges even when the density changes.
+Use separate methods for concurrent evaluations. The coupling supplies
+energy and forces only. Keep the cell fixed and omit pressure and stress
+criteria.
 
 The cross terms walk the neighbor list of the driver. `build()` fails without
 one, or when it is shorter than `lj_cutoff`. A pair counts through its nearest image.
 
 Coordinates and classical charges must be finite on both sides, even outside
 the cutoff. A NaN or infinity raises `ValueError` with the field name and
-zero-based row before RHF prepares the molecule.
+zero-based row before the method prepares the molecule.
 
 If a QM site and an MM site coincide, including after periodic wrapping,
 the evaluator reports their zero-based frame rows and rejects the pair
@@ -290,7 +350,7 @@ with neither interaction may coincide only if they are unbonded. A bond
 crossing the QM/MM boundary must have nonzero length after minimum imaging.
 The evaluator checks the displacement between the original frame rows,
 even when the QM host moves to another periodic image. A zero-length bond
-raises `ValueError` with both row numbers before RHF prepares the capped molecule.
+raises `ValueError` with both row numbers before the method prepares the capped molecule.
 
 For a periodic frame, choose a compact QM region. Each real QM atom must
 lie in its unique nearest image relative to the first QM row when the

@@ -1,7 +1,7 @@
 # Non-SCC DFTB0
 
 Use DFTB0 for neutral, closed-shell molecules or insulating cells containing H, C, N and O.
-The method uses the mio-1-1 Slater–Koster tables and one generalized
+The method defaults to mio-1-1 Slater–Koster tables and uses one generalized
 eigensolve per sampled k point. It omits the self-consistent charge shift.
 
 ## Energy, Mulliken charges and forces in Python
@@ -24,7 +24,8 @@ atoms.insert("z", np.zeros(3))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(30.0)
 
-method = atv.semiempirical.DFTB0()
+s = atv.semiempirical
+method = s.DFTB0(sk_set=s.DftbSkSet.threeob)
 forces = method.calc_forces(frame)
 print(method.last_energy(), method.last_charges(), forces)
 ```
@@ -37,9 +38,34 @@ after the call to avoid a second solve. For energy and charges alone,
 `Evaluate`, DFTB0 adds its energy and requested forces to the other
 contributions and replaces charges.
 
+Select `s.DftbSkSet.threeob` for molecular 3ob-3-1 or omit `sk_set` for
+mio-1-1. Read the choice from `method.sk_set`. Both sets fill the lowest
+orbitals twice at zero temperature. Use a gapped closed shell.
+The 3ob calculation uses one nearest image per distinct pair. Standalone
+calls build their own full neighbor list. In ONIOM, DFTB0 updates a
+private list for the QM atoms and link hydrogens. The parent list only
+needs to cover the classical interactions.
+
+When mounting 3ob directly on a driver, size the list with the read-only
+`neighbor_cutoff` property. It gives the maximum table range in Å even
+before the first evaluation. Convert it to the driver's length unit if
+needed. For the electronic frame above, a `metal` driver uses Å and eV.
+
+```python
+method = s.DFTB0(sk_set=s.DftbSkSet.threeob)
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(method.neighbor_cutoff, 0.3))
+driver.set_evaluator(method).run(frame)
+print(frame.meta["energy"])
+```
+
+For a mio molecule, `neighbor_cutoff` is zero. For a mio lattice, it is
+zero until the method prepares a frame, then reports the cutoff in that
+frame's length units.
+
 ## Periodic cells and bands
 
-Choose `DftbBoundary.lattice` explicitly, including for Γ alone.
+With mio-1-1, choose `DftbBoundary.lattice` explicitly, including for Γ alone.
 The default `DFTB0()` treats a boxed molecule with minimum-image bonds.
 The lattice calculation needs three periodic directions and an even number
 of valence electrons. It fills the same number of bands at every sampled k.
@@ -300,9 +326,10 @@ eV/Å, not \(10^{-5}\).
 - **Molecular boundary.** The wrapped-H₂ example checks the single
   minimum image used for each pair. For lattice sums, k-point meshes
   and cell stress, see [Periodic cells and bands](#periodic-cells-and-bands).
-- **SK radial derivative is a finite difference of the interpolant.**
-  The nuclear gradient is closed-form given that derivative; the radial
-  piece is not analytic.
+- **Radial derivatives.** The mio calculation differences the interpolant.
+  The 3ob calculation differentiates the eight-point interpolation polynomial,
+  its quintic continuation and the angular factors analytically. It supports
+  clusters only, without lattice sums, k meshes or cell stress.
 
 ## References
 

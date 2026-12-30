@@ -125,7 +125,7 @@ def test_run_matches_canonical_dimer(bonded, reverse):
         driver.run(frame, 1, continue_run=step > 0)
         assert (driver.exchange_attempts, driver.exchange_accepts) == tuple(slots[0, :2])
         for index, row in enumerate(slots):
-            slot = driver.slot_frame(index)
+            slot = driver.replica(index)
             atoms = slot["atoms"]
             np.testing.assert_array_equal(atoms["tag"], [1, 2])
             for prefix, values, center in (("", row[2:5], 6), ("v", row[5:8], 0), ("f", row[8:11], 0)):
@@ -158,12 +158,12 @@ def test_run_continues_thermostats_streams_and_schedule(temperatures, rest, atte
     driver.run(frame, rest, continue_run=True)
     assert driver.exchange_attempts == attempts
     accepted = driver.exchange_accepts
-    slots = [driver.slot_frame(i) for i in range(len(temperatures))]
+    slots = [driver.replica(i) for i in range(len(temperatures))]
     driver.run(replay, 1 + rest)
     assert driver.exchange_attempts == attempts
     assert driver.exchange_accepts == accepted
     for index, expected in enumerate(slots):
-        actual = driver.slot_frame(index)
+        actual = driver.replica(index)
         for key in ("x", "y", "z", "vx", "vy", "vz", "fx", "fy", "fz"):
             np.testing.assert_array_equal(actual["atoms"][key], expected["atoms"][key])
         assert actual.meta["thermostat_energy"] != 0
@@ -214,7 +214,7 @@ def test_rejected_replacements_preserve_trajectory_and_settings():
     replay = frame.copy()
     driver.run(frame, 1)
     accepts = driver.exchange_accepts
-    hot = driver.slot_frame(3)
+    hot = driver.replica(3)
 
     with pytest.raises(ValueError, match="skin"):
         driver.set_neighbor(atv.neighbor.NeighborList(2.5, -0.1))
@@ -242,28 +242,28 @@ def test_rejected_replacements_preserve_trajectory_and_settings():
         driver.set_evaluator(atv.potentials.bond.Harmonic([1.0], []))
 
     assert (driver.exchange_attempts, driver.exchange_accepts) == (2, accepts)
-    np.testing.assert_array_equal(driver.slot_frame(3)["atoms"]["x"], hot["atoms"]["x"])
+    np.testing.assert_array_equal(driver.replica(3)["atoms"]["x"], hot["atoms"]["x"])
     driver.run(frame, 1, continue_run=True)
     assert driver.exchange_attempts == 3
     driver.run(replay, 2)
     np.testing.assert_array_equal(replay["atoms"]["x"], frame["atoms"]["x"])
 
 
-def test_slot_frame_is_detached_and_requires_current_trajectory():
+def test_replica_is_detached_and_requires_current_trajectory():
     driver = atv.md.Remd([1, 2], 0.001, 1, units="lj")
     driver.set_evaluator(atv.potentials.bond.Harmonic([2.5], [1.0]))
     frame = _dimer(True)
-    with pytest.raises(RuntimeError, match="run"):
-        driver.slot_frame(0)
+    with pytest.raises(IndexError, match="run"):
+        driver.replica(0)
     driver.run(frame, 1)
     for index in (-1, 2):
         with pytest.raises(IndexError):
-            driver.slot_frame(index)
-    slot = driver.slot_frame(0)
+            driver.replica(index)
+    slot = driver.replica(0)
     slot["atoms"]["x"] = np.zeros(2)
     slot.meta["energy"] = 42.0
-    np.testing.assert_array_equal(driver.slot_frame(0)["atoms"]["x"], frame["atoms"]["x"])
-    assert driver.slot_frame(0).meta["energy"] == frame.meta["energy"]
+    np.testing.assert_array_equal(driver.replica(0)["atoms"]["x"], frame["atoms"]["x"])
+    assert driver.replica(0).meta["energy"] == frame.meta["energy"]
     with pytest.raises(ValueError, match="bonds"):
         driver.run(_dimer(False), 1)
     with pytest.raises(ValueError, match="unchanged"):
@@ -278,8 +278,8 @@ def test_slot_frame_is_detached_and_requires_current_trajectory():
     with pytest.raises(ValueError, match="unchanged"):
         driver.run(frame, 1, continue_run=True)
     driver.set_evaluator(atv.potentials.bond.Harmonic([3.0], [1.0]))
-    with pytest.raises(RuntimeError, match="run"):
-        driver.slot_frame(0)
+    with pytest.raises(IndexError, match="run"):
+        driver.replica(0)
     with pytest.raises(ValueError, match="unchanged"):
         driver.run(frame, 1, continue_run=True)
 
@@ -295,7 +295,7 @@ def test_run_continues_in_source_units_and_preserves_caller_columns():
     driver.set_evaluator(atv.potentials.bond.Harmonic([2.5], [1.0]))
     driver.run(frame, 1)
     driver.run(frame, 1, continue_run=True)
-    cold = driver.slot_frame(0)
+    cold = driver.replica(0)
     assert cold.meta["units_style"] == frame.meta["units_style"] == "si"
     assert cold.meta["energy"] == frame.meta["energy"]
     for key in ("vx", "fx", "mass"):
