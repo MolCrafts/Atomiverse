@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/semiempirical/gfn1.h"
 #include "gfn1_formamide.h"
 #include "gfn1_phosphorothioate.h"
+#include "gfn1_polyene.h"
 namespace
 {
 using namespace ATV;
@@ -10,8 +11,8 @@ using namespace atv_perf;
 ATV_PERF_CASE(s, {"semiempirical.gfn1-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
-                  "GFN1 SCC and analytic forces on formamide clusters or a phosphorothioate chain",
-                  {"formamide", "phosphorothioate"},
+                  "GFN1 SCC and analytic forces on formamide clusters, phosphorothioate or polyene chains",
+                  {"formamide", "phosphorothioate", "polyene"},
                   0.03,
                   1e-5})
 {
@@ -33,6 +34,20 @@ ATV_PERF_CASE(s, {"semiempirical.gfn1-cpu",
         s.check_invariant("shell_residual", model.last_scc_residual(), model.tol(), "e", "Maximum shell SCC residual");
         return;
     }
+    if (s.variant() == "polyene")
+    {
+        gfn1_polyene(s);
+        return;
+    }
     gfn1_formamide<ATV::cpu::Evaluate, ATV::cpu::semiempirical::GFN1>(s);
+}
+
+ATV_PERF_CASE(s, {"semiempirical.gfn1-orbitals-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "GFN1 spatial orbital spectrum and frontier gap with analytic forces",
+                  {"polyene"}})
+{
+    gfn1_polyene(s);
 }
 } // namespace

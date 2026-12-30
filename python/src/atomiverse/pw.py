@@ -104,7 +104,7 @@ For a supercell of N copies, set the grid and mesh for that cell and use
 fixed multiplicity ``1 + N * (primitive_multiplicity - 1)``. Restore primitive
 settings for direct q. Finite q requires fixed occupations. Gamma (all
 components below 1e-14 in magnitude) also accepts restricted ``gaussian``
-or ``methfessel_paxton`` (order 1). Converge ``set_extra_bands`` at the chosen width in Ry.
+or ``methfessel_paxton`` (orders 1–3). Converge ``set_extra_bands`` at the chosen width in Ry.
 
 Frame positions and forces use Angstrom and eV/Angstrom; PWResult energies use
 Ry (``energy``) and Ha (``energy_ha``). ``calc_energy`` preserves force columns;
