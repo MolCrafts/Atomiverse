@@ -68,8 +68,12 @@ TEST(CcsdTGradient, CcsdTGradientContractsBothOrdersOfTheVirtualPair)
             frame.span(ATV::kAtom_y)[i] = atoms(i, 2) * ATV::units::kBohrInAngstrom;
             frame.span(ATV::kAtom_z)[i] = atoms(i, 3) * ATV::units::kBohrInAngstrom;
         }
-        Matrix coeff, t1, l1;
-        std::vector<double> eps, t2, l2;
+        Matrix coeff;
+        Matrix t1;
+        Matrix l1;
+        std::vector<double> eps;
+        std::vector<double> t2;
+        std::vector<double> l2;
         double hf = 0.;
         input(coeff, eps, t1, t2, l1, l2, hf);
         RealVector occupations = xt::zeros<double>({eps.size()});
@@ -80,7 +84,7 @@ TEST(CcsdTGradient, CcsdTGradientContractsBothOrdersOfTheVirtualPair)
         right.t1 = t1;
         ASSERT_EQ(t2.size(), right.t2.size());
         ASSERT_EQ(l2.size(), right.t2.size());
-        std::copy(t2.begin(), t2.end(), right.t2.begin());
+        std::ranges::copy(t2, right.t2.begin());
         internal::TriplesResponse response;
         const double correction = right.triples(&response);
         const double total = hf + right.energy() + correction;
