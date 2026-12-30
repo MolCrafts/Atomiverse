@@ -248,7 +248,7 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
     // F only depends on the four powers along its own axis. Per primitive
     // quartet, convolve at most 3 ∏(l+1) rows instead of 3 ∏ n_cart(l).
     // Each row needs at most Ltot + 3 terms including the two raises.
-    const std::size_t rows = 3U * (A.l + 1) * (B.l + 1) * (C.l + 1) * (D.l + 1);
+    const std::size_t rows = std::size_t{3} * (A.l + 1) * (B.l + 1) * (C.l + 1) * (D.l + 1);
     if (axis_scratch.size() < rows * Ldim)
         axis_scratch.resize(rows * Ldim);
     std::vector<const AxisTerm*> cache(rows);
