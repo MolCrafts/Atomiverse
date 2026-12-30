@@ -11,11 +11,11 @@ namespace
 {
 using namespace atv_perf;
 
-// atv_perf run --case component.martini3-python-cpu --size 32 --threads 1 --warmup 1 --repeats 5
-// 2048 DPPC and 24576 W, periodic, rc = 1.1 nm and skin = 0.275 nm.
-// AMD EPYC 9655, one active thread each, load 114-249. Best of five alternating six-frame samples:
-// Evaluate.run 0.221157 s, OpenMM 8.6.1.dev-b399af4 CPU setPositions + getState 1.346125 s.
-// The standalone atv_perf series in the same job took 0.218174 s at best.
+// atv_perf run --case component.martini3-python-cpu --size 32 --threads 1 --warmup 1 --repeats 1
+// Alternate five times with OpenMM 8.6.1.dev-b399af4 CPU, warming each before its sample.
+// Six periodic snapshots of 2048 DPPC and 24576 W (49152 beads), rc = 1.1 nm, skin = 0.275 nm.
+// AMD EPYC 9655, one thread each, load 163–215. Best times for all six snapshots were
+// 0.269079 s for Evaluate.run and 1.500258 s for OpenMM setPositions + getState.
 ATV_PERF_CASE(s, {"component.martini3-python-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
