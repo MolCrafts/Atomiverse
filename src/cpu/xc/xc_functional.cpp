@@ -328,10 +328,30 @@ M06Spin m06_spin(double n, double sigma, double kinetic_density)
 // Near full polarization the opposite-spin energy is O(q), where q is
 // the minority fraction. Direct subtraction loses O(epsilon/q) relative
 // accuracy, which carries into the minority sigma and tau derivatives.
-double m06_opposite(double rs, const SpinPowers& spin, const PW92Channels& pw, double ec, const M06Spin& majority,
-                    const M06Spin& minority, bool clipped)
+double m06_opposite(const M06Spin& a, const M06Spin& b, double& va, double& vb)
 {
-    const double n = majority.n + minority.n;
+    const double na = a.n;
+    const double nb = b.n;
+    const double n = na + nb;
+    const double rs = std::cbrt(3 / (4 * units::pi * n));
+    SpinPowers spin((na - nb) / n, 2 * na / n, 2 * nb / n);
+    // Test 2 n_min <= epsilon (n_max + n_min) without rounding the
+    // total across the boundary. The clipped spin power is constant.
+    // Drop its polarized subtraction only, retaining the same-spin fit.
+    constexpr double half_eps = std::numeric_limits<double>::epsilon() / 2;
+    const auto& majority = na < nb ? b : a;
+    const auto& minority = na < nb ? a : b;
+    const bool clipped = minority.n - half_eps * majority.n <= half_eps * minority.n;
+    if (clipped)
+        (na < nb ? spin.a13 : spin.b13) = 0;
+    double ec = 0;
+    double dec_drs = 0;
+    double polar = 0;
+    const auto pw = pw92_epsilon(rs, spin, ec, dec_drs, polar);
+    const double v = ec - rs * dec_drs / 3;
+    va = v + spin.zb * polar - (clipped && na < nb ? 0 : a.potential);
+    vb = v - spin.za * polar - (clipped && nb < na ? 0 : b.potential);
+
     const double q = minority.n / n;
     if (q >= 0.01)
         return n * ec - (majority.local + minority.local);
@@ -378,7 +398,7 @@ double m06_opposite(double rs, const SpinPowers& spin, const PW92Channels& pw, d
     const double prefactor = 1 + p.alpha1 * rs;
     const double shift = p.alpha1 * rs * d2;
     const double radial = scale * (prefactor + shift) * log_ratio - shift * pw.polarized / prefactor;
-    return n * mixing + majority.n * radial + (minority.n * pw.polarized - minority.local);
+    return n * mixing + majority.n * radial + (minority.n * pw.polarized - (clipped ? 0 : minority.local));
 }
 
 // The total density screen applies before the individual spin floors.
@@ -412,35 +432,15 @@ void m06_batch(const electronic::XcBatch& in, electronic::XcOutput& out)
         const double bb = Restricted ? aa : std::max(sigma_min, in.sigma_bb[i]);
         auto a = m06_spin<First>(na, aa, ta);
         auto b = Restricted ? a : m06_spin<First>(nb, bb, tb);
-        const double n = na + nb;
-        const double rs = std::cbrt(3 / (4 * units::pi * n));
-        SpinPowers spin((na - nb) / n, 2 * na / n, 2 * nb / n);
-        // Test 2 n_min <= epsilon (n_max + n_min) without rounding the
-        // total across the boundary. The clipped spin power is constant.
-        // Drop its polarized subtraction only, retaining the same-spin fit.
-        constexpr double half_eps = std::numeric_limits<double>::epsilon() / 2;
-        const auto& majority = na < nb ? b : a;
-        auto& minority = na < nb ? a : b;
-        const bool clipped = minority.n - half_eps * majority.n <= half_eps * minority.n;
-        if (clipped)
-        {
-            (na < nb ? spin.a13 : spin.b13) = 0;
-            minority.local = 0;
-            minority.potential = 0;
-        }
-        double ec = 0;
-        double radial = 0;
-        double polar = 0;
-        const auto channels = pw92_epsilon(rs, spin, ec, radial, polar);
-        const double opposite = m06_opposite(rs, spin, channels, ec, majority, minority, clipped);
+        double va = 0;
+        double vb = 0;
+        const double opposite = m06_opposite(a, b, va, vb);
         const auto h = internal::m062x::correlation<First>(internal::m062x::unlike, a.x + b.x, a.z + b.z);
-        out.energy_density[i] = (a.energy + b.energy + opposite * h.value) * (total / n);
+        out.energy_density[i] = (a.energy + b.energy + opposite * h.value) * (total / (na + nb));
         if constexpr (First)
         {
-            const double v = ec - rs * radial / 3;
             const auto add_opposite = [&](M06Spin& s, double potential) {
-                s.vrho += (potential - s.potential) * h.value -
-                          opposite * (8 * s.x * h.dx + 5 * s.tau * s.dtau * h.dz) / (3 * s.n);
+                s.vrho += potential * h.value - opposite * (8 * s.x * h.dx + 5 * s.tau * s.dtau * h.dz) / (3 * s.n);
                 s.vsigma += opposite * h.dx * s.dtau / (2 * s.n);
                 s.vtau += opposite * h.dz * s.dtau;
                 // Below the von Weizsäcker bound tau_W replaces tau.
@@ -452,9 +452,9 @@ void m06_batch(const electronic::XcBatch& in, electronic::XcOutput& out)
                     s.vtau = 0;
                 }
             };
-            add_opposite(a, v + spin.zb * polar);
+            add_opposite(a, va);
             if constexpr (!Restricted)
-                add_opposite(b, v - spin.za * polar);
+                add_opposite(b, vb);
             out.vrho_alpha[i] = a.vrho;
             out.vrho_beta[i] = Restricted ? a.vrho : b.vrho;
             out.vtau_alpha[i] = a.vtau;
