@@ -22,6 +22,7 @@
 #endif
 #include <numbers>
 #include <numeric>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -503,14 +504,15 @@ class SubspaceHamiltonian
 
     /// Once most roots have converged, even a narrow correction would
     /// cost a cubic diagonalization and two full Ritz rotations. Compress
-    /// each time the space grows beyond two band blocks, retaining
-    /// one adjacent Ritz vector per active root to resolve clusters.
-    /// The retained block and the next corrections then fit in
+    /// again only after the active count halves. Repeated restarts
+    /// at constant rank discard the search directions needed to resolve
+    /// clustered roots. Retain one adjacent Ritz vector per active root
+    /// so the retained block and the next corrections fit in
     /// two band blocks. Rotate both V and HV before replacing the prefix.
     int retain_neighbors(int bands, int active, std::vector<Complex>& basis, std::vector<Complex>& applied,
                          std::vector<Complex>& residuals)
     {
-        if (size_ <= 2 * bands || active > bands / 2)
+        if (size_ <= 2 * bands || active > restart_width_.value_or(bands) / 2)
             return 0;
         const auto block = residuals.size();
         const auto count = static_cast<std::size_t>(active) * ng_;
@@ -522,6 +524,7 @@ class SubspaceHamiltonian
             std::copy_n(scratch, count, rows->data() + block);
         }
         residuals.resize(block);
+        restart_width_ = active;
         return active;
     }
 
@@ -561,6 +564,7 @@ class SubspaceHamiltonian
 
     int ng_;
     bool real_;
+    std::optional<int> restart_width_;
     int size_ = 0;
     linalg::CplxMatrix projected_, vectors_;
     linalg::RealMatrix real_projected_, real_vectors_;
