@@ -17,6 +17,9 @@ using namespace atv_perf;
 // atv_perf run --case component.improper.inversion-harmonic-cpu --size 36 --threads 1 --steps 5
 // 46,656 beads at density 0.8, shifted LJ cutoff 2.5, skin 0.3, all special weights one.
 // Each sample evaluates the same frozen comb melt five times, including neighbour builds.
+// Best of five alternating warm samples on one AMD EPYC 9655 thread. Native 0.081051 s,
+// Python Evaluate.run 0.194693 s, LAMMPS 22 Jul 2025 Update 4 run 0 pre yes post no 0.452455 s.
+// Use comm_modify cutoff 4.0 to cover all improper partners across periodic faces.
 ATV_PERF_CASE(s, {"component.improper.inversion-harmonic-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
