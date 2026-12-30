@@ -89,6 +89,7 @@ void PairBuffered147::prepare(const Frame& f)
 {
     const int n = f.nlocal();
     const auto& owners = f.meta.get(kTagIndex);
+    const bool bonded = f.has_bonded();
     const auto tags = f.span(kAtom_tag);
     const auto types = f.span(kAtom_type);
     const auto counts = f.span(kAtom_nspecial);
@@ -109,7 +110,7 @@ void PairBuffered147::prepare(const Frame& f)
         const double shift = shifts_[s.type];
         if (shift == 0)
             continue;
-        if (!f.has_bonded())
+        if (!bonded)
             throw std::invalid_argument("Buffered147 reduction requires Frame bonds");
         if (counts(i, 0) != 1)
             continue;
@@ -128,14 +129,12 @@ void PairBuffered147::prepare(const Frame& f)
 
 // Stamp by owner rather than copying the neighbor list. One O(N) buffer
 // handles arbitrary coordination, fractional scales and every periodic image.
-void PairBuffered147::mark_shells(const Frame& f, int i)
+void PairBuffered147::mark_shells(int i, int n, Span<const int> counts, Span<const TagInt> partners,
+                                  const TagIndex& owners)
 {
-    const auto counts = f.span(kAtom_nspecial);
-    const auto partners = f.span(kAtom_special);
-    const auto& owners = f.meta.get(kTagIndex);
     const auto resolve = [&](TagInt tag) {
         const auto it = owners.find(tag);
-        if (it == owners.end() || it->second < 0 || it->second >= f.nlocal())
+        if (it == owners.end() || it->second < 0 || it->second >= n)
             throw std::invalid_argument("Buffered147 requires local special-bond endpoints");
         return it->second;
     };
@@ -225,11 +224,14 @@ void PairBuffered147::compute(const LaunchContext& ctx)
     const auto x = f.span(kAtom_x).data(), y = f.span(kAtom_y).data(), z = f.span(kAtom_z).data();
     const double rc2 = cutoff_ * cutoff_;
     md::PairTotals totals;
+    const auto counts = std::as_const(f).span(kAtom_nspecial);
+    const auto partners = std::as_const(f).span(kAtom_special);
+    const auto& owners = f.meta.get(kTagIndex);
     Contacts c;
     for (int ii = 0; ii < list.inum; ++ii)
     {
         const int i = list.ilist[ii];
-        mark_shells(f, i);
+        mark_shells(i, n, counts, partners, owners);
         const auto& center = sites_[i];
         const auto* row = table_.data() + center.type * shifts_.size();
         const Vec3 pos = Vec3{x[i], y[i], z[i]} + center.offset;

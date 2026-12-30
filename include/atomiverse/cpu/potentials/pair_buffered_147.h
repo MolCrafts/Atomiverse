@@ -52,7 +52,7 @@ class PairBuffered147 final : public PairPotential
     };
     void compute(const LaunchContext& ctx) override;
     void prepare(const Frame& f);
-    void mark_shells(const Frame& f, int i);
+    void mark_shells(int i, int n, Span<const int> counts, Span<const TagInt> partners, const TagIndex& owners);
     double cutoff_, bound_, onset_;
     std::array<double, 4> special_;
     std::map<int, int> classes_;
