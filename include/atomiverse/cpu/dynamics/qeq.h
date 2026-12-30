@@ -10,6 +10,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -107,7 +108,11 @@ class QEq : public cpu::Component, public cpu::NeighborConsumer
         return {ATV::make_binding(ATV::md::Phase::pre_force, -50)};
     }
 
+    /// @brief Invalidate the initial forces when borrowed parameters change.
+    /// @return Generation of the charge model.
+    [[nodiscard]] std::uint64_t force_revision() const override { return revision_; }
     void build(const BuildContext& ctx) override;
+    void destroy(const DestroyContext&) override { mounted_ = false; }
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const LaunchContext& ctx) override;
 
@@ -139,6 +144,8 @@ class QEq : public cpu::Component, public cpu::NeighborConsumer
     [[nodiscard]] double qtot() const noexcept { return qtot_; }
 
   private:
+    std::uint64_t revision_ = 0;
+    bool mounted_ = false;
     double cutoff_;
     double qtot_;
     struct TypeParam

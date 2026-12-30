@@ -63,6 +63,7 @@ md.lj-pme,force-fields/lj-pme,LAMMPS,
 md.nanotube-stretch,force-fields/carbon-nanotube-axial-stretch-from-chirality,LAMMPS,--size 36 --steps 100 --threads 1
 md.pair-colloid,force-fields/integrated-colloid-interactions,LAMMPS,--threads 1
 md.pressure-series,observables/pressureseries-sllod-p,LAMMPS,--size 36 --steps 100 --threads 1
+md.qeq-shielded,force-fields/shielded-qeq-for-neutral-reaxff-charges,LAMMPS,--size 26 --steps 5 --threads 1 --repeats 5
 md.sw,force-fields/stillinger-weber,LAMMPS,
 md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale,LAMMPS,--size 36 --steps 100 --threads 1
 md.virtual-sites,molecular-dynamics/virtual-sites,LAMMPS,--size 37

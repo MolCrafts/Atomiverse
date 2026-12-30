@@ -124,6 +124,8 @@ void QEq::set_total_charge(double qtot)
         throw std::invalid_argument("QEq: qtot must be finite [charge]");
     if (qtot != 0 && shielded_())
         throw std::invalid_argument("QEq: shielded charges require a neutral target");
+    if (qtot != qtot_)
+        ++revision_;
     qtot_ = qtot;
 }
 
@@ -150,6 +152,7 @@ void QEq::set_type(int type, double chi, double eta, std::optional<double> gamma
         params_.push_back(param);
     else
         *it = param;
+    ++revision_;
 }
 
 void QEq::prepare_(const cpu::Frame& frame, const units::UnitSystem& run)
@@ -186,6 +189,8 @@ void QEq::prepare_(const cpu::Frame& frame, const units::UnitSystem& run)
 
 void QEq::run(cpu::Frame& frame, std::string_view style)
 {
+    if (mounted_)
+        throw std::logic_error("QEq: use a separate model for a standalone solve during an MD trajectory");
     const auto run_units = units::from_style(style);
     units::Conversion length;
     units::Conversion restore;
@@ -229,6 +234,7 @@ void QEq::build(const BuildContext& ctx)
     const auto count = static_cast<std::size_t>(std::min<double>({budget, n * per_atom, n * (0.5 * n)}));
     partners_.reserve(count);
     weights_.reserve(count);
+    mounted_ = true;
 }
 
 void QEq::launch(const LaunchContext& ctx)

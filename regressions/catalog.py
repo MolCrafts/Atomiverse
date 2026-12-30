@@ -481,6 +481,14 @@ def differenced(energy: Callable[[object], float], *, step: float = 0.005):
     return solve
 
 
+def _shielded_qeq(frame):
+    model = atv.md.QEq(10.0)
+    model.set_type(0, 8.5, 17.9978, 1.0503)
+    model.set_type(1, 5.32, 14.8732, 1.0206)
+    model.run(frame, units="metal")
+    return model.qeq_energy
+
+
 def _phonon_free_energy(frame):
     """Fold a four-site vector spring ring into a one- or two-site cell."""
     n = len(frame["atoms"]["x"])
@@ -2305,6 +2313,7 @@ METHODS = [
     ), _ISOLATED, (*_PAIRS, "ATV_BUILD_CLASS2")),
     Method("coul-slater-cut", salt, classical(4.5, lambda: atv.potentials.pair.CoulSlaterCut(1.2, 4.5)), _CRYSTAL, _PAIRS),
     Method("born", salt, ionic(lambda: atv.longrange.KSpaceEwald(0.7), lambda: atv.potentials.pair.Born([0], [0], [0.2], [0.317], [2.7], [7.0], [8.7], 5.0)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE")),
+    Method("qeq-shielded", polar_water, energy_only(_shielded_qeq), frozenset({SYMMETRY, SIZE}), ("ATV_BUILD_MD",)),
     Method("gaussian-charges", polar_water, classical(12.0, lambda: atv.potentials.pair.GaussianCoul(12.0, [0.8, 1.2])), _ISOLATED, _PAIRS),
     Method("lj-dipole-cut", point_dipoles, classical(3.4, lambda: atv.potentials.pair.LJDipoleCut(
         [atv.potentials.pair.LJTypeCoeff(0, 0, 0.36, 1.05)], 2.5, 3.4)), frozenset({FORCE}), _PAIRS),

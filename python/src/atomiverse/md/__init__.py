@@ -972,7 +972,7 @@ class MD:
         positions / velocities / forces / energy back into *frame* in place.
 
         Raises ``RuntimeError`` before any compute if an electrostatic
-        evaluator, ``ClassicalPolarization``, ``PotentialProfile``,
+        evaluator, ``QEq``, ``ClassicalPolarization``, ``PotentialProfile``,
         ``ElectrodeChargeObserver`` or ``CapacitanceChargeFluctuation`` is registered
         and *frame* has no per-atom ``charge`` column. Supply charges in the
         Frame's source units. After import, a missing column is

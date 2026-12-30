@@ -492,3 +492,68 @@ TEST(QEq, PcgIterationsCountsActiveRightHandSidesAndResetsForDirectSolve)
     model.run(pair, "lj");
     EXPECT_EQ(model.pcg_iterations(), (std::array<int, 2>{0, 0}));
 }
+
+TEST(QEq, SetTypeRejectsMixedOrInvalidShielding)
+{
+    cpu::md::QEq model(10);
+    for (double gamma : {0., -1., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_THROW(model.set_type(1, 4, 12, gamma), std::invalid_argument);
+    model.set_type(1, 4, 12, 1.);
+    EXPECT_THROW(model.set_type(2, 7, 14), std::invalid_argument);
+    EXPECT_THROW(model.set_total_charge(1), std::invalid_argument);
+    cpu::md::QEq point(10, 1);
+    EXPECT_THROW(point.set_type(1, 4, 12, 1.), std::invalid_argument);
+    point.set_type(1, 4, 12);
+    EXPECT_THROW(point.set_type(2, 7, 14, 1.), std::invalid_argument);
+}
+
+TEST(QEq, RunShieldedPairUsesFullHardnessAndTaper)
+{
+    // Neutral dimer: dE(q,-q)/dq = chi1-chi2 + (eta1+eta2-2H12)q.
+    // At half range the taper is 1/2. The mixed shielding volume is 1 Å³.
+    cpu::md::QEq model(4.);
+    model.set_type(1, 4, 17, 2.);
+    model.set_type(2, 7, 14, .5);
+    for (double r : {2., 4., 5., 38.})
+    {
+        auto f = diatomic(r);
+        model.run(f, "metal");
+        const double w = r == 2. || r == 38. ? 7.2 / std::cbrt(9.) : 0.;
+        const double q = 3 / (31 - 2 * w);
+        EXPECT_NEAR(f.span(kAtom_charge)[0], q, 1.e-12);
+        EXPECT_NEAR(f.span(kAtom_charge)[1], -q, 1.e-12);
+        EXPECT_NEAR(model.qeq_energy(), -1.5 * q, 1.e-12);
+        EXPECT_GT(model.pcg_iterations()[0], 0);
+    }
+}
+
+TEST(QEq, LaunchShieldedPairRequiresPhysicalUnitsAndCoveringList)
+{
+    auto f = diatomic(1.5);
+    cpu::Context ctx;
+    cpu::md::QEq model(10.);
+    model.set_type(1, 0, 17, 1.);
+    model.set_type(2, 0, 14, 1.);
+    EXPECT_THROW(model.build({ctx, f}), std::invalid_argument);
+    ctx.units = units::from_style("metal");
+    model.build({ctx, f});
+    EXPECT_THROW(model.launch({ctx, f, 0, 0}), std::runtime_error);
+    auto list = atv_test::all_pairs_half(2);
+    ctx.md.pair_list = &list;
+    model.launch({ctx, f, 0, 0});
+    EXPECT_EQ(model.pcg_iterations()[0], 0);
+    EXPECT_EQ(model.charges()[0], 0.);
+    EXPECT_EQ(model.charges()[1], 0.);
+}
+
+TEST(QEq, RunShieldedBreakdownPreservesFrameCharges)
+{
+    auto f = diatomic(1.);
+    f.span(kAtom_charge)[1] = 0.5;
+    cpu::md::QEq model(10.);
+    model.set_type(1, 1, 1, 1.);
+    model.set_type(2, -1, 1, 1.);
+    // Opposite electronegativities excite the negative eigenvalue eta-H12.
+    EXPECT_THROW(model.run(f, "metal"), std::runtime_error);
+    EXPECT_EQ(f.span(kAtom_charge)[1], 0.5);
+}
