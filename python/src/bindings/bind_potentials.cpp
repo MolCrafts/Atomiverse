@@ -366,6 +366,18 @@ void bind_manybody_and_solvent(nb::module_& m)
         .def_prop_ro("neighbor_cutoff", &SW::neighbor_cutoff,
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const SW&) { return "cpu"; });
+    using D3 = cpu::DispersionD3;
+    nb::class_<D3>(m, "DispersionD3",
+                   "Two-body D3 for PBE with bj, zero, bjm or zerom damping. Use metal units, atomic_number "
+                   "and a half neighbor list on one rank. Both cutoffs are in angstrom. The list reach including "
+                   "skin must exceed cn_cutoff, where a pair counts toward coordination with zero response.")
+        .def(nb::init<std::string, const std::string&, double, double>(), nb::arg("damping") = "bj",
+             nb::arg("functional") = "pbe", nb::arg("cutoff") = 12., nb::arg("cn_cutoff") = 6.)
+        .def_prop_ro("damping", &D3::damping)
+        .def_prop_ro("functional", [](const D3&) { return D3::functional(); })
+        .def_prop_ro("cutoff", &D3::neighbor_cutoff)
+        .def_prop_ro("cn_cutoff", &D3::cn_cutoff)
+        .def_prop_ro("device", [](const D3&) { return "cpu"; });
     bind_rebo(m);
     nb::class_<cpu::AGNI>(m, "AGNI",
                           "Elemental AGNI force predictor for Evaluate and local MD in metal units. "

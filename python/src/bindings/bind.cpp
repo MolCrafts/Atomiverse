@@ -253,6 +253,10 @@ NB_MODULE(_atomiverse, m)
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::DispersionD3& method) { self.driver.set_evaluator_ref(method); },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::ReaxFFBonds& method) { self.driver.set_evaluator_ref(method); },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(

@@ -1160,6 +1160,56 @@ two consecutive hydrogen tags. No massless atom is added. For diagnostics
 only, set `isolated=True` on the pair and register just the pair or just
 the mesh to obtain that part's energy, forces and virial.
 
+## Coordination-dependent D3 dispersion
+
+Use `atv.potentials.DispersionD3` for the two-body dispersion contribution
+to a PBE model. The term reads `atomic_number` for each atom (H through Pu).
+Atoms can share a force-field type and still have different D3 coefficients.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(28)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("atomic_number", np.array([6, 8], dtype=np.uint64))
+for axis, values in zip("xyz", ([1.0, 2.4], [2.0, 2.0], [3.0, 3.0])):
+    atoms.insert(axis, np.array(values))
+frame["atoms"] = atoms
+
+term = atv.potentials.DispersionD3(damping="bj", functional="pbe", cutoff=12.0, cn_cutoff=6.0)
+sim = atv.Evaluate(units="metal")
+sim.set_neighbor(atv.neighbor.NeighborList(term.cutoff, 0.5))
+sim.set_evaluator(term)
+sim.run(frame)
+print(frame.meta["energy_pair"], frame["atoms"]["fx"], frame.meta["stress"])
+```
+
+Choose `"bj"` for Becke–Johnson damping, `"zero"` for zero damping,
+or `"bjm"` and `"zerom"` for the corresponding modified fits.
+Use one rank and metal units. Both cutoffs are in Å and must satisfy
+`0 < cn_cutoff <= cutoff`. A pair exactly at `cn_cutoff` counts toward
+the coordination numbers that set the dispersion coefficients, but its
+coordination derivative is zero. The neighbor list excludes its own
+outer boundary. If the two cutoffs coincide, use a positive skin or
+set the list cutoff above `cn_cutoff` (for example, `NeighborList(2.5, 0.0)`
+for two 2 Å cutoffs).
+
+The dispersion energy includes pairs strictly inside `cutoff`.
+Both the explicit radial force
+and the coordination response contribute to the forces (eV/Å) and
+virial (`stress`, eV). The term uses unit weights for all listed pairs
+and hard cutoffs, with no switching, tail correction or three-body term.
+
+For local dynamics, pass the same term to `atv.md.MD.set_evaluator` with a
+covering neighbor list. Include the other forces of your model before
+integrating. D3 supplies only the dispersion correction.
+
 ### E3B water correction
 
 E3B adds a short-range oxygen repulsion and three hydrogen-bond terms

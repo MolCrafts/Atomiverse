@@ -20,13 +20,13 @@
 #include <stdexcept>
 #include <utility>
 
+#include "atomiverse/core/dispersion/internal/dftd3_reference.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/planewave/internal/d3.h"
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/gpw/basis_data/dftd3_reference.h"
 #include "atomiverse/cpu/gpw/internal/dispersion_pairs.h"
 #include "atomiverse/cpu/neighbor/cell_list.h"
 #include "atomiverse/cpu/neighbor/nearest_pairs.h"
@@ -718,7 +718,7 @@ D3ZeroDamping::D3ZeroDamping(double rs6, double rs8) : pairs(kD3MolecularMaxElem
         for (int lo = 1; lo <= hi; ++lo)
         {
             const int pair = lo - 1 + hi * (hi - 1) / 2;
-            const double r0 = basis_data::kD3ReferenceR0[pair] * units::kAngstromInBohr;
+            const double r0 = dispersion::internal::kD3ReferenceR0[pair] * units::kAngstromInBohr;
             const double r6 = rs6 * r0;
             const double r8 = rs8 * r0;
             pairs[hi][lo] = pairs[lo][hi] = {3 * ref.r2r4[hi] * ref.r2r4[lo], r6 * r6, r8 * r8};
@@ -728,7 +728,7 @@ D3ZeroDamping::D3ZeroDamping(double rs6, double rs8) : pairs(kD3MolecularMaxElem
 
 D3MolecularReference::D3MolecularReference() : c6(kD3MolecularMaxElem + 1)
 {
-    using namespace basis_data;
+    using namespace dispersion::internal;
     for (int a = 1; a <= kD3MolecularMaxElem; ++a)
     {
         reference_count[a] = kD3ReferenceCount[a - 1];

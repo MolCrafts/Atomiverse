@@ -273,3 +273,4 @@ scf.uhf-svp,hartree-fock/uhf-analytic-gradient
 scf.uhf-svp-analytic,hartree-fock/uhf-analytic-hessian
 potentials.lj-heavy-modes,molecular-dynamics/normal-modes
 gpw.gpw-dispersion-bands,dft/gpw-bands-dos
+potentials.dispersion-d3,force-fields/classical-two-body-d3-dispersion-pbe
