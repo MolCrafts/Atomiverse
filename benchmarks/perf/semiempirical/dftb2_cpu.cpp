@@ -15,10 +15,10 @@ using namespace ATV;
 using namespace ATV::cpu::semiempirical;
 using namespace atv_perf;
 
-// atv_perf run --case semiempirical.dftb2-fermi-periodic-cpu --size 5 --threads 1
-// 200 C, 3000 K, folded 2x2x2. Best of five alternating energy calls after warm-up
-// on AMD EPYC 9655, one thread each. Native 12.871 s, Python calc_energy 12.026 s,
-// DFTB+ 26.1 with force printing off 17.780 s.
+// atv_perf run --case semiempirical.dftb2-fermi-periodic-cpu --size 6 --threads 1 --steps 1 --warmup 0 --repeats 1
+// 288 C, 3000 K, folded 2x2x2, mio-1-1, SCC 1e-9 e, Ewald 1e-11, energy only.
+// AMD EPYC 9655, one thread each, best of five alternating pairs after one warm pair.
+// Atomiverse 38.0654 s, DFTB+ 26.1 with force printing off 55.3970 s.
 ATV_PERF_CASE(s, {"semiempirical.dftb2-fermi-periodic-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
