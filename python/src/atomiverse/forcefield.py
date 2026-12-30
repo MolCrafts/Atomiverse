@@ -135,6 +135,8 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
     A mixed block retains its row order and source IDs, with one geometry
     per periodic dihedral even when several terms contribute. Each used
     periodic dihedral type requires an explicit ``k1``, which may be zero.
+    Each additional term needs its own amplitude. Nonzero amplitudes
+    require a positive integer periodicity. Omitted phases default to zero.
     Mount all returned evaluators on the same driver and run the returned frame
     locally without the MPI launcher when a block mixes styles.
     Recompile when the assignment changes.
@@ -1143,25 +1145,36 @@ def _multiplicity(n: float) -> int:
 def _periodic_dihedrals(block: Any, f_k: float, f_phase: float):
     """``dihedral periodic``: one CHARMM-form row per nonzero term."""
     first_k = _dense(block, _PREFIX + "k1", "dihedrals")
-    terms = sorted(
-        int(key[len(_PREFIX) + 1 :])
-        for key in block
-        if key.startswith(_PREFIX + "k") and key[len(_PREFIX) + 1 :].isdigit()
-    )
+    # Discover terms from all three fields so an absent amplitude cannot
+    # hide a stated periodicity or phase. A null cell is also absent.
+    terms = {
+        int(match[1]) for key in block if (match := re.fullmatch(rf"{_PREFIX}(?:k|periodicity|phase)([0-9]+)", key))
+    }
+
+    def optional(key):
+        if key not in block:
+            return [None] * block.n_rows
+        values = _column(block, key)
+        valid = block.validity(key)
+        return values if valid is None else np.where(valid, values, None)
+
     rows: list[tuple[float, float, float]] = []
     source: list[int] = []
-    for i in terms:
-        k = first_k if i == 1 else _column(block, f"{_PREFIX}k{i}")
-        valid = None if i == 1 else block.validity(f"{_PREFIX}k{i}")
-        period = _column(block, f"{_PREFIX}periodicity{i}")
-        p_key = f"{_PREFIX}phase{i}"
-        phase = _column(block, p_key) if p_key in block else np.zeros(len(k))
-        for row in range(len(k)):
-            if (valid is not None and not valid[row]) or k[row] == 0.0:
+    for i in sorted(terms):
+        amplitudes = first_k if i == 1 else optional(f"{_PREFIX}k{i}")
+        periods = optional(f"{_PREFIX}periodicity{i}")
+        phases = optional(f"{_PREFIX}phase{i}")
+        for row, (k, n, phase) in enumerate(zip(amplitudes, periods, phases, strict=True)):
+            if k is None:
+                if n is not None or phase is not None:
+                    raise ForceFieldError(f"dihedrals: no 'k{i}' parameter for type '{block['type'][row]}'")
                 continue
-            n = float(period[row])
+            if k == 0.0:
+                continue
+            if n is None:
+                raise ForceFieldError(f"dihedrals: no 'periodicity{i}' parameter for type '{block['type'][row]}'")
             _multiplicity(n)
-            rows.append((float(k[row]) * f_k, n, float(phase[row]) * f_phase))
+            rows.append((float(k) * f_k, float(n), 0.0 if phase is None else float(phase) * f_phase))
             source.append(row)
     return rows, source
 

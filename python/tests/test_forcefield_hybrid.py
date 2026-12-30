@@ -68,6 +68,35 @@ def test_compile_rejects_missing_periodic_amplitude_in_mixed_block():
         atv.forcefield.compile(ff, f, units="real")
 
 
+@pytest.mark.parametrize("other", ["signed", "sum"])
+@pytest.mark.parametrize(
+    "params, missing",
+    [
+        ({"k1": 1, "periodicity1": 2, "periodicity2": 3, "phase2": 60}, "k2"),
+        ({"k1": 1, "periodicity1": 2, "phase2": 0}, "k2"),
+        ({"k1": 1}, "periodicity1"),
+        ({"k1": 1, "periodicity1": 2, "k2": 1}, "periodicity2"),
+    ],
+)
+def test_compile_rejects_partial_periodic_term(other, params, missing):
+    # Only "sum" supplies all the columns. A null cell and an absent column
+    # must identify the same missing parameter on the same type.
+    ff, f = _torsions([other, "partial"])
+    a = ff.get_style("atom", "full").get_type_by_name("a")
+    ff.get_style("dihedral", "periodic").def_type("partial", a, a, a, a, **params)
+    with pytest.raises(atv.forcefield.ForceFieldError, match=rf"{missing}.*partial"):
+        atv.forcefield.compile(ff, f, units="real")
+
+
+def test_compile_zero_amplitude_needs_no_periodicity():
+    ff, f = _torsions(["off"])
+    a = ff.get_style("atom", "full").get_type_by_name("a")
+    ff.get_style("dihedral", "periodic").def_type("off", a, a, a, a, k1=0)
+    system = atv.forcefield.compile(ff, f, units="real")
+    assert system.frame["dihedrals"].n_rows == 1
+    assert _evaluate(system).meta["energy"] == 0
+
+
 def test_compile_zero_type_is_owned():
     ff, f = _torsions(["zero"])
     system = atv.forcefield.compile(ff, f, units="real")

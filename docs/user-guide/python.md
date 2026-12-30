@@ -2095,9 +2095,12 @@ single-style CHARMM parameters but cannot send these live components to
 other ranks.
 
 For each `periodic` dihedral type, supply the first amplitude `k1`.
-Use `k1=0` for a zero first term. Omitting `k1` raises `ForceFieldError`
-even when another type supplies it. A shorter series can omit higher
-terms entirely.
+Use `k1=0` to keep a type whose first term contributes no energy or force.
+A zero amplitude needs no periodicity. For each nonzero amplitude, supply
+a positive integer periodicity, for example `k2=1.5, periodicity2=3`.
+The phase defaults to zero. A shorter series can omit higher terms entirely.
+Supplying `phase2` or `periodicity2` without `k2` raises `ForceFieldError`,
+even when another type supplies `k2`.
 
 For CVFF impropers, set `sign` to −1 or +1 and `periodicity` to an
 integer from 0 through 6. The compiler raises `ForceFieldError` for
