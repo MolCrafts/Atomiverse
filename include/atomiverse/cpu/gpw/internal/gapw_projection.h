@@ -11,6 +11,7 @@ struct GapwSpecies
     GapwKind kind;
     std::shared_ptr<const GapwLocal> local;
     linalg::RealMatrix onsite, diffuse;
+    std::vector<std::vector<double>> radii;
     std::vector<GridBasisFunction> projectors;
     std::vector<GridBasisFunction> soft;
 

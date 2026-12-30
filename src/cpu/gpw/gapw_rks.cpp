@@ -74,9 +74,10 @@ class RestrictedLoop final : public cpu::Driver<Phase>
             }
             skip = stop.accepts();
         }));
-        on(Phase::mix).add(MixStage([&] { mixed = mixer.step(fock, error); }, skip));
+        on(Phase::mix).add(MixStage([&] { mixed = mixer.step(mixer.working_fock(fock, transform), error); }, skip));
         on(Phase::diagonalize)
-            .add(DiagonalizeStage([&] { orbitals = linalg::diagonalize_fock(mixed, transform).second; }, skip));
+            .add(DiagonalizeStage([&] { orbitals = xt::linalg::dot(transform, std::get<1>(xt::linalg::eigh(mixed))); },
+                                  skip));
         on(Phase::density)
             .add(DensityStage(
                 [&] {

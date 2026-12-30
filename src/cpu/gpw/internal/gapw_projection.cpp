@@ -3,7 +3,7 @@
 #include "atomiverse/cpu/gpw/internal/gapw_projection.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/gpw/basis_data/gapw_tables.h"
-#include "atomiverse/cpu/gpw/internal/one_electron.h"
+#include "atomiverse/cpu/gpw/internal/product_collint.h"
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -41,6 +41,14 @@ GapwSpecies::GapwSpecies(const GpwAtom& atom, double compensation)
     onsite = xt::zeros<double>({n, nb});
     diffuse = xt::zeros<double>({n, nb});
     projectors.resize(n);
+    radii.resize(nb);
+    for (int i = 0; i < nb; ++i)
+    {
+        for (const auto& p : atom.basis[i])
+        {
+            radii[i].push_back(gaussian_tail_radius(p.coeff, p.alpha, atom.basis_l[i], 1e-6));
+        }
+    }
 
     // Each segmented contraction multiplies one solid harmonic. Recover the
     // scale in normalized Y_lm from its first Cartesian monomial. Never

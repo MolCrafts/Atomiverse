@@ -15,6 +15,7 @@
 #include "atomiverse/cpu/gpw/internal/grid_fft.h"
 #include "atomiverse/cpu/gpw/internal/one_electron.h"
 #include "atomiverse/cpu/gpw/internal/poisson_fft.h"
+#include "atomiverse/cpu/gpw/internal/product_collint.h"
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/xc/xc_internal.h"
@@ -31,6 +32,7 @@ struct OrbitalImage
     GridPrimitive primitive;
     int column;
     double r2;
+    double radius;
 };
 
 // Work relative to the nucleus. The exponent of the three-Gaussian
@@ -58,6 +60,11 @@ void add_attraction(linalg::RealMatrix& core, const GpwAtom& atom, const std::ve
                 const double dx = p.center[d] - q.center[d];
                 d2 += dx * dx;
             }
+            const double reach = a.radius + b.radius;
+            if (d2 > reach * reach)
+            {
+                continue;
+            }
             const double exponent =
                 (p.alpha * q.alpha * d2 + zeta * (p.alpha * a.r2 + q.alpha * b.r2)) / (p.alpha + q.alpha + zeta);
             if (exponent > 34.)
@@ -78,47 +85,72 @@ void add_attraction(linalg::RealMatrix& core, const GpwAtom& atom, const std::ve
         }
     }
 }
-void add_kinetic(const GpwAoBasis& ao, const std::array<double, 3>& cell, const GpwAtom& atom, const GpwAtom& other,
-                 int first, int second, linalg::RealMatrix& overlap_matrix, linalg::RealMatrix& core)
+// Use one orbital support for S, T, short-range attraction and
+// the soft products. The pair list already enumerates each ket image.
+void add_kinetic(const GpwAtom& atom, const GpwAtom& other, const GapwSpecies& left, const GapwSpecies& right,
+                 int first, int second, const double delta[3], double distance, linalg::RealMatrix& overlap_matrix,
+                 linalg::RealMatrix& core)
 {
-    for (int a = 0; a < static_cast<int>(atom.basis.size()); ++a)
+    for (std::size_t a = 0; a < atom.basis.size(); ++a)
     {
-        const int mu = first + a;
-        for (int b = 0; b < static_cast<int>(other.basis.size()); ++b)
+        for (std::size_t b = 0; b < other.basis.size(); ++b)
         {
-            const int nu = second + b;
+            const auto mu = first + a;
+            const auto nu = second + b;
             if (nu > mu)
             {
                 continue;
             }
-            double s = 0;
-            double t = 0;
-            contracted_ST_periodic(ao.basis[mu], ao.basis[nu], cell.data(), ao.mimg, ao.radii[mu] + ao.radii[nu], s, t);
-            overlap_matrix(mu, nu) = overlap_matrix(nu, mu) = s;
+            double s = 0.;
+            double t = 0.;
+            for (std::size_t x = 0; x < atom.basis[a].size(); ++x)
+            {
+                auto p = atom.basis[a][x];
+                std::fill_n(p.center, 3, 0.);
+                for (std::size_t y = 0; y < other.basis[b].size(); ++y)
+                {
+                    if (distance > left.radii[a][x] + right.radii[b][y])
+                    {
+                        continue;
+                    }
+                    auto q = other.basis[b][y];
+                    std::copy_n(delta, 3, q.center);
+                    double ds = 0;
+                    double dt = 0;
+                    prim_ST(p, q, ds, dt);
+                    s += ds;
+                    t += dt;
+                }
+            }
+            overlap_matrix(mu, nu) += s;
             core(mu, nu) += t;
             if (mu != nu)
             {
+                overlap_matrix(nu, mu) += s;
                 core(nu, mu) += t;
             }
         }
     }
 }
-void project_image(const GpwAtom& atom, const GpwAtom& other, const GapwSpecies& kind, int first, const double delta[3],
-                   double r2, bool offsite, std::vector<OrbitalImage>& images, GapwProjection& center)
+void project_image(const GpwAtom& atom, const GpwAtom& other, const GapwSpecies& kind, const GapwSpecies& right,
+                   int first, const double delta[3], double r2, bool offsite, std::vector<OrbitalImage>& images,
+                   GapwProjection& center)
 {
     for (int b = 0; b < static_cast<int>(other.basis.size()); ++b)
     {
         const int nu = first + b;
         const auto limit = GapwSpecies::threshold(other.z, other.basis_l[b], 1e-12);
         GridBasisFunction translated;
+        std::size_t k = 0;
         for (auto p : other.basis[b])
         {
+            const double radius = right.radii[b][k++];
             std::copy_n(delta, 3, p.center);
             if (r2 / (1. / p.alpha + 2 * atom.rloc * atom.rloc) < 34.)
             {
-                images.push_back({p, nu, r2});
+                images.push_back({p, nu, r2, radius});
             }
-            if (offsite && p.alpha < limit && r2 / (1. / p.alpha + 1. / GapwSpecies::threshold(atom.z, 0, 1e-6)) < 44.)
+            if (offsite && p.alpha < limit && std::sqrt(r2) <= radius + GapwSpecies::radius(atom.z))
             {
                 translated.push_back(p);
             }
@@ -278,13 +310,13 @@ GapwKs::GapwKs(const Frame& frame, double cutoff)
             }
         }
     }
-    assemble(frame, atoms, cell, ao, species, offset);
-    products = build_products(grids, soft, cell.data(), 60., eps, true);
+    assemble(frame, atoms, ao, species, offset);
+    products = build_products(grids, soft, cell.data(), 60., eps, true, true);
     compensation = build_compact_basis_grid(grids.levels.front(), profiles, true, eps);
 }
 
-void GapwKs::assemble(const Frame& frame, const std::vector<GpwAtom>& atoms, const std::array<double, 3>& cell,
-                      const GpwAoBasis& ao, const std::map<int, GapwSpecies>& species, const std::vector<int>& offset)
+void GapwKs::assemble(const Frame& frame, const std::vector<GpwAtom>& atoms, const GpwAoBasis& ao,
+                      const std::map<int, GapwSpecies>& species, const std::vector<int>& offset)
 {
     const int count = frame.nlocal();
     // A single full list supplies the physical images for the nuclear,
@@ -307,7 +339,7 @@ void GapwKs::assemble(const Frame& frame, const std::vector<GpwAtom>& atoms, con
         const auto& atom = atoms[i];
         const auto& kind = species.at(atom.z);
         std::vector<OrbitalImage> images;
-        std::vector<bool> visited(count);
+
         for (int k = -1; k < pairs->numneigh[i]; ++k)
         {
             const int row = k < 0 ? i : pairs->neighbors[pairs->firstneigh[i] + k];
@@ -333,12 +365,12 @@ void GapwKs::assemble(const Frame& frame, const std::vector<GpwAtom>& atoms, con
                                                         1. / (std::numbers::sqrt2 * std::hypot(atom.rloc, other.rloc))})
                               .energy;
             }
-            if (!visited[j] && j <= i)
+            const auto& right = species.at(other.z);
+            if (j <= i)
             {
-                visited[j] = true;
-                add_kinetic(ao, cell, atom, other, offset[i], offset[j], overlap_matrix, core);
+                add_kinetic(atom, other, kind, right, offset[i], offset[j], delta, std::sqrt(r2), overlap_matrix, core);
             }
-            project_image(atom, other, kind, offset[j], delta, r2, k >= 0, images, centers[i]);
+            project_image(atom, other, kind, right, offset[j], delta, r2, k >= 0, images, centers[i]);
         }
         add_attraction(core, atom, images);
     }

@@ -10,8 +10,8 @@ struct GpwAoBasis;
 struct GapwKs
 {
     GapwKs(const Frame& frame, double cutoff);
-    void assemble(const Frame& frame, const std::vector<GpwAtom>& atoms, const std::array<double, 3>& cell,
-                  const GpwAoBasis& ao, const std::map<int, GapwSpecies>& species, const std::vector<int>& offset);
+    void assemble(const Frame& frame, const std::vector<GpwAtom>& atoms, const GpwAoBasis& ao,
+                  const std::map<int, GapwSpecies>& species, const std::vector<int>& offset);
     double evaluate(const linalg::RealMatrix& density, linalg::RealMatrix& hamiltonian);
     linalg::RealMatrix overlap_matrix, core;
     int electrons = 0;
