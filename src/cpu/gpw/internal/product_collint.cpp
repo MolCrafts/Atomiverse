@@ -222,7 +222,9 @@ const SphereEntry& sphere_bounds_lookup(double di, double dj, double dk, int imr
     std::scoped_lock lock(mutex);
     const auto it = std::ranges::find_if(entries, matches);
     if (it != entries.end() && (*it)->max_imr >= imr)
+    {
         current = *it;
+    }
     else
     {
         auto entry = std::make_shared<SphereEntry>();
@@ -233,9 +235,13 @@ const SphereEntry& sphere_bounds_lookup(double di, double dj, double dk, int imr
         rebuild_sphere_entry(*entry, imr);
         current = std::move(entry);
         if (it == entries.end())
+        {
             entries.push_back(current);
+        }
         else
+        {
             *it = current;
+        }
     }
     return *current;
 }
