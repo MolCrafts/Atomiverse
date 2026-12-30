@@ -95,3 +95,36 @@ def test_run_compression(ends):
         check_sample(frame, faces, INITIAL)
     driver.run(frame, 4)
     check_sample(frame, faces, FINAL if ends == (2.2, 9.8) else FIXED)
+
+
+def test_evaluate_uses_initial_plane_and_requires_confinement():
+    frame = slab()
+    faces = [
+        atv.md.FixWallLJ93(0, -1, 2, 0.5, 1, 2.5, ramp=(2.2, 0, 4)),
+        atv.md.FixWallLJ93(0, 1, 10, 0.75, 1, 2.5, ramp=(9.8, 0, 4)),
+    ]
+    point = atv.Evaluate(units="lj")
+    for face in faces:
+        point.set_evaluator(face)
+    point.run(frame)
+    check_sample(frame, faces, INITIAL)
+    frame.box = molpy.Box.cube(12, pbc=[False, False, True])
+    with pytest.raises(RuntimeError, match="requires periodicity"):
+        point.run(frame)
+
+
+def test_observer_borrows_moving_face():
+    frame = slab()
+    driver = atv.md.MD(units="lj")
+    driver.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
+    face = atv.md.FixWallLJ93(0, -1, 2, 0.5, 1, 2.5, ramp=(2.2, 0, 4))
+    driver.set_observer(face)
+    driver.run(frame, 2)
+    assert face.last_reaction == pytest.approx(MID[1][0], rel=1e-8)
+
+
+def test_constructor_rejects_invalid_schedule_and_unsupported_device():
+    with pytest.raises(ValueError, match="first < last"):
+        atv.md.FixWallLJ93(0, -1, 2, 0.5, 1, 2.5, ramp=(2.2, 4, 4))
+    with pytest.raises(ValueError, match="cpu"):
+        atv.md.FixWallLJ93(0, -1, 2, 0.5, 1, 2.5, ramp=(2.2, 0, 4), device="cuda")
