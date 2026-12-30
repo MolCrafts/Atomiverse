@@ -24,7 +24,7 @@ using ATV::electronic::MonkhorstPack;
 
 // ── Bands ─────────────────────────────────────────────────────────────────
 
-TEST(Bands, ComputeRejectsDispersion)
+TEST(Bands, ComputeRejectsDensityDependentDispersion)
 {
     const double L = 8.0;
     // H2 in an L-Bohr cube; Frame speaks Å.
@@ -40,20 +40,30 @@ TEST(Bands, ComputeRejectsDispersion)
     }
     h2.box = ATV::cpu::Box::cubic(L * b2a);
 
-    // D3 builds on the k path but has no band path.
-    GpwDft disp{{Kind{molrs::Element::H, GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
-                      GthPotential(molrs::Element::H, "GTH-PADE-q1")}},
-                /*cutoff_ry=*/80.0,
-                ATV::cpu::xc::XCType::PADE};
-    disp.set_max_iter(1);
-    disp.set_k_points(ATV::electronic::MonkhorstPack{{2, 2, 2}});
-    disp.set_dispersion(ATV::gpw::D3{});
-    disp.build(h2);
-
+    GpwDft method{{Kind{molrs::Element::H, GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
+                        GthPotential(molrs::Element::H, "GTH-PBE-q1")}},
+                  80.0,
+                  ATV::cpu::xc::XCType::PBE};
     Bands bands;
-    bands.set_n_bands(2);
-    bands.set_diamond_path(2);
-    EXPECT_THROW((void)bands.compute(disp, h2), std::invalid_argument);
+    bands.set_n_bands(4);
+    const auto rejects = [&](const ATV::gpw::Dispersion& model, const char* cause) {
+        method.set_dispersion(model);
+        method.build(h2);
+        try
+        {
+            (void)bands.compute(method, h2);
+            FAIL() << "Expected rejection of " << cause;
+        }
+        catch (const std::invalid_argument& error)
+        {
+            EXPECT_NE(std::string(error.what()).find(cause), std::string::npos) << error.what();
+        }
+    };
+    rejects(ATV::gpw::TS{.hirshfeld = true}, "Hirshfeld");
+    rejects(ATV::gpw::MBD{.hirshfeld = true}, "Hirshfeld");
+    using NL = ATV::gpw::NonlocalCorrelation;
+    for (const auto model : {NL::vdw_df, NL::vdw_df2, NL::rvv10, NL::vv10})
+        rejects(model, "nonlocal correlation");
 }
 
 namespace
@@ -127,6 +137,31 @@ TEST(Bands, ComputeRestoresGammaAfterFailedRun)
     EXPECT_THROW((void)Bands{}.compute(method, frame), std::invalid_argument);
     EXPECT_TRUE(std::holds_alternative<MonkhorstPack>(method.k_points()));
     EXPECT_FALSE(method.uses_kpath());
+}
+
+TEST(Bands, ComputeKeepsNativeGammaForNetMulliken)
+{
+    auto [method, frame] = UnbuiltHydrogen{};
+    method.set_spin(1, 1);
+    method.set_max_iter(1);
+    method.set_local_pp_on_grid(false);
+    method.set_plus_u({PlusU{molrs::Element::H, 0, 1., PlusUProjector::NetMulliken}});
+    method.build(frame);
+    // One SCF step suffices to check that reading a path never changes Q.
+    const auto occupations = method.calc_energy(frame).plus_u_occupations;
+    ASSERT_EQ(occupations.size(), 2U);
+    Bands bands;
+    bands.set_path({{0, 0, 0}, {0.25, 0, 0}});
+    const auto result = bands.compute(method, frame);
+    EXPECT_FALSE(method.uses_kpath());
+    EXPECT_EQ(result.scf_converged, method.last_result().converged);
+    const auto& after = method.last_result().plus_u_occupations;
+    ASSERT_EQ(after.size(), occupations.size());
+    for (std::size_t k = 0; k < after.size(); ++k)
+    {
+        EXPECT_EQ(after[k].alpha, occupations[k].alpha);
+        EXPECT_EQ(after[k].beta, occupations[k].beta);
+    }
 }
 
 // ── Dos ───────────────────────────────────────────────────────────────────

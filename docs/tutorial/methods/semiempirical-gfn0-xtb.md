@@ -9,7 +9,7 @@ successor.
 
 ## Energy, charges and forces in Python
 
-Use `atv.semiempirical.GFN0(charge=0, multiplicity=1)` for isolated H/C/N/O
+Use `atv.semiempirical.GFN0(charge=0, multiplicity=1)` for isolated H/C/N/O/P/S
 molecules. Set the net molecular charge in elementary charges and the spin
 multiplicity \(M=2S+1\) at construction. The default singlet requires an even
 number of valence electrons. For a radical with one unpaired electron,
@@ -72,6 +72,35 @@ triangle of \(P\). A single product forms \(W\). Both contractions cost
 \(O(m^2a)\) for \(m\) basis functions and reuse the Hamiltonian and
 overlap storage after diagonalization.
 
+### Phosphine sulfide
+
+Phosphorus contributes five valence electrons and sulfur contributes six.
+Neutral \(\mathrm{H_3PS}\) has fourteen, so the default singlet occupies
+seven orbitals twice. Removing an electron gives the doublet below.
+Fractional occupations and finite electronic temperatures are outside
+this model.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([15, 16, 1, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.array([0.0, 0.12, 1.31, -0.62, -0.71]))
+atoms.insert("y", np.array([0.0, -0.08, 0.03, 1.18, -1.11]))
+atoms.insert("z", np.array([0.0, 1.94, -0.53, -0.44, -0.48]))
+frame["atoms"] = atoms
+
+neutral = atv.semiempirical.GFN0()
+print(neutral.calc_energy(frame).energy_ha)  # Hartree
+ion = atv.semiempirical.GFN0(charge=1, multiplicity=2)
+print(ion.calc_forces(frame))  # eV/Å
+print(frame.meta["energy"], frame["atoms"]["charge"])  # eV and e
+```
+
 ## C++ entry points
 
 The concrete method is `cpu::semiempirical::GFN0{charge, multiplicity}` (defaults
@@ -106,7 +135,7 @@ E = E_{\mathrm{H0}} + E_{\mathrm{rep}} + E_{\mathrm{IES}} + E_{\mathrm{D4}} + E_
 
 Parameter path: static tables → erf coordination numbers → EEQ charges →
 shifted atomic levels \(\varepsilon_{A\ell}\) → \(H/S\) → generalized eigen →
-band energy + classical terms, with static H/C/N/O tables in
+band energy + classical terms, with static H/C/N/O/P/S tables in
 `basis_data/gfn0_tables.h`.
 Unsupported \(Z\) throws.
 
@@ -130,6 +159,28 @@ then \(\mathrm{CN}_A=\ln(1+e^{\mathrm{CN}_{\max}})-\ln(1+e^{\mathrm{CN}_{\max}-\
   - k_{q,\ell}\,q_A
   - k_{q,\mathrm{atom}}\,q_A^2.
 \]
+
+### Real d orbitals
+
+P and S each have a 3s, 3p and 3d shell with four, three and four
+Gaussian primitives, respectively. They span nine orbitals per atom.
+The d shell enters the valence coupling even though its reference
+population is zero. Relative to a normalized Cartesian square, the
+five angular factors are
+
+\[
+\frac{\sqrt3}{2}(x^2-y^2),\quad \frac{x^2+y^2-2z^2}{2},\quad
+\sqrt3\,xy,\quad\sqrt3\,xz,\quad\sqrt3\,yz .
+\]
+
+For a primitive pair with exponents \(\alpha,\beta\), let
+\(v=1/[2(\alpha+\beta)]\). At the Gaussian product centre, the angular
+part of the overlap of two such harmonics \(f,g\) is
+\(fg+v\nabla f\cdot\nabla g+(v^2/2)\nabla^2 f:\nabla^2 g\),
+where the colon contracts two Hessians. Tracelessness removes the
+isotropic square. Contracting the three radial moments and their
+slopes once per shell pair gives both overlap and analytic derivatives
+in work proportional to the sum of primitive pairs and orbital pairs.
 
 ## Common setup
 
@@ -171,7 +222,7 @@ oracle_version: 6.7.1
 
 ## Limitations
 
-- **H/C/N/O tables only.** Unsupported \(Z\) throws with a how-to; not a
+- **H/C/N/O/P/S tables only.** Unsupported \(Z\) throws with a how-to; not a
   silent skip.
 - **Restricted integer occupations only.** No spin-dependent potential or thermal smearing.
 - **Water has no SRB**, so the forces and the Hessian below do not test it.
@@ -248,7 +299,7 @@ eval.run(frame);
 | Path | Role |
 | ---- | ---- |
 | `gfn0.h` | Public `GFN0` (`charge`, `multiplicity`) |
-| `basis_data/gfn0_tables.h` | Static H/C/N/O GFN0 rows + global scales |
+| `basis_data/gfn0_tables.h` | Static H/C/N/O/P/S GFN0 rows + global scales |
 | `src/cpu/semiempirical/gfn0.cpp` | EEQ + EHT + analytic \(\nabla E\) (HF+Pulay, CN/\(q\), rep, D4, SRB) |
 
 ### Validation (xtb)

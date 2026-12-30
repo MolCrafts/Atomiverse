@@ -272,6 +272,63 @@ void check_omega2(double w2, int root)
 
 } // namespace
 
+void TDHFPack::Roots::pack(ExcitedStatesResult& result, int no, int nv) const
+{
+    auto& [x, y] = result.amplitudes.emplace();
+    const auto k = omega.size();
+    const std::array shape{k, static_cast<std::size_t>(no), static_cast<std::size_t>(nv)};
+    for (auto& block : x)
+        block.resize(shape);
+    for (auto& block : y)
+        block = xt::zeros<double>(shape);
+    const double sign = result.channel == ExcitationChannel::singlet ? 1.0 : -1.0;
+    // Read adjacent roots in the column-major panels while keeping a small
+    // set of destination rows hot during the occupied/virtual permutation.
+    constexpr std::size_t tile = 8;
+    for (std::size_t first = 0; first < k; first += tile)
+    {
+        for (int i = 0; i < no; ++i)
+        {
+            for (int a = 0; a < nv; ++a)
+            {
+                const int p = a * no + i;
+                for (std::size_t s = first; s < std::min(k, first + tile); ++s)
+                {
+                    x[0](s, i, a) = X(s, p) / std::numbers::sqrt2;
+                    x[1](s, i, a) = sign * x[0](s, i, a);
+                    if (!result.tda)
+                    {
+                        y[0](s, i, a) = Y(s, p) / std::numbers::sqrt2;
+                        y[1](s, i, a) = sign * y[0](s, i, a);
+                    }
+                }
+            }
+        }
+    }
+}
+
+void TDHFPack::Roots::pack(ExcitedStatesResult& result, std::array<int, 2> no, std::array<int, 2> nv,
+                           std::array<std::span<const Transition>, 2> pairs) const
+{
+    auto& [x, y] = result.amplitudes.emplace();
+    std::size_t p = 0;
+    for (std::size_t spin = 0; spin < pairs.size(); ++spin)
+    {
+        const std::array shape{omega.size(), static_cast<std::size_t>(no[spin]), static_cast<std::size_t>(nv[spin])};
+        x[spin] = xt::zeros<double>(shape);
+        y[spin] = xt::zeros<double>(shape);
+        for (const auto& pair : pairs[spin])
+        {
+            for (std::size_t s = 0; s < omega.size(); ++s)
+            {
+                x[spin](s, pair.i, pair.a) = X(s, p);
+                y[spin](s, pair.i, pair.a) = Y(s, p);
+            }
+            ++p;
+        }
+    }
+}
+
 bool TdhfResidual::converged(bool singlet, int root, int count) const
 {
     const double plus = std::sqrt(plus_squared);
@@ -699,10 +756,26 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const
     RealMatrix Wm = V;
     RealMatrix projected_p = xt::zeros<double>({cap, cap});
     RealMatrix projected_q = projected_p;
-    const xt::xtensor<bool, 1> seeds =
-        seed_rotations(hessian_.diagonal_plus(Channel::triplet, 0.), diag, k, "TDHFPack::rpa");
-    if (std::count(seeds.begin(), seeds.end(), true) > cap)
+    const RealVector gaps = hessian_.diagonal_plus(Channel::triplet, 0.);
+    auto seeds = seed_rotations(gaps, diag, k, "TDHFPack::rpa");
+    auto count = std::count(seeds.begin(), seeds.end(), true);
+    if (count > cap)
         throw std::runtime_error("TDHFPack::rpa: frontier seed block exceeds Davidson capacity");
+    // A residual cannot discover an orthogonal symmetry sector. Seed the
+    // low-gap neighbours retained by thick restart as well as the requested
+    // frontier, leaving space for a pair of corrections per active root.
+    const int block = std::max(k, 8);
+    const int guards = std::min(n, 2 * block);
+    for (int r : seed_indices(gaps, guards))
+    {
+        if (count >= cap - 2 * block && cap < n)
+            break;
+        if (!seeds(r))
+        {
+            seeds(r) = true;
+            ++count;
+        }
+    }
     int m = place_seeds(seeds, V);
     int first = 0;
     int restarts = 0;
@@ -738,13 +811,11 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const
         }
         auto [w2, Z] = xt::linalg::eigh(M);
 
-        // A single unconverged sector can descend below an already
-        // converged neighbour. Expand a small block around the target.
-        // Two corrections per mode leave only six expansions between
-        // restarts at eight modes. Expand four for small requests while
-        // retaining the wider guard space for clustered roots.
-        const int active = cap < n ? std::min(m, std::max(k, 4)) : k;
-        const int modes = std::min(m, std::max(16, 2 * active));
+        // Let the lower half of the guard space descend together. Even
+        // when the target residuals are small, unexpanded Ritz values
+        // in a different symmetry sector can still lie too high.
+        const int active = std::min(m, block);
+        const int modes = std::min(m, guards);
         RpaRitzPairs ritz;
         ritz.C = xt::empty<double>({m, modes});
         ritz.D = xt::empty<double>({m, modes});
@@ -856,15 +927,6 @@ ExcitedStatesResult excited_states_result(const SlaterDeterminant& det, const in
     out.transition_dipole_au = xt::zeros<double>({k, static_cast<std::size_t>(3)});
     for (std::size_t s = 0; s < k; ++s)
         out.energy_ev[s] = roots.omega(s) * units::kHartreeInEv;
-    if (channel == ExcitationChannel::triplet)
-        return out; // spin-forbidden from the singlet ground state
-
-    // AO dipole matrices (engine Cartesian convention; spherical bases
-    // sandwich with the pack's c2s), origin at 0 — transition moments
-    // between orthogonal states are origin-independent.
-    const double origin[3] = {0.0, 0.0, 0.0};
-    const MultipoleIntegrals mi{pack.shells.data(), static_cast<int>(pack.shells.size()), origin};
-
     // occ/virt split by occupation (f = 1 ⇔ occupied) — the same
     // convention as OrbitalHessian's composite index p = a·n_occ + i.
     const RealMatrix& C = det.coefficients(SlaterDeterminant::Spin::alpha);
@@ -877,6 +939,16 @@ ExcitedStatesResult excited_states_result(const SlaterDeterminant& det, const in
         (f(p) > 0.0 ? occ : virt).push_back(p);
     const int no = static_cast<int>(occ.size());
     const int nv = static_cast<int>(virt.size());
+
+    roots.pack(out, no, nv);
+    if (channel == ExcitationChannel::triplet)
+        return out; // spin-forbidden from the singlet ground state
+
+    // AO dipole matrices (engine Cartesian convention; spherical bases
+    // sandwich with the pack's c2s), origin at 0 — transition moments
+    // between orthogonal states are origin-independent.
+    const double origin[3] = {0.0, 0.0, 0.0};
+    const MultipoleIntegrals mi{pack.shells.data(), static_cast<int>(pack.shells.size()), origin};
 
     RealMatrix Co = xt::zeros<double>({n_ao, static_cast<std::size_t>(no)});
     RealMatrix Cv = xt::zeros<double>({n_ao, static_cast<std::size_t>(nv)});
@@ -1131,6 +1203,78 @@ void fix_pair_phase(std::vector<double>& d)
 } // namespace
 
 template <>
+internal::CisSnapshot TDA<RHF>::snapshot(Frame& work, int hi, const internal::CisSnapshot* center) const
+{
+    const RHF& src = *mf_;
+    if (src.periodic() || src.density_fitting() != RI::None || src.coulomb() != Coulomb::Direct ||
+        src.mom() != MomStyle::Off || src.is_cpmd() || src.is_xl_bomd() || src.solvent_eps_ != 0 || src.mpi())
+        throw std::invalid_argument("TDA NAC requires molecular exact-integral Aufbau RHF");
+
+    auto owner = std::make_unique<RHF>(src.basis(), src.charge());
+    auto& r = *owner;
+    if (center)
+        r.central_jk_ = center->owner->post_hf_coulomb_cache_();
+    r.copy_settings_(src);
+    r.set_compute_force(false);
+    r.calc_energy(work);
+    if (!r.converged())
+        throw std::runtime_error("TDA NAC: RHF did not converge");
+    // Use the same packed Coulomb integrals as this geometry's RHF
+    // solve. Direct builds without a cache still need the dense ERIs.
+    const auto* cache = r.post_hf_coulomb_cache_();
+    if (!cache)
+        r.materialize_eri_();
+    const auto pack = r.integral_view_();
+    const auto& det = r.determinant();
+    const internal::OrbitalHessian hessian{det, pack.ERI, cache};
+    if (hi >= hessian.n_ov())
+        throw std::invalid_argument("TDA NAC: root out of range");
+    const int occupied = hessian.n_occ();
+    const internal::TDHFPack solver{hessian, internal::Channel::singlet};
+    auto roots = solver.tda(hi + 1 + std::min(2, hessian.n_ov() - hi - 1));
+    for (size_t k = 0; k < roots.omega.size(); ++k)
+    {
+        if (!(roots.omega(k) > 0.001) || (k && !(roots.omega(k) - roots.omega(k - 1) > 1e-6)))
+            throw std::runtime_error("TDA NAC: unstable or unresolved roots");
+    }
+    const auto spin = SlaterDeterminant::Spin::alpha;
+    const auto& f = det.occupations(spin);
+    const auto& c = det.coefficients(spin);
+    RealMatrix ordered = xt::empty_like(c);
+    int i = 0;
+    int a = occupied;
+    for (size_t k = 0; k < f.size(); ++k)
+    {
+        int col = f(k) > 0 ? i++ : a++;
+        for (size_t mu = 0; mu < c.shape()[0]; ++mu)
+            ordered(mu, col) = c(mu, k);
+    }
+    if (pack.spherical())
+        ordered = xt::linalg::dot(pack.c2s, ordered);
+    return {std::move(owner), occupied, std::move(ordered), std::move(roots.X), std::move(roots.omega)};
+}
+
+template <>
+RealMatrix TDA<RHF>::overlap(const internal::CisSnapshot& left, const internal::CisSnapshot& right)
+{
+    if (left.occupied != right.occupied)
+        throw std::runtime_error("TDA NAC: occupations changed");
+    if (left.orbitals.shape() != right.orbitals.shape())
+        throw std::runtime_error("TDA NAC: basis changed");
+    const auto central = left.owner->integral_view_();
+    const auto pack = right.owner->integral_view_();
+    RealMatrix cross = xt::empty<double>({central.shells.size(), pack.shells.size()});
+    for (size_t i = 0; i < central.shells.size(); ++i)
+    {
+        for (size_t j = 0; j < pack.shells.size(); ++j)
+            cross(i, j) = native::overlap(central.shells[i], pack.shells[j]);
+    }
+    const RealMatrix m =
+        xt::linalg::dot(xt::transpose(left.orbitals), RealMatrix(xt::linalg::dot(cross, right.orbitals)));
+    return internal::cis_overlap(m, left.occupied, left.amplitudes, right.amplitudes);
+}
+
+template <>
 std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i, int state_j) const
 {
     if (units::needs_conversion(frame, "electronic"))
@@ -1146,81 +1290,17 @@ std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i, int st
             value = inverse_length(value);
         return result;
     }
-    const RHF& src = *mf_;
-
     const int lo = std::min(state_i, state_j);
     const int hi = std::max(state_i, state_j);
     const bool swap = state_i > state_j;
     if (lo < 0 || lo == hi)
         throw std::invalid_argument("TDA NAC: distinct nonnegative roots required");
-    if (src.periodic() || src.density_fitting() != RI::None || src.coulomb() != Coulomb::Direct ||
-        src.mom() != MomStyle::Off || src.is_cpmd() || src.is_xl_bomd() || src.solvent_eps_ != 0 || src.mpi())
-        throw std::invalid_argument("TDA NAC requires molecular exact-integral Aufbau RHF");
-
-    // Keep the central shell storage alive. Each displaced solve owns its
-    // history, so neither a failed solve nor a prior run affects the next.
     Frame work(frame);
-    int occupied = 0;
-    auto solve = [&](RHF& r) {
-        r.copy_settings_(src);
-        r.set_compute_force(false);
-        r.calc_energy(work);
-        if (!r.converged())
-            throw std::runtime_error("TDA NAC: RHF did not converge");
-        // Use the same packed Coulomb integrals as this geometry's RHF
-        // solve. Direct builds without a cache still need the dense ERIs.
-        const auto* cache = r.post_hf_coulomb_cache_();
-        if (!cache)
-            r.materialize_eri_();
-        const auto pack = r.integral_view_();
-        const auto& det = r.determinant();
-        const internal::OrbitalHessian hessian{det, pack.ERI, cache};
-        if (hi >= hessian.n_ov())
-            throw std::invalid_argument("TDA NAC: root out of range");
-        if (occupied && occupied != hessian.n_occ())
-            throw std::runtime_error("TDA NAC: occupations changed");
-        occupied = hessian.n_occ();
-        const internal::TDHFPack solver{hessian, internal::Channel::singlet};
-        const auto roots = solver.tda(hi + 1 + std::min(2, hessian.n_ov() - hi - 1));
-        for (size_t k = 0; k < roots.omega.size(); ++k)
-        {
-            if (!(roots.omega(k) > 0.001) || (k && !(roots.omega(k) - roots.omega(k - 1) > 1e-6)))
-                throw std::runtime_error("TDA NAC: unstable or unresolved roots");
-        }
-        const auto spin = SlaterDeterminant::Spin::alpha;
-        const auto& f = det.occupations(spin);
-        const auto& c = det.coefficients(spin);
-        RealMatrix ordered = xt::empty_like(c);
-        int i = 0;
-        int a = occupied;
-        for (size_t k = 0; k < f.size(); ++k)
-        {
-            int col = f(k) > 0 ? i++ : a++;
-            for (size_t mu = 0; mu < c.shape()[0]; ++mu)
-                ordered(mu, col) = c(mu, k);
-        }
-        if (pack.spherical())
-            ordered = xt::linalg::dot(pack.c2s, ordered);
-        return std::pair{std::move(ordered), roots.X};
-    };
-    RHF center{src.basis(), src.charge()};
-    const auto [c, x] = solve(center);
-    const auto central = center.integral_view_();
+    const auto center = snapshot(work, hi);
     auto difference = [&] {
-        RHF displaced{src.basis(), src.charge()};
-        displaced.central_jk_ = center.post_hf_coulomb_cache_();
-        const auto [other, y] = solve(displaced);
-        const auto pack = displaced.integral_view_();
-        RealMatrix cross = xt::empty<double>({central.shells.size(), pack.shells.size()});
-        for (size_t i = 0; i < central.shells.size(); ++i)
-        {
-            for (size_t j = 0; j < pack.shells.size(); ++j)
-                cross(i, j) = native::overlap(central.shells[i], pack.shells[j]);
-        }
-        const RealMatrix m = xt::linalg::dot(xt::transpose(c), RealMatrix(xt::linalg::dot(cross, other)));
-        return internal::aligned_difference(internal::cis_overlap(m, occupied, x, y), lo, hi);
+        return internal::aligned_difference(overlap(center, snapshot(work, hi, &center)), lo, hi);
     };
-    constexpr double h = 0.002;
+    constexpr double h = internal::nac_step;
     std::vector<double> d;
     d.reserve(std::size_t{3} * work.nlocal());
     for (int atom = 0; atom < work.nlocal(); ++atom)
@@ -1369,8 +1449,40 @@ void coeff_blocks(const RealMatrix& C, const std::vector<int>& occ, const std::v
 namespace internal
 {
 
+namespace
+{
+// Restricted selectors emit virtual-major pairs. A stable sort by occupied
+// index restores the order used by the unrestricted amplitudes and gradients.
+std::vector<Transition> spin_transitions(const RealVector& eps, const std::vector<int>& occ,
+                                         const std::vector<int>& virt, const TransitionSelection& selection)
+{
+    std::vector<Transition> pairs;
+    if (std::holds_alternative<std::monostate>(selection))
+    {
+        if (occ.size() * virt.size() > 512)
+            throw std::runtime_error("Unrestricted response exceeds dense threshold 512");
+        pairs.reserve(occ.size() * virt.size());
+        for (int i = 0; i < static_cast<int>(occ.size()); ++i)
+        {
+            for (int a = 0; a < static_cast<int>(virt.size()); ++a)
+                pairs.push_back({a, i, eps(virt[a]) - eps(occ[i])});
+        }
+        return pairs;
+    }
+    const RealVector eo = xt::view(eps, xt::keep(occ));
+    const RealVector ev = xt::view(eps, xt::keep(virt));
+    const auto* window = std::get_if<std::array<double, 2>>(&selection);
+    const auto space = window ? TransitionSpace(eo, ev, (*window)[0], (*window)[1], TransitionSpace::Empty::Allow)
+                              : TransitionSpace(eo, ev, std::get<int>(selection));
+    pairs.assign(space.pairs().begin(), space.pairs().end());
+    std::ranges::stable_sort(pairs, {}, &Transition::i);
+    return pairs;
+}
+
+} // namespace
+
 UnrestrictedCasida::UnrestrictedCasida(const SlaterDeterminant& det, const IntegralView& pack, int n_states,
-                                       Kernel interaction)
+                                       Kernel interaction, TransitionSelection selection, const ExactJK* cache)
     : count(n_states), kernel(interaction)
 {
     if (det.restricted() || det.generalized())
@@ -1393,7 +1505,13 @@ UnrestrictedCasida::UnrestrictedCasida(const SlaterDeterminant& det, const Integ
     split_occ_virt(fb, occ_b, virt_b);
     if (kernel == Kernel::Coulomb && (occ_a.empty() || occ_b.empty()))
         throw std::runtime_error("UKS response: empty occupied manifold");
-    const auto dim = occ_a.size() * virt_a.size() + occ_b.size() * virt_b.size();
+    if (kernel != Kernel::Coulomb && !std::holds_alternative<std::monostate>(selection))
+        throw std::invalid_argument("Selected response requires LSDA");
+    alpha_pairs = spin_transitions(ea, occ_a, virt_a, selection);
+    beta_pairs = spin_transitions(eb, occ_b, virt_b, selection);
+    const auto dim = alpha_pairs.size() + beta_pairs.size();
+    if (!dim && std::holds_alternative<std::array<double, 2>>(selection))
+        throw std::invalid_argument("TDDFT::rew window contains no transitions");
     if (dim == 0)
         throw std::runtime_error("Unrestricted response: no occupied-virtual singles");
     if (dim > 512)
@@ -1404,19 +1522,33 @@ UnrestrictedCasida::UnrestrictedCasida(const SlaterDeterminant& det, const Integ
     nva = static_cast<int>(virt_a.size());
     nob = static_cast<int>(occ_b.size());
     nvb = static_cast<int>(virt_b.size());
-    na = noa * nva;
-    nb = nob * nvb;
+    na = static_cast<int>(alpha_pairs.size());
+    nb = static_cast<int>(beta_pairs.size());
     nov = na + nb;
+    const bool projected = dim != occ_a.size() * virt_a.size() + occ_b.size() * virt_b.size();
     xt::xtensor<double, 4> scratch;
-    if (!pack.ERI.size())
+    if (!pack.ERI.size() && !(projected && cache))
         scratch = pack.eri_working();
     const auto& eri = pack.ERI.size() ? pack.ERI : scratch;
-    if (eri.shape() != std::array<std::size_t, 4>{n, n, n, n})
+    if (!(projected && cache) && eri.shape() != std::array<std::size_t, 4>{n, n, n, n})
         throw std::invalid_argument("Unrestricted response: inconsistent AO dimensions");
     coeff_blocks(Ca, occ_a, virt_a, Coa, Cva);
     coeff_blocks(Cb, occ_b, virt_b, Cob, Cvb);
     A = xt::zeros<double>({dim, dim});
-    de.resize(dim);
+    de.reserve(dim);
+    for (const auto* spin : {&alpha_pairs, &beta_pairs})
+    {
+        for (const auto& pair : *spin)
+            de.push_back(pair.gap);
+    }
+
+    if (projected)
+    {
+        projected_coulomb(eri, cache);
+        for (int p = 0; p < nov; ++p)
+            A(p, p) += de[p];
+        return;
+    }
 
     // The last AO index is contiguous. Read it as the rows of T and
     // write T^T C directly with the new orbital as the slowest index.
@@ -1434,8 +1566,8 @@ UnrestrictedCasida::UnrestrictedCasida(const SlaterDeterminant& det, const Integ
 
     // (ia|jb) - (ij|ab) within each spin. Release the transformed blocks before
     // the next spin.
-    auto spin_blocks = [&](int offset, const RealVector& eps, const std::vector<int>& occ, const std::vector<int>& virt,
-                           const RealMatrix& Co, const RealMatrix& Cv) {
+    auto spin_blocks = [&](int offset, const std::vector<int>& occ, const std::vector<int>& virt, const RealMatrix& Co,
+                           const RealMatrix& Cv) {
         const auto nv = virt.size();
         const auto size = occ.size() * nv;
         if (!size)
@@ -1475,12 +1607,129 @@ UnrestrictedCasida::UnrestrictedCasida(const SlaterDeterminant& det, const Integ
                     v -= K(i, j, a, b);
                 A(row, col) = A(col, row) = v;
             }
-            de[row] = eps(virt[a]) - eps(occ[i]);
             A(row, row) += de[row];
         }
     };
-    spin_blocks(0, ea, occ_a, virt_a, Coa, Cva);
-    spin_blocks(na, eb, occ_b, virt_b, Cob, Cvb);
+    spin_blocks(0, occ_a, virt_a, Coa, Cva);
+    spin_blocks(na, occ_b, virt_b, Cob, Cvb);
+}
+
+void UnrestrictedCasida::projected_coulomb(const xt::xtensor<double, 4>& eri, const ExactJK* cache)
+{
+    const auto dim = de.size();
+    // A compact rectangle needs one half transform per spin block. Gather
+    // the actual pairs afterwards, including the rectangular alpha-beta block.
+    struct Block
+    {
+        xt::xtensor<double, 2> occupied, virtuals;
+        std::vector<std::size_t> index;
+        [[nodiscard]] std::size_t size() const { return occupied.shape(1) * virtuals.shape(1); }
+    };
+    const auto compact = [](const RealMatrix& co, const RealMatrix& cv, const std::vector<Transition>& pairs) {
+        std::vector<int> oi(co.shape(1), -1);
+        std::vector<int> va(cv.shape(1), -1);
+        std::vector<int> o;
+        std::vector<int> v;
+        for (const auto& pair : pairs)
+        {
+            if (oi[pair.i] < 0)
+            {
+                oi[pair.i] = static_cast<int>(o.size());
+                o.push_back(pair.i);
+            }
+            if (va[pair.a] < 0)
+            {
+                va[pair.a] = static_cast<int>(v.size());
+                v.push_back(pair.a);
+            }
+        }
+        Block block{xt::view(co, xt::all(), xt::keep(o)), xt::view(cv, xt::all(), xt::keep(v)), {}};
+        for (const auto& pair : pairs)
+            block.index.push_back(oi[pair.i] * v.size() + va[pair.a]);
+        return block;
+    };
+    const auto alpha = compact(Coa, Cva, alpha_pairs);
+    const auto beta = compact(Cob, Cvb, beta_pairs);
+    // Limit the rectangle's O(n² * area) intermediate and O(area²)
+    // output. Sparse windows instead pay O(n⁴ m + n² m²) for m pairs.
+    if (alpha.size() + beta.size() <= 2 * dim)
+    {
+        const auto add = [&](const Block& left, const Block& right, int row, int col) {
+            if (left.index.empty() || right.index.empty())
+                return;
+            const auto j = cache ? ao2mo_cached_ov(*cache, left.occupied, left.virtuals, right.occupied, right.virtuals)
+                                 : ao2mo_block(eri, left.occupied, left.virtuals, right.occupied, right.virtuals);
+            for (std::size_t p = 0; p < left.index.size(); ++p)
+            {
+                for (std::size_t q = 0; q < right.index.size(); ++q)
+                    A(row + p, col + q) = j.data()[left.index[p] * right.size() + right.index[q]];
+            }
+        };
+        add(alpha, alpha, 0, 0);
+        add(alpha, beta, 0, na);
+        add(beta, beta, na, na);
+    }
+    else
+    {
+        sparse_coulomb(eri, cache);
+    }
+    for (int p = na; p < nov; ++p)
+    {
+        for (int q = 0; q < na; ++q)
+            A(p, q) = A(q, p);
+    }
+}
+
+void UnrestrictedCasida::sparse_coulomb(const xt::xtensor<double, 4>& eri, const ExactJK* cache)
+{
+    const auto dim = de.size();
+    const auto n = Coa.shape(0);
+    // U_(mu nu),p = C_mu,i C_nu,a. Fold both orders into each
+    // packed pair once, then form U^T (ERI U) in tiles of bra rows.
+    const auto width = cache ? n * (n + 1) / 2 : n * n;
+    if (width > std::numeric_limits<int>::max())
+        throw std::overflow_error("UKS response exceeds BLAS dimensions");
+    const auto stride = static_cast<int>(width);
+    auto u = RealMatrix::from_shape({width, dim});
+    for (int p = 0; p < nov; ++p)
+    {
+        const auto& co = p < na ? Coa : Cob;
+        const auto& cv = p < na ? Cva : Cvb;
+        const auto& pair = p < na ? alpha_pairs[p] : beta_pairs[p - na];
+        std::size_t k = 0;
+        for (std::size_t mu = 0; mu < n; ++mu)
+        {
+            for (std::size_t nu = 0; nu < (cache ? mu + 1 : n); ++nu)
+            {
+                double v = co(mu, pair.i) * cv(nu, pair.a);
+                if (cache && nu != mu)
+                    v += co(nu, pair.i) * cv(mu, pair.a);
+                u(k++, p) = v;
+            }
+        }
+    }
+    constexpr int tile = 128;
+    std::vector<double> ao(cache ? n * n : 0);
+    std::vector<double> slab(cache ? width * tile : 0);
+    auto tmp = RealMatrix::from_shape({tile, dim});
+    for (int start = 0; start < stride; start += tile)
+    {
+        const int rows = std::min(tile, stride - start);
+        if (cache)
+        {
+            for (int r = 0; r < rows; ++r)
+            {
+                cache->unpack_coulomb_cache_row(start + r, ao.data());
+                auto* dst = slab.data() + r * width;
+                for (std::size_t mu = 0; mu < n; ++mu)
+                    dst = std::copy_n(ao.data() + mu * n, mu + 1, dst);
+            }
+        }
+        const auto* data = cache ? slab.data() : eri.data() + start * width;
+        linalg::internal::gemm('T', 'N', rows, nov, stride, 1., data, stride, u.data(), stride, 0., tmp.data(), tile);
+        linalg::internal::gemm('T', 'N', nov, nov, rows, 1., u.data() + start, stride, tmp.data(), tile, 1., A.data(),
+                               nov);
+    }
 }
 
 TDHFPack::Roots UnrestrictedCasida::tda() const
@@ -1513,35 +1762,87 @@ RealMatrix UnrestrictedCasida::transition_dipoles(const TDHFPack::Roots& roots, 
 namespace
 {
 
-/// @brief Spin density [a.u.⁻³] of P at one point from its basis values; never negative.
-double density_at(const RealMatrix& P, const double* chi)
+// Integer occupations give rho_s = sum_i phi_si^2. Reuse the occupied
+// projections needed for transitions, including a fully occupied spin.
+void occupied_density(const RealMatrix& ao, const RealMatrix& co, int rows, RealMatrix& occupied, double* rho)
 {
-    const std::size_t n = P.shape()[0];
-    double rho = 0.0;
-    for (std::size_t mu = 0; mu < n; ++mu)
+    const int n_basis = static_cast<int>(ao.shape()[0]);
+    const int no = static_cast<int>(co.shape()[1]);
+    constexpr int tile = XCGridBasis::kBlockSize;
+    linalg::internal::gemm('T', 'N', rows, no, n_basis, 1, ao.data(), n_basis, co.data(), n_basis, 0, occupied.data(),
+                           tile);
+    std::fill_n(rho, rows, 0.);
+    for (int i = 0; i < no; ++i)
     {
-        if (!(std::fabs(chi[mu]) > 1e-20))
-            continue;
-        double row = 0.0;
-        for (std::size_t nu = 0; nu < n; ++nu)
-            row += P(mu, nu) * chi[nu];
-        rho += chi[mu] * row;
+        for (int r = 0; r < rows; ++r)
+            rho[r] += occupied(r, i) * occupied(r, i);
     }
-    return rho < 0.0 ? 0.0 : rho;
+}
+
+// The density includes every occupied orbital, even when this spin
+// contributes no transition. Only the selected products enter the kernel.
+void transition_products(const RealMatrix& ao, const RealMatrix& occupied, const RealMatrix& Cv, int rows,
+                         std::span<const internal::Transition> pairs, RealMatrix& virt, RealMatrix& P)
+{
+    if (pairs.empty())
+        return;
+    const int n_basis = static_cast<int>(ao.shape()[0]);
+    const int nv = static_cast<int>(Cv.shape()[1]);
+    constexpr int tile = XCGridBasis::kBlockSize;
+    linalg::internal::gemm('T', 'N', rows, nv, n_basis, 1, ao.data(), n_basis, Cv.data(), n_basis, 0, virt.data(),
+                           tile);
+    for (std::size_t p = 0; p < pairs.size(); ++p)
+    {
+        for (int r = 0; r < rows; ++r)
+            P(r, p) = occupied(r, pairs[p].i) * virt(r, pairs[p].a);
+    }
+}
+
+// P^T diag(w f_ss) P = W+^T W+ - W-^T W-. Pack by sign once
+// per tile and form only the lower triangle of each Gram matrix.
+void add_same_spin(const RealMatrix& p, double* weights, int rows, RealMatrix& weighted, RealMatrix& a, int offset)
+{
+    const int n = static_cast<int>(p.shape()[1]);
+    const int dim = static_cast<int>(a.shape()[0]);
+    constexpr int tile = XCGridBasis::kBlockSize;
+    if (!n)
+        return;
+    int order[tile];
+    int positive = 0;
+    int negative = 0;
+    for (int r = 0; r < rows; ++r)
+    {
+        const double v = weights[r];
+        if (v < 0)
+        {
+            order[negative++] = r;
+        }
+        else
+        {
+            order[rows - ++positive] = r;
+        }
+        weights[r] = std::sqrt(std::abs(v));
+    }
+    for (int j = 0; j < n; ++j)
+    {
+        for (int r = 0; r < rows; ++r)
+            weighted(r, j) = weights[order[r]] * p(order[r], j);
+    }
+    double* block = a.data() + offset;
+    if (positive)
+        linalg::internal::syrk_lower('T', n, positive, 1., weighted.data() + negative, tile, 1., block, dim);
+    if (negative)
+        linalg::internal::syrk_lower('T', n, negative, -1., weighted.data(), tile, 1., block, dim);
 }
 
 /// @brief Build spin-conserving Casida A for UKS/LSDA (pure, α_hf = 0).
 internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& det, const internal::IntegralView& pack,
-                                                     const UKS& mf, int n_states, MolecularGrid& grid)
+                                                     const UKS& mf, int n_states, MolecularGrid& grid,
+                                                     internal::TransitionSelection selection = {},
+                                                     const internal::ExactJK* cache = nullptr)
 {
-    using Spin = SlaterDeterminant::Spin;
-    const auto& Ca = det.coefficients(Spin::alpha);
-    const auto& Cb = det.coefficients(Spin::beta);
-    internal::UnrestrictedCasida w(det, pack, n_states, internal::UnrestrictedCasida::Kernel::Coulomb);
-    auto Coa = w.Coa;
-    auto Cva = w.Cva;
-    auto Cob = w.Cob;
-    auto Cvb = w.Cvb;
+    internal::UnrestrictedCasida w(det, pack, n_states, internal::UnrestrictedCasida::Kernel::Coulomb, selection,
+                                   cache);
     if (pack.shells.empty())
         throw std::runtime_error("UKS response requires AO shells");
     if (mf.exact_exchange().value_or(0) != 0)
@@ -1550,31 +1851,31 @@ internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& de
     grid = MolecularGrid(grid_atoms.data(), static_cast<int>(grid_atoms.size()), mf.grid_level(), mf.n_radial(),
                          mf.n_angular());
 
-    RealMatrix Pa = det.density(Spin::alpha);
-    RealMatrix Pb = det.density(Spin::beta);
-    RealMatrix Ca_work = Ca;
-    RealMatrix Cb_work = Cb;
-    if (pack.spherical())
-    {
-        const auto& c2s = pack.c2s;
-        Pa = xt::linalg::dot(c2s, RealMatrix(xt::linalg::dot(Pa, xt::transpose(c2s))));
-        Pb = xt::linalg::dot(c2s, RealMatrix(xt::linalg::dot(Pb, xt::transpose(c2s))));
-        Ca_work = xt::linalg::dot(c2s, Ca);
-        Cb_work = xt::linalg::dot(c2s, Cb);
-        coeff_blocks(Ca_work, w.occ_a, w.virt_a, Coa, Cva);
-        coeff_blocks(Cb_work, w.occ_b, w.virt_b, Cob, Cvb);
-    }
-    const int n_basis = static_cast<int>(Pa.shape()[0]);
+    // Grid basis values are Cartesian even for a spherical working basis.
+    const auto cartesian = [&](const RealMatrix& c) -> RealMatrix {
+        if (pack.spherical())
+            return xt::linalg::dot(pack.c2s, c);
+        return c;
+    };
+    const auto Coa = cartesian(w.Coa);
+    const auto Cva = cartesian(w.Cva);
+    const auto Cob = cartesian(w.Cob);
+    const auto Cvb = cartesian(w.Cvb);
+    const int n_basis = static_cast<int>(Coa.shape()[0]);
     const int G = static_cast<int>(grid.points.size());
 
     using linalg::internal::gemm;
     constexpr int tile = XCGridBasis::kBlockSize;
     RealMatrix ao = RealMatrix::from_shape({static_cast<std::size_t>(n_basis), tile});
-    RealMatrix occupied = RealMatrix::from_shape({tile, static_cast<std::size_t>(std::max(w.noa, w.nob))});
+    RealMatrix occ_a = RealMatrix::from_shape({tile, static_cast<std::size_t>(w.noa)});
+    RealMatrix occ_b = RealMatrix::from_shape({tile, static_cast<std::size_t>(w.nob)});
     RealMatrix virt = RealMatrix::from_shape({tile, static_cast<std::size_t>(std::max(w.nva, w.nvb))});
     RealMatrix alpha = RealMatrix::from_shape({tile, static_cast<std::size_t>(w.na)});
     RealMatrix beta = RealMatrix::from_shape({tile, static_cast<std::size_t>(w.nb)});
     RealMatrix weighted = RealMatrix::from_shape({tile, static_cast<std::size_t>(std::max(w.na, w.nb))});
+    double quadrature[tile];
+    double rho_a[tile];
+    double rho_b[tile];
     double aa[tile];
     double ab[tile];
     double bb[tile];
@@ -1594,55 +1895,52 @@ internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& de
                 chi[static_cast<std::size_t>(mu)] =
                     eval_basis(pack.shells[static_cast<std::size_t>(mu)], pt.x, pt.y, pt.z);
             }
-
-            const double ra = density_at(Pa, chi);
-            const double rb = density_at(Pb, chi);
-            const auto [faa, fab, fbb] = internal::lsda_derivatives(ra, rb).f;
-            if (!(std::fabs(faa) > 0.0 || std::fabs(fab) > 0.0 || std::fabs(fbb) > 0.0))
-                continue;
-
-            aa[rows] = weight * faa;
-            ab[rows] = weight * fab;
-            bb[rows] = weight * fbb;
-            ++rows;
+            quadrature[rows++] = weight;
         }
         if (!rows)
             continue;
 
-        // Each column is one transition density P[g,ia] on the active points.
-        auto project = [&](const RealMatrix& Co, const RealMatrix& Cv, int no, int nv, RealMatrix& P) {
-            if (!nv)
-                return;
-            gemm('T', 'N', rows, no, n_basis, 1, ao.data(), n_basis, Co.data(), n_basis, 0, occupied.data(), tile);
-            gemm('T', 'N', rows, nv, n_basis, 1, ao.data(), n_basis, Cv.data(), n_basis, 0, virt.data(), tile);
-            for (int i = 0; i < no; ++i)
+        occupied_density(ao, Coa, rows, occ_a, rho_a);
+        occupied_density(ao, Cob, rows, occ_b, rho_b);
+        int active = 0;
+        for (int r = 0; r < rows; ++r)
+        {
+            const auto [faa, fab, fbb] = internal::lsda_derivatives(rho_a[r], rho_b[r]).f;
+            if (!(std::fabs(faa) > 0.0 || std::fabs(fab) > 0.0 || std::fabs(fbb) > 0.0))
+                continue;
+            const double weight = quadrature[r];
+            aa[active] = weight * faa;
+            ab[active] = weight * fab;
+            bb[active] = weight * fbb;
+            if (active != r)
             {
-                for (int a = 0; a < nv; ++a)
-                {
-                    for (int r = 0; r < rows; ++r)
-                        P(r, i * nv + a) = occupied(r, i) * virt(r, a);
-                }
+                std::copy_n(&ao(0, r), n_basis, &ao(0, active));
+                for (int i = 0; i < w.noa; ++i)
+                    occ_a(active, i) = occ_a(r, i);
+                for (int i = 0; i < w.nob; ++i)
+                    occ_b(active, i) = occ_b(r, i);
             }
-        };
-        project(Coa, Cva, w.noa, w.nva, alpha);
-        project(Cob, Cvb, w.nob, w.nvb, beta);
+            ++active;
+        }
+        rows = active;
+        if (!rows)
+            continue;
 
-        // P_s^T diag(weight * f_st) P_t. The weights can have either sign.
-        auto accumulate = [&](const RealMatrix& left, const RealMatrix& right, const double* weights, int offset) {
-            const int m = static_cast<int>(left.shape()[1]);
-            const int n = static_cast<int>(right.shape()[1]);
-            if (!m || !n)
-                return;
-            for (int j = 0; j < n; ++j)
+        transition_products(ao, occ_a, Cva, rows, w.alpha_pairs, virt, alpha);
+        transition_products(ao, occ_b, Cvb, rows, w.beta_pairs, virt, beta);
+
+        add_same_spin(alpha, aa, rows, weighted, w.A, 0);
+        add_same_spin(beta, bb, rows, weighted, w.A, w.na * (w.nov + 1));
+        if (w.na && w.nb)
+        {
+            for (int j = 0; j < w.na; ++j)
             {
                 for (int r = 0; r < rows; ++r)
-                    weighted(r, j) = weights[r] * right(r, j);
+                    weighted(r, j) = ab[r] * alpha(r, j);
             }
-            gemm('T', 'N', m, n, rows, 1, left.data(), tile, weighted.data(), tile, 1, w.A.data() + offset, w.nov);
-        };
-        accumulate(alpha, alpha, aa, 0);
-        accumulate(beta, alpha, ab, w.na);
-        accumulate(beta, beta, bb, w.na * (w.nov + 1));
+            gemm('T', 'N', w.nb, w.na, rows, 1., beta.data(), tile, weighted.data(), tile, 1., w.A.data() + w.na,
+                 w.nov);
+        }
     }
 
     // The Coulomb term is already symmetric. Copy the lower triangle once.
@@ -1663,6 +1961,7 @@ ExcitedStatesResult package_unrestricted(const internal::IntegralView& pack, con
     ExcitedStatesResult out;
     out.channel = ExcitationChannel::singlet; // no closed-shell S/T split
     out.tda = tda_flag;
+    roots.pack(out, {w.noa, w.nob}, {w.nva, w.nvb}, {w.alpha_pairs, w.beta_pairs});
     out.alda = w.kernel == internal::UnrestrictedCasida::Kernel::Coulomb;
     out.energy_ev.resize(k);
     out.oscillator_strength.assign(k, 0.0);
@@ -1687,9 +1986,9 @@ ExcitedStatesResult package_unrestricted(const internal::IntegralView& pack, con
         if (w.nb > 0)
             d_mo_b = xt::linalg::dot(xt::transpose(w.Cob), RealMatrix(xt::linalg::dot(D, w.Cvb)));
         for (int p = 0; p < w.na; ++p)
-            position(p, axis) = d_mo_a(p / w.nva, p % w.nva);
+            position(p, axis) = d_mo_a(w.alpha_pairs[p].i, w.alpha_pairs[p].a);
         for (int p = 0; p < w.nb; ++p)
-            position(w.na + p, axis) = d_mo_b(p / w.nvb, p % w.nvb);
+            position(w.na + p, axis) = d_mo_b(w.beta_pairs[p].i, w.beta_pairs[p].a);
     }
     out.transition_dipole_au = ATV::cpu::scf::internal::UnrestrictedCasida::transition_dipoles(roots, position);
     for (std::size_t s = 0; s < k; ++s)
@@ -1718,8 +2017,9 @@ ExcitedStatesResult TDA<UHF>::solve(int n_states)
         if (!std::isfinite(f))
             throw std::runtime_error("UHF-TDA: nonfinite transition strength");
     }
-    x_[0] = xt::reshape_view(xt::view(roots.X, xt::all(), xt::range(0, w.na)), {n_states, w.noa, w.nva});
-    x_[1] = xt::reshape_view(xt::view(roots.X, xt::all(), xt::range(w.na, w.nov)), {n_states, w.nob, w.nvb});
+    if (!result.amplitudes)
+        throw std::logic_error("UHF-TDA: missing spin amplitudes");
+    x_ = result.amplitudes->x;
     return result;
 }
 
@@ -1757,6 +2057,25 @@ ExcitedStatesResult TDA<UKS>::solve(int n_states, ExcitationChannel /*unused*/) 
 template <>
 ExcitedStatesResult TDDFT<UKS>::solve(int n_states, ExcitationChannel /*unused*/) const
 {
+    return unrestricted(n_states, {});
+}
+
+template <>
+ExcitedStatesResult TDDFT<UKS>::cvs(int n_states, int n_core, ExcitationChannel /*unused*/) const
+{
+    return unrestricted(n_states, n_core);
+}
+
+template <>
+ExcitedStatesResult TDDFT<UKS>::rew(int n_states, double min_ev, double max_ev, ExcitationChannel /*unused*/) const
+{
+    return unrestricted(n_states, std::array{min_ev, max_ev});
+}
+
+template <typename Method>
+ExcitedStatesResult TDDFT<Method>::unrestricted(int n_states, internal::TransitionSelection selection) const
+    requires std::same_as<Method, UKS>
+{
     const UKS& mf = *mf_;
     if (mf.vv10())
         throw std::invalid_argument("TDDFT/TDA: the VV10 response kernel is not implemented");
@@ -1768,6 +2087,8 @@ ExcitedStatesResult TDDFT<UKS>::solve(int n_states, ExcitationChannel /*unused*/
 
     if (!mf.has_result())
         throw std::runtime_error("TDDFT::solve: no SCF result — call calc_energy(frame) first");
+    if (!mf.converged())
+        throw std::runtime_error("TDDFT::solve requires a converged UKS solve");
     const SlaterDeterminant& det = mf.determinant();
     if (det.restricted() || det.generalized())
         throw std::runtime_error("TDDFT::solve: requires an unrestricted (UKS) determinant");
@@ -1779,9 +2100,9 @@ ExcitedStatesResult TDDFT<UKS>::solve(int n_states, ExcitationChannel /*unused*/
 
     const internal::IntegralView pack = mf.integral_view_();
     MolecularGrid grid;
-    const auto w = build_uks_lsda_casida_A(det, pack, mf, n_states, grid);
+    const auto w = build_uks_lsda_casida_A(det, pack, mf, n_states, grid, selection, mf.post_hf_coulomb_cache_());
 
-    const auto roots = internal::LsdaSpectrum(w.A, w.de).roots(n_states);
+    const auto roots = internal::LsdaSpectrum::lowest_roots(w.A, w.de, n_states);
     return package_unrestricted(pack, w, roots, /*tda_flag=*/false);
 }
 

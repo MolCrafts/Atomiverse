@@ -15,6 +15,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <map>
 #include <optional>
 #include <stdexcept>
@@ -28,15 +29,18 @@
 #include "atomiverse/core/plan.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/unit_system.h"
+#include "atomiverse/cpu/component/bias.h"
 #include "atomiverse/cpu/component/constraint.h"
 #include "atomiverse/cpu/component/constraint_protocol.h"
 #include "atomiverse/cpu/component/criterion.h"
+#include "atomiverse/cpu/dynamics/berendsen.h"
 #include "atomiverse/cpu/dynamics/fix_addforce.h"
 #include "atomiverse/cpu/dynamics/fix_move.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/nose_hoover.h"
 #include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
 #include "atomiverse/cpu/dynamics/nve_limit.h"
+#include "atomiverse/cpu/dynamics/nvt_sllod.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -56,12 +60,11 @@
 #ifdef ATV_HAS_KSPACE
 #include "atomiverse/cpu/longrange/pppm.h"
 #endif
-
-#include "support/reference.h"
 #endif
 
 #include "cpu/driver/driver_test_helpers.h"
 #include "support/data_path.h"
+#include "support/reference.h"
 
 using atv_test::make_trivial_frame;
 using atv_test::NoOpForce;
@@ -190,6 +193,21 @@ class StubConstraint : public ATV::cpu::Constraint, public ATV::cpu::ConstraintP
     void launch(const ATV::cpu::LaunchContext& /*ctx*/) override {}
 };
 
+class CountingBias : public ATV::cpu::Bias
+{
+  public:
+    [[nodiscard]] std::string name() const override { return "counting_bias"; }
+    [[nodiscard]] const std::vector<ATV::BigInt>& budgets() const { return budgets_; }
+    [[nodiscard]] int calls() const { return calls_; }
+
+  private:
+    void reserve_history(ATV::BigInt launches) override { budgets_.push_back(launches); }
+    void launch(const ATV::cpu::LaunchContext& /*ctx*/) override { ++calls_; }
+
+    std::vector<ATV::BigInt> budgets_;
+    int calls_ = 0;
+};
+
 class StubCharge : public ATV::cpu::Component
 {
   public:
@@ -273,22 +291,80 @@ TEST(MD, RunCompilesComponentsMountedAfterTheLastBuild)
 TEST(MD, RunReservesHistoryForEveryBindingOfTheSameBias)
 {
     using namespace ATV;
-    struct CountingBias : cpu::Bias
-    {
-        BigInt budget = 0;
-        [[nodiscard]] std::string name() const override { return "counting_bias"; }
-        void reserve_history(BigInt launches) override { budget = launches; }
-        void launch(const cpu::LaunchContext& /*ctx*/) override {}
-    } bias;
+    CountingBias bias;
+    CountingBias other;
     StubIntegrator integ;
     cpu::md::MD d;
     d.on(md::Phase::initial_integrate).add_ref(integ);
     d.set_evaluator_ref(bias);
     d.set_evaluator_ref(bias);
+    d.set_evaluator_ref(other);
     d.build();
     auto frame = make_trivial_frame();
+    d.run(frame, 0);
     d.run(frame, 4);
-    EXPECT_EQ(bias.budget, 8);
+    d.set_evaluator_ref(bias);
+    d.run(frame, 2);
+    EXPECT_EQ(bias.budgets(), (std::vector<BigInt>{0, 8, 6}));
+    EXPECT_EQ(other.budgets(), (std::vector<BigInt>{0, 4, 2}));
+}
+
+TEST(MD, RunStopsReservingAfterLastBiasIsRemoved)
+{
+    using namespace ATV;
+    CountingBias bias;
+    StubIntegrator integ;
+    StubForceEvaluator force;
+    cpu::md::MD d;
+    d.on(md::Phase::initial_integrate).add_ref(integ);
+    d.set_evaluator_ref(force);
+    d.set_evaluator_ref(bias);
+    auto frame = make_trivial_frame();
+    d.run(frame, 2);
+    d.unfix(bias.name());
+    d.run(frame, 3);
+    EXPECT_EQ(bias.budgets(), (std::vector<BigInt>{2}));
+    EXPECT_EQ(integ.step_count, 5);
+}
+
+TEST(MD, RunRejectsOverflowBeforeReservingOrLaunchingBias)
+{
+    using namespace ATV;
+    CountingBias bias;
+    StubIntegrator integ;
+    StopAtStep stop{0};
+    cpu::md::MD d;
+    d.on(md::Phase::initial_integrate).add_ref(integ);
+    d.set_evaluator_ref(bias);
+    d.set_evaluator_ref(bias);
+    d.on(md::Phase::end_of_step).add_ref(stop);
+    auto frame = make_trivial_frame();
+    EXPECT_THROW(d.run(frame, std::numeric_limits<BigInt>::max() / 2 + 1), std::overflow_error);
+    EXPECT_TRUE(bias.budgets().empty());
+    EXPECT_EQ(bias.calls(), 0);
+    EXPECT_EQ(integ.step_count, 0);
+}
+
+TEST(MD, RunRestoresParentHistoryBudgetAfterPhysicalChild)
+{
+    using namespace ATV;
+    CountingBias bias;
+    StubIntegrator inner_integ;
+    StubIntegrator outer_integ;
+    StubForceEvaluator force;
+    cpu::md::MD inner;
+    cpu::md::MD outer;
+    inner.on(md::Phase::initial_integrate).add_ref(inner_integ);
+    inner.set_evaluator_ref(force);
+    outer.on(md::Phase::initial_integrate).add_ref(outer_integ);
+    outer.set_evaluator_ref(bias);
+    outer.set_evaluator_ref(bias);
+    outer.on(md::Phase::end_of_step).add_ref(inner, 0, 1);
+    auto frame = make_trivial_frame();
+    outer.run(frame, 1);
+    outer.run(frame, 2);
+    EXPECT_EQ(inner_integ.step_count, 3);
+    EXPECT_EQ(bias.budgets(), (std::vector<BigInt>{2, 4}));
 }
 
 TEST(MD, UnfixReturnsDrivenTypeToVerletBetweenChunks)
@@ -493,6 +569,182 @@ TEST(MD, SetIntegratorBindsNoseHooverNHLikeRawAddPath)
     const auto sa = signature_of(via_setters);
     const auto sr = signature_of(via_raw);
     EXPECT_EQ(sa, sr) << "categorical setters:\n" << render(sa) << "raw add() path:\n" << render(sr);
+}
+
+namespace
+{
+struct NphPair
+{
+    ATV::cpu::Frame frame{2};
+    ATV::cpu::md::NoseHooverNH nph;
+    ATV::cpu::md::MD sim;
+
+    NphPair(double reference, int chain, bool bath) : nph{reference, 0, 0.002, 0.5, 0.002, 0, 3, chain}
+    {
+        using namespace ATV;
+        frame.box = cpu::Box::cubic(8);
+        // Reverse the input rows so a row-wise comparison cannot pass by accident.
+        for (int i = 0; i < 2; ++i)
+        {
+            frame.span(kAtom_tag)[i] = 2 - i;
+            frame.span(kAtom_mass)[i] = 1;
+            frame.span(kAtom_type)[i] = 1;
+            frame.span(kAtom_x)[i] = i == 0 ? 4.14 : 3;
+            frame.span(kAtom_y)[i] = i == 0 ? 3.32 : 3;
+            frame.span(kAtom_z)[i] = i == 0 ? 3.25 : 3;
+            frame.span(kAtom_vx)[i] = i == 0 ? -0.6 : 0.6;
+            frame.span(kAtom_vy)[i] = i == 0 ? 0.4 : -0.4;
+            frame.span(kAtom_vz)[i] = i == 0 ? -0.3 : 0.3;
+        }
+        sim.set_units("lj");
+        sim.set_neighbor(cpu::NeighborList<>{2.5, 0.3});
+        sim.set_evaluator(cpu::PairLJCut{1, 1, 2.5});
+        sim.set_integrator_ref(nph);
+        if (bath)
+            sim.set_thermostat(cpu::md::Berendsen{0.8, 0.04, 0.002});
+    }
+
+    void check(const std::array<double, 27>& row) const
+    {
+        using namespace ATV;
+        ASSERT_EQ(frame.nlocal(), 2);
+        const auto tags = frame.span(kAtom_tag);
+        ASSERT_NE(tags[0], tags[1]);
+        double kinetic = 0;
+        for (int i = 0; i < 2; ++i)
+        {
+            ASSERT_TRUE(tags[i] == 1 || tags[i] == 2);
+            const std::size_t offset = tags[i] == 1 ? 0 : 3;
+            const std::array x{kAtom_x, kAtom_y, kAtom_z};
+            const std::array v{kAtom_vx, kAtom_vy, kAtom_vz};
+            const std::array f{kAtom_fx, kAtom_fy, kAtom_fz};
+            for (std::size_t axis = 0; axis < 3; ++axis)
+            {
+                const auto j = offset + axis;
+                const double speed = frame.span(v.at(axis))[i];
+                EXPECT_NEAR(frame.span(x.at(axis))[i], row.at(9 + j), 1e-8 * std::abs(row.at(9 + j)));
+                EXPECT_NEAR(speed, row.at(15 + j), 1e-8);
+                EXPECT_NEAR(frame.span(f.at(axis))[i], row.at(21 + j), 1e-8 * std::abs(row.at(21 + j)));
+                kinetic += 0.5 * speed * speed;
+            }
+        }
+        EXPECT_NEAR(frame.meta.get(kKinetic), kinetic, 1e-12 * std::abs(kinetic));
+        const double volume = frame.box.volume();
+        double trace = 0;
+        for (int axis = 0; axis < 3; ++axis)
+            trace += frame.meta.get(kStress)[axis] + frame.meta.get(kStressKinetic)[axis];
+        const double pressure = trace / (3 * volume);
+        const double potential = frame.meta.get(kEnergy);
+        const double total = potential + kinetic;
+        const std::array thermo{
+            nph.reference_temperature(), 2 * kinetic / 3, pressure, volume, potential, kinetic, total,
+            total + pressure * volume};
+        for (std::size_t i = 0; i < thermo.size(); ++i)
+        {
+            const double scale = std::abs(row.at(i));
+            EXPECT_NEAR(thermo.at(i), row.at(i), 1e-8 * (i < 4 ? std::max(1., scale) : scale)) << "thermo " << i;
+        }
+        EXPECT_NEAR(frame.meta.get(kThermostatEnergy), row[8], std::max(1e-10, 1e-8 * std::abs(row[8])));
+    }
+};
+} // namespace
+
+// LAMMPS 22 Jul 2025 Update 4 (2025.7.22.4.0), periodic LJ pair above,
+// lj/cut shifted, no tail, neighbor delay 0 every 1 check yes. fix p all
+// nph iso 0.002 0.002 0.5 mtk yes fixedpoint 0 0 0, optionally followed
+// by fix bath all temp/berendsen 0.8 0.8 0.04. Runs use pre no after setup.
+// nph.npy axes in loop order: pchain, ptemp (0 means omitted), bath, step.
+// Each row contains T0, unnormalized thermo temp press vol pe ke etotal
+// enthalpy f_bath (zero if absent), then gather_atoms x, v, f in tag order.
+TEST(MD, RunMatchesNphTrajectoryByTagAcrossChunks)
+{
+    using namespace ATV;
+    atv_test::Reference pins("nph");
+    constexpr std::array<BigInt, 4> steps{0, 1, 3, 8};
+    for (int chain : {3, 0})
+    {
+        for (double reference : {0., 0.9})
+        {
+            for (bool bath : {false, true})
+            {
+                std::array<std::array<double, 27>, 4> rows{};
+                pins(rows);
+                for (bool split : {false, true})
+                {
+                    NphPair pair(reference, chain, bath);
+                    BigInt previous = 0;
+                    for (std::size_t i = 0; i < steps.size(); ++i)
+                    {
+                        const auto step = steps.at(i);
+                        if (!split && step != 0 && step != steps.back())
+                            continue;
+                        SCOPED_TRACE(::testing::Message() << "chain " << chain << ", ptemp " << reference << ", bath "
+                                                          << bath << ", split " << split << ", step " << step);
+                        pair.sim.run(pair.frame, step - previous);
+                        pair.check(rows.at(i));
+                        previous = step;
+                    }
+                }
+            }
+        }
+    }
+}
+
+TEST(MD, RunAppliesOneExternalRescaleAfterNph)
+{
+    using namespace ATV;
+    NphPair bare(0.9, 3, false);
+    NphPair driven(0.9, 3, true);
+    bare.sim.run(bare.frame, 1);
+    driven.sim.run(driven.frame, 1);
+    const auto& first = bare.frame;
+    const auto& second = driven.frame;
+    EXPECT_EQ(first.box.volume(), second.box.volume());
+    // Berendsen et al. (1984), Eq. 11, dt/tau = 0.05 and 3 kT/2 = 1.2.
+    const double pre = first.meta.get(kKinetic);
+    const double scale = std::sqrt(1 + 0.05 * (1.2 / pre - 1));
+    EXPECT_GT(std::abs(scale - 1), 0.01);
+    EXPECT_GT(std::abs(scale - scale * scale), 0.01);
+    for (int i = 0; i < 2; ++i)
+    {
+        for (const auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_fx, kAtom_fy, kAtom_fz})
+            EXPECT_EQ(first.span(key)[i], second.span(key)[i]);
+        for (const auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
+        {
+            const double expected = scale * first.span(key)[i];
+            EXPECT_NEAR(second.span(key)[i], expected, 1e-12 * std::abs(expected));
+        }
+    }
+    const double post = second.meta.get(kKinetic);
+    const double conserved = first.meta.get(kConserved) + post - pre;
+    EXPECT_NEAR(post, scale * scale * pre, 1e-12 * scale * scale * pre);
+    EXPECT_NEAR(second.meta.get(kThermostatEnergy), pre - post, 1e-12 * std::abs(pre - post));
+    EXPECT_NEAR(second.meta.get(kConserved), conserved, 1e-12 * std::abs(conserved));
+}
+
+TEST(MD, BuildOrdersBorrowedNphByFinalCoupling)
+{
+    using namespace ATV;
+    cpu::md::NoseHooverNH nph{0.9, 0, 0.002, 0.5, 0.002};
+    cpu::md::Berendsen bath{0.8, 0.04, 0.002};
+    cpu::md::MD sim;
+    sim.set_evaluator(NoOpForce{});
+    nph.set_couple_xy(true);
+    sim.set_integrator_ref(nph);
+    nph.set_couple_xy(false);
+    sim.set_integrator_ref(nph);
+    sim.set_thermostat_ref(bath);
+    sim.build();
+
+    // Isotropic pressure uses pre-bath kinetic energy. Switching back to
+    // lateral coupling restores the ordinary end-of-step order.
+    const auto end = slot_of(md::Phase::end_of_step);
+    EXPECT_EQ(slot_names(sim.plan(), end),
+              (std::vector<std::string>{"zero_kinetic", "kinetic_energy", "reduce", nph.name(), bath.name()}));
+    nph.set_couple_xy(true);
+    sim.build();
+    EXPECT_EQ(slot_names(sim.plan(), end),
+              (std::vector<std::string>{"zero_kinetic", "kinetic_energy", "reduce", bath.name(), nph.name()}));
 }
 
 TEST(MD, OnAddPlacesCustomHookBesideSetterComponents)
@@ -1044,3 +1296,78 @@ TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle)
     }
 }
 #endif // ATV_HAS_IO
+
+// LAMMPS 2025.7.22.4.0, lj, shifted lj/cut 2.5, neighbor .3 bin check no/yes,
+// fix deform 1 dir erate sign remap v flip yes, nvt/sllod temp 1 1 .1
+// tchain M tloop 1 psllod no, lab v = c + Hdot*s + lodot. Each run k start 0
+// stop 7 starts fresh. See test_md_sllod.py for the full deck.
+// Direction x sign x links x rebuild policy x step. Columns 0..42 hold
+// H, x-lo, v, image, PE, F. Columns 43..48 hold FixNH::compute_vector
+// (eta then eta_dot, zero padded) read with extract_fix.
+TEST(MD, RunCarriesSllodChainThroughPendingFlip)
+{
+    using namespace ATV;
+    atv_test::Reference pins("sllod_continuation");
+    std::array<std::array<double, 49>, 7> rows{};
+    constexpr double dt = 1. / 512;
+    for (int direction = 0; direction < 6; ++direction)
+    {
+        for (int sign : {-1, 1})
+        {
+            // (chain length, list reuse), in the same order as the pin table.
+            for (const auto& [links, reuse] : {std::pair{1, false}, {1, true}, {3, false}, {3, true}})
+            {
+                pins(rows);
+                SCOPED_TRACE(::testing::Message() << direction << ", sign " << sign << ", links " << links);
+                auto f = make_trivial_frame(3);
+                auto cell = f.box.cell();
+                cell(1, 1) = cell(2, 2) = 8;
+                double input[3][6] = {
+                    {.25, .26, .25, .17, -.21, .32}, {.37, .28, .27, -.23, .11, .18}, {.60, .63, .625, .27, -.31, .16}};
+                if (direction == md::kFlowYZ)
+                    cell(0, 1) = .75;
+                if (direction >= md::kFlowYZ)
+                {
+                    const int axis = direction == md::kFlowYZ ? 1 : 0;
+                    const int perp = direction == md::kFlowXY ? 1 : 2;
+                    cell(axis, perp) = sign * (.5 * cell(axis, axis) - 16 * dt);
+                    input[2][perp] = 1 - (reuse ? .004 : .002) / 8;
+                    input[2][3 + perp] = .6;
+                }
+                f.box.set_cell(cell);
+                for (int i = 0; i < 3; ++i)
+                {
+                    const auto& a = input[i];
+                    f.span(kAtom_x)[i] = 10 * a[0] + cell(0, 1) * a[1] + cell(0, 2) * a[2];
+                    f.span(kAtom_y)[i] = 8 * a[1] + cell(1, 2) * a[2];
+                    f.span(kAtom_z)[i] = 8 * a[2];
+                    f.span(kAtom_vx)[i] = a[3];
+                    f.span(kAtom_vy)[i] = a[4];
+                    f.span(kAtom_vz)[i] = a[5];
+                    f.span(kAtom_image)[3 + i] = i == 1 ? -1 : 1;
+                }
+                cpu::md::NvtSllod bath(1, .1, dt, sign, direction, links);
+                cpu::md::MD sim;
+                sim.set_units("lj");
+                sim.set_neighbor(cpu::NeighborList<>{2.5, .3, 1, 0, reuse});
+                sim.set_evaluator(cpu::PairLJCut{1, 1, 2.5});
+                sim.set_integrator_ref(bath);
+                BigInt step = 0;
+                for (const int count : {2, 1, 0, 1, 3})
+                {
+                    sim.run(f, count);
+                    step += count;
+                    const auto chain = bath.thermostat_chain();
+                    const auto& row = rows.at(step - 1);
+                    for (int j = 0; j < links; ++j)
+                    {
+                        const auto eta = row.at(43 + j);
+                        const auto speed = row.at(43 + links + j);
+                        EXPECT_NEAR(chain.eta.at(j), eta, 1e-8 * std::max(1., std::abs(eta)));
+                        EXPECT_NEAR(chain.eta_dot.at(j), speed, 1e-8 * std::max(1., std::abs(speed)));
+                    }
+                }
+            }
+        }
+    }
+}

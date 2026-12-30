@@ -95,8 +95,49 @@ assert len(a["atoms"]["tag"]) + len(b["atoms"]["tag"]) == 6
 print(chain.accepts, chain.attempts, chain.last)
 ```
 
-Only particle exchange is sampled here. For the input schema, continuation
-and limits see [Gibbs transfers](../user-guide/python.md#gibbs-transfers).
+### Exchange volume at fixed total volume
+
+To let the cells change size, draw \(\delta\) uniformly from
+\([-dV_{\max},dV_{\max}]\) and propose \(V'_a=V_a+\delta\),
+\(V'_b=V_b-\delta\). A nonpositive or nonfinite volume counts as a
+rejection without a redraw. In each box multiply the full cell matrix
+and every position by \((V'_i/V_i)^{1/3}\). Fractional coordinates stay
+fixed, including in tilted cells.
+
+Writing a position as \(r=H s\) gives \(d^3 r=V\,d^3 s\). Each of the
+\(N_i\) atoms contributes that factor. Eliminating the second volume at
+fixed total volume leaves a density in \(dV_a\). The forward and reverse
+proposal densities cancel, giving the log acceptance ratio
+
+\[
+L=N_a\ln(V'_a/V_a)+N_b\ln(V'_b/V_b)
+  -\frac{(U'_a-U_a)+(U'_b-U_b)}{k_B T}.
+\]
+
+Both boxes are accepted with probability \(\min(1,\exp L)\). There is no
+pressure work. A draw uniform in the log volume ratio would introduce
+an extra factor of volume for each box. Here the ideal-gas fraction
+\(V_a/(V_a+V_b)\) at fixed counts follows
+\(\mathrm{Beta}(N_a+1,N_b+1)\).
+
+Reuse the two input Frames in `boxes` above. The first chain fixes both
+populations. The second chooses volume exchange or particle transfer
+with equal probability at every attempt, using the latest counts and
+volumes.
+
+```python
+for probability in (1.0, 0.5):
+    chain = atv.montecarlo.Gibbs(1.0, 19, units="lj", dv_max=400.0, volume_probability=probability)
+    for i in (0, 1):
+        chain.set_neighbor(i, atv.neighbor.NeighborList(1.0, 0.1))
+        chain.set_evaluator(i, atv.potentials.pair.LJCut(0.0, 1.0, 1.0))
+    a, b = chain.run(*boxes, 100)
+    assert np.isclose(a.box.volume() + b.box.volume(), 1536.0)
+    print(probability, a.box.volume(), len(a["atoms"]["tag"]), chain.last)
+```
+
+For the input schema, continuation and limits see
+[Gibbs transfers](../user-guide/python.md#gibbs-transfers).
 
 ## Estimate the radial mean force
 
@@ -252,6 +293,74 @@ A new Frame starts fresh. Read `weight_sum()` for $W$ and use `centers()`
 and `weights()` for snapshots in deposition order. Storage and work per
 evaluation grow linearly with the kernel count, including repeated centers.
 
+## Deposit joint hills on a distance and an angle
+
+A joint hill is high only where **both** coordinates are near their
+deposited values. Give `atv.bias.Metadynamics` the coordinates in order
+and a width for each. Here the distance width is 0.5 Å and the angle
+width is 30 degrees expressed in radians. The zero timestep holds the
+atoms still. After the first deposit, change the geometry and use a
+zero-step call to measure the tail of that same hill.
+
+```python
+import math
+
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2, 3], dtype=np.int32))
+atoms.insert("mass", np.ones(3))
+for axis, column in zip("xyz", [[8.0, 8.0, 10.0], [10.0, 8.0, 8.0], [8.0, 8.0, 8.0]], strict=True):
+    atoms.insert(axis, np.array(column))
+    atoms.insert("v" + axis, np.zeros(3))
+frame["atoms"] = atoms
+bias = atv.bias.Metadynamics(
+    [atv.bias.DistanceCV(1, 2), atv.bias.AngleCV(1, 2, 3)],
+    height=0.1,
+    sigma=[0.5, math.pi / 6],
+    temperature=300,
+    bias_factor=10,
+    pace=2,
+)
+md = atv.md.MD(units="metal")
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
+md.set_evaluator(bias)
+md.run(frame, 3)
+frame["atoms"].insert("y", np.array([10.25, 8.0, 8.0]))
+md.run(frame, 0)
+assert bias.n_hills() == 1
+assert math.isclose(bias.last_bias_energy(), 0.1 * math.exp(-1 / 8))
+md.run(frame, 2)
+assert bias.n_hills() == 2
+print(bias.centers(), bias.heights())
+```
+
+For a stored center $c_k$, let $z_{ka}=(s_a-c_{ka})/\sigma_a$.
+The bias sums $G_k=h_k\exp(-\sum_a z_{ka}^2/2)$. Following
+[Barducci, Bussi and Parrinello (2008), Eq. 3](https://doi.org/10.1103/PhysRevLett.100.020603),
+a deposit at $s$ uses
+$h=h_0\exp[-V_{\rm old}(s)/((\gamma-1)k_BT)]$ for $\gamma>1$.
+Set `bias_factor=1` for constant heights. The new hill adds its full height
+and zero force. At fixed history the force on atom $i$ is
+$\sum_a (\sum_k G_k z_{ka}/\sigma_a)\nabla_i s_a$.
+The evaluator accumulates all moments in one pass, with work and history
+storage proportional to the number of hills times the number of CVs.
+Contributions on shared atoms add, including the configurational virial
+in `frame.meta["stress"]` (xx, yy, zz, xy, xz, yz in energy units).
+
+Use one bias per live top-level, single-rank Verlet driver without rRESPA.
+Register it once. With pace two the deposits occur on production calls
+3, 5, 7 and so on. Setup and trial calls leave the clock unchanged.
+Continue with the same driver and Frame to retain history. A new Frame
+starts empty. Use whole coordinates in an angstrom run style when including
+`RmsdCV`. For `DihedralCV`, avoid crossing the signed angle boundary because
+the Gaussian uses the ordinary difference in radians.
+
 ## Deposit hills on a tagged distance
 
 Use `Metadynamics1D` with a top-level `MD` driver on one rank. Only
@@ -345,6 +454,66 @@ int main() {
 }
 ```
 
+### Continue on a new Frame
+
+Call `history()` between runs to take an independent snapshot. Continuing
+the example above, save the Frame separately and restore the bias once
+on a fresh instance. After seven calls at pace two, the next deposit is
+on call nine, even though the new driver starts at step zero.
+
+```python
+saved = bias.history()
+restart = frame.copy()
+assert saved.production_calls == 7 and saved.phase == 1
+
+continued = atv.bias.Metadynamics1D(
+    atv.bias.DistanceCV(*saved.tags), saved.height, saved.sigma, saved.temperature, saved.bias_factor, saved.pace
+)
+continued.set_history(saved)
+driver = atv.md.MD(units=saved.units_style)
+driver.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
+driver.set_evaluator(continued)
+driver.run(restart, 0)
+assert continued.history().production_calls == 7
+driver.run(restart, 2)
+assert continued.n_hills() == 4
+```
+
+The snapshot holds only bias state. Save positions, velocities and box
+with the Frame, and restore any other integrator or sampling state
+separately. If the initial coordinate is undefined (for example, two
+tagged atoms coincide), correct the positions on the same Frame and
+retry `driver.run(restart, 0)`. The import stays pending until the bias
+first evaluates its coordinate successfully. After that, changing the
+Frame starts a fresh bias. Setup and trial evaluations never advance
+the saved clock.
+
+Read `centers`, `heights` and `widths` as immutable tuples in deposition
+order. The heights are the actual deposited energies, including tempering.
+For a coordinate $s$, reconstruct the bias as
+$V(s)=\sum_i h_i\exp[-(s-c_i)^2/(2\sigma^2)]$. Distances use the run
+length unit. Angles and dihedrals use radians. For a dihedral with
+`saved.periodic=True`, wrap each difference $s-c_i$ into $(-\pi,\pi]$
+and pass `periodic=saved.periodic` to the new dihedral bias. Periodic
+centers must lie in $[-\pi,\pi]$. All other differences stay unwrapped.
+Snapshots require a built-in distance, angle or dihedral. An aligned RMSD
+also depends on its reference geometry and cannot be restored this way.
+
+To round-trip through storage, pass the following fields by name to
+`atv.bias.MetadynamicsHistory1D`. Preserve the full precision of the values.
+
+- `centers`, `heights`, `sigma` (even for an empty history) and the initial `height`
+- `temperature` in run units, `bias_factor`, `pace` and `production_calls`
+- `cv_kind` (`distance`, `angle` or `dihedral`), ordered `tags` and `periodic`
+- `units_style` and `reference`, either `None` or an LJ tuple
+  `(identity, mass_kg, length_m, energy_j)`
+
+The bias checks the coordinate and parameters exactly on import and the
+prepared units at setup. The value derives `cv_units`, `widths` and
+`phase` from these fields. After $p>0$ production calls the number of
+hills is $\lfloor(p-1)/\mathrm{pace}\rfloor$. Saving the count of hills
+alone loses the time until the next deposit.
+
 ## Restrain a coordinate with a harmonic window
 
 Build with `ATV_BUILD_PATH=ON`. Select distinct atom **tags** in the order
@@ -375,6 +544,18 @@ window = atv.bias.HarmonicBias(cv, k=2.5, center=0.0)
 driver = atv.Evaluate(device="cpu", units="metal")
 driver.set_evaluator(window).run(frame)
 print(window.last_cv(), window.last_bias_energy())  # π/2 rad, about 3.084 eV
+
+# Leave distances between 1.25 and 2 Å free. This pair is 1 Å apart.
+distance = atv.bias.DistanceCV(17, 4)
+band = atv.bias.HarmonicBias(distance, k=2.0, lower=1.25, upper=2.0)
+atv.Evaluate(units="metal").set_evaluator(band).run(frame)
+print(band.last_bias_energy())  # 0.0625 eV
+
+# An upper wall alone allows the pair to come arbitrarily close.
+wall = atv.bias.HarmonicBias(distance, k=2.0, upper=1.5)
+group = atv.bias.HarmonicWindows([wall, window])
+atv.Evaluate(units="metal").set_evaluator(group).run(frame)
+print(group.windows[0].last_bias_energy())  # 0.0 eV
 ```
 
 Use `atv.bias.DistanceCV(17, 4)` for a distance or `atv.bias.AngleCV(17, 4, 81)`
@@ -419,11 +600,96 @@ assert hills.n_hills() == 1
 print(hills.last_cv(), hills.last_bias_energy())
 ```
 
+For a flat bottom, replace `center` with `lower` and `upper`. Omit
+either bound for a single wall. Inside the interval and at its endpoints
+the energy and force vanish. Outside it, let $d$ be the coordinate minus
+the violated bound. The energy is $kd^2/2$ and the force on atom $i$ is
+$-kd\nabla_i ξ$. Bounds on a signed torsion always use direct
+differences. Only a point restraint can wrap across the cut.
+
 Each window copies its CV. Register multiple windows with repeated
 `set_evaluator` calls to add their energies, forces and virials. For dynamics
 use `md.set_evaluator(window)` on an `atv.md.MD` driver with an integrator.
 After a run, `last_cv()` and `last_bias_energy()` describe the last
 evaluation of that window. The Frame reports the combined results.
+For many distances, angles or torsions, register a single
+`atv.bias.HarmonicWindows` as in the example. It resolves the selected
+tags together. The read-only tuple `group.windows` keeps the original
+windows in order, including repeats. Each evaluation updates their
+individual readings. Register RMSD windows and custom C++ biases separately.
+
+### Restrain a smooth contact count
+
+Use a coordination window when you want to favor a number of contacts
+without choosing which neighbors must supply them. Set the two lowest bits
+of the nonnegative integer (`numpy.uint64`, at most $2^{31}-1$) `atoms.group_mask` column. A value of 1 selects
+group A, 2 selects B, 3 selects both and 0 selects neither. Higher bits do
+not affect the count. Both groups need a member. The same atom can be the
+only member of both, in which case the count is zero.
+
+For each distinct unordered pair joining A and B, take its nearest periodic
+distance \(r\). Overlapping groups count the pair once. For switch onset
+\(a\), cutoff \(b\) and \(t=(r-a)/(b-a)\), the pair weight is
+
+\[
+s(r)=\begin{cases}
+1 & r\le a,\\
+1-10t^3+15t^4-6t^5 & a<r<b,\\
+0 & r\ge b.
+\end{cases}
+\]
+
+The first two derivatives vanish at each end. The dimensionless sum
+\(C=\sum s(r)\) gives the energy \(U=k(C-C_0)^2/2\). In the switch,
+\(s'=-30t^2(1-t)^2/(b-a)\), so a pair with displacement
+\(\mathbf d=\mathbf r_i-\mathbf r_j\) contributes
+\(-k(C-C_0)s'\mathbf d/r\) to atom \(i\) and the opposite force to atom
+\(j\). The virial uses that same image displacement. Outside the switch
+the force is zero, including at coincidence.
+
+Here the atoms are 5 Å apart across the periodic face, halfway through
+the switch. The resulting half contact costs 0.703125 kcal/mol. The MD
+example uses only the restraint so its effect is easy to see. Add the
+physical interaction terms with further `set_evaluator` calls for production.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "real"
+frame.box = molpy.Box.cube(30.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+atoms.insert("mass", np.full(2, 39.948))
+atoms.insert("group_mask", np.array([1, 2], dtype=np.uint64))
+for axis in "xyz":
+    atoms.insert(axis, np.array([1.25, 26.25]) if axis == "x" else np.full(2, 5.0))
+    atoms.insert("v" + axis, np.zeros(2))
+frame["atoms"] = atoms
+
+cv = atv.bias.CoordinationCV(2.5, 7.5)
+window = atv.bias.HarmonicBias(cv, k=2.5, center=1.25)
+driver = atv.Evaluate(units="real")
+driver.set_neighbor(atv.neighbor.NeighborList(7.5, 0.6))
+driver.set_evaluator(window).run(frame)
+np.testing.assert_allclose([window.last_cv(), window.last_bias_energy()], [0.5, 0.703125])
+
+md = atv.md.MD(units="real")
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.5))
+md.set_neighbor(atv.neighbor.NeighborList(7.5, 0.6))
+md.set_evaluator(atv.bias.HarmonicBias(cv, k=2.5, center=1.25))
+md.run(frame, 10)
+print(frame.meta["energy"])
+```
+
+Use one rank and a neighbor list covering \(b\) before the skin is added.
+Both distances use run length units and must satisfy \(0\le a<b\).
+The center is dimensionless and the positive stiffness has run energy units.
+Replicating the cell changes the total count, so the global quadratic bias
+generally does not scale linearly with system size.
 
 ### Restrain the shape of a tagged subset
 
@@ -1299,6 +1565,76 @@ Forward records from A carry $(U_B-U_A)/(k_B T)$, followed by reverse records
 from B with $(U_A-U_B)/(k_B T)$. Both keep the energies in A, B order.
 Pass the two work series and their actual counts to an external BAR estimator.
 
+## Measure reduced potentials for MBAR
+
+For each equilibrium configuration $x_n$, evaluate **every** target state in
+the order supplied, including targets with no samples. The configurational
+reduced potential is $u_{kn}=U_k(x_n)/(k_B T_k)$
+([Shirts and Chodera, 2008](https://doi.org/10.1063/1.2978177)).
+In `real` units the energy is in kcal/mol and the denominator is $R T_k$
+with temperature in kelvin. In `lj` units divide by the reduced temperature.
+For different temperatures, reduce each energy before taking differences.
+
+This example uses three illustrative configurations and three targets.
+The last two targets share a Hamiltonian at different temperatures.
+
+```python
+from collections import Counter
+
+import atomiverse as atv
+import molpy
+import numpy as np
+
+states = []
+for label, coupling in [("soft", 0.3), ("hard", 1.0)]:
+    driver = atv.Evaluate(units="real")
+    driver.set_neighbor(atv.neighbor.NeighborList(8.0, 0.3))
+    driver.set_evaluator(atv.potentials.pair.LJSoft(0.5, 3.0, 8.0, p=2, lambda_=coupling))
+    states.append((label, driver, 300.0))
+states.append(("hot", states[1][1], 350.0))
+
+
+def snapshots():
+    for step, (source, distance) in enumerate([("soft", 3.2), ("hard", 3.5), ("soft", 3.1)]):
+        frame = molpy.Frame()
+        atv.units.annotate(frame, "real")
+        frame.box = molpy.Box.cube(30.0)
+        frame.meta["trajectory_id"] = source + "-run"
+        frame.meta["step"] = step
+        atoms = molpy.Block()
+        atoms.insert("x", np.array([1.0, 1.0 + distance]))
+        for axis in "yz":
+            atoms.insert(axis, np.ones(2))
+        atoms.insert("mass", np.full(2, 12.0))
+        atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+        atoms.insert("type_id", np.zeros(2, dtype=np.uint32))
+        frame["atoms"] = atoms
+        yield source, step, frame
+
+
+records = list(atv.sampling.reduced_potentials(states, snapshots()))
+counts = Counter(row.source for row in records)
+n_k = [counts[label] for label in records[0].state_ids]
+u_kn = np.column_stack([row.reduced_potentials for row in records])
+assert n_k == [2, 1, 0] and u_kn.shape == (3, 3)
+print(records[0].trajectory_id, records[0].sample_id, records[0].step)
+```
+
+Each immutable record is one column of the $K$ by $\sum_s N_s$ matrix.
+It retains the source, sample ID, trajectory ID, optional integer step,
+ordered state IDs, temperatures, unit style and raw energies. Consume records
+one at a time for long trajectories. Use nonblank strings or integers for
+both IDs and keep sample IDs unique within each source and trajectory.
+The source determines the count only.
+
+Use at least two distinct nonblank state labels and fixed deterministic
+evaluators in one unit style. Give each pair evaluator a neighbor list covering
+its cutoff. Keep atom order, topology and any LJ reference fixed. Positions
+and cell vectors may vary. Evaluation uses copies and ignores stored energies.
+Reusing an evaluator at several temperatures costs one evaluation per frame.
+The observable excludes momenta, pressure-volume and chemical-potential terms.
+Pass the columns and counts to external analysis for free-energy estimation.
+
 ## Estimate an excess chemical potential from snapshots
 
 `Widom.sample(frame)` tries uniform ghost insertions without changing the host.
@@ -1474,7 +1810,10 @@ run.set_neighbor(atv.neighbor.NeighborList(8.5, 0.3))
 run.run(frame, n_exchanges=1)
 run.run(frame, n_exchanges=3, continue_run=True)
 assert run.exchange_attempts == 6
-cold = run.slot_frame(0)
+for slot, walker in enumerate(run.assignment):
+    state = run.replica(slot)
+    print(slot, walker, state.meta["energy"])
+cold = run.replica(0)
 print(run.exchange_accepts, frame.meta["energy"], cold["atoms"]["fx"])
 ```
 
@@ -1490,20 +1829,25 @@ Incoming velocities scale by \(\sqrt{T_{\rm new}/T_{\rm old}}\), so the
 two kinetic contributions to the log probability exchange places and the
 joint Jacobian is one. Forces and images follow the configuration by atom tag.
 
-By default, `run` starts fresh from the supplied Frame and restarts the seed.
-To keep the programs, thermostat states, random streams, alternating schedule
-and cumulative counters, pass `continue_run=True` on the same unchanged output
-Frame. A successful setter or a failure while continuing requires a fresh
-start. A rejected setter leaves the settings, slots and counters intact.
+Calling `run` on the same unchanged output Frame continues the thermostat
+states, random streams, alternating schedule, assignment and cumulative
+counters. Edits to simulation inputs raise `ValueError`. A different Frame
+starts from the seed with an identity assignment. Use `continue_run=True`
+to require continuation or `continue_run=False` to force a fresh start. A successful setter or a propagation failure during
+continuation requires a fresh start. A rejected setter leaves the settings, slots and counters intact.
 For example, `set_neighbor` raises `ValueError` for a negative skin and
 `RuntimeError` for a negative or nonfinite cutoff or a nonfinite sum of
 cutoff and skin. For scalar `LJCut`, `set_evaluator` requires nonnegative
 epsilon and positive sigma and cutoff. These values and the special
 weights must be finite or the setter raises `ValueError`. The run checks
 list coverage and the bond types present in the Frame.
-After a successful run, `slot_frame(i)` returns an independent
+After a successful run, `replica(i)` returns an independent
 copy in input order and units, including the physical velocities and forces.
 Slots are numbered from zero in increasing temperature order.
+The read-only `assignment` property returns a new list. Entry `i` is the
+original walker now in slot `i`. Each accepted exchange swaps two entries.
+Snapshots survive later rounds. Reading before a successful run or outside
+the ladder raises `IndexError`.
 
 The input Frame receives the
 coldest slot's coordinates in input order and its serializable metadata,
@@ -1512,7 +1856,7 @@ The kinetic energy and kinetic tensor describe the replica after CSVR and
 exchange rescaling. Accumulated thermostat work stays with its temperature
 slot, so `conserved` is the sum of the final potential, kinetic and bath
 energies and may jump at an exchange. The Frame's velocities, forces and box retain their
-input values. Use `slot_frame(0)` for the corresponding dynamical state.
+input values. Use `replica(0)` for the corresponding dynamical state.
 
 
 ## Compare two couplings at fixed coordinates
@@ -1683,6 +2027,111 @@ the caller's term stay unchanged. At λ = 0 the energy vanishes but the
 derivative can be nonzero. At λ = 1 use p ≥ 1 and avoid overlapping sites.
 For an isothermal free energy, average dU/dλ within each equilibrium
 window at the same temperature and integrate those means over λ externally.
+
+### Two-leg absolute solvation windows
+
+Use `atv.sampling.solvation_windows` on fixed-volume equilibrium samples to
+measure all target energies and both coupling derivatives for each snapshot.
+For a neutral solute S in solvent W, the Hamiltonian is
+
+$$
+U(x;c,l)=U_{SS}(x)+U_{WW}(x)+\sum_{i\in S,j\in W}[C(c)+L(l)].
+$$
+
+Both couplings describe appearance. Descending grids decouple charges first,
+then sterics, $(1,1)\to(0,1)\to(0,0)$. Ascending grids visit the exact
+reverse path. The join has one stream of samples. At equal standard states
+with identical internal Hamiltonians the hydration free energy in this model
+is $G(1,1)-G(0,0)=-\Delta G_{\rm decouple}$. A single snapshot energy
+difference does not estimate this quantity.
+
+For raw minimum-image distance $r<r_c$, set
+$D_b=r^6+\alpha_b\sigma_b^6(1-b)^{p_b}$ for $b=c,l$,
+$t=\sigma_l^6/D_l$ and $t_c=(\sigma_l/r_c)^6$. The shifted Beutler laws
+(Beutler et al., *Chem. Phys. Lett.* **222**, 529, 1994) are
+
+$$
+C=c K q_iq_j(D_c^{-1/6}-1/r_c),\qquad
+L=4l\epsilon(t^2-t-t_c^2+t_c).
+$$
+
+Here $K$ is the run's Coulomb constant and $\sigma_l$ is `sigma`. Each
+intragroup pair uses both laws at unit coupling and contributes to neither
+partial. For $b v(D_b)$ the partial is
+$v-b v'\alpha_b\sigma_b^6p_b(1-b)^{p_b-1}$ and the force on $i$ is
+$-6 b r^4 v'(\mathbf r_i-\mathbf r_j)$. Zero coupling can leave a nonzero
+partial. One neighbor walk evaluates the fixed terms once and the cross
+terms at each target, with work proportional to the accepted intragroup
+pairs plus the number of cross pairs times the number of states.
+
+Supply uniform positive parameters in run units and a neighbor list covering
+the cutoff. The dimensionless `alpha` and `power` pairs are ordered charge,
+LJ and default to (0.5, 0.5) and (2, 2). Powers must be at least one.
+Use a fixed box with periodic face heights at least twice the cutoff, unique
+atom tags, unchanged charges and atom order, and uint64 `group_mask`
+values 1 (solute) and 2 (solvent). Both groups must be present. Each
+measurement requires all atoms on one rank. Domain-decomposed frames are
+unsupported. Coincident sites are singular at the hard endpoint.
+This direct cutoff model excludes bonded topology, special pair exclusions,
+switching, tails and reciprocal terms.
+
+This small example reuses a geometry to show the record layout. For an
+estimate, replace each stream with samples equilibrated at its source state.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+atv.units.annotate(frame, "real")
+frame.box = molpy.Box.cube(30)
+atoms = molpy.Block()
+atoms.insert("tag", np.arange(1, 5, dtype=np.int32))
+atoms.insert("type_id", np.zeros(4, dtype=np.uint32))
+atoms.insert("mass", np.full(4, 12.0))
+atoms.insert("charge", np.array([0.45, -0.45, -0.32, 0.32]))
+atoms.insert("group_mask", np.array([1, 1, 2, 2], dtype=np.uint64))
+atoms.insert("x", np.array([1.0, 4.4, 28.3, 29.4]))
+atoms.insert("y", np.array([2.5, 3.1, 4.9, 8.3]))
+atoms.insert("z", np.array([3.0, 3.6, 4.5, 3.9]))
+frame["atoms"] = atoms
+windows = [[(i, frame)] for i in range(5)]
+records = list(
+    atv.sampling.solvation_windows(
+        atv.neighbor.NeighborList(8, 0.3),
+        windows,
+        charge_grid=(1, 0.4, 0),
+        lj_grid=(1, 0.65, 0),
+        epsilon=0.5,
+        sigma=3,
+        sigma_c=2.8,
+        cutoff=8,
+        temperature=300,
+        units="real",
+    )
+)
+u_kn = np.column_stack([r["solvation"]["u"] for r in records])
+N_k = np.bincount([r.meta["source_index"] for r in records], minlength=5)
+```
+
+Use strictly monotone grids including both endpoints in the same direction.
+Supply one iterable of (ID, Frame) pairs per state, in path order. IDs are
+integers or nonempty strings unique within a source. Each yielded copy
+preserves step and trajectory metadata and contains the source forces
+(`fx`, `fy`, `fz`) in input order. Metadata includes `source_index`,
+`sample_id`, `direction`, `temperature`, `units_style` and `thermal_energy`.
+The `solvation` block lists `state`, `c`, `l`, `ss`, `ww`, `sw`, `energy`,
+`dU_dc`, `dU_dl` and `u` for every target. Energies and partials here are
+in kcal/mol and $u=U/(k_BT)$ is dimensionless.
+
+For external MBAR analysis use the target-by-sample matrix and source
+counts above. For BAR take signed target differences of reduced potentials
+on each adjacent pair of ensembles. For TI use each sample's source row,
+average the partials per source, then integrate $\langle U_c\rangle dc$
+and $\langle U_l\rangle dl$ separately. Keep both partials at the join,
+one for each tangent. Reversal flips the signed increments and leaves the
+partials at each state unchanged.
 
 ## Measure switching work
 
