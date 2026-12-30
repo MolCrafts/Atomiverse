@@ -1,3 +1,9 @@
+// atv_perf run --case md.bond-fene-nm-cpu --size 36 --threads 1 --steps 10
+// --warmup 1 --repeats 1 --artifacts snapshots. Alternate five samples of ten calls.
+// 46,656 beads in 1,296 chains at density 0.8, LJ cutoff 2.5, skin 0.3, weights 0/1/1.
+// One AMD EPYC 9655 thread, LAMMPS 22 Jul 2025 Update 4 run 0 pre yes post no.
+// Best native 0.205986 s vs 0.652938 s. Python Evaluate.run 0.203345 s vs 0.555837 s.
+
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
