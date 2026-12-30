@@ -70,11 +70,14 @@ void measure_snapshots(Session& s, Ladder& ladder)
     s.check_oracle("attempts", ladder.exchange_attempts(), 6, 0, 0, "count", "One edge per three-slot round");
 }
 
-// Both ladders: 50,653 atoms and 24,642 bonds per slot on AMD EPYC 9655, one thread, load 107-111.
-// Best of five warm batches per complete read after run(frame, 6). Python timed with time.perf_counter
-// around assignment and all three replica(i) calls on argon(37). Permutation composition is a closed form.
+// Native: three slots of 50,653 atoms and 24,642 bonds on AMD EPYC 9655, one thread, load 107-111.
+// Best of five warm batches per complete read after run(frame, 6). Closed-form permutation oracle.
+// Python (molpy 0.20.1): same CPU, one active thread, best of three warm batches after run(frame, 6).
+// time.perf_counter around assignment and [driver.replica(i) for i in range(slots)] each epoch.
+// Eight slots: 25 x 25 x 10 argon lattice, 6,250 atoms and 3,125 bonds each, 100 epochs, load 190-195.
+// Linear ladders 120-270 K and 0.2-1.0, otherwise as below. Three slots: argon(37), 48 epochs, load 185-190.
 // atv_perf run --case sampling.remd-slots-cpu --size 37 --steps 48 --threads 1 --warmup 1 --repeats 5
-// Temperature ladder: 0.003694 s native, 0.016320 s Python.
+// Remd: 0.003694 s per native read. Python batches: 0.028734 s (eight slots), 0.047231 s (three).
 ATV_PERF_CASE(s, {"sampling.remd-slots-cpu", Backend::cpu, Scope::warm_e2e, "Temperature ladder snapshots", {"argon"}})
 {
     cpu::path::Remd ladder({120., 180., 270.}, .001, 5, 11);
@@ -84,7 +87,7 @@ ATV_PERF_CASE(s, {"sampling.remd-slots-cpu", Backend::cpu, Scope::warm_e2e, "Tem
 }
 
 // atv_perf run --case sampling.hremd-slots-cpu --size 37 --steps 48 --threads 1 --warmup 1 --repeats 5
-// Hamiltonian ladder: 0.018110 s native, 0.029053 s Python.
+// HRemd: 0.018110 s per native read. Python batches: 0.029823 s (eight slots), 0.047552 s (three).
 ATV_PERF_CASE(s, {"sampling.hremd-slots-cpu", Backend::cpu, Scope::warm_e2e, "Hamiltonian ladder snapshots", {"argon"}})
 {
     cpu::path::HRemd ladder({.2, .6, 1.}, 120., .001, 5, 11);
