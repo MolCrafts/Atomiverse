@@ -10,13 +10,19 @@
 namespace ATV::cpu::pw::internal
 {
 
+// Absolute cancellation error [Ha] in a Fourier coefficient. This only
+// selects the initial guess. The accepting solve uses all coefficients.
+constexpr auto kFourierNoise = 64 * std::numeric_limits<AccReal>::epsilon();
+
 TranslationPredictor::TranslationPredictor(PWGridView grid, const PWWorkspace& full, const PWWorkspace& bands,
                                            int occupied)
 {
     // A nonlocal operator may couple different residues even when Vloc does not.
     for (const auto& atom : bands.kb_proj)
+    {
         if (!atom.empty())
             return;
+    }
 
     // If all nonzero Fourier indices are multiples of p, V(r+a/p) = V(r).
     // Use only periods sampled by both grids. Allow structure-factor cancellation
@@ -25,10 +31,9 @@ TranslationPredictor::TranslationPredictor(PWGridView grid, const PWWorkspace& f
     int py = std::gcd(full.fft_ny, bands.fft_ny);
     int pz = std::gcd(full.fft_nz, bands.fft_nz);
     const auto& density = grid.modes;
-    constexpr auto noise = 64 * std::numeric_limits<AccReal>::epsilon();
     for (int i = 0; i < density.count(); ++i)
     {
-        if (std::abs(grid.local_potential[i]) <= noise)
+        if (std::abs(grid.local_potential[i]) <= kFourierNoise)
             continue;
         px = std::gcd(px, density.h[i]);
         py = std::gcd(py, density.k[i]);
@@ -44,6 +49,11 @@ TranslationPredictor::TranslationPredictor(PWGridView grid, const PWWorkspace& f
     const int count = px * py * pz;
     if (count == 1)
         return;
+    for (int i = 0; i < density.count(); ++i)
+    {
+        if (density.h[i] % px || density.k[i] % py || density.l[i] % pz)
+            coupling_.push_back(i);
+    }
     filled_ = occupied / count;
     sectors_.resize(count);
     const auto& g = *bands.gvec;
@@ -108,26 +118,34 @@ bool TranslationPredictor::step(PWWorkspace& bands, const PWWorkspace& full, Acc
         return false;
     // A symmetry-breaking density must be free to evolve. Abandon folding
     // permanently on a mismatch, even if a later potential regains the period.
-    constexpr auto noise = 64 * std::numeric_limits<AccReal>::epsilon();
+    for (int i : coupling_)
+    {
+        if (!(std::abs(full.V_eff_G[i]) <= kFourierNoise))
+        {
+            solver_.reset();
+            return false;
+        }
+    }
+
+    // Average over translations to project V onto its sector diagonal.
+    // Checking the forbidden coefficients before transforming avoids
+    // mistaking accumulated FFT roundoff for a physical coupling.
+    small_.V_eff_r.fill(0);
     for (int z = 0; z < bands.fft_nz; ++z)
     {
-        for (int y = 0; y < bands.fft_ny; ++y)
+        for (std::ptrdiff_t y = 0; y < bands.fft_ny; ++y)
         {
             const auto* row = bands.V_eff_r.data() + bands.fft_nx * (y + bands.fft_ny * z);
             auto* tile =
                 small_.V_eff_r.data() + small_.fft_nx * (y % small_.fft_ny + small_.fft_ny * (z % small_.fft_nz));
-            if (y < small_.fft_ny && z < small_.fft_nz)
-                std::copy_n(row, small_.fft_nx, tile);
-            for (int x = 0; x < bands.fft_nx; ++x)
+            for (int x = 0; x < bands.fft_nx; x += small_.fft_nx)
             {
-                if (std::abs(row[x] - tile[x % small_.fft_nx]) > noise * std::max(AccReal{1}, std::abs(row[x])))
-                {
-                    solver_.reset();
-                    return false;
-                }
+                for (int i = 0; i < small_.fft_nx; ++i)
+                    tile[i] += row[x + i];
             }
         }
     }
+    small_.V_eff_r /= static_cast<AccReal>(sectors_.size());
 
     // With P sectors, N bands and M grid points the local products now cost
     // O(N (M/P) log(M/P)). Each sector retains its own warm Ritz vectors.
@@ -179,14 +197,16 @@ bool TranslationPredictor::step(PWWorkspace& bands, const PWWorkspace& full, Acc
     }
     for (int z = 0; z < full.fft_nz; ++z)
     {
-        for (int y = 0; y < full.fft_ny; ++y)
+        for (std::ptrdiff_t y = 0; y < full.fft_ny; ++y)
         {
             auto* row = density + full.fft_nx * (y + full.fft_ny * z);
             const auto* values =
                 density_.accumulation() + tile_.fft_nx * (y % tile_.fft_ny + tile_.fft_ny * (z % tile_.fft_nz));
             for (int x = 0; x < full.fft_nx; x += tile_.fft_nx)
+            {
                 for (int i = 0; i < tile_.fft_nx; ++i)
                     row[x + i] += values[i];
+            }
         }
     }
     return true;

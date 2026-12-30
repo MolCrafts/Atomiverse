@@ -34,7 +34,7 @@ class TranslationPredictor
     };
 
     std::vector<Sector> sectors_;
-    std::vector<int> partner_;
+    std::vector<int> partner_, coupling_;
     int filled_ = 0;
     PWWorkspace small_, tile_;
     DensityBuilder density_;

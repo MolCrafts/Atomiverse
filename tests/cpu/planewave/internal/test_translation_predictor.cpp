@@ -27,15 +27,16 @@ TEST(TranslationPredictor, StepReconstructsStandingWavesAndRejectsBrokenPeriod)
         modes.ekin.push_back(.5 * i * i);
     }
     GVectorList density;
-    density.h = density.l = {0, 0};
-    density.k = {-3, 3};
-    density.g = {{0, -3, 0}, {0, 3, 0}};
-    const std::array<Complex, 2> potential{v, v};
+    density.h = density.l = {0, 0, 0, 0};
+    density.k = {-3, 3, -1, 1};
+    density.g = {{0, -3, 0}, {0, 3, 0}, {0, -1, 0}, {0, 1, 0}};
+    const std::array<Complex, 4> potential{v, v, 0, 0};
     PWWorkspace ws;
     ws.bind({modes});
     ws.omega = 1;
     ws.fft_nx = ws.fft_nz = 1;
     ws.fft_ny = ws.nr = n;
+    ws.V_eff_G = {v, v, 0., 0.};
     ws.V_eff_r.resize({n});
     for (int i = 0; i < n; ++i)
         ws.V_eff_r[i] = 2 * v * std::cos(6 * std::numbers::pi * i / n);
@@ -54,7 +55,9 @@ TEST(TranslationPredictor, StepReconstructsStandingWavesAndRejectsBrokenPeriod)
     for (int i = 0; i < n; ++i)
         EXPECT_NEAR(rho[i], 3 - ws.V_eff_r[i] / split, 1e-12);
     const auto initial = rho;
-    ws.V_eff_r[n - 1] += .01;
+    ws.V_eff_G[2] = ws.V_eff_G[3] = .005;
+    for (int i = 0; i < n; ++i)
+        ws.V_eff_r[i] += .01 * std::cos(2 * std::numbers::pi * i / n);
     EXPECT_FALSE(step());
     EXPECT_EQ(initial, rho);
 }
@@ -77,6 +80,7 @@ TEST(TranslationPredictor, StepPreservesDisplacedKineticEnergies)
     ws.omega = 2;
     ws.fft_ny = ws.fft_nz = 1;
     ws.fft_nx = ws.nr = 12;
+    ws.V_eff_G = {0., 0., -.5, 0.};
     ws.V_eff_r.resize({12});
     ws.V_eff_r.fill(-.5);
     const std::array<Complex, 4> potential{0, 0, -.5, 0};
