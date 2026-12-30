@@ -55,14 +55,14 @@ class UCphfPack
     /// @brief Wire the solver to a converged unrestricted reference.
     /// @param det    Converged unrestricted determinant (C^σ, ε^σ [Hartree]).
     /// @param pack   Integral pack of the same geometry (S, Hcore [Hartree]).
-    /// @param eri_ao Dense AO ERI tensor (μν|λσ) [Hartree], working AO dim.
+    /// @param jk Bare Coulomb/exchange engine for this reference geometry.
     /// @param dS_ao  Skeleton overlap derivatives [n_atoms, 3, n, n] [1/Bohr].
     /// @param dFa_ao Skeleton α Fock derivatives F^{α(x)} [n_atoms,3,n,n]
     ///               [Hartree/Bohr] = h^{(x)} + J^{(x)}[P] − K^{(x)}[P^α].
     /// @param dFb_ao Skeleton β Fock derivatives (same layout).
     /// @throws std::invalid_argument on a restricted determinant, a missing
     ///         virtual space on either spin, or dimension mismatches.
-    UCphfPack(const SlaterDeterminant& det, const internal::IntegralView& pack, const xt::xtensor<double, 4>& eri_ao,
+    UCphfPack(const SlaterDeterminant& det, const internal::IntegralView& pack, const ExactJK& jk,
               const xt::xtensor<double, 4>& dS_ao, const xt::xtensor<double, 4>& dFa_ao,
               const xt::xtensor<double, 4>& dFb_ao);
 
@@ -109,10 +109,9 @@ class UCphfPack
 
     /// @brief Assemble the analytic Hessian E^{xy} [Hartree/Bohr²], shape
     ///        [3N, 3N], symmetrized.
-    /// @param jk Exact Coulomb/exchange engine for the reference geometry.
     /// @throws std::runtime_error if unsolved, nonfinite or asymmetric
     /// by more than 1e-6 Hartree/Bohr² before averaging.
-    [[nodiscard]] xt::xtensor<double, 2> hessian(const ExactJK& jk) const;
+    [[nodiscard]] xt::xtensor<double, 2> hessian() const;
 
   private:
     /// Pack consecutive rows of (A+B) as columns.
@@ -129,6 +128,7 @@ class UCphfPack
 
     const SlaterDeterminant& det_;
     internal::IntegralView pack_;
+    const ExactJK& jk_;
     const xt::xtensor<double, 4>& dS_ao_;
     const xt::xtensor<double, 4>& dFa_ao_;
     const xt::xtensor<double, 4>& dFb_ao_;
@@ -148,10 +148,8 @@ class UCphfPack
 
     /// MO-ERI blocks [Hartree]: ovov = (ai|bj), oovv = (ij|ab).
     xt::xtensor<double, 4> ovov_aa_, oovv_aa_, ovov_bb_, oovv_bb_, ovov_ab_;
-    /// (ai|kl) for RHS occ–occ contractions [nv, no, no, no].
-    xt::xtensor<double, 4> vooo_aa_, vooo_ab_, vooo_bb_, vooo_ba_;
 
-    xt::xtensor<double, 3> S_vo_a_, S_oo_a_, S_vo_b_, S_oo_b_;
+    xt::xtensor<double, 3> S_oo_a_, S_oo_b_;
     xt::xtensor<double, 2> B_;
     xt::xtensor<double, 2> U_;
     bool solved_ = false;

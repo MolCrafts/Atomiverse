@@ -31,7 +31,9 @@ TEST(UCphfPack, SolveSatisfiesCoupledEquationsForBothSolvers)
     auto fb = ds;
     fa(0, 0, 2, 0) = fa(0, 0, 0, 2) = .3;
     fb(0, 1, 2, 0) = fb(0, 1, 0, 2) = .2;
-    internal::UCphfPack cp(det, pack, pack.ERI, ds, fa, fb);
+    internal::ExactJK jk;
+    jk.prepare(pack);
+    internal::UCphfPack cp(det, pack, jk, ds, fa, fb);
     for (int threshold : {0, 256})
     {
         cp.set_dense_threshold(threshold);
@@ -68,7 +70,9 @@ TEST(UCphfPack, SolveResolvesNegativeCurvature)
     xt::xtensor<double, 4> ds = xt::zeros<double>({1, 3, 2, 2});
     auto fa = ds;
     fa(0, 0, 1, 0) = fa(0, 0, 0, 1) = .25;
-    internal::UCphfPack cp(det, pack, pack.ERI, ds, fa, ds);
+    internal::ExactJK jk;
+    jk.prepare(pack);
+    internal::UCphfPack cp(det, pack, jk, ds, fa, ds);
     cp.set_dense_threshold(0);
     cp.solve();
     EXPECT_NEAR(cp.response()(0, 0), .25, 1e-12);
@@ -115,17 +119,15 @@ TEST(UCphfPack, HessianMatchesOpenShellMatricesWithCachedAndDirectExchange)
         xt::xtensor<double, 4> dfa = deriv.dT + deriv.dV;
         auto dfb = dfa;
         accumulate_two_electron_fock_derivative_uhf(dfa, dfb, pack, pa, pb);
-        // Keep dense ERIs separate. ExactJK always caches a materialized tensor.
-        const auto eri = pack.eri_working();
-        internal::UCphfPack response(det, pack, eri, deriv.dS, dfa, dfb);
-        response.solve();
         for (double mb : {0., 4000.})
         {
             SCOPED_TRACE(mb);
             internal::ExactJK jk;
             jk.prepare(pack, mb);
             ASSERT_EQ(jk.cached(), mb > 0.);
-            const auto h = response.hessian(jk);
+            internal::UCphfPack response(det, pack, jk, deriv.dS, dfa, dfb);
+            response.solve();
+            const auto h = response.hessian();
             ASSERT_EQ(h.size(), expected.size());
             const auto dim = h.shape(0);
             ASSERT_EQ(dim, h.shape(1));

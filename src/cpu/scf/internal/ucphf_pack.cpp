@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -73,10 +74,10 @@ void select_orbitals(const RealMatrix& C, const RealVector& eps, const std::vect
 
 } // namespace
 
-UCphfPack::UCphfPack(const SlaterDeterminant& det, const internal::IntegralView& pack,
-                     const xt::xtensor<double, 4>& eri_ao, const xt::xtensor<double, 4>& dS_ao,
-                     const xt::xtensor<double, 4>& dFa_ao, const xt::xtensor<double, 4>& dFb_ao)
-    : det_(det), pack_(pack), dS_ao_(dS_ao), dFa_ao_(dFa_ao), dFb_ao_(dFb_ao)
+UCphfPack::UCphfPack(const SlaterDeterminant& det, const internal::IntegralView& pack, const ExactJK& jk,
+                     const xt::xtensor<double, 4>& dS_ao, const xt::xtensor<double, 4>& dFa_ao,
+                     const xt::xtensor<double, 4>& dFb_ao)
+    : det_(det), pack_(pack), jk_(jk), dS_ao_(dS_ao), dFa_ao_(dFa_ao), dFb_ao_(dFb_ao)
 {
     if (det.restricted())
     {
@@ -98,7 +99,7 @@ UCphfPack::UCphfPack(const SlaterDeterminant& det, const internal::IntegralView&
     const int n_mo_b = static_cast<int>(Cb.shape()[1]);
 
     if (static_cast<int>(dS_ao.shape()[2]) != n_ || static_cast<int>(dFa_ao.shape()[2]) != n_ ||
-        static_cast<int>(dFb_ao.shape()[2]) != n_ || static_cast<int>(eri_ao.shape()[0]) != n_)
+        static_cast<int>(dFb_ao.shape()[2]) != n_ || pack.n_basis != n_)
     {
         throw std::invalid_argument("UCphfPack: AO dimension mismatch between determinant (" + std::to_string(n_) +
                                     ") and derivative tensors");
@@ -145,21 +146,44 @@ UCphfPack::UCphfPack(const SlaterDeterminant& det, const internal::IntegralView&
     const xt::xtensor<double, 2> virt_a_coeff = Cv_a_;
     const xt::xtensor<double, 2> occ_b_coeff = Co_b_;
     const xt::xtensor<double, 2> virt_b_coeff = Cv_b_;
-    ovov_aa_ = ao2mo_block(eri_ao, virt_a_coeff, occ_a_coeff, virt_a_coeff, occ_a_coeff); // (ai|bj)
-    oovv_aa_ = ao2mo_block(eri_ao, occ_a_coeff, occ_a_coeff, virt_a_coeff, virt_a_coeff); // (ij|ab)
-    ovov_bb_ = ao2mo_block(eri_ao, virt_b_coeff, occ_b_coeff, virt_b_coeff, occ_b_coeff);
-    oovv_bb_ = ao2mo_block(eri_ao, occ_b_coeff, occ_b_coeff, virt_b_coeff, virt_b_coeff);
-    ovov_ab_ = ao2mo_block(eri_ao, virt_a_coeff, occ_a_coeff, virt_b_coeff, occ_b_coeff); // (aαiα|bβjβ)
-    vooo_aa_ = ao2mo_block(eri_ao, virt_a_coeff, occ_a_coeff, occ_a_coeff, occ_a_coeff);  // (ai|kl) αα
-    vooo_ab_ = ao2mo_block(eri_ao, virt_a_coeff, occ_a_coeff, occ_b_coeff, occ_b_coeff);  // (aαiα|kβlβ)
-    vooo_bb_ = ao2mo_block(eri_ao, virt_b_coeff, occ_b_coeff, occ_b_coeff, occ_b_coeff);
-    vooo_ba_ = ao2mo_block(eri_ao, virt_b_coeff, occ_b_coeff, occ_a_coeff, occ_a_coeff); // (aβiβ|kαlα)
+
+    // Transform canonical AO pairs directly in the working basis. Complete
+    // screened quartets down to the smallest normal cutoff before rotating:
+    // the SCF screening error can be amplified by four coefficient factors.
+    // A direct engine has no pair rows, so use its geometry's dense ERIs.
+    std::optional<ExactJK> refined;
+    const ExactJK* cache = nullptr;
+    xt::xtensor<double, 4> working;
+    if (jk.cached())
+    {
+        const auto bound = jk.coulomb_cache_frobenius_bound();
+        const auto pairs = static_cast<std::size_t>(n_) * (n_ + 1) / 2;
+        if (!bound || jk.cache_bytes() != pairs * (pairs + 1) / 2 * sizeof(double))
+            throw std::invalid_argument("UCphfPack: expected a bare Coulomb cache matching the determinant");
+        cache = &jk;
+        if (*bound > 0)
+            cache = &refined.emplace(pack, jk, std::numeric_limits<double>::min());
+    }
+    else if (!pack.ERI.size())
+        working = pack.eri_working();
+    const auto transform = [&](const auto& p, const auto& q, const auto& r, const auto& s) {
+        if (cache)
+            return ao2mo_cached_ov(*cache, p, q, r, s);
+        return ao2mo_block(pack.ERI.size() ? pack.ERI : working, p, q, r, s);
+    };
+    ovov_aa_ = transform(virt_a_coeff, occ_a_coeff, virt_a_coeff, occ_a_coeff); // (ai|bj)
+    oovv_aa_ = transform(occ_a_coeff, occ_a_coeff, virt_a_coeff, virt_a_coeff); // (ij|ab)
+    ovov_bb_ = transform(virt_b_coeff, occ_b_coeff, virt_b_coeff, occ_b_coeff);
+    oovv_bb_ = transform(occ_b_coeff, occ_b_coeff, virt_b_coeff, virt_b_coeff);
+    ovov_ab_ = transform(virt_a_coeff, occ_a_coeff, virt_b_coeff, occ_b_coeff);          // (aαiα|bβjβ)
+    const auto vooo_aa = transform(virt_a_coeff, occ_a_coeff, occ_a_coeff, occ_a_coeff); // (ai|kl) αα
+    const auto vooo_ab = transform(virt_a_coeff, occ_a_coeff, occ_b_coeff, occ_b_coeff); // (aαiα|kβlβ)
+    const auto vooo_bb = transform(virt_b_coeff, occ_b_coeff, occ_b_coeff, occ_b_coeff);
+    const auto vooo_ba = transform(virt_b_coeff, occ_b_coeff, occ_a_coeff, occ_a_coeff); // (aβiβ|kαlα)
 
     // Skeleton derivative MO blocks + RHS B^x.
     const int n3 = 3 * natm_;
-    S_vo_a_ = xt::zeros<double>({n3, nv_a_, no_a_});
     S_oo_a_ = xt::zeros<double>({n3, no_a_, no_a_});
-    S_vo_b_ = xt::zeros<double>({n3, nv_b_, no_b_});
     S_oo_b_ = xt::zeros<double>({n3, no_b_, no_b_});
     B_ = xt::zeros<double>({n3, n_rot_});
 
@@ -179,13 +203,11 @@ UCphfPack::UCphfPack(const SlaterDeterminant& det, const internal::IntegralView&
             const RealMatrix S_oo_b = xt::linalg::dot(xt::transpose(Co_b_), xt::linalg::dot(dS, Co_b_));
             const RealMatrix F_vo_b = xt::linalg::dot(xt::transpose(Cv_b_), xt::linalg::dot(dFb, Co_b_));
 
-            xt::view(S_vo_a_, x, xt::all(), xt::all()) = S_vo_a;
             xt::view(S_oo_a_, x, xt::all(), xt::all()) = S_oo_a;
-            xt::view(S_vo_b_, x, xt::all(), xt::all()) = S_vo_b;
             xt::view(S_oo_b_, x, xt::all(), xt::all()) = S_oo_b;
 
-            set_rhs_block_(x, 0, F_vo_a, S_vo_a, S_oo_a, S_oo_b, eps_oa_, vooo_aa_, vooo_ab_);
-            set_rhs_block_(x, rot_a_, F_vo_b, S_vo_b, S_oo_b, S_oo_a, eps_ob_, vooo_bb_, vooo_ba_);
+            set_rhs_block_(x, 0, F_vo_a, S_vo_a, S_oo_a, S_oo_b, eps_oa_, vooo_aa, vooo_ab);
+            set_rhs_block_(x, rot_a_, F_vo_b, S_vo_b, S_oo_b, S_oo_a, eps_ob_, vooo_bb, vooo_ba);
         }
     }
 }
@@ -452,7 +474,7 @@ RealMatrix UCphfPack::density_response_beta(int x) const
     return (Pvo + xt::transpose(Pvo)) - Poo;
 }
 
-xt::xtensor<double, 2> UCphfPack::hessian(const ExactJK& jk) const
+xt::xtensor<double, 2> UCphfPack::hessian() const
 {
     if (!solved_)
         throw std::runtime_error("UCphfPack::hessian: call solve() first");
@@ -466,7 +488,7 @@ xt::xtensor<double, 2> UCphfPack::hessian(const ExactJK& jk) const
     // Converged Fock matrices F^σ = h + J[P] − K[P^σ].
     RealMatrix Fa = pack_.Hcore;
     RealMatrix Fb = pack_.Hcore;
-    add_spin_potential(jk, Pa, Pb, Fa, Fb);
+    add_spin_potential(jk_, Pa, Pb, Fa, Fb);
 
     // Energy-weighted density W = Σ_σ C_o^σ diag(ε) C_o^{σ⊤}.
     RealMatrix W = xt::zeros<double>({n_, n_});
@@ -521,7 +543,7 @@ xt::xtensor<double, 2> UCphfPack::hessian(const ExactJK& jk) const
         const RealMatrix dPb = density_response_beta(y);
         RealMatrix dFa = xt::view(dFa_ao_, y / 3, y % 3, xt::all(), xt::all());
         RealMatrix dFb = xt::view(dFb_ao_, y / 3, y % 3, xt::all(), xt::all());
-        add_spin_potential(jk, dPa, dPb, dFa, dFb);
+        add_spin_potential(jk_, dPa, dPb, dFa, dFb);
         // W^y = Σ_σ (δP^σ F^σ P^σ + P^σ δF^σ P^σ + P^σ F^σ δP^σ)
         // — derivative of W^σ = P^σ F^σ P^σ at an idempotent UHF density.
         const RealMatrix Wya = xt::linalg::dot(dPa, xt::linalg::dot(Fa, Pa)) +
