@@ -933,9 +933,12 @@ void bind_pairs(nb::module_& m)
         .def_prop_ro("coul_energy", &LongWater::coul_energy, "Last screened energy in run units.");
 #ifdef ATV_HAS_KSPACE
     nb::class_<cpu::KSpacePPPM>(m, "KSpacePPPMTip4p",
-                                "Local periodic ik mesh. Copies site geometry and splitting from pair.")
-        .def(nb::init<const LongWater&, std::array<int, 3>, int>(), nb::arg("pair"), nb::arg("mesh"),
-             nb::arg("order") = 5);
+                                "Local ik mesh using geometry and splitting from pair. For a neutral "
+                                "orthorhombic film periodic in xy and open in z, set slab_factor > 1 "
+                                "and include the padding in mesh[2]. Slab stress is unsupported.")
+        .def(nb::init<const LongWater&, std::array<int, 3>, int, std::optional<double>>(), nb::arg("pair"),
+             nb::arg("mesh"), nb::arg("order") = 5, nb::arg("slab_factor") = nb::none())
+        .def_prop_ro("slab_factor", &cpu::KSpacePPPM::slab_factor, "Reciprocal z multiplier or None for 3D.");
 #endif
     using Dipole = cpu::PairLJDipoleCut;
     nb::class_<Dipole>(

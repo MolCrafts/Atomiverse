@@ -379,6 +379,36 @@ def ionic(reciprocal: Callable[[], object], repulsion=lambda: atv.potentials.pai
     return classical(5.0, repulsion, lambda: atv.longrange.CoulLong(0.7, 5.0), reciprocal)
 
 
+def _tip4p_film():
+    return replace(
+        tip4p_pair().moved([6, 6, 8]),
+        cell=np.eye(3) * 20,
+        topology={"bonds": [[0, 1], [0, 2], [3, 4], [3, 5]]},
+    )
+
+
+def _pppm_tip4p_slab(frame, want):
+    frame.box = molpy.Box.cube(20, pbc=[True, True, False])
+    pair = atv.potentials.pair.LJCutTip4pLong(
+        0,
+        1,
+        0.15,
+        0.9572,
+        np.deg2rad(104.52),
+        0.0067,
+        3.154,
+        8.0,
+        8.0,
+        0.4,
+        lj_weights=(0, 0, 0),
+        coul_weights=(0, 0, 0),
+    )
+    # Keep the 0.33 Å spacing through the vacuum. As in bulk PPPM, translating
+    # the film changes the interpolation error on the fixed ik mesh.
+    mesh = atv.longrange.KSpacePPPMTip4p(pair, [60, 60, 180], order=7, slab_factor=3)
+    classical(pair.neighbor_cutoff(), lambda: pair, lambda: mesh)(frame, want)
+
+
 def _pppm_absolute(frame, want):
     # Select on the unperturbed salt so every difference uses the same split.
     p = atv.longrange.KSpacePPPM.from_accuracy(salt().frame(), cutoff=5.0, absolute_force=1e-8, order=7, units="metal")
@@ -2107,6 +2137,7 @@ METHODS = [
     Method("pppm-absolute", salt, _pppm_absolute, frozenset({FORCE, SYMMETRY}), (*_PAIRS, "ATV_BUILD_KSPACE"), grid=1e-5),
     Method("neb-initial-band", _neb_dimer, _neb_initial_band, frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
     Method("pppm-charge-subset", sparse_salt, ionic(lambda: atv.longrange.KSpacePPPM(0.7, 0.35, 7, charge_threshold=0.125)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE"), grid=1e-5),
+    Method("pppm-tip4p-slab", _tip4p_film, _pppm_tip4p_slab, frozenset({FORCE, SYMMETRY}), (*_PAIRS, "ATV_BUILD_KSPACE"), grid=1e-5),
     # semiempirical methods
     Method("am1", water, evaluator(lambda: atv.semiempirical.AM1()), _ISOLATED, (_SQM,)),
     Method("rm1", water, evaluator(lambda: atv.semiempirical.RM1()), _ISOLATED, (_SQM,)),

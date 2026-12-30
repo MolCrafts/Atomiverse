@@ -1150,7 +1150,7 @@ For local MD, replace the `atv.Evaluate` line with
 the same neighbor list. For positive step counts, supply the bonded
 forces or constraints needed to maintain the water geometry.
 
-Use a fully periodic box, including tilted cells. Supply the splitting
+By default the box is fully periodic and may be tilted. Supply the splitting
 `g` in inverse run lengths and the mesh in grid points. The LJ shift
 defaults to true. Each weight tuple defaults to three ones and controls
 1–2, 1–3 and 1–4 interactions separately. A zero Coulomb weight keeps the
@@ -1209,6 +1209,35 @@ and hard cutoffs, with no switching, tail correction or three-body term.
 For local dynamics, pass the same term to `atv.md.MD.set_evaluator` with a
 covering neighbor list. Include the other forces of your model before
 integrating. D3 supplies only the dispersion correction.
+
+### Neutral TIP4P films
+
+For a water film, keep the physical cell orthorhombic, periodic in x and y
+and open in z. Reuse the bonded frame and screened pair above. This example
+triples the reciprocal period to 90 Å while keeping the physical height
+at 30 Å and the grid spacing unchanged.
+
+```python
+frame.box = molpy.Box.cube(30, pbc=[True, True, False])
+film = atv.Evaluate(device="cpu", units="real")
+film.set_neighbor(atv.neighbor.NeighborList(pair.neighbor_cutoff(), 1.0))
+film.set_evaluator(pair)
+mesh = atv.longrange.KSpacePPPMTip4p(pair, (32, 32, 96), order=5, slab_factor=3.0)
+film.set_evaluator(mesh)
+film.run(frame)
+print(mesh.slab_factor, frame.meta["energy"], frame["atoms"]["fz"])
+```
+
+The read-only `slab_factor` is dimensionless and must be finite and greater
+than one. Omit it for 3D periodicity. Increase the z mesh with the padding
+and check convergence for your film. Real-space neighbors and O–H images
+use the physical box. The film must be neutral. The Yeh–Berkowitz energy
+$2\pi k (\sum_i q_i z_i)^2/(L_x L_y L_z f)$ uses the charge positions
+M, H and H and the run's Coulomb constant $k$. The normal force on M
+is shared by the oxygen and both hydrogens. Energies and forces here
+are in kcal/mol and kcal/(mol Å). The same mesh option works for local
+fixed-cell MD. Open z adds no confining force. The reported mesh virial
+omits the slab correction, so do not use it for slab stress or pressure.
 
 ### E3B water correction
 
