@@ -107,6 +107,7 @@ TEST(PwSubspace, OrthonormalizePreservesOrderedDirectionsAfterPrefixProjection)
         const auto a = reflected ? Complex{1} : i;
         std::vector<Complex> basis{1, 0, 0, 2, i, -i, -1, 1. + a * i, 1. - a * i};
         std::vector<double> scratch;
+        scratch.reserve(16);
         ASSERT_EQ(orthonormalize(basis, 3, 1, 3, scratch, reflected), 3);
         const double u = std::sqrt(.5);
         const std::array<Complex, 9> expected{1, 0, 0, 0, i * u, -i * u, 0, u, u};
@@ -121,6 +122,7 @@ TEST(PwSubspace, OrthonormalizeRetainsDirectionBelowGramResolution)
     // direct projection resolves it above the 1e-12 norm cutoff.
     std::vector<std::complex<ATV::AccReal>> basis{1, 0, 1, 1e-10};
     std::vector<double> scratch;
+    scratch.reserve(16);
     ASSERT_EQ(orthonormalize(basis, 2, 0, 2, scratch, false, 1e-24), 2);
     EXPECT_NEAR(std::abs(basis[2]), 0, 1e-14);
     EXPECT_NEAR(std::abs(basis[3] - 1.), 0, 1e-14);

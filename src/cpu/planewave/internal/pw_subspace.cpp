@@ -60,6 +60,10 @@ bool cholesky_qr(double* x, int rows, int n, bool real, double min_norm2, std::v
     constexpr double zero[] = {0, 0};
     const std::size_t width = real ? 1 : 2;
     const auto size = width * n * n;
+    // Stay within the projection workspace reserved by the caller.
+    // Splitting the panel also reduces the space needed for both Grams.
+    if (2 * size > scratch.capacity())
+        return false;
     if (scratch.size() < 2 * size)
         scratch.resize(2 * size);
     auto* r = scratch.data();
