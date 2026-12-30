@@ -83,7 +83,7 @@ TEST(EAM, LaunchConcentrationWeightsMixedPeriodicSitesBySpecies)
                 const int site = reverse ? 4 - i : i;
                 f.span(kAtom_tag)[i] = site + 1;
                 f.span(kAtom_atomic_number)[i] = ref.species[site];
-                f.span(kAtom_type)[i] = (ref.species[site] == 26) == reverse;
+                f.span(kAtom_type)[i] = static_cast<int>((ref.species[site] == 26) == reverse);
                 f.span(kAtom_x)[i] = xyz[site][0];
                 f.span(kAtom_y)[i] = xyz[site][1];
                 f.span(kAtom_z)[i] = xyz[site][2];
