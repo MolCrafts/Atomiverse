@@ -103,6 +103,22 @@ class AngleChunk
         return std::nullopt;
     }
 
+    static bool valid_cosine(const double* d1, const double* d2, double ab, double& cosine)
+    {
+        cosine = std::clamp(cosine, -1., 1.);
+        if constexpr (Restricted)
+        {
+            if (std::abs(cosine) >= interior)
+            {
+                // Restore the exact endpoint for parallel legs before dividing by sin² θ.
+                double normal[3];
+                bending_plane(d1, d2, normal, ab, cosine);
+            }
+            return std::abs(cosine) < 1.;
+        }
+        return std::isfinite(cosine);
+    }
+
     template <class T>
     void gradient(std::ptrdiff_t t, const T* d1, const T* d2, const T* normal, T cosine, T aa, T bb, T ab, T a,
                   std::optional<double> endpoint_sine)
@@ -247,14 +263,7 @@ class AngleChunk
         }
         else
         {
-            cosine = std::clamp(cosine, -1., 1.);
-            if constexpr (Restricted)
-            {
-                // Restore the exact endpoint for parallel legs before dividing by sin² θ.
-                if (std::abs(cosine) >= interior)
-                    bending_plane(d1, d2, normal, ab, cosine);
-            }
-            if (!std::isfinite(cosine) || (Restricted && std::abs(cosine) == 1.))
+            if (!valid_cosine(d1, d2, ab, cosine))
             {
                 invalid = true;
                 return true;
@@ -303,7 +312,7 @@ class AngleChunk
                 if (endpoint_sine == 0.)
                     return true;
             }
-            else if constexpr (!Restricted && (Force || Virial))
+            else if constexpr (Force || Virial)
             {
                 // A nonzero bend can round to ±1. Skip only exactly parallel legs.
                 if (std::abs(cosine) == 1.0)
