@@ -384,8 +384,9 @@ double ProjectedGradient::write_reactions(Frame& f)
         residual = std::max(residual, std::abs(std::sqrt(dot(e.r, e.r)) / e.target - 1));
     }
     virial.flush_to(f.meta.get(kStress));
+    const int n = f.nlocal();
     const auto distance = f.span(kDistanceReaction);
-    for (int i = 0; i < f.nlocal(); ++i)
+    for (int i = 0; i < n; ++i)
     {
         for (int d = 0; d < 3; ++d)
             distance(i, d) = reaction_[i][d];
@@ -393,7 +394,7 @@ double ProjectedGradient::write_reactions(Frame& f)
     if (angles)
     {
         const auto angle = f.span(kAngleReaction);
-        for (int i = 0; i < f.nlocal(); ++i)
+        for (int i = 0; i < n; ++i)
         {
             for (int d = 0; d < 3; ++d)
                 angle(i, d) = work_[i][d];
@@ -420,11 +421,12 @@ void ProjectedGradient::setup_output(const LaunchContext& ctx)
     const double energy = f.meta.get(kEnergy);
     if (!std::isfinite(energy))
         throw std::runtime_error("Nonfinite constrained energy");
+    const int n = f.nlocal();
     const auto image = std::as_const(f).span(kAtom_image);
     double sum_d2 = 0;
     double max_d = 0;
     int mobile = 0;
-    for (int i = 0; i < f.nlocal(); ++i)
+    for (int i = 0; i < n; ++i)
     {
         mobile += mobile_[i];
         x_[i] = {x[i], y[i], z[i]};
@@ -456,7 +458,7 @@ void ProjectedGradient::setup_output(const LaunchContext& ctx)
         throw std::runtime_error("Constraint tangent solve failed");
     const double residual = write_reactions(f);
     slope_ = max_force_ = 0;
-    for (int i = 0; i < f.nlocal(); ++i)
+    for (int i = 0; i < n; ++i)
     {
         step_[i] = (force_[i] + reaction_[i]) * mobile_[i];
         slope_ += dot(step_[i], step_[i]);
@@ -490,6 +492,7 @@ void ProjectedGradient::search(const LaunchContext& ctx)
     auto& opt = ctx.runtime.opt;
     if (!opt.reeval_forces)
         throw std::logic_error("Use ProjectedGradient with Minimize");
+    const int n = f.nlocal();
     const double base = f.meta.get(kEnergy);
     std::array<double, std::size(kEnergyAccumulators)> energies{};
     for (std::size_t i = 0; i < energies.size(); ++i)
@@ -500,7 +503,7 @@ void ProjectedGradient::search(const LaunchContext& ctx)
         const auto y = f.span(kAtom_y);
         const auto z = f.span(kAtom_z);
         const auto im = f.span(kAtom_image);
-        for (int i = 0; i < f.nlocal(); ++i)
+        for (int i = 0; i < n; ++i)
         {
             x[i] = coords[i][0];
             y[i] = coords[i][1];
@@ -514,7 +517,7 @@ void ProjectedGradient::search(const LaunchContext& ctx)
         const auto fx = f.span(kAtom_fx);
         const auto fy = f.span(kAtom_fy);
         const auto fz = f.span(kAtom_fz);
-        for (int i = 0; i < f.nlocal(); ++i)
+        for (int i = 0; i < n; ++i)
         {
             fx[i] = force_[i][0];
             fy[i] = force_[i][1];
@@ -526,7 +529,7 @@ void ProjectedGradient::search(const LaunchContext& ctx)
     };
     const internal::TrialScope scope(ctx.runtime);
     const auto trial = [&](double alpha, bool) -> LsSample {
-        for (int i = 0; i < f.nlocal(); ++i)
+        for (int i = 0; i < n; ++i)
         {
             for (int a = 0; a < 3; ++a)
                 x_[i][a] = std::fma(step_[i][a], alpha, origin_[i][a]);

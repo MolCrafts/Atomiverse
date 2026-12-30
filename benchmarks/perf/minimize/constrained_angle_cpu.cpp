@@ -1,7 +1,7 @@
 // atv_perf run --case minimize.constrained-angle-cpu --size 16666 --threads 1 --warmup 1 --repeats 5
 // 49,998 atoms, fresh displaced trimers, 29 iterations to 1e-10 eV/A and 1e-12 rad.
-// AMD EPYC 9655, one busy thread, load 185. Best of five after warm-up:
-// native 0.340338 s, Python Minimize.run(frame, 500) 0.433714 s.
+// AMD EPYC 9655, one busy thread, load 159-173. Best of three warm rounds:
+// native 0.264157 s (five repeats per round), Python Minimize.run(frame, 500) 0.224408 s.
 // Closed-form harmonic minimum, no reference runtime.
 #include "../core/perf.h"
 #include "atomiverse/core/log.h"
