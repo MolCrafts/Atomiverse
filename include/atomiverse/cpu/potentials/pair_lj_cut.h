@@ -72,10 +72,9 @@ class PairLJCut : public Pair
     /// @endcode
     ///
     /// **Performance.** The single-type constructor keeps the hoisted SIMD ket
-    /// loop. Per-type coefficients cannot hoist out of the inner loop, so this
-    /// constructor runs the gathered SIMD loop (each lane's table record packed
-    /// next to its coordinates); a table with r⁻⁴ rows runs the scalar per-pair
-    /// kernel.
+    /// loop. The typed SIMD loop broadcasts identical resolved coefficients
+    /// or gathers them by neighbor type when they vary. A table with r⁻⁴
+    /// rows runs the scalar per-pair kernel.
     ///
     /// @param coeffs Type-pair coefficients; must not be empty.
     /// @param cutoff Global LJ cutoff [Å] for rows that name none.
@@ -182,6 +181,7 @@ class PairLJCut : public Pair
     /// Frame carries.
     std::optional<LJTypeTable> table_;
     int n_types_ = 0; ///< Types the resolved table covers (0 before build).
+    bool constant_lj_ = false;
     std::vector<std::uint8_t> active_lj_types_;
     // Neighbor build whose row types were last checked against the table.
     const PairList* types_source_ = nullptr;

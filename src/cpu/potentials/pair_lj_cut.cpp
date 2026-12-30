@@ -147,6 +147,12 @@ void PairLJCut::build(const BuildContext& ctx)
         // own cutoffs.
         active_lj_types_.resize(n_types_);
         auto first = table_->pairs().begin();
+        // Compare the actual SIMD inputs, including unset and explicit cross
+        // pairs. Equal mixing rules alone do not imply equal coefficients.
+        constant_lj_ = std::ranges::all_of(table_->pairs(), [&ref = *first](const LJPairCoeff& c) {
+            return c.lj1 == ref.lj1 && c.lj2 == ref.lj2 && c.lj3 == ref.lj3 && c.lj4 == ref.lj4 &&
+                   c.cut_ljsq == ref.cut_ljsq && c.offset == ref.offset;
+        });
         for (auto& active : active_lj_types_)
         {
             active = static_cast<unsigned char>(
@@ -275,6 +281,7 @@ struct LJCutSimdKernel : LJCutKernel
     const StorageReal* py = nullptr;
     const StorageReal* pz = nullptr;
     const std::uint8_t* active_lj_types = nullptr;
+    bool constant_lj = false;
 
     const std::array<int, 2>* short_pairs = nullptr;
     const std::pair<std::size_t, int>* offsets = nullptr;
@@ -332,7 +339,10 @@ struct LJCutSimdKernel : LJCutKernel
     {
         if (tab)
         {
-            walk_rows<Virial, Forces, true>(L, ii_begin, ii_end, rows, acc);
+            if (constant_lj)
+                walk_rows<Virial, Forces, true, false, true>(L, ii_begin, ii_end, rows, acc);
+            else
+                walk_rows<Virial, Forces, true>(L, ii_begin, ii_end, rows, acc);
             return;
         }
         // Fractional weights are contiguous in the filtered rows. With uniform
@@ -434,7 +444,7 @@ struct LJCutSimdKernel : LJCutKernel
 
     // Dispatch once per chunk. A runtime guard inside the SIMD reduction
     // lost virial terms with GCC 14.3 at -O3 -march=native.
-    template <bool Virial, bool Forces, bool Gather, bool Weighted = false>
+    template <bool Virial, bool Forces, bool Gather, bool Weighted = false, bool Constant = false>
     // NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the pair rows
     void walk_rows(const md::PairRows& L, int ii_begin, int ii_end, md::ForceRows rows, md::PairAcc& acc) const
     {
@@ -585,7 +595,7 @@ struct LJCutSimdKernel : LJCutKernel
                     xj_buf[lane] = x[j];
                     yj_buf[lane] = y[j];
                     zj_buf[lane] = z[j];
-                    const LJPairCoeff& c = tab[g_row + static_cast<std::size_t>(type[j])];
+                    const LJPairCoeff& c = tab[Constant ? 0 : g_row + static_cast<std::size_t>(type[j])];
                     lj1_buf[lane] = c.lj1;
                     lj2_buf[lane] = c.lj2;
                     lj3_buf[lane] = c.lj3;
@@ -779,6 +789,7 @@ void PairLJCut::compute(const LaunchContext& ctx)
     {
         LJCutSimdKernel simd{base};
         simd.active_lj_types = active_lj_types_.data();
+        simd.constant_lj = constant_lj_;
         simd.px = f.span(kAtom_x);
         simd.py = f.span(kAtom_y);
         simd.pz = f.span(kAtom_z);
