@@ -276,7 +276,6 @@ semiempirical.dftb-d3-triclinic,semiempirical/dftb-d3-triclinic-cell,DFTB+,--var
 multiscale.qmmm-oniom,multiscale/periodic-pme-qm-mm,PySCF + OpenMM,--threads 2
 scf.uadc-cvs-ip,excited-states/unrestricted-cvs-ip-adc-2,PySCF,--size 23 --threads 1
 sampling.mbar-reduced,sampling/mbar-absolute-solvation-bar-campaigns,OpenMM,--threads 1
-scf.dhf,hartree-fock/dhf-gaussian-nuclei,PySCF,--threads 1 --size 8
 semiempirical.gfn2-stress,semiempirical/gfn2-periodic-stress,tblite,--size 5 --threads 1
 sampling.mixture-gcmc,sampling/gcmc-μvt,Closed form (Frenkel and Smit 2002 §5.6.1),--size 37 --steps 100 --threads 1 --warmup 1 --repeats 5
 multiscale.qmmm-opt-electrostatic,multiscale/qm-mm-geometry-opt,PySCF,--threads 1
@@ -355,3 +354,4 @@ scf.d3-atm,dft/molecular-d3-bj-and-d3-0-three-body-atm,simple-dftd3,--variant bj
 gpw.g0w0,dft/periodic-g0w0-ugw,PySCF,--variant silicon --threads 1
 component.angle.cosine-periodic,force-fields/periodic-cosine-angle-cosine-periodic,LAMMPS,--size 36 --steps 600 --threads 1
 gpw.xdm,dft/isolated-gpw-xdm-energy-from-restricted-pbe-h-o-orbitals,postg,--threads 1
+scf.dhf,hartree-fock/dhf-gaunt,PySCF,--variant hf-gaunt --threads 1 --size 23
