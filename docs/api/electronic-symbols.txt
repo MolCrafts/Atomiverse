@@ -62,6 +62,8 @@
 ::: ATV::cpu::pw::PawPseudopotential
 ::: ATV::cpu::pw::PeriodicWannier
 ::: ATV::cpu::pw::PeriodicWannierResult
+::: ATV::cpu::pw::ProjectedBands
+::: ATV::cpu::pw::ProjectedBandsResult
 ::: ATV::cpu::Semiempirical
 ::: ATV::cpu::Semiempirical::calc_forces
 ::: ATV::cpu::Semiempirical::last_charges

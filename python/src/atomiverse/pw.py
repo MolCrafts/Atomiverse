@@ -135,6 +135,8 @@ BerryPolarizationResult = _cpp.BerryPolarizationResult
 NormConservingPotential = _cpp.NormConservingPotential
 GthPseudopotential = _cpp.GthPseudopotential
 UpfPseudopotential = _cpp.UpfPseudopotential
+ProjectedBands = _cpp.ProjectedBands
+ProjectedBandsResult = _cpp.ProjectedBandsResult
 Bands = _cpp.Bands
 BandsResult = _cpp.BandsResult
 Dos = _cpp.Dos
@@ -159,6 +161,8 @@ __all__ = [
     "PawPseudopotential",
     "PeriodicWannier",
     "PeriodicWannierResult",
+    "ProjectedBands",
+    "ProjectedBandsResult",
     "UpfPseudopotential",
 ]
 if hasattr(_cpp, "CudaPW"):

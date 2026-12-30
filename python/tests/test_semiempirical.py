@@ -1053,10 +1053,11 @@ def test_gfn2_hydrogen_fluoride(order):
     assert frame["atoms"]["fx"][h] > 0 > frame["atoms"]["fx"][f]
 
 
-def test_gfn2_single_point_rejects_neon():
+@pytest.mark.parametrize("number", [10, 14, 17])
+def test_gfn2_single_point_rejects_unsupported_element(number):
     frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 20.0)
-    frame["atoms"]["atomic_number"] = np.array([10, 1, 1], dtype=np.uint32)
-    with pytest.raises(RuntimeError, match="unsupported element Z=10"):
+    frame["atoms"]["atomic_number"] = np.array([number, 1, 1], dtype=np.uint32)
+    with pytest.raises(RuntimeError, match=f"unsupported element Z={number}"):
         atv.single_point(frame, atv.semiempirical.GFN2())
 
 
@@ -1330,6 +1331,22 @@ def _gfn_frame(numbers, xyz):
         atoms.insert(key, column.copy())
     frame["atoms"] = atoms
     return frame
+
+
+def test_gfn2_phosphorus_sulfur():
+    xyz = np.array(
+        [[0, 0, 0], [0.08, -0.06, 1.94], [1.36, 0.035, -0.47], [-0.695, 1.153, -0.51], [-0.635, -1.201, -0.44]]
+    )
+    frame = _gfn_frame([15, 16, 1, 1, 1], xyz)
+    method = atv.semiempirical.GFN2(charge=0)
+    method.set_max_iter(250)
+    forces = method.calc_forces(frame)
+    assert forces.shape == (5, 3)
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+    np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+    assert frame.meta["energy"] == method.last_energy()
+    # H3PS in the GFN2 C++ reference test, in eV.
+    assert method.last_energy() == pytest.approx(-198.2969876962123, abs=1e-4, rel=0)
 
 
 # xtb 6.8.0 (103e542), neutral singlets, XYZ in Å in the data file.

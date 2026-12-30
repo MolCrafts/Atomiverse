@@ -1722,6 +1722,121 @@ single-rank `MD.set_evaluator` and `MD.set_neighbor`. Each driver owns its
 FFT plans. Request `press` to compute the virial on output steps. The MPI
 launcher cannot serialize this evaluator or custom thermo columns.
 
+## Molecular Poisson–Boltzmann energy
+
+Use `atv.potentials.PbMolecular` to calculate the polar part of the
+solvation energy of one isolated molecule. Give each atom a charge and a
+zero-based type that indexes the intrinsic radii. Here two ions have
+overlapping solvent exclusion spheres. The lengths are in Å and the
+answer is in kcal/mol under the `real` unit style.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "real"
+atoms = molpy.Block()
+atoms.insert("x", np.array([-1.5, 1.5]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+atoms.insert("charge", np.array([1.0, -1.0]))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+frame["atoms"] = atoms
+
+PB = atv.potentials.PbMolecular
+pb = PB(
+    [1.5, 1.8],
+    shape=[63, 63, 63],
+    origin=[-16.0] * 3,
+    spacing=0.5,
+    solute_dielectric=2.0,
+    solvent_dielectric=78.5,
+    solvent_probe=1.4,
+    ion_probe=2.0,
+    kappa=0.125,
+    boundary=PB.Boundary.Screened,
+)
+pb.calc_energy(frame)
+print(frame.meta["energy"], pb.iterations, pb.residual)
+```
+
+`atv.single_point(frame, pb)` performs the same calculation. The method
+leaves forces unchanged. It excludes direct Coulomb interactions, surface
+energy and dispersion. It supports a single fixed grid and linear screening.
+Use a complete molecule without ghost atoms. Image flags restore unwrapped
+positions. No periodic copies enter the field.
+
+For `calc_energy` and `atv.single_point`, supply `radii`, `solvent_probe`,
+`ion_probe`, `origin` and `spacing` in the frame's length unit and `kappa`
+in its inverse. With `Evaluate`, use the driver's length unit and its
+inverse instead. The driver converts the frame data but leaves the PB
+parameters unchanged. For example, `Evaluate(units="nano")` expects
+lengths in nm and `kappa` in nm⁻¹ even when the frame uses `real`.
+
+To add the reaction energy to other terms at the same geometry, register
+the method with `Evaluate`. To reuse the same `pb` instance, match the
+driver's unit style to the frame's.
+
+```python
+evaluation = atv.Evaluate(units=frame.meta["units_style"]).set_evaluator(pb)
+evaluation.run(frame)
+print(frame.meta["energy"], pb.spacing, pb.radii)
+```
+
+The driver clears forces and stress at the start of each pass. Only other
+terms contribute to those quantities. Use the combined energy for fixed
+geometries only, since it lacks the polar gradient.
+
+Each constructor argument is a read-only property with the same name.
+The radii, shape and origin are returned as copies. The method reuses grid
+storage across calls. Use separate instances for concurrent calculations.
+An overlapping solve or diagnostic read on a busy instance raises
+`RuntimeError`. Read `iterations` and `residual` after the solve returns.
+
+The lower halo corner is `origin`. Along each axis the interior nodes
+are $o+ih$ for $i=1,\ldots,n$, where $h$ is `spacing`. Both dielectric
+constants are relative. The solute is the union of balls of radius
+$R_a+\text{solvent_probe}$. Ions are excluded from the union for
+$R_a+\text{ion_probe}$. Both unions include nodes on their surfaces,
+within floating-point roundoff in grid units. The ion probe must be at
+least the solvent probe. Leave the outermost interior nodes outside
+both unions. Refine the mesh at fixed physical size and enlarge the box
+at fixed spacing separately to check the two sources of error.
+
+Trilinear deposition gives nodal charges $Q_i$. With ion accessibility
+$\chi_i$ and harmonic edge permittivities the six-neighbor equation is
+
+$$
+\sum_{j\sim i} \epsilon_{ij}(u_i-u_j)
++\epsilon_{\rm out}(\kappa h)^2\chi_i u_i = 4\pi Q_i/h .
+$$
+
+The default `Boundary.Grounded` sets halo potentials to zero.
+`Boundary.Screened` sums $q_a\exp(-\kappa r_a)/(\epsilon_{\rm out}r_a)$
+at each exterior face node. This voltage uses physical distances. When
+comparing with grid potentials that scale the boundary voltage by the
+numerical spacing, subtract the grounded result, divide the difference
+by that spacing and add back the grounded result. This works because
+the field is linear in the imposed voltage.
+
+The homogeneous reference uses the same
+boundary rule and lattice with the solute dielectric throughout and
+$\kappa=0$. Subtracting before reporting $K\sum_i Q_i(u_i-u_i^0)/2$
+cancels the common grid self energy. $K$ is the frame Coulomb constant.
+
+The symmetric multigrid preconditioner uses weighted Jacobi smoothing,
+trilinear transfer and volume-averaged material coefficients. Each
+conjugate-gradient iteration costs linear work and storage in the number
+of nodes. Screened boundary setup also scales with the number of charged
+atoms times the face area in nodes. The reported iteration count and
+recomputed relative L1 residual are the larger values across both solves.
+The default limit is 500 iterations per solve and the tolerance is
+$10^{-12}$. Set `max_iterations` and `tolerance` at construction to
+change the limit or tighten the tolerance. Failure raises an exception
+and leaves the frame energy unchanged.
+
 ## Solvation in a fixed sphere
 
 Use `PbSphere` for the electrostatic reaction of an isolated spherical
@@ -4734,6 +4849,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `md.FixEfield(Ex, Ey, Ez)` | Uniform electric field (LAMMPS `fix efield`): `F = q E qe2f`, `E` in the run's field unit (V/Å for `real` and `metal`), so 1 e in 1 V/Å is 23.06055 kcal/mol/Å in `real` and 1 eV/Å in `metal`. Energy `−Σ q qe2f E·r^u` on unwrapped coordinates (image flags); no virial. Needs a `charge` column; also on `MD(device="cuda")` |
 | `set_evaluator` | `dihedral.MultiHarmonic(Cn)` | Dihedral `Σₙ Cₙ cosⁿφ`. `Cn` [eV], one coefficient list per dihedral type |
 | `set_evaluator` | `dihedral.Charmm(K, n, delta)` | CHARMM periodic torsion `K(1 + cos(nφ − δ))`. `K` [eV], `n` an integer multiplicity ≥ 1 (minima per full turn), `delta` [rad], per dihedral type |
+| `set_evaluator` | `improper.Distance(K2, K4)` | [Quadratic and quartic restraint](#distance-impropers) on the distance from A to plane BCD |
 | `set_evaluator` | [`improper.DistanceHarmonic(K, target, coordinate="distance")`](#plane-distance-impropers) | Harmonic energy in the signed height of I above JKL or its square. |
 | `set_evaluator` | `improper.Harmonic(K, chi0)` | Harmonic out-of-plane torsion `K(χ − χ₀)²`; reads the frame's `impropers` block. `K` [eV/rad²], `chi0` [rad], per improper type |
 | `set_evaluator` | `improper.Umbrella(K, w0)` | [Ordered inversion about the first atom](#ordered-umbrella-impropers). Per-type `K` [eV] and `w0` [rad] |
@@ -5066,6 +5182,57 @@ thermostat, barostat, deformation or another constraint. Both `tau` and `dt`
 are positive times in run units. Set positive `tchain` and `titer` for the
 chain length and subcycles, and `order` to 3 or 5 for the number of stages.
 See [the two temperature conventions](../tutorial/ch11-ensembles.md#rigid-body-nvt).
+
+#### Distance impropers
+
+Use `atv.potentials.improper.Distance(K2, K4)` with `Evaluate` or `MD`
+to restrain an atom to the plane of three neighbours. In each row of
+`impropers`, `atomi` is the displaced atom A. The other three columns
+`atomj`, `atomk` and `atoml` define the plane BCD. All four columns
+hold zero-based atom rows.
+
+Each term adds `K2 d² + K4 d⁴` to `energy_improper`, where d is the
+perpendicular distance from A to BCD. Supply equal-length, nonempty
+tables of finite coefficients in run energy per length squared and per
+length to the fourth power. The raw `type_id` indexes both tables.
+Include any prefactor in the coefficients.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(12.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("tag", np.arange(1, 5, dtype=np.int32))
+atoms.insert("type_id", np.ones(4, dtype=np.uint64))
+atoms.insert("mass", np.ones(4))
+atoms.insert("x", np.array([0.25, 11.75, 0.75, 11.75]))
+atoms.insert("y", np.array([1.25, 1.0, 1.0, 2.0]))
+atoms.insert("z", np.array([2.5, 2.0, 2.0, 2.0]))
+frame["atoms"] = atoms
+
+terms = molpy.Block()
+for row, key in enumerate(("atomi", "atomj", "atomk", "atoml")):
+    terms.insert(key, np.array([row], dtype=np.uint64))
+terms.insert("type_id", np.array([1], dtype=np.uint64))
+frame["impropers"] = terms
+
+driver = atv.Evaluate(units="lj")
+driver.set_evaluator(atv.potentials.improper.Distance([0, 2.75], [0, 1.125]))
+driver.run(frame)
+assert frame.meta["energy_improper"] == 0.7578125
+```
+
+Here A is half a length unit above the plane. The forces on B, C and D
+account for movement of the plane. Reversing C and D leaves the energy
+and forces unchanged. The calculation uses minimum images of C and D
+relative to B and of B relative to A. Coincident or collinear plane
+points give no unique normal and raise an error. The six components of
+`frame.meta["stress"]` contain the extensive virial in xx, yy, zz, xy, xz,
+yz order, using independently imaged displacements from A.
 
 #### Harmonic angles
 
