@@ -1,3 +1,8 @@
+// atv_perf run --case minimize.constrained-angle-cpu --size 16666 --threads 1 --warmup 1 --repeats 5
+// 49,998 atoms, fresh displaced trimers, 29 iterations to 1e-10 eV/A and 1e-12 rad.
+// AMD EPYC 9655, one busy thread, load 185. Best of five after warm-up:
+// native 0.340338 s, Python Minimize.run(frame, 500) 0.433714 s.
+// Closed-form harmonic minimum, no reference runtime.
 #include "../core/perf.h"
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/minimize/minimize.h"
@@ -36,7 +41,8 @@ ATV_PERF_CASE(s, {"minimize.constrained-angle-cpu",
         start.span(kAtom_mass)[i] = 12;
         start.span(kAtom_x)[i] = 1. + 5 * (m % 26) + dx[i % 3];
         start.span(kAtom_y)[i] = 1. + 5 * (m / 26 % 26) + dy[i % 3];
-        start.span(kAtom_z)[i] = 1. + 5 * (m / 676);
+        const int layer = m / 676;
+        start.span(kAtom_z)[i] = 1. + 5 * layer;
     }
     start.clear_tag_index();
     start.rebuild_tag_index(0, n);

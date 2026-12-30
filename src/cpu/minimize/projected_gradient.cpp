@@ -31,8 +31,10 @@ ProjectedGradient::ProjectedGradient(std::map<int, double> targets, double scale
     internal::validate_distance_parameters(targets_, scale, max_step, tolerance, projections, trials,
                                            !angle_targets_.empty());
     for (auto [type, theta] : angle_targets_)
+    {
         if (type < 0 || !(theta > 0 && theta < std::numbers::pi))
             throw std::invalid_argument("Use nonnegative angle types and targets strictly between 0 and pi radians");
+    }
 }
 
 std::vector<DefaultBinding> ProjectedGradient::default_bindings() const
@@ -99,6 +101,22 @@ void store(Vec3& x)
 }
 } // namespace
 
+// Only shared mobile atoms contribute to an off-diagonal Gram entry.
+double ProjectedGradient::gram(const Edge& a, const Edge& b) const
+{
+    double v = 0;
+    gradients(a, [&](int u, const Vec3& ga) {
+        if (mobile_[u])
+        {
+            gradients(b, [&](int w, const Vec3& gb) {
+                if (u == w)
+                    v += dot(ga, gb);
+            });
+        }
+    });
+    return v;
+}
+
 // Solve JWJ^T lambda = residual. The small component factorization also
 // detects dependent constraints when the right-hand side happens to vanish.
 bool ProjectedGradient::solve(std::span<Edge> edges)
@@ -120,16 +138,7 @@ bool ProjectedGradient::solve(std::span<Edge> edges)
             for (int j = 0; j <= i; ++j)
             {
                 auto& b = edges[j];
-                double v = 0;
-                gradients(a, [&](int u, const Vec3& ga) {
-                    if (mobile_[u])
-                    {
-                        gradients(b, [&](int w, const Vec3& gb) {
-                            if (u == w)
-                                v += dot(ga, gb);
-                        });
-                    }
-                });
+                double v = i == j ? a.diag : gram(a, b);
                 for (int k = 0; k < j; ++k)
                     v = std::fma(-L[i][k], L[j][k], v);
                 if (i == j)
@@ -335,6 +344,63 @@ void ProjectedGradient::launch(const LaunchContext& ctx)
     setup_output(ctx);
 }
 
+// Publish the individual reactions before combining them for the tangent.
+// The solve has finished, so its atom workspace can hold the bend forces.
+double ProjectedGradient::write_reactions(Frame& f)
+{
+    std::ranges::fill(reaction_, Vec3{});
+    const bool angles = f.has(kAngleReaction.block, kAngleReaction.key);
+    if (angles)
+        std::ranges::fill(work_, Vec3{});
+    md::Voigt6 virial;
+    double residual = fixed_residual_;
+    for (const auto& e : edges_)
+    {
+        if (e.bend)
+        {
+            const auto& b = bends_[*e.bend];
+            gradients(e, [&](int i, const Vec3& g) {
+                for (int d = 0; d < 3; ++d)
+                    work_[i][d] = std::fma(g[d], -e.lambda, work_[i][d]);
+            });
+            for (std::size_t a = 0; a < 2; ++a)
+            {
+                const auto& r = b.leg[a];
+                const auto v = b.gradient[2 * a] * (-e.lambda);
+                virial.add_pair(r[0], r[1], r[2], v[0], v[1], v[2]);
+            }
+            residual = std::max(residual, std::abs(b.value - e.target));
+            continue;
+        }
+        auto v = e.r * (-e.lambda);
+        for (int a = 0; a < 3; ++a)
+        {
+            reaction_[e.i][a] = std::fma(e.r[a], -e.lambda, reaction_[e.i][a]);
+            reaction_[e.j][a] = std::fma(e.r[a], e.lambda, reaction_[e.j][a]);
+        }
+        virial.add_pair(e.r[0], e.r[1], e.r[2], v[0], v[1], v[2]);
+        residual = std::max(residual, std::abs(std::sqrt(dot(e.r, e.r)) / e.target - 1));
+    }
+    virial.flush_to(f.meta.get(kStress));
+    const auto distance = f.span(kDistanceReaction);
+    for (int i = 0; i < f.nlocal(); ++i)
+    {
+        for (int d = 0; d < 3; ++d)
+            distance(i, d) = reaction_[i][d];
+    }
+    if (angles)
+    {
+        const auto angle = f.span(kAngleReaction);
+        for (int i = 0; i < f.nlocal(); ++i)
+        {
+            for (int d = 0; d < 3; ++d)
+                angle(i, d) = work_[i][d];
+            reaction_[i] = reaction_[i] + work_[i];
+        }
+    }
+    return residual;
+}
+
 // Both the zero-step output hook and convergence_check see the physical
 // forces after chunk reduction and reverse ghost communication.
 void ProjectedGradient::setup_output(const LaunchContext& ctx)
@@ -348,7 +414,6 @@ void ProjectedGradient::setup_output(const LaunchContext& ctx)
     const auto fx = f.span(kAtom_fx);
     const auto fy = f.span(kAtom_fy);
     const auto fz = f.span(kAtom_fz);
-    const auto reaction = f.span(kDistanceReaction);
     const auto gradient = f.span(kProjectedGradient);
     const double energy = f.meta.get(kEnergy);
     if (!std::isfinite(energy))
@@ -384,63 +449,18 @@ void ProjectedGradient::setup_output(const LaunchContext& ctx)
         force_[i] = {fx[i], fy[i], fz[i]};
         if (!std::isfinite(force_[i].norm_squared()))
             throw std::runtime_error("Nonfinite physical force");
-        reaction_[i] = {0, 0, 0};
     }
     if (!project(f.box, true))
         throw std::runtime_error("Constraint tangent solve failed");
-    const bool angles = f.has(kAngleReaction.block, kAngleReaction.key);
-    if (angles)
-        std::ranges::fill(work_, Vec3{});
-    md::Voigt6 virial;
-    double residual = fixed_residual_;
-    for (const auto& e : edges_)
-    {
-        if (e.bend)
-        {
-            const auto& b = bends_[*e.bend];
-            gradients(e, [&](int i, const Vec3& g) {
-                for (int d = 0; d < 3; ++d)
-                    work_[i][d] = std::fma(g[d], -e.lambda, work_[i][d]);
-            });
-            for (int a = 0; a < 2; ++a)
-            {
-                const auto& r = b.leg[a];
-                const auto v = b.gradient[2 * a] * (-e.lambda);
-                virial.add_pair(r[0], r[1], r[2], v[0], v[1], v[2]);
-            }
-            residual = std::max(residual, std::abs(b.value - e.target));
-            continue;
-        }
-        auto v = e.r * (-e.lambda);
-        for (int a = 0; a < 3; ++a)
-        {
-            reaction_[e.i][a] = std::fma(e.r[a], -e.lambda, reaction_[e.i][a]);
-            reaction_[e.j][a] = std::fma(e.r[a], e.lambda, reaction_[e.j][a]);
-        }
-        virial.add_pair(e.r[0], e.r[1], e.r[2], v[0], v[1], v[2]);
-        residual = std::max(residual, std::abs(std::sqrt(dot(e.r, e.r)) / e.target - 1));
-    }
-    virial.flush_to(f.meta.get(kStress));
-    if (angles)
-    {
-        const auto angle = f.span(kAngleReaction);
-        for (int i = 0; i < f.nlocal(); ++i)
-        {
-            for (int d = 0; d < 3; ++d)
-                angle(i, d) = work_[i][d];
-        }
-    }
+    const double residual = write_reactions(f);
     slope_ = max_force_ = 0;
     for (int i = 0; i < f.nlocal(); ++i)
     {
         step_[i] = (force_[i] + reaction_[i]) * mobile_[i];
-        if (angles && mobile_[i])
-            step_[i] = step_[i] + work_[i];
         slope_ += dot(step_[i], step_[i]);
         max_force_ = std::max(max_force_, std::sqrt(dot(step_[i], step_[i])));
         for (int d = 0; d < 3; ++d)
         {
-            reaction(i, d) = reaction_[i][d];
             gradient(i, d) = -step_[i][d];
         }
     }

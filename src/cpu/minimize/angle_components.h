@@ -11,7 +11,7 @@ namespace ATV::cpu::minimizer::internal
 // A directionless plane is an error for constraints, including frozen rows.
 struct BendPlane
 {
-    double angle_normal(const double (*)[3], const double* u, const double* v, double* n) const
+    double angle_normal([[maybe_unused]] const double positions[][3], const double* u, const double* v, double* n) const
     {
         dihedral_geom::cross(u[0], u[1], u[2], v[0], v[1], v[2], n[0], n[1], n[2]);
         using ATV::bias::internal::dot;
