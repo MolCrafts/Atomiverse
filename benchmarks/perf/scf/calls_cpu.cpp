@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <numeric>
 #include <string>
@@ -275,7 +276,8 @@ double fitted_force_norm(Method method, Frame& frame, InitGuess guess)
 /// The electrons and orbitals of one water: four of each around the gap.
 constexpr int kActive = 4;
 
-void measure(Session& s, auto molecule, int size, auto call, void (*check)(Session&, int, double) = nullptr)
+void measure(Session& s, auto molecule, int size, auto call,
+             const std::function<void(Session&, int, double)>& check = {})
 {
     const int count = s.size(size);
     if (count < 1)
@@ -812,6 +814,57 @@ ATV_CALL("eom-ip-ea-ccsd", waters, 2, {
     CCSD cc{hf};
     return cc.eom_ip_ccsd(frame).energy_ev.front() + cc.eom_ea_ccsd(frame).energy_ev.front();
 });
+// Fresh UHF through four right ionizations of an aligned (H2O)n+ chain.
+// atv_perf run --case scf.ueom-ip-ccsd-cpu --size 5 --threads 1 --warmup 0 --repeats 1
+// PySCF 2.15.1 UHF, UCCSD and EOMIP with the same MO integrals reused.
+// Rescale the DIIS vectors by 1e5 before extrapolation and undo it afterward
+// to keep the absolute dependence cutoff below the 1e-10 increment threshold.
+// Best of five alternating samples after one warm-up, AMD EPYC 9655, 15 atoms, one thread.
+// Native 25.9641 s, public Python 25.9849 s, PySCF 4.08704 s.
+ATV_PERF_CASE(s, {"scf.ueom-ip-ccsd-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "UHF and four EOM-IP-CCSD roots of (H2O)n+ in STO-3G",
+                  {"cold"}})
+{
+    const auto chain = [](int count) {
+        if (count > 10)
+            throw UsageError("choose 1 to 10 waters for the in-core calculation");
+        return water_chain::aligned(count);
+    };
+    EOMIPCCSDResult result;
+    const auto call = [&result](Frame& frame) {
+        const int waters = frame.nlocal() / 3;
+        UHF mf(BasisSet::STO3G, 5 * waters, 5 * waters - 1, 1, 1e-11, 200);
+        mf.set_init_guess(InitGuess::MINAO);
+        mf.set_convergence(1e-11, 1e-8);
+        mf.set_damping(0.);
+        mf.set_diis(8, 1);
+        CCSD<UHF> method(mf);
+        method.set_max_iter(200);
+        method.set_convergence(1e-10);
+        method.set_diis(8);
+        result = method.eom_ip_ccsd(frame, 4);
+        return result.energy_ev.at(0);
+    };
+    measure(s, chain, 5, call, [&result](Session& session, int count, double first_ip) {
+        const auto& e = result.energy_ev;
+        const auto& residual = result.residual_norm_ha;
+        const bool valid = result.converged && e.size() == 4 && std::ranges::is_sorted(e) &&
+                           std::ranges::all_of(e, [](double x) { return std::isfinite(x); }) && residual.size() == 4 &&
+                           std::ranges::all_of(residual, [](double x) { return x >= 0 && x < 1e-9; });
+        session.check_invariant("spectrum", valid ? 0. : 1., 0., "1",
+                                "Four ordered roots with normalized residuals below 1e-9 Ha");
+        session.metric("first_ip", first_ip, "eV");
+        if (count == 5)
+        {
+            constexpr double roots[] = {8.830492624597817, 8.830492624654415, 9.423793153478936, 9.423793153486454};
+            for (int k = 0; k < 4; ++k)
+                session.check_oracle("ip_" + std::to_string(k + 1), e.at(k), roots[k], 1e-5, 0., "eV",
+                                     "PySCF 2.15.1, (H2O)5+");
+        }
+    });
+}
 ATV_CALL("cvs-eom-ip-ccsd", waters, 2, {
     auto hf = rhf();
     return CCSD{hf}.cvs_eom_ip_ccsd(frame, frame.nlocal() / 3).energy_ev.front();
