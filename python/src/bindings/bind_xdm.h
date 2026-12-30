@@ -1,14 +1,21 @@
 #pragma once
 
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/scf/internal/basis_workspace.h"
 #include "atomiverse/cpu/scf/xdm.h"
 #include "basis_names.h"
 #include "molpy_frame_bridge.h"
+#include "result_array.h"
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
+#include <stdexcept>
 #include <utility>
+#include <vector>
 
 template <class RKSHandle>
 void bind_xdm(nb::module_& m)
@@ -66,15 +73,30 @@ void bind_xdm(nb::module_& m)
                 const auto& method = reference->method;
                 if (method.basis() != self.model.basis() || method.charge() != 0)
                     throw std::invalid_argument("XDM requires a neutral STO-3G reference");
+                if (!method.ghost_atoms().empty())
+                    throw std::invalid_argument("XDM requires an RKS reference without ghost atoms");
                 if (!reference->completed || !method.has_result() || !method.converged())
                     throw std::runtime_error("XDM requires a converged RKS reference");
                 auto ref = borrow_molpy_frame(frame);
                 auto work = ATV::cpu::from_molpy_for_run(*ref, "electronic");
+                // A rigid translation preserves the AO overlap. Match the solved centers in Frame order too.
+                const ATV::cpu::internal::OpenPositions open(work);
+                const ShellList expected(AtomList(work), method.basis());
+                const auto matches = [](const native::Shell& solved, const native::Shell& current) {
+                    return solved.l == current.l && solved.cart == current.cart && solved.n_prim == current.n_prim &&
+                           std::equal(solved.alpha, solved.alpha + solved.n_prim, current.alpha) &&
+                           std::ranges::equal(solved.center, current.center, [](double center, double stored) {
+                               constexpr double kRounding = std::numeric_limits<ATV::StorageReal>::epsilon();
+                               return std::abs(center - stored) < 1e-8 + kRounding * std::abs(stored);
+                           });
+                };
+                if (!std::ranges::equal(*method.result_handle().shells, expected.shells, matches))
+                    throw std::invalid_argument("XDM requires the RKS geometry and atom order used in the solve");
                 return self.model.calc_energy(work, method.determinant());
             },
             nb::arg("frame"), nb::arg("reference") = nb::none(),
-            "Return the correction [Ha] for the supplied or retained RKS converged at this geometry. Leave Frame "
-            "energy unchanged.")
+            "Return the correction [Ha] for a supplied or retained RKS converged at this geometry in Frame order "
+            "without ghost atoms. Leave Frame energy and forces unchanged.")
         .def(
             "calc_energy",
             [](Handle& self, const nb::object& frame, const Coefficients& occupied, const Energies& energies) {
@@ -98,7 +120,23 @@ void bind_xdm(nb::module_& m)
             },
             nb::arg("frame"), nb::arg("occupied"), nb::arg("energies"),
             "Return the correction [Ha] for doubly occupied spatial orbitals (AO, MO) and energies (MO,) [Ha]. "
-            "Use Frame order, O 1s, 2s, 2px, 2py, 2pz and H 1s in the raw STO-3G contraction convention.")
+            "Use Frame order, O 1s, 2s, 2px, 2py, 2pz and H 1s in the raw STO-3G contraction convention. "
+            "The caller must match the geometry. Leave Frame energy and forces unchanged.")
+        .def_prop_ro(
+            "fixed_forces",
+            [](const Handle& self) {
+                const auto forces = self.model.forces();
+                if (forces.empty())
+                    throw std::runtime_error("XDM fixed_forces requires a successful calc_energy call");
+                std::vector<double> values;
+                values.reserve(3 * forces.size());
+                for (const auto& row : forces)
+                    values.insert(values.end(), row.begin(), row.end());
+                return to_matrix_array(values, forces.size(), 3);
+            },
+            nb::rv_policy::move,
+            "Independent (N, 3) snapshot in Frame order [Ha/Bohr] from the last successful calc_energy call. "
+            "Only the explicit pair forces at fixed coefficients and damping are included.")
         .def_prop_ro(
             "atoms",
             [](const Handle& self) {

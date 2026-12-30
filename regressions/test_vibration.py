@@ -1,20 +1,49 @@
 """Rigid translations cost no energy. The Hessian also gives the change in forces."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
 
 import atomiverse as atv
 import numpy as np
-from catalog import FORCE, Case, ElasticVibration, PolarSpectrum, cases, method, uks_lsda
-from systems import MASS, System, argon_crystal, chain, water
+from catalog import (
+    FORCE,
+    Case,
+    ElasticVibration,
+    Method,
+    PolarSpectrum,
+    cases,
+    differenced,
+    energy_only,
+    evaluator,
+    method,
+    pw_mp3,
+    silicon_pw,
+    spherical_hf,
+    uks_lsda,
+    ump2,
+)
+from systems import MASS, System, argon_crystal, chain, silicon_cell, water
 
 
 def _rhf(system):
     return atv.scf.RHFHessian(atv.scf.RHF("6-31G*", tol=1e-12)).run(system.frame())
 
 
+def _rhf_svp(system):
+    return atv.scf.RHFHessian(spherical_hf(False)).run(system.frame())
+
+
+def _uhf_svp(system):
+    return atv.scf.UHFHessian(spherical_hf(True)).run(system.frame())
+
+
 def _mp2(system):
     return atv.scf.MP2Hessian(atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12))).run(system.frame())
+
+
+def _ump2(system):
+    return atv.scf.MP2Hessian(ump2()).run(system.frame())
 
 
 def _am1(system):
@@ -23,10 +52,16 @@ def _am1(system):
     return driver.run(system.frame()).hessian
 
 
-def _rrho_springs(system):
+def _rrho_springs(system, mobile=None):
     driver = atv.vibration.Hessian()
     driver.set_evaluator(atv.potentials.bond.Harmonic([0.0, 2.0], [0.0, 0.0]))
-    return driver.run(system.frame()).hessian
+    frame = system.frame()
+    if mobile is not None:
+        fixed = np.ones(len(system.numbers), dtype=np.int32)
+        fixed[list(mobile)] = 0
+        frame["atoms"].insert("fixed", fixed)
+        return driver.run_partial(frame).hessian
+    return driver.run(frame).hessian
 
 
 _LJ_EPSILON, _LJ_SIGMA = 0.0104, 3.4  # eV, Å
@@ -43,8 +78,31 @@ def _phonon(system, *, acoustic_sum_rule=False):
     return _lj_vibrations(driver, system).hessian
 
 
+def _phonon_polarizations(system):
+    # The first conventional cell of argon_crystal, in expand_supercell order.
+    unit = replace(system, numbers=system.numbers[:4], xyz=system.xyz[:4], cell=system.cell / 4)
+    result = _lj_vibrations(atv.vibration.Phonon(4, 4, 4), unit)
+    cells = np.indices((4, 4, 4)).reshape(3, -1).T
+    path = atv.vibration.PhononDispersion()
+    path.set_qfrac((cells / 4).tolist())
+    bands = path.compute(result, unit.frame(), with_modes=True)
+    v, w = bands.normal_modes, bands.frequencies_cm
+    # CODATA 2014 converts signed cm^-1 directly to eV/Å²/amu.
+    roots = w * abs(w) / 521.4709003339824**2
+    cartesian = MASS[18] * ((v * roots[:, None, :]) @ v.conj().transpose(0, 2, 1))
+    # Undo the positive Fourier phase and expand H(R,S) = H(0,S-R).
+    home = np.fft.fftn(cartesian.reshape(4, 4, 4, 12, 12), axes=(0, 1, 2), norm="forward")
+    offsets = (cells[None, :, :] - cells[:, None, :]) % 4
+    return np.real_if_close(home[tuple(offsets.transpose(2, 0, 1))]).transpose(0, 2, 1, 3)
+
+
 def _lj_dimer():
     return System(np.array([1, 8]), np.array([[0.0, 0, 0], [3.2, 2.1, 1.3]]), units="metal")
+
+
+def _heavy_dimer():
+    r = 2 ** (1 / 6) * _LJ_SIGMA
+    return System(np.array([26, 79]), np.array([[0.0, 0, 0], [r, 0, 0]]), units="metal")
 
 
 def _mode_properties(system):
@@ -64,6 +122,14 @@ def _mode_properties(system):
     return stretch + np.block([[transverse, -transverse], [-transverse, transverse]])
 
 
+def _dfpt_mp3(system):
+    phonon = atv.pw.DfptPhonon()
+    phonon.set_mixing(0.7)
+    result = phonon.compute(pw_mp3(), system.frame())
+    assert result.scf_converged and result.response_converged
+    return result.force_constants
+
+
 def _sw_phonon(system):
     driver = atv.vibration.Phonon()
     sw = atv.potentials.StillingerWeber("Si")
@@ -72,19 +138,61 @@ def _sw_phonon(system):
     return driver.run(system.frame()).hessian
 
 
+def _phonon_silicon():
+    # Keep the first nucleus off the FFT origin. A common translation leaves
+    # the bonds unchanged and avoids sampling a density minimum at the nucleus.
+    system = silicon_cell()
+    return system.moved(system.cell @ np.full(3, 1 / 128))
+
+
+def _pw_phonon(system):
+    frame = system.frame()
+    driver = atv.vibration.Phonon()
+    driver.set_evaluator(silicon_pw(frame.box.volume()))
+    return driver.run(frame).hessian
+
+
+def _silicon_pair():
+    cell = silicon_cell()
+    return replace(cell.doubled(cell.cell[:, 0]), cell=cell.cell * [2, 1, 1])
+
+
+# Grid translation affects PBE curvature. Use the same dense charge grid for
+# the responses and the two displaced force calculations.
+_dfpt_pw = partial(silicon_pw, density_factor=8)
+
+
+def _dfpt(system):
+    # Match the volume-scaled cutoff of the force row. The doubled cell's
+    # electronic mesh unfolds to twice as many points along the first axis.
+    primitive = silicon_cell()
+    calc = atv.pw.DfptPhonon()
+    blocks = []
+    for q, nx in ((0.0, 4), (0.5, 2)):
+        pw = _dfpt_pw(system.volume, nx)
+        calc.set_q((q, 0, 0))
+        result = calc.compute(pw, primitive.frame())
+        assert result.scf_converged and result.response_converged
+        blocks.append(result.force_constants)
+    gamma, edge = blocks
+    same, other = (gamma + edge) / 2, (gamma - edge) / 2
+    return np.block([[same, other], [other, same]])
+
+
 @dataclass(frozen=True)
 class Curvature(Case):
     name: str
     system: Callable[[], System]
     hessian: Callable[[System], np.ndarray]
-    forces: str  # the row of the catalogue with the same energy
+    forces: Method  # the force calculation with the same energy
     extra: tuple[str, ...]  # Hessian requirements in addition to those of the force calculation
     error: float  # [eV/Å²]
+    mobile: tuple[int, ...] | None = None  # Frame rows, all axes
     shift_error: float | None = None  # tighter bound for a co-moving grid [eV/Å²]
 
     @property
     def needs(self) -> tuple[str, ...]:
-        return (*method(self.forces).needs, *self.extra)
+        return (*self.forces.needs, *self.extra)
 
     def translation_residual(self, hessian):
         # A shift of the whole system changes no force: the acoustic sum rule.
@@ -96,6 +204,9 @@ class Curvature(Case):
         return abs(hessian @ shifts), bound, "eV/A^2"
 
 
+_dfpt_forces = replace(method("pw"), system=_silicon_pair, solve=evaluator(partial(_dfpt_pw, _silicon_pair().volume)))
+
+
 ROWS = [
     PolarSpectrum(),
     # The level-3 angular rule gives a ~0.035 eV/Å transverse rotation
@@ -104,15 +215,22 @@ ROWS = [
         "uks-lsda-hessian",
         method("uks-lsda-hessian").system,
         lambda s: atv.scf.Hessian(uks_lsda()).run(s.frame()),
-        "uks-lsda-hessian",
+        method("uks-lsda-hessian"),
         (),
         2e-2,
         shift_error=1e-7,
     ),
-    Curvature("rhf-analytic", water, _rhf, "rhf", (), 1e-4),
-    Curvature("mp2-analytic", water, _mp2, "mp2", (), 1e-4),
-    Curvature("am1-displacements", water, _am1, "am1", ("ATV_BUILD_VIB",), 1e-3),
-    Curvature("rrho-springs", chain, _rrho_springs, "rrho-springs", ("ATV_BUILD_VIB",), 1e-8),
+    # Force noise from the XC grid and a 1e-3 Å central difference.
+    Curvature("dfpt", _silicon_pair, _dfpt, _dfpt_forces, (), 1e-3),
+    Curvature("phonon", _phonon_silicon, _pw_phonon, method("pw"), ("ATV_BUILD_VIB",), 1e-3),
+    Curvature("rhf-analytic", water, _rhf, method("rhf"), (), 1e-4),
+    Curvature("rhf-svp-analytic", water, _rhf_svp, method("rhf-svp"), (), 1e-4),
+    Curvature("uhf-svp-analytic", water, _uhf_svp, method("uhf-svp"), (), 1e-4),
+    Curvature("mp2-analytic", water, _mp2, method("mp2"), (), 1e-4),
+    Curvature("ump2-hessian", water, _ump2, method("ump2"), (), 1e-4),
+    Curvature("am1-displacements", water, _am1, method("am1"), ("ATV_BUILD_VIB",), 1e-3),
+    Curvature("partial-hessian", chain, _rrho_springs, method("rrho-springs"), ("ATV_BUILD_VIB",), 1e-8, (1, 2, 3)),
+    Curvature("rrho-springs", chain, _rrho_springs, method("rrho-springs"), ("ATV_BUILD_VIB",), 1e-8),
     # r = √16.34 stays above 4 Å within √2 h. Each inverse power has its
     # largest fourth derivative radially, so the sum of the bounds is
     # 4ε [32760 (σ/4)^12 + 3024 (σ/4)^6] / 4^4 < 1 eV/Å⁴.
@@ -120,22 +238,30 @@ ROWS = [
     # at most √3 in norm. Relative motion is at most √2, so the projected
     # and directional stencils together cost h² (√6 + (√2)^3) / 6
     # < 9e-7 eV/Å² for h = 0.001 Å.
-    Curvature("mode-properties", _lj_dimer, _mode_properties, "lj", ("ATV_BUILD_VIB",), 1.5e-6),
-    Curvature("lj-phonon", argon_crystal, _phonon, "lj", ("ATV_BUILD_VIB",), 1e-5),
+    Curvature("mode-properties", _lj_dimer, _mode_properties, method("lj"), ("ATV_BUILD_VIB",), 1.5e-6),
+    Curvature("lj-heavy-modes", _heavy_dimer, _mode_properties, method("lj"), ("ATV_BUILD_VIB",), 1e-5),
+    Curvature("lj-phonon", argon_crystal, _phonon, method("lj"), ("ATV_BUILD_VIB",), 1e-5),
     Curvature(
-        "lj-phonon-asr", argon_crystal, lambda s: _phonon(s, acoustic_sum_rule=True), "lj", ("ATV_BUILD_VIB",), 1e-5
+        "lj-phonon-asr",
+        argon_crystal,
+        lambda s: _phonon(s, acoustic_sum_rule=True),
+        method("lj"),
+        ("ATV_BUILD_VIB",),
+        1e-5,
     ),
+    Curvature("lj-phonon-polarizations", argon_crystal, _phonon_polarizations, method("lj"), ("ATV_BUILD_VIB",), 1e-5),
     Curvature(
         "lj-phonon-supplied-ifc",
         argon_crystal,
         lambda s: atv.vibration.Phonon().run_from_cartesian(s.frame(), _phonon(s)).hessian,
-        "lj",
+        method("lj"),
         ("ATV_BUILD_VIB",),
         1e-5,
     ),
     # Complex-step derivatives of the Si energy give directional errors of
     # 1.72e-6 and 4.29e-7 eV/Å² at h = 0.001 and 0.0005 Å on this crystal.
-    Curvature("sw-phonon", method("sw").system, _sw_phonon, "sw", ("ATV_BUILD_VIB",), 2e-6),
+    Curvature("sw-phonon", method("sw").system, _sw_phonon, method("sw"), ("ATV_BUILD_VIB",), 2e-6),
+    Curvature("dfpt-mp3", method("mp3").system, _dfpt_mp3, method("mp3"), (), 1e-3),
     ElasticVibration(),
 ]
 
@@ -143,25 +269,33 @@ ROWS = [
 @cases("row", ROWS)
 def test_rigid_translations_cost_no_energy(row, baseline, check):
     if isinstance(row, Curvature):
-        shift = row.translation_residual(_check_hessian(row, baseline, check))
+        hessian = _check_hessian(row, baseline, check)
+        if row.mobile is not None:
+            return  # Anchors supply a restoring force under a uniform shift of the mobile rows.
+        shift = row.translation_residual(hessian)
     else:
         shift = row.translation_residual()
     check("shift", *shift)
 
 
 def _check_hessian(row, baseline, check):
-    system, solve = row.system(), method(row.forces)
+    system, solve = row.system(), row.forces
+    if isinstance(solve.solve, energy_only):
+        solve = replace(solve, solve=differenced(solve.solve.energy))
     n = len(system.numbers)
-    hessian = np.reshape(row.hessian(system), (3 * n, 3 * n))
+    selected = np.arange(n) if row.mobile is None else np.array(row.mobile)
+    matrix = row.hessian(system) if row.mobile is None else row.hessian(system, row.mobile)
+    hessian = np.reshape(matrix, (3 * len(selected), 3 * len(selected)))
     check("asymmetry", abs(hessian - hessian.T), row.error, "eV/A^2")
 
     direction = np.random.default_rng(19).normal(size=(n, 3))
+    direction[np.setdiff1d(np.arange(n), selected)] = 0
     direction /= np.linalg.norm(direction)
     step = 1e-3 * direction
     slope = (solve(system.moved(step), FORCE).forces - solve(system.moved(-step), FORCE).forces) / 2e-3
-    check("slope", abs(hessian @ direction.ravel() + slope.ravel()), row.error, "eV/A^2")
+    check("slope", abs(hessian @ direction[selected].ravel() + slope[selected].ravel()), row.error, "eV/A^2")
 
-    if system.cell is None:
+    if row.mobile is None and system.cell is None:
         # A turn takes the forces with it, at rest or not.
         start = baseline(solve) if row.system is solve.system else solve(system, FORCE)
         for name, axis in zip("xyz", np.eye(3), strict=True):

@@ -1,6 +1,7 @@
 /// @file cpu/scf/internal/unrestricted_gw.cpp
 /// @brief Spectral direct-RPA self-energy in a real collinear MO basis.
 #include "atomiverse/cpu/scf/internal/unrestricted_gw.h"
+#include "atomiverse/cpu/scf/internal/fitted_mo.h"
 
 #include <cmath>
 #include <limits>
@@ -20,32 +21,6 @@ namespace
 {
 using Spin = SlaterDeterminant::Spin;
 using linalg::internal::gemm;
-
-// L[P,pq] = (C^T B_P C)[p,q]. Transform both sides in BLAS and
-// retain only independent pairs for the O(n_aux n_mo^2 M) pole contraction.
-RealMatrix transform(const RealMatrix& c, const DensityFitting& df)
-{
-    const int n = static_cast<int>(c.shape(1));
-    const int nao = df.n_ao();
-    const int aux = df.n_aux();
-    RealMatrix l = RealMatrix::from_shape(std::array{aux, n * (n + 1) / 2});
-    RealMatrix half = RealMatrix::from_shape(std::array{nao, n});
-    RealMatrix mo = RealMatrix::from_shape(std::array{n, n});
-    for (int k = 0; k < aux; ++k)
-    {
-        const auto* b = df.b_tensor().data() + static_cast<std::size_t>(k) * nao * nao;
-        gemm('N', 'N', nao, n, nao, 1., b, nao, c.data(), nao, 0., half.data(), nao);
-        gemm('T', 'N', n, n, nao, 1., c.data(), nao, half.data(), nao, 0., mo.data(), n);
-        for (int p = 0; p < n; ++p)
-        {
-            for (int q = 0; q <= p; ++q)
-            {
-                l(k, symmetric_pair(p, q)) = mo(q, p);
-            }
-        }
-    }
-    return l;
-}
 
 // Keep the eigensolver workspace out of the larger MO residue contraction.
 auto transition_density(const RealMatrix& ov, const RealVector& scale)
@@ -184,7 +159,7 @@ UnrestrictedGW unrestricted_gw(const SlaterDeterminant& det, const IntegralView&
             {
                 c = xt::linalg::dot(ints.c2s, c);
             }
-            factors[s] = transform(c, df);
+            factors[s] = fitted_mo(c, df.b_tensor());
             result.oo[s].resize(std::array{aux, o * (o + 1) / 2});
             result.vv[s].resize(std::array{aux, v * (v + 1) / 2});
             const auto* l = factors[s].data();

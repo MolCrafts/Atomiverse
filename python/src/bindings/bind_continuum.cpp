@@ -1,8 +1,7 @@
 /// @file python/src/bindings/bind_continuum.cpp
-/// @brief Atoms tied to a finite-element solid: `cpu::ContinuumTie`,
-///        `cpu::ElasticSolid` and `cpu::add_ties`.
+/// @brief Atoms coupled to a finite-element solid by ties or contact.
 ///
-/// Both components are live objects that `MD.set_observer` borrows, so their
+/// The components are live objects that `MD.set_observer` borrows, so their
 /// energies stay readable from Python. The solid crosses with the atoms in one
 /// molpy.Frame (`cpu/multiscale/molpy_exchange.h`).
 
@@ -28,6 +27,7 @@
 #include <vector>
 
 #include "atomiverse/cpu/finite_element/molpy_exchange.h"
+#include "atomiverse/cpu/multiscale/continuum_contact.h"
 #include "atomiverse/cpu/multiscale/continuum_tie.h"
 #include "atomiverse/cpu/multiscale/elastic_solid.h"
 #include "atomiverse/cpu/multiscale/molpy_exchange.h"
@@ -120,13 +120,22 @@ auto equilibrium(const cpu::StaticContinuumTie& self, const nb::object& frame)
 
 void bind_continuum(nb::module_& m)
 {
+    nb::class_<cpu::ContinuumContact, cpu::Component>(
+        m, "ContinuumContact",
+        "Frictionless point contact with a moving linear tetrahedral mesh. Interior atoms pay "
+        "k/2 times squared distance to the closest exterior point. Nodal fx, fy, fz include "
+        "both contact and tie reactions. Use one image and a single Verlet timestep.")
+        .def(nb::init<double>(), nb::arg("stiffness"), "Finite positive stiffness k [energy/length^2].")
+        .def_prop_ro("stiffness", &cpu::ContinuumContact::stiffness, "Contact stiffness k [energy/length^2].")
+        .def_prop_ro("last_energy", &cpu::ContinuumContact::last_energy,
+                     "Contact energy at the last force evaluation.");
     nb::class_<cpu::StaticContinuumTie>(
         m, "StaticContinuumTie",
         "Equilibrate an AxialBar or Elasticity mesh attached to prescribed atoms by add_ties. "
         "Both calls update displacements, atom and node forces, support reactions, energy "
         "and stored_energy in Frame units.")
         .def(nb::init<fem::StaticProblem, double>(), nb::arg("problem"), nb::arg("stiffness"),
-             "Copy a configured StaticProblem and use stiffness [energy/length²] per tie.")
+             "Copy a StaticProblem without rigid-plane contact and use stiffness [energy/length²] per tie.")
         .def_prop_ro("stiffness", &cpu::StaticContinuumTie::stiffness)
         .def_prop_ro("problem", &cpu::StaticContinuumTie::problem, nb::rv_policy::copy)
         .def("calc_energy", &equilibrium<false>, nb::arg("frame"),

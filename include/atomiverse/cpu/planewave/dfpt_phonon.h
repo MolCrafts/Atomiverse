@@ -2,22 +2,15 @@
 /// @brief DFPT phonons for the plane-wave method (Γ and finite q; CPU).
 ///
 /// Analytic dynamical matrix from density-functional perturbation theory
-/// (self-consistent Sternheimer response), without finite displacements. Pure LSDA **or pure GGA**
-/// (PBE, PBEsol, revPBE, RPBE, BLYP)
-/// with a UPF norm-conserving pseudopotential. **Fixed occupations** or
-/// **metallic smearing** (restricted or collinear spin) (`PW::set_smearing` with
-/// Fermi–Dirac or Gaussian and `PW::set_extra_bands`) at
-/// Γ, commensurate finite \(\mathbf{q}\), and **direct** finite-\(q\)
-/// Sternheimer. **Collinear spin** (`PW::set_spin`) is supported
-/// at Γ, commensurate finite \(\mathbf{q}\) (supercell Γ path), and
-/// **incommensurate** \(\mathbf{q}\) (direct Sternheimer) with fixed
-/// occupations or metallic smear: spin-resolved response with spinor
-/// \(f\in[0,1]\) and a spin XC kernel (local \(f_{\mathrm{xc}}^{\sigma\sigma'}\)
-/// for LDA; FD of `XCBuilder::step_spin` for GGA). **Partially filled bands**
-/// need the restricted response at Γ or at a commensurate \(\mathbf{q}\).
-/// Collinear spin and the direct finite-\(q\) Sternheimer accept smearing only
-/// while every band is full or empty. Hybrids are rejected. Signed first-order
-/// Methfessel–Paxton (MP1) response requires restricted Γ. The
+/// (self-consistent Sternheimer response) with norm-conserving potentials.
+/// LSDA works at all wavevectors. Pure GGA requires Γ or a small
+/// commensurate supercell. Direct finite-q GGA lacks the Bloch terms in
+/// the response gradient and flux divergence. Hybrids are rejected.
+///
+/// Restricted and collinear spin support fixed occupations. With Gaussian
+/// or Fermi–Dirac smearing, partially filled bands need the restricted
+/// response at Γ or a commensurate supercell. Signed Methfessel–Paxton
+/// response requires restricted Γ and order 1, 2 or 3. The
 /// default q = 0 is the Γ path. Finite \(\mathbf{q}\) that is
 /// **commensurate** with a small supercell (e.g. \(X=(1/2,0,0)\) →
 /// \(2\times1\times1\)) is evaluated as Γ-DFPT on that supercell plus IFC
@@ -36,7 +29,7 @@
 ///
 /// @code
 ///   cpu::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("Si.upf")}, /*ecut_ry=*/15.0,
-///                  cpu::xc::XCType::PBE}; // pure GGA kernel OK
+///                  cpu::xc::XCType::LSDA};
 ///   pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 ///
 ///   cpu::pw::DfptPhonon dfpt;
@@ -46,6 +39,7 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <optional>
 
 #include <xtensor/containers/xtensor.hpp>
@@ -55,6 +49,15 @@
 
 namespace ATV::cpu::pw
 {
+
+namespace internal
+{
+/// The same fractional tolerance governs smearing admission and solver dispatch.
+inline bool is_gamma(const std::array<double, 3>& q)
+{
+    return std::abs(q[0]) < 1e-14 && std::abs(q[1]) < 1e-14 && std::abs(q[2]) < 1e-14;
+}
+} // namespace internal
 
 /// @brief Result of a DFPT phonon calculation (Γ or finite q).
 ///
@@ -68,8 +71,7 @@ struct DfptPhononResult
     /// @brief Real part of the Cartesian force-constant matrix [eV/Å²],
     ///        shape `[3N, 3N]`, index `3·I + α`. At Γ this is the full
     ///        (symmetric) matrix; at finite q it is \(\mathrm{Re}\,C(q)\).
-    ///        The commensurate path publishes the raw IFC Fourier sum;
-    ///        frequencies use its Hermitian part.
+    ///        The commensurate path projects the Fourier sum onto its Hermitian part.
     xt::xtensor<double, 2> force_constants;
 
     /// @brief Imaginary part of \(C(q)\) [eV/Å²], shape `[3N, 3N]`.
@@ -79,11 +81,7 @@ struct DfptPhononResult
     /// @brief Whether the ground-state SCF converged.
     bool scf_converged = false;
 
-    /// @brief Whether every one of the `3N` response SCFs converged.
-    /// The Γ solver also requires all inner CG solves to converge for
-    /// restricted smearing. This includes the commensurate
-    /// supercell Γ path. For direct finite-q calculations, check
-    /// the log for CG warnings even when this flag is true.
+    /// @brief Whether all response densities and every inner CG solve converged.
     bool response_converged = false;
 
     /// @brief Max |C − C†|/2 before Hermitian projection [eV/Å²].
@@ -104,8 +102,8 @@ struct DfptPhononResult
 class DfptPhonon
 {
   public:
-    /// @brief Phonon wavevector (default Γ). Rational values with a supercell
-    ///        product ≤ 8 use the commensurate Γ-supercell path; others use
+    /// @brief Phonon wavevector (default Γ, each absolute component below 1e-14).
+    ///        Denominators ≤ 6 with product ≤ 8 use supercell Γ. Other values use
     ///        the direct finite-\(q\) Sternheimer on the primitive cell.
     /// @param q_frac Fractional crystal coordinates of the simulation cell.
     /// @throws std::invalid_argument when a component is not finite.
@@ -149,16 +147,20 @@ class DfptPhonon
     /// @brief DFPT phonons at `q_frac` for the geometry in `frame`.
     ///
     /// Throws `std::invalid_argument` unless the functional is pure LSDA or
-    /// pure GGA (`hybrid_exchange_fraction == 0`). The NC provider is shared
-    /// with the method's SCF, force and stress operators. Partially filled
+    /// pure GGA at Γ or supercell Γ. For a folded calculation, grid, k mesh
+    /// and fixed multiplicity apply to the expanded cell. Each image retains
+    /// its atom's NC provider slot. Grimme D2 is rejected at every wavevector
+    /// because the response omits its energy curvature. Partially filled
     /// bands are rejected for collinear spin and for direct finite-\(q\).
-    /// Methfessel–Paxton requires restricted Γ and order 1.
+    /// Methfessel–Paxton requires restricted Γ and order 1, 2 or 3.
     /// Converge the empty tail with `PW::set_extra_bands`.
     /// The response conserves charge across the electronic k mesh.
     ///
     /// @param method Plane-wave method, not changed.
     /// @param frame  Atom positions [Å], types (Z), simulation cell.
     /// @return Owned result with ω [cm⁻¹] and force constants [eV/Å²].
+    /// @throws std::runtime_error if the frozen eigenpairs fail the normalization
+    /// or residual checks before the response iterations begin.
     [[nodiscard]] DfptPhononResult compute(const PW& method, const cpu::Frame& frame) const;
 
   private:
