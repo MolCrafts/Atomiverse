@@ -40,7 +40,7 @@ class ExactJK
     /// @brief Refine a screened molecular Coulomb cache for post-HF use.
     /// @param ints Same geometry and basis as the source cache.
     /// @param source Converged mean-field engine, left unchanged.
-    /// @param threshold Tighter Schwarz cutoff in atomic units.
+    /// @param threshold Tighter Schwarz cutoff in atomic units. Zero recovers every quartet.
     ExactJK(const IntegralView& ints, const ExactJK& source, double threshold);
 
     /// Rebuild for a geometry. Budget is process memory in MB (95% admission);

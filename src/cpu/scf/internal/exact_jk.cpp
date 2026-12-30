@@ -407,10 +407,10 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, doub
 ExactJK::ExactJK(const IntegralView& ints, const ExactJK& source, double threshold)
 {
     if (!source.coulomb_cache_screening_bound() || source.pairs_.blocks.empty() || source.n_ != ints.n_basis ||
-        ints.shells.empty() || !(threshold > 0 && threshold < source.pairs_.threshold))
+        ints.shells.empty() || !(threshold >= 0 && threshold < source.pairs_.threshold))
     {
         throw std::invalid_argument("ExactJK: expected a screened Coulomb "
-                                    "cache and a smaller positive threshold");
+                                    "cache and a smaller nonnegative threshold");
     }
     n_ = source.n_;
     pairs_ = ShellBlockPairList(ints, threshold);

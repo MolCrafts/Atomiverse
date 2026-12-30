@@ -1094,8 +1094,18 @@ xt::xtensor<double, 4> charged_integrals(const internal::IntegralView& pack, con
 {
     const xt::xtensor<double, 2> co = xt::view(C, xt::all(), xt::range(0, n_occ));
     const xt::xtensor<double, 2> cv = xt::view(C, xt::all(), xt::range(n_occ, n_mo));
-    if (!pack.ERI.size() && cache && cache->coulomb_cache_frobenius_bound() == 0.)
-        return ao2mo_cached_ov(*cache, C, C, cv, co);
+    if (!pack.ERI.size() && cache)
+    {
+        // Complete the packed pair triangle before transforming (pq|ai).
+        // Reuse the reference quartets and recover every omitted one without
+        // materializing the eight permutations in a dense AO tensor.
+        if (const auto bound = cache->coulomb_cache_frobenius_bound())
+        {
+            if (*bound == 0.)
+                return ao2mo_cached_ov(*cache, C, C, cv, co);
+            return ao2mo_cached_ov(internal::ExactJK(pack, *cache, 0.), C, C, cv, co);
+        }
+    }
     return pack.ERI.size() ? internal::ao2mo_block(pack.ERI, C, C, cv, co)
                            : internal::ao2mo_block(pack.eri_working(), C, C, cv, co);
 }
