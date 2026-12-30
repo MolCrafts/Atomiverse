@@ -5,12 +5,19 @@
 #include "atomiverse/cpu/potentials/internal/gb_n.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 #include "atomiverse/potentials/internal/gb_obc2.h"
+#include "gb_n2.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <optional>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
+
+namespace ATV::cpu
+{
+class GbN2;
+}
 
 namespace ATV::cpu::internal
 {
@@ -19,6 +26,7 @@ enum class GbModel
     Obc1,
     Obc2,
     Neck,
+    Neck2,
     Hct
 };
 
@@ -29,8 +37,15 @@ struct ObcWalk
         if (!ctx.frame.has("atoms", kAtom_type.key) || !ctx.frame.has("atoms", kAtom_charge.key))
             throw std::invalid_argument(std::string(name) + ": supply atoms.type and atoms.charge");
         const auto& units = ctx.runtime.units;
-        self.k_ = units.coulomb_constant() * self.model_.dielectric_difference();
-        self.types_ = self.model_.types(units, name);
+        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(self)>, GbN2>)
+        {
+            self.k_ = units.coulomb_constant() * self.model_.dielectric_difference;
+        }
+        else
+        {
+            self.k_ = units.coulomb_constant() * self.model_.dielectric_difference();
+            self.types_ = self.model_.types(units, name);
+        }
         const int n = ctx.frame.nlocal();
         if (self.model_.mode != potentials::internal::ObcModel::Mode::CutoffPeriodic)
             self.offsets_.resize(n);
@@ -53,28 +68,42 @@ struct ObcWalk
         using namespace potentials::internal;
         using Mode = ObcModel::Mode;
         constexpr bool neck = model == GbModel::Neck;
+        constexpr bool gbn2 = model == GbModel::Neck2;
         constexpr bool hct = model == GbModel::Hct;
-        constexpr bool listed = neck || hct;
+        constexpr bool listed = neck || gbn2 || hct;
         constexpr bool obc2 = model == GbModel::Obc2;
-        constexpr auto name = hct ? "GbHct" : neck ? "GbN" : obc2 ? "GbObc2" : "GbObc1";
+        constexpr auto name = gbn2 ? "GbN2" : hct ? "GbHct" : neck ? "GbN" : obc2 ? "GbObc2" : "GbObc1";
         auto& f = ctx.frame;
         const int n = f.nlocal();
         if (self.tags_.size() != static_cast<size_t>(n))
             throw std::runtime_error(std::string(name) + ": rebuild after changing atom count");
+        const double cutoff = self.neighbor_cutoff();
         const bool cut = self.model_.mode != Mode::NoCutoff;
         const auto* list = (listed || cut) ? ctx.runtime.md.pair_list : nullptr;
         if ((listed || cut) && !list)
             throw std::runtime_error(std::string(name) + ": install a half neighbor list");
+        if constexpr (gbn2)
+        {
+            for (int d = 0; d < 3; ++d)
+            {
+                if (!cut && f.box.periodic()[d])
+                    throw std::invalid_argument("GbN2: NoCutoff requires a nonperiodic cell");
+            }
+            // In an open box the half-list contract supplies distinct owned pairs only.
+            if (!cut && (f.nghost() || list->total_pairs != static_cast<long long>(n) * (n - 1) / 2))
+                throw std::invalid_argument("GbN2: use a half list spanning the entire open solute");
+        }
         if (self.model_.mode == Mode::CutoffPeriodic)
         {
             for (int d = 0; d < 3; ++d)
             {
-                if constexpr (hct)
+                if constexpr (hct || gbn2)
                 {
                     if (!f.box.periodic()[d])
-                        throw std::invalid_argument("GbHct: CutoffPeriodic requires three periodic axes");
+                        throw std::invalid_argument(std::string(name) +
+                                                    ": CutoffPeriodic requires three periodic axes");
                 }
-                if (!(f.box.face_height(d) >= 2 * self.model_.cutoff))
+                if (!(f.box.face_height(d) >= 2 * cutoff))
                 {
                     throw std::invalid_argument(std::string(name) +
                                                 ": periodic cell width must cover twice the cutoff");
@@ -87,10 +116,10 @@ struct ObcWalk
             const double outer = list->cutoff + ctx.runtime.md.neighbor_skin;
             if constexpr (!obc2)
             {
-                if (!(list->cutoff >= self.model_.cutoff))
+                if (!(list->cutoff >= cutoff))
                     throw std::invalid_argument(std::string(name) + ": neighbor list must cover the cutoff");
             }
-            else if (!(outer > self.model_.cutoff))
+            else if (!(outer > cutoff))
             {
                 throw std::invalid_argument("GbObc2: use a positive neighbor skin or a neighbor cutoff "
                                             "larger than the OBC-II cutoff");
@@ -165,7 +194,7 @@ struct ObcWalk
         const int* image_owner = torn ? ctx.runtime.md.image_owner : nullptr;
         if (torn && f.nghost() > 0 && (!image_owner || ctx.runtime.md.image_owner_rows != f.n_total()))
             throw std::runtime_error(std::string(name) + ": needs all atoms on one process");
-        const double inv_cutoff = cut ? 1 / self.model_.cutoff : 0;
+        const double inv_cutoff = cut ? 1 / cutoff : 0;
         BigInt covered = 0;
         bool coincident = false;
         bool invalid_radius = false;
@@ -224,7 +253,7 @@ struct ObcWalk
                             coincident = true;
                             continue;
                         }
-                        const double rc2 = self.model_.cutoff * self.model_.cutoff;
+                        const double rc2 = cutoff * cutoff;
                         if (cut && (obc2 ? r2 > rc2 : r2 >= rc2))
                             continue;
                         // At half a cell both opposite images can be in the
@@ -265,6 +294,8 @@ struct ObcWalk
                 const auto& b = self.types_[type[j]];
                 const double inv_r = 1 / r;
                 auto directed = [&](double offset, double scaled) {
+                    if constexpr (gbn2)
+                        return gbn2_screen<derivative>(offset, scaled, r);
                     const double lower = r - scaled;
                     if (lower < offset)
                         return obc_screen<derivative, !obc2>(offset, scaled, r);
@@ -280,7 +311,7 @@ struct ObcWalk
                 };
                 double ij = directed(a.offset, b.scaled);
                 double ji = directed(b.offset, a.scaled);
-                if constexpr (neck)
+                if constexpr (neck || gbn2)
                 {
                     const auto& pair =
                         self.necks_[self.radius_ids_[type[i]] * self.stride_ + self.radius_ids_[type[j]]];
@@ -295,7 +326,7 @@ struct ObcWalk
             // The first reduction converts directed screening sums to B and dB/dsum.
             std::fill_n(sums, n, 0.);
             pairs([&](int i, int j, double r2, double, double, double) {
-                if constexpr (listed)
+                if constexpr (neck || hct)
                 {
                     if (!cut)
                         ++covered;
@@ -309,6 +340,7 @@ struct ObcWalk
             {
                 const auto& a = self.types_[type[i]];
                 const double sum = reduce(i);
+                ObcRadius result{};
                 if constexpr (hct)
                 {
                     // Hawkins, Cramer & Truhlar, J. Phys. Chem. 100, 19824 (1996).
@@ -326,16 +358,22 @@ struct ObcWalk
                         invalid_radius = true;
                         continue;
                     }
-                    self.born_[i] = born;
-                    self.chain_[i] = chain;
+                    result = {born, chain};
+                }
+                else if constexpr (gbn2)
+                {
+                    result = gbn_radius(a.radius, a.offset, sum, a.alpha, a.beta, a.gamma);
+                }
+                else if constexpr (neck)
+                {
+                    result = gbn_radius(a.radius, a.offset, sum);
                 }
                 else
                 {
-                    const auto result = neck ? gbn_radius(a.radius, a.offset, sum)
-                                             : obc_radius<model == GbModel::Obc1>(a.radius, a.offset, sum);
-                    self.born_[i] = result.radius;
-                    self.chain_[i] = result.chain;
+                    result = obc_radius<model == GbModel::Obc1>(a.radius, a.offset, sum);
                 }
+                self.born_[i] = result.radius;
+                self.chain_[i] = result.chain;
             }
             // The reduction barrier makes this decision common to the whole team.
             if (!invalid_radius)
@@ -374,7 +412,7 @@ struct ObcWalk
             throw std::invalid_argument(std::string(name) + ": supply distinct finite positions");
         // A half list supplies each physical image once. Missing even one
         // unwrapped pair invalidates NoCutoff, including pairs of neutral atoms.
-        if (listed && !cut && covered != static_cast<BigInt>(n) * (n - 1) / 2)
+        if ((neck || hct) && !cut && covered != static_cast<BigInt>(n) * (n - 1) / 2)
             throw std::invalid_argument(std::string(name) + ": enlarge the neighbor list to cover the whole solute");
         if (invalid_radius)
             throw std::invalid_argument("GbHct: screening must yield finite positive Born radii");

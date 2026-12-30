@@ -1,11 +1,15 @@
 """Pair (non-bonded) potentials — ``cpu/potentials/`` pair styles.
 
-A *pair style* gives the energy of one pair of atoms as a function of their
+:data:`PimInducedDipole` solves for all induced dipoles together using the
+neighbor pairs inside the cutoff. Its polarization energy is many-body.
+
+A pairwise additive style gives the energy of one pair of atoms as a function of their
 separation ``r``; the total is the sum over all pairs. Every style here is
 *truncated* at a cutoff ``r_c`` [length] — pairs farther apart are skipped — which
 is what keeps the sum affordable at scale and is defensible because these
 interactions are short-ranged. ``r_c`` is an explicit constructor argument
-except for :data:`Table`, which defaults to the last radius, :data:`WCA`, which derives it from σ, and :data:`LJExpand`,
+except for :data:`Table`, which defaults to the last radius, :data:`WCA` and :data:`LJCubic`,
+which derive it from σ, and :data:`LJExpand`,
 which adds delta to the nominal cutoff.
 
 Except for :data:`LJExpand`, whose shift can leave a jump,
@@ -14,15 +18,16 @@ constant ``U(r_c)`` from the energy of every pair it does count, so the energy
 reaches zero *continuously* at ``r_c`` instead of stepping there. A constant
 has zero derivative, so the force is untouched — which means the *force* still
 steps at ``r_c`` for most styles, and that discontinuity is a slow source of
-energy drift in a long run. :data:`LJSmooth` brings the force and its slope
-to zero over a shell of positive width. :data:`WCA` cuts exactly at the Lennard-Jones minimum,
+energy drift in a long run. :data:`LJCubic` joins a cubic energy tail to bring
+the force to zero. :data:`LJSmooth` brings the force and its slope to zero
+over a shell of positive width. :data:`WCA` cuts exactly at the Lennard-Jones minimum,
 where the force is already zero, and :data:`Dpd`'s weight ``1 − r/r_c``
 vanishes there on its own.
 """
 
 from atomiverse._binding import _cpp
 
-#: DAIM short-range potential and its atomic-unit self, ligand and radial coefficients.
+#: AIM/DAIM short-range potential and its atomic-unit self, ligand and radial coefficients.
 AsphericalIon = _cpp.AsphericalIon
 DipolarShape = _cpp.DipolarShape
 IonLigand = _cpp.IonLigand
@@ -30,7 +35,7 @@ IonRadial = _cpp.IonRadial
 
 #: One Lennard-Jones type-pair row — ``ATV::LJTypeCoeff(type_i, type_j,
 #: epsilon [energy], sigma [length], cutoff=None [length])``. Types are the frame's per-atom type values. An unset
-#: ``cutoff`` on a listed row is the style's global cutoff.
+#: ``cutoff`` on a listed row uses the style's default. :data:`LJCubic` requires it unset.
 LJTypeCoeff = _cpp.LJTypeCoeff
 
 #: One force-shifted r⁻⁴ attraction row — ``ATV::R4TypeCoeff(type_i, type_j,
@@ -87,13 +92,25 @@ LJCut = _cpp.PairLJCut
 #: inside the Coulomb cutoff).
 LJCutCoulLong = _cpp.PairLJCutCoulLong
 
+#: Independent soft-core couplings and derivatives per unordered type pair.
+LJCutSoft = _cpp.PairLJCutSoft
+
 #: Implicit M site for local Evaluate. See PairLJCutTip4pCut for tag requirements.
 LJCutTip4pCut = _cpp.PairLJCutTip4pCut
 LJCutTip4pLong = _cpp.PairLJCutTip4pLong
+
+#: Fixed permanent point moments and LJ interactions with independent cutoffs.
+LJDipoleCut = _cpp.PairLJDipoleCut
+
 #: LJ at r − delta, with physical cutoff cutoff + delta.
 LJExpand = _cpp.PairLJExpand
 #: Uniform LJ with a cubic radial force from inner to cutoff. Energy shift defaults to off.
 LJSmooth = _cpp.PairLJSmooth
+
+#: Use LJCubic(epsilon, sigma) or LJCubic(coeffs) with LJTypeCoeff rows.
+#: Missing crosses use geometric means. The read-only cutoff is the largest
+#: pair radius. Set special=(s12, s13, s14) for bonded weights.
+LJCubic = _cpp.PairLJCubic
 
 #: Damped shifted force Coulomb with polynomial screening and self energy.
 CoulDSF = _cpp.PairCoulDSF
@@ -116,8 +133,15 @@ CoulWolf = _cpp.PairCoulWolf
 #: :mod:`atomiverse.longrange`.
 CoulCut = _cpp.PairCoulCut
 
+#: Short-range well -A exp(-B r²), with signed amplitude and positive B.
+Gauss = _cpp.PairGauss
+
 #: Fixed Gaussian and point charges for Evaluate, with optional self energy.
 GaussianCoul = _cpp.PairGaussianCoul
+
+#: Self-consistent polarization for Evaluate and MD. Supply cutoff [length]
+#: and alpha_by_type [length³]. Add permanent charge interactions separately.
+PimInducedDipole = _cpp.PimInducedDipole
 
 #: Improved Lennard-Jones well with exponent beta + alpha (r/rm)².
 #: Supply alpha, beta, gamma, rm, epsilon, cutoff or a complete type table and cutoff.
@@ -129,15 +153,26 @@ MieCut = _cpp.PairMieCut
 
 #: SDK 9–6 with explicit cross coefficients and optional energy shift.
 SDK = _cpp.PairSDK
+#: Integrated Lennard-Jones spheres and points with explicit cross coefficients.
+Colloid = _cpp.PairColloid
 #: Additive explicit three-body water correction for consecutive O,H,H tags.
 E3B = _cpp.PairE3B
 #: Linear or cubic spline lookup of energy and F/r on a squared-distance grid.
 Table = _cpp.PairTable
+#: Ordered triplet grids with nearest-sample energy and six independent force coefficients.
+ThreeBodyTable = _cpp.ThreeBodyTable
+
+#: Scaled Uhlenbeck–Ford reference fluid with a strict cutoff.
+UhlenbeckFord = _cpp.PairUhlenbeckFord
 
 #: Morse V = D(1 − e^{−α(r − r₀)})², shifted at the cutoff —
 #: ``cpu::PairMorse(D [energy], alpha [1/length], r0 [length], cutoff [length])``. Install a neighbor
 #: list covering the cutoff for bulk systems.
 Morse = _cpp.PairMorse
+
+#: Morse well with the tangent subtracted at each cutoff. Supply D, alpha, r0 and cutoff
+#: or a complete table of zero-based type pairs and a default cutoff.
+MorseSmoothLinear = _cpp.PairMorseSmoothLinear
 
 #: Buckingham U = A e^{−r/ρ} − C/r⁶, shifted at the cutoff —
 #: ``cpu::PairBuck(A [energy], rho [length], C [energy·length⁶],
@@ -184,11 +219,13 @@ WCA = _cpp.PairWCA
 #: then dimensionless alpha=0.5, p=1 and lambda_=1. Change it with
 #: set_lambda(value) between local MD or Evaluate runs. dU_dlambda() returns the last successful run's
 #: extensive derivative in run energy units. For p < 1, lambda_ must be < 1.
+#: With cross_only=True, only unlike atoms.group_mask labels (1 and 2)
+#: couple. Within either group interactions stay hard at all couplings.
 LJSoft = _cpp.PairLJSoft
 
 #: One-leg Beutler Coulomb. Supply cutoff and sigma_c [length], then
 #: dimensionless alpha=0.5, p=1 and lambda_=1. Requires atoms.charge.
-#: set_lambda() and dU_dlambda() follow the same rules as LJSoft.
+#: cross_only, set_lambda() and dU_dlambda() follow the same rules as LJSoft.
 CoulSoft = _cpp.PairCoulSoft
 
 #: Single-amplitude pair evaluator. See ``potentials.pair.Dpd`` for units and thermostat semantics.
@@ -203,6 +240,7 @@ __all__ = [
     "Born",
     "BornGauss",
     "Buck",
+    "Colloid",
     "CoulCut",
     "CoulDSF",
     "CoulSlaterCut",
@@ -210,13 +248,17 @@ __all__ = [
     "CoulWolf",
     "DipolarShape",
     "Dpd",
+    "Gauss",
     "GaussianCoul",
     "IonLigand",
     "IonRadial",
+    "LJCubic",
     "LJCut",
     "LJCutCoulLong",
+    "LJCutSoft",
     "LJCutTip4pCut",
     "LJCutTip4pLong",
+    "LJDipoleCut",
     "LJExpand",
     "LJPirani",
     "LJSmooth",
@@ -224,8 +266,12 @@ __all__ = [
     "LJTypeCoeff",
     "MieCut",
     "Morse",
+    "MorseSmoothLinear",
+    "PimInducedDipole",
     "R4TypeCoeff",
     "Table",
+    "ThreeBodyTable",
+    "UhlenbeckFord",
     "Yukawa",
 ]
 
