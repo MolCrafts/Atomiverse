@@ -3176,10 +3176,9 @@ style subtracts the constant `U(r_c)` from every pair energy it does count, so
 the energy reaches zero *continuously* at `r_c` rather than jumping there. A
 constant has zero derivative, so this leaves the force untouched — the force
 still steps at `r_c`, which over a long run is a slow source of energy drift.
-`potentials.pair.WCA` and `potentials.pair.Dpd` are the two that avoid even that, by construction
-rather than by subtraction: WCA cuts exactly at the Lennard-Jones minimum where
-the force is already zero, and DPD's weight `1 − r/r_c` vanishes there on its
-own.
+Several styles also bring the force to zero. WCA cuts at the Lennard-Jones
+minimum, DPD's weight `1 − r/r_c` vanishes at the cutoff, and
+`potentials.pair.Buffered147` applies a smooth switch.
 
 The table names a component by its class. Integrators are in
 `atv.md.integrator`, thermostats in `atv.md.thermostat`, barostats in

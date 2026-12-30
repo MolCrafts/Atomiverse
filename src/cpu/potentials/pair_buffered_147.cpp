@@ -235,9 +235,9 @@ void PairBuffered147::compute(const LaunchContext& ctx)
     if (f.nghost() && (!runtime.image_owner || runtime.image_owner_rows != f.n_total()))
         throw std::runtime_error("Buffered147 needs local owners of periodic images");
     prepare(f);
-    const auto x = f.span(kAtom_x).data();
-    const auto y = f.span(kAtom_y).data();
-    const auto z = f.span(kAtom_z).data();
+    const StorageReal* x = f.span(kAtom_x).data();
+    const StorageReal* y = f.span(kAtom_y).data();
+    const StorageReal* z = f.span(kAtom_z).data();
     const double rc2 = cutoff_ * cutoff_;
     md::PairTotals totals;
     const auto counts = std::as_const(f).span(kAtom_nspecial);
