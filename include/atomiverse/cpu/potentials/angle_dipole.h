@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/frame/point_dipole.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
+#include <string_view>
 
 namespace ATV::cpu
 {
@@ -45,7 +46,7 @@ class AngleDipole final : public Potential
     void destroy(const DestroyContext& ctx) override;
 
   private:
-    void resolve_(const LaunchContext& ctx);
+    [[nodiscard]] std::string_view resolve_(const LaunchContext& ctx);
     std::vector<double> K_, gamma0_, cos0_;
     md::BondedTupleCache cache_;
     md::ChunkForces torques_;

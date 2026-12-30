@@ -3,7 +3,6 @@
 #include "atomiverse/cpu/potentials/angle_dipole.h"
 #include "atomiverse/core/vec3.h"
 #include "internal/local_partner.h"
-#include <atomic>
 #include <cmath>
 
 namespace ATV::cpu
@@ -56,7 +55,7 @@ void AngleDipole::build(const BuildContext& ctx)
     }
 }
 
-void AngleDipole::resolve_(const LaunchContext& ctx)
+std::string_view AngleDipole::resolve_(const LaunchContext& ctx)
 {
     const auto& f = ctx.frame;
     const auto count = f.span(kAtom_num_angle);
@@ -70,12 +69,12 @@ void AngleDipole::resolve_(const LaunchContext& ctx)
     for (int j = 0; j < rows.n_local(); ++j)
     {
         if (count[j] < 0 || count[j] > slots)
-            throw std::runtime_error("AngleDipole: invalid angle count on Frame");
+            return "invalid angle count on Frame";
         for (int a = 0; a < count[j]; ++a)
         {
             const int type = types(j, a);
             if (type < 0 || static_cast<std::size_t>(type) >= K_.size())
-                throw std::runtime_error("AngleDipole: supply K and gamma0 for every raw angle type");
+                return "supply K and gamma0 for every raw angle type";
             const int i = resolve(partners(j, 2 * a));
             const int k = resolve(partners(j, 2 * a + 1));
             if (i < 0 || k < 0)
@@ -84,30 +83,47 @@ void AngleDipole::resolve_(const LaunchContext& ctx)
                 continue;
             }
             if (i == j || i == k || j == k)
-                throw std::runtime_error("AngleDipole: supply three distinct tags per angle");
+                return "supply three distinct tags per angle";
             if (cache_.flat.size() + 3 > cache_.flat.capacity())
-                throw std::runtime_error("AngleDipole: restart the run after expanding the topology");
+                return "restart the run after expanding the topology";
             cache_.flat.insert(cache_.flat.end(), {i, j, type});
         }
     }
-    cache_.mark_built(ctx);
+    return {};
 }
 
 void AngleDipole::launch(const LaunchContext& ctx)
 {
-    if (cache_.stale(ctx))
-        resolve_(ctx);
-    cache_.require_complete(ctx, "AngleDipole");
-    const int n = static_cast<int>(cache_.flat.size() / 3);
-    if (!n)
-        return;
+    const bool rebuild = cache_.stale(ctx);
+    auto invalid = rebuild ? resolve_(ctx) : std::string_view{};
     auto& f = ctx.frame;
-    const StorageReal* x = f.span(kAtom_x);
-    const StorageReal* y = f.span(kAtom_y);
-    const StorageReal* z = f.span(kAtom_z);
     const StorageReal* mx = f.span(kPointMoments[0]);
     const StorageReal* my = f.span(kPointMoments[1]);
     const StorageReal* mz = f.span(kPointMoments[2]);
+    const auto moment = [&](int i) { return Vec3{mx[i], my[i], mz[i]}; };
+
+    // Moments can change even when the tuples are current. Check them before
+    // any rank writes forces, sharing the topology reduction with empty ranks.
+    const int n = static_cast<int>(cache_.flat.size() / 3);
+    for (std::ptrdiff_t a = 0; a < n; ++a)
+    {
+        const double m2 = moment(cache_.flat[3 * a]).norm_squared();
+        if (!(m2 > 0) || !std::isfinite(m2))
+        {
+            if (invalid.empty())
+                invalid = "supply a finite nonzero moment at the first site of each angle";
+            break;
+        }
+    }
+    cache_.require_complete(ctx, "AngleDipole", invalid);
+    if (rebuild)
+        cache_.mark_built(ctx);
+    if (!n)
+        return;
+
+    const StorageReal* x = f.span(kAtom_x);
+    const StorageReal* y = f.span(kAtom_y);
+    const StorageReal* z = f.span(kAtom_z);
     md::ForcePass forces(ctx);
     const int team = forces.team(n);
     const bool force = ctx.forces_requested;
@@ -119,7 +135,6 @@ void AngleDipole::launch(const LaunchContext& ctx)
         torques_.bind(f, true, kPointTorques);
         torques_.open(team, f.n_total());
     }
-    std::atomic<bool> invalid{false};
     forces.for_each_chunk(n, [&](int c, int begin, int end, md::ForceRows df) {
         auto tq = buffered ? torques_.slot(c) : direct;
         double energy = 0;
@@ -129,20 +144,14 @@ void AngleDipole::launch(const LaunchContext& ctx)
             const int i = tuple[0];
             const int j = tuple[1];
             const int type = tuple[2];
-            const Vec3 mu{mx[i], my[i], mz[i]};
-            const double m2 = mu.norm_squared();
-            if (!(m2 > 0) || !std::isfinite(m2))
-            {
-                invalid.store(true, std::memory_order_relaxed);
-                continue;
-            }
+            const Vec3 mu = moment(i);
             Vec3 d{static_cast<double>(x[j]) - x[i], static_cast<double>(y[j]) - y[i],
                    static_cast<double>(z[j]) - z[i]};
             f.box.min_image(d.x(), d.y(), d.z());
             const double r2 = d.norm_squared();
             if (r2 < 1e-200)
                 continue;
-            const double inv = 1 / std::sqrt(m2 * r2);
+            const double inv = 1 / std::sqrt(mu.norm_squared() * r2);
             const double delta = mu.dot(d) * inv - cos0_[type];
             const double kd = K_[type] * delta;
             const Vec3 tau = d.cross(mu) * (2 * kd * inv);
@@ -173,8 +182,6 @@ void AngleDipole::launch(const LaunchContext& ctx)
     });
     if (buffered)
         torques_.flush();
-    if (invalid.load(std::memory_order_relaxed))
-        throw std::runtime_error("AngleDipole: supply a finite nonzero moment at the first site of each angle");
     f.meta.get(kEnergy) += forces.energy();
     f.meta.get(kEnergyAngle) += forces.energy();
 }
