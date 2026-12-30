@@ -319,6 +319,15 @@ for six waters (18 atoms). For `atv.scf.UHFHessian(ref).run(frame)` with
 OH and three waters (11 atoms), the best times were 27.1657 s and 41.8628 s.
 The one-minute load average ranged from 121 to 204 across these trials.
 
+For `scf.gcp`, time Python `Evaluate.run(frame)` with `GCP.Method.HF3c`
+and `NeighborList(60, 0.3)` in electron units on an isolated 180 × 180
+graphene rhombus (64,800 atoms, C–C 2.683 Bohr). Alternate with simple-dftd3
+1.7.0 `dftd3_get_counterpoise` (HF/MINIX, 60 Bohr, energy and gradient).
+One AMD EPYC 9655 thread took 0.958521 s and 25.5811 s respectively
+(best of three after warm-up, unchanged over five).
+Rounding the carbon Slater exponents to single precision in the analytic
+2s overlap explains the 8.9853e-6 Ha difference to within 5.4e-9 Ha.
+
 `atv_perf run --case scf.dmet-cpu --size 92 --threads 1 --json scf.dmet-cpu.json`
 times one-shot molecular DMET including RHF/STO-3G (energy tolerance 1e-12 Ha,
 residual tolerance 1e-9) and the impurity FCI solves. Here `--size` counts hydrogen

@@ -2284,6 +2284,8 @@ METHODS = [
     # A closer dimer gives a measurable force even with short-range BJ damping.
     Method("d3bj", lambda: replace(water().doubled([2.8, 0.0, 0.5]), units="metal"), classical(None, lambda: atv.scf.D3BJ()), _ISOLATED, (_HF,)),
     Method("d4", water_pair, _d4, _ISOLATED, (_HF,)),
+    Method("hf3c-gcp", water_pair, classical(32.0, lambda: atv.scf.GCP(atv.scf.GCP.Method.HF3c)), _ISOLATED, (_HF,)),
+    Method("pbeh3c-gcp", water_pair, classical(32.0, lambda: atv.scf.GCP(atv.scf.GCP.Method.PBEh3c)), _ISOLATED, (_HF,)),
     Method("mol-ts", water, _mol_ts, frozenset({FORCE}), (_HF,)),
     Method("xdm", water, energy_only(_xdm), frozenset({SIZE}), (_HF,)),
     Method("xdm-fixed-forces", water, _xdm_fixed_forces, frozenset({FORCE_SYMMETRY}), (_HF,)),

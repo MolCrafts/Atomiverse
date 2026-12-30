@@ -43,6 +43,7 @@ FCI = _cpp.FCI
 FCIResult = _cpp.FCIResult
 G0W0 = _cpp.G0W0
 G0W0Result = _cpp.G0W0Result
+GCP = _cpp.GCP
 GF2 = _cpp.GF2
 GF2Result = _cpp.GF2Result
 GHF = _cpp.GHF

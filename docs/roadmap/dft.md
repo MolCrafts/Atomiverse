@@ -328,7 +328,7 @@ Hand-coded; libxc is an optional test oracle only (`ATV_BUILD_XC_ORACLE`).
 | Other RSH / screened hybrids | ○ | ○ | |
 | B2PLYP | ✓ | ○ | [scf/rks][scf-rks], `b2plyp-h2o`: hybrid KS + scaled RMP2 energy via `RKS.b2plyp(frame)`. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rks) |
 | Other double hybrids | ○ | ○ | |
-| HF-3c / PBEh-3c / … | ◐ | ○ | [HF-3c molecular energies](../../python/tests/test_hf3c.py) with MINIX, D3(BJ), gCP and SRB on S22-4 and S22-8. Spherical def2-mSVP with automatic def2-ECP is available. PBEh-3c and the other composites remain open. [evidence](../../python/tests/test_scf.py) |
+| HF-3c / PBEh-3c / … | ◐ | ○ | [HF-3c molecular energies](../../python/tests/test_hf3c.py) with MINIX, D3(BJ), gCP and SRB on S22-4 and S22-8. [Standalone molecular gCP](../../python/tests/test_gcp.py) supplies energies and analytic forces for both fits. [Spherical def2-mSVP](../../python/tests/test_scf.py) includes automatic def2-ECP. Full PBEh-3c and the other composites remain open. |
 
 ## 3. Dispersion and nonlocal correlation
 

@@ -229,6 +229,50 @@ uks.calc_energy(frame);
 Chapters [2](../tutorial/ch02-rhf.md)–[7](../tutorial/ch07-correlation.md)
 cover this arc, from a bare fixed-point loop to hybrid functionals.
 
+### Molecular geometrical counterpoise
+
+Use `atv.scf.GCP` to compute the [geometrical counterpoise correction](https://doi.org/10.1063/1.3700154)
+for basis set superposition error. Select `GCP.Method.HF3c` for the undamped
+[HF/MINIX fit](https://doi.org/10.1002/jcc.23317) or `GCP.Method.PBEh3c` for
+the damped [modified def2-mSVP fit](https://doi.org/10.1063/1.4927476).
+The example evaluates the correction on two carbon atoms 3 Bohr apart.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+atoms = {
+    "atomic_number": np.array([6, 6], dtype=np.uint32),
+    "x": np.array([0.0, 3.0]),
+    "y": np.zeros(2),
+    "z": np.zeros(2),
+}
+frame = molpy.Frame({"atoms": atoms}, meta={"units_style": "electron"}, box=molpy.Box.cube(150))
+term = atv.scf.GCP(atv.scf.GCP.Method.PBEh3c)
+driver = atv.Evaluate(units="electron")
+driver.set_neighbor(atv.neighbor.NeighborList(60.0, 0.3))
+driver.set_evaluator(term).run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+```
+
+The energy and Cartesian forces use the run's physical units (Hartree and
+Hartree/Bohr here). The neighbor cutoff must cover 60 Bohr in run units
+with positive skin or extra reach. For `metal`, for example, use a 32 Å
+cutoff and 0.3 Å skin. Only the original molecular separations count,
+even across a cell face. No lattice sum or stress is evaluated.
+
+Supply real nuclei with distinct positions. The fit tabulates H through Kr.
+For heavier elements it uses lower homologues, subtracting 18 from Z for
+Rb–Xe, 36 for Cs–La and 50 for Hf–Rn. Ce–Lu and Th–Pu use Sc.
+Fr–Ac and elements above Pu have no valid table index.
+
+Mount the term once alongside an electronic evaluator to add its energy
+and forces. It needs no SCF solution or ghost basis functions and excludes
+dispersion and the HF-3c short-range correction. It covers both intra-
+and intermolecular pairs. For an interaction correction, subtract the
+two isolated fragment energies from the combined energy at fixed geometry.
+
 ### HF-3c molecular energies
 
 [Sure and Grimme's HF-3c](https://doi.org/10.1002/jcc.23317) adds three

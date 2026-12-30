@@ -1072,6 +1072,7 @@ if(ATV_BUILD_HF)
             src/cpu/gpw/internal/hirshfeld_volumes.cpp
             src/cpu/scf/dftd3.cpp
             src/cpu/scf/d3_zero.cpp
+            src/cpu/scf/gcp.cpp
             src/cpu/scf/xdm.cpp
             src/cpu/scf/dftd4.cpp
             # Selects the dispersion evaluator for forces, mp2_forces and
