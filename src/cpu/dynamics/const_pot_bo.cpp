@@ -203,9 +203,10 @@ void ConstPotBO::set_predictor(int order)
 {
     if (order < 0)
         throw std::invalid_argument("ConstPotBO: predictor order must be >= 0");
-    if (order > 0)
-        require_finite_cell_("predictor");
+    if (order == predictor_order())
+        return;
     aspc_.select_order_(order);
+    last_used_predictor_ = false;
 }
 
 void ConstPotBO::set_thomas_fermi(double l_tf, double site_density)
@@ -305,14 +306,25 @@ void ConstPotBO::build(const BuildContext& ctx)
     last_used_predictor_ = false;
 }
 
+void ConstPotBO::invalidate_inputs(InputChange changes, const BuildContext& /*ctx*/)
+{
+    if (slab_ && changes != InputChange::None)
+    {
+        aspc_.prepare_(n_electrode());
+        last_used_predictor_ = false;
+    }
+}
+
 void ConstPotBO::launch(const LaunchContext& ctx)
 {
     sites_.refresh(ctx, elec_atoms_, "ConstPotBO");
+    const bool use_history =
+        predictor_order() > 0 && !ctx.runtime.exec.initializing_forces && !ctx.runtime.exec.trial_evaluation;
     if (alpha_ != 0.0)
     {
         if (!slab_)
             throw std::logic_error("ConstPotBO: build before launch");
-        launch_slab_(ctx, *slab_);
+        launch_slab_(ctx, *slab_, use_history);
         return;
     }
     if (!matrix_ready_ || rebuild_matrix_every_step_)
@@ -321,13 +333,12 @@ void ConstPotBO::launch(const LaunchContext& ctx)
         matrix_ready_ = true;
     }
     build_rhs_(ctx.frame);
-    const bool use_history = !ctx.runtime.exec.initializing_forces && !ctx.runtime.exec.trial_evaluation;
     solve_(use_history);
     write_charges_(ctx.frame);
     ChargePacker::forward(ctx);
     if (write_electrode_forces_)
         add_electrode_forces_(ctx.frame);
-    if (use_history && predictor_order() > 0)
+    if (use_history)
         aspc_.record(aspc_record_);
 }
 
@@ -656,7 +667,8 @@ void ConstPotBO::build_rhs_(const cpu::Frame& frame)
     }
 }
 
-int ConstPotBO::cg_solve_(const std::vector<double>& A, int n, const std::vector<double>& b, std::vector<double>& x)
+int ConstPotBO::cg_solve_(const std::vector<double>& A, int n, const std::vector<double>& b, std::vector<double>& x,
+                          bool cold_slab)
 {
     auto& r = cg_r_;
     auto& p = cg_p_;
@@ -667,8 +679,8 @@ int ConstPotBO::cg_solve_(const std::vector<double>& A, int n, const std::vector
         for (int i = 0; i < n; ++i)
             r[i] = b[i] - Ap[i];
     };
-    // The slab uses only the first m-1 entries and always starts at zero.
-    if (slab)
+    // The uniform compensating charge is zero in reduced coordinates.
+    if (cold_slab)
     {
         std::fill_n(x.begin(), n, 0.0);
         std::copy_n(b.begin(), n, r.begin());
@@ -679,7 +691,8 @@ int ConstPotBO::cg_solve_(const std::vector<double>& A, int n, const std::vector
     }
     std::copy_n(r.begin(), n, p.begin());
     double rsold = dot(r, r, n);
-    const double bnorm = std::sqrt(slab ? rsold : std::max(dot(b, b, n), 1e-300));
+    const double rhs2 = cold_slab ? rsold : dot(b, b, n);
+    const double bnorm = std::sqrt(slab ? rhs2 : std::max(rhs2, 1e-300));
     double target = tol_ * bnorm;
     if (slab)
         target = std::min(target, kSlabPotentialTolerance);
@@ -742,7 +755,7 @@ void ConstPotBO::solve_(bool use_history)
     if (use_cg_())
     {
         auto& guess = cg_guess_;
-        if (use_history && predictor_order() > 0 && aspc_.predict(guess) && static_cast<int>(guess.size()) == m)
+        if (use_history && aspc_.predict(guess) && static_cast<int>(guess.size()) == m)
         {
             last_used_predictor_ = true;
         }
@@ -759,7 +772,7 @@ void ConstPotBO::solve_(bool use_history)
     }
 
     // ASPC predicts the unconstrained solution, before projection.
-    if (use_history && predictor_order() > 0)
+    if (use_history)
         aspc_record_ = Q_;
 
     // S lambda = t - D^T Q0. Only conq multipliers are group potentials.

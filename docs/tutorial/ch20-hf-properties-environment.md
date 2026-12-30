@@ -499,6 +499,74 @@ the geometry. A zero-row Frame clears the population and energy when
 the target is zero. A nonzero target requires at least one site.
 The call evaluates neither forces nor an MD step.
 
+### Neutral shielded QEq
+
+For a reactive charge model, give every type a positive `gamma` in inverse
+run length. In metal units the columns are type, χ (eV/e), η (eV/e²) and
+γ (Å⁻¹). Use the full hardness diagonal. Double the hardness entry from a
+reactive force-field file once, or use the full value from a standalone
+charge table directly.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(32)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("type_id", np.array([1, 2, 2], dtype=np.uint64))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
+atoms.insert("x", np.array([16.05, 16.03, 15.94]))
+atoms.insert("y", np.array([16.02, 16.80, 15.28]))
+atoms.insert("z", np.array([16.11, 15.53, 15.49]))
+for axis in "xyz":
+    atoms.insert("v" + axis, np.zeros(3))
+frame["atoms"] = atoms
+
+model = atv.md.QEq(10.0)
+model.set_type(1, chi=8.5, eta=17.9978, gamma=1.0503)
+model.set_type(2, chi=5.32, eta=14.8732, gamma=1.0206)
+model.run(frame, units="metal")
+print(frame["atoms"]["charge"])  # approximately -0.511784, 0.255748, 0.256036 e
+
+# Keep the geometry fixed with zero acceleration for this example.
+sim = atv.md.MD(units="metal")
+sim.set_neighbor(atv.neighbor.NeighborList(10.0, 2.0))
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.00025))
+sim.set_evaluator(atv.md.FixGravity(0, 0, 0, 1))
+sim.set_observer(model)
+sim.run(frame, 1)
+print(model.qeq_energy)  # eV
+```
+
+The solve includes every atom on one process and enforces zero total
+charge even if the initial charges sum to a nonzero value. There is no
+external field. The taper starts at zero radius. For $x=r/r_c$ up to
+one, the nearest-image matrix element in metal units is
+
+$$
+H_{ij}=14.4\,\frac{(1-x)^4(1+4x+10x^2+20x^3)}
+{\left[r^3+(\gamma_i\gamma_j)^{-3/2}\right]^{1/3}}.
+$$
+
+Beyond the cutoff it vanishes. The coefficient is in eV Å/e², so reduced
+units require physical reference scales. Paired Jacobi-preconditioned
+conjugate gradients solve the two charge equations at every system size.
+Each residual must satisfy $\sqrt{r^T D^{-1}r}\le10^{-12}\|b\|_2$ in
+eV and e, with $D$ the diagonal hardness. A breakdown or failed residual
+check after 499 updates raises an error before writing charges.
+See [Aktulga et al. (2012)](https://doi.org/10.1016/j.parco.2011.08.005).
+
+In MD supply an initial charge column and a half list covering the cutoff.
+The observer refreshes charges before the first force and each subsequent
+force evaluation. Use a separate model for standalone calls during a live
+trajectory. QEq supplies charges and its minimized objective. Choose force
+evaluators separately for the desired interactions. The example includes
+no reactive forces.
+
 ### Hirshfeld charges from a density grid
 
 Two hydrogen atoms share one electron equally by symmetry. The single sample represents

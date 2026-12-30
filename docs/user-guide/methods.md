@@ -125,6 +125,58 @@ the same clock as the integrator, so pass the same `dt`.
 See [Chapter 10](../tutorial/ch10-classical-md.md) and
 [Chapter 11](../tutorial/ch11-ensembles.md).
 
+### Periodic cosine angles
+
+Use `atv.potentials.angle.CosinePeriodic(C, B, n)` to give a bend multiple
+preferred angles. For each raw `angles.type_id`, supply a finite scale $C$
+in run energy units, a sign $B$ of $+1$ or $-1$, and a positive integer
+multiplicity $n$. Give all three tables the same nonzero length, including
+valid entries for unused indices. The energy is
+
+$$
+E = \frac{2C}{n^2}\left[1-B(-1)^n\cos(n\theta)\right].
+$$
+
+At a straight angle, $B=+1$ gives zero energy and $B=-1$ gives $4C/n^2$.
+The middle atom is the vertex. Both minimum-image legs must have nonzero
+length. With $c=\cos\theta$, one Chebyshev recurrence of $n-1$ steps gives
+$T_n=cU_{n-1}-U_{n-2}$ and $T'_n=nU_{n-1}$. This evaluates the energy and
+its derivative in $c$ without dividing by $\sin\theta$, even at linear angles.
+
+Here the first leg wraps across the box and the angle is $90^\circ$.
+With $n=3$ the cosine term vanishes, giving $E=10/9$.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(10.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("x", np.array([9.25, 0.25, 0.25]))
+atoms.insert("y", np.array([9.75, 9.75, 1.25]))
+atoms.insert("z", np.full(3, 0.5))
+atoms.insert("mass", np.ones(3))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for field, value in (("atomi", 0), ("atomj", 1), ("atomk", 2), ("type_id", 0)):
+    angles.insert(field, np.array([value], dtype=np.uint64))
+frame["angles"] = angles
+
+bend = atv.potentials.angle.CosinePeriodic(C=[5.0], B=[1], n=[3])
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_evaluator(bend)
+driver.run(frame)
+print(frame.meta["energy_angle"])  # 1.1111111111111112
+```
+
+For dynamics, register the bend with `atv.md.MD.set_evaluator` and choose
+an integrator. See the [bonded roadmap](../roadmap/force-fields.md#1-bonded)
+for backend support.
+
 ### Displaced cosine angles
 
 Use `atv.potentials.angle.CosineShift(scale, theta0, convention="shift")` for
@@ -145,6 +197,24 @@ conventions use $h=\max(\sin\theta,0.001)$ in the force denominator.
 Shift also replaces $\sin\theta$ by $h$ in the energy term
 $-U\sin\theta\sin\theta_0/2$. Delta keeps the true sine in its energy.
 Below the floor, the regularized forces need not equal the energy gradient.
+
+Use `atv.potentials.angle.CosineShiftExp(Umin, theta0, a)` to change the
+stiffness at fixed well depth. Supply three finite, nonempty tables of
+the same length, indexed by raw angle type as above. Give $U_{\min}$ in
+run energy units, $\theta_0$ in radians and signed, dimensionless $a$.
+With $c=\cos\theta$ and $p=c\cos\theta_0+h\sin\theta_0$, the energy is
+
+$$
+E = \begin{cases}
+-U_{\min}(1+p)[4+a(p-1)]/8 & |a|<0.001,\\
+-U_{\min}\dfrac{\exp[a(1+p)/2]-1}{\exp(a)-1} & |a|\ge 0.001.
+\end{cases}
+$$
+
+At $a=0$ this gives the shift convention. Positive $a$ narrows the well
+and negative $a$ broadens it. The same sine floor $h$ applies to the
+energy and the angular force projection. Below the floor the regularized
+force need not equal the energy gradient. A collapsed leg raises an error.
 
 The first leg in this example crosses the periodic boundary. The angle is
 $90^\circ$, so each evaluation gives the energy at the minimum.
@@ -175,6 +245,12 @@ for mode, scale in (("shift", 5.0), ("delta", 2.5)):
     driver.set_evaluator(term)
     driver.run(frame)
     print(mode, frame.meta["energy_angle"])  # -5 and 0 to roundoff
+
+term = atv.potentials.angle.CosineShiftExp(Umin=[5.0], theta0=[np.pi / 2], a=[8.0])
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_evaluator(term)
+driver.run(frame)
+print(frame.meta["energy_angle"])  # -5 to roundoff
 ```
 
 For dynamics, pass the same term to `atv.md.MD.set_evaluator` and set a
@@ -582,7 +658,8 @@ PM3, DFTB0, GFN0 and GFN1.
   the converged density. Convergence requires both the density and the energy
   tolerance.
 - **DFTB** — `DFTB0` (non-SCC), `DFTB2` (SCC) and `DFTB3` (third order) on the
-  shipped Slater-Koster tables for H/C/N/O. For insulating cells, see
+  shipped Slater-Koster tables for H/C/N/O. [Molecular DFTB0](../tutorial/methods/semiempirical-dftb0.md)
+  accepts mio-1-1 (default) and 3ob-3-1 for neutral closed shells. For insulating cells, see
   [periodic DFTB0 and bands](../tutorial/methods/semiempirical-dftb0.md#periodic-cells-and-bands).
   DFTB2 supports mio-1-1 and
   [3ob-3-1 for molecules and crystals](../tutorial/methods/semiempirical-dftb2.md#periodic-3ob).
@@ -614,6 +691,11 @@ PM3, DFTB0, GFN0 and GFN1.
   For a radical with one
   unpaired electron, use `GFN0{0, 2}` for a neutral doublet. See the
   [charged doublet example](../tutorial/methods/semiempirical-gfn0-xtb.md#integer-open-shells).
+  For vertical gaps of a neutral doublet, use `atv.semiempirical.IPEA(multiplicity=2)`.
+  Enable removal and addition independently with `set_compute_vip(True)` and
+  `set_compute_vea(True)`. Both default to singlet ions. Pass
+  `daughter_multiplicity=3` to either setter to select a triplet.
+  See [IPEA spin and charge selection](../tutorial/methods/semiempirical-ipea-xtb.md#python-single-point).
   For an isolated closed-shell H/C/N/O
   molecule, `GFN1{0, 1, 10000}` sets a 10000 K electronic temperature.
   The default is 0 K. The device constructor uses the same arguments.
@@ -621,11 +703,16 @@ PM3, DFTB0, GFN0 and GFN1.
   redistribution between shells uses a fraction `1 - (1 - mix_beta)²`.
   The stopping test still uses the largest unmixed shell residual.
   Pair `cuda::semiempirical::GFN1` with `cuda::Evaluate` for a device-resident SCC loop.
-  Read free energy from the Frame and internal energy
-  in eV from `last_internal_energy()`. See the [thermal example](../tutorial/methods/semiempirical-gfn1-xtb.md#electronic-temperature).
-  GFN2 also accepts fluorine in isolated, closed-shell molecules with
-  integer occupations. See the [hydrogen fluoride example](../tutorial/methods/semiempirical-gfn2-xtb.md#single-point-with-forces)
-  for energy, charges and signed forces in input order.
+  Read free energy from the Frame and internal energy from `last_internal_energy()`
+  in the same units. For the [GFN1 orbital spectrum](../tutorial/methods/semiempirical-gfn1-xtb.md#open-shells),
+  call `last_orbital_energies()` and `last_homo_lumo_gap()` after evaluation.
+  Both use eV even when the Frame uses another energy unit.
+  GFN2 also accepts fluorine, phosphorus and sulfur in isolated, closed-shell molecules with
+  integer occupations. See the [phosphine sulfide example](../tutorial/methods/semiempirical-gfn2-xtb.md#single-point-with-forces)
+  for energy, charges and signed forces in input order. For isolated molecules, apply a
+  [static electric field](../tutorial/methods/semiempirical-gfn2-xtb.md#static-electric-field)
+  with `method.set_electric_field((0.001, 0.0, 0.0))` in atomic units.
+  The origin is the input coordinate origin. Pass `(0, 0, 0)` to remove the field.
   For a neutral three-dimensional periodic cell, select
   `boundary=atv.semiempirical.DftbBoundary.lattice` and call
   `method.calc_stress(frame)`. See the [triclinic example](../tutorial/methods/semiempirical-gfn2-xtb.md#periodic-stress).
@@ -649,6 +736,49 @@ Python, pass `device="cuda"` to the same constructors.
 See [Chapter 17](../tutorial/ch17-semiempirical-am1.md) for usage and the
 [method-by-method roadmap](../roadmap/semiempirical.md) for coverage and
 variant limits.
+
+### Vertical singlet absorption with sTDA-xTB
+
+For an isolated neutral closed-shell molecule of H, C, N and O, prepare the
+zero-temperature reference once. This water example uses Å.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame(
+    {
+        "atoms": {
+            "atomic_number": np.array([8, 1, 1], dtype=np.uint32),
+            "x": np.zeros(3),
+            "y": np.array([0.0, 0.757, -0.757]),
+            "z": np.array([0.0, 0.587, 0.587]),
+        }
+    }
+)
+frame.meta["units_style"] = "electronic"
+spectrum = atv.semiempirical.StdaXtb(frame, energy_cutoff_ev=18.0)
+print(spectrum.energy_cutoff_ev, spectrum.pt_threshold_ha)
+sticks = spectrum.solve(3)
+for energy, strength in zip(sticks.energy_ev, sticks.oscillator_strength):
+    print(energy, strength)
+```
+
+Each stick has a positive excitation energy in eV and a dimensionless
+oscillator strength, which can be zero. The cutoff controls both the
+[configuration selection](../tutorial/electronic-excitations.md#stda-xtb-singlets)
+and the highest root returned. Changing it can move the lower roots.
+The optional `pt_threshold_ha` defaults to 0.0001 Ha. Both settings are
+read-only. Construct a new solver to change either value.
+An empty selection or a request for more roots than the window contains raises `ValueError`.
+Use `pair_occ` and `pair_virt` as zero-based MO indices into the full
+extended basis. The first `n_primary` pairs are primary. Each `gap_ev`
+includes the virtual shift. Check `residual_ha` per root.
+
+The solver leaves the Frame unchanged. Construct a new solver after moving
+atoms. The calculation uses open molecular positions and provides sticks
+without broadening, nuclear gradients or a total energy.
 
 ### AM1-BCC charges (GAFF / GAFF2)
 

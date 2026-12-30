@@ -1,7 +1,6 @@
 #pragma once
 
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "atomiverse/cpu/potentials/bonded_cache.h"
@@ -57,7 +56,6 @@ class ImproperUmbrella final : public Improper
     void destroy(const DestroyContext& ctx) override;
 
   private:
-    std::string_view resolve(const LaunchContext& ctx);
     void compute(const LaunchContext& ctx) override;
 
     struct Coeff

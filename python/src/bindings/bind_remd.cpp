@@ -1,12 +1,15 @@
 /// @file python/src/bindings/bind_remd.cpp
 #include "bind_modules.h"
 #include "molpy_frame_bridge.h"
+#include "replica_snapshots.h"
 #include "units_binding.h"
 
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/vector.h>
+#include <numeric>
 #include <type_traits>
 #include <utility>
 
@@ -41,6 +44,7 @@ struct RemdHandle
     {
         cpu::path::Remd driver;
         nb::object owner, prototype;
+        python::ReplicaSnapshots snapshots;
         cpu::FrameInputSnapshot written;
         std::string source;
         std::optional<units::ReducedReference> reference;
@@ -158,7 +162,7 @@ struct RemdHandle
             throw std::invalid_argument("Remd: supply a nonempty Frame bonds block");
     }
 
-    void run(const nb::object& obj, BigInt rounds, bool resume)
+    void run(const nb::object& obj, BigInt rounds, std::optional<bool> continue_run)
     {
         require_idle();
         if (!spring && !pair)
@@ -169,6 +173,7 @@ struct RemdHandle
         const ATV::detail::ScopeExit finish([this] { running = false; });
         auto frame = borrow_molpy_frame(obj);
         auto input = cpu::from_molpy(*frame);
+        const bool resume = continue_run.value_or(trajectory && trajectory->owner.is(obj));
         if (resume && (!trajectory || !trajectory->owner.is(obj) || trajectory->source != units::frame_profile(input) ||
                        trajectory->reference != units::reduced_reference(input) ||
                        trajectory->written.changes(input, cpu::FrameInputSnapshot::state_input) != InputChange::None))
@@ -184,6 +189,7 @@ struct RemdHandle
         // A failed fresh run preserves the last result. Once propagation starts a
         // failed continuation must discard its partially advanced programs.
         auto next = resume ? std::move(trajectory) : std::make_unique<Trajectory>(*this, obj, input);
+        next->snapshots.clear();
         {
             nb::gil_scoped_release release;
             next->driver.run(work, rounds);
@@ -201,15 +207,12 @@ struct RemdHandle
         trajectory = std::move(next);
     }
 
-    [[nodiscard]] nb::object slot_frame(int index) const
+    [[nodiscard]] nb::object replica(int index) const
     {
         require_idle();
         if (!trajectory)
-            throw std::logic_error("Remd: run successfully before reading a slot");
-        auto slot = trajectory->driver.slot_frame(index);
-        auto copy = trajectory->prototype.attr("copy")();
-        cpu::to_molpy(slot, *borrow_molpy_frame(copy));
-        return copy;
+            throw std::out_of_range("Remd: run successfully before reading a slot");
+        return trajectory->snapshots.read(trajectory->driver, index, trajectory->prototype);
     }
 };
 } // namespace
@@ -241,14 +244,25 @@ void bind_remd(nb::module_& m)
             "Copy a finite nonnegative cutoff and optional skin for each slot. "
             "The run checks that the list covers every pair cutoff.")
         .def("run", &RemdHandle::run, nb::arg("frame"), nb::arg("n_exchanges"), nb::kw_only(),
-             nb::arg("continue_run") = false,
+             nb::arg("continue_run") = nb::none(),
              "Write back cold coordinates and metadata, preserving velocities, forces and box. "
-             "Start fresh by default. To continue the schedule and streams, pass the same unchanged output Frame "
-             "and continue_run=True. A successful setter requires a fresh run. A rejected setter preserves the "
-             "trajectory.")
-        .def("slot_frame", &RemdHandle::slot_frame, nb::arg("index"),
+             "The same unchanged Frame continues the schedule and streams. A different Frame starts fresh. "
+             "Set continue_run to True to require continuation or False to restart. A successful setter resets the "
+             "trajectory. A rejected setter preserves it.")
+        .def("replica", &RemdHandle::replica, nb::arg("index"),
              "Return a detached Frame for a zero-based temperature slot in input order and units, with velocities and "
              "forces.")
+        .def_prop_ro(
+            "assignment",
+            [](const RemdHandle& h) {
+                h.require_idle();
+                if (h.trajectory)
+                    return h.trajectory->driver.assignment();
+                std::vector<int> identity(h.temperatures.size());
+                std::iota(identity.begin(), identity.end(), 0);
+                return identity;
+            },
+            "Original walker at each temperature slot, initially the identity.")
         .def_prop_ro(
             "exchange_attempts",
             [](const RemdHandle& h) {
