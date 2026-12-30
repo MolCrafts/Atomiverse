@@ -27,12 +27,17 @@ molpy style                 Atomiverse evaluator
 ``angle harmonic``          ``potentials.angle.Harmonic``
 ``dihedral opls``           ``potentials.dihedral.MultiHarmonic`` (exact molpy polynomial conversion)
 ``dihedral multi/harmonic`` ``potentials.dihedral.MultiHarmonic``
-``dihedral periodic``       ``potentials.dihedral.Charmm`` (one row per nonzero term)
-``dihedral charmm``         ``potentials.dihedral.Charmm``
+``dihedral periodic``       Single style: ``potentials.dihedral.Charmm`` (one row per nonzero term)
+                            Mixed block: live Fourier sum per geometry
+``dihedral charmm``         Single style: ``potentials.dihedral.Charmm``
+                            Mixed block: live Fourier sum per geometry
 ``improper cvff``           ``potentials.improper.Cvff``
 ``improper periodic``       ``potentials.improper.Cvff`` (molpy converts it exactly)
 ``improper harmonic``       ``potentials.improper.Harmonic``
 ==========================  ===========================================
+
+Mixed bonded blocks return live evaluator components. Run these locally
+without the MPI launcher, which cannot transport live components.
 
 The class2 pair uses sixthpower mixing and preserves explicit IJ rows.
 Its molpy force field supplies both special-weight triples and the LJ tail
@@ -122,7 +127,8 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
     explicit source IDs. Labels and IDs must agree when supplied together.
     A mixed block retains its row order and source IDs, with one geometry
     per periodic dihedral even when several terms contribute. Mount all
-    returned evaluators on the same driver and run the returned frame.
+    returned evaluators on the same driver and run the returned frame
+    locally without the MPI launcher when a block mixes styles.
     Recompile when the assignment changes.
 
     Parameters

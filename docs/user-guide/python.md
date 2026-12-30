@@ -1830,7 +1830,7 @@ which force field it is reading:
 | `pair lj/class2` with `coul/long/pme` | `potentials.pair.LJClass2CoulLong` and `longrange.KSpacePPPM`, sharing one Ewald `alpha`; pass `kspace_accuracy` and `kspace_order` |
 | `bond harmonic`, `angle harmonic` | `atv.potentials.bond.Harmonic`, `potentials.angle.Harmonic` |
 | `dihedral opls` / `multi/harmonic` | `potentials.dihedral.MultiHarmonic` (molpy converts OPLS exactly to a cosine polynomial) |
-| `dihedral periodic` / `charmm` | `potentials.dihedral.Charmm` (one row per nonzero periodic term) |
+| `dihedral periodic` / `charmm` | Single-style blocks use `potentials.dihedral.Charmm` (one row per nonzero periodic term). Mixed blocks use a live Fourier evaluator that sums the terms on each geometry. |
 | `improper cvff` / `periodic` / `harmonic` | `potentials.improper.Cvff` (periodic converted exactly by molpy) / `potentials.improper.Harmonic` |
 | `bond`, `angle`, `dihedral`, `improper` `class2` | the `Class2` term of the same category (needs the `class2` build module) |
 
@@ -1891,8 +1891,12 @@ label-only types and rejects missing, ambiguous or null keys. IDs must
 lie between 0 and 2147483647. Unused types contribute nothing.
 
 Each mixed block keeps its row and endpoint order, even for two rows with
-the same endpoints. A periodic dihedral in a mixed block sums all its
-terms on one geometry. CHARMM dihedrals require zero 1–4 weight. Supply
+the same endpoints. The compiler returns live components for mixed blocks.
+Run them locally, as in the example above. The MPI launcher can transport
+single-style CHARMM parameters but cannot send these live components to
+other ranks.
+
+CHARMM dihedrals require zero 1–4 weight. Supply
 pair weights separately with `ff.set_special_bonds`. An unstyled bond
 graph can still define pair exclusions. Assignments are static, so
 recompile after changing definitions or adding a new type.

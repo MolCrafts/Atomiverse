@@ -7,6 +7,9 @@
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
+#ifdef ATV_HAS_EVALUATE
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#endif
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
@@ -31,16 +34,12 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-ATV_PERF_CASE(s, {"md.hybrid-bonded-cpu",
-                  Backend::cpu,
-                  Scope::steady_loop,
-                  "Interleaved bond, angle, dihedral and improper styles in an LJ chain melt",
-                  {"periodic"}})
+constexpr int length = 25;
+constexpr int n = length * 40 * 50;
+
+void prepare_hybrid_melt(auto& driver, cpu::Frame& initial)
 {
-    constexpr int length = 25;
-    constexpr int n = length * 40 * 50;
     const double spacing = std::cbrt(1.0 / 0.8);
-    cpu::Frame initial(n);
     initial.box = cpu::Box::orthorhombic(length * spacing, 40 * spacing, 50 * spacing);
     for (int i = 0; i < n; ++i)
     {
@@ -72,17 +71,15 @@ ATV_PERF_CASE(s, {"md.hybrid-bonded-cpu",
         }
     }
     initial.build_special_list();
-    cpu::md::MD md;
-    md.set_units("lj");
-    md.set_integrator(cpu::md::VelocityVerlet{0.0002});
-    md.set_neighbor(cpu::NeighborList<>{2.5, 0.3});
+    driver.set_units("lj");
+    driver.set_neighbor(cpu::NeighborList<>{2.5, 0.3});
     using Types = cpu::internal::BondedTypes;
     const auto attach = [&](auto first, auto second, int key) {
         auto types = std::make_shared<Types>(std::vector<std::array<int, 3>>{{1, 0, 0}, {2, 1, key}});
         Types::assign(types, first, 0);
         Types::assign(types, second, 1);
-        md.set_evaluator(std::move(first));
-        md.set_evaluator(std::move(second));
+        driver.set_evaluator(std::move(first));
+        driver.set_evaluator(std::move(second));
     };
     constexpr double rad = std::numbers::pi / 180;
     attach(cpu::BondHarmonic{{42}, {1.19}}, cpu::BondClass2{{{2, 1.34, 32, -2, 1.5}}}, 2);
@@ -94,7 +91,19 @@ ATV_PERF_CASE(s, {"md.hybrid-bonded-cpu",
     cpu::PairLJCut pair({{0, 0, 1, 1}}, 2.5);
     pair.set_special_bonds(0, 0, 0.5);
     pair.set_energy_shift(false);
-    md.set_evaluator(std::move(pair));
+    driver.set_evaluator(std::move(pair));
+}
+
+ATV_PERF_CASE(s, {"md.hybrid-bonded-cpu",
+                  Backend::cpu,
+                  Scope::steady_loop,
+                  "Interleaved bond, angle, dihedral and improper styles in an LJ chain melt",
+                  {"periodic"}})
+{
+    cpu::Frame initial(n);
+    cpu::md::MD md;
+    prepare_hybrid_melt(md, initial);
+    md.set_integrator(cpu::md::VelocityVerlet{0.0002});
     md.build();
     advance(md, initial, 5);
     s.check_oracle("warm_energy", initial.meta.get(kEnergy), 196245.44850046048, 0, 1e-8, "lj",
@@ -113,4 +122,26 @@ ATV_PERF_CASE(s, {"md.hybrid-bonded-cpu",
     s.metric("potential", energy, "lj");
     s.check_invariant("energy", std::isfinite(energy) ? 0 : 1, 0, "count", "Finite energy after integration");
 }
+
+#ifdef ATV_HAS_EVALUATE
+ATV_PERF_CASE(s, {"md.hybrid-bonded-evaluate-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "One force evaluation on the initial 50000-bead hybrid melt",
+                  {"periodic"}})
+{
+    cpu::Frame frame(n);
+    cpu::Evaluate eval;
+    prepare_hybrid_melt(eval, frame);
+    eval.build();
+    Timer timer(s, eval, frame, 1);
+    timer.warmup();
+    timer.measure();
+    s.metric("atoms", n, "atoms");
+    const double energy = frame.meta.get(kEnergy);
+    s.metric("potential", energy, "lj");
+    s.check_oracle("energy", energy, 196254.10486175749, 0, 1e-8, "lj",
+                   "LAMMPS 22 Jul 2025 Update 4, initial 50000 beads as above, run 0, unnormalized pe");
+}
+#endif
 } // namespace

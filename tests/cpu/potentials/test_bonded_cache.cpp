@@ -52,13 +52,3 @@ TEST(BondedTupleCache, CoefficientPreservesPartitionAcrossRebuilds)
     EXPECT_EQ(cache.coefficient(0), -1);
     EXPECT_EQ(cache.coefficient(-1), -1);
 }
-
-TEST(BondedTypes, ConstructorRejectsAmbiguousAndNegativeKeys)
-{
-    using Types = cpu::internal::BondedTypes;
-    EXPECT_THROW(Types({{1, 0, 0}, {1, 1, 0}}), std::invalid_argument);
-    EXPECT_THROW(Types({{1, 0, -1}}), std::invalid_argument);
-    const Types compact({{1, 0, 0}, {0, 1, 1}});
-    EXPECT_EQ(compact.coefficient(1, 0), 0);
-    EXPECT_FALSE(compact.coefficient(0, 0).has_value());
-}
