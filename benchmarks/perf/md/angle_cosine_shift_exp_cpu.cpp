@@ -1,5 +1,11 @@
 // atv_perf run --case md.angle-cosine-shift-exp-cpu --size 37 --steps 10 --threads 1
 // --warmup 1 --repeats 5 --artifacts snapshots --json result.json
+// 50,653 beads in 1,369 periodic chains, 47,915 alternating bends, density 0.8,
+// unshifted LJ cutoff 2.5, skin 0.3, unit special weights. One AMD EPYC 9655
+// thread, best of five warmed batches of ten calls on the same frozen melt.
+// Native 0.143874 s. Python Evaluate.run 0.371263 s alternating with LAMMPS
+// 22 Jul 2025 Update 4 run 0 pre yes post no 0.979591 s.
+
 #include "atomiverse/cpu/potentials/angle_cosine_shift_exp.h"
 #include "chain_melt.h"
 #include "snapshot.h"

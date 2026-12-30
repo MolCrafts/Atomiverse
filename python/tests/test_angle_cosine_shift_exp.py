@@ -82,7 +82,7 @@ def _bend(md, points, shape, degrees, row):
 
 
 @pytest.mark.parametrize("md", [False, pytest.param(True, marks=needs("ATV_BUILD_MD"))])
-@pytest.mark.parametrize("index,shape", enumerate([0.0, 0.0009, -0.0009, 0.001, -0.001, 0.005, 8.0, -4.0]))
+@pytest.mark.parametrize("index,shape", list(enumerate([0.0, 0.0009, -0.0009, 0.001, -0.001, 0.005, 8.0, -4.0])))
 def test_run_on_either_side_of_minimum(md, index, shape):
     # Rows 0–15 alternate between angles below and above 107 degrees.
     for offset, end in enumerate((_RIGHT, _OTHER)):
