@@ -237,6 +237,16 @@ TEST(Dfpt, EwaldDynamicalMatrixIsInvariantUnderLatticeImageShift)
     }
 }
 
+// Kohn sum rule for a one-component Coulomb crystal in a uniform background.
+// At nonzero q the trace is the squared plasma frequency times the ion mass.
+TEST(Dfpt, EwaldDynamicalMatrixQHasPlasmaTrace)
+{
+    const auto box = cpu::Box::cubic(5);
+    const auto c = ewald_dynamical_matrix_q({{0, 0, 0}}, {2}, box, {.13, .21, -.07});
+    const double side = 5 * units::kAngstromInBohr;
+    EXPECT_NEAR((c[0] + c[4] + c[8]).real(), 16 * units::pi / (side * side * side), 1e-10);
+}
+
 TEST(Dfpt, EwaldDynamicalMatrixQHasRawAtomicImageGaugeCovariance)
 {
     const cpu::Box box = cpu::Box::cubic(5);

@@ -72,6 +72,23 @@ The case times `RKS.calc_forces` with the `rho_sigma` exchange callback on
 18 parallel waters 4 Å apart (STO-3G, Fine grid). It checks the energy and
 force norm against the PySCF 2.15.1 values for the same functional.
 
+### Harmonic phonon mesh
+
+Build with `ATV_BUILD_VIB`, `ATV_BUILD_PYTHON` and `ATV_BUILD_BENCHMARKS` enabled.
+The configured Python interpreter needs NumPy, molpy and the matching Atomiverse
+package on its import path. The case times one `atv.vibration.phonon_thermodynamics`
+call for 32 sites (96 branches), a 20 × 20 × 20 mesh and 30 temperatures from
+10 to 300 K. Interpreter startup and mesh construction precede warm-up.
+
+```bash
+build/perf/bin/atv_perf run --case vibration.phonon-harmonic-thermodynamics-cpu --threads 1 --repeats 3
+```
+
+The public call took 0.095362 s on one AMD EPYC 9655 thread (Python 3.12.3,
+NumPy 2.5.5, best of three after warm-up). The SI-2019 oscillator partition
+function gives 1.8450560502 eV/cell and 0.006058568024 eV/(cell K) at 300 K.
+This closed form has no comparison time.
+
 ## Next to another program
 
 **`suite.csv` is the plan.** One row per case, measured or not:

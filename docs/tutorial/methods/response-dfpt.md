@@ -21,7 +21,7 @@ dispersions are on [response-phonons.md](response-phonons.md#fd-phonon-supercell
 Record of the comparison with the reference program: [`regressions/response/dfpt/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/dfpt).
 Every section requires the PW module (`ATV_BUILD_PW=ON`).
 
-## Python at Γ
+## Python at Γ and finite q
 
 Run this example from the repository root with the PW extension installed.
 The phonon wavevector is Γ even though the electronic mesh has eight points.
@@ -57,9 +57,49 @@ print(result.frequencies)
 print(result.force_constants[0, 3])  # Si 0 x, Si 1 x
 ```
 
-Use pure LDA or GGA and norm-conserving potentials without a nonlinear
-core correction. Python
-keeps the wavevector at Γ. Use `set_convergence` and `set_max_iter` for
+Use norm-conserving potentials without a nonlinear core correction.
+DFPT omits the second derivatives of the Grimme D2 energy, so `compute`
+raises `ValueError` before the SCF solve at Γ and at every finite q if
+the method uses `dispersion=atv.pw.D2()`. Omit `dispersion` for uncorrected
+phonons.
+
+**Direct finite q requires LDA**, as in the LSDA example below. Pure GGA
+such as PBE works at Γ and at wavevectors that fold into a small supercell.
+The direct GGA kernel lacks the \(i\mathbf q\) terms in the response
+gradient and flux divergence, so `compute` rejects that combination.
+
+Supply three finite coordinates in the reciprocal basis of the input cell.
+The solver treats the wavevector as Γ when every component has magnitude
+below \(10^{-14}\). Otherwise Python requires fixed occupations.
+The read-only `q_frac` property returns a copy.
+
+```python
+phonon.set_q((0.13, 0.21, 0.0))
+wave = phonon.compute(pw, frame)
+if not (wave.scf_converged and wave.response_converged):
+    raise RuntimeError("Unconverged finite-q phonons")
+C = wave.force_constants + 1j * wave.force_constants_imag
+print(phonon.q_frac, C[0, 3], wave.max_asymmetry)
+phonon.set_q((0.0, 0.0, 0.0))  # return to Gamma
+```
+
+For a small commensurate supercell the electronic mesh and explicit FFT grid
+apply to the expanded cell. For example, at `(0.5, 0, 0)` use a Γ-centered
+`(1, 2, 2)` electronic mesh and `pw.set_grid([40, 20, 20])` to match the
+primitive settings above. If two atoms of the same element use different
+potentials, supply `atoms.pw_species` once on the primitive Frame. Each
+image retains the same zero-based indices into `pw.potentials`.
+
+A fixed spin multiplicity also applies to the **entire expanded cell**.
+To preserve the primitive spin populations in \(N\) copies, use
+\(M_{\rm super}=1+N(M_{\rm prim}-1)\), since \(M-1=N_\uparrow-N_\downarrow\).
+For a primitive triplet doubled at `(0.5, 0, 0)`, call
+`pw.set_spin(True, multiplicity=5)` to retain four unpaired electrons.
+Restore `pw.set_spin(True, multiplicity=3)`, the primitive grid and the
+full primitive electronic mesh for direct q or primitive Γ.
+Neither path adds a nonanalytic LO–TO correction.
+
+Use `set_convergence` and `set_max_iter` for
 density convergence, and `set_cg` for the inner linear solves, whose tolerance
 is 1/100 of the density tolerance unless given.
 The input Frame stays unchanged.
@@ -103,18 +143,17 @@ returned. Changing `phonon.set_cg` cannot fix this failure.
 
 When `compute` returns, `scf_converged` reports ground-state convergence and
 `response_converged` covers the density response to every displacement.
-For Gaussian and MP smearing, the latter also requires every inner CG solve
-to converge. For fixed occupations, check the log for `CG not converged`
-even when both flags are true. If you see this warning, increase `max_iter`
-in `phonon.set_cg` and rerun at the same CG tolerance. Use the frequencies
-and force constants only once both flags are true and the warnings are gone.
+For every filling, this flag also requires every inner CG solve to converge.
+If a linear solve stalls, increase `max_iter` in `phonon.set_cg` and rerun
+at the same CG tolerance. Use the frequencies and force constants only
+once both flags are true.
 
 Each result array is an independent NumPy copy. The sorted frequencies
 (cm⁻¹) use tabulated atomic masses and negative signs for imaginary modes.
 No acoustic sum rule is imposed. Both axes of the unweighted force constants
 (eV/Å²) use `3 * atom + axis` with zero-based x, y, z order.
 `force_constants_imag` is zero at Γ. Inspect `max_asymmetry` for the largest
-half-difference between transposed entries before symmetrization.
+half-difference between conjugate-transposed entries before symmetrization.
 
 ## Common setup
 
@@ -155,9 +194,9 @@ Reference: Baroni, de Gironcoli, Dal Corso, Giannozzi, *Rev. Mod. Phys.*
 
 | `q_frac` | Engine path |
 | -------- | ----------- |
-| \(\approx\mathbf{0}\) | Γ Sternheimer (`internal::dfpt_gamma_force_constants`) |
+| \(\max_i \lvert q_i\rvert < 10^{-14}\) | Γ Sternheimer (`internal::dfpt_gamma_force_constants`) |
 | rational, \(n_a n_b n_c\le 8\), \(n_i\le 6\) | supercell Γ-DFPT + IFC Fourier |
-| otherwise | **direct** `internal::dfpt_q_force_constants` on the primitive cell |
+| otherwise | **direct** `internal::dfpt_q_force_constants` on the primitive cell (LDA only) |
 
 A phonon at rational
 \(\mathbf{q} = \tfrac{h}{n_a}\mathbf{b}_1 + \tfrac{k}{n_b}\mathbf{b}_2 + \tfrac{l}{n_c}\mathbf{b}_3\)
@@ -171,16 +210,30 @@ commensurate \(\mathbf{q}\):
 2. Expand the primitive `Frame` with `vib::expand_supercell`.
 3. Run the Γ assembly on the supercell (same response tolerances).
 4. Fourier-transform the supercell IFC with
-   `PhononDispersion::frequencies_at_q` at `q_frac` of the **primitive** cell.
+   `PhononDispersion::force_constants_at_q` at `q_frac` of the **primitive** cell.
 5. Mass-weight and report the primitive \(3N\) branches.
 
-The direct path solves finite-\(q\) Sternheimer on the primitive cell with
-Bloch phases in the Ewald second derivatives (+ ASR) and returns a complex
-Hermitian \(C(\mathbf{q})\); the response density uses the single-\(q\)
-convention (the conjugate sector lives at \(-\mathbf{q}\); no extra TR factor
-of 2). `PW::set_spin(true)` gives the spin-resolved response.
+In the lattice gauge,
+\(C_{ij}(q)=\sum_R\Phi(0i,Rj)\exp(2\pi i q_{\rm frac}\cdot R)\)
+for integer cell translations \(R\). Thus \(C(-q)=C(q)^*\) and
+\(C(q)=C(q)^\dagger\). The direct path solves for the orbital response at
+\(k+q\). Changing \(k\) to \(-k\) in the bra derivative makes it equal to
+the ket derivative on the full time-reversal paired mesh. The complex
+density response is therefore
+\[
+\delta n_q=\frac{2}{\Omega}\sum_{nk} w_k f_{nk} u_{nk}^*\Delta u_{nk,q}.
+\]
+The occupations include spin. The same factor multiplies the nonlocal
+contraction \(\langle\partial_i V\,u|\Delta_j u\rangle\).
+First derivatives use \(G+q\), while two derivatives on the same ionic
+potential carry opposite wavevectors and use \(G\). In the reciprocal
+Ewald sum this gives \(A_{ij}(q)-\delta_{ij}\sum_l A_{il}(0)\), where
+\(A\) differentiates the two charge factors separately. Real-space
+self images contribute the screened Coulomb Hessian times
+\(1-\exp(i\mathbf q\cdot\mathbf R)\).
 
-**XC kernel.** Pure LDA keeps a local \(f_{\mathrm{xc}}\) table. Pure GGA
+**XC kernel.** Pure LDA keeps a local \(f_{\mathrm{xc}}\) table. At Γ,
+including the folded supercell, pure GGA
 (`XCType::PBE` and siblings with `hybrid_exchange_fraction == 0`) applies
 \(K_{\mathrm{xc}}\) by central finite difference of the ground-state
 \(V_{\mathrm{xc}}[n]\) from the same spectral-gradient `XCBuilder` path used in
@@ -202,8 +255,8 @@ are screened jointly,
 \]
 
 with the local collinear \(f_{\mathrm{xc}}^{\sigma\sigma'}\) table for LSDA or
-central FD of `XCBuilder::step_spin` for pure GGA, on Γ/supercell and on the direct
-path alike. All spin sections use `multiplicity = 1`, so
+central FD of `XCBuilder::step_spin` for pure GGA at primitive or supercell Γ.
+All spin sections use `multiplicity = 1`, so
 \(N_\uparrow = N_\downarrow = 4\) for diamond Si (8 valence electrons): the
 collinear framework (two spin channels, spin XC kernel, spin density mixing)
 is fully exercised on a non-magnetic insulator, and at \(M=0\) the spin result
@@ -247,7 +300,8 @@ Marzari–Vanderbilt smearing is not gated by any DFPT section (Fermi–Dirac is
 the e2e path).
 
 **Guards.** `compute` throws `std::invalid_argument` unless `method.xc` is pure
-LSDA or pure GGA (`hybrid_exchange_fraction == 0`) and the method has a scalar NC provider for every element. MP orders 1–3 require restricted Γ. In C++, restricted
+LDA or pure GGA and the method has a scalar NC provider for every element.
+Direct response requires LDA. MP orders 1–3 require restricted Γ. In C++, restricted
 Fermi–Dirac or Gaussian smearing is allowed at Γ and commensurate \(\mathbf{q}\).
 Direct finite-\(q\) and collinear spin accept them only when no band is
 partially filled.
@@ -263,7 +317,7 @@ separate `PW` run stays eV on `kEnergy`).
 | \(C\), \(\mathrm{Re}\,C(q)\) | `force_constants`, shape \([3N,3N]\), index `3·I + α` | eV/Å² |
 | \(\mathrm{Im}\,C(q)\) | `force_constants_imag` (≈0 at Γ) | eV/Å² |
 | \(\max\lvert C-C^\dagger\rvert/2\) | `max_asymmetry` (before Hermitian projection) | eV/Å² |
-| — | `scf_converged`, `response_converged` (ground state and outer density convergence for all \(3N\) perturbations) | bool |
+| — | `scf_converged`, `response_converged` (ground state, inner CG and density convergence for all \(3N\) perturbations) | bool |
 
 ### Common system and code
 
@@ -368,12 +422,12 @@ I/O (an empty UPF throws).
 | [dfpt-metallic-si](#dfpt-metallic-si) | Γ | LSDA | — | FD | ≈ 16.5 s | — |
 | [dfpt-spin-smearing](#dfpt-spin-smearing) | Γ | LSDA | ✓ | FD | ≈ 35 s | — |
 | [dfpt-gga-spin-smearing](#dfpt-gga-spin-smearing) | Γ | PBE | ✓ | FD | 48.3 s | 0.21 |
-| [dfpt-incommensurate-si](#dfpt-incommensurate-si) | (0.3,0,0) | LSDA | — | — | ≈ 7 s | — |
-| [dfpt-spin-incommensurate](#dfpt-spin-incommensurate) | (0.3,0,0) | LSDA | ✓ | — | ≈ 11 s | — |
+| [dfpt-incommensurate-si](#dfpt-incommensurate-si) | (0.3,0,0) | LSDA | — | — | — | — |
+| [dfpt-spin-incommensurate](#dfpt-spin-incommensurate) | (0.3,0,0) | LSDA | ✓ | — | — | — |
 | [dfpt-finite-q-si](#dfpt-finite-q-si) | X | LSDA | — | — | ≈ 43 s | — |
 | [dfpt-gga-finite-q-si](#dfpt-gga-finite-q-si) | X | PBE | — | — | 49.8 s | 0.17 |
 | [dfpt-finite-q-smearing](#dfpt-finite-q-smearing) | X | LSDA | — | FD | ≈ 40 s | — |
-| [dfpt-finite-q-spin-smearing](#dfpt-finite-q-spin-smearing) | (0.3,0,0) | LSDA | ✓ | FD | ≈ 11 s | — |
+| [dfpt-finite-q-spin-smearing](#dfpt-finite-q-spin-smearing) | (0.3,0,0) | LSDA | ✓ | FD | — | — |
 | [dfpt-gga-spin-finite-q-si](#dfpt-gga-spin-finite-q-si) | X | PBE | ✓ | — | 107.9 s | 0.19 |
 | [dfpt-gga-spin-finite-q-smearing](#dfpt-gga-spin-finite-q-smearing) | X | PBE | ✓ | FD | 148.1 s | 0.25 |
 
@@ -687,7 +741,7 @@ For \(\mathbf{q}=(0.3,0,0)\) no integer \(n\le 6\) satisfies
 \(n\cdot 0.3\in\mathbb{Z}\), so the commensurate gate fails and
 `DfptPhonon::compute` runs `internal::dfpt_q_force_constants`: one
 ground-state SCF, \(3N\) complex responses, Hermitian \(C(\mathbf{q})\),
-Hartree + LDA \(f_{xc}\) screening, Bloch-phased Ewald + ASR, KB nonlocal
+Hartree + LDA \(f_{xc}\) screening, Bloch-phased Ewald without ASR, KB nonlocal
 terms. Restricted LSDA, fixed occupations, 1×1×1 k-mesh.
 
 ```cpp
@@ -706,37 +760,32 @@ dfpt.set_mixing(0.2);
 
 ### Accuracy
 
-There is no CP2K \(\omega(q)\) reference, so the gate uses windows around the
-measured ATV spectrum under the minimal twin (Release, OMP=8):
+For the Python example above, Quantum ESPRESSO 7.6 gives the following
+optical frequencies in ascending order without an acoustic sum rule or
+a macroscopic electric field. The comparison uses a 5.43 Å lattice
+constant, 10/40 Ry wavefunction and density cutoffs, fixed occupations,
+and a silicon mass of 28.085 u.
 
-| Quantity | Atomiverse | Oracle / pin | Tol / gate | Notes |
-| -------- | ---------: | -----------: | ---------- | ----- |
-| SCF energy (GS) | **−14.544 Ry** | ATV measured | reported | Minimal twin |
-| \(\omega(q)\) [cm⁻¹] | **692.9, 726.9, 726.9, 944.1, 1023.5, 1023.5** | ATV measured | — | Degenerate pairs (2–3), (5–6) |
-| low-3 \(\lvert\omega\rvert\) | 693, 727, 727 | window | **[400, 900]** cm⁻¹ | Unit / path integrity |
-| high-3 \(\lvert\omega\rvert\) | 944, 1023, 1023 | window | **[700, 1300]** cm⁻¹ | Same |
-| \(n_{\mathrm{imag}}\) | **0** | — | \(\le 0\) | Hard |
-| max asymmetry | ≈ **29.6** eV/Å² | — | \(\le 50\) eV/Å² | Hermitian residual |
-| SCF / response | both converged | — | `true` | Hard |
-| Literature mid-ΓX (LDA) | — | ~100–500 cm⁻¹ acoustic/optic band (converged) | **not** a tight pin | Twin biases **high** at 10 Ry / Γ-only \(k\) |
+| Fractional wavevector | Optical frequencies (cm⁻¹) |
+| --- | --- |
+| Γ | 580.025, 580.025, 580.025 |
+| (½, 0, 0) | 422.987, 480.335, 480.335 |
+| ±(0.13, 0.21, 0) | 492.794, 517.752, 523.456 |
 
-### Performance
-
-ATV wall ≈ 7 s.
-
-### Limitations
-
-- One fractional \(q\) on a **minimal** twin (10 Ry, \(1\times1\times1\)) —
-  spectrum sits high vs Giannozzi mid-ΓX; not a production phonon band.
-- `max_asymmetry` ~ 30 eV/Å² is accepted (≤ 50); tighter hermiticity may need
-  denser response settings.
+The folded unit test uses a smaller 6/24 Ry basis and a 16³ primitive FFT
+grid to keep the test short. Its optical frequencies are 404.436, 446.549
+and 446.549 cm⁻¹. The tests compare each complex entry within
+0.001 eV/Å² and each optical branch within 1 cm⁻¹. The primitive-cell
+energy is −7.805172795 Ha. These checks establish agreement at the same
+discretization. Converge the basis, electronic mesh and quadrature for
+the material of interest.
 
 ## dfpt-spin-incommensurate — Incommensurate q, collinear spin, LSDA {#dfpt-spin-incommensurate}
 
 Collinear-spin response on the direct finite-\(q\) path
 at \(\mathbf{q}=(0.3,0,0)\), closed-shell \(M=0\). The
-collinear twin of [dfpt-incommensurate-si](#dfpt-incommensurate-si); the
-acceptance is identity with that restricted spectrum plus the same windows.
+collinear twin of [dfpt-incommensurate-si](#dfpt-incommensurate-si); compare
+the two spectra at identical cutoffs, grids and convergence thresholds.
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
@@ -753,23 +802,6 @@ dfpt.set_max_iter(120);
 dfpt.set_cg(200, 1e-8);
 dfpt.set_mixing(0.2);
 ```
-
-### Accuracy
-
-Measured (Release, OMP=8):
-
-| Quantity | Atomiverse / pin | Oracle / twin | Tol / gate | Notes |
-| -------- | ---------------: | ------------: | ---------- | ----- |
-| \(\omega(q)\) [cm⁻¹] | **692.90, 726.85, 726.85, 944.07, 1023.46, 1023.46** | restricted twin same within **0.1** cm⁻¹ (`dfpt-incommensurate-si`) | identity \(M=0\) | 6 branches ascending |
-| \(\lvert\omega\rvert\) sorted | 693, 727, 727, 944, 1023, 1023 | — | low-3 ∈ [400, 900]; high-3 ∈ [700, 1300] | unit-disaster windows |
-| \(n_{\mathrm{imag}}\) | **0** | 0 | \(\le 0\) | no soft instability at pin |
-| max asymmetry \(A\) | ≈ **29.6** eV/Å² | — | \(\le 50\) | before Hermitian projection |
-| SCF / response | both converged | required | flags true | ground-state + \(3N\) responses |
-| Literature mid-ΓX | biased **high** (10 Ry, Γ-\(k\)) | Giannozzi *et al.* PRB **43**, 7231 (1991) | not a hard pin | minimal twin, not quantitative LDA |
-
-### Performance
-
-ATV wall ≈ 11 s.
 
 ## dfpt-finite-q-si — Commensurate q = X, restricted LSDA {#dfpt-finite-q-si}
 
@@ -855,8 +887,9 @@ CP2K 2026.1, revision `85b8a9b49c`.
 
 ### Limitations
 
-- No dedicated incommensurate-\(q\) GGA pin (the direct path shares the
-  kernel code).
+- The supercell uses ordinary derivatives of periodic fields. For direct
+  response the ground state still uses \(iG\), but the response requires
+  \(i(G+q)\) even at \(G=0\). Direct GGA is excluded.
 
 ## dfpt-finite-q-smearing — Commensurate q = X, restricted metallic smearing {#dfpt-finite-q-smearing}
 
@@ -909,8 +942,7 @@ Collinear spin with Fermi–Dirac smearing on the **direct** finite-\(q\) path
 (`internal::dfpt_q_force_constants` → `dfpt_q_spin_impl`) at
 \(\mathbf{q}=(0.3,0,0)\): spin-resolved Sternheimer with projector on bands
 with \(f\ge 10^{-8}\) at \(\mathbf{k}+\mathbf{q}\), occupation weights from the
-ground-state \(f_{\sigma nk}\) at the shared \(\mu\), no \(\delta\mu\). Gates
-freeze ATV spectra on the same Hamiltonian as the fixed-occupation
+ground-state \(f_{\sigma nk}\) at the shared \(\mu\), no \(\delta\mu\). Compare with the fixed-occupation
 [dfpt-spin-incommensurate](#dfpt-spin-incommensurate). The commensurate
 spin + smear path is covered by
 [dfpt-finite-q-smearing](#dfpt-finite-q-smearing) at X and
@@ -926,28 +958,6 @@ method.set_convergence(1e-6);
 method.set_mixing(0.4);
 // dfpt: incommensurate response settings (set_q({0.3, 0, 0}), 1e-4 / 0.2 / 1e-8 / 120)
 ```
-
-### Accuracy
-
-Release, OMP=8:
-
-| Quantity | Pin | Tol / gate | Notes |
-| -------- | --: | ---------- | ----- |
-| \(\omega(\mathbf{q})\) [cm⁻¹] | **692.90, 726.85, 726.85, 944.07, 1023.46, 1023.46** | — | measured ATV print |
-| \(\lvert\omega\rvert\) low 3 | 693, 727, 727 | ∈ **[400, 900]** | unit-disaster window |
-| \(\lvert\omega\rvert\) high 3 | 944, 1023, 1023 | ∈ **[700, 1300]** | same |
-| \(n_{\mathrm{imag}}\) | **0** | \(\le 0\) | no soft modes on this twin |
-| Asymmetry \(\max\lvert C-C^\dagger\rvert/2\) | **29.6 eV/Å²** | \(\le 50\) | pre-Hermitian projection |
-| Twin match | identical print to `dfpt-spin-incommensurate` | printed precision | gapped FD fill |
-
-**CP2K sketch** (not an absolute twin): Quickstep GPW, PADE/LDA, GTH-PADE +
-DZVP-MOLOPT-SR-GTH (Si q4), LSD / unrestricted multiplicity 1, SMEAR
-FERMI_DIRAC \(T_e \approx 3158\) K (\(\approx 0.02\) Ry \(k_B T\)), fractional
-\(\mathbf{q}\approx(0.3, 0, 0)\) or the closest commensurate mesh.
-
-### Performance
-
-ATV wall ≈ 11 s: 2-atom primitive, 6 responses × 2 spin, OMP=8; ≤ 60 s budget.
 
 ## dfpt-gga-spin-finite-q-si — Commensurate q = X, collinear spin × pure GGA {#dfpt-gga-spin-finite-q-si}
 
@@ -990,8 +1000,7 @@ CP2K 2026.1, revision `85b8a9b49c`.
 
 ### Limitations
 
-- No incommensurate-\(q\) joint spin-GGA pin (shared code with
-  `dfpt_q_spin_impl`).
+- Spin GGA requires primitive or supercell Γ.
 
 ## dfpt-gga-spin-finite-q-smearing — Commensurate q = X, collinear spin × pure GGA × smearing {#dfpt-gga-spin-finite-q-smearing}
 
@@ -1037,4 +1046,4 @@ CP2K 2026.1, revision `5e54ba2`.
 
 ### Limitations
 
-- No incommensurate-\(q\) joint spin-GGA × smear pin (shared code).
+- Spin GGA with smearing also requires primitive or supercell Γ.
