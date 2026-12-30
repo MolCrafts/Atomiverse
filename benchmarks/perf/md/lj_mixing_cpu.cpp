@@ -10,13 +10,15 @@
 // (native, Python MD.run, LAMMPS) were (1.11980, 1.09916, 2.49422) for LJ
 // and (3.49002, 3.81360, 8.81894) for LJ with screened Coulomb and PPPM.
 //
-// Single points on the same 46,656 atoms, with the same cutoffs, skin, PPPM mesh and CPU.
-// atv_perf run --case md.lj-mixing-evaluate-cpu --variant sixthpower --size 36 --threads 1
-// Use md.lj-mixing-long-evaluate-cpu for the charged system. Alternate five warmed
-// Evaluate.run(frame) and LAMMPS 22 Jul 2025 Update 4 run 0 pre yes post no calls,
-// including pair and neighbor setup. One busy thread each, one-minute load 174–183.
-// Best seconds (native, Python, LAMMPS) were (0.031024, 0.037976, 0.069782) for LJ
-// and (0.087954, 0.097174, 0.208906) with PPPM. Time the fused table 12 command above.
+// Single points at density 0.8 on AMD EPYC 9655 with the same cutoffs, skin and PPPM mesh.
+// atv_perf run --case md.lj-mixing-evaluate-cpu --variant sixthpower --size 62 --threads 1
+// atv_perf run --case md.lj-mixing-long-evaluate-cpu --variant sixthpower --size 44 --threads 1
+// Use the snapshot procedure above. Run five trials, alternating warmed native calls,
+// Python Evaluate.run(frame) and LAMMPS 22 Jul 2025 Update 4 run 0 pre yes post no.
+// Each call includes pair and neighbor setup.
+// One busy thread each, one-minute load 127–178. Best seconds (native, Python, LAMMPS)
+// were (0.153392, 0.161274, 0.216793) for 238,328 atoms with LJ
+// and (0.123363, 0.146742, 0.198600) for 85,184 atoms with PPPM and table 12.
 // For force accuracy replay the charged case with analytic erfc and full-precision 4π
 // as in python/tests/test_pppm.py (0.5 Coulomb cutoff plus Lepton to 2.75, alpha 0.9).
 
