@@ -9,9 +9,10 @@ namespace ATV::internal
 
 // Geometry has already rejected vanishing plane normals. Keep separate
 // products and sums here: nearly planar virials amplify rounding in F.
-ATV_GEOM_HD inline double cvff_force(const dihedral_geom::Geometry& g, double K, int n, double sign, double& f1x,
-                                     double& f1y, double& f1z, double& f2x, double& f2y, double& f2z, double& f3x,
-                                     double& f3y, double& f3z, double& f4x, double& f4y, double& f4z)
+template <class Law>
+ATV_GEOM_HD inline double cosine_force(const dihedral_geom::Geometry& g, Law law, double& f1x, double& f1y, double& f1z,
+                                       double& f2x, double& f2y, double& f2z, double& f3x, double& f3y, double& f3z,
+                                       double& f4x, double& f4y, double& f4z)
 {
     // The first leg points from atom 2 to atom 1 in the CVFF convention.
     const double ux = -g.b1x;
@@ -43,42 +44,10 @@ ATV_GEOM_HD inline double cvff_force(const dihedral_geom::Geometry& g, double K,
     const double hj = h * j;
     const double hh = h * h;
     const double jj = j * j;
-    const double c = fmin(1., fmax(-1., (c0 + p * q) * hj));
-    const double x = c * c;
-    // 1 + T_n(c) and half its derivative. The table validates n in [0,6];
-    // n = 0 keeps the start values.
-    double value = 2;
-    double half_derivative = 0;
-    switch (n)
-    {
-    case 1:
-        value = 1 + c;
-        half_derivative = 0.5;
-        break;
-    case 2:
-        value = 2 * x;
-        half_derivative = 2 * c;
-        break;
-    case 3:
-        value = (4 * x - 3) * c + 1;
-        half_derivative = 6 * x - 1.5;
-        break;
-    case 4:
-        value = 8 * (x - 1) * x + 2;
-        half_derivative = (16 * x - 8) * c;
-        break;
-    case 5:
-        value = ((16 * x - 20) * x + 5) * c + 1;
-        half_derivative = (40 * x - 30) * x + 2.5;
-        break;
-    case 6:
-        value = ((32 * x - 48) * x + 18) * x;
-        half_derivative = (96 * (x - 1) * x + 18) * c;
-        break;
-    default:
-        break;
-    }
-    const double a = 2 * K * sign * half_derivative;
+    const double raw = (c0 + p * q) * hj;
+    const double c = fmin(1., fmax(-1., raw));
+    double a = 0;
+    const double energy = law(c, raw, a);
     const double ca = c * a;
     const double y = hj * a;
     const double a11 = ca * su * hh;
@@ -97,7 +66,52 @@ ATV_GEOM_HD inline double cvff_force(const dihedral_geom::Geometry& g, double K,
     project(ux, vx, wx, f1x, f2x, f3x, f4x);
     project(uy, vy, wy, f1y, f2y, f3y, f4y);
     project(uz, vz, wz, f1z, f2z, f3z, f4z);
-    return K * (sign < 0 ? 2 - value : value);
+    return energy;
+}
+
+ATV_GEOM_HD inline double cvff_force(const dihedral_geom::Geometry& g, double K, int n, double sign, double& f1x,
+                                     double& f1y, double& f1z, double& f2x, double& f2y, double& f2z, double& f3x,
+                                     double& f3y, double& f3z, double& f4x, double& f4y, double& f4z)
+{
+    auto polynomial = [=](double c, double, double& a) {
+        const double x = c * c;
+        // 1 + T_n(c) and half its derivative. The table validates n in [0,6];
+        // n = 0 keeps the start values.
+        double value = 2;
+        double half_derivative = 0;
+        switch (n)
+        {
+        case 1:
+            value = 1 + c;
+            half_derivative = 0.5;
+            break;
+        case 2:
+            value = 2 * x;
+            half_derivative = 2 * c;
+            break;
+        case 3:
+            value = (4 * x - 3) * c + 1;
+            half_derivative = 6 * x - 1.5;
+            break;
+        case 4:
+            value = 8 * (x - 1) * x + 2;
+            half_derivative = (16 * x - 8) * c;
+            break;
+        case 5:
+            value = ((16 * x - 20) * x + 5) * c + 1;
+            half_derivative = (40 * x - 30) * x + 2.5;
+            break;
+        case 6:
+            value = ((32 * x - 48) * x + 18) * x;
+            half_derivative = (96 * (x - 1) * x + 18) * c;
+            break;
+        default:
+            break;
+        }
+        a = 2 * K * sign * half_derivative;
+        return K * (sign < 0 ? 2 - value : value);
+    };
+    return cosine_force(g, polynomial, f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z);
 }
 
 struct PeriodicView

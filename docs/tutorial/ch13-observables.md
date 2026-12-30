@@ -45,6 +45,73 @@ uses blocks longer than the relevant correlation time. More frequent
 output may add little independent information. Longer sampling reduces
 statistical error, not finite-size effects or bias in the force model.
 
+## Configurational temperature in equilibrium
+
+A periodic canonical fluid offers a temperature check independent of velocity.
+Write $N=\sum_i|\mathbf F_i|^2$ for the squared **net** interaction forces
+and $D=\sum_i\nabla_i^2 U$ for the trace of the potential Hessian. Each
+unordered radial pair contributes $2(\phi''+2\phi'/r)$ to $D$.
+For continuous forces the integral of
+$\nabla\cdot(e^{-U/(k_B T)}\nabla U)$ vanishes by periodicity. Hence
+$\langle N\rangle=k_B T\langle D\rangle$.
+
+The example uses a shifted Born potential
+$\phi=A e^{(R-r)/\rho}-1/r^6+B/r^8-\phi_\mathrm{raw}(R)$ inside $R$,
+zero outside. The choices $\rho=R/6$, $A=2/(3R^6)$ and $B=R^2/4$
+make both radial derivatives vanish at $R$. Shifting the energy alone
+can leave a force jump and an extra surface term in the trace.
+Every interaction must supply curvature. Use a neighbor list covering $R$.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+xyz = (np.indices((6, 6, 6)).reshape(3, -1) + 0.5) / np.cbrt(0.8)
+atoms = molpy.Block()
+for axis, values in zip("xyz", xyz):
+    atoms.insert(axis, values.copy())
+atoms.insert("tag", np.arange(1, 217, dtype=np.int32))
+atoms.insert("type_id", np.ones(216, dtype=np.uint32))
+atoms.insert("mass", np.ones(216))
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(6 / np.cbrt(0.8))
+frame["atoms"] = atoms
+
+r = 2.5
+md = atv.md.MD(units="lj")
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
+md.set_neighbor(atv.neighbor.NeighborList(r, 0.3))
+md.set_evaluator(
+    atv.potentials.pair.Born([1], [1], [2 / (3 * r**6)], [r / 6], [r], [1.0], [r**2 / 4], r, energy_shift=True)
+)
+md.set_observer(atv.md.InitVelocity(1.0, 42))
+md.set_thermostat(atv.md.thermostat.CSVR(1.0, 0.1, 0.002, 101))
+obs = atv.md.ConfigurationalTemperature(every=10)
+md.set_observer(obs)
+md.run(frame, 4001)
+md.run(frame, 2000)
+print(obs.samples, obs.temperature, obs.mean_temperature)
+```
+
+With velocity Verlet and `every=10`, the first sample is at completed step 1.
+The cadence continues across calls on an unedited frame. Each call starts
+fresh sums. After 4001 equilibration steps the next call samples steps
+4011 through 6001 in strides of ten. In reduced units $k_B=1$.
+
+- `temperature` is the last $T_{C1}=N/(k_B D)$. Its average can have a
+  finite-size bias because $N$ and $D$ fluctuate together.
+- `mean_temperature` is $T_{\rm CONF}=\sum N/(k_B\sum D)$
+  (Petravic and Delhommelle, JCP **118**, 7477, 2003, Eqs. 5 and 7).
+  To combine calls, weight `mean_force_sq` and `mean_laplacian` by
+  `samples` separately before dividing. A zero denominator gives no estimate.
+
+For a zero-momentum system of $n$ unconstrained particles, compare with
+$2\langle K\rangle/[(3n-3)k_B]$. Use paired samples from independent runs
+and [check the uncertainty](ch11-ensembles.md#from-a-trajectory-to-an-estimate).
+A single short run illustrates the measurement only.
+
 ## Defining an observable
 
 Let a trajectory be the sequence of frames $\{r_i(t), v_i(t)\}$ for atoms $i$ at

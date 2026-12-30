@@ -12,6 +12,14 @@
 namespace ATV
 {
 
+/// @brief Rule for unlisted 12-6 pairs. Mix σ and the two effective LJ cutoffs independently.
+enum class LJCutMix : unsigned char
+{
+    arithmetic, ///< Lorentz–Berthelot, arithmetic lengths and geometric depth.
+    geometric,  ///< Geometric lengths and depth.
+    sixthpower  ///< Waldman–Hagler, sixth-power lengths and size-corrected depth.
+};
+
 /// @brief One Lennard-Jones type-pair coefficient row in public units.
 ///
 /// A row given for `(i, i)` is a diagonal; a row for `(i, j)`, `i != j`, is an
@@ -24,7 +32,7 @@ struct LJTypeCoeff
     double sigma{};   ///< Length scale [Å].
     /// Per-pair LJ cutoff [Å]. Unset on an explicit row means the style's
     /// global cutoff; a pair that has no row at all mixes its cutoff
-    /// arithmetically from the two diagonal cutoffs.
+    /// from the two diagonal cutoffs using the style's mixing rule.
     std::optional<double> cutoff = std::nullopt;
 };
 

@@ -116,6 +116,7 @@ struct GammaProblem
     const GpwDft& cfg;
     const IonicTerms& ions;
     GpwWorkspace& workspace;
+    NonlocalGrid nonlocal{geometry.grid, nonlocal_correlation(cfg.dispersion())};
     int nb;
     int spins;         ///< Number of spin channels.
     double degeneracy; ///< Electrons per filled orbital.
@@ -129,7 +130,6 @@ struct GammaProblem
     std::vector<NetMullikenBlock> net_blocks; ///< +U on net populations.
     SpinPair plus_u_potential;                ///< On gross populations, before the overlap weights [Hartree].
     std::optional<linalg::CanonicalOrth> orth;
-    double dispersion; ///< Of the atoms, or of the last density [Hartree].
     GpwResult result;
 
     GammaProblem(const GpwGeometry& geometry_, const GpwDft& cfg_, const IonicTerms& ions_, GpwWorkspace& workspace_);
@@ -147,7 +147,7 @@ struct GammaProblem
     }
 
     /// Fill @p H and the energy terms of the result from density @p P.
-    /// @return Total energy without dispersion [Hartree].
+    /// @return Total energy including density-dependent nonlocal correlation [Hartree].
     double build(const SpinPair& P, SpinPair& H);
 
     /// Orbitals, levels and density of the Hamiltonians @p H.
@@ -174,7 +174,7 @@ GammaProblem::GammaProblem(const GpwGeometry& geometry_, const GpwDft& cfg_, con
       spins(cfg.is_uks() ? 2 : 1), degeneracy(cfg.is_uks() ? 1.0 : 2.0),
       n_occ{cfg.is_uks() ? cfg.n_alpha() : cfg.n_occ(), cfg.is_uks() ? cfg.n_beta() : 0},
       products(!geometry.product_grid.levels.empty()), trace(ATV::detail::environment("ATV_GPW_TRACE") != nullptr),
-      shells(plus_u_shells(geometry.atoms, cfg.plus_u())), dispersion(ions.dispersion)
+      shells(plus_u_shells(geometry.atoms, cfg.plus_u()))
 {
     StageTimer timer("[gpw setup]");
     m = gamma_matrices(geometry.ao, geometry.atoms, geometry.cell.data(), !cfg.nonperiodic(), cfg.local_pp_on_grid());
@@ -258,27 +258,25 @@ double GammaProblem::potential_(const SpinPair& P)
             rho_beta = density_on_grid(P[1]);
     }
     timer.mark("collocate");
-    const auto nonlocal = nonlocal_correlation(cfg.dispersion());
     double e_local = 0.0;
     const auto take = [&](auto& ks) {
         e_local = ks.e_locgrid;
         result.e_es = ks.e_hartree - ions.self_energy + ions.overlap_energy;
         result.e_xc = ks.e_xc;
-        if (nonlocal)
-            dispersion = ks.e_nl_vdw;
+        result.e_disp = ks.e_nl_vdw;
         workspace.v_es = std::move(ks.v_es);
     };
     if (spins == 1)
     {
         auto ks = ks_grid_build_rks(geometry.grid, rho, ions.density, ions.local_potential, cfg.xc(), cfg.nonperiodic(),
-                                    nonlocal);
+                                    &nonlocal);
         take(ks);
         workspace.veff = std::move(ks.veff);
     }
     else
     {
         auto ks = ks_grid_build_uks(geometry.grid, rho, rho_beta, ions.density, ions.local_potential, cfg.xc(),
-                                    cfg.nonperiodic(), nonlocal);
+                                    cfg.nonperiodic(), &nonlocal);
         take(ks);
         workspace.veff_a = std::move(ks.veff_a);
         workspace.veff_b = std::move(ks.veff_b);
@@ -353,7 +351,7 @@ double GammaProblem::build(const SpinPair& P, SpinPair& H)
     result.e_kinetic = contract(total, m.T);
     result.e_nonlocal = 0.0;
     result.e_loc_sr = contract(total, m.V_pseudo) + e_local;
-    return result.e_kinetic + result.e_loc_sr + result.e_es + result.e_xc + result.e_dftu;
+    return result.e_kinetic + result.e_loc_sr + result.e_es + result.e_xc + result.e_dftu + result.e_disp;
 }
 
 void GammaProblem::store_state(const SpinPair& H)
@@ -375,6 +373,12 @@ void GammaProblem::store_state(const SpinPair& H)
 
 void GammaProblem::add_dispersion(const RealMatrix& P, const RealMatrix& C)
 {
+    if (nonlocal)
+    {
+        nonlocal.finish(result, density_on_grid(P));
+        return;
+    }
+    double dispersion = ions.dispersion;
     if (const auto* refs = ATV::gpw::xdm_references(cfg.dispersion()))
     {
         require_converged(result, cfg.max_iter());
@@ -528,12 +532,6 @@ void DensityMixing::finish_closed_shell_()
     p_.result.H_ks = H_[0];
     // The published density is the one of the orbitals, not the one that built
     // the last potential.
-    if (const auto nonlocal = nonlocal_correlation(p_.cfg.dispersion()))
-    {
-        p_.dispersion = nonlocal_vdw_on_grid(p_.geometry.grid, p_.density_on_grid(p_.result.P), *nonlocal,
-                                             /*potential=*/false)
-                            .energy;
-    }
     p_.add_dispersion(p_.result.P, p_.result.C);
 }
 
@@ -547,7 +545,7 @@ void DensityMixing::finish_spin_(bool converged)
         P_ = {r.P, r.P_beta};
     r.mulliken_spin =
         mulliken_spin_populations(P_[0], P_[1], p_.m.S, p_.shells.tags, static_cast<int>(p_.geometry.atoms.size()));
-    p_.add_dispersion(P_[0] + P_[1]);
+    p_.add_dispersion(r.P + r.P_beta);
 }
 
 // ── Orbital transformation ──────────────────────────────────────────────────
@@ -819,6 +817,7 @@ void ClosedShellOt::move_()
     const RealMatrix& S = p_.m.S;
     RealMatrix C = linalg::lowdin_orthonormalize(ot_parameterize(C_, step_() * direction_, S), S);
     SpinPair H;
+    const double accepted_dispersion = p_.result.e_disp;
     const double e = p_.build({p_.density(C, 0), RealMatrix{}}, H);
     const bool falls = e <= e_total_ + 1e-8;
     const bool rises_little = !conjugate_ && e < e_total_ + 0.05 * std::abs(e_total_);
@@ -827,6 +826,10 @@ void ClosedShellOt::move_()
         H_ = std::move(H);
         e_total_ = e;
         C_ = std::move(C);
+    }
+    else
+    {
+        p_.result.e_disp = accepted_dispersion;
     }
     if (falls)
     {

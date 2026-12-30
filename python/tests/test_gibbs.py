@@ -1,4 +1,4 @@
-"""Fixed-volume transfers against the labeled-particle law and shifted 12–6 force."""
+"""Gibbs trials against the labeled-particle law and shifted 12–6 force."""
 
 import math
 
@@ -33,8 +33,8 @@ def _box(length, tags, points, *, optional=True):
     return frame
 
 
-def _chain(seed, epsilon=1.0):
-    chain = atv.montecarlo.Gibbs(1.0, seed, units="lj")
+def _chain(seed, epsilon=1.0, **options):
+    chain = atv.montecarlo.Gibbs(1.0, seed, units="lj", **options)
     for i in (0, 1):
         chain.set_neighbor(i, atv.neighbor.NeighborList(2.5, 0.3))
         chain.set_evaluator(i, atv.potentials.pair.LJCut(epsilon, 1.0, 2.5))
@@ -187,3 +187,152 @@ def test_run_rebuilds_identity_columns_at_unchanged_populations():
         np.testing.assert_array_equal(atoms["atomic_number"], tags)
         np.testing.assert_array_equal(atoms["mass"], np.asarray(tags) + 0.5)
         np.testing.assert_array_equal(atoms["type_id"], np.asarray(tags) // 11)
+
+
+# Panagiotopoulos (1987), doi:10.1080/00268978700101491, uniform dV.
+# Offline mt19937_64(seed), dV=(2u-1)*width. Shifted 12-6 at T*=1 as above.
+# For each pair scale d by (V'/V)^(1/3), W_ij=d_i F_j. J=(Va'/512)^2 (Vb'/1000)^3.
+@pytest.mark.parametrize(
+    "seed,width,dv,du,jacobian,log_ratio,accepted",
+    [
+        (3, 400, 47.012791698543225, 0.05855609793399541, 1.031726970038908, -0.02732202979361786, True),
+        (1, 400, -292.8986847899738, 3.365721342163131, 0.39577059890543526, -4.2926418734407115, False),
+        (2, 400, 322.88322095519544, 0.11929423280887952, 0.8254718569139231, -0.31109434118167245, False),
+        (1, 2048, -1499.641266124666, None, None, None, False),
+        (2, 2048, 1653.1620912906005, None, None, None, False),
+    ],
+)
+def test_run_volume_shifted_pairs(seed, width, dv, du, jacobian, log_ratio, accepted):
+    chain = _chain(seed, dv_max=width, volume_probability=1.0)
+    a = _box(8, [11, 22], [[1, 1, 1], [1.75, 2, 1]])
+    b = _box(10, [33, 44, 55], [[1, 1, 1], [1, 1.9, 2.2], [5, 5, 5]])
+    scored = chain.run(a, b, 0)
+    assert chain.last is None and chain.attempts == 0
+    before = list(map(_snapshot, scored))
+    out = chain.run(*scored, 1)
+    trial = chain.last
+    assert chain.attempts == 1 and chain.accepts == int(accepted)
+    assert trial["accepted"] == accepted
+    assert trial["donor"] is trial["tag"] is trial["position"] is None
+    assert trial["delta_volume"] == pytest.approx(dv, rel=1e-8)
+    if du is None:
+        assert trial["delta_energy"] is trial["log_ratio"] is None
+    else:
+        assert trial["delta_energy"] == pytest.approx(du, rel=1e-8)
+        assert trial["log_ratio"] == pytest.approx(log_ratio, rel=1e-8)
+        assert math.exp(trial["log_ratio"] + trial["delta_energy"]) == pytest.approx(jacobian, rel=1e-8)
+
+    if accepted:
+        energies = [-0.6698716889974369, -0.3329731181311424]
+        forces = [[1.378179995264744, 1.837573327019659, 0], [0, 0.760701460059889, 1.0142686134131853]]
+        virials = [
+            [-1.0643500054083592, -1.892177787392639, 0, -1.4191333405444793, 0, 0],
+            [0, -0.6737298400116553, -1.1977419377984981, 0, 0, -0.8983064533488736],
+        ]
+    else:
+        energies = [-0.75738120192, -0.30401970314257465]
+        forces = [[1.4366021360025598, 1.91546951467008, 0], [0, 0.6948172986276934, 0.9264230648369244]]
+        virials = [
+            [-1.0774516020019198, -1.91546951467008, 0, -1.43660213600256, 0, 0],
+            [0, -0.625335568764924, -1.1117076778043091, 0, 0, -0.833780758353232],
+        ]
+    for i, frame in enumerate(out):
+        _same(scored[i], before[i])
+        volume = (512, 1000)[i]
+        target = volume + (dv if i == 0 else -dv) if accepted else volume
+        assert frame.box.volume() == pytest.approx(target, rel=1e-8)
+        assert frame.meta["energy"] == pytest.approx(energies[i], rel=1e-8)
+        expected = np.zeros((2 + i, 3))
+        expected[0] = forces[i]
+        expected[1] = -expected[0]
+        actual = np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
+        for values, ref in [(actual, expected), (frame.meta["stress"], np.asarray(virials[i]))]:
+            np.testing.assert_allclose(values, ref, rtol=1e-8, atol=0)
+        if not accepted:
+            _same(frame, before[i])
+            assert frame.box.volume() == scored[i].box.volume()
+            for key in ("energy", "stress"):
+                np.testing.assert_array_equal(frame.meta[key], scored[i].meta[key])
+        for key, column in before[i].items():
+            if key in ("x", "y", "z"):
+                np.testing.assert_allclose(
+                    frame["atoms"][key], column * (target / volume) ** (1 / 3), rtol=1e-8, atol=0
+                )
+            elif key not in ("fx", "fy", "fz"):
+                np.testing.assert_array_equal(frame["atoms"][key], column)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"dv_max": 1.0},
+        {"volume_probability": 0.5},
+        *({"dv_max": w, "volume_probability": 0.5} for w in (0, -1, math.inf, math.nan)),
+        *({"dv_max": 1.0, "volume_probability": p} for p in (0, -1, 1.01, math.inf, math.nan)),
+    ],
+)
+def test_constructor_requires_paired_finite_volume_options(options):
+    with pytest.raises(ValueError, match=r"dv_max|volume_probability"):
+        atv.montecarlo.Gibbs(1.0, 19, units="lj", **options)
+
+
+@pytest.mark.parametrize("width", [1.0, 240.0])
+def test_run_volume_batch_scores_periodic_images_after_rejections(width):
+    # Each pair straddles a face. Its minimum-image distance is always
+    # 1.25 times the cell scale. Shifted 12-6 and its derivative as above.
+    a = _box(8, [11, 22], [[0.5, 1, 1], [7.25, 1, 1]])
+    b = _box(10, [33, 44], [[1, 0.5, 1], [1, 9.25, 1]])
+    chain = _chain(19, dv_max=width, volume_probability=1.0)
+    result = chain.run(a, b, 64)
+    if width == 240.0:
+        assert 0 < chain.accepts < chain.attempts
+    for frame, initial, axis in zip(result, (512, 1000), "xy", strict=True):
+        r = 1.25 * (frame.box.volume() / initial) ** (1 / 3)
+        assert r < 2.5
+        energy = 4 * (r**-12 - r**-6 - 2.5**-12 + 2.5**-6)
+        force = 24 * (2 * r**-13 - r**-7)
+        assert frame.meta["energy"] == pytest.approx(energy, rel=1e-8)
+        np.testing.assert_allclose(frame["atoms"]["f" + axis], [force, -force], rtol=1e-8, atol=0)
+
+
+def test_run_mixed_uses_current_counts_and_volumes_and_replays_split_calls():
+    start = _box(8, [11, 22], [[1, 1, 1], [2, 2, 2]]), _box(8, [33, 44], [[2, 2, 2], [4, 4, 4]])
+    options = {"dv_max": 64.0, "volume_probability": 0.5}
+    split = _chain(19, 0, **options)
+    pair = start
+    accepted = []
+    for _ in range(80):
+        counts = [len(f["atoms"]["tag"]) for f in pair]
+        volumes = [f.box.volume() for f in pair]
+        pair = split.run(*pair, 1)
+        trial = split.last
+        donor, dv = trial["donor"], trial["delta_volume"]
+        if dv is not None:
+            assert donor is trial["tag"] is trial["position"] is None
+            ratio = counts[0] * math.log1p(dv / volumes[0]) + counts[1] * math.log1p(-dv / volumes[1])
+            if trial["accepted"]:
+                volumes[0] += dv
+                volumes[1] -= dv
+                accepted.append("V")
+        elif counts[donor]:
+            recipient = 1 - donor
+            ratio = math.log(counts[donor] * volumes[recipient] / ((counts[recipient] + 1) * volumes[donor]))
+            if trial["accepted"]:
+                counts[donor] -= 1
+                counts[recipient] += 1
+                accepted.append("T")
+        else:
+            assert not trial["accepted"] and trial["log_ratio"] is trial["delta_energy"] is None
+            continue
+        assert trial["log_ratio"] == pytest.approx(ratio, abs=1e-12)
+        assert trial["delta_energy"] == 0
+        assert [len(f["atoms"]["tag"]) for f in pair] == counts
+        np.testing.assert_allclose([f.box.volume() for f in pair], volumes, rtol=1e-12)
+    assert "TVT" in "".join(accepted)
+    full = _chain(19, 0, **options)
+    batch = full.run(*start, 80)
+    assert full.accepts == split.accepts == len(accepted)
+    assert full.last == split.last
+    for x, y in zip(pair, batch, strict=True):
+        assert x.box.volume() == y.box.volume()
+        _same(x, _snapshot(y))
