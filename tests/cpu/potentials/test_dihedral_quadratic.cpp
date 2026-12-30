@@ -90,7 +90,8 @@ TEST_F(DihedralQuadratic, LaunchAccumulatesSignedTorsionsAcrossOverlappingBatche
         const int n = static_cast<int>(deck.xyz.size());
         ASSERT_EQ(deck.xyz.size(), deck.forces.size());
         ASSERT_EQ(deck.coefficients.size() + 3, deck.xyz.size());
-        std::vector<double> stiffness, targets;
+        std::vector<double> stiffness;
+        std::vector<double> targets;
         for (const auto& [k, degrees] : deck.coefficients)
         {
             stiffness.push_back(k);
