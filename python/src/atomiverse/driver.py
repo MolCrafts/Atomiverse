@@ -122,8 +122,9 @@ class Evaluate:
     def set_evaluator(self, method: object, *, multipoles: bool = False, per_atom: bool = False):
         """Mount a method and select optional Frame outputs.
 
-        With KSpaceEwald, per_atom=True requests ewald_energy and the six
-        ewald_virial_* columns in run energy units on a local 3D cell.
+        With KSpaceEwald on a local 3D cell, per_atom=True writes ewald_energy
+        and six extensive ewald_virial_* columns in the Frame's energy unit.
+        A metal run on a real Frame returns all seven in kcal/mol.
         Each run clears earlier Ewald columns before input validation.
 
         One all-electron RHF may publish dipole (x, y, z), traceless quadrupole

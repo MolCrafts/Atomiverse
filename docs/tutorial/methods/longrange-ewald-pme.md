@@ -73,6 +73,9 @@ atoms = frame["atoms"]
 print(atoms["ewald_energy"], atoms["ewald_virial_xy"])
 ```
 
+The site energy and all six extensive virials use the Frame's energy unit.
+For example, a `metal` evaluation on a `real` Frame returns kcal/mol.
+
 For each retained pair of opposite wave vectors, the site weight is
 \(q_i\operatorname{Re}[e^{i\mathbf{k}\cdot\mathbf{r}_i}S(\mathbf{k})^*]\).
 It sums to \(|S(\mathbf{k})|^2\), so the same weight partitions the mode

@@ -121,12 +121,12 @@ void scale_columns(cpu::Frame& out, const PhysicalUnits& from, const PhysicalUni
                     wire_id = kAtom_charge.wire_id;
             }
 #endif
-            const bool induced = wire_id == kDynamicFieldId && col.dtype == ColDType::Acc && col.cols == 1 &&
-                                 cpu::internal::is_induced_dipole(col.key);
-            bool ewald = false;
+            const bool scalar = wire_id == kDynamicFieldId && col.dtype == ColDType::Acc && col.cols == 1;
+            const bool induced = scalar && cpu::internal::is_induced_dipole(col.key);
 #ifdef ATV_HAS_POTENTIALS
-            ewald = wire_id == kDynamicFieldId && col.dtype == ColDType::Acc && col.cols == 1 &&
-                    std::ranges::find(cpu::kAtomEwald, col.key, &ColKey<AccReal>::key) != cpu::kAtomEwald.end();
+            const bool ewald = scalar && cpu::internal::is_ewald_column(col.key);
+#else
+            constexpr bool ewald = false;
 #endif
             if (block_name != "atoms" || (wire_id == kDynamicFieldId && !induced && !ewald))
             {

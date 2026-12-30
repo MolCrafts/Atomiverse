@@ -59,6 +59,8 @@ TOTALS = [
 ]
 XYZ = np.array([[3, 3, 3], [6.4, 4.1, 3.6], [8.2, 7.5, 6.1], [13.3, 5.2, 9.2], [21.8, 4.1, 5.6], [16, 16, 19]])
 KEYS = ["ewald_energy", *["ewald_virial_" + d for d in ("xx", "yy", "zz", "xy", "xz", "yz")]]
+# Exact SI definitions of the elementary charge and Avogadro constant, 4184 J/kcal.
+KCAL_PER_MOL_PER_EV = 1.602176634e-19 * 6.02214076e23 / 4184
 
 
 @pytest.fixture
@@ -78,8 +80,8 @@ def ions():
     return frame
 
 
-def evaluate(*, per_atom=True):
-    sim = atv.Evaluate(units="lj")
+def evaluate(*, per_atom=True, units="lj"):
+    sim = atv.Evaluate(units=units)
     sim.set_neighbor(atv.neighbor.NeighborList(10.0, 0.5))
     sim.set_evaluator(atv.longrange.CoulLong(0.3, 10.0))
     accuracy = np.exp(-1.00001 * (np.pi * 10 / (24 * 0.3)) ** 2)
@@ -108,6 +110,36 @@ def test_run_site_results_by_tag_on_reused_frame(ions):
         stress = np.array(pressure_volume)
         stress[:3] -= np.pi * atoms["charge"].sum() ** 2 / (2 * 24**3 * 0.3**2)
         np.testing.assert_allclose(ions.meta["stress"], stress, rtol=1e-8, atol=0)
+
+
+def test_convert_scales_site_results_and_preserves_source(ions):
+    atv.units.annotate(ions, "metal")
+    evaluate(units="metal").run(ions)
+    original = {key: ions["atoms"][key].copy() for key in KEYS}
+    converted = atv.units.convert(ions, "real")
+    assert ions.meta["units_style"] == "metal"
+    assert converted.meta["units_style"] == "real"
+    for key, values in original.items():
+        np.testing.assert_array_equal(ions["atoms"][key], values)
+        np.testing.assert_allclose(converted["atoms"][key], values * KCAL_PER_MOL_PER_EV, rtol=1e-12, atol=0)
+
+
+def test_convert_rejects_unknown_site_column(ions):
+    atv.units.annotate(ions, "metal")
+    ions["atoms"].insert("ewald_virial_unknown", np.ones(len(XYZ)))
+    with pytest.raises(RuntimeError, match=r"unsupported column 'atoms\.ewald_virial_unknown'"):
+        atv.units.convert(ions, "real")
+
+
+def test_run_writes_site_results_in_frame_units(ions):
+    atv.units.annotate(ions, "real")
+    evaluate(units="metal").run(ions)
+    assert ions.meta["units_style"] == "real"
+    # Reduced Coulomb pins above times k_e in eV Å/e² and the SI eV to kcal/mol factor.
+    scale = 14.399645478487878 * KCAL_PER_MOL_PER_EV
+    expected = REFERENCE[0, ions["atoms"]["tag"] - 1, 1:8]
+    values = np.column_stack([ions["atoms"][key] for key in KEYS])
+    np.testing.assert_allclose(values, expected * scale, rtol=1e-8, atol=0)
 
 
 def test_run_disabled_clears_site_outputs(ions):

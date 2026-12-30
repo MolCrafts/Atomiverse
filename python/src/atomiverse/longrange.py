@@ -61,8 +61,9 @@ boundary between them falls:
     accuracy)`` is a heuristic for ``alpha``.
     In local 3D Evaluate, use ``sim.set_evaluator(method, per_atom=True)``
     to write ``ewald_energy`` (including self and background) and raw
-    ``ewald_virial_*`` (xx, yy, zz, xy, xz, yz) in run energy units.
-    These columns exclude the real-space pair contribution.
+    ``ewald_virial_*`` (xx, yy, zz, xy, xz, yz) in the Frame's energy unit.
+    For example, a ``metal`` run on a ``real`` Frame writes site energies and
+    extensive virials in kcal/mol. These columns exclude real-space pairs.
 
 ``KSpacePPPM``
     The same split with Hockney–Eastwood PPPM and ik

@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <string_view>
 
 #include "atomiverse/cpu/frame/column.h"
 
@@ -19,4 +21,12 @@ inline constexpr std::array<ColKey<AccReal>, 7> kAtomEwald{{
 
 /// @brief Scalar results follow the atom during sorting and return in input row order.
 inline constexpr ColumnSpec kEwaldColumn{ColDType::Acc, 1, ColGroup::Core, 0, kColMigrate | kColWriteBack};
+
+namespace internal
+{
+inline bool is_ewald_column(std::string_view key)
+{
+    return std::ranges::find(kAtomEwald, key, &ColKey<AccReal>::key) != kAtomEwald.end();
+}
+} // namespace internal
 } // namespace ATV::cpu

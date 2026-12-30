@@ -841,7 +841,10 @@ See the [worked example](../tutorial/methods/longrange-ewald-pme.md#per-atom-ene
 After `sim.run(frame)`, read `frame["atoms"]["ewald_energy"]` and
 `ewald_virial_xx`, `ewald_virial_yy`, `ewald_virial_zz`, `ewald_virial_xy`,
 `ewald_virial_xz`, `ewald_virial_yz` from the same block in input tag order.
-All seven columns use energy units and exclude real-space pairs.
+All seven columns use the Frame's energy unit and exclude real-space pairs.
+For example, `Evaluate(units="metal")` writes kcal/mol to a `real` Frame.
+To convert a `metal` result to kcal/mol while keeping the original in eV,
+use `converted = atv.units.convert(frame, "real")`.
 Energy includes self and background contributions. The raw reciprocal
 virial has the sign of pressure times volume and excludes the diagonal
 background term included in `frame.meta["stress"]`.
