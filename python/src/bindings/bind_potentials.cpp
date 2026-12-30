@@ -1285,13 +1285,13 @@ void bind_charged_and_soft_pairs(nb::module_& m)
 
 void bind_bonds_and_torsions(nb::module_& m)
 {
-    nb::class_<cpu::BondFeneExpand, cpu::Component>(
-        m, "BondFeneExpand",
-        "FENE spring and repulsive LJ core at signed r - delta. Per-type K "
-        "(energy/length²), R0 (length), epsilon (energy), sigma and delta "
-        "(length). Exclude bonded LJ pairs. Clamps q below 0.1 and rejects "
-        "q <= -3, r = 0 or r = delta. Local Evaluate and MD only. Device "
-        "clamp warnings are reported at retrieval. Omit delta for zero offset.")
+    nb::class_<cpu::BondFeneExpand, cpu::Component>(m, "BondFeneExpand",
+                                                    "FENE spring and repulsive LJ core at signed r - delta. Per-type K "
+                                                    "(energy/length²), R0 (length), epsilon (energy), sigma and delta "
+                                                    "(length). Exclude bonded LJ pairs. Clamps q below 0.1 and rejects "
+                                                    "q <= -3, r = 0 or r = delta. Local Evaluate and MD only. Device "
+                                                    "clamp warnings are reported at retrieval. "
+                                                    "Omit delta for zero offset.")
         .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, std::vector<double>>(),
              nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"))
         .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, std::vector<double>,

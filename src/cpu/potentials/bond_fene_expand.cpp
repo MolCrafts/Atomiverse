@@ -116,13 +116,20 @@ void BondFeneExpand::compute(const LaunchContext& ctx)
                 Batch dz = displacement(z_ptr);
                 f.box.min_image_batch(dx, dy, dz);
                 const Batch r2 = dx * dx + dy * dy + dz * dz;
-                const bool shifted = a.delta != 0;
-                const Batch r = shifted ? xsimd::sqrt(r2) : Batch(1.);
-                const Batch s = r - a.delta;
-                const Batch s2 = shifted ? s * s : r2;
+                Batch s2 = r2;
+                Batch projection(1.);
+                if (a.delta != 0)
+                {
+                    if (!xsimd::all(r2 > 0.))
+                        return false;
+                    const Batch r = xsimd::sqrt(r2);
+                    const Batch s = r - a.delta;
+                    s2 = s * s;
+                    projection = s / r;
+                }
                 const Batch q = 1. - s2 * a.inv_r02;
                 // Leave warnings and all singular inputs to the scalar path.
-                if (!xsimd::all((r2 > 0.) & (s2 > 0.) & (q >= 0.1)))
+                if (!xsimd::all((s2 > 0.) & (q >= 0.1)))
                     return false;
                 energy += a.spring * xsimd::log(q);
                 Batch factor = -a.k / q;
@@ -135,8 +142,7 @@ void BondFeneExpand::compute(const LaunchContext& ctx)
                     energy += xsimd::select(active, a.four_eps * (b * (b - 1.) + 0.25), Batch(0.));
                     factor += 12. * a.four_eps * b * (b - 0.5) * inv;
                 }
-                if (shifted)
-                    factor *= s / r;
+                factor *= projection;
                 const Batch fx = factor * dx;
                 const Batch fy = factor * dy;
                 const Batch fz = factor * dz;
@@ -180,17 +186,27 @@ void BondFeneExpand::compute(const LaunchContext& ctx)
                 const double r2 = dx * dx + dy * dy + dz * dz;
                 // At zero offset, -2 dU/d(r²) is already the Cartesian multiplier.
                 // With a signed offset the chain rule adds a factor s/r.
-                const bool shifted = a.delta != 0;
-                const double r = shifted ? std::sqrt(r2) : 1.;
-                const double s = r - a.delta;
-                const double s2 = shifted ? s * s : r2;
-                if (!std::isfinite(r2) || r2 == 0 || s == 0)
+                if (!std::isfinite(r2) || r2 == 0)
                 {
                     invalid.store(true, std::memory_order_relaxed);
                     continue;
                 }
+                double s2 = r2;
+                double projection = 1;
+                if (a.delta != 0)
+                {
+                    const double r = std::sqrt(r2);
+                    const double s = r - a.delta;
+                    if (s == 0)
+                    {
+                        invalid.store(true, std::memory_order_relaxed);
+                        continue;
+                    }
+                    s2 = s * s;
+                    projection = s / r;
+                }
                 // The rounded reciprocal of R0² can put q above -3 at equality.
-                if (shifted ? std::abs(s) >= a.max_extension : r2 >= a.max_extension * a.max_extension)
+                if (s2 >= a.max_extension * a.max_extension)
                 {
                     overstretched.store(true, std::memory_order_relaxed);
                     continue;
@@ -211,8 +227,7 @@ void BondFeneExpand::compute(const LaunchContext& ctx)
                     energy_total += a.four_eps * (b * (b - 1) + 0.25);
                     fpair += 12 * a.four_eps * b * (b - 0.5) * inv;
                 }
-                if (shifted)
-                    fpair *= s / r;
+                fpair *= projection;
 
                 const double fx_val = fpair * dx;
                 const double fy_val = fpair * dy;
