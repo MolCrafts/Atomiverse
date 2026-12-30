@@ -1,8 +1,9 @@
-// atv_perf run --case md.bond-table-spline-cpu --size 37 --steps 10 --threads 1 --warmup 1 --repeats 5
+// atv_perf run --case md.bond-table-spline-cpu --size 37 --steps 20 --threads 1 --warmup 1 --repeats 5
 // Seed 20261029, 100 untimed steps at density 0.8. Unshifted LJ cutoff 2.5, skin 0.3, all pair weights one.
-// 50,653 beads, 49,284 alternating bonds. AMD EPYC 9655, one thread. Best of five alternating ten-call batches.
+// 50,653 beads, 49,284 alternating bonds. AMD EPYC 9655, one thread. Best of five alternating samples.
 // LAMMPS 22 Jul 2025 Update 4, run 0 pre yes post no on the exported snapshot.
-// Python Evaluate.run 0.130774 s vs 0.730934 s. Native 0.082276 s vs 1.072018 s (alternate --repeats 1).
+// Native (20 calls, alternating --repeats 1) 0.211546 s vs 1.592960 s.
+// Python Evaluate.run (10 calls) 0.140832 s vs 0.774871 s.
 #include "atomiverse/cpu/potentials/bond_table.h"
 #include "polymer_melt.h"
 #include "snapshot.h"
@@ -68,7 +69,7 @@ ATV_PERF_CASE(s, {"md.bond-table-spline-cpu",
     }
     eval.set_evaluator(cpu::BondTable{radii, energies, forces, 1024, slopes, "spline"});
     eval.build();
-    Timer timer(s, eval, frame, s.steps(10));
+    Timer timer(s, eval, frame, s.steps(20));
     timer.warmup();
     timer.measure();
     s.artifact("snapshot.csv", [&](std::ostream& out) { write_snapshot(out, frame); });
