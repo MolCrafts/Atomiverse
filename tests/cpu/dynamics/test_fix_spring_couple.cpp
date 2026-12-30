@@ -248,7 +248,7 @@ TEST_F(FixSpringCouple, LaunchMatchesLammpsAcrossSplitAndContinuousVerletSteps)
 
         for (int r0 : {1, 9})
         {
-            const auto& steps = pins[crossing][r0 == 9];
+            const auto& steps = pins[crossing ? 1 : 0][r0 == 9 ? 1 : 0];
             for (bool split : {true, false})
             {
                 cpu::Frame frame(initial);
