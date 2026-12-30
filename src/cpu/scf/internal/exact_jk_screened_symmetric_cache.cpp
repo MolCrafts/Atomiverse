@@ -86,9 +86,13 @@ void ExactJK::ScreenedCache::prepare(const ShellBlockPairList& pairs, int n)
         {
             if (upper * bounds[cd] < pairs.threshold)
                 continue;
-            if (runs.empty() || runs.back().c != c || runs.back().last != d)
-                runs.push_back({c, d, d, cd - d});
-            ++runs.back().last;
+            // A screened gap shorter than one SIMD batch contains only
+            // zeros. Span it to share the exchange reductions and scalar
+            // tail across both runs, always within the same ket row.
+            if (runs.empty() || runs.back().c != c || d - runs.back().last >= width)
+                runs.push_back({c, d, d + 1, cd - d});
+            else
+                runs.back().last = d + 1;
         }
         // A gap in this traversal is guaranteed zero in the S8 cache.
         // Borrow just enough of a gap to replace a scalar tail with one
