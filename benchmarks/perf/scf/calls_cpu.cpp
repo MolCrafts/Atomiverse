@@ -106,7 +106,7 @@ Frame diatomic(int number, double bond, int count)
     return frame;
 }
 
-Frame hydroxyl(int count)
+Frame axial_hydroxyl(int count)
 {
     Frame frame = diatomic(8, 0.97, count);
     for (int i = 0; i < 2; ++i)
@@ -533,7 +533,7 @@ ATV_CALL("ks-hessian", waters, 2, {
 // OH + four waters (14 atoms), Cartesian STO-3G (25α,24β), ±1e-4 Bohr, best of five alternating calls.
 // PySCF 2.15.1 used Newton UHF for displacements and a Krylov residual below 1e-12 for the response.
 // AMD EPYC 9655, one thread each. Native 50.4896 s, Python 53.8097 s, PySCF 54.1026 s.
-ATV_CALL("ump2-hessian", hydroxyl, 4, {
+ATV_CALL("ump2-hessian", axial_hydroxyl, 4, {
     const int waters = (frame.nlocal() - 2) / 3;
     UHF hf{BasisSet::STO3G, 5 * waters + 5, 5 * waters + 4};
     hf.set_init_guess(InitGuess::MINAO);
