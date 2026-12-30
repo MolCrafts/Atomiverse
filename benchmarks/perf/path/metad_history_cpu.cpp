@@ -1,6 +1,9 @@
 /// @brief Export and restore a tagged distance bias on a metal-unit LJ liquid.
 // atv_perf run --case path.metad-history-cpu --size 37 --steps 100 --threads 1 --warmup 1 --repeats 5
 // 50,653 atoms, 0.0177/A^3, 0.3 A skin, 1 fs Verlet. Export at call 30,002 and finish with 10,033 hills.
+// AMD EPYC 9655, one thread, best of five after warm-up, load 157-165. Native 1.808582 s.
+// Python MD with NumPy default_rng(20261029) at 240 K and mean velocity removed took 0.872644 s.
+// Python history() took 27.23 us and set_history() took 5.88 us before MD.
 // The analytic Gaussian sum (Barducci et al., PRL 100, 020603, 2008) has no reference runtime.
 #include <utility>
 #include <vector>
