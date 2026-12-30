@@ -1,6 +1,9 @@
 // atv_perf run --case md.hybrid-bonded-cpu --steps 100 --threads 1 --warmup 1 --repeats 1
 // 2,000 chains of 25 beads, reduced density 0.8, LJ cutoff 2.5, skin 0.3.
 // Five steps before the timed trajectory, unshifted pairs, special weights 0/0/0.5.
+// Best of five alternating samples on an AMD EPYC 9655, one thread each.
+// Native 1.208247 s, Python MD.run 1.246943 s (compile separately 0.045109 s).
+// LAMMPS 22 Jul 2025 Update 4, fix nve, dt 0.0002, run 100 post no, 1.236410 s.
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
