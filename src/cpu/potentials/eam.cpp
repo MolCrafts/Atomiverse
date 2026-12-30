@@ -90,7 +90,7 @@ void EAM::unpack_forward_comm(int n, int first, const double* buf)
     if (!coefficients_.empty())
     {
         for (int k = 0; k < n; ++k)
-            std::copy_n(buf + 4 * k, 4, response_[first + k].begin());
+            std::copy_n(buf + 4 * static_cast<std::size_t>(k), 4, response_[first + k].begin());
         return;
     }
     std::copy_n(buf, n, dF_.begin() + first);

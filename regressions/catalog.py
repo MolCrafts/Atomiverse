@@ -1377,6 +1377,27 @@ endVar
 -0.45 0.1 0 -0.8
 """
 FORCE_SYMMETRY = "force-symmetry"
+# Linear channels keep the derivative stencil smooth across knots. The
+# cutoff lies between the third and fourth shells of the distorted salt.
+_CD_EAM = """Synthetic
+UNITS: metal
+One-site alloy
+2 A B
+5 5 6 1.2 5.25
+11 23 5.64 fcc
+0 -1 -2 -3 -4
+.6 .48 .36 .24 .12 0
+17 35 5.64 fcc
+0 -1.5 -3 -4.5 -6
+.75 .6 .45 .3 .15 0
+3 2.4 1.8 1.2 .6 0
+4 3.2 2.4 1.6 .8 0
+5 4 3 2 1 0
+# h
+3 1.2 -.7 .4 .3
+"""
+
+
 # Smooth synthetic ADP channels for the two labels of the salt lattice.
 _ADP = """Synthetic
 UNITS: metal
@@ -1535,7 +1556,7 @@ METHODS = [
     ), _ISOLATED, _PAIRS),
     Method("agni", silicon, classical(5, lambda: atv.potentials.AGNI(_AGNI, {14: "Si"})), frozenset({FORCE_SYMMETRY}), _PAIRS),
     Method("adp", salt, classical(5.0, lambda: atv.potentials.ADP(_ADP, {11: "A", 17: "B"})), _CRYSTAL, _PAIRS),
-    Method("eam-cd", salt, classical(5.5, lambda: atv.potentials.EAM((Path(__file__).resolve().parents[1] / "tests/data/synthetic.cdeam").read_text(), {11: "Fe", 17: "Cr"}, "cdeam")), _CRYSTAL, _PAIRS),
+    Method("eam-cd", salt, classical(5.25, lambda: atv.potentials.EAM(_CD_EAM, {11: "A", 17: "B"}, "cdeam")), _CRYSTAL, _PAIRS),
     Method("tersoff", silicon, classical(3.2, lambda: atv.potentials.Tersoff(_TERSOFF, {14: "Si"})), _CRYSTAL, _PAIRS),
     Method("alchemical-cross-pairs", alchemical_argon, classical(
         4.35,

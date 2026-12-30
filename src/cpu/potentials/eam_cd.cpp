@@ -55,6 +55,137 @@ void EAM::prepare_neighbor_cell(const Frame& frame) const
     response_.resize(capacity);
 }
 
+// Each thread owns one slice of the density sums. Report bad distances
+// after the team has completed both communication phases.
+bool EAM::accumulate_cd(const LaunchContext& ctx, Sums* local) const
+{
+    const auto& frame = ctx.frame;
+    const auto& table = std::get<internal::Setfl>(pot_);
+    const auto& list = *ctx.runtime.md.pair_list;
+    const auto* species = frame.span(kAtom_atomic_number).data();
+    const auto* x = frame.span(kAtom_x).data();
+    const auto* y = frame.span(kAtom_y).data();
+    const auto* z = frame.span(kAtom_z).data();
+    const double limit = cutoff_ * cutoff_;
+    bool valid = true;
+    // Sum_AB phi*(h_i+h_j)/2 = sum_i S_i*h_i/2. S needs no
+    // concentrations, so it travels with the two density sums.
+#pragma omp for schedule(static)
+    for (int row = 0; row < list.inum; ++row)
+    {
+        const int i = list.ilist[row];
+        const int a = table.element(species[i]);
+        const int start = list.firstneigh[i];
+        auto center = local[i];
+        for (int k = start; k < start + list.numneigh[i]; ++k)
+        {
+            const int j = list.neighbors[k];
+            const double dx = x[i] - x[j];
+            const double dy = y[i] - y[j];
+            const double dz = z[i] - z[j];
+            const double rr = dx * dx + dy * dy + dz * dz;
+            if (!(rr > 0) || !std::isfinite(rr))
+            {
+                valid = false;
+                continue;
+            }
+            if (rr >= limit)
+                continue;
+            const double r = std::sqrt(rr);
+            const auto p = table.radius(r);
+            const int b = table.element(species[j]);
+            const double fi = table.density(a).sample(p).value;
+            const double fj = a == b ? fi : table.density(b).sample(p).value;
+            center[0] += fj;
+            local[j][0] += fi;
+            if (b == 1)
+                center[1] += fj;
+            if (a == 1)
+                local[j][1] += fi;
+            if (a + b == 1)
+            {
+                const double phi = table.pair(1).sample(p).value / r;
+                center[2] += phi;
+                local[j][2] += phi;
+            }
+        }
+        local[i] = center;
+    }
+    return valid;
+}
+
+template <bool Forces, bool Stress>
+double EAM::pair_cd(const LaunchContext& ctx, md::ForceRows force, md::Voigt6& virial) const
+{
+    const auto& frame = ctx.frame;
+    const auto& table = std::get<internal::Setfl>(pot_);
+    const auto& list = *ctx.runtime.md.pair_list;
+    const auto* species = frame.span(kAtom_atomic_number).data();
+    const auto* x = frame.span(kAtom_x).data();
+    const auto* y = frame.span(kAtom_y).data();
+    const auto* z = frame.span(kAtom_z).data();
+    const double limit = cutoff_ * cutoff_;
+    double energy = 0;
+#pragma omp for schedule(static)
+    for (int row = 0; row < list.inum; ++row)
+    {
+        const int i = list.ilist[row];
+        const int a = table.element(species[i]);
+        const auto site = response_[i];
+        const int start = list.firstneigh[i];
+        double fx = 0;
+        double fy = 0;
+        double fz = 0;
+        for (int k = start; k < start + list.numneigh[i]; ++k)
+        {
+            const int j = list.neighbors[k];
+            const double dx = x[i] - x[j];
+            const double dy = y[i] - y[j];
+            const double dz = z[i] - z[j];
+            const double rr = dx * dx + dy * dy + dz * dz;
+            if (!(rr > 0 && rr < limit))
+                continue;
+            const double r = std::sqrt(rr);
+            const double inv = 1 / r;
+            const auto p = table.radius(r);
+            const int b = table.element(species[j]);
+            const auto& other = response_[j];
+            const auto radial = table.pair(internal::Setfl::pair_index(a, b)).sample(p);
+            const double phi = radial.value * inv;
+            const double w = a + b == 1 && site[3] != 0 && other[3] != 0 ? .5 * (site[2] + other[2]) : 1;
+            energy += w * phi;
+            if constexpr (Forces || Stress)
+            {
+                const double fi = table.density(a).sample(p).derivative;
+                const double fj = a == b ? fi : table.density(b).sample(p).derivative;
+                const double g = w * (radial.derivative - phi) * inv + site[b == 1] * fj + other[a == 1] * fi;
+                const double scale = -g * inv;
+                const double sx = scale * dx;
+                const double sy = scale * dy;
+                const double sz = scale * dz;
+                if constexpr (Forces)
+                {
+                    fx += sx;
+                    fy += sy;
+                    fz += sz;
+                    force.fx[j] -= sx;
+                    force.fy[j] -= sy;
+                    force.fz[j] -= sz;
+                }
+                if constexpr (Stress)
+                    virial.add_pair(dx, dy, dz, sx, sy, sz);
+            }
+        }
+        if constexpr (Forces)
+        {
+            force.fx[i] += fx;
+            force.fy[i] += fy;
+            force.fz[i] += fz;
+        }
+    }
+    return energy;
+}
+
 template <bool Forces, bool Stress>
 void EAM::evaluate_cd(const LaunchContext& ctx, bool distributed)
 {
@@ -71,10 +202,6 @@ void EAM::evaluate_cd(const LaunchContext& ctx, bool distributed)
         if (table.element(species[i]) < 0)
             throw std::invalid_argument("EAM: map every atomic_number to a file label");
     }
-    const auto* x = frame.span(kAtom_x).data();
-    const auto* y = frame.span(kAtom_y).data();
-    const auto* z = frame.span(kAtom_z).data();
-    const double limit = cutoff_ * cutoff_;
     md::ForcePass pass(ctx);
     const int team = pass.team(list.total_pairs);
     const auto stride = static_cast<std::size_t>(active);
@@ -94,47 +221,8 @@ void EAM::evaluate_cd(const LaunchContext& ctx, bool distributed)
         md::Voigt6 virial;
         auto* local = sums_.data() + stride * tid;
         std::fill_n(local, active, Sums{});
-        // Sum_AB phi*(h_i+h_j)/2 = sum_i S_i*h_i/2. S needs no
-        // concentrations, so it travels with the two density sums.
-#pragma omp for schedule(static)
-        for (int row = 0; row < list.inum; ++row)
-        {
-            const int i = list.ilist[row];
-            const int a = table.element(species[i]);
-            const int start = list.firstneigh[i];
-            auto center = local[i];
-            for (int k = start; k < start + list.numneigh[i]; ++k)
-            {
-                const int j = list.neighbors[k];
-                const double dx = x[i] - x[j], dy = y[i] - y[j], dz = z[i] - z[j];
-                const double rr = dx * dx + dy * dy + dz * dz;
-                if (!(rr > 0) || !std::isfinite(rr))
-                {
-                    invalid.store(true, std::memory_order_relaxed);
-                    continue;
-                }
-                if (rr >= limit)
-                    continue;
-                const double r = std::sqrt(rr);
-                const auto p = table.radius(r);
-                const int b = table.element(species[j]);
-                const double fi = table.density(a).sample(p).value;
-                const double fj = a == b ? fi : table.density(b).sample(p).value;
-                center[0] += fj;
-                local[j][0] += fi;
-                if (b == 1)
-                    center[1] += fj;
-                if (a == 1)
-                    local[j][1] += fi;
-                if (a + b == 1)
-                {
-                    const double phi = table.pair(1).sample(p).value / r;
-                    center[2] += phi;
-                    local[j][2] += phi;
-                }
-            }
-            local[i] = center;
-        }
+        if (!accumulate_cd(ctx, local))
+            invalid.store(true, std::memory_order_relaxed);
         if (workers > 1)
         {
 #pragma omp for schedule(static)
@@ -184,58 +272,7 @@ void EAM::evaluate_cd(const LaunchContext& ctx, bool distributed)
                 ctx.runtime.md.comm->forward_comm(static_cast<ForwardPacker&>(*this));
         }
 #pragma omp barrier
-        const auto force = pass.rows(tid);
-#pragma omp for schedule(static)
-        for (int row = 0; row < list.inum; ++row)
-        {
-            const int i = list.ilist[row];
-            const int a = table.element(species[i]);
-            const auto site = response_[i];
-            const int start = list.firstneigh[i];
-            double fx = 0, fy = 0, fz = 0;
-            for (int k = start; k < start + list.numneigh[i]; ++k)
-            {
-                const int j = list.neighbors[k];
-                const double dx = x[i] - x[j], dy = y[i] - y[j], dz = z[i] - z[j];
-                const double rr = dx * dx + dy * dy + dz * dz;
-                if (!(rr > 0 && rr < limit))
-                    continue;
-                const double r = std::sqrt(rr);
-                const double inv = 1 / r;
-                const auto p = table.radius(r);
-                const int b = table.element(species[j]);
-                const auto& other = response_[j];
-                const auto radial = table.pair(internal::Setfl::pair_index(a, b)).sample(p);
-                const double phi = radial.value * inv;
-                const double w = a + b == 1 && site[3] != 0 && other[3] != 0 ? .5 * (site[2] + other[2]) : 1;
-                energy += w * phi;
-                if constexpr (Forces || Stress)
-                {
-                    const double fi = table.density(a).sample(p).derivative;
-                    const double fj = a == b ? fi : table.density(b).sample(p).derivative;
-                    const double g = w * (radial.derivative - phi) * inv + site[b == 1] * fj + other[a == 1] * fi;
-                    const double scale = -g * inv;
-                    const double sx = scale * dx, sy = scale * dy, sz = scale * dz;
-                    if constexpr (Forces)
-                    {
-                        fx += sx;
-                        fy += sy;
-                        fz += sz;
-                        force.fx[j] -= sx;
-                        force.fy[j] -= sy;
-                        force.fz[j] -= sz;
-                    }
-                    if constexpr (Stress)
-                        virial.add_pair(dx, dy, dz, sx, sy, sz);
-                }
-            }
-            if constexpr (Forces)
-            {
-                force.fx[i] += fx;
-                force.fy[i] += fy;
-                force.fz[i] += fz;
-            }
-        }
+        energy += pair_cd<Forces, Stress>(ctx, pass.rows(tid), virial);
         pass.store(tid, energy, virial);
     }
     if (invalid.load(std::memory_order_relaxed))
@@ -249,13 +286,21 @@ void EAM::evaluate_cd(const LaunchContext& ctx, bool distributed)
 void EAM::launch_cd(const LaunchContext& ctx, bool distributed)
 {
     if (ctx.forces_requested && ctx.stress_requested)
+    {
         evaluate_cd<true, true>(ctx, distributed);
+    }
     else if (ctx.forces_requested)
+    {
         evaluate_cd<true, false>(ctx, distributed);
+    }
     else if (ctx.stress_requested)
+    {
         evaluate_cd<false, true>(ctx, distributed);
+    }
     else
+    {
         evaluate_cd<false, false>(ctx, distributed);
+    }
 }
 } // namespace ATV::cpu
 #endif
