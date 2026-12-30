@@ -467,9 +467,11 @@ D3Result dftd3_pbe(const std::vector<int>& Z, const std::vector<std::array<doubl
 namespace
 {
 
-std::size_t pair_slot(int i, int j)
+// Pack the upper triangle by row, including the diagonal for repeated images.
+// As k increases, the inner loop streams through rows i and j together.
+std::size_t pair_slot(std::size_t i, std::size_t j, std::size_t n)
 {
-    return static_cast<std::size_t>(j) * (j + 1) / 2 + i; // i <= j
+    return i * (2 * n + 1 - i) / 2 + (j - i); // i <= j
 }
 
 template <bool Molecular>
@@ -549,7 +551,7 @@ void accumulate_grimme_atm(AtmWorkspace& work, double cutoff2, D3Result& result,
                     while (list[first].atom < j)
                         ++first;
                 }
-                const auto& ab = pairs[pair_slot(i, j)];
+                const auto& ab = pairs[pair_slot(i, j, n)];
                 for (std::size_t next = first; next < list.size(); ++next)
                 {
                     const auto& ik = list[next];
@@ -571,8 +573,8 @@ void accumulate_grimme_atm(AtmWorkspace& work, double cutoff2, D3Result& result,
                     }
                     if (z > cutoff2 || (!Molecular && z <= 1e-6))
                         continue;
-                    const auto& ac = pairs[pair_slot(i, k)];
-                    const auto& bc = pairs[pair_slot(j, k)];
+                    const auto& ac = pairs[pair_slot(i, k, n)];
+                    const auto& bc = pairs[pair_slot(j, k, n)];
                     const double weight = Molecular ? scale : image_multiplicity(i, j, k);
                     const double c9 = weight * ab.root * ac.root * bc.root;
                     namespace d3 = ATV::pw::internal::d3;
@@ -611,7 +613,7 @@ void accumulate_grimme_atm(AtmWorkspace& work, double cutoff2, D3Result& result,
 
 void AtmWorkspace::resize(int n, const double* cell)
 {
-    pairs.resize(pair_slot(0, n));
+    pairs.resize(pair_slot(n, n, n)); // Start of the first empty row.
     images.resize(n);
     // Each axis spans an interval of at most 80 Bohr, independent of origin.
     std::size_t copies = 1;
@@ -686,8 +688,8 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z, const std::vector<std::array<do
                 continue;
             if (grimme_atm)
             {
-                workspace->pairs[pair_slot(i, j)] = {std::sqrt(c6.value), params.r0ab[Z[i]][Z[j]],
-                                                     c6.da / (2 * c6.value), c6.db / (2 * c6.value)};
+                workspace->pairs[pair_slot(i, j, n)] = {std::sqrt(c6.value), params.r0ab[Z[i]][Z[j]],
+                                                        c6.da / (2 * c6.value), c6.db / (2 * c6.value)};
             }
             const double r2r4ab = params.r2r4[Z[i]] * params.r2r4[Z[j]];
             const double c8 = 3.0 * c6.value * r2r4ab;
@@ -1004,7 +1006,7 @@ void store_atm_edge(AtmWorkspace& atm, int i, int j, double r2, const Vec3& v, c
     // from the lower index to the higher, including both CN slopes.
     const int a = std::min(i, j);
     const int b = std::max(i, j);
-    auto& pair = atm.pairs[pair_slot(a, b)];
+    auto& pair = atm.pairs[pair_slot(a, b, atm.images.size())];
     pair = {};
     if (c6.value > 0)
     {
