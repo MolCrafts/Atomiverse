@@ -20,6 +20,7 @@ class ImproperClass2 final : public Improper
     void destroy(const DestroyContext& /*ctx*/) override { cache_.clear(); }
 
   private:
+    friend class ATV::cpu::internal::BondedTypes;
     void compute(const LaunchContext& ctx) override;
     std::vector<ImproperClass2Coeff> rows_;
     md::BondedTupleCache cache_;

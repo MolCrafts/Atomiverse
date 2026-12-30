@@ -70,6 +70,7 @@ class PeriodicTorsionSet
     void destroy();
 
   private:
+    friend class ATV::cpu::internal::BondedTypes;
     void rebuild_tuples_(const LaunchContext& ctx);
 
     friend DihedralCharmm;

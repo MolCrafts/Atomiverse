@@ -27,6 +27,8 @@ PeriodicTorsionSet::PeriodicTorsionSet(const std::vector<std::vector<TorsionTerm
 
 void PeriodicTorsionSet::build(const BuildContext& ctx)
 {
+    cache_.flat.reserve(5ULL * ctx.frame.capacity() *
+                        ctx.frame.meta.get(topology_ == Topology::Improper ? kImproperPerAtom : kDihedralPerAtom));
     int n_threads = 1;
 #ifdef _OPENMP
     n_threads = omp_get_max_threads();
@@ -46,6 +48,7 @@ void PeriodicTorsionSet::rebuild_tuples_(const LaunchContext& ctx)
     const int nlocal = rv.n_local();
     const int ntypes = table_.n_types();
 
+    cache_.invalidate();
     cache_.flat.clear();
     cache_.dropped_at_build = 0;
     // Layout {i1, i2, i3, i4, type}; owner = i2 for both topologies.
@@ -53,7 +56,10 @@ void PeriodicTorsionSet::rebuild_tuples_(const LaunchContext& ctx)
     {
         for (int m = 0; m < count[i2]; ++m)
         {
-            const int t = type(i2, m);
+            const auto key = cache_.coefficient(type(i2, m));
+            if (!key)
+                continue;
+            const int t = *key;
             if (t < 0 || t >= ntypes)
             {
                 throw std::runtime_error(std::string(style_) + ": topology type " + std::to_string(t) +

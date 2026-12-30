@@ -28,6 +28,7 @@ class AngleHarmonic : public Angle
     void compute(const LaunchContext& ctx) override;
 
   private:
+    friend class ATV::cpu::internal::BondedTypes;
     std::vector<double> K_, theta0_;
 
     /// @brief Resolved-tuple cache; rebuilt on migration / halo full rebuild.
