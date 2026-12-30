@@ -132,14 +132,18 @@ void ConstPotBO::refresh_slab_(const Frame& frame, const Kernel& slab)
             A_[static_cast<size_t>(i) * m + j] = A_[static_cast<size_t>(j) * m + i] = qqrd2e_ * pair.value;
         }
     }
+    add_thomas_fermi_(frame);
     if (m > 1)
     {
         project_slab_(A_work_.data(), cg_r_.data());
-        int n = m - 1;
-        int info = 0;
-        dpotrf_("L", &n, A_work_.data(), &n, &info);
-        if (info != 0)
-            throw std::runtime_error("ConstPotBO: singular neutral slab elastance");
+        if (!use_cg_())
+        {
+            int n = m - 1;
+            int info = 0;
+            dpotrf_("L", &n, A_work_.data(), &n, &info);
+            if (info != 0)
+                throw std::runtime_error("ConstPotBO: singular neutral slab elastance");
+        }
     }
     ++matrix_generation_;
     matrix_ready_ = true;
@@ -166,6 +170,11 @@ void ConstPotBO::solve_slab_(const Frame& frame, const Kernel& slab)
     const int m = n_electrode();
     const int count = frame.nlocal();
     const double mean = neutrality_target_ / m;
+    // The neutral projection removes any common voltage. Center the field
+    // before projecting so a distant image cannot swamp the potential drop.
+    const double ez = field_units_(Ez_);
+    const double z0 = cached_sites_.front()[2];
+    const double reference = ez * z0;
     const size_t ions = count - m;
     const size_t triangle = static_cast<size_t>(m) * (m + 1) / 2;
     const size_t cached = cached_mixed_rows_(ions);
@@ -187,15 +196,21 @@ void ConstPotBO::solve_slab_(const Frame& frame, const Kernel& slab)
             if (static_cast<size_t>(i) < cached)
                 mixed[i * ions + ion++] = pair;
         }
-        Q_[i] = psi_vec_[i] - b_[i];
+        Q_[i] = psi_vec_[i] - b_[i] + ez * (cached_sites_[i][2] - z0);
         for (int j = 0; j < m; ++j)
             Q_[i] -= mean * A_[static_cast<size_t>(i) * m + j];
     }
     reflect_(Q_.data());
     Q_.back() = 0;
-    if (m > 1)
+    int iterations = 0;
+    int n = m - 1;
+    if (n > 0 && use_cg_())
     {
-        int n = m - 1;
+        iterations = cg_solve_(A_work_, n, Q_, cg_guess_);
+        std::copy_n(cg_guess_.begin(), n, Q_.begin());
+    }
+    else if (n > 0)
+    {
         int one = 1;
         int info = 0;
         dpotrs_("L", &n, &one, A_work_.data(), &n, Q_.data(), &n, &info);
@@ -212,19 +227,21 @@ void ConstPotBO::solve_slab_(const Frame& frame, const Kernel& slab)
     offset_ = residual_ = projected_error_ = 0;
     for (int i = 0; i < m; ++i)
     {
-        double e = b_[i] - psi_vec_[i];
+        double e = b_[i] - psi_vec_[i] - ez * (cached_sites_[i][2] - z0);
         for (int j = 0; j < m; ++j)
             e += A_[static_cast<size_t>(i) * m + j] * Q_[j];
-        if (!std::isfinite(e))
+        if (!std::isfinite(e) || !std::isfinite(e - reference))
             throw std::runtime_error("ConstPotBO: nonfinite slab solution");
         cg_r_[i] = e;
-        residual_ = std::max(residual_, std::abs(e));
+        residual_ = std::max(residual_, std::abs(e - reference));
         offset_ += e / m;
     }
     for (int i = 0; i < m; ++i)
         projected_error_ = std::max(projected_error_, std::abs(cg_r_[i] - offset_));
-    if (neutrality_residual() > 1e-12 || projected_error_ > 1e-12)
+    offset_ -= reference;
+    if (neutrality_residual() > 1e-12 || projected_error_ > kSlabPotentialTolerance)
         throw std::runtime_error("ConstPotBO: unsatisfied slab constraints");
+    last_iters_ = iterations;
 }
 
 void ConstPotBO::slab_forces_(const LaunchContext& ctx, const Kernel& slab)

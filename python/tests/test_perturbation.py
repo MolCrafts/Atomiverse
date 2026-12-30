@@ -326,3 +326,27 @@ def test_switching_work_rejects_nonfinite_derivative(switching, monkeypatch):
     monkeypatch.setattr(window, "run", lambda frame, a, b: bad)
     with pytest.raises(ValueError, match="nonfinite"):
         window.switching_work([_snapshot(1)], [0, 0.125])
+
+
+@pytest.mark.parametrize("kind", ["LJ", "Coul"])
+def test_switching_work_keeps_cross_groups_fixed(kind):
+    # The two-site Decimal pins apply across groups. Like labels give
+    # the shifted hard value at r=1 throughout the switch.
+    term = LJSoft(1, 1, 3, p=2, cross_only=True) if kind == "LJ" else CoulSoft(3, 1, p=2, cross_only=True)
+    window = SoftCorePerturbation(term, NeighborList(3, 0.3), units="lj")
+    a, b = _snapshot(1), _snapshot(2)
+    a["atoms"].insert("group_mask", np.array([1, 2], dtype=np.uint64))
+    b["atoms"].insert("group_mask", np.array([2, 2], dtype=np.uint64))
+    _check_pin(window.run(a, 0, 0.125), _MOVING_PINS[kind][0][0])
+    hard = 4 * (3**-6 - 3**-12) if kind == "LJ" else -2 / 3
+    _check_pin(window.run(b, 0, 1), (hard, hard, 0, 0, 0))
+    with pytest.raises(ValueError, match="identity"):
+        window.switching_work([a, b], [0, 0.125, 1])
+
+
+def test_switching_work_ignores_unrelated_groups(switching):
+    kind, window = switching
+    frames = [_snapshot(1), _snapshot(2)]
+    frames[1]["atoms"].insert("group_mask", np.array([3, 4], dtype=np.uint64))
+    result = window.switching_work(frames, [0, 0.125, 0.125])
+    _check_pin(result.total_work, _MOVING_PINS[kind][0][0][2])

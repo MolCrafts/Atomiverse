@@ -64,10 +64,7 @@ struct Kind
     /// @param species Element (Z) the entry applies to.
     /// @param orbitals Contracted Gaussian basis for that element.
     /// @param core GTH pseudopotential for that element.
-    Kind(molrs::Element species, GaussianBasis orbitals, GthPotential core)
-        : element(species), basis(std::move(orbitals)), pot(std::move(core))
-    {
-    }
+    Kind(molrs::Element species, GaussianBasis orbitals, GthPotential core);
 };
 
 /// @brief Reject an `XCType` GPW does not evaluate.

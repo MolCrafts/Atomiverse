@@ -45,8 +45,15 @@ list from the bonds first. Each occupied type needs a diagonal row. Cross
 rows override mixing. The default `full` sums `real` (unshifted repulsion
 and screened attraction with special corrections) and `reciprocal` (mesh,
 zero mode and self energy). Each selection contributes to the energy, pair
-energy, forces and virial. Keep the mesh, topology and atom set fixed and
-all three periodic orthorhombic lengths above twice the cutoff.
+energy, forces and virial. Keep the mesh, topology and atom set fixed.
+The mesh requires three periodic directions. For an orthorhombic or
+triclinic cell, keep each perpendicular distance between opposite faces
+above twice the cutoff, including after any deformation.
+
+The mesh follows fractional coordinates. When the cell matrix $H$ changes,
+the solver updates the Cartesian wavevectors $2\pi H^{-T} h$ for integer
+modes $h$ and the six virial coefficients. A shear can change both even
+when the volume stays constant.
 
 For diffuse charges, `PairCoulSlaterCut` uses the approximation of
 González-Melchor et al. (J. Chem. Phys. **125**, 224107, 2006). With
@@ -100,16 +107,57 @@ eval.run(f);
 
 ::: ATV::cuda::PairCoulWolf
 
+### Fixed Cartesian components
+
+For a local fixed-cell `Minimize` run with CG, L-BFGS, FIRE or steepest
+descent, insert a `fixed_axes` block with scalar int32 columns `tag`,
+`fixed_x`, `fixed_y` and `fixed_z`. Each tag must occur once in `atoms.tag`
+and at most once in the block. Flags are 0 or 1. The union of the 1 flags
+and the whole-atom `atoms.fixed` mask defines the locked coordinates.
+
+The maximum force is the largest projected atomic force norm. RMS force
+and displacement divide the squared sum by the number of free components
+(or one if all are locked). Maximum displacement uses the largest free
+component. Steepest descent omits displacement metrics. The Frame retains
+all physical forces, including those on locks. Match the Frame and run
+units. See the [example and wrapping limits](../tutorial/ch12-geometry-optimization.md#hold-selected-cartesian-components-fixed).
+
 ### Variable-cell minimization
 
 Use the cell optimizers with a periodic Frame, a positive volume and
-an evaluator that supplies the extensive virial. Omit `atoms.fixed`.
+an evaluator that supplies the extensive virial. Omit `atoms.fixed` and `fixed_axes`.
 `IsotropicCellRelax` scales all edges together. `AnisotropicCellRelax`
-requires an orthorhombic box and at least one active axis. Use the same
-axes in `StressConverged`. `JointIsotropicRelax` takes a force step
+requires an orthorhombic box and at least one active axis. With scalar
+pressure the `StressConverged` mask is independent of the relaxed axes.
+`JointIsotropicRelax` takes a force step
 normalized by the largest atomic force before scaling the displaced atoms.
 
-All three optimizers require finite coordinates, energy and virial components
+For a component objective, construct `ATV::cpu::StressTarget` with
+`StressTarget::Components` in xx, yy, zz, xy, xz, yz order. Use
+`std::nullopt` to freeze a strain. Pass it to `TriclinicCellRelax`, or
+pass `StressTarget::Diagonal` directly to `AnisotropicCellRelax`.
+The default stress criterion follows the selected pressures. An explicit
+stress criterion must match every selected component and pressure. A uniform
+diagonal criterion therefore conflicts with any active shear. To choose
+a tolerance in the run's pressure units, add
+`ATV::cpu::StressConverged{std::nullopt, stol}`. The triclinic
+`stress_residual()` is the maximum selected absolute pressure error.
+`applied_strain()` reports the largest absolute strain entry after clipping.
+
+For a component target, `Minimize::unfix("stress_converged")` restores the
+default stress check even if a mean pressure check remains. Removing another
+criterion preserves the selected components and the tolerance of a retained
+stress check. The next `run()` needs no explicit `build()`.
+
+::: ATV::cpu::StressTarget
+
+::: ATV::cpu::StressConverged
+
+::: ATV::cpu::minimizer::AnisotropicCellRelax
+
+::: ATV::cpu::minimizer::TriclinicCellRelax
+
+All four optimizers require finite coordinates, energy and virial components
 and a finite, positive volume. On CPU, a cell step throws if any of these
 checks fail, even with `StopOnNaN`. On CUDA, invalid geometry, forces or
 virial make the step fail and `run()` throws on retrieval. If only the energy
@@ -255,6 +303,27 @@ for the units, search constants and launcher restrictions.
 `ATV::cuda::minimizer::CG` takes the same arguments, defaults and
 `set_line_search(...)` policy as the CPU class.
 
+## Periodic torsion biases
+
+For a signed `atv.bias.DihedralCV`, pass the keyword `periodic=True` to
+`atv.bias.HarmonicBias(cv, k, center, periodic=True)` or
+`atv.bias.Metadynamics1D(cv, height, sigma, temperature, periodic=True)`.
+The C++ constructors take the same option as the last argument, after
+`center` or `pace`. The read-only `periodic` property reports the choice.
+
+Both biases subtract directly by default. Periodic mode uses the shortest
+signed difference in (−π, π] radians, with +π at a tie. Periodic windows
+reduce the finite center modulo 2π. For example, at a torsion of π/4,
+centers of −3π/4 and 5π/4 both give a displacement of +π and the same force.
+Specify the center and Gaussian width in radians, the
+spring constant in run energy per radian squared and the height in run
+energy. The signed measurement returned by `last_cv()` is unchanged.
+
+In single-rank MD, setup and trial calls read the old hills. Each
+deposit uses their periodic energy for tempering. Continue with the same
+driver and Frame to retain history. See the
+[example crossing trans](../tutorial/sampling.md#restrain-a-coordinate-with-a-harmonic-window).
+
 ## Adaptive biasing force
 
 Attach `atv.bias.ABF(cv, lower, upper, bins, temperature, full_samples)` once
@@ -262,6 +331,42 @@ with `md.set_evaluator(bias)`. In C++ borrow it with
 `md.on(ATV::md::Phase::post_force).add_ref(bias, 50)` so it sees complete forces.
 See the [tagged pair example](../tutorial/sampling.md#estimate-the-radial-mean-force)
 for the sign convention, units and sampling window.
+
+## Fixed-width OPES
+
+Attach `atv.bias.OPES1D(cv, sigma, temperature, barrier, bias_factor=10, pace=10)`
+to top-level single-rank Verlet MD. Use positive width in CV units, positive run
+temperature, positive barrier in run energy units and a bias factor above one.
+Each constructor argument is a read-only Python property with the same name.
+Python returns an independent copy from `bias.cv`. C++ exposes a const reference
+through `bias.cv()` that remains valid while the bias owns the coordinate.
+The first kernel appears on production call `pace + 1`. Subsequent deposits occur
+every `pace` calls. Read `last_bias_energy()` and `last_bias_gradient()` after
+a run for the updated energy and slope in energy per CV unit.
+See the [distance example](../tutorial/sampling.md#estimate-a-density-with-fixed-width-opes)
+for normalization, the deposition clock and continuation.
+Use `md.set_evaluator(bias)` in Python or `md.set_evaluator_ref(bias)` in C++.
+
+## Joint metadynamics
+
+Register `atv.bias.Metadynamics(cvs, height, sigma, temperature, bias_factor=10, pace=10)`
+with `md.set_evaluator(bias)` in top-level, single-rank Verlet MD without rRESPA.
+In C++ use `md.set_evaluator_ref(bias)`. The bias copies a nonempty Python
+sequence of `DistanceCV`, `AngleCV`, `DihedralCV` or `RmsdCV` objects.
+Give one positive finite width per coordinate in order, in run lengths for distances,
+radians for angles and torsions, and Å for aligned RMSD. Use whole coordinates
+and an Å run style for RMSD. Torsion differences are unwrapped.
+Use finite positive height and temperature in run units, a finite bias factor
+of at least one (one for constant heights), and positive integer pace.
+
+Python exposes read-only constructor parameters, `ndim` and `device`.
+Read `n_hills()`, `last_cv()` and `last_bias_energy()` after a run.
+The energy includes any new hill. Python returns independent snapshots from
+`centers()` (one CV vector per hill) and `heights()` (run energies), both in
+deposition order. C++ stores centers consecutively with stride `ndim()`.
+Deposits start at production call `pace + 1` and repeat every `pace` calls.
+Use `md.run(frame, 0)` on the same Frame to probe without depositing.
+A new Frame resets history. See the [joint hill example](../tutorial/sampling.md#deposit-joint-hills-on-a-distance-and-an-angle).
 
 ## Aligned RMSD biases
 
@@ -293,6 +398,35 @@ without depositing. A different Frame resets the history.
 ::: ATV::cpu::bias::RmsdCV
 
 ::: ATV::cuda::bias::HarmonicBias
+
+## Adaptive Verlet clock
+
+Call `sim.set_adaptive_timestep(xmax, every, tmin, tmax, emax)` before
+the first run. Read the active limits through `sim.adaptive_timestep()`.
+The borrowed selector exposes `xmax()`, `frequency()` (the cadence), `tmin()`,
+`tmax()`, `emax()` and `group_mask()`. Omitted options remain empty.
+Calling `sim.unfix("adaptive_timestep")` between chunks invalidates the
+pointer and returns the driver to fixed steps at the last selected interval.
+Elapsed time is preserved. With no selector, the getter returns `nullptr`.
+
+For each integrated atom with speed \(v\), force magnitude
+\(F\) and mass \(m\), the trial interval is
+
+\[
+ h=\min\left(10^{20},\frac{X}{v},\sqrt{\frac{2Xm}{CF}},
+ \frac{E}{Fv\sqrt{CK}}\right).
+\]
+
+Here \(X\) is the displacement limit and \(E\) is the optional work limit.
+\(C\) converts force per mass to acceleration and \(K\) converts mass
+times squared velocity to energy. Omit terms with zero denominators and
+the work term when disabled. Reduce \(h\) once to the smaller of itself
+and \(X/|\mathbf v+hC\mathbf F/(2m)|\) for a nonzero drift.
+The minimum across selected atoms, clamped first from below and then
+from above, becomes the next interval. Selection takes one linear scan
+of owned rows and one minimum reduction across ranks. Both kicks and the
+drift use that same interval. See the
+[Python example](../user-guide/python.md#adaptive-verlet-timesteps).
 
 ## Multiple timesteps
 
@@ -332,6 +466,10 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 ::: ATV::cpu::md::NoseHooverNH
 
 ::: ATV::cuda::md::NoseHooverNH
+
+## Displaced cosine angles
+
+::: ATV::cpu::AngleCosineShift
 
 ## Squared cosine angles
 
@@ -453,17 +591,19 @@ This nonempty sequence of Frames runs from the first interior image to
 the last. The total count is `len(interior_images) + 2`. Construction
 snapshots the final Frame and any supplied interiors.
 
-Call `set_evaluator` with one `atv.potentials.bond.Harmonic` or
-`atv.potentials.bond.Class2`, then `run(initial_frame, max_iter)`.
+Each `set_evaluator(evaluator)` adds a term to every image. Supply at least
+one term before `run(initial_frame, max_iter)`.
 All Frames need the same nonempty set of unique atom tags, declared units
 (including any reduced reference), cell and periodicity. Atom types and
 species must agree by tag wherever supplied, including column presence.
-Supply only bonds, with the same tag pairs, types and multiplicities.
+Bonds are optional unless a bond term is registered. Absent and empty
+bond tables are equivalent. Match bond tag pairs, types and multiplicities.
+Angles, dihedrals and impropers are unsupported.
 Rows and bond orientations may differ. The initial Frame provides the
 common state and output tag order.
 
-Choose periodic images before calling the method. Supplied Cartesian
-coordinates are used as given, without wrapping or redistributing images.
+Choose periodic images before calling the method. The band retains the
+supplied Cartesian coordinates without wrapping or redistributing images.
 Coordinates must be finite. Coincident adjacent configurations raise
 `ValueError` with their zero-based image indices.
 At an energy extremum, the tangent uses the ratio of the two energy
@@ -473,10 +613,47 @@ images have equal energies or the weighted displacements cancel.
 
 To anchor a substrate, put the same scalar int32 `atoms.fixed` on all
 Frames, matched by tag (0 mobile, 1 locked). Locked Cartesian positions
-must be finite and bit-identical. Use one rank, a fixed cell and at least
+must be finite and bit-identical. With a neighbor list, locked positions
+must also be unchanged by wrapping into the cell.
+Use one rank, a fixed cell and at least
 one mobile atom. Per-axis locks are unsupported. Only mobile rows enter
 the tangent, spring distances, L-BFGS history and force criterion.
 Energies include every atom. Locked rows have zero projected force.
+
+- Pass a parameter object such as `atv.potentials.pair.LJCut` once for
+  the whole band. Per-image lists of parameter objects are unsupported.
+  A single `atv.potentials.bond.Harmonic` or `atv.potentials.bond.Class2`
+  (with `ATV_BUILD_CLASS2`) supplies coefficients to all images.
+- For pair terms, call
+  `set_neighbor(atv.neighbor.NeighborList(cutoff, skin))` once. Each
+  image maintains its own list covering all pair cutoffs. The skin adds
+  a rebuild margin. Fixed sites must be invariant under wrapping.
+- Pass one callable to share it across images, or a list or tuple of
+  distinct callables of one type in image order, including both endpoints.
+  Mutable native methods that retain geometry require the per-image form.
+- Each callback receives a fresh copy of the initial Frame with the working
+  positions used for force evaluation. Write finite `meta["energy"]` and `atoms`
+  columns `fx`, `fy`, `fz` in Frame units, optionally a six-component
+  extensive virial `meta["stress"]` in xx, yy, zz, xy, xz, yz order.
+  Preserve positions, atom identities, row order and
+  units. Write forces on every site, including anchors and endpoints.
+
+By default, when a neighbor list rebuilds, callbacks see positions wrapped into
+the periodic cell. A callable can therefore see coordinates that differ
+from the continuous positions in `band.images` by a lattice vector.
+Any `ix`, `iy`, `iz` flags in the callback Frame retain their initial
+values and cannot track this wrapping.
+
+Use `band.set_evaluator(function, continuous=True)` for a shared Python
+callable that needs the continuous coordinates in `band.images`. This
+callable runs after the per-image terms. The band sums energies, forces
+and virials before projection. Callback return values are ignored.
+
+See [callable and pair examples](../user-guide/methods.md#using-a-callable-or-a-pair-potential).
+The energy is the sum of physical terms without spring work. A callable
+adds only to the total. Native terms retain their energy breakdown in
+`energy_pair`, `energy_bond` and the other energy components.
+A failed run leaves the previous successful snapshots available.
 
 The spring constant has units of energy per squared length. Band L-BFGS
 retains `memory` curvature pairs and limits each Cartesian displacement to
@@ -496,6 +673,50 @@ See the [quartic bond example](../user-guide/methods.md#finding-a-barrier-with-c
 ::: ATV::cpu::path::NebCoupling
 
 ::: ATV::cpu::path::BandLBFGS
+
+## Dimer saddle search
+
+`atv.path.Dimer(delta=0.01, dR=0.05, max_rotations=8, rot_tol=0.001, f_tol=0.05, seed=1)`
+searches locally from one midpoint. The Frame sets the units. The half-separation
+`delta` and translation cap `dR` are lengths. The two tolerances are forces.
+Read these parameters as properties and change the stopping thresholds together
+with `set_convergence(f_tol, rot_tol=0.001)`.
+
+Each `set_evaluator(term)` adds a force term. Supply a pair evaluator's
+neighbor list with `set_neighbor`. A callable receives a fresh Frame copy and
+must fill finite `meta["energy"]` and `atoms` columns `fx`, `fy`, `fz`.
+Keep atom identities, order, positions and units unchanged. See the
+[ridge example](../tutorial/ch12-geometry-optimization.md#finding-a-saddle-with-a-dimer)
+and the
+[fixed-axis example](../tutorial/ch12-geometry-optimization.md#fixing-cartesian-coordinates-in-a-dimer-search).
+
+Use one rank, a fixed cell and stable atom identities. Set binary scalar
+int32 flags in `atoms.fixed` for whole atoms or in a `fixed_axes` block
+with int32 columns `tag`, `fixed_x`, `fixed_y`, `fixed_z`. Each row must
+identify a different atom by its unique `atoms.tag`. Either mask can lock
+a coordinate. Leave at least one free. The selection is read once per
+`run`. All trial probes and translations preserve locked coordinates.
+A periodic neighbor rebuild can wrap the evaluator's private copy.
+Use forces invariant under that wrapping.
+
+`run(frame, max_iter)` requires atoms and a positive iteration budget.
+Each run initializes the mode from `seed` and retains it between steps.
+At each midpoint the search attempts at most `max_rotations` rotations.
+Before translating, it tests for negative curvature, a perpendicular free
+endpoint force difference of norm below `rot_tol` and a reflected free
+midpoint force of norm below `f_tol`. A negative mode alone cannot establish
+the number of negative eigenvalues of the Hessian.
+
+The return value counts iterations, including a final successful check.
+On return the input Frame holds the last evaluated midpoint, energy and
+physical forces, including reactions on locked coordinates. `max_force`
+is the Euclidean norm over all free force components, or all 3N components
+when unconstrained. Reflection preserves this norm.
+On success `converged` is true and `stop_reason` is `"dimer_saddle"`.
+On exhaustion they are false and `""`, even if the last translation reached
+a stationary point. A callback exception propagates without writing a partial
+result. Constructor settings and results are read-only. Result properties
+require a completed run and the search cannot be reentered from a callback.
 
 ## Intrinsic reaction coordinate
 
