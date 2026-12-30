@@ -83,7 +83,7 @@ TEST_F(ImproperDistanceHarmonic, LaunchMatchesOrderedPlaneReferences)
     for (bool squared : {false, true})
     {
         SCOPED_TRACE(squared ? "sqdistharm" : "distharm");
-        const auto& expected = pins[squared];
+        const auto& expected = squared ? pins[1] : pins[0];
         const auto check = [&](const Positions& xyz, std::initializer_list<Tuple> tuples, const Pin& pin) {
             SCOPED_TRACE(::testing::PrintToString(xyz));
             SCOPED_TRACE(::testing::PrintToString(tuples));
@@ -122,8 +122,10 @@ TEST_F(ImproperDistanceHarmonic, LaunchMatchesOrderedPlaneReferences)
                 }
             }
             for (int n = 0; n < 6; ++n)
+            {
                 EXPECT_NEAR(sample.meta.get(kStress)[n], pin.virial[n], 1e-8 * std::abs(pin.virial[n]))
                     << "virial " << n;
+            }
             term.destroy({ctx, sample});
         };
         check(tilt, {forward}, expected[0]);
