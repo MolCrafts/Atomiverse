@@ -645,7 +645,8 @@ class IsolatedCoupling
 
         // Accumulate derivatives with respect to log(A), log(Omega).
         // R' = R_free (A / alpha_free)^(1/3) has no explicit volume dependence.
-        std::vector<double> log_alpha(n), log_omega(n);
+        std::vector<double> log_alpha(n);
+        std::vector<double> log_omega(n);
         for (std::size_t i = 0; i < n; ++i)
         {
             const double w = atoms.omega[i];
@@ -683,16 +684,20 @@ class IsolatedCoupling
                 const double ds = screen.weight == 0
                                       ? log_alpha[i] / alpha
                                       : 8 * screen.weight * s * log_omega[i] / (M_PI * alpha * alpha * atoms.omega[i]);
-                for (int a = 0; a < 3; ++a)
+                for (std::size_t a = 0; a < 3; ++a)
                     rhs_[3 * i + a * (dim_ + 1)] = ds / 3;
             }
             const int nrhs = 3;
             int info = 0;
             if (screen.pivots.empty())
+            {
                 dpotrs_("L", &dim_, &nrhs, screen.factors.data(), &dim_, rhs_.data(), &dim_, &info);
+            }
             else
+            {
                 dsytrs_("L", &dim_, &nrhs, screen.factors.data(), &dim_, screen.pivots.data(), rhs_.data(), &dim_,
                         &info);
+            }
             if (info != 0)
                 throw std::runtime_error("MBD: adjoint screening solve failed with info=" + std::to_string(info));
             // dE = -tr(Y^T dM X). The free oscillator frequency is independent
@@ -730,7 +735,8 @@ class IsolatedCoupling
                         std::vector<double>& log_ratio) const
         {
             const double n[]{x / r, y / r, z / r};
-            double trace = 0, project = 0;
+            double trace = 0;
+            double project = 0;
             double action[3]{};
             for (int a = 0; a < 3; ++a)
             {
@@ -746,10 +752,13 @@ class IsolatedCoupling
             const double f = sigma.empty() ? damping_fermi(r, scale, steepness) : 1 - short_range;
             const double c = sigma.empty() ? f : short_range;
             const double inv3 = 1 / (r * r * r);
-            double q = 1, t = -3, width = 0;
+            double q = 1;
+            double t = -3;
+            double width = 0;
             if (!sigma.empty())
             {
-                const double si = sigma[i] * sigma[i], sj = sigma[j] * sigma[j];
+                const double si = sigma[i] * sigma[i];
+                const double sj = sigma[j] * sigma[j];
                 const double zeta = r / std::sqrt(si + sj);
                 const double theta = 2 * zeta / std::sqrt(M_PI) * std::exp(-zeta * zeta);
                 const double b = 2 * zeta * zeta * theta;
@@ -775,19 +784,19 @@ class IsolatedCoupling
         }
     };
 
-    double trace_field(const std::vector<double>& field, std::size_t i) const
+    [[nodiscard]] double trace_field(const std::vector<double>& field, std::size_t i) const
     {
         return (field[3 * i] + field[3 * i + 1 + dim_] + field[3 * i + 2 + std::size_t{2} * dim_]) / 3.0;
     }
 
-    Block screening_block(const Pair& p, const std::vector<double>& fields) const
+    [[nodiscard]] Block screening_block(const Pair& p, const std::vector<double>& fields) const
     {
         Block bar{};
         for (int a = 0; a < 3; ++a)
         {
             for (int b = 0; b < 3; ++b)
             {
-                for (int k = 0; k < 3; ++k)
+                for (std::size_t k = 0; k < 3; ++k)
                 {
                     const auto i = 3 * p.i + a + k * dim_;
                     const auto j = 3 * p.j + b + k * dim_;

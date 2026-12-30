@@ -137,9 +137,13 @@ internal::IntegralView TkatchenkoScheffler::solve_rhf(RHF& hf, Frame& frame, Gra
 {
     validate_reference(hf, frame);
     if (forces)
+    {
         *forces = hf.calc_forces(frame);
+    }
     else
+    {
         hf.calc_energy(frame);
+    }
     if (!hf.converged() || !hf.has_result())
         throw std::runtime_error("Hirshfeld volumes require a converged RHF density");
     const auto pack = hf.integral_view_();
