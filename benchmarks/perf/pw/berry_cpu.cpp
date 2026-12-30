@@ -34,6 +34,7 @@ ATV_PERF_CASE(s,
     frame.box.set_cell(cell);
     for (int i = 0; i < 8 * layers; ++i)
     {
+        const int layer = i / 8;
         const bool carbon = i % 8 >= 4;
         const double offset = carbon ? 0.25 : 0;
         const auto& site = sites[i % 4];
@@ -41,7 +42,7 @@ ATV_PERF_CASE(s,
         frame.span(kAtom_mass)[i] = carbon ? 12.011 : 28.0855;
         frame.span(kAtom_x)[i] = a * (site[0] + offset);
         frame.span(kAtom_y)[i] = a * (site[1] + offset);
-        frame.span(kAtom_z)[i] = a * (site[2] + offset + i / 8 + (i == 4 ? 0.01 : 0));
+        frame.span(kAtom_z)[i] = a * (site[2] + offset + layer + (i == 4 ? 0.01 : 0));
     }
 
     using cpu::pw::GthPseudopotential;
