@@ -714,7 +714,10 @@ bool trial_improved(std::span<const AccReal> norms2, std::span<const AccReal> oc
                                 : std::inner_product(norms2.begin(), norms2.end(), occupations.begin(), AccReal{},
                                                      std::plus<>{}, [](AccReal r2, AccReal f) { return r2 * f * f; });
     if (!initial_block2)
+    {
         initial_block2 = block2;
+        return false;
+    }
     return block2 < *initial_block2;
 }
 

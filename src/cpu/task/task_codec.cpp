@@ -1107,6 +1107,26 @@ MDComponentParams read_md_params(Reader& r, ComponentId id)
     throw std::runtime_error("task_codec: invalid MD component id");
 }
 
+AnisotropicCellRelaxParams read_anisotropic_relax(Reader& r)
+{
+    AnisotropicCellRelaxParams p;
+    switch (r.u8())
+    {
+    case 0:
+        p.target = read_uniform(r);
+        break;
+    case 1:
+        p.target = read_pressures<StressTarget::Diagonal>(r);
+        break;
+    default:
+        throw std::runtime_error("task_codec: unknown normal stress target");
+    }
+    p.alpha0 = r.f64();
+    p.max_scale = r.f64();
+    p.bulk_mod = r.opt();
+    return p;
+}
+
 MinimizeComponentParams read_minimize_params(Reader& r, ComponentId id)
 {
     switch (id)
@@ -1124,15 +1144,7 @@ MinimizeComponentParams read_minimize_params(Reader& r, ComponentId id)
     case ComponentId::IsotropicCellRelax:
         return IsotropicCellRelaxParams{r.f64(), r.f64(), r.f64(), r.opt()};
     case ComponentId::AnisotropicCellRelax:
-        switch (r.u8())
-        {
-        case 0:
-            return AnisotropicCellRelaxParams{read_uniform(r), r.f64(), r.f64(), r.opt()};
-        case 1:
-            return AnisotropicCellRelaxParams{read_pressures<StressTarget::Diagonal>(r), r.f64(), r.f64(), r.opt()};
-        default:
-            throw std::runtime_error("task_codec: unknown normal stress target");
-        }
+        return read_anisotropic_relax(r);
     case ComponentId::TriclinicCellRelax:
         return TriclinicCellRelaxParams{r.f64(), r.f64(), r.opt(), read_pressures<StressTarget::Components>(r)};
     case ComponentId::JointIsotropicRelax:
