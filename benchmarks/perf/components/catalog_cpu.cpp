@@ -429,7 +429,11 @@ cpu::Frame periodic_chains(int side, const ColKey<int>& counts, const ColKey<int
 
 // atv_perf run --case component.bond.harmonic-shift-cpu --variant uncut --size 36 --steps 2000 --threads 1
 // 46,656 atoms, 34,992 alternating bonds in periodic chains, density 0.8, Verlet dt=1e-5.
-// Bond lengths start in [1.037, 1.119], leaving both cutoffs outside the gradient perturbation.
+// Initial lengths [1.037, 1.119] keep the gradient check away from both cutoffs. The cut variant skips half.
+// AMD EPYC 9655, one thread each, best of five alternating groups vs LAMMPS 22 Jul 2025 Update 4.
+// Uncut component 0.381888 s vs Bond 0.49236 s (five samples per group, pair zero 2.5, skin 0.3, thermo 1).
+// With shifted LJ (2.5, skin 0.3, unit special weights), 16 warm Evaluate.run calls vs run 0 per group.
+// Per call, cut 11.96 vs 50.04 ms and uncut 9.51 vs 28.75 ms, including setup.
 ATV_PERF_CASE(
     s, {"component.bond.harmonic-shift-cpu", Backend::cpu, Scope::kernel, "Shifted harmonic bonds", {"uncut", "cut"}})
 {

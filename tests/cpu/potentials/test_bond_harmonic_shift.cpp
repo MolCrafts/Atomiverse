@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/potentials/bond_harmonic_shift.h"
 #include "force_determinism_helpers.h"
 
+#include <cmath>
 #include <gtest/gtest.h>
 #include <initializer_list>
 #include <limits>
@@ -125,9 +126,9 @@ TEST_F(BondHarmonicShift, LaunchImagesMixedTypesAcrossPeriodicFace)
         EXPECT_NEAR(chain.meta.get(kEnergyBond), sample.energy, 1e-12);
         for (int i = 0; i < 4; ++i)
         {
-            EXPECT_NEAR(chain.span(kAtom_fx)[i], sample.forces[i][0], 1e-12);
-            EXPECT_NEAR(chain.span(kAtom_fy)[i], sample.forces[i][1], 1e-12);
-            EXPECT_NEAR(chain.span(kAtom_fz)[i], sample.forces[i][2], 1e-12);
+            EXPECT_NEAR(chain.span(kAtom_fx)[i], sample.forces[i][0], 1e-12 * std::abs(sample.forces[i][0]));
+            EXPECT_NEAR(chain.span(kAtom_fy)[i], sample.forces[i][1], 1e-12 * std::abs(sample.forces[i][1]));
+            EXPECT_NEAR(chain.span(kAtom_fz)[i], sample.forces[i][2], 1e-12 * std::abs(sample.forces[i][2]));
         }
         for (int k = 0; k < 6; ++k)
             EXPECT_NEAR(chain.meta.get(kStress)[k], sample.stress[k], 1e-12);
@@ -158,15 +159,15 @@ TEST_F(BondHarmonicShift, LaunchMatchesDimerAcrossZeroCrossing)
                 term.launch({ctx, f, 0, 0});
                 const bool off = cut && row.r > crossing;
                 const double force = off ? 0 : row.force_on_second;
-                EXPECT_NEAR(f.meta.get(kEnergy), off ? 0 : row.energy, 1e-14);
-                EXPECT_NEAR(f.meta.get(kEnergyBond), off ? 0 : row.energy, 1e-14);
+                EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), off ? 0 : row.energy);
+                EXPECT_DOUBLE_EQ(f.meta.get(kEnergyBond), off ? 0 : row.energy);
                 for (int i = 0; i < 2; ++i)
                 {
-                    EXPECT_NEAR(f.span(kAtom_fx)[i], i == 0 ? -force : force, 1e-14);
+                    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[i], i == 0 ? -force : force);
                     EXPECT_EQ(f.span(kAtom_fy)[i], 0);
                     EXPECT_EQ(f.span(kAtom_fz)[i], 0);
                 }
-                EXPECT_NEAR(f.meta.get(kStress)[0], off ? 0 : row.xx, 1e-14);
+                EXPECT_DOUBLE_EQ(f.meta.get(kStress)[0], off ? 0 : row.xx);
                 for (int k = 1; k < 6; ++k)
                     EXPECT_EQ(f.meta.get(kStress)[k], 0);
             }
