@@ -45,19 +45,21 @@ def frame(numbers, xyz):
     return result
 
 
-def prepare(residues):
+def prepare(residues, occupied_file=""):
+    """Solve neutral RHF once or reuse its saved occupied matrix for paired timings."""
     numbers, x, y = chain(residues)
     source, target = frame(numbers, x), frame(numbers, y)
-    # An S-orthonormal trial occupied space with the neutral electron count.
-    # Sine columns mix all AOs. No SCF or column construction is timed.
+    if occupied_file:
+        occupied = np.load(occupied_file)
+    else:
+        rhf = atv.scf.RHF("6-31G", tol=1e-11, max_iter=200)
+        rhf.set_convergence(1e-11, residual=1e-8)
+        rhf.calc_energy(source)
+        occupied = rhf.occupied_coefficients()  # Requires convergence.
     metric = atv.scf.OrbitalProjection("6-31G", "6-31G").cross_overlap(source, source)
-    m = len(metric)
-    k = int(numbers.sum()) // 2
-    columns = np.sin(np.pi / (m + 1) * np.arange(1, m + 1)[:, None] * np.arange(1, k + 1))
-    factor = np.linalg.cholesky(columns.T @ (metric @ columns))
-    coefficients = np.linalg.solve(factor, columns.T).T.copy()
-    return source, target, coefficients
-
-
-def evaluate(source_frame, target_frame, occupied):
-    return atv.scf.OrbitalProjection("6-31G", "def2-SVP").project(source_frame, target_frame, occupied)
+    count = int(numbers.sum()) // 2
+    if occupied.shape != (len(metric), count):
+        raise ValueError("Expected all occupied neutral RHF orbitals")
+    np.testing.assert_allclose(occupied.T @ (metric @ occupied), np.eye(count), atol=1e-9, rtol=0)
+    transfer = atv.scf.OrbitalProjection("6-31G", "def2-SVP")
+    return transfer, (source, target, occupied)

@@ -14,14 +14,10 @@ namespace
 {
 using namespace atv_perf;
 
-// atv_perf run --case scf.ao-cross-overlap-cpu --size 128 --threads 1 --warmup 0 --repeats 1
-// H-(Gly)128-OH, 899 atoms, 5389 to 9112 AOs, 1925 S-orthonormal sine columns.
-// One warm-up pair then five alternating pairs against PySCF 2.15.1 project_mo_nr2nr.
-// AMD EPYC 9655, one thread each, best times 14.8633 s here and 86.9473 s for PySCF.
 ATV_PERF_CASE(s, {"scf.ao-cross-overlap-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
-                  "Project neutral polyglycine occupied trial columns from 6-31G to distorted def2-SVP",
+                  "Project occupied polyglycine RHF orbitals from 6-31G to distorted def2-SVP",
                   {"default"}})
 {
     const int residues = s.size(128);
@@ -42,11 +38,17 @@ ATV_PERF_CASE(s, {"scf.ao-cross-overlap-cpu",
     std::ostringstream script;
     if (!(script << file.rdbuf()))
         throw std::runtime_error("Cannot read " + path);
-    script << "\nargs = prepare(" << residues << ")\n";
-    if (PyRun_SimpleString(script.str().c_str()) != 0)
-        throw std::runtime_error("Cannot prepare polyglycine");
+    const auto occupied = s.param("occupied", "");
     auto* globals = PyModule_GetDict(PyImport_AddModule("__main__"));
-    auto* call = PyDict_GetItemString(globals, "evaluate");
+    auto* path_arg = PyUnicode_DecodeFSDefault(occupied.c_str());
+    if (!path_arg)
+        throw std::runtime_error("Cannot decode occupied matrix path");
+    const int stored_path = PyDict_SetItemString(globals, "occupied_file", path_arg);
+    Py_DECREF(path_arg);
+    script << "\ntransfer, args = prepare(" << residues << ", occupied_file)\nproject = transfer.project\n";
+    if (stored_path != 0 || PyRun_SimpleString(script.str().c_str()) != 0)
+        throw std::runtime_error("Cannot prepare polyglycine");
+    auto* call = PyDict_GetItemString(globals, "project");
     auto* args = PyDict_GetItemString(globals, "args");
     const auto run = [&] {
         auto* result = PyObject_CallObject(call, args);
@@ -65,7 +67,7 @@ ATV_PERF_CASE(s, {"scf.ao-cross-overlap-cpu",
     if (PyRun_SimpleString(R"py(
 source_frame, target_frame, occupied = args
 y, target_rank, column_rank = projection
-t = atv.scf.OrbitalProjection("6-31G", "def2-SVP").cross_overlap(source_frame, target_frame)
+t = transfer.cross_overlap(source_frame, target_frame)
 metric = atv.scf.OrbitalProjection("def2-SVP", "def2-SVP").cross_overlap(target_frame, target_frame)
 residual = float(np.max(np.abs(metric @ y - t @ occupied)))
 norm = float(np.linalg.norm(y))
@@ -77,6 +79,6 @@ norm = float(np.linalg.norm(y))
                       "S Y = T C");
     s.check_invariant("column_loss",
                       std::abs(PyLong_AsDouble(PyDict_GetItemString(globals, "column_rank")) - (15. * residues + 5.)),
-                      0., "count", "Neutral occupied trial space retains its rank");
+                      0., "count", "Occupied RHF space retains its rank");
 }
 } // namespace
