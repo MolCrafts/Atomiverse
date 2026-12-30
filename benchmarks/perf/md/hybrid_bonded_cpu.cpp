@@ -41,8 +41,9 @@ constexpr int melt_size = layer_size * 50;
 void prepare_hybrid_melt(auto& driver, cpu::Frame& initial)
 {
     const int n = initial.nlocal();
+    const int layers = n / layer_size;
     const double spacing = std::cbrt(1.0 / 0.8);
-    initial.box = cpu::Box::orthorhombic(length * spacing, 40 * spacing, (n / layer_size) * spacing);
+    initial.box = cpu::Box::orthorhombic(length * spacing, 40 * spacing, layers * spacing);
     for (int i = 0; i < n; ++i)
     {
         const int j = i % length;
