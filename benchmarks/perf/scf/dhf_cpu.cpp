@@ -2,6 +2,11 @@
 // AMD EPYC 9655, one active thread each. Best of five alternating calls after warmup, core guess included.
 // Public Python calc_energy 13.6460 s, PySCF 2.15.1 DHF.scf(dm0=init_guess_by_1e()) 111.509 s.
 // Native best of five 14.7526 s. Full overlap metric (1e-9), SSLL, no SSSS correction or relaxed check.
+//
+// atv_perf run --case scf.dhf-cpu --variant hf-gaunt --size 23 --threads 1 --repeats 5
+// 23 HF (46 atoms), STO-3G, point nuclei, SSLL + Gaunt, core guess, tol 1e-11 and residual 1e-8 Ha.
+// AMD EPYC 9655, one active thread each, one-minute load 114–182. Best of five alternating calls after warmup:
+// public Python calc_energy 11.4241 s, PySCF 2.15.1 DHF.scf(dm0=init_guess_by_1e()) 97.5602 s. Native best 10.0209 s.
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/unit_constants.h"
