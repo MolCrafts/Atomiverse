@@ -592,14 +592,14 @@ class SubspaceHamiltonian
 
 /// δ = −R/D with a preconditioner on the kinetic diagonal. The smooth positive
 /// denominator stays finite at T = ε and approaches T − ε for high-energy modes.
-void precondition(std::span<const AccReal> kinetic, const Complex* residual, AccReal eigenvalue, Complex* delta)
+void precondition(std::span<const AccReal> kinetic, const Complex* residual, AccReal eigenvalue, Complex* delta,
+                  AccReal shift = rounded_units::rydberg_to_hartree)
 {
-    constexpr AccReal ry = rounded_units::rydberg_to_hartree;
     for (std::size_t ig = 0; ig < kinetic.size(); ++ig)
     {
         const AccReal x = kinetic[ig] - eigenvalue;
-        const AccReal d = x - ry;
-        const AccReal denom = (ry + x + std::sqrt(ry * ry + d * d)) / 2;
+        const AccReal d = x - shift;
+        const AccReal denom = (shift + x + std::sqrt(shift * shift + d * d)) / 2;
         delta[ig] = -residual[ig] / denom;
     }
 }
@@ -945,7 +945,11 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
                     {
                         const auto start = static_cast<std::ptrdiff_t>(b) * width;
                         auto* column = applied_.data() + start;
-                        precondition(kinetic, residuals_.data() + start, ws.eigenvalues[b], column);
+                        // Halve the regularization for the unscaled inverse step.
+                        // This doubles the response at T = ε and preserves its
+                        // high-energy asymptote.
+                        precondition(kinetic, residuals_.data() + start, ws.eigenvalues[b], column,
+                                     rounded_units::rydberg_to_hartree / 2);
                         for (int ig = 0; ig < width; ++ig)
                             column[ig] += ws.wfc.data()[start + ig];
                     }
