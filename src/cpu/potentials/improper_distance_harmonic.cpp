@@ -87,9 +87,19 @@ void ImproperDistanceHarmonic::compute(const LaunchContext& ctx)
                 if (!ctx.forces_requested && !ctx.stress_requested)
                     continue;
 
+                const double g = squared ? 4 * d * scaled : 2 * scaled;
+                if (ctx.stress_requested)
+                {
+                    // With fixed images, affine strain changes d by d n·strain·n.
+                    // The virial is -g d n⊗n, even when IJ and IK would wrap differently.
+                    const Vec3 traction = n * (-g * d);
+                    virial.add_pair(n.x(), n.y(), n.z(), traction.x(), traction.y(), traction.z());
+                }
+                if (!ctx.forces_requested)
+                    continue;
+
                 // For g = dE/dd, differentiating n projects w onto the plane.
                 // dE = -g n·dw - p·(du × v + u × dv). Collect each endpoint once.
-                const double g = squared ? 4 * d * scaled : 2 * scaled;
                 const Vec3 projected = w + n * d;
                 const Vec3 p = std::isfinite(inverse) ? projected * (g * inverse) : (projected / area) * g;
                 const Vec3 gn = n * g;
@@ -97,27 +107,15 @@ void ImproperDistanceHarmonic::compute(const LaunchContext& ctx)
                 const Vec3 fj = p.cross(v);
                 const Vec3 fk = (fj + pu) * (-1);
                 const Vec3 fl = gn + pu;
-                if (ctx.forces_requested)
-                {
-                    const auto scatter = [&](int atom, const Vec3& force) {
-                        tf.fx[atom] += force.x();
-                        tf.fy[atom] += force.y();
-                        tf.fz[atom] += force.z();
-                    };
-                    scatter(i, gn * (-1));
-                    scatter(j, fj);
-                    scatter(k, fk);
-                    scatter(l, fl);
-                }
-                if (ctx.stress_requested)
-                {
-                    const auto tally = [&](const Vec3& r, const Vec3& force) {
-                        virial.add_pair(r.x(), r.y(), r.z(), force.x(), force.y(), force.z());
-                    };
-                    tally(arm(i, j), fj);
-                    tally(arm(i, k), fk);
-                    tally(w, fl);
-                }
+                const auto scatter = [&](int atom, const Vec3& force) {
+                    tf.fx[atom] += force.x();
+                    tf.fy[atom] += force.y();
+                    tf.fz[atom] += force.z();
+                };
+                scatter(i, gn * (-1));
+                scatter(j, fj);
+                scatter(k, fk);
+                scatter(l, fl);
             }
             forces.store(c, energy, virial);
         });

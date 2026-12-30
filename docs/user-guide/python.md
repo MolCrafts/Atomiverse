@@ -4303,6 +4303,9 @@ minimum image. Keep the group compact across periodic boundaries so
 that the images describe one plane. A zero or nonfinite normal raises
 an error. Nearly collinear planes can give large forces.
 
+The virial contribution is `−d (dE/dd) n ⊗ n`. It uses the same images of
+JK, KL and IL as the energy, even when IJ or IK would wrap differently.
+
 Both choices use `K (q − target)²`. Supply equal, nonempty tables of
 finite values in run units indexed by zero-based improper `type_id`.
 Include any harmonic prefactor in `K`.

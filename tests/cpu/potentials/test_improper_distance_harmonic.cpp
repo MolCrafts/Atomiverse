@@ -87,8 +87,21 @@ TEST_F(ImproperDistanceHarmonic, LaunchImagesPlaneEdgesIndependently)
     frame.span(kAtom_y)[2] = 4;
     frame.span(kAtom_x)[3] = 1;
     frame.span(kAtom_y)[3] = -4;
+    // Only zz strain changes this height. Wzz = -d dE/dd gives -6
+    // for the signed law and -4 K d² (d² - target) = -36 for the squared law.
     pot.launch({ctx, frame});
     EXPECT_EQ(frame.meta.get(kEnergyImproper), 2);
+    for (int i = 0; i < 6; ++i)
+        EXPECT_EQ(frame.meta.get(kStress)[i], i == 2 ? -6 : 0);
+
+    using Term = cpu::ImproperDistanceHarmonic;
+    Term squared{{2}, {0.25}, Term::Coordinate::squared_distance};
+    squared.build({ctx, frame});
+    frame.meta.get(kStress).fill(0);
+    squared.launch({ctx, frame, 0, 0, false, true});
+    for (int i = 0; i < 6; ++i)
+        EXPECT_EQ(frame.meta.get(kStress)[i], i == 2 ? -36 : 0);
+    squared.destroy({ctx, frame});
 }
 
 TEST_F(ImproperDistanceHarmonic, LaunchPreservesSmallNonzeroPlanes)
