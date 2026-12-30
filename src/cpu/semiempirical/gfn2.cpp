@@ -544,6 +544,20 @@ bool is_finite(double x) { return std::isfinite(x); }
 
 } // namespace
 
+void GFN2::set_electric_field(const std::array<double, 3>& field)
+{
+    if (!std::ranges::all_of(field, is_finite))
+        throw std::invalid_argument("GFN2: electric field components must be finite");
+    if (field == electric_field_)
+        return;
+    if (boundary_ == DftbBoundary::lattice)
+        throw std::invalid_argument("GFN2: a nonzero electric field requires cluster boundary");
+    electric_field_ = field;
+    clear_results_();
+    mutable_scc_iterations_() = 0;
+    scc_residual_ = 0;
+}
+
 struct GFN2::SolveOut
 {
     double energy_eh = 0;
@@ -679,6 +693,7 @@ struct GFN2::Evaluation
     [[nodiscard]] double repulsion() const;
     /// E_AES + E_AXC and its partial derivatives in the multipoles.
     double aes_eval(const Moments& q);
+    double add_field(const Moments& q);
     /// Shell populations Δn and multipoles of the density.
     void moments_of_density();
     /// Self-consistent D4: C6 scaled by the SCC charges q_A.
@@ -1073,6 +1088,27 @@ scf::D4Result GFN2::Evaluation::d4_of(const Moments& q, bool final)
                                                   kGfn2D4A1, kGfn2D4A2, final ? kGfn2D4S9 : 0., dEdq_d4);
 }
 
+/// Add the derivatives of −F·Σ(q_A R_A + μ_A) to the freshly computed
+/// multipole potentials. The centered dipoles and overlap in build_fock
+/// then give +F·⟨i|r|j⟩ without another integral matrix.
+double GFN2::Evaluation::add_field(const Moments& q)
+{
+    const auto& field = m.electric_field_;
+    if (field == std::array<double, 3>{})
+        return 0.0;
+
+    double e = 0;
+    for (std::size_t a = 0; a < nat; ++a)
+    {
+        const double projection = dot3(field.data(), xyz[a].data());
+        vq[a] -= projection;
+        for (std::size_t k = 0; k < field.size(); ++k)
+            vmu[a][k] -= field[k];
+        e -= q.q[a] * projection + dot3(field.data(), q.mu[a].data());
+    }
+    return e;
+}
+
 void GFN2::Evaluation::shell_potential(const std::vector<double>& populations)
 {
     vsh.assign(U(n_sh), 0.0);
@@ -1083,7 +1119,7 @@ void GFN2::Evaluation::shell_potential(const std::vector<double>& populations)
             s += gamma[U(ish) * U(n_sh) + U(jsh)] * populations[U(jsh)];
         // E3 = ⅓ Σ Γ_l q_l³ in the shell charge q_l = −Δn_l.
         s -= gam3[U(ish)] * populations[U(ish)] * populations[U(ish)];
-        // q_A = −Σ Δn_l ⇒ ∂E/∂Δn_l = −∂E/∂q_A (AES + D4).
+        // q_A = −Σ Δn_l ⇒ ∂E/∂Δn_l = −∂E/∂q_A (AES + D4 + field).
         s -= vq[U(shells[U(ish)].atom)];
         vsh[U(ish)] = s;
     }
@@ -1244,6 +1280,7 @@ void GFN2::Evaluation::predict()
 void GFN2::Evaluation::shift(bool trial)
 {
     aes_eval(mom_in);
+    add_field(mom_in);
     if (!trial || previous <= update_dispersion)
     {
         d4_of(mom_in, false); // neutral ATM has zero charge derivative
@@ -1326,6 +1363,7 @@ void GFN2::Evaluation::solve_density()
 double GFN2::Evaluation::energy()
 {
     const double e_aes = aes_eval(mom);
+    const double e_field = add_field(mom);
     d4 = d4_of(mom, true);
     for (int a = 0; a < n_at; ++a)
         vq[U(a)] += dEdq_d4[U(a)];
@@ -1346,7 +1384,7 @@ double GFN2::Evaluation::energy()
     }
     const double e_rep = lattice ? rep : repulsion();
 
-    return e_h0 + e_ies + e3 + e_rep + d4.energy + e_aes;
+    return e_h0 + e_ies + e3 + e_rep + d4.energy + e_aes + e_field;
 }
 
 /// ∂CN_c/∂R_moved, stored at [moved * n_at + c].
@@ -1641,7 +1679,7 @@ void GFN2::Evaluation::gradient()
     for (int a = 0; a < n_at; ++a)
     {
         for (int k = 0; k < 3; ++k)
-            g[U(a)][U(k)] -= d4.forces[U(a)][U(k)];
+            g[U(a)][U(k)] -= d4.forces[U(a)][U(k)] + mom.q[U(a)] * m.electric_field_[U(k)];
     }
 }
 

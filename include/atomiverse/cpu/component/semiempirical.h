@@ -61,7 +61,7 @@ class Semiempirical : public Component
 
   protected:
     /// @brief Drop the last results: energies read as NaN, charges as empty.
-    void clear_results_();
+    virtual void clear_results_();
     /// @brief Accept a finished evaluation and report it in Frame units.
     /// @param frame Frame that receives the results.
     void accept_results_(const Frame& frame);

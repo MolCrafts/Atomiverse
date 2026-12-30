@@ -109,7 +109,7 @@ class Phonon : public Driver<ATV::vib::Phase>
     PhononResult run(cpu::Frame& unit);
 
     /// @brief Diagonalize supplied supercell force constants without a force plan.
-    /// @param unit Unit cell with positions [Å] and atomic numbers (1–18).
+    /// @param unit Unit cell with positions [Å] and atomic numbers accepted by mass_amu().
     /// @param hessian_ev_ang2 Finite symmetric 3N × 3N matrix [eV/Å²], ordered
     ///        by ia, ib, ic, unit atom, then xyz (fastest).
     /// @return Supercell Γ modes and the Cartesian matrix used for dispersion.

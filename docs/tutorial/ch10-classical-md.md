@@ -568,6 +568,66 @@ forget specials when topology is present, bonded atoms clash through the
 nonbonded wall and the trajectory will explode. `cpu::DihedralFourier` holds the
 multi-term torsions of Amber and GAFF.
 
+### Helical torsions
+
+The Guo–Thirumalai potential (J. Mol. Biol. **263**, 323–343, 1996)
+distinguishes a chain from its mirror image. For each ordered quadruplet
+it adds
+
+$$
+E = A(1-\cos\phi) + B(1+\cos 3\phi) + C(1+\cos(\phi+\pi/4)).
+$$
+
+Use minimum-image bonds $b_1=r_2-r_1$, $b_2=r_3-r_2$ and $b_3=r_4-r_3$.
+Helix places atoms 1 and 3 in the nearest images to atom 2, then atom 4
+in the nearest image to atom 3. Keep the full precision of the cell lengths
+and coordinates when comparing nearly planar torsions across a periodic face.
+The angle between $b_1\times b_2$ and $b_2\times b_3$ is negative when
+$(b_1\times b_2)\cdot b_3<0$. Reflection changes the energy by
+$E(\phi)-E(-\phi)=-\sqrt{2}\,C\sin\phi$. Reversing the four indices
+preserves the angle.
+
+Pass three equal-length sequences of finite energies in the run's units,
+indexed by the zero-based `dihedrals.type_id`. Use zeroes for unused types.
+The term adds no 1–4 pair interaction. The example crosses a periodic face
+and has $\phi=\pi/2$.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+xyz = np.array([[11.5, 6, 5], [11.5, 5, 5], [0.5, 5, 5], [0.5, 5, 6]])
+for axis, key in enumerate("xyz"):
+    atoms.insert(key, xyz[:, axis].copy())
+atoms.insert("mass", np.ones(4))
+atoms.insert("type_id", np.zeros(4, dtype=np.uint64))
+frame["atoms"] = atoms
+torsions = molpy.Block()
+for row, key in enumerate("ijkl"):
+    torsions.insert("atom" + key, np.array([row], dtype=np.uint32))
+torsions.insert("type_id", np.array([0], dtype=np.uint32))
+frame["dihedrals"] = torsions
+
+driver = atv.Evaluate(units="lj")
+driver.set_evaluator(atv.potentials.dihedral.Helix([0.73], [-0.28], [0.41]))
+driver.run(frame)
+print(frame.meta["energy_dihedral"])  # about 0.570086
+```
+
+Use the same `set_evaluator` call with `atv.md.MD`. Both local drivers
+skip undefined planes. They floor each bend sine at $10^{-3}$ when
+forming the torsion cosine. In the force projection the divisor
+$\sin\phi$ becomes positive $10^{-5}$ on **both** sides when
+$|\sin\phi|<10^{-5}$. The energy still uses the original angle. This
+regularization can change the energy gradient near planarity and gives
+zero force for the exactly planar right-angle bends in this example
+if the fourth atom is moved to $[0.5,6,5]$.
+
 ## Drive one atom type at constant velocity
 
 Use `atv.md.FixMove(vx, vy, vz, type_id)` to translate a group without
@@ -801,8 +861,132 @@ work increment vanish. If setup starts there, the initial direction defaults
 to (1, 1, 1) as in LAMMPS.
 
 Continue on the same MD and Frame with unchanged masses. A new Frame starts
-a new tether. Use a separate instance per driver. This interface covers a
+a new tether. Use a separate instance per driver. The anchor form covers a
 single tethered group on one rank with Verlet, excluding rRESPA and restart files.
+
+### Couple two moving groups
+
+Replace the anchor with `couple_mask` and `direction` to pull two nonempty,
+disjoint groups. Both masks match any shared bit. Use one rank, velocity
+Verlet and fixed positive masses. Here the first group follows the second
+along x while the initial y displacement is one length unit.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(16.0)
+atoms = molpy.Block()
+atoms.insert("group_mask", np.array([2, 2, 4, 4], dtype=np.uint64))
+atoms.insert("type_id", np.ones(4, dtype=np.uint64))
+atoms.insert("mass", np.array([1.0, 3.0, 3.0, 1.0]))
+atoms.insert("x", np.array([2.0, 2.0, 6.0, 8.0]))
+atoms.insert("y", np.array([2.0, 4.0, 5.0, 5.0]))
+atoms.insert("z", np.array([2.0, 2.0, 3.0, 5.0]))
+frame["atoms"] = atoms
+
+sim = atv.md.MD(device="cpu", units="lj")
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.01))
+pull = atv.md.FixSMD(
+    K=2.5,
+    velocity=-0.4,
+    group_mask=2,
+    couple_mask=4,
+    direction=("auto", 1.0, None),
+    r0=0.125,
+)
+sim.set_evaluator(pull)
+sim.run(frame, 0)
+print(pull.com, pull.com2, pull.current_target, pull.next_target)
+sim.run(frame, 2)
+sim.run(frame, 3)
+print(pull.force, pull.projected_force, pull.distance)
+print(pull.last_energy, pull.accumulated_work)
+```
+
+The displacement $D$ is `com2 - com` using unwrapped centers, even when a
+shorter periodic image exists. Its full norm is `distance`. For the initial
+vector, a number specifies a displacement in run lengths, `"auto"` takes
+that component of $D$, and `None` disables the axis. Numeric zero keeps
+an axis active. The vector's norm sets the first target $R$ and its
+normalized direction sets $n$. At setup and after each drift, refresh
+automatic components from $D$, use $R n_j$ on numeric axes and zero on
+disabled axes, then normalize again. A norm at or below 0.001 keeps the
+previous direction, initially $(1,1,1)$.
+
+Let $q$ be $D-Rn$ with disabled components set to zero and $r=|q|$.
+The first group receives `force` $F=K(r-r_0)q/r$, the second $-F$,
+distributed by mass. Both forces vanish for $r\leq 0.001$.
+The Frame includes `last_energy` $K(r-r_0)^2/2$ once, even inside that
+guard. The spring adds no virial. Its force follows from differentiating
+this energy with the instantaneous target and direction held fixed.
+
+Every new step, including setup, adds `projected_force` $F\cdot n$ times
+$|v|\,dt$ to `accumulated_work` and advances `current_target` by signed
+$v\,dt$ to give `next_target`, which can be negative. Keep the same MD and
+Frame for a split trajectory so the direction history, target and work
+carry over. Refreshing the same step leaves the clock and work unchanged.
+
+## Couple two groups with a spring
+
+Use two distinct positive single-bit selectors in `atoms.group_mask`.
+A mask of 3 belongs to both groups below and receives both contributions.
+Zero selects neither. Each group needs members with finite positive mass.
+
+```python
+import molpy
+import numpy as np
+import atomiverse as atv
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(16)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.ones(2, dtype=np.uint64))
+atoms.insert("group_mask", np.array([1, 2], dtype=np.uint64))
+atoms.insert("mass", np.array([1.0, 2.0]))
+atoms.insert("x", np.array([7.0, 2.0]))
+for key in ("y", "z", "vx", "vy", "vz"):
+    atoms.insert(key, np.zeros(2))
+frame["atoms"] = atoms
+sim = atv.md.MD(device="cpu", units="lj")
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
+spring = atv.md.FixSpringCouple(2, 1, 2, (0, None, 0), r0=1)
+sim.set_evaluator(spring)
+sim.run(frame, 0)
+print(spring.last_energy, spring.force)  # 16 and (-8, 0, 0)
+sim.run(frame, 1)
+frame["atoms"]["group_mask"][1] = 3  # add the second atom to A and keep it in B
+sim.run(frame, 1)  # continue to step two
+```
+
+The spring subtracts the offset from the unwrapped center of mass of B
+minus that of A. A `None` coordinate drops that axis. Image counters include
+lattice tilt, with no minimum-image reduction. For projected distance
+`r` (floored at 1e-10 in run lengths), the potential includes
+`K * (r - r0)**2 / 2` exactly once. Use finite positive stiffness in energy
+per squared length, finite offsets and a finite nonnegative rest length.
+Read the unwrapped centers from `com_a` and `com_b`. For projected displacement
+`d`, the load on A is `force = K * (r - r0) * d / r`. The floor leaves the
+numerator's displacement unchanged, so coincident centers exert zero force.
+Group B receives `reaction = -force`. Each member receives its mass fraction
+of its group's load. The magnitude `signed_force` is negative in compression.
+The latest contribution `last_energy` is included in `frame.meta["energy"]`
+without a virial term.
+
+Use single-rank velocity Verlet and one spring instance per live driver.
+Repeated calls on the same frame continue the motion. You can edit
+`group_mask` or `mass` between calls if every component accepts the change.
+Verlet recomputes the spring force before the next half-kick. This example
+needs no neighbor list. With a `NeighborList` attached, use a fresh frame
+for membership or mass changes.
+
+In C++, supply a populated integer mask column with the `kColMigrate` flag
+so it follows atoms through sorting. Marking the column unset invalidates its stored bits.
 
 ## Rotate atoms about a fixed line
 
@@ -901,7 +1085,7 @@ sim.run(frame, 0)
 print(frame["atoms"]["fx"][0], spring.last_energy)
 ```
 
-Supply a finite positive `K` in run energy per squared length. Choose
+For a constant spring, supply a finite positive `K` in run energy per squared length. Choose
 `xyz` (default), `xy`, `xz`, `yz`, `x`, `y` or `z`. Omit `type_id` to tether
 all atoms. The first run captures the selected atoms and their unwrapped
 positions, including initial `ix`, `iy` and `iz` images. A crossing adds the
@@ -913,9 +1097,50 @@ when the plan includes a neighbor list.
 
 Use the same Frame to continue, even after editing positions. A new Frame
 starts new springs. Use one spring instance per driver. The energy is
-included in `frame.meta["energy"]` without a spring virial. This example
-covers constant stiffness and single-rank Verlet runs. Restart files,
-variable stiffness, minimization and rRESPA are outside this interface.
+included in `frame.meta["energy"]` without a spring virial.
+
+### Ramp the spring stiffness
+
+Use `ramp=(K_stop, first, last)` to change the stiffness linearly from
+`K` to `K_stop` between absolute Verlet steps `0 <= first < last`.
+Both endpoints must be finite and nonnegative, in run energy per squared
+length. Before and after that interval the nearest endpoint holds.
+Read `spring.ramp` to inspect the configured tuple. A constant spring
+returns `None`. This example releases an atom over four steps in two calls.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(8.0)
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([2.0]))
+    atoms.insert("v" + axis, np.array([1.0 if axis == "x" else 0.0]))
+atoms.insert("mass", np.ones(1))
+atoms.insert("type_id", np.ones(1, dtype=np.uint64))
+frame["atoms"] = atoms
+
+sim = atv.md.MD(units="lj")
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.125))
+spring = atv.md.FixSpringSelf(4.0, direction="xz", type_id=1, ramp=(0.0, 0, 4))
+assert spring.ramp == (0.0, 0, 4)
+sim.set_evaluator(spring)
+sim.run(frame, 2)
+assert spring.last_energy > 0  # K = 2
+sim.run(frame, 2)
+assert spring.last_energy == 0  # K = 0
+```
+
+A zero-step run refreshes forces at the current step. After each drift,
+the spring uses the new step for both force and energy. Changing the
+stiffness does work on the system, so total mechanical energy can change.
+Use single-rank Verlet and a full Frame. Restart files, per-atom schedules,
+minimization and rRESPA are outside this interface. See the
+[roadmap](../roadmap/molecular-dynamics.md#4-nonequilibrium) for backend support.
 
 ## Replace individual force components
 

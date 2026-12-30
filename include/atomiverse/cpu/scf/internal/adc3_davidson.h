@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/scf/internal/charged_davidson.h"
 #include <random>
 #include <xtensor-blas/xlinalg.hpp>
+#include <xtensor/views/xview.hpp>
 
 namespace ATV::cpu::scf::internal
 {
@@ -81,7 +82,7 @@ Result adc3_davidson(Operator& matrix, int n_states)
         std::vector<Vector> roots;
         for (int j = 0; j < n_states; ++j)
         {
-            auto [x, r] = basis.combine(u, j);
+            auto [x, r] = basis.combine(xt::view(u, xt::all(), j));
             subtract_scaled(r, w(j), x);
             const double norm = std::sqrt(decltype(basis)::dot(r, r));
             if (!std::isfinite(norm))
@@ -126,16 +127,7 @@ Result adc3_davidson(Operator& matrix, int n_states)
         }
         if (m + corrections.size() > static_cast<std::size_t>(limit))
         {
-            auto keep = std::move(roots);
-            for (int j = n_states; j < std::min(m, guesses); ++j)
-            {
-                keep.push_back(basis.combine(u, j).first);
-            }
-            basis.clear();
-            for (auto& x : keep)
-            {
-                basis.append(std::move(x));
-            }
+            basis.restart_orthonormal(u, std::min(m, guesses));
         }
         const int start = basis.size();
         for (auto& r : corrections)

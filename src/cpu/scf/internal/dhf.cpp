@@ -2,7 +2,7 @@
 /// @brief Dirac–Hartree–Fock for l ≤ 1.
 ///
 /// The j-coefficients are tabulated for l = 0 and l = 1. (SS|SS) is omitted: on
-/// H2 it changes the total by ~1e-11 Ha. No Gaunt or Breit term. This
+/// H2 it changes the total by ~1e-11 Ha. Gaunt is optional. This
 /// translation unit does not decide convergence.
 
 #include "atomiverse/cpu/scf/internal/dhf.h"
@@ -26,7 +26,7 @@ using linalg::c_dagger_mul;
 using linalg::c_mul;
 
 DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::map<int, double>& exponents,
-                   bool check_gradient)
+                   bool check_gradient, bool gaunt)
     : measure_gradient(check_gradient)
 {
     IntegralWorkspace pack{frame, basis, charge, false};
@@ -66,6 +66,7 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::ma
     orth = orbitals.V;
     P.resize(H.shape());
     F.resize(H.shape());
+    diis.reset(n4);
     fps.resize(H.shape());
     transformed.resize(H.shape());
     occupied.resize({static_cast<std::size_t>(n4), static_cast<std::size_t>(n_elec)});
@@ -73,7 +74,7 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::ma
     left.resize(occupied.shape());
     right.resize(occupied.shape());
     density();
-    jk = std::make_unique<DhfJK>(pack.view(), std::move(u));
+    jk = std::make_unique<DhfJK>(pack.view(), std::move(u), gaunt);
 }
 
 void DhfCycle::fock()
@@ -120,7 +121,7 @@ void DhfCycle::mix()
         for (int j = 0; j < 2 * n2; ++j)
             transformed(i, j) = fps(i, j) - std::conj(fps(j, i));
     }
-    F = diis.next(F, transformed);
+    diis.next(F, transformed);
 }
 
 void DhfCycle::diagonalize()

@@ -30,6 +30,20 @@ TEST(ADC, CvsIpAdc2RequiresReference)
     EXPECT_THROW(static_cast<void>(ADC{hf}.cvs_ip_adc2(1)), std::runtime_error);
 }
 
+TEST(ADC, CvsIpAdc2xRejectsNonpositiveCoreCount)
+{
+    RHF hf{BasisSet::STO3G};
+    ADC adc{hf};
+    EXPECT_THROW(static_cast<void>(adc.cvs_ip_adc2x(0)), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(adc.cvs_ip_adc2x(-1)), std::invalid_argument);
+}
+
+TEST(ADC, CvsIpAdc2xRequiresReference)
+{
+    RHF hf{BasisSet::STO3G};
+    EXPECT_THROW(static_cast<void>(ADC{hf}.cvs_ip_adc2x(1)), std::runtime_error);
+}
+
 TEST(ADC, IpAdc2RequiresReference)
 {
     RHF hf{BasisSet::STO3G};

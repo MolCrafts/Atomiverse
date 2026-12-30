@@ -24,7 +24,13 @@ Harmonic = _cpp.ImproperHarmonic
 #: not carried by the MPI task wire.
 Cvff = _cpp.ImproperCvff
 
-__all__ = ["Cvff", "Harmonic"]
+#: Harmonic in the signed height of I above JKL or in its square.
+DistanceHarmonic = _cpp.ImproperDistanceHarmonic
+
+#: Ordered I,J,K,L umbrella. IL leaves the IJK plane about I.
+Umbrella = _cpp.ImproperUmbrella
+
+__all__ = ["Cvff", "DistanceHarmonic", "Harmonic", "Umbrella"]
 
 if hasattr(_cpp, "ImproperClass2"):
     Class2 = _cpp.ImproperClass2
