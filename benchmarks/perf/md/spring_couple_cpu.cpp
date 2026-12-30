@@ -1,5 +1,8 @@
 /// @brief Two mobile halves of a thermal LJ liquid coupled by a projected spring.
-/// atv_perf run --case md.spring-couple-cpu --size 36 --steps 100 --threads 1
+// atv_perf run --case md.spring-couple-cpu --size 36 --steps 100 --threads 1 --warmup 1 --repeats 1
+// AMD EPYC 9655, one thread each, 46,656 LJ atoms at density 0.8, unshifted cutoff 2.5.
+// Best of five alternating trials from the same thermal start after 10 Verlet steps.
+// Native 0.654271 s, Python MD.run(frame, 100) 0.701714 s, LAMMPS 22 Jul 2025 run 100 post no 1.484275 s.
 #include "../components/host.h"
 #include "atomiverse/cpu/dynamics/fix_spring_couple.h"
 #include "atomiverse/cpu/frame/group_mask.h"
