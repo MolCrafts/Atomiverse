@@ -490,46 +490,42 @@ void scatter_bonds(const molrs::FrameRef& src, const internal::AtomViews& views,
     }
 }
 
-void scatter_angles(const molrs::FrameRef& src, Frame& frame, std::span<const TagInt> tags, int na)
+template <ColGroup Group>
+void scatter_centered(const molrs::FrameRef& src, Frame& frame, std::span<const TagInt> tags, int count)
 {
-    auto atomi = endpoint_tags(src, "angles", "atomi", na, tags);
-    auto atomj = endpoint_tags(src, "angles", "atomj", na, tags);
-    auto atomk = endpoint_tags(src, "angles", "atomk", na, tags);
-    auto kind = topology_column(src, "angles", "type_id", na);
-    for (int k = 0; k < na; ++k)
-        frame.add_angle(atomi[k], atomj[k], atomk[k], checked_int(kind[k], "topology type_id"));
-}
-
-void scatter_quartets(const molrs::FrameRef& src, Frame& frame, std::span<const TagInt> tags, int count, ColGroup group)
-{
-    const bool improper = group == ColGroup::Improper;
-    const char* block = improper ? "impropers" : "dihedrals";
-    const auto& num = improper ? kAtom_num_improper : kAtom_num_dihedral;
+    constexpr bool angle = Group == ColGroup::Angle;
+    constexpr bool improper = Group == ColGroup::Improper;
+    constexpr int stride = angle ? 2 : 3;
+    const char* block = angle ? "angles" : improper ? "impropers" : "dihedrals";
+    const auto& num = angle ? kAtom_num_angle : improper ? kAtom_num_improper : kAtom_num_dihedral;
     const auto atomi = endpoint_tags(src, block, "atomi", count, tags);
     const auto owners = topology_column(src, block, "atomj", count);
     check_endpoints({owners.data(), owners.size()}, block, "atomj", tags.size());
     const auto atomk = endpoint_tags(src, block, "atomk", count, tags);
-    const auto atoml = endpoint_tags(src, block, "atoml", count, tags);
+    const auto atoml = angle ? std::vector<TagInt>{} : endpoint_tags(src, block, "atoml", count, tags);
     const auto kind = topology_column(src, block, "type_id", count);
-    // Both quartet kinds are owned by J. Count its rows first, then
-    // scatter I, K, L in input order without looking up their tags again.
+    // J is already an atom row. Count its slots once, then scatter partner
+    // tags in input order without resolving tags back to rows per tuple.
     auto degrees = frame.span(num);
     int width = 0;
     for (auto row : owners)
         width = std::max(width, ++degrees[row]);
-    checked_int(3ULL * width, improper ? "improper partner stride" : "dihedral partner stride");
-    frame.grow_group(group, width);
+    checked_int(static_cast<std::uint64_t>(stride) * width, angle      ? "angle partner stride"
+                                                            : improper ? "improper partner stride"
+                                                                       : "dihedral partner stride");
+    frame.grow_group(Group, width);
     auto counts = frame.span(num);
     std::fill_n(counts.data(), frame.nlocal(), 0);
-    auto atoms = frame.span(improper ? kAtom_improper_atom : kAtom_dihedral_atom);
-    auto types = frame.span(improper ? kAtom_improper_type : kAtom_dihedral_type);
+    auto atoms = frame.span(angle ? kAtom_angle_atom : improper ? kAtom_improper_atom : kAtom_dihedral_atom);
+    auto types = frame.span(angle ? kAtom_angle_type : improper ? kAtom_improper_type : kAtom_dihedral_type);
     for (int k = 0; k < count; ++k)
     {
         const int row = static_cast<int>(owners[k]);
         const int slot = counts[row]++;
-        atoms(row, 3 * slot) = atomi[k];
-        atoms(row, 3 * slot + 1) = atomk[k];
-        atoms(row, 3 * slot + 2) = atoml[k];
+        atoms(row, stride * slot) = atomi[k];
+        atoms(row, stride * slot + 1) = atomk[k];
+        if constexpr (!angle)
+            atoms(row, stride * slot + 2) = atoml[k];
         types(row, slot) = checked_int(kind[k], "topology type_id");
     }
 }
@@ -662,11 +658,11 @@ try
     if (nb > 0)
         scatter_bonds(src, views, frame, tags, nb);
     if (na > 0)
-        scatter_angles(src, frame, tags, na);
+        scatter_centered<ColGroup::Angle>(src, frame, tags, na);
     if (nd > 0)
-        scatter_quartets(src, frame, tags, nd, ColGroup::Dihedral);
+        scatter_centered<ColGroup::Dihedral>(src, frame, tags, nd);
     if (ni > 0)
-        scatter_quartets(src, frame, tags, ni, ColGroup::Improper);
+        scatter_centered<ColGroup::Improper>(src, frame, tags, ni);
     if (special == SpecialList::build)
         frame.build_special_list();
 

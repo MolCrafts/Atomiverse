@@ -1,7 +1,10 @@
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/angle_cosine_buck6d.h"
+#include <array>
 #include <cmath>
 #include <gtest/gtest.h>
+#include <numbers>
+#include <numeric>
 
 namespace
 {
@@ -58,6 +61,161 @@ TEST_F(AngleCosineBuck6D, NeighborCutoffIncludesEveryType)
 {
     const Bend angle({1}, {1}, {0}, {{{0, 0}, {1, 2, 3, 4, 5}}, {{1, 0}, {1, 2, 3, 4, 7}}, {{1, 1}, {1, 2, 3, 4, 6}}});
     EXPECT_EQ(angle.neighbor_cutoff(), 7);
+}
+
+TEST_F(AngleCosineBuck6D, LaunchMatchesPeriodicBendAndEndpointTerms)
+{
+    // LAMMPS 22 Jul 2025 Update 4, units lj, periodic cube 10, full, zero charges,
+    // zero bonds 1-2-3, special_bonds lj 0 0 1 coul 0 0 1. cosine/buck6d K 3 37,
+    // buck6d/coul/gauss/dsf smooth 3.2, widths .608. run 0, thermo_modify norm no,
+    // pe, eangle, epair, gathered f, volume times compute pressure NULL angle pair.
+    struct Deck
+    {
+        double k, a, c, smooth;
+        bool shift;
+        double energy, bend, pair;
+        std::array<double, 9> force;
+        std::array<double, 6> stress;
+    };
+    const Deck decks[] = {
+        {2.75,
+         1030,
+         457.179,
+         1,
+         false,
+         4.164595265965403,
+         4.901345052417739,
+         -0.7367497864523355,
+         {-0.0045043909371276225, -3.394709040161823, -0.30118014659121783, 0.5950127259149114, 6.62890143317565,
+          0.2206399120989202, -0.5905083349777838, -3.234192393013827, 0.08054023449229764},
+         {-0.7330679789179615, -2.9101766674610965, -0.2862902858126366, -0.22369282108523295, 0.43950295803049233,
+          -0.1203874853609973}},
+        {2.75,
+         0,
+         0,
+         1,
+         false,
+         4.901345052417739,
+         4.901345052417739,
+         0,
+         {-1.1849180464571618, -3.3325820056607687, 0.4443442674214353, 0.5950127259149114, 6.62890143317565,
+          0.2206399120989202, 0.5899053205422504, -3.2963194275148813, -0.6649841795203555},
+         {2.0704144529421202, -2.9024107881484653, 0.8319963352063432, -0.3712445280252372, -1.331117525249559,
+          -0.027196933609415663}},
+        {0,
+         1030,
+         457.179,
+         1,
+         false,
+         -0.7367497864523355,
+         0,
+         -0.7367497864523355,
+         {1.1804136555200342, -0.06212703450105443, -0.7455244140126531, 0, 0, 0, -1.1804136555200342,
+          0.06212703450105443, 0.7455244140126531},
+         {-2.8034824318600813, -0.007765879312631804, -1.1182866210189797, 0.14755170694000427, 1.7706204832800514,
+          -0.09319055175158164}},
+        {0,
+         1030,
+         457.179,
+         0.75,
+         false,
+         -0.34800154659334204,
+         0,
+         -0.34800154659334204,
+         {0.039758392757685175, -0.002092546987246588, -0.025110563846959057, 0, 0, 0, -0.039758392757685175,
+          0.002092546987246588, 0.025110563846959057},
+         {-0.0944261827995023, -0.0002615683734058235, -0.03766584577043859, 0.004969799094710647, 0.05963758913652776,
+          -0.003138820480869882}},
+        {2.75,
+         1030,
+         457.179,
+         1,
+         true,
+         4.532986267112197,
+         4.901345052417739,
+         -0.3683587853055416,
+         {-0.0045043909371276225, -3.394709040161823, -0.30118014659121783, 0.5950127259149114, 6.62890143317565,
+          0.2206399120989202, -0.5905083349777838, -3.234192393013827, 0.08054023449229764},
+         {-0.7330679789179615, -2.9101766674610965, -0.2862902858126366, -0.22369282108523295, 0.43950295803049233,
+          -0.1203874853609973}},
+    };
+    const double xyz[3][3] = {{9.125, 0.25, 1.25}, {0.25, 9.75, 0.5}, {1.5, 0.125, 9.75}};
+    const std::array coordinates{kAtom_x, kAtom_y, kAtom_z};
+    const std::array forces{kAtom_fx, kAtom_fy, kAtom_fz};
+    frame.span(kAtom_type)[2] = 1;
+    for (const auto& deck : decks)
+    {
+        SCOPED_TRACE(deck.energy);
+        for (int i = 0; i < 3; ++i)
+        {
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                frame.span(coordinates[axis])[i] = xyz[i][axis];
+                frame.span(forces[axis])[i] = 0;
+            }
+        }
+        frame.meta.get(kEnergy) = frame.meta.get(kEnergyAngle) = frame.meta.get(kEnergyPair) = 0;
+        frame.meta.get(kStress).fill(0);
+        Bend angle({deck.k}, {3}, {37 * std::numbers::pi / 180},
+                   {{{0, 0}, {71, 2.1, 5, 2, 3.2}},
+                    {{1, 0}, {deck.a, 3.061, deck.c, 4.521, 3.2}},
+                    {{1, 1}, {71, 2.1, 5, 2, 3.2}}},
+                   deck.smooth, deck.shift);
+        angle.build({context, frame});
+        angle.launch({context, frame});
+        const auto check = [](double value, double ref) { EXPECT_NEAR(value, ref, 1e-8 * std::abs(ref)); };
+        check(frame.meta.get(kEnergy), deck.energy);
+        check(frame.meta.get(kEnergyAngle), deck.bend);
+        check(frame.meta.get(kEnergyPair), deck.pair);
+        for (int i = 0; i < 9; ++i)
+            check(frame.span(forces[i % 3])[i / 3], deck.force[i]);
+        for (int i = 0; i < 6; ++i)
+            check(frame.meta.get(kStress)[i], deck.stress[i]);
+
+        // Check the two isolated contributions in the smooth interior.
+        if (deck.smooth == 1 && (deck.k == 0 || deck.a == 0))
+        {
+            const double direction[]{0.25, -0.5, 0.125, 0.0, 0.25, -0.5, 0.125, 0.5, -0.25};
+            const auto energy = [&](double h) {
+                for (int i = 0; i < 9; ++i)
+                    frame.span(coordinates[i % 3])[i / 3] = xyz[i / 3][i % 3] + h * direction[i];
+                frame.meta.get(kEnergy) = 0;
+                angle.launch({context, frame, 0, 0, false, false});
+                return frame.meta.get(kEnergy);
+            };
+            constexpr double step = 1e-4;
+            const double plus = energy(step);
+            const double minus = energy(-step);
+            const double plus2 = energy(2 * step);
+            const double minus2 = energy(-2 * step);
+            const double slope = (minus2 - 8 * minus + 8 * plus - plus2) / (12 * step);
+            check(-slope, std::inner_product(deck.force.begin(), deck.force.end(), direction, 0.));
+        }
+    }
+}
+
+TEST_F(AngleCosineBuck6D, LaunchRegularizesOnlyTheForceDenominator)
+{
+    // For n=1, phase pi/2 the energy is 1 + sin(theta), g = -cos(theta) / h.
+    constexpr double dy = 0.0005;
+    frame.span(kAtom_y)[2] = dy;
+    Bend angle({1}, {1}, {std::numbers::pi / 2}, {{{0, 0}, {0, 1, 0, 0, 3.2}}});
+    angle.build({context, frame});
+    angle.launch({context, frame});
+    EXPECT_NEAR(frame.meta.get(kEnergyAngle), 1 + dy / std::hypot(1., dy), 1e-12);
+    EXPECT_NEAR(frame.span(kAtom_fy)[0], -dy / (0.001 * (1 + dy * dy)), 1e-12 * dy / (0.001 * (1 + dy * dy)));
+    for (int i = 0; i < 3; ++i)
+        EXPECT_EQ(frame.span(kAtom_fz)[i], 0);
+}
+
+TEST_F(AngleCosineBuck6D, LaunchRejectsUnsupportedTypeAfterNeighborRebuild)
+{
+    Bend angle({1}, {1}, {0}, {{{0, 0}, {1, 1, 0, 0, 4}}});
+    angle.build({context, frame});
+    angle.launch({context, frame});
+    frame.span(kAtom_type)[2] = 1;
+    ++list.version;
+    EXPECT_THROW(angle.launch({context, frame}), std::runtime_error);
 }
 
 TEST_F(AngleCosineBuck6D, LaunchCountsRepeatedStraightAnglesAndReverseNeighbors)
