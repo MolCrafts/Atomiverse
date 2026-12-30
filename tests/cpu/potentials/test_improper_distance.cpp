@@ -71,11 +71,15 @@ TEST_F(ImproperDistance, LaunchMatchesPeriodicDistance)
                                     {11.8515625, 1.9140625, 13.9453125}};
     const auto check = [](double actual, double expected) {
         if (expected == 0)
+        {
             EXPECT_EQ(actual, 0);
+        }
         else
+        {
             EXPECT_NEAR(actual, expected, 1e-8 * std::abs(expected));
+        }
     };
-    enum Row
+    enum class Row
     {
         Plus,
         Minus,
@@ -84,6 +88,7 @@ TEST_F(ImproperDistance, LaunchMatchesPeriodicDistance)
         Flat,
         Axial
     };
+    using enum Row;
     for (const auto row : {Plus, Minus, Reverse, Mixed, Flat, Axial})
     {
         SCOPED_TRACE(row);
@@ -98,9 +103,13 @@ TEST_F(ImproperDistance, LaunchMatchesPeriodicDistance)
         if (row == Flat)
             f.span(kAtom_z)[0] = 2;
         if (row == Reverse)
+        {
             f.add_improper(1, 2, 4, 3, 1);
+        }
         else
+        {
             f.add_improper(1, 2, 3, 4, 1);
+        }
         if (row == Mixed)
             f.add_improper(5, 2, 3, 4, 2);
 
@@ -109,7 +118,7 @@ TEST_F(ImproperDistance, LaunchMatchesPeriodicDistance)
         f.meta.get(kEnergy) = f.meta.get(kEnergyImproper) = 0;
         f.meta.get(kStress).fill(0);
         distance.launch({ctx, f, 0, 0, true, true});
-        const auto& pin = pins[row];
+        const auto& pin = pins[static_cast<std::size_t>(row)];
         check(f.meta.get(kEnergy), pin.energy);
         check(f.meta.get(kEnergyImproper), pin.improper);
         for (std::size_t j = 0; j < pin.virial.size(); ++j)
