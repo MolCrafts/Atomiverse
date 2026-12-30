@@ -124,7 +124,7 @@ driver.set_neighbor(atv.neighbor.NeighborList(8.5, 1.0))
 print(driver.run(frame).frequencies)  # cm⁻¹
 ```
 
-The driver works in metal units. Leave both file paths empty for CUDA. For a bonded
+The driver defaults to metal units. Leave both file paths empty for CUDA. For a bonded
 molecule, add `BondHarmonic` and `AngleHarmonic` through separate
 `set_evaluator` calls using the frame topology. For a neutral periodic
 system, supply `atoms.charge` and pair `CoulLong` with `KSpaceEwald` at
@@ -155,6 +155,86 @@ the ±h shifts, `HessianAccumulator` builds the rows, `Symmetrize`,
 writes the `kAtom_fx/fy/fz` columns; everything else the driver supplies. The displacements act on a private copy,
 so the input frame is unchanged.
 
+## Vibrations against a fixed environment
+
+For a molecule attached to a rigid support, keep the support in the force
+calculation. Optimize only the mobile coordinates first. The anchors may
+carry a nonzero reaction force. In this five-carbon example, equal tensions
+cancel at the three interior atoms.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.full(5, 6, dtype=np.uint32))
+atoms.insert("x", np.arange(1.0, 6.0))
+atoms.insert("y", np.ones(5))
+atoms.insert("z", np.ones(5))
+atoms.insert("fixed", np.array([1, 0, 0, 0, 1], dtype=np.int32))
+frame["atoms"] = atoms
+
+bonds = molpy.Block()
+bonds.insert("atomi", np.arange(4, dtype=np.uint32))
+bonds.insert("atomj", np.arange(1, 5, dtype=np.uint32))
+bonds.insert("type_id", np.zeros(4, dtype=np.uint32))
+frame["bonds"] = bonds
+
+driver = atv.vibration.Hessian(device="cpu")
+driver.set_evaluator(atv.potentials.bond.Harmonic([2.0], [0.0]))
+result = driver.run_partial(frame)
+print(result.mobile_coordinates)  # 3 through 11
+print(result.frequencies.reshape(3, 3)[:, 0])  # one of each triplet, cm⁻¹
+```
+
+The bond energy is $2r^2$ in eV for $r$ in Å. Each bond contributes a
+stiffness of 4 eV/Å² along each axis. Both terminal mobile atoms still
+feel their bond to the support, so all nine diagonal entries are 8 eV/Å².
+The three triplets lie at about 230.32, 425.58 and 556.05 cm⁻¹.
+
+Use int32 flags with 1 for fixed and 0 for free. To freeze individual
+directions, supply unique int32 `atoms.tag` values and a `fixed_axes`
+block with int32 columns `tag`, `fixed_x`, `fixed_y` and `fixed_z`.
+Each listed tag must occur once and refer to a known atom. Both masks
+apply together. At least one coordinate must remain mobile and one fixed.
+Pair evaluators still need a neighbor list. Keep anchored positions inside
+the box so rebuilding that list leaves them unchanged. In a tilted cell,
+a displacement along a free axis can cross a face and shift a locked
+coordinate. If that happens, `run_partial` rejects the geometry. Leave
+enough room for both ±0.001 Å displacements.
+
+For $D$ free coordinates, let $E$ insert a displacement into the full
+Frame in increasing xyz order. With $R=R_0+Eq$, the curvature is
+$H_q=E^T H_R E$. The driver evaluates all forces at two displacements
+of ±0.001 Å per mobile coordinate and once at the restored reference.
+The displacement stays fixed in physical units. For example, with
+`driver.set_units("nano")` the step is 0.0001 nm. Supply evaluator
+parameters in the selected run units.
+The driver divides each force difference by the separation of the two stored
+positions. Far from the origin, rounding can make that separation differ
+from 0.002 Å. The driver gathers the mobile force components, symmetrizes the $D\times D$
+matrix in eV/Å² and diagonalizes its mass-weighted form. The dense solve
+costs $O(D^3)$. Relaxing the environment would change the curvature.
+
+`PartialHessianResult.mobile_coordinates` lists the zero-based offsets
+$3\,\mathrm{row}+\mathrm{axis}$ of the Hessian rows and columns.
+`normal_modes` has shape $(3N,D)$ with exactly zero entries at fixed
+coordinates. All $D$ signed frequencies survive, including zero and
+imaginary modes. Motion against the support can cost energy even for a
+rigid translation or rotation. Gas-phase thermochemistry does not apply.
+Only the unanchored molecular calls `run` and `run_from_cartesian`
+update `last_result()`.
+
+In Python, configure the driver before calling `run()` or `run_partial()`.
+The first call that builds the force plan locks the setters, even if a
+later mask check fails. You can correct the mask and retry on the same
+driver. To change the evaluator or neighbor list, create a new `Hessian`.
+Calling `run_from_cartesian()` alone leaves the setters available.
+
 ## Using a supplied Cartesian Hessian
 
 Consider a spring with stiffness 4 eV/Å² joining H and O at equilibrium
@@ -178,21 +258,62 @@ frame.box = molpy.Box.cube(50.0)
 
 stretch = np.array([1.0, 0.0, 0.0, -1.0, 0.0, 0.0])
 h = 4.0 * np.outer(stretch, stretch)
-driver = atv.vibration.Hessian(device="cuda")  # omit device for the default driver
+driver = atv.vibration.Hessian()
 result = driver.run_from_cartesian(frame, h)
 print(result.frequencies)  # about [1071.01917] cm⁻¹
 print(result.normal_modes.shape)  # (6, 1)
+# Fixed point charges +0.5 e on H and −0.5 e on O.
+d = 0.5 * np.vstack((np.eye(3), -np.eye(3)))
+print(atv.vibration.ir_intensities(frame, result.normal_modes, d))  # [257.0192] km/mol
+
+print(result.reduced_masses)  # about [1.06727] amu
+print(result.force_constants)  # about [4.50204] eV/Å²
+cv, cp = result.cv_tot, result.cp_tot  # default temperature of 298.15 K
+print(cv, cp)  # Hartree/K per molecule
 ```
 
 Supply a finite symmetric float64 matrix in eV/Å² with xyz coordinates
-grouped by atom. The driver looks up IUPAC 2013 masses by atomic number
-(H through Ar) and projects out rigid motions. Divide each atom's three
+grouped by atom. The driver projects out rigid motions and uses
+[IUPAC 2013](https://doi.org/10.1515/pac-2015-0305) isotope-averaged masses
+from `atomic_number` (Z = 1–42, 44–60, 62–83 or 90–92). It ignores the
+`mass` column. Divide each atom's three
 rows of a mass-weighted mode by the square root of its mass in amu to get
-Cartesian displacements. This path skips force evaluation and RRHO.
-The zero thermochemistry fields are placeholders. The solver uses double
+Cartesian displacements. This path skips force evaluation and the usual
+thermochemistry pass. The stored zeros for energy and entropy are placeholders.
+Heat capacities use the spectrum directly and leave those fields unchanged. The solver uses double
 precision for projection and diagonalization. A successful call replaces
 `driver.last_result()` and leaves the input array and frame unchanged.
 Dense CUDA indexing allows 1 to 15,446 atoms, subject to available memory.
+
+### Why does a 4 eV/Å² spring give 4.50204 eV/Å²?
+
+The spring constant describes a change in bond length. The reported force
+constant describes motion by one unit of **Cartesian length across all atoms**.
+For a mass-weighted column $L_j$ of `normal_modes`, let $M$ contain each atomic
+mass three times on the diagonal. Undo the mass weighting and normalize the
+displacement,
+
+$$
+d_j=M^{-1/2}L_j, \qquad u_j=d_j/\lVert d_j\rVert.
+$$
+
+Since $L_j$ has unit length, the reduced mass and harmonic force constant are
+
+$$
+\mu_j = u_j^T M u_j = \frac{1}{d_j^T d_j}, \qquad
+k_j = u_j^T H u_j = \mu_j\lambda_j,
+$$
+
+where $\lambda_j$ is the signed mass-weighted eigenvalue in eV/(Å² amu).
+Both atoms move during the stretch. For equal masses $m$ the same convention
+gives $\mu=m$ and twice the bond stiffness. The ratio $k/\mu$ gives the
+same frequency in either coordinate.
+
+Both `run` and `run_from_cartesian` return these molecular properties in
+`frequencies` order. A negative wavenumber gives negative curvature and
+a zero mode has zero curvature. An isolated atom gives two empty arrays.
+Reversing a mode's sign changes neither property. Rotating the basis within
+a degenerate subspace can change the individual values.
 
 ## Computing water vibrations
 
@@ -282,6 +403,37 @@ water, 3 for ammonia, 12 for methane).
 Pressure follows the run units. In metal units, pass 1.01325 bar for
 one atmosphere. Each successful call replaces `driver.last_result()`.
 Copy the returned result to keep an earlier spectrum and its corrections.
+
+### Heat capacities from one spectrum
+
+After `run(frame)` or `run_from_cartesian(frame, h)`, read `result.cv_tot` and
+`result.cp_tot` for the constant-volume and constant-pressure heat capacities
+in Hartree/K per molecule. Both use the temperature set by
+`atv.vibration.Hessian(temperature=298.15)` in kelvin. At 0 K, reading either
+property raises `ValueError`.
+
+Call `result.heat_capacities(T)` for $(C_V,C_p)$ at any finite $T>0$ in kelvin.
+A temperature sweep leaves the properties unchanged and reuses the same
+diagonalization. In C++ use `ATV::cpu::vib::Thermochem::heat_capacities(result, T)`.
+
+Translation gives $3k_B/2$. Classical rotations add $d_{\mathrm{rot}}k_B/2$,
+with zero, two or three rotational degrees of freedom for an atom, a linear
+molecule or a nonlinear molecule. For each positive wavenumber $\tilde\nu_i$
+in cm⁻¹, set $x_i = 100 h c \tilde\nu_i/(k_B T)$ with $c$ in m/s.
+Differentiating the independent oscillator energies at fixed frequencies gives
+
+$$
+\frac{C_V}{k_B} = \frac{3+d_{\mathrm{rot}}}{2}
++ \sum_{\tilde\nu_i>0} \left(\frac{x_i/2}{\sinh(x_i/2)}\right)^2,
+\qquad C_p=C_V+k_B.
+$$
+
+Each soft positive mode approaches $k_B$. Zero and imaginary modes are
+excluded, with no quasi-RRHO correction. Zero-point energy and fixed electronic
+degeneracy have zero energy derivative. Pressure and the symmetry number
+do not affect either capacity. Rotations remain classical at low temperature,
+where rotational quantization can matter. This ideal-gas model applies to
+isolated molecules and atoms and excludes periodic phonons.
 
 ### Configuring a fixed-cell Hessian
 
@@ -414,9 +566,12 @@ Second energy derivatives need orbital response \(U^x\) (CPHF):
 \]
 
 \({}^1(A+B)\) is the same orbital Hessian used in stability analysis and SOSCF.
-`cpu::scf::Hessian<Method>` solves it for `RHF` and `UHF`. For `RKS`, `UKS`,
-`ROHF` and `MP2<RHF>` the same class takes central differences of the analytic
-forces.
+`cpu::scf::Hessian<Method>` solves it for `RHF` and `UHF`. For
+[unrestricted LSDA](methods/scf-uks.md#uks-hessian-o2-sto3g) the two spin
+channels couple through the total Coulomb density and the spin-resolved
+exchange–correlation kernel. Both the quadrature points and their weights
+move with the nuclei. Other supported UKS references, RKS, ROHF and
+`MP2<RHF>` use central differences of analytic forces.
 
 ### Practice
 
@@ -438,6 +593,44 @@ H₂O RHF/6-31G* harmonic frequencies / cm⁻¹:
 | Asym. stretch | 4146.38 | 4146.38 | 1 |
 
 The [linked record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/vibrations/REFERENCE.md) has the geometry and the PySCF 2.14.0 input.
+
+## Harmonic infrared intensities
+
+A vibration absorbs infrared light when the molecular dipole changes along
+its displacement. In the H–O spring example, the point charges give
+\(\boldsymbol{\mu}=q(\mathbf R_\mathrm{H}-\mathbf R_\mathrm{O})\).
+The stretch intensity is \(Kq^2(1/m_\mathrm{H}+1/m_\mathrm{O})\).
+
+For an electronic calculation, request the atomic polar tensor with
+`atv.scf.RHFHessian(rhf).run(frame, return_dipole_derivatives=True)`.
+The [Python example](../user-guide/python.md) uses one SCF and one nuclear
+CPHF solve for both arrays. The derivative includes nuclear motion, the
+density response and the motion of the basis functions. Only the one-electron dipole integrals
+are differenced at displacements of \(\pm 10^{-4}\) bohr.
+
+Let \(D_{3A+j,a}=\partial\mu_a/\partial R_{Aj}\) in e. With orthonormal
+mass-weighted mode columns \(L\) and the diagonal mass matrix \(M\) in u,
+the Cartesian displacement is \(M^{-1/2}L\,\Delta Q\). The integrated
+isotropic electric-dipole strengths in km/mol are
+
+\[
+B=D^{\mathsf{T}} M^{-1/2} L,\qquad
+I_k=K\sum_{a=x,y,z} B_{ak}^2,\qquad
+K=\frac{\pi N_A e^2}{3(4\pi\epsilon_0)c^2 m_u\,1000}.
+\]
+
+The factor of three averages orientations. With [CODATA 2014](https://doi.org/10.1103/RevModPhys.88.035009),
+\(K\approx974.8801263\) for slopes in e per square root of u.
+Use the same standard weights as for the Hessian. The projection
+applies the inverse square roots once, so pass the original mass-weighted
+columns without any frequency or reduced-mass factor.
+
+The output follows the signed wavenumber order of `normal_modes` and keeps
+every column. An empty mode space gives an empty array. Mode signs do not
+matter. For a degenerate group compare the sum over the group, since its
+basis may rotate. Interpret positive modes at an optimized minimum as
+harmonic bands. Negative wavenumbers indicate unstable directions.
+The strengths include neither anharmonic corrections nor line broadening.
 
 ## Frequencies and thermochemistry
 

@@ -34,6 +34,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
@@ -133,6 +134,11 @@ class EwaldSum
     /// @return Per-k virial geometric factor vterm = −2(1/k² + 1/4α²) [Å²].
     [[nodiscard]] const double* kvterm() const noexcept { return kvterm_.data(); }
 
+    /// @brief Size the phase workspace before the first measurement.
+    /// @param n Number of atoms.
+    /// @param[out] out Storage for this reciprocal basis.
+    void resize_phases(int n, EwaldPhases& out) const;
+
     /// @brief Phase tables of @p n atoms for the current reciprocal basis.
     /// @param x,y,z Atom coordinates [Å], length @p n.
     /// @param n     Atom count.
@@ -153,9 +159,12 @@ class EwaldSum
     /// @param n     Atom count.
     /// @param volume Cell volume [Å³].
     /// @param sr,si Global structure factor, length #size().
-    /// @param[in,out] fx,fy,fz Force accumulators [eV/Å], length @p n.
+    /// @param[in,out] fx,fy,fz Force accumulators [energy/length], all null to omit forces.
+    /// @param[out] sites Optional length-n columns for mode energy and virial (xx, yy, zz, xy,
+    /// xz, yz), in run energy units. Excludes self and uniform background terms.
     void add_forces(const EwaldPhases& ph, const StorageReal* q, int n, double volume, const double* sr,
-                    const double* si, AccReal* fx, AccReal* fy, AccReal* fz) const;
+                    const double* si, AccReal* fx, AccReal* fy, AccReal* fz,
+                    std::array<std::span<AccReal>, 7> sites = {}) const;
 
     /// @brief Directional structure factor
     ///        \(T(k) = \sum_j q_j (k\cdot u_j)\, e^{i k\cdot r_j}\) of a
@@ -234,6 +243,10 @@ class EwaldSum
         int mx, my, mz0;
         int begin, end;
     };
+
+    template <bool Sites, bool Forces>
+    void gather(const EwaldPhases& ph, const StorageReal* q, int n, double volume, const double* sr, const double* si,
+                AccReal* fx, AccReal* fy, AccReal* fz, std::array<std::span<AccReal>, 7> sites) const;
 
     /// Team of the atom-split kernels (phases, forces, curvature) over `n`
     /// atoms; one block split, so each thread reuses its own atoms' tables.

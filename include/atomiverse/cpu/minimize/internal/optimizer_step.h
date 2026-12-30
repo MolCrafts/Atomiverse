@@ -3,9 +3,10 @@
 ///        measuring an iteration and marking trial evaluations.
 #pragma once
 
-#include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/core/optimization_record.h"
+#include "atomiverse/cpu/frame/internal/search_axes.h"
 #include "atomiverse/cpu/minimize/global_reduce.h"
+#include "atomiverse/cpu/minimize/vector_loop.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -31,22 +32,22 @@ inline bool rows_migrated(const LaunchContext& ctx, std::uint64_t& last_generati
 /// @brief Measure the geometry whose forces are in the Frame and publish the
 ///        loop metrics. A Criterion judges them.
 /// @param step Iteration number of the record.
-/// @param mobile Rows that atoms.fixed leaves free, absent without the column.
+/// @param mask Locked Cartesian components of the owned rows.
 /// @param previous Interleaved coordinates of the previous step or null.
 /// @param previous_energy Energy of the previous measurement, if there is one.
 /// Collective: every rank must call it.
-inline ATV::minimizer::OptRecord measure_step(const LaunchContext& ctx, BigInt step, std::optional<int> mobile,
-                                              const double* previous, std::optional<double> previous_energy)
+inline ATV::minimizer::OptRecord measure_step(const LaunchContext& ctx, BigInt step,
+                                              const cpu::internal::SearchAxes& mask, const double* previous,
+                                              std::optional<double> previous_energy)
 {
     const auto& f = ctx.frame;
     const int n = owned_count(ctx);
-    const int* fixed = mobile ? f.span(ATV::minimizer::kAtomFixed).data() : nullptr;
     const AccReal* fx = f.span(kAtom_fx);
     const AccReal* fy = f.span(kAtom_fy);
     const AccReal* fz = f.span(kAtom_fz);
     double sum_f2 = 0;
     double max_f2 = 0;
-    force_norms_local(fx, fy, fz, n, sum_f2, max_f2, fixed);
+    force_norms_local(fx, fy, fz, n, sum_f2, max_f2, nullptr, mask.data());
 
     double sum_d2 = 0;
     double max_d = 0;
@@ -55,14 +56,14 @@ inline ATV::minimizer::OptRecord measure_step(const LaunchContext& ctx, BigInt s
         const StorageReal* x = f.span(kAtom_x);
         const StorageReal* y = f.span(kAtom_y);
         const StorageReal* z = f.span(kAtom_z);
-        displacement_norms_local(x, y, z, previous, n, sum_d2, max_d, fixed);
+        displacement_norms_local(x, y, z, previous, n, sum_d2, max_d, nullptr, mask.data());
     }
 
-    double sums[3] = {sum_f2, sum_d2, static_cast<double>(mobile.value_or(n))};
+    double sums[3] = {sum_f2, sum_d2, static_cast<double>(mask.free_count(n))};
     global_sum(ctx, sums, 3);
     double maxs[2] = {std::sqrt(max_f2), max_d};
     global_max(ctx, maxs, 2);
-    const double components = 3 * std::max(sums[2], 1.0);
+    const double components = std::max(sums[2], 1.0);
 
     ATV::minimizer::OptRecord rec;
     rec.step = step;

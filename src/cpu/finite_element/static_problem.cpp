@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <map>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -11,22 +11,25 @@
 #include <xtensor/generators/xbuilder.hpp>
 
 #include "atomiverse/cpu/finite_element/assembly.h"
+#include "atomiverse/cpu/finite_element/internal/heat_flux.h"
+#include "atomiverse/cpu/finite_element/internal/number_equations.h"
+#include "atomiverse/cpu/finite_element/internal/reduced_equations.h"
 
 namespace ATV::cpu::fem
 {
 
-namespace
-{
-
-/// Equation of each unknown, or -1 where it is held.
-std::vector<int> number_equations(const Frame& frame, std::span<const Unknown> unknowns)
+std::vector<int> internal::number_equations(const Frame& frame, std::span<const Unknown> unknowns)
 {
     const std::size_t nodes = frame.block("nodes").rows();
     const std::size_t width = unknowns.size();
+    if (nodes && width > std::numeric_limits<int>::max() / nodes)
+        throw std::invalid_argument("finite elements: too many nodal components for equation indices");
     std::vector<int> equation(nodes * width, -1);
     for (std::size_t i = 0; i < width; ++i)
     {
         const auto held = frame.span(unknowns[i].held);
+        if (held.cols() != 1)
+            throw std::invalid_argument("finite elements: supply one hold flag per node and component");
         bool any = false;
         for (std::size_t n = 0; n < nodes; ++n)
         {
@@ -49,6 +52,9 @@ std::vector<int> number_equations(const Frame& frame, std::span<const Unknown> u
     }
     return equation;
 }
+
+namespace
+{
 
 double relative_residual(const SparseMatrix& k, const linalg::RealVector& u, const linalg::RealVector& f)
 {
@@ -101,72 +107,167 @@ std::span<const Unknown> StaticProblem::unknowns() const
 
 double StaticProblem::run(Frame& frame) const
 {
+    internal::ReducedEquations system(*this, frame);
+    const double residual = contact_ ? system.solve_contact(frame, *contact_) : system.solve();
+    system.scatter(frame);
+    return residual;
+}
+
+std::span<const Unknown> StaticProblem::require_parts_() const
+{
     if (!element_ || !weak_form_ || !linear_solver_)
     {
         throw std::logic_error("StaticProblem: call set_element, set_weak_form "
                                "and set_linear_solver before run");
     }
-    const auto unknowns = weak_form_->unknowns();
-    const std::vector<int> equation = number_equations(frame, unknowns);
-    const auto [k, f] = assemble_(frame, equation);
-    const linalg::RealVector u = linear_solver_->solve(k, f);
-    const double residual = relative_residual(k, u, f);
-    if (!(residual <= tol_))
+    return weak_form_->unknowns();
+}
+
+namespace internal
+{
+
+ReducedEquations::ReducedEquations(const StaticProblem& problem, const Frame& frame)
+    : problem_(problem), fields_(problem.require_parts_()), equation_(number_equations(frame, fields_)),
+      whole_(stiffness(frame, *problem.element_, *problem.weak_form_)), values_(xt::zeros<double>({equation_.size()})),
+      rhs_(xt::zeros<double>(
+          {static_cast<std::size_t>(std::ranges::count_if(equation_, [](int row) { return row >= 0; }))}))
+{
+    const bool prescribed_flux =
+        frame.blocks.contains(kHeatFlux.block) && dynamic_cast<const Conduction*>(problem.weak_form_.get()) != nullptr;
+    const auto width = fields_.size();
+    for (std::size_t i = 0; i < width; ++i)
+    {
+        const auto values = frame.span(fields_[i].value);
+        const auto loads = frame.span(fields_[i].load);
+        if (values.cols() != 1 || loads.cols() != 1)
+            throw std::invalid_argument("finite elements: supply one value and load per node and component");
+        std::span<const double> applied(loads.data(), equation_.size() / width);
+        std::vector<double> power;
+        if (prescribed_flux)
+        {
+            power.assign(applied.begin(), applied.end());
+            add_heat_flux(frame, *problem.element_, power);
+            applied = power;
+        }
+        for (std::size_t n = 0; n < applied.size(); ++n)
+        {
+            const auto index = n * width + i;
+            if (const int row = equation_[index]; row >= 0)
+            {
+                rhs_(row) = applied[n];
+            }
+            else
+            {
+                values_(index) = values[n];
+            }
+        }
+    }
+    // Free equations retain node order, so filtering a compressed row preserves
+    // sorted, unique columns. Count only retained entries before allocating.
+    std::size_t entries = 0;
+    for (int r = 0; r < whole_.size(); ++r)
+    {
+        if (equation_[r] < 0)
+            continue;
+        whole_.for_row(r, [&](int c, double) {
+            if (equation_[c] >= 0)
+                ++entries;
+        });
+    }
+    reduced_.start_.reserve(rhs_.size() + 1);
+    reduced_.column_.reserve(entries);
+    reduced_.value_.reserve(entries);
+    for (int r = 0; r < whole_.size(); ++r)
+    {
+        const int row = equation_[r];
+        if (row < 0)
+            continue;
+        whole_.for_row(r, [&](int c, double entry) {
+            if (const int column = equation_[c]; column >= 0)
+            {
+                reduced_.column_.push_back(column);
+                reduced_.value_.push_back(entry);
+            }
+            else
+            {
+                rhs_(row) -= entry * values_(c);
+            }
+        });
+        reduced_.start_.push_back(static_cast<int>(reduced_.column_.size()));
+    }
+}
+
+void ReducedEquations::add_spring(std::span<const int> nodes, std::span<const double> weights, std::size_t axis,
+                                  double k, double offset)
+{
+    // Springs can introduce new columns. Only tied systems need mutable rows.
+    if (rows_.empty() && reduced_.size() > 0)
+    {
+        rows_.resize(rhs_.size());
+        for (int r = 0; r < reduced_.size(); ++r)
+            reduced_.for_row(r, [&](int c, double entry) { rows_[r].emplace_hint(rows_[r].end(), c, entry); });
+        reduced_ = SparseMatrix({});
+    }
+    const auto index = [&](std::size_t a) { return nodes[a] * fields_.size() + axis; };
+    for (std::size_t a = 0; a < nodes.size(); ++a)
+    {
+        if (weights[a] != 0 && equation_[index(a)] < 0)
+            offset -= weights[a] * values_(index(a));
+    }
+    // The full outer product couples even distinct free nodes of one row.
+    for (std::size_t a = 0; a < nodes.size(); ++a)
+    {
+        const int row = equation_[index(a)];
+        if (row < 0 || weights[a] == 0)
+            continue;
+        const double kw = k * weights[a];
+        rhs_(row) += kw * offset;
+        for (std::size_t b = 0; b < nodes.size(); ++b)
+        {
+            if (const int col = equation_[index(b)]; col >= 0 && weights[b] != 0)
+                rows_[row][col] += kw * weights[b];
+        }
+    }
+}
+
+double ReducedEquations::solve()
+{
+    if (rhs_.size() == 0)
+        return 0;
+    if (!rows_.empty())
+    {
+        reduced_ = SparseMatrix(rows_);
+        rows_.clear();
+    }
+    const auto& k = reduced_;
+    const auto u = problem_.linear_solver_->solve(k, rhs_);
+    const double residual = relative_residual(k, u, rhs_);
+    if (!(residual <= problem_.tol_))
     {
         throw std::runtime_error("StaticProblem: the solver left a relative residual of " + std::to_string(residual) +
                                  "; check that enough unknowns are held");
     }
-    for (std::size_t i = 0; i < unknowns.size(); ++i)
+    for (std::size_t i = 0; i < equation_.size(); ++i)
     {
-        const auto value = frame.span(unknowns[i].value);
-        for (int n = 0; n < frame.block("nodes").rows(); ++n)
-        {
-            if (const int row = equation[n * unknowns.size() + i]; row >= 0)
-                value[n] = u(row);
-        }
+        if (const int row = equation_[i]; row >= 0)
+            values_(i) = u(row);
     }
     return residual;
 }
 
-/// The reduced system: held values move to the right-hand side.
-StaticProblem::System StaticProblem::assemble_(const Frame& frame, const std::vector<int>& equation) const
+void ReducedEquations::scatter(Frame& frame) const
 {
-    const auto unknowns = weak_form_->unknowns();
-    const std::size_t width = unknowns.size();
-    std::vector<double> value(equation.size());
-    std::vector<double> load(equation.size());
-    for (std::size_t i = 0; i < width; ++i)
+    for (std::size_t i = 0; i < fields_.size(); ++i)
     {
-        const auto values = frame.span(unknowns[i].value);
-        const auto loads = frame.span(unknowns[i].load);
-        for (std::size_t n = 0; n < equation.size() / width; ++n)
+        const auto value = frame.span(fields_[i].value);
+        for (std::size_t n = 0; n < equation_.size() / fields_.size(); ++n)
         {
-            value[n * width + i] = values[n];
-            load[n * width + i] = loads[n];
+            const auto index = n * fields_.size() + i;
+            if (equation_[index] >= 0)
+                value[n] = values_(index);
         }
     }
-    const SparseMatrix whole = stiffness(frame, *element_, *weak_form_);
-    const std::size_t equations = std::count_if(equation.begin(), equation.end(), [](int row) { return row >= 0; });
-    std::vector<std::map<int, double>> rows(equations);
-    linalg::RealVector f = xt::zeros<double>({equations});
-    for (int r = 0; r < whole.size(); ++r)
-    {
-        const int row = equation[r];
-        if (row < 0)
-            continue;
-        f(row) = load[r];
-        whole.for_row(r, [&](int c, double entry) {
-            if (const int column = equation[c]; column >= 0)
-            {
-                rows[row][column] = entry;
-            }
-            else
-            {
-                f(row) -= entry * value[c];
-            }
-        });
-    }
-    return {SparseMatrix(rows), std::move(f)};
 }
 
+} // namespace internal
 } // namespace ATV::cpu::fem

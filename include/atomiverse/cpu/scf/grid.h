@@ -62,7 +62,7 @@ struct MolecularGrid
 {
     std::vector<GridPoint> points; ///< Points with abs(weight)>1e-30, including signed weights.
     int n_radial = 0;              ///< Radial points per atom.
-    int n_angular = 0;             ///< Lebedev angular points per atom.
+    int n_angular = 0;             ///< Lebedev points per shell for an unpruned grid.
 
     /// @brief Empty grid (no points); populated later by copy/move
     ///        assignment (e.g. a supplied fixed grid or a level-built one).
@@ -80,7 +80,9 @@ struct MolecularGrid
     /// @param natm  Number of atoms.
     /// @param level Named grid quality level.
     /// @param radial_points Radial point count (only used for `GridLevel::SG0`).
-    /// @param angular_points Angular point count (only used for `GridLevel::SG0`).
+    /// @param angular_points Lebedev points per SG0 shell. Supported counts are
+    ///        6, 38, 50, 86, 110, 194, 266, 302, 350, 434, 590, 770 and 1454.
+    /// @throws std::invalid_argument for an unsupported SG0 point count.
     MolecularGrid(const native::Atom* atoms, int natm, GridLevel level, int radial_points = 50,
                   int angular_points = 110);
 };
@@ -100,8 +102,7 @@ struct MolecularGrid
 /// @param radial_index Zero-based index of the radial shell.
 /// @param n_radial     Total number of radial shells for this atom.
 /// @param uniform_order Angular order to return for ::GridLevel::SG0.
-/// @return Lebedev angular order; one of
-///         {6, 38, 50, 86, 110, 194, 302, 590, 770}.
+/// @return Lebedev point count after pruning, or the supplied uniform count for SG0.
 int lebedev_order_for_shell(GridLevel level, int Z, double r, double R, int radial_index, int n_radial,
                             int uniform_order);
 
@@ -121,11 +122,11 @@ std::vector<RadialPoint> radial_grid_euler_maclaurin(int n, double R);
 
 /// @brief Bragg-Slater atomic radius for element Z, in Bohr.
 ///
-/// Throws std::invalid_argument for Z outside the supported range [1, 86].
+/// Throws std::invalid_argument for Z outside the supported range [1, 103].
 /// Values are Slater 1964 (JCP 41, 3199) with noble-gas radii from
-/// Clementi-Raimondi-Reinhardt 1967 (JCP 47, 1300) and At from Cordero 2008.
+/// Clementi-Raimondi-Reinhardt 1967 (JCP 47, 1300) and At from Cordero 2008. Period seven uses extended Bragg radii.
 ///
-/// @param Z Atomic number (1 <= Z <= 86).
+/// @param Z Atomic number (1 <= Z <= 103).
 /// @return Bragg-Slater radius in Bohr.
 double bragg_slater_radius(int Z);
 

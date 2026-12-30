@@ -4,7 +4,9 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <string>
+#include <variant>
 
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
@@ -24,8 +26,8 @@ namespace ATV::cpu::semiempirical
 /// third-order charge fluctuation (\(U^{\mathrm{d}}\), \(\Gamma_{AB}\)) +
 /// pair repulsive. Integrals, onsite energies and Hubbard \(U\) come from
 /// static 3ob-3-1 or mio-style tables. Third-order Hubbard derivatives
-/// \(U^{\mathrm d}=dU/dq\) are **not** in those tables: they are explicit
-/// any other element or missing pair throws.
+/// \(U^{\mathrm d}=dU/dq\) are **not** in those tables: supply them explicitly.
+/// An unsupported element or missing pair throws.
 ///
 /// The SCC potential is the exact derivative
 /// \f$V_A=\partial(E^{(2)}+E^{(3)})/\partial\Delta q_A\f$, so the band
@@ -44,8 +46,8 @@ namespace ATV::cpu::semiempirical
 /// coupled-perturbed charge response is needed.
 ///
 /// **ThreeOb:** The default cluster ignores the Frame cell. Select
-/// DftbBoundary::lattice for full 3D Γ sampling, Ewald electrostatics,
-/// image-summed orbitals and repulsion, and exponent-4 DampXH. Both use
+/// DftbBoundary::lattice for full 3D sampling (Γ by default), Ewald electrostatics,
+/// image-summed orbitals and repulsion, and configurable DampXH. Both use
 /// neutral closed shells and publish gross Mulliken charges.
 ///
 /// **MioSketch PBC:** Γ-point lattice-image walk for H⁰/S, γ/Γ, repulsive, and analytic
@@ -56,12 +58,16 @@ namespace ATV::cpu::semiempirical
 /// and so do last_energy(), last_e2() and last_e3().
 ///
 /// @code
-///   cpu::semiempirical::DFTB3 dftb3{cpu::semiempirical::DftbSkSet::MioSketch};
-///   dftb3.set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa);
+///   cpu::semiempirical::DFTB3 dftb3{cpu::semiempirical::DftbSkSet::ThreeOb};
+///   dftb3.set_hubbard_derivatives(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
+///   dftb3.set_hydrogen_damping(3.5);
 ///   dftb3.calc_forces(frame);
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(dftb3));
 /// @endcode
-class DFTB3 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::semiempirical::SccControls
+class DFTB3 : public cpu::Semiempirical,
+              public cpu::QmEvaluator,
+              public cpu::NeighborConsumer,
+              public ATV::semiempirical::SccControls
 {
   public:
     /// @brief DFTB3.
@@ -74,12 +80,14 @@ class DFTB3 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::se
     {
     }
 
-    /// @brief Select a 3ob cluster or three-dimensional Γ lattice with Ewald SCC.
+    /// @brief Select a 3ob cluster or three-dimensional lattice with Ewald SCC.
     /// @param sk_set Slater–Koster set.
     /// @param boundary Spatial boundary. MioSketch only accepts lattice.
     DFTB3(DftbSkSet sk_set, DftbBoundary boundary)
         : SccControls("DFTB3", 50, sk_set == DftbSkSet::ThreeOb ? 0.65 : 0.3), sk_set_(sk_set), boundary_(boundary)
     {
+        if (sk_set == DftbSkSet::ThreeOb)
+            hydrogen_damping_ = 4.0;
         if ((boundary != DftbBoundary::cluster && boundary != DftbBoundary::lattice) ||
             (sk_set == DftbSkSet::MioSketch && boundary != DftbBoundary::lattice))
             throw std::invalid_argument("DFTB3: unsupported boundary for SK set");
@@ -92,16 +100,59 @@ class DFTB3 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::se
     /// @return Cluster or three-dimensional lattice.
     [[nodiscard]] DftbBoundary boundary() const { return boundary_; }
 
+    using Sampling = std::variant<ATV::electronic::MonkhorstPack, ATV::electronic::KPointList>;
+    /// @brief Set the Brillouin-zone quadrature for a periodic 3ob cell at zero temperature.
+    /// @param sampling Regular mesh or explicit fractional coordinates with nonnegative relative weights.
+    void set_k_points(Sampling sampling);
+    /// @return Configured sampling, defaulting to Γ alone.
+    [[nodiscard]] const Sampling& k_points() const { return sampling_; }
+    /// @return Full image consumer for sampling beyond a single Γ point.
+    [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override { return mesh_ ? this : nullptr; }
+    /// @return Required reach for screening, Ewald and orbital images [Å].
+    [[nodiscard]] AccReal neighbor_cutoff() const override;
+    /// @return Both directions of the periodic image rows.
+    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
+    /// @return Image positions and identities read by the periodic mesh.
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
+    /// @brief Convert the cutoff to the list owner's length units.
+    /// @param run Unit system of the attached driver.
+    /// @return Scale from Å to run length.
+    [[nodiscard]] units::Conversion cutoff_conversion(const units::UnitSystem& run) const override
+    {
+        return run.length_from_angstrom;
+    }
+
+    /// @brief Set short-range screening for 3ob pairs containing hydrogen, including H–H.
+    /// @param exponent Finite positive dimensionless exponent (default 4 for 3ob).
+    ///        std::nullopt disables damping while retaining full third order.
+    /// @throws std::invalid_argument for an invalid exponent or enabling damping on MioSketch.
+    void set_hydrogen_damping(std::optional<double> exponent);
+    /// @brief Hydrogen damping for both charge orders.
+    /// @return Dimensionless exponent or std::nullopt for undamped screening.
+    [[nodiscard]] std::optional<double> hydrogen_damping() const { return hydrogen_damping_; }
+
     /// @brief Set the Hubbard derivatives \(U^{\mathrm d}=dU/dq\). Every
     ///        element of an evaluated Frame needs one; there is no default.
     /// @param derivatives_ha Value per atomic number [Ha], finite. Zero marks
-    ///        an element without a value. The published 3ob-3-1 table is
+    ///        an element without a value, except that an explicit all-zero table
+    ///        selects the second-order limit for a ThreeOb cluster. The published 3ob-3-1 table is
     ///        `basis_data::k3obHubbardDerivsHa`.
     /// @throws std::invalid_argument for a non-finite value.
     void set_hubbard_derivatives(const std::array<double, 96>& derivatives_ha);
     /// @brief Hubbard derivatives by atomic number.
-    /// @return Values [Ha]; zero for an element without one.
-    [[nodiscard]] const std::array<double, 96>& hubbard_du_ha() const { return hubbard_du_ha_; }
+    /// @return The supplied table [Ha], including explicit zeros, or std::nullopt before it is set.
+    [[nodiscard]] const std::optional<std::array<double, 96>>& hubbard_du_ha() const { return hubbard_du_ha_; }
+
+    /// @brief Vertical singlets of a neutral closed-shell ThreeOb cluster, with the full SCC charge Hessian.
+    /// @param frame Atomic numbers and positions in Frame units. Frame and last results are preserved.
+    /// @param n_states Number of lowest roots, at least one.
+    /// @param n_occ_window Highest occupied orbitals to retain (zero selects all).
+    /// @param n_virt_window Lowest virtual orbitals to retain (zero selects all).
+    /// @return Energies [eV], transition dipoles [e·Å], oscillator strengths and dense response (up to 512 pairs).
+    /// @throws std::invalid_argument if the Hubbard derivative table is missing or incomplete.
+    /// @throws std::runtime_error if an orbital gap or a requested Casida eigenvalue ω² is zero or negative.
+    [[nodiscard]] TdDftbResult td_casida(const Frame& frame, int n_states, int n_occ_window = 0,
+                                         int n_virt_window = 0) const;
 
     /// @brief Component name token `"dftb3"` (dimensionless).
     [[nodiscard]] std::string name() const override { return "dftb3"; }
@@ -152,18 +203,23 @@ class DFTB3 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::se
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
 
   private:
+    Sampling sampling_;
+    bool mesh_ = false;
     struct Molecular;
     std::shared_ptr<Molecular> workspace_;
+    [[nodiscard]] const std::array<double, 96>& require_derivatives_(const Frame& frame) const;
     void prepare_(Frame& frame, Runtime* host);
-    void evaluate_(Frame& /*f*/, bool /*want_forces*/, bool /*accumulate*/, Runtime* /*host*/);
-    double molecular(Frame& /*f*/, bool /*want_forces*/, bool /*accumulate*/);
+    void evaluate_(Frame& frame, bool want_forces, const LaunchContext* launch_ctx);
+    double molecular(Frame& frame, const std::array<double, 96>& derivatives, bool want_forces,
+                     const LaunchContext* launch_ctx);
     double e2_ = 0;
     double e3_ = 0;
     double scc_residual_ = 0;
     bool warned_mixed_set_ = false;
     DftbSkSet sk_set_;
     DftbBoundary boundary_;
-    std::array<double, 96> hubbard_du_ha_{};
+    std::optional<double> hydrogen_damping_;
+    std::optional<std::array<double, 96>> hubbard_du_ha_;
 };
 
 } // namespace ATV::cpu::semiempirical

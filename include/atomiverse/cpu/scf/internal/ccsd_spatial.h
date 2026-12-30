@@ -15,6 +15,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <optional>
 #include <vector>
@@ -22,11 +23,17 @@
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/cpu/scf/internal/cc_diis.h"
+#include "atomiverse/cpu/scf/internal/cc_pair_domains.h"
 #include "atomiverse/cpu/scf/internal/integral_view.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
 namespace ATV::cpu::scf
 {
+
+namespace internal
+{
+struct TriplesResponse;
+}
 
 /// @brief One closed-shell spatial CCSD amplitude state.
 ///
@@ -42,17 +49,20 @@ struct CcsdSpatialCycle
     /// @param diis_history Vectors that `mix` extrapolates from. 0 copies the
     ///        Jacobi amplitudes (same fixed point).
     /// @param frozen Number of lowest occupied orbitals excluded from correlation.
+    /// @param pno_threshold Optional pair occupation cutoff for CCSD.
     /// @param cc2_on When true, the doubles residual is `rccsd.update_amps`
     ///        with `cc.cc2`. When false, the residual is full CCSD.
     /// @throws std::invalid_argument on open-shell / missing ERI / non-aufbau
     ///         denominators (no silent fallback). No virtuals is a trivial
     ///         zero-correlation state.
     CcsdSpatialCycle(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
-                     int diis_history, bool cc2_on = false, int frozen = 0);
+                     int diis_history, bool cc2_on = false, int frozen = 0,
+                     std::optional<double> pno_threshold = std::nullopt);
 
     /// @brief Canonical restricted perturbative triples.
+    /// @param response Optional fixed-amplitude derivatives for the Lambda and orbital equations.
     /// @return Energy increment [Hartree].
-    [[nodiscard]] double triples() const;
+    [[nodiscard]] double triples(internal::TriplesResponse* response = nullptr) const;
 
     /// @brief One `rccsd.update_amps` step. Stores the Jacobi increment.
     ///        Doubles follow `if cc.cc2` when `cc2` is set.
@@ -69,6 +79,16 @@ struct CcsdSpatialCycle
     /// @brief max|Δt₁|, max|Δt₂| from the last `update` [dimensionless].
     /// @return Amplitude residual. Zero before the first update.
     [[nodiscard]] double residual() const { return std::max(dt1, dt2); }
+
+    [[nodiscard]] bool has_domains() const { return domains_.has_value(); }
+    [[nodiscard]] const std::vector<int>& pno_ranks() const
+    {
+        if (!domains_)
+            throw std::bad_optional_access();
+        return domains_->ranks();
+    }
+    [[nodiscard]] std::optional<std::array<double, 2>> first_residual() const { return first_residual_; }
+    [[nodiscard]] std::array<double, 2> projected_residual() const { return projected_residual_; }
 
     xt::xtensor<double, 4> eri;
     xt::xtensor<double, 2> t1;
@@ -101,10 +121,19 @@ struct CcsdSpatialCycle
     xt::xtensor<double, 4> pajb, iajb;
     xt::xtensor<double, 3> virtual_panel, occupied_panel;
 
+    std::optional<internal::CcPairDomains> domains_;
+    std::optional<std::array<double, 2>> first_residual_;
+    std::array<double, 2> projected_residual_{};
+
+    // Fock blocks become Lvv and Loo after the singles contraction.
+    xt::xtensor<double, 2> fvv_, foo_, fov_;
+    xt::xtensor<double, 4> woooo_, wvvvv_, singles_, a_, b_;
+    xt::xtensor<double, 4> w_, v_, ring_, exchange_, t_, x_, dressed_;
+
   private:
     void allocate_residuals();
     void update_cc2_doubles();
-    void update_ccsd_doubles(const xt::xtensor<double, 2>& Fvv, const xt::xtensor<double, 2>& Foo);
+    void update_ccsd_doubles();
 
     [[nodiscard]] double OO(int i, int j, int k, int l) const { return eri(i, j, k, l); }
     [[nodiscard]] double OVOV(int i, int a, int j, int b) const { return eri(i, no + a, j, no + b); }

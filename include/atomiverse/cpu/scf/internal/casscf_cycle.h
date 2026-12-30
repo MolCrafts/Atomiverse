@@ -1,5 +1,5 @@
 /// @file cpu/scf/internal/casscf_cycle.h
-/// @brief One closed-shell CASSCF macro iteration. Not a public type.
+/// @brief One restricted CASSCF macro iteration. Not a public type.
 ///
 /// The product loop is `cpu::scf::CASSCF` (`Driver<mc::Phase>`). This type is
 /// the engine that loop calls. One step rotates the orbitals, solves the
@@ -28,7 +28,7 @@
 namespace ATV::cpu::scf
 {
 
-/// @brief Orbital state for one closed-shell CASSCF macro cycle.
+/// @brief Orbital state for one restricted CASSCF macro cycle.
 ///
 /// Construction validates the active space and copies the reference MO
 /// coefficients. Each later call is one stage. This type does not decide
@@ -42,17 +42,24 @@ struct CasscfCycle
         std::span<const double> packed;
         double energy_tol;
     };
-    using Source = std::variant<const internal::ExactJK*, Nevpt2Reference>;
+    struct FixedOrbitals
+    {
+        const internal::ExactJK* cache;
+    };
+    using Source = std::variant<const internal::ExactJK*, Nevpt2Reference, FixedOrbitals>;
+
+    /// @brief Active alpha and beta counts after removing doubly occupied core orbitals.
+    static std::pair<int, int> active_populations(int orbitals, int electrons, int alpha, int beta);
 
     /// @brief Validate the active space and copy the reference orbitals.
     /// @param view Integral view with dense ERIs unless supplied by source.
-    /// @param det Converged closed-shell determinant.
+    /// @param det Converged RHF or ROHF determinant.
     /// @param e_scf_ha SCF total energy [Hartree], stored for `e_corr`.
     /// @param ncas_in Active spatial orbitals (dimensionless).
-    /// @param nelecas_in Active electrons (even, closed-shell).
+    /// @param nelecas_in Active electrons at the reference spin projection.
     /// @param fractions Root fractions in energy order, empty for ordinary CASSCF.
-    /// @param source Borrowed Coulomb cache or NEVPT2 pair rows [Ha].
-    /// @throws std::invalid_argument on open-shell, missing ERI, or an
+    /// @param source Coulomb cache for optimized or fixed orbitals, or NEVPT2 pair rows [Ha].
+    /// @throws std::invalid_argument on missing ERI, or an
     ///         active space that does not fit the reference.
     CasscfCycle(const internal::IntegralView& view, const SlaterDeterminant& det, double e_scf_ha, int ncas_in,
                 int nelecas_in, Source source = nullptr, std::span<const double> fractions = {});
@@ -81,8 +88,8 @@ struct CasscfCycle
     xt::xtensor<double, 2> ao_density();
 
     /// @brief Orbital residual after `gradient` [Hartree].
-    /// @return max |g_pq| without weights, or the packed Fock norm with weights.
-    [[nodiscard]] double residual() const { return weights.empty() ? gmax : orbital_gradient_norm; }
+    /// @return Packed Fock norm for open shells and ensembles, max |g_pq| otherwise.
+    [[nodiscard]] double residual() const { return packed_residual ? orbital_gradient_norm : gmax; }
 
     internal::IntegralView ints;
     xt::xtensor<double, 2> C;
@@ -122,7 +129,7 @@ struct CasscfCycle
     int nelecas = 0;
     int ncore = 0;
     int n_mo = 0;
-    int n_act = 0;
+    bool packed_residual = false;
     std::optional<internal::CasscfIntegrals> mo;
     xt::xtensor<double, 2> inverse_hessian, accepted_C, curvature;
     std::vector<double> integrals, packed_density, previous_gradient, step, y, by;

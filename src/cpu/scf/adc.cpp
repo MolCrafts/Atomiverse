@@ -31,16 +31,58 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/scf/internal/adc3_davidson.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/ea_adc.h"
+#include "atomiverse/cpu/scf/internal/ea_adc3.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/ip_adc.h"
+#include "atomiverse/cpu/scf/internal/ip_adc2x.h"
+#include "atomiverse/cpu/scf/internal/ip_adc_density.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
 namespace ATV::cpu::scf
 {
+double internal::adc_cache_error(const internal::IntegralView& ints, const SlaterDeterminant& det,
+                                 const internal::ExactJK*& cache, std::optional<internal::ExactJK>& refined)
+{
+    using Spin = SlaterDeterminant::Spin;
+    using Matrix = xt::xtensor<double, 2>;
+    // Refine screened quartets once. If the Cartesian Frobenius bound
+    // amplified by four MO transforms is significant, use exact ERIs.
+    double error = 0;
+    if (cache)
+    {
+        auto bound = cache->coulomb_cache_frobenius_bound();
+        if (bound && *bound > 1e-20)
+        {
+            refined.emplace(ints, *cache, 1e-26);
+            cache = &*refined;
+            bound = cache->coulomb_cache_frobenius_bound();
+        }
+        if (bound && *bound > 0)
+        {
+            double norm = 0;
+            for (Spin spin : {Spin::alpha, Spin::beta})
+            {
+                Matrix coeff = det.coefficients(spin);
+                if (ints.spherical())
+                    coeff = xt::linalg::dot(ints.c2s, coeff);
+                norm = std::max(norm, coefficient_norm_squared(coeff));
+            }
+            error = *bound * norm * norm;
+        }
+        if (!bound || !(error <= 1e-16))
+        {
+            cache = nullptr;
+            error = 0;
+        }
+    }
+    return error;
+}
+
 namespace
 {
 
@@ -79,18 +121,7 @@ xt::xtensor<double, 4> mp2_t2_(const xt::xtensor<double, 4>& ovvo, const RealVec
     return t2;
 }
 
-/// Extract chemist MO blocks with virtual indices 0..nvir-1.
-struct MoBlocks
-{
-    xt::xtensor<double, 4> oovv;     // (ij|ab)
-    xt::xtensor<double, 4> ovvo;     // (ia|bj)
-    xt::xtensor<double, 4> ovoo;     // (ia|jk)
-    xt::xtensor<double, 4> ovvv;     // (ia|bc)
-    xt::xtensor<double, 4> oooo;     // [IJ,ij] = (Ii|Jj)
-    xt::xtensor<double, 4> vvvv;     // [ab,CD] = (aC|bD)
-    xt::xtensor<double, 2> direct;   // [JD,ia] = (JD|ai)
-    xt::xtensor<double, 2> exchange; // [JD,ia] = (iJ|Da)
-};
+using internal::MoBlocks;
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the tensor indices of the working equations
 MoBlocks mo_blocks_(const xt::xtensor<double, 4>& eri_mo, int nocc, int nvir, bool extended)
@@ -514,7 +545,7 @@ void matvec_(const xt::xtensor<double, 2>& Mss, const MoBlocks& bl, const RealVe
 
 /// Dense non-symmetric eigenproblem via the shared `linalg::eig_nonsymmetric`.
 /// Returns real eigenvalues sorted ascending (complex discarded if |Im|>tol).
-std::vector<double> dgeev_real_sorted_(const xt::xtensor<double, 2>& Hrow)
+std::vector<double> dgeev_real_sorted_(const xt::xtensor<double, 2>& Hrow, xt::xtensor<double, 2>* rows = nullptr)
 {
     const int n = static_cast<int>(Hrow.shape(0));
     // RealMatrix is column-major, so A(i,j) = Hrow(i,j) reproduces the old
@@ -527,15 +558,23 @@ std::vector<double> dgeev_real_sorted_(const xt::xtensor<double, 2>& Hrow)
     }
     linalg::RealVector wr;
     linalg::RealVector wi;
-    linalg::eig_nonsymmetric(A, wr, wi, nullptr, "ADC::adc2");
-    std::vector<double> real_eigs;
-    real_eigs.reserve(static_cast<std::size_t>(n));
+    linalg::RealMatrix vr;
+    linalg::eig_nonsymmetric(A, wr, wi, rows ? &vr : nullptr, "ADC::adc2");
+    std::vector<std::size_t> order;
     for (std::size_t i = 0; i < wr.size(); ++i)
     {
         if (std::abs(wi(i)) <= 1e-8 && ATV::scf::internal::IpAdcSpace::eligible_root(wr(i)))
-            real_eigs.push_back(wr(i));
+            order.push_back(i);
     }
-    std::ranges::sort(real_eigs);
+    std::ranges::sort(order, {}, [&](std::size_t i) { return wr(i); });
+    std::vector<double> real_eigs;
+    real_eigs.reserve(order.size());
+    for (const auto i : order)
+    {
+        if (rows && real_eigs.size() < rows->shape(0))
+            std::copy_n(vr.data() + i * n, n, rows->data() + real_eigs.size() * n);
+        real_eigs.push_back(wr(i));
+    }
     return real_eigs;
 }
 
@@ -1075,34 +1114,87 @@ xt::xtensor<double, 2> internal::ip_adc_matrix(ATV::scf::internal::IpAdcSpace sp
     return h;
 }
 
-std::vector<double> internal::ip_adc_roots(ATV::scf::internal::IpAdcSpace space, const xt::xtensor<double, 2>& mij,
-                                           const xt::xtensor<double, 4>& ovoo, const RealVector& eps, int count)
+namespace
+{
+// ERI pair symmetry gives (pq|ai) = (ia|pq). Both charged channels
+// need three blocks sharing this half transform. An eigenvalue error
+// bound alone cannot certify state densities or transition strengths.
+xt::xtensor<double, 4> charged_integrals(const internal::IntegralView& pack, const internal::ExactJK* cache,
+                                         const RealMatrix& C, int n_occ, int n_mo)
+{
+    const xt::xtensor<double, 2> co = xt::view(C, xt::all(), xt::range(0, n_occ));
+    const xt::xtensor<double, 2> cv = xt::view(C, xt::all(), xt::range(n_occ, n_mo));
+    if (!pack.ERI.size() && cache)
+    {
+        // Complete the packed pair triangle before transforming (pq|ai).
+        // Reuse the reference quartets and recover every omitted one without
+        // materializing the eight permutations in a dense AO tensor.
+        if (const auto bound = cache->coulomb_cache_frobenius_bound())
+        {
+            if (*bound == 0.)
+                return ao2mo_cached_ov(*cache, C, C, cv, co);
+            return ao2mo_cached_ov(internal::ExactJK(pack, *cache, 0.), C, C, cv, co);
+        }
+    }
+    return pack.ERI.size() ? internal::ao2mo_block(pack.ERI, C, C, cv, co)
+                           : internal::ao2mo_block(pack.eri_working(), C, C, cv, co);
+}
+
+// Below the first pole the doubles contribution is a Gram matrix
+// of (D-x)^(-1/2) S B. Accumulate one triangle in panels so the
+// weighted rows need only O(c) scratch instead of another n by c copy.
+void subtract_ip_gram(xt::xtensor<double, 2>& h, const xt::xtensor<double, 2>& coupling,
+                      const std::vector<double>& diagonal, double x, xt::xtensor<double, 2>& scaled)
+{
+    const int n = static_cast<int>(coupling.shape(0));
+    const int c = static_cast<int>(coupling.shape(1));
+    const int panel = static_cast<int>(scaled.shape(0));
+    for (int first = 0; first < n;)
+    {
+        const int rows = std::min(panel, n - first);
+        for (int r = 0; r < rows; ++r)
+        {
+            const double weight = 1 / std::sqrt(diagonal[first + r] - x);
+            for (int i = 0; i < c; ++i)
+                scaled(r, i) = weight * coupling(first + r, i);
+        }
+        linalg::internal::syrk_lower('N', c, rows, -1, scaled.data(), c, 1, h.data(), c);
+        first += rows;
+    }
+    // BLAS wrote the upper triangle of the row-major matrix.
+    for (int i = 0; i < c; ++i)
+    {
+        for (int j = 0; j < i; ++j)
+            h(i, j) = h(j, i);
+    }
+}
+
+std::vector<double> ip_eigenpairs(ATV::scf::internal::IpAdcSpace space, const xt::xtensor<double, 2>& mij,
+                                  const xt::xtensor<double, 4>& ovoo, const RealVector& eps, int count,
+                                  internal::IpAdcVectors* vectors)
 {
     const int c = space.core();
     const int o = space.occupied();
     const int d = space.dimension();
+    if (vectors)
+        vectors->right = xt::empty<double>({count, d});
     const auto dense = [&] {
-        auto roots = dgeev_real_sorted_(ip_adc_matrix(space, mij, ovoo, eps));
+        auto roots =
+            dgeev_real_sorted_(internal::ip_adc_matrix(space, mij, ovoo, eps), vectors ? &vectors->right : nullptr);
         if (static_cast<int>(roots.size()) < count)
             throw std::runtime_error("IP-ADC returned fewer real roots than requested");
         roots.resize(count);
         return roots;
     };
-    // Compare ~50 Schur evaluations per root (d*c² each) with a dense
+    // Compare ~10 Schur evaluations per root (d*c² each) with a dense
     // eigensolve (d³). At most c eigenvalues can lie below the first pole.
-    if (count > c || 50.0 * count * c * c >= static_cast<double>(d) * d)
+    if (count > c || 10.0 * count * c * c >= static_cast<double>(d) * d)
         return dense();
 
     // The two contractions in M are transposes up to roundoff. Do not
     // discard a significant skew part when taking a symmetric eigenvalue.
-    for (int i = 0; i < c; ++i)
-    {
-        for (int j = 0; j < i; ++j)
-        {
-            if (std::abs(mij(i, j) - mij(j, i)) > 1e-12)
-                return dense();
-        }
-    }
+    if (xt::amax(xt::abs(mij - xt::transpose(mij)))() > 1e-12)
+        return dense();
 
     // Similarity by diag(I,sqrt(2I-P)) makes both couplings -S B.
     // P exchanges the holes and commutes with the doubles diagonal.
@@ -1125,51 +1217,153 @@ std::vector<double> internal::ip_adc_roots(ATV::scf::internal::IpAdcSpace space,
     const double upper = pole - 1e-5 * std::max(1.0, std::abs(pole));
     if (upper <= 0)
         return dense();
-    xt::xtensor<double, 2> scaled = xt::empty_like(coupling);
-    const auto below = [&](double x) {
-        for (int r = 0; r < n; ++r)
-        {
-            const double weight = 1 / (diagonal[r] - x);
-            for (int i = 0; i < c; ++i)
-                scaled(r, i) = weight * coupling(r, i);
-        }
-        // The doubles block of H-xI is positive definite, so the negative
-        // inertia equals that of its c-by-c Schur complement.
+    xt::xtensor<double, 2> scaled = xt::empty<double>({std::min(n, 256), c});
+    const auto schur = [&](double x) {
         xt::xtensor<double, 2> h = -mij;
-        linalg::internal::gemm('N', 'T', c, c, n, -1, coupling.data(), c, scaled.data(), c, 1, h.data(), c);
-        const auto eig = xt::linalg::eigvalsh(h);
-        return static_cast<int>(std::ranges::lower_bound(eig, x) - eig.begin());
+        subtract_ip_gram(h, coupling, diagonal, x, scaled);
+        return h;
     };
-    if (below(0) || below(upper) < count)
+    if (xt::linalg::eigvalsh(schur(0))(0) < 0 || xt::linalg::eigvalsh(schur(upper))(count - 1) >= upper)
         return dense();
     std::vector<double> roots;
-    for (int k = 1; k <= count; ++k)
+    for (int k = 0; k < count; ++k)
     {
         double lo = 0;
         double hi = upper;
-        while (hi - lo > 1e-13)
+        double x = std::midpoint(lo, hi);
+        for (int step = 0;; ++step)
         {
-            const double mid = std::midpoint(lo, hi);
-            if (mid == lo || mid == hi)
-                break;
-            if (below(mid) < k)
+            const auto [values, u] = xt::linalg::eigh(schur(x));
+            const double f = values(k) - x;
+            if (std::abs(f) <= 1e-13 || hi - lo <= 1e-13)
             {
-                lo = mid;
+                roots.push_back(x);
+                if (vectors)
+                {
+                    xt::view(vectors->right, k, xt::range(0, c)) = xt::view(u, xt::all(), k);
+                }
+                break;
+            }
+            // The ordered kth eigenvalue crosses x exactly once. Its slope
+            // minus one is -1 - ||(D-x)^(-1) S B u||^2. Keep the inertia
+            // bracket across crossings and finish by bisection if needed.
+            if (f > 0)
+            {
+                lo = x;
             }
             else
             {
-                hi = mid;
+                hi = x;
+            }
+            auto z = xt::linalg::dot(coupling, xt::view(u, xt::all(), k));
+            for (int r = 0; r < n; ++r)
+                z(r) /= diagonal[r] - x;
+            const double slope = 1 + xt::sum(xt::square(z))();
+            const double next = x + f / slope;
+            if (step > 80)
+                throw std::runtime_error("IP-ADC secular root did not converge");
+            x = step < 12 && next > lo && next < hi ? next : std::midpoint(lo, hi);
+        }
+    }
+    if (vectors)
+    {
+        // Recover physical ordered-hole coordinates from B rather than S B.
+        // Column k is the kth eigenvector even for a repeated Schur root.
+        auto& right = vectors->right;
+        for (int r = 0; r < n; ++r)
+        {
+            const auto [a, j, l] = space.unpack(c + r);
+            const auto* b = &ovoo(j, a, l, 0);
+            for (int k = 0; k < count; ++k)
+            {
+                right(k, c + r) = std::inner_product(b, b + c, &right(k, 0), 0.) / (diagonal[r] - roots[k]);
             }
         }
-        roots.push_back(std::midpoint(lo, hi));
+    }
+    return roots;
+}
+} // namespace
+
+std::vector<double> internal::ip_adc_roots(ATV::scf::internal::IpAdcSpace space, const xt::xtensor<double, 2>& mij,
+                                           const xt::xtensor<double, 4>& ovoo, const RealVector& eps, int count,
+                                           IpAdcVectors* vectors)
+{
+    const int c = space.core();
+    const int o = space.occupied();
+    const int d = space.dimension();
+    auto roots = ip_eigenpairs(space, mij, ovoo, eps, count, vectors);
+    if (vectors)
+    {
+        auto& right = vectors->right;
+        vectors->residual_norm_ha.resize(count);
+        for (int k = 0; k < count; ++k)
+        {
+            // Degenerate dense eigenvectors need not be metric orthogonal.
+            for (int p = 0; p <= k; ++p)
+            {
+                if (std::abs(roots[p] - roots[k]) > 1e-11)
+                    continue;
+                double dot = 0;
+                for (int i = 0; i < c; ++i)
+                    dot += right(p, i) * right(k, i);
+                for (int r = c; r < d; ++r)
+                {
+                    const auto [a, j, l] = space.unpack(r);
+                    dot += right(p, r) * (2 * right(k, r) - right(k, space.index(a, l, j)));
+                }
+                if (p == k)
+                {
+                    if (!(dot > 0) || !std::isfinite(dot))
+                        throw std::runtime_error("Invalid IP-ADC eigenvector norm");
+                    xt::view(right, k, xt::all()) /= std::sqrt(dot);
+                }
+                else
+                {
+                    xt::view(right, k, xt::all()) -= dot * xt::view(right, p, xt::all());
+                }
+            }
+            std::vector<double> singles(c);
+            for (int i = 0; i < c; ++i)
+            {
+                singles[i] = -roots[k] * right(k, i);
+                for (int j = 0; j < c; ++j)
+                    singles[i] -= mij(i, j) * right(k, j);
+            }
+            double norm2 = 0;
+            for (int r = c; r < d; ++r)
+            {
+                const auto [a, j, l] = space.unpack(r);
+                const double w = 2 * right(k, r) - right(k, space.index(a, l, j));
+                double residual = (eps(o + a) - eps(j) - eps(l) - roots[k]) * right(k, r);
+                for (int i = 0; i < c; ++i)
+                {
+                    residual -= ovoo(j, a, l, i) * right(k, i);
+                    singles[i] -= ovoo(j, a, l, i) * w;
+                }
+                norm2 += residual * residual;
+            }
+            for (double value : singles)
+                norm2 += value * value;
+            vectors->residual_norm_ha[k] = std::sqrt(norm2);
+            if (!(vectors->residual_norm_ha[k] <= 1e-9))
+                throw std::runtime_error("IP-ADC right residual exceeds 1e-9 Ha");
+        }
     }
     return roots;
 }
 
 template <typename Method>
+IPADC2DensityResult ADC<Method>::ip_adc2_density(int n_states) const
+{
+    IPADC2DensityResult result;
+    result.spectrum = solve_ip(n_states, 0, internal::IpOrder::Strict, &result);
+    return result;
+}
+
+template <typename Method>
 IPADC2Result ADC<Method>::ip_adc2(int n_states) const
 {
-    return solve_ip(n_states, 0);
+    return solve_ip(n_states, 0, internal::IpOrder::Strict);
 }
 
 template <typename Method>
@@ -1177,11 +1371,20 @@ IPADC2Result ADC<Method>::cvs_ip_adc2(int n_core, int n_states) const
 {
     if (n_core < 1)
         throw std::invalid_argument("ADC::cvs_ip_adc2 requires positive n_core");
-    return solve_ip(n_states, n_core);
+    return solve_ip(n_states, n_core, internal::IpOrder::Strict);
 }
 
 template <typename Method>
-IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core) const
+IPADC2Result ADC<Method>::cvs_ip_adc2x(int n_core, int n_states) const
+{
+    if (n_core < 1)
+        throw std::invalid_argument("ADC::cvs_ip_adc2x requires positive n_core");
+    return solve_ip(n_states, n_core, internal::IpOrder::Extended);
+}
+
+template <typename Method>
+IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core, internal::IpOrder order,
+                                   IPADC2DensityResult* density) const
 {
     const Method& mf = *mf_;
     if (!mf.has_result())
@@ -1204,12 +1407,56 @@ IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core) const
     if (n_states < 1 || n_states > limit)
         throw std::invalid_argument("IP-ADC n_states must be in [1, " + std::to_string(limit) + "]");
 
-    const internal::IntegralView pack = mf.integral_view_();
+    if (density)
+    {
+        if (!mf.converged())
+            throw std::runtime_error("IP-ADC density requires converged RHF");
+        for (int i = 0; i < n_mo; ++i)
+        {
+            if (f(i) != (i < n_occ ? 1. : 0.) || !std::isfinite(eps(i)))
+                throw std::invalid_argument("IP-ADC density requires occupied-first integer RHF");
+        }
+        if (*std::min_element(eps.begin() + n_occ, eps.end()) <= *std::max_element(eps.begin(), eps.begin() + n_occ))
+        {
+            throw std::invalid_argument("IP-ADC density requires a positive RHF gap");
+        }
+        if (n_vir > std::numeric_limits<int>::max() / n_occ / n_vir)
+            throw std::overflow_error("IP-ADC amplitude panel exceeds BLAS integer range");
+    }
+    return internal::ip_adc_spectrum(mf.integral_view_(), mf.post_hf_coulomb_cache_(), det, space, n_states, order,
+                                     density);
+}
+
+IPADC2Result internal::ip_adc_spectrum(const IntegralView& pack, const ExactJK* cache, const SlaterDeterminant& det,
+                                       ATV::scf::internal::IpAdcSpace space, int n_states, IpOrder order,
+                                       IPADC2DensityResult* density)
+{
+    const bool extended = order == IpOrder::Extended;
+    const int n_core = space.core();
+    if (density && (extended || n_core != space.occupied()))
+        throw std::invalid_argument("State densities require ordinary IP-ADC(2)");
+    const auto& C = det.coefficients(SlaterDeterminant::Spin::alpha);
+    const auto& eps = det.orbital_energies(SlaterDeterminant::Spin::alpha);
+    const int n_mo = static_cast<int>(C.shape(1));
+    const int n_occ = space.occupied();
+    const int n_vir = n_mo - n_occ;
     // Reuse the bare RHF cache only if the omitted integrals cannot move
     // either MP2 or an eigenvalue by more than 1e-8 Ha.
     using Block = xt::xtensor<double, 4>;
+    Block integrals;
+    Block oovv;
+    Block coco;
+    Block ccoo;
     const auto [ovvo, ovoo] = [&]() -> std::pair<Block, Block> {
-        const auto* cache = mf.post_hf_coulomb_cache_();
+        if (density)
+        {
+            integrals = charged_integrals(pack, cache, C, n_occ, n_mo);
+            return {
+                xt::transpose(xt::view(integrals, xt::range(n_occ, n_mo), xt::range(0, n_occ), xt::all(), xt::all()),
+                              {3, 2, 0, 1}),
+                xt::transpose(xt::view(integrals, xt::range(0, n_occ), xt::range(0, n_occ), xt::all(), xt::all()),
+                              {3, 2, 0, 1})};
+        }
         const double gap = 2 * (eps(n_occ) - eps(n_occ - 1));
         if (!pack.ERI.size() && cache && gap > 0)
         {
@@ -1226,24 +1473,60 @@ IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core) const
                 const double occ = norm2(co);
                 const double vir = norm2(cv);
                 const double delta = *ao * occ * vir;
-                // Both blocks share the (ia|AO pair) half transform.
-                const auto g = ao2mo_cached_ov(*cache, co, cv, C, co);
-                const auto v = xt::view(g, xt::all(), xt::all(), xt::range(n_occ, n_mo), xt::all());
-                const double gnorm = std::sqrt(xt::sum(xt::square(v))());
-                const double error = *ao * occ * std::sqrt(3 * occ * vir) + 3 * delta * (2 * gnorm + delta) / gap;
-                if (error <= 1e-8)
-                    return {v, xt::view(g, xt::all(), xt::all(), xt::range(0, n_occ), xt::all())};
+                if (extended)
+                {
+                    const Matrix cc = xt::view(C, xt::all(), xt::range(0, n_core));
+                    auto cached_ovvo = ao2mo_cached_ov(*cache, co, cv, cv, co);
+                    const double gnorm = std::sqrt(xt::sum(xt::square(cached_ovvo))());
+                    // CVS compression cannot increase the norm. Add the hole
+                    // ladder, two attractions and exchange with ||S||² = 3.
+                    const double error = *ao * occ * std::sqrt(3 * occ * vir) + 3 * delta * (2 * gnorm + delta) / gap +
+                                         *ao * occ * occ + 5 * delta;
+                    if (error <= 1e-8)
+                    {
+                        oovv = ao2mo_cached_ov(*cache, co, co, cv, cv);
+                        coco = ao2mo_cached_ov(*cache, cc, co, cc, co);
+                        ccoo = ao2mo_cached_ov(*cache, cc, cc, co, co);
+                        return {std::move(cached_ovvo), ao2mo_cached_ov(*cache, co, cv, co, cc)};
+                    }
+                }
+                else
+                {
+                    // Both blocks share the (ia|AO pair) half transform.
+                    const auto g = ao2mo_cached_ov(*cache, co, cv, C, co);
+                    const auto v = xt::view(g, xt::all(), xt::all(), xt::range(n_occ, n_mo), xt::all());
+                    const double gnorm = std::sqrt(xt::sum(xt::square(v))());
+                    const double error = *ao * occ * std::sqrt(3 * occ * vir) + 3 * delta * (2 * gnorm + delta) / gap;
+                    if (error <= 1e-8)
+                        return {v, xt::view(g, xt::all(), xt::all(), xt::range(0, n_occ), xt::all())};
+                }
             }
         }
         const auto g = pack.ERI.size() ? ao2mo_full(pack.ERI, C, n_mo) : ao2mo_full(pack.eri_working(), C, n_mo);
-        return {xt::view(g, xt::range(0, n_occ), xt::range(n_occ, n_mo), xt::range(n_occ, n_mo), xt::range(0, n_occ)),
-                xt::view(g, xt::range(0, n_occ), xt::range(n_occ, n_mo), xt::range(0, n_occ), xt::range(0, n_occ))};
+        auto occ = xt::range(0, n_occ);
+        auto vir = xt::range(n_occ, n_mo);
+        if (extended)
+        {
+            auto core = xt::range(0, n_core);
+            oovv = xt::view(g, occ, occ, vir, vir);
+            coco = xt::view(g, core, occ, core, occ);
+            ccoo = xt::view(g, core, core, occ, occ);
+        }
+        return {xt::view(g, occ, vir, vir, occ), xt::view(g, occ, vir, occ, xt::range(0, space.core()))};
     }();
     const auto t2 = mp2_t2_(ovvo, eps);
     const auto Mij = compute_mij_ip_(t2, ovvo, eps, n_occ, n_vir, space.core());
     IPADC2Result out;
     out.e_corr_mp2_ha = mp2_corr_ha_(t2, ovvo, n_occ, n_vir);
-    out.energy_ev = internal::ip_adc_roots(space, Mij, ovoo, eps, n_states);
+    internal::IpAdcVectors vectors;
+    out.energy_ev = extended ? internal::IpAdc2x(space, Mij, eps, ovoo, ovvo, oovv, coco, ccoo).roots(n_states)
+                             : internal::ip_adc_roots(space, Mij, ovoo, eps, n_states, density ? &vectors : nullptr);
+    if (density)
+    {
+        density->mo_coeff = C;
+        density->residual_norm_ha = std::move(vectors.residual_norm_ha);
+        density->density_mo = internal::ip_adc_density(integrals, t2, eps, vectors.right);
+    }
     for (double& energy : out.energy_ev)
         energy *= units::kHartreeInEv;
     return out;
@@ -1281,18 +1564,58 @@ EAADC2Result ADC<Method>::ea_adc2(int n_states) const
     }
 
     const internal::IntegralView pack = mf.integral_view_();
-    // Contract the occupied index first. ERI symmetry gives (pq|ai) =
-    // (ia|pq), so all three required blocks share a single half transform.
-    const xt::xtensor<double, 2> co = xt::view(C, xt::all(), xt::range(0, n_occ));
-    const xt::xtensor<double, 2> cv = xt::view(C, xt::all(), xt::range(n_occ, n_mo));
-    const auto g = pack.ERI.size() ? internal::ao2mo_block(pack.ERI, C, C, cv, co)
-                                   : internal::ao2mo_block(pack.eri_working(), C, C, cv, co);
+    const auto g = charged_integrals(pack, mf.post_hf_coulomb_cache_(), C, n_occ, n_mo);
     const xt::xtensor<double, 4> ovvo =
         xt::transpose(xt::view(g, xt::range(n_occ, n_mo), xt::range(0, n_occ), xt::all(), xt::all()), {3, 2, 0, 1});
     const auto t2 = mp2_t2_(ovvo, eps);
     auto out = internal::EaAdc(g, t2, eps).solve(n_states);
     out.e_corr_mp2_ha = mp2_corr_ha_(t2, ovvo, n_occ, n_vir);
     return out;
+}
+
+template <typename Method>
+EAADC3Result ADC<Method>::ea_adc3(int n_states) const
+{
+    const auto& mf = *mf_;
+    if (!mf.has_result() || !mf.converged() || mf.stages_stale_)
+        throw std::runtime_error("EA-ADC(3) requires converged RHF. Call calc_energy(frame) first.");
+    if (mf.periodic() || mf.coulomb() != Coulomb::Direct || mf.density_fitting() != RI::None)
+        throw std::invalid_argument("EA-ADC(3) requires molecular RHF and direct Coulomb without density fitting");
+    constexpr auto spin = SlaterDeterminant::Spin::alpha;
+    const auto& det = mf.determinant();
+    const auto& c = det.coefficients(spin);
+    const auto& f = det.occupations(spin);
+    const auto& eps = det.orbital_energies(spin);
+    const auto nao = c.shape(0);
+    if (!nao || c.shape(1) > nao || nao > std::numeric_limits<int>::max() / nao / nao)
+        throw std::invalid_argument("Invalid EA-ADC(3) orbital dimensions");
+    const int n = static_cast<int>(c.shape(1));
+    const int o = det.n_electrons(spin);
+    const int v = n - o;
+    if (o <= 0 || v <= 0 || f.size() != c.shape(1) || eps.size() != f.size())
+        throw std::invalid_argument("EA-ADC(3) requires occupied and virtual orbitals");
+    if (n_states < 1 || n_states > v + o * v * v)
+        throw std::invalid_argument("EA-ADC(3) root count outside [1, v + o v²]");
+    for (int i = 0; i < n; ++i)
+    {
+        if (f(i) != (i < o ? 1. : 0.) || !std::isfinite(eps(i)))
+            throw std::invalid_argument("EA-ADC(3) requires integer occupied-first orbitals");
+    }
+    if (!std::ranges::all_of(c, [](double x) { return std::isfinite(x); }) ||
+        *std::max_element(eps.begin(), eps.begin() + o) >= *std::min_element(eps.begin() + o, eps.end()))
+        throw std::invalid_argument("EA-ADC(3) requires finite orbitals and a positive gap");
+    const auto pack = mf.integral_view_();
+    const auto blocks = [&] {
+        const auto* cache = mf.post_hf_coulomb_cache_();
+        std::optional<internal::ExactJK> refined;
+        internal::adc_cache_error(pack, det, cache, refined);
+        if (cache)
+            return mo_blocks_(ao2mo_full(*cache, c), o, v, true);
+        const auto eri = pack.ERI.size() ? ao2mo_full(pack.ERI, c, n) : ao2mo_full(pack.eri_working(), c, n);
+        return mo_blocks_(eri, o, v, true);
+    }();
+    internal::EaAdc3 matrix(blocks, mp2_t2_(blocks.ovvo, eps), eps);
+    return internal::adc3_davidson<EAADC3Result>(matrix, n_states);
 }
 
 template class ADC<RHF>;

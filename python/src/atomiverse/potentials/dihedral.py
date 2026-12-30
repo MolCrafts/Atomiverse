@@ -16,6 +16,13 @@ MultiHarmonic = _cpp.DihedralMultiHarmonic
 #: add LJ and Coulomb terms to pair energy. Exclude ordinary 1-4 pairs.
 Charmm = _cpp.DihedralCharmm
 
+#: Exponential shifted cosine with depth umin [energy], phase phi0 [rad]
+#: and dimensionless shape a per type. Zero shape gives a shifted cosine.
+CosineShiftExp = _cpp.DihedralCosineShiftExp
+
+#: Restricted torsion K(cos φ − cos φ₀)² / sin² φ, K [energy] and phi0 [rad] per type.
+CosineSquaredRestricted = _cpp.DihedralCosineSquaredRestricted
+
 #: One periodic term with amplitude K [energy], multiplicity n (0..6)
 #: and phase delta [rad].
 TorsionTerm = _cpp.TorsionTerm
@@ -24,12 +31,41 @@ TorsionTerm = _cpp.TorsionTerm
 #: per dihedral type_id. Use an empty sequence for an unused type.
 Fourier = _cpp.DihedralFourier
 
+#: Guo–Thirumalai signed torsion with per-type energies A, B and C.
+Helix = _cpp.DihedralHelix
+
+#: Signed proper torsion K (φ − φ₀)² per type, with a one-turn correction.
+Quadratic = _cpp.DihedralQuadratic
+
+#: C [energy] times three factors offset - cos(multiplier * (angle - shift)).
+#: Supply (C, K, a, u, L, b, v, M, c, w) with a, b and c in radians.
+SphericalTerm = _cpp.SphericalTerm
+
+#: Ordered torsion and both interior bends, one sequence of terms per type_id.
+Spherical = _cpp.DihedralSpherical
+
 #: Periodic linear or cubic energy and torque samples per type (rad, energy, energy/rad).
 #: For an empty torque row, linear mode uses centered differences on the uniform grid.
 #: Spline mode uses the negative derivative of the periodic energy spline.
 Table = _cpp.DihedralTable
 
-__all__ = ["Charmm", "Fourier", "MultiHarmonic", "Table", "TorsionTerm"]
+#: Table weighted by both bends. K is dimensionless and both thresholds are in radians.
+TableCut = _cpp.DihedralTableCut
+
+__all__ = [
+    "Charmm",
+    "CosineShiftExp",
+    "CosineSquaredRestricted",
+    "Fourier",
+    "Helix",
+    "MultiHarmonic",
+    "Quadratic",
+    "Spherical",
+    "SphericalTerm",
+    "Table",
+    "TableCut",
+    "TorsionTerm",
+]
 
 if hasattr(_cpp, "DihedralClass2"):
     Class2 = _cpp.DihedralClass2

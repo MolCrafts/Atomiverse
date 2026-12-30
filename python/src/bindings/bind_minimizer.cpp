@@ -18,8 +18,14 @@
 #include "bind_eigenvector_following.h"
 #include "bind_modules.h"
 #endif
+#ifdef ATV_HAS_HF
+#include "atomiverse/cpu/multiscale/qmmm_electrostatic.h"
+#endif
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
 #include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
+#endif
+#if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+#include "atomiverse/cpu/multiscale/qmmm_oniom.h"
 #endif
 #include "evaluator_setters.h"
 #include "frame_guards.h"
@@ -27,6 +33,8 @@
 #include "python_cg.h"
 #include "units_binding.h"
 
+#include <nanobind/stl/array.h>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
@@ -40,11 +48,8 @@
 #include <variant>
 #include <vector>
 
+#include "atomiverse/core/minimize/internal/step_parameters.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
-// LBFGS and CG are constructed here because their fields ARE their
-// constructor arguments; FIRE, the four cell relaxers and the three criteria
-// come from `task/internal/minimize_builders.h`, and the eighteen force
-// sources from `evaluator_setters.h` — each header owns what it builds.
 #include "atomiverse/cpu/minimize/basin_hopping.h"
 #ifdef ATV_HAS_MD
 #include "atomiverse/cpu/minimize/minima_hopping.h"
@@ -53,6 +58,7 @@
 #include "atomiverse/cpu/minimize/internal_coordinates.h"
 #include "atomiverse/cpu/minimize/lbfgs.h"
 #include "atomiverse/cpu/minimize/minimize.h"
+#include "atomiverse/cpu/minimize/projected_gradient.h"
 #include "atomiverse/cpu/minimize/sd.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
@@ -102,6 +108,40 @@ template <typename P>
 inline constexpr bool wire_carries_v = is_variant_alternative<P, MinimizeComponentParams>::value;
 
 using ATV::python::PythonCG;
+using ATV::python::PythonLBFGS;
+using cpu::minimizer::LineSearchMode;
+using minimizer::CGFormula;
+
+template <typename T>
+void set_search(T& optimizer, const char* owner, LineSearchMode mode, std::optional<double> c1,
+                std::optional<double> c2, std::optional<double> max_step, std::optional<double> min_alpha)
+{
+    minimizer::internal::require_atom_step(owner, optimizer.params.alpha0);
+    if (mode == LineSearchMode::Fixed && (c1 || c2 || max_step || min_alpha))
+        throw std::invalid_argument("fixed steps do not accept c1, c2, max_step or min_alpha");
+    if (mode == LineSearchMode::Armijo && c2)
+        throw std::invalid_argument("c2 requires strong_wolfe");
+    auto& ls = optimizer.search;
+    ls.mode = mode;
+    ls.c1 = c1.value_or(ls.c1);
+    ls.c2 = c2.value_or(ls.c2);
+    ls.max_step = max_step.value_or(ls.max_step);
+    ls.min_alpha = min_alpha.value_or(ls.min_alpha);
+    minimizer::internal::require_line_search(owner, ls.c1,
+                                             mode == LineSearchMode::StrongWolfe ? std::optional(ls.c2) : std::nullopt,
+                                             ls.max_step, ls.min_alpha);
+}
+
+template <typename T>
+void bind_search_properties(nb::class_<T>& cls)
+{
+    cls.def_prop_ro("alpha0", [](const T& p) { return p.params.alpha0; })
+        .def_prop_ro("line_search", [](const T& p) { return p.search.mode; })
+        .def_prop_ro("c1", [](const T& p) { return p.search.c1; })
+        .def_prop_ro("c2", [](const T& p) { return p.search.c2; })
+        .def_prop_ro("max_step", [](const T& p) { return p.search.max_step; })
+        .def_prop_ro("min_alpha", [](const T& p) { return p.search.min_alpha; });
+}
 
 /// Bound Minimize driver + TaskSpec mirror of its registrations.
 struct MinimizeHandle
@@ -114,7 +154,7 @@ struct MinimizeHandle
     cpu::minimizer::Minimize driver;
     std::vector<MinimizeComponentEntry> mirror;
     MinimizeCriterionParams convergence{};
-    bool user_criterion = false;
+    int user_criteria = 0;
 #ifdef ATV_HAS_PATH
     bool following = false;
     bool saddle = false;
@@ -123,7 +163,7 @@ struct MinimizeHandle
     void require_saddle_slot() const
     {
         require_configurable_("saddle");
-        if (fixed_cg || !mirror.empty() || !unmirrored.empty() || user_criterion)
+        if (!local_optimizer.empty() || !mirror.empty() || !unmirrored.empty() || user_criteria != 0)
         {
             throw std::invalid_argument("EigenvectorFollowing uses its own set_evaluator and "
                                         "SaddleConverged only");
@@ -173,13 +213,30 @@ struct MinimizeHandle
     void set_local_evaluator(Evaluator& evaluator, const char* name)
     {
         require_configurable_("set_evaluator");
-#if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+#ifdef ATV_HAS_HF
         if constexpr (std::is_same_v<Evaluator, cpu::Component>)
         {
-            if (dynamic_cast<cpu::QmmmMechanical*>(&evaluator))
+            bool coupling = dynamic_cast<cpu::QmmmElectrostatic*>(&evaluator) != nullptr;
+#if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+            coupling = coupling || dynamic_cast<cpu::QmmmMechanical*>(&evaluator) != nullptr;
+#endif
+            if (coupling)
             {
                 qm_mask = true;
                 unmirrored_coulomb = true;
+            }
+        }
+#endif
+#if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+        if constexpr (std::is_same_v<Evaluator, cpu::Component>)
+        {
+            if (auto* term = dynamic_cast<cpu::QmmmOniom*>(&evaluator))
+            {
+                if (oniom != nullptr)
+                    throw std::invalid_argument("Register QmmmOniom only once");
+                qm_mask = true;
+                oniom = term;
+                unmirrored_coulomb |= term->with_coulomb();
             }
         }
 #endif
@@ -204,24 +261,24 @@ struct MinimizeHandle
     {
         require_configurable_("set_optimizer");
         driver.set_optimizer_ref(optimizer);
-        unmirrored.emplace_back("InternalCoordinates");
+        local_optimizer = "InternalCoordinates";
     }
 
     void set_optimizer(cpu::minimizer::SteepestDescent sd)
     {
         require_configurable_("set_optimizer");
         driver.set_optimizer(std::move(sd));
-        unmirrored.emplace_back("SteepestDescent");
+        local_optimizer = "SteepestDescent";
     }
 
     template <typename Params, typename Component>
-    void set_categorical(const char* setter, const Params& p, Component component)
+    void set_categorical(const char* setter, const Params& p, Component component, const char* local_name = nullptr)
     {
         require_configurable_(setter);
         using P = std::decay_t<Params>;
         // Named BEFORE the move, and only for the types the wire cannot
         // carry — `if constexpr` keeps the common path free of the string.
-        if constexpr (!wire_carries_v<P> && !std::is_same_v<P, PythonCG>)
+        if constexpr (!wire_carries_v<P>)
         {
             unmirrored.push_back(component.name());
             // The mirror is the charge guard's evidence, and an unmirrored
@@ -284,7 +341,7 @@ struct MinimizeHandle
             driver.set_neighbor(std::move(component));
         }
         else if constexpr (std::is_same_v<P, cpu::task::LBFGSParams> || std::is_same_v<P, cpu::task::CGParams> ||
-                           std::is_same_v<P, PythonCG> || std::is_same_v<P, cpu::task::FIREParams> ||
+                           std::is_same_v<P, cpu::task::FIREParams> ||
                            std::is_same_v<P, cpu::task::IsotropicCellRelaxParams> ||
                            std::is_same_v<P, cpu::task::AnisotropicCellRelaxParams> ||
                            std::is_same_v<P, cpu::task::TriclinicCellRelaxParams> ||
@@ -295,11 +352,15 @@ struct MinimizeHandle
             driver.set_optimizer(std::move(component));
             // Only a same-name replacement can succeed. Preserve explicit
             // phase registrations and leave the mirror intact on rejection.
-            using WireParams = std::conditional_t<std::is_same_v<P, PythonCG>, cpu::task::CGParams, P>;
             std::erase_if(mirror, [](const MinimizeComponentEntry& entry) {
-                return !entry.binding && std::holds_alternative<WireParams>(entry.params);
+                return !entry.binding && std::holds_alternative<P>(entry.params);
             });
-            fixed_cg = std::is_same_v<P, PythonCG>;
+            if (local_name)
+            {
+                local_optimizer = local_name;
+                return;
+            }
+            local_optimizer.clear();
         }
         else
         {
@@ -333,7 +394,7 @@ struct MinimizeHandle
         require_configurable_("add_criterion");
         cpu::task::internal::add_minimize_criterion(driver, c);
         convergence = c;
-        user_criterion = true;
+        ++user_criteria;
     }
 
     /// @brief Refuse an MPI-launcher dispatch this handle cannot mirror.
@@ -348,9 +409,9 @@ struct MinimizeHandle
     /// @throws std::runtime_error when a registered component has no mirror.
     void require_wire_representable_() const
     {
-        if (!fixed_cg && unmirrored.empty())
+        if (local_optimizer.empty() && unmirrored.empty())
             return;
-        std::string names = fixed_cg ? "fixed-step Fletcher-Reeves CG" : "";
+        std::string names = local_optimizer;
         for (const std::string& name : unmirrored)
         {
             if (!names.empty())
@@ -423,9 +484,11 @@ struct MinimizeHandle
                         if (!has_molpy_column(*frame, "atoms", field))
                             throw std::runtime_error(std::string("QM/MM requires atoms.") + field);
                     }
-                    auto work = cpu::internal::materialize(
-                        *frame, cpu::internal::EmptyHost::reject, {}, driver.units().name(), {},
-                        cpu::internal::FixedAtoms::import_mask, cpu::internal::SpecialList::build, true);
+                    cpu::internal::AtomViews views;
+#if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+                    views.qm_intermediate = oniom != nullptr && oniom->has_middle_evaluators();
+#endif
+                    auto work = cpu::internal::import_search_frame(*frame, {}, driver.units().name(), true, views);
                     iterations = driver.run(work, max_iter);
                     cpu::to_molpy(work, *frame);
                 }
@@ -444,11 +507,25 @@ struct MinimizeHandle
 #ifdef ATV_HAS_MPI
         require_wire_representable_();
         // TaskSpec always carries a convergence policy (defaults if unset).
-        const MinimizeCriterionParams conv = user_criterion ? convergence : MinimizeCriterionParams{};
+        if (user_criteria > 1)
+            throw std::invalid_argument("Minimize launcher carries only one explicit criterion");
+        MinimizeCriterionParams conv = convergence;
+        if (user_criteria == 0)
+        {
+            for (const auto& entry : mirror)
+            {
+                const auto* ortho = std::get_if<cpu::task::AnisotropicCellRelaxParams>(&entry.params);
+                if (std::holds_alternative<cpu::task::TriclinicCellRelaxParams>(entry.params) ||
+                    (ortho && std::holds_alternative<cpu::StressTarget::Diagonal>(ortho->target)))
+                    conv = cpu::task::StressConvergedParams{};
+            }
+        }
         const cpu::task::TaskSpec spec{
             cpu::task::MinimizeTask{mirror, static_cast<std::int64_t>(max_iter), conv, driver.units().style}};
         auto frame = borrow_molpy_frame(frame_obj);
         require_charge_column(*frame);
+        if (molrs::frame_has_block(*frame, "fixed_axes"))
+            throw std::invalid_argument("Use a local Minimize run for fixed_axes");
         cpu::Frame work = cpu::from_molpy_for_run(*frame, driver.units().name());
         cpu::task::DispatchResult dispatched{cpu::Frame(0), {}};
         {
@@ -464,11 +541,14 @@ struct MinimizeHandle
 #endif
     }
 
-    bool fixed_cg = false;
+    std::string local_optimizer;
     /// Names of registrations the Minimize wire cannot
     /// mirror; see `require_wire_representable_`.
     std::vector<std::string> unmirrored;
     bool qm_mask = false;
+#if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+    const cpu::QmmmOniom* oniom = nullptr;
+#endif
     /// True once an unmirrored registration was electrostatic; see
     /// `require_charge_column`.
     bool unmirrored_coulomb = false;
@@ -578,6 +658,31 @@ void bind_minimizer(nb::module_& m)
         .value("convergence_check", minimizer::Phase::convergence_check)
         .value("end_of_step", minimizer::Phase::end_of_step);
 
+    using Targets = std::map<int, double>;
+    using cpu::minimizer::DistanceConverged;
+    using cpu::minimizer::ProjectedGradient;
+    nb::class_<ProjectedGradient>(m, "ProjectedGradient",
+                                  "Constrain Frame bonds by type in run length units and angles by type in radians. "
+                                  "Use DistanceConverged with a fixed cell on one CPU rank.")
+        .def(nb::init<Targets, double, double, double, int, int, Targets>(), nb::arg("targets") = Targets{},
+             nb::arg("scale") = 0.1, nb::arg("max_step") = 0.2, nb::arg("tolerance") = 1e-12,
+             nb::arg("projections") = 32, nb::arg("trials") = 32, nb::kw_only(), nb::arg("angle_targets") = Targets{})
+        .def_prop_ro("targets", &ProjectedGradient::targets, "Copy of the bond lengths by type in run units.")
+        .def_prop_ro("angle_targets", &ProjectedGradient::angle_targets, "Copy of the angles by type in radians.")
+        .def_prop_ro("scale", &ProjectedGradient::scale, "Initial displacement per unit force.")
+        .def_prop_ro("max_step", &ProjectedGradient::max_step, "Maximum displacement per atom before projection.")
+        .def_prop_ro("tolerance", &ProjectedGradient::tolerance,
+                     "Projection limit on fractional length and radian errors.")
+        .def_prop_ro("projections", &ProjectedGradient::projections, "Maximum Newton corrections per component.")
+        .def_prop_ro("trials", &ProjectedGradient::trials, "Maximum backtracking trials per step.");
+    nb::class_<DistanceConverged>(m, "DistanceConverged",
+                                  "Require maximum projected atomic force and maximum constraint error "
+                                  "(fractional length or absolute radians) within their bounds.")
+        .def(nb::init<double, double>(), nb::arg("force") = 1e-10, nb::arg("tolerance") = 1e-12)
+        .def_prop_ro("force", &DistanceConverged::force, "Maximum projected force norm per mobile atom.")
+        .def_prop_ro("tolerance", &DistanceConverged::tolerance,
+                     "Stopping limit on fractional length and radian errors.");
+
     // ── Optimizers (the singular set_optimizer slot) ──
 
     nb::class_<cpu::minimizer::SteepestDescent>(m, "_CpuSteepestDescent",
@@ -594,50 +699,65 @@ void bind_minimizer(nb::module_& m)
         .def_prop_ro("inner_iterations", &InternalCoordinates::inner_iterations,
                      "Total LSQR iterations since the last build.");
 
-    nb::class_<cpu::task::LBFGSParams>(m, "LBFGS",
-                                       "Limited-memory BFGS optimizer — the usual first choice for a "
-                                       "fixed-cell geometry optimization.\n\n"
-                                       "BFGS (Broyden-Fletcher-Goldfarb-Shanno) is a quasi-Newton method: it "
-                                       "never builds the matrix of second derivatives, it reconstructs that "
-                                       "matrix's action on the gradient from how the gradient has changed "
-                                       "over the last few steps. The limited-memory variant keeps only the "
-                                       "last `memory` such pairs, then searches along the resulting "
-                                       "direction (strong Wolfe).\n\n"
-                                       "At a stationary starting geometry, roundoff can leave a tiny "
-                                       "force. LBFGS may measure the unchanged geometry twice to obtain "
-                                       "an energy change. ForceConverged applies your tolerances. If the "
-                                       "criterion continues, a nonzero descent direction goes through "
-                                       "the usual search. Exhaustion after retry stops the run with "
-                                       "lbfgs_line_search_failed.")
-        .def(
-            "__init__",
-            [](cpu::task::LBFGSParams* p, int memory, double alpha0, int max_ls) {
-                new (p) cpu::task::LBFGSParams{memory, alpha0, max_ls};
-            },
-            nb::arg("memory") = 5, nb::arg("alpha0") = 0.01, nb::arg("max_ls") = 10,
-            "Construct with the C++ defaults:\n"
-            "  memory   stored curvature pairs [count]; more buys a better "
-            "estimate at a linear cost in storage and work.\n"
-            "  alpha0   step size of a fixed step [A^2/eV]; the line search "
-            "starts from the full quasi-Newton step instead.\n"
-            "  max_ls   cap on force evaluations of one line search "
-            "[count].");
+    nb::enum_<CGFormula>(m, "CGFormula", "Conjugate-gradient direction recurrence.")
+        .value("polak_ribiere_plus", CGFormula::PolakRibierePlus)
+        .value("fletcher_reeves", CGFormula::FletcherReeves);
+    nb::enum_<LineSearchMode>(m, "LineSearchMode", "Step selection for CG and LBFGS.")
+        .value("fixed", LineSearchMode::Fixed)
+        .value("armijo", LineSearchMode::Armijo)
+        .value("strong_wolfe", LineSearchMode::StrongWolfe);
 
-    nb::class_<PythonCG>(m, "CG",
-                         "Conjugate gradient with Polak-Ribiere+ and strong Wolfe by default. "
-                         "ForceConverged controls stopping.\n\n"
-                         "Set fixed_fletcher_reeves=True for local CPU or CUDA runs with "
-                         "Fletcher-Reeves "
-                         "directions and a fixed step. There is no line search or displacement "
-                         "cap, so a large step can raise the energy. Each run starts fresh.")
+    nb::class_<PythonLBFGS> lbfgs(
+        m, "LBFGS",
+        "Limited-memory BFGS stores memory curvature pairs. Strong Wolfe uses c1=1e-4, c2=0.9, "
+        "max_step=0.2 in run lengths and min_alpha=1e-8. Armijo omits c2. Each search has max_ls trials. "
+        "Fixed steps use alpha0 (length squared per energy) with a 0.1 displacement cap. "
+        "A failed search clears history and retries steepest descent if needed. Exhaustion stops "
+        "with lbfgs_line_search_failed. ForceConverged judges the result.");
+    lbfgs
         .def(
             "__init__",
-            [](PythonCG* p, double alpha0, bool fixed_fletcher_reeves) {
-                new (p) PythonCG{{alpha0}, fixed_fletcher_reeves};
+            [](PythonLBFGS* p, int memory, double alpha0, int max_ls, LineSearchMode mode, std::optional<double> c1,
+               std::optional<double> c2, std::optional<double> max_step, std::optional<double> min_alpha) {
+                if (memory < 1 || max_ls < 1)
+                    throw std::invalid_argument("LBFGS: memory and max_ls must be positive");
+                PythonLBFGS value{{memory, alpha0, max_ls}};
+                set_search(value, "LBFGS", mode, c1, c2, max_step, min_alpha);
+                new (p) PythonLBFGS(value);
             },
-            nb::arg("alpha0") = 0.01, nb::kw_only(), nb::arg("fixed_fletcher_reeves") = false,
-            "alpha0 is the fixed step in length squared per energy "
-            "(A^2/eV in metal units).");
+            nb::arg("memory") = 5, nb::arg("alpha0") = 0.01, nb::arg("max_ls") = 10, nb::kw_only(),
+            nb::arg("line_search").noconvert() = LineSearchMode::StrongWolfe, nb::arg("c1") = nb::none(),
+            nb::arg("c2") = nb::none(), nb::arg("max_step") = nb::none(), nb::arg("min_alpha") = nb::none(),
+            "alpha0 must be finite and positive in every mode. If supplied, max_step and min_alpha "
+            "must also be finite and positive. "
+            "memory and max_ls must be positive integers even for fixed steps. "
+            "Out-of-range values raise ValueError at construction.")
+        .def_prop_ro("memory", [](const PythonLBFGS& p) { return p.params.memory; })
+        .def_prop_ro("max_ls", [](const PythonLBFGS& p) { return p.params.max_ls; });
+    bind_search_properties(lbfgs);
+
+    nb::class_<PythonCG> cg(
+        m, "CG",
+        "Nonlinear conjugate gradients with Polak-Ribiere+ or Fletcher-Reeves directions. "
+        "Strong Wolfe uses c1=1e-4, c2=0.1, max_step=0.2 in run lengths and min_alpha=1e-8. "
+        "Armijo omits c2. Each search has 20 trials. Fixed steps use alpha0 (length squared per energy) "
+        "without a cap. Each run starts along the force. ForceConverged controls stopping.");
+    cg.def(
+          "__init__",
+          [](PythonCG* p, double alpha0, CGFormula formula, LineSearchMode mode, std::optional<double> c1,
+             std::optional<double> c2, std::optional<double> max_step, std::optional<double> min_alpha) {
+              PythonCG value{{alpha0}, formula};
+              set_search(value, "CG", mode, c1, c2, max_step, min_alpha);
+              new (p) PythonCG(value);
+          },
+          nb::arg("alpha0") = 0.01, nb::kw_only(), nb::arg("formula").noconvert() = CGFormula::PolakRibierePlus,
+          nb::arg("line_search").noconvert() = LineSearchMode::StrongWolfe, nb::arg("c1") = nb::none(),
+          nb::arg("c2") = nb::none(), nb::arg("max_step") = nb::none(), nb::arg("min_alpha") = nb::none(),
+          "alpha0 must be finite and positive in every mode. If supplied, max_step and min_alpha "
+          "must also be finite and positive. "
+          "Out-of-range values raise ValueError at construction.")
+        .def_ro("formula", &PythonCG::formula);
+    bind_search_properties(cg);
 
     nb::class_<cpu::task::FIREParams>(m, "FIRE",
                                       "Fast Inertial Relaxation Engine, FIRE 1.0 (Bitzek et al., Phys. Rev. "
@@ -729,16 +849,24 @@ void bind_minimizer(nb::module_& m)
         "stress components W_dd / V, so the cell changes shape as well as "
         "volume. The tilt factors stay put — shear is TriclinicCellRelax. The "
         "initial virial and stress source follow IsotropicCellRelax.\n\n"
-        "The per-axis mask constrains the cell: a False axis is never scaled "
-        "and never enters the residual. Mask the same axes on a "
-        "StressConverged criterion, or a constrained direction's reaction "
-        "stress blocks convergence forever.")
+        "Use target=(xx, yy, zz) in run pressure units for independent "
+        "normal pressures. None freezes an edge. StressConverged follows "
+        "these components automatically. With scalar P_target, relax_x, "
+        "relax_y and relax_z are independent of the criterion mask.")
+        .def(
+            "__init__",
+            [](cpu::task::AnisotropicCellRelaxParams* p, cpu::StressTarget::Diagonal target, double alpha0,
+               double max_scale, std::optional<double> bulk_mod) {
+                new (p) cpu::task::AnisotropicCellRelaxParams{target, alpha0, max_scale, bulk_mod};
+            },
+            nb::kw_only(), nb::arg("target"), nb::arg("alpha0") = 0.05, nb::arg("max_scale") = 0.05,
+            nb::arg("bulk_mod") = nb::none())
         .def(
             "__init__",
             [](cpu::task::AnisotropicCellRelaxParams* p, double P_target, double alpha0, double max_scale,
                std::optional<double> bulk_mod, bool relax_x, bool relax_y, bool relax_z) {
-                new (p) cpu::task::AnisotropicCellRelaxParams{P_target, alpha0,  max_scale, bulk_mod,
-                                                              relax_x,  relax_y, relax_z};
+                new (p) cpu::task::AnisotropicCellRelaxParams{
+                    cpu::task::UniformStress{P_target, {relax_x, relax_y, relax_z}}, alpha0, max_scale, bulk_mod};
             },
             nb::arg("P_target") = 0.0, nb::arg("alpha0") = 0.05, nb::arg("max_scale") = 0.05,
             nb::arg("bulk_mod") = nb::none(), nb::arg("relax_x") = true, nb::arg("relax_y") = true,
@@ -750,31 +878,22 @@ void bind_minimizer(nb::module_& m)
             "freezes "
             "that box edge).");
 
-    nb::class_<cpu::task::TriclinicCellRelaxParams>(
-        m, "TriclinicCellRelax",
-        "Full-cell (shearable) stress-driven relaxation optimizer.\n\n"
-        "A strain tensor eps proportional to the stress is formed from the "
-        "WHOLE virial, off-diagonals included (eps_ab = alpha0 W_ab / "
-        "(bulk_mod V), the off-diagonals halved), and the cell matrix h is "
-        "updated as h <- (I + eps) h with the atoms mapped affinely. Strain "
-        "is the dimensionless relative deformation of the cell, so the cap is "
-        "max_strain rather than the cubic relaxers' max_scale: the capped "
-        "quantity is a strain component, not a length ratio. Step mechanics, "
-        "including the initial virial evaluation, follow "
-        "IsotropicCellRelax.\n\n"
-        "There is no P_target — this relaxer drives the cell towards ZERO "
-        "stress (the 0 K geometry), so its matching criterion is "
-        "StressConverged.")
+    nb::class_<cpu::task::TriclinicCellRelaxParams>(m, "TriclinicCellRelax",
+                                                    "Full-cell (shearable) stress-driven relaxation optimizer.\n\n"
+                                                    "Set target=(xx, yy, zz, xy, xz, yz) in run pressure units. "
+                                                    "All six default to zero. None freezes that strain component. "
+                                                    "Apply (I + eps) to the cell and sites, with eps = alpha0 times "
+                                                    "the selected pressure errors divided by bulk_mod. Halve shear "
+                                                    "before clipping at max_strain. StressConverged checks the full "
+                                                    "selected errors after the force refresh.")
         .def(
             "__init__",
-            [](cpu::task::TriclinicCellRelaxParams* p, double alpha0, double max_strain,
-               std::optional<double> bulk_mod) {
-                new (p) cpu::task::TriclinicCellRelaxParams{alpha0, max_strain, bulk_mod};
+            [](cpu::task::TriclinicCellRelaxParams* p, double alpha0, double max_strain, std::optional<double> bulk_mod,
+               cpu::StressTarget::Components target) {
+                new (p) cpu::task::TriclinicCellRelaxParams{alpha0, max_strain, bulk_mod, target};
             },
-            nb::arg("alpha0") = 0.02, nb::arg("max_strain") = 0.05, nb::arg("bulk_mod") = nb::none(),
-            "Construct with the strain gain alpha0, the per-step cap "
-            "max_strain on |eps_ab|, and the soft modulus bulk_mod [pressure] "
-            "dividing the step.");
+            nb::arg("alpha0") = 0.02, nb::arg("max_strain") = 0.05, nb::arg("bulk_mod") = nb::none(), nb::kw_only(),
+            nb::arg("target") = cpu::StressTarget{}.values());
 
     nb::class_<cpu::task::JointIsotropicRelaxParams>(
         m, "JointIsotropicRelax",
@@ -836,8 +955,7 @@ void bind_minimizer(nb::module_& m)
         "(3V) [pressure] from the box volume V and declares convergence once "
         "|P - P_target| falls below ptol.\n\n"
         "StressConverged reads the identical entry and divides by the "
-        "identical volume; it differs only in judging each diagonal component "
-        "on its own — with an axis mask — instead of their mean.")
+        "identical volume and checks each selected component separately.")
         .def(
             "__init__",
             [](cpu::task::PressureConvergedParams* p, double P_target, std::optional<double> ptol) {
@@ -851,36 +969,37 @@ void bind_minimizer(nb::module_& m)
             "on it. None (default) is 1e-5 eV/A^3 in the run's style "
             "(16.0 bar in metal, 15.8 atm in real; 1e-5 in lj).");
 
-    nb::class_<cpu::task::StressConvergedParams>(
-        m, "StressConverged",
-        "Per-axis diagonal-stress stop policy for a variable-cell run.\n\n"
-        "Same input as PressureConverged — the extensive Voigt virial W "
-        "[energy] on the frame's 'stress' entry — divided by the same cell "
-        "volume V, but judged per axis: it compares the intensive stress "
-        "sigma_dd = W_dd / V [pressure] of every UNMASKED axis d against "
-        "sigma_target and converges once the largest of those deviations falls "
-        "below stol.\n\n"
-        "Pair the mask with AnisotropicCellRelax's relax_x / relax_y / "
-        "relax_z: mask the same axes on both and a constrained direction's "
-        "reaction stress — the stress a frozen axis pushes back with, which no "
-        "cell step is driving to the target — cannot block convergence.\n\n"
-        "Masking every axis, or a non-positive stol, makes add_criterion "
-        "raise ValueError (the C++ criterion is constructed there, so its "
-        "invariants fire at the call site) — a criterion that judges nothing "
-        "would declare victory on iteration zero.")
+    nb::class_<cpu::task::StressConvergedParams>(m, "StressConverged",
+                                                 "Require max(abs(pressure - target)) < stol on selected components. "
+                                                 "StressConverged(stol=...) inherits the cell's component targets "
+                                                 "or checks zero normal pressures when there are none. "
+                                                 "An explicit target (xx, yy, zz, xy, xz, yz, with None for inactive "
+                                                 "entries) must match the optimizer's component selection and values. "
+                                                 "Setting sigma_target or any of check_x, check_y, check_z selects "
+                                                 "only normal pressures, so even sigma_target=0 or check_x=True "
+                                                 "conflicts with active shears. With scalar AnisotropicCellRelax "
+                                                 "the check mask is independent. All pressures use run units. "
+                                                 "Default stol is 1e-4 eV/A^3 in the run style.")
         .def(
             "__init__",
-            [](cpu::task::StressConvergedParams* p, double sigma_target, std::optional<double> stol, bool check_x,
-               bool check_y, bool check_z) {
-                new (p) cpu::task::StressConvergedParams{sigma_target, style_default(stol), check_x, check_y, check_z};
+            [](cpu::task::StressConvergedParams* p, cpu::StressTarget::Components target, std::optional<double> stol) {
+                new (p) cpu::task::StressConvergedParams{target, style_default(stol)};
             },
-            nb::arg("sigma_target") = 0.0, nb::arg("stol") = nb::none(), nb::arg("check_x") = true,
-            nb::arg("check_y") = true, nb::arg("check_z") = true,
-            "Construct with the target diagonal stress sigma_target [pressure] "
-            "(0 is a relaxed cell), the absolute tolerance stol [pressure] "
-            "(must be > 0; None, the default, is 1e-4 eV/A^3 in the run's "
-            "style: 160 bar in metal, 158 atm in real, 1e-4 in lj) and the "
-            "check_x / check_y / check_z axis mask.");
+            nb::kw_only(), nb::arg("target"), nb::arg("stol") = nb::none())
+        .def(
+            "__init__",
+            [](cpu::task::StressConvergedParams* p, std::optional<double> sigma_target, std::optional<double> stol,
+               std::optional<bool> check_x, std::optional<bool> check_y, std::optional<bool> check_z) {
+                new (p) cpu::task::StressConvergedParams{std::monostate{}, style_default(stol)};
+                if (sigma_target || check_x || check_y || check_z)
+                {
+                    p->target = cpu::task::UniformStress{
+                        sigma_target.value_or(0),
+                        {check_x.value_or(true), check_y.value_or(true), check_z.value_or(true)}};
+                }
+            },
+            nb::arg("sigma_target") = nb::none(), nb::arg("stol") = nb::none(), nb::arg("check_x") = nb::none(),
+            nb::arg("check_y") = nb::none(), nb::arg("check_z") = nb::none());
 
     nb::class_<TaskResult>(m, "MinimizeResult", "Loop-control result; state is written to Frame.")
         .def_ro("iterations", &TaskResult::iterations, "Iterations actually executed [count], at most max_iter.")
@@ -904,8 +1023,8 @@ void bind_minimizer(nb::module_& m)
         minimize, [](MinimizeHandle& h) -> cpu::minimizer::Minimize& { return h.driver; },
         [](const MinimizeHandle& h, const char* s) { h.require_configurable_(s); });
     minimize
-        .def(nb::init<>(), "Default construct; ForceConverged is auto-installed at build "
-                           "unless add_criterion is called.")
+        .def(nb::init<>(), "Component pressure targets require StressConverged. "
+                           "Other optimizers default to ForceConverged.")
 #ifdef ATV_HAS_PATH
         .def(
             "set_optimizer",
@@ -928,25 +1047,43 @@ void bind_minimizer(nb::module_& m)
             },
             nb::arg("criterion"))
 #endif
+        .def(
+            "set_optimizer",
+            [](MinimizeHandle& self, cpu::minimizer::ProjectedGradient& optimizer) {
+                self.require_configurable_("set_optimizer");
+                self.driver.set_optimizer_ref(optimizer);
+                self.local_optimizer = "ProjectedGradient";
+            },
+            nb::arg("comp"), nb::keep_alive<1, 2>())
+        .def(
+            "add_criterion",
+            [](MinimizeHandle& self, cpu::minimizer::DistanceConverged& criterion) {
+                self.require_configurable_("add_criterion");
+                self.driver.add_criterion_ref(criterion);
+                ++self.user_criteria;
+                self.unmirrored.emplace_back("DistanceConverged");
+            },
+            nb::arg("criterion"), nb::keep_alive<1, 2>())
         .def("set_optimizer", &MinimizeHandle::install_internal, nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_optimizer", &MinimizeHandle::set_optimizer, nb::arg("comp"))
         .def(
             "set_optimizer",
-            [](MinimizeHandle& self, const cpu::task::LBFGSParams& p) {
-                self.set_categorical("set_optimizer", p, cpu::minimizer::LBFGS{p.memory, p.alpha0, p.max_ls});
+            [](MinimizeHandle& self, const PythonLBFGS& p) {
+                cpu::minimizer::LBFGS optimizer{p.params.memory, p.params.alpha0, p.params.max_ls};
+                const auto& ls = p.search;
+                optimizer.set_line_search(ls.mode, ls.c1, ls.c2, ls.max_step, ls.min_alpha);
+                self.set_categorical("set_optimizer", p.params, std::move(optimizer),
+                                     p.uses_default_search() ? nullptr : "LBFGS");
             },
             nb::arg("comp"), "Set the optimizer (LBFGS).")
         .def(
             "set_optimizer",
             [](MinimizeHandle& self, const PythonCG& p) {
-                if (!p.fixed_fletcher_reeves)
-                {
-                    self.set_categorical("set_optimizer", p.params, cpu::minimizer::CG{p.params.alpha0});
-                    return;
-                }
-                cpu::minimizer::CG cg{p.params.alpha0, ATV::minimizer::CGFormula::FletcherReeves};
-                cg.set_line_search(cpu::minimizer::LineSearchMode::Fixed);
-                self.set_categorical("set_optimizer", p, std::move(cg));
+                cpu::minimizer::CG optimizer{p.params.alpha0, p.formula};
+                const auto& ls = p.search;
+                optimizer.set_line_search(ls.mode, ls.c1, ls.c2, ls.max_step, ls.min_alpha);
+                self.set_categorical("set_optimizer", p.params, std::move(optimizer),
+                                     p.uses_default_search() ? nullptr : "CG");
             },
             nb::arg("comp"), "Set the optimizer (CG).")
         .def(
@@ -1027,9 +1164,7 @@ void bind_minimizer(nb::module_& m)
             [](MinimizeHandle& self, const cpu::task::StressConvergedParams& c) {
                 self.add_criterion(MinimizeCriterionParams{c});
             },
-            nb::arg("criterion"),
-            "Attach the per-axis diagonal-stress stop policy (replaces the "
-            "build default).")
+            nb::arg("criterion"), "Check the selected normal and shear pressures against their targets.")
         .def(
             "on",
             [](MinimizeHandle& self, minimizer::Phase phase) {

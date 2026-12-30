@@ -23,6 +23,46 @@ Background:
 
 Record of the comparison with the reference program: [`regressions/scf/rks/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rks).
 
+## M06-2X for water
+
+The [M06-2X hybrid](https://doi.org/10.1007/s00214-007-0310-x)
+combines 54% exact exchange with a semilocal functional of the density,
+its gradient and the orbital kinetic energy density. Use `xc="M06-2X"`
+(`XCType::M062X` in C++) for a closed shell. The analytic forces
+include the motion and reweighting of the atom-centred grid.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+bohr = np.array([[0, 0, 0], [1.41, 1.09, -0.22], [-1.28, 1.13, 0.62]])
+for axis, column in zip("xyz", bohr.T, strict=True):
+    atoms.insert(axis, column / 1.8897261245650618)
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+frame["atoms"] = atoms
+
+method = atv.scf.RKS("def2-SVP", xc="M06-2X", tol=1e-11, max_iter=200)
+method.set_grid("Fine")
+method.set_init_guess("minao")
+method.set_damping(0.0)
+method.set_diis(8)
+method.set_convergence(1e-11, residual=1e-8)
+forces = method.calc_forces(frame)
+print(method.energy(), forces)  # Ha and eV/Å
+```
+
+For energy alone, read `method.calc_energy(frame).energy_ha`. To check
+angular convergence, use `method.set_grid(100, 770)` before the solve
+for an unpruned grid of 100 radial shells and 770 Lebedev points per
+shell on every atom. M06-2X requires molecular RKS or UKS. ROKS and
+periodic grids lack the required kinetic density path.
+See the [DFT roadmap](../../roadmap/dft.md) for backend coverage.
+
 ## Semilocal optB88 for asymmetric water
 
 `OptB88VdW` selects optB88 exchange and original PW92 local correlation
@@ -469,3 +509,46 @@ from atomiverse.xc import evaluate_xc
 
 energy_density, va, vb, *_ = evaluate_xc("PW92", 0.4, 0.1)
 ```
+
+## Semilocal WB97M spin derivatives
+
+The semilocal part of ωB97M depends on the spin densities, gradient
+products $\sigma_{st}=\nabla\rho_s\cdot\nabla\rho_t$ and positive kinetic
+energy densities $\tau_s=\frac12\sum_i f_{is}|\nabla\psi_{is}|^2$.
+Use atomic units (Bohr⁻³, Bohr⁻⁸ and Bohr⁻⁵, respectively). Supply both
+`tau_a` and `tau_b` as keywords or the point call raises `ValueError`.
+
+```python
+import atomiverse as atv
+import numpy as np
+
+g = np.array([0.125, 0.0625, -0.0625])
+s = g @ g
+point = atv.xc.evaluate_xc("WB97M", 0.25, 0.25, s, s, s, tau_a=0.1875, tau_b=0.1875)
+print(point[0], point[4])  # approximately -0.21128948 Ha/Bohr³ and 0 Ha Bohr⁵
+```
+
+Scalar and grid calls return eight zeros when the total density is below $10^{-13}$.
+Otherwise the kernel raises each spin density to at least $10^{-13}$ and
+each $\tau_s$ to at least $10^{-20}$. It floors each $\sigma_{ss}$ at
+$(10^{-13})^{8/3}$, then caps it at $8\rho_s\tau_s$ using the screened
+values. It limits $|\sigma_{ab}|$ to $(\sigma_{aa}+\sigma_{bb})/2$.
+
+The first value is the energy per volume, $f=(\rho_a+\rho_b)\epsilon$,
+using the **original** total density and the screened energy per electron.
+The remaining values are analytic partials of the energy density at the
+screened point, in input order. They hold the spin channels independent
+even at equal spins. The mixed product enters once and its derivative
+vanishes for this functional.
+
+The kernel does not differentiate the screening operations. For example,
+with densities 0.2 and 0.3, zero gradients and $\tau_b=0$, changing
+$\tau_a$ from zero to $10^{-21}$ leaves the energy unchanged. Both inputs
+give the same $\tau_a$ partial of approximately $-0.344953$ Ha Bohr².
+
+For many points use `atv.xc.evaluate_xc("WB97M", grid)` with these seven
+input rows in a C-contiguous `float64` array of shape `(7, N)`, $N>0$.
+Each column of the returned `(8, N)` array follows the tuple order.
+Both calls exclude exact exchange and VV10. See the
+[Python example](../../user-guide/python.md) and the
+[functional roadmap](../../roadmap/dft.md) for coverage.

@@ -13,13 +13,46 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <stdexcept>
 #include <string_view>
 #include <type_traits>
 #include <variant>
 
+#ifdef ATV_HAS_MD
+#include "atomiverse/cpu/dynamics/fix_wall_harmonic.h"
+#include "atomiverse/cpu/dynamics/fix_wall_lj.h"
+#endif
+#include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "atomiverse/molpy.hpp"
+
+#ifdef ATV_HAS_MD
+/// MD registers concrete faces. Evaluate inspects the same types through Component.
+template <typename... Walls>
+struct WallTypes
+{
+    template <typename T>
+    static constexpr bool contains = (std::is_same_v<T, Walls> || ...);
+
+    static void open_axis(const ATV::cpu::Component* component, std::array<bool, 3>& axes)
+    {
+        const auto mark = [&axes](const auto* wall) {
+            if (wall)
+                axes[wall->axis()] = true;
+        };
+        (mark(dynamic_cast<const Walls*>(component)), ...);
+    }
+};
+using ConfiningWalls = WallTypes<ATV::cpu::md::FixWallHarmonic, ATV::cpu::md::FixWallLJ93>;
+#endif
+
+/// An installed direct slab sum permits open z without a wall.
+inline bool is_slab_ewald(const ATV::cpu::Component* component)
+{
+    const auto* ewald = dynamic_cast<const ATV::cpu::KSpaceEwald*>(component);
+    return ewald != nullptr && ewald->slab_factor().has_value();
+}
 
 /// @brief Does `block` of a molpy Frame carry the column `key`?
 ///
@@ -39,6 +72,14 @@ inline bool has_molpy_column(const molrs::FrameRef& frame, const char* block, st
     const auto columns = molrs::frame_block_columns(frame, block);
     return std::ranges::any_of(
         columns, [key](const ::rust::String& raw) { return std::string_view{raw.data(), raw.size()} == key; });
+}
+
+/// @brief Require molecular identity before the importer assigns default tags.
+/// @param frame Borrowed water frame.
+inline void require_water_tags(const molrs::FrameRef& frame)
+{
+    if (!has_molpy_column(frame, "atoms", "tag"))
+        throw std::invalid_argument("E3B needs atoms.tag with consecutive O,H,H tags");
 }
 
 /// @brief Check the fixed-charge work inputs before importing a molpy frame.

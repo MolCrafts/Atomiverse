@@ -1,6 +1,8 @@
 #include "atomiverse/cpu/scf/internal/ts_grid.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/basis_eval.h"
+#include "atomiverse/cpu/scf/internal/cphf_pack.h"
+#include "atomiverse/cpu/scf/internal/integral_derivatives.h"
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -37,6 +39,23 @@ RealMatrix TsGrid::reverse(std::span<const double> adjoints, RealMatrix& gradien
     RealMatrix potential = xt::zeros<double>({ints_.n_basis, ints_.n_basis});
     integrate<true>({}, adjoints, gradient, potential);
     return potential;
+}
+
+void TsGrid::add_rhf_response(const SlaterDeterminant& det, std::span<const double> adjoints,
+                              RealMatrix& gradient) const
+{
+    const auto potential = reverse(adjoints, gradient);
+    // RHF nuclear skeleton and overlap response as in Hessian<RHF>::run.
+    xt::xtensor<double, 4> rebuilt;
+    if (!ints_.ERI.size())
+        rebuilt = ints_.eri_working();
+    const auto& eri = ints_.ERI.size() ? ints_.ERI : rebuilt;
+    const OrbitalHessian oh{det, eri};
+    const IntegralDerivPack derivatives{ints_};
+    xt::xtensor<double, 4> df = derivatives.dT + derivatives.dV;
+    accumulate_two_electron_fock_derivative(df, ints_, density_);
+    CphfPack cphf{det, oh, ints_, eri, derivatives.dS, df};
+    gradient += cphf.contract_density_response(potential);
 }
 
 template <bool Reverse>

@@ -19,6 +19,7 @@
 #include "atomiverse/cpu/electronic/aspc_predictor.h"
 #include "atomiverse/cpu/scf/dftd4.h"
 #include "atomiverse/cpu/scf/ecp_potential.h"
+#include "atomiverse/cpu/scf/internal/becke_grid.h"
 
 namespace ATV::cpu::scf
 {
@@ -62,6 +63,8 @@ void MeanFieldMethod<D>::set_ghost_atoms(std::vector<int> indices)
 {
     if (std::ranges::any_of(indices, [](int i) { return i < 0; }))
         refuse("set_ghost_atoms", "atom indices must be nonnegative");
+    if (ghost_atoms_ != indices)
+        invalidate_open_shell_reference_();
     ghost_atoms_ = std::move(indices);
 }
 
@@ -70,6 +73,8 @@ void MeanFieldMethod<D>::set_ecp(std::string family)
 {
     if (!family.empty())
         EcpPotential::family_table(family); // throws for an unknown name
+    if (ecp_ != family)
+        invalidate_open_shell_reference_();
     ecp_ = std::move(family);
 }
 
@@ -80,6 +85,8 @@ void MeanFieldMethod<D>::set_point_charges(std::vector<cpu::EmbeddingSite> sites
             return std::isfinite(s.x) && std::isfinite(s.y) && std::isfinite(s.z) && std::isfinite(s.q);
         }))
         refuse("set_point_charges", "positions and charges must be finite");
+    if (!sites.empty() || !point_charges_.empty())
+        invalidate_open_shell_reference_();
     point_charges_ = std::move(sites);
     embed_self_energy_ = self_energy;
 }
@@ -89,7 +96,18 @@ void MeanFieldMethod<D>::set_external_field(const std::array<double, 3>& field)
 {
     if (!std::ranges::all_of(field, [](double f) { return std::isfinite(f); }))
         refuse("set_external_field", "components must be finite");
+    if (external_field_ != field)
+        invalidate_open_shell_reference_();
     external_field_ = field;
+}
+
+template <typename D>
+void MeanFieldMethod<D>::set_dispersion(std::optional<D4> dispersion)
+{
+    if (dispersion && dispersion->charge() != charge())
+        refuse("set_dispersion", "use D4.set_charge to match the molecular charge");
+    dispersion_ = dispersion;
+    *has_result_sp_ = false;
 }
 
 template <typename D>
@@ -97,6 +115,9 @@ void MeanFieldMethod<D>::set_exact_exchange(std::optional<double> fraction)
 {
     if (fraction && (!(*fraction >= 0) || !std::isfinite(*fraction)))
         refuse("set_exact_exchange", "fraction must be finite and >= 0");
+    if (exact_exchange_ == fraction)
+        return;
+    *has_result_sp_ = false;
     set_(exact_exchange_, fraction);
 }
 
@@ -166,6 +187,8 @@ void MeanFieldMethod<D>::set_linear_dependency_threshold(double threshold)
 {
     if (!std::isfinite(threshold))
         refuse("set_linear_dependency_threshold", "threshold must be finite");
+    if (lindep_threshold_ != threshold)
+        invalidate_open_shell_reference_();
     lindep_threshold_ = threshold;
 }
 
@@ -190,12 +213,15 @@ void MeanFieldMethod<D>::set_mom(MomStyle style, const SlaterDeterminant& refere
     if (style == MomStyle::Off)
         refuse("set_mom", "style must be MOM or IMOM; clear_mom() returns to the Aufbau filling");
     store_mom_reference_(reference);
+    invalidate_open_shell_reference_();
     mom_ = style;
 }
 
 template <typename D>
 void MeanFieldMethod<D>::clear_mom()
 {
+    if (mom_ != MomStyle::Off)
+        invalidate_open_shell_reference_();
     mom_ = MomStyle::Off;
     mom_ref_C_alpha_ = RealMatrix{};
     mom_ref_C_beta_ = RealMatrix{};
@@ -204,6 +230,8 @@ void MeanFieldMethod<D>::clear_mom()
 template <typename D>
 void MeanFieldMethod<D>::set_density_fitting(RI mode, AuxBasis aux_basis)
 {
+    if (ri_ != mode || aux_basis_ != aux_basis)
+        invalidate_open_shell_reference_();
     set_(ri_, mode);
     set_(aux_basis_, aux_basis);
 }
@@ -215,6 +243,8 @@ void MeanFieldMethod<D>::set_coulomb(Coulomb kind, int cfmm_order, double cfmm_t
         refuse("set_coulomb", "cfmm_order must be >= 0");
     if (!(cfmm_threshold > 0 && cfmm_threshold < 1))
         refuse("set_coulomb", "cfmm_threshold must be in (0, 1)");
+    if (coulomb_ != kind || cfmm_order_ != cfmm_order || cfmm_threshold_ != cfmm_threshold)
+        invalidate_open_shell_reference_();
     set_(coulomb_, kind);
     set_(cfmm_order_, cfmm_order);
     set_(cfmm_threshold_, cfmm_threshold);
@@ -223,6 +253,9 @@ void MeanFieldMethod<D>::set_coulomb(Coulomb kind, int cfmm_order, double cfmm_t
 template <typename D>
 void MeanFieldMethod<D>::set_grid(GridLevel level)
 {
+    if (grid_level_ == level)
+        return;
+    *has_result_sp_ = false;
     set_(grid_level_, level);
 }
 
@@ -231,6 +264,10 @@ void MeanFieldMethod<D>::set_grid(int n_radial, int n_angular)
 {
     if (n_radial < 1 || n_angular < 1)
         refuse("set_grid", "n_radial and n_angular must be at least 1");
+    internal::lebedev_grid(n_angular);
+    if (grid_level_ == GridLevel::SG0 && n_radial_ == n_radial && n_angular_ == n_angular)
+        return;
+    *has_result_sp_ = false;
     set_(grid_level_, GridLevel::SG0);
     set_(n_radial_, n_radial);
     set_(n_angular_, n_angular);
@@ -287,6 +324,14 @@ void MeanFieldMethod<D>::copy_settings_(const MeanFieldMethod& other)
     {
         auto& self = static_cast<RHF&>(*this);
         const auto& source = static_cast<const RHF&>(other);
+        if (auto group = source.symmetry_group())
+        {
+            self.set_symmetry(*group, source.irrep_electrons());
+        }
+        else if (self.symmetry_group())
+        {
+            self.clear_symmetry();
+        }
         self.set_periodic(source.periodic());
         self.set_convergence(other.tol_, other.residual_, source.density_tol());
     }
@@ -315,6 +360,7 @@ void MeanFieldMethod<D>::set_predictor(int order, int corrector_steps, double co
     template void MeanFieldMethod<T>::set_ecp(std::string family);                                                     \
     template void MeanFieldMethod<T>::set_point_charges(std::vector<cpu::EmbeddingSite> sites, bool self_energy);      \
     template void MeanFieldMethod<T>::set_external_field(const std::array<double, 3>& field);                          \
+    template void MeanFieldMethod<T>::set_dispersion(std::optional<D4> dispersion);                                    \
     template void MeanFieldMethod<T>::set_exact_exchange(std::optional<double> fraction);                              \
     template void MeanFieldMethod<T>::set_vv10(bool enabled);                                                          \
     template void MeanFieldMethod<T>::set_convergence(double tol, std::optional<double> residual);                     \

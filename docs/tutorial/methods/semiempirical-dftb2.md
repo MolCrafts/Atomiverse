@@ -34,8 +34,8 @@ leaves the energy unchanged and needs at least 1.25 times fewer SCC iterations.
 
 ## Three-body dispersion
 
-Pass `DftbD3()` to `set_dispersion` for the two-body D3(BJ) correction. Set its
-`three_body` field to include Axilrod–Teller–Muto triples in the energy, forces
+Pass `DftbD3()` to `set_dispersion` for the two-body D3(BJ) correction. Pass
+`three_body=True` to include Axilrod–Teller–Muto triples in the energy, forces
 and stress. There is no dispersion by default. The correction depends only on geometry,
 so it leaves the SCC charges unchanged.
 
@@ -62,10 +62,29 @@ forces = d.calc_forces(frame)
 print(d.last_e_disp())  # BJ plus ATM, eV
 ```
 
-For periodic water construct the method with
-`boundary=atv.semiempirical.DftbBoundary.lattice` and set the `periodic` field of
-`DftbD3`. The image sum requires an
-orthorhombic box. The pair cutoff in Å also bounds coordination numbers
+For periodic water, set the Hamiltonian boundary and the dispersion boundary
+independently. Continue with the same water molecule in a skew cell. The
+columns of the matrix are lattice vectors in Å.
+
+```python
+cell = [[5.1, 0.77, -0.36], [0.0, 5.45, 0.53], [0.0, 0.0, 5.8]]
+frame.box = molpy.Box(molpy.core.Cell.matrix(cell))
+se = atv.semiempirical
+d = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.lattice)
+d.set_dispersion(se.DftbD3(periodic=True, three_body=True, cutoff=22 * 0.529177210903))
+forces = d.calc_forces(frame)
+stress = d.calc_stress(frame)  # xx, yy, zz, xy, xz, yz in eV/Å³
+print(d.last_e_disp(), stress)
+```
+
+Periodic dispersion requires three periodic axes with finite positive face
+heights. It counts every image within range, including nonzero translations
+of the same atom. Standalone calls build their own list without moving the
+atoms in the supplied Frame. In a driver, register a neighbor list covering
+`d.neighbor_cutoff` converted from Å to the run's length unit. Keep all atoms
+on one process. With periodic 3ob and periodic D3 together, this range is
+the larger of the two cutoffs.
+The pair cutoff in Å also bounds coordination numbers
 and all three triangle edges. These have an additional 40 Bohr cap. Match `Cutoff` in
 DFTB+ to the pair distance in Bohr and set `CutoffCN` to the capped value. The default is about 49.85 Å.
 Check cutoff convergence carefully because the number of candidate triples
@@ -77,6 +96,74 @@ The BJ defaults are `s6 = 1`, `s8 = 0.5883`, `a1 = 0.5719`
 and `a2 = 3.6017` Bohr. Changing them leaves the ATM scale at one.
 Subtract `last_e_disp()` from a two-body solve at the same geometry and
 cutoff from the combined result to isolate the ATM energy.
+
+## Molecular on-site correction
+
+The [Domínguez, Niehaus and Frauenheim correction](https://doi.org/10.1021/acs.jpca.5b01732)
+lets a valence shell polarize even at fixed atomic charge. Use a restricted
+mio-1-1 cluster at 0 K with H, C, N or O. Supply both parallel and opposite
+spin integrals in Hartree for every species, including explicit zeros for H.
+Each matrix is symmetric and flattened in row order
+\(ss,sp,ps,pp\) for C, N and O, or just \(ss\) for H. Both \(ss\) entries
+must be zero. The option excludes Hubbard U, periodic dispersion, stress
+and time-dependent response.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+se = atv.semiempirical
+frame = molpy.Frame(
+    {
+        "atoms": {
+            "atomic_number": np.array([8, 1, 1], dtype=np.uint32),
+            "x": np.array([0.0, 0.757, -0.742]),
+            "y": np.array([0.0, 0.0, 0.062]),
+            "z": np.array([0.0, 0.586, 0.612]),
+        }
+    }
+)
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+method = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.cluster)
+method.set_convergence(1e-11)
+method.set_max_iter(300)
+method.set_onsite_correction(
+    [
+        se.DftbOnsiteIntegral(1, [0], [0]),
+        se.DftbOnsiteIntegral(8, [0, 0.08672, 0.08672, -0.00523], [0, 0.14969, 0.14969, 0.03834]),
+    ]
+)
+forces = method.calc_forces(frame)  # eV/Å
+energy = method.last_energy()  # eV
+charges = method.last_charges()  # e
+method.set_onsite_correction(None)
+method.calc_energy(frame)
+print(energy - method.last_energy())  # relaxed energy change in eV
+```
+
+The read-only `onsite_correction` property gives a copy of the table.
+Changing it through the setter clears charge prediction history.
+For spin-summed density \(P\) and overlap \(S\), each iteration mixes
+the independent entries of \(B_A=[(PS+SP)/2]_{AA}\). The SCC residual
+is the largest absolute input–output change across all block entries
+and all atomic charges. Each charge change includes the full trace change,
+so several small diagonal changes can add up to exceed the tolerance.
+The atomic kernel uses
+\(\Delta q_A=\mathrm{tr}(B_A)-N_A^0\), the negative of the reported charge.
+A charge prediction starts with spherical shells and zero coherences.
+
+Expand \(K=U^{\uparrow\uparrow}+U^{\uparrow\downarrow}\) by shell and form
+\(T_A=K_A\odot B_A\), subtracting each shell's mean diagonal from that
+shell's diagonal. This removes the spherical neutral contribution.
+With block-diagonal \(T\), the extra Hamiltonian is \((TS+ST)/2\).
+The energy gains \(\tfrac12\sum_A T_A:B_A\) at the converged density.
+The on/off difference also includes density relaxation.
+The projection is self-adjoint, so the explicit overlap derivative adds
+\((TP+PT)/2\) to the usual negative energy-weighted density.
+Only local column contractions are needed, quadratic in basis size
+with linear additional storage.
 
 ## Isolated water dynamics
 
@@ -335,12 +422,122 @@ DFTB+ takes about 0.12 s for this molecule (single core, release).
 ### Limitations
 
 - **DFTB2 + 3ob SK**, not DFTB3 accuracy for the 3ob training set.
-- This check covers the energy only. ThreeOb forces and cell stress are
-  closed-form. ThreeOb needs `DftbBoundary::cluster` and a neutral closed shell;
-  the constructor throws otherwise.
+- This molecular check covers the energy. The [periodic example](#periodic-3ob)
+  uses the same tables for analytic forces and cell stress.
 - Organic CHNO only; other 3ob extensions (S, P, …) are not in-tree.
 - Related narrative: [ch17-semiempirical-am1](../ch17-semiempirical-am1.md)
   (NDDO/AM1, a different family).
+
+## Molecular ions with 3ob {#ionic-3ob}
+
+Set `boundary=se.DftbBoundary.cluster` and give the total charge in elementary
+charges. Positive charge removes electrons. Negative charge adds them.
+For example, HCOO⁻ has 17 neutral valence electrons and gains one to
+make nine occupied orbitals at 0 K.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+se = atv.semiempirical
+xyz = np.array([[0, 0, 0], [1.22, 0.08, 0.03], [-0.61, 1.12, -0.04], [-0.58, -0.94, 0.08]])
+atoms = {"atomic_number": np.array([6, 8, 8, 1], dtype=np.uint32)}
+for axis, column in zip("xyz", xyz.T, strict=True):
+    atoms[axis] = column.copy()
+frame = molpy.Frame({"atoms": atoms})
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+method = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.cluster, charge=-1)
+method.set_convergence(1e-11)
+method.set_max_iter(300)
+forces = method.calc_forces(frame)
+print(method.last_energy(), forces)  # eV and eV/Å
+print(method.last_charges().sum(), method.last_electron_count())  # −1 and 18
+```
+
+For H, C, N and O the neutral valences are 1, 4, 5 and 6. The singlet
+electron count \(N = \sum_A v_A - Q\) must be even and between zero and
+twice the number of orbitals, inclusive. The initial populations scale
+with valence to sum to \(N\). The gross charge \(q_A = v_A - p_A\) uses the
+original neutral valence and the converged Mulliken population \(p_A\).
+
+Set `electronic_temperature` in kelvin at construction for Fermi filling.
+At fixed charge and temperature, `last_energy()` gives the free energy
+\(F = U - TS\) and forces are its negative gradient. Read \(U\) with
+`last_internal_energy()`.
+
+## Periodic 3ob {#periodic-3ob}
+
+Use a fully periodic cell of positive volume, with lattice vectors in
+columns. The 3ob Hamiltonian requires neutral closed-shell H/C/N/O with
+an even valence count. Its lattice calculation uses Γ and integer
+occupations at 0 K. Select `cluster` explicitly for an isolated molecule.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame(
+    {
+        "atoms": {
+            "atomic_number": np.array([8, 1, 1], dtype=np.uint32),
+            "x": np.array([1.0, 1.98, 0.74]),
+            "y": np.array([1.0, 1.02, 1.96]),
+            "z": np.array([1.0, 0.97, 1.12]),
+        }
+    }
+)
+frame.box = molpy.Box(molpy.core.Cell.matrix([[5.17, 0.73, -0.47], [0.0, 5.26, 0.61], [0.0, 0.0, 4.19]]))
+frame.meta["units_style"] = "electronic"
+se = atv.semiempirical
+method = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.lattice)
+method.set_convergence(1e-11)
+method.set_max_iter(300)
+method.set_ewald(12.0, 1e-12)
+forces = method.calc_forces(frame)
+stress = method.calc_stress(frame)
+print(frame.meta["energy"], frame["atoms"]["charge"], forces, stress)
+
+# A driver can request forces and stress in one evaluation.
+frame.meta["units_style"] = "metal"
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(method.neighbor_cutoff, 0.3))
+driver.set_evaluator(method).run(frame)
+
+# The same cell in Bohr, with a 30 Bohr cutoff and a 0.3 Bohr skin.
+water = atv.units.convert(frame, "electron")
+atomic = atv.Evaluate(units="electron")
+atomic.set_neighbor(atv.neighbor.NeighborList(30.0, 0.3))
+atomic.set_evaluator(method).run(water)
+```
+
+The standalone calls return forces in eV/Å and mechanical stress in
+eV/Å³ in the order xx, yy, zz, xy, xz, yz. The Frame stores the virial
+in eV, equal to stress times volume. With a driver, `last_stress()` uses
+the run pressure unit (bar for `metal`, Pa for `electron`). The Frame
+virial uses the run energy unit (eV or Hartree, respectively).
+
+Set the Ewald and dispersion parameters before reading `method.neighbor_cutoff`. Both
+the Ewald cutoff and this required range are in Å. Supply the neighbor
+list cutoff and skin in the driver's length unit. Here 15.75 Å is
+about 29.76 Bohr, so a 30 Bohr list covers the interactions without
+counting the skin. All image owners must be on the same rank.
+
+Each translated Slater–Koster block enters the Γ matrices once per
+direction. The repulsion and bond virial take half the sum over directed
+images. Self-images carry strain even though their atomic forces cancel.
+The quadratic SCC interaction uses Ewald point charges and undamped
+Slater screening, with no third-order or hydrogen correction. The matrix
+is fixed during charge mixing. The overlap is factored once per geometry,
+and only occupied orbitals need backtransformation to form the density
+and energy-weighted density. The dense eigensolve scales cubically with
+the orbital count.
+
+DFTB+ 26.1 comparisons use separate Γ calculations for the six-atom
+formamide cell and its doubled cell. Doubling folds an additional
+primitive wave vector into Γ, so energies need not scale exactly.
 
 ## dftb2-analytic-forces — SCC-DFTB2 analytic forces — H₂O (mio-1-1) {#dftb2-analytic-forces}
 
@@ -846,12 +1043,66 @@ print(d.last_internal_energy() - d.last_e_rep() - d.last_e_disp())
 ```
 
 The default 0 K retains integer filling. Positive temperatures require an
-even electron count, singlet multiplicity, cluster boundary and Γ sampling.
-Use mio or neutral threeob. Periodic dispersion, shell spin, +U and TD-DFTB
-are incompatible with thermal filling. Molecular D3 contributes equally to
-both energies. Restricted Γ occupations include both spins and sum to
-`last_electron_count()`. Entropy is in units of Boltzmann's constant.
-`last_internal_energy()` reports U and `last_energy()` reports F = U − TS,
-both in the Frame's energy unit. `calc_energy` and `calc_forces` publish F in Frame units and gross atomic charges
-in electrons. Forces are the negative gradient of F at fixed temperature
-and electron count.
+even electron count and singlet multiplicity. Use mio for a lattice or
+a cluster. With threeob use a cluster, including [molecular ions](#ionic-3ob).
+Periodic dispersion, shell spin, on-site correction, +U and TD-DFTB are
+incompatible with thermal filling. Molecular D3 contributes equally to
+both energies. At Γ alone the occupations sum to `last_electron_count()`.
+
+For a periodic mio calculation, supply the cell and choose a mesh.
+Omitting `set_k_points` gives Γ alone. This example uses a stretched
+hydrogen pair with three points along the first reciprocal vector.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame(
+    {
+        "atoms": {
+            "atomic_number": np.ones(2, dtype=np.uint32),
+            "x": np.array([0.0, 2.1]),
+            "y": np.zeros(2),
+            "z": np.zeros(2),
+        }
+    }
+)
+frame.box = molpy.Box.ortho([4.5, 8.0, 8.0])
+frame.meta["units_style"] = "electronic"
+method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, electronic_temperature=3000.0)
+method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
+stress = method.calc_stress(frame)
+occupations = method.last_occupations().reshape(2, 2)
+print(np.average(occupations.sum(axis=1), weights=[2, 1]))
+print(method.last_electron_count(), method.last_internal_energy(), method.last_energy())
+print(stress)  # xx, yy, zz, xy, xz, yz in eV/Å³
+```
+
+All k points share one chemical potential. The restricted occupations
+include both spins and lie in [0, 2]. Each sampled point contributes a
+block in increasing band energy order. The mesh runs with the last axis
+varying fastest. By default the first of each inversion pair carries both
+weights, so the example retains −1/3 and Γ with weights 2/3 and 1/3.
+With `time_reversal=False`, all three points have weight 1/3.
+Only the weighted count \(N=\sum_k w_k\sum_i n_{ki}\) is fixed.
+
+For a thermal mesh beyond Γ, Anderson mixing screens trial charge
+updates with an estimate of the static response from the first spectrum.
+This estimate uses atomic projectors in the Cholesky basis and a common
+chemical potential. The convergence test still uses the largest unscreened
+Mulliken charge residual. Energies and derivatives use the full eigensystem
+of the accepted iteration.
+
+At positive electronic temperature, changing the mesh or its time-reversal
+setting clears the method's previous results, including stress and SCC
+diagnostics. Evaluate the frame again to get results for the new mesh.
+Setting the same mesh keeps the results.
+
+`last_entropy()` reports \(s=S/k_B\). The internal energy
+`last_internal_energy()` and the Mermin free energy
+`last_energy()` use the Frame's energy unit. All three evaluation calls
+publish \(F=U-k_BT s\) and the gross atomic charges in electrons. At fixed temperature
+and electron count the occupation term in the derivative is
+\(\mu\,dN=0\). Thus forces are the negative gradient of F, and mechanical
+stress is minus its strain derivative per volume at fixed fractional k.

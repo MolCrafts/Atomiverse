@@ -1,25 +1,32 @@
 /// @file cpu/scf/mp2.h
-/// @brief Canonical MP2 correlation energy (public API).
+/// @brief Canonical MP2 correlation energy and unrelaxed densities.
 ///
 /// User path: `MP2{rhf}.calc_energy(frame)` (closed-shell RMP2 / RI-MP2),
-/// `MP2{uhf}.calc_energy(frame)` (UMP2), or `MP2{rohf}.calc_energy(frame)` (ROMP2). Scales live
-/// on `MP2`, not on the mean-field method. This header exposes only the
-/// `MP2Result` value type; the AO→MO transform kernels are private workspace
+/// `MP2{uhf}.calc_energy(frame)` (UMP2 / RI-UMP2),
+/// `MP2{ghf}.calc_energy(frame)` (GMP2), or `MP2{rohf}.calc_energy(frame)` (ROMP2). Scales live
+/// on `MP2`, not on the mean-field method. This header exposes the
+/// result types; the AO→MO transform kernels are private workspace
 /// declared in `internal/ao2mo.h`.
 #pragma once
+#include <optional>
+#include <vector>
+
+#include <xtensor/containers/xtensor.hpp>
 
 namespace ATV::cpu::scf
 {
 
-/// @brief Canonical or density-fitted MP2 energy (RMP2 / UMP2 / ROMP2 / RI-MP2 / SCS).
+/// @brief Canonical or density-fitted MP2 energy (RMP2 / UMP2 / ROMP2 / GMP2 / RI-MP2 / SCS).
 ///
-/// Spin-component channels `e_corr_os` / `e_corr_ss` are the **unscaled**
+/// GMP2 reports only the full correlation and total. Its spin components
+/// remain zero because real generalized spinors have no fixed spin labels.
+/// For collinear references the spin-component channels `e_corr_os` / `e_corr_ss` are the **unscaled**
 /// opposite-spin and same-spin pieces of the doubles sum. The reported `e_corr`
 /// applies optional Grimme scales from `MP2::set_spin_scaling`:
 ///
 /// \f[
 ///   E_{\mathrm{corr}} = c_{\mathrm{OS}}\,E_{\mathrm{OS}}
-///                     + c_{\mathrm{SS}}\,E_{\mathrm{SS}}.
+///                     + c_{\mathrm{SS}}\,E_{\mathrm{SS}} + E_1.
 /// \f]
 ///
 /// Defaults \(c_{\mathrm{OS}}=c_{\mathrm{SS}}=1\) recover plain MP2.
@@ -38,6 +45,21 @@ struct MP2Result
     double e_corr_os = 0.0;
     /// @brief Unscaled same-spin correlation [Hartree].
     double e_corr_ss = 0.0;
+    /// @brief Unscaled singles energy [Hartree], zero outside semicanonical ROMP2.
+    double e_corr_singles = 0.0;
+};
+
+/// @brief Snapshot of canonical MP2 energies and dimensionless AO energy densities.
+///
+/// One spin-summed block for RHF. UHF gives (α, β) and (αα, αβ, ββ).
+/// Pair indices follow (pq|rs), with βα obtained by interchanging pairs.
+/// The unrelaxed pair density reproduces the energy but omits the quadratic
+/// doubles cumulant and does not obey the full fixed-particle-number trace.
+struct MP2DensityResult
+{
+    MP2Result energy;                                        ///< Reference plus correlation [Hartree].
+    std::vector<xt::xtensor<double, 2>> rdm1;                ///< Row-major [p,q] blocks.
+    std::optional<std::vector<xt::xtensor<double, 4>>> rdm2; ///< Row-major [p,q,r,s] blocks for order 2.
 };
 
 // The AO→MO integral transforms are private post-HF workspace — declared in

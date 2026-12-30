@@ -16,6 +16,12 @@ namespace ATV::cpu::scf
 namespace internal
 {
 class ExactJK;
+/// @brief Transform packed (row, column) AO pairs. The column pair transforms first,
+/// so the output order is (first, second, left, right).
+xt::xtensor<double, 4> ao2mo_packed(const xt::xtensor<double, 2>& pairs, const xt::xtensor<double, 2>& left,
+                                    const xt::xtensor<double, 2>& right, const xt::xtensor<double, 2>& first,
+                                    const xt::xtensor<double, 2>& second);
+
 /// @brief Transform chemist ERIs with an independent coefficient block per index.
 xt::xtensor<double, 4> ao2mo_block(const xt::xtensor<double, 4>& eri_ao, const xt::xtensor<double, 2>& C0,
                                    const xt::xtensor<double, 2>& C1, const xt::xtensor<double, 2>& C2,

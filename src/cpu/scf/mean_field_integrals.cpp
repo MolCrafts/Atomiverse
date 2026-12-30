@@ -20,6 +20,7 @@
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/level_shift.h"
 #include "atomiverse/cpu/scf/internal/minao.h"
+#include "atomiverse/cpu/scf/internal/overlap_rank.h"
 #include "atomiverse/cpu/scf/internal/pcm.h"
 #include "atomiverse/cpu/scf/internal/periodic_hf.h"
 #include "atomiverse/cpu/scf/internal/point_charges.h"
@@ -41,7 +42,7 @@ void MeanFieldMethod<D>::materialize_eri_()
 template <typename D>
 const RealMatrix& MeanFieldMethod<D>::post_hf_fitted_pairs_() const
 {
-    return fock_stage_->hamiltonian_.fitted_pairs();
+    return fock_stage_->hamiltonian_.fit().b_tensor();
 }
 
 template <typename D>
@@ -53,7 +54,8 @@ const internal::ExactJK* MeanFieldMethod<D>::response_exchange_() const
 template <typename D>
 const internal::ExactJK* MeanFieldMethod<D>::post_hf_coulomb_cache_() const
 {
-    if constexpr (std::is_same_v<D, RHF> || std::is_same_v<D, UHF> || std::is_same_v<D, ROHF> || std::is_same_v<D, RKS>)
+    if constexpr (std::is_same_v<D, RHF> || std::is_same_v<D, UHF> || std::is_same_v<D, ROHF> ||
+                  std::is_same_v<D, RKS> || std::is_same_v<D, UKS> || std::is_same_v<D, GHF>)
     {
         if (ri_ == RI::None && coulomb_ == Coulomb::Direct && fock_stage_ && ints_ERI_.size() == 0)
         {
@@ -118,6 +120,14 @@ internal::IntegralView MeanFieldMethod<D>::rebuild_integrals_(const Frame& frame
     ints_solvent_radii_scale_ = fill.solvent_radii_scale;
     ints_solvent_x_ = fill.solvent_x;
     ints_solvent_model_ = fill.solvent_model;
+    if constexpr (std::is_same_v<D, UHF>)
+    {
+        if (basis_ == BasisSet::STO3G)
+        {
+            const int* z = frame.span(kAtom_atomic_number);
+            static_cast<D*>(this)->sto3g_basis_z_.assign(z, z + frame.nlocal());
+        }
+    }
     ints_atoms_ = std::move(fill.atoms);
     ints_shell_data_ = std::move(fill.shell_data);
     ints_shell_atom_ = std::move(fill.shell_atom);
@@ -137,22 +147,33 @@ internal::IntegralView MeanFieldMethod<D>::rebuild_integrals_(const Frame& frame
 template <typename D>
 bool MeanFieldMethod<D>::prepare_projection_(const Frame& frame)
 {
-    // UHF::initial_density owns a fresh method. A supported MINAO
+    // RHF and UHF inspect seeds on fresh methods. A supported MINAO
     // projection consumes only S and the normalized target shells. Keep
     // the full rebuild for Hcore fallback and environment validation.
-    if constexpr (std::is_same_v<D, UHF>)
+    if constexpr (std::is_same_v<D, RHF>)
+    {
+        if (static_cast<const D*>(this)->periodic())
+            return false;
+    }
+    if constexpr (std::is_same_v<D, RHF> || std::is_same_v<D, UHF>)
     {
         if (init_guess_ == InitGuess::MINAO && !x2c_ && ecp_.empty() && internal::default_orbital_ecp(basis_).empty() &&
-            point_charges_.empty() && external_field_ == std::array<double, 3>{} &&
-            angular_convention(basis_) == basis_data::AngularConvention::Cartesian)
+            point_charges_.empty() && external_field_ == std::array<double, 3>{} && solvent_eps_ == 0)
         {
             AtomList atoms{frame, charge_, ghost_atoms_};
-            ShellList shells{atoms, basis_, /*normalize_sto3g=*/true};
+            ShellList shells{atoms, basis_, std::is_same_v<D, UHF>};
             ints_atoms_ = std::move(atoms.atoms);
             if (minao_supported(integral_view_()))
             {
-                ints_S_ = internal::IntegralWorkspace::overlap(shells);
-                ints_n_basis_ = shells.n_basis;
+                const bool spherical = angular_convention(basis_) == basis_data::AngularConvention::Spherical;
+                ints_n_basis_cart_ = shells.n_basis;
+                ints_S_ = internal::IntegralWorkspace::overlap(shells, spherical ? ints_c2s_sp_.get() : nullptr);
+                ints_n_basis_ = static_cast<int>(ints_S_.shape(0));
+                const int n = ints_n_basis_;
+                if (n == 0 || !(ints_S_(0, 0) > lindep_threshold_))
+                    return false;
+                if (spherical && lindep_threshold_ > 0 && !internal::full_overlap_rank(ints_S_, lindep_threshold_))
+                    return false;
                 ints_n_electrons_ = atoms.n_electrons;
                 ints_shell_data_ = std::move(shells.shell_storage);
                 *ints_shells_sp_ = std::move(shells.shells);
@@ -168,6 +189,19 @@ bool MeanFieldMethod<D>::prepare_projection_(const Frame& frame)
 template <typename D>
 void MeanFieldMethod<D>::refuse_unsupported_(const internal::IntegralView& ints) const
 {
+    if constexpr (std::is_same_v<D, RHF>)
+    {
+        const auto& self = static_cast<const D&>(*this);
+        if (self.symmetry_ &&
+            (self.periodic() || mom_ != MomStyle::Off || soscf_ || ri_ != RI::None || coulomb_ != Coulomb::Direct ||
+             !point_charges_.empty() || external_field_ != std::array<double, 3>{} || solvent_eps_ != 0 || x2c_ ||
+             ints.has_ecp || dispersion_ || cpmd_ ||
+             (init_guess_ != InitGuess::MINAO && init_guess_ != InitGuess::Hcore)))
+        {
+            throw std::invalid_argument("RHF symmetry requires isolated all-electron exact HF, MINAO or Hcore and no "
+                                        "orbital rotations, fields or embedding");
+        }
+    }
     // SOSCF is HF-only: the CIAH Hessian products carry no XC
     // second-order kernel, so a Kohn-Sham run would silently Newton-step the
     // wrong surface. Refuse.
@@ -358,7 +392,7 @@ void MeanFieldMethod<D>::prepare_solvent_(const internal::IntegralView& ints)
                                         "RHF/UHF/RKS/UKS.");
         }
         pcm_ = std::make_unique<internal::Pcm>(ints.atoms, solvent_eps_, solvent_radii_scale_, solvent_x_,
-                                               /*lebedev_n=*/302, solvent_model_);
+                                               /*lebedev_n=*/302, solvent_model_, frozen_polarization_);
         if (ints.spherical())
         {
             pcm_->prepare(ints.shells, ints.c2s);

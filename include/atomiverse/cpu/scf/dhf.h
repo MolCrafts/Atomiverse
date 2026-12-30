@@ -7,11 +7,14 @@
 /// matrices).
 ///
 /// `calc_energy(Frame&)` overwrites `kEnergy` [eV]. `energy()` returns Hartree.
-/// Analytic nuclear gradients are not this product — `forces` throws
-/// `dhf_nuclear_forces`.
+/// Point nuclei support analytic forces including small-component Coulomb terms.
 #pragma once
 
+#include "atomiverse/cpu/linalg/matrix.h"
+#include <map>
 #include <memory>
+#include <optional>
+#include <utility>
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/hf.h"
@@ -26,11 +29,10 @@ namespace ATV::cpu::scf
 
 /// @brief Dirac–Hartree–Fock in the kinetically balanced spinor basis.
 ///
-/// The Coulomb interaction contains the (LL|LL) and (SS|LL) blocks. `calc_energy`
-/// writes `kEnergy` and `kEnergyElectronic` [eV]. `energy()` is Hartree. Shells
-/// with l > 1 throw `dhf_ao_lgt1`. The (SS|SS) block shifts H2 by about 1e-11
-/// Ha and is not assembled. No Gaunt or Breit term. No device path. The method
-/// does not assign convergence.
+/// Point nuclei use the full Coulomb interaction by default. Gaussian nuclei
+/// or Gaunt terms select (LL|LL) and (SS|LL) only for the Coulomb part.
+/// Gaunt adds instantaneous magnetic coupling without retardation.
+/// Shells with l > 1 throw `dhf_ao_lgt1`.
 class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
 {
   public:
@@ -49,7 +51,34 @@ class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
     /// @param charge_in Molecular charge [e].
     /// @param tol_in Energy change [Hartree].
     /// @param max_iter_in Iteration cap.
-    explicit DHF(BasisSet basis_in, int charge_in = 0, double tol_in = 1e-10, int max_iter_in = 80);
+    /// @param nuclear_exponents_in Gaussian exponent [Bohr⁻²] by atomic number. Unlisted elements are point charges.
+    /// @param residual_in Optional occupied–virtual Fock norm threshold [Hartree].
+    explicit DHF(BasisSet basis_in, int charge_in = 0, double tol_in = 1e-10, int max_iter_in = 80,
+                 std::map<int, double> nuclear_exponents_in = {}, std::optional<double> residual_in = std::nullopt);
+
+    /// @brief Set both convergence thresholds for subsequent solves.
+    /// @param tol Bound on two successive energy changes [Hartree].
+    /// @param residual Bound on the occupied–virtual Fock norm [Hartree], default sqrt(tol).
+    void set_convergence(double tol, std::optional<double> residual = {});
+
+    /// @brief Gaussian nuclear charge exponents [Bohr⁻²] by atomic number.
+    [[nodiscard]] const std::map<int, double>& nuclear_exponents() const { return nuclear_exponents_; }
+    /// @brief Optional occupied–virtual Fock norm threshold [Hartree].
+    [[nodiscard]] std::optional<double> residual() const { return residual_; }
+
+    /// @brief Select magnetic direct and exchange terms with (SS|SS) omitted in the next solve.
+    /// @param enabled Use the Gaunt operator −α₁·α₂/r₁₂ (default false).
+    /// @throws std::logic_error During an active SCF cycle.
+    /// The last energy and iteration count stay available until the next solve.
+    void set_gaunt(bool enabled);
+    /// @brief Magnetic interaction for the next solve.
+    /// @return True when Gaunt terms are enabled.
+    [[nodiscard]] bool gaunt() const { return gaunt_; }
+
+    /// @brief Evaluate the electronic attraction without an SCF or two-electron integrals.
+    /// @param frame Positions in Frame units and atomic numbers.
+    /// @return Normalized j-spinor V [Hartree] and raw σ·p V σ·p [Hartree/Bohr²], in shell order.
+    [[nodiscard]] std::pair<linalg::CplxMatrix, linalg::CplxMatrix> nuclear_attraction(const Frame& frame) const;
 
     /// @brief Release a live SCF workspace. Defined in the .cpp where the
     ///        stage loop is complete.
@@ -64,8 +93,8 @@ class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
     /// @brief This product contributes a total energy.
     bool provides_energy() const override { return true; }
 
-    /// @brief No analytic nuclear gradient (`dhf_nuclear_forces`).
-    bool provides_force() const override { return false; }
+    /// @brief Analytic forces require point nuclei and the Gaunt interaction disabled.
+    bool provides_force() const override { return nuclear_exponents_.empty() && !gaunt_; }
 
     /// @brief Whole-molecule evaluator: every atom on the rank.
     bool requires_full_frame() const override { return true; }
@@ -94,17 +123,17 @@ class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
     /// @return Total energy [Hartree] and iterations of the converged SCF.
     ATV::electronic::EnergyResult calc_energy(const Frame& frame);
 
-    /// @brief Analytic forces are not implemented.
-    /// @param frame Unused.
-    /// @return Never returns.
-    /// @throws std::runtime_error naming `dhf_nuclear_forces`.
+    /// @brief Evaluate point-nucleus forces, overwriting energy and forces in Frame units.
+    /// @param frame Positions in Frame units and atomic numbers.
+    /// @return Total energy [eV] and forces [eV/Å].
+    /// @throws std::runtime_error for Gaussian nuclei, Gaunt terms or unconverged orbitals.
     GradientResult calc_forces(Frame& frame);
 
     /// @brief Last total energy [Hartree].
     /// @return Total energy [Hartree], nuclear repulsion included.
     double energy() const { return energy_ha_; }
 
-    /// @brief SCF iterations of the last `calc_energy`.
+    /// @brief SCF iterations of the last successful solve.
     /// @return Iteration count [dimensionless].
     int iterations() const { return iterations_; }
 
@@ -123,21 +152,26 @@ class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
 
     /// @brief Standalone SCF on this driver's Runtime.
     /// @param frame Geometry in. Energy [eV] is written when `write` says so.
+    /// @param result Optional force destination.
     /// @param write `Overwrite` or `None`.
-    void solve(Frame& frame, Write write);
+    void solve(Frame& frame, Write write, GradientResult* result = nullptr);
 
     /// @brief Store the converged energy [Hartree] and write [eV] when asked.
     /// @param frame Energy destination.
     /// @param executed Iterations the driver walked.
     /// @param cap Iteration cap named in the failure [dimensionless].
+    /// @param result Optional force destination.
     /// @param write How the total energy meets the Frame.
     /// @throws std::runtime_error when the criterion did not accept the solve.
-    void commit(Frame& frame, int executed, int cap, Write write);
+    void commit(Frame& frame, int executed, int cap, Write write, GradientResult* result);
 
     BasisSet basis_;
     int charge_;
-    double tol_;
+    double tol_{};
     int max_iter_;
+    std::map<int, double> nuclear_exponents_;
+    std::optional<double> residual_;
+    bool gaunt_ = false;
     std::unique_ptr<Loop> loop_;
     double energy_ha_ = 0.0;
     int iterations_ = 0;

@@ -16,7 +16,7 @@ using namespace ATV;
 using namespace atv_perf;
 namespace wc = atv_perf::water_chain;
 
-ATV_PERF_CASE(s, {"scf.ump2",
+ATV_PERF_CASE(s, {"scf.ump2-cuda",
                   Backend::cuda,
                   Scope::warm_e2e,
                   "paired CPU and CUDA UMP2, STO-3G water-chain cation",

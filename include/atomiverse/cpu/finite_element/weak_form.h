@@ -25,11 +25,18 @@ class WeakForm
     /// @brief Add the contribution of one quadrature point to the element
     ///        matrix.
     /// @param gradient Shape-function gradient of each element node [1/m].
-    /// @param volume   Volume the point stands for [m³]; a length [m] on a
-    ///                 segment.
+    /// @param volume   Measure at the point, a volume [m³], surface area [m²]
+    ///                 or length [m].
     /// @param matrix   Row-major square matrix of size nodes × unknowns;
     ///                 unknown i of node a is row `a * unknowns + i`.
     virtual void add(std::span<const Vec3> gradient, double volume, std::span<double> matrix) const = 0;
+};
+
+/// @brief Where elasticity measures the volume change.
+enum class VolumetricStrain
+{
+    Element, ///< Full integration at the element quadrature points.
+    Nodal    ///< Volume-weighted vertex averages for LinearTetrahedron only.
 };
 
 /// @brief Small-strain isotropic elasticity. The unknowns are the
@@ -42,17 +49,31 @@ class Elasticity final : public WeakForm
          {node_column<AccReal>("uy"), node_column<AccReal>("uy_load"), node_column<int>("uy_held")},
          {node_column<AccReal>("uz"), node_column<AccReal>("uz_load"), node_column<int>("uz_held")}}};
 
+    /// @brief Set the elastic constants and the treatment of volume change.
     /// @param youngs_modulus Young's modulus [Pa], positive.
     /// @param poisson_ratio  Poisson's ratio, between -1 and 0.5.
-    /// @throws std::invalid_argument outside those ranges.
-    Elasticity(double youngs_modulus, double poisson_ratio);
+    /// @param volumetric_strain Integration rule for the bulk energy.
+    /// @throws std::invalid_argument for invalid moduli or an unknown rule.
+    Elasticity(double youngs_modulus, double poisson_ratio,
+               VolumetricStrain volumetric_strain = VolumetricStrain::Element);
+
+    /// @brief Read the integration rule for the bulk energy.
+    /// @return The selected treatment of volume change.
+    [[nodiscard]] VolumetricStrain volumetric_strain() const { return volumetric_strain_; }
+
+    /// @brief Compute the isotropic bulk modulus.
+    /// @return E / (3 (1 − 2ν)) [Pa].
+    [[nodiscard]] double bulk_modulus() const { return youngs_modulus_ / (3 * (1 - 2 * poisson_ratio_)); }
 
     [[nodiscard]] std::span<const Unknown> unknowns() const override { return kUnknowns; }
+    /// @brief Add the local integrand. Nodal uses −2μ/3 in place of λ
+    ///        for the deviatoric part. stiffness() adds the projected bulk term.
     /// K_(a i)(b j) = ∫ λ ∂iNa ∂jNb + μ ∂jNa ∂iNb + μ δij ∇Na·∇Nb
     void add(std::span<const Vec3> gradient, double volume, std::span<double> matrix) const override;
 
   private:
-    double lambda_, mu_;
+    double youngs_modulus_, poisson_ratio_;
+    VolumetricStrain volumetric_strain_;
 };
 
 /// @brief A straight bar along x that only stretches, for `LinearSegment`. The
@@ -76,7 +97,10 @@ class AxialBar final : public WeakForm
 };
 
 /// @brief Steady heat conduction. The unknown is the `temperature` [K]; its
-///        load is a heat flow [W].
+///        load is a heat flow [W]. StaticProblem adds the optional heat_flux
+///        block to temperature_load. Each row specifies an element and local
+///        face (zero-based) and a uniform inward flux [W/m²]. Use distinct
+///        exterior triangles or parallelograms with affine geometry.
 class Conduction final : public WeakForm
 {
   public:

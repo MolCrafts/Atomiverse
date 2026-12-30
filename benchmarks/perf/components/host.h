@@ -35,6 +35,8 @@ namespace atv_perf::component
 {
 using namespace ATV;
 
+inline constexpr double kSkin = 0.3;
+
 /// @brief A system a component runs on.
 struct Workload
 {
@@ -45,6 +47,7 @@ struct Workload
     /// Whether the forces are the gradient of the energy. Not so for friction and
     /// noise, nor where force and energy are cut off differently.
     bool gradient = true;
+    double skin = kSkin; ///< Neighbor skin for pair components in reduced length units.
 };
 
 /// @brief The values of the local atoms in a column.
@@ -104,6 +107,58 @@ inline cpu::Frame crystal(int side)
     return frame;
 }
 
+/// @brief The lattice with opposite charges in each dimer.
+inline cpu::Frame ionic(int side)
+{
+    cpu::Frame frame = lattice(side);
+    const auto charge = values(frame, kAtom_charge);
+    for (std::size_t i = 1; i < charge.size(); i += 2)
+        charge[i] = -charge[i];
+    return frame;
+}
+
+/// @brief Visit each ordered four-site path through a cube of the lattice.
+template <class Visit>
+void for_each_chain(int side, Visit visit)
+{
+    // Corners of the cube, as offsets along x, y and z.
+    constexpr int paths[2][4][3] = {{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {1, 1, 1}},
+                                    {{0, 1, 0}, {0, 1, 1}, {0, 0, 1}, {1, 0, 1}}};
+    for (int z = 0; z < side; z += 2)
+    {
+        for (int y = 0; y < side; y += 2)
+        {
+            for (int x = 0; x < side; x += 2)
+            {
+                for (const auto& path : paths)
+                {
+                    std::array<int, 4> atom{};
+                    std::ranges::transform(path, atom.begin(), [&](const auto& p) {
+                        return x + p[0] + side * (y + p[1] + side * (z + p[2]));
+                    });
+                    visit(atom);
+                }
+            }
+        }
+    }
+}
+
+/// @brief The lattice as chains of four atoms with two angles and a dihedral,
+///        all near 90 degrees: every cube of eight atoms holds two chains.
+inline cpu::Frame chains(int side)
+{
+    cpu::Frame frame = crystal(side);
+    frame.rebuild_tag_index(0, frame.nlocal());
+    for_each_chain(side, [&](const auto& atom) {
+        for (std::size_t k = 0; k + 1 < 4; ++k)
+            frame.add_bond(atom[k], atom[k + 1], 0);
+        for (std::size_t k = 0; k + 2 < 4; ++k)
+            frame.add_angle(atom[k], atom[k + 1], atom[k + 2], 0);
+        frame.add_dihedral(atom[0], atom[1], atom[2], atom[3], 0);
+    });
+    return frame;
+}
+
 /// @brief The crystal with thermal velocities (T = 1, no net momentum); it
 ///        melts within the warm-up.
 inline cpu::Frame liquid(int side)
@@ -122,15 +177,41 @@ inline cpu::Frame liquid(int side)
     return frame;
 }
 
+/// @brief The liquid with atom type 1, for a term that counts types from 1.
+inline cpu::Frame typed_liquid(int side)
+{
+    cpu::Frame frame = liquid(side);
+    std::ranges::fill(values(frame, kAtom_type), 1);
+    return frame;
+}
+
+/// @brief The liquid in a box that is open along x, for a wall there.
+inline cpu::Frame open_liquid(int side)
+{
+    cpu::Frame frame = liquid(side);
+    frame.box = cpu::Box(frame.box.cell(), {false, true, true});
+    return frame;
+}
+
 /// Bonded and pair terms at rest; the step is short enough that the geometry,
 /// and with it the work per step, stays what it was.
 inline constexpr Workload kLattice{lattice, 32, 100, 1e-5};
 inline constexpr Workload kNoGradientLattice{lattice, 32, 100, 1e-5, false};
+inline constexpr Workload kIonic{ionic, 32, 10, 1e-5};
+inline constexpr Workload kNoGradientIonic{ionic, 32, 10, 1e-5, false};
+inline constexpr Workload kChains{chains, 32, 100, 1e-5};
+inline constexpr Workload kNoGradientChains{chains, 32, 100, 1e-5, false};
 inline constexpr Workload kLiquid{liquid, 32, 100, 0.002};
+inline constexpr Workload kTypedLiquid{typed_liquid, 32, 100, 0.002};
+inline constexpr Workload kOpenLiquid{open_liquid, 32, 100, 0.002};
 inline constexpr Workload kCrystal{crystal, 32, 20, 0.002};
 
 inline constexpr double kLjCutoff = 2.5;
-inline constexpr double kSkin = 0.3;
+
+/// Inverse splitting length of the long-range terms; the real-space half that
+/// mount() puts beside one is negligible at its cutoff.
+inline constexpr double kSplitting = 0.9;
+inline constexpr double kCoulombCutoff = 3.5;
 
 /// @brief Whether a component is the force field of its run (a thermostat or a
 ///        bias also gives forces, but acts beside one).
@@ -146,14 +227,31 @@ double reach(const typename B::NeighborConsumer& pairs)
 
 /// @brief Put @p part where it belongs in an MD run.
 template <class B, class C>
-void mount(typename B::MD& md, C& part, double dt)
+void mount(typename B::MD& md, C& part, double dt, double skin = kSkin)
 {
     md.set_units("lj");
     constexpr bool force = is_force_term<B, C>;
     if constexpr (force)
     {
         if constexpr (std::derived_from<C, typename B::NeighborConsumer>)
-            md.set_neighbor(typename B::NeighborList{reach<B>(part), kSkin});
+        {
+            md.set_neighbor(typename B::NeighborList{reach<B>(part), skin});
+        }
+        else if constexpr (B::kBackend == Backend::cpu)
+        {
+            // Use the same skin test as bulk MD. Without a list every step
+            // rebuilds the halo and invalidates the resolved bond rows.
+            if (part.profile_category() == ProfileCategory::bond)
+                md.set_neighbor(typename B::NeighborList{kLjCutoff, kSkin});
+        }
+        if constexpr (requires { typename B::KSpace; })
+        {
+            if constexpr (std::derived_from<C, typename B::KSpace>)
+            {
+                md.set_neighbor(typename B::NeighborList{kCoulombCutoff, kSkin});
+                md.set_evaluator(typename B::CoulLong{kSplitting, kCoulombCutoff});
+            }
+        }
         md.set_evaluator_ref(part);
     }
     else
@@ -332,7 +430,7 @@ void measure_in_md(Session& s, const Workload& w, Make& make, MakeTwin& make_twi
     cpu::Frame frame = w.make(side);
     auto part = make(); // outlives the driver that borrows it
     typename B::MD md;
-    mount<B>(md, part, w.dt);
+    mount<B>(md, part, w.dt, w.skin);
     if constexpr (is_force_term<B, decltype(make())>)
     {
         if constexpr (B::kBackend == Backend::cuda)

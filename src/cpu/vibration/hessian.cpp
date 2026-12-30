@@ -2,17 +2,21 @@
 /// @brief cpu::vib::Hessian — constructor wiring and run() implementation.
 
 #include "atomiverse/cpu/vibration/hessian.h"
+#include "atomiverse/cpu/frame/internal/search_axes.h"
 #include "atomiverse/cpu/units/frame.h"
-
+#include <array>
+#include <cmath>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/cartesian_hessian.h"
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/vibration/frequency_report.h"
 #include "atomiverse/cpu/vibration/hessian_diagonalizer.h"
-#include "atomiverse/cpu/vibration/mass_weighting.h"
+#include "atomiverse/cpu/vibration/internal/cartesian_finalize.h"
 #include "atomiverse/cpu/vibration/normal_mode_writer.h"
 #include "atomiverse/cpu/vibration/thermochem.h"
 
@@ -27,7 +31,7 @@ namespace
 /// Zeroing the force/energy accumulators is the hosting driver's job, never a
 /// force source's: a source that zeroed would erase a co-bound source. Without
 /// it an accumulating (`+=`) classical Potential integrates its forces across
-/// the `6N` displacement passes and the central difference returns `k/2`
+/// the `2D` displacement passes and the central difference returns `k/2`
 /// instead of the curvature `k`. Orders `-1000`/`-999` mirror `md::MD` and
 /// `vib::Phonon`, so every driver's force slot has the same head.
 ///
@@ -42,17 +46,15 @@ void wire_zeroing(Driver& driver)
     driver.on(ATV::vib::Phase::force).add(cpu::ZeroForces{}, -1000).add(cpu::ZeroEnergy{}, -999);
 }
 
+} // namespace
+
 /// @brief Register the full vibrational-analysis component chain.
 ///
-/// two frequency components, and the thermochemistry
-/// components, all bound to the driver-owned shared workspace. On
-/// components, all bound to the driver-owned shared workspace. On
+/// The components share the driver-owned workspace. On
 /// `vib::Phase::diagonalize` the ordering is Symmetrize (-1) ->
 /// MassWeighting (0) -> HessianDiagonalizer (+1); on `vib::Phase::thermochem`
 /// the Thermochem Observer runs; on `vib::Phase::end_of_step` the
 /// FrequencyReport (0) and NormalModeWriter (+1) Recorders run.
-} // namespace
-
 void Hessian::wire_full_chain_(HessianWorkspace* ws, double temperature, double pressure, int multiplicity,
                                int symmetry_number, const std::string& frequency_tsv,
                                const std::string& mode_xyz_prefix)
@@ -67,6 +69,8 @@ void Hessian::wire_full_chain_(HessianWorkspace* ws, double temperature, double 
     this->bind_defaults(MassWeighting{ws});
     this->bind_defaults(HessianDiagonalizer{ws});
     this->bind_defaults(Thermochem{ws, temperature, pressure, multiplicity, symmetry_number});
+    // Both analysis paths publish this result, even when the thermochemistry pass is skipped.
+    last_result_.temperature = temperature;
     this->bind_defaults(FrequencyReport{ws, frequency_tsv});
     this->bind_defaults(NormalModeWriter{ws, mode_xyz_prefix});
 }
@@ -99,7 +103,33 @@ Hessian::Hessian(WithoutAccumulator /*tag*/)
     this->bind_defaults(Symmetrize{workspace_.get()});
 }
 
-HessianResult Hessian::run(cpu::Frame& frame)
+namespace
+{
+void require_molecular(const Frame& frame)
+{
+    if ((frame.has("atoms", "fixed") || frame.blocks.contains("fixed_axes")) &&
+        cpu::internal::free_axes(frame).size() != std::size_t{3} * frame.nlocal())
+        throw std::invalid_argument("For anchored coordinates use Hessian.run_partial(frame)");
+}
+} // namespace
+
+PartialHessianResult Hessian::run_partial(cpu::Frame& frame)
+{
+    auto mobile = cpu::internal::free_axes(frame);
+    if (mobile.empty() || mobile.size() == std::size_t{3} * frame.nlocal())
+        throw std::invalid_argument("Set atoms.fixed or fixed_axes to leave both mobile and fixed coordinates");
+    finite_difference_(frame, std::move(mobile));
+    auto& ws = *workspace_;
+    // A moved tensor may retain its shape without storage. Reset it for another run of the same size.
+    return {std::move(ws.mobile),
+            ws.n_atoms,
+            std::exchange(ws.hessian, {}),
+            std::exchange(ws.frequencies, {}),
+            std::exchange(ws.normal_modes, {}),
+            ws.n_imaginary};
+}
+
+void Hessian::finite_difference_(const cpu::Frame& frame, std::vector<std::size_t> mobile)
 {
     if (frame.nlocal() < 1)
         throw std::invalid_argument("Hessian::run: empty frame");
@@ -110,13 +140,62 @@ HessianResult Hessian::run(cpu::Frame& frame)
                                                                      : cpu::Frame(frame);
     // Size the shared workspace from the frame before the component loop
     // runs — no allocation happens inside any component launch().
-    const int n_atoms = frame.nlocal();
-    workspace_->allocate(n_atoms);
+    workspace_->allocate(frame.nlocal(), std::move(mobile));
+    const double step = units::for_frame(this->units(), work).length_from_angstrom(kHessianStepAngstrom);
+    const auto& axes = workspace_->mobile;
+    const bool wraps = !axes.empty() && scan_pending_infra_().has_neighbor_list;
+    const auto x = std::as_const(work).span(kAtom_x);
+    const auto y = std::as_const(work).span(kAtom_y);
+    const auto z = std::as_const(work).span(kAtom_z);
+    auto next = axes.begin();
+    for (int i = 0; i < work.nlocal(); ++i)
+    {
+        const std::array<double, 3> origin{x[i], y[i], z[i]};
+        std::array<bool, 3> locked{};
+        for (int d = 0; d < 3; ++d)
+        {
+            const double r = origin[d];
+            if (!std::isfinite(r))
+                throw std::invalid_argument("Hessian requires finite positions");
+            if (!axes.empty() && (next == axes.end() || *next != std::size_t{3} * i + d))
+            {
+                locked[d] = true;
+                continue;
+            }
+            if (!axes.empty())
+                ++next;
+            if (static_cast<StorageReal>(r + step) == r || static_cast<StorageReal>(r - step) == r)
+                throw std::invalid_argument("Hessian displacement is too small for the position precision");
+        }
+        if (wraps && (locked[0] || locked[1] || locked[2]))
+        {
+            auto check = [&](std::array<double, 3> r) {
+                work.box.wrap_into(r[0], r[1], r[2], nullptr);
+                for (int d = 0; d < 3; ++d)
+                {
+                    if (locked[d] && r[d] != origin[d])
+                        throw std::invalid_argument("Supply anchors invariant under neighbor wrapping");
+                }
+            };
+            check(origin);
+            // In a skew cell, wrapping a free direction may also shift a locked axis.
+            if (work.box.is_orthorhombic())
+                continue;
+            for (int d = 0; d < 3; ++d)
+            {
+                if (locked[d])
+                    continue;
+                for (double sign : {-1., 1.})
+                {
+                    auto shifted = origin;
+                    shifted[d] = static_cast<StorageReal>(origin[d] + sign * step);
+                    check(shifted);
+                }
+            }
+        }
+    }
 
-    // The 6N-displacement loop: two displacements per Cartesian coordinate. A fixed
-    // budget, not a policy — every displacement must complete for the Hessian to be
-    // defined, so there is nothing for a criterion to decide and none is polled.
-    const BigInt n_disp = BigInt{6} * n_atoms;
+    const BigInt n_disp = workspace_->final_step();
     setup_pass(work);
     for (BigInt d = 0; d < n_disp; ++d)
         step_once(d);
@@ -124,6 +203,13 @@ HessianResult Hessian::run(cpu::Frame& frame)
     // DisplaceStep restores the equilibrium geometry.
     step_once(n_disp);
     teardown_pass();
+}
+
+HessianResult Hessian::run(cpu::Frame& frame)
+{
+    require_molecular(frame);
+    finite_difference_(frame, {});
+    const int n_atoms = frame.nlocal();
 
     // Publish the assembled, symmetrized Hessian, the vibrational
     // frequencies (MassWeighting + HessianDiagonalizer), and the harmonic
@@ -133,6 +219,7 @@ HessianResult Hessian::run(cpu::Frame& frame)
     last_result_.units = "eV/Angstrom^2";
     last_result_.frequencies = workspace_->frequencies;
     last_result_.normal_modes = workspace_->normal_modes;
+    last_result_.mass_amu = workspace_->mass_amu;
     last_result_.n_imaginary = workspace_->n_imaginary;
     last_result_.is_linear = workspace_->is_linear;
     last_result_.zpe = workspace_->zpe;
@@ -148,41 +235,9 @@ HessianResult Hessian::run(cpu::Frame& frame)
     return last_result_;
 }
 
-namespace
-{
-
-/// Hosts MassWeighting + HessianDiagonalizer for one finalize pass when the
-/// Cartesian Hessian is already known (no FD loop). Library-internal only.
-class CartesianFinalize : public Driver<ATV::vib::Phase>
-{
-  public:
-    bool uses_electronic_frame() const override { return true; }
-    explicit CartesianFinalize(HessianWorkspace* ws) : mw_(ws), diag_(ws)
-    {
-        this->on(ATV::vib::Phase::diagonalize).add_ref(mw_, /*order=*/0);
-        this->on(ATV::vib::Phase::diagonalize).add_ref(diag_, /*order=*/+1);
-    }
-
-    void run_finalize(cpu::Frame& frame, int n_atoms)
-    {
-        this->build();
-        setup_pass(frame);
-        step_once(BigInt{6} * n_atoms); // components gate on step >= 6N
-        teardown_pass();
-    }
-
-  protected:
-    void validate_components() const override {}
-
-  private:
-    MassWeighting mw_;
-    HessianDiagonalizer diag_;
-};
-
-} // namespace
-
 HessianResult Hessian::run_from_cartesian(cpu::Frame& frame, xt::xtensor<double, 2> hessian_ev_ang2)
 {
+    require_molecular(frame);
     if (units::needs_conversion(frame, "electronic"))
     {
         return units::evaluate_in(
@@ -191,12 +246,7 @@ HessianResult Hessian::run_from_cartesian(cpu::Frame& frame, xt::xtensor<double,
     const int n = frame.nlocal();
     if (n < 1)
         throw std::invalid_argument("Hessian::run_from_cartesian: empty frame");
-    const int dim = 3 * n;
-    if (static_cast<int>(hessian_ev_ang2.shape(0)) != dim || static_cast<int>(hessian_ev_ang2.shape(1)) != dim)
-    {
-        throw std::invalid_argument("Hessian::run_from_cartesian: hessian shape must be [3N,3N] with N=" +
-                                    std::to_string(n));
-    }
+    ATV::internal::validate_cartesian_hessian(hessian_ev_ang2, std::size_t{3} * n);
 
     // Dedicated workspace so a prior / later FD run() is not disturbed.
     HessianWorkspace ws;
@@ -214,7 +264,7 @@ HessianResult Hessian::run_from_cartesian(cpu::Frame& frame, xt::xtensor<double,
     }
     ws.r0_ready = true;
 
-    CartesianFinalize host{&ws};
+    internal::CartesianFinalize<HessianDiagonalizer> host{&ws};
     host.run_finalize(frame, n);
 
     last_result_.n_atoms = n;
@@ -222,6 +272,7 @@ HessianResult Hessian::run_from_cartesian(cpu::Frame& frame, xt::xtensor<double,
     last_result_.hessian = ws.hessian;
     last_result_.frequencies = ws.frequencies;
     last_result_.normal_modes = ws.normal_modes;
+    last_result_.mass_amu = ws.mass_amu;
     last_result_.n_imaginary = ws.n_imaginary;
     last_result_.is_linear = ws.is_linear;
     // Thermo not run on this path.

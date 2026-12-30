@@ -14,6 +14,7 @@
 #include "atomiverse/cpu/device/team.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -21,6 +22,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <xsimd/xsimd.hpp>
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -31,6 +33,13 @@ namespace ATV::cpu
 
 namespace
 {
+
+// One index vector spans two batches of squared distances. Pad the final
+// bin so even a partial run can load both batches without crossing storage.
+using Indices = xsimd::batch<int>;
+using Positions = xsimd::batch<double>;
+constexpr int kBatch = Indices::size;
+static_assert(kBatch == 2 * Positions::size);
 
 // Rows the binning pass gives a thread: a row is a few divisions, so a small
 // cell and its halo bin on the calling thread.
@@ -92,7 +101,9 @@ void CellList::init(const cpu::Frame& frame, double cutoff_skin)
     build_stencil();
 
     atom_cell_ = xt::zeros<int>({capacity_});
-    binned_atoms_ = xt::zeros<int>({capacity_});
+    binned_atoms_ = xt::zeros<int>({static_cast<std::size_t>(capacity_) + kBatch});
+    if (!triclinic_)
+        binned_positions_.reserve(3 * binned_atoms_.size());
 }
 
 void CellList::init_extended(const cpu::Frame& frame, double cutoff_skin, const md::mpi::DomainDecomposition* dd,
@@ -110,7 +121,9 @@ void CellList::init_extended(const cpu::Frame& frame, double cutoff_skin, const 
     build_stencil();
 
     atom_cell_ = xt::zeros<int>({capacity_});
-    binned_atoms_ = xt::zeros<int>({capacity_});
+    binned_atoms_ = xt::zeros<int>({static_cast<std::size_t>(capacity_) + kBatch});
+    if (!triclinic_)
+        binned_positions_.reserve(3 * binned_atoms_.size());
 }
 
 double CellList::halo_pad_() const noexcept
@@ -363,7 +376,7 @@ void CellList::bin_atoms(const cpu::Frame& frame, int n_active)
     {
         capacity_ = n;
         atom_cell_ = xt::zeros<int>({capacity_});
-        binned_atoms_ = xt::zeros<int>({capacity_});
+        binned_atoms_ = xt::zeros<int>({static_cast<std::size_t>(capacity_) + kBatch});
     }
     const double lx = bbox_extent_[0];
     const double ly = bbox_extent_[1];
@@ -517,11 +530,29 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active, PairList& res
     const int n_owned_rows = std::min(n_local, n);
     const int n_threads = list_team(n_owned_rows, stencil.size(), n, cell_count_.size());
 
+    // Pack once per rebuild, O(n), then stream contiguous coordinates
+    // instead of gathering three Frame columns for every stencil visit.
+    const int binned = n_owned_rows > 0 ? bin_write_ptr_[total_cells_ - 1] : 0;
+    const std::size_t stride = static_cast<std::size_t>(binned) + kBatch;
+    if (use_half)
+    {
+        binned_positions_.resize(3 * stride);
+#pragma omp parallel for schedule(static) num_threads(n_threads) if (n_threads > 1)
+        for (int k = 0; k < binned; ++k)
+        {
+            const int j = binned_ptr[k];
+            binned_positions_[k] = x_ptr[j];
+            binned_positions_[stride + k] = y_ptr[j];
+            binned_positions_[2 * stride + k] = z_ptr[j];
+        }
+    }
+    const double* packed = binned_positions_.data();
+
     // One row traversal for serial CSR and thread-private buffers. The
     // half/Newton stencil selects forward cells; only the home cell requires
     // the symmetric coordinate/index tie-break.
     // NOLINTNEXTLINE(readability-function-cognitive-complexity): the hot loop over the stencil cells of a row
-    const auto enumerate_row = [&](int i, const auto& append) {
+    const auto enumerate_row = [&](int i, const auto& append, const auto& append_batch) {
         const int ci = atom_cell_ptr[i];
         const int cz0 = ci % ncz_;
         const int cy0 = (ci / ncz_) % ncy_;
@@ -556,32 +587,36 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active, PairList& res
             const int last = cj + run - 1;
             const int end = cell_offset_ptr[last] + cell_count_ptr[last];
 
-            // Half-stencil: only the home cell (cj==ci) needs the j>i
-            // reject; forward cells contribute every j exactly once.
-            // Full-stencil: every cell rejects j<=i.
-            const bool reject_le_i = !use_half || (cj == ci);
+            // A forward run excludes the home cell and has no reverse in the
+            // half stencil. Mask off its tail and compact in bin order.
+            if (use_half && cj != ci)
+            {
+                for (int idx = start; idx < end; idx += kBatch)
+                {
+                    // Form both halves inline so the centre and cutoff stay in registers.
+                    std::uint64_t bits = 0;
+                    for (int lane = 0; lane < kBatch; lane += kBatch / 2)
+                    {
+                        const auto* pos = packed + idx + lane;
+                        const auto dx = Positions(xi) - Positions::load_unaligned(pos);
+                        const auto dy = Positions(yi) - Positions::load_unaligned(pos + stride);
+                        const auto dz = Positions(zi) - Positions::load_unaligned(pos + 2 * stride);
+                        bits |= (dx * dx + dy * dy + dz * dz < Positions(rc_sq)).mask() << lane;
+                    }
+                    const int count = std::min(kBatch, end - idx);
+                    append_batch(binned_ptr + idx, bits & ((std::uint64_t{1} << count) - 1));
+                }
+                continue;
+            }
 
+            // Both ranks scan the home bin and every triclinic bin.
+            // Break ties by local row for owners and by image or tag for ghosts.
             for (int idx = start; idx < end; ++idx)
             {
-                int j = binned_ptr[idx];
-                if (j <= i && reject_le_i)
+                const int j = binned_ptr[idx];
+                if (j <= i)
                     continue;
-                // Multi-rank ghost-pair tie-breaker: when j is a halo
-                // ghost (j >= n_local), only the rank whose owner has
-                // the smaller tag adds this pair. Without this, the
-                // same owner-ghost pair gets added on BOTH ranks (each
-                // sees its own atom as having the smaller local row),
-                // double-counting LJ energy + virial.
-                //
-                // Gated by `reject_le_i`: the tie-break applies only where
-                // both ranks scan the pair symmetrically -- every cell in
-                // the full stencil, but ONLY the home cell in the half
-                // stencil. In a half-stencil forward cell the partner rank
-                // sees the pair as a backward cell and never scans it, so
-                // applying the tie-break there would drop the pair on both
-                // ranks. (`reject_le_i == !use_half || cj == ci` is exactly
-                // "this cell is scanned by both ranks".)
-                if (reject_le_i && j >= n_local)
+                if (j >= n_local)
                 {
                     if (triclinic_)
                     {
@@ -622,9 +657,7 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active, PairList& res
                 const double dx = xi - x_ptr[j];
                 const double dy = yi - y_ptr[j];
                 const double dz = zi - z_ptr[j];
-
-                double r2 = dx * dx + dy * dy + dz * dz;
-                append(j, r2 < rc_sq);
+                append(j, dx * dx + dy * dy + dz * dz < rc_sq);
             }
         }
     };
@@ -634,7 +667,6 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active, PairList& res
         // NPairBin writes into a page and advances only for accepted pairs.
         // A row visits each binned atom at most once. Reserve a full row
         // for speculative stores even if only a subset of centres is active.
-        const std::size_t binned = n_owned_rows > 0 ? bin_write_ptr_[total_cells_ - 1] : 0;
         ensure_at_least(result.neighbors, static_cast<std::size_t>(n) * 32u);
         int cursor = 0;
         for (int i = 0; i < n; ++i)
@@ -642,13 +674,21 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active, PairList& res
             result.firstneigh[i] = cursor;
             if (i < n_owned_rows)
             {
-                if (static_cast<std::size_t>(cursor) + binned > result.neighbors.size())
-                    result.neighbors.resize(std::max(result.neighbors.size() * 2, cursor + binned));
+                if (static_cast<std::size_t>(cursor) + stride > result.neighbors.size())
+                    result.neighbors.resize(std::max(result.neighbors.size() * 2, cursor + stride));
                 auto* out = result.neighbors.data();
-                enumerate_row(i, [&](int j, bool accepted) {
-                    out[cursor] = j;
-                    cursor += accepted;
-                });
+                const auto append_batch = [&](const int* ids, std::uint64_t mask) {
+                    const auto keep = Indices::batch_bool_type::from_mask(mask);
+                    xsimd::compress(Indices::load_unaligned(ids), keep).store_unaligned(out + cursor);
+                    cursor += std::popcount(mask);
+                };
+                enumerate_row(
+                    i,
+                    [&](int j, bool accepted) {
+                        out[cursor] = j;
+                        cursor += accepted;
+                    },
+                    append_batch);
             }
             result.numneigh[i] = cursor - result.firstneigh[i];
         }
@@ -699,10 +739,17 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active, PairList& res
         for (int i = begin; i < end; ++i)
         {
             result.firstneigh[i] = static_cast<int>(my_neighbors.size());
-            enumerate_row(i, [&](int j, bool accepted) {
-                if (accepted)
-                    my_neighbors.push_back(j);
-            });
+            const auto append_batch = [&](const int* ids, std::uint64_t mask) {
+                for (; mask; mask &= mask - 1)
+                    my_neighbors.push_back(ids[std::countr_zero(mask)]);
+            };
+            enumerate_row(
+                i,
+                [&](int j, bool accepted) {
+                    if (accepted)
+                        my_neighbors.push_back(j);
+                },
+                append_batch);
             result.numneigh[i] = static_cast<int>(my_neighbors.size()) - result.firstneigh[i];
         }
 #pragma omp barrier
@@ -1012,6 +1059,7 @@ std::size_t CellList::bytes() const
     // `size()` (live elements) ≈ resident pages; reserved slack is lazily
     // mapped and not resident, so this subtracts cleanly against peak RSS.
     n += (half_stencil_.size() + full_stencil_.size()) * sizeof(StencilOffset);
+    n += binned_positions_.size() * sizeof(double);
     n += thread_offsets_.size() * sizeof(int);
     n += bin_write_ptr_.size() * sizeof(int);
     // Multi-thread scratch: contiguous neighbor indices.

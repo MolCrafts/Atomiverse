@@ -54,6 +54,8 @@ class X2cWorkspace
     RealMatrix hcore_;
 };
 
+class X2cHessian;
+
 /// @brief Nuclear derivative of the spin-free x2c-1e core Hamiltonian.
 ///
 /// One-electron approximation in the contracted AO basis. The two-electron
@@ -69,6 +71,7 @@ class X2cWorkspace
 /// @param dV dV/dR [Hartree/Bohr], same layout (basis + operator).
 /// @param dW dW/dR [Hartree/Bohr³], same layout.
 /// @param c Speed of light [a.u.]; default `kLightSpeedAU`.
+/// @param[out] hessian Optional cache for mixed nuclear derivatives.
 /// @return dh^X2C/dR [Hartree/Bohr], [n_atoms, 3, n, n], symmetric in
 ///         the AO pair.
 /// @throws std::invalid_argument on a shape mismatch.
@@ -79,6 +82,6 @@ xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S, const
                                           const xt::xtensor<double, 2>& V, const xt::xtensor<double, 2>& W,
                                           const xt::xtensor<double, 4>& dS, const xt::xtensor<double, 4>& dT,
                                           const xt::xtensor<double, 4>& dV, const xt::xtensor<double, 4>& dW,
-                                          double c = kLightSpeedAU);
+                                          double c = kLightSpeedAU, X2cHessian* hessian = nullptr);
 
 } // namespace ATV::cpu::scf::internal

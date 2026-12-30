@@ -23,7 +23,6 @@
 #include "atomiverse/cpu/component/path_coupling.h"
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/component/recorder.h"
-#include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/component/thermostat.h"
 #include "atomiverse/cpu/frame/frame.h"
 
@@ -45,6 +44,7 @@
 #include "atomiverse/cpu/scf/rhf.h"
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
+#include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/semiempirical/dftb0.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "atomiverse/cpu/semiempirical/gfn1.h"
@@ -102,7 +102,6 @@ TEST(Component, ProvidesEnergyAndForceMatchesTheClass)
     expect_provides("Potential", ProbeStub<cpu::Potential>{}, true, true);
     expect_provides("Bias", ProbeStub<cpu::Bias>{}, true, true);
     expect_provides("PathCoupling", ProbeStub<cpu::PathCoupling>{}, true, true);
-    expect_provides("Semiempirical", ProbeStub<cpu::Semiempirical>{}, true, true);
     expect_provides("GPW", ProbeStub<cpu::GPW>{}, true, true);
     expect_provides("HF", HfTag{}, true, true);
 #ifdef ATV_HAS_MD
@@ -111,6 +110,7 @@ TEST(Component, ProvidesEnergyAndForceMatchesTheClass)
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
     using namespace cpu::semiempirical;
+    expect_provides("Semiempirical", ProbeStub<cpu::Semiempirical>{}, true, true);
     expect_provides("DFTB0", DFTB0{}, true, true);
     expect_provides("DFTB2", DFTB2{DftbSkSet::MioSketch}, true, true);
     expect_provides("GFN1", GFN1{}, true, true);
@@ -129,9 +129,9 @@ TEST(Component, ProvidesEnergyAndForceMatchesTheClass)
     using namespace cpu::scf;
     constexpr auto basis = BasisSet::STO3G;
     RHF rhf{basis};
-    expect_provides("KRHF", KRHF{basis, 0, 1e-9, 40}, true, false);
-    expect_provides("KUHF", KUHF{basis, 3, 1, 0, 1e-9, 40}, true, false);
-    expect_provides("DHF", DHF{basis, 0, 1e-10, 80}, true, false);
+    expect_provides("KRHF", KRHF{basis, 0, 1e-9, 40}, true, true);
+    expect_provides("KUHF", KUHF{basis, 3, 1, 0, 1e-9, 40}, true, true);
+    expect_provides("DHF", DHF{basis, 0, 1e-10, 80}, true, true);
     expect_provides("ComplexGHF", ComplexGHF{basis, 0, 1e-10, 80, true}, true, false);
     expect_provides("CASSCF", CASSCF<RHF>{rhf, 2, 4}, true, false);
     expect_provides("CCSD", CCSD<RHF>{rhf}, true, true);
@@ -144,7 +144,9 @@ TEST(Component, RequiresFullFrameMatchesTheClass)
 {
     EXPECT_FALSE(PlainComponent{}.requires_full_frame());
     EXPECT_FALSE(ProbeStub<cpu::Potential>{}.requires_full_frame());
+#ifdef ATV_HAS_SEMIEMPIRICAL
     EXPECT_TRUE(ProbeStub<cpu::Semiempirical>{}.requires_full_frame());
+#endif
     EXPECT_TRUE(ProbeStub<cpu::GPW>{}.requires_full_frame());
 #ifdef ATV_HAS_HF
     using namespace cpu::scf;
@@ -166,7 +168,9 @@ TEST(Component, ProfileCategoryMatchesTheBaseClass)
     using enum ProfileCategory;
     EXPECT_EQ(category.operator()<cpu::Component>(), other);
     EXPECT_EQ(category.operator()<cpu::Potential>(), pair);
+#ifdef ATV_HAS_SEMIEMPIRICAL
     EXPECT_EQ(category.operator()<cpu::Semiempirical>(), electronic);
+#endif
     EXPECT_EQ(category.operator()<cpu::GPW>(), electronic);
     EXPECT_EQ(category.operator()<cpu::Recorder>(), output);
     EXPECT_EQ(category.operator()<cpu::Bias>(), modify);

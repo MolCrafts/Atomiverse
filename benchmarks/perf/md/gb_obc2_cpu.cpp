@@ -1,48 +1,21 @@
-#include "../core/timer.h"
-#include "atomiverse/cpu/evaluate/evaluate.h"
-#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/gb_obc2.h"
+#include "gb_lattice.h"
 
 namespace
 {
 using namespace ATV;
 using namespace atv_perf;
 
-ATV_PERF_CASE(
-    s, {"md.gb-obc2-cpu", Backend::cpu, Scope::warm_e2e, "OBC-II with ACE on a periodic charged lattice", {"periodic"}})
+// atv_perf run --case md.gb-obc2-cpu --variant salt --size 37 --threads 1 --warmup 1 --repeats 5
+// 50,653 atoms, periodic 10 Å cutoff, kappa 0.125 Å⁻¹, ACE, K = 138.93545764498222 kJ nm/mol/e².
+// AMD EPYC 9655, one thread each, energy and forces, best of five alternating batches of five.
+// Native 0.293925 s, OpenMM 8.6.1.dev-b399af4 CPU 1.23327 s.
+ATV_PERF_CASE(s, {"md.gb-obc2-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "OBC-II with ACE on a periodic charged lattice",
+                  {"periodic", "salt"}})
 {
-    const int side = s.size(16);
-    if (side < 8 || side > 1290)
-        throw UsageError("choose a lattice side in [8,1290]");
-    const int n = side * side * side;
-    cpu::Frame f(n);
-    f.box = cpu::Box::cubic(3 * side);
-    for (int i = 0; i < n; ++i)
-    {
-        const int layer = i / side / side;
-        f.span(kAtom_tag)[i] = i;
-        f.span(kAtom_type)[i] = i % 2;
-        f.span(kAtom_mass)[i] = 12;
-        f.span(kAtom_charge)[i] = i % 2 ? 0.4 : -0.4;
-        f.span(kAtom_x)[i] = 1 + 3 * (i % side) + 0.03 * (i % 5);
-        f.span(kAtom_y)[i] = 1 + 3 * (i / side % side);
-        f.span(kAtom_z)[i] = 1 + 3 * layer;
-    }
-    cpu::Evaluate eval;
-    eval.set_units("real");
-    eval.set_neighbor(cpu::NeighborList<>{10, 0.5});
-    eval.set_evaluator(cpu::GbObc2{{1.5, 1.7}, {0.8, 0.9}, cpu::GbObc2::Mode::CutoffPeriodic, 10});
-    eval.build();
-    Timer timer(s, eval, f, 1);
-    timer.warmup();
-    timer.measure();
-    s.metric("potential", f.meta.get(kEnergy), "kcal/mol");
-    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
-    {
-        double sum = 0;
-        for (int i = 0; i < n; ++i)
-            sum += f.span(key)[i];
-        s.check_invariant(key.key, sum / n, 1e-10, "kcal/mol/angstrom", "Newton pair forces sum to zero per atom");
-    }
+    gb_lattice<cpu::GbObc2>(s, s.size(16));
 }
 } // namespace

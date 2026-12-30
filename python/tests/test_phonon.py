@@ -1,4 +1,4 @@
-"""Public crystal spectra against the closed form of a diatomic chain."""
+"""Crystal spectra from a diatomic chain and zone folding in fcc argon."""
 
 import molpy
 import numpy as np
@@ -106,6 +106,55 @@ def test_crystal_spectrum(n, expected):
     np.testing.assert_array_equal(unit.box.matrix, box)
 
 
+def test_compute_from_cartesian_folds_argon_supercell():
+    # The 64 commensurate q points must reproduce all 768 supercell modes.
+    mass = 39.948
+    basis = np.array([[0, 0, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]])
+    cells = np.indices((4, 4, 4)).reshape(3, -1).T
+    xyz = (cells[:, None, :] + basis).reshape(-1, 3) * 5.3
+    unit, supercell = molpy.Frame(), molpy.Frame()
+    for frame, repeats, positions in ((unit, 1, xyz[:4]), (supercell, 4, xyz)):
+        frame.meta["units_style"] = "metal"
+        frame.box = molpy.Box.cube(5.3 * repeats)
+        atoms = molpy.Block()
+        for key, column in zip("xyz", positions.T, strict=True):
+            atoms.insert(key, column.copy())
+        atoms.insert("atomic_number", np.full(len(positions), 18, dtype=np.uint32))
+        atoms.insert("mass", np.full(len(positions), mass))
+        frame["atoms"] = atoms
+
+    phonon = atv.vibration.Phonon()
+    phonon.set_evaluator(LJCut(0.0104, 3.4, 8.5))
+    phonon.set_neighbor(NeighborList(8.5, 0.3))
+    h = phonon.run(supercell).hessian
+    result = atv.vibration.Phonon().run_from_cartesian(supercell, h)
+    path = atv.vibration.PhononDispersion()
+    path.set_qfrac((cells / 4).tolist())
+    bands = path.compute_from_cartesian(unit, supercell, h, 4, 4, 4, hessian_units=result.hessian_units)
+
+    # The grid Fourier transform unitarily block-diagonalizes the periodic
+    # extension of the home rows. Weyl bounds the effect of displacement
+    # roundoff by the largest absolute row sum of the translation residual
+    # divided by the common mass (also bounds its symmetric part by using
+    # the larger of the row and column sums).
+    offsets = (cells[None, :, :] - cells[:, None, :]) % 4
+    indices = np.ravel_multi_index(offsets.transpose(2, 0, 1), (4, 4, 4))
+    blocks = h.reshape(64, 12, 64, 12)
+    periodic = blocks[0].transpose(1, 0, 2)[indices].transpose(0, 2, 1, 3).reshape(h.shape)
+    residual = abs(h - periodic)
+    bound = max(residual.sum(axis=0).max(), residual.sum(axis=1).max()) / mass
+    # Include backward error of the two symmetric eigensolves, including
+    # the three translations. Compare signed eigenvalues to avoid sqrt at zero.
+    bound += len(h) * np.finfo(float).eps * np.linalg.norm(h, np.inf) / mass
+
+    def spectrum(w):
+        # CODATA 2014 conversion from cm^-1 to signed curvature in eV/Å²/amu.
+        return np.sort((w * abs(w)).ravel()) / 521.4709003339824**2
+
+    assert bands.frequencies_cm.shape == (64, 12)
+    assert np.max(abs(spectrum(bands.frequencies_cm) - spectrum(result.frequencies))) <= bound
+
+
 def test_configuration_and_path_errors():
     with pytest.raises(ValueError, match="supercell factors"):
         atv.vibration.Phonon(0)
@@ -127,3 +176,41 @@ def test_configuration_and_path_errors():
     assert path.qfrac.shape == (11, 3)
     with pytest.raises(ValueError, match="atom count"):
         path.compute(result, chain(2))
+
+
+def test_compute_complex_chain_modes():
+    unit = chain(2)
+    unit.box = molpy.Box.ortho([132.0, 256.0, 256.0])
+    columns = {key: np.array(unit["atoms"][key]) for key in ("x", "y", "z", "atomic_number", "mass")}
+    box = np.array(unit.box.matrix)
+    phonon = atv.vibration.Phonon(4, 1, 1)
+    phonon.set_evaluator(atv.potentials.pair.LJCut(1.0, 50.0, 96.0))
+    phonon.set_neighbor(atv.neighbor.NeighborList(96.0, 0.3))
+    result = phonon.run(unit)
+    hessian = result.hessian
+    path = atv.vibration.PhononDispersion()
+    path.set_qfrac([[0.25, 0, 0]])
+    with pytest.raises(TypeError):
+        path.compute(result, unit, True)  # with_modes is keyword-only
+    plain = path.compute(result, unit)
+    assert plain.dynamical_matrices is plain.normal_modes is None
+    bands = path.compute(result, unit, with_modes=True)
+    d, v = bands.dynamical_matrices, bands.normal_modes
+    for array in (d, v):
+        assert array.dtype == np.complex128
+        assert array.shape == (1, 6, 6)
+        assert array.flags.c_contiguous
+    with pytest.raises(AttributeError):
+        bands.normal_modes = v
+    bands.dynamical_matrices[:] = 0
+    bands.normal_modes[:] = 0
+    np.testing.assert_array_equal(d, bands.dynamical_matrices)
+    np.testing.assert_array_equal(v, bands.normal_modes)
+    np.testing.assert_array_equal(hessian, result.hessian)
+    del bands, plain, path, result, phonon
+    for key, before in columns.items():
+        np.testing.assert_array_equal(unit["atoms"][key], before)
+    np.testing.assert_array_equal(unit.box.matrix, box)
+    # Longitudinal C–Si element in Hartree/Bohr²/amu from ComputeResolvesFiniteDisplacementLJModes.
+    assert d[0, 0, 3] == pytest.approx(8.123790005817205e-7 - 1.32870179660493e-6j, rel=1e-8, abs=0)
+    assert v.any()

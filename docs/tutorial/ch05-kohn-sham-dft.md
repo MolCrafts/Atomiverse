@@ -232,6 +232,78 @@ $\varepsilon_{\mathrm{xc}}$ and its derivatives, accumulates the scalar
 $E_{\mathrm{xc}}$, and assembles the matrices
 $V_{\mathrm{xc}}^\alpha$ and $V_{\mathrm{xc}}^\beta$.
 
+## Molecular XDM dispersion
+
+The exchange-hole dipole moment (XDM) model estimates dispersion from the
+occupied orbitals. For isolated neutral closed-shell molecules containing
+only H and O, evaluate the two-body Becke–Johnson correction after a
+converged STO-3G calculation. The example uses PBE and illustrative damping
+parameters $a_1$ (dimensionless) and $a_2$ (Å). The read-only properties
+`basis`, `a1` and `a2` report the RKS basis and damping parameters in the same units.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.array([0.0, 0.0, 0.0]))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+
+ks = atv.scf.RKS("STO-3G", "PBE", tol=1e-12)
+ks.calc_energy(frame)
+xdm = atv.scf.XDM(ks, a1=0.754, a2=1.102)
+print(xdm.basis, xdm.a1, xdm.a2)
+correction = xdm.calc_energy(frame)
+print(correction, xdm.atoms[0].volume, xdm.pair(0, 1).c6)
+forces = xdm.fixed_forces  # (N, 3), Ha/Bohr, in Frame order
+print(forces[0])  # explicit dispersion force on oxygen
+```
+
+The return value is the dispersion correction alone in Hartree. The Frame
+retains its SCF energy and any force columns. XDM keeps the RKS object alive
+and reads its latest result. It checks that the unwrapped geometry and atom
+order match the RKS solve and rejects ghost atoms.
+
+The read-only property `fixed_forces` returns an independent copy of the
+forces from the last successful `calc_energy` call. Reading it before the
+first success raises `RuntimeError`. Each row is the negative derivative of
+the pair energy with respect to that atom's position, holding $C_6$, $C_8$,
+$C_{10}$ and the BJ radius fixed. These forces exclude the SCF forces and
+the response of the orbitals, density and Hirshfeld partition. Repeating
+the SCF solve at displaced positions changes those parameters, so the
+resulting energy differences measure a different derivative.
+
+To supply the reference at evaluation time, construct
+`xdm = atv.scf.XDM("STO-3G", 0.754, 1.102)` and call `xdm.calc_energy(frame, ks)`.
+For a saved determinant, use `xdm.calc_energy(frame, occupied, energies)` with
+one column per doubly occupied spatial orbital and its energy in Hartree.
+Use the raw STO-3G contractions in Frame order, with O rows 1s, 2s, 2px,
+2py, 2pz and one H 1s row. Each column must be normalized and orthogonal
+to the others in the AO overlap metric. The arrays carry no geometry.
+Supply the same coordinates and atom order used to generate them.
+
+The atomic snapshots give squared moments (`m1`, `m2`, `m3` in Bohr², Bohr⁴,
+Bohr⁶), volume and polarizability (`alpha`) in Bohr³ and population in
+electrons. Pair indices start at zero. Each pair reports `c6`, `c8`, `c10`
+in Ha Bohrⁿ and the damping `radius` in Bohr. Only distinct pairs contribute
+to the energy and explicit forces.
+
+Hirshfeld partitioning uses natural cubic interpolation of $r^2 \rho^0$
+on a compact radial mesh. The H and O shell populations come from the
+[numerical neutral-atom observations](https://github.com/aoterodelaroza/postg/blob/1c227da0fa5490e44e3b2a5b0c9156d5aaf22cc5/atomicdata.f90)
+of Otero de la Roza and collaborators (source distributed under GPL-3.0-or-later).
+The [PBE free volumes](https://github.com/aoterodelaroza/postg/blob/1c227da0fa5490e44e3b2a5b0c9156d5aaf22cc5/param.f90#L267-L269)
+scale the CRC Handbook (88th ed.) polarizabilities independently of that mesh.
+See Becke and Roussel, *Phys. Rev. A* **39**, 3761 (1989), and Becke and
+Johnson, *J. Chem. Phys.* **127**, 154108 (2007).
+
 ## Example configuration
 
 The basic call looks like this:
@@ -251,6 +323,107 @@ const double energy = frame.meta.get(kEnergy);
 The spin counts play the same role they did in UHF. The new ingredient is the
 choice of exchange-correlation functional and the numerical grid used to
 evaluate it. The example uses LSDA because it is the clearest first step.
+
+## Noncollinear spin with molecular GKS
+
+A spinor can point in any direction. This hydrogen atom starts with its
+spin along $+y$, so the off-diagonal density is imaginary.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.zeros(1))
+atoms.insert("atomic_number", np.array([1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+ks = atv.scf.GKS("STO-3G", xc="LSDA")
+spinor = np.array([1.0, 1.0j]) / np.sqrt(2)
+ks.set_initial_density(np.outer(spinor, spinor.conj()))
+print(ks.calc_fixed_energy(frame), ks.vxc[0, 1])
+result = ks.calc_energy(frame)
+print(result.energy_ha, ks.exc_ha, ks.veff)
+```
+
+The optional `xc` keyword defaults to `"LSDA"`. Use `"PBE"` for multi-collinear PBE.
+Other names raise `ValueError` with the two choices GKS accepts.
+
+Use a Hermitian complex matrix of shape $(2N,2N)$ for $N$ spatial AOs.
+All alpha AOs precede all beta AOs. The trace with the spinor overlap
+must equal the electron count. The method copies the seed and reuses
+it on each call. Without a seed, SCF starts from the core Hamiltonian.
+`calc_fixed_energy` requires a seed and leaves the Frame unchanged.
+Both calls expose independent NumPy copies of `density`, `vxc` and
+`veff` at the evaluated density. Energies and potentials are in Hartree.
+SCF also writes the total energy in Frame units.
+
+At a grid point write the spin density as
+$(nI+\mathbf m\cdot\boldsymbol\sigma)/2$. The lower-left element is
+$(m_x+i m_y)/2$. Contracting four real symmetric AO matrices suffices
+because the antisymmetric part cancels between real basis functions.
+Each block of $g$ points and $b$ active AOs costs $O(gb^2)$.
+Slater exchange and VWN5 correlation on the Fine grid use the eigenvalues
+$(n\pm |\mathbf m|)/2$. For a fully polarized spinor, $|\mathbf m|=n$.
+LSDA treats a minority eigenvalue within roundoff of zero as empty so
+that rotating the spin rotates the potential without changing its eigenvalues.
+With $v_\pm$ the two density derivatives,
+
+$$
+V_{\rm xc}=\tfrac12(v_++v_-)I+
+\tfrac12(v_+-v_-)\,\hat{\mathbf m}\cdot\boldsymbol\sigma.
+$$
+
+The spin term vanishes for $|\mathbf m|<10^{-20}$ in atomic units.
+The effective potential adds the same Coulomb matrix to both diagonal
+blocks. The energy includes half the Hartree trace and the full integrated
+XC energy. The method occupies one spinor per electron and checks both
+the energy change (default $10^{-11}$ Ha) and the occupied–virtual
+gradient norm ($10^{-8}$ Ha). It raises an error after `max_iter`
+unsuccessful steps (default 200). This nonrelativistic method
+uses normalized STO-3G contractions when that basis is selected.
+It supplies no analytic nuclear forces.
+
+### Multi-collinear PBE
+
+Project the magnetization and all three of its spatial derivatives onto
+a spin direction $u$. Call the resulting four-vector $s$ and write
+$t=(n,\nabla n)$. For the polarized PBE energy density $f(t,s)$,
+[Pu et al.](https://doi.org/10.1103/PhysRevResearch.5.013036) average
+$h=f+s\cdot f_s$ over the spin sphere. Differentiating along
+$s\mapsto\lambda s$ at $\lambda=1$ gives $h_t=f_t+\dot f_t$ and
+$h_s=2 f_s+\dot f_s$. This gives all potential terms without forming
+the full Hessian. Interchanging spins pairs opposite directions, so a
+rule of size $L$ adds $O(gL)$ work per spatial block with $L/2$ projections
+per point. The AO product rule includes gradients on both orbitals.
+
+Use the hydrogen Frame above with a partially polarized density to
+compare two angular resolutions at the same geometry.
+
+```python
+density = np.array([[0.6, 0.1 - 0.2j], [0.1 + 0.2j, 0.4]])
+for count in (50, 770):
+    ks = atv.scf.GKS("STO-3G", xc="PBE", spin_samples=count)
+    ks.set_initial_density(density)
+    print(ks.spin_samples, ks.calc_fixed_energy(frame), ks.vxc[0, 1])
+```
+
+`spin_samples` counts the full Lebedev sphere and defaults to 770 for PBE.
+The available sizes are 6, 38, 50, 86, 110, 194, 266, 302, 350, 434, 590,
+770 and 1454. The read-only properties `xc` and `spin_samples` report the
+resolved choices. Omit `spin_samples` for LSDA.
+
+For a common spin axis, continuous averaging recovers collinear PBE by
+integrating $d[z f(t,zs)]/dz$ from zero to one. Finite rules can retain
+orientation dependence. Check convergence of both energy and potential,
+especially near full polarization where a sampled direction can leave
+an empty minority channel and a large response.
 
 ## Questions for reflection
 

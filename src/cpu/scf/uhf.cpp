@@ -5,11 +5,13 @@
 
 #include "atomiverse/cpu/scf/uhf.h"
 
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/scf/internal/basis_workspace.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/scf_guess.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
@@ -31,20 +33,36 @@ UHF::UHF(BasisSet basis, int n_alpha, int n_beta, int charge, double tol, int ma
     set_max_iter(max_iter);
 }
 
+RealMatrix UHF::occupied_coefficients(SlaterDeterminant::Spin spin) const
+{
+    if (!has_result() || !converged())
+        throw std::logic_error("UHF occupied coefficients require a converged calculation");
+    if (determinant().n_electrons(spin) == 0)
+        return RealMatrix::from_shape({determinant().coefficients(spin).shape(0), 0});
+    auto c = internal::gather_occupied_columns(determinant(), spin);
+    if (basis_ == BasisSet::STO3G)
+    {
+        // UHF uses normalized contractions. In the original basis the
+        // coefficient of chi_i is C_i / sqrt(<chi_i|chi_i>).
+        AtomList atoms;
+        atoms.atoms = ints_atoms_;
+        atoms.basis_z = sto3g_basis_z_;
+        const ShellList raw(atoms, basis_);
+        for (size_t i = 0; i < raw.shells.size(); ++i)
+        {
+            const auto& shell = raw.shells[i];
+            const double scale = 1. / std::sqrt(native::overlap(shell, shell));
+            for (size_t j = 0; j < c.shape(1); ++j)
+                c(i, j) *= scale;
+        }
+    }
+    return c;
+}
+
 SCFInitialGuess UHF::initial_density(const Frame& frame, RealMatrix* overlap) const
 {
-    if (units::needs_conversion(frame, "electronic"))
-        return initial_density(units::convert(frame, "electronic"), overlap);
-
-    // Isolate the cold start from determinant, predictor and driver state.
     UHF start{basis_, n_alpha_, n_beta_, charge_};
-    start.copy_settings_(*this);
-    DriveOpts opts;
-    opts.seed_only = true; // Writes nothing to the Frame.
-    Frame whole(frame);
-    start.drive_scf_core_(whole, nullptr, opts);
-    if (overlap)
-        *overlap = std::move(start.S_);
+    start.cold_start_(*this, frame, overlap);
     return {start.P_alpha_, start.P_beta_, true, true};
 }
 

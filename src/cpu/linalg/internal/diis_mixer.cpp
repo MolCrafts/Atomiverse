@@ -11,7 +11,6 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
-#include <tuple>
 #include <xtensor-blas/xlinalg.hpp>
 
 namespace ATV::cpu::linalg::internal
@@ -35,95 +34,105 @@ double inner(const RealMatrix& a, const RealMatrix& b)
 }
 } // namespace
 
-RealVector cdiis_coefficients(const RealMatrix& gram, RealVector* eigenvalues, bool* projected)
+CdiisWorkspace::CdiisWorkspace(std::size_t depth)
 {
-    const auto m = gram.shape(0);
-    square(gram, m);
-    const int n = static_cast<int>(m + 1);
-    RealMatrix h = xt::zeros<double>({m + 1, m + 1});
-    for (std::size_t i = 0; i < m; ++i)
+    const auto n = depth + 1;
+    h_.resize(n * n);
+    a_.resize(n * n);
+    v_.resize(n * n);
+    rhs_.resize(n);
+    spectrum_.reserve(n);
+    support_.resize(2 * n);
+    // Documented minima for DSYEVR and DSYEVD with eigenvectors.
+    work_.resize(std::max(26 * n, 1 + 6 * n + 2 * n * n));
+    iwork_.resize(10 * n);
+}
+
+std::span<const double> CdiisWorkspace::solve(const RealMatrix& gram, std::size_t count, double scale)
+{
+    if (!count || count >= rhs_.size() || count > gram.shape(0) || gram.shape(0) != gram.shape(1))
+        throw std::invalid_argument("CDIIS: invalid active Gram dimension");
+    const int n = static_cast<int>(count + 1);
+    const auto nn = (count + 1) * (count + 1);
+    h_[0] = 0.;
+    for (std::size_t j = 1; j <= count; ++j)
     {
-        h(0, i + 1) = h(i + 1, 0) = 1.;
-        for (std::size_t j = 0; j < m; ++j)
-            h(i + 1, j + 1) = gram(i, j);
+        h_[j] = h_[j * n] = 1.;
+        for (std::size_t i = 1; i <= count; ++i)
+        {
+            const double value = gram(i - 1, j - 1) * scale;
+            if (!std::isfinite(value))
+                throw std::invalid_argument("CDIIS: nonempty finite matrices required");
+            h_[i + j * n] = value;
+        }
     }
-    RealMatrix a = h;
-    RealMatrix v = xt::zeros<double>({m + 1, m + 1});
-    RealVector w = xt::zeros<double>({m + 1});
-    std::vector<int> support(2 * (m + 1));
-    const char job = 'V';
-    const char range = 'A';
-    const char lower = 'L';
+    std::copy_n(h_.data(), nn, a_.data());
+    spectrum_.resize(count + 1);
+    const int nw = static_cast<int>(work_.size());
+    const int iw = static_cast<int>(iwork_.size());
     const double zero = 0.;
     const int izero = 0;
-    const int query = -1;
     int found = 0;
     int info = 0;
-    int iw = 0;
-    double worksize = 0.;
-    dsyevr_(&job, &range, &lower, &n, a.data(), &n, &zero, &zero, &izero, &izero, &zero, &found, w.data(), v.data(), &n,
-            support.data(), &worksize, &query, &iw, &query, &info);
-    if (info || !(worksize >= 26 * n && worksize <= std::numeric_limits<int>::max()) || iw < 10 * n)
-        throw std::runtime_error("CDIIS: DSYEVR workspace query failed");
-    const int nw = static_cast<int>(worksize);
-    std::vector<double> work(nw);
-    std::vector<int> iwork(iw);
-    dsyevr_(&job, &range, &lower, &n, a.data(), &n, &zero, &zero, &izero, &izero, &zero, &found, w.data(), v.data(), &n,
-            support.data(), work.data(), &nw, iwork.data(), &iw, &info);
+    dsyevr_("V", "A", "L", &n, a_.data(), &n, &zero, &zero, &izero, &izero, &zero, &found, spectrum_.data(), v_.data(),
+            &n, support_.data(), work_.data(), &nw, iwork_.data(), &iw, &info);
     if (info < 0)
         throw std::runtime_error("CDIIS: invalid DSYEVR argument " + std::to_string(-info));
     const auto valid = [&] {
         const auto ok = [](double x) { return std::isfinite(x); };
-        return w.size() == m + 1 && v.shape() == h.shape() && std::ranges::all_of(w, ok) &&
-               std::all_of(v.data(), v.data() + v.size(), ok);
+        return std::ranges::all_of(spectrum_, ok) && std::all_of(v_.data(), v_.data() + nn, ok);
     };
     if (info || found != n || !valid())
     {
-        // DSYEVR can fail on clustered near-zero modes even with found == n.
-        // Retry with divide and conquer on H, never its overwritten scratch.
-        try
-        {
-            std::tie(w, v) = xt::linalg::eigh(h);
-            if (!valid())
-                throw std::runtime_error("incomplete or nonfinite eigenpairs");
-        }
-        catch (const std::exception& error)
+        std::copy_n(h_.data(), nn, v_.data());
+        int retry = 0;
+        dsyevd_("V", "L", &n, v_.data(), &n, spectrum_.data(), work_.data(), &nw, iwork_.data(), &iw, &retry);
+        if (retry || !valid())
         {
             throw std::runtime_error("CDIIS: DSYEVR info=" + std::to_string(info) + ", found=" + std::to_string(found) +
-                                     "; DSYEVD: " + error.what());
+                                     "; DSYEVD info=" + std::to_string(retry) + ", incomplete or invalid eigenpairs");
         }
     }
-    const bool dependent = std::ranges::any_of(w, [](double x) { return std::abs(x) < 1e-14; });
-    RealMatrix rhs = xt::zeros<double>({m + 1, std::size_t{1}});
-    rhs(0, 0) = 1.;
-    RealMatrix c;
-    if (dependent)
+    projected_ = std::ranges::any_of(spectrum_, [](double x) { return std::abs(x) < 1e-14; });
+    std::fill_n(rhs_.data(), n, 0.);
+    if (projected_)
     {
-        c = xt::zeros<double>({m + 1, std::size_t{1}});
-        for (int k = 0; k < n; ++k)
+        for (std::size_t k = 0; k <= count; ++k)
         {
-            if (std::abs(w(k)) > 1e-14)
+            if (std::abs(spectrum_[k]) > 1e-14)
             {
-                for (int i = 0; i < n; ++i)
-                    c(i, 0) += (v(i, k) / w(k)) * v(0, k);
+                for (std::size_t i = 0; i <= count; ++i)
+                    rhs_[i] += (v_[i + k * n] / spectrum_[k]) * v_[k * n];
             }
         }
     }
     else
     {
-        c = xt::linalg::solve(h, rhs);
+        rhs_[0] = 1.;
+        if (cxxlapack::gesv(n, 1, h_.data(), n, iwork_.data(), rhs_.data(), n) != 0)
+            throw std::runtime_error("CDIIS: singular bordered system");
     }
-    RealVector result = xt::zeros<double>({m});
-    for (std::size_t i = 0; i < m; ++i)
-    {
-        result(i) = c(i + 1, 0);
-        if (!std::isfinite(result(i)))
-            throw std::runtime_error("CDIIS: nonfinite coefficients");
-    }
+    const std::span<const double> result(rhs_.data() + 1, count);
+    if (!std::ranges::all_of(result, [](double x) { return std::isfinite(x); }))
+        throw std::runtime_error("CDIIS: nonfinite coefficients");
+    return result;
+}
+
+RealVector cdiis_coefficients(const RealMatrix& gram, RealVector* eigenvalues, bool* projected, double scale)
+{
+    const auto m = gram.shape(0);
+    square(gram, m);
+    CdiisWorkspace workspace(m);
+    const auto weights = workspace.solve(gram, m, scale);
     if (eigenvalues)
-        *eigenvalues = std::move(w);
+    {
+        eigenvalues->resize({m + 1});
+        std::ranges::copy(workspace.spectrum(), eigenvalues->data());
+    }
     if (projected)
-        *projected = dependent;
+        *projected = workspace.projected();
+    RealVector result = RealVector::from_shape({m});
+    std::ranges::copy(weights, result.data());
     return result;
 }
 
@@ -135,9 +144,11 @@ DIISMixer::DIISMixer(int max_vectors, double relative_shift) : DIISMixer(max_vec
     relative_shift_ = relative_shift;
 }
 
-DIISMixer::DIISMixer(int max_vectors, int rollback, double damp)
-    : max_vectors_(max_vectors), rollback_(rollback), damp_(damp)
+DIISMixer::DIISMixer(int max_vectors, int rollback, double damp, double max_gram_scale)
+    : max_vectors_(max_vectors), rollback_(rollback), damp_(damp), max_gram_scale_(max_gram_scale)
 {
+    if (!std::isfinite(max_gram_scale) || max_gram_scale < 1.)
+        throw std::invalid_argument("CDIIS: Gram scale must be finite and at least one");
     if (max_vectors < 1 || rollback < 0 || rollback > max_vectors || !std::isfinite(damp))
         throw std::invalid_argument("CDIIS: invalid depth, rollback or damping");
 }
@@ -335,7 +346,16 @@ std::pair<RealMatrix, RealMatrix> DIISMixer::update(const RealMatrix& f, const R
     }
     RealVector eig;
     bool projected = false;
-    auto c = cdiis_coefficients(gram, &eig, &projected);
+    // Uniform scaling preserves the constrained minimizer. Keep the
+    // border well conditioned and store unscaled entries for the next step.
+    double scale = 1.;
+    if (max_gram_scale_ > 1.)
+    {
+        const double largest = *std::ranges::max_element(gram);
+        if (largest > 0. && largest < 1.)
+            scale = std::min(max_gram_scale_, 1. / largest);
+    }
+    auto c = cdiis_coefficients(gram, &eig, &projected, scale);
     RealMatrix out = xt::zeros<double>(f.shape());
     RealMatrix outb;
     if (b)
@@ -384,6 +404,7 @@ std::pair<RealMatrix, RealMatrix> DIISMixer::update(const RealMatrix& f, const R
 void DIISMixer::reset()
 {
     // Swap with a new owner to release capacities, including all physical slots.
-    *this = source_ ? DIISMixer(max_vectors_, rollback_, damp_) : DIISMixer(max_vectors_, relative_shift_);
+    *this =
+        source_ ? DIISMixer(max_vectors_, rollback_, damp_, max_gram_scale_) : DIISMixer(max_vectors_, relative_shift_);
 }
 } // namespace ATV::cpu::linalg::internal

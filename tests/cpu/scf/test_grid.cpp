@@ -6,8 +6,10 @@
 
 #ifdef ATV_HAS_HF
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <stdexcept>
 
 #include <gtest/gtest.h>
 
@@ -38,6 +40,51 @@ double integrate_radial(const MolecularGrid& grid, F f)
 }
 
 } // namespace
+
+// PySCF 2.15.1 gen_atomic_grids(level=3, radi_method=radi.treutler), elemental Th and Lr,
+// Treutler ξ=1.5, Bragg radii 1.80 and 1.75 Å.
+TEST(MolecularGrid, ConstructorUsesSeventhPeriodFineGrid)
+{
+    for (int z : {90, 103})
+    {
+        native::Atom atom{z, {0.0, 0.0, 0.0}};
+        const MolecularGrid grid(&atom, 1, GridLevel::Fine);
+        EXPECT_EQ(grid.n_radial, 105);
+        ASSERT_EQ(grid.points.size(), z == 90 ? 24198U : 24378U);
+        double outer = 0;
+        for (const auto& p : grid.points)
+            outer = std::max(outer, std::hypot(p.x, p.y, p.z));
+        EXPECT_NEAR(outer, 27.62701067308438, 1e-10);
+    }
+}
+
+TEST(MolecularGrid, ConstructorRejectsElementBeyondLr)
+{
+    native::Atom atom{104, {0.0, 0.0, 0.0}};
+    EXPECT_THROW(MolecularGrid(&atom, 1, GridLevel::Fine), std::invalid_argument);
+}
+
+TEST(MolecularGrid, ConstructorRejectsUnsupportedLebedevCount)
+{
+    native::Atom h = {1, {0.0, 0.0, 0.0}};
+    EXPECT_THROW(MolecularGrid(&h, 1, GridLevel::SG0, 1, 974), std::invalid_argument);
+}
+
+TEST(MolecularGrid, ConstructorIntegratesDegree64AngularMoment)
+{
+    // On a unit sphere z = cos(theta) is uniform on [-1,1], so E[z^64] = 1/65.
+    native::Atom h = {1, {0.0, 0.0, 0.0}};
+    const MolecularGrid grid(&h, 1, GridLevel::SG0, 1, 1454);
+    ASSERT_EQ(grid.points.size(), 1454U);
+    double weight = 0;
+    double moment = 0;
+    for (const auto& p : grid.points)
+    {
+        weight += p.weight;
+        moment += p.weight * std::pow(p.z / std::hypot(p.x, p.y, p.z), 64);
+    }
+    EXPECT_NEAR(moment / weight, 1.0 / 65, 1e-14);
+}
 
 // ∫ exp(-α r²) dτ = (π/α)^{3/2} on a one-atom SG0 50x302 grid.
 TEST(MolecularGrid, ConstructorIntegratesGaussian)

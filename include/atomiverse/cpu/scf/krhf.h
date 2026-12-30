@@ -1,5 +1,5 @@
 /// @file cpu/scf/krhf.h
-/// @brief k-point restricted Hartree–Fock on an orthorhombic cell.
+/// @brief k-point restricted Hartree–Fock on a periodic cell.
 ///
 /// The SCF loop is `cpu::Driver<scf::Phase>`
 /// (`fock → mix → diagonalize → density → check`), the same preset shape as
@@ -7,10 +7,10 @@
 /// molecular / Γ).
 ///
 /// `calc_energy(Frame&)` overwrites `kEnergy` [eV]. `energy()` returns Hartree.
-/// Analytic nuclear forces are not this product — `forces` throws
-/// naming `krhf_nuclear_forces`.
+/// Integer occupations support stationary fixed-cell nuclear derivatives.
 #pragma once
 
+#include <array>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -29,22 +29,29 @@ namespace ATV::cpu::scf
 
 /// @brief Restricted Hartree–Fock with Monkhorst–Pack k-point sampling.
 ///
-/// All-electron FFT Coulomb and exchange for s-type Gaussians on an
-/// orthorhombic `Frame.box`. A shell with l > 0 throws (`krhf_ao_lgt0`).
+/// All-electron FFT Coulomb and exchange for s and p Gaussians on a
+/// periodic `Frame.box`. Higher angular momenta are unsupported.
 class KRHF : public cpu::Driver<ATV::scf::Phase>, public HF
 {
   public:
     bool uses_electronic_frame() const override { return true; }
     /// @brief Basis set.
     [[nodiscard]] BasisSet basis() const { return basis_; }
-    /// @brief k points of the solve. Default Γ alone.
+    /// @brief Set the k points (default Γ). A change invalidates the last solve.
     /// @param mesh Uniform mesh. The exchange couples every pair of its points,
     ///        so `time_reversal` must be false. An even axis avoids Γ unless
     ///        the mesh is centered on it. A list of points is not accepted:
     ///        the Ewald correction of the exchange needs a uniform mesh.
-    /// @throws std::invalid_argument when `time_reversal` is set or an axis
-    ///         has less than one point.
+    /// @throws std::invalid_argument for a folded mesh, a nonpositive axis or
+    ///         a k-point pair grid that exceeds the index range.
     void set_k_points(const ATV::electronic::MonkhorstPack& mesh);
+    /// @brief Fix the FFT quadrature. A change invalidates the last solve.
+    /// @param mesh Positive odd point counts along x, y and z.
+    /// @throws std::invalid_argument for invalid dimensions or a grid that
+    ///         exceeds the index range with the current k points.
+    void set_fft_mesh(std::array<int, 3> mesh);
+    /// @brief Requested FFT grid, absent when estimated from the primitive exponents.
+    [[nodiscard]] std::optional<std::array<int, 3>> fft_mesh() const { return fft_mesh_; }
     /// @brief The sampled k mesh.
     [[nodiscard]] const ATV::electronic::MonkhorstPack& k_points() const { return k_points_; }
     /// @brief Mesh charge [e]. Total electrons = nk ΣZ − charge.
@@ -57,7 +64,7 @@ class KRHF : public cpu::Driver<ATV::scf::Phase>, public HF
     [[nodiscard]] double sigma_ha() const { return sigma_ha_; }
 
     /// @brief Construct k-point RHF.
-    /// @param basis_in Gaussian basis (s functions only on this path).
+    /// @param basis_in Gaussian basis (s and p functions).
     /// @param charge_in Cell charge [e].
     /// @param tol_in Energy change threshold [Hartree].
     /// @param max_iter_in Iteration cap.
@@ -78,8 +85,8 @@ class KRHF : public cpu::Driver<ATV::scf::Phase>, public HF
     /// @brief This product contributes a total energy.
     bool provides_energy() const override { return true; }
 
-    /// @brief This product has no analytic nuclear gradient.
-    bool provides_force() const override { return false; }
+    /// @brief Analytic forces require integer filling.
+    bool provides_force() const override { return sigma_ha_ == 0; }
 
     /// @brief Whole-cell evaluator: every atom on the rank.
     bool requires_full_frame() const override { return true; }
@@ -99,20 +106,25 @@ class KRHF : public cpu::Driver<ATV::scf::Phase>, public HF
     void destroy_on(cpu::Runtime& rt) override;
 
     /// @brief Run SCF. Overwrites `kEnergy` and `kEnergyElectronic` [eV].
-    /// @param frame Orthorhombic cell, positions [Å], species in `kAtom_atomic_number`.
+    /// @param frame Three-dimensional periodic cell (including tilted cells), positions [Å],
+    ///              and species in `kAtom_atomic_number`.
     /// @return Total energy [Hartree] and iterations of the converged SCF.
     ATV::electronic::EnergyResult calc_energy(Frame& frame);
 
     /// @brief Run SCF without writing the Frame.
-    /// @param frame Orthorhombic cell (read only).
+    /// @param frame Read-only three-dimensional periodic cell, including tilted cells.
     /// @return Total energy [Hartree] and iterations of the converged SCF.
     ATV::electronic::EnergyResult calc_energy(const Frame& frame);
 
-    /// @brief Analytic forces are not implemented.
-    /// @param frame Unused.
-    /// @return Never returns.
-    /// @throws std::runtime_error naming `krhf_nuclear_forces`.
+    /// @brief Compute fixed-cell analytic forces at integer occupation.
+    /// @param frame Geometry and cell. Energy and force columns are overwritten in Frame units.
+    /// @return Forces [eV/Å] and total cell energy [eV].
     GradientResult calc_forces(Frame& frame);
+    /// @brief Mechanical stress at fixed fractional coordinates, k mesh and FFT dimensions.
+    /// @param frame Periodic geometry. Overwrites energy and extensive stress in Frame units.
+    /// @return xx, yy, zz, xy, xz, yz in Frame pressure units (default eV/Å³).
+    /// @throws std::runtime_error if the integer-occupation solve fails to converge.
+    std::array<double, 6> calc_stress(Frame& frame);
 
     /// @brief Last converged total energy [Hartree].
     /// @return Total energy [Hartree], nuclear repulsion included.
@@ -147,27 +159,32 @@ class KRHF : public cpu::Driver<ATV::scf::Phase>, public HF
     void validate_components() const override {}
 
   private:
+    void invalidate_result();
     struct Loop;
     enum class Write
     {
         None,
         Overwrite,
+        Stress,
         Accumulate
     };
 
     /// @brief Standalone SCF on this driver's Runtime.
     /// @param frame Geometry in. Energy [eV] is written when `write` says so.
-    /// @param write `Overwrite` or `None`.
-    void solve(Frame& frame, Write write);
+    /// @param forces Optional force result destination.
+    /// @param write `Overwrite`, `Stress` or `None`.
+    void solve(Frame& frame, Write write, GradientResult* forces = nullptr);
 
     /// @brief Store the converged energy [Hartree] and write [eV] when asked.
     /// @param frame Energy destination.
     /// @param executed Iterations the driver walked.
     /// @param cap Iteration cap named in the failure [dimensionless].
+    /// @param forces Optional force result destination.
     /// @param write How the total energy meets the Frame.
     /// @throws std::runtime_error when the criterion did not accept the solve.
-    void commit(Frame& frame, int executed, int cap, Write write);
+    void commit(Frame& frame, int executed, int cap, Write write, GradientResult* forces);
 
+    std::optional<std::array<int, 3>> fft_mesh_;
     BasisSet basis_;
     ATV::electronic::MonkhorstPack k_points_{{1, 1, 1}, /*gamma_centered=*/false, /*time_reversal=*/false};
     int charge_;

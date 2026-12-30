@@ -20,7 +20,7 @@ Choosing an optimizer
 ---------------------
 Choose one optimizer. For a fixed cell use one of the following.
 
-``SteepestDescent(alpha, device="cpu", max_step=None)``
+``SteepestDescent(alpha=0.01, *, device="cuda", max_step=None)``
     Take a mass-weighted step without a line search. ForceConverged uses
     mobile forces and energy change. Displacement checks are unavailable.
 
@@ -28,17 +28,23 @@ Choose one optimizer. For a fixed cell use one of the following.
     Fixed-cell descent using bonds, angles and proper torsions.
     Supply an int32 atoms.fixed column to hold selected sites stationary.
 
-``LBFGS(memory, alpha0, max_ls)``
-    Limited-memory quasi-Newton: reconstructs the curvature of the energy
-    surface from the last ``memory`` steps and searches along the resulting
-    direction under the strong Wolfe conditions. When the search fails, it
-    drops the history and retries along steepest descent; when that fails too,
-    the run stops without convergence.
-``CG(alpha0=0.01, *, fixed_fletcher_reeves=False)``
-    Polak-Ribière⁺ with a strong Wolfe line search by default. For a local
-    CPU or CUDA run, set ``fixed_fletcher_reeves=True`` to use Fletcher–Reeves and
-    advance by ``alpha0`` times the search direction without a line search
-    or displacement cap. Each run starts along the force.
+``LBFGS(memory=5, alpha0=0.01, max_ls=10, *, line_search=..., ...)``
+    Reconstruct inverse curvature from the last ``memory`` steps. Allow
+    ``max_ls`` trials per search. Fixed steps cap each displacement
+    component at 0.1 in the run's length unit.
+``CG(alpha0=0.01, *, formula=CGFormula.polak_ribiere_plus, line_search=..., ...)``
+    Choose Polak–Ribière⁺ or ``CGFormula.fletcher_reeves`` independently
+    of the search. CG allows 20 trials per search. Fixed steps are uncapped.
+    With locked coordinates, strong Wolfe CG uses the forces along the
+    search direction to estimate the line minimum before checking the step.
+
+Both start fresh on each run. Choose ``LineSearchMode.strong_wolfe`` (default),
+``LineSearchMode.armijo`` or ``LineSearchMode.fixed``. Searches take
+``c1=1e-4``, ``max_step=0.2`` in run lengths and ``min_alpha=1e-8``.
+Only strong Wolfe accepts ``c2`` (CG 0.1, LBFGS 0.9). Fixed mode uses
+``alpha0`` and accepts no search constants. A failed search restarts
+along the force if necessary. Exhaustion stops without convergence.
+
 ``FIRE(dt0, dt_max, …)``
     Damped dynamics with no line search — a fictitious unit-mass trajectory
     whose velocity is steered towards the force. Each run starts at rest.
@@ -67,7 +73,7 @@ optimizers interchangeable: an optimizer publishes force / displacement /
 energy metrics and a *criterion* judges them. ``ForceConverged`` is the
 fixed-cell policy (and the build-time default; all available metrics must
 meet their tolerances together). A variable-cell run judges ``PressureConverged`` (isotropic
-mean) or ``StressConverged`` (per axis, maskable) instead, because a cell
+mean) or ``StressConverged`` (selected components) instead, because a cell
 relaxer moves the box and can sit at zero force while far from the target
 pressure. The slot is plural and verdicts compose by severity, so a joint
 atom-plus-cell relaxation can carry both a force and a pressure test.
@@ -90,9 +96,9 @@ Three details matter when configuring a run:
   styles) do, by default. ``AM1`` writes none — it is a molecular
   method with no cell — so it cannot drive a cell step. A mounted ``PW``
   computes its analytic virial whenever the plan reads stress (a cell relaxer
-  or a stress/pressure criterion). With a zero virial the cell simply never
-  moves, and a ``PressureConverged(P_target=0)`` reports success on the
-  untouched cell.
+  or a stress/pressure criterion). With zero internal virial, an affine
+  cell step leaves the cell unchanged when all selected targets are zero.
+  A nonzero applied pressure can still drive strain at zero virial.
 * **The first iteration uses the initial virial.** Minimize evaluates the
   starting geometry before any step, even with an iteration budget of zero.
   Each subsequent update uses the virial of the last evaluated geometry.
@@ -108,8 +114,8 @@ dispatch table (``atomiverse._dispatch``), exposed on each as
 ``_EVALUATOR_DISPATCH``. One exception applies only when this interpreter is
 hosted by the multi-rank MPI launcher: the configuration is re-sent to the
 worker ranks as a task payload each run, and that payload carries
-``potentials.pair.LJCut``, the ``NeighborList`` and the cell relaxers, LBFGS, FIRE and default CG.
-Steepest descent, fixed Fletcher–Reeves and unsupported evaluators
+``potentials.pair.LJCut``, the ``NeighborList`` and the cell relaxers, FIRE and the default searches for LBFGS and Polak–Ribière⁺ CG.
+Steepest descent, custom searches, Fletcher–Reeves and unsupported evaluators
 raise ``RuntimeError`` naming the components.
 
 Configuration is one-shot: the execution plan is compiled exactly once, so
@@ -141,6 +147,7 @@ _PHASE_MAP: dict[str, object] = {
 _OPTIMIZER_TYPES: tuple[type, ...] = (
     _cpp._CpuSteepestDescent,
     _cpp.InternalCoordinates,
+    _cpp.ProjectedGradient,
     _cpp.LBFGS,
     _cpp.CG,
     _cpp.FIRE,
@@ -156,6 +163,7 @@ if hasattr(_cpp, "EigenvectorFollowing"):
 # Criterion types accepted by add_criterion, likewise unconditional
 # (`cpu/driver/criteria.h` is part of the driver, not of a method domain).
 _CRITERION_TYPES: tuple[type, ...] = (
+    _cpp.DistanceConverged,
     _cpp.ForceConverged,
     _cpp.PressureConverged,
     _cpp.StressConverged,
@@ -190,15 +198,16 @@ class Minimize:
 
     Parameters
     ----------
-    convergence : ForceConverged | PressureConverged | StressConverged, optional
-        Stop policy. If omitted, C++ ``install_defaults()`` attaches a
-        default ``ForceConverged`` at build time.
+    convergence : DistanceConverged | ForceConverged | PressureConverged | StressConverged, optional
+        Triclinic relaxation and independent orthorhombic targets always
+        require stress convergence. Other optimizers default to force
+        convergence. All registered requirements must pass together.
     units : str, optional
         Unit style of the run (see :class:`atomiverse.md.MD`);
         default :func:`atomiverse.units.units_style`.
     device : str, optional
         Execution backend: ``"cpu"`` or ``"cuda"``. CUDA currently binds
-        harmonic bonds with LBFGS, FIRE, SteepestDescent or fixed-step Fletcher–Reeves
+        harmonic bonds with default searched LBFGS or CG, FIRE, SteepestDescent or fixed-step Fletcher–Reeves
         CG and ForceConverged. AM1, RM1, MNDO and PM3 require SteepestDescent.
         For orthorhombic harmonic bonds, use AnisotropicCellRelax with
         StressConverged. The relax and check masks are independent.
@@ -207,7 +216,7 @@ class Minimize:
         Both cell optimizers require periodic harmonic bonds on CUDA. Combining
         electronic evaluators with CUDA LBFGS, CG, FIRE or either cell optimizer
         raises ValueError in either registration order. For PairLJCut use
-        LBFGS and install a NeighborList with set_neighbor.
+        default searched LBFGS or CG and install a NeighborList with set_neighbor.
     """
 
     def __init__(
@@ -247,11 +256,16 @@ class Minimize:
         set_evaluator forces and add SaddleConverged(search). Match the
         Frame units and use no additional components.
 
-        Choose one optimizer. The alternatives are ``InternalCoordinates``,
+        Use ``ProjectedGradient`` with ``DistanceConverged`` for fixed-cell
+        bond and angle constraints on one CPU rank. The alternatives are ``InternalCoordinates``,
         ``SteepestDescent``, ``LBFGS``, ``CG``, ``FIRE`` and the four
         variable-cell relaxers. Pair a cell relaxer with
         ``PressureConverged`` or ``StressConverged``. For joint relaxation,
         add ``ForceConverged`` to check atomic motion as well.
+        On CPU, use keyword ``target=(xx, yy, zz)`` for independent
+        orthorhombic pressures or append ``xy, xz, yz`` for triclinic
+        strain. None freezes a component. Zero is an active pressure.
+        StressConverged(stol=...) follows these pressures and selection.
         A relaxer needs a force source that writes the virial starting
         with the initial geometry.
         """
@@ -268,7 +282,7 @@ class Minimize:
                 ),
             ):
                 raise TypeError(
-                    "CUDA Minimize accepts LBFGS, FIRE, SteepestDescent, fixed-step CG, AnisotropicCellRelax or JointIsotropicRelax"
+                    "CUDA Minimize accepts LBFGS, FIRE, SteepestDescent, CG, AnisotropicCellRelax or JointIsotropicRelax"
                 )
         elif type(component) not in _OPTIMIZER_TYPES:
             supported = ", ".join(t.__name__ for t in _OPTIMIZER_TYPES)
@@ -286,11 +300,19 @@ class Minimize:
         Ewald split, a semiempirical method or plane-wave DFT all drive a
         geometry optimization.
 
-        Local fixed-cell runs with ``QmmmMechanical`` read ``atoms.qm``,
-        ``type_id``, ``atomic_number`` and ``charge``. The optional int32
-        ``atoms.fixed`` mask independently freezes selected coordinates.
-        Cell optimizers and pressure or stress criteria raise ``RuntimeError``
-        at setup because this coupling provides no cell virial.
+        Local fixed-cell runs with ``QmmmMechanical``, ``QmmmElectrostatic``
+        or ``QmmmOniom`` read ``atoms.qm``, ``type_id`` and ``atomic_number``.
+        Supply ``charge`` for mechanical and electrostatic embedding and for
+        ONIOM with Coulomb interactions. Three-layer ONIOM also requires
+        ``qm_intermediate``. The optional int32 ``atoms.fixed`` mask freezes
+        selected coordinates independently of the QM region. Fixed atoms
+        retain their reaction forces. Cell optimizers and pressure or stress
+        criteria raise ``RuntimeError`` at setup because these couplings
+        provide no cell virial.
+
+        Electrostatic embedding requires zero classical charge on QM rows
+        and a neighbor list covering the LJ and embedding cutoffs. Register
+        MM interactions separately.
 
         Native Gaussian methods and ``DFTB2`` are borrowed and kept alive by
         the driver, with diagnostics on the original object. Their current
@@ -330,6 +352,8 @@ class Minimize:
         All convergence requirements must pass on the same step. A stop
         request takes precedence even when all requirements pass.
         """
+        if self.device == "cuda" and isinstance(criterion, _cpp.DistanceConverged):
+            raise TypeError("DistanceConverged requires device='cpu'")
         if type(criterion) not in _CRITERION_TYPES:
             supported = ", ".join(t.__name__ for t in _CRITERION_TYPES)
             raise TypeError(f"add_criterion does not support {type(criterion).__name__}. Supported: {supported}")
@@ -368,6 +392,14 @@ class Minimize:
         Geometry / energy / forces — and, for a variable-cell run, the box and
         the ``stress`` metadata entry — are written back into *frame*.
 
+        For local fixed-cell CG, L-BFGS, FIRE or steepest descent, supply
+        a fixed_axes block with scalar int32 tag, fixed_x, fixed_y and fixed_z.
+        Each unique atoms.tag may appear once. A 1 locks the component and
+        a 0 leaves atoms.fixed in effect. Forces include locked components,
+        while convergence uses only free components. Match Frame and run
+        units and use an orthorhombic box for partial locks with a neighbor
+        list or steepest descent.
+
         The plan is compiled on the FIRST call only. A completed run freezes
         the configuration (every setter refuses afterwards), so calling ``run``
         again re-runs that same compiled plan from the frame's current state.
@@ -391,15 +423,21 @@ def SteepestDescent(alpha: float = 0.01, *, device: str = "cuda", max_step: floa
     Alpha is positive in squared run time units. For local runs,
     max_step optionally bounds each displacement norm in run length units.
     Supply positive mobile masses and optionally scalar int32 atoms.fixed
-    (1 for an anchor, 0 for a mobile atom) on a single rank.
+    (1 for an anchor, 0 for a mobile atom) on a single rank. Select
+    device="cpu" for fixed_axes. Partially mobile atoms need positive
+    finite masses. The cap applies to the free part of the displacement.
     """
     native = backend_type(device, "_CpuSteepestDescent", "_CudaSteepestDescent")
     return native(alpha, max_step)
 
 
+ProjectedGradient = _cpp.ProjectedGradient
+DistanceConverged = _cpp.DistanceConverged
 InternalCoordinates = _cpp.InternalCoordinates
 LBFGS = _cpp.LBFGS
 CG = _cpp.CG
+CGFormula = _cpp.CGFormula
+LineSearchMode = _cpp.LineSearchMode
 FIRE = _cpp.FIRE
 IsotropicCellRelax = _cpp.IsotropicCellRelax
 AnisotropicCellRelax = _cpp.AnisotropicCellRelax
@@ -444,14 +482,18 @@ __all__ = [
     "LBFGS",
     "AnisotropicCellRelax",
     "BasinHopping",
+    "CGFormula",
+    "DistanceConverged",
     "ForceConverged",
     "InternalCoordinates",
     "IsotropicCellRelax",
     "JointIsotropicRelax",
+    "LineSearchMode",
     "Minimize",
     "MinimizeResult",
     "PhaseBuilder",
     "PressureConverged",
+    "ProjectedGradient",
     "SteepestDescent",
     "StressConverged",
     "TriclinicCellRelax",

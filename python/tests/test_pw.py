@@ -803,11 +803,125 @@ class TestDfptPhonon:
         with pytest.raises(AttributeError):
             calc.q_frac = [0.5, 0.0, 0.0]
 
+    def test_set_q_checks_before_replacing(self):
+        calc = atv.pw.DfptPhonon()
+        np.testing.assert_array_equal(calc.q_frac, [0, 0, 0])
+        q = (0.13, -0.21, 0.0)
+        calc.set_q(q)
+        copy = calc.q_frac
+        copy[0] = 1.0
+        for bad in ((0, 1), (1, 2, 3, 4)):
+            with pytest.raises(TypeError):
+                calc.set_q(bad)
+        for value in (np.nan, np.inf, -np.inf):
+            with pytest.raises(ValueError, match="finite"):
+                calc.set_q((0, 0, value))
+        np.testing.assert_array_equal(calc.q_frac, q)
+
+    @pytest.mark.parametrize("kind", ["gaussian", "methfessel_paxton", "fermi_dirac"])
+    @pytest.mark.parametrize("q", [(0.5, 0, 0), (0, 0, -1e-14)])
+    def test_compute_requires_fixed_filling_at_finite_q(self, kind, q):
+        pw = _si2_method()
+        pw.set_smearing(kind)
+        calc = atv.pw.DfptPhonon()
+        calc.set_q(q)
+        with pytest.raises(ValueError, match="fixed occupations"):
+            calc.compute(pw, _si2_frame(0.0))
+
+    @pytest.mark.parametrize("q", [(0, 0, 0), (0.5, 0, 0), (0.13, 0.21, 0)])
+    def test_compute_rejects_d2(self, q):
+        pw = PW(potentials=_si2_method().potentials, ecut_ry=_ECUT_RY, dispersion=D2())
+        calc = atv.pw.DfptPhonon()
+        calc.set_q(q)
+        with pytest.raises(ValueError, match="D2"):
+            calc.compute(pw, _si2_frame(0.0))
+
+    @pytest.mark.parametrize("spin", [False, True])
+    def test_compute_rejects_direct_gga(self, spin):
+        pw = _si2_method("PBE")
+        pw.set_spin(spin)
+        calc = atv.pw.DfptPhonon()
+        calc.set_q((0.13, 0.21, 0))
+        with pytest.raises(ValueError, match="Direct finite-q DFPT requires LDA"):
+            calc.compute(pw, _si2_frame(0.0))
+
+    # QE 7.6 pw.x + ph.x, Si_lda_nc.upf, 5.43 Å fcc diamond, fixed SLA VWN,
+    # 10/40 Ry, 4 bands, no symmetry, 2³ Γ-centered k, FFT 20³, Si 28.085 u.
+    # conv_thr=1e-12, diago_thr_init=1e-13, tr2_ph=1e-14, no ASR or dielectric term.
+    # The doubled-cell case uses 6/24 Ry and FFT 16³ on the same primitive
+    # mesh, with conv_thr=1e-14, diago_thr_init=1e-15 and tr2_ph=1e-16.
+    # si.dyn atom-pair rows, xyz within atom, real + i imaginary, multiplied by
+    # 13.605693122994 / 0.529177210903². Optical freq lines in ascending cm⁻¹.
+    @pytest.mark.parametrize(
+        "index, q, optical",
+        [
+            (0, (0, 0, 0), [580.024916, 580.024951, 580.025365]),
+            (1, (0.5, 0, 0), [404.435745, 446.548791, 446.548821]),
+            (2, (0.13, 0.21, 0), [492.794466, 517.752077, 523.456229]),
+            (3, (-0.13, -0.21, 0), [492.794466, 517.752077, 523.456229]),
+        ],
+    )
+    def test_compute_fixed_q(self, index, q, optical):
+        data = Path(__file__).resolve().parents[2] / "tests/data"
+        ref = np.load(data / "reference/pw_dfpt_q.npy")[index]
+        upf = atv.pw.UpfPseudopotential(str(data / "pw/Si_lda_nc.upf"))
+        folded = index == 1
+        pw = atv.pw.PW(potentials=[upf], ecut_ry=6 if folded else 10, xc="LSDA")
+        pw.set_grid([32, 16, 16] if folded else [20, 20, 20])
+        mesh = (1, 2, 2) if folded else (2, 2, 2)
+        pw.set_k_points(atv.pw.MonkhorstPack(mesh, gamma_centered=True, time_reversal=False))
+        pw.set_convergence(1e-10)
+        pw.set_max_iter(200)
+        pw.set_smearing("none")
+        calc = atv.pw.DfptPhonon()
+        calc.set_mixing(0.7)
+        calc.set_q(q)
+        frame = _si2_frame(0.0)
+        frame.meta["energy"] = 42.0
+        result = calc.compute(pw, frame)
+        assert result.scf_converged and result.response_converged
+        assert result.max_asymmetry <= 1e-3
+        assert frame.meta["energy"] == 42.0
+        matrix = result.force_constants + 1j * result.force_constants_imag
+        np.testing.assert_allclose(matrix, matrix.conj().T, atol=1e-12, rtol=0)
+        np.testing.assert_allclose(matrix, ref, atol=1e-3, rtol=0)
+        np.testing.assert_allclose(result.frequencies[3:], optical, atol=1, rtol=0)
+        if index >= 2:
+            assert np.max(abs(matrix.imag)) > 0.1
+        if index == 0:
+            # Final ! total energy / 2 [Ha] on the primitive mesh.
+            assert pw.calc_energy(frame).energy_ha == pytest.approx(-7.805172795, abs=1e-5, rel=0)
+
+    def test_compute_opposite_q(self):
+        frame = _si2_frame(0.0)
+        pw = _si2_method("LSDA")
+        pw.set_smearing("none")
+        calc = atv.pw.DfptPhonon()
+        calc.set_q((0.13, 0.21, 0))
+        plus = calc.compute(pw, frame)
+        calc.set_q((-0.13, -0.21, 0))
+        minus = calc.compute(pw, frame)
+        assert plus.scf_converged and minus.scf_converged
+        assert plus.response_converged and minus.response_converged
+        np.testing.assert_allclose(plus.force_constants, minus.force_constants, atol=1e-5, rtol=0)
+        np.testing.assert_allclose(plus.force_constants_imag, -minus.force_constants_imag, atol=1e-5, rtol=0)
+        np.testing.assert_allclose(plus.frequencies, minus.frequencies, atol=1e-3, rtol=0)
+
+    def test_compute_reports_stalled_fixed_cg(self):
+        pw = _si2_method("LSDA")
+        pw.set_smearing("none")
+        calc = atv.pw.DfptPhonon()
+        calc.set_convergence(1.0)
+        calc.set_cg(1, 1e-10)
+        assert not calc.compute(pw, _si2_frame(0.0)).response_converged
+
     @pytest.mark.parametrize(
         "kind, spin, order, message",
         [
-            ("methfessel_paxton", False, 2, "mp_order=1"),
+            ("methfessel_paxton", False, 4, "mp_order"),
             ("methfessel_paxton", True, 1, "restricted"),
+            ("methfessel_paxton", True, 2, "restricted"),
+            ("methfessel_paxton", True, 3, "restricted"),
             ("fermi_dirac", False, 1, "fixed occupations"),
             ("gaussian", True, 1, "restricted"),
         ],
@@ -822,16 +936,48 @@ class TestDfptPhonon:
             DfptPhonon().compute(pw, _si2_frame(0.0))
 
     @pytest.mark.parametrize("kind", ["gaussian", "methfessel_paxton"])
-    def test_compute_restricted_smearing(self, kind):
+    @pytest.mark.parametrize("q", [(0, 0, 0), (1e-15, -9e-15, 1e-15)])
+    def test_compute_restricted_smearing(self, kind, q):
         from atomiverse.pw import DfptPhonon
 
         pw = _si2_method("LSDA")
         pw.set_smearing(kind, width_ry=0.15)
         pw.set_extra_bands(12)
-        result = DfptPhonon().compute(pw, _si2_frame(0.0))
+        calc = DfptPhonon()
+        calc.set_q(q)
+        result = calc.compute(pw, _si2_frame(0.0))
         assert result.scf_converged and result.response_converged
         assert np.isfinite(result.frequencies).all()
         np.testing.assert_array_equal(result.force_constants, result.force_constants.T)
+
+    @pytest.mark.parametrize("order", [2, 3])
+    @pytest.mark.parametrize("bands", [16, 20])
+    def test_compute_higher_order_signed_response(self, order, bands):
+        # QE 7.6 PW + PH, Si2 (5.43 Å), Slater + VWN, 40 Ry density,
+        # no symmetry, no ASR, 28.085 u, conv_thr=1e-14, tr2_ph=1e-18.
+        # Select ngauss after set_occupations in both input and restart
+        # (the stock MP spelling selects 1). First Cartesian matrix in
+        # fildyn, Ry/bohr² to eV/Å², then all signed cm⁻¹ frequencies.
+        data = Path(__file__).resolve().parents[2] / "tests/data"
+        # The smaller block exercises a stalled frozen-band expansion.
+        expected = np.load(data / "reference/pw_dfpt_mp.npy").reshape(2, 2, 7, 6)[(16, 20).index(bands), order - 2]
+        si = atv.pw.UpfPseudopotential(str(data / "pw/Si_lda_nc.upf"))
+        pw = atv.pw.PW(potentials=[si], ecut_ry=10, xc="LSDA")
+        pw.set_grid([20] * 3)
+        pw.set_k_points(atv.pw.MonkhorstPack((2, 2, 2), gamma_centered=True, time_reversal=False))
+        pw.set_smearing("methfessel_paxton", width_ry=0.15, order=order)
+        pw.set_extra_bands(bands - 4)
+        pw.set_convergence(1e-11)
+        pw.set_max_iter(200)
+        phonon = atv.pw.DfptPhonon()
+        phonon.set_mixing(0.7)
+        phonon.set_convergence(1e-9)
+        phonon.set_cg(max_iter=200, tol=1e-11)
+        result = phonon.compute(pw, _si2_frame(0.0))
+        assert result.scf_converged and result.response_converged
+        matrix = result.force_constants + 1j * result.force_constants_imag
+        np.testing.assert_allclose(matrix, expected[:6], atol=1e-3, rtol=0)
+        np.testing.assert_allclose(result.frequencies, expected[6], atol=1, rtol=0)
 
     def test_compute_requires_box(self):
         from atomiverse.pw import DfptPhonon
@@ -865,6 +1011,50 @@ class TestDfptPhonon:
 
 @pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
 class TestBerryPolarization:
+    @pytest.fixture(params=[False, True])
+    def silicon_method(self, request):
+        path = Path(__file__).resolve().parents[2] / "tests/data/pw/Si_lda_nc.upf"
+        method = atv.pw.PW(potentials=[atv.pw.UpfPseudopotential(str(path))], ecut_ry=15, xc="LSDA")
+        method.set_grid([24] * 3)
+        method.set_spin(request.param, 1)
+        method.set_mixing(0.3)
+        method.set_max_iter(100)
+        method.set_convergence(1e-6)
+        return method
+
+    def test_compute_displacement_matches_berry_phases(self, silicon_method):
+        # QE 7.6 pw.x, Si_lda_nc.upf, SLA VWN 15/60 Ry, fixed occupations,
+        # 24³ grid, full unshifted 2³ SCF, conv_thr=1e-10, diago_thr_init=1e-12.
+        # ! total energy (Ry), then lberry NSCF with nppstr=5 for each axis.
+        # Electronic Phase changes by (0, 0, -0.04000), TOTAL PHASE by zero.
+        method = silicon_method
+        method.set_k_points(atv.pw.MonkhorstPack((2, 2, 2), gamma_centered=True, time_reversal=False))
+        berry = atv.pw.BerryPolarization()
+        berry.set_strings(2, 4)
+        initial = berry.compute(method, _si2_frame(0))
+        displaced = berry.compute(method, _si2_frame(0, a3=0.01))
+        for result, energy in ((initial, -15.67138397), (displaced, -15.67045074)):
+            assert result.scf_converged and all(result.computed)
+            assert abs(result.energy_ry - energy) / 2 <= 1e-5
+        quantum = 1 if method.spin_polarized else 2
+        for field, expected in (("p_el_frac", [0, 0, -0.04]), ("p_frac", [0, 0, 0])):
+            error = np.asarray(getattr(displaced, field)) - getattr(initial, field) - expected
+            np.testing.assert_allclose(error - quantum * np.rint(error / quantum), 0, atol=1e-4)
+
+    @pytest.mark.parametrize("length", [2, 3])
+    def test_compute_empty_minority_for_centered_hydrogen(self, length):
+        # Inversion about the proton centers the occupied 1s orbital there.
+        method = atv.pw.PW(potentials=[GthPseudopotential(1, _GTH_H)], ecut_ry=_H_ECUT_RY)
+        method.set_spin(True, multiplicity=2)
+        method.set_mixing(_H_MIX_BETA)
+        method.set_max_iter(_H_MAX_ITER)
+        berry = atv.pw.BerryPolarization()
+        berry.set_strings(1, length)
+        berry.set_directions([True, False, False])
+        result = berry.compute(method, _h_atom_frame())
+        assert result.scf_converged
+        assert abs(result.p_frac[0]) <= 1e-6
+
     def test_compute_rejects_odd_electron_restricted_cell(self):
         method = PW(potentials=[GthPseudopotential(1, _GTH_H)], ecut_ry=_H_ECUT_RY)
         with pytest.raises(ValueError, match="not closed-shell"):
@@ -899,24 +1089,15 @@ class TestBerryPolarization:
         with pytest.raises(ValueError, match=r"too few plane waves.*increase ecut_ry"):
             BerryPolarization().compute(method, _si2_frame(0.0))
 
-    @pytest.mark.parametrize("spin", [False, True])
-    def test_compute_rejects_fixed_occupation_band_overlap(self, spin):
-        from atomiverse.pw import UpfPseudopotential
-
+    def test_compute_rejects_fixed_occupation_band_overlap(self, silicon_method):
         # QE 7.6, fixed occupations, six bands: VBM 14.8209 eV, CBM 8.7278 eV.
         frame = _si2_frame(0.0)
         cell = 2.85 * np.diag([1.0, 1.04, 1.09])
         frame.box = molpy.Box(molpy.core.Cell.matrix(cell.tolist()))
         for axis, value in zip("xyz", cell @ [0.46, 0.48, 0.49], strict=True):
             frame["atoms"][axis][1] = value
-        path = Path(__file__).resolve().parents[2] / "tests/data/pw/Si_lda_nc.upf"
-        method = PW(potentials=[UpfPseudopotential(str(path))], ecut_ry=15, xc="LSDA")
+        method = silicon_method
         method.set_k_points(MonkhorstPack((2, 2, 2), gamma_centered=True))
-        method.set_grid([24] * 3)
-        method.set_mixing(0.3)
-        method.set_max_iter(100)
-        method.set_convergence(1e-6)
-        method.set_spin(spin)
         with pytest.raises(ValueError, match="band gap"):
             BerryPolarization().compute(method, frame)
 

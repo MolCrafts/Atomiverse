@@ -2,15 +2,17 @@
 // linear lookup on a uniform grid.
 #include "atomiverse/cpu/potentials/dihedral_table.h"
 #include "atomiverse/core/dihedral_geom.h"
-#include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/potentials/dihedral_table_cut.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
-#include "atomiverse/cpu/potentials/resolve_view.h"
+#include "internal/dihedral_tuples.h"
+#include "internal/resolve_dihedrals.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
-#include <limits>
 #include <numbers>
+#include <span>
 #include <stdexcept>
+#include <type_traits>
 
 namespace ATV::cpu
 {
@@ -108,6 +110,37 @@ std::vector<double> knot_widths(const std::vector<double>& x, const std::vector<
         throw std::invalid_argument("DihedralTable: inconsistent torques and energies");
     return widths;
 }
+
+// For two consecutive directed bonds u,v the bend cosine is -u·v/(|u||v|).
+// Differentiate acos once, reusing the plane normal for |u||v|sin(theta).
+struct Bend
+{
+    double weight = 1;
+    double slope = 0;
+    double dot = 0;
+    double outer_sq = 0;
+
+    void project(double scale, double middle_sq, double ux, double uy, double uz, double vx, double vy, double vz,
+                 double& ax, double& ay, double& az, double& bx, double& by, double& bz, double& cx, double& cy,
+                 double& cz) const
+    {
+        if (slope == 0)
+            return;
+        const double factor = scale * slope;
+        const double p = dot / outer_sq;
+        const double q = dot / middle_sq;
+        auto apply = [&](double u, double v, double& a, double& b, double& c) {
+            const double left = factor * (v - p * u);
+            const double right = factor * (q * v - u);
+            a += left;
+            b -= left + right;
+            c += right;
+        };
+        apply(ux, vx, ax, bx, cx);
+        apply(uy, vy, ay, by, cy);
+        apply(uz, vz, az, bz, cz);
+    }
+};
 } // namespace
 
 DihedralTable::DihedralTable(Samples angles, const Samples& energies, const Samples& torques, int points, bool spline)
@@ -251,77 +284,47 @@ void DihedralTable::append_cubic_(std::vector<Entry>& row, bool torques)
     }
 }
 
-void DihedralTable::build(const BuildContext& ctx)
-{
-    const std::size_t width = ctx.frame.meta.get(kDihedralPerAtom);
-    const std::size_t capacity = ctx.frame.capacity();
-    if (capacity && width > std::numeric_limits<int>::max() / 5 / capacity)
-        throw std::length_error("DihedralTable: too many tuples");
-    cache_.flat.reserve(5 * capacity * width);
-    if (auto* arena = ctx.runtime.md.chunk_forces)
-        arena->reserve(device::max_team(), ctx.frame.capacity());
-}
+void DihedralTable::build(const BuildContext& ctx) { internal::reserve_dihedrals(ctx, cache_, "DihedralTable"); }
 
 void DihedralTable::launch(const LaunchContext& ctx)
 {
-    if (cubic_.empty())
-    {
-        accumulate<false>(ctx);
-    }
-    else
+    if (uses_spline())
     {
         accumulate<true>(ctx);
     }
+    else
+    {
+        accumulate<false>(ctx);
+    }
 }
 
-template <bool Spline>
-// NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the dihedrals
-void DihedralTable::accumulate(const LaunchContext& ctx)
+void DihedralTableCut::launch(const LaunchContext& ctx)
 {
-    auto& f = ctx.frame;
-    const bool rebuild = cache_.stale(ctx);
-    std::string_view issue;
-    if (rebuild)
+    const std::span<const Taper> tapers{taper_};
+    if (uses_spline())
     {
-        const auto count = f.span(kAtom_num_dihedral);
-        const auto atom = f.span(kAtom_dihedral_atom);
-        const auto type = f.span(kAtom_dihedral_type);
-        const md::ResolveView rv(ctx);
-        cache_.flat.clear();
-        cache_.dropped_at_build = 0;
-        cache_.rows = 0;
-        for (int j = 0; j < rv.n_local(); ++j)
-        {
-            if (count[j] < 0 || count[j] > f.meta.get(kDihedralPerAtom) ||
-                static_cast<std::size_t>(count[j]) > (cache_.flat.capacity() - cache_.flat.size()) / 5)
-            {
-                issue = "invalid tuple count or topology exceeds setup capacity";
-                continue;
-            }
-            for (int m = 0; m < count[j]; ++m)
-            {
-                const int t = type(j, m);
-                if (t < 0 || static_cast<std::size_t>(t) >= (Spline ? cubic_.size() : grid_.size()) / points_)
-                {
-                    issue = "supply a table for every zero-based dihedral type";
-                    continue;
-                }
-                const int i = rv.resolve(atom(j, 3 * m));
-                const int k = rv.resolve(atom(j, 3 * m + 1));
-                const int l = rv.resolve(atom(j, 3 * m + 2));
-                if (i < 0 || k < 0 || l < 0)
-                {
-                    ++cache_.dropped_at_build;
-                    continue;
-                }
-                cache_.flat.insert(cache_.flat.end(), {i, j, k, l, t});
-                cache_.rows = std::max({cache_.rows, i + 1, j + 1, k + 1, l + 1});
-            }
-        }
+        accumulate<true>(ctx, tapers);
     }
-    cache_.require_complete(ctx, "DihedralTable", issue);
-    if (rebuild)
-        cache_.mark_built(ctx);
+    else
+    {
+        accumulate<false>(ctx, tapers);
+    }
+}
+
+template <bool Spline, typename Tapers>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the dihedrals
+void DihedralTable::accumulate(const LaunchContext& ctx, Tapers tapers)
+{
+    constexpr bool cut = !std::is_same_v<Tapers, std::nullptr_t>;
+    auto& f = ctx.frame;
+    const auto table_count = (Spline ? cubic_.size() : grid_.size()) / points_;
+    std::string_view issue;
+    if constexpr (cut)
+    {
+        if (tapers.size() != table_count)
+            issue = "supply one bend taper per dihedral table";
+    }
+    internal::resolve_dihedrals(ctx, cache_, table_count, "DihedralTable", issue);
     const int n_tuples = static_cast<int>(cache_.flat.size()) / 5;
     std::atomic<bool> invalid{false};
     const int* __restrict tup = cache_.flat.data();
@@ -379,10 +382,36 @@ void DihedralTable::accumulate(const LaunchContext& ctx)
                     de += fraction * (coeff.e2 + fraction * coeff.e3);
                     dt += fraction * (coeff.t2 + fraction * coeff.t3);
                 }
-                energy_total += entry.energy + fraction * de;
+                const double energy = entry.energy + fraction * de;
+                Bend alpha;
+                Bend beta;
+                if constexpr (cut)
+                {
+                    const auto& taper = tapers[type];
+                    auto bend = [&](double x, double y, double z) {
+                        const double dot = x * g.b2x + y * g.b2y + z * g.b2z;
+                        const double sq = x * x + y * y + z * z;
+                        const double cosine = -dot / (std::sqrt(sq) * g.b2_len);
+                        if (cosine >= taper.cosine)
+                            return Bend{taper.amplitude};
+                        const double r = (std::acos(std::clamp(cosine, -1., 1.)) - taper.onset) * taper.inverse_width;
+                        return Bend{taper.amplitude * (1 - r * r), -2 * taper.amplitude * r * taper.inverse_width, dot,
+                                    sq};
+                    };
+                    alpha = bend(g.b1x, g.b1y, g.b1z);
+                    beta = bend(g.b3x, g.b3y, g.b3z);
+                }
+                const double weight = alpha.weight * beta.weight;
+                energy_total += energy * weight;
                 if (!ctx.forces_requested && !ctx.stress_requested)
                     continue;
-                const double torque = entry.torque + fraction * dt;
+                double torque = (entry.torque + fraction * dt) * weight;
+                if constexpr (cut)
+                {
+                    // A signed sine floor in dE/dcos(phi) is equivalent to
+                    // damping only the torsion projection near planar tuples.
+                    torque *= std::min(1.0, std::abs(g.sin_phi) * 1e7);
+                }
                 double f1x = 0;
                 double f1y = 0;
                 double f1z = 0;
@@ -398,6 +427,16 @@ void DihedralTable::accumulate(const LaunchContext& ctx)
                 dihedral_geom::forces_from_dE_dphi(g, -torque, f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y,
                                                    f4z);
 
+                if constexpr (cut)
+                {
+                    // Product rule without division: one slope survives at a single zero.
+                    const double middle_sq = g.b2_len * g.b2_len;
+                    alpha.project(energy * beta.weight * g.n1_inv, middle_sq, g.b1x, g.b1y, g.b1z, g.b2x, g.b2y, g.b2z,
+                                  f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z);
+                    // Reverse both legs for beta so its outer atom is first.
+                    beta.project(energy * alpha.weight * g.n2_inv, middle_sq, -g.b3x, -g.b3y, -g.b3z, -g.b2x, -g.b2y,
+                                 -g.b2z, f4x, f4y, f4z, f3x, f3y, f3z, f2x, f2y, f2z);
+                }
                 if (ctx.forces_requested)
                 {
                     tf.fx[i1] += f1x;

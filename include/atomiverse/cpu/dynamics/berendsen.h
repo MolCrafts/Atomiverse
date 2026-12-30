@@ -2,17 +2,15 @@
 /// @brief CPU Berendsen weak-coupling thermostat.
 #pragma once
 
-#include "atomiverse/cpu/component/timestep_protocol.h"
-#include <cmath>
-#include <stdexcept>
-
-#include <cstdint>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/core/binding.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/thermostat.h"
+#include "atomiverse/cpu/component/timestep_protocol.h"
 
 namespace ATV::cpu::md
 {
@@ -44,80 +42,72 @@ namespace ATV::cpu::md
 ///
 /// ## Bookkeeping
 ///
-/// The running \f$-\sum \Delta K\f$ is accumulated and published to
-/// `kConserved` alongside the potential and kinetic energy. Read it as the
-/// thermostat's cumulative work, **not** as a conserved quantity: Berendsen
-/// dynamics does not come from a Hamiltonian, so a flat sum here is a
-/// diagnostic, not evidence of a good ensemble.
+/// The Frame accumulates \f$-\sum \Delta K\f$ in `kThermostatEnergy`. With
+/// VelocityVerlet, `kConserved` adds this work to potential and kinetic energy.
+/// A flat sum alone cannot establish canonical sampling. With isotropic NPH
+/// the bath follows the final pressure kick and updates only the kinetic
+/// part of the extended Hamiltonian. Bath work stays separate.
 class Berendsen : public cpu::Thermostat, public cpu::TimestepConsumer
 {
   public:
     /// @brief Consume the enclosing integrator's timestep [run time units].
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
     [[nodiscard]] bool timestep_required() const override { return false; }
-    void set_timestep(double timestep) override
-    {
-        if (!std::isfinite(timestep) || timestep <= 0.0)
-            throw std::invalid_argument("Berendsen: timestep must be finite and positive");
-        dt_ = timestep;
-    }
+    /// @brief Replace the constructor timestep.
+    /// @param timestep Positive finite step [run time units].
+    void set_timestep(double timestep) override;
 
-    /// @param T_start Target / ramp-start temperature [K]; must be > 0.
-    /// @param tau Coupling time constant [run time units]; must be > 0.
-    /// @param dt      Timestep [run time units]; must be > 0.
-    /// @throws std::invalid_argument on a non-positive argument.
-    Berendsen(double T_start, double tau, double dt);
+    /// @brief Couple the whole system to a fixed or linearly ramped bath.
+    /// @param T_start Initial target [run temperature units].
+    /// @param tau Coupling time [run time units].
+    /// @param dt Timestep if the integrator supplies none [run time units].
+    /// @param T_stop Final target [run temperature units], defaults to T_start.
+    /// @throws std::invalid_argument for nonpositive or nonfinite parameters.
+    Berendsen(double T_start, double tau, double dt, std::optional<double> T_stop = std::nullopt);
 
     [[nodiscard]] std::string name() const override { return "berendsen"; }
 
-    /// @brief Applied once per step, after the velocity-Verlet update — the
-    ///        same slot `FixCSVR` occupies.
+    /// @brief Scale after isotropic NPH and before a separate pressure bath.
     [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
-        return {ATV::make_binding(ATV::md::Phase::end_of_step, +100)};
+        return {ATV::make_binding(ATV::md::Phase::end_of_step, -47)};
     }
 
-    void build(const cpu::BuildContext& ctx) override;
+    /// @brief Publish the diagnostic sum without exchanging heat during setup.
+    void initialize_forces(const cpu::LaunchContext& ctx) override;
     void launch(const cpu::LaunchContext& ctx) override;
 
-    /// @brief Move the setpoint linearly from `T_start` to `T_stop` over the
-    ///        MD steps `[nfirst, nlast]` and hold it at `T_stop` afterwards.
-    /// @param T_stop Ramp end temperature > 0 [K].
-    /// @param nfirst First MD step of the ramp.
-    /// @param nlast Last MD step of the ramp, > `nfirst`.
-    void set_ramp(double T_stop, std::int64_t nfirst, std::int64_t nlast)
-    {
-        if (!(T_stop > 0.0) || !std::isfinite(T_stop))
-            throw std::invalid_argument("Berendsen: T_stop must be finite and > 0 [K]");
-        if (nlast <= nfirst)
-            throw std::invalid_argument("Berendsen: the ramp needs nlast > nfirst");
-        T_stop_ = T_stop;
-        nfirst_ = nfirst;
-        nlast_ = nlast;
-    }
+    /// @brief Set the interpolation window before running with unequal targets.
+    /// @param first Completed step at the initial target.
+    /// @param last Completed step at the final target, greater than first.
+    void set_run_span(BigInt first, BigInt last);
 
-    /// @return Live thermostat setpoint [K] — for diagnostics / observers.
+    /// @brief Change the endpoint and window together. Hold the endpoint afterwards.
+    /// @param T_stop Final target [run temperature units].
+    /// @param nfirst Completed step at the initial target.
+    /// @param nlast Completed step at the final target.
+    void set_ramp(double T_stop, BigInt nfirst, BigInt nlast);
+
+    /// @return Initial target [run temperature units].
+    [[nodiscard]] double T_start() const noexcept { return T_start_; }
+    /// @return Final target [run temperature units].
+    [[nodiscard]] double T_stop() const noexcept { return T_stop_; }
+    /// @return Coupling time [run time units].
+    [[nodiscard]] double tau() const noexcept { return tau_; }
+    /// @return Current timestep [run time units].
+    [[nodiscard]] double dt() const noexcept { return dt_; }
+    /// @return Most recent target [run temperature units].
     [[nodiscard]] double T_target() const noexcept { return T_live_; }
-
-    /// @brief Accumulated thermostat work \f$-\sum\Delta K\f$ [eV].
-    ///        Bookkeeping, not a conserved quantity — see the class note.
+    /// @return Frame bath work at the last setup or step [run energy units].
     [[nodiscard]] double thermostat_energy() const noexcept { return thermostat_energy_; }
 
   private:
-    /// @brief Interpolate the live setpoint for `step` (no-ramp default
-    ///        returns `T_start_`), mirroring `FixCSVR::compute_temp_target`.
-    [[nodiscard]] double compute_temp_target(std::int64_t step) const;
-
-    double T_start_;               ///< Ramp start / target temperature [K].
-    double T_stop_;                ///< Ramp end temperature [K].
-    double tau_;                   ///< Coupling time constant [run time units].
-    double dt_;                    ///< Timestep [run time units].
-    int n_dof_global_ = 0;         ///< Constraint-aware global DOF count.
-    double thermostat_energy_ = 0; ///< Accumulated −Σ ΔK [eV].
-
-    std::int64_t nfirst_ = 0; ///< First MD step of the run (ramp span).
-    std::int64_t nlast_ = 0;  ///< Last MD step of the run (ramp span).
-    double T_live_ = 0.0;     ///< Live setpoint [K], interpolated each step.
+    friend class MD;
+    bool follows_mtk_ = false; ///< The integrator already published the extended energy.
+    double T_start_, T_stop_, tau_, dt_;
+    std::optional<std::pair<BigInt, BigInt>> span_;
+    double T_live_;
+    double thermostat_energy_ = 0;
 };
 
 } // namespace ATV::cpu::md

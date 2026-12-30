@@ -62,6 +62,11 @@ struct PWKMesh
 /// @return True for exactly one k point at k = 0.
 bool is_gamma_only(const PWKMesh& mesh);
 
+/// Find independent translations a_i / n_i preserving the species-labelled
+/// motif. Return repetition counts and one original row per translation orbit.
+std::array<int, 3> translation_periods(const Frame& frame, std::span<const std::size_t> species,
+                                       std::vector<int>& representatives);
+
 struct PWStrainReference
 {
     const PWIons& ions;
@@ -145,6 +150,11 @@ std::vector<std::vector<AccReal>> nc_vloc_to_gspace(std::span<const std::shared_
 void setup_kb_projectors(KBProjectors& out, const GVectorList& gv, const NcPotentialData& upf,
                          const std::vector<Vec3>& pos_bohr, AccReal omega);
 
+/// Fourier transform of one atomic channel at |G+k|, including 4π/√Ω.
+/// Integrate over the first points samples. The initial guess uses the full mesh.
+std::vector<AccReal> atomic_radial_transform(const GVectorList& gv, const NcPotentialData& upf, int iw, AccReal omega,
+                                             std::size_t points);
+
 /// Transport a converged spin density at fixed fractional coordinates to
 /// the strained SCF basis, preserving charge and both spin populations.
 void seed_strained_spin_density(const PWSetup& reference, PWDensityView density, const PWSetup& strained,
@@ -174,7 +184,8 @@ double resolve_ecutrho_ry(double ecut, std::optional<double> rho);
 /// @param fft_grid Base FFT dimensions in points, or all zeros for automatic sizing.
 void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials, double ecut_ry,
                       const ATV::electronic::MonkhorstPack& k_points, PWSetup& out, PWWorkspace& workspace,
-                      std::array<int, 3> fft_grid = {}, std::optional<double> ecutrho_ry = {});
+                      std::array<int, 3> fft_grid = {}, std::optional<double> ecutrho_ry = {},
+                      std::vector<std::shared_ptr<const NcPotentialData>> species = {});
 
 /// @brief Rebuild geometry-dependent operators at a fixed reference PW basis.
 ///
@@ -207,7 +218,8 @@ std::array<int, 3> compact_band_grid(const GVectorList& density, std::span<const
 /// @param compact Fresh scratch borrowing the same geometry.
 /// @param spheres Wavefunction bases for the current geometry.
 /// @return The smaller workspace, or full when no axis can shrink.
-PWWorkspace& prepare_band_workspace(PWWorkspace& full, PWWorkspace& compact, std::span<const GVectorList> spheres);
+PWWorkspace& prepare_band_workspace(PWWorkspace& full, PWWorkspace& compact, std::span<const GVectorList> spheres,
+                                    bool truncate = false);
 
 /// Assemble a separate wavefunction mesh for frozen-density calculations.
 PWKMesh make_pw_k_mesh(const PWIons& ions, const cpu::Box& box, double ecut_ry, const std::vector<Vec3>& kfrac);

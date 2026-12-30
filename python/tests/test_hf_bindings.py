@@ -5,6 +5,7 @@ from __future__ import annotations
 import gc
 import math
 from functools import partial
+from pathlib import Path
 
 import atomiverse as atv
 import numpy as np
@@ -121,12 +122,13 @@ def test_rhf_x2c_force_and_energy_roundtrip():
     assert energy < ordinary.energy() - 1e-5
 
 
-def test_rhf_x2c_rejects_iodine_ecp_before_frame_writeback():
+@pytest.mark.parametrize("method, counts", [(scf.RHF, ()), (scf.UHF, (25, 25))])
+def test_x2c_rejects_iodine_ecp_before_frame_writeback(method, counts):
     frame = diatomic_frame(2.67, element=53, mass=126.90447)
     keys = ("x", "y", "z", "atomic_number", "mass", "fx", "fy", "fz")
     before = {key: np.array(frame["atoms"][key], copy=True) for key in keys}
     with pytest.raises(RuntimeError, match=r"x2c.*I \(Z=53\)"):
-        scf.RHF("def2-TZVPPD", x2c=True).calc_energy(frame)
+        method("def2-TZVPPD", *counts, x2c=True).calc_energy(frame)
     assert frame.meta["energy"] == -314.15
     for key, values in before.items():
         np.testing.assert_array_equal(frame["atoms"][key], values)
@@ -145,6 +147,72 @@ def test_ghf_forces_publish_energy_forces_and_spin_density():
     ba = np.asarray(method.spin_density_block("beta", "alpha"))
     np.testing.assert_allclose(ab, ba.T, atol=1e-14)
     np.testing.assert_allclose(ab, 0, atol=1e-14)
+
+
+def test_ghf_coulomb_settings():
+    method = atv.scf.GHF("6-31G", 2)
+    assert (method.coulomb, method.cfmm_order, method.cfmm_threshold) == ("direct", 10, 1e-9)
+    method.set_coulomb("cfmm", cfmm_order=5, cfmm_threshold=1e-7)
+    for key, value in (("coulomb", "cfmm"), ("cfmm_order", 5), ("cfmm_threshold", 1e-7)):
+        assert getattr(method, key) == value
+        with pytest.raises(AttributeError):
+            setattr(method, key, value)
+    with pytest.raises(ValueError, match="direct or cfmm"):
+        method.set_coulomb("ri")
+    with pytest.raises(ValueError, match="cfmm_order"):
+        method.set_coulomb("cfmm", cfmm_order=-1)
+    for threshold in (0.0, 1.0, math.nan):
+        with pytest.raises(ValueError, match="cfmm_threshold"):
+            method.set_coulomb("cfmm", cfmm_threshold=threshold)
+    assert (method.cfmm_order, method.cfmm_threshold) == (5, 1e-7)
+
+
+def test_ghf_coulomb_matrix_requires_completed_solve_and_owns_data():
+    method = atv.scf.GHF("6-31G", 2)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.coulomb_matrix()
+    method.calc_energy(h2_frame())
+    saved = method.coulomb_matrix()
+    method.set_coulomb("cfmm")
+    method.calc_energy(h2_frame(0.8))
+    assert not np.allclose(saved, method.coulomb_matrix())
+    with pytest.raises((RuntimeError, ValueError)):
+        method.calc_energy(molpy.Frame())
+    with pytest.raises(RuntimeError, match="converged"):
+        method.coulomb_matrix()
+
+
+def test_ghf_cfmm_mixed_spin_energy_and_spatial_coulomb():
+    # PySCF 2.15.1 direct GHF, Cartesian 6-31G, neutral, spin=0, no symmetry.
+    # Triangles in Å. Hcore charge guess with moments rotated by pi/3 per AO.
+    # kernel(dm0), DIIS 8 from cycle 0, damping 0, 1e-13 Ha / 1e-11 gradient.
+    # get_jk(dm, hermi=0)[0][:12,:12] with gto.mole.NORMALIZE_GTO=False to keep the
+    # published contraction coefficients (S00 = 1.0000000284768251).
+    xyz = np.array([(x, y, z) for z in (0.0, 40.0) for x, y in ((0.0, 0.0), (1.4, 0.0), (0.7, 0.7 * np.sqrt(3)))])
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    atoms = molpy.Block()
+    for key, column in zip("xyz", xyz.T, strict=True):
+        atoms.insert(key, column.copy())
+    atoms.insert("atomic_number", np.ones(6, dtype=np.uint32))
+    atoms.insert("mass", np.full(6, 1.008))
+    frame["atoms"] = atoms
+    frame.box = molpy.Box.cube(200.0)
+    method = atv.scf.GHF("6-31G", 6, max_iter=1000, spin_rotation=np.pi / 3)
+    method.set_threads(1)
+    method.set_coulomb("cfmm")
+    method.set_max_memory_mb(0.0)
+    method.set_diis(8, start=0)
+    method.set_damping(0.0)
+    method.set_convergence(1e-11, residual=1e-10)
+    method.calc_energy(frame)
+    assert method.converged() and method.residual_tol == 1e-10
+    assert method.energy() == pytest.approx(-2.9876505942521283, abs=1e-8)
+    reference = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/ghf_cfmm_j.npy")
+    np.testing.assert_allclose(method.coulomb_matrix(), reference, rtol=0, atol=1e-8)
+    ab = method.spin_density_block()
+    assert np.linalg.norm(ab) > 1e-6
+    np.testing.assert_allclose(ab.T, method.spin_density_block("beta", "alpha"), rtol=0, atol=1e-13)
 
 
 def test_ghf_density_requires_converged_result():
@@ -265,10 +333,225 @@ def test_mp2_open_shell_scales_spins_and_rejects_frozen_core(reference):
         method.calc_energy(h2_frame())
 
 
+# PySCF 2.15.1, Cartesian all-electron ROHF with the settings below, in Å.
+# mp.ROMP2(mf).kernel(with_t2=False) reports HF, OS, SS, singles, corr, total [Ha].
+@pytest.mark.parametrize(
+    "system,na,nb,expected",
+    [
+        (
+            "OH",
+            5,
+            4,
+            (
+                -75.36184864621117,
+                -0.06861232623100,
+                -0.02089422279696,
+                -0.00065265449754,
+                -0.09015920352550,
+                -75.45200784973667,
+            ),
+        ),
+        (
+            "O2",
+            9,
+            7,
+            (
+                -149.52799663394612,
+                -0.17228108653505,
+                -0.08766371173850,
+                -0.01040347921651,
+                -0.27034827749006,
+                -149.79834491143617,
+            ),
+        ),
+        (
+            "H2O",
+            5,
+            5,
+            (
+                -75.98397447272194,
+                -0.09869765789494,
+                -0.03015325932730,
+                -9.117539960270183e-22,
+                -0.12885091722224,
+                -76.11282538994418,
+            ),
+        ),
+    ],
+)
+def test_romp2_semicanonical_spin_energies(system, na, nb, expected):
+    if system == "H2O":
+        frame = water_frame()
+    elif system == "OH":
+        frame = diatomic_frame(0.96966, element=8, mass=15.999)
+        frame["atoms"]["atomic_number"] = np.array([8, 1], dtype=np.uint32)
+        frame["atoms"]["mass"] = np.array([15.999, 1.008])
+    else:
+        frame = diatomic_frame(1.2075, element=8, mass=15.999)
+    mf = atv.scf.ROHF("6-31G", na, nb, tol=1e-12, max_iter=200)
+    mf.set_init_guess("minao")
+    mf.set_convergence(mf.tol, residual=1e-10)
+    mf.set_diis(12, start=1)
+    mf.set_damping(0.0)
+    method = atv.scf.MP2(mf)
+    method.set_semicanonical(True)
+    assert method.semicanonical
+    result = method.calc_energy(frame)
+    assert mf.converged()
+    values = (mf.energy(), result.e_corr_os, result.e_corr_ss, result.e_corr_singles, result.e_corr, result.e_tot)
+    np.testing.assert_allclose(values, expected, atol=1e-8, rtol=0)
+    assert frame.meta["energy"] / 27.211386245988 == pytest.approx(result.e_tot, abs=1e-12, rel=0)
+    if na == nb:
+        # Independent RHF + RMP2, same geometry, basis and thresholds.
+        np.testing.assert_allclose(
+            values,
+            (-75.98397447272197, -0.09869765789493, -0.03015325932729, 0.0, -0.12885091722222, -76.11282538994419),
+            atol=1e-8,
+            rtol=0,
+        )
+        assert abs(result.e_corr_singles) < 1e-12
+    else:
+        assert result.e_corr_singles < -1e-8
+    with pytest.raises(AttributeError):
+        result.e_corr_singles = 0.0
+    with pytest.raises(AttributeError):
+        method.semicanonical = False
+
+
+def test_romp2_restores_diagonal_convention_on_same_reference():
+    frame = diatomic_frame(1.2075, element=8, mass=15.999)
+    frame.meta["units_style"] = "real"
+    mf = atv.scf.ROHF("STO-3G", 9, 7, tol=1e-12, max_iter=200)
+    mf.set_init_guess("minao")
+    mf.set_convergence(mf.tol, residual=1e-10)
+    mf.set_diis(12, start=1)
+    mf.set_damping(0.0)
+    method = atv.scf.ROMP2(mf)
+    assert not method.semicanonical
+    # PySCF 2.15.1, O2 triplet at 1.2075 Å. Same inputs as above in STO-3G.
+    # mp.UMP2(mf).set(exclude_t1=True) and mp.ROMP2(mf), respectively.
+    diagonal = (-147.63216699068235, -0.04970697421015, -0.04701174217286, 0.0, -0.09671871638301, -147.72888570706536)
+    rotated = (
+        -147.63216699068235,
+        -0.04997024907486,
+        -0.04684148990724,
+        -0.00107208569086,
+        -0.09788382467296,
+        -147.73005081535530,
+    )
+    for enabled, expected in ((None, diagonal), (True, rotated), (False, diagonal)):
+        if enabled is not None:
+            method.set_semicanonical(enabled)
+        result = method.calc_energy(frame)
+        values = (mf.energy(), result.e_corr_os, result.e_corr_ss, result.e_corr_singles, result.e_corr, result.e_tot)
+        np.testing.assert_allclose(values, expected, atol=1e-8, rtol=0)
+        if not enabled:
+            assert result.e_corr_singles == 0.0
+        assert frame.meta["energy"] == pytest.approx(result.e_tot * 27.211386245988 * 23.060547830619, abs=1e-8, rel=0)
+
+
+# PySCF 2.15.1, Cartesian 6-31G, doublet ROHF (5 alpha, 4 beta), MINAO,
+# CDIIS(12), 1e-12 Ha and 1e-10 residual. At each displacement start from
+# both center densities, retain shared C, use diag(C.T F_spin C) and
+# mp.UMP2(...).set(exclude_t1=True).kernel(with_t2=False). Negative central
+# differences at 1e-4 and 2e-4 Bohr, respectively, in Ha/Bohr.
+@pytest.mark.parametrize(
+    "charge,constructor,hf,total,small,large",
+    [
+        (
+            0,
+            scf.ROMP2,
+            -75.36184864621117,
+            -75.45147724518384,
+            [[7.10543e-11, 7.10543e-11, -0.01973490988405], [2.84217e-10, 1.42109e-10, 0.01973491016827]],
+            [[0, -7.10543e-11, -0.01973491905005], [3.55271e-11, 3.55271e-11, 0.01973491890794]],
+        ),
+        (
+            1,
+            scf.MP2,
+            -75.5784259669895,
+            -75.66980610551285,
+            [
+                [7.10543e-11, 7.10543e-11, 0.03139755435200],
+                [-2.84217e-10, 0.05699504008305, -0.01569877611018],
+                [2.84217e-10, -0.05699504029621, -0.01569877625229],
+            ],
+            [
+                [1.42109e-10, 1.42109e-10, 0.03139755804682],
+                [1.42109e-10, 0.05699504420420, -0.01569877724705],
+                [1.06581e-10, -0.05699504434631, -0.01569877721153],
+            ],
+        ),
+    ],
+)
+def test_romp2_forces_preserve_center(charge, constructor, hf, total, small, large):
+    if charge:
+        frame = water_frame()
+        frame.meta["units_style"] = "real"
+    else:
+        frame = diatomic_frame(0.96966, element=8, mass=15.999)
+        frame["atoms"]["atomic_number"] = np.array([8, 1], dtype=np.uint32)
+        frame["atoms"]["mass"] = np.array([15.999, 1.008])
+    xyz = np.column_stack([frame["atoms"][k] for k in "xyz"])
+    scale = 23.060547830619 if charge else 1.0
+    mf = scf.ROHF("6-31G", 5, 4, charge=charge, max_iter=200)
+    mf.set_init_guess("minao")
+    mf.set_diis(12, start=1)
+    mf.set_damping(0.0)
+    method = constructor(mf)
+    tolerances = mf.tol, mf.residual_tol
+    for _ in range(2):
+        forces = method.calc_forces(frame)
+        for expected in (small, large):
+            np.testing.assert_allclose(forces / (27.211386245988 * 1.8897261245650618), expected, atol=1e-6, rtol=0)
+        columns = np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")])
+        np.testing.assert_allclose(columns, forces * scale, atol=1e-10, rtol=0)
+        np.testing.assert_array_equal(np.column_stack([frame["atoms"][k] for k in "xyz"]), xyz)
+        assert frame.meta["energy"] / (27.211386245988 * scale) == pytest.approx(total, abs=1e-8, rel=0)
+        assert mf.energy() == pytest.approx(hf, abs=1e-8, rel=0)
+        assert mf.converged() and (mf.tol, mf.residual_tol) == tolerances
+    assert method.calc_energy(frame).e_corr_singles == 0.0
+
+
+def test_romp2_forces_resolve_small_open_shell_rotations():
+    # PySCF 2.15.1, same diagonal recipe as above at h=1e-4 Bohr,
+    # STO-3G doublet OH + water. Scale displaced CDIIS errors by 1e5
+    # before the Gram solve, keeping conv_tol_grad=1e-10.
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.array([8, 1, 8, 1, 1], dtype=np.uint32))
+    atoms.insert("mass", np.array([15.999, 1.008, 15.999, 1.008, 1.008]))
+    atoms.insert("x", np.zeros(5))
+    atoms.insert("y", np.array([0.0, 0.0, 0.0, 0.7572, -0.7572]))
+    atoms.insert("z", np.array([0.1173, -0.85236, 4.1173, 3.5308, 3.5308]))
+    frame["atoms"] = atoms
+    frame.box = molpy.Box.cube(40.0)
+    mf = scf.ROHF("STO-3G", 10, 9, max_iter=200)
+    mf.set_init_guess("minao")
+    mf.set_diis(12, start=1)
+    mf.set_damping(0.0)
+    forces = scf.ROMP2(mf).calc_forces(frame)
+    norm = np.linalg.norm(forces) / (27.211386245988 * 1.8897261245650618)
+    assert norm == pytest.approx(0.1649669051479182, abs=1e-6, rel=0)
+    assert frame.meta["energy"] / 27.211386245988 == pytest.approx(-149.37724285533926, abs=1e-8, rel=0)
+
+
+def test_romp2_forces_restore_thresholds_after_failure():
+    mf = scf.ROHF("6-31G", 5, 4, charge=1, max_iter=1)
+    mf.set_convergence(1e-8, residual=1e-7)
+    with pytest.raises(ValueError, match="did not converge"):
+        scf.ROMP2(mf).calc_forces(water_frame())
+    assert (mf.tol, mf.residual_tol) == (1e-8, 1e-7)
+
+
 def test_mp2_reference_dispatch():
+    for mf in (scf.RHF("STO-3G"), scf.UHF("STO-3G", 1, 1)):
+        assert not hasattr(scf.MP2(mf), "set_semicanonical")
     assert isinstance(scf.MP2(rhf=scf.RHF("STO-3G")), scf.MP2)
+    assert isinstance(scf.MP2(scf.GHF("STO-3G", 2)), scf.GMP2)
     with pytest.raises(TypeError, match="requires"):
-        scf.MP2(scf.GHF("STO-3G", 2))
+        scf.MP2(scf.ComplexGHF("STO-3G"))
 
 
 def test_cpu_mp3_publishes_correlated_total_and_retains_rhf_energy():
@@ -288,11 +571,91 @@ def test_cpu_mp3_publishes_correlated_total_and_retains_rhf_energy():
         np.testing.assert_array_equal(np.asarray(frame["atoms"][key]), np.full(2, value))
 
 
+def test_cpu_mp4_all_electron_h2():
+    # H2 at 0.74 Å, STO-3G, MP diagrams on PySCF 2.14.0 RHF orbitals and ao2mo integrals.
+    rhf = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=100)
+    rhf.set_threads(1)
+    result = atv.scf.MP4(rhf).calc_energy(h2_frame())
+    assert result.frozen == 0 and rhf.converged()
+    assert rhf.energy() == pytest.approx(-1.116759307396, abs=1e-7, rel=0)
+    assert result.e_corr_mp2 == pytest.approx(-0.013138073590, abs=1e-6, rel=0)
+    assert result.e_corr_mp3 == pytest.approx(-0.004836072637, abs=1e-6, rel=0)
+    assert result.e_corr_mp4 == pytest.approx(-0.001711078792, abs=1e-6, rel=0)
+    assert result.e_corr == pytest.approx(-0.019685225019, abs=1e-6, rel=0)
+    assert result.e_tot == pytest.approx(-1.136444532416, abs=1e-6, rel=0)
+
+
+# PySCF 2.15.1, neutral singlet water_frame in Å × 1.8897261245650618,
+# Cartesian STO-3G, RHF settings below, conv_tol_grad=1e-8. Apply
+# direct_spin1.contract_2e with h1e_for_cas after freezing 0 or 1 MO.
+# For t=RH|0>, u=(H-H00+Δ)t, R=1/Δ off reference, sum u²/Δ by
+# excitation rank and subtract E2 ||t||² from Q. The independent
+# third-order wavefunction recurrence gives the same fourth-order sum.
+@pytest.mark.parametrize(
+    "frozen, expected",
+    [
+        (
+            0,
+            {
+                "e_corr_mp2": -0.03554565167143409,
+                "e_corr_mp3": -0.009606664175377394,
+                "e_corr_mp4": -0.002912485363608571,
+                "e_corr_s": -0.00009642375288808278,
+                "e_corr_d": -0.00301429253442037,
+                "e_corr_t": -0.00004764767056618751,
+                "e_corr_q": 0.0002458785942660878,
+                "e_corr": -0.04806480121042006,
+                "e_tot": -75.0110879396733,
+            },
+        ),
+        (
+            1,
+            {
+                "e_corr_mp2": -0.035445941221914946,
+                "e_corr_mp3": -0.00962435655453976,
+                "e_corr_mp4": -0.002915358759073048,
+                "e_corr_s": -0.00009556112037985099,
+                "e_corr_d": -0.003017110083550228,
+                "e_corr_t": -0.00004765626551868116,
+                "e_corr_q": 0.00024496871037570534,
+                "e_corr": -0.047985656535527756,
+                "e_tot": -75.01100879499842,
+            },
+        ),
+    ],
+)
+def test_cpu_mp4_water_channels(frozen, expected):
+    frame = water_frame()
+    rhf = scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+    rhf.set_threads(1)
+    rhf.set_init_guess("hcore")
+    rhf.set_diis(8, start=1)
+    rhf.set_damping(0.0)
+    rhf.set_convergence(1e-12, residual=1e-8)
+    method = atv.scf.MP4(rhf)
+    method.set_frozen(frozen)
+    result = method.calc_energy(frame)
+    assert isinstance(result, atv.scf.MP4Result)
+    assert rhf.converged() and method.frozen == result.frozen == frozen
+    assert rhf.energy() == pytest.approx(-74.96302313846289, abs=1e-8, rel=0)
+    for field, value in expected.items():
+        assert getattr(result, field) == pytest.approx(value, abs=1e-8, rel=0), field
+    for field in (*expected, "frozen"):
+        with pytest.raises(AttributeError):
+            setattr(result, field, 0)
+    channels = result.e_corr_s + result.e_corr_d + result.e_corr_t + result.e_corr_q
+    assert result.e_corr_mp4 == pytest.approx(channels, abs=1e-12)
+    assert result.e_corr == pytest.approx(result.e_corr_mp2 + result.e_corr_mp3 + channels, abs=1e-12)
+    assert result.e_tot == pytest.approx(rhf.energy() + result.e_corr, abs=1e-12)
+    assert frame.meta["energy"] == pytest.approx(result.e_tot * 27.211386245988, abs=1e-8, rel=0)
+
+
 @pytest.mark.parametrize(
     "name, components",
     [
         ("MP2", ("e_corr_os", "e_corr_ss")),
         ("MP3", ("e_corr_mp2", "e_corr_mp3")),
+        ("MP4", ("e_corr_mp2", "e_corr_mp3", "e_corr_mp4")),
     ],
 )
 def test_cpu_correlation_keeps_reference_alive_and_checks_frozen_occupation(name, components):
@@ -387,6 +750,64 @@ def water_frame():
     frame["atoms"] = atoms
     frame.box = molpy.Box.cube(40.0)
     return frame
+
+
+@pytest.mark.parametrize("guess", ["hcore", "minao", "huckel", "sap"])
+def test_init_guess_round_trip_and_invalid_name(guess):
+    method = atv.scf.RHF("6-31G")
+    method.set_init_guess(guess)
+    assert method.init_guess == guess
+    with pytest.raises(ValueError, match="init_guess"):
+        method.set_init_guess("hueckel")
+    assert method.init_guess == guess
+    with pytest.raises(AttributeError):
+        method.init_guess = guess
+
+
+def test_sap_explicit_grid_and_rhf_initial_density():
+    method = atv.scf.RHF("STO-3G", max_iter=1)
+    method.set_init_guess("sap")
+    method.set_grid(150, 770)
+    assert (method.grid, method.n_radial, method.n_angular) == ("SG0", 150, 770)
+    frame = h2_frame()
+    density, overlap = method.initial_density(frame, with_overlap=True)
+    assert density.shape == overlap.shape == (2, 2)
+    result = method.calc_energy(frame)
+    assert method.iterations() == 1
+    # H2 reference determinant from SelectedSpace.ApplyGivesH2ReferenceResidual.
+    assert result.energy_ha == pytest.approx(-1.1167593073964255, abs=1e-8, rel=0)
+
+
+def test_huckel_uhf_initial_density():
+    method = atv.scf.UHF("STO-3G", 1, 1)
+    method.set_init_guess("huckel")
+    assert method.init_guess == "huckel"
+    alpha, beta, overlap = method.initial_density(h2_frame(), with_overlap=True)
+    assert alpha.shape == beta.shape == overlap.shape == (2, 2)
+
+
+def test_huckel_rejects_missing_vsip():
+    method = atv.scf.RHF("6-31G")
+    method.set_init_guess("huckel")
+    with pytest.raises(ValueError, match=r"VSIP.*Z=20"):
+        method.initial_density(diatomic_frame(4.0, element=20, mass=40.078))
+
+
+@pytest.mark.parametrize("guess", ["huckel", "sap"])
+def test_initial_guess_rejects_ghost_centers(guess):
+    method = atv.scf.RHF("6-31G")
+    method.set_init_guess(guess)
+    method.set_ghost_atoms([1, 2])
+    with pytest.raises(ValueError, match="ghost atoms"):
+        method.initial_density(water_frame())
+
+
+@pytest.mark.parametrize("guess", ["huckel", "sap"])
+def test_ghf_rejects_spin_balanced_guess(guess):
+    method = atv.scf.GHF("STO-3G", n_electrons=2)
+    method.set_init_guess(guess)
+    with pytest.raises(ValueError, match="GHF supports InitGuess::Hcore"):
+        method.calc_energy(h2_frame())
 
 
 def test_cpu_casscf_keeps_reference_alive_and_recomputes_geometry():
@@ -530,6 +951,63 @@ def test_rhf_level_shift_changes_first_update(basis, first):
         assert method.energy() == pytest.approx(reference, abs=1e-8)
     assert abs(first[0] - first[2]) > 0.1
     assert shifted_water(basis, 0.0, 2).energy() != pytest.approx(first[2], abs=1e-8)
+
+
+def test_rhf_diis_error_requires_latest_converged_result():
+    method = scf.RHF("STO-3G")
+    with pytest.raises(RuntimeError, match="DIIS error"):
+        _ = method.diis_error
+    assert method.calc_energy(water_frame()).converged
+    assert 0 < method.diis_error < method.residual_tol
+    with pytest.raises(AttributeError):
+        method.diis_error = 0.0
+    with pytest.raises(RuntimeError, match=r"molpy\.Frame"):
+        method.calc_energy(object())
+    with pytest.raises(RuntimeError, match="DIIS error"):
+        _ = method.diis_error
+    method.set_max_iter(1)
+    assert not method.calc_energy(water_frame()).converged
+    with pytest.raises(RuntimeError, match="DIIS error"):
+        _ = method.diis_error
+
+
+# PySCF 2.15.1 RHF.kernel() [Ha], Cartesian STO-3G, neutral singlet, MINAO,
+# CDIIS(8) from cycle 1, SciPy 1.18.1 EVD for DIIS only, no shift or damping,
+# max_cycle=200, conv_tol=1e-12, conv_tol_grad=residual. Repeat water_frame
+# every 4 Å along x. Move the second oxygen along z by dz Bohr.
+@pytest.mark.parametrize(
+    "waters,dz,residual,energy",
+    [
+        (8, 0.0, 1e-10, -599.6949297548844),
+        (8, 1e-4, 1e-10, -599.6949359225832),
+        (12, 0.0, 1e-10, -899.5415297217321),
+        (12, 0.0, 1e-12, -899.5415297217326),
+    ],
+)
+def test_rhf_cdiis_water_chain(waters, dz, residual, energy):
+    frame = water_frame()
+    monomer = frame["atoms"]
+    atoms = molpy.Block()
+    for key in ("atomic_number", "mass", "x", "y", "z"):
+        values = np.tile(monomer[key], waters)
+        if key == "x":
+            values += np.repeat(4.0 * np.arange(waters), 3)
+        if key == "z":
+            values[3] += dz / 1.8897261245650618
+        atoms.insert(key, values)
+    frame["atoms"] = atoms
+    frame.box = molpy.Box.cube(4.0 * waters + 20.0)
+    method = scf.RHF("STO-3G", charge=0, tol=1e-12, max_iter=200)
+    method.set_threads(1)
+    method.set_init_guess("minao")
+    method.set_diis(8, start=1)
+    method.set_damping(0.0)
+    method.set_level_shift(0.0)
+    method.set_convergence(method.tol, residual=residual)
+    result = method.calc_energy(frame)
+    assert result.converged and 0 < result.iterations <= method.max_iter
+    assert 0 < method.diis_error < residual
+    assert result.energy_ha == pytest.approx(energy, rel=0, abs=1e-8)
 
 
 @pytest.mark.parametrize("space,start,budget", [(2, 1, 5), (8, 4, 4)])
@@ -767,6 +1245,7 @@ def test_fci_leaves_reference_energy_on_frame(fci_classes):
         ("CCSD", ()),
         ("MP2", ()),
         ("MP3", ()),
+        ("MP4", ()),
         ("RTTDHF", ()),
     ],
 )
@@ -912,6 +1391,312 @@ def test_cpu_direct_rpa_rejects_stale_reference_and_recovers():
     assert len(response.run().omega_ha) == 10
 
 
+# PySCF 2.15.1, neutral singlets, Cartesian STO-3G, exact integrals. Coordinates in Å
+# below (1 Å = 1.8897261245650618 bohr). RHF conv_tol=1e-11, conv_tol_grad=1e-9.
+# ragf2_slow.RAGF2(nmom=(None,None)), build_se(init_gf()), unit spin factors,
+# weight_tol=1e-11. se.eig(diag(mo_energy)) gives all poles. On each side of
+# binsearch_chempot, maximize squared MO amplitude over roots of weight >=1e-11
+# except for the get_ip/get_ea edges. Energies from energy_mp2 and RHF e_tot.
+# fmt: off
+_GF2 = [
+    (
+        2, [-0.5785538598315291, 0.6711434919142518],
+        [-1.841320941483636, -0.5916235897378552, 0.684213221820578, 1.9339105735663589],
+        [1, 2], 16.09889801259472, 18.61839025357161, 34.717288266166335,
+        -0.013138073589533011, -1.1298973809859583, 2.220446049250313e-16,
+    ),
+    (
+        4, [-0.624264100474681, -0.4702456154014707, 0.5276091226831016, 0.7085330131731928],
+        [
+            -1.9619376438831901, -1.80987403137746, -1.803412307233803, -1.7785895860217262,
+            -1.6534167579281638, -1.6287387198302439, -1.6231847150055834, -1.47540335456301,
+            -0.6359738652069367, -0.4861164421732131, 0.5430793585232567, 0.7205632712801957,
+            1.533647497118037, 1.6831567523237407, 1.7078418790143737, 1.7122704677754785,
+            1.8604715492779291, 1.864462188562214, 1.892193176244402, 2.047123383004417,
+        ],
+        [8, 9, 10, 11], 13.227902268500792, 14.777942186999734, 28.005844455500526,
+        -0.03095010784037707, -2.215471865043357, -3.2175888460272972e-6,
+    ),
+]
+# fmt: on
+@pytest.mark.parametrize("size,mf,poles,indices,ip,ea,gap,corr,total,error", _GF2, ids=["H2", "H4"])
+def test_cpu_gf2_uncompressed_spectrum(size, mf, poles, indices, ip, ea, gap, corr, total, error):
+    if size == 2:
+        frame = h2_frame(0.74)
+    else:
+        frame = molpy.Frame()
+        frame.meta["units_style"] = "electronic"
+        frame.box = molpy.Box.cube(20.0)
+        atoms = molpy.Block()
+        atoms.insert("atomic_number", np.ones(4, dtype=np.uint32))
+        atoms.insert("mass", np.full(4, 1.008))
+        atoms.insert("x", np.array([0.0, 0.0, 1.65, 1.91]))
+        atoms.insert("y", np.array([0.0, 0.0, 0.12, 0.43]))
+        atoms.insert("z", np.array([0.0, 0.74, 0.18, 0.96]))
+        frame["atoms"] = atoms
+    rhf = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=200)
+    rhf.set_convergence(1e-11, residual=1e-9)
+    rhf.calc_energy(frame)
+    assert rhf.converged()
+    energy = frame.meta["energy"]
+    solver = atv.scf.GF2(rhf)
+    del rhf
+    gc.collect()
+    for _ in range(2):
+        result = solver.solve()
+        assert isinstance(result, atv.scf.GF2Result)
+        assert result.converged is (abs(error) < 1e-6)
+        assert frame.meta["energy"] == energy
+        assert result.n_occ == size // 2
+        assert result.mf_energy_ha == pytest.approx(mf, abs=1e-7, rel=0)
+        spectrum = result.pole_energy_ha
+        assert spectrum == sorted(spectrum) and len(spectrum) == len(poles)
+        assert spectrum == pytest.approx(poles, abs=1e-7, rel=0)
+        assert result.qp_energy_ha == [spectrum[i] for i in indices]
+        assert result.qp_energy_ha == pytest.approx([poles[i] for i in indices], abs=1e-7, rel=0)
+        assert (result.ip_ev, result.ea_ev, result.gap_ev) == pytest.approx((ip, ea, gap), abs=1e-5, rel=0)
+        assert (result.e_corr, result.e_tot) == pytest.approx((corr, total), abs=1e-7, rel=0)
+        assert result.electron_count_error == pytest.approx(error, abs=1e-9, rel=0)
+        spectrum.clear()
+        assert len(result.pole_energy_ha) == len(poles)
+    for name in (
+        "mf_energy_ha",
+        "qp_energy_ha",
+        "pole_energy_ha",
+        "n_occ",
+        "converged",
+        "ip_ev",
+        "ea_ev",
+        "gap_ev",
+        "e_corr",
+        "e_tot",
+        "electron_count_error",
+    ):
+        with pytest.raises(AttributeError):
+            setattr(result, name, getattr(result, name))
+
+
+def test_cpu_gf2_requires_converged_rhf():
+    with pytest.raises(TypeError):
+        atv.scf.GF2(atv.scf.UHF("STO-3G", n_alpha=1, n_beta=1))
+    rhf = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=1)
+    solver = atv.scf.GF2(rhf)
+    with pytest.raises(RuntimeError, match="completed RHF"):
+        solver.solve()
+    rhf.calc_energy(water_frame())
+    assert not rhf.converged()
+    with pytest.raises(RuntimeError, match="converge RHF"):
+        solver.solve()
+
+
+def test_cpu_gf2_rejects_stale_reference_and_recovers():
+    rhf = atv.scf.RHF("STO-3G", tol=1e-11)
+    solver = atv.scf.GF2(rhf)
+    rhf.calc_energy(h2_frame())
+    assert solver.solve().n_occ == 1
+    with pytest.raises(RuntimeError, match="from_molpy"):
+        rhf.calc_energy(molpy.Frame())
+    with pytest.raises(RuntimeError, match="completed RHF"):
+        solver.solve()
+    rhf.calc_energy(water_frame())
+    assert solver.solve().n_occ == 5
+
+
+# PySCF 2.15.1, Cartesian STO-3G neutral singlets at h2_frame (0.74 Å) and
+# water_frame geometries. RHF (energy 1e-11 Ha, gradient 1e-9), to_rks(xc="HF"),
+# dRPA (all singlets, 1e-9), GWExact(linearized=True, eta=1e-8 Ha), all MOs.
+# mo_energy before and after kernel, 1/(1-Re get_sigma_deriv_element) and
+# Re get_sigma_element evaluated at the RHF energies inside the kernel.
+@pytest.mark.parametrize(
+    "make_frame,n_occ,mf,qp,z,sigma",
+    [
+        (
+            h2_frame,
+            1,
+            [-0.5785538598315291, 0.6711434919142518],
+            [-0.5969568951042477, 0.6895465271869705],
+            [0.9934753722978258, 0.9934753722978258],
+            [-0.01852389680295118, 0.01852389680295118],
+        ),
+        (
+            water_frame,
+            5,
+            [
+                -20.241863045413595,
+                -1.2681619029684847,
+                -0.6175645427720617,
+                -0.45302168840204016,
+                -0.39123677043402694,
+                0.6051718833272978,
+                0.7415975327341573,
+            ],
+            [
+                -20.03871236999622,
+                -1.1898018673496464,
+                -0.6161997536048559,
+                -0.4171750058106229,
+                -0.3307827759747225,
+                0.6088702461189516,
+                0.7439031305911699,
+            ],
+            [
+                0.8919512631563954,
+                0.8043878843819083,
+                0.9803053439533739,
+                0.9675276838757131,
+                0.9651920176645193,
+                0.9823435637886666,
+                0.9781475176688912,
+            ],
+            [
+                0.2277598382432644,
+                0.097415733305145,
+                0.0013922082294298872,
+                0.03704977458404321,
+                0.06263416330937446,
+                0.0037648363851323086,
+                0.002357106484825157,
+            ],
+        ),
+    ],
+)
+def test_cpu_g0w0_linearized_spectrum(make_frame, n_occ, mf, qp, z, sigma):
+    frame = make_frame()
+    rhf = atv.scf.RHF("STO-3G", max_iter=200)
+    rhf.set_convergence(1e-11, 1e-9)
+    rhf.calc_energy(frame)
+    assert rhf.converged()
+    energy = frame.meta["energy"]
+    gw = atv.scf.G0W0(rhf, linearized=True)
+    del rhf
+    gc.collect()
+    assert gw.linearized
+    with pytest.raises(AttributeError):
+        gw.linearized = False
+    result = gw.run()
+    assert result.converged and result.n_occ == n_occ
+    assert frame.meta["energy"] == energy
+    with pytest.raises(AttributeError):
+        result.z_factors = None
+    np.testing.assert_allclose(result.mf_energy_ha, mf, atol=1e-7, rtol=0)
+    np.testing.assert_allclose(result.qp_energy_ha, qp, atol=1e-7, rtol=0)
+    np.testing.assert_allclose(result.z_factors, z, atol=1e-6, rtol=0)
+    shift = np.array(result.qp_energy_ha) - result.mf_energy_ha
+    np.testing.assert_allclose(shift / result.z_factors, sigma, atol=1e-9, rtol=0)
+    homo, lumo = result.qp_energy_ha[n_occ - 1 : n_occ + 1]
+    np.testing.assert_allclose(
+        [result.ip_ev, result.ea_ev, result.gap_ev],
+        np.array([-homo, lumo, lumo - homo]) * 27.211386245988,
+        atol=1e-9,
+        rtol=0,
+    )
+
+
+# PySCF 2.15.1 GWCD.mo_energy[:6], Cartesian STO-3G water_frame, neutral singlet.
+# Exact RHF (1e-11 Ha, gradient 1e-9, 200 cycles), no frozen MOs, vhf_df=False,
+# spherical def2-universal-jkfit screening, 100 secant steps at 1e-11 Ha.
+# All conv_inds were one and all independently re-evaluated |F| <= 1e-9 Ha.
+@pytest.mark.parametrize(
+    "nw,eta,expected",
+    [
+        (
+            100,
+            0.001,
+            [
+                -20.03641836683772,
+                -1.186027522245444,
+                -0.6161930079774444,
+                -0.41714949927609657,
+                -0.3307106914411356,
+                0.6088680175697632,
+            ],
+        ),
+        (
+            64,
+            0.002,
+            [
+                -20.036418502553555,
+                -1.186031214723191,
+                -0.6161028566190451,
+                -0.41714954311131297,
+                -0.3307107422747422,
+                0.608867922289993,
+            ],
+        ),
+    ],
+)
+def test_cpu_g0w0_cd_selected_orbitals(nw, eta, expected):
+    frame = water_frame()
+    rhf = atv.scf.RHF("STO-3G", max_iter=200)
+    rhf.set_convergence(1e-11, 1e-9)
+    rhf.calc_energy(frame)
+    assert rhf.converged()
+    energy = frame.meta["energy"]
+    gw = atv.scf.G0W0(rhf)
+    del rhf
+    gc.collect()
+    gw.set_contour(nw=nw, eta_ha=eta)
+    assert (gw.nw, gw.eta_ha) == (nw, eta)
+    qp = gw.solve_cd(list(range(6)))
+    np.testing.assert_allclose(qp, expected, rtol=0, atol=1e-6)
+    assert frame.meta["energy"] == energy
+
+
+def test_cpu_g0w0_cd_rejects_stale_reference_and_recovers():
+    frame = water_frame()
+    rhf = atv.scf.RHF("STO-3G", max_iter=200)
+    rhf.set_convergence(1e-11, 1e-9)
+    gw = atv.scf.G0W0(rhf)
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        gw.solve_cd([0])
+    rhf.calc_energy(frame)
+    with pytest.raises(RuntimeError, match="from_molpy"):
+        rhf.calc_energy(molpy.Frame())
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        gw.run()
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        gw.solve_cd([0])
+    rhf.calc_energy(frame)
+    assert gw.run().converged
+    # Same PySCF 2.15.1 pin above, default grid and reordered LUMO/core/HOMO.
+    np.testing.assert_allclose(
+        gw.solve_cd([5, 0, 4]), [0.6088680175697632, -20.03641836683772, -0.3307106914411356], rtol=0, atol=1e-6
+    )
+
+
+def test_cpu_g0w0_cd_settings_are_read_only_and_validated_together():
+    gw = atv.scf.G0W0(atv.scf.RHF("STO-3G"))
+    assert (gw.nw, gw.eta_ha) == (100, 0.001)
+    with pytest.raises(AttributeError):
+        gw.nw = 64
+    with pytest.raises(AttributeError):
+        gw.eta_ha = 0.002
+    gw.set_contour(64, 0.002)
+    for nw, eta in [(0, 0.001), (-1, 0.001), (5, 0.0), (5, -0.001), (5, np.inf), (5, np.nan)]:
+        with pytest.raises(ValueError, match="eta_ha"):
+            gw.set_contour(nw, eta)
+        assert (gw.nw, gw.eta_ha) == (64, 0.002)
+
+
+def test_cpu_g0w0_cd_rejects_invalid_inputs():
+    rhf = atv.scf.RHF("STO-3G")
+    rhf.calc_energy(water_frame())
+    gw = atv.scf.G0W0(rhf)
+    for ids in ([], [-1], [7]):
+        with pytest.raises(ValueError, match="orbital"):
+            gw.solve_cd(ids)
+    with pytest.raises(ValueError, match="linearized"):
+        atv.scf.G0W0(rhf, linearized=True).solve_cd([0])
+    rhf.set_density_fitting("JK")
+    rhf.calc_energy(water_frame())
+    with pytest.raises(ValueError, match="unfitted"):
+        gw.solve_cd([0])
+    # Changing the next solve's settings cannot turn this fitted density into exact RHF.
+    rhf.set_density_fitting("none")
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        gw.solve_cd([0])
+
+
 def test_cpu_g0w0_keeps_reference_and_returns_read_only_spectrum():
     frame = h2_frame()
     rhf = scf.RHF("STO-3G", tol=1e-12)
@@ -921,12 +1706,23 @@ def test_cpu_g0w0_keeps_reference_and_returns_read_only_spectrum():
     energy = frame.meta["energy"]
     assert atv.scf.G0W0 is scf.G0W0 and atv.scf.G0W0Result is scf.G0W0Result
     gw = scf.G0W0(rhf)
+    explicit = scf.G0W0(rhf, linearized=False)
+    assert not gw.linearized and not explicit.linearized
     del rhf
     gc.collect()
     result = gw.run()
     assert isinstance(result, scf.G0W0Result) and result.converged
     assert frame.meta["energy"] == energy
     assert result.n_occ == 1
+    assert result.z_factors is None
+    np.testing.assert_array_equal(result.qp_energy_ha, explicit.run().qp_energy_ha)
+    # PySCF 2.15.1, same H2 input as above. dRPA.e and the nonzero tdm_p**2
+    # in GWExact.get_sigma_element give one pole per orbital by parity.
+    omega, strength = 1.5708521282783123, 0.0522475674955839
+    occupied, virtual = result.mf_energy_ha
+    qp = np.array(result.qp_energy_ha)
+    distance = qp - [virtual + omega, occupied - omega]
+    np.testing.assert_allclose(qp - result.mf_energy_ha, strength / distance, atol=1e-9, rtol=0)
     assert result.mf_energy_ha == pytest.approx([-0.578553859832, 0.671143491914], abs=1e-5)
     assert result.qp_energy_ha == pytest.approx([-0.596957673490, 0.689547305573], abs=1e-5)
     assert result.gap_ev == pytest.approx(35.007583892680, abs=1e-4)
@@ -1152,6 +1948,175 @@ def test_mp2_hessian_rejects_frozen_and_failed_reference():
         np.testing.assert_array_equal(frame["atoms"][key], values)
 
 
+# PySCF 2.15.1, Cartesian STO-3G, MINAO, symmetry off, doublets (5,4).
+# OH along z at 0.97 Å and H2O+ at water_frame() coordinates in Å.
+# UHF thresholds 1e-12 Ha / 1e-11, DIIS(12,1), no damping, 200 cycles.
+# Canonical UMP2(frozen=0), ucphf.solve(tol=1e-12). Central differences
+# of Gradients.kernel() at ±1e-4 Bohr seeded from the central spin densities.
+# Symmetrized upper triangles in Ha/Bohr² (raw max skew 2.01e-7).
+@pytest.mark.parametrize(
+    "charge, hf_energy, total, s2, upper",
+    [
+        (
+            0,
+            -74.36266919476724,
+            -74.37848003750469,
+            0.7532619423481393,
+            [
+                -0.04030029963,
+                -2.495599699e-8,
+                0.0,
+                0.04030030018,
+                2.496223681e-8,
+                0.0,
+                -0.04030033548,
+                0.0,
+                2.482340815e-8,
+                0.04030033548,
+                0.0,
+                0.7393820768,
+                0.0,
+                0.0,
+                -0.7393820768,
+                -0.04030030073,
+                -2.482964796e-8,
+                0.0,
+                -0.04030033548,
+                0.0,
+                0.7393820769,
+            ],
+        ),
+        (
+            1,
+            -74.65589871362084,
+            -74.68356403970203,
+            0.7552020403312625,
+            [
+                -0.1074039965,
+                0.0,
+                0.0,
+                0.05370209807,
+                0.0,
+                0.0,
+                0.05370209848,
+                0.0,
+                0.0,
+                1.009013376,
+                0.0,
+                0.0,
+                -0.5045066875,
+                0.4323684552,
+                0.0,
+                -0.5045066875,
+                -0.4323684552,
+                0.5931677891,
+                0.0,
+                0.3432675198,
+                -0.2965838953,
+                0.0,
+                -0.3432675198,
+                -0.2965838953,
+                -0.05939113586,
+                0.0,
+                0.0,
+                0.005688937758,
+                0.0,
+                0.0,
+                0.5381942973,
+                -0.3878179874,
+                0.0,
+                -0.03368761022,
+                0.04455046706,
+                0.2832004467,
+                0.0,
+                -0.04455046706,
+                0.01338344944,
+                -0.05939113626,
+                0.0,
+                0.0,
+                0.5381942973,
+                0.3878179874,
+                0.2832004467,
+            ],
+        ),
+    ],
+)
+def test_ump2_hessian_matches_relaxed_gradients(charge, hf_energy, total, s2, upper):
+    if charge:
+        frame = water_frame()
+        for key in ("fx", "fy", "fz"):
+            frame["atoms"].insert(key, np.full(3, 0.25))
+    else:
+        frame = diatomic_frame(0.97, element=8, mass=15.999)
+        frame["atoms"]["atomic_number"] = np.array([8, 1], dtype=np.uint32)
+        frame["atoms"]["mass"] = np.array([15.999, 1.008])
+    saved = {k: np.asarray(frame["atoms"][k]).copy() for k in ("x", "y", "z", "fx", "fy", "fz")}
+    ref = atv.scf.UHF("STO-3G", 5, 4, charge=charge, tol=1e-12, max_iter=200)
+    ref.set_init_guess("minao")
+    ref.set_convergence(1e-12, residual=1e-11)
+    ref.set_diis(6, start=1)
+    ref.set_damping(0)
+    driver = atv.scf.MP2Hessian(atv.scf.MP2(ref))
+    h = driver.run(frame)
+    n = 3 * len(saved["x"])
+    assert h.shape == (n, n) and np.isfinite(h).all()
+    np.testing.assert_array_equal(h, h.T)
+    expected = np.zeros_like(h)
+    i, j = np.triu_indices(n)
+    expected[i, j] = expected[j, i] = upper
+    scale = 27.211386245988 * 1.8897261245650618**2
+    np.testing.assert_allclose(h / scale, expected, atol=1e-5, rtol=0)
+    for key, values in saved.items():
+        np.testing.assert_array_equal(frame["atoms"][key], values)
+    assert ref.converged() and (ref.n_alpha, ref.n_beta) == (5, 4)
+    assert ref.spin_square() == pytest.approx(s2, abs=1e-7)
+    assert ref.energy() == pytest.approx(hf_energy, abs=1e-7)
+    energy = frame.meta["energy"]
+    assert energy / 27.211386245988 == pytest.approx(total, abs=1e-7)
+    assert atv.scf.UMP2(ref).calc_energy(frame).e_tot == pytest.approx(energy / 27.211386245988, abs=1e-10)
+    del ref
+    gc.collect()
+    frame["atoms"]["z"] = saved["z"] + 0.01 * np.arange(n // 3)
+    assert not np.allclose(driver.run(frame), h)
+    frame["atoms"]["z"] = saved["z"]
+    frame.meta["units_style"] = "real"
+    converted = driver.run(frame)
+    del driver
+    np.testing.assert_allclose(converted / scale, expected, atol=1e-5, rtol=0)
+    assert frame.meta["energy"] == pytest.approx(energy * 23.060547830619, abs=1e-8)
+
+
+def test_ump2_hessian_requires_virtuals_in_both_spins():
+    # H2- in STO-3G fills both alpha orbitals. The energy is still defined.
+    frame = h2_frame()
+    mp = atv.scf.MP2(atv.scf.UHF("STO-3G", 2, 1, charge=-1))
+    assert np.isfinite(mp.calc_energy(frame).e_tot)
+    with pytest.raises(ValueError, match="each spin needs n_virt"):
+        atv.scf.MP2Hessian(mp).run(frame)
+
+
+def test_ump2_hessian_rejects_unsupported_and_failed_references():
+    with pytest.raises(TypeError):
+        atv.scf.MP2Hessian(atv.scf.MP2(atv.scf.ROHF("STO-3G", 5, 4, charge=1)))
+    frame = water_frame()
+    frame.meta["energy"] = -314.15
+    saved = np.asarray(frame["atoms"]["z"]).copy()
+    mp = atv.scf.UMP2(atv.scf.UHF("STO-3G", 5, 4, charge=1, max_iter=1))
+    driver = atv.scf.MP2Hessian(mp)
+    mp.set_frozen(1)
+    with pytest.raises(ValueError, match="frozen"):
+        driver.run(frame)
+    mp.set_frozen(0)
+    mp.set_spin_scaling(1, 0)
+    with pytest.raises(ValueError, match="unscaled"):
+        driver.run(frame)
+    mp.set_spin_scaling(1, 1)
+    with pytest.raises(ValueError, match="converge"):
+        driver.run(frame)
+    assert frame.meta["energy"] == -314.15
+    np.testing.assert_array_equal(frame["atoms"]["z"], saved)
+
+
 def test_stability_reads_latest_reference_and_owns_results():
     rhf = scf.RHF("STO-3G")
     analysis = scf.Stability(rhf)
@@ -1346,10 +2311,103 @@ def test_adc_rejects_invalid_projection_and_root_counts():
             adc.ip_adc2(count)
         with pytest.raises(ValueError, match="core"):
             adc.cvs_ip_adc2(count)
+        with pytest.raises(ValueError, match="core"):
+            adc.cvs_ip_adc2x(count)
     assert len(adc.cvs_ip_adc2(1, n_states=2).energy_ev) == 2
     for count in (0, 3):
         with pytest.raises(ValueError, match="n_states"):
             adc.cvs_ip_adc2(1, count)
+        with pytest.raises(ValueError, match="n_states"):
+            adc.cvs_ip_adc2x(1, count)
+
+
+# PySCF 2.15.1, Cartesian STO-3G, RHF tol 1e-11, gradient 1e-9.
+# ADC(method='adc(2)-x', method_type='ip', ncvs=c, frozen=None),
+# compute_properties=False, approx_trans_moments=True, residual 1e-9.
+# All eigenvalues of kernel(nroots=d), sorted and multiplied by 27.211386245988.
+@pytest.mark.parametrize(
+    "molecule,counts,correlation",
+    [("h2o", (1,), -0.03554565164401797), ("h2co", (1, 2), -0.11721403007640908)],
+)
+def test_cvs_ip_adc2x_full_spectrum_and_lowest_roots(molecule, counts, correlation):
+    if molecule == "h2o":
+        frame = water_frame()
+    else:
+        frame = molpy.Frame()
+        frame.meta["units_style"] = "electronic"
+        frame.box = molpy.Box.cube(30.0)
+        atoms = molpy.Block()
+        atoms.insert("atomic_number", np.array([6, 8, 1, 1], dtype=np.uint32))
+        atoms.insert("mass", np.array([12.0, 16.0, 1.0, 1.0]))
+        atoms.insert("x", np.zeros(4))
+        atoms.insert("y", np.array([0.0, 0.0, 0.943, -0.943]))
+        atoms.insert("z", np.array([0.0, 1.21, -0.587, -0.587]))
+        frame["atoms"] = atoms
+    rhf = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=200)
+    rhf.set_convergence(rhf.tol, residual=1e-9)
+    rhf.calc_energy(frame)
+    assert rhf.converged()
+    energy = frame.meta["energy"]
+    adc = atv.scf.ADC(rhf)
+    del rhf
+    gc.collect()
+    root = Path(__file__).resolve().parents[2] / "tests/data/reference"
+    for c in counts:
+        expected = np.load(root / f"cvs_ip_adc2x_{molecule}_{c}.npy")
+        result = adc.cvs_ip_adc2x(n_core=c, n_states=len(expected))
+        assert isinstance(result, atv.scf.IPADC2Result)
+        np.testing.assert_allclose(result.energy_ev, expected, rtol=0, atol=1e-5)
+        assert result.e_corr_mp2_ha == pytest.approx(correlation, abs=1e-8, rel=0)
+        np.testing.assert_allclose(adc.cvs_ip_adc2x(c).energy_ev, expected[:1], rtol=0, atol=1e-5)
+        np.testing.assert_allclose(adc.cvs_ip_adc2x(c, 3).energy_ev, expected[:3], rtol=0, atol=1e-5)
+        with pytest.raises(ValueError, match="n_states"):
+            adc.cvs_ip_adc2x(c, len(expected) + 1)
+    assert frame.meta["energy"] == energy
+
+
+# PySCF 2.15.1, water_frame geometries 4 Å apart along x, Cartesian
+# STO-3G, RHF 1e-11/1e-9. All-electron IP-ADC(2)-x, ncvs=waters, no properties,
+# approximate transition moments, residual 1e-9. Lowest sorted energies from
+# kernel(nroots=d)[0] in Ha times 27.211386245988 for d=146, 489 and 1156.
+@pytest.mark.parametrize(
+    "waters,expected",
+    [
+        (
+            2,
+            [
+                541.6240184756381,
+                541.6240613490911,
+                556.121461006588,
+                556.1214739938175,
+                557.7945450147807,
+                557.7945484123079,
+                557.8249151105251,
+                557.8249277133808,
+                558.0304039386187,
+                558.0304092461324,
+            ],
+        ),
+        (3, [541.6027876762492, 541.620992369261, 541.6209925734388, 556.029066445554, 556.0290664505877]),
+        (4, [541.5997281218253, 541.5997709776764, 541.6200590091236, 541.6200590099362, 555.9856335579623]),
+    ],
+)
+def test_cvs_ip_adc2x_partial_spectra_include_both_satellite_partners(waters, expected):
+    frame = water_frame()
+    atoms = molpy.Block()
+    for key in ("atomic_number", "mass", "x", "y", "z"):
+        values = np.tile(frame["atoms"][key], waters)
+        if key == "x":
+            values += np.repeat(4.0 * np.arange(waters), 3)
+        atoms.insert(key, values)
+    frame["atoms"] = atoms
+    rhf = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=200)
+    rhf.set_convergence(rhf.tol, residual=1e-9)
+    rhf.calc_energy(frame)
+    assert rhf.converged()
+    adc = atv.scf.ADC(rhf)
+    for count in range(1, len(expected) + 1):
+        roots = adc.cvs_ip_adc2x(n_core=waters, n_states=count).energy_ev
+        np.testing.assert_allclose(roots, expected[:count], rtol=0, atol=1e-5)
 
 
 def test_ea_adc2_reads_latest_retained_reference():

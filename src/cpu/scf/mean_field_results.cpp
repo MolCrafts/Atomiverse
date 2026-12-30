@@ -41,13 +41,13 @@ bool MeanFieldMethod<D>::level_shift_active_() const
 template <typename D>
 void MeanFieldMethod<D>::canonicalize_converged_(const internal::IntegralView& ints)
 {
-    // KS retains the unmodified physical Fock. HF level shifts
-    // and the SOSCF finish use the existing unshifted canonicalization below.
-    if (!is_hf_ && spin_ != SpinType::RestrictedOpen && mom_ == MomStyle::Off)
+    // A stationary occupied projector does not constrain the eigenvalues
+    // of the extrapolated Fock, particularly for an empty spin channel.
+    // Keep the accepted density and diagonalize the physical blocks for
+    // response. Shifted and SOSCF HF finishes rediagonalize below.
+    const bool ordinary_uhf = std::is_same_v<D, UHF> && !level_shift_active_() && !soscf_active_;
+    if ((!is_hf_ || ordinary_uhf) && spin_ != SpinType::RestrictedOpen && mom_ == MomStyle::Off)
     {
-        // KS energy convergence does not constrain the eigenvalues of a DIIS
-        // extrapolate. Publish the physical operator already built by this
-        // solve, retaining the accepted occupied projector for Pulay forces.
         internal::semicanonicalize(fock_stage_->physical_alpha_, C_alpha_, eig_alpha_, n_alpha_);
         if (restricted_)
         {
@@ -129,31 +129,49 @@ void MeanFieldMethod<D>::publish_determinant_()
 template <typename D>
 void MeanFieldMethod<D>::compute_gradient_(const Frame& frame, bool did_converge)
 {
-    if (ri_ != RI::None)
+    const bool fitted = ri_ != RI::None || coulomb_ == Coulomb::RI;
+    bool molecular_hf = std::is_same_v<D, UHF>;
+    if constexpr (std::is_same_v<D, RHF>)
+        molecular_hf = !static_cast<const D*>(this)->periodic();
+    if (fitted && (ri_ != RI::JK || !molecular_hf))
     {
-        throw std::runtime_error("MeanFieldMethod: analytic forces are not wired for RI "
-                                 "(density fitting) — the gradient of the fitted energy "
-                                 "needs the 2-/3-center derivative integrals (a later "
-                                 "link). Use set_density_fitting(RI::None) for forces.");
+        throw std::runtime_error(
+            "MeanFieldMethod: analytic forces with density fitting require molecular RHF or UHF and RI::JK.");
     }
     // The D4 flag carries into the gradient: `e_total_` above
     // already includes E_disp, so the force must include −∂E_disp/∂R.
-    internal::ScfGradient gradient{method_,   spin_,      xc_type_,    grid_level_,
-                                   n_radial_, n_angular_, dispersion_, xc_functional_.get()};
+    internal::ScfGradient gradient{method_,        spin_,      xc_type_,    grid_level_,
+                                   n_radial_,      n_angular_, dispersion_, xc_functional_.get(),
+                                   exact_exchange_};
     // Fresh view after env (embed/field/solvent) was written onto storage —
     // IntegralView scalars (V_nuc, embed_self_energy, …) are by value and
     // the prologue view is stale for those; refs alone are not enough.
     // DIIS can change orbital energies even at a stationary projector.
     // Contract the physical Fock in the accepted occupied space for the
     // Pulay weight. Shifted and SOSCF finishes already rediagonalize.
-    bool molecular_aufbau_rhf = false;
-    if constexpr (std::is_same_v<D, RHF>)
-        molecular_aufbau_rhf = did_converge && mom_ == MomStyle::Off && !static_cast<const D*>(this)->periodic();
-    if (molecular_aufbau_rhf && !level_shift_active_() && !soscf_active_)
+    const bool molecular_aufbau = molecular_hf && did_converge && mom_ == MomStyle::Off;
+    if (fitted || (molecular_aufbau && !level_shift_active_() && !soscf_active_))
     {
-        const RealMatrix occupied = xt::view(C_alpha_, xt::all(), xt::range(0, n_alpha_));
-        last_grad_ = gradient.compute_at_density(frame, integral_view_(), occupied, fock_stage_->physical_alpha_, {},
-                                                 {}, e_total_);
+        const auto ints = integral_view_();
+        const auto occupied = [&](const RealMatrix& C, int count, const auto& selection) -> RealMatrix {
+            if (mom_ != MomStyle::Off)
+                return selection.occupied;
+            return xt::view(C, xt::all(), xt::range(0, count));
+        };
+        auto alpha = occupied(C_alpha_, n_alpha_, density_stage_->alpha_);
+        auto beta = restricted_ ? RealMatrix{} : occupied(C_beta_, n_beta_, density_stage_->beta_);
+        // The multiplier contraction allows an empty second channel.
+        const bool reverse = !restricted_ && n_alpha_ == 0;
+        if (reverse)
+            std::swap(alpha, beta);
+        const auto& fa = reverse ? fock_stage_->physical_beta_ : fock_stage_->physical_alpha_;
+        const auto& fb = reverse ? fock_stage_->physical_alpha_ : fock_stage_->physical_beta_;
+        xt::xtensor<double, 2> two_e;
+        if (fitted)
+            two_e = fock_stage_->hamiltonian_.fit().jk_gradient(ints, alpha, restricted_ ? nullptr : &beta);
+        const RealMatrix empty;
+        last_grad_ = gradient.compute_at_density(frame, ints, alpha, fa, beta, restricted_ ? empty : fb, e_total_,
+                                                 fitted ? &two_e : nullptr);
     }
     else
     {
@@ -161,7 +179,7 @@ void MeanFieldMethod<D>::compute_gradient_(const Frame& frame, bool did_converge
     }
     if constexpr (std::is_same_v<D, RHF>)
     {
-        if (molecular_aufbau_rhf && external_field_ == std::array<double, 3>{} && point_charges_.empty() &&
+        if (molecular_aufbau && external_field_ == std::array<double, 3>{} && point_charges_.empty() &&
             ghost_atoms_.empty() && solvent_eps_ == 0)
         {
             for (int d = 0; d < 3; ++d)

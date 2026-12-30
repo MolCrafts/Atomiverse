@@ -8,6 +8,7 @@
 #include <cmath>
 #include <gtest/gtest.h>
 #include <omp.h>
+#include <stdexcept>
 
 #include <xtensor/views/xview.hpp>
 
@@ -16,6 +17,7 @@
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
+#include "hessian_helpers.h"
 
 using namespace ATV;
 using cpu::scf::BasisSet;
@@ -47,6 +49,27 @@ cpu::Frame water()
 }
 
 } // namespace
+
+TEST(IntegralDerivPack, ConstructorRejectsMissingCartesianOwner)
+{
+    cpu::scf::internal::IntegralWorkspace ints(water(), BasisSet::Def2SVP);
+    ints.shell_atom.pop_back();
+    EXPECT_THROW((void)cpu::scf::IntegralDerivPack{ints}, std::runtime_error);
+}
+
+TEST(IntegralSecondDerivPack, ConstructorRejectsNegativeOwner)
+{
+    cpu::scf::internal::IntegralWorkspace ints(water(), BasisSet::STO3G);
+    ints.shell_atom.front() = -1;
+    EXPECT_THROW((void)cpu::scf::IntegralSecondDerivPack{ints}, std::runtime_error);
+}
+
+TEST(IntegralDerivatives, PvpNuclearDerivRejectsOwnerPastLastAtom)
+{
+    cpu::scf::internal::IntegralWorkspace ints(water(), BasisSet::STO3G);
+    ints.shell_atom.back() = static_cast<int>(ints.atoms.size());
+    EXPECT_THROW(cpu::scf::pvp_nuclear_deriv(ints), std::runtime_error);
+}
 
 /// The spherical derivative pack reports spherical AO dimensions —
 /// dS/dT/dV collapse to n_sph (24 for H2O/def2-SVP), not n_cart (25).
@@ -277,4 +300,45 @@ TEST(IntegralDerivatives, AccumulateTwoElectronGradientMatchesOrderedSpinorSum)
         }
     }
     EXPECT_NEAR(grad(1, 1), expected, 1e-8);
+}
+
+// PySCF 2.15.1, hessian_water in Å converted with 1.8897261245650618,
+// real harmonics, int1e_ipovlpip and Hessian.hcore_generator()(0,1).
+// For these two distinct centers both overlap derivative signs cancel.
+TEST(IntegralSecondDerivPack, ConstructorProjectsMixedDerivativesOfPureDAndF)
+{
+    const auto check = [](BasisSet basis, int i, int j, double overlap, double core) {
+        const cpu::scf::internal::IntegralWorkspace ints{atv_test::hessian_water(), basis};
+        const cpu::scf::IntegralSecondDerivPack d{ints};
+        ASSERT_EQ(d.n_basis, ints.n_basis);
+        ASSERT_EQ(d.d2S.shape(5), static_cast<std::size_t>(ints.n_basis));
+        EXPECT_NEAR(d.d2S(0, 1, 1, 2, i, j), overlap, 1e-10);
+        EXPECT_NEAR(d.d2T(0, 1, 1, 2, j, i) + d.d2V(0, 1, 1, 2, j, i), core, 1e-9);
+    };
+    // O 3d(z²) and O 4f(m=0), respectively, against the first H 1s.
+    check(BasisSet::Def2SVP, 11, 14, -0.08561263931068819, 0.5518154001595765);
+    check(BasisSet::Def2TZVP, 27, 31, 0.20148939794575205, -0.9834256011127238);
+}
+
+// PySCF 2.15.1, H at 0 and 1 bohr along x, Cartesian primitive
+// x^4 exp(-r²/2) at the origin, second nucleus as rinv centre.
+// -2 (int1e_ipipprinvp + int1e_ipprinvpip)[xx,0,0] / gto_norm(4,.5)^2.
+// Both basis legs move together. Two momentum and two nuclear derivatives
+// require degree 12 and seven quadrature roots.
+TEST(IntegralSecondDerivPack, ConstructorAccumulatesBothGFunctionsOnOneOwner)
+{
+    cpu::scf::internal::IntegralWorkspace ints;
+    ints.atoms = {{1, {0, 0, 0}}, {1, {1, 0, 0}}};
+    ints.n_basis = ints.n_basis_cart = 1;
+    const double alpha = 0.5;
+    const double coeff = 1.;
+    ints.shells = {{1, &alpha, &coeff, {0, 0, 0}, 4, 0}};
+    ints.shell_atom = {0};
+    EXPECT_EQ(cpu::scf::IntegralSecondDerivPack{ints}.d2W.size(), 0U);
+    ints.W = xt::zeros<double>({1, 1});
+    const cpu::scf::IntegralSecondDerivPack d{ints};
+    constexpr double xx = 14.03759469474087;
+    EXPECT_NEAR(d.d2W(0, 0, 0, 0, 0, 0), xx, 1e-10);
+    EXPECT_NEAR(d.d2W(1, 0, 1, 0, 0, 0), xx, 1e-10);
+    EXPECT_NEAR(d.d2W(0, 0, 1, 0, 0, 0), -xx, 1e-10);
 }

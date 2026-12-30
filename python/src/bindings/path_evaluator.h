@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
 #include <span>
 #include <stdexcept>
@@ -31,6 +32,12 @@ class PythonEvaluator final : public cpu::Potential
     PythonEvaluator(const nb::callable& function, const nb::object& input) : function_(&function), input_(&input) {}
     [[nodiscard]] std::string name() const override { return "python_evaluator"; }
 
+    void build(const cpu::BuildContext& ctx) override
+    {
+        missing_.assign(ctx.frame.nlocal(), std::numeric_limits<double>::quiet_NaN());
+        column_.resize(missing_.size());
+    }
+
     void launch(const cpu::LaunchContext& ctx) override
     {
         nb::gil_scoped_acquire acquire;
@@ -38,21 +45,41 @@ class PythonEvaluator final : public cpu::Potential
         const size_t n = f.nlocal();
         nb::object copy = input_->attr("copy")();
         auto ref = borrow_molpy_frame(copy);
-        const std::vector<double> missing(n, std::numeric_limits<double>::quiet_NaN());
-        std::vector<double> column(n);
+        if (n != missing_.size())
+            throw std::invalid_argument("The evaluator atom count changed");
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         {
-            std::copy_n(f.span(key).data(), n, column.begin());
-            molrs::frame_set_column_f64(*ref, key.block, key.key, {column.data(), n});
+            std::copy_n(f.span(key).data(), n, column_.begin());
+            molrs::frame_set_column_f64(*ref, key.block, key.key, {column_.data(), n});
         }
         for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
-            molrs::frame_set_column_f64(*ref, key.block, key.key, {missing.data(), n});
+            molrs::frame_set_column_f64(*ref, key.block, key.key, {missing_.data(), n});
         nb::object meta = copy.attr("meta");
-        meta["energy"] = missing[0];
+        meta["energy"] = std::numeric_limits<double>::quiet_NaN();
         if (nb::cast<bool>(meta.attr("__contains__")("stress")))
             meta.attr("__delitem__")("stress");
         (*function_)(copy);
-        require_same_atoms(f, *ref);
+        // The callback can replace columns. Borrow only after it returns and
+        // keep the current view alive until the next read. The bridge still
+        // handles other layouts, missing fields and dtype errors.
+        nb::object atoms;
+        if (copy.type().is(nb::module_::import_("molpy").attr("Frame")) && molrs::frame_has_block(*ref, "atoms"))
+            atoms = copy["atoms"];
+        nb::ndarray<nb::numpy, const double, nb::ndim<1>, nb::c_contig, nb::device::cpu> view;
+        ::rust::Vec<double> owned;
+        const auto read = [&](const char* key) -> std::span<const double> {
+            if (atoms.is_valid() && nb::cast<bool>(atoms.attr("__contains__")(key)) &&
+                nb::try_cast(atoms[key], view, false))
+                return {view.data(), view.size()};
+            owned = molrs::frame_column_f64(*ref, "atoms", key);
+            return {owned.data(), owned.size()};
+        };
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        {
+            if (!std::ranges::equal(read(key.key), std::span(f.span(key).data(), n)))
+                throw std::invalid_argument("The evaluator moved atoms");
+        }
+        require_same_identity(*ref);
         meta = copy.attr("meta");
         if (!nb::object(meta.attr("get")("units_style"))
                  .equal(nb::object(input_->attr("meta").attr("get")("units_style"))))
@@ -70,24 +97,18 @@ class PythonEvaluator final : public cpu::Potential
         }
         for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
         {
-            const auto values = molrs::frame_column_f64(*ref, key.block, key.key);
+            const auto values = read(key.key);
             if (values.size() != n || !std::ranges::all_of(values, [](double v) { return std::isfinite(v); }))
                 throw std::invalid_argument("The evaluator must set finite forces atoms fx, fy, fz");
-            auto out = f.span(key);
+            auto* out = f.span(key).data();
             for (size_t i = 0; i < n; ++i)
                 out[i] += values[i];
         }
     }
 
   private:
-    void require_same_atoms(const cpu::Frame& f, const molrs::FrameRef& result) const
+    void require_same_identity(const molrs::FrameRef& result) const
     {
-        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
-        {
-            if (!std::ranges::equal(molrs::frame_column_f64(result, key.block, key.key),
-                                    std::span(f.span(key).data(), f.nlocal())))
-                throw std::invalid_argument("The evaluator moved atoms");
-        }
         const auto input = borrow_molpy_frame(*input_);
         const auto changed = [&](const char* key, auto read) {
             const bool present = has_molpy_column(*input, "atoms", key);
@@ -102,6 +123,7 @@ class PythonEvaluator final : public cpu::Potential
 
     const nb::callable* function_;
     const nb::object* input_;
+    std::vector<double> missing_, column_;
 };
 
 template <class Handle>

@@ -17,14 +17,15 @@ arguments and `set_*` calls (no `*Config` bag, no factory). Energies land on
 - Coulomb is always a separate component (`cpu::PairCoulCut`, or `CoulLong` +
   a reciprocal partner).
 
-For backend coverage see the [force-field roadmap](../../roadmap/force-fields.md).
+For backend coverage see the [force-field roadmap](../../roadmap/force-fields.md)
+and [moving walls](../../roadmap/molecular-dynamics.md#4-nonequilibrium).
 
 Record of the comparison with the reference program: [`regressions/forcefield/pair-styles/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/pair-styles).
 
 ## Common setup
 
 - **Build:** every section requires `-DATV_BUILD_POTENTIALS=ON`.
-- **Reference: LAMMPS** for every section, version **30 Mar 2026 -
+- **Reference: LAMMPS** unless specified otherwise, version **30 Mar 2026 -
   Development**, `units metal` (eV, Å), `run 0`, thermo PE + forces dumped with
   `%.16e`. Each pin is also checked against an independent analytic evaluation
   of the same algebra. See also the
@@ -391,6 +392,151 @@ the positive axis (eV/Å here), opposite to the sum of that face's forces
 on local atoms. It starts at zero and updates after each successful
 face evaluation. Drivers retain registered faces. Use a single rank
 without the MPI launcher.
+
+## Compress a slab with moving LJ 9-3 walls
+
+Give each face a `ramp=(stop, first, last)` to move it linearly from
+`wall_pos` to `stop` in run length units. The example moves both faces
+inward by 0.2 over four Verlet steps and leaves the box unchanged.
+Register each face once with `md.set_observer(face)`. This works for
+moving 9-3 faces on CPU and fixed faces on CPU or CUDA. The CPU example
+below uses the equivalent `md.set_evaluator(face)`. On CPU, the read-only
+`face.ramp` returns the schedule tuple or `None` for a fixed face.
+
+The reference for moving walls is LAMMPS 22 Jul 2025 Update 4 with
+`units lj`, `fix wall/lj93` and variable coordinates in box units.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12, pbc=[False, True, True])
+atoms = molpy.Block()
+atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+atoms.insert("mass", np.ones(2))
+for key, values in zip("xyz", ([2.95, 8.8], [3.0, 6.0], [3.0, 6.0])):
+    atoms.insert(key, np.array(values))
+    atoms.insert("v" + key, np.zeros(2))
+frame["atoms"] = atoms
+
+md = atv.md.MD(units="lj")
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
+low = atv.md.FixWallLJ93(0, -1, 2, 0.5, 1, 2.5, ramp=(2.2, 0, 4))
+high = atv.md.FixWallLJ93(0, 1, 10, 0.75, 1, 2.5, ramp=(9.8, 0, 4))
+print(low.ramp, high.ramp)
+md.set_evaluator(low)
+md.set_evaluator(high)
+for steps in (0, 2, 2):
+    md.run(frame, steps)
+    print(frame.meta["energy"], low.last_reaction, high.last_reaction)
+```
+
+Use a single rank and integer steps with `0 <= first < last`. The face
+holds its initial position through `first` and its final position from
+`last` onward. A zero-step run evaluates the current position. Successive
+runs on the same frame continue the schedule. A fresh frame starts at
+step zero and `Evaluate` uses the starting plane. Keep the other axes
+periodic unless they also have confinement. Choose the timestep and wall
+speed so no atom touches or crosses either face.
+
+Only the plane position changes. The reported potential includes the
+instantaneous shifted wall energy. It excludes accumulated compression
+work, so the driven system need not conserve energy.
+
+## Fixed harmonic wall
+
+Use `atv.md.FixWallHarmonic` to repel atoms near a fixed plane. For example,
+a particle at \(x=9.5\) is 1.5 length units above this lower wall.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(16, pbc=[False, True, True])
+atoms = molpy.Block()
+atoms.insert("type_id", np.ones(1, dtype=np.uint32))
+for key, value in zip(("x", "y", "z", "mass"), (9.5, 8.0, 8.0, 1.0)):
+    atoms.insert(key, np.array([value]))
+frame["atoms"] = atoms
+
+wall = atv.md.FixWallHarmonic(axis=0, side=-1, wall_pos=8, epsilon=1.25, cutoff=4)
+point = atv.Evaluate(units="lj")
+point.set_evaluator(wall)
+point.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"][0], wall.last_reaction)
+# 7.8125  6.25  -6.25
+```
+
+The five constructor arguments are read-only properties. For example,
+`wall.wall_pos` is 8 and `wall.cutoff` is 4 in the run's length units.
+
+Choose axis 0, 1 or 2 for x, y or z. With plane coordinate \(p\) and
+side \(s=-1\) (low) or \(+1\) (high), the inward distance is
+\(d=s(p-x_a)\). For \(0<d<c\), the energy is \(\epsilon(c-d)^2\),
+the axial force is \(-2s\epsilon(c-d)\), and the normal virial is
+\(2\epsilon d(c-d)\). Energy and force vanish at and beyond the cutoff
+\(c\). Supply finite lengths for the plane and positive cutoff, and a
+positive finite `epsilon` in energy per length squared. Contact or
+penetration raises an error before this face adds any force.
+
+For dynamics, register each face with `MD.set_evaluator` on a single
+rank. The wall acts before the first Verlet kick and after each force
+evaluation. Use a nonperiodic normal axis for confinement. A periodic
+axis still wraps positions. Read `last_reaction` on each face for the
+opposite of its total force on the atoms, in run force units.
+
+## Fixed spherical and cylindrical walls
+
+`FixWallRegion` confines atoms inside (`"in"`) or outside (`"out"`) a sphere.
+Set `axis=0`, `1` or `2` for an infinite cylinder through `center` parallel to
+x, y or z. The wall uses Cartesian coordinates without periodic imaging.
+Run on a single rank. Register the same kind of evaluator with
+`atv.md.MD.set_evaluator` for velocity Verlet, including the first kick.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("type_id", np.zeros(1, dtype=np.uint64))
+for key, value in zip(("x", "y", "z", "mass"), (13.0, 6.0, 11.25, 1.0), strict=True):
+    atoms.insert(key, np.array([value]))
+frame["atoms"] = atoms
+
+wall = atv.md.FixWallRegion((10, 10, 10), 4.5, "out", epsilon=2.5, cutoff=2, axis=2)
+point = atv.Evaluate(units="lj")
+point.set_evaluator(wall)
+point.run(frame)
+print(wall.distance((13, 6, 11.25)), wall.last_energy, wall.last_reaction)
+```
+
+Here the gap is 0.5, the energy is 5.625 and the wall feels the reaction
+`(-4.5, 6, 0)`, opposite the sum of its forces on the atoms. Pass a positive
+`group_mask` to select atoms sharing any bit with the nonnegative
+`atoms.group_mask` column. By default the wall acts on every owned atom.
+To change membership between Verlet runs, edit `frame["atoms"]["group_mask"]`
+on the same Frame. The wall uses the new selection before the next half-kick.
+Every other component in the run must also accept changes to atom identity.
+
+For radial distance \(\rho\) from the centre or axis and radius \(R\),
+`distance` returns \(d=s(\rho-R)\) in run lengths, with \(s=-1\) inside and
+\(s=1\) outside. A selected atom at \(d\le0\) raises an error before the wall
+adds forces. Within the positive cutoff \(c\), the wall adds
+\(U=\epsilon(c-d)^2\) and \(\mathbf F=2\epsilon(c-d)\nabla d\), where
+\(\epsilon>0\) has units of energy per length squared. Both vanish at and
+beyond the cutoff and at the interior centre or axis, where the radial
+direction is undefined. The contact virial is
+\(\mathbf F\otimes(d\nabla d)\).
 
 ## Fixed Morse wall
 

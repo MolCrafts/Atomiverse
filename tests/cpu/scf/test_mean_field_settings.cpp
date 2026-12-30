@@ -48,6 +48,19 @@ TEST(MeanFieldMethod, SettersRejectValuesOutOfRange)
     EXPECT_TRUE(rhf.point_charges().empty());
 }
 
+TEST(MeanFieldMethod, SetGridRejectsUntabulatedShellsWithoutChangingCounts)
+{
+    UKS method{BasisSet::STO3G, 5, 4, cpu::xc::XCType::LSDA, 1};
+    method.set_grid(99, 770);
+    for (int angular : {1, 700, 771})
+    {
+        EXPECT_THROW(method.set_grid(50, angular), std::invalid_argument);
+        EXPECT_EQ(method.grid_level(), GridLevel::SG0);
+        EXPECT_EQ(method.n_radial(), 99);
+        EXPECT_EQ(method.n_angular(), 770);
+    }
+}
+
 TEST(MeanFieldMethod, ResidualToleranceFollowsEnergyTolerance)
 {
     RHF rhf{BasisSet::STO3G};

@@ -32,9 +32,27 @@ extern "C"
     // Real nonsymmetric eigenproblem.
     void dgeev_(const char* jobvl, const char* jobvr, const int* n, double* a, const int* lda, double* wr, double* wi,
                 double* vl, const int* ldvl, double* vr, const int* ldvr, double* work, const int* lwork, int* info);
+    // Pivoted symmetric solves.
+    void dsysv_(const char* uplo, const int* n, const int* nrhs, double* a, const int* lda, int* ipiv, double* b,
+                const int* ldb, double* work, const int* lwork, int* info);
+    void dsytrs_(const char* uplo, const int* n, const int* nrhs, const double* a, const int* lda, const int* ipiv,
+                 double* b, const int* ldb, int* info);
+    void zsysv_(const char* uplo, const int* n, const int* nrhs, double* a, const int* lda, int* ipiv, double* b,
+                const int* ldb, double* work, const int* lwork, int* info);
+    // Complex Schur decomposition, with optional eigenvalue ordering.
+    void zgees_(const char* jobvs, const char* sort, int (*select)(const double*), const int* n, double* a,
+                const int* lda, int* sdim, double* w, double* vs, const int* ldvs, double* work, const int* lwork,
+                double* rwork, int* bwork, int* info);
     // Complex Hermitian eigenproblem.
     void zheevd_(const char* jobz, const char* uplo, const int* n, double* a, const int* lda, double* w, double* work,
                  const int* lwork, double* rwork, const int* lrwork, int* iwork, const int* liwork, int* info);
+    void zhetrd_(const char* uplo, const int* n, double* a, const int* lda, double* d, double* e, double* tau,
+                 double* work, const int* lwork, int* info);
+    void zstedc_(const char* compz, const int* n, double* d, double* e, double* z, const int* ldz, double* work,
+                 const int* lwork, double* rwork, const int* lrwork, int* iwork, const int* liwork, int* info);
+    void zunmtr_(const char* side, const char* uplo, const char* trans, const int* m, const int* n, const double* a,
+                 const int* lda, const double* tau, double* c, const int* ldc, double* work, const int* lwork,
+                 int* info);
     // The separate steps of a generalized symmetric solve.
     void dpotrf_(const char* uplo, const int* n, double* a, const int* lda, int* info);
     void dsygst_(const int* itype, const char* uplo, const int* n, double* a, const int* lda, const double* b,

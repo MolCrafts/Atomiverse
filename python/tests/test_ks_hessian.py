@@ -58,16 +58,16 @@ if extension_available() and hasattr(_cpp, "RKS"):
         # H2 has twelve displacements, plus the initial and restored reference.
         assert re.findall(r"cache_bytes=(\d+)", log.out + log.err) == ["0"] * 14
 
-    @pytest.mark.parametrize("unrestricted", [False, True])
+    @pytest.mark.parametrize("unrestricted,xc,solves", [(False, "LSDA", 14), (True, "LSDA", 1), (True, "PBE", 14)])
     @pytest.mark.parametrize("shift", [0.0, 0.2])
-    def test_hessian_propagates_level_shift(molecule, unrestricted, shift, capfd):
-        method = UKS("STO-3G", 1, 1, "LSDA") if unrestricted else RKS("STO-3G", "LSDA")
+    def test_hessian_propagates_level_shift(molecule, unrestricted, xc, solves, shift, capfd):
+        method = UKS("STO-3G", 1, 1, xc) if unrestricted else RKS("STO-3G", xc)
         method.set_level_shift(shift)
         Hessian(method).run(molecule)
         log = capfd.readouterr()
         # The converged Hessian alone cannot reveal a dropped virtual shift.
         shifts = re.findall(r"level_shift_ha=([0-9.eE+-]+)", log.out + log.err)
-        assert [float(value) for value in shifts] == [shift] * 14
+        assert [float(value) for value in shifts] == [shift] * solves
 
     def test_hessian_requires_frame():
         with pytest.raises(RuntimeError, match=r"molpy\.Frame"):

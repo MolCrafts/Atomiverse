@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -66,13 +67,14 @@ double error(const Frame& frame, const Unknown& unknown, int axis, double at_zer
 
 /// Run a spoiled pulled cube and expect `reason` in the message.
 template <typename Exception>
-void expect_rejects(const std::string& reason, const std::function<void(Frame&)>& spoil)
+void expect_rejects(const std::string& reason, const std::function<void(Frame&)>& spoil,
+                    const StaticProblem& model = elasticity(kElements[0]))
 {
     Frame frame = pulled_cube(LinearTetrahedron{}, 0);
     spoil(frame);
     try
     {
-        elasticity(kElements[0]).run(frame);
+        model.run(frame);
         FAIL() << "accepted: " << reason;
     }
     catch (const Exception& caught)
@@ -158,6 +160,37 @@ TEST(StaticProblem, RunKeepsHeldValues)
         EXPECT_EQ(value[n], n);
 }
 
+TEST(StaticProblem, RunRequiresSuppliedInt32ContactMask)
+{
+    auto model = elasticity(kElements[0]);
+    model.set_contact(RigidPlane({1, 0, 0}, 0));
+    const std::string instruction = "set nodes.contact_candidate to one int32 0 or 1 per node";
+    expect_rejects<std::invalid_argument>(instruction, [](Frame&) {}, model);
+    expect_rejects<std::invalid_argument>(
+        instruction,
+        [](Frame& frame) {
+            auto& nodes = frame.block("nodes");
+            nodes.insert(kContactCandidate.key, {.dtype = kContactCandidate.dtype});
+            nodes.mark_unset(kContactCandidate.key);
+        },
+        model);
+    expect_rejects<std::invalid_argument>(
+        instruction,
+        [](Frame& frame) { frame.block("nodes").insert(kContactCandidate.key, {.dtype = ATV::ColDType::Acc}); }, model);
+}
+
+TEST(StaticProblem, RunAcceptsExplicitEmptyContactSelection)
+{
+    auto model = elasticity(kElements[0]);
+    model.set_contact(RigidPlane({1, 0, 0}, 0));
+    Frame frame = pulled_cube(*kElements[0], 0);
+    auto& nodes = frame.block("nodes");
+    nodes.insert(kContactCandidate.key, {.dtype = kContactCandidate.dtype});
+    std::fill_n(frame.span(kContactCandidate).data(), nodes.rows(), 0);
+    EXPECT_LT(model.run(frame), 1e-10);
+    EXPECT_LT(error(frame, kDisplacement[0], 0, 0, kTraction / kYoungs), 1e-9 * kTraction / kYoungs);
+}
+
 TEST(StaticProblem, RunRejectsInvertedElement)
 {
     expect_rejects<std::invalid_argument>("element 40 is flat or inverted", [](Frame& frame) {
@@ -185,6 +218,15 @@ TEST(StaticProblem, RunRejectsLooseNode)
 {
     expect_rejects<std::invalid_argument>("node 27 belongs to no element",
                                           [](Frame& frame) { frame.block("nodes").set_rows(28); });
+}
+
+TEST(StaticProblem, RunRejectsMultipleValuesOrLoadsPerComponent)
+{
+    for (const auto& key : {kDisplacement[0].value, kDisplacement[0].load})
+    {
+        expect_rejects<std::invalid_argument>("one value and load per node",
+                                              [&](Frame& frame) { frame.block("nodes").restride(key.key, 2); });
+    }
 }
 
 TEST(StaticProblem, RunRejectsUnknownHeldNowhere)

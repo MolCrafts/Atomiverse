@@ -42,6 +42,8 @@
 namespace ATV::cpu::scf::internal
 {
 
+class X2cHessian;
+
 /// @brief CPHF linear-response solve for all 3N nuclear perturbations plus
 ///        the analytic RHF Hessian assembly. Constructor-wired private
 ///        workspace (mp2_pack precedent): all inputs are borrowed const
@@ -122,7 +124,8 @@ class CphfPack
     ///        the two-electron direct contraction, V_nuc^{xy}, −Tr[W S^{xy}])
     ///        and adds the CPHF response coupling.
     /// @pre `solve()` has run.
-    [[nodiscard]] xt::xtensor<double, 2> hessian() const;
+    /// @param x2c Mixed core response, required exactly when the integral pack contains pVp.
+    [[nodiscard]] xt::xtensor<double, 2> hessian(const X2cHessian* x2c = nullptr) const;
 
   private:
     /// @brief Fock response for one perturbation: F^{(x)} + G[P^x]

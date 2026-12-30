@@ -105,12 +105,14 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
     std::vector<double> dq(n, 0.0);
     if (dq_guess)
         std::copy(dq_guess, dq_guess + n, dq.begin());
-    std::vector<double> dq_out(n, 0.0);
+    std::vector<double> dq_out(onsite ? 0 : n, 0.0);
     eigen->factor(S);
     const auto& C = H;
     double scc_residual = 0;
     int iterations = 0;
-    mixer.reset(n, mix_beta);
+    mixer.reset(onsite ? onsite->packed_size() : n, mix_beta);
+    if (onsite)
+        onsite->seed(dq);
 
     auto& scc = *this;
     const SccOutcome outcome = scc.solve(
@@ -122,12 +124,26 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
                 std::fill(shift_a.begin() + ao0[a], shift_a.begin() + ao0[a + 1], shift);
             }
             apply_shift(H0, S, shift_a, H);
+            if (onsite)
+                onsite->add_shift(S, ao0, 0.5, H);
         },
         [&] {
-            eigen->diagonalize(H, eps);
+            if (onsite)
+            {
+                eigen->diagonalize(H, eps, [n_occ](const auto&) { return n_occ; });
+            }
+            else
+            {
+                eigen->diagonalize(H, eps);
+            }
             restricted_density(n_ao, n_occ, 1. / units::kHartreeInEv);
         },
         [&] {
+            if (onsite)
+            {
+                scc.set_residual(onsite->populations(P, S, ao0));
+                return;
+            }
             ps_diagonal(P, S, n_ao, ps_diag);
             scc_residual = 0;
             for (int a = 0; a < n_at; ++a)
@@ -143,7 +159,26 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
             }
             scc.set_residual(scc_residual);
         },
-        [&] { dq = dq_out; }, [&] { dq = mixer.next(dq, dq_out); });
+        [&] {
+            if (onsite)
+            {
+                onsite->update(dq, nullptr);
+            }
+            else
+            {
+                dq = dq_out;
+            }
+        },
+        [&] {
+            if (onsite)
+            {
+                onsite->update(dq, &mixer);
+            }
+            else
+            {
+                dq = mixer.next(dq, dq_out);
+            }
+        });
     iterations = outcome.iterations;
     scc_residual = outcome.residual;
     require_scc_converged(outcome.converged, scc_residual, tol, max_iter);
@@ -151,14 +186,23 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
     const double e_scc = gam.energy(dq);
     const double e_rep = repulsive_energy(n_at, type, x, y, z, box, el, gam.periodic());
     double e_band = 0;
-    for (int o = 0; o < (filling ? n_ao : n_occ); ++o)
-        e_band += (filling ? filling->occupations()[o] : 2.) * eps(o);
+    if (periodic_filling)
+    {
+        e_band = periodic_filling->band_energy();
+    }
+    else
+    {
+        for (int o = 0; o < (filling ? n_ao : n_occ); ++o)
+            e_band += (filling ? filling->occupations()[o] : 2.) * eps(o);
+    }
 
     SccResult out;
     // E = Tr(ρH⁰) + E² + E_rep. NOT E_band − E²: the band energy is
     // Tr(ρH⁰) + Σ_A V_A q_A with the GROSS Mulliken population, so that route
     // leaves a spurious Σ_A V_A q⁰_A which is linear in Δq.
     out.energy = trace_product(P, H0) + e_scc + e_rep;
+    if (onsite)
+        out.energy += onsite->energy();
     out.e_band = e_band;
     out.e_scc = e_scc;
     out.e_rep = e_rep;
@@ -372,6 +416,13 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
 {
     const int n_at = f.nlocal();
     const int* type = f.span(kAtom_atomic_number).data();
+    // The SK and Ewald image bounds assume central-cell positions. Direct
+    // calls can start many cells away. Keep the caller's image flags intact.
+    if (periodic && !host && !positions)
+    {
+        copy_positions(f);
+        positions = &probe_positions;
+    }
     const StorageReal* x = positions ? (*positions)[0].data() : f.span(kAtom_x).data();
     const StorageReal* y = positions ? (*positions)[1].data() : f.span(kAtom_y).data();
     const StorageReal* z = positions ? (*positions)[2].data() : f.span(kAtom_z).data();
@@ -461,8 +512,12 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
         }
         else
         {
-            weighted_density(*res.C, *res.eps, n_ao, res.n_occ, 1., Wa, scaled);
+            const int active = periodic_filling ? periodic_filling->active_columns(0) : res.n_occ;
+            weighted_density(*res.C, *res.eps, n_ao, active, 1., Wa, scaled);
         }
+        // dE_on/dS = (TP + PT)/2. The gradient subtracts Wa once per spin.
+        if (onsite)
+            onsite->add_shift(P, ao0, -0.25, Wa);
         const auto half_density = 0.5 * P;
         analytic_forces_stress(n_at, el, ao0, type, x, y, z, f.box, gam, res.dq, res.spin, spin_w_ev, Wa, Wa, fx, fy,
                                fz, with_forces, stress, half_density, half_density);

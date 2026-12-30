@@ -1,5 +1,5 @@
 /// @file cpu/scf/casscf.cpp
-/// @brief Closed-shell CASSCF: dense active-space CI + quasi-Newton orbital steps.
+/// @brief Restricted CASSCF: dense active-space CI + quasi-Newton orbital steps.
 ///
 /// Spin-summed RDM convention (matches the Slater–Condon energy used by FCI /
 /// CASCI in `fci.cpp`):
@@ -388,12 +388,30 @@ void internal::casscf_core_active_curvature(const CasscfIntegrals& mo, const xt:
     }
 }
 
+std::pair<int, int> CasscfCycle::active_populations(int orbitals, int electrons, int alpha, int beta)
+{
+    if (orbitals <= 0 || electrons < 0 || beta < 0 || alpha < beta)
+        throw std::invalid_argument("CASSCF: invalid ncas, nelecas or reference populations");
+    // Each inactive orbital removes one electron of each spin, preserving 2 M_S.
+    const int excess = alpha - beta;
+    if (electrons < excess || (electrons - excess) % 2 != 0)
+        throw std::invalid_argument("CASSCF: nelecas is incompatible with the reference spin projection");
+    const int down = (electrons - excess) / 2;
+    const int up = electrons - down;
+    if (down > beta || up > orbitals)
+        throw std::invalid_argument("CASSCF: nelecas exceeds the reference population or active orbital capacity");
+    return {up, down};
+}
+
 CasscfCycle::CasscfCycle(const internal::IntegralView& view, const SlaterDeterminant& det, double e_scf_ha, int ncas_in,
                          int nelecas_in, CasscfCycle::Source source, std::span<const double> fractions)
     : ints(view), e_scf(e_scf_ha), ncas(ncas_in), nelecas(nelecas_in)
 {
     using Spin = SlaterDeterminant::Spin;
     const auto* cache = std::get_if<const internal::ExactJK*>(&source);
+    const auto* fixed = std::get_if<FixedOrbitals>(&source);
+    if (fixed)
+        cache = &fixed->cache;
     if (!cache)
         packed_eri = std::get<Nevpt2Reference>(source).packed;
     if ((!cache || !*cache) && packed_eri.empty() && ints.ERI.size() == 0)
@@ -401,43 +419,20 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view, const SlaterDetermi
         throw std::invalid_argument("casscf_energy: ERI is not materialized; "
                                     "call with compute_eri=true.");
     }
-    if (det.n_electrons(Spin::alpha) != det.n_electrons(Spin::beta))
-    {
-        throw std::invalid_argument("casscf_energy: closed-shell reference only (n_alpha must equal "
-                                    "n_beta).");
-    }
-    if (ncas <= 0)
-    {
-        throw std::invalid_argument("casscf_energy: ncas must be positive (got " + std::to_string(ncas) + ")");
-    }
-    if (nelecas < 0 || (nelecas % 2) != 0)
-    {
-        throw std::invalid_argument("casscf_energy: closed-shell CAS requires even nelecas (got " +
-                                    std::to_string(nelecas) + ")");
-    }
-
+    const int beta = det.n_electrons(Spin::beta);
+    const auto [up, down] = active_populations(ncas, nelecas, det.n_electrons(Spin::alpha), beta);
+    if (up != down && (!cache || !fractions.empty()))
+        throw std::invalid_argument("CASSCF: state averaging and NEVPT2 require a closed shell");
+    packed_residual = up != down || !fractions.empty();
     const auto& coefficients = det.coefficients(Spin::alpha);
     n_mo = static_cast<int>(coefficients.shape(1));
-    const int n_alpha = det.n_electrons(Spin::alpha);
-    n_act = nelecas / 2;
-    ncore = n_alpha - n_act;
-
-    if (n_act > ncas)
-    {
-        throw std::invalid_argument("casscf_energy: nelecas/2=" + std::to_string(n_act) +
-                                    " exceeds ncas=" + std::to_string(ncas));
-    }
-    if (ncore < 0)
-    {
-        throw std::invalid_argument("casscf_energy: ncore=" + std::to_string(ncore) +
-                                    " is negative (nelecas too large for the reference occupation)");
-    }
+    ncore = beta - down;
     if (ncas > n_mo - ncore)
     {
         throw std::invalid_argument("casscf_energy: ncas=" + std::to_string(ncas) +
                                     " exceeds n_mo - ncore=" + std::to_string(n_mo - ncore));
     }
-    ci.prepare(ncas, n_act, n_act);
+    ci.prepare(ncas, up, down);
     weights = fractions;
     if (weights.size() > ci.ground.c.size())
         throw std::invalid_argument("CASSCF: more weights than active determinants");
@@ -447,6 +442,14 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view, const SlaterDetermi
     const auto a = static_cast<std::size_t>(ncas);
     const auto core = static_cast<std::size_t>(ncore);
 
+    h_eff.resize({a, a});
+    g_act.resize({a, a, a, a});
+    if (fixed)
+    {
+        // No rotation pairs or BFGS storage. ao_density builds both RDMs.
+        mo.emplace(ints.ERI, n_mo, ncas, fixed->cache, ints.n_basis);
+        return;
+    }
     // Non-redundant orbital pairs: core–active, active–virtual, core–virtual.
     pairs.reserve(core * a + (a + core) * nvirt);
     for (int i = 0; i < ncore; ++i)
@@ -468,8 +471,6 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view, const SlaterDetermi
     const auto n = static_cast<std::size_t>(n_mo);
     K = xt::zeros<double>({n, n});
 
-    h_eff.resize({a, a});
-    g_act.resize({a, a, a, a});
     h_mo.resize({n, n});
     grad.resize(pairs.size());
     if (!weights.empty())
@@ -511,6 +512,18 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view, const SlaterDetermi
         return;
     }
     bfgs.emplace(pairs.size(), ncas, std::get<Nevpt2Reference>(source).energy_tol);
+    if (!weights.empty())
+    {
+        // Start from canonical RHF gaps, which include the screening
+        // of the nuclei by the other electrons. The first CI solve
+        // supplies the fractional occupations for the curvature.
+        const auto& eps = det.orbital_energies(Spin::alpha);
+        for (std::size_t i = 0; i < pairs.size(); ++i)
+        {
+            const auto [p, q] = pairs[i];
+            bfgs->inverse(i, i) = eps(q) - eps(p);
+        }
+    }
     const auto packed = packed_eri;
     const auto m = static_cast<std::size_t>(ncore) + ncas;
     const auto ao = C.shape(0);
@@ -695,12 +708,11 @@ void CasscfCycle::follow_accepted_roots()
     const auto dim = ci.ground.c.size();
     for (std::size_t r = 0; r < weights.size(); ++r)
     {
-        const double gap = 64 * std::numeric_limits<double>::epsilon() * std::max(1.0, std::abs(ci.eigenvalues[r]));
         auto* v = ci.matrix.data() + r * dim;
         const auto* prev = accepted_ci.data() + r * dim;
         for (std::size_t j = r + 1; j < dim; ++j)
         {
-            if (ci.eigenvalues[j] - ci.eigenvalues[r] > gap)
+            if (!ci.tied(r, j))
                 break;
             auto* u = ci.matrix.data() + j * dim;
             const double a = std::inner_product(v, v + dim, prev, 0.0);
@@ -722,7 +734,7 @@ void CasscfCycle::follow_accepted_roots()
 void CasscfCycle::casci()
 {
     ci.assemble(h_eff, g_act, mo ? active_hamiltonian(*mo) : transformed_active_hamiltonian());
-    ci.diagonalize();
+    ci.diagonalize(weights.empty() ? ci.ground.c.size() : weights.size());
     root_energies[0] = e_cas = ci.ground.energy;
     if (weights.empty())
         return;
@@ -730,7 +742,7 @@ void CasscfCycle::casci()
     const auto dim = ci.ground.c.size();
     if (have_accepted && !accepted_ci.empty())
         follow_accepted_roots();
-    // DSYEVD leaves each eigenvector contiguous. Contract each independently
+    // Each eigenvector is contiguous. Contract each independently
     // so that the ensemble contains no transition density terms.
     make_rdm12(ci.ground, ncas, active_density, active_pair_density);
     e_cas *= weights[0];
@@ -753,7 +765,7 @@ void CasscfCycle::casci()
 
 xt::xtensor<double, 2> CasscfCycle::ao_density()
 {
-    // Full active space skips the orbital gradient and its RDM construction.
+    // Full active spaces and fixed orbitals skip the orbital gradient and its RDM construction.
     if (pairs.empty() && weights.empty())
         make_rdm12(ci.ground, ncas, active_density, active_pair_density);
     using linalg::internal::gemm;
@@ -1047,8 +1059,17 @@ void internal::CasscfBfgs::update(CasscfCycle& cycle)
         for (std::size_t i = 0; i < m; ++i)
         {
             auto [p, q] = cycle.pairs[i];
-            const double gap = cycle.h_mo(q, q) - cycle.h_mo(p, p);
-            inverse(i, i) = 1.0 / std::max(0.5, 4 * std::abs(gap));
+            if (cycle.weights.empty())
+            {
+                const double gap = cycle.h_mo(q, q) - cycle.h_mo(p, p);
+                inverse(i, i) = 1.0 / std::max(0.5, 4 * std::abs(gap));
+            }
+            else
+            {
+                // d²E/dκ² ≈ 2 (n_p - n_q) (ε_q - ε_p) at the reference.
+                const double curvature = 2 * (cycle.density(p, p) - cycle.density(q, q)) * inverse(i, i);
+                inverse(i, i) = 1 / std::max(0.1, std::abs(curvature));
+            }
         }
     }
     else

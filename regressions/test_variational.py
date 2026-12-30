@@ -1,14 +1,13 @@
 """More freedom in the wave function never raises the energy."""
 
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from itertools import pairwise
 
 import atomiverse as atv
 import numpy as np
-import pytest
-from catalog import needs
+from catalog import HARTREE, Case, cases, cpcm_ks_basis, paw_cutoff, pb_dielectric, uks_selection
 from systems import System, silicon_cell, water
-
-HARTREE = 27.211386245988
 
 
 def _run(method, system):
@@ -21,6 +20,18 @@ def _basis():
     """Each basis contains the one before it."""
     for name in ("6-31G", "6-31G*"):
         yield name, _run(atv.scf.RHF(name, tol=1e-11), water())
+
+
+def _cpcm_uhf():
+    """Polarize the water cation in the same cavity with nested Cartesian bases."""
+    for basis in ("6-31G", "6-31G*"):
+        method = atv.scf.UHFCPCM(basis, 5, 4, charge=1)
+        method.set_convergence(1e-11, residual=1e-9)
+        method.set_damping(0.0)
+        method.set_diis(8, 1)
+        energy = _run(method, water())
+        assert method.converged()
+        yield basis, energy
 
 
 def _configurations():
@@ -49,17 +60,29 @@ def _cutoff():
         yield f"{cutoff} Ry", _run(method, silicon_cell())
 
 
+@dataclass(frozen=True)
+class Ladder(Case):
+    name: str
+    steps: Callable[[], Iterator[tuple[str, float]]]  # what is solved and its energy [eV], less free first
+    needs: tuple[str, ...]
+
+
 ROWS = [
-    ("basis", _basis, "ATV_BUILD_HF"),
-    ("configurations", _configurations, "ATV_BUILD_HF"),
-    ("spin", _spin, "ATV_BUILD_HF"),
-    ("cutoff", _cutoff, "ATV_BUILD_PW"),
+    Ladder("basis", _basis, ("ATV_BUILD_HF",)),
+    Ladder("configurations", _configurations, ("ATV_BUILD_HF",)),
+    Ladder("cpcm-rks", lambda: cpcm_ks_basis(0), ("ATV_BUILD_HF",)),
+    Ladder("cpcm-uhf", _cpcm_uhf, ("ATV_BUILD_HF",)),
+    Ladder("cpcm-uks", lambda: cpcm_ks_basis(1), ("ATV_BUILD_HF",)),
+    Ladder("spin", _spin, ("ATV_BUILD_HF",)),
+    Ladder("uks-cvs", lambda: uks_selection("cvs"), ("ATV_BUILD_HF",)),
+    Ladder("uks-rew", lambda: uks_selection("rew"), ("ATV_BUILD_HF",)),
+    Ladder("cutoff", _cutoff, ("ATV_BUILD_PW",)),
+    Ladder("paw", paw_cutoff, ("ATV_BUILD_PW",)),
+    Ladder("pb-molecular", pb_dielectric, ("ATV_BUILD_POTENTIALS",)),
 ]
 
 
-@pytest.mark.parametrize("ladder", [pytest.param(f, id=name, marks=needs(flag)) for name, f, flag in ROWS])
-def test_energy_falls_with_every_step_of_the_ladder(ladder):
-    steps = list(ladder())
-    print(steps)
-    for (small, high), (large, low) in pairwise(steps):
-        assert low < high - 1e-4, f"{large} is not below {small}"
+@cases("row", ROWS)
+def test_energy_falls_with_every_step_of_the_ladder(row, check):
+    for (small, high), (large, low) in pairwise(row.steps()):
+        check(f"from {small} to {large}", low - high, -1e-4, "eV")

@@ -4,6 +4,8 @@
 /// Niehaus, Suhai, Della Sala, Lugli, Elstner, Seifert, Frauenheim,
 /// Phys. Rev. B 63, 085108 (2001).
 #include "dftb2_workspace.h"
+#include "td_dftb.h"
+#include "td_dftb2_kmesh.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,8 +14,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-
-#include <xtensor-blas/xlinalg.hpp>
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
@@ -60,14 +60,14 @@ internal::CasidaRoots::CasidaRoots(const TdDftbResult& response, int n_states)
     dsyevr_(&job, "I", "U", &n_pair, omega.data(), &n_pair, &zero, &zero, &first, &last, &zero, &found, lambda.data(),
             F, &n_pair, support.data(), &worksize, &query, &liwork, &query, &info);
     if (info)
-        throw std::runtime_error("DFTB2::td_casida: DSYEVR workspace query failed");
+        throw std::runtime_error("TD-DFTB: DSYEVR workspace query failed");
     const int lwork = static_cast<int>(worksize);
     std::vector<double> work(lwork);
     std::vector<int> iwork(liwork);
     dsyevr_(&job, "I", "U", &n_pair, omega.data(), &n_pair, &zero, &zero, &first, &last, &zero, &found, lambda.data(),
             F, &n_pair, support.data(), work.data(), &lwork, iwork.data(), &liwork, &info);
     if (info || found != last)
-        throw std::runtime_error("DFTB2::td_casida: DSYEVR failed to return requested roots");
+        throw std::runtime_error("TD-DFTB: DSYEVR failed to return requested roots");
     lambda.resize(n_states);
     if (singlet)
         vectors.resize(static_cast<std::size_t>(n_pair) * n_states);
@@ -78,28 +78,18 @@ namespace
 
 /// @throws std::runtime_error for a reference state without linear response,
 ///         std::invalid_argument for a value out of range.
-void require_casida_support(const DFTB2& method, int n_states, TdDftbChannel channel, int n_occ_window,
-                            int n_virt_window, double coupling_scale)
+void require_casida_support(const DFTB2& method, TdDftbChannel channel, double coupling_scale)
 {
     if (method.sk_set() != DftbSkSet::MioSketch)
     {
         throw std::runtime_error("DFTB2::td_casida: MioSketch SK path only (linear response is not "
                                  "implemented on the 3ob tables)");
     }
-    if (beyond_gamma(method.k_points()))
-    {
-        throw std::runtime_error("DFTB2::td_casida: Gamma point only; "
-                                 "periodic linear response is not implemented");
-    }
     if (method.multiplicity() != 1)
     {
         throw std::runtime_error("DFTB2::td_casida: closed-shell reference only (multiplicity must "
                                  "be 1); spin-polarized TD-DFTB is not implemented");
     }
-    if (n_states < 1)
-        throw std::invalid_argument("DFTB2::td_casida: n_states must be >= 1");
-    if (n_occ_window < 0 || n_virt_window < 0)
-        throw std::invalid_argument("DFTB2::td_casida: occupied/virtual window must be >= 0 (0 = all)");
     if (!std::isfinite(coupling_scale) || coupling_scale < 0.0)
         throw std::invalid_argument("DFTB2::td_casida: coupling_scale must be finite and >= 0");
     if (channel == TdDftbChannel::triplet)
@@ -140,9 +130,9 @@ std::vector<double> pair_dipoles(const std::vector<double>& transition_charge, i
 }
 
 /// Ω = D² + 4 λ √D K √D [eV²] from the transition charges of `out`, with
-/// D = diag(Δε). K is γ for singlets and the spin constants W for triplets.
-void fill_casida_matrix(TdDftbResult& out, const std::vector<double>& de, const internal::GammaLattice& gam,
-                        const std::vector<double>& spin_w_ev)
+/// D = diag(Δε). K uses the SCC charge Hessian for singlets and the spin constants W for triplets.
+void fill_casida_matrix(TdDftbResult& out, const std::vector<double>& de, std::span<const double> kernel_ev,
+                        std::span<const double> spin_w_ev)
 {
     const int n_at = out.n_atoms;
     const int n_pair = out.n_pair;
@@ -162,9 +152,9 @@ void fill_casida_matrix(TdDftbResult& out, const std::vector<double>& de, const 
     constexpr double zero = 0.0;
     if (out.channel == TdDftbChannel::singlet)
     {
-        // γ is symmetric, so its rows serve as columns.
-        dgemm_("N", "N", &n_at, &n_pair, &n_at, &one, gam.row(0), &n_at, weighted.data(), &n_at, &zero, coupled.data(),
-               &n_at);
+        // The charge Hessian is symmetric, so its rows serve as columns.
+        dgemm_("N", "N", &n_at, &n_pair, &n_at, &one, kernel_ev.data(), &n_at, weighted.data(), &n_at, &zero,
+               coupled.data(), &n_at);
     }
     else
     {
@@ -187,6 +177,8 @@ void fill_casida_matrix(TdDftbResult& out, const std::vector<double>& de, const 
 TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel channel, int n_occ_window,
                               int n_virt_window, double coupling_scale) const
 {
+    if (onsite_)
+        throw std::invalid_argument("DFTB2: TD response does not support on-site correction");
     if (electronic_temperature_ > 0)
         throw std::invalid_argument("TD-DFTB requires zero electronic temperature");
     if (units::needs_conversion(frame, "electronic"))
@@ -195,7 +187,11 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel ch
                          coupling_scale);
     }
 
-    require_casida_support(*this, n_states, channel, n_occ_window, n_virt_window, coupling_scale);
+    require_casida_support(*this, channel, coupling_scale);
+
+    const bool mesh = beyond_gamma(k_points_);
+    if (mesh && has_hubbard_u())
+        throw std::runtime_error("DFTB2::td_casida: multi-k not supported with u_eff");
 
     const int n_at = frame.nlocal();
     if (n_at < 1)
@@ -236,71 +232,117 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel ch
                                  "required");
     }
     const int n_occ = occ.n_alpha;
-    const int n_virt = n_ao - n_occ;
-    if (n_occ < 1 || n_virt < 1)
-    {
-        throw std::runtime_error("DFTB2::td_casida: need at least one occupied and one virtual "
-                                 "orbital (n_occ=" +
-                                 std::to_string(n_occ) + ", n_virt=" + std::to_string(n_virt) + ")");
-    }
+    TdDftbResult out;
+    out.n_atoms = n_at;
+    out.channel = channel;
+    out.coupling_scale = coupling_scale;
+    const int pairs_per_k =
+        internal::select_casida_pairs(out, n_states, n_occ, n_ao, n_occ_window, n_virt_window, k_points_.mesh);
 
     // Ground state at THIS geometry — no cached state, no launch-order coupling.
     const internal::GammaLattice gam =
         build_gamma(el, x, y, z, frame.box, boundary_ == DftbBoundary::lattice, ewald_cutoff_, ewald_accuracy_);
     DFTB2 reference(sk_set_, boundary_, charge_, multiplicity_);
+    if (mesh)
+    {
+        internal::dftb2::BlochOrbitals orbitals;
+        const auto gs = reference.workspace_->scc_energy_restricted_kmesh(n_at, n_ao, n_occ, el, ao0, type, x, y, z,
+                                                                          frame.box, gam, tol(), max_iter(), mix_beta(),
+                                                                          nullptr, k_points_, nullptr, &orbitals);
+        internal::dftb2::solve_bloch_casida(out, n_states, pairs_per_k, gs, orbitals, ao0, gam, spin_w_ev);
+        return out;
+    }
     const SccResult gs = reference.workspace_->scc_energy_restricted(n_at, n_ao, n_occ, el, ao0, type, x, y, z,
                                                                      frame.box, gam, tol(), max_iter(), mix_beta(),
                                                                      /*dq_guess=*/nullptr);
+
+    internal::solve_real_casida(out, n_states, whole, ao0, reference.workspace_->S, *gs.C, *gs.eps,
+                                {gam.row(0), static_cast<std::size_t>(n_at) * n_at}, spin_w_ev);
+    return out;
+}
+
+int internal::select_casida_pairs(TdDftbResult& out, int n_states, int n_occ, int n_ao, int n_occ_window,
+                                  int n_virt_window, std::array<int, 3> mesh)
+{
+    if (n_states < 1)
+        throw std::invalid_argument("TD-DFTB: n_states must be >= 1");
+    if (n_occ_window < 0 || n_virt_window < 0)
+        throw std::invalid_argument("TD-DFTB: occupied/virtual window must be >= 0 (0 = all)");
+    const int n_virt = n_ao - n_occ;
+    if (n_occ < 1 || n_virt < 1)
+    {
+        throw std::runtime_error("TD-DFTB: need at least one occupied and one virtual "
+                                 "orbital (n_occ=" +
+                                 std::to_string(n_occ) + ", n_virt=" + std::to_string(n_virt) + ")");
+    }
 
     // Dense Casida path only; matches the RKS::tddft n_ov cap.
     constexpr int kMaxPairs = 512;
     // Active window: the n_o highest occupied and n_v lowest virtual orbitals.
     const int n_o = (n_occ_window == 0) ? n_occ : std::min(n_occ_window, n_occ);
     const int n_v = (n_virt_window == 0) ? n_virt : std::min(n_virt_window, n_virt);
-    const int n_pair = n_o * n_v;
-    if (n_pair > kMaxPairs)
+    // Limit each multiplication before allocating or enumerating a large mesh.
+    int n_pair = n_o;
+    for (int factor : {n_v, mesh[0], mesh[1], mesh[2]})
     {
-        throw std::runtime_error("DFTB2::td_casida: pair space " + std::to_string(n_pair) + " exceeds the dense cap " +
-                                 std::to_string(kMaxPairs) +
-                                 " — narrow n_occ_window / n_virt_window (no iterative solver)");
+        if (n_pair > kMaxPairs / factor)
+        {
+            throw std::runtime_error("TD-DFTB: pair space exceeds the dense cap " + std::to_string(kMaxPairs) +
+                                     " — narrow n_occ_window / n_virt_window (no iterative solver)");
+        }
+        n_pair *= factor;
     }
     if (n_states > n_pair)
     {
-        throw std::invalid_argument("DFTB2::td_casida: n_states " + std::to_string(n_states) + " exceeds the " +
+        throw std::invalid_argument("TD-DFTB: n_states " + std::to_string(n_states) + " exceeds the " +
                                     std::to_string(n_pair) + " occupied->virtual pairs in the window");
     }
 
-    TdDftbResult out;
     out.n_pair = n_pair;
-    out.n_atoms = n_at;
-    out.channel = channel;
-    out.coupling_scale = coupling_scale;
     out.pair_occ.resize(static_cast<std::size_t>(n_pair));
     out.pair_virt.resize(static_cast<std::size_t>(n_pair));
-    std::vector<double> de(static_cast<std::size_t>(n_pair), 0.0);
-    for (int io = 0; io < n_o; ++io)
+    const int pairs_per_k = n_o * n_v;
+    for (int p = 0; p < n_pair; ++p)
     {
-        const int i = n_occ - n_o + io;
-        for (int iv = 0; iv < n_v; ++iv)
+        out.pair_occ[p] = n_occ - n_o + (p % pairs_per_k) / n_v;
+        out.pair_virt[p] = n_occ + p % n_v;
+    }
+
+    return pairs_per_k;
+}
+
+void internal::solve_real_casida(TdDftbResult& out, int n_states, const Frame& whole, const std::vector<int>& ao0,
+                                 const linalg::RealMatrix& overlap, const linalg::RealMatrix& coefficients,
+                                 const linalg::RealVector& eps_ev, std::span<const double> kernel_ev,
+                                 std::span<const double> spin_w_ev)
+{
+    const int n_pair = out.n_pair;
+    const int n_at = out.n_atoms;
+    std::vector<double> de(static_cast<std::size_t>(n_pair));
+    for (int p = 0; p < n_pair; ++p)
+    {
+        const int i = out.pair_occ[p];
+        const int a = out.pair_virt[p];
+        de[p] = eps_ev(a) - eps_ev(i);
+        if (!(de[p] > 0.0))
         {
-            const int a = n_occ + iv;
-            const std::size_t p = static_cast<std::size_t>(io) * n_v + iv;
-            out.pair_occ[p] = i;
-            out.pair_virt[p] = a;
-            de[p] = (*gs.eps)(a) - (*gs.eps)(i);
-            if (!(de[p] > 0.0))
-            {
-                throw std::runtime_error("DFTB2::td_casida: non-positive orbital gap eps_" + std::to_string(a) +
-                                         " - eps_" + std::to_string(i) + " = " + std::to_string(de[p]) +
-                                         " eV — the Casida sqrt(eps_a - eps_i) form requires a "
-                                         "gapped closed-shell reference");
-            }
+            throw std::runtime_error("TD-DFTB: non-positive orbital gap eps_" + std::to_string(a) + " - eps_" +
+                                     std::to_string(i) + " = " + std::to_string(de[p]) +
+                                     " eV — the Casida sqrt(eps_a - eps_i) form requires a "
+                                     "gapped closed-shell reference");
         }
     }
 
     // Mulliken transition charges q^{ia}_A = 1/2 sum_{mu in A}
     //   (c_{mu i} (S c_a)_mu + c_{mu a} (S c_i)_mu).
-    const linalg::RealMatrix SC = xt::linalg::dot(reference.workspace_->S, *gs.C);
+    // The selected occupied and virtual columns are adjacent in C. Form
+    // S C only for these B columns in O(M² B) work and O(M B) storage.
+    const int first_band = out.pair_occ.front();
+    const int bands = out.pair_virt.back() + 1 - first_band;
+    const int m = ao0.back();
+    auto SC = linalg::RealMatrix::from_shape({overlap.shape(0), static_cast<std::size_t>(bands)});
+    linalg::internal::gemm('N', 'N', m, bands, m, 1., overlap.data(), m, &coefficients(0, first_band), m, 0., SC.data(),
+                           m);
     out.transition_charge.assign(static_cast<std::size_t>(n_pair) * n_at, 0.0);
     for (int p = 0; p < n_pair; ++p)
     {
@@ -310,13 +352,16 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel ch
         for (int atom = 0; atom < n_at; ++atom)
         {
             for (int mu = ao0[atom]; mu < ao0[atom + 1]; ++mu)
-                qp[atom] += 0.5 * ((*gs.C)(mu, i) * SC(mu, a) + (*gs.C)(mu, a) * SC(mu, i));
+            {
+                qp[atom] +=
+                    0.5 * (coefficients(mu, i) * SC(mu, a - first_band) + coefficients(mu, a) * SC(mu, i - first_band));
+            }
         }
     }
 
-    fill_casida_matrix(out, de, gam, spin_w_ev);
+    fill_casida_matrix(out, de, kernel_ev, spin_w_ev);
 
-    const bool singlet = channel == TdDftbChannel::singlet;
+    const bool singlet = out.channel == TdDftbChannel::singlet;
     const internal::CasidaRoots roots(out, n_states);
 
     const std::vector<double> mu_pair =
@@ -328,17 +373,16 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel ch
     for (int s = 0; s < n_states; ++s)
     {
         const double lam = roots.lambda[s];
-        if (lam < 0.0)
+        if (!(lam > 0.0))
         {
-            throw std::runtime_error("DFTB2::td_casida: negative Casida root omega^2 = " + std::to_string(lam) +
-                                     " eV^2 (imaginary excitation — response instability); no "
-                                     "fallback value");
+            throw std::runtime_error("TD-DFTB: non-positive Casida root omega^2 = " + std::to_string(lam) +
+                                     " eV^2 (zero mode or imaginary excitation)");
         }
         const double w = std::sqrt(lam);
         out.energy_ev[static_cast<std::size_t>(s)] = w;
 
         // Triplet is spin-forbidden for electric dipole → f = 0.
-        if (!singlet || !(w > 0.0))
+        if (!singlet)
             continue;
         // t_α = Σ_p √2 F_{p s} √Δε_p μ_{p,α};  μ_s = t / √ω
         // (Casida ΩF=ω²F normalisation, length form).
@@ -362,7 +406,6 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel ch
     std::ranges::sort(de);
     de.resize(n_states);
     out.ks_gap_ev = std::move(de);
-    return out;
 }
 
 } // namespace ATV::cpu::semiempirical

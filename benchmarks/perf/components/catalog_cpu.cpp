@@ -1,5 +1,5 @@
 /// @file benchmarks/perf/components/catalog_cpu.cpp
-/// @brief The component cases of the CPU.
+/// @brief Instantiate the shared component rows for the CPU.
 #include "atomiverse/cpu/dynamics/brownian.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
@@ -19,7 +19,5 @@
 #include "atomiverse/cpu/potentials/pair_wca.h"
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
 
-#define ATV_COMPONENT_BACKEND Cpu
-#define ATV_COMPONENT_NAMESPACE cpu
-#define ATV_COMPONENT_SUFFIX "-cpu"
+#include "case_cpu.h"
 #include "catalog.h"
