@@ -178,7 +178,10 @@ Constructors
 ``Hessian(ks).run(frame)``
     Keep an RKS or UKS reference and return its symmetric Cartesian energy
     Hessian as a (3N, 3N) float64 array in eV/Å². Only the reference energy
-    is written to the frame. Both signs of every displacement inherit
+    is written to the frame. Pure Cartesian all-electron UKS LSDA in vacuum
+    with direct Coulomb uses analytic moving-grid response. Only this case
+    accepts ``Hessian(ks, grid_response=False)`` to hold the points and weights
+    fixed. On the finite-difference path, both signs of each displacement inherit
     the core potential ``ks.ecp`` and the orbital shift ``ks.level_shift``
     (default zero Hartree). An unconverged SCF raises ``RuntimeError``. For UKS, both spin diagnostics describe the restored
     reference after success and raise ``RuntimeError`` after a failed call.

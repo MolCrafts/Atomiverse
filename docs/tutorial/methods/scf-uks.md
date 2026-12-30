@@ -160,6 +160,16 @@ products includes both the parent motion and changes in cell boundaries.
 The skeleton Fock derivative includes
 \((w_x v_s+w(f\rho_x)_s)Q+w v_s Q_x\).
 
+For a fixed quadrature, use
+`fixed = atv.scf.Hessian(ks, grid_response=False).run(frame)` with the
+analytic UKS LSDA reference above. In C++ use
+`Hessian<UKS>{ks, false}.run(frame)`. This holds the points and weights
+at the reference geometry, so \(w_x=w_{xy}=0\) and only the basis centers
+move in \(Q_x\) and \(Q_{xy}\). The orbital response still relaxes both
+spins. A rigid translation can then change the numerical energy. Use the
+default moving grid for comparison with derivatives of `calc_forces`.
+A fixed grid is unavailable on the finite-difference path.
+
 For trial spin densities \(D\), the coupled response uses
 
 \[

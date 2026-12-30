@@ -471,6 +471,13 @@ def _oxygen():
     return System(np.array([8, 8]), np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 1.2075]]))
 
 
+def uks_lsda():
+    ks = atv.scf.UKS("STO-3G", 9, 7, "LSDA", max_iter=200)
+    ks.set_init_guess("minao")
+    ks.set_convergence(1e-11, 1e-9)
+    return ks
+
+
 def _open_casscf(frame):
     ref = atv.scf.ROHF("STO-3G", 9, 7)
     ref.set_init_guess("minao")
@@ -1560,6 +1567,7 @@ METHODS = [
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("rks-def2-msvp", water, evaluator(lambda: atv.scf.RKS("def2-mSVP", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("rks-provider", water, evaluator(lambda: _provider_ks(False)), _ISOLATED, (_HF,), grid=3e-4),
+    Method("uks-lsda-hessian", _oxygen, evaluator(uks_lsda), frozenset({FORCE}), (_HF,)),
     Method("uks-provider", water, evaluator(lambda: _provider_ks(True)), _ISOLATED - {SIZE}, (_HF,), grid=3e-4),
     Method("casci-roots", water, energy_only(_casci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("fci-roots", hydrogen, energy_only(_fci_root), frozenset({SYMMETRY}), (_HF,)),
@@ -1657,18 +1665,6 @@ def rigid_nvt_samples(rotation):
         distances = np.linalg.norm(edges - cell * np.rint(edges / cell), axis=2)
         assert np.max(np.abs(distances - lengths)) < 1e-8
         yield rb.rotational_energy if rotation else rb.translational_energy
-
-
-class UksLsdaHessian(Case):
-    name = "uks-lsda-hessian"
-    needs = (_HF,)
-
-    def translation_residual(self):
-        ks = atv.scf.UKS("STO-3G", 9, 7, "LSDA", max_iter=200)
-        ks.set_init_guess("minao")
-        ks.set_convergence(1e-11, 1e-9)
-        h = atv.scf.Hessian(ks).run(_oxygen().frame())
-        return abs(h[:, :3] + h[:, 3:]), 1e-7, "eV/A^2"
 
 
 class PolarSpectrum(Case):

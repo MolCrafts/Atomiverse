@@ -9,10 +9,12 @@
 
 namespace ATV::cpu::scf::internal
 {
+class BeckeGrid;
+
 // Contract point-major spin density variations with the signed weighted
 // aa, ab, bb kernel in place, one column per perturbation.
 void apply_spin_kernel(std::span<const std::array<double, 3>> kernel, RealMatrix& alpha, RealMatrix& beta);
 
 xt::xtensor<double, 2> uks_lsda_hessian(IntegralView pack, const ExactJK& jk, const SlaterDeterminant& det,
-                                        const MolecularGrid& grid, GridLevel level, double memory_mb);
+                                        const MolecularGrid& grid, const BeckeGrid* becke, double memory_mb);
 } // namespace ATV::cpu::scf::internal

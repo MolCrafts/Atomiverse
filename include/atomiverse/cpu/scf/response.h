@@ -40,7 +40,9 @@ class Hessian
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method (not copied).
-    explicit Hessian(Method& mf);
+    /// @param grid_response For analytic UKS LSDA, include point and weight
+    ///        derivatives. Other methods require the default (true).
+    explicit Hessian(Method& mf, bool grid_response = true);
 
     /// @brief Nuclear Hessian [eV/Å²]. RHF also fills the atomic polar tensor.
     /// @param frame Geometry [Å]. Energy [eV] written to `kEnergy`.
@@ -51,6 +53,7 @@ class Hessian
 
   private:
     Method* mf_ = nullptr;
+    bool grid_response_;
 };
 
 /// @brief Static dipole polarizability of a converged RHF or UHF reference.

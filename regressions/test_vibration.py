@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import atomiverse as atv
 import numpy as np
-from catalog import FORCE, Case, ElasticVibration, PolarSpectrum, UksLsdaHessian, cases, method
+from catalog import FORCE, Case, ElasticVibration, PolarSpectrum, cases, method, uks_lsda
 from systems import MASS, System, argon_crystal, chain, water
 
 
@@ -80,6 +80,7 @@ class Curvature(Case):
     forces: str  # the row of the catalogue with the same energy
     extra: tuple[str, ...]  # Hessian requirements in addition to those of the force calculation
     error: float  # [eV/Å²]
+    shift_error: float | None = None  # tighter bound for a co-moving grid [eV/Å²]
 
     @property
     def needs(self) -> tuple[str, ...]:
@@ -89,12 +90,25 @@ class Curvature(Case):
         # A shift of the whole system changes no force: the acoustic sum rule.
         n = hessian.shape[0] // 3
         shifts = np.tile(np.eye(3), (n, 1))
-        return abs(hessian @ shifts), self.error * np.sqrt(n), "eV/A^2"
+        bound = self.error * np.sqrt(n)
+        if self.shift_error is not None:
+            bound = min(bound, self.shift_error)
+        return abs(hessian @ shifts), bound, "eV/A^2"
 
 
 ROWS = [
     PolarSpectrum(),
-    UksLsdaHessian(),
+    # The level-3 angular rule gives a ~0.035 eV/Å transverse rotation
+    # residual in triplet O2. Translations carry the entire grid exactly.
+    Curvature(
+        "uks-lsda-hessian",
+        method("uks-lsda-hessian").system,
+        lambda s: atv.scf.Hessian(uks_lsda()).run(s.frame()),
+        "uks-lsda-hessian",
+        (),
+        2e-2,
+        shift_error=1e-7,
+    ),
     Curvature("rhf-analytic", water, _rhf, "rhf", (), 1e-4),
     Curvature("mp2-analytic", water, _mp2, "mp2", (), 1e-4),
     Curvature("am1-displacements", water, _am1, "am1", ("ATV_BUILD_VIB",), 1e-3),

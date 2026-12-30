@@ -8,11 +8,13 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 #include <xtensor-blas/xlinalg.hpp>
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/scf/internal/becke_grid.h"
 #include "atomiverse/cpu/scf/internal/cphf_pack.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
@@ -70,8 +72,10 @@ void refuse_x2c_hessian(bool x2c)
 } // namespace
 
 template <typename Method>
-Hessian<Method>::Hessian(Method& mf) : mf_(&mf)
+Hessian<Method>::Hessian(Method& mf, bool grid_response) : mf_(&mf), grid_response_(grid_response)
 {
+    if (!grid_response && !std::is_same_v<Method, UKS>)
+        throw std::invalid_argument("Fixed-grid Hessians require analytic UKS LSDA");
 }
 
 template <typename Method>
@@ -579,11 +583,14 @@ vib::HessianResult Hessian<UKS>::run(Frame& frame, const SCFInitialGuess* guess)
         const MolecularGrid grid(atoms.data(), frame.nlocal(), mf.grid_level(), mf.n_radial(), mf.n_angular());
         vib::HessianResult out;
         out.n_atoms = frame.nlocal();
-        out.hessian =
-            internal::uks_lsda_hessian(pack, *jk, mf.determinant(), grid, mf.grid_level(), mf.max_memory_mb());
+        const internal::BeckeGrid becke(atoms.data(), frame.nlocal(), mf.grid_level());
+        out.hessian = internal::uks_lsda_hessian(pack, *jk, mf.determinant(), grid, grid_response_ ? &becke : nullptr,
+                                                 mf.max_memory_mb());
         out.hessian *= units::kHartreeInEv / (units::kBohrInAngstrom * units::kBohrInAngstrom);
         return out;
     }
+    if (!grid_response_)
+        throw std::invalid_argument("Fixed-grid Hessians require analytic UKS LSDA");
     SCFInitialGuess ref_guess;
     return finite_difference_hessian(
         mf, mf.solvent_eps_ > 0, frame, guess,

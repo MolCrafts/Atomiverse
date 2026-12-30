@@ -1827,7 +1827,9 @@ explains the mass convention and interpretation.
 independent symmetric float64 array in eV/Å². Index `3*a + i` selects
 atom `a` and Cartesian axis `i`, both zero-based. Pure UKS LSDA in vacuum
 with Cartesian all-electron functions and direct Coulomb uses one SCF
-and analytic orbital and grid response. Use stationary integer occupations
+and analytic orbital and grid response. For this case,
+`scf.Hessian(ks, grid_response=False).run(frame)` holds the integration
+points and weights fixed while relaxing the orbitals. Use stationary integer occupations
 and no additional Hamiltonian terms. A failed response raises an error.
 Other supported cases use analytic forces at 6N displaced geometries
 and restore the reference energy. All solves use `ks.max_memory_mb`.

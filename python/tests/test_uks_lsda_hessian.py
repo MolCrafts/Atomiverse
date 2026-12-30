@@ -102,3 +102,25 @@ def test_relaxed_hessian(z, na, nb, bond, axis, energy, s2, expected, capfd):
     np.testing.assert_allclose(h, expected, atol=2e-5, rtol=0)
     np.testing.assert_array_equal(h, h.T)
     np.testing.assert_allclose(h[:, :3] + h[:, 3:], 0.0, atol=1e-9, rtol=0)
+
+
+def test_fixed_grid_hessian():
+    # PySCF 2.15.1 UKS Hessian.kernel, grid_response=False, O2 as above.
+    axis = np.array([2.0, -3.0, 6.0])
+    frame = _make_frame([8, 8], [15.999, 15.999], [np.zeros(3), axis * (1.2075 / 7)])
+    ks = atv.scf.UKS("STO-3G", 9, 7, "LSDA", max_iter=200)
+    ks.set_init_guess("minao")
+    ks.set_convergence(1e-11, 1e-9)
+    h = atv.scf.Hessian(ks, grid_response=False).run(frame) / (27.211386245988 * 1.8897261245650618**2)
+    np.testing.assert_allclose(
+        h[2],
+        [0.34164770351, -0.51196422495, 0.95300803227, -0.34120708207, 0.51181163952, -0.95225400123],
+        atol=2e-5,
+        rtol=0,
+    )
+
+
+def test_fixed_grid_requires_analytic_response():
+    frame = _make_frame([8, 8], [15.999, 15.999], [(0, 0, 0), (0, 0, 1.2075)])
+    with pytest.raises(ValueError, match="analytic UKS LSDA"):
+        atv.scf.Hessian(atv.scf.UKS("STO-3G", 9, 7, "PBE"), grid_response=False).run(frame)

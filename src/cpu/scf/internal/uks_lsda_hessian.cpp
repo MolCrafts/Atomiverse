@@ -1,5 +1,5 @@
 /// @file
-/// @brief Relaxed LSDA Hessian on a moving atom-centered quadrature.
+/// @brief Relaxed LSDA Hessian on an atom-centered quadrature.
 #include "atomiverse/cpu/scf/internal/uks_lsda_hessian.h"
 
 #include <algorithm>
@@ -146,30 +146,35 @@ struct Derivative
 
 // With the point attached to its parent, phi_x = (delta_parent - delta_center) grad phi.
 // Add w v rho_xy and w v Q_x together, using the sparsity of those two deltas.
-void basis_terms(const IntegralView& pack, const Block& block, int g, const GridPoint& p,
+void basis_terms(const IntegralView& pack, const Block& block, int g, const GridPoint& p, bool moving,
                  const std::vector<Derivative>& deriv, const Spins& density, const Spins& phi_p,
                  const LsdaDerivatives& xc, Directions& fock, Matrix& h)
 {
     const int parent = 3 * p.parent_atom;
+    // Each center derivative also acts on the parent with opposite sign
+    // when the quadrature follows the nuclei.
+    const auto add = [&](int x, int y, int u, int v, double z) {
+        h(x + u, y + v) += z;
+        if (moving)
+        {
+            h(parent + u, parent + v) += z;
+            h(x + u, parent + v) -= z;
+            h(parent + u, y + v) -= z;
+        }
+    };
     const auto& ao = block.ao;
     for (std::size_t i = 0; i < ao.size(); ++i)
     {
         const int a = ao[i];
         const int x = 3 * pack.shell_atom[a];
-        if (x == parent)
+        if (moving && x == parent)
             continue;
         const auto& di = deriv[i];
         const double radial = 2 * p.weight * (xc.v[0] * phi_p[0](g, i) + xc.v[1] * phi_p[1](g, i));
         for (int u = 0; u < 3; ++u)
         {
             for (int v = 0; v < 3; ++v)
-            {
-                const double z = radial * di.hess[u][v];
-                h(x + u, x + v) += z;
-                h(parent + u, parent + v) += z;
-                h(x + u, parent + v) -= z;
-                h(parent + u, x + v) -= z;
-            }
+                add(x, x, u, v, radial * di.hess[u][v]);
         }
         for (std::size_t j = 0; j < ao.size(); ++j)
         {
@@ -181,32 +186,29 @@ void basis_terms(const IntegralView& pack, const Block& block, int g, const Grid
                 for (int s = 0; s < 2; ++s)
                 {
                     const double z = xc.v[s] * value;
-                    fock[parent + u][s](a, b) += z;
-                    fock[parent + u][s](b, a) += z;
+                    if (moving)
+                    {
+                        fock[parent + u][s](a, b) += z;
+                        fock[parent + u][s](b, a) += z;
+                    }
                     fock[x + u][s](a, b) -= z;
                     fock[x + u][s](b, a) -= z;
                 }
             }
-            if (y == parent)
+            if (moving && y == parent)
                 continue;
             const double coeff = 2 * p.weight * (xc.v[0] * density[0](a, b) + xc.v[1] * density[1](a, b));
             for (int u = 0; u < 3; ++u)
             {
                 for (int v = 0; v < 3; ++v)
-                {
-                    const double z = coeff * di.grad[u] * deriv[j].grad[v];
-                    h(x + u, y + v) += z;
-                    h(parent + u, parent + v) += z;
-                    h(x + u, parent + v) -= z;
-                    h(parent + u, y + v) -= z;
-                }
+                    add(x, y, u, v, coeff * di.grad[u] * deriv[j].grad[v]);
             }
         }
     }
 }
 
 void integrate_tile(const IntegralView& pack, const Block& block, std::span<const GridPoint> points,
-                    const BeckeGrid& becke, const Spins& density, Kernel& kernel, Directions& fock, Matrix& h)
+                    const BeckeGrid* becke, const Spins& density, Kernel& kernel, Directions& fock, Matrix& h)
 {
     const auto m = block.ao.size();
     const auto d = fock.size();
@@ -227,7 +229,10 @@ void integrate_tile(const IntegralView& pack, const Block& block, std::span<cons
         weights[s].resize({n, d});
     }
     Matrix dw = Matrix::from_shape({n, d});
-    becke.response(points.data(), n, dw.data());
+    if (becke)
+        becke->response(points.data(), n, dw.data());
+    else
+        dw.fill(0.);
     std::vector<double> energy(n);
     std::vector<Derivative> deriv(m);
     for (int g = 0; g < block.ng; ++g)
@@ -245,7 +250,8 @@ void integrate_tile(const IntegralView& pack, const Block& block, std::span<cons
                 for (int k = 0; k < 3; ++k)
                 {
                     const double delta = 2 * deriv[i].grad[k] * phi_p[s](g, i);
-                    drho[s](g, 3 * p.parent_atom + k) += delta;
+                    if (becke)
+                        drho[s](g, 3 * p.parent_atom + k) += delta;
                     drho[s](g, 3 * center + k) -= delta;
                 }
             }
@@ -259,9 +265,10 @@ void integrate_tile(const IntegralView& pack, const Block& block, std::span<cons
             for (std::size_t x = 0; x < d; ++x)
                 weights[s](g, x) = dw(g, x) * xc.v[s];
         }
-        basis_terms(pack, block, g, p, deriv, density, phi_p, xc, fock, h);
+        basis_terms(pack, block, g, p, becke != nullptr, deriv, density, phi_p, xc, fock, h);
     }
-    becke.accumulate_curvature(points, energy.data(), dw.data(), h.data());
+    if (becke)
+        becke->accumulate_curvature(points, energy.data(), dw.data(), h.data());
     // Remaining terms: w_x v rho_y + w_y v rho_x + w rho_x^T f rho_y.
     Spins weighted = drho;
     apply_spin_kernel(std::span(kernel).subspan(block.g0, n), weighted[0], weighted[1]);
@@ -569,7 +576,7 @@ Matrix skeleton(IntegralView pack, const Matrix& p, const RealMatrix& w)
 } // namespace
 
 xt::xtensor<double, 2> uks_lsda_hessian(IntegralView pack, const ExactJK& jk, const SlaterDeterminant& det,
-                                        const MolecularGrid& grid, GridLevel level, double memory_mb)
+                                        const MolecularGrid& grid, const BeckeGrid* becke, double memory_mb)
 {
     const Orbitals mo(det);
     const Matrix total = mo.p[0] + mo.p[1];
@@ -586,8 +593,6 @@ xt::xtensor<double, 2> uks_lsda_hessian(IntegralView pack, const ExactJK& jk, co
         fock[x][0] = xt::view(common, x / 3, x % 3, xt::all(), xt::all());
         fock[x][1] = fock[x][0];
     }
-    const auto atoms = pack.elemental_atoms();
-    const BeckeGrid becke(atoms.data(), first.n_atoms, level);
     XCGridBasis basis;
     basis.build(grid, pack.shells, pack.n_ao_cart(), true);
     Kernel kernel(grid.points.size());
