@@ -20,7 +20,6 @@ md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale
 montecarlo.grand-canonical,sampling/gcmc-μvt
 montecarlo.isobaric,sampling/npt-mc
 montecarlo.metropolis,sampling/nvt-metropolis-with-shifted-pairljcut
-montecarlo.rigid-dimer,sampling/rigid-molecule-translations-and-rotations
 montecarlo.widom-mixtures,sampling/widom-insertion-in-lj-mixtures
 path.fixed-neb,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 path.fixed-string,optimization/fixed-substrate-atoms-in-neb-and-string-paths
@@ -28,7 +27,6 @@ path.rmsd-metadynamics,sampling/well-tempered-metad-1d
 path.neb-initial-band,optimization/neb-prescribed-initial-band
 potentials.agni,force-fields/elemental-agni-force-prediction
 potentials.angle-cosine,force-fields/cosine-angle-kremer-grest-bending
-potentials.angle-mm3,force-fields/mm3-anharmonic-angle
 potentials.atoms-on-a-solid,multiscale/atoms-tied-to-an-elastic-solid
 potentials.bonded,force-fields/harmonic-bond-angle
 potentials.born,force-fields/born-fumi-tosi
@@ -38,6 +36,7 @@ potentials.class2,force-fields/class2-dihedral-with-all-five-cross-groups
 potentials.colloid,force-fields/integrated-colloid-interactions
 potentials.dihedral-charmm,force-fields/charmm-torsion
 potentials.dihedral-multi-harmonic,force-fields/multi-harmonic-torsion-rb
+potentials.dihedral-table-cut,force-fields/angle-tapered-tabulated-dihedral
 potentials.displacement-field,electrodes/constant-d-polarization-feedback
 potentials.dpd,force-fields/dpd
 potentials.e3b,force-fields/e3b-explicit-three-body-water-correction
@@ -73,6 +72,7 @@ scf.basis,hartree-fock/rhf-molecular-energy
 scf.configurations,post-hf/casscf
 scf.d3,
 scf.d4,
+scf.df-uccsd,post-hf/open-shell-df-f12-local-cc
 scf.excited-state,excited-states/cis-tda-analytic-forces
 scf.mp2,post-hf/rmp2
 scf.mp2-analytic,post-hf/mp2-hessian
@@ -119,6 +119,7 @@ scf.romp2,post-hf/romp2
 potentials.lj-phonon-asr,dft/translational-acoustic-sum-rule-for-supercell-ifcs
 potentials.rpmd-triclinic,molecular-dynamics/periodic-lennard-jones-rpmd
 scf.rhf-sto3g-hcl,hartree-fock/molecular-sto-3g-h-through-ar
+scf.rhf-symmetry,hartree-fock/rhf-symmetry-occupations
 md.electrode-xy-images,electrodes/const-pot-bo-cholesky
 potentials.ewald-group-group,force-fields/ewald-group-interaction-energy-and-force
 potentials.pppm-charge-subset,force-fields/pppm-with-charge-threshold-mesh-assignment
@@ -181,11 +182,12 @@ path.neb-lj,optimization/ci-neb
 scf.hf-3c,dft/hf-3c-pbeh-3c
 potentials.gauss,force-fields/short-range-gaussian-wells
 potentials.lj-phonon-supplied-ifc,dft/fd-phonons-ω-q
-potentials.bond-fene-nm,force-fields/generalized-fene-bond-fene-nm
 potentials.bond-harmonic-restrain,force-fields/restrained-harmonic-bonds
 scf.uhf-polarizability,hartree-fock/uhf-static-polarizability
 scf.rks-provider,dft/external-cpu-xc-provider
 scf.uks-provider,dft/external-cpu-xc-provider
+montecarlo.rigid-dimer,sampling/rigid-molecule-translations-and-rotations
+potentials.angle-mm3,force-fields/mm3-anharmonic-angle
 potentials.aim,electrodes/aim-daim
 md.pressure-series,observables/pressureseries-sllod-p
 potentials.pppm-absolute,force-fields/pppm-hockney-eastwood-ik
@@ -274,9 +276,6 @@ scf.uhf-svp,hartree-fock/uhf-analytic-gradient
 scf.uhf-svp-analytic,hartree-fock/uhf-analytic-hessian
 potentials.lj-heavy-modes,molecular-dynamics/normal-modes
 gpw.gpw-dispersion-bands,dft/gpw-bands-dos
-potentials.dihedral-table-cut,force-fields/angle-tapered-tabulated-dihedral
-scf.df-uccsd,post-hf/open-shell-df-f12-local-cc
-scf.rhf-symmetry,hartree-fock/rhf-symmetry-occupations
 potentials.dispersion-d3,force-fields/classical-two-body-d3-dispersion-pbe
 potentials.pppm-tip4p-slab,force-fields/implicit-tip4p-with-screened-coulomb-and-ik-pppm
 scf.ri-ump2,post-hf/ri-mp2
@@ -350,3 +349,4 @@ potentials.partial-hessian,molecular-dynamics/fixed-environment-partial-hessian-
 scf.d3bj-atm,dft/molecular-d3-bj-and-d3-0-three-body-atm
 scf.d3zero-atm,dft/molecular-d3-bj-and-d3-0-three-body-atm
 gpw.gpw-g0w0,dft/periodic-g0w0-ugw
+potentials.bond-fene-nm,force-fields/generalized-fene-bond-fene-nm

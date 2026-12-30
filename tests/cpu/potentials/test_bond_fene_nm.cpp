@@ -106,6 +106,46 @@ TEST_F(BondFeneNM, LaunchTalliesUnshiftedCoreAndIndependentRequests)
     }
 }
 
+TEST_F(BondFeneNM, LaunchCrossesCoreJoinAndSpringClamp)
+{
+    // LAMMPS 22 Jul 2025 Update 4, units lj, pair_style zero 2.5, bond_style fene/nm,
+    // bond_coeff 1 30 1.5 1 1 14 7. Dimer along x, run 0, thermo_modify norm no.
+    // r, pe = ebond, gather_atoms f[0].x, pressure NULL virial xx times volume.
+    constexpr double pins[][4] = {{0.9375, 16.043242298164717, 32.75515481875391, -30.70795764258179},
+                                  {0.9999847412109375, 18.83697599359163, 53.996362093210244, -53.99553817411092},
+                                  {1, 19.837799940446516, 54, -54},
+                                  {1.0000152587890625, 19.83862393140092, 54.002142396347665, -54.00296640364741},
+                                  {1.48, 122.54725983804241, 1676.1744966443305, -2480.7382550336097},
+                                  {1.49, 132.03077643319992, 2235.0000000000005, -3330.1500000000015},
+                                  {1.5, 132.03077643319992, 2250, -3375},
+                                  {1.55, 132.03077643319992, 2324.9999999999995, -3603.749999999999},
+                                  {1.64, 132.03077643319992, 2459.9999999999995, -4034.3999999999987}};
+    for (const auto& [r, energy, fx, xx] : pins)
+    {
+        SCOPED_TRACE(r);
+        // Preserve the reference separation even when atom columns store floats.
+        f.span(kAtom_x)[1] = static_cast<StorageReal>(r);
+        f.span(kAtom_x)[0] = static_cast<StorageReal>(f.span(kAtom_x)[1] - r);
+        f.span(kAtom_fx)[0] = f.span(kAtom_fx)[1] = 0;
+        f.meta.get(kStress).fill(0);
+        f.meta.get(kEnergy) = f.meta.get(kEnergyBond) = 0;
+        bond.launch({ctx, f});
+        EXPECT_NEAR(f.meta.get(kEnergy), energy, 1e-8 * energy);
+        EXPECT_NEAR(f.meta.get(kEnergyBond), energy, 1e-8 * energy);
+        EXPECT_EQ(f.meta.get(kEnergyPair), 0);
+        EXPECT_NEAR(f.span(kAtom_fx)[0], fx, 1e-8 * fx);
+        EXPECT_NEAR(f.span(kAtom_fx)[1], -fx, 1e-8 * fx);
+        for (int i = 0; i < 2; ++i)
+        {
+            EXPECT_EQ(f.span(kAtom_fy)[i], 0);
+            EXPECT_EQ(f.span(kAtom_fz)[i], 0);
+        }
+        EXPECT_NEAR(f.meta.get(kStress)[0], xx, 1e-8 * std::abs(xx));
+        for (int k = 1; k < 6; ++k)
+            EXPECT_EQ(f.meta.get(kStress)[k], 0);
+    }
+}
+
 TEST_F(BondFeneNM, LaunchRetainsAdjacentRealExponentsInEitherOrder)
 {
     // x = 2, n,m -> 2. The divided difference tends to x² log(x).
