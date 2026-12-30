@@ -10,7 +10,7 @@
 ///   - even `s`: store the `+h` force vector in `HessianWorkspace::f_plus`.
 ///   - odd  `s`: pair with the just-evaluated `-h` forces and write the
 ///     central-difference Hessian row
-///     `H[c,:] = (f_minus - f_plus) / span` (eV/Angstrom^2).
+///     `H[c,:] = (f_minus - f_plus) / span` in run units.
 ///     Full Cartesian runs use `2h`. Partial Hessians use the separation
 ///     of the endpoints rounded to the frame's coordinate precision.
 #pragma once
@@ -65,14 +65,15 @@ class HessianAccumulator : public cpu::Component
         const int dim = ws_->dimension();
         const auto row = static_cast<int>(ctx.step / 2);
         const bool plus = ctx.step % 2 == 0;
-        double span = 2 * kHessianStepAngstrom;
+        const double step = ctx.runtime.units.length_from_angstrom(kHessianStepAngstrom);
+        double span = 2 * step;
         if (!plus && !ws_->mobile.empty())
         {
             // Match DisplaceStep before periodic wrapping. Far from the origin,
             // rounding can change the separation differently for each mobile row.
             const double origin = ws_->r0[ws_->coordinate(row)];
-            const auto upper = static_cast<StorageReal>(origin + kHessianStepAngstrom);
-            const auto lower = static_cast<StorageReal>(origin - kHessianStepAngstrom);
+            const auto upper = static_cast<StorageReal>(origin + step);
+            const auto lower = static_cast<StorageReal>(origin - step);
             span = static_cast<double>(upper) - static_cast<double>(lower);
         }
 

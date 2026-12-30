@@ -13,8 +13,7 @@
 /// On the final finalize pass (`s == 2D`) it restores the frame to the
 /// cached equilibrium geometry `R0`.
 ///
-/// Displacement is applied directly in the frame's Angstrom coordinates
-/// with `h = kHessianStepAngstrom` (1.0e-3 Angstrom).
+/// Convert the fixed 0.001 Angstrom displacement to the run's length unit.
 #pragma once
 
 #include <string>
@@ -77,7 +76,7 @@ class DisplaceStep : public cpu::Component
         const double sign = (ctx.step % 2 == 0) ? +1.0 : -1.0;
         const int atom = coord / 3;
         const int axis = coord % 3;
-        const double shift = sign * kHessianStepAngstrom;
+        const double shift = sign * ctx.runtime.units.length_from_angstrom(kHessianStepAngstrom);
 
         if (axis == 0)
         {

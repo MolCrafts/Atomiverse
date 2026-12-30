@@ -101,6 +101,19 @@ def test_run_partial_dirichlet_eigenspaces(spectrum, width, permuted):
         np.testing.assert_allclose(block @ block.T, projector, rtol=1e-8, atol=1e-11)
 
 
+@pytest.mark.parametrize("units, k, r0", [("metal", 2.0, 0.5), ("nano", 32043.53268, 0.05)])
+def test_run_partial_keeps_physical_displacement(units, k, r0):
+    # Two 1 Å bonds, K = 2 eV/Å², r0 = 0.5 Å. In nano, 1 nm = 10 Å and 1 eV = 160.2176634 zJ.
+    h = atv.vibration.Hessian(device="cpu")
+    h.set_units(units)
+    h.set_evaluator(atv.potentials.bond.Harmonic([k], [r0]))
+    result = h.run_partial(chain(1))
+    # At transverse offset y, the two bonds give F_y = -4K y (1 - r0 / sqrt(1 + y²)).
+    # Unlike a zero-rest-length spring, this measures the physical step in the central difference.
+    transverse = 8 * (1 - 0.5 / math.hypot(1, 0.001))
+    np.testing.assert_allclose(result.hessian, np.diag([8, transverse, transverse]), rtol=1e-8, atol=1e-11)
+
+
 def test_run_partial_projectors_across_coordinate_precision_boundary():
     # The 64 mobile sites straddle x = 2048 Å, where the floating-point spacing doubles.
     fixed = np.ones(4096, dtype=np.int32)

@@ -476,7 +476,8 @@ void bind_vib(nb::module_& m)
     hessian
         .def("run_partial", &VibHandle::run_partial, nb::arg("frame"),
              "Displace the D coordinates left free by atoms.fixed and fixed_axes on a private Frame. "
-             "Requires 0 < D < 3N. Return PartialHessianResult without projecting rigid motion, "
+             "The step is 0.001 Å (0.0001 nm in nano units). Requires 0 < D < 3N. "
+             "Return PartialHessianResult without projecting rigid motion, "
              "computing thermochemistry or replacing last_result(). Building the force plan locks "
              "all setters, even if the mobile coordinate check then fails.")
         .def("run", &VibHandle::run, nb::arg("frame"),

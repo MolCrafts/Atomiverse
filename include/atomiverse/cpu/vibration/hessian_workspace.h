@@ -22,10 +22,7 @@ namespace ATV::cpu::vib
 
 /// @brief Finite-difference step size in Angstrom.
 ///
-/// Applied directly in the frame's Angstrom coordinates. The equivalent
-/// in Bohr is `1.889726e-3` (non-binding note); the binding value is
-/// `1.0e-3 Angstrom`. Central differencing has `O(h^2)` truncation
-/// error with leading coefficient `g'''/6`.
+/// Convert to the run's length unit before displacing or differencing.
 inline constexpr double kHessianStepAngstrom = 1.0e-3;
 
 /// @brief Shared scratch for the numerical-Hessian components.
@@ -49,17 +46,17 @@ struct HessianWorkspace
     [[nodiscard]] int coordinate(int i) const { return mobile.empty() ? i : static_cast<int>(mobile[i]); }
 
     /// @brief Equilibrium Cartesian coordinates `R0`, flattened length `3N`
-    ///        (atom-major: `[x0,y0,z0, x1,y1,z1, ...]`), in Angstrom.
+    ///        (atom-major: `[x0,y0,z0, x1,y1,z1, ...]`), in run units until mass weighting converts to Angstrom.
     std::vector<double> r0;
 
     /// @brief True once `ReferenceGeometry` has cached `R0`.
     bool r0_ready = false;
 
-    /// @brief Dense Hessian under construction, shape `[D,D]`, eV/Angstrom^2.
+    /// @brief Dense Hessian under construction, shape `[D,D]`, in run units until converted to eV/Angstrom^2.
     xt::xtensor<double, 2> hessian;
 
     /// @brief Force vector from the most recent `+h` evaluation of the
-    ///        current coordinate, flattened length `D` (eV/Angstrom).
+    ///        current coordinate, flattened length `D` in run force units.
     ///        `HessianAccumulator` stores the `+h` forces here, then pairs
     ///        them with the next `-h` forces to write one Hessian row.
     std::vector<double> f_plus;

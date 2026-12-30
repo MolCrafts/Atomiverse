@@ -141,6 +141,7 @@ void Hessian::finite_difference_(const cpu::Frame& frame, std::vector<std::size_
     // Size the shared workspace from the frame before the component loop
     // runs — no allocation happens inside any component launch().
     workspace_->allocate(frame.nlocal(), std::move(mobile));
+    const double step = units::for_frame(this->units(), work).length_from_angstrom(kHessianStepAngstrom);
     const auto& axes = workspace_->mobile;
     const bool wraps = !axes.empty() && scan_pending_infra_().has_neighbor_list;
     const auto x = std::as_const(work).span(kAtom_x);
@@ -163,8 +164,7 @@ void Hessian::finite_difference_(const cpu::Frame& frame, std::vector<std::size_
             }
             if (!axes.empty())
                 ++next;
-            if (static_cast<StorageReal>(r + kHessianStepAngstrom) == r ||
-                static_cast<StorageReal>(r - kHessianStepAngstrom) == r)
+            if (static_cast<StorageReal>(r + step) == r || static_cast<StorageReal>(r - step) == r)
                 throw std::invalid_argument("Hessian displacement is too small for the position precision");
         }
         if (wraps && (locked[0] || locked[1] || locked[2]))
@@ -188,7 +188,7 @@ void Hessian::finite_difference_(const cpu::Frame& frame, std::vector<std::size_
                 for (double sign : {-1., 1.})
                 {
                     auto shifted = origin;
-                    shifted[d] += sign * kHessianStepAngstrom;
+                    shifted[d] = static_cast<StorageReal>(origin[d] + sign * step);
                     check(shifted);
                 }
             }

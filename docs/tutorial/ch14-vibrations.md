@@ -124,7 +124,7 @@ driver.set_neighbor(atv.neighbor.NeighborList(8.5, 1.0))
 print(driver.run(frame).frequencies)  # cm⁻¹
 ```
 
-The driver works in metal units. Leave both file paths empty for CUDA. For a bonded
+The driver defaults to metal units. Leave both file paths empty for CUDA. For a bonded
 molecule, add `BondHarmonic` and `AngleHarmonic` through separate
 `set_evaluator` calls using the frame topology. For a neutral periodic
 system, supply `atoms.charge` and pair `CoulLong` with `KSpaceEwald` at
@@ -211,7 +211,10 @@ For $D$ free coordinates, let $E$ insert a displacement into the full
 Frame in increasing xyz order. With $R=R_0+Eq$, the curvature is
 $H_q=E^T H_R E$. The driver evaluates all forces at two displacements
 of ±0.001 Å per mobile coordinate and once at the restored reference.
-It divides each force difference by the separation of the two stored
+The displacement stays fixed in physical units. For example, with
+`driver.set_units("nano")` the step is 0.0001 nm. Supply evaluator
+parameters in the selected run units.
+The driver divides each force difference by the separation of the two stored
 positions. Far from the origin, rounding can make that separation differ
 from 0.002 Å. The driver gathers the mobile force components, symmetrizes the $D\times D$
 matrix in eV/Å² and diagonalizes its mass-weighted form. The dense solve
