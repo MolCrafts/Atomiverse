@@ -13,7 +13,7 @@ namespace ATV::cpu::fem::internal
 J2Trial radial_return(const Tensor& strain, const Tensor& plastic, double alpha, double bulk, double shear,
                       double yield, double hardening)
 {
-    J2Trial trial{{}, plastic, alpha, {}, bulk, 2 * shear, 0};
+    J2Trial trial{{}, plastic, alpha, {{}, bulk, 2 * shear, 0}};
     const double trace = strain[0] + strain[1] + strain[2];
     Tensor& s = trial.stress;
     // Project the elastic strain itself so trace roundoff in a restart
@@ -33,12 +33,13 @@ J2Trial radial_return(const Tensor& strain, const Tensor& plastic, double alpha,
         const double increment = (q - strength) / denominator;
         trial.alpha += increment;
         const double b = (strength + hardening * increment) / q;
-        trial.transverse *= b;
-        trial.correction = 2 * shear * (hardening / denominator - b);
+        auto& tangent = trial.tangent;
+        tangent.transverse *= b;
+        tangent.correction = 2 * shear * (hardening / denominator - b);
         for (int i = 0; i < 6; ++i)
         {
-            trial.normal[i] = s[i] / norm;
-            trial.plastic[i] += std::sqrt(1.5) * increment * trial.normal[i];
+            tangent.normal[i] = s[i] / norm;
+            trial.plastic[i] += std::sqrt(1.5) * increment * tangent.normal[i];
             s[i] *= b;
         }
     }
@@ -52,14 +53,14 @@ J2Trial radial_return(const Tensor& strain, const Tensor& plastic, double alpha,
 
 // The radial eigenvalue is 2 G H / (3 G + H). Apply its difference
 // from the transverse eigenvalue as one rank-one term on dev(D).
-Tensor tangent_action(const J2Trial& trial, const Tensor& direction)
+Tensor tangent_action(const J2Tangent& tangent, const Tensor& direction)
 {
     const double trace = direction[0] + direction[1] + direction[2];
-    const double pressure = (trial.bulk - trial.transverse / 3) * trace;
-    const double radial = trial.correction * contract(trial.normal, direction);
+    const double pressure = (tangent.bulk - tangent.transverse / 3) * trace;
+    const double radial = tangent.correction * contract(tangent.normal, direction);
     Tensor result{};
     for (int i = 0; i < 6; ++i)
-        result[i] = trial.transverse * direction[i] + (i < 3 ? pressure : 0) + radial * trial.normal[i];
+        result[i] = tangent.transverse * direction[i] + (i < 3 ? pressure : 0) + radial * tangent.normal[i];
     return result;
 }
 

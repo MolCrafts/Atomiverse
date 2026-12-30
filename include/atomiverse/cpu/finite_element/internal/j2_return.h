@@ -30,12 +30,17 @@ inline constexpr std::array<ColKey<AccReal>, 6> kStress{{
     {"j2", "stress_xz", kDynamicFieldId, ColDType::Acc},
 }};
 
+struct J2Tangent
+{
+    Tensor normal;
+    double bulk, transverse, correction;
+};
+
 struct J2Trial
 {
     Tensor stress, plastic;
     double alpha;
-    Tensor normal;
-    double bulk, transverse, correction;
+    J2Tangent tangent;
 };
 
 inline double contract(const Tensor& a, const Tensor& b)
@@ -46,6 +51,6 @@ inline double contract(const Tensor& a, const Tensor& b)
 J2Trial radial_return(const Tensor& strain, const Tensor& plastic, double alpha, double bulk, double shear,
                       double yield, double hardening);
 
-Tensor tangent_action(const J2Trial& trial, const Tensor& direction);
+Tensor tangent_action(const J2Tangent& tangent, const Tensor& direction);
 
 } // namespace ATV::cpu::fem::internal

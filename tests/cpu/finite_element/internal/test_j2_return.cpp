@@ -22,7 +22,7 @@ TEST(J2Return, RadialReturnUsesElasticTangentAtYield)
     const auto trial = radial_return(d, {}, 0, 1, 0.5, 3, 1);
     EXPECT_EQ(trial.stress, d);
     EXPECT_EQ(trial.alpha, 0);
-    EXPECT_EQ(tangent_action(trial, d), d);
+    EXPECT_EQ(tangent_action(trial.tangent, d), d);
 }
 
 TEST(J2Return, RadialReturnPureShearSatisfiesConsistency)
@@ -43,9 +43,9 @@ TEST(J2Return, TangentActionSeparatesRadialAndTransverseDirections)
     const auto trial = radial_return(d, {}, 0, 5, 1, 2, 1);
     EXPECT_NEAR(trial.plastic[0] + trial.plastic[1] + trial.plastic[2], 0, 1e-15);
     EXPECT_NEAR(trial.alpha, 1, 1e-15);
-    const auto radial = tangent_action(trial, d);
+    const auto radial = tangent_action(trial.tangent, d);
     const Tensor perpendicular{0, 1, -1, 0, 0, 0};
-    EXPECT_EQ(tangent_action(trial, perpendicular), perpendicular);
+    EXPECT_EQ(tangent_action(trial.tangent, perpendicular), perpendicular);
     for (int i = 0; i < 6; ++i)
         EXPECT_NEAR(radial[i], 0.5 * d[i], 1e-14);
 }
