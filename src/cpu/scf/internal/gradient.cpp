@@ -10,6 +10,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/basis_eval.h"
 #include "atomiverse/cpu/scf/grid.h"
 #include "atomiverse/cpu/scf/internal/becke_grid.h"
@@ -255,17 +256,22 @@ void accumulate_xc_gradient(xt::xtensor<double, 2>& grad_out, const internal::In
         // density and doubles drho/dR — the ~4-orders-of-magnitude defect the
         // per-spin convention prevents.
         const auto contract = [&](const xt::xtensor<double, 2>& density) -> xt::xtensor<double, 2> {
-            if (N == n)
-                return xt::linalg::dot(basis, density);
-            if (N == 0)
-                return xt::zeros<double>(basis.shape());
-            xt::xtensor<double, 2> panel = xt::empty<double>({Ns, Ns});
-            for (int i = 0; i < N; ++i)
+            xt::xtensor<double, 2> panel;
+            if (N != n)
             {
-                for (int j = 0; j < N; ++j)
-                    panel(i, j) = density(ao[i], ao[j]);
+                panel = xt::empty<double>({Ns, Ns});
+                for (int i = 0; i < N; ++i)
+                {
+                    for (int j = 0; j < N; ++j)
+                        panel(i, j) = density(ao[i], ao[j]);
+                }
             }
-            return xt::linalg::dot(basis, panel);
+            // Row-major buffers give (basis P)ᵀ = Pᵀ basisᵀ in column-major BLAS.
+            xt::xtensor<double, 2> product = xt::empty<double>(basis.shape());
+            const auto& active_density = N == n ? density : panel;
+            linalg::internal::gemm('N', 'N', N, static_cast<int>(basis.shape()[0]), N, 1.0, active_density.data(), N,
+                                   basis.data(), N, 0.0, product.data(), N);
+            return product;
         };
         const auto product_a = contract(Pa);
         xt::xtensor<double, 2> beta_product;

@@ -82,6 +82,21 @@ Frame waters_with_oh(int count)
     return frame;
 }
 
+/// OH (1.83 bohr along z) 4 Å before the first of count parallel waters.
+Frame parallel_oh(int count)
+{
+    auto frame = waters(count + 1);
+    frame.set_nlocal(frame.nlocal() - 1);
+    const int oxygen_site = frame.nlocal() - 2;
+    for (int i = 0; i < 2; ++i)
+    {
+        frame.span(kAtom_x)[oxygen_site + i] = -4.0;
+        frame.span(kAtom_y)[oxygen_site + i] = 0.0;
+        frame.span(kAtom_z)[oxygen_site + i] = i * 1.83 / units::kAngstromInBohr;
+    }
+    return frame;
+}
+
 /// Two atoms along z, 6 Å beside `count` waters.
 Frame diatomic(int number, double bond, int count)
 {
@@ -254,6 +269,21 @@ double spherical_hessian(Method hf, Frame& frame)
     hf.set_diis(12, 1);
     hf.set_damping(0.15);
     return magnitude(Hessian{hf}.run(frame).hessian);
+}
+
+template <class Method>
+double m06_force_norm(Method ks, Frame& frame)
+{
+    ks.set_grid(GridLevel::Fine);
+    ks.set_init_guess(InitGuess::MINAO);
+    ks.set_damping(0);
+    ks.set_diis(8, 1);
+    ks.set_convergence(1e-11, 1e-8);
+    ks.set_max_iter(200);
+    const auto gradient = ks.calc_forces(frame);
+    if (!ks.converged())
+        throw std::runtime_error("M06-2X did not converge");
+    return magnitude(gradient.forces);
 }
 
 template <class Method>
@@ -478,18 +508,10 @@ ATV_CALL("rks-pw86pbe", waters, 10, { return energy(rks(XCType::PW86PBE), frame)
 // 16 waters (48 atoms, 384 spherical def2-SVP AOs), Fine grid, fresh SCF and forces with grid response.
 // AMD EPYC 9655, eight threads each, one warm-up then best of five alternating runs.
 // Native 7.50942 s, PySCF 2.15.1 level 3 with grid_response=True 79.2981 s. Single-threaded BLAS for both.
-ATV_CALL("rks-m06-2x", waters, 16, {
-    RKS ks{BasisSet::Def2SVP, XCType::M062X};
-    ks.set_grid(GridLevel::Fine);
-    ks.set_init_guess(InitGuess::MINAO);
-    ks.set_damping(0);
-    ks.set_diis(8, 1);
-    ks.set_convergence(1e-11, 1e-8);
-    ks.set_max_iter(200);
-    const auto gradient = ks.calc_forces(frame);
-    if (!ks.converged())
-        throw std::runtime_error("M06-2X did not converge");
-    return magnitude(gradient.forces);
+ATV_CALL("rks-m06-2x", waters, 16, { return m06_force_norm(RKS{BasisSet::Def2SVP, XCType::M062X}, frame); });
+ATV_CALL("uks-m06-2x", parallel_oh, 13, {
+    const int up = 5 * ((frame.nlocal() + 1) / 3);
+    return m06_force_norm(UKS{BasisSet::Def2SVP, up, up - 1, XCType::M062X}, frame);
 });
 ATV_CALL("rks-optb88", waters, 16, { return energy(rks(XCType::OptB88VdW), frame); });
 ATV_CALL("rks-ts", waters, 28, {
