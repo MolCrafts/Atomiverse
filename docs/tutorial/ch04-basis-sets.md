@@ -586,7 +586,7 @@ when constructing RHF. The read-only `rhf.x2c` flag defaults to `False`.
 ```python
 import molpy
 import numpy as np
-from atomiverse import scf
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -599,7 +599,7 @@ atoms.insert("y", np.zeros(2))
 atoms.insert("z", np.array([0.0, 1.35]))
 frame["atoms"] = atoms
 
-rhf = scf.RHF("6-31G", tol=1e-12, max_iter=200, x2c=True)
+rhf = atv.scf.RHF("6-31G", tol=1e-12, max_iter=200, x2c=True)
 forces = rhf.calc_forces(frame)
 print(rhf.x2c, rhf.converged(), rhf.energy(), forces)
 ```
@@ -618,12 +618,51 @@ rhf.set_x2c(true);
 rhf.calc_energy(ar_frame); // kEnergy [eV]; rhf.energy() [Hartree]
 ```
 
+### Open-shell X2C
+
+Removing one electron from water leaves nine electrons. For a doublet
+with positive spin projection, put five in the alpha channel and four in
+the beta channel. The orbitals can relax independently while both spins
+see the same scalar core. The read-only `uhf.x2c` flag defaults to `False`.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([16.0, 1.008, 1.008]))
+atoms.insert("x", np.array([0.05, 0.03, -0.06]))
+atoms.insert("y", np.array([0.02, 0.80, -0.72]))
+atoms.insert("z", np.array([0.11, -0.47, -0.51]))
+frame["atoms"] = atoms
+
+uhf = atv.scf.UHF("6-31G*", 5, 4, charge=1, max_iter=200, x2c=True)
+uhf.set_init_guess("minao")
+uhf.set_damping(0.0)
+uhf.set_diis(8, 1)
+uhf.set_convergence(1e-11, residual=1e-8)
+forces = uhf.calc_forces(frame)
+print(uhf.x2c, uhf.converged(), uhf.energy(), forces)
+```
+
+The total energy is about −75.667313 Ha. For energy alone, read
+`uhf.calc_energy(frame).energy_ha`. With electronic units the Frame stores
+the total in eV and the force components in eV/Å. This calculation uses
+point nuclei and the contracted Cartesian 6-31G* basis throughout.
+It omits spin–orbit coupling and leaves property operators unchanged.
+
 ### Nuclear forces
 
-`RHF::calc_forces(Frame&)` after `set_x2c(true)` runs that same SCF and
-replaces the core derivative: the trace is \(\mathrm{Tr}[P\,dh^{\mathrm{X2C}}]\),
-not \(\mathrm{Tr}[P\,(dT+dV)]\). Two-electron integrals and the overlap
-Pulay term stay non-relativistic. The call returns `GradientResult`
+For RHF and UHF, `calc_forces(Frame&)` after `set_x2c(true)` runs the SCF and
+uses \(\mathrm{Tr}[P\,dh^{\mathrm{X2C}}]\) for the core derivative.
+In UHF, \(P=P_\alpha+P_\beta\). Exchange and the overlap Pulay term
+include contributions from each spin separately. Two-electron integrals
+stay non-relativistic. The call returns `GradientResult`
 (`forces` [eV/Å], `energy` [eV]) and writes the same numbers onto the
 Frame (`kAtom_fx/fy/fz`, `kEnergy`). `energy()` remains Hartree.
 `Hessian<RHF>::run` and `Hessian<UHF>::run` throw with X2C.

@@ -442,9 +442,11 @@ first provider for every atom.
 ## Self-consistent TS dispersion
 
 Use `ATV::pw::TS{1e-8}` as the fourth PW constructor argument. The number
-is the absolute image-shell energy threshold in Hartree. Use restricted
-Γ-point PBE, Fermi–Dirac occupations and a norm-conserving UPF with an
-atomic density for each element (H through Ar).
+is the absolute image-shell energy threshold in Hartree. Use PBE and a
+norm-conserving UPF with an atomic density for each element (H through Ar).
+For `PW`, choose fixed or Fermi–Dirac occupations on any supported k mesh,
+with restricted or collinear spin. Gaussian and Methfessel–Paxton
+smearing are unavailable with TS.
 
 TS supports only ground-state PW solves. `Bands`, `Dos` and `DfptPhonon`
 reject a PW method configured with TS. On CUDA, use CUDA 12.4 or later
@@ -454,13 +456,21 @@ that plan and causes the TS solve to fail. CUDA TS runs only as a
 standalone method. A parent driver rejects it during setup because
 rebuilding the periodic grid for moving ions requires a host wait.
 
-Python `CudaPW` accepts fixed occupations (`"none"`) and `"fermi_dirac"` on any
-k mesh, closed-shell or spin-polarized. TS itself needs Γ alone and
-`"fermi_dirac"`.
+Each sweep sums the occupied densities with their k-point weights.
+TS uses the total valence density, excluding the nonlinear core correction.
+Its local potential $U$ enters both spin Hamiltonians equally. To avoid
+counting the potential twice, the energy replaces the band contribution
+$\int n U\,d^3r$ with the explicit TS energy. For Fermi–Dirac occupations,
+the entropy contribution remains separate in `e_entropy` (Ry).
 
-The dispersion potential changes the density during SCF. The explicit
-correction in
-`last_result().ts_energy_ha` is already included in the total energy.
+The Hirshfeld weights include all periodic images within the free-atom
+cutoff, including multiple images of a site in a small cell. The stress
+includes the strain response of pairs of a site with its own images.
+A minimum-image reference can therefore give different volumes and stress.
+The [silicon comparison](../roadmap/dft.md#3-dispersion-and-nonlocal-correlation)
+uses a compact free-atom density so the image conventions agree.
+
+The explicit correction in `last_result().ts_energy_ha` is already included in the total energy.
 `ts_volumes` gives effective volumes in Bohr³ in atom order and
 `ts_ratios` divides them by the corresponding free-atom volumes.
 
@@ -468,12 +478,14 @@ In Python, pass `dispersion=TS(shell_tolerance_ha=1e-8)` to
 `atomiverse.pw.PW` or `atomiverse.pw.CudaPW`. The same three fields are
 read-only on the result of `calc_energy(frame)` and on `solver.last_result`.
 Without TS the correction is zero and both site lists are empty.
-From the source root, run three silicon atoms without symmetry with
+From the source root, run a collinear calculation with two k points and a
+common chemical potential. The triplet multiplicity seeds the initial spin
+density. The final magnetization can change during SCF.
 
 ```python
 import molpy
 import numpy as np
-from atomiverse.pw import PW, TS, UpfPseudopotential
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -486,13 +498,15 @@ for axis, column in zip("xyz", xyz.T):
     atoms.insert(axis, column.copy())
 frame["atoms"] = atoms
 
-pw = PW(
-    potentials=[UpfPseudopotential("tests/data/pw/Si_nlcc.upf")],
+pw = atv.pw.PW(
+    potentials=[atv.pw.UpfPseudopotential("tests/data/pw/Si_nlcc.upf")],
     ecut_ry=12,
     xc="PBE",
-    dispersion=TS(shell_tolerance_ha=1e-8),
+    dispersion=atv.pw.TS(shell_tolerance_ha=1e-8),
 )
 pw.set_grid([48] * 3)
+pw.set_k_points(atv.pw.MonkhorstPack((2, 1, 1), gamma_centered=True, time_reversal=False))
+pw.set_spin(True, multiplicity=3)
 pw.set_smearing("fermi_dirac", width_ry=0.02)
 pw.set_extra_bands(4)
 pw.set_mixing(0.25)
@@ -502,9 +516,13 @@ forces = pw.calc_forces(frame)
 print(pw.last_result.energy_ha, pw.last_result.ts_energy_ha, forces)
 ```
 
-Replace `PW` with `CudaPW` for the device solve. The
-[QE comparison](../roadmap/dft.md#3-dispersion-and-nonlocal-correlation) uses the
-same three atoms.
+For fixed occupations, omit `set_smearing` and `set_extra_bands`. The
+multiplicity then fixes the spin populations. With fixed spin occupations
+and `rounded_pw92=True`, PBE retains signed samples and clips the local
+polarization. An empty minority channel can still contain signed samples
+of the Fourier-truncated nonlinear core density.
+For `atv.pw.CudaPW` with TS,
+omit `set_k_points` and `set_spin` and keep Fermi–Dirac occupations.
 
 ## Implementation outline
 
