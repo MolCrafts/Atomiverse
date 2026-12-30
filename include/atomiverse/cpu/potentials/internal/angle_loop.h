@@ -185,6 +185,24 @@ class AngleChunk
     }
 
     template <class T>
+    auto evaluate(auto type, T cosine, T r, T s, std::optional<double> endpoint_sine) const
+    {
+        constexpr bool gradient_requested = Force || Virial;
+        if constexpr (coupled)
+        {
+            return law.template operator()<gradient_requested>(type, cosine, r, s);
+        }
+        else if constexpr (uses_sine && std::is_same_v<T, double>)
+        {
+            return law.template operator()<gradient_requested>(type, cosine, endpoint_sine);
+        }
+        else
+        {
+            return law.template operator()<gradient_requested>(type, cosine);
+        }
+    }
+
+    template <class T>
     bool bend(std::ptrdiff_t t)
     {
         constexpr bool vectorized = std::is_same_v<T, Batch>;
@@ -272,21 +290,7 @@ class AngleChunk
                 return tup[4 * t + 3];
             }
         };
-        constexpr bool gradient_requested = Force || Virial;
-        auto result = [&] {
-            if constexpr (coupled)
-            {
-                return law.template operator()<gradient_requested>(type(), cosine, r, s);
-            }
-            else if constexpr (uses_sine && !vectorized)
-            {
-                return law.template operator()<gradient_requested>(type(), cosine, endpoint_sine);
-            }
-            else
-            {
-                return law.template operator()<gradient_requested>(type(), cosine);
-            }
-        }();
+        auto result = evaluate(type(), cosine, r, s, endpoint_sine);
         const auto& energy = std::get<0>(result);
         if constexpr (vectorized)
         {
