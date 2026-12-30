@@ -34,10 +34,11 @@ class DhfCycle
     /// @throws std::runtime_error naming `dhf_ao_lgt1` when a shell has l > 1.
     /// @param exponents Nuclear exponents by element [Bohr⁻²].
     /// @param check_gradient Compute the occupied–virtual Fock norm on each iterate.
+    /// @param gaunt Include the magnetic direct and exchange terms.
     DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::map<int, double>& exponents,
-             bool check_gradient);
+             bool check_gradient, bool gaunt = false);
 
-    /// @brief `get_jk_coulomb` and `energy_elec` + `energy_tot` for the
+    /// @brief Build J and K and evaluate the total energy for the
     ///        current density. Stores the total energy [Hartree].
     void fock();
 

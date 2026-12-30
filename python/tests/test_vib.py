@@ -51,6 +51,8 @@ import atomiverse as atv
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.pair import LJCut
 from atomiverse.vibration import Hessian, HessianResult
+from test_vibration_partial import chain
+from test_vibration_partial import driver as chain_driver
 
 # ── Ar dimer fixture parameters ───────────────────────────────────────
 # The LJ parameters and the cutoff are the verified conftest values
@@ -61,6 +63,7 @@ _SIGMA_A: float = 3.4  # LJ sigma [Å]
 _CUTOFF_A: float = 8.5  # pair cutoff [Å]
 _SKIN_A: float = 1.0  # neighbor-list skin [Å]
 _BOX_A: float = 40.0  # cubic cell edge [Å] (isolation: > 2 * cutoff)
+_SHEARED_CELL = [[_BOX_A, 1.0, 0.0], [0.0, _BOX_A, 0.0], [0.0, 0.0, _BOX_A]]
 _Z_AR: int = 18  # argon atomic number
 #: IUPAC-2013 standard atomic weight of Ar. This is
 #: what the domain looks up from Z; the frame's `mass` column is ignored.
@@ -298,6 +301,54 @@ def test_hessian_device_preserves_frame(device: str, ar_dimer_frame: molpy.Frame
     assert ar_dimer_frame.meta["units_style"] == "electronic"
     with pytest.raises(RuntimeError, match="already run"):
         driver.set_neighbor(NeighborList(_CUTOFF_A, _SKIN_A))
+
+
+def test_run_partial_rejects_wrapping_a_fixed_atom():
+    h = chain_driver()
+    h.set_neighbor(NeighborList(2.0, 0.2))
+    f = chain(1)
+    f["atoms"]["x"] = np.array([-1.0, 2.0, 3.0])
+    with pytest.raises(ValueError, match="wrapping"):
+        h.run_partial(f)
+    assert f["atoms"]["x"][0] == -1
+
+
+def test_run_partial_preserves_interior_triclinic_anchor(ar_dimer_frame):
+    frame = ar_dimer_frame
+    frame.meta["units_style"] = "metal"
+    atoms = frame["atoms"]
+    atoms.insert("fixed", np.array([1, 0], dtype=np.int32))
+    atoms["x"] = np.full(2, 8.1)
+    atoms["y"] = np.full(2, 4.2)
+    atoms["z"] = np.array([6.0, 6.0 + _R_MIN_A])
+    driver = _lj_hessian(device="cpu")
+    cubic = driver.run_partial(frame)
+    frame.box = molpy.Box(molpy.core.Cell.matrix(_SHEARED_CELL))
+    skew = driver.run_partial(frame)
+    # LJ at r = r_min with one Ar fixed, h = 0.001 Å. The central difference gives
+    # transverse V'(t)/t at t = sqrt(r²+h²) and axial [V'(r+h)-V'(r-h)]/(2h).
+    # Python 3.12.3 decimal (50 digits), CODATA 2014, m = 39.948 u.
+    expected = [0.003466164919209842, 0.003466164919209842, 18.70750261667969]
+    np.testing.assert_allclose(skew.frequencies, expected, rtol=1e-8, atol=0)
+    np.testing.assert_array_equal(skew.frequencies, cubic.frequencies)
+    np.testing.assert_array_equal(skew.hessian, cubic.hessian)
+
+
+def test_run_partial_rejects_shear_of_locked_axis(ar_dimer_frame):
+    frame = ar_dimer_frame
+    frame.meta["units_style"] = "metal"
+    frame.box = molpy.Box(molpy.core.Cell.matrix(_SHEARED_CELL))
+    atoms = frame["atoms"]
+    atoms.insert("tag", np.array([7, 8], dtype=np.int32))
+    atoms["x"] = np.full(2, 8.1)
+    atoms["y"] = np.full(2, 0.0005)
+    axes = molpy.Block()
+    for key, value in (("tag", 7), ("fixed_x", 1), ("fixed_y", 0), ("fixed_z", 0)):
+        axes.insert(key, np.array([value], dtype=np.int32))
+    frame["fixed_axes"] = axes
+    # The negative y displacement crosses the lower face and adds (1, 40, 0) Å.
+    with pytest.raises(ValueError, match="wrapping"):
+        _lj_hessian(device="cpu").run_partial(frame)
 
 
 @pytest.mark.parametrize("device", _DEVICES)

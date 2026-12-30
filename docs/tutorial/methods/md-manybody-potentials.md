@@ -142,6 +142,100 @@ virial in eV follows xx, yy, zz, xy, xz, yz. The original form accepts
 m = 1 or 3 with positive d and D and positive n for radial records.
 Modified and ZBL variants require different equations.
 
+## Evaluate modified Tersoff parameters
+
+Use `atv.potentials.TersoffModified` for the bond order of Kumagai,
+Izumi, Hara and Sakai (Comput. Mater. Sci. **39**, 457, 2007).
+This silicon example includes a bond across a periodic boundary.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+text = """Si Si Si 1 2.3890327 -.365 1 1 1.345797 121.00047 3.0 .3
+          3.2300135 3281.5905 .93810551 .20173476 730418.72 1000000 1 26"""
+term = atv.potentials.TersoffModified(text, {14: "Si"}, shift=0.0)
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(12)
+atoms = molpy.Block()
+xyz = np.array([[0.35, 4.2, 4.5], [10.04, 4.44, 4.21], [1.03, 7.03, 4.92]])
+for key, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(key, column.copy())
+atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+atoms.insert("atomic_number", np.full(3, 14, dtype=np.uint64))
+frame["atoms"] = atoms
+
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
+driver.set_evaluator(term)
+driver.run(frame)
+print(frame.meta["energy"])  # -4.648541897 eV
+```
+
+Supply the text of a `tersoff/mod` table in metal units. Each ordered
+triple of selected labels occurs once, with fields in this order.
+
+```text
+i j k m alpha h eta beta_ters lambda2 B R D lambda1 A n c1 c2 c3 c4 c5
+```
+
+The file may call the first exponent $m$ “beta”. It must be 1 or 3.
+The independent exponents $\eta$ and $n=1/(2\delta)$ must be positive
+on bond records $(i,j,j)$. Use $c_3>0$ and $R\ge D>0$ throughout.
+Comments start with `#` and records can span lines.
+
+For `tersoff/mod/c` (MODC), append a signed constant $c_0$ in eV to
+every record. The 17-coefficient form sets $c_0=0$. Use one width
+throughout the table. The reader infers the width from the entire
+token stream before matching element labels. It rejects even a uniform
+table if the tokens fit both the 17- and 18-coefficient formats.
+Use nonnumeric labels such as `Si` and `C` to avoid this ambiguity.
+
+To apply an illustrative offset to the silicon example,
+replace the line that constructs `term` with
+
+```python
+term = atv.potentials.TersoffModified(text + " -0.35", {14: "Si"})
+```
+
+Each pair contributes the repulsion $(A e^{-\lambda_1 r_j}+c_0)f(r_j)$ once.
+The offset changes the force on $j$ by $-c_0 f'(r_j)\hat{r}_{ij}$,
+where the unit vector points from $i$ to $j$. Inside the plateau it
+changes only the energy. It applies to every mapped species and leaves
+the bond order and neighbour range unchanged.
+
+For unlike species, the atom tags determine which record supplies it,
+$(i,j,j)$ or $(j,i,i)$. Give both records the same repulsive function,
+usually by matching $A$, $\lambda_1$, $c_0$, $R$ and $D$. Otherwise, renumbering
+the atoms can change the repulsion.
+
+The attraction and environment terms are directional. Each directed bond
+contributes half the attraction $-b_{ij} B e^{-\lambda_2 r_j} f(r_j)$
+using its own $(i,j,j)$ record. With $t=(\cos\theta_{ijk}-h)^2$, each
+other neighbour adds
+
+$$
+f(r_k)\left[c_1+\frac{c_2t(1+c_4 e^{-c_5t})}{c_3+t}\right]
+\exp\left([\alpha(r_j-r_k)]^m\right)
+$$
+
+to $\zeta_{ij}$ using the $(i,j,k)$ record. The bond order is
+$b_{ij}=[1+(\beta_{\rm ters}\zeta_{ij})^\eta]^{-1/(2n)}$.
+The switch $f$ is one up to $R-D$ and zero from $R+D$. In between,
+$f=(1-s)^2(2+s)/4$ with $s=\sin[\pi(r-R)/(2D)]$.
+
+The optional `shift` in Å adds to each distance in the radial functions.
+Both physical and shifted lengths must be positive. Angles and virial
+arms use the physical displacements. The neighbour cutoff is the largest
+$R+D$ minus the shift, before adding the skin. The local MD setup above
+also accepts this term. Use metal units for both drivers. Forces are in
+eV/Å and `frame.meta["stress"]` holds the extensive virial in eV in
+xx, yy, zz, xy, xz, yz order.
+
 ## Predict elemental AGNI forces
 
 Use `atv.potentials.AGNI(text, mapping)` with one fitted element and metal

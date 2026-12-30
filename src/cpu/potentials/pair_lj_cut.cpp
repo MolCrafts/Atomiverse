@@ -47,8 +47,8 @@ PairLJCut::PairLJCut(double epsilon, double sigma, double cutoff)
     v_shift_ = static_cast<double>(4) * epsilon_ * (r6inv * r6inv - r6inv);
 }
 
-PairLJCut::PairLJCut(std::vector<LJTypeCoeff> coeffs, double cutoff)
-    : Pair(static_cast<AccReal>(cutoff)), epsilon_(0.0), sigma_(0.0)
+PairLJCut::PairLJCut(std::vector<LJTypeCoeff> coeffs, double cutoff, LJCutMix mix)
+    : Pair(static_cast<AccReal>(cutoff)), epsilon_(0.0), sigma_(0.0), mix_(mix)
 {
     if (cutoff <= 0.0)
         throw std::invalid_argument("PairLJCut: cutoff must be positive");
@@ -140,7 +140,7 @@ void PairLJCut::build(const BuildContext& ctx)
                 throw std::runtime_error("PairLJCut: atom types must be >= 0 for a per-type table");
             max_type = std::max(max_type, type[i]);
         }
-        table_->build(max_type + 1, energy_shift_);
+        table_->build(max_type + 1, energy_shift_, mix_);
         n_types_ = table_->n_types();
         // An explicit cross coefficient can activate a type with no diagonal.
         // Only the LJ-only SIMD walk uses this mask. The r^-4 walk has its
