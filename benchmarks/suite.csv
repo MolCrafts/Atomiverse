@@ -14,6 +14,7 @@ component.constraint.settle,molecular-dynamics/settle,LAMMPS,
 component.constraint.shake-nvt,molecular-dynamics/shake-rattle,LAMMPS,
 component.dihedral.multi-harmonic,force-fields/multi-harmonic-torsion-rb,LAMMPS,
 component.dihedral.table,force-fields/tabulated-dihedral,LAMMPS,
+component.dihedral.table-cut,force-fields/angle-tapered-tabulated-dihedral,LAMMPS,--size 37 --threads 1 --steps 100
 component.fix.aveforce,molecular-dynamics/group-force-averaging-lammps-fix-aveforce,LAMMPS,
 component.fix.dfield,electrodes/displacement-d-field,LAMMPS,
 component.fix.efield,molecular-dynamics/oscillating-e-field,LAMMPS,
@@ -59,6 +60,7 @@ md.agni,force-fields/elemental-agni-force-prediction,LAMMPS,--threads 1 --param 
 md.gb-n,multiscale/gbn-generalized-born-with-ace,OpenMM,--size 37 --threads 1
 md.lj-pme,force-fields/lj-pme,LAMMPS,
 md.nanotube-stretch,force-fields/carbon-nanotube-axial-stretch-from-chirality,LAMMPS,--size 36 --steps 100 --threads 1
+md.pair-colloid,force-fields/integrated-colloid-interactions,LAMMPS,--threads 1
 md.sw,force-fields/stillinger-weber,LAMMPS,
 md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale,LAMMPS,--size 36 --steps 100 --threads 1
 md.virtual-sites,molecular-dynamics/virtual-sites,LAMMPS,--size 37
@@ -98,6 +100,7 @@ scf.cis-gradient,excited-states/cis-tda-analytic-forces,PySCF,
 scf.cpcm,multiscale/c-pcm-cosmo-ief-pcm,PySCF,
 scf.cvs-eom-ip-ccsd,excited-states/cvs-eom-ip-ccsd,PySCF,
 scf.delta-scf,hartree-fock/delta-scf-mom-imom,PySCF,
+scf.df-uccsd,post-hf/open-shell-df-f12-local-cc,PySCF,
 scf.ea-adc2,excited-states/ea-adc-2,PySCF,
 scf.ee-adc2,excited-states/adc-2,PySCF,
 scf.eom-ip-ea-ccsd,excited-states/eom-ip-ea-ccsd,PySCF,
@@ -122,6 +125,7 @@ scf.rhf-hessian,hartree-fock/rhf-analytic-hessian,PySCF,
 scf.rhf-high-l,hartree-fock/native-rys-eri,PySCF,
 scf.rhf-multipole,hartree-fock/rhf-dipole-and-traceless-quadrupole-via-python-evaluate,PySCF,
 scf.rhf-polarizability,hartree-fock/rhf-static-polarizability,PySCF,
+scf.rhf-symmetry,hartree-fock/rhf-symmetry-occupations,PySCF,--size 5 --param b1u=6 --threads 1
 scf.ri-mp2,post-hf/ri-mp2,PySCF,
 scf.rks-b2plyp,dft/b2plyp,PySCF,
 scf.rks-optb88,dft/optb88,PySCF,
@@ -208,10 +212,6 @@ md.rpmd-pile,molecular-dynamics/rpmd-pile-contraction,Closed form,--size 37 --st
 md.pair-ufm,force-fields/uhlenbeck-ford-reference-fluid,LAMMPS,--size 37 --threads 1
 component.pair.lj-cut-soft,force-fields/pair-specific-soft-core-lennard-jones-lj-cut-soft,LAMMPS,--threads 1
 scf.uks-tddft-forces,excited-states/uks-lsda-tddft-total-forces,PySCF,--threads 1
-component.dihedral.table-cut,force-fields/angle-tapered-tabulated-dihedral,LAMMPS,--size 37 --threads 1 --steps 100
-md.pair-colloid,force-fields/integrated-colloid-interactions,LAMMPS,--threads 1
-scf.df-uccsd,post-hf/open-shell-df-f12-local-cc,PySCF,
-scf.rhf-symmetry,hartree-fock/rhf-symmetry-occupations,PySCF,--size 5 --param b1u=6 --threads 1
 md.berendsen,molecular-dynamics/periodic-temperature-rescaling-temprescale,LAMMPS,--size 36 --steps 100 --threads 1
 md.deform-wiggle,molecular-dynamics/sinusoidal-cell-deformation-wiggle-flip-free,LAMMPS,--size 36 --steps 100 --threads 1
 sampling.gibbs,sampling/gibbs,Closed form (Panagiotopoulos 1987),--threads 1 --warmup 1 --repeats 5
