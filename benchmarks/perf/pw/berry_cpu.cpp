@@ -1,4 +1,10 @@
 /// Fixed-occupation ground state and four Berry strings along the third axis.
+/// atv_perf run --case pw.berry-cpu --size 1 --param layers=2 --threads 1
+/// Si16, fixed LSDA, 15/60 Ry, 32x32x64 FFT, Gamma SCF (32 bands), 33 bands on 2x2 strings.
+/// QE 7.6 pw.x SCF + lberry NSCF, gdir=3, nppstr=9, conv_thr=1e-10, diago_thr_init=1e-12.
+/// NSCF used CG (diago_cg_maxiter=200) because Davidson left an unconverged state.
+/// AMD EPYC 9655, one active thread each, best of five alternating calls after warm-up.
+/// Native 14.7947 s, Python 16.6483 s, Quantum ESPRESSO 58.5337 s.
 #include "atomiverse/cpu/planewave/berry_polarization.h"
 #include "si_supercell.h"
 
