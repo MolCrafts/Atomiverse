@@ -2,6 +2,7 @@
 #include <new>
 
 #include <nanobind/nanobind.h>
+#include <nanobind/stl/variant.h>
 #include <nanobind/stl/vector.h>
 
 #include "bind_modules.h"
@@ -100,6 +101,9 @@ void bind_bias(nb::module_& m)
         .def("__init__", &init_bias<HarmonicBias, RmsdCV, double, double>, "cv"_a, "k"_a, "center"_a,
              "For RMSD use center in angstroms and k in run energy per square "
              "angstrom.")
+        .def_prop_ro("cv", &HarmonicBias::cv, nb::rv_policy::copy, "Independent copy of the collective variable.")
+        .def_prop_ro("k", &HarmonicBias::k, "Stiffness in run energy per squared CV unit.")
+        .def_prop_ro("center", &HarmonicBias::center, "Target coordinate in CV units.")
         .def("last_cv", &HarmonicBias::last_cv,
              "Return the last coordinate in length units, radians or dimensionless contacts.")
         .def("last_bias_energy", &HarmonicBias::last_bias_energy, "Return this window's last energy in run units.")
@@ -143,8 +147,7 @@ void bind_bias(nb::module_& m)
         .def("last_bias_gradient", &OPES1D::last_bias_gradient, "Return dV/ds in run energy per CV unit.")
         .def_prop_ro("device", [](const OPES1D&) { return "cpu"; });
     meta.def("n_hills", &Metadynamics1D::n_hills, "Return the number of hills since the last build.")
-        .def("last_cv", &Metadynamics1D::last_cv,
-             "Return the last coordinate in length units, radians or dimensionless contacts.")
+        .def("last_cv", &Metadynamics1D::last_cv, "Return the last coordinate in length units or radians.")
         .def("last_bias_energy", &Metadynamics1D::last_bias_energy,
              "Return the bias including any new hill in run energy units.")
         .def_prop_ro("device", [](const Metadynamics1D&) { return "cpu"; });

@@ -313,16 +313,21 @@ Supply nonnegative integer (`numpy.uint64` through $2^{31}-1$) `atoms.group_mask
 ignored. Overlap counts an unordered pair once. Use one rank with a registered
 neighbor list whose cutoff reaches \(b\) independently of its skin.
 Give a finite dimensionless center and finite positive `k` in run energy units.
+Inspect the read-only properties `window.cv.switch_distance`, `window.cv.cutoff`,
+`window.k` and `window.center` even if you constructed the window with a temporary switch.
 Read the count with `last_cv()` and the window energy with `last_bias_energy()`.
 
-In C++, pass the switch by value to the window.
+In C++, supply one integer per atom in `kAtomGroupMask` with the `kColMigrate`
+flag so the mask follows atoms during sorting. Pass the switch by value to
+the window. The const getters are `cv()`, `k()` and `center()`.
 
 ```cpp
 ATV::cpu::bias::CoordinationCV contacts{2.5, 7.5};
 ATV::cpu::bias::HarmonicBias window{contacts, 2.5, 1.25};
+const auto* cv = std::get<const ATV::cpu::bias::CoordinationCV*>(window.cv());
 ATV::cpu::Evaluate driver;
 driver.set_units("real");
-driver.set_neighbor(ATV::cpu::NeighborList<>{7.5, 0.6});
+driver.set_neighbor(ATV::cpu::NeighborList<>{cv->cutoff(), 0.6});
 driver.set_evaluator_ref(window);
 ```
 

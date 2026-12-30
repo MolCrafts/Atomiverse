@@ -33,6 +33,21 @@ class HarmonicBias : public cpu::Bias
     /// @param center Target contact count [dimensionless].
     HarmonicBias(CoordinationCV cv, double k, double center);
 
+    /// @brief Inspect the coordinate owned by this window.
+    /// @return A read-only pointer valid for the lifetime of the window.
+    [[nodiscard]] std::variant<const CollectiveVariable*, const CoordinationCV*> cv() const noexcept
+    {
+        if (const auto* contacts = std::get_if<CoordinationCV>(&cv_))
+            return contacts;
+        return std::get<OwnedCV>(cv_).get();
+    }
+    /// @brief Window stiffness.
+    /// @return Force constant [run energy / CV-unit²].
+    [[nodiscard]] double k() const noexcept { return k_; }
+    /// @brief Window center.
+    /// @return Target coordinate [CV unit].
+    [[nodiscard]] double center() const noexcept { return center_; }
+
     [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override
     {
         return std::get_if<CoordinationCV>(&cv_);

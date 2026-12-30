@@ -29,7 +29,7 @@ void CoordinationCV::prepare(const Frame& frame, std::vector<double>& gradient)
     // Each chunk owns a dense gradient. Limit their number by the work
     // available to amortize clearing and combining those arrays.
     const int n = frame.nlocal();
-    const int chunks = std::min(device::team_for(n, 1024), std::max(1, n / 1024));
+    const int chunks = std::min(device::max_team(), std::max(1, n / 1024));
     partials_.resize(chunks);
     gradient.resize(3ULL * frame.capacity() * chunks);
 }
@@ -38,9 +38,12 @@ double CoordinationCV::evaluate(const LaunchContext& ctx, double* gradient, md::
 {
     const auto& frame = ctx.frame;
     const int n = frame.nlocal();
-    constexpr auto selection = "CoordinationCV: supply nonnegative integer atoms.group_mask with both groups present "
-                               "(1 for A, 2 for B, 3 for both)";
-    if (!frame.has("atoms", kAtomGroupMask.key))
+    constexpr auto selection = "CoordinationCV: supply atoms.group_mask as one nonnegative integer per atom with "
+                               "kColMigrate and both groups present (1 for A, 2 for B, 3 for both)";
+    const auto& columns = frame.block(kAtomGroupMask.block).columns();
+    const auto column = columns.find(kAtomGroupMask.key);
+    if (column == columns.end() || column->second.dtype() != kAtomGroupMask.dtype || column->second.cols() != 1 ||
+        !(column->second.flags() & kColMigrate) || column->second.unset())
         throw std::invalid_argument(selection);
     const auto* mask = frame.span(kAtomGroupMask).data();
     int groups = 0;

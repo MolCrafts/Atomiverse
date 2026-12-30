@@ -275,6 +275,17 @@ TEST(HarmonicBias, LaunchAddsSelectedRmsdVirialIndependentlyOfForce)
     }
 }
 
+TEST(HarmonicBias, ConstructorOwnsCoordinationParameters)
+{
+    const cpu::bias::HarmonicBias window(cpu::bias::CoordinationCV(2., 7.5), 2.5, 1.25);
+    const auto* cv = std::get<const cpu::bias::CoordinationCV*>(window.cv());
+    ASSERT_NE(cv, nullptr);
+    EXPECT_DOUBLE_EQ(cv->switch_distance(), 2.);
+    EXPECT_DOUBLE_EQ(cv->cutoff(), 7.5);
+    EXPECT_DOUBLE_EQ(window.k(), 2.5);
+    EXPECT_DOUBLE_EQ(window.center(), 1.25);
+}
+
 TEST(HarmonicBias, ConstructorRequiresFiniteCoordinationWindow)
 {
     const cpu::bias::CoordinationCV cv(2.5, 7.5);
