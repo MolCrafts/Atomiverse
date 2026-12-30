@@ -13,12 +13,14 @@
 #include <xtensor/views/xview.hpp>
 
 #include "atomiverse/cpu/linalg/eigensolve.h"
-#include "atomiverse/cpu/linalg/internal/cdiis_product.h"
+#include "atomiverse/cpu/scf/internal/x2c_hessian.h"
+#include "x2c_matrix.h"
 
 namespace ATV::cpu::scf::internal
 {
 namespace
 {
+using namespace x2c;
 
 /// @brief R = S^{−1/2} (S^{−1/2} S̃ S^{−1/2})^{−1/2} S^{1/2} (eigenvalue
 ///        threshold 1e-14).
@@ -78,59 +80,10 @@ RealMatrix get_r(const RealMatrix& S, const RealMatrix& S_tilde)
     return xt::linalg::dot(kept, xt::linalg::dot(r_small, xt::transpose(kept)));
 }
 
-/// @brief Modified Dirac matrix and metric.
-///
-/// h = [[V, T], [T, W/(4c²)−T]], M = [[S, 0], [0, T/(2c²)]].
-/// `h` and `m` are zero on entry; blocks that stay zero are not written.
-void fill_modified_dirac(RealMatrix& h, RealMatrix& m, const RealMatrix& v, const RealMatrix& t, const RealMatrix& w,
-                         const RealMatrix& s, double inv_4c2, double inv_2c2)
-{
-    const int n = static_cast<int>(v.shape(0));
-    for (int i = 0; i < n; ++i)
-    {
-        for (int j = 0; j < n; ++j)
-        {
-            h(i, j) = v(i, j);
-            h(i, n + j) = t(i, j);
-            h(n + i, j) = t(i, j);
-            h(n + i, n + j) = w(i, j) * inv_4c2 - t(i, j);
-            m(i, j) = s(i, j);
-            m(n + i, n + j) = t(i, j) * inv_2c2;
-        }
-    }
-}
-
 /// @brief X = C_S C_L⁻¹, i.e. solve C_Lᵀ Xᵀ = C_Sᵀ.
 RealMatrix x_from_components(const RealMatrix& Cl, const RealMatrix& Cs)
 {
     return xt::transpose(xt::linalg::solve(xt::transpose(Cl), xt::transpose(Cs)));
-}
-
-/// @brief Picture-changed coefficient: large block over small block.
-void write_fw(RealMatrix& c_fw, const RealMatrix& large, const RealMatrix& small)
-{
-    const int n = static_cast<int>(large.shape(0));
-    for (int i = 0; i < n; ++i)
-    {
-        for (int j = 0; j < n; ++j)
-        {
-            c_fw(i, j) = large(i, j);
-            c_fw(n + i, j) = small(i, j);
-        }
-    }
-}
-
-// The outer OpenMP loop owns whole derivatives. Use the panelled BLAS
-// product inside each worker, keeping intermediates column-major.
-RealMatrix product(const RealMatrix& a, const RealMatrix& b, char ta = 'N', char tb = 'N')
-{
-    const auto extent = [](const RealMatrix& x, int axis) { return static_cast<int>(x.shape(axis)); };
-    const int m = extent(a, ta == 'N' ? 0 : 1);
-    const int k = extent(a, ta == 'N' ? 1 : 0);
-    const int n = extent(b, tb == 'N' ? 1 : 0);
-    auto out = RealMatrix::from_shape({static_cast<std::size_t>(m), static_cast<std::size_t>(n)});
-    linalg::internal::cdiis_product(ta, tb, m, n, k, a.data(), extent(a, 0), b.data(), extent(b, 0), out.data(), m);
-    return out;
 }
 
 /// @brief R¹ of JCP 135, 084114 (2011) Eq. (34).
@@ -352,7 +305,8 @@ void check_gradient_input(const xt::xtensor<double, 2>& S_in, const xt::xtensor<
 xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S_in, const xt::xtensor<double, 2>& T_in,
                                           const xt::xtensor<double, 2>& V_in, const xt::xtensor<double, 2>& W_in,
                                           const xt::xtensor<double, 4>& dS, const xt::xtensor<double, 4>& dT,
-                                          const xt::xtensor<double, 4>& dV, const xt::xtensor<double, 4>& dW, double c)
+                                          const xt::xtensor<double, 4>& dV, const xt::xtensor<double, 4>& dW, double c,
+                                          X2cHessian* hessian)
 {
     const int n = static_cast<int>(S_in.shape(0));
     check_gradient_input(S_in, T_in, V_in, W_in, dS, dT, dV, dW, c);
@@ -411,8 +365,7 @@ xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S_in, co
                                  "cannot form the decoupling matrix X");
     }
 
-    // Overlap roots for R and R¹. No 1e-14 projection: that is
-    // sfx2c1e_grad._gen_first_order_quantities, not x2c._get_r.
+    // R derivatives need a positive metric in every working direction.
     auto [w_s_raw, v_s_raw] = xt::linalg::eigh(S);
     RealVector w_s = w_s_raw;
     RealMatrix v_s = v_s_raw;
@@ -423,7 +376,7 @@ xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S_in, co
         {
             throw std::runtime_error("x2c_hcore_gradient: overlap eigenvalue " + std::to_string(w_s(i)) +
                                      " is below 1e-14 — the x2c-1e gradient "
-                                     "(sfx2c1e_grad._get_r1) needs a positive-definite "
+                                     "needs a positive-definite "
                                      "overlap; canonical projection of R is not this path");
         }
         w_sqrt(i) = std::sqrt(w_s(i));
@@ -493,6 +446,37 @@ xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S_in, co
         }
     }
 
+    if (hessian)
+    {
+        auto& cache = *hessian;
+        cache.first_.resize(3 * natm);
+        cache.scale_ = inv_2c2;
+        cache.positive_ = positive;
+        cache.negative_ = negative;
+        cache.energies_ = xt::view(e0, xt::range(n, n2));
+        cache.gap_ = gap;
+        cache.coupling_ = coupling;
+        cache.large_lu_ = xt::transpose(Cl);
+        cache.pivots_.resize(n);
+        if (cxxlapack::getrf(n, n, cache.large_lu_.data(), n, cache.pivots_.data()) != 0)
+            throw std::runtime_error("X2cHessian: singular large component");
+        cache.x_ = X;
+        cache.r_ = R0;
+        cache.tx_ = t0x0;
+        cache.f_ = c_fw0;
+        cache.hf_ = h0_fw_half;
+        // Z = S⁻¹ S̃. Right and left eigenvectors differ by the overlap metric.
+        cache.roots_ = wr0_sqrt;
+        RealMatrix basis = vr0;
+        for (int j = 0; j < n; ++j)
+            for (int i = 0; i < n; ++i)
+                basis(i, j) /= w_sqrt(i);
+        cache.right_ = product(v_s, basis);
+        cache.left_ = product(cache.right_, S, 'T');
+        cache.inverse_s_ = product(cache.right_, cache.right_, 'N', 'T');
+        cache.z_ = product(cache.inverse_s_, S_tilde);
+    }
+
     xt::xtensor<double, 4> out = xt::zeros<double>({natm, 3, n, n});
     std::exception_ptr failure;
 #pragma omp parallel for collapse(2) schedule(static)
@@ -523,7 +507,7 @@ xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S_in, co
                 RealMatrix x1;
                 try
                 {
-                    x1 = x_from_components(Cl, tmp);
+                    x1 = hessian ? hessian->solve_large(tmp) : x_from_components(Cl, tmp);
                 }
                 catch (...)
                 {
@@ -545,7 +529,29 @@ xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S_in, co
                 // hfw¹ = c_fw¹† h c_fw⁰ + h.c. + c_fw⁰† h¹ c_fw⁰.
                 RealMatrix hfw = product(c_fw1, h0_fw_half, 'T');
                 hfw = hfw + xt::transpose(hfw);
-                hfw = hfw + product(c_fw0, product(h1, c_fw0), 'T');
+                const RealMatrix dh_f = product(h1, c_fw0);
+                hfw = hfw + product(c_fw0, dh_f, 'T');
+                if (hessian)
+                {
+                    // Fix the electronic projection of C. C_x=N U_x, so the
+                    // entire electronic energy derivative is Cᵀ(H_x C-M_x C E).
+                    auto& one = hessian->first_[3 * a + d];
+                    one.amplitude = amplitudes;
+                    one.energy = product(positive, response, 'T');
+                    one.large = product(cl_neg, amplitudes);
+                    one.projected_h = product(negative, product(h1, negative), 'T');
+                    one.projected_m = product(negative, product(m1, negative), 'T');
+                    one.metric = product(negative, metric, 'T') + amplitudes;
+                    one.dx = x1;
+                    one.ds = s1;
+                    one.dz = product(hessian->inverse_s_, s_nesc1 - product(s1, hessian->z_));
+                    one.dr = R1;
+                    one.dt_x = product(m1_ss, X);
+                    one.dtx = one.dt_x + product(T, x1) * inv_2c2;
+                    one.df = c_fw1;
+                    one.dh_f = dh_f;
+                    one.h_df = product(h0, c_fw1);
+                }
                 xt::view(out, a, d, xt::all(), xt::all()) = 0.5 * (hfw + xt::transpose(hfw));
             }
             catch (...)

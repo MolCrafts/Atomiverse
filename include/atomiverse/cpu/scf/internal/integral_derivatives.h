@@ -147,6 +147,8 @@ struct IntegralSecondDerivPack
     xt::xtensor<double, 6> d2T;
     /// d²V/dR² — same layout [Hartree/Bohr²].
     xt::xtensor<double, 6> d2V;
+    /// d²(pVp)/dR² for X2C [Hartree/Bohr⁴], empty without W.
+    xt::xtensor<double, 6> d2W;
     /// d²V_nuc/dR² [n_atoms, 3, n_atoms, 3] [Hartree/Bohr²].
     xt::xtensor<double, 4> d2V_nuc;
     int n_atoms = 0; ///< Number of atoms.

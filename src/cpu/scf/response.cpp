@@ -6,8 +6,10 @@
 #include "atomiverse/cpu/scf/response.h"
 #include "internal/derivative_basis.h"
 
+#include "atomiverse/cpu/scf/internal/x2c_hessian.h"
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -87,7 +89,6 @@ vib::HessianResult Hessian<Method>::run(Frame& frame, const SCFInitialGuess* gue
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& native) { return run(native, guess); });
     Method& mf = *mf_;
-    refuse_x2c_hessian(mf.x2c());
     if (mf.density_fitting() != RI::None)
     {
         throw std::runtime_error("Hessian::run: the analytic Hessian is not wired for density "
@@ -115,16 +116,22 @@ vib::HessianResult Hessian<Method>::run(Frame& frame, const SCFInitialGuess* gue
     const internal::OrbitalHessian oh{det, eri};
 
     // Skeleton first derivatives: dS plus the derivative Fock
-    // F^{(x)} = dT + dV + G^{(x)}[P].
+    // F^{(x)} = dh_core + G^{(x)}[P].
     const IntegralDerivPack dpack{pack};
     const xt::xtensor<double, 2> P = det.density_total();
-    xt::xtensor<double, 4> dF = dpack.dT + dpack.dV;
+    std::optional<internal::X2cHessian> x2c;
+    xt::xtensor<double, 4> dF;
+    if (mf.x2c())
+        dF = internal::x2c_hcore_gradient(pack.S, pack.T, pack.V, pack.W, dpack.dS, dpack.dT, dpack.dV,
+                                          pvp_nuclear_deriv(pack), internal::kLightSpeedAU, &x2c.emplace());
+    else
+        dF = dpack.dT + dpack.dV;
     accumulate_two_electron_fock_derivative(dF, pack, P);
 
     // CPHF solve (3N right-hand sides) + Hessian assembly [Hartree/Bohr²].
     internal::CphfPack cphf{det, oh, pack, eri, dpack.dS, dF};
     cphf.solve();
-    const xt::xtensor<double, 2> H_ha = cphf.hessian();
+    const xt::xtensor<double, 2> H_ha = cphf.hessian(x2c ? &*x2c : nullptr);
 
     // Frame/vib working units: eV/Å² (vib::HessianResult contract).
     const int natm = frame.nlocal();

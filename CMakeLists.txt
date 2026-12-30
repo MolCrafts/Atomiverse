@@ -976,6 +976,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/soscf.cpp
             src/cpu/scf/internal/orbital_canonicalization.cpp
             src/cpu/scf/internal/x2c.cpp
+            src/cpu/scf/internal/x2c_hessian.cpp
             # Electrostatic QM/MM: needs the HF engine.
             src/cpu/multiscale/nuclear_site_evaluator.cpp
             src/cpu/multiscale/qmmm_electrostatic.cpp
