@@ -67,16 +67,6 @@ struct NvtSllodSpec
 };
 
 template <typename T>
-ATV_MD_HD inline T sllod_exp(T x)
-{
-#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
-    return ::exp(x);
-#else
-    return std::exp(x);
-#endif
-}
-
-template <typename T>
 ATV_MD_HD inline T sllod_fabs(T x)
 {
 #if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
@@ -186,10 +176,10 @@ ATV_MD_HD inline void sllod_deform_bias(double x, double y, double z, const doub
     bz = h_rate[2] * lam2 + h_ratelo[2];
 }
 
-/// With G = Hdot H^-1, p-SLLOD uses the incoming laboratory velocity in
-/// v' = u + scale*c - dt/2 Gv. Only c = v - u is thermostatted.
+/// With G = Hdot H^-1 and c = v - u, the half-step at fixed position is
+/// v' = u + scale*c - dt/2 Gw. Use the incoming peculiar velocity w = c
+/// for plain SLLOD and the incoming laboratory velocity w = v for p-SLLOD.
 /// Edwards, Baig and Keffer, J. Chem. Phys. 124, 194104 (2006).
-/// The plain split couples shear to c and handles extension in the drift.
 template <bool Psllod = false, class T>
 ATV_MD_HD inline void sllod_velocity_half(const SllodFlow& flow, double scale, double x, double y, double z, T& vx,
                                           T& vy, T& vz)
@@ -204,97 +194,33 @@ ATV_MD_HD inline void sllod_velocity_half(const SllodFlow& flow, double scale, d
     const double wx = Psllod ? vx : cx;
     const double wy = Psllod ? vy : cy;
     const double wz = Psllod ? vz : cz;
-    const double half = Psllod || flow.dir >= 3 ? .5 * flow.dt : 0.;
+    const double half = .5 * flow.dt;
     const auto* g = flow.grad_u;
     vx = static_cast<T>(bx + (scale * cx - half * (g[0] * wx + g[5] * wy + g[4] * wz)));
     vy = static_cast<T>(by + (scale * cy - half * (g[1] * wy + g[3] * wz)));
     vz = static_cast<T>(bz + (scale * cz - half * g[2] * wz));
 }
 
-/// Streaming velocity from the current position. `dtv = 0` uses boxlo.
-/// `dtv > 0` integrates the lower corner the way `apply_deform_bias_all` does.
+/// Convert the initial peculiar velocity to the laboratory frame.
 ATV_MD_HD inline void sllod_apply_bias(double& vx, double& vy, double& vz, double x, double y, double z,
-                                       const double* h, const double* grad_u, double dtv)
+                                       const SllodFlow& flow)
 {
-    const double xmid0 = 0.5 * h[0];
-    const double xmid1 = 0.5 * h[1];
-    const double xmid2 = 0.5 * h[2];
-    const double ylo = xmid1 + (0.0 - xmid1) * sllod_exp(grad_u[1] * dtv);
-    const double zlo = xmid2 + (0.0 - xmid2) * sllod_exp(grad_u[2] * dtv);
-    vx += (x - xmid0) * grad_u[0] + (y - ylo) * grad_u[5] + (z - zlo) * grad_u[4];
-    vy += (y - xmid1) * grad_u[1] + (z - zlo) * grad_u[3];
-    vz += (z - xmid2) * grad_u[2];
-}
-
-/// One atom of the SLLOD position drift, box origin at zero. Velocities on
-/// entry and exit are peculiar. The caller removes the bias before this call
-/// and applies it again afterwards.
-ATV_MD_HD inline void sllod_nve_x(double& x, double& y, double& z, double& vx, double& vy, double& vz, const double* h,
-                                  const double* grad_u, double dt)
-{
-    const double dthalf = 0.5 * dt;
-    const double xfac0 = sllod_exp(grad_u[0] * dthalf);
-    const double xfac1 = sllod_exp(grad_u[1] * dthalf);
-    const double xfac2 = sllod_exp(grad_u[2] * dthalf);
-    const double vfac0 = sllod_exp(-grad_u[0] * dthalf);
-    const double vfac1 = sllod_exp(-grad_u[1] * dthalf);
-    const double vfac2 = sllod_exp(-grad_u[2] * dthalf);
-    const double xmid0 = 0.5 * h[0];
-    const double xmid1 = 0.5 * h[1];
-    const double xmid2 = 0.5 * h[2];
-    const double ylo2 = xmid1 + (0.0 - xmid1) * xfac1 * xfac1;
-    const double zlo2 = xmid2 + (0.0 - xmid2) * xfac2 * xfac2;
-
-    vy -= dthalf * grad_u[3] * vz;
-    vx -= dthalf * (grad_u[5] * vy + grad_u[4] * vz);
-    vx *= vfac0;
-    vy *= vfac1;
-    vz *= vfac2;
-
-    y += dthalf * grad_u[3] * z;
-    x += dthalf * (grad_u[5] * y + grad_u[4] * z);
-    x = xmid0 + (x - xmid0) * xfac0;
-    y = xmid1 + (y - xmid1) * xfac1;
-    z = xmid2 + (z - xmid2) * xfac2;
-
-    x += dt * vx;
-    y += dt * vy;
-    z += dt * vz;
-
-    x = xmid0 + (x - xmid0) * xfac0;
-    y = xmid1 + (y - xmid1) * xfac1;
-    z = xmid2 + (z - xmid2) * xfac2;
-    x += dthalf * (grad_u[5] * (y - ylo2) + grad_u[4] * (z - zlo2));
-    y += dthalf * grad_u[3] * (z - zlo2);
-
-    vx *= vfac0;
-    vy *= vfac1;
-    vz *= vfac2;
-    vx -= dthalf * (grad_u[5] * vy + grad_u[4] * vz);
-    vy -= dthalf * grad_u[3] * vz;
-}
-
-/// Drift in laboratory coordinates for shear and p-SLLOD. The latter
-/// already includes the diagonal streaming correction in both half-steps.
-ATV_MD_HD inline void sllod_drift(const SllodFlow& flow, double& x, double& y, double& z, double& vx, double& vy,
-                                  double& vz, bool psllod = false)
-{
-    if (psllod || flow.dir >= 3)
-    {
-        x += flow.dt * vx;
-        y += flow.dt * vy;
-        z += flow.dt * vz;
-        return;
-    }
     double bx = 0;
     double by = 0;
     double bz = 0;
     sllod_deform_bias(x, y, z, flow.h_inv, flow.h_rate, flow.h_ratelo, bx, by, bz);
-    vx -= bx;
-    vy -= by;
-    vz -= bz;
-    sllod_nve_x(x, y, z, vx, vy, vz, flow.h, flow.grad_u, flow.dt);
-    sllod_apply_bias(vx, vy, vz, x, y, z, flow.h, flow.grad_u, flow.dt);
+    vx += bx;
+    vy += by;
+    vz += bz;
+}
+
+/// Drift at the half-step laboratory velocity. The origin moves at end_of_step.
+ATV_MD_HD inline void sllod_drift(const SllodFlow& flow, double& x, double& y, double& z, double vx, double vy,
+                                  double vz)
+{
+    x += flow.dt * vx;
+    y += flow.dt * vy;
+    z += flow.dt * vz;
 }
 
 /// Wrap a fractional position. With a null h_rate (after a flip) only the

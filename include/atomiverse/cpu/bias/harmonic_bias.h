@@ -1,8 +1,10 @@
 /// @file cpu/bias/harmonic_bias.h
-/// @brief HarmonicBias — U = ½ k (ξ−ξ0)², F = −k(ξ−ξ0) ∇ξ.
+/// @brief Harmonic restraints on a point, an interval or a single bound.
 #pragma once
 
+#include <concepts>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -20,11 +22,28 @@ class RmsdCV;
 class HarmonicBias : public cpu::Bias
 {
   public:
+    /// @brief Restrain the CV to a point.
     /// @param cv Owned collective variable.
-    /// @param k Force constant [run energy / CV-unit²].
+    /// @param k Positive force constant [run energy / CV-unit²].
     /// @param center Bias centre ξ0 [CV unit].
     /// @param periodic For DihedralCV only, use the nearest displacement in (−π, π] radians.
-    HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k, double center, bool periodic = false);
+    template <std::same_as<bool> Periodic = bool>
+    HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k, double center, Periodic periodic = false);
+
+    /// @brief Restrain the CV to an interval with at least one finite endpoint.
+    /// @param cv Owned collective variable.
+    /// @param k Positive force constant [run energy / CV-unit²].
+    /// @param lower Inclusive lower bound [CV unit], or std::nullopt.
+    /// @param upper Inclusive upper bound [CV unit], greater than lower, or std::nullopt.
+    HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k, std::optional<double> lower,
+                 std::optional<double> upper);
+
+    /// @return Force constant [run energy / CV-unit²].
+    [[nodiscard]] double k() const { return k_; }
+    /// @return Lower bound or point center [CV unit], if present.
+    [[nodiscard]] std::optional<double> lower() const { return lower_; }
+    /// @return Upper bound or point center [CV unit], if present.
+    [[nodiscard]] std::optional<double> upper() const { return upper_; }
 
     /// @brief Whether the bias wraps torsion differences. The measured CV stays signed.
     [[nodiscard]] bool periodic() const { return periodic_; }
@@ -38,10 +57,12 @@ class HarmonicBias : public cpu::Bias
     [[nodiscard]] double last_bias_energy() const { return last_u_; }
 
   private:
+    friend class HarmonicWindows;
     std::unique_ptr<CollectiveVariable> cv_;
     double k_;
-    double center_;
-    bool periodic_;
+    std::optional<double> lower_;
+    std::optional<double> upper_;
+    bool periodic_ = false;
     std::vector<double> grad_;
     template <class CV>
     void launch_impl(const LaunchContext& ctx);
@@ -49,8 +70,40 @@ class HarmonicBias : public cpu::Bias
     Compact compact_ = nullptr;
     const RmsdCV* rmsd_ = nullptr;
     void invalidate_inputs(InputChange /*unused*/, const BuildContext& /*ctx*/) override;
+    double displacement(double value);
     double last_cv_ = 0.0;
     double last_u_ = 0.0;
+};
+
+/// @brief Sum tagged harmonic windows in one force stage, sharing tag resolution.
+class HarmonicWindows final : public cpu::Bias
+{
+  public:
+    /// @brief Retain each window and update its individual diagnostics on launch.
+    /// @param windows Nonempty sequence of built-in distance, angle or dihedral restraints.
+    /// @throws std::invalid_argument For empty input, null entries, derived biases or unsupported CVs.
+    explicit HarmonicWindows(std::vector<std::shared_ptr<HarmonicBias>> windows);
+
+    /// @brief Inspect the retained windows and their latest diagnostics.
+    /// @return Original windows in evaluation order, including repeated entries.
+    [[nodiscard]] const std::vector<std::shared_ptr<HarmonicBias>>& windows() const { return windows_; }
+
+    [[nodiscard]] std::string name() const override { return "harmonic_windows"; }
+    void build(const BuildContext& ctx) override;
+    void launch(const LaunchContext& ctx) override;
+
+  private:
+    void resolve(const Frame& frame);
+    std::vector<std::shared_ptr<HarmonicBias>> windows_;
+    struct Entry
+    {
+        HarmonicBias* window{};
+        int count{};
+        int rows[4]{};
+    };
+    std::vector<Entry> entries_;
+    TagIndex rows_;
+    std::uint64_t revision_ = 0;
 };
 
 } // namespace ATV::cpu::bias
