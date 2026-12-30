@@ -1,6 +1,7 @@
 case,roadmap
 gpw.gpw,dft/periodic-analytic-forces
 gpw.gpw-d2,dft/periodic-dispersion
+gpw.pdos,dft/gpw-bands-dos
 md.abf,sampling/multi-walker-opes-abf
 md.barostat,molecular-dynamics/mtk-npt-diagonal
 md.brownian,molecular-dynamics/brownian-dynamics

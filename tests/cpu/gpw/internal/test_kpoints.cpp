@@ -172,6 +172,34 @@ TEST(Kpoints, AddLocalKFoldsBothGaussianImagesWithConjugatePhases)
     EXPECT_EQ(v[1](0, 1), std::conj(v[0](0, 1)));
 }
 
+TEST(Kpoints, AddLocalKContractsAngularShellsAndPhasesAtEveryWidth)
+{
+    using namespace ATV::cpu::gpw::internal;
+    const double L[3] = {20, 20, 20};
+    const GridPrimitive s{1};
+    const GridPrimitive xx{1, {}, {2, 0, 0}};
+    const GridPrimitive yy{1, {}, {0, 2, 0}, -2};
+    const GridPrimitive shifted{1, {20, 0, 0}, {0, 2, 0}};
+    GpwAtom atom;
+    atom.rloc = 0.5;
+    atom.cloc = {1, -2, 3, -1};
+    const std::vector<KPoint> kpts = {{{0.25, 0, 0}, 0.5}, {{-0.25, 0, 0}, 0.5}};
+    // Against exp(-4r²), <x²y²>=1/64 and <y⁴>=3/64. Each radial
+    // factor 4r² raises the degree-four moment by (7/2 + k).
+    const double xy = std::pow(M_PI / 4, 1.5) / 64 * (1 + 3.5 * (-2 + 4.5 * (3 - 5.5)));
+    const thr::WidthRestorer restore;
+    for (int width : thr::kWidths)
+    {
+        thr::set_width(width);
+        std::vector<CplxMatrix> v(2, CplxMatrix(xt::zeros<Cplx>({3, 3})));
+        add_local_k(v, {{s}, {xx, yy}, {shifted}}, {atom}, L, kpts, 1e-7);
+        EXPECT_NEAR(v[0](1, 1).real(), 11 * xy, 1e-12);
+        EXPECT_NEAR(std::abs(v[0](1, 2) - Cplx(0, 5 * xy)), 0, 1e-12);
+        EXPECT_EQ(v[0](2, 1), std::conj(v[0](1, 2)));
+        EXPECT_EQ(v[1](1, 2), std::conj(v[0](1, 2)));
+    }
+}
+
 TEST(Kpoints, BuildOverlapKineticKScreensPrimitivePairsBeforeContraction)
 {
     using namespace ATV::cpu::gpw::internal;
@@ -660,6 +688,29 @@ TEST(KOrth, ConstructorRejectsEmptyRetainedSubspace)
     EXPECT_THROW(KOrth(overlap, 1e-10), std::runtime_error);
 }
 
+TEST(Kpoints, DiagonalizeKBackTransformsRealSpectrumAfterRankTruncation)
+{
+    // X = diag(1, 1/2) on the retained space. The reduced matrix
+    // [[2, 1], [1, 2]] has normalized symmetric and antisymmetric modes.
+    CplxMatrix overlap = xt::zeros<Cplx>({3, 3});
+    overlap(0, 0) = 1;
+    overlap(1, 1) = 4;
+    CplxMatrix h = xt::zeros<Cplx>({3, 3});
+    h(0, 0) = 2;
+    h(0, 1) = h(1, 0) = 2;
+    h(1, 1) = 8;
+    h(2, 2) = -10;
+    const auto [eps, c] = ATV::cpu::gpw::internal::diagonalize_k(h, KOrth(overlap, 1e-10));
+    ASSERT_EQ(eps.size(), 2u);
+    for (int i = 0; i < 2; ++i)
+    {
+        EXPECT_NEAR(eps[i], 1 + 2 * i, 1e-12);
+        EXPECT_NEAR(std::norm(c(0, i)), 0.5, 1e-12);
+        EXPECT_NEAR(std::abs(2.0 * c(1, i) - (2.0 * i - 1.0) * c(0, i)), 0, 1e-12);
+        EXPECT_NEAR(std::abs(c(2, i)), 0, 1e-12);
+    }
+}
+
 TEST(Kpoints, DiagonalizeKOrdersComplexSpectrumAfterRankTruncation)
 {
     CplxMatrix overlap = xt::zeros<Cplx>({3, 3});
@@ -759,6 +810,24 @@ TEST(KDiis, StepReducesResidualBlockThroughExplicitReducer)
     EXPECT_EQ(reductions, 1);
     EXPECT_NEAR(a[0][0](0, 0).real(), 2.6, 1e-14);
     EXPECT_NEAR(b[0][0](0, 0).real(), 2.0, 1e-14);
+}
+
+TEST(KDiis, StepRetainsIndependentSmallResiduals)
+{
+    // Orthogonal residuals of lengths t and 2t minimize t²(c1² + 4c2²)
+    // at c2 = 1/5 under c1 + c2 = 1, regardless of the magnitude of t.
+    const CplxMatrix first = {{1., 0.}, {0., 0.}};
+    const CplxMatrix second = {{0., 0.}, {0., 1.}};
+    for (const double t : {1., 1e-10})
+    {
+        SpinMatrices mixed{{first}};
+        KDiis diis(2, {1.}, mixed, mixed);
+        diis.step(mixed, {{t * first}});
+        mixed[0][0] = second;
+        diis.step(mixed, {{2 * t * second}});
+        EXPECT_NEAR(mixed[0][0](0, 0).real(), 0.8, 1e-14);
+        EXPECT_NEAR(mixed[0][0](1, 1).real(), 0.2, 1e-14);
+    }
 }
 
 TEST(KDiis, StepKeepsResidualMetricNonnegativeForSignedWeights)

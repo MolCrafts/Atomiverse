@@ -130,8 +130,18 @@ struct DosResult
     double scf_energy_ha = 0;
     /// @brief Number of k-points in the DOS mesh (after TR fold if on).
     int n_kpts = 0;
-    /// @brief Bands used per k (after the cap of `Dos::set_n_bands`).
+    /// @brief Maximum number of retained bands at any k point after the cap.
     int n_bands = 0;
+    /// Retained levels [Ha], indexed by spin, k, band. Rows can differ in length.
+    std::vector<std::vector<std::vector<double>>> eigenvalues_ha;
+    /// Normalized weights in the order of the SCF mesh.
+    std::vector<double> k_weights;
+    /// Projected channels (atomic number, angular momentum), in first AO order.
+    std::vector<std::array<int, 2>> shell_channels;
+    /// Dimensionless Löwdin populations [spin][k][band][channel], without occupations or k weights.
+    std::vector<std::vector<std::vector<std::vector<double>>>> shell_weights;
+    /// Projected densities [states/Ha/cell] indexed by spin, channel, bin. Empty unless requested.
+    std::vector<std::vector<std::vector<double>>> shell_dos;
 };
 
 /// @brief Gaussian-broadened DOS from multi-k GPW eigenvalues.
@@ -164,6 +174,13 @@ class Dos
     /// @brief Bands per k point; empty for the full spectrum.
     [[nodiscard]] std::optional<int> n_bands() const { return n_bands_; }
 
+    /// @brief Resolve the DOS by element and angular momentum using symmetric Löwdin weights.
+    /// @param enabled Project converged orbitals on the SCF mesh (default false).
+    void set_shell_projection(bool enabled) { shell_projection_ = enabled; }
+    /// @brief Whether to return shell weights and projected curves.
+    /// @return True when shell projection is requested.
+    [[nodiscard]] bool shell_projection() const { return shell_projection_; }
+
     /// @brief Gaussian broadening of each level.
     /// @param sigma_ha Width [Hartree], > 0. Default 0.025.
     /// @throws std::invalid_argument when @p sigma_ha is not finite and > 0.
@@ -191,11 +208,13 @@ class Dos
     /// @return Owned `DosResult` (energies [Ha]).
     /// @throws std::invalid_argument on bad parameters or non multi-k result.
     /// @throws std::logic_error if `method` was not built.
+    /// @throws std::runtime_error if shell projection is requested and SCF failed to converge.
     [[nodiscard]] DosResult compute(GpwDft& method, Frame& frame) const;
 
   private:
     std::optional<ATV::electronic::MonkhorstPack> k_points_{std::in_place, std::array{2, 2, 2}};
     std::optional<int> n_bands_;
+    bool shell_projection_ = false;
     double sigma_ha_ = 0.025;
     int n_bins_ = 200;
     std::optional<std::array<double, 2>> window_ha_;

@@ -241,9 +241,16 @@ def command(case):
     names = [f"{case}-{backend}" for backend in BACKENDS if f"{case}-{backend}" in case_ids()[0]]
     if not names:
         raise ValueError(f"{case} has no native case yet; add an ATV_PERF_CASE or a catalog row")
-    threads = "" if "--threads" in row.options else "--threads 8"
+    # --threads sets both OpenMP and OpenBLAS. Preserve independent counts
+    # when the case specifies them in the environment.
+    options = row.options.split()
+    env = []
+    while options and "=" in options[0] and not options[0].startswith("--"):
+        env.append(options.pop(0))
+    if "--threads" not in options and not any(item.startswith("OMP_NUM_THREADS=") for item in env):
+        options.extend(["--threads", "8"])
     for name in names:
-        print(" ".join(f"atv_perf run --case {name} {row.options} {threads} --json {name}.json".split()))
+        print(*env, "atv_perf", "run", "--case", name, *options, "--json", f"{name}.json")
 
 
 def add(path, reference, reference_seconds, system):
