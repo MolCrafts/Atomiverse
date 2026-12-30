@@ -116,7 +116,13 @@ PrunedFFT3D::PrunedFFT3D(Layout layout, int nx, int ny, int nz, int active_x, in
     auto* r = field.data();
     const fftw_iodim y{ny, pitch, pitch};
     const fftw_iodim z{nz, plane, plane};
-    const fftw_iodim rows[] = {{active_x, 1, 1}, {nz, plane, plane}};
+    // Keep the whole batch for threaded plans and for planes that would
+    // violate the new-array alignment contract. Only z mixes xy planes.
+    const bool stream =
+        complex && device::team_for(nr(), device::kFftPointsPerThread) == 1 && (nz == 1 || plan_aligned(g + plane));
+    const int depth = stream ? 1 : nz;
+    slab_size_ = plane * depth;
+    const fftw_iodim rows[] = {{active_x, 1, 1}, {depth, plane, plane}};
     const int wrap = (ny - active_y) * pitch;
     const fftw_iodim sticks[] = {{active_x, 1, 1}, {active_y, pitch, pitch}, {2, wrap, wrap}};
     std::scoped_lock lock(device::fft_planner_mutex());
@@ -127,7 +133,7 @@ PrunedFFT3D::PrunedFFT3D(Layout layout, int nx, int ny, int nz, int active_x, in
         if (complex)
         {
             plans[0].reset(
-                fftw_plan_many_dft(1, &nx_, ny * nz, g, nullptr, 1, nx, g, nullptr, 1, nx, sign, FFTW_ESTIMATE));
+                fftw_plan_many_dft(1, &nx_, ny * depth, g, nullptr, 1, nx, g, nullptr, 1, nx, sign, FFTW_ESTIMATE));
         }
         else if (sign == FFTW_FORWARD)
         {
@@ -146,6 +152,12 @@ PrunedFFT3D::PrunedFFT3D(Layout layout, int nx, int ny, int nz, int active_x, in
     }
 }
 
+void PrunedFFT3D::forward_xy_(fftw_complex* slab) const
+{
+    fftw_execute_dft(forward_[0].get(), slab, slab);
+    fftw_execute_dft(forward_[1].get(), slab, slab);
+}
+
 void PrunedFFT3D::forward(fftw_complex* grid) const
 {
     if (layout_ != Layout::complex || !plan_aligned(grid))
@@ -153,8 +165,15 @@ void PrunedFFT3D::forward(fftw_complex* grid) const
         throw std::invalid_argument("PrunedFFT3D::forward: aligned complex "
                                     "grid required");
     }
-    for (const auto& pass : forward_)
-        fftw_execute_dft(pass.get(), grid, grid);
+    for (int i = 0; i < nr(); i += slab_size_)
+        forward_xy_(grid + i);
+    fftw_execute_dft(forward_[2].get(), grid, grid);
+}
+
+void PrunedFFT3D::backward_xy_(fftw_complex* slab) const
+{
+    fftw_execute_dft(backward_[1].get(), slab, slab);
+    fftw_execute_dft(backward_[0].get(), slab, slab);
 }
 
 void PrunedFFT3D::backward(fftw_complex* grid) const
@@ -164,8 +183,31 @@ void PrunedFFT3D::backward(fftw_complex* grid) const
         throw std::invalid_argument("PrunedFFT3D::backward: aligned complex "
                                     "grid required");
     }
-    for (int pass = 2; pass >= 0; --pass)
-        fftw_execute_dft(backward_[pass].get(), grid, grid);
+    fftw_execute_dft(backward_[2].get(), grid, grid);
+    for (int i = 0; i < nr(); i += slab_size_)
+        backward_xy_(grid + i);
+}
+
+void PrunedFFT3D::apply_real(fftw_complex* grid, const AccReal* field) const
+{
+    if (layout_ != Layout::complex || !plan_aligned(grid))
+        throw std::invalid_argument("PrunedFFT3D::apply_real: aligned complex grid required");
+    // Fz commutes with Fxy. Between the two z passes, finish each
+    // Fxy diag(field_z) Fxy† in cache instead of streaming the full
+    // volume five times. The transform count and normalization are unchanged.
+    fftw_execute_dft(backward_[2].get(), grid, grid);
+    for (int i = 0; i < nr(); i += slab_size_)
+    {
+        auto* slab = grid + i;
+        backward_xy_(slab);
+        for (int j = 0; j < slab_size_; ++j)
+        {
+            slab[j][0] *= field[i + j];
+            slab[j][1] *= field[i + j];
+        }
+        forward_xy_(slab);
+    }
+    fftw_execute_dft(forward_[2].get(), grid, grid);
 }
 
 void PrunedFFT3D::r2c(const AccReal* field, fftw_complex* modes) const

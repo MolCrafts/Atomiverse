@@ -158,6 +158,10 @@ class PrunedFFT3D
     /// @param grid nr() complex points, zero outside the active sticks,
     ///        `fftw_malloc`-aligned.
     void backward(fftw_complex* grid) const;
+    /// @brief Apply F diag(field) F† without normalization, on the active complex sticks.
+    /// @param grid Aligned complex grid, initially zero outside the active sticks.
+    /// @param field Real multiplier in x-fastest order, nr() entries.
+    void apply_real(fftw_complex* grid, const AccReal* field) const;
     /// @brief Unnormalized forward r2c (half_complex layout).
     /// @param field nr() real samples, `fftw_malloc`-aligned; preserved.
     /// @param modes nc() modes, `fftw_malloc`-aligned.
@@ -181,6 +185,9 @@ class PrunedFFT3D
   private:
     Layout layout_;
     int nx_, ny_, nz_;
+    void forward_xy_(fftw_complex* slab) const;
+    void backward_xy_(fftw_complex* slab) const;
+    int slab_size_;                             // Points transformed together by the x and y passes.
     std::array<FftPlan, 3> forward_, backward_; // x, y, z passes
 };
 

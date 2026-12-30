@@ -55,6 +55,7 @@ class WaveFFT
   private:
     std::unique_ptr<PrunedFFT3D> pruned_;
     std::vector<int> indices_; // translated grid index per sphere mode
+    void scatter_(const PWWorkspace& ws, const std::complex<AccReal>* psi, fftw_complex* grid) const;
     [[nodiscard]] int index(const PWWorkspace& ws, int mode) const;
 };
 

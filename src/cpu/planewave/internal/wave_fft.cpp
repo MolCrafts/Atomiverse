@@ -59,7 +59,7 @@ int WaveFFT::index(const PWWorkspace& ws, int mode) const
            ws.fft_nx * (fft_index(g.k[mode], ws.fft_ny) + ws.fft_ny * fft_index(g.l[mode], ws.fft_nz));
 }
 
-void WaveFFT::inverse(const PWWorkspace& ws, const std::complex<AccReal>* psi, fftw_complex* grid) const
+void WaveFFT::scatter_(const PWWorkspace& ws, const std::complex<AccReal>* psi, fftw_complex* grid) const
 {
     std::memset(grid, 0, ws.nr * sizeof(fftw_complex));
     for (int i = 0; i < ws.n_g; ++i)
@@ -68,6 +68,11 @@ void WaveFFT::inverse(const PWWorkspace& ws, const std::complex<AccReal>* psi, f
         value[0] = psi[i].real();
         value[1] = psi[i].imag();
     }
+}
+
+void WaveFFT::inverse(const PWWorkspace& ws, const std::complex<AccReal>* psi, fftw_complex* grid) const
+{
+    scatter_(ws, psi, grid);
     if (indices_.empty())
     {
         ws.fft->c2c_bwd(grid);
@@ -82,19 +87,20 @@ void WaveFFT::apply_local(const PWWorkspace& ws, const std::complex<AccReal>* ps
                           fftw_complex* grid) const
 {
     const auto& g = *ws.gvec;
-    inverse(ws, psi, grid);
-    for (int i = 0; i < ws.nr; ++i)
-    {
-        grid[i][0] *= ws.V_eff_r[i];
-        grid[i][1] *= ws.V_eff_r[i];
-    }
+    scatter_(ws, psi, grid);
     if (indices_.empty())
     {
+        ws.fft->c2c_bwd(grid);
+        for (int i = 0; i < ws.nr; ++i)
+        {
+            grid[i][0] *= ws.V_eff_r[i];
+            grid[i][1] *= ws.V_eff_r[i];
+        }
         ws.fft->c2c_fwd(grid);
     }
     else
     {
-        pruned_->forward(grid);
+        pruned_->apply_real(grid, ws.V_eff_r.data());
     }
     const AccReal inv_n = static_cast<AccReal>(1) / ws.nr;
     for (int i = 0; i < ws.n_g; ++i)
