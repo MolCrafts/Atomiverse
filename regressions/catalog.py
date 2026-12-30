@@ -2115,6 +2115,14 @@ def _krhf():
     return method
 
 
+def _periodic_stress(unrestricted):
+    method = atv.scf.KUHF("STO-3G", 4, 0, tol=1e-11) if unrestricted else _krhf()
+    if unrestricted:
+        method.set_k_points(atv.scf.MonkhorstPack((2, 1, 1), time_reversal=False))
+    method.set_fft_mesh((19, 21, 23))
+    return method
+
+
 def spherical_hf(ion):
     reference = atv.scf.UHF("def2-SVP", 5, 4, charge=1, max_iter=200) if ion else atv.scf.RHF("def2-SVP", max_iter=200)
     reference.set_convergence(1e-11, 1e-8)
@@ -3090,7 +3098,9 @@ METHODS = [
     Method("rks-exchange", water, evaluator(_pbe0_exchange), _ISOLATED, (_HF,), grid=3e-4),
     Method("ccsd-density", water, energy_only(_ccsd_density), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("krhf", _periodic_dimer, evaluator(_krhf), frozenset({FORCE, SYMMETRY}), (_HF,)),
+    Method("krhf-stress", _periodic_dimer, evaluator(lambda: _periodic_stress(False)), frozenset({STRESS}), (_HF,), strain="any"),
     Method("kuhf", _periodic_dimer, evaluator(lambda: atv.scf.KUHF("STO-3G", 2, 0, tol=1e-11)), frozenset({FORCE, SYMMETRY}), (_HF,)),
+    Method("kuhf-stress", _periodic_dimer, evaluator(lambda: _periodic_stress(True)), frozenset({STRESS}), (_HF,), strain="any"),
     Method("rks-ts", water, _rks_ts, frozenset({FORCE, SYMMETRY}), (_HF,), grid=3e-4),
     Method("dmet", _dmet_dimer, energy_only(_dmet), frozenset({SYMMETRY}), (_HF,)),
     Method("hubbard-dmet", _dmet_dimer, energy_only(_hubbard_dmet), frozenset({SYMMETRY, SIZE}), (_HF,)),

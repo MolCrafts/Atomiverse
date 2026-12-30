@@ -396,3 +396,5 @@ component.angle.cosine-buck6d,force-fields/cosine-angle-with-damped-buck6d-endpo
 scf.mbd,dft/molecular-mbd-rsscs,libMBD,--size 420 --threads 1
 scf.mbd-density,dft/molecular-mbd-rsscs,PySCF,--size 15 --threads 1
 scf.uhf-hessian-sto3g,hartree-fock/uhf-analytic-hessian,PySCF,--size 10 --threads 4
+scf.krhf-stress,hartree-fock/k-point-rhf,PySCF,
+scf.kuhf-stress,hartree-fock/k-point-uhf,PySCF,

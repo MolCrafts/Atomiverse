@@ -395,3 +395,5 @@ potentials.dihedral-quadratic,force-fields/quadratic-signed-torsion
 potentials.angle-cosine-buck6d,force-fields/cosine-angle-with-damped-buck6d-endpoints
 scf.mbd,dft/molecular-mbd-rsscs
 scf.uhf-triplet-analytic,hartree-fock/uhf-analytic-hessian
+scf.krhf-stress,hartree-fock/k-point-rhf
+scf.kuhf-stress,hartree-fock/k-point-uhf
