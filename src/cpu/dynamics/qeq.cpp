@@ -449,16 +449,31 @@ void QEq::multiply_edges_()
     {
         Pair sum = product_[i];
         const Pair p = direction_[i];
-        for (auto k = offsets_[i]; k < offsets_[i + 1]; ++k)
-        {
+        // Independent partial sums overlap the two chains of multiply-adds.
+        // Only the row reduction changes order. PCG still checks the true
+        // residual (relative tolerance 1e-12 for shielded charges).
+        Pair odd{};
+        const auto add = [&](std::size_t k, Pair& row) {
             const int j = partners_[k];
             const double w = weights_[k];
+            const Pair q = direction_[j];
             for (int d = 0; d < 2; ++d)
             {
-                sum[d] += w * direction_[j][d];
+                row[d] += w * q[d];
                 product_[j][d] += w * p[d];
             }
+        };
+        auto k = offsets_[i];
+        const auto end = offsets_[i + 1];
+        for (; k + 1 < end; k += 2)
+        {
+            add(k, sum);
+            add(k + 1, odd);
         }
+        if (k < end)
+            add(k, sum);
+        for (int d = 0; d < 2; ++d)
+            sum[d] += odd[d];
         product_[i] = sum;
     }
 }
