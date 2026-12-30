@@ -2,14 +2,13 @@
 // linear lookup on a uniform grid.
 #include "atomiverse/cpu/potentials/dihedral_table.h"
 #include "atomiverse/core/dihedral_geom.h"
-#include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/dihedral_table_cut.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
+#include "internal/dihedral_tuples.h"
 #include "internal/resolve_dihedrals.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
-#include <limits>
 #include <numbers>
 #include <span>
 #include <stdexcept>
@@ -285,16 +284,7 @@ void DihedralTable::append_cubic_(std::vector<Entry>& row, bool torques)
     }
 }
 
-void DihedralTable::build(const BuildContext& ctx)
-{
-    const std::size_t width = ctx.frame.meta.get(kDihedralPerAtom);
-    const std::size_t capacity = ctx.frame.capacity();
-    if (capacity && width > std::numeric_limits<int>::max() / 5 / capacity)
-        throw std::length_error("DihedralTable: too many tuples");
-    cache_.flat.reserve(5 * capacity * width);
-    if (auto* arena = ctx.runtime.md.chunk_forces)
-        arena->reserve(device::max_team(), ctx.frame.capacity());
-}
+void DihedralTable::build(const BuildContext& ctx) { internal::reserve_dihedrals(ctx, cache_, "DihedralTable"); }
 
 void DihedralTable::launch(const LaunchContext& ctx)
 {

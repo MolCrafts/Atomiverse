@@ -12,6 +12,7 @@
 #include "atomiverse/cpu/potentials/bond_squared_distance.h"
 #include "atomiverse/cpu/potentials/bond_table.h"
 #include "atomiverse/cpu/potentials/dihedral_multi_harmonic.h"
+#include "atomiverse/cpu/potentials/dihedral_quadratic.h"
 #include "atomiverse/cpu/potentials/dihedral_table.h"
 #ifdef ATV_HAS_CLASS2
 #include "atomiverse/cpu/potentials/class2/angle_class2.h"
@@ -35,6 +36,19 @@ constexpr Workload kDipoleAngles{[](int side) {
                                      return frame;
                                  },
                                  36, 100, 1e-5};
+
+constexpr Workload kMixedChains{[](int side) {
+                                    auto frame = chains(side);
+                                    const auto count = frame.span(kAtom_num_dihedral);
+                                    auto types = frame.span(kAtom_dihedral_type);
+                                    for (int i = 0; i < frame.nlocal(); ++i)
+                                    {
+                                        if (count[i])
+                                            types(i, 0) = i % 2;
+                                    }
+                                    return frame;
+                                },
+                                36, 600, 1e-5};
 
 cpu::BondTable tabulated_bond()
 {
@@ -105,6 +119,11 @@ ATV_COMPONENT("angle.fourier", kChains, backend::AngleFourier{{5.}, {1.}, {0.5},
 // LAMMPS 2025.7.22.4.0 cosine/periodic (25 1 5) Bond 0.185580 s. MD loops 0.305491 s and 0.314093 s.
 ATV_COMPONENT("angle.fourier-simple", kChains, backend::AngleFourierSimple{{2.}, {1.}, {5.}});
 ATV_COMPONENT("dihedral.multi-harmonic", kChains, backend::DihedralMultiHarmonic{{{1., -1., 0.5, 0.2, 0.1}}});
+// atv_perf run --case component.dihedral.quadratic-cpu --threads 1 --repeats 1 (five alternating runs).
+// 46,656 atoms at density 0.8, 11,664 mixed torsions, 600 Verlet steps of 1e-5.
+// AMD EPYC 9655, one thread each, 600 warm-up steps. Best component 0.136643 s vs
+// LAMMPS 22 Jul 2025 Update 4 Bond 0.43311 s (dihedral_style quadratic, run 600).
+ATV_COMPONENT("dihedral.quadratic", kMixedChains, backend::DihedralQuadratic{{1.75, 0.62}, {0.65, -1.2}});
 ATV_COMPONENT("dihedral.table", kNoGradientChains, tabulated_dihedral());
 } // namespace
 } // namespace atv_perf::component

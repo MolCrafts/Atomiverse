@@ -391,3 +391,4 @@ md.wall-lj93-moving,molecular-dynamics/linearly-moving-lj-9-3-wall
 potentials.dihedral-cosine-shift-exp,force-fields/exponential-shifted-cosine-torsion
 scf.bse,excited-states/bse-g0w0
 potentials.bond-fene-wca,force-fields/fene-bond
+potentials.dihedral-quadratic,force-fields/quadratic-signed-torsion

@@ -391,3 +391,4 @@ md.wall-lj93-moving,molecular-dynamics/linearly-moving-lj-9-3-wall,LAMMPS,--thre
 md.dihedral-cosine-shift-exp,force-fields/exponential-shifted-cosine-torsion,LAMMPS,--size 36 --steps 15 --threads 1
 scf.bse,excited-states/bse-g0w0,PySCF,--size 15 --threads 1
 component.bond.fene-expand,force-fields/expanded-fene-bond-fene-expand,LAMMPS,--variant zero-offset --size 36 --steps 1200 --threads 1
+component.dihedral.quadratic,force-fields/quadratic-signed-torsion,LAMMPS,--threads 1

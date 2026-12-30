@@ -41,6 +41,7 @@
 #include "atomiverse/cpu/potentials/dihedral_fourier.h"
 #include "atomiverse/cpu/potentials/dihedral_helix.h"
 #include "atomiverse/cpu/potentials/dihedral_multi_harmonic.h"
+#include "atomiverse/cpu/potentials/dihedral_quadratic.h"
 #include "atomiverse/cpu/potentials/dihedral_spherical.h"
 #include "atomiverse/cpu/potentials/dihedral_table.h"
 #include "atomiverse/cpu/potentials/dihedral_table_cut.h"

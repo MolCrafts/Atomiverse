@@ -4843,6 +4843,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | [`bond.MM3(K, r0)`](#mm3-bond-stretching) | Anharmonic stretch with per-type stiffness [energy/length²] and equilibrium distance [length]. Requires a physical length scale. |
 | `set_evaluator` | `bond.Morse(D0, alpha, r0)` | Unshifted Morse bond `D0 (1 − exp(−alpha (r − r0)))²`. Supply one positive, finite value per type for each parameter in run units of energy, inverse length and length, respectively. |
 | `set_evaluator` | `bond.Table(radii, energies, forces, points, fp=[], interpolation="linear")` | Independent linear or cubic spline lookup of bond energy and radial force. |
+| `set_evaluator` | `dihedral.Quadratic(K, phi0)` | Signed quadratic torsion with per-type targets in radians. |
 | `set_evaluator` | `dihedral.Spherical(terms)` | Products coupling a torsion to both bends. One sequence of `dihedral.SphericalTerm` per type. |
 | `set_evaluator` | `dihedral.Table(angles, energies, torques, points)` | Periodic linear or spline energy and torque lookup. |
 | `set_evaluator` | `dihedral.TableCut(angles, energies, torques, points, K, theta_lo, theta_hi, spline=False)` | Weight a periodic table by both adjoining bends. |
@@ -7014,6 +7015,61 @@ print(frame.meta["energy_dihedral"])  # approximately -2.59309552
 The same evaluator works with `atv.md.MD`. It adds to `energy_dihedral`,
 `energy`, atomic forces and the extensive virial in `stress`. The virial
 uses the three minimum-image bonds to reconstruct positions relative to $j$.
+
+#### Quadratic signed torsions
+
+Use `atv.potentials.dihedral.Quadratic(K, phi0)` in local `Evaluate` or `MD`.
+Each zero-based dihedral `type_id` selects a finite, nonnegative stiffness
+in run energy units per radian squared and a finite target angle in radians.
+The two arrays must have the same nonzero length. A zero stiffness disables
+the energy and force for that type. All four atoms must still be present.
+The read-only properties `term.K` and `term.phi0` return copies in type
+order, including the original target angle for each disabled type.
+
+The right-handed torsion $\phi$ about the central bond $j\to k$ is zero
+at cis and $+\pi$ at exact trans. Start with $\Delta=\phi-\phi_0$.
+Subtract one turn if $\Delta>\pi$ or add one if $\Delta<-\pi$.
+Both ties retain their sign. Use targets in $[-\pi,\pi]$ for the shortest
+displacement. The energy is $K\Delta^2$ with no extra factor of one half.
+
+```python
+from math import pi
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+xyz = np.array([[3.0, 4.0, 4.0], [4.0, 4.0, 4.0], [4.0, 5.0, 4.0], [4.0, 5.0, 5.0]])
+for axis, column in zip("xyz", xyz.T):
+    atoms.insert(axis, column.copy())
+atoms.insert("mass", np.ones(4))
+frame["atoms"] = atoms
+torsions = molpy.Block()
+for row, letter in enumerate("ijkl"):
+    torsions.insert("atom" + letter, np.array([row], dtype=np.uint32))
+torsions.insert("type_id", np.array([0], dtype=np.uint32))
+frame["dihedrals"] = torsions
+
+term = atv.potentials.dihedral.Quadratic(K=[1.5], phi0=[pi / 3])
+assert term.K == [1.5] and term.phi0 == [pi / 3]
+atv.Evaluate(device="cpu", units="lj").set_evaluator(term).run(frame)
+print(frame.meta["energy_dihedral"])  # 1.5 * (pi / 6)**2
+```
+
+Use nonzero minimum-image bonds. Near a straight adjacent angle, its sine
+in the cosine normalization is bounded below by 0.001. The force uses a
+positive denominator of $10^{-5}$ when $|\sin\phi|<10^{-5}$, including
+on the negative side. Near cis and trans, the signed arccosine of the
+normalized plane-normal dot product sets both the displacement and the
+sine used for this check. Rounding at the threshold can therefore change
+the force sign for a negative angle. The force uses the gradient of
+$\cos\phi$ on both sides of the threshold. Near cis or trans,
+subtraction of nearly equal terms can still reduce the relative precision
+of small force and virial components. Avoid both guards when checking
+energy gradients.
 
 #### Tabulated dihedrals
 

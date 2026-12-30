@@ -34,6 +34,9 @@ Fourier = _cpp.DihedralFourier
 #: Guo–Thirumalai signed torsion with per-type energies A, B and C.
 Helix = _cpp.DihedralHelix
 
+#: Signed proper torsion K (φ − φ₀)² per type, with a one-turn correction.
+Quadratic = _cpp.DihedralQuadratic
+
 #: C [energy] times three factors offset - cos(multiplier * (angle - shift)).
 #: Supply (C, K, a, u, L, b, v, M, c, w) with a, b and c in radians.
 SphericalTerm = _cpp.SphericalTerm
@@ -56,6 +59,7 @@ __all__ = [
     "Fourier",
     "Helix",
     "MultiHarmonic",
+    "Quadratic",
     "Spherical",
     "SphericalTerm",
     "Table",

@@ -1538,6 +1538,13 @@ void bind_bonds_and_torsions(nb::module_& m)
         .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("phi0"))
         .def_prop_ro("K", &cpu::DihedralCosineSquaredRestricted::K)
         .def_prop_ro("phi0", &cpu::DihedralCosineSquaredRestricted::phi0);
+    nb::class_<cpu::DihedralQuadratic, cpu::Component>(
+        m, "DihedralQuadratic",
+        "Signed proper torsion K*(phi-phi0)^2. Supply K (energy/rad^2) and phi0 (rad) per zero-based type. "
+        "Correct differences strictly outside [-pi, pi] by one turn.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("phi0"))
+        .def_prop_ro("K", &cpu::DihedralQuadratic::K, "Copy of the per-type stiffnesses in run energy/rad².")
+        .def_prop_ro("phi0", &cpu::DihedralQuadratic::phi0, "Copy of the supplied per-type angles in radians.");
     nb::class_<cpu::SphericalTerm>(
         m, "SphericalTerm",
         "C times three offset-minus-cosine factors for torsion and bends. Shifts a, b, c in radians.")
