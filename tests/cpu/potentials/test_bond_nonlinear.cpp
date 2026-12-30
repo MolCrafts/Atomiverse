@@ -149,6 +149,15 @@ TEST_F(BondNonlinear, LaunchRechecksCandidatesAfterTeardown)
     f.span(kAtom_bond_type)(0, 0) = 1;
     bond.build({ctx, f});
     EXPECT_THROW(bond.launch({ctx, f, 0, 0}), std::runtime_error);
+    f.span(kAtom_bond_type)(0, 0) = 0;
+    bond.launch({ctx, f, 0, 0});
+    EXPECT_EQ(f.meta.get(kEnergyBond), 0.875);
+    bond.destroy({ctx, f});
+    // Removing a bond changes only the count. The old slot still holds a valid tuple.
+    f.span(kAtom_num_bond)[0] = 0;
+    bond.build({ctx, f});
+    bond.launch({ctx, f, 0, 0});
+    EXPECT_EQ(f.meta.get(kEnergyBond), 0.875);
 }
 
 TEST_F(BondNonlinear, LaunchResolvesBothSidesOfEachPole)

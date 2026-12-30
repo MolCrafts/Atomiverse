@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/potentials/bond_nonlinear.h"
 #include "internal/radial_bonds.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <stdexcept>
@@ -8,46 +9,6 @@
 
 namespace ATV::cpu
 {
-namespace
-{
-// A new evaluation may keep the same rows even when the halo has been rebuilt.
-// Verify every tuple in owner order in O(atoms + bonds). A matching owned tag
-// certifies the partner row under the same unique-tag contract as local_partner.
-// Any difference, incomplete index or distributed layout needs full resolution.
-bool matches_owned_bonds(const LaunchContext& ctx, const md::BondedTupleCache& cache)
-{
-    const auto& frame = ctx.frame;
-    const int n = frame.nlocal();
-    if (cache.flat.empty() || cache.rows > n || cache.dropped_at_build || multi_rank_dd(ctx.runtime) ||
-        frame.meta.get(kTagIndex).size() != static_cast<std::size_t>(n))
-        return false;
-
-    const auto slots = frame.meta.get(kBondPerAtom);
-    if (slots <= 0)
-        return false;
-    const auto counts = frame.span(kAtom_num_bond);
-    const auto partners = frame.span(kAtom_bond_atom);
-    const auto types = frame.span(kAtom_bond_type);
-    const auto tags = frame.span(kAtom_tag);
-    if (slots > partners.cols() || slots > types.cols())
-        return false;
-
-    std::size_t t = 0;
-    for (int i = 0; i < n; ++i)
-    {
-        if (counts[i] < 0 || counts[i] > slots)
-            return false;
-        for (int m = 0; m < counts[i]; ++m, t += 3)
-        {
-            if (t == cache.flat.size() || cache.flat[t] != i || cache.flat[t + 2] != types(i, m) ||
-                tags[cache.flat[t + 1]] != partners(i, m))
-                return false;
-        }
-    }
-    return t == cache.flat.size();
-}
-} // namespace
-
 BondNonlinear::BondNonlinear(std::vector<double> epsilon, std::vector<double> r0, std::vector<double> lambda)
     : epsilon_(std::move(epsilon)), r0_(std::move(r0)), lambda_(std::move(lambda))
 {
@@ -67,12 +28,53 @@ BondNonlinear::BondNonlinear(std::vector<double> epsilon, std::vector<double> r0
     }
 }
 
-void BondNonlinear::build(const BuildContext& ctx) { internal::reserve_bonds(ctx, cache_); }
+void BondNonlinear::build(const BuildContext& ctx)
+{
+    internal::reserve_bonds(ctx, cache_);
+    if (!multi_rank_dd(ctx.runtime))
+    {
+        const std::size_t rows = ctx.frame.capacity();
+        const std::size_t entries = rows * ctx.frame.meta.get(kBondPerAtom);
+        tags_.reserve(rows);
+        counts_.reserve(rows);
+        partners_.reserve(entries);
+        types_.reserve(entries);
+    }
+}
 
 void BondNonlinear::compute(const LaunchContext& ctx)
 {
-    if (cache_.stale(ctx) && matches_owned_bonds(ctx, cache_))
-        cache_.mark_built(ctx);
+    // Compare the owned columns in storage order instead of gathering a tag per
+    // tuple. Equal tags fix the row mapping, and equal counts, partners and types
+    // reproduce the same ordered tuples. A change in padding only costs a rebuild.
+    const auto& frame = ctx.frame;
+    const std::size_t n = frame.nlocal();
+    std::size_t save_entries = 0;
+    if (cache_.stale(ctx))
+    {
+        const auto slots = frame.meta.get(kBondPerAtom);
+        if (n && slots > 0 && !multi_rank_dd(ctx.runtime) && frame.meta.get(kTagIndex).size() == n &&
+            n <= tags_.capacity() && n <= counts_.capacity() && slots == frame.span(kAtom_bond_atom).cols() &&
+            slots == frame.span(kAtom_bond_type).cols())
+        {
+            const std::size_t entries = n * slots;
+            if (tags_.size() == n && partners_.size() == entries &&
+                std::equal(tags_.begin(), tags_.end(), frame.span(kAtom_tag).data()) &&
+                std::equal(counts_.begin(), counts_.end(), frame.span(kAtom_num_bond).data()) &&
+                std::equal(partners_.begin(), partners_.end(), frame.span(kAtom_bond_atom).data()) &&
+                std::equal(types_.begin(), types_.end(), frame.span(kAtom_bond_type).data()))
+            {
+                cache_.mark_built(ctx);
+            }
+            else if (entries <= partners_.capacity() && entries <= types_.capacity())
+            {
+                save_entries = entries;
+            }
+        }
+        // Invalidate before resolution, which may throw with a partial tuple list.
+        if (cache_.stale(ctx))
+            tags_.clear();
+    }
     const bool gradient = ctx.forces_requested || ctx.stress_requested;
     std::atomic<bool> invalid{false};
     internal::radial_bonds(ctx, cache_, epsilon_.size(), "BondNonlinear", [&](int type, double rsq) {
@@ -94,6 +96,17 @@ void BondNonlinear::compute(const LaunchContext& ctx)
         invalid.store(true, std::memory_order_relaxed);
         return std::pair{0., 0.};
     });
+    if (save_entries && !cache_.flat.empty() && cache_.rows <= frame.nlocal())
+    {
+        const auto* counts = frame.span(kAtom_num_bond).data();
+        const auto* partners = frame.span(kAtom_bond_atom).data();
+        const auto* types = frame.span(kAtom_bond_type).data();
+        const auto* tags = frame.span(kAtom_tag).data();
+        counts_.assign(counts, counts + n);
+        partners_.assign(partners, partners + save_entries);
+        types_.assign(types, types + save_entries);
+        tags_.assign(tags, tags + n);
+    }
     // Even ranks with no local bonds participate after the force team joins.
     int bad = static_cast<int>(invalid.load(std::memory_order_relaxed));
 #ifdef ATV_HAS_MPI
@@ -109,7 +122,7 @@ void BondNonlinear::compute(const LaunchContext& ctx)
 
 void BondNonlinear::destroy(const DestroyContext& /*ctx*/)
 {
-    // Keep only candidate tuples and their row bound. No Frame binding
+    // Keep the candidate tuples and their owned input columns. No Frame binding
     // survives teardown, even if the next run uses the same Frame object.
     md::BondedTupleCache unbound;
     unbound.flat.swap(cache_.flat);

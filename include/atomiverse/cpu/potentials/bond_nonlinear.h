@@ -57,6 +57,10 @@ class BondNonlinear final : public Bond
     std::vector<double> lambda_;
     std::vector<double> lambda_sq_;
     md::BondedTupleCache cache_;
+    std::vector<TagInt> tags_;
+    std::vector<int> counts_;
+    std::vector<TagInt> partners_;
+    std::vector<int> types_;
 
     void compute(const LaunchContext& ctx) override;
 };
