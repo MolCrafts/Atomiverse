@@ -74,6 +74,7 @@ improper topology. The CPU class2 bond, angle, dihedral and improper retain the 
 | Squared cosine angle (cosine/squared) | ✓ | ✓ | `AngleCosineSquared` uses per-type K and equilibrium angles in radians for local Evaluate and MD. [Nine LAMMPS cases](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/angle-cosine-squared/REFERENCE.md) |
 | Periodic cosine angle (cosine/periodic) | ✓ | ○ | [evidence](../../python/tests/test_angle_cosine_periodic.py) |
 | Restricted squared-cosine torsion | ✓ | ○ | [evidence](../../python/tests/test_dihedral_cosine_squared_restricted.py) |
+| Restricted squared-cosine bend | ✓ | ○ | [evidence](../../python/tests/test_angle_cosine_squared_restricted.py) [evidence](../../tests/cpu/potentials/test_angle_cosine_squared_restricted.cpp) |
 | Exponential shifted-cosine torsion | ✓ | ○ | [evidence](../../python/tests/test_dihedral_cosine_shift_exp.py) |
 | Displaced cosine angle (cosine/shift and cosine/delta) | ✓ | ○ | CosineShift in local Evaluate and MD uses a common regularized force and convention-specific energy. [evidence](../../python/tests/test_angle_cosine_shift.py) |
 | Exponentially shifted cosine angle (cosine/shift/exp) | ✓ | ○ | CosineShiftExp in local Evaluate and MD with signed shaping, periodic legs and a regularized sine. [evidence](../../python/tests/test_angle_cosine_shift_exp.py) |

@@ -2977,6 +2977,7 @@ METHODS = [
             "angle-cosine-delta": lambda: atv.potentials.angle.CosineShift([0.0, 0.75], [0.0, 1.8], "delta"),
             "angle-cosine-periodic": lambda: atv.potentials.angle.CosinePeriodic([0.0, 1.5], [1, -1], [1, 3]),
             "angle-cosine-shift": lambda: atv.potentials.angle.CosineShift([0.0, 1.5], [0.0, 1.8]),
+            "angle-cosine-squared-restricted": lambda: atv.potentials.angle.CosineSquaredRestricted([0.0, 1.5], [0.0, 1.8]),
             "angle-cosine-shift-exp": lambda: atv.potentials.angle.CosineShiftExp([0.0, 1.5], [0.0, 1.8], [0.0, 8.0]),
             "dihedral-charmm": lambda: atv.potentials.dihedral.Charmm([0.0, 0.06], [1, 3], [0.0, 0.4]),
             "dihedral-cosine-shift-exp": lambda: atv.potentials.dihedral.CosineShiftExp([0., 0.06], [0., 0.4], [0., 2.]),

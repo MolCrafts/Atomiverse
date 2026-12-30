@@ -5482,6 +5482,52 @@ Collinear arms of nonzero length have zero force. The same evaluator works
 with local `MD.set_evaluator` and occupies the single angle slot on CUDA.
 MPI launcher serialization is unavailable.
 
+#### Restricted squared-cosine bending
+
+Use `atv.potentials.angle.CosineSquaredRestricted(K, theta0)` with local
+`Evaluate` or `MD` to penalize nearly straight or folded chains. The
+restricted bend of Bulacu et al. (JCTC **9**, 3282–3292, 2013) contributes
+$K(\cos\theta-\cos\theta_0)^2/\sin^2\theta$ per angle. Supply finite,
+equal-length, nonempty tables indexed by the raw angle `type_id`.
+The stiffness includes the conventional factor of one half and uses the
+run's energy units. Give the reference angle in radians.
+
+Each leg takes the minimum image from the center `atomj`. There is no
+lower bound on the sine in the denominator. A zero-length leg or a cosine
+that rounds to either endpoint raises `RuntimeError`, even for energy alone.
+Exactly parallel or antiparallel legs also raise this error in any
+orientation, even if rounding puts the cosine just inside the interval.
+
+Here the first leg crosses a periodic face. The angle is 135° and the
+target is 90°, so the squared cosine difference and squared sine are both
+one half. The energy equals the stiffness.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(10.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("x", np.array([9.0, 0.0, 1.0]))
+atoms.insert("y", np.array([0.0, 0.0, 1.0]))
+atoms.insert("z", np.zeros(3))
+atoms.insert("mass", np.ones(3))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for key, index in (("atomi", 0), ("atomj", 1), ("atomk", 2), ("type_id", 0)):
+    angles.insert(key, np.array([index], dtype=np.uint64))
+frame["angles"] = angles
+
+run = atv.Evaluate(device="cpu", units="lj")
+run.set_evaluator(atv.potentials.angle.CosineSquaredRestricted([5.0], [np.pi / 2]))
+run.run(frame)
+assert np.isclose(frame.meta["energy_angle"], 5.0)
+```
+
 #### CHARMM angles
 
 Register `atomiverse.potentials.angle.Charmm`

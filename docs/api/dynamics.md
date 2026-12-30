@@ -589,6 +589,8 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 
 ::: ATV::cpu::AngleCosineSquared
 
+::: ATV::cpu::AngleCosineSquaredRestricted
+
 ## Distance impropers
 
 ::: ATV::cpu::ImproperDistance

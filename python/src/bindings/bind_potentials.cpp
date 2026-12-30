@@ -2203,6 +2203,14 @@ void bind_list_and_angles(nb::module_& m)
         "K (cos(theta) - cos(theta0))^2. Supply K in run energy units and "
         "theta0 in radians per angle type.")
         .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("theta0"));
+    nb::class_<cpu::AngleCosineSquaredRestricted, cpu::Component>(
+        m, "AngleCosineSquaredRestricted",
+        "K (cos(theta) - cos(theta0))^2 / sin(theta)^2 on minimum-image legs. "
+        "Index K (run energy units, half factor included) and theta0 (radians) by raw angle type. "
+        "Zero-length or collinear legs and cosines rounded to +/-1 raise RuntimeError.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("theta0"))
+        .def_prop_ro("K", &cpu::AngleCosineSquaredRestricted::K)
+        .def_prop_ro("theta0", &cpu::AngleCosineSquaredRestricted::theta0);
     nb::class_<cpu::AngleDipole, cpu::Component>(
         m, "AngleDipole",
         "Ordered (dipole, reference, dummy) angles. K in energy units and gamma0 in radians per raw type. "
