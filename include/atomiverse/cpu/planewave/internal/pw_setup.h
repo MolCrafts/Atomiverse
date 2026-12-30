@@ -62,6 +62,11 @@ struct PWKMesh
 /// @return True for exactly one k point at k = 0.
 bool is_gamma_only(const PWKMesh& mesh);
 
+/// Find independent translations a_i / n_i preserving the species-labelled
+/// motif. Return repetition counts and one original row per translation orbit.
+std::array<int, 3> translation_periods(const Frame& frame, std::span<const std::size_t> species,
+                                       std::vector<int>& representatives);
+
 struct PWStrainReference
 {
     const PWIons& ions;
