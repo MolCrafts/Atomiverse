@@ -370,3 +370,9 @@ component.improper.distance-harmonic,cpu,"50,653 beads, 46,546 impropers, 100 la
 component.improper.squared-distance-harmonic,cpu,"50,653 beads, 46,546 impropers, 100 launches",1,AMD EPYC 9655 96-Core Processor,0.212906,LAMMPS 22 Jul 2025 Update 4,0.50689,2.38,7590ee1d7,2026-12-30
 md.improper-distance-harmonic,cpu,"50,653 beads, 46,546 impropers, 10 evaluations",1,AMD EPYC 9655 96-Core Processor,0.102811,LAMMPS 22 Jul 2025 Update 4,0.797799,7.76,7590ee1d7,2026-12-30
 md.improper-squared-distance-harmonic,cpu,"50,653 beads, 46,546 impropers, 10 evaluations",1,AMD EPYC 9655 96-Core Processor,0.100965,LAMMPS 22 Jul 2025 Update 4,0.751089,7.44,7590ee1d7,2026-12-30
+md.qeq-shielded,cpu,"52,728 atoms, periodic water, initial charge solve and 5 ballistic steps",1,AMD EPYC 9655 96-Core Processor,4.48511,LAMMPS 22 Jul 2025 Update 4,24.4505,5.45,884001c01,2026-12-30
+md.qeq-shielded-single,cpu,"50,653 atoms, dense periodic C/H/O, one standalone charge solve",1,AMD EPYC 9655 96-Core Processor,1.06342,LAMMPS 22 Jul 2025 Update 4,5.51225,5.18,884001c01,2026-12-30
+component.dihedral.spherical,cpu,"46,656 atoms, 11,664 periodic torsions, 200 steps",1,AMD EPYC 9655 96-Core Processor,0.267596,LAMMPS 22 Jul 2025 Update 4,0.38428,1.44,1db60881d,2026-12-30
+semiempirical.ipea-open-shell,cpu,C321H323 polyenyl radical (644 atoms),1,AMD EPYC 9655 96-Core Processor,46.5707,xtb 6.8.0,63.6297,1.37,07f38dd0e,2026-12-30
+component.angle.fourier-simple,cpu,"46,656 atoms, 23,328 bends, 400 steps",1,AMD EPYC 9655 96-Core Processor,0.118137,LAMMPS 2025.7.22.4.0 cosine/periodic,0.18558,1.57,fe6781705,2026-12-30
+component.angle.dipole,cpu,"46656 sites, 23328 dipole angles, 100 Verlet steps",4,AMD EPYC 9655 96-Core Processor,0.0104273,LAMMPS 22 Jul 2025 Update 4,0.028228,2.71,2aacdcda7,2026-12-30
