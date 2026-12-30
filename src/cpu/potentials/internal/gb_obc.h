@@ -100,8 +100,10 @@ struct ObcWalk
                 if constexpr (hct || gbn2)
                 {
                     if (!f.box.periodic()[d])
+                    {
                         throw std::invalid_argument(std::string(name) +
                                                     ": CutoffPeriodic requires three periodic axes");
+                    }
                 }
                 if (!(f.box.face_height(d) >= 2 * cutoff))
                 {
