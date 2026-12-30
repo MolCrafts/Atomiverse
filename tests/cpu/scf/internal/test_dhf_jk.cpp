@@ -59,9 +59,13 @@ TEST(DhfJK, ComputeGauntMatchesDirectAndExchange)
         EXPECT_LE(xt::amax(xt::abs(j - j0 - dj))(), 1e-8);
         EXPECT_LE(xt::amax(xt::abs(k - k0 - dk))(), 1e-8);
         for (const auto* block : {&j, &k})
+        {
             for (int a = 0; a < 24; ++a)
+            {
                 for (int b = 0; b <= a; ++b)
                     EXPECT_EQ((*block)(a, b), std::conj((*block)(b, a)));
+            }
+        }
         auto zero = p;
         zero.fill(0.);
         const auto& [j_zero, k_zero] = magnetic.compute(zero);

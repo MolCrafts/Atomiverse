@@ -323,8 +323,10 @@ const std::pair<Matrix, Matrix>& DhfJK::compute(const Matrix& density)
         back(xt::view(k, large, large), basis, gaunt_->kll, 1.);
         back(xt::view(k, small, small), basis, gaunt_->kss);
         for (int a = 0; a < m; ++a)
+        {
             for (int b = 0; b < m; ++b)
                 j(m + a, b) = std::conj(j(b, m + a));
+        }
     }
     for (int a = 0; a < m; ++a)
     {

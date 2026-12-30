@@ -61,7 +61,7 @@ DhfJK::Gaunt::Gaunt(const DhfJK& jk, std::size_t cache_bytes)
             if (b.raised.l == 2)
                 shift(b.lowered);
             current.width = n_cart_of(b.raised.l - 1);
-            width += a.n_cart * current.width;
+            width += static_cast<std::size_t>(a.n_cart) * current.width;
         }
     }
     std::size_t bytes = 0;
@@ -72,9 +72,13 @@ DhfJK::Gaunt::Gaunt(const DhfJK& jk, std::size_t cache_bytes)
         bytes += cache.back().capacity() * sizeof(Quartet);
     }
     if (cache.size() == currents.size())
+    {
         currents.clear();
+    }
     else
+    {
         scratch.reserve(9 * width);
+    }
 }
 
 // Evaluate D_ab = −(φ_i ∂aφ_j | φ_k ∂bφ_l)/(4c²) once per unordered
@@ -161,7 +165,10 @@ void DhfJK::Gaunt::contract(DhfJK& jk)
         const Spin small = read_spin(jk.ss_, n, j, l);
         const Spin large = read_spin(jk.pll_, n, i, k);
         const double t = d[0][0] + d[1][1] + d[2][2];
-        Spin charge{}, ls{}, ll{}, ss{};
+        Spin charge{};
+        Spin ls{};
+        Spin ll{};
+        Spin ss{};
         double current = t * direct.s.imag();
         ls.s = t * cross.s;
         ll.s = 3. * t * small.s;
