@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -20,7 +21,7 @@ namespace ATV::cpu::internal
 {
 // A chunk owns its scalar and SIMD partial sums. Laws accepting a batch of
 // cosines and a lane-wise type array can use the orthorhombic image kernel.
-template <bool Force, bool Virial, class Law, class Endpoint>
+template <bool Force, bool Virial, bool Restricted, class Law, class Endpoint>
 class AngleChunk
 {
     using Batch = xsimd::batch<double>;
@@ -33,7 +34,10 @@ class AngleChunk
         };
     // Reconstructing sin θ from cos θ amplifies rounding by 1/sin²θ.
     // For laws requesting the sine, limit that amplification to 5.1e5.
-    static constexpr double interior = uses_sine ? 1. - 1e-6 : 1.;
+    // Parallel legs can round a few ulps inside the interval. Check the
+    // bending plane there without imposing a floor on the restricted law.
+    static constexpr double margin = Restricted ? 8 * std::numeric_limits<double>::epsilon() : 0.;
+    static constexpr double interior = uses_sine ? 1. - 1e-6 : 1. - margin;
     const Box& box;
     const int* tup;
     const StorageReal* x_ptr;
@@ -97,6 +101,22 @@ class AngleChunk
             normal[l] = d1[m] * d2[n] - d1[n] * d2[m];
         }
         return std::nullopt;
+    }
+
+    static bool valid_cosine(const double* d1, const double* d2, double ab, double& cosine)
+    {
+        cosine = std::clamp(cosine, -1., 1.);
+        if constexpr (Restricted)
+        {
+            if (std::abs(cosine) >= interior)
+            {
+                // Restore the exact endpoint for parallel legs before dividing by sin² θ.
+                double normal[3];
+                bending_plane(d1, d2, normal, ab, cosine);
+            }
+            return std::abs(cosine) < 1.;
+        }
+        return std::isfinite(cosine);
     }
 
     template <class T>
@@ -243,8 +263,7 @@ class AngleChunk
         }
         else
         {
-            cosine = std::clamp(cosine, -1., 1.);
-            if (!std::isfinite(cosine))
+            if (!valid_cosine(d1, d2, ab, cosine))
             {
                 invalid = true;
                 return true;
@@ -358,7 +377,7 @@ class AngleChunk
 // Scalar laws may also take the cross-product sine near either endpoint.
 // An optional scalar endpoint law returns pair energy and accumulates
 // its own forces and virial in the same chunk as the bend.
-template <class Law, class Endpoint = std::nullptr_t>
+template <bool Restricted = false, class Law, class Endpoint = std::nullptr_t>
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one parallel loop over the angles, with one law per call
 void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size_t types, const char* style, Law law,
                 Endpoint endpoint = nullptr)
@@ -424,7 +443,8 @@ void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size
     std::atomic<bool> invalid{false};
     auto evaluate = [&]<bool Force, bool Virial> {
         forces.for_each_chunk(n_tuples, [&](int c, int t_begin, int t_end, md::ForceRows tf) {
-            AngleChunk<Force, Virial, Law, Endpoint> chunk(f.box, tup, x_ptr, y_ptr, z_ptr, tf, law, endpoint);
+            AngleChunk<Force, Virial, Restricted, Law, Endpoint> chunk(f.box, tup, x_ptr, y_ptr, z_ptr, tf, law,
+                                                                       endpoint);
             if (!chunk.accumulate(t_begin, t_end, forces, c))
                 invalid.store(true, std::memory_order_relaxed);
         });
@@ -446,7 +466,11 @@ void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size
         evaluate.template operator()<false, false>();
     }
     if (invalid.load(std::memory_order_relaxed))
+    {
+        if constexpr (Restricted)
+            throw std::runtime_error(std::string(style) + ": singular bend, require nonzero legs and |cos(theta)| < 1");
         throw std::runtime_error(std::string(style) + ": zero-length or invalid minimum-image angle leg");
+    }
     const double energy_total = forces.energy();
 
     f.meta.get(kEnergy) += energy_total;

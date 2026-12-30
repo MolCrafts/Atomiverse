@@ -56,6 +56,7 @@ GCP = _cpp.GCP
 GF2 = _cpp.GF2
 GF2Result = _cpp.GF2Result
 GHF = _cpp.GHF
+GMP2 = _cpp.GMP2
 GKS = _cpp.GKS
 HF3c = _cpp.HF3c
 HF3cResult = _cpp.HF3cResult

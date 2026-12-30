@@ -2847,6 +2847,40 @@ The printed energy reproduces **−74.961754 Ha**, the reference value at this
 geometry (LibreTexts *Live Textbook of Physical Chemistry* §28.2,
 cross-checked against PySCF 2.13), within 1 × 10⁻³ Ha.
 
+### Four-component forces on point nuclei
+
+Use `atv.scf.DHF` with an all-electron basis containing only s and p
+shells. This example computes the force on each atom of hydrogen fluoride.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([9, 1], dtype=np.uint32))
+for axis, x in zip("xyz", (0.31, -0.42, 0.79)):
+    atoms.insert(axis, np.array([0.0, x]))
+frame["atoms"] = atoms
+
+dhf = atv.scf.DHF("STO-3G", max_iter=200)
+dhf.set_convergence(1e-11, residual=1e-8)
+forces = dhf.calc_forces(frame)
+print(frame.meta["energy"], forces)  # eV and eV/Å
+```
+
+The returned array has one row per atom. Its columns also appear as
+`fx`, `fy` and `fz` in the Frame, in the Frame's units. A subsequent
+`calc_energy(frame)` preserves them. Both calls run locally on the calling
+rank and require the full molecule. A nonempty `nuclear_exponents` map
+selects the Gaussian-nucleus energy model, which rejects force requests.
+Keep the [Gaunt interaction](../tutorial/ch03-open-shell.md#magnetic-interaction)
+disabled for analytic forces.
+See the [Dirac–Coulomb derivative](../tutorial/ch03-open-shell.md#point-nucleus-forces)
+for the Hamiltonian and convergence conditions.
+
 ### Python exchange-correlation callbacks
 
 Pass an `atv.scf.XcFunctional` as `xc` to `RKS` or `UKS`. This example uses
@@ -4926,6 +4960,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `pair.WCA(epsilon, sigma)` | Purely repulsive LJ, cut and shifted at `2^(1/6)·σ` — the cutoff is **derived**, not an argument. `epsilon` [eV], `sigma` [Å] |
 | `set_evaluator` | `pair.Dpd(a, gamma, temperature, cutoff, dt, seed=1)` | Groot-Warren DPD supplies a pairwise thermostat for `gamma > 0`. Set `gamma=0` to disable drag and noise. Stress carries the conservative virial only and the random force is redrawn every step. `a` [eV/Å] (a force), `gamma` [eV·ps/Å²], `temperature` [K], `cutoff` [Å], `dt` [ps] and must equal the integrator's |
 | `set_evaluator` | `bond.Harmonic(K, r0)` | Bond stretching `K(r − r₀)²`. `K` [eV/Å²], `r0` [Å], per bond type |
+| `set_evaluator` | `bond.HarmonicShift(Umin, r0, rc, truncate=False)` | Shift the parabola to zero at `rc` and optionally deactivate bonds beyond it. |
 | `set_evaluator` | `bond.Gaussian(rows)` | Bond free energy from a fitted mixture of Gaussian peaks. Each row holds a temperature and a list of peak triples. |
 | `set_evaluator` | `bond.SquaredDistance(K, r0)` | Harmonic in squared distance, `K(r² − r₀²)²`. Supply one coefficient [energy/length⁴] and one equilibrium length per bond type. |
 | `set_evaluator` | [`bond.MM3(K, r0)`](#mm3-bond-stretching) | Anharmonic stretch with per-type stiffness [energy/length²] and equilibrium distance [length]. Requires a physical length scale. |
@@ -4957,12 +4992,69 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `improper.Distance(K2, K4)` | [Quadratic and quartic restraint](#distance-impropers) on the distance from A to plane BCD |
 | `set_evaluator` | [`improper.DistanceHarmonic(K, target, coordinate="distance")`](#plane-distance-impropers) | Harmonic energy in the signed height of I above JKL or its square. |
 | `set_evaluator` | `improper.Harmonic(K, chi0)` | Harmonic out-of-plane torsion `K(χ − χ₀)²`; reads the frame's `impropers` block. `K` [eV/rad²], `chi0` [rad], per improper type |
+| `set_evaluator` | `improper.InversionHarmonic(K, omega0)` | [Harmonic inversion](#harmonic-inversion) about the first atom, averaged over three unsigned elevations |
 | `set_evaluator` | `improper.Umbrella(K, w0)` | [Ordered inversion about the first atom](#ordered-umbrella-impropers). Per-type `K` [eV] and `w0` [rad] |
 | `set_pressure_series` | `path, every, epsilon_ev, direction` | [Lab-frame pressure during deformation](#lab-frame-pressure-during-deformation) |
 | `set_thermo` | `N` (int) | Thermo print every N steps: the initial state (step 0), every N-th completed step and the last step of each run; `step` counts completed steps (LAMMPS `thermo`). `N=0` prints the first and last step only (LAMMPS `thermo 0`). Also on `MD(device="cuda")` (`cuda::Thermo`, printed asynchronously) |
 | `on("end_of_step").add` | `Thermo(freq)` | Thermodynamic output |
 | `set_record` | `XYZ(filename, freq=1)` | XYZ trajectory (CPU only) — one frame whenever the completed-step count is a multiple of `freq`, the frame being the state after that many steps (LAMMPS `dump`). A run writes the initial state (step 0) and then the end of every `freq`-th step, so 10 steps at `freq=5` write 3 frames (steps 0, 5 and 10). A recorder truncates the file on its first write and appends afterwards, so give a second run its own `XYZ(...)` |
 | `set_record` | `MrecRecorder(path, every=1, flush_every=0, durable=True)` | molrec trajectory at end_of_step, same cadence rule as `XYZ`; CPU and `MD(device="cuda")`. Path must end in `.mrec`; replaced on the first frame |
+
+#### Harmonic inversion
+
+Use `atv.potentials.improper.InversionHarmonic(K, omega0)` with `Evaluate`
+or local `MD` for a centre bonded to three neighbours. Put the **centre
+first** in each `impropers` row. The remaining three atoms may appear in
+any order. Supply equal, nonempty arrays of finite coefficients indexed
+by the zero-based `type_id`. Use run energy per radian squared for `K`
+(including any harmonic prefactor) and radians for `omega0`.
+
+For each minimum-image leg from the centre, measure its unsigned elevation
+above the plane of the other two legs. Each angle lies between zero and
+π/2. The energy is $K\sum_{i=1}^3 (\omega_i-\omega_0)^2/3$.
+Reflecting the group leaves this energy unchanged.
+
+For an exactly planar group all three elevations vanish, so the energy is
+$K\omega_0^2$. For example, $K=4.125$ and $\omega_0=23\pi/180$ give
+$0.6647132871520715$ in run energy units. Use this value when checking
+planar geometries. Recovering a small angle from a rounded cosine can
+produce a spurious elevation even when all four atoms have the same height.
+At a nonzero target the unsigned angle gives a cusp at the plane. Atomiverse
+assigns zero force and virial there. The zero-force convention applies to
+each elevation at or below $10^{-12}$ radians and leaves the energy unchanged.
+
+Avoid coincident atoms and collinear legs, which leave a plane undefined.
+An exactly perpendicular leg has no unique force direction and raises an
+error when forces or stress are requested.
+
+This example wraps the three neighbours across a periodic box.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(12.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("x", np.array([11.75, 1.0, 11.25, 0.0]))
+atoms.insert("y", np.array([0.25, 0.625, 1.375, 11.375]))
+atoms.insert("z", np.array([11.625, 11.375, 0.125, 0.375]))
+atoms.insert("mass", np.ones(4))
+atoms.insert("type_id", np.zeros(4, dtype=np.uint64))
+frame["atoms"] = atoms
+
+impropers = molpy.Block()
+for row, key in enumerate(("atomi", "atomj", "atomk", "atoml")):
+    impropers.insert(key, np.array([row], dtype=np.uint64))
+impropers.insert("type_id", np.array([0], dtype=np.uint64))
+frame["impropers"] = impropers
+
+term = atv.potentials.improper.InversionHarmonic(K=[3.75], omega0=[np.deg2rad(17)])
+atv.Evaluate(units="lj").set_evaluator(term).run(frame)
+print(frame.meta["energy_improper"])  # 2.459084800959136
+```
 
 #### Choosing p-SLLOD for extension
 
@@ -5424,6 +5516,52 @@ be finite, nonempty and equally long. A zero-length arm raises an error.
 Collinear arms of nonzero length have zero force. The same evaluator works
 with local `MD.set_evaluator` and occupies the single angle slot on CUDA.
 MPI launcher serialization is unavailable.
+
+#### Restricted squared-cosine bending
+
+Use `atv.potentials.angle.CosineSquaredRestricted(K, theta0)` with local
+`Evaluate` or `MD` to penalize nearly straight or folded chains. The
+restricted bend of Bulacu et al. (JCTC **9**, 3282–3292, 2013) contributes
+$K(\cos\theta-\cos\theta_0)^2/\sin^2\theta$ per angle. Supply finite,
+equal-length, nonempty tables indexed by the raw angle `type_id`.
+The stiffness includes the conventional factor of one half and uses the
+run's energy units. Give the reference angle in radians.
+
+Each leg takes the minimum image from the center `atomj`. There is no
+lower bound on the sine in the denominator. A zero-length leg or a cosine
+that rounds to either endpoint raises `RuntimeError`, even for energy alone.
+Exactly parallel or antiparallel legs also raise this error in any
+orientation, even if rounding puts the cosine just inside the interval.
+
+Here the first leg crosses a periodic face. The angle is 135° and the
+target is 90°, so the squared cosine difference and squared sine are both
+one half. The energy equals the stiffness.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(10.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("x", np.array([9.0, 0.0, 1.0]))
+atoms.insert("y", np.array([0.0, 0.0, 1.0]))
+atoms.insert("z", np.zeros(3))
+atoms.insert("mass", np.ones(3))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for key, index in (("atomi", 0), ("atomj", 1), ("atomk", 2), ("type_id", 0)):
+    angles.insert(key, np.array([index], dtype=np.uint64))
+frame["angles"] = angles
+
+run = atv.Evaluate(device="cpu", units="lj")
+run.set_evaluator(atv.potentials.angle.CosineSquaredRestricted([5.0], [np.pi / 2]))
+run.run(frame)
+assert np.isclose(frame.meta["energy_angle"], 5.0)
+```
 
 #### CHARMM angles
 
@@ -7321,6 +7459,58 @@ driver.run(frame)  # capture r0 = 1.25
 frame["atoms"].insert("x", np.array([3.0, 4.375]))
 driver.run(frame)
 assert frame.meta["energy_bond"] == 0.03125
+```
+
+#### Shifted harmonic bonds
+
+Use `atv.potentials.bond.HarmonicShift(Umin, r0, rc, truncate=False)`
+in `Evaluate` or `MD` to set a bond's energy to zero at a chosen length.
+For the nearest periodic image distance $r$, the active potential is
+
+$$
+g = (r_0-r_c)^2, \qquad K = U_{\min}/g, \qquad
+E = K[(r-r_0)^2-g].
+$$
+
+Supply three nonempty, equal-length lists of finite values in run units.
+Each bond's zero-based `type_id` indexes all three lists. The signed energy
+parameter `Umin` includes any prefactor. At $r_0$ the active energy is
+$-U_{\min}$. The lengths `r0` and `rc` must differ, with finite nonzero
+$g$ and finite $K$. Either length can be larger, and `r0` can be zero.
+All four properties are read-only.
+
+By default the parabola continues past `rc`. With `truncate=True`, energy
+and force vanish for $r>r_c$. The bond remains in the Frame and becomes
+active again when it shortens. At exactly $r_c$ the active radial force
+$-2K(r_c-r_0)$ still applies, so truncation introduces a force discontinuity.
+Coincident endpoints have zero force and retain the active energy.
+
+This dimer spans the periodic boundary at exactly the cutoff.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.5, 11.0]))
+atoms.insert("y", np.full(2, 4.0))
+atoms.insert("z", np.full(2, 5.0))
+atoms.insert("mass", np.ones(2))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_evaluator(atv.potentials.bond.HarmonicShift([2.0], [1.0], [1.5], truncate=True))
+driver.run(frame)
+assert frame.meta["energy_bond"] == 0.0
+np.testing.assert_array_equal(frame["atoms"]["fx"], [-8.0, 8.0])
 ```
 
 #### Gaussian-mixture bonds

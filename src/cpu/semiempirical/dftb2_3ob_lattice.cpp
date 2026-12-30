@@ -56,9 +56,10 @@ std::span<const GhostField> DFTB2::declare_ghosts() const
 
 namespace internal
 {
-DftbImages::DftbImages(const LaunchContext& ctx, double cutoff)
+DftbImages::DftbImages(const LaunchContext& ctx, double cutoff, double length_scale)
     : box_(ctx.frame.box), list_(ctx.runtime.md.full_pair_list), owner_(ctx.runtime.md.image_owner),
-      local_(ctx.frame.nlocal()), x_(ctx.frame.span(kAtom_x)), y_(ctx.frame.span(kAtom_y)), z_(ctx.frame.span(kAtom_z))
+      local_(ctx.frame.nlocal()), scale_(length_scale), x_(ctx.frame.span(kAtom_x)), y_(ctx.frame.span(kAtom_y)),
+      z_(ctx.frame.span(kAtom_z))
 {
     if (!list_ || !(list_->cutoff >= cutoff) || list_->inum != local_)
         throw std::runtime_error("3ob: register a full NeighborList covering the interaction cutoff");

@@ -339,9 +339,12 @@ Constructors
     below -1e-5 Ha indicates instability. The orbitals remain unchanged.
 
 ``MP2(rhf)`` / ``CudaMP2(rhf)``
-    Pass an RHF, UHF, ROHF or CudaRHF reference to ``MP2``.
+    Pass an RHF, UHF, ROHF, real GHF or CudaRHF reference to ``MP2``.
     For open shells, use ``UMP2(uhf)`` or ``ROMP2(rohf)`` directly.
-    Both correlate all electrons. ROHF defaults to doubles with diagonal
+    For real canonical GHF use ``GMP2(ghf)`` for an all-electron energy
+    without fitting, freezing or spin scaling. Its OS and SS fields are
+    unassigned (zero). UHF and ROHF also correlate all electrons.
+    ROHF defaults to doubles with diagonal
     spin-Fock denominators. With ``set_semicanonical(True)``, it rotates
     each spin's occupied and virtual orbitals and includes singles.
     ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each
@@ -716,7 +719,7 @@ class CASSCF(_cpp.CASSCF):
 
 
 class MP2(_cpp.MP2):
-    """MP2 on RHF, UHF or ROHF. Open shells correlate all electrons.
+    """MP2 on RHF, UHF, ROHF or real GHF. Open shells correlate all electrons.
 
     On ROHF, call set_semicanonical(True) for rotated doubles and unscaled
     singles. The default uses diagonal spin-Fock energies and zero singles.
@@ -732,9 +735,11 @@ class MP2(_cpp.MP2):
             return _cpp.UMP2(rhf)
         if isinstance(rhf, _cpp.ROHF):
             return _cpp.ROMP2(rhf)
+        if isinstance(rhf, _cpp.GHF):
+            return _cpp.GMP2(rhf)
         if hasattr(_cpp, "CudaRHF") and isinstance(rhf, CudaRHF):
             return CudaMP2(rhf)
-        raise TypeError("MP2 requires an RHF, UHF, ROHF or CudaRHF reference")
+        raise TypeError("MP2 requires an RHF, UHF, ROHF, real GHF or CudaRHF reference")
 
 
 if hasattr(_cpp, "CudaRHF"):

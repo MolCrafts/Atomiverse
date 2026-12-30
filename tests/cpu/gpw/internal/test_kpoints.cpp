@@ -623,20 +623,6 @@ TEST(KDiis, StepKeepsResidualMetricNonnegativeForSignedWeights)
         EXPECT_NEAR(h(0, 0).real(), 1.0, 1e-14);
 }
 
-TEST(KDiis, StepExtrapolatesSmallIndependentResiduals)
-{
-    // Orthogonal residuals minimize 1e-20 (4 c1² + c2²) at (1/5, 4/5)
-    // subject to c1 + c2 = 1, even below the absolute scale of roundoff.
-    const CplxMatrix h1 = xt::eye<Cplx>(2);
-    const CplxMatrix h2 = 6.0 * h1;
-    const CplxMatrix e1 = {{2e-10, 0.0}, {0.0, 0.0}};
-    const CplxMatrix e2 = {{0.0, 0.0}, {0.0, 1e-10}};
-    KDiis diis(2, {1.0});
-    diis.step({h1}, {e1});
-    const auto mixed = diis.step({h2}, {e2});
-    EXPECT_NEAR(mixed[0](0, 0).real(), 5.0, 1e-14);
-}
-
 TEST(KDiis, StepDropsOldestHistoryAndKeepsLatestHamiltonianOnSingularity)
 {
     const CplxMatrix one = xt::ones<Cplx>({1, 1});

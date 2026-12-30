@@ -9,6 +9,9 @@ Harmonic = _cpp.BondHarmonic
 #: Harmonic stretch from each bond's own initial distance, K in energy/length².
 HarmonicRestrain = _cpp.BondHarmonicRestrain
 
+#: Shift the energy to zero at rc and optionally deactivate bonds beyond rc.
+HarmonicShift = _cpp.BondHarmonicShift
+
 #: Pure FENE spring with per-type K and R0. Raises at r >= R0.
 #: Supply epsilon and sigma together to construct a zero-offset FeneExpand
 #: with a bonded WCA core and the expanded spring's stretch limits.
@@ -50,6 +53,7 @@ __all__ = [
     "Gaussian",
     "Harmonic",
     "HarmonicRestrain",
+    "HarmonicShift",
     "Morse",
     "NanotubeStretch",
     "Nonlinear",
