@@ -33,7 +33,8 @@ ATV_PERF_CASE(s, {"gpw.bands-cpu",
     for (int i = 0; i < atoms; ++i)
     {
         frame.span(kAtom_atomic_number)[i] = 1;
-        frame.span(kAtom_x)[i] = bohr * (16 * (i / 3) + x[i % 3]);
+        const int cell = i / 3;
+        frame.span(kAtom_x)[i] = bohr * (16 * cell + x[i % 3]);
         frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 8 * bohr;
     }
     const GaussianBasis basis(h, "SZV-GTH-PADE",
