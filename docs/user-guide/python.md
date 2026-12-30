@@ -4387,12 +4387,44 @@ sim.set_integrator(atv.md.integrator.NvtSllod(1, 0.1, 0.002, 1, 5))
 with TemporaryDirectory() as directory:
     path = Path(directory) / "pressure.txt"
     sim.set_pressure_series(path, every=2, epsilon_ev=2, direction=5)
-    sim.run(frame, 2)
-    sim.run(frame, 5)
+    sim.run(frame, 3)
+    assert frame.box.matrix[0][1] > 5  # flip pending
+    sim.run(frame, 0)
+    assert frame.box.matrix[0][1] > 5
+    sim.run(frame, 1)
+    assert frame.box.matrix[0][1] < 0  # equivalent basis after the drift
+    sim.run(frame, 3)
     rows = np.loadtxt(path)
     assert rows[:, 0].tolist() == [0, 2, 4, 6]
     print(rows[:, [0, 1, 7]])  # completed step, strain, −Pxy*
 ```
+
+Keep the same `MD` and `Frame` objects for each block. The strain clock,
+Nosé–Hoover chain and any pending flip carry over. A zero-step call leaves
+them unchanged. The tilt can equal half the parallel edge without a flip.
+Once it exceeds that magnitude, the basis changes after the next drift.
+Use the current cell and image flags when unwrapping positions.
+
+Choose one direction per trajectory, numbered 0 through 5 for x, y, z,
+yz, xz and xy. For constant engineering rate $R$ in entry $ij$ of the
+upper-triangular cell $H$, $\dot H_{ij}=R H_{jj}(0)$. Extension keeps the
+cell center fixed. With lower corner $b$, streaming is
+$u=\dot H H^{-1}(r-b)+\dot b$. The Frame stores $r-b$ and, after the first
+step, laboratory velocity $v$. Both half-steps use the incoming peculiar
+velocity $c=v-u$ to update $v$ to
+$u+a c-(\Delta t/2)\dot H H^{-1}c$, where $a$ is the thermostat scale.
+All directions drift with the half-step laboratory velocity.
+
+Editing positions or laboratory velocities between blocks refreshes the
+peculiar kinetic energy. If an atom crossed a periodic face while the
+neighbor list was reused, rebuilding after an edit wraps its position and
+adjusts its laboratory velocity together. This preserves its unwrapped
+position and peculiar velocity even on a zero-step call.
+
+To change the cell, masses or atom identities, start a new trajectory with
+a different Frame and supply peculiar velocities again. If a live edit is
+rejected, restore the original inputs and retry on the same Frame to
+continue the trajectory.
 
 Each row gives the step, strain, six values of −P* in xx, yy, zz, yz,
 xz, xy order, then lx, ly, lz, yz, xz, xy. The recorder uses the

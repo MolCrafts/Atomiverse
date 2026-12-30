@@ -964,20 +964,9 @@ class MdHandle
                     langevin->set_run_span(0, n_steps);
             }
         }
-        else if (written_back_.changes(incoming, cpu::FrameInputSnapshot::state_input) != InputChange::None)
+        else
         {
-            // The engine's row order, so the edit reads as the edit (a
-            // velocity edit is a velocity change, not a new population).
-            const std::vector<TagInt> engine(work_->span(kAtom_tag).data(),
-                                             work_->span(kAtom_tag).data() + work_->nlocal());
-            const bool same_atoms = incoming.restore_import_order(engine.data(), static_cast<int>(engine.size()));
-            *work_ = std::move(incoming);
-            if (!same_atoms)
-            {
-                remember_import_order_(*work_);
-                if (bo)
-                    python::ConstPotBinding::bind_volumes(*bo, *work_, false);
-            }
+            apply_edits_(incoming, bo);
         }
         cpu::Frame& target = fresh ? *fresh : *work_;
         if (fresh)
@@ -1019,6 +1008,29 @@ class MdHandle
         for (auto& rec : mrec_owned_)
             rec->flush();
 #endif
+    }
+
+    void apply_edits_(cpu::Frame& incoming, cpu::md::ConstPotBO* bo)
+    {
+        // Compare in import order so a permutation alone keeps the live frame.
+        auto changes = written_back_.changes(incoming, cpu::FrameInputSnapshot::state_input);
+        if (has_input_change(changes, InputChange::Identity) &&
+            incoming.restore_import_order(import_tags_.data(), static_cast<int>(import_tags_.size())))
+            changes = written_back_.changes(incoming, cpu::FrameInputSnapshot::state_input);
+        if (changes == InputChange::None)
+            return;
+        if (!driver_.supports_input_changes(changes))
+            throw std::runtime_error("MD: cannot refresh changed inputs. Restore them or use a fresh Frame.");
+
+        // Match engine rows before the runtime compares its own checkpoint.
+        const bool same_atoms = incoming.restore_import_order(work_->span(kAtom_tag).data(), work_->nlocal());
+        *work_ = std::move(incoming);
+        if (!same_atoms)
+        {
+            remember_import_order_(*work_);
+            if (bo)
+                python::ConstPotBinding::bind_volumes(*bo, *work_, false);
+        }
     }
 
     void remember_import_order_(const cpu::Frame& f)
@@ -1220,9 +1232,12 @@ void bind_md(nb::module_& m)
                                       "Replaces VelocityVerlet and thermostats peculiar velocities itself. "
                                       "Do not add NoseHoover or Langevin beside it. `direction` is the Voigt "
                                       "index 0..5: x, y, z, yz, xz, xy. `rate` is the engineering strain "
-                                      "rate [1/time]. The strain clock is internal and restarts when the "
-                                      "driver is built again. `tchain` is the Nose-Hoover chain length "
-                                      "(default 1). A tilt beyond half its box length flips the cell.\n\n"
+                                      "rate [1/time]. Supply peculiar velocities on a fresh Frame. "
+                                      "The first step adds streaming once and subsequent blocks take "
+                                      "laboratory velocities. Keep the same Frame to continue the strain "
+                                      "clock and Nose-Hoover chain (`tchain` links, default 1). A tilt "
+                                      "beyond half an edge flips after the next drift, even across "
+                                      "zero-step calls. Use a fresh Frame to change cell or identity.\n\n"
                                       "This record is not part of the MPI task payload. `MD.run` under the "
                                       "launcher rejects it.")
         .def(

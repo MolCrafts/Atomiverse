@@ -294,3 +294,4 @@ md.electrode-cg,electrodes/const-pot-cg
 potentials.improper-umbrella,force-fields/umbrella-improper
 scf.ueom-ea-ccsd,excited-states/unrestricted-eom-ea-ccsd
 scf.rohf-stability,hartree-fock/hf-stability-analysis
+md.sllod-continuation,molecular-dynamics/nvt-sllod-fix-nvt-sllod-fix-deform-erate-remap-v
