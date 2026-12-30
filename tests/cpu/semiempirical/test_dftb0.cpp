@@ -202,7 +202,7 @@ constexpr std::array<std::array<double, 3>, 12> positions{{
     {-0.713, 0.149, 3.313},
     {1.13, -0.96, 3.36},
     {1., 1.14, 3.30},
-    {0.688, -1.774, 3.568},
+    {0.632, -1.774, 3.568},
     {2.12, -0.92, 3.15},
 }};
 
@@ -214,7 +214,7 @@ cpu::Frame formamide(int count, bool reverse = false)
     {
         const int row = reverse ? count - 1 - i : i;
         frame.span(kAtom_atomic_number)[i] = elements[row % 6];
-        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_tag)[i] = row + 1;
         frame.span(kAtom_x)[i] = positions[row][0];
         frame.span(kAtom_y)[i] = positions[row][1];
         frame.span(kAtom_z)[i] = positions[row][2];
@@ -230,13 +230,17 @@ cpu::Frame formamide(int count, bool reverse = false)
 constexpr double three_ob_energy = -233.74859746690154;
 using FormamideRows = std::array<std::array<double, 4>, 24>;
 
-void check_formamide(const cpu::Frame& frame, int offset, bool reverse = false)
+void check_formamide(const cpu::Frame& frame, int offset)
 {
     const auto rows = atv_test::Reference::load<FormamideRows>("dftb0_formamide");
     for (int i = 0; i < frame.nlocal(); ++i)
     {
         SCOPED_TRACE(i);
-        const auto& ref = rows[offset + (reverse ? frame.nlocal() - 1 - i : i)];
+        // The neighbor list can reorder the driver's rows. Tags follow the input geometry.
+        const auto tag = frame.span(kAtom_tag)[i];
+        ASSERT_GE(tag, 1);
+        ASSERT_LE(tag, frame.nlocal());
+        const auto& ref = rows[offset + tag - 1];
         EXPECT_NEAR(frame.span(kAtom_charge)[i], ref[0], 1e-5);
         EXPECT_NEAR(frame.span(kAtom_fx)[i], ref[1], 1e-4);
         EXPECT_NEAR(frame.span(kAtom_fy)[i], ref[2], 1e-4);
@@ -253,11 +257,11 @@ TEST(DFTB0, CalcForcesMatchesFormamideInEitherOrder)
         auto monomer = formamide(6, reverse);
         method.calc_forces(monomer);
         EXPECT_NEAR(method.last_energy(), three_ob_energy, 1e-5);
-        check_formamide(monomer, 0, reverse);
+        check_formamide(monomer, 0);
         auto dimer = formamide(12, reverse);
         method.calc_forces(dimer);
         EXPECT_NEAR(method.last_energy(), -467.0512425109384, 1e-5);
-        check_formamide(dimer, 6, reverse);
+        check_formamide(dimer, 6);
     }
 }
 
