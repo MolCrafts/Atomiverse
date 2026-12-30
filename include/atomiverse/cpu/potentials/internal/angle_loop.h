@@ -25,6 +25,12 @@ class AngleChunk
 {
     using Batch = xsimd::batch<double>;
     static constexpr int width = Batch::size;
+    // A law that requests the endpoint sine also needs the same bending
+    // plane for the projection. Cosine-only laws retain their product order.
+    static constexpr bool uses_sine =
+        requires(const Law& potential, int type, double cosine, std::optional<double> sine) {
+            potential.template operator()<true>(type, cosine, sine);
+        };
     const Box& box;
     const int* tup;
     const StorageReal* x_ptr;
@@ -56,22 +62,36 @@ class AngleChunk
     }
 
     template <class T>
-    void gradient(std::ptrdiff_t t, const T* d1, const T* d2, const T* normal, T aa, T bb, T ab, T a,
+    void gradient(std::ptrdiff_t t, const T* d1, const T* d2, const T* normal, T cosine, T aa, T bb, T ab, T a,
                   std::optional<double> endpoint_sine)
     {
         constexpr bool vectorized = std::is_same_v<T, Batch>;
         T fi[3];
         T fk[3];
-        // With w = u × v, u × w = (u·v)u - |u|²v.
-        const T factor = a / ab;
-        const T left_scale = factor / aa;
-        const T right_scale = factor / bb;
-        for (int l = 0; l < 3; ++l)
+        if constexpr (uses_sine)
         {
-            const int m = (l + 1) % 3;
-            const int n = (l + 2) % 3;
-            fi[l] = left_scale * (d1[m] * normal[n] - d1[n] * normal[m]);
-            fk[l] = right_scale * (d2[n] * normal[m] - d2[m] * normal[n]);
+            // With w = u × v, u × w = (u·v)u - |u|²v.
+            const T factor = a / ab;
+            const T left_scale = factor / aa;
+            const T right_scale = factor / bb;
+            for (int l = 0; l < 3; ++l)
+            {
+                const int m = (l + 1) % 3;
+                const int n = (l + 2) % 3;
+                fi[l] = left_scale * (d1[m] * normal[n] - d1[n] * normal[m]);
+                fk[l] = right_scale * (d2[n] * normal[m] - d2[m] * normal[n]);
+            }
+        }
+        else
+        {
+            const T a11 = a * cosine / aa;
+            const T a22 = a * cosine / bb;
+            const T a12 = -a / ab;
+            for (int l = 0; l < 3; ++l)
+            {
+                fi[l] = a11 * d1[l] + a12 * d2[l];
+                fk[l] = a22 * d2[l] + a12 * d1[l];
+            }
         }
         if constexpr (Force && vectorized)
         {
@@ -108,7 +128,7 @@ class AngleChunk
                 const Vec3 v{d2[0], d2[1], d2[2]};
                 const auto tangent = v.cross({normal[0], normal[1], normal[2]}) / bb;
                 const double sine = *endpoint_sine;
-                const double radial = -factor * sine * sine;
+                const double radial = -(a / ab) * sine * sine;
                 vir_local.add_pair(fi[0], fi[1], fi[2], tangent.x(), tangent.y(), tangent.z());
                 vir_local.add_pair(d1[0], d1[1], d1[2], radial * d2[0], radial * d2[1], radial * d2[2]);
                 return;
@@ -176,9 +196,9 @@ class AngleChunk
         const T ab = sqrt(aa) * sqrt(bb);
         T cosine = (d1[0] * d2[0] + d1[1] * d2[1] + d1[2] * d2[2]) / ab;
         // Reconstructing sin θ from cos θ amplifies rounding by 1/sin²θ.
-        // Keep that amplification below 5.1e5 on the ordinary path.
-        constexpr double interior = 1. - 1e-6;
-        T normal[3];
+        // For laws requesting the sine, limit that amplification to 5.1e5.
+        constexpr double interior = uses_sine ? 1. - 1e-6 : 1.;
+        T normal[3]{};
         std::optional<double> endpoint_sine;
         if constexpr (vectorized)
         {
@@ -195,30 +215,33 @@ class AngleChunk
                 return true;
             }
         }
-        for (int l = 0; l < 3; ++l)
+        if constexpr (uses_sine)
         {
-            const int m = (l + 1) % 3;
-            const int n = (l + 2) % 3;
-            const T product = d1[n] * d2[m];
+            for (int l = 0; l < 3; ++l)
+            {
+                const int m = (l + 1) % 3;
+                const int n = (l + 2) % 3;
+                const T product = d1[n] * d2[m];
+                if constexpr (!vectorized)
+                {
+                    if (std::abs(cosine) >= interior)
+                    {
+                        // Kahan's determinant recovers the rounded product's error.
+                        // A single fused subtraction can give nonzero u × (-u).
+                        normal[l] = std::fma(d1[m], d2[n], -product) + std::fma(-d1[n], d2[m], product);
+                        continue;
+                    }
+                }
+                normal[l] = d1[m] * d2[n] - product;
+            }
             if constexpr (!vectorized)
             {
                 if (std::abs(cosine) >= interior)
                 {
-                    // Kahan's determinant recovers the rounded product's error.
-                    // A single fused subtraction can give nonzero u × (-u).
-                    normal[l] = std::fma(d1[m], d2[n], -product) + std::fma(-d1[n], d2[m], product);
-                    continue;
+                    endpoint_sine = std::hypot(normal[0], normal[1], normal[2]) / ab;
+                    if (endpoint_sine == 0.)
+                        cosine = std::copysign(1., cosine);
                 }
-            }
-            normal[l] = d1[m] * d2[n] - product;
-        }
-        if constexpr (!vectorized)
-        {
-            if (std::abs(cosine) >= interior)
-            {
-                endpoint_sine = std::hypot(normal[0], normal[1], normal[2]) / ab;
-                if (endpoint_sine == 0.)
-                    cosine = std::copysign(1., cosine);
             }
         }
         auto evaluate = [&]<bool Gradient> {
@@ -229,7 +252,7 @@ class AngleChunk
             else
             {
                 const int type = tup[4 * t + 3];
-                if constexpr (requires { law.template operator()<Gradient>(type, cosine, endpoint_sine); })
+                if constexpr (uses_sine)
                 {
                     return law.template operator()<Gradient>(type, cosine, endpoint_sine);
                 }
@@ -250,11 +273,26 @@ class AngleChunk
         else
         {
             energy_total += energy;
-            if (endpoint_sine == 0.)
-                return true;
+            if constexpr (uses_sine)
+            {
+                if (endpoint_sine == 0.)
+                    return true;
+            }
+            else if constexpr (Force || Virial)
+            {
+                // A nonzero bend can round to ±1. Skip only exactly parallel legs.
+                if (std::abs(cosine) == 1.0)
+                {
+                    const Vec3 u{d1[0], d1[1], d1[2]};
+                    const Vec3 v{d2[0], d2[1], d2[2]};
+                    const auto cross = u.cross(v);
+                    if (cross.x() == 0 && cross.y() == 0 && cross.z() == 0)
+                        return true;
+                }
+            }
         }
         if constexpr (Force || Virial)
-            gradient(t, d1, d2, normal, aa, bb, ab, a, endpoint_sine);
+            gradient(t, d1, d2, normal, cosine, aa, bb, ab, a, endpoint_sine);
         return true;
     }
 
