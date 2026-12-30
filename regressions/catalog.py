@@ -1123,6 +1123,17 @@ def _cis(state: int):
     return solve
 
 
+def _uks_beta_imom(frame):
+    """Vertical beta gap of the water cation in eV."""
+    method = atv.scf.UKS("STO-3G", 5, 4, "LSDA", charge=1, max_iter=200)
+    method.set_convergence(1e-11, 1e-8)
+    method.set_init_guess("minao")
+    method.set_damping(0.0)
+    method.set_diis(8)
+    method.set_grid(99, 1454)
+    return method.delta_scf(frame, 3, 4, spin="beta").delta_e_ev
+
+
 def _water_cation_response(frame):
     """Spin-conserving LSDA response of the water cation."""
     reference = atv.scf.UKS("STO-3G", 5, 4, "LSDA", charge=1, max_iter=200)
@@ -2917,6 +2928,7 @@ METHODS = [
     Method("uadc-cvs-ip", water, energy_only(_uadc_cvs_ip), frozenset({SYMMETRY}), (_HF,)),
     Method("ubse", water, energy_only(_ubse), frozenset({SYMMETRY}), (_HF,)),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),
+    Method("uks-beta-imom", water, energy_only(_uks_beta_imom), frozenset({SYMMETRY}), (_HF,)),
     Method("uks-tddft-forces", water, _uks_tddft, frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("d3", water_pair, classical(None, lambda: atv.scf.D3Zero()), _ISOLATED, (_HF,)),
     # B3LYP-D3(BJ) gives a measurable force on this water pair.
