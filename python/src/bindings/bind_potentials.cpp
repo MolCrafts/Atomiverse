@@ -1222,6 +1222,22 @@ void bind_bonds_and_torsions(nb::module_& m)
                       std::vector<double>>(),
              nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("delta"));
 
+    nb::class_<cpu::BondFeneNM, cpu::Component>(
+        m, "BondFeneNM",
+        "FENE with an unshifted n-m core for r < r0. Supply K [energy/length²], R0 [length], "
+        "E0 [energy], r0 [length] and distinct positive exponents n, m per zero-based bond type. "
+        "Clamps q = 1 - (r/R0)**2 below 0.02 and rejects q <= -0.21 or coincidence. "
+        "Exclude directly bonded LJ pairs on the pair evaluator.")
+        .def(nb::init<const std::vector<double>&, const std::vector<double>&, const std::vector<double>&,
+                      const std::vector<double>&, const std::vector<double>&, const std::vector<double>&>(),
+             nb::arg("K"), nb::arg("R0"), nb::arg("E0"), nb::arg("r0"), nb::arg("n"), nb::arg("m"))
+        .def_prop_ro("K", &cpu::BondFeneNM::K)
+        .def_prop_ro("R0", &cpu::BondFeneNM::R0)
+        .def_prop_ro("E0", &cpu::BondFeneNM::E0)
+        .def_prop_ro("r0", &cpu::BondFeneNM::r0)
+        .def_prop_ro("n", &cpu::BondFeneNM::n)
+        .def_prop_ro("m", &cpu::BondFeneNM::m);
+
     nb::class_<cpu::DihedralTable, cpu::Component>(m, "DihedralTable",
                                                    "Periodic linear or cubic spline tables per type (rad, energy, "
                                                    "energy/rad). "

@@ -19,6 +19,7 @@
 #include "atomiverse/cpu/potentials/aspherical_ion.h"
 #include "atomiverse/cpu/potentials/bond_fene.h"
 #include "atomiverse/cpu/potentials/bond_fene_expand.h"
+#include "atomiverse/cpu/potentials/bond_fene_nm.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/potentials/bond_harmonic_restrain.h"
 #include "atomiverse/cpu/potentials/bond_morse.h"

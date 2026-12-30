@@ -19,6 +19,7 @@
 ::: ATV::cpu::bias::Metadynamics1D
 ::: ATV::cpu::bias::OPES1D
 ::: ATV::cpu::BondFeneExpand
+::: ATV::cpu::BondFeneNM
 ::: ATV::cpu::BondHarmonic
 ::: ATV::cpu::BondHarmonicRestrain
 ::: ATV::cpu::BondMorse

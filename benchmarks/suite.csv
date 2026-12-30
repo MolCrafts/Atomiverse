@@ -222,6 +222,7 @@ sampling.interphase-rotation,sampling/intra-chain-inter-chain-concerted-rotation
 path.neb-evaluators,optimization/ci-neb,Closed form,--size 23 --threads 1 --warmup 1 --repeats 5
 component.pair.gauss,force-fields/short-range-gaussian-wells,LAMMPS,--size 36 --steps 100 --threads 1
 vibration.phonon-supplied,dft/fd-phonons-ω-q,Closed form,--threads 1 --repeats 5
+md.bond-fene-nm,force-fields/generalized-fene-bond-fene-nm,LAMMPS,--size 36 --steps 10 --threads 1
 md.bond-harmonic-restrain,force-fields/restrained-harmonic-bonds,LAMMPS,--size 36 --threads 1
 scf.uhf-polarizability,hartree-fock/uhf-static-polarizability,PySCF,--threads 1
 scf.rks-provider-energy,dft/external-cpu-xc-provider,PySCF,--threads 1

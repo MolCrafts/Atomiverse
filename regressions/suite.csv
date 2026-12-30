@@ -181,6 +181,7 @@ path.neb-lj,optimization/ci-neb
 scf.hf-3c,dft/hf-3c-pbeh-3c
 potentials.gauss,force-fields/short-range-gaussian-wells
 potentials.lj-phonon-supplied-ifc,dft/fd-phonons-ω-q
+potentials.bond-fene-nm,force-fields/generalized-fene-bond-fene-nm
 potentials.bond-harmonic-restrain,force-fields/restrained-harmonic-bonds
 scf.uhf-polarizability,hartree-fock/uhf-static-polarizability
 scf.rks-provider,dft/external-cpu-xc-provider
