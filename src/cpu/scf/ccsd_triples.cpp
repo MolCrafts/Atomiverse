@@ -2,7 +2,6 @@
 
 #include "atomiverse/cpu/scf/internal/ccsd_t_gradient.h"
 #include <algorithm>
-#include <array>
 #include <vector>
 
 #include "atomiverse/cpu/linalg/internal/blas.h"
@@ -51,22 +50,7 @@ double CcsdSpatialCycle::triples(internal::TriplesResponse* response) const
         }
     }
     constexpr int perm[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
-    std::vector<std::array<int, 6>> offsets(cube);
-    for (int i = 0; i < no; ++i)
-    {
-        for (int j = 0; j < no; ++j)
-        {
-            for (int k = 0; k < no; ++k)
-            {
-                const int idx[] = {i, j, k};
-                for (int p = 0; p < 6; ++p)
-                {
-                    const auto& q = perm[p];
-                    offsets[(i * no + j) * no + k][p] = (idx[q[0]] * no + idx[q[1]]) * no + idx[q[2]];
-                }
-            }
-        }
-    }
+    const std::size_t stride[] = {No * No, No, 1};
     // The fixed-amplitude derivatives are independent of Lambda. With
     // U=W+V the ordered sum is D W·P(U)/3. Each of the six simultaneous
     // permutations gives the same contraction, so reversing the connected
@@ -123,6 +107,11 @@ double CcsdSpatialCycle::triples(internal::TriplesResponse* response) const
                              tmp.data(), oo);
                         gemm('T', 'N', no, oo, no, -1., &doubles[(y * Nv + u) * oo], no, &ovoo[x * cube], no, 1.,
                              tmp.data(), no);
+                        // Scatter by the inverse permutation. Each source axis advances
+                        // the stride of its destination axis, constant across the cube.
+                        const auto di = stride[perm[p][0]];
+                        const auto dj = stride[perm[p][1]];
+                        const auto dk = stride[perm[p][2]];
                         for (int i = 0; i < no; ++i)
                         {
                             for (int j = 0; j < no; ++j)
@@ -131,8 +120,7 @@ double CcsdSpatialCycle::triples(internal::TriplesResponse* response) const
                                 for (int k = 0; k < no; ++k)
                                 {
                                     const int r = (i * no + j) * no + k;
-                                    // Scatter to the inverse simultaneous permutation.
-                                    const int dst = offsets[r][p == 3 ? 4 : p == 4 ? 3 : p];
+                                    const auto dst = i * di + j * dj + k * dk;
                                     w[dst] += tmp[r];
                                     z[dst] += tmp[r] + v * t1(k, u);
                                 }
@@ -146,17 +134,22 @@ double CcsdSpatialCycle::triples(internal::TriplesResponse* response) const
                         {
                             for (int k = 0; k < no; ++k)
                             {
-                                const auto& q = offsets[(i * no + j) * no + k];
-                                const double r = 4 * z[q[0]] + z[q[3]] + z[q[4]] - 2 * (z[q[1]] + z[q[2]] + z[q[5]]);
+                                const auto ijk = (i * No + j) * No + k;
+                                const auto ikj = (i * No + k) * No + j;
+                                const auto jik = (j * No + i) * No + k;
+                                const auto jki = (j * No + k) * No + i;
+                                const auto kij = (k * No + i) * No + j;
+                                const auto kji = (k * No + j) * No + i;
+                                const double r = 4 * z[ijk] + z[jki] + z[kij] - 2 * (z[ikj] + z[jik] + z[kji]);
                                 const double inv = 1. / (eia(i, a) + eia(j, b) + eia(k, c));
-                                sum += w[q[0]] * r * inv;
+                                sum += w[ijk] * r * inv;
                                 if (response)
                                 {
                                     const double spin =
-                                        (4 * w[q[0]] + w[q[3]] + w[q[4]] - 2 * (w[q[1]] + w[q[2]] + w[q[5]])) * inv;
-                                    tmp[q[0]] = 2 * (spin + r * inv);
-                                    pw[c * cube + q[0]] = spin;
-                                    ustack[c * cube + q[0]] = z[q[0]] * inv;
+                                        (4 * w[ijk] + w[jki] + w[kij] - 2 * (w[ikj] + w[jik] + w[kji])) * inv;
+                                    tmp[ijk] = 2 * (spin + r * inv);
+                                    pw[c * cube + ijk] = spin;
+                                    ustack[c * cube + ijk] = z[ijk] * inv;
                                     response->singles(i, a) += spin * eri(j, no + b, k, no + c);
                                     response->fock(no + a, i) += spin * t2(j, k, b, c);
                                     response->integral(i, no + a, j, no + b) += spin * t1(k, c);
@@ -172,15 +165,21 @@ double CcsdSpatialCycle::triples(internal::TriplesResponse* response) const
                     gemm('T', 'N', nv, no, oo, 1., &doubles[c * Nv * oo], oo, tmp.data(), oo, 1., particle.data(), nv);
                     gemm('N', 'N', no, oo, no, -1., &doubles[(b * Nv + c) * oo], no, tmp.data(), no, 1., hole.data(),
                          no);
-                    for (std::size_t l = 0; l < cube; ++l)
-                        w[l] = tmp[offsets[l][4]];
-                    // w[j,k,i] = tmp[i,j,k] for the particle term.
+                    // Read the two cyclic permutations into the now free W and U buffers.
+                    for (std::size_t i = 0; i < No; ++i)
+                    {
+                        for (std::size_t j = 0; j < No; ++j)
+                        {
+                            for (std::size_t k = 0; k < No; ++k)
+                            {
+                                w[(i * No + j) * No + k] = tmp[(k * No + i) * No + j];
+                                z[(i * No + j) * No + k] = tmp[(j * No + k) * No + i];
+                            }
+                        }
+                    }
                     gemm('N', 'T', oo, nv, no, 1., w.data(), oo, &ovvv[(b * Nv + c) * No * Nv], nv, 1., source.data(),
                          oo);
-                    // w[k,i,j] = tmp[i,j,k] for the hole term.
-                    for (std::size_t l = 0; l < cube; ++l)
-                        w[l] = tmp[offsets[l][3]];
-                    gemm('N', 'T', no, no, oo, -1., &ovoo[c * cube], no, w.data(), no, 1.,
+                    gemm('N', 'T', no, no, oo, -1., &ovoo[c * cube], no, z.data(), no, 1.,
                          &source[static_cast<std::size_t>(b) * oo], no);
                     gemm('T', 'N', no, no, oo, -1., pw.data() + c * cube, oo, ustack.data() + c * cube, oo, 1.,
                          goo.data(), no);
