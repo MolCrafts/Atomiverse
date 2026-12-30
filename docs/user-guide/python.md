@@ -4676,6 +4676,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `md.FixEfield(Ex, Ey, Ez)` | Uniform electric field (LAMMPS `fix efield`): `F = q E qe2f`, `E` in the run's field unit (V/Å for `real` and `metal`), so 1 e in 1 V/Å is 23.06055 kcal/mol/Å in `real` and 1 eV/Å in `metal`. Energy `−Σ q qe2f E·r^u` on unwrapped coordinates (image flags); no virial. Needs a `charge` column; also on `MD(device="cuda")` |
 | `set_evaluator` | `dihedral.MultiHarmonic(Cn)` | Dihedral `Σₙ Cₙ cosⁿφ`. `Cn` [eV], one coefficient list per dihedral type |
 | `set_evaluator` | `dihedral.Charmm(K, n, delta)` | CHARMM periodic torsion `K(1 + cos(nφ − δ))`. `K` [eV], `n` an integer multiplicity ≥ 1 (minima per full turn), `delta` [rad], per dihedral type |
+| `set_evaluator` | [`improper.DistanceHarmonic(K, target, coordinate="distance")`](#plane-distance-impropers) | Harmonic energy in the signed height of I above JKL or its square. |
 | `set_evaluator` | `improper.Harmonic(K, chi0)` | Harmonic out-of-plane torsion `K(χ − χ₀)²`; reads the frame's `impropers` block. `K` [eV/rad²], `chi0` [rad], per improper type |
 | `set_evaluator` | `improper.Umbrella(K, w0)` | [Ordered inversion about the first atom](#ordered-umbrella-impropers). Per-type `K` [eV] and `w0` [rad] |
 | `set_pressure_series` | `path, every, epsilon_ev, direction` | [Lab-frame pressure during deformation](#lab-frame-pressure-during-deformation) |
@@ -4732,6 +4733,60 @@ and xy. Use an upper-triangular cell. The integrator deforms the cell,
 remaps velocities at periodic boundaries and includes its own Nosé–Hoover
 chain (default length 1). Use it without another thermostat or deformation
 component. The MPI launcher cannot carry this integrator.
+
+#### Plane distance impropers
+
+Use `atv.potentials.improper.DistanceHarmonic` with local `Evaluate` or `MD`.
+In each ordered row I, J, K, L of the Frame's `impropers` block, I is the
+point and J, K, L define the plane. The normal `n` points along `JK × KL`.
+The signed height is `d = −n · IL` for unit `n`. Each vector uses its own
+minimum image. Keep the group compact across periodic boundaries so
+that the images describe one plane. A zero or nonfinite normal raises
+an error. Nearly collinear planes can give large forces.
+
+The virial contribution is `−d (dE/dd) n ⊗ n`. It uses the same images of
+JK, KL and IL as the energy, even when IJ or IK would wrap differently.
+
+Both choices use `K (q − target)²`. Supply equal, nonempty tables of
+finite values in run units indexed by zero-based improper `type_id`.
+Include any harmonic prefactor in `K`.
+
+| `coordinate` | q | Units of `target` | Units of `K` |
+| --- | --- | --- | --- |
+| `"distance"` (default) | d | length | energy/length² |
+| `"squared_distance"` | d² | length² | energy/length⁴ |
+
+For a compact group, exchanging K and L reverses the sign of d.
+Use the squared coordinate when either side is equivalent. For example,
+a preferred height of ±0.5 Å takes a target of 0.25 Å². At d = 0 the
+squared law has zero force even with a positive target.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+xyz = np.array([[4.25, 4.25, 5.0], [4.0, 4.0, 4.0], [5.0, 4.0, 4.0], [4.0, 5.0, 4.0]])
+for key, values in zip("xyz", xyz.T):
+    atoms.insert(key, values.copy())
+atoms.insert("mass", np.full(4, 12.0))
+frame["atoms"] = atoms
+terms = molpy.Block()
+for row, key in enumerate(("atomi", "atomj", "atomk", "atoml")):
+    terms.insert(key, np.array([row], dtype=np.uint32))
+terms.insert("type_id", np.array([0], dtype=np.uint32))
+frame["impropers"] = terms
+
+for coordinate, target in [("distance", 0.5), ("squared_distance", 0.25)]:
+    driver = atv.Evaluate(units="metal")
+    driver.set_evaluator(atv.potentials.improper.DistanceHarmonic([2.0], [target], coordinate))
+    driver.run(frame)
+    print(frame.meta["energy_improper"])  # 0.5 eV, then 1.125 eV
+```
 
 #### Ordered umbrella impropers
 

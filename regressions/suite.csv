@@ -374,3 +374,5 @@ scf.rt-tdhf-uhf,excited-states/real-time-tdhf-uhf
 potentials.martini3,force-fields/martini-ibi
 md.spring-couple,molecular-dynamics/coupled-group-centers-of-mass-with-a-harmonic-spring
 md.electrode-slab-aspc,electrodes/charge-aspc-predictor
+potentials.improper-distance-harmonic,force-fields/signed-distance-harmonic-improper
+potentials.improper-squared-distance-harmonic,force-fields/squared-distance-harmonic-improper

@@ -48,6 +48,7 @@
 #include "atomiverse/cpu/potentials/gb_obc1.h"
 #include "atomiverse/cpu/potentials/gb_obc2.h"
 #include "atomiverse/cpu/potentials/improper_cvff.h"
+#include "atomiverse/cpu/potentials/improper_distance_harmonic.h"
 #include "atomiverse/cpu/potentials/improper_harmonic.h"
 #include "atomiverse/cpu/potentials/improper_umbrella.h"
 #include "atomiverse/cpu/potentials/internal/harmonic_endpoint_work.h"
