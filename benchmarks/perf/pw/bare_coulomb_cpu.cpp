@@ -18,8 +18,8 @@ using namespace atv_perf;
 // fixed occupations, conv_thr=1e-8 Ry, mixing_beta=.35, tprnfor and tstress.
 // AMD EPYC 9655, one active thread each, 30/120 Ry. Minima of five
 // alternating runs after warm-up, three calls sharing one SCF vs pw.x -in verify.in.
-// --size 3, 54 H, 27 bands, 96³ FFT, load 63–166: 6.78621 s vs 10.8328 s.
-// --size 4, 128 H, 64 bands, 128³ FFT, load 46–111: 25.1867 s vs 68.3107 s.
+// --size 3, 54 H, 27 bands, 96³ FFT, load 71–111: 6.74699 s vs 10.0037 s.
+// --size 4, 128 H, 64 bands, 128³ FFT, load 52–173: 23.9765 s vs 68.1983 s.
 ATV_PERF_CASE(s, {"pw.bare-coulomb-ions-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
