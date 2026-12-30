@@ -7,6 +7,7 @@
 #include "xtb_basis.h"
 #include <cmath>
 #include <cstdint>
+#include <numeric>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -63,17 +64,6 @@ inline double pauling_en(int z)
     }
 }
 
-inline int ncore(int z)
-{
-    if (z <= 2)
-        return 0;
-    if (z <= 10)
-        return 2;
-    if (z == 15 || z == 16)
-        return 10;
-    throw std::runtime_error("GFN0: missing core count for Z=" + std::to_string(z));
-}
-
 inline std::int64_t resolve_elements(std::span<const int> species, int charge,
                                      std::vector<const Gfn0Element*>& elements)
 {
@@ -82,8 +72,11 @@ inline std::int64_t resolve_elements(std::span<const int> species, int charge,
     std::int64_t electrons = -static_cast<std::int64_t>(charge);
     for (int z : species)
     {
-        elements.push_back(&element_row(z));
-        electrons += z - ncore(z);
+        const auto& row = element_row(z);
+        elements.push_back(&row);
+        // Individual shell occupations can be fractional, but their sum is integral.
+        const double valence = std::accumulate(row.ref_occ, row.ref_occ + row.n_shell, 0.0);
+        electrons += static_cast<std::int64_t>(valence);
     }
     return electrons;
 }

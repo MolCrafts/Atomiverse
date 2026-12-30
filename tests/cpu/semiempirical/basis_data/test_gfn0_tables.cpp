@@ -2,6 +2,7 @@
 /// @brief Unit tests of the GFN0-xTB element table
 ///        (cpu/semiempirical/basis_data/gfn0_tables.h).
 
+#include <cmath>
 #include <cstddef>
 
 #include <gtest/gtest.h>
@@ -22,6 +23,17 @@ TEST(Gfn0Tables, ElementsCoverHcnoPS)
     EXPECT_TRUE(mask & (1 << 8));
     EXPECT_TRUE(mask & (1 << 15));
     EXPECT_TRUE(mask & (1 << 16));
+}
+
+TEST(Gfn0Tables, ReferenceOccupationsGiveWholeElectrons)
+{
+    for (const auto& row : kGfn0Elements)
+    {
+        double electrons = 0;
+        for (int shell = 0; shell < row.n_shell; ++shell)
+            electrons += row.ref_occ[shell];
+        EXPECT_EQ(electrons, std::trunc(electrons)) << "Z=" << row.z;
+    }
 }
 
 // Pracht et al., DOI 10.26434/chemrxiv.8326202.v1, level-0 fit for Z=15,16.

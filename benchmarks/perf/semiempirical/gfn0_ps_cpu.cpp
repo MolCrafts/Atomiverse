@@ -10,10 +10,9 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-// atv_perf run --case semiempirical.gfn0-ps-cpu --size 192 --threads 1 --repeats 5 --json -
+// atv_perf run --case semiempirical.gfn0-ps-cpu --size 192 --threads 1 --warmup 1 --repeats 1 --json -
 // MeO–[P(=S)(OMe)–O]192–Me (1545 atoms), singlet, 0 K, one AMD EPYC 9655 thread.
-// Best of five alternating gradients after warm-up, Python GFN0.calc_forces 53.297873 s,
-// xtb 6.8.0 singlepoint (accuracy 1) 69.044517 s. Native case best of five 45.462332 s.
+// Alternate five invocations with warm xtb 6.8.0 singlepoint gradients (accuracy 1).
 ATV_PERF_CASE(s, {"semiempirical.gfn0-ps-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
