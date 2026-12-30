@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <gtest/gtest.h>
 #include <limits>
 #include <numbers>
@@ -96,7 +97,7 @@ TEST_F(AngleCosineSquaredRestricted, LaunchMatchesPeriodicBends)
             }
         };
         std::array<double, 9> forces{};
-        for (int i = 0; i < 3; ++i)
+        for (std::size_t i = 0; i < 3; ++i)
         {
             forces[3 * i] = frame.span(kAtom_fx)[i];
             forces[3 * i + 1] = frame.span(kAtom_fy)[i];
