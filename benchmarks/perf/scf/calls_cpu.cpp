@@ -763,6 +763,25 @@ ATV_CALL("ri-mp2", waters, 8, {
     hf.set_density_fitting(RI::JK);
     return MP2{hf}.calc_energy(frame).e_tot;
 });
+// atv_perf run --case scf.df-uccsd-cpu --size 1 --threads 1 --warmup 0 --repeats 1
+// Triplet O2 + H2O (5 atoms), spherical def2-SVP and def2-universal-jkfit. Fresh UHF + UCCSD.
+// AMD EPYC 9655, one thread each, best of five alternating trials after warm-up.
+// Atomiverse 0.1.0 took 8.846303 s native and 8.953714 s via Python, PySCF 2.15.1 took 21.602254 s.
+// Same settings on hydroxyl_chain(8), doublet OH + 7 waters (23 atoms), 55 STO-3G orbitals.
+// atv.scf.UCCSD(mf).calc_energy(frame) took 26.795653 s. UHF + dfuccsd.UCCSD.kernel took 31.586081 s.
+ATV_CALL("df-uccsd", oxygen, 1, {
+    const auto [up, down] = triplet(frame);
+    UHF hf{BasisSet::Def2SVP, up, down};
+    hf.set_init_guess(InitGuess::MINAO);
+    hf.set_damping(0);
+    hf.set_diis(8, 1);
+    hf.set_convergence(1e-12, 1e-9);
+    hf.set_max_iter(200);
+    hf.set_density_fitting(RI::JK);
+    CCSD cc{hf};
+    cc.set_max_iter(200);
+    return cc.calc_energy(frame).e_tot;
+});
 // atv_perf run --case scf.ri-ump2-cpu --size 9 --threads 1 --warmup 1 --repeats 1 --json -
 // O2 + 9 waters (29 atoms), spherical def2-SVP and def2-universal-jkfit, AMD EPYC 9655.
 // Alternate five warmed calls per program, one busy thread each. PySCF 2.15.1 uses UHF + DFUMP2(with_t2=False).

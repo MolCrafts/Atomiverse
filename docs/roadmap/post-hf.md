@@ -50,7 +50,7 @@ CIS excitation energies live under
 | CCSD nuclear gradient | ✓ | ○ | FD of CCSD energy (no Lagrangian/Z-vector) |
 | CCSD one- and two-body densities | ✓ | ○ | [evidence](../../python/tests/test_ccsd_density.py) |
 | CCSD(T) gradient / CCSD Hessian | ○ | ○ | |
-| Open-shell / DF / F12 / local CC | ◐ | ○ | [evidence](../../python/tests/test_local_cc.py) |
+| Open-shell / DF / F12 / local CC | ◐ | ○ | [evidence](../../python/tests/test_local_cc.py) Local CC covers restricted pair domains. Molecular all-electron DF-UCCSD uses the UHF JK fit. F12 remains open. [evidence](../../python/tests/test_df_uccsd.py) |
 
 ## 4. Multireference
 

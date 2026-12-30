@@ -819,6 +819,18 @@ def _oxygen():
     return System(np.array([8, 8]), np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 1.2075]]))
 
 
+def _df_uccsd(frame):
+    mf = atv.scf.UHF("def2-SVP", 9, 7, tol=1e-12, max_iter=200)
+    mf.set_init_guess("minao")
+    mf.set_convergence(mf.tol, residual=1e-9)
+    mf.set_damping(0.0)
+    mf.set_diis(8, 1)
+    mf.set_density_fitting("JK")
+    cc = atv.scf.UCCSD(mf)
+    cc.set_max_iter(200)
+    return cc.calc_energy(frame).e_tot * HARTREE
+
+
 def _open_casscf(frame):
     ref = atv.scf.ROHF("STO-3G", 9, 7)
     ref.set_init_guess("minao")
@@ -2545,6 +2557,7 @@ METHODS = [
     Method("uadc3-ee", water, energy_only(_uadc3), frozenset({SYMMETRY}), (_HF,)),
     Method("mp2-density", water, energy_only(_mp2_density), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("g0w0-linearized-gap", water, energy_only(_linearized_gap), frozenset({SYMMETRY}), (_HF,)),
+    Method("df-uccsd", _oxygen, energy_only(_df_uccsd), frozenset({SYMMETRY}), (_HF,)),
     Method("open-casscf", _oxygen, energy_only(_open_casscf), frozenset({SYMMETRY}), (_HF,)),
     Method("romp2", lambda: System(np.array([8, 8]), np.array([[0., 0., 0.], [0., 0., 1.2075]])), energy_only(_romp2), frozenset({SYMMETRY}), (_HF,)),
     Method("ueom-ea-ccsd", water, energy_only(_ueom_ea_ccsd), frozenset({SYMMETRY}), (_HF,)),

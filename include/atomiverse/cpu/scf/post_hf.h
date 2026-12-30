@@ -465,6 +465,11 @@ class QDNEVPT2
 /// published on `ConvergenceMetrics`, and `AmplitudeConverged` decides.
 /// This type does not assign convergence.
 ///
+/// Molecular all-electron UHF with `RI::JK` uses the same auxiliary basis and
+/// fitted Coulomb and exchange integrals for the reference and ground-state
+/// correlation. UHF with `RI::None` uses exact integrals. Coulomb-only fitting
+/// is unsupported for UCCSD. Spin-flip EOM requires exact integrals.
+///
 /// `ccsd_t` adds the (T) correction. EOM entries stay methods of this object.
 ///
 /// `set_convergence`, `set_max_iter` and `set_diis` control the iteration.

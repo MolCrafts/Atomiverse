@@ -286,7 +286,7 @@ void bind_density_fitting(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>
            "Fitted matrices: 'none', 'J' or 'JK'.")
         .def_prop_ro(
             "aux_basis", [](const Handle& self) { return aux_basis_name(self.method.aux_basis()); },
-            "Auxiliary basis of fitted HF, RI-MP2 and restricted DF-CASCI.")
+            "Auxiliary basis of fitted HF, RI-MP2, restricted DF-CASCI and DF-UCCSD.")
         .def(
             "set_density_fitting",
             [](Handle& self, const std::string& mode, const std::string& aux_basis) {
@@ -315,7 +315,9 @@ void bind_density_fitting(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>
             nb::arg("mode"), nb::arg("aux_basis") = aux_basis_name(AuxBasis::Def2JKFIT),
             "Use exact integrals ('none', default), fit Coulomb ('J') or fit "
             "Coulomb and exchange ('JK'). Analytic fitted forces require 'JK'. Both fits enable RI-MP2 energies "
-            "for RHF and UHF and DF-CASCI energies for RHF.");
+            "for RHF and UHF and DF-CASCI energies for RHF. For UHF, 'JK' selects fitted ground-state UCCSD. "
+            "After changing the fit, repeat calc_energy(frame) before using the UHF reference for response "
+            "calculations.");
 }
 
 /// @brief Bind the concrete methods' shared single-point surface.
