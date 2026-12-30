@@ -50,6 +50,9 @@ class Hessian
     /// @param frame Geometry and output energy (`kEnergy`) in Frame units.
     /// @param guess Optional density guess for the reference SCF (UHF/UKS
     ///        multi-minima). Ignored by callers that pass nullptr.
+    /// @throws std::runtime_error for failed UHF convergence, a nonfinite
+    /// result, a coupled residual norm above 1e-12 * max(1, norm(rhs))
+    /// or asymmetry above 1e-6 Hartree/Bohr² before averaging.
     /// @return Symmetric `[3N, 3N]` Hessian. Frequency fields stay empty.
     vib::HessianResult run(Frame& frame, const SCFInitialGuess* guess = nullptr);
 

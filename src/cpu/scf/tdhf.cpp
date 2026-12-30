@@ -30,6 +30,7 @@
 #include "atomiverse/cpu/scf/grid.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
+#include "atomiverse/cpu/scf/internal/excited_states_result.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/one_electron.h"
 #include "atomiverse/cpu/scf/internal/stability.h"
@@ -909,6 +910,10 @@ xc::RshExchangeParams rks_response_exchange(const RKS& mf, bool tda)
     return rsh;
 }
 
+} // namespace
+
+namespace internal
+{
 /// Package pack roots into the public result: eV energies for both
 /// channels; singlet channel adds length-gauge transition dipoles through
 /// the MultipoleIntegrals kernel (μ_0n = √2 Σ_ia (X+Y)_ia ⟨i|r|a⟩)
@@ -997,7 +1002,7 @@ ExcitedStatesResult excited_states_result(const SlaterDeterminant& det, const in
     return out;
 }
 
-} // namespace
+} // namespace internal
 
 template <typename Method>
 TDA<Method>::TDA(const Method& mf) : mf_(&mf)

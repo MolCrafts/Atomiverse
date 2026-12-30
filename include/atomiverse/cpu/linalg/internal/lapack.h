@@ -32,7 +32,9 @@ extern "C"
     // Real nonsymmetric eigenproblem.
     void dgeev_(const char* jobvl, const char* jobvr, const int* n, double* a, const int* lda, double* wr, double* wi,
                 double* vl, const int* ldvl, double* vr, const int* ldvr, double* work, const int* lwork, int* info);
-    // Pivoted complex symmetric solve.
+    // Pivoted symmetric solves.
+    void dsysv_(const char* uplo, const int* n, const int* nrhs, double* a, const int* lda, int* ipiv, double* b,
+                const int* ldb, double* work, const int* lwork, int* info);
     void zsysv_(const char* uplo, const int* n, const int* nrhs, double* a, const int* lda, int* ipiv, double* b,
                 const int* ldb, double* work, const int* lwork, int* info);
     // Complex Schur decomposition, with optional eigenvalue ordering.

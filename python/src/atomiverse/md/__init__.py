@@ -598,10 +598,12 @@ class MD:
         ``ElasticSolid``, ``ContinuumTie`` and ``ContinuumContact`` (borrowed, CPU only)
         couple a solid to atoms by ties or frictionless contact. See ``help(atomiverse.multiscale)``.
 
-        A single ``VirtualSites`` table is copied on registration. Fixed
-        LJ walls are borrowed so their last diagnostics remain readable.
-        Construct the table and LJ93 or LJ126 walls with the driver's device.
-        LJ1043 requires a local CPU driver.
+        A single ``VirtualSites`` table is copied on registration. Construct
+        the table and LJ walls with the driver's device. Register fixed
+        ``FixWallLJ93`` and ``FixWallLJ126`` faces here on CPU or CUDA.
+        On CPU this also accepts a moving ``FixWallLJ93`` with a ``ramp``.
+        MD borrows each face so you can read ``last_reaction`` after a run.
+        ``FixWallLJ1043`` requires a local CPU driver.
 
         ``ClassicalPolarization(device=self.device)`` uses signed ``ix``, ``iy``, ``iz`` images in
         a periodic cell. Read ``dipole`` and ``polarization`` after a step.
@@ -714,7 +716,8 @@ class MD:
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
                 "VirtualSites, ClassicalPolarization, PotentialProfile, "
-                "SpeciesDensityProfile, a fixed LJ wall, FixMove, FixWallReflect, FixRecenter, "
+                "SpeciesDensityProfile, FixWallLJ93 (fixed or moving on CPU), FixWallLJ126, FixWallLJ1043, "
+                "FixMove, FixWallReflect, FixRecenter, "
                 "FixLincs, FixSettle, ZeroMomentum, ConfigurationalTemperature, QEq, ConstPotBO, DipoleElectrodeJoint, "
                 "CapacitanceChargeFluctuation, ChargeChargeAutocorr, "
                 "ElastanceObserver, ElectrodeChargeObserver, "
@@ -766,11 +769,14 @@ class MD:
         Edits to ``atoms.group_mask`` between Verlet runs take effect before
         the next half-kick if all components accept identity changes.
 
-        Register one ``FixWallHarmonic``, ``FixWallLJ93``, ``FixWallLJ126``
-        or ``FixWallMorse`` per plane. MD keeps
-        each face alive, applies it before the first kick and after each
-        force evaluation, and updates its signed ``last_reaction`` in run
-        force units. Run without the MPI launcher.
+        On CPU, register one ``FixWallHarmonic``, ``FixWallLJ93``, ``FixWallLJ126``
+        or ``FixWallMorse`` per plane. For fixed LJ walls on CUDA, use
+        ``set_observer``. MD keeps each face alive, applies it before the
+        first kick and after each force evaluation, and updates its signed
+        ``last_reaction`` in run force units. Run without the MPI launcher.
+        With ``FixWallLJ93``, ``ramp=(stop, first, last)`` uses cumulative Verlet
+        steps across runs on the same frame. Potential energy includes the
+        instantaneous wall interaction and excludes accumulated work.
 
         ``ChargingWork`` reads ``type_id`` and ``charge`` [e] on each evaluation.
         Use metal units without the MPI launcher. The work [eV] contributes
@@ -1096,6 +1102,7 @@ _MD_EVALUATORS = (
     _cpp.PairMieCut,
     _cpp.PairZBL,
     _cpp.PairSDK,
+    _cpp.PairBuffered147,
     _cpp.REBO,
     _cpp.PimInducedDipole,
     _cpp.PairE3B,

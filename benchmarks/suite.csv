@@ -5,7 +5,6 @@ component.angle.fourier,force-fields/fourier-angle,LAMMPS,
 component.angle.harmonic,force-fields/harmonic-bond-angle,LAMMPS,
 component.barostat.berendsen,molecular-dynamics/berendsen-barostat,LAMMPS,
 component.barostat.mtk,molecular-dynamics/mtk-npt-diagonal,LAMMPS,
-component.bond.fene-expand,force-fields/expanded-fene-bond-fene-expand,LAMMPS,
 component.bond.harmonic,force-fields/harmonic-bond-angle,LAMMPS,
 component.bond.morse,force-fields/morse-bond,LAMMPS,
 component.bond.table,force-fields/tabulated-bond,LAMMPS,
@@ -69,7 +68,6 @@ minimize.cell-triclinic,optimization/variable-cell-triclinic,OpenMM,
 minimize.internal-coordinates,optimization/internal-redundant-internals,OpenMM,
 multiscale.qeq,multiscale/qeq-population-analysis,LAMMPS,
 multiscale.qmmm-mechanical,multiscale/mechanical-embedding,OpenMM,
-pw.berry,dft/berry-polarization,Quantum ESPRESSO,
 pw.blyp-stress,dft/pw-blyp-rks-and-uks-fermi-dirac-stress,Quantum ESPRESSO,
 pw.d2,dft/periodic-dispersion,Quantum ESPRESSO,
 pw.empty-minority-bands,dft/pw-post-force-collinear-minority-eigenvalues-and-occupations,Quantum ESPRESSO,
@@ -175,7 +173,6 @@ scf.romp2,post-hf/romp2,PySCF,--size 29 --threads 1
 vibration.phonon-asr,dft/translational-acoustic-sum-rule-for-supercell-ifcs,Closed-form spring spectrum,--threads 1
 vibration.phonon-dispersion,dft/translational-acoustic-sum-rule-for-supercell-ifcs,Closed-form spring spectrum,--threads 1
 md.rpmd,molecular-dynamics/periodic-lennard-jones-rpmd,OpenMM,--size 25 --param depth=5 --param beads=16 --threads 1 --warmup 3
-scf.rhf,hartree-fock/molecular-sto-3g-h-through-ar,PySCF,--variant chloroalkane-sto3g --size 13 --param forces=1 --threads 1
 md.ewald-group-group,force-fields/ewald-group-interaction-energy-and-force,LAMMPS,--threads 1
 component.kspace.pppm-charge-subset,force-fields/pppm-with-charge-threshold-mesh-assignment,LAMMPS,--threads 1 --size 36 --steps 100 --repeats 5
 md.rigid-nvt,molecular-dynamics/general-rigid-bodies,LAMMPS,--size 40 --steps 100 --threads 1
@@ -388,3 +385,17 @@ component.angle.dipole,force-fields/permanent-dipole-angle,LAMMPS,--size 36 --st
 pw.projected-bands,dft/pw-projected-bands-and-löwdin-populations,Quantum ESPRESSO,--variant sic --size 2 --threads 1
 multiscale.pb-molecular,multiscale/molecular-linearized-poisson-boltzmann-polar-energy,AmberTools,--threads 1
 component.improper.distance,force-fields/distance-dependent-improper-restraint,LAMMPS,--size 37 --threads 1 --steps 100
+component.pair.buffered-147,force-fields/amoeba-buffered-14-7-van-der-waals,LAMMPS,--size 26 --threads 1 --repeats 5
+md.wall-lj93-moving,molecular-dynamics/linearly-moving-lj-9-3-wall,LAMMPS,--threads 1
+md.dihedral-cosine-shift-exp,force-fields/exponential-shifted-cosine-torsion,LAMMPS,--size 36 --steps 15 --threads 1
+scf.bse,excited-states/bse-g0w0,PySCF,--size 15 --threads 1
+component.bond.fene-expand,force-fields/expanded-fene-bond-fene-expand,LAMMPS,--variant zero-offset --size 36 --steps 1200 --threads 1
+component.dihedral.quadratic,force-fields/quadratic-signed-torsion,LAMMPS,--threads 1
+component.angle.cosine-buck6d,force-fields/cosine-angle-with-damped-buck6d-endpoints,LAMMPS,--size 36 --steps 100 --threads 1
+scf.mbd,dft/molecular-mbd-rsscs,libMBD,--size 420 --threads 1
+scf.mbd-density,dft/molecular-mbd-rsscs,PySCF,--size 15 --threads 1
+scf.uhf-hessian-sto3g,hartree-fock/uhf-analytic-hessian,PySCF,--size 10 --threads 4
+scf.krhf-stress,hartree-fock/k-point-rhf,PySCF,
+scf.kuhf-stress,hartree-fock/k-point-uhf,PySCF,
+pw.berry,dft/berry-polarization,Quantum ESPRESSO,--size 2 --threads 1
+scf.rhf,hartree-fock/superposition-of-atomic-potentials-sap-initial-guess,PySCF,--variant sap-631g --size 18 --threads 1
