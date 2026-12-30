@@ -72,6 +72,7 @@ scf.configurations,post-hf/casscf
 scf.cvs-ip-adc2x,excited-states/cvs-ip-adc-2-x
 scf.d3,
 scf.d4,
+scf.df-uccsd,post-hf/open-shell-df-f12-local-cc
 scf.excited-state,excited-states/cis-tda-analytic-forces
 scf.mp2,post-hf/rmp2
 scf.mp2-analytic,post-hf/mp2-hessian
@@ -305,3 +306,7 @@ scf.ghf-direct-spinor,hartree-fock/direct-scf-spinor-ghf
 fem.j2-plasticity,finite-elements/plasticity-large-strain-contact
 pw.ts,dft/periodic-dispersion
 md.spring-self-ramp,molecular-dynamics/linear-stiffness-ramp-for-per-atom-springs
+scf.df-casci,post-hf/df-casci
+scf.qmmm-mechanical-rks,multiscale/mechanical-embedding
+md.addforce-virial,molecular-dynamics/constant-force-pull
+scf.vertical-cpcm,multiscale/vertical-nonequilibrium-c-pcm-free-energy

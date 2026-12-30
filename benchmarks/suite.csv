@@ -101,6 +101,7 @@ scf.cpcm,multiscale/c-pcm-cosmo-ief-pcm,PySCF,
 scf.cvs-eom-ip-ccsd,excited-states/cvs-eom-ip-ccsd,PySCF,
 scf.cvs-ip-adc2x,excited-states/cvs-ip-adc-2-x,PySCF,--size 20 --threads 1
 scf.delta-scf,hartree-fock/delta-scf-mom-imom,PySCF,
+scf.df-uccsd,post-hf/open-shell-df-f12-local-cc,PySCF,
 scf.ea-adc2,excited-states/ea-adc-2,PySCF,
 scf.ee-adc2,excited-states/adc-2,PySCF,
 scf.eom-ip-ea-ccsd,excited-states/eom-ip-ea-ccsd,PySCF,
@@ -315,3 +316,7 @@ md.dihedral-cosine-squared-restricted,force-fields/restricted-squared-cosine-tor
 md.bond-mm3,force-fields/anharmonic-mm3-bond-stretching,LAMMPS,--size 37 --steps 500 --threads 1
 scf.ghf-direct-spinor,hartree-fock/direct-scf-spinor-ghf,PySCF,--size 8 --threads 1
 md.spring-self-ramp,molecular-dynamics/linear-stiffness-ramp-for-per-atom-springs,LAMMPS,--size 36 --steps 100 --threads 1
+scf.df-casci,post-hf/df-casci,PySCF,--size 36 --threads 1
+multiscale.qmmm-mechanical-rks,multiscale/mechanical-embedding,PySCF,--threads 1
+md.addforce,molecular-dynamics/constant-force-pull,LAMMPS,--size 37 --steps 100 --threads 1 --warmup 1 --repeats 5
+scf.vertical-cpcm,multiscale/vertical-nonequilibrium-c-pcm-free-energy,PySCF,

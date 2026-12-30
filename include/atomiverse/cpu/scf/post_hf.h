@@ -233,6 +233,8 @@ class CASCI
     /// @brief Configured number of roots, including the ground state.
     [[nodiscard]] int n_states() const { return n_states_; }
     /// @brief Converge RHF and diagonalize at fixed orbitals.
+    /// With RI-J or RI-JK, reuse the RHF fit for both Coulomb and exchange in
+    /// the core and active Hamiltonian. Otherwise use exact two-electron integrals.
     /// @param frame Geometry [Å]. Energy remains the RHF total in Frame units.
     /// @param ncas Active spatial orbitals.
     /// @param nelecas Active electrons (even, closed-shell).
@@ -462,6 +464,11 @@ class QDNEVPT2
 /// mounted with `on(phase).add` in the constructor, the residual is
 /// published on `ConvergenceMetrics`, and `AmplitudeConverged` decides.
 /// This type does not assign convergence.
+///
+/// Molecular all-electron UHF with `RI::JK` uses the same auxiliary basis and
+/// fitted Coulomb and exchange integrals for the reference and ground-state
+/// correlation. UHF with `RI::None` uses exact integrals. Coulomb-only fitting
+/// is unsupported for UCCSD. Spin-flip EOM requires exact integrals.
 ///
 /// `ccsd_t` adds the (T) correction. EOM entries stay methods of this object.
 ///
