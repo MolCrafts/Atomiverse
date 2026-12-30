@@ -385,6 +385,12 @@ double measure(Session& s, auto molecule, int size, const auto& call, void (*che
     static_assert(true)
 
 // Hartree-Fock and its options
+// Ten HF molecules (20 atoms), 6-31G. Alternate the following call and PySCF once to warm up,
+// then five times, pooling the five native JSON samples for suite.py add.
+// atv_perf run --case scf.dhf-point-cpu --size 10 --threads 1 --warmup 0 --repeats 1 --json sample.json
+// PySCF 2.15.1 DHF.kernel(dm0=init_guess_by_1e()), full metric at 1e-9, direct_scf_tol=1e-15,
+// conv_check=False, energy/gradient thresholds 1e-11/1e-8 Ha. AMD EPYC 9655, one thread each.
+// Best times including the core guess were 9.59669 s for Atomiverse and 64.3291 s for PySCF.
 ATV_PERF_CASE(s, {"scf.dhf-point-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
