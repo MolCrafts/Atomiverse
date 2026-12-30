@@ -140,7 +140,9 @@ BerryPolarizationResult frozen_polarization(atv_test::Reference& input)
         frame.span(kAtom_y)[i] = static_cast<StorageReal>(y * bohr);
         frame.span(kAtom_z)[i] = static_cast<StorageReal>(z * bohr);
     }
-    int perp{}, length{}, axis{};
+    int perp{};
+    int length{};
+    int axis{};
     input(perp, length, axis);
     BerryPolarization berry;
     berry.set_strings(perp, length);
@@ -159,12 +161,15 @@ BerryPolarizationResult frozen_polarization(atv_test::Reference& input)
                 auto& c = matrices.emplace_back(ATV::cpu::linalg::CplxMatrix::from_shape(
                     {static_cast<std::size_t>(geometry.ao.nb()), static_cast<std::size_t>(count)}));
                 for (int i = 0; i < geometry.ao.nb(); ++i)
+                {
                     for (int j = 0; j < count; ++j)
                     {
-                        double re{}, im{};
+                        double re{};
+                        double im{};
                         input(re, im);
                         c(i, j) = {re, im};
                     }
+                }
             }
         }
         return count;
@@ -177,8 +182,10 @@ BerryPolarizationResult frozen_polarization(atv_test::Reference& input)
     BerryPolarizationResult result;
     gi::berry_ions(result, method, frame);
     for (int dir = 0; dir < 3; ++dir)
+    {
         if (dir == axis || perp == length)
             gi::berry_direction(result, berry, dir, axis, method, geometry, res);
+    }
     return result;
 }
 } // namespace
@@ -232,6 +239,7 @@ TEST(BerryPolarization, BerryDirectionMatchesPeriodicMomentsAndSpinPhases)
     // RKS then UKS (1,1), separate axial meshes followed by the shared mesh.
     constexpr std::array centre{3., 3., 3.7};
     for (int spin = 0; spin < 2; ++spin)
+    {
         for (int mesh = 0; mesh < 4; ++mesh)
         {
             const auto bond = frozen_polarization(input);
@@ -245,4 +253,5 @@ TEST(BerryPolarization, BerryDirectionMatchesPeriodicMomentsAndSpinPhases)
                 EXPECT_NEAR(bond.p_frac[d], 0, 1e-5);
             }
         }
+    }
 }
