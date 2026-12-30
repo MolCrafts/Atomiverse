@@ -10,6 +10,32 @@ namespace ATV::cpu::scf::internal
 namespace
 {
 using Vector = std::vector<double>;
+TEST(DavidsonBasis, RestartOrthonormalizesAndRotatesCachedImages)
+{
+    int calls = 0;
+    auto action = [&](const Vector& x) {
+        ++calls;
+        return Vector{x[0] + x[1], 2 * x[1], 3 * x[2]};
+    };
+    DavidsonBasis basis(action);
+    basis.append({1, 0, 0});
+    basis.append({0, 1, 0});
+    basis.append({0, 0, 1});
+    linalg::RealMatrix store = xt::zeros<double>({3, 3});
+    basis.project(store);
+    // Keep e2 and e2 + e1, in that order. Gram-Schmidt gives e2, e1,
+    // so V^T J V is the leading block with rows and columns exchanged.
+    const linalg::RealMatrix right = {{1., 0., 0.}, {1., 1., 0.}, {0., 0., 1.}};
+    basis.restart(right, {1, 0, 2}, 2);
+    EXPECT_EQ(calls, 3);
+    ASSERT_EQ(basis.size(), 2);
+    const auto reduced = basis.project(store);
+    EXPECT_DOUBLE_EQ(reduced(0, 0), 2);
+    EXPECT_DOUBLE_EQ(reduced(0, 1), 0);
+    EXPECT_DOUBLE_EQ(reduced(1, 0), 1);
+    EXPECT_DOUBLE_EQ(reduced(1, 1), 1);
+}
+
 TEST(DavidsonBasis, RestartOrthonormalRotatesCachedImages)
 {
     int calls = 0;

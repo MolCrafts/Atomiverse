@@ -47,7 +47,7 @@ Response and many-body methods on HF/KS references. Legend:
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| EOM-EE-CCSD | ✓ | ○ | `CCSD<RHF>::eom_ee_ccsd` (singlet). Not an `RHF` member |
+| EOM-EE-CCSD | ✓ | ○ | `CCSD<RHF>::eom_ee_ccsd` (singlet). Not an `RHF` member · Restricted spatial singlets in C++ and Python with right residuals. [evidence](../../python/tests/test_eom_ee_ccsd.py) |
 | EOM-IP / EA-CCSD | ✓ | ○ | `CCSD<RHF>::eom_ip_ccsd` / `eom_ea_ccsd`, also in Python, return spatial roots and right residuals. [evidence](../../python/tests/test_charged_eom.py) |
 | Unrestricted EOM-EA-CCSD | ✓ | ○ | Signed vertical attachment to a molecular UHF parent with exact integrals and both spin projections. [evidence](../../python/tests/test_ueom_ea_ccsd.py) |
 | CVS-EOM-IP-CCSD | ✓ | ○ | Restricted core-hole ionization with all-electron CCSD amplitudes. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/eom-cc/cvs-ip) |

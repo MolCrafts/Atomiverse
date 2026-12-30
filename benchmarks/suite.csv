@@ -343,3 +343,4 @@ scf.gks,dft/molecular-dft-u-δscf-dft-gks,PySCF,--threads 1
 component.pair.tersoff-mod,force-fields/modified-tersoff-bond-order,LAMMPS,--threads 1
 md.bond-gaussian,force-fields/gaussian-mixture-bond-free-energies,LAMMPS,--size 37 --steps 100 --threads 1
 scf.mp4,post-hf/rmp4-sdtq,PySCF,--size 14 --threads 1
+scf.eom-ee-ccsd,excited-states/eom-ee-ccsd,PySCF,

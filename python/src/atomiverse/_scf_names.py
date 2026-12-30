@@ -37,6 +37,7 @@ DMETResult = _cpp.DMETResult
 EAADC2Result = _cpp.EAADC2Result
 EnergyResult = _cpp.EnergyResult
 EOMEACCSDResult = _cpp.EOMEACCSDResult
+EOMEECCSDResult = _cpp.EOMEECCSDResult
 EOMIPCCSDResult = _cpp.EOMIPCCSDResult
 ExcitationChannel = _cpp.ExcitationChannel
 ExcitedStatesResult = _cpp.ExcitedStatesResult

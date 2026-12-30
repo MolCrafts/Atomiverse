@@ -626,12 +626,13 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     ///         MOM reference, and Car–Parrinello or XL-BOMD propagation.
     GradientResult calc_forces(Frame& frame);
 
-    /// @brief Singlet EOM-EE-CCSD. Not a member of `RHF`.
-    /// @param frame Geometry [Å]. Drives a fresh SCF, then CCSD, then EOM.
-    /// @param n_states Number of lowest singlet roots (≥ 1).
-    /// @return Singlet ω [eV] plus CCSD energetics [Hartree].
-    /// @throws std::invalid_argument on a non-restricted reference, missing
-    ///         virtuals, a non-converged SCF or CCSD, or n_states out of range.
+    /// @brief Vertical singlets from fresh molecular all-electron RHF and CCSD with exact integrals.
+    /// @param frame Geometry in run units. Receives the neutral CCSD total on success.
+    /// @param n_states Lowest real roots, 1 through p + p(p+1)/2 for p occupied–virtual pairs.
+    /// @return Excitations [eV] with multiplicity, right residuals and ground-state energies [Hartree].
+    /// @throws std::invalid_argument for an unsupported reference, empty space,
+    ///         invalid count, or unconverged SCF or CCSD.
+    /// @throws std::runtime_error if the requested real roots cannot be converged to 1e-9 Ha.
     EOMEECCSDResult eom_ee_ccsd(Frame& frame, int n_states = 1);
 
     /// @brief Restricted all-electron EOM-IP with spatial multiplicities.
