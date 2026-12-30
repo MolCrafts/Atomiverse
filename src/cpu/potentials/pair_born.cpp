@@ -282,8 +282,7 @@ void PairBorn::compute(const LaunchContext& ctx)
     }
 }
 
-// The pairs of compute(): the covering half list, else every owned pair at
-// minimum image.
+// Curvature uses the same required covering half list as compute().
 void PairBorn::add_curvature(const LaunchContext& ctx, const CurvatureRows& rows)
 {
     // φ', φ'', L and L' of the class comment; the exponential of a chunk's

@@ -22,6 +22,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <stdexcept>
@@ -152,6 +153,19 @@ int linear_force_slot(PhaseKind kind)
     }
 }
 
+// Level forces migrate with the atoms but are rebuilt by prepare_run()
+// when an edited caller frame arrives without the cached columns.
+struct RunInputs
+{
+    const std::vector<std::string>& level_forces;
+
+    bool operator()(std::string_view block, const ColumnRef& column) const
+    {
+        return FrameInputSnapshot::state_input(block, column) &&
+               (block != "atoms" || std::ranges::find(level_forces, column.key) == level_forces.end());
+    }
+};
+
 } // namespace
 
 Runtime::Runtime() = default;
@@ -264,7 +278,7 @@ InputChange Runtime::refresh_external_inputs()
     };
     try
     {
-        flags[0] |= static_cast<unsigned>(input_snapshot_.changes(*frame_, FrameInputSnapshot::state_input));
+        flags[0] |= static_cast<unsigned>(input_snapshot_.changes(*frame_, RunInputs{respa_force_keys_}));
     }
     catch (...)
     {
@@ -285,9 +299,9 @@ InputChange Runtime::refresh_external_inputs()
         {
             if (!component->supports_input_changes(changes))
             {
-                throw std::runtime_error(component->name() + ": cannot refresh changed input "
-                                                             "identity/topology; end this "
-                                                             "run before replacing its inputs");
+                throw std::runtime_error(component->name() +
+                                         ": cannot refresh changed input cell or identity/topology. "
+                                         "Start a new run with a fresh Frame.");
             }
         }
     }
@@ -340,13 +354,26 @@ InputChange Runtime::refresh_external_inputs()
 
 void Runtime::checkpoint_inputs()
 {
-    input_snapshot_.capture(*frame_, FrameInputSnapshot::state_input);
+    input_snapshot_.capture(*frame_, RunInputs{respa_force_keys_});
     input_changes_pending_ = InputChange::None;
 }
 
 void Runtime::load(const Plan<cpu::Component>& plan, BigInt step_idx)
 {
     plan_ = &plan;
+    bias_bindings_.clear();
+    if (plan.kind == PhaseKind::MD)
+    {
+        // Count operations, since components() collapses repeated bindings.
+        for (const auto& slot : plan.slots)
+        {
+            for (const auto& op : slot.ops)
+            {
+                if (auto* bias = dynamic_cast<Bias*>(op.component))
+                    ++bias_bindings_[bias];
+            }
+        }
+    }
     if (components_built_)
         refresh_plan_(step_idx);
 }
@@ -449,6 +476,16 @@ void Runtime::refresh_plan_(BigInt step_idx)
                   plan_->kind == PhaseKind::Minimizer || plan_->kind == PhaseKind::Vib))
         setup_verlet_comm_(step_idx);
     contracts_ready_ = true;
+}
+
+void Runtime::reserve_bias_history(BigInt steps)
+{
+    for (const auto& [bias, count] : bias_bindings_)
+    {
+        if (steps > std::numeric_limits<BigInt>::max() / count)
+            throw std::overflow_error("MD bias launch budget overflow");
+        bias->reserve_history(steps * count);
+    }
 }
 
 void Runtime::launch_op_(std::size_t s, std::size_t o, BigInt step_idx)

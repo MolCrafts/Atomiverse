@@ -115,13 +115,16 @@ class ConstPotBO : public cpu::Component
     /// @return Row-major matrix in run energy per charge squared.
     [[nodiscard]] const std::vector<double>& last_matrix() const { return A_; }
     /// @brief Inspect the common neutrality shift.
-    /// @return Mean AQ+b-Psi in run energy per charge.
+    /// @return Mean site error in run energy per charge under neutrality projection, zero otherwise.
+    ///         With \(b\) from ion_potentials(), the error is \(AQ+b-\Psi\) in finite cells
+    ///         and \(AQ+b-\Psi-E_z z\) at unwrapped heights in open-z slabs.
     [[nodiscard]] double potential_offset() const { return offset_; }
-    /// @brief Inspect the projected slab solve error.
+    /// @brief Inspect the projected solve error.
     /// @return Maximum absolute potential error after removing the shift.
     [[nodiscard]] double constrained_residual() const { return projected_error_; }
     /// @brief Inspect the ionic contribution in electrode tag order.
-    /// @return Slab potentials in run energy per charge.
+    /// @return Site potentials in run energy per charge. Finite cells include the applied
+    ///         potential \(-\mathbf{E}\cdot\mathbf{r}\). Open-z slabs exclude it.
     [[nodiscard]] const std::vector<double>& ion_potentials() const { return b_; }
 
     /// @brief Register one electrode group (type + applied potential) using
@@ -204,8 +207,8 @@ class ConstPotBO : public cpu::Component
     /// @brief \(\lvert\sum_i Q_i\rvert\) [e] over all electrode sites, including ion charge in slab mode.
     [[nodiscard]] double neutrality_residual() const;
 
-    /// @brief \(\lVert AQ-(\Psi-b+\mathbf{E}\cdot\mathbf{r})\rVert_\infty\) after last
-    ///        solve (includes Lagrange shift with a neutrality projection).
+    /// @brief Inspect the raw error of the last charge solve.
+    /// @return Infinity norm of the site errors defined in potential_offset(), in run energy per charge.
     [[nodiscard]] double solve_residual() const { return residual_; }
 
     /// @brief Number of electrode atoms in the last solve.
@@ -288,12 +291,12 @@ class ConstPotBO : public cpu::Component
     /// @brief Whether every launch builds the matrix.
     [[nodiscard]] bool rebuild_matrix_every_step() const noexcept { return rebuild_matrix_every_step_; }
 
-    /// @brief Uniform external field on the BO RHS (Dufils single-electrode /
-    ///        3D PBC). It only changes \(Q\): compose with `FixEfield` for the
-    ///        forces on the electrolyte.
-    /// @param Ex Field along x [V/Å].
-    /// @param Ey Field along y [V/Å].
-    /// @param Ez Field along z [V/Å].
+    /// @brief Include the uniform field in the charge solve. The open-z slab
+    ///        uses unwrapped heights. Add FixEfield once for the applied
+    ///        energy and force on all charges.
+    /// @param Ex Field along x [run field units], zero for a slab.
+    /// @param Ey Field along y [run field units], zero for a slab.
+    /// @param Ez Field along z [run field units, V/Å in metal].
     void set_field(double Ex, double Ey, double Ez);
     [[nodiscard]] double Ex() const noexcept { return Ex_; } ///< Field along x [V/Å].
     [[nodiscard]] double Ey() const noexcept { return Ey_; } ///< Field along y [V/Å].
@@ -325,11 +328,14 @@ class ConstPotBO : public cpu::Component
 
     /// @brief Kolafa ASPC predictor for the start vector of the conjugate
     ///        gradient. The history is collected with either solver.
-    /// @param order \(K\) >= 0. 0 starts every solve from zero, \(K=2\) is the
-    ///              cheapest useful order, \(K=5\) stores six charge vectors.
+    /// @param order \(K\) from 1 to 30 uses \(K+1\) vectors in finite cells.
+    ///              Zero disables prediction and is required for slabs.
     void set_predictor(int order);
     /// @brief ASPC order, 0 without prediction.
     [[nodiscard]] int predictor_order() const noexcept { return aspc_.order(); }
+    /// @brief Inspect the history of converged unconstrained solves.
+    /// @return Stored vectors, including the spare slot (up to K+2), zero when disabled.
+    [[nodiscard]] int predictor_history_size() const { return aspc_.history_size(); }
 
     /// @brief Thomas–Fermi hardness \(A_{ii}\mathrel{+}= 4\pi k_e
     ///        l_{\mathrm{TF}}^{2} d\) with one site density for all electrodes.

@@ -8,7 +8,6 @@
 #include <fstream>
 #include <iomanip>
 #include <limits>
-#include <vector>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/vibration/atomic_masses.h"
@@ -32,19 +31,9 @@ void NormalModeWriter::launch(const cpu::LaunchContext& ctx)
     if (ctx.step < BigInt{2} * dim)
         return; // not the finalize pass yet.
 
-    // Atom symbols from each atom's atomic number (no-fallback table).
-    // Hoisted once before the loop -- the 13.7x rule.
-    const int* __restrict sp_type = ctx.frame.span(kAtom_atomic_number);
-    std::vector<std::string> symbol(n);
-    for (int i = 0; i < n; ++i)
-        symbol[i] = element_symbol(sp_type[i]);
-
-    // Per-atom inverse-sqrt mass: the workspace eigenvectors are
-    // mass-weighted, so the Cartesian displacement is dx_i = q_i / sqrt(m_i).
-    std::vector<double> inv_sqrt_m(n);
-    for (int i = 0; i < n; ++i)
-        inv_sqrt_m[i] = 1.0 / std::sqrt(ws_->mass_amu[i]);
-
+    const auto* numbers = ctx.frame.span(kAtom_atomic_number).data();
+    // The diagonalizer has finished with the 3N force scratch.
+    auto& disp = ws_->f_plus;
     const int n_modes = static_cast<int>(ws_->frequencies.size());
     for (int k = 0; k < n_modes; ++k)
     {
@@ -55,14 +44,14 @@ void NormalModeWriter::launch(const cpu::LaunchContext& ctx)
         // Cartesian displacement vector for mode k, normalized so the
         // largest single-atom displacement has unit magnitude — the
         // sweep amplitude then sets the absolute peak excursion.
-        std::vector<double> disp(dim);
         double max_norm = 0.0;
         for (int i = 0; i < n; ++i)
         {
+            const double weight = 1.0 / std::sqrt(ws_->mass_amu[i]);
             double comp[3];
             for (int d = 0; d < 3; ++d)
             {
-                comp[d] = ws_->normal_modes(3 * i + d, k) * inv_sqrt_m[i];
+                comp[d] = ws_->normal_modes(3 * i + d, k) * weight;
                 disp[3 * i + d] = comp[d];
             }
             const double nrm = std::sqrt(comp[0] * comp[0] + comp[1] * comp[1] + comp[2] * comp[2]);
@@ -85,7 +74,7 @@ void NormalModeWriter::launch(const cpu::LaunchContext& ctx)
             os << "mode " << k << " freq " << ws_->frequencies(k) << " cm-1 frame " << f << '\n';
             for (int i = 0; i < n; ++i)
             {
-                os << symbol[i] << '\t' << ws_->r0[3 * i + 0] + s * disp[3 * i + 0] << '\t'
+                os << element_symbol(numbers[i]) << '\t' << ws_->r0[3 * i + 0] + s * disp[3 * i + 0] << '\t'
                    << ws_->r0[3 * i + 1] + s * disp[3 * i + 1] << '\t' << ws_->r0[3 * i + 2] + s * disp[3 * i + 2]
                    << '\n';
             }

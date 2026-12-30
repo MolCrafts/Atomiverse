@@ -17,11 +17,11 @@ post-SCF call on the converged orbitals — `mp2()` → `Mp2Result`
 `g0w0()` → `G0W0Result` (`cpu/gpw/g0w0.h`). The spin branch follows the SCF
 (`set_spin` selects UKS) and the k branch follows `set_k_points`.
 
-## Direct RPA from Python
+## MP2 and direct RPA from Python
 
 Use a converged canonical reference with virtual orbitals and fixed
-occupations (no smearing). Direct RPA rejects smeared references because
-it partitions the orbitals into occupied and empty states. If `calc_energy(frame)` fails,
+occupations (no smearing). MP2 and direct RPA reject smeared references because
+they partition the orbitals into occupied and empty states. If `calc_energy(frame)` fails,
 even during frame validation, correct the input and run to convergence again
 before requesting correlation. Call `build(frame)` first if the species changed.
 
@@ -31,35 +31,66 @@ Coordinates and box lengths enter molpy in Å.
 ```python
 import molpy
 import numpy as np
-from atomiverse.gpw import GpwDft, Kind
+import atomiverse as atv
 
 xyz = np.array([[5.45, 5.15, 4.4], [6.55, 5.65, 4.8]])
 bohr = 0.52917721092
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
-frame.box = molpy.Box.ortho((np.array([12, 11, 10]) * bohr).tolist())
+frame.box = molpy.Box(molpy.core.Cell.matrix(np.diag([12, 11, 10]) * bohr))
 atoms = molpy.Block()
 atoms.insert("atomic_number", np.ones(len(xyz), dtype=np.uint32))
 atoms.insert("mass", np.full(len(xyz), 1.008))
 for axis, values in zip("xyz", xyz.T):
     atoms.insert(axis, values * bohr)
 frame["atoms"] = atoms
-method = GpwDft([Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")], 320, "PBE")
+method = atv.gpw.GpwDft([atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")], 320, "PBE")
 method.set_convergence(1e-11, residual=1e-11)
 method.set_eps_default(1e-10)
 method.build(frame)
 if not method.calc_energy(frame).converged:
     raise RuntimeError("PBE did not converge")
+mp2 = method.mp2(os_scale=1.2, ss_scale=1 / 3)
+print(mp2.e_corr_os, mp2.e_corr_ss, mp2.e_corr, mp2.e_total)
 rpa = method.direct_rpa()
 print(rpa.e_scf, rpa.e_corr, rpa.e_total, rpa.omega_ha)
 ```
+
+`method.mp2(max_virt=None, ri=True, os_scale=1.0, ss_scale=1.0)`
+returns a read-only `atv.gpw.GpwMp2Result` snapshot. It survives later MP2
+calls, new SCF solves and deletion of the method. All energies are in
+Hartree per primitive cell. The Frame keeps the SCF energy.
+
+- `e_corr_os` and `e_corr_ss` are the unscaled opposite-spin and same-spin
+  doubles contributions on the converged KS orbitals. With one occupied
+  spatial orbital at real Γ in this example, the same-spin term vanishes.
+- `e_corr = os_scale * e_corr_os + ss_scale * e_corr_ss`. Both scales
+  must be finite. Use the defaults for ordinary MP2 or set either to zero
+  to isolate the other channel. The example uses SCS-MP2 factors.
+- `e_total = e_scf + e_corr` includes no singles or exchange replacement.
+  This is an energy correction only.
+
+For UMP2, call `method.set_spin(n_alpha, n_beta)` before building.
+`n_occ` and `n_virt` count orbitals per k point, summed over both spins
+for UMP2. A positive `max_virt` keeps at most that many virtual orbitals
+per spin at each point. The default keeps the common available space.
+Each spin needs virtual orbitals and a direct gap of at least 1e-6 Ha
+where occupied levels are present.
+
+The real Γ path reports `n_kpts == 0` and also accepts `ri=False` for
+direct Poisson assembly. For a full mesh, set
+`method.set_k_points(atv.gpw.MonkhorstPack((3, 1, 1), time_reversal=False))`
+before building. Use equal weights and include all points, including
+both members of each time-reversed pair. Explicit sampling requires
+`ri=True`, even for a single explicit Γ point. The snapshot reports the
+actual mesh size and assembly in `n_kpts` and `ri`.
 
 Water with four occupied and 19 virtual orbitals agrees with
 CP2K RI-RPA within 1e-6 Ha at 600 Ry. Keep the SCF grid fixed when
 refining the correlation grid to avoid changing the reference orbitals.
 
 After changing the cell, rebuild and rerun the SCF before calling
-`direct_rpa()`. Use fixed occupations throughout. A smeared reference
+`mp2()` or `direct_rpa()`. Use fixed occupations throughout. A smeared reference
 requires a fresh fixed-occupation solve even if smearing is later disabled.
 
 The read-only `GpwRpaResult` snapshot survives later calls. Energies,
@@ -342,7 +373,6 @@ carries `e_corr`, unscaled `e_corr_os` / `e_corr_ss`, `e_scf`, `e_total`,
 
 ### Shared limitations
 
-- **CPU only**.
 - **@KS references only** — no periodic exact exchange, so no MP2@HF and no
   EXX-based RPA totals.
 - **Energy / QP levels only** — no analytic forces or stress for MP2, RPA or GW.
