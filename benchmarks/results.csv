@@ -105,6 +105,7 @@ sampling.umbrella,cpu,"32,768 atoms",1,,,OpenMM,,2.39,,2026-12-27
 sampling.umbrella-rmsd,cpu,"4,096 sites",,,,OpenMM,,1.25,,2026-12-28
 sampling.widom,cpu,"46,656 atoms",,,,OpenMM,,5.41,,2026-12-27
 sampling.widom,cuda,"46,656 atoms",,,,OpenMM,,176.57,,2026-12-27
+scf.almo-eda,cpu,"24 waters in two layers, 72 atoms, STO-3G",1,AMD EPYC 9655 96-Core Processor,11.3468,PySCF 2.15.1 and SciPy 1.18.1,36.7218,3.24,d672f2885,2026-12-30
 scf.casci,cpu,24 atoms,,,,PySCF,,2.04,,2026-12-27
 scf.casscf,cpu,,,,,PySCF,,5.34,,2026-12-28
 scf.casscf-gradient,cpu,,,,,PySCF,,9.86,,2026-12-28
