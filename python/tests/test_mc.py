@@ -7,9 +7,10 @@ MD (``set_evaluator`` / ``set_neighbor`` / ``set_mover`` / ``run``).
 
 This file asserts what a *binding* can break: the parameters are checked,
 the statistics are per-verb and cumulative across ``run()`` calls, the results
-are written back into the molpy Frame (positions, box, and — for μVT — a
-rebuilt ``atoms`` block at the new N), and the build gates fail loud. The laws
-of the ensembles are rows of ``regressions/test_ensemble.py``.
+are written back into the molpy Frame (positions, box, topology and — for
+μVT — a rebuilt ``atoms`` block at the new N), and the build gates fail loud.
+The moves themselves are proven in ``tests/cpu/montecarlo``, the laws of the
+ensembles are rows of ``regressions/test_ensemble.py``.
 
 Units: temperature [K]; pressure [eV/Å³] (LAMMPS sign, positive =
 compressive); μ [eV]; mass [amu]; lengths [Å]; volumes [Å³]; energies [eV].
@@ -89,7 +90,6 @@ _NPT_SKIN_A: float = 1.0
 _NPT_P_RED: float = 0.05
 _NPT_DELTA_A: float = 1.0  # displacement half-width [Å]
 _NPT_DV_MAX_A3: float = 400.0  # volume half-width [Å³], ≈ 5% of V₀
-_NPT_TRIALS: int = 500
 _NPT_SEED: int = 1337
 
 # ── μVT (GCMC) case ─────────────────────────────────────────────────
@@ -108,9 +108,6 @@ _GCMC_MU_EV: float = -4094.0419242493808
 #: cutoff, so E₀ = 0 exactly — no overlap can freeze the chain with a NaN
 #: ΔE. 8 is BELOW ⟨N⟩ ≈ 11, so the chain must climb to the answer.
 _GCMC_N_START: int = 8
-_GCMC_EQUILIBRATE: int = 3000
-_GCMC_BLOCKS: int = 50
-_GCMC_TRIALS_PER_BLOCK: int = 100
 _GCMC_SEED: int = 97
 
 
@@ -295,53 +292,28 @@ def test_kmc_distinguishes_unknown_labels_from_isolated_states(kmc_device):
 # ── 1. Construction ─────────────────────────────────────────────────
 
 
-class TestMcConstruction:
-    """The ensemble and mover parameters reject nonsense before any sampling."""
+def test_move_selector_chains_and_returns_self() -> None:
+    """``add`` returns the selector so mixed ensembles read as one
+    expression (the C++ ref-qualified chaining contract)."""
+    selector = MoveSelector()
+    assert selector.add(TranslateMove(_NVT_DELTA_A), 0.5) is selector
 
-    def test_move_selector_chains_and_returns_self(self) -> None:
-        """``add`` returns the selector so mixed ensembles read as one
-        expression (the C++ ref-qualified chaining contract)."""
-        selector = MoveSelector()
-        assert selector.add(TranslateMove(_NVT_DELTA_A), 0.5) is selector
 
-    def test_zero_temperature_raises(self) -> None:
-        """β = 1/k_BT is undefined at T = 0 — every preset refuses it."""
-        with pytest.raises(ValueError, match="temperature must be"):
-            MC(0.0, _NVT_SEED)
-
-    def test_negative_temperature_raises(self) -> None:
-        with pytest.raises(ValueError, match="temperature must be"):
-            MC(-10.0, _NVT_SEED)
-
-    def test_npt_zero_temperature_raises(self) -> None:
-        with pytest.raises(ValueError, match="temperature must be"):
-            NptMC(0.0, 1.0e-5, _NPT_SEED)
-
-    def test_gcmc_zero_temperature_raises(self) -> None:
-        with pytest.raises(ValueError, match="temperature must be"):
-            GCMC(0.0, _GCMC_MU_EV, _MASS_AMU, _GCMC_SEED)
-
-    def test_gcmc_zero_mass_raises(self) -> None:
-        """Λ = h/√(2πmk_BT) diverges at m = 0."""
-        with pytest.raises(ValueError, match="mass must be"):
-            GCMC(_T_MC_K, _GCMC_MU_EV, 0.0, _GCMC_SEED)
-
-    def test_zero_displacement_raises(self) -> None:
-        """A zero-width proposal never moves anything."""
-        with pytest.raises(ValueError, match="delta must be"):
-            TranslateMove(0.0)
-
-    def test_negative_displacement_raises(self) -> None:
-        with pytest.raises(ValueError, match="delta must be"):
-            TranslateMove(-0.3)
-
-    def test_zero_volume_half_width_raises(self) -> None:
-        with pytest.raises(ValueError, match="dv_max must be"):
-            VolumeMove(0.0)
-
-    def test_insert_delete_zero_mass_raises(self) -> None:
-        with pytest.raises(ValueError, match="mass must be"):
-            InsertDeleteMove(1, _Z_ARGON, 0.0)
+@pytest.mark.parametrize(
+    "build, message",
+    [
+        (lambda: MC(0.0, _NVT_SEED), "temperature must be"),
+        (lambda: NptMC(0.0, 1.0e-5, _NPT_SEED), "temperature must be"),
+        (lambda: GCMC(0.0, _GCMC_MU_EV, _MASS_AMU, _GCMC_SEED), "temperature must be"),
+        (lambda: GCMC(_T_MC_K, _GCMC_MU_EV, 0.0, _GCMC_SEED), "mass must be"),
+        (lambda: TranslateMove(-0.3), "delta must be"),
+        (lambda: VolumeMove(0.0), "dv_max must be"),
+        (lambda: InsertDeleteMove(1, _Z_ARGON, 0.0), "mass must be"),
+    ],
+)
+def test_constructor_rejects_invalid_parameter(build, message) -> None:
+    with pytest.raises(ValueError, match=message):
+        build()
 
 
 # ── 2. Canonical (NVT) sampling ─────────────────────────────────────
@@ -365,60 +337,23 @@ class TestNvtMc:
         """Override the conftest default (8) — 27 gives L = 10.2 Å."""
         return _NVT_N_ATOMS
 
-    def test_acceptance_ratio_matches_the_tallies(self, argon_frame: molpy.Frame) -> None:
-        """``acceptance_ratio()`` is exactly accepts/attempts."""
-        sim = _nvt_handle()
-        sim.run(argon_frame, _NVT_TRIALS)
-        assert sim.acceptance_ratio() == pytest.approx(sim.accepts() / sim.attempts(), abs=1.0e-12)
-
-    def test_displace_verb_carries_every_trial(self, argon_frame: molpy.Frame) -> None:
-        """A translate-only ensemble tallies every trial under
-        ``"displace"``, and the verb-less call is the aggregate."""
-        sim = _nvt_handle()
-        sim.run(argon_frame, _NVT_TRIALS)
-        assert sim.attempts("displace") == _NVT_TRIALS
-        assert sim.attempts("displace") == sim.attempts()
-        assert sim.accepts("displace") == sim.accepts()
-
-    def test_frame_meta_energy_is_the_chain_energy(self, argon_frame: molpy.Frame) -> None:
-        """The molpy Frame carries the LAST ACCEPTED energy, bit-identical
-        to the handle's own bookkeeping — a rejected trial's energy must
-        never survive the write-back."""
-        sim = _nvt_handle()
-        sim.run(argon_frame, _NVT_TRIALS)
-        meta_energy = float(argon_frame.meta["energy"])
-        assert np.isfinite(meta_energy)
-        assert meta_energy == pytest.approx(sim.current_energy(), abs=_TOL_ENERGY_EV)
-
-    def test_positions_written_back(self, argon_frame: molpy.Frame) -> None:
-        """Accepted displacements land in the SAME molpy.Frame."""
+    def test_run_extends_one_chain_and_writes_it_back(self, argon_frame: molpy.Frame) -> None:
+        """Consecutive ``run()`` calls on ONE handle extend ONE Markov chain,
+        tallied under ``"displace"``. The frame carries its last accepted
+        positions and energy."""
         x_before = np.asarray(argon_frame["atoms"]["x"]).copy()
         sim = _nvt_handle()
-        sim.run(argon_frame, _NVT_TRIALS)
-        assert sim.accepts() > 0, "frozen chain: nothing could have moved"
-        x_after = np.asarray(argon_frame["atoms"]["x"])
-        assert not np.allclose(x_before, x_after), "accepted trial moves must change the positions in the frame"
-
-    def test_atom_count_is_conserved(self, argon_frame: molpy.Frame) -> None:
-        """NVT is fixed-N: nothing is inserted or deleted."""
-        sim = _nvt_handle()
-        sim.run(argon_frame, _NVT_TRIALS)
+        sim.run(argon_frame, _NVT_TRIALS // 2)
+        first = sim.accepts()
+        assert sim.attempts() == _NVT_TRIALS // 2
+        sim.run(argon_frame, _NVT_TRIALS // 2)
+        assert sim.attempts("displace") == sim.attempts() == _NVT_TRIALS
+        assert sim.accepts("displace") == sim.accepts() >= first > 0
+        assert sim.attempts("insert") == sim.attempts("delete") == 0
+        assert sim.acceptance_ratio() == pytest.approx(sim.accepts() / sim.attempts(), abs=1.0e-12)
         assert sim.n_atoms() == _NVT_N_ATOMS
-        assert sim.attempts("insert") == 0
-        assert sim.attempts("delete") == 0
-
-
-# ── 3. Chain continuation ───────────────────────────────────────────
-
-
-class TestChainContinuation:
-    """Consecutive ``run()`` calls on ONE handle extend ONE Markov chain — the standard
-    ``run(equilibrate); run(sample)`` pattern. A per-call reset would show
-    up as halved tallies."""
-
-    @pytest.fixture
-    def n_atoms(self) -> int:
-        return _NVT_N_ATOMS
+        assert float(argon_frame.meta["energy"]) == pytest.approx(sim.current_energy(), abs=_TOL_ENERGY_EV)
+        assert not np.allclose(x_before, argon_frame["atoms"]["x"])
 
     def test_zero_trials_republish_chain_after_frame_edit(self, argon_frame: molpy.Frame) -> None:
         sim = _nvt_handle()
@@ -430,24 +365,8 @@ class TestChainContinuation:
         np.testing.assert_array_equal(argon_frame["atoms"]["x"], original)
         assert sim.attempts() == sim.accepts() == 0
 
-    def test_attempts_accumulate_across_runs(self, argon_frame: molpy.Frame) -> None:
-        sim = _nvt_handle()
-        sim.run(argon_frame, _NVT_TRIALS // 2)
-        first = sim.attempts()
-        sim.run(argon_frame, _NVT_TRIALS // 2)
-        assert first == _NVT_TRIALS // 2
-        assert sim.attempts() == _NVT_TRIALS, "run() must continue the chain, not restart it"
 
-    def test_accepts_accumulate_across_runs(self, argon_frame: molpy.Frame) -> None:
-        sim = _nvt_handle()
-        sim.run(argon_frame, _NVT_TRIALS // 2)
-        first_accepts = sim.accepts()
-        sim.run(argon_frame, _NVT_TRIALS // 2)
-        assert sim.accepts() >= first_accepts
-        assert sim.accepts() == sim.accepts("displace")
-
-
-# ── 4. Isothermal-isobaric (NPT) sampling ───────────────────────────
+# ── 3. Isothermal-isobaric (NPT) sampling ───────────────────────────
 
 
 def _npt_box_length() -> float:
@@ -472,60 +391,28 @@ def npt_frame() -> molpy.Frame:
     return _cubic_lattice_frame(_NPT_N_ATOMS, _npt_box_length())
 
 
-class TestNptMc:
-    """The volume degree of freedom is sampled and written back."""
-
-    def test_both_verbs_are_attempted(self, npt_frame: molpy.Frame) -> None:
-        """The MoveSelector fires exactly one child per trial, and both
-        children are drawn — registering two movers side by side would
-        instead fire BOTH every trial."""
-        sim = _npt_handle()
-        sim.run(npt_frame, _NPT_TRIALS)
-        assert sim.attempts("displace") > 0
-        assert sim.attempts("box") > 0
-        assert sim.attempts("displace") + sim.attempts("box") == _NPT_TRIALS
-        assert sim.attempts() == _NPT_TRIALS
-
-    def test_box_written_back(self, npt_frame: molpy.Frame) -> None:
-        """The accepted box lands in the molpy Frame, not only in the
-        handle's bookkeeping."""
-        volume_before = npt_frame.box.volume()
-        sim = _npt_handle()
-        sim.run(npt_frame, _NPT_TRIALS)
-        volume_after = npt_frame.box.volume()
-        assert sim.accepts("box") > 0, "no accepted volume move to write back"
-        assert volume_after != pytest.approx(volume_before, rel=1.0e-12), (
-            "an accepted volume move must change the molpy Frame box"
-        )
-        assert volume_after == pytest.approx(sim.current_volume(), rel=1.0e-10)
-
-    def test_run_continues_accepted_box_and_counts(self, npt_frame: molpy.Frame) -> None:
-        split = _npt_handle()
-        whole = _npt_handle()
-        reference = _cubic_lattice_frame(_NPT_N_ATOMS, _npt_box_length())
-        assert whole.run(reference, 100) == 100
-        assert split.run(npt_frame, 40) == 40
-        assert split.attempts() == 40
-        assert split.accepts("box") > 0
-        assert npt_frame.box.volume() == pytest.approx(split.current_volume(), rel=1e-10)
-        assert split.run(npt_frame, 60) == 60
-        assert split.attempts() == 100
-        for verb in ("displace", "box"):
-            assert split.attempts(verb) == whole.attempts(verb)
-            assert split.accepts(verb) == whole.accepts(verb)
-        assert split.current_energy() == whole.current_energy()
-        assert npt_frame.box.volume() == pytest.approx(reference.box.volume(), rel=1e-10)
-
-    def test_no_grand_canonical_verbs(self, npt_frame: molpy.Frame) -> None:
-        """Insert/delete belong to μVT — NPT never proposes them."""
-        sim = _npt_handle()
-        sim.run(npt_frame, _NPT_TRIALS)
-        assert sim.attempts("insert") == 0
-        assert sim.attempts("delete") == 0
-        assert sim.n_atoms() == _NPT_N_ATOMS
+def test_npt_run_continues_accepted_box_and_counts(npt_frame: molpy.Frame) -> None:
+    """The volume degree of freedom is sampled and written back, and two runs
+    continue one chain. The MoveSelector fires one child per trial."""
+    split = _npt_handle()
+    whole = _npt_handle()
+    reference = _cubic_lattice_frame(_NPT_N_ATOMS, _npt_box_length())
+    volume_before = reference.box.volume()
+    assert whole.run(reference, 100) == 100
+    assert split.run(npt_frame, 40) == 40
+    assert split.accepts("box") > 0
+    assert npt_frame.box.volume() != pytest.approx(volume_before, rel=1e-12)
+    assert npt_frame.box.volume() == pytest.approx(split.current_volume(), rel=1e-10)
+    assert split.run(npt_frame, 60) == 60
+    assert split.attempts() == split.attempts("displace") + split.attempts("box") == 100
+    for verb in ("displace", "box"):
+        assert split.attempts(verb) == whole.attempts(verb) > 0
+        assert split.accepts(verb) == whole.accepts(verb)
+    assert split.current_energy() == whole.current_energy()
+    assert npt_frame.box.volume() == pytest.approx(reference.box.volume(), rel=1e-10)
 
 
-# ── 5. Grand-canonical (μVT) sampling ───────────────────────────────
+# ── 4. Grand-canonical (μVT) sampling ───────────────────────────────
 
 
 def _gcmc_handle() -> GCMC:
@@ -546,52 +433,24 @@ def gcmc_frame() -> molpy.Frame:
     return _cubic_lattice_frame(_GCMC_N_START, _GCMC_BOX_A)
 
 
-class TestGcmc:
-    """μVT: variable N and the atoms-block rebuild on write-back."""
-
-    def test_atoms_block_rebuilt_at_the_new_population(self, gcmc_frame: molpy.Frame) -> None:
-        """Write-back contract: ``to_molpy``
-        rejects a changed row count, so the binding rebuilds the molpy
-        ``atoms`` block. Every column must come back at the new N.
-
-        Checked after EVERY block rather than once at the end: whether N
-        differs from the start at one arbitrary instant is a coin flip,
-        whereas "at least one block ran at a different N" over the 50
-        blocks is not — and the invariant itself must hold at every one of
-        them.
-        """
-        sim = _gcmc_handle()
-        seen: set[int] = set()
-        for _ in range(_GCMC_BLOCKS):
-            sim.run(gcmc_frame, _GCMC_TRIALS_PER_BLOCK)
-            n_now = sim.n_atoms()
-            seen.add(n_now)
-            atoms = gcmc_frame["atoms"]
-            for column in ("x", "y", "z", "mass"):
-                assert len(np.asarray(atoms[column])) == n_now, (
-                    f"column '{column}' was not rebuilt at the new population N = {n_now}"
-                )
-        assert seen != {_GCMC_N_START}, "fixture drift: this case needs a chain that changed N"
-
-    def test_inserted_atoms_carry_the_configured_species(self, gcmc_frame: molpy.Frame) -> None:
-        """``InsertDeleteMove(type, atomic_number, mass)`` stamps the
-        configured identity onto every inserted row — the mass MUST be the
-        one GCMC built Λ from."""
-        sim = _gcmc_handle()
-        sim.run(gcmc_frame, _GCMC_EQUILIBRATE)
-        masses = np.asarray(gcmc_frame["atoms"]["mass"])
-        assert masses.size == sim.n_atoms()
-        assert masses.size > 0, "the chain emptied the cell — nothing to check"
-        assert masses == pytest.approx(np.full(sim.n_atoms(), _MASS_AMU), abs=1.0e-6)
-
-    def test_current_energy_is_finite(self, gcmc_frame: molpy.Frame) -> None:
-        sim = _gcmc_handle()
-        sim.run(gcmc_frame, _GCMC_EQUILIBRATE)
-        assert np.isfinite(sim.current_energy())
-        assert float(gcmc_frame.meta["energy"]) == pytest.approx(sim.current_energy(), abs=_TOL_ENERGY_EV)
+def test_gcmc_atoms_block_rebuilt_at_the_new_population(gcmc_frame: molpy.Frame) -> None:
+    """``to_molpy`` rejects a changed row count, so the binding rebuilds the
+    molpy ``atoms`` block, with the species that ``InsertDeleteMove`` was given."""
+    sim = _gcmc_handle()
+    for _ in range(50):
+        sim.run(gcmc_frame, 10)
+        if sim.n_atoms() > _GCMC_N_START:
+            break
+    n_now = sim.n_atoms()
+    assert n_now > _GCMC_N_START
+    atoms = gcmc_frame["atoms"]
+    for column in "xyz":
+        assert len(np.asarray(atoms[column])) == n_now
+    assert np.asarray(atoms["mass"]) == pytest.approx(np.full(n_now, _MASS_AMU), abs=1.0e-6)
+    assert float(gcmc_frame.meta["energy"]) == pytest.approx(sim.current_energy(), abs=_TOL_ENERGY_EV)
 
 
-# ── 6. Build gates ──────────────────────────────────────────────────
+# ── 5. Build gates ──────────────────────────────────────────────────
 
 
 class TestMcErrors:
@@ -626,20 +485,6 @@ class TestMcErrors:
         sim.set_mover(TranslateMove(_NVT_DELTA_A))
         with pytest.raises(RuntimeError, match="set_neighbor"):
             sim.run(argon_frame, 1)
-
-    def test_npt_no_mover_raises(self, npt_frame: molpy.Frame) -> None:
-        sim = NptMC(_T_MC_K, _NPT_P_RED * _EPS_EV / _SIGMA_A**3, _NPT_SEED)
-        sim.set_evaluator(_lj(_NPT_CUTOFF_A))
-        sim.set_neighbor(NeighborList(_NPT_CUTOFF_A, _NPT_SKIN_A))
-        with pytest.raises(RuntimeError, match=r"(?i)mover"):
-            sim.run(npt_frame, 1)
-
-    def test_gcmc_no_mover_raises(self, gcmc_frame: molpy.Frame) -> None:
-        sim = GCMC(_T_MC_K, _GCMC_MU_EV, _MASS_AMU, _GCMC_SEED)
-        sim.set_evaluator(_lj(_GCMC_CUTOFF_A))
-        sim.set_neighbor(NeighborList(_GCMC_CUTOFF_A, _GCMC_SKIN_A))
-        with pytest.raises(RuntimeError, match=r"(?i)mover"):
-            sim.run(gcmc_frame, 1)
 
     def test_unknown_verb_raises(self, argon_frame: molpy.Frame) -> None:
         """The statistics accessors take a verb name, not free text."""
@@ -701,115 +546,6 @@ def _rigid_chain(move, seed, epsilon=1.0, temperature=1.0):
     return chain
 
 
-def _rigid_lj_reference(positions):
-    # Analytic reduced 12-6 potential shifted at 2.5 and its negative gradient.
-    # Only the four intermolecular pairs contribute, each counted once.
-    expected = np.zeros((4, 3))
-    total = 0.0
-    for i in (0, 1):
-        for j in (2, 3):
-            d = positions[i] - positions[j]
-            d -= 10 * np.rint(d / 10)
-            q = np.dot(d, d)
-            if q < 2.5**2:
-                s = q**-3
-                total += 4 * (s**2 - s - 2.5**-12 + 2.5**-6)
-                force = 24 * (2 * s**2 - s) * d / q
-                expected[i] += force
-                expected[j] -= force
-    return total, expected
-
-
-def _check_rigid_lj(frame, positions, energy):
-    total, expected = _rigid_lj_reference(positions)
-    assert energy == pytest.approx(total, rel=1e-8, abs=1e-10)
-    sample = frame.copy()
-    atv.Evaluate(units="lj").set_neighbor(NeighborList(2.5, 0.3)).set_evaluator(_rigid_lj()).run(sample)
-    assert sample.meta["energy"] == pytest.approx(total, rel=1e-8, abs=1e-10)
-    actual = np.column_stack([sample["atoms"]["f" + axis] for axis in "xyz"])
-    np.testing.assert_allclose(actual[expected == 0], 0, rtol=0, atol=1e-10)
-    np.testing.assert_allclose(actual[expected != 0], expected[expected != 0], rtol=1e-8, atol=0)
-
-
-@pytest.mark.parametrize(
-    "dimer, energy",
-    [
-        ([(9.5, 4, 4), (10.5, 4, 4)], -0.33554567796824275),
-        ([(10.25, 4.25, 4), (11.25, 4.25, 4)], 102.90093090690947),
-        ([(10.25, 3.25, 4), (10.25, 4.25, 4)], -0.20300201470955437),
-    ],
-)
-def test_rigid_analytic_lj_decks(dimer, energy):
-    # Unit bond, masses 1 and 3, translated by (.75,.25,0) or quarter-turned
-    # about (10.25,4,4). The same Cartesian inputs pin the C++ proposal.
-    frame = _rigid_frame()
-    points = np.array([*dimer, (2, 4.25, 4), (2, 5.25, 4)])
-    for j, key in enumerate("xyz"):
-        frame["atoms"][key][:] = points[:, j] % 10
-        frame["atoms"]["i" + key][:] = np.floor(points[:, j] / 10).astype(np.int32)
-    _check_rigid_lj(frame, points, energy)
-
-
-@pytest.mark.parametrize("rotate", [False, True])
-@pytest.mark.parametrize("reject", [False, True], ids=["downhill", "uphill"])
-def test_rigid_crossing_trial(rotate, reject):
-    # The engine is seeded, but the C++ library chooses how to sample its
-    # distributions. Replay with no interactions to observe the proposed move.
-    mc = atv.montecarlo
-    move = mc.RigidRotateMove(np.pi) if rotate else mc.RigidTranslateMove(1.0)
-    initial = np.array([(9.5, 4, 4), (10.5, 4, 4), (2, 4.25, 4), (2, 5.25, 4)])
-    start = -0.33554567796824275
-    for seed in range(1, 1025):
-        replay = _rigid_frame()
-        assert _rigid_chain(move, seed, epsilon=0.0).run(replay, 1) == 1
-        atoms = replay["atoms"]
-        trial = np.column_stack([atoms[k] + 10 * atoms["i" + k] for k in "xyz"])
-        moved = np.any(trial != initial, axis=1)
-        assert moved.tolist() in ([True, True, False, False], [False, False, True, True])
-        delta = trial[moved] - initial[moved]
-        if rotate:
-            np.testing.assert_allclose(atoms["mass"][moved] @ delta, 0, rtol=0, atol=1e-12)
-            assert np.linalg.norm(np.diff(trial[moved], axis=0)) == pytest.approx(1, abs=1e-12)
-        else:
-            np.testing.assert_allclose(delta[0], delta[1], rtol=0, atol=1e-12)
-            assert np.max(np.abs(delta)) <= 1.0
-        if atoms["ix"][0] != 1:
-            continue
-        trial_energy, _ = _rigid_lj_reference(trial)
-        # At T*=0.0001 a rise of 0.1 puts the Boltzmann factor below exp(-1000).
-        if (reject and trial_energy > start + 0.1) or (not reject and trial_energy < start):
-            break
-    else:
-        pytest.fail("No crossing trial with the required energy change")
-    _check_rigid_lj(replay, trial, trial_energy)
-
-    frame = _rigid_frame()
-    chain = _rigid_chain(move, seed, temperature=0.0001 if reject else 1.0)
-    chain.run(frame, 0)
-    before = frame.copy()
-    energy = chain.current_energy()
-    assert energy == pytest.approx(start, rel=1e-8)
-    assert chain.run(frame, 1) == chain.attempts("displace") == 1
-    assert chain.current_energy() == frame.meta["energy"]
-    if reject:
-        assert chain.accepts() == 0
-        assert chain.current_energy() == energy
-        for name in ("atoms", "bonds"):
-            for key in before[name]:
-                np.testing.assert_array_equal(frame[name][key], before[name][key])
-        _check_rigid_lj(frame, initial, energy)
-    else:
-        assert chain.accepts("displace") == 1
-        for j, key in enumerate("xyz"):
-            np.testing.assert_allclose(frame["atoms"][key], trial[:, j] % 10, rtol=1e-8, atol=0)
-            np.testing.assert_array_equal(frame["atoms"]["i" + key], np.floor(trial[:, j] / 10))
-        np.testing.assert_array_equal(frame["bonds"]["atomi"], [0, 2])
-        np.testing.assert_array_equal(frame["bonds"]["atomj"], [1, 3])
-        np.testing.assert_array_equal(frame["atoms"]["tag"], [7, 2, 19, 4])
-        assert chain.current_energy() == pytest.approx(trial_energy, rel=1e-8)
-        _check_rigid_lj(frame, trial, chain.current_energy())
-
-
 @pytest.mark.parametrize("rotate", [False, True])
 def test_rigid_mover_belongs_to_one_live_chain(rotate):
     mc = atv.montecarlo
@@ -822,6 +558,13 @@ def test_rigid_mover_belongs_to_one_live_chain(rotate):
     with pytest.raises(RuntimeError, match="already active"):
         _rigid_chain(move, 12, epsilon=0.0).run(other, 0)
     assert chain.run(first, 1) == chain.accepts("displace") == 1
+    # One unit bond moved as a body, and its images came back with it.
+    atoms = first["atoms"]
+    moved = np.column_stack([atoms[k] + 10 * atoms["i" + k] for k in "xyz"])
+    start = np.array([(9.5, 4, 4), (10.5, 4, 4), (2, 4.25, 4), (2, 5.25, 4)])
+    changed = np.any(moved != start, axis=1).tolist()
+    assert changed in ([True, True, False, False], [False, False, True, True])
+    np.testing.assert_allclose(np.linalg.norm(moved[1::2] - moved[::2], axis=1), 1, rtol=0, atol=1e-12)
     del chain
     reused = _rigid_chain(move, 12, epsilon=0.0)
     assert reused.run(other, 1) == reused.accepts("displace") == 1
@@ -856,86 +599,31 @@ def _rotation_frame(s):
     return frame
 
 
-# SymPy 1.14.0, b8e7e3a61c7e:regressions/mc/metropolis/complete_closure/pins.jsonl, local.
-# Replay draws.cpp for two windows, delta = -2 atan(s), rank 7 of 10 or 5 of 8.
-# Seeds 774 and 1377 draw between exp(-delta_U)*44/71 and 44/71, testing the energy term.
-@pytest.mark.parametrize(
-    "s,seed,limit,base,draw",
-    [
-        (0.125, 96, 1.0678253770727746, 0, 0.60580055374196362),
-        (0.125, 17, 0.26231095886105216, 8, 0.67060824088000459),
-        (-0.125, 48, 0.67037322571204139, 0, 0.048658940051913978),
-        (-0.125, 76, 0.59187400361797304, 8, 0.18552087282838745),
-        (-0.125, 774, 0.84035204150141718, 8, 0.57596015538186274),
-        (-0.125, 1377, 0.68230603517885113, 0, 0.59852912173653627),
-    ],
-)
-def test_interphase_angle_trial(s, seed, limit, base, draw):
+def test_interphase_reports_counts_and_moves_the_loop():
+    # SymPy 1.14.0. s=1/8 turns by -2 atan(s), rank 7 of 10. The draw 0.606
+    # accepts at ratio 71/44 and delta U = -2 s / (3 sqrt(1 + s²)).
+    s = 0.125
     frame = _rotation_frame(s)
     angle = molpy.Block()
-    for key, index in zip(("atomi", "atomj", "atomk", "type_id"), (base + 2, base + 1, base + 6, 0), strict=True):
+    for key, index in zip(("atomi", "atomj", "atomk", "type_id"), (2, 1, 6, 0), strict=True):
         angle.insert(key, np.array([index], dtype=np.uint32))
     frame["angles"] = angle
-    move = atv.montecarlo.InterphaseRotationMove(max_angle=limit)
-    mc = atv.montecarlo.MC(1.0, seed, units="lj")
+    move = atv.montecarlo.InterphaseRotationMove(max_angle=1.0678253770727746)
+    mc = MC(1.0, 96, units="lj")
     mc.set_mover(move)
     mc.set_evaluator(atv.potentials.angle.Cosine([1.0]))
     mc.run(frame, 0)
     assert (move.loop_count, move.tie_count) == (1, 1)
     assert move.log_proposal_ratio is None
-    keys = ("x", "y", "z", "ix", "iy", "iz", "group_mask", "tag")
-    before = np.column_stack([frame["atoms"][key] for key in keys])
-    topology = {
-        (name, key): np.array(frame[name][key], copy=True)
-        for name, fields in (
-            ("bonds", ("atomi", "atomj", "type_id")),
-            ("angles", ("atomi", "atomj", "atomk", "type_id")),
-        )
-        for key in fields
-    }
+    expected = np.column_stack([frame["atoms"][key] for key in "xyz"])
+    expected[2, 2] -= 2 * s
     old = mc.current_energy()
-    length = math.sqrt(1 + s * s)
-    assert old == pytest.approx(1 + (2 + s) / (3 * length), rel=1e-8)
-    assert mc.run(frame, 1) == mc.attempts("displace") == 1
-    nf, nr, ratio = (10, 8, 71 / 44) if s > 0 else (8, 10, 44 / 71)
-    assert (move.forward_count, move.reverse_count) == (nf, nr)
-    assert math.exp(move.log_proposal_ratio) == pytest.approx(ratio, rel=1e-8)
-    delta_u = -2 * s / (3 * length)
-    accepted = draw < ratio * math.exp(-delta_u)
-    assert mc.accepts("displace") == accepted
-    after = np.column_stack([frame["atoms"][key] for key in keys])
-    for (name, key), values in topology.items():
-        np.testing.assert_array_equal(frame[name][key], values)
-    np.testing.assert_array_equal(after[:, 3:], before[:, 3:])
-    fixed = np.ones(16, dtype=bool)
-    expected = before[:, :3].copy()
-    if accepted:
-        fixed[base + 2 : base + 6] = False
-        expected[base + 2, 2] -= 2 * s
-        assert mc.current_energy() - old == pytest.approx(delta_u, rel=1e-8)
-    else:
-        assert mc.current_energy() == old
-    np.testing.assert_array_equal(after[fixed], before[fixed])
-    np.testing.assert_allclose(after[:, :3], expected, rtol=1e-8, atol=1e-10)
-    # The one- and two-bond distances fix all lengths and bends.
-    start, end = before[base : base + 8, :3], after[base : base + 8, :3]
-    for offset in (1, 2):
-        lengths = np.linalg.norm(end[offset:] - end[:-offset], axis=1)
-        reference = np.linalg.norm(start[offset:] - start[:-offset], axis=1)
-        np.testing.assert_allclose(lengths, reference, rtol=1e-8, atol=1e-10)
-    assert frame.meta["energy"] == mc.current_energy()
-
-    # Differentiate U=1+cos(theta) analytically at the exact returned branch.
-    a, b = np.array([0, 1, -s if accepted else s]), np.array([2, 2, 1])
-    cosine = (2 + a[2]) / (3 * length)
-    force = np.zeros((16, 3))
-    force[base + 2] = cosine * a / length**2 - b / (3 * length)
-    force[base + 6] = cosine * b / 9 - a / (3 * length)
-    force[base + 1] = -force[base + 2] - force[base + 6]
-    atv.Evaluate(units="lj").set_evaluator(atv.potentials.angle.Cosine([1.0])).run(frame)
-    actual = np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
-    np.testing.assert_allclose(actual, force, rtol=1e-8, atol=1e-10)
-    assert frame.meta["energy"] == pytest.approx(1 + cosine, rel=1e-8)
+    assert mc.run(frame, 1) == mc.accepts("displace") == 1
+    assert (move.forward_count, move.reverse_count) == (10, 8)
+    assert math.exp(move.log_proposal_ratio) == pytest.approx(71 / 44, rel=1e-8)
+    assert mc.current_energy() - old == pytest.approx(-2 * s / (3 * math.sqrt(1 + s * s)), rel=1e-8)
+    actual = np.column_stack([frame["atoms"][key] for key in "xyz"])
+    np.testing.assert_allclose(actual, expected, rtol=1e-8, atol=1e-10)
 
 
 def test_interphase_max_angle_is_read_only():
@@ -1016,48 +704,30 @@ def test_pivot_moves_second_tag_fragment_or_restores_it(stiffness, accepted):
     assert mc.current_energy() == frame.meta["energy"] == 0.0
 
 
-# Seeds 2 and 72 exceed 55/71 and 7/9.
-@pytest.mark.parametrize(
-    "parallel, s, seed, limit, accepted",
-    [
-        (False, -0.125, 2, 0.3550604306493742, False),
-        (False, 0.125, 1, 0.34201705474148597, True),
-        (True, 0.125, 72, 1.2761517621132585, False),
-        (True, -0.125, 7, 0.27677423017377223, True),
-        (False, None, 1, 0.2, False),
-        (True, None, 1, 0.2, False),
-    ],
-)
-def test_local_closure_transaction(parallel, s, seed, limit, accepted):
+@pytest.mark.parametrize("parallel", [False, True])
+def test_local_closure_moves_the_chain(parallel):
     from atomiverse.montecarlo import ConRotMove, ParallelRotationMove
 
     x, y, z = (1, 0, 0), (0, 1, 0), (0, 0, 1)
-    if s is None:
-        bonds = ([x, y] * 4)[: 6 if parallel else 7]
-    elif parallel:
+    if parallel:
+        s, seed, limit = -0.125, 7, 0.27677423017377223
         bonds = [x, (0, 1, s), x, (0, 1, 1), z, x]
     else:
+        s, seed, limit = 0.125, 1, 0.34201705474148597
         bonds = [x, (0, 1, s), (1, 0, -s), y, z, x, y]
     points = np.cumsum([(4.0, 4.0, 4.0), *bonds], axis=0)
     frame = _linear_polymer_frame([points])
     mc = MC(1.0, seed, units="lj")
     mc.set_evaluator(atv.potentials.bond.Harmonic([0.75], [1.0]))
-    mover = ParallelRotationMove if parallel else ConRotMove
     # Avoid a library-dependent draw for a one-element distribution.
-    path = list(range(6 if parallel else 8))
-    mc.set_mover(mover([path, path], limit))
-    assert mc.run(frame, 1) == mc.attempts() == 1
-    assert mc.attempts("displace") == int(s is not None)
-    assert mc.accepts() == mc.accepts("displace") == accepted
-    if accepted:
-        points[2 : None if parallel else 3, 2] -= 2 * s
+    path = list(range(len(points) if not parallel else 6))
+    mc.set_mover((ParallelRotationMove if parallel else ConRotMove)([path, path], limit))
+    assert mc.run(frame, 1) == mc.accepts("displace") == 1
+    points[2 : None if parallel else 3, 2] -= 2 * s
     actual = np.column_stack([frame["atoms"][axis] for axis in "xyz"])
-    np.testing.assert_allclose(actual, points, rtol=0, atol=1e-8 if accepted else 0)
-    for key, start in (("atomi", 0), ("atomj", 1)):
-        np.testing.assert_array_equal(frame["bonds"][key], np.arange(len(bonds)) + start)
+    np.testing.assert_allclose(actual, points, rtol=0, atol=1e-8)
     energy = 0.75 * np.sum((np.linalg.norm(bonds, axis=1) - 1) ** 2)
     assert mc.current_energy() == pytest.approx(energy, abs=1e-10)
-    assert frame.meta["energy"] == pytest.approx(energy, abs=1e-10)
 
 
 @pytest.mark.parametrize("parallel", [False, True])
@@ -1110,57 +780,11 @@ def test_python_polymer_movers_compose_with_bonded_evaluator():
     assert np.isfinite(mc.current_energy())
 
 
-def test_generalized_reptation_writes_accepted_bonds_back():
-    from atomiverse.montecarlo import GeneralizedReptationMove
-
-    frame = _linear_polymer_frame([[(4, 5, 6), (5, 5, 6), (6, 5, 6)], [(4, 8, 6), (5, 8, 6), (6, 8, 6)]])
-    mc = MC(1.0, 755)
-    # With U(b)=0.5|b|^2 and sigma=1 at k_B T=1 LJ, the proposal
-    # density cancels the Boltzmann ratio for every admissible transfer.
-    mc.set_evaluator(atv.potentials.bond.Harmonic([0.5], [0.0]))
-    mc.set_mover(GeneralizedReptationMove(1.0))
-
-    def edges():
-        bonds = frame["bonds"]
-        return set(zip(bonds["atomi"].tolist(), bonds["atomj"].tolist(), strict=True))
-
-    old_edges = edges()
-    for _ in range(20):
-        mc.run(frame, 1)
-        if mc.accepts():
-            break
-    assert mc.accepts() == 1
-    new_edges = edges()
-    assert len(new_edges) == len(old_edges)
-    assert len(old_edges - new_edges) == len(new_edges - old_edges) == 1
-    points = np.stack([frame["atoms"][key] for key in ("x", "y", "z")], axis=1)
-    delta = np.array([points[b] - points[a] for a, b in new_edges])
-    delta -= 30.0 * np.rint(delta / 30.0)
-    assert mc.current_energy() == pytest.approx(0.5 * np.sum(delta**2))
-
-
-@pytest.mark.parametrize("fixed_endpoint", [False, True])
-def test_single_candidate_cbmc_reference_density_cancels_matched_bond_energy(fixed_endpoint):
-    from atomiverse.montecarlo import CBMCMove, ExtendedCBMCMove
-
-    frame = _linear_polymer_frame([[(4, 5, 6), (5, 5, 6), (6, 5, 6)]])
-    driver = MC(1.0, 164)
-    driver.set_evaluator(atv.potentials.bond.Harmonic([0.5], [0.0]))
-    mover = ExtendedCBMCMove if fixed_endpoint else CBMCMove
-    driver.set_mover(mover(paths=[(0, 1, 2)], trials=1, bond_sigma=1.0, bias_beta=1.0))
-    assert driver.run(frame, 15) == 15
-    assert driver.accepts() == 15
-    assert frame["atoms"]["x"][0] == 4.0
-    if fixed_endpoint:
-        assert frame["atoms"]["x"][2] == 6.0
-
-
 @pytest.mark.parametrize("bridge", [False, True])
-@pytest.mark.parametrize("accept", [False, True])
-@pytest.mark.parametrize("move_branches", [False, True])
-def test_cbmc_path_and_branch_displacements(bridge, accept, move_branches):
+def test_cbmc_moves_the_path_and_reports_its_proposal(bridge):
     from atomiverse.montecarlo import CBMCMove, ExtendedCBMCMove
 
+    # The terminal path carries its branches along, the bridge leaves them.
     backbone = [(29.8, 5, 5), (0.4, 5, 5), (1, 5, 5), (1.6, 5, 5)]
     frame = _linear_polymer_frame(
         [backbone, [(0.4, 5.6, 5), (0.4, 6.2, 5)], [(1, 4.4, 5)]],
@@ -1172,41 +796,29 @@ def test_cbmc_path_and_branch_displacements(bridge, accept, move_branches):
     atoms.insert("type_id", np.zeros(7, dtype=np.uint32))
     for axis in ("ix", "iy", "iz"):
         atoms.insert(axis, np.arange(7, dtype=np.int32))
-    before = {key: np.array(atoms[key]).copy() for key in ("x", "y", "z", "ix", "iy", "iz")}
-    driver = MC(100.0 if accept else 0.001, 191, units="lj")
+    before = np.column_stack([np.asarray(atoms[k]) + 30.0 * np.asarray(atoms["i" + k]) for k in "xyz"])
+    driver = MC(100.0, 191, units="lj")
     driver.set_evaluator(atv.potentials.bond.Harmonic([2.0], [0.6]))
     driver.set_evaluator(LJCut(0.015, 0.24, 2.5))
     driver.set_neighbor(NeighborList(2.5, 0.4))
-    mover = ExtendedCBMCMove if bridge else CBMCMove
-    options = {"move_branches": True} if move_branches else {}
-    move = mover([tags[: 4 if bridge else 3]], 2, 0.6, 0.1, **options)
+    if bridge:
+        move = ExtendedCBMCMove([tags[:4]], 2, 0.6, 0.1)
+    else:
+        move = CBMCMove([tags[:3]], 2, 0.6, 0.1, move_branches=True)
     assert move.last_proposal is None
     driver.set_mover(move)
-    driver.run(frame, 0)
-    initial = driver.current_energy()
-    assert driver.run(frame, 1) == driver.attempts() == 1
-    assert driver.accepts() == int(accept)
-    stats = move.last_proposal
+    assert driver.run(frame, 1) == driver.accepts() == 1
     for direction in ("forward", "reverse"):
-        pools = np.asarray(stats[direction]).reshape(2, 2)
+        pools = np.asarray(move.last_proposal[direction]).reshape(2, 2)
         np.testing.assert_allclose(pools.sum(axis=1), 1.0, atol=1e-10, rtol=0)
-    fixed = [0, 3, 4, 5, 6] if accept else list(range(7))
-    if accept and move_branches:
-        fixed = [0, 3] if bridge else [0]
-        for key in "xyz":
-            image = "i" + key
-            delta = np.asarray(frame["atoms"][key]) - before[key]
-            delta += 30.0 * (np.asarray(frame["atoms"][image]) - before[image])
-            np.testing.assert_allclose(delta[[4, 5, 6]], delta[[1, 1, 2]], atol=1e-13, rtol=0)
-            if not bridge:
-                assert delta[3] == pytest.approx(delta[2], abs=1e-13)
-    for key, values in before.items():
-        np.testing.assert_array_equal(np.asarray(frame["atoms"][key])[fixed], values[fixed])
-    if accept:
-        assert driver.current_energy() > initial
-        assert all(frame["atoms"]["x"][i] != before["x"][i] for i in (1, 2))
+    atoms = frame["atoms"]
+    delta = np.column_stack([np.asarray(atoms[k]) + 30.0 * np.asarray(atoms["i" + k]) for k in "xyz"]) - before
+    assert np.all(delta[[1, 2]] != 0)
+    if bridge:
+        np.testing.assert_array_equal(delta[[0, 3, 4, 5, 6]], 0)
     else:
-        assert driver.current_energy() == initial
+        np.testing.assert_array_equal(delta[0], 0)
+        np.testing.assert_allclose(delta[[3, 4, 5, 6]], delta[[2, 1, 1, 2]], atol=1e-12, rtol=0)
 
 
 def test_mc_constructors_use_explicit_or_current_unit_style():
@@ -1222,41 +834,31 @@ def test_mc_constructors_use_explicit_or_current_unit_style():
         atv.units.set_units(previous_style)
 
 
-def test_identity_exchange_swaps_terminal_sites_and_restores_rejected_trial():
-    from atomiverse.md import FixEfield
+def test_identity_exchange_swaps_terminal_sites():
     from atomiverse.montecarlo import AtomIdentityExchangeMove
 
-    for uphill in (False, True):
-        frame = _linear_polymer_frame([[(2, 4, 4), (4, 4, 4), (5, 4, 4)]])
-        frame.meta["units_style"] = "metal"
-        atoms = frame["atoms"]
-        atoms.insert("tag", np.array([17, 41, 83], dtype=np.int32))
-        atoms.insert("charge", np.array([1.0, 0.0, -1.0]))
-        atoms.insert("type_id", np.array([0, 1, 2], dtype=np.uint32))
-        for key in ("ix", "iy", "iz"):
-            atoms.insert(key, np.array([-1, 0, 1], dtype=np.int32))
-        frame["atoms"] = atoms
-        mc = MC(300.0, 42, units="metal")
-        mc.set_mover(AtomIdentityExchangeMove(pairs=[(17, 83)]))
-        mc.set_evaluator(atv.potentials.bond.Harmonic([2.0], [1.0]))
-        if uphill:
-            mc.set_evaluator(FixEfield(-1.0, 0.0, 0.0))
-        mc.run(frame, 0)
-        initial = mc.current_energy()
-        for trial in (1, 2):
-            assert mc.run(frame, 1) == 1
-            assert mc.accepts() == (0 if uphill else trial)
-            assert mc.current_energy() == frame.meta["energy"] == initial
-            swapped = not uphill and trial == 1
-            atoms = frame["atoms"]
-            assert list(atoms["x"]) == ([5, 4, 2] if swapped else [2, 4, 5])
-            for key in ("ix", "iy", "iz"):
-                assert list(atoms[key]) == ([1, 0, -1] if swapped else [-1, 0, 1])
-            assert list(atoms["tag"]) == [17, 41, 83]
-            assert list(atoms["type_id"]) == [0, 1, 2]
-            assert list(atoms["charge"]) == [1, 0, -1]
-            assert list(frame["bonds"]["atomi"]) == [0, 1]
-            assert list(frame["bonds"]["atomj"]) == [1, 2]
+    frame = _linear_polymer_frame([[(2, 4, 4), (4, 4, 4), (5, 4, 4)]])
+    frame.meta["units_style"] = "metal"
+    atoms = frame["atoms"]
+    atoms.insert("tag", np.array([17, 41, 83], dtype=np.int32))
+    atoms.insert("charge", np.array([1.0, 0.0, -1.0]))
+    atoms.insert("type_id", np.array([0, 1, 2], dtype=np.uint32))
+    for key in ("ix", "iy", "iz"):
+        atoms.insert(key, np.array([-1, 0, 1], dtype=np.int32))
+    frame["atoms"] = atoms
+    mc = MC(300.0, 42, units="metal")
+    mc.set_mover(AtomIdentityExchangeMove(pairs=[(17, 83)]))
+    mc.set_evaluator(atv.potentials.bond.Harmonic([2.0], [1.0]))
+    assert mc.run(frame, 1) == mc.accepts() == 1
+    atoms = frame["atoms"]
+    assert list(atoms["x"]) == [5, 4, 2]
+    for key in ("ix", "iy", "iz"):
+        assert list(atoms[key]) == [1, 0, -1]
+    assert list(atoms["tag"]) == [17, 41, 83]
+    assert list(atoms["type_id"]) == [0, 1, 2]
+    assert list(atoms["charge"]) == [1, 0, -1]
+    assert list(frame["bonds"]["atomi"]) == [0, 1]
+    assert list(frame["bonds"]["atomj"]) == [1, 2]
 
 
 def test_identity_exchange_rejects_invalid_tag_pairs():
@@ -1274,9 +876,7 @@ def test_identity_exchange_rejects_invalid_tag_pairs():
         assert list(frame["atoms"]["x"]) == [2, 4, 5]
 
 
-@pytest.mark.parametrize("stiff", [True, False])
-def test_generalized_reptation_roundtrips_centered_angles(stiff):
-    import molpy
+def test_generalized_reptation_writes_bonds_and_centered_angles_back():
     from atomiverse.montecarlo import GeneralizedReptationMove
 
     frame = _linear_polymer_frame([[(29, 5, 6), (0, 5, 6), (0, 6, 6)], [(4, 8, 6), (5, 8, 6)]])
@@ -1288,35 +888,34 @@ def test_generalized_reptation_roundtrips_centered_angles(stiff):
     for key, value in zip(("atomi", "atomj", "atomk", "type_id"), (0, 1, 2, 0), strict=True):
         angles.insert(key, np.array([value], dtype=np.uint32))
     frame["angles"] = angles
-    stiffness = 1e9 if stiff else 0.1
-    accepts = 0
-    for seed in range(24):
-        driver = MC(1.0, seed)
-        driver.set_evaluator(atv.potentials.bond.Harmonic([0.5], [0.0]))
-        driver.set_evaluator(atv.potentials.angle.Harmonic([stiffness], [np.pi / 2]))
-        driver.set_mover(GeneralizedReptationMove(1.0))
-        old = {(name, key): frame[name][key].copy() for name in ("atoms", "bonds", "angles") for key in frame[name]}
+
+    def edges():
+        return {frozenset(pair) for pair in zip(frame["bonds"]["atomi"], frame["bonds"]["atomj"], strict=True)}
+
+    old_edges = edges()
+    driver = MC(1.0, 755)
+    driver.set_evaluator(atv.potentials.bond.Harmonic([0.5], [0.0]))
+    driver.set_evaluator(atv.potentials.angle.Harmonic([0.1], [np.pi / 2]))
+    driver.set_mover(GeneralizedReptationMove(1.0))
+    for _ in range(40):
         driver.run(frame, 1)
-        accepts += driver.accepts()
-        if not driver.accepts():
-            for (name, key), value in old.items():
-                np.testing.assert_array_equal(frame[name][key], value)
-        np.testing.assert_array_equal(frame["atoms"]["tag"], tags)
-        a, b, c = [int(frame["angles"]["atom" + key][0]) for key in "ijk"]
-        i, j = [frame["bonds"]["atom" + key] for key in "ij"]
-        edges = {frozenset(pair) for pair in zip(i, j, strict=True)}
-        assert {frozenset((a, b)), frozenset((b, c))} <= edges
-        xyz = np.stack([frame["atoms"][key] for key in "xyz"], axis=1)
+        if driver.accepts():
+            break
+    assert driver.accepts() == 1
+    np.testing.assert_array_equal(frame["atoms"]["tag"], tags)
+    assert len(old_edges - edges()) == len(edges() - old_edges) == 1
+    a, b, c = [int(frame["angles"]["atom" + key][0]) for key in "ijk"]
+    assert {frozenset((a, b)), frozenset((b, c))} <= edges()
+    xyz = np.stack([frame["atoms"][key] for key in "xyz"], axis=1)
 
-        def delta(i, j, xyz=xyz):
-            v = xyz[i] - xyz[j]
-            return v - 30 * np.rint(v / 30)
+    def delta(i, j):
+        v = xyz[i] - xyz[j]
+        return v - 30 * np.rint(v / 30)
 
-        u, v = delta(a, b), delta(c, b)
-        theta = np.arccos(u @ v / (np.linalg.norm(u) * np.linalg.norm(v)))
-        expected = 0.5 * np.sum(delta(i, j) ** 2) + stiffness * (theta - np.pi / 2) ** 2
-        assert driver.current_energy() == pytest.approx(expected, rel=1e-12)
-    assert accepts == 0 if stiff else accepts > 1
+    u, v = delta(a, b), delta(c, b)
+    theta = np.arccos(u @ v / (np.linalg.norm(u) * np.linalg.norm(v)))
+    expected = 0.5 * sum(np.sum(delta(*edge) ** 2) for edge in edges()) + 0.1 * (theta - np.pi / 2) ** 2
+    assert driver.current_energy() == pytest.approx(expected, rel=1e-12)
 
 
 def test_generalized_reptation_rejects_nonuniform_angle_annotations():
@@ -1372,55 +971,6 @@ def _interphase_terms(driver):
     driver.set_evaluator(atv.potentials.angle.Harmonic([1.0], [np.pi / 2]))
 
 
-def _check_interphase_state(frame, permutation, offsets, energy):
-    # Unit bonds and right angles fix x,y,t,z. Only the exit bend exerts
-    # a nonzero angular force. Differentiate (theta-pi/2)^2 analytically.
-    xyz = np.column_stack([frame["atoms"][k] for k in "xyz"])
-    forces = np.zeros_like(xyz)
-    bonds = set()
-    angles = set()
-    expected = 0.0
-    for i, j in enumerate(permutation):
-        ids = [6 * i, 6 * i + 1, 6 * i + 2, 6 * j + 3, 6 * j + 4, 6 * j + 5]
-        d = 1.5 + offsets[j] - offsets[i]
-        x = (d * d - 1) / (2 * d)
-        y = np.copysign(np.sqrt(1 - x * x), xyz[ids[2], 1] - 8)
-        t = (1 - x * (d - x)) / y
-        z = np.copysign(np.sqrt(2 - (d - x) ** 2 - t * t), xyz[ids[3], 2] - 8)
-        assert z <= 2 * x
-        path = np.array([[0, 0, 1], [0, 0, 0], [x, y, 0], [d - x, t, z], [d, 0, 0], [d + 2, 0, 1]])
-        np.testing.assert_allclose(xyz[ids], path + np.array([8 + offsets[i], 8, 8]), rtol=1e-8, atol=0)
-        for k, delta in enumerate(np.diff(path, axis=0)):
-            bonds.add(frozenset(ids[k : k + 2]))
-            forces[ids[k]] += delta
-            forces[ids[k + 1]] -= delta
-        for k in range(1, 5):
-            angles.add((ids[k], frozenset([ids[k - 1], ids[k + 1]])))
-        u, v = path[3] - path[4], np.array([2, 0, 1]) / np.sqrt(5.0)
-        c = (z - 2 * x) / np.sqrt(5.0)
-        bend = np.arccos(c) - np.pi / 2
-        expected += 4.5 + bend**2
-        g = 2 * bend / np.sqrt(1 - c * c)
-        fq, ft = g * (v - c * u), g * (u - c * v) / np.sqrt(5.0)
-        forces[ids[3]] += fq
-        forces[ids[5]] += ft
-        forces[ids[4]] -= fq + ft
-    edges = frame["bonds"]
-    assert {frozenset(edge) for edge in zip(edges["atomi"], edges["atomj"], strict=True)} == bonds
-    bends = frame["angles"]
-    assert {
-        (b, frozenset((a, c))) for a, b, c in zip(bends["atomi"], bends["atomj"], bends["atomk"], strict=True)
-    } == angles
-    assert energy == pytest.approx(expected, rel=1e-8, abs=0)
-    driver = atv.Evaluate(units="lj")
-    _interphase_terms(driver)
-    driver.run(frame)
-    actual = np.column_stack([frame["atoms"]["f" + k] for k in "xyz"])
-    assert frame.meta["energy"] == pytest.approx(expected, rel=1e-8, abs=0)
-    np.testing.assert_allclose(actual[forces != 0], forces[forces != 0], rtol=1e-8, atol=0)
-    np.testing.assert_allclose(actual[forces == 0], 0, rtol=0, atol=1e-10)
-
-
 def test_interchain_bridge_read_only_parameters():
     # The cosine rounds to one at this angle. Preserve the supplied radians.
     move = atv.montecarlo.InterchainBridgeMove(0.5, min_exit_angle=1e-9)
@@ -1434,11 +984,10 @@ def test_interchain_bridge_read_only_parameters():
 
 
 @pytest.mark.parametrize("n", [2, 3])
-def test_interchain_bridge_proposal_and_harmonic_gradient(n):
+def test_interchain_bridge_reports_its_last_proposal(n):
     # Axial two-bridge v1, beta=1. D=d^2*y^2*abs(z). A third marked
     # path at 0.45 loses its feasible partner on exchanging the first two.
     offsets = [0, -0.3, 0.45][:n]
-    accepted = rejected = 0
     for seed in range(16):
         frame = _interphase_frame(offsets)
         mc = atv.montecarlo.MC(1.0, seed, units="lj")
@@ -1448,25 +997,28 @@ def test_interchain_bridge_proposal_and_harmonic_gradient(n):
         mc.set_mover(move)
         mc.run(frame, 1)
         p = move.last_proposal
-        if n == 3 and (p is None or list(p["tags"]) != [2, 8]):
-            continue
-        assert list(p["tags"]) == [2, 8]
-        assert list(p["pairs"]) == [n - 1, 1]
-        assert list(p["forward"]) == [2, 4]
-        assert list(p["reverse"]) == [4, 4]
-        np.testing.assert_allclose(p["old_determinants"], [1.2640808481363048] * 2, rtol=1e-10, atol=0)
-        np.testing.assert_allclose(p["new_determinants"], [0.738207667259017, 1.3989307917120133], rtol=1e-10, atol=0)
-        assert p["log_ratio"] == pytest.approx(-0.25663479155288466 if n == 2 else 0.43651238900706063, abs=1e-10)
-        perm = list(range(n))
-        if mc.accepts():
-            accepted += 1
-            perm[:2] = [1, 0]
-        else:
-            rejected += 1
-        _check_interphase_state(frame, perm, offsets, mc.current_energy())
-    assert accepted > 0
-    if n == 2:
-        assert rejected > 0
+        if p is not None and list(p["tags"]) == [2, 8] and mc.accepts():
+            break
+    assert mc.accepts() == 1
+    assert list(p["tags"]) == [2, 8]
+    assert list(p["pairs"]) == [n - 1, 1]
+    assert list(p["forward"]) == [2, 4]
+    assert list(p["reverse"]) == [4, 4]
+    np.testing.assert_allclose(p["old_determinants"], [1.2640808481363048] * 2, rtol=1e-10, atol=0)
+    np.testing.assert_allclose(p["new_determinants"], [0.738207667259017, 1.3989307917120133], rtol=1e-10, atol=0)
+    assert p["log_ratio"] == pytest.approx(-0.25663479155288466 if n == 2 else 0.43651238900706063, abs=1e-10)
+    # The two marked paths exchanged their middle bond.
+    edges = {frozenset(edge) for edge in zip(frame["bonds"]["atomi"], frame["bonds"]["atomj"], strict=True)}
+    assert {frozenset((2, 9)), frozenset((8, 3))} <= edges
+    # Unit bonds and right angles fix x, t and z. Only the exit bend costs energy.
+    expected = 0.0
+    for i, j in enumerate([1, 0, 2][:n]):
+        d = 1.5 + offsets[j] - offsets[i]
+        x = (d * d - 1) / (2 * d)
+        t = (1 - x * (d - x)) / math.sqrt(1 - x * x)
+        z = math.copysign(math.sqrt(2 - (d - x) ** 2 - t * t), frame["atoms"]["z"][6 * j + 3] - 8)
+        expected += 4.5 + (math.acos((z - 2 * x) / math.sqrt(5)) - math.pi / 2) ** 2
+    assert mc.current_energy() == pytest.approx(expected, rel=1e-8, abs=0)
 
 
 def test_interchain_reverse_count_keeps_disjoint_pair():

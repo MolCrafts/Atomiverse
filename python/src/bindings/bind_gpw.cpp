@@ -223,14 +223,17 @@ void bind_parameters(nb::class_<PeriodicGpw<Method>>& method)
         .def_prop_ro("use_ot", &Handle::use_ot, "Whether the orbital transformation replaces diagonalization.")
         .def("set_spin", &Handle::set_spin, nb::arg("n_alpha"), nb::arg("n_beta"),
              nb::arg("atom_guess") = std::vector<double>{},
-             "Solve the two spin densities with these valence electron counts. Without this call the method is "
-             "closed-shell. With fixed occupations at Gamma the counts must add up to the neutral valence count. "
-             "atom_guess gives the sign and relative size of the starting moment of each atom.")
+             "Solve both spin densities with explicit electron counts. Without this call the method is closed-shell. "
+             "atom_guess gives the sign and relative size of the starting moment of each atom. "
+             "For GpwDft, counts must sum to valence minus charge on every mesh, including with smearing. "
+             "For CudaGpwDft at Gamma, counts must sum to the neutral valence count.")
         .def_prop_ro("is_uks", &Handle::is_uks, "Whether the two spin densities are solved separately.")
         .def_prop_ro("n_alpha", &Handle::n_alpha, "Spin-up valence electrons of set_spin.")
         .def_prop_ro("n_beta", &Handle::n_beta, "Spin-down valence electrons of set_spin.")
         .def_prop_ro("atom_spin_guess", &Handle::atom_spin_guess, "Starting moment of each atom.")
-        .def_prop_ro("n_occ", &Handle::n_occ, "Doubly occupied orbitals of the last build; 0 with set_spin.")
+        .def_prop_ro("n_occ", &Handle::n_occ,
+                     "Number of closed-shell electron pairs. Zero before build and always zero for UKS. "
+                     "On GpwDft, set_charge resets it to zero until the next build or solve.")
         .def(
             "set_smearing",
             [](Handle& self, const std::string& kind, double width_ry, int order) {
@@ -328,6 +331,11 @@ void bind_method(nb::module_& m, const char* name)
 
     if constexpr (std::is_same_v<Method, GpwDft>)
     {
+        method
+            .def("set_charge", &Handle::set_charge, nb::arg("charge"),
+                 "Set periodic cell charge in e. Positive values remove electrons. A uniform background "
+                 "compensates the charge in periodic Poisson. Incompatible with isolated boundaries and D4.")
+            .def_prop_ro("charge", &Handle::charge, "Net cell charge in e before compensation (default zero).");
         method.def("g0w0", &correlate<&GpwDft::g0w0, Handle, std::optional<int>, bool, G0W0Exchange>,
                    nb::arg("max_virt") = nb::none(), nb::arg("ri") = true, nb::arg("exchange") = G0W0Exchange::crystal,
                    "Spectral G0W0 after converged fixed-occupation calc_energy(frame). "
@@ -359,16 +367,20 @@ void bind_method(nb::module_& m, const char* name)
                 auto work = self.import_frame(*ref, true);
                 const int* z = work.span(ATV::kAtom_atomic_number);
                 nb::gil_scoped_release release;
-                if (!self.frozen() && self.is_uks() && !self.uses_kpath())
+                if constexpr (!std::is_same_v<Method, GpwDft>)
                 {
-                    long long electrons = 0;
-                    for (const auto& atom : internal::GpwDftAccess::atoms_from_frame(self, work))
-                        electrons += static_cast<long long>(atom.z_val);
-                    if (static_cast<long long>(self.n_alpha()) + self.n_beta() != electrons)
+                    if (!self.frozen() && self.is_uks() && !self.uses_kpath())
                     {
-                        throw std::invalid_argument("set_spin: n_alpha + n_beta must be the neutral valence electron "
-                                                    "count (" +
-                                                    std::to_string(electrons) + ")");
+                        long long electrons = 0;
+                        for (const auto& atom : internal::GpwDftAccess::atoms_from_frame(self, work))
+                            electrons += static_cast<long long>(atom.z_val);
+                        if (static_cast<long long>(self.n_alpha()) + self.n_beta() != electrons)
+                        {
+                            throw std::invalid_argument(
+                                "set_spin: n_alpha + n_beta must be the neutral valence electron "
+                                "count (" +
+                                std::to_string(electrons) + ")");
+                        }
                     }
                 }
                 self.build(work);
@@ -376,7 +388,8 @@ void bind_method(nb::module_& m, const char* name)
             },
             nb::arg("frame"),
             "Check the orthorhombic cell and the parameters, and derive the closed-shell occupation. Build again if "
-            "atomic numbers change. Frozen GAPW checks the species and projection block without deriving occupations.")
+            "atomic numbers change. For closed-shell GpwDft, valence minus charge must be positive and even. "
+            "Frozen GAPW checks the species and projection block without deriving occupations.")
         .def(
             "calc_energy",
             [](Handle& self, const nb::object& frame) {

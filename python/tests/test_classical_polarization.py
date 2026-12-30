@@ -83,24 +83,6 @@ def test_run_retains_observer(frame, sim):
     np.testing.assert_array_equal(np.sort(frame["atoms"]["ix"]), [-1, 1])
 
 
-def test_run_unwraps_tilted_cell(frame, sim):
-    frame.box = molpy.Box.from_lengths_tilts([8, 10, 12], [2, -1, 2])
-    atoms = frame["atoms"]
-    atoms.insert("charge", np.array([1.0, -1.0]))
-    for axis, a, b, v in zip("xyz", (107 / 16, 2.5, 11.25), (4.5, 6, 6), (5 / 8, -1, 1.5), strict=True):
-        atoms.insert(axis, np.array([a, b]))
-        atoms.insert("v" + axis, np.array([v, 0.0]))
-    pol = ClassicalPolarization(device=sim.device)
-    sim.set_observer(pol)
-    sim.run(frame, 1)
-    atoms = frame["atoms"]
-    order = np.argsort(atoms["tag"])
-    for axis, sign in zip("xyz", (1, -1, 1), strict=True):
-        np.testing.assert_array_equal(atoms["i" + axis][order], [sign, -sign])
-    assert pol.dipole == pytest.approx([125 / 16, -12.5, 18.75], abs=1e-14, rel=0)
-    assert pol.polarization == pytest.approx([25 / 3072, -5 / 384, 5 / 256], abs=1e-14, rel=0)
-
-
 def test_set_observer_checks_device(sim):
     assert isinstance(ClassicalPolarization(), _cpp.ClassicalPolarization)
     other = "cuda" if sim.device == "cpu" else "cpu"

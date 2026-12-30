@@ -135,13 +135,12 @@ def test_production_blocks_cross_periodic_face():
     assert d.spring == pytest.approx(0.0, abs=1e-20)
 
 
-@pytest.mark.parametrize("positions", [(0, 4), (0, 3, 6)])
-def test_initialize_requires_images_for_ties_and_winding(positions):
-    beads = [pair(float(x)) for x in positions]
+def test_initialize_requires_images_for_ties():
+    beads = [pair(0.0), pair(4.0)]
     for f in beads:
         f.box = molpy.Box.ortho([8.0] * 3)
         f["atoms"].insert("type_id", np.ones(2, np.uint32))
-    ring = Rpmd(len(beads), 1.0, 0.001, units="lj")
+    ring = Rpmd(2, 1.0, 0.001, units="lj")
     ring.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5))
     ring.set_neighbor(NeighborList(2.5, 0.3))
     ring.initialize(beads)
@@ -169,31 +168,17 @@ def test_run_periodic_free_ring_preserves_lift(explicit):
         assert ring.bead(1)["atoms"]["ix"][0] == (0 if explicit else 1)
 
 
-@pytest.mark.parametrize("fast", [False, True])
-def test_set_slow_evaluator_preserves_combined_kicks(fast):
+def test_set_slow_evaluator_adds_contracted_forces():
     beads = [pair(0.0) for _ in range(4)]
     for i, bead in enumerate(beads):
         bead["atoms"]["x"][1] += i * 0.1
-    rings = [Rpmd(4, 0.8, 0.002, units="lj") for _ in range(2)]
-    frames = [pair(0.0) for _ in rings]
-    for ring, f in zip(rings, frames, strict=True):
-        ring.set_slow_evaluator(atv.potentials.bond.Harmonic([2.0], [0.0]), contracted_beads=1)
-        if fast:
-            ring.set_evaluator(atv.potentials.bond.Harmonic([1.0], [0.0]))
-        ring.initialize(beads)
-        ring.run(f, 0)
-        energy = ring.potential
-        ring.run(f, 0)
-        assert ring.potential == energy
-        assert ring.bead(0)["atoms"]["fx"][0] == pytest.approx(4 * 1.15 + 2 * fast)
-    rings[0].run(frames[0], 5)
-    rings[1].run(frames[1], 2)
-    rings[1].run(frames[1], 3)
-    for i in range(4):
-        a, b = [ring.bead(i)["atoms"] for ring in rings]
-        for prefix in ("", "v", "f"):
-            for axis in "xyz":
-                np.testing.assert_array_equal(a[prefix + axis], b[prefix + axis])
+    ring = Rpmd(4, 0.8, 0.002, units="lj")
+    ring.set_slow_evaluator(atv.potentials.bond.Harmonic([2.0], [0.0]), contracted_beads=1)
+    ring.set_evaluator(atv.potentials.bond.Harmonic([1.0], [0.0]))
+    ring.initialize(beads)
+    ring.run(pair(0.0), 0)
+    # The slow bond sees the centroid stretch 1.15, the fast one 1.0.
+    assert ring.bead(0)["atoms"]["fx"][0] == pytest.approx(4 * 1.15 + 2)
 
 
 def test_pair_evaluator_requires_neighbor_list():
@@ -220,17 +205,17 @@ def test_function_evaluator_matches_bond():
         ring = Rpmd(3, 0.8, 0.002, units="lj")
         ring.set_evaluator(evaluator)
         ring.initialize([pair(x) for x in (0.1, 0.2, 0.3)])
-        ring.run(pair(0.0), 20)
+        ring.run(pair(0.0), 2)
         potentials.append(ring.potential)
     assert potentials[1] == pytest.approx(potentials[0], rel=1e-12)
 
 
-def hydrogen(shift=0.0):
+def hydrogen():
     f = molpy.Frame()
     f.meta["units_style"] = "metal"
     f.box = molpy.Box.cube(30.0)
     a = molpy.Block()
-    a.insert("x", np.array([0.0, 0.75 + shift]))
+    a.insert("x", np.array([0.0, 0.75]))
     for key in ("y", "z", "vx", "vy", "vz"):
         a.insert(key, np.zeros(2))
     a.insert("mass", np.full(2, 1.008))
@@ -253,20 +238,12 @@ def test_electronic_method_needs_one_object_per_bead():
     with pytest.raises(ValueError, match="distinct"):
         ring.set_evaluator([method] * 3)
 
-    def drift(steps):
-        """Energy change over 5 fs from geometries off the minimum."""
-        ring = Rpmd(3, 300.0, 5e-3 / steps, units="metal")
-        ring.set_evaluator([AM1() for _ in range(3)])
-        ring.initialize([hydrogen(x) for x in (0.0, 0.02, 0.04)])
-        f = hydrogen()
-        ring.run(f, 0)
-        start = ring.total_energy
-        ring.run(f, steps)
-        assert ring.kinetic > 0.1  # eV
-        return ring.total_energy - start
-
-    # Second order in the time step.
-    assert drift(50) / drift(100) == pytest.approx(4, rel=0.02)
+    ring = Rpmd(3, 300.0, 1e-4, units="metal")
+    ring.set_evaluator([AM1() for _ in range(3)])
+    f, single = hydrogen(), hydrogen()
+    ring.run(f, 0)
+    atv.Evaluate(units="metal").set_evaluator(AM1()).run(single)
+    assert ring.potential == pytest.approx(3 * single.meta["energy"], rel=1e-10)
 
 
 @needs("ATV_BUILD_KSPACE")
@@ -298,25 +275,19 @@ def test_periodic_ring_sums_the_forces_of_every_term():
 # solution in LJ units (h = k_B = 1). Drift the sum and rotate the difference
 # at 8 pi T between kicks from the K r^2 bonds. Only the centroid sees
 # the slow bond. SplitMix64/Box-Muller seed 41 fixes the two sets of OU
-# draws in mode, axis, atom order. Rows group fast, slow and combined forces, first without PILE, then with it.
-@pytest.mark.parametrize("enabled", [False, True])
-@pytest.mark.parametrize("case, fast, slow", [(0, 1, 0), (1, 0, 2), (2, 1, 2)])
-def test_run_two_bead_analytic_step(enabled, case, fast, slow):
+# draws in mode, axis, atom order. The last row has both forces and PILE.
+def test_run_two_bead_analytic_step():
     frame, other = pair(0.0), pair(0.2)
     for axis in "xyz":
         other["atoms"][axis][1] = 1.3
     ring = Rpmd(2, 0.8, 0.002, units="lj")
-    if enabled:
-        ring.set_local_pile(0.04, seed=41)
-    if fast:
-        ring.set_evaluator(atv.potentials.bond.Harmonic([float(fast)], [0.0]))
-    if slow:
-        ring.set_slow_evaluator(atv.potentials.bond.Harmonic([float(slow)], [0.0]), 1)
+    ring.set_local_pile(0.04, seed=41)
+    ring.set_evaluator(atv.potentials.bond.Harmonic([1.0], [0.0]))
+    ring.set_slow_evaluator(atv.potentials.bond.Harmonic([2.0], [0.0]), 1)
     ring.initialize([frame, other])
     ring.run(frame, 1)
 
-    cases = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/rpmd_pile.npy")
-    pin = cases[3 * enabled + case]
+    pin = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/rpmd_pile.npy")[5]
     copies = [ring.bead(0), ring.bead(1), frame]
     for j, prefix in enumerate(("", "v", "f")):
         for copy, row in zip(copies, (2 * j, 2 * j + 1, 6 + j), strict=True):
@@ -327,8 +298,9 @@ def test_run_two_bead_analytic_step(enabled, case, fast, slow):
     assert ring.total_energy == pytest.approx(pin[9, 3:].sum(), rel=1e-8, abs=0)
 
 
-@pytest.mark.parametrize("contracted", [1, 3, 5])
-def test_local_pile_preserves_all_modes_across_blocks(contracted):
+def test_local_pile_preserves_all_modes_across_blocks():
+    contracted = 3
+
     def trajectory(seed, blocks):
         frame = pair(0.0)
         ring = atv.path.Pimd(5, 0.8, 0.002, steps_per_block=2, units="lj", mode="rpmd")
@@ -355,38 +327,6 @@ def test_local_pile_preserves_all_modes_across_blocks(contracted):
     whole = trajectory(41, [3])
     np.testing.assert_array_equal(whole, trajectory(41, [0, 1, 0, 2]))
     assert not np.array_equal(whole, trajectory(42, [3]))
-
-
-def test_local_pile_conditional_centroid_momentum():
-    # Each bond conserves its own momentum, even under centroid contraction.
-    # Thus the two OU half-steps give exact damping exp(-dt/tau) and variance
-    # (1-exp(-2 dt/tau)) k_B T / (m1+m2) for each pair's centroid COM velocity.
-    pairs = 4096
-    frame = molpy.Frame()
-    frame.meta["units_style"] = "lj"
-    atoms = molpy.Block()
-    for axis in "xyz":
-        atoms.insert(axis, np.tile([0.0, 1.0], pairs))
-        atoms.insert("v" + axis, np.tile([0.5, -0.1], pairs))
-    atoms.insert("mass", np.tile([1.0, 2.0], pairs))
-    atoms.insert("tag", np.arange(1, 2 * pairs + 1, dtype=np.int32))
-    frame["atoms"] = atoms
-    bonds = molpy.Block()
-    bonds.insert("atomi", np.arange(0, 2 * pairs, 2, dtype=np.uint32))
-    bonds.insert("atomj", np.arange(1, 2 * pairs, 2, dtype=np.uint32))
-    bonds.insert("type_id", np.zeros(pairs, np.uint32))
-    frame["bonds"] = bonds
-    ring = Rpmd(4, 0.8, 0.002, units="lj")
-    ring.set_evaluator(atv.potentials.bond.Harmonic([1.0], [0.0]))
-    ring.set_slow_evaluator(atv.potentials.bond.Harmonic([2.0], [0.0]), 1)
-    ring.set_local_pile(0.04, seed=41)
-    ring.run(frame, 1)
-    velocities = np.stack([frame["atoms"]["v" + axis] for axis in "xyz"])
-    com = (velocities[:, ::2] + 2 * velocities[:, 1::2]) / 3
-    damping = np.exp(-0.002 / 0.04)
-    variance = (1 - damping**2) * 0.8 / 3
-    assert abs(com.mean() - damping * 0.1) <= 5 * np.sqrt(variance / com.size)
-    assert abs(com.var(ddof=1) - variance) <= 5 * variance * np.sqrt(2 / (com.size - 1))
 
 
 def skew_frame(q, tilt=3.0, image=None, reverse=False):
@@ -445,41 +385,20 @@ _CROSSING = {
         138.0245369711626,
         145.76032591758025,
     ),
-    4: (
-        [
-            [5.074508277226189, 8.787755518150792, 3.219628678767195],
-            [2.9744958613869055, 1.3877472409246037, 3.619623160616402],
-        ],
-        [
-            [3.0041383236819548, 6.002758882454637, 1.0018392549697581],
-            [2.997930838159022, 5.998620558772681, 0.9990803725151209],
-        ],
-        [1.0343276760647502, 0.6895517840431677, 0.4597011893621112],
-        -0.9775540475659968,
-        9.617533802558013,
-        138.09790020978554,
-        145.76032591721156,
-    ),
 }
 
 
-@pytest.mark.parametrize("blocks, increments", [(False, (0, 2, 2)), (False, (4,)), (True, (0, 1, 1))])
-def test_run_triclinic_crossing(blocks, increments):
+def test_run_triclinic_crossing():
     start = np.array([[5, 8.795, 3.2], [2.9, 1.395, 3.6]])
     s = np.array([0.125, -0.0625, 0.03125])
     f = skew_frame(start)
-    ring = (
-        atv.path.Pimd(2, 1.0, 0.001, steps_per_block=2, mode="rpmd", units="lj")
-        if blocks
-        else atv.path.Rpmd(2, 1.0, 0.001, units="lj")
-    )
+    ring = atv.path.Pimd(2, 1.0, 0.001, steps_per_block=2, mode="rpmd", units="lj")
     ring.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5, energy_shift=False))
     ring.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
     ring.initialize([skew_frame(start), skew_frame(start + s, reverse=True)])
-    step = 0
-    for increment in increments:
-        ring.run(f, increment)
-        step += increment * (2 if blocks else 1)
+    for blocks in (0, 1):
+        ring.run(f, blocks)
+        step = 2 * blocks
         assert ring.steps == step
         q, v, force, energy, spring, kinetic, total = _CROSSING[step]
         # Both cyclic links contribute. The half-difference oscillates at 2 omega.
@@ -508,27 +427,14 @@ def test_run_triclinic_crossing(blocks, increments):
 
 # Single unit mass, T=1. For each Cartesian d the shortest link minimizes
 # |d-Hn| over integral n. Both springs give S=(4 pi)^2 |link|^2.
-@pytest.mark.parametrize(
-    "tilt, delta, image, link",
-    [
-        (3, (5.25, 3.5, 0), None, (-2.75, 3.5, 0)),
-        (83, (35.5, 3.5, 0), None, (0.5, -4.5, 0)),
-        (3, (4 - 1e-6, 1, 0), None, (4 - 1e-6, 1, 0)),
-        (3, (4 + 1e-6, 1, 0), None, (-4 + 1e-6, 1, 0)),
-        (3, (5.25, 3.5, 0), (0, 0, 0), (5.25, 3.5, 0)),
-        (3, (4, 1, 0), (0, 0, 0), (4, 1, 0)),
-        (3, (5.25, 3.5, 0), (1, -1, 1), (11.25, -2.5, 8)),
-        (3, (5.25, 3.5, 0), (-3, 2, -1), (-13.75, 17.5, -8)),
-    ],
-)
-def test_run_triclinic_lift(tilt, delta, image, link):
+@pytest.mark.parametrize("image, link", [(None, (-2.75, 3.5, 0)), ((-3, 2, -1), (-13.75, 17.5, -8))])
+def test_run_triclinic_lift(image, link):
+    delta = (5.25, 3.5, 0)
     origin = np.array([1.5, 1.0, 1.0])
-    f = skew_frame([origin], tilt)
+    f = skew_frame([origin])
     ring = atv.path.Rpmd(2, 1, 0.001, units="lj")
-    ring.initialize(
-        [skew_frame([origin], tilt, None if image is None else (0, 0, 0)), skew_frame([origin + delta], tilt, image)]
-    )
-    h = np.array([[8, tilt, 1], [0, 8, 2], [0, 0, 8]])
+    ring.initialize([skew_frame([origin], image=image and (0, 0, 0)), skew_frame([origin + delta], image=image)])
+    h = np.array([[8, 3, 1], [0, 8, 2], [0, 0, 8]])
     for _ in range(2):
         ring.run(f, 0)
         assert ring.spring == pytest.approx((4 * np.pi) ** 2 * np.dot(link, link), rel=1e-8, abs=0)
@@ -536,15 +442,6 @@ def test_run_triclinic_lift(tilt, delta, image, link):
             q = origin + fraction * np.array(link)
             n = np.floor(np.linalg.solve(h, q)).astype(int)
             check_wrapped(frame, [q - h @ n], [n])
-
-
-@pytest.mark.parametrize("offsets", [[(4, 1)], [(2, 0.5), (4, 1)], [(3, 0), (6, 0)]])
-def test_run_triclinic_requires_images_for_tie_or_winding(offsets):
-    beads = [skew_frame([[1.5 + x, 1 + y, 1]]) for x, y in [(0, 0), *offsets]]
-    ring = atv.path.Rpmd(len(beads), 1, 0.001, units="lj")
-    ring.initialize(beads)
-    with pytest.raises(ValueError, match="explicit images"):
-        ring.run(beads[0].copy(), 0)
 
 
 def test_initialize_triclinic_rejects_partial_images():

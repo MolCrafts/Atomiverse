@@ -209,6 +209,7 @@ std::array<std::array<double, 3>, 8> diamond_bct_bond_midpoints(double a_ang)
 
 void PeriodicWannier::set_k_points(const ATV::electronic::MonkhorstPack& mesh)
 {
+    (void)mesh.validate();
     if (std::ranges::any_of(mesh.mesh, [](int points) { return points < 2; }))
         throw std::invalid_argument("gpw::PeriodicWannier: every axis of the k mesh needs at least 2 points");
     if (mesh.time_reversal)

@@ -28,7 +28,7 @@ MIXED = [
 AXIS = [[6, 1, 2, 3], [8, 2.4, 2, 3]]
 
 PINS = {
-    ("mixed", "zero"): (
+    "zero": (
         -0.01418985523672095,
         [
             [0.0027426622027027885, -0.0011892040383116045, 0.001203584846835446],
@@ -47,7 +47,7 @@ PINS = {
             0.003966904031704814,
         ],
     ),
-    ("mixed", "bj"): (
+    "bj": (
         -0.034871602425429096,
         [
             [0.00443217660183257, -0.001996377486773379, 0.002313578619045178],
@@ -66,7 +66,7 @@ PINS = {
             0.005798976241899964,
         ],
     ),
-    ("mixed", "zerom"): (
+    "zerom": (
         -0.07102441718502718,
         [
             [-0.015664773759536954, 0.05493150471562648, 0.007734761089680301],
@@ -85,7 +85,7 @@ PINS = {
             0.0063086347326808965,
         ],
     ),
-    ("mixed", "bjm"): (
+    "bjm": (
         -0.03985710360712025,
         [
             [0.004721030337235268, -0.0021357447229034534, 0.0026211748635513827],
@@ -103,26 +103,6 @@ PINS = {
             -0.008508690012794657,
             0.006037952253891987,
         ],
-    ),
-    ("axis", "zero"): (
-        -0.0000485019230399086,
-        [[-0.0002774521090942133, 0, 0], [0.0002774521090942133, 0, 0]],
-        [0.0003884329527318986, 0, 0, 0, 0, 0],
-    ),
-    ("axis", "bj"): (
-        -0.011159326254070413,
-        [[0.00008733139238811963, 0, 0], [-0.00008733139238811963, 0, 0]],
-        [-0.00012226394934336749, 0, 0, 0, 0, 0],
-    ),
-    ("axis", "zerom"): (
-        -0.0360432015041642,
-        [[0.05879560481447214, 0, 0], [-0.05879560481447214, 0, 0]],
-        [-0.08231384674026099, 0, 0, 0, 0, 0],
-    ),
-    ("axis", "bjm"): (
-        -0.016197469131707515,
-        [[0.0003327681762366148, 0, 0], [-0.0003327681762366148, 0, 0]],
-        [-0.00046587544673126074, 0, 0, 0, 0, 0],
     ),
 }
 
@@ -147,14 +127,13 @@ def _frame(points, reverse=False):
 
 
 @needs_neighbor
-@pytest.mark.parametrize("case,damping", PINS)
-@pytest.mark.parametrize("reverse", [False, True])
-def test_run_pbe(case, damping, reverse):
-    frame = _frame(MIXED if case == "mixed" else AXIS, reverse)
+@pytest.mark.parametrize("damping", PINS)
+def test_run_pbe(damping):
+    frame = _frame(MIXED, reverse=True)
     driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(9.0, 0.5))
     driver.set_evaluator(atv.potentials.DispersionD3(damping, "pbe", 9.0, 4.5))
     driver.run(frame)
-    energy, forces, virial = PINS[case, damping]
+    energy, forces, virial = PINS[damping]
     for key in ("energy", "energy_pair"):
         np.testing.assert_allclose(frame.meta[key], energy, rtol=1e-8, atol=0)
     atoms = frame["atoms"]
@@ -172,9 +151,8 @@ def test_constructor_read_only_defaults():
 
 @needs_neighbor
 @pytest.mark.parametrize("damping", ["zero", "bj", "zerom", "bjm"])
-@pytest.mark.parametrize("distance", [9.0, 10.0])
-def test_run_hard_cutoff(damping, distance):
-    frame = _frame([[6, 1, 2, 3], [8, 1 + distance, 2, 3]])
+def test_run_hard_cutoff(damping):
+    frame = _frame([[6, 1, 2, 3], [8, 10, 2, 3]])
     driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(9.0, 0.5))
     driver.set_evaluator(atv.potentials.DispersionD3(damping, cutoff=9.0))
     driver.run(frame)

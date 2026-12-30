@@ -6,10 +6,14 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <cstddef>
 #include <exception>
 #include <iterator>
+#include <map>
+#include <numbers>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <variant>
 
@@ -24,6 +28,7 @@
 #include "atomiverse/cpu/gpw/internal/periodic.h"
 #include "atomiverse/cpu/gpw/internal/product_collint.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/linalg/internal/diis_mixer.h"
 #include "atomiverse/cpu/linalg/orbital_tangent.h" // c_mul, c_dagger_mul (zgemm)
 
 #include <omp.h>
@@ -35,6 +40,14 @@ namespace
 {
 
 using Cplx = std::complex<double>;
+
+// A real block can use the real AO kernels regardless of mesh or spin.
+// The quadratic scan and layout conversion save complex cubic products.
+// Even a tiny imaginary part carries phase information and must survive.
+bool is_real(const CplxMatrix& matrix)
+{
+    return std::ranges::all_of(matrix, [](Cplx value) { return value.imag() == 0.0; });
+}
 
 // A complex AO tile and its real counterpart occupy 24 KiB together.
 // Keep the complex tile hot while streaming the image cells in order.
@@ -226,7 +239,7 @@ std::vector<std::vector<double>> build_bloch_density_stack(const GpwGeometry& ge
     if (stride == 0 || density.size() != kpoints.size() || phases.size() != kpoints.size())
         throw std::invalid_argument("GPW Bloch density stack requires the assembled k points");
     const auto nb = static_cast<std::size_t>(geometry.ao.nb());
-    std::vector<std::vector<double>> D(geometry.products.cells.size(), std::vector<double>(nb * nb, 0.0));
+    std::vector<std::vector<double>> D(geometry.products.matrix_count(), std::vector<double>(nb * nb, 0.0));
     for (std::size_t k = first_k; k < kpoints.size(); k += stride)
         accumulate_bloch_density_stack(density[k], kpoints[k].weight, phases[k], D);
     return D;
@@ -275,10 +288,12 @@ void accumulate_bloch_density_stack(const CplxMatrix& P, double weight, std::spa
     }
 }
 
-OrbitalSupport::OrbitalSupport(const std::vector<GridBasisFunction>& basis, double eps_default)
+OrbitalSupport::OrbitalSupport(const std::vector<GridBasisFunction>& basis, double eps_default,
+                               std::span<const std::array<GridBasisFunction, 3>> derivatives)
 {
     if (eps_default == 0)
         return;
+    std::map<std::array<double, 4>, double> radii;
     // Take the outermost shell radius per primitive at the square root of the
     // default threshold.
     for (const auto& bf : basis)
@@ -289,39 +304,52 @@ OrbitalSupport::OrbitalSupport(const std::vector<GridBasisFunction>& basis, doub
             r = std::max(r, gaussian_tail_radius(p.coeff, p.alpha, p.l[0] + p.l[1] + p.l[2], std::sqrt(eps_default)));
         }
     }
-}
-double OrbitalSupport::radius(const GridPrimitive& p) const
-{
-    return radii.at({p.center[0], p.center[1], p.center[2], p.alpha});
+    // A center derivative changes powers and coefficients but keeps the
+    // original shell support. Resolve the map once per primitive, outside
+    // the image and pair loops, including repeated raised and lowered terms.
+    const auto resolve = [&](const GridBasisFunction& function, std::vector<double>& row) {
+        row.reserve(function.size());
+        for (const auto& p : function)
+            row.push_back(radii.at({p.center[0], p.center[1], p.center[2], p.alpha}));
+    };
+    basis_.resize(basis.size());
+    for (std::size_t mu = 0; mu < basis.size(); ++mu)
+        resolve(basis[mu], basis_[mu]);
+    derivatives_.resize(derivatives.size());
+    for (std::size_t mu = 0; mu < derivatives.size(); ++mu)
+    {
+        for (int d = 0; d < 3; ++d)
+            resolve(derivatives[mu][d], derivatives_[mu][d]);
+    }
 }
 
-namespace
-{
 /// Overlap and kinetic energy of a function with an image of another, from
 /// the primitives whose supports touch.
 /// @param r2 Squared distance of the two centers.
 void supported_ST_shift(const GridBasisFunction& a, const GridBasisFunction& b, const std::array<double, 3>& T,
-                        double r2, const OrbitalSupport& support, double& s_sum, double& t_sum)
+                        double r2, std::span<const double> ra, std::span<const double> rb, double& s_sum, double& t_sum)
 {
-    for (const auto& u : a)
+    for (std::size_t i = 0; i < a.size(); ++i)
     {
-        for (const auto& v : b)
+        for (std::size_t j = 0; j < b.size(); ++j)
         {
-            const double cutoff = support.radius(u) + support.radius(v);
-            if (r2 > cutoff * cutoff)
-                continue;
-            GridPrimitive shifted = v;
+            if (!ra.empty())
+            {
+                const double cutoff = ra[i] + rb[j];
+                if (r2 > cutoff * cutoff)
+                    continue;
+            }
+            GridPrimitive shifted = b[j];
             for (int d = 0; d < 3; ++d)
                 shifted.center[d] += T[d];
             double sv = 0.0;
             double tv = 0.0;
-            prim_ST(u, shifted, sv, tv);
+            prim_ST(a[i], shifted, sv, tv);
             s_sum += sv;
             t_sum += tv;
         }
     }
 }
-} // namespace
 
 void build_overlap_kinetic_k(const std::vector<GridBasisFunction>& basis, const std::vector<double>& radii,
                              const double L[3], const int m[3], double screen,
@@ -376,13 +404,13 @@ void build_overlap_kinetic_k(const std::vector<GridBasisFunction>& basis, const 
                 continue;
             double s_im = 0.0;
             double t_im = 0.0;
-            if (support.radii.empty())
+            if (support.basis(i).empty())
             {
                 contracted_ST_shift(a, b, T.data(), s_im, t_im);
             }
             else
             {
-                supported_ST_shift(a, b, T, r2, support, s_im, t_im);
+                supported_ST_shift(a, b, T, r2, support.basis(i), support.basis(j), s_im, t_im);
             }
             for (int ik = 0; ik < nk; ++ik)
             {
@@ -420,18 +448,19 @@ struct BlochProjectors
 /// @param out One value per slot.
 /// @return Whether a value is not zero.
 bool project_image(const GridBasisFunction& primitives, const GpwAtom& at, const std::vector<int>& offsets,
-                   const std::array<double, 3>& T, double distance2, double reach, const OrbitalSupport& support,
+                   const std::array<double, 3>& T, double distance2, double reach, std::span<const double> support,
                    std::vector<double>& out)
 {
     std::ranges::fill(out, 0.0);
     bool found = false;
-    for (const auto& p : primitives)
+    for (std::size_t i = 0; i < primitives.size(); ++i)
     {
+        const auto& p = primitives[i];
         if (p.coeff == 0.0)
             continue;
-        if (!support.radii.empty())
+        if (!support.empty())
         {
-            const double cutoff = support.radius(p) + reach;
+            const double cutoff = support[i] + reach;
             if (distance2 > cutoff * cutoff)
                 continue;
         }
@@ -488,6 +517,7 @@ BlochProjectors bloch_projectors(const std::vector<GridBasisFunction>& basis, co
         if (bf.empty())
             continue;
         const auto& primitives = derivatives ? (*derivatives)[mu][axis] : bf;
+        const auto radii_mu = derivatives ? support.derivative(mu, axis) : support.basis(mu);
         const double reach = radii[mu] + proj_reach;
         std::vector<double> values(static_cast<std::size_t>(nslot));
         for (std::size_t image = 0; image < bloch.images.size(); ++image)
@@ -498,7 +528,7 @@ BlochProjectors bloch_projectors(const std::vector<GridBasisFunction>& basis, co
             const double dz = bf[0].center[2] + T[2] - at.pos[2];
             const double distance2 = dx * dx + dy * dy + dz * dz;
             if (distance2 > reach * reach ||
-                !project_image(primitives, at, offsets, T, distance2, proj_reach, support, values))
+                !project_image(primitives, at, offsets, T, distance2, proj_reach, radii_mu, values))
                 continue;
             active[mu] = 1;
             for (std::size_t ik = 0; ik < overlaps.size(); ++ik)
@@ -555,6 +585,14 @@ std::vector<Cplx> couple_projectors(const GpwAtom& at, const BlochProjectors& pr
 
 namespace
 {
+Cplx local_phase(const electronic::KPoint& k, const std::array<int, 3>& bra, const std::array<int, 3>& ket)
+{
+    double phase = 0;
+    for (int d = 0; d < 3; ++d)
+        phase += k.frac[d] * (ket[d] - bra[d]);
+    return std::polar(1., kTwoPi * phase);
+}
+
 struct LocalImages
 {
     // Fix the operator in the home cell. Both AOs may have several
@@ -567,17 +605,19 @@ struct LocalImages
     };
     std::vector<std::vector<Image>> images;
     LocalImages(const GpwAtom& atom, const std::vector<GridBasisFunction>& basis, const OrbitalSupport& support,
-                const double L[3], double eps,
-                const std::vector<std::array<GridBasisFunction, 3>>* derivatives = nullptr, int axis = 0)
+                const double L[3], double eps)
         : images(basis.size())
     {
         const double tail = std::sqrt(-2 * std::log(eps)) * atom.rloc;
 #pragma omp parallel for schedule(dynamic)
         for (size_t i = 0; i < images.size(); ++i)
         {
-            for (const auto& p : (derivatives ? (*derivatives)[i][axis] : basis[i]))
+            const auto& primitives = basis[i];
+            const auto radii = support.basis(i);
+            for (std::size_t j = 0; j < primitives.size(); ++j)
             {
-                const double radius = support.radius(p) + tail;
+                const auto& p = primitives[j];
+                const double radius = radii[j] + tail;
                 int lo[3];
                 int hi[3];
                 for (int d = 0; d < 3; ++d)
@@ -608,122 +648,286 @@ struct LocalImages
             }
         }
     }
-    static void integrate(const GpwAtom& atom, const std::vector<Image>& bra, const std::vector<Image>& ket,
-                          const std::vector<electronic::KPoint>& kpts, std::vector<Cplx>& values)
-    {
-        std::ranges::fill(values, Cplx{});
-        for (const auto& a : bra)
-        {
-            for (const auto& b : ket)
-            {
-                const double v =
-                    a.coeff * b.coeff * gth_local_sr(a.gaussian, b.gaussian, atom.pos, atom.rloc, atom.cloc);
-                for (std::size_t k = 0; k < kpts.size(); ++k)
-                {
-                    double phase = 0;
-                    for (int d = 0; d < 3; ++d)
-                        phase += kpts[k].frac[d] * (b.cell[d] - a.cell[d]);
-                    values[k] += v * std::polar(1., kTwoPi * phase);
-                }
-            }
-        }
-    }
 };
 
-/// Orbitals on one center. Within each image shell the polynomial powers
-/// vary, but the Gaussian product center and the Bloch phase do not.
-class LocalBlock
+// Group screened images by owner, exponent and translation. The three
+// derivative expansions share the same product center and Bloch phase.
+struct LocalShell
 {
-    struct Contribution
+    struct Term
     {
-        std::size_t orbital;
+        std::size_t mu;
+        std::size_t power; ///< Index into the distinct powers of the shell.
         double coeff;
     };
-    struct Shell
-    {
-        std::array<int, 3> cell;
-        std::vector<Prim> primitives;
-        std::vector<Contribution> contributors;
-    };
+    int owner;
+    std::array<int, 3> cell;
+    double alpha;
+    std::array<double, 3> center;
+    std::array<int, 3> degree{};
+    double maxc = 0.0;
+    std::vector<std::array<int, 3>> powers{};
+    std::vector<Term> terms{};
+};
 
-    std::size_t first;
-    std::size_t count;
-    std::vector<Shell> shells;
-
-  public:
-    LocalBlock(const LocalImages& local, std::size_t begin, std::size_t end) : first(begin), count(end - begin)
+std::vector<LocalShell> local_shells(const LocalImages& local, std::span<const int> owner)
+{
+    using Key = std::tuple<int, std::array<int, 3>, double, std::array<double, 3>>;
+    std::map<Key, std::size_t> index;
+    std::vector<LocalShell> shells;
+    const auto& images = local.images;
+    for (std::size_t mu = 0; mu < images.size(); ++mu)
     {
-        for (std::size_t i = begin; i < end; ++i)
+        for (const auto& image : images[mu])
         {
-            for (const auto& image : local.images[i])
-            {
-                const auto& g = image.gaussian;
-                auto it = std::ranges::find_if(shells, [&](const Shell& shell) {
-                    const auto& ref = shell.primitives.front();
-                    return shell.cell == image.cell && ref.alpha == g.alpha && std::ranges::equal(ref.center, g.center);
-                });
-                if (it == shells.end())
-                {
-                    shells.push_back({image.cell, {}, {}});
-                    it = std::prev(shells.end());
-                }
-                it->primitives.push_back(g);
-                it->contributors.push_back({i - begin, image.coeff});
-            }
+            const Prim& p = image.gaussian;
+            const auto center = std::to_array(p.center);
+            const auto [it, added] = index.try_emplace(Key{owner[mu], image.cell, p.alpha, center}, shells.size());
+            if (added)
+                shells.push_back({owner[mu], image.cell, p.alpha, center});
+            auto& shell = shells[it->second];
+            const auto power = std::to_array(p.l);
+            const auto slot = std::ranges::find(shell.powers, power) - shell.powers.begin();
+            if (std::cmp_equal(slot, shell.powers.size()))
+                shell.powers.push_back(power);
+            shell.terms.push_back({mu, static_cast<std::size_t>(slot), image.coeff});
+            shell.maxc = std::max(shell.maxc, std::abs(image.coeff));
+            for (int d = 0; d < 3; ++d)
+                shell.degree[d] = std::max(shell.degree[d], p.l[d]);
+        }
+    }
+    return shells;
+}
+
+// Normalized moments M(i,j,n) = E[(x-A)^i (x-B)^j x^n] relative to
+// the operator center, x ~ N(Q,h). Gaussian integration by parts gives
+// E[(x-C) f] = (Q-C) E[f] + h E[f']. Tabulate once per shell pair,
+// O((la+1)(lb+1) * radial order) per axis, including lowered powers.
+class LocalMoments
+{
+  public:
+    void fill(int la, int lb, int count, double a, double b, double q, double h)
+    {
+        stride_ = count;
+        plane_ = (lb + 1) * stride_;
+        data_.resize((la + 1) * plane_);
+        data_[0] = 1;
+        for (int n = 1; n < count; ++n)
+            data_[n] = q * data_[n - 1] + (n > 1 ? h * (n - 1) * data_[n - 2] : 0);
+        for (int i = 1; i <= la; ++i)
+            raise(data_.data() + i * plane_, count, plane_, i, q - a, h, 0);
+        for (int i = 0; i <= la; ++i)
+        {
+            for (int j = 1; j <= lb; ++j)
+                raise(data_.data() + i * plane_ + j * stride_, count, stride_, j, q - b, h, i);
         }
     }
 
-    // Each upper triangular block belongs to one worker. Contract the
-    // Cartesian pairs in shell order before adding this atom's contribution.
-    void add(const LocalBlock& ket, const GpwAtom& atom, std::span<const electronic::KPoint> kpts,
-             std::vector<CplxMatrix>& matrices) const
+    const double* operator()(int i, int j) const { return data_.data() + i * plane_ + j * stride_; }
+
+    // Derivative with respect to the center of one factor, at moment n. Raised
+    // and lowered powers share the original primitive image support.
+    double bra_derivative(const double* row, int i, int n, double twice_alpha) const
     {
-        const auto size = count * ket.count;
-        std::vector<Cplx> values(kpts.size() * size);
-        std::vector<double> integrals;
-        for (const auto& a : shells)
+        return twice_alpha * row[n + plane_] - (i > 0 ? i * row[n - plane_] : 0.0);
+    }
+    double ket_derivative(const double* row, int j, int n, double twice_alpha) const
+    {
+        return twice_alpha * row[n + stride_] - (j > 0 ? j * row[n - stride_] : 0.0);
+    }
+
+  private:
+    void raise(double* out, int count, std::ptrdiff_t step, int power, double shift, double h, int i) const
+    {
+        const double* prev = out - step;
+        for (int n = 0; n < count; ++n)
         {
-            for (const auto& b : ket.shells)
+            double derivative = n > 0 ? n * prev[n - 1] : 0;
+            if (power > 1)
+                derivative += (power - 1) * prev[n - step];
+            if (i > 0)
+                derivative += i * prev[n - plane_];
+            out[n] = shift * prev[n] + h * derivative;
+        }
+    }
+
+    std::ptrdiff_t stride_ = 0;
+    std::ptrdiff_t plane_ = 0;
+    std::vector<double> data_;
+};
+
+struct RadialTerm
+{
+    int x;
+    int y;
+    int z;
+    double weight;
+};
+
+// Expand each (x²+y²+z²)^n once per operator using successive binomial ratios.
+std::vector<RadialTerm> local_polynomial(const GpwAtom& atom)
+{
+    std::vector<RadialTerm> poly;
+    double scale = 1;
+    for (int n = 0; n < static_cast<int>(atom.cloc.size()); ++n)
+    {
+        double x_weight = atom.cloc[n] * scale;
+        for (int x = 0; x <= n; ++x)
+        {
+            double weight = x_weight;
+            for (int y = 0; y <= n - x; ++y)
             {
-                integrals.resize(a.primitives.size() * b.primitives.size());
-                gth_local_sr_block(a.primitives, b.primitives, atom.pos, atom.rloc, atom.cloc, integrals);
-                std::size_t t = 0;
-                for (const auto& u : a.contributors)
+                poly.push_back({2 * x, 2 * y, 2 * (n - x - y), weight});
+                weight *= static_cast<double>(n - x - y) / (y + 1);
+            }
+            x_weight *= static_cast<double>(n - x) / (x + 1);
+        }
+        scale /= atom.rloc * atom.rloc;
+    }
+    return poly;
+}
+
+/// Moments of a shell pair about the potential center.
+/// @param raise Extra power of both factors, for center derivatives.
+/// @param screen Pairs whose largest prefactor is below this are left out.
+/// @return Common prefactor, or 0 for a pair that is left out.
+double shell_moments(std::array<LocalMoments, 3>& moments, const GpwAtom& atom, const LocalShell& bra,
+                     const LocalShell& ket, int raise, double screen)
+{
+    const double beta = 0.5 / (atom.rloc * atom.rloc);
+    const double gamma = bra.alpha + ket.alpha + beta;
+    double exponent = 0;
+    std::array<double, 3> a{};
+    std::array<double, 3> b{};
+    for (int d = 0; d < 3; ++d)
+    {
+        a[d] = bra.center[d] - atom.pos[d];
+        b[d] = ket.center[d] - atom.pos[d];
+        exponent += bra.alpha * ket.alpha * (a[d] - b[d]) * (a[d] - b[d]) +
+                    beta * (bra.alpha * a[d] * a[d] + ket.alpha * b[d] * b[d]);
+    }
+    const double width = std::sqrt(std::numbers::pi / gamma);
+    const double norm = width * width * width * std::exp(-exponent / gamma);
+    if (norm * bra.maxc * ket.maxc < screen)
+        return 0.0;
+    for (int d = 0; d < 3; ++d)
+    {
+        moments[d].fill(bra.degree[d] + raise, ket.degree[d] + raise, 2 * static_cast<int>(atom.cloc.size()) - 1, a[d],
+                        b[d], (bra.alpha * a[d] + ket.alpha * b[d]) / gamma, 0.5 / gamma);
+    }
+    return norm;
+}
+
+/// The integrals grow with the powers of the distances, which the prefactor
+/// leaves out. The margin keeps what is dropped below the primitive screening.
+constexpr double kLocalPairMargin = 1e-4;
+
+// For each image pair compute the phase and Cartesian moments just once.
+// Radial functions of a shell share its powers, so that each pair of powers
+// is integrated once and then contracted.
+void add_local_block(std::span<const LocalShell> rows, std::span<const LocalShell> cols, const GpwAtom& atom,
+                     std::span<const RadialTerm> poly, std::span<const electronic::KPoint> kpts, double screen,
+                     std::span<CplxMatrix> matrices)
+{
+    std::array<LocalMoments, 3> moments;
+    std::vector<Cplx> phases(kpts.size());
+    std::vector<double> integrals;
+    for (const auto& bra : rows)
+    {
+        for (const auto& ket : cols)
+        {
+            const double norm = shell_moments(moments, atom, bra, ket, 0, screen);
+            if (norm == 0.0)
+                continue;
+            for (std::size_t k = 0; k < kpts.size(); ++k)
+                phases[k] = norm * local_phase(kpts[k], bra.cell, ket.cell);
+            integrals.clear();
+            for (const auto& a : bra.powers)
+            {
+                for (const auto& b : ket.powers)
                 {
-                    for (const auto& v : b.contributors)
-                        integrals[t++] *= u.coeff * v.coeff;
+                    const double* x = moments[0](a[0], b[0]);
+                    const double* y = moments[1](a[1], b[1]);
+                    const double* z = moments[2](a[2], b[2]);
+                    double integral = 0;
+                    for (const auto& term : poly)
+                        integral += term.weight * x[term.x] * y[term.y] * z[term.z];
+                    integrals.push_back(integral);
                 }
-                for (std::size_t k = 0; k < kpts.size(); ++k)
+            }
+            for (const auto& a : bra.terms)
+            {
+                const double* row = integrals.data() + a.power * ket.powers.size();
+                for (const auto& b : ket.terms)
                 {
-                    double phase = 0;
-                    for (int d = 0; d < 3; ++d)
-                        phase += kpts[k].frac[d] * (b.cell[d] - a.cell[d]);
-                    const Cplx factor = std::polar(1., kTwoPi * phase);
-                    t = 0;
-                    for (const auto& u : a.contributors)
+                    if (a.mu > b.mu)
+                        continue;
+                    const double value = a.coeff * b.coeff * row[b.power];
+                    for (std::size_t k = 0; k < kpts.size(); ++k)
                     {
-                        auto* row = values.data() + k * size + u.orbital * ket.count;
-                        for (const auto& v : b.contributors)
-                            row[v.orbital] += integrals[t++] * factor;
+                        const Cplx v = value * phases[k];
+                        matrices[k](a.mu, b.mu) += v;
+                        if (a.mu != b.mu)
+                            matrices[k](b.mu, a.mu) += std::conj(v);
                     }
                 }
             }
         }
-        for (std::size_t k = 0; k < kpts.size(); ++k)
+    }
+}
+
+/// Density of a shell pair in its Cartesian powers, bra by ket.
+void contract_local_density(const LocalShell& bra, const LocalShell& ket, std::span<const Cplx> phases,
+                            std::span<const CplxMatrix> density, std::vector<double>& weights)
+{
+    const std::size_t n = ket.powers.size();
+    weights.assign(bra.powers.size() * n, 0.0);
+    for (std::size_t k = 0; k < phases.size(); ++k)
+    {
+        const std::size_t nb = density[k].shape(0);
+        for (const auto& a : bra.terms)
         {
-            for (std::size_t i = 0; i < count; ++i)
+            const Cplx phase = a.coeff * phases[k];
+            const Cplx* values = density[k].data() + a.mu * nb;
+            double* row = weights.data() + a.power * n;
+            for (const auto& b : ket.terms)
             {
-                for (std::size_t j = first == ket.first ? i : 0; j < ket.count; ++j)
+                const Cplx& value = values[b.mu];
+                row[b.power] += b.coeff * (value.real() * phase.real() + value.imag() * phase.imag());
+            }
+        }
+    }
+}
+
+/// Add the center derivatives of a shell pair for the bra and the ket.
+void contract_local_gradient(const LocalShell& bra, const LocalShell& ket, std::span<const RadialTerm> poly,
+                             const std::array<LocalMoments, 3>& moments, std::span<const double> weights,
+                             std::array<double, 3>& bra_gradient, std::array<double, 3>& ket_gradient)
+{
+    const double bra2 = 2 * bra.alpha;
+    const double ket2 = 2 * ket.alpha;
+    std::size_t pair = 0;
+    for (const auto& a : bra.powers)
+    {
+        for (const auto& b : ket.powers)
+        {
+            const double weight = weights[pair++];
+            const std::array rows{moments[0](a[0], b[0]), moments[1](a[1], b[1]), moments[2](a[2], b[2])};
+            for (const auto& term : poly)
+            {
+                const std::array power{term.x, term.y, term.z};
+                const double w = weight * term.weight;
+                const std::array value{rows[0][term.x], rows[1][term.y], rows[2][term.z]};
+                const std::array rest{w * value[1] * value[2], w * value[0] * value[2], w * value[0] * value[1]};
+                for (int d = 0; d < 3; ++d)
                 {
-                    const auto value = values[k * size + i * ket.count + j];
-                    matrices[k](first + i, ket.first + j) += value;
-                    if (first + i != ket.first + j)
-                        matrices[k](ket.first + j, first + i) += std::conj(value);
+                    bra_gradient[d] += rest[d] * moments[d].bra_derivative(rows[d], a[d], power[d], bra2);
+                    ket_gradient[d] += rest[d] * moments[d].ket_derivative(rows[d], b[d], power[d], ket2);
                 }
             }
         }
     }
-};
+}
 } // namespace
 
 void add_local_k(std::vector<CplxMatrix>& matrices, const std::vector<GridBasisFunction>& basis,
@@ -731,42 +935,49 @@ void add_local_k(std::vector<CplxMatrix>& matrices, const std::vector<GridBasisF
                  double eps)
 {
     const OrbitalSupport support(basis, eps);
+    // Consecutive AOs at a center form one matrix block. Even a contraction
+    // spanning centers belongs to a single row block through its first term.
+    std::vector<int> owner(basis.size());
+    for (std::size_t mu = 1; mu < basis.size(); ++mu)
+    {
+        const auto& prev = basis[mu - 1];
+        const auto& next = basis[mu];
+        owner[mu] = owner[mu - 1];
+        if (prev.empty() || next.empty() || !std::ranges::equal(prev.front().center, next.front().center))
+            ++owner[mu];
+    }
     for (const auto& atom : atoms)
     {
         if (atom.cloc.empty())
             continue;
         const LocalImages local(atom, basis, support, L, eps);
-        std::vector<LocalBlock> blocks;
-        for (std::size_t i = 0; i < basis.size();)
+        const auto shells = local_shells(local, owner);
+        const auto poly = local_polynomial(atom);
+        // Shells are emitted in first-AO order. Each upper block and its
+        // conjugate have one writer, independent of the OpenMP schedule.
+        std::vector<std::span<const LocalShell>> blocks;
+        for (std::size_t begin = 0; begin < shells.size();)
         {
-            if (local.images[i].empty())
-            {
-                ++i;
-                continue;
-            }
-            std::size_t end = i + 1;
-            while (end < basis.size() && !basis[end].empty() &&
-                   std::ranges::equal(basis[i].front().center, basis[end].front().center))
+            std::size_t end = begin + 1;
+            while (end < shells.size() && shells[end].owner == shells[begin].owner)
                 ++end;
-            blocks.emplace_back(local, i, end);
-            i = end;
+            blocks.emplace_back(shells.data() + begin, end - begin);
+            begin = end;
         }
-        // An image-rich block pair can dominate a whole row.
-#pragma omp parallel for collapse(2) schedule(dynamic, 4)
+#pragma omp parallel for collapse(2) schedule(dynamic)
         for (std::size_t i = 0; i < blocks.size(); ++i)
         {
             for (std::size_t j = 0; j < blocks.size(); ++j)
             {
                 if (i <= j)
-                    blocks[i].add(blocks[j], atom, kpts, matrices);
+                    add_local_block(blocks[i], blocks[j], atom, poly, kpts, kLocalPairMargin * eps, matrices);
             }
         }
     }
 }
 
-void add_local_k_forces(const GpwGeometry& geometry, const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
-                        std::span<const int> owner, std::span<const CplxMatrix> density, double eps,
-                        std::vector<std::array<double, 3>>& force)
+void add_local_k_forces(const GpwGeometry& geometry, std::span<const int> owner, std::span<const CplxMatrix> density,
+                        double eps, std::vector<std::array<double, 3>>& force)
 {
     const auto& basis = geometry.ao.basis;
     const auto& kpts = geometry.kpoints;
@@ -778,29 +989,53 @@ void add_local_k_forces(const GpwGeometry& geometry, const std::vector<std::arra
         if (atom.cloc.empty())
             continue;
         const LocalImages local(atom, basis, support, L, eps);
-        for (int axis = 0; axis < 3; ++axis)
+        const auto shells = local_shells(local, owner);
+        const auto poly = local_polynomial(atom);
+        // The density is Hermitian, so that each pair is visited once for the
+        // derivatives of both factors. A row has one writer, and the rows are
+        // added in order at any thread count.
+        const std::size_t n_atoms = geometry.atoms.size();
+        std::vector<std::array<double, 3>> rows(shells.size() * n_atoms);
+#pragma omp parallel
         {
-            const LocalImages deriv(atom, basis, support, L, eps, &derivatives, axis);
-            std::vector<double> gradient(basis.size());
-#pragma omp parallel for schedule(dynamic)
-            for (std::size_t i = 0; i < basis.size(); ++i)
+            std::array<LocalMoments, 3> moments;
+            std::vector<Cplx> phases(kpts.size());
+            std::vector<double> weights;
+#pragma omp for schedule(dynamic)
+            for (std::size_t i = 0; i < shells.size(); ++i)
             {
-                if (deriv.images[i].empty() || static_cast<std::size_t>(owner[i]) == a)
-                    continue;
-                std::vector<Cplx> values(kpts.size());
-                for (std::size_t j = 0; j < basis.size(); ++j)
+                const auto& bra = shells[i];
+                auto* row = rows.data() + i * n_atoms;
+                for (std::size_t j = i; j < shells.size(); ++j)
                 {
-                    if (local.images[j].empty())
+                    const auto& ket = shells[j];
+                    // Moving all three centers of an atom changes nothing.
+                    if (std::cmp_equal(bra.owner, a) && bra.owner == ket.owner)
                         continue;
-                    LocalImages::integrate(atom, deriv.images[i], local.images[j], kpts, values);
+                    const double norm = shell_moments(moments, atom, bra, ket, 1, kLocalPairMargin * eps);
+                    if (norm == 0.0)
+                        continue;
                     for (std::size_t k = 0; k < kpts.size(); ++k)
-                        gradient[i] += 2 * kpts[k].weight * std::real(std::conj(density[k](i, j)) * values[k]);
+                        phases[k] = 2 * norm * kpts[k].weight * local_phase(kpts[k], bra.cell, ket.cell);
+                    contract_local_density(bra, ket, phases, density, weights);
+                    std::array<double, 3> own{};
+                    std::array<double, 3> other{};
+                    contract_local_gradient(bra, ket, poly, moments, weights, own, other);
+                    for (int d = 0; d < 3; ++d)
+                    {
+                        row[bra.owner][d] += own[d];
+                        if (i != j)
+                            row[ket.owner][d] += other[d];
+                    }
                 }
             }
-            for (std::size_t i = 0; i < basis.size(); ++i)
+        }
+        for (std::size_t i = 0; i < rows.size(); ++i)
+        {
+            for (int d = 0; d < 3; ++d)
             {
-                force[owner[i]][axis] -= gradient[i];
-                force[a][axis] += gradient[i];
+                force[i % n_atoms][d] -= rows[i][d];
+                force[a][d] += rows[i][d];
             }
         }
     }
@@ -857,7 +1092,7 @@ void projector_force_rows(const GpwGeometry& geometry, const std::vector<std::ar
                           std::span<const int> owner, double screen, std::size_t nk_density, double eps_default,
                           ConsumeRow consume)
 {
-    const OrbitalSupport support(geometry.ao.basis, eps_default);
+    const OrbitalSupport support(geometry.ao.basis, eps_default, derivatives);
     const auto& ao = geometry.ao;
     // Real Γ geometries have no Bloch grid. Their single phase is unity.
     static const std::vector<electronic::KPoint> gamma{electronic::KPoint{}};
@@ -1451,6 +1686,11 @@ KOrth::KOrth(const CplxMatrix& S_k, double tau)
 
 std::pair<std::vector<double>, CplxMatrix> diagonalize_k(const CplxMatrix& H_k, const KOrth& orth)
 {
+    if (is_real(H_k) && is_real(orth.X))
+    {
+        const auto [levels, orbitals] = linalg::diagonalize_fock(xt::real(H_k), xt::real(orth.X));
+        return {std::vector<double>(levels.begin(), levels.end()), CplxMatrix(orbitals)};
+    }
     // Dense complex products go through BLAS zgemm (linalg::c_mul /
     // linalg::c_dagger_mul, same row-major CplxMatrix type).
     const CplxMatrix Hp = linalg::c_dagger_mul(orth.X, linalg::c_mul(H_k, orth.X));
@@ -1507,6 +1747,13 @@ CplxMatrix occupied_density_k(const CplxMatrix& C, std::span<const double> occ)
 
 CplxMatrix k_diis_error(const CplxMatrix& H, const CplxMatrix& P, const CplxMatrix& S, const CplxMatrix& X)
 {
+    if (is_real(H) && is_real(P) && is_real(S) && is_real(X))
+    {
+        // For real symmetric H, P and S, the two projected products
+        // are transposes. Form A = Xᵀ S P H X once and return Aᵀ − A.
+        const linalg::RealMatrix transform = xt::real(X);
+        return linalg::internal::DIISMixer::error(xt::real(H), xt::real(P), xt::real(S), &transform);
+    }
     const CplxMatrix comm = linalg::c_mul(H, linalg::c_mul(P, S)) - linalg::c_mul(S, linalg::c_mul(P, H));
     return linalg::c_dagger_mul(X, linalg::c_mul(comm, X));
 }

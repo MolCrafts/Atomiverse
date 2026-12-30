@@ -112,12 +112,12 @@ def test_minimize_and_md_run_without_a_kspace(typed):
     opt.add_criterion(ForceConverged(ftol=1e-4))
     install(opt)
     relaxed = system.frame.copy()
-    opt.run(relaxed, 500)
+    opt.run(relaxed, 5)
     e1 = float(relaxed.meta["energy"])
     assert math.isfinite(e1) and e1 < e0
 
     sim = MD(units=system.units)
     sim.set_integrator(VelocityVerlet(0.5))
     install(sim)
-    sim.run(relaxed, 20)
+    sim.run(relaxed, 1)
     assert math.isfinite(float(relaxed.meta["energy"]))

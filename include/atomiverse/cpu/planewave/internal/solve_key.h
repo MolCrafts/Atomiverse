@@ -22,8 +22,9 @@ namespace ATV::cpu::pw::internal
 /// Constructor arguments are immutable and need no entry.
 struct SolveKey
 {
-    std::vector<double> values; ///< positions [Å], cell [Å], knobs.
-    std::vector<int> integers;  ///< atomic numbers, integer knobs.
+    ATV::electronic::MonkhorstPack k_points; ///< Mesh including offsets and folding.
+    std::vector<double> values;              ///< positions [Å], cell [Å], knobs.
+    std::vector<int> integers;               ///< atomic numbers, integer knobs.
 
     /// @brief Bitwise-equal inputs; a NaN never matches.
     /// @param other Key of another call.
@@ -68,9 +69,7 @@ inline SolveKey solve_key(const cpu::Frame& frame, const PWParameters& method)
                         {grid[0], grid[1], grid[2], method.max_iter(), method.pulay_depth(),
                          static_cast<int>(method.spin_polarized()), method.multiplicity().value_or(0),
                          static_cast<int>(method.smearing()), method.mp_order(), method.extra_bands()});
-    const auto& k = method.k_points();
-    key.integers.insert(key.integers.end(), {k.mesh[0], k.mesh[1], k.mesh[2], static_cast<int>(k.gamma_centered),
-                                             static_cast<int>(k.time_reversal)});
+    key.k_points = method.k_points();
     return key;
 }
 

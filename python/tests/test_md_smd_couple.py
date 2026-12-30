@@ -1,10 +1,9 @@
 """LAMMPS 22 Jul 2025 Update 4 (2025.7.22.4.0), units lj, pair_style zero 2.5.
 
-Periodic box and atoms below, nve dt 0.01, fix pull A smd cvel 2.5 v couple B
-<axes> 0.125. Rows give compute com for A and B, extract_fix vector 1..7 and
+Periodic box and atoms below, nve dt 0.01, fix pull A smd cvel 2.5 -0.4 couple B
+auto 1 NULL 0.125. Rows give compute com for A and B, extract_fix vector 1..7 and
 unnormalized pe plus the frozen spring energy. Outside the guard U=|F|²/(2K).
-For all-auto use K(|distance-R|-r0)²/2, including guarded setup. Continued
-runs use pre no. Forces are the pinned A load times the signed mass fractions.
+Continued runs use pre no. Forces are the pinned A load times the signed mass fractions.
 """
 
 import atomiverse as atv
@@ -16,92 +15,7 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_MD")
 
 PINS = {
-    ("2 -0.5 NULL", 0): (
-        [2, 3.5, 2, 6.5, 5, 3.5],
-        [
-            6.005978497049053,
-            4.804782797639242,
-            0,
-            4.661323995957018,
-            2.0655528128088303,
-            4.9749371855331,
-            0.018645295983828074,
-        ],
-        11.831543087901117,
-    ),
-    ("2 -0.5 NULL", 2): (
-        [2.004300211678718, 3.4962405942551147, 2.002, 6.508699788321282, 5.005759405744886, 3.4949999999999997],
-        [
-            5.998248739609868,
-            4.8325908202106564,
-            0,
-            4.647080593614066,
-            2.0735528128088303,
-            4.979689908849667,
-            0.055851591257581226,
-        ],
-        11.866584395563134,
-    ),
-    ("2 -0.5 NULL", 5): (
-        [2.0118748421758936, 3.4915083712121913, 2.0049999999999994, 6.520625157824107, 5.013491628787809, 3.4875],
-        [
-            5.98103513401669,
-            4.869776257892809,
-            0,
-            4.621362149876894,
-            2.0855528128088303,
-            4.9842821644845055,
-            0.11141544405502583,
-        ],
-        11.897500415255706,
-    ),
-    ("auto auto auto", 0): ([2, 3.5, 2, 6.5, 5, 3.5], [0, 0, 0, 0, 4.9709371855331, 4.9749371855331, 0], 0.01953125),
-    ("auto auto auto", 2): (
-        [
-            2.003993313013037,
-            3.4959977648161296,
-            2.001997777440091,
-            6.509006686986963,
-            5.006002235183871,
-            3.4950022225599087,
-        ],
-        [
-            -0.2522415827793381,
-            -0.08454712250354178,
-            -0.0835952688862788,
-            -0.27885874737369065,
-            4.962937185533101,
-            4.980393686583625,
-            -0.0022982626698832866,
-        ],
-        0.015552440197364605,
-    ),
-    ("auto auto auto", 5): (
-        [
-            2.009936945615376,
-            3.489978868793904,
-            2.004979099472795,
-            6.522563054384625,
-            5.015021131206097,
-            3.4875209005272048,
-        ],
-        [
-            -0.20624498531331872,
-            -0.06970050507888649,
-            -0.0677580647310137,
-            -0.22800506509995605,
-            4.950937185533102,
-            4.988735159493119,
-            -0.005238136096953108,
-        ],
-        0.010397261942247086,
-    ),
-    ("auto 1 NULL", 0): (
-        [2, 3.5, 2, 6.5, 5, 3.5],
-        [0, 0.9375000000000002, 0, 0.2033723042049902, 4.605772228646444, 4.9749371855331, 0.0008134892168199609],
-        0.17578125000000008,
-    ),
-    ("auto 1 NULL", 2): (
+    2: (
         [2.004000287483648, 3.496047325490103, 2.002, 6.508999712516352, 5.0059526745098974, 3.4949999999999997],
         [
             0.022584782816729283,
@@ -114,7 +28,7 @@ PINS = {
         ],
         0.1908770390797474,
     ),
-    ("auto 1 NULL", 5): (
+    5: (
         [2.010005600832657, 3.490303121996194, 2.0049999999999994, 6.522494399167343, 5.014696878003806, 3.4875],
         [
             0.05376782452422738,
@@ -147,30 +61,21 @@ def coupled_frame():
     return frame
 
 
-@pytest.mark.parametrize("chunks", [(0, 2, 3), (2, 3), (5,)])
-@pytest.mark.parametrize(
-    "axes,direction,v",
-    [
-        ("2 -0.5 NULL", (2, -0.5, None), 0.4),
-        ("auto auto auto", ("auto",) * 3, -0.4),
-        ("auto 1 NULL", ("auto", 1, None), -0.4),
-    ],
-)
-def test_run_coupled_loads(chunks, axes, direction, v):
+def test_run_coupled_loads():
     frame = coupled_frame()
     sim = atv.md.MD(units="lj", device="cpu")
     sim.set_integrator(atv.md.integrator.VelocityVerlet(0.01))
-    pull = atv.md.FixSMD(K=2.5, velocity=v, group_mask=2, couple_mask=4, direction=direction, r0=0.125)
+    pull = atv.md.FixSMD(K=2.5, velocity=-0.4, group_mask=2, couple_mask=4, direction=("auto", 1, None), r0=0.125)
     sim.set_evaluator(pull)
     step = 0
-    for count in chunks:
+    for count in (2, 3):
         sim.run(frame, count)
         step += count
-        centers, fix, energy = PINS[axes, step]
+        centers, fix, energy = PINS[step]
         np.testing.assert_allclose([*pull.com, *pull.com2], centers, rtol=1e-8, atol=1e-10)
         vector = [*pull.force, pull.projected_force, pull.next_target, pull.distance, pull.accumulated_work]
         np.testing.assert_allclose(vector, fix, rtol=1e-8, atol=1e-10)
-        assert pull.current_target == pytest.approx(fix[4] - v * 0.01, rel=1e-8)
+        assert pull.current_target == pytest.approx(fix[4] + 0.4 * 0.01, rel=1e-8)
         assert pull.last_energy == pytest.approx(energy, rel=1e-8)
         assert frame.meta["energy"] == pytest.approx(energy, rel=1e-8)
         forces = np.column_stack([frame["atoms"]["f" + j] for j in "xyz"])

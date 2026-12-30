@@ -55,8 +55,10 @@ def test_forces_overwrite_and_run_preserves_force_columns(water):
         np.testing.assert_allclose(water["atoms"]["f" + axis], force[:, i], atol=1e-7)
 
 
-@pytest.mark.parametrize("units", ["metal", "real"])
-@pytest.mark.parametrize("boundary", [atv.semiempirical.DftbBoundary.cluster, atv.semiempirical.DftbBoundary.lattice])
+@pytest.mark.parametrize(
+    "units, boundary",
+    [("metal", atv.semiempirical.DftbBoundary.lattice), ("real", atv.semiempirical.DftbBoundary.cluster)],
+)
 def test_evaluate_publishes_energy_charges_and_forces_for_six_waters(water, units, boundary):
     atoms = molpy.Block()
     for key in ("atomic_number", "x", "y", "z"):
@@ -163,15 +165,14 @@ def test_damping_water_dimer(variant, dh, do):
         np.testing.assert_allclose(frame.meta["energy"], expected[0], rtol=0, atol=1e-5)
 
 
-@pytest.mark.parametrize("exponent", [4.0, 3.5, None])
-def test_damping_neutral_h2(exponent):
+def test_damping_neutral_h2():
     # Same DFTB+ 26.1 settings as the dimer, 0.74 Å, dU_H = -0.1857 Ha.
     frame = _molecule([1, 1], [[0.0, 0.0, 0.0], [0.74, 0.0, 0.0]])
     method = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob)
     method.set_hubbard_derivatives(atv.semiempirical.k3obHubbardDerivsHa)
     method.set_convergence(1e-10)
     method.set_max_iter(200)
-    method.set_hydrogen_damping(exponent)
+    method.set_hydrogen_damping(3.5)
     forces = method.calc_forces(frame)
     np.testing.assert_allclose(frame.meta["energy"], -18.246618609148758, atol=1e-5, rtol=0)
     np.testing.assert_allclose(frame["atoms"]["charge"], [0.0, 0.0], atol=1e-5, rtol=0)

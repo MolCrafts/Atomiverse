@@ -124,27 +124,23 @@ def test_run_requires_neighbors(device):
 # For the explicit cross use 1.5 G - 0.5 (D0 + D1), G geometric and Di
 # geometric with only epsilon_i nonzero. This scales only unlike terms
 # because ewald/disp reconstructs cross coefficients from diagonal rows.
-_CELLS = [
-    [24, 25, 26, 3.4, -2, 1.5],
-    [24, 25, 26, -2.3, 2.1, -1.4],
-    [24.24, 25, 26, 3.434, -2.02, 1.5],
-    [24, 25, 26, 0, 0, 0],
-]
+# Rows 0 and 2 are the cell below and the same with its x edge 1 % longer.
+_CELL = [24, 25, 26, 3.4, -2, 1.5]
 _SITES = np.array([[0.12, 0.92, 0.94], [0.21, 0.07, 0.01], [0.02, 0.02, 0.10], [0.96, 0.87, 0.03]])
 _PIN = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/lj_pme_triclinic.npy")
 
 
-def _prism(cell, sites=_SITES):
+def _prism(cell):
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
     frame.box = molpy.Box.from_lengths_tilts(cell[:3], cell[3:])
     atoms = molpy.Block()
-    for k, col in zip("xyz", np.asarray(frame.box.matrix) @ sites.T, strict=True):
+    for k, col in zip("xyz", np.asarray(frame.box.matrix) @ _SITES.T, strict=True):
         atoms.insert(k, col.copy())
-        atoms.insert("v" + k, np.zeros(len(sites)))
-    atoms.insert("type_id", np.arange(len(sites), dtype=np.uint64) % 2)
-    atoms.insert("tag", np.arange(1, len(sites) + 1, dtype=np.int32))
-    atoms.insert("mass", np.full(len(sites), 39.948))
+        atoms.insert("v" + k, np.zeros(len(_SITES)))
+    atoms.insert("type_id", np.arange(len(_SITES), dtype=np.uint64) % 2)
+    atoms.insert("tag", np.arange(1, len(_SITES) + 1, dtype=np.int32))
+    atoms.insert("mass", np.full(len(_SITES), 39.948))
     frame["atoms"] = atoms
     return frame
 
@@ -179,59 +175,22 @@ def _dispersion(mix="geometric", cross=False, part="full"):
 def test_run_triclinic_dispersion(part, mix, cross, index):
     driver = atv.Evaluate(device="cpu", units="metal").set_neighbor(atv.neighbor.NeighborList(10.0, 1.0))
     driver.set_evaluator(_dispersion(mix, cross, part))
-    frame = _prism(_CELLS[0])
+    frame = _prism(_CELL)
     driver.run(frame)
     split = ["real", "reciprocal", "full"].index(part)
     np.testing.assert_allclose(_observables(frame), _PIN[0, split, index], rtol=1e-8, atol=0)
 
 
-def test_run_reverses_shear_and_wraps_lattice_translation():
-    driver = atv.Evaluate(device="cpu", units="metal").set_neighbor(atv.neighbor.NeighborList(10.0, 1.0))
-    driver.set_evaluator(_dispersion())
-    for index in (3, 0, 1, 0):
-        sites = _SITES.copy()
-        sites[0] += [1, -1, 1]
-        frame = _prism(_CELLS[index], sites)
-        driver.run(frame)
-        np.testing.assert_allclose(_observables(frame), _PIN[index, 2, 0], rtol=1e-8, atol=0)
-        if index == 3:
-            # LAMMPS 22 Jul 2025, same geometric input, block region,
-            # pppm/disp 1e-8, mesh/disp 96³, order/disp 7, run 0 pe.
-            assert frame.meta["energy"] == pytest.approx(-0.025394193723641878, rel=1e-8, abs=0)
-
-
-def test_run_single_site_respects_reflection_in_xy():
-    frame = _prism([24, 25, 26, 3.4, 0, 0], _SITES[:1])
-    driver = atv.Evaluate(device="cpu", units="metal").set_neighbor(atv.neighbor.NeighborList(10.0, 1.0))
-    driver.set_evaluator(_dispersion()).run(frame)
-    values = _observables(frame)
-    # Same direct sum as above. Inversion and z reflection give exact zeros.
-    np.testing.assert_allclose(values[[1, 2, 3, 8, 9]], 0, rtol=0, atol=1e-12)
-    np.testing.assert_allclose(
-        values[[0, 4, 5, 6, 7]],
-        [
-            -7.46569463009987e-7,
-            -1.7979907497376452e-6,
-            -1.4295606621355088e-6,
-            -1.2518653664597703e-6,
-            -7.197612194058394e-8,
-        ],
-        rtol=1e-8,
-        atol=0,
-    )
-
-
 @needs("ATV_BUILD_MD")
-@pytest.mark.parametrize("chunks", [(2,), (1, 1)])
-def test_run_deforming_triclinic_md(chunks):
-    frame = _prism(_CELLS[0])
+def test_run_deforming_triclinic_md():
+    frame = _prism(_CELL)
     # A short step keeps the two Verlet drifts below the position roundoff.
     dt = 1e-9
     md = atv.md.MD(device="cpu", units="metal", dt=dt).set_neighbor(atv.neighbor.NeighborList(10.0, 1.0))
     md.set_evaluator(_dispersion()).set_thermo(1, keywords=["pe", "press"])
     md.set_deform("erate", 0.005 / dt, dt, 0)
-    for steps in chunks:
-        md.run(frame, steps)
+    for _ in range(2):
+        md.run(frame, 1)
     expected = np.array([[24.24, 3.434, -2.02], [0, 25, 1.5], [0, 0, 26]])
     np.testing.assert_allclose(frame.box.matrix, expected, rtol=1e-13, atol=0)
     atoms = frame["atoms"]

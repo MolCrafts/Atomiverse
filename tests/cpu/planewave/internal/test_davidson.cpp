@@ -428,6 +428,48 @@ TEST(DavidsonSolver, StepReusesOnlyGeometrySeedsWhenLocalPotentialChanges)
         EXPECT_NEAR(ws.eigenvalues[band], previous[band] + .375, 1e-9);
 }
 
+TEST(DavidsonSolver, StepUpdatesTrialImagesWithOnlyThePotentialDifference)
+{
+    GVectorList modes;
+    PWWorkspace ws;
+    auto exact = cosine_problem(ws, modes);
+    // Add a rank-one KB term 0.1 |G=0><G=0| to the analytic Fourier matrix.
+    KBProjectors projectors(1);
+    projectors[0].push_back({0, .1, {}, xt::zeros<Complex>({1, 16})});
+    projectors[0][0].beta_G(0, 8) = 1;
+    exact(8, 8) += .1;
+    AtomicOrbitals orbitals;
+    ws.bind({modes, projectors, orbitals});
+    DavidsonSolver solver(2, 1e-10, 40);
+    solver.prepare(ws);
+    TrialImage image;
+    std::vector<Complex> seeds;
+    solver.step(ws, &seeds, true, nullptr, DavidsonSolver::TrialRefinement::warm_only, {}, &image);
+    ASSERT_EQ(image.applied.size(), ws.wfc.size());
+    // A cosine perturbation changes both nearest off-diagonals by half its amplitude.
+    for (int x = 0; x < ws.nr; ++x)
+        ws.V_eff_r[x] += .002 * std::cos(2 * std::acos(-1.) * x / ws.nr);
+    for (int i = 1; i < ws.n_g; ++i)
+    {
+        exact(i, i - 1) += .001;
+        exact(i - 1, i) += .001;
+    }
+    const auto potential = ws.V_eff_r;
+    solver.step(ws, &seeds, true, nullptr, DavidsonSolver::TrialRefinement::warm_only, {}, &image);
+    ASSERT_EQ(image.applied.size(), ws.wfc.size());
+    EXPECT_EQ(ws.V_eff_r, potential);
+    for (int b = 0; b < 2; ++b)
+    {
+        for (int i = 0; i < ws.n_g; ++i)
+        {
+            Complex expected{};
+            for (int j = 0; j < ws.n_g; ++j)
+                expected += exact(i, j) * ws.wfc(b, j);
+            EXPECT_LT(std::abs(image.applied[b * ws.n_g + i] - expected), 1e-12);
+        }
+    }
+}
+
 TEST(DavidsonSolver, StepEnrichesDeficientAndHighResidualPredictors)
 {
     GVectorList modes;
@@ -577,6 +619,30 @@ TEST(DavidsonSolver, StepPredictsSmearedDensityBeforeIndependentAcceptance)
     solver.step(ws, &seeds);
     EXPECT_NEAR(ws.eigenvalues[0], ground, 1e-13);
     EXPECT_NEAR(ws.eigenvalues[1], .5 * .83 * .83, 1e-13);
+}
+
+TEST(DavidsonSolver, StepRefinesSmearedTrialBeforeCachingItsImage)
+{
+    // A free electron at k = 0.17 with a small h = 1 admixture.
+    // One Davidson correction spans both Fourier modes exactly.
+    GVectorList modes;
+    PWWorkspace ws;
+    cosine_problem(ws, modes);
+    ws.V_eff_r.fill(0.);
+    DavidsonSolver solver(1, 1e-11, 40);
+    solver.prepare(ws);
+    std::vector<Complex> seeds;
+    solver.prepare_seeds(ws, seeds);
+    ws.wfc = xt::zeros<Complex>({1, 16});
+    ws.wfc(0, 8) = 1;
+    ws.wfc(0, 9) = Complex(0, 1e-3);
+    TrialImage image;
+    const AccReal occupations[] = {1.5};
+    solver.step(ws, &seeds, true, nullptr, DavidsonSolver::TrialRefinement::warm_only, occupations, &image);
+    constexpr double ground = .5 * .17 * .17;
+    EXPECT_NEAR(ws.eigenvalues[0], ground, 1e-13);
+    ASSERT_EQ(image.applied.size(), ws.wfc.size());
+    EXPECT_NEAR(std::abs(image.applied[8]), ground, 1e-13);
 }
 
 TEST(DavidsonSolver, StepRetainsSmallIndependentPreconditionedResidual)

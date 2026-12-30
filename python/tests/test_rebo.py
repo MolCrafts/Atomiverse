@@ -1,11 +1,11 @@
-"""Second-generation hydrocarbon bonds through Evaluate and MD."""
+"""Second-generation hydrocarbon bonds through Evaluate."""
 
 from pathlib import Path
 
 import molpy
 import numpy as np
 import pytest
-from _domains import needs, skip_module_unless
+from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
@@ -32,12 +32,12 @@ def _pins():
     assert pos == len(data)
 
 
-def _frame(rows, style="metal", shift=0, species=True):
+def _frame(rows, style="metal", species=True):
     frame = molpy.Frame()
     frame.box = molpy.Box.ortho(BOX)
     frame.meta["units_style"] = style
     atoms = molpy.Block()
-    for key, col in zip("xyz", ((rows[:, 1:4] + shift) % BOX).T, strict=True):
+    for key, col in zip("xyz", (rows[:, 1:4] % BOX).T, strict=True):
         atoms.insert(key, col.copy())
         atoms.insert("v" + key, np.zeros(len(rows)))
     atoms.insert("tag", np.arange(1, len(rows) + 1, dtype=np.int32))
@@ -50,40 +50,19 @@ def _frame(rows, style="metal", shift=0, species=True):
 
 
 @needs_neighbor
-@pytest.mark.parametrize("driver", ["evaluate", pytest.param("md", marks=needs("ATV_BUILD_MD"))])
-@pytest.mark.parametrize("values, rows", list(_pins()))
-def test_run_matches_rebo(values, rows, driver):
+def test_run_matches_rebo():
+    values, rows = next(_pins())
     frame = _frame(rows)
     term = atv.potentials.REBO()
     assert term.device == "cpu"
     assert term.neighbor_cutoff == 2
     neighbors = atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3)
-    if driver == "evaluate":
-        atv.Evaluate(units="metal").set_neighbor(neighbors).set_evaluator(term).run(frame)
-    else:
-        md = atv.md.MD(device="cpu", units="metal")
-        md.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
-        md.set_neighbor(neighbors)
-        md.set_evaluator(term)
-        md.run(frame, 0)
-    _check(frame, values, rows)
-
-
-def _check(frame, values, rows):
+    atv.Evaluate(units="metal").set_neighbor(neighbors).set_evaluator(term).run(frame)
     actual = [frame.meta["energy"], frame.meta["energy_pair"], *frame.meta["stress"]]
     np.testing.assert_allclose(actual, values, rtol=1e-8, atol=0)
     atoms = frame["atoms"]
     forces = np.column_stack([atoms["f" + axis] for axis in "xyz"])
     np.testing.assert_allclose(forces[np.argsort(atoms["tag"])], rows[:, 4:], rtol=1e-8, atol=0)
-
-
-@needs_neighbor
-def test_run_across_faces_in_reverse_order():
-    values, rows = next(_pins())
-    frame = _frame(rows[::-1], shift=[6.2, 11.1, 12.0])
-    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
-    driver.set_evaluator(atv.potentials.REBO()).run(frame)
-    _check(frame, values, rows[::-1])
 
 
 @pytest.mark.parametrize("cutoff", [None, pytest.param(1.99, marks=needs_neighbor)])

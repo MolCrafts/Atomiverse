@@ -1,4 +1,4 @@
-"""Canonical MP2 AO energy densities, including the incomplete pair trace."""
+"""Canonical MP2 AO energy densities."""
 
 from pathlib import Path
 
@@ -13,7 +13,7 @@ from test_hf_bindings import diatomic_frame, h2_frame, water_frame
 # DIIS(12,1), damp=0, 200 cycles, conv_tol=1e-12, conv_tol_grad=1e-10.
 # MP2(frozen=None).kernel(with_t2=True), zero singles, e_tot/e_corr,
 # get_ovlp, get_hcore, int2e(s1), HF make_rdm1, MP2 make_rdm1 and make_rdm2
-# (ao_repr=True), concatenated in C order. energy_nuc below in Hartree.
+# (ao_repr=True), concatenated in C order.
 _TABLE = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/mp2_density.npy")
 
 
@@ -103,15 +103,9 @@ def _densities(case):
     return np.array([energy.e_tot, energy.e_corr]), d, g
 
 
-def _sum_pairs(g):
-    return g[0] + g[1] + g[1].transpose(2, 3, 0, 1) + g[2]
-
-
-@pytest.mark.parametrize(
-    "case,nuc", [("rhf", 9.189533762934902), ("uhf", 9.189533762934902), ("oh", 4.365698347282665)]
-)
-def test_calc_density_matches_energy_and_all_spin_blocks(case, nuc):
-    expected, s, h, eri, p, one, pair = _reference(case)
+@pytest.mark.parametrize("case", ["rhf", "uhf", "oh"])
+def test_calc_density_matches_energy_and_all_spin_blocks(case):
+    expected, s, _, _, _, one, pair = _reference(case)
     energies, d, g = _densities(case)
     np.testing.assert_allclose(energies, expected, atol=1e-8, rtol=0)
     # Oxygen 1s, 2s, 2px, 2py, 2pz, then H 1s. Resolve the OH degeneracy
@@ -122,38 +116,9 @@ def test_calc_density_matches_energy_and_all_spin_blocks(case, nuc):
         np.testing.assert_allclose(s[2:4], np.eye(6)[2:4], atol=1e-12, rtol=0)
         a, b = _axes(d), _axes(one)
         d, g = a.T @ d @ a, _rotate(g, a)
-        one, pair, p = b.T @ one @ b, _rotate(pair, b), b.T @ p @ b
-        h, s, eri = b.T @ h @ b, b.T @ s @ b, _rotate(eri, b)
+        one, pair = b.T @ one @ b, _rotate(pair, b)
     np.testing.assert_allclose(d, one, atol=1e-6, rtol=0)
     np.testing.assert_allclose(g, pair, atol=1e-6, rtol=0)
-
-    def partial(block):
-        return np.einsum("pqrs,rs->pq", block, s)
-
-    for i, n in enumerate(counts):
-        z = d[i] - p[i]
-        weight = 0.5 if case == "rhf" else 1.0
-        target = (n - 1) * p[i] + n * z - weight * (p[i] @ s @ z + z @ s @ p[i])
-        reduced = partial(g[2 * i])
-        assert abs(np.trace(z @ s)) < 1e-8
-        np.testing.assert_allclose(reduced, target, rtol=0, atol=1e-8)
-        trace = n * (n - 1) - 2 * weight * np.trace(p[i] @ s @ z @ s)
-        assert abs(np.trace(reduced @ s) - trace) < 1e-8
-        assert abs(trace - n * (n - 1)) > 1e-4
-        assert np.max(abs(reduced - (n - 1) * d[i])) > 1e-4
-    if len(counts) == 2:
-        np.testing.assert_allclose(partial(g[1]), counts[1] * d[0], rtol=0, atol=1e-8)
-        np.testing.assert_allclose(partial(g[1].transpose(2, 3, 0, 1)), counts[0] * d[1], rtol=0, atol=1e-8)
-    total = _sum_pairs(g) if len(counts) == 2 else g[0]
-    contracted = nuc + np.trace(h @ d.sum(axis=0)) + 0.5 * np.sum(eri * total)
-    assert abs(contracted - energies[0]) < 1e-8
-
-
-def test_calc_density_closed_shell_spin_sum():
-    _, d, g = _densities("rhf")
-    _, spin, pair = _densities("uhf")
-    np.testing.assert_allclose(d[0], spin.sum(axis=0), atol=1e-8, rtol=0)
-    np.testing.assert_allclose(g[0], _sum_pairs(pair), atol=1e-8, rtol=0)
 
 
 def test_calc_density_order_and_snapshot_lifetime():

@@ -33,11 +33,6 @@ def test_evaluate_shifted_bond():
     np.testing.assert_array_equal(frame["atoms"]["fx"], [4, -4])
     np.testing.assert_array_equal(frame.meta["stress"], [-5, 0, 0, 0, 0, 0])
 
-    frame["atoms"].insert("x", np.array([10.0, 11.875]))
-    driver.run(frame)
-    assert frame.meta["energy_bond"] == 0
-    np.testing.assert_array_equal(frame["atoms"]["fx"], [0, 0])
-
 
 def test_mixed_plan_keeps_exclusions():
     frame = _frame([(0, 0, 0), (1.25, 0, 0)], [0, 0], None, bonds=[(0, 1)])

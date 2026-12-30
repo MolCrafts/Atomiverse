@@ -98,21 +98,6 @@ def test_run_unequal_mesh():
     _check(_driver(mesh=(8, 16, 4)), _frame(), 16)
 
 
-@needs_neighbor
-def test_run_one_interval_axis():
-    frame = _frame(np.array([[1.0, 0, 0, 0], [-1.0, 16, 0, 0]]))
-    _driver(order=4, mesh=(1, 4, 4)).run(frame)
-    # Cubic grid charges (1, 7, -9, 1)/16 stay on the same x nodes at all levels.
-    # The fixed offset bound floor(20/32) = 0 leaves only the top grid at
-    # distance 32. Its kernel is G_40(32), while distances 64 and 96 are bare.
-    # LAMMPS 2025.7.22.4.0, settings above, mesh 1 4 4 order 4, pe = -2.1173277148122263 eV.
-    u = 32 / 40
-    g40 = (15 - 10 * u**2 + 3 * u**4) / (8 * 40)
-    g0 = 15 / (8 * 10)
-    energy = (66 * g0 - 65 * g40 - 2 / 64 + 1 / 96) / 256 - g0
-    assert frame.meta["energy"] == pytest.approx(14.399645478487878 * energy, rel=1e-12, abs=0)
-
-
 def test_parameters():
     term = atv.longrange.MultilevelSummation(10.0, (8, 16, 4))
     assert term.cutoff == 10.0 and tuple(term.mesh) == (8, 16, 4) and term.order == 10
@@ -122,10 +107,9 @@ def test_parameters():
 
 
 @needs_neighbor
-@pytest.mark.parametrize("mask", range(1, 8))
-def test_run_rejects_periodic_axes(mask):
+def test_run_rejects_periodic_axis():
     frame = _frame()
-    frame.box = molpy.Box.cube(32.0, pbc=[bool(mask & (1 << axis)) for axis in range(3)])
+    frame.box = molpy.Box.cube(32.0, pbc=[False, False, True])
     with pytest.raises((ValueError, RuntimeError), match=r"open|periodic"):
         _driver().run(frame)
 

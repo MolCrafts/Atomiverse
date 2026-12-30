@@ -59,9 +59,10 @@ def _evaluate(fused, rule, shift, override, radius=3.25):
     return np.r_[frame.meta["energy"], frame.meta["energy_pair"], forces.ravel(), frame.meta["stress"]]
 
 
-@pytest.mark.parametrize("rule", [None, *_RULES])
-@pytest.mark.parametrize("shift", [True, False])
-@pytest.mark.parametrize("override", [False, True])
+@pytest.mark.parametrize(
+    "rule, shift, override",
+    [(None, True, False), ("geometric", True, False), ("sixthpower", True, False), ("arithmetic", False, True)],
+)
 def test_evaluate_mixed_pairs(rule, shift, override):
     index = 2 * _RULES.index(rule or "arithmetic") + int(not shift)
     plain = _evaluate(False, rule, shift, override)

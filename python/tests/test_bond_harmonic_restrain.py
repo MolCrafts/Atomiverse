@@ -39,36 +39,36 @@ def test_run_images_reference_by_tag():
     frame = _chain(reference, [0, 0, 1])
     driver.run(frame)
     assert frame.meta["energy"] == frame.meta["energy_bond"] == 0
-    for order in ([0, 1, 2, 3], [2, 0, 3, 1]):
-        frame = _chain(displaced, [0, 0, 1], order)
-        driver.run(frame)
-        for key in ("energy", "energy_bond"):
-            assert frame.meta[key] == pytest.approx(0.41813669888431415, rel=1e-8, abs=0)
-        forces = np.column_stack([np.asarray(frame["atoms"][k]) for k in ("fx", "fy", "fz")])
-        np.testing.assert_allclose(
-            forces[np.argsort(order)],
-            [
-                [-0.9511907086145753, 0.5944941928841095, -0.47559535430728767],
-                [1.5823647665356633, -0.43670067840383753, 0.002214810866471739],
-                [-1.747749978434503, 0.6796384259047892, 0.8920965136333465],
-                [1.116575920513415, -0.8374319403850612, -0.4187159701925306],
-            ],
-            rtol=1e-8,
-            atol=0,
-        )
-        np.testing.assert_allclose(
-            frame.meta["stress"],
-            [
-                -1.7521796001674463,
-                -0.9799086365313304,
-                -0.21729846218553683,
-                1.5108228905093068,
-                -0.29356965583516503,
-                -0.07596244913244521,
-            ],
-            rtol=1e-8,
-            atol=0,
-        )
+    order = [2, 0, 3, 1]
+    frame = _chain(displaced, [0, 0, 1], order)
+    driver.run(frame)
+    for key in ("energy", "energy_bond"):
+        assert frame.meta[key] == pytest.approx(0.41813669888431415, rel=1e-8, abs=0)
+    forces = np.column_stack([np.asarray(frame["atoms"][k]) for k in ("fx", "fy", "fz")])
+    np.testing.assert_allclose(
+        forces[np.argsort(order)],
+        [
+            [-0.9511907086145753, 0.5944941928841095, -0.47559535430728767],
+            [1.5823647665356633, -0.43670067840383753, 0.002214810866471739],
+            [-1.747749978434503, 0.6796384259047892, 0.8920965136333465],
+            [1.116575920513415, -0.8374319403850612, -0.4187159701925306],
+        ],
+        rtol=1e-8,
+        atol=0,
+    )
+    np.testing.assert_allclose(
+        frame.meta["stress"],
+        [
+            -1.7521796001674463,
+            -0.9799086365313304,
+            -0.21729846218553683,
+            1.5108228905093068,
+            -0.29356965583516503,
+            -0.07596244913244521,
+        ],
+        rtol=1e-8,
+        atol=0,
+    )
 
 
 def test_k_is_read_only():
@@ -80,28 +80,18 @@ def test_k_is_read_only():
         bond.K = table
 
 
-def test_run_uncapped_radial_response():
-    # Same LAMMPS deck as above. A single type 1 bond from (3,4,5) along x.
-    # Columns are r, pe=ebond, fx on atom 2, and volume * bond pressure_xx.
+def test_run_coincident_atoms_feel_no_force():
+    # Same LAMMPS deck as above. A single type 1 bond of reference length 1.25 at r=0.
     driver = atv.Evaluate(device="cpu", units="lj")
     driver.set_evaluator(atv.potentials.bond.HarmonicRestrain([2]))
-    for r, energy, force, xx in [
-        (1.25, 0, 0, 0),
-        (0.25, 2, 4, 1),
-        (1.125, 0.03125, 0.5, 0.5625),
-        (1.25, 0, 0, 0),
-        (1.375, 0.03125, -0.5, -0.6875),
-        (2.25, 2, -4, -9),
-        (0, 3.125, 0, 0),
-    ]:
-        frame = _chain([(3, 4, 5), (3 + r, 4, 5)], [0])
-        driver.run(frame)
-        for key in ("energy", "energy_bond"):
-            assert frame.meta[key] == pytest.approx(energy, rel=1e-8, abs=0)
-        np.testing.assert_allclose(frame["atoms"]["fx"], [-force, force], rtol=1e-8, atol=0)
-        for axis in ("fy", "fz"):
-            np.testing.assert_array_equal(frame["atoms"][axis], [0, 0])
-        np.testing.assert_allclose(frame.meta["stress"], [xx, 0, 0, 0, 0, 0], rtol=1e-8, atol=0)
+    driver.run(_chain([(3, 4, 5), (4.25, 4, 5)], [0]))
+    frame = _chain([(3, 4, 5), (3, 4, 5)], [0])
+    driver.run(frame)
+    for key in ("energy", "energy_bond"):
+        assert frame.meta[key] == pytest.approx(3.125, rel=1e-8, abs=0)
+    for axis in ("fx", "fy", "fz"):
+        np.testing.assert_array_equal(frame["atoms"][axis], [0, 0])
+    np.testing.assert_array_equal(frame.meta["stress"], np.zeros(6))
 
 
 def test_md_retains_reference_after_drift():

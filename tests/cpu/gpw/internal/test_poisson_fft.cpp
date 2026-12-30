@@ -116,6 +116,30 @@ TEST(PoissonFft, SolvePoissonRoundTripsSuperposition)
         ASSERT_NEAR(res.v_r[i], v_exact[i], 1e-9) << "at grid point " << i;
 }
 
+// The zero mode drops out of both V and 1/2 integral(rho V), since the cosine averages to zero.
+TEST(PoissonFft, SolvePoissonProjectsOutEitherSignOfMeanCharge)
+{
+    const auto grid = cubic_grid(16, 10.0);
+    const int k[3] = {1, 0, 0};
+    const auto wave = gvec(grid, k);
+    constexpr double amplitude = 0.01;
+    std::vector<double> rho(static_cast<std::size_t>(grid.npts()));
+    for (double mean : {-0.02, 0.02})
+    {
+        for (long i = 0; i < grid.npts(); ++i)
+        {
+            double r[3];
+            grid.point(i, r);
+            rho[i] = mean + amplitude * std::cos(wave.g[0] * r[0]);
+        }
+        const auto solution = solve_poisson(grid, rho);
+        for (std::size_t i = 0; i < rho.size(); ++i)
+            ASSERT_NEAR(solution.v_r[i], 4 * M_PI * (rho[i] - mean) / wave.g2, 1e-12);
+        const double volume = grid.weight() * static_cast<double>(grid.npts());
+        EXPECT_NEAR(solution.e_hartree, M_PI * volume * amplitude * amplitude / wave.g2, 1e-12);
+    }
+}
+
 // Constant density is pure G=0: zeroed -> V==0, e_hartree==0.
 TEST(PoissonFft, SolvePoissonOfConstantDensityIsZero)
 {

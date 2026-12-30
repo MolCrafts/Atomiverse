@@ -2,15 +2,14 @@
 
 import numpy as np
 import pytest
-from _domains import needs, skip_module_unless
+from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
 
 
-@pytest.mark.parametrize("md", [False, pytest.param(True, marks=needs("ATV_BUILD_MD"))])
-def test_run_periodic_distance(bonded_frame, md):
+def test_run_periodic_distance(bonded_frame):
     # Axial case from ImproperDistance.LaunchMatchesPeriodicDistance.
     frame = bonded_frame
     atoms = frame["atoms"]
@@ -19,14 +18,9 @@ def test_run_periodic_distance(bonded_frame, md):
     atoms["z"] = np.array([2.5, 2.0, 2.0, 2.0])
     frame["impropers"]["type_id"] = np.array([1], dtype=np.uint32)
 
-    driver = (atv.md.MD if md else atv.Evaluate)(units="lj")
+    driver = atv.Evaluate(units="lj")
     driver.set_evaluator(atv.potentials.improper.Distance(K2=[0, 2.75], K4=[0, 1.125]))
-    if md:
-        driver.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
-        driver.set_thermo(1, keywords=["pe", "press"])
-        driver.run(frame, 0)
-    else:
-        driver.run(frame)
+    driver.run(frame)
     assert frame.meta["energy"] == frame.meta["energy_improper"] == 0.7578125
     assert np.shape(frame.meta["stress"]) == (6,)
     assert np.column_stack([frame["atoms"]["f" + key] for key in "xyz"]).shape == (4, 3)

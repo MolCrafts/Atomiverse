@@ -20,6 +20,7 @@
 #include <cmath>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -42,8 +43,9 @@ constexpr double kEminRyPerAtom = -16.916316 / 2;
 /// regression's 0.75 Ry/atom and rejects unit and free-atom-scale errors.
 constexpr double kHeadroomRyPerAtom = 0.75;
 
-inline cpu::Frame make_si_supercell(int n, bool tetragonal = false)
+inline cpu::Frame make_si_supercell(int n, bool tetragonal = false, std::optional<int> layers = std::nullopt)
 {
+    const int nz = layers.value_or(n);
     constexpr double cube[8][3] = {{0.00, 0.00, 0.00}, {0.00, 0.50, 0.50}, {0.50, 0.00, 0.50}, {0.50, 0.50, 0.00},
                                    {0.25, 0.25, 0.25}, {0.25, 0.75, 0.75}, {0.75, 0.25, 0.75}, {0.75, 0.75, 0.25}};
     // The [110], [-110], [001] cell spans half the conventional volume.
@@ -51,13 +53,13 @@ inline cpu::Frame make_si_supercell(int n, bool tetragonal = false)
     using Sites = std::span<const double[3]>;
     const auto frac = tetragonal ? Sites(half) : Sites(cube);
     const double width = tetragonal ? kA / std::numbers::sqrt2 : kA;
-    cpu::Frame f(static_cast<int>(frac.size()) * n * n * n);
+    cpu::Frame f(static_cast<int>(frac.size()) * n * n * nz);
     int i = 0;
     for (int ix = 0; ix < n; ++ix)
     {
         for (int iy = 0; iy < n; ++iy)
         {
-            for (int iz = 0; iz < n; ++iz)
+            for (int iz = 0; iz < nz; ++iz)
             {
                 for (const auto& b : frac)
                 {
@@ -71,7 +73,7 @@ inline cpu::Frame make_si_supercell(int n, bool tetragonal = false)
             }
         }
     }
-    f.box.set_cell(Mat3::diagonal(width * n, width * n, kA * n));
+    f.box.set_cell(Mat3::diagonal(width * n, width * n, kA * nz));
     return f;
 }
 

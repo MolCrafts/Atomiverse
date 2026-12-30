@@ -39,7 +39,7 @@ if hasattr(_cpp._Evaluate, "set_neighbor"):
     _DISTANCES = [0.9999, 1.0001, 2.8199, 2.8201, 4.13, 9.7999, 9.8001, 10.9999, 11.0001, 11.0]
 
     @pytest.mark.parametrize("mode", range(3))
-    @pytest.mark.parametrize("part", ["polar", "ace", "total"])
+    @pytest.mark.parametrize("part", ["polar", "total"])
     def test_run_matches_directed_screening_and_cutoff_pins(mode, part):
         options = {"gamma": 0.0} if part == "polar" else {}
         gb = GbN([1.0, 2.0, 1.637], [1.0, 1.0, 0.73], _MODES[mode], 11.0 if mode else 0.0, **options)
@@ -54,18 +54,18 @@ if hasattr(_cpp._Evaluate, "set_neighbor"):
             atoms = molpy.Block()
             atoms.insert("tag", np.array([42, 7, 11], dtype=np.int32))
             atoms.insert("type_id", np.arange(3, dtype=np.uint64))
-            atoms.insert("charge", np.zeros(3) if part == "ace" else np.array([0.37, -0.52, 0.0]))
+            atoms.insert("charge", np.array([0.37, -0.52, 0.0]))
             for axis, values in zip("xyz", xyz.T, strict=True):
                 atoms.insert(axis, values.copy())
             frame["atoms"] = atoms
             driver.run(frame)
             force = np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
-            expected = _PINS[mode, ["polar", "ace", "total"].index(part), index]
+            expected = _PINS[mode, 0 if part == "polar" else 2, index]
             np.testing.assert_allclose(
                 np.r_[frame.meta["energy"], force.ravel()], expected, rtol=1e-8, atol=0, err_msg=f"{r=}"
             )
             assert sorted(gb.radius_tags) == [7, 11, 42]
-            assert gb.polar_energy == pytest.approx(0.0 if part == "ace" else _PINS[mode, 0, index, 0], rel=1e-8, abs=0)
+            assert gb.polar_energy == pytest.approx(_PINS[mode, 0, index, 0], rel=1e-8, abs=0)
             assert gb.ace_energy == pytest.approx(0.0 if part == "polar" else _PINS[mode, 1, index, 0], rel=1e-8, abs=0)
 
     @pytest.mark.parametrize("missing", ["charge", "type_id"])

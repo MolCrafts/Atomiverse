@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -590,6 +591,15 @@ TEST(TaskCodec, UnpackResultRejectsTruncation)
     const TaskResult result{17, true, "force_converged"};
     const auto bytes = pack_result(result);
     EXPECT_THROW((void)unpack_result(bytes.data(), bytes.size() - 1), std::runtime_error);
+}
+
+TEST(TaskCodec, UnpackPreservesExplicitPwOffsets)
+{
+    const PWParams params{.potentials = {{14, PWPotentialFormat::gth, "GTH-PBE-q4"}},
+                          .k_points = {{2, 2, 3}, false, true, std::array{1, 0, 1}}};
+    const TaskSpec spec(MDTask{{MDComponentEntry{params, std::nullopt}}, 1});
+    const auto bytes = pack(spec);
+    EXPECT_EQ(unpack(bytes.data(), bytes.size()).md(), spec.md());
 }
 
 TEST(TaskCodec, UnpackRestoresIndependentPressuresAndInactiveComponents)

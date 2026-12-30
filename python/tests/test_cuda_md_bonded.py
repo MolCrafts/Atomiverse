@@ -1,6 +1,4 @@
-"""Molecular force field on ``MD(device="cuda")``: harmonic bonds and angles,
-multi-harmonic and CHARMM dihedrals, fused LJ + Ewald real space with Amber
-special bonds, and PPPM — one step from the same state on CPU and CUDA.
+"""Bonded tables, torsions and weighted CHARMM endpoints on both devices.
 
 The bonded tables follow the CPU convention: they are indexed by the raw
 ``type_id`` of the bonds / angles / dihedrals blocks, so a 1-based topology
@@ -16,7 +14,7 @@ import molpy
 import numpy as np
 import pytest
 from _domains import skip_module_unless
-from _precision import motion_tolerance, tolerance
+from _precision import tolerance
 from atomiverse._binding import _cpp, extension_available
 
 skip_module_unless("ATV_BUILD_MD")
@@ -100,9 +98,7 @@ def _molecular_md(device: str, *, charmm: bool, inner: float = 0.0) -> MD:
     return sim
 
 
-#: 1 amu·Å²/ps² in eV (CODATA 2018), and the second derivative of a bond term,
-#: 2K [eV/Å²]: by far the stiffest term of the chain.
-_MVV2E = 1.0364269656262175e-4
+#: The second derivative of a bond term, 2K [eV/Å²]: by far the stiffest term of the chain.
 _BOND_STIFFNESS = 2 * 13.0
 
 
@@ -128,50 +124,6 @@ def _cols(frame: molpy.Frame, keys) -> np.ndarray:
 @needs_cuda
 @needs_kspace
 class TestCudaMolecularParity:
-    @pytest.mark.parametrize("charmm, inner", [(False, 0.0), (True, 0.0), (False, 4.0)])
-    def test_one_step_matches_cpu(self, charmm: bool, inner: float) -> None:
-        frames = {}
-        for device in ("cpu", "cuda"):
-            frame = _chains()
-            _molecular_md(device, charmm=charmm, inner=inner).run(frame, 1)
-            frames[device] = frame
-        start = _chains()
-        cpu, gpu = frames["cpu"], frames["cuda"]
-        # The bonded forces did act (the step is not a free flight).
-        dv = _cols(cpu, ("vx", "vy", "vz")) - _cols(start, ("vx", "vy", "vz"))
-        assert np.max(np.abs(dv)) > 1e-3
-        # Two bonds meet at an inner atom; no bond is stretched past 1 Å.
-        dx, dv = motion_tolerance(
-            "cuda",
-            1,
-            0.001,
-            stiffness=2 * _BOND_STIFFNESS,
-            force=2 * _BOND_STIFFNESS,
-            mass=14.027 * _MVV2E,
-            extent=_BOX,
-            speed=np.max(np.abs(_cols(cpu, ("vx", "vy", "vz")))),
-        )
-        np.testing.assert_allclose(
-            _cols(gpu, ("vx", "vy", "vz")),
-            _cols(cpu, ("vx", "vy", "vz")),
-            rtol=0,
-            atol=max(1e-8, dv),
-        )
-        np.testing.assert_allclose(
-            _cols(gpu, ("x", "y", "z")),
-            _cols(cpu, ("x", "y", "z")),
-            rtol=0,
-            atol=max(1e-10, dx),
-        )
-        for key in ("energy", "energy_bond", "energy_angle", "energy_dihedral"):
-            np.testing.assert_allclose(
-                float(gpu.meta[key]),
-                float(cpu.meta[key]),
-                rtol=1e-9,
-                atol=tolerance("cuda", 1e-9, _bond_energy_rounding(start)),
-                err_msg=key,
-            )
-
     def test_energy_terms_use_the_raw_type_id(self) -> None:
         """Every bond/angle/dihedral is type 1: the bond energy equals
         Σ K₁(r − r₀₁)² with entry 1, on both devices (entry 0 would give

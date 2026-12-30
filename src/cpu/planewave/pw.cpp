@@ -640,6 +640,7 @@ void PW::ScfRun::smeared()
     auto& wfc_k = ws.wfc_k;
     wfc_k.resize(static_cast<std::size_t>(n_kpts));
     internal::RestrictedBands bands(n_kpts);
+    std::vector<internal::TrialImage> trials(n_kpts);
     int iter_log = 0;
 
     internal::XcPredictor predictor(pw.xc() == cpu::xc::XCType::PBE && !band_tol.at_target(), pw.max_iter());
@@ -668,7 +669,8 @@ void PW::ScfRun::smeared()
                 auto& orbitals = wfc_k[ik];
                 std::swap(band_ws.wfc, orbitals);
                 pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik],
-                                   paw ? TrialRefinement::full : TrialRefinement::warm_only, bands.occupation_row(ik));
+                                   paw ? TrialRefinement::full : TrialRefinement::warm_only, bands.occupation_row(ik),
+                                   trial_only && !paw ? &trials[ik] : nullptr);
                 std::swap(band_ws.wfc, orbitals);
 
                 bands.store(ik, {band_ws.eigenvalues.data(), band_ws.eigenvalues.size()}, n_bands);
@@ -731,7 +733,8 @@ void PW::ScfRun::smeared()
             auto terms = iteration_energy(bands.band_energy_ha());
             if (compact.fft)
                 compact.rho_G = std::move(ws.rho_G);
-            const auto residual = paw ? paw->finish(band_ws, *pw.density_, terms.total) : pw.density_->finish(band_ws);
+            const auto residual = paw ? paw->finish(band_ws, *pw.density_, terms.total)
+                                      : pw.density_->finish(band_ws, internal::DensityBuilder::Preconditioner::kerker);
             if (compact.fft)
                 ws.rho_G = std::move(compact.rho_G);
             band_tol.tighten(paw ? residual / vol_bohr : residual);
@@ -864,15 +867,20 @@ void PW::ScfRun::seed_translations(std::span<std::optional<internal::Translation
 
     auto sampling = pw.k_points();
     sampling.time_reversal = false;
-    // An odd mesh is already centred. Mixed half-shifts that cannot
-    // be represented by one centring flag keep the ordinary seed.
-    sampling.gamma_centered |= std::ranges::all_of(sampling.mesh, [](int n) { return n % 2 != 0; });
+    // Each motif sector q = (k + m) / repeats inherits the half-step
+    // of k, even when the number of points changes parity.
+    if (!sampling.offsets)
+    {
+        auto& offsets = sampling.offsets.emplace();
+        std::ranges::transform(sampling.mesh, offsets.begin(),
+                               [&](int n) { return static_cast<int>(!sampling.gamma_centered && n % 2 == 0); });
+        sampling.gamma_centered = false;
+    }
     auto cell = frame.box.cell();
     std::array grid{ws.fft_nx, ws.fft_ny, ws.fft_nz};
     for (int d = 0; d < 3; ++d)
     {
-        if (grid[d] % (2LL * repeats[d]) || sampling.mesh[d] > std::numeric_limits<int>::max() / repeats[d] ||
-            (!sampling.gamma_centered && sampling.mesh[d] % 2 && repeats[d] % 2 == 0))
+        if (grid[d] % (2LL * repeats[d]) || sampling.mesh[d] > std::numeric_limits<int>::max() / repeats[d])
             return;
         grid[d] /= repeats[d];
         sampling.mesh[d] *= repeats[d];

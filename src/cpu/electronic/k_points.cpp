@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <stdexcept>
 
 namespace ATV::cpu::electronic
@@ -13,77 +14,56 @@ namespace ATV::cpu::electronic
 
 std::vector<KPoint> sample_kpoints(const ATV::electronic::MonkhorstPack& sampling)
 {
+    const int count = sampling.validate();
     const auto& mesh = sampling.mesh;
-    if (std::ranges::any_of(mesh, [](int points) { return points < 1; }))
-        throw std::invalid_argument("MonkhorstPack: every axis of the k mesh needs at least one point");
-
-    std::vector<KPoint> full;
-    const double w0 = 1.0 / (static_cast<double>(mesh[0]) * mesh[1] * mesh[2]);
-    for (int r0 = 1; r0 <= mesh[0]; ++r0)
+    std::array<int, 3> offset{};
+    for (int d = 0; d < 3; ++d)
     {
-        for (int r1 = 1; r1 <= mesh[1]; ++r1)
+        const int center = sampling.gamma_centered && mesh[d] % 2 == 0 ? 1 : 0;
+        offset[d] = sampling.offsets ? (*sampling.offsets)[d] : 1 - mesh[d] + center;
+    }
+
+    // In doubled grid units k = (2i+a)/(2N), so inversion maps i to
+    // (-i-a) mod N. This involution gives each pair to its earlier index
+    // in O(count) time, with no search or temporary array of full points.
+    std::vector<KPoint> result;
+    result.reserve(static_cast<std::size_t>(count));
+    const double weight = 1.0 / count;
+    for (int i = 0; i < mesh[0]; ++i)
+    {
+        for (int j = 0; j < mesh[1]; ++j)
         {
-            for (int r2 = 1; r2 <= mesh[2]; ++r2)
+            for (int k = 0; k < mesh[2]; ++k)
             {
-                KPoint kp;
-                const int r[3] = {r0, r1, r2};
+                const std::array index{i, j, k};
+                KPoint point;
+                point.weight = weight;
+                if (sampling.time_reversal)
+                {
+                    std::array<int, 3> inverse{};
+                    for (int d = 0; d < 3; ++d)
+                    {
+                        const int partner = -index[d] - offset[d];
+                        inverse[d] = partner < 0 ? partner + mesh[d] : partner;
+                    }
+                    if (inverse < index)
+                        continue;
+                    if (inverse != index)
+                        point.weight *= 2;
+                }
                 for (int d = 0; d < 3; ++d)
                 {
-                    // Centering adds half a mesh spacing on even axes.
-                    const int shift = sampling.gamma_centered && mesh[d] % 2 == 0 ? 1 : 0;
-                    double f = (2.0 * r[d] - mesh[d] - 1.0 + shift) / (2.0 * static_cast<double>(mesh[d]));
-                    // Canonicalize to (-1/2, 1/2].
-                    f -= std::floor(f + 0.5);
-                    if (f <= -0.5)
-                        f += 1.0;
-                    kp.frac[d] = f;
+                    const std::int64_t period = 2LL * mesh[d];
+                    std::int64_t numerator = 2LL * index[d] + offset[d];
+                    if (numerator > mesh[d])
+                        numerator -= period;
+                    point.frac[d] = static_cast<double>(numerator) / static_cast<double>(period);
                 }
-                kp.weight = w0;
-                full.push_back(kp);
+                result.push_back(point);
             }
         }
     }
-
-    if (!sampling.time_reversal)
-        return full;
-
-    // Fold kappa and -kappa (mod 1): keep the first of each pair, double its
-    // weight. Self-paired points (kappa == -kappa mod 1: components 0 or 1/2)
-    // keep weight w0.
-    std::vector<KPoint> folded;
-    std::vector<bool> used(full.size(), false);
-    const double tol = 1e-12;
-    auto same = [&](const double a[3], const double b[3]) {
-        for (int d = 0; d < 3; ++d)
-        {
-            double diff = a[d] - b[d];
-            diff -= std::nearbyint(diff); // mod 1
-            if (std::abs(diff) > tol)
-                return false;
-        }
-        return true;
-    };
-    for (std::size_t i = 0; i < full.size(); ++i)
-    {
-        if (used[i])
-            continue;
-        used[i] = true;
-        KPoint kp = full[i];
-        double neg[3] = {-kp.frac[0], -kp.frac[1], -kp.frac[2]};
-        for (std::size_t j = i + 1; j < full.size(); ++j)
-        {
-            if (used[j])
-                continue;
-            if (same(full[j].frac, neg))
-            {
-                used[j] = true;
-                kp.weight += full[j].weight;
-                break; // MP meshes have no duplicate points
-            }
-        }
-        folded.push_back(kp);
-    }
-    return folded;
+    return result;
 }
 
 std::vector<KPoint> sample_kpoints(const ATV::electronic::KPointList& list)

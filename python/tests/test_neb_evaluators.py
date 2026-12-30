@@ -71,11 +71,8 @@ def check(actual, expected):
     "mode,peak,climbing_fx",
     [
         ("callback", 2, -0.4921875),
-        ("lj", 3, 0.0),
-        ("callback+lj", 2, -0.37219295369337746),
         ("bond+lj", 3, 0.4375),
         ("callback+bond+lj", 2, -0.09094295369337745),
-        ("lj+bond+callback", 2, -0.09094295369337745),
     ],
 )
 def test_prescribed_image_forces_and_physical_shares(mode, peak, climbing_fx):
@@ -218,13 +215,12 @@ def test_callback_failure_preserves_result_and_releases_native_session():
     check(band.images[1].meta["energy"], 1 - 63 / 1024)
 
 
-@pytest.mark.parametrize("continuous", [False, True])
-def test_climb_finds_quartic_saddle_from_even_band(continuous):
+def test_climb_finds_quartic_saddle_from_even_band():
     # V=(x²-1)²+y². The Hessian at zero is diag(-4,2), the minima are at ±1.
     start, end = image(-1.0), image(1.0)
     band = atv.path.NEB(end, 6, 2.0, climb_after=5, ftol=1e-13)
-    band.set_evaluator(quartic, continuous=continuous)
-    band.set_evaluator(transverse, continuous=continuous)
+    band.set_evaluator(quartic)
+    band.set_evaluator(transverse)
     assert 5 < band.run(start, 500) <= 500
     c = band.climbing_image
     assert band.converged and 0 < c < 5

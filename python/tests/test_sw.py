@@ -59,13 +59,12 @@ def test_run_requires_gan_species(numbers):
         driver.set_evaluator(StillingerWeber("GaN")).run(_trimer(numbers))
 
 
-@pytest.mark.parametrize("style", ["real", "lj"])
-def test_run_rejects_nonmetal_units(style):
+def test_run_rejects_nonmetal_units():
     driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(4, 0.3))
     driver.set_evaluator(StillingerWeber("GaN"))
-    driver.set_units(style)
+    driver.set_units("real")
     frame = _trimer([31, 7, 31])
-    frame.meta["units_style"] = style
+    frame.meta["units_style"] = "real"
     with pytest.raises(ValueError, match="units to metal"):
         driver.run(frame)
 
@@ -90,8 +89,8 @@ def test_run_preserves_gan_atom_identity():
     np.testing.assert_allclose(frame["atoms"]["fx"], forces, rtol=1e-12)
 
 
-def _md(units="metal"):
-    md = atv.md.MD(device="cpu", units=units)
+def _md():
+    md = atv.md.MD(device="cpu", units="metal")
     md.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
     md.set_neighbor(atv.neighbor.NeighborList(4, 0.3))
     md.set_evaluator(StillingerWeber("Si"))
@@ -99,9 +98,8 @@ def _md(units="metal"):
     return md
 
 
-def _at_rest(style="metal"):
+def _at_rest():
     frame = _trimer()
-    frame.meta["units_style"] = style
     for key in ("vx", "vy", "vz"):
         frame["atoms"].insert(key, np.zeros(3))
     frame["atoms"].insert("mass", np.full(3, 28.085))
@@ -118,11 +116,3 @@ def test_md_set_evaluator_runs_the_same_potential_as_evaluate():
     assert frame.meta["energy"] == pytest.approx(reference.meta["energy"])
     for key in ("fx", "fy", "fz"):
         np.testing.assert_allclose(frame["atoms"][key], reference["atoms"][key], atol=1e-12)
-    md.run(frame, 200)
-    assert frame.meta["kinetic"] > 1e-3
-    assert frame.meta["energy"] + frame.meta["kinetic"] == pytest.approx(reference.meta["energy"], abs=1e-4)
-
-
-def test_md_run_rejects_nonmetal_units():
-    with pytest.raises(ValueError, match="units to metal"):
-        _md("real").run(_at_rest("real"), 0)

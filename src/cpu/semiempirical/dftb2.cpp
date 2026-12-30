@@ -28,7 +28,6 @@
 
 namespace ATV::cpu::semiempirical
 {
-using internal::dftb2::beyond_gamma;
 using internal::dftb2::EnergyTerms;
 
 DFTB2::DFTB2(DftbSkSet sk_set, DftbBoundary boundary, int charge, int multiplicity, double electronic_temperature)
@@ -82,14 +81,10 @@ void DFTB2::set_dispersion(std::optional<DftbD3> d3)
 
 void DFTB2::set_k_points(const ATV::electronic::MonkhorstPack& k_points)
 {
-    for (int n : k_points.mesh)
-    {
-        if (n < 1)
-            throw std::invalid_argument("DFTB2: every k mesh axis must be >= 1, got " + std::to_string(n));
-    }
-    if (boundary_ != DftbBoundary::lattice && beyond_gamma(k_points))
+    (void)k_points.validate();
+    if (boundary_ != DftbBoundary::lattice && !k_points.is_gamma_only())
         throw std::invalid_argument("DFTB2: a cluster has no reciprocal cell; a k mesh needs boundary=lattice");
-    if (sk_set_ == DftbSkSet::ThreeOb && beyond_gamma(k_points))
+    if (sk_set_ == DftbSkSet::ThreeOb && !k_points.is_gamma_only())
         throw std::invalid_argument("DFTB2: periodic ThreeOb supports only Gamma");
     if (k_points_ != k_points && electronic_temperature_ > 0)
     {
@@ -532,7 +527,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const double extent = checked_extent(f);
 
     const bool any_u = has_hubbard_u();
-    const bool multi_k = beyond_gamma(k_points_);
+    const bool multi_k = !k_points_.is_gamma_only();
     if (onsite_ && want_stress)
         throw std::invalid_argument("DFTB2: on-site correction does not support stress");
     if (any_u && want_stress)

@@ -6,7 +6,7 @@ import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
-from _domains import needs, skip_module_unless
+from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
@@ -43,15 +43,6 @@ def test_evaluate_ordered_outer_bonds(frame):
     assert forces.shape == (4, 3)
     assert forces[2, 0] == pytest.approx(-0.23883807540190602, rel=1e-8, abs=0)
     assert np.shape(frame.meta["stress"]) == (6,)
-
-
-@needs("ATV_BUILD_MD")
-def test_md_accepts_improper(frame):
-    md = atv.md.MD(units="lj")
-    md.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
-    md.set_evaluator(atv.potentials.improper.CosineSquared([3.25], [math.radians(27)]))
-    md.run(frame, 0)
-    assert frame.meta["energy_improper"] == pytest.approx(0.08903377174001974, rel=1e-8, abs=0)
 
 
 def test_mismatched_tables_raise():

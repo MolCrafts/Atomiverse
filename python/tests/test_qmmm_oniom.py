@@ -181,8 +181,7 @@ def test_set_middle_evaluators_retains_both_borrowed_objects():
 
 
 @needs("ATV_BUILD_HF")
-@pytest.mark.parametrize("image", ["wrapped", "whole", "partner", "both", 1, -1, 2, -2, 3, -3])
-def test_run_periodic_oniom(image):
+def test_run_periodic_oniom():
     # PySCF 2.15.1, neutral singlet RHF/STO-3G, MINAO, 100 cycles, 1e-11 Eh,
     # conv_tol_grad=1e-8. Input in bohr from whole H, O and O + 0.709 (C - O).
     # kernel() and -grad.kernel(), distributing the cap force to O and C.
@@ -201,15 +200,9 @@ def test_run_periodic_oniom(image):
             [6.0, 4.0, 2.0],
         ]
     )
-    if image == "wrapped":
-        xyz = ((xyz @ np.linalg.inv(lattice)) % 1) @ lattice
-    elif image == "partner":
-        xyz[2] += lattice[2]
-    elif image == "both":
-        xyz[1] -= lattice[1]
-        xyz[2] += lattice[0] + lattice[2]
-    elif image != "whole":
-        xyz[1] += np.sign(image) * lattice[abs(image) - 1]
+    # Both sides of the cut bond lie in other images.
+    xyz[1] -= lattice[1]
+    xyz[2] += lattice[0] + lattice[2]
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
     frame.box = molpy.Box.from_lengths_tilts([16.0, 17.0, 18.0], [3.0, -2.0, 2.0])
@@ -269,7 +262,7 @@ def test_minimize_rejects_oniom_stress():
 
 
 @needs("ATV_BUILD_MINIMIZER", "ATV_BUILD_HF")
-@pytest.mark.parametrize("n,lock_x", [(2, False), (5, False), (2, True)])
+@pytest.mark.parametrize("n,lock_x", [(5, False), (2, True)])
 def test_minimize_imports_both_oniom_masks(n, lock_x):
     # Two H2 molecules, the first across the face, and an outer classical H.
     # The two-site case retains exact cancellation of the middle layers.

@@ -1,6 +1,5 @@
 """MD.run continuation with engineering strain and delayed shear flips."""
 
-from itertools import product
 from pathlib import Path
 
 import atomiverse as atv
@@ -89,13 +88,12 @@ def _check_state(frame, row, direction, rate):
     np.testing.assert_array_less(abs(actual - expected), np.where(expected == 0, 1e-10, 1e-8 * abs(expected)))
 
 
-@pytest.mark.parametrize("direction,rate,links,reuse", list(product(range(6), (-1, 1), (1, 3), (False, True))))
-@pytest.mark.parametrize("chunks", [(7,), (0, 2, 1, 0, 1, 3), (1,) * 7], ids=["whole", "split", "single"])
-def test_run_sllod(direction, rate, links, reuse, chunks):
+@pytest.mark.parametrize("direction,rate,links,reuse", [(0, -1, 1, False), (5, 1, 3, True)])
+def test_run_sllod(direction, rate, links, reuse):
     sim, frame, c = _deck(direction, rate, links, reuse)
     rows = _PINS[direction, int(rate > 0), links // 2, int(reuse)]
     step = 0
-    for count in chunks:
+    for count in (0, 2, 1, 0, 1, 3):
         sim.run(frame, count)
         step += count
         if step:

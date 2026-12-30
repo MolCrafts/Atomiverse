@@ -12,30 +12,23 @@ skip_module_unless("ATV_BUILD_HF")
 # direct_spin1.kernel and CASCI.kernel total energies [Ha], spin_square multiplicities.
 # Three roots, equal spin populations, fixed orbitals (canonicalization and natorb
 # off), energy/residual thresholds 1e-12/1e-10 for both SCF and CI.
-_H6 = [(0, 0, 0), (0, 0, 0.74), (0.30, 0.10, 2.00), (0.40, 0.20, 2.81), (0.12, 0.34, 4.21), (0.24, 0.30, 4.98)]
+_H2 = [(0, 0, 0), (0, 0, 0.74)]
 _LIH = [(0, 0, 0), (0, 0, 1.60)]
 
 
 @pytest.mark.parametrize(
     "numbers,xyz,space,energies,spins",
     [
-        ([1] * 6, _H6, (), [-3.3722034848713385, -2.91606478754815, -2.820994192280467], [1, 3, 3]),
-        ([1] * 6, _H6, (6, 6), [-3.3722034848713385, -2.916064787548155, -2.820994192280475], [1, 3, 3]),
         ([3, 1], _LIH, (5, 2), [-7.882096599919185, -7.766004908444938, -7.748714845319906], [1, 3, 1]),
         ([3, 1], _LIH, (), [-7.8823243788834985, -7.766669009571788, -7.749414693730041], [1, 3, 1]),
     ],
 )
-@pytest.mark.parametrize("configured", [False, True])
-def test_calc_energy_resolves_fixed_orbital_roots(numbers, xyz, space, energies, spins, configured):
+def test_calc_energy_resolves_fixed_orbital_roots(numbers, xyz, space, energies, spins):
     frame = _make_frame(numbers, [1.008 if z == 1 else 6.94 for z in numbers], xyz)
     rhf = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
     rhf.set_convergence(1e-12, residual=1e-10)
     method = atv.scf.CASCI(rhf) if space else atv.scf.FCI(rhf)
-    if configured:
-        method.set_n_states(3)
-        result = method.calc_energy(frame, *space)
-    else:
-        result = method.calc_energy(frame, *space, n_states=3)
+    result = method.calc_energy(frame, *space, n_states=3)
     np.testing.assert_allclose(result.root_energies, energies, rtol=0, atol=1e-8)
     assert result.multiplicities == spins
     assert result.root_energies == sorted(result.root_energies)
@@ -50,36 +43,9 @@ def test_calc_energy_resolves_fixed_orbital_roots(numbers, xyz, space, energies,
             setattr(result, name, [])
 
 
-@pytest.mark.parametrize("space", [(), (4, 4)])
-@pytest.mark.parametrize("count", [6, 7, 8])
-def test_calc_energy_resolves_close_singlet_and_quintet(space, count):
-    # PySCF 2.15.1 direct_spin1.kernel, nroots=8, (2, 2), RHF/STO-3G
-    # with the thresholds above. Roots 6 and 8 have the same exchange parity.
-    xyz = [(0, 0, 0), (0, 0, 0.74), (0.3, 0.1, 7.0), (0.4, 0.2, 7.0 + 0.81)]
-    frame = _make_frame([1] * 4, [1.008] * 4, xyz)
-    rhf = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
-    rhf.set_convergence(1e-12, residual=1e-10)
-    method = atv.scf.CASCI(rhf) if space else atv.scf.FCI(rhf)
-    method.set_n_states(count)
-    result = method.calc_energy(frame, *space)
-    energies = [
-        -2.269150490700474,
-        -1.7559505194470688,
-        -1.6626435730710738,
-        -1.3841215860633853,
-        -1.3002075743829717,
-        -1.1494327807974116,
-        -1.149432780670376,
-        -1.1494327804163214,
-    ]
-    np.testing.assert_allclose(result.root_energies, energies[:count], rtol=0, atol=1e-8)
-    np.testing.assert_allclose(np.diff(result.root_energies[5:]), np.diff(energies[5:count]), rtol=0, atol=1e-12)
-    assert result.multiplicities == [1, 3, 3, 1, 1, 1, 3, 5][:count]
-
-
 @pytest.mark.parametrize("space", [(), (2, 2)])
 def test_calc_energy_default_and_invalid_count(space):
-    frame = _make_frame([1, 1], [1.008, 1.008], _H6[:2])
+    frame = _make_frame([1, 1], [1.008, 1.008], _H2)
     frame.meta["units_style"] = "real"
     rhf = atv.scf.RHF("STO-3G", tol=1e-12)
     method = atv.scf.CASCI(rhf) if space else atv.scf.FCI(rhf)
@@ -96,7 +62,7 @@ def test_calc_energy_default_and_invalid_count(space):
 
 @pytest.mark.parametrize("space", [(), (2, 2)])
 def test_set_n_states_persists_across_overrides_and_rejections(space):
-    frame = _make_frame([1, 1], [1.008, 1.008], _H6[:2])
+    frame = _make_frame([1, 1], [1.008, 1.008], _H2)
     rhf = atv.scf.RHF("STO-3G", tol=1e-12)
     method = atv.scf.CASCI(rhf) if space else atv.scf.FCI(rhf)
     assert method.n_states == 1

@@ -3,6 +3,7 @@
 
 #include "atomiverse/cpu/task/task_codec.h"
 
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <optional>
@@ -504,6 +505,13 @@ void write(Writer& w, const PWParams& p)
         w.i32(points);
     w.u8(p.k_points.gamma_centered ? 1 : 0);
     w.u8(p.k_points.time_reversal ? 1 : 0);
+    (void)p.k_points.validate();
+    w.u8(p.k_points.offsets ? 1 : 0);
+    if (p.k_points.offsets)
+    {
+        for (int flag : *p.k_points.offsets)
+            w.u8(static_cast<std::uint8_t>(flag));
+    }
     w.f64(p.tol);
     w.i32(p.max_iter);
     w.f64(p.mix_beta);
@@ -931,6 +939,12 @@ PWParams read_pw(Reader& r)
         points = r.i32();
     p.k_points.gamma_centered = r.u8() != 0;
     p.k_points.time_reversal = r.u8() != 0;
+    const auto present = r.u8();
+    if (present > 1)
+        throw std::runtime_error("task_codec: invalid PW offset presence flag");
+    if (present)
+        p.k_points.offsets = std::array<int, 3>{r.u8(), r.u8(), r.u8()};
+    (void)p.k_points.validate();
     p.tol = r.f64();
     p.max_iter = r.i32();
     p.mix_beta = r.f64();

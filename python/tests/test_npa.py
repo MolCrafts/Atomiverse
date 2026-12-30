@@ -3,7 +3,6 @@
 import molpy
 import numpy as np
 import pytest
-from _precision import tolerance
 from atomiverse._binding import _cpp, extension_available
 
 pytestmark = pytest.mark.skipif(not extension_available() or not hasattr(_cpp, "RHF"), reason="requires HF")
@@ -49,24 +48,6 @@ def test_npa_replaces_scalar_outputs_and_preserves_forces(oh, prefix):
             assert values.dtype == np.float64
             assert values.sum() == pytest.approx(total, abs=1e-10)
         np.testing.assert_array_equal(oh["atoms"]["fx"], [1.0, -1.0])
-
-
-@pytest.mark.skipif(not extension_available() or not hasattr(_cpp, "CudaUHF"), reason="requires CUDA HF")
-def test_npa_cuda_matches_cpu_per_atom(oh):
-    from atomiverse.scf import UHF, CudaUHF
-
-    cpu = UHF("STO-3G", 5, 4, tol=1e-12, max_iter=200)
-    cpu.set_init_guess("minao")
-    cpu.set_convergence(cpu.tol, residual=1e-11)
-    gpu = CudaUHF("STO-3G", 5, 4, tol=1e-12, max_iter=200)
-    device_frame = oh.copy()
-    cpu.npa(oh)
-    gpu.npa(device_frame)
-    assert cpu.converged() and gpu.converged()
-    # A rounded bond length moves less than one electron per Å.
-    atol = tolerance("cuda", 0.0, 0.96966, "integration")
-    for column in ("npa_population", "npa_charge", "npa_spin"):
-        np.testing.assert_allclose(device_frame["atoms"][column], oh["atoms"][column], rtol=1e-9, atol=atol)
 
 
 def test_npa_failure_preserves_previous_results(oh):

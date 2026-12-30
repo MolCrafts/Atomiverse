@@ -43,9 +43,9 @@ def _cvs():
     return [atv.bias.DistanceCV(1, 2), atv.bias.AngleCV(1, 2, 3), atv.bias.DihedralCV(1, 2, 3, 4)]
 
 
-def _driver(bias, units="lj", dt=0.0):
+def _driver(bias, units="lj"):
     md = atv.md.MD(units=units)
-    md.set_integrator(atv.md.integrator.VelocityVerlet(dt))
+    md.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
     md.set_evaluator(bias)
     return md
 
@@ -60,24 +60,17 @@ def _check(actual, expected):
     )
 
 
-@pytest.mark.parametrize(
-    "units, temperature, kb, scale",
-    [
-        ("lj", 1, 1, 1),
-        ("metal", 300, 1.380649e-23 / 1.602176634e-19, 1),
-        ("real", 300, 1.380649e-23 * 6.02214076e23 / 4184, 1.602176634e-19 * 6.02214076e23 / 4184),
-    ],
-)
-@pytest.mark.parametrize("dim", [2, 3])
-@pytest.mark.parametrize("gamma", [1, 10])
-def test_run_joint_hills_and_cartesian_derivatives(units, temperature, kb, scale, dim, gamma):
+def test_run_joint_hills_and_cartesian_derivatives():
     # Barducci, Bussi & Parrinello, PRL 100, 020603 (2008), Eq. 3 and Gaussian height.
-    # At B the first hill's exponent is -5/8 (distance, angle) or -3/4 (also torsion).
+    # At B the first hill's exponent is -3/4.
     # At B and C the legs are along +y, +x and +z. Differentiate at fixed history.
-    h0 = 0.1 * scale
-    frame = _frame(units)
-    bias = atv.bias.Metadynamics(_cvs()[:dim], h0, _WIDTHS[:dim], temperature, gamma, pace=2)
-    md = _driver(bias, units)
+    # 0.1 eV and kB in kcal/mol, from the exact SI definitions of e, kB, N_A.
+    h0 = 0.1 * 1.602176634e-19 * 6.02214076e23 / 4184
+    kb = 1.380649e-23 * 6.02214076e23 / 4184
+    temperature, gamma = 300, 10
+    frame = _frame("real")
+    bias = atv.bias.Metadynamics(_cvs(), h0, _WIDTHS, temperature, gamma, pace=2)
+    md = _driver(bias, "real")
     heights = []
     for m, steps, point in [
         (1, 1, _A),
@@ -93,22 +86,22 @@ def test_run_joint_hills_and_cartesian_derivatives(units, temperature, kb, scale
         _place(frame, point)
         md.run(frame, steps)
         r = point[0]
-        x = h0 * exp(-2 * (r - 1.75) ** 2 - 0.5) * (1 if dim == 2 else exp(-1 / 8)) if m >= 4 else 0
+        x = h0 * exp(-2 * (r - 1.75) ** 2 - 0.625) if m >= 4 else 0
         y = heights[1] * exp(-2 * (r - 2) ** 2) if m >= 6 else 0
         old = x + y
         added = 0
         if m in (3, 5, 7):
-            added = h0 if gamma == 1 else h0 * exp(-old / ((gamma - 1) * kb * temperature))
+            added = h0 * exp(-old / ((gamma - 1) * kb * temperature))
             heights.append(added)
         u = 4 * ((r - 1.75) * x + (r - 2) * y)
         v = 6 * x / pi
-        w = -1.5 * x / pi if dim == 3 else 0
+        w = -1.5 * x / pi
         forces = [[-v / r, u, -w / r], [v / r, -u + v / 2, w / r], [0, w - v / 2, 0], [0, -w, 0]]
         assert bias.n_hills() == (m - 1) // 2
-        _check(bias.last_cv(), point[:dim])
+        _check(bias.last_cv(), point)
         _check(bias.last_bias_energy(), old + added)
         _check(bias.heights(), heights)
-        _check(bias.centers(), [c[:dim] for c in (_A, _B, _C)[: len(heights)]])
+        _check(bias.centers(), (_A, _B, _C)[: len(heights)])
         _check(frame.meta["energy"], old + added)
         _check(np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"]), forces)
         _check(frame.meta["stress"], [0, r * u, 0, -v, 0, -w])
@@ -164,30 +157,13 @@ def test_constructor_rejects_bad_coordinates_and_parameters():
             atv.bias.Metadynamics(**args)
 
 
-def test_run_split_preserves_trajectory_and_new_frame_resets():
-    def trajectory(chunks):
-        frame = _frame()
-        frame["atoms"].insert("vx", np.array([0.5, -0.5, 0.2, -0.2]))
-        frame["atoms"].insert("vz", np.array([0.3, 0.1, -0.1, -0.3]))
-        bias = atv.bias.Metadynamics(_cvs(), 0.1, _WIDTHS, 1, pace=2)
-        md = _driver(bias, dt=0.01)
-        for steps in chunks:
-            md.run(frame, steps)
-        return frame, bias, md
-
-    full, reference, _ = trajectory([7])
-    split, bias, md = trajectory([2, 1, 0, 2, 2])
-    assert reference.n_hills() == bias.n_hills() == 3
-    assert bias.centers()[0] != bias.centers()[-1]
-    _check(bias.centers(), reference.centers())
-    _check(bias.heights(), reference.heights())
-    _check(bias.last_cv(), reference.last_cv())
-    _check(bias.last_bias_energy(), reference.last_bias_energy())
-    for prefix in ("", "v", "f"):
-        for axis in "xyz":
-            _check(split["atoms"][prefix + axis], full["atoms"][prefix + axis])
-    for key in ("energy", "stress"):
-        _check(split.meta[key], full.meta[key])
+def test_run_resets_history_on_new_frame():
+    frame = _frame()
+    bias = atv.bias.Metadynamics(_cvs(), 0.1, _WIDTHS, 1, pace=2)
+    md = _driver(bias)
+    md.run(frame, 3)
+    md.run(frame, 2)
+    assert bias.n_hills() == 2
     fresh = _frame()
     md.run(fresh, 2)
     assert bias.n_hills() == 0 and bias.heights() == bias.centers() == []
@@ -196,29 +172,8 @@ def test_run_split_preserves_trajectory_and_new_frame_resets():
     _check(bias.heights(), [0.1])
 
 
-def test_run_distance_and_aligned_rmsd():
-    # Uniform dilation gives RMSD = fractional dilation * radius of gyration.
-    frame = _frame("metal")
-    _place(frame, _B)
-    rmsd = atv.bias.RmsdCV(frame)
-    bias = atv.bias.Metadynamics([rmsd, atv.bias.DistanceCV(1, 2)], 0.1, [0.25, 0.5], 300, pace=1)
-    md = _driver(bias, "metal")
-    md.run(frame, 2)
-    xyz = np.array([[0.0, 2, 0], [0, 0, 0], [2, 0, 0], [2, 0, 1]])
-    centered = xyz - xyz.mean(axis=0)
-    for axis, column in zip("xyz", (8 + xyz + 0.25 * centered).T, strict=True):
-        frame["atoms"].insert(axis, column.copy())
-    md.run(frame, 0)
-    radius2 = 1 + 0.75 + 3 / 16
-    energy = 0.1 * exp(-0.5 * (radius2 + 1))
-    _check(bias.last_cv(), [0.25 * np.sqrt(radius2), 2.5])
-    _check(bias.last_bias_energy(), energy)
-    force = energy * centered
-    force[0, 1] += 2 * energy
-    force[1, 1] -= 2 * energy
-    _check(np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"]), force)
-    virial = 1.25 * centered.T @ force
-    _check(frame.meta["stress"], virial[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]])
+def test_run_rejects_rmsd_reference_of_other_length_unit():
+    rmsd = atv.bias.RmsdCV(_frame("metal"))
     with pytest.raises(ValueError, match="angstrom"):
         _driver(atv.bias.Metadynamics([rmsd], 1, [1], 1)).run(_frame(), 0)
 

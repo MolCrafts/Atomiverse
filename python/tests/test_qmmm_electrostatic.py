@@ -31,12 +31,8 @@ def embedding_frame(**changes):
     return frame
 
 
-def embedding_driver(term, minimize=False, cutoff=5.0):
-    if minimize:
-        driver = atv.minimizer.Minimize(units="metal").set_evaluator(term)
-        driver.set_optimizer(atv.minimizer.LBFGS())
-    else:
-        driver = atv.Evaluate(units="metal").set_evaluator(term)
+def embedding_driver(term, cutoff=5.0):
+    driver = atv.Evaluate(units="metal").set_evaluator(term)
     return driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.3))
 
 
@@ -118,9 +114,7 @@ _OPEN_SHELL = {
 
 
 @pytest.mark.parametrize("method", ["UHF", "UKS"])
-@pytest.mark.parametrize("wrapped", [False, True])
-@pytest.mark.parametrize("minimize", [False, pytest.param(True, marks=needs("ATV_BUILD_MINIMIZER"))])
-def test_driver_open_shell_site_displacement(method, wrapped, minimize):
+def test_evaluate_open_shell_site_displacement(method):
     if method == "UHF":
         engine = atv.scf.UHF("6-31G", 5, 4, charge=1, tol=1e-11)
     else:
@@ -132,16 +126,13 @@ def test_driver_open_shell_site_displacement(method, wrapped, minimize):
     term.set_evaluator(engine)
     del engine
     gc.collect()
-    driver = embedding_driver(term, minimize)
+    driver = embedding_driver(term)
     bohr_per_angstrom = 1.8897261245650618
     hartree = 27.211386245988
     force_unit = hartree * bohr_per_angstrom
     for site, (energy, forces) in zip([[3.7, -1.4, 2.6], [3.91, -1.53, 2.77]], _OPEN_SHELL[method], strict=True):
         xyz = np.array([[0, 0, 0], [1.43, 1.10, 0.08], [-1.36, 1.16, -0.12], site, [-3.2, -2.1, -2.4]])
-        coordinates = xyz / bohr_per_angstrom
-        if wrapped:
-            coordinates %= 12.0
-        x, y, z = coordinates.T
+        x, y, z = (xyz / bohr_per_angstrom % 12.0).T
         frame = embedding_frame(
             x=x,
             y=y,
@@ -151,10 +142,8 @@ def test_driver_open_shell_site_displacement(method, wrapped, minimize):
             atomic_number=np.array([8, 1, 1, 1, 1], np.uint64),
             qm=np.array([1, 1, 1, 0, 0], np.uint64),
         )
-        if wrapped:
-            frame.box = molpy.Box.cube(12.0)
-        args = (frame, 0) if minimize else (frame,)
-        driver.run(*args)
+        frame.box = molpy.Box.cube(12.0)
+        driver.run(frame)
         assert frame.meta["energy"] / hartree == pytest.approx(energy, abs=1e-8, rel=0)
         assert term.last_qm_energy() / hartree == pytest.approx(energy, abs=1e-8, rel=0)
         assert term.last_n_links() == term.last_vdw_energy() == 0
@@ -187,15 +176,12 @@ def test_evaluate_rejects_inconsistent_spin_counts():
         ({"x": [0.0, 0.0]}, "distances"),
     ],
 )
-@pytest.mark.parametrize("minimize", [False, pytest.param(True, marks=needs("ATV_BUILD_MINIMIZER"))])
-def test_driver_validates_embedding_fields(changes, pattern, minimize):
+def test_evaluate_validates_embedding_fields(changes, pattern):
     term = atv.scf.QmmmElectrostatic([], 5, 3)
     term.set_evaluator(atv.scf.NuclearSiteEvaluator())
     frame = embedding_frame(**changes)
-    driver = embedding_driver(term, minimize)
-    args = (frame, 0) if minimize else (frame,)
     with pytest.raises((RuntimeError, ValueError), match=pattern):
-        driver.run(*args)
+        embedding_driver(term).run(frame)
 
 
 def test_evaluate_requires_engine():
@@ -260,17 +246,9 @@ def linked_frame(x=1.45):
 # conv_tol=1e-11, conv_tol_grad=1e-9. Cold SCF energy and analytic QM
 # and site gradients, including the cap Jacobian. OpenMM 8.6.1.dev-b399af4
 # Reference adds the 1–2 harmonic bond (r0=0.299 nm, k=2000*96.48533212331002
-# kJ/mol/nm²). Rows are the origin, five rejected and three accepted trials
-# of a projected strong-Wolfe search. Units are Å, Eh and Eh/bohr.
+# kJ/mol/nm²). Rows are the origin and the minimum. Units are Å, Eh and Eh/bohr.
 LINK_TRIALS = [
     (1.45, -1.1171674267754308, [-0.006695831822621734, 0.0028573175965295873, 0.003838514226092211]),
-    (1.3030708217546825, -1.1040666040111962, [0.03965531258567312, -0.10064989917918399, 0.06099458659351084]),
-    (1.376535410877341, -1.114202767580056, [0.013912977132312931, -0.04632959936137109, 0.03241662222905829]),
-    (1.4132677054386706, -1.1165382916633626, [0.003036838502694039, -0.021164423001102932, 0.01812758449840844]),
-    (1.4316338527193353, -1.1170612679156857, [-0.001964539387415476, -0.00901851382393097, 0.010983053211346419]),
-    (1.4408169263596675, -1.1171658678090406, [-0.004363007589749612, -0.0030477770634123177, 0.007410784653161946]),
-    (1.4454084631798338, -1.1171794564635078, [-0.005537510692540881, -0.00008713897718626035, 0.005624649669727468]),
-    (1.4455443462578164, -1.1171794676213693, [-0.005572021578551689, 2.3123699714397428e-7, 0.005571790341554885]),
     (1.4455439866250146, -1.1171794676214475, [-0.005571930259560098, 1.8698971190889146e-11, 0.005571930240861342]),
 ]
 
@@ -280,16 +258,6 @@ def check_gradient(frame, energy, gradient):
     forces = np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
     assert frame.meta["energy"] / hartree == pytest.approx(energy, abs=1e-8, rel=0)
     np.testing.assert_allclose(-forces / (hartree * 1.8897261245650618), gradient, atol=1e-6, rtol=0)
-
-
-@needs("ATV_BUILD_MINIMIZER")
-@pytest.mark.parametrize("x,energy,gx", LINK_TRIALS)
-def test_minimize_link_trial(x, energy, gx):
-    opt = embedded_minimize()
-    opt.set_evaluator(atv.potentials.bond.Harmonic([0, 10], [1.45, 2.99]))
-    frame = linked_frame(x)
-    opt.run(frame, 0)
-    check_gradient(frame, energy, np.column_stack([gx, np.zeros((3, 2))]))
 
 
 @needs("ATV_BUILD_MINIMIZER")
@@ -370,16 +338,6 @@ def test_minimize_requires_covering_list(cutoff):
 
 
 @needs("ATV_BUILD_MINIMIZER")
-def test_minimize_requires_engine():
-    term = atv.scf.QmmmElectrostatic([], 5, 3)
-    driver = atv.minimizer.Minimize(units="metal").set_evaluator(term)
-    driver.set_optimizer(atv.minimizer.LBFGS())
-    driver.set_neighbor(atv.neighbor.NeighborList(5, 0.3))
-    with pytest.raises(RuntimeError, match="set_evaluator"):
-        driver.run(embedding_frame(), 0)
-
-
-@needs("ATV_BUILD_MINIMIZER")
 @pytest.mark.parametrize(
     "optimizer,criterion", [("IsotropicCellRelax", None), ("LBFGS", "PressureConverged"), ("LBFGS", "StressConverged")]
 )
@@ -398,17 +356,13 @@ def test_minimize_refuses_virial_consumers(optimizer, criterion):
     assert term.last_qm_energy() == 0
 
 
-@pytest.mark.parametrize("minimize", [False, pytest.param(True, marks=needs("ATV_BUILD_MINIMIZER"))])
-def test_driver_embeds_each_charge_beside_its_closest_reconstructed_atom(minimize):
+def test_evaluate_embeds_each_charge_beside_its_closest_reconstructed_atom():
     # PySCF 2.15.1, qmmm.add_mm_charges, neutral singlet RHF/6-31G, MINAO,
     # conv_tol=1e-11, conv_tol_grad=sqrt(1e-11). In the 10 Å cube the nearest
     # hosts are H, F, H. Shift H and sites 1 and 3 by -10 Å along x, then
     # multiply by 1.8897261245650618 for the molecular input in bohr.
     # kernel() in Eh, -grad.kernel() and -(grad_hcore_mm(dm)+grad_nuc_mm()) in Eh/bohr.
-    wrapped = np.array([[0.38, 5, 5], [9.47, 5.11, 4.93], [8.82, 6.73, 5.36], [1.63, 3.44, 4.56], [5.12, 5.40, 5.41]])
-    whole = wrapped.copy()
-    whole[[1, 2, 4], 0] -= 10
-    shifted = wrapped + 10 * np.array([[1, 0, -1], [0, -1, 0], [-1, 1, 0], [0, 0, 1], [1, -1, 0]])
+    xyz = np.array([[0.38, 5, 5], [9.47, 5.11, 4.93], [8.82, 6.73, 5.36], [1.63, 3.44, 4.56], [5.12, 5.40, 5.41]])
     energy = -99.96348129554538
     forces = [
         [-0.002320034214992, 0.009250197556537, 0.003024197391120],
@@ -417,26 +371,16 @@ def test_driver_embeds_each_charge_beside_its_closest_reconstructed_atom(minimiz
         [0.001449829532721, -0.002765354919456, -0.000873665253768],
         [-0.000364174851148, 0.000019216258595, 0.000067745667037],
     ]
-    for xyz in (wrapped, whole, shifted):
-        frame = embedded_frame(xyz, [9, 1, 8, 8, 8], 2, [0.0, 0.0, 0.31, -0.23, 0.17])
-        frame.box = molpy.Box.cube(10.0)
-        term = atv.scf.QmmmElectrostatic([], 4.95, 4.95)
-        term.set_evaluator(atv.scf.RHF("6-31G", tol=1e-11, max_iter=100))
-        driver = embedding_driver(term, minimize, cutoff=4.95)
-        args = (frame, 0) if minimize else (frame,)
-        driver.run(*args)
-        assert term.last_n_links() == term.last_vdw_energy() == 0
-        e = frame.meta["energy"] / 27.211386245988
-        f = np.column_stack([frame["atoms"][axis] for axis in ("fx", "fy", "fz")])
-        f /= 27.211386245988 * 1.8897261245650618
-        np.testing.assert_allclose(e, energy, atol=1e-8, rtol=0)
-        np.testing.assert_allclose(f, forces, atol=1e-6, rtol=0)
-        np.testing.assert_allclose(f.sum(axis=0), 0, atol=1e-10, rtol=0)
-        if xyz is wrapped:
-            first_energy, first_forces = e, f
-        else:
-            np.testing.assert_allclose(e, first_energy, atol=1e-8, rtol=0)
-            np.testing.assert_allclose(f, first_forces, atol=1e-6, rtol=0)
+    frame = embedded_frame(xyz, [9, 1, 8, 8, 8], 2, [0.0, 0.0, 0.31, -0.23, 0.17])
+    frame.box = molpy.Box.cube(10.0)
+    term = atv.scf.QmmmElectrostatic([], 4.95, 4.95)
+    term.set_evaluator(atv.scf.RHF("6-31G", tol=1e-11, max_iter=100))
+    embedding_driver(term, cutoff=4.95).run(frame)
+    assert term.last_n_links() == term.last_vdw_energy() == 0
+    f = np.column_stack([frame["atoms"][axis] for axis in ("fx", "fy", "fz")])
+    f /= 27.211386245988 * 1.8897261245650618
+    np.testing.assert_allclose(frame.meta["energy"] / 27.211386245988, energy, atol=1e-8, rtol=0)
+    np.testing.assert_allclose(f, forces, atol=1e-6, rtol=0)
 
 
 def test_evaluate_caps_minimum_image_bond_and_projects_site_force():

@@ -233,6 +233,32 @@ whose `gamma_centered` keeps Γ on an even mesh. By default the mesh is folded b
 time reversal: one point of each pair ±k carries the weight of both, with the
 same energy, forces and stress.
 
+For independent origins, use three half-step flags $s_d$ with positive
+mesh dimensions $N_d$. The fractional coordinate on each reciprocal axis is
+
+\[
+\kappa_d = (i_d + s_d/2)/N_d, \qquad i_d=0,\ldots,N_d-1.
+\]
+
+A zero flag includes the origin. A one shifts by half a mesh step, even
+on an odd axis. A shifted singleton samples the zone boundary. Leave
+`gamma_centered` false when setting flags. Omitting them preserves the
+usual Monkhorst–Pack order.
+
+```python
+import atomiverse as atv
+
+mesh = atv.pw.MonkhorstPack((2, 2, 3), offsets=(1, 0, 1))
+points, weights = mesh.sample()
+assert len(points) == 6 and abs(sum(weights) - 1) < 1e-12
+```
+
+The third index varies fastest. Inversion pairs each index with
+$(-i_d-s_d)\bmod N_d$ on all axes, so a single pass over the grid
+suffices. A self-paired point keeps its original weight. Under strain
+the fractional points and weights stay fixed while the Cartesian
+vectors become $2\pi H^{-T}\boldsymbol{\kappa}$ for the new cell $H$.
+
 ## The plane-wave SCF cycle
 
 The self-consistent loop has the same *shape* as every other SCF in Atomiverse —
@@ -271,9 +297,22 @@ states. Feeding it straight back diverges, so **Pulay mixing** (DIIS in density
 space) extrapolates from the history of input/output densities; `PW`
 takes the mixed fraction and the length of the history in `set_mixing`.
 
+For spin-restricted smearing with norm-conserving potentials, the CPU
+solver damps long-wavelength charge oscillations before Pulay mixing.
+It multiplies each nonzero Fourier component of the density difference
+by the Kerker factor $G^2/(G^2+q^2)$ with $q=0.5$ Bohr$^{-1}$. The
+mean charge passes through unchanged. The convergence test still uses
+the full density difference before screening.
+
 **6. Convergence.** Measured by the L2 norm of the change in density before
 mixing, $\lVert\rho_{\mathrm{out}}-\rho_{\mathrm{in}}\rVert_2$. A sweep counts only
 when its bands were solved to their final tolerance.
+
+For spin-restricted smearing with norm-conserving potentials, the solver
+can reuse orbitals and their Hamiltonian images at each k point. Before
+using a partially refined block to predict the next density, it reduces
+the sum of squared band residuals by at least half. This includes empty
+bands because their occupations can change at the next iteration.
 
 ### Forces with an initially empty spin channel
 

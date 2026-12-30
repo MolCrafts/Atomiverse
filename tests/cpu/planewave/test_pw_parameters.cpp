@@ -74,6 +74,7 @@ TEST(PWParameters, SetKPointsRejectsEmptyAxisAndKeepsTheMesh)
     pw.set_k_points(mesh);
     EXPECT_EQ(pw.k_points(), mesh);
     EXPECT_THROW(pw.set_k_points({{2, 0, 2}}), std::invalid_argument);
+    EXPECT_THROW(pw.set_k_points({{2, 2, 3}, false, true, std::array{0, 1, 2}}), std::invalid_argument);
     EXPECT_EQ(pw.k_points(), mesh);
 }
 

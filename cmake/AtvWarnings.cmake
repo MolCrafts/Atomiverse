@@ -18,6 +18,8 @@ if(NOT MSVC)
     add_compile_options(
         "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-Wno-array-bounds;-Wno-stringop-overflow>"
     )
+    # Clang warns when its optimizer leaves an omp simd loop scalar, which depends on its version and the target.
+    add_compile_options("$<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang>:-Wno-pass-failed>")
     if(ATV_WARNINGS_AS_ERRORS)
         add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-Werror>")
     endif()

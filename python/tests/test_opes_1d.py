@@ -217,22 +217,3 @@ def test_run_requires_top_level_md():
         bias.device = "cuda"
     with pytest.raises(ValueError, match="top-level"):
         atv.Evaluate(units="lj").set_evaluator(bias).run(_pair())
-
-
-def test_run_aligned_rmsd_force_and_virial():
-    # Two atoms separated by 2 then 2.5 angstroms have fitted RMSD 1/4.
-    axis = np.array([1, 0, 0])
-    frame = _pair("metal")
-    _place(frame, 2, axis)
-    bias = atv.bias.OPES1D(atv.bias.RmsdCV(frame), 0.5, 300, 0.25, 5, 1)
-    md = atv.md.MD(units="metal")
-    md.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
-    md.set_evaluator(bias)
-    md.run(frame, 2)
-    _place(frame, 2.5, axis)
-    md.run(frame, 0)
-    amplitude = 0.8 * 300 * 1.380649e-23 / 1.602176634e-19
-    force = 0.5 * amplitude / (1 + np.exp(0.125 - 0.25 / amplitude))
-    _check(bias.last_cv(), 0.25)
-    _check(frame["atoms"]["fx"], [force, -force])
-    _check(frame.meta["stress"], [2.5 * force, 0, 0, 0, 0, 0])

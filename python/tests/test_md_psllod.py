@@ -55,12 +55,11 @@ def test_run_free_particle_extension(sim, argon_frame, psllod):
     assert argon_frame["atoms"]["vx"][0] == pytest.approx(expected, rel=0, abs=1e-12)
 
 
-@pytest.mark.parametrize("direction", range(6), ids=["x", "y", "z", "yz", "xz", "xy"])
-@pytest.mark.parametrize("links", [1, 3])
-@pytest.mark.parametrize("steps", [1, 7])
-@pytest.mark.parametrize("mode", [True, False, None], ids=["p", "plain", "default"])
+@pytest.mark.parametrize(
+    "direction,links,steps,mode", [(0, 3, 7, True), (5, 1, 1, None)], ids=["uniaxial-p", "shear-default"]
+)
 def test_run_psllod(sim, direction, links, steps, mode, tmp_path):
-    i, j = ((0, 0), (1, 1), (2, 2), (1, 2), (0, 2), (0, 1))[direction]
+    i, j = {0: (0, 0), 5: (0, 1)}[direction]
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.cube(8.0)

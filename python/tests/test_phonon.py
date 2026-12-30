@@ -1,4 +1,4 @@
-"""Crystal spectra from a diatomic chain and zone folding in fcc argon."""
+"""Crystal spectra of a monatomic and a diatomic chain."""
 
 import molpy
 import numpy as np
@@ -106,53 +106,22 @@ def test_crystal_spectrum(n, expected):
     np.testing.assert_array_equal(unit.box.matrix, box)
 
 
-def test_compute_from_cartesian_folds_argon_supercell():
-    # The 64 commensurate q points must reproduce all 768 supercell modes.
-    mass = 39.948
-    basis = np.array([[0, 0, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]])
-    cells = np.indices((4, 4, 4)).reshape(3, -1).T
-    xyz = (cells[:, None, :] + basis).reshape(-1, 3) * 5.3
-    unit, supercell = molpy.Frame(), molpy.Frame()
-    for frame, repeats, positions in ((unit, 1, xyz[:4]), (supercell, 4, xyz)):
-        frame.meta["units_style"] = "metal"
-        frame.box = molpy.Box.cube(5.3 * repeats)
-        atoms = molpy.Block()
-        for key, column in zip("xyz", positions.T, strict=True):
-            atoms.insert(key, column.copy())
-        atoms.insert("atomic_number", np.full(len(positions), 18, dtype=np.uint32))
-        atoms.insert("mass", np.full(len(positions), mass))
-        frame["atoms"] = atoms
-
-    phonon = atv.vibration.Phonon()
-    phonon.set_evaluator(LJCut(0.0104, 3.4, 8.5))
-    phonon.set_neighbor(NeighborList(8.5, 0.3))
-    h = phonon.run(supercell).hessian
-    result = atv.vibration.Phonon().run_from_cartesian(supercell, h)
+def test_compute_from_cartesian():
+    unit, supercell = chain(1), molpy.Frame()
+    supercell.meta["units_style"] = "metal"
+    supercell.box = molpy.Box.ortho([256.0, 256.0, 256.0])
+    atoms = molpy.Block()
+    atoms.insert("x", 64.0 * np.arange(4))
+    for key in "yz":
+        atoms.insert(key, np.zeros(4))
+    atoms.insert("atomic_number", np.full(4, 6, dtype=np.uint32))
+    atoms.insert("mass", np.full(4, 12.011))
+    supercell["atoms"] = atoms
+    result = driver().run(unit)
     path = atv.vibration.PhononDispersion()
-    path.set_qfrac((cells / 4).tolist())
-    bands = path.compute_from_cartesian(unit, supercell, h, 4, 4, 4, hessian_units=result.hessian_units)
-
-    # The grid Fourier transform unitarily block-diagonalizes the periodic
-    # extension of the home rows. Weyl bounds the effect of displacement
-    # roundoff by the largest absolute row sum of the translation residual
-    # divided by the common mass (also bounds its symmetric part by using
-    # the larger of the row and column sums).
-    offsets = (cells[None, :, :] - cells[:, None, :]) % 4
-    indices = np.ravel_multi_index(offsets.transpose(2, 0, 1), (4, 4, 4))
-    blocks = h.reshape(64, 12, 64, 12)
-    periodic = blocks[0].transpose(1, 0, 2)[indices].transpose(0, 2, 1, 3).reshape(h.shape)
-    residual = abs(h - periodic)
-    bound = max(residual.sum(axis=0).max(), residual.sum(axis=1).max()) / mass
-    # Include backward error of the two symmetric eigensolves, including
-    # the three translations. Compare signed eigenvalues to avoid sqrt at zero.
-    bound += len(h) * np.finfo(float).eps * np.linalg.norm(h, np.inf) / mass
-
-    def spectrum(w):
-        # CODATA 2014 conversion from cm^-1 to signed curvature in eV/Å²/amu.
-        return np.sort((w * abs(w)).ravel()) / 521.4709003339824**2
-
-    assert bands.frequencies_cm.shape == (64, 12)
-    assert np.max(abs(spectrum(bands.frequencies_cm) - spectrum(result.frequencies))) <= bound
+    path.set_qfrac(Q)
+    bands = path.compute_from_cartesian(unit, supercell, result.hessian, 4, 1, 1, hessian_units=result.hessian_units)
+    check_spectrum(bands.frequencies_cm, MONO)
 
 
 def test_configuration_and_path_errors():

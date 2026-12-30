@@ -69,6 +69,7 @@ potentials.yukawa,force-fields/wca-yukawa
 potentials.zbl,force-fields/zbl-screened-nuclear-repulsion
 pw.cutoff,dft/plane-wave-dft
 pw.pw,dft/plane-wave-dft
+pw.pw-offsets,dft/pw-independent-half-step-mesh-offsets
 scf.basis,hartree-fock/rhf-molecular-energy
 scf.configurations,post-hf/casscf
 scf.d3,
@@ -435,3 +436,4 @@ pw.bare-coulomb-ions,dft/pw-bare-coulomb-ions
 gpw.gapw-rks,dft/self-consistent-gapw-γ-rks-pbe-energy
 pw.pw-blyp,dft/pw-blyp-rks-and-uks-fixed-gaussian-and-mp1-stress
 scf.ueom-ip-ccsd,excited-states/unrestricted-eom-ip-ccsd
+gpw.gpw-charged,dft/charged-periodic-gpw-cells

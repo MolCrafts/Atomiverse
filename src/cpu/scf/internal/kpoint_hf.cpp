@@ -602,18 +602,11 @@ int require_full_mesh(const ATV::electronic::MonkhorstPack& mesh, const char* ow
         throw std::invalid_argument(std::string(owner) + ": the exchange needs every k point; set "
                                                          "time_reversal = false in the mesh");
     }
+    const int nk = mesh.validate();
     const int ng = fft_mesh ? fft_grid_size(*fft_mesh) : 1;
-    // Exchange stores ng * nk² entries. Divide out both copies of each axis
-    // so even a k-point count that would overflow int is never formed.
-    int capacity = std::numeric_limits<int>::max() / ng;
-    for (int axis : mesh.mesh)
-    {
-        if (axis < 1)
-            throw std::invalid_argument("MonkhorstPack: every axis of the k mesh needs at least one point");
-        capacity = capacity / axis / axis;
-        if (capacity == 0)
-            throw std::invalid_argument("k-point HF grid panels exceed the index range");
-    }
+    // Exchange stores ng * nk² entries. Divide before multiplying to avoid overflow.
+    if (nk > std::numeric_limits<int>::max() / ng / nk)
+        throw std::invalid_argument("k-point HF grid panels exceed the index range");
     return ng;
 }
 

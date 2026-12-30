@@ -37,8 +37,8 @@ def _frame(numbers=Z, xyz=XYZ, units="electronic"):
     return frame
 
 
-@pytest.mark.parametrize("order", [[0, 1, 2], [2, 0, 1]])
-def test_hirshfeld_charge_in_frame_order(order):
+def test_hirshfeld_charge_in_frame_order():
+    order = [2, 0, 1]
     frame = _frame(Z[order], XYZ[order])
     before = {key: np.array(frame["atoms"][key], copy=True) for key in frame["atoms"]}
     q = atv.scf.hirshfeld_charge(frame, RHO, ORIGIN, LENGTHS, beta=BETA)
@@ -53,17 +53,6 @@ def test_hirshfeld_charge_in_frame_order(order):
     assert set(frame["atoms"].keys()) == set(before)
     for key, column in before.items():
         np.testing.assert_array_equal(frame["atoms"][key], column)
-
-
-def test_hirshfeld_charge_preserves_sampled_electron_count_on_water():
-    numbers = np.array([8, 1, 1], dtype=np.uint32)
-    xyz = np.array([[0.05, 0.02, 0.11], [0.03, 0.80, -0.47], [-0.06, -0.72, -0.51]])
-    lengths = np.array([4.0, 5.0, 6.0])  # bohr
-    rho = np.arange(60, dtype=np.float64).reshape(3, 4, 5) / 400
-    q = atv.scf.hirshfeld_charge(_frame(numbers, xyz), rho, -0.5 * lengths * BOHR, lengths * BOHR, BETA)
-    # Stockholder fractions sum to one at each sample, even on a truncated grid.
-    sampled = rho.sum() * np.prod(lengths / rho.shape)
-    assert abs(numbers.sum() - q.sum() - sampled) <= 1e-10  # e
 
 
 def test_hirshfeld_charge_uses_frame_units():

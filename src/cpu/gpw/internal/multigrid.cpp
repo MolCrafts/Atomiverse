@@ -13,6 +13,7 @@
 #include <array>
 #include <cmath>
 #include <complex>
+#include <cstring>
 #include <functional>
 #include <map>
 #include <span>
@@ -194,33 +195,6 @@ std::vector<double> restrict_transpose(const UniformGrid& fine, const UniformGri
 namespace
 {
 
-// Forward complex DFT (F(m) = Σ_r f(r) e^{-iG·r}) of a real field laid out as
-// nx*ny*nz row-major (z fastest). Plans + scratch are cached by grid shape (see
-// fft_cache.h).
-const fftw_complex* fwd_dft(const std::vector<double>& f, const int n[3])
-{
-    C2cFft& fft = C2cFft::for_shape(n[0], n[1], n[2]);
-    const long ntot = fft.ntot();
-    fftw_complex* in = fft.in();
-    fftw_complex* out = fft.out();
-    for (long i = 0; i < ntot; ++i)
-    {
-        in[i][0] = f[static_cast<std::size_t>(i)];
-        in[i][1] = 0.0;
-    }
-    fft.execute_fwd();
-    return out;
-}
-
-// Forward output and inverse input are separate even for identical shapes.
-void inv_dft_real(C2cFft& fft, std::vector<double>& g, double normalization)
-{
-    fft.execute_bwd();
-    g.resize(static_cast<std::size_t>(fft.ntot()));
-    for (long i = 0; i < fft.ntot(); ++i)
-        g[static_cast<std::size_t>(i)] = fft.out()[i][0] * normalization;
-}
-
 // Per-axis mapping of a COARSE c2c frequency index `ic` (in [0,nc)) to the set of
 // FINE frequency indices that carry the SAME physical frequency G = 2π m / L
 // (signed m). At most two destinations: a Nyquist coarse mode (|m| == nc/2)
@@ -244,126 +218,138 @@ inline int axis_coarse_to_fine(int ic, int nc, int nf, int dst[2], double wt[2])
     return 1;
 }
 
+// Each coarse (x,y) frequency maps to one, two or four fine rows.
+// The last axis stores only nonnegative frequencies in the real FFT.
+template <class Transfer>
+void transfer_rows(const R2cFft& coarse, const R2cFft& fine, Transfer transfer)
+{
+    for (int x = 0; x < coarse.n0(); ++x)
+    {
+        int dx[2];
+        double wx[2];
+        const int nx = axis_coarse_to_fine(x, coarse.n0(), fine.n0(), dx, wx);
+        for (int y = 0; y < coarse.n1(); ++y)
+        {
+            int dy[2];
+            double wy[2];
+            const int ny = axis_coarse_to_fine(y, coarse.n1(), fine.n1(), dy, wy);
+            const long row = (static_cast<long>(x) * coarse.n1() + y) * coarse.n2c();
+            for (int a = 0; a < nx; ++a)
+            {
+                for (int b = 0; b < ny; ++b)
+                    transfer(row, dx[a], dy[b], wx[a] * wy[b]);
+            }
+        }
+    }
+}
+
+// Accumulate Σ_l E_l FFT(rho_l)/N_l before the one fine inverse transform.
+// Restriction shares the forward transform of V and gathers E_l^T FFT(V)/N_f.
+// This saves two fine FFTs per additional coarse level. Keep the fine modes
+// in the alternate buffer even when rounding gives two levels the same shape.
+// The callbacks use the original level index (zero belongs to the fine grid).
+template <class Density>
+void add_coarse_density(const UniformGrid& grid, std::span<const UniformGrid> levels, Density density,
+                        std::vector<double>& rho)
+{
+    if (levels.empty())
+        return;
+    auto& fine = R2cFft::for_shape(grid.n[0], grid.n[1], grid.n[2]);
+    auto* modes = fine.c2();
+    std::memset(modes, 0, fine.ncplx() * sizeof(fftw_complex));
+    for (std::size_t l = 0; l < levels.size(); ++l)
+    {
+        const auto& n = levels[l].n;
+        auto& coarse = R2cFft::for_shape(n[0], n[1], n[2]);
+        std::copy_n(density(l + 1).data(), coarse.ntot(), coarse.r());
+        coarse.execute_r2c();
+        const bool split = n[2] % 2 == 0 && n[2] < fine.n2();
+        const int count = coarse.n2c() - static_cast<int>(split);
+        transfer_rows(coarse, fine, [&](long row, int x, int y, double weight) {
+            auto* dst = modes + (static_cast<long>(x) * fine.n1() + y) * fine.n2c();
+            const auto* src = coarse.c() + row;
+            const double scale = weight / static_cast<double>(coarse.ntot());
+            for (int z = 0; z < count; ++z)
+            {
+                dst[z][0] += scale * src[z][0];
+                dst[z][1] += scale * src[z][1];
+            }
+            if (split)
+            {
+                // The negative half of the split Nyquist mode is implicit.
+                dst[count][0] += 0.5 * scale * src[count][0];
+                dst[count][1] += 0.5 * scale * src[count][1];
+            }
+        });
+    }
+    fine.execute_c2r(modes, fine.r());
+    for (long g = 0; g < fine.ntot(); ++g)
+        rho[g] += fine.r()[g];
+}
+
+template <class Integrate>
+void restrict_potential(const UniformGrid& grid, std::span<const UniformGrid> levels,
+                        const std::vector<double>& potential, Integrate integrate)
+{
+    if (levels.empty())
+        return;
+    auto& fine = R2cFft::for_shape(grid.n[0], grid.n[1], grid.n[2]);
+    std::copy_n(potential.data(), fine.ntot(), fine.r());
+    auto* modes = fine.c2();
+    fine.execute_r2c(fine.r(), modes);
+    std::vector<double> values;
+    for (std::size_t l = 0; l < levels.size(); ++l)
+    {
+        const auto& n = levels[l].n;
+        auto& coarse = R2cFft::for_shape(n[0], n[1], n[2]);
+        std::memset(coarse.c(), 0, coarse.ncplx() * sizeof(fftw_complex));
+        const bool split = n[2] % 2 == 0 && n[2] < fine.n2();
+        const int count = coarse.n2c() - static_cast<int>(split);
+        transfer_rows(coarse, fine, [&](long row, int x, int y, double weight) {
+            const auto* src = modes + (static_cast<long>(x) * fine.n1() + y) * fine.n2c();
+            auto* dst = coarse.c() + row;
+            const double scale = weight / static_cast<double>(fine.ntot());
+            for (int z = 0; z < count; ++z)
+            {
+                dst[z][0] += scale * src[z][0];
+                dst[z][1] += scale * src[z][1];
+            }
+            if (split)
+            {
+                // F(x,y,-z) = conj(F(-x,-y,z)). Gather both halves.
+                const long mx = x == 0 ? 0 : fine.n0() - x;
+                const long my = y == 0 ? 0 : fine.n1() - y;
+                const auto& mirror = modes[(mx * fine.n1() + my) * fine.n2c() + count];
+                dst[count][0] += 0.5 * scale * (src[count][0] + mirror[0]);
+                dst[count][1] += 0.5 * scale * (src[count][1] - mirror[1]);
+            }
+        });
+        coarse.execute_c2r();
+        values.assign(coarse.r(), coarse.r() + coarse.ntot());
+        integrate(l + 1, values);
+    }
+}
+
 } // namespace
 
 std::vector<double> prolong_fft(const UniformGrid& coarse, const UniformGrid& fine, const std::vector<double>& f_coarse,
-                                bool periodic, std::vector<double> g)
+                                bool periodic)
 {
     if (!periodic)
         return prolong_trilinear(coarse, fine, f_coarse, periodic);
-    const int nc[3] = {coarse.n[0], coarse.n[1], coarse.n[2]};
-    const int nf[3] = {fine.n[0], fine.n[1], fine.n[2]};
-    const long ntot_f = fine.npts();
-    const auto Nc = static_cast<double>(coarse.npts());
-    const auto Nf = static_cast<double>(ntot_f);
-
-    // Forward DFT on the coarse grid.
-    const auto* Fc = fwd_dft(f_coarse, nc);
-
-    // Embed each coarse mode into the fine spectrum at the same physical
-    // frequency, scaled by Nf/Nc so values (and ∫) are preserved on inversion.
-    auto& inverse = C2cFft::for_shape(nf[0], nf[1], nf[2]);
-    auto* Ff = inverse.in();
-    for (long i = 0; i < ntot_f; ++i)
-        Ff[i][0] = Ff[i][1] = 0.;
-    const double scale = Nf / Nc;
-    for (int i0 = 0; i0 < nc[0]; ++i0)
-    {
-        int d0[2];
-        double w0[2];
-        const int c0 = axis_coarse_to_fine(i0, nc[0], nf[0], d0, w0);
-        for (int i1 = 0; i1 < nc[1]; ++i1)
-        {
-            int d1[2];
-            double w1[2];
-            const int c1 = axis_coarse_to_fine(i1, nc[1], nf[1], d1, w1);
-            for (int i2 = 0; i2 < nc[2]; ++i2)
-            {
-                int d2[2];
-                double w2[2];
-                const int c2 = axis_coarse_to_fine(i2, nc[2], nf[2], d2, w2);
-                const auto& v = Fc[(static_cast<std::size_t>(i0) * nc[1] + i1) * nc[2] + i2];
-                for (int a = 0; a < c0; ++a)
-                {
-                    for (int b = 0; b < c1; ++b)
-                    {
-                        for (int c = 0; c < c2; ++c)
-                        {
-                            const long idx = (static_cast<long>(d0[a]) * nf[1] + d1[b]) * nf[2] + d2[c];
-                            const double weight = w0[a] * w1[b] * w2[c];
-                            Ff[idx][0] += weight * (scale * v[0]);
-                            Ff[idx][1] += weight * (scale * v[1]);
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Inverse DFT on the fine grid (unnormalized -> divide by Nf).
-    inv_dft_real(inverse, g, 1.0 / Nf);
-    return g;
+    std::vector<double> result(fine.npts());
+    add_coarse_density(fine, {&coarse, 1}, [&](std::size_t) -> const auto& { return f_coarse; }, result);
+    return result;
 }
 
 std::vector<double> restrict_fft(const UniformGrid& fine, const UniformGrid& coarse, const std::vector<double>& f_fine,
-                                 bool periodic, std::vector<double> g)
+                                 bool periodic)
 {
     if (!periodic)
         return restrict_transpose(fine, coarse, f_fine, periodic);
-    const int nc[3] = {coarse.n[0], coarse.n[1], coarse.n[2]};
-    const int nf[3] = {fine.n[0], fine.n[1], fine.n[2]};
-    const auto Nf = static_cast<double>(fine.npts());
-
-    // Forward DFT on the fine grid.
-    const auto* Ff = fwd_dft(f_fine, nf);
-
-    // Transpose of the prolong embedding: each coarse mode GATHERS the fine modes
-    // it scattered to (same (index,weight) map). Adjointness w.r.t. the grid inner
-    // products fixes the overall scalar: with P_{rc} = (1/Nc) Σ E_{m'm} e^{iG'r}
-    // e^{-iGc}, R = (w_f/w_c) Pᵀ, and w_f/w_c = Nc/Nf (same box), the coarse field
-    // is (1/Nf)·IDFT_coarse(gather(FV)) — i.e. a plain 1/Nf normalization on the
-    // unnormalized inverse DFT (NO extra Nf/Nc spectral factor here; that factor
-    // lives only on prolong's forward path).
-    auto& inverse = C2cFft::for_shape(nc[0], nc[1], nc[2]);
-    auto* Fc = inverse.in();
-    for (int i0 = 0; i0 < nc[0]; ++i0)
-    {
-        int d0[2];
-        double w0[2];
-        const int c0 = axis_coarse_to_fine(i0, nc[0], nf[0], d0, w0);
-        for (int i1 = 0; i1 < nc[1]; ++i1)
-        {
-            int d1[2];
-            double w1[2];
-            const int c1 = axis_coarse_to_fine(i1, nc[1], nf[1], d1, w1);
-            for (int i2 = 0; i2 < nc[2]; ++i2)
-            {
-                int d2[2];
-                double w2[2];
-                const int c2 = axis_coarse_to_fine(i2, nc[2], nf[2], d2, w2);
-                std::complex<double> acc(0.0, 0.0);
-                for (int a = 0; a < c0; ++a)
-                {
-                    for (int b = 0; b < c1; ++b)
-                    {
-                        for (int c = 0; c < c2; ++c)
-                        {
-                            const long idx = (static_cast<long>(d0[a]) * nf[1] + d1[b]) * nf[2] + d2[c];
-                            acc += (w0[a] * w1[b] * w2[c]) * std::complex<double>(Ff[idx][0], Ff[idx][1]);
-                        }
-                    }
-                }
-                auto& value = Fc[(static_cast<std::size_t>(i0) * nc[1] + i1) * nc[2] + i2];
-                value[0] = acc.real();
-                value[1] = acc.imag();
-            }
-        }
-    }
-
-    // Inverse DFT on the coarse grid; the adjoint normalization is 1/Nf (see
-    // above), NOT the usual 1/Nc, because w_f/w_c = Nc/Nf cancels the 1/Nc.
-    inv_dft_real(inverse, g, 1.0 / Nf);
-    return g;
+    std::vector<double> result;
+    restrict_potential(fine, {&coarse, 1}, f_fine, [&](std::size_t, auto& values) { result = std::move(values); });
+    return result;
 }
 
 namespace
@@ -602,6 +588,55 @@ double shared_radius(const std::vector<PrimRef>& prims, const ProductBatch& batc
     return internal::shell_product_radius(product, la, lb, eps);
 }
 
+int matrix_slot(std::span<const int> groups, int cell) { return groups.empty() ? cell : groups[cell]; }
+
+bool atomic_basis(const std::vector<GridBasisFunction>& basis)
+{
+    return std::ranges::all_of(basis, [](const auto& function) {
+        return std::ranges::all_of(
+            function, [&](const auto& p) { return std::ranges::equal(p.center, function.front().center); });
+    });
+}
+
+/// Link shells writing the same matrix block, preserving task order within
+/// each chain. A basis function belongs to one center in an atomic basis.
+/// For contractions spanning centers only the image pair separates writers.
+void link_matrix_blocks(std::vector<CollintTask>& tasks, const std::vector<ProductPair>& products,
+                        const std::vector<PrimRef>& prims, bool atomic, std::span<const int> groups = {})
+{
+    using Center = std::array<double, 3>;
+    std::map<std::tuple<int, Center, Center>, int> tails;
+    for (int i = 0; i < static_cast<int>(tasks.size()); ++i)
+    {
+        auto& task = tasks[i];
+        const auto& p = task.geometry;
+        // A folded task writes (a,b,t) and (b,a,-t). The unordered
+        // center pair also groups the two orientations in the home cell.
+        task.block_head = true;
+        task.next_in_block = -1;
+        int cell = matrix_slot(groups, p.tcell);
+        if (task.transpose_cell >= 0)
+            cell = std::min(cell, matrix_slot(groups, task.transpose_cell));
+        Center a{};
+        Center b{};
+        if (atomic)
+        {
+            const auto [ua, ub] = products[task.beg];
+            a = std::to_array(prims[ua].center);
+            b = std::to_array(prims[ub].center);
+            if (b < a)
+                std::swap(a, b);
+        }
+        auto [tail, first] = tails.try_emplace(std::tuple{cell, a, b}, i);
+        if (!first)
+        {
+            task.block_head = false;
+            tasks[tail->second].next_in_block = i;
+            tail->second = i;
+        }
+    }
+}
+
 } // namespace
 
 void CollintTask::expand(std::span<const ProductPair> pairs, std::span<const PrimRef> prims,
@@ -618,6 +653,53 @@ void CollintTask::expand(std::span<const ProductPair> pairs, std::span<const Pri
     }
 }
 
+std::size_t ProductSet::matrix_count() const
+{
+    return image_group.empty() ? cells.size() : static_cast<std::size_t>(std::ranges::max(image_group)) + 1;
+}
+
+// D(t) depends on t only through the vector of phases over all sampled k.
+// The adjoint sums the corresponding V(t) before applying the conjugate phase.
+// Keep physical shifts intact for band paths with a different k sampling.
+void ProductSet::group_images(std::vector<std::vector<std::complex<double>>>& phases,
+                              const std::vector<GridBasisFunction>& basis)
+{
+    if (std::ranges::any_of(phases, [&](const auto& row) { return row.size() != cells.size(); }))
+        throw std::invalid_argument("GPW image grouping requires one phase per cell at every k point");
+    if (phases.empty() || cells.empty())
+        return;
+    std::map<std::vector<double>, int> groups;
+    std::vector<double> key(2 * phases.size());
+    image_group.resize(cells.size());
+    for (std::size_t c = 0; c < cells.size(); ++c)
+    {
+        for (std::size_t k = 0; k < phases.size(); ++k)
+        {
+            key[2 * k] = phases[k][c].real();
+            key[2 * k + 1] = phases[k][c].imag();
+        }
+        const auto [it, added] = groups.try_emplace(key, static_cast<int>(groups.size()));
+        image_group[c] = it->second;
+        if (added)
+        {
+            for (auto& row : phases)
+                row[it->second] = row[c];
+        }
+    }
+    if (groups.size() == cells.size())
+    {
+        image_group.clear();
+        return;
+    }
+    for (auto& row : phases)
+        row.resize(groups.size());
+    // Opposite images have conjugate keys. The unordered pair of slots
+    // therefore has one writer even when several images share a slot.
+    const bool atomic = atomic_basis(basis);
+    for (std::size_t l = 0; l < tasks_by_level.size(); ++l)
+        link_matrix_blocks(tasks_by_level[l], by_level[l], prims, atomic, image_group);
+}
+
 ProductSet build_products(const MultiGrid& mg, const std::vector<GridBasisFunction>& basis, const double L[3],
                           double rel_cutoff, double eps, bool periodic, bool screen_orbitals, bool mt_wrap_products)
 {
@@ -627,6 +709,7 @@ ProductSet build_products(const MultiGrid& mg, const std::vector<GridBasisFuncti
     ps.by_level.resize(mg.levels.size());
     ps.tasks_by_level.resize(mg.levels.size());
     collect_primitives(basis, ps);
+    const bool atomic = atomic_basis(basis);
     const std::vector<PrimitiveGroup> groups = group_primitives(ps, screen_orbitals, std::sqrt(eps), product_eps);
 
     // One list per bra group gives one order at any thread count.
@@ -681,12 +764,6 @@ ProductSet build_products(const MultiGrid& mg, const std::vector<GridBasisFuncti
         {
             const int cell = cell_of.at(batch.t);
             CollintTask task = append_batch(ps.prims, batch, cell, periodic || mt_wrap_products, products);
-            if (screen_orbitals)
-            {
-                task.radius = shared_radius(ps.prims, batch, task.geometry, eps);
-                max_radius = std::max(max_radius, task.radius);
-                max_group = std::max(max_group, task.end - task.beg);
-            }
             if (screen_orbitals && periodic)
             {
                 // The reverse pair in image -t is a translated copy: one
@@ -702,6 +779,20 @@ ProductSet build_products(const MultiGrid& mg, const std::vector<GridBasisFuncti
             }
             tasks.push_back(task);
         }
+        if (screen_orbitals)
+        {
+            internal::WorkerFailure radii;
+#pragma omp parallel for schedule(static)
+            for (std::size_t i = 0; i < tasks.size(); ++i)
+                radii.run(i, [&] { tasks[i].radius = shared_radius(ps.prims, batches[i], tasks[i].geometry, eps); });
+            radii.rethrow();
+            for (const auto& task : tasks)
+            {
+                max_radius = std::max(max_radius, task.radius);
+                max_group = std::max(max_group, task.end - task.beg);
+            }
+        }
+        link_matrix_blocks(tasks, products, ps.prims, atomic);
         if (max_group > 0)
         {
             internal::WorkerFailure preparation;
@@ -1006,7 +1097,8 @@ std::vector<double> integrate_products(const UniformGrid& grid, const std::vecto
 std::vector<double> collocate_products_cells(const UniformGrid& grid, const std::vector<ProductPair>& prods,
                                              const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
                                              const std::vector<PrimContrib>& contribs, int nb,
-                                             const std::vector<std::vector<double>>& D, double eps)
+                                             const std::vector<std::vector<double>>& D, double eps,
+                                             std::span<const int> image_group)
 {
     const double eps_drop = eps * kProductMassMargin;
     const double eps_win = eps * kProductWindowEps;
@@ -1039,11 +1131,12 @@ std::vector<double> collocate_products_cells(const UniformGrid& grid, const std:
                 continue;
             collocate_task_live(
                 grid, prods, prims, task, eps_drop, eps_win, group, weights, live, loc, [&](const GridProduct& prod) {
-                    double value = product_density_weight(prod.ua, prod.ub, prod.k, prims, contribs, nb, D[prod.tcell]);
+                    double value = product_density_weight(prod.ua, prod.ub, prod.k, prims, contribs, nb,
+                                                          D[matrix_slot(image_group, prod.tcell)]);
                     if (task.transpose_cell >= 0)
                     {
                         value += product_density_weight(prod.ub, prod.ua, prod.k, prims, contribs, nb,
-                                                        D[task.transpose_cell]);
+                                                        D[matrix_slot(image_group, task.transpose_cell)]);
                     }
                     return value;
                 });
@@ -1060,91 +1153,65 @@ std::vector<double> collocate_products_cells(const UniformGrid& grid, const std:
     return rho;
 }
 
-namespace
-{
-void accumulate_image_potential(const UniformGrid& grid, const std::vector<ProductPair>& prods,
-                                const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
-                                const std::vector<PrimContrib>& contribs, int nb, const std::vector<double>& V_level,
-                                double eps, std::vector<std::vector<double>>& V)
+void integrate_products_cells(const UniformGrid& grid, const std::vector<ProductPair>& prods,
+                              const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
+                              const std::vector<PrimContrib>& contribs, int nb, const std::vector<double>& V_level,
+                              std::vector<std::vector<double>>& V, double eps, std::span<const int> image_group)
 {
     const double eps_drop = eps * kProductMassMargin;
     const double eps_win = eps * kProductWindowEps;
     const double w = grid.weight();
     const long nt = static_cast<long>(tasks.size());
-    // Each shell task owns a disjoint range of integrals.
-    std::vector<double> integrals(prods.size());
+    // Each chain has exclusive access to its matrix block and transpose.
+    // Contract each shell immediately, without a level-sized integral array.
 #pragma omp parallel
     {
         std::vector<GridProduct> group;
+        std::vector<double> integrals;
 #pragma omp for schedule(dynamic, 8)
         for (long g = 0; g < nt; ++g)
         {
-            const CollintTask& task = tasks[static_cast<std::size_t>(g)];
-            if (task.end <= task.beg || task.transposed)
+            if (!tasks[g].block_head)
                 continue;
-            const double mag = integrate_window_mag(grid, V_level, task.geometry, task.geom_mag);
-            if (task.radius < 0 && mag < eps_drop)
-                continue;
-            task.expand(prods, prims, group);
-            internal::collint_integrate_group(grid, group.data(), task.end - task.beg, mag, eps_win, V_level.data(),
-                                              integrals.data() + task.beg, task.radius);
-        }
-    }
-    // Each batch has a single image t. For screened pairs build_products
-    // visits only the lesser of t and -t, so that writer also owns the
-    // transpose. Unscreened tasks update only their own image. Preserve task
-    // order per image and accumulate levels directly into V: O(tasks) indices
-    // replace O(chunks * images * nb²) private matrices and their reduction.
-    std::vector<std::vector<const CollintTask*>> by_image(V.size());
-    for (const auto& task : tasks)
-    {
-        if (!task.transposed && task.beg < task.end)
-            by_image[task.geometry.tcell].push_back(&task);
-    }
-#pragma omp parallel for schedule(dynamic, 1)
-    for (std::size_t c = 0; c < by_image.size(); ++c)
-    {
-        double* Vcell = V[c].data();
-        for (const auto* entry : by_image[c])
-        {
-            const auto& task = *entry;
-            double* reverse = task.transpose_cell < 0 ? nullptr : V[task.transpose_cell].data();
-            const int n = task.end - task.beg;
-            const double* gacc = integrals.data() + task.beg;
-            for (int gi = 0; gi < n; ++gi)
+            for (long index = g; index >= 0; index = tasks[index].next_in_block)
             {
-                const auto& prod = prods[task.beg + gi];
-                const PrimRef& A = prims[static_cast<std::size_t>(prod.ua)];
-                const PrimRef& B = prims[static_cast<std::size_t>(prod.ub)];
-                const double sw = task.geometry.k * w * gacc[static_cast<std::size_t>(gi)];
-                for (int i = 0; i < A.cn; ++i)
+                const auto& task = tasks[index];
+                if (task.transposed || task.end <= task.beg)
+                    continue;
+                const double mag = integrate_window_mag(grid, V_level, task.geometry, task.geom_mag);
+                if (task.radius < 0 && mag < eps_drop)
+                    continue;
+                const int n = task.end - task.beg;
+                task.expand(prods, prims, group);
+                integrals.resize(n);
+                internal::collint_integrate_group(grid, group.data(), n, mag, eps_win, V_level.data(), integrals.data(),
+                                                  task.radius);
+                auto& cell = V[matrix_slot(image_group, task.geometry.tcell)];
+                const int reverse = task.transpose_cell < 0 ? -1 : matrix_slot(image_group, task.transpose_cell);
+                for (int ip = 0; ip < n; ++ip)
                 {
-                    const PrimContrib& ca = contribs[A.cbeg + i];
-                    const std::size_t row = static_cast<std::size_t>(ca.mu) * nb;
-                    const double cas = ca.coeff * sw;
-                    for (int j = 0; j < B.cn; ++j)
+                    const auto& prod = group[ip];
+                    const auto& A = prims[prod.ua];
+                    const auto& B = prims[prod.ub];
+                    const double sw = prod.k * w * integrals[ip];
+                    for (int i = 0; i < A.cn; ++i)
                     {
-                        const PrimContrib& cb = contribs[B.cbeg + j];
-                        const double value = cas * cb.coeff;
-                        Vcell[row + static_cast<std::size_t>(cb.mu)] += value;
-                        if (reverse != nullptr)
-                            reverse[static_cast<std::size_t>(cb.mu) * nb + ca.mu] += value;
+                        const PrimContrib& ca = contribs[A.cbeg + i];
+                        const std::size_t row = static_cast<std::size_t>(ca.mu) * nb;
+                        const double cas = ca.coeff * sw;
+                        for (int j = 0; j < B.cn; ++j)
+                        {
+                            const PrimContrib& cb = contribs[B.cbeg + j];
+                            const double value = cas * cb.coeff;
+                            cell[row + cb.mu] += value;
+                            if (reverse >= 0)
+                                V[reverse][static_cast<std::size_t>(cb.mu) * nb + ca.mu] += value;
+                        }
                     }
                 }
             }
         }
     }
-}
-} // namespace
-
-std::vector<std::vector<double>> integrate_products_cells(
-    const UniformGrid& grid, const std::vector<ProductPair>& prods, const std::vector<CollintTask>& tasks,
-    const std::vector<PrimRef>& prims, const std::vector<PrimContrib>& contribs, int nb,
-    const std::vector<double>& V_level, std::size_t ncells, double eps)
-{
-    std::vector<std::vector<double>> V(ncells, std::vector<double>(static_cast<std::size_t>(nb) * nb));
-    accumulate_image_potential(grid, prods, tasks, prims, contribs, nb, V_level, eps, V);
-    return V;
 }
 
 // ── Multi-level MAIN product path ─────────────────────────────────────────
@@ -1154,21 +1221,16 @@ std::vector<double> multigrid_collocate_rho(const MultiGrid& mg, const ProductSe
 {
     if (mg.levels.empty())
         return {};
-    // The bare-nucleus evaluation primes these grow-only buffers before SCF.
+    // The bare-nucleus evaluation primes this grow-only buffer before SCF.
     static thread_local std::vector<double> coarse;
-    static thread_local std::vector<double> up;
-    for (std::size_t l = 0; l < mg.levels.size(); ++l)
-    {
-        auto& level = l == 0 ? rho : coarse;
-        level = collocate_products(mg.levels[l], products.by_level[l], products.tasks_by_level[l], products.prims,
-                                   products.contribs, nb, P, eps, std::move(level));
-        if (l != 0)
-        {
-            up = prolong_fft(mg.levels[l], mg.levels[0], coarse, true, std::move(up));
-            for (std::size_t g = 0; g < rho.size(); ++g)
-                rho[g] += up[g];
-        }
-    }
+    const auto density = [&](std::size_t l, std::vector<double> values) {
+        return collocate_products(mg.levels[l], products.by_level[l], products.tasks_by_level[l], products.prims,
+                                  products.contribs, nb, P, eps, std::move(values));
+    };
+    rho = density(0, std::move(rho));
+    add_coarse_density(
+        mg.levels.front(), std::span(mg.levels).subspan(1),
+        [&](std::size_t l) -> const auto& { return coarse = density(l, std::move(coarse)); }, rho);
     return rho;
 }
 
@@ -1177,24 +1239,12 @@ std::vector<double> multigrid_collocate_rho_cells(const MultiGrid& mg, const Pro
 {
     if (mg.levels.empty())
         return {};
-    std::vector<double> rho(static_cast<std::size_t>(mg.levels[0].npts()), 0.0);
-    for (std::size_t l = 0; l < mg.levels.size(); ++l)
-    {
-        std::vector<double> rho_l =
-            collocate_products_cells(mg.levels[l], products.by_level[l], products.tasks_by_level[l], products.prims,
-                                     products.contribs, nb, D, eps);
-        if (l == 0)
-        {
-            rho = std::move(rho_l);
-        }
-        else
-        {
-            const std::vector<double> up = prolong_fft(mg.levels[l], mg.levels[0], rho_l,
-                                                       /*spectral*/ true);
-            for (std::size_t g = 0; g < rho.size(); ++g)
-                rho[g] += up[g];
-        }
-    }
+    const auto density = [&](std::size_t l) {
+        return collocate_products_cells(mg.levels[l], products.by_level[l], products.tasks_by_level[l], products.prims,
+                                        products.contribs, nb, D, eps, products.image_group);
+    };
+    auto rho = density(0);
+    add_coarse_density(mg.levels.front(), std::span(mg.levels).subspan(1), density, rho);
     return rho;
 }
 
@@ -1202,48 +1252,37 @@ std::vector<double> multigrid_integrate_veff(const MultiGrid& mg, const ProductS
                                              const std::vector<double>& veff, double eps, std::vector<double> V_ks)
 {
     V_ks.assign(static_cast<std::size_t>(nb) * nb, 0.);
-    static thread_local std::vector<double> coarse;
-    static thread_local std::vector<double> Vl_ks;
-    for (std::size_t l = 0; l < mg.levels.size(); ++l)
-    {
-        if (l != 0)
-            coarse = restrict_fft(mg.levels[0], mg.levels[l], veff, true, std::move(coarse));
-        Vl_ks = integrate_products(mg.levels[l], products.by_level[l], products.tasks_by_level[l], products.prims,
-                                   products.contribs, nb, l == 0 ? veff : coarse, eps, std::move(Vl_ks));
+    if (mg.levels.empty())
+        return V_ks;
+    static thread_local std::vector<double> level;
+    const auto integrate = [&](std::size_t l, const std::vector<double>& V_l) {
+        level = integrate_products(mg.levels[l], products.by_level[l], products.tasks_by_level[l], products.prims,
+                                   products.contribs, nb, V_l, eps, std::move(level));
         for (std::size_t kk = 0; kk < V_ks.size(); ++kk)
-            V_ks[kk] += Vl_ks[kk];
-    }
+            V_ks[kk] += level[kk];
+    };
+    integrate(0, veff);
+    restrict_potential(mg.levels.front(), std::span(mg.levels).subspan(1), veff, integrate);
     return V_ks;
 }
 
 std::vector<std::vector<double>> multigrid_integrate_veff_cells(const MultiGrid& mg, const ProductSet& products, int nb,
-                                                                const std::vector<double>& veff, double eps)
+                                                                const std::vector<double>& veff, double eps,
+                                                                ImageResolution resolution)
 {
-    const std::size_t n_tcells = products.cells.size();
-    if (mg.levels.size() == 1)
-    {
-        return integrate_products_cells(mg.levels.front(), products.by_level.front(), products.tasks_by_level.front(),
-                                        products.prims, products.contribs, nb, veff, n_tcells, eps);
-    }
-    std::vector<std::vector<double>> Vt(
-        n_tcells, std::vector<double>(static_cast<std::size_t>(nb) * static_cast<std::size_t>(nb), 0.0));
+    const bool sampled = resolution == ImageResolution::sampled;
+    const std::span<const int> image_group =
+        sampled ? std::span<const int>(products.image_group) : std::span<const int>{};
+    const std::size_t n_tcells = sampled ? products.matrix_count() : products.cells.size();
+    std::vector<std::vector<double>> Vt(n_tcells, std::vector<double>(static_cast<std::size_t>(nb) * nb, 0.0));
     if (mg.levels.empty() || n_tcells == 0)
         return Vt;
-    for (std::size_t l = 0; l < mg.levels.size(); ++l)
-    {
-        std::vector<double> V_l;
-        if (l == 0)
-        {
-            V_l = veff;
-        }
-        else
-        {
-            V_l = restrict_fft(mg.levels[0], mg.levels[l], veff,
-                               /*spectral*/ true);
-        }
-        accumulate_image_potential(mg.levels[l], products.by_level[l], products.tasks_by_level[l], products.prims,
-                                   products.contribs, nb, V_l, eps, Vt);
-    }
+    const auto integrate = [&](std::size_t l, const std::vector<double>& values) {
+        integrate_products_cells(mg.levels[l], products.by_level[l], products.tasks_by_level[l], products.prims,
+                                 products.contribs, nb, values, Vt, eps, image_group);
+    };
+    integrate(0, veff);
+    restrict_potential(mg.levels.front(), std::span(mg.levels).subspan(1), veff, integrate);
     return Vt;
 }
 
@@ -1394,11 +1433,13 @@ std::vector<std::array<double, 3>> multigrid_density_center_gradient_cells(
     const std::vector<double>& potential, const std::vector<int>& basis_atoms, int n_atoms, double eps)
 {
     const auto nn = static_cast<std::size_t>(nb) * nb;
-    if (D.size() != products.cells.size() || std::ranges::any_of(D, [nn](const auto& row) { return row.size() != nn; }))
+    if (D.size() != products.matrix_count() ||
+        std::ranges::any_of(D, [nn](const auto& row) { return row.size() != nn; }))
         throw std::invalid_argument("Product center gradient: incompatible Bloch density stack");
     return product_center_gradient(
-        mg, products, nb, [&](const GridProduct& prod) -> const auto& { return D[prod.tcell]; }, potential, basis_atoms,
-        n_atoms, eps);
+        mg, products, nb,
+        [&](const GridProduct& prod) -> const auto& { return D[matrix_slot(products.image_group, prod.tcell)]; },
+        potential, basis_atoms, n_atoms, eps);
 }
 } // namespace internal
 

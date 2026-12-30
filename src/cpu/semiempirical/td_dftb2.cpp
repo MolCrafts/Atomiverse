@@ -24,7 +24,6 @@
 namespace ATV::cpu::semiempirical
 {
 using basis_data::DftbElementRow;
-using internal::dftb2::beyond_gamma;
 using internal::dftb2::build_gamma;
 using internal::dftb2::element_row;
 using internal::dftb2::kDftbSpinHowto;
@@ -189,7 +188,7 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel ch
 
     require_casida_support(*this, channel, coupling_scale);
 
-    const bool mesh = beyond_gamma(k_points_);
+    const bool mesh = !k_points_.is_gamma_only();
     if (mesh && has_hubbard_u())
         throw std::runtime_error("DFTB2::td_casida: multi-k not supported with u_eff");
 

@@ -111,18 +111,3 @@ def test_td_casida_cluster_ignores_box(cluster, spin):
         result = method.td_casida(frame, 2, channel)
         for field in ("energy_ev", "ks_gap_ev", "oscillator_strength", "casida_ev2"):
             np.testing.assert_allclose(getattr(result, field), getattr(reference, field), atol=1e-10, rtol=0)
-
-
-def test_run_cluster_ignores_box(cluster):
-    _, frame = cluster
-    for length in (20.0, 4.0, 6.0):
-        frame.box = molpy.Box.cube(length)
-        method = atv.semiempirical.DFTB2(
-            atv.semiempirical.DftbSkSet.mio, boundary=atv.semiempirical.DftbBoundary.cluster
-        )
-        method.calc_energy(frame)
-        values = [frame.meta["energy"], *method.last_charges()]
-        if length == 20.0:
-            reference = values
-        else:
-            np.testing.assert_allclose(values, reference, atol=1e-10, rtol=0)

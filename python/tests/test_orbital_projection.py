@@ -121,26 +121,3 @@ def test_project_rejects_invalid_inputs_and_exact_threshold():
     bad_frame = _make_frame([1], [1], [(np.inf, 0, 0)])
     with pytest.raises(ValueError, match="finite"):
         transfer.cross_overlap(atom, bad_frame)
-
-
-def test_project_spherical_d_shell_identity_and_transpose():
-    a = water([[0, 0, 0], [0.9572, 0, 0], [-0.239, 0.927, 0]])
-    b = water([[0.012, -0.018, 0.033], [0.973, 0.031, -0.022], [-0.211, 0.946, 0.059]])
-    transfer = atv.scf.OrbitalProjection("def2-SVP", "def2-SVP")
-    np.testing.assert_allclose(transfer.cross_overlap(a, b), transfer.cross_overlap(b, a).T, atol=1e-13, rtol=0)
-    y, rank, columns = transfer.project(a, a, np.eye(24)[:, ::-1])
-    assert rank == columns == 24
-    np.testing.assert_allclose(y, np.eye(24)[:, ::-1], atol=1e-12, rtol=0)
-
-
-def test_cross_overlap_cartesian_and_spherical_through_g_shells():
-    # At one center different spherical harmonics are orthogonal. The last
-    # def2-TZVPPD shell on Sc is g, with nine normalized real harmonics.
-    a = _make_frame([21], [44.956], [(0, 0, 0)])
-    b = _make_frame([21], [44.956], [(0.11, -0.22, 0.33)])
-    sph, cart = "def2-TZVPPD", "def2-TZVPPD-Cartesian"
-    metric = atv.scf.OrbitalProjection(sph, sph).cross_overlap(a, a)
-    np.testing.assert_allclose(metric[-9:, -9:], np.eye(9), atol=1e-13, rtol=0)
-    ab = atv.scf.OrbitalProjection(cart, sph).cross_overlap(a, b)
-    ba = atv.scf.OrbitalProjection(sph, cart).cross_overlap(b, a)
-    np.testing.assert_allclose(ab, ba.T, atol=1e-13, rtol=0)

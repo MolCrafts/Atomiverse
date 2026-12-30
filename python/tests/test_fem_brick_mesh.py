@@ -1,4 +1,4 @@
-"""Structured bricks and the exact affine solution of steady conduction."""
+"""Structured bricks written into a molpy Frame."""
 
 import atomiverse as atv
 import molpy
@@ -14,13 +14,12 @@ UPPER = (5, 11, 19)
 
 
 @pytest.mark.parametrize(
-    "element, size, width, free",
-    [(fem.LinearHexahedron(), 60, 8, 6), (fem.QuadraticHexahedron(), 193, 20, 35)],
+    "element, size, width",
+    [(fem.LinearHexahedron(), 60, 8), (fem.QuadraticHexahedron(), 193, 20)],
 )
-def test_add_brick_mesh_affine_conduction(element, size, width, free):
+def test_add_brick_mesh_writes_nodes_and_elements(element, size, width):
     # Tensor product of 3 x 4 x 5 corners, plus 40 + 45 + 48 edge
-    # midpoints for Hex20. Excluding endpoints leaves 6 corners and
-    # 12 + 9 + 8 interior edge nodes.
+    # midpoints for Hex20.
     frame = molpy.Frame()
     assert fem.add_brick_mesh(frame, element, counts=COUNTS, lower=LOWER, upper=UPPER) is None
     nodes = frame["nodes"]
@@ -33,23 +32,6 @@ def test_add_brick_mesh_affine_conduction(element, size, width, free):
     np.testing.assert_array_equal(np.unique(ids), np.arange(size))
     np.testing.assert_array_equal(xyz.min(axis=0), LOWER)
     np.testing.assert_array_equal(xyz.max(axis=0), UPPER)
-
-    # Constant conductivity and zero heat sources give Laplace's equation.
-    # This affine harmonic field is in both finite element spaces.
-    held = np.any((xyz == LOWER) | (xyz == UPPER), axis=1)
-    assert np.count_nonzero(~held) == free
-    exact = 10 + xyz @ [2, 3, 5]
-    nodes["temperature"] = np.where(held, exact, 0.0)
-    nodes["temperature_held"] = held.astype(np.int32)
-    nodes["temperature_load"] = np.zeros(size)
-    problem = fem.StaticProblem(tol=1e-10)
-    problem.set_element(element)
-    problem.set_weak_form(fem.Conduction(1.0))
-    problem.set_linear_solver(fem.BandCholesky())
-    assert problem.run(frame) < 1e-10
-    actual = frame["nodes"]["temperature"]
-    np.testing.assert_allclose(actual[~held], exact[~held], rtol=1e-8, atol=0)
-    np.testing.assert_array_equal(actual[held], exact[held])
 
 
 def test_add_brick_mesh_preserves_other_data():

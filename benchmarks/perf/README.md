@@ -457,6 +457,7 @@ highest excitation and total oscillator strength.
 
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
+| `pw.si-offsets-cpu` | `pw/pw_cpu.cpp` | PW | `101` `energy-223` | PBE at 26/104 Ry on 1×1×`--size` diamond-Si cells (1). `101` shears x by 0.04 y, displaces the first atom by 0.04 Å along x and times `calc_energy`, `calc_forces` and `calc_stress` on one 2×3×1 SCF. `energy-223` times the undeformed 2×2×3 energy. Both use offsets (1,0,1), check populations and folded counts, and compare with Quantum ESPRESSO at size 3. The skew cell also checks energy, force and shear stress at sizes 4 and 5. |
 | `pw.blyp-occupation-stress-cpu` | `pw/blyp_stress_cpu.cpp` | PW | `gaussian` | Fresh BLYP Γ stress on the sheared diamond-Si cube replicated `--size` per axis (1), GTH-PBE-q4, 12/48 Ry, Gaussian width 0.02 Ry, `--param tol` (1e-8). Checks convergence, finite stress and electron count. |
 | `pw.berry-cpu` | `pw/berry_cpu.cpp` | PW | `pbe` | `atv_perf run --case pw.berry-cpu --size 2 --threads 1` runs a Γ-point SCF and four eight-link strings along z. Stack one or two eight-atom 3C-SiC cells along z with `--size` (default 2). The first carbon moves by 0.0436 Å along z. Check the total polarization against Quantum ESPRESSO 7.6 modulo 2 e. |
 | `pw.dfpt-cpu` | `pw/dfpt.cpp` | PW | `lsda` | Ground state and direct phonons at fractional (0.13, 0.21, 0). Check convergence and Hermiticity before projection. `atv_perf run --case pw.dfpt-cpu --threads 1` uses eight Si atoms, Γ sampling, 16 occupied bands, 10/40 Ry, a 24³ grid and Si_lda_nc.upf. |
@@ -471,6 +472,7 @@ For the eight-atom case on one AMD EPYC 9655 core, the best of five alternating 
 | --- | --- | --- | --- | --- |
 | `gpw.rks-cpu` | `gpw/rks_cpu.cpp` | GPW | `explicit-forces` | Fresh Frame and method for 36 displaced H₂ molecules at Γ, 144 orbitals, 400 Ry. Checks total energy and the first force vector against CP2K 2026.2 with the matching Libxc PBE components (`GGA_X_PBE`, `GGA_C_PBE`). The built-in PBE shorthand gives a small systematic offset that accumulates with cell size. |
 | `gpw.water-cpu` | `gpw/gpw_cpu.cpp` | GPW | `energy forces` | one PBE `calc_energy` or `calc_forces` of an isolated water molecule in a 10 Å box at 400 Ry. `--param tol` (1e-7), `max_iter` (100). Checks: energy and forces against CP2K. |
+| `gpw.charged-cpu` | `gpw/gpw_cpu.cpp` | GPW | `forces` | Build and compute PBE forces for H₃O⁺ and seven waters in a periodic 6.2 Å cube at 280 Ry on four grids. Checks the energy and every force component against CP2K 2026.2 at Γ. |
 | `gpw.si-kpoints-cpu` | `gpw/gpw_cpu.cpp` | GPW | `multigrid single-grid` | one PBE `calc_energy` of the four-atom silicon cell on a 2×2×2 mesh at 150 Ry, on four density grids or one. `--param tol` (1e-8), `max_iter` (60). Check: energy against CP2K with the same number of grids. |
 | `gpw.products-cpu` | `gpw/gpw_cpu.cpp` | GPW | `collocate integrate` | `--steps` (200) passes over 36 groups of Gaussian products of s, p and d shells and one 48³ grid, on one thread. Check: the integrals over all space in closed form. |
 | `gpw.mp2-cpu` | `gpw/mp2_cpu.cpp` | GPW | `full-mesh` | one `mp2()` call after PBE convergence on six periodic hydrogen dimers, 320 Ry, 6 occupied and 18 virtual orbitals at each of three k points. Checks both spin contributions against PySCF KMP2. |
@@ -531,8 +533,6 @@ the best of five after warm-up was 68.8326 s for Atomiverse and 72.4271 s for xt
 See [`semiempirical/nddo_forces/README.md`](semiempirical/nddo_forces/README.md)
 and [`semiempirical/nddo_energy/README.md`](semiempirical/nddo_energy/README.md)
 for the timing boundaries and the Nsight captures.
-`semiempirical/nddo_forces/run.py` times the same CPU force calls through the
-Python package.
 
 How to measure, compare and capture is in
 [docs/developer/profiling.md](../../docs/developer/profiling.md).

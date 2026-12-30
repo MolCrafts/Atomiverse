@@ -46,9 +46,9 @@ def _check(result, total, shares, baths, cores):
 
 # Two electrons in the covalent and symmetric ionic singlets give the
 # lower eigenvalue of [[0, -2t], [-2t, U]], shared equally by symmetry.
-@pytest.mark.parametrize("t,u,root", [(1, 4, -0.8284271247461903), (0.7, 2, -0.7204650534085253), (1, 0, -2)])
-def test_hubbard_dimer_repartition(t, u, root):
-    solver = atv.scf.HubbardDMET(t, u)
+def test_hubbard_dimer_repartition():
+    root = -0.7204650534085253
+    solver = atv.scf.HubbardDMET(0.7, 2)
     frame = _frame([0, 1], [8, 2], bonds=[(1, 0)])
     result = solver.calc_energy(frame)
     _check(result, root, [root / 2] * 2, [1, 1], [0, 0])

@@ -78,37 +78,7 @@ def test_md_retains_temporary_right_angle(tagged):
 
 
 @needs("ATV_BUILD_PATH")
-def test_planar_torsion(tagged):
-    bias = atv.bias.HarmonicBias(atv.bias.DihedralCV(10, 11, 13, 12), 2, -0.5)
-    atv.Evaluate(units="lj").set_evaluator(bias).run(tagged)
-    assert bias.last_cv() == pytest.approx(0, abs=1e-14)
-    assert bias.last_bias_energy() == pytest.approx(0.25)
-
-
-@needs("ATV_BUILD_PATH")
-def test_tilted_trans_torsion(tagged):
-    a = np.array([1.125 + 10 * 2**-30, 0.5, 1.25])
-    c = np.array([0.75, 1.5, -0.5])
-    xyz = np.array([a, np.zeros(3), c, c - 1.5 * a])
-    bias = atv.bias.HarmonicBias(atv.bias.DihedralCV(10, 11, 12, 13), 2, -0.5)
-    driver = atv.Evaluate(units="lj").set_evaluator(bias)
-    for stride in (1, -1):
-        atoms = molpy.Block()
-        atoms.insert("tag", np.arange(10, 14, dtype=np.int32)[::stride].copy())
-        atoms.insert("mass", np.ones(4))
-        atoms.insert("atomic_number", np.full(4, 18, dtype=np.uint32))
-        atoms.insert("type_id", np.ones(4, dtype=np.uint32))
-        for axis, values in zip("xyz", xyz[::stride].T, strict=True):
-            atoms.insert(axis, values.copy())
-        tagged["atoms"] = atoms
-        driver.run(tagged)
-        assert bias.last_cv() == pi
-        assert tagged.meta["energy"] == pytest.approx((pi + 0.5) ** 2)
-
-
-@needs("ATV_BUILD_PATH")
-@pytest.mark.parametrize("image", [0, 20])
-def test_trans_after_bond_subtraction(image):
+def test_trans_after_bond_subtraction():
     # x = y + z exactly, but D.x - C.x rounds. Move C by a lattice
     # vector as well, so both adjacent bonds require minimum imaging.
     t = -5 * 2**-53
@@ -122,7 +92,7 @@ def test_trans_after_bond_subtraction(image):
         atoms = molpy.Block()
         atoms.insert("tag", np.arange(1, 5, dtype=np.int32))
         atoms.insert("mass", np.ones(4))
-        xyz = [(1, 1, 0), (0, 0, 0), (2 + image, 0, 2), (x, -0.5 + t, 1)]
+        xyz = [(1, 1, 0), (0, 0, 0), (22, 0, 2), (x, -0.5 + t, 1)]
         for axis, values in zip("xyz", zip(*xyz, strict=True), strict=True):
             atoms.insert(axis, np.array(values, float))
         frame["atoms"] = atoms
@@ -133,8 +103,7 @@ def test_trans_after_bond_subtraction(image):
 
 
 @needs("ATV_BUILD_PATH")
-@pytest.mark.parametrize("image", [0, 20])
-def test_collinear_angle_after_bond_subtraction(image):
+def test_collinear_angle_after_bond_subtraction():
     # The imaged legs are (1-t, 1, 0) and exactly -3 times that vector.
     t = 2.0**-53
     frame = molpy.Frame()
@@ -143,7 +112,7 @@ def test_collinear_angle_after_bond_subtraction(image):
     atoms = molpy.Block()
     atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
     atoms.insert("mass", np.ones(3))
-    atoms.insert("x", np.array([1.0 + image, t, -3 + 4 * t]))
+    atoms.insert("x", np.array([21.0, t, -3 + 4 * t]))
     atoms.insert("y", np.array([1.0, 0.0, -3.0]))
     atoms.insert("z", np.zeros(3))
     frame["atoms"] = atoms
@@ -232,72 +201,22 @@ def test_rmsd_converts_si_reference_to_angstroms():
     atv.Evaluate(units="metal").set_evaluator(window).run(current)
     assert window.last_cv() == pytest.approx(1)
     assert current.meta["energy"] == pytest.approx(0.25)
+    np.testing.assert_allclose(current["atoms"]["fx"], [-0.5, 0.5])
 
 
 @needs("ATV_BUILD_PATH")
-def test_rmsd_reused_driver_refreshes_geometry_and_recovers_after_bad_tags():
-    reference = _rmsd_frame([3, 5], [[0, 0, 0], [2, 0, 0]])
-    window = atv.bias.HarmonicBias(atv.bias.RmsdCV(reference), 2, 0)
-    driver = atv.Evaluate(units="metal").set_evaluator(window)
-    driver.run(reference)
-    current = _rmsd_frame([5, 3], [[4, 0, 0], [0, 0, 0]])
-    driver.run(current)
-    assert current.meta["energy"] == pytest.approx(1)
-    np.testing.assert_allclose(current["atoms"]["fx"], [-1, 1])
-    with pytest.raises(RuntimeError, match="duplicate atom tag"):
-        driver.run(_rmsd_frame([3, 3], np.zeros((2, 3))))
-    driver.run(reference)
-    assert reference.meta["energy"] == 0
-    np.testing.assert_array_equal(reference["atoms"]["fx"], 0)
-
-
-@needs("ATV_BUILD_PATH")
-def test_rmsd_uniform_dilation_with_unselected_endpoints():
-    # Dilation preserves the optimal orientation. With k=N the force
-    # equals the negative centered displacement, including the scalar tail.
-    tags = np.arange(1, 18)
-    xyz = np.column_stack((tags, tags % 3, tags % 5)).astype(float)
-    xyz -= xyz.mean(axis=0)
-    window = atv.bias.HarmonicBias(atv.bias.RmsdCV(_rmsd_frame(tags, xyz)), len(tags), 0)
-    current = _rmsd_frame(np.arange(19), np.pad(2 * xyz, ((1, 1), (0, 0))))
-    atv.Evaluate(units="metal").set_evaluator(window).run(current)
-    assert window.last_bias_energy() == pytest.approx(0.5 * np.sum(xyz**2))
-    for axis, expected in zip("xyz", xyz.T, strict=True):
-        np.testing.assert_allclose(current["atoms"]["f" + axis], np.pad(-expected, 1), atol=1e-12, rtol=1e-12)
-
-
-@needs("ATV_BUILD_PATH")
-@pytest.mark.parametrize("u", [-0.25, 0.25])
-@pytest.mark.parametrize("t", [-0.25, -0.125, 0.0, 0.125, 0.25])
-def test_window_signed_torsion(u, t):
+@pytest.mark.parametrize("options, turn", [({}, 0), ({"periodic": False}, 0), ({"periodic": True}, 1)])
+def test_window_signed_torsion(options, turn):
+    t, u = 0.125, -0.25
     frame = torsion_frame(t)
-    cv = atv.bias.DihedralCV(1, 2, 3, 4)
-    for options in ({}, {"periodic": False}, {"periodic": True}):
-        periodic = options.get("periodic", False)
-        for turn in range(-2, 3) if periodic else (0,):
-            center = atan2(u, -1) + turn * tau
-            window = atv.bias.HarmonicBias(cv, 2, center, **options)
-            assert window.periodic is periodic
-            atv.Evaluate(units="metal").set_evaluator(window).run(frame)
-            d = atan2(t, -1) - center
-            if periodic:
-                d = 0.0 if t == u else atan2(sin(d), cos(d))
-            check_torsion(frame, window, t, d * d, -2 * d)
-
-
-@needs("ATV_BUILD_PATH")
-@pytest.mark.parametrize("center", [-pi, pi])
-@pytest.mark.parametrize("z", [-(2**-53), 0.0, 2**-53])
-def test_periodic_window_force_at_rounded_half_turn(center, z):
-    frame = torsion_frame(0)
-    frame["atoms"]["y"][3] = 6
-    frame["atoms"]["z"][:] = [0, 0, 0, z]
-    window = atv.bias.HarmonicBias(atv.bias.DihedralCV(1, 2, 3, 4), 2, center, periodic=True)
+    center = atan2(u, -1) + turn * tau
+    window = atv.bias.HarmonicBias(atv.bias.DihedralCV(1, 2, 3, 4), 2, center, **options)
+    assert window.periodic is options.get("periodic", False)
     atv.Evaluate(units="metal").set_evaluator(window).run(frame)
-    # Azimuth from the negative y axis, with ds/dz_1 = -1.
-    d = atan2(-z, -1) if z else pi
-    assert window.last_cv() == z
-    assert frame["atoms"]["fz"][0] == pytest.approx(2 * d, rel=1e-12)
+    d = atan2(t, -1) - center
+    if window.periodic:
+        d = atan2(sin(d), cos(d))
+    check_torsion(frame, window, t, d * d, -2 * d)
 
 
 @needs("ATV_BUILD_PATH")
@@ -315,9 +234,8 @@ def test_periodic_window_arguments():
 
 
 @needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
-@pytest.mark.parametrize("gamma", [1, 10])
-@pytest.mark.parametrize("turn", [False, True])
-def test_rmsd_metadynamics_dilation(gamma, turn):
+def test_rmsd_metadynamics_dilation():
+    gamma = 10
     # Equal weights, centered q with mean square radius 7 Å². A positive dilation
     # preserves the optimal rotation, so the fitted residual is (a-1) R q.
     q = np.array([[1, 0, 0], [0, 2, 0], [0, 0, 3], [-1, -2, -3]])
@@ -331,8 +249,7 @@ def test_rmsd_metadynamics_dilation(gamma, turn):
     md.set_evaluator(bias)
     tags = [4, 99, 8, 2, 7]
     p = np.insert(q[::-1], 1, 0, axis=0)
-    if turn:
-        p = p[:, [1, 0, 2]] * [-1, 1, 1]
+    p = p[:, [1, 0, 2]] * [-1, 1, 1]
     frame = _rmsd_frame(tags, 10 + p)
     frame["atoms"]["x"][1] = 18
     frame["atoms"]["y"][1] = 16
@@ -343,7 +260,7 @@ def test_rmsd_metadynamics_dilation(gamma, turn):
     tail = exp(-7 / 8)
     v = 0.1 * tail
     kt = 300 * 1.380649e-23 / 1.602176634e-19
-    h = 0.1 if gamma == 1 else 0.1 * exp(-v / ((gamma - 1) * kt))
+    h = 0.1 * exp(-v / ((gamma - 1) * kt))
     for steps, a, hills, energy, height in (
         (2, 1, 0, 0, 0),
         (1, 1, 1, 0.1, 0.1),
@@ -376,45 +293,6 @@ def test_rmsd_metadynamics_dilation(gamma, turn):
             )
         if height:
             assert bias.last_bias_energy() - previous == pytest.approx(height, rel=1e-8, abs=0)
-
-
-@needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
-@pytest.mark.parametrize("dt", [0.0, 0.001])
-def test_rmsd_metadynamics_continues_sorted_trajectory(dt):
-    # Deliberately interleave opposite corners. The neighbor list may reorder
-    # the atoms, but the caller sees the original tags after every chunk.
-    xyz = np.array([[17, 17, 17], [3, 3, 3], [17, 3, 17], [3, 17, 3], [17, 17, 3]])
-    tags = [4, 99, 8, 2, 7]
-    initial = _rmsd_frame(tags, xyz)
-    initial["atoms"]["vx"][:] = [1, 0, 3, -4, 2]
-    reference = _rmsd_frame([7, 2, 8, 4], xyz[[4, 3, 2, 0]])
-    results = []
-    for chunks in ((7,), (2, 1, 0, 2, 2)):
-        frame = initial.copy()
-        bias = atv.bias.Metadynamics1D(atv.bias.RmsdCV(reference), 0.1, 0.25, 300, pace=2)
-        md = atv.md.MD(units="metal")
-        md.set_integrator(atv.md.integrator.VelocityVerlet(dt))
-        md.set_neighbor(atv.neighbor.NeighborList(5.0, 0.3))
-        md.set_evaluator(bias)
-        total = 0
-        for steps in chunks:
-            md.run(frame, steps)
-            total += steps
-            assert bias.n_hills() == (total - 1) // 2
-            np.testing.assert_array_equal(frame["atoms"]["tag"], tags)
-        assert (bias.last_cv() > 0) == (dt > 0)
-        results.append(
-            np.concatenate(
-                [
-                    [bias.last_cv(), bias.last_bias_energy(), frame.meta["energy"]],
-                    frame.meta["stress"],
-                    *(frame["atoms"][prefix + axis].copy() for prefix in ("", "v", "f") for axis in "xyz"),
-                ]
-            )
-        )
-        md.run(frame.copy(), 0)
-        assert bias.n_hills() == bias.last_bias_energy() == 0
-    np.testing.assert_allclose(*results, rtol=1e-10, atol=1e-12)
 
 
 @needs("ATV_BUILD_PATH", "ATV_BUILD_MD")

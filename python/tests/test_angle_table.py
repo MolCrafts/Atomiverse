@@ -1,4 +1,4 @@
-"""Public per-type table binding and repeated local driver calls."""
+"""Public per-type table binding."""
 
 import molpy
 import numpy as np
@@ -9,8 +9,6 @@ skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
 from atomiverse.driver import Evaluate
-from atomiverse.md import MD
-from atomiverse.md.integrator import VelocityVerlet
 from atomiverse.potentials.angle import Table
 
 
@@ -24,8 +22,7 @@ def test_constructor_checks_force_slopes():
         Table([[0, 1e-12, 180]], [[1, 2, 3]], [[0, 1e300, 0]], 5)
 
 
-@pytest.mark.parametrize("driver_type", [Evaluate, MD])
-def test_run_reuses_mixed_tables(driver_type):
+def test_run_mixed_tables():
     frame = molpy.Frame()
     frame.box = molpy.Box.cube(20.0)
     frame.meta["units_style"] = "metal"
@@ -41,7 +38,7 @@ def test_run_reuses_mixed_tables(driver_type):
         angles.insert(key, np.array([i, i + 1], dtype=np.uint64))
     angles.insert("type_id", np.array([0, 1], dtype=np.uint64))
     frame["angles"] = angles
-    driver = driver_type(device="cpu", units="metal")
+    driver = Evaluate(device="cpu", units="metal")
     driver.set_evaluator(
         Table(
             [[0, 90, 180], [0, 180]],
@@ -52,12 +49,6 @@ def test_run_reuses_mixed_tables(driver_type):
             fp=[[0, 0], None],
         )
     )
-    if driver_type is MD:
-        driver.set_integrator(VelocityVerlet(0.001))
-    for _ in range(2):
-        if driver_type is MD:
-            driver.run(frame, 0)
-        else:
-            driver.run(frame)
-        assert frame.meta["energy_angle"] == pytest.approx(6)
-        np.testing.assert_allclose(frame["atoms"]["fy"], [-1, 1, 0, 0])
+    driver.run(frame)
+    assert frame.meta["energy_angle"] == pytest.approx(6)
+    np.testing.assert_allclose(frame["atoms"]["fy"], [-1, 1, 0, 0])

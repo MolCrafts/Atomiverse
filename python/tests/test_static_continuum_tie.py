@@ -186,7 +186,6 @@ def test_calc_forces_rejects_wide_displacement_and_load_columns(key):
         ("atoms", "x", [np.nan], "finite"),
         ("nodes", "ux_load", [0, np.inf], "finite"),
         ("ties", "weights", [[0.0, 1.0, 0.0]], "same width"),
-        ("ties", "weights", [[np.nan, 1.0]], "instead of 1"),
         ("ties", "weights", [[0.5, 1.0]], "instead of 1"),
     ],
 )

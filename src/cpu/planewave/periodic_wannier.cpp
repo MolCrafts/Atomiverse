@@ -159,8 +159,7 @@ std::array<std::array<double, 3>, 4> diamond_bond_midpoints(double a_ang)
 
 void PeriodicWannier::set_k_points(const ATV::electronic::MonkhorstPack& mesh)
 {
-    if (std::ranges::any_of(mesh.mesh, [](int points) { return points < 1; }))
-        throw std::invalid_argument("PeriodicWannier: every axis of the k mesh needs at least one point");
+    (void)mesh.validate();
     if (mesh.time_reversal)
     {
         throw std::invalid_argument("PeriodicWannier: the localization needs every k point; set "

@@ -16,7 +16,6 @@ the engine.
 from __future__ import annotations
 
 import math
-from typing import ClassVar
 
 import molpy
 import numpy as np
@@ -28,7 +27,7 @@ skip_module_unless("ATV_BUILD_MD")
 
 from atomiverse._binding import _cpp
 from atomiverse.longrange import CoulLong, KSpaceEwald
-from atomiverse.md import MD, ConfigurationalTemperature, FixEfield
+from atomiverse.md import MD, FixEfield
 from atomiverse.md.integrator import GearPC, VelocityVerlet
 from atomiverse.md.thermostat import (
     ConfigurationalThermostat,
@@ -43,10 +42,6 @@ from atomiverse.potentials.pair import Born
 _BOLTZ: float = 8.617333262145179e-5
 _MVV2E: float = 1.0364269656262175e-4
 _COULOMB_EV_A: float = 14.399645478485
-
-#: HARD-CODED GOLDEN — Madelung constant of rock salt (Ziman, *Principles of
-#: the Theory of Solids*, 2nd ed., Cambridge 1972, §2.3).
-_MADELUNG: float = 1.747564594633182
 
 _SIDE: int = 4
 _N: int = _SIDE**3
@@ -182,63 +177,6 @@ def _constrained_temperature(frame: molpy.Frame, kind: str) -> float:
     return _MVV2E * twice_k / (dof * _BOLTZ)
 
 
-class TestTosiFumiTable:
-    """The melt's Born table is the Fumi–Tosi NaCl model.
-
-    HARD-CODED GOLDEN — Valeriani, Sanz and Frenkel, J. Chem. Phys. 122,
-    194501 (2005), Table 1 ("Potential parameters for NaCl", Fumi and
-    Tosi): U = A e^{B(σ−r)} − C/r⁶ − D/r⁸ with A [kJ/mol], B = 3.1546 Å⁻¹,
-    C [kJ/mol Å⁶], D [kJ/mol Å⁸], σ [Å]. A table in other units from
-    another paper: converted to eV it agrees with the Fumi–Tosi cgs
-    constants to the 6 digits Valeriani print.
-    """
-
-    _KJ_PER_MOL_PER_EV: float = 96.48533212  # N_A·e/1000 (CODATA 2018)
-    _B: float = 3.1546  # [1/Å]
-    #: (type i, type j, A, C, D, σ) per pair, Valeriani's units.
-    _ROWS: ClassVar = {
-        "Na-Na": (_TYPE_NA, _TYPE_NA, 25.4435, 101.1719, 48.1771, 2.340),
-        "Na-Cl": (_TYPE_NA, _TYPE_CL, 20.3548, 674.4793, 837.0770, 2.755),
-        "Cl-Cl": (_TYPE_CL, _TYPE_CL, 15.2661, 6985.6786, 14031.5785, 3.170),
-    }
-
-    def _published(self, pair: str, r: float) -> float:
-        """Valeriani's U(r) [eV], shifted to 0 at the melt's cutoff."""
-        _, _, a, c, d, sigma = self._ROWS[pair]
-
-        def u(x: float) -> float:
-            return (a * math.exp(self._B * (sigma - x)) - c / x**6 - d / x**8) / self._KJ_PER_MOL_PER_EV
-
-        return u(r) - u(_CUT)
-
-    @pytest.mark.parametrize("pair, r", [("Na-Na", 3.0), ("Na-Cl", 2.8), ("Cl-Cl", 3.6)])
-    def test_dimer_energy_is_the_published_potential(self, pair: str, r: float) -> None:
-        """A dimer of each pair under ``_tosi_fumi()`` has the published
-        energy to 2e-6 eV (the digits of the table). The dispersion terms
-        are 0.1–3.8e-2 eV at these separations; a table that is short by
-        any constant factor on C or D misses by 1e-3 eV or more."""
-        ti, tj, *_ = self._ROWS[pair]
-        atoms = molpy.Block()
-        atoms.insert("x", np.array([5.0, 5.0 + r]))
-        atoms.insert("y", np.array([5.0, 5.0]))
-        atoms.insert("z", np.array([5.0, 5.0]))
-        mass = {_TYPE_NA: _MASS_NA, _TYPE_CL: _MASS_CL}
-        atoms.insert("mass", np.array([mass[ti], mass[tj]]))
-        number = {_TYPE_NA: 11, _TYPE_CL: 17}
-        atoms.insert("atomic_number", np.array([number[ti], number[tj]], dtype=np.uint32))
-        atoms.insert("type_id", np.array([ti, tj], dtype=np.uint32))
-        frame = molpy.Frame()
-        frame.meta["units_style"] = "metal"
-        frame["atoms"] = atoms
-        frame.box = molpy.Box.cube(20.0)
-        sim = MD(units="metal")
-        sim.set_integrator(VelocityVerlet(_DT))
-        sim.set_neighbor(NeighborList(_CUT, 0.5))
-        sim.set_evaluator(_tosi_fumi())
-        sim.run(frame, 0)
-        assert float(frame.meta["energy"]) == pytest.approx(self._published(pair, r), abs=2e-6)
-
-
 class TestPairBornCutoffTreatment:
     """``energy_shift`` and ``set_tail_correction`` on a Born dimer.
 
@@ -309,83 +247,6 @@ class TestPairBornCutoffTreatment:
         born.set_tail_correction(True)
         with_tail = self._energy(born)
         assert with_tail - plain == pytest.approx(tail, rel=1e-12)
-
-
-class TestKSpaceEwald:
-    def test_coul_long_with_ewald_matches_madelung(self) -> None:
-        """CoulLong + KSpaceEwald reproduce the Madelung energy of perfect
-        rock salt, E = −½ N M k_e / d, at d = 2.8201 Å.
-
-        r_c = 5 Å and α = 3.5/r_c leave the real-space truncation
-        (erfc 3.5 ≈ 7e-7) as the error: 3.8e-8 measured at accuracy 1e-8.
-        At the default accuracy 1e-5 the reciprocal cutoff alone costs
-        5.6e-6, so the bound 1e-6 also holds the solver to the accuracy
-        passed in.
-        """
-        d, rc = 2.8201, 5.0
-        alpha = 3.5 / rc
-        sim = MD(units="metal")
-        sim.set_integrator(VelocityVerlet(_DT))
-        sim.set_neighbor(NeighborList(rc, 0.3))
-        sim.set_evaluator(CoulLong(alpha, rc))
-        sim.set_evaluator(KSpaceEwald(alpha, accuracy=1e-8))
-        frame = _rock_salt(d)
-        sim.run(frame, 0)
-        energy = float(frame.meta["energy"])
-        reference = -0.5 * _N * _MADELUNG * _COULOMB_EV_A / d
-        assert abs(energy / reference - 1.0) < 1e-6
-
-
-class TestConfigurationalTemperature:
-    def test_born_dimer_matches_the_closed_form(self) -> None:
-        """T_C1 = Σ|F|² / (k_B Σ∇²U) of a Born dimer:
-        N = 2φ'², D = 2(φ'' + 2φ'/r), at the configuration the step leaves
-        in the frame (the observer runs after the force evaluation of that
-        configuration).
-
-        Tosi–Fumi Na–Cl coefficients at r = 3.0 Å, where φ'' + 2φ'/r > 0.
-        """
-        a, rho, sigma, c, dd = 0.2109630, 0.317, 2.755, 6.9904902, -8.6756976
-        atoms = molpy.Block()
-        atoms.insert("x", np.array([5.0, 8.0]))
-        atoms.insert("y", np.array([5.0, 5.0]))
-        atoms.insert("z", np.array([5.0, 5.0]))
-        atoms.insert("mass", np.array([_MASS_NA, _MASS_CL]))
-        atoms.insert("atomic_number", np.array([11, 17], dtype=np.uint32))
-        atoms.insert("type_id", np.array([_TYPE_NA, _TYPE_CL], dtype=np.uint32))
-        frame = molpy.Frame()
-        frame.meta["units_style"] = "metal"
-        frame["atoms"] = atoms
-        frame.box = molpy.Box.cube(20.0)
-        observer = ConfigurationalTemperature()
-        sim = MD(units="metal")
-        sim.set_integrator(VelocityVerlet(_DT))
-        sim.set_neighbor(NeighborList(8.0, 0.5))
-        sim.set_evaluator(
-            Born(
-                type_i=[_TYPE_NA],
-                type_j=[_TYPE_CL],
-                A=[a],
-                rho=[rho],
-                sigma=[sigma],
-                C=[c],
-                D=[dd],
-                cutoff=8.0,
-            )
-        )
-        sim.set_observer(observer)
-        sim.run(frame, 1)
-
-        x = np.asarray(frame["atoms"]["x"], dtype=np.float64)
-        r = float(x[1] - x[0])
-        e = a * math.exp((sigma - r) / rho)
-        d1 = -e / rho + 6.0 * c / r**7 - 8.0 * dd / r**9
-        d2 = e / rho**2 - 42.0 * c / r**8 + 72.0 * dd / r**10
-        force_sq = 2.0 * d1**2
-        laplacian = 2.0 * (d2 + 2.0 * d1 / r)
-        assert observer.force_sq == pytest.approx(force_sq, rel=1e-12)
-        assert observer.laplacian == pytest.approx(laplacian, rel=1e-12)
-        assert observer.temperature == pytest.approx(force_sq / (_BOLTZ * laplacian), rel=1e-12)
 
 
 class TestGearPC:

@@ -80,6 +80,18 @@ TEST(GpwParameters, ScfSettersRejectValuesOutsideTheirRange)
     EXPECT_THROW(m.set_level_shift(kNan), std::invalid_argument);
 }
 
+TEST(GpwParameters, SetChargeRetainsSignedCellCharge)
+{
+    auto m = method();
+    EXPECT_EQ(m.charge(), 0);
+    for (int charge : {1, -1, 0})
+    {
+        m.set_charge(charge);
+        EXPECT_EQ(m.charge(), charge);
+        EXPECT_FALSE(m.is_uks());
+    }
+}
+
 TEST(GpwParameters, SetSpinSelectsUks)
 {
     auto m = method();
@@ -111,6 +123,10 @@ TEST(GpwParameters, SetSmearingRejectsUnsupportedKindAndWidth)
 TEST(GpwParameters, UsesKpathForEveryCaseWithBlochOrbitals)
 {
     auto m = method();
+    EXPECT_FALSE(m.uses_kpath());
+    m.set_k_points(MonkhorstPack{{1, 1, 1}, false, true, std::array{0, 0, 1}});
+    EXPECT_TRUE(m.uses_kpath());
+    m.set_k_points(MonkhorstPack{{1, 1, 1}, false, true, std::array{0, 0, 0}});
     EXPECT_FALSE(m.uses_kpath());
     m.set_k_points(MonkhorstPack{{1, 2, 1}});
     EXPECT_TRUE(m.uses_kpath());

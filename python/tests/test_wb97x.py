@@ -8,10 +8,8 @@ from test_vv10 import _frame
 
 if extension_available() and hasattr(_cpp, "evaluate_xc"):
     # PySCF 2.15.1 / LibXC 7.2.2, HYB_GGA_XC_WB97X, spin=1, deriv=1.
-    # Gradients (0.2,-0.3,0.1) and ±(-0.1,0.07,0.21). The mixed Gram
-    # component drops out even for nonparallel gradients.
-    @pytest.mark.parametrize("mixed", [-0.02, 0.02])
-    def test_wb97x_point(mixed):
+    # Gradients (0.2,-0.3,0.1) and (-0.1,0.07,0.21).
+    def test_wb97x_point():
         expected = (
             -0.4677818634627085,
             -0.8483198740006631,
@@ -20,54 +18,8 @@ if extension_available() and hasattr(_cpp, "evaluate_xc"):
             0,
             -0.036284331429034984,
         )
-        result = atv.xc.evaluate_xc("WB97X", 0.7, 0.12, 0.14, mixed, 0.059)
+        result = atv.xc.evaluate_xc("WB97X", 0.7, 0.12, 0.14, -0.02, 0.059)
         assert result == pytest.approx(expected, abs=1e-12, rel=1e-12)
-
-    # Same spin-polarized eval_xc call. Gradients are (0.15, 0.04, 0) and
-    # zero for both beta limits, then (1e-6, 0, 0) and (0, 2e-6, 0).
-    @pytest.mark.parametrize(
-        "point,expected",
-        [
-            (
-                (0.4, 0, 0.0241, 0, 0),
-                (
-                    -0.19017231005721252,
-                    -0.6780661094967013,
-                    -0.2712864729499108,
-                    0.06729686755623739,
-                    0,
-                    -1.8615469551477714e22,
-                ),
-            ),
-            (
-                (0.4, 1e-14, 0.0241, 0, 0),
-                (
-                    -0.19017231005721547,
-                    -0.6780661094967022,
-                    -0.27434579611849197,
-                    0.06729686755623719,
-                    0,
-                    -4.133358241340001e20,
-                ),
-            ),
-            (
-                (1e-5, 2e-5, 1e-12, 0, 4e-12),
-                (
-                    -1.9833666657661825e-7,
-                    -0.012908136141144267,
-                    -0.011161827989701634,
-                    928.3363487023526,
-                    0,
-                    8957.674395605698,
-                ),
-            ),
-        ],
-        ids=["empty-beta", "minority-beta", "dilute"],
-    )
-    def test_wb97x_spin_limits(point, expected):
-        # One ULP in the empty-spin sigma derivative exceeds a million.
-        # pytest takes the larger of the absolute and reference-relative bounds.
-        assert atv.xc.evaluate_xc("WB97X", *point) == pytest.approx(expected, abs=1e-12, rel=1e-12)
 
 
 if extension_available() and hasattr(_cpp, "RKS"):

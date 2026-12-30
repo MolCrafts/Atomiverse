@@ -270,6 +270,20 @@ def test_failed_evaluation_clears_results():
     np.testing.assert_array_equal(method.last_stress(), np.zeros(6))
 
 
+def test_cluster_rejects_shifted_singleton_without_discarding_results():
+    method = s.DFTB0()
+    method.set_k_points(s.MonkhorstPack(offsets=(0, 0, 0)))
+    assert method.k_points.sample() == ([(0.0, 0.0, 0.0)], [1.0])
+    method.calc_energy(_water())
+    energy = method.last_energy()
+    bands = method.last_eigenvalues()
+    with pytest.raises(ValueError, match="lattice"):
+        method.set_k_points(s.MonkhorstPack(offsets=(1, 0, 0)))
+    assert method.k_points.offsets == [0, 0, 0]
+    assert method.last_energy() == energy
+    np.testing.assert_array_equal(method.last_eigenvalues(), bands)
+
+
 def test_set_k_points_rejects_invalid_mesh():
     assert s.DFTB0().boundary == s.DftbBoundary.cluster
     with pytest.raises(ValueError, match="lattice"):

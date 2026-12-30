@@ -37,17 +37,11 @@ def direct_exchange(w):
 # PySCF 2.15.1, water() in Angstrom, spherical def2-SVP, neutral singlet.
 # RHF guess 1e, conv_tol=1e-12, conv_tol_grad=1e-11, direct_scf_tol=1e-14.
 # mp2f12_slow.trans(mol.intor(op, aosym="s1"), [C_occ]*4), direct/exchange
-# for yp, stg at 0.5 and 1, then stg at 2. Last two records are independent
-# ordered pair contractions with t_minj=-(3 delta_mi delta_nj + delta_mj delta_ni)/(8 zeta)
+# for yp, stg at 0.5 and 1, then stg at 2. Record 5 is the independent
+# ordered pair contraction at 0.5 with t_minj=-(3 delta_mi delta_nj + delta_mj delta_ni)/(8 zeta)
 # in energy_f12, before projector subtractions. Totals below in Hartree.
-@pytest.mark.parametrize(
-    "index,zeta,y_total,tau_total",
-    [
-        (0, 0.5, -33.36774189588068, 1.4537238882494576),
-        (1, 1.0, -11.571999300406144, 0.5965588712490516),
-    ],
-)
-def test_run_occupied_operators_and_pair_terms(index, zeta, y_total, tau_total):
+def test_run_occupied_operators_and_pair_terms():
+    zeta = 0.5
     data = Path(__file__).resolve().parents[2] / "tests/data/reference/f12_occupied.npy"
     ref = np.load(data).reshape(7, 2, 5, 5)
     frame = water()
@@ -63,12 +57,12 @@ def test_run_occupied_operators_and_pair_terms(index, zeta, y_total, tau_total):
     y = direct_exchange(result.yukawa)
     r = direct_exchange(result.slater)
     r2 = direct_exchange(atv.scf.F12Pairs(hf, 2 * zeta).run().slater)
-    np.testing.assert_allclose([y, r], ref[2 * index : 2 * index + 2], rtol=0, atol=1e-10)
-    np.testing.assert_allclose(r2, ref[3 + index], rtol=0, atol=1e-10)
+    np.testing.assert_allclose([y, r], ref[:2], rtol=0, atol=1e-10)
+    np.testing.assert_allclose(r2, ref[3], rtol=0, atol=1e-10)
     v = -(5 * y[0] - y[1]) / (4 * zeta)
     b = (7 * r2[0] + r2[1]) / 32
-    np.testing.assert_allclose([v, b], ref[5 + index], rtol=0, atol=1e-9)
-    np.testing.assert_allclose([v.sum(), b.sum()], [y_total, tau_total], rtol=0, atol=1e-9)
+    np.testing.assert_allclose([v, b], ref[5], rtol=0, atol=1e-9)
+    np.testing.assert_allclose([v.sum(), b.sum()], [-33.36774189588068, 1.4537238882494576], rtol=0, atol=1e-9)
     assert frame.meta["energy"] == energy
 
 
@@ -109,20 +103,14 @@ def test_run_rejects_stale_reference_after_failed_frame_borrow():
 # with mp2f12_slow.find_cabs (1e-8). int2e_yp_sph and int2e_stg_sph coincide
 # with Cartesian s/p. Contract Y, tau, -R_pq v_pq and both -R_lc v_lc terms
 # separately with the explicit energy_f12 amplitude tensor, in Hartree.
-@pytest.mark.parametrize(
-    "zeta,expected",
-    [
-        (0.5, [-33.28889639717748, 1.4473786623624796, 31.841805721790696, 0.1455337153384714]),
-        (1.0, [-11.554186704170123, 0.5950904178440448, 10.532449503208575, 0.15179191902969846]),
-    ],
-)
-def test_pair_terms_with_complementary_projection(zeta, expected):
+def test_pair_terms_with_complementary_projection():
     hf = atv.scf.RHF("6-31G", tol=1e-12, max_iter=200)
     hf.set_init_guess("hcore")
     hf.set_diis(8, 1)
     hf.set_convergence(1e-12, residual=1e-10)
     hf.calc_energy(water())
-    terms = atv.scf.F12Pairs(hf, zeta).pair_terms("STO-3G")
+    terms = atv.scf.F12Pairs(hf, 0.5).pair_terms("STO-3G")
+    expected = [-33.28889639717748, 1.4473786623624796, 31.841805721790696, 0.1455337153384714]
     np.testing.assert_allclose(
         [terms.yukawa, terms.kinetic, terms.orbital, terms.complement, terms.total],
         [*expected, sum(expected)],

@@ -7,7 +7,12 @@ Hartree acts on the total \(\rho=\rho_\alpha+\rho_\beta\) and XC on the spin
 densities, and separate \(H_\alpha\), \(H_\beta\) are diagonalized with
 dual-spin DIIS. The CPU method is `cpu::gpw::GpwDft`. Occupations are
 the integers of `set_spin(n_alpha, n_beta)`. Without that call the method is
-closed-shell and fills half of the valence electrons.
+closed-shell and pairs all electrons. For a
+[charged periodic cell](../ch09-gpw.md#charged-periodic-cells), specify
+`set_charge(Q)` as well, even for an explicit mesh. Both spin counts must
+be nonnegative and sum to \(\sum_i Z_i^{\mathrm{val}}-Q>0\). For example,
+H₂⁺ takes `set_charge(1)` and `set_spin(1, 0)`. The compensating background
+enters only the periodic electrostatics.
 
 The Γ-point O₂ sections move a `GpwDft` into `cpu::gpw::GPWEvaluator` and run
 it either through `cpu::single_point(frame, eval)` (energy) or through a
@@ -83,12 +88,13 @@ forces in eV/Å. For energy alone, use `result = method.calc_energy(frame)`.
 Each result retains its own per-atom alpha minus beta Mulliken populations
 in electrons. Swapping the counts reverses the signed spin. One spin
 channel may be empty. Without `set_spin` the method is restricted, which
-requires an even electron total and gives an empty spin list.
+requires a positive even electron count and gives an empty spin list.
 
-With the default Γ mesh and no smearing, `build(frame)` rejects explicit
-counts whose sum differs from the neutral valence total. Correct the
-counts or species and build successfully before calling either method.
-The neutrality check does not apply to explicit k lists or larger meshes.
+On the CPU, `build(frame)` and each solve require
+\(n_\alpha + n_\beta = \sum_i Z_i^{\mathrm{val}} - Q\) for UKS.
+This applies at Γ, on every k-point mesh and for explicit k-point lists,
+including calculations with smearing. After changing the cell charge
+\(Q\), update the spin counts with `set_spin` before solving again.
 
 ## Common setup
 

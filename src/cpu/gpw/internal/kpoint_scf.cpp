@@ -13,6 +13,7 @@
 #include <cmath>
 #include <complex>
 #include <limits>
+#include <map>
 #include <numeric>
 #include <optional>
 #include <span>
@@ -268,6 +269,7 @@ class KpointScf
     [[nodiscard]] SpinMatrices all_hamiltonians_() const;
 
     void start_(const BlochGuess& guess);
+    bool start_atoms_();
     void start_thermal_();
     void start_cold_();
     void start_from_(const BlochGuess& guess);
@@ -628,6 +630,63 @@ SpinMatrices KpointScf::all_hamiltonians_() const
 
 // ── Initial density ─────────────────────────────────────────────────────────
 
+/// Screen the ionic potential with a superposition of neutral valence
+/// densities. Fill the first radial contraction of each angular momentum
+/// before using additional contractions, sharing electrons equally among
+/// magnetic sublevels. Scale these populations to each spin's electron
+/// count. The overlap normalization gives Tr(P S) = N at each k.
+bool KpointScf::start_atoms_()
+{
+    // A diagonal guess can populate discarded directions. In that case
+    // start in the retained orbital space on every rank.
+    if (std::ranges::any_of(orth_, [](const KOrth& k) { return k.n_dropped != 0 || k.s_min <= 0.0; }))
+        return false;
+    std::vector<double> population(nb_);
+    std::size_t offset = 0;
+    for (const auto& atom : geometry_.atoms)
+    {
+        // An explicitly supplied basis without shell labels uses the core guess.
+        if (atom.basis_l.size() != atom.basis.size())
+            return false;
+        std::map<int, int> counts;
+        std::map<std::pair<int, int>, std::vector<std::size_t>> shells;
+        for (const int l : atom.basis_l)
+        {
+            const int radial = counts[l]++ / (2 * l + 1);
+            shells[{radial, l}].push_back(offset++);
+        }
+        double left = atom.z_val;
+        for (const auto& entry : shells)
+        {
+            const auto& shell = entry.second;
+            const auto count = static_cast<double>(shell.size());
+            const double electrons = std::min(left, 2.0 * count);
+            for (const auto mu : shell)
+                population[mu] = electrons / count;
+            left -= electrons;
+            if (left == 0.0)
+                break;
+        }
+        if (left > 0.0)
+            return false;
+    }
+    const double total = std::accumulate(population.begin(), population.end(), 0.0);
+    if (!(total > 0.0))
+        return false;
+    for (int ik = ranks_.rank; ik < nk_; ik += ranks_.nprocs)
+    {
+        for (int s = 0; s < spins_; ++s)
+        {
+            auto& density = P_[s][ik];
+            density = xt::zeros<Cplx>({nb_, nb_});
+            const double scale = degeneracy_ * n_occ_[s] / total;
+            for (std::size_t mu = 0; mu < population.size(); ++mu)
+                density(mu, mu) = scale * population[mu] / S_[ik](mu, mu).real();
+        }
+    }
+    return true;
+}
+
 void KpointScf::start_(const BlochGuess& guess)
 {
     if (cfg_.use_ot())
@@ -650,6 +709,10 @@ void KpointScf::start_(const BlochGuess& guess)
     }
     else
     {
+        // A fractional initial density is sufficient for Pulay mixing.
+        // OT and thermal fillings require orbitals or eigenvalues.
+        if (!smear_ && !cfg_.use_ot() && cfg_.diis_history() > 0 && start_atoms_())
+            return;
         // Two spin channels keep their own fillings here: one Fermi level for
         // equal Hamiltonians would remove the initial spin polarization.
         start_cold_();

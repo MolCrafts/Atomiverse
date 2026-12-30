@@ -1318,16 +1318,32 @@ ExcitedStatesResult TDDFT<RKS>::solve(int n_states, ExcitationChannel channel) c
     return restricted(n_states, channel, {}, {});
 }
 
-template <>
-ExcitedStatesResult TDDFT<RKS>::cvs(int n_states, int n_core, ExcitationChannel channel) const
+template <typename Method>
+ExcitedStatesResult TDDFT<Method>::cvs(int n_states, int n_core, ExcitationChannel channel) const
+    requires(std::same_as<Method, RKS> || std::same_as<Method, UKS>)
 {
-    return restricted(n_states, channel, n_core, {});
+    if constexpr (std::same_as<Method, RKS>)
+    {
+        return restricted(n_states, channel, n_core, {});
+    }
+    else
+    {
+        return unrestricted(n_states, n_core);
+    }
 }
 
-template <>
-ExcitedStatesResult TDDFT<RKS>::rew(int n_states, double min_ev, double max_ev, ExcitationChannel channel) const
+template <typename Method>
+ExcitedStatesResult TDDFT<Method>::rew(int n_states, double min_ev, double max_ev, ExcitationChannel channel) const
+    requires(std::same_as<Method, RKS> || std::same_as<Method, UKS>)
 {
-    return restricted(n_states, channel, {}, std::array{min_ev, max_ev});
+    if constexpr (std::same_as<Method, RKS>)
+    {
+        return restricted(n_states, channel, {}, std::array{min_ev, max_ev});
+    }
+    else
+    {
+        return unrestricted(n_states, std::array{min_ev, max_ev});
+    }
 }
 
 template <typename Method>
@@ -2317,18 +2333,6 @@ ExcitedStatesResult TDDFT<UKS>::solve(int n_states, ExcitationChannel /*unused*/
     return unrestricted(n_states, {});
 }
 
-template <>
-ExcitedStatesResult TDDFT<UKS>::cvs(int n_states, int n_core, ExcitationChannel /*unused*/) const
-{
-    return unrestricted(n_states, n_core);
-}
-
-template <>
-ExcitedStatesResult TDDFT<UKS>::rew(int n_states, double min_ev, double max_ev, ExcitationChannel /*unused*/) const
-{
-    return unrestricted(n_states, std::array{min_ev, max_ev});
-}
-
 template <typename Method>
 ExcitedStatesResult TDDFT<Method>::unrestricted(int n_states, internal::TransitionSelection selection) const
     requires std::same_as<Method, UKS>
@@ -2363,8 +2367,9 @@ ExcitedStatesResult TDDFT<Method>::unrestricted(int n_states, internal::Transiti
     return package_unrestricted(pack, w, roots, /*tda_flag=*/false);
 }
 
-template <>
-std::vector<double> TDDFT<UKS>::calc_forces(cpu::Frame& frame, int state) const
+template <typename Method>
+std::vector<double> TDDFT<Method>::calc_forces(cpu::Frame& frame, int state) const
+    requires std::same_as<Method, UKS>
 {
     if (state < 0 || state >= 512)
         throw std::invalid_argument("TDDFT::calc_forces: state out of range");

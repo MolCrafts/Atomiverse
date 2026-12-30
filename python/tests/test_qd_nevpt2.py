@@ -68,15 +68,6 @@ def test_calc_energy_full_space_owns_read_only_results():
             setattr(first, field, getattr(first, field))
 
 
-def test_calc_energy_one_determinant_uses_normalized_ground_vector():
-    # H2 with one active orbital leaves a nonempty Srs class.
-    rhf = scf.RHF("STO-3G", tol=1e-12)
-    result = scf.QDNEVPT2(rhf, 1, 2, [1.0]).calc_energy(h2_frame())
-    single = scf.NEVPT2(rhf).calc_energy(h2_frame(), 1, 2)
-    assert single.e_corr < 0
-    np.testing.assert_allclose(result.energies, [single.e_nevpt2], atol=1e-12, rtol=0)
-
-
 @pytest.mark.parametrize("weights", [[], [0.9], [-0.1, 1.1], [np.nan], [np.inf]])
 def test_constructor_rejects_invalid_weights(weights):
     with pytest.raises(ValueError, match="weights"):

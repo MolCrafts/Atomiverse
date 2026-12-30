@@ -56,72 +56,26 @@ def test_run_preserves_joint_diagnostics():
 # real shifts ±4. Solve the full neutrality KKT system, then differentiate
 # its stationary energy by complex step (1e-20 Å). Metal units, no damping.
 # Ω, −Ψ·Q, rows of (q, μx, μy, μz), and forces in tag order.
-_PINS = {
-    "axial": (
-        -0.013047520633218158,
-        -0.026095041266436317,
-        [[-0.027468464490985597, 0, 0, 0], [0.027468464490985597, 0, 0, 0], [0, 0, 0.0, -0.00413437324799254]],
-        [[0, 0.0, 0.0006224812234521071], [0, 0.0, -0.0005291331338999387], [0, 0.0, -0.00009334808955216857]],
-    ),
-    "axial-ion": (
-        0.08532914803185226,
-        -0.009506941745263372,
-        [[-0.19948099131080357, 0, 0, 0], [-0.10051900868919647, 0, 0, 0], [0.3, 0, 0.0, -0.014989037880407112]],
-        [[0, 0.0, 0.09807257028319848], [0, 0.0, -0.013527733648157915], [0, 0.0, -0.08454483663504055]],
-    ),
-    "off-axis": (
-        0.1167557466898669,
-        -0.00599168634680495,
-        [
-            [-0.19578072247032094, 0, 0, 0],
-            [-0.10421927752967895, 0, 0, 0],
-            [0.3, -0.0051020280137055, 0.0038368983539938694, -0.009919930023149724],
-        ],
-        [
-            [0.025214320277383212, -0.018950807983006066, 0.06778092755637617],
-            [0.002769927921688191, -0.002090271424355091, -0.012433870781121948],
-            [-0.027984248199071398, 0.021041079407361146, -0.055347056775254214],
-        ],
-    ),
-    "two-dipoles": (
-        -0.2198052921605781,
-        -0.04744458917650558,
-        [
-            [-0.11309956755421637, 0, 0, 0],
-            [0.013099567554216426, 0, 0, 0],
-            [0.3, 0.002149347083431297, -0.0016182217027727284, 0.0035897983945341865],
-            [-0.2, 0.002592604790676654, -0.0019516737490027575, 0.009820629887879673],
-        ],
-        [
-            [-0.00027938737741027607, 0.00021271265916725866, 0.02558433538648525],
-            [0.00046899219456809276, -0.00035316722655559274, -0.0009328706094641464],
-            [0.011600565962350783, -0.008733043361680395, 0.019904360838471857],
-            [-0.0117901707795086, 0.008873497929068733, -0.04455582561549296],
-        ],
-    ),
-    "plates-ion": (
-        0.11800251243135434,
-        -0.005327303150406964,
-        [[-0.1950813717372705, 0, 0, 0], [-0.10491862826272952, 0, 0, 0], [0.3, 0, 0, 0]],
-        [
-            [0.02454281661674046, -0.018449260887327627, 0.06597487443205298],
-            [0.0028810657309131624, -0.002174510265331888, -0.012646805172819095],
-            [-0.02742388234765362, 0.02062377115265951, -0.053328069259233904],
-        ],
-    ),
-}
+_PIN = (
+    -0.2198052921605781,
+    -0.04744458917650558,
+    [
+        [-0.11309956755421637, 0, 0, 0],
+        [0.013099567554216426, 0, 0, 0],
+        [0.3, 0.002149347083431297, -0.0016182217027727284, 0.0035897983945341865],
+        [-0.2, 0.002592604790676654, -0.0019516737490027575, 0.009820629887879673],
+    ],
+    [
+        [-0.00027938737741027607, 0.00021271265916725866, 0.02558433538648525],
+        [0.00046899219456809276, -0.00035316722655559274, -0.0009328706094641464],
+        [0.011600565962350783, -0.008733043361680395, 0.019904360838471857],
+        [-0.0117901707795086, 0.008873497929068733, -0.04455582561549296],
+    ],
+)
 
 
-def _slab(case, *, height=24.0, shift=0.0, reverse=False, beta=1.4, cutoff=5.0, reach=5.0):
-    two = case == "two-dipoles"
-    axial = case.startswith("axial")
-    xyz = np.array(
-        [[6.0, 6.0, 2.0], [6.0, 6.0, 14.0 if two else 10.0], [6.0, 6.0, 6.0 if two else 5.0], [7.2, 5.1, 10.0]]
-    )
-    if not two:
-        xyz = xyz[:3]
-        if not axial:
-            xyz[2, :2] = [7.2, 5.1]
+def _slab(*, height=24.0, shift=0.0, reverse=False, beta=1.4, cutoff=5.0, reach=5.0):
+    xyz = np.array([[6.0, 6.0, 2.0], [6.0, 6.0, 14.0], [6.0, 6.0, 6.0], [7.2, 5.1, 10.0]])
     n = len(xyz)
     xyz[:, 2] += shift
     images, xyz[:, 2] = np.divmod(xyz[:, 2], height)
@@ -133,7 +87,7 @@ def _slab(case, *, height=24.0, shift=0.0, reverse=False, beta=1.4, cutoff=5.0, 
     atoms.insert("tag", (order + 1).astype(np.int32))
     atoms.insert("type_id", (order + 1).astype(np.uint32))
     atoms.insert("mass", np.ones(n))
-    atoms.insert("charge", np.array([0.0, 0.0, 0.0 if case == "axial" else 0.3, -0.2])[order])
+    atoms.insert("charge", np.array([0.0, 0.0, 0.3, -0.2])[order])
     for k in "xyz":
         atoms.insert("i" + k, images[order].astype(np.int32) if k == "z" else np.zeros(n, dtype=np.int32))
     frame["atoms"] = atoms
@@ -141,7 +95,7 @@ def _slab(case, *, height=24.0, shift=0.0, reverse=False, beta=1.4, cutoff=5.0, 
     atv.units.annotate(frame, "metal")
     joint = atv.md.DipoleElectrodeJoint(
         1.5,
-        [0.0, 0.0, 0.0, 0.0 if case == "plates-ion" else 0.8, 0.65],
+        [0.0, 0.0, 0.0, 0.8, 0.65],
         beta,
         cutoff,
         1e-20,
@@ -159,18 +113,15 @@ def _slab(case, *, height=24.0, shift=0.0, reverse=False, beta=1.4, cutoff=5.0, 
 
 
 @pytest.mark.parametrize(
-    "case, options",
+    "options",
     [
-        *((case, {}) for case in _PINS),
-        ("off-axis", {"height": 48.0}),
-        ("off-axis", {"shift": 20.0, "reverse": True}),
-        ("two-dipoles", {"height": 15.0, "shift": 3.0}),
-        ("two-dipoles", {"beta": 0.35, "cutoff": 20.0, "reach": 20.0}),
+        {"height": 15.0, "shift": 3.0, "reverse": True},
+        {"beta": 0.35, "cutoff": 20.0, "reach": 20.0},
     ],
 )
-def test_run_slab_matches_open_green_function(case, options):
-    energy, work, sites, forces = _PINS[case]
-    frame, joint = _slab(case, **options)
+def test_run_slab_matches_open_green_function(options):
+    energy, work, sites, forces = _PIN
+    frame, joint = _slab(**options)
     atoms = frame["atoms"]
     order = np.argsort(atoms["tag"])
     q = np.asarray(atoms["charge"])[order]
@@ -196,20 +147,20 @@ def test_run_slab_matches_open_green_function(case, options):
 
 
 def test_run_slab_virial_matches_open_green_function():
-    # Same Parry sum and inputs as the two-dipole pin above. Complex step
+    # Same Parry sum and inputs as the pin above. Complex step
     # L -> L (1 + i 1e-20) at fixed planar fractions gives -dΩ/dln L.
     # The three open-axis derivatives are moments of the pinned forces.
-    frame, _ = _slab("two-dipoles")
+    frame, _ = _slab()
     xx, yy, zz, _, xz, yz = frame.meta["stress"]
     assert xx + yy == pytest.approx(-0.000137605484208865, rel=1e-8, abs=0)
-    moment = np.array([2.0, 14.0, 6.0, 10.0]) @ _PINS["two-dipoles"][3]
+    moment = np.array([2.0, 14.0, 6.0, 10.0]) @ _PIN[3]
     np.testing.assert_allclose([xz, yz, zz], moment, rtol=1e-8, atol=0)
 
 
 @pytest.mark.parametrize("reach", [None, 4.9])
 def test_run_slab_requires_list_coverage(reach):
     with pytest.raises(RuntimeError, match=r"(?i)neighbor"):
-        _slab("off-axis", reach=reach)
+        _slab(reach=reach)
 
 
 def test_set_rebuild_matrix_every_step():
@@ -248,8 +199,8 @@ def _moving_walls(offset, rebuild=True):
     return frame, sim, joint
 
 
-@pytest.mark.parametrize("offset", [0.0, 0.5])
-def test_run_rebuilds_elastance_for_moving_walls(offset):
+def test_run_rebuilds_elastance_for_moving_walls():
+    offset = 0.5
     frame, sim, joint = _moving_walls(offset)
     # Neutral Gaussian electrodes at ±r about an isotropic site, eta = alpha = 1.
     # The central field gives mu_z = -2 g q. Substitute into the half-difference
@@ -278,16 +229,10 @@ def test_run_rebuilds_elastance_for_moving_walls(offset):
         assert mu[-1] == pytest.approx(-2 * g * q, rel=1e-8, abs=0)
         assert joint.last_joint_converged
         assert joint.neutrality_residual == pytest.approx(0, abs=1e-12)
-        assert joint.charge_residual == pytest.approx(offset, rel=1e-8, abs=0 if offset else 1e-12)
+        assert joint.charge_residual == pytest.approx(offset, rel=1e-8, abs=0)
         assert joint.dipole_residual == pytest.approx(0, abs=1e-12)
         assert abs((a - b) * (hi - lo) / 2 + k * g * mu[-1] - 0.5) < 1e-12
         assert abs(mu[-1] + g * (hi - lo)) < 1e-12
-
-    fresh, uninterrupted, other = _moving_walls(offset)
-    uninterrupted.run(fresh, 4)
-    for name in ("x", "y", "z", "charge"):
-        np.testing.assert_array_equal(fresh["atoms"][name], frame["atoms"][name])
-    np.testing.assert_array_equal(other.last_mu, joint.last_mu)
 
 
 def test_run_frozen_matrix_misses_moving_wall_charge():

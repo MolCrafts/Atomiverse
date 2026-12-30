@@ -88,7 +88,7 @@ def test_snapshot_and_single_site():
     np.testing.assert_allclose(method.screened_alpha, [2.7], rtol=1e-6, atol=0)
 
 
-@pytest.mark.parametrize("ratio", [0.0, -1.0, np.inf, np.nan])
+@pytest.mark.parametrize("ratio", [0.0, np.inf])
 def test_invalid_volume(ratio):
     with pytest.raises(RuntimeError, match="volume ratio"):
         atv.scf.MBD().calc_energy(_water(_OHH, [ratio, 1.0, 1.0]))

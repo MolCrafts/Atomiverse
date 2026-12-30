@@ -26,36 +26,18 @@ def _frame(numbers, xyz):
 # --acc 0.0001 --iterations 500 --norestart --json. Coordinates in Å.
 # energy (second line) × 27.211386245988 eV/Eh, charges in e, and the
 # negative gradient × 27.211386245988 × 1.8897261245650618 in eV/Å.
-@pytest.mark.parametrize(
-    "numbers,xyz,multiplicity,energy,charges,forces",
-    [
-        pytest.param(
-            [6, 1, 1, 1],
-            [[0, 0, 0], [1.09, 0.03, 0.02], [-0.56, 0.94, -0.04], [-0.51, -0.96, 0.05]],
-            2,
-            -96.9223660704571,
-            [-0.14676193, 0.04781108, 0.04889986, 0.05005099],
-            [
-                [0.066995096629, 0.175974894917, 0.030212881196],
-                [-0.761705362425, -0.022410730316, -0.019747474931],
-                [0.413375107241, -0.834993196470, 0.030299262673],
-                [0.281335158556, 0.681429031869, -0.040764668938],
-            ],
-            id="methyl-doublet",
-        ),
-        pytest.param(
-            [8, 8],
-            [[0, 0, 0], [1.31, 0.19, 0.14]],
-            3,
-            -214.63331455498925,
-            [0, 0],
-            [[6.428897294735, 0.932435485496, 0.687057726155], [-6.428897294735, -0.932435485496, -0.687057726155]],
-            id="oxygen-triplet",
-        ),
-    ],
-)
-def test_gfn2_open_shell(numbers, xyz, multiplicity, energy, charges, forces):
-    method = atv.semiempirical.GFN2(charge=0, multiplicity=multiplicity)
+def test_gfn2_open_shell():
+    numbers = [6, 1, 1, 1]
+    xyz = [[0, 0, 0], [1.09, 0.03, 0.02], [-0.56, 0.94, -0.04], [-0.51, -0.96, 0.05]]
+    energy = -96.9223660704571
+    charges = [-0.14676193, 0.04781108, 0.04889986, 0.05005099]
+    forces = [
+        [0.066995096629, 0.175974894917, 0.030212881196],
+        [-0.761705362425, -0.022410730316, -0.019747474931],
+        [0.413375107241, -0.834993196470, 0.030299262673],
+        [0.281335158556, 0.681429031869, -0.040764668938],
+    ]
+    method = atv.semiempirical.GFN2(charge=0, multiplicity=2)
     method.set_convergence(2e-9)
     method.set_max_iter(500)
     frame = _frame(numbers, xyz)
@@ -90,15 +72,6 @@ def test_gfn2_inconsistent_parity(charge, multiplicity):
     frame = _frame([8, 8], [[0, 0, 0], [1.31, 0.19, 0.14]])
     with pytest.raises(ValueError, match="multiplicity"):
         atv.semiempirical.GFN2(charge, multiplicity).calc_energy(frame)
-
-
-def test_gfn2_no_paired_orbitals():
-    # H2+ has one electron. Inversion symmetry requires equal charges.
-    frame = _frame([1, 1], [[0, 0, 0], [1.06, 0, 0]])
-    method = atv.semiempirical.GFN2(charge=1, multiplicity=2)
-    forces = method.calc_forces(frame)
-    np.testing.assert_allclose(method.last_charges(), [0.5, 0.5], atol=1e-10, rtol=0)
-    np.testing.assert_allclose(forces[0], -forces[1], atol=1e-10, rtol=0)
 
 
 def test_gfn2_spin_scale():

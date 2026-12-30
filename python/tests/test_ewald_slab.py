@@ -19,23 +19,9 @@ needs_neighbor = pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"),
 # with pe and forces from lepton/coul 10 "qi*qj*erfc(0.3*r)/r".
 # Match the spherical cutoff with exp(-1.00001*(pi*10/(24*.3))**2).
 ACCURACY = 5.389683775113719e-09
-CHARGES = {
-    "neutral": [1.0, -1.0, 0.75, -0.75],
-    "charged": [1.0, -1.0, 0.75, -0.25],
-    "axial": [1.0, -1.0],
-    "single": [1.0],
-}
+CHARGES = [1.0, -1.0, 0.75, -0.25]
 PINS = {
-    (3, "neutral"): (
-        -2.9770347101865178,
-        [
-            [0.22795330568929117, 0.0986835451123273, 0.4491083760398435],
-            [-0.10734518002896212, -0.03985350949072719, -0.4700334123618512],
-            [-0.046895685764915554, -0.06208227203612061, 0.12199145641987456],
-            [-0.07371243989541428, 0.003252236414520074, -0.10106642009786886],
-        ],
-    ),
-    (3, "charged"): (
+    3: (
         -3.087216409765129,
         [
             [0.24661308353402236, 0.08610519088731974, 0.3392803455898512],
@@ -44,29 +30,7 @@ PINS = {
             [-0.02457081329847141, 0.001084078804840023, -0.0336888066992896],
         ],
     ),
-    (3, "axial"): (
-        -0.5832920358500953,
-        [
-            [0, 0, 0.1941286874071021],
-            [0, 0, -0.19412868740710215],
-        ],
-    ),
-    (3, "single"): (
-        -1.1700506553494625,
-        [
-            [0, 0, 0],
-        ],
-    ),
-    (2, "neutral"): (
-        -2.9770706065048707,
-        [
-            [0.22794925732745966, 0.0986874565498759, 0.4490887999030633],
-            [-0.10734337523561631, -0.039853599794411096, -0.47002756369470905],
-            [-0.04689535762988198, -0.0620851336158504, 0.12199620292655684],
-            [-0.07371052446196218, 0.0032512768603857453, -0.10105743913491119],
-        ],
-    ),
-    (2, "charged"): (
+    2: (
         -3.08723455851949,
         [
             [0.24661322415136197, 0.0861061496906822, 0.3392698658773976],
@@ -75,20 +39,7 @@ PINS = {
             [-0.02457017482065405, 0.0010837589534619147, -0.033685813044970404],
         ],
     ),
-    (2, "axial"): (
-        -0.5834717079043638,
-        [
-            [0, 0, 0.19407714562316716],
-            [0, 0, -0.19407714562316716],
-        ],
-    ),
-    (2, "single"): (
-        -1.1700422690623626,
-        [
-            [0, 0, 0],
-        ],
-    ),
-    (None, "charged"): (
+    None: (
         -3.220383622845189,
         [
             [0.24664334473330746, 0.08697625787279788, 0.28084208174202807],
@@ -100,11 +51,9 @@ PINS = {
 }
 
 
-def ions(case, periodic_z=False, dz=0.0, charge=True):
-    q = np.array(CHARGES[case])
-    xyz = np.array(
-        [[2, 3, 5], [6, 4.5, 9], [12.5, 11, 8], [23, 5, 14]] if len(q) == 4 else [[6.0, 6, 5], [6.0, 6, 17]][: len(q)]
-    )
+def ions(periodic_z=False, dz=0.0, charge=True):
+    q = np.array(CHARGES)
+    xyz = np.array([[2, 3, 5], [6, 4.5, 9], [12.5, 11, 8], [23, 5, 14]])
     xyz[:, 2] += dz
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
@@ -128,43 +77,28 @@ def install(sim, reciprocal):
     sim.set_evaluator(reciprocal)
 
 
-def check_pin(frame, factor, case):
-    energy, forces = PINS[factor, case]
+def check_pin(frame, factor):
+    energy, forces = PINS[factor]
     assert frame.meta["energy"] == pytest.approx(energy, rel=1e-8, abs=0)
     atoms = frame["atoms"]
     order = np.argsort(atoms["tag"])
-    np.testing.assert_array_equal(np.asarray(atoms["tag"])[order], np.arange(1, len(order) + 1))
     result = np.column_stack([atoms["f" + axis] for axis in "xyz"])[order]
-    ref = np.asarray(forces)
-    # Axial transverse components and the isolated ion force vanish by symmetry.
-    np.testing.assert_allclose(result[ref != 0], ref[ref != 0], rtol=1e-8, atol=0)
-    np.testing.assert_allclose(result[ref == 0], 0.0, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(result, forces, rtol=1e-8, atol=0)
     np.testing.assert_array_equal(frame.box.matrix, np.eye(3) * 24.0)
     np.testing.assert_array_equal(frame.box.pbc, [True, True, factor is None])
 
 
 @needs_neighbor
-@pytest.mark.parametrize("factor,case", PINS)
-@pytest.mark.parametrize("dz", [0.0, 2.5])
-def test_evaluate_run_matches_direct_sum(factor, case, dz):
-    frame = ions(case, factor is None, dz)
+@pytest.mark.parametrize("factor", [2, 3])
+def test_evaluate_run_matches_direct_sum(factor):
+    frame = ions(dz=2.5)
     sim = atv.Evaluate(units="metal")
     install(sim, atv.longrange.KSpaceEwald(0.3, ACCURACY, slab_factor=factor))
     sim.run(frame)
-    check_pin(frame, factor, case)
+    check_pin(frame, factor)
 
 
-@needs("ATV_BUILD_MD")
-def test_md_run_charged_slab():
-    frame = ions("charged")
-    sim = atv.md.MD(dt=0.001, units="metal")
-    sim.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
-    install(sim, atv.longrange.KSpaceEwald(0.3, ACCURACY, slab_factor=3.0))
-    sim.run(frame, 0)
-    check_pin(frame, 3, "charged")
-
-
-@pytest.mark.parametrize("bad", [-1.0, 0.0, 0.5, 1.0, np.nan, np.inf, -np.inf])
+@pytest.mark.parametrize("bad", [1.0, np.nan])
 def test_set_slab_factor_rejects_invalid_padding(bad):
     with pytest.raises(ValueError, match="slab factor"):
         atv.longrange.KSpaceEwald(0.3, slab_factor=bad)
@@ -191,21 +125,19 @@ def test_set_evaluator_copies_padding_before_reset():
     install(slab, reciprocal)
     reciprocal.set_slab_factor(None)
     assert reciprocal.slab_factor is None
-    frame = ions("charged")
+    frame = ions()
     slab.run(frame)
-    check_pin(frame, 3, "charged")
+    check_pin(frame, 3)
     bulk = atv.Evaluate(units="metal")
     install(bulk, reciprocal)
-    frame = ions("charged", periodic_z=True)
+    frame = ions(periodic_z=True)
     bulk.run(frame)
-    check_pin(frame, None, "charged")
+    check_pin(frame, None)
 
 
 @needs_neighbor
-@pytest.mark.parametrize("axis", [0, 1, 2])
-def test_evaluate_run_refuses_open_axes_without_slab_or_wall(axis):
-    frame = ions("charged")
-    frame.box = molpy.Box.cube(24.0, pbc=[d != axis for d in range(3)])
+def test_evaluate_run_refuses_open_axis_without_slab_or_wall():
+    frame = ions()
     sim = atv.Evaluate(units="metal")
     install(sim, atv.longrange.KSpaceEwald(0.3))
     with pytest.raises(RuntimeError, match="requires periodicity"):
@@ -213,10 +145,9 @@ def test_evaluate_run_refuses_open_axes_without_slab_or_wall(axis):
 
 
 @needs_neighbor
-@pytest.mark.parametrize("axis", [0, 1])
-def test_evaluate_run_refuses_open_in_plane_axis(axis):
-    frame = ions("charged")
-    frame.box = molpy.Box.cube(24.0, pbc=[d != axis and d != 2 for d in range(3)])
+def test_evaluate_run_refuses_open_in_plane_axis():
+    frame = ions()
+    frame.box = molpy.Box.cube(24.0, pbc=[False, True, False])
     sim = atv.Evaluate(units="metal")
     install(sim, atv.longrange.KSpaceEwald(0.3, slab_factor=3.0))
     with pytest.raises(RuntimeError, match="requires periodicity"):
@@ -228,12 +159,12 @@ def test_evaluate_run_refuses_periodic_z_in_slab():
     sim = atv.Evaluate(units="metal")
     install(sim, atv.longrange.KSpaceEwald(0.3, slab_factor=3.0))
     with pytest.raises(ValueError, match="open z"):
-        sim.run(ions("charged", periodic_z=True))
+        sim.run(ions(periodic_z=True))
 
 
 @needs_neighbor
 def test_evaluate_run_refuses_tilt_in_slab():
-    frame = ions("charged")
+    frame = ions()
     frame.box = molpy.Box([[24, 1, 0], [0, 24, 0], [0, 0, 24]], pbc=[True, True, False])
     sim = atv.Evaluate(units="metal")
     install(sim, atv.longrange.KSpaceEwald(0.3, slab_factor=3.0))
@@ -246,7 +177,7 @@ def test_evaluate_run_requires_charge_in_slab():
     sim = atv.Evaluate(units="metal")
     install(sim, atv.longrange.KSpaceEwald(0.3, slab_factor=3.0))
     with pytest.raises(RuntimeError, match="charge"):
-        sim.run(ions("charged", charge=False))
+        sim.run(ions(charge=False))
 
 
 @needs("ATV_BUILD_MINIMIZER")

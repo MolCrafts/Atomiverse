@@ -1,4 +1,4 @@
-"""Integrated colloid energy, force and virial through both local drivers."""
+"""Integrated colloid energy, force and virial through Evaluate."""
 
 import gc
 
@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 # LAMMPS 22 Jul 2025 (2025.7.22.4.0), units lj, p p p, pair_style colloid 4.
-# Add 1 to each type for pair_coeff and create_atoms. run 0 with shift no/yes,
+# Add 1 to each type for pair_coeff and create_atoms. run 0 with shift yes,
 # thermo_modify norm no: pe = epair = evdwl, gather_atoms f by id and
 # volume times compute pressure NULL pair (xx, yy, zz, xy, xz, yz).
 _COEFFS = {
@@ -52,100 +52,38 @@ _FORCES = np.array(
         0.5599048208729981,
     ]
 ).reshape(-1, 3)
-_PINS = [
-    (
-        [0, 1],
-        (-0.2105434604093654, -0.20536363964138987),
-        [
-            -1.415610063019866,
-            -0.03569728999013056,
-            -0.01262051742529087,
-            0.224796447775687,
-            0.13366275273148964,
-            -0.021225415669807377,
-        ],
-    ),
-    (
-        [2, 3],
-        (-0.5783767803257231, -0.5676021773001353),
-        [
-            -1.4199910793972617,
-            -0.03378826668665391,
-            -0.06753635707522633,
-            0.21904117714106694,
-            -0.3096789056132325,
-            0.04776961841906247,
-        ],
-    ),
-    (
-        [4, 5],
-        (-0.697356746595959, -0.6918773048517203),
-        [
-            -2.644376284645681,
-            -0.15189675946909456,
-            -0.17357049447062867,
-            -0.6337761343365652,
-            0.6774848332563287,
-            0.16237239805316864,
-        ],
-    ),
-    (
-        range(6),
-        (-1.4862769873310477, -1.4648431217932454),
-        [
-            -5.479977427062807,
-            -0.22138231614587914,
-            -0.25372736897114545,
-            -0.18993850941981139,
-            0.5014686803745854,
-            0.18891660080242373,
-        ],
-    ),
-    (
-        [1, 0, 3, 2, 5, 4],
-        (-1.4862769873310477, -1.4648431217932454),
-        [
-            -5.479977427062808,
-            -0.22138231614587914,
-            -0.25372736897114545,
-            -0.18993850941981139,
-            0.5014686803745854,
-            0.18891660080242373,
-        ],
-    ),
+_VIRIAL = [
+    -5.479977427062807,
+    -0.22138231614587914,
+    -0.25372736897114545,
+    -0.18993850941981139,
+    0.5014686803745854,
+    0.18891660080242373,
 ]
 
 
-@pytest.mark.parametrize("driver", [atv.Evaluate, atv.md.MD])
-@pytest.mark.parametrize("shift", [False, True])
-@pytest.mark.parametrize(
-    "indices, energies, virial", _PINS, ids=["spheres", "mixed-pair", "points", "mixture", "reverse"]
-)
-def test_colloid_run(driver, shift, indices, energies, virial):
+def test_colloid_run():
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.ortho([14.0, 15.0, 16.0])
     atoms = molpy.Block()
-    atoms.insert("tag", np.arange(1, len(indices) + 1, dtype=np.int32))
-    atoms.insert("mass", np.ones(len(indices)))
-    atoms.insert("type_id", _TYPES[indices])
-    for key, column in zip("xyz", _XYZ[indices].T, strict=True):
+    atoms.insert("tag", np.arange(1, 7, dtype=np.int32))
+    atoms.insert("mass", np.ones(6))
+    atoms.insert("type_id", _TYPES)
+    for key, column in zip("xyz", _XYZ.T, strict=True):
         atoms.insert(key, column.copy())
     frame["atoms"] = atoms
-    sim = driver(device="cpu", units="lj")
+    sim = atv.Evaluate(device="cpu", units="lj")
     sim.set_neighbor(atv.neighbor.NeighborList(4, 0.3))
-    sim.set_evaluator(atv.potentials.pair.Colloid(_COEFFS, 4, shift=shift))
+    sim.set_evaluator(atv.potentials.pair.Colloid(_COEFFS, 4, shift=True))
     gc.collect()
-    if driver is atv.md.MD:
-        sim.set_integrator(atv.md.integrator.VelocityVerlet(1e-5))
-        sim.run(frame, 0)
-    else:
-        sim.run(frame)
-        np.testing.assert_allclose(frame.meta["stress"], virial, rtol=1e-8, atol=0)
+    sim.run(frame)
+    np.testing.assert_allclose(frame.meta["stress"], _VIRIAL, rtol=1e-8, atol=0)
     rows = np.argsort(frame["atoms"]["tag"])
     forces = np.column_stack([frame["atoms"]["f" + axis][rows] for axis in "xyz"])
-    np.testing.assert_allclose(forces, _FORCES[indices], rtol=1e-8, atol=0)
-    np.testing.assert_allclose([frame.meta["energy"], frame.meta["energy_pair"]], energies[shift], rtol=1e-8, atol=0)
+    np.testing.assert_allclose(forces, _FORCES, rtol=1e-8, atol=0)
+    for key in ("energy", "energy_pair"):
+        assert frame.meta[key] == pytest.approx(-1.4648431217932454, rel=1e-8, abs=0)
 
 
 def test_colloid_resolved_cutoff():

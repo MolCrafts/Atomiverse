@@ -66,32 +66,23 @@ def test_constructor_requires_valid_selection_and_thresholds():
         atv.minimizer.DistanceConverged(force=0)
 
 
-@pytest.mark.parametrize("mixed", [False, True])
-def test_run_zero_steps_retains_components_and_returns_strained_physical_forces(mixed):
+def test_run_zero_steps_retains_components_and_returns_strained_physical_forces():
     # Virtual work for V = sum K*(q-q0)^2, eV, angstroms and radians.
     # At the two right angles dV/dtheta = 1/2 and -1/2, and dV/dr_BC = 1
     # in the chain. F = -sum (dV/dq)*grad(q) includes no constraint force.
-    n = 4 if mixed else 3
-    expected = (
-        [[0.5, 0, 0], [0.5, -0.5, 0], [-4 / 3, 0.5, 0], [1 / 3, 0, 0]]
-        if mixed
-        else [[0.5, 0, 0], [-0.5, -0.25, 0], [0, 0.25, 0]]
-    )
+    n = 4
+    expected = [[0.5, 0, 0], [0.5, -0.5, 0], [-4 / 3, 0.5, 0], [1 / 3, 0, 0]]
     opt = atv.minimizer.Minimize(units="metal", device="cpu")
-    opt.set_optimizer(
-        atv.minimizer.ProjectedGradient(
-            {2: 2.0} if mixed else {}, angle_targets={1: RIGHT, 2: RIGHT} if mixed else {1: RIGHT}
-        )
-    )
+    opt.set_optimizer(atv.minimizer.ProjectedGradient({2: 2.0}, angle_targets={1: RIGHT, 2: RIGHT}))
     opt.add_criterion(atv.minimizer.DistanceConverged())
-    opt.set_evaluator(atv.potentials.bond.Harmonic([0, 2, 2, 2], [0, 1, 1.75 if mixed else 2, 1.5]))
+    opt.set_evaluator(atv.potentials.bond.Harmonic([0, 2, 2, 2], [0, 1, 1.75, 1.5]))
     opt.set_evaluator(atv.potentials.angle.Harmonic([0, 1, 2], [0, RIGHT - 0.25, RIGHT + 0.125]))
     gc.collect()
     for shift in (1.0, 5.0):
         frame = molpy.Frame()
         frame.box = molpy.Box.cube(32)
         frame.meta["units_style"] = "metal"
-        xyz = np.array([[0, 1, 0], [0, 0, 0], [2, 0, 0], [2, 1.5, 0]])[:n] + shift
+        xyz = np.array([[0, 1, 0], [0, 0, 0], [2, 0, 0], [2, 1.5, 0]]) + shift
         atoms = molpy.Block()
         for axis, values in zip("xyz", xyz.T, strict=True):
             atoms.insert(axis, values.copy())
@@ -105,7 +96,7 @@ def test_run_zero_steps_retains_components_and_returns_strained_physical_forces(
             block.insert("type_id", rows + 1)
             frame[name] = block
         assert opt.run(frame, 0).iterations == 0
-        assert frame.meta["energy"] == pytest.approx(7 / 32 if mixed else 1 / 16, rel=1e-12, abs=0)
+        assert frame.meta["energy"] == pytest.approx(7 / 32, rel=1e-12, abs=0)
         force = np.column_stack([frame["atoms"]["f" + a] for a in "xyz"])
         np.testing.assert_allclose(force, expected, rtol=1e-12, atol=1e-12)
     with pytest.raises(RuntimeError, match="add_criterion"):

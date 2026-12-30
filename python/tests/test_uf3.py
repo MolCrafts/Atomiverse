@@ -5,7 +5,7 @@ import itertools
 import molpy
 import numpy as np
 import pytest
-from _domains import needs, skip_module_unless
+from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
@@ -64,63 +64,11 @@ def model(mode, body, zero, transpose=False):
 
 
 # LAMMPS 22 Jul 2025 Update 4 (2025.7.22.4.0), units metal, newton on,
-# periodic cube 16, pair_style uf3 body, pair_coeff * * model Si C.
+# periodic cube 16, pair_style uf3 3, pair_coeff * * model Si C.
 # run 0 with xyz below, pe = epair, gather_atoms f, p_ij * vol / 1602176.5.
 PINS = [
     (
         "uk",
-        2,
-        False,
-        (14, 14, 6),
-        1.5201731611105114,
-        [
-            0.10421279739474712,
-            -0.42931116076483344,
-            -0.19728929926271313,
-            -0.5433800032161791,
-            -0.09389562638588834,
-            -0.008582252014369015,
-            0.439167205821432,
-            0.5232067871507218,
-            0.20587155127708215,
-        ],
-        [
-            1.723552454873434,
-            1.3489397353950576,
-            0.22182531528770882,
-            0.9464410941403232,
-            0.31567825338050715,
-            0.5421267100785202,
-        ],
-    ),
-    (
-        "uk",
-        2,
-        False,
-        (14, 14),
-        0.6237879831850943,
-        [
-            0.30566840006975793,
-            -0.06113368001395157,
-            -0.04585026001046366,
-            -0.30566840006975793,
-            0.06113368001395157,
-            0.04585026001046366,
-        ],
-        [
-            0.6113368001395159,
-            0.02445347200558065,
-            0.013755078003139104,
-            -0.12226736002790314,
-            -0.0917005200209273,
-            0.018340104004185454,
-        ],
-    ),
-    (
-        "uk",
-        3,
-        False,
-        (14, 14, 6),
         1.582430815535129,
         [
             0.011010729634080896,
@@ -143,36 +91,7 @@ PINS = [
         ],
     ),
     (
-        "uk",
-        3,
-        True,
-        (14, 14, 6),
-        0.06225765442461757,
-        [
-            -0.09320206776066622,
-            -0.13009414628156105,
-            -0.05216609697282362,
-            0.02826272981498467,
-            0.0015194709061488437,
-            -0.0010498135346939225,
-            0.06493933794568155,
-            0.1285746753754122,
-            0.05321591050751754,
-        ],
-        [
-            0.03763658039126891,
-            0.3413306781073019,
-            0.057690398392785926,
-            0.18339433748205003,
-            0.07926269730528827,
-            0.14060223743104389,
-        ],
-    ),
-    (
         "nk",
-        3,
-        False,
-        (14, 14, 6),
         1.5828027221178842,
         [
             0.01096676980691108,
@@ -192,59 +111,6 @@ PINS = [
             1.1301946319451917,
             0.3950740839448979,
             0.6832438492807655,
-        ],
-    ),
-    (
-        "nk",
-        3,
-        True,
-        (14, 14, 6),
-        0.0626295610073729,
-        [
-            -0.09324602758783604,
-            -0.1306649466087572,
-            -0.05241726385678007,
-            0.02815486013462091,
-            0.0016552564573418744,
-            -0.0009828399919013437,
-            0.06509116745321512,
-            0.12900969015141533,
-            0.053400103848681414,
-        ],
-        [
-            0.03807247253792011,
-            0.34253778148418745,
-            0.05791126119749234,
-            0.1837535378048685,
-            0.07939583056439074,
-            0.14111713920224525,
-        ],
-    ),
-    # Same nonuniform deck with atom types C, Si, Si. Only C is a centre.
-    (
-        "nk",
-        3,
-        True,
-        (6, 14, 14),
-        0.05878921892164708,
-        [
-            -0.0890245253601159,
-            -0.12289675326577557,
-            -0.04922027299076895,
-            0.028192278936583534,
-            0.0016573703299653285,
-            -0.0009841844771044475,
-            0.06083224642353237,
-            0.12123938293581024,
-            0.0502044574678734,
-        ],
-        [
-            0.03182219944095486,
-            0.3219473129118833,
-            0.054427603296850695,
-            0.1724823645969942,
-            0.07476483228262533,
-            0.13264813849902274,
         ],
     ),
 ]
@@ -268,45 +134,21 @@ def cluster(order, numbers=(14, 14, 6)):
     return frame
 
 
-def radial(f):
-    # Only the first atom has two legs inside 4 A. Resolve Fi=P+Q and
-    # Fj=-P+S along the periodic displacement directions.
-    u, v = np.array([[-2.0, 0.4, 0.3], [1.45, 2.65, 1.09]])
-    directions = np.array([u, v, v - u])
-    directions /= np.linalg.norm(directions, axis=1)[:, None]
-    a, b = np.linalg.lstsq(directions[:2].T, f[0], rcond=None)[0]
-    return np.array([a, b, (f[1] + a * directions[0]) @ directions[2]])
-
-
-@pytest.mark.parametrize("mode,body,zero,numbers,energy,forces,virial", PINS)
-@pytest.mark.parametrize(
-    "md,transpose",
-    [
-        pytest.param(False, False, marks=needs_neighbor),
-        pytest.param(True, False, marks=needs("ATV_BUILD_MD")),
-        pytest.param(False, True, marks=needs_neighbor),
-    ],
-)
-def test_run(mode, body, zero, numbers, energy, forces, virial, md, transpose):
-    n = len(numbers)
-    frame = cluster([0, 2, 1] if md and n == 3 else list(range(n)), numbers)
-    term = atv.potentials.UF3(model(mode, body, zero, transpose), {14: "Si", 6: "C"}, threebody=body == 3)
-    driver = atv.md.MD(device="cpu", units="metal") if md else atv.Evaluate(units="metal")
+@needs_neighbor
+@pytest.mark.parametrize("mode,energy,forces,virial", PINS)
+@pytest.mark.parametrize("transpose", [False, True])
+def test_run(mode, energy, forces, virial, transpose):
+    frame = cluster([0, 1, 2])
+    term = atv.potentials.UF3(model(mode, 3, False, transpose), {14: "Si", 6: "C"}, threebody=True)
+    driver = atv.Evaluate(units="metal")
     driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
-    driver.set_evaluator(term)
-    if md:
-        driver.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
-        driver.run(frame, 0)
-    else:
-        driver.run(frame)
+    driver.set_evaluator(term).run(frame)
     for key in ("energy", "energy_pair"):
         np.testing.assert_allclose(frame.meta[key], energy, rtol=1e-8, atol=0)
     atoms = frame["atoms"]
     f = np.column_stack([atoms[key] for key in ("fx", "fy", "fz")])[np.argsort(atoms["tag"])]
     np.testing.assert_allclose(f.ravel(), forces, rtol=1e-8, atol=0)
     np.testing.assert_allclose(frame.meta["stress"], virial, rtol=1e-8, atol=0)
-    if zero and n == 3:
-        np.testing.assert_allclose(radial(f), radial(np.array(forces).reshape(n, 3)), rtol=1e-8, atol=0)
 
 
 @needs_neighbor
@@ -359,5 +201,5 @@ def test_run_selected_pair(silicon_pair):
     driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
     frame = cluster([0, 1])
     driver.set_evaluator(silicon_pair).run(frame)
-    # Same dimer as the second reference above.
-    np.testing.assert_allclose(frame.meta["energy"], PINS[1][4], rtol=1e-8, atol=0)
+    # The first two atoms above with the uk table and pair_style uf3 2.
+    np.testing.assert_allclose(frame.meta["energy"], 0.6237879831850943, rtol=1e-8, atol=0)

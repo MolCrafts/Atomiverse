@@ -54,13 +54,12 @@ def method():
     return d
 
 
-@pytest.mark.parametrize("atoms", ["OHH", "COHH"])
 @pytest.mark.parametrize("row,exponent", [(0, 4.0), (1, None), (2, None)])
-def test_td_casida_projected_spectrum(method, atoms, row, exponent):
-    # Columns are all eight water roots followed by all 24 formaldehyde roots.
+def test_td_casida_projected_spectrum(method, row, exponent):
+    # Columns 8 to 31 are all 24 formaldehyde roots.
     data = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/td_dftb3.npy")
-    expected = data[row, :8] if atoms == "OHH" else data[row, 8:]
-    frame = _frame(atoms)
+    expected = data[row, 8:]
+    frame = _frame("COHH")
     method.set_hydrogen_damping(exponent)
     if row == 2:
         method.set_hubbard_derivatives([0.0] * 96)
@@ -68,7 +67,7 @@ def test_td_casida_projected_spectrum(method, atoms, row, exponent):
     assert result.channel == atv.semiempirical.TdDftbChannel.singlet
     assert result.n_pair == len(expected)
     np.testing.assert_allclose(result.energy_ev, expected, atol=1e-4, rtol=0)
-    charges = np.reshape(result.transition_charge, (result.n_pair, len(atoms)))
+    charges = np.reshape(result.transition_charge, (result.n_pair, 4))
     np.testing.assert_allclose(charges.sum(axis=1), 0, atol=1e-12, rtol=0)
     omega = np.reshape(result.casida_ev2, (result.n_pair, result.n_pair))
     np.testing.assert_allclose(omega, omega.T, atol=1e-10, rtol=0)

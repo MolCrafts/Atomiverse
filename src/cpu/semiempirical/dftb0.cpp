@@ -672,15 +672,11 @@ DFTB0::DFTB0(DftbBoundary boundary, DftbSkSet sk_set) : sk_set_(sk_set), boundar
 
 void DFTB0::set_k_points(const ATV::electronic::MonkhorstPack& points)
 {
+    (void)points.validate();
+    if (boundary_ == DftbBoundary::cluster && !points.is_gamma_only())
+        throw std::invalid_argument("DFTB0: sampling away from Gamma requires boundary=lattice");
     clear_results_();
     stress_.fill(0.);
-    for (int n : points.mesh)
-    {
-        if (n < 1)
-            throw std::invalid_argument("DFTB0: k mesh dimensions must be positive");
-        if (n != 1 && boundary_ == DftbBoundary::cluster)
-            throw std::invalid_argument("DFTB0: k mesh requires boundary=lattice");
-    }
     mesh_ = points;
     workspace_.reset();
 }

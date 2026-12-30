@@ -13,9 +13,6 @@
 namespace ATV::cpu::semiempirical::internal::dftb2
 {
 
-/// Whether the mesh has more than the Γ point.
-bool beyond_gamma(const ATV::electronic::MonkhorstPack& k_points);
-
 /// Occupied spin orbitals of each channel.
 struct Occupancy
 {

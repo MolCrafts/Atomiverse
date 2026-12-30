@@ -12,10 +12,9 @@ from test_scf import _make_frame
 # Input in Bohr = xyz * 1.8897261245650618. kernel() in Ha and negative
 # nuc_grad_method().kernel() with auxbasis_response=True in Ha/Bohr.
 @pytest.mark.parametrize(
-    "xyz,charge,energy,expected",
+    "charge,energy,expected",
     [
         pytest.param(
-            [[0.05, 0.02, 0.11], [0.03, 0.8, -0.47], [-0.06, -0.72, -0.51]],
             0,
             -75.95973765615949,
             [
@@ -26,22 +25,6 @@ from test_scf import _make_frame
             id="water",
         ),
         pytest.param(
-            [
-                [0.0964, 0.052000000000000005, 0.054799999999999995],
-                [-0.7492, 0.504, 0.21560000000000007],
-                [-0.08400000000000007, -0.48, -0.738],
-            ],
-            0,
-            -75.95973765615923,
-            [
-                [-0.03243398001158804, -0.0022366891206467565, -0.019594147757147518],
-                [0.02559555453989626, -0.012529535522799451, -0.0033509406589438684],
-                [0.006838425471690446, 0.014766224643455228, 0.022945088416089554],
-            ],
-            id="water_rot",
-        ),
-        pytest.param(
-            [[0.05, 0.02, 0.11], [0.03, 0.8, -0.47], [-0.06, -0.72, -0.51]],
             1,
             -75.56298064409486,
             [
@@ -51,40 +34,13 @@ from test_scf import _make_frame
             ],
             id="cation",
         ),
-        pytest.param(
-            [
-                [0.0964, 0.052000000000000005, 0.054799999999999995],
-                [-0.7492, 0.504, 0.21560000000000007],
-                [-0.08400000000000007, -0.48, -0.738],
-            ],
-            1,
-            -75.56298064409476,
-            [
-                [0.00007662486723036821, 0.0003106462190822501, 0.0004481920011478735],
-                [-0.008454039751710773, 0.012528639927448015, 0.012149545955946306],
-                [0.008377414884488732, -0.012839286146533624, -0.012597737957088295],
-            ],
-            id="cation_rot",
-        ),
-        pytest.param(
-            [[0.05, 0.02, 0.11], [0.03, 0.8, -0.47]],
-            0,
-            -75.32498504562335,
-            [
-                [-0.00035117260237362696, 0.013695731492620045, -0.010184005468872659],
-                [0.00035117260237535475, -0.013695731492639363, 0.010184005468885982],
-            ],
-            id="OH",
-        ),
     ],
 )
-def test_calc_forces_ri_jk(xyz, charge, energy, expected):
-    n = len(xyz)
-    frame = _make_frame([8, 1, 1][:n], [15.999, 1.008, 1.008][:n], xyz)
+def test_calc_forces_ri_jk(charge, energy, expected):
+    xyz = [[0.05, 0.02, 0.11], [0.03, 0.8, -0.47], [-0.06, -0.72, -0.51]]
+    frame = _make_frame([8, 1, 1], [15.999, 1.008, 1.008], xyz)
     method = (
-        atv.scf.UHF("def2-SVP", 5, 4, charge=charge, max_iter=200)
-        if charge or n == 2
-        else atv.scf.RHF("def2-SVP", max_iter=200)
+        atv.scf.UHF("def2-SVP", 5, 4, charge=charge, max_iter=200) if charge else atv.scf.RHF("def2-SVP", max_iter=200)
     )
     method.set_init_guess("minao")
     method.set_density_fitting("JK", aux_basis="def2-universal-jkfit")

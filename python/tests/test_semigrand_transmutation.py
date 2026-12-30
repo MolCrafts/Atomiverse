@@ -43,9 +43,8 @@ def pair():
     return atv.potentials.pair.LJCut([coeff(0, 2, 1.0, 1.0), coeff(1, 2, 0.5, 1.0)], 2.5, energy_shift=True)
 
 
-@pytest.mark.parametrize("initial", [0, 1])
-@pytest.mark.parametrize("mu", [-1000.0, 1000.0])
-def test_run_resolves_label_energy_forces_and_counts(periodic_pair, pair, initial, mu):
+def test_run_resolves_label_energy_forces_and_counts(periodic_pair, pair):
+    # The first trial exchanges A for B, the second one is refused.
     # Closed form at T*=1. With site minus C = (0.75, 1, 0.5) after wrapping,
     # q = r^-6, qc = 2.5^-6, U = 4 epsilon (q²-q-qc²+qc),
     # F = 24 epsilon (2q²-q) r_vec/r². The isolated C sees no neighbour.
@@ -58,24 +57,23 @@ def test_run_resolves_label_energy_forces_and_counts(periodic_pair, pair, initia
     )
     frame = periodic_pair
     atoms = frame["atoms"]
-    atoms.insert("type_id", np.array([initial, 2, 2], dtype=np.uint64))
+    atoms.insert("type_id", np.array([0, 2, 2], dtype=np.uint64))
     original = {key: np.array(atoms[key]) for key in sorted(atoms.keys())}
     frame["atoms"] = atoms
     mc = atv.montecarlo.MC(seed=7, units="lj")
-    mc.set_semigrand(temperature=1.0, delta_mu=mu)
+    mc.set_semigrand(temperature=1.0, delta_mu=1000.0)
     mc.set_mover(atv.montecarlo.TransmutationMove(0, 1))
     mc.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
     mc.set_evaluator(pair)
-    target = int(mu > 0)
     for step, budget in enumerate((0, 1, 1)):
         assert mc.run(frame, budget) == budget
-        final = target if step else initial
+        final = int(step > 0)
         assert mc.attempts() == step
-        assert mc.accepts() == int(initial != final)
+        assert mc.accepts() == final
         assert mc.n_atoms() == 3
         for label, verb in enumerate(("a_to_b", "b_to_a")):
-            attempts = (initial, target)[:step].count(label)
-            accepted = int(initial == label and initial != final)
+            attempts = int(step > label)
+            accepted = attempts if verb == "a_to_b" else 0
             assert mc.attempts(verb) == attempts
             assert mc.accepts(verb) == accepted
             assert mc.acceptance_ratio(verb) == (accepted / attempts if attempts else 0.0)

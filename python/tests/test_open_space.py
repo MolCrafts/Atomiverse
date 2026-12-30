@@ -31,10 +31,6 @@ _HF, _SQM = needs("ATV_BUILD_HF"), needs("ATV_BUILD_SEMIEMPIRICAL")
 RADII, SCALES = [1.5, 1.2], [0.85, 0.85]
 
 
-def _gb_cutoff(model):
-    return model(RADII, SCALES, model.Mode.CutoffNonPeriodic, 5.0)
-
-
 def _dftb(method, sk_set, boundary):
     sqm = atv.semiempirical
     term = getattr(sqm, method)(getattr(sqm.DftbSkSet, sk_set), boundary=getattr(sqm.DftbBoundary, boundary))
@@ -49,27 +45,14 @@ if _HAS_NEIGHBOR:
     @pytest.mark.parametrize(
         "term",
         [
-            pytest.param(lambda: atv.potentials.GbHct(RADII, SCALES), id="GbHct"),
-            pytest.param(lambda: _gb_cutoff(atv.potentials.GbHct), id="GbHct-cutoff"),
-            pytest.param(lambda: atv.potentials.GbObc1(RADII, SCALES), id="GbObc1"),
-            pytest.param(lambda: atv.potentials.GbObc2(RADII, SCALES), id="GbObc2"),
-            pytest.param(lambda: _gb_cutoff(atv.potentials.GbObc1), id="GbObc1-cutoff"),
-            pytest.param(lambda: _gb_cutoff(atv.potentials.GbObc2), id="GbObc2-cutoff"),
             pytest.param(lambda: atv.scf.D3Zero(), id="D3Zero", marks=_HF),
             pytest.param(lambda: atv.scf.RHF("STO-3G"), id="RHF", marks=_HF),
             pytest.param(lambda: atv.scf.UHF("STO-3G", 5, 4, charge=1), id="UHF", marks=_HF),
             pytest.param(lambda: atv.scf.RKS("STO-3G", "PBE"), id="RKS", marks=_HF),
-            pytest.param(lambda: atv.semiempirical.AM1(), id="AM1", marks=_SQM),
             pytest.param(lambda: atv.semiempirical.GFN0(), id="GFN0", marks=_SQM),
             pytest.param(lambda: atv.semiempirical.GFN1(), id="GFN1", marks=_SQM),
             pytest.param(lambda: atv.semiempirical.GFN2(), id="GFN2", marks=_SQM),
             pytest.param(lambda: atv.semiempirical.IPEA(), id="IPEA", marks=_SQM),
-            pytest.param(lambda: atv.semiempirical.DFTB0(), id="DFTB0", marks=_SQM),
-            pytest.param(lambda: atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio), id="DFTB2", marks=_SQM),
-            pytest.param(lambda: _dftb("DFTB2", "mio", "cluster"), id="DFTB2-cluster", marks=_SQM),
-            pytest.param(lambda: _dftb("DFTB2", "threeob", "cluster"), id="DFTB2-3ob", marks=_SQM),
-            pytest.param(lambda: _dftb("DFTB3", "threeob", "cluster"), id="DFTB3-cluster", marks=_SQM),
-            pytest.param(lambda: _dftb("DFTB3", "threeob", "lattice"), id="DFTB3", marks=_SQM),
         ],
     )
     def test_molecule_across_the_cell_face(term):

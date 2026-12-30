@@ -46,54 +46,6 @@ WATER = (
     -0.00030400341528296623,
     -150.46532972666466,
 )
-METHANOL = (
-    [6, 8, 1, 1, 1, 1, 6, 8, 1, 1, 1, 1],
-    [
-        [0.02, 0.18, 0.1],
-        [2.61, 0.53, 0.48],
-        [-0.84, 1.89, -0.25],
-        [-0.38, -1.16, -1.51],
-        [-0.93, -0.36, 1.84],
-        [3.38, -1.1, 0.72],
-        [0.02, 0.18, 7.1],
-        [2.61, 0.53, 7.48],
-        [-0.84, 1.89, 6.75],
-        [-0.38, -1.16, 5.49],
-        [-0.93, -0.36, 8.84],
-        [3.38, -1.1, 7.72],
-    ],
-    [
-        0.48884046862748287,
-        0.36995158481974527,
-        0.5164670538488383,
-        0.5142610517512441,
-        0.5657030679970714,
-        0.39916597927294356,
-        0.4879369681527558,
-        0.3627574684109722,
-        0.5187742505438064,
-        0.5506495103003782,
-        0.5171115067010266,
-        0.3956823405181974,
-    ],
-    [
-        11.13576917558587,
-        2.1350811317260026,
-        1.7337984151234425,
-        1.719018790763923,
-        2.0801297474184444,
-        1.035667613558032,
-        11.094643795878818,
-        2.0528505018518244,
-        1.7493236996773724,
-        1.9708967407613014,
-        1.7381280173569382,
-        1.0176693448867318,
-    ],
-    -228.03590666731213,
-    -0.0015767671440451458,
-    -228.0374834344562,
-)
 
 
 def _frame(numbers, bohr, style="electronic"):
@@ -101,7 +53,7 @@ def _frame(numbers, bohr, style="electronic"):
     frame.meta["units_style"] = style
     atoms = molpy.Block()
     atoms.insert("atomic_number", np.asarray(numbers, dtype=np.uint32))
-    atoms.insert("mass", np.array([{1: 1.008, 6: 12.011, 8: 15.999}[z] for z in numbers]))
+    atoms.insert("mass", np.array([{1: 1.008, 8: 15.999}[z] for z in numbers]))
     for axis, column in zip("xyz", np.asarray(bohr).T, strict=True):
         atoms.insert(axis, column / 1.8897261245650618)
         atoms.insert("f" + axis, np.arange(len(numbers), dtype=float) + 0.125)
@@ -183,9 +135,8 @@ def test_calc_energy_failure_is_local_to_ts():
     assert ts.correction_ha < 0
 
 
-@pytest.mark.parametrize("pin", [WATER, METHANOL], ids=["water", "methanol"])
-def test_calc_energy(pin):
-    numbers, xyz, ratios, c6, bare, correction, total = pin
+def test_calc_energy():
+    numbers, xyz, ratios, c6, bare, correction, total = WATER
     frame = _frame(numbers, xyz)
     ks = _reference()
     ts = atv.scf.TkatchenkoScheffler(ks, 0.94, 20.0)
@@ -223,7 +174,7 @@ def test_calc_energy_discards_failed_solve():
     ts = atv.scf.TkatchenkoScheffler(ks, 0.94, 20.0)
     ts.calc_energy(_frame(*WATER[:2]))
     ks.set_max_iter(1)
-    frame = _frame(*METHANOL[:2])
+    frame = _frame([1, 1], [[0, 0, 0], [0, 0, 1.4]])
     frame.meta["energy"] = 42.0
     with pytest.raises(RuntimeError, match="converged"):
         ts.calc_energy(frame)

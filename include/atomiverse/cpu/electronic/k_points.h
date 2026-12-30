@@ -21,10 +21,11 @@ struct KPoint
 ///
 /// \(\kappa_d=(2r-N_d-1)/(2N_d)\), \(r=1\ldots N_d\): an even axis has no Γ
 /// (N = 2 → ±1/4) unless the mesh is centred, \(\kappa_d=r/N_d\).
-/// @param sampling Mesh, centering, and whether to keep one point of each
+/// Explicit offsets s replace that origin with s/(2N) on each axis.
+/// @param sampling Mesh, centering or offsets, and whether to keep one point of each
 ///        pair ±k with the weight of both.
 /// @return Fractional reciprocal coordinates with weights that sum to 1.
-/// @throws std::invalid_argument when an axis has less than one point.
+/// @throws std::invalid_argument for invalid dimensions, offsets or centering.
 std::vector<KPoint> sample_kpoints(const ATV::electronic::MonkhorstPack& sampling);
 
 /// @brief The points of an explicit list, in its order.

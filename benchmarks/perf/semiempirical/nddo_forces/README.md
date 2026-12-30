@@ -3,13 +3,12 @@
 These cases time complete AM1, RM1, MNDO and PM3 force calls. None of them
 is registered with CTest. The native timing lives in the `atv_perf` cases of
 `../nddo_forces.cu` (CUDA) and `../nddo_forces_cpu.cpp` (CPU), with shared
-systems and checks in `../nddo_water.h`; this directory keeps the two
-programs that stay separate.
+systems and checks in `../nddo_water.h`; this directory keeps the one
+program that stays separate.
 
 | Program | Target / entry | Measures |
 | --- | --- | --- |
 | `count_allocations.cpp` | `bench_nddo_allocations` | C++ allocation counts for derivative primitives and complete CPU force calls |
-| `run.py` | Python script | CPU force calls through the Python/Frame boundary |
 | `../nddo_forces.cu` | `atv_perf` cases `semiempirical.nddo-forces-cold-cuda`, `-resident-cuda` | CUDA force calls against a CPU twin, and a resident Evaluate loop |
 | `../nddo_forces_cpu.cpp` | `atv_perf` cases `semiempirical.nddo-forces-cold-cpu`, `-warm-cpu` | Native CPU force calls |
 
@@ -42,22 +41,18 @@ variant selects the method and the geometry mode (`am1-fixed`, `pm3-moving`):
 Run serially on reserved resources, with no competing builds or tests. Keep
 raw outputs under `build/` or outside the source tree.
 
-## CPU allocation counts and Python boundary
+## CPU allocation counts
 
 Build `bench_nddo_allocations` in a static, non-MPI Release build with
-`ATV_BUILD_BENCHMARKS=ON` and `ATV_BUILD_SEMIEMPIRICAL=ON`. `run.py` needs the
-`atomiverse` package with the semiempirical module, plus `molpy`.
+`ATV_BUILD_BENCHMARKS=ON` and `ATV_BUILD_SEMIEMPIRICAL=ON`.
 
 ```sh
 cmake --build "$BUILD" --target bench_nddo_allocations
 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 ATV_LOG_LEVEL=off \
   "$BUILD/bin/bench_nddo_allocations" "$OUT/allocations.json"
-OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
-  PYTHONPATH="$BUILD:$PWD/python/src" \
-  python benchmarks/perf/semiempirical/nddo_forces/run.py "$OUT/python-forces.json"
 ```
 
-Both commands accept an optional `AM1|RM1|MNDO|PM3` selector, in uppercase,
+The command accepts an optional `AM1|RM1|MNDO|PM3` selector, in uppercase,
 after the output path.
 
 `count_allocations.cpp` counts successful C++ `new`/`new[]` calls, including
@@ -74,11 +69,6 @@ the aligned and nothrow forms.
 
 Run allocation counting separately from latency, because the instrumentation
 changes costs.
-
-`run.py` times the full Python/Frame boundary, including conversion and
-force-return copies. It records the SHA256 of the loaded extension. Its peak
-RSS covers the whole Python process, not one method. Use the `atv_perf` cases
-for native CPU and CUDA latency.
 
 ## Native CPU/CUDA force timing
 

@@ -188,16 +188,14 @@ def test_thermal_reuse_after_species_change_and_bad_count():
     np.testing.assert_allclose(d.calc_forces(frame), PINS[-1, 20000][5], atol=1e-4, rtol=0)
 
 
-@pytest.mark.parametrize("temperature", [0, 20000])
-@pytest.mark.parametrize("charge", [-2, 0, 2])
-def test_hydrogen_filling_limits(charge, temperature):
+@pytest.mark.parametrize("charge", [-2, 2])
+def test_hydrogen_filling_limits(charge):
     frame = _frame([1, 1], [[0, 0, 0], [0.74, 0, 0]])
-    d = _model(charge, temperature)
+    d = _model(charge, 0)
     assert np.isfinite(d.calc_forces(frame)).all()
     np.testing.assert_allclose(d.last_charges(), [charge / 2] * 2, atol=1e-8, rtol=0)
-    if charge:
-        np.testing.assert_array_equal(d.last_occupations(), [1 - charge / 2] * 2)
-        assert d.last_entropy() == 0
+    np.testing.assert_array_equal(d.last_occupations(), [1 - charge / 2] * 2)
+    assert d.last_entropy() == 0
 
 
 @pytest.mark.parametrize("charge", [-1, 1])

@@ -18,10 +18,10 @@
 /// LSD or PBE/PBEsol GGA) at Γ **or** on the same k mesh (collinear dual
 /// H_k, spin-resolved density/XC; multi-k UKS + FD/MP smear productized
 /// (DIIS **and** OT); multi-k UKS OT+DFT+U product for integer occ **and**
-/// for metallic smear — joint free-energy OT+U+smear). Periodic neutral
-/// electrostatics via the GTH Gaussian core charge. Analytic forces cover
-/// Γ RKS/UKS and multi-k RKS/UKS (`gpw_forces_from_scf`); analytic cell
-/// stress covers Γ RKS/UKS, multi-k RKS/UKS, and Dudarev DFT+U on Γ and
+/// for metallic smear — joint free-energy OT+U+smear). Periodic electrostatics use
+/// GTH Gaussian cores and a uniform background for charged cells.
+/// Analytic forces cover Γ RKS/UKS and multi-k RKS/UKS (`gpw_forces_from_scf`).
+/// Analytic cell stress covers Γ RKS/UKS, multi-k RKS/UKS, and Dudarev DFT+U on Γ and
 /// multi-k (`GpwDft::calc_stress` via fixed-\(P_k^\sigma\) + BZ-averaged \(E_U\)).
 #pragma once
 #include "atomiverse/cpu/scf/xdm.h"
@@ -306,17 +306,23 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     GpwDft(GpwDft&&);
     GpwDft& operator=(GpwDft&&) = delete;
 
+    /// @brief Net periodic cell charge in elementary charges, zero by default.
+    using GpwParameters::charge;
+    /// @brief Positive charge removes electrons. Periodic Poisson omits the zero mode.
+    using GpwParameters::set_charge;
+
     /// @brief One-time fail-fast validation against a reference Frame.
     ///
     /// Frozen GAPW requires a tagged projection and a one-center basis instead of occupations.
     /// Smooth GPW reads the cell from `reference.box` (orthorhombic; Å → Bohr), maps
-    /// every Z onto `kinds()`, and derives `n_occ()` from the valence count of
-    /// a closed-shell method.
+    /// every Z onto `kinds()`, and checks the spin counts or derives `n_occ()`
+    /// from the valence count minus `charge()`.
     /// @param reference Frame the method will be run on (positions [Å], Z in
     ///        `kAtom_atomic_number`, orthorhombic `box` [Å]).
     /// @throws std::invalid_argument when the Frame is empty, a Z has no
-    ///         `Kind`, the box is sheared, a closed-shell method gets an odd
-    ///         valence count, or a parameter combination is unsupported.
+    ///         `Kind`, the box is sheared, or a parameter combination is unsupported.
+    ///         The electron count after subtracting `charge()` must be positive
+    ///         and either even for a closed shell or equal to the UKS spin sum.
     void build(const Frame& reference);
 
     /// @brief Run the GPW SCF or evaluate the selected frozen GAPW correction.

@@ -591,7 +591,8 @@ void bind_semiempirical(nb::module_& m)
                      "3ob reach in Å, available before build. Zero for mio clusters. "
                      "For mio lattices, zero until prepared, then in Frame length units.")
         .def_prop_ro("boundary", &DFTB0::boundary, "Cluster or lattice Hamiltonian.")
-        .def("set_k_points", &DFTB0::set_k_points, nb::arg("k_points"), "Select a Monkhorst-Pack mesh for a lattice.")
+        .def("set_k_points", &DFTB0::set_k_points, nb::arg("k_points"),
+             "Select a Monkhorst-Pack mesh. Clusters accept only an unshifted 1x1x1 mesh at Gamma.")
         .def_prop_ro("k_points", &DFTB0::k_points, nb::rv_policy::copy, "Mesh, Gamma by default.")
         .def("last_stress", &DFTB0::last_stress, "Intensive tensor in Frame pressure units, zero when unrequested.")
         .def(

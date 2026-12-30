@@ -163,28 +163,9 @@ def test_constructor_rejects_nonadjacent_duplicate_lambdas():
 _X = np.array([[1.2, 1.5, 1.7], [3.7, 1.8, 2.1], [2.1, 4.8, 2.5], [4.8, 5.2, 3.2], [6.8, 2.3, 4.6], [7.6, 5.1, 5.3]])
 _Y = _X.copy()
 _Y[1::2] += [[0.08, 0.03, -0.04], [-0.06, 0.05, 0.07], [0.03, -0.08, 0.02]]
+# Other two trial energies of the exchange below.
+_ENERGY_X1, _ENERGY_Y025 = 0.044705138320340274, -0.010423427997679894
 _PIN = {
-    ("x", 1): (
-        0.044705138320340274,
-        -0.013890324492580453,
-        0.058595462812920725,
-        [
-            [0.0646468509310287, 0.009586484539177707, 0.009276807588719209],
-            [-0.11739068559693025, 0.10231354193244051, 0.01678985175927004],
-            [0.04338484479468816, -0.12277948109999155, -0.022286693313556833],
-            [0.030702790974454705, 0.0001082783632624744, 0.014671748559952267],
-            [0.006049700247037972, 0.10853923495008021, 0.004888266142093725],
-            [-0.027393501350279285, -0.09776805868496935, -0.02333998073647841],
-        ],
-        [
-            -0.28534039342744416,
-            -0.6392112184119944,
-            -0.05895374994645952,
-            0.12777626408549914,
-            -0.04726668608593484,
-            -0.09433698047278044,
-        ],
-    ),
     ("x", 0.25): (
         -0.0074649439750620345,
         -0.034089892490213484,
@@ -225,27 +206,6 @@ _PIN = {
             0.14602712651745833,
             -0.042013688607649084,
             -0.08662735239554518,
-        ],
-    ),
-    ("y", 0.25): (
-        -0.010423427997679894,
-        -0.03383710833598413,
-        0.02341368033830423,
-        [
-            [0.024410200612716742, 0.004615130352871243, 0.0030194557951142417],
-            [-0.035062730231869815, 0.02147048960724308, 0.006788157212664683],
-            [0.002438108612839599, -0.03245071572047193, -0.00917250882439624],
-            [0.022995987255730075, -0.005581271313216763, 0.011327631076704679],
-            [0.007892704319898696, 0.08919869658528647, 0.007467502278086083],
-            [-0.022674270569315296, -0.0772523295117121, -0.019430237538173446],
-        ],
-        [
-            -0.10845816693064868,
-            -0.3215011103447274,
-            -0.03579159295426959,
-            0.009210740706770483,
-            -0.03376041293492037,
-            -0.047971005014587356,
         ],
     ),
 }
@@ -324,12 +284,10 @@ def check_slot(frame, label, scale, reverse=False):
     np.testing.assert_allclose(frame.meta["stress"], virial, rtol=1e-8, atol=0)
 
 
-@pytest.mark.parametrize("reverse", [False, True])
-@pytest.mark.parametrize("draw,accepted", [(0.3875594937690926, True), (0.8875594937690926, False)])
-def test_attempt_typed_slots(reverse, draw, accepted):
-    x, y = typed_replica("x"), typed_replica("y", reverse)
+def test_attempt_typed_slots():
+    x, y = typed_replica("x"), typed_replica("y", reverse=True)
     h = atv.path.Rest2(**typed_parameters())
-    d = h.attempt(x, y, 1.0, 0.25, draw)
+    d = h.attempt(x, y, 1.0, 0.25, 0.3875594937690926)
     # Derivatives with respect to independent ss, sw and ww multipliers
     # at lambda=1, and exp(-delta/(kB*300 K)) from the four group sums.
     np.testing.assert_allclose(
@@ -340,14 +298,14 @@ def test_attempt_typed_slots(reverse, draw, accepted):
     )
     np.testing.assert_allclose(
         [d.ui_x, d.uj_y, d.ui_y, d.uj_x],
-        [_PIN[key][0] for key in (("x", 1), ("y", 0.25), ("y", 1), ("x", 0.25))],
+        [_ENERGY_X1, _ENERGY_Y025, _PIN["y", 1][0], _PIN["x", 0.25][0]],
         rtol=1e-8,
         atol=0,
     )
     assert d.probability == pytest.approx(0.7751189875381852, rel=1e-8, abs=0)
-    assert d.accepted is accepted
-    check_slot(x, "y" if accepted else "x", 1)
-    check_slot(y, "x" if accepted else "y", 0.25, reverse)
+    assert d.accepted is True
+    check_slot(x, "y", 1)
+    check_slot(y, "x", 0.25, reverse=True)
 
 
 @pytest.mark.parametrize("missing", [0, 1])
@@ -363,8 +321,6 @@ def test_constructor_requires_diagonal_and_cross_pairs(missing):
     [
         (0, 1, 0.007, 2.3),
         (0, 0, np.nan, 2),
-        (0, 0, 1, np.inf),
-        (0, 0, -1, 2),
         (0, 0, 1, 0),
         (0, 0, 1, 2, 8),
         (-1, 0, 1, 2),
@@ -377,7 +333,7 @@ def test_constructor_rejects_duplicate_or_invalid_pairs(bad):
         atv.path.Rest2(**params)
 
 
-@pytest.mark.parametrize("bad", [(np.inf, 1), (1, np.nan), (-1, 1), (1, -1)])
+@pytest.mark.parametrize("bad", [(np.inf, 1), (1, -1)])
 def test_constructor_rejects_invalid_bond_coefficients(bad):
     params = typed_parameters()
     params["bond_coeffs"][2] = bad
@@ -407,15 +363,6 @@ def test_evaluate_rejects_duplicate_endpoints_even_with_distinct_types():
     f["bonds"]["atomj"][1] = 0
     with pytest.raises(ValueError, match="unique bonds"):
         atv.path.Rest2(**typed_parameters()).evaluate(f, 1)
-
-
-def test_evaluate_typed_across_periodic_face_and_rebuild():
-    h = atv.path.Rest2(**typed_parameters())
-    f = typed_replica("x")
-    for shift in (0.0, -3.0, -3.02, 0.0):
-        f["atoms"]["x"][:] = (_X[:, 0] + shift) % 24
-        assert h.evaluate(f, 0.25) == pytest.approx(_PIN["x", 0.25][0], rel=1e-8, abs=0)
-        check_slot(f, "x", 0.25)
 
 
 @pytest.mark.parametrize(

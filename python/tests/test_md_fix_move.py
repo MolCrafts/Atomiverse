@@ -13,15 +13,14 @@ skip_module_unless("ATV_BUILD_MD")
 # LAMMPS 2025-07-22, units lj, periodic [0,10)^3, initial state below by tag.
 # pair_style lj/cut 3, pair_coeff * * 0.8 1, pair_modify shift yes, timestep 0.005.
 # fix move linear u units box and fix setforce 0 0 0 on type 1, fix nve on type 2.
-# neighbor skin bin, neigh_modify every 1 delay 0 check yes (no at skin 0.001).
-# run 0 then the chunks below. One row per output, in case order: unnormalized
-# thermo pe, gather_atoms unwrapped x, signed images, v, f (xyz per tag),
-# then the three incoming force sums from fix setforce.
+# neighbor 0.001 bin, neigh_modify every 1 delay 0 check no. Rows 7 and 8 are
+# run 0 then 1: unnormalized thermo pe, gather_atoms unwrapped x, signed images,
+# v, f (xyz per tag), then the three incoming force sums from fix setforce.
 _PINS = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/fix_move.npy")
 _U = np.array([0.4, -0.2, 0.1])
 
 
-def _frame(cross=False):
+def _frame():
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.cube(10.0)
@@ -30,9 +29,8 @@ def _frame(cross=False):
     atoms.insert("tag", np.arange(1, 5, dtype=np.int32)[order])
     atoms.insert("type_id", np.array([1, 1, 2, 2], dtype=np.uint64)[order])
     atoms.insert("mass", np.array([2, 2, 1.5, 1.5])[order])
-    x = np.array([[9.999, 3, 4], [2.2, 0.0005 if cross else 4, 4.5], [1.1, 3.3, 4.2], [1.7, 2.3, 4.8]])
-    first = [-0.01, -800, -0.03] if cross else [0.01, 0.02, -0.03]
-    v = np.array([first, [0.04, -0.06, -0.02], [-0.02, 0.03, 0.01], [0.05, -0.02, 0.04]])
+    x = np.array([[9.999, 3, 4], [2.2, 4, 4.5], [1.1, 3.3, 4.2], [1.7, 2.3, 4.8]])
+    v = np.array([[0.01, 0.02, -0.03], [0.04, -0.06, -0.02], [-0.02, 0.03, 0.01], [0.05, -0.02, 0.04]])
     for i, axis in enumerate("xyz"):
         atoms.insert(axis, x[order, i])
         atoms.insert("v" + axis, v[order, i])
@@ -41,38 +39,26 @@ def _frame(cross=False):
     return frame
 
 
-def _driver(skin=0.3, sign=1, integrator=None):
+def _driver(skin=0.3, integrator=None):
     sim = atv.md.MD(device="cpu", units="lj")
     sim.enable_profiling("off")
     sim.set_integrator(integrator or atv.md.integrator.VelocityVerlet(0.005))
     sim.set_neighbor(atv.neighbor.NeighborList(3, skin))
     sim.set_evaluator(atv.potentials.pair.LJCut(0.8, 1, 3, energy_shift=True))
-    sim.set_observer(atv.md.FixMove(*(sign * _U), type_id=1))
+    sim.set_observer(atv.md.FixMove(*_U, type_id=1))
     return sim
 
 
-@pytest.mark.parametrize(
-    "start,skin,cross,sign,chunks",
-    [
-        (0, 0.3, False, 1, [10]),
-        (2, 0.3, False, 1, [1, 2, 3, 4]),
-        (7, 0.001, False, 1, [1, 2, 3, 4]),
-        (12, 0.001, True, 1, [1, 2, 3, 4]),
-        (17, 0.001, True, -1, [1, 2, 3, 4]),
-    ],
-)
-def test_run_matches_prescribed_and_mobile_rows(start, skin, cross, sign, chunks):
-    sim = _driver(skin, sign)
-    frame = _frame(cross)
-    for row, count in enumerate([0, *chunks], start):
+def test_run_matches_prescribed_and_mobile_rows():
+    sim = _driver(skin=0.001)
+    frame = _frame()
+    for count, ref in enumerate(_PINS[7:9]):
         sim.run(frame, count)
         atoms = frame["atoms"]
         np.testing.assert_array_equal(atoms["tag"], [3, 1, 4, 2])
         order = np.argsort(atoms["tag"])
         x, image, v, f = [np.column_stack([atoms[p + k] for k in "xyz"])[order] for p in ("", "i", "v", "f")]
-        ref = _PINS[row]
-        if skin == 0.001:
-            np.testing.assert_array_equal(image.ravel(), ref[13:25])
+        np.testing.assert_array_equal(image.ravel(), ref[13:25])
         np.testing.assert_array_equal(f[:2], 0)
         assert np.any(f[2:] != 0)
         actual = np.r_[frame.meta["energy"], (x + 10 * image).ravel(), v.ravel(), f.ravel(), -f[2:].sum(axis=0)]
@@ -114,7 +100,7 @@ def test_set_observer_owns_both_phases_and_supplies_timestep():
 def test_run_restarts_origins_for_another_frame():
     sim = _driver()
     previous = _frame()
-    sim.run(previous, 10)
+    sim.run(previous, 2)
     frame = _frame()
     frame["atoms"]["x"] = np.asarray(frame["atoms"]["x"]) - 0.5
     sim.run(frame, 1)

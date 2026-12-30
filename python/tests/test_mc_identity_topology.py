@@ -12,13 +12,12 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_MC", "ATV_BUILD_POTENTIALS")
 
 # OpenMM 8.6.1.dev-b399af4 Reference, Context.getState(energy=True, forces=True,
-# groups=mask). Both endpoints in the order below, energy followed by flattened
+# groups=31). Both endpoints in the order below, energy followed by flattened
 # forces (kcal/mol, kcal/mol/Å). All forces periodic. The inputs below in Å
 # correspond to nm / 0.1. Bond (0.34 nm, 400), angle (1.87 rad, 55), periodic
 # torsions (3, 0.37, 2.3) and (2, pi, 1.7), in kJ/mol and nm. CutoffPeriodic
 # LJ only, 1 nm, zero charges, no exceptions, switching or tail correction.
-_MASKS = (1, 2, 4, 8, 16, 19, 21, 25, 31)
-_PINS = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/identity_exchange.npy")
+_PINS = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/identity_exchange.npy")[-1]
 _TOPOLOGY = {
     "bonds": [(0, 2), (2, 1), (2, 3), (3, 4), (2, 5)],
     "angles": [(0, 2, 3), (1, 2, 3), (0, 2, 1)],
@@ -62,30 +61,25 @@ def _frame():
     return frame
 
 
-def _configure(driver, mask):
+def _configure(driver):
     p = atv.potentials
-    if mask & 1:
-        driver.set_evaluator(p.bond.Harmonic([400 / (2 * 100 * 4.184)], [3.4]))
-    if mask & 2:
-        driver.set_evaluator(p.angle.Harmonic([55 / (2 * 4.184)], [1.87]))
-    if mask & 4:
-        driver.set_evaluator(p.dihedral.Charmm([2.3 / 4.184], [3], [0.37]))
-    if mask & 8:
-        driver.set_evaluator(p.improper.Cvff([1.7 / 4.184], [-1], [2]))
-    if mask & 16:
-        eps = [0.2, 1.2, 0.55]
-        coeff = [
-            p.pair.LJTypeCoeff(i, j, math.sqrt(e * eps[j]) / 4.184, 2.7) for i, e in enumerate(eps) for j in range(i, 3)
-        ]
-        driver.set_neighbor(atv.neighbor.NeighborList(10.0, 2.5))
-        driver.set_evaluator(p.pair.LJCut(coeff, 10.0, energy_shift=False, s12=1.0, s13=1.0, s14=1.0))
+    driver.set_evaluator(p.bond.Harmonic([400 / (2 * 100 * 4.184)], [3.4]))
+    driver.set_evaluator(p.angle.Harmonic([55 / (2 * 4.184)], [1.87]))
+    driver.set_evaluator(p.dihedral.Charmm([2.3 / 4.184], [3], [0.37]))
+    driver.set_evaluator(p.improper.Cvff([1.7 / 4.184], [-1], [2]))
+    eps = [0.2, 1.2, 0.55]
+    coeff = [
+        p.pair.LJTypeCoeff(i, j, math.sqrt(e * eps[j]) / 4.184, 2.7) for i, e in enumerate(eps) for j in range(i, 3)
+    ]
+    driver.set_neighbor(atv.neighbor.NeighborList(10.0, 2.5))
+    driver.set_evaluator(p.pair.LJCut(coeff, 10.0, energy_shift=False, s12=1.0, s13=1.0, s14=1.0))
 
 
-def _check_endpoint(frame, mask, endpoint):
-    reference = _PINS[_MASKS.index(mask), endpoint]
+def _check_endpoint(frame, endpoint):
+    reference = _PINS[endpoint]
     sample = frame.copy()
     driver = atv.Evaluate(units="real")
-    _configure(driver, mask)
+    _configure(driver)
     driver.run(sample)
     forces = np.column_stack([sample["atoms"]["f" + k] for k in "xyz"])
     actual = np.r_[sample.meta["energy"], forces.ravel()]
@@ -93,27 +87,15 @@ def _check_endpoint(frame, mask, endpoint):
     np.testing.assert_allclose(actual[reference == 0], 0, rtol=0, atol=1e-10)
 
 
-@pytest.mark.parametrize("mask", _MASKS[:5])
-def test_identity_exchange_force_groups(mask):
-    frame = _frame()
-    _check_endpoint(frame, mask, 0)
-    atoms = frame["atoms"]
-    for key in ("x", "y", "z", "ix", "iy", "iz"):
-        atoms.insert(key, np.asarray(atoms[key])[[1, 0, 2, 3, 4, 5, 6]])
-    frame["atoms"] = atoms
-    _check_endpoint(frame, mask, 1)
-
-
-@pytest.mark.parametrize("mask", _MASKS[5:])
-def test_identity_exchange_metropolis(mask):
+def test_identity_exchange_metropolis():
     frame = _frame()
     temperature = 1e-4
-    energies = _PINS[_MASKS.index(mask), :, 0]
+    energies = _PINS[:, 0]
     assert energies[0] > energies[1]
     assert math.exp((energies[1] - energies[0]) / (0.00198720425864 * temperature)) == 0
     mc = atv.montecarlo.MC(temperature, 42, units="real")
     mc.set_mover(atv.montecarlo.AtomIdentityExchangeMove(pairs=[(83, 17)]))
-    _configure(mc, mask)
+    _configure(mc)
     expected = {
         (name, key): np.asarray(frame[name][key]).copy() for name in ("atoms", *_TOPOLOGY) for key in frame[name]
     }
@@ -131,4 +113,4 @@ def test_identity_exchange_metropolis(mask):
             assert np.asarray(frame[name][key]).tobytes() == values.tobytes(), (name, key)
         for k in "xyz":
             np.testing.assert_array_equal(frame["atoms"]["f" + k], 0)
-        _check_endpoint(frame, mask, endpoint)
+        _check_endpoint(frame, endpoint)

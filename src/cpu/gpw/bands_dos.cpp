@@ -63,7 +63,7 @@ class KPointLoan
 bool is_gamma_mesh(const GpwDft& method)
 {
     const auto* mesh = std::get_if<ATV::electronic::MonkhorstPack>(&method.k_points());
-    return mesh != nullptr && mesh->mesh == std::array{1, 1, 1};
+    return mesh != nullptr && mesh->is_gamma_only();
 }
 
 /// The points of a path. Their weights do not matter for a spectrum.
@@ -145,7 +145,10 @@ class PathHamiltonian
         const auto integrate = [&](const MultiGrid& grid, const ProductSet& products) {
             phases_ = internal::build_bloch_cell_phases(path, products.cells);
             for (const auto* potential : potentials_)
-                cells_.push_back(multigrid_integrate_veff_cells(grid, products, nb_, *potential, eps));
+            {
+                cells_.push_back(
+                    multigrid_integrate_veff_cells(grid, products, nb_, *potential, eps, ImageResolution::individual));
+            }
         };
         if (!geometry_.product_grid.levels.empty())
         {
@@ -380,7 +383,7 @@ void broaden_spectrum(DosResult& out, double emin, double emax, int bins, double
 void Dos::set_k_points(std::optional<ATV::electronic::MonkhorstPack> mesh)
 {
     if (mesh)
-        (void)electronic::sample_kpoints(*mesh);
+        (void)mesh->validate();
     k_points_ = mesh;
 }
 

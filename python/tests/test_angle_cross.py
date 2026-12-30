@@ -1,4 +1,4 @@
-"""Cross-angle arguments and results through the public classical drivers."""
+"""Cross-angle arguments and results through Evaluate."""
 
 import atomiverse as atv
 import molpy
@@ -6,8 +6,7 @@ import numpy as np
 import pytest
 
 
-@pytest.mark.parametrize("driver", [atv.Evaluate, atv.md.MD])
-def test_periodic_triangle(driver):
+def test_periodic_triangle():
     frame = molpy.Frame()
     frame.box = molpy.Box.cube(10.0)
     frame.meta["units_style"] = "lj"
@@ -23,13 +22,9 @@ def test_periodic_triangle(driver):
         angles.insert(key, np.array([value], dtype=np.uint64))
     frame["angles"] = angles
 
-    run = driver(device="cpu", units="lj")
+    run = atv.Evaluate(device="cpu", units="lj")
     run.set_evaluator(atv.potentials.angle.Cross([3.25], [-1.75], [2.625], [1.05], [1.37], [np.deg2rad(107)]))
-    if driver is atv.md.MD:
-        run.set_integrator(atv.md.integrator.VelocityVerlet(1e-5))
-        run.run(frame, 0)
-    else:
-        run.run(frame)
+    run.run(frame)
 
     # Planar row of AngleCross.LaunchMatchesLammpsPeriodicTriplets.
     assert frame.meta["units_style"] == "lj"

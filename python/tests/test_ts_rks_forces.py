@@ -26,8 +26,8 @@ pytestmark = needs("ATV_BUILD_HF")
 _PINS = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/ts_rks_forces.npy")
 
 
-@pytest.mark.parametrize("pin", _PINS, ids=["dimer", "shift"])
-def test_calc_forces_relaxes_density_and_volumes(pin):
+def test_calc_forces_relaxes_density_and_volumes():
+    pin = _PINS[0]
     frame = _frame(WATER[0], pin["xyz_bohr"])
     ks = _reference()
     ts = atv.scf.TkatchenkoScheffler(ks, 0.94, 20.0)

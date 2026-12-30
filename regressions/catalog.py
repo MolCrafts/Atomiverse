@@ -2222,7 +2222,7 @@ def pw_mp3():
     return method
 
 
-def silicon_pw(volume, nx=2, *, density_factor=None, xc="PBE"):
+def silicon_pw(volume, nx=2, *, density_factor=None, xc="PBE", offsets=None):
     """Scale the cutoff with volume so uniform strain leaves the plane-wave basis unchanged."""
     cutoff = 20 * (silicon_cell().volume / volume) ** (2 / 3)
     pw = atv.pw.PW(
@@ -2231,7 +2231,10 @@ def silicon_pw(volume, nx=2, *, density_factor=None, xc="PBE"):
         ecutrho_ry=None if density_factor is None else density_factor * cutoff,
         xc=xc,
     )
-    pw.set_k_points(atv.pw.MonkhorstPack((nx, 2, 2), gamma_centered=True))
+    if offsets is None:
+        pw.set_k_points(atv.pw.MonkhorstPack((nx, 2, 2), gamma_centered=True))
+    else:
+        pw.set_k_points(atv.pw.MonkhorstPack((nx, 2, 3), offsets=offsets))
     pw.set_convergence(1e-10)
     pw.set_max_iter(100)
     return pw
@@ -2248,8 +2251,8 @@ def _bare_coulomb_ions():
     return pw
 
 
-def _pw(frame, want, *, xc="PBE"):
-    evaluator(lambda: silicon_pw(frame.box.volume(), xc=xc))(frame, want)
+def _pw(frame, want, *, xc="PBE", offsets=None):
+    evaluator(lambda: silicon_pw(frame.box.volume(), xc=xc, offsets=offsets))(frame, want)
 
 
 _TS_GRID = 32
@@ -2333,10 +2336,19 @@ def spherical_hf(ion):
     return reference
 
 
-def _gpw(dispersion=None):
-    method = atv.gpw.GpwDft([atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")], 400, "PBE")
+def _gpw(dispersion=None, *, cutoff_ry=400):
+    method = atv.gpw.GpwDft([atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")], cutoff_ry, "PBE")
     method.set_convergence(1e-9, residual=1e-8)
     method.set_dispersion(dispersion)
+    return method
+
+
+def _gpw_h2_plus():
+    method = _gpw(cutoff_ry=600)
+    method.set_local_pp_on_grid(False)
+    method.set_eps_default(1e-12)
+    method.set_charge(1)
+    method.set_spin(1, 0)
     return method
 
 
@@ -3453,12 +3465,14 @@ METHODS = [
     Method("projected-bands", silicon_cell, energy_only(_projected_bands), frozenset({SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5),
     Method("mp3", silicon_cell, evaluator(pw_mp3), frozenset({FORCE}), ("ATV_BUILD_PW",)),
     Method("pw", silicon_cell, _pw, frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
+    Method("pw-offsets", silicon_cell, partial(_pw, offsets=(1, 0, 1)), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
     Method("pw-blyp", silicon_cell, partial(_pw, xc="BLYP"), frozenset({STRESS}), ("ATV_BUILD_PW",), strain="volume"),
     Method("ts", _ts_cell, _pw_ts, frozenset({FORCE, STRESS}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
     Method("gapw-augmentation", water, energy_only(_gapw), frozenset({SIZE}), ("ATV_BUILD_GPW",)),
     Method("gapw-rks", hydrogen_cell, energy_only(_gapw_rks), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gapw-xc", water, energy_only(lambda f: _gapw(f, pbe_xc=True)), frozenset({SIZE}), ("ATV_BUILD_GPW",)),
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
+    Method("gpw-charged", hydrogen_cell, evaluator(_gpw_h2_plus), frozenset({FORCE, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-xdm", hydrogen_cell, energy_only(_gpw_xdm), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-custom-kind", hydrogen_cell, evaluator(_gpw_custom_kind), frozenset({FORCE, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("pdos", hydrogen_cell, energy_only(_gpw_pdos), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),

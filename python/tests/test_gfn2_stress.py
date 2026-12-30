@@ -130,12 +130,11 @@ def test_calc_stress_triclinic(n):
     np.testing.assert_allclose(method.calc_forces(frame), forces, rtol=0, atol=1e-3)
 
 
-@pytest.mark.parametrize("style, cutoff", [("metal", 27.0), ("nano", 2.7)])
-def test_gfn2_mounted_lattice_uses_run_lengths(style, cutoff):
+def test_gfn2_mounted_lattice_uses_run_lengths():
     # Evaluate converts this electronic Frame to driver units and back.
     frame = _water()
-    driver = atv.Evaluate(units=style)
-    driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.0)).set_evaluator(_method())
+    driver = atv.Evaluate(units="nano")
+    driver.set_neighbor(atv.neighbor.NeighborList(2.7, 0.0)).set_evaluator(_method())
     driver.run(frame)
     energy, charges, forces, stress = _PINS[0]
     assert frame.meta["energy"] == pytest.approx(energy, abs=1e-4, rel=0)

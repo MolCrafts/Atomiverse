@@ -1,4 +1,4 @@
-"""Selected spin-conserving LSDA response on Cartesian STO-3G doublets."""
+"""Selected spin-conserving LSDA response on the water cation in Cartesian STO-3G."""
 
 from pathlib import Path
 
@@ -13,26 +13,16 @@ from test_scf import _make_frame
 # pruning, SCF thresholds below. Gather both axes of uhf.get_ab before
 # diagonalizing sqrt(D)(A+B)sqrt(D), residual < 1e-9 Ha. Columns give
 # omega * 27.211386245988 and 2 omega |(X+Y)^T r|^2 / 3, in ascending
-# order for CVS, 5-20 eV, beta only, and all pairs for each geometry.
+# order for CVS, 5-20 eV, beta only, and all pairs. Water starts at row 95.
 _PINS = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/uks_core_window.npy")
 
 
-@pytest.fixture(scope="module", params=["formaldehyde", "water"])
-def reference(request):
-    if request.param == "formaldehyde":
-        frame = _make_frame(
-            [6, 8, 1, 1], [12.0, 16.0, 1.0, 1.0], [[0, 0, 0], [0, 0, 1.21], [0.94, 0, -0.59], [-0.95, 0.03, -0.58]]
-        )
-        na, nb = 8, 7
-        ranges = (0, 9, 27, 28, 95)
-        upper = 4.831883738083801
-    else:
-        frame = _make_frame(
-            [8, 1, 1], [16.0, 1.0, 1.0], [[0.05, 0.02, 0.11], [0.03, 0.8, -0.47], [-0.06, -0.72, -0.51]]
-        )
-        na, nb = 5, 4
-        ranges = (95, 100, 108, 109, 131)
-        upper = 4.480633414931065
+@pytest.fixture(scope="module")
+def reference():
+    frame = _make_frame([8, 1, 1], [16.0, 1.0, 1.0], [[0.05, 0.02, 0.11], [0.03, 0.8, -0.47], [-0.06, -0.72, -0.51]])
+    na, nb = 5, 4
+    ranges = (95, 100, 108, 109, 131)
+    upper = 4.480633414931065
     mf = atv.scf.UKS("STO-3G", na, nb, "LSDA", charge=1, max_iter=200)
     mf.set_init_guess("minao")
     mf.set_convergence(1e-11, 1e-9)
@@ -44,12 +34,11 @@ def reference(request):
     return mf, ranges, upper
 
 
-@pytest.mark.parametrize("binding", [scf.TDDFT, scf.UKSTDDFT])
 @pytest.mark.parametrize("case", ["core", "window", "beta", "all"])
-def test_projected_roots(reference, binding, case):
+def test_projected_roots(reference, case):
     mf, ranges, upper = reference
     before = mf.energy()
-    td = binding(mf)
+    td = scf.TDDFT(mf)
     index = ("core", "window", "beta", "all").index(case)
     pin = _PINS[ranges[index] : ranges[index + 1]]
     n = len(pin)

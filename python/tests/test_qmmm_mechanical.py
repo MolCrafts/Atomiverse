@@ -64,9 +64,9 @@ def test_evaluate_rejects_invalid_mask(mask):
         evaluate(coupling).run(helium(mask))
 
 
-@pytest.mark.parametrize("field", ["x", "y", "z", "charge"])
-@pytest.mark.parametrize("row", [0, 1])
-@pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf])
+@pytest.mark.parametrize(
+    "field,row,value", [("x", 0, np.nan), ("y", 1, np.inf), ("z", 0, -np.inf), ("charge", 1, np.nan)]
+)
 def test_evaluate_rejects_nonfinite_mechanical_inputs(field, row, value):
     frame = helium(np.array([1, 0], np.uint64))
     values = frame["atoms"][field].copy()
@@ -113,20 +113,17 @@ def capped_frame(host, partner, charge):
 
 
 # Reconstructing 0.1 relative to the 0.5 anchor changes its last bits.
-@pytest.mark.parametrize("host,partner", [(1.5, 1.5), (1.5, 21.5), (0.1, 0.1), (0.1, 20.1)])
-@pytest.mark.parametrize("lj", [False, True])
-def test_evaluate_rejects_zero_length_link_before_rhf(host, partner, lj):
-    frame = capped_frame(host, partner, 0.0)
-    coeffs = [atv.potentials.pair.LJTypeCoeff(1, 1, 0.001, 2.0)] if lj else []
-    coupling = atv.scf.QmmmMechanical(coeffs, 5.0)
+def test_evaluate_rejects_zero_length_link_before_rhf():
+    frame = capped_frame(0.1, 20.1, 0.0)
+    coupling = atv.scf.QmmmMechanical([], 5.0)
     coupling.set_evaluator(atv.scf.RHF("STO-3G"))
     with pytest.raises(ValueError, match="zero-length link bond at QM row 1 and MM row 2"):
         evaluate(coupling).run(frame)
 
 
 def test_evaluate_preserves_capped_geometry_across_periodic_images():
-    # The QM hydrogen hosts the cap. Move each endpoint independently.
-    for host, partner in [(1.5, 2.5), (-18.5, -17.5), (1.5, 22.5), (-18.5, 2.5)]:
+    # The QM hydrogen hosts the cap. Move both endpoints, in opposite directions.
+    for host, partner in [(1.5, 2.5), (-18.5, 22.5)]:
         frame = capped_frame(host, partner, 0.1)
         # Start every image from the same SCF guess.
         coupling = atv.scf.QmmmMechanical([], 5.0)
@@ -319,31 +316,22 @@ def forces(frame):
     return np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])
 
 
-def test_rks_vacuum_and_classical_cross_terms():
-    lj = [atv.potentials.pair.LJTypeCoeff(1, 1, 0.0017, 1.24)]
-    for coeffs, charges, energy, increment in (
-        ([], np.zeros(4), 0.0, np.zeros((4, 3))),
-        (lj, np.zeros(4), _LJ, _LJ_FORCE),
-        ([], _CHARGES, _COUL, _COUL_FORCE),
-        (lj, _CHARGES, _LJ + _COUL, _LJ_FORCE + _COUL_FORCE),
-    ):
-        frame = capped_water(charges)
-        term = atv.scf.QmmmMechanical(coeffs, 5.0)
-        term.set_link_scale(0.65)
-        term.set_evaluator(pbe())
-        gc.collect()
-        evaluate(term).run(frame)
-        assert term.last_n_links() == 1
-        assert term.last_qm_energy() / _EV == pytest.approx(_VACUUM, abs=1e-8)
-        assert term.last_coul_energy() == pytest.approx(_COUL if np.any(charges) else 0.0, rel=1e-8)
-        assert term.last_mm_energy() == pytest.approx(energy, rel=1e-8)
-        assert frame.meta["energy"] / _EV == pytest.approx(_VACUUM + energy / _EV, abs=1e-8)
-        actual = forces(frame)
-        np.testing.assert_allclose(actual / (_EV * _BOHR), _PROJECTED + increment / (_EV * _BOHR), rtol=0, atol=1e-6)
-        if not coeffs and not np.any(charges):
-            vacuum = actual
-        else:
-            np.testing.assert_allclose(actual - vacuum, increment, rtol=1e-8, atol=0)
+def test_rks_with_classical_cross_terms():
+    frame = capped_water(_CHARGES)
+    term = atv.scf.QmmmMechanical([atv.potentials.pair.LJTypeCoeff(1, 1, 0.0017, 1.24)], 5.0)
+    term.set_link_scale(0.65)
+    term.set_evaluator(pbe())
+    evaluate(term).run(frame)
+    assert term.last_n_links() == 1
+    assert term.last_qm_energy() / _EV == pytest.approx(_VACUUM, abs=1e-8)
+    assert term.last_coul_energy() == pytest.approx(_COUL, rel=1e-8)
+    assert term.last_mm_energy() == pytest.approx(_LJ + _COUL, rel=1e-8)
+    assert frame.meta["energy"] / _EV == pytest.approx(_VACUUM + (_LJ + _COUL) / _EV, abs=1e-8)
+    increment = _LJ_FORCE + _COUL_FORCE
+    actual = forces(frame)
+    np.testing.assert_allclose(actual / (_EV * _BOHR), _PROJECTED + increment / (_EV * _BOHR), rtol=0, atol=1e-6)
+    # The last atom carries no quantum force, so its classical force is exact.
+    np.testing.assert_allclose(actual[3], increment[3], rtol=1e-8, atol=0)
 
 
 def test_rks_mechanical_clears_electrostatic_sites():

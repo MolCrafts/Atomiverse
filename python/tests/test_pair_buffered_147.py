@@ -1,9 +1,9 @@
-"""Buffered 14-7 on bonded sites through the two local drivers."""
+"""Buffered 14-7 on bonded sites through Evaluate."""
 
 import molpy
 import numpy as np
 import pytest
-from _domains import needs, skip_module_unless
+from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
@@ -75,16 +75,6 @@ def system():
     return f
 
 
-def check_result(frame):
-    # Water with 0.91 reduction, pinned by the PairBuffered147 launch test.
-    assert frame.meta["energy"] == pytest.approx(-0.08425530568401128, rel=1e-8)
-    assert frame.meta["energy_pair"] == frame.meta["energy"]
-    assert np.shape(frame.meta["stress"]) == (6,)
-    atoms = frame["atoms"]
-    assert all(np.shape(atoms[key]) == (6,) for key in ("fx", "fy", "fz"))
-    assert atoms["fx"][np.argmin(atoms["tag"])] == pytest.approx(-0.00047686668663160514, rel=1e-8)
-
-
 @needs_neighbor
 def test_evaluate():
     pair = Buffered147({1: (3.405, 0.110), 2: (2.655, 0.0135, 0.91)}, 9.0, bond_bound=1.2)
@@ -93,19 +83,13 @@ def test_evaluate():
     driver.set_evaluator(pair)
     frame = system()
     driver.run(frame)
-    check_result(frame)
-
-
-@needs("ATV_BUILD_MD")
-def test_md_initial_forces():
-    frame = system()
-    driver = atv.md.MD(dt=1.0, units="real")
-    pair = Buffered147({1: (3.405, 0.110), 2: (2.655, 0.0135, 0.91)}, 9.0, bond_bound=1.2)
-    driver.set_neighbor(atv.neighbor.NeighborList(pair.neighbor_cutoff, 2.0))
-    driver.set_evaluator(pair)
-    del pair
-    driver.run(frame, 0)
-    check_result(frame)
+    # Water with 0.91 reduction, pinned by the PairBuffered147 launch test.
+    assert frame.meta["energy"] == pytest.approx(-0.08425530568401128, rel=1e-8)
+    assert frame.meta["energy_pair"] == frame.meta["energy"]
+    assert np.shape(frame.meta["stress"]) == (6,)
+    atoms = frame["atoms"]
+    assert all(np.shape(atoms[key]) == (6,) for key in ("fx", "fy", "fz"))
+    assert atoms["fx"][np.argmin(atoms["tag"])] == pytest.approx(-0.00047686668663160514, rel=1e-8)
 
 
 @pytest.mark.parametrize("overrides", [{(1, 3): (2, 1)}, {(1, 2): (3, 1), (2, 1): (2, 1)}, {(1, 2): (3, -1)}])

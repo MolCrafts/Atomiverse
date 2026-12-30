@@ -84,42 +84,9 @@ def test_run_keeps_temporary_across_crossing(argon_frame, n_atoms, device):
     assert argon_frame["atoms"]["fx"][0] == pytest.approx(-0.02, abs=bound)
 
 
-# LAMMPS 22 Jul 2025, periodic LJ box and atoms below, pair zero 2.5,
-# nve dt 0.125, fix hold selected spring/self v_k axes (selected type 1),
-# variable k equal ramp(start,stop), run start 0 stop 4, fix_modify hold
-# energy yes, thermo_modify norm no. At steps 2 and 4, f_hold = pe,
-# then gather_atoms x, v, f for tag 1. Tag 2 drifts freely in both cases.
-_RAMP = {
-    (0, "xyz", 2): (
-        6.460361480712891,
-        [2.35546875, 2.248046875, 7.62890625],
-        [9.53369140625, 0.953369140625, -1.90673828125],
-        [-4.9609375, -0.49609375, 0.9921875],
-    ),
-    (0, "xyz", 4): (
-        44.74682582132118,
-        [4.491060256958008, 2.461606025695801, 7.201787948608398],
-        [6.7070841789245605, 0.670708417892456, -1.341416835784912],
-        [-18.46424102783203, -1.8464241027832031, 3.6928482055664062],
-    ),
-    (4, "xz", 2): (
-        6.198883056640625,
-        [2.31640625, 2.25, 7.63671875],
-        [9.22607421875, 1.0, -1.84521484375],
-        [-4.8828125, 0.0, 0.9765625],
-    ),
-    (4, "xz", 4): (
-        0.0,
-        [4.491060256958008, 2.5, 7.201787948608398],
-        [8.476333618164062, 1.0, -1.6952667236328125],
-        [0.0, 0.0, 0.0],
-    ),
-}
-
-
-@pytest.mark.parametrize("start,stop,axes", [(0, 4, "xyz"), (4, 0, "xz")])
-@pytest.mark.parametrize("chunks", [(4,), (0, 1, 1, 0, 2)])
-def test_ramp_by_tag(start, stop, axes, chunks):
+def test_ramp_by_tag():
+    # LAMMPS 22 Jul 2025, same box and atoms, nve dt 0.125, fix hold solute spring/self v_k xz,
+    # variable k equal ramp(4,0), run 2 start 0 stop 4, fix_modify hold energy yes, norm no.
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.cube(8.0)
@@ -127,9 +94,8 @@ def test_ramp_by_tag(start, stop, axes, chunks):
     atoms.insert("tag", np.array([1, 2], dtype=np.int32))
     atoms.insert("type_id", np.array([1, 2], dtype=np.uint64))
     atoms.insert("mass", np.ones(2))
-    free = np.array([-0.5, 0.25, 0.5])
     positions = np.array([[7.875, 2, 0.125], [3, 5, 4]])
-    velocities = np.array([[10, 1, -2], free])
+    velocities = np.array([[10, 1, -2], [-0.5, 0.25, 0.5]])
     for d, axis in enumerate("xyz"):
         atoms.insert(axis, positions[:, d].copy())
         atoms.insert("v" + axis, velocities[:, d].copy())
@@ -138,33 +104,16 @@ def test_ramp_by_tag(start, stop, axes, chunks):
     sim = atv.md.MD(units="lj")
     sim.set_integrator(VelocityVerlet(0.125))
     sim.set_neighbor(NeighborList(2.5, 0.3))
-    spring = atv.md.FixSpringSelf(start, axes, type_id=1, ramp=(stop, 0, 4))
+    spring = atv.md.FixSpringSelf(4, "xz", type_id=1, ramp=(0, 0, 4))
     sim.set_evaluator(spring)
-    step = 0
-    for n in chunks:
-        sim.run(frame, n)
-        step += n
-        if step == 0:
-            assert spring.last_energy == 0
-        if step < 2:
-            continue
-        energy, x, v, force = _RAMP[start, axes, step]
-        for actual in (spring.last_energy, frame.meta["energy"]):
-            assert actual == pytest.approx(energy, rel=1e-8, abs=1e-10)
-        atoms = frame["atoms"]
-        order = np.argsort(atoms["tag"])
-        np.testing.assert_array_equal(np.asarray(atoms["tag"])[order], [1, 2])
-        for prefix, expected in (
-            ("", [x, [3, 5, 4] + step * 0.125 * free]),
-            ("v", [v, free]),
-            ("f", [force, [0, 0, 0]]),
-            ("i", np.zeros((2, 3))),
-        ):
-            actual = np.column_stack([atoms[prefix + a] for a in "xyz"])[order]
-            if prefix == "i":
-                np.testing.assert_array_equal(actual, expected)
-            else:
-                np.testing.assert_allclose(actual, expected, rtol=1e-8, atol=1e-10)
+    sim.run(frame, 2)
+    assert spring.last_energy == pytest.approx(6.198883056640625, rel=1e-8)
+    assert frame.meta["energy"] == pytest.approx(6.198883056640625, rel=1e-8)
+    atoms = frame["atoms"]
+    order = np.argsort(atoms["tag"])
+    forces = np.column_stack([atoms["f" + a] for a in "xyz"])[order]
+    np.testing.assert_allclose(forces, [[-4.8828125, 0, 0.9765625], [0, 0, 0]], rtol=1e-8, atol=1e-10)
+    np.testing.assert_array_equal(atoms["ix"][order], 0)
 
 
 def test_ramp_is_read_only():

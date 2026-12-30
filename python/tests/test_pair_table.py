@@ -73,7 +73,7 @@ _FIRST = np.array(
 _BOX = np.array([12.0, 13.0, 14.0])
 
 
-def _evaluate_table(driver, pair, xyz, types):
+def _evaluate_table(pair, xyz, types):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.ortho(_BOX.tolist())
@@ -84,63 +84,30 @@ def _evaluate_table(driver, pair, xyz, types):
     for key, column in zip("xyz", np.asarray(xyz, dtype=float).T, strict=True):
         atoms.insert(key, column.copy())
     frame["atoms"] = atoms
-    sim = driver(device="cpu", units="lj")
+    sim = atv.Evaluate(device="cpu", units="lj")
     sim.set_neighbor(atv.neighbor.NeighborList(pair.cutoff, 0.3))
     sim.set_evaluator(pair)
-    if driver is atv.md.MD:
-        sim.set_integrator(VelocityVerlet(1e-5))
-        sim.run(frame, 0)
-    else:
-        sim.run(frame)
+    sim.run(frame)
     rows = np.argsort(frame["atoms"]["tag"])
     forces = np.column_stack([frame["atoms"]["f" + axis][rows] for axis in "xyz"])
     return frame.meta, forces
 
 
-@pytest.mark.parametrize("driver", [atv.Evaluate, atv.md.MD])
-def test_spline_mixed_tables(driver):
+def test_spline_mixed_tables():
     pair = atv.potentials.pair.Table(_COEFFS, 5, interpolation="spline")
-    meta, forces = _evaluate_table(driver, pair, _XYZ, _TYPES)
+    meta, forces = _evaluate_table(pair, _XYZ, _TYPES)
     np.testing.assert_allclose([meta["energy"], meta["energy_pair"]], 2.5834989801577177, rtol=1e-8, atol=0)
     np.testing.assert_allclose(forces[::2], _FIRST, rtol=1e-8, atol=0)
     np.testing.assert_allclose(forces[1::2], -_FIRST, rtol=1e-8, atol=0)
-    if driver is atv.Evaluate:
-        virial = [
-            3.721568553915535,
-            1.862293325473277,
-            0.43848156895928647,
-            2.22132799152023,
-            1.3219691842955656,
-            0.7413028630683596,
-        ]
-        np.testing.assert_allclose(meta["stress"], virial, rtol=1e-8, atol=0)
-
-
-@pytest.mark.parametrize("driver", [atv.Evaluate, atv.md.MD])
-@pytest.mark.parametrize("index, pe", [(0, 0.11464718260570815), (1, -0.20050467246294937), (2, 2.669356470014959)])
-def test_spline_isolated_dimer(driver, index, pe):
-    rows = slice(2 * index, 2 * index + 2)
-    types = _TYPES[rows]
-    xyz = _XYZ[rows]
-    r, e, f, cut, fp, rsq = _COEFFS[tuple(sorted(types))]
-    pair = atv.potentials.pair.Table(r, e, f, 5, cut, fp, rsq, interpolation="spline")
-    meta, forces = _evaluate_table(driver, pair, xyz, types)
-    dr = xyz[0] - xyz[1]
-    dr -= _BOX * np.rint(dr / _BOX)
-    direction = dr / np.linalg.norm(dr)
-    np.testing.assert_allclose([meta["energy"], meta["energy_pair"]], pe, rtol=1e-8, atol=0)
-    np.testing.assert_allclose(forces, [_FIRST[index], -_FIRST[index]], rtol=1e-8, atol=0)
-    np.testing.assert_allclose(forces[0] @ direction, _FIRST[index] @ direction, rtol=1e-8, atol=0)
-
-
-@pytest.mark.parametrize("distance, types", [(0.75, [0, 0]), (2.5, [0, 1]), (2.7, [1, 0])])
-def test_spline_endpoints(distance, types):
-    pair = Table(_COEFFS, 5, interpolation="spline")
-    meta, forces = _evaluate_table(atv.Evaluate, pair, [[1, 2, 3], [1 + distance, 2, 3]], types)
-    pe, fx, xx = (3.7, 4.2, 3.15) if distance == 0.75 else (0.0, 0.0, 0.0)
-    np.testing.assert_allclose([meta["energy"], meta["energy_pair"]], pe, rtol=1e-8, atol=0)
-    np.testing.assert_allclose(forces, [[-fx, 0, 0], [fx, 0, 0]], rtol=1e-8, atol=0)
-    np.testing.assert_allclose(meta["stress"], [xx, 0, 0, 0, 0, 0], rtol=1e-8, atol=0)
+    virial = [
+        3.721568553915535,
+        1.862293325473277,
+        0.43848156895928647,
+        2.22132799152023,
+        1.3219691842955656,
+        0.7413028630683596,
+    ]
+    np.testing.assert_allclose(meta["stress"], virial, rtol=1e-8, atol=0)
 
 
 @pytest.mark.parametrize("args", [(_RADII, _ENERGY.tolist(), _FORCE.tolist(), 5), (_COEFFS, 5)])

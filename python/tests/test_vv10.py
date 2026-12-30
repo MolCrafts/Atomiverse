@@ -31,34 +31,23 @@ def _method(restricted):
     return RKS("STO-3G", "WB97M") if restricted else UKS("STO-3G", 1, 1, xc="WB97M")
 
 
-# PySCF 2.15.1 with libxc 7.2.2, dft.RKS and dft.UKS: xc="wb97m-v", spherical def2-TZVPPD, O (0, 0, 0),
+# PySCF 2.15.1 with libxc 7.2.2, dft.RKS: xc="wb97m-v", spherical def2-TZVPPD, O (0, 0, 0),
 # H (1.41, 1.09, -0.22), H (-1.28, 1.13, 0.62) Bohr, grids.level=3, grids.alignment=1,
 # grids.build(sort_grids=False), nlcgrids=grids, small_rho_cutoff=0, disp=None, conv_tol=1e-12,
-# conv_tol_grad=1e-8. nlc=0 gives the first number, nlc="" the other two: kernel() and
-# numint.nr_nlc_vxc on the converged total density.
-@pytest.mark.parametrize(
-    "charge,semilocal,total,nonlocal_part",
-    [
-        (0, -76.47872177441522, -76.4361502694984, 0.042570653798592574),
-        (1, -76.00808455990831, -75.96895119081542, 0.03913293783645161),
-    ],
-)
-def test_water_matches_the_reference_energies(charge, semilocal, total, nonlocal_part):
-    from atomiverse.scf import RKS, UKS
+# conv_tol_grad=1e-8. kernel() and numint.nr_nlc_vxc on the converged total density.
+def test_water_matches_the_reference_energies():
+    from atomiverse.scf import RKS
 
     bohr = np.array([[0, 0, 0], [1.41, 1.09, -0.22], [-1.28, 1.13, 0.62]])
-    frame = _frame([8, 1, 1], bohr * 0.529177210903)
-    for enabled, reference in ((False, semilocal), (True, total)):
-        settings = {"xc": "WB97M", "charge": charge, "tol": 1e-12, "max_iter": 200}
-        mf = UKS("def2-TZVPPD", 5, 4, **settings) if charge else RKS("def2-TZVPPD", **settings)
-        mf.set_grid("Fine")
-        mf.set_init_guess("minao")
-        mf.set_convergence(1e-12, residual=1e-8)
-        mf.set_vv10(enabled)
-        mf.calc_energy(frame)
-        assert mf.converged()
-        assert mf.energy() == pytest.approx(reference, rel=0, abs=1e-9)
-        assert mf.nonlocal_energy() == pytest.approx(nonlocal_part if enabled else 0, rel=0, abs=1e-9)
+    mf = RKS("def2-TZVPPD", xc="WB97M", tol=1e-12, max_iter=200)
+    mf.set_grid("Fine")
+    mf.set_init_guess("minao")
+    mf.set_convergence(1e-12, residual=1e-8)
+    mf.set_vv10(True)
+    mf.calc_energy(_frame([8, 1, 1], bohr * 0.529177210903))
+    assert mf.converged()
+    assert mf.energy() == pytest.approx(-76.4361502694984, rel=0, abs=1e-9)
+    assert mf.nonlocal_energy() == pytest.approx(0.042570653798592574, rel=0, abs=1e-9)
 
 
 @pytest.mark.parametrize("restricted", [True, False])

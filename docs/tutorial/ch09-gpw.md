@@ -336,6 +336,58 @@ accumulates those quantities.
 This is "swap the evaluator, keep the driver" ([Comparing Models](ch15-cross-method.md))
 paying off for a *third* electronic-structure family.
 
+## Charged periodic cells
+
+Set the net cell charge in elementary charges with `set_charge(Q)`.
+The default is zero. Positive values remove electrons. For example, three
+hydrogen cores with one electron removed give two electrons in one doubly
+occupied orbital.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+bohr = 1 / 1.8897261245650618  # Å
+frame.box = molpy.Box.cube(12 * bohr)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.ones(3, dtype=np.uint32))
+atoms.insert("mass", np.full(3, 1.008))
+xyz = np.array([[4.2, 5.1, 5.3], [5.61, 5.22, 5.46], [7.74, 5.92, 5.05]])
+for axis, values in zip("xyz", xyz.T, strict=True):
+    atoms.insert(axis, values * bohr)
+frame["atoms"] = atoms
+
+h = atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")
+method = atv.gpw.GpwDft([h], 600, "PBE")
+method.set_charge(1)
+method.set_grid(1, 60)
+method.set_local_pp_on_grid(False)
+method.set_eps_default(1e-12)
+method.set_convergence(1e-10, residual=1e-10)
+method.set_max_iter(200)
+method.build(frame)
+forces = method.calc_forces(frame)
+assert method.last_result.converged and method.n_occ == 1
+print(method.charge, method.last_result.energy_ha, forces)  # e, Ha, eV/Å
+```
+
+With `set_charge(-1)` the same cell holds four electrons. Both `build` and
+the next solve check the electron count. After changing charge, solve again
+before using a correlation method. For an open shell, also call
+[`set_spin`](methods/gpw-uks.md) with counts that sum to the new total,
+including on explicit k-point meshes.
+
+Periodic Poisson removes the mean source. This represents a uniform
+compensating charge density of \(-Q/\Omega\) in a cell of volume \(\Omega\).
+It contributes no direct force at fixed volume. The energy includes the
+interaction with periodic images and depends on cell size. Compare energies
+at the same volume and check grid convergence before comparing forces.
+Nonzero charge is incompatible with isolated Martyna–Tuckerman boundaries
+and D4. See the [DFT roadmap](../roadmap/dft.md) for backend coverage.
+
 ## Isolated water with Martyna–Tuckerman electrostatics
 
 Use a positive orthorhombic box and Γ sampling for an isolated molecule.

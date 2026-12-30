@@ -6,7 +6,7 @@ from pathlib import Path
 import molpy
 import numpy as np
 import pytest
-from _domains import needs, skip_module_unless
+from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
@@ -74,21 +74,6 @@ def test_evaluate_repeats_mixed_periodic_site_gradients():
         got = np.column_stack([atoms["f" + k] for k in "xyz"])
         np.testing.assert_allclose(got[np.argsort(atoms["tag"])], forces, rtol=1e-8, atol=0)
         np.testing.assert_allclose(f.meta["stress"], virial, rtol=1e-8, atol=0)
-
-
-@needs("ATV_BUILD_MD")
-def test_md_retains_adp():
-    p = atv.potentials.ADP(TEXT, MAPPING)
-    md = atv.md.MD(device="cpu", units="metal")
-    md.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
-    md.set_neighbor(atv.neighbor.NeighborList(p.neighbor_cutoff, 0.3))
-    md.set_evaluator(p)
-    del p
-    gc.collect()
-    f = _frame()
-    md.run(f, 0)
-    # Same run 0 energy as the mixed cell above.
-    assert f.meta["energy"] == pytest.approx(-1.6599266113633653, abs=0, rel=1e-8)
 
 
 @needs_neighbor

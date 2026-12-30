@@ -45,55 +45,68 @@ void compute_ylm(AccReal x, AccReal y, AccReal z, AccReal r, int l, AccReal* out
 
 namespace
 {
-// CholeskyQR2 (Yamamoto et al., 2015). Two X <- X R^-1 passes with
-// R†R = X†X replace the recursive within-panel projections by O(rows n²)
-// work in four level-3 operations. Test G - shift I before touching X:
-// every squared orthogonal pivot must clear the drop threshold, and
-// λ_min(G) must dominate roundoff in G. Otherwise use the rank-revealing
-// recursion, which retains the original indices of dependent directions.
-bool cholesky_qr(double* x, int rows, int n, bool real, double min_norm2, std::vector<double>& scratch)
+// Cholesky QR on a projected panel X. Test X†X - δI before changing X:
+// σ_min(X) must clear both the drop threshold and Gram roundoff.
+// Otherwise use the recursive projections below,
+// which can recover small independent directions after cancellation.
+bool panel_qr(double* x, int rows, int count, bool real_bloch, std::vector<double>& overlaps, AccReal min_norm2)
 {
-    const auto gram = real ? dsyrk_ : zherk_;
-    const auto factor = real ? dpotrf_ : zpotrf_;
-    const auto solve = real ? dtrsm_ : ztrsm_;
+    const auto gram = real_bloch ? dsyrk_ : zherk_;
+    const auto factor = real_bloch ? dpotrf_ : zpotrf_;
+    const auto solve = real_bloch ? dtrsm_ : ztrsm_;
+    const std::size_t width = real_bloch ? 1 : 2;
+    const int ld = count + 1;
+    const auto stride = width * ld;
+    const auto size = stride * count;
+    if (size > overlaps.capacity())
+        return false;
+    if (overlaps.size() < size)
+        overlaps.resize(size);
+    auto* r = overlaps.data();
+    auto* probe = r + width;
     constexpr double one[] = {1, 0};
     constexpr double zero[] = {0, 0};
-    const std::size_t width = real ? 1 : 2;
-    const auto size = width * n * n;
-    // Stay within the projection workspace reserved by the caller.
-    // Splitting the panel also reduces the space needed for both Grams.
-    if (2 * size > scratch.capacity())
-        return false;
-    if (scratch.size() < 2 * size)
-        scratch.resize(2 * size);
-    auto* r = scratch.data();
-    int info = 0;
-    for (int pass = 0; pass < 2; ++pass)
+    // Pack the transpose one row below the upper triangle. It has the
+    // same spectrum even for complex X. The two diagonals are disjoint,
+    // so the shifted test leaves the unshifted Gram matrix intact.
+    gram("U", real_bloch ? "T" : "C", &count, &rows, one, x, &rows, zero, r, &ld);
+    const auto diagonal = width * (ld + 1);
+    double trace = 0;
+    double largest = 0;
+    for (int j = 0; j < count; ++j)
     {
-        gram("U", real ? "T" : "C", &n, &rows, one, x, &rows, zero, r, &n);
-        if (pass == 0)
+        trace += r[j * diagonal];
+        largest = std::max(largest, r[j * diagonal]);
+    }
+    const auto shift = std::max(2 * min_norm2, std::sqrt(std::numeric_limits<double>::epsilon()) * trace);
+    const auto single_pass = std::max(shift, .01 * largest);
+    int info = 0;
+    const auto independent = [&](double bound) {
+        for (int j = 0; j < count; ++j)
         {
-            auto* probe = r + size;
-            std::copy_n(r, size, probe);
-            double trace = 0;
-            const auto stride = width * (n + 1);
-            for (int j = 0; j < n; ++j)
-                trace += r[j * stride];
-            const auto shift = std::max(2 * min_norm2, std::sqrt(std::numeric_limits<double>::epsilon()) * trace);
-            for (int j = 0; j < n; ++j)
-                probe[j * stride] -= shift;
-            factor("U", &n, probe, &n, &info);
-            if (info != 0)
-                return false;
+            for (int i = 0; i <= j; ++i)
+                std::copy_n(r + width * i + stride * j, width, probe + width * j + stride * i);
+            probe[j * diagonal] -= bound;
         }
-        factor("U", &n, r, &n, &info);
+        factor("L", &count, probe, &ld, &info);
+        return info == 0;
+    };
+    const bool well_conditioned = independent(single_pass);
+    if (!well_conditioned && !independent(shift))
+        return false;
+    // X†X = R†R, Q = X R⁻¹. For less well-conditioned panels use
+    // CholeskyQR2 (Yamamoto et al., 2015) to recover orthogonality.
+    for (int pass = 0; pass < (well_conditioned ? 1 : 2); ++pass)
+    {
+        if (pass)
+            gram("U", real_bloch ? "T" : "C", &count, &rows, one, x, &rows, zero, r, &ld);
+        factor("U", &count, r, &ld, &info);
         if (info != 0)
             throw std::runtime_error("PW: loss of rank during Cholesky QR");
-        solve("R", "U", "N", "N", &rows, &n, one, r, &n, x, &rows);
+        solve("R", "U", "N", "N", &rows, &count, one, r, &ld, x, &rows);
     }
     return true;
 }
-
 // Daniel–Gragg–Kaufman–Stewart reorthogonalization. By Pythagoras,
 // a column retains at most half its squared norm iff ||x_new||²
 // <= ||Q†x_old||². A partial norm can rule this out early. If
@@ -159,6 +172,7 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int 
     // to X, S X and B† X to preserve both cached images by linearity.
     if (n_sub <= kept || n_sub <= 0)
         return kept;
+    const bool selective = metric.empty() && projected.empty();
     const int np = projected.empty() ? 0 : static_cast<int>(projected.size() / n_sub);
     const int rows = real_bloch ? 2 * ng : ng;
     const int components = real_bloch ? 1 : 2;
@@ -168,51 +182,55 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int 
     constexpr double minus_one[] = {-1, 0};
 
     auto column = [&](int i) { return sub_vectors.data() + static_cast<std::size_t>(i) * ng; };
+    const auto project = [&](int start, int first, int count) {
+        const int rank = kept - start;
+        const auto* q = reinterpret_cast<const double*>(column(start));
+        const auto* sq = metric.empty()
+                             ? q
+                             : reinterpret_cast<const double*>(metric.data() + static_cast<std::ptrdiff_t>(start) * ng);
+        auto* x = reinterpret_cast<double*>(column(first));
+        const auto size = static_cast<std::size_t>(rank) * count * (real_bloch ? 1 : 2);
+        if (overlaps.size() < size)
+            overlaps.resize(size);
+        const auto update = [&](std::span<std::complex<AccReal>> image, int width) {
+            const int stride = real_bloch ? 2 * width : width;
+            auto* data = reinterpret_cast<double*>(image.data());
+            gemm("N", "N", &stride, &count, &rank, minus_one, data + static_cast<std::ptrdiff_t>(start) * 2 * width,
+                 &stride, overlaps.data(), &rank, one, data + static_cast<std::ptrdiff_t>(first) * 2 * width, &stride);
+        };
+        gemm(real_bloch ? "T" : "C", "N", &rank, &count, &rows, one, sq, &rows, x, &rows, zero, overlaps.data(), &rank);
+        gemm("N", "N", &rows, &count, &rank, minus_one, q, &rows, overlaps.data(), &rank, one, x, &rows);
+        if (!metric.empty())
+            update(metric, ng);
+        if (np)
+            update(projected, np);
+    };
     auto append = [&](auto&& self, int prefix, int first, int count) -> void {
-        const int rank = kept - prefix;
-        if (rank > 0)
+        if (kept > prefix)
         {
-            const auto* q = reinterpret_cast<const double*>(column(prefix));
-            const auto* sq =
-                metric.empty()
-                    ? q
-                    : reinterpret_cast<const double*>(metric.data() + static_cast<std::ptrdiff_t>(prefix) * ng);
-            auto* x = reinterpret_cast<double*>(column(first));
-            const auto size = static_cast<std::size_t>(rank) * count * components;
-            if (overlaps.size() < size)
-                overlaps.resize(size);
-            const auto update = [&](std::span<std::complex<AccReal>> image, int width) {
-                const int stride = real_bloch ? 2 * width : width;
-                auto* data = reinterpret_cast<double*>(image.data());
-                gemm("N", "N", &stride, &count, &rank, minus_one,
-                     data + static_cast<std::ptrdiff_t>(prefix) * 2 * width, &stride, overlaps.data(), &rank, one,
-                     data + static_cast<std::ptrdiff_t>(first) * 2 * width, &stride);
-            };
-            for (int pass = 0; pass < 2; ++pass)
+            project(prefix, first, count);
+            // A late loss of rank can amplify roundoff against earlier panels.
+            // Repeat against the whole prefix in the Euclidean metric. Coupled
+            // overlap and projector images retain both passes at each level.
+            if (!selective)
             {
-                gemm(real_bloch ? "T" : "C", "N", &rank, &count, &rows, one, sq, &rows, x, &rows, zero, overlaps.data(),
-                     &rank);
-                gemm("N", "N", &rows, &count, &rank, minus_one, q, &rows, overlaps.data(), &rank, one, x, &rows);
-                if (!metric.empty())
-                    update(metric, ng);
-                if (np)
-                    update(projected, np);
-                // Cached overlap images require both metric projections.
-                if (pass == 0 && metric.empty() && projected.empty() &&
-                    !needs_reorthogonalization(column(first), ng, count, overlaps.data(), components * rank))
-                    break;
+                project(prefix, first, count);
             }
+            else if (needs_reorthogonalization(column(first), ng, count, overlaps.data(), components * (kept - prefix)))
+            {
+                project(0, first, count);
+            }
+        }
+        // Stay within the reserved projection scratch.
+        // Compaction and coupled images still need the columnwise updates.
+        if (selective && kept == first && count > 1 && count <= ng - kept &&
+            panel_qr(reinterpret_cast<double*>(column(first)), rows, count, real_bloch, overlaps, min_norm2))
+        {
+            kept += count;
+            return;
         }
         if (count > 1)
         {
-            // Only the Euclidean panel has no metric or projector images
-            // to rotate. Keep the recursive compaction after any drop.
-            if (metric.empty() && projected.empty() && first == kept && count <= ng - kept &&
-                cholesky_qr(reinterpret_cast<double*>(column(first)), rows, count, real_bloch, min_norm2, overlaps))
-            {
-                kept += count;
-                return;
-            }
             const int start = kept;
             self(self, start, first, count / 2);
             self(self, start, first + count / 2, count - count / 2);

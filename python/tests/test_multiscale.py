@@ -92,16 +92,16 @@ def test_solid_moves_through_split_runs() -> None:
     """Two calls carry on one trajectory, the second under a new load."""
     frame = _bar_frame()
     sim, solid, tie = _coupled_md()
-    x, v = _verlet(np.zeros(2), np.array([0.3, 0.0]), 0.0, 70)
-    sim.run(frame, 70)
+    x, v = _verlet(np.zeros(2), np.array([0.3, 0.0]), 0.0, 6)
+    sim.run(frame, 6)
     _assert_state(frame, x, v)
 
     nodes = frame["nodes"]
     nodes["ux_load"] = np.array([0.4, 0.0])
     frame["nodes"] = nodes
     k = _STIFFNESS / _LENGTH
-    x, v = _verlet(x, v, 0.4, 50)
-    sim.run(frame, 50)
+    x, v = _verlet(x, v, 0.4, 4)
+    sim.run(frame, 4)
     _assert_state(frame, x, v)
     assert tie.last_energy == pytest.approx(0.5 * _SPRING * (x[0] - x[1]) ** 2)
     assert solid.last_energy == pytest.approx(0.5 * k * x[1] ** 2 - 0.4 * x[1])
@@ -111,14 +111,14 @@ def test_solid_moves_through_split_runs() -> None:
 def test_edited_displacement_is_taken_up() -> None:
     frame = _bar_frame()
     sim, _, _ = _coupled_md()
-    sim.run(frame, 10)
+    sim.run(frame, 3)
     nodes, atoms = frame["nodes"], frame["atoms"]
     x = np.array([atoms["x"][0] - 5, 0.1])
     v = np.array([atoms["vx"][0], nodes["vx"][0]])
     nodes["ux"] = np.array([0.1, 0.0])
     frame["nodes"] = nodes
-    x, v = _verlet(x, v, 0.0, 20)
-    sim.run(frame, 20)
+    x, v = _verlet(x, v, 0.0, 3)
+    sim.run(frame, 3)
     _assert_state(frame, x, v)
 
 

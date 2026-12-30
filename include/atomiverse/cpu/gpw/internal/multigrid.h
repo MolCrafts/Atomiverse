@@ -18,6 +18,7 @@
 #pragma once
 
 #include <array>
+#include <complex>
 #include <span>
 #include <vector>
 
@@ -81,7 +82,7 @@ std::vector<double> restrict_transpose(const UniformGrid& fine, const UniformGri
 /// @param periodic When false, defers to `prolong_trilinear`.
 /// @return Fine-grid field, length fine.npts().
 std::vector<double> prolong_fft(const UniformGrid& coarse, const UniformGrid& fine, const std::vector<double>& f_coarse,
-                                bool periodic, std::vector<double> g = {});
+                                bool periodic);
 
 /// @brief Restrict a fine-grid field onto the coarse grid as the EXACT ADJOINT
 ///        of `prolong_fft` w.r.t. the grid integration inner products:
@@ -103,7 +104,7 @@ std::vector<double> prolong_fft(const UniformGrid& coarse, const UniformGrid& fi
 /// @param periodic When false, defers to `restrict_transpose`.
 /// @return Coarse-grid field, length coarse.npts().
 std::vector<double> restrict_fft(const UniformGrid& fine, const UniformGrid& coarse, const std::vector<double>& f_fine,
-                                 bool periodic, std::vector<double> g = {});
+                                 bool periodic);
 
 /// @brief One primitive-pair PRODUCT Gaussian, assigned to a grid level.
 ///
@@ -178,6 +179,8 @@ struct CollintTask
     GridProduct geometry;    ///< Common center, exponent, prefactor and lattice image.
     int transpose_cell = -1; ///< Reverse image sharing this periodic integral.
     bool transposed = false; ///< Visited through its transpose except for center derivatives.
+    bool block_head = true;  ///< First task writing this pair of orbital blocks.
+    int next_in_block = -1;  ///< Next task in summation order, or -1 at the end.
     double radius = -1;      ///< Fixed shell window [Bohr], negative for adaptive windows.
     int beg = 0;             ///< inclusive start index into `by_level[l]`.
     int end = 0;             ///< exclusive end index into `by_level[l]`.
@@ -203,6 +206,17 @@ struct ProductSet
     /// `GridProduct::tcell` indexes this list. Size 1 (the home cell) for an
     /// isolated system; the Γ path ignores it (every cell weighs by the same P).
     std::vector<std::array<int, 3>> cells;
+
+    /// @brief Group images with identical phases on the sampled mesh.
+    /// @param phases One phase per k point and image, reduced in place to one per group.
+    /// @param basis Contracted orbitals used to construct this set.
+    void group_images(std::vector<std::vector<std::complex<double>>>& phases,
+                      const std::vector<GridBasisFunction>& basis);
+
+    /// Image to SCF matrix index. Empty when each image has its own matrix.
+    std::vector<int> image_group;
+    /// @return Number of distinct phase vectors on the SCF mesh.
+    [[nodiscard]] std::size_t matrix_count() const;
 };
 
 /// @brief Build the geometry-fixed primitive-pair product list (the product-based
@@ -276,24 +290,26 @@ std::vector<std::array<double, 3>> multigrid_density_center_gradient_cells(
 ///        `D[tcell][μ·nb+ν]` instead of one shared `P`: for k-point sampling
 ///        D(t) = Σ_k w_k Re[P^k e^{−2πi κ·t}] (t = the product's ket image
 ///        shift), which reduces to the Γ path when every D[c] is the same P.
-/// @param D One row-major nb×nb real matrix per `ProductSet::cells` entry.
+/// @param image_group Optional mapping from images to shared matrix indices.
+/// @param D One row-major nb×nb real matrix per group or ungrouped image.
 /// @return Level density ρ_level, length grid.npts().
 std::vector<double> collocate_products_cells(const UniformGrid& grid, const std::vector<ProductPair>& prods,
                                              const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
                                              const std::vector<PrimContrib>& contribs, int nb,
-                                             const std::vector<std::vector<double>>& D, double eps);
+                                             const std::vector<std::vector<double>>& D, double eps,
+                                             std::span<const int> image_group = {});
 
 /// @brief `integrate_products` resolved per image cell — the EXACT transpose of
 ///        `collocate_products_cells`: each product's ∫V·shape scatters into the
 ///        real matrix of ITS ket image shift, V_t[tcell][μ·nb+ν]. The per-k
 ///        grid KS matrix is the caller's phase sum Σ_t e^{+2πi κ·t}·V_t
 ///        (Hermitian: the lattice-shifted window makes V_{−t} = V_tᵀ exactly).
-/// @param ncells Number of image cells (`ProductSet::cells.size()`).
-/// @return One row-major nb×nb real matrix per image cell.
-std::vector<std::vector<double>> integrate_products_cells(
-    const UniformGrid& grid, const std::vector<ProductPair>& prods, const std::vector<CollintTask>& tasks,
-    const std::vector<PrimRef>& prims, const std::vector<PrimContrib>& contribs, int nb,
-    const std::vector<double>& V_level, std::size_t ncells, double eps);
+/// @param image_group Optional mapping from images to shared matrix indices.
+/// @param[in,out] V One row-major nb×nb real matrix per group or ungrouped image, added to earlier levels.
+void integrate_products_cells(const UniformGrid& grid, const std::vector<ProductPair>& prods,
+                              const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
+                              const std::vector<PrimContrib>& contribs, int nb, const std::vector<double>& V_level,
+                              std::vector<std::vector<double>>& V, double eps, std::span<const int> image_group = {});
 
 // ── Multi-level MAIN product path (single owner for Γ + multi-k SCF) ─────
 //
@@ -315,7 +331,7 @@ std::vector<double> multigrid_collocate_rho(const MultiGrid& mg, const ProductSe
                                             const std::vector<double>& P, double eps, std::vector<double> rho = {});
 
 /// @brief Fine-grid density from a Bloch D(t) stack (multi-k MAIN path).
-/// @param D One row-major nb×nb real matrix per `products.cells` entry.
+/// @param D One row-major nb×nb real matrix per SCF image group.
 /// @return Total density on the finest level.
 std::vector<double> multigrid_collocate_rho_cells(const MultiGrid& mg, const ProductSet& products, int nb,
                                                   const std::vector<std::vector<double>>& D, double eps);
@@ -329,10 +345,19 @@ std::vector<double> multigrid_integrate_veff(const MultiGrid& mg, const ProductS
                                              const std::vector<double>& veff, double eps,
                                              std::vector<double> V_ks = {});
 
+/// A band path can distinguish images that coincide on the SCF mesh.
+enum class ImageResolution
+{
+    sampled,
+    individual
+};
+
 /// @brief Integrate fine V_eff into the per-image-cell real KS stack (multi-k
 ///        MAIN path) — exact adjoint of `multigrid_collocate_rho_cells`.
-/// @return One row-major nb×nb real matrix per `products.cells` entry.
+/// @param resolution Sum images on the sampled mesh or retain all shifts for another mesh.
+/// @return One row-major nb×nb real matrix per group or ungrouped image.
 std::vector<std::vector<double>> multigrid_integrate_veff_cells(const MultiGrid& mg, const ProductSet& products, int nb,
-                                                                const std::vector<double>& veff, double eps);
+                                                                const std::vector<double>& veff, double eps,
+                                                                ImageResolution resolution = ImageResolution::sampled);
 
 } // namespace ATV::cpu::gpw

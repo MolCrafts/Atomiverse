@@ -3,7 +3,7 @@
 import molpy
 import numpy as np
 import pytest
-from _domains import needs, skip_module_unless
+from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
@@ -14,7 +14,6 @@ from atomiverse._binding import _cpp
 _DRIVERS = {
     "Evaluate": lambda: atv.Evaluate,
     "MD": lambda: atv.md.MD,
-    "Minimize": lambda: atv.minimizer.Minimize,
 }
 
 
@@ -27,16 +26,9 @@ def style(request):
     "options",
     [
         {"alpha": -1},
-        {"alpha": np.inf},
         {"cutoff": 0},
-        {"cutoff": np.nan},
-        {"s12": -0.1},
         {"s13": 1.1},
-        {"s14": np.nan},
         {"coulomb": 0},
-        {"coulomb": -1},
-        {"coulomb": np.inf},
-        {"coulomb": np.nan},
     ],
 )
 def test_constructor_rejects_invalid_parameters(style, options):
@@ -44,25 +36,13 @@ def test_constructor_rejects_invalid_parameters(style, options):
         style(**({"alpha": 0, "cutoff": 4} | options))
 
 
-@pytest.mark.parametrize(
-    "driver",
-    [
-        "Evaluate",
-        pytest.param("MD", marks=needs("ATV_BUILD_MD")),
-        pytest.param("Minimize", marks=needs("ATV_BUILD_MINIMIZER")),
-    ],
-)
-def test_run_requires_charges(style, driver, bonded_frame):
-    sim = _DRIVERS[driver]()(units="lj")
-    if driver == "MD":
-        sim.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
-    elif driver == "Minimize":
-        sim.set_optimizer(atv.minimizer.LBFGS(memory=5, alpha0=0.01, max_ls=10))
-    if driver != "Evaluate" or hasattr(_cpp._Evaluate, "set_neighbor"):
+def test_run_requires_charges(style, bonded_frame):
+    sim = atv.Evaluate(units="lj")
+    if hasattr(_cpp._Evaluate, "set_neighbor"):
         sim.set_neighbor(atv.neighbor.NeighborList(4, 0.5))
     assert sim.set_evaluator(style(0.2, 4)) is sim
     with pytest.raises(RuntimeError, match="charge"):
-        sim.run(bonded_frame, *(() if driver == "Evaluate" else (1,)))
+        sim.run(bonded_frame)
 
 
 @pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")

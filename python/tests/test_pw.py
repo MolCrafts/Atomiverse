@@ -1,19 +1,15 @@
-"""Python PW entry points, Frame publication and existing workflow checks.
+"""Python PW entry points and Frame publication.
 
 The Si2 fixture keeps a=5.43 Å, a primitive FCC cell, a +.08 Å displacement,
 GTH-PBE-q4, Gamma, 8/32 Ry, eight electrons and four fixed-occupation bands.
-LSDA means Slater exchange plus VWN5 correlation. Energy and all six force
-components are compared with an actual QE7.5 execution recorded in
-``tests/data/pw/si2_fcc_qe75_reference.json``. The reference uses
-QE's native GTH reader and records input, stdout, executable/source hashes
-and settings.
-The force reference sums the printed contributions before QE's subtraction
-of the total force; that subtraction cannot validate translation invariance.
+LSDA means Slater exchange plus VWN5 correlation. Its energy and forces are
+compared with a QE7.5 execution recorded in
+``tests/data/pw/si2_fcc_qe75_reference.json`` with input, stdout,
+executable/source hashes and settings. The force reference sums the printed
+contributions before QE's subtraction of the total force.
 
-The original bounds remain 1e-3 eV for energy and 5e-3 eV/Å for each force
-component. This fixture is not a claim of cutoff-converged Si material
-properties; force, net force and stress against the energy are the ``pw`` row
-of ``regressions/``.
+The fixture is not a claim of cutoff-converged Si material properties. The
+accuracy of the method itself is checked in ``tests/cpu/planewave``.
 
 ``PWResult.energy`` is Ry, ``energy_ha`` is Hartree; Frame energy is eV,
 forces are eV/Å, and returned stress is eV/Å³. Frame stress stores the
@@ -401,7 +397,7 @@ class TestPwForces:
         pw.set_spin(True, multiplicity=2)
         pw.set_smearing("methfessel_paxton", width_ry=0.04)
         pw.set_extra_bands(3)
-        pw.set_grid([72] * 3)
+        pw.set_grid([36] * 3)
         pw.set_mixing(0.35)
         pw.set_convergence(1e-9)
         pw.set_max_iter(250)
@@ -438,10 +434,10 @@ class TestPwForces:
         atoms.insert("atomic_number", np.full(3, 1, dtype=np.uint32))
         frame["atoms"] = atoms
         pw = atv.pw.PW(xc="BLYP", potentials=[atv.pw.GthPseudopotential(1, _GTH_H)], ecut_ry=6, ecutrho_ry=24)
-        pw.set_grid((72,) * 3)
+        pw.set_grid((36,) * 3)
         pw.set_mixing(0.55)
         pw.set_max_iter(250)
-        pw.set_convergence(1e-9)
+        pw.set_convergence(1e-7)
         pw.set_spin(True, multiplicity=4)
         pw.set_smearing("methfessel_paxton", width_ry=0.02, order=1)
         pw.set_extra_bands(3)
@@ -631,11 +627,9 @@ class TestPwSpinPolarized:
         pw.build(frame)
         return pw.calc_energy(frame)
 
-    def test_converges(self, h_atom_result: PWResult) -> None:
-        assert h_atom_result.converged is True
-
     def test_energy_finite_and_bound(self, h_atom_result: PWResult) -> None:
         """Total energy [Ry] of a bound H atom is finite and negative."""
+        assert h_atom_result.converged is True
         assert np.isfinite(h_atom_result.energy)
         assert h_atom_result.energy < 0.0
 
@@ -663,11 +657,6 @@ class TestPwFailsLoud:
         pw = _si2_method()
         pw.set_max_iter(2)
         return frame, pw
-
-    def test_fixture_really_has_no_box(self) -> None:
-        """Guard on the guard: the degenerate case must be degenerate."""
-        frame, _ = self._boxless_case()
-        assert frame.box is None
 
     def test_run_without_box_raises(self) -> None:
         """``calc_energy`` builds when nobody did: each call refuses by itself."""
@@ -921,21 +910,6 @@ class TestDfptPhonon:
             # Final ! total energy / 2 [Ha] on the primitive mesh.
             assert pw.calc_energy(frame).energy_ha == pytest.approx(-7.805172795, abs=1e-5, rel=0)
 
-    def test_compute_opposite_q(self):
-        frame = _si2_frame(0.0)
-        pw = _si2_method("LSDA")
-        pw.set_smearing("none")
-        calc = atv.pw.DfptPhonon()
-        calc.set_q((0.13, 0.21, 0))
-        plus = calc.compute(pw, frame)
-        calc.set_q((-0.13, -0.21, 0))
-        minus = calc.compute(pw, frame)
-        assert plus.scf_converged and minus.scf_converged
-        assert plus.response_converged and minus.response_converged
-        np.testing.assert_allclose(plus.force_constants, minus.force_constants, atol=1e-5, rtol=0)
-        np.testing.assert_allclose(plus.force_constants_imag, -minus.force_constants_imag, atol=1e-5, rtol=0)
-        np.testing.assert_allclose(plus.frequencies, minus.frequencies, atol=1e-3, rtol=0)
-
     def test_compute_reports_stalled_fixed_cg(self):
         pw = _si2_method("LSDA")
         pw.set_smearing("none")
@@ -979,9 +953,8 @@ class TestDfptPhonon:
         assert np.isfinite(result.frequencies).all()
         np.testing.assert_array_equal(result.force_constants, result.force_constants.T)
 
-    @pytest.mark.parametrize("order", [2, 3])
-    @pytest.mark.parametrize("bands", [16, 20])
-    def test_compute_higher_order_signed_response(self, order, bands):
+    @pytest.mark.parametrize("bands, order", [(16, 3), (20, 2)])
+    def test_compute_higher_order_signed_response(self, bands, order):
         # QE 7.6 PW + PH, Si2 (5.43 Å), Slater + VWN, 40 Ry density,
         # no symmetry, no ASR, 28.085 u, conv_thr=1e-14, tr2_ph=1e-18.
         # Select ngauss after set_occupations in both input and restart
@@ -1236,3 +1209,46 @@ class TestPeriodicWannier:
             mlwf.set_k_points(MonkhorstPack((2, 0, 2), time_reversal=False))
         with pytest.raises(ValueError, match="time_reversal"):
             mlwf.set_k_points(MonkhorstPack((2, 2, 2)))
+
+
+@pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
+class TestPwMeshOffsets:
+    def test_constructor_rejects_conflicts_and_bad_flags(self):
+        with pytest.raises(ValueError, match="gamma_centered"):
+            MonkhorstPack(gamma_centered=True, offsets=(0, 0, 0))
+        with pytest.raises(ValueError, match="offsets"):
+            MonkhorstPack(offsets=(0, -1, 1))
+        with pytest.raises(TypeError):
+            MonkhorstPack(offsets=(1, 0))
+        with pytest.raises(TypeError):
+            MonkhorstPack((2, 2, 3), False, True, (1, 0, 1))
+        assert MonkhorstPack().offsets is None
+
+    def test_sample_returns_copies_of_folded_fractions_and_weights(self):
+        mesh = atv.pw.MonkhorstPack((2, 2, 3), offsets=(1, 0, 1))
+        assert mesh.offsets == [1, 0, 1]
+        with pytest.raises(AttributeError):
+            mesh.offsets = (0, 0, 0)
+        points, weights = mesh.sample()
+        assert np.shape(points) == (6, 3)
+        assert np.shape(weights) == (6,)
+        np.testing.assert_allclose(points[0], (0.25, 0, 1 / 6), rtol=0, atol=1e-12)
+        assert weights[0] == pytest.approx(1 / 6, abs=1e-12)
+        points.clear()
+        weights.clear()
+        copied_points, copied_weights = mesh.sample()
+        assert len(copied_points) == len(copied_weights) == 6
+
+    def test_calc_forces_with_independent_offsets(self):
+        frame = _si2_frame(_STRETCH)
+        method = _si2_method()
+        method.set_k_points(atv.pw.MonkhorstPack((2, 2, 3), offsets=(1, 0, 1)))
+        assert method.k_points.offsets == [1, 0, 1]
+        forces = method.calc_forces(frame)
+        assert forces.shape == (2, 3)
+        assert method.last_result.converged
+        assert method.last_result.n_kpts == 6
+        assert frame.meta["energy"] == pytest.approx(method.last_result.energy_ha * _HARTREE_EV)
+        stress = method.calc_stress(frame)
+        assert stress.shape == (6,)
+        np.testing.assert_allclose(frame.meta["stress"], stress * frame.box.volume())

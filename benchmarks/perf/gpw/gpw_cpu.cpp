@@ -5,7 +5,8 @@
 /// gpw.water-cpu: PBE energy or forces of an isolated water molecule in a
 /// 10 Å box, 400 Ry, one density grid. gpw.si-kpoints-cpu: PBE energy of the
 /// four-atom silicon cell on a 2x2x2 mesh, 150 Ry, four density grids or one.
-/// Basis sets and potentials are read (build) before the samples; a sample
+/// gpw.charged-cpu includes the build for each solvated hydronium sample.
+/// Water and silicon read basis sets and potentials before sampling. A sample
 /// is one calc_energy or calc_forces of the built method from the atomic
 /// guess. gpw.products-cpu: both directions between Gaussian products and
 /// one grid on one thread, checked against the integrals over all space.
@@ -50,9 +51,9 @@ cpu::Frame make_frame(const std::array<int, N>& elements, const double (&r)[N][3
     return frame;
 }
 
-/// Times one call of the built method and checks the last total energy.
+/// Time one solve and check the last total energy.
 template <class Call>
-void run_case(Session& s, const cpu::Frame& frame, double reference_ha, Call call)
+void run_case(Session& s, const cpu::Frame& frame, double reference_ha, Call call, double energy_tol = 1e-3)
 {
     s.warmup(call);
     cpu::gpw::GpwResult last;
@@ -62,9 +63,29 @@ void run_case(Session& s, const cpu::Frame& frame, double reference_ha, Call cal
     s.metric("atoms", frame.nlocal(), "count");
     s.metric("scf_iterations", last.iterations, "count");
     s.metric("energy_ha", last.energy_ha, "Ha");
-    s.check_oracle("energy", last.energy_ha, reference_ha, 1e-3, 0.0, "Ha",
+    s.check_oracle("energy", last.energy_ha, reference_ha, energy_tol, 0.0, "Ha",
                    "CP2K Quickstep, same basis, potential and cutoff; the grids of the "
                    "two programs differ (docs/tutorial/methods/gpw-rks.md)");
+}
+
+template <std::size_t N>
+void check_forces(Session& s, const cpu::Frame& frame, const double (&reference)[N][3], double tolerance)
+{
+    if (frame.nlocal() != static_cast<int>(N))
+        throw std::runtime_error("GPW force reference must cover every atom");
+    double error = 0;
+    for (std::size_t i = 0; i < N; ++i)
+    {
+        const double f[3] = {frame.span(kAtom_fx)[i], frame.span(kAtom_fy)[i], frame.span(kAtom_fz)[i]};
+        for (int d = 0; d < 3; ++d)
+        {
+            if (!std::isfinite(f[d]))
+                throw std::runtime_error("GPW returned a nonfinite force component");
+            error = std::max(error, std::abs(f[d] * units::kEvPerAngstromInHartreePerBohr - reference[i][d]));
+        }
+    }
+    s.check_oracle("largest_force_error", error, 0.0, tolerance, 0.0, "Ha/Bohr",
+                   "CP2K Quickstep ENERGY_FORCE with the same geometry, basis, potential and cutoff");
 }
 
 ATV_PERF_CASE(s, {"gpw.water-cpu",
@@ -91,15 +112,87 @@ ATV_PERF_CASE(s, {"gpw.water-cpu",
     constexpr double reference[3][3] = {{-6.62274644e-8, -1.03414433e-6, -8.96660013e-2},
                                         {5.16349669e-2, -2.88080683e-9, 4.49073908e-2},
                                         {-5.16349704e-2, -2.33864544e-10, 4.49073720e-2}};
-    double error = 0;
-    for (int i = 0; i < 3; ++i)
+    check_forces(s, frame, reference, 1e-3);
+}
+
+// CP2K 2026.2 Quickstep ENERGY_FORCE, singlet, XYZ periodic, ADDED_MOS -1,
+// GGA_X_PBE + GGA_C_PBE, analytic CORE_PPL, atomic guess, EPS_SCF 1e-7.
+// One H3O+ and seven waters, one explicit Gamma point.
+// atv_perf run --case gpw.charged-cpu --threads 16
+// Larger cells: a fresh build and calc_forces in turn with cp2k.psmp at EPS_SCF 1e-9, process start
+// included for both. AMD EPYC 9655, one rank, 16 threads each, best after one warm-up run.
+// H3O+ and 31 waters (2x4x4 sites, 3.1 Å spacing, 97 atoms, 741 states): 61.452 s and 85.049 s, 3 runs.
+// A +2 Si vacancy (5.43 Å diamond cells), Broyden mixing in Quickstep (0.2, history 6), 5 runs:
+// 2x2x2 (63 atoms, 819 states) 21.326 s and 25.723 s, 1x2x2 (31 atoms, 403 states) 9.959 s and 12.102 s.
+ATV_PERF_CASE(s, {"gpw.charged-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "PBE forces of periodic solvated hydronium",
+                  {"forces"},
+                  0.03,
+                  1e-3})
+{
+    constexpr double spacing = 3.1;
+    cpu::Frame frame(25);
+    frame.box = cpu::Box::cubic(2 * spacing);
+    int row = 0;
+    for (int i = 0; i < 8; ++i)
     {
-        const double f[3] = {frame.span(kAtom_fx)[i], frame.span(kAtom_fy)[i], frame.span(kAtom_fz)[i]};
-        for (int d = 0; d < 3; ++d)
-            error = std::max(error, std::abs(f[d] * units::kEvPerAngstromInHartreePerBohr - reference[i][d]));
+        const std::array<int, 3> site{i / 4, i / 2 % 2, i % 2};
+        const auto place = [&](int z, double dx, double dy, double dz) {
+            frame.span(kAtom_atomic_number)[row] = z;
+            frame.span(kAtom_x)[row] = spacing * (0.5 + site[0]) + dx;
+            frame.span(kAtom_y)[row] = spacing * (0.5 + site[1]) + dy;
+            frame.span(kAtom_z)[row] = spacing * (0.5 + site[2]) + dz;
+            ++row;
+        };
+        place(8, 0, 0, 0);
+        place(1, 0.7586, 0, 0.5043);
+        place(1, -0.7586, 0, 0.5043);
+        if (i == 0)
+            place(1, 0, 0.86, -0.49);
     }
-    s.check_oracle("largest_force_error", error, 0.0, 1e-3, 0.0, "Ha/Bohr",
-                   "CP2K Quickstep ENERGY_FORCE of the same molecule (docs/tutorial/methods/gpw-rks.md)");
+    const auto solve = [&] {
+        cpu::gpw::GpwDft method{{kind(molrs::Element::H, "GTH-PBE-q1"), kind(molrs::Element::O, "GTH-PBE-q6")},
+                                280.0,
+                                cpu::xc::XCType::PBE};
+        method.set_charge(1);
+        method.set_k_points(electronic::KPointList{{{0.0, 0.0, 0.0}}, {1.0}});
+        method.set_grid(4, 60);
+        method.set_local_pp_on_grid(false);
+        method.set_eps_default(1e-12);
+        method.set_convergence(1e-7, 1e-7);
+        method.set_max_iter(60);
+        method.build(frame);
+        return method.calc_forces(frame);
+    };
+    run_case(s, frame, -138.1283125361931, solve, 1e-5);
+    constexpr double reference[][3] = {{2.35425669926955e-12, 1.24910750669187e-02, -1.00620531050907e-01},
+                                       {5.62998194337219e-02, -6.23373222334155e-03, 5.71503321863509e-02},
+                                       {-5.62998194337270e-02, -6.23373222333794e-03, 5.71503321863708e-02},
+                                       {5.08219221070551e-14, 1.26250902488874e-02, -2.85393190955519e-03},
+                                       {1.77410295995828e-12, 3.14305156563922e-03, -9.05571203516629e-02},
+                                       {4.13122046963681e-02, -2.88988733126266e-03, 3.91626080723766e-02},
+                                       {-4.13122046963681e-02, -2.88988733126303e-03, 3.91626080723947e-02},
+                                       {1.83482402523343e-12, -1.41599548042836e-02, -9.86594810872141e-02},
+                                       {3.85220332430842e-02, 2.05917318670823e-03, 5.06387479118472e-02},
+                                       {-3.85220332430858e-02, 2.05917318670686e-03, 5.06387479118661e-02},
+                                       {1.70188252179800e-12, -2.13912843664762e-03, -9.41144319882907e-02},
+                                       {3.70685423705823e-02, 1.59917965049521e-03, 4.48681074291222e-02},
+                                       {-3.70685423705825e-02, 1.59917965049436e-03, 4.48681074291410e-02},
+                                       {1.77812881722590e-12, 7.49390400151116e-04, -1.02768126619838e-01},
+                                       {2.42618777157491e-02, -1.06939078792289e-03, 5.43256993513991e-02},
+                                       {-2.42618777157542e-02, -1.06939078792349e-03, 5.43256993514145e-02},
+                                       {1.69693471433559e-12, 6.47598809498533e-04, -9.66638794923846e-02},
+                                       {3.16138995332633e-02, -7.42794318477565e-04, 4.59272774258986e-02},
+                                       {-3.16138995332678e-02, -7.42794318477410e-04, 4.59272774259156e-02},
+                                       {1.70409770092581e-12, -9.17427975767294e-04, -9.83020024502288e-02},
+                                       {3.05492818893800e-02, 6.69701424286838e-04, 5.03518792578284e-02},
+                                       {-3.05492818893847e-02, 6.69701424285799e-04, 5.03518792578419e-02},
+                                       {1.65630591366279e-12, -5.97434168495119e-04, -9.64339298078212e-02},
+                                       {3.28987575469506e-02, 5.97891929862136e-04, 4.69217739495659e-02},
+                                       {-3.28987575469553e-02, 5.97891929862025e-04, 4.69217739495847e-02}};
+    check_forces(s, frame, reference, 1e-5);
 }
 
 ATV_PERF_CASE(s, {"gpw.si-kpoints-cpu",

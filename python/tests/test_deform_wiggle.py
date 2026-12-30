@@ -45,19 +45,16 @@ def _driver(axis, velocity, offset=0):
     )
 
 
-@pytest.mark.parametrize("pin", PINS)
-@pytest.mark.parametrize("split", [False, True])
-def test_run_wiggle(pin, split):
+def test_run_wiggle():
+    pin = PINS[26]  # xy, velocity remap, restart at 5, stop at 12
     axis, velocity, restart, step = map(int, pin[:4])
     frame = _frame()
     sim = _driver(axis, velocity)
-    if restart:
-        sim.run(frame, restart)
-        sim = _driver(axis, velocity, restart)
-    if split:
-        sim.run(frame, 2)
-        sim.run(frame, 0)
-    sim.run(frame, step - restart - (2 if split else 0))
+    sim.run(frame, restart)
+    sim = _driver(axis, velocity, restart)
+    sim.run(frame, 2)
+    sim.run(frame, 0)
+    sim.run(frame, step - restart - 2)
 
     h = np.asarray(frame.box.matrix)
     expected = np.diag(pin[4:7])

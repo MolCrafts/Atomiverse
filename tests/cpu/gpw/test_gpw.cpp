@@ -15,6 +15,7 @@
 /// the Γ H_KS by ~5e-7 from the k={Γ} one.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <complex>
 #include <cstddef>
@@ -32,6 +33,8 @@
 #include "atomiverse/cpu/gpw/gaussian_basis.h"
 #include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/gth_potential.h"
+#include "atomiverse/cpu/gpw/internal/gpw_forces.h"
+#include "atomiverse/cpu/linalg/density.h"
 #include "support/log_capture.h"
 
 using namespace ATV::cpu::gpw;
@@ -391,6 +394,157 @@ TEST(GpwDft, BuildDerivesClosedShellOccupationFromEveryFrame)
     EXPECT_THROW(method.build(frame), std::invalid_argument);
 }
 
+TEST(GpwDft, BuildRejectsInvalidChargedElectronCounts)
+{
+    const auto h = molrs::Element::H;
+    GpwDft method{
+        {{h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PADE-q1")}}, 60.0, ATV::cpu::xc::XCType::PADE};
+    const auto frame = stress_guard_frame();
+    for (int charge : {1, 2, 3, std::numeric_limits<int>::min()})
+    {
+        method.set_charge(charge);
+        EXPECT_THROW(method.build(frame), std::invalid_argument) << charge;
+    }
+    method.set_charge(-2);
+    method.build(frame);
+    EXPECT_EQ(method.n_occ(), 2);
+    method.set_charge(0);
+    EXPECT_EQ(method.n_occ(), 0);
+    method.build(frame);
+    EXPECT_EQ(method.n_occ(), 1);
+}
+
+TEST(GpwDft, BuildRejectsChargedIsolatedCellAndD4)
+{
+    auto method = fixed_density_cfg();
+    const auto atoms = h2_atoms();
+    method.set_charge(1);
+    method.set_spin(1, 0);
+    EXPECT_NO_THROW(GpwDftAccess::build(method, atoms));
+    method.set_nonperiodic(true);
+    EXPECT_THROW(GpwDftAccess::build(method, atoms), std::invalid_argument);
+    method.set_nonperiodic(false);
+    method.set_dispersion(ATV::gpw::D4{});
+    EXPECT_THROW(GpwDftAccess::build(method, atoms), std::invalid_argument);
+}
+
+TEST(GpwDft, CalcEnergyRechecksSpinCountsAfterChargeChange)
+{
+    const auto h = molrs::Element::H;
+    GpwDft method{
+        {{h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PADE-q1")}}, 60.0, ATV::cpu::xc::XCType::PADE};
+    auto frame = stress_guard_frame();
+    method.set_charge(1);
+    method.set_spin(1, 0);
+    method.build(frame);
+    method.set_spin(1, 1);
+    EXPECT_THROW((void)method.calc_energy(frame), std::invalid_argument);
+    method.set_k_points(ATV::electronic::MonkhorstPack{{2, 1, 1}});
+    EXPECT_THROW(method.build(frame), std::invalid_argument);
+    method.set_charge(0);
+    method.build(frame);
+    method.set_charge(1);
+    EXPECT_THROW((void)method.calc_energy(frame), std::invalid_argument);
+}
+
+namespace
+{
+// CP2K Quickstep 2026.2 (9e9476c), ENERGY_FORCE, XYZ periodic, Gamma singlet.
+// DZV-GTH-PADE / GTH-PBE-q1, PBE, analytic CORE_PPL, EPS_DEFAULT 1e-12,
+// one grid at 600 Ry (relative 60 Ry), 96^3 and 120^3. Atomic guess,
+// standard diagonalization, ADDED_MOS -1, EPS_SCF 1e-10, MAX_SCF 200.
+// ENERGY| Total FORCE_EVAL [Ha] and FORCES| Atomic forces [Ha/Bohr].
+// The occupied columns are the final MO| spherical eigenvectors (NDIGITS 14),
+// with the 1s and 2s rows of each H in atom order. At this stationary density
+// the fixed-density Pulay term uses C^T H C in place of the orbital energies.
+void expect_charged_h3(int charge, double edge_bohr, const RealMatrix& occupied, double energy_ha,
+                       const std::array<std::array<double, 3>, 3>& forces_ha_bohr)
+{
+    constexpr std::array xyz_bohr{std::array{4.2, 5.1, 5.3}, std::array{5.61, 5.22, 5.46},
+                                  std::array{7.74, 5.92, 5.05}};
+    const auto h = molrs::Element::H;
+    const GaussianBasis basis(h, "DZV-GTH-PADE");
+    const GthPotential potential(h, "GTH-PBE-q1");
+    std::vector<GpwAtom> atoms;
+    atoms.reserve(xyz_bohr.size());
+    for (const auto& xyz : xyz_bohr)
+        atoms.emplace_back(xyz.data(), basis, potential, 1);
+
+    GpwDft method{std::vector<Kind>{}, 600.0, ATV::cpu::xc::XCType::PBE};
+    GpwDftAccess::set_cell(method, {edge_bohr, edge_bohr, edge_bohr});
+    method.set_charge(charge);
+    method.set_grid(1, 60);
+    method.set_local_pp_on_grid(false);
+    method.set_eps_default(1e-12);
+    method.set_max_iter(0);
+    GpwDftAccess::build(method, atoms);
+    ASSERT_EQ(method.n_occ(), (3 - charge) / 2);
+    ASSERT_EQ(occupied.shape(1), static_cast<std::size_t>(method.n_occ()));
+
+    const RealMatrix density = ATV::cpu::linalg::build_density_matrix(occupied, method.n_occ(), 6, 2.0);
+    const auto& result = GpwDftAccess::run(method, atoms, nullptr, &density);
+    ASSERT_EQ(result.iterations, 0);
+    EXPECT_NEAR(result.energy_ha, energy_ha, 1e-5);
+    const auto forces = internal::gpw_forces_at_density(GpwDftAccess::geometry(method), method, result.P, occupied,
+                                                        result.H_ks, &result, &GpwDftAccess::workspace(method));
+    ASSERT_EQ(forces.size(), forces_ha_bohr.size());
+    for (std::size_t axis = 0; axis < 3; ++axis)
+    {
+        SCOPED_TRACE(axis);
+        double net = 0;
+        for (std::size_t i = 0; i < forces_ha_bohr.size(); ++i)
+        {
+            const double force = forces[i][axis];
+            EXPECT_NEAR(force, forces_ha_bohr[i][axis], 1e-5) << "atom " << i;
+            net += force;
+        }
+        EXPECT_NEAR(net, 0, 1e-5);
+    }
+}
+} // namespace
+
+TEST(GpwDft, RunAtFixedDensityChargedPeriodicH3CationIn12BohrCell)
+{
+    const RealMatrix occupied = {{-0.80926784730638}, {-0.49173998933457}, {-0.96524179975633},
+                                 {-0.39389581666481}, {-0.57196271496333}, {-0.28712407990500}};
+    expect_charged_h3(1, 12, occupied, -1.359751231854113,
+                      {{{-0.0329358899120635, -0.000941035175537994, -0.00652269691884011},
+                        {0.0775865532982256, 0.0136525657448664, -0.000014192737054039},
+                        {-0.0446504567083368, -0.0127114577874742, 0.00653686434368022}}});
+}
+
+TEST(GpwDft, RunAtFixedDensityChargedPeriodicH3CationIn15BohrCell)
+{
+    const RealMatrix occupied = {{-0.80909299817431}, {-0.49745422167433}, {-0.96783050259043},
+                                 {-0.39018230332502}, {-0.57399184716088}, {-0.29095972233691}};
+    expect_charged_h3(1, 15, occupied, -1.336584399242715,
+                      {{{-0.0340770456449271, -0.00104818628904665, -0.00634264896679979},
+                        {0.0778277005692896, 0.0139534891363953, -0.000366338454745874},
+                        {-0.0437504446086798, -0.0129052302265272, 0.0067089618214454}}});
+}
+
+TEST(GpwDft, RunAtFixedDensityChargedPeriodicH3AnionIn12BohrCell)
+{
+    const RealMatrix occupied = {{-0.74950743177650, -0.52538795377659}, {-0.26278752625378, 0.16428486071905},
+                                 {-0.83611369212332, -0.02539848486871}, {-0.35046568843137, -0.16529248911360},
+                                 {-0.25517110300438, 0.70174781503583},  {-0.07779014580818, -0.21770894188742}};
+    expect_charged_h3(-1, 12, occupied, -1.712964929676235,
+                      {{{-0.0815883762850995, -0.0182674883788546, 0.0034618033602437},
+                        {0.0507085392746134, 0.0130857556254165, -0.00518849163819671},
+                        {0.030879948474437, 0.00518183557614433, 0.00172669187412865}}});
+}
+
+TEST(GpwDft, RunAtFixedDensityChargedPeriodicH3AnionIn15BohrCell)
+{
+    const RealMatrix occupied = {{-0.74918901993564, -0.50966707372850}, {-0.25662632426904, 0.19192674595906},
+                                 {-0.83348269133044, -0.01822297882026}, {-0.35330049053978, -0.17486979035863},
+                                 {-0.25621533558097, 0.69419176783073},  {-0.07853692989669, -0.21889657936907}};
+    expect_charged_h3(-1, 15, occupied, -1.701287090683175,
+                      {{{-0.0863326675123954, -0.0177362563866037, 0.00306981221654586},
+                        {0.0534806877436233, 0.0135115916479831, -0.0051738257578274},
+                        {0.0328520749760385, 0.00422476704108254, 0.00210402013193864}}});
+}
+
 TEST(GpwDft, Mp2RejectsNonfiniteScalesBeforeOrbitalAssembly)
 {
     auto frame = stress_guard_frame();
@@ -415,6 +569,29 @@ TEST(GpwDft, Mp2RejectsReferenceOfOtherParameters)
     EXPECT_NO_THROW((void)method.mp2(1));
     method.set_spin(2, 0);
     EXPECT_THROW((void)method.mp2(1), std::exception);
+}
+
+TEST(GpwDft, CalcEnergyScalesFirstBlochDensityToCellCharge)
+{
+    // A normalized Cartesian s or p Gaussian has T = (l + 3/2) alpha.
+    // Images at 12 Bohr contribute O(exp(-72)). The neutral atom puts
+    // two electrons in the first s and one in the p shell, then Q=+1
+    // scales both populations by 2/3. The second s stays empty.
+    std::vector<GpwAtom> atoms(1);
+    auto& atom = atoms.front();
+    atom.z_val = 3;
+    atom.rloc = 0.4;
+    atom.basis_l = {0, 0, 1, 1, 1};
+    atom.basis = {
+        {{1.0, {}, {}, 2.0}}, {{3.0, {}, {}}}, {{2.0, {}, {1, 0, 0}}}, {{2.0, {}, {0, 1, 0}}}, {{2.0, {}, {0, 0, 1}}}};
+    GpwDft method{std::vector<Kind>{}, 40.0, ATV::cpu::xc::XCType::PADE};
+    GpwDftAccess::set_cell(method, {12.0, 12.0, 12.0});
+    method.set_charge(1);
+    method.set_max_iter(1);
+    method.set_k_points(ATV::electronic::MonkhorstPack{{2, 1, 1}});
+    GpwDftAccess::build(method, atoms);
+    const auto& result = GpwDftAccess::run(method, atoms);
+    EXPECT_NEAR(result.e_kinetic, (2 * 1.5 + 2.5 * 2) * (2.0 / 3), 1e-12);
 }
 
 TEST(GpwDft, RunIncludesThermalEntropyInFirstBlochEnergy)

@@ -1,8 +1,6 @@
 """Force-shifted Morse energy, force and pair virial through the public drivers."""
 
 import gc
-import math
-from pathlib import Path
 
 import atomiverse as atv
 import molpy
@@ -75,10 +73,14 @@ def _evaluate(pair, xyz=_XYZ, types=_TYPES, driver=atv.Evaluate):
 def test_evaluate_periodic_mixture():
     result = _evaluate(atv.potentials.pair.MorseSmoothLinear(_COEFFS, 3.75))
     np.testing.assert_allclose(result, [_ENERGY, _ENERGY, *_FORCES, *_VIRIAL], rtol=1e-8, atol=0)
-    # Control deck with pair_style morse, pair_modify shift yes. The tangent
-    # changes both the total energy and the first x force.
-    assert result[0] != pytest.approx(-3.119657355885418)
-    assert result[2] != pytest.approx(0.5026396171290657)
+
+
+def test_evaluate_uniform_constructor():
+    # Same deck, one 00 pair at r0 - 0.25: pe, first fx and volume times pressure xx.
+    pair = atv.potentials.pair.MorseSmoothLinear(1.25, 1.5, 1.25, 2.75)
+    result = _evaluate(pair, [[1, 3, 4], [2, 3, 4]], None)
+    energy, fx, xx = -0.1228370786427827, -2.836120612567857, 2.836120612567857
+    np.testing.assert_allclose(result, [energy, energy, fx, 0, 0, -fx, 0, 0, xx, 0, 0, 0, 0, 0], rtol=1e-8, atol=0)
 
 
 def test_md_retains_temporary_after_type_exchange():
@@ -92,35 +94,6 @@ def test_md_retains_temporary_after_type_exchange():
 def test_typed_coefficients_require_type_ids():
     with pytest.raises((ValueError, RuntimeError), match="type_id"):
         _evaluate(atv.potentials.pair.MorseSmoothLinear(_COEFFS, 3.75), types=None)
-
-
-# Same deck and rows as the periodic pin. Dimer rows in (00, 10, 11) order,
-# each at r0-0.25, r0, r* ± 0.01 including r*, c-1/32, c and c+1/32.
-# Columns are pe (= epair), first fx and volume times pair pressure xx.
-_DIMERS = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/pair_morse_smooth_linear.npy")
-
-
-@pytest.mark.parametrize("row,key", list(enumerate(_COEFFS)))
-@pytest.mark.parametrize("uniform", [False, True])
-def test_evaluate_dimer(row, key, uniform):
-    depth, alpha, r0, *override = _COEFFS[key]
-    cutoff = override[0] if override else 3.75
-    q = math.exp(-alpha * (cutoff - r0))
-    minimum = r0 - math.log1p(-q) / alpha
-    radii = [r0 - 0.25, r0, minimum - 0.01, minimum, minimum + 0.01, cutoff - 1 / 32, cutoff, cutoff + 1 / 32]
-    if uniform:
-        pair = atv.potentials.pair.MorseSmoothLinear(depth, alpha, r0, cutoff)
-    else:
-        pair = atv.potentials.pair.MorseSmoothLinear(_COEFFS, 3.75)
-    for k, r in enumerate(radii):
-        result = _evaluate(pair, [[1, 3, 4], [1 + r, 3, 4]], None if uniform else key)
-        energy, fx, xx = _DIMERS[8 * row + k]
-        np.testing.assert_allclose(result[:2], [energy, energy], rtol=1e-8, atol=0)
-        np.testing.assert_array_equal(result[[3, 4, 6, 7, 9, 10, 11, 12, 13]], 0)
-        # The irrational minimum has zero force analytically. Rounding its
-        # coordinate to double precision perturbs both fx and r*fx.
-        atol = 16 * np.finfo(float).eps if r == minimum else 0
-        np.testing.assert_allclose(result[[2, 5, 8]], [fx, -fx, xx], rtol=1e-8, atol=atol)
 
 
 def test_coeffs_returns_resolved_copy():

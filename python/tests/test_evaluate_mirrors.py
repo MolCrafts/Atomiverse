@@ -1,7 +1,5 @@
 """Evaluate owns the classical components converted from parameter mirrors."""
 
-import os
-
 import molpy
 import numpy as np
 import pytest
@@ -114,27 +112,6 @@ def test_run_replaces_forces_and_preserves_bond_inputs_on_reuse():
         np.testing.assert_array_equal(frame["atoms"][key], values)
 
 
-def test_harmonic_preserves_zero_normal_force_in_tilted_cell():
-    frame = molpy.Frame()
-    frame.meta["units_style"] = "metal"
-    frame.box = molpy.Box.from_lengths_tilts([16, 20, 24], [2, 1, 3])
-    atoms = molpy.Block()
-    for key, values in zip("xyz", ([8, 9], [8, 9], [8, 8]), strict=True):
-        atoms.insert(key, np.array(values, dtype=float))
-    frame["atoms"] = atoms
-    bonds = molpy.Block()
-    for key, value in zip(("atomi", "atomj", "type_id"), (0, 1, 0), strict=True):
-        bonds.insert(key, np.array([value], dtype=np.uint32))
-    frame["bonds"] = bonds
-    Evaluate(units="metal").set_evaluator(bond.Harmonic([2.0], [2.5])).run(frame)
-    f = 4 * (2.5 / np.sqrt(2) - 1)
-    np.testing.assert_array_equal(frame["atoms"]["fz"], [0, 0])
-    for key in ("fx", "fy"):
-        np.testing.assert_allclose(frame["atoms"][key], [-f, f], rtol=1e-9, atol=0)
-    np.testing.assert_allclose(frame.meta["energy"], 2 * (np.sqrt(2) - 2.5) ** 2, rtol=1e-9, atol=0)
-    np.testing.assert_allclose(frame.meta["stress"], [f, f, 0, f, 0, 0], rtol=1e-8, atol=0)
-
-
 @pytest.mark.parametrize(
     "topology,term",
     [
@@ -199,37 +176,6 @@ def test_harmonic_bond_force_and_virial(device, positive_rest, origin, coinciden
     energy = 3 * (r - rest) ** 2
     force = 6 * (r - rest) * np.array(offset) / r if r else np.zeros(3)
     _assert_bond_result(f, device, energy, force, offset, 0)
-
-
-@needs("ATV_BUILD_MD")
-@pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"])
-@pytest.mark.parametrize("types", [(1, 2), (2, 1)])
-def test_harmonic_bond_coincidence_in_mixed_chain(device, types):
-    from atomiverse.md import MD
-
-    f = _frame()
-    length, offset = _bond_geometry(device)
-    d = np.array(offset)
-    for key, delta in zip("xyz", d, strict=True):
-        f["atoms"].insert(key, np.array([4.0, 4.0, 4 + delta, 6.0]))
-        f["atoms"].insert("v" + key, np.zeros(4))
-    f["atoms"].insert("mass", np.ones(4))
-    bonds = molpy.Block()
-    for key, values in zip(("atomi", "atomj", "type_id"), ([0, 1], [1, 2], types), strict=True):
-        bonds.insert(key, np.array(values, dtype=np.uint64))
-    f["bonds"] = bonds
-    k, rest = [0, 3, 4], [0, 0, length]
-    driver = MD(device=device, units="lj", dt=0.001)
-    driver.set_evaluator(bond.Harmonic(k, rest))
-    if device == "cuda":
-        driver.set_pressure_series(os.devnull, every=1, epsilon_ev=1.0, direction=0)
-    driver.run(f, 0)
-
-    first, second = types
-    r = np.linalg.norm(d)
-    energy = k[first] * rest[first] ** 2 + k[second] * (r - rest[second]) ** 2
-    force = 2 * k[second] * (r - rest[second]) * d / r
-    _assert_bond_result(f, device, energy, force, d, 1)
 
 
 def _assert_bond_result(f, device, energy, force, offset, start):

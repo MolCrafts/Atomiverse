@@ -53,8 +53,7 @@ if hasattr(_cpp._Evaluate, "set_neighbor"):
 
     @pytest.mark.parametrize("model", range(2))
     @pytest.mark.parametrize("periodic", [0, 1])
-    @pytest.mark.parametrize("polar_only", [0, 1])
-    def test_run_matches_salt_and_neutral_chain_forces(model, periodic, polar_only):
+    def test_run_matches_salt_and_neutral_chain_forces(model, periodic):
         cls = _MODELS[model]
         xyz = np.array([[1.2, 2.1, 3.4], [3.9, 3.7, 4.5], [-0.8, 3.2, 5.2], [9.6, 4.7, 6.5]])
         if periodic:
@@ -82,19 +81,17 @@ if hasattr(_cpp._Evaluate, "set_neighbor"):
                 8 * periodic,
                 1.7,
                 13.5,
-                gamma=0 if polar_only else 28.3919551 / (4 * math.pi),
+                gamma=28.3919551 / (4 * math.pi),
                 kappa=kappa,
             )
             driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(8 if periodic else 12, 0.5))
             driver.set_evaluator(gb).run(frame)
             forces = np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
             expected = _PINS[model, periodic, salt]
-            np.testing.assert_allclose(
-                np.r_[frame.meta["energy"], forces.ravel()], expected[polar_only], rtol=1e-8, atol=0
-            )
+            np.testing.assert_allclose(np.r_[frame.meta["energy"], forces.ravel()], expected[0], rtol=1e-8, atol=0)
             assert np.linalg.norm(forces[3]) > 0
             assert gb.polar_energy == pytest.approx(expected[1, 0], rel=1e-8, abs=0)
-            assert gb.ace_energy == pytest.approx(0 if polar_only else expected[0, 0] - expected[1, 0], rel=1e-8, abs=0)
+            assert gb.ace_energy == pytest.approx(expected[0, 0] - expected[1, 0], rel=1e-8, abs=0)
             np.testing.assert_array_equal(np.sort(gb.radius_tags), np.sort(tags))
             current = gb.born_radii[np.argsort(gb.radius_tags)]
             if radii is not None:

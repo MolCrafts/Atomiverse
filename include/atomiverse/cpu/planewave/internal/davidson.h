@@ -54,6 +54,14 @@ struct ProjectorPanel
                       bool real_bloch = false, std::vector<int>* dropped = nullptr);
 };
 
+/// Hψ and its local potential for the preceding trial Ritz block.
+/// Owned by a single spin and k point for one fixed-geometry SCF.
+struct TrialImage
+{
+    std::vector<std::complex<AccReal>> applied;
+    xt::xarray<AccReal> potential;
+};
+
 /// One representative of a conjugate pair in a real Bloch column.
 struct ReflectedPair
 {
@@ -131,9 +139,10 @@ class DavidsonSolver
     /// predictions. Full refinement always requires the scheduled residual.
     /// @param occupations Previous smeared filling of this spin and k-point,
     /// used only to judge trial progress. Empty for uniform weights.
+    /// @param image Matching norm-conserving trial images in the current sphere representation.
     void step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* seeds = nullptr, bool predict = false,
               ProjectorPanel* panel = nullptr, TrialRefinement refinement = TrialRefinement::warm_only,
-              std::span<const AccReal> occupations = {});
+              std::span<const AccReal> occupations = {}, TrialImage* image = nullptr);
 
   private:
     struct Start
@@ -144,7 +153,7 @@ class DavidsonSolver
     };
     /// Prepare the starting basis and pack it with the projectors when Bloch-real.
     Start start_basis_(const PWWorkspace& ws, std::vector<std::complex<AccReal>>* seeds, bool predict,
-                       ProjectorPanel* panel);
+                       ProjectorPanel* panel, const TrialImage* image);
     /// Compress the starting basis, projectors and kinetic diagonal in the same order.
     void pack_basis_(const PWWorkspace& ws, std::span<const int> partner, int count, const ProjectorPanel& panel);
     /// Restore the full Fourier columns for the caller or a reseeded solve.
@@ -157,6 +166,14 @@ class DavidsonSolver
     bool predict_density_(PWWorkspace& ws, std::span<const AccReal> kinetic);
     /// Replace the basis and its images by the Ritz block.
     void restart_basis_(const PWWorkspace& ws, std::span<const double> eigenvalues, int width);
+    /// Recover Hψ = R + ε Sψ for a restart or the next trial.
+    void restore_images_(const PWWorkspace& ws, std::span<const double> eigenvalues, int width,
+                         std::span<std::complex<AccReal>> images) const;
+    /// Apply H to new columns or update a retained trial under a local potential change.
+    void apply_block_(PWWorkspace& ws, int first, int end, ProjectorPanel& panel, std::span<const int> partner,
+                      std::span<const AccReal> kinetic, int workers, TrialImage* previous);
+    /// Select the correction panel before choosing a restart.
+    void select_corrections_(AccReal share);
     /// Append orthonormal corrections for the unconverged bands.
     /// @return New number of basis vectors.
     int append_corrections_(std::span<const AccReal> kinetic, std::span<const double> eigenvalues, int count,
