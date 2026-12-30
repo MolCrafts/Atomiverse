@@ -96,7 +96,9 @@ print(result.internal_eigenvalue, result.internal_stable)
 
 For this triplet, expect about −0.02541 Ha and `False`. The flag is false
 only below −1e-5 Ha. Each call reads the latest converged solution and
-leaves the orbitals and Frame unchanged. The analysis requires exact
+leaves the orbitals and Frame unchanged. After changing the Hamiltonian,
+converge `mf.calc_energy(frame)` again before calling `run()`, even if
+you restore the previous settings. The analysis requires exact
 Coulomb and exchange, no continuum solvent and at least one rotation
 between differently occupied orbitals. It imposes no point-group
 constraint and does not test external instabilities.
