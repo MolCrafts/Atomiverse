@@ -7,6 +7,7 @@
 /// Native atv_perf measured separately at 31.0426 s.
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <utility>
 
 #include "../core/perf.h"
@@ -93,6 +94,8 @@ ATV_PERF_CASE(s, {"multiscale.qmmm-mechanical-rks-cpu",
             double sum = 0;
             for (int i = 0; i < frame.nlocal(); ++i)
                 sum += frame.span(key)[i];
+            if (!std::isfinite(sum))
+                throw std::runtime_error("Nonfinite net force in mechanical embedding");
             residual = std::max(residual, std::abs(sum));
         }
     };
