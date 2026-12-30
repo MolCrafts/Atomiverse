@@ -45,6 +45,21 @@ TEST(MulticollinearPbe, EvaluateMatchesSpinProjectedEnergyAndCartesianPartials)
     }
 }
 
+TEST(MulticollinearPbe, EvaluateUnpolarizedPointHasNoMagneticResponse)
+{
+    // PySCF 2.15.1 / LibXC 7.2.2 / mcfun 0.3.0, same adapter as above.
+    // All spin gradients vanish here, unlike the second record of each rule.
+    MulticollinearPbe::Fields fields{};
+    fields[0] = {0.43, 0.06, -0.02, 0.04};
+    const auto point = MulticollinearPbe(770).evaluate(fields);
+    EXPECT_NEAR(point.energy_density, -0.2673830377341259, 1e-12);
+    MulticollinearPbe::Fields expected{};
+    expected[0] = {-0.8155654362060014, -7.327721081057186e-06, 2.442573693685771e-06, -4.885147387371542e-06};
+    for (int k = 0; k < 4; ++k)
+        for (int d = 0; d < 4; ++d)
+            EXPECT_NEAR(point.potential[k][d], expected[k][d], 1e-12) << k << "," << d;
+}
+
 TEST(MulticollinearPbe, EvaluateSaturatedAxisIncludesMinorityResponse)
 {
     // Same adapter and versions as above, six directions, mz = n.

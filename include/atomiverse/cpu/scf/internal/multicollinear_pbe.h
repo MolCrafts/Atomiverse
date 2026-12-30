@@ -19,15 +19,11 @@ class MulticollinearPbe
     };
 
     explicit MulticollinearPbe(int spin_samples);
-    [[nodiscard]] int spin_samples() const { return 2 * static_cast<int>(directions_.size()); }
+    [[nodiscard]] int spin_samples() const { return 2 * static_cast<int>(weights_.size()); }
     [[nodiscard]] Point evaluate(const Fields& fields) const;
 
   private:
-    struct Direction
-    {
-        std::array<double, 3> axis;
-        double weight;
-    };
-    std::vector<Direction> directions_;
+    std::array<std::vector<double>, 3> axes_;
+    std::vector<double> weights_;
 };
 } // namespace ATV::cpu::scf::internal
