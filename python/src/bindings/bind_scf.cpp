@@ -1920,6 +1920,41 @@ void bind_scf(nb::module_& m)
         .def_ro("gap_ev", &G0W0Result::gap_ev)
         .def_ro("ip_ev", &G0W0Result::ip_ev)
         .def_ro("ea_ev", &G0W0Result::ea_ev);
+    using ATV::cpu::scf::BSEResult;
+    nb::class_<BSEResult>(m, "BSEResult", "Singlet BSE spectrum with length-gauge transition properties.")
+        .def_ro("tda", &BSEResult::tda)
+        .def_ro("channel", &BSEResult::channel)
+        .def_ro("gw", &BSEResult::gw, "Spectral G0W0 result used for the gaps and static screening.")
+        .def_prop_ro(
+            "energy_ev", [](const BSEResult& r) { return to_vector_array(r.energy_ev); }, nb::rv_policy::move,
+            "Ascending excitation energies in eV.")
+        .def_prop_ro(
+            "oscillator_strength", [](const BSEResult& r) { return to_vector_array(r.oscillator_strength); },
+            nb::rv_policy::move, "Dimensionless oscillator strengths in energy order.")
+        .def_prop_ro(
+            "transition_dipole_au",
+            [](const BSEResult& r) {
+                const auto& mu = r.transition_dipole_au;
+                return to_matrix_array({mu.data(), mu.size()}, r.energy_ev.size(), 3);
+            },
+            nb::rv_policy::move, "Cartesian moments in e Bohr, shape (n_states, 3), arbitrary sign per state.");
+    struct BSE
+    {
+        const MethodHandle<RHF>& rhf;
+    };
+    nb::class_<BSE>(m, "BSE", "Static singlet BSE on a retained RHF reference after calc_energy(frame).")
+        .def(nb::init<const MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def(
+            "solve",
+            [](const BSE& self, int n_states, bool tda) {
+                if (!self.rhf.completed)
+                    throw std::runtime_error("BSE: no SCF result — call calc_energy(frame) first");
+                return ATV::cpu::scf::BSE<RHF>{self.rhf.method}.solve(n_states, tda);
+            },
+            nb::arg("n_states") = 1, nb::arg("tda") = false, nb::call_guard<nb::gil_scoped_release>(),
+            "Return the lowest n_states singlets with spectral G0W0 and exact static screening. "
+            "Use tda=True to omit de-excitations.");
+
     nb::class_<GW>(m, "G0W0", "Spectral or contour-deformation G0W0 on a closed-shell RHF reference.")
         .def(nb::init<MethodHandle<RHF>&, bool>(), nb::arg("rhf"), nb::arg("linearized") = false,
              nb::keep_alive<1, 2>())
