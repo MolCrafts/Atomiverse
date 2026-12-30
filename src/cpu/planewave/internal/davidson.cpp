@@ -414,7 +414,14 @@ void DavidsonSolver::prepare(const PWWorkspace& ws, const PWKMesh* mesh, bool pa
     if (ws.nr > 0)
     {
         work_buf_.resize(static_cast<std::size_t>(ws.nr) * fft_workers(n_bands_, ws.nr));
-        wave_fft_.prepare(ws);
+        // A measured plan costs about 0.3 s for both signs and saves
+        // roughly 2 ns per grid point on repeated strided passes. Budget
+        // 30 transforms per band over the SCF (including paired columns).
+        // Use the total panel work so short solves avoid that setup cost.
+        constexpr std::size_t kMeasurePoints = 5'000'000;
+        const auto points = static_cast<std::size_t>(ws.nr) * n_bands_;
+        using Planning = PrunedFFT3D::Planning;
+        wave_fft_.prepare(ws, points >= kMeasurePoints ? Planning::measure : Planning::estimate);
     }
 }
 

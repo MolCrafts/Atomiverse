@@ -97,7 +97,8 @@ void FFTPlan3D::c2c_bwd(fftw_complex* inout)
     fftw_execute_dft(bwd_cc_.get(), inout, inout);
 }
 
-PrunedFFT3D::PrunedFFT3D(Layout layout, int nx, int ny, int nz, int active_x, int active_y, bool mirrored_y)
+PrunedFFT3D::PrunedFFT3D(Layout layout, int nx, int ny, int nz, int active_x, int active_y, bool mirrored_y,
+                         Planning planning)
     : layout_(layout), nx_(nx), ny_(ny), nz_(nz)
 {
     const bool complex = layout == Layout::complex;
@@ -127,26 +128,24 @@ PrunedFFT3D::PrunedFFT3D(Layout layout, int nx, int ny, int nz, int active_x, in
     const fftw_iodim sticks[] = {{active_x, 1, 1}, {active_y, pitch, pitch}, {2, wrap, wrap}};
     std::scoped_lock lock(device::fft_planner_mutex());
     device::ensure_fft_threads(nr());
+    const auto flags = static_cast<unsigned>(planning);
     for (int sign : {FFTW_FORWARD, FFTW_BACKWARD})
     {
         auto& plans = sign == FFTW_FORWARD ? forward_ : backward_;
         if (complex)
         {
-            plans[0].reset(
-                fftw_plan_many_dft(1, &nx_, ny * depth, g, nullptr, 1, nx, g, nullptr, 1, nx, sign, FFTW_ESTIMATE));
+            plans[0].reset(fftw_plan_many_dft(1, &nx_, ny * depth, g, nullptr, 1, nx, g, nullptr, 1, nx, sign, flags));
         }
         else if (sign == FFTW_FORWARD)
         {
-            plans[0].reset(
-                fftw_plan_many_dft_r2c(1, &nx_, ny * nz, r, nullptr, 1, nx, g, nullptr, 1, pitch, FFTW_ESTIMATE));
+            plans[0].reset(fftw_plan_many_dft_r2c(1, &nx_, ny * nz, r, nullptr, 1, nx, g, nullptr, 1, pitch, flags));
         }
         else
         {
-            plans[0].reset(
-                fftw_plan_many_dft_c2r(1, &nx_, ny * nz, g, nullptr, 1, pitch, r, nullptr, 1, nx, FFTW_ESTIMATE));
+            plans[0].reset(fftw_plan_many_dft_c2r(1, &nx_, ny * nz, g, nullptr, 1, pitch, r, nullptr, 1, nx, flags));
         }
-        plans[1].reset(fftw_plan_guru_dft(1, &y, 2, rows, g, g, sign, FFTW_ESTIMATE));
-        plans[2].reset(fftw_plan_guru_dft(1, &z, mirrored_y ? 3 : 2, sticks, g, g, sign, FFTW_ESTIMATE));
+        plans[1].reset(fftw_plan_guru_dft(1, &y, 2, rows, g, g, sign, flags));
+        plans[2].reset(fftw_plan_guru_dft(1, &z, mirrored_y ? 3 : 2, sticks, g, g, sign, flags));
         if (!plans[0] || !plans[1] || !plans[2])
             throw std::runtime_error("PrunedFFT3D: planning failed");
     }

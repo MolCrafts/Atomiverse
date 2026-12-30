@@ -128,7 +128,7 @@ inline int half_complex_index(int h, int k, int l, int nx, int ny, int nz, bool&
 /// backward input outside those sticks is unspecified, so callers read and
 /// write only modes inside them (and zero the input before a backward pass).
 /// A mirrored window that would overlap itself falls back to all y rows.
-/// Plans use FFTW_ESTIMATE and are created and destroyed under
+/// Plans are created and destroyed under
 /// `device::fft_planner_mutex()` with threads sized by the grid.
 class PrunedFFT3D
 {
@@ -140,6 +140,13 @@ class PrunedFFT3D
         half_complex ///< r2c/c2r with (nx/2+1)·ny·nz complex modes.
     };
 
+    /// @brief Planner effort on the private scratch arrays.
+    enum class Planning : unsigned
+    {
+        estimate = FFTW_ESTIMATE,
+        measure = FFTW_MEASURE
+    };
+
     /// @brief Plan the pruned transforms.
     /// @param layout complex (in-place c2c) or half_complex (r2c/c2r).
     /// @param nx Fastest grid extent (points).
@@ -149,7 +156,9 @@ class PrunedFFT3D
     ///        nx/2+1) that hold modes.
     /// @param active_y Leading y rows that hold modes.
     /// @param mirrored_y Whether rows [ny − active_y, ny) also hold modes.
-    PrunedFFT3D(Layout layout, int nx, int ny, int nz, int active_x, int active_y, bool mirrored_y);
+    /// @param planning Estimate costs or time the candidate transforms during setup.
+    PrunedFFT3D(Layout layout, int nx, int ny, int nz, int active_x, int active_y, bool mirrored_y,
+                Planning planning = Planning::estimate);
 
     /// @brief Unnormalized in-place forward c2c (complex layout).
     /// @param grid nr() complex points, `fftw_malloc`-aligned.

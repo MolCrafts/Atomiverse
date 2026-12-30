@@ -18,7 +18,7 @@ int wave_width(int n) { return std::min(n, 2 * ((n + 3) / 4)); }
 
 } // namespace
 
-void WaveFFT::prepare(const PWWorkspace& ws)
+void WaveFFT::prepare(const PWWorkspace& ws, PrunedFFT3D::Planning planning)
 {
     const int nx = ws.fft_nx;
     const int ny = ws.fft_ny;
@@ -28,8 +28,8 @@ void WaveFFT::prepare(const PWWorkspace& ws)
     if (nx <= 0 || ny <= 0 || nz <= 0 || nx * ny * nz != ws.nr)
         throw std::invalid_argument("PW: inconsistent wavefunction FFT grid");
     indices_.clear();
-    pruned_ =
-        std::make_unique<PrunedFFT3D>(PrunedFFT3D::Layout::complex, nx, ny, nz, wave_width(nx), wave_width(ny), false);
+    pruned_ = std::make_unique<PrunedFFT3D>(PrunedFFT3D::Layout::complex, nx, ny, nz, wave_width(nx), wave_width(ny),
+                                            false, planning);
 }
 
 void WaveFFT::bind(const PWWorkspace& ws)
