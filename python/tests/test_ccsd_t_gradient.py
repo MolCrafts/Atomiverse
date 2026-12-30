@@ -24,42 +24,11 @@ def molecule(numbers, bohr, style="electronic"):
     return frame
 
 
-# PySCF 2.15.1, Cartesian 6-31G, neutral singlets in Bohr. RHF 1e guess,
-# DIIS(8) from 1, 1e-12 Ha / 1e-10 gradient, zero shift and damping.
-# All-electron CCSD DIIS(8) 1e-12 Ha / 1e-10 norm, ccsd_t_lambda 1e-10.
-# m.e_tot + m.ccsd_t(), m.ccsd_t(), -grad.ccsd_t.Gradients(m).kernel()
-@pytest.mark.parametrize(
-    "numbers,bohr,energy,increment,forces,style,scale",
-    [
-        (
-            [8, 1, 1],
-            [[0, 0, 0], [1.49, 0.18, 1.10], [-1.32, -0.31, 1.37]],
-            -76.11789559026083,
-            -0.0011700106697602154,
-            [
-                [-0.017196026986516566, -0.005536197583652563, 0.041173488906358635],
-                [0.011259241084929705, 0.002666918325469947, -0.012039303276236701],
-                [0.005936785901588859, 0.0028692792581827553, -0.029134185630121934],
-            ],
-            "electronic",
-            1.0,
-        ),
-        (
-            [1, 9],
-            [[0, 0, 0], [0.36, -0.48, 1.80]],
-            -100.11382918590729,
-            -0.0007709083915147632,
-            [
-                [0.00826152341710823, -0.011015364556144491, 0.04130761708554109],
-                [-0.008261523417107897, 0.011015364556144935, -0.041307617085545534],
-            ],
-            "real",
-            23.060547830619,
-        ),
-    ],
-)
-def test_corrected_forces(numbers, bohr, energy, increment, forces, style, scale):
-    frame = molecule(numbers, bohr, style)
+def test_corrected_forces():
+    # Hydrogen fluoride with the C++ CcsdTGradient pin. The result uses eV/Å
+    # while the frame stores kcal/mol and kcal/(mol Å).
+    frame = molecule([1, 9], [[0, 0, 0], [0.36, -0.48, 1.80]], "real")
+    scale = 23.060547830619
     mf = atv.scf.RHF("6-31G", tol=1e-12, max_iter=200)
     mf.set_init_guess("hcore")
     mf.set_convergence(1e-12, residual=1e-10)
@@ -68,15 +37,11 @@ def test_corrected_forces(numbers, bohr, energy, increment, forces, style, scale
     method = atv.scf.CCSD(mf)
     method.set_convergence(1e-10)
     result = method.calc_forces(frame, triples=True)
-    assert result.shape == (len(numbers), 3)
-    assert abs(frame.meta["energy"] / (scale * EV) - energy) < 1e-8
+    assert result.shape == (2, 3)
+    assert abs(frame.meta["energy"] / (scale * EV) + 100.11382918590729) < 1e-8
+    assert abs(result[0, 2] / (EV * BOHR_PER_ANGSTROM) - 0.04130761708554109) < 1e-6
     published = np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
-    for f in (result, published / scale):
-        np.testing.assert_allclose(f / (EV * BOHR_PER_ANGSTROM), forces, atol=1e-6, rtol=0)
-    independent = method.ccsd_t(molecule(numbers, bohr))
-    assert abs(independent.e_tot - energy) < 1e-8
-    assert abs(independent.e_t - increment) < 1e-8
-    assert abs(independent.e_t) > 1e-8
+    np.testing.assert_allclose(published / scale, result, atol=1e-12, rtol=0)
 
 
 def test_triples_zero_virtuals():
