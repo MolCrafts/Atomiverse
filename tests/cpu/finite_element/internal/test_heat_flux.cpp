@@ -97,81 +97,89 @@ TEST(HeatFlux, AddHeatFluxIntegratesEveryTiltedFace)
     }
 }
 
-TEST(HeatFlux, AddHeatFluxBalancesFourierSlab)
+void check_fourier_slab(Frame& mesh, const Element& element, int count)
 {
     // Fourier's law gives T = 300 + q s / 4 K on a tilted 2 x 3 x 2 m slab.
     // Apply K to this exact field, without solving. Free rows must equal
     // the prescribed face loads and the sink must remove 6 q watts.
+    const int size = mesh.block("nodes").rows();
+    std::vector<double> s(size);
+    for (int i = 0; i < size; ++i)
+    {
+        const ATV::Vec3 r{mesh.span(kNodePosition[0])[i], mesh.span(kNodePosition[1])[i],
+                          mesh.span(kNodePosition[2])[i]};
+        s[i] = 2 * r.x();
+        const auto p = tilted(r);
+        for (int d = 0; d < 3; ++d)
+            mesh.span(kNodePosition[d])[i] = p[d];
+    }
+
+    const auto cells = mesh.span(kElementNodes);
+    const auto faces = element.faces();
+    prescribe(mesh, count);
+    int row = 0;
+    for (int e = 0; e < mesh.block("elements").rows(); ++e)
+    {
+        for (int f = 0; f < static_cast<int>(faces.size()); ++f)
+        {
+            if (std::ranges::all_of(faces[f], [&](FaceNode node) { return s[cells(e, node.node)] == 2; }))
+            {
+                ASSERT_LT(row, count);
+                mesh.span(kHeatElement)[row] = e;
+                mesh.span(kHeatFace)[row++] = f;
+            }
+        }
+    }
+    ASSERT_EQ(row, count);
+
+    const auto k = stiffness(mesh, element, Conduction(4));
+    for (const double q : {12., -12.})
+    {
+        for (int i = 0; i < count; ++i)
+            mesh.span(kHeatFlux)[i] = q;
+        std::vector<double> load(size);
+        add_heat_flux(mesh, element, load);
+        EXPECT_NEAR(std::accumulate(load.begin(), load.end(), 0.), 6 * q, 1e-12);
+
+        linalg::RealVector temperature = xt::zeros<double>({size});
+        for (int i = 0; i < size; ++i)
+            temperature(i) = 300 + q * s[i] / 4;
+        const auto power = k.multiply(temperature);
+        double sink = 0;
+        for (int i = 0; i < size; ++i)
+        {
+            if (s[i] == 0)
+            {
+                sink -= power(i);
+            }
+            else
+            {
+                EXPECT_NEAR(load[i], power(i), 1e-10);
+            }
+        }
+        EXPECT_NEAR(sink, 6 * q, 1e-10);
+    }
+}
+
+TEST(HeatFlux, AddHeatFluxBalancesFourierSlab)
+{
     const LinearTetrahedron tet4;
     const QuadraticTetrahedron tet10;
     const LinearHexahedron hex8;
     const QuadraticHexahedron hex20;
-    for (const Element* element : std::array<const Element*, 4>{&tet4, &tet10, &hex8, &hex20})
+    for (const int n : {1, 4})
     {
-        const bool tetrahedra = element == &tet4 || element == &tet10;
-        for (const int n : {1, 4})
+        for (const auto* element : std::array<const Element*, 2>{&tet4, &tet10})
         {
-            const int across = tetrahedra ? n : std::min(n, 2);
+            auto mesh = fem_test::cube(*element, {}, n);
+            check_fourier_slab(mesh, *element, 2 * n * n);
+        }
+        const int across = std::min(n, 2);
+        for (const auto* element : std::array<const Element*, 2>{&hex8, &hex20})
+        {
             Frame mesh;
-            if (tetrahedra)
-                mesh = fem_test::cube(*element, {}, n);
-            else
-                add_brick_mesh(mesh, *element, {n, across, across}, {0, 0, 0}, {1, 1, 1});
-
-            const int size = mesh.block("nodes").rows();
-            std::vector<double> s(size);
-            for (int i = 0; i < size; ++i)
-            {
-                const ATV::Vec3 r{mesh.span(kNodePosition[0])[i], mesh.span(kNodePosition[1])[i],
-                                  mesh.span(kNodePosition[2])[i]};
-                s[i] = 2 * r.x();
-                const auto p = tilted(r);
-                for (int d = 0; d < 3; ++d)
-                    mesh.span(kNodePosition[d])[i] = p[d];
-            }
-
-            const auto cells = mesh.span(kElementNodes);
-            const auto faces = element->faces();
-            const int count = (tetrahedra ? 2 : 1) * across * across;
-            prescribe(mesh, count);
-            int row = 0;
-            for (int e = 0; e < mesh.block("elements").rows(); ++e)
-            {
-                for (int f = 0; f < static_cast<int>(faces.size()); ++f)
-                {
-                    if (std::ranges::all_of(faces[f], [&](FaceNode node) { return s[cells(e, node.node)] == 2; }))
-                    {
-                        ASSERT_LT(row, count);
-                        mesh.span(kHeatElement)[row] = e;
-                        mesh.span(kHeatFace)[row++] = f;
-                    }
-                }
-            }
-            ASSERT_EQ(row, count);
-
-            const auto k = stiffness(mesh, *element, Conduction(4));
-            for (const double q : {12., -12.})
-            {
-                for (int i = 0; i < count; ++i)
-                    mesh.span(kHeatFlux)[i] = q;
-                std::vector<double> load(size);
-                add_heat_flux(mesh, *element, load);
-                EXPECT_NEAR(std::accumulate(load.begin(), load.end(), 0.), 6 * q, 1e-12);
-
-                linalg::RealVector temperature = xt::zeros<double>({size});
-                for (int i = 0; i < size; ++i)
-                    temperature(i) = 300 + q * s[i] / 4;
-                const auto power = k.multiply(temperature);
-                double sink = 0;
-                for (int i = 0; i < size; ++i)
-                {
-                    if (s[i] == 0)
-                        sink -= power(i);
-                    else
-                        EXPECT_NEAR(load[i], power(i), 1e-10);
-                }
-                EXPECT_NEAR(sink, 6 * q, 1e-10);
-            }
+            add_brick_mesh(mesh, *element, {n, across, across}, {0, 0, 0}, {1, 1, 1});
+            check_fourier_slab(mesh, *element, across * across);
         }
     }
 }
