@@ -399,7 +399,7 @@ void bind_semiempirical(nb::module_& m)
     bind_last_scc(gfn2);
 
     nb::enum_<DftbSkSet>(m, "DftbSkSet",
-                         "Which static Slater-Koster parameter set DFTB2 / "
+                         "Which static Slater-Koster parameter set DFTB0 / DFTB2 / "
                          "DFTB3 uses. Both mio and 3ob are transcribed into "
                          "the library; there is no runtime .skf reader. "
                          "Hubbard U^d and collinear W are NOT part of the "
@@ -408,9 +408,10 @@ void bind_semiempirical(nb::module_& m)
         .value("mio", DftbSkSet::MioSketch,
                "DFTB.org mio-1-1 H/C/N/O — onsite energies, Hubbard U, the "
                "two-centre grids and the spline repulsive.")
-        .value("threeob", DftbSkSet::ThreeOb,
-               "DFTB.org 3ob-3-1 organic CHNO. DFTB2 accepts closed-shell molecules and ions, "
-               "and neutral closed-shell Gamma cells at zero temperature.");
+        .value(
+            "threeob", DftbSkSet::ThreeOb,
+            "DFTB.org 3ob-3-1 organic CHNO. DFTB0 accepts neutral closed-shell clusters. "
+            "DFTB2 accepts closed-shell molecules and ions, and neutral closed-shell Gamma cells at zero temperature.");
 
     nb::class_<DftbOnsiteIntegral>(
         m, "DftbOnsiteIntegral",
@@ -558,8 +559,16 @@ void bind_semiempirical(nb::module_& m)
         .def_ro("a2", &DftbD3::a2, "BJ radius offset [Bohr].");
     bind_monkhorst_pack(m);
     nb::class_<DFTB0, cpu::Component> dftb0(
-        m, "DFTB0", "Neutral closed-shell mio-1-1 tight binding. A lattice requires a global gap above 1e-8 Hartree.");
-    dftb0.def(nb::init<DftbBoundary>(), nb::arg("boundary") = DftbBoundary::cluster)
+        m, "DFTB0",
+        "Neutral closed-shell tight binding with mio-1-1 (default) or 3ob-3-1 (clusters only). "
+        "A mio lattice requires a global gap above 1e-8 Hartree.");
+    dftb0
+        .def(nb::init<DftbBoundary, DftbSkSet>(), nb::arg("boundary") = DftbBoundary::cluster,
+             nb::arg("sk_set") = DftbSkSet::MioSketch)
+        .def_prop_ro("sk_set", &DFTB0::sk_set, "Slater-Koster parameter set.")
+        .def_prop_ro("neighbor_cutoff", &DFTB0::neighbor_cutoff,
+                     "3ob reach in Å, available before build. Zero for mio clusters. "
+                     "For mio lattices, zero until prepared, then in Frame length units.")
         .def_prop_ro("boundary", &DFTB0::boundary, "Cluster or lattice Hamiltonian.")
         .def("set_k_points", &DFTB0::set_k_points, nb::arg("k_points"), "Select a Monkhorst-Pack mesh for a lattice.")
         .def_prop_ro("k_points", &DFTB0::k_points, nb::rv_policy::copy, "Mesh, Gamma by default.")
