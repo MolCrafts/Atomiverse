@@ -1073,10 +1073,15 @@ class TestScfForces:
     # 1e-16 screening. Refine the occupied projector for 32 physical steps
     # with the occupied-virtual residual divided by the orbital gap. Sum
     # int2e and int2e_ip1 slices in extended precision, with D F D / 2 for
-    # the energy-weighted density. The table uses the single-thread direct start.
-    _water_chain = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/rhf_water_chain.npy")
+    # the energy-weighted density. The main table uses the single-thread direct
+    # start. The independent eight-thread cached run reversed the J/K summation
+    # order and records water count and the three force components per atom.
+    _reference_dir = Path(__file__).resolve().parents[2] / "tests/data/reference"
+    _water_chain = np.load(_reference_dir / "rhf_water_chain.npy")
+    _cached_chain = np.load(_reference_dir / "rhf_water_chain_cached.npy")
+    _chain_lengths = (2, 3, *range(22, 31))
 
-    @pytest.mark.parametrize("waters", [2, 3, *range(22, 31)])
+    @pytest.mark.parametrize("waters", _chain_lengths)
     def test_rhf_water_chain_energy(self, waters):
         reference = self._water_chain[self._water_chain[:, 0] == waters]
         assert reference.shape == (3 * waters, 5)
@@ -1088,7 +1093,16 @@ class TestScfForces:
         method.set_convergence(method.tol, residual=1e-6, density=1e-12)
         result = method.calc_energy(_h2o_pyscf_frame(waters))
         assert method.converged() and 0 < method.iterations() <= 200
+        assert 0 <= method.diis_error < 1e-6
         assert abs(result.energy_ha - energy) <= min(1e-8, 1e-10 * abs(energy))
+
+    @pytest.mark.parametrize("waters", _chain_lengths)
+    def test_rhf_water_chain_force_references(self, waters):
+        """Certify both reference calculations independently of CPU gradient accuracy."""
+        direct = self._water_chain[self._water_chain[:, 0] == waters, 2:]
+        cached = self._cached_chain[self._cached_chain[:, 0] == waters, 1:]
+        self._assert_chain_forces(waters, cached, direct)
+        self._assert_chain_forces(waters, direct, cached)
 
     @pytest.mark.parametrize("waters", [2, 3])
     def test_rhf_water_chain_forces(self, waters):
@@ -1104,7 +1118,12 @@ class TestScfForces:
         actual = method.calc_forces(_h2o_pyscf_frame(waters)) / _HARTREE_PER_BOHR_IN_EV_PER_ANGSTROM
         assert method.converged() and 0 < method.iterations() <= 200
         assert abs(method.energy() - energy) <= min(1e-8, 1e-10 * abs(energy))
+        self._assert_chain_forces(waters, actual, expected)
 
+    @staticmethod
+    def _assert_chain_forces(waters, actual, expected):
+        assert actual.shape == expected.shape == (3 * waters, 3)
+        assert np.isfinite(actual).all() and np.isfinite(expected).all()
         # Reflection fixes oxygen y and, in an odd chain, the central water's x.
         # Keep the absolute bound on every component, including these zeros.
         nonzero = np.ones_like(expected, dtype=bool)
