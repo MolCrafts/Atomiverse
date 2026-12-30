@@ -1295,6 +1295,15 @@ void bind_bonds_and_torsions(nb::module_& m)
                       std::vector<double>>(),
              nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("delta"));
 
+    nb::class_<cpu::DihedralCosineSquaredRestricted, cpu::Component>(
+        m, "DihedralCosineSquaredRestricted",
+        "Restricted torsion K(cos(phi)-cos(phi0))²/sin²(phi). Supply K in run energy units and phi0 in radians "
+        "per zero-based type. Undefined planes and zero denominators raise a run error. "
+        "If either adjacent bond angle has a sine below 0.001, the denominator is 1-c² using the "
+        "torsion cosine c computed with that sine raised to 0.001. An exactly planar torsion can then pass.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("phi0"))
+        .def_prop_ro("K", &cpu::DihedralCosineSquaredRestricted::K)
+        .def_prop_ro("phi0", &cpu::DihedralCosineSquaredRestricted::phi0);
     nb::class_<cpu::DihedralTable, cpu::Component>(m, "DihedralTable",
                                                    "Periodic linear or cubic spline tables per type (rad, energy, "
                                                    "energy/rad). "

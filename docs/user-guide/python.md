@@ -5806,6 +5806,59 @@ LAMMPS compatibility, lookup also extrapolates less than one uniform
 grid spacing past either endpoint. Greater excursions, exactly one
 spacing outside, and coincident atoms raise a run error.
 
+#### Restricted squared-cosine torsions
+
+Use `atv.potentials.dihedral.CosineSquaredRestricted(K, phi0)` with
+`atv.Evaluate` or `atv.md.MD` to keep a chain away from planar
+configurations. The restricted torsion of Bulacu et al. (JCTC **9**,
+3282–3292, 2013) has energy
+
+$$
+U(\phi) = K \frac{(\cos\phi - \cos\phi_0)^2}{\sin^2\phi}.
+$$
+
+Supply one finite value per raw `type_id` in each table, starting at
+zero. Use run energy units for `K` and radians for `phi0`. There is no
+extra factor of one half. The two signs of the reference angle give the
+same energy. Each ordered quadruplet contributes once to
+`energy_dihedral` and `energy`.
+
+This chain crosses the periodic x boundary between the middle beads.
+
+```python
+from math import radians
+
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.ortho([12, 13, 14])
+atoms = molpy.Block()
+xyz = np.array([[11.5, 6, 4], [11.5, 5, 4], [0.5, 5, 4], [0.5, 5.6, 4.8]])
+for axis, values in zip("xyz", xyz.T, strict=True):
+    atoms.insert(axis, values.copy())
+atoms.insert("mass", np.ones(4))
+frame["atoms"] = atoms
+torsions = molpy.Block()
+for i, label in enumerate("ijkl"):
+    torsions.insert("atom" + label, np.array([i], dtype=np.uint32))
+torsions.insert("type_id", np.array([0], dtype=np.uint32))
+frame["dihedrals"] = torsions
+term = atv.potentials.dihedral.CosineSquaredRestricted(K=[2], phi0=[radians(120)])
+atv.Evaluate(device="cpu", units="lj").set_evaluator(term).run(frame)
+print(frame.meta["energy_dihedral"])  # 3.78125
+```
+
+Avoid cis and trans configurations and collinear adjacent bonds.
+Undefined planes and zero denominators raise a run error. Normally the
+denominator is $\sin^2\phi$, which vanishes for a planar torsion.
+If either adjacent **bond** angle has a sine below 0.001, the evaluator
+uses 0.001 for that sine in the torsion cosine $c$ and the Cartesian
+force projection. It then uses $1-c^2$ as the denominator, so even an
+exactly planar torsion can have finite energy.
+
 #### Tabulated dihedrals
 
 Use `atomiverse.potentials.dihedral.Table`
