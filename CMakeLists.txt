@@ -571,6 +571,7 @@ if(ATV_BUILD_FEM)
         src/cpu/finite_element/element.cpp
         src/cpu/finite_element/euler_bernoulli_beam.cpp
         src/cpu/finite_element/internal/enhanced_strain.cpp
+        src/cpu/finite_element/internal/heat_flux.cpp
         src/cpu/finite_element/internal/j2_return.cpp
         src/cpu/finite_element/j2_plasticity.cpp
         src/cpu/finite_element/weak_form.cpp
@@ -696,9 +697,12 @@ endif()
 # EAM/SW table lookups use molrs::Element — omit when MOLPY is off.
 if(ATV_BUILD_POTENTIALS)
     list(APPEND ATOMIVERSE_SRCS src/cpu/longrange/ewald_group_group.cpp)
-    # Preserve the separate products and sums in fitted AGNI kernels and the CVFF bond projection.
+    # Preserve separate products and sums in fitted AGNI kernels and near-planar torsion projections.
     set_property(
-        SOURCE src/cpu/potentials/agni.cpp src/cpu/potentials/periodic_torsion.cpp
+        SOURCE
+            src/cpu/potentials/agni.cpp
+            src/cpu/potentials/dihedral_quadratic.cpp
+            src/cpu/potentials/periodic_torsion.cpp
         APPEND
         PROPERTY COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>"
     )
@@ -957,6 +961,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/periodic_hf.cpp
             src/cpu/scf/internal/kpoint_hf.cpp
             src/cpu/scf/internal/kpoint_hf_gradient.cpp
+            src/cpu/scf/internal/kpoint_hf_stress.cpp
             src/cpu/scf/internal/krhf_fermi.cpp
             src/cpu/scf/internal/cfmm_j.cpp
             src/cpu/scf/internal/density_fitting.cpp
@@ -1003,6 +1008,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/post_hf.cpp
             src/cpu/scf/nuclear_hessian.cpp
             src/cpu/scf/response.cpp
+            src/cpu/scf/mbd.cpp
             src/cpu/scf/tkatchenko_scheffler.cpp
             src/cpu/scf/internal/ts_grid.cpp
             src/cpu/scf/internal/ts_rks_response.cpp

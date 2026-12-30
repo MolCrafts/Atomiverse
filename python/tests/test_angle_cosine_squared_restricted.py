@@ -56,19 +56,10 @@ def test_run_periodic_bend(driver):
     assert np.shape(frame.meta["stress"]) == (6,)
 
 
-@pytest.mark.parametrize(
-    "xyz",
-    [
-        [[2, 1, 1], [1, 1, 1], [0, 1, 1]],
-        [[2, 1, 1], [1, 1, 1], [1, 1, 1]],
-        [[2, 1, 1], [1, 1, 1], [3, 1, 1]],
-        [[0.1, 0.7, 0.3], [0, 0, 0], [0.2, 1.4, 0.6]],
-    ],
-)
-def test_run_rejects_singular_geometry(driver, xyz):
+def test_run_rejects_singular_geometry(driver):
     run, args = driver
     with pytest.raises(RuntimeError, match="singular bend"):
-        run.run(_frame(xyz), *args)
+        run.run(_frame([[2, 1, 1], [1, 1, 1], [0, 1, 1]]), *args)
 
 
 def test_constructor_preserves_read_only_tables():

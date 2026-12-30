@@ -571,6 +571,10 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 
 ::: ATV::cuda::md::NoseHooverNH
 
+## Cosine angles with damped Buckingham endpoints
+
+::: ATV::cpu::AngleCosineBuck6D
+
 ## Periodic cosine angles
 
 ::: ATV::cpu::AngleCosinePeriodic

@@ -470,6 +470,15 @@ Constructors
     Screening uses all orbitals and spherical def2-universal-jkfit. A failed
     RHF call invalidates both routes until the next successful solve.
 
+``BSE(rhf).solve(n_states=1, tda=False)``
+    After ``rhf.calc_energy(frame)``, solve for the lowest closed-shell
+    singlets with spectral G0W0 and exact static screening. Use ``tda=True``
+    to omit de-excitations. ``BSEResult`` gives ``energy_ev``, dimensionless
+    ``oscillator_strength``, and ``transition_dipole_au`` in e Bohr with
+    shape (n_states, 3). The overall sign of each moment is arbitrary.
+    Read the quasiparticle spectrum from ``result.gw.qp_energy_ha``.
+    Use integer Aufbau occupations and repeat RHF after changing its settings.
+
 ``UBSE(uhf).solve(n_states, tda=False)``
     Call ``uhf.calc_energy(frame)`` with direct Coulomb, no density fitting
     and integer Aufbau occupations. Repeat this after changing UHF stage
