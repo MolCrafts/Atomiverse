@@ -1,8 +1,10 @@
 #pragma once
 
+#include <span>
 #include <string>
 #include <vector>
 
+#include "atomiverse/core/ghost_contract.h"
 #include "atomiverse/cpu/potentials/angle.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 
@@ -30,6 +32,10 @@ class AngleCosineSquaredRestricted final : public Angle
     /// @brief Identify the angle style.
     /// @return Component name.
     [[nodiscard]] std::string name() const override { return "cosine_squared_restricted_angle"; }
+
+    /// @brief Declare ghost endpoint reads and force reductions.
+    /// @return Positions, tags and forces for the resolved endpoints.
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override { return base_fields::kEngine; }
 
     /// @brief Reserve angle tuples and force scratch.
     /// @param ctx Frame and execution services.
