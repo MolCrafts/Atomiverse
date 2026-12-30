@@ -257,6 +257,32 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv, con
     }
 }
 
+std::vector<AccReal> atomic_radial_transform(const GVectorList& gv, const NcPotentialData& upf, int iw, AccReal omega,
+                                             std::size_t points)
+{
+    if (points > upf.r.size())
+        throw std::invalid_argument("Atomic radial transform exceeds the radial mesh");
+    const int ng = gv.count();
+    const AccReal pref = static_cast<AccReal>(4.0 * M_PI) / std::sqrt(omega);
+    int l = upf.lchi[iw];
+    regularized_bessel_jet(l, 0); // reject l > 3 before tabulating
+    const auto& r = upf.r;
+    const auto& chi_r = upf.chi[iw];
+    if (chi_r.size() != r.size())
+        throw std::invalid_argument("Atomic wavefunction must match PP_R");
+    std::vector<AccReal> integrand(points);
+
+    std::vector<AccReal> values(ng);
+    RadialTable orbital([&](AccReal radius) {
+        for (std::size_t ir = 0; ir < points; ++ir)
+            integrand[ir] = chi_r[ir] * spherical_bessel(l, radius * r[ir]) * r[ir];
+        return upf.integrate_radial(integrand) * pref;
+    });
+    for (int ig = 0; ig < ng; ++ig)
+        values[ig] = orbital((gv.g[ig] + gv.kvec).norm());
+    return values;
+}
+
 namespace
 {
 
@@ -267,28 +293,10 @@ void setup_atomic_wfc(AtomicOrbitals& out, const internal::GVectorList& gv, cons
                       int n_atoms, AccReal omega)
 {
     int ng = gv.count();
-    AccReal pref = static_cast<AccReal>(4.0 * M_PI) / std::sqrt(omega);
 
     std::vector<std::vector<AccReal>> chi_g_all(upf.nwfc);
     for (int iw = 0; iw < upf.nwfc; ++iw)
-    {
-        int l = upf.lchi[iw];
-        regularized_bessel_jet(l, 0); // reject l > 3 before tabulating
-        const auto& r = upf.r;
-        const auto& chi_r = upf.chi[iw];
-        if (chi_r.size() != r.size())
-            throw std::invalid_argument("Atomic wavefunction must match PP_R");
-        std::vector<AccReal> integrand(r.size());
-
-        chi_g_all[iw].resize(ng, static_cast<AccReal>(0));
-        RadialTable orbital([&](AccReal radius) {
-            for (std::size_t ir = 0; ir < r.size(); ++ir)
-                integrand[ir] = chi_r[ir] * spherical_bessel(l, radius * r[ir]) * r[ir];
-            return upf.integrate_radial(integrand) * pref;
-        });
-        for (int ig = 0; ig < ng; ++ig)
-            chi_g_all[iw][ig] = orbital((gv.g[ig] + gv.kvec).norm());
-    }
+        chi_g_all[iw] = atomic_radial_transform(gv, upf, iw, omega, upf.r.size());
 
     // Store for each atom (radial part shared; structure factor applied later)
     out.assign(n_atoms, {});
@@ -733,6 +741,69 @@ PWWorkspace& prepare_band_workspace(PWWorkspace& full, PWWorkspace& compact, std
 }
 
 bool is_gamma_only(const PWKMesh& mesh) { return mesh.gv_k.size() == 1 && mesh.gv_k.front().kvec.norm_squared() == 0; }
+
+std::array<int, 3> translation_periods(const Frame& frame, std::span<const std::size_t> species,
+                                       std::vector<int>& representatives)
+{
+    representatives.clear();
+    const int atoms = frame.nlocal();
+    if (atoms < 2 || species.size() != static_cast<std::size_t>(atoms))
+        return {1, 1, 1};
+
+    // Any repetition count divides the atom count. Use an integer torus
+    // divisible by all candidates so translations have no rounding drift.
+    // The bins affect only the initial guess, never the actual geometry.
+    const long long period = 1000000000LL * atoms;
+    using Site = std::pair<std::array<long long, 3>, std::size_t>;
+    std::map<Site, int> rows;
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    for (int i = 0; i < atoms; ++i)
+    {
+        const auto frac = frame.box.to_fractional({x[i], y[i], z[i]});
+        Site site{{}, species[i]};
+        for (int d = 0; d < 3; ++d)
+        {
+            if (!std::isfinite(frac[d]))
+                return {1, 1, 1};
+            site.first[d] = std::llround((frac[d] - std::floor(frac[d])) * static_cast<double>(period)) % period;
+        }
+        if (!rows.emplace(site, i).second)
+            return {1, 1, 1};
+    }
+    std::array<int, 3> repeats{1, 1, 1};
+    int remaining = atoms;
+    for (int d = 0; d < 3; ++d)
+    {
+        for (int n = remaining; n > 1; --n)
+        {
+            if (remaining % n)
+                continue;
+            const bool periodic = std::ranges::all_of(rows, [&](const auto& entry) {
+                auto shifted = entry.first;
+                shifted.first[d] = (shifted.first[d] + period / n) % period;
+                return rows.contains(shifted);
+            });
+            if (periodic)
+            {
+                repeats[d] = n;
+                remaining /= n;
+                break;
+            }
+        }
+    }
+    if (remaining < atoms)
+    {
+        for (const auto& [site, row] : rows)
+        {
+            const auto& p = site.first;
+            if (p[0] < period / repeats[0] && p[1] < period / repeats[1] && p[2] < period / repeats[2])
+                representatives.push_back(row);
+        }
+    }
+    return repeats;
+}
 
 void seed_strained_spin_density(const PWSetup& reference, PWDensityView density, const PWSetup& strained,
                                 PWWorkspace& ws)

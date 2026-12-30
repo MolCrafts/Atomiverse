@@ -1937,6 +1937,15 @@ def paw_cutoff():
         yield f"{cutoff} Ry", frame.meta["energy"]
 
 
+def _projected_bands(frame):
+    si = atv.pw.UpfPseudopotential(str(Path(__file__).resolve().parents[1] / "tests/data/pw/Si_lda_nc.upf"))
+    method = atv.pw.PW(potentials=[si], ecut_ry=15, xc="PZ81")
+    method.set_grid([32] * 3)
+    method.set_mixing(0.4)
+    method.set_convergence(1e-8)
+    return atv.pw.ProjectedBands().compute(method, frame).energy_ha * HARTREE
+
+
 def pw_mp3():
     upf = Path(__file__).resolve().parents[1] / "tests/data/pw/Si_lda_nc.upf"
     method = atv.pw.PW(potentials=[atv.pw.UpfPseudopotential(str(upf))], ecut_ry=10, xc="LSDA")
@@ -3049,6 +3058,7 @@ METHODS = [
     Method("xdm", water, energy_only(_xdm), frozenset({SIZE}), (_HF,)),
     Method("xdm-fixed-forces", water, _xdm_fixed_forces, frozenset({FORCE_SYMMETRY}), (_HF,)),
     # plane waves
+    Method("projected-bands", silicon_cell, energy_only(_projected_bands), frozenset({SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5),
     Method("mp3", silicon_cell, evaluator(pw_mp3), frozenset({FORCE}), ("ATV_BUILD_PW",)),
     Method("pw", silicon_cell, _pw, frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
     Method("ts", _ts_cell, _pw_ts, frozenset({FORCE, STRESS}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
