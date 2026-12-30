@@ -2,18 +2,21 @@
 #include "../core/timer.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include <random>
 
 namespace atv_perf
 {
-// Use identical coordinates, charge pattern, neighbor reach and force checks
-// for each generalized Born solvent.
+// Optional displacements break lattice symmetries that cancel force components.
+// Scale one 32-bit draw per axis so the coordinates are reproducible across libraries.
 template <class Solvent>
-void gb_lattice(Session& s, int side)
+void gb_lattice(Session& s, int side, double displacement = 0)
 {
     using namespace ATV;
     if (side < 8 || side > 1290)
         throw UsageError("choose a lattice side in [8,1290]");
     const int n = side * side * side;
+    std::mt19937 rng(42);
+    auto jitter = [&] { return displacement * (rng() * 0x1p-31 - 1); };
     cpu::Frame f(n);
     f.box = cpu::Box::cubic(3 * side);
     for (int i = 0; i < n; ++i)
@@ -23,9 +26,9 @@ void gb_lattice(Session& s, int side)
         f.span(kAtom_type)[i] = i % 2;
         f.span(kAtom_mass)[i] = 12;
         f.span(kAtom_charge)[i] = i % 2 ? 0.4 : -0.4;
-        f.span(kAtom_x)[i] = 1 + 3 * (i % side) + 0.03 * (i % 5);
-        f.span(kAtom_y)[i] = 1 + 3 * (i / side % side);
-        f.span(kAtom_z)[i] = 1 + 3 * layer;
+        f.span(kAtom_x)[i] = 1 + 3 * (i % side) + 0.03 * (i % 5) + jitter();
+        f.span(kAtom_y)[i] = 1 + 3 * (i / side % side) + jitter();
+        f.span(kAtom_z)[i] = 1 + 3 * layer + jitter();
     }
     cpu::Evaluate eval;
     eval.set_units("real");

@@ -33,6 +33,7 @@
 
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
@@ -286,7 +287,7 @@ void bind_density_fitting(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>
            "Fitted matrices: 'none', 'J' or 'JK'.")
         .def_prop_ro(
             "aux_basis", [](const Handle& self) { return aux_basis_name(self.method.aux_basis()); },
-            "Auxiliary basis of fitted HF and RI-MP2.")
+            "Auxiliary basis of fitted HF, RI-MP2, restricted DF-CASCI and DF-UCCSD.")
         .def(
             "set_density_fitting",
             [](Handle& self, const std::string& mode, const std::string& aux_basis) {
@@ -315,7 +316,9 @@ void bind_density_fitting(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>
             nb::arg("mode"), nb::arg("aux_basis") = aux_basis_name(AuxBasis::Def2JKFIT),
             "Use exact integrals ('none', default), fit Coulomb ('J') or fit "
             "Coulomb and exchange ('JK'). Analytic fitted forces require 'JK'. Both fits enable RI-MP2 energies "
-            "for RHF and UHF.");
+            "for RHF and UHF and DF-CASCI energies for RHF. For UHF, 'JK' selects fitted ground-state UCCSD. "
+            "After changing the fit, repeat calc_energy(frame) before using the UHF reference for response "
+            "calculations.");
 }
 
 /// @brief Bind the concrete methods' shared single-point surface.
@@ -1060,6 +1063,56 @@ void bind_scf(nb::module_& m)
             },
             nb::arg("indices"), "Keep only the basis functions of these atoms (zero-based indices).");
 
+    auto solved_symmetry = [](const MethodHandle<RHF>& self) -> const RHF& {
+        if (!self.completed)
+            throw std::runtime_error("A completed RHF calculation is required");
+        return self.method;
+    };
+    rhf.def(
+           "set_symmetry",
+           [](MethodHandle<RHF>& self, const std::string& group, const nb::dict& counts) {
+               std::map<std::string, int> fixed;
+               for (auto [key, value] : counts)
+               {
+                   if (!nb::isinstance<nb::int_>(value) || nb::isinstance<nb::bool_>(value))
+                       throw nb::type_error("Irrep electron counts must be integers");
+                   fixed.emplace(nb::cast<std::string>(key), nb::cast<int>(value));
+               }
+               self.method.set_symmetry(group, std::move(fixed));
+               self.completed = false;
+           },
+           nb::arg("group"), nb::arg("irrep_electrons") = nb::dict(),
+           "Set an Abelian group and optional nonnegative even electron counts. Zero excludes an irrep.")
+        .def(
+            "clear_symmetry",
+            [](MethodHandle<RHF>& self) {
+                self.method.clear_symmetry();
+                self.completed = false;
+            },
+            "Disable symmetry and clear the result.")
+        .def_prop_ro(
+            "symmetry_group", [](const MethodHandle<RHF>& self) { return self.method.symmetry_group(); },
+            "Requested group or None.")
+        .def_prop_ro(
+            "irrep_electrons", [](const MethodHandle<RHF>& self) { return self.method.irrep_electrons(); },
+            "Fixed electron counts.")
+        .def_prop_ro(
+            "irrep_populations",
+            [solved_symmetry](const MethodHandle<RHF>& self) { return solved_symmetry(self).irrep_populations(); },
+            "Converged electron counts.")
+        .def_prop_ro(
+            "orbital_irreps",
+            [solved_symmetry](const MethodHandle<RHF>& self) { return solved_symmetry(self).orbital_irreps(); },
+            "Irrep labels in determinant order.")
+        .def(
+            "irrep_projector",
+            [solved_symmetry](const MethodHandle<RHF>& self, const std::string& name, bool occupied_only) {
+                const xt::xtensor<double, 2> matrix = solved_symmetry(self).irrep_projector(name, occupied_only);
+                return to_matrix_array({matrix.data(), matrix.size()}, matrix.shape(0), matrix.shape(1));
+            },
+            nb::arg("name"), nb::arg("occupied_only") = false,
+            "Return the AO coefficient projector C C.T S as an owned array.");
+
     using ATV::cpu::scf::Counterpoise;
     using ATV::cpu::scf::CounterpoiseResult;
     nb::class_<CounterpoiseResult>(m, "CounterpoiseResult", "Fixed-geometry Boys–Bernardi energies in Hartree.")
@@ -1122,16 +1175,17 @@ void bind_scf(nb::module_& m)
     });
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
     using ATV::cpu::QmmmMechanical;
-    nb::class_<QmmmMechanical, ATV::cpu::Component>(
+    auto mechanical = nb::class_<QmmmMechanical, ATV::cpu::Component>(
         m, "QmmmMechanical",
-        "Vacuum RHF plus shifted LJ and bare Coulomb across atoms.qm. "
+        "Vacuum RHF or RKS plus shifted LJ and bare Coulomb across atoms.qm. "
         "Use with Evaluate and a NeighborList that covers lj_cutoff. "
         "Energies and cutoff follow run units. "
         "Coordinates and classical charges must be finite on every row. "
         "Periodic QM regions must fit in the nearest images around the first "
         "QM atom. Each link uses the nearest MM image to its QM host. "
-        "Link bonds must have nonzero length after imaging.")
-        .def(nb::init<std::vector<ATV::LJTypeCoeff>, double>(), nb::arg("cross_lj"), nb::arg("lj_cutoff"))
+        "Link bonds must have nonzero length after imaging. "
+        "Each vacuum evaluation clears embedding sites on the retained engine.");
+    mechanical.def(nb::init<std::vector<ATV::LJTypeCoeff>, double>(), nb::arg("cross_lj"), nb::arg("lj_cutoff"))
         .def(
             "set_evaluator",
             [](QmmmMechanical& self, MethodHandle<RHF>& engine) { self.set_evaluator_ref(engine.method); },
@@ -1211,6 +1265,18 @@ void bind_scf(nb::module_& m)
                    },
                    nb::arg("basis"), nb::arg("eps") = 78.4, nb::arg("charge") = 0, nb::arg("tol") = 1e-9,
                    nb::arg("max_iter") = 100)
+                .def_prop_ro(
+                    "eps_optical", [](const CPCM& self) { return self.solvent.eps_optical(); },
+                    "Optical dielectric constant (dimensionless), or None at equilibrium.")
+                .def(
+                    "set_nonequilibrium",
+                    [](CPCM& self, const CPCM& reference, double eps_optical) {
+                        self.solvent.set_nonequilibrium(reference.result(), eps_optical);
+                        self.completed = false;
+                    },
+                    nb::arg("reference"), nb::arg("eps_optical"),
+                    "Freeze slow polarization from a converged equilibrium CPCM. Match static eps, radii scale "
+                    "and ordered geometry. Require 1 <= eps_optical <= eps. Solve again for energies only.")
                 .def(
                     "calc_forces",
                     [](CPCM& self, const nb::object& frame) {
@@ -1374,7 +1440,7 @@ void bind_scf(nb::module_& m)
                 "exception.");
     };
     bind_cpcm.operator()<RHF>(
-        "CPCM", "Molecular RHF energies and forces in an equilibrium C-PCM dielectric (x=0). "
+        "CPCM", "Molecular RHF with C-PCM (x=0). Equilibrium energies and forces or vertical energies. "
                 "Each scaled modified Bondi sphere has 302 smoothly switched Gaussian charges. "
                 "The cavity supports H, He, C, N, O, F, Ne, P, S, Cl and Br. Other elements raise ValueError.");
     bind_cpcm.operator()<UHF>(
@@ -1646,32 +1712,6 @@ void bind_scf(nb::module_& m)
         .def_ro("e_corr_mp2", &MP3Result::e_corr_mp2)
         .def_ro("e_corr_mp3", &MP3Result::e_corr_mp3)
         .def_ro("frozen", &MP3Result::frozen);
-    using RMP2 = ATV::cpu::scf::MP2<RHF>;
-    using MP2Handle = ReferenceRun<RMP2, MethodHandle<RHF>>;
-    struct MP2Hessian
-    {
-        MP2Handle& mp2;
-    };
-    nb::class_<MP2Hessian>(m, "MP2Hessian", "Cartesian all-electron RHF-MP2 energy Hessian.")
-        .def(nb::init<MP2Handle&>(), nb::arg("mp2"), nb::keep_alive<1, 2>())
-        .def(
-            "run",
-            [](MP2Hessian& self, const nb::object& frame_obj) {
-                self.mp2.reference.completed = false;
-                auto fref = borrow_molpy_frame(frame_obj);
-                auto work = ATV::cpu::from_molpy(*fref);
-                const auto result = [&] {
-                    nb::gil_scoped_release release;
-                    return ATV::cpu::scf::Hessian<RMP2>{self.mp2.solver}.run(work);
-                }();
-                ATV::cpu::to_molpy(work, *fref);
-                self.mp2.reference.mark_completed();
-                const auto& h = result.hessian;
-                return to_matrix_array(std::span<const double>(h.data(), h.size()), h.shape()[0], h.shape()[1]);
-            },
-            nb::arg("frame"),
-            "Return the symmetric atom-major energy Hessian in eV/Å² and write "
-            "the undisplaced total energy in Frame units.");
     bind_restricted_mp<ATV::cpu::scf::MP3<RHF>, MethodHandle<RHF>>(m, "MP3", "Canonical MP3 on a CPU RHF reference.");
 
     using CC2 = ReferenceRun<ATV::cpu::scf::CC2<RHF>, MethodHandle<RHF>>;
@@ -1743,7 +1783,9 @@ void bind_scf(nb::module_& m)
         .def_ro("ncas", &CASCIResult::ncas)
         .def_ro("nelecas", &CASCIResult::nelecas)
         .def_ro("ncore", &CASCIResult::ncore);
-    nb::class_<RestrictedCASCI>(m, "CASCI", "Dense active-space CI on fixed RHF orbitals.")
+    nb::class_<RestrictedCASCI>(m, "CASCI",
+                                "Dense active-space CI on fixed RHF orbitals. With RHF fitting mode J or JK, "
+                                "reuse its factors for both Coulomb and exchange in the core and active space.")
         .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
         .def(
             "set_n_states", [](RestrictedCASCI& self, int n_states) { self.solver.set_n_states(n_states); },
@@ -2385,6 +2427,18 @@ void bind_scf(nb::module_& m)
         .def_prop_ro("n_beta", [](const MethodHandle<ROHF>& self) { return self.method.n_beta(); });
     bind_single_point(rohf);
 
+    using ROHFStability = ATV::cpu::scf::Stability<ROHF>;
+    using ATV::cpu::scf::ROHFStabilityResult;
+    nb::class_<ROHFStabilityResult>(m, "ROHFStabilityResult", "Lowest real internal ROHF curvature in Hartree.")
+        .def_ro("internal_eigenvalue", &ROHFStabilityResult::internal_eigenvalue)
+        .def_prop_ro("internal_stable", &ROHFStabilityResult::internal_stable);
+    nb::class_<ROHFStability>(m, "ROHFStability", "Internal stability under real shared spatial rotations.")
+        .def(
+            "__init__", [](ROHFStability* self, const MethodHandle<ROHF>& mf) { new (self) ROHFStability(mf.method); },
+            nb::arg("rohf"), nb::keep_alive<1, 2>())
+        .def("run", &ROHFStability::run, nb::call_guard<nb::gil_scoped_release>(),
+             "Analyze the latest converged vacuum ROHF solution with exact J/K. A minimum below -1e-5 Ha is unstable.");
+
     auto bind_casscf = [&m]<class Ref>(const char* name) {
         using CasscfHandle = ReferenceRun<ATV::cpu::scf::CASSCF<Ref>, MethodHandle<Ref>>;
         nb::class_<CasscfHandle>(m, name,
@@ -2431,10 +2485,63 @@ void bind_scf(nb::module_& m)
 
     bind_restricted_mp<ATV::cpu::scf::MP2<UHF>, MethodHandle<UHF>>(
         m, "UMP2", "All-electron UMP2 on UHF. J and JK reuse the fit for energies only [Hartree].", "uhf");
+    using RestrictedMP = ReferenceRun<ATV::cpu::scf::MP2<RHF>, MethodHandle<RHF>>;
+    using UnrestrictedMP = ReferenceRun<ATV::cpu::scf::MP2<UHF>, MethodHandle<UHF>>;
+    struct MP2Hessian
+    {
+        explicit MP2Hessian(RestrictedMP& mp) : reference(&mp) {}
+        explicit MP2Hessian(UnrestrictedMP& mp) : reference(&mp) {}
+        std::variant<RestrictedMP*, UnrestrictedMP*> reference;
+    };
+    nb::class_<MP2Hessian>(m, "MP2Hessian",
+                           "Cartesian all-electron MP2 energy Hessian on RHF or UHF. "
+                           "UHF requires at least one virtual orbital per spin even when the UMP2 energy is available.")
+        .def(nb::init<RestrictedMP&>(), nb::arg("mp2"), nb::keep_alive<1, 2>())
+        .def(nb::init<UnrestrictedMP&>(), nb::arg("mp2"), nb::keep_alive<1, 2>())
+        .def(
+            "run",
+            [](MP2Hessian& self, const nb::object& frame_obj) {
+                const auto result = std::visit(
+                    [&](auto* mp) {
+                        return mp->invoke(frame_obj,
+                                          [&](auto& work) { return ATV::cpu::scf::Hessian{mp->solver}.run(work); });
+                    },
+                    self.reference);
+                const auto& h = result.hessian;
+                return to_matrix_array(std::span<const double>(h.data(), h.size()), h.shape()[0], h.shape()[1]);
+            },
+            nb::arg("frame"),
+            "Return the symmetric atom-major energy Hessian in eV/Å² and write "
+            "the undisplaced total energy in Frame units.");
     bind_restricted_mp<ATV::cpu::scf::MP2<ROHF>, MethodHandle<ROHF>>(
         m, "ROMP2",
         "ROHF MP2 with diagonal doubles by default. Use set_semicanonical(True) for rotated doubles and singles.",
         "rohf");
+
+    using ATV::cpu::scf::ComplexGHF;
+    nb::class_<ComplexGHF>(m, "ComplexGHF",
+                           "Direct complex spinor Hartree-Fock. Use contracted X2C-1e with spin-orbit coupling "
+                           "or x2c=False for a nonrelativistic core. The full molecule is required. "
+                           "Two changes below tol and a current occupied-virtual Fock norm below residual "
+                           "(default sqrt(tol)) are required, both in Hartree. Energy only.")
+        .def(
+            "__init__",
+            [](ComplexGHF* self, const std::string& basis, int charge, double tol, int max_iter, bool x2c,
+               std::optional<double> residual) {
+                new (self) ComplexGHF(basis_from_name(basis), charge, tol, max_iter, x2c, residual);
+            },
+            nb::arg("basis"), nb::arg("charge") = 0, nb::arg("tol") = 1e-10, nb::arg("max_iter") = 80,
+            nb::arg("x2c") = true, nb::arg("residual") = nb::none())
+        .def_prop_ro("basis", [](const ComplexGHF& method) { return ATV::cpu::scf::basis_set_name(method.basis()); })
+        .def_prop_ro("charge", &ComplexGHF::charge)
+        .def_prop_ro("tol", &ComplexGHF::tol)
+        .def_prop_ro("residual_tol", &ComplexGHF::residual_tol)
+        .def_prop_ro("max_iter", &ComplexGHF::max_iter)
+        .def_prop_ro("x2c", &ComplexGHF::x2c)
+        .def_prop_ro("energy", &ComplexGHF::energy, "Last total energy in Hartree.")
+        .def_prop_ro("iterations", &ComplexGHF::iterations)
+        .def("calc_energy", &method_energy<ComplexGHF>, nb::arg("frame"),
+             "Return an EnergyResult in Hartree and write total energy in Frame units.");
 
     using ATV::cpu::scf::Coulomb;
     using ATV::cpu::scf::GHF;
@@ -2620,6 +2727,12 @@ void bind_scf(nb::module_& m)
         "e_tot in its own units. Requires xc='B2PLYP' and SCF convergence.");
     bind_single_point(rks);
     bind_ks_grid(rks);
+
+#if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+    mechanical.def(
+        "set_evaluator", [](QmmmMechanical& self, MethodHandle<RKS>& engine) { self.set_evaluator_ref(engine.method); },
+        nb::arg("engine"), nb::keep_alive<1, 2>(), "Borrow an RKS method and retain it for the coupling lifetime.");
+#endif
 
     using ATV::cpu::NuclearSiteEvaluator;
     using ATV::cpu::QmmmElectrostatic;

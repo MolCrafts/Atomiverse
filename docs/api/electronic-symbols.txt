@@ -91,6 +91,7 @@
 ::: ATV::cpu::scf::CCSD::calc_density
 ::: ATV::cpu::scf::CCSDDensityResult
 ::: ATV::cpu::scf::CCSDResult
+::: ATV::cpu::scf::ComplexGHF
 ::: ATV::cpu::scf::Counterpoise
 ::: ATV::cpu::scf::CounterpoiseResult
 ::: ATV::cpu::scf::CCSDTResult
@@ -149,6 +150,13 @@
 ::: ATV::cpu::scf::QDNEVPT2
 ::: ATV::cpu::scf::QDNEVPT2Result
 ::: ATV::cpu::scf::RHF
+::: ATV::cpu::scf::RHF::clear_symmetry
+::: ATV::cpu::scf::RHF::irrep_electrons
+::: ATV::cpu::scf::RHF::irrep_populations
+::: ATV::cpu::scf::RHF::irrep_projector
+::: ATV::cpu::scf::RHF::orbital_irreps
+::: ATV::cpu::scf::RHF::set_symmetry
+::: ATV::cpu::scf::RHF::symmetry_group
 ::: ATV::cpu::scf::RHF::initial_density
 ::: ATV::cpu::scf::RKS
 ::: ATV::cpu::scf::RKS::grid_electrons
@@ -169,6 +177,8 @@
 ::: ATV::cpu::scf::UHF::initial_density
 ::: ATV::cpu::scf::UKS
 ::: ATV::cpu::scf::WithSolvent
+::: ATV::cpu::scf::WithSolvent::eps_optical
+::: ATV::cpu::scf::WithSolvent::set_nonequilibrium
 ::: ATV::cpu::scf::XDM
 ::: ATV::cpu::semiempirical::AM1
 ::: ATV::cpu::semiempirical::AM1BCCCharges

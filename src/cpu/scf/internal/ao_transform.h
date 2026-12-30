@@ -2,7 +2,6 @@
 #pragma once
 
 #include "atomiverse/cpu/linalg/matrix.h"
-#include <xtensor/generators/xbuilder.hpp>
 #include <xtensor/misc/xmanipulation.hpp>
 
 namespace ATV::cpu::scf::internal

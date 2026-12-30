@@ -233,6 +233,8 @@ class CASCI
     /// @brief Configured number of roots, including the ground state.
     [[nodiscard]] int n_states() const { return n_states_; }
     /// @brief Converge RHF and diagonalize at fixed orbitals.
+    /// With RI-J or RI-JK, reuse the RHF fit for both Coulomb and exchange in
+    /// the core and active Hamiltonian. Otherwise use exact two-electron integrals.
     /// @param frame Geometry [Å]. Energy remains the RHF total in Frame units.
     /// @param ncas Active spatial orbitals.
     /// @param nelecas Active electrons (even, closed-shell).
@@ -463,6 +465,11 @@ class QDNEVPT2
 /// published on `ConvergenceMetrics`, and `AmplitudeConverged` decides.
 /// This type does not assign convergence.
 ///
+/// Molecular all-electron UHF with `RI::JK` uses the same auxiliary basis and
+/// fitted Coulomb and exchange integrals for the reference and ground-state
+/// correlation. UHF with `RI::None` uses exact integrals. Coulomb-only fitting
+/// is unsupported for UCCSD. Spin-flip EOM requires exact integrals.
+///
 /// `ccsd_t` adds the (T) correction. EOM entries stay methods of this object.
 ///
 /// `set_convergence`, `set_max_iter` and `set_diis` control the iteration.
@@ -635,10 +642,11 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     EOMIPCCSDResult cvs_eom_ip_ccsd(Frame& frame, int n_core, int n_states = 1)
         requires std::is_same_v<Method, RHF>;
 
-    /// @brief Restricted all-electron EOM-EA with spatial multiplicities.
-    /// @param frame Geometry in run units, receives the neutral CCSD total.
-    /// @param n_states Lowest real roots, from 1 through v + ov² for o occupied and v virtual orbitals.
-    /// @return E(N+1) − E(N) [eV], neutral energies and right residuals [Ha].
+    /// @brief Vertical electron attachment with all-electron molecular RHF or UHF and exact integrals.
+    /// @param frame Geometry in run units. Receives the parent CCSD total only on success.
+    /// @param n_states Positive number of lowest real roots. RHF counts spatial multiplicities.
+    ///        UHF counts both spin channels in the 1p and 2p1h space, retaining ties.
+    /// @return Signed E(N+1) − E(N) [eV], parent energies and normalized right residuals [Ha].
     EOMEACCSDResult eom_ea_ccsd(Frame& frame, int n_states = 1);
 
     /// @brief EOM-SF-CCSD spin-flip excitations. Not a member of `UHF`.
