@@ -1369,6 +1369,38 @@ void coeff_blocks(const RealMatrix& C, const std::vector<int>& occ, const std::v
 namespace internal
 {
 
+namespace
+{
+// Restricted selectors emit virtual-major pairs. A stable sort by occupied
+// index restores the order used by the unrestricted amplitudes and gradients.
+std::vector<Transition> spin_transitions(const RealVector& eps, const std::vector<int>& occ,
+                                         const std::vector<int>& virt, const TransitionSelection& selection)
+{
+    std::vector<Transition> pairs;
+    if (std::holds_alternative<std::monostate>(selection))
+    {
+        if (occ.size() * virt.size() > 512)
+            throw std::runtime_error("Unrestricted response exceeds dense threshold 512");
+        pairs.reserve(occ.size() * virt.size());
+        for (int i = 0; i < static_cast<int>(occ.size()); ++i)
+        {
+            for (int a = 0; a < static_cast<int>(virt.size()); ++a)
+                pairs.push_back({a, i, eps(virt[a]) - eps(occ[i])});
+        }
+        return pairs;
+    }
+    const RealVector eo = xt::view(eps, xt::keep(occ));
+    const RealVector ev = xt::view(eps, xt::keep(virt));
+    const auto* window = std::get_if<std::array<double, 2>>(&selection);
+    const auto space = window ? TransitionSpace(eo, ev, (*window)[0], (*window)[1], TransitionSpace::Empty::Allow)
+                              : TransitionSpace(eo, ev, std::get<int>(selection));
+    pairs.assign(space.pairs().begin(), space.pairs().end());
+    std::ranges::stable_sort(pairs, {}, &Transition::i);
+    return pairs;
+}
+
+} // namespace
+
 UnrestrictedCasida::UnrestrictedCasida(const SlaterDeterminant& det, const IntegralView& pack, int n_states,
                                        Kernel interaction, TransitionSelection selection, const ExactJK* cache)
     : count(n_states), kernel(interaction)
@@ -1393,33 +1425,10 @@ UnrestrictedCasida::UnrestrictedCasida(const SlaterDeterminant& det, const Integ
     split_occ_virt(fb, occ_b, virt_b);
     if (kernel == Kernel::Coulomb && (occ_a.empty() || occ_b.empty()))
         throw std::runtime_error("UKS response: empty occupied manifold");
-    const auto select = [&](const RealVector& eps, const std::vector<int>& occ, const std::vector<int>& virt) {
-        std::vector<Transition> pairs;
-        if (std::holds_alternative<std::monostate>(selection))
-        {
-            if (occ.size() * virt.size() > 512)
-                throw std::runtime_error("Unrestricted response exceeds dense threshold 512");
-            pairs.reserve(occ.size() * virt.size());
-            for (int i = 0; i < static_cast<int>(occ.size()); ++i)
-            {
-                for (int a = 0; a < static_cast<int>(virt.size()); ++a)
-                    pairs.push_back({a, i, eps(virt[a]) - eps(occ[i])});
-            }
-            return pairs;
-        }
-        if (kernel != Kernel::Coulomb)
-            throw std::invalid_argument("Selected response requires LSDA");
-        const RealVector eo = xt::view(eps, xt::keep(occ));
-        const RealVector ev = xt::view(eps, xt::keep(virt));
-        const auto* window = std::get_if<std::array<double, 2>>(&selection);
-        const auto space = window ? TransitionSpace(eo, ev, (*window)[0], (*window)[1], TransitionSpace::Empty::Allow)
-                                  : TransitionSpace(eo, ev, std::get<int>(selection));
-        pairs.assign(space.pairs().begin(), space.pairs().end());
-        std::ranges::stable_sort(pairs, {}, &Transition::i);
-        return pairs;
-    };
-    alpha_pairs = select(ea, occ_a, virt_a);
-    beta_pairs = select(eb, occ_b, virt_b);
+    if (kernel != Kernel::Coulomb && !std::holds_alternative<std::monostate>(selection))
+        throw std::invalid_argument("Selected response requires LSDA");
+    alpha_pairs = spin_transitions(ea, occ_a, virt_a, selection);
+    beta_pairs = spin_transitions(eb, occ_b, virt_b, selection);
     const auto dim = alpha_pairs.size() + beta_pairs.size();
     if (!dim && std::holds_alternative<std::array<double, 2>>(selection))
         throw std::invalid_argument("TDDFT::rew window contains no transitions");
@@ -1534,10 +1543,13 @@ void UnrestrictedCasida::projected_coulomb(const xt::xtensor<double, 4>& eri, co
     {
         xt::xtensor<double, 2> occupied, virtuals;
         std::vector<std::size_t> index;
-        std::size_t size() const { return occupied.shape(1) * virtuals.shape(1); }
+        [[nodiscard]] std::size_t size() const { return occupied.shape(1) * virtuals.shape(1); }
     };
     const auto compact = [](const RealMatrix& co, const RealMatrix& cv, const std::vector<Transition>& pairs) {
-        std::vector<int> oi(co.shape(1), -1), va(cv.shape(1), -1), o, v;
+        std::vector<int> oi(co.shape(1), -1);
+        std::vector<int> va(cv.shape(1), -1);
+        std::vector<int> o;
+        std::vector<int> v;
         for (const auto& pair : pairs)
         {
             if (oi[pair.i] < 0)
@@ -1617,7 +1629,8 @@ void UnrestrictedCasida::sparse_coulomb(const xt::xtensor<double, 4>& eri, const
         }
     }
     constexpr int tile = 128;
-    std::vector<double> ao(cache ? n * n : 0), slab(cache ? width * tile : 0);
+    std::vector<double> ao(cache ? n * n : 0);
+    std::vector<double> slab(cache ? width * tile : 0);
     auto tmp = RealMatrix::from_shape({tile, dim});
     for (int start = 0; start < stride; start += tile)
     {
@@ -1706,7 +1719,9 @@ internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& de
     RealMatrix alpha = RealMatrix::from_shape({tile, static_cast<std::size_t>(w.na)});
     RealMatrix beta = RealMatrix::from_shape({tile, static_cast<std::size_t>(w.nb)});
     RealMatrix weighted = RealMatrix::from_shape({tile, static_cast<std::size_t>(std::max(w.na, w.nb))});
-    double weights_grid[tile], rho_a[tile], rho_b[tile];
+    double weights_grid[tile];
+    double rho_a[tile];
+    double rho_b[tile];
     double aa[tile];
     double ab[tile];
     double bb[tile];

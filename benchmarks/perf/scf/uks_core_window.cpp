@@ -36,7 +36,8 @@ void alkanal(Session& s, Selection selection)
     atom(6, 0., 0., 0.);
     atom(8, -.64, 1.028, .01);
     atom(1, -.58, -.94, -.02);
-    double x = 0., y = 0.;
+    double x = 0.;
+    double y = 0.;
     for (int j = 1; j < carbons; ++j)
     {
         const bool odd = j % 2 != 0;
