@@ -177,7 +177,9 @@ struct D3MolecularWorkspace
     ~D3MolecularWorkspace();
     /// The copy finds its own neighbors.
     D3MolecularWorkspace(const D3MolecularWorkspace& other);
+    D3MolecularWorkspace(D3MolecularWorkspace&&) noexcept;
     D3MolecularWorkspace& operator=(const D3MolecularWorkspace&) = delete;
+    D3MolecularWorkspace& operator=(D3MolecularWorkspace&&) = delete;
 
     std::vector<int> z;                            ///< Elemental Z per atom.
     std::vector<std::array<double, 3>> pos;        ///< Positions [Bohr].
@@ -215,7 +217,6 @@ struct D3MolecularWorkspace
                   const D3ZeroDamping* zero = nullptr, double width = 0, const LaunchContext* mounted = nullptr,
                   double to_bohr = 1);
 
-  private:
     double s9_ = 0;
     AtmWorkspace atm_;
     struct Neighbors;

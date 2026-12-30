@@ -881,6 +881,7 @@ struct D3MolecularWorkspace::Neighbors
 
 D3MolecularWorkspace::D3MolecularWorkspace() : neighbors_(std::make_unique<Neighbors>()) {}
 D3MolecularWorkspace::~D3MolecularWorkspace() = default;
+D3MolecularWorkspace::D3MolecularWorkspace(D3MolecularWorkspace&&) noexcept = default;
 D3MolecularWorkspace::D3MolecularWorkspace(const D3MolecularWorkspace& other)
     : z(other.z), pos(other.pos), cn(other.cn), dedcn(other.dedcn), weight(other.weight), derivative(other.derivative),
       neighbors_(std::make_unique<Neighbors>())

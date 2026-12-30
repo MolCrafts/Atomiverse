@@ -38,6 +38,7 @@ void gb_lattice(Session& s, int side, double displacement = 0)
     if constexpr (requires { solvent.kappa(); })
     {
         if (s.variant() == "salt")
+        {
             eval.set_evaluator(Solvent{{1.5, 1.7},
                                        {0.8, 0.9},
                                        Solvent::Mode::CutoffPeriodic,
@@ -46,11 +47,16 @@ void gb_lattice(Session& s, int side, double displacement = 0)
                                        13.5,
                                        28.3919551 / (4 * std::numbers::pi),
                                        0.125});
+        }
         else
+        {
             eval.set_evaluator(std::move(solvent));
+        }
     }
     else
+    {
         eval.set_evaluator(std::move(solvent));
+    }
     eval.build();
     Timer timer(s, eval, f, 1);
     timer.warmup();

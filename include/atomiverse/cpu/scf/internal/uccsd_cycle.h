@@ -40,8 +40,6 @@ struct UccsdCycle
     int count = 0;
     std::array<std::vector<double>, depth> amplitudes, errors;
     double gram[depth][depth]{};
-
-  private:
     std::optional<DfUccsd> fitted_;
 };
 } // namespace ATV::cpu::scf::internal

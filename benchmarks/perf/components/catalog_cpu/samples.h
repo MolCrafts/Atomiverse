@@ -2,7 +2,7 @@
 
 #include <vector>
 
-namespace
+namespace atv_perf::component
 {
 /// Even samples of a function, for the tabulated terms.
 struct Samples
@@ -20,4 +20,4 @@ struct Samples
         }
     }
 };
-} // namespace
+} // namespace atv_perf::component
