@@ -269,9 +269,13 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
         fitted_.emplace(factors, solution);
         // Reserve the occupied Fock block, or the larger ring half transform when left is too small.
         if (no > nv)
+        {
             Wmnij.resize(solution.ooov.shape());
+        }
         else
+        {
             Wmnij.resize({No, No, 1, 1});
+        }
     }
     else
     {
