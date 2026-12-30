@@ -15,8 +15,10 @@ ImproperDistance::ImproperDistance(std::vector<double> K2, std::vector<double> K
     if (K2_.empty() || K2_.size() != K4_.size())
         throw std::invalid_argument("ImproperDistance: supply nonempty K2 and K4 tables of equal length");
     for (std::size_t t = 0; t < K2_.size(); ++t)
+    {
         if (!std::isfinite(K2_[t]) || !std::isfinite(K4_[t]))
             throw std::invalid_argument("ImproperDistance: supply finite K2 and K4 at type " + std::to_string(t));
+    }
 }
 
 void ImproperDistance::build(const BuildContext& ctx)
@@ -97,61 +99,67 @@ void ImproperDistance::compute(const LaunchContext& ctx)
     };
 
     md::ForcePass pass(ctx);
-    pass.for_each_chunk(static_cast<int>(cache_.flat.size() / 5),
-                        [&](int chunk, int begin, int end, md::ForceRows rows) {
-                            md::Voigt6 virial;
-                            double energy = 0;
-                            const auto scatter = [&](int i, const Vec3& force) {
-                                rows.fx[i] += force.x();
-                                rows.fy[i] += force.y();
-                                rows.fz[i] += force.z();
-                            };
-                            const auto tally = [&](const Vec3& dr, const Vec3& force) {
-                                virial.add_pair(dr.x(), dr.y(), dr.z(), force.x(), force.y(), force.z());
-                            };
-                            for (int t = begin; t < end; ++t)
-                            {
-                                const int* tuple = cache_.flat.data() + 5ULL * t;
-                                const int a = tuple[0], b = tuple[1], c = tuple[2], d = tuple[3], type = tuple[4];
-                                const Vec3 p = leg(b, a), u = leg(c, b), v = leg(d, b);
-                                const Vec3 m = u.cross(v);
-                                const double h = m.norm_squared();
-                                const double g = p.dot(m);
-                                if (!(h > 0) || !std::isfinite(h) || !std::isfinite(g))
-                                {
-                                    pass.store(chunk, energy, virial, 1);
-                                    return;
-                                }
-                                // Squared height g²/h needs only one division. Its variation
-                                // 2q [m·δp + (p−qm)·δm] includes motion of the plane normal.
-                                const double q = g / h;
-                                const double height2 = g * q;
-                                const double quartic = K4_[type] * height2;
-                                energy += height2 * (K2_[type] + quartic);
-                                if (!ctx.forces_requested && !ctx.stress_requested)
-                                    continue;
-                                const double scale = 2 * q * (K2_[type] + 2 * quartic);
-                                const Vec3 tangent = (p - m * q) * scale;
-                                const Vec3 fa = m * scale;
-                                const Vec3 fc = tangent.cross(v);
-                                const Vec3 fd = u.cross(tangent);
-                                const Vec3 fb = (fa + fc + fd) * -1;
-                                if (ctx.forces_requested)
-                                {
-                                    scatter(a, fa);
-                                    scatter(b, fb);
-                                    scatter(c, fc);
-                                    scatter(d, fd);
-                                }
-                                if (ctx.stress_requested)
-                                {
-                                    tally(p, fb);
-                                    tally(leg(c, a), fc);
-                                    tally(leg(d, a), fd);
-                                }
-                            }
-                            pass.store(chunk, energy, virial);
-                        });
+    const int count = static_cast<int>(cache_.flat.size() / 5);
+    pass.for_each_chunk(count, [&](int chunk, int begin, int end, md::ForceRows rows) {
+        md::Voigt6 virial;
+        double energy = 0;
+        const auto scatter = [&](int i, const Vec3& force) {
+            rows.fx[i] += force.x();
+            rows.fy[i] += force.y();
+            rows.fz[i] += force.z();
+        };
+        const auto tally = [&](const Vec3& dr, const Vec3& force) {
+            virial.add_pair(dr.x(), dr.y(), dr.z(), force.x(), force.y(), force.z());
+        };
+        for (int t = begin; t < end; ++t)
+        {
+            const int* tuple = cache_.flat.data() + 5ULL * t;
+            const int a = tuple[0];
+            const int b = tuple[1];
+            const int c = tuple[2];
+            const int d = tuple[3];
+            const int type = tuple[4];
+            const Vec3 p = leg(b, a);
+            const Vec3 u = leg(c, b);
+            const Vec3 v = leg(d, b);
+            const Vec3 m = u.cross(v);
+            const double h = m.norm_squared();
+            const double g = p.dot(m);
+            if (!(h > 0) || !std::isfinite(h) || !std::isfinite(g))
+            {
+                pass.store(chunk, energy, virial, 1);
+                return;
+            }
+            // Squared height g²/h needs only one division. Its variation
+            // 2q [m·δp + (p−qm)·δm] includes motion of the plane normal.
+            const double q = g / h;
+            const double height2 = g * q;
+            const double quartic = K4_[type] * height2;
+            energy += height2 * (K2_[type] + quartic);
+            if (!ctx.forces_requested && !ctx.stress_requested)
+                continue;
+            const double scale = 2 * q * (K2_[type] + 2 * quartic);
+            const Vec3 tangent = (p - m * q) * scale;
+            const Vec3 fa = m * scale;
+            const Vec3 fc = tangent.cross(v);
+            const Vec3 fd = u.cross(tangent);
+            const Vec3 fb = (fa + fc + fd) * -1;
+            if (ctx.forces_requested)
+            {
+                scatter(a, fa);
+                scatter(b, fb);
+                scatter(c, fc);
+                scatter(d, fd);
+            }
+            if (ctx.stress_requested)
+            {
+                tally(p, fb);
+                tally(leg(c, a), fc);
+                tally(leg(d, a), fd);
+            }
+        }
+        pass.store(chunk, energy, virial);
+    });
     if (pass.extra() != 0 || !std::isfinite(pass.energy()))
         throw std::runtime_error("ImproperDistance: supply finite coordinates and a noncollinear B,C,D plane");
     f.meta.get(kEnergy) += pass.energy();
