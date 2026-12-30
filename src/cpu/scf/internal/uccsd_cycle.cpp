@@ -321,6 +321,7 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
 
     mix();
     count = 0;
+    first_update = true;
     energy();
 }
 
@@ -700,14 +701,9 @@ void UccsdCycle::mix()
     for (size_t k = 0; k < excitations.size(); ++k)
     {
         auto [i, j, a, b, d] = excitations[k];
-        // With sum(c) = 1, extrapolate the differences from the newest
-        // iterate. This avoids amplifying rounding of the common amplitude
-        // when nearly parallel errors give large cancelling coefficients.
-        const double newest = amplitudes[count - 1][k];
-        double delta = 0.;
-        for (int h = 0; h < count - 1; ++h)
-            delta += rhs[h] * (amplitudes[h][k] - newest);
-        const double value = newest + delta;
+        double value = 0;
+        for (int h = 0; h < count; ++h)
+            value += rhs[h] * amplitudes[h][k];
         if (j < 0)
         {
             solution.t1(i, a) = value;
@@ -718,8 +714,12 @@ void UccsdCycle::mix()
             t2(j, i, a, b) = t2(i, j, b, a) = -value;
         }
     }
-    if (history == 1)
+    // Use the first CC iterate as the origin for Pulay differences.
+    // The initial perturbative guess is not a CC iterate and including
+    // its increment can stall extrapolation in nearly degenerate spaces.
+    if (history == 1 || first_update)
     {
+        first_update = false;
         count = 0;
     }
     else if (count == history)

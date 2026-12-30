@@ -136,6 +136,9 @@ TEST_F(UccsdCycle, MixRecyclesOnlyTheRequestedHistory)
     internal::UccsdCycle cycle(ints.view(), det, 0., 2);
     cycle.update();
     cycle.mix();
+    EXPECT_EQ(cycle.count, 0);
+    cycle.update();
+    cycle.mix();
     cycle.update();
     cycle.mix();
     // Even a singular two-vector history must leave room for the next update.
@@ -147,6 +150,9 @@ TEST_F(UccsdCycle, MixRecyclesOnlyTheRequestedHistory)
 TEST_F(UccsdCycle, MixDropsSingularHistory)
 {
     internal::UccsdCycle cycle(ints.view(), det, 0., 8);
+    cycle.update();
+    cycle.mix();
+    EXPECT_EQ(cycle.count, 0);
     cycle.update();
     cycle.mix();
     cycle.update();

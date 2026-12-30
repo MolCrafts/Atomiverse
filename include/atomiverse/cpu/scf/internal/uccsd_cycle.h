@@ -54,6 +54,7 @@ struct UccsdCycle
     static constexpr int depth = AmplitudeIteration::max_diis_history;
     int history; ///< Vectors in the extrapolation, 1 without DIIS.
     int count = 0;
+    bool first_update = false;
     std::array<std::vector<double>, depth> amplitudes, errors;
     double gram[depth][depth]{};
 };
