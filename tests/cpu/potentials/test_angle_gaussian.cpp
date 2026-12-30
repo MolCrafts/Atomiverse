@@ -105,8 +105,10 @@ TEST_F(AngleGaussian, LaunchFoldedAngleProjectsToZero)
     angle.launch({ctx, frame, 0, 0, true, true});
     EXPECT_DOUBLE_EQ(frame.meta.get(kEnergyAngle), 2 + 0.5 * std::log(std::numbers::pi / 2));
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < 3; ++i)
             EXPECT_EQ(frame.span(key)[i], 0);
+    }
     for (double value : frame.meta.get(kStress))
         EXPECT_EQ(value, 0);
 }

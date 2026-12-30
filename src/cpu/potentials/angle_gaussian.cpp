@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 namespace ATV::cpu
@@ -23,8 +25,10 @@ AngleGaussian::AngleGaussian(std::vector<double> temperature, std::vector<std::v
         for (const auto& [area, width, center] : peaks_[t])
         {
             if (!std::isfinite(area) || area <= 0 || !std::isfinite(width) || width <= 0 || !std::isfinite(center))
+            {
                 throw std::invalid_argument(
                     "AngleGaussian: supply finite centers and positive finite areas and widths");
+            }
             const double inverse = 1 / width;
             const double limit = std::max(std::abs(center), std::abs(std::numbers::pi - center)) * inverse;
             if (!std::isfinite(2 * limit * limit) || !std::isfinite(limit * inverse))
@@ -56,37 +60,84 @@ void AngleGaussian::compute(const LaunchContext& ctx)
     // scaled sums are S and -S'/4 in the same units. Updating both costs one
     // exponential per additional peak, even when every absolute weight underflows.
     std::atomic<bool> overflow{false};
-    internal::angle_loop(ctx, cache_, rows_.size(), "AngleGaussian", [&]<bool Gradient>(int type, double c) {
-        const auto& row = rows_[type];
-        const double theta = std::acos(c);
-        const auto& first = coefficients_[row.begin];
-        const double x = (theta - first.center) * first.inverse_width;
-        double m = first.log_height - 2 * x * x;
-        double sum = 1;
-        double moment = Gradient ? x * first.inverse_width : 0.;
-        for (auto i = row.begin + 1; i < row.end; ++i)
-        {
-            const auto& peak = coefficients_[i];
-            const double d = (theta - peak.center) * peak.inverse_width;
-            const double log_weight = peak.log_height - 2 * d * d;
-            const double z = std::exp(-std::abs(log_weight - m));
-            const bool larger = log_weight > m;
-            sum = larger ? sum * z + 1 : sum + z;
-            if constexpr (Gradient)
+    auto law = [&]<bool Gradient, class T>(auto type, T c) {
+        using std::abs;
+        using std::acos;
+        using std::exp;
+        using std::log;
+        using std::max;
+        using std::sqrt;
+        const T theta = acos(c);
+        std::size_t count = 0;
+        const T tau = [&] {
+            if constexpr (std::is_same_v<T, double>)
             {
-                const double q = d * peak.inverse_width;
-                moment = larger ? moment * z + q : moment + z * q;
+                const auto& row = rows_[type];
+                count = row.end - row.begin;
+                return row.tau;
             }
-            m = std::max(m, log_weight);
+            else
+            {
+                alignas(T) double values[T::size];
+                for (std::size_t lane = 0; lane < T::size; ++lane)
+                {
+                    const auto& row = rows_[type[lane]];
+                    count = std::max(count, row.end - row.begin);
+                    values[lane] = row.tau;
+                }
+                return T::load_aligned(values);
+            }
+        }();
+        auto contribution = [&](std::size_t i) {
+            T height, inverse, center;
+            if constexpr (std::is_same_v<T, double>)
+            {
+                const auto& peak = coefficients_[rows_[type].begin + i];
+                height = peak.log_height;
+                inverse = peak.inverse_width;
+                center = peak.center;
+            }
+            else
+            {
+                // Short rows contribute exactly zero beyond their last peak.
+                alignas(T) double h[T::size], w[T::size], x[T::size];
+                for (std::size_t lane = 0; lane < T::size; ++lane)
+                {
+                    const auto& row = rows_[type[lane]];
+                    const Peak peak = i < row.end - row.begin ? coefficients_[row.begin + i]
+                                                              : Peak{-std::numeric_limits<double>::infinity(), 0., 0.};
+                    h[lane] = peak.log_height;
+                    w[lane] = peak.inverse_width;
+                    x[lane] = peak.center;
+                }
+                height = T::load_aligned(h);
+                inverse = T::load_aligned(w);
+                center = T::load_aligned(x);
+            }
+            const T d = (theta - center) * inverse;
+            return std::pair{height - 2. * d * d, Gradient ? d * inverse : T(0.)};
+        };
+        auto [m, moment] = contribution(0);
+        T sum(1.);
+        for (std::size_t i = 1; i < count; ++i)
+        {
+            const auto [weight, q] = contribution(i);
+            const T z = exp(-abs(weight - m));
+            const auto larger = weight > m;
+            sum = xsimd::select(larger, sum * z + 1., sum + z);
+            if constexpr (Gradient)
+                moment = xsimd::select(larger, moment * z + q, moment + z * q);
+            m = max(m, weight);
         }
-        const double energy = -row.tau * (m + std::log(sum));
-        double slope = 0;
+        const T energy = -tau * (m + log(sum));
+        T slope(0.);
         if constexpr (Gradient)
-            slope = -row.tau * (moment / sum) * 4 / std::max(0.001, std::sqrt(1 - c * c));
-        if (!std::isfinite(energy) || !std::isfinite(slope))
+            slope = -tau * (moment / sum) * 4. / max(T(0.001), sqrt(1. - c * c));
+        if (!xsimd::all(xsimd::isfinite(energy)) || !xsimd::all(xsimd::isfinite(slope)))
             overflow.store(true, std::memory_order_relaxed);
         return std::pair{energy, slope};
-    });
+    };
+    internal::angle_loop(ctx, cache_, rows_.size(), "AngleGaussian", law);
     if (overflow.load(std::memory_order_relaxed))
         throw std::overflow_error("AngleGaussian: energy or angular derivative exceeds double precision");
 }
