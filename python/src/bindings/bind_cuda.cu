@@ -1204,6 +1204,8 @@ void bind_cuda(nb::module_& m)
             "set_integrator",
             [](CudaMdHandle& self, const ATV::md::NvtSllodSpec& p) {
                 self.require_configurable();
+                if (p.psllod)
+                    throw std::invalid_argument("NvtSllod: use CPU MD for psllod=True");
                 self.driver.set_integrator(
                     cuda::md::NvtSllod{p.temperature_K, p.tau, p.dt, p.rate, p.direction, p.tchain});
             },

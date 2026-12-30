@@ -331,3 +331,4 @@ md.lj-mixing-evaluate,cpu,"238,328 atoms, sixthpower, one force evaluation",1,AM
 md.lj-mixing-long,cpu,"46,656 atoms, sixthpower, PPPM 64³, 100 NVE steps",1,AMD EPYC 9655 96-Core Processor,3.49002,LAMMPS 22 Jul 2025 Update 4,8.81894,2.53,1a5e96972,2026-12-29
 md.lj-mixing-long-evaluate,cpu,"85,184 atoms, sixthpower, PPPM 64³, one force evaluation",1,AMD EPYC 9655 96-Core Processor,0.123363,LAMMPS 22 Jul 2025 Update 4,0.1986,1.61,95d636ceb,2026-12-30
 scf.cvs-ip-adc2x,cpu,"20 waters, STO-3G, 20 core orbitals, 3 roots",1,AMD EPYC 9655 96-Core Processor,48.4983,PySCF 2.15.1,72.062,1.49,7e36249c4,2026-12-29
+md.sllod-psllod,cpu,"46656 LJ atoms, x erate .01, p-SLLOD, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.656393,LAMMPS 2025.7.22.4.0,1.62685,2.48,1473e5435,2026-12-30
