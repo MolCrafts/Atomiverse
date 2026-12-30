@@ -16,6 +16,7 @@
 #include "result_array.h"
 
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -115,6 +116,30 @@ ATV::semiempirical::NDDOResult run_am1(cpu::semiempirical::AM1& method, const nb
     return method_energy(method, frame_obj);
 }
 
+template <class Class>
+void bind_cell_stress(Class& cls)
+{
+    cls.def(
+        "calc_stress",
+        [](Class::Type& self, nb::object frame_obj) {
+            require_no_launcher();
+            auto fref = borrow_molpy_frame(std::move(frame_obj));
+            auto work = cpu::from_molpy(*fref);
+            std::array<double, 6> stress{};
+            {
+                nb::gil_scoped_release release;
+                stress = self.calc_stress(work);
+            }
+            publish_energy(work, *fref);
+            return stress;
+        },
+        nb::arg("frame"),
+        "Write energy, charges and extensive virial in Frame units. "
+        "Return intensive stress (xx, yy, zz, xy, xz, yz) in the "
+        "Frame pressure unit (eV/A^3 for electronic units). "
+        "Shear components are tensor entries at Gamma and on supported k meshes.");
+}
+
 /// @brief Convergence, iteration cap and mixing of an SCC method.
 template <class Class>
 void bind_scc_controls(Class& cls)
@@ -148,6 +173,16 @@ void bind_gfn1(nb::module_& m, const char* name, const char* device)
     bind_last_results(cls);
     bind_last_scc(cls);
     bind_last_thermal(cls);
+    if constexpr (std::is_same_v<Method, cpu::semiempirical::GFN1>)
+    {
+        cls.def(
+               "last_orbital_energies",
+               [](const Method& method) { return to_vector_array(method.last_orbital_energies()); },
+               "Owned copy of all accepted spatial levels in ascending order [eV]. Empty before success, "
+               "after failure or after an SCC control change.")
+            .def("last_homo_lumo_gap", &Method::last_homo_lumo_gap,
+                 "Gap [eV] at the integer alpha count before smearing. NaN without a spectrum or frontier pair.");
+    }
 }
 
 template <class AM1BCCCharges>
@@ -295,7 +330,7 @@ void bind_semiempirical(nb::module_& m)
 
     nb::class_<GFN0, cpu::Component> gfn0(
         m, "GFN0",
-        "Non-SCC GFN0-xTB for isolated H/C/N/O molecules with restricted "
+        "Non-SCC GFN0-xTB for isolated H/C/N/O/P/S molecules with restricted "
         "integer occupations at 0 K. Set multiplicity to one plus the number of unpaired electrons. Every evaluation "
         "replaces the atom charges with Hamiltonian EEQ charges (e).");
     gfn0.def(nb::init<int, int>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1)
@@ -331,14 +366,6 @@ void bind_semiempirical(nb::module_& m)
     bind_last_results(ipea);
     bind_last_scc(ipea);
 
-    using cpu::semiempirical::GFN2;
-    nb::class_<GFN2, cpu::Component> gfn2(m, "GFN2", "Closed-shell molecular GFN2-xTB for H/C/N/O/F.");
-    gfn2.def(nb::init<int>(), nb::arg("charge") = 0).def_prop_ro("charge", &GFN2::charge, "Net molecular charge [e].");
-    bind_scc_controls(gfn2);
-    bind_entries(gfn2);
-    bind_last_results(gfn2);
-    bind_last_scc(gfn2);
-
     // ── SCC-DFTB2 ─────────────────────────────────────────────────────
     nb::enum_<DftbBoundary>(m, "DftbBoundary",
                             "Cluster or lattice Hamiltonian — an isolated molecule or a "
@@ -354,6 +381,18 @@ void bind_semiempirical(nb::module_& m)
                "3-D lattice: image-summed H0/S/repulsive and, for SCC only, an Ewald-summed "
                "charge kernel.");
 
+    using cpu::semiempirical::GFN2;
+    nb::class_<GFN2, cpu::Component> gfn2(
+        m, "GFN2", "Closed-shell H/C/N/O/F GFN2-xTB. Lattice mode requires a neutral 3D periodic cell at Gamma.");
+    gfn2.def(nb::init<int, DftbBoundary>(), nb::arg("charge") = 0, nb::arg("boundary") = DftbBoundary::cluster)
+        .def_prop_ro("boundary", &GFN2::boundary)
+        .def_prop_ro("charge", &GFN2::charge, "Net molecular charge [e].");
+    bind_scc_controls(gfn2);
+    bind_entries(gfn2);
+    bind_cell_stress(gfn2);
+    bind_last_results(gfn2);
+    bind_last_scc(gfn2);
+
     nb::enum_<DftbSkSet>(m, "DftbSkSet",
                          "Which static Slater-Koster parameter set DFTB2 / "
                          "DFTB3 uses. Both mio and 3ob are transcribed into "
@@ -365,8 +404,8 @@ void bind_semiempirical(nb::module_& m)
                "DFTB.org mio-1-1 H/C/N/O — onsite energies, Hubbard U, the "
                "two-centre grids and the spline repulsive.")
         .value("threeob", DftbSkSet::ThreeOb,
-               "DFTB.org 3ob-3-1 organic CHNO. DFTB2 accepts neutral closed-shell "
-               "clusters and fully periodic Gamma cells at zero temperature.");
+               "DFTB.org 3ob-3-1 organic CHNO. DFTB2 accepts closed-shell molecules and ions, "
+               "and neutral closed-shell Gamma cells at zero temperature.");
 
     nb::class_<DftbOnsiteIntegral>(
         m, "DftbOnsiteIntegral",
@@ -475,7 +514,8 @@ void bind_semiempirical(nb::module_& m)
             nb::arg("periodic") = DftbD3{}.periodic, nb::arg("three_body") = DftbD3{}.three_body,
             nb::arg("cutoff") = DftbD3{}.cutoff, nb::arg("s6") = DftbD3{}.s6, nb::arg("s8") = DftbD3{}.s8,
             nb::arg("a1") = DftbD3{}.a1, nb::arg("a2") = DftbD3{}.a2)
-        .def_ro("periodic", &DftbD3::periodic, "Sum over the images of an orthorhombic box.")
+        .def_ro("periodic", &DftbD3::periodic,
+                "Sum all images within the cutoff in a fully periodic cell, including triclinic cells.")
         .def_ro("three_body", &DftbD3::three_body, "Include Axilrod-Teller-Muto triples (s9=1).")
         .def_ro("cutoff", &DftbD3::cutoff, "Pair cutoff [Å]. CN and ATM edges are capped at 40 Bohr.")
         .def_ro("s6", &DftbD3::s6, "C6 scale (dimensionless).")
@@ -483,27 +523,6 @@ void bind_semiempirical(nb::module_& m)
         .def_ro("a1", &DftbD3::a1, "BJ radius scale (dimensionless).")
         .def_ro("a2", &DftbD3::a2, "BJ radius offset [Bohr].");
     bind_monkhorst_pack(m);
-    auto bind_stress = []<class Method, class... Bases>(nb::class_<Method, Bases...>& cls) {
-        cls.def(
-            "calc_stress",
-            [](Method& self, nb::object frame_obj) {
-                require_no_launcher();
-                auto fref = borrow_molpy_frame(std::move(frame_obj));
-                auto work = cpu::from_molpy(*fref);
-                std::array<double, 6> stress{};
-                {
-                    nb::gil_scoped_release release;
-                    stress = self.calc_stress(work);
-                }
-                publish_energy(work, *fref);
-                return stress;
-            },
-            nb::arg("frame"),
-            "Write energy, charges and extensive virial in Frame units. "
-            "Return intensive stress (xx, yy, zz, xy, xz, yz) in the "
-            "Frame pressure unit (eV/A^3 for electronic units). "
-            "Shear components are tensor entries at Gamma and on k meshes.");
-    };
     nb::class_<DFTB0, cpu::Component> dftb0(
         m, "DFTB0", "Neutral closed-shell mio-1-1 tight binding. A lattice requires a global gap above 1e-8 Hartree.");
     dftb0.def(nb::init<DftbBoundary>(), nb::arg("boundary") = DftbBoundary::cluster)
@@ -525,7 +544,7 @@ void bind_semiempirical(nb::module_& m)
             "Sampled k points by ascending band, in Frame energy units.");
     bind_entries(dftb0);
     bind_last_results(dftb0);
-    bind_stress(dftb0);
+    bind_cell_stress(dftb0);
 
     // No Python base: DFTB2's cpu::Component base is not its first base
     // (Driver<scc::Phase> is), and the binding's base cast applies no pointer
@@ -549,9 +568,12 @@ void bind_semiempirical(nb::module_& m)
              "spin multiplicity 2S+1 and electronic_temperature [K]. A "
              "declared cell counts as a lattice, so an isolated molecule must "
              "say boundary=cluster. A positive temperature needs a "
-             "closed-shell cluster. Threeob requires a neutral closed shell. Its lattice "
-             "uses undamped second-order SCC at Gamma and needs a NeighborList in a driver.")
-        .def_prop_ro("neighbor_cutoff", &DFTB2::neighbor_cutoff, "Required periodic 3ob neighbor cutoff [Å].")
+             "closed-shell cluster. For threeob, positive charge removes electrons and negative charge "
+             "adds them. The singlet count must be even and fit the basis. At positive temperature "
+             "the energy and forces use the Mermin free energy. A threeob lattice must be neutral "
+             "and closed-shell at 0 K. It uses undamped second-order SCC at Gamma and needs a "
+             "NeighborList in a driver.")
+        .def_prop_ro("neighbor_cutoff", &DFTB2::neighbor_cutoff, "Maximum periodic 3ob and D3 cutoff [Å].")
         .def_prop_ro("sk_set", &DFTB2::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("boundary", &DFTB2::boundary, "Cluster or lattice Hamiltonian (see DftbBoundary).")
         .def_prop_ro("charge", &DFTB2::charge, "Net molecular charge [e].")
@@ -634,11 +656,11 @@ void bind_semiempirical(nb::module_& m)
         .def("last_e_disp", &DFTB2::last_e_disp, "D3(BJ) energy including optional ATM; 0 without a correction.")
         .def("last_stress", &DFTB2::last_stress,
              "Intensive cell stress of the last evaluation as returned by "
-             "stress(frame). Zero when stress was not requested.")
+             "calc_stress(frame). Zero when stress was not requested.")
         .def("last_mulliken_spin", &DFTB2::last_mulliken_spin,
              "Per-atom Mulliken spin population m = N_alpha - N_beta [e].");
     bind_scc_controls(dftb2);
-    bind_stress(dftb2);
+    bind_cell_stress(dftb2);
     bind_entries(dftb2);
     bind_last_results(dftb2);
     bind_last_scc(dftb2);
@@ -646,11 +668,14 @@ void bind_semiempirical(nb::module_& m)
 
 #ifdef ATV_HAS_POTENTIALS
     using cpu::QmmmOniom;
-    nb::class_<QmmmOniom, cpu::Component> oniom(m, "QmmmOniom",
-                                                "Mechanical ONIOM. Supply LJTypeCoeff pairs or diagonals and a common "
-                                                "cutoff in run units, which the NeighborList of the driver "
-                                                "must cover. The optional truncated Coulomb terms require "
-                                                "atoms.charge. The fixed atoms.qm mask selects the vacuum model.");
+    nb::class_<QmmmOniom, cpu::Component> oniom(
+        m, "QmmmOniom",
+        "Mechanical ONIOM. Supply LJTypeCoeff pairs or diagonals and a common "
+        "cutoff in run units, which the NeighborList of the driver "
+        "must cover. The optional truncated Coulomb terms require "
+        "atoms.charge. The fixed atoms.qm mask selects the vacuum model. "
+        "In a fixed periodic cell keep each molecular layer compact about its "
+        "first atom. Link bonds use nearest images. No cell virial or lattice sum.");
     oniom
         .def(nb::init<std::vector<LJTypeCoeff>, double, bool>(), nb::arg("coeffs"), nb::arg("cutoff"),
              nb::arg("with_coulomb") = false)

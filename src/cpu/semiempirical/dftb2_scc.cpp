@@ -409,6 +409,13 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
 {
     const int n_at = f.nlocal();
     const int* type = f.span(kAtom_atomic_number).data();
+    // The SK and Ewald image bounds assume central-cell positions. Direct
+    // calls can start many cells away. Keep the caller's image flags intact.
+    if (periodic && !host && !positions)
+    {
+        copy_positions(f);
+        positions = &probe_positions;
+    }
     const StorageReal* x = positions ? (*positions)[0].data() : f.span(kAtom_x).data();
     const StorageReal* y = positions ? (*positions)[1].data() : f.span(kAtom_y).data();
     const StorageReal* z = positions ? (*positions)[2].data() : f.span(kAtom_z).data();

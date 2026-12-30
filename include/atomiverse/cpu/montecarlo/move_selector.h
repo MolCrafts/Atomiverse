@@ -193,6 +193,13 @@ class MoveSelector : public cpu::Mover
             std::rethrow_exception(failure);
     }
 
+    /// @brief Check all children, including nested selectors.
+    /// @return True if any child can insert or delete atoms.
+    [[nodiscard]] bool changes_population() const override
+    {
+        return std::ranges::any_of(children_, [](const auto& entry) { return entry.second->changes_population(); });
+    }
+
     [[nodiscard]] bool changes_connectivity() const override
     {
         return std::ranges::any_of(children_, [](const auto& entry) { return entry.second->changes_connectivity(); });

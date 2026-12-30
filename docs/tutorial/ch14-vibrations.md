@@ -193,8 +193,10 @@ print(cv, cp)  # Hartree/K per molecule
 ```
 
 Supply a finite symmetric float64 matrix in eV/Å² with xyz coordinates
-grouped by atom. The driver looks up IUPAC 2013 masses by atomic number
-(H through Ar) and projects out rigid motions. Divide each atom's three
+grouped by atom. The driver projects out rigid motions and uses
+[IUPAC 2013](https://doi.org/10.1515/pac-2015-0305) isotope-averaged masses
+from `atomic_number` (Z = 1–42, 44–60, 62–83 or 90–92). It ignores the
+`mass` column. Divide each atom's three
 rows of a mass-weighted mode by the square root of its mass in amu to get
 Cartesian displacements. This path skips force evaluation and the usual
 thermochemistry pass. The stored zeros for energy and entropy are placeholders.
@@ -536,7 +538,7 @@ K=\frac{\pi N_A e^2}{3(4\pi\epsilon_0)c^2 m_u\,1000}.
 
 The factor of three averages orientations. With [CODATA 2014](https://doi.org/10.1103/RevModPhys.88.035009),
 \(K\approx974.8801263\) for slopes in e per square root of u.
-Use standard masses from atomic numbers (H through Ar). The projection
+Use the same standard weights as for the Hessian. The projection
 applies the inverse square roots once, so pass the original mass-weighted
 columns without any frequency or reduced-mass factor.
 

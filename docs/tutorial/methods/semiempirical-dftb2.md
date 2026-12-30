@@ -34,8 +34,8 @@ leaves the energy unchanged and needs at least 1.25 times fewer SCC iterations.
 
 ## Three-body dispersion
 
-Pass `DftbD3()` to `set_dispersion` for the two-body D3(BJ) correction. Set its
-`three_body` field to include Axilrod–Teller–Muto triples in the energy, forces
+Pass `DftbD3()` to `set_dispersion` for the two-body D3(BJ) correction. Pass
+`three_body=True` to include Axilrod–Teller–Muto triples in the energy, forces
 and stress. There is no dispersion by default. The correction depends only on geometry,
 so it leaves the SCC charges unchanged.
 
@@ -62,10 +62,29 @@ forces = d.calc_forces(frame)
 print(d.last_e_disp())  # BJ plus ATM, eV
 ```
 
-For periodic water construct the method with
-`boundary=atv.semiempirical.DftbBoundary.lattice` and set the `periodic` field of
-`DftbD3`. The image sum requires an
-orthorhombic box. The pair cutoff in Å also bounds coordination numbers
+For periodic water, set the Hamiltonian boundary and the dispersion boundary
+independently. Continue with the same water molecule in a skew cell. The
+columns of the matrix are lattice vectors in Å.
+
+```python
+cell = [[5.1, 0.77, -0.36], [0.0, 5.45, 0.53], [0.0, 0.0, 5.8]]
+frame.box = molpy.Box(molpy.core.Cell.matrix(cell))
+se = atv.semiempirical
+d = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.lattice)
+d.set_dispersion(se.DftbD3(periodic=True, three_body=True, cutoff=22 * 0.529177210903))
+forces = d.calc_forces(frame)
+stress = d.calc_stress(frame)  # xx, yy, zz, xy, xz, yz in eV/Å³
+print(d.last_e_disp(), stress)
+```
+
+Periodic dispersion requires three periodic axes with finite positive face
+heights. It counts every image within range, including nonzero translations
+of the same atom. Standalone calls build their own list without moving the
+atoms in the supplied Frame. In a driver, register a neighbor list covering
+`d.neighbor_cutoff` converted from Å to the run's length unit. Keep all atoms
+on one process. With periodic 3ob and periodic D3 together, this range is
+the larger of the two cutoffs.
+The pair cutoff in Å also bounds coordination numbers
 and all three triangle edges. These have an additional 40 Bohr cap. Match `Cutoff` in
 DFTB+ to the pair distance in Bohr and set `CutoffCN` to the capped value. The default is about 49.85 Å.
 Check cutoff convergence carefully because the number of candidate triples
@@ -409,6 +428,45 @@ DFTB+ takes about 0.12 s for this molecule (single core, release).
 - Related narrative: [ch17-semiempirical-am1](../ch17-semiempirical-am1.md)
   (NDDO/AM1, a different family).
 
+## Molecular ions with 3ob {#ionic-3ob}
+
+Set `boundary=se.DftbBoundary.cluster` and give the total charge in elementary
+charges. Positive charge removes electrons. Negative charge adds them.
+For example, HCOO⁻ has 17 neutral valence electrons and gains one to
+make nine occupied orbitals at 0 K.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+se = atv.semiempirical
+xyz = np.array([[0, 0, 0], [1.22, 0.08, 0.03], [-0.61, 1.12, -0.04], [-0.58, -0.94, 0.08]])
+atoms = {"atomic_number": np.array([6, 8, 8, 1], dtype=np.uint32)}
+for axis, column in zip("xyz", xyz.T, strict=True):
+    atoms[axis] = column.copy()
+frame = molpy.Frame({"atoms": atoms})
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+method = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.cluster, charge=-1)
+method.set_convergence(1e-11)
+method.set_max_iter(300)
+forces = method.calc_forces(frame)
+print(method.last_energy(), forces)  # eV and eV/Å
+print(method.last_charges().sum(), method.last_electron_count())  # −1 and 18
+```
+
+For H, C, N and O the neutral valences are 1, 4, 5 and 6. The singlet
+electron count \(N = \sum_A v_A - Q\) must be even and between zero and
+twice the number of orbitals, inclusive. The initial populations scale
+with valence to sum to \(N\). The gross charge \(q_A = v_A - p_A\) uses the
+original neutral valence and the converged Mulliken population \(p_A\).
+
+Set `electronic_temperature` in kelvin at construction for Fermi filling.
+At fixed charge and temperature, `last_energy()` gives the free energy
+\(F = U - TS\) and forces are its negative gradient. Read \(U\) with
+`last_internal_energy()`.
+
 ## Periodic 3ob {#periodic-3ob}
 
 Use a fully periodic cell of positive volume, with lattice vectors in
@@ -461,7 +519,7 @@ in eV, equal to stress times volume. With a driver, `last_stress()` uses
 the run pressure unit (bar for `metal`, Pa for `electron`). The Frame
 virial uses the run energy unit (eV or Hartree, respectively).
 
-Set the Ewald parameters before reading `method.neighbor_cutoff`. Both
+Set the Ewald and dispersion parameters before reading `method.neighbor_cutoff`. Both
 the Ewald cutoff and this required range are in Å. Supply the neighbor
 list cutoff and skin in the driver's length unit. Here 15.75 Å is
 about 29.76 Bohr, so a 30 Bohr list covers the interactions without
@@ -986,7 +1044,7 @@ print(d.last_internal_energy() - d.last_e_rep() - d.last_e_disp())
 
 The default 0 K retains integer filling. Positive temperatures require an
 even electron count, singlet multiplicity, cluster boundary and Γ sampling.
-Use mio or neutral threeob. Periodic dispersion, shell spin, +U and TD-DFTB
+Use mio or threeob, including [molecular ions](#ionic-3ob). Periodic dispersion, shell spin, +U and TD-DFTB
 are incompatible with thermal filling. Molecular D3 contributes equally to
 both energies. Restricted Γ occupations include both spins and sum to
 `last_electron_count()`. Entropy is in units of Boltzmann's constant.
