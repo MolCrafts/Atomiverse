@@ -80,7 +80,8 @@ void for_each_wavevector(const GInfo& g, Operation apply)
 
 } // namespace
 
-std::array<std::vector<double>, 3> gradient(const UniformGrid& grid, const std::vector<double>& f)
+std::array<std::vector<double>, 3> gradient(const UniformGrid& grid, const std::vector<double>& f,
+                                            std::array<std::vector<double>, 3> out)
 {
     const GInfo g = make_ginfo(grid);
     R2cFft& fft = R2cFft::for_shape(g.n0, g.n1, g.n2);
@@ -112,7 +113,6 @@ std::array<std::vector<double>, 3> gradient(const UniformGrid& grid, const std::
     });
     fft.execute_many_c2r(); // c_many -> r_many (= N * grad_d)
 
-    std::array<std::vector<double>, 3> out;
     const double inv_n = 1.0 / static_cast<double>(g.ntot);
     for (int d = 0; d < 3; ++d)
     {
@@ -126,7 +126,8 @@ std::array<std::vector<double>, 3> gradient(const UniformGrid& grid, const std::
     return out;
 }
 
-std::vector<double> divergence(const UniformGrid& grid, const std::array<std::vector<double>, 3>& v)
+std::vector<double> divergence(const UniformGrid& grid, const std::array<std::vector<double>, 3>& v,
+                               std::vector<double> out)
 {
     const GInfo g = make_ginfo(grid);
     R2cFft& fft = R2cFft::for_shape(g.n0, g.n1, g.n2);
@@ -157,7 +158,7 @@ std::vector<double> divergence(const UniformGrid& grid, const std::array<std::ve
     });
     fft.execute_c2r_alt(); // acc -> rout (= N * div v)
 
-    std::vector<double> out(static_cast<std::size_t>(g.ntot));
+    out.resize(static_cast<std::size_t>(g.ntot));
     const double inv_n = 1.0 / static_cast<double>(g.ntot);
 #pragma omp parallel for schedule(static)
     for (long i = 0; i < g.ntot; ++i)

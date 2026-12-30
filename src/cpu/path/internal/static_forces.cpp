@@ -15,11 +15,34 @@ namespace ATV::cpu::path::internal
 StaticForces::Session::Session(StaticForces& forces, const Frame& like) : forces_(&forces)
 {
     forces.build();
-    // The previous copy is released only now, after its components.
-    forces.frame_.emplace(like);
-    const auto tags = std::as_const(like).span(kAtom_tag);
-    forces.tags_.assign(tags.data(), tags.data() + like.nlocal());
-    forces.setup_pass(*forces.frame_);
+    forces.setup_pass(forces.prepare_frame(like));
+}
+
+Frame& StaticForces::prepare_frame(const Frame& like)
+{
+    auto& work = frame_.emplace(like);
+    const auto tags = like.span(kAtom_tag);
+    tags_.assign(tags.data(), tags.data() + like.nlocal());
+    return work;
+}
+
+void StaticForces::build_on(Runtime& runtime)
+{
+    auto& work = prepare_frame(runtime.frame());
+    const auto style = runtime.context().units;
+    Runtime::ScopedFrame binding(runtime, work, style);
+    Evaluate::build_on(runtime);
+}
+
+BigInt StaticForces::run_nested_erased(Context& ctx, Frame& at, BigInt budget)
+{
+    // A physical child rebuilds the halo on entry. Start with this replica's
+    // image flags, even when the previous replica crossed a periodic boundary.
+    auto& work = load_positions(at, false);
+    Runtime::ScopedFrame binding(*ctx.exec.runtime, work, units());
+    const auto passes = run_nested(ctx, work, budget);
+    publish_results(at, work);
+    return passes;
 }
 
 StaticForces::Session::~Session()
@@ -50,8 +73,18 @@ void StaticForces::validate_components() const { this->require_force(); }
 
 void StaticForces::evaluate(Frame& at, BigInt step)
 {
-    if (!frame_)
+    if (!backend_ || !backend_->has_frame())
         throw std::logic_error("Path: evaluate within a session");
+    const auto& md = backend_->context().md;
+    auto& work = load_positions(at, md.pair_list != nullptr || md.full_pair_list != nullptr);
+    step_once(step);
+    publish_results(at, work);
+}
+
+Frame& StaticForces::load_positions(const Frame& at, bool reuse_neighbors)
+{
+    if (!frame_)
+        throw std::logic_error("Path: missing work Frame");
     Frame& work = *frame_;
     const int n = static_cast<int>(tags_.size());
     if (at.nlocal() != n)
@@ -63,13 +96,50 @@ void StaticForces::evaluate(Frame& at, BigInt step)
             throw std::domain_error("Path: nonfinite position");
         std::copy_n(x.data(), n, work.span(key).data());
     }
-    std::copy_n(at.span(kAtom_image).data(), 3 * n, work.span(kAtom_image).data());
+    const auto* input = at.span(kAtom_image).data();
+    auto* image = work.span(kAtom_image).data();
+    if (reuse_neighbors && work.box.periodic() != std::array<bool, 3>{})
+    {
+        // Keep the image chosen at the last neighbor rebuild. Restoring the
+        // unwrapped path coordinates would look like a box-length displacement
+        // on every subsequent skin check. Preserve q = r + H image.
+        auto x = work.span(kAtom_x);
+        auto y = work.span(kAtom_y);
+        auto z = work.span(kAtom_z);
+        for (int i = 0; i < n; ++i, input += 3, image += 3)
+        {
+            if (input[0] == image[0] && input[1] == image[1] && input[2] == image[2])
+                continue;
+            const Vec3 shift = work.box.to_cartesian({static_cast<double>(input[0]) - image[0],
+                                                      static_cast<double>(input[1]) - image[1],
+                                                      static_cast<double>(input[2]) - image[2]});
+            x[i] += shift[0];
+            y[i] += shift[1];
+            z[i] += shift[2];
+        }
+    }
+    else
+    {
+        std::copy_n(input, 3 * n, image);
+    }
+    return work;
+}
 
-    step_once(step);
-
+void StaticForces::publish_results(Frame& at, Frame& work)
+{
+    const int n = static_cast<int>(tags_.size());
     if (work.nlocal() != n || (!std::equal(tags_.begin(), tags_.end(), std::as_const(work).span(kAtom_tag).data()) &&
                                !work.restore_import_order(tags_.data(), n)))
         throw std::domain_error("Path: evaluator changed atom identities");
+    write_result(at);
+}
+
+void StaticForces::write_result(Frame& at) const
+{
+    if (!frame_ || at.nlocal() != static_cast<int>(tags_.size()))
+        throw std::logic_error("Path: result requires matching atom count and active session");
+    const Frame& work = *frame_;
+    const int n = static_cast<int>(tags_.size());
     if (!std::isfinite(work.meta.get(kEnergy)))
         throw std::domain_error("Path: nonfinite energy");
     for (auto key : kForce)
@@ -79,16 +149,17 @@ void StaticForces::evaluate(Frame& at, BigInt step)
             throw std::domain_error("Path: nonfinite force");
         std::copy_n(f.data(), n, at.span(key).data());
     }
-    at.meta.get(kEnergy) = work.meta.get(kEnergy);
+    for (const auto* key : kEnergyAccumulators)
+        at.meta.get(*key) = work.meta.get(*key);
     at.meta.get(kStress) = work.meta.get(kStress);
     if (!units::has_frame_units(at))
         units::annotate(at, units::frame_profile(work));
 }
 
-void StaticForces::measure(const Frame& at, bool first)
+void StaticForces::measure(const Frame& at, bool first, std::optional<std::span<const std::size_t>> free)
 {
     const int n = at.nlocal();
-    const auto mobile = cpu::minimizer::internal::mobile_count(at, false);
+    const auto mobile = free ? std::nullopt : cpu::minimizer::internal::mobile_count(at, false);
     const int* fixed = mobile ? at.span(ATV::minimizer::kAtomFixed).data() : nullptr;
     double force_max = 0;
     double force_sum = 0;
@@ -100,26 +171,43 @@ void StaticForces::measure(const Frame& at, bool first)
     {
         x[d] = at.span(kPosition[d]).data();
         f[d] = at.span(kForce[d]).data();
-        last_[d].resize(n);
     }
-    for (int i = 0; i < n; ++i)
+    const std::size_t rows = n;
+    const auto count = free ? free->size() : rows;
+    last_.resize(free ? count : 3 * rows);
+    for (std::size_t j = 0; j < count;)
     {
+        const auto i = free ? (*free)[j] / 3 : j++;
         if (fixed && fixed[i])
             continue;
         double force2 = 0;
         double move2 = 0;
-        for (int d = 0; d < 3; ++d)
-        {
-            const double move = x[d][i] - last_[d][i];
+        const auto accumulate = [&](std::size_t d, StorageReal previous) {
+            const double move = x[d][i] - previous;
             force2 += f[d][i] * f[d][i];
             move2 += move * move;
+        };
+        if (free)
+        {
+            // Consecutive offsets for one atom contribute to a single norm.
+            do
+            {
+                const auto d = (*free)[j] % 3;
+                accumulate(d, std::exchange(last_[j], x[d][i]));
+                ++j;
+            } while (j < count && (*free)[j] / 3 == i);
+        }
+        else
+        {
+            for (std::size_t d = 0; d < 3; ++d)
+                accumulate(d, last_[d * rows + i]);
         }
         force_max = std::max(force_max, force2);
         force_sum += force2;
         move_max = std::max(move_max, move2);
         move_sum += move2;
     }
-    const double axes = std::max(1, 3 * mobile.value_or(n));
+    const double axes = free ? std::max<std::size_t>(1, free->size()) : std::max(1, 3 * mobile.value_or(n));
     auto& m = metrics();
     const double energy = at.meta.get(kEnergy);
     m.energy_change = first ? std::numeric_limits<double>::max() : std::abs(energy - m.energy);
@@ -129,8 +217,11 @@ void StaticForces::measure(const Frame& at, bool first)
     m.has_displacement = !first;
     m.max_displacement = first ? 0 : std::sqrt(move_max);
     m.rms_displacement = first ? 0 : std::sqrt(move_sum / axes);
-    for (int d = 0; d < 3; ++d)
-        std::copy_n(x[d], n, last_[d].data());
+    if (!free)
+    {
+        for (std::size_t d = 0; d < 3; ++d)
+            std::copy_n(x[d], rows, last_.data() + d * rows);
+    }
 }
 
 Verdict StaticForces::judge(BigInt iteration, const Frame& at)

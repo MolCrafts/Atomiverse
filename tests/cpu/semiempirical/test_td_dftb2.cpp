@@ -1,7 +1,10 @@
 /// @file tests/cpu/semiempirical/test_td_dftb2.cpp
 /// @brief Unit tests of `DFTB2::td_casida()` (cpu/semiempirical/td_dftb2.h).
 
+#include "../../../src/cpu/semiempirical/td_dftb.h"
+
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include <vector>
 
@@ -66,6 +69,48 @@ TEST(DFTB2, TdCasidaOfAWrappedMoleculeEqualsTheWholeOne)
         EXPECT_NEAR(got.energy_ev.at(0), expected.energy_ev.at(0), 1e-9);
         EXPECT_NEAR(got.oscillator_strength.at(0), expected.oscillator_strength.at(0), 1e-9);
     }
+}
+
+TEST(RealCasida, SolveRealCasidaProjectsOnlyTheFrontierPair)
+{
+    // Two spectator orbitals flank an S-orthonormal pair (1,1)/√3 and
+    // (1,-1) at overlap 1/2. Mulliken charges are ±1/√3. For F = I eV
+    // and D = 3 eV the sole squared root is 3² + 4 × 3 × 2/3 = 17 eV².
+    constexpr double c = std::numbers::inv_sqrt3;
+    const cpu::linalg::RealMatrix overlap = {{1., 0., 0., 0.}, {0., 1., .5, 0.}, {0., .5, 1., 0.}, {0., 0., 0., 1.}};
+    const cpu::linalg::RealMatrix coefficients = {
+        {1., 0., 0., 0.}, {0., c, 1., 0.}, {0., c, -1., 0.}, {0., 0., 0., 1.}};
+    const cpu::linalg::RealVector eps = {-1., 0., 3., 5.};
+    const std::vector<double> kernel{1., 0., 0., 1.};
+    TdDftbResult result;
+    result.n_atoms = 2;
+    cpu::semiempirical::internal::select_casida_pairs(result, 1, 2, 4, 1, 1);
+    cpu::semiempirical::internal::solve_real_casida(result, 1, qm::make_h2(), {0, 2, 4}, overlap, coefficients, eps,
+                                                    kernel);
+    EXPECT_NEAR(result.transition_charge.at(0), c, 1e-12);
+    EXPECT_NEAR(result.transition_charge.at(1), -c, 1e-12);
+    EXPECT_NEAR(result.energy_ev.at(0), std::sqrt(17.), 1e-12);
+}
+
+TEST(RealCasida, SolveRealCasidaRejectsZeroMode)
+{
+    // S = 2I makes the two columns S-orthonormal. With Q = (1/2, -1/2),
+    // D = 1 eV and F = -I/2 eV, D² + 4 D Q F Qᵀ is exactly zero.
+    const cpu::linalg::RealMatrix overlap = {{2., 0.}, {0., 2.}};
+    const cpu::linalg::RealMatrix coefficients = {{0.5, 0.5}, {0.5, -0.5}};
+    const cpu::linalg::RealVector eps = {0., 1.};
+    const std::vector<double> kernel{-0.5, 0., 0., -0.5};
+    TdDftbResult result;
+    result.n_atoms = 2;
+    result.n_pair = 1;
+    result.pair_occ = {0};
+    result.pair_virt = {1};
+    qm::expect_throw_has<std::runtime_error>(
+        [&] {
+            cpu::semiempirical::internal::solve_real_casida(result, 1, qm::make_h2(), {0, 1, 2}, overlap, coefficients,
+                                                            eps, kernel);
+        },
+        {"non-positive Casida root"});
 }
 
 TEST(CasidaRoots, ConstructorSelectsLowestEigenpairsByChannel)

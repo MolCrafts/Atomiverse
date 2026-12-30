@@ -12,11 +12,14 @@
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/montecarlo/move_selector.h"
+#include "atomiverse/cpu/montecarlo/polymer_moves.h"
+#include "atomiverse/cpu/montecarlo/rigid_moves.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 #include "atomiverse/cpu/montecarlo/translate_move.h"
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
@@ -60,6 +63,57 @@ TEST(MoveSelector, BuildRejectsEmptySelector)
     cpu::mc::MoveSelector empty;
     cpu::BuildContext bctx{h.ctx, h.frame};
     EXPECT_THROW(empty.build(bctx), std::runtime_error);
+}
+
+TEST(MoveSelector, BuildKeepsRigidPatchAcrossChildLayoutChanges)
+{
+    for (const auto& [rigid_first, add_cbmc] : {std::pair{true, false}, {false, false}, {true, true}})
+    {
+        MoverHarness h(6);
+        auto& frame = h.frame;
+        for (int i = 0; i < 6; ++i)
+            frame.span(kAtom_tag)[i] = i + 1;
+        frame.rebuild_tag_index(0, 6);
+        for (int root : {1, 4})
+        {
+            frame.add_bond(root, root + 1, 0);
+            frame.add_bond(root + 1, root + 2, 0);
+        }
+        frame.build_special_list();
+        ASSERT_EQ(frame.meta.get(kBondPerAtom), 1);
+        ASSERT_EQ(frame.meta.get(kMaxSpecial), 2);
+
+        cpu::mc::MoveSelector mix;
+        if (rigid_first)
+            mix.add(cpu::mc::RigidTranslateMove{0.1}, 1);
+        mix.add(cpu::mc::GeneralizedReptationMove{0.7}, 1);
+        if (!rigid_first)
+            mix.add(cpu::mc::RigidTranslateMove{0.1}, 1);
+        // A final CBMC child reserves just two rows after the restride.
+        if (add_cbmc)
+            mix.add(cpu::mc::CBMCMove{{{1, 2, 3}}, 1, 0.5, 0}, 1);
+        mix.build({h.ctx, frame});
+
+        // Choose a first rigid draw using this library's distribution.
+        for (unsigned seed = 1; seed <= 64; ++seed)
+        {
+            h.rng.seed(seed);
+            auto probe = h.rng;
+            if ((std::uniform_real_distribution<double>(0, add_cbmc ? 3 : 2)(probe) < 1) == rigid_first)
+                break;
+        }
+        const auto& patch = h.txn.patch();
+        EXPECT_EQ(patch.meta.get(kBondPerAtom), 2);
+        EXPECT_EQ(patch.meta.get(kMaxSpecial), 6);
+        EXPECT_GE(patch.capacity(), 6);
+        const auto* storage = patch.span(kAtom_x).data();
+        mix.launch(h.launch());
+        ASSERT_EQ(h.txn.size(), 3U);
+        EXPECT_EQ(patch.span(kAtom_x).data(), storage);
+        h.txn.rollback(frame);
+        EXPECT_EQ(patch.span(kAtom_x).data(), storage);
+        mix.destroy({h.ctx, frame});
+    }
 }
 
 /// One leaf per launch, never a retry after an empty proposal, and a nested
@@ -110,3 +164,20 @@ TEST(MoveSelector, AddOnTemporaryKeepsChainOwnedByDriver)
     EXPECT_NO_THROW(mc.build());
 }
 #endif // ATV_HAS_POTENTIALS && ATV_HAS_NEIGHBOR
+
+TEST(MoveSelector, BuildRejectsConnectivityChangesWithNestedFixedPaths)
+{
+    MoverHarness h(8);
+    cpu::mc::MoveSelector mix;
+    mix.add(cpu::mc::MoveSelector{}.add(cpu::mc::InterphaseRotationMove(.35), 1), 1)
+        .add(cpu::mc::GeneralizedReptationMove(1.), 1);
+    try
+    {
+        mix.build({h.ctx, h.frame});
+        FAIL() << "Expected incompatible mover rejection";
+    }
+    catch (const std::invalid_argument& error)
+    {
+        EXPECT_NE(std::string(error.what()).find("fixed and changing"), std::string::npos);
+    }
+}
