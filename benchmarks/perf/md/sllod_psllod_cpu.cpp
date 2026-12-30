@@ -2,6 +2,9 @@
 // atv_perf run --case md.sllod-psllod-cpu --size 36 --steps 100 --threads 1
 // component::liquid(36), density .8, shifted LJ 1/1/2.5, skin .3, x erate .01,
 // remap v, dt .002, T 1, damping .1, tchain 3. Add .01*(x-L/2) to reference vx.
+// AMD EPYC 9655, 46,656 atoms, one thread, best of five alternating runs after warm-up.
+// Native 0.698046 s, Python MD.run(frame, 100) 0.748434 s, LAMMPS 2025.7.22.4.0
+// run 100 post no 1.749823 s.
 #include "../components/host.h"
 #include "atomiverse/cpu/dynamics/nvt_sllod.h"
 

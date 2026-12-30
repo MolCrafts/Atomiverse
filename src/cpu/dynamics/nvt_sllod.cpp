@@ -175,15 +175,19 @@ void NvtSllod::thermostat_(const cpu::LaunchContext& ctx, bool measure)
     const StorageReal* __restrict x = f.span(kAtom_x);
     const StorageReal* __restrict y = f.span(kAtom_y);
     const StorageReal* __restrict z = f.span(kAtom_z);
-    const auto sweep = [&]<bool Psllod>() {
+    const auto sweep = [&]<bool Psllod> {
 #pragma omp parallel for schedule(static)
         for (int i = 0; i < n; ++i)
             ATV::md::sllod_velocity_half<Psllod>(flow_, scale, x[i], y[i], z[i], vx[i], vy[i], vz[i]);
     };
     if (psllod_)
+    {
         sweep.operator()<true>();
+    }
     else
+    {
         sweep.operator()<false>();
+    }
 }
 
 void NvtSllod::nve_v_(const cpu::LaunchContext& ctx) const
