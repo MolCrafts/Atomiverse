@@ -20,12 +20,16 @@ TEST(Mp2Pack, Gmp2EnergyPreservesSpinRotationAndSeparateOrbitalPermutations)
     // Both spins on AO 0 are occupied, both on AO 1 are virtual, and
     // AO 2 lies outside the MO space. (01|01) = 2 is the only excitation.
     for (int p : {0, 1})
+    {
         for (int q : {0, 1})
             ints.ERI(p, 1 - p, q, 1 - q) = 2.;
+    }
     // Rotating both spins together leaves |A|=2. Exchanging just the
     // occupied or virtual pair changes only its sign.
     for (double sine : {0., 0.8})
+    {
         for (bool swap_occ : {false, true})
+        {
             for (bool swap_vir : {false, true})
             {
                 RealMatrix c = xt::zeros<double>({6, 4});
@@ -45,6 +49,8 @@ TEST(Mp2Pack, Gmp2EnergyPreservesSpinRotationAndSeparateOrbitalPermutations)
                 EXPECT_NEAR(result.e_corr, 4. / (-2. - 1. - 1. - 4.), 1e-14);
                 EXPECT_NEAR(result.e_tot, -9.5, 1e-14);
             }
+        }
+    }
 }
 
 TEST(Mp2Pack, Gmp2EnergyHasNoDoublesWithoutTwoPairs)

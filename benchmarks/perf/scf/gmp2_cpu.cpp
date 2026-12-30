@@ -28,7 +28,8 @@ ATV_PERF_CASE(
         prototype.span(kAtom_mass)[i] = 1.008;
         prototype.span(kAtom_x)[i] = i % 3 == 2 ? 0.7 : 1.4 * (i % 3);
         prototype.span(kAtom_y)[i] = i % 3 == 2 ? 0.7 * std::numbers::sqrt3 : 0.;
-        prototype.span(kAtom_z)[i] = 5. * (i / 3);
+        const int layer = i / 3;
+        prototype.span(kAtom_z)[i] = 5. * layer;
     }
     cpu::scf::MP2Result result;
     double reference = 0.;

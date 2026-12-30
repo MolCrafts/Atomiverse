@@ -773,8 +773,10 @@ MP2Result gmp2_energy(const internal::IntegralView& ints, const SlaterDeterminan
         std::vector<std::size_t> offsets;
         offsets.reserve(np);
         for (std::size_t p = 0; p < n; ++p)
+        {
             for (std::size_t q = 0; q <= p; ++q)
                 offsets.push_back(p * n + q);
+        }
         xt::xtensor<double, 3> packed;
         if (cached_jk && cached_jk->expand_unscreened_coulomb(packed, ints.spherical()))
         {
