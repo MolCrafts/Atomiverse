@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <memory>
+#include <numbers>
 #include <stdexcept>
 #include <string_view>
 
@@ -214,8 +215,8 @@ void prepare_uks_dimer(cpu::Frame& frame, cpu::scf::UKS& ks, int second_z)
     frame.span(kAtom_mass)[0] = 15.999;
     frame.span(kAtom_mass)[1] = oh ? 1.008 : 15.999;
     frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0.;
-    frame.span(kAtom_x)[1] = oh ? 0.96966 / std::sqrt(2.) : 2. * 1.2075 / 7.;
-    frame.span(kAtom_y)[1] = oh ? 0.96966 / std::sqrt(2.) : -3. * 1.2075 / 7.;
+    frame.span(kAtom_x)[1] = oh ? 0.96966 / std::numbers::sqrt2 : 2. * 1.2075 / 7.;
+    frame.span(kAtom_y)[1] = oh ? 0.96966 / std::numbers::sqrt2 : -3. * 1.2075 / 7.;
     frame.span(kAtom_z)[1] = oh ? 0. : 6. * 1.2075 / 7.;
     ks.set_init_guess(cpu::scf::InitGuess::MINAO);
     ks.set_grid(cpu::scf::GridLevel::Fine);
