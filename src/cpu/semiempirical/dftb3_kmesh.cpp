@@ -242,6 +242,7 @@ void Dftb3KMesh::solve(const std::vector<double>& half_shift)
     {
         if (k.real)
         {
+            auto& solver = *k.real;
             auto& m = std::get<Matrices<double>>(k.matrices);
             for (int j = 0; j < n_; ++j)
             {
@@ -250,7 +251,7 @@ void Dftb3KMesh::solve(const std::vector<double>& half_shift)
                     m.c(i, j) = m.h0(i, j) + m.s(i, j) * (half_shift[i] + half_shift[j]);
                 }
             }
-            k.real->diagonalize(m.c, k.eps);
+            solver.diagonalize(m.c, k.eps);
             continue;
         }
         auto& m = std::get<Matrices<Complex>>(k.matrices);
@@ -275,8 +276,9 @@ void Dftb3KMesh::solve(const std::vector<double>& half_shift)
                     m.c(i, j) = (half_shift[i] - half_shift[j]) * k.lower[j * n_ + i];
                 }
             }
-            ztrsm_("L", "L", "N", "N", &rows, &cols, one, reinterpret_cast<double*>(&k.lower[(first + 1) * (n_ + 1)]),
-                   &n_, reinterpret_cast<double*>(&m.c(first + 1, first)), &n_);
+            const auto offset = static_cast<std::size_t>(first + 1) * (n_ + 1);
+            ztrsm_("L", "L", "N", "N", &rows, &cols, one, reinterpret_cast<double*>(&k.lower[offset]), &n_,
+                   reinterpret_cast<double*>(&m.c(first + 1, first)), &n_);
         }
         for (int j = 0; j < n_; ++j)
         {
