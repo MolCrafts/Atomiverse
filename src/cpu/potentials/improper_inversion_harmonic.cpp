@@ -5,7 +5,6 @@
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 #include <array>
-#include <atomic>
 #include <cmath>
 #include <stdexcept>
 #include <string_view>
@@ -155,7 +154,7 @@ void ImproperInversionHarmonic::compute(const LaunchContext& ctx)
     cache_.require_complete(ctx, "ImproperInversionHarmonic", error);
     if (stale)
         cache_.mark_built(ctx);
-    if (cache_.flat.empty())
+    if (cache_.flat.empty() && !multi_rank_dd(ctx.runtime))
         return;
 
     auto& frame = ctx.frame;
@@ -163,7 +162,6 @@ void ImproperInversionHarmonic::compute(const LaunchContext& ctx)
     const auto y = frame.span(kAtom_y);
     const auto z = frame.span(kAtom_z);
     md::ForcePass pass(ctx);
-    std::atomic<bool> invalid{false};
     auto evaluate = [&]<bool Force, bool Stress> {
         constexpr bool gradient = Force || Stress;
         pass.for_each_chunk(
@@ -186,8 +184,8 @@ void ImproperInversionHarmonic::compute(const LaunchContext& ctx)
                     }
                     if (!inversion<gradient>(r, k_[type] / 3., omega0_[type], energy, force))
                     {
-                        invalid.store(true, std::memory_order_relaxed);
-                        break;
+                        pass.store(chunk, energy, virial, 1);
+                        return;
                     }
                     if constexpr (gradient)
                         scatter<Force, Stress>(tuple, r, force, rows, virial);
@@ -211,7 +209,13 @@ void ImproperInversionHarmonic::compute(const LaunchContext& ctx)
     {
         evaluate.template operator()<false, false>();
     }
-    if (invalid.load(std::memory_order_relaxed))
+    // Empty owners must also report before the driver's energy reduction.
+    int invalid = pass.extra() != 0;
+#ifdef ATV_HAS_MPI
+    if (multi_rank_dd(ctx.runtime))
+        MPI_Allreduce(MPI_IN_PLACE, &invalid, 1, MPI_INT, MPI_MAX, ctx.runtime.md.dd->cart_comm);
+#endif
+    if (invalid)
     {
         throw std::runtime_error(
             "ImproperInversionHarmonic: check for invalid legs, collinear pairs or a perpendicular leg");

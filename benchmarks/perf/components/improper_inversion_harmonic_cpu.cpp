@@ -14,15 +14,13 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-// atv_perf run --case component.improper.inversion-harmonic-cpu --size 36 --threads 1 --steps 5
+// atv_perf run --case component.improper.inversion-harmonic-cpu --size 36 --threads 1 --steps 100
 // 46,656 beads at density 0.8, shifted LJ cutoff 2.5, skin 0.3, all special weights one.
-// Each sample evaluates the same frozen comb melt five times, including neighbour builds.
-// Best of five alternating warm samples on one AMD EPYC 9655 thread. Native 0.081051 s,
-// Python Evaluate.run 0.194693 s, LAMMPS 22 Jul 2025 Update 4 run 0 pre yes post no 0.452455 s.
-// Use comm_modify cutoff 4.0 to cover all improper partners across periodic faces.
+// Time only the mounted inversion term on the frozen melt. For the same energy, forces
+// and virial, use LAMMPS inversion/harmonic compute(1,1) after run 0 with comm_modify cutoff 4.
 ATV_PERF_CASE(s, {"component.improper.inversion-harmonic-cpu",
                   Backend::cpu,
-                  Scope::warm_e2e,
+                  Scope::kernel,
                   "Harmonic inversion in periodic branched chains",
                   {"periodic"}})
 {
@@ -54,24 +52,27 @@ ATV_PERF_CASE(s, {"component.improper.inversion-harmonic-cpu",
                 frame.add_improper(i, i - 1, i + 1, i + side, i % 2);
         }
     }
-    const auto attach = [spacing](auto& driver) {
+    constexpr double degree = std::numbers::pi / 180;
+    cpu::ImproperInversionHarmonic inversion{{75, 65}, {30 * degree, 41 * degree}};
+    const auto attach = [spacing, &inversion](auto& driver) {
         driver.set_units("lj");
         driver.set_neighbor(cpu::NeighborList<>{2.5, component::kSkin});
         driver.set_evaluator(cpu::PairLJCut{1, 1, 2.5});
         driver.set_evaluator(cpu::BondHarmonic{{30}, {spacing}});
-        constexpr double degree = std::numbers::pi / 180;
-        driver.set_evaluator(cpu::ImproperInversionHarmonic{{75, 65}, {30 * degree, 41 * degree}});
+        driver.set_evaluator_ref(inversion);
     };
-    cpu::md::MD melt;
-    attach(melt);
-    melt.set_integrator(cpu::md::VelocityVerlet{0.002});
-    melt.build();
-    atv_perf::advance(melt, frame, 100);
+    {
+        cpu::md::MD melt;
+        attach(melt);
+        melt.set_integrator(cpu::md::VelocityVerlet{0.002});
+        melt.build();
+        atv_perf::advance(melt, frame, 100);
+    }
 
     cpu::Evaluate eval;
     attach(eval);
     eval.build();
-    Timer timer(s, eval, frame, s.steps(5));
+    Timer timer(s, eval, inversion, frame, s.steps(100));
     timer.warmup();
     timer.measure();
     s.artifact("frozen.csv", [&](std::ostream& out) { write_snapshot(out, frame); });
