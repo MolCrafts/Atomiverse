@@ -70,6 +70,19 @@ def test_solve_projected_singlets(atoms, cut):
         method.solve(len(roots) + 1)
 
 
+def test_selection_parameters_are_read_only():
+    default = atv.semiempirical.StdaXtb(_frame(), energy_cutoff_ev=12.0)
+    assert default.energy_cutoff_ev == pytest.approx(12.0, rel=1e-15)
+    assert default.pt_threshold_ha == 1e-4
+    custom = atv.semiempirical.StdaXtb(_frame(), energy_cutoff_ev=18.5, pt_threshold_ha=2.5e-5)
+    assert custom.energy_cutoff_ev == pytest.approx(18.5, rel=1e-15)
+    assert custom.pt_threshold_ha == 2.5e-5
+    with pytest.raises(AttributeError):
+        custom.energy_cutoff_ev = 12.0
+    with pytest.raises(AttributeError):
+        custom.pt_threshold_ha = 0.0
+
+
 def test_reference_preserves_frame_and_owns_geometry():
     frame = _frame()
     frame.meta["energy"] = 43.0

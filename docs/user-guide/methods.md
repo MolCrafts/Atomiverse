@@ -620,6 +620,7 @@ frame = molpy.Frame(
 )
 frame.meta["units_style"] = "electronic"
 spectrum = atv.semiempirical.StdaXtb(frame, energy_cutoff_ev=18.0)
+print(spectrum.energy_cutoff_ev, spectrum.pt_threshold_ha)
 sticks = spectrum.solve(3)
 for energy, strength in zip(sticks.energy_ev, sticks.oscillator_strength):
     print(energy, strength)
@@ -629,8 +630,9 @@ Each stick has a positive excitation energy in eV and a dimensionless
 oscillator strength, which can be zero. The cutoff controls both the
 [configuration selection](../tutorial/electronic-excitations.md#stda-xtb-singlets)
 and the highest root returned. Changing it can move the lower roots.
-The optional `pt_threshold_ha` defaults to 0.0001 Ha. An empty selection
-or a request for more roots than the window contains raises `ValueError`.
+The optional `pt_threshold_ha` defaults to 0.0001 Ha. Both settings are
+read-only. Construct a new solver to change either value.
+An empty selection or a request for more roots than the window contains raises `ValueError`.
 Use `pair_occ` and `pair_virt` as zero-based MO indices into the full
 extended basis. The first `n_primary` pairs are primary. Each `gap_ev`
 includes the virtual shift. Check `residual_ha` per root.

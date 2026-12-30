@@ -89,9 +89,9 @@ void project_charges(const internal::stda::Orbitals& ref, int first, int nv, std
 } // namespace
 
 StdaXtb::StdaXtb(const Frame& frame, double energy_cutoff_ev, double pt_threshold_ha)
-    : limit_(energy_cutoff_ev * units::kEvInHartree)
+    : limit_(energy_cutoff_ev * units::kEvInHartree), pt_threshold_ha_(pt_threshold_ha)
 {
-    if (!(limit_ > 0) || !std::isfinite(limit_) || !(pt_threshold_ha >= 0) || !std::isfinite(pt_threshold_ha))
+    if (!(limit_ > 0) || !std::isfinite(limit_) || !(pt_threshold_ha_ >= 0) || !std::isfinite(pt_threshold_ha_))
         throw std::invalid_argument("StdaXtb: require a positive finite cutoff and nonnegative finite PT threshold");
     const internal::stda::Orbitals ref(frame);
     const int m = ref.offset.back();
@@ -173,7 +173,7 @@ StdaXtb::StdaXtb(const Frame& frame, double energy_cutoff_ev, double pt_threshol
             const int s = secondary[begin + j];
             std::span<double> column(panel.data() + static_cast<std::size_t>(j) * primary,
                                      static_cast<std::size_t>(primary));
-            if (internal::stda::promote(diag[s], original, column, pt_threshold_ha, lowering))
+            if (internal::stda::promote(diag[s], original, column, pt_threshold_ha_, lowering))
                 selected.push_back(s);
         }
     }
@@ -190,8 +190,10 @@ StdaXtb::StdaXtb(const Frame& frame, double energy_cutoff_ev, double pt_threshol
         pairs_.occ_.push_back(first + k / nv);
         pairs_.virt_.push_back(occ + k % nv);
         pairs_.gap_.push_back(gap(k) * units::kHartreeInEv);
-        std::copy_n(ia.data() + atoms * k, n, left.data() + atoms * p);
     }
+    // Screening already gathered the primary columns in matrix order.
+    for (int p = primary; p < size; ++p)
+        std::copy_n(ia.data() + atoms * selected[p], n, left.data() + atoms * p);
     // Compute lower panels of 2X-Y. The mirrored entries serve residual GEMM.
     for (int begin = 0; begin < size; begin += batch)
     {

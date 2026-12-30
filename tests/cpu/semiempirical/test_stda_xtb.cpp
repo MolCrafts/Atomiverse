@@ -1,8 +1,20 @@
 #include "../../../src/cpu/semiempirical/stda_xtb_internal.h"
+#include "cpu/semiempirical/qm_molecule_helpers.h"
 #include <gtest/gtest.h>
 
 namespace ATV::cpu::semiempirical::internal::stda
 {
+TEST(StdaXtb, ConstructorPreservesSelectionParameters)
+{
+    const auto frame = atv_test::semiempirical::make_h2();
+    const StdaXtb standard(frame, 12.);
+    EXPECT_DOUBLE_EQ(standard.energy_cutoff_ev(), 12.);
+    EXPECT_EQ(standard.pt_threshold_ha(), 1e-4);
+    const StdaXtb custom(frame, 18.5, 0.);
+    EXPECT_DOUBLE_EQ(custom.energy_cutoff_ev(), 18.5);
+    EXPECT_EQ(custom.pt_threshold_ha(), 0.);
+}
+
 TEST(StdaXtb, DampingHalvesAtOneTenthEv)
 {
     EXPECT_NEAR(damping(0) * units::kHartreeInEv, .5, 1e-14);

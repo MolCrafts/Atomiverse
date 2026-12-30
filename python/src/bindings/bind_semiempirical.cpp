@@ -416,6 +416,8 @@ void bind_semiempirical(nb::module_& m)
             },
             nb::arg("frame"), nb::arg("energy_cutoff_ev"), nb::arg("pt_threshold_ha") = 1e-4,
             "Use a positive cutoff [eV] and nonnegative PT2 promotion threshold [Ha]. Leaves the Frame unchanged.")
+        .def_prop_ro("energy_cutoff_ev", &StdaXtb::energy_cutoff_ev, "Inclusive upper energy bound [eV].")
+        .def_prop_ro("pt_threshold_ha", &StdaXtb::pt_threshold_ha, "PT2 promotion threshold [Ha].")
         .def("solve", &StdaXtb::solve, nb::arg("n_states"), nb::call_guard<nb::gil_scoped_release>(),
              "Return the lowest positive singlets through the cutoff. Raises ValueError for unavailable counts.");
 

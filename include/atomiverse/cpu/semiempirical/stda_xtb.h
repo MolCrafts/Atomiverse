@@ -1,6 +1,7 @@
 /// @file cpu/semiempirical/stda_xtb.h
 #pragma once
 
+#include "atomiverse/core/unit_constants.h"
 #include <vector>
 
 namespace ATV::cpu
@@ -43,6 +44,12 @@ class StdaXtb
     /// @param energy_cutoff_ev Inclusive upper bound [eV], positive.
     /// @param pt_threshold_ha Nonnegative threshold for promoting secondary configurations [Ha].
     StdaXtb(const Frame& frame, double energy_cutoff_ev, double pt_threshold_ha = 1e-4);
+    /// @brief Read the energy window used for selection and diagonalization.
+    /// @return Inclusive upper bound [eV].
+    [[nodiscard]] double energy_cutoff_ev() const { return limit_ * units::kHartreeInEv; }
+    /// @brief Read the perturbative screening setting.
+    /// @return Promotion threshold for secondary configurations [Ha].
+    [[nodiscard]] double pt_threshold_ha() const { return pt_threshold_ha_; }
     /// @brief Diagonalize the selected response matrix.
     /// @param n_states Number of lowest positive singlet roots.
     /// @return Vertical spectrum. Throws if fewer roots lie in the requested energy window.
@@ -50,6 +57,7 @@ class StdaXtb
 
   private:
     double limit_;
+    double pt_threshold_ha_;
     StdaXtbResult pairs_;
     std::vector<double> matrix_, dipole_;
 };
