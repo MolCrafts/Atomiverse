@@ -14,6 +14,11 @@ namespace
 {
 using namespace atv_perf;
 
+// atv_perf run --case scf.ao-cross-overlap-cpu --size 128 --threads 1 --warmup 0 --repeats 1 --param occupied=C.npy
+// H-(Gly)128-OH, 899 atoms, 5389 to 9112 AOs. Save the 1925 occupied columns from prepare(128)[1][2]
+// once for both programs (RHF energy tolerance 1e-11 Ha, residual 1e-8 Ha). Only project is timed.
+// One warm-up pair then five alternating pairs against PySCF 2.15.1 project_mo_nr2nr.
+// AMD EPYC 9655, one thread each, best times 11.9885 s here and 71.3749 s for PySCF.
 ATV_PERF_CASE(s, {"scf.ao-cross-overlap-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
