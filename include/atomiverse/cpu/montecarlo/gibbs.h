@@ -11,17 +11,25 @@
 
 namespace ATV::cpu::mc
 {
-/// @brief Fixed-volume particle exchange between two independent periodic boxes.
+/// @brief Particle and volume exchange between two independent periodic boxes.
 ///
 /// Each box owns its evaluation plan. Evaluators must support changing populations,
 /// including zero atoms, and have no persistent trial history.
 class Gibbs final : private MC
 {
   public:
-    /// @brief Outcome of one direction draw. Empty donors leave the optional fields unset.
-    struct Transfer
+    /// @brief Uniform volume exchange at fixed total volume.
+    struct VolumeExchange
     {
-        int donor;
+        double dv_max;      ///< Positive half-width in run length cubed.
+        double probability; ///< Probability of choosing volume exchange in (0, 1].
+    };
+
+    /// @brief One attempt. Empty donors and invalid volumes leave energy and log ratio unset.
+    struct Trial
+    {
+        std::optional<int> donor;           ///< Donor box for a particle transfer.
+        std::optional<double> delta_volume; ///< Signed proposal for box 0 [length cubed].
         std::optional<TagInt> tag;
         std::optional<std::array<double, 3>> position; ///< Proposed Cartesian site [length].
         std::optional<double> delta_energy;            ///< Joint energy change [energy].
@@ -31,8 +39,12 @@ class Gibbs final : private MC
 
     /// @brief Start a random stream for both boxes.
     /// @param temperature Positive common temperature in run units.
-    /// @param seed Seed for direction, victim, insertion and acceptance draws.
-    Gibbs(double temperature, std::uint64_t seed);
+    /// @param seed Seed for selection, proposal and acceptance draws.
+    /// @param volume Omit for particle transfers only. Probability one fixes both counts.
+    Gibbs(double temperature, std::uint64_t seed, std::optional<VolumeExchange> volume = std::nullopt);
+
+    /// @return Volume proposal settings, absent for transfer-only sampling.
+    [[nodiscard]] const std::optional<VolumeExchange>& volume_exchange() const { return volume_; }
 
     /// @brief Select the common unit system before the first run.
     /// @param style Run unit style.
@@ -62,35 +74,45 @@ class Gibbs final : private MC
         plan.set_evaluator(std::forward<E>(evaluator));
     }
 
-    /// @brief Score both boxes and jointly accept or reject each transfer.
+    /// @brief Score both boxes and jointly accept or reject each trial.
     /// Both Frames must leave room for the next tag, even for zero trials.
     /// The maximum TagInt is reserved (2^31 - 1 for smallbig, 2^63 - 1 for bigbig).
     /// After editing coordinates externally, use zero trials to refresh outputs.
     /// @param a First unbonded Frame, with explicit unique tags and positive masses.
     /// @param b Second Frame with matching columns, units and disjoint tags.
-    /// @param n_trials Number of direction draws. Zero scores the starting pair.
+    /// @param n_trials Number of attempts. Zero scores the starting pair.
     void run(Frame& a, Frame& b, BigInt n_trials);
 
-    /// @return Number of direction draws, including empty donors, across all calls.
+    /// @return Number of attempts, including invalid proposals, across all calls.
     [[nodiscard]] BigInt attempts() const { return attempts_; }
-    /// @return Number of jointly accepted transfers across all calls.
+    /// @return Number of jointly accepted trials across all calls.
     [[nodiscard]] BigInt accepts() const { return accepts_; }
     /// @return Last completed attempt, absent before the first draw.
-    [[nodiscard]] const std::optional<Transfer>& last() const { return last_; }
+    [[nodiscard]] const std::optional<Trial>& last() const { return last_; }
 
   private:
+    // A volume-only batch keeps the same owners and row order throughout.
+    class BoxPlan final : public Evaluate
+    {
+      public:
+        void score(Frame& frame, bool fixed_population, bool needs_tag_index);
+        void on_rollback();
+        using Evaluate::flush_live_;
+    };
+
     Evaluate& configurable(int box);
     [[nodiscard]] std::int64_t validate(const Frame& a, const Frame& b) const;
 
-    std::array<Evaluate, 2> plans_;
+    std::array<BoxPlan, 2> plans_;
     std::array<bool, 2> has_list_{};
     std::array<bool, 2> needs_tag_index_{};
     std::array<Frame, 2> state_;
-    Transfer move_{};
+    std::optional<VolumeExchange> volume_;
+    Trial move_{};
     BigInt batch_accepts_ = 0;
     BigInt attempts_ = 0;
     BigInt accepts_ = 0;
-    std::optional<Transfer> last_;
+    std::optional<Trial> last_;
     std::optional<std::array<std::uint64_t, 2>> published_;
 
     void validate_components() const override;

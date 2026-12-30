@@ -58,6 +58,11 @@ For ``EulerBernoulliBeam`` on xy segments, supply ``ux``, ``uy`` [m] with forces
 and ``rotation_z`` [rad] with moments [N m], positive counterclockwise about +z.
 Every column of the chosen weak form is required. Any consistent unit system works.
 
+Use ``add_brick_mesh(frame, element, counts, lower, upper)`` to add positions
+and connectivity to a frame without either mesh block. It returns None.
+Give three positive cell counts and increasing bounds in xyz order for a
+uniform box of linear or quadratic hexahedra.
+
 ``element.faces()`` gives the share of a uniform flux that each node of a face
 carries, which turns a pressure into node loads.
 
@@ -82,6 +87,7 @@ from atomiverse._binding import _cpp, require_domain
 require_domain(__name__, "fem")
 
 #: Mesh problems.
+add_brick_mesh = _cpp.add_brick_mesh
 StaticProblem = _cpp.StaticProblem
 ElasticModes = _cpp.ElasticModes
 J2Plasticity = _cpp.J2Plasticity
@@ -128,4 +134,5 @@ __all__ = [
     "StaticProblem",
     "ThinShell",
     "VolumetricStrain",
+    "add_brick_mesh",
 ]

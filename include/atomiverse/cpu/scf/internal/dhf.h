@@ -7,8 +7,9 @@
 /// this type does not decide convergence.
 #pragma once
 
-#include <complex>
-#include <vector>
+#include "atomiverse/cpu/scf/internal/dhf_jk.h"
+#include <map>
+#include <memory>
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_set.h"
@@ -22,15 +23,19 @@ namespace ATV::cpu::scf::internal
 /// Construction is the core-Hamiltonian density (`init_guess_by_1e`:
 /// `eig` of `get_hcore`, then `get_occ` / `make_rdm1`). Each later call
 /// is one SCF stage. This type does not decide convergence.
-struct DhfCycle
+class DhfCycle
 {
+  public:
     /// @brief Assemble `get_hcore`, `get_ovlp`, the (LL|LL)+(SS|LL)
     ///        integrals, and the core-Hamiltonian density.
     /// @param frame Geometry [Å], species in `kAtom_atomic_number`.
     /// @param basis Gaussian basis (l ≤ 1).
     /// @param charge Molecular charge [e].
     /// @throws std::runtime_error naming `dhf_ao_lgt1` when a shell has l > 1.
-    DhfCycle(const Frame& frame, BasisSet basis, int charge);
+    /// @param exponents Nuclear exponents by element [Bohr⁻²].
+    /// @param check_gradient Compute the occupied–virtual Fock norm on each iterate.
+    DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::map<int, double>& exponents,
+             bool check_gradient);
 
     /// @brief `get_jk_coulomb` and `energy_elec` + `energy_tot` for the
     ///        current density. Stores the total energy [Hartree].
@@ -50,21 +55,29 @@ struct DhfCycle
     ///        Does not decide convergence.
     double delta();
 
+    /// Last total energy [Hartree], nuclear repulsion included.
+    [[nodiscard]] double energy() const { return energy_; }
+    /// Occupied–virtual Fock norm [Hartree] before mixing, when requested.
+    [[nodiscard]] double gradient() const { return gradient_; }
+
+  private:
     ComplexMatrix H;
     ComplexMatrix S4;
     ComplexMatrix P;
     ComplexMatrix F;
     GenEigen orbitals;
     HermitianDiis diis;
-    std::vector<std::complex<double>> ell;
-    std::vector<std::complex<double>> ess;
+    std::unique_ptr<DhfJK> jk;
+    ComplexMatrix orth;
+    ComplexMatrix occupied;
+    ComplexMatrix f_occ, left, right, fps, transformed;
+    int first_occupied = 0;
+    bool measure_gradient;
+    double gradient_ = 0;
     int n2 = 0;
     int n_elec = 0;
-    double c = 0.0;
-    double scale = 0.0;
     double v_nuc = 0.0;
-    /// @brief Last total energy [Hartree], nuclear repulsion included.
-    double energy = 0.0;
+    double energy_ = 0.0;
     double previous = 0.0;
     bool have_previous = false;
 };

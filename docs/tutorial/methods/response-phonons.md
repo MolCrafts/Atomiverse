@@ -188,6 +188,138 @@ result.acoustic_sum_rule)` to select the same behavior.
 The archived Si cases and the analytic chain derivation are in
 [`response/phonons/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/phonons/REFERENCE.md).
 
+### Plane-wave forces in Python
+
+With VIB and PW enabled, run this example from the repository root. It
+doubles the first primitive lattice vector of diamond silicon. Each of
+the 12 Cartesian coordinates of the four-atom cell gets two independent
+force calculations at ±0.001 Å with the lattice fixed.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+a = 5.43
+cell = (np.ones((3, 3)) - np.eye(3)) * (a / 2)
+unit = molpy.Frame()
+unit.meta["units_style"] = "metal"
+unit.box = molpy.Box(molpy.core.Cell.matrix(cell.tolist()))
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([0.0, a / 4]))
+atoms.insert("atomic_number", np.array([14, 14], dtype=np.uint32))
+atoms.insert("mass", np.full(2, 28.085))
+unit["atoms"] = atoms
+
+si = atv.pw.UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
+pw = atv.pw.PW(potentials=[si], ecut_ry=20, ecutrho_ry=80, xc="PZ81")
+pw.set_grid([64, 32, 32])
+pw.set_mixing(0.5)
+pw.set_max_iter(200)
+pw.set_convergence(1e-12)
+driver = atv.vibration.Phonon(2, 1, 1)
+driver.set_evaluator(pw)
+result = driver.run(unit)
+print(result.frequencies)
+```
+
+The driver keeps the evaluator alive. Configure both before the first
+run and leave the evaluator idle while the driver uses it. PW needs a
+periodic box and no neighbor list. If more than one potential describes
+one element, supply zero-based `pw_species` indices as a uint64 atom
+column. The driver repeats those indices with the basis. Mass weighting
+uses `atomic_number` (Z = 1–18).
+
+Choose the electronic k points and FFT grid for the **expanded cell**.
+The grid above doubles along the replicated direction. Every displaced
+SCF must converge or the run raises an exception and leaves the input
+unchanged. Force noise is amplified by the inverse displacement, so check
+the spectrum against tighter SCF thresholds, larger cutoffs, denser k
+meshes and larger supercells before interpreting soft modes.
+
+The example returns a 12 by 12 Hessian in eV/Å² and 12 signed wavenumbers
+in cm⁻¹ at supercell Γ. They include translations and modes folded from
+the primitive zone boundary. This coarse electronic Γ-only example has
+two negative wavenumbers, which denote imaginary frequencies.
+
+### Directional limits at Gamma
+
+In a 3D insulating crystal, a longitudinal polarization creates a macroscopic
+electric field. Its restoring force can raise the longitudinal optical (LO)
+frequency above the transverse optical (TO) frequencies. Start with **analytic
+force constants at zero macroscopic field**. Including the field in the input
+would count its contribution twice.
+
+This example uses a model spring between Na and Cl sites. The dielectric
+tensor and effective charges are illustrative. The two directions give
+different splittings because both tensors are anisotropic.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+unit = molpy.Frame()
+unit.meta["units_style"] = "metal"
+unit.box = molpy.Box.ortho([5.0, 5.0, 5.0])
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([0.0, 2.5]))
+atoms.insert("atomic_number", np.array([11, 17], dtype=np.uint32))
+unit["atoms"] = atoms
+
+h = np.kron([[2.0, -2.0], [-2.0, 2.0]], np.eye(3))  # eV/Å²
+result = atv.vibration.Phonon().run_from_cartesian(unit, h)
+b = np.array([[2.0, 1, 0], [0, 3, 0], [0, 0, 1]])
+path = atv.vibration.PhononDispersion()
+limits = path.gamma_frequencies_cm(
+    result,
+    unit,
+    directions=[[1, 0, 0], [0, 1, 0]],
+    born_charges=[b, -b],
+    dielectric=[[4, 1, 0], [1, 5, 0], [0, 0, 6]],
+)
+print(limits[:, 3:])  # two optical triplets in cm⁻¹
+```
+
+Supply one Born tensor per unit atom in the original order (atomic numbers
+1–18). In elementary charges, \(Z_{\kappa,\alpha\beta}=\Omega\,\partial
+P_\alpha/\partial u_{\kappa\beta}\) has polarization along rows and
+displacement along columns. Use the symmetric positive definite **relative
+electronic** permittivity \(\epsilon_\infty\). All vectors and tensors are
+Cartesian. The finite, nonzero approach vector \(d\) can have either sign
+and any length.
+
+With \(P=\sum_\kappa Z_\kappa u_\kappa/\Omega\), eliminating the longitudinal
+field from \(d^\top(\epsilon_\infty E+4\pi P)=0\) adds the cell energy
+\(2\pi\Omega(d^\top P)^2/(d^\top\epsilon_\infty d)\). Differentiating twice
+gives the [Gonze–Lee correction](https://doi.org/10.1103/PhysRevB.55.10355)
+in Hartree atomic units, with the **unit-cell** volume \(\Omega\) in bohr³,
+
+\[
+ v_\kappa = Z_\kappa^\top d/\sqrt{m_\kappa},\qquad
+ D(d) = D_{\rm analytic}(\Gamma) +
+ \frac{4\pi vv^\top}{\Omega\,d^\top\epsilon_\infty d}.
+\]
+
+Both terms use the same masses in amu before conversion to cm⁻¹.
+The analytic matrix is formed once using the same origin convention as
+`compute`. Each rank-one update costs \(O(N^2)\) before the \(O(N^3)\)
+real symmetric eigenvalue solve. The result contains one ascending row of
+\(3N\) signed wavenumbers per direction. Negative values denote instabilities.
+
+For this spring, two optical roots stay at \(\omega^2=kS\), where
+\(S=1/m_{\rm Na}+1/m_{\rm Cl}\). The third gains
+\(4\pi S\lVert B^\top d\rVert^2/(\Omega d^\top\epsilon_\infty d)\).
+Several branches can mix in a general crystal. Charge neutrality keeps
+the correction orthogonal to all rigid translations. Each component must
+satisfy \(\lvert\sum_\kappa Z_\kappa\rvert\le
+10^{-12}\max(1,\sum_\kappa\lvert Z_\kappa\rvert)\) in elementary charges.
+
+This call leaves the fractional path unchanged. It neither generates
+response tensors via DFPT nor interpolates dipole interactions at finite q.
+
 ### Supplying Cartesian force constants
 
 If you already have the full supercell Hessian, call
@@ -513,7 +645,8 @@ displacements) plus a cheap Fourier path.
 - **IFC Fourier**, not finite-\(\mathbf{q}\) DFPT Sternheimer; analytic
   \(q\neq 0\) response is on [response-dfpt.md](response-dfpt.md#dfpt-finite-q-si).
 - The sections use the conventional cubic cell for the SW neighbor list.
-- No LO–TO splitting / Born effective charges (nonpolar Si does not need them).
+- Ordinary Fourier interpolation omits the macroscopic field. For polar crystals use
+  [directional limits at Gamma](#directional-limits-at-gamma) with supplied Born tensors.
 
 ### References
 

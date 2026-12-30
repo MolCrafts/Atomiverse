@@ -444,6 +444,63 @@ is still necessary: a wrong derivative can coexist with a correct energy
 ordering. Phase stability at equal pressure also requires volume relaxation
 and, at finite temperature, free-energy information.
 
+## Reactive hydrocarbon bonds
+
+In [second-generation REBO](https://doi.org/10.1088/0953-8984/14/4/312),
+stretching a bond changes the strength of neighbouring bonds. The energy of
+each unordered pair is
+
+$$
+E_{ij}=w_{ij}\left[(1+Q/r)A e^{-\alpha r}
+-b_{ij}\sum_m B_m e^{-\beta_m r}\right],\qquad
+b_{ij}=\tfrac12(p_{ij}+p_{ji})+\pi^{RC}+TD .
+$$
+
+The cosine taper $w$ drops from one to zero over 1.7–2.0 Å for C–C,
+1.3–1.8 Å for C–H and 1.1–1.7 Å for H–H. For each direction, count
+neighbours of each species with these weights, excluding the other end of
+the bond. Write $N_{ij}=N_C+N_H$. Then
+
+$$
+p_{ij}^{-2}=1+P_{ij}(N_C,N_H)+
+\sum_{k\ne j} w_{ik}G_i(\cos\theta_{jik},N_{ij})e^{\lambda_{ijk}} .
+$$
+
+Only hydrogen centres use a nonzero exponent,
+$\lambda_{ijk}=4[(\rho_{kH}-r_{ik})-(\rho_{jH}-r_{ij})]$ in angstrom units.
+Only carbon centres use $P$. The carbon angular fit blends two quintics
+between coordinations 3.2 and 3.7.
+
+Conjugation depends on the carbon neighbours of both endpoints. With $S$
+a decreasing cosine taper between 2 and 3, define
+$c_{ij}=\sum_{k\ne j,\;k\in C}w_{ik}S(N_{ki})$.
+The radical and conjugation correction $\pi^{RC}$ and the C–C coefficient
+$T$ use $(N_{ij},N_{ji},1+c_{ij}^2+c_{ji}^2)$, capped at $(4,4,9)$.
+Tensor products of cubic Hermite segments reproduce the fitted knot values
+and first partials. Mixed partials vanish at the knots. Between knots,
+changing either endpoint coordination also changes the weight of the
+slope at the other endpoint. Forces and virials include these terms when
+several bonds are in their switching ranges. The local coordinates avoid
+subtracting large powers of the absolute coordination.
+
+For distinct $k,i,j,l$, $D$ sums $\sin^2\omega_{kijl}$ weighted by the
+two outer bond switches (C–H ends at 1.6 Å here). Each bend also contributes
+a cubic factor rising from zero to one as its cosine goes from −1 to −0.995.
+The dihedral therefore affects bond order even without a separate torsion term.
+
+The force pass refreshes the counts, differentiates both directions and
+combines the spline derivatives as $\nabla\pi^{RC}+D\nabla T$ before
+adding $T\nabla D$. An edge $\mathbf d$ contributes
+$-\mathbf d\otimes\partial E/\partial\mathbf d$ to the extensive virial.
+Using shifted image coordinates on each edge keeps this valid across a
+periodic face. Conjugation reaches three bonds away, so the communication
+range is 6 Å plus skin even though neighbour enumeration uses 2 Å plus
+skin. At bounded coordination the work is linear in atom count. A bond
+with endpoint degrees $d_i,d_j$ has up to $(d_i-1)(d_j-1)$ outer-leg
+pairs for the dihedral.
+
+See the [Python hydrocarbon example](../user-guide/python.md#reactive-hydrocarbon-bonds).
+
 ## Reactive bond orders
 
 Use `atv.potentials.ReaxFFBonds` to inspect how coordination changes the

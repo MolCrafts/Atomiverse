@@ -308,6 +308,54 @@ Use adequate supports and resolve changes in loading direction with separate
 increments. This formulation excludes enhanced strain, large deformation,
 perfect plasticity and contact.
 
+## Generate a brick mesh and solve for temperature
+
+Use `atv.finite_element.add_brick_mesh(frame, element, counts, lower, upper)`
+to divide an axis-aligned box into uniform cells. Give three positive cell
+counts and two finite corners in x, y, z order. Each upper coordinate must
+exceed the lower one, with enough precision to distinguish adjacent nodes.
+`LinearHexahedron` shares corners and `QuadraticHexahedron` also shares edge
+midpoints. Both strain options of the linear brick give the same mesh.
+
+The call returns `None` and adds positions and connectivity in place. It
+requires both mesh blocks to be absent and preserves atoms, box, metadata
+and other blocks. Select boundaries by coordinate. The generator numbers
+nodes in layers along the axis with the most cells to keep the band solver's
+memory use small.
+
+For steady conduction with constant conductivity and no sources, the
+temperature $T = 10 + 2x + 3y + 5z$ satisfies Laplace's equation. Prescribe it
+on all six faces and solve for the 35 interior temperatures.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+fe = atv.finite_element
+frame = molpy.Frame()
+element = fe.QuadraticHexahedron()
+lower, upper = (1, 2, 3), (5, 11, 19)
+fe.add_brick_mesh(frame, element, (2, 3, 4), lower, upper)
+nodes = frame["nodes"]
+xyz = np.column_stack([nodes[d] for d in "xyz"])
+boundary = np.any((xyz == lower) | (xyz == upper), axis=1)
+exact = 10 + xyz @ [2, 3, 5]
+nodes["temperature"] = np.where(boundary, exact, 0.0)
+nodes["temperature_held"] = boundary.astype(np.int32)
+nodes["temperature_load"] = np.zeros(len(xyz))
+
+problem = fe.StaticProblem(tol=1e-10)
+problem.set_element(element)
+problem.set_weak_form(fe.Conduction(1.0))
+problem.set_linear_solver(fe.BandCholesky())
+assert problem.run(frame) < 1e-10
+np.testing.assert_allclose(frame["nodes"]["temperature"], exact, rtol=1e-8, atol=0)
+```
+
+For the eight-node version, use `fe.LinearHexahedron()` with the default
+strain option. The same boundary conditions leave six interior nodes.
+
 ## Bend a planar beam
 
 Pair `LinearSegment` with `EulerBernoulliBeam(axial_stiffness, flexural_rigidity)`
@@ -555,7 +603,7 @@ The Frame of the atoms also holds the mesh and the ties:
 |---|---|---|
 | `nodes` | as above | position, `ux` `uy` `uz` with their `_load` and `_held` |
 | | `vx`, `vy`, `vz` | velocity |
-| | `fx`, `fy`, `fz` | force of the ties, written at every force evaluation |
+| | `fx`, `fy`, `fz` | combined tie and contact force, written at every force evaluation |
 | `elements` | `nodes` | node rows |
 | `ties` | `atom` | tag of the tied atom |
 | | `nodes`, `weights` | nodes that carry its point, and their weights |
@@ -588,6 +636,79 @@ follows an exact vibration through the junction of a chain and a bar;
 [`13_continuum_3d.cpp`](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/cpp/13_continuum_3d.cpp)
 strikes a crystal that stands on a block.
 
+### Hold the atoms fixed and equilibrate the solid
+
+Use `StaticContinuumTie` to find the displacement and the force on each
+prescribed atom in one static solve. This bar of length 2 Å has axial
+stiffness $EA=8$ eV/Å. A spring of stiffness 12 eV/Å² connects its tip to an
+atom 0.25 Å beyond it.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+fem = atv.finite_element
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(20.0)
+atoms, nodes, elements = molpy.Block(), molpy.Block(), molpy.Block()
+atoms["tag"] = np.array([17], dtype=np.int32)
+for axis, x in zip("xyz", (2.25, 0.0, 0.0), strict=True):
+    atoms[axis] = np.array([x])
+    nodes[axis] = np.array([0.0, 2.0 if axis == "x" else 0.0])
+nodes["ux"] = np.zeros(2)
+nodes["ux_load"] = np.zeros(2)
+nodes["ux_held"] = np.array([1, 0], dtype=np.int32)
+elements["nodes"] = np.array([[0, 1]], dtype=np.uint64)
+frame["atoms"], frame["nodes"], frame["elements"] = atoms, nodes, elements
+
+segment = fem.LinearSegment()
+atv.multiscale.add_ties(frame, segment, [17], [[2.0, 0.0, 0.0]])
+problem = fem.StaticProblem()
+problem.set_element(segment)
+problem.set_weak_form(fem.AxialBar(8.0))
+problem.set_linear_solver(fem.BandCholesky())
+tie = atv.multiscale.StaticContinuumTie(problem, stiffness=12.0)
+print(tie.calc_energy(frame))  # 0.09375 eV
+print(tie.calc_forces(frame))  # [[-0.75  0.  0.]] eV/Å
+print(frame["nodes"]["ux"])  # [0.  0.1875] Å
+```
+
+Each call solves afresh and writes all results. Use either call when you
+need both energy and forces. The method copies the configured problem,
+including its solver and residual tolerance. Use `AxialBar` along x or
+`Elasticity` in three dimensions, with the usual supports and all atoms
+on one rank. Supply one consistent unit system for mesh, loads and atoms.
+No velocity, mass or time step is needed.
+
+Let $N_t$ interpolate the reference nodes $X$ at attachment $t$.
+Choose the nearest image of $d_t=x_{i(t)}-N_t X$ and keep it fixed.
+With $g_t=d_t-N_t u$, the stored energy and potential are
+
+$$
+U=\tfrac12 u^T K u+\tfrac k2\sum_t |g_t|^2,
+\qquad \Pi=U-f^T u .
+$$
+
+Stationarity adds $k N_t^T N_t$ to the stiffness and $k N_t^T d_t$ to
+the load on each displacement axis. Held displacements move to the right
+hand side. For a row of width $W$ with $m$ nonzero weights on free nodes,
+assembly scans $O(W + mW)$ weights per axis, including padding, and
+makes $m^2$ matrix updates. All rows share one sparse solve.
+An image change at equilibrium
+raises an error. Keep the reference points fixed between calls and move
+the atoms to probe another configuration.
+
+- `frame.meta["stored_energy"]` holds $U$ and `frame.meta["energy"]` holds
+  $\Pi$, the return value of `calc_energy`.
+- `calc_forces` returns the atom forces in row order, also in `atoms.fx`,
+  `fy` and `fz`. Each tie contributes $-k g_t$ to its atom by tag and
+  $N_t^T k g_t$ to the node forces $q$ in `nodes.fx`, `fy` and `fz`.
+- `nodes.reaction_x`, `reaction_y` and `reaction_z` give the forces of the
+  supports on the mesh, $K u-f-q$. Free rows vanish to solver accuracy.
+  The transverse axes of a bar are rigid and their reactions equal $-q$.
+
 ### Use another solid solver
 
 Leave out `ElasticSolid`. A component of your own sets `ux`, `uy`, `uz` in the
@@ -605,3 +726,67 @@ setter; nothing else changes. A new element is only a table: its nodes, the
 monomials that its shape functions span, quadrature points, faces and sides.
 `Element` works out the shape functions. The
 [API reference](../api/finite-elements.md) lists what each has to provide.
+
+## Slide over a moving surface
+
+Use `atv.multiscale.ContinuumContact(stiffness=k)` for frictionless point
+contact. Give a closed, conforming mesh of positively oriented linear
+tetrahedra and all three displacements. Faces shared by two elements are
+internal. The mesh and atoms must be in the same periodic image. Use one
+rank and a single Verlet timestep short enough to resolve the penalty.
+
+At every force evaluation an interior atom at $x$ projects onto the closest
+exterior point $q$ of the displaced mesh, including edges and vertices.
+The read-only property `contact.stiffness` gives $k>0$ in energy per length
+squared. The energy is $k|q-x|^2/2$ and the atom feels $F=k(q-x)$.
+A face node with barycentric weight $w_a$ receives
+$-w_a F$. Sliding changes the weights. An atom on or outside the surface
+has zero contact energy and force. There is no radius or adhesion.
+When several closest points exist, the gradient can jump. The first face
+in lexicographic order of sorted node indices supplies the force.
+
+The nodal `fx`, `fy`, `fz` include any tie reactions. With no external
+loads or supports the combined momentum of the atoms and nodes is conserved.
+The contact virial is $(x-q)\otimes F$. Omit `ElasticSolid` to hold the
+mesh fixed and read the reactions after `run(frame, 0)`.
+
+Here the atom starts 1/8 below the top of a square pyramid. The two
+triangles meet directly above it, so it pushes on their common edge once.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+atoms, nodes, elements = molpy.Block(), molpy.Block(), molpy.Block()
+vertices = np.array([[4, 4, 10], [8, 4, 10], [8, 8, 10], [4, 8, 10], [6, 6, 6]], dtype=float)
+for d, axis in enumerate("xyz"):
+    atoms[axis] = np.array([(6.0, 6.0, 9.875)[d]])
+    atoms["v" + axis] = np.zeros(1)
+    nodes[axis] = vertices[:, d].copy()
+    nodes["u" + axis] = np.zeros(5)
+    nodes["u" + axis + "_load"] = np.zeros(5)
+    nodes["u" + axis + "_held"] = np.zeros(5, dtype=np.int32)
+atoms["mass"] = np.ones(1)
+atoms["type_id"] = np.zeros(1, dtype=np.uint64)
+elements["nodes"] = np.array([[0, 2, 1, 4], [0, 3, 2, 4]], dtype=np.uint64)
+frame["atoms"], frame["nodes"], frame["elements"] = atoms, nodes, elements
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "lj"
+
+solid = atv.multiscale.ElasticSolid(density=0.375)
+solid.set_element(atv.finite_element.LinearTetrahedron())
+solid.set_weak_form(atv.finite_element.Elasticity(2.0, 0.25))
+contact = atv.multiscale.ContinuumContact(stiffness=8.0)
+assert contact.stiffness == 8.0
+sim = atv.md.MD(units="lj")
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.5))
+sim.set_evaluator(atv.potentials.pair.LJCut(0.0, 1.0, 2.5))
+sim.set_observer(solid)
+sim.set_observer(contact)
+sim.run(frame, 0)
+print(contact.last_energy, frame["atoms"]["fz"][0])  # 0.0625 1.0
+sim.run(frame, 100)
+```

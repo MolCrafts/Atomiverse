@@ -29,6 +29,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/driver/stress_target.h"
 #include "atomiverse/cpu/task/constraint_params.h"
 #include "atomiverse/electronic/k_points.h"
 
@@ -218,6 +219,16 @@ struct VelocityVerletParams
     double dt;
 };
 inline bool operator==(const VelocityVerletParams& a, const VelocityVerletParams& b) { return a.dt == b.dt; }
+
+/// @brief Overdamped Gaussian translation in the task's run units.
+struct BrownianParams
+{
+    double dt;
+    double D;
+    double temperature;
+    std::uint64_t seed;
+    bool operator==(const BrownianParams&) const = default;
+};
 
 struct ZeroMomentumParams
 {
@@ -1165,39 +1176,23 @@ inline bool operator==(const IsotropicCellRelaxParams& a, const IsotropicCellRel
     return a.P_target == b.P_target && a.alpha0 == b.alpha0 && a.max_scale == b.max_scale && a.bulk_mod == b.bulk_mod;
 }
 
-/// @brief Wire mirror of the parameters of
-///        `cpu::minimizer::AnisotropicCellRelax`.
-///
-/// The orthorhombic variant of `IsotropicCellRelaxParams`: the three box edges
-/// scale independently from their own diagonal stress components, so the cell
-/// changes shape as well as volume. The tilt factors stay put — shear is
-/// `TriclinicCellRelaxParams`.
-///
-/// The per-axis mask constrains the cell: a `false` axis is never scaled and
-/// never enters the residual, so a constrained direction's reaction stress
-/// cannot block convergence.
+/// @brief Scalar normal pressure [style pressure] and independent x/y/z mask.
+struct UniformStress
+{
+    double pressure = 0;
+    std::array<bool, 3> axes{true, true, true};
+    bool operator==(const UniformStress&) const = default;
+};
+
+/// @brief Orthorhombic cell step with scalar or independent normal pressures.
 struct AnisotropicCellRelaxParams
 {
-    /// @brief Target pressure [style pressure], the same on every relaxed axis.
-    double P_target = 0.0;
-    /// @brief Per-axis relative scale gain (dimensionless).
+    std::variant<UniformStress, StressTarget::Diagonal> target;
     double alpha0 = 0.05;
-    /// @brief Cap on `|s−1|` per axis per step (dimensionless).
     double max_scale = 0.05;
-    /// @brief Soft bulk modulus [style pressure] dividing the step.
-    std::optional<double> bulk_mod; ///< Empty is 1 eV/Å³ in the run's style.
-    /// @brief Relax the x box edge; `false` freezes it.
-    bool relax_x = true;
-    /// @brief Relax the y box edge; `false` freezes it.
-    bool relax_y = true;
-    /// @brief Relax the z box edge; `false` freezes it.
-    bool relax_z = true;
+    std::optional<double> bulk_mod;
+    bool operator==(const AnisotropicCellRelaxParams&) const = default;
 };
-inline bool operator==(const AnisotropicCellRelaxParams& a, const AnisotropicCellRelaxParams& b)
-{
-    return a.P_target == b.P_target && a.alpha0 == b.alpha0 && a.max_scale == b.max_scale && a.bulk_mod == b.bulk_mod &&
-           a.relax_x == b.relax_x && a.relax_y == b.relax_y && a.relax_z == b.relax_z;
-}
 
 /// @brief Wire mirror of the parameters of
 ///        `cpu::minimizer::TriclinicCellRelax`.
@@ -1208,9 +1203,7 @@ inline bool operator==(const AnisotropicCellRelaxParams& a, const AnisotropicCel
 /// cubic relaxers' `max_scale` — the capped quantity is a strain component,
 /// not a length ratio.
 ///
-/// There is no `P_target`: this relaxer drives the cell towards ZERO stress
-/// (the 0 K geometry), which is why its matching criterion is
-/// `StressConvergedParams` rather than `PressureConvergedParams`.
+/// All six components default to active zero pressure.
 struct TriclinicCellRelaxParams
 {
     /// @brief Strain gain (dimensionless) — the proportionality between the
@@ -1220,11 +1213,9 @@ struct TriclinicCellRelaxParams
     double max_strain = 0.05;
     /// @brief Soft modulus [style pressure] dividing the step.
     std::optional<double> bulk_mod; ///< Empty is 1 eV/Å³ in the run's style.
+    StressTarget::Components target{0, 0, 0, 0, 0, 0};
+    bool operator==(const TriclinicCellRelaxParams&) const = default;
 };
-inline bool operator==(const TriclinicCellRelaxParams& a, const TriclinicCellRelaxParams& b)
-{
-    return a.alpha0 == b.alpha0 && a.max_strain == b.max_strain && a.bulk_mod == b.bulk_mod;
-}
 
 /// @brief Wire mirror of the parameters of
 ///        `cpu::minimizer::JointIsotropicRelax`.
@@ -1310,38 +1301,15 @@ inline bool operator==(const PressureConvergedParams& a, const PressureConverged
     return a.P_target == b.P_target && a.ptol == b.ptol;
 }
 
-/// @brief Mirrors all five `cpu::StressConverged` constructor arguments.
-///
-/// The per-axis termination test: it reads the same extensive Voigt virial
-/// `kStress` [style energy] as `PressureConvergedParams` and judges the intensive
-/// diagonal stress `σ_dd = W_dd/V` [style pressure] of every UNMASKED axis against
-/// `sigma_target`, which is what pairs it with
-/// `AnisotropicCellRelaxParams::relax_*` — mask the same
-/// axes on both and a constrained direction's reaction stress cannot block
-/// convergence.
-///
-/// Two invariants, both `cpu::StressConverged`'s own and both mirrored at
-/// `TaskSpec` construction: `stol > 0`, and at least one axis judged — an
-/// all-masked criterion would test nothing and declare victory.
+/// @brief Stress objective and strict tolerance [style pressure].
+/// An omitted objective follows a component-target optimizer, otherwise
+/// it tests the three normal pressures against zero.
 struct StressConvergedParams
 {
-    /// @brief Target diagonal stress [style pressure]; 0 is a relaxed cell.
-    double sigma_target = 0.0;
-    /// @brief Absolute stress tolerance [style pressure]; must be > 0, or
-    ///        `units::kStyleDefault` (1e-4 eV/Å³ in the run's style).
+    std::variant<std::monostate, UniformStress, StressTarget::Components> target;
     double stol = units::kStyleDefault;
-    /// @brief Judge σ_xx.
-    bool check_x = true;
-    /// @brief Judge σ_yy.
-    bool check_y = true;
-    /// @brief Judge σ_zz.
-    bool check_z = true;
+    bool operator==(const StressConvergedParams&) const = default;
 };
-inline bool operator==(const StressConvergedParams& a, const StressConvergedParams& b)
-{
-    return a.sigma_target == b.sigma_target && a.stol == b.stol && a.check_x == b.check_x && a.check_y == b.check_y &&
-           a.check_z == b.check_z;
-}
 
 /// @brief The stop policy a `MinimizeTask` carries — one criterion, typed.
 ///
@@ -1441,6 +1409,7 @@ enum class ComponentId : std::uint16_t
     FixLincs = 43,
     ZeroMomentum = 44,
     KSpacePPPM = 45,
+    Brownian = 46,
 };
 
 inline const char* component_name(ComponentId id) noexcept
@@ -1457,6 +1426,8 @@ inline const char* component_name(ComponentId id) noexcept
         return "AngleHarmonic";
     case ComponentId::DihedralMultiHarmonic:
         return "DihedralMultiHarmonic";
+    case ComponentId::Brownian:
+        return "Brownian";
     case ComponentId::VelocityVerlet:
         return "VelocityVerlet";
     case ComponentId::InitVelocity:
@@ -1573,7 +1544,7 @@ using MDComponentParams =
                  PWParams, PairMorseParams, PairBuckParams, PairBornParams, PairYukawaParams, PairWcaParams,
                  PairDpdParams, BondFeneParams, DihedralCharmmParams, ImproperHarmonicParams, PairLJCutCoulLongParams,
                  AngleCosineParams, FixEfieldParams, MrecRecorderParams, FixShakeParams, FixRattleParams,
-                 FixLincsParams, ZeroMomentumParams, KSpacePppmParams>;
+                 FixLincsParams, ZeroMomentumParams, KSpacePppmParams, BrownianParams>;
 
 using MinimizeComponentParams =
     std::variant<PairLJCutParams, NeighborListParams, LBFGSParams, CGParams, FIREParams, IsotropicCellRelaxParams,
@@ -1609,6 +1580,10 @@ inline ComponentId component_id(const MDComponentParams& params)
             else if constexpr (std::is_same_v<P, DihedralMultiHarmonicParams>)
             {
                 return ComponentId::DihedralMultiHarmonic;
+            }
+            else if constexpr (std::is_same_v<P, BrownianParams>)
+            {
+                return ComponentId::Brownian;
             }
             else if constexpr (std::is_same_v<P, VelocityVerletParams>)
             {

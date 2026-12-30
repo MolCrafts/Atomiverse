@@ -49,6 +49,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::fem::ElasticModes::run
 
+::: ATV::cpu::fem::add_brick_mesh
+
 ::: ATV::cpu::fem::Element
 
 ::: ATV::cpu::fem::Element::order
@@ -151,7 +153,27 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::fem::to_molpy
 
-## Atoms tied to a solid
+## Atoms coupled to a solid
+
+::: ATV::cpu::ContinuumContact
+
+::: ATV::cpu::ContinuumContact::stiffness
+
+::: ATV::cpu::ContinuumContact::last_energy
+
+::: ATV::cpu::StaticContinuumTie
+
+::: ATV::cpu::StaticContinuumTie::problem
+
+::: ATV::cpu::StaticContinuumTie::stiffness
+
+::: ATV::cpu::StaticContinuumTie::calc_energy
+
+::: ATV::cpu::StaticContinuumTie::calc_forces
+
+::: ATV::cpu::kStoredEnergy
+
+::: ATV::cpu::kNodeReaction
 
 ::: ATV::cpu::ContinuumTie
 
