@@ -464,6 +464,36 @@ TEST(DavidsonSolver, StepRefinesTrialBeforeIndependentAcceptance)
     EXPECT_LE(residual(), 1e-11);
 }
 
+TEST(DavidsonSolver, StepPredictsSmearedDensityBeforeIndependentAcceptance)
+{
+    // Free electron on the Fourier line at k = 0.17. Mix h = 0 with
+    // h = 1 and give an empty band a small h = -2 admixture.
+    // The trial energy is the initial Rayleigh quotient. Only the
+    // independent solve must return both exact kinetic energies.
+    GVectorList modes;
+    PWWorkspace ws;
+    cosine_problem(ws, modes);
+    ws.V_eff_r.fill(0.);
+    DavidsonSolver solver(2, 1e-11, 40);
+    solver.prepare(ws);
+    std::vector<Complex> seeds;
+    solver.prepare_seeds(ws, seeds);
+    ws.wfc = xt::zeros<Complex>({2, 16});
+    ws.wfc(0, 8) = 1;
+    ws.wfc(0, 9) = Complex(0, 1e-3);
+    ws.wfc(1, 7) = 1;
+    ws.wfc(1, 6) = .003;
+    const AccReal occupations[] = {2, 0};
+    solver.step(ws, &seeds, true, nullptr, false, occupations);
+    constexpr double ground = .5 * .17 * .17;
+    EXPECT_NEAR(ws.eigenvalues[0], (ground + 1e-6 * .5 * 1.17 * 1.17) / (1 + 1e-6), 1e-13);
+    EXPECT_LT(std::abs(ws.wfc(0, 9)), 1e-3);
+    EXPECT_NEAR(std::norm(ws.wfc(0, 8)) + std::norm(ws.wfc(0, 9)), 1., 1e-13);
+    solver.step(ws, &seeds);
+    EXPECT_NEAR(ws.eigenvalues[0], ground, 1e-13);
+    EXPECT_NEAR(ws.eigenvalues[1], .5 * .83 * .83, 1e-13);
+}
+
 TEST(DavidsonSolver, StepRetainsSmallIndependentPreconditionedResidual)
 {
     GVectorList modes;

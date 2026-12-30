@@ -957,18 +957,6 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             if (idavid == 0)
             {
                 initial_block2 = block2;
-                if (max_iter_ > 1 && !occupations.empty())
-                {
-                    // Judge the rms residual of the density-carrying block.
-                    // A high empty root alone need not force a second H application.
-                    const auto weight2 =
-                        std::inner_product(occupations.begin(), occupations.end(), occupations.begin(), AccReal{});
-                    if (weight2 > 0 && block2 <= kPoorWarmStart2 * weight2)
-                    {
-                        reseed = !predict_density_(ws, kinetic);
-                        break;
-                    }
-                }
             }
             else if (block2 < initial_block2)
             {
@@ -979,6 +967,11 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             {
                 break;
             }
+        }
+        if (check_trial && idavid == 0 && !occupations.empty() && worst <= kPoorWarmStart2 && max_iter_ > 1)
+        {
+            reseed = !predict_density_(ws, kinetic);
+            break;
         }
         if (idavid == max_iter_ - 1)
             break;
