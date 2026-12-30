@@ -310,9 +310,13 @@ Constructors
     energy density lacks the full fixed-particle-number pair contraction.
 
 ``MP2Hessian(mp2).run(frame)``
-    Differentiate canonical all-electron RHF-MP2 forces at ±0.0001 Bohr
+    Differentiate canonical all-electron RHF-MP2 or UHF-MP2 forces at ±0.0001 Bohr
     in a Cartesian basis. Return an unweighted (3N, 3N) matrix in eV/Å²
     and write the original geometry's total energy in Frame units.
+    UHF uses fixed spin populations and seeds each displaced solve from
+    both original densities. Each spin channel needs at least one virtual
+    orbital for the Hessian, even when the UMP2 energy is available.
+    Use unscaled molecular MP2 without fitting.
 
 ``DMET(rhf)`` and ``HubbardDMET(t, u)``
     Call ``calc_energy(frame)`` for one-shot interacting-bath embedding with

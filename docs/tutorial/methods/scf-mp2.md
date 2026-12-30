@@ -160,14 +160,14 @@ contractions cost \(O(o^2v^2q)\) with \(O(ovq)\) transformed storage.
 
 ## Cartesian MP2 Hessian
 
-Use `scf.MP2Hessian` for the curvature of the total closed-shell MP2
+Use `atv.scf.MP2Hessian` for the curvature of the total RHF-MP2 or UHF-MP2
 energy, including nuclear repulsion. This example computes the stretch
 curvature of H₂ with the first atom held fixed.
 
 ```python
 import molpy
 import numpy as np
-from atomiverse import scf
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -180,12 +180,46 @@ atoms.insert("z", np.array([0.0, 0.74]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
-rhf = scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+rhf = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
 rhf.set_convergence(rhf.tol, residual=1e-10)
-mp2 = scf.MP2(rhf)
-h = scf.MP2Hessian(mp2).run(frame)
+mp2 = atv.scf.MP2(rhf)
+h = atv.scf.MP2Hessian(mp2).run(frame)
 print(h[5, 5])  # d²E/dz₂² in eV/Å²
 ```
+
+For an open shell, specify the two spin populations and the molecular
+charge. This example uses the neutral OH doublet in a Cartesian basis.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.97]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+uhf = atv.scf.UHF("STO-3G", 5, 4, charge=0, tol=1e-12, max_iter=200)
+uhf.set_init_guess("minao")
+uhf.set_convergence(1e-12, residual=1e-11)
+uhf.set_diis(6, start=1)
+uhf.set_damping(0)
+h = atv.scf.MP2Hessian(atv.scf.MP2(uhf)).run(frame)
+print(h[5, 5], uhf.spin_square(), frame.meta["energy"])
+```
+
+Each displaced UHF calculation starts from the same two densities at
+the original geometry and keeps the electron counts fixed. After the
+call, `uhf.energy()` and `uhf.spin_square()` describe the original determinant.
+For a free orbital rotation, the response uses the minimum-norm solution.
+A gradient component along an unresolved rotation raises an exception.
 
 The symmetric matrix has shape `(3*N, 3*N)` in atom order (x, y, z per
 atom), without mass weighting. Its units are always eV/Å². The Frame
@@ -193,9 +227,14 @@ keeps the original coordinates and force columns. Its energy is the
 undisplaced correlated total in Frame units. The C++ equivalent is
 `ATV::cpu::scf::Hessian{mp2}.run(frame).hessian`.
 
-Use a Cartesian basis and ordinary molecular RHF with all electrons
-correlated. Frozen cores, spin scaling, density fitting, external fields,
-embedding, ghost centres, ECPs, X2C, D4 and periodic references are excluded.
+Use a Cartesian basis and molecular RHF or UHF with direct Coulomb integrals
+and all electrons correlated. For UHF, both the alpha and beta spin channels
+need at least one virtual orbital for the analytic forces. A fully occupied
+spin channel can still yield a UMP2 energy, but it rules out this Hessian.
+ROMP2 has no analytic forces for this stencil.
+Frozen cores, spin scaling, density fitting, external fields,
+embedding, ghost centres, ECPs, X2C, dispersion, maximum-overlap occupations,
+extended dynamics and periodic references are excluded.
 The displaced calculations run in vacuum, so the Hessian rejects active
 continuum solvation (`WithSolvent<RHF>`) before SCF.
 Allow for one reference solve and 6N fresh analytic force calculations

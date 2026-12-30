@@ -696,6 +696,16 @@ def _ueom_ea_ccsd(frame):
     return atv.scf.UCCSD(mf).eom_ea_ccsd(frame).energy_ev[0]
 
 
+def ump2():
+    """All-electron doublet water cation for energy and curvature."""
+    ref = atv.scf.UHF("STO-3G", 5, 4, charge=1, tol=1e-12, max_iter=200)
+    ref.set_init_guess("minao")
+    ref.set_convergence(1e-12, residual=1e-11)
+    ref.set_diis(3, start=1)
+    ref.set_damping(0)
+    return atv.scf.MP2(ref)
+
+
 def _ri_ump2(frame):
     uhf = atv.scf.UHF("def2-SVP", 5, 4, charge=1, max_iter=200)
     uhf.set_init_guess("minao")
@@ -2373,6 +2383,7 @@ METHODS = [
     Method("casci-roots", water, energy_only(_casci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("fci-roots", hydrogen, energy_only(_fci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
+    Method("ump2", water, energy_only(lambda f: ump2().calc_energy(f).e_tot * HARTREE), frozenset({SYMMETRY}), (_HF,)),
     Method("ri-ump2", water, energy_only(_ri_ump2), frozenset({SYMMETRY}), (_HF,)),
     Method("td-amplitudes", water, energy_only(_td_amplitudes), frozenset({SYMMETRY}), (_HF,)),
     Method("qd-nevpt2", water, energy_only(_qd_nevpt2), frozenset({SYMMETRY}), (_HF,)),

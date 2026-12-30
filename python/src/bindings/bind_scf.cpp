@@ -1644,32 +1644,6 @@ void bind_scf(nb::module_& m)
         .def_ro("e_corr_mp2", &MP3Result::e_corr_mp2)
         .def_ro("e_corr_mp3", &MP3Result::e_corr_mp3)
         .def_ro("frozen", &MP3Result::frozen);
-    using RMP2 = ATV::cpu::scf::MP2<RHF>;
-    using MP2Handle = ReferenceRun<RMP2, MethodHandle<RHF>>;
-    struct MP2Hessian
-    {
-        MP2Handle& mp2;
-    };
-    nb::class_<MP2Hessian>(m, "MP2Hessian", "Cartesian all-electron RHF-MP2 energy Hessian.")
-        .def(nb::init<MP2Handle&>(), nb::arg("mp2"), nb::keep_alive<1, 2>())
-        .def(
-            "run",
-            [](MP2Hessian& self, const nb::object& frame_obj) {
-                self.mp2.reference.completed = false;
-                auto fref = borrow_molpy_frame(frame_obj);
-                auto work = ATV::cpu::from_molpy(*fref);
-                const auto result = [&] {
-                    nb::gil_scoped_release release;
-                    return ATV::cpu::scf::Hessian<RMP2>{self.mp2.solver}.run(work);
-                }();
-                ATV::cpu::to_molpy(work, *fref);
-                self.mp2.reference.mark_completed();
-                const auto& h = result.hessian;
-                return to_matrix_array(std::span<const double>(h.data(), h.size()), h.shape()[0], h.shape()[1]);
-            },
-            nb::arg("frame"),
-            "Return the symmetric atom-major energy Hessian in eV/Å² and write "
-            "the undisplaced total energy in Frame units.");
     bind_restricted_mp<ATV::cpu::scf::MP3<RHF>, MethodHandle<RHF>>(m, "MP3", "Canonical MP3 on a CPU RHF reference.");
 
     using CC2 = ReferenceRun<ATV::cpu::scf::CC2<RHF>, MethodHandle<RHF>>;
@@ -2441,6 +2415,34 @@ void bind_scf(nb::module_& m)
 
     bind_restricted_mp<ATV::cpu::scf::MP2<UHF>, MethodHandle<UHF>>(
         m, "UMP2", "All-electron UMP2 on UHF. J and JK reuse the fit for energies only [Hartree].", "uhf");
+    using RestrictedMP = ReferenceRun<ATV::cpu::scf::MP2<RHF>, MethodHandle<RHF>>;
+    using UnrestrictedMP = ReferenceRun<ATV::cpu::scf::MP2<UHF>, MethodHandle<UHF>>;
+    struct MP2Hessian
+    {
+        explicit MP2Hessian(RestrictedMP& mp) : reference(&mp) {}
+        explicit MP2Hessian(UnrestrictedMP& mp) : reference(&mp) {}
+        std::variant<RestrictedMP*, UnrestrictedMP*> reference;
+    };
+    nb::class_<MP2Hessian>(m, "MP2Hessian",
+                           "Cartesian all-electron MP2 energy Hessian on RHF or UHF. "
+                           "UHF requires at least one virtual orbital per spin even when the UMP2 energy is available.")
+        .def(nb::init<RestrictedMP&>(), nb::arg("mp2"), nb::keep_alive<1, 2>())
+        .def(nb::init<UnrestrictedMP&>(), nb::arg("mp2"), nb::keep_alive<1, 2>())
+        .def(
+            "run",
+            [](MP2Hessian& self, const nb::object& frame_obj) {
+                const auto result = std::visit(
+                    [&](auto* mp) {
+                        return mp->invoke(frame_obj,
+                                          [&](auto& work) { return ATV::cpu::scf::Hessian{mp->solver}.run(work); });
+                    },
+                    self.reference);
+                const auto& h = result.hessian;
+                return to_matrix_array(std::span<const double>(h.data(), h.size()), h.shape()[0], h.shape()[1]);
+            },
+            nb::arg("frame"),
+            "Return the symmetric atom-major energy Hessian in eV/Å² and write "
+            "the undisplaced total energy in Frame units.");
     bind_restricted_mp<ATV::cpu::scf::MP2<ROHF>, MethodHandle<ROHF>>(
         m, "ROMP2",
         "ROHF MP2 with diagonal doubles by default. Use set_semicanonical(True) for rotated doubles and singles.",

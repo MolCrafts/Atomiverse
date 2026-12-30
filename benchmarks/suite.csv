@@ -307,3 +307,4 @@ md.improper-umbrella,force-fields/umbrella-improper,LAMMPS,--size 37 --steps 10 
 scf.ueom-ea-ccsd,excited-states/unrestricted-eom-ea-ccsd,PySCF,--size 23 --threads 1
 scf.rohf-stability,hartree-fock/hf-stability-analysis,PySCF,--size 8 --threads 1
 md.sllod-continuation,molecular-dynamics/nvt-sllod-fix-nvt-sllod-fix-deform-erate-remap-v,LAMMPS,--size 36 --steps 100 --threads 1
+scf.ump2-hessian,post-hf/mp2-hessian,PySCF,--size 4 --threads 1

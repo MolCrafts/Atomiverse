@@ -173,6 +173,32 @@ TEST(Hessian, RunRejectsUnsupportedMP2ReferencesBeforeSCF)
     }
 }
 
+TEST(Hessian, RunRejectsUnsupportedUMP2ReferencesBeforeSCF)
+{
+    using namespace cpu::scf;
+    cpu::Frame frame(1);
+    UHF uhf{BasisSet::STO3G, 5, 4};
+    MP2 mp{uhf};
+    Hessian h{mp};
+    mp.set_frozen(1);
+    EXPECT_THROW(h.run(frame), std::invalid_argument);
+    mp.set_frozen(0);
+    mp.set_spin_scaling(1.2, 1);
+    EXPECT_THROW(h.run(frame), std::invalid_argument);
+    mp.set_spin_scaling(1, 1);
+    uhf.set_density_fitting(RI::JK);
+    EXPECT_THROW(h.run(frame), std::invalid_argument);
+    uhf.set_density_fitting(RI::None);
+    uhf.set_external_field({0., 0., 0.1});
+    EXPECT_THROW(h.run(frame), std::invalid_argument);
+    uhf.set_external_field({});
+    uhf.set_ghost_atoms({0});
+    EXPECT_THROW(h.run(frame), std::invalid_argument);
+    UHF spherical{BasisSet::Def2SVP, 5, 4};
+    MP2 spherical_mp{spherical};
+    EXPECT_THROW(Hessian{spherical_mp}.run(frame), std::invalid_argument);
+}
+
 // The displaced solves must see the settings of the reference.
 TEST(Hessian, RunDifferentiatesForcesOfTheConfiguredMethod)
 {

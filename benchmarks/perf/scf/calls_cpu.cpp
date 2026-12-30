@@ -128,6 +128,20 @@ Frame chlorine_cluster(int count)
     return frame;
 }
 
+Frame axial_hydroxyl(int count)
+{
+    Frame frame = diatomic(8, 0.97, count);
+    for (int i = 0; i < 2; ++i)
+    {
+        frame.span(kAtom_x)[i] = -2.1;
+        frame.span(kAtom_z)[i] += 0.1;
+    }
+    frame.span(kAtom_atomic_number)[1] = 1;
+    frame.span(kAtom_mass)[0] = 15.999;
+    frame.span(kAtom_mass)[1] = 1.008;
+    return frame;
+}
+
 /// LiH at the minimum singlet gap with a chain of water molecules.
 Frame lithium_hydride(int count)
 {
@@ -595,6 +609,21 @@ ATV_CALL("ks-hessian", waters, 2, {
 });
 
 // Correlated ground states
+// atv_perf run --case scf.ump2-hessian-cpu --size 4 --threads 1 --warmup 0 --repeats 1
+// OH + four waters (14 atoms), Cartesian STO-3G (25α,24β), ±1e-4 Bohr, best of five alternating calls.
+// PySCF 2.15.1 used Newton UHF for displacements and a Krylov residual below 1e-12 for the response.
+// AMD EPYC 9655, one thread each. Native 50.4896 s, Python 53.8097 s, PySCF 54.1026 s.
+ATV_CALL("ump2-hessian", axial_hydroxyl, 4, {
+    const int waters = (frame.nlocal() - 2) / 3;
+    UHF hf{BasisSet::STO3G, 5 * waters + 5, 5 * waters + 4};
+    hf.set_init_guess(InitGuess::MINAO);
+    hf.set_convergence(1e-12, 1e-12);
+    hf.set_diis(2, 1);
+    hf.set_damping(0);
+    hf.set_max_iter(1300);
+    MP2 mp{hf};
+    return magnitude(Hessian{mp}.run(frame).hessian);
+});
 // atv_perf run --case scf.mp2-density-cpu --size 22 --threads 1
 // AMD EPYC 9655, Cartesian STO-3G, best of five on one thread. Native RHF, 22 waters at 4 Å, 8.514 s.
 // Python calc_density(order=2) including copies vs PySCF 2.15.1 fresh HF, MP2 and both AO densities,
