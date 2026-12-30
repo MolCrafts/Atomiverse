@@ -1991,7 +1991,9 @@ ATV_CALL("eom-ip-ea-ccsd", waters, 2, {
 // to keep the absolute dependence cutoff below the 1e-10 increment threshold.
 // Davidson residual 1e-9 Ha, dependence cutoff 1e-24, subspace 40 in PySCF.
 // Best of five alternating samples after one warm-up, AMD EPYC 9655, 24 atoms, one thread.
-// Native 73.1292 s, PySCF 52.3333 s.
+// Four roots, 24 atoms: native 31.4760 s, PySCF 52.9678 s.
+// With three roots, 24 atoms: native 30.8883 s, PySCF 51.4089 s.
+// With three roots and --size 9, 27 atoms: native 53.9592 s, PySCF 76.3632 s.
 ATV_PERF_CASE(s, {"scf.ueom-ip-ccsd-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
