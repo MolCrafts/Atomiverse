@@ -61,70 +61,77 @@ void BondFeneNM::compute(const LaunchContext& ctx)
     {
         clamped = 1,
         stretched = 2,
-        singular = 4
+        singular = 4,
+        overflow = 8
     };
-    pass.for_each_chunk(static_cast<int>(cache_.flat.size() / 3),
-                        [&](int chunk, int begin, int end, md::ForceRows rows) {
-                            double energy = 0;
-                            md::Voigt6 virial;
-                            int faults = 0;
-                            for (std::ptrdiff_t t = begin; t < end; ++t)
-                            {
-                                const int i = tuples[3 * t];
-                                const int j = tuples[3 * t + 1];
-                                const auto& a = coeffs_[tuples[3 * t + 2]];
-                                double dx = static_cast<double>(x[i]) - x[j];
-                                double dy = static_cast<double>(y[i]) - y[j];
-                                double dz = static_cast<double>(z[i]) - z[j];
-                                f.box.min_image(dx, dy, dz);
-                                const double s = dx * dx + dy * dy + dz * dz;
-                                if (!std::isfinite(s) || s == 0)
-                                {
-                                    faults |= singular;
-                                    continue;
-                                }
-                                double q = 1 - s / a.extension2;
-                                if (q < 0.02)
-                                {
-                                    if (q <= -0.21)
-                                    {
-                                        faults |= stretched;
-                                        continue;
-                                    }
-                                    faults |= clamped;
-                                    q = 0.02;
-                                }
-                                energy += a.spring * std::log(q);
-                                double g = -a.K / q;
-                                if (s < a.cutoff2 && a.E0 > 0)
-                                {
-                                    // For x = r0/r, h = max(n,m), D = |n-m|, factor x^h from both
-                                    // powers. expm1 keeps (1-x^-D)/D accurate for adjacent exponents.
-                                    // U = E0 x^h (h (1-x^-D)/D - 1), g = -(dU/dr)/r.
-                                    const double h = std::max(a.n, a.m);
-                                    const double log_x = std::log(a.r0 / std::sqrt(s));
-                                    const double base = a.E0 * std::exp(h * log_x);
-                                    const double diff = -std::expm1(-a.gap * log_x) / a.gap;
-                                    energy += base * (h * diff - 1);
-                                    g += base * a.n * a.m * diff / s;
-                                }
-                                const double fx = g * dx;
-                                const double fy = g * dy;
-                                const double fz = g * dz;
-                                if (ctx.forces_requested)
-                                {
-                                    rows.fx[i] += fx;
-                                    rows.fy[i] += fy;
-                                    rows.fz[i] += fz;
-                                    rows.fx[j] -= fx;
-                                    rows.fy[j] -= fy;
-                                    rows.fz[j] -= fz;
-                                }
-                                if (ctx.stress_requested)
-                                    virial.add_pair(dx, dy, dz, fx, fy, fz);
-                            }
-                            pass.store(chunk, energy, virial, faults);
-                        });
+    const auto accumulate = [&](int chunk, int begin, int end, md::ForceRows rows) {
+        double energy = 0;
+        md::Voigt6 virial;
+        int faults = 0;
+        for (std::ptrdiff_t t = begin; t < end; ++t)
+        {
+            const int i = tuples[3 * t];
+            const int j = tuples[3 * t + 1];
+            const auto& a = coeffs_[tuples[3 * t + 2]];
+            double dx = static_cast<double>(x[i]) - x[j];
+            double dy = static_cast<double>(y[i]) - y[j];
+            double dz = static_cast<double>(z[i]) - z[j];
+            f.box.min_image(dx, dy, dz);
+            const double s = dx * dx + dy * dy + dz * dz;
+            if (!std::isfinite(s) || s == 0)
+            {
+                faults |= singular;
+                continue;
+            }
+            const double fraction = s / a.extension2;
+            double q = 1 - fraction;
+            if (q < 0.02)
+            {
+                if (q <= -0.21)
+                {
+                    faults |= stretched;
+                    continue;
+                }
+                faults |= clamped;
+                q = 0.02;
+            }
+            energy += a.spring * (fraction < 0.5 ? std::log1p(-fraction) : std::log(q));
+            double g = -a.K / q;
+            if (s < a.cutoff2 && a.E0 > 0)
+            {
+                // For x = r0/r, h = max(n,m), D = |n-m|, factor x^h from both
+                // powers. expm1 keeps (1-x^-D)/D accurate for adjacent exponents.
+                // U = E0 x^h (h (1-x^-D)/D - 1), g = -(dU/dr)/r.
+                const double h = std::max(a.n, a.m);
+                const double log_x = std::log(a.r0 / std::sqrt(s));
+                const double base = a.E0 * std::exp(h * log_x);
+                const double diff = -std::expm1(-a.gap * log_x) / a.gap;
+                energy += base * (h * diff - 1);
+                g += base * a.n * a.m * diff / s;
+            }
+            if (!std::isfinite(g) || !std::isfinite(energy))
+            {
+                faults |= overflow;
+                continue;
+            }
+            const double fx = g * dx;
+            const double fy = g * dy;
+            const double fz = g * dz;
+            if (ctx.forces_requested)
+            {
+                rows.fx[i] += fx;
+                rows.fy[i] += fy;
+                rows.fz[i] += fz;
+                rows.fx[j] -= fx;
+                rows.fy[j] -= fy;
+                rows.fz[j] -= fz;
+            }
+            if (ctx.stress_requested)
+                virial.add_pair(dx, dy, dz, fx, fy, fz);
+        }
+        pass.store(chunk, energy, virial, faults);
+    };
+    pass.for_each_chunk(static_cast<int>(cache_.flat.size() / 3), accumulate);
     int faults = 0;
     for (int c = 0; c < pass.chunks(); ++c)
         faults |= static_cast<int>(pass.sums(c)[md::ForcePass::kExtra]);
@@ -132,6 +139,8 @@ void BondFeneNM::compute(const LaunchContext& ctx)
         throw std::runtime_error("BondFeneNM: require a finite, positive bond length");
     if (faults & stretched)
         throw std::runtime_error("BondFeneNM: overstretched bond (q <= -0.21)");
+    if (faults & overflow)
+        throw std::overflow_error("BondFeneNM: nonfinite energy or force coefficient");
     if (faults & clamped)
         ATV_WARN("BondFeneNM: stretched bond, clamping q to 0.02");
     const double energy = pass.energy();
