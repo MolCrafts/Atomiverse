@@ -177,6 +177,8 @@ void fill_casida_matrix(TdDftbResult& out, const std::vector<double>& de, std::s
 TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel channel, int n_occ_window,
                               int n_virt_window, double coupling_scale) const
 {
+    if (onsite_)
+        throw std::invalid_argument("DFTB2: TD response does not support on-site correction");
     if (electronic_temperature_ > 0)
         throw std::invalid_argument("TD-DFTB requires zero electronic temperature");
     if (units::needs_conversion(frame, "electronic"))
@@ -350,8 +352,10 @@ void internal::solve_real_casida(TdDftbResult& out, int n_states, const Frame& w
         for (int atom = 0; atom < n_at; ++atom)
         {
             for (int mu = ao0[atom]; mu < ao0[atom + 1]; ++mu)
+            {
                 qp[atom] +=
                     0.5 * (coefficients(mu, i) * SC(mu, a - first_band) + coefficients(mu, a) * SC(mu, i - first_band));
+            }
         }
     }
 

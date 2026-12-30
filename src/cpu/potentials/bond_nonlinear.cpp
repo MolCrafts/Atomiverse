@@ -206,7 +206,8 @@ void BondNonlinear::compute(const LaunchContext& ctx)
         }
         return begin;
     };
-    internal::radial_bonds(ctx, cache_, epsilon_.size(), "BondNonlinear", scalar, batches);
+    internal::radial_bonds(ctx, cache_, epsilon_.size(), "BondNonlinear", scalar,
+                           "supply a coefficient row for every zero-based bond type", batches);
     if (save_entries && !cache_.flat.empty() && cache_.rows <= frame.nlocal())
     {
         const auto* counts = frame.span(kAtom_num_bond).data();

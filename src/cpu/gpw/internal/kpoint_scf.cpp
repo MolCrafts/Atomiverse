@@ -318,8 +318,6 @@ class KpointScf
     double entropy_ = 0.0;
 
     PlusUShells shells_;
-    linalg::RealMatrix V_plus_u_[2];
-    bool has_plus_u_potential_ = false;
 
     SpinMatrices P_;
     SpinMatrices H_;
@@ -398,8 +396,8 @@ GpwResult KpointScf::run(const BlochGuess& guess, const ScfDrive& scf, const OtD
     {
         minimize_(ot);
     }
-    if (!shells_.empty() && !(has_physical_fillings(shells_, V_plus_u_[0]) &&
-                              (spins_ == 1 || has_physical_fillings(shells_, V_plus_u_[1]))))
+    if (!shells_.empty() && !(has_physical_fillings(shells_, ws_.plus_u[0]) &&
+                              (spins_ == 1 || has_physical_fillings(shells_, ws_.plus_u[1]))))
         warn_unphysical_fillings();
     finish_();
     return std::move(res_);
@@ -598,9 +596,9 @@ double KpointScf::plus_u_energy_(const SpinMatrices& P)
 {
     const auto apply = [&](int s, const BlochMatrices& P_spin) {
         return apply_dft_plus_u_k(H_[s], P_spin, S_, weights_, ranks_.rank, ranks_.nprocs, ranks_.active, shells_.tags,
-                                  shells_.z_of_atom, shells_.slots, shells_.z_keys, &V_plus_u_[s]);
+                                  shells_.z_of_atom, shells_.slots, shells_.z_keys, &ws_.plus_u[s]);
     };
-    has_plus_u_potential_ = true;
+    ws_.plus_u.resize(spins_);
     if (spins_ == 2)
     {
         const double alpha = apply(0, P[0]);
@@ -623,8 +621,8 @@ SpinMatrices KpointScf::all_hamiltonians_() const
         for (int ik = 0; ik < nk_; ++ik)
         {
             H[s][ik] = core_hamiltonian_(ik) + grid_matrix_(s, ik, cells);
-            if (has_plus_u_potential_)
-                add_dftu_potential_cplx(H[s][ik], V_plus_u_[s], S_[ik]);
+            if (!ws_.plus_u.empty())
+                add_dftu_potential_cplx(H[s][ik], ws_.plus_u[s], S_[ik]);
         }
     }
     return H;

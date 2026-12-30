@@ -33,6 +33,7 @@
 
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
@@ -45,7 +46,9 @@
 #include "bind_adiabatic_propagation.h"
 #include "bind_amplitude_iteration.h"
 #include "bind_dhf.h"
+#include "bind_gks.h"
 #include "bind_kpoint_hf.h"
+#include "bind_mbd.h"
 #include "bind_restricted_mp.h"
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
@@ -60,6 +63,7 @@
 #include "xc_names.h"
 #include "xc_provider.h"
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <optional>
@@ -86,6 +90,15 @@
 
 namespace
 {
+
+ATV::cpu::scf::SlaterDeterminant::Spin parse_spin(const std::string& name)
+{
+    if (name == "alpha")
+        return ATV::cpu::scf::SlaterDeterminant::Spin::alpha;
+    if (name == "beta")
+        return ATV::cpu::scf::SlaterDeterminant::Spin::beta;
+    throw std::invalid_argument("spin must be alpha or beta");
+}
 
 template <typename Method>
 struct MethodOptions
@@ -285,7 +298,7 @@ void bind_density_fitting(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>
            "Fitted matrices: 'none', 'J' or 'JK'.")
         .def_prop_ro(
             "aux_basis", [](const Handle& self) { return aux_basis_name(self.method.aux_basis()); },
-            "Auxiliary basis of fitted HF and RI-MP2.")
+            "Auxiliary basis of fitted HF, RI-MP2, restricted DF-CASCI and DF-UCCSD.")
         .def(
             "set_density_fitting",
             [](Handle& self, const std::string& mode, const std::string& aux_basis) {
@@ -314,7 +327,9 @@ void bind_density_fitting(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>
             nb::arg("mode"), nb::arg("aux_basis") = aux_basis_name(AuxBasis::Def2JKFIT),
             "Use exact integrals ('none', default), fit Coulomb ('J') or fit "
             "Coulomb and exchange ('JK'). Analytic fitted forces require 'JK'. Both fits enable RI-MP2 energies "
-            "for RHF and UHF.");
+            "for RHF and UHF and DF-CASCI energies for RHF. For UHF, 'JK' selects fitted ground-state UCCSD. "
+            "After changing the fit, repeat calc_energy(frame) before using the UHF reference for response "
+            "calculations.");
 }
 
 /// @brief Bind the concrete methods' shared single-point surface.
@@ -324,6 +339,12 @@ template <typename Method>
 void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
 {
     using Handle = MethodHandle<Method>;
+    using ATV::cpu::scf::InitGuess;
+    using Guess = std::pair<const char*, InitGuess>;
+    static constexpr Guess guesses[] = {{"hcore", InitGuess::Hcore},
+                                        {"minao", InitGuess::MINAO},
+                                        {"huckel", InitGuess::Hueckel},
+                                        {"sap", InitGuess::SAP}};
     cls.def("calc_energy", &Handle::run, nb::arg("frame"),
             "Iterate the SCF (self-consistent field) loop to convergence at "
             "the frame's geometry. Writes the total energy [eV] to "
@@ -417,8 +438,9 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
         .def(
             "set_ecp", [](Handle& self, const std::string& family) { self.method.set_ecp(family); }, nb::arg("family"),
             "Effective core potential family for the next solve. Set "
-            "'def2-ECP' or use the empty string for the orbital basis "
-            "default. Atoms without a family entry retain all electrons.")
+            "'def2-ECP' or 'def2-ECP+Stuttgart-RSC' (the def2-mTZVP default). "
+            "An empty string restores the basis default. Real heavy centers "
+            "in def2-mTZVP require the matching core, including on override.")
         .def_prop_ro(
             "electron_count", [](const Handle& self) { return self.method.determinant().n_electrons_total(); },
             "Electron count of the last determinant after core removal "
@@ -426,22 +448,27 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
         .def_prop_ro(
             "init_guess",
             [](const Handle& self) {
-                return self.method.init_guess() == ATV::cpu::scf::InitGuess::Hcore ? "hcore" : "minao";
+                const auto* const entry = std::ranges::find(guesses, self.method.init_guess(), &Guess::second);
+                if (entry == std::end(guesses))
+                    throw std::logic_error("unknown initial density policy");
+                return entry->first;
             },
-            "Initial density policy, 'hcore' or 'minao'.")
+            "Cold-start density policy: hcore, minao, huckel or sap.")
         .def(
             "set_init_guess",
             [](Handle& self, const std::string& guess) {
-                if (guess != "hcore" && guess != "minao")
-                    throw std::invalid_argument("init_guess must be hcore or minao");
-                self.method.set_init_guess(guess == "hcore" ? ATV::cpu::scf::InitGuess::Hcore
-                                                            : ATV::cpu::scf::InitGuess::MINAO);
+                const auto* const entry = std::ranges::find(guesses, guess, &Guess::first);
+                if (entry == std::end(guesses))
+                    throw std::invalid_argument("init_guess must be hcore, minao, huckel or sap");
+                self.method.set_init_guess(entry->second);
             },
             nb::arg("guess"),
-            "Initial density policy ('hcore' or 'minao'). MINAO projects "
-            "neutral atomic occupations without rescaling the trace. "
-            "Unsupported target packs use Hcore. Applies when no compatible "
-            "converged density is available.")
+            "Choose a cold start when no compatible density is available. "
+            "'hcore' uses the core Hamiltonian. 'minao' projects neutral atomic "
+            "occupations without trace rescaling and uses Hcore on unsupported packs. "
+            "'huckel' uses full-AO extended Hückel (H through Ar, s/p/d). "
+            "'sap' superposes atomic potentials on the molecular grid (Z=1..86). "
+            "Both require all-electron centers. GHF requires 'hcore'.")
         .def_prop_ro(
             "damping", [](const Handle& self) { return self.method.damping(); },
             "Fraction of the previous density that is kept until DIIS starts.")
@@ -635,6 +662,48 @@ struct ScfHessian
 };
 
 template <typename Method>
+void bind_exact_exchange(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
+{
+    using Handle = MethodHandle<Method>;
+    cls.def_prop_ro(
+           "exact_exchange", [](const Handle& self) { return self.method.exact_exchange(); },
+           "Dimensionless full-range exchange override, or None for the functional default.")
+        .def(
+            "set_exact_exchange",
+            [](Handle& self, std::optional<double> fraction) { self.method.set_exact_exchange(fraction); },
+            nb::arg("fraction").none(),
+            "Set a finite nonnegative full-range exact-exchange coefficient. Zero removes that term. "
+            "Semilocal weights and the range-separated correction stay fixed. None restores the default. "
+            "After changing the override, call calc_energy(frame) again before solving for excited states. "
+            "VV10 rejects any override and custom functionals reject positive values at solve time.");
+}
+
+template <typename Method>
+void bind_dispersion(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
+{
+    using Handle = MethodHandle<Method>;
+    using ATV::cpu::scf::D4;
+    cls.def(
+           "set_dispersion",
+           [](Handle& self, std::optional<D4> dispersion) {
+               self.method.set_dispersion(dispersion);
+               self.completed = false;
+           },
+           nb::arg("dispersion").none(),
+           "Copy a D4 correction into subsequent energies and forces, or pass None to clear it. "
+           "Attaching, replacing or clearing D4 preserves the last energy() and energy_disp() "
+           "but requires a new converged solve before reading grid or spin diagnostics. "
+           "Use D4.set_charge to match the molecular charge [e]. A mismatch raises ValueError "
+           "and leaves the correction and diagnostics unchanged. Incompatible with VV10.")
+        .def_prop_ro(
+            "dispersion", [](const Handle& self) { return self.method.dispersion(); },
+            "Independent snapshot of the attached D4 parameters, or None.")
+        .def(
+            "energy_disp", [](const Handle& self) { return self.method.energy_disp(); },
+            "D4 contribution to the last run's total energy [Hartree], zero if that run omitted D4.");
+}
+
+template <typename Method>
 void bind_vv10(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
 {
     using Handle = MethodHandle<Method>;
@@ -653,10 +722,10 @@ void bind_vv10(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
             "VV10 part of energy() of the converged run [Hartree]; zero without set_vv10.");
 }
 
-/// Named quadrature policy shared by the Python Kohn–Sham methods.
+/// Molecular quadrature for exchange-correlation and the SAP guess.
 /// Keep the native defaults; callers can explicitly match an oracle grid.
 template <typename Handle, typename... Bases>
-void bind_ks_grid(nb::class_<Handle, Bases...>& cls)
+void bind_molecular_grid(nb::class_<Handle, Bases...>& cls)
 {
     constexpr auto method = [](auto& self) -> auto& {
         if constexpr (requires { self.solvent.mf(); })
@@ -688,9 +757,9 @@ void bind_ks_grid(nb::class_<Handle, Bases...>& cls)
                case GridLevel::Fine:
                    return "Fine";
                }
-               throw std::logic_error("unknown Kohn-Sham grid policy");
+               throw std::logic_error("unknown molecular grid policy");
            },
-           "Name of the XC quadrature: SG0, SG1 or Fine (the default).")
+           "Name of the molecular quadrature: SG0, SG1 or Fine (the default).")
         .def(
             "set_grid",
             [set_grid](Handle& self, const std::string& level) {
@@ -712,7 +781,7 @@ void bind_ks_grid(nb::class_<Handle, Bases...>& cls)
                 }
             },
             nb::arg("level"),
-            "Atom-centered XC quadrature for the next solve: SG0, SG1 or Fine "
+            "Atom-centered XC and SAP quadrature for the next solve: SG0, SG1 or Fine "
             "(level-3 grid with angular pruning and the Treutler "
             "radial/partition policy).")
         .def(
@@ -772,9 +841,10 @@ void bind_open_shell_ks(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& 
             "Exchange-correlation functional fixed at construction "
             "(read-only).");
     bind_single_point(cls);
-    bind_ks_grid(cls);
+    bind_molecular_grid(cls);
 }
 
+void bind_kohn_sham(nb::module_& m);
 } // namespace
 
 void mount_rhf_multipoles(ATV::cpu::Evaluate& driver, ATV::cpu::DriverNode& node)
@@ -803,10 +873,12 @@ void bind_scf(nb::module_& m)
 
 #ifdef ATV_HAS_HF
     bind_energy_result(m);
+    bind_gks(m);
     bind_dhf(m);
     bind_kpoint_hf(m);
     using ATV::cpu::scf::MP2Result;
     using ATV::cpu::scf::MP3Result;
+    using ATV::cpu::scf::MP4Result;
     using ATV::cpu::scf::RHF;
     using ATV::cpu::scf::RKS;
     using ATV::cpu::scf::UHF;
@@ -914,23 +986,31 @@ void bind_scf(nb::module_& m)
 
     nb::class_<ATV::cpu::scf::D3BJ, ATV::cpu::Component>(
         m, "D3BJ",
-        "Isolated two-body D3(BJ) with PBE defaults. Mount on Evaluate to add energy "
+        "Isolated D3(BJ) with PBE defaults. Mount on Evaluate to add energy "
         "and analytic forces in run units. Requires atomic_number (Z=1..103). "
-        "s6, s8 and a1 are dimensionless. a2, cn_cutoff (coordination) and "
-        "pair_cutoff (dispersion) are in Bohr. All six arguments must be finite. "
-        "s6, s8, a1 and a2 must be nonnegative. At least one of a1 and a2 must "
-        "be positive. Both cutoffs must be positive. No ATM, periodic images or stress.")
-        .def(nb::init<double, double, double, double, double, double>(), nb::arg("s6") = 1.0, nb::arg("s8") = 0.7875,
-             nb::arg("a1") = 0.4289, nb::arg("a2") = 4.4407, nb::arg("cn_cutoff") = 40.0, nb::arg("pair_cutoff") = 60.0)
+        "s6, s8, a1 and s9 are dimensionless. a2, cn_cutoff (coordination) and "
+        "pair_cutoff (dispersion) are in Bohr. All arguments must be finite. "
+        "s6, s8, a1, a2 and s9 must be nonnegative. At least one of a1 and a2 must "
+        "be positive. Both cutoffs must be positive. Positive s9 scales the ATM "
+        "correction (40 Bohr per edge) and requires a NeighborList covering all "
+        "cutoffs with positive skin at equality or a larger cutoff. No periodic images or stress.")
+        .def(nb::init<double, double, double, double, double, double, double>(), nb::arg("s6") = 1.0,
+             nb::arg("s8") = 0.7875, nb::arg("a1") = 0.4289, nb::arg("a2") = 4.4407, nb::arg("cn_cutoff") = 40.0,
+             nb::arg("pair_cutoff") = 60.0, nb::arg("s9") = 0.0)
+        .def_prop_ro("s9", &ATV::cpu::scf::D3BJ::s9)
         .def_prop_ro("device", [](const ATV::cpu::scf::D3BJ&) { return "cpu"; });
 
     nb::class_<ATV::cpu::scf::D3Zero, ATV::cpu::Component>(
         m, "D3Zero",
-        "Isolated two-body PBE-D3(0) energy and analytic forces in physical "
-        "run units. Requires atomic_number (Z=1..103). Hard cutoffs of 40 "
-        "Bohr for coordination and 60 Bohr for dispersion. No ATM, periodic "
-        "images or stress.")
-        .def(nb::init<>())
+        "Isolated D3(0) energy and analytic forces in physical run units. "
+        "PBE defaults, elemental Z=1..103, cutoffs in Bohr. Nonnegative s9 scales "
+        "the optional ATM correction (40 Bohr per edge), which requires a "
+        "NeighborList covering all cutoffs. Use positive skin at equality or a larger cutoff. "
+        "No periodic images or stress.")
+        .def(nb::init<double, double, double, double, double, double, double>(), nb::arg("s6") = 1.0,
+             nb::arg("s8") = 0.722, nb::arg("rs6") = 1.217, nb::arg("rs8") = 1.0, nb::arg("cn_cutoff") = 40.0,
+             nb::arg("pair_cutoff") = 60.0, nb::arg("s9") = 0.0)
+        .def_prop_ro("s9", &ATV::cpu::scf::D3Zero::s9)
         .def_prop_ro("device", [](const ATV::cpu::scf::D3Zero&) { return "cpu"; });
 
     nb::class_<ATV::cpu::RESPCharges>(m, "RESPCharges",
@@ -1058,6 +1138,56 @@ void bind_scf(nb::module_& m)
             },
             nb::arg("indices"), "Keep only the basis functions of these atoms (zero-based indices).");
 
+    auto solved_symmetry = [](const MethodHandle<RHF>& self) -> const RHF& {
+        if (!self.completed)
+            throw std::runtime_error("A completed RHF calculation is required");
+        return self.method;
+    };
+    rhf.def(
+           "set_symmetry",
+           [](MethodHandle<RHF>& self, const std::string& group, const nb::dict& counts) {
+               std::map<std::string, int> fixed;
+               for (auto [key, value] : counts)
+               {
+                   if (!nb::isinstance<nb::int_>(value) || nb::isinstance<nb::bool_>(value))
+                       throw nb::type_error("Irrep electron counts must be integers");
+                   fixed.emplace(nb::cast<std::string>(key), nb::cast<int>(value));
+               }
+               self.method.set_symmetry(group, std::move(fixed));
+               self.completed = false;
+           },
+           nb::arg("group"), nb::arg("irrep_electrons") = nb::dict(),
+           "Set an Abelian group and optional nonnegative even electron counts. Zero excludes an irrep.")
+        .def(
+            "clear_symmetry",
+            [](MethodHandle<RHF>& self) {
+                self.method.clear_symmetry();
+                self.completed = false;
+            },
+            "Disable symmetry and clear the result.")
+        .def_prop_ro(
+            "symmetry_group", [](const MethodHandle<RHF>& self) { return self.method.symmetry_group(); },
+            "Requested group or None.")
+        .def_prop_ro(
+            "irrep_electrons", [](const MethodHandle<RHF>& self) { return self.method.irrep_electrons(); },
+            "Fixed electron counts.")
+        .def_prop_ro(
+            "irrep_populations",
+            [solved_symmetry](const MethodHandle<RHF>& self) { return solved_symmetry(self).irrep_populations(); },
+            "Converged electron counts.")
+        .def_prop_ro(
+            "orbital_irreps",
+            [solved_symmetry](const MethodHandle<RHF>& self) { return solved_symmetry(self).orbital_irreps(); },
+            "Irrep labels in determinant order.")
+        .def(
+            "irrep_projector",
+            [solved_symmetry](const MethodHandle<RHF>& self, const std::string& name, bool occupied_only) {
+                const xt::xtensor<double, 2> matrix = solved_symmetry(self).irrep_projector(name, occupied_only);
+                return to_matrix_array({matrix.data(), matrix.size()}, matrix.shape(0), matrix.shape(1));
+            },
+            nb::arg("name"), nb::arg("occupied_only") = false,
+            "Return the AO coefficient projector C C.T S as an owned array.");
+
     using ATV::cpu::scf::Counterpoise;
     using ATV::cpu::scf::CounterpoiseResult;
     nb::class_<CounterpoiseResult>(m, "CounterpoiseResult", "Fixed-geometry Boys–Bernardi energies in Hartree.")
@@ -1091,6 +1221,7 @@ void bind_scf(nb::module_& m)
             "diagnostics describe the last attempted leg.");
 
     bind_single_point(rhf);
+    bind_molecular_grid(rhf);
     bind_npa<ATV::cpu::scf::NPA>(rhf);
 #if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
     using ATV::cpu::QmmmOniom;
@@ -1120,16 +1251,17 @@ void bind_scf(nb::module_& m)
     });
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
     using ATV::cpu::QmmmMechanical;
-    nb::class_<QmmmMechanical, ATV::cpu::Component>(
+    auto mechanical = nb::class_<QmmmMechanical, ATV::cpu::Component>(
         m, "QmmmMechanical",
-        "Vacuum RHF plus shifted LJ and bare Coulomb across atoms.qm. "
+        "Vacuum RHF or RKS plus shifted LJ and bare Coulomb across atoms.qm. "
         "Use with Evaluate and a NeighborList that covers lj_cutoff. "
         "Energies and cutoff follow run units. "
         "Coordinates and classical charges must be finite on every row. "
         "Periodic QM regions must fit in the nearest images around the first "
         "QM atom. Each link uses the nearest MM image to its QM host. "
-        "Link bonds must have nonzero length after imaging.")
-        .def(nb::init<std::vector<ATV::LJTypeCoeff>, double>(), nb::arg("cross_lj"), nb::arg("lj_cutoff"))
+        "Link bonds must have nonzero length after imaging. "
+        "Each vacuum evaluation clears embedding sites on the retained engine.");
+    mechanical.def(nb::init<std::vector<ATV::LJTypeCoeff>, double>(), nb::arg("cross_lj"), nb::arg("lj_cutoff"))
         .def(
             "set_evaluator",
             [](QmmmMechanical& self, MethodHandle<RHF>& engine) { self.set_evaluator_ref(engine.method); },
@@ -1209,6 +1341,18 @@ void bind_scf(nb::module_& m)
                    },
                    nb::arg("basis"), nb::arg("eps") = 78.4, nb::arg("charge") = 0, nb::arg("tol") = 1e-9,
                    nb::arg("max_iter") = 100)
+                .def_prop_ro(
+                    "eps_optical", [](const CPCM& self) { return self.solvent.eps_optical(); },
+                    "Optical dielectric constant (dimensionless), or None at equilibrium.")
+                .def(
+                    "set_nonequilibrium",
+                    [](CPCM& self, const CPCM& reference, double eps_optical) {
+                        self.solvent.set_nonequilibrium(reference.result(), eps_optical);
+                        self.completed = false;
+                    },
+                    nb::arg("reference"), nb::arg("eps_optical"),
+                    "Freeze slow polarization from a converged equilibrium CPCM. Match static eps, radii scale "
+                    "and ordered geometry. Require 1 <= eps_optical <= eps. Solve again for energies only.")
                 .def(
                     "calc_forces",
                     [](CPCM& self, const nb::object& frame) {
@@ -1277,7 +1421,7 @@ void bind_scf(nb::module_& m)
             cls.def_prop_ro(
                 "xc", [](const CPCM& self) { return xc_name(self.solvent.mf().xc(), XCScope::CpuMolecular); },
                 "Exchange-correlation functional name.");
-            bind_ks_grid(cls);
+            bind_molecular_grid(cls);
         }
         if constexpr (std::is_same_v<Method, UHF> || std::is_same_v<Method, UKS>)
         {
@@ -1372,7 +1516,7 @@ void bind_scf(nb::module_& m)
                 "exception.");
     };
     bind_cpcm.operator()<RHF>(
-        "CPCM", "Molecular RHF energies and forces in an equilibrium C-PCM dielectric (x=0). "
+        "CPCM", "Molecular RHF with C-PCM (x=0). Equilibrium energies and forces or vertical energies. "
                 "Each scaled modified Bondi sphere has 302 smoothly switched Gaussian charges. "
                 "The cavity supports H, He, C, N, O, F, Ne, P, S, Cl and Br. Other elements raise ValueError.");
     bind_cpcm.operator()<UHF>(
@@ -1538,6 +1682,59 @@ void bind_scf(nb::module_& m)
              "Analyze the most recent converged determinant without rerunning "
              "RHF.");
 
+    using ATV::cpu::scf::F12PairResult;
+    using PairHandle = ReferenceRun<ATV::cpu::scf::F12Pairs, MethodHandle<RHF>>;
+    const auto pair_array = [](const xt::xtensor<double, 4>& values) {
+        const auto o = values.shape(0);
+        auto buffer = to_owned_array<nb::ndarray<nb::numpy, const double, nb::ndim<4>>>(
+            std::span<const double>(values.data(), values.size()), {o, o, o, o});
+        auto array = nb::cast(buffer, nb::rv_policy::reference);
+        array.attr("setflags")(false);
+        return array;
+    };
+    nb::class_<F12PairResult>(m, "F12PairResult", "Occupied spatial tensors (ij|kl) in chemists' order.")
+        .def_prop_ro(
+            "slater", [pair_array](const F12PairResult& r) { return pair_array(r.slater); }, nb::rv_policy::move,
+            "Read-only exp(-zeta r12) matrix elements, dimensionless.")
+        .def_prop_ro(
+            "yukawa", [pair_array](const F12PairResult& r) { return pair_array(r.yukawa); }, nb::rv_policy::move,
+            "Read-only exp(-zeta r12)/r12 matrix elements in Hartree.");
+    using ATV::cpu::scf::F12PairTerms;
+    nb::class_<F12PairTerms>(m, "F12PairTerms", "Fixed-amplitude contributions in Hartree.")
+        .def_ro("yukawa", &F12PairTerms::yukawa)
+        .def_ro("kinetic", &F12PairTerms::kinetic)
+        .def_ro("orbital", &F12PairTerms::orbital)
+        .def_ro("complement", &F12PairTerms::complement)
+        .def_prop_ro("total", &F12PairTerms::total);
+    const auto checked_pairs = [](const PairHandle& self) -> const ATV::cpu::scf::F12Pairs& {
+        if (!self.reference.completed)
+            throw std::runtime_error("F12Pairs requires a completed, converged RHF calculation");
+        return self.solver;
+    };
+    nb::class_<PairHandle>(m, "F12Pairs", "Retain a molecular RHF reference and a positive zeta in inverse Bohr.")
+        .def(nb::init<MethodHandle<RHF>&, double>(), nb::arg("rhf"), nb::arg("zeta"), nb::keep_alive<1, 2>())
+        .def_prop_ro("zeta", [](const PairHandle& self) { return self.solver.zeta(); })
+        .def(
+            "run",
+            [checked_pairs](const PairHandle& self) {
+                const auto& pairs = checked_pairs(self);
+                nb::gil_scoped_release release;
+                return pairs.run();
+            },
+            "Use the latest converged integer occupations. Return two owned (o,o,o,o) tensors without changing "
+            "energy.")
+        .def(
+            "pair_terms",
+            [checked_pairs](const PairHandle& self, const std::string& auxiliary) {
+                const auto& pairs = checked_pairs(self);
+                const auto basis = basis_from_name(auxiliary);
+                nb::gil_scoped_release release;
+                return pairs.pair_terms(basis);
+            },
+            nb::arg("auxiliary"),
+            "Projected linear and bare kinetic contributions in Hartree. Requires full-rank Cartesian molecular "
+            "RHF without ghosts and a Cartesian auxiliary basis with an independent complement.");
+
     nb::class_<MP2Result>(m, "MP2Result", "Canonical or fitted MP2 energies in Hartree.")
         .def_ro("e_tot", &MP2Result::e_tot)
         .def_ro("e_corr", &MP2Result::e_corr)
@@ -1588,14 +1785,15 @@ void bind_scf(nb::module_& m)
         .def_ro("time", &RTSample::time)
         .def_ro("dipole", &RTSample::dipole)
         .def_ro("electrons", &RTSample::electrons)
+        .def_ro("spin_electrons", &RTSample::spin_electrons,
+                "Measured alpha and beta electron counts for UHF, None for RHF.")
         .def_ro("hermiticity", &RTSample::hermiticity)
         .def_ro("idempotency", &RTSample::idempotency)
-        .def_ro("density", &RTSample::density, "Column-major complex AO density, empty between snapshots.");
+        .def_ro("density", &RTSample::density, "Column-major total complex AO density, empty between snapshots.");
     nb::class_<RTTrajectory>(m, "RTTrajectory", "Pre-kick, post-kick and completed-step samples.")
         .def_ro("nao", &RTTrajectory::nao)
         .def_ro("samples", &RTTrajectory::samples);
     ATV::python::bind_adiabatic_propagation(m);
-    bind_rt_td<ATV::cpu::scf::RTTDHF, MethodHandle<RHF>>(m, "RTTDHF");
     bind_restricted_mp<ATV::cpu::scf::MP2<RHF>, MethodHandle<RHF>>(
         m, "MP2",
         "Closed-shell MP2. e_corr = os_scale * e_corr_os + ss_scale * "
@@ -1636,7 +1834,12 @@ void bind_scf(nb::module_& m)
         .def("cvs_ip_adc2", &Adc::cvs_ip_adc2, nb::arg("n_core"), nb::arg("n_states") = 1,
              nb::call_guard<nb::gil_scoped_release>(),
              "Return the lowest n_states roots with a hole in the lowest "
-             "n_core occupied orbitals.");
+             "n_core occupied orbitals.")
+        .def("cvs_ip_adc2x", &Adc::cvs_ip_adc2x, nb::arg("n_core"), nb::arg("n_states") = 1,
+             nb::call_guard<nb::gil_scoped_release>(),
+             "Return CVS-IP-ADC(2)-x roots in eV and all-electron MP2 correlation in Ha. "
+             "Select c = n_core lowest occupied orbitals (1 to o) and request 1 to "
+             "c + v*c*(2*o-c) roots including satellites for v virtuals.");
 
     nb::class_<MP3Result>(m, "MP3Result", "Canonical RMP3 energies in Hartree.")
         .def_ro("e_tot", &MP3Result::e_tot)
@@ -1644,7 +1847,21 @@ void bind_scf(nb::module_& m)
         .def_ro("e_corr_mp2", &MP3Result::e_corr_mp2)
         .def_ro("e_corr_mp3", &MP3Result::e_corr_mp3)
         .def_ro("frozen", &MP3Result::frozen);
+
+    nb::class_<MP4Result>(m, "MP4Result", "Canonical RMP4 energies in Hartree.")
+        .def_ro("e_tot", &MP4Result::e_tot)
+        .def_ro("e_corr", &MP4Result::e_corr)
+        .def_ro("e_corr_mp2", &MP4Result::e_corr_mp2)
+        .def_ro("e_corr_mp3", &MP4Result::e_corr_mp3)
+        .def_ro("e_corr_mp4", &MP4Result::e_corr_mp4)
+        .def_ro("e_corr_s", &MP4Result::e_corr_s)
+        .def_ro("e_corr_d", &MP4Result::e_corr_d)
+        .def_ro("e_corr_t", &MP4Result::e_corr_t)
+        .def_ro("e_corr_q", &MP4Result::e_corr_q)
+        .def_ro("frozen", &MP4Result::frozen);
     bind_restricted_mp<ATV::cpu::scf::MP3<RHF>, MethodHandle<RHF>>(m, "MP3", "Canonical MP3 on a CPU RHF reference.");
+    bind_restricted_mp<ATV::cpu::scf::MP4<RHF>, MethodHandle<RHF>>(m, "MP4",
+                                                                   "Canonical MP4(SDTQ) on a CPU RHF reference.");
 
     using CC2 = ReferenceRun<ATV::cpu::scf::CC2<RHF>, MethodHandle<RHF>>;
     using ATV::cpu::scf::CC2Result;
@@ -1715,11 +1932,13 @@ void bind_scf(nb::module_& m)
         .def_ro("ncas", &CASCIResult::ncas)
         .def_ro("nelecas", &CASCIResult::nelecas)
         .def_ro("ncore", &CASCIResult::ncore);
-    nb::class_<RestrictedCASCI>(m, "CASCI", "Dense active-space CI on fixed RHF orbitals.")
+    nb::class_<RestrictedCASCI>(m, "CASCI",
+                                "Dense active-space CI on fixed RHF orbitals. With RHF fitting mode J or JK, "
+                                "reuse its factors for both Coulomb and exchange in the core and active space.")
         .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
         .def(
             "set_n_states", [](RestrictedCASCI& self, int n_states) { self.solver.set_n_states(n_states); },
-            nb::arg("n_states"), "Retain this many lowest roots on subsequent calls, including the ground state.")
+            nb::arg("n_states"), "Set the root count for calc_energy, including the ground state.")
         .def_prop_ro(
             "n_states", [](const RestrictedCASCI& self) { return self.solver.n_states(); },
             "Configured number of roots (default one).")
@@ -1728,7 +1947,17 @@ void bind_scf(nb::module_& m)
              "An explicit n_states overrides the configured count for this call only. "
              "Converge RHF and return the lowest n_states roots for an even active electron count in up to "
              "14 spatial orbitals and 2000 determinants. Return energies in "
-             "Hartree and leave the RHF energy in Frame units.");
+             "Hartree and leave the RHF energy in Frame units.")
+        .def(
+            "calc_forces",
+            [](RestrictedCASCI& self, const nb::object& frame, int ncas, int nelecas) {
+                auto result =
+                    self.invoke(frame, [&](auto& work) { return self.solver.calc_forces(work, ncas, nelecas); });
+                return to_force_array(std::span<const double>(result.forces.data(), result.forces.size()));
+            },
+            nb::arg("frame"), nb::arg("ncas"), nb::arg("nelecas"),
+            "Return ground-state nuclear forces (N by 3, eV/Å), including canonical RHF response. "
+            "Requires isolated all-electron Cartesian RHF. Writes CASCI energy and forces in Frame units.");
 
     using MolecularDMET = ReferenceRun<ATV::cpu::scf::DMET, MethodHandle<RHF>>;
     using ATV::cpu::scf::DMETResult;
@@ -1920,6 +2149,43 @@ void bind_scf(nb::module_& m)
         .def_ro("gap_ev", &G0W0Result::gap_ev)
         .def_ro("ip_ev", &G0W0Result::ip_ev)
         .def_ro("ea_ev", &G0W0Result::ea_ev);
+    using ATV::cpu::scf::BSEResult;
+    nb::class_<BSEResult>(m, "BSEResult", "Singlet BSE spectrum with length-gauge transition properties.")
+        .def_ro("tda", &BSEResult::tda)
+        .def_ro("channel", &BSEResult::channel)
+        .def_ro("gw", &BSEResult::gw, "Spectral G0W0 result used for the gaps and static screening.")
+        .def_prop_ro(
+            "energy_ev", [](const BSEResult& r) { return to_vector_array(r.energy_ev); }, nb::rv_policy::move,
+            "Ascending excitation energies in eV.")
+        .def_prop_ro(
+            "oscillator_strength", [](const BSEResult& r) { return to_vector_array(r.oscillator_strength); },
+            nb::rv_policy::move, "Dimensionless oscillator strengths in energy order.")
+        .def_prop_ro(
+            "transition_dipole_au",
+            [](const BSEResult& r) {
+                const auto& mu = r.transition_dipole_au;
+                return to_matrix_array({mu.data(), mu.size()}, r.energy_ev.size(), 3);
+            },
+            nb::rv_policy::move, "Cartesian moments in e Bohr, shape (n_states, 3), arbitrary sign per state.");
+    struct BSE
+    {
+        const MethodHandle<RHF>& rhf;
+    };
+    nb::class_<BSE>(
+        m, "BSE",
+        "Static singlet BSE on a retained RHF reference with integer Aufbau occupations after calc_energy(frame).")
+        .def(nb::init<const MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def(
+            "solve",
+            [](const BSE& self, int n_states, bool tda) {
+                if (!self.rhf.completed)
+                    throw std::runtime_error("BSE: no SCF result — call calc_energy(frame) first");
+                return ATV::cpu::scf::BSE<RHF>{self.rhf.method}.solve(n_states, tda);
+            },
+            nb::arg("n_states") = 1, nb::arg("tda") = false, nb::call_guard<nb::gil_scoped_release>(),
+            "Return the lowest n_states singlets with spectral G0W0 and exact static screening. "
+            "Use tda=True to omit de-excitations.");
+
     nb::class_<GW>(m, "G0W0", "Spectral or contour-deformation G0W0 on a closed-shell RHF reference.")
         .def(nb::init<MethodHandle<RHF>&, bool>(), nb::arg("rhf"), nb::arg("linearized") = false,
              nb::keep_alive<1, 2>())
@@ -2027,6 +2293,8 @@ void bind_scf(nb::module_& m)
         "Whether delta_scf also returns the excited-state Löwdin charge and spin "
         "(default False).");
     bind_single_point(uhf);
+    bind_rt_td<ATV::cpu::scf::RTTDHF, MethodHandle<RHF>, nullptr, MethodHandle<UHF>>(m, "RTTDHF");
+    bind_molecular_grid(uhf);
     bind_rhf_polarizability(uhf, [](UHF& method, ATV::cpu::Frame& work) {
         method.calc_energy(work);
         return ATV::cpu::scf::Polarizability<UHF>{method}.run();
@@ -2044,21 +2312,35 @@ void bind_scf(nb::module_& m)
             nb::arg("frame"),
             "Run fresh UHF and nuclear UCPHF. Return an independent float64 "
             "(3N, 3N) array in eV/Å², atom-major xyz order. Write the UHF "
-            "energy to frame.meta['energy'] in the Frame units.");
+            "energy to frame.meta['energy'] in the Frame units. Forces are unchanged. "
+            "RuntimeError on SCF or response failure, coupled residual norm above "
+            "1e-12 * max(1, norm(rhs)), nonfinite results or raw asymmetry above 1e-6 Ha/Bohr².");
 
     using ATV::cpu::scf::ADC3Result;
     using Uadc = ATV::cpu::scf::ADC<UHF>;
     nb::class_<ADC3Result>(m, "ADC3Result", "Neutral spin-conserving ADC(3) spectrum.")
         .def_ro("energy_ev", &ADC3Result::energy_ev, "Signed excitation energies in ascending order, in eV.")
         .def_ro("residual_norm_ha", &ADC3Result::residual_norm_ha, "Full residual norms in Hartree.");
+    using ATV::cpu::scf::UIPADC3Result;
+    nb::class_<UIPADC3Result>(m, "UIPADC3Result",
+                              "Signed IP-ADC(3) energies and spin labels in ascending energy order.")
+        .def_prop_ro(
+            "energy_ev", [](const UIPADC3Result& r) { return to_vector_array(r.energy_ev); }, nb::rv_policy::move,
+            "E(N-1) - E(N) in eV.")
+        .def_ro("removed_spin", &UIPADC3Result::removed_spin, "Removed electron spin, alpha or beta.")
+        .def_prop_ro(
+            "residual_norm_ha", [](const UIPADC3Result& r) { return to_vector_array(r.residual_norm_ha); },
+            nb::rv_policy::move, "Normalized eigenpair residuals in Hartree.");
     const auto init_uadc = [](Uadc* self, const MethodHandle<UHF>& mf) { new (self) Uadc(mf.method); };
-    nb::class_<Uadc>(m, "UADC3", "Neutral ADC(3) and IP-ADC(2) on the latest converged canonical UHF determinant.")
+    nb::class_<Uadc>(m, "UADC3", "Neutral ADC(3), IP-ADC(2) and IP-ADC(3) on canonical UHF.")
         .def("__init__", init_uadc, nb::arg("mf"), nb::keep_alive<1, 2>())
         .def("__init__", init_uadc, nb::arg("uhf"), nb::keep_alive<1, 2>())
         .def("cvs_ip_adc2", &Uadc::cvs_ip_adc2, nb::arg("n_core").none(), nb::arg("n_states") = 1,
              nb::call_guard<nb::gil_scoped_release>(),
              "Select n_core lowest occupied orbitals per spin or None for all. Return ascending roots "
              "of both spin sectors in eV and all-electron MP2 correlation in Hartree.")
+        .def("ip_adc3", &Uadc::ip_adc3, nb::arg("n_states") = 1, nb::call_guard<nb::gil_scoped_release>(),
+             "Lowest signed IP-ADC(3) roots across both spins. Repeat calc_energy(frame) after changing UHF settings.")
         .def("solve", &Uadc::solve, nb::arg("n_states") = 1, nb::call_guard<nb::gil_scoped_release>(),
              "Return the lowest signed roots at fixed spin projection with residual norms at most 1e-9 Ha.");
 
@@ -2171,6 +2453,15 @@ void bind_scf(nb::module_& m)
         .def_ro("e_ccsd_ha", &EOMEACCSDResult::e_ccsd_ha)
         .def_ro("ccsd_iterations", &EOMEACCSDResult::ccsd_iterations)
         .def_ro("converged", &EOMEACCSDResult::converged);
+    using ATV::cpu::scf::EOMEECCSDResult;
+    nb::class_<EOMEECCSDResult>(
+        m, "EOMEECCSDResult", "Singlet excitations in eV, neutral energies and normalized right residuals in Hartree.")
+        .def_ro("energy_ev", &EOMEECCSDResult::energy_ev)
+        .def_ro("residual_norm_ha", &EOMEECCSDResult::residual_norm_ha)
+        .def_ro("e_corr_ha", &EOMEECCSDResult::e_corr_ha)
+        .def_ro("e_ccsd_ha", &EOMEECCSDResult::e_ccsd_ha)
+        .def_ro("ccsd_iterations", &EOMEECCSDResult::ccsd_iterations)
+        .def_ro("converged", &EOMEECCSDResult::converged);
     using ATV::cpu::scf::CCSDTResult;
     nb::class_<CCSDTResult>(m, "CCSDTResult", "Restricted CCSD(T) energies in Hartree.")
         .def_ro("e_t", &CCSDTResult::e_t)
@@ -2229,6 +2520,15 @@ void bind_scf(nb::module_& m)
             "Run fresh RHF and CCSD(T), publish the corrected Frame energy and "
             "return energies in Hartree.")
         .def("converged", [](const RestrictedCCSD& self) { return self.solver.converged(); })
+        .def(
+            "eom_ee_ccsd",
+            [](RestrictedCCSD& self, const nb::object& frame, int states) {
+                return self.invoke(frame, [&](auto& work) { return self.solver.eom_ee_ccsd(work, states); });
+            },
+            nb::arg("frame"), nb::arg("n_states") = 1,
+            "Run molecular all-electron RHF and CCSD with exact integrals. Return the lowest real singlet "
+            "excitations in eV with right residuals <= 1e-9 Ha. Publish the neutral CCSD total in Frame units "
+            "only on success.")
         .def(
             "eom_ea_ccsd",
             [](RestrictedCCSD& self, const nb::object& frame, int states) {
@@ -2356,6 +2656,7 @@ void bind_scf(nb::module_& m)
         .def_prop_ro("n_alpha", [](const MethodHandle<ROHF>& self) { return self.method.n_alpha(); })
         .def_prop_ro("n_beta", [](const MethodHandle<ROHF>& self) { return self.method.n_beta(); });
     bind_single_point(rohf);
+    bind_molecular_grid(rohf);
 
     using ROHFStability = ATV::cpu::scf::Stability<ROHF>;
     using ATV::cpu::scf::ROHFStabilityResult;
@@ -2524,19 +2825,12 @@ void bind_scf(nb::module_& m)
             [](const MethodHandle<GHF>& self, const std::string& bra, const std::string& ket) {
                 if (!self.method.converged())
                     throw std::logic_error("GHF.spin_density_block requires a converged solve");
-                auto spin = [](const std::string& name) {
-                    if (name == "alpha")
-                        return ATV::cpu::scf::SlaterDeterminant::Spin::alpha;
-                    if (name == "beta")
-                        return ATV::cpu::scf::SlaterDeterminant::Spin::beta;
-                    throw std::invalid_argument("spin must be alpha or beta");
-                };
                 // C++ SCF matrices are column-major; the shared numpy helper
                 // expects row-major storage. Let the tensor library perform that layout copy.
                 xt::xtensor<double, 2, xt::layout_type::row_major> block;
                 {
                     nb::gil_scoped_release release;
-                    block = self.method.determinant().spin_block(spin(bra), spin(ket));
+                    block = self.method.determinant().spin_block(parse_spin(bra), parse_spin(ket));
                 }
                 return to_matrix_array(std::span<const double>(block.data(), block.size()), block.shape()[0],
                                        block.shape()[1]);
@@ -2575,6 +2869,25 @@ void bind_scf(nb::module_& m)
             return info;
         },
         "Actual CPU HF compiler and OpenMP runtime configuration.");
+    bind_kohn_sham(m);
+#else
+    (void)m;
+#endif
+}
+
+#ifdef ATV_HAS_HF
+namespace
+{
+/// The Kohn-Sham methods, their response and their embedding.
+void bind_kohn_sham(nb::module_& m)
+{
+    using ATV::cpu::scf::DeltaScfResult;
+    using ATV::cpu::scf::ExcitationChannel;
+    using ATV::cpu::scf::ExcitedStatesResult;
+    using ATV::cpu::scf::RHF;
+    using ATV::cpu::scf::RKS;
+    using ATV::cpu::scf::UHF;
+    using ATV::cpu::scf::UKS;
 
     nb::class_<PythonXc>(
         m, "XcFunctional", nb::type_slots(ATV::python::path_gc_slots<PythonXc>()),
@@ -2605,7 +2918,10 @@ void bind_scf(nb::module_& m)
         "PW92 selects LDA_C_PW correlation alone without exchange. "
         "WB97X selects the original range-separated hybrid for energies and analytic forces. "
         "WB97M omits VV10 unless set_vv10(True) selects the complete wB97M-V.");
+    bind_exact_exchange(rks);
+    bind_dispersion(rks);
     bind_vv10(rks);
+    bind_mbd<MethodHandle<RHF>>(m);
     bind_tkatchenko_scheffler<MethodHandle<RHF>, MethodHandle<RKS>>(m);
     bind_xdm<MethodHandle<RKS>>(m);
     rks.def(
@@ -2656,7 +2972,15 @@ void bind_scf(nb::module_& m)
         "the sum of unscaled e_corr_os and e_corr_ss. The Frame receives "
         "e_tot in its own units. Requires xc='B2PLYP' and SCF convergence.");
     bind_single_point(rks);
-    bind_ks_grid(rks);
+    bind_molecular_grid(rks);
+
+#if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+    using ATV::cpu::QmmmMechanical;
+    auto mechanical = nb::borrow<nb::class_<QmmmMechanical, ATV::cpu::Component>>(m.attr("QmmmMechanical"));
+    mechanical.def(
+        "set_evaluator", [](QmmmMechanical& self, MethodHandle<RKS>& engine) { self.set_evaluator_ref(engine.method); },
+        nb::arg("engine"), nb::keep_alive<1, 2>(), "Borrow an RKS method and retain it for the coupling lifetime.");
+#endif
 
     using ATV::cpu::NuclearSiteEvaluator;
     using ATV::cpu::QmmmElectrostatic;
@@ -2761,6 +3085,8 @@ void bind_scf(nb::module_& m)
         "PW92 selects LDA_C_PW correlation alone without exchange. "
         "WB97X selects the original range-separated hybrid for energies and analytic forces. "
         "WB97M omits VV10 unless set_vv10(True) selects the complete wB97M-V.");
+    bind_exact_exchange(uks);
+    bind_dispersion(uks);
     bind_vv10(uks);
     uks.def(
         "__init__",
@@ -2774,22 +3100,24 @@ void bind_scf(nb::module_& m)
     bind_open_shell_ks<XCScope::CpuMolecular>(uks);
     uks.def(
         "delta_scf",
-        [](MethodHandle<UKS>& self, const nb::object& frame, int from, int to) {
+        [](MethodHandle<UKS>& self, const nb::object& frame, int from, int to, const std::string& spin) {
             self.completed = false;
+            const auto channel = parse_spin(spin);
             auto fref = borrow_molpy_frame(frame);
             auto work = ATV::cpu::from_molpy(*fref);
             DeltaScfResult result;
             {
                 nb::gil_scoped_release release;
-                result = self.method.delta_scf(work, from, to);
+                result = self.method.delta_scf(work, from, to, channel);
             }
-            self.mark_completed();
             ATV::cpu::to_molpy(work, *fref);
+            self.mark_completed();
             return result;
         },
-        nb::arg("frame"), nb::arg("from_mo"), nb::arg("to_mo"),
-        "Promote an occupied alpha MO to a virtual MO (zero-based) with "
-        "frozen IMOM. Return energies in Ha and a vertical gap in eV.");
+        nb::arg("frame"), nb::arg("from_mo"), nb::arg("to_mo"), nb::kw_only(), nb::arg("spin") = "alpha",
+        "Promote an occupied MO to a virtual MO in the alpha (default) or beta spin channel (zero-based) with "
+        "frozen IMOM. Both choices require at least one occupied alpha orbital. "
+        "Return energies in Ha and a vertical gap in eV.");
     using SpinChannel = ATV::cpu::scf::SlaterDeterminant::Spin;
     for (auto [name, spin] :
          {std::pair{"occupations_alpha", SpinChannel::alpha}, std::pair{"occupations_beta", SpinChannel::beta}})
@@ -2862,14 +3190,19 @@ void bind_scf(nb::module_& m)
     {
         std::variant<MethodHandle<RKS>*, MethodHandle<UKS>*> reference;
 
-        [[nodiscard]] const RKS& restricted() const
+        void require_completed() const
         {
-            const auto* rks = std::get_if<MethodHandle<RKS>*>(&reference);
-            if (!rks)
-                throw std::invalid_argument("Selected TDDFT requires RKS");
-            if (!(*rks)->completed)
-                throw std::runtime_error("Selected TDDFT requires a completed RKS solve");
-            return (*rks)->method;
+            if (const auto* rks = std::get_if<MethodHandle<RKS>*>(&reference))
+            {
+                if (!(*rks)->completed)
+                    throw std::runtime_error("Selected TDDFT requires a completed RKS solve");
+            }
+            else
+            {
+                const auto& mf = *std::get<MethodHandle<UKS>*>(reference);
+                if (!mf.completed || !mf.method.converged())
+                    throw std::runtime_error("Selected TDDFT requires a converged UKS solve");
+            }
         }
     };
     nb::class_<Response>(m, "TDDFT",
@@ -2904,21 +3237,30 @@ void bind_scf(nb::module_& m)
         .def(
             "cvs",
             [](const Response& self, int n_states, int n_core, ExcitationChannel channel) {
-                return ATV::cpu::scf::TDDFT<RKS>(self.restricted()).cvs(n_states, n_core, channel);
+                self.require_completed();
+                return std::visit(
+                    [&](const auto* mf) { return ATV::cpu::scf::TDDFT(mf->method).cvs(n_states, n_core, channel); },
+                    self.reference);
             },
             nb::arg("n_states"), nb::arg("n_core"), nb::arg("channel") = ExcitationChannel::singlet,
             nb::call_guard<nb::gil_scoped_release>(),
-            "Dense RKS response from the lowest n_core occupied spatial "
-            "orbitals to all virtuals.")
+            "Dense response from the lowest n_core occupied "
+            "orbitals per spin to all virtuals. LSDA UKS ignores channel and allows 512 retained pairs total.")
         .def(
             "rew",
             [](const Response& self, int n_states, double min_ev, double max_ev, ExcitationChannel channel) {
-                return ATV::cpu::scf::TDDFT<RKS>(self.restricted()).rew(n_states, min_ev, max_ev, channel);
+                self.require_completed();
+                return std::visit(
+                    [&](const auto* mf) {
+                        return ATV::cpu::scf::TDDFT(mf->method).rew(n_states, min_ev, max_ev, channel);
+                    },
+                    self.reference);
             },
             nb::arg("n_states"), nb::arg("min_ev"), nb::arg("max_ev"), nb::arg("channel") = ExcitationChannel::singlet,
             nb::call_guard<nb::gil_scoped_release>(),
-            "Dense RKS response retaining orbital gaps in the inclusive "
-            "interval [min_ev, max_ev] in eV.")
+            "Dense response retaining orbital gaps in the inclusive "
+            "interval [min_ev, max_ev] in eV. LSDA UKS ignores channel and allows one empty spin block and up to 512 "
+            "retained pairs total.")
         .def(
             "solve",
             [](const Response& self, int n_states, ExcitationChannel channel) {
@@ -2945,7 +3287,6 @@ void bind_scf(nb::module_& m)
                                       "Full spin-conserving TDDFT on a UKS reference. Retains mf and "
                                       "uses its latest converged LSDA solve. See TDDFT.solve for limits.")
         .def(nb::init<MethodHandle<UKS>&>(), nb::arg("mf"), nb::keep_alive<1, 2>());
-#else
-    (void)m;
-#endif
 }
+} // namespace
+#endif

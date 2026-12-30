@@ -23,6 +23,14 @@ struct HfPin
 inline const std::vector<HfPin>& hf()
 {
     static const std::vector<HfPin> pins = {
+        // All-trans C8H18 and C18H38 as in hf_cpu.cpp, Å × 1.8897261245650618, Cartesian
+        // 6-31G, NORMALIZE_GTO=False, kernel(dm0) with 1e-11 Ha, gradient 1e-8.
+        // Full-AO Kgwh(updated_rule=False), C s/p, H s = -0.7864355/-0.4189423/-0.4997915 Ha,
+        // or init_guess_by_sap with sapgrasplarge.
+        {"rhf-huckel-631g", 8, -313.30157006690433, {}},
+        {"rhf-huckel-631g", 18, -703.4755217064817, {}},
+        {"rhf-sap-631g", 8, -313.30157006690354, {}},
+        {"rhf-sap-631g", 18, -703.4755217064808, {}},
         {"rhf-water-sto3g",
          1,
          -74.963023138462859,

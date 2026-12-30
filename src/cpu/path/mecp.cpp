@@ -1,5 +1,5 @@
 #include "atomiverse/cpu/path/mecp.h"
-#include "atomiverse/cpu/minimize/internal/search_axes.h"
+#include "atomiverse/cpu/frame/internal/search_axes.h"
 #include "atomiverse/cpu/minimize/lbfgs_history.h"
 #include "atomiverse/cpu/minimize/line_search.h"
 #include "atomiverse/cpu/minimize/minimize.h"
@@ -285,7 +285,7 @@ BigInt MECP::run(Frame& frame, BigInt max_iter)
     if (max_iter < 0)
         throw std::invalid_argument("MECP: supply max_iter >= 0");
     rejected_ = 0;
-    const auto axes = cpu::minimizer::internal::free_axes(frame);
+    const auto axes = cpu::internal::free_axes(frame);
     if (axes.empty() || axes.size() > std::numeric_limits<int>::max())
         throw std::invalid_argument("MECP: supply a nonempty mobile set of representable size");
     internal::StaticForces::Session on_a(a_, frame);

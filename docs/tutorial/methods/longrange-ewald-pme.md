@@ -54,6 +54,37 @@ example on one GPU, use `Evaluate(device="cuda", units="lj")`. Keep the
 atom set and charges fixed. When the cell changes, the wave vectors and
 weights follow it, but the integer modes stay fixed until the next build.
 
+## Per-atom energy and virial
+
+For a local 3D calculation, use the frame and parameters from the example above
+with a fresh driver. Request both quantities when registering the reciprocal term.
+
+```python
+import atomiverse as atv
+
+sim = atv.Evaluate(units="lj")
+sim.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.3))
+sim.set_evaluator(atv.longrange.CoulLong(alpha, cutoff))
+sim.set_evaluator(atv.longrange.KSpaceEwald(alpha, accuracy=1e-12), per_atom=True)
+sim.run(frame)
+atoms = frame["atoms"]
+print(atoms["ewald_energy"], atoms["ewald_virial_xy"])
+```
+
+The site energy and all six extensive virials use the Frame's energy unit.
+For example, a `metal` evaluation on a `real` Frame returns kcal/mol.
+
+For each retained pair of opposite wave vectors, the site weight is
+\(q_i\operatorname{Re}[e^{i\mathbf{k}\cdot\mathbf{r}_i}S(\mathbf{k})^*]\).
+It sums to \(|S(\mathbf{k})|^2\), so the same weight partitions the mode
+energy and all six virial components. Each energy also includes
+\(-k_e[\alpha q_i^2/\sqrt{\pi}+\pi q_i Q/(2V\alpha^2)]\).
+The virials omit both corrections. In a charged cell the total extensive
+virial is \(W_{\rm real}+\sum_i W_i+E_{\rm bg}I\), with
+\(E_{\rm bg}=-k_e\pi Q^2/(2V\alpha^2)\).
+For comparison with a pressure contribution per atom, multiply by volume.
+For a negative stress-volume convention, reverse the sign and convert the units.
+
 ## Common setup
 
 - **Build:** direct Ewald needs no FFT. Enable potentials and neighbors for

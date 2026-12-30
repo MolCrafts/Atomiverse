@@ -1,11 +1,12 @@
 /// @file src/cpu/semiempirical/gfn2.cpp
-/// GFN2-xTB energy (H/C/N/O/F): native static tables.
+/// GFN2-xTB energy (H/C/N/O/F/P/S): native static tables.
 #include "atomiverse/cpu/semiempirical/gfn2.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "gfn2_lattice.h"
 #include "result_units.h"
+#include "xtb_multipoles.h"
 #include "xtb_system.h"
 
 #include <algorithm>
@@ -56,8 +57,6 @@ using basis_data::kGfn2Enscale;
 using basis_data::kGfn2Gexp;
 using basis_data::kGfn2Kexp;
 using basis_data::kGfn2KexpLight;
-using basis_data::kGfn2Kp;
-using basis_data::kGfn2Ks;
 using basis_data::kGfn2Rexp;
 using basis_data::kGfn2Wexp;
 using basis_data::kXtbEvInHartree;
@@ -72,7 +71,8 @@ const Gfn2ElementRow& element_row(int z)
         if (row.z == z)
             return row;
     }
-    throw std::runtime_error("GFN2: unsupported element Z=" + std::to_string(z) + " (static tables cover H/C/N/O/F)");
+    throw std::runtime_error("GFN2: unsupported element Z=" + std::to_string(z) +
+                             " (static tables cover H/C/N/O/F/P/S)");
 }
 
 // Radius of the H⁰ distance polynomial Π(R) [Bohr].
@@ -86,28 +86,7 @@ int n_ao_of(const Gfn2ElementRow& e)
     return n;
 }
 
-struct Shell
-{
-    int atom = 0;
-    int l = 0;
-    int n_prim = 0;
-    int ao0 = 0;
-    // Half-open AO interval containing all nonvanishing partner shells.
-    int partner_begin = 0;
-    int partner_end = 0;
-    double zeta = 0;
-    double alpha[4]{};
-    double coeff[4]{};
-    double min_alpha = 0;
-
-    // Every integral and its gradient contain exp(-ab R²/(a+b)).
-    // The most diffuse pair minimizes ab/(a+b). Beyond 746 even
-    // its exponential rounds to zero in binary64 (1075 ln 2 < 746).
-    [[nodiscard]] bool vanishes_with(const Shell& other, double r2) const
-    {
-        return min_alpha * other.min_alpha * r2 > 746.0 * (min_alpha + other.min_alpha);
-    }
-};
+using Shell = internal::Gfn2Shell;
 
 void primitive_ss(double a, double b, const double A[3], const double B[3], double& S00, double P[3])
 {
@@ -237,17 +216,6 @@ void shell_ints(const Shell& si, const double Ai[3], const Shell& sj, const doub
             }
         }
     }
-}
-
-double k_shell(int li, int lj)
-{
-    if (li > lj)
-        std::swap(li, lj);
-    if (li == 0 && lj == 0)
-        return kGfn2Ks;
-    if (li == 1 && lj == 1)
-        return kGfn2Kp;
-    return 0.5 * (kGfn2Ks + kGfn2Kp);
 }
 
 // GFN2 coordination number CN' (Bannwarth et al. 2019): double-exponential
@@ -544,6 +512,20 @@ bool is_finite(double x) { return std::isfinite(x); }
 
 } // namespace
 
+void GFN2::set_electric_field(const std::array<double, 3>& field)
+{
+    if (!std::ranges::all_of(field, is_finite))
+        throw std::invalid_argument("GFN2: electric field components must be finite");
+    if (field == electric_field_)
+        return;
+    if (boundary_ == DftbBoundary::lattice)
+        throw std::invalid_argument("GFN2: a nonzero electric field requires cluster boundary");
+    electric_field_ = field;
+    clear_results_();
+    mutable_scc_iterations_() = 0;
+    scc_residual_ = 0;
+}
+
 struct GFN2::SolveOut
 {
     double energy_eh = 0;
@@ -679,6 +661,7 @@ struct GFN2::Evaluation
     [[nodiscard]] double repulsion() const;
     /// E_AES + E_AXC and its partial derivatives in the multipoles.
     double aes_eval(const Moments& q);
+    double add_field(const Moments& q);
     /// Shell populations Δn and multipoles of the density.
     void moments_of_density();
     /// Self-consistent D4: C6 scaled by the SCC charges q_A.
@@ -787,7 +770,7 @@ void GFN2::Evaluation::shell_parameters()
             selfe[static_cast<std::size_t>(ish)] =
                 e.level[s] * kXtbEvInHartree - e.kcn[s] * kXtbEvInHartree * cn[static_cast<std::size_t>(a)];
             hardness[static_cast<std::size_t>(ish)] = e.hubbard * e.lgam[s];
-            const double k3 = (e.l[s] == 0) ? 1.0 : 0.5;
+            const double k3 = basis_data::kGfn2ThirdOrder[e.l[s]];
             gam3[static_cast<std::size_t>(ish)] = e.gam3 * k3;
             n0sh[static_cast<std::size_t>(ish)] = e.refocc[s];
         }
@@ -862,18 +845,23 @@ void GFN2::Evaluation::integral_pair(int ish, int jsh, const double* Ai, const d
         (r > 1e-12)
             ? std::sqrt(r / (rpoly_of(*el[static_cast<std::size_t>(a)]) + rpoly_of(*el[static_cast<std::size_t>(b)])))
             : 0.0;
-    const double shpi = 1.0 + el[static_cast<std::size_t>(a)]->shpoly[si.l == 0 ? 0 : 1] * rr;
-    const double shpj = 1.0 + el[static_cast<std::size_t>(b)]->shpoly[sj.l == 0 ? 0 : 1] * rr;
+    const double shpi = 1.0 + el[U(a)]->shpoly[ish - sh0[U(a)]] * rr;
+    const double shpj = 1.0 + el[U(b)]->shpoly[jsh - sh0[U(b)]] * rr;
     const double shpoly = shpi * shpj;
     const double zi = si.zeta;
     const double zj = sj.zeta;
     const double zij = std::pow(2.0 * std::sqrt(zi * zj) / (zi + zj), kGfn2Wexp);
     const double den = el[static_cast<std::size_t>(a)]->en - el[static_cast<std::size_t>(b)]->en;
     const double enp = 1.0 + kGfn2Enscale * den * den;
-    const double hsc = zij * k_shell(si.l, sj.l) * enp;
+    const double hsc = zij * basis_data::kGfn2Coupling[si.l][sj.l] * enp;
     // On-site: ½(εi+εj) S, no k-scale.
     const double hij = 0.5 * (selfe[static_cast<std::size_t>(ish)] + selfe[static_cast<std::size_t>(jsh)]) *
                        (onsite ? 1.0 : hsc * shpoly);
+    const bool has_d = si.l == 2 || sj.l == 2;
+    using Block = internal::MultipoleBlock<false>;
+    Block block;
+    if (has_d)
+        block.contract(si, Ai, sj, Aj, r2);
     for (int u = 0; u < nai; ++u)
     {
         for (int v = 0; v < (ish == jsh ? u + 1 : naj); ++v)
@@ -883,7 +871,17 @@ void GFN2::Evaluation::integral_pair(int ish, int jsh, const double* Ai, const d
             double overlap = 0;
             Grad3 d{};
             std::array<double, 6> q{};
-            shell_ints(si, Ai, sj, Aj, u, v, overlap, d.data(), q.data());
+            if (has_d)
+            {
+                const auto& raw = block.ao[u][v];
+                overlap = raw[Block::kOverlap];
+                std::copy_n(raw.begin() + Block::kDipole, 3, d.begin());
+                std::copy_n(raw.begin() + Block::kQuadrupole, 6, q.begin());
+            }
+            else
+            {
+                shell_ints(si, Ai, sj, Aj, u, v, overlap, d.data(), q.data());
+            }
             S(mu, nu) += overlap;
             H0(mu, nu) += overlap * hij;
             S(nu, mu) = S(mu, nu);
@@ -1073,6 +1071,27 @@ scf::D4Result GFN2::Evaluation::d4_of(const Moments& q, bool final)
                                                   kGfn2D4A1, kGfn2D4A2, final ? kGfn2D4S9 : 0., dEdq_d4);
 }
 
+/// Add the derivatives of −F·Σ(q_A R_A + μ_A) to the freshly computed
+/// multipole potentials. The centered dipoles and overlap in build_fock
+/// then give +F·⟨i|r|j⟩ without another integral matrix.
+double GFN2::Evaluation::add_field(const Moments& q)
+{
+    const auto& field = m.electric_field_;
+    if (field == std::array<double, 3>{})
+        return 0.0;
+
+    double e = 0;
+    for (std::size_t a = 0; a < nat; ++a)
+    {
+        const double projection = dot3(field.data(), xyz[a].data());
+        vq[a] -= projection;
+        for (std::size_t k = 0; k < field.size(); ++k)
+            vmu[a][k] -= field[k];
+        e -= q.q[a] * projection + dot3(field.data(), q.mu[a].data());
+    }
+    return e;
+}
+
 void GFN2::Evaluation::shell_potential(const std::vector<double>& populations)
 {
     vsh.assign(U(n_sh), 0.0);
@@ -1083,7 +1102,7 @@ void GFN2::Evaluation::shell_potential(const std::vector<double>& populations)
             s += gamma[U(ish) * U(n_sh) + U(jsh)] * populations[U(jsh)];
         // E3 = ⅓ Σ Γ_l q_l³ in the shell charge q_l = −Δn_l.
         s -= gam3[U(ish)] * populations[U(ish)] * populations[U(ish)];
-        // q_A = −Σ Δn_l ⇒ ∂E/∂Δn_l = −∂E/∂q_A (AES + D4).
+        // q_A = −Σ Δn_l ⇒ ∂E/∂Δn_l = −∂E/∂q_A (AES + D4 + field).
         s -= vq[U(shells[U(ish)].atom)];
         vsh[U(ish)] = s;
     }
@@ -1244,6 +1263,7 @@ void GFN2::Evaluation::predict()
 void GFN2::Evaluation::shift(bool trial)
 {
     aes_eval(mom_in);
+    add_field(mom_in);
     if (!trial || previous <= update_dispersion)
     {
         d4_of(mom_in, false); // neutral ATM has zero charge derivative
@@ -1326,6 +1346,7 @@ void GFN2::Evaluation::solve_density()
 double GFN2::Evaluation::energy()
 {
     const double e_aes = aes_eval(mom);
+    const double e_field = add_field(mom);
     d4 = d4_of(mom, true);
     for (int a = 0; a < n_at; ++a)
         vq[U(a)] += dEdq_d4[U(a)];
@@ -1346,7 +1367,7 @@ double GFN2::Evaluation::energy()
     }
     const double e_rep = lattice ? rep : repulsion();
 
-    return e_h0 + e_ies + e3 + e_rep + d4.energy + e_aes;
+    return e_h0 + e_ies + e3 + e_rep + d4.energy + e_aes + e_field;
 }
 
 /// ∂CN_c/∂R_moved, stored at [moved * n_at + c].
@@ -1448,7 +1469,7 @@ void GFN2::Evaluation::band_pair(int a, int b, const double* Ai, const double* A
     {
         const int ish = is0 + sa;
         const Shell& si = shells[U(ish)];
-        const double kpi = ea.shpoly[si.l == 0 ? 0 : 1];
+        const double kpi = ea.shpoly[sa];
         const double shpi = 1.0 + kpi * rr;
         for (int sb = 0; sb < eb.n_shell; ++sb)
         {
@@ -1457,14 +1478,21 @@ void GFN2::Evaluation::band_pair(int a, int b, const double* Ai, const double* A
             if (si.vanishes_with(sj, r2) ||
                 (lattice && si.min_alpha * sj.min_alpha * r2 > 40 * (si.min_alpha + sj.min_alpha)))
                 continue;
-            const double kpj = eb.shpoly[sj.l == 0 ? 0 : 1];
+            const double kpj = eb.shpoly[sb];
             const double shpj = 1.0 + kpj * rr;
             const double shpoly = shpi * shpj;
             const double zij = std::pow(2.0 * std::sqrt(si.zeta * sj.zeta) / (si.zeta + sj.zeta), kGfn2Wexp);
-            const double hs = zij * k_shell(si.l, sj.l) * enp * shpoly;
-            const double hij = 0.5 * (selfe[U(ish)] + selfe[U(jsh)]) * hs;
-            // ∇_a ln Π = (k_i shpj + k_j shpi) (½ rr / r) / Π · R/r.
-            const double dlnpi = (kpi * shpj + kpj * shpi) * 0.5 * rr / (r * r * shpoly);
+            const double scale = zij * basis_data::kGfn2Coupling[si.l][sj.l] * enp;
+            const double hs = scale * shpoly;
+            const double level = 0.5 * (selfe[U(ish)] + selfe[U(jsh)]) * scale;
+            const double hij = level * shpoly;
+            // Differentiate the product directly, including at its zeros.
+            const double dh = level * (kpi * shpj + kpj * shpi) * 0.5 * rr / r2;
+            const bool has_d = si.l == 2 || sj.l == 2;
+            using Block = internal::MultipoleBlock<true>;
+            Block block;
+            if (has_d)
+                block.contract(si, Ai, sj, Aj, r2);
             const double dsed_i = -ea.kcn[sa] * kXtbEvInHartree * hs;
             const double dsed_j = -eb.kcn[sb] * kXtbEvInHartree * hs;
             const double vscale = 0.5 * (vsh[U(ish)] + vsh[U(jsh)]);
@@ -1480,7 +1508,24 @@ void GFN2::Evaluation::band_pair(int a, int b, const double* Ai, const double* A
                     double dDip[3][3];
                     double Qint[6];
                     double dQint[6][3];
-                    shell_sdq_grad(si, Ai, u, sj, Aj, v, sij, ds, Dip, dDip, Qint, dQint);
+                    if (has_d)
+                    {
+                        const auto& raw = block.ao[u][v];
+                        sij = raw[Block::kOverlap];
+                        std::copy_n(raw.begin() + Block::kDipole, 3, Dip);
+                        std::copy_n(raw.begin() + Block::kQuadrupole, 6, Qint);
+                        std::copy_n(raw.begin() + Block::derivative_offset(Block::kOverlap), 3, ds);
+                        for (int k = 0; k < 3; ++k)
+                            std::copy_n(raw.begin() + Block::derivative_offset(Block::kDipole + k), 3, dDip[k]);
+                        for (int k = 0; k < 6; ++k)
+                        {
+                            std::copy_n(raw.begin() + Block::derivative_offset(Block::kQuadrupole + k), 3, dQint[k]);
+                        }
+                    }
+                    else
+                    {
+                        shell_sdq_grad(si, Ai, u, sj, Aj, v, sij, ds, Dip, dDip, Qint, dQint);
+                    }
                     const double pij = P(mu, nu);
                     const double sval = 2.0 * (pij * (hij + vscale) - W(mu, nu));
                     const double dRa[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
@@ -1492,7 +1537,7 @@ void GFN2::Evaluation::band_pair(int a, int b, const double* Ai, const double* A
                     origin_shift_quad_grad(Qint, dQint, Dip, dDip, Aj, dRb, sij, ds, tq, dtqB);
                     for (int k = 0; k < 3; ++k)
                     {
-                        double gk = sval * ds[k] + 2.0 * pij * hij * sij * dlnpi * vec[k];
+                        double gk = sval * ds[k] + 2.0 * pij * sij * dh * vec[k];
                         // μ_a ∋ −P d(a), μ_b ∋ −P d(b); d(X)=D−R_X S.
                         double dm = 0;
                         for (int al = 0; al < 3; ++al)
@@ -1641,7 +1686,7 @@ void GFN2::Evaluation::gradient()
     for (int a = 0; a < n_at; ++a)
     {
         for (int k = 0; k < 3; ++k)
-            g[U(a)][U(k)] -= d4.forces[U(a)][U(k)];
+            g[U(a)][U(k)] -= d4.forces[U(a)][U(k)] + mom.q[U(a)] * m.electric_field_[U(k)];
     }
 }
 

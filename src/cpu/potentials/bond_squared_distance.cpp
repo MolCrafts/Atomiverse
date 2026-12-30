@@ -38,6 +38,7 @@ void BondSquaredDistance::compute(const LaunchContext& ctx)
         const auto& coeff = coeffs_[type];
         const double q = rsq - coeff.r0_squared;
         const double p = coeff.k * q;
+        // -dE/dd = -4 K q d, including at zero separation.
         return std::pair{p * q, -4 * p};
     });
 }

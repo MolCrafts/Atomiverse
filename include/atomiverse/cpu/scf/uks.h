@@ -40,12 +40,15 @@ class UKS : public MeanFieldMethod<UKS>
         int charge = 0);
     [[nodiscard]] std::string_view name() const { return "uks"; }
 
-    /// @brief Solve a vertical alpha excitation with a frozen IMOM reference.
+    /// @brief Solve a vertical spin-conserving excitation with a frozen IMOM reference.
+    /// @pre At least one alpha orbital must be occupied, including for beta promotions.
     /// @param frame Molecular geometry, receives accepted excited energy.
-    /// @param from Zero-based occupied alpha MO index.
-    /// @param to Zero-based virtual alpha MO index.
+    /// @param from Zero-based occupied MO index.
+    /// @param to Zero-based virtual MO index.
+    /// @param spin Ground-state spin channel for both indices (default alpha).
     /// @return Total energies [Ha], gap [eV] and occupied projections.
-    DeltaScfResult delta_scf(Frame& frame, int from, int to);
+    DeltaScfResult delta_scf(Frame& frame, int from, int to,
+                             SlaterDeterminant::Spin spin = SlaterDeterminant::Spin::alpha);
 };
 
 } // namespace ATV::cpu::scf

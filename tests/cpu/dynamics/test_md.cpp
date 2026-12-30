@@ -33,6 +33,7 @@
 #include "atomiverse/cpu/component/constraint.h"
 #include "atomiverse/cpu/component/constraint_protocol.h"
 #include "atomiverse/cpu/component/criterion.h"
+#include "atomiverse/cpu/dynamics/berendsen.h"
 #include "atomiverse/cpu/dynamics/fix_addforce.h"
 #include "atomiverse/cpu/dynamics/fix_move.h"
 #include "atomiverse/cpu/dynamics/md.h"
@@ -568,6 +569,182 @@ TEST(MD, SetIntegratorBindsNoseHooverNHLikeRawAddPath)
     const auto sa = signature_of(via_setters);
     const auto sr = signature_of(via_raw);
     EXPECT_EQ(sa, sr) << "categorical setters:\n" << render(sa) << "raw add() path:\n" << render(sr);
+}
+
+namespace
+{
+struct NphPair
+{
+    ATV::cpu::Frame frame{2};
+    ATV::cpu::md::NoseHooverNH nph;
+    ATV::cpu::md::MD sim;
+
+    NphPair(double reference, int chain, bool bath) : nph{reference, 0, 0.002, 0.5, 0.002, 0, 3, chain}
+    {
+        using namespace ATV;
+        frame.box = cpu::Box::cubic(8);
+        // Reverse the input rows so a row-wise comparison cannot pass by accident.
+        for (int i = 0; i < 2; ++i)
+        {
+            frame.span(kAtom_tag)[i] = 2 - i;
+            frame.span(kAtom_mass)[i] = 1;
+            frame.span(kAtom_type)[i] = 1;
+            frame.span(kAtom_x)[i] = i == 0 ? 4.14 : 3;
+            frame.span(kAtom_y)[i] = i == 0 ? 3.32 : 3;
+            frame.span(kAtom_z)[i] = i == 0 ? 3.25 : 3;
+            frame.span(kAtom_vx)[i] = i == 0 ? -0.6 : 0.6;
+            frame.span(kAtom_vy)[i] = i == 0 ? 0.4 : -0.4;
+            frame.span(kAtom_vz)[i] = i == 0 ? -0.3 : 0.3;
+        }
+        sim.set_units("lj");
+        sim.set_neighbor(cpu::NeighborList<>{2.5, 0.3});
+        sim.set_evaluator(cpu::PairLJCut{1, 1, 2.5});
+        sim.set_integrator_ref(nph);
+        if (bath)
+            sim.set_thermostat(cpu::md::Berendsen{0.8, 0.04, 0.002});
+    }
+
+    void check(const std::array<double, 27>& row) const
+    {
+        using namespace ATV;
+        ASSERT_EQ(frame.nlocal(), 2);
+        const auto tags = frame.span(kAtom_tag);
+        ASSERT_NE(tags[0], tags[1]);
+        double kinetic = 0;
+        for (int i = 0; i < 2; ++i)
+        {
+            ASSERT_TRUE(tags[i] == 1 || tags[i] == 2);
+            const std::size_t offset = tags[i] == 1 ? 0 : 3;
+            const std::array x{kAtom_x, kAtom_y, kAtom_z};
+            const std::array v{kAtom_vx, kAtom_vy, kAtom_vz};
+            const std::array f{kAtom_fx, kAtom_fy, kAtom_fz};
+            for (std::size_t axis = 0; axis < 3; ++axis)
+            {
+                const auto j = offset + axis;
+                const double speed = frame.span(v.at(axis))[i];
+                EXPECT_NEAR(frame.span(x.at(axis))[i], row.at(9 + j), 1e-8 * std::abs(row.at(9 + j)));
+                EXPECT_NEAR(speed, row.at(15 + j), 1e-8);
+                EXPECT_NEAR(frame.span(f.at(axis))[i], row.at(21 + j), 1e-8 * std::abs(row.at(21 + j)));
+                kinetic += 0.5 * speed * speed;
+            }
+        }
+        EXPECT_NEAR(frame.meta.get(kKinetic), kinetic, 1e-12 * std::abs(kinetic));
+        const double volume = frame.box.volume();
+        double trace = 0;
+        for (int axis = 0; axis < 3; ++axis)
+            trace += frame.meta.get(kStress)[axis] + frame.meta.get(kStressKinetic)[axis];
+        const double pressure = trace / (3 * volume);
+        const double potential = frame.meta.get(kEnergy);
+        const double total = potential + kinetic;
+        const std::array thermo{
+            nph.reference_temperature(), 2 * kinetic / 3, pressure, volume, potential, kinetic, total,
+            total + pressure * volume};
+        for (std::size_t i = 0; i < thermo.size(); ++i)
+        {
+            const double scale = std::abs(row.at(i));
+            EXPECT_NEAR(thermo.at(i), row.at(i), 1e-8 * (i < 4 ? std::max(1., scale) : scale)) << "thermo " << i;
+        }
+        EXPECT_NEAR(frame.meta.get(kThermostatEnergy), row[8], std::max(1e-10, 1e-8 * std::abs(row[8])));
+    }
+};
+} // namespace
+
+// LAMMPS 22 Jul 2025 Update 4 (2025.7.22.4.0), periodic LJ pair above,
+// lj/cut shifted, no tail, neighbor delay 0 every 1 check yes. fix p all
+// nph iso 0.002 0.002 0.5 mtk yes fixedpoint 0 0 0, optionally followed
+// by fix bath all temp/berendsen 0.8 0.8 0.04. Runs use pre no after setup.
+// nph.npy axes in loop order: pchain, ptemp (0 means omitted), bath, step.
+// Each row contains T0, unnormalized thermo temp press vol pe ke etotal
+// enthalpy f_bath (zero if absent), then gather_atoms x, v, f in tag order.
+TEST(MD, RunMatchesNphTrajectoryByTagAcrossChunks)
+{
+    using namespace ATV;
+    atv_test::Reference pins("nph");
+    constexpr std::array<BigInt, 4> steps{0, 1, 3, 8};
+    for (int chain : {3, 0})
+    {
+        for (double reference : {0., 0.9})
+        {
+            for (bool bath : {false, true})
+            {
+                std::array<std::array<double, 27>, 4> rows{};
+                pins(rows);
+                for (bool split : {false, true})
+                {
+                    NphPair pair(reference, chain, bath);
+                    BigInt previous = 0;
+                    for (std::size_t i = 0; i < steps.size(); ++i)
+                    {
+                        const auto step = steps.at(i);
+                        if (!split && step != 0 && step != steps.back())
+                            continue;
+                        SCOPED_TRACE(::testing::Message() << "chain " << chain << ", ptemp " << reference << ", bath "
+                                                          << bath << ", split " << split << ", step " << step);
+                        pair.sim.run(pair.frame, step - previous);
+                        pair.check(rows.at(i));
+                        previous = step;
+                    }
+                }
+            }
+        }
+    }
+}
+
+TEST(MD, RunAppliesOneExternalRescaleAfterNph)
+{
+    using namespace ATV;
+    NphPair bare(0.9, 3, false);
+    NphPair driven(0.9, 3, true);
+    bare.sim.run(bare.frame, 1);
+    driven.sim.run(driven.frame, 1);
+    const auto& first = bare.frame;
+    const auto& second = driven.frame;
+    EXPECT_EQ(first.box.volume(), second.box.volume());
+    // Berendsen et al. (1984), Eq. 11, dt/tau = 0.05 and 3 kT/2 = 1.2.
+    const double pre = first.meta.get(kKinetic);
+    const double scale = std::sqrt(1 + 0.05 * (1.2 / pre - 1));
+    EXPECT_GT(std::abs(scale - 1), 0.01);
+    EXPECT_GT(std::abs(scale - scale * scale), 0.01);
+    for (int i = 0; i < 2; ++i)
+    {
+        for (const auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_fx, kAtom_fy, kAtom_fz})
+            EXPECT_EQ(first.span(key)[i], second.span(key)[i]);
+        for (const auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
+        {
+            const double expected = scale * first.span(key)[i];
+            EXPECT_NEAR(second.span(key)[i], expected, 1e-12 * std::abs(expected));
+        }
+    }
+    const double post = second.meta.get(kKinetic);
+    const double conserved = first.meta.get(kConserved) + post - pre;
+    EXPECT_NEAR(post, scale * scale * pre, 1e-12 * scale * scale * pre);
+    EXPECT_NEAR(second.meta.get(kThermostatEnergy), pre - post, 1e-12 * std::abs(pre - post));
+    EXPECT_NEAR(second.meta.get(kConserved), conserved, 1e-12 * std::abs(conserved));
+}
+
+TEST(MD, BuildOrdersBorrowedNphByFinalCoupling)
+{
+    using namespace ATV;
+    cpu::md::NoseHooverNH nph{0.9, 0, 0.002, 0.5, 0.002};
+    cpu::md::Berendsen bath{0.8, 0.04, 0.002};
+    cpu::md::MD sim;
+    sim.set_evaluator(NoOpForce{});
+    nph.set_couple_xy(true);
+    sim.set_integrator_ref(nph);
+    nph.set_couple_xy(false);
+    sim.set_integrator_ref(nph);
+    sim.set_thermostat_ref(bath);
+    sim.build();
+
+    // Isotropic pressure uses pre-bath kinetic energy. Switching back to
+    // lateral coupling restores the ordinary end-of-step order.
+    const auto end = slot_of(md::Phase::end_of_step);
+    EXPECT_EQ(slot_names(sim.plan(), end),
+              (std::vector<std::string>{"zero_kinetic", "kinetic_energy", "reduce", nph.name(), bath.name()}));
+    nph.set_couple_xy(true);
+    sim.build();
+    EXPECT_EQ(slot_names(sim.plan(), end),
+              (std::vector<std::string>{"zero_kinetic", "kinetic_energy", "reduce", bath.name(), nph.name()}));
 }
 
 TEST(MD, OnAddPlacesCustomHookBesideSetterComponents)

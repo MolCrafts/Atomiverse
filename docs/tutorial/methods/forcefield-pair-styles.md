@@ -17,14 +17,15 @@ arguments and `set_*` calls (no `*Config` bag, no factory). Energies land on
 - Coulomb is always a separate component (`cpu::PairCoulCut`, or `CoulLong` +
   a reciprocal partner).
 
-For backend coverage see the [force-field roadmap](../../roadmap/force-fields.md).
+For backend coverage see the [force-field roadmap](../../roadmap/force-fields.md)
+and [moving walls](../../roadmap/molecular-dynamics.md#4-nonequilibrium).
 
 Record of the comparison with the reference program: [`regressions/forcefield/pair-styles/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/pair-styles).
 
 ## Common setup
 
 - **Build:** every section requires `-DATV_BUILD_POTENTIALS=ON`.
-- **Reference: LAMMPS** for every section, version **30 Mar 2026 -
+- **Reference: LAMMPS** unless specified otherwise, version **30 Mar 2026 -
   Development**, `units metal` (eV, Å), `run 0`, thermo PE + forces dumped with
   `%.16e`. Each pin is also checked against an independent analytic evaluation
   of the same algebra. See also the
@@ -391,6 +392,59 @@ the positive axis (eV/Å here), opposite to the sum of that face's forces
 on local atoms. It starts at zero and updates after each successful
 face evaluation. Drivers retain registered faces. Use a single rank
 without the MPI launcher.
+
+## Compress a slab with moving LJ 9-3 walls
+
+Give each face a `ramp=(stop, first, last)` to move it linearly from
+`wall_pos` to `stop` in run length units. The example moves both faces
+inward by 0.2 over four Verlet steps and leaves the box unchanged.
+Register each face once with `md.set_observer(face)`. This works for
+moving 9-3 faces on CPU and fixed faces on CPU or CUDA. The CPU example
+below uses the equivalent `md.set_evaluator(face)`. On CPU, the read-only
+`face.ramp` returns the schedule tuple or `None` for a fixed face.
+
+The reference for moving walls is LAMMPS 22 Jul 2025 Update 4 with
+`units lj`, `fix wall/lj93` and variable coordinates in box units.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12, pbc=[False, True, True])
+atoms = molpy.Block()
+atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+atoms.insert("mass", np.ones(2))
+for key, values in zip("xyz", ([2.95, 8.8], [3.0, 6.0], [3.0, 6.0])):
+    atoms.insert(key, np.array(values))
+    atoms.insert("v" + key, np.zeros(2))
+frame["atoms"] = atoms
+
+md = atv.md.MD(units="lj")
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
+low = atv.md.FixWallLJ93(0, -1, 2, 0.5, 1, 2.5, ramp=(2.2, 0, 4))
+high = atv.md.FixWallLJ93(0, 1, 10, 0.75, 1, 2.5, ramp=(9.8, 0, 4))
+print(low.ramp, high.ramp)
+md.set_evaluator(low)
+md.set_evaluator(high)
+for steps in (0, 2, 2):
+    md.run(frame, steps)
+    print(frame.meta["energy"], low.last_reaction, high.last_reaction)
+```
+
+Use a single rank and integer steps with `0 <= first < last`. The face
+holds its initial position through `first` and its final position from
+`last` onward. A zero-step run evaluates the current position. Successive
+runs on the same frame continue the schedule. A fresh frame starts at
+step zero and `Evaluate` uses the starting plane. Keep the other axes
+periodic unless they also have confinement. Choose the timestep and wall
+speed so no atom touches or crosses either face.
+
+Only the plane position changes. The reported potential includes the
+instantaneous shifted wall energy. It excludes accumulated compression
+work, so the driven system need not conserve energy.
 
 ## Fixed harmonic wall
 

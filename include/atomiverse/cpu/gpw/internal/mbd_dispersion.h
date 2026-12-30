@@ -37,10 +37,12 @@ namespace internal
 /// @param a_fermi Positive Fermi steepness (PBE: 6).
 /// @param vol_ratio Optional positive finite V/V_free; empty means one.
 /// @param k_mesh Periodic mesh with positive components; null selects {2,2,2}.
+/// @param screened_alpha Optional static polarizabilities [Bohr³], written on success.
 /// @throws std::runtime_error for invalid physical input.
 double mbd_rsscs_energy(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos_bohr,
                         const double cell_bohr[3], bool periodic, double beta = 0.83, double a_fermi = 6.0,
-                        const std::vector<double>& vol_ratio = {}, const int* k_mesh = nullptr);
+                        const std::vector<double>& vol_ratio = {}, const int* k_mesh = nullptr,
+                        std::vector<double>* screened_alpha = nullptr);
 
 } // namespace internal
 

@@ -31,6 +31,26 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::fem::StaticProblem::run
 
+::: ATV::cpu::fem::J2Plasticity
+
+::: ATV::cpu::fem::J2Plasticity::youngs_modulus
+
+::: ATV::cpu::fem::J2Plasticity::poisson_ratio
+
+::: ATV::cpu::fem::J2Plasticity::yield_stress
+
+::: ATV::cpu::fem::J2Plasticity::hardening_modulus
+
+::: ATV::cpu::fem::J2Plasticity::tol
+
+::: ATV::cpu::fem::J2Plasticity::max_iter
+
+::: ATV::cpu::fem::J2Plasticity::set_element
+
+::: ATV::cpu::fem::J2Plasticity::set_linear_solver
+
+::: ATV::cpu::fem::J2Plasticity::run
+
 ::: ATV::cpu::fem::ElasticModes
 
 ::: ATV::cpu::fem::ElasticModes::density
@@ -122,6 +142,12 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::fem::EulerBernoulliBeam::flexural_rigidity
 
 ::: ATV::cpu::fem::Conduction
+
+::: ATV::cpu::fem::kHeatElement
+
+::: ATV::cpu::fem::kHeatFace
+
+::: ATV::cpu::fem::kHeatFlux
 
 ::: ATV::cpu::fem::Unknown
 

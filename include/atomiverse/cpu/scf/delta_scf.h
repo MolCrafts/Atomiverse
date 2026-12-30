@@ -25,8 +25,8 @@ struct DeltaScfResult
     /// @brief Excited-state SCF iteration count (dimensionless).
     int iterations = 0;
     int ground_iterations = 0;                ///< Ground-state iteration count.
-    std::optional<double> particle_character; ///< UKS alpha particle projection.
-    std::optional<double> hole_character;     ///< UKS alpha hole projection.
+    std::optional<double> particle_character; ///< Selected-spin UKS particle projection.
+    std::optional<double> hole_character;     ///< Selected-spin UKS hole projection.
 };
 
 } // namespace ATV::cpu::scf
