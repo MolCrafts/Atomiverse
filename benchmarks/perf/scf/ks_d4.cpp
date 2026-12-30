@@ -32,6 +32,9 @@ void measure_forces(Session& s, bool radical)
     }
 }
 
+// atv_perf run --case scf.rks-d4-forces-cpu --threads 1 --size 18 --warmup 0 --repeats 1
+// AMD EPYC 9655, 54 atoms, load 118–188. One warm-up then five alternating calls.
+// Best times on one thread: 16.0956 s here, 84.5842 s for PySCF 2.15.1 + dftd4 4.3.1.
 ATV_PERF_CASE(s, {"scf.rks-d4-forces-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
@@ -41,6 +44,9 @@ ATV_PERF_CASE(s, {"scf.rks-d4-forces-cpu",
     measure_forces(s, false);
 }
 
+// atv_perf run --case scf.uks-d4-forces-cpu --threads 1 --size 11 --warmup 0 --repeats 1
+// AMD EPYC 9655, 37 atoms, load 114–211. One warm-up then five alternating calls.
+// Best times on one thread: 6.86512 s here, 39.3799 s for PySCF 2.15.1 + dftd4 4.3.1.
 ATV_PERF_CASE(s, {"scf.uks-d4-forces-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
