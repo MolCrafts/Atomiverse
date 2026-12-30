@@ -56,6 +56,7 @@ class RestrictedLoop final : public cpu::Driver<Phase>
         double residual = 0;
         double change = std::numeric_limits<double>::infinity();
         bool skip = false;
+        int averaged = 0;
         const bool trace = ATV::detail::environment("ATV_GPW_TRACE") != nullptr;
         if (trace)
             ATV_INFO_CAT("gpw", "GAPW minimum overlap eigenvalue {:.4e}", orth.s_min);
@@ -94,11 +95,14 @@ class RestrictedLoop final : public cpu::Driver<Phase>
                     // basis suppress cancellation noise in the AO backtransform
                     // once the change is below the roundoff amplified by S^-1.
                     const double floor = std::numeric_limits<double>::epsilon() / orth.s_min;
-                    const double fraction = change > 0.05 ? 0.5 : (change < floor ? 0.0625 : 1.);
+                    // Average successive orbital densities in the noise
+                    // regime. A resolved displacement restarts the average.
+                    averaged = change < floor ? averaged + 1 : 0;
+                    const double fraction = change > 0.05 ? 0.5 : 1. / (1. + averaged);
                     if (fraction < 1.)
                     {
                         next = p + fraction * (next - p);
-                        change *= fraction;
+                        change = xt::amax(xt::abs(next - p))();
                     }
                     p = std::move(next);
                 },
@@ -132,6 +136,12 @@ class RestrictedLoop final : public cpu::Driver<Phase>
             throw std::runtime_error("GapwRks: SCF failed to converge");
         }
         const auto [levels, coefficients] = linalg::diagonalize_fock(fock, transform);
+        // Check the idempotent state from the unextrapolated Hamiltonian.
+        p = linalg::build_density_matrix(coefficients, occ, nb, 2.);
+        const double energy = problem.evaluate(p, fock);
+        if (!std::isfinite(energy) || std::abs(energy - result.energy_ha) >= tol)
+            throw std::runtime_error("GapwRks: final density changed the energy beyond tolerance");
+        result.energy_ha = energy;
         result.occupied_ha.assign(levels.begin(), levels.begin() + occ);
         result.trace_ps = std::inner_product(p.begin(), p.end(), s.begin(), 0.);
         result.electrons_grid = problem.population;
