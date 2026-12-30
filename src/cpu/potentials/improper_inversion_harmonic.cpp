@@ -210,7 +210,7 @@ void ImproperInversionHarmonic::compute(const LaunchContext& ctx)
         evaluate.template operator()<false, false>();
     }
     // Empty owners must also report before the driver's energy reduction.
-    int invalid = pass.extra() != 0;
+    int invalid = static_cast<int>(pass.extra() != 0);
 #ifdef ATV_HAS_MPI
     if (multi_rank_dd(ctx.runtime))
         MPI_Allreduce(MPI_IN_PLACE, &invalid, 1, MPI_INT, MPI_MAX, ctx.runtime.md.dd->cart_comm);
