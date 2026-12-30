@@ -54,15 +54,14 @@ def check(frame, reference):
 
 
 def test_run_replaces_only_charge_in_tagged_rows(water, model):
-    atoms = water["atoms"]
-    keys = set(atoms.keys())
+    keys = set(water["atoms"].keys())
     model.run(water, units="metal")
     check(water, INITIAL)
     assert set(water["atoms"].keys()) == keys
     np.testing.assert_allclose(model.charges, INITIAL, rtol=1e-8, atol=0.0)
-    atoms["x"] = np.array([16.05, 16.03, 16.24])
+    water["atoms"]["x"] = np.array([16.05, 16.03, 16.24])
     for key in keys:
-        atoms[key] = np.asarray(atoms[key])[[2, 0, 1]]
+        water["atoms"][key] = np.asarray(water["atoms"][key])[[2, 0, 1]]
     atv.Evaluate(units="metal").set_evaluator(model).run(water)
     check(water, MOVED)
     np.testing.assert_allclose(model.charges, MOVED[[2, 0, 1]], rtol=1e-8, atol=0.0)

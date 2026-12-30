@@ -32,6 +32,7 @@ ATV_PERF_CASE(s, {"md.qeq-shielded-cpu",
     {
         const int c = i / 3;
         const int a = i % 3;
+        const int layer = c / side / side;
         const double phi = 2.399963229728653 * c;
         initial.span(kAtom_tag)[i] = i + 1;
         initial.span(kAtom_type)[i] = a == 0 ? 1 : 2;
@@ -39,7 +40,7 @@ ATV_PERF_CASE(s, {"md.qeq-shielded-cpu",
         initial.span(kAtom_charge)[i] = 0;
         initial.span(kAtom_x)[i] = 3.1 * (c % side + .5) + std::cos(phi) * dx[a] - std::sin(phi) * dy[a];
         initial.span(kAtom_y)[i] = 3.1 * (c / side % side + .5) + std::sin(phi) * dx[a] + std::cos(phi) * dy[a];
-        initial.span(kAtom_z)[i] = 3.1 * (c / side / side + .5) + dz[a];
+        initial.span(kAtom_z)[i] = 3.1 * (layer + .5) + dz[a];
         initial.span(kAtom_vx)[i] = 3 * std::sin(.7 * i);
         initial.span(kAtom_vy)[i] = 2 * std::cos(.29 * i);
         initial.span(kAtom_vz)[i] = std::sin(.37 * i);

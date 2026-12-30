@@ -112,7 +112,7 @@ class QEq : public cpu::Component, public cpu::NeighborConsumer
     /// @return Generation of the charge model.
     [[nodiscard]] std::uint64_t force_revision() const override { return revision_; }
     void build(const BuildContext& ctx) override;
-    void destroy(const DestroyContext&) override { mounted_ = false; }
+    void destroy(const DestroyContext& /*ctx*/) override { mounted_ = false; }
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const LaunchContext& ctx) override;
 
@@ -190,6 +190,8 @@ class QEq : public cpu::Component, public cpu::NeighborConsumer
     void collect_edges_(const cpu::Frame& frame, units::Conversion length);
     [[nodiscard]] bool diagonally_dominant_() const;
     void dense_solve_();
+    Pair initial_guess_();
+    double pcg_update_(int d, double rho);
     void pcg_solve_(const auto& multiply_off_diagonal);
     void write_(cpu::Frame& frame, units::Conversion restore = {});
 };

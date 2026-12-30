@@ -149,9 +149,13 @@ void QEq::set_type(int type, double chi, double eta, std::optional<double> gamma
     predicted_ = false;
     const auto it = std::ranges::find(params_, type, &TypeParam::type);
     if (it == params_.end())
+    {
         params_.push_back(param);
+    }
     else
+    {
         *it = param;
+    }
     ++revision_;
 }
 
@@ -228,8 +232,10 @@ void QEq::build(const BuildContext& ctx)
     // Bound the reservation, never the number of interactions.
     double per_atom = 64;
     if (shielded_() && ctx.frame.box.volume() > 0)
+    {
         per_atom = std::max(per_atom, 1.25 * (2 * std::numbers::pi / 3) * cutoff_ * cutoff_ * cutoff_ * n /
                                           ctx.frame.box.volume());
+    }
     constexpr std::size_t budget = (1ULL << 30) / (sizeof(double) + sizeof(int));
     const auto count = static_cast<std::size_t>(std::min<double>({budget, n * per_atom, n * (0.5 * n)}));
     partners_.reserve(count);
@@ -245,8 +251,10 @@ void QEq::launch(const LaunchContext& ctx)
     require_finite_positions(ctx.frame);
     const auto tags = ctx.frame.span(kAtom_tag);
     if (predicted_)
+    {
         for (int i = 0; i < n; ++i)
             predicted_ &= history_[i].tag == tags[i];
+    }
 
     partners_.clear();
     weights_.clear();
@@ -270,6 +278,7 @@ void QEq::launch(const LaunchContext& ctx)
     {
         pcg_solve_([&] {
             for (int i = 0; i < n; ++i)
+            {
                 pairs.for_each(i, [&](int j, double, double, double, double r2) {
                     const double w = coupling_(i, j, r2);
                     for (int d = 0; d < 2; ++d)
@@ -278,10 +287,13 @@ void QEq::launch(const LaunchContext& ctx)
                         product_[j][d] += w * direction_[i][d];
                     }
                 });
+            }
         });
     }
     else
+    {
         pcg_solve_([&] { multiply_edges_(); });
+    }
     write_(ctx.frame);
     ChargePacker::forward(ctx);
     if (shielded_())
@@ -348,11 +360,13 @@ void QEq::dense_solve_()
         t_[i] = -1.0;
     }
     for (std::size_t i = 0; i < n; ++i)
+    {
         for (auto k = offsets_[i]; k < offsets_[i + 1]; ++k)
         {
             const std::size_t j = partners_[k];
             factor[std::max(i, j) * n + std::min(i, j)] = weights_[k];
         }
+    }
     cholesky_factor(static_cast<int>(n), factor);
     cholesky_substitute(static_cast<int>(n), factor, s_);
     cholesky_substitute(static_cast<int>(n), factor, t_);
@@ -412,11 +426,13 @@ bool QEq::diagonally_dominant_() const
 {
     std::vector<double> row_sum(eta_i_.size());
     for (std::size_t i = 0; i < row_sum.size(); ++i)
+    {
         for (auto k = offsets_[i]; k < offsets_[i + 1]; ++k)
         {
             row_sum[i] += weights_[k];
             row_sum[partners_[k]] += weights_[k];
         }
+    }
     // Strict dominance certifies a positive definite matrix. Keep a margin for conditioning.
     for (std::size_t i = 0; i < row_sum.size(); ++i)
     {
@@ -447,17 +463,9 @@ void QEq::multiply_edges_()
     }
 }
 
-void QEq::pcg_solve_(const auto& multiply_off_diagonal)
+QEq::Pair QEq::initial_guess_()
 {
     const int n = static_cast<int>(s_.size());
-    iterations_ = {};
-    const bool shield = shielded_();
-    auto multiply = [&] {
-        for (int i = 0; i < n; ++i)
-            for (int d = 0; d < 2; ++d)
-                product_[i][d] = eta_i_[i] * direction_[i][d];
-        multiply_off_diagonal();
-    };
     Pair norm{0, static_cast<double>(n)};
     for (int i = 0; i < n; ++i)
     {
@@ -472,6 +480,48 @@ void QEq::pcg_solve_(const auto& multiply_off_diagonal)
     }
     if (norm[0] == 0)
         std::ranges::fill(s_, 0.);
+    return norm;
+}
+
+double QEq::pcg_update_(int d, double rho)
+{
+    const int n = static_cast<int>(s_.size());
+    double curvature = 0;
+    for (int i = 0; i < n; ++i)
+        curvature += direction_[i][d] * product_[i][d];
+    if (!(curvature > 0) || !std::isfinite(curvature))
+        throw std::runtime_error("QEq: nonpositive or invalid curvature");
+    const double alpha = rho / curvature;
+    auto& solution = d == 0 ? s_ : t_;
+    double next = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        solution[i] += alpha * direction_[i][d];
+        double& r = residual_[i][d];
+        r -= alpha * product_[i][d];
+        next += r * r * inverse_eta_[i];
+    }
+    const double beta = next / rho;
+    for (int i = 0; i < n; ++i)
+        direction_[i][d] = residual_[i][d] * inverse_eta_[i] + beta * direction_[i][d];
+    ++iterations_[d];
+    return next;
+}
+
+void QEq::pcg_solve_(const auto& multiply_off_diagonal)
+{
+    const int n = static_cast<int>(s_.size());
+    iterations_ = {};
+    const bool shield = shielded_();
+    auto multiply = [&] {
+        for (int i = 0; i < n; ++i)
+        {
+            for (int d = 0; d < 2; ++d)
+                product_[i][d] = eta_i_[i] * direction_[i][d];
+        }
+        multiply_off_diagonal();
+    };
+    const Pair norm = initial_guess_();
     // Recompute b-Hx at entry and after convergence. A drifted residual
     // restarts the same two-lane solve within the original update budget.
     const auto restart = [&](bool zero_guess) {
@@ -515,26 +565,7 @@ void QEq::pcg_solve_(const auto& multiply_off_diagonal)
             {
                 if (!active(d))
                     continue;
-                double curvature = 0;
-                for (int i = 0; i < n; ++i)
-                    curvature += direction_[i][d] * product_[i][d];
-                if (!(curvature > 0) || !std::isfinite(curvature))
-                    throw std::runtime_error("QEq: nonpositive or invalid curvature");
-                const double alpha = rho[d] / curvature;
-                auto& solution = d == 0 ? s_ : t_;
-                double next = 0;
-                for (int i = 0; i < n; ++i)
-                {
-                    solution[i] += alpha * direction_[i][d];
-                    double& r = residual_[i][d];
-                    r -= alpha * product_[i][d];
-                    next += r * r * inverse_eta_[i];
-                }
-                const double beta = next / rho[d];
-                for (int i = 0; i < n; ++i)
-                    direction_[i][d] = residual_[i][d] * inverse_eta_[i] + beta * direction_[i][d];
-                rho[d] = next;
-                ++iterations_[d];
+                rho[d] = pcg_update_(d, rho[d]);
             }
         }
         if (active(0) || active(1))
