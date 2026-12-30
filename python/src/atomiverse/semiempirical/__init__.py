@@ -230,7 +230,7 @@ DFTB3 = _cpp.DFTB3
 #: Published 3ob-3-1 Hubbard derivatives [Ha], indexed by atomic number.
 k3obHubbardDerivsHa = _cpp.k3obHubbardDerivsHa
 
-#: Closed-shell GFN2-xTB for H/C/N/O/F. The default is an isolated molecule.
+#: Closed-shell GFN2-xTB for H/C/N/O/F/P/S. The default is an isolated molecule.
 #: For a neutral periodic cell, use boundary=DftbBoundary.lattice and
 #: calc_stress(frame) for compression-positive tensor stress at Gamma.
 GFN2 = _cpp.GFN2

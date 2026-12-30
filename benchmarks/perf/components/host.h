@@ -234,7 +234,9 @@ void mount(typename B::MD& md, C& part, double dt, double skin = kSkin)
     if constexpr (force)
     {
         if constexpr (std::derived_from<C, typename B::NeighborConsumer>)
+        {
             md.set_neighbor(typename B::NeighborList{reach<B>(part), skin});
+        }
         else if constexpr (B::kBackend == Backend::cpu)
         {
             // Use the same skin test as bulk MD. Without a list every step

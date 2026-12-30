@@ -24,13 +24,17 @@ Harmonic = _cpp.ImproperHarmonic
 #: not carried by the MPI task wire.
 Cvff = _cpp.ImproperCvff
 
+#: K2 d² + K4 d⁴ for the distance of atom A to the plane BCD.
+#: Tables use raw type IDs and run energy/length² and energy/length⁴.
+Distance = _cpp.ImproperDistance
+
 #: Harmonic in the signed height of I above JKL or in its square.
 DistanceHarmonic = _cpp.ImproperDistanceHarmonic
 
 #: Ordered I,J,K,L umbrella. IL leaves the IJK plane about I.
 Umbrella = _cpp.ImproperUmbrella
 
-__all__ = ["Cvff", "DistanceHarmonic", "Harmonic", "Umbrella"]
+__all__ = ["Cvff", "Distance", "DistanceHarmonic", "Harmonic", "Umbrella"]
 
 if hasattr(_cpp, "ImproperClass2"):
     Class2 = _cpp.ImproperClass2

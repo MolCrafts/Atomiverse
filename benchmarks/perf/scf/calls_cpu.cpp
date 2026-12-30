@@ -431,8 +431,10 @@ double force_norm(Method& method, Frame& frame, InitGuess guess)
     const double norm = magnitude(method.calc_forces(frame).forces);
     // These geometries are off equilibrium. A zero vector would pass the axis check.
     if (!method.converged() || !std::isfinite(method.energy()) || !std::isfinite(norm) || norm == 0.0)
+    {
         throw std::runtime_error(method.x2c() ? "Invalid UHF X2C force calculation"
                                               : "Invalid RI-JK force calculation");
+    }
     return norm;
 }
 
@@ -448,9 +450,13 @@ double measure(Session& s, auto molecule, int size, const auto& call, void (*che
     const Frame start = molecule(count);
     const auto number = [&call](Frame& frame, bool exchanged) -> double {
         if constexpr (std::is_invocable_v<decltype(call), Frame&, bool>)
+        {
             return call(frame, exchanged);
+        }
         else
+        {
             return call(frame);
+        }
     };
     double value = 0;
     const auto run = [&] {

@@ -40,7 +40,7 @@ class GksCycle
     struct Workspace
     {
         Fields potential;
-        std::array<std::array<double, XCGridBasis::kBlockSize>, 4> values;
+        std::array<std::array<double, XCGridBasis::kBlockSize>, 4> values{};
         std::vector<double> compact, product;
         double energy = 0;
     };

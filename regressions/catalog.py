@@ -235,6 +235,7 @@ class Method(Case):
     # Strains that the stress is tested with: "any"; "axes" for a method that accepts orthorhombic cells only;
     # "volume" where only a uniform strain leaves the basis as it is.
     strain: str = "any"
+    separation: float = 400.0  # distance between isolated copies in the size check [Å]
 
     def __call__(self, system: System, *want: str) -> State:
         frame = system.frame()
@@ -1912,6 +1913,25 @@ def _rpmd(frame, want):
     ring.run(frame, 0)
 
 
+def pb_dielectric():
+    """Increasing solvent edge coefficients decreases bᵀ A⁻¹ b at fixed grounded boundaries."""
+    for solvent in (2, 5, 20, 78.5):
+        frame = polar_water().frame()
+        method = atv.potentials.PbMolecular(
+            [1.5, 1.2],
+            [31] * 3,
+            [-8.0] * 3,
+            0.5,
+            solute_dielectric=2,
+            solvent_dielectric=solvent,
+            solvent_probe=1.4,
+            ion_probe=2,
+            kappa=0,
+        )
+        method.calc_energy(frame)
+        yield f"dielectric {solvent}", frame.meta["energy"]
+
+
 def cpcm_ks_basis(charge):
     """Polarize water or its doublet cation with a fixed cavity and XC grid."""
     for basis in ("6-31G", "6-31G*"):
@@ -1935,6 +1955,15 @@ def paw_cutoff():
         frame = cell.frame()
         assert method.calc_energy(frame).converged
         yield f"{cutoff} Ry", frame.meta["energy"]
+
+
+def _projected_bands(frame):
+    si = atv.pw.UpfPseudopotential(str(Path(__file__).resolve().parents[1] / "tests/data/pw/Si_lda_nc.upf"))
+    method = atv.pw.PW(potentials=[si], ecut_ry=15, xc="PZ81")
+    method.set_grid([32] * 3)
+    method.set_mixing(0.4)
+    method.set_convergence(1e-8)
+    return atv.pw.ProjectedBands().compute(method, frame).energy_ha * HARTREE
 
 
 def pw_mp3():
@@ -2809,6 +2838,7 @@ METHODS = [
             "dihedral-spherical": lambda: atv.potentials.dihedral.Spherical([[], [atv.potentials.dihedral.SphericalTerm(0.06, 2, 0.4, 1.2, 1, 0.3, 0.6, 3, -0.2, 1.1)]]),
             "improper-harmonic": lambda: atv.potentials.improper.Harmonic([0.0, 0.8], [0.0, 0.2]),
             "improper-cvff": lambda: atv.potentials.improper.Cvff([0.0, 0.3], [1, -1], [1, 2]),
+            "improper-distance": lambda: atv.potentials.improper.Distance([0.0, 2.75], [0.0, 1.125]),
             "improper-distance-harmonic": lambda: atv.potentials.improper.DistanceHarmonic([1.75, 2.25], [0.375, -0.25]),
             "improper-squared-distance-harmonic": lambda: atv.potentials.improper.DistanceHarmonic(
                 [1.75, 2.25], [0.140625, 0.0625], "squared_distance"
@@ -2946,6 +2976,8 @@ METHODS = [
     Method("gfn1-orbitals", water, energy_only(_gfn1_gap), frozenset({SYMMETRY}), (_SQM,)),
     Method("gfn1-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN1(electronic_temperature=300)), _ISOLATED, (_SQM,)),
     Method("gfn2", water, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,)),
+    # The H3PS dipole interaction falls as R^-3 and still exceeds the energy bound at 400 Å.
+    Method("gfn2-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,), separation=800.0),
     Method("gfn2-field", water, evaluator(gfn2_field), frozenset({FORCE}), (_SQM,)),
     Method("gfn2-stress", water_box, evaluator(gfn2_lattice), frozenset({FORCE, STRESS}), (_SQM,)),
     Method("ipea", water, evaluator(lambda: atv.semiempirical.IPEA()), _ISOLATED, (_SQM,)),
@@ -3054,6 +3086,7 @@ METHODS = [
     Method("xdm", water, energy_only(_xdm), frozenset({SIZE}), (_HF,)),
     Method("xdm-fixed-forces", water, _xdm_fixed_forces, frozenset({FORCE_SYMMETRY}), (_HF,)),
     # plane waves
+    Method("projected-bands", silicon_cell, energy_only(_projected_bands), frozenset({SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5),
     Method("mp3", silicon_cell, evaluator(pw_mp3), frozenset({FORCE}), ("ATV_BUILD_PW",)),
     Method("pw", silicon_cell, _pw, frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
     Method("ts", _ts_cell, _pw_ts, frozenset({FORCE, STRESS}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),

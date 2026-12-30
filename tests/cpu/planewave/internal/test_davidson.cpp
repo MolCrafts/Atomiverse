@@ -443,6 +443,34 @@ TEST(DavidsonSolver, StepEnrichesDeficientAndHighResidualPredictors)
     }
 }
 
+TEST(DavidsonSolver, StepBoundsSeededTrialBeforeIndependentAcceptance)
+{
+    GVectorList modes;
+    PWWorkspace ws;
+    const auto exact = cosine_problem(ws, modes);
+    DavidsonSolver solver(1, 1e-11, 40);
+    solver.prepare(ws);
+    std::vector<Complex> seeds;
+    solver.prepare_seeds(ws, seeds);
+    // Evaluate the residual with the analytic tridiagonal Fourier operator.
+    const auto residual = [&] {
+        double norm2 = 0;
+        for (int i = 0; i < ws.n_g; ++i)
+        {
+            Complex image{};
+            for (int j = 0; j < ws.n_g; ++j)
+                image += exact(i, j) * ws.wfc(0, j);
+            norm2 += std::norm(image - ws.eigenvalues[0] * ws.wfc(0, i));
+        }
+        return std::sqrt(norm2);
+    };
+    solver.step(ws, &seeds, true, nullptr, DavidsonSolver::TrialRefinement::include_seeds);
+    EXPECT_LE(residual(), 0.01);
+    EXPECT_GT(residual(), 1e-11);
+    solver.step(ws, &seeds);
+    EXPECT_LE(residual(), 1e-11);
+}
+
 TEST(DavidsonSolver, StepRefinesTrialBeforeIndependentAcceptance)
 {
     GVectorList modes;
@@ -470,7 +498,7 @@ TEST(DavidsonSolver, StepRefinesTrialBeforeIndependentAcceptance)
     solver.step(ws, &seeds);
     EXPECT_LE(residual(), 1e-11);
     ws.wfc(0, 10) += 1e-3;
-    solver.step(ws, &seeds, true, nullptr, /*converge_trial=*/true);
+    solver.step(ws, &seeds, true, nullptr, DavidsonSolver::TrialRefinement::full);
     EXPECT_LE(residual(), 1e-11);
 }
 

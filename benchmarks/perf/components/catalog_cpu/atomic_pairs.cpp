@@ -57,6 +57,7 @@ constexpr Workload kSoftDimers{[](int side) {
 namespace
 {
 using namespace ATV;
+using atv_perf::component::Samples;
 
 cpu::PairTable tabulated_pair()
 {
