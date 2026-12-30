@@ -7,7 +7,6 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/unit_constants.h"
-#include "atomiverse/cpu/scf/rhf.h"
 
 namespace
 {
@@ -23,7 +22,9 @@ TEST(MBD, ConstructorRejectsInvalidDamping)
 
 // First OHH of the molecular TS dimer, oxygen translated to the origin [Bohr].
 constexpr double kWater[][3] = {{0, 0, 0}, {1.72, .28, .43}, {-.68, 1.66, -.46}};
-constexpr double kRatios[] = {.28265308500306546, .38946966823297374, .3441629368290025};
+// Hirshfeld ratios for both waters in the dimer, in OHH order.
+constexpr double kRatios[] = {.28265308500306546, .38946966823297374, .3441629368290025,
+                              .2922539507483422,  .3461855238434414,  .35742896727404533};
 
 TEST(MBD, CalcEnergyScreensDistortedWater)
 {
@@ -48,7 +49,7 @@ TEST(MBD, CalcEnergyScreensDistortedWater)
         EXPECT_NEAR(model.screened_alpha()[i], alpha[i], 1e-6 * alpha[i]);
 }
 
-TEST(MBD, CalcEnergyIntegratesReferenceDensity)
+TEST(MBD, CalcEnergyScreensFrozenWaterDimer)
 {
     // b8e7e3a61c molecular-ts dimer [Bohr]. PySCF 2.15.1 RHF/STO-3G
     // (1e-13 Ha, signed level 3), HORTON 2.3.5 neutral proatoms.
@@ -58,18 +59,17 @@ TEST(MBD, CalcEnergyIntegratesReferenceDensity)
     constexpr double alpha[] = {1.6052734272640448, 1.7608877149733286, 1.5627295364513547,
                                 1.662895014892966,  1.5584542641422943, 1.6137592087957404};
     Frame frame(6);
+    frame.block("atoms").insert(kAtomHirshfeldRatio.key, kHirshfeldRatioColumn);
     for (int i = 0; i < 6; ++i)
     {
         frame.span(kAtom_atomic_number)[i] = i % 3 == 0 ? 8 : 1;
         frame.span(kAtom_x)[i] = xyz[i][0] * units::kBohrInAngstrom;
         frame.span(kAtom_y)[i] = xyz[i][1] * units::kBohrInAngstrom;
         frame.span(kAtom_z)[i] = xyz[i][2] * units::kBohrInAngstrom;
+        frame.span(kAtomHirshfeldRatio)[i] = kRatios[i];
     }
-    cpu::scf::RHF reference(cpu::scf::BasisSet::STO3G, 0, 1e-13, 150);
-    reference.set_convergence(1e-13, 1e-12);
-    MBD model(reference, .83);
+    MBD model(.83);
     EXPECT_NEAR(model.calc_energy(frame), -0.0007683719707394232, 1e-8);
-    EXPECT_TRUE(reference.converged());
     ASSERT_EQ(model.screened_alpha().size(), 6u);
     for (int i = 0; i < 6; ++i)
         EXPECT_NEAR(model.screened_alpha()[i], alpha[i], 1e-6 * alpha[i]);
