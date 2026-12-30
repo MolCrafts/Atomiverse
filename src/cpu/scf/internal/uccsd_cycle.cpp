@@ -268,6 +268,8 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
     Fvv.resize(solution.fvv.shape());
     Foo.resize(solution.foo.shape());
     Fme.resize(solution.fov.shape());
+    Fvv_doubles.resize(solution.fvv.shape());
+    Foo_doubles.resize(solution.foo.shape());
     tau_h.resize(solution.t2.shape());
     ladder.resize(excitations.size());
     for (auto* block : {&left, &right, &ring, &interaction})
@@ -346,14 +348,6 @@ void UccsdCycle::update()
                 for (int f = 0; f < nv; ++f)
                     s += t1(m, f) * ovvv(m, a, f, e);
             }
-            for (int m = 0; m < no; ++m)
-            {
-                for (int n = 0; n < no; ++n)
-                {
-                    for (int f = 0; f < nv; ++f)
-                        s -= 0.5 * tau_h(m, n, a, f) * oovv(m, n, e, f);
-                }
-            }
             Fvv(a, e) = s;
         }
     }
@@ -370,31 +364,20 @@ void UccsdCycle::update()
                 for (int e = 0; e < nv; ++e)
                     s += t1(n, e) * ooov(m, n, i, e);
             }
-            for (int n = 0; n < no; ++n)
-            {
-                for (int e = 0; e < nv; ++e)
-                {
-                    for (int f = 0; f < nv; ++f)
-                        s += 0.5 * tau_h(i, n, e, f) * oovv(m, n, e, f);
-                }
-            }
             Foo(m, i) = s;
         }
     }
 
-    for (int m = 0; m < no; ++m)
-    {
-        for (int e = 0; e < nv; ++e)
-        {
-            double s = fov(m, e);
-            for (int n = 0; n < no; ++n)
-            {
-                for (int f = 0; f < nv; ++f)
-                    s += t1(n, f) * oovv(m, n, e, f);
-            }
-            Fme(m, e) = s;
-        }
-    }
+    // In Fvv, reversing the virtual pair of both antisymmetric tensors
+    // cancels the two signs and makes (mnf,a) and (mnf,e) contiguous.
+    // Foo contracts their existing (m,nef) and (i,nef) rows.
+    const int ov = no * nv;
+    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv, no * ov, -0.5, tau_h.data(), nv, oovv.data(), nv, 1.,
+                Fvv.data(), nv);
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, no, no, nv * ov, 0.5, oovv.data(), nv * ov, tau_h.data(),
+                nv * ov, 1., Foo.data(), no);
+    std::copy_n(fov.data(), ov, Fme.data());
+    cblas_dgemv(CblasRowMajor, CblasNoTrans, ov, ov, 1., interaction.data(), ov, t1.data(), 1, 1., Fme.data(), 1);
 
     // ── W intermediates ──────────────────────────────────────────
 
@@ -486,7 +469,6 @@ void UccsdCycle::update()
             }
         }
     }
-    const int ov = no * nv;
     // W[me,jb] -= <mn||ef> (t2[jn,fb]/2 + t1[jf] t1[nb]).
     for (int j = 0; j < no; ++j)
     {
@@ -535,6 +517,15 @@ void UccsdCycle::update()
     for (int i = 0; i < no; ++i)
         Foo(i, i) -= eps_so[static_cast<std::size_t>(i)];
 
+    // Singles use F unchanged. Dress it once for all doubles, reducing
+    // the extra contractions from O(no^3 nv^3) to O(no nv (no + nv)).
+    std::copy_n(Fvv.data(), Fvv.size(), Fvv_doubles.data());
+    std::copy_n(Foo.data(), Foo.size(), Foo_doubles.data());
+    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv, no, -0.5, t1.data(), nv, Fme.data(), nv, 1.,
+                Fvv_doubles.data(), nv);
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, no, no, nv, 0.5, Fme.data(), nv, t1.data(), nv, 1.,
+                Foo_doubles.data(), no);
+
     maximum = l2 = 0;
     for (size_t k = 0; k < excitations.size(); ++k)
     {
@@ -577,30 +568,10 @@ void UccsdCycle::update()
         else
         {
             s = oovv(i, j, a, b) + ladder[k];
-            // P(ab) Σ_e t2_ijae Ftmp_be
             for (int e = 0; e < nv; ++e)
-            {
-                double Fbe = Fvv(b, e);
-                double Fae_ = Fvv(a, e);
-                for (int m = 0; m < no; ++m)
-                {
-                    Fbe -= 0.5 * t1(m, b) * Fme(m, e);
-                    Fae_ -= 0.5 * t1(m, a) * Fme(m, e);
-                }
-                s += t2(i, j, a, e) * Fbe - t2(i, j, b, e) * Fae_;
-            }
-            // − P(ij) Σ_m t2_imab Ftmp_mj
+                s += t2(i, j, a, e) * Fvv_doubles(b, e) - t2(i, j, b, e) * Fvv_doubles(a, e);
             for (int m = 0; m < no; ++m)
-            {
-                double Fmj = Foo(m, j);
-                double Fmi_ = Foo(m, i);
-                for (int e = 0; e < nv; ++e)
-                {
-                    Fmj += 0.5 * t1(j, e) * Fme(m, e);
-                    Fmi_ += 0.5 * t1(i, e) * Fme(m, e);
-                }
-                s -= t2(i, m, a, b) * Fmj - t2(j, m, a, b) * Fmi_;
-            }
+                s -= t2(i, m, a, b) * Foo_doubles(m, j) - t2(j, m, a, b) * Foo_doubles(m, i);
             // P(ij)P(ab) ring
             s += ring(i, a, j, b) - ring(j, a, i, b) - ring(i, b, j, a) + ring(j, b, i, a);
 

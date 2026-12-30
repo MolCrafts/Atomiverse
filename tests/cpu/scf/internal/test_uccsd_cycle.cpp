@@ -54,6 +54,22 @@ TEST_F(UccsdCycle, UpdateCountsOneMixedDoubleAndTwoSingles)
     EXPECT_DOUBLE_EQ(cycle.residual(), 13.);
 }
 
+TEST_F(UccsdCycle, UpdateDressesFockOnlyForDoubles)
+{
+    ints.Hcore(0, 1) = ints.Hcore(1, 0) = 0.5;
+    internal::UccsdCycle cycle(ints.view(), det, 0., 0);
+    auto& sol = cycle.solution;
+    sol.t1(0, 0) = 1.;
+    sol.t1(1, 1) = 2.;
+    sol.t2(0, 1, 0, 1) = sol.t2(1, 0, 1, 0) = 3.;
+    sol.t2(1, 0, 0, 1) = sol.t2(0, 1, 1, 0) = -3.;
+    cycle.update();
+    // Gauss and Stanton, Table III, with zero ERIs and f_ov = 1/2.
+    // Singles: (1/2 - t_i^2/2 + 3/2)/(-2). The mixed double sees
+    // both dressed diagonals: -3 (1 + 2)/(-4).
+    EXPECT_EQ(cycle.amplitudes[0], (std::vector<double>{-0.75, 0., 2.25}));
+}
+
 TEST_F(UccsdCycle, UpdateContractsOneHolePairAgainstFourParticlePairs)
 {
     RealMatrix orbitals = xt::eye<double>(3);

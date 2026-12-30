@@ -28,7 +28,7 @@ struct UccsdCycle
     bool trivial = false;
 
     std::vector<Excitation> excitations;
-    xt::xtensor<double, 2> Fvv, Foo, Fme;
+    xt::xtensor<double, 2> Fvv, Foo, Fme, Fvv_doubles, Foo_doubles;
     xt::xtensor<double, 4> tau_h, left, right, ring, interaction;
 
     // Independent occupied and virtual pairs in the order of the doubles.
