@@ -700,6 +700,17 @@ def _mp2(frame):
     return atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
 
+def _vertical_cpcm(frame):
+    reference = atv.scf.CPCM("STO-3G")
+    target = atv.scf.CPCM("6-31G")
+    for method in (reference, target):
+        method.set_convergence(1e-10, residual=1e-8)
+    assert reference.calc_energy(frame).converged
+    target.set_nonequilibrium(reference, 1.78)
+    assert target.calc_energy(frame).converged
+    return target.energy() * HARTREE
+
+
 def _ueom_ea_ccsd(frame):
     """Lowest signed vertical attachment to the water cation."""
     mf = atv.scf.UHF("STO-3G", 5, 4, charge=1, tol=1e-12, max_iter=200)
@@ -808,6 +819,18 @@ def _oxygen():
     return System(np.array([8, 8]), np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 1.2075]]))
 
 
+def _df_uccsd(frame):
+    mf = atv.scf.UHF("def2-SVP", 9, 7, tol=1e-12, max_iter=200)
+    mf.set_init_guess("minao")
+    mf.set_convergence(mf.tol, residual=1e-9)
+    mf.set_damping(0.0)
+    mf.set_diis(8, 1)
+    mf.set_density_fitting("JK")
+    cc = atv.scf.UCCSD(mf)
+    cc.set_max_iter(200)
+    return cc.calc_energy(frame).e_tot * HARTREE
+
+
 def _open_casscf(frame):
     ref = atv.scf.ROHF("STO-3G", 9, 7)
     ref.set_init_guess("minao")
@@ -860,6 +883,12 @@ def _casci_root(frame):
     return (
         atv.scf.CASCI(atv.scf.RHF("STO-3G", tol=1e-12)).calc_energy(frame, 2, 2, n_states=2).root_energies[1] * HARTREE
     )
+
+
+def _df_casci(frame):
+    rhf = atv.scf.RHF("STO-3G", tol=1e-12)
+    rhf.set_density_fitting("JK")
+    return atv.scf.CASCI(rhf).calc_energy(frame, 4, 4).e_casci * HARTREE
 
 
 def _fci_root(frame):
@@ -2054,6 +2083,29 @@ def _polarizable():
     return term
 
 
+def _capped_water():
+    return System(
+        np.array([8, 1, 6, 6]),
+        np.array([[0.0, 0.0, 0.0], [0.91, 0.23, -0.14], [-0.42, 1.36, 0.37], [2.54, -1.26, 1.13]]),
+        cell=20 * np.eye(3),
+        units="metal",
+        types=np.ones(4, np.uint64),
+        columns={"charge": [-0.38, 0.21, 0.29, -0.17], "qm": np.array([1, 1, 0, 0], np.uint64)},
+        topology={"bonds": [[0, 2]]},
+    )
+
+
+def _mechanical_rks():
+    term = atv.scf.QmmmMechanical([atv.potentials.pair.LJTypeCoeff(1, 1, 0.0017, 1.24)], 5.0)
+    term.set_link_scale(0.65)
+    ks = atv.scf.RKS("STO-3G", "PBE", tol=1e-11, max_iter=100)
+    ks.set_init_guess("minao")
+    ks.set_convergence(1e-11, residual=1e-8)
+    ks.set_grid("Fine")
+    term.set_evaluator(ks)
+    return term
+
+
 # The minimum of the pair energy at half coupling: a pair that crosses the cutoff there feels no force.
 _SOFT_CUT = 1.75 ** (1 / 6) * 3.4
 # J. Tersoff, Phys. Rev. B 38, 9902 (1988), the set Si(C).
@@ -2234,6 +2286,12 @@ METHODS = [
               for i in range(3) for j in range(i, 3)], 9, 14.3996454784255, {1: (0.45, 2.4)},
     ).evaluate(frame, 0.25), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PATH", "ATV_BUILD_MD", *_PAIRS), strain="axes"),
     Method("pressure-series", argon, pressure_series, frozenset({STRESS}), ("ATV_BUILD_MD", *_PAIRS)),
+    Method("addforce-virial", lambda: System(
+        np.array([18, 18, 18]), np.array([[5., 6., 15.99], [11., 8., 3.], [9., 12., 7.]]),
+        cell=np.array([[20., 3., -2.], [0., 18., 1.5], [0., 0., 16.]]), units="metal", types=np.array([1, 1, 2]),
+        columns={"ix": np.array([-1, 2, -1], dtype=np.int32), "iy": np.array([2, -1, -2], dtype=np.int32),
+                 "iz": np.array([-1, 2, 1], dtype=np.int32)},
+    ), classical(None, lambda: atv.md.FixAddForce(0.5, -0.25, 0.125, 1, virial=True)), frozenset({FORCE, STRESS}), ("ATV_BUILD_MD",)),
     Method("recenter", argon, _recenter, frozenset({SYMMETRY}), ("ATV_BUILD_MD", *_PAIRS)),
     Method("lj", argon, classical(8.5, lambda: atv.potentials.pair.LJCut(0.0104, 3.4, 8.5)), _CRYSTAL, _PAIRS),
     Method("lj-cut-soft", typed_argon, classical(4.35, lambda: atv.potentials.pair.LJCutSoft(
@@ -2468,6 +2526,7 @@ METHODS = [
     Method("ghf-cfmm", hydrogen, _ghf_cfmm, frozenset({SIZE}), (_HF,)),
     Method("qmmm-electrostatic", _embedded_hydrogen, classical(4.0, _electrostatic), frozenset({FORCE, SYMMETRY}), (_HF, *_PAIRS)),
     Method("qmmm-polarizable", _polarizable_cluster, classical(6.0, _polarizable), frozenset({FORCE, SYMMETRY}), (_HF, _SQM, *_PAIRS)),
+    Method("qmmm-mechanical-rks", _capped_water, classical(5.0, _mechanical_rks), frozenset({FORCE, SYMMETRY}), (_HF, _SQM, *_PAIRS, "ATV_BUILD_EVALUATE")),
     Method("hf-3c", water, energy_only(lambda frame: atv.scf.HF3c(tol=1e-12).calc_energy(frame).e_tot * HARTREE), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
     Method("rhf-symmetry", lambda: System(
@@ -2507,8 +2566,11 @@ METHODS = [
     Method("rks-provider", water, evaluator(lambda: _provider_ks(False)), _ISOLATED, (_HF,), grid=3e-4),
     Method("uks-provider", water, evaluator(lambda: _provider_ks(True)), _ISOLATED - {SIZE}, (_HF,), grid=3e-4),
     Method("casci-roots", water, energy_only(_casci_root), frozenset({SYMMETRY}), (_HF,)),
+    Method("df-casci", water, energy_only(_df_casci), frozenset({SYMMETRY}), (_HF,)),
     Method("fci-roots", hydrogen, energy_only(_fci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
+    # Rotating the 302-point switched cavity shifts numerical forces by up to 0.00089 eV/Å.
+    Method("vertical-cpcm", water, energy_only(_vertical_cpcm), frozenset({SYMMETRY}), (_HF,), grid=1e-3),
     Method("ump2", water, energy_only(lambda f: ump2().calc_energy(f).e_tot * HARTREE), frozenset({SYMMETRY}), (_HF,)),
     Method("ri-ump2", water, energy_only(_ri_ump2), frozenset({SYMMETRY}), (_HF,)),
     Method("td-amplitudes", water, energy_only(_td_amplitudes), frozenset({SYMMETRY}), (_HF,)),
@@ -2518,6 +2580,7 @@ METHODS = [
     Method("uadc3-ee", water, energy_only(_uadc3), frozenset({SYMMETRY}), (_HF,)),
     Method("mp2-density", water, energy_only(_mp2_density), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("g0w0-linearized-gap", water, energy_only(_linearized_gap), frozenset({SYMMETRY}), (_HF,)),
+    Method("df-uccsd", _oxygen, energy_only(_df_uccsd), frozenset({SYMMETRY}), (_HF,)),
     Method("open-casscf", _oxygen, energy_only(_open_casscf), frozenset({SYMMETRY}), (_HF,)),
     Method("romp2", lambda: System(np.array([8, 8]), np.array([[0., 0., 0.], [0., 0., 1.2075]])), energy_only(_romp2), frozenset({SYMMETRY}), (_HF,)),
     Method("ueom-ea-ccsd", water, energy_only(_ueom_ea_ccsd), frozenset({SYMMETRY}), (_HF,)),

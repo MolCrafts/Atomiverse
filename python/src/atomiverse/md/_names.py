@@ -20,6 +20,7 @@ ChargeChargeAutocorr = _cpp.ChargeChargeAutocorr
 ConstPotBO = _cpp.ConstPotBO
 DipoleElectrodeJoint = _cpp.DipoleElectrodeJoint
 ElastanceObserver = _cpp.ElastanceObserver
+FixAddForce = _cpp.FixAddForce
 FixAveForce = _cpp.FixAveForce
 FixGravity = _cpp.FixGravity
 FixLincs = _cpp.FixLincs

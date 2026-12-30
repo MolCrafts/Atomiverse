@@ -75,6 +75,7 @@ scf.basis,hartree-fock/rhf-molecular-energy
 scf.configurations,post-hf/casscf
 scf.d3,
 scf.d4,
+scf.df-uccsd,post-hf/open-shell-df-f12-local-cc
 scf.excited-state,excited-states/cis-tda-analytic-forces
 scf.mp2,post-hf/rmp2
 scf.mp2-analytic,post-hf/mp2-hessian
@@ -121,6 +122,7 @@ scf.romp2,post-hf/romp2
 potentials.lj-phonon-asr,dft/translational-acoustic-sum-rule-for-supercell-ifcs
 potentials.rpmd-triclinic,molecular-dynamics/periodic-lennard-jones-rpmd
 scf.rhf-sto3g-hcl,hartree-fock/molecular-sto-3g-h-through-ar
+scf.rhf-symmetry,hartree-fock/rhf-symmetry-occupations
 md.electrode-xy-images,electrodes/const-pot-bo-cholesky
 potentials.ewald-group-group,force-fields/ewald-group-interaction-energy-and-force
 potentials.pppm-charge-subset,force-fields/pppm-with-charge-threshold-mesh-assignment
@@ -187,6 +189,8 @@ potentials.bond-harmonic-restrain,force-fields/restrained-harmonic-bonds
 scf.uhf-polarizability,hartree-fock/uhf-static-polarizability
 scf.rks-provider,dft/external-cpu-xc-provider
 scf.uks-provider,dft/external-cpu-xc-provider
+montecarlo.rigid-dimer,sampling/rigid-molecule-translations-and-rotations
+potentials.angle-mm3,force-fields/mm3-anharmonic-angle
 potentials.aim,electrodes/aim-daim
 md.pressure-series,observables/pressureseries-sllod-p
 potentials.pppm-absolute,force-fields/pppm-hockney-eastwood-ik
@@ -202,9 +206,6 @@ scf.uadc3-ee,excited-states/unrestricted-adc-3-neutral-excitations
 gpw.gpw-custom-kind,dft/gpw-explicit-gaussian-basis-and-gth-potential
 potentials.pppm-stagger,force-fields/staggered-pppm-ik
 potentials.lj-cubic,force-fields/cubic-lennard-jones-lj-cubic
-scf.rhf-symmetry,hartree-fock/rhf-symmetry-occupations
-montecarlo.rigid-dimer,sampling/rigid-molecule-translations-and-rotations
-potentials.angle-mm3,force-fields/mm3-anharmonic-angle
 fem.continuum-static,multiscale/static-coupling-heat-exchange-moving-contact
 scf.g0w0-cd-gap,excited-states/g0w0-contour-deformation
 potentials.lj-pme,force-fields/lj-pme
@@ -308,3 +309,7 @@ scf.ghf-direct-spinor,hartree-fock/direct-scf-spinor-ghf
 fem.j2-plasticity,finite-elements/plasticity-large-strain-contact
 pw.ts,dft/periodic-dispersion
 md.spring-self-ramp,molecular-dynamics/linear-stiffness-ramp-for-per-atom-springs
+scf.df-casci,post-hf/df-casci
+scf.qmmm-mechanical-rks,multiscale/mechanical-embedding
+md.addforce-virial,molecular-dynamics/constant-force-pull
+scf.vertical-cpcm,multiscale/vertical-nonequilibrium-c-pcm-free-energy

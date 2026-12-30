@@ -2469,6 +2469,18 @@ means more beta than alpha
 electrons on that atom. Mulliken populations depend on the basis set, so
 compare results at the same basis and geometry.
 
+### Density-fitted open-shell correlation
+
+Set `mf.set_density_fitting("JK", aux_basis="def2-universal-jkfit")` on
+an `atv.scf.UHF` reference before calling `atv.scf.UCCSD(mf).calc_energy(frame)`.
+Each call recomputes the reference and the fit for the current geometry.
+Read the selected mode and basis from `mf.density_fitting` and `mf.aux_basis`.
+Use `mf.set_density_fitting("none")` to return to exact integrals.
+Changing the fit invalidates the UHF reference. Run `mf.calc_energy(frame)`
+again before calling `atv.scf.UHFStability(mf).run()` with exact integrals.
+The [triplet oxygen example](../api/electronic.md#uccsd-ground-state-energy)
+shows the convergence settings and the total and correlation energies in Hartree.
+
 ### Reading excitation amplitudes
 
 After a spin-conserving `TDA`, `RKSTDA`, `UHFTDA`, `UKSTDA`, `TDHF` or
