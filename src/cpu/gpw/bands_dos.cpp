@@ -311,6 +311,42 @@ void project_shells(const GpwDft& method, const GpwResult& scf, DosResult& out)
     out.shell_dos.resize(out.nspin);
 }
 
+void broaden_spectrum(DosResult& out, double emin, double emax, int bins, double sigma)
+{
+    const bool uks = out.nspin == 2;
+    for (int s = 0; s < out.nspin; ++s)
+    {
+        std::vector<double> energies;
+        std::vector<double> weights;
+        for (int k = 0; k < out.n_kpts; ++k)
+        {
+            const auto& row = out.eigenvalues_ha[s][k];
+            energies.insert(energies.end(), row.begin(), row.end());
+            weights.insert(weights.end(), row.size(), out.k_weights[k]);
+        }
+        auto broaden = [&](std::vector<double>& curve) {
+            electronic::gaussian_dos(energies, weights, emin, emax, bins, sigma, out.energy_ha, curve, uks ? 1.0 : 2.0);
+        };
+        broaden(uks ? (s == 0 ? out.dos_alpha : out.dos_beta) : out.dos);
+        for (std::size_t ch = 0; ch < out.shell_channels.size(); ++ch)
+        {
+            std::size_t b = 0;
+            for (int k = 0; k < out.n_kpts; ++k)
+            {
+                for (const auto& row : out.shell_weights[s][k])
+                    weights[b++] = out.k_weights[k] * row[ch];
+            }
+            broaden(out.shell_dos[s].emplace_back());
+        }
+    }
+    if (uks)
+    {
+        out.dos.resize(bins);
+        for (int i = 0; i < bins; ++i)
+            out.dos[i] = out.dos_alpha[i] + out.dos_beta[i];
+    }
+}
+
 } // namespace
 
 void Dos::set_k_points(std::optional<ATV::electronic::MonkhorstPack> mesh)
@@ -416,37 +452,7 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const
     }
 
     const auto [emin, emax] = window_ha_.value_or(std::array{low - 4 * sigma_ha_, high + 4 * sigma_ha_});
-    for (int s = 0; s < out.nspin; ++s)
-    {
-        std::vector<double> energies;
-        std::vector<double> weights;
-        for (int k = 0; k < out.n_kpts; ++k)
-        {
-            const auto& row = out.eigenvalues_ha[s][k];
-            energies.insert(energies.end(), row.begin(), row.end());
-            weights.insert(weights.end(), row.size(), out.k_weights[k]);
-        }
-        auto broaden = [&](std::vector<double>& curve) {
-            electronic::gaussian_dos(energies, weights, emin, emax, n_bins_, sigma_ha_, out.energy_ha, curve,
-                                     uks ? 1.0 : 2.0);
-        };
-        broaden(uks ? (s == 0 ? out.dos_alpha : out.dos_beta) : out.dos);
-        for (std::size_t ch = 0; ch < out.shell_channels.size(); ++ch)
-        {
-            std::size_t b = 0;
-            for (int k = 0; k < out.n_kpts; ++k)
-                for (const auto& row : out.shell_weights[s][k])
-                    weights[b++] = out.k_weights[k] * row[ch];
-            broaden(out.shell_dos[s].emplace_back());
-        }
-    }
-    if (uks)
-    {
-        out.dos.resize(n_bins_);
-        for (int i = 0; i < n_bins_; ++i)
-            out.dos[i] = out.dos_alpha[i] + out.dos_beta[i];
-    }
-
+    broaden_spectrum(out, emin, emax, n_bins_, sigma_ha_);
     const double e_cut = use_smear ? out.e_fermi_ha : out.e_vbm_ha;
     out.n_elec_to_vbm = electronic::integrate_dos_to(out.energy_ha, out.dos, e_cut);
     if (mesh)

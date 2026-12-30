@@ -38,7 +38,7 @@ ATV_PERF_CASE(s, {"gpw.pdos-cpu",
         for (int d = 0; d < 3; ++d)
         {
             const int site = i < 8 ? i % 4 : (i - 8) / 4;
-            const double offset = i < 8 ? 0.25 * (i / 4) : 0.125 * bond[i % 4][d];
+            const double offset = i < 8 ? (i < 4 ? 0.0 : 0.25) : 0.125 * bond[i % 4][d];
             const double x = 0.5 * fcc[site][d] + offset;
             positions[d][i] = a * (x - std::floor(x));
         }

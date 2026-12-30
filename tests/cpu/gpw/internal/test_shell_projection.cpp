@@ -44,8 +44,8 @@ TEST(ShellProjection, WeightsUndoIndependentScalesAndPreserveRotatedTrace)
         auto rotated = c;
         for (int row = 0; row < 2; ++row)
         {
-            rotated(row, 0) = (c(row, 0) + 1i * c(row, 1)) / std::sqrt(2.0);
-            rotated(row, 1) = (c(row, 0) - 1i * c(row, 1)) / std::sqrt(2.0);
+            rotated(row, 0) = (c(row, 0) + 1i * c(row, 1)) / std::numbers::sqrt2;
+            rotated(row, 1) = (c(row, 0) - 1i * c(row, 1)) / std::numbers::sqrt2;
         }
         const auto block = projection.weights(metric, rotated);
         for (int ch = 0; ch < 2; ++ch)

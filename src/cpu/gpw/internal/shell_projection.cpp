@@ -90,8 +90,10 @@ std::vector<std::vector<double>> ShellProjection::weights(linalg::CplxMatrix met
     const auto q = linalg::c_mul(u, rotated);
     std::vector result(bands, std::vector<double>(channels_.size()));
     for (std::size_t i = 0; i < n; ++i)
+    {
         for (std::size_t b = 0; b < bands; ++b)
             result[b][channel_[i]] += std::norm(q(i, b));
+    }
     return result;
 }
 
