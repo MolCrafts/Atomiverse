@@ -1232,7 +1232,8 @@ void bind_bonds_and_torsions(nb::module_& m)
     nb::class_<cpu::DihedralTableCut, cpu::DihedralTable>(
         m, "DihedralTableCut",
         "Periodic Table times two quadratic bend weights. Supply dimensionless K per bend, "
-        "onset theta_lo and zero theta_hi in radians per type. The quadratic continues above theta_hi.")
+        "onset theta_lo and zero theta_hi in radians per type. The quadratic continues above theta_hi. "
+        "The torsional force scales by min(1, abs(sin(phi)) / 1e-7) near planar tuples.")
         .def(nb::init<Samples, Samples, Samples, int, std::vector<double>, std::vector<double>, std::vector<double>,
                       bool>(),
              nb::arg("angles"), nb::arg("energies"), nb::arg("torques"), nb::arg("points"), nb::arg("K"),

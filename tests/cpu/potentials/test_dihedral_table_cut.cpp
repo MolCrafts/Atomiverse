@@ -82,12 +82,10 @@ TEST_F(DihedralTableCut, LaunchVanishesAtDoubleZero)
     term.destroy({ctx, frame});
 }
 
-TEST_F(DihedralTableCut, LaunchPreservesSignedPlanarTorqueAtOnset)
+TEST_F(DihedralTableCut, LaunchPreservesSignedTorqueAtOnset)
 {
-    // phi=0 with equal outer directions. Each bend is at onset, so the
+    // phi=pi/2 with orthogonal outer directions. Each bend is at onset, so the
     // two orientations add U K² and T K², with zero bend derivatives.
-    frame.span(kAtom_x)[3] = 0;
-    frame.span(kAtom_z)[3] = 0;
     frame.add_dihedral(3, 2, 1, 0, 1);
     cpu::DihedralTableCut term{{{0, pi}, {0, pi}}, {{3, 3}, {2, 2}}, {{1, 1}, {-2, -2}}, 4, {2, .5},
                                {pi / 2, pi / 2},   {pi, pi}};
@@ -97,7 +95,21 @@ TEST_F(DihedralTableCut, LaunchPreservesSignedPlanarTorqueAtOnset)
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fz)[0], 0);
     term.launch({ctx, frame, 0, 1});
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fz)[0], -3.5);
-    EXPECT_DOUBLE_EQ(frame.span(kAtom_fz)[3], 3.5);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[3], 3.5);
+    term.destroy({ctx, frame});
+}
+
+TEST_F(DihedralTableCut, LaunchRegularizesOnlyTorsionNearPlanarity)
+{
+    // Both bends are pi/2, so g=3/4 and g'=-1/pi. With sin(phi)=5e-8,
+    // the sine floor halves the torsion projection but leaves U g g' unchanged.
+    frame.span(kAtom_x)[3] = 0;
+    frame.span(kAtom_z)[3] = 5e-8;
+    cpu::DihedralTableCut term{{{0, pi}}, {{3, 3}}, {{2, 2}}, 4, {1}, {0}, {pi}};
+    term.build({ctx, frame});
+    term.launch({ctx, frame, 0, 0});
+    EXPECT_NEAR(frame.span(kAtom_fz)[0], -0.5625, 1e-14);
+    EXPECT_NEAR(frame.span(kAtom_fy)[0], -2.25 / pi, 1e-14);
     term.destroy({ctx, frame});
 }
 

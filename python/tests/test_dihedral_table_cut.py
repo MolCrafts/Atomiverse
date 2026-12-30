@@ -22,9 +22,16 @@ _PINS = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/dihe
 
 
 @pytest.mark.parametrize("md", [False, pytest.param(True, marks=needs("ATV_BUILD_MD"))])
-@pytest.mark.parametrize("row", range(28))
+@pytest.mark.parametrize("row", range(32))
 def test_run_periodic_torsion(row, md):
-    pin = _PINS[row]
+    # The same four settings on an exact square (90, 90, 0) give
+    # pe = edihed = 1.0604709999999997 and all 18 force and virial entries zero.
+    if row < 28:
+        pin = _PINS[row]
+        mode = row // 7
+    else:
+        pin = np.r_[3, 4, 4, 4, 4, 4, 4, 5, 4, 3, 5, 4, [1.0604709999999997] * 2, np.zeros(18)]
+        mode = row - 28
     frame = molpy.Frame()
     frame.box = molpy.Box.cube(12.0)
     frame.meta["units_style"] = "lj"
@@ -48,12 +55,12 @@ def test_run_periodic_torsion(row, md):
         atv.potentials.dihedral.TableCut(
             [x],
             [u],
-            [[] if (row // 7) % 2 else torque],
+            [[] if mode % 2 else torque],
             128,
             K=[0.73],
             theta_lo=[np.deg2rad(95)],
             theta_hi=[np.deg2rad(160)],
-            spline=row >= 14,
+            spline=mode >= 2,
         )
     )
     if md:

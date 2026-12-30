@@ -6,7 +6,8 @@ namespace ATV::cpu
 /// @brief Periodic torsion weighted by the two adjacent bond angles.
 /// Each bend contributes K(1 - (max(0, θ - θ_lo)/(θ_hi - θ_lo))²),
 /// including the negative continuation beyond θ_hi (Salerno and Bernstein,
-/// doi:10.1021/acs.jctc.7b01229).
+/// doi:10.1021/acs.jctc.7b01229). The torsional force is scaled by
+/// min(1, |sin φ| / 1e-7) near planar tuples. The bend forces are unaffected.
 class DihedralTableCut final : public DihedralTable
 {
   public:

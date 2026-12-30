@@ -5539,10 +5539,12 @@ Above it the quadratic continues and the weight changes sign for positive
 both bend forces.
 
 The periodic interpolation and empty torque rows follow `Table` above.
-For `TableCut` supply at least three knots per spline. The signed torque
-passes continuously through the $0/2\pi$ seam, including for a planar
-tuple with a nonzero tabulated torque. A collinear triple leaves the
-torsion undefined and contributes zero.
+For `TableCut` supply at least three knots per spline. Interpolation
+wraps across the $0/2\pi$ seam. A sine floor multiplies the torsional
+force by $\min(1,|\sin\phi|/10^{-7})$. At exactly planar geometries
+this contribution vanishes even for a nonzero tabulated torque. The
+energy and both bend forces retain their full weights. A collinear
+triple leaves the torsion undefined and contributes zero.
 
 Reuse the four-atom Frame above. Both bends are at $\pi/2$, halfway
 between the thresholds, so each weight is 0.6.

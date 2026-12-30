@@ -448,7 +448,13 @@ void DihedralTable::accumulate(const LaunchContext& ctx, Tapers tapers)
                 energy_total += energy * weight;
                 if (!ctx.forces_requested && !ctx.stress_requested)
                     continue;
-                const double torque = (entry.torque + fraction * dt) * weight;
+                double torque = (entry.torque + fraction * dt) * weight;
+                if constexpr (cut)
+                {
+                    // A signed sine floor in dE/dcos(phi) is equivalent to
+                    // damping only the torsion projection near planar tuples.
+                    torque *= std::min(1.0, std::abs(g.sin_phi) * 1e7);
+                }
                 double f1x = 0;
                 double f1y = 0;
                 double f1z = 0;
