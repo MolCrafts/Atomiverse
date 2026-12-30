@@ -195,7 +195,25 @@ has its own optimizer bindings.
 
 ::: ATV::cpu::minimizer::ProjectedGradient
 
+::: ATV::cpu::minimizer::ProjectedGradient::targets
+
+::: ATV::cpu::minimizer::ProjectedGradient::angle_targets
+
+::: ATV::cpu::minimizer::ProjectedGradient::scale
+
+::: ATV::cpu::minimizer::ProjectedGradient::max_step
+
+::: ATV::cpu::minimizer::ProjectedGradient::tolerance
+
+::: ATV::cpu::minimizer::ProjectedGradient::projections
+
+::: ATV::cpu::minimizer::ProjectedGradient::trials
+
 ::: ATV::cpu::minimizer::DistanceConverged
+
+::: ATV::cpu::minimizer::DistanceConverged::force
+
+::: ATV::cpu::minimizer::DistanceConverged::tolerance
 
 ::: ATV::cuda::minimizer::ProjectedGradient
 
