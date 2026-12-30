@@ -127,6 +127,12 @@ ATV_PERF_CASE(s, {"md.hybrid-bonded-cpu",
 }
 
 #ifdef ATV_HAS_EVALUATE
+// atv_perf run --case md.hybrid-bonded-evaluate-cpu --size 250000 --threads 1 --warmup 1 --repeats 1
+// Same 25-bead chains and LJ settings as above, best of five alternating trials,
+// one AMD EPYC 9655 thread each. LAMMPS 22 Jul 2025 Update 4, run 0 pre yes post no.
+// 250,000 beads: Atomiverse 0.171907 s, LAMMPS 0.292248 s.
+// --size 50000: Atomiverse 0.038555 s, LAMMPS 0.051695 s.
+//
 // --size counts beads in complete layers of 40 chains. Each layer repeats the
 // same periodic environment, so the unnormalized energy scales with layer count.
 ATV_PERF_CASE(s, {"md.hybrid-bonded-evaluate-cpu",
