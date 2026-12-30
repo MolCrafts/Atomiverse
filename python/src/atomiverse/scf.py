@@ -270,6 +270,11 @@ Constructors
     gives the lowest singlet and triplet roots in Hartree, stability flags
     and an owned alpha orbital seed in ``rotated_C``.
 
+``Stability(rohf).run()`` / ``ROHFStability(rohf).run()``
+    Read the latest converged ROHF determinant with exact Coulomb and
+    exchange and no continuum solvent. The minimum over real shared spatial
+    rotations is unstable below -1e-5 Ha. The orbitals remain unchanged.
+
 ``Stability(uhf).run()`` / ``UHFStability(uhf).run()``
     Read the latest converged real UHF determinant with integer occupations,
     exact Coulomb and exchange, and no continuum solvent. The owned
@@ -305,9 +310,13 @@ Constructors
     energy density lacks the full fixed-particle-number pair contraction.
 
 ``MP2Hessian(mp2).run(frame)``
-    Differentiate canonical all-electron RHF-MP2 forces at ±0.0001 Bohr
+    Differentiate canonical all-electron RHF-MP2 or UHF-MP2 forces at ±0.0001 Bohr
     in a Cartesian basis. Return an unweighted (3N, 3N) matrix in eV/Å²
     and write the original geometry's total energy in Frame units.
+    UHF uses fixed spin populations and seeds each displaced solve from
+    both original densities. Each spin channel needs at least one virtual
+    orbital for the Hessian, even when the UMP2 energy is available.
+    Use unscaled molecular MP2 without fitting.
 
 ``DMET(rhf)`` and ``HubbardDMET(t, u)``
     Call ``calc_energy(frame)`` for one-shot interacting-bath embedding with
@@ -558,8 +567,10 @@ if hasattr(_cpp, "QmmmPolarizable"):
 
 
 class Stability(_cpp.Stability):
-    """Analyze the latest converged RHF or UHF determinant without rerunning SCF.
+    """Analyze the latest converged RHF, ROHF or UHF determinant without rerunning SCF.
 
+    For ROHF, run() returns ROHFStabilityResult with the internal minimum
+    in Hartree and its stability flag.
     For UHF, run() returns UHFStabilityResult with the real, complex and
     spin-mixing minima in Hartree and their stability flags.
     """
@@ -567,6 +578,8 @@ class Stability(_cpp.Stability):
     def __new__(cls, rhf):
         if isinstance(rhf, _cpp.UHF):
             return _cpp.UHFStability(rhf)
+        if isinstance(rhf, _cpp.ROHF):
+            return _cpp.ROHFStability(rhf)
         return super().__new__(cls)
 
 

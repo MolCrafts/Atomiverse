@@ -128,6 +128,20 @@ Frame chlorine_cluster(int count)
     return frame;
 }
 
+Frame axial_hydroxyl(int count)
+{
+    Frame frame = diatomic(8, 0.97, count);
+    for (int i = 0; i < 2; ++i)
+    {
+        frame.span(kAtom_x)[i] = -2.1;
+        frame.span(kAtom_z)[i] += 0.1;
+    }
+    frame.span(kAtom_atomic_number)[1] = 1;
+    frame.span(kAtom_mass)[0] = 15.999;
+    frame.span(kAtom_mass)[1] = 1.008;
+    return frame;
+}
+
 /// LiH at the minimum singlet gap with a chain of water molecules.
 Frame lithium_hydride(int count)
 {
@@ -425,6 +439,48 @@ ATV_CALL("hf-stability", waters, 8, {
     const auto hf = solved(rhf(), frame);
     return Stability{hf}.run().internal_eigenvalue;
 });
+// atv_perf run --case scf.rohf-stability-cpu --size 8 --threads 1 --warmup 1 --repeats 1
+// Triplet O2 + 8 waters, 26 atoms, 220 spherical def2-SVP AOs. SCF excluded, one root at 1e-7 Ha residual.
+// AMD EPYC 9655, one thread, best of five alternating samples after warm-up. Native 5.72282 s,
+// Python 5.67411 s, PySCF 2.15.1 rohf_stability 71.2680 s (tol 1e-14, space 80, 500 cycles, lindep 1e-20).
+ATV_PERF_CASE(s, {"scf.rohf-stability-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Real internal curvature of triplet O2 beside a def2-SVP water chain",
+                  {"default"}})
+{
+    const int count = s.size(8);
+    if (count < 1)
+        throw UsageError("--size must be at least one water");
+    auto frame = oxygen(count);
+    const auto [up, down] = triplet(frame);
+    ROHF mf(BasisSet::Def2SVP, up, down);
+    mf.set_init_guess(InitGuess::MINAO);
+    mf.set_max_iter(200);
+    mf.set_convergence(1e-11, 1e-8);
+    mf.set_damping(0.);
+    mf.set_diis(12, 1);
+    mf.set_max_memory_mb(4000.);
+    if (s.threads() > 0)
+        mf.set_threads(s.threads());
+    mf.calc_energy(frame);
+    double root = 0.;
+    const auto sample = [&] { root = Stability<ROHF>(mf).run().internal_eigenvalue; };
+    s.warmup(sample);
+    s.measure(1, "call", sample);
+    s.metric("internal", root, "Ha");
+    if (count == 8)
+    {
+        s.check_oracle("internal", root, -0.02457532142712276, 1e-6, 0., "Ha",
+                       "PySCF 2.15.1 rohf_stability, spherical def2-SVP, one root, residual 1e-7 Ha");
+    }
+    else
+    {
+        s.check_invariant("repeat", root - Stability<ROHF>(mf).run().internal_eigenvalue, 1e-7, "Ha",
+                          "Repeated analysis leaves the reference unchanged");
+    }
+}
+
 ATV_CALL("rhf-gradient", waters, 16, { return magnitude(rhf().calc_forces(frame).forces); });
 // atv_perf run --case scf.rhf-ri-jk-cpu --size 12 --threads 1 --warmup 0 --repeats 1
 // 12 waters, def2-SVP, AMD EPYC 9655, best of five after warm-up. Native 8.10969 s, Python 8.33759 s,
@@ -553,6 +609,21 @@ ATV_CALL("ks-hessian", waters, 2, {
 });
 
 // Correlated ground states
+// atv_perf run --case scf.ump2-hessian-cpu --size 4 --threads 1 --warmup 0 --repeats 1
+// OH + four waters (14 atoms), Cartesian STO-3G (25α,24β), ±1e-4 Bohr, best of five alternating calls.
+// PySCF 2.15.1 used Newton UHF for displacements and a Krylov residual below 1e-12 for the response.
+// AMD EPYC 9655, one thread each. Native 50.4896 s, Python 53.8097 s, PySCF 54.1026 s.
+ATV_CALL("ump2-hessian", axial_hydroxyl, 4, {
+    const int waters = (frame.nlocal() - 2) / 3;
+    UHF hf{BasisSet::STO3G, 5 * waters + 5, 5 * waters + 4};
+    hf.set_init_guess(InitGuess::MINAO);
+    hf.set_convergence(1e-12, 1e-12);
+    hf.set_diis(2, 1);
+    hf.set_damping(0);
+    hf.set_max_iter(1300);
+    MP2 mp{hf};
+    return magnitude(Hessian{mp}.run(frame).hessian);
+});
 // atv_perf run --case scf.mp2-density-cpu --size 22 --threads 1
 // AMD EPYC 9655, Cartesian STO-3G, best of five on one thread. Native RHF, 22 waters at 4 Å, 8.514 s.
 // Python calc_density(order=2) including copies vs PySCF 2.15.1 fresh HF, MP2 and both AO densities,
@@ -857,6 +928,44 @@ ATV_CALL("ea-adc2", waters, 4, {
 ATV_CALL("ee-adc2", waters, 4, {
     const auto hf = solved(rhf(), frame);
     return ADC{hf}.adc2().energy_ev.front();
+});
+/// Neutral doublet H(2p+1) with alternating 0.74 and 1.50 Å separations.
+Frame hydrogen_doublet(int pairs)
+{
+    if (pairs > 32)
+        throw UsageError("hydrogen doublet supports 1 to 32 pairs");
+    Frame frame(2 * pairs + 1);
+    frame.box = cpu::Box::cubic(200.);
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_mass)[i] = 1.008;
+        frame.span(kAtom_x)[i] = 0;
+        frame.span(kAtom_y)[i] = 0;
+        const int pair = i / 2;
+        frame.span(kAtom_z)[i] = pair * 2.24 + (i % 2) * 0.74;
+    }
+    return frame;
+}
+
+// atv_perf run --case scf.ueom-ea-ccsd-cpu --size 23 --threads 1 --warmup 0 --repeats 1
+// H47 doublet, STO-3G, four roots. Best of five alternating rounds after warm-up,
+// AMD EPYC 9655, one thread each. Atomiverse 0.1.0 took 31.736884 s and PySCF 2.15.1
+// (UHF + UCCSD + EOMEA with a 1e-9 Ha right residual) took 24.051397 s.
+// Same settings on H55 with three roots, UCCSD.eom_ea_ccsd(frame, n_states=3)
+// took 56.185963 s in Python and PySCF 2.15.1 took 60.050078 s.
+ATV_CALL("ueom-ea-ccsd", hydrogen_doublet, 7, {
+    const int pairs = frame.nlocal() / 2;
+    UHF hf(BasisSet::STO3G, pairs + 1, pairs, 0, 1e-11, 200);
+    hf.set_init_guess(InitGuess::MINAO);
+    hf.set_convergence(1e-11, 1e-8);
+    CCSD cc{hf};
+    cc.set_max_iter(200);
+    const auto result = cc.eom_ea_ccsd(frame, 4);
+    if (result.energy_ev.size() != 4 || !std::ranges::is_sorted(result.energy_ev) ||
+        !std::ranges::all_of(result.residual_norm_ha, [](double r) { return r < 1e-9; }))
+        throw std::runtime_error("Invalid attachment roots");
+    return std::accumulate(result.energy_ev.begin(), result.energy_ev.end(), 0.);
 });
 // atv_perf run --case scf.uadc3-ee-cpu --size 28 --threads 1 --repeats 5
 // H28+, Cartesian STO-3G, four spin-conserving roots. The suite compares

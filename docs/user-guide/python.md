@@ -1694,6 +1694,67 @@ writes forces and charges back in the original molpy row order. You can
 edit charges and run again on the same frame without moving types, species,
 masses or topology endpoints.
 
+## HCT implicit solvent
+
+`GbHct` adds the zero-salt Hawkins–Cramer–Truhlar solvent energy and
+forces on a single rank. It includes the polar self and pair terms and
+an optional ACE surface term. Add direct solute interactions separately.
+Supply intrinsic radii and positive dimensionless screening factors in
+zero-based `type_id` order. The example uses Å, elementary charges and kcal/mol.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "real"
+frame.box = molpy.Box.cube(40)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([42, 7, 11], dtype=np.int32))
+atoms.insert("type_id", np.arange(3, dtype=np.uint64))
+atoms.insert("charge", np.array([0.37, -0.52, 0.0]))
+atoms.insert("x", np.array([10.0, 13.0, 11.17]))
+atoms.insert("y", np.array([10.0, 10.0, 8.44]))
+atoms.insert("z", np.array([10.0, 10.0, 10.76]))
+frame["atoms"] = atoms
+
+gb = atv.potentials.GbHct([1.0, 2.0, 1.637], [1.0, 1.0, 0.73])
+driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(12.0, 0.5))
+driver.set_evaluator(gb).run(frame)
+print(frame.meta["energy"], gb.polar_energy, gb.ace_energy)
+print(dict(zip(gb.radius_tags, gb.born_radii)))
+print(gb.mode, gb.cutoff, gb.solute, gb.solvent, gb.gamma)
+```
+
+All constructor inputs are read-only properties. `gb.radii` and `gb.scales`
+return copies in type order. `gb.born_radii` gives one result
+per atom in `gb.radius_tags` order.
+
+The radius offset is 0.009 nm. For each atom, HCT subtracts the directed
+screening sum from the reciprocal offset radius and inverts the result.
+Each radius must exceed the offset and the resulting inverse Born radius
+must stay positive. Neutral and bonded atoms also screen their neighbors.
+Use distinct positions. The reported radii are in run lengths, paired with
+atom tags because the list can reorder atoms.
+
+The default relative permittivities are `solute=1` and `solvent=78.3`.
+The ACE coefficient `gamma` defaults to $28.3919551/(4\pi)$ kJ/mol/nm²
+with a 0.14 nm probe. Set `gamma=0` for polar energy alone.
+
+Register a half list in all modes. For the default `GbHct.Mode.NoCutoff`,
+omit `cutoff` or pass `None` and cover the entire unwrapped solute.
+The read-only `gb.cutoff` then returns `None`. Zero is invalid in every mode.
+
+Both cutoff modes require a finite positive `cutoff` in run lengths.
+Use `GbHct.Mode.CutoffNonPeriodic` for whole solute coordinates or
+`GbHct.Mode.CutoffPeriodic` for minimum images.
+The latter requires three periodic axes with cell heights at least twice
+the cutoff. The list cutoff must cover the solvent cutoff before adding
+skin. Both finite modes omit pairs at and beyond the boundary from every
+pass and shift only the polar pair term by replacing $1/f$ with $1/f-1/c$,
+where $f$ is the Still pair distance and $c$ is the cutoff.
+
 ## GBn implicit solvent
 
 `GbN` evaluates the original [GB-neck model](https://doi.org/10.1021/ct600085e)
@@ -4223,11 +4284,71 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `dihedral.MultiHarmonic(Cn)` | Dihedral `Σₙ Cₙ cosⁿφ`. `Cn` [eV], one coefficient list per dihedral type |
 | `set_evaluator` | `dihedral.Charmm(K, n, delta)` | CHARMM periodic torsion `K(1 + cos(nφ − δ))`. `K` [eV], `n` an integer multiplicity ≥ 1 (minima per full turn), `delta` [rad], per dihedral type |
 | `set_evaluator` | `improper.Harmonic(K, chi0)` | Harmonic out-of-plane torsion `K(χ − χ₀)²`; reads the frame's `impropers` block. `K` [eV/rad²], `chi0` [rad], per improper type |
+| `set_evaluator` | `improper.Umbrella(K, w0)` | [Ordered inversion about the first atom](#ordered-umbrella-impropers). Per-type `K` [eV] and `w0` [rad] |
 | `set_pressure_series` | `path, every, epsilon_ev, direction` | [Lab-frame pressure during deformation](#lab-frame-pressure-during-deformation) |
 | `set_thermo` | `N` (int) | Thermo print every N steps: the initial state (step 0), every N-th completed step and the last step of each run; `step` counts completed steps (LAMMPS `thermo`). `N=0` prints the first and last step only (LAMMPS `thermo 0`). Also on `MD(device="cuda")` (`cuda::Thermo`, printed asynchronously) |
 | `on("end_of_step").add` | `Thermo(freq)` | Thermodynamic output |
 | `set_record` | `XYZ(filename, freq=1)` | XYZ trajectory (CPU only) — one frame whenever the completed-step count is a multiple of `freq`, the frame being the state after that many steps (LAMMPS `dump`). A run writes the initial state (step 0) and then the end of every `freq`-th step, so 10 steps at `freq=5` write 3 frames (steps 0, 5 and 10). A recorder truncates the file on its first write and appends afterwards, so give a second run its own `XYZ(...)` |
 | `set_record` | `MrecRecorder(path, every=1, flush_every=0, durable=True)` | molrec trajectory at end_of_step, same cadence rule as `XYZ`; CPU and `MD(device="cuda")`. Path must end in `.mrec`; replaced on the first frame |
+
+#### Ordered umbrella impropers
+
+Use `atv.potentials.improper.Umbrella(K, w0)` with local `Evaluate` or `MD`.
+Supply equal-length, nonempty lists of finite energies in the run units
+and angles in radians. Each improper's zero-based `type_id` indexes both
+lists. Enter parameters directly. The MPI task wire and force-field
+importer do not carry this style.
+
+Each row of `impropers` contains four atom row indices I, J, K, L.
+J determines the nearest periodic images of I, K and L. I is the
+inversion center. The potential measures how far IL tilts out of plane
+IJK, counting each row once without permutation averaging. Use distinct
+atoms with a well-defined plane. Zero-length IJ or IK raises an error.
+
+Let `s` be the cosine of the tilt. Its sign is negative when IL projects
+positively onto the sum of the unit IJ and IK directions, positive
+otherwise. Zero `w0` gives `K (1 − s)`. Otherwise the energy is
+`K (s − cos(w0))² / (2 sin²(w0))`. Nonzero multiples of π are singular.
+
+For MD, avoid nearly collinear I, J, K, very short IL and IL nearly
+perpendicular to plane IJK. The evaluator floors `|IJ × IK|`, `|IL|` and
+`|s|` at 0.001 in squared length units, length units and dimensionless
+units, respectively. Forces and the virial use these regularized
+denominators. In particular, with `c` the cosine between IL and the plane
+normal, the force law still uses `ds/dc = −c/s` at the floor. Forces and
+the virial can therefore disagree with derivatives of the reported
+energy while any floor is active. For example, setting L to
+`(4.0005, 4, 5)` in the example below gives a locally constant energy of
+2.002 eV but an x-force on L of about −1 eV/Å.
+
+With the original coordinates, the example gives `s = −3/5` and stores
+3.2 eV in `energy_improper`.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+xyz = np.array([[4.0, 4.0, 4.0], [5.0, 4.0, 4.0], [4.0, 5.0, 4.0], [7.0, 4.0, 8.0]])
+for name, values in zip("xyz", xyz.T):
+    atoms.insert(name, values.copy())
+atoms.insert("mass", np.full(4, 12.0))
+atoms.insert("type_id", np.ones(4, dtype=np.uint32))
+frame["atoms"] = atoms
+terms = molpy.Block()
+for row, key in enumerate(("atomi", "atomj", "atomk", "atoml")):
+    terms.insert(key, np.array([row], dtype=np.uint32))
+terms.insert("type_id", np.array([0], dtype=np.uint32))
+frame["impropers"] = terms
+driver = atv.Evaluate(units="metal")
+driver.set_evaluator(atv.potentials.improper.Umbrella(K=[2.0], w0=[0.0]))
+driver.run(frame)
+print(frame.meta["energy_improper"])  # 3.2 eV
+```
 
 #### Lab-frame pressure during deformation
 
@@ -4266,12 +4387,44 @@ sim.set_integrator(atv.md.integrator.NvtSllod(1, 0.1, 0.002, 1, 5))
 with TemporaryDirectory() as directory:
     path = Path(directory) / "pressure.txt"
     sim.set_pressure_series(path, every=2, epsilon_ev=2, direction=5)
-    sim.run(frame, 2)
-    sim.run(frame, 5)
+    sim.run(frame, 3)
+    assert frame.box.matrix[0][1] > 5  # flip pending
+    sim.run(frame, 0)
+    assert frame.box.matrix[0][1] > 5
+    sim.run(frame, 1)
+    assert frame.box.matrix[0][1] < 0  # equivalent basis after the drift
+    sim.run(frame, 3)
     rows = np.loadtxt(path)
     assert rows[:, 0].tolist() == [0, 2, 4, 6]
     print(rows[:, [0, 1, 7]])  # completed step, strain, −Pxy*
 ```
+
+Keep the same `MD` and `Frame` objects for each block. The strain clock,
+Nosé–Hoover chain and any pending flip carry over. A zero-step call leaves
+them unchanged. The tilt can equal half the parallel edge without a flip.
+Once it exceeds that magnitude, the basis changes after the next drift.
+Use the current cell and image flags when unwrapping positions.
+
+Choose one direction per trajectory, numbered 0 through 5 for x, y, z,
+yz, xz and xy. For constant engineering rate $R$ in entry $ij$ of the
+upper-triangular cell $H$, $\dot H_{ij}=R H_{jj}(0)$. Extension keeps the
+cell center fixed. With lower corner $b$, streaming is
+$u=\dot H H^{-1}(r-b)+\dot b$. The Frame stores $r-b$ and, after the first
+step, laboratory velocity $v$. Both half-steps use the incoming peculiar
+velocity $c=v-u$ to update $v$ to
+$u+a c-(\Delta t/2)\dot H H^{-1}c$, where $a$ is the thermostat scale.
+All directions drift with the half-step laboratory velocity.
+
+Editing positions or laboratory velocities between blocks refreshes the
+peculiar kinetic energy. If an atom crossed a periodic face while the
+neighbor list was reused, rebuilding after an edit wraps its position and
+adjusts its laboratory velocity together. This preserves its unwrapped
+position and peculiar velocity even on a zero-step call.
+
+To change the cell, masses or atom identities, start a new trajectory with
+a different Frame and supply peculiar velocities again. If a live edit is
+rejected, restore the original inputs and retry on the same Frame to
+continue the trajectory.
 
 Each row gives the step, strain, six values of −P* in xx, yy, zz, yz,
 xz, xy order, then lx, ly, lz, yz, xz, xy. The recorder uses the

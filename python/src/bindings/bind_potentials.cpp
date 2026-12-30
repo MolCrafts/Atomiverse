@@ -535,6 +535,27 @@ void bind_manybody_and_solvent(nb::module_& m)
                                          "Solute and solvent are relative "
                                          "permittivities. Gamma is in kJ/mol/nm², zero disables ACE.");
     first.attr("Mode") = gb.attr("Mode");
+    auto hct =
+        nb::class_<cpu::GbHct>(m, "GbHct",
+                               "Zero-salt HCT solvent with ACE for Evaluate. Index intrinsic radii (above 0.009 nm, "
+                               "in run lengths) and dimensionless screens by type_id. Supply a half list covering "
+                               "the whole solute for NoCutoff (cutoff=None). Both cutoff modes require a finite "
+                               "positive cutoff in run lengths and exclude its boundary. The half list must cover "
+                               "that cutoff. Solute and solvent are "
+                               "relative permittivities. Gamma is in kJ/mol/nm², zero disables ACE.");
+    hct.attr("Mode") = gb.attr("Mode");
+    python::bind_obc<std::optional<double>>(hct, python::obc1_gamma);
+    hct.def_prop_ro(
+           "radii", [](const cpu::GbHct& term) { return to_vector_array(term.radii()); }, nb::rv_policy::move,
+           "Copy of intrinsic radii by type in run lengths.")
+        .def_prop_ro(
+            "scales", [](const cpu::GbHct& term) { return to_vector_array(term.scales()); }, nb::rv_policy::move,
+            "Copy of dimensionless screening factors by type.")
+        .def_prop_ro("mode", &cpu::GbHct::mode, "Cutoff and periodicity convention.")
+        .def_prop_ro("cutoff", &cpu::GbHct::cutoff, "Cutoff in run lengths, or None for NoCutoff.")
+        .def_prop_ro("solute", &cpu::GbHct::solute, "Relative solute permittivity.")
+        .def_prop_ro("solvent", &cpu::GbHct::solvent, "Relative solvent permittivity.")
+        .def_prop_ro("gamma", &cpu::GbHct::gamma, "ACE coefficient in kJ/mol/nm².");
     auto neck = nb::class_<cpu::GbN>(m, "GbN",
                                      "Original zero-salt GB-neck solvent with ACE for Evaluate. Supply intrinsic radii "
                                      "(1 to 2 Å in run lengths) and dimensionless scales indexed by type_id. "
@@ -587,6 +608,15 @@ void bind_type_coefficients(nb::module_& m)
         .def_ro("strength", &R4TypeCoeff::strength)
         .def_ro("sigma", &R4TypeCoeff::sigma)
         .def_ro("cutoff", &R4TypeCoeff::cutoff);
+
+    nb::class_<cpu::ImproperUmbrella, cpu::Component>(
+        m, "ImproperUmbrella",
+        "Ordered I,J,K,L umbrella for local Evaluate and MD. IL is measured against plane IJK. "
+        "Index equal nonempty K (run energy) and w0 (radians) tables by improper type_id. "
+        "Zero w0 selects the planar law. Nonzero multiples of pi are singular.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("w0"))
+        .def_prop_ro("K", &cpu::ImproperUmbrella::K)
+        .def_prop_ro("w0", &cpu::ImproperUmbrella::w0);
 
 #ifdef ATV_HAS_CLASS2
     nb::class_<BondClass2Coeff>(m, "BondClass2Coeff")

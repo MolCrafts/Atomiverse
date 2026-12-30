@@ -70,6 +70,14 @@ and spin-mixing minima and flags. See the [UHF example](../tutorial/ch03-open-sh
 
 ::: ATV::cpu::scf::UHFStabilityResult
 
+For a real ROHF reference, `Stability<ROHF>{rohf}.run()` in C++ and
+`atv.scf.Stability(rohf).run()` in Python return the internal minimum and
+its flag. See [ROHF orbital stability](../tutorial/methods/scf-rohf.md#internal-orbital-stability).
+
+::: ATV::cpu::scf::Stability< ROHF >
+
+::: ATV::cpu::scf::ROHFStabilityResult
+
 ## UCCSD ground-state energy
 
 For the all-electron UCCSD ground state, pass a UHF reference with explicit
@@ -104,6 +112,11 @@ largest absolute component of an unmixed amplitude update. A successful
 solve writes the total energy in eV to this Frame. Failure leaves its
 previous energy intact. UCCSD correlates all electrons. See the
 [UCCSD roadmap](../roadmap/post-hf.md) for basis and backend limits.
+
+For vertical electron attachment, call `cc.eom_ea_ccsd(frame, n_states=1)`.
+The result pairs ascending signed gaps in eV with normalized right residuals
+in Hartree. The [water cation example](../tutorial/methods/scf-eom-cc.md#vertical-attachment-to-an-open-shell)
+explains how the two spin channels contribute and which energy the Frame receives.
 
 ## Coupled cluster
 
