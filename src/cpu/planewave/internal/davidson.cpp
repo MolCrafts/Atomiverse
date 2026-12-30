@@ -489,6 +489,10 @@ class SubspaceHamiltonian
     /// the solve, so H(Vc) = (HV)c. The ordinary transpose keeps Bloch phases.
     void rotate(const std::vector<Complex>& rows_in, int count, Complex* output, int first = 0) const
     {
+        if (count == 0)
+        {
+            return;
+        }
         const auto* in = reinterpret_cast<const double*>(rows_in.data());
         auto* out = reinterpret_cast<double*>(output);
         if (real_)
@@ -840,8 +844,6 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     bool reseed = warm;
     residual_norm2_.resize(nb);
     const auto rotate = [&](int first, int end) {
-        if (first == end)
-            return AccReal{};
         const auto start = static_cast<std::size_t>(first) * width;
         subspace.rotate(basis_, end - first, ws.wfc.data() + start, first);
         subspace.rotate(applied_, end - first, residuals_.data() + start, first);
