@@ -1,15 +1,15 @@
 // atv_perf run --case md.improper-{distance,squared-distance}-harmonic-cpu
 // --size 37 --steps 10 --threads 1 --warmup 1 --repeats 1 --artifacts snapshots
 // 50,653 beads, 46,546 impropers, density 0.8, unshifted LJ cutoff 2.5, skin 0.3,
-// unit special weights. Best of five alternating batches of ten calls on one
+// unit special weights. Best of five trials of ten alternating calls on one
 // AMD EPYC 9655 thread. LAMMPS 22 Jul 2025 Update 4 used run 0 pre yes post no.
-// Signed distance, native 0.133390 s, Python Evaluate.run 0.131450 s, LAMMPS 0.735130 s.
-// Squared distance, native 0.176576 s, Python Evaluate.run 0.201986 s, LAMMPS 1.065136 s.
+// Signed distance, native 0.102811 s, Python Evaluate.run 0.136236 s, LAMMPS 0.797799 s.
+// Squared distance, native 0.100965 s, Python Evaluate.run 0.138530 s, LAMMPS 0.751089 s.
 // atv_perf run --case component.improper.{distance,squared-distance}-harmonic-cpu
 // --size 37 --steps 100 --threads 1 --warmup 1 --repeats 1 on the same frozen melt.
 // Best of five alternating samples on one AMD EPYC 9655 thread. LAMMPS 22 Jul 2025
 // Update 4 Bond timer, impropers only, thermo 1, run 100 pre no, no integration.
-// Signed distance took 0.229060 s vs 0.776300 s, squared distance 0.223640 s vs 0.506100 s.
+// Signed distance took 0.202194 s vs 0.439350 s, squared distance 0.212906 s vs 0.506890 s.
 
 #include "atomiverse/cpu/potentials/improper_distance_harmonic.h"
 #include "chain_melt.h"

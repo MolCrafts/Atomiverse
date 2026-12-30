@@ -28,8 +28,8 @@ component.fix.setforce,cpu,"48,668 atoms",,,,LAMMPS,,1.30,,2026-12-28
 component.fix.smd-cvel,cpu,"46,656 atoms",1,,,LAMMPS 20250722,,1.72,,2026-12-28
 component.fix.spring-self,cpu,,,,,LAMMPS,,1.49,,2026-12-27
 component.fix.viscous,cpu,"48,668 atoms",,,,LAMMPS 20250722,,1.94,,2026-12-27
-component.improper.distance-harmonic,cpu,"50,653 beads, 46,546 impropers, 100 launches",1,AMD EPYC 9655 96-Core Processor,0.22906,LAMMPS 22 Jul 2025 Update 4,0.7763,3.39,5801de893,2026-12-30
-component.improper.squared-distance-harmonic,cpu,"50,653 beads, 46,546 impropers, 100 launches",1,AMD EPYC 9655 96-Core Processor,0.22364,LAMMPS 22 Jul 2025 Update 4,0.5061,2.26,5801de893,2026-12-30
+component.improper.distance-harmonic,cpu,"50,653 beads, 46,546 impropers, 100 launches",1,AMD EPYC 9655 96-Core Processor,0.202194,LAMMPS 22 Jul 2025 Update 4,0.43935,2.17,7590ee1d7,2026-12-30
+component.improper.squared-distance-harmonic,cpu,"50,653 beads, 46,546 impropers, 100 launches",1,AMD EPYC 9655 96-Core Processor,0.212906,LAMMPS 22 Jul 2025 Update 4,0.50689,2.38,7590ee1d7,2026-12-30
 component.integrator.brownian,cpu,"49,152 atoms",,,,LAMMPS,,1.43,,2026-12-27
 component.integrator.nve-limit,cpu,"32,768 atoms",1,,,LAMMPS 20250722,,1.65,,2026-12-27
 component.integrator.velocity-verlet,cpu,"50,000 atoms",,,,LAMMPS,,1.95,,2026-12-27
@@ -304,8 +304,8 @@ observe.resp-two-stage,cpu,"C220H442O, 663 atoms, 23841 MK probes, 663 then 440 
 semiempirical.dftb2-3ob-charge,cpu,"NH4+ with 460 waters, 1385 atoms, 3ob-3-1, 0 K, SCC 1e-11 e, forces",1,AMD EPYC 9655 96-Core Processor,43.3174,DFTB+ 26.1,55.712,1.29,4ba1248d0,2026-12-29
 md.ewald-slab,cpu,"50000 ions, 50x50x20 film, slab 3",1,AMD EPYC 9655 96-Core Processor,6.92239,LAMMPS 2025.7.22.4.0,46.6611,6.74,5d99d03fa,2026-12-29
 md.gb-hct,cpu,"50653 atoms, displaced periodic HCT with ACE, 10 Å cutoff",1,AMD EPYC 9655 96-Core Processor,0.237627,OpenMM 8.6.1.dev-b399af4 Reference,1.99649,8.40,d4b1f03de,2026-12-29
-md.improper-distance-harmonic,cpu,"50,653 beads, 46,546 impropers, 10 evaluations",1,AMD EPYC 9655 96-Core Processor,0.13339,LAMMPS 22 Jul 2025 Update 4,0.73513,5.51,4739e9119,2026-12-30
-md.improper-squared-distance-harmonic,cpu,"50,653 beads, 46,546 impropers, 10 evaluations",1,AMD EPYC 9655 96-Core Processor,0.176576,LAMMPS 22 Jul 2025 Update 4,1.06514,6.03,4739e9119,2026-12-30
+md.improper-distance-harmonic,cpu,"50,653 beads, 46,546 impropers, 10 evaluations",1,AMD EPYC 9655 96-Core Processor,0.102811,LAMMPS 22 Jul 2025 Update 4,0.797799,7.76,7590ee1d7,2026-12-30
+md.improper-squared-distance-harmonic,cpu,"50,653 beads, 46,546 impropers, 10 evaluations",1,AMD EPYC 9655 96-Core Processor,0.100965,LAMMPS 22 Jul 2025 Update 4,0.751089,7.44,7590ee1d7,2026-12-30
 md.improper-umbrella,cpu,"50,653 beads, 46,546 impropers, 10 evaluations",1,AMD EPYC 9655 96-Core Processor,0.241684,LAMMPS 22 Jul 2025 Update 4,0.8231,3.41,ea43c7dd8,2026-12-30
 scf.ueom-ea-ccsd,cpu,"H47 doublet, alternating 0.74/1.50 Å, STO-3G, four roots",1,AMD EPYC 9655 96-Core Processor,31.7369,PySCF 2.15.1,24.0514,0.76,3be87709c,2026-12-29
 scf.rohf-stability,cpu,"Triplet O2 and 8 waters, 26 atoms, 220 spherical def2-SVP AOs, internal root, SCF excluded",1,AMD EPYC 9655 96-Core Processor,5.72282,PySCF 2.15.1,71.268,12.45,7b9a861b9,2026-12-29
