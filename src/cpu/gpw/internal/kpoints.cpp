@@ -1248,9 +1248,13 @@ void KDiis::step(SpinMatrices& H, const SpinMatrices& e)
     const auto depth = h_hist_.size();
     const auto slot = [&](std::size_t i) { return (first_ + i) % depth; };
     if (count_ == depth)
+    {
         first_ = slot(1);
+    }
     else
+    {
         ++count_;
+    }
     const auto m = count_;
     const auto newest = slot(m - 1);
     for (std::size_t spin = 0; spin < H.size(); ++spin)
