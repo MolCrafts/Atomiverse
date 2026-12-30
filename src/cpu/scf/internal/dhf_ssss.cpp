@@ -74,7 +74,7 @@ void DhfJK::small_row(std::size_t index, std::vector<Small>& row) const
                 const ShiftMap q(c, d, cd);
                 double values[1296]{};
                 ab.accumulate(cd, values, 0.);
-                const int width = cd.a.n_cart * cd.b.n_cart;
+                const auto width = static_cast<std::size_t>(cd.a.n_cart) * cd.b.n_cart;
                 for (int i = 0; i < p.count; ++i)
                 {
                     const auto& x = p.terms[i];
@@ -123,12 +123,19 @@ void DhfJK::small_pair()
     // J_ab += B_mu Re tr(Q D_dc), K_ad += B_mu D_bc Q. The reverse ket
     // cancels the imaginary trace. Swapping either pair flips its vector part.
     auto contract = [&](const Small& tile, int a, int b, int c, int d, double left, double right) {
-        const C aa = ss_(b, c), ab = ss_(b, c + n), ba = ss_(b + n, c), bb = ss_(b + n, c + n);
-        const C p = ss_(d, c), q = ss_(d + n, c), r = ss_(d, c + n), s = ss_(d + n, c + n);
+        const C aa = ss_(b, c);
+        const C ab = ss_(b, c + n);
+        const C ba = ss_(b + n, c);
+        const C bb = ss_(b + n, c + n);
+        const C p = ss_(d, c);
+        const C q = ss_(d + n, c);
+        const C r = ss_(d, c + n);
+        const C s = ss_(d + n, c + n);
         for (int mu = 0; mu < 4; ++mu)
         {
             const auto& t = tile.t[mu];
-            const C u(t[0], right * t[3]), v(right * t[2], right * t[1]);
+            const C u(t[0], right * t[3]);
+            const C v(right * t[2], right * t[1]);
             const double charge = (u * p + v * q - std::conj(v) * r + std::conj(u) * s).real();
             const bool flip = mu == 1 || mu == 2;
             const C up = mu == 0 ? C(1.) : mu == 2 ? C(left) : imaginary * left;
@@ -164,8 +171,10 @@ void DhfJK::small_pair()
                 continue;
             Small reverse{t.c, t.d, t.a, t.b, {}};
             for (int i = 0; i < 4; ++i)
+            {
                 for (int j = 0; j < 4; ++j)
                     reverse.t[i][j] = t.t[j][i];
+            }
             orientations(reverse);
         }
     };

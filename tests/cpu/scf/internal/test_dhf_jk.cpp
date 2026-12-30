@@ -55,7 +55,8 @@ TEST(DhfJK, ComputeIncludesPureSmallComponentCoulombAndExchange)
         }
         const internal::IntegralWorkspace ints{frame, BasisSet::Pople631G};
         const auto u = internal::dhf_spinors(ints.view());
-        internal::DhfJK full(ints.view(), u, true), mixed(ints.view(), u, false);
+        internal::DhfJK full(ints.view(), u, true);
+        internal::DhfJK mixed(ints.view(), u, false);
         const int n = 4 * ints.n_basis;
         auto density = atv_test::scf::spinor_matrix(in, n);
         const auto& [j, k] = full.compute(density);
