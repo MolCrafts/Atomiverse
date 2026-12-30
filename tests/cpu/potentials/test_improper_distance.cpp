@@ -91,7 +91,8 @@ TEST_F(ImproperDistance, LaunchMatchesPeriodicDistance)
     using enum Row;
     for (const auto row : {Plus, Minus, Reverse, Mixed, Flat, Axial})
     {
-        SCOPED_TRACE(row);
+        const auto index = static_cast<std::size_t>(row);
+        SCOPED_TRACE(index);
         cpu::Frame f(row == Mixed ? 5 : 4);
         set_atoms(f, row == Flat || row == Axial ? axial : tilted);
         if (row == Minus)
@@ -118,7 +119,7 @@ TEST_F(ImproperDistance, LaunchMatchesPeriodicDistance)
         f.meta.get(kEnergy) = f.meta.get(kEnergyImproper) = 0;
         f.meta.get(kStress).fill(0);
         distance.launch({ctx, f, 0, 0, true, true});
-        const auto& pin = pins[static_cast<std::size_t>(row)];
+        const auto& pin = pins[index];
         check(f.meta.get(kEnergy), pin.energy);
         check(f.meta.get(kEnergyImproper), pin.improper);
         for (std::size_t j = 0; j < pin.virial.size(); ++j)
