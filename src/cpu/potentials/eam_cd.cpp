@@ -71,36 +71,35 @@ struct EAM::AlloyRows
 // after the team has completed both communication phases.
 bool EAM::accumulate_cd(const AlloyRows& rows, Sums* local) noexcept
 {
-    const auto& [table, list, species, x, y, z, limit] = rows;
     bool valid = true;
     // Sum_AB phi*(h_i+h_j)/2 = sum_i S_i*h_i/2. S needs no
     // concentrations, so it travels with the two density sums.
 #pragma omp for schedule(static)
-    for (int row = 0; row < list.inum; ++row)
+    for (int row = 0; row < rows.list.inum; ++row)
     {
-        const int i = list.ilist[row];
-        const int a = table.element(species[i]);
-        const int start = list.firstneigh[i];
+        const int i = rows.list.ilist[row];
+        const int a = rows.table.element(rows.species[i]);
+        const int start = rows.list.firstneigh[i];
         auto center = local[i];
-        for (int k = start; k < start + list.numneigh[i]; ++k)
+        for (int k = start; k < start + rows.list.numneigh[i]; ++k)
         {
-            const int j = list.neighbors[k];
-            const double dx = x[i] - x[j];
-            const double dy = y[i] - y[j];
-            const double dz = z[i] - z[j];
+            const int j = rows.list.neighbors[k];
+            const double dx = rows.x[i] - rows.x[j];
+            const double dy = rows.y[i] - rows.y[j];
+            const double dz = rows.z[i] - rows.z[j];
             const double rr = dx * dx + dy * dy + dz * dz;
             if (!(rr > 0) || !std::isfinite(rr))
             {
                 valid = false;
                 continue;
             }
-            if (rr >= limit)
+            if (rr >= rows.limit)
                 continue;
             const double r = std::sqrt(rr);
-            const auto p = table.radius(r);
-            const int b = table.element(species[j]);
-            const double fi = table.density(a).sample(p).value;
-            const double fj = a == b ? fi : table.density(b).sample(p).value;
+            const auto p = rows.table.radius(r);
+            const int b = rows.table.element(rows.species[j]);
+            const double fi = rows.table.density(a).sample(p).value;
+            const double fj = a == b ? fi : rows.table.density(b).sample(p).value;
             center[0] += fj;
             local[j][0] += fi;
             if (b == 1)
@@ -109,7 +108,7 @@ bool EAM::accumulate_cd(const AlloyRows& rows, Sums* local) noexcept
                 local[j][1] += fi;
             if (a + b == 1)
             {
-                const double phi = table.pair(1).sample(p).value / r;
+                const double phi = rows.table.pair(1).sample(p).value / r;
                 center[2] += phi;
                 local[j][2] += phi;
             }
@@ -122,40 +121,39 @@ bool EAM::accumulate_cd(const AlloyRows& rows, Sums* local) noexcept
 template <bool Forces, bool Stress>
 double EAM::pair_cd(const AlloyRows& rows, md::ForceRows force, md::Voigt6& virial) const noexcept
 {
-    const auto& [table, list, species, x, y, z, limit] = rows;
     double energy = 0;
 #pragma omp for schedule(static)
-    for (int row = 0; row < list.inum; ++row)
+    for (int row = 0; row < rows.list.inum; ++row)
     {
-        const int i = list.ilist[row];
-        const int a = table.element(species[i]);
+        const int i = rows.list.ilist[row];
+        const int a = rows.table.element(rows.species[i]);
         const auto site = response_[i];
-        const int start = list.firstneigh[i];
+        const int start = rows.list.firstneigh[i];
         double fx = 0;
         double fy = 0;
         double fz = 0;
-        for (int k = start; k < start + list.numneigh[i]; ++k)
+        for (int k = start; k < start + rows.list.numneigh[i]; ++k)
         {
-            const int j = list.neighbors[k];
-            const double dx = x[i] - x[j];
-            const double dy = y[i] - y[j];
-            const double dz = z[i] - z[j];
+            const int j = rows.list.neighbors[k];
+            const double dx = rows.x[i] - rows.x[j];
+            const double dy = rows.y[i] - rows.y[j];
+            const double dz = rows.z[i] - rows.z[j];
             const double rr = dx * dx + dy * dy + dz * dz;
-            if (!(rr > 0 && rr < limit))
+            if (!(rr > 0 && rr < rows.limit))
                 continue;
             const double r = std::sqrt(rr);
             const double inv = 1 / r;
-            const auto p = table.radius(r);
-            const int b = table.element(species[j]);
+            const auto p = rows.table.radius(r);
+            const int b = rows.table.element(rows.species[j]);
             const auto& other = response_[j];
-            const auto radial = table.pair(internal::Setfl::pair_index(a, b)).sample(p);
+            const auto radial = rows.table.pair(internal::Setfl::pair_index(a, b)).sample(p);
             const double phi = radial.value * inv;
             const double w = a + b == 1 && site[3] != 0 && other[3] != 0 ? .5 * (site[2] + other[2]) : 1;
             energy += w * phi;
             if constexpr (Forces || Stress)
             {
-                const double fi = table.density(a).sample(p).derivative;
-                const double fj = a == b ? fi : table.density(b).sample(p).derivative;
+                const double fi = rows.table.density(a).sample(p).derivative;
+                const double fj = a == b ? fi : rows.table.density(b).sample(p).derivative;
                 const double g = w * (radial.derivative - phi) * inv + site[b == 1] * fj + other[a == 1] * fi;
                 const double scale = -g * inv;
                 const double sx = scale * dx;
