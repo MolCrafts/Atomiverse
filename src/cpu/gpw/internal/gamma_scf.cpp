@@ -492,9 +492,13 @@ void DensityMixing::extrapolate_()
     if (!use_diis_)
         return;
     if (p_.spins == 1)
+    {
         diis_.step_in_place(mixed_[0], error_[0]);
+    }
     else
+    {
         diis_.step_in_place(mixed_[0], error_[0], &mixed_[1], &error_[1]);
+    }
 }
 
 void DensityMixing::diagonalize_()

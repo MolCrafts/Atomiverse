@@ -413,10 +413,10 @@ double GapwAugmentation::calc_energy(const Frame& input)
 #pragma omp for schedule(static)
             for (int i = 0; i < atoms; ++i)
             {
-                failure.run(i, [&] {
-                    const auto n = offsets[i + 1] - offsets[i];
-                    evaluate(i, std::span(h + offsets[i], n), std::span(s + offsets[i], n), scratch);
-                });
+                const auto n = offsets[i + 1] - offsets[i];
+                const std::span hard(h + offsets[i], n);
+                const std::span soft(s + offsets[i], n);
+                failure.run(i, [&] { evaluate(i, hard, soft, scratch); });
             }
         }
         failure.rethrow();

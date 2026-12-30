@@ -164,8 +164,10 @@ void DIISMixer::prepare(std::size_t n, std::size_t r)
 void DIISMixer::prepare_history(std::size_t n, std::size_t r, int channels)
 {
     if (source_ || channels_ || (channels != 1 && channels != 2) || !r || r > n)
+    {
         throw std::invalid_argument(
             "DIIS: prepare a fresh chronological mixer with one or two channels and 0 < r <= n");
+    }
     const auto depth = static_cast<std::size_t>(max_vectors_);
     fa_.resize(depth);
     ea_.resize(depth);
