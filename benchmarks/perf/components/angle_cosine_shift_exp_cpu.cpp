@@ -1,23 +1,23 @@
-// atv_perf run --case md.angle-cosine-shift-exp-cpu --size 37 --steps 10 --threads 1
-// --warmup 1 --repeats 5 --artifacts snapshots --json result.json
+// atv_perf run --case component.angle.cosine-shift-exp-cpu --size 37 --steps 100 --threads 1
+// --warmup 1 --repeats 1 --artifacts snapshots --json result.json
 // 50,653 beads in 1,369 periodic chains, 47,915 alternating bends, density 0.8,
-// unshifted LJ cutoff 2.5, skin 0.3, unit special weights. One AMD EPYC 9655
-// thread, best of five warmed batches of ten calls on the same frozen melt.
-// Native 0.143874 s. Python Evaluate.run 0.371263 s alternating with LAMMPS
-// 22 Jul 2025 Update 4 run 0 pre yes post no 0.979591 s.
+// unshifted LJ cutoff 2.5, skin 0.3, unit special weights. Five alternating
+// samples on one AMD EPYC 9655 thread against LAMMPS 22 Jul 2025 Update 4.
+// Separately, ten Python Evaluate.run calls took 0.279687 s vs 0.773161 s
+// for ten run 0 pre yes post no calls on the same frozen melt.
 
+#include "../md/chain_melt.h"
+#include "../md/snapshot.h"
 #include "atomiverse/cpu/potentials/angle_cosine_shift_exp.h"
-#include "chain_melt.h"
-#include "snapshot.h"
 
 namespace
 {
 using namespace ATV;
 using namespace atv_perf;
 
-ATV_PERF_CASE(s, {"md.angle-cosine-shift-exp-cpu",
+ATV_PERF_CASE(s, {"component.angle.cosine-shift-exp-cpu",
                   Backend::cpu,
-                  Scope::warm_e2e,
+                  Scope::kernel,
                   "Exponentially shaped cosine bends in a chain melt",
                   {"periodic"}})
 {
@@ -30,6 +30,7 @@ ATV_PERF_CASE(s, {"md.angle-cosine-shift-exp-cpu",
         cpu::Frame beads(n);
         cpu::md::MD melt;
         prepare_chain_melt(melt, beads, side);
+        // Keep the frozen positions in tag order and discard the preparation bonds.
         frame.box = beads.box;
         for (int row = 0; row < n; ++row)
         {
@@ -48,12 +49,13 @@ ATV_PERF_CASE(s, {"md.angle-cosine-shift-exp-cpu",
             frame.add_angle(i, i + 1, i + 2, i % 2);
     }
 
+    constexpr double rad = std::numbers::pi / 180;
+    cpu::AngleCosineShiftExp angle{{5, 3.25}, {107 * rad, 119 * rad}, {0.0009, 8}};
     cpu::Evaluate eval;
     attach_lj(eval);
-    constexpr double rad = std::numbers::pi / 180;
-    eval.set_evaluator(cpu::AngleCosineShiftExp{{5, 3.25}, {107 * rad, 119 * rad}, {0.0009, 8}});
+    eval.set_evaluator_ref(angle);
     eval.build();
-    Timer timer(s, eval, frame, s.steps(10));
+    Timer timer(s, eval, angle, frame, s.steps(100));
     timer.warmup();
     timer.measure();
     s.artifact("chains.csv", [&](std::ostream& out) { write_snapshot(out, frame); });
