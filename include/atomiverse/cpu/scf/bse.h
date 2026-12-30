@@ -74,7 +74,7 @@ class BSE
     /// @throws std::runtime_error when called before `mf.calc_energy`, on a
     ///         non-restricted reference, or when G0W0 / BSE is ill-conditioned.
     /// @throws std::invalid_argument when `n_states` is out of range or the
-    ///         system has no virtual orbitals.
+    ///         reference lacks occupied or virtual orbitals or integer Aufbau occupations.
     [[nodiscard]] BSEResult solve(int n_states = 1, bool tda = false) const;
 
   private:

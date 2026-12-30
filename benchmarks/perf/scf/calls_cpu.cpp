@@ -998,7 +998,7 @@ ATV_CALL("cvs-eom-ip-ccsd", waters, 2, {
 });
 // atv_perf run --case scf.bse-cpu --size 15 --threads 1 --warmup 1 --repeats 5
 // 15 STO-3G waters at 4 Å, RHF (1e-11, 1e-9) through five full singlet strengths.
-// AMD EPYC 9655, one thread, native best 13.6132 s. Five alternating Python pairs
+// AMD EPYC 9655, one thread. Five alternating public Python pairs
 // gave best times of 14.8648 s here and 67.3047 s for PySCF 2.15.1 (RKS HF, all
 // dRPA poles, GWExact, exact ERI factors, BSE.kernel, 225 trial vectors, residual 1e-9 Ha).
 ATV_CALL("bse", waters, 15, {

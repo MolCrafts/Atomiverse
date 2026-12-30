@@ -422,7 +422,7 @@ Constructors
     ``oscillator_strength``, and ``transition_dipole_au`` in e Bohr with
     shape (n_states, 3). The overall sign of each moment is arbitrary.
     Read the quasiparticle spectrum from ``result.gw.qp_energy_ha``.
-    Repeat RHF after changing its settings.
+    Use integer Aufbau occupations and repeat RHF after changing its settings.
 
 ``UBSE(uhf).solve(n_states, tda=False)``
     Call ``uhf.calc_energy(frame)`` with direct Coulomb, no density fitting

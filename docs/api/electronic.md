@@ -248,6 +248,7 @@ int main() {
 After `rhf.calc_energy(frame)`, call `atv.scf.BSE(rhf).solve(n_states=1, tda=False)`
 or `BSE<RHF>{rhf}.solve(1, false)` in C++. The solver retains the Python
 reference. In C++, keep the reference alive for the solver's lifetime.
+Use integer Aufbau occupations with all occupied orbitals first.
 Choose one through the number of occupied–virtual pairs. Set `tda=True`
 to omit de-excitations. The [water example](../tutorial/methods/scf-green-function.md#bse-intensities)
 shows the two spectra.

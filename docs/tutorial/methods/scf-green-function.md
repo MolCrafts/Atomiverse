@@ -297,6 +297,8 @@ spin-flip BSE. BSE is not TDDFT/TDHF (different response kernels; see
 
 The first five singlets of water include a dark state. To compare full
 BSE with the Tamm–Dancoff approximation, reuse the converged reference.
+BSE requires integer Aufbau occupations. Occupied orbitals must precede
+all virtual orbitals so screening and dipoles use the same transitions.
 
 ```python
 import atomiverse as atv

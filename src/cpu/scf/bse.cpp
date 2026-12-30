@@ -130,6 +130,26 @@ TDHFPack::Roots bse_roots(const RealMatrix& plus, const RealMatrix& minus, int r
     return result;
 }
 
+int singlet_occupied(const SlaterDeterminant& det)
+{
+    if (!det.restricted())
+        throw std::runtime_error("BSE::solve: closed-shell RHF reference required");
+
+    using Spin = SlaterDeterminant::Spin;
+    const int occupied = det.n_electrons(Spin::alpha);
+    const auto& f = det.occupations(Spin::alpha);
+    const int n = static_cast<int>(f.size());
+    if (occupied < 1 || occupied >= n)
+        throw std::invalid_argument("BSE::solve: need at least one occupied and one virtual orbital");
+    // Screening indexes the occupied prefix, while the dipoles follow the mask.
+    for (int p = 0; p < n; ++p)
+    {
+        if (f(p) != (p < occupied ? 1. : 0.))
+            throw std::invalid_argument("BSE::solve: integer Aufbau occupations required");
+    }
+    return occupied;
+}
+
 // V = (ia|jb), K = diag(gaps) + 4 V. Woodbury gives
 // W = v - 4 v[:,ov] K^-1 v[ov,:]. Factor K once, solving only
 // for the smaller packed pair space and, in full BSE, OV.
@@ -251,28 +271,10 @@ BSEResult BSE<Method>::solve(int n_states, bool tda) const
         throw std::runtime_error("BSE::solve: no SCF result — call calc_energy(frame) first");
 
     const SlaterDeterminant& det = mf.determinant();
-    if (!det.restricted() || det.generalized())
-        throw std::runtime_error("BSE::solve: closed-shell RHF reference required (no fallback)");
-
-    G0W0Result gw = G0W0<Method>{mf}.run();
-    if (!gw.converged)
-        throw std::runtime_error("BSE::solve: G0W0 quasiparticle solve did not converge");
-
-    const internal::IntegralView pack = mf.integral_view_();
-
-    using Spin = SlaterDeterminant::Spin;
-    const RealMatrix& C = det.coefficients(Spin::alpha);
-    const int n_mo = static_cast<int>(C.shape()[1]);
-    const int n_occ = gw.n_occ;
+    const int n_occ = internal::singlet_occupied(det);
+    const RealMatrix& C = det.coefficients(SlaterDeterminant::Spin::alpha);
+    const int n_mo = static_cast<int>(C.shape(1));
     const int n_vir = n_mo - n_occ;
-    if (n_occ < 1 || n_vir < 1)
-    {
-        throw std::invalid_argument("BSE::solve: need at least one occupied and one virtual orbital "
-                                    "(no fallback)");
-    }
-    if (static_cast<int>(gw.qp_energy_ha.size()) != n_mo)
-        throw std::runtime_error("BSE::solve: QP energy dimension mismatch");
-
     const int n_ov = n_occ * n_vir;
     if (n_states < 1 || n_states > n_ov)
     {
@@ -280,6 +282,13 @@ BSEResult BSE<Method>::solve(int n_states, bool tda) const
                                     " outside [1, n_ov = " + std::to_string(n_ov) + "]");
     }
 
+    G0W0Result gw = G0W0<Method>{mf}.run();
+    if (!gw.converged)
+        throw std::runtime_error("BSE::solve: G0W0 quasiparticle solve did not converge");
+    if (static_cast<int>(gw.qp_energy_ha.size()) != n_mo)
+        throw std::runtime_error("BSE::solve: QP energy dimension mismatch");
+
+    const internal::IntegralView pack = mf.integral_view_();
     const auto eri = pack.ERI.size() ? ao2mo_full(pack.ERI, C, n_mo) : ao2mo_full(pack.eri_working(), C, n_mo);
     const auto [plus, minus] = internal::singlet_blocks(eri, gw.qp_energy_ha, n_occ, tda);
     if (!tda)

@@ -1942,7 +1942,9 @@ void bind_scf(nb::module_& m)
     {
         const MethodHandle<RHF>& rhf;
     };
-    nb::class_<BSE>(m, "BSE", "Static singlet BSE on a retained RHF reference after calc_energy(frame).")
+    nb::class_<BSE>(
+        m, "BSE",
+        "Static singlet BSE on a retained RHF reference with integer Aufbau occupations after calc_energy(frame).")
         .def(nb::init<const MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
         .def(
             "solve",

@@ -15,6 +15,18 @@ TEST(BSE, SolveRequiresConvergedRhf)
     EXPECT_THROW((void)BSE<RHF>{mf}.solve(), std::runtime_error);
 }
 
+TEST(BSE, SingletOccupiedRejectsNonAufbauMasks)
+{
+    const RealMatrix orbitals = xt::eye<double>(4);
+    const RealVector energies = {-2., -1., 1., 2.};
+    const SlaterDeterminant ground(orbitals, energies, {1., 1., 0., 0.}, 2);
+    const auto promoted = ground.with_occupation(SlaterDeterminant::Spin::alpha, 1, 2);
+    const SlaterDeterminant fractional(orbitals, energies, {1., 0.5, 0.5, 0.}, 2);
+    EXPECT_EQ(internal::singlet_occupied(ground), 2);
+    EXPECT_THROW((void)internal::singlet_occupied(promoted), std::invalid_argument);
+    EXPECT_THROW((void)internal::singlet_occupied(fractional), std::invalid_argument);
+}
+
 TEST(BSE, SingletBlocksScreenBothExchangeTerms)
 {
     // One rank-one Coulomb factor L00=2, L01=1, L11=3.
