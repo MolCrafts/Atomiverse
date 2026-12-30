@@ -10,8 +10,8 @@ using namespace ATV::cpu::scf;
 // H122+ STO-3G doublet, fresh UHF, impulse along the H-H bonds (+z).
 // atv_perf run --case scf.rt-tdhf-uhf-cpu --size 122 --steps 100 --threads 1 --warmup 0 --repeats 1
 // Python: atv.scf.RTTDHF(hf, 0.02, 100, [0., 0., 0.001], stride=6).run(frame)
-// AMD EPYC 9655, one thread, best of five alternating calls after warm-up:
-// native 6.10097 s, Python 5.14605 s, PySCF 2.15.1 UHF with full-density midpoint 104.199 s.
+// AMD EPYC 9655, one thread pinned to the same core, best of five alternating calls after warm-up.
+// Native 4.13956 s, Python 4.14822 s, PySCF 2.15.1 UHF with full-density midpoint 97.8213 s.
 ATV_PERF_CASE(s, {"scf.rt-tdhf-uhf-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
