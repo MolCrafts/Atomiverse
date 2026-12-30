@@ -33,6 +33,7 @@
 #include "atomiverse/cpu/planewave/internal/ground_state.h"
 #include "atomiverse/cpu/planewave/internal/mp1_fill.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
+#include "atomiverse/cpu/planewave/internal/paw_augmentation.h"
 #include "atomiverse/cpu/planewave/internal/periodic_d2.h"
 #include "atomiverse/cpu/planewave/internal/periodic_d3.h"
 #include "atomiverse/cpu/planewave/internal/poisson.h"
@@ -112,6 +113,16 @@ PW::PW(std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotent
         throw std::invalid_argument("PW: rounded_pw92 requires PBE-family correlation");
 }
 
+PW::PW(std::vector<std::shared_ptr<const PawPseudopotential>> potentials, double ecut_ry, bool rounded_pw92,
+       std::optional<double> ecutrho_ry)
+    : PWParameters("PW", ecut_ry, cpu::xc::XCType::PBE, {}), paw_(std::move(potentials)),
+      ecutrho_ry_(internal::resolve_ecutrho_ry(ecut_ry, ecutrho_ry)), rounded_pw92_(rounded_pw92)
+{
+    if (paw_.empty() || std::ranges::find(paw_, nullptr) != paw_.end())
+        throw std::invalid_argument("PW requires non-null PAW datasets");
+    for (const auto& provider : paw_)
+        radial_.push_back(provider->data_);
+}
 PW::PW(const PWParameters& parameters, double ecutrho_ry, bool rounded_pw92)
     : PWParameters(parameters), ecutrho_ry_(ecutrho_ry), rounded_pw92_(rounded_pw92)
 {
@@ -271,7 +282,14 @@ void PW::build(const cpu::Frame& reference)
         return;
     }
 
-    internal::assign_nc_species(reference, potentials());
+    if (paw_.empty())
+    {
+        internal::assign_nc_species(reference, potentials());
+    }
+    else
+    {
+        internal::assign_nc_species(reference, radial_);
+    }
     if (!poisson_)
     {
         poisson_ = std::make_unique<internal::PoissonSolver>();
@@ -314,14 +332,16 @@ struct PW::ScfRun
     std::array<int, 2> occupied; // Of each spin channel, fixed occupations.
     int n_bands;                 // Solved per spin channel and k point.
     internal::TsDispersion* ts;  // Null without the TS model.
+    AccReal ts_correction = 0;
     // V(G-G') needs only the actual Fourier support, whereas nonlinear
     // XC quadrature retains the padded setup grid. Use a smaller smooth
     // even length only if both V and every k-sphere difference fit strictly
     // below Nyquist. Transform the new potential once per SCF sweep.
     internal::PWWorkspace compact;
-    internal::PWWorkspace& band_ws = internal::prepare_band_workspace(ws, compact, prob.mesh.gv_k);
+    internal::PWWorkspace& band_ws = internal::prepare_band_workspace(ws, compact, prob.mesh.gv_k, !pw.paw_.empty());
     internal::DensityBuilder compact_density;
     internal::DensityBuilder& spin_density = pw.spin_polarized() && compact.fft ? compact_density : *pw.density_;
+    std::unique_ptr<internal::PawAugmentation> paw;
     std::vector<internal::ProjectorPanel> panels;
     std::vector<std::vector<std::complex<AccReal>>> seeds;
 
@@ -340,9 +360,12 @@ struct PW::ScfRun
         pw.density_->prepare(pw.smearing() != electronic::Smearing::none && !pw.spin_polarized() ? band_ws : ws);
         if (&spin_density == &compact_density)
             compact_density.prepare(compact);
-        pw.davidson_->prepare(band_ws, &prob.mesh);
+        if (!pw.paw_.empty())
+            paw = std::make_unique<internal::PawAugmentation>(prob, pw.result_, pw.rounded_pw92());
+        pw.davidson_->prepare(band_ws, &prob.mesh, paw != nullptr);
         for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
-            panels[ik].prepare(prob.mesh.point(ik), n_bands);
+            panels[ik].prepare(prob.mesh.point(ik), n_bands,
+                               paw ? paw->blocks() : std::span<const internal::PawBlock>{});
         // Share independent Davidson seeds across smeared spins at each
         // k point, with fresh pools for each geometry. Ritz vectors stay separate.
         const auto initial_point = band_ws.point();
@@ -354,12 +377,29 @@ struct PW::ScfRun
         band_ws.bind(initial_point);
     }
 
+    // TS sees the total valence density once per sweep. Its local
+    // potential is shared by all spin channels and k points.
+    void update_dispersion()
+    {
+        if (ts)
+            ts_correction = ts->step(prob, ws, pw.result_);
+    }
+
+    [[nodiscard]] internal::PWEnergyTerms iteration_energy(AccReal e_band) const
+    {
+        auto terms = internal::iteration_energy(ws, e_band, prob.ions.ew_total, vol_bohr);
+        // Replace the band sum's integral of n U by the explicit TS energy.
+        terms.total += ts_correction;
+        return terms;
+    }
+
     void update_spin_potential()
     {
         for (int ig = 0; ig < ws.n_g; ++ig)
             ws.rho_G[ig] = ws.rho_spin_G[0][ig] + ws.rho_spin_G[1][ig];
         pw.poisson_->step(ws);
         pw.xc_builder_->step_spin(ws, pw.xc());
+        update_dispersion();
     }
 
     void transform_spin_potential(int s)
@@ -550,7 +590,7 @@ void PW::ScfRun::smeared_spin()
         },
         /*mix=*/
         [&] {
-            auto terms = internal::iteration_energy(ws, e_band, prob.ions.ew_total, vol_bohr);
+            auto terms = iteration_energy(e_band);
             const AccReal e_ent_ha = -degauss_ha * entropy_sum;
             terms.total += e_ent_ha;
             const auto residual = pw.density_->mix_spin(ws, rho_out[0], rho_out[1]);
@@ -578,7 +618,6 @@ void PW::ScfRun::smeared_spin()
 
 void PW::ScfRun::smeared()
 {
-    AccReal ts_correction = 0;
     // Restricted metallic-smearing SCF via Driver stages.
     // Shared CPU/CUDA band-residual schedule (convergence.h): only a
     // sweep at the final residual target may satisfy the SCF test.
@@ -598,9 +637,10 @@ void PW::ScfRun::smeared()
         [&] {
             pw.poisson_->step(ws);
             predictor.step(*pw.xc_builder_, ws, pw.xc());
-            if (ts)
-                ts_correction = ts->step(prob, ws, pw.result_);
+            update_dispersion();
             pw.veff_->step(ws, &band_ws);
+            if (paw)
+                paw->potential(ws);
         },
         /*diag=*/
         [&] {
@@ -616,7 +656,7 @@ void PW::ScfRun::smeared()
                 // Swap the stored orbitals in and out instead of copying.
                 auto& orbitals = wfc_k[ik];
                 std::swap(band_ws.wfc, orbitals);
-                pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik]);
+                pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik], paw != nullptr);
                 std::swap(band_ws.wfc, orbitals);
 
                 bands.store(ik, {band_ws.eigenvalues.data(), band_ws.eigenvalues.size()}, n_bands);
@@ -659,6 +699,8 @@ void PW::ScfRun::smeared()
                 const auto occ = bands.occupation_row(ik);
                 const int nb = static_cast<int>(occ.size());
                 pw.density_->accumulate_kpoint(band_ws, weight, nb, occ.data());
+                if (paw)
+                    paw->accumulate(panels[ik], weight, nb, occ.data());
             }
             band_ws.bind(saved_point);
 
@@ -674,14 +716,13 @@ void PW::ScfRun::smeared()
         [&] {
             // Band energies and potentials were formed at the input
             // density; finish() replaces rho_G with the mixed update.
-            auto terms = internal::iteration_energy(ws, bands.band_energy_ha(), prob.ions.ew_total, vol_bohr);
-            terms.total += ts_correction;
+            auto terms = iteration_energy(bands.band_energy_ha());
             if (compact.fft)
                 compact.rho_G = std::move(ws.rho_G);
-            const auto residual = pw.density_->finish(band_ws);
+            const auto residual = paw ? paw->finish(band_ws, *pw.density_, terms.total) : pw.density_->finish(band_ws);
             if (compact.fft)
                 ws.rho_G = std::move(compact.rho_G);
-            band_tol.tighten(residual);
+            band_tol.tighten(paw ? residual / vol_bohr : residual);
             predictor.advance(iter_log, residual, band_tol.at_target());
             bands.publish(pw.result_, terms.total);
             publish_metrics(pw.result_.energy_ha, residual, iter_log);
@@ -697,16 +738,20 @@ void PW::ScfRun::smeared()
 void PW::ScfRun::fixed_spin()
 {
     // Collinear fixed-occupation SCF via Driver stages.
+    ws.wfc_k.resize(2 * static_cast<std::size_t>(n_kpts));
     AccReal e_band = 0;
     xt::xarray<std::complex<AccReal>> rho_out[2];
     int iter_log = 0;
+    internal::BandTolerance band_tol{pw.tol()};
+    bool trial_only = false;
 
     pw.ensure_driver_built_(
         /*veff=*/
         [&] { update_spin_potential(); },
         /*diag=*/
         [&] {
-            pw.sweep_ = {band_target, false};
+            pw.sweep_ = {trial_only ? band_tol.current() : band_target, trial_only};
+            pw.davidson_->set_tolerance(pw.sweep_.band_tolerance);
             const auto saved_point = band_ws.point();
             e_band = 0;
             for (int s = 0; s < 2; ++s)
@@ -727,7 +772,12 @@ void PW::ScfRun::fixed_spin()
                 {
                     band_ws.bind(prob.mesh.point(ik));
 
-                    pw.davidson_->step(band_ws, &seeds[ik], false, &panels[ik]);
+                    // Keep an independent trial for each spin and k point,
+                    // including for the frozen-density derivative solve.
+                    auto& orbitals = ws.wfc_k[s * n_kpts + ik];
+                    std::swap(band_ws.wfc, orbitals);
+                    pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik],
+                                       /*converge_trial=*/band_tol.at_target());
 
                     const AccReal weight = prob.mesh.kg.weights[ik];
                     for (int b = 0; b < occupied[s]; ++b)
@@ -735,6 +785,7 @@ void PW::ScfRun::fixed_spin()
 
                     spin_density.accumulate_kpoint(band_ws, weight, occupied[s], static_cast<AccReal>(1));
 
+                    std::swap(band_ws.wfc, orbitals);
                     band_ws.bind(saved_point);
                 }
 
@@ -756,8 +807,11 @@ void PW::ScfRun::fixed_spin()
         [&] {
             // Eigenvalues, Hartree and XC belong to the same input
             // density. Form their energy before updating that density.
-            auto terms = internal::iteration_energy(ws, e_band, prob.ions.ew_total, vol_bohr);
+            auto terms = iteration_energy(e_band);
             const auto residual = pw.density_->mix_spin(ws, rho_out[0], rho_out[1]);
+            // As in the restricted solve, certify with independent seeds.
+            band_tol.tighten(residual);
+            trial_only = residual > 10 * density_target && iter_log + 2 < pw.max_iter();
             publish_metrics(terms.total, residual, iter_log);
 
             pw.result_.energy_ha = static_cast<double>(terms.total);
@@ -768,8 +822,6 @@ void PW::ScfRun::fixed_spin()
         density_target, band_target);
 
     pw.drive_stage_loop_(pw.max_iter(), pw.result_, frame);
-    if (compact.fft)
-        ws.wfc = std::move(compact.wfc);
 }
 
 void PW::ScfRun::fixed()
@@ -785,13 +837,22 @@ void PW::ScfRun::fixed()
         [&] {
             pw.poisson_->step(ws);
             pw.xc_builder_->step(ws, pw.xc());
+            update_dispersion();
             pw.veff_->step(ws, &band_ws);
+            if (paw)
+                paw->potential(ws);
         },
         /*diag=*/
         [&] {
             // Only unaccepted sweeps may use the residual schedule.
             pw.sweep_ = {trial_only ? band_tol.current() : band_target, trial_only};
-            pw.davidson_->set_tolerance(internal::fixed_band_solve_target(pw.sweep_.band_tolerance));
+            // The on-site residual uses unscaled projector populations. Once
+            // the predictor reaches its final band target, resolve them below
+            // the working density threshold, including explicit-grid guards.
+            const auto target = paw && (!trial_only || band_tol.at_target())
+                                    ? internal::band_residual_target(density_target)
+                                    : pw.sweep_.band_tolerance;
+            pw.davidson_->set_tolerance(internal::fixed_band_solve_target(target));
             const auto saved_point = ws.point();
             const auto band_point = band_ws.point();
             pw.density_->begin(ws);
@@ -822,6 +883,8 @@ void PW::ScfRun::fixed()
                     e_band += weight * ws.eigenvalues[b] * static_cast<AccReal>(2);
 
                 pw.density_->accumulate_kpoint(ws, weight, n_bands);
+                if (paw)
+                    paw->accumulate(panels[ik], weight, n_bands, nullptr);
                 std::swap(ws.wfc, orbitals);
 
                 ws.bind(saved_point);
@@ -844,8 +907,8 @@ void PW::ScfRun::fixed()
         [&] {
             // Evaluate at the density that generated this Hamiltonian,
             // before finish() saves it and applies the Pulay update.
-            const auto terms = internal::iteration_energy(ws, e_band, prob.ions.ew_total, vol_bohr);
-            const auto residual = pw.density_->finish(ws);
+            auto terms = iteration_energy(e_band);
+            const auto residual = paw ? paw->finish(ws, *pw.density_, terms.total) : pw.density_->finish(ws);
             // As for smeared spins, a crossing calls for an independent
             // seed pool before accepting a sweep. Restore it within one
             // decade of convergence and on the last allowed iteration.
@@ -937,7 +1000,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
     auto candidate = std::make_unique<internal::PWSetup>();
     auto scratch = std::make_unique<internal::PWWorkspace>();
     internal::setup_pw_problem(frame, potentials(), ecut_ry(), k_points(), *candidate, *scratch,
-                               fft_grid().value_or(std::array<int, 3>{}), ecutrho_ry());
+                               fft_grid().value_or(std::array<int, 3>{}), ecutrho_ry(), radial_);
     // Collinear occupation split: N↑ − N↓ = multiplicity − 1, N↑ + N↓ = n_elec.
     std::array<int, 2> occupied{};
     if (spin_polarized())
@@ -965,8 +1028,6 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
     std::unique_ptr<internal::TsDispersion> ts;
     if (const auto* model = std::get_if<ATV::pw::TS>(&dispersion()))
     {
-        if (spin_polarized() || !internal::is_gamma_only(prob.mesh) || smearing() != electronic::Smearing::fermi_dirac)
-            throw std::invalid_argument("PW TS requires restricted Gamma Fermi-Dirac occupations");
         ws.ts_local_G.resize(prob.V_loc_G.size());
         result_.ts_volumes.reserve(frame.nlocal());
         result_.ts_ratios.reserve(frame.nlocal());
@@ -1001,9 +1062,10 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
     {
         ATV_INFO("[pw] start atoms={} elec={} bands={} ecut_ry={} {} "
                  "k_mesh={}x{}x{} k_points={} ranks={} spin={} mult={} Na={} Nb={} smear={}",
-                 frame.nlocal(), n_elec, n_bands, ecut_ry(), "NC provider", k_points().mesh[0], k_points().mesh[1],
-                 k_points().mesh[2], n_kpts, layout.nprocs, spin_polarized() ? 2 : 1,
-                 spin_polarized() ? n_alpha - n_beta + 1 : 1, n_alpha, n_beta, use_smear ? 1 : 0);
+                 frame.nlocal(), n_elec, n_bands, ecut_ry(), paw_.empty() ? "NC provider" : "PAW provider",
+                 k_points().mesh[0], k_points().mesh[1], k_points().mesh[2], n_kpts, layout.nprocs,
+                 spin_polarized() ? 2 : 1, spin_polarized() ? n_alpha - n_beta + 1 : 1, n_alpha, n_beta,
+                 use_smear ? 1 : 0);
     }
 
     // ── Step-helper preparation (grid-sized scratch) ──
@@ -1067,6 +1129,8 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
         internal::add_dispersion_energy(dispersion_term_->energy_ha, result_);
     if (ts)
         dispersion_term_ = std::make_unique<internal::DispersionTerm>(ts->term());
+    if (!paw_.empty())
+        return result_;
     // Keep only the identity here. The first derivative request extracts
     // bands lazily from this solve, including after an energy-only run.
     final_state_ = std::make_unique<internal::FinalStateCache>(
@@ -1160,6 +1224,8 @@ BigInt PW::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget
 void PW::evaluate_(const Frame& frame, std::vector<std::array<double, 3>>* forces_out,
                    std::array<double, 6>* stress_out, internal::FinalBandState* analytic_state)
 {
+    if (!paw_.empty() && (forces_out || stress_out || analytic_state))
+        throw std::invalid_argument("PAW derivatives are unsupported");
     if (frame.nlocal() == 0 && (forces_out || stress_out))
         throw std::invalid_argument("PW derivatives require a nonempty frame");
     // Nested requests always execute the parent stages.
@@ -1174,6 +1240,8 @@ void PW::evaluate_(const Frame& frame, std::vector<std::array<double, 3>>* force
                                  " iterations, so its energy, forces and stress are not usable. "
                                  "Raise max_iter, lower mix_beta or turn on smearing");
     }
+    if (!paw_.empty())
+        return;
     electronic_derivatives_(frame, forces_out, stress_out, analytic_state);
     if (dispersion_term_ && (forces_out || stress_out))
     {
@@ -1292,6 +1360,8 @@ std::array<double, 6> PW::calc_stress(Frame& frame)
 
 std::array<double, 6> pw_stress_fd(const cpu::Frame& frame, const PW& method, double h)
 {
+    if (!method.paw_potentials().empty())
+        throw std::invalid_argument("PAW derivatives are unsupported");
     if (units::has_frame_units(frame))
     {
         auto native = units::convert(frame, "electronic");
@@ -1309,6 +1379,8 @@ std::array<double, 6> pw_stress_fd(const cpu::Frame& frame, const PW& method, do
 
 std::vector<std::array<double, 3>> pw_forces_fd(const cpu::Frame& frame, const PW& method, double h_ang)
 {
+    if (!method.paw_potentials().empty())
+        throw std::invalid_argument("PAW derivatives are unsupported");
     if (units::needs_conversion(frame, "electronic"))
     {
         auto native = units::convert(frame, "electronic");

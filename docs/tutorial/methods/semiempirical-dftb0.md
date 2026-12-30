@@ -1,8 +1,8 @@
 # Non-SCC DFTB0
 
-Use DFTB0 for neutral, closed-shell molecules containing H, C, N and O.
-The method uses the mio-1-1 Slater–Koster tables and one generalized
-eigensolve. It omits the self-consistent charge shift.
+Use DFTB0 for neutral, closed-shell molecules or insulating cells containing H, C, N and O.
+The method defaults to mio-1-1 Slater–Koster tables and uses one generalized
+eigensolve per sampled k point. It omits the self-consistent charge shift.
 
 ## Energy, Mulliken charges and forces in Python
 
@@ -24,7 +24,8 @@ atoms.insert("z", np.zeros(3))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(30.0)
 
-method = atv.semiempirical.DFTB0()
+s = atv.semiempirical
+method = s.DFTB0(sk_set=s.DftbSkSet.threeob)
 forces = method.calc_forces(frame)
 print(method.last_energy(), method.last_charges(), forces)
 ```
@@ -36,6 +37,96 @@ after the call to avoid a second solve. For energy and charges alone,
 `calc_energy(frame)` leaves existing forces untouched. As an evaluator in
 `Evaluate`, DFTB0 adds its energy and requested forces to the other
 contributions and replaces charges.
+
+Select `s.DftbSkSet.threeob` for molecular 3ob-3-1 or omit `sk_set` for
+mio-1-1. Read the choice from `method.sk_set`. Both sets fill the lowest
+orbitals twice at zero temperature. Use a gapped closed shell.
+The 3ob calculation uses one nearest image per distinct pair. Standalone
+calls build their own full neighbor list. In ONIOM, DFTB0 updates a
+private list for the QM atoms and link hydrogens. The parent list only
+needs to cover the classical interactions.
+
+When mounting 3ob directly on a driver, size the list with the read-only
+`neighbor_cutoff` property. It gives the maximum table range in Å even
+before the first evaluation. Convert it to the driver's length unit if
+needed. For the electronic frame above, a `metal` driver uses Å and eV.
+
+```python
+method = s.DFTB0(sk_set=s.DftbSkSet.threeob)
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(method.neighbor_cutoff, 0.3))
+driver.set_evaluator(method).run(frame)
+print(frame.meta["energy"])
+```
+
+For a mio molecule, `neighbor_cutoff` is zero. For a mio lattice, it is
+zero until the method prepares a frame, then reports the cutoff in that
+frame's length units.
+
+## Periodic cells and bands
+
+With mio-1-1, choose `DftbBoundary.lattice` explicitly, including for Γ alone.
+The default `DFTB0()` treats a boxed molecule with minimum-image bonds.
+The lattice calculation needs three periodic directions and an even number
+of valence electrons. It fills the same number of bands at every sampled k.
+The lowest unoccupied energy across the mesh must exceed the highest
+occupied energy across the mesh by **more than** \(10^{-8}\) Hartree.
+DFTB0 has no charge feedback, electronic smearing or Ewald charge correction.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+f = molpy.Frame(
+    {
+        "atoms": {
+            "atomic_number": np.array([8, 1, 1], dtype=np.uint32),
+            "x": np.array([1.6, 2.6, 1.35]),
+            "y": np.array([1.7, 1.75, 2.65]),
+            "z": np.array([1.6, 1.65, 1.7]),
+        }
+    }
+)
+f.meta["units_style"] = "electronic"
+f.box = molpy.Box.cube(4.8)
+s = atv.semiempirical
+m = s.DFTB0(boundary=s.DftbBoundary.lattice)
+m.set_k_points(s.MonkhorstPack((3, 1, 1)))
+forces = m.calc_forces(f)
+print(m.last_energy(), m.last_charges(), forces)
+print(m.last_eigenvalues())
+print(m.calc_stress(f))
+```
+
+The spectrum has one row per sampled k and one column per band in
+ascending energy order (eV here). The last mesh axis varies fastest.
+Time reversal keeps the first point of each pair with their combined
+weight, so the example returns rows for fractional x coordinates −1/3 and
+0. Set `time_reversal=False` for all three rows. Even axes are shifted
+unless `gamma_centered=True`. A mesh change or failed solve clears the
+spectrum. The default mesh is Γ.
+
+`calc_stress` preserves force columns and returns compression-positive
+tensor entries xx, yy, zz, xy, xz, yz in Frame pressure units (eV/Å³ here).
+It writes the extensive virial to `f.meta["stress"]`. Read
+`last_stress()` after this call. A subsequent energy or force call
+resets the retained stress to zero. Standalone calls build their own
+image list. For a driver, register a neighbour list covering at least
+10.98 Bohr (6 Å suffices) and keep the whole cell on one process.
+
+For each bond with displacement \(d=r_b+A n-r_a\), include one of
+\((a,b,n)\) and \((b,a,-n)\). Add its two-centre block with phase
+\(\exp(2\pi i k\cdot n)\) and its Hermitian conjugate. A self-image
+contributes both terms. One generalized eigensolve per sampled k yields
+\(E=2\sum_k w_k\sum_{i\,\mathrm{occ}}\varepsilon_{ki}+E_{\mathrm{rep}}\).
+Project the occupied and energy-weighted densities onto each bond with
+the conjugate phase before differentiating. At fixed fractional k the
+phase is constant under strain. The bond gradient \(g=\partial E/\partial d\)
+gives forces \(+g,-g\) and virial \(-g\otimes d\), including for self-images
+whose forces cancel. With \(M\) orbitals, \(B\) image bonds and \(K\)
+sampled points, dense solves cost \(O(K M^3)\) and retained storage is
+\(O(M^2+B+KM)\).
 
 ## Oracle
 
@@ -132,8 +223,8 @@ absolute oracle number.
   one molecule where \(\Delta q = 0\) by symmetry; the values below are still from
   a non-SCC run, not from that reduction.
 - Open shell, non-integer occupation, elements outside H/C/N/O — throw.
-- Cell stress, k-mesh, lattice images beyond the single minimum image the
-  energy already uses.
+- The molecular examples use `DftbBoundary.cluster`, with one minimum
+  image per pair and no cell stress or k-point sampling beyond Γ.
 
 ### Implementation
 
@@ -232,12 +323,13 @@ eV/Å, not \(10^{-5}\).
   an odd valence-electron count, throws. No spin, no \(+U\), no SOC.
 - **No SCC.** Do not compare these forces to a DFTB+ `SCC = Yes` run on
   water or CO. H₂ happens to agree because \(\Delta q = 0\).
-- **No cell stress, no k-mesh, no lattice sum** beyond the one minimum
-  image the energy already uses. The wrapped-H₂ example is an identity,
-  not a DFTB+ comparison.
-- **SK radial derivative is a finite difference of the interpolant.**
-  The nuclear gradient is closed-form given that derivative; the radial
-  piece is not analytic.
+- **Molecular boundary.** The wrapped-H₂ example checks the single
+  minimum image used for each pair. For lattice sums, k-point meshes
+  and cell stress, see [Periodic cells and bands](#periodic-cells-and-bands).
+- **Radial derivatives.** The mio calculation differences the interpolant.
+  The 3ob calculation differentiates the eight-point interpolation polynomial,
+  its quintic continuation and the angular factors analytically. It supports
+  clusters only, without lattice sums, k meshes or cell stress.
 
 ## References
 

@@ -22,6 +22,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <stdexcept>
@@ -37,6 +38,7 @@
 #include "atomiverse/cpu/bias/abf.h"
 #include "atomiverse/cpu/bias/metadynamics.h"
 #include "atomiverse/cpu/bias/metadynamics_1d.h"
+#include "atomiverse/cpu/bias/opes_1d.h"
 #endif
 
 #ifdef ATV_HAS_POTENTIALS
@@ -69,7 +71,8 @@ void check_adaptive_biases(const Plan<cpu::Component>& plan)
                     throw std::invalid_argument("ABF: register once in MD post_force");
                 has_abf = true;
             }
-            else if (dynamic_cast<const bias::Metadynamics1D*>(term) || dynamic_cast<const bias::Metadynamics*>(term))
+            else if (dynamic_cast<const bias::Metadynamics1D*>(term) || dynamic_cast<const bias::Metadynamics*>(term) ||
+                     dynamic_cast<const bias::OPES1D*>(term))
             {
                 other_adaptive = true;
             }
@@ -149,6 +152,19 @@ int linear_force_slot(PhaseKind kind)
         return -1;
     }
 }
+
+// Level forces migrate with the atoms but are rebuilt by prepare_run()
+// when an edited caller frame arrives without the cached columns.
+struct RunInputs
+{
+    const std::vector<std::string>& level_forces;
+
+    bool operator()(std::string_view block, const ColumnRef& column) const
+    {
+        return FrameInputSnapshot::state_input(block, column) &&
+               (block != "atoms" || std::ranges::find(level_forces, column.key) == level_forces.end());
+    }
+};
 
 } // namespace
 
@@ -262,7 +278,7 @@ InputChange Runtime::refresh_external_inputs()
     };
     try
     {
-        flags[0] |= static_cast<unsigned>(input_snapshot_.changes(*frame_, FrameInputSnapshot::state_input));
+        flags[0] |= static_cast<unsigned>(input_snapshot_.changes(*frame_, RunInputs{respa_force_keys_}));
     }
     catch (...)
     {
@@ -283,9 +299,9 @@ InputChange Runtime::refresh_external_inputs()
         {
             if (!component->supports_input_changes(changes))
             {
-                throw std::runtime_error(component->name() + ": cannot refresh changed input "
-                                                             "identity/topology; end this "
-                                                             "run before replacing its inputs");
+                throw std::runtime_error(component->name() +
+                                         ": cannot refresh changed input cell or identity/topology. "
+                                         "Start a new run with a fresh Frame.");
             }
         }
     }
@@ -338,13 +354,26 @@ InputChange Runtime::refresh_external_inputs()
 
 void Runtime::checkpoint_inputs()
 {
-    input_snapshot_.capture(*frame_, FrameInputSnapshot::state_input);
+    input_snapshot_.capture(*frame_, RunInputs{respa_force_keys_});
     input_changes_pending_ = InputChange::None;
 }
 
 void Runtime::load(const Plan<cpu::Component>& plan, BigInt step_idx)
 {
     plan_ = &plan;
+    bias_bindings_.clear();
+    if (plan.kind == PhaseKind::MD)
+    {
+        // Count operations, since components() collapses repeated bindings.
+        for (const auto& slot : plan.slots)
+        {
+            for (const auto& op : slot.ops)
+            {
+                if (auto* bias = dynamic_cast<Bias*>(op.component))
+                    ++bias_bindings_[bias];
+            }
+        }
+    }
     if (components_built_)
         refresh_plan_(step_idx);
 }
@@ -447,6 +476,16 @@ void Runtime::refresh_plan_(BigInt step_idx)
                   plan_->kind == PhaseKind::Minimizer || plan_->kind == PhaseKind::Vib))
         setup_verlet_comm_(step_idx);
     contracts_ready_ = true;
+}
+
+void Runtime::reserve_bias_history(BigInt steps)
+{
+    for (const auto& [bias, count] : bias_bindings_)
+    {
+        if (steps > std::numeric_limits<BigInt>::max() / count)
+            throw std::overflow_error("MD bias launch budget overflow");
+        bias->reserve_history(steps * count);
+    }
 }
 
 void Runtime::launch_op_(std::size_t s, std::size_t o, BigInt step_idx)
@@ -603,9 +642,13 @@ void Runtime::cache_verlet_comm_()
         if (const auto* consumer = c->as_neighbor_consumer())
         {
             if (verlet_.neighbor)
-                verlet_.neighbor->validate_coverage(*consumer, verlet_.neighbor_comp->name(), c->name());
+            {
+                verlet_.neighbor->validate_coverage(*consumer, verlet_.neighbor_comp->name(), c->name(),
+                                                    context_.units);
+            }
             if (consumer->requires_ghost_neighbor_rows() && consumer->neighbor_list_mode() != NeighborListMode::Full)
                 throw std::runtime_error("ghost-centred half neighbour lists are not supported");
+            verlet_.consumers.push_back(consumer);
             want_ghost_rows |= consumer->requires_ghost_neighbor_rows();
             want_half |= consumer->neighbor_list_mode() == NeighborListMode::Half;
             want_full |= consumer->neighbor_list_mode() == NeighborListMode::Full;
@@ -622,7 +665,7 @@ void Runtime::cache_verlet_comm_()
         verlet_.ghost.declare(c->declare_ghosts());
         if (const auto* nc = c->as_neighbor_consumer())
         {
-            const double halo = nc->halo_cutoff();
+            const double halo = nc->cutoff_conversion(context_.units)(nc->halo_cutoff());
             if (!std::isfinite(halo) || halo < 0)
                 throw std::runtime_error(c->name() + ": invalid halo cutoff");
             verlet_.consumer_halo_cutoff = std::max(verlet_.consumer_halo_cutoff, halo);
@@ -634,6 +677,9 @@ void Runtime::cache_verlet_comm_()
 
 void Runtime::apply_ghost_cutoff_()
 {
+    // A sub-skin deformation can change reciprocal storage even if the CSR survives.
+    for (const auto* consumer : verlet_.consumers)
+        consumer->prepare_neighbor_cell(*frame_);
     if (verlet_.neighbor)
         verlet_.neighbor->activate(context_);
     // A wider coordinate dependency needs the same relative-displacement
@@ -728,6 +774,7 @@ void Runtime::comm_rebuild_(int exchange_slot, int borders_slot, BigInt step)
     if (!context_.opt.line_search_trial && (multi_rank_dd(context_) || verlet_.neighbor_comp != nullptr))
         md::wrap_owned(*frame_, owned_count(comm_ctx));
     apply_ghost_cutoff_();
+    const int prepared_capacity = frame_->capacity();
     cpu::Comm* comm = context_.md.comm;
     Profile& reg = device_.profile();
     if (comm && comm_contract_stale_)
@@ -755,6 +802,15 @@ void Runtime::comm_rebuild_(int exchange_slot, int borders_slot, BigInt step)
     comm_ctx.stage = borders_slot;
     if (comm)
         timed(reg, comm_handle_bord_, [&] { comm->borders(comm_ctx); });
+    // Migration and periodic images can enlarge the Frame after cell preparation.
+    // Refresh capacity-dependent scratch here, before any force component launches.
+    if (frame_->capacity() > prepared_capacity)
+    {
+        for (const auto* consumer : verlet_.consumers)
+        {
+            consumer->prepare_neighbor_cell(*frame_);
+        }
+    }
 }
 
 void Runtime::comm_before_force_(int slot, BigInt step_idx)

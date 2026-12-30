@@ -46,7 +46,7 @@ Periodic and isolated Kohn–Sham DFT on the GPW path, dispersion corrections, O
 | [GPW DFT-D4 dispersion](gpw-d4.md) | [`gpw-d4-water`](gpw-d4.md#gpw-d4-water), [`gpw-d4-forces`](gpw-d4.md#gpw-d4-forces), [`gpw-d4-stress`](gpw-d4.md#gpw-d4-stress), [`gpw-d4-atm`](gpw-d4.md#gpw-d4-atm), [`gpw-d4-atm-forces`](gpw-d4.md#gpw-d4-atm-forces), [`gpw-d4-atm-stress`](gpw-d4.md#gpw-d4-atm-stress), [`gpw-d4-kpoint-forces`](gpw-d4.md#gpw-d4-kpoint-forces) |
 | [GPW Tkatchenko–Scheffler dispersion](gpw-tkatchenko-scheffler.md) | [`gpw-ts-ice`](gpw-tkatchenko-scheffler.md#gpw-ts-ice), [`gpw-ts-forces`](gpw-tkatchenko-scheffler.md#gpw-ts-forces), [`gpw-ts-kpoint-forces`](gpw-tkatchenko-scheffler.md#gpw-ts-kpoint-forces) |
 | [GPW many-body dispersion (MBD@rsSCS)](gpw-mbd.md) | [`gpw-mbd-ice`](gpw-mbd.md#gpw-mbd-ice), [`gpw-mbd-periodic`](gpw-mbd.md#gpw-mbd-periodic), [`gpw-mbd-hirshfeld`](gpw-mbd.md#gpw-mbd-hirshfeld), [`gpw-mbd-forces`](gpw-mbd.md#gpw-mbd-forces), [`gpw-mbd-stress`](gpw-mbd.md#gpw-mbd-stress), [`gpw-mbd-kpoint-forces`](gpw-mbd.md#gpw-mbd-kpoint-forces), [`gpw-mbd-kpoint-stress`](gpw-mbd.md#gpw-mbd-kpoint-stress) |
-| [GPW free-atom XDM dispersion](gpw-xdm.md) | [`gpw-xdm-ice`](gpw-xdm.md#gpw-xdm-ice), [`gpw-xdm-forces`](gpw-xdm.md#gpw-xdm-forces) |
+| [GPW XDM dispersion](gpw-xdm.md) | [Isolated density-derived energy](gpw-xdm.md#isolated-density-derived-energy), [`gpw-xdm-ice`](gpw-xdm.md#gpw-xdm-ice), [`gpw-xdm-forces`](gpw-xdm.md#gpw-xdm-forces) |
 | [GPW Hirshfeld-scaled MBD@rsSCS](gpw-hirshfeld.md) | [`gpw-hirshfeld-uks`](gpw-hirshfeld.md#gpw-hirshfeld-uks), [`gpw-hirshfeld-kpoints`](gpw-hirshfeld.md#gpw-hirshfeld-kpoints), [`gpw-hirshfeld-uks-kpoints`](gpw-hirshfeld.md#gpw-hirshfeld-uks-kpoints) |
 | [GPW nonlocal vdW correlation (vdW-DF, vdW-DF2, rVV10, optB88-vdW)](gpw-vdw-df.md) | [`gpw-vdw-df-ice`](gpw-vdw-df.md#gpw-vdw-df-ice), [`gpw-rvv10-ice`](gpw-vdw-df.md#gpw-rvv10-ice), [`gpw-vdw-scf-potential`](gpw-vdw-df.md#gpw-vdw-scf-potential), [`gpw-vdw-multigrid`](gpw-vdw-df.md#gpw-vdw-multigrid), [`gpw-optb88-uks-kpoints`](gpw-vdw-df.md#gpw-optb88-uks-kpoints), [`gpw-optb88-vdw`](gpw-vdw-df.md#gpw-optb88-vdw), [`gpw-vdw-df2-ice`](gpw-vdw-df.md#gpw-vdw-df2-ice) |
 | [GPW Berry-phase polarization](gpw-berry-phase.md) | [`periodic-berry-gpw-uks`](gpw-berry-phase.md#periodic-berry-gpw-uks) |
@@ -155,14 +155,28 @@ Coincident sites with a nonzero LJ well depth or two nonzero charges
 when Coulomb is enabled raise an error that identifies both rows.
 
 Python `Evaluate.set_evaluator` raises `ValueError` for a second
-`QmmmOniom` or for combining it with `PairLJCut` or `PairLJCutCoulLong`.
-You can add a separate `PairCoulCut` only when ONIOM Coulomb is disabled.
+`QmmmOniom` or for combining it with `atv.potentials.pair.LJCut`,
+`atv.potentials.pair.LJCutCoulLong`, `atv.potentials.pair.LJDipoleCut` or
+`atv.potentials.pair.LJSFDipoleSF`.
+Disabling ONIOM Coulomb allows a separate `atv.potentials.pair.CoulCut`.
+The LJ conflict remains because ONIOM still evaluates the LJ interaction.
 These checks apply in either registration order. In C++, avoid registering
 the same classical interaction separately because it would count twice.
 
 In Python, use a molpy unsigned integer column for the mask. One selects
 a model atom and zero selects an environment atom. The mask stays on the
 input Frame. The evaluator borrows the engine and retains its Python owner.
+
+In a fixed periodic cell, choose a compact model. Every selected atom must
+belong to the intended molecule when placed at its nearest image to the
+first selected atom. Each cut O–C bond in the example gives a hydrogen
+at 0.709 of the nearest O–C displacement from the reconstructed O. Its
+force goes to O and C in fractions 0.291 and 0.709. No image history is
+needed. The capped molecule sees vacuum. Both classical sums include all
+real pairs within the cutoff in their respective regions, with no bonded
+exclusions. Only the LJ energy is shifted to zero at the cutoff. There is
+no long-range electrostatic sum or cell virial, so avoid pressure control
+and stress criteria.
 
 ```python
 import atomiverse as atv
@@ -171,18 +185,27 @@ import numpy as np
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.from_lengths_tilts([16.0, 17.0, 18.0], [3.0, -2.0, 2.0])
 atoms = molpy.Block()
-atoms.insert("x", np.array([0.0, 3.8, 0.78]))
-for axis in "yz":
-    atoms.insert(axis, np.zeros(3))
-atoms.insert("atomic_number", np.array([1, 18, 1], np.uint64))
-atoms.insert("type_id", np.array([1, 2, 1], np.uint64))
-atoms.insert("qm", np.array([1, 0, 1], np.uint64))
+atoms.insert("x", np.array([0.69, 15.85, 13.10]))
+atoms.insert("y", np.array([0.76, 0.40, 3.43]))
+atoms.insert("z", np.array([0.46, 0.12, 17.65]))
+atoms.insert("atomic_number", np.array([1, 8, 6], np.uint64))
+atoms.insert("type_id", np.array([1, 2, 3], np.uint64))
+atoms.insert("qm", np.array([1, 1, 0], np.uint64))
+atoms.insert("charge", np.array([0.24, -0.41, 0.19]))
 frame["atoms"] = atoms
-lj = [atv.potentials.pair.LJTypeCoeff(1, 1, 0.016, 0.69), atv.potentials.pair.LJTypeCoeff(2, 2, 0.011, 3.38)]
-term = atv.semiempirical.QmmmOniom(lj, 6.0).set_evaluator(atv.scf.RHF("STO-3G", tol=1e-12))
-driver = atv.Evaluate(device="cpu", units="metal").set_evaluator(term)
-driver.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
+bonds = molpy.Block()
+for key, value in {"atomi": 1, "atomj": 2, "type_id": 1}.items():
+    bonds.insert(key, np.array([value], np.uint64))
+frame["bonds"] = bonds
+coeff = atv.potentials.pair.LJTypeCoeff
+lj = [coeff(1, 1, 0.006, 0.68), coeff(2, 2, 0.011, 0.92), coeff(3, 3, 0.009, 1.12)]
+rhf = atv.scf.RHF("STO-3G", tol=1e-11)
+rhf.set_convergence(1e-11, residual=1e-8)
+term = atv.semiempirical.QmmmOniom(lj, 5.5, with_coulomb=True).set_evaluator(rhf)
+driver = atv.Evaluate(units="metal").set_evaluator(term)
+driver.set_neighbor(atv.neighbor.NeighborList(5.5, 0.3))
 driver.run(frame)
 print(frame.meta["energy"], frame["atoms"]["fx"])
 print(term.last_high_energy(), term.last_low_real_energy(), term.last_low_model_energy())
@@ -274,7 +297,8 @@ print(frame.meta["energy"], frame.meta["energy_electronic"], frame["atoms"]["fx"
 print(term.last_middle_model_energy(), term.last_middle_intermediate_energy())
 ```
 
-Use one rank and a nonperiodic molecule. Each cut bond adds a hydrogen
+Use one rank. In a periodic cell the model and intermediate regions must
+each be compact about their own first atom. Each cut bond adds a hydrogen
 to the corresponding quantum region. Both inner calculations share the
 same cap positions. The classical terms use only real atoms.
 `last_n_links()` counts inner cuts and `last_n_intermediate_links()` counts
