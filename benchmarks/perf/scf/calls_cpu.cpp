@@ -17,6 +17,7 @@
 #include <numbers>
 #include <numeric>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -345,16 +346,23 @@ double force_norm(Method& method, Frame& frame, InitGuess guess)
 /// The electrons and orbitals of one water: four of each around the gap.
 constexpr int kActive = 4;
 
+/// `call` gets the frame, and as an optional second argument whether its axes were exchanged.
 double measure(Session& s, auto molecule, int size, const auto& call, void (*check)(Session&, int, double) = nullptr)
 {
     const int count = s.size(size);
     if (count < 1)
         throw UsageError("--size must be >= 1");
     const Frame start = molecule(count);
+    const auto number = [&call](Frame& frame, bool exchanged) -> double {
+        if constexpr (std::is_invocable_v<decltype(call), Frame&, bool>)
+            return call(frame, exchanged);
+        else
+            return call(frame);
+    };
     double value = 0;
     const auto run = [&] {
         Frame frame = start;
-        value = call(frame, false);
+        value = number(frame, false);
     };
     s.warmup(run);
     s.measure(1, "call", run);
@@ -371,7 +379,7 @@ double measure(Session& s, auto molecule, int size, const auto& call, void (*che
     s.metric("value", value, "");
     if (check)
         check(s, count, value);
-    s.check_invariant("turned", call(turned, true) - value, 1e-6 * std::max(1.0, std::abs(value)), "",
+    s.check_invariant("turned", number(turned, true) - value, 1e-6 * std::max(1.0, std::abs(value)), "",
                       "the same molecules with x, y and z exchanged give the same number");
     return value;
 }
@@ -379,7 +387,7 @@ double measure(Session& s, auto molecule, int size, const auto& call, void (*che
 #define ATV_CALL(NAME, MOLECULE, SIZE, ...)                                                                            \
     ATV_PERF_CASE(s, {"scf." NAME "-cpu", Backend::cpu, Scope::warm_e2e, #MOLECULE, {"default"}, 0.03, 1e-4})          \
     {                                                                                                                  \
-        measure(s, MOLECULE, SIZE, [](Frame& frame, bool)->double __VA_ARGS__);                                        \
+        measure(s, MOLECULE, SIZE, [](Frame& frame)->double __VA_ARGS__);                                              \
     }                                                                                                                  \
     static_assert(true)
 
