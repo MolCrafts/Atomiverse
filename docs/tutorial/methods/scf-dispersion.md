@@ -299,7 +299,8 @@ print(forces, ts.correction.forces, ts.correction.fixed_forces)
 The three energies are the bare PBE energy including nuclear repulsion,
 the TS correction and their sum, all in Hartree. Both `energy` and
 `energy_electronic` on the Frame receive the sum in Frame units (here eV).
-A failed solve publishes no energy. Even a Frame conversion error invalidates
+A failed PBE or TS response solve leaves the Frame energy and forces unchanged.
+Even a Frame conversion error invalidates
 the results on that TS object until its next successful call. Other TS objects
 that share the reference keep their own results.
 The energy call leaves Frame forces untouched. The force call solves PBE

@@ -241,13 +241,21 @@ ATV::electronic::EnergyResult TkatchenkoScheffler::calc_energy(Frame& frame)
 
 GradientResult TkatchenkoScheffler::calc_forces(Frame& frame)
 {
-    if (std::holds_alternative<RKS*>(reference_))
+    const bool rks = std::holds_alternative<RKS*>(reference_);
+    if (rks)
         correction_.reset();
     const auto compute = [&](Frame& f) {
         return std::visit([&](auto* method) { return calculate_<true>(*method, f); }, reference_);
     };
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", compute);
-    return compute(frame);
+    if (!rks)
+        return compute(frame);
+
+    // RKS publishes bare forces and moments before the density response can fail.
+    Frame work(frame);
+    auto result = compute(work);
+    units::publish_electronic_results(work, frame);
+    return result;
 }
 } // namespace ATV::cpu::scf

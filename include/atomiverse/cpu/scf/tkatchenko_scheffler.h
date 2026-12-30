@@ -31,7 +31,7 @@ class TkatchenkoScheffler
     /// @return Total [Ha] with the bare reference's convergence and iteration count.
     ATV::electronic::EnergyResult calc_energy(Frame& frame);
     /// @brief Solve RHF or PBE RKS and publish the corrected energy and forces.
-    /// @param frame Isolated molecule in run units (default Å).
+    /// @param frame Isolated molecule in run units (default Å). A failed RKS response leaves it unchanged.
     /// @return Reference + TS energy [eV] and forces [eV/Å].
     GradientResult calc_forces(Frame& frame);
     /// @brief Results for one atom in Frame order, in atomic units.

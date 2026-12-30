@@ -63,6 +63,22 @@ def test_calc_forces_refreshes_geometry_and_converts_frame_units():
     assert ts.correction.forces.size == ts.correction.fixed_forces.size == 0
 
 
+def test_calc_forces_preserves_frame_on_response_failure():
+    frame = _frame([1, 1], [[0, 0, 0], [0, 0, 1.4]])
+    frame.meta["energy"] = 11.0
+    frame.meta["energy_electronic"] = 12.0
+    forces = np.column_stack([frame["atoms"]["f" + k] for k in "xyz"])
+    # Extreme finite damping overflows the TS adjoint after the bare PBE solve.
+    ts = atv.scf.TkatchenkoScheffler(_reference(), 0.01, np.finfo(float).max)
+    with pytest.raises(ValueError, match="finite RHS"):
+        ts.calc_forces(frame)
+    assert frame.meta["energy"] == 11.0
+    assert frame.meta["energy_electronic"] == 12.0
+    np.testing.assert_array_equal(np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]), forces)
+    with pytest.raises(RuntimeError, match="successful"):
+        _ = ts.correction
+
+
 def test_calc_forces_rechecks_reference_settings():
     ks = _reference()
     ts = atv.scf.TkatchenkoScheffler(ks, 0.94, 20.0)
