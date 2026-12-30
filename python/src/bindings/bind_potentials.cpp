@@ -1456,6 +1456,28 @@ void bind_bonds_and_torsions(nb::module_& m)
         .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("phi0"))
         .def_prop_ro("K", &cpu::DihedralCosineSquaredRestricted::K)
         .def_prop_ro("phi0", &cpu::DihedralCosineSquaredRestricted::phi0);
+    nb::class_<cpu::SphericalTerm>(
+        m, "SphericalTerm",
+        "C times three offset-minus-cosine factors for torsion and bends. Shifts a, b, c in radians.")
+        .def(nb::init<double, double, double, double, double, double, double, double, double, double>(), nb::arg("C"),
+             nb::arg("K"), nb::arg("a"), nb::arg("u"), nb::arg("L"), nb::arg("b"), nb::arg("v"), nb::arg("M"),
+             nb::arg("c"), nb::arg("w"))
+        .def_ro("C", &cpu::SphericalTerm::C)
+        .def_ro("K", &cpu::SphericalTerm::K)
+        .def_ro("a", &cpu::SphericalTerm::a)
+        .def_ro("u", &cpu::SphericalTerm::u)
+        .def_ro("L", &cpu::SphericalTerm::L)
+        .def_ro("b", &cpu::SphericalTerm::b)
+        .def_ro("v", &cpu::SphericalTerm::v)
+        .def_ro("M", &cpu::SphericalTerm::M)
+        .def_ro("c", &cpu::SphericalTerm::c)
+        .def_ro("w", &cpu::SphericalTerm::w);
+    nb::class_<cpu::DihedralSpherical, cpu::Component>(
+        m, "DihedralSpherical",
+        "Couple the ordered torsion in [0, 2*pi) and both interior bends. Supply one sequence of "
+        "SphericalTerm per type_id. Only unused types may have empty rows.")
+        .def(nb::init<std::vector<std::vector<cpu::SphericalTerm>>>(), nb::arg("terms"))
+        .def_prop_ro("terms", &cpu::DihedralSpherical::terms);
     nb::class_<cpu::DihedralTable, cpu::Component>(m, "DihedralTable",
                                                    "Periodic linear or cubic spline tables per type (rad, energy, "
                                                    "energy/rad). "

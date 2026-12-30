@@ -380,3 +380,4 @@ md.improper-distance-harmonic,force-fields/signed-distance-harmonic-improper,LAM
 md.improper-squared-distance-harmonic,force-fields/squared-distance-harmonic-improper,LAMMPS,--size 37 --steps 10 --threads 1
 md.qeq-shielded,force-fields/shielded-qeq-for-neutral-reaxff-charges,LAMMPS,--size 26 --steps 5 --threads 1 --repeats 5
 md.qeq-shielded-single,force-fields/shielded-qeq-for-neutral-reaxff-charges,LAMMPS,--size 37 --threads 1 --warmup 1 --repeats 5
+component.dihedral.spherical,force-fields/spherical-coupled-torsions,LAMMPS,--size 36 --steps 200 --threads 1

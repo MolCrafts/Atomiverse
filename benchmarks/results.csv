@@ -371,3 +371,4 @@ md.improper-distance-harmonic,cpu,"50,653 beads, 46,546 impropers, 10 evaluation
 md.improper-squared-distance-harmonic,cpu,"50,653 beads, 46,546 impropers, 10 evaluations",1,AMD EPYC 9655 96-Core Processor,0.100965,LAMMPS 22 Jul 2025 Update 4,0.751089,7.44,7590ee1d7,2026-12-30
 md.qeq-shielded,cpu,"52,728 atoms, periodic water, initial charge solve and 5 ballistic steps",1,AMD EPYC 9655 96-Core Processor,4.48511,LAMMPS 22 Jul 2025 Update 4,24.4505,5.45,884001c01,2026-12-30
 md.qeq-shielded-single,cpu,"50,653 atoms, dense periodic C/H/O, one standalone charge solve",1,AMD EPYC 9655 96-Core Processor,1.06342,LAMMPS 22 Jul 2025 Update 4,5.51225,5.18,884001c01,2026-12-30
+component.dihedral.spherical,cpu,"46,656 atoms, 11,664 periodic torsions, 200 steps",1,AMD EPYC 9655 96-Core Processor,0.267596,LAMMPS 22 Jul 2025 Update 4,0.38428,1.44,1db60881d,2026-12-30

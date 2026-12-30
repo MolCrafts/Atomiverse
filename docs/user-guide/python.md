@@ -4658,6 +4658,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | [`bond.MM3(K, r0)`](#mm3-bond-stretching) | Anharmonic stretch with per-type stiffness [energy/length²] and equilibrium distance [length]. Requires a physical length scale. |
 | `set_evaluator` | `bond.Morse(D0, alpha, r0)` | Unshifted Morse bond `D0 (1 − exp(−alpha (r − r0)))²`. Supply one positive, finite value per type for each parameter in run units of energy, inverse length and length, respectively. |
 | `set_evaluator` | `bond.Table(radii, energies, forces, points, fp=[], interpolation="linear")` | Independent linear or cubic spline lookup of bond energy and radial force. |
+| `set_evaluator` | `dihedral.Spherical(terms)` | Products coupling a torsion to both bends. One sequence of `dihedral.SphericalTerm` per type. |
 | `set_evaluator` | `dihedral.Table(angles, energies, torques, points)` | Periodic linear or spline energy and torque lookup. |
 | `set_evaluator` | `dihedral.TableCut(angles, energies, torques, points, K, theta_lo, theta_hi, spline=False)` | Weight a periodic table by both adjoining bends. |
 | `set_evaluator` | `bond.Fene(K, R0)` | Kremer-Grest FENE bond `−½KR₀²ln(1 − (r/R₀)²)`; `r ≥ R0` raises `RuntimeError` rather than reporting an infinite energy. `K` [eV/Å²], `R0` [Å], per bond type |
@@ -6553,6 +6554,67 @@ If either adjacent **bond** angle has a sine below 0.001, the evaluator
 uses 0.001 for that sine in the torsion cosine $c$ and the Cartesian
 force projection. It then uses $1-c^2$ as the denominator, so even an
 exactly planar torsion can have finite energy.
+
+#### Spherical coupled torsions
+
+Use `atv.potentials.dihedral.Spherical` to let the torsional barrier depend on
+both adjacent bends. Each ordered `dihedrals` row $(i,j,k,l)$ contributes
+
+$$
+U = \sum_t C_t
+[u_t-\cos(K_t(\phi-a_t))]
+[v_t-\cos(L_t(\alpha-b_t))]
+[w_t-\cos(M_t(\beta-c_t))].
+$$
+
+The interior angles are $\alpha=\angle ijk$ and $\beta=\angle jkl$.
+The torsion $\phi$ turns from the projection of $i-j$ to that of $l-k$
+about the directed $j\to k$ axis by the right-hand rule. Each bond uses
+its minimum image. The bends lie in $[0,\pi]$ and the torsion in $[0,2\pi)$.
+A fractional $K$ can give a jump across zero. Choose an integer $K$ for a
+smooth periodic torsion. Planar torsions can carry torque. Collinear bonds
+leave a plane undefined and raise a run error.
+
+Pass `SphericalTerm(C, K, a, u, L, b, v, M, c, w)` with finite values,
+$C$ in run energy units, shifts $a,b,c$ in radians and dimensionless real
+multipliers and offsets. A zero multiplier leaves the offset minus one.
+For example, use $(M,c,w)=(0,0,2)$ to remove dependence on the last bend.
+Each zero-based `type_id` selects a sequence of terms. Only unused types
+can have empty sequences. The bends need no separate `angles` block.
+
+```python
+from math import radians
+
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.ortho([12, 12, 12])
+atoms = molpy.Block()
+xyz = np.array([[11.15, 0.35, 11.80], [12.35, -0.45, 12.45], [13.40, -0.87, 13.81], [13.85, 0.48, 13.53]])
+for axis, column in zip("xyz", (xyz % 12).T, strict=True):
+    atoms.insert(axis, column.copy())
+atoms.insert("mass", np.ones(4))
+frame["atoms"] = atoms
+torsions = molpy.Block()
+for i, label in enumerate("ijkl"):
+    torsions.insert("atom" + label, np.array([i], dtype=np.uint32))
+torsions.insert("type_id", np.array([0], dtype=np.uint32))
+frame["dihedrals"] = torsions
+
+dihedral = atv.potentials.dihedral
+first = dihedral.SphericalTerm(1.7, 2, radians(31), 0.8, 1, radians(73), 1.2, 3, radians(-19), -0.4)
+second = dihedral.SphericalTerm(-0.63, 1.25, radians(-41), 1.3, 2.5, radians(14), -0.2, 1, radians(83), 0.7)
+term = dihedral.Spherical([[first, second]])
+atv.Evaluate(device="cpu", units="lj").set_evaluator(term).run(frame)
+print(frame.meta["energy_dihedral"])  # approximately -2.59309552
+```
+
+The same evaluator works with `atv.md.MD`. It adds to `energy_dihedral`,
+`energy`, atomic forces and the extensive virial in `stress`. The virial
+uses the three minimum-image bonds to reconstruct positions relative to $j$.
 
 #### Tabulated dihedrals
 

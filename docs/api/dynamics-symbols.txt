@@ -42,6 +42,7 @@
 ::: ATV::cpu::ChargeSites
 ::: ATV::cpu::DihedralHelix
 ::: ATV::cpu::DihedralCosineSquaredRestricted
+::: ATV::cpu::DihedralSpherical
 ::: ATV::cpu::DihedralTable
 ::: ATV::cpu::DihedralTableCut
 ::: ATV::cpu::DipolarShape
@@ -223,6 +224,7 @@
 ::: ATV::cpu::PimInducedDipole::dipole_tags
 ::: ATV::cpu::PimInducedDipole::force_revision
 ::: ATV::cpu::ReaxFFBonds
+::: ATV::cpu::SphericalTerm
 ::: ATV::cpu::Tersoff
 ::: ATV::cpu::TersoffModified
 ::: ATV::cpu::ThreeBodyTable

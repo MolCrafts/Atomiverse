@@ -446,6 +446,7 @@ atv_unit_test(cpu/potentials/test_dihedral_cosine_squared_restricted.cpp REQUIRE
 atv_unit_test(cpu/potentials/test_dihedral_fourier.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_dihedral_helix.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_dihedral_multi_harmonic.cpp REQUIRES POTENTIALS)
+atv_unit_test(cpu/potentials/test_dihedral_spherical.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_dihedral_table.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_dihedral_table_cut.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_dispersion_d3.cpp REQUIRES NEIGHBOR POTENTIALS)
