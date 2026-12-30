@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/unit_constants.h"
@@ -42,4 +43,18 @@ TEST(NuclearSiteEvaluator, SetSiteSelfEnergyRejectsSitePairs)
 {
     cpu::NuclearSiteEvaluator engine;
     EXPECT_THROW(engine.set_site_self_energy(true), std::invalid_argument);
+}
+
+TEST(NuclearSiteEvaluator, EvaluatePublishesNuclearChargesWithoutForces)
+{
+    cpu::Context ctx;
+    cpu::Frame f(2);
+    f.span(kAtom_atomic_number)[0] = 1;
+    f.span(kAtom_atomic_number)[1] = 8;
+    cpu::NuclearSiteEvaluator engine;
+    engine.prepare({ctx, f});
+    engine.evaluate({ctx, f, 0, 0, false, false});
+    const auto charges = std::as_const(f).span(kAtom_charge);
+    EXPECT_EQ(charges[0], 1);
+    EXPECT_EQ(charges[1], 8);
 }

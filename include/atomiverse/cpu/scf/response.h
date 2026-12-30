@@ -23,7 +23,9 @@ class UHF;
 
 /// @brief Nuclear Hessian of a mean-field or correlated method.
 ///
-/// `run` drives a fresh SCF. RHF and UHF solve nuclear CPHF. RKS, UKS, and ROHF
+/// `run` drives a fresh SCF. RHF and UHF solve nuclear CPHF with Cartesian
+/// or real spherical all-electron AOs, without RI or X2C. The nuclear axes
+/// always follow atom-major Cartesian xyz order. RKS, UKS, and ROHF
 /// differentiate analytic `forces` with `central_difference_nuclear_hessian`;
 /// the closed form for Kohn–Sham is not this path. For `MP2<RHF>` and `MP2<UHF>`, central
 /// differences of all-electron Cartesian MP2 forces use a fresh vacuum

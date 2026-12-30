@@ -6,12 +6,32 @@ from functools import partial
 
 import atomiverse as atv
 import numpy as np
-from catalog import FORCE, Case, ElasticVibration, Method, PolarSpectrum, cases, evaluator, method, silicon_pw, ump2
+from catalog import (
+    FORCE,
+    Case,
+    ElasticVibration,
+    Method,
+    PolarSpectrum,
+    cases,
+    evaluator,
+    method,
+    silicon_pw,
+    spherical_hf,
+    ump2,
+)
 from systems import MASS, System, argon_crystal, chain, silicon_cell, water
 
 
 def _rhf(system):
     return atv.scf.RHFHessian(atv.scf.RHF("6-31G*", tol=1e-12)).run(system.frame())
+
+
+def _rhf_svp(system):
+    return atv.scf.RHFHessian(spherical_hf(False)).run(system.frame())
+
+
+def _uhf_svp(system):
+    return atv.scf.UHFHessian(spherical_hf(True)).run(system.frame())
 
 
 def _mp2(system):
@@ -52,6 +72,11 @@ def _lj_dimer():
     return System(np.array([1, 8]), np.array([[0.0, 0, 0], [3.2, 2.1, 1.3]]), units="metal")
 
 
+def _heavy_dimer():
+    r = 2 ** (1 / 6) * _LJ_SIGMA
+    return System(np.array([26, 79]), np.array([[0.0, 0, 0], [r, 0, 0]]), units="metal")
+
+
 def _mode_properties(system):
     result = _lj_vibrations(atv.vibration.Hessian(), system)
     masses = np.repeat([MASS[z] for z in system.numbers], 3)
@@ -75,6 +100,20 @@ def _sw_phonon(system):
     driver.set_evaluator(sw)
     driver.set_neighbor(atv.neighbor.NeighborList(sw.neighbor_cutoff, 0.3))
     return driver.run(system.frame()).hessian
+
+
+def _phonon_silicon():
+    # Keep the first nucleus off the FFT origin. A common translation leaves
+    # the bonds unchanged and avoids sampling a density minimum at the nucleus.
+    system = silicon_cell()
+    return system.moved(system.cell @ np.full(3, 1 / 128))
+
+
+def _pw_phonon(system):
+    frame = system.frame()
+    driver = atv.vibration.Phonon()
+    driver.set_evaluator(silicon_pw(frame.box.volume()))
+    return driver.run(frame).hessian
 
 
 def _silicon_pair():
@@ -131,7 +170,10 @@ ROWS = [
     PolarSpectrum(),
     # Force noise from the XC grid and a 1e-3 Å central difference.
     Curvature("dfpt", _silicon_pair, _dfpt, _dfpt_forces, (), 1e-3),
+    Curvature("phonon", _phonon_silicon, _pw_phonon, method("pw"), ("ATV_BUILD_VIB",), 1e-3),
     Curvature("rhf-analytic", water, _rhf, method("rhf"), (), 1e-4),
+    Curvature("rhf-svp-analytic", water, _rhf_svp, method("rhf-svp"), (), 1e-4),
+    Curvature("uhf-svp-analytic", water, _uhf_svp, method("uhf-svp"), (), 1e-4),
     Curvature("mp2-analytic", water, _mp2, method("mp2"), (), 1e-4),
     Curvature("ump2-hessian", water, _ump2, method("ump2"), (), 1e-4),
     Curvature("am1-displacements", water, _am1, method("am1"), ("ATV_BUILD_VIB",), 1e-3),
@@ -144,6 +186,7 @@ ROWS = [
     # and directional stencils together cost h² (√6 + (√2)^3) / 6
     # < 9e-7 eV/Å² for h = 0.001 Å.
     Curvature("mode-properties", _lj_dimer, _mode_properties, method("lj"), ("ATV_BUILD_VIB",), 1.5e-6),
+    Curvature("lj-heavy-modes", _heavy_dimer, _mode_properties, method("lj"), ("ATV_BUILD_VIB",), 1e-5),
     Curvature("lj-phonon", argon_crystal, _phonon, method("lj"), ("ATV_BUILD_VIB",), 1e-5),
     Curvature(
         "lj-phonon-asr",

@@ -10,6 +10,8 @@ __all__ = [
     "DihedralCV",
     "DistanceCV",
     "HarmonicBias",
+    "HarmonicWindows",
+    "Metadynamics",
     "Metadynamics1D",
     "RmsdCV",
 ]
@@ -19,6 +21,8 @@ AngleCV = _cpp.AngleCV
 DihedralCV = _cpp.DihedralCV
 RmsdCV = _cpp.RmsdCV
 HarmonicBias = _cpp.HarmonicBias
+HarmonicWindows = _cpp.HarmonicWindows
+Metadynamics = _cpp.Metadynamics
 Metadynamics1D = _cpp.Metadynamics1D
 OPES1D = _cpp.OPES1D
 

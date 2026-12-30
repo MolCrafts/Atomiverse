@@ -115,13 +115,13 @@ class ConstPotBO : public cpu::Component
     /// @return Row-major matrix in run energy per charge squared.
     [[nodiscard]] const std::vector<double>& last_matrix() const { return A_; }
     /// @brief Inspect the common neutrality shift.
-    /// @return Mean AQ+b-Psi in run energy per charge.
+    /// @return Mean \(AQ+b-\Psi-E_z z\) at unwrapped heights in run energy per charge.
     [[nodiscard]] double potential_offset() const { return offset_; }
     /// @brief Inspect the projected slab solve error.
     /// @return Maximum absolute potential error after removing the shift.
     [[nodiscard]] double constrained_residual() const { return projected_error_; }
     /// @brief Inspect the ionic contribution in electrode tag order.
-    /// @return Slab potentials in run energy per charge.
+    /// @return Slab potentials excluding the applied field, in run energy per charge.
     [[nodiscard]] const std::vector<double>& ion_potentials() const { return b_; }
 
     /// @brief Register one electrode group (type + applied potential) using
@@ -288,12 +288,12 @@ class ConstPotBO : public cpu::Component
     /// @brief Whether every launch builds the matrix.
     [[nodiscard]] bool rebuild_matrix_every_step() const noexcept { return rebuild_matrix_every_step_; }
 
-    /// @brief Uniform external field on the BO RHS (Dufils single-electrode /
-    ///        3D PBC). It only changes \(Q\): compose with `FixEfield` for the
-    ///        forces on the electrolyte.
-    /// @param Ex Field along x [V/Å].
-    /// @param Ey Field along y [V/Å].
-    /// @param Ez Field along z [V/Å].
+    /// @brief Include the uniform field in the charge solve. The open-z slab
+    ///        uses unwrapped heights. Add FixEfield once for the applied
+    ///        energy and force on all charges.
+    /// @param Ex Field along x [run field units], zero for a slab.
+    /// @param Ey Field along y [run field units], zero for a slab.
+    /// @param Ez Field along z [run field units, V/Å in metal].
     void set_field(double Ex, double Ey, double Ez);
     [[nodiscard]] double Ex() const noexcept { return Ex_; } ///< Field along x [V/Å].
     [[nodiscard]] double Ey() const noexcept { return Ey_; } ///< Field along y [V/Å].

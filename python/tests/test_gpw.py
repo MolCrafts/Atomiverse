@@ -10,6 +10,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_GPW")
 
+import atomiverse as atv
 from atomiverse import gpw
 from atomiverse.gpw import GpwDft, Kind, KPointList, MonkhorstPack
 
@@ -516,6 +517,103 @@ def test_mesh_snapshot(h, sampling, z):
     assert mesh.k_weights == [1 / len(z)] * len(z)
 
 
+# CP2K 2026.2 Quickstep, H2 as below, DZV-GTH-PADE/GTH-PBE-q1, PBE,
+# CORE_PPL ANALYTIC, one grid (320/40 Ry), EPS_DEFAULT 1e-10, EPS_SCF
+# 1e-11, full 1x1x1 MP. ENERGY| Total FORCE_EVAL without dispersion.
+_BARE_H2_HA = -1.156865373939252
+
+
+@pytest.mark.parametrize(
+    "model, shift",
+    [
+        # D2 control. Only the intracell pair is inside 2 Bohr. At r = 2 R0
+        # the Fermi factor is 1/2 and C6 in Ry Bohr^6 contributes another 1/2.
+        (atv.pw.D2(scale=1, cutoff_bohr=2, elements={1: (0.001, np.sqrt(1.62) / 2)}), -0.001 / (4 * 1.62**3)),
+        # CP2K Dispersion energy [Ha], dftd3.dat, EPS_CN 1e-6, R_CUTOFF
+        # 20 Å, C9 off/on. D3_SCALING 1 1.217 0.722, D3BJ_SCALING 1 0.4289 0.7875 4.4407.
+        (gpw.D3(), -0.00003474344972),
+        (gpw.D3(three_body=True), -0.00003477810975),
+        (gpw.D3(becke_johnson=True), -0.00012473610762),
+        (gpw.D3(becke_johnson=True, three_body=True), -0.00012477076765),
+        # dftd4 4.3.1 get_dispersion, neutral periodic EEQ, PBE rational
+        # damping, s9 = 0/1, pair/triple/CN cutoffs 60/40/30 Bohr.
+        (gpw.D4(), -0.000107548546909816),
+        (gpw.D4(three_body=True), -0.000107549113931677),
+        # Direct 50 Å lattice sums (one cross pair and two half self sums).
+        # Tkatchenko & Scheffler PRL 102, 073005 (2009), C6=6.5, R0=3.1, sR=.94, d=20.
+        (gpw.TS(), -0.0000684862952932749),
+        # Yan et al. PRA 54, 2824 (1996) H-H C6,8,10 = 6.4990267, 124.3991,
+        # 3285.828 a.u. with BJ damping a1=.4283, a2=2.469 Å.
+        (gpw.XDM(), -0.00019698648064063),
+        # libMBD 0.16.0 cmbd_mbd_scs_energy, rsSCS, unit volumes, beta=.83,
+        # alpha=4.5, C6=6.5, R0=3.1, cluster and shifted periodic mesh.
+        (gpw.MBD(), -0.00015035265138863),
+        (gpw.MBD(k_mesh=(2, 2, 2)), -0.000168212819170982),
+    ],
+)
+def test_bands_geometry_dispersion(h, model, shift):
+    frame = hydrogen()
+    bohr = 1 / 1.8897261245650618
+    frame.box = molpy.Box.ortho([12 * bohr, 11 * bohr, 10 * bohr])
+    xyz = np.array([[5.45, 5.15, 4.4], [6.55, 5.65, 4.8]])
+    for axis, positions in zip("xyz", xyz.T, strict=True):
+        frame["atoms"][axis][:] = positions * bohr
+
+    method = atv.gpw.GpwDft([h], 320, "PBE")
+    method.set_grid(1)
+    method.set_local_pp_on_grid(False)
+    method.set_convergence(1e-11, residual=1e-11)
+    method.set_eps_default(1e-10)
+    method.set_max_iter(200)
+    method.set_dispersion(model)
+    method.build(frame)
+    bands = atv.gpw.Bands()
+    points = [(i / 22, 0, 0) for i in range(12)]
+    bands.set_path(points)
+    bands.set_n_bands(4)
+    on = bands.compute(method, frame)
+    dispersion = method.last_result.e_disp
+    method.set_dispersion(None)
+    method.build(frame)
+    off = bands.compute(method, frame)
+    assert on.scf_converged and off.scf_converged
+    assert method.last_result.e_disp == 0
+    assert dispersion != 0
+    assert on.energy_ha - off.energy_ha == pytest.approx(dispersion, abs=1e-10, rel=0)
+    # Resolve even the 5.67e-10 Ha three-body increment in D4.
+    assert on.energy_ha - off.energy_ha == pytest.approx(shift, abs=1e-10, rel=0)
+    assert off.energy_ha == pytest.approx(_BARE_H2_HA, abs=1e-5, rel=0)
+    assert on.energy_ha == pytest.approx(_BARE_H2_HA + shift, abs=1e-5, rel=0)
+    np.testing.assert_array_equal(on.kfrac, points)
+    np.testing.assert_array_equal(off.kfrac, points)
+    levels = np.array(on.eigenvalues_ha)
+    assert levels.shape == (12, 4)
+    np.testing.assert_allclose(levels, off.eigenvalues_ha, atol=1e-10, rtol=0)
+    np.testing.assert_allclose(
+        [on.e_vbm_ha, on.e_cbm_ha, on.gap_ha], [off.e_vbm_ha, off.e_cbm_ha, off.gap_ha], atol=1e-10, rtol=0
+    )
+    # CP2K BAND_STRUCTURE .bs Energy [eV], Gamma-X, NPOINTS 11,
+    # ADDED_MOS 3. All four D3 runs gave the same spectrum as the bare cell.
+    # Align once on the occupied Gamma level, retaining the dispersion along k.
+    ev = np.array(
+        [
+            [-10.49775227, 3.03716518, 14.79322850, 33.21475760],
+            [-10.49774367, 3.03678032, 14.79338685, 33.21420784],
+            [-10.49771858, 3.03565695, 14.79384903, 33.21260323],
+            [-10.49767902, 3.03388620, 14.79457751, 33.21007407],
+            [-10.49762819, 3.03161167, 14.79551317, 33.20682567],
+            [-10.49757019, 3.02901777, 14.79658010, 33.20312157],
+            [-10.49750973, 3.02631472, 14.79769180, 33.19926207],
+            [-10.49745171, 3.02372150, 14.79875821, 33.19555985],
+            [-10.49740082, 3.02144812, 14.79969299, 33.19231462],
+            [-10.49736120, 3.01967862, 14.80042053, 33.18978891],
+            [-10.49733606, 3.01855621, 14.80088199, 33.18818693],
+            [-10.49732744, 3.01817171, 14.80104006, 33.18763816],
+        ]
+    )
+    np.testing.assert_allclose(levels - levels[0, 0], (ev - ev[0, 0]) / 27.2113838565563, atol=1e-5, rtol=0)
+
+
 @pytest.mark.parametrize("grid_local", [True, False])
 def test_spectral_mesh_snapshot(h, grid_local):
     from atomiverse.gpw import Bands, Dos
@@ -597,6 +695,168 @@ def test_occupied_only_spectral_edges(h, polarized):
         assert result.gap_ha == 0
 
 
+def periodic_hydrogen(xyz, box):
+    bohr = 1 / 1.8897261245650618
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    frame.box = molpy.Box(molpy.core.Cell.matrix(np.diag(box) * bohr))
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.ones(len(xyz), dtype=np.uint32))
+    atoms.insert("mass", np.full(len(xyz), 1.008))
+    for axis, positions in zip("xyz", xyz.T, strict=True):
+        atoms.insert(axis, positions * bohr)
+    frame["atoms"] = atoms
+    return frame
+
+
+# PySCF 2.15.1, periodic KRKS/KUKS PBE, DZV-GTH-PADE contractions from
+# BASIS_SET, GTH-PBE-q1, 8 Bohr cube, 45^3 FFTDF, exxdiv=None. Same
+# positions (Bohr), thresholds, fixed occupations and full k meshes below.
+# e_tot, e_corr_os, e_corr_ss and minimum direct gaps by spin [Ha].
+# KMP2.kernel with KS energies, no frozen orbitals. For KUKS, k2gamma
+# without refitting, UMP2.kernel with FFTDF integrals on (45*K,45,45),
+# then divide both correlation components by K.
+@pytest.mark.parametrize(
+    "n, nk, energy, os, ss, gaps",
+    [
+        (4, 0, -2.33005727373046, -0.05174107477900, -0.00024740355945, ()),
+        (4, 1, -2.33005727373046, -0.05174107477900, -0.00024740355945, (0.4499291526,)),
+        (4, 3, -2.32629270128148, -0.05769520582463, -0.00042988143963, (0.4301231380,)),
+        (3, 0, -1.66923047925199, -0.02654115171777, -0.00005670430368, ()),
+        (3, 1, -1.66923047925199, -0.02654115171777, -0.00005670430368, (0.3890996500, 0.3519276018)),
+        (3, 3, -1.66510447981826, -0.02999501305868, -0.00022807556160, (0.3504659243, 0.3338155513)),
+    ],
+)
+def test_mp2_periodic_hydrogen(h, n, nk, energy, os, ss, gaps):
+    xyz = np.array([[2, 2, 2], [3.3, 2.4, 2.2], [5.2, 5.1, 4.7], [6.3, 5.6, 5.1]])[:n]
+    frame = periodic_hydrogen(xyz, [8, 8, 8])
+    method = GpwDft([h], 320, "PBE")
+    if n == 3:
+        method.set_spin(2, 1)
+    if nk:
+        points = [(0, 0, 0), (1 / 3, 0, 0), (-1 / 3, 0, 0)]
+        method.set_k_points(KPointList(points[:nk], weights=[1] * nk))
+    method.set_convergence(1e-10, residual=1e-10)
+    method.set_eps_default(1e-11)
+    method.set_max_iter(200)
+    method.build(frame)
+    scf = method.calc_energy(frame)
+    assert scf.converged
+    if n == 3:
+        assert (method.n_alpha, method.n_beta) == (2, 1)
+    else:
+        assert method.n_occ == 2
+    for levels, occ, gap in zip((scf.eps_k, scf.eps_k_beta), (2, 1), gaps, strict=False):
+        assert np.shape(levels) == (nk, 2 * n)
+        assert min(row[occ] - row[occ - 1] for row in levels) == pytest.approx(gap, abs=1e-5)
+    result = method.mp2()
+    assert result.ri and result.n_kpts == nk
+    assert (result.n_occ, result.n_virt) == ((3, 9) if n == 3 else (2, 6))
+    assert result.e_scf == scf.energy_ha
+    assert result.e_scf == pytest.approx(energy, abs=1e-5)
+    assert result.e_corr_os == pytest.approx(os, abs=1e-5)
+    assert result.e_corr_ss == pytest.approx(ss, abs=1e-5)
+    assert result.e_corr == pytest.approx(os + ss, abs=1e-5)
+    assert result.e_total == pytest.approx(energy + os + ss, abs=1e-5)
+    if nk:
+        with pytest.raises(ValueError, match="ri = true"):
+            method.mp2(ri=False)
+    if not nk:
+        assert method.mp2(max_virt=1).n_virt == (2 if n == 3 else 1)
+        for x, y in [(1, 0), (0, 1), (0, 0), (1.2, 1 / 3)]:
+            scaled = method.mp2(os_scale=x, ss_scale=y)
+            assert scaled.e_corr_os == pytest.approx(result.e_corr_os, abs=1e-12)
+            assert scaled.e_corr_ss == pytest.approx(result.e_corr_ss, abs=1e-12)
+            assert scaled.e_corr == pytest.approx(x * result.e_corr_os + y * result.e_corr_ss, abs=1e-12)
+            assert scaled.e_corr == pytest.approx(x * os + y * ss, abs=1e-5)
+            assert scaled.e_total == pytest.approx(energy + x * os + y * ss, abs=1e-5)
+
+
+def test_mp2_snapshot_and_scales(h):
+    frame = hydrogen()
+    method = GpwDft([h], 80, "PBE")
+    with pytest.raises(RuntimeError, match="build"):
+        method.mp2()
+    method.build(frame)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.mp2()
+    scf = method.calc_energy(frame)
+    assert scf.converged
+    energy = frame.meta["energy"]
+    result = method.mp2()
+    assert isinstance(result, gpw.GpwMp2Result)
+    assert result.ri and result.n_kpts == 0
+    assert (result.n_occ, result.n_virt) == (1, 3)
+    assert result.e_scf == scf.energy_ha
+    assert result.e_corr < 0
+    saved = result.e_total
+    with pytest.raises(AttributeError):
+        result.e_corr = 0
+    direct = method.mp2(ri=False)
+    assert not direct.ri
+    assert direct.e_corr == pytest.approx(result.e_corr, abs=1e-12, rel=1e-12)
+    assert method.mp2(max_virt=1).n_virt == 1
+    assert method.mp2(os_scale=0, ss_scale=0).e_total == result.e_scf
+    assert frame.meta["energy"] == energy
+    frame["atoms"]["x"][0] += 0.02
+    assert method.calc_energy(frame).converged
+    assert method.mp2().e_total != saved
+    del method
+    assert result.e_total == saved
+
+
+def test_mp2_rejects_invalid_parameters(h):
+    frame = hydrogen()
+    method = GpwDft([h], 80, "PBE")
+    method.build(frame)
+    for value in (np.nan, np.inf, -np.inf):
+        with pytest.raises(ValueError, match="finite"):
+            method.mp2(os_scale=value)
+        with pytest.raises(ValueError, match="finite"):
+            method.mp2(ss_scale=value)
+    for cap in (0, -1):
+        with pytest.raises(ValueError, match="max_virt"):
+            method.mp2(max_virt=cap)
+    method.set_orbital_transformation(True)
+    method.build(frame)
+    with pytest.raises(ValueError, match="OT"):
+        method.mp2()
+
+
+def test_mp2_requires_current_reference(h):
+    frame = hydrogen()
+    method = GpwDft([h], 80, "PBE")
+    method.build(frame)
+    assert method.calc_energy(frame).converged
+    method.set_eps_default(1e-10)
+    method.set_max_iter(1)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.mp2()
+    frame.box = molpy.Box.cube(7.0)
+    method.build(frame)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.mp2()
+    assert not method.calc_energy(frame).converged
+    with pytest.raises(RuntimeError, match="converged"):
+        method.mp2()
+    method.set_max_iter(200)
+    assert method.calc_energy(frame).converged
+    frame["atoms"]["atomic_number"][0] = 8
+    with pytest.raises(ValueError, match="Atomic numbers changed"):
+        method.calc_energy(frame)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.mp2()
+    frame["atoms"]["atomic_number"][0] = 1
+    assert method.calc_energy(frame).converged
+    assert method.mp2().e_corr < 0
+    for axis in "xyz":
+        frame["atoms"][axis][1] = frame["atoms"][axis][0]
+    with pytest.raises(ValueError, match="coincident charged sites"):
+        method.calc_energy(frame)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.mp2()
+
+
 @pytest.mark.parametrize(
     "extra, e_scf, e_corr",
     [
@@ -609,17 +869,7 @@ def test_direct_rpa_periodic_hydrogen(h, extra, e_scf, e_corr):
     # Total energy and RI-RPA energy, Γ, CORE_PPL GRID, 320 Ry throughout.
     # Coulomb metric, RI_63_7_7_7_0_0_0_0_4.6e-07, 32 Clenshaw-Curtis nodes.
     xyz = np.array([[5.45, 5.15, 4.4], [6.55, 5.65, 4.8], *extra])
-    bohr = 1 / 1.8897261245650618
-    frame = molpy.Frame()
-    frame.meta["units_style"] = "electronic"
-    frame.box = molpy.Box(molpy.core.Cell.matrix(np.diag([12, 11, 10]) * bohr))
-    atoms = molpy.Block()
-    atoms.insert("atomic_number", np.ones(len(xyz), dtype=np.uint32))
-    atoms.insert("mass", np.full(len(xyz), 1.008))
-    for axis, positions in zip("xyz", xyz.T, strict=True):
-        atoms.insert(axis, positions * bohr)
-    frame["atoms"] = atoms
-
+    frame = periodic_hydrogen(xyz, [12, 11, 10])
     method = GpwDft([h], 320, "PBE")
     method.set_convergence(1e-11, residual=1e-11)
     method.set_eps_default(1e-10)
@@ -698,7 +948,8 @@ def test_direct_rpa_rejects_failed_cell_change(h):
         method.direct_rpa()
 
 
-def test_direct_rpa_rejects_smearing(h):
+@pytest.mark.parametrize("correlation", ["direct_rpa", "mp2"])
+def test_correlation_rejects_smearing(h, correlation):
     frame = hydrogen()
     method = GpwDft([h], 80, "PBE")
     method.set_k_points(KPointList([(0, 0, 0)], weights=[1.0]))
@@ -707,7 +958,7 @@ def test_direct_rpa_rejects_smearing(h):
     result = method.calc_energy(frame)
     assert result.converged and 0 < result.f_k[0][0] < 2
     with pytest.raises(ValueError, match="fixed occupations"):
-        method.direct_rpa()
+        getattr(method, correlation)()
 
 
 def test_isolated_multigrid(h):

@@ -157,8 +157,13 @@ SDK = _cpp.PairSDK
 Colloid = _cpp.PairColloid
 #: Additive explicit three-body water correction for consecutive O,H,H tags.
 E3B = _cpp.PairE3B
+
+#: LocalDensity(windows) sums tabulated site energies over type-selective neighbor densities.
+LocalDensity = _cpp.PairLocalDensity
 #: Linear or cubic spline lookup of energy and F/r on a squared-distance grid.
 Table = _cpp.PairTable
+#: Ordered triplet grids with nearest-sample energy and six independent force coefficients.
+ThreeBodyTable = _cpp.ThreeBodyTable
 
 #: Scaled Uhlenbeck–Ford reference fluid with a strict cutoff.
 UhlenbeckFord = _cpp.PairUhlenbeckFord
@@ -167,6 +172,10 @@ UhlenbeckFord = _cpp.PairUhlenbeckFord
 #: ``cpu::PairMorse(D [energy], alpha [1/length], r0 [length], cutoff [length])``. Install a neighbor
 #: list covering the cutoff for bulk systems.
 Morse = _cpp.PairMorse
+
+#: Morse well with the tangent subtracted at each cutoff. Supply D, alpha, r0 and cutoff
+#: or a complete table of zero-based type pairs and a default cutoff.
+MorseSmoothLinear = _cpp.PairMorseSmoothLinear
 
 #: Buckingham U = A e^{−r/ρ} − C/r⁶, shifted at the cutoff —
 #: ``cpu::PairBuck(A [energy], rho [length], C [energy·length⁶],
@@ -258,11 +267,14 @@ __all__ = [
     "LJSmooth",
     "LJSoft",
     "LJTypeCoeff",
+    "LocalDensity",
     "MieCut",
     "Morse",
+    "MorseSmoothLinear",
     "PimInducedDipole",
     "R4TypeCoeff",
     "Table",
+    "ThreeBodyTable",
     "UhlenbeckFord",
     "Yukawa",
 ]
