@@ -113,6 +113,7 @@ namespace
 // PySCF 2.15.1, neutral triplet O2·(H2O)2, Cartesian 6-31G, no symmetry or RI.
 // Angstrom coordinates times 1.8897261245650618 Bohr/Å. UHF MINAO, full ERIs,
 // conv_tol=1e-11, conv_tol_grad=1e-10, CDIIS errors scaled by 1e5.
+// NORMALIZE_GTO=False keeps the tabulated 6-31G contraction scale used by the AO integrals.
 // sf_uhf.npy stores mo_coeff (column major), mo_energy and mo_occ per spin.
 void check_low_roots(bool tda, const std::array<double, 5>& expected)
 {
