@@ -70,6 +70,28 @@ TEST_F(UccsdCycle, UpdateDressesFockOnlyForDoubles)
     EXPECT_EQ(cycle.amplitudes[0], (std::vector<double>{-0.75, 0., 2.25}));
 }
 
+TEST_F(UccsdCycle, UpdateContractsOppositeSpinTransfers)
+{
+    for (int p = 0; p < 2; ++p)
+    {
+        for (int r = 0; r < 2; ++r)
+            ints.ERI(p, 1 - p, r, 1 - r) = 0.5;
+    }
+    internal::UccsdCycle cycle(ints.view(), det, 0., 0);
+    auto& sol = cycle.solution;
+    sol.t1(0, 0) = 1.;
+    sol.t1(1, 1) = 2.;
+    sol.t2(0, 1, 0, 1) = sol.t2(1, 0, 1, 0) = 3.;
+    sol.t2(1, 0, 0, 1) = sol.t2(0, 1, 1, 0) = -3.;
+    cycle.update();
+    // Gauss and Stanton, Table III. The odd-virtual integrals vanish.
+    // Equal spin transfer gives 3 * (1/2 * 3/2) - 1/2. Opposite
+    // transfers give (-3) * (-1/2) * (-3/2 - 2) in both orientations.
+    EXPECT_DOUBLE_EQ(cycle.ring(0, 0, 1, 1), 1.75);
+    EXPECT_DOUBLE_EQ(cycle.ring(0, 1, 1, 0), -5.25);
+    EXPECT_DOUBLE_EQ(cycle.ring(1, 0, 0, 1), -5.25);
+}
+
 TEST_F(UccsdCycle, UpdateContractsOneHolePairAgainstFourParticlePairs)
 {
     RealMatrix orbitals = xt::eye<double>(3);

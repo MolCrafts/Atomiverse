@@ -857,13 +857,15 @@ ATV_PERF_CASE(s, {"scf.ueom-ip-ccsd-cpu",
         session.check_invariant("spectrum", valid ? 0. : 1., 0., "1",
                                 "Four ordered roots with normalized residuals below 1e-9 Ha");
         session.metric("first_ip", first_ip, "eV");
-        if (count == 5)
+        if (count == 5 || count == 6)
         {
-            constexpr double roots[] = {8.830492624597817, 8.830492624654415, 9.423793153478936, 9.423793153486454};
+            constexpr double roots[][4] = {
+                {8.830492624597817, 8.830492624654415, 9.423793153478936, 9.423793153486454},
+                {8.635868484025329, 8.635868484181326, 9.100963937055528, 9.100963937087533}};
             for (int k = 0; k < 4; ++k)
             {
-                session.check_oracle("ip_" + std::to_string(k + 1), e.at(k), roots[k], 1e-5, 0., "eV",
-                                     "PySCF 2.15.1, (H2O)5+");
+                session.check_oracle("ip_" + std::to_string(k + 1), e.at(k), roots[count - 5][k], 1e-5, 0., "eV",
+                                     "PySCF 2.15.1, (H2O)" + std::to_string(count) + "+");
             }
         }
     });

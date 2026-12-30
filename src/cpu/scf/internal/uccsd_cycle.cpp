@@ -272,16 +272,42 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
     Foo_doubles.resize(solution.foo.shape());
     tau_h.resize(solution.t2.shape());
     ladder.resize(excitations.size());
-    for (auto* block : {&left, &right, &ring, &interaction})
-        block->resize(solution.ovov.shape());
+    ring.resize(solution.ovov.shape());
+    hole_term.resize({Nv, No * Nv});
+    particle_term.resize({Nv * Nv, No});
     for (int m = 0; m < no; ++m)
     {
         for (int e = 0; e < nv; ++e)
+            sectors[1 + (m >= na) - (e >= nva)].pairs.emplace_back(m, e);
+    }
+    singles_in.resize(sectors[1].pairs.size());
+    singles_out.resize(singles_in.size());
+    for (int d = 0; d < 3; ++d)
+    {
+        auto& block = sectors[d];
+        const auto& opposite = sectors[2 - d].pairs;
+        const auto rows = block.pairs.size();
+        const auto cols = opposite.size();
+        if (rows == 0 || cols == 0)
+            continue;
+        block.bare.resize({rows, rows});
+        block.dressed.resize({rows, rows});
+        block.interaction.resize({rows, cols});
+        block.doubles.resize({cols, rows});
+        block.singles.resize({cols, rows});
+        block.product.resize({cols, rows});
+        for (size_t p = 0; p < rows; ++p)
         {
-            for (int n = 0; n < no; ++n)
+            const auto [m, e] = block.pairs[p];
+            for (size_t q = 0; q < rows; ++q)
             {
-                for (int f = 0; f < nv; ++f)
-                    interaction(m, e, n, f) = solution.oovv(m, n, e, f);
+                const auto [j, b] = block.pairs[q];
+                block.bare(p, q) = solution.ovov(m, b, j, e);
+            }
+            for (size_t q = 0; q < cols; ++q)
+            {
+                const auto [n, f] = opposite[q];
+                block.interaction(p, q) = solution.oovv(m, n, e, f);
             }
         }
     }
@@ -376,8 +402,23 @@ void UccsdCycle::update()
                 Fvv.data(), nv);
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, no, no, nv * ov, 0.5, oovv.data(), nv * ov, tau_h.data(),
                 nv * ov, 1., Foo.data(), no);
-    std::copy_n(fov.data(), ov, Fme.data());
-    cblas_dgemv(CblasRowMajor, CblasNoTrans, ov, ov, 1., interaction.data(), ov, t1.data(), 1, 1., Fme.data(), 1);
+    // Only spin-preserving singles enter Fme.
+    const auto& neutral = sectors[1];
+    const auto nph = static_cast<int>(neutral.pairs.size());
+    for (int p = 0; p < nph; ++p)
+    {
+        const auto [i, a] = neutral.pairs[p];
+        singles_in[p] = t1(i, a);
+        singles_out[p] = fov(i, a);
+    }
+    cblas_dgemv(CblasRowMajor, CblasNoTrans, nph, nph, 1., neutral.interaction.data(), nph, singles_in.data(), 1, 1.,
+                singles_out.data(), 1);
+    Fme.fill(0.);
+    for (int p = 0; p < nph; ++p)
+    {
+        const auto [i, a] = neutral.pairs[p];
+        Fme(i, a) = singles_out[p];
+    }
 
     // ── W intermediates ──────────────────────────────────────────
 
@@ -447,71 +488,76 @@ void UccsdCycle::update()
                     v);
     }
 
-    // Wmbej: eris_ovvo(m,b,e,j) = -ovov(m,b,j,e)
+    // W[me,jb] conserves spin transfer. Contract the two terms linear
+    // in T1 for a fixed m, then gather only the allowed (e,j,b) entries.
+    // The row counters follow the same (m,e) order as the pair lists.
+    std::array<size_t, 3> row{};
     for (int m = 0; m < no; ++m)
     {
-        for (int b = 0; b < nv; ++b)
+        cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, ov, no, 1., t1.data(), nv, &ooov(m, 0, 0, 0), ov, 0.,
+                    hole_term.data(), ov);
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, nv * nv, no, nv, 1., &ovvv(m, 0, 0, 0), nv, t1.data(), nv,
+                    0., particle_term.data(), no);
+        for (int d = 0; d < 3; ++d)
         {
-            for (int e = 0; e < nv; ++e)
+            auto& block = sectors[d];
+            if (sectors[2 - d].pairs.empty())
+                continue;
+            auto& p = row[d];
+            while (p < block.pairs.size() && block.pairs[p].first == m)
             {
-                for (int j = 0; j < no; ++j)
+                const int e = block.pairs[p].second;
+                for (size_t q = 0; q < block.pairs.size(); ++q)
                 {
-                    double s = -ovov(m, b, j, e);
-                    for (int f = 0; f < nv; ++f)
-                        s += t1(j, f) * ovvv(m, b, e, f);
-                    // - einsum('nb,mnej->mbej', t1, eris_oovo)
-                    // eris_oovo(m,n,e,j) = -ooov(m,n,j,e)
-                    for (int n = 0; n < no; ++n)
-                        s -= t1(n, b) * (-ooov(m, n, j, e));
+                    const auto [j, b] = block.pairs[q];
+                    block.dressed(p, q) = hole_term(b, j * nv + e) + particle_term(b * nv + e, j) - block.bare(p, q);
+                }
+                ++p;
+            }
+        }
+    }
 
-                    right(m, e, j, b) = s;
-                }
-            }
-        }
-    }
-    // W[me,jb] -= <mn||ef> (t2[jn,fb]/2 + t1[jf] t1[nb]).
-    for (int j = 0; j < no; ++j)
+    // For r pairs of transfer d and c of -d, G[me,nf] is r x c.
+    // T[ia,me] = t_im^ae and S[ia,me] = t_i^e t_m^a are c x r.
+    // Pair exchange leaves both unchanged, so W += G (T/2 - S).
+    // R = T W + S V costs O(c r^2) per sector, V[me,jb] = <mb||je>.
+    for (int d = 0; d < 3; ++d)
     {
-        for (int b = 0; b < nv; ++b)
+        auto& block = sectors[d];
+        const auto& opposite = sectors[2 - d].pairs;
+        const int r = static_cast<int>(block.pairs.size());
+        const int c = static_cast<int>(opposite.size());
+        if (r == 0 || c == 0)
+            continue;
+        for (int p = 0; p < c; ++p)
         {
-            for (int n = 0; n < no; ++n)
+            const auto [i, a] = opposite[p];
+            for (int q = 0; q < r; ++q)
             {
-                for (int f = 0; f < nv; ++f)
-                    left(j, b, n, f) = 0.5 * t2(j, n, f, b) + t1(j, f) * t1(n, b);
+                const auto [m, e] = block.pairs[q];
+                const double t = t2(i, m, a, e);
+                const double s = t1(i, e) * t1(m, a);
+                block.doubles(p, q) = t;
+                block.singles(p, q) = s;
+                block.product(p, q) = 0.5 * t - s;
+            }
+        }
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, r, r, c, 1., block.interaction.data(), c,
+                    block.product.data(), r, 1., block.dressed.data(), r);
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, c, r, r, 1., block.doubles.data(), r,
+                    block.dressed.data(), r, 0., block.product.data(), r);
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, c, r, r, 1., block.singles.data(), r, block.bare.data(),
+                    r, 1., block.product.data(), r);
+        for (int p = 0; p < c; ++p)
+        {
+            const auto [i, a] = opposite[p];
+            for (int q = 0; q < r; ++q)
+            {
+                const auto [j, b] = block.pairs[q];
+                ring(i, a, j, b) = block.product(p, q);
             }
         }
     }
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ov, ov, ov, -1., interaction.data(), ov, left.data(), ov, 1.,
-                right.data(), ov);
-    for (int i = 0; i < no; ++i)
-    {
-        for (int a = 0; a < nv; ++a)
-        {
-            for (int m = 0; m < no; ++m)
-            {
-                for (int e = 0; e < nv; ++e)
-                    left(i, a, m, e) = t2(i, m, a, e);
-            }
-        }
-    }
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, ov, ov, ov, 1., left.data(), ov, right.data(), ov, 0.,
-                ring.data(), ov);
-    for (int i = 0; i < no; ++i)
-    {
-        for (int a = 0; a < nv; ++a)
-        {
-            for (int m = 0; m < no; ++m)
-            {
-                for (int e = 0; e < nv; ++e)
-                {
-                    left(i, a, m, e) = t1(i, e) * t1(m, a);
-                    right(i, a, m, e) = ovov(i, e, m, a);
-                }
-            }
-        }
-    }
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, ov, ov, ov, 1., left.data(), ov, right.data(), ov, 1.,
-                ring.data(), ov);
     for (int a = 0; a < nv; ++a)
         Fvv(a, a) -= eps_so[no + a];
     for (int i = 0; i < no; ++i)

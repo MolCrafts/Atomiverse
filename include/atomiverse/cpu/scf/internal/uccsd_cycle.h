@@ -29,7 +29,18 @@ struct UccsdCycle
 
     std::vector<Excitation> excitations;
     xt::xtensor<double, 2> Fvv, Foo, Fme, Fvv_doubles, Foo_doubles;
-    xt::xtensor<double, 4> tau_h, left, right, ring, interaction;
+    xt::xtensor<double, 4> tau_h, ring;
+
+    // Rows (m,e) of W have fixed spin(m) - spin(e). T2 couples
+    // opposite transfers, whose dimensions can differ for a UHF reference.
+    struct RingSector
+    {
+        std::vector<std::pair<int, int>> pairs;
+        xt::xtensor<double, 2> interaction, bare, dressed, doubles, singles, product;
+    };
+    std::array<RingSector, 3> sectors{};
+    xt::xtensor<double, 2> hole_term, particle_term;
+    std::vector<double> singles_in, singles_out;
 
     // Independent occupied and virtual pairs in the order of the doubles.
     struct Ladder
