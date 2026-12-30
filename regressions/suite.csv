@@ -293,3 +293,4 @@ md.electrode-aspc,electrodes/charge-aspc-predictor
 md.electrode-cg,electrodes/const-pot-cg
 potentials.improper-umbrella,force-fields/umbrella-improper
 scf.ueom-ea-ccsd,excited-states/unrestricted-eom-ea-ccsd
+scf.rohf-stability,hartree-fock/hf-stability-analysis

@@ -19,6 +19,7 @@ namespace ATV::cpu::scf
 {
 
 struct SCFInitialGuess;
+class ROHF;
 class UHF;
 
 /// @brief Nuclear Hessian beside a mean-field method. Not a member of it.
@@ -129,6 +130,35 @@ class Stability
 
   private:
     const Method* mf_ = nullptr;
+};
+
+/// @brief Internal stability of a real restricted open-shell determinant.
+struct ROHFStabilityResult
+{
+    double internal_eigenvalue; ///< Lowest shared spatial rotation curvature [Ha].
+
+    /// @brief Test the lowest curvature against the numerical zero threshold.
+    /// @return True for a curvature of at least −1e-5 Ha.
+    [[nodiscard]] bool internal_stable() const { return internal_eigenvalue >= -1e-5; }
+};
+
+/// @brief Analyze the latest converged ROHF determinant without rotating its orbitals.
+template <>
+class Stability<ROHF>
+{
+  public:
+    /// @brief Bind a restricted open-shell reference.
+    /// @param mf Method that must outlive this analysis.
+    explicit Stability(const ROHF& mf) : mf_(mf) {}
+
+    /// @brief Search all real shared rotations between different occupation classes.
+    /// @return Internal minimum [Ha] in the unweighted spatial rotation metric.
+    /// @throws std::runtime_error Without a converged SCF or if Davidson fails.
+    /// @throws std::invalid_argument For unsupported Hamiltonians or empty rotation spaces.
+    [[nodiscard]] ROHFStabilityResult run() const;
+
+  private:
+    const ROHF& mf_;
 };
 
 /// @brief Lowest Seeger–Pople curvatures of a real unrestricted determinant [Hartree].

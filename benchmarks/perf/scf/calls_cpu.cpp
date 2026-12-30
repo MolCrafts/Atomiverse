@@ -425,6 +425,48 @@ ATV_CALL("hf-stability", waters, 8, {
     const auto hf = solved(rhf(), frame);
     return Stability{hf}.run().internal_eigenvalue;
 });
+// atv_perf run --case scf.rohf-stability-cpu --size 8 --threads 1 --warmup 1 --repeats 1
+// Triplet O2 + 8 waters, 26 atoms, 220 spherical def2-SVP AOs. SCF excluded, one root at 1e-7 Ha residual.
+// AMD EPYC 9655, one thread, best of five alternating samples after warm-up. Native 5.72282 s,
+// Python 5.67411 s, PySCF 2.15.1 rohf_stability 71.2680 s (tol 1e-14, space 80, 500 cycles, lindep 1e-20).
+ATV_PERF_CASE(s, {"scf.rohf-stability-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Real internal curvature of triplet O2 beside a def2-SVP water chain",
+                  {"default"}})
+{
+    const int count = s.size(8);
+    if (count < 1)
+        throw UsageError("--size must be at least one water");
+    auto frame = oxygen(count);
+    const auto [up, down] = triplet(frame);
+    ROHF mf(BasisSet::Def2SVP, up, down);
+    mf.set_init_guess(InitGuess::MINAO);
+    mf.set_max_iter(200);
+    mf.set_convergence(1e-11, 1e-8);
+    mf.set_damping(0.);
+    mf.set_diis(12, 1);
+    mf.set_max_memory_mb(4000.);
+    if (s.threads() > 0)
+        mf.set_threads(s.threads());
+    mf.calc_energy(frame);
+    double root = 0.;
+    const auto sample = [&] { root = Stability<ROHF>(mf).run().internal_eigenvalue; };
+    s.warmup(sample);
+    s.measure(1, "call", sample);
+    s.metric("internal", root, "Ha");
+    if (count == 8)
+    {
+        s.check_oracle("internal", root, -0.02457532142712276, 1e-6, 0., "Ha",
+                       "PySCF 2.15.1 rohf_stability, spherical def2-SVP, one root, residual 1e-7 Ha");
+    }
+    else
+    {
+        s.check_invariant("repeat", root - Stability<ROHF>(mf).run().internal_eigenvalue, 1e-7, "Ha",
+                          "Repeated analysis leaves the reference unchanged");
+    }
+}
+
 ATV_CALL("rhf-gradient", waters, 16, { return magnitude(rhf().calc_forces(frame).forces); });
 // atv_perf run --case scf.rhf-ri-jk-cpu --size 12 --threads 1 --warmup 0 --repeats 1
 // 12 waters, def2-SVP, AMD EPYC 9655, best of five after warm-up. Native 8.10969 s, Python 8.33759 s,

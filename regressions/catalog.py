@@ -660,6 +660,17 @@ def _spin_flip(frame, solver, count):
     return solver(mf).solve(count).energy_ev[-1]
 
 
+def _rohf_stability(frame):
+    """Minimum internal curvature as a scalar in eV for the symmetry checks."""
+    mf = atv.scf.ROHF("STO-3G", 9, 7)
+    mf.set_init_guess("minao")
+    mf.set_diis(12, start=1)
+    mf.set_damping(0.0)
+    mf.set_convergence(1e-13, residual=1e-11)
+    mf.calc_energy(frame)
+    return atv.scf.Stability(mf).run().internal_eigenvalue * HARTREE
+
+
 def _uhf_stability(frame):
     """Internal curvature [eV]. Its differences test scalar symmetry and give no molecular forces."""
     mf = atv.scf.UHF("STO-3G", 5, 4, charge=1, max_iter=200)
@@ -2340,6 +2351,7 @@ METHODS = [
     ), energy_only(_counterpoise), frozenset({SYMMETRY}), (_HF,)),
     Method("rhf-cdiis", displaced_water_chain, _rhf_cdiis, frozenset({FORCE}), (_HF,)),
     Method("wb97x", water, evaluator(_wb97x), _ISOLATED, (_HF,), grid=3e-4),
+    Method("rohf-stability", _oxygen, energy_only(_rohf_stability), frozenset({SYMMETRY}), (_HF,)),
     Method("uhf-stability", water, energy_only(_uhf_stability), frozenset({SYMMETRY}), (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("ccsd-density", water, energy_only(_ccsd_density), frozenset({SYMMETRY, SIZE}), (_HF,)),

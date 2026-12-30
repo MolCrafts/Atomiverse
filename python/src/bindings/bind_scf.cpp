@@ -2383,6 +2383,18 @@ void bind_scf(nb::module_& m)
         .def_prop_ro("n_beta", [](const MethodHandle<ROHF>& self) { return self.method.n_beta(); });
     bind_single_point(rohf);
 
+    using ROHFStability = ATV::cpu::scf::Stability<ROHF>;
+    using ATV::cpu::scf::ROHFStabilityResult;
+    nb::class_<ROHFStabilityResult>(m, "ROHFStabilityResult", "Lowest real internal ROHF curvature in Hartree.")
+        .def_ro("internal_eigenvalue", &ROHFStabilityResult::internal_eigenvalue)
+        .def_prop_ro("internal_stable", &ROHFStabilityResult::internal_stable);
+    nb::class_<ROHFStability>(m, "ROHFStability", "Internal stability under real shared spatial rotations.")
+        .def(
+            "__init__", [](ROHFStability* self, const MethodHandle<ROHF>& mf) { new (self) ROHFStability(mf.method); },
+            nb::arg("rohf"), nb::keep_alive<1, 2>())
+        .def("run", &ROHFStability::run, nb::call_guard<nb::gil_scoped_release>(),
+             "Analyze the latest converged vacuum ROHF solution with exact J/K. A minimum below -1e-5 Ha is unstable.");
+
     auto bind_casscf = [&m]<class Ref>(const char* name) {
         using CasscfHandle = ReferenceRun<ATV::cpu::scf::CASSCF<Ref>, MethodHandle<Ref>>;
         nb::class_<CasscfHandle>(m, name,
