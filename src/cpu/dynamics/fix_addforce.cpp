@@ -29,7 +29,9 @@ void FixAddForce::launch(const cpu::LaunchContext& ctx)
     AccReal* __restrict fy = f.span(kAtom_fy);
     AccReal* __restrict fz = f.span(kAtom_fz);
 
-    double sx = 0.0, sy = 0.0, sz = 0.0;
+    double sx = 0.0;
+    double sy = 0.0;
+    double sz = 0.0;
     const bool want_force = ctx.forces_requested;
 
 #pragma omp parallel for reduction(+ : sx, sy, sz) schedule(static)
