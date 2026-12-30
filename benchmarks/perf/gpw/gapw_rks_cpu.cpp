@@ -3,6 +3,10 @@
 /// FORCE_PAW, LMAXN0 2, GC_SIMPLE 160 x 302, four grids 600/60 Ry,
 /// EPS_DEFAULT 1e-12, EPSFIT 1e-6, EPSISO 1e-12, EPSRHO0 1e-10,
 /// EPS_SCF 1e-8, EPS_EIGVAL 1e-8, all states.
+/// AMD EPYC 9655 96-Core Processor, eight threads, best of five after warm-up.
+/// Alternate Python GapwRks(600, 1e-8).build and calc_energy (29.2846 s),
+/// CP2K 2026.2 cp2k.psmp -i matched.inp (85.7589 s), and
+/// atv_perf run --case gpw.gapw-rks-cpu --threads 8 --warmup 0 --repeats 1 (32.4407 s).
 #include "../core/perf.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/gpw/gapw_rks.h"
