@@ -55,6 +55,7 @@
 #include "atomiverse/cpu/potentials/pair_lj_pirani.h"
 #include "atomiverse/cpu/potentials/pair_lj_smooth.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
+#include "atomiverse/cpu/potentials/pair_martini3.h"
 #include "atomiverse/cpu/potentials/pair_mie_cut.h"
 #include "atomiverse/cpu/potentials/pair_morse.h"
 #include "atomiverse/cpu/potentials/pair_morse_smooth_linear.h"
