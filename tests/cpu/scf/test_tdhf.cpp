@@ -31,14 +31,17 @@ TEST(ExcitedStatesResult, ConvertsNormalizedWaterSinglets)
     // BSE.kernel("s"), init_ntri=10, residue_thresh=1e-18: exci [Ha], X,Y
     // in a*n_occ+i order. get_oscillator_strength() returns dipoles and f.
     atv_test::Reference pins("water_bse_moments");
-    RealMatrix coefficients, orbital;
+    RealMatrix coefficients;
+    RealMatrix orbital;
     pins(coefficients, orbital);
     const SlaterDeterminant det(coefficients, xt::view(orbital, xt::all(), 0), {1., 1., 1., 1., 1., 0., 0.}, 5);
     const cpu::scf::internal::IntegralWorkspace ints{atv_test::scf::make_h2o(), BasisSet::STO3G};
     for (bool tda : {false, true})
     {
         cpu::scf::internal::TDHFPack::Roots roots;
-        RealMatrix omega, moments, strengths;
+        RealMatrix omega;
+        RealMatrix moments;
+        RealMatrix strengths;
         pins(omega, roots.X, roots.Y, moments, strengths);
         roots.omega = xt::view(omega, xt::all(), 0);
         const auto result =

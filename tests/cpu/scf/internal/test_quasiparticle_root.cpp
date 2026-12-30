@@ -4,6 +4,8 @@
 
 #include <cmath>
 #include <limits>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -39,11 +41,16 @@ TEST(SolveQuasiparticle, ReproducesWaterScreeningLevels)
     // 1e-11/1e-9, all ten dRPA modes. GWExact.kernel, eta=1e-8:
     // HF energies, eps_m +/- Omega_s, squared tdm[s,m,p], mo_energy [Ha].
     atv_test::Reference pins("water_self_energy");
-    ATV::cpu::scf::RealMatrix hf, energies, weights, qp;
+    using ATV::cpu::scf::RealMatrix;
+    RealMatrix hf;
+    RealMatrix energies;
+    RealMatrix weights;
+    RealMatrix qp;
     pins(hf, energies, weights, qp);
     for (std::size_t p = 0; p < hf.shape(0); ++p)
     {
         std::vector<ATV::cpu::scf::internal::SelfEnergyPole> poles;
+        poles.reserve(energies.shape(0));
         for (std::size_t i = 0; i < energies.shape(0); ++i)
             poles.push_back({energies(i, 0), weights(i, p)});
         double root = 0;

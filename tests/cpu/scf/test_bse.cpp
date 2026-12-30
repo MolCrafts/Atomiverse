@@ -77,7 +77,11 @@ TEST(BSE, RootsMatchWaterSinglets)
     atv_test::Reference pins("water_bse_roots");
     for (bool tda : {false, true})
     {
-        RealMatrix plus, minus, energy, x, y;
+        RealMatrix plus;
+        RealMatrix minus;
+        RealMatrix energy;
+        RealMatrix x;
+        RealMatrix y;
         pins(plus, minus, energy, x, y);
         ASSERT_EQ(minus.size() == 0, tda);
         const auto roots = internal::bse_roots(plus, minus, 5, 1e-10);
