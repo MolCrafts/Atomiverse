@@ -33,8 +33,10 @@ potentials.born,force-fields/born-fumi-tosi
 potentials.born-solvent,multiscale/obc-ii-generalized-born-with-ace
 potentials.born-solvent-obc1,multiscale/obc-i-generalized-born-with-ace
 potentials.class2,force-fields/class2-dihedral-with-all-five-cross-groups
+potentials.colloid,force-fields/integrated-colloid-interactions
 potentials.dihedral-charmm,force-fields/charmm-torsion
 potentials.dihedral-multi-harmonic,force-fields/multi-harmonic-torsion-rb
+potentials.dihedral-table-cut,force-fields/angle-tapered-tabulated-dihedral
 potentials.displacement-field,electrodes/constant-d-polarization-feedback
 potentials.dpd,force-fields/dpd
 potentials.e3b,force-fields/e3b-explicit-three-body-water-correction
@@ -71,6 +73,7 @@ scf.basis,hartree-fock/rhf-molecular-energy
 scf.configurations,post-hf/casscf
 scf.d3,
 scf.d4,
+scf.df-uccsd,post-hf/open-shell-df-f12-local-cc
 scf.excited-state,excited-states/cis-tda-analytic-forces
 scf.mp2,post-hf/rmp2
 scf.mp2-analytic,post-hf/mp2-hessian
@@ -117,6 +120,7 @@ scf.romp2,post-hf/romp2
 potentials.lj-phonon-asr,dft/translational-acoustic-sum-rule-for-supercell-ifcs
 potentials.rpmd-triclinic,molecular-dynamics/periodic-lennard-jones-rpmd
 scf.rhf-sto3g-hcl,hartree-fock/molecular-sto-3g-h-through-ar
+scf.rhf-symmetry,hartree-fock/rhf-symmetry-occupations
 md.electrode-xy-images,electrodes/const-pot-bo-cholesky
 potentials.ewald-group-group,force-fields/ewald-group-interaction-energy-and-force
 potentials.pppm-charge-subset,force-fields/pppm-with-charge-threshold-mesh-assignment
@@ -154,10 +158,6 @@ semiempirical.dftb0-periodic,semiempirical/dftb0-periodic
 scf.ubse,excited-states/spin-conserving-bse-g0w0-uhf
 scf.qmmm-electrostatic,multiscale/electrostatic-embedding
 montecarlo.interphase-interchain,sampling/intra-chain-inter-chain-concerted-rotation-for-semicrystalline-interphases
-potentials.colloid,force-fields/integrated-colloid-interactions
-potentials.dihedral-table-cut,force-fields/angle-tapered-tabulated-dihedral
-scf.df-uccsd,post-hf/open-shell-df-f12-local-cc
-scf.rhf-symmetry,hartree-fock/rhf-symmetry-occupations
 potentials.born-solvent-gbn2,multiscale/gbn2-generalized-born-with-ace
 scf.rhf-ir,molecular-dynamics/harmonic-infrared-intensities
 potentials.mode-properties,molecular-dynamics/normal-mode-reduced-masses-and-harmonic-force-constants
