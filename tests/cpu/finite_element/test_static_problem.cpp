@@ -220,6 +220,15 @@ TEST(StaticProblem, RunRejectsLooseNode)
                                           [](Frame& frame) { frame.block("nodes").set_rows(28); });
 }
 
+TEST(StaticProblem, RunRejectsMultipleValuesOrLoadsPerComponent)
+{
+    for (const auto& key : {kDisplacement[0].value, kDisplacement[0].load})
+    {
+        expect_rejects<std::invalid_argument>("one value and load per node",
+                                              [&](Frame& frame) { frame.block("nodes").restride(key.key, 2); });
+    }
+}
+
 TEST(StaticProblem, RunRejectsUnknownHeldNowhere)
 {
     expect_rejects<std::invalid_argument>("no node holds 'uy'", [](Frame& frame) {

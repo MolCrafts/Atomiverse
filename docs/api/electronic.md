@@ -62,6 +62,10 @@ The [Python RHFHessian and UHFHessian example](../user-guide/python.md#gaussian-
 uses `Hessian<RHF>::run(frame)` and `Hessian<UHF>::run(frame)` for the
 unweighted nuclear Hessian in eV/Å². Cartesian and real spherical atomic
 orbitals give the same nuclear indexing, with three rows per atom.
+UHF holds the spin populations fixed. Both dense and iterative solves check
+the coupled residual for each coordinate against `1e-12 * max(1, norm(rhs))`.
+A failed solve, nonfinite matrix or raw asymmetry above 1e-6 Ha/Bohr²
+raises `std::runtime_error` before returning the symmetrized Hessian.
 
 After `rhf.calc_energy(frame)`, use `Stability<RHF>{rhf}.run()` for real orbital
 stability. The [RHF tutorial](../tutorial/ch02-rhf.md#check-whether-a-converged-rhf-state-is-stable)
@@ -264,6 +268,21 @@ int main() {
 ::: ATV::cpu::scf::kNpaCharge
 
 ::: ATV::cpu::scf::kNpaSpin
+
+## Singlet BSE on RHF
+
+After `rhf.calc_energy(frame)`, call `atv.scf.BSE(rhf).solve(n_states=1, tda=False)`
+or `BSE<RHF>{rhf}.solve(1, false)` in C++. The solver retains the Python
+reference. In C++, keep the reference alive for the solver's lifetime.
+Use integer Aufbau occupations with all occupied orbitals first.
+Choose one through the number of occupied–virtual pairs. Set `tda=True`
+to omit de-excitations. The [water example](../tutorial/methods/scf-green-function.md#bse-intensities)
+shows the two spectra.
+
+`BSEResult` gives ascending `energy_ev`, dimensionless `oscillator_strength`
+and Cartesian `transition_dipole_au` in e·Bohr with one row per root.
+The `gw` field contains the spectral quasiparticle energies used for
+static screening. The RHF energy stays on the Frame.
 
 ## Spin-conserving UHF excitations
 

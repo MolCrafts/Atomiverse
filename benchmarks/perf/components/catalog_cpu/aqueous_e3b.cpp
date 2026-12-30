@@ -1,6 +1,10 @@
-/// @brief Three-body interactions in water.
+/// @brief Water lattice for three-body and reduced-site interactions.
 #include "../case_cpu.h"
 #include "atomiverse/cpu/potentials/pair_e3b.h"
+#ifdef ATV_HAS_EVALUATE
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/potentials/pair_buffered_147.h"
+#endif
 #include <cmath>
 #include <numbers>
 
@@ -56,4 +60,50 @@ namespace
 ATV_COMPONENT("pair.e3b", kWater,
               backend::PairE3B{1, 2, 150 / 4.184, -1005 / 4.184, 1880 / 4.184, 453000 / 4.184, 1.907, 4.872, 5., 5.2,
                                5.2, .966772});
+
+#ifdef ATV_HAS_EVALUATE
+using namespace ATV;
+using namespace atv_perf;
+using namespace atv_perf::component;
+
+// atv_perf run --case component.pair.buffered-147-cpu --size 26 --threads 1 --warmup 1 --repeats 1 --json -
+// Compare one real-unit Evaluate pass with run 0 pre yes post no, pair_style amoeba include hal,
+// zero bonded energies, pair pressure, identical 3.104 A water lattice and 2 A skin.
+// AMD EPYC 9655, 52,728 atoms, one busy thread each, best of five alternating calls against
+// LAMMPS 22 Jul 2025 update 4. Native 0.191629 s vs 0.344696 s (1.80x faster than LAMMPS).
+ATV_PERF_CASE(s, {"component.pair.buffered-147-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Buffered 14-7 on reduced water sites",
+                  {"default"}})
+{
+    const int side = s.size(26);
+    auto frame = water_lattice(side);
+    for (int i = 0; i < frame.nlocal(); i += 3)
+    {
+        frame.add_bond(i, i + 1, 1);
+        frame.add_bond(i, i + 2, 1);
+    }
+    frame.build_special_list();
+    cpu::PairBuffered147 pair{{{1, {3.405, .110}}, {2, {2.655, .0135, .91}}}, 9, 1.2};
+    cpu::Evaluate eval;
+    eval.set_units("real");
+    eval.set_neighbor(cpu::NeighborList<>{pair.neighbor_cutoff(), 2.0});
+    eval.set_evaluator_ref(pair);
+    eval.build();
+    Timer timer(s, eval, frame, 1);
+    timer.warmup();
+    timer.measure();
+    s.metric("atoms", frame.nlocal(), "count");
+    const double energy = frame.meta.get(kEnergy);
+    s.metric("potential", energy, "kcal/mol");
+    s.check_invariant("pair energy", energy - frame.meta.get(kEnergyPair), 0, "kcal/mol",
+                      "Only pair forces are active");
+    if (side == 26)
+    {
+        s.check_oracle("energy", energy, 17044.01582793796, 0, 1e-8, "kcal/mol",
+                       "LAMMPS 22 Jul 2025 update 4, thermo pe");
+    }
+}
+#endif
 } // namespace

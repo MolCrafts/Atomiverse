@@ -130,10 +130,7 @@ void set_open_axes(const auto& components, ATV::cpu::internal::AtomViews& views)
     views.open_axes[2] = std::ranges::any_of(components, is_slab_ewald);
 #ifdef ATV_HAS_MD
     for (const auto* c : components)
-    {
-        if (const auto* wall = dynamic_cast<const ATV::cpu::md::FixWallHarmonic*>(c))
-            views.open_axes[wall->axis()] = true;
-    }
+        ConfiningWalls::open_axis(c, views.open_axes);
 #endif
 #ifdef ATV_HAS_KSPACE
     for (const auto* c : components)
@@ -639,6 +636,10 @@ NB_MODULE(_atomiverse, m)
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
     evaluate.def(
         "set_evaluator", [](EvaluateHandle& self, ATV::cpu::PairSDK& pair) { self.driver.set_evaluator_ref(pair); },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::PairBuffered147& pair) { self.driver.set_evaluator_ref(pair); },
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
     evaluate.def(
         "set_evaluator",

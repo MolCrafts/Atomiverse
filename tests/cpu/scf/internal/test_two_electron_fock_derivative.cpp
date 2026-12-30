@@ -34,3 +34,34 @@ TEST(TwoElectronFockDerivative, AccumulateTwoElectronFockDerivativeUhfSeparatesE
     EXPECT_NEAR(fa(1, 2, 11, 11), 1. + .17488654403980683, 1e-9);
     EXPECT_NEAR(fb(1, 2, 11, 11), 1. + .01614654139168603, 1e-9);
 }
+
+TEST(TwoElectronFockDerivative, AccumulateTwoElectronFockDerivativeUhfMatchesOrderedQuartets)
+{
+    using namespace ATV;
+    cpu::Frame f(2);
+    f.span(kAtom_atomic_number)[0] = 8;
+    f.span(kAtom_atomic_number)[1] = 1;
+    f.span(kAtom_x)[1] = .6;
+    f.span(kAtom_z)[1] = .8;
+    internal::IntegralWorkspace ints(f, BasisSet::STO3G);
+    xt::xtensor<double, 2> pa = xt::eye<double>(6);
+    xt::xtensor<double, 2> pb = pa * .5;
+    pa(1, 5) = pa(5, 1) = .3;
+    pb(0, 3) = pb(3, 0) = -.2;
+    xt::xtensor<double, 4> a = xt::zeros<double>({2, 3, 6, 6});
+    auto b = a;
+    auto j = a;
+    auto ka = a;
+    auto kb = a;
+    accumulate_two_electron_fock_derivative_uhf(a, b, ints, pa, pb);
+    accumulate_two_electron_fock_derivative(j, ints, pa + pb, 0.);
+    accumulate_two_electron_fock_derivative(ka, ints, pa * 2., 1.);
+    accumulate_two_electron_fock_derivative(kb, ints, pb * 2., 1.);
+    accumulate_two_electron_fock_derivative(ka, ints, -2. * pa, 0.);
+    accumulate_two_electron_fock_derivative(kb, ints, -2. * pb, 0.);
+    for (size_t i = 0; i < a.size(); ++i)
+    {
+        EXPECT_NEAR(a.data()[i], j.data()[i] + ka.data()[i], 1e-12);
+        EXPECT_NEAR(b.data()[i], j.data()[i] + kb.data()[i], 1e-12);
+    }
+}

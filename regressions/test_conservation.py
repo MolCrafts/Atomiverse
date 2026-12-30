@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 import atomiverse as atv
 import molpy
 import numpy as np
-from catalog import ROTATIONS, SLLOD_CONTINUATIONS, AdiabaticPath, Case, UnrestrictedImpulse, cases, dftb2
+from catalog import ROTATIONS, SLLOD_CONTINUATIONS, AdiabaticPath, Case, HeatFlux, UnrestrictedImpulse, cases, dftb2
 from systems import System, argon, rigid_waters, three_atoms, water
 
 KB = 8.617333262e-5  # [eV/K]
@@ -118,6 +118,7 @@ class DrivenNph(Case):
 
 ROWS = [
     AdiabaticPath(),
+    HeatFlux(),
     Contact("continuum-contact", 0.001),
     Dynamics("adaptive-timestep", lambda: _with_velocities(argon(), 94.4), _adaptive, 0.010, 400, 1e-4),
     Bath("berendsen", lambda: atv.md.thermostat.Berendsen(2.0, 0.02, 0.002, T_stop=0.25)),
@@ -238,6 +239,12 @@ def test_constrained_bath_work(row, check):
     check("missing_heat_exchange", float(np.ptp(heat) == 0), 0, "1")
     check("relative_energy_drift", abs(np.array(totals) - totals[0]) / totals[0], 1e-13, "1")
     check("published_energy_error", abs(np.array(published) - totals) / totals[0], 1e-13, "1")
+
+
+@cases("row", (row for row in ROWS if isinstance(row, HeatFlux)))
+def test_steady_heat_balance(row, check):
+    incoming, outgoing = row.powers()
+    check("relative_power_imbalance", abs(incoming - outgoing) / abs(incoming), 1e-8, "1")
 
 
 @cases("row", (row for row in ROWS if isinstance(row, AdiabaticPath)))
