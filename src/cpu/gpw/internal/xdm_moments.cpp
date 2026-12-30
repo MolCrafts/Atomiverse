@@ -71,7 +71,7 @@ struct RadialGroup
 {
     Vec center;
     double alpha;
-    std::map<Powers, std::size_t> columns;
+    std::vector<std::pair<Powers, std::size_t>> columns;
     double radius2{};
 };
 
@@ -79,6 +79,7 @@ std::vector<RadialGroup> pack(const GpwGeometry& geometry, const linalg::RealMat
                               scf::internal::XDMQuadrature& mesh)
 {
     std::map<std::pair<Vec, double>, std::size_t> index;
+    std::map<std::pair<std::size_t, Powers>, std::size_t> columns;
     std::vector<RadialGroup> groups;
     for (int i = 0; i < geometry.ao.nb(); ++i)
     {
@@ -88,7 +89,7 @@ std::vector<RadialGroup> pack(const GpwGeometry& geometry, const linalg::RealMat
             auto [group, added] = index.try_emplace({center, p.alpha}, groups.size());
             if (added)
                 groups.push_back({center, p.alpha, {}});
-            auto [col, fresh] = groups[group->second].columns.try_emplace(std::to_array(p.l), mesh.max_c.size());
+            auto [col, fresh] = columns.try_emplace({group->second, std::to_array(p.l)}, mesh.max_c.size());
             if (fresh)
             {
                 mesh.max_c.push_back(0);
@@ -104,6 +105,8 @@ std::vector<RadialGroup> pack(const GpwGeometry& geometry, const linalg::RealMat
             throw std::invalid_argument("XDM nonfinite occupied coefficient");
         mesh.max_c[i / no] = std::max(mesh.max_c[i / no], std::abs(mesh.occupied[i]));
     }
+    for (const auto& [key, col] : columns)
+        groups[key.first].columns.emplace_back(key.second, col);
     for (auto& group : groups)
     {
         int degree = 0;
@@ -144,10 +147,16 @@ double xdm_energy(const GpwGeometry& geometry, const linalg::RealMatrix& C, int 
     const auto refs = scf::internal::xdm_references(centers, references);
     scf::internal::XDMQuadrature mesh(centers);
     const auto groups = pack(geometry, C, occupied, mesh);
-    result.xdm_atoms = mesh.integrate(centers, refs, occupied, [&](std::span<const Vec> points, double* out) {
-        std::fill_n(out, 5 * points.size() * mesh.max_c.size(), 0.);
+    // For each shell contract C_active * A_active^T. A radial group
+    // screened at every point has only zero columns in A. Pack its block
+    // on the first surviving point so GEMM scales with the active width.
+    const auto panel = [&](std::span<const Vec> points, double* out, std::vector<double>& packed) {
+        packed.clear();
+        packed.reserve(mesh.occupied.size());
+        const auto stride = 5 * points.size();
         for (const auto& group : groups)
         {
+            double* block = nullptr;
             for (std::size_t g = 0; g < points.size(); ++g)
             {
                 Vec d{};
@@ -159,15 +168,29 @@ double xdm_energy(const GpwGeometry& geometry, const linalg::RealMatrix& C, int 
                 }
                 if (r2 > group.radius2)
                     continue;
+                if (!block)
+                {
+                    block = out;
+                    out += stride * group.columns.size();
+                    std::fill(block, out, 0.);
+                    for (const auto& column : group.columns)
+                    {
+                        const auto* row = mesh.occupied.data() + column.second * occupied;
+                        packed.insert(packed.end(), row, row + occupied);
+                    }
+                }
                 const double gaussian = std::exp(-group.alpha * r2);
+                auto offset = 5 * g;
                 for (const auto& [powers, col] : group.columns)
                 {
-                    const auto panel = xdm_panel(powers, d, group.alpha, gaussian, mesh.max_c[col]);
-                    std::ranges::copy(panel, out + 5 * (col * points.size() + g));
+                    std::ranges::copy(xdm_panel(powers, d, group.alpha, gaussian, mesh.max_c[col]), block + offset);
+                    offset += stride;
                 }
             }
         }
-    });
+        return std::span<const double>(packed);
+    };
+    result.xdm_atoms = mesh.integrate(centers, refs, occupied, panel);
     const int n = static_cast<int>(centers.size());
     Frame sites(n);
     result.volume_ratios.resize(n);

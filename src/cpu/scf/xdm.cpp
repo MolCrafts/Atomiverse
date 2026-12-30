@@ -218,13 +218,14 @@ double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
     const cpu::internal::OpenPositions open(whole);
     const auto input = internal::XDMInput(whole, det, basis_, *references_);
     const auto quadrature = internal::XDMQuadrature(input, det);
-    auto atoms =
-        quadrature.integrate(input.mol.atoms, input.refs, input.no, [&](std::span<const Vec> points, double* out) {
+    auto atoms = quadrature.integrate(
+        input.mol.atoms, input.refs, input.no, [&](std::span<const Vec> points, double* out, std::vector<double>&) {
             for (int i = 0; i < input.shells.n_basis; ++i)
             {
                 for (std::size_t g = 0; g < points.size(); ++g)
                     panels(input.shells.shells[i], points[g], quadrature.max_c[i], out + 5 * (points.size() * i + g));
             }
+            return std::span<const double>(quadrature.occupied);
         });
     return pair_energy_(std::move(atoms), input, quadrature);
 }
@@ -246,6 +247,7 @@ std::vector<XDM::Atom> internal::XDMQuadrature::integrate(std::span<const native
     {
         std::vector<double> ao(static_cast<std::size_t>(angular) * 5 * nao);
         std::vector<double> mo(static_cast<std::size_t>(angular) * 5 * no);
+        std::vector<double> scratch;
         std::vector<double> r(n);
         std::vector<double> partition(n);
         std::vector<double> density(n);
@@ -262,9 +264,12 @@ std::vector<XDM::Atom> internal::XDMQuadrature::integrate(std::span<const native
                     const auto& p = lebedev::grid_194[g];
                     points[g] = {origin[0] + radius * p.x, origin[1] + radius * p.y, origin[2] + radius * p.z};
                 }
-                panel(points, ao.data());
-                linalg::internal::gemm('N', 'T', no, 5 * angular, nao, 1, occupied.data(), no, ao.data(), 5 * angular,
-                                       0, mo.data(), no);
+                const auto coefficients = panel(points, ao.data(), scratch);
+                if (coefficients.empty())
+                    continue;
+                const int active = static_cast<int>(coefficients.size() / no);
+                linalg::internal::gemm('N', 'T', no, 5 * angular, active, 1, coefficients.data(), no, ao.data(),
+                                       5 * angular, 0, mo.data(), no);
                 for (int g = 0; g < angular; ++g)
                 {
                     const double* psi = mo.data() + std::ptrdiff_t{5} * g * no;

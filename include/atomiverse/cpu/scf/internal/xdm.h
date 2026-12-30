@@ -32,7 +32,10 @@ struct XDMQuadrature
     std::vector<double> scale, sep, occupied, max_c;
     std::vector<RadialNode> nodes;
     explicit XDMQuadrature(std::span<const native::Atom> centers);
-    using Panel = std::function<void(std::span<const std::array<double, 3>>, double*)>;
+    // Return the occupied coefficients in panel order, borrowing either
+    // occupied or the thread-local scratch if the panel omits zero columns.
+    using Panel =
+        std::function<std::span<const double>(std::span<const std::array<double, 3>>, double*, std::vector<double>&)>;
     // One tile of values, spatial gradients and Laplacians per basis function.
     [[nodiscard]] std::vector<XDM::Atom> integrate(std::span<const native::Atom> centers,
                                                    std::span<const XDM::Reference* const> refs, int no,
