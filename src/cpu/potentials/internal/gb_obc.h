@@ -329,7 +329,7 @@ struct ObcWalk
             }
             // Reuse the slots for dE/dB after the radius loop's implicit barrier.
             std::fill_n(sums, n, 0.);
-            auto energy = [&]<bool screened>() {
+            auto energy = [&]<bool screened> {
                 pairs([&](int i, int j, double r2, double dx, double dy, double dz) {
                     const double qq = static_cast<double>(q[i]) * q[j];
                     if (qq == 0)
@@ -355,11 +355,17 @@ struct ObcWalk
                 }
             };
             if constexpr (neck || gbn2)
+            {
                 energy.template operator()<false>();
+            }
             else if (kappa > 0)
+            {
                 energy.template operator()<true>();
+            }
             else
+            {
                 energy.template operator()<false>();
+            }
             if (ctx.forces_requested || ctx.stress_requested)
             {
                 pairs([&](int i, int j, double r2, double dx, double dy, double dz) {

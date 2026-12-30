@@ -84,6 +84,12 @@ def test_constructor_validates_read_only_kappa(cls):
 
 
 @pytest.mark.parametrize("cls", _MODELS)
+def test_single_point_directs_to_listed_evaluation(cls):
+    with pytest.raises(RuntimeError, match=r"Evaluate\.set_neighbor"):
+        atv.single_point(_frame(), cls([1.5], [0.8]))
+
+
+@pytest.mark.parametrize("cls", _MODELS)
 @pytest.mark.parametrize("kappa", [0.0, 0.125])
 def test_run_requires_all_unwrapped_pairs_even_when_neutral(cls, kappa):
     gb = cls([1.5], [0.8], kappa=kappa)

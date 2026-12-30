@@ -139,7 +139,7 @@ ATV_OBC_HD inline ObcPolar obc_polar(double x, double kqq, double inv_cutoff, do
     if constexpr (screened)
     {
         const double t = kappa * x;
-        double decay;
+        double decay = 0;
         if (t < 0.5)
         {
             const double delta = expm1(-t);
