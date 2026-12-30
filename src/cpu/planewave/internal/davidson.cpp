@@ -502,8 +502,17 @@ class SubspaceHamiltonian
                &size_, zero, out, &ng_);
     }
 
-    /// Is the subspace large enough for a thick restart on this sweep?
-    [[nodiscard]] bool can_compress(int bands) const { return size_ > 2 * (bands + restart_width_.value_or(0)); }
+    /// Converged low roots may defer rotation only when the next
+    /// expansion cannot require a compressed or restarted basis.
+    [[nodiscard]] int deferred_prefix(std::span<const AccReal> norms2, AccReal tolerance2, int capacity,
+                                      int sphere) const
+    {
+        const int bands = static_cast<int>(norms2.size());
+        if (capacity < sphere && (can_compress(bands) || size_ + bands > capacity))
+            return 0;
+        const auto active = std::ranges::find_if(norms2, [&](AccReal r2) { return r2 > tolerance2; });
+        return static_cast<int>(active - norms2.begin());
+    }
 
     /// Once most roots have converged, even a narrow correction would
     /// cost a cubic diagonalization and two full Ritz rotations. Compress
@@ -552,6 +561,8 @@ class SubspaceHamiltonian
     }
 
   private:
+    [[nodiscard]] bool can_compress(int bands) const { return size_ > 2 * (bands + restart_width_.value_or(0)); }
+
     static constexpr double one[] = {1, 0};
     static constexpr double zero[] = {0, 0};
 
@@ -829,6 +840,8 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     bool reseed = warm;
     residual_norm2_.resize(nb);
     const auto rotate = [&](int first, int end) {
+        if (first == end)
+            return AccReal{};
         const auto start = static_cast<std::size_t>(first) * width;
         subspace.rotate(basis_, end - first, ws.wfc.data() + start, first);
         subspace.rotate(applied_, end - first, residuals_.data() + start, first);
@@ -846,11 +859,9 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         // Predictors, possible restarts and the last sweep need every column.
         int first = 0;
         const bool check_trial = warm && !converge_trial && idavid <= 2;
-        if (idavid > 0 && idavid + 1 < max_iter_ && !check_trial &&
-            (capacity == ng || (!subspace.can_compress(nb) && n_sub + nb <= capacity)))
+        if (idavid > 0 && idavid + 1 < max_iter_ && !check_trial)
         {
-            const auto active = std::ranges::find_if(residual_norm2_, [&](AccReal r2) { return r2 > tolerance2; });
-            first = static_cast<int>(active - residual_norm2_.begin());
+            first = subspace.deferred_prefix(residual_norm2_, tolerance2, capacity, ng);
         }
         auto worst = rotate(first, nb);
         // A crossing or a rotation within a cluster can reactivate a
@@ -929,10 +940,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         if (n_sub == start)
         {
             // Rank loss also returns the complete current Ritz block.
-            if (first)
-            {
-                rotate(0, first);
-            }
+            rotate(0, first);
             break;
         }
     }
