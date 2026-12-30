@@ -1348,8 +1348,10 @@ EAADC3Result ADC<Method>::ea_adc3(int n_states) const
     if (n_states < 1 || n_states > v + o * v * v)
         throw std::invalid_argument("EA-ADC(3) root count outside [1, v + o v²]");
     for (int i = 0; i < n; ++i)
+    {
         if (f(i) != (i < o ? 1. : 0.) || !std::isfinite(eps(i)))
             throw std::invalid_argument("EA-ADC(3) requires integer occupied-first orbitals");
+    }
     if (!std::ranges::all_of(c, [](double x) { return std::isfinite(x); }) ||
         *std::max_element(eps.begin(), eps.begin() + o) >= *std::min_element(eps.begin() + o, eps.end()))
         throw std::invalid_argument("EA-ADC(3) requires finite orbitals and a positive gap");
