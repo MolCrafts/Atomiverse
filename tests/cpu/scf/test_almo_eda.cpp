@@ -43,7 +43,8 @@ double determinant_energy(const internal::IntegralWorkspace& ints, const interna
 {
     AlmoProjector projector(c.shape(0), c.shape(1));
     const auto& p = projector.density(c, ints.S);
-    RealMatrix j, k;
+    RealMatrix j;
+    RealMatrix k;
     jk.compute(p, j, k);
     const RealMatrix f = ints.Hcore + j - .5 * k;
     return internal::mean_field_energy_at_density(true, true, ints.Hcore, f, f, j, p, p, 0, 0, ints.V_nuc, 0, 0).total;
@@ -163,7 +164,8 @@ TEST(EDAResult, InteractionHasNoRelaxationWhenAllOrbitalsAreOccupied)
     const RealMatrix frozen = xt::eye<double>(2);
     RealMatrix next = xt::zeros<double>({2, 2});
     // The full blocks must be copied even when the Fock matrix couples the sites.
-    const RealMatrix s = {{1, .1}, {.1, 1}}, f = {{-1, .2}, {.2, -1}};
+    const RealMatrix s = {{1, .1}, {.1, 1}};
+    const RealMatrix f = {{-1, .2}, {.2, -1}};
     AlmoBlock(RealMatrix{{1.}, {0.}}, 0, 1).update(frozen, s, f, next);
     AlmoBlock(RealMatrix{{0.}, {1.}}, 1, 1).update(frozen, s, f, next);
     const RealMatrix rotated = {{.8, -.6}, {.6, .8}};
