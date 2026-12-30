@@ -386,3 +386,16 @@ pw.projected-bands,dft/pw-projected-bands-and-löwdin-populations
 semiempirical.gfn2-ps,semiempirical/gfn2
 potentials.pb-molecular,multiscale/molecular-linearized-poisson-boltzmann-polar-energy
 potentials.improper-distance,force-fields/distance-dependent-improper-restraint
+fem.heat-flux,finite-elements/steady-heat-conduction
+potentials.buffered-147,force-fields/amoeba-buffered-14-7-van-der-waals
+md.wall-lj93-moving,molecular-dynamics/linearly-moving-lj-9-3-wall
+potentials.dihedral-cosine-shift-exp,force-fields/exponential-shifted-cosine-torsion
+scf.bse,excited-states/bse-g0w0
+potentials.bond-fene-wca,force-fields/fene-bond
+potentials.dihedral-quadratic,force-fields/quadratic-signed-torsion
+potentials.angle-cosine-buck6d,force-fields/cosine-angle-with-damped-buck6d-endpoints
+scf.mbd,dft/molecular-mbd-rsscs
+scf.uhf-triplet-analytic,hartree-fock/uhf-analytic-hessian
+scf.krhf-stress,hartree-fock/k-point-rhf
+scf.kuhf-stress,hartree-fock/k-point-uhf
+pw.berry,dft/berry-polarization

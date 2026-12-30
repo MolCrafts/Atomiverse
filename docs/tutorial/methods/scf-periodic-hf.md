@@ -9,7 +9,7 @@ both energy overloads.
 ## periodic-kpoint-hf — Periodic k-point Hartree–Fock {#periodic-kpoint-hf}
 
 Restricted and unrestricted Hartree–Fock with a Monkhorst–Pack mesh on
-an orthorhombic cell. The Coulomb and exchange matrices use
+a three-dimensional periodic cell. The Coulomb and exchange matrices use
 FFT density fitting (discrete Fourier transform of the AO
 products, Coulomb kernel `4π/G²`, Ewald probe charge on the exchange
 `G = 0` term). The nuclear repulsion is the Ewald sum.
@@ -28,7 +28,7 @@ alone. `KUHF` also takes mesh-total `n_alpha` and `n_beta`
 stage builds `J = Ja+Jb` and `vhf = J−K` per spin (`KUHF.get_veff`);
 occupation fill is 1 (`get_occ`).
 
-Frame in is an orthorhombic cell: positions [Å], species in `kAtom_atomic_number`.
+Supply a periodic Frame with positions [Å] and species in `kAtom_atomic_number`.
 `calc_energy(Frame&)` overwrites `kEnergy` and `kEnergyElectronic` [eV].
 `calc_energy(const Frame&)` writes nothing. `energy()` is the total in Hartree,
 nuclear repulsion included. `iterations()` is the count of that run.
@@ -40,7 +40,7 @@ Frame's unit style. Mounted evaluators add their contributions when the
 parent requests forces. An energy-only call preserves the force columns.
 
 Use all-electron s and Cartesian p functions. Higher angular momenta are
-unsupported. A positive restricted Fermi width disables forces because
+unsupported. A positive restricted Fermi width disables forces and stress because
 the stationary derivative at fixed temperature is that of the free energy.
 The zero-width criterion requires both the energy change below `tol` (Ha)
 and the norm of the occupied–virtual orbital gradient below 1e-8.
@@ -67,6 +67,7 @@ for method in (atv.scf.KRHF("STO-3G", tol=1e-11), atv.scf.KUHF("STO-3G", 2, 2, t
     method.set_k_points(mesh)
     method.set_fft_mesh((31, 31, 31))
     print(method.calc_forces(frame))
+    print(method.calc_stress(frame))  # xx, yy, zz, xy, xz, yz in eV/Å³
 ```
 
 `set_fft_mesh` fixes three positive odd dimensions. Omit it to estimate
@@ -122,6 +123,39 @@ level shift $-M_{\rm Mad}$ to virtual levels in the previous orthonormal
 orbital basis. This diagonal addition costs $O(Kn)$ and leaves the
 occupied–virtual residual unchanged. Energy and forces use the full
 unshifted Fock matrix.
+
+### Cell stress
+
+For integer occupations, `calc_stress(frame)` solves the full mesh and returns
+the mechanical stress $-\partial E/(\Omega\,\partial\epsilon)$ in Frame
+pressure units (eV/Å³ for `electronic`, bar for `metal`). Positive normal
+stress denotes compression. The six entries are xx, yy, zz, xy, xz and yz,
+with physical shear. The call overwrites `energy`, `energy_electronic` and
+the extensive `stress` in Frame energy units. Positions, box and forces
+are preserved. An unconverged solve raises an exception before publication.
+
+The derivative keeps fractional positions, reduced k points and integer
+FFT dimensions fixed. Use `set_fft_mesh` for energy comparisons between
+strained cells so that the automatic grid estimate cannot change the
+quadrature. Check mesh convergence separately.
+
+With lattice columns $H$, the deformation $H'=(I+\epsilon)H$ leaves
+Bloch and ionic structure phases fixed. The ordered kinetic and overlap
+trace uses the displacement between each pair of translated centers before
+summing the images. At each moving grid point the basis contribution is
+$\nabla\phi(u)\cdot\epsilon u$ for displacement $u$ from the translated
+center. Each wrapped reciprocal vector $Q$ contributes
+$\delta v=2v Q^T\epsilon Q/|Q|^2$ for $v=4\pi/|Q|^2$. Exchange at zero
+uses the derivative of $K\Omega M_{\rm Mad}$, including the signed Ewald
+probe and its neutralizing background. The ion and probe sums include
+$\delta\log\eta=-\mathrm{tr}(\epsilon)/6$.
+
+For each ordered pair of occupied orbitals within a spin, one forward
+transform supplies all six kernel derivatives. One inverse transform
+returns the pair potential for the orbital derivative. Projecting this
+derivative back to the basis combines all occupied pairs before evaluating
+the six moving-grid moments. The extra work is two transforms per pair,
+with pair buffers shared across successive pairs on each thread.
 
 ### Finite-temperature restricted filling
 

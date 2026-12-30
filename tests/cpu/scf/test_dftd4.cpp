@@ -208,8 +208,8 @@ TEST(D4, ForcesDifferentiateChargeResponseAndNeutralTriples)
     x[2] = 1.3;
     f.span(kAtom_y)[2] = 3.5;
     f.span(kAtom_z)[2] = 0.7;
-    double pair[2];
-    double atm[2];
+    double pair[2] = {};
+    double atm[2] = {};
     for (int q : {0, 1})
     {
         D4 method;

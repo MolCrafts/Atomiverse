@@ -2,8 +2,8 @@
 
 The C++ unit tests cover the parts; this file covers what only Python
 reaches: a mesh whose elements have several nodes crossing as a
-``molpy.Frame``, and the answer coming back. The oracle is Hooke's law for a
-pulled bar, a field that both elements represent exactly.
+``molpy.Frame``, and the answer coming back. Hooke's law for a pulled bar and Fourier's law for
+a heated slab supply exact affine fields.
 """
 
 from __future__ import annotations
@@ -47,6 +47,74 @@ def _unit_cube(element) -> tuple[np.ndarray, np.ndarray]:
         points.append(at @ edge)
     position, rows = np.unique(np.concatenate(points), axis=0, return_inverse=True)
     return position, rows.reshape(6, len(at)).astype(np.uint64)
+
+
+def _slab():
+    frame = molpy.Frame()
+    element = fe.LinearHexahedron()
+    fe.add_brick_mesh(frame, element, (1, 1, 1), (0, 0, 0), (2, 3, 2))
+    nodes = frame["nodes"]
+    held = nodes["x"] == 0
+    nodes["temperature"] = np.where(held, 300.0, 0.0)
+    nodes["temperature_load"] = np.where(held, 0.0, 6.0)
+    nodes["temperature_held"] = held.astype(np.int32)
+    boundary = molpy.Block()
+    boundary["element_row"] = np.array([0], dtype=np.int32)
+    boundary["face"] = np.array([1], dtype=np.int32)
+    boundary["flux"] = np.array([8.0])
+    frame["heat_flux"] = boundary
+    problem = fe.StaticProblem(tol=1e-10)
+    problem.set_element(element)
+    problem.set_weak_form(fe.Conduction(4))
+    problem.set_linear_solver(fe.BandCholesky())
+    return problem, frame
+
+
+def test_run_adds_face_and_nodal_heat():
+    problem, frame = _slab()
+    original = {
+        (block, key): np.array(frame[block][key])
+        for block, columns in (
+            ("nodes", ("x", "y", "z", "temperature_load", "temperature_held")),
+            ("elements", ("nodes",)),
+            ("heat_flux", ("element_row", "face", "flux")),
+        )
+        for key in columns
+    }
+    # 8 W/m² on face 1 plus 6 W at each of its corners gives 18 W per corner.
+    held = original["nodes", "temperature_held"] == 1
+    for _ in range(2):
+        assert problem.run(frame) < 1e-10
+        temperature = np.asarray(frame["nodes"]["temperature"])
+        np.testing.assert_array_equal(temperature[held], 300.0)
+        np.testing.assert_allclose(temperature[~held] - 300, 6.0, rtol=1e-8, atol=0)
+        for (block, key), values in original.items():
+            np.testing.assert_array_equal(frame[block][key], values)
+
+
+@pytest.mark.parametrize(
+    "key, values",
+    [
+        ("face", np.array([1.0])),
+        ("element_row", np.array([0.0])),
+        ("flux", np.array([1], dtype=np.int32)),
+        ("flux", np.array([[1.0, 2.0]])),
+        ("flux", np.array([np.nan])),
+        ("face", np.array([6], dtype=np.int32)),
+    ],
+)
+def test_run_requires_valid_heat_flux(key, values):
+    problem, frame = _slab()
+    frame["heat_flux"][key] = values
+    with pytest.raises(ValueError, match=rf"heat_flux\.{key}"):
+        problem.run(frame)
+
+
+def test_run_heat_flux_needs_a_sink():
+    problem, frame = _slab()
+    frame["nodes"]["temperature_held"] = np.zeros(8, dtype=np.int32)
+    with pytest.raises(ValueError, match="temperature_held"):
+        problem.run(frame)
 
 
 def _pulled_cube(element, traction=_TRACTION) -> molpy.Frame:
