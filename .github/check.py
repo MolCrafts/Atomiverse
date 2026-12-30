@@ -351,6 +351,10 @@ def tidy(tree: Path, script: str, *arguments: object, **options) -> None:
         if header := openmp_header(tree):
             (Path(openmp) / "omp.h").symlink_to(header)
             command.append(f"-extra-arg=-isystem{openmp}")
+            # Keep clang-tidy's C++ library selection aligned with a GCC toolchain.
+            gcc_install = header.parents[1]
+            if "gcc" in gcc_install.parts:
+                command.append(f"-extra-arg=--gcc-install-dir={gcc_install}")
         run(*command, *arguments, **options)
 
 
