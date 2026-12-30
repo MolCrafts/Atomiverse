@@ -10,13 +10,14 @@
 #include "atomiverse/cpu/gpw/internal/poisson_fft.h"
 
 #include <cmath>
+#include <utility>
 
 #include "atomiverse/cpu/gpw/internal/fft_cache.h"
 
 namespace ATV::cpu::gpw
 {
 
-PoissonResult solve_poisson(const UniformGrid& grid, const std::vector<double>& rho_r)
+PoissonResult solve_poisson(const UniformGrid& grid, const std::vector<double>& rho_r, std::vector<double> potential)
 {
     const int n0 = grid.n[0];
     const int n1 = grid.n[1];
@@ -71,7 +72,7 @@ PoissonResult solve_poisson(const UniformGrid& grid, const std::vector<double>& 
 
     fft.execute_c2r(); // cbuf -> rbuf (= N * V(r))
 
-    PoissonResult out;
+    PoissonResult out{std::move(potential)};
     out.v_r.resize(static_cast<std::size_t>(ntot));
     const double inv_n = 1.0 / static_cast<double>(ntot);
     for (long i = 0; i < ntot; ++i)

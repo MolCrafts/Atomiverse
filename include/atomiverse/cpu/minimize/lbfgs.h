@@ -34,7 +34,7 @@
 ///   Nocedal & Wright, Numerical Optimization, Ch. 7
 #pragma once
 #include "atomiverse/core/optimization_record.h"
-#include "atomiverse/cpu/minimize/internal/search_axes.h"
+#include "atomiverse/cpu/frame/internal/search_axes.h"
 
 #include <cstdint>
 #include <memory>
@@ -136,7 +136,7 @@ class LBFGS : public cpu::Optimizer
     [[nodiscard]] const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
 
   private:
-    internal::SearchAxes mask_;
+    cpu::internal::SearchAxes mask_;
     internal::FixedReactions reactions_;
     int memory_;
     double alpha0_;

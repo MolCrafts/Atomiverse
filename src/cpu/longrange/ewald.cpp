@@ -13,6 +13,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/longrange/ewald_columns.h"
 #include "atomiverse/cpu/longrange/slab_corr.h"
 
 #ifdef ATV_HAS_MPI
@@ -24,7 +25,7 @@
 namespace ATV::cpu
 {
 
-KSpaceEwald::KSpaceEwald(double alpha, double accuracy) : sum_(alpha, accuracy) {}
+KSpaceEwald::KSpaceEwald(double alpha, double accuracy, bool per_atom) : sum_(alpha, accuracy), per_atom_(per_atom) {}
 
 double KSpaceEwald::recommend_alpha(double cutoff, double accuracy)
 {
@@ -33,6 +34,8 @@ double KSpaceEwald::recommend_alpha(double cutoff, double accuracy)
 
 void KSpaceEwald::set_slab_factor(std::optional<double> factor)
 {
+    if (factor && per_atom_)
+        throw std::invalid_argument("KSpaceEwald: per-atom output requires a 3D cell without slab correction");
     if (factor && !(std::isfinite(*factor) && *factor > 1))
         throw std::invalid_argument("KSpaceEwald: slab factor must be finite and > 1, or std::nullopt for a 3D cell");
     // The wave vectors along z depend on the factor.
@@ -90,8 +93,30 @@ void KSpaceEwald::ensure_kvectors(const cpu::Frame& frame, bool initial_build)
 void KSpaceEwald::build(const BuildContext& ctx)
 {
     longrange::internal::require_periodicity(ctx.frame.box, slab_active());
+    if (per_atom_)
+    {
+        if (cpu::multi_rank_dd(ctx.runtime))
+            throw std::invalid_argument("KSpaceEwald: per-atom output requires a local Frame");
+        auto& atoms = ctx.frame.block("atoms");
+        for (const auto& key : kAtomEwald)
+        {
+            const auto it = atoms.columns().find(key.key);
+            if (it == atoms.columns().end())
+            {
+                atoms.insert(key.key, kEwaldColumn);
+            }
+            else
+            {
+                const auto spec = it->second.spec();
+                if (spec.dtype != key.dtype || spec.cols != 1 || spec.wire_id != key.wire_id ||
+                    (spec.flags & kEwaldColumn.flags) != kEwaldColumn.flags)
+                    throw std::invalid_argument(std::string("KSpaceEwald: incompatible output column ") + key.key);
+            }
+        }
+    }
     note_build();
     ensure_kvectors(ctx.frame, true);
+    sum_.resize_phases(ctx.frame.nlocal(), phases_);
 }
 
 void KSpaceEwald::compute(const LaunchContext& ctx)
@@ -133,8 +158,17 @@ void KSpaceEwald::compute(const LaunchContext& ctx)
 #endif
 
     // ── Reciprocal forces on owned atoms from global S(k) ──────────────
-    if (ctx.forces_requested)
-        sum_.add_forces(phases_, q, n_local, vol, sr_.data(), si_.data(), sp_fx, sp_fy, sp_fz);
+    std::array<std::span<AccReal>, kAtomEwald.size()> sites{};
+    if (per_atom_)
+    {
+        for (std::size_t d = 0; d < sites.size(); ++d)
+            sites[d] = std::span(f.span(kAtomEwald[d]).data(), n_local);
+    }
+    if (ctx.forces_requested || per_atom_)
+    {
+        sum_.add_forces(phases_, q, n_local, vol, sr_.data(), si_.data(), ctx.forces_requested ? sp_fx : nullptr,
+                        ctx.forces_requested ? sp_fy : nullptr, ctx.forces_requested ? sp_fz : nullptr, sites);
+    }
 
     // ── Self energy (partitions across ranks: owned atoms only) ────────
     double qsq_local = 0.0;
@@ -143,6 +177,14 @@ void KSpaceEwald::compute(const LaunchContext& ctx)
     {
         qsq_local += q[i] * q[i];
         q_local += q[i];
+    }
+    if (per_atom_)
+    {
+        // The background share is proportional to q_i Q, also defined at Q = 0.
+        const double self = sum_.self_energy(1.);
+        const double background = sum_.net_charge_energy(1., vol) * q_local;
+        for (int i = 0; i < n_local; ++i)
+            sites[0][i] += q[i] * (self * q[i] + background);
     }
     const double e_self = sum_.self_energy(qsq_local);
     f.meta.get(kEnergy) += e_self;

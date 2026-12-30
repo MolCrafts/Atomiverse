@@ -25,12 +25,14 @@
 #include "atomiverse/cpu/scf/internal/core_derivatives.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
+#include "derivative_basis.h"
 #include "nuclear_recurrence.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 #include <xtensor-blas/xlinalg.hpp>
@@ -186,109 +188,19 @@ void nuclear_deriv_prim_nuc_general(const int a_ang[3], const int b_ang[3], doub
 namespace
 {
 
-std::vector<int> build_shell_to_atom_from_integrals(const internal::IntegralView& integrals)
+// A coordinate match cannot distinguish shells on coincident centers.
+// Check the Cartesian AO map once before any worker indexes an atom with it.
+const std::vector<int>& shell_owners(const internal::IntegralView& pack)
 {
-    const int n = integrals.n_basis;
-    const int natm = static_cast<int>(integrals.atoms.size());
-    std::vector<int> shell_to_atom(n, -1);
-
-    for (int mu = 0; mu < n; ++mu)
+    const auto& owners = pack.shell_atom;
+    if (owners.size() != pack.shells.size() || owners.size() != static_cast<std::size_t>(pack.n_ao_cart()))
+        throw std::runtime_error("Integral derivatives require one shell owner per Cartesian AO");
+    for (std::size_t i = 0; i < owners.size(); ++i)
     {
-        const auto& sh = integrals.shells[mu];
-        for (int a = 0; a < natm; ++a)
-        {
-            const double dx = sh.center[0] - integrals.atoms[a].pos[0];
-            const double dy = sh.center[1] - integrals.atoms[a].pos[1];
-            const double dz = sh.center[2] - integrals.atoms[a].pos[2];
-            if (dx * dx + dy * dy + dz * dz < 1e-20)
-            {
-                shell_to_atom[mu] = a;
-                break;
-            }
-        }
+        if (owners[i] < 0 || static_cast<std::size_t>(owners[i]) >= pack.atoms.size())
+            throw std::runtime_error("Integral derivatives: invalid atom index for shell " + std::to_string(i));
     }
-
-    return shell_to_atom;
-}
-
-/// @brief Shell-center → atom index. Centers are Bohr and come from the
-///        same Frame, so equality is bit-exact.
-std::vector<int> shell_owner(const std::vector<native::Shell>& shells, const std::vector<native::Atom>& atoms,
-                             int n_shell, const char* who)
-{
-    const int natm = static_cast<int>(atoms.size());
-    std::vector<int> owner(static_cast<std::size_t>(n_shell), -1);
-    for (int i = 0; i < n_shell; ++i)
-    {
-        const double* c = shells[static_cast<std::size_t>(i)].center;
-        for (int a = 0; a < natm; ++a)
-        {
-            const double* p = atoms[static_cast<std::size_t>(a)].pos;
-            if (c[0] == p[0] && c[1] == p[1] && c[2] == p[2])
-            {
-                owner[static_cast<std::size_t>(i)] = a;
-                break;
-            }
-        }
-        if (owner[static_cast<std::size_t>(i)] < 0)
-        {
-            throw std::runtime_error(std::string(who) + ": shell " + std::to_string(i) +
-                                     " center has no matching atom");
-        }
-    }
-    return owner;
-}
-
-/// @brief dO^sph[A,d] = c2sᵀ · dO^cart[A,d] · c2s. `c2s` is (n_cart, n_sph).
-xt::xtensor<double, 4> deriv_to_spherical(const xt::xtensor<double, 4>& d_cart, const xt::xtensor<double, 2>& c2s)
-{
-    // Each spherical AO has support only on its own Cartesian shell.
-    // Keep every nonzero coefficient of the stored transform, including
-    // normalization, in Cartesian order for both sides of the product.
-    const int n_cart = static_cast<int>(c2s.shape(0));
-    const int n_sph = static_cast<int>(c2s.shape(1));
-    std::vector<std::vector<std::pair<int, double>>> columns(n_sph);
-    for (int j = 0; j < n_sph; ++j)
-    {
-        for (int k = 0; k < n_cart; ++k)
-        {
-            if (c2s(k, j) != 0.0)
-                columns[j].emplace_back(k, c2s(k, j));
-        }
-    }
-
-    const int natm = static_cast<int>(d_cart.shape(0));
-    xt::xtensor<double, 4> d_sph = xt::empty<double>({natm, 3, n_sph, n_sph});
-#pragma omp parallel
-    {
-        // One row of C^T dO per worker. The right product then reads
-        // only the entries used by its output column.
-        std::vector<double> row(n_cart);
-#pragma omp for collapse(3) schedule(static)
-        for (int a = 0; a < natm; ++a)
-        {
-            for (int d = 0; d < 3; ++d)
-            {
-                for (int i = 0; i < n_sph; ++i)
-                {
-                    std::ranges::fill(row, 0.0);
-                    for (const auto& [k, coeff] : columns[i])
-                    {
-                        for (int l = 0; l < n_cart; ++l)
-                            row[l] += coeff * d_cart(a, d, k, l);
-                    }
-                    for (int j = 0; j < n_sph; ++j)
-                    {
-                        double sum = 0;
-                        for (const auto& [l, coeff] : columns[j])
-                            sum += row[l] * coeff;
-                        d_sph(a, d, i, j) = sum;
-                    }
-                }
-            }
-        }
-    }
-    return d_sph;
+    return owners;
 }
 
 } // namespace
@@ -360,10 +272,7 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) : n_ba
     const auto& shells = ipack.shells;
     const auto& atoms = ipack.atoms;
 
-    // Shell → atom mapping via shell-center vs atom-position match.
-    // Both are in Bohr and constructed from the same Frame positions,
-    // so bit-exact equality holds.
-    const std::vector<int> shell_to_atom = shell_owner(shells, atoms, n_basis, "cpu::scf::IntegralDerivPack");
+    const auto& shell_to_atom = shell_owners(ipack);
 
     // ── 1e integral derivatives ──────────────────────────────────────
 
@@ -454,9 +363,9 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) : n_ba
     // with the spherical P/W that ScfGradient::compute contracts against.
     if (ipack.spherical())
     {
-        dS = deriv_to_spherical(dS, ipack.c2s);
-        dT = deriv_to_spherical(dT, ipack.c2s);
-        dV = deriv_to_spherical(dV, ipack.c2s);
+        dS = internal::deriv_to_spherical(dS, ipack.c2s);
+        dT = internal::deriv_to_spherical(dT, ipack.c2s);
+        dV = internal::deriv_to_spherical(dV, ipack.c2s);
         this->n_basis = ipack.n_basis;
     }
 }
@@ -469,13 +378,7 @@ xt::xtensor<double, 4> pvp_nuclear_deriv(const internal::IntegralView& ipack)
 
     const auto& shells = ipack.shells;
     const auto& atoms = ipack.atoms;
-    if (static_cast<int>(shells.size()) != n_cart)
-    {
-        throw std::runtime_error("pvp_nuclear_deriv: shell count does not match the Cartesian "
-                                 "AO dimension");
-    }
-
-    const std::vector<int> shell_to_atom = shell_owner(shells, atoms, n_cart, "pvp_nuclear_deriv");
+    const auto& shell_to_atom = shell_owners(ipack);
 
     // Each triangular row owns both (i,j) and (j,i) for all three centers.
 #pragma omp parallel for schedule(dynamic)
@@ -530,7 +433,7 @@ xt::xtensor<double, 4> pvp_nuclear_deriv(const internal::IntegralView& ipack)
     }
 
     if (ipack.spherical())
-        return deriv_to_spherical(dW, ipack.c2s);
+        return internal::deriv_to_spherical(dW, ipack.c2s);
     return dW;
 }
 
@@ -635,34 +538,21 @@ double d2_cross_center(const Eval2& eval, const int a_ang[3], const int b_ang[3]
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over shell pairs and center pairs
 IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& ipack)
+    : n_atoms(static_cast<int>(ipack.atoms.size())), n_basis(ipack.n_basis)
 {
-    if (ipack.spherical())
-    {
-        throw std::runtime_error("cpu::scf::IntegralSecondDerivPack: spherical-convention packs "
-                                 "are not supported — the derivative c2s sandwich is a follow-up "
-                                 "chain link (no fallback)");
-    }
-
-    const int natm = static_cast<int>(ipack.atoms.size());
-    const int n = ipack.n_basis;
-    n_atoms = natm;
-    n_basis = n;
+    const int natm = n_atoms;
+    const int n = ipack.n_ao_cart();
     d2S = xt::zeros<double>({natm, 3, natm, 3, n, n});
     d2T = xt::zeros<double>({natm, 3, natm, 3, n, n});
     d2V = xt::zeros<double>({natm, 3, natm, 3, n, n});
+    const bool x2c = ipack.W.size() != 0;
+    if (x2c)
+        d2W = xt::zeros<double>({natm, 3, natm, 3, n, n});
     d2V_nuc = xt::zeros<double>({natm, 3, natm, 3});
 
     const auto& shells = ipack.shells;
     const auto& atoms = ipack.atoms;
-    const std::vector<int> shell_to_atom = build_shell_to_atom_from_integrals(ipack);
-    for (int mu = 0; mu < n; ++mu)
-    {
-        if (shell_to_atom[mu] < 0)
-        {
-            throw std::runtime_error("cpu::scf::IntegralSecondDerivPack: shell " + std::to_string(mu) +
-                                     " center has no matching atom");
-        }
-    }
+    const auto& shell_to_atom = shell_owners(ipack);
 
     // Scatter helper: one (μν) value into the rank-6 tensor at
     // [(X,i),(Y,j)] and, when μ ≠ ν, into the mirrored (νμ) element.
@@ -672,6 +562,7 @@ IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& i
             t(X, di, Y, dj, nu, mu) += v;
     };
 
+#pragma omp parallel for schedule(dynamic)
     for (int mu = 0; mu < n; ++mu)
     {
         const int atom_a = shell_to_atom[mu];
@@ -736,9 +627,16 @@ IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& i
             //    invariance of each derivative slot.
             for (int c = 0; c < natm; ++c)
             {
-                double AA[3][3] = {};
-                double BB[3][3] = {};
-                double AB[3][3] = {};
+                if (atoms[c].Z == 0 || (atom_a == c && atom_b == c))
+                    continue;
+                struct Curvature
+                {
+                    double AA[3][3]{};
+                    double BB[3][3]{};
+                    double AB[3][3]{};
+                };
+                Curvature attraction;
+                Curvature momentum;
                 for (int p = 0; p < shells[mu].n_prim; ++p)
                 {
                     for (int q = 0; q < shells[nu].n_prim; ++q)
@@ -753,72 +651,116 @@ IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& i
                         const double r2 = (A[0] - B[0]) * (A[0] - B[0]) + (A[1] - B[1]) * (A[1] - B[1]) +
                                           (A[2] - B[2]) * (A[2] - B[2]);
                         const double K_AB = std::exp(-m * r2);
-                        double PA[3];
-                        double PB[3];
-                        double PC[3];
+                        double center[3];
                         for (int d = 0; d < 3; ++d)
-                        {
-                            const double Pd = (aa * A[d] + ab * B[d]) / gamma;
-                            PA[d] = Pd - A[d];
-                            PB[d] = Pd - B[d];
-                            PC[d] = Pd - atoms[c].pos[d];
-                        }
-                        const double w = cc * (-static_cast<double>(atoms[c].Z));
-                        const auto eval_ab = [&](const int a[3], const int b[3]) {
-                            return native::nuclear_prim(a, b, gamma, PA, PB, PC, K_AB);
-                        };
-                        for (int di = 0; di < 3; ++di)
-                        {
-                            for (int dj = 0; dj < 3; ++dj)
-                            {
-                                if (dj >= di)
-                                {
-                                    AA[di][dj] += w * d2_same_center([&](const int a[3]) { return eval_ab(a, b_ang); },
-                                                                     a_ang, di, dj, aa);
-                                    BB[di][dj] += w * d2_same_center([&](const int b[3]) { return eval_ab(a_ang, b); },
-                                                                     b_ang, di, dj, ab);
-                                }
-                                AB[di][dj] += w * d2_cross_center(eval_ab, a_ang, b_ang, di, dj, aa, ab);
-                            }
-                        }
-                    }
-                }
-                // Symmetric completion of the same-center blocks.
-                for (int di = 0; di < 3; ++di)
-                {
-                    for (int dj = 0; dj < di; ++dj)
-                    {
-                        AA[di][dj] = AA[dj][di];
-                        BB[di][dj] = BB[dj][di];
-                    }
-                }
+                            center[d] = (aa * A[d] + ab * B[d]) / gamma;
 
-                for (int di = 0; di < 3; ++di)
-                {
-                    for (int dj = 0; dj < 3; ++dj)
-                    {
-                        const double aa_v = AA[di][dj];
-                        const double bb_v = BB[di][dj];
-                        const double ab_v = AB[di][dj];
-                        const double ba_v = AB[dj][di]; // ∂²/∂B_i∂A_j
-                        const double ac_v = -(aa_v + ab_v);
-                        const double ca_v = -(aa_v + ba_v);
-                        const double bc_v = -(ba_v + bb_v);
-                        const double cb_v = -(ab_v + bb_v);
-                        const double cc_v = aa_v + ab_v + ba_v + bb_v;
-                        scatter(d2V, atom_a, di, atom_a, dj, mu, nu, aa_v);
-                        scatter(d2V, atom_b, di, atom_b, dj, mu, nu, bb_v);
-                        scatter(d2V, atom_a, di, atom_b, dj, mu, nu, ab_v);
-                        scatter(d2V, atom_b, di, atom_a, dj, mu, nu, ba_v);
-                        scatter(d2V, atom_a, di, c, dj, mu, nu, ac_v);
-                        scatter(d2V, c, di, atom_a, dj, mu, nu, ca_v);
-                        scatter(d2V, atom_b, di, c, dj, mu, nu, bc_v);
-                        scatter(d2V, c, di, atom_b, dj, mu, nu, cb_v);
-                        scatter(d2V, c, di, c, dj, mu, nu, cc_v);
+                        const auto accumulate = [&](Curvature& block, const auto& eval) {
+                            for (int di = 0; di < 3; ++di)
+                            {
+                                for (int dj = 0; dj < 3; ++dj)
+                                {
+                                    if (dj >= di)
+                                    {
+                                        block.AA[di][dj] += d2_same_center([&](const int* a) { return eval(a, b_ang); },
+                                                                           a_ang, di, dj, aa);
+                                        block.BB[di][dj] += d2_same_center([&](const int* b) { return eval(a_ang, b); },
+                                                                           b_ang, di, dj, ab);
+                                    }
+                                    block.AB[di][dj] += d2_cross_center(eval, a_ang, b_ang, di, dj, aa, ab);
+                                }
+                            }
+                        };
+                        if (!x2c)
+                        {
+                            double pa[3];
+                            double pb[3];
+                            double pc[3];
+                            for (int d = 0; d < 3; ++d)
+                            {
+                                pa[d] = center[d] - A[d];
+                                pb[d] = center[d] - B[d];
+                                pc[d] = center[d] - atoms[c].pos[d];
+                            }
+                            accumulate(attraction, [&](const int* a, const int* b) {
+                                return -atoms[c].Z * cc * native::nuclear_prim(a, b, gamma, pa, pb, pc, K_AB);
+                            });
+                            continue;
+                        }
+                        // One quadrature for V and all shifted pVp moments.
+                        using namespace internal::nuclear;
+                        const double factor = -atoms[c].Z * cc * 2 * units::pi / gamma * K_AB;
+                        const int lb = shells[nu].l;
+                        integrate(lb + 3, shells[mu].l + lb + 4, gamma, center, A, B, atoms[c].pos, factor,
+                                  [&](const Recurrence& root) {
+                                      accumulate(attraction, [&](const int* a, const int* b) {
+                                          const auto v = root.moments(a, b);
+                                          return v[0] * v[1] * v[2];
+                                      });
+                                      accumulate(momentum, [&](const int* a, const int* b) {
+                                          const auto v = root.moments(a, b);
+                                          double value = 0;
+                                          for (int t = 0; t < 3; ++t)
+                                          {
+                                              value +=
+                                                  didj(root.g[t], a[t], b[t], aa, ab) * v[(t + 1) % 3] * v[(t + 2) % 3];
+                                          }
+                                          return value;
+                                      });
+                                  });
                     }
                 }
+                const auto publish = [&](Curvature& block, auto& tensor) {
+                    auto& [AA, BB, AB] = block;
+                    // Symmetric completion of the same-center blocks.
+                    for (int di = 0; di < 3; ++di)
+                    {
+                        for (int dj = 0; dj < di; ++dj)
+                        {
+                            AA[di][dj] = AA[dj][di];
+                            BB[di][dj] = BB[dj][di];
+                        }
+                    }
+
+                    for (int di = 0; di < 3; ++di)
+                    {
+                        for (int dj = 0; dj < 3; ++dj)
+                        {
+                            const double aa_v = AA[di][dj];
+                            const double bb_v = BB[di][dj];
+                            const double ab_v = AB[di][dj];
+                            const double ba_v = AB[dj][di]; // ∂²/∂B_i∂A_j
+                            const double ac_v = -(aa_v + ab_v);
+                            const double ca_v = -(aa_v + ba_v);
+                            const double bc_v = -(ba_v + bb_v);
+                            const double cb_v = -(ab_v + bb_v);
+                            const double cc_v = aa_v + ab_v + ba_v + bb_v;
+                            scatter(tensor, atom_a, di, atom_a, dj, mu, nu, aa_v);
+                            scatter(tensor, atom_b, di, atom_b, dj, mu, nu, bb_v);
+                            scatter(tensor, atom_a, di, atom_b, dj, mu, nu, ab_v);
+                            scatter(tensor, atom_b, di, atom_a, dj, mu, nu, ba_v);
+                            scatter(tensor, atom_a, di, c, dj, mu, nu, ac_v);
+                            scatter(tensor, c, di, atom_a, dj, mu, nu, ca_v);
+                            scatter(tensor, atom_b, di, c, dj, mu, nu, bc_v);
+                            scatter(tensor, c, di, atom_b, dj, mu, nu, cb_v);
+                            scatter(tensor, c, di, c, dj, mu, nu, cc_v);
+                        }
+                    }
+                };
+                publish(attraction, d2V);
+                if (x2c)
+                    publish(momentum, d2W);
             }
         }
+    }
+
+    if (ipack.spherical())
+    {
+        d2S = internal::deriv_to_spherical(d2S, ipack.c2s);
+        d2T = internal::deriv_to_spherical(d2T, ipack.c2s);
+        d2V = internal::deriv_to_spherical(d2V, ipack.c2s);
+        if (x2c)
+            d2W = internal::deriv_to_spherical(d2W, ipack.c2s);
     }
 
     // ── Nuclear repulsion second derivative ─────────────────────────

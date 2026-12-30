@@ -4,6 +4,7 @@
 ///        one `launch()`.
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 #include <limits>
 
@@ -189,7 +190,9 @@ TEST(Berendsen, LaunchScalesWithoutClippingAndAccumulatesSignedWork)
     {
         auto f = two_movers(1, 1);
         f.meta.get(kKinetic) = 1;
-        f.meta.get(kStressKinetic)[0] = 2;
+        // Supply all six moment entries to exercise off-diagonal scaling too.
+        const std::array<double, 6> stress{1.0 / 7, 4.0 / 7, 9.0 / 7, 2.0 / 7, 3.0 / 7, 6.0 / 7};
+        f.meta.get(kStressKinetic) = stress;
         f.meta.get(kThermostatEnergy) = 0.5;
         f.grow(3);
         f.set_nghost(1);
@@ -199,7 +202,8 @@ TEST(Berendsen, LaunchScalesWithoutClippingAndAccumulatesSignedWork)
         EXPECT_DOUBLE_EQ(f.span(kAtom_vx)[0], std::sqrt(target));
         EXPECT_DOUBLE_EQ(f.span(kAtom_vx)[2], 7);
         EXPECT_DOUBLE_EQ(f.meta.get(kKinetic), target);
-        EXPECT_DOUBLE_EQ(f.meta.get(kStressKinetic)[0], 2 * target);
+        for (std::size_t i = 0; i < stress.size(); ++i)
+            EXPECT_DOUBLE_EQ(f.meta.get(kStressKinetic)[i], stress[i] * target);
         EXPECT_DOUBLE_EQ(f.meta.get(kThermostatEnergy), 1.5 - target);
         EXPECT_DOUBLE_EQ(bath.thermostat_energy(), 1.5 - target);
         EXPECT_DOUBLE_EQ(f.meta.get(kConserved), 1.5);

@@ -63,7 +63,7 @@ class Dftb0Lattice
     {
         linalg::RealMatrix dh[3], ds[3];
         std::vector<Vector> forces;
-        Tensor virial;
+        Tensor virial{};
     };
     struct RealSolve
     {

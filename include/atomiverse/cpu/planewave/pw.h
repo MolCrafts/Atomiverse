@@ -124,7 +124,8 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
     /// @param dispersion Dispersion term; default none.
     /// @param ecutrho_ry Charge cutoff [Ry], default and minimum 4 * ecut_ry.
     /// @param rounded_pw92 Select the rounded PW92 coefficients for PBE-family
-    /// functionals.
+    /// functionals. Restricted PBE also takes the local limit on the FFT
+    /// grid where the squared total density gradient is at most 1e-10 Bohr^-8.
     /// @throws std::invalid_argument for an incompatible PW92 selection, a
     ///         density cutoff below 4 * ecut_ry, and as `PWParameters`.
     PW(std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotential>> potentials, double ecut_ry,
@@ -149,7 +150,8 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
     /// @brief Resolved charge-density cutoff [Ry].
     [[nodiscard]] double ecutrho_ry() const { return ecutrho_ry_; }
     /// @brief Whether PBE correlation uses the rounded PW92 coefficients.
-    ///        Gaussian spin smearing then uses the signed spin endpoint.
+    ///        With fixed or Gaussian occupations, PBE, PBEsol, RevPBE and RPBE
+    ///        then retain signed spin densities. PW86PBE still projects them to nonnegative values.
     [[nodiscard]] bool rounded_pw92() const { return rounded_pw92_; }
 
     /// @brief Allocate step helpers and validate Frame species against the
@@ -202,13 +204,14 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
 
     /// @brief Cell stress after one reference SCF at the Frame's geometry.
     ///
-    /// BLYP uses the analytic tensor for Fermi-Dirac RKS and UKS only.
-    /// Admitted LSDA/PBE-family RKS/UKS fixed, FD, Gaussian or MP1 ensembles use
+    /// Admitted LSDA, BLYP and PBE-family RKS/UKS ensembles with fixed,
+    /// Fermi-Dirac, Gaussian or first-order Methfessel-Paxton (MP1) filling use
     /// a closed-form six-component orbital-functional virial and one unstrained
     /// final-band sweep, shared with forces in a combined request. MP1 retains
     /// signed occupations without adding a separate entropy pressure.
     /// A nominally empty minority is admitted for fixed, FD, Gaussian and
-    /// LSDA MP1. Smeared spins share one chemical potential. Only exactly
+    /// MP1 with LSDA or BLYP. Fixed spins obey the requested multiplicity.
+    /// For smearing it seeds a common chemical potential solve. Only exactly
     /// zero minority occupations suppress the minority orbital density.
     /// Reference SCF metadata is preserved. General k meshes use one
     /// distributed sweep. Fixed band-index filling imposes explicit occupations
@@ -274,6 +277,7 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
     const PWResult& last_result() const { return result_; }
 
   private:
+    friend class ProjectedBands;
     friend class internal::Derivatives;
     friend PW internal::copy_pw_params(const PW& /*method*/);
     friend internal::GroundState internal::solve_ground_state(const Frame& /*frame*/, const PW& /*method*/);

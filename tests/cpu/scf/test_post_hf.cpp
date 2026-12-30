@@ -22,6 +22,7 @@
 #include "atomiverse/cpu/component/hf.h"
 #include "atomiverse/cpu/electronic/aimd_method.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/scf/ghf.h"
 #include "atomiverse/cpu/scf/post_hf.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/rohf.h"
@@ -41,6 +42,76 @@ using Cc2 = cpu::scf::CC2<cpu::scf::RHF>;
 } // namespace
 
 // ── MP2 ───────────────────────────────────────────────────────────────────
+
+TEST(MP2, SetFrozenRejectsGeneralizedCore)
+{
+    cpu::scf::GHF ghf{cpu::scf::BasisSet::STO3G, 3};
+    cpu::scf::MP2 mp(ghf);
+    mp.set_frozen(0);
+    EXPECT_THROW(mp.set_frozen(1), std::invalid_argument);
+    EXPECT_EQ(mp.frozen(), 0);
+}
+
+TEST(MP2, SetSpinScalingRequiresUnitWeightsForGeneralizedSpinors)
+{
+    cpu::scf::GHF ghf{cpu::scf::BasisSet::STO3G, 3};
+    cpu::scf::MP2 mp(ghf);
+    mp.set_spin_scaling(1., 1.);
+    EXPECT_THROW(mp.set_spin_scaling(0., 1.), std::invalid_argument);
+    EXPECT_THROW(mp.set_spin_scaling(1., 0.), std::invalid_argument);
+    EXPECT_DOUBLE_EQ(mp.os_scale(), 1.);
+    EXPECT_DOUBLE_EQ(mp.ss_scale(), 1.);
+}
+
+TEST(MP2, CalcForcesRejectsGeneralizedReferenceBeforeSolving)
+{
+    cpu::scf::GHF ghf{cpu::scf::BasisSet::STO3G, 3};
+    cpu::Frame frame;
+    cpu::scf::MP2 mp(ghf);
+    EXPECT_THROW(mp.calc_forces(frame), std::invalid_argument);
+}
+
+TEST(MP2, CalcDensityRefusesPeriodicReferencesBeforeSolving)
+{
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    rhf.set_periodic(true);
+    cpu::Frame frame;
+    cpu::scf::MP2 mp2(rhf);
+    EXPECT_THROW(mp2.calc_density(frame), std::invalid_argument);
+}
+
+TEST(MP2, CalcForcesRefusesUnsupportedRomp2BeforeSolving)
+{
+    cpu::scf::ROHF ref{cpu::scf::BasisSet::STO3G, 5, 4};
+    cpu::Frame frame;
+    cpu::scf::MP2 mp2(ref);
+    const auto expect_refused = [&](const char* reason) {
+        try
+        {
+            mp2.calc_forces(frame);
+            FAIL() << "Expected ROMP2 forces to reject " << reason;
+        }
+        catch (const std::invalid_argument& error)
+        {
+            EXPECT_NE(std::string(error.what()).find(reason), std::string::npos) << error.what();
+        }
+    };
+
+    mp2.set_semicanonical(true);
+    expect_refused("set_semicanonical(false)");
+    mp2.set_semicanonical(false);
+    mp2.set_frozen(1);
+    expect_refused("frozen-core MP2 gradients");
+    mp2.set_frozen(0);
+    mp2.set_spin_scaling(1.2, 1.0 / 3);
+    expect_refused("spin-component-scaled MP2 gradients");
+    mp2.set_spin_scaling(1, 1);
+    ref.set_density_fitting(cpu::scf::RI::JK);
+    expect_refused("RI-MP2 gradients");
+    ref.set_density_fitting(cpu::scf::RI::None);
+    ref.set_predictor();
+    expect_refused("density predictor");
+}
 
 TEST(MP2, RunPropagatesRefusalOfReferenceRun)
 {

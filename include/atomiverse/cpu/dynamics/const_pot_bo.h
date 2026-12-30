@@ -103,7 +103,7 @@ class ConstPotBO : public cpu::Component
     explicit ConstPotBO(double eta);
     /// @brief Globally neutral xy-periodic constant-potential solve with open z.
     /// Both Cholesky (default) and CG solve for neutral variations around the
-    /// uniform charge that balances the ions. Slab CG starts without a predictor.
+    /// uniform charge that balances the ions. Cold CG starts at that uniform charge.
     /// The slab energy includes Thomas–Fermi self energy when enabled. Add
     /// ChargingWork once for the fixed-voltage potential.
     /// @param eta Default electrode width [1/Å].
@@ -115,13 +115,16 @@ class ConstPotBO : public cpu::Component
     /// @return Row-major matrix in run energy per charge squared.
     [[nodiscard]] const std::vector<double>& last_matrix() const { return A_; }
     /// @brief Inspect the common neutrality shift.
-    /// @return Mean AQ+b-Psi in run energy per charge.
+    /// @return Mean site error in run energy per charge under neutrality projection, zero otherwise.
+    ///         With \(b\) from ion_potentials(), the error is \(AQ+b-\Psi\) in finite cells
+    ///         and \(AQ+b-\Psi-E_z z\) at unwrapped heights in open-z slabs.
     [[nodiscard]] double potential_offset() const { return offset_; }
-    /// @brief Inspect the projected slab solve error.
+    /// @brief Inspect the projected solve error.
     /// @return Maximum absolute potential error after removing the shift.
     [[nodiscard]] double constrained_residual() const { return projected_error_; }
     /// @brief Inspect the ionic contribution in electrode tag order.
-    /// @return Slab potentials in run energy per charge.
+    /// @return Site potentials in run energy per charge. Finite cells include the applied
+    ///         potential \(-\mathbf{E}\cdot\mathbf{r}\). Open-z slabs exclude it.
     [[nodiscard]] const std::vector<double>& ion_potentials() const { return b_; }
 
     /// @brief Register one electrode group (type + applied potential) using
@@ -175,6 +178,10 @@ class ConstPotBO : public cpu::Component
     }
 
     void build(const BuildContext& ctx) override;
+    /// @brief Restart the slab charge history after an external Frame edit.
+    /// @param changes External changes detected between runs.
+    /// @param ctx Current run and Frame.
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const LaunchContext& ctx) override;
     /// @brief Electrode sites are re-resolved by tag after atom sorting.
@@ -204,8 +211,8 @@ class ConstPotBO : public cpu::Component
     /// @brief \(\lvert\sum_i Q_i\rvert\) [e] over all electrode sites, including ion charge in slab mode.
     [[nodiscard]] double neutrality_residual() const;
 
-    /// @brief \(\lVert AQ-(\Psi-b+\mathbf{E}\cdot\mathbf{r})\rVert_\infty\) after last
-    ///        solve (includes Lagrange shift with a neutrality projection).
+    /// @brief Inspect the raw error of the last charge solve.
+    /// @return Infinity norm of the site errors defined in potential_offset(), in run energy per charge.
     [[nodiscard]] double solve_residual() const { return residual_; }
 
     /// @brief Number of electrode atoms in the last solve.
@@ -214,11 +221,21 @@ class ConstPotBO : public cpu::Component
     /// @brief CG iterations used on the last launch (0 if dense Cholesky).
     /// @return Primary CG count, zero for a single slab site. The slab retains
     /// the last successful count after driver release until the next build.
+    /// Changing the predictor order leaves this count unchanged.
     [[nodiscard]] int last_iters() const { return last_iters_; }
 
     /// @brief Whether the last CG launch used an ASPC warm-start guess.
-    /// @return True if `predict()` succeeded before the last solve.
+    /// @return True if ASPC seeded the solve. Changing the predictor order
+    /// immediately resets this flag to false.
     [[nodiscard]] bool last_used_predictor() const { return last_used_predictor_; }
+
+    /// @brief Physical ASPC guess supplied to the last slab CG solve.
+    /// @return Charges [e] in ascending tag order, empty without a warm slab solve.
+    /// Changing the predictor order immediately clears the guess.
+    [[nodiscard]] std::vector<double> last_slab_guess() const
+    {
+        return alpha_ != 0.0 && last_used_predictor_ ? aspc_record_ : std::vector<double>{};
+    }
 
     /// @brief Target \(\sum Q\) used on the last neutrality projection [e]
     ///        (`0` for electrode-only; \(-\sum q_{\mathrm{elyt}}\) for global).
@@ -288,12 +305,12 @@ class ConstPotBO : public cpu::Component
     /// @brief Whether every launch builds the matrix.
     [[nodiscard]] bool rebuild_matrix_every_step() const noexcept { return rebuild_matrix_every_step_; }
 
-    /// @brief Uniform external field on the BO RHS (Dufils single-electrode /
-    ///        3D PBC). It only changes \(Q\): compose with `FixEfield` for the
-    ///        forces on the electrolyte.
-    /// @param Ex Field along x [V/Å].
-    /// @param Ey Field along y [V/Å].
-    /// @param Ez Field along z [V/Å].
+    /// @brief Include the uniform field in the charge solve. The open-z slab
+    ///        uses unwrapped heights. Add FixEfield once for the applied
+    ///        energy and force on all charges.
+    /// @param Ex Field along x [run field units], zero for a slab.
+    /// @param Ey Field along y [run field units], zero for a slab.
+    /// @param Ez Field along z [run field units, V/Å in metal].
     void set_field(double Ex, double Ey, double Ez);
     [[nodiscard]] double Ex() const noexcept { return Ex_; } ///< Field along x [V/Å].
     [[nodiscard]] double Ey() const noexcept { return Ey_; } ///< Field along y [V/Å].
@@ -325,11 +342,17 @@ class ConstPotBO : public cpu::Component
 
     /// @brief Kolafa ASPC predictor for the start vector of the conjugate
     ///        gradient. The history is collected with either solver.
-    /// @param order \(K\) >= 0. 0 starts every solve from zero, \(K=2\) is the
-    ///              cheapest useful order, \(K=5\) stores six charge vectors.
+    /// Slabs project predicted physical charges onto the current compensating total.
+    /// Changing the order, including disabling prediction, immediately clears
+    /// history, last_used_predictor() and last_slab_guess() but preserves last_iters().
+    /// Setting the current order again preserves history and all diagnostics.
+    /// @param order \(K\) from 1 to 30 uses \(K+1\) physical steps. Zero disables prediction.
     void set_predictor(int order);
     /// @brief ASPC order, 0 without prediction.
     [[nodiscard]] int predictor_order() const noexcept { return aspc_.order(); }
+    /// @brief Count converged slab charges or unconstrained finite-cell solutions.
+    /// @return Stored vectors, including the spare slot (up to K+2), zero when disabled.
+    [[nodiscard]] int predictor_history_size() const { return aspc_.history_size(); }
 
     /// @brief Thomas–Fermi hardness \(A_{ii}\mathrel{+}= 4\pi k_e
     ///        l_{\mathrm{TF}}^{2} d\) with one site density for all electrodes.
@@ -394,9 +417,9 @@ class ConstPotBO : public cpu::Component
     void prepare_slab_(const Frame& frame);
     void refresh_slab_(const Frame& frame, const Kernel& slab);
     void project_slab_(double* matrix, double* scratch) const;
-    void launch_slab_(const LaunchContext& ctx, const Kernel& slab);
+    void launch_slab_(const LaunchContext& ctx, const Kernel& slab, bool use_history);
     /// @brief Electrode charges, offset and residuals for the current ion charges.
-    void solve_slab_(const Frame& frame, const Kernel& slab);
+    void solve_slab_(const Frame& frame, const Kernel& slab, bool use_history);
     /// @brief Rows of the electrode-ion table that fit its storage limit.
     [[nodiscard]] std::size_t cached_mixed_rows_(std::size_t ions) const;
     void slab_forces_(const LaunchContext& ctx, const Kernel& slab);
@@ -443,8 +466,7 @@ class ConstPotBO : public cpu::Component
 
     electrodes::ChargeASPC aspc_{0};
     std::vector<double> cg_r_, cg_p_, cg_product_, cg_guess_;
-    /// Unconstrained \(A Q = \Psi-b\) solution recorded for ASPC (before
-    /// electroneutrality projection). Empty when ASPC is off.
+    /// Unconstrained finite-cell solution to record, or projected slab guess.
     std::vector<double> aspc_record_;
 
     void collect_electrodes_(const cpu::Frame& frame);
@@ -456,7 +478,8 @@ class ConstPotBO : public cpu::Component
     void solve_(bool use_history);
     /// @brief CG solve \(A x = b\) (row-major SPD \(A\)), starting from \(x\).
     /// @return Iteration count.
-    int cg_solve_(const std::vector<double>& A, int n, const std::vector<double>& b, std::vector<double>& x);
+    int cg_solve_(const std::vector<double>& A, int n, const std::vector<double>& b, std::vector<double>& x,
+                  bool cold_slab = false);
     void write_charges_(cpu::Frame& frame) const;
     void add_electrode_forces_(cpu::Frame& frame) const;
 

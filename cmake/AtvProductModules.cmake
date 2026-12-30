@@ -73,6 +73,9 @@ if(ATV_BUILD_KSPACE)
 endif()
 if(ATV_BUILD_PYTHON)
     atv_force_on(ATV_BUILD_IO "ATV_BUILD_PYTHON (Frame exchange)")
+    if(ATV_BUILD_HF)
+        atv_force_on(ATV_BUILD_POTENTIALS "ATV_BUILD_HF (Python NeighborList binding)")
+    endif()
 endif()
 
 # ── MOLPY is derived from products (products control molpy, not the reverse) ─

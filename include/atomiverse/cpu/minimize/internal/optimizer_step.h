@@ -4,8 +4,8 @@
 #pragma once
 
 #include "atomiverse/core/optimization_record.h"
+#include "atomiverse/cpu/frame/internal/search_axes.h"
 #include "atomiverse/cpu/minimize/global_reduce.h"
-#include "atomiverse/cpu/minimize/internal/search_axes.h"
 #include "atomiverse/cpu/minimize/vector_loop.h"
 #include <algorithm>
 #include <cmath>
@@ -36,8 +36,9 @@ inline bool rows_migrated(const LaunchContext& ctx, std::uint64_t& last_generati
 /// @param previous Interleaved coordinates of the previous step or null.
 /// @param previous_energy Energy of the previous measurement, if there is one.
 /// Collective: every rank must call it.
-inline ATV::minimizer::OptRecord measure_step(const LaunchContext& ctx, BigInt step, const SearchAxes& mask,
-                                              const double* previous, std::optional<double> previous_energy)
+inline ATV::minimizer::OptRecord measure_step(const LaunchContext& ctx, BigInt step,
+                                              const cpu::internal::SearchAxes& mask, const double* previous,
+                                              std::optional<double> previous_energy)
 {
     const auto& f = ctx.frame;
     const int n = owned_count(ctx);

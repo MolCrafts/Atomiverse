@@ -3,7 +3,7 @@
 import molpy
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
 
@@ -65,8 +65,8 @@ def test_gamma_tensor_shear(hydrogen):
 
 
 def test_thermal_restrictions_and_failed_solve(hydrogen):
-    with pytest.raises(ValueError, match="closed-shell cluster"):
-        atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, electronic_temperature=30000)
+    with pytest.raises(ValueError, match="closed shell"):
+        atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, multiplicity=3, electronic_temperature=30000)
     d = _cluster(electronic_temperature=30000)
     with pytest.raises(AttributeError):
         d.electronic_temperature = 0
@@ -121,3 +121,251 @@ def test_d3_options():
         d.set_dispersion(atv.semiempirical.DftbD3(cutoff=0))
     d.set_dispersion(None)
     assert d.dispersion is None
+
+
+def test_periodic_fermi_results(hydrogen):
+    method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, electronic_temperature=3000)
+    method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
+    result = method.calc_energy(hydrogen)
+    assert result.converged and method.electronic_temperature == 3000
+    assert result.energy_ha * 27.211386245988 == pytest.approx(hydrogen.meta["energy"], abs=1e-12)
+    assert method.last_electron_count() == pytest.approx(2, abs=1e-9)
+    assert method.last_occupations().shape == (4,)
+    assert method.last_charges().shape == (2,)
+    assert method.calc_forces(hydrogen).shape == (2, 3)
+    assert len(method.calc_stress(hydrogen)) == 6
+
+
+def test_set_k_points_invalidates_thermal_stress_and_scc(hydrogen):
+    frame = hydrogen
+    frame["atoms"]["atomic_number"] = np.array([6, 8], dtype=np.uint32)
+    method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, electronic_temperature=3000)
+    stress = method.calc_stress(frame)
+    method.set_k_points(method.k_points)
+    np.testing.assert_array_equal(method.last_stress(), stress)
+    assert method.last_scc_iterations() > 0
+    assert method.last_scc_residual() > 0
+    assert len(method.last_mulliken_spin()) == 2
+
+    method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
+    np.testing.assert_array_equal(method.last_stress(), np.zeros(6))
+    assert method.last_scc_iterations() == method.last_scc_residual() == 0
+    assert len(method.last_occupations()) == len(method.last_charges()) == len(method.last_mulliken_spin()) == 0
+    assert not method.last_electron_count() and not method.last_entropy()
+    assert np.isnan([method.last_energy(), method.last_internal_energy()]).all()
+
+
+def test_periodic_fermi_failed_solve(hydrogen):
+    frame = hydrogen
+    frame["atoms"]["atomic_number"] = np.array([6, 8], dtype=np.uint32)
+    method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, electronic_temperature=3000)
+    method.calc_energy(frame)
+    method.set_max_iter(1)
+    with pytest.raises(RuntimeError, match="SCC did not converge"):
+        method.calc_energy(frame)
+    assert not method.last_electron_count() and not method.last_entropy()
+    assert len(method.last_occupations()) == len(method.last_charges()) == 0
+    assert np.isnan([method.last_energy(), method.last_internal_energy()]).all()
+
+
+def _periodic_water(cell, xyz, cutoff, mode):
+    frame = molpy.Frame(
+        {
+            "atoms": {
+                "atomic_number": np.array([8, 1, 1], dtype=np.uint32),
+                **{a: v.copy() for a, v in zip("xyz", xyz.T, strict=True)},
+            }
+        }
+    )
+    frame.box = molpy.Box(molpy.core.Cell.matrix(cell.tolist()))
+    frame.meta["units_style"] = "electronic"
+    se = atv.semiempirical
+    d = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.lattice)
+    d.set_convergence(1e-10)
+    d.set_mixing(0.3)
+    d.set_max_iter(200)
+    d.set_ewald(10.0, 1e-11)
+    if mode != "off":
+        d.set_dispersion(se.DftbD3(periodic=True, three_body=mode == "atm", cutoff=cutoff / 1.8897261245650618))
+    d.calc_energy(frame)
+    energy = d.last_energy()
+    dispersion = d.last_e_disp()
+    charges = d.last_charges().copy()
+    forces = d.calc_forces(frame)
+    stress = np.asarray(d.calc_stress(frame))
+    np.testing.assert_allclose(frame.meta["stress"], stress * frame.box.volume(), atol=1e-12, rtol=0)
+    np.testing.assert_array_equal(d.last_charges(), charges)
+    np.testing.assert_array_equal(np.column_stack([frame["atoms"][a] for a in "xyz"]), xyz)
+    tensor = stress[[0, 3, 4, 3, 1, 5, 4, 5, 2]].reshape(3, 3)
+    return energy, charges, forces, tensor, dispersion
+
+
+# DFTB+ 26.1 / simple-dftd3 1.7.0, mio-1-1, Gamma, 0 K, neutral singlet.
+# SCC 1e-10, Anderson 0.3 (6 generations), Ewald 1e-11. DftD3 with
+# BeckeJohnson (1, 0.5883, 0.5719, 3.6017), Cutoff = CutoffCN = 22 Bohr.
+# results.tag energy, gross charges, forces, stress converted to eV, e, Å.
+_SKEW = np.array([[5.1, 0.77, -0.36], [0, 5.45, 0.53], [0, 0, 5.8]])
+_WATER = np.array([[1.64, 1.71, 1.5], [2.41, 1.77, 2.07], [0.90, 1.62, 2.11]])
+
+
+def test_triclinic_d3_reference():
+    off, bj, atm = [_periodic_water(_SKEW, _WATER, 22, mode) for mode in ("off", "bj", "atm")]
+    # Store the two increments separately so an error in the small three-body term is visible.
+    base, pair, triple = np.array(
+        [
+            [
+                -110.96601195247183,
+                -0.592781858656847,
+                0.296728010191407,
+                0.296053848465438,
+                -0.1510017571831112,
+                -0.014410841676581833,
+                -0.09942693471450402,
+                0.43802603749178365,
+                0.050369192321418066,
+                0.09666955009969155,
+                -0.2870242803086735,
+                -0.035958350644836184,
+                0.0027573846148121225,
+                0.004353491552583022,
+                0.0003231005194504776,
+                0.0004799934963951954,
+                0.0003231004615402654,
+                -0.00018566243085891694,
+                0.000005811737828858105,
+                0.00047999346251012336,
+                0.000005811729791355243,
+                -0.00016588618879257076,
+            ],
+            [
+                -0.017884310277040072,
+                0,
+                0,
+                0,
+                -0.000020198052771008834,
+                -0.000011158216692253378,
+                -0.00022440940769972995,
+                0.0013926153815720377,
+                0.00002268526723752523,
+                0.0001051400847165429,
+                -0.0013724173288009456,
+                -0.00001152705054525971,
+                0.0001192693229826753,
+                -0.00009957966570733803,
+                -1.0557688177490702e-7,
+                3.194016120822759e-7,
+                -1.0557688177490702e-7,
+                -0.000050005739944603575,
+                -0.00000176890208630568,
+                3.194016120823301e-7,
+                -0.0000017689020863056606,
+                -0.00004085437700425957,
+            ],
+            [
+                0.00007058908700230404,
+                0,
+                0,
+                0,
+                0.00001950832911321032,
+                -0.0000029042795333233257,
+                -0.00005819542955343149,
+                -0.000018314482109982322,
+                0.000010488777573106067,
+                0.000022726552180746262,
+                -0.000001193847003366777,
+                -0.0000075844980397463124,
+                0.00003546887737249701,
+                0.0000020019387757305024,
+                -1.8236465673291628e-7,
+                -1.957624788604664e-7,
+                -1.8236465673280786e-7,
+                1.9034570357821432e-7,
+                -8.870933933938132e-8,
+                -1.957624788604664e-7,
+                -8.870933933938216e-8,
+                0.0000016942788145995287,
+            ],
+        ]
+    )
+    for result, ref in zip((off, bj, atm), (base, base + pair, base + pair + triple), strict=True):
+        energy, charges, forces, stress, dispersion = result
+        np.testing.assert_allclose(energy, ref[0], atol=1e-5, rtol=0)
+        np.testing.assert_allclose(charges, ref[1:4], atol=1e-5, rtol=0)
+        np.testing.assert_allclose(forces, ref[4:13].reshape(3, 3), atol=1e-4, rtol=0)
+        np.testing.assert_allclose(stress, ref[13:].reshape(3, 3).T, atol=1e-5, rtol=0)
+        np.testing.assert_allclose(dispersion, ref[0] - base[0], atol=1e-7, rtol=0)
+        np.testing.assert_array_equal(charges, off[1])
+    for high, low, ref in ((bj, off, pair), (atm, bj, triple)):
+        np.testing.assert_allclose(high[0] - low[0], ref[0], atol=1e-7, rtol=0)
+        np.testing.assert_allclose(high[2] - low[2], ref[4:13].reshape(3, 3), atol=1e-6, rtol=0)
+        np.testing.assert_allclose(high[3] - low[3], ref[13:].reshape(3, 3).T, atol=1e-8, rtol=0)
+
+
+@pytest.mark.parametrize("mode", ["bj", "atm"])
+def test_triclinic_d3_equivalent_cells(mode):
+    shear = _SKEW @ np.array([[1, 4, 0], [0, 1, 0], [0, 0, 1]])
+    rotation = np.array([[1, 2, 2], [2, 1, -2], [-2, 2, -1]]) / 3
+    shifted = _WATER.copy()
+    shifted[1] += shear @ [5, -2, 1]
+    e, q, f, s, disp = _periodic_water(_SKEW, _WATER, 22, mode)
+    for cell, xyz, r in (
+        (shear, _WATER, np.eye(3)),
+        (shear, shifted, np.eye(3)),
+        (rotation @ shear, _WATER @ rotation.T, rotation),
+    ):
+        energy, charges, forces, stress, d3 = _periodic_water(cell, xyz, 22, mode)
+        np.testing.assert_allclose(energy, e, atol=1e-5, rtol=0)
+        np.testing.assert_allclose(charges, q, atol=1e-5, rtol=0)
+        np.testing.assert_allclose(forces, f @ r.T, atol=1e-4, rtol=0)
+        np.testing.assert_allclose(stress, r @ s @ r.T, atol=1e-5, rtol=0)
+        np.testing.assert_allclose(d3, disp, atol=1e-7, rtol=0)
+
+
+# Same deck with a diagonal cell or with CutoffCN capped at 40 Bohr.
+@pytest.mark.parametrize(
+    "cell, cutoff, pair, triple",
+    [
+        (np.diag([5.1, 5.45, 5.8]), 22, -0.017908490458779625, 0.00006593141331734387),
+        (_SKEW, 43, -0.018095306741486183, 0.000073349264710032),
+    ],
+)
+def test_periodic_d3_cutoffs(cell, cutoff, pair, triple):
+    bj = _periodic_water(cell, _WATER, cutoff, "bj")[-1]
+    atm = _periodic_water(cell, _WATER, cutoff, "atm")[-1]
+    np.testing.assert_allclose([bj, atm - bj], [pair, triple], atol=1e-7, rtol=0)
+
+
+@needs("ATV_BUILD_POTENTIALS")
+def test_mounted_periodic_d3_neighbor_reach_in_nanometers(hydrogen):
+    hydrogen.meta["units_style"] = "nano"
+    hydrogen["atoms"]["x"][1] = 0.08
+    hydrogen.box = molpy.Box(molpy.core.Cell.matrix([[0.51, 0.07, 0], [0, 0.54, 0.02], [0, 0, 0.58]]))
+    method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
+    method.set_dispersion(atv.semiempirical.DftbD3(periodic=True, three_body=True, cutoff=6.0))
+    method.calc_energy(hydrogen)
+    expected = method.last_e_disp()
+    driver = atv.Evaluate(units="nano").set_evaluator(method)
+    driver.set_neighbor(atv.neighbor.NeighborList(0.61, 0.03))
+    driver.run(hydrogen)
+    np.testing.assert_allclose(method.last_e_disp(), expected, atol=1e-10, rtol=0)
+
+
+@needs("ATV_BUILD_POTENTIALS")
+@pytest.mark.parametrize("delta", [-2.0, 2.0])
+def test_combined_3ob_and_d3_cutoff_in_nanometers(hydrogen, delta):
+    se = atv.semiempirical
+    method = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.lattice)
+    lattice = method.neighbor_cutoff
+    method.set_dispersion(se.DftbD3(periodic=True, cutoff=lattice + delta))
+    reach = max(lattice, lattice + delta)
+    assert method.neighbor_cutoff == reach
+    method.calc_energy(hydrogen)
+    expected = method.last_energy()
+    frame = atv.units.convert(hydrogen, "nano")
+    short = atv.Evaluate(units="nano").set_neighbor(atv.neighbor.NeighborList(0.1 * (reach - 1), 0.2))
+    with pytest.raises(RuntimeError, match="cutoff"):
+        short.set_evaluator(method).run(frame)
+    driver = atv.Evaluate(units="nano").set_neighbor(atv.neighbor.NeighborList(0.1 * reach + 0.01, 0.03))
+    driver.set_evaluator(method).run(frame)
+    result = atv.units.convert(frame, "electronic")
+    np.testing.assert_allclose(result.meta["energy"], expected, atol=1e-10, rtol=0)

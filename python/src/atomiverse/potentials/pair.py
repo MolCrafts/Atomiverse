@@ -13,13 +13,14 @@ which derive it from σ, and :data:`LJExpand`,
 which adds delta to the nominal cutoff.
 
 Except for :data:`LJExpand`, whose shift can leave a jump,
-a style shifted at the cutoff subtracts the
+a style with an energy-only shift subtracts the
 constant ``U(r_c)`` from the energy of every pair it does count, so the energy
 reaches zero *continuously* at ``r_c`` instead of stepping there. A constant
 has zero derivative, so the force is untouched — which means the *force* still
 steps at ``r_c`` for most styles, and that discontinuity is a slow source of
 energy drift in a long run. :data:`LJCubic` joins a cubic energy tail to bring
-the force to zero. :data:`LJSmooth` brings the force and its slope to zero
+the force to zero. :data:`LJSFDipoleSF` subtracts a tangent from the LJ and
+multipole energies to bring forces and torques to zero. :data:`LJSmooth` brings the force and its slope to zero
 over a shell of positive width. :data:`WCA` cuts exactly at the Lennard-Jones minimum,
 where the force is already zero, and :data:`Dpd`'s weight ``1 − r/r_c``
 vanishes there on its own.
@@ -52,13 +53,12 @@ R4TypeCoeff = _cpp.R4TypeCoeff
 #: * ``LJCut(epsilon [energy], sigma [length], cutoff [length], s12=1, s13=1, s14=1,
 #:   energy_shift=True)`` — one ε/σ for every pair
 #:   (``cpu::PairLJCut(epsilon, sigma, cutoff)``);
-#: * ``LJCut(coeffs, cutoff [length], s12=1, s13=1, s14=1, energy_shift=True)`` —
-#:   a list of
-#:   :data:`LJTypeCoeff` rows (``cpu::PairLJCut(coeffs, cutoff)`` /
-#:   ``cuda::PairLJCut``). The table is completed as follows: an
-#:   unlisted pair mixes Lorentz–Berthelot (geometric ε, arithmetic σ) and
-#:   takes the arithmetic mean of the two diagonal cutoffs; a listed row
-#:   overrides; a type with no diagonal row has no LJ site. ``cutoff`` is the
+#: * ``LJCut(coeffs, cutoff [length], s12=1, s13=1, s14=1, energy_shift=True,
+#:   mix="arithmetic")`` accepts :data:`LJTypeCoeff` rows. The read-only
+#:   ``mix`` selects Lorentz–Berthelot (``"arithmetic"``), geometric means
+#:   (``"geometric"``) or Waldman–Hagler (``"sixthpower"``). Unlisted pairs
+#:   mix σ and cutoff separately. An explicit row overrides all three
+#:   parameters. A type with no diagonal has no LJ site in unlisted pairs. ``cutoff`` is the
 #:   default for rows that name none; the neighbor list must cover the
 #:   largest per-pair cutoff.
 #:
@@ -75,11 +75,10 @@ R4TypeCoeff = _cpp.R4TypeCoeff
 LJCut = _cpp.PairLJCut
 
 #: Fused typed Lennard-Jones + Ewald real-space Coulomb —
-#: ``cpu::PairLJCutCoulLong(coeffs, alpha
-#: [1/Å], cutoff [length])`` / ``cuda::PairLJCutCoulLong`` with identical
-#: semantics. ``coeffs`` are :data:`LJTypeCoeff` rows completed as for
-#: :data:`LJCut`; Coulomb uses ``cutoff``, each LJ pair its own cutoff. The
-#: real-space half of an Ewald split: install ``KSpacePME`` at the same
+#: ``LJCutCoulLong(coeffs, alpha [1/length], cutoff [length], mix="arithmetic")``.
+#: The read-only ``mix`` selects the same rule for :data:`LJTypeCoeff` rows as
+#: :data:`LJCut`. Coulomb uses ``cutoff`` and each LJ pair uses its own cutoff.
+#: Install a reciprocal solver such as ``KSpaceEwald`` at the same
 #: ``alpha``, and a per-atom ``charge`` column. Setters:
 #: ``set_special_bonds(lj12, lj13, lj14, c12, c13,
 #: c14)``, ``set_special_bonds_amber()`` (the default: LJ 0/0/½, Coulomb
@@ -98,6 +97,13 @@ LJCutSoft = _cpp.PairLJCutSoft
 #: Implicit M site for local Evaluate. See PairLJCutTip4pCut for tag requirements.
 LJCutTip4pCut = _cpp.PairLJCutTip4pCut
 LJCutTip4pLong = _cpp.PairLJCutTip4pLong
+
+#: Fixed permanent point moments and LJ interactions with independent cutoffs.
+LJDipoleCut = _cpp.PairLJDipoleCut
+
+#: Force-shifted LJ and permanent point moments with independent cutoffs.
+LJSFDipoleSF = _cpp.PairLJSFDipoleSF
+
 #: LJ at r − delta, with physical cutoff cutoff + delta.
 LJExpand = _cpp.PairLJExpand
 #: Uniform LJ with a cubic radial force from inner to cutoff. Energy shift defaults to off.
@@ -153,8 +159,13 @@ SDK = _cpp.PairSDK
 Colloid = _cpp.PairColloid
 #: Additive explicit three-body water correction for consecutive O,H,H tags.
 E3B = _cpp.PairE3B
+
+#: LocalDensity(windows) sums tabulated site energies over type-selective neighbor densities.
+LocalDensity = _cpp.PairLocalDensity
 #: Linear or cubic spline lookup of energy and F/r on a squared-distance grid.
 Table = _cpp.PairTable
+#: Ordered triplet grids with nearest-sample energy and six independent force coefficients.
+ThreeBodyTable = _cpp.ThreeBodyTable
 
 #: Scaled Uhlenbeck–Ford reference fluid with a strict cutoff.
 UhlenbeckFord = _cpp.PairUhlenbeckFord
@@ -164,12 +175,19 @@ UhlenbeckFord = _cpp.PairUhlenbeckFord
 #: list covering the cutoff for bulk systems.
 Morse = _cpp.PairMorse
 
+#: Morse well with the tangent subtracted at each cutoff. Supply D, alpha, r0 and cutoff
+#: or a complete table of zero-based type pairs and a default cutoff.
+MorseSmoothLinear = _cpp.PairMorseSmoothLinear
+
 #: Buckingham U = A e^{−r/ρ} − C/r⁶, shifted at the cutoff —
 #: ``cpu::PairBuck(A [energy], rho [length], C [energy·length⁶],
 #: cutoff [length])``. Single-type. The Born-Mayer wall is finite while −C/r⁶ is
 #: not, so this form collapses attractively as r → 0; :data:`Born` adds the
 #: +D/r⁸ term that cures it.
 Buck = _cpp.PairBuck
+
+#: Buffered 14-7 on bonded reduced sites, with cubic-mean and HHG mixing.
+Buffered147 = _cpp.PairBuffered147
 
 #: Born-Mayer-Huggins U = A e^{(σ−r)/ρ} − C/r⁶ + D/r⁸, shifted at the cutoff —
 #: ``cpu::PairBorn``. The Fumi-Tosi
@@ -230,6 +248,7 @@ __all__ = [
     "Born",
     "BornGauss",
     "Buck",
+    "Buffered147",
     "Colloid",
     "CoulCut",
     "CoulDSF",
@@ -248,16 +267,21 @@ __all__ = [
     "LJCutSoft",
     "LJCutTip4pCut",
     "LJCutTip4pLong",
+    "LJDipoleCut",
     "LJExpand",
     "LJPirani",
+    "LJSFDipoleSF",
     "LJSmooth",
     "LJSoft",
     "LJTypeCoeff",
+    "LocalDensity",
     "MieCut",
     "Morse",
+    "MorseSmoothLinear",
     "PimInducedDipole",
     "R4TypeCoeff",
     "Table",
+    "ThreeBodyTable",
     "UhlenbeckFord",
     "Yukawa",
 ]

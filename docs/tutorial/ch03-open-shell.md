@@ -627,44 +627,124 @@ fields by broken symmetries. The real-algebra GHF implemented here corresponds
 to a torsional spin-density-wave sector: magnetisation lies in one spin plane
 (\(\sigma_x,\sigma_z\) real; \(\sigma_y\) imaginary).
 
-Complex coefficients and one-electron spin–orbit coupling are a separate
-method, `cpu::scf::ComplexGHF` : `cpu::Driver<scf::Phase>` + `cpu::HF`,
-not a `MeanFieldMethod` and not a member of real `GHF`. The SCF stages
-are fock, mix (CDIIS), diagonalize, density, and check. A Criterion
-judges two successive energy changes; the method does not assign
-convergence. Constructor argument `x2c` defaults to true: the core is
-the spin-orbital X2C-1e Hamiltonian (PySCF `GHF.x2c1e`, contracted
-basis). `x2c = false` is non-relativistic complex GHF (block-diagonal
-T+V). Two-electron integrals stay non-relativistic. `provides_force()`
-is false; `calc_forces` throws. On the X2C path,
-shells with l > 3 throw. There is no device path.
-The CPU call is Frame in / Frame out:
+For complex coefficients use [direct spinor GHF](methods/scf-ghf.md#direct-complex-spinor-energy).
+The default contracted X2C-1e core includes one-electron spin–orbit
+coupling. With `x2c=False` the core is block diagonal in spin. Both
+choices stream the real spatial integrals for Coulomb and exchange.
+The convergence criterion checks two successive energy changes and
+the current occupied–virtual Fock norm before mixing. Only energies
+are available for complex spinors.
 
-```cpp
-cpu::Frame frame(2); // positions [Å], species in kAtom_atomic_number
-cpu::scf::ComplexGHF ghf{cpu::scf::BasisSet::STO3G}; // charge 0, tol 1e-10, max_iter 80, x2c true
-ghf.calc_energy(frame);   // kEnergy and kEnergyElectronic [eV]; ghf.energy() [Ha]
+### Dirac–Hartree–Fock with point or Gaussian nuclei
+
+Use `atv.scf.DHF` or `ATV::cpu::scf::DHF` for four-component Dirac–Coulomb
+energies in an all-electron s and p basis. This example places hydrogen
+1.2746 Å from chlorine. The first solve uses point nuclei and all Coulomb
+blocks. The second uses Gaussian nuclei and explicitly truncates the
+two-electron interaction after the mixed block.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([17, 1], dtype=np.uint32))
+for axis, distance in zip("xyz", (0.0, 0.0, 1.2746)):
+    atoms.insert(axis, np.array([0.0, distance]))
+frame["atoms"] = atoms
+
+point = atv.scf.DHF("6-31G", tol=1e-11, residual=1e-8, max_iter=200)
+print(point.calc_energy(frame).energy_ha)
+
+dhf = atv.scf.DHF(
+    "6-31G",
+    tol=1e-11,
+    residual=1e-8,
+    max_iter=200,
+    nuclear_exponents={17: 4e8, 1: 2e9},
+    with_ssss=False,
+)
+v, w = dhf.nuclear_attraction(frame)
+print(dhf.calc_energy(frame).energy_ha)
 ```
 
-Four-component Dirac–Hartree–Fock is `cpu::scf::DHF` :
-`cpu::Driver<scf::Phase>` + `cpu::HF`, not a `MeanFieldMethod` and not a
-member of `ComplexGHF`. The SCF stages are fock, mix (CDIIS),
-diagonalize, density, and check. A Criterion judges two successive
-energy changes; the method does not assign convergence. It follows
-PySCF `scf.DHF`: complex j-adapted spinors, a kinetically balanced
-large/small metric, and Dirac–Coulomb (LL|LL)+(SS|LL). The (SS|SS)
-block is not assembled, and there is no Gaunt or Breit term. Shells
-with l > 1 throw. `provides_force()` is false; `calc_forces`
-throws. There is no device path.
-The CPU call is Frame in / Frame out. `calc_energy(Frame&)` overwrites
-`kEnergy` and `kEnergyElectronic` [eV]; `calc_energy(const Frame&)` writes
-nothing; `energy()` is the total in Hartree.
+Each key in `nuclear_exponents` is an atomic number. Its positive exponent \(\zeta\) in Bohr⁻²
+gives the electronic potential \(-Z\,\mathrm{erf}(\sqrt{\zeta}r)/r\).
+Omitted elements retain point charges. Nuclear repulsion always uses
+\(Z_A Z_B/R_{AB}\). The independent complex matrices are the attraction
+\(V\) in Hartree and raw \(W=\sigma\cdot p\,V\,\sigma\cdot p\) in Hartree/Bohr².
+Both use normalized j-spinors in shell order. For N spatial functions
+each has shape (2N, 2N). Restricted kinetic balance gives the small
+Hamiltonian block \(W/(4c^2)-T\).
 
-```cpp
-cpu::Frame frame(1); // positions [Å], species in kAtom_atomic_number
-cpu::scf::DHF dhf{cpu::scf::BasisSet::CcPVDZ}; // hydrogen example, charge 0, tol 1e-10, max_iter 80
-dhf.calc_energy(frame);   // kEnergy and kEnergyElectronic [eV]; dhf.energy() [Ha]
+The core guess and CDIIS iterations retain all four components. Two successive
+energy changes must fall below `tol`. The `residual` threshold bounds the
+Frobenius norm of the unmixed virtual–occupied Fock block in Hartree,
+including negative-energy virtuals. It defaults to the square root of
+`tol`. By default, point nuclei without Gaunt include (LL|LL), (SS|LL)
+and (SS|SS). A nonempty exponent map or enabling Gaunt omits (SS|SS).
+Pass `with_ssss=True` to include it in either model or `with_ssss=False`
+to omit it without an energy correction. The read-only `with_ssss`
+property reports the choice for the next solve.
+
+`result.energy_ha` is the total energy in Hartree. On convergence, the
+Frame receives the same total in `energy` and `energy_electronic`.
+Use `electronic` for Å and eV or `electron` for Bohr and Hartree.
+If the iteration cap is reached without convergence, `calc_energy`
+raises `RuntimeError` and leaves the Frame energies unchanged.
+
+### Point-nucleus forces
+
+Analytic forces require an empty exponent map, Gaunt disabled and (SS|SS) included. The [hydrogen fluoride example](../user-guide/python.md#four-component-forces-on-point-nuclei)
+uses `calc_forces(frame)` to solve once and publish both energy and forces.
+Use a tight orbital residual because energy changes alone can conceal
+orbital errors that affect the force.
+
+For the tested density \(P=C_{\rm occ} C_{\rm occ}^\dagger\), stationarity
+of the occupied spinors in the metric \(S_4=\mathrm{diag}(S,T/(2c^2))\)
+gives the gradient
+
+\[
+dE = \operatorname{Re}\operatorname{Tr}
+\big[P\,dH + \tfrac12 P\,dG[P] - P F[P] P\,dS_4\big] + dE_{\rm nuc}.
+\]
+
+Here \(G=J-K\) and \(dG[P]\) holds the density fixed. The derivative uses
+the unmixed Fock matrix of that same iterate. Each small-component pair
+contributes a scalar dot product and three spin-dependent cross products.
+Hermite expansions of these four terms and the large-component pair share
+one Coulomb recurrence per primitive quartet. A joint translation raises
+the Hermite index, so only one center per pair needs an explicit Gaussian
+derivative. The same rule includes the moving nuclear center in the
+small-component attraction. Contracting with the density as each quartet
+is visited takes quartic work before screening and avoids a derivative
+tensor for every nucleus. Forces are the negative gradient.
+
+### Magnetic interaction
+
+The Gaunt operator \(-\boldsymbol{\alpha}_1\cdot\boldsymbol{\alpha}_2/r_{12}\)
+adds instantaneous magnetic coupling between the two electron currents.
+It changes both direct and exchange terms at each SCF iteration. The
+retardation part of the Breit interaction is omitted. To measure the
+energy change for the HCl geometry above, use the same basis and nuclear
+model for both solves.
+
+```python
+coulomb = dhf.energy()
+dhf.set_gaunt(True)
+magnetic = dhf.calc_energy(frame).energy_ha
+print(magnetic - coulomb)  # Hartree
+dhf.set_gaunt(False)
 ```
+
+The read-only property `dhf.gaunt` defaults to `False`. Change it between
+solves with `set_gaunt`. Each solve starts from the core guess. Changing
+the setting leaves the last energy and the Frame untouched. Gaunt calculations
+reject force requests. To isolate the magnetic contribution, set `with_ssss`
+explicitly so both solves use the same Coulomb blocks, as in the HCl example.
 
 ### When the extra freedom matters
 
@@ -707,7 +787,8 @@ lands on the former; PySCF’s MINAO often lands on the latter. The non-collinea
 GHF minimum lies below both ([record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/ghf)).
 
 `ghf.calc_forces(frame)` gives analytic nuclear forces; see the
-[GHF page](methods/scf-ghf.md#ghf-grad-h3-sto3g). MP2, FCI, SOSCF, MOM, a level shift,
+[GHF page](methods/scf-ghf.md#ghf-grad-h3-sto3g). Use [GMP2](methods/scf-mp2.md#gmp2-with-noncollinear-spins)
+for a correlated energy. FCI, SOSCF, MOM, a level shift,
 EDIIS/ADIIS and guesses other than Hcore throw for GHF.
 
 | System | Quantity | Engine | PySCF 2.14.0 |

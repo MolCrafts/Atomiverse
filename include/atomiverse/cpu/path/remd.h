@@ -91,9 +91,12 @@ class Remd
     /// @brief Inspect a replica after a successful run, in original atom order.
     /// @param index Zero-based temperature slot, coldest first.
     /// @return Detached physical state in run units, including forces and rescaled velocities.
-    /// @throws std::out_of_range for an invalid index.
-    /// @throws std::logic_error without a completed run.
-    [[nodiscard]] cpu::Frame slot_frame(int index) const;
+    /// @throws std::out_of_range without a completed run or for an invalid index.
+    [[nodiscard]] cpu::Frame replica(int index) const;
+
+    /// @brief Track configurations through accepted exchanges.
+    /// @return Original walker at each temperature slot, initially the identity.
+    [[nodiscard]] const std::vector<int>& assignment() const { return assignment_; }
 
     /// @brief Count proposed swaps.
     /// @return Total attempts since construction.
@@ -121,6 +124,7 @@ class Remd
     std::vector<std::unique_ptr<cpu::md::MD>> programs_;
     std::mt19937_64 exchange_rng_;
     std::vector<TagInt> initial_tags_;
+    std::vector<int> assignment_;
     bool built_ = false;
     bool completed_ = false;
     bool even_edges_ = true;

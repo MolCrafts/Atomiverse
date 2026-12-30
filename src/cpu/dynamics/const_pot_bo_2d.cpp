@@ -4,6 +4,9 @@
 #include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
+#include <algorithm>
+#include <numeric>
+
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -149,13 +152,16 @@ void ConstPotBO::refresh_slab_(const Frame& frame, const Kernel& slab)
     matrix_ready_ = true;
 }
 
-void ConstPotBO::launch_slab_(const LaunchContext& ctx, const Kernel& slab)
+void ConstPotBO::launch_slab_(const LaunchContext& ctx, const Kernel& slab, bool use_history)
 {
+    last_used_predictor_ = false;
     refresh_slab_(ctx.frame, slab);
-    solve_slab_(ctx.frame, slab);
+    solve_slab_(ctx.frame, slab, use_history);
     write_charges_(ctx.frame);
     ChargePacker::forward(ctx);
     slab_forces_(ctx, slab);
+    if (use_history)
+        aspc_.record(Q_);
 }
 
 size_t ConstPotBO::cached_mixed_rows_(size_t ions) const
@@ -164,12 +170,17 @@ size_t ConstPotBO::cached_mixed_rows_(size_t ions) const
     return ions != 0 ? (site_pairs_.size() - m * (m + 1) / 2) / ions : 0;
 }
 
-void ConstPotBO::solve_slab_(const Frame& frame, const Kernel& slab)
+void ConstPotBO::solve_slab_(const Frame& frame, const Kernel& slab, bool use_history)
 {
     const StorageReal* q = frame.span(kAtom_charge);
     const int m = n_electrode();
     const int count = frame.nlocal();
     const double mean = neutrality_target_ / m;
+    // The neutral projection removes any common voltage. Center the field
+    // before projecting so a distant image cannot swamp the potential drop.
+    const double ez = field_units_(Ez_);
+    const double z0 = cached_sites_.front()[2];
+    const double reference = ez * z0;
     const size_t ions = count - m;
     const size_t triangle = static_cast<size_t>(m) * (m + 1) / 2;
     const size_t cached = cached_mixed_rows_(ions);
@@ -191,7 +202,7 @@ void ConstPotBO::solve_slab_(const Frame& frame, const Kernel& slab)
             if (static_cast<size_t>(i) < cached)
                 mixed[i * ions + ion++] = pair;
         }
-        Q_[i] = psi_vec_[i] - b_[i];
+        Q_[i] = psi_vec_[i] - b_[i] + ez * (cached_sites_[i][2] - z0);
         for (int j = 0; j < m; ++j)
             Q_[i] -= mean * A_[static_cast<size_t>(i) * m + j];
     }
@@ -199,10 +210,29 @@ void ConstPotBO::solve_slab_(const Frame& frame, const Kernel& slab)
     Q_.back() = 0;
     int iterations = 0;
     int n = m - 1;
+    bool predicted = false;
     if (n > 0 && use_cg_())
     {
-        iterations = cg_solve_(A_work_, n, Q_, cg_guess_);
-        std::copy_n(cg_guess_.begin(), n, Q_.begin());
+        // A zero reduced RHS already gives the exact uniform solution.
+        if (std::ranges::any_of(Q_, [](double value) { return value != 0.0; }))
+        {
+            predicted = use_history && aspc_.predict(aspc_record_);
+            if (predicted)
+            {
+                // Orthogonal projection onto sum(g) = target, then y = Z^T(g - Q0).
+                const double sum = std::accumulate(aspc_record_.begin(), aspc_record_.end(), 0.0);
+                const double shift = (neutrality_target_ - sum) / m;
+                for (int i = 0; i < m; ++i)
+                {
+                    aspc_record_[i] += shift;
+                    cg_guess_[i] = aspc_record_[i] - mean;
+                }
+                reflect_(cg_guess_.data());
+                cg_guess_.back() = 0;
+            }
+            iterations = cg_solve_(A_work_, n, Q_, cg_guess_, !predicted);
+            std::copy_n(cg_guess_.begin(), n, Q_.begin());
+        }
     }
     else if (n > 0)
     {
@@ -222,20 +252,22 @@ void ConstPotBO::solve_slab_(const Frame& frame, const Kernel& slab)
     offset_ = residual_ = projected_error_ = 0;
     for (int i = 0; i < m; ++i)
     {
-        double e = b_[i] - psi_vec_[i];
+        double e = b_[i] - psi_vec_[i] - ez * (cached_sites_[i][2] - z0);
         for (int j = 0; j < m; ++j)
             e += A_[static_cast<size_t>(i) * m + j] * Q_[j];
-        if (!std::isfinite(e))
+        if (!std::isfinite(e) || !std::isfinite(e - reference))
             throw std::runtime_error("ConstPotBO: nonfinite slab solution");
         cg_r_[i] = e;
-        residual_ = std::max(residual_, std::abs(e));
+        residual_ = std::max(residual_, std::abs(e - reference));
         offset_ += e / m;
     }
     for (int i = 0; i < m; ++i)
         projected_error_ = std::max(projected_error_, std::abs(cg_r_[i] - offset_));
+    offset_ -= reference;
     if (neutrality_residual() > 1e-12 || projected_error_ > kSlabPotentialTolerance)
         throw std::runtime_error("ConstPotBO: unsatisfied slab constraints");
     last_iters_ = iterations;
+    last_used_predictor_ = predicted;
 }
 
 void ConstPotBO::slab_forces_(const LaunchContext& ctx, const Kernel& slab)

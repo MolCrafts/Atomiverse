@@ -1,6 +1,7 @@
 /// @file cpu/scf/d3_zero.h
-/// @brief Isolated two-body D3(0) correction.
+/// @brief Isolated D3(0) correction.
 #pragma once
+#include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/potential.h"
 #include <memory>
 #include <string>
@@ -9,8 +10,8 @@ namespace ATV::cpu::scf
 {
 /// @brief Geometry-only D3(0) Potential for elemental Z=1..103.
 /// Add once beside the electronic evaluator. Uses the run's physical units,
-/// ignores the box and supplies no ATM term or stress.
-class D3Zero final : public cpu::Potential
+/// ignores periodic images and supplies no stress.
+class D3Zero final : public cpu::Potential, public NeighborConsumer
 {
   public:
     /// @brief Construct with PBE defaults and hard cutoffs.
@@ -20,14 +21,22 @@ class D3Zero final : public cpu::Potential
     /// @param rs8 Eighth-order radius scale (dimensionless).
     /// @param cn_cutoff Coordination cutoff [Bohr].
     /// @param pair_cutoff Two-body cutoff [Bohr].
+    /// @param s9 Nonnegative ATM scale, zero disables triples. Each edge is limited to 40 Bohr.
     explicit D3Zero(double s6 = 1, double s8 = 0.722, double rs6 = 1.217, double rs8 = 1, double cn_cutoff = 40,
-                    double pair_cutoff = 60);
+                    double pair_cutoff = 60, double s9 = 0);
     ~D3Zero() override;
     D3Zero(D3Zero&&) noexcept;
     D3Zero& operator=(D3Zero&&) = delete;
     D3Zero(const D3Zero&) = delete;
     D3Zero& operator=(const D3Zero&) = delete;
 
+    /// @brief Three-body scale. @return Dimensionless ATM prefactor.
+    [[nodiscard]] double s9() const { return s9_; }
+    /// @brief Mounted ATM requires a half list covering all cutoffs, with positive skin at equality.
+    /// @return Consumer or null for two-body evaluation.
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return s9_ > 0 ? this : nullptr; }
+    /// @brief Coverage is checked after run units are known. @return No unit-independent cutoff hint.
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return 0; }
     /// @brief Component name. @return "d3zero".
     [[nodiscard]] std::string name() const override { return "d3zero"; }
     /// @brief Coordination needs the entire molecule. @return true.
@@ -46,6 +55,6 @@ class D3Zero final : public cpu::Potential
   private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
-    const double s6_, s8_, cn_cutoff_, pair_cutoff_;
+    const double s6_, s8_, cn_cutoff_, pair_cutoff_, s9_;
 };
 } // namespace ATV::cpu::scf

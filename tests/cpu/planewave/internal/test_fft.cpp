@@ -185,6 +185,33 @@ TEST(PrunedFFT3D, BackwardMatchesFullTransformOfWindowedModes)
     }
 }
 
+TEST(PrunedFFT3D, ApplyRealShiftsComplexModeByNyquistFrequency)
+{
+    // Multiplication by (-1)^z shifts l by nz/2 with no change in phase.
+    constexpr int nx = 9;
+    constexpr int ny = 7;
+    constexpr int nz = 6;
+    PrunedFFT3D fft(PrunedFFT3D::Layout::complex, nx, ny, nz, 4, 3, false);
+    FftBuffer<fftw_complex> grid(fft.nr());
+    std::vector<AccReal> field(fft.nr());
+    for (int i = 0; i < fft.nr(); ++i)
+    {
+        grid.data()[i][0] = grid.data()[i][1] = 0;
+        field[i] = (i / (nx * ny)) % 2 ? -1 : 1;
+    }
+    constexpr int mode = 2 + nx * (1 + ny);
+    grid.data()[mode][0] = 0.5;
+    grid.data()[mode][1] = -1;
+    fft.apply_real(grid.data(), field.data());
+    for (int z = 0; z < nz; ++z)
+    {
+        const auto& value = grid.data()[2 + nx * (1 + ny * z)];
+        const double weight = z == 1 + nz / 2 ? fft.nr() : 0;
+        EXPECT_NEAR(value[0], 0.5 * weight, 1e-12);
+        EXPECT_NEAR(value[1], -weight, 1e-12);
+    }
+}
+
 TEST(PrunedFFT3D, R2cMatchesFullTransformInsideMirroredWindow)
 {
     // ny = 5 with a three-row mirrored window overlaps itself: the plan

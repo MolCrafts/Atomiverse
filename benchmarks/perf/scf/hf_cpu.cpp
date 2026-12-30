@@ -7,6 +7,13 @@
 /// 4 Å apart, default 4), `o2` (triplet, 1.207 Å), `h2` (0.74 Å), `h3` (unit
 /// equilateral triangle; GHF from a non-collinear guess), fluoroalkane and
 /// chloroalkane (all-trans X–(CH₂)n–X, --size n, default 4).
+/// huckel-631g and sap-631g use H–(CH₂)n–H with the same backbone,
+/// terminal C–H 1.09 Å, full-AO extended Hückel or Fine-grid SAP, respectively.
+/// atv_perf run --case scf.rhf-cpu --variant sap-631g --size 18 --threads 1 --warmup 0 --repeats 1
+/// All-trans C18H38 (56 atoms, 238 AOs), AMD EPYC 9655, one thread, best of five alternating
+/// calls after one warm-up each. Native 13.8655 s, Python calc_energy 12.4208 s, PySCF 2.15.1
+/// init_guess_by_sap (sapgrasplarge) + RHF.kernel(dm0) 42.0431 s. Cartesian 6-31G,
+/// NORMALIZE_GTO=False, 4000 MB, DIIS 8 from cycle 1, no damping, 1e-11 Ha and 1e-8 residual.
 /// Bases sto3g (Cartesian) and def2svp. GHF cfmm-631g uses --size equilateral H3
 /// fragments (1.4 Å sides, 40 Å apart), 6-31G, rotation π/3 per AO,
 /// CFMM order 10, streaming by default, 1e-11 Ha and 1e-8 residual.
@@ -16,8 +23,8 @@
 /// including Hcore guess, NORMALIZE_GTO=False, max_memory=0, direct_scf_tol=1e-13.
 /// Options: --param cache_mb=MB (exact-J/K cache
 /// budget, default 0 for CFMM and 4000 otherwise, 0 streams), --param forces=1, --param mpi=1
-/// (collective J/K when atv_perf runs under mpiexec). Hcore guess throughout.
-/// Halogenated chains use energy 1e-11, other non-CFMM variants 1e-10,
+/// (collective J/K when atv_perf runs under mpiexec). Hcore unless the variant names a guess.
+/// All chains except water use energy 1e-11, other non-CFMM variants 1e-10,
 /// all with gradient 1e-8. RHF, UHF and ROHF use DIIS 8 from iteration 1
 /// without damping. GHF on H2/H3 uses its default damping and DIIS,
 /// with spin rotation 0 or 2π/3 respectively.
@@ -70,15 +77,16 @@ cpu::Frame geometry(const std::string& system, int size)
         frame.box = cpu::Box::cubic(1000);
         return frame;
     }
-    const bool chain = system == "fluoroalkane" || system == "chloroalkane";
+    const bool alkane = system == "huckel" || system == "sap";
+    const bool chain = alkane || system == "fluoroalkane" || system == "chloroalkane";
     const int n = chain ? 3 * size + 2 : (system == "h3" ? 3 : 2);
     cpu::Frame f(n);
     f.box = cpu::Box::cubic(1000);
     if (chain)
     {
         const bool fluorine = system == "fluoroalkane";
-        const int halogen = fluorine ? 9 : 17;
-        const double terminal = fluorine ? 1.36 : 1.78;
+        const int end_z = alkane ? 1 : fluorine ? 9 : 17;
+        const double terminal = alkane ? 1.09 : fluorine ? 1.36 : 1.78;
         const auto place = [&](int i, int number, double x, double y, double z) {
             f.span(kAtom_atomic_number)[i] = number;
             f.span(kAtom_x)[i] = x;
@@ -89,7 +97,7 @@ cpu::Frame geometry(const std::string& system, int size)
         // along (0,-b,±a). Each dot product is -1/3. Flip y at each carbon.
         const double a = std::sqrt(2.0 / 3);
         const double b = std::sqrt(1.0 / 3);
-        place(0, halogen, -terminal * a, terminal * b, 0);
+        place(0, end_z, -terminal * a, terminal * b, 0);
         for (int i = 0; i < size; ++i)
         {
             const double x = i * 1.54 * a;
@@ -99,7 +107,7 @@ cpu::Frame geometry(const std::string& system, int size)
             place(3 * i + 2, 1, x, y - 1.09 * dy, -1.09 * a);
             place(3 * i + 3, 1, x, y - 1.09 * dy, 1.09 * a);
             if (i == size - 1)
-                place(n - 1, halogen, x + terminal * a, y + terminal * dy, 0);
+                place(n - 1, end_z, x + terminal * a, y + terminal * dy, 0);
         }
         return f;
     }
@@ -128,7 +136,8 @@ struct Outcome
 };
 
 template <typename Method>
-Outcome solve(Method& mf, cpu::Frame& frame, int threads, double memory, bool forces, bool mpi, double tol = 1e-10)
+Outcome solve(Method& mf, cpu::Frame& frame, int threads, double memory, bool forces, bool mpi, double tol = 1e-10,
+              InitGuess guess = InitGuess::Hcore)
 {
     mf.set_max_memory_mb(memory);
     mf.set_mpi(mpi);
@@ -136,7 +145,7 @@ Outcome solve(Method& mf, cpu::Frame& frame, int threads, double memory, bool fo
         mf.set_threads(threads);
     mf.set_convergence(tol, 1e-8);
     mf.set_max_iter(200);
-    mf.set_init_guess(InitGuess::Hcore);
+    mf.set_init_guess(guess);
     if constexpr (std::is_same_v<Method, GHF>)
     {
         if (mf.coulomb() == Coulomb::CFMM)
@@ -190,7 +199,10 @@ Outcome sample(Session& session, const std::string& method, const std::string& b
     if (method == "rhf")
     {
         RHF mf(basis);
-        return solve(mf, frame, threads, memory, forces, mpi, system == "water" ? 1e-10 : 1e-11);
+        const auto guess = system == "huckel" ? InitGuess::Hueckel
+                           : system == "sap"  ? InitGuess::SAP
+                                              : InitGuess::Hcore;
+        return solve(mf, frame, threads, memory, forces, mpi, system == "water" ? 1e-10 : 1e-11, guess);
     }
     if (method == "uhf")
     {
@@ -216,7 +228,7 @@ Outcome sample(Session& session, const std::string& method, const std::string& b
 void check_samples(Session& s, const std::vector<Outcome>& outcomes, const std::string& method,
                    const std::string& variant, int size, bool forces)
 {
-    const bool cfmm = variant == "cfmm-631g";
+    const bool tight = variant.ends_with("-631g");
     // Every sample solves the same problem: all must agree with the last.
     for (const auto& o : outcomes)
     {
@@ -229,11 +241,11 @@ void check_samples(Session& s, const std::vector<Outcome>& outcomes, const std::
     {
         if (pin.variant != pinned || pin.size != size)
             continue;
-        const std::string source = cfmm ? "PySCF 2.15.1 direct GHF, 6-31G, 1e-11 Ha, gradient 1e-8"
-                                        : std::string(pyscf_pins::kVersion) + ", same geometry/basis, SCF converged "
-                                                                              "to 1e-12 Ha";
+        const std::string source = tight ? "PySCF 2.15.1, 6-31G, 1e-11 Ha, gradient 1e-8"
+                                         : std::string(pyscf_pins::kVersion) + ", same geometry/basis, SCF converged "
+                                                                               "to 1e-12 Ha";
         // 16 STO-3G waters: SCF stopping at 1e-10 leaves ~1e-7 Ha.
-        s.check_oracle("energy", outcomes.back().energy, pin.energy_ha, !cfmm && size >= 16 ? 1e-6 : 1e-8, 0.0, "Ha",
+        s.check_oracle("energy", outcomes.back().energy, pin.energy_ha, !tight && size >= 16 ? 1e-6 : 1e-8, 0.0, "Ha",
                        source);
         if (forces && !pin.forces_ev_a.empty())
         {
@@ -307,13 +319,14 @@ void measure(Session& s, const std::string& method)
     check_samples(s, outcomes, method, variant, size, forces);
 }
 
-ATV_PERF_CASE(s, {"scf.rhf-cpu",
-                  Backend::cpu,
-                  Scope::warm_e2e,
-                  "complete CPU RHF call (fresh Frame and method per sample)",
-                  {"water-sto3g", "water-def2svp", "fluoroalkane-sto3g", "chloroalkane-sto3g"},
-                  0.03,
-                  1e-4})
+ATV_PERF_CASE(s,
+              {"scf.rhf-cpu",
+               Backend::cpu,
+               Scope::warm_e2e,
+               "complete CPU RHF call (fresh Frame and method per sample)",
+               {"water-sto3g", "water-def2svp", "fluoroalkane-sto3g", "chloroalkane-sto3g", "huckel-631g", "sap-631g"},
+               0.03,
+               1e-4})
 {
     measure(s, "rhf");
 }

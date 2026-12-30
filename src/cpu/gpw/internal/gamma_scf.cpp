@@ -33,6 +33,7 @@
 #include "atomiverse/cpu/gpw/internal/spin_densities.h"
 #include "atomiverse/cpu/gpw/internal/stage_timer.h"
 #include "atomiverse/cpu/gpw/internal/vdw_df.h"
+#include "atomiverse/cpu/gpw/internal/xdm_moments.h"
 #include "atomiverse/cpu/linalg/density.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/cdiis_product.h"
@@ -127,7 +128,6 @@ struct GammaProblem
     RealMatrix H_core;
     PlusUShells shells;
     std::vector<NetMullikenBlock> net_blocks; ///< +U on net populations.
-    SpinPair plus_u_potential;                ///< On gross populations, before the overlap weights [Hartree].
     std::optional<linalg::CanonicalOrth> orth;
     GpwResult result;
 
@@ -155,8 +155,8 @@ struct GammaProblem
     /// Whether the +U shells of the last density are physically filled.
     [[nodiscard]] bool has_physical_fillings() const;
 
-    /// Add the dispersion of the final density @p P.
-    void add_dispersion(const RealMatrix& P);
+    /// Add dispersion for density P and, for restricted XDM, its occupied orbitals.
+    void add_dispersion(const RealMatrix& P, const RealMatrix& C = {});
 
     [[nodiscard]] std::vector<double> density_on_grid(const RealMatrix& P) const;
 
@@ -318,10 +318,11 @@ double GammaProblem::plus_u_(const SpinPair& P, SpinPair& H)
     }
     if (!net_blocks.empty())
         return energy;
-    for (int s = 0; s < 2; ++s)
+    workspace.plus_u.resize(spins);
+    for (int s = 0; s < spins; ++s)
     {
         energy += apply_dft_plus_u(H[s], P[s], m.S, shells.tags, shells.z_of_atom, shells.slots, shells.z_keys,
-                                   &plus_u_potential[s]);
+                                   &workspace.plus_u[s]);
     }
     return energy;
 }
@@ -334,8 +335,8 @@ bool GammaProblem::has_physical_fillings() const
             return internal::has_physical_fillings(q.alpha) && internal::has_physical_fillings(q.beta);
         });
     }
-    return shells.empty() || (internal::has_physical_fillings(shells, plus_u_potential[0]) &&
-                              internal::has_physical_fillings(shells, plus_u_potential[1]));
+    return shells.empty() || (internal::has_physical_fillings(shells, workspace.plus_u[0]) &&
+                              internal::has_physical_fillings(shells, workspace.plus_u[1]));
 }
 
 double GammaProblem::build(const SpinPair& P, SpinPair& H)
@@ -370,7 +371,7 @@ void GammaProblem::store_state(const SpinPair& H)
     }
 }
 
-void GammaProblem::add_dispersion(const RealMatrix& P)
+void GammaProblem::add_dispersion(const RealMatrix& P, const RealMatrix& C)
 {
     if (nonlocal)
     {
@@ -378,7 +379,12 @@ void GammaProblem::add_dispersion(const RealMatrix& P)
         return;
     }
     double dispersion = ions.dispersion;
-    if (needs_volumes(cfg.dispersion()))
+    if (const auto* refs = ATV::gpw::xdm_references(cfg.dispersion()))
+    {
+        require_converged(result, cfg.max_iter());
+        dispersion = xdm_energy(geometry, C, n_occ[0], *refs, result);
+    }
+    else if (needs_volumes(cfg.dispersion()))
     {
         dispersion = hirshfeld_dispersion_energy(geometry.grid, density_on_grid(P), geometry.atoms, !cfg.nonperiodic(),
                                                  cfg.dispersion(), result.volume_ratios);
@@ -401,6 +407,15 @@ class DensityMixing
           diis_(use_diis_ ? problem.cfg.diis_history() : 1,
                 problem.spins == 1 && problem.cfg.ngrids() > 1 ? ATV::gpw::internal::multigrid_diis_shift : 0.)
     {
+        const auto rank = X_.shape(1);
+        diis_.prepare(p_.nb, rank);
+        if (use_diis_)
+            diis_.prepare_history(p_.nb, rank, p_.spins);
+        for (int s = 0; s < p_.spins; ++s)
+        {
+            error_[s].resize({rank, rank});
+            mixed_[s].resize(p_.m.S.shape());
+        }
     }
 
     void run(const ScfDrive& scf);
@@ -472,18 +487,17 @@ double DensityMixing::residual_()
 
 void DensityMixing::extrapolate_()
 {
+    for (int s = 0; s < p_.spins; ++s)
+        std::copy_n(H_[s].data(), H_[s].size(), mixed_[s].data());
     if (!use_diis_)
+        return;
+    if (p_.spins == 1)
     {
-        mixed_ = H_;
-    }
-    else if (p_.spins == 1)
-    {
-        mixed_[0] = diis_.step(H_[0], error_[0]);
+        diis_.step_in_place(mixed_[0], error_[0]);
     }
     else
     {
-        // Both spins form one fixed point, so they share the coefficients.
-        std::tie(mixed_[0], mixed_[1]) = diis_.step(H_[0], error_[0], H_[1], error_[1]);
+        diis_.step_in_place(mixed_[0], error_[0], &mixed_[1], &error_[1]);
     }
 }
 
@@ -526,7 +540,7 @@ void DensityMixing::finish_closed_shell_()
     p_.result.H_ks = H_[0];
     // The published density is the one of the orbitals, not the one that built
     // the last potential.
-    p_.add_dispersion(p_.result.P);
+    p_.add_dispersion(p_.result.P, p_.result.C);
 }
 
 void DensityMixing::finish_spin_(bool converged)
@@ -584,6 +598,8 @@ class ClosedShellOt
           C_(linalg::lowdin_orthonormalize(first_columns(C, n_), problem.m.S)),
           mixer_(std::max(problem.cfg.diis_history(), 1)), directions_(kDiisDepth, kDiisStep)
     {
+        if (p_.cfg.diis_history() > 0)
+            mixer_.prepare_history(p_.nb, p_.orthogonalizer().shape(1), 1);
     }
 
     void run(const OtDrive& ot);
@@ -649,7 +665,7 @@ void ClosedShellOt::run(const OtDrive& ot)
     p_.result.H_ks = std::move(H_[0]);
     if (converged || gave_up)
         p_.result.P = P;
-    p_.add_dispersion(P);
+    p_.add_dispersion(P, C_);
 }
 
 OtResidual ClosedShellOt::measure_(int iter)
@@ -1165,6 +1181,16 @@ GpwResult solve_gamma(const GpwGeometry& geometry, const GpwDft& cfg, const Ioni
     }
     if (!p.has_physical_fillings())
         warn_unphysical_fillings();
+    if (!p.net_blocks.empty())
+    {
+        workspace.plus_u.assign(p.spins, RealMatrix(xt::zeros<double>({p.nb, p.nb})));
+        for (std::size_t k = 0; k < p.net_blocks.size(); ++k)
+        {
+            const auto& q = p.result.plus_u_occupations[k];
+            p.net_blocks[k].add_potential(workspace.plus_u[0], q.alpha);
+            p.net_blocks[k].add_potential(workspace.plus_u[1], q.beta);
+        }
+    }
     return std::move(p.result);
 }
 

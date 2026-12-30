@@ -48,10 +48,9 @@ namespace ATV::cpu::vib
 
 /// @brief Finite-difference numerical-Hessian preset.
 ///
-/// Termination is a **fixed `6N`-displacement budget** followed by one finalize pass —
-/// every displacement must complete for the Hessian to be defined, so there is no
-/// convergence path and no early stop. `6N` is derived from the frame inside `run()`,
-/// never passed in. The budget is the loop bound; no criterion is attached.
+/// Each of D mobile coordinates requires two displacements followed by a
+/// single finalize pass for the whole Hessian. `run()` uses all 3N coordinates
+/// and `run_partial()` derives D from the Frame masks. No criterion is attached.
 ///
 /// Inheritance: Hessian → Driver<vib::Phase> → Driver<vib::Phase, cpu::device_tag>.
 class Hessian : public Driver<ATV::vib::Phase>
@@ -122,6 +121,12 @@ class Hessian : public Driver<ATV::vib::Phase>
     /// @return `HessianResult` with the `[3N,3N]` Hessian in eV/Angstrom^2.
     HessianResult run(cpu::Frame& frame);
 
+    /// @brief Displace only the D mobile Cartesian coordinates, keeping all other coordinates fixed.
+    /// @param frame Geometry [Å] with atoms.fixed and/or tagged fixed_axes flags. Requires 0 < D < 3N.
+    /// @return Mobile Hessian [eV/Å²], signed frequencies [cm⁻¹] and embedded mass-weighted modes.
+    /// No rigid projection or thermochemistry. Leaves the frame and last_result() unchanged.
+    PartialHessianResult run_partial(cpu::Frame& frame);
+
     /// @brief Frequencies / modes from a **precomputed** Cartesian Hessian.
     ///
     /// Same mass-weight + TR-project + diagonalize finalize as after a FD
@@ -142,11 +147,13 @@ class Hessian : public Driver<ATV::vib::Phase>
 
     /// @brief Most recent `HessianResult` produced by `run()` /
     ///        `run_from_cartesian()`.
-    /// @pre A run method has completed at least once.
+    /// @pre A molecular analysis has completed at least once. Partial spectra are never cached.
     /// @return The cached Hessian result.
     const HessianResult& last_result() const { return last_result_; }
 
   private:
+    void finite_difference_(const cpu::Frame& frame, std::vector<std::size_t> mobile);
+
     /// @brief Register the full vib component chain via bind_defaults / on().
     void wire_full_chain_(HessianWorkspace* ws, double temperature, double pressure, int multiplicity,
                           int symmetry_number, const std::string& frequency_tsv, const std::string& mode_xyz_prefix);

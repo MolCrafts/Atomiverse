@@ -59,9 +59,7 @@ void Thermochem::launch(const cpu::LaunchContext& ctx)
 {
     if (ws_ == nullptr)
         return; // test-only role-check ctor.
-    const int n = ws_->n_atoms;
-    const int dim = 3 * n;
-    if (ctx.step < BigInt{2} * dim)
+    if (!ws_->mobile.empty() || ctx.step < ws_->final_step())
         return; // not the finalize pass yet.
 
     internal::Rrho model{};

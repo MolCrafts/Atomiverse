@@ -5,7 +5,8 @@ Head–Gordon CIS(D) excitation energies, complete active-space CI
 (CASCI), complete active-space SCF (CASSCF) and strongly contracted NEVPT2 on
 state-specific or shared CASSCF orbitals. Each C++ class template borrows its
 reference as in `cpu::scf::CISD<RHF>{rhf}.solve(n_states)` (after `rhf.calc_energy(frame)`),
-`cpu::scf::CASCI<RHF>{rhf}.calc_energy(frame, ncas, nelecas)`,
+`cpu::scf::CASCI<RHF>{rhf}.calc_energy(frame, ncas, nelecas)` and
+[analytic CASCI forces](#analytic-casci-forces),
 `cpu::scf::CASSCF<RHF>{rhf, ncas, nelecas}` —
 `cpu::Driver<mc::Phase>` (`rotate → casci → gradient → check`;
 [Call](#call)),
@@ -65,7 +66,7 @@ Read the total from `FCIResult.e_fci` and the difference from RHF from `FCIResul
 in Hartree. The Frame retains the RHF energy in the Frame's units.
 
 For FCI and CASCI, `ci.set_n_states(3)` requests the three lowest roots
-on each call, including the ground state. The read-only `ci.n_states`
+on each `calc_energy` call, including the ground state. The read-only `ci.n_states`
 defaults to one. Passing `n_states=1` to `calc_energy` requests just the
 ground state for that call and leaves the configured count unchanged.
 The setter accepts 1 through 2,000. At calculation time the count must
@@ -758,7 +759,8 @@ atoms.insert("y", np.zeros(2))
 atoms.insert("z", np.array([0.0, 0.74]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
-rhf = atv.scf.RHF("STO-3G", tol=1e-12)
+rhf = atv.scf.RHF("STO-3G", max_iter=200)
+rhf.set_convergence(1e-12, residual=1e-10)
 ci = atv.scf.CASCI(rhf)
 ci.set_n_states(3)
 result = ci.calc_energy(frame, ncas=2, nelecas=2)
@@ -795,7 +797,82 @@ e_corr, ncas, nelecas, ncore, e_cas, root_energies, multiplicities}` (`casci.h`;
 `internal/casci_pack.h`; kernel `src/cpu/scf/fci.cpp`). Reference:
 `pyscf.mcscf.CASCI(mf, ncas=2, nelecas=2)` on the same RHF orbitals.
 
-On H₂/STO-3G `CASCI<RHF>(2,2)` spans the full space and equals `FCI<RHF>`.
+With exact integrals, H₂/STO-3G `CASCI<RHF>(2,2)` spans the full space and equals `FCI<RHF>`.
+
+### Density fitting for CASCI
+
+Choose the fit on the RHF reference. The following example reuses the H₂
+Frame and CI object above. The first call fits both Coulomb and exchange
+during RHF. The second uses exact exchange during RHF.
+
+```python
+rhf.set_density_fitting("JK", aux_basis="def2-universal-jkfit")
+fitted = ci.calc_energy(frame, ncas=2, nelecas=2)
+print(fitted.root_energies, fitted.multiplicities)
+rhf.set_density_fitting("J")
+print(ci.calc_energy(frame, ncas=2, nelecas=2).e_corr)
+rhf.set_density_fitting("none")  # Restore exact RHF and CASCI.
+```
+
+In either fitted mode, CASCI uses the reference's Coulomb-metric fit for
+**both** Coulomb and exchange. It projects the factors onto the doubly
+occupied core and the active window, then forms the active two-electron
+integrals as dot products of fitted orbital pairs. There is no second fit
+or orbital optimization. This saves the four-index AO transformation.
+The active-space size and dense CI limits above still apply.
+
+With `"J"`, the reference and CI use different exchange approximations.
+The reported `e_corr` therefore includes that difference, even for a
+single determinant. A missing auxiliary basis for any element raises
+an error. The [roadmap](../../roadmap/post-hf.md) lists backend coverage.
+
+### Analytic CASCI forces
+
+Use the same method and Frame from the example above. The root count set by
+`ci.set_n_states(3)` applies only to `calc_energy`. Forces always refer to
+the ground state and leave the configured count unchanged.
+
+```python
+forces = ci.calc_forces(frame, ncas=2, nelecas=2)
+print(frame.meta["energy"])  # CASCI total in eV for this Frame
+print(forces)  # shape (2, 3), eV/Å
+```
+
+Each call converges RHF at the current geometry and solves the ground-state CI
+once. The returned array always uses eV/Å. The Frame receives the correlated
+total in both `energy` and `energy_electronic` and the `fx`, `fy`, `fz` columns
+in its own units. For a displaced energy,
+use `ci.calc_energy(frame, 2, 2).e_casci` in Hartree.
+
+The CI coefficients are stationary. The canonical RHF orbitals still change
+with nuclear position. Let \(I\) be the generalized Fock matrix, \(C_o,C_v\)
+the occupied and virtual RHF coefficients, and \(G(D)=J(D)-K(D)/2\).
+For occupied core–active and virtual active–external pairs in both orders,
+set \(Z_{pq}=I_{pq}/(\epsilon_q-\epsilon_p)\), with other entries initially
+zero. Write \(R=C(Z+Z^T)C^T\). Solve one coupled-perturbed RHF equation
+for the virtual–occupied block, with \(R\) including that unknown block,
+
+\[
+(\epsilon_a-\epsilon_i) Z_{ai}
++2[C_v^T G(R) C_o]_{ai}=I_{ia}-I_{ai}.
+\]
+
+For nuclear coordinate \(x\), the gradient includes
+\(\mathrm{Tr}[(D+R)h^x]-\mathrm{Tr}[W S^x]\) and
+\(\mathrm{Tr}[R G^x(2C_oC_o^T)]\) alongside the CI two-electron and
+nuclear derivatives. Here \(D\) is the unrelaxed CASCI density and \(W\)
+the energy-weighted density including orbital response. The force is the
+negative gradient. The H₂ example spans the full space, so the response
+vanishes. Water in CAS(2,2) has four core and one external orbital and
+requires the response.
+
+Use isolated, all-electron, nonrelativistic Cartesian RHF with exact Coulomb
+and exchange, integer Aufbau occupations and a stable singlet response.
+Embedding, solvent, external fields, dispersion, ghost atoms, periodicity,
+propagated orbitals and state averaging are unsupported. Degeneracy across
+the active boundaries or a closed RHF gap (within \(10^{-12}\) Ha) raises
+an error. The CI and orbital response residuals must each be at most
+\(10^{-10}\) Ha.
 
 ### Pins
 

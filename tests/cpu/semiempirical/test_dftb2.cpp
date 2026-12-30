@@ -55,7 +55,8 @@ TEST(DFTB2, ConstructorRejectsUnsupportedThreeObSystem)
     EXPECT_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::lattice, 1), std::invalid_argument);
     EXPECT_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::lattice, 0, 3), std::invalid_argument);
     EXPECT_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::lattice, 0, 1, 300), std::invalid_argument);
-    EXPECT_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::cluster, 1), std::invalid_argument);
+    EXPECT_NO_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::cluster, 1));
+    EXPECT_NO_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::cluster, -1));
     EXPECT_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::cluster, 0, 3), std::invalid_argument);
 }
 
@@ -69,7 +70,8 @@ TEST(DFTB2, ConstructorRejectsInvalidElectronicTemperature)
     for (double temperature : {-1., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
         EXPECT_THROW(DFTB2(DftbSkSet::MioSketch, DftbBoundary::cluster, 0, 1, temperature), std::invalid_argument);
     EXPECT_THROW(DFTB2(DftbSkSet::MioSketch, DftbBoundary::cluster, 0, 3, 300), std::invalid_argument);
-    EXPECT_THROW(DFTB2(DftbSkSet::MioSketch, DftbBoundary::lattice, 0, 1, 300), std::invalid_argument);
+    EXPECT_THROW(DFTB2(DftbSkSet::MioSketch, DftbBoundary::lattice, 0, 3, 300), std::invalid_argument);
+    EXPECT_NO_THROW(DFTB2(DftbSkSet::MioSketch, DftbBoundary::lattice, 0, 1, 300));
 }
 
 TEST(DFTB2, SetSpinRejectsUnsupportedCombinations)
@@ -119,6 +121,20 @@ TEST(DFTB2, SetKPointsRejectsEmptyAxisAndClusterMesh)
     EXPECT_THROW(cluster.set_k_points({.mesh = {1, 2, 1}}), std::invalid_argument);
     DFTB2 threeob{DftbSkSet::ThreeOb};
     EXPECT_THROW(threeob.set_k_points({.mesh = {2, 1, 1}}), std::invalid_argument);
+}
+
+TEST(DFTB2, SetKPointsClearsThermalConvergenceOnlyOnChange)
+{
+    auto frame = qm::make_h2();
+    auto method = qm::one_cycle(DFTB2{DftbSkSet::MioSketch, DftbBoundary::lattice, 0, 1, 3000});
+    method.calc_stress(frame);
+    ASSERT_TRUE(method.converged());
+    method.set_k_points({});
+    EXPECT_TRUE(method.converged());
+    method.set_k_points({.mesh = {3, 1, 1}});
+    EXPECT_FALSE(method.converged());
+    EXPECT_TRUE(method.stop_reason().empty());
+    EXPECT_EQ(method.last_scc_iterations(), 0);
 }
 
 TEST(DFTB2, SetDispersionRejectsInvalidParameters)
@@ -189,6 +205,22 @@ TEST(DFTB2, BuildOnReservesAtomicSpinStorageForResolvedShells)
 }
 
 // ── forces() ───────────────────────────────────────────────────────────
+
+TEST(DFTB2, CalcForcesTracksChangingThermalGammaColumns)
+{
+    auto frame = qm::make_h2();
+    auto method = qm::one_cycle(DFTB2{DftbSkSet::MioSketch, DftbBoundary::lattice, 0, 1, 50});
+    // Stretching H2 brings the antibonding level inside the Fermi tail.
+    for (double r : {0.74, 4.0, 0.74})
+    {
+        frame.span(kAtom_x)[1] = r;
+        method.calc_forces(frame);
+        ASSERT_EQ(method.last_occupations().size(), 2u);
+        EXPECT_EQ(method.last_occupations()[1] > 0, r == 4.0);
+        // Translation invariance requires zero net force for either rank.
+        EXPECT_NEAR(frame.span(kAtom_fx)[0], -frame.span(kAtom_fx)[1], 1e-12);
+    }
+}
 
 TEST(DFTB2, ForcesRejectsNonfiniteCoordinatesBeforeScc)
 {

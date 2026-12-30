@@ -89,7 +89,8 @@ void advance(D& driver, ATV::cpu::Frame& frame, BigInt steps)
 ///
 /// Borrows everything it is given. Build the driver first or let the first run
 /// do it; `measure` attaches the engine profile when --timing asks for one.
-template <AnyDriver D>
+/// @tparam Advance Optionally select a specific driver operation for each sample.
+template <AnyDriver D, auto Advance = advance<D>>
 class Timer
 {
   public:
@@ -120,7 +121,7 @@ class Timer
         session_.warmup([this] {
             if (reset_)
                 reset_();
-            advance(driver_, frame_, steps_);
+            Advance(driver_, frame_, steps_);
         });
     }
 
@@ -132,7 +133,7 @@ class Timer
         m.units = static_cast<double>(steps_);
         m.unit = unit();
         m.reset = reset_;
-        m.run = [this] { advance(driver_, frame_, steps_); };
+        m.run = [this] { Advance(driver_, frame_, steps_); };
         if (component_)
             m.recorded = [this] { return driver_.profile().stat_of(component_).total_s; };
         session_.measure(m);

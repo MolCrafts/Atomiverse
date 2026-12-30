@@ -2,6 +2,7 @@
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb3_kmesh.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
 #include <algorithm>
@@ -197,9 +198,6 @@ double rep_3ob(const Dftb3obPair& p, double r_bohr)
     return 0.0;
 }
 
-namespace
-{
-
 /// dE_rep/dR [Ha/Bohr] of the 3ob repulsive (exp + spline).
 double rep_3ob_dr(const Dftb3obPair& p, double r_bohr)
 {
@@ -230,8 +228,6 @@ double rep_3ob_dr(const Dftb3obPair& p, double r_bohr)
     }
     return 0.0;
 }
-
-} // namespace
 
 void fill_sk_block_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb, int za, int zb, double dx, double dy,
                        double dz, double r, linalg::RealMatrix& H0, linalg::RealMatrix& S, int ia0, int ib0)
@@ -416,14 +412,13 @@ ForceScratch3ob::ForceScratch3ob(int orbitals, int occupied) : scaled(static_cas
 ///
 /// @param vol_a3 Cell volume Ω [Å³]; only read when `stress_voigt` is non-null.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one walk over the pairs fills every term
-void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ,
-                         const std::vector<const Dftb3obElement*>& el, const std::vector<int>& ao0,
-                         const std::vector<int>& Z, const std::vector<double>& x_b, const std::vector<double>& y_b,
-                         const std::vector<double>& z_b, const std::vector<double>& dq, const linalg::RealMatrix& C,
-                         const linalg::RealVector& eps, AccReal* fx, AccReal* fy, AccReal* fz, bool want_forces,
+void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<const Dftb3obElement*>& el,
+                         const std::vector<int>& ao0, const std::vector<int>& Z, const std::vector<double>& x_b,
+                         const std::vector<double>& y_b, const std::vector<double>& z_b, const std::vector<double>& dq,
+                         AccReal* fx, AccReal* fy, AccReal* fz, bool want_forces,
                          double* stress_voigt /* nullable, length 6 */, double vol_a3, const Dftb3Scc* third,
                          const std::vector<double>& dV, const linalg::RealMatrix& P, Dftb3Lattice* lattice,
-                         bool weighted_ready, const DftbImages* images)
+                         const Dftb3KMesh* mesh, const DftbImages* images)
 {
     auto dist = [&](int i, int j, double& dx, double& dy, double& dz) {
         dx = x_b[static_cast<std::size_t>(j)] - x_b[static_cast<std::size_t>(i)];
@@ -433,8 +428,6 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ
     };
 
     auto& [W, dH0, dS, scaled] = scratch;
-    if (!weighted_ready)
-        weighted_density(C, eps, n_ao, n_occ, 2.0, W, scaled);
 
     constexpr double fscale = units::kHartreePerBohrInEvPerAngstrom;
 
@@ -450,7 +443,7 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ
     {
         const auto& ea = *el[static_cast<std::size_t>(a)];
         const int ia = ao0[static_cast<std::size_t>(a)];
-        auto bond = [&](int b, double dx, double dy, double dz, double r) {
+        auto bond = [&](int b, double dx, double dy, double dz, double r, Dftb3KMesh::Image translation = {}) {
             const auto& eb = *el[b];
             const int ib = ao0[static_cast<std::size_t>(b)];
             const double dir[3] = {dx / r, dy / r, dz / r};
@@ -463,6 +456,10 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ
                 const double shift = 0.5 * (dV[static_cast<std::size_t>(a)] + dV[static_cast<std::size_t>(b)]);
                 const int na = ea.n_ao;
                 const int nb = eb.n_ao;
+                Dftb3KMesh::Block image_p;
+                Dftb3KMesh::Block image_w;
+                if (mesh)
+                    mesh->project(translation, ia, ib, na, nb, image_p, image_w);
                 for (int k = 0; k < 3; ++k)
                 {
                     double acc = 0;
@@ -470,8 +467,8 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ
                     {
                         for (int j = 0; j < nb; ++j)
                         {
-                            const double p = P(ia + i, ib + j);
-                            const double w = W(ia + i, ib + j);
+                            const double p = mesh ? image_p[4 * i + j] : P(ia + i, ib + j);
+                            const double w = mesh ? image_w[4 * i + j] : W(ia + i, ib + j);
                             const double dh = dH0[k](i, j);
                             const double ds = dS[k](i, j);
                             acc += p * (dh + shift * ds) - w * ds;
@@ -494,7 +491,7 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ
             {
                 dE_dbond[k] += dErep_dr * dir[k];
                 // Each directed row supplies half the two-sided derivative.
-                if (images)
+                if (images && !lattice)
                     dE_dbond[k] *= 0.5;
             }
 
@@ -527,14 +524,14 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ
                 dE_de[5] += dE_dbond[1] * R[2] + dE_dbond[2] * R[1]; // yz
             }
         };
-        if (images)
+        if (images && !lattice)
         {
             images->bonds(a, bond);
         }
         else if (lattice)
         {
             for (const auto& image : lattice->bonds(a))
-                bond(image.b, image.x, image.y, image.z, image.r);
+                bond(image.b, image.x, image.y, image.z, image.r, image.translation);
         }
         else
         {
@@ -550,7 +547,7 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ
         }
     }
     if (lattice)
-        lattice->add_forces(dq, fx, fy, fz);
+        lattice->add_forces(dq, fx, fy, fz, images);
     if (stress_voigt)
     {
         if (vol_a3 <= 0.0)

@@ -114,6 +114,11 @@ void project_potential(const PrunedFFT3D& fft, const GVectorList& modes, int cou
     }
 }
 
+// The rounded closed-shell PBE grid convention omits both gradient
+// corrections for |grad rho|² <= 1e-10 Bohr^-8. Test the total density
+// gradient before splitting it between the two equal spin channels.
+bool negligible_pbe_gradient(double x, double y, double z) { return x * x + y * y + z * z <= 1e-10; }
+
 // One point prescription for ordinary XC and its finite-difference response.
 // Gradients retain their spectral definition when a density sample is clipped.
 XcPointOutput evaluate_point(cpu::xc::XCType xc, bool gga, const XcPointInput& input, bool rounded_pw92,
@@ -266,6 +271,8 @@ AccReal compensated_xc_energy(const AccReal* point_energy, int nr, AccReal dV)
 // an exception thrown inside them would terminate.
 void require_builtin(cpu::xc::XCType xc)
 {
+    if (cpu::xc::internal::requires_tau(xc))
+        throw std::invalid_argument("PW XC: kinetic energy density is unavailable, use molecular RKS or UKS");
     if (xc == cpu::xc::XCType::WB97X)
         throw std::invalid_argument("PW XC: WB97X requires molecular RKS or UKS");
     if (xc == cpu::xc::XCType::PW92)
@@ -486,6 +493,16 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc, Quadrature quadrature)
         int index = begin;
         if (xc == cpu::xc::XCType::PBE)
         {
+            // Zero the scratch gradient before both SIMD and scalar evaluation.
+            // The local limit then has zero flux and no gradient virial.
+            if (rounded_pw92_)
+            {
+                for (int i = begin; i < end; ++i)
+                {
+                    if (negligible_pbe_gradient(gradients[0][i], gradients[1][i], gradients[2][i]))
+                        gradients[0][i] = gradients[1][i] = gradients[2][i] = 0;
+                }
+            }
             const double* block_gradients[3] = {gradients[0] + begin, gradients[1] + begin, gradients[2] + begin};
             double* block_fluxes[3] = {fluxes[0] + begin, fluxes[1] + begin, fluxes[2] + begin};
             index += cpu::xc::restricted_pbe_batches(end - begin, rho_r + begin, block_gradients, point_energy + begin,
@@ -537,8 +554,11 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc, Quadrature quadrature)
 
 void XCBuilder::configure_spin(const PW& method)
 {
+    // Even fixed occupations can give signed grid samples. In an empty
+    // minority channel only the Fourier-truncated core contributes.
     signed_spin_ = (method.smearing() == electronic::Smearing::methfessel_paxton && method.mp_order() == 1) ||
-                   (rounded_pw92_ && method.smearing() == electronic::Smearing::gaussian);
+                   (rounded_pw92_ && (method.smearing() == electronic::Smearing::gaussian ||
+                                      method.smearing() == electronic::Smearing::none));
 }
 
 namespace
@@ -808,8 +828,14 @@ void XCBuilder::response(const PWWorkspace& ws, cpu::xc::XCType xc, std::span<co
                 }
             }
         }
-        const auto positive = evaluate_point(xc, gga, plus, rounded_pw92_);
-        const auto negative = evaluate_point(xc, gga, minus, rounded_pw92_);
+        const auto use_gradient = [&](const XcPointInput& point) {
+            if (spin || !rounded_pw92_ || xc != cpu::xc::XCType::PBE)
+                return gga;
+            const auto& g = point.gradient[0];
+            return !negligible_pbe_gradient(2 * g[0], 2 * g[1], 2 * g[2]);
+        };
+        const auto positive = evaluate_point(xc, use_gradient(plus), plus, rounded_pw92_);
+        const auto negative = evaluate_point(xc, use_gradient(minus), minus, rounded_pw92_);
         for (std::size_t s = 0; s < channels.size(); ++s)
         {
             potential_delta[s][i] = (positive.potential[s] - negative.potential[s]) * inverse;

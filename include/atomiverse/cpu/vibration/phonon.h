@@ -100,15 +100,16 @@ class Phonon : public Driver<ATV::vib::Phase>
 
     /// @brief Run FD phonons on `unit` (expanded by `na×nb×nc` internally).
     ///
-    /// The input unit-cell Frame is not permanently mutated when the supercell
-    /// is larger than 1×1×1. For 1×1×1 the geometry is restored to R0 on exit.
+    /// The input stays unchanged, including on failure. The final pass restores
+    /// the work geometry and computes the spectrum without evaluating forces.
+    /// Read displaced forces during the 6N displacement steps only.
     ///
     /// @param unit Unit-cell system (positions [Å]).
     /// @return Γ-point spectrum of the supercell.
     PhononResult run(cpu::Frame& unit);
 
     /// @brief Diagonalize supplied supercell force constants without a force plan.
-    /// @param unit Unit cell with positions [Å] and atomic numbers (1–18).
+    /// @param unit Unit cell with positions [Å] and atomic numbers accepted by mass_amu().
     /// @param hessian_ev_ang2 Finite symmetric 3N × 3N matrix [eV/Å²], ordered
     ///        by ia, ib, ic, unit atom, then xyz (fastest).
     /// @return Supercell Γ modes and the Cartesian matrix used for dispersion.

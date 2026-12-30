@@ -44,9 +44,9 @@ namespace ATV::cpu::md
 ///
 /// The Frame accumulates \f$-\sum \Delta K\f$ in `kThermostatEnergy`. With
 /// VelocityVerlet, `kConserved` adds this work to potential and kinetic energy.
-/// A flat sum alone cannot establish canonical sampling. In NPH mode,
-/// NoseHooverNH finishes each step by replacing `kConserved` with its
-/// extended Hamiltonian, which excludes the bath work.
+/// A flat sum alone cannot establish canonical sampling. With isotropic NPH
+/// the bath follows the final pressure kick and updates only the kinetic
+/// part of the extended Hamiltonian. Bath work stays separate.
 class Berendsen : public cpu::Thermostat, public cpu::TimestepConsumer
 {
   public:
@@ -67,10 +67,10 @@ class Berendsen : public cpu::Thermostat, public cpu::TimestepConsumer
 
     [[nodiscard]] std::string name() const override { return "berendsen"; }
 
-    /// @brief Consume the global kinetic moments immediately after reduction.
+    /// @brief Scale after isotropic NPH and before a separate pressure bath.
     [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
-        return {ATV::make_binding(ATV::md::Phase::end_of_step, -49)};
+        return {ATV::make_binding(ATV::md::Phase::end_of_step, -47)};
     }
 
     /// @brief Publish the diagnostic sum without exchanging heat during setup.
@@ -102,6 +102,8 @@ class Berendsen : public cpu::Thermostat, public cpu::TimestepConsumer
     [[nodiscard]] double thermostat_energy() const noexcept { return thermostat_energy_; }
 
   private:
+    friend class MD;
+    bool follows_mtk_ = false; ///< The integrator already published the extended energy.
     double T_start_, T_stop_, tau_, dt_;
     std::optional<std::pair<BigInt, BigInt>> span_;
     double T_live_;

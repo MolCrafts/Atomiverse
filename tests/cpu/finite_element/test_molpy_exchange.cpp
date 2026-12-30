@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "atomiverse/cpu/finite_element/molpy_exchange.h"
+#include "atomiverse/cpu/finite_element/rigid_plane.h"
 #include "atomiverse/cpu/finite_element/weak_form.h"
 
 using namespace ATV::cpu::fem;
@@ -108,4 +109,55 @@ TEST(MolpyExchange, ToMolpyRejectsAnotherNumberOfNodes)
     auto target = molrs::frame_new();
     set(*target, "x", {0, 0, 0});
     EXPECT_THROW(to_molpy(frame, *target, Conduction::kUnknowns), std::invalid_argument);
+}
+
+TEST(MolpyExchange, FromMolpyRequiresSelectedContactMask)
+{
+    auto source = mesh();
+    EXPECT_THROW(from_molpy(*source, {}, true), std::invalid_argument);
+    const std::array<std::int32_t, 2> mask{1, 0};
+    molrs::frame_set_column_i32(*source, "nodes", "contact_candidate", {mask.data(), mask.size()});
+    const auto frame = from_molpy(*source, {}, true);
+    EXPECT_EQ(frame.span(kContactCandidate)[0], 1);
+    EXPECT_EQ(frame.span(kContactCandidate)[1], 0);
+    EXPECT_FALSE(from_molpy(*source, {}).has("nodes", "contact_candidate"));
+}
+
+TEST(MolpyExchange, ToMolpyWritesSelectedContactResults)
+{
+    auto target = mesh();
+    auto frame = from_molpy(*target, {});
+    for (const auto& key : kContactResults)
+    {
+        frame.block("nodes").insert(key.key, {.dtype = key.dtype});
+        frame.span(key)[0] = -3;
+        frame.span(key)[1] = 4;
+    }
+    to_molpy(frame, *target, {}, true);
+    for (const auto& key : kContactResults)
+    {
+        const auto values = molrs::frame_column_f64(*target, "nodes", key.key);
+        EXPECT_EQ(values[0], -3);
+        EXPECT_EQ(values[1], 4);
+    }
+}
+
+TEST(MolpyExchange, FromMolpyReadsHeatFluxOnlyWithTemperature)
+{
+    auto source = mesh();
+    const std::array<std::int32_t, 2> elements{1, 2};
+    const std::array<std::int32_t, 2> faces{0, 3};
+    const std::array<double, 2> flux{12, -12};
+    molrs::frame_set_column_i32(*source, "heat_flux", "element_row", {elements.data(), elements.size()});
+    EXPECT_THROW(from_molpy(*source, Conduction::kUnknowns), std::invalid_argument);
+    EXPECT_FALSE(from_molpy(*source, {}).blocks.contains("heat_flux"));
+    molrs::frame_set_column_i32(*source, "heat_flux", "face", {faces.data(), faces.size()});
+    molrs::frame_set_column_f64(*source, "heat_flux", "flux", {flux.data(), flux.size()});
+    const auto frame = from_molpy(*source, Conduction::kUnknowns);
+    for (int i = 0; i < 2; ++i)
+    {
+        EXPECT_EQ(frame.span(kHeatElement)[i], elements[i]);
+        EXPECT_EQ(frame.span(kHeatFace)[i], faces[i]);
+        EXPECT_EQ(frame.span(kHeatFlux)[i], flux[i]);
+    }
 }

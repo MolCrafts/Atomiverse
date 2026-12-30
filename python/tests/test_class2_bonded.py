@@ -182,3 +182,116 @@ Dihedrals
         rtol=0,
     )
     assert (row.bb13_r1, row.bb13_r3) == (1.12, 1.56)
+
+
+def _hybrid():
+    ff = molpy.ff.forcefield.ForceField(units="real")
+    a = ff.def_style("atom", "full").def_type("A", mass=12.0)
+    ff.def_style("bond", "harmonic").def_type("one", a, a, k=42.0, r0=1.19, lammps_type_id=17)
+    ff.def_style("bond", "class2").def_type("two", a, a, r0=1.34, k2=32.0, k3=-2.0, k4=1.5, lammps_type_id=900000001)
+    ff.def_style("angle", "harmonic").def_type("one", a, a, a, k=8.0, theta0=106.0, lammps_type_id=17)
+    ff.def_style("angle", "class2").def_type(
+        "two",
+        a,
+        a,
+        a,
+        theta0=111.0,
+        k2=11.0,
+        k3=-1.0,
+        k4=0.7,
+        bb_m=1.2,
+        bb_r1=1.21,
+        bb_r2=1.38,
+        ba_n1=0.8,
+        ba_n2=-0.35,
+        ba_r1=1.24,
+        ba_r2=1.32,
+        lammps_type_id=900000001,
+    )
+    ff.def_style("dihedral", "multi/harmonic").def_type(
+        "one", a, a, a, a, a1=0.3, a2=-0.8, a3=0.25, a4=0.5, a5=-0.11, lammps_type_id=17
+    )
+    ff.def_style("dihedral", "charmm").def_type(
+        "two", a, a, a, a, k=0.72, periodicity=3, phase=37.0, w=0.0, lammps_type_id=900000001
+    )
+    ff.def_style("improper", "harmonic").def_type("one", a, a, a, a, k=0.83, chi0=0.0, lammps_type_id=17)
+    ff.def_style("improper", "cvff").def_type(
+        "two", a, a, a, a, k=0.41, sign=-1, periodicity=2, lammps_type_id=900000001
+    )
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "real"
+    frame.box = molpy.Box.ortho([16.0, 17.0, 18.0])
+    xyz = np.asarray(
+        [
+            (15.43, 3.21, 4.37),
+            (0.65, 3.51, 4.17),
+            (1.32, 4.62, 4.58),
+            (2.43, 4.25, 5.36),
+            (3.37, 5.29, 5.09),
+            (4.24, 5.07, 3.94),
+            (5.28, 6.04, 4.27),
+            (10.0, 12.0, 13.0),
+        ]
+    )
+    atoms = molpy.Block()
+    for key, values in zip("xyz", xyz.T, strict=True):
+        atoms.insert(key, values.copy())
+    atoms.insert("type", np.full(8, "A"))
+    atoms.insert("tag", np.arange(1, 9, dtype=np.int32))
+    frame["atoms"] = atoms
+    for name, width in (("bonds", 2), ("angles", 3), ("dihedrals", 4), ("impropers", 4)):
+        b = molpy.Block()
+        starts = np.arange(8 - width, dtype=np.uint64)
+        for j, end in enumerate("kjil" if name == "impropers" else "ijkl"[:width]):
+            b.insert("atom" + end, starts + j)
+        b.insert("type_id", np.where(starts % 2, 900000001, 17).astype(np.uint64))
+        frame[name] = b
+    return ff, frame
+
+
+def test_compile_hybrid_bonded():
+    ff, frame = _hybrid()
+    system = forcefield.compile(ff, frame, units="real")
+    assert len(system.evaluators) == 8
+    assert "mass" not in frame["atoms"]
+    for block in ("bonds", "angles", "dihedrals", "impropers"):
+        for end in frame[block]:
+            np.testing.assert_array_equal(system.frame[block][end], frame[block][end])
+    driver = atv.Evaluate(units="real")
+    for term in system.evaluators:
+        driver.set_evaluator(term)
+    driver.run(system.frame)
+    # The unreflected case of Evaluate.RunMixedBondedStyles in C++.
+    assert system.frame.meta["energy"] == pytest.approx(10.897182862354489, rel=1e-8, abs=0)
+    assert system.frame["atoms"]["fx"].shape == (8,)
+    assert len(system.frame.meta["stress"]) == 6
+
+
+@pytest.mark.parametrize(
+    "field,value", [("sign", -1.9), ("sign", 0), ("periodicity", 2.9), ("periodicity", -1), ("periodicity", 7)]
+)
+def test_compile_rejects_invalid_mixed_cvff(field, value):
+    ff, frame = _hybrid()
+    ff.get_style("improper", "cvff").get_type_by_name("two").set(**{field: value})
+    with pytest.raises(forcefield.ForceFieldError, match=field):
+        forcefield.compile(ff, frame, units="real")
+
+
+@pytest.mark.parametrize("category", ["bond", "angle", "dihedral", "improper"])
+@pytest.mark.parametrize("problem", ["missing", "overlap", "contradiction"])
+def test_compile_hybrid_requires_one_owner(category, problem):
+    ff, frame = _hybrid()
+    block = frame[category + "s"]
+    first, second = ff.get_styles(category)
+    if problem == "missing":
+        ids = np.asarray(block["type_id"]).copy()
+        ids[0] = 222
+        block.insert("type_id", ids)
+    elif problem == "overlap":
+        second.get_type_by_name("two").set(lammps_type_id=17)
+    else:
+        block.insert("type", np.where(np.arange(block.n_rows) % 2, "one", "two"))
+    with pytest.raises(forcefield.ForceFieldError, match=category + "s row [01]") as exc:
+        forcefield.compile(ff, frame, units="real")
+    if problem != "missing":
+        assert first.name in str(exc.value) and second.name in str(exc.value)

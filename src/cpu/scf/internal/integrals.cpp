@@ -17,6 +17,7 @@
 
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/scf/basis_set.h"
+#include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/basis_lookup.h"
 #include "atomiverse/cpu/scf/internal/basis_workspace.h"
 #include "atomiverse/cpu/scf/internal/ecp_integrals.h"
@@ -127,23 +128,9 @@ IntegralWorkspace::IntegralWorkspace(const Frame& frame, BasisSet basis, int cha
 xt::xtensor<double, 4> IntegralWorkspace::eri_to_spherical(const xt::xtensor<double, 4>& eri_cart,
                                                            const xt::xtensor<double, 2>& c2s)
 {
-    // Four-index transform, one index at a time (small systems only — the
-    // dense path is validation/MP2/FCI scale by charter).
-    const std::size_t nc = c2s.shape()[0];
-    const std::size_t n_sph = c2s.shape()[1];
-    auto e1 = xt::reshape_view(eri_cart, {nc * nc * nc, nc});
-    xt::xtensor<double, 2> h1 = xt::linalg::dot(e1, c2s); // l index
-    // rotate axes: (ijk,l)->(l,ijk) etc., four times
-    xt::xtensor<double, 4> cur = xt::reshape_view(h1, {nc, nc, nc, n_sph});
-    for (int rep = 0; rep < 3; ++rep)
-    {
-        xt::xtensor<double, 4> perm = xt::transpose(cur, {3, 0, 1, 2});
-        const auto sh = perm.shape();
-        auto flat = xt::reshape_view(perm, {sh[0] * sh[1] * sh[2], sh[3]});
-        xt::xtensor<double, 2> hx = xt::linalg::dot(flat, c2s);
-        cur = xt::reshape_view(hx, {sh[0], sh[1], sh[2], n_sph});
-    }
-    return xt::transpose(cur, {3, 0, 1, 2});
+    // Apply the same basis map on all four indices. Each BLAS quarter
+    // transform writes the rotated storage for the next contraction.
+    return ao2mo_block(eri_cart, c2s, c2s, c2s, c2s);
 }
 
 std::vector<native::Atom> IntegralView::elemental_atoms() const

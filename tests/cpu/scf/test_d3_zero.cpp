@@ -1,4 +1,5 @@
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/neighbor/cell_list.h"
 #include "atomiverse/cpu/scf/d3_zero.h"
 #include <algorithm>
 #include <cmath>
@@ -96,3 +97,40 @@ TEST(D3Zero, LaunchIncludesCoordinationDerivativeAfterDisplacement)
         EXPECT_NEAR(f.span(k)[0] + f.span(k)[1] + f.span(k)[2], 0, 1e-18);
 }
 } // namespace
+
+TEST(D3Zero, LaunchAccumulatesAtmWithAndWithoutForces)
+{
+    // simple-dftd3 1.7.0, dftd3_get_dispersion, isolated PBE-D3(0),
+    // s9=1, alpha=14, cutoffs 60/40/40 Bohr. E and -gradient in atomic units.
+    constexpr int elements[] = {8, 6, 7};
+    constexpr double xyz[][3] = {{-4.1, .6, 0}, {0, 0, .1}, {4.3, .9, -.3}};
+    cpu::Frame f(3);
+    for (int i = 0; i < 3; ++i)
+    {
+        f.span(kAtom_atomic_number)[i] = elements[i];
+        f.span(kAtom_x)[i] = xyz[i][0];
+        f.span(kAtom_y)[i] = xyz[i][1];
+        f.span(kAtom_z)[i] = xyz[i][2];
+    }
+    cpu::Context ctx;
+    ctx.units = units::from_style("electron");
+    cpu::CellList cells(60, .3);
+    cpu::PairList list;
+    cells.init(f, 60.3);
+    cells.build(f);
+    cells.refresh_half(f, 3, list);
+    list.cutoff = 60;
+    ctx.md.pair_list = &list;
+    ctx.md.neighbor_skin = cells.skin();
+    D3Zero d3{1, .722, 1.217, 1, 40, 60, 1};
+    d3.build({ctx, f});
+    for (auto k : {kAtom_fx, kAtom_fy, kAtom_fz})
+        std::fill_n(f.span(k).data(), 3, 0.);
+    f.meta.set(kEnergy, 1.);
+    d3.launch({ctx, f, 0, 0, false, false});
+    EXPECT_NEAR(f.meta.get(kEnergy), 1 - .00021541503356091186, 1e-10);
+    EXPECT_EQ(f.span(kAtom_fx)[0], 0);
+    d3.launch({ctx, f, 0, 0, true, false});
+    EXPECT_NEAR(f.meta.get(kEnergy), 1 - 2 * .00021541503356091186, 1e-10);
+    EXPECT_NEAR(f.span(kAtom_fx)[0], -9.456279059601814e-5, 1e-9);
+}

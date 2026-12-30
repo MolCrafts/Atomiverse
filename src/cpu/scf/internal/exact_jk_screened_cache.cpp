@@ -54,11 +54,11 @@ bool ExactJK::ScreenedCache::contract(int n, int rank, int ranks, std::span<cons
         return false;
     // The SIMD worker skips inactive rows and also whole ket runs
     // rejected by the product bound. Row counts alone miss those savings.
-    if (mk == 1 && contract_symmetric(n, rank, ranks, eri, pj, pk, sk, js, ks))
+    if (mk == 1 && contract_symmetric(n, rank, ranks, eri, pk, sk, js, ks))
         return true;
 
     // Split interleaved symmetric exchange densities into contiguous panels
-    // for the screened SIMD worker. Each pass overwrites the same J from pj.
+    // for the screened SIMD worker. Each pass uses the same folded Coulomb density.
     // Keep the original density separate from the scaled exchange scratch
     // because equal pairs use the unscaled density.
     if (mk > 1 && ks.size() <= partial.size())
@@ -71,7 +71,7 @@ bool ExactJK::ScreenedCache::contract(int n, int rank, int ranks, std::span<cons
                 matrix.clear();
             for (std::size_t i = 0; i < nn; ++i)
                 panel[i] = pk[i * mk + t];
-            if (!contract_symmetric(n, rank, ranks, eri, pj, panel.data(), sk + t, js, partial))
+            if (!contract_symmetric(n, rank, ranks, eri, panel.data(), sk + t, js, partial))
                 break;
             for (std::size_t tid = 0; tid < ks.size(); ++tid)
             {

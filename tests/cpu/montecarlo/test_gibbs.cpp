@@ -20,6 +20,79 @@ void configure(Gibbs& chain)
     }
 }
 
+TEST(Gibbs, ConstructorRequiresAProbabilityInRange)
+{
+    for (const double p :
+         {0., -1., 1.1, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_THROW((Gibbs{1, 19, Gibbs::VolumeExchange{64, p}}), std::invalid_argument);
+    const Gibbs chain(1, 19, Gibbs::VolumeExchange{64, .5});
+    ASSERT_TRUE(chain.volume_exchange());
+    EXPECT_EQ(chain.volume_exchange()->dv_max, 64);
+    EXPECT_EQ(chain.volume_exchange()->probability, .5);
+}
+
+TEST(Gibbs, RunKeepsPublishedPairOnVolumeRejection)
+{
+    cpu::Frame a(1);
+    cpu::Frame b;
+    a.box = b.box = cpu::Box::cubic(8);
+    a.span(kAtom_tag)[0] = 11;
+    a.span(kAtom_mass)[0] = 2;
+    a.span(kAtom_type)[0] = 1;
+    a.span(kAtom_x)[0] = 3;
+    // Only the occupied box contributes to J. mt19937_64(2) proposes dV=322.88.
+    // Use the occupied box as B so J=1-dV/512, below the second draw (0.85).
+    Gibbs chain(1, 2, Gibbs::VolumeExchange{400, 1});
+    configure(chain);
+    chain.run(b, a, 0);
+    const auto first = a.row_revision();
+    const auto second = b.row_revision();
+    const auto left = b.box.revision();
+    const auto right = a.box.revision();
+    chain.run(b, a, 1);
+    ASSERT_TRUE(chain.last());
+    ASSERT_TRUE(chain.last()->log_ratio);
+    EXPECT_NEAR(*chain.last()->log_ratio, std::log1p(-322.88322095519544 / 512), 1e-12);
+    EXPECT_EQ(chain.accepts(), 0);
+    EXPECT_EQ(a.row_revision(), first);
+    EXPECT_EQ(b.row_revision(), second);
+    EXPECT_EQ(b.box.revision(), left);
+    EXPECT_EQ(a.box.revision(), right);
+    EXPECT_EQ(a.meta.get(cpu::kTagIndex).at(11), 0);
+    EXPECT_EQ(a.span(kAtom_x)[0], 3);
+    EXPECT_EQ(a.box.volume(), 512);
+    EXPECT_EQ(b.box.volume(), 512);
+}
+
+struct RejectExpansion : cpu::Potential
+{
+    [[nodiscard]] std::string name() const override { return "reject_expansion"; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
+    void launch(const cpu::LaunchContext& ctx) override
+    {
+        constexpr double first_delta = -12.68705058390327 * 64 / 400;
+        if (std::abs(ctx.frame.box.volume() - (512 - first_delta)) < 1e-8)
+            throw std::runtime_error("trial expansion");
+    }
+};
+
+TEST(Gibbs, RunReplaysVolumeDrawAfterSecondEvaluationFailure)
+{
+    cpu::Frame a;
+    cpu::Frame b;
+    a.box = b.box = cpu::Box::cubic(8);
+    // mt19937_64(8) gives dV = -12.68705058390327 * 64/400 on the first draw.
+    Gibbs chain(1, 8, Gibbs::VolumeExchange{64, 1});
+    configure(chain);
+    chain.set_evaluator(1, RejectExpansion{});
+    EXPECT_THROW(chain.run(a, b, 1), std::runtime_error);
+    EXPECT_THROW(chain.run(a, b, 1), std::runtime_error);
+    EXPECT_EQ(a.box.volume(), 512);
+    EXPECT_EQ(b.box.volume(), 512);
+    EXPECT_EQ(chain.attempts(), 0);
+    EXPECT_FALSE(chain.last());
+}
+
 TEST(Gibbs, RunTransfersOneParticleWithTheVolumeRatio)
 {
     // With one particle and U=0 the forward ratio is Vb/Va=8.

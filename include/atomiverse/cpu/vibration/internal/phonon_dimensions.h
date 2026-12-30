@@ -7,7 +7,7 @@
 
 namespace ATV::cpu::vib::internal
 {
-// Check both the supplied square and the real embedding before allocating either.
+// Bound the supplied square and allow room for complex unit-cell matrices.
 inline std::size_t phonon_dimension(int n, int na, int nb, int nc)
 {
     if (na < 1 || nb < 1 || nc < 1)

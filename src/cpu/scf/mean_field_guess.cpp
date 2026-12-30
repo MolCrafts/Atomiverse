@@ -92,6 +92,15 @@ RealMatrix MeanFieldMethod<D>::orthogonalizer_(const RealMatrix& S, int* dropped
 template <typename D>
 std::pair<RealVector, RealMatrix> MeanFieldMethod<D>::diagonalize_(const RealMatrix& F) const
 {
+    if constexpr (std::is_same_v<D, RHF>)
+    {
+        if (auto& symmetry = static_cast<const D*>(this)->symmetry_)
+        {
+            std::pair<RealVector, RealMatrix> result;
+            symmetry->solve(F, result.first, result.second);
+            return result;
+        }
+    }
     const internal::EigenSolver eigen;
     return (n_dropped_ > 0) ? eigen.step_orthogonal(F, X_) : eigen.step(F, S_);
 }
@@ -189,12 +198,8 @@ void MeanFieldMethod<D>::seed_density_(const internal::IntegralView& ints, const
         ATV_WARN("MINAO unavailable for Z={}, using Hcore", missing_z);
     }
 
-    // A projected density needs no Hcore orbitals for inspection.
-    // The SCF loop initializes its orbital buffers itself.
     RealVector eig0;
     RealMatrix C0;
-    if (!seed_only || !want_minao)
-        std::tie(eig0, C0) = diagonalize_(Hcore_);
 
     // Hückel / SAP: diagonalize a guess Fock instead of Hcore, then flow
     // through the same orbital-based density branches below (open shell
@@ -210,6 +215,8 @@ void MeanFieldMethod<D>::seed_density_(const internal::IntegralView& ints, const
                                  "the atomic tables would resolve the wrong element). Use "
                                  "InitGuess::MINAO or InitGuess::Hcore.");
     }
+    if ((want_hueckel || want_sap) && !ghost_atoms_.empty())
+        throw std::invalid_argument("Hueckel/SAP initial guesses require real centers. Use Hcore for ghost atoms.");
     if (want_hueckel)
     {
         internal::HueckelGuess hueckel(ints.shells, ints.S, ints.atoms);
@@ -221,6 +228,11 @@ void MeanFieldMethod<D>::seed_density_(const internal::IntegralView& ints, const
                                      n_angular_);
         internal::SapGuess sap(ints.shells, ints.T, ints.atoms, sap_grid, ints.c2s);
         std::tie(eig0, C0) = diagonalize_(sap.F);
+    }
+    else if (!seed_only || !want_minao)
+    {
+        // A projected density needs no Hcore orbitals for inspection.
+        std::tie(eig0, C0) = diagonalize_(Hcore_);
     }
 
     if (restricted_ && valid_guess_alpha)
@@ -255,8 +267,11 @@ void MeanFieldMethod<D>::seed_density_(const internal::IntegralView& ints, const
         // An arbitrary rotation at a partially occupied degeneracy seeds a
         // different charge on the finite angular grid. Fix the initial axes
         // before splitting the spin projectors, leaving later Focks unconstrained.
-        if (pcm_ && n_alpha != n_beta)
+        // The XC grid needs the same orientation in vacuum and at unit dielectric.
+        if ((pcm_ || std::is_same_v<D, UKS>) && n_alpha != n_beta)
+        {
             internal::orient_degenerate(eig0, C0);
+        }
         RealMatrix C_alpha_init = C0;
         // See the MINAO branch: ROHF skips the UHF symmetry-breaking guess.
         // Different spin occupations already give a polarized Hcore

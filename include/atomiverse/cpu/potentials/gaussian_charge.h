@@ -77,8 +77,9 @@ class GaussianChargeKernel
             throw std::invalid_argument("GaussianChargeKernel::greens: r must be > 0 [Å]");
         if (both_point(eta_i, eta_j))
             return 1.0 / r;
-        const double e = eta_eff(eta_i, eta_j);
-        return std::erf(e * r) / r;
+        const double er = eta_eff(eta_i, eta_j) * r;
+        // For x >= 6, erfc(x) < exp(-x²)/(x sqrt(pi)) < 2^-54, so erf(x) rounds to one in binary64.
+        return (er >= 6.0 ? 1.0 : std::erf(er)) / r;
     }
 
     /// @brief Self Green function \(G_{ii}=\eta\sqrt{2/\pi}\) [Å⁻¹].

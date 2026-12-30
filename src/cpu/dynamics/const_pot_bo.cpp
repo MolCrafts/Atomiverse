@@ -153,11 +153,15 @@ void ConstPotBO::set_field(double Ex, double Ey, double Ez)
 {
     if (!std::isfinite(Ex) || !std::isfinite(Ey) || !std::isfinite(Ez))
         throw std::invalid_argument("ConstPotBO: field Ex, Ey, Ez must be finite [V/Å]");
-    if (Ex != 0.0 || Ey != 0.0 || Ez != 0.0)
-        require_finite_cell_("field");
-    Ex_ = Ex;
-    Ey_ = Ey;
-    Ez_ = Ez;
+    if (Ex != 0.0 || Ey != 0.0)
+        require_finite_cell_("in-plane field (use Ex=Ey=0 for a slab)");
+    if (Ex != Ex_ || Ey != Ey_ || Ez != Ez_)
+    {
+        Ex_ = Ex;
+        Ey_ = Ey;
+        Ez_ = Ez;
+        ++force_revision_;
+    }
 }
 
 void ConstPotBO::set_solver(Solver solver)
@@ -188,16 +192,21 @@ void ConstPotBO::set_max_iter(int max_iter)
 {
     if (max_iter < 1)
         throw std::invalid_argument("ConstPotBO: max_iter must be >= 1");
-    max_iter_ = max_iter;
+    if (max_iter != max_iter_)
+    {
+        max_iter_ = max_iter;
+        ++force_revision_;
+    }
 }
 
 void ConstPotBO::set_predictor(int order)
 {
     if (order < 0)
         throw std::invalid_argument("ConstPotBO: predictor order must be >= 0");
-    if (order > 0)
-        require_finite_cell_("predictor");
+    if (order == predictor_order())
+        return;
     aspc_.select_order_(order);
+    last_used_predictor_ = false;
 }
 
 void ConstPotBO::set_thomas_fermi(double l_tf, double site_density)
@@ -297,14 +306,25 @@ void ConstPotBO::build(const BuildContext& ctx)
     last_used_predictor_ = false;
 }
 
+void ConstPotBO::invalidate_inputs(InputChange changes, const BuildContext& /*ctx*/)
+{
+    if (slab_ && changes != InputChange::None)
+    {
+        aspc_.prepare_(n_electrode());
+        last_used_predictor_ = false;
+    }
+}
+
 void ConstPotBO::launch(const LaunchContext& ctx)
 {
     sites_.refresh(ctx, elec_atoms_, "ConstPotBO");
+    const bool use_history =
+        predictor_order() > 0 && !ctx.runtime.exec.initializing_forces && !ctx.runtime.exec.trial_evaluation;
     if (alpha_ != 0.0)
     {
         if (!slab_)
             throw std::logic_error("ConstPotBO: build before launch");
-        launch_slab_(ctx, *slab_);
+        launch_slab_(ctx, *slab_, use_history);
         return;
     }
     if (!matrix_ready_ || rebuild_matrix_every_step_)
@@ -313,13 +333,12 @@ void ConstPotBO::launch(const LaunchContext& ctx)
         matrix_ready_ = true;
     }
     build_rhs_(ctx.frame);
-    const bool use_history = !ctx.runtime.exec.initializing_forces && !ctx.runtime.exec.trial_evaluation;
     solve_(use_history);
     write_charges_(ctx.frame);
     ChargePacker::forward(ctx);
     if (write_electrode_forces_)
         add_electrode_forces_(ctx.frame);
-    if (use_history && predictor_order() > 0)
+    if (use_history)
         aspc_.record(aspc_record_);
 }
 
@@ -338,13 +357,11 @@ void ConstPotBO::destroy(const DestroyContext& /*ctx*/)
     {
         A_.clear();
         A_.shrink_to_fit();
-        last_iters_ = 0;
     }
     slab_.reset();
     decltype(site_pairs_){}.swap(site_pairs_);
     partials_.clear();
     aspc_.reset();
-    last_used_predictor_ = false;
 }
 
 double ConstPotBO::total_charge(std::size_t ie) const
@@ -650,7 +667,8 @@ void ConstPotBO::build_rhs_(const cpu::Frame& frame)
     }
 }
 
-int ConstPotBO::cg_solve_(const std::vector<double>& A, int n, const std::vector<double>& b, std::vector<double>& x)
+int ConstPotBO::cg_solve_(const std::vector<double>& A, int n, const std::vector<double>& b, std::vector<double>& x,
+                          bool cold_slab)
 {
     auto& r = cg_r_;
     auto& p = cg_p_;
@@ -661,8 +679,8 @@ int ConstPotBO::cg_solve_(const std::vector<double>& A, int n, const std::vector
         for (int i = 0; i < n; ++i)
             r[i] = b[i] - Ap[i];
     };
-    // The slab uses only the first m-1 entries and always starts at zero.
-    if (slab)
+    // The uniform compensating charge is zero in reduced coordinates.
+    if (cold_slab)
     {
         std::fill_n(x.begin(), n, 0.0);
         std::copy_n(b.begin(), n, r.begin());
@@ -673,7 +691,8 @@ int ConstPotBO::cg_solve_(const std::vector<double>& A, int n, const std::vector
     }
     std::copy_n(r.begin(), n, p.begin());
     double rsold = dot(r, r, n);
-    const double bnorm = std::sqrt(slab ? rsold : std::max(dot(b, b, n), 1e-300));
+    const double rhs2 = cold_slab ? rsold : dot(b, b, n);
+    const double bnorm = std::sqrt(slab ? rhs2 : std::max(rhs2, 1e-300));
     double target = tol_ * bnorm;
     if (slab)
         target = std::min(target, kSlabPotentialTolerance);
@@ -736,7 +755,7 @@ void ConstPotBO::solve_(bool use_history)
     if (use_cg_())
     {
         auto& guess = cg_guess_;
-        if (use_history && predictor_order() > 0 && aspc_.predict(guess) && static_cast<int>(guess.size()) == m)
+        if (use_history && aspc_.predict(guess) && static_cast<int>(guess.size()) == m)
         {
             last_used_predictor_ = true;
         }
@@ -753,7 +772,7 @@ void ConstPotBO::solve_(bool use_history)
     }
 
     // ASPC predicts the unconstrained solution, before projection.
-    if (use_history && predictor_order() > 0)
+    if (use_history)
         aspc_record_ = Q_;
 
     // S lambda = t - D^T Q0. Only conq multipliers are group potentials.
@@ -775,7 +794,9 @@ void ConstPotBO::solve_(bool use_history)
     }
 
     // Preserve the raw residual, including the neutrality shift.
-    residual_ = 0.0;
+    // Fixed-charge group potentials already include their multipliers.
+    const bool project = neutral_() && constrained_.empty();
+    offset_ = residual_ = projected_error_ = 0.0;
     total_Q_.assign(groups_.size(), 0.0);
     for (int i = 0; i < m; ++i)
     {
@@ -787,8 +808,13 @@ void ConstPotBO::solve_(bool use_history)
         total_Q_[g] += Q_[i];
         if (!std::isfinite(error) || !std::isfinite(total_Q_[g]))
             throw std::runtime_error("ConstPotBO: nonfinite charge solution");
+        cg_r_[i] = error;
         residual_ = std::max(residual_, std::abs(error));
+        if (project)
+            offset_ += error / m;
     }
+    for (double error : cg_r_)
+        projected_error_ = std::max(projected_error_, std::abs(error - offset_));
 }
 
 void ConstPotBO::write_charges_(cpu::Frame& frame) const

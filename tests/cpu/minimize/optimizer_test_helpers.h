@@ -41,7 +41,7 @@ namespace atv_test::minimize
 inline void lock_y(ATV::cpu::Frame& frame)
 {
     using namespace ATV;
-    using cpu::minimizer::internal::axis_columns;
+    using cpu::internal::axis_columns;
     frame.span(kAtom_tag)[0] = 41;
     frame.blocks.emplace("fixed_axes", cpu::Block(1));
     for (const auto& key : axis_columns)
@@ -56,7 +56,7 @@ template <class Optimizer>
 void expect_axis_step(Optimizer& optimizer, double length, bool displacement)
 {
     using namespace ATV;
-    using cpu::minimizer::internal::axis_columns;
+    using cpu::internal::axis_columns;
     cpu::Context ctx;
     ctx.units = units::from_style("lj");
     ConvergenceMetrics metrics;

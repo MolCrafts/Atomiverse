@@ -78,6 +78,8 @@ TEST(Supercell, ExpandSupercellPreservesProviderSlotsForEqualAtomicNumbers)
 TEST(Supercell, ExpandSupercellAssignsConsecutiveTagsInImageAndBasisOrder)
 {
     cpu::Frame unit(2);
+    unit.block("atoms").insert(kAtomPwSpecies.key,
+                               cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     auto h = Mat3::diagonal(4, 5, 6);
     h(0, 1) = 1.5;
     h(1, 2) = -0.5;
@@ -85,6 +87,7 @@ TEST(Supercell, ExpandSupercellAssignsConsecutiveTagsInImageAndBasisOrder)
     for (int i = 0; i < 2; ++i)
     {
         unit.span(kAtom_tag)[i] = 37 - 30 * i;
+        unit.span(kAtomPwSpecies)[i] = 1 - i;
         unit.span(kAtom_type)[i] = i + 1;
         unit.span(kAtom_atomic_number)[i] = 6 + 8 * i;
         unit.span(kAtom_mass)[i] = 12 + 16 * i;
@@ -109,6 +112,7 @@ TEST(Supercell, ExpandSupercellAssignsConsecutiveTagsInImageAndBasisOrder)
                 {
                     const int row = ((a * 3 + b) * 4 + c) * 2 + i;
                     EXPECT_EQ(sc.span(kAtom_tag)[row], row + 1);
+                    EXPECT_EQ(sc.span(kAtomPwSpecies)[row], 1 - i);
                     EXPECT_EQ(sc.span(kAtom_type)[row], i + 1);
                     EXPECT_EQ(sc.span(kAtom_atomic_number)[row], 6 + 8 * i);
                     EXPECT_EQ(sc.span(kAtom_mass)[row], 12 + 16 * i);

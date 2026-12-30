@@ -2,11 +2,10 @@
 /// @brief Simplified string method (E–Ren–Vanden-Eijnden) (CPU).
 #pragma once
 
-#include <array>
 #include <vector>
 
 #include "atomiverse/cpu/path/internal/static_forces.h"
-#include "atomiverse/cpu/replica/internal/band_rows.h"
+#include "atomiverse/cpu/path/internal/string_band.h"
 
 namespace ATV::cpu::path
 {
@@ -83,8 +82,6 @@ class StringMethod : private internal::StaticForces
   private:
     void install_defaults() override;
     void evaluate_band_();
-    void reparameterize_();
-    void evolve_once_();
 
     int n_images_;
     double step_;
@@ -93,11 +90,7 @@ class StringMethod : private internal::StaticForces
 
     cpu::internal::BandRows rows_;
     std::vector<cpu::Frame> images_;
-    std::vector<std::array<const StorageReal*, 3>> positions_;
-    std::vector<std::array<const AccReal*, 3>> forces_;
-    std::vector<std::vector<StorageReal>> evolved_;
-    std::vector<double> arc_;
-    std::vector<std::vector<double>> projections_;
+    internal::StringBand band_;
     bool ready_ = false;
 };
 

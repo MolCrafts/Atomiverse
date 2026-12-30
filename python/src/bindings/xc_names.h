@@ -57,6 +57,7 @@ inline constexpr XCName kXCNames[] = {
     {"B2PLYP", ATV::cpu::xc::XCType::B2PLYP},
     {"CAMB3LYP", ATV::cpu::xc::XCType::CAMB3LYP},
     {"PADE", ATV::cpu::xc::XCType::PADE},
+    {"M06-2X", ATV::cpu::xc::XCType::M062X, XCScope::CpuMolecular},
     {"WB97M", ATV::cpu::xc::XCType::WB97M, XCScope::CpuMolecularAndPoint},
     {"WB97X", ATV::cpu::xc::XCType::WB97X, XCScope::CpuMolecularAndPoint},
     {"PW92", ATV::cpu::xc::XCType::PW92, XCScope::CpuMolecularAndPoint},

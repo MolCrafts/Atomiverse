@@ -69,7 +69,20 @@ if has_domain("pw"):
 #: extension carries.
 CONCRETE_METHOD_TYPES: tuple[type, ...] = tuple(
     getattr(_cpp, name)
-    for name in ("AM1", "RM1", "MNDO", "PM3", "DFTB2", "_CudaAM1", "_CudaRM1", "_CudaMNDO", "_CudaPM3", "_CudaGFN1")
+    for name in (
+        "AM1",
+        "RM1",
+        "MNDO",
+        "PM3",
+        "DFTB2",
+        "KRHF",
+        "KUHF",
+        "_CudaAM1",
+        "_CudaRM1",
+        "_CudaMNDO",
+        "_CudaPM3",
+        "_CudaGFN1",
+    )
     if hasattr(_cpp, name)
 )
 

@@ -218,7 +218,7 @@ stationary point.
 | Hcore | Diagonalise \(T+V_{ne}\). Always available; poorest. |
 | MINAO / SAD | Projection of neutral atomic densities. |
 | Extended Hückel | Empirical \(F\); one diagonalisation → orbitals (H–Ar tables). |
-| SAP | Superposition of atomic potentials; density-free (\(Z\le 118\)). |
+| SAP | Superposition of atomic potentials on the molecular grid (\(Z \le 86\)). |
 
 Open-shell spin polarisation still needs mixing/occupation after a
 spin-symmetric guess.
@@ -233,7 +233,25 @@ rhf.calc_energy(frame);
 
 ### Comparing guesses
 
-For a spherical water calculation, start a fresh RHF object for each
+With `set_init_guess("huckel")`, each atomic orbital has a tabulated
+valence ionization energy \(d_i\) with a negative sign. In the full AO basis,
+\(F_{ii}=d_i\) and \(F_{ij}=0.875(d_i+d_j)S_{ij}\) for distinct orbitals
+(Hoffmann, *J. Chem. Phys.* **39**, 1397, 1963). This model covers H through Ar
+and angular momenta through d. A Hückel model built in an occupied atomic
+orbital subspace can yield a different density.
+
+With `set_init_guess("sap")`, the guess matrix adds the
+[atomic potentials](https://doi.org/10.1063/5.0004046) to the kinetic energy.
+Each potential already includes nuclear attraction. The molecular grid
+integrates this matrix in blocks as \(\Phi^T \operatorname{diag}(w V) \Phi\),
+where \(\Phi\) holds the AO values. The default Fine grid prunes angular
+points. Use `set_grid(150, 770)` to check sensitivity to quadrature.
+
+Both guesses require real all-electron centers. GHF requires Hcore.
+The occupied orbitals supply the initial density only. The first energy
+uses the physical Hamiltonian. See the [Python water example](../user-guide/python.md).
+
+For a water calculation, start a fresh RHF object for each
 guess. A compatible converged density can otherwise take priority.
 Compare the initial energy with zero damping and one iteration, then
 check convergence with the same thresholds and DIIS settings. Different

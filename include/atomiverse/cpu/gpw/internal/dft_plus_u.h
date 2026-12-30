@@ -74,25 +74,32 @@ struct NetMullikenBlock
         }
     }
 
-    // dE/dP_ij = U (δ_ij/2 - Q_ji) S_ij. Both centers translate
-    // together, so dE/dS_ij has no explicit Cartesian force term.
     double apply(linalg::RealMatrix& H, const linalg::RealMatrix& P, linalg::RealMatrix& Q) const
     {
+        for (size_t a = 0; a < idx.size(); ++a)
+        {
+            for (size_t b = 0; b < idx.size(); ++b)
+                Q(a, b) = P(idx[a], idx[b]) * overlap(a, b);
+        }
         double energy = 0;
         for (size_t a = 0; a < idx.size(); ++a)
         {
             for (size_t b = 0; b < idx.size(); ++b)
-            {
-                const int i = idx[a];
-                const int j = idx[b];
-                const double q = P(i, j) * overlap(a, b);
-                const double qt = P(j, i) * overlap(b, a);
-                Q(a, b) = q;
-                energy += q * ((a == b ? 1.0 : 0.0) - qt);
-                H(i, j) += u * ((a == b ? 0.5 : 0.0) - qt) * overlap(a, b);
-            }
+                energy += Q(a, b) * ((a == b ? 1.0 : 0.0) - Q(b, a));
         }
+        add_potential(H, Q);
         return 0.5 * u * energy;
+    }
+
+    // dE/dP_ij = U (δ_ij/2 - Q_ji) S_ij. Both centers translate
+    // together, so dE/dS_ij has no explicit Cartesian force term.
+    void add_potential(linalg::RealMatrix& H, const linalg::RealMatrix& Q) const
+    {
+        for (size_t a = 0; a < idx.size(); ++a)
+        {
+            for (size_t b = 0; b < idx.size(); ++b)
+                H(idx[a], idx[b]) += u * ((a == b ? 0.5 : 0.0) - Q(b, a)) * overlap(a, b);
+        }
     }
 };
 
@@ -192,16 +199,22 @@ inline void add_dftu_potential(linalg::RealMatrix& H, const linalg::RealMatrix& 
 /// @brief Add the variational Dudarev potential ½(V̂S_k + S_kV̂) onto one H_k.
 inline void add_dftu_potential_cplx(linalg::CplxMatrix& H, const linalg::RealMatrix& V_hat, const linalg::CplxMatrix& S)
 {
-    using Cplx = std::complex<double>;
+    // V̂ is real symmetric and S Hermitian. Add each nonzero row
+    // contribution of V̂S together with its adjoint, including the diagonal.
     const int nb = static_cast<int>(H.shape(0));
     for (int i = 0; i < nb; ++i)
     {
-        for (int j = 0; j < nb; ++j)
+        for (int k = 0; k < nb; ++k)
         {
-            Cplx vs(0.0, 0.0);
-            for (int k = 0; k < nb; ++k)
-                vs += V_hat(i, k) * S(k, j) + S(i, k) * V_hat(k, j);
-            H(i, j) += 0.5 * vs;
+            if (V_hat(i, k) == 0.0)
+                continue;
+            const double weight = 0.5 * V_hat(i, k);
+            for (int j = 0; j < nb; ++j)
+            {
+                const auto value = weight * S(k, j);
+                H(i, j) += value;
+                H(j, i) += std::conj(value);
+            }
         }
     }
 }

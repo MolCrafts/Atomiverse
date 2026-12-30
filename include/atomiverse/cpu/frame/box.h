@@ -245,6 +245,9 @@ class Box
             return;
         }
         const Vec3 s0 = to_fractional({x, y, z});
+        // A fractional round trip can perturb a fixed Cartesian coordinate even without a translation.
+        if (s0[0] >= 0 && s0[0] < 1 && s0[1] >= 0 && s0[1] < 1 && s0[2] >= 0 && s0[2] < 1)
+            return;
         Vec3 s = s0;
         for (int d = 0; d < 3; ++d)
         {

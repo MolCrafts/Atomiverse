@@ -58,6 +58,7 @@ void BondHarmonic::compute(const LaunchContext& ctx)
     {
         const auto slots = f.meta.get(kBondPerAtom);
         const auto resolve = internal::local_partner(ctx, rv);
+        cache_.invalidate();
         cache_.flat.clear();
         cache_.dropped_at_build = 0;
         for (int i = 0; i < nlocal; ++i)
@@ -70,7 +71,10 @@ void BondHarmonic::compute(const LaunchContext& ctx)
             }
             for (int m = 0; m < nb; ++m)
             {
-                const int type = bond_type(i, m);
+                const auto key = cache_.coefficient(bond_type(i, m));
+                if (!key)
+                    continue;
+                const int type = *key;
                 if (type < 0 || static_cast<std::size_t>(type) >= K_.size())
                 {
                     invalid_type = 1;

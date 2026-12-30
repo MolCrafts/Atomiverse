@@ -13,7 +13,10 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/path/internal/remd_exchange.h"
 #include "atomiverse/cpu/path/remd.h"
+#include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
+
+#include "replica_helpers.h"
 
 using namespace ATV;
 
@@ -209,15 +212,17 @@ TEST(Remd, RunRefreshesIndependentListsAcrossAcceptedCutoffCrossing)
             md.set_evaluator(cpu::PairLJCut{1., 1., 2.5});
         },
         &lists);
-    EXPECT_THROW((void)driver.slot_frame(0), std::logic_error);
+    EXPECT_THROW((void)driver.replica(0), std::out_of_range);
+    EXPECT_EQ(driver.assignment(), (std::vector<int>{0, 1}));
     driver.run(f, 1);
+    EXPECT_EQ(driver.assignment(), (std::vector<int>{1, 0}));
     ASSERT_EQ(driver.exchange_accepts(), 1);
     ASSERT_GE(cold.n_rebuilds(), 2);
     ASSERT_GE(hot.n_rebuilds(), 2);
     const auto old_cold = cold.n_rebuilds();
     const auto old_hot = hot.n_rebuilds();
-    const auto slot = driver.slot_frame(0);
-    const auto other = driver.slot_frame(1);
+    const auto slot = driver.replica(0);
+    const auto other = driver.replica(1);
     EXPECT_EQ(other.meta.get(kEnergyPair), 0.);
     EXPECT_EQ(other.span(kAtom_fx)[0], 0.);
     const double dx = slot.span(kAtom_x)[0] - slot.span(kAtom_x)[1];
@@ -230,7 +235,7 @@ TEST(Remd, RunRefreshesIndependentListsAcrossAcceptedCutoffCrossing)
     EXPECT_NEAR(slot.span(kAtom_fx)[0], fx, 1e-12);
     const double x = slot.span(kAtom_x)[0] + dt * (slot.span(kAtom_vx)[0] + .5 * dt * fx);
     EXPECT_THROW(driver.set_program_builder(&build_lj), std::logic_error);
-    EXPECT_THROW((void)driver.slot_frame(2), std::out_of_range);
+    EXPECT_THROW((void)driver.replica(2), std::out_of_range);
     auto changed = f;
     changed.span(kAtom_tag)[0] = 3;
     EXPECT_THROW(driver.run(changed, 1), std::invalid_argument);
@@ -239,6 +244,8 @@ TEST(Remd, RunRefreshesIndependentListsAcrossAcceptedCutoffCrossing)
     driver.run(f, 1);
     EXPECT_EQ(driver.exchange_attempts(), 1);
     EXPECT_NEAR(f.span(kAtom_x)[0], x, 1e-12);
+    EXPECT_EQ(driver.assignment(), (std::vector<int>{1, 0}));
+    EXPECT_NEAR(slot.span(kAtom_fx)[0], fx, 1e-12);
     EXPECT_GT(cold.n_rebuilds(), old_cold);
     EXPECT_GT(hot.n_rebuilds(), old_hot);
 }
@@ -257,12 +264,53 @@ TEST(Remd, ExchangeRoundKeepsRejectedConfigurations)
     hot.span(kAtom_x)[0] = 3;
     BigInt attempts = 0;
     BigInt accepts = 0;
+    std::vector<int> assignment{1, 0};
     // exp(-1) < .5
-    exchange::exchange_round(band, 1, true, [](int) { return .5; }, attempts, accepts);
+    exchange::exchange_round(band, 1, true, [](int) { return .5; }, attempts, accepts, assignment);
+    EXPECT_EQ(assignment, (std::vector<int>{1, 0}));
     EXPECT_EQ(attempts, 1);
     EXPECT_EQ(accepts, 0);
     EXPECT_EQ(cold.span(kAtom_fx)[0], 1);
     EXPECT_EQ(hot.span(kAtom_fx)[0], -1);
     EXPECT_EQ(cold.span(kAtom_x)[0], 2);
     EXPECT_EQ(hot.span(kAtom_x)[0], 3);
+}
+
+namespace
+{
+constexpr atv_test::replica::Ladder slots{{{1, 1}, {1, 2}, {1, 3}, {1, 4}}};
+
+void configure_spring(cpu::path::Remd& driver, double tau)
+{
+    driver.set_units("lj");
+    driver.set_thermostat_tau(tau);
+    driver.set_program_builder([](cpu::md::MD& md, double, void*) { md.set_evaluator(cpu::BondHarmonic{{1.}, {2.}}); });
+}
+} // namespace
+
+TEST(Remd, ReplicaTracksFrozenSpringWalkers)
+{
+    for (auto delta : {std::array{1., 2., 2.}, std::array{3., 0., 0.}})
+    {
+        SCOPED_TRACE(delta[0]);
+        cpu::path::Remd driver({1, 4, 9, 16}, 1e-20, 1, 11);
+        configure_spring(driver, 1.);
+        atv_test::replica::check_frozen(driver, slots, delta);
+    }
+}
+
+TEST(Remd, ReplicaReportsVerletMotionAndSlotTensors)
+{
+    cpu::path::Remd driver({1, 4, 9, 16}, 0.001, 1, 11);
+    configure_spring(driver, 1e20);
+    atv_test::replica::check_verlet(driver, slots);
+}
+
+TEST(Remd, RunContinuesAfterEditingReplicaCopy)
+{
+    cpu::path::Remd split({1, 4, 9, 16}, 0.001, 1, 11);
+    cpu::path::Remd whole({1, 4, 9, 16}, 0.001, 1, 11);
+    configure_spring(split, 0.1);
+    configure_spring(whole, 0.1);
+    atv_test::replica::check_continuation(split, whole);
 }

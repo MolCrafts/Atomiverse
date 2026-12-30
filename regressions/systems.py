@@ -12,12 +12,15 @@ MASS = {
     2: 4.002602,
     6: 12.011,
     8: 15.999,
+    9: 18.998403163,
     11: 22.990,
     14: 28.085,
     15: 30.974,
     16: 32.06,
     17: 35.453,
     18: 39.948,
+    26: 55.845,
+    79: 196.966569,
 }
 
 
@@ -126,6 +129,22 @@ def argon(side: int = 6) -> System:
     return System(np.full(len(xyz), 18), _jiggled(xyz, 0.2), np.eye(3) * side * spacing, "metal")
 
 
+def point_dipoles() -> System:
+    """Three fixed, nonparallel moments [e Å] in a neutral periodic cell."""
+    return System(
+        np.full(3, 18),
+        np.array([[0.31, 1.18, 3.20], [10.97, 2.04, 2.43], [1.07, 3.24, 4.33]]),
+        np.eye(3) * 12,
+        "metal",
+        columns={
+            "charge": [0.7, -0.4, -0.3],
+            "mux": [0.37, -0.41, 0.13],
+            "muy": [-0.23, 0.62, 0.29],
+            "muz": [0.51, 0.17, -0.54],
+        },
+    )
+
+
 def three_atoms() -> System:
     return System(np.full(3, 18), np.array([[4.1, 4.9, 5.2], [6.0, 5.1, 5.0], [7.8, 5.0, 4.8]]), np.eye(3) * 20, "lj")
 
@@ -217,6 +236,13 @@ def charged_chain() -> System:
 def branched_chain() -> System:
     impropers = np.array([[0, 1, 2, 3], [4, 3, 2, 1]])
     return replace(chain(), topology={**chain().topology, "impropers": impropers})
+
+
+def methanoate() -> System:
+    return System(
+        np.array([6, 8, 8, 1]),
+        np.array([[0, 0, 0], [1.22, 0.08, 0.03], [-0.61, 1.12, -0.04], [-0.58, -0.94, 0.08]]),
+    )
 
 
 def phosphine_sulfide() -> System:

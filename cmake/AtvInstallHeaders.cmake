@@ -47,7 +47,7 @@ function(atv_install_headers target)
             "^cpu/observe/(multipole|lowdin|esp_charges|resp_charges|mulliken|density|hirshfeld)\\.h$"
             "^cpu/observe/internal/hirshfeld\\.h$"
             "^cpu/record/(cube|density_cube_writer|orbital_cube_writer)\\.h$"
-            "^cpu/multiscale/(nuclear_site_engine|qmmm_electrostatic)\\.h$"
+            "^cpu/multiscale/(nuclear_site_evaluator|qmmm_electrostatic)\\.h$"
             "^cpu/electronic/cpmd\\.h$"
             "^cuda/observe/(mulliken|lowdin|esp_charges|hirshfeld)\\.cuh$"
         )
@@ -75,6 +75,7 @@ function(atv_install_headers target)
         # Direct Ewald/FMM and common operator contracts are always compiled.
         list(
             APPEND excluded
+            "^cpu/longrange/multilevel_summation\\.h$"
             "^cpu/longrange/(pme[^/]*|pppm[^/]*)\\.h$"
             "^cuda/longrange/pme\\.cuh$"
         )

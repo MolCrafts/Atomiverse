@@ -11,7 +11,7 @@
 ///     = \frac{1}{\sqrt{m_\kappa m_{\kappa'}}}
 ///       \sum_{\ell'}
 ///       \Phi_{\alpha\beta}(0\kappa,\,\ell'\kappa')
-///       \,e^{i\mathbf{q}\cdot\mathbf{R}_{\ell'}} .
+///       \,e^{2\pi i\mathbf{q}\cdot\mathbf{R}_{\ell'}} .
 /// \]
 ///
 /// \(\Phi\) is converted eV/Å² → Hartree/Bohr² with the same NIST factors as
@@ -34,6 +34,7 @@
 
 #include <array>
 #include <complex>
+#include <optional>
 #include <vector>
 
 #include <xtensor/containers/xtensor.hpp>
@@ -54,6 +55,13 @@ struct PhononDispersionResult
     /// @brief Wavenumbers [cm⁻¹], layout `[iq][ibranch]`, each q ascending.
     ///        Imaginary modes (\(\lambda < 0\)) are reported negative.
     std::vector<std::vector<double>> frequencies_cm;
+
+    /// @brief Hermitian D(q) [Hartree/Bohr²/amu], (Q,3N,3N) in atom then xyz order, if requested.
+    std::optional<xt::xtensor<std::complex<double>, 3>> dynamical_matrices;
+
+    /// @brief Dimensionless mass-weighted orthonormal columns (Q,3N,3N), in frequency order, if requested.
+    /// Phases and bases within degenerate subspaces are arbitrary.
+    std::optional<xt::xtensor<std::complex<double>, 3>> normal_modes;
 
     /// @brief Atoms in the unit cell (\(N\)); number of branches is \(3N\).
     int n_atoms_unit = 0;
@@ -103,13 +111,15 @@ class PhononDispersion
     /// @param average_origins Average equivalent translated blocks before the Fourier sum.
     ///        Pass `PhononResult::acoustic_sum_rule` to preserve projected translations
     ///        at Γ. The default uses only the home-cell rows.
+    /// @param with_modes Retain D(q) and its complex eigenvectors without a nonanalytic field correction.
     /// @return Owned spectrum; frequencies [cm⁻¹].
     /// @throws std::invalid_argument on shape / factor / atom-count mismatch.
     [[nodiscard]] PhononDispersionResult compute(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit,
-                                                 int na, int nb, int nc, bool average_origins = false) const;
+                                                 int na, int nb, int nc, bool average_origins = false,
+                                                 bool with_modes = false) const;
 
     /// @brief Interpolate supplied periodic Cartesian force constants without running forces.
-    /// @param unit Fully periodic basis cell [Å], atomic numbers 1–18.
+    /// @param unit Fully periodic basis cell [Å] with atomic numbers accepted by mass_amu().
     /// @param supercell Repeated geometry [Å] in expand_supercell order.
     /// @param hessian Full finite symmetric [3N,3N] matrix [eV/Å²], xyz per supercell atom.
     ///        Translated entries must agree within 1e-10 times max(1, |home entry|).
@@ -153,7 +163,7 @@ class PhononDispersion
 
     /// @brief Directional Γ limits with the macroscopic field of a 3D insulator.
     /// @param hessian_sc Analytic zero-field supercell IFCs [eV/Å²], finite symmetric [3N_sc,3N_sc].
-    /// @param unit Original fully periodic unit cell [Å] with atomic numbers 1 through 18.
+    /// @param unit Original fully periodic unit cell [Å] with atomic numbers accepted by mass_amu().
     /// @param na,nb,nc Supercell factors in expand_supercell order.
     /// @param directions Nonempty list of finite nonzero Cartesian vectors, arbitrary scale.
     /// @param born_charges Neutral Born tensors [e] in unit atom order, indexed by polarization then displacement.

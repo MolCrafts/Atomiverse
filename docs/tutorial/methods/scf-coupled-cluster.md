@@ -58,6 +58,44 @@ The amplitude tolerance bounds the largest absolute change before mixing.
 Exhausting the iteration cap raises `ValueError`. With no virtual orbitals,
 the correlation energy and amplitude iteration count are both zero.
 
+### One- and two-body densities
+
+Use the H₂ frame above to obtain both reduced density matrices from one solve.
+
+```python
+import atomiverse as atv
+
+cc = atv.scf.CCSD(atv.scf.RHF("STO-3G", tol=1e-12))
+cc.set_convergence(1e-11)
+state = cc.calc_density(frame)
+d, gamma = state.rdm1, state.rdm2
+print(state.e_tot, state.e_corr, d.shape, gamma.shape)
+print(state.t_residual, state.lambda_residual)
+```
+
+The dimensionless, spin-summed arrays use the working AO basis. Each access
+returns an independent NumPy copy. For overlap \(S\), \(\mathrm{Tr}(SD)=N\).
+The chemist ordering of \(\Gamma_{pqrs}\) gives the total energy in Hartree as
+\(E_\mathrm{nuc}+\mathrm{Tr}(hD)+\frac12\sum_{pqrs}(pq|rs)\Gamma_{pqrs}\).
+Reversing both pairs preserves the tensor. Reversing just one generally changes it.
+
+The calculation keeps canonical molecular RHF orbitals fixed and solves for
+amplitude response only. For \(L=E+\lambda^T R\), stationarity gives
+\(J^T\lambda=-\partial E/\partial T\). Differentiating the same Lagrangian
+with respect to the one- and two-electron integrals yields both densities.
+The implementation absorbs singles into different bra and ket orbital factors,
+then differentiates the doubles contractions in reverse order. This costs
+\(O(n^6)\) per iteration and \(O(n^4)\) memory for \(n\) basis functions.
+It includes neither orbital response nor triples.
+
+Use an unshifted, all-electron reference with exact integrals. Set
+`cc.set_frozen(k)` to exclude the lowest \(k\) occupied orbitals from
+correlation while retaining at least one. Both densities include every electron.
+Without virtual orbitals the result is the determinant density. The reported
+norms cover singles and one triangle of doubles in occupied–virtual pair order.
+The right solve also requires energy changes below \(10^{-12}\) Ha.
+A failed solve raises `ValueError` before publishing the total in Frame units.
+
 ### Fixed pair natural orbitals
 
 Use a dimensionless occupation threshold to restrict the virtual space of
@@ -92,7 +130,7 @@ In addition to the amplitude tolerance, both maximum absolute residuals
 The energy includes no correction for discarded pairs.
 
 This energy calculation requires molecular all-electron ground-state RHF
-with exact integrals. Forces, triples and EOM require disabling pair domains.
+with exact integrals. Densities, forces, triples and EOM require disabling pair domains.
 The dense CCSD contractions still scale as the sixth power of system size.
 Changing the occupied orbitals can change a truncated result. When an
 occupation crosses the cutoff along a geometry scan, the rank changes
@@ -137,11 +175,10 @@ const cpu::scf::GradientResult grad = ccsd.calc_forces(frame);
 With RHF, `CCSD::calc_energy` and `CC2::calc_energy` solve the closed-shell **spatial-orbital**
 amplitude equations (\(n_o^2 n_v^2\) storage) with amplitude DIIS. CC2's
 doubles residual is the `cc.cc2` branch of `rccsd.update_amps` (full
-singles; \(T_2\) at most linear in \(T_2\)). The EOM amplitude
-solves use the **spin-orbital** Gauss–Stanton kernel (Stanton et al. 1991;
-Gauss & Stanton 1995 Table III; occupied spin-orbitals α then β over spatial
-occupied MOs, virtuals likewise). For H₂O / STO-3G the two kernels, and DIIS and
-plain Jacobi, agree within 1e-9 Ha.
+singles; \(T_2\) at most linear in \(T_2\)). Restricted [EOM-EE-CCSD](scf-eom-cc.md#eom-ee-ccsd)
+uses the same spatial amplitudes and integrals to compute singlet excitations.
+EOM-CC2 and spin-flip CCSD use spin-orbital intermediates (Gauss & Stanton
+1995, Table III).
 
 For a standalone energy with an unshifted, all-electron reference, compile
 this H₂ example as CUDA C++20 with the repository root on the include
@@ -236,7 +273,7 @@ const cpu::scf::CCSDResult ccsd =
 | `post_hf.h` | `CCSD<Method>` |
 | `ccsd.h` | Public `CCSDResult` |
 | `internal/ccsd_spatial.h` | Spatial residual / energy, one step |
-| `internal/ccsd_pack.h` | Private spin-orbital form for EOM-EE |
+| `internal/ccsd_pack.h` | Private spin-orbital form for EOM-CC2 and spin-flip CCSD |
 
 ### Validation (vs PySCF)
 
@@ -260,6 +297,23 @@ CCSD oracle: `pyscf.cc.CCSD(mf)`, `conv_tol=1e-12`.
 The H₂ example uses a restricted reference. For open-shell ground-state
 energies, pass a UHF reference to CCSD as in the
 [triplet O₂ example](../../api/electronic.md#uccsd-ground-state-energy).
+For density-fitted UCCSD, select `"JK"` on the molecular UHF reference.
+The solver transforms each whitened auxiliary matrix into the two orbital
+bases as \(B^s_P = C_s^T B_P C_s\). It rebuilds the physical Fock matrix
+at the accepted density and uses its diagonal in the amplitude denominators.
+The same fit supplies the correlation integrals.
+
+In the Gauss–Stanton equations (J. Chem. Phys. **103**, 3561, Table III),
+the bare virtual ladder in a spin channel \(s,t\) becomes
+\(\sum_{Pef} B^s_{P,ae} B^t_{P,bf} \tau_{ij}^{ef}\).
+The antisymmetry of the doubles includes exchange for equal spins.
+For opposite spins the two spin orderings cancel the factor of one half.
+Tiling the virtual pairs avoids storing a four-virtual tensor. The occupied
+ladder also supplies the quadratic doubles term of the virtual ladder.
+
+Use exact integrals for spin-flip EOM. The fitted energy assumes a
+ground-state molecule with full exchange and no dispersion correction,
+embedding environment or effective core potentials.
 UCCSD treats all electrons and provides neither triples
 corrections nor gradients. The example does not compute λ amplitudes,
 a density or a Hessian.
@@ -304,7 +358,7 @@ FD vs analytic agreement on this system is \(\le 4\times 10^{-8}\) Ha/Bohr.
   spherical functions and the amplitude settings are those of the reference.
 - Frozen core, RI/DF, an unrestricted reference, solvent, point charges and
   maximum-overlap occupations throw.
-- No CCSD(T) forces, no EOM-CCSD gradients, no Hessian.
+- For analytic [CCSD(T) forces](#analytic-triples-forces), select `triples=True`.
 - \(x\) components ~0 (yz-plane molecule).
 
 ### Implementation
@@ -372,7 +426,7 @@ Median of 3.
 - FD gradient: cost scales as \(O(6N_{\mathrm{atoms}})\) full CCSD energy
   evaluations plus SCF.
 - Open-shell, RI, frozen core, solvent and point charges throw.
-- No CCSD(T) forces, no EOM-CC / ADC response gradients, no Hessian.
+- This call gives ground-state forces only.
 
 ### References
 
@@ -443,7 +497,7 @@ PySCF 2.15.1 gives −0.000067485712702 Ha for the increment and
 
 **Scope.**
 
-- Energy only — no \(\Lambda\), no densities, no analytic gradient.
+- Use `ccsd_t(frame)` for energy and `calc_forces(frame, triples=True)` for the corrected energy and forces.
 - Non-iterative (T) only; no iterative CCSDT / CC3 / CCSDT-n.
 - Full MO \(O(N^7)\) (T) path.
 - H₂O/STO-3G: 7 AO; 5 occupied + 2 virtual spatial MO (spin-orbital
@@ -482,8 +536,53 @@ CCSD oracle `pyscf.cc.CCSD(mf)`, `conv_tol=1e-12`; (T) `mycc.ccsd_t()`.
 
 ### Limitations
 
-- Energy only; no UCCSD(T) / ROCCSD(T); no Hessian.
-- Triples require canonical CCSD. CCSD(T) gradients are unavailable.
+- Triples require canonical closed-shell CCSD.
+- The energy call accepts frozen orbitals. The analytic derivative requires all electrons.
+
+### Analytic CCSD(T) forces {#analytic-triples-forces}
+
+Use `calc_forces(frame, triples=True)` to evaluate the corrected energy and
+all nuclear forces together. The default `calc_forces(frame)` takes central
+differences of ordinary CCSD. In C++ the corresponding analytic call is
+`ccsd.calc_forces(frame, true)`. The Python array has one row per atom in eV/Å.
+The Frame receives the corrected total and all three force columns in its own units.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+bohr = np.array([[0.0, 0.0, 0.0], [1.49, 0.18, 1.10], [-1.32, -0.31, 1.37]])
+for axis, values in zip("xyz", bohr.T):
+    atoms.insert(axis, values / 1.8897261245650618)
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+reference = atv.scf.RHF("6-31G", tol=1e-12, max_iter=200)
+reference.set_init_guess("hcore")
+reference.set_convergence(1e-12, residual=1e-10)
+method = atv.scf.CCSD(reference)
+forces = method.calc_forces(frame, triples=True)
+print(frame.meta["energy"] / 27.211386245988)  # about -76.11789559 Ha
+print(forces)  # eV/Å
+```
+
+Use isolated, all-electron RHF with integer Aufbau occupations, Cartesian
+basis functions, exact integrals and zero level shift. Disable pair domains,
+density fitting, external fields, ghost atoms, solvent, embedding charges,
+dispersion and relativistic corrections. The amplitude tolerance and iteration
+cap also govern the left equations. A failed solve raises `ValueError`.
+
+The implementation differentiates the spin-free Lagrangian
+\(L = E_{\rm CCSD(T)} + \Lambda \cdot R_{\rm CCSD}\).
+One ordered triples contraction gives both the explicit density changes and
+the extra source for the adjoint amplitude equations. The singlet orbital
+response then relaxes the occupied–virtual density before contraction with
+integral derivatives. The triples work scales as \(O(N^7)\) once per geometry
+with quartic storage. See [J. Chem. Phys. 147, 044104 (2017)](https://doi.org/10.1063/1.4994918).
 
 ### References
 

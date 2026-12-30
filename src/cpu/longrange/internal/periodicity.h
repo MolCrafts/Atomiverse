@@ -12,9 +12,9 @@ namespace ATV::longrange::internal
 inline void require_periodicity(const cpu::Box& box, bool slab = false)
 {
     const auto& p = box.periodic();
-    if (!p[0] || !p[1] || (!slab && !p[2]))
+    if (!p[0] || !p[1] || p[2] == slab)
     {
-        throw std::invalid_argument(slab ? "Slab Ewald requires periodic x and y"
+        throw std::invalid_argument(slab ? "Slab reciprocal solver requires periodic x and y and open z"
                                          : "3D reciprocal solver requires periodic x, y and z");
     }
 }

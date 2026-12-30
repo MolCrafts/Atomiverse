@@ -7,12 +7,14 @@
 #include <array>
 #include <cmath>
 #include <complex>
+#include <numbers>
 #include <stdexcept>
 #include <vector>
 
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/gpw/internal/collocate.h"
+#include "atomiverse/cpu/gpw/internal/gpw_atom.h"
 #include "atomiverse/cpu/gpw/internal/one_electron.h"
 
 using ATV::cpu::gpw::GridBasisFunction;
@@ -530,6 +532,78 @@ TEST(OneElectron, PrimOverlapFourierMatchesClosedMomentsUnderConcurrentCalls)
         got[n] = prim_overlap_fourier(a[n], b[n], q[n].data());
     for (int n = 0; n < count; ++n)
         EXPECT_NEAR(std::abs(got[n] - want[n]), 0.0, 2e-13) << "row " << n;
+}
+
+// For a colocated s pair, radial integration gives
+// -4 pi integral r exp(-p r^2) erfc(sqrt(alpha) r) dr
+// = -2 pi / p (1 - sqrt(alpha/(p + alpha))).
+TEST(OneElectron, ScreenedAttractionMatchesCoincidentSIntegral)
+{
+    const auto a = prim(0.75, 1, 2, 3, 0, 0, 0, 2);
+    const auto b = prim(1.25, 1, 2, 3, 0, 0, 0, -0.25);
+    const double expected = 0.5 * std::numbers::pi * (1.0 - 1.0 / std::numbers::sqrt2);
+    EXPECT_NEAR(ATV::cpu::gpw::internal::screened_attraction(a, b, a.center, 0.5), expected, 2e-14);
+}
+
+// The product of two displaced s Gaussians with equal exponents is centered
+// midway. Its point and Gaussian potentials there differ by two erf terms.
+TEST(OneElectron, ScreenedAttractionMatchesDisplacedSIntegral)
+{
+    const auto a = prim(0.5, -1, 0, 0, 0, 0, 0);
+    const auto b = prim(0.5, 1, 0, 0, 0, 0, 0);
+    const double center[3] = {0, 0, 1};
+    const double expected =
+        std::pow(std::numbers::pi, 1.5) * std::exp(-1.0) * (std::erf(std::sqrt(2.0 / 3)) - std::erf(1.0));
+    EXPECT_NEAR(ATV::cpu::gpw::internal::screened_attraction(a, b, center, 0.5), expected, 2e-14);
+}
+
+// A coincident px pair inserts x^2, giving -1/3 of the derivative of
+// the s integral with respect to p. Here p = alpha = 2.
+TEST(OneElectron, ScreenedAttractionMatchesCartesianSecondMoment)
+{
+    const auto a = prim(1, 0, 0, 0, 1, 0, 0);
+    const double expected = -std::numbers::pi / 6 * (1.0 - 1.25 / std::numbers::sqrt2);
+    EXPECT_NEAR(ATV::cpu::gpw::internal::screened_attraction(a, a, a.center, 0.5), expected, 2e-14);
+}
+
+TEST(OneElectron, ScreenedAttractionRejectsZeroWidth)
+{
+    const auto a = prim(1, 0, 0, 0, 0, 0, 0);
+    EXPECT_THROW(ATV::cpu::gpw::internal::screened_attraction(a, a, a.center, 0), std::invalid_argument);
+}
+
+// CP2K 2026.2, GAPW PBE FORCE_PAW, DZVP-ALL/ALL, EPS_DEFAULT 1e-12,
+// one atom at (5,5,5) angstrom in a periodic 10 angstrom cube. AO_MATRICES
+// OVERLAP MATRIX and CORE HAMILTONIAN MATRIX, entries (1s,2s) and (1s,1s).
+// For these tight products the nearest periodic image contributes < 1e-30.
+// Compare in the reference's unit-normalized orbital convention.
+TEST(OneElectron, ScreenedAttractionRecoversAllElectronCoreMatrix)
+{
+    const double center[3] = {};
+    struct Pin
+    {
+        molrs::Element element;
+        double s12;
+        double h11;
+        double h12;
+    };
+    constexpr Pin pins[] = {
+        {molrs::Element::C, 0.26445359880006, -5.64297008419662, -1.75846050625953},
+        {molrs::Element::O, 0.27587113791075, -9.01924810370832, -3.27546487923890},
+    };
+    for (const auto& pin : pins)
+    {
+        const ATV::cpu::gpw::internal::GpwAtom atom(center, pin.element);
+        const auto& a = atom.basis.at(0);
+        const auto& b = atom.basis.at(1);
+        const double aa = overlap(a, a);
+        const double ab = std::sqrt(aa * overlap(b, b));
+        const double v11 = ATV::cpu::gpw::internal::screened_attraction(a, a, center, atom.rloc);
+        const double v12 = ATV::cpu::gpw::internal::screened_attraction(a, b, center, atom.rloc);
+        EXPECT_NEAR(overlap(a, b) / ab, pin.s12, 1e-12);
+        EXPECT_NEAR((kinetic(a, a) + atom.z_val * v11) / aa, pin.h11, 1e-9);
+        EXPECT_NEAR((kinetic(a, b) + atom.z_val * v12) / ab, pin.h12, 1e-9);
+    }
 }
 
 // Only the origin survives screening. Each pair contributes the integral

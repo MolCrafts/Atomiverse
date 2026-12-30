@@ -28,7 +28,9 @@ struct PoissonResult
 /// @brief Solve the periodic Poisson equation for the Hartree potential.
 /// @param grid  Uniform orthorhombic grid.
 /// @param rho_r Electron density on the grid, length grid.npts().
+/// @param potential Reusable storage for the potential.
 /// @return Hartree potential on the grid and the Hartree energy 0.5 Σ_g w ρ_g V_g.
-PoissonResult solve_poisson(const UniformGrid& grid, const std::vector<double>& rho_r);
+PoissonResult solve_poisson(const UniformGrid& grid, const std::vector<double>& rho_r,
+                            std::vector<double> potential = {});
 
 } // namespace ATV::cpu::gpw

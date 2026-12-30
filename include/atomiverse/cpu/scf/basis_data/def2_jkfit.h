@@ -15,7 +15,7 @@
 /// B includes g; Br and I include h (l = 5). Table availability
 /// does not imply integral-engine support for those angular momenta.
 ///
-/// Supported elements: H, B, C, N, O, F, Na, Mg, Al, Si, P, S, Cl, Ar, Br, I.
+/// Supported elements: H, Li, B, C, N, O, F, Na, Mg, Al, Si, P, S, Cl, Ar, Br, I.
 #pragma once
 
 #include <vector>
@@ -51,7 +51,32 @@ inline const std::vector<AtomBasis>& def2_jkfit() {
                 ContractedShell{/*l=*/2 /* d */, {0.3292649}, {1.0}},
             }},
             AtomBasis{}, // Z=2 unsupported
-            AtomBasis{}, // Z=3 unsupported
+            // Z=3 (Li): 17 shells
+            AtomBasis{{
+                ContractedShell{/*l=*/0 /* s */,
+                                {188.5699865, 57.0620309, 19.0610457, 6.9971625},
+                                {0.0592850566, 0.1826072654, 0.4961798142, 0.7351393391}},
+                ContractedShell{/*l=*/0 /* s */, {2.803303}, {0.4201376117}},
+                ContractedShell{/*l=*/0 /* s */, {1.213845}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {0.5608472}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {0.2721716}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {0.1361922}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {0.0688638}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */,
+                                {9.0816823, 3.4212207, 1.4152012},
+                                {0.3100041635, 0.5609870126, 0.6567901274}},
+                ContractedShell{/*l=*/1 /* p */, {0.6337328}, {0.3911481289}},
+                ContractedShell{/*l=*/1 /* p */, {0.3015717}, {-0.0694324143}},
+                ContractedShell{/*l=*/1 /* p */, {0.1491141}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */, {0.0747033}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */,
+                                {1.3650595, 0.676665},
+                                {0.6432605665, 0.6686617152}},
+                ContractedShell{/*l=*/2 /* d */, {0.3388178}, {-0.2156266973}},
+                ContractedShell{/*l=*/2 /* d */, {0.1702257}, {0.2522950583}},
+                ContractedShell{/*l=*/3 /* f */, {0.6059012}, {1.0}},
+                ContractedShell{/*l=*/3 /* f */, {0.1731146}, {1.0}},
+            }},
             AtomBasis{}, // Z=4 unsupported
             // Z=5 (B): 25 shells
             AtomBasis{{

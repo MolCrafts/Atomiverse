@@ -142,22 +142,26 @@ def _h2o_libretexts_frame() -> molpy.Frame:
     )
 
 
-def _h2o_pyscf_frame() -> molpy.Frame:
-    """Water at the geometry of the PySCF values."""
+def _h2o_pyscf_frame(waters: int = 1) -> molpy.Frame:
+    """Repeat the reference water geometry every 4 Å along x."""
     return _make_frame(
-        [8, 1, 1],
-        [15.999, 1.008, 1.008],
-        [
-            (0.0, 0.0, 0.1173),
-            (0.0, 0.7572, -0.4692),
-            (0.0, -0.7572, -0.4692),
-        ],
+        [8, 1, 1] * waters,
+        [15.999, 1.008, 1.008] * waters,
+        [(4.0 * w, y, z) for w in range(waters) for y, z in [(0.0, 0.1173), (0.7572, -0.4692), (-0.7572, -0.4692)]],
     )
 
 
 def _n2_frame() -> molpy.Frame:
     """N₂ at the experimental bond length 1.0977 Å (n2_ionization geometry)."""
     return _make_frame([7, 7], [14.007, 14.007], [(0.0, 0.0, 0.0), (0.0, 0.0, 1.0977)])
+
+
+def _hi_frame() -> molpy.Frame:
+    return _make_frame([53, 1], [126.90, 1.008], [(0, 0, 0), (0, 0, 1.61)])
+
+
+def _th4_frame() -> molpy.Frame:
+    return _make_frame([90], [232.04], [(0, 0, 0)])
 
 
 def _o2_frame() -> molpy.Frame:
@@ -731,6 +735,96 @@ class TestSpinSquare:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestUHF:
+    # PySCF 2.15.1 spherical def2-mTZVP int1e_ovlp, sorted eigenvalues.
+    # Coordinates in Å times _ANGSTROM_IN_BOHR. I uses def2-tzvp ECP28,
+    # Th uses Stuttgart RSC 1997 ECP60. ThF3+ probes off-center g coupling.
+    @pytest.mark.parametrize(
+        "frame_factory,charge,occupied,start,nao",
+        [
+            (_h2o_pyscf_frame, 0, 5, 0, 30),
+            (_n2_frame, 0, 7, 30, 38),
+            (_hi_frame, 0, 13, 68, 39),
+            (_th4_frame, 4, 13, 107, 99),
+            (lambda: _make_frame([90, 9], [232.04, 18.998], [(0, 0, 0), (0.2, 0.3, 2.1)]), 3, 18, 206, 118),
+        ],
+        ids=["water", "N2", "HI", "Th4+", "ThF3+"],
+    )
+    def test_def2_mtzvp_overlap(self, frame_factory, charge, occupied, start, nao):
+        method = atv.scf.UHF("def2-mTZVP", occupied, occupied, charge=charge)
+        overlap = method.initial_density(frame_factory(), with_overlap=True)[2]
+        expected = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/def2_mtzvp.npy")
+        assert overlap.shape == (nao, nao)
+        np.testing.assert_allclose(np.linalg.eigvalsh(overlap), expected[start : start + nao], atol=1e-10, rtol=0)
+
+    def test_x2c_constructor(self):
+        assert atv.scf.UHF("6-31G*", 5, 4, 1, 1e-11, 200).x2c is False
+        method = atv.scf.UHF("6-31G*", 5, 4, charge=1, x2c=True)
+        assert method.x2c is True
+        with pytest.raises(AttributeError):
+            method.x2c = False
+
+    def test_x2c_rejects_inconsistent_occupations(self):
+        method = atv.scf.UHF("6-31G*", 5, 4, x2c=True)
+        with pytest.raises(ValueError, match="n_alpha"):
+            method.calc_energy(_h2o_pyscf_frame())
+
+    # PySCF 2.15.1 UHF.sfx2c1e(), spin 1, Cartesian 6-31G*, point nuclei,
+    # xuncontract=False, approx="1e", no alternate basis, c=137.03599967994.
+    # Coordinates below in Å × 1.8897261245650618 for input in bohr.
+    # MINAO without symmetry breaking, damping 0, DIIS(8,1), conv_check=False,
+    # conv_tol=1e-11, conv_tol_grad=1e-8. E_Ha = kernel(), F_Ha_bohr = -nuc_grad_method().kernel().
+    @pytest.fixture(params=["Cl.HCl", "H2O+"])
+    def x2c_doublet(self, request):
+        if request.param == "Cl.HCl":
+            frame = _make_frame(
+                [17, 1, 17], [35.45, 1.008, 35.45], [(0, 0, 0), (2.27, 0.41, -0.19), (3.42, 0.91, 0.16)]
+            )
+            charge, counts = 0, (18, 17)
+            energy = -922.4044162239913
+            forces = [
+                [-0.008973661723621795, -0.001972306925877909, 0.00021442563966506123],
+                [0.02716470328960674, 0.010575314522368151, 0.006381329110281109],
+                [-0.018191041565982502, -0.008603007596490464, -0.006595754749940896],
+            ]
+        else:
+            frame = _make_frame(
+                [8, 1, 1], [16, 1.008, 1.008], [(0.05, 0.02, 0.11), (0.03, 0.80, -0.47), (-0.06, -0.72, -0.51)]
+            )
+            charge, counts = 1, (5, 4)
+            energy = -75.66731297512148
+            forces = [
+                [-3.740502260596301e-05, 0.0004610919361384691, -0.0005749844132676429],
+                [0.0013482572273429486, 0.021899457199462624, 0.0010443051423030258],
+                [-0.00131085220473659, -0.02236054913560448, -0.0004693207290329404],
+            ]
+        method = atv.scf.UHF("6-31G*", *counts, charge=charge, max_iter=200, x2c=True)
+        method.set_init_guess("minao")
+        method.set_damping(0.0)
+        method.set_diis(8, 1)
+        method.set_convergence(1e-11, residual=1e-8)
+        return method, frame, counts, energy, forces
+
+    def test_calc_energy_x2c(self, x2c_doublet):
+        method, frame, counts, energy, _ = x2c_doublet
+        result = method.calc_energy(frame)
+        assert result.converged and method.converged()
+        assert (method.n_alpha, method.n_beta) == counts
+        assert result.energy_ha == pytest.approx(energy, abs=1e-8, rel=0)
+        assert frame.meta["energy"] / _HARTREE_IN_EV == pytest.approx(energy, abs=1e-8, rel=0)
+        assert frame.meta["energy_electronic"] == frame.meta["energy"]
+
+    def test_calc_forces_x2c(self, x2c_doublet):
+        method, frame, counts, energy, forces = x2c_doublet
+        actual = np.asarray(method.calc_forces(frame))
+        assert method.converged()
+        assert (method.n_alpha, method.n_beta) == counts
+        assert method.energy() == pytest.approx(energy, abs=1e-8, rel=0)
+        assert frame.meta["energy"] / _HARTREE_IN_EV == pytest.approx(energy, abs=1e-8, rel=0)
+        assert frame.meta["energy_electronic"] == frame.meta["energy"]
+        np.testing.assert_allclose(actual / _HARTREE_PER_BOHR_IN_EV_PER_ANGSTROM, forces, atol=1e-6, rtol=0)
+        for axis, key in enumerate(("fx", "fy", "fz")):
+            np.testing.assert_array_equal(frame["atoms"][key], actual[:, axis])
+
     @pytest.mark.parametrize(
         "guess,first",
         [("minao", -147.59685043907135), ("hcore", -145.28734159813226)],
@@ -853,11 +947,139 @@ def test_pbe0_forces_match_pyscf(cls, frame_factory, spin, energy, forces):
     np.testing.assert_allclose(actual, forces, atol=1e-6, rtol=0)
 
 
+# PySCF 2.15.1, spherical STO-3G, level 3, no density pruning, tol 1e-11,
+# residual 1e-8. Water uses the core guess. Tilt the 0.97 Å OH bond into
+# the xz plane to select a pi orbital (Cs A'(4,3), A"(1,1), MINAO, shift 0.5 Ha).
+@pytest.fixture(params=["water", "oh"])
+def exchange_case(request):
+    if request.param == "oh":
+        frame = _make_frame([8, 1], [15.999, 1.008], [(0, 0, 0), (0.582, 0, 0.776)])
+        method = atv.scf.UKS("STO-3G", 5, 4, "PBE0", max_iter=200)
+        method.set_init_guess("minao")
+        method.set_level_shift(0.5)
+    else:
+        frame = _h2o_pyscf_frame()
+        method = atv.scf.RKS("STO-3G", "PBE0", max_iter=200)
+        method.set_init_guess("hcore")
+    method.set_grid("Fine")
+    method.set_convergence(1e-11, residual=1e-8)
+    return method, frame
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+def test_exact_exchange_energy_and_reset(exchange_case):
+    # kernel() for a*HF+0.75*GGA_X_PBE,GGA_C_PBE at a=0 and 0.40, then stock PBE0.
+    method, frame = exchange_case
+    energies = (
+        (-72.41708384928694, -75.90429965293195, -74.59463158471414)
+        if isinstance(method, atv.scf.UKS)
+        else (-72.97488323812537, -76.61355653329247, -75.24570061440457)
+    )
+    assert method.exact_exchange is None
+    for fraction, expected in zip((0.0, 0.40, None), energies, strict=True):
+        method.set_exact_exchange(fraction=fraction)
+        assert method.exact_exchange == fraction
+        result = method.calc_energy(frame)
+        assert result.converged
+        assert result.energy_ha == pytest.approx(expected, abs=1e-8, rel=0)
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+@pytest.mark.parametrize("unrestricted", [False, True], ids=["rks", "uks"])
+def test_exact_exchange_change_requires_fresh_reference(unrestricted):
+    if unrestricted:
+        method = atv.scf.UKS("STO-3G", 9, 7, "LSDA")
+        method.set_exact_exchange(0.40)
+        frame, response, fraction = _o2_frame(), atv.scf.UKSTDA(method), None
+    else:
+        method = atv.scf.RKS("STO-3G", "PBE0")
+        frame, response, fraction = _h2o_pyscf_frame(), atv.scf.RKSTDA(method), 0.40
+
+    assert method.calc_energy(frame).converged
+    method.set_exact_exchange(fraction)
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        response.solve(1)
+
+    assert method.calc_energy(frame).converged
+    method.set_exact_exchange(fraction)
+    with pytest.raises(ValueError, match="fraction"):
+        method.set_exact_exchange(math.nan)
+    assert response.solve(1).energy_ev.size == 1
+
+
+# Same PySCF inputs, -nuc_grad_method().kernel() with grid_response=True, Ha/Bohr.
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+@pytest.mark.parametrize(
+    "fraction, oxygen_z, hydrogen_y, oh_x, oh_z",
+    [
+        (0.0, 0.1813321250945612, 0.08889082230024048, 0.08518032451201885, 0.11357385612165016),
+        (0.40, 0.04995878156507372, 0.014596128252776897, 0.02821921653225523, 0.03762578327547983),
+    ],
+)
+def test_exact_exchange_forces(exchange_case, fraction, oxygen_z, hydrogen_y, oh_x, oh_z):
+    method, frame = exchange_case
+    if isinstance(method, atv.scf.UKS):
+        expected = [[-oh_x, 0, -oh_z], [oh_x, 0, oh_z]]
+    else:
+        expected = [[0, 0, oxygen_z], [0, hydrogen_y, -oxygen_z / 2], [0, -hydrogen_y, -oxygen_z / 2]]
+    method.set_exact_exchange(fraction)
+    actual = np.asarray(method.calc_forces(frame)) / _HARTREE_PER_BOHR_IN_EV_PER_ANGSTROM
+    assert method.converged()
+    np.testing.assert_allclose(actual, expected, atol=1e-6, rtol=0)
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+@pytest.mark.parametrize("spin", [(), (5, 5)])
+def test_exact_exchange_validation(spin):
+    cls = atv.scf.UKS if spin else atv.scf.RKS
+    method = cls("STO-3G", *spin, "WB97M")
+    method.set_exact_exchange(0.4)
+    with pytest.raises(AttributeError):
+        method.exact_exchange = 0.1
+    for invalid in (-0.1, math.nan, math.inf, -math.inf):
+        with pytest.raises(ValueError, match="fraction"):
+            method.set_exact_exchange(invalid)
+        assert method.exact_exchange == 0.4
+    method.set_vv10(True)
+    for fraction in (0.0, 0.4):
+        method.set_exact_exchange(fraction)
+        with pytest.raises(ValueError, match="set_exact_exchange"):
+            method.calc_energy(_h2o_pyscf_frame())
+
+    custom = cls("STO-3G", *spin, atv.scf.XcFunctional(lambda a, b: (a + b, a, b)))
+    custom.set_exact_exchange(0.4)
+    with pytest.raises(ValueError, match="Custom XC"):
+        custom.calc_energy(_h2o_pyscf_frame())
+
+
 # ── RKS: hybrid functional on a polarized basis ─────────────────────
 
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestRKS:
+    # PySCF 2.15.1 RKS/PBE def2-mTZVP, spherical, geometry in Å times
+    # _ANGSTROM_IN_BOHR, Hcore, level 3 Treutler grid, small_rho_cutoff=0,
+    # conv_tol=1e-11 and conv_tol_grad=1e-8. I uses def2-tzvp ECP28,
+    # Th uses Stuttgart RSC 1997 ECP60.
+    @pytest.mark.parametrize(
+        "frame_factory,charge,nelec,energy",
+        [
+            (_h2o_pyscf_frame, 0, 10, -76.36965851773238),
+            (_n2_frame, 0, 14, -109.44458172083459),
+            (_hi_frame, 0, 26, -298.1921598553011),
+            (_th4_frame, 4, 26, -405.04971555851756),
+        ],
+    )
+    def test_def2_mtzvp_pbe(self, frame_factory, charge, nelec, energy):
+        method = atv.scf.RKS("def2-mTZVP", "PBE", charge=charge, tol=1e-11, max_iter=200)
+        method.set_init_guess("hcore")
+        method.set_grid("Fine")
+        method.set_convergence(1e-11, residual=1e-8)
+        result = method.calc_energy(frame_factory())
+        assert method.converged()
+        assert method.electron_count == nelec
+        assert result.energy_ha == pytest.approx(energy, abs=1e-8, rel=0)
+
     def test_b2plyp_water(self) -> None:
         frame = _h2o_pyscf_frame()
         method = RKS("STO-3G", "B2PLYP", tol=1e-12)
@@ -927,6 +1149,19 @@ class TestRKS:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestUKS:
+    def test_grid_reference_validity(self) -> None:
+        method = atv.scf.UKS("STO-3G", 5, 4, "LSDA", charge=1)
+        method.set_grid(50, 110)
+        method.calc_energy(_h2o_pyscf_frame())
+        response = atv.scf.UKSTDA(method)
+        with pytest.raises(ValueError, match="Lebedev"):
+            method.set_grid(99, 700)
+        method.set_grid(50, 110)
+        assert response.solve(1).energy_ev.size == 1
+        method.set_grid(99, 770)
+        with pytest.raises(RuntimeError, match="no SCF result"):
+            response.solve(1)
+
     def test_optb88_molecular_selector(self) -> None:
         method = UKS(basis="STO-3G", xc="OptB88VdW", n_alpha=9, n_beta=7)
         assert method.xc == "OptB88VdW"
@@ -1069,6 +1304,76 @@ class TestROKS:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestScfForces:
+    # PySCF 2.15.1, neutral singlet Cartesian RHF/STO-3G, MINAO, no damping
+    # or shift. Center _h2o_pyscf_frame along x for C2v. Each atom row
+    # holds water count, RHF.kernel() [Ha], and -grad_elec-grad_nuc [Ha/Bohr].
+    # Require |ΔE| < 1e-12, ||ΔD|| < 1e-12 and ||[F,D]|| < 1e-6 through
+    # canonicalization (200 cycles total). Direct and cached starts used
+    # 1e-16 screening. Refine the occupied projector for 32 physical steps
+    # with the occupied-virtual residual divided by the orbital gap. Sum
+    # int2e and int2e_ip1 slices in extended precision, with D F D / 2 for
+    # the energy-weighted density. The main table uses the single-thread direct
+    # start. The independent eight-thread cached run reversed the J/K summation
+    # order and records water count and the three force components per atom.
+    _reference_dir = Path(__file__).resolve().parents[2] / "tests/data/reference"
+    _water_chain = np.load(_reference_dir / "rhf_water_chain.npy")
+    _cached_chain = np.load(_reference_dir / "rhf_water_chain_cached.npy")
+    _chain_lengths = (2, 3, *range(22, 31))
+
+    @pytest.mark.parametrize("waters", _chain_lengths)
+    def test_rhf_water_chain_energy(self, waters):
+        reference = self._water_chain[self._water_chain[:, 0] == waters]
+        assert reference.shape == (3 * waters, 5)
+        energy = reference[0, 1]
+        method = RHF("STO-3G", tol=1e-12, max_iter=200)
+        method.set_init_guess("minao")
+        method.set_damping(0.0)
+        method.set_level_shift(0.0)
+        method.set_convergence(method.tol, residual=1e-6, density=1e-12)
+        result = method.calc_energy(_h2o_pyscf_frame(waters))
+        assert method.converged() and 0 < method.iterations() <= 200
+        assert 0 <= method.diis_error < 1e-6
+        assert abs(result.energy_ha - energy) <= min(1e-8, 1e-10 * abs(energy))
+
+    @pytest.mark.parametrize("waters", _chain_lengths)
+    def test_rhf_water_chain_force_references(self, waters):
+        """Certify both reference calculations independently of CPU gradient accuracy."""
+        direct = self._water_chain[self._water_chain[:, 0] == waters, 2:]
+        cached = self._cached_chain[self._cached_chain[:, 0] == waters, 1:]
+        self._assert_chain_forces(waters, cached, direct)
+        self._assert_chain_forces(waters, direct, cached)
+
+    @pytest.mark.parametrize("waters", [2, 3])
+    def test_rhf_water_chain_forces(self, waters):
+        reference = self._water_chain[self._water_chain[:, 0] == waters]
+        energy = reference[0, 1]
+        expected = reference[:, 2:]
+        method = RHF("STO-3G", tol=1e-13, max_iter=200)
+        method.set_init_guess("minao")
+        method.set_damping(0.0)
+        method.set_level_shift(0.0)
+        method.set_diis(0)  # Diagonalize the physical Fock throughout.
+        method.set_convergence(method.tol, residual=1e-11, density=1e-13)
+        actual = method.calc_forces(_h2o_pyscf_frame(waters)) / _HARTREE_PER_BOHR_IN_EV_PER_ANGSTROM
+        assert method.converged() and 0 < method.iterations() <= 200
+        assert abs(method.energy() - energy) <= min(1e-8, 1e-10 * abs(energy))
+        self._assert_chain_forces(waters, actual, expected)
+
+    @staticmethod
+    def _assert_chain_forces(waters, actual, expected):
+        assert actual.shape == expected.shape == (3 * waters, 3)
+        assert np.isfinite(actual).all() and np.isfinite(expected).all()
+        # Reflection fixes oxygen y and, in an odd chain, the central water's x.
+        # Keep the absolute bound on every component, including these zeros.
+        nonzero = np.ones_like(expected, dtype=bool)
+        nonzero[::3, 1] = False
+        if waters % 2:
+            center = 3 * (waters // 2)
+            nonzero[center : center + 3, 0] = False
+        assert np.all(expected[nonzero] != 0)
+        np.testing.assert_allclose(actual, expected, atol=1e-10, rtol=0)
+        np.testing.assert_allclose(actual[nonzero], expected[nonzero], atol=0, rtol=1e-9)
+
     def test_oxygen_z_force_matches_pinned_gradient(self) -> None:
         """F_z(O) = −∂E/∂z(O) at the PySCF pin: −(−6.142775911808e-02 Ha/Bohr)
         = +3.158742374 eV/Å. ``calc_forces()`` publishes the array it returns on
@@ -1093,7 +1398,7 @@ class TestScfFailsLoud:
             RHF(basis="6-311++G(3df,3pd)")
 
     @pytest.mark.parametrize("method,args", [(RKS, ()), (UKS, (5, 4))])
-    @pytest.mark.parametrize("name", ["WB97M", "CAMB3LYP", "PBE", "PW92"])
+    @pytest.mark.parametrize("name", ["WB97M", "CAMB3LYP", "PBE", "PW92", "M06-2X"])
     def test_xc_roundtrip(self, method, args, name):
         solver = method("def2-TZVPPD", *args, xc=name, charge=int(method is UKS))
         assert solver.xc == name
@@ -1101,7 +1406,7 @@ class TestScfFailsLoud:
             solver.xc = "LSDA"
 
     @pytest.mark.parametrize("method,args", [(RKS, ()), (UKS, (5, 4))])
-    @pytest.mark.parametrize("name", ["WB97M-V", "WB97M_D3BJ", "WB79M", "M06-2X"])
+    @pytest.mark.parametrize("name", ["WB97M-V", "WB97M_D3BJ", "WB79M", "M062-X"])
     def test_unknown_functional_raises(self, method, args, name):
         with pytest.raises(ValueError, match=r"supported: .*B3LYP.*WB97M"):
             method("STO-3G", *args, xc=name, charge=int(method is UKS))
@@ -1352,20 +1657,21 @@ class TestCudaUCCSD:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestTDDFT:
-    def test_selected_requires_current_restricted_solution(self):
-        unrestricted = TDDFT(UKS("STO-3G", 9, 7))
-        mf = RKS("STO-3G", "PBE")
+    @pytest.mark.parametrize("open_shell", [False, True])
+    def test_selected_requires_current_solution(self, open_shell):
+        mf = UKS("STO-3G", 5, 4, "LSDA", charge=1) if open_shell else RKS("STO-3G", "PBE")
         td = TDDFT(mf)
-        for response, error in ((unrestricted, ValueError), (td, RuntimeError)):
-            with pytest.raises(error, match="RKS"):
-                response.cvs(1, 1)
-            with pytest.raises(error, match="RKS"):
-                response.rew(1, 0, 20)
-        mf.calc_energy(_h2o_pyscf_frame())
-        with pytest.raises(RuntimeError, match=r"molpy\.Frame"):
-            mf.calc_energy(object())
-        with pytest.raises(RuntimeError, match="RKS"):
-            td.cvs(1, 1)
+        error = "converged UKS solve" if open_shell else "completed RKS solve"
+        for rerun in (False, True):
+            if rerun:
+                mf.calc_energy(_h2o_pyscf_frame())
+                assert mf.converged()
+                with pytest.raises(RuntimeError, match=r"molpy\.Frame"):
+                    mf.calc_energy(object())
+            with pytest.raises(RuntimeError, match=error):
+                td.cvs(1, 1)
+            with pytest.raises(RuntimeError, match=error):
+                td.rew(1, 0, 20)
 
     def test_selected_core_matches_window_and_checks_dimension(self):
         mf = RKS("STO-3G", "B3LYP", tol=1e-12)
@@ -1495,9 +1801,107 @@ class TestTDDFT:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestCPCM:
-    @pytest.mark.parametrize("name,spins", [("CPCM", ()), ("UHFCPCM", (5, 4))])
-    def test_read_only_settings(self, name, spins):
-        method = getattr(atv.scf, name)("STO-3G", *spins, charge=1, tol=1e-8, max_iter=42)
+    # PySCF 2.15.1, Cartesian RHF/STO-3G at _h2o_pyscf_frame(), eps=78.4,
+    # SWIG 302, H/O radii 1.2*(1.10,1.52) Å. Gaussian surface charges.
+    # Both SCF thresholds 1e-11. PySCF PCM at optical eps with the slow
+    # charges in hcore and nuclear energy. e_tot and the optical solvent
+    # term plus q_slow @ (V - V0/2), both in Hartree.
+    @pytest.mark.parametrize(
+        "charge,optical,total,solvent",
+        [
+            (2, 1.78, -73.87286997073805, -0.2590234201205207),
+            (0, 1.78, -74.9691489955665, -0.006425527923863949),
+            (2, 78.4, -74.1818791089666, -0.5680846213839983),
+            (2, 1.0, -73.62624803373268, -0.012365522867735035),
+        ],
+    )
+    def test_vertical_free_energy(self, charge, optical, total, solvent):
+        reference = atv.scf.CPCM("STO-3G", max_iter=150)
+        target = atv.scf.CPCM("STO-3G", charge=charge, max_iter=150)
+        for method in (reference, target):
+            method.set_convergence(1e-11, residual=1e-11)
+        assert reference.calc_energy(_h2o_pyscf_frame()).converged
+        assert reference.eps_optical is None
+        target.set_nonequilibrium(reference, eps_optical=optical)
+        assert target.eps_optical == optical
+        with pytest.raises(AttributeError):
+            target.eps_optical = optical
+        assert reference.energy() == pytest.approx(-74.96914899556654, abs=1e-9, rel=0)
+        assert reference.e_solvent() == pytest.approx(-0.006425527923838733, abs=1e-9, rel=0)
+        del reference
+        for _ in range(2):
+            frame = _h2o_pyscf_frame()
+            result = target.calc_energy(frame)
+            assert result.converged and target.converged()
+            assert result.energy_ha == target.energy()
+            assert target.energy() == pytest.approx(total, abs=1e-9, rel=0)
+            assert target.e_solvent() == pytest.approx(solvent, abs=1e-9, rel=0)
+            assert frame.meta["energy"] == pytest.approx(target.energy() * _HARTREE_IN_EV, abs=1e-9, rel=0)
+
+    def test_frozen_cavity(self):
+        reference = atv.scf.CPCM("STO-3G")
+        target = atv.scf.CPCM("6-31G")
+        assert reference.calc_energy(_h2o_pyscf_frame()).converged
+        assert target.calc_energy(_h2o_pyscf_frame()).converged
+        target.set_nonequilibrium(reference, 1.78)
+        assert not target.converged() and target.iterations() == 0
+        for read in (target.energy, target.e_solvent):
+            with pytest.raises(RuntimeError, match="converged"):
+                read()
+        with pytest.raises(ValueError, match="radii_scale"):
+            target.set_radii_scale(1.3)
+        with pytest.raises(ValueError, match="forces"):
+            target.calc_forces(_h2o_pyscf_frame())
+        for key, values in (
+            ("x", [0.1, 0.1, 0.1]),
+            ("y", [0, -0.7572, 0.7572]),
+            ("atomic_number", [6, 1, 1]),
+        ):
+            frame = _h2o_pyscf_frame()
+            frame["atoms"][key] = np.array(values, dtype=np.uint32 if key == "atomic_number" else float)
+            with pytest.raises(ValueError, match="ordered nuclei"):
+                target.calc_energy(frame)
+            assert not target.converged()
+        assert target.calc_energy(_h2o_pyscf_frame()).converged
+        with pytest.raises(ValueError, match="equilibrium"):
+            reference.set_nonequilibrium(target, 1.78)
+        for change, value in ((reference.set_convergence, 1e-10), (reference.set_radii_scale, 1.3)):
+            change(value)
+            assert not reference.converged() and reference.iterations() == 0
+            for read in (reference.energy, reference.e_solvent):
+                with pytest.raises(RuntimeError, match="converged"):
+                    read()
+            with pytest.raises(RuntimeError, match="converged"):
+                target.set_nonequilibrium(reference, 1.78)
+            assert reference.calc_energy(_h2o_pyscf_frame()).converged
+        with pytest.raises(ValueError, match="radii_scale"):
+            target.set_nonequilibrium(reference, 1.78)
+        assert target.calc_energy(_h2o_pyscf_frame()).converged
+
+    def test_invalid_reference_and_dielectric(self):
+        reference = atv.scf.CPCM("STO-3G")
+        target = atv.scf.CPCM("STO-3G")
+        short = atv.scf.CPCM("STO-3G", max_iter=1)
+        assert not short.calc_energy(_h2o_pyscf_frame()).converged
+        with pytest.raises(RuntimeError, match="converged"):
+            target.set_nonequilibrium(short, 1.78)
+        reference.calc_energy(_h2o_pyscf_frame())
+        for optical in [0.99, 78.5, math.inf, math.nan]:
+            with pytest.raises(ValueError, match="eps_optical"):
+                target.set_nonequilibrium(reference, optical)
+        with pytest.raises(ValueError, match="static eps"):
+            atv.scf.CPCM("STO-3G", eps=4).set_nonequilibrium(reference, 1.78)
+        with pytest.raises(RuntimeError):
+            reference.calc_energy(molpy.Frame())
+        with pytest.raises(RuntimeError, match="converged"):
+            target.set_nonequilibrium(reference, 1.78)
+
+    @pytest.mark.parametrize(
+        "name,spins,xc",
+        [("CPCM", (), ()), ("UHFCPCM", (5, 4), ()), ("RKSCPCM", (), ("PBE",)), ("UKSCPCM", (5, 4), ("PBE",))],
+    )
+    def test_read_only_settings(self, name, spins, xc):
+        method = getattr(atv.scf, name)("STO-3G", *spins, *xc, charge=1, tol=1e-8, max_iter=42)
         assert (method.basis, method.charge, method.max_iter) == ("STO-3G", 1, 42)
         assert (method.tol, method.residual_tol) == (1e-8, math.sqrt(1e-8))
         method.set_convergence(1e-10, residual=1e-7)
@@ -1514,6 +1918,126 @@ class TestCPCM:
         for attr in settings:
             with pytest.raises(AttributeError):
                 setattr(method, attr, getattr(method, attr))
+
+    # PySCF 2.15.1 PCM, e_tot and scf_summary["e_solvent"] in Ha. Neutral
+    # RKS water (MINAO) and doublet UKS OH (C2v, core guess, no spin breaking).
+    # PBE and PBE0, Cartesian 6-31G*, level 3 Treutler/Bragg, original Becke, NWChem
+    # pruning, small_rho_cutoff=0. SWIG order 29, scale 1.2, zero probe,
+    # DIIS(8,1), tol 1e-11, gradient 1e-9/sqrt(2). Coordinates in Å below.
+    @pytest.mark.parametrize(
+        "ks,spins,xc,eps,pins",
+        [
+            (
+                "RKS",
+                (),
+                "PBE",
+                78.4,
+                ((-76.33188901317384, -0.011108175396364592), (-76.3320919472615, -0.011137901046742537)),
+            ),
+            (
+                "RKS",
+                (),
+                "PBE0",
+                78.4,
+                ((-76.33622622619511, -0.011740809330249461), (-76.33554482897289, -0.01181778702702773)),
+            ),
+            ("RKS", (), "PBE", 1, ((-76.32184520370646, 0), (-76.3220345602545, 0))),
+            (
+                "UKS",
+                (5, 4),
+                "PBE",
+                78.4,
+                ((-75.64304174052087, -0.007391048157942892), (-75.64340581342613, -0.007470143862985933)),
+            ),
+            (
+                "UKS",
+                (5, 4),
+                "PBE0",
+                78.4,
+                ((-75.64994977596932, -0.007837577314760091), (-75.64968273183693, -0.007965034132561104)),
+            ),
+            ("UKS", (5, 4), "PBE", 1, ((-75.63644317935756, 0), (-75.63677964913026, 0))),
+        ],
+    )
+    def test_ks_calc_energy(self, ks, spins, xc, eps, pins):
+        if spins:
+            frames = [_make_frame([8, 1], [15.999, 1.008], [(0, 0, 0), (0, 0, z)]) for z in (0.970, 1.000)]
+        else:
+            frames = [
+                _h2o_pyscf_frame(),
+                _make_frame(
+                    [8, 1, 1], [15.999, 1.008, 1.008], [(0, 0, 0.1173), (0, 0.7872, -0.4692), (0, -0.7872, -0.4692)]
+                ),
+            ]
+        method = getattr(atv.scf, ks + "CPCM")("6-31G*", *spins, xc, eps=eps)
+        assert (method.xc, method.grid, method.eps, method.radii_scale) == (xc, "Fine", eps, 1.2)
+        assert (method.tol, method.max_iter) == (1e-11, 200)
+
+        def configure_scf(solver):
+            solver.set_convergence(1e-11, residual=1e-9)
+            solver.set_damping(0.0)
+            solver.set_diis(8, 1)
+
+        configure_scf(method)
+        for index in (0, 1, 0) if eps != 1 else (0, 1):
+            frame = frames[index]
+            total, reaction = pins[index]
+            result = method.calc_energy(frame)
+            assert result.converged and method.converged()
+            assert (result.energy_ha, method.energy(), method.e_solvent()) == pytest.approx(
+                (total, total, reaction), abs=1e-8, rel=0
+            )
+            assert frame.meta["energy"] / _HARTREE_IN_EV == pytest.approx(total, abs=1e-8, rel=0)
+            if eps == 1:
+                assert method.e_solvent() == 0
+                gas = getattr(atv.scf, ks)("6-31G*", *spins, xc, tol=1e-11, max_iter=200)
+                configure_scf(gas)
+                assert gas.calc_energy(frame).converged
+                assert method.energy() == pytest.approx(gas.energy(), abs=1e-8, rel=0)
+
+    @pytest.mark.parametrize("name,spins", [("RKSCPCM", ()), ("UKSCPCM", (5, 4))])
+    def test_ks_grid_and_results(self, name, spins):
+        owner = getattr(atv.scf, name)
+        with pytest.raises(ValueError, match="functional"):
+            owner("STO-3G", *spins, "unknown")
+        method = owner("STO-3G", *spins, xc="PBE", charge=int(bool(spins)))
+        assert not hasattr(method, "calc_forces")
+        for attr in ("xc", "grid", "n_radial", "n_angular"):
+            with pytest.raises(AttributeError):
+                setattr(method, attr, getattr(method, attr))
+        frame = _h2o_pyscf_frame()
+        assert method.calc_energy(frame).converged
+        energy = method.energy()
+        for args, message in [(("bad",), "SG0"), ((0, 302), "at least 1"), ((50, 301), "Lebedev.*301")]:
+            with pytest.raises(ValueError, match=message):
+                method.set_grid(*args)
+            assert method.grid == "Fine" and method.energy() == energy
+        method.set_grid("SG1")
+        assert method.grid == "SG1" and not method.converged() and method.iterations() == 0
+        with pytest.raises(RuntimeError, match="converged"):
+            method.e_solvent()
+        assert method.calc_energy(frame).converged
+        method.set_grid(n_radial=50, n_angular=302)
+        assert (method.grid, method.n_radial, method.n_angular) == ("SG0", 50, 302)
+        assert not method.converged() and method.iterations() == 0
+        assert method.calc_energy(frame).converged
+        method.set_radii_scale(1.1)
+        assert method.radii_scale == 1.1 and not method.converged()
+        assert method.calc_energy(frame).converged
+        with pytest.raises(RuntimeError, match=r"expected a molpy\.Frame"):
+            method.calc_energy(object())
+        assert not method.converged() and method.iterations() == 0
+        for read in (method.energy, method.e_solvent):
+            with pytest.raises(RuntimeError, match="converged"):
+                read()
+
+    def test_ks_rejects_incompatible_counts(self):
+        with pytest.raises(ValueError, match="n_alpha"):
+            atv.scf.UKSCPCM("STO-3G", -1, 4, "PBE")
+        with pytest.raises(ValueError, match="occupation"):
+            atv.scf.UKSCPCM("STO-3G", 5, 4, "PBE").calc_energy(_h2o_pyscf_frame())
+        with pytest.raises(ValueError, match="occupation"):
+            atv.scf.RKSCPCM("STO-3G", "PBE", charge=1).calc_energy(_h2o_pyscf_frame())
 
     # PySCF 2.15.1 PCM, e_tot and scf_summary["e_solvent"], Cartesian 6-31G*,
     # SWIG order 29, eps 78.4, scale 1.2, zero probe. Core guess, no spin breaking,
@@ -1578,8 +2102,11 @@ class TestCPCM:
             method.calc_energy(object())
         assert not method.converged()
 
-    def test_uhf_unconverged_run_has_no_energy(self):
-        method = atv.scf.UHFCPCM("6-31G*", 5, 4, charge=1, max_iter=1)
+    @pytest.mark.parametrize(
+        "name,args,charge", [("UHFCPCM", (5, 4), 1), ("RKSCPCM", ("PBE",), 0), ("UKSCPCM", (5, 4, "PBE"), 1)]
+    )
+    def test_unconverged_run_has_no_energy(self, name, args, charge):
+        method = getattr(atv.scf, name)("6-31G*", *args, charge=charge, max_iter=1)
         result = method.calc_energy(_h2o_pyscf_frame())
         assert not result.converged and not method.converged()
         assert result.iterations == method.iterations() == 1
@@ -1670,6 +2197,11 @@ class TestCPCM:
         assert gas.converged() and vacuum.converged()
         assert vacuum.e_solvent() == 0
         assert vacuum.energy() == pytest.approx(gas.energy(), abs=1e-9)
+        target = CPCM("STO-3G", eps=1)
+        target.set_nonequilibrium(vacuum, 1)
+        assert target.calc_energy(frame).converged
+        assert target.e_solvent() == 0
+        assert target.energy() == pytest.approx(gas.energy(), abs=1e-9)
 
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
@@ -1717,6 +2249,108 @@ def test_esp_grid_rejects_invalid_sites(name):
     for xyz in [(np.nan, 0, 0), (0, np.inf, 0), (0, 0, -np.inf)]:
         with pytest.raises(ValueError, match="coordinates must be finite"):
             model.grid(_make_frame([1], [1.008], [xyz]))
+
+
+# PySCF 2.15.1 kernel and negative grad.kernel, PBE Cartesian STO-3G,
+# level 3, small_rho_cutoff=0, grid_response=True, thresholds below.
+# dftd4 4.3.1 get_dispersion, EEQ PBE BJ defaults, s9=0 and 1.
+# Coordinates in Å converted with _ANGSTROM_IN_BOHR. Each row of the
+# table holds Z, xyz, bare forces and the two D4 gradients (Ha/Bohr).
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestKSDispersion:
+    @pytest.mark.parametrize(
+        "start,stop,charge,spin,bare,pair,atm",
+        [
+            pytest.param(0, 3, 0, 0, -75.22556669754539, -0.00019530375269400597, -0.00019530371933102527, id="water"),
+            pytest.param(
+                3, 8, 1, 0, -56.12409686382772, -0.00039341842784026065, -0.00039341396594962493, id="ammonium"
+            ),
+            pytest.param(8, 11, 0, 1, -55.04680799087113, -0.00023109824501893039, -0.0002310981919259431, id="NH2"),
+            pytest.param(
+                11, 14, 1, 1, -74.86989631564103, -0.00009843627678665775, -0.00009843624342367707, id="water+"
+            ),
+            pytest.param(14, 20, 0, 0, -150.44888149662128, -0.0009771901016828637, -0.0009770344136827323, id="dimer"),
+        ],
+    )
+    def test_energy_and_forces(self, start, stop, charge, spin, bare, pair, atm):
+        rows = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/ks_d4.npy")[start:stop]
+        numbers = rows[:, 0].astype(int).tolist()
+        masses = {1: 1.008, 7: 14.007, 8: 15.999}
+        frame = _make_frame(numbers, [masses[z] for z in numbers], rows[:, 1:4].tolist())
+        f0, grad_pair, grad_atm = np.split(rows[:, 4:], 3, axis=1)
+        if spin:
+            method = atv.scf.UKS("STO-3G", 5, 4, "PBE", charge=charge, max_iter=200)
+        else:
+            method = atv.scf.RKS("STO-3G", "PBE", charge=charge, max_iter=200)
+        method.set_grid("Fine")
+        method.set_convergence(1e-11, residual=1e-9)
+        d4 = atv.scf.D4()
+        d4.set_charge(charge)
+
+        def check_energy(correction):
+            assert method.converged()
+            assert method.energy_disp() == pytest.approx(correction, abs=1e-12, rel=0)
+            assert method.energy() == pytest.approx(bare + correction, abs=1e-8, rel=0)
+            for key in ("energy", "energy_electronic"):
+                assert frame.meta[key] / _HARTREE_IN_EV == pytest.approx(bare + correction, abs=1e-8, rel=0)
+
+        def columns():
+            return np.column_stack([frame["atoms"][f"f{axis}"] for axis in "xyz"])
+
+        def solve(correction, gradient):
+            previous = columns()
+            assert method.calc_energy(frame).energy_ha == pytest.approx(bare + correction, abs=1e-8, rel=0)
+            check_energy(correction)
+            np.testing.assert_array_equal(columns(), previous)
+            forces = method.calc_forces(frame)
+            check_energy(correction)
+            np.testing.assert_array_equal(columns(), forces)
+            actual = forces / _HARTREE_PER_BOHR_IN_EV_PER_ANGSTROM
+            np.testing.assert_allclose(actual, f0 - gradient, atol=1e-6, rtol=0)
+            return actual
+
+        for axis in "xyz":
+            frame["atoms"].insert(f"f{axis}", np.full(len(rows), 42.0))
+        uncorrected = solve(0, 0)
+        method.set_dispersion(dispersion=d4)
+        two = solve(pair, grad_pair)
+        np.testing.assert_allclose(two - uncorrected, -grad_pair, atol=1e-6, rtol=0)
+        energy_pair = method.energy_disp()
+        d4.set_three_body(1)
+        method.set_dispersion(d4)
+        three = solve(atm, grad_atm)
+        np.testing.assert_allclose(three - uncorrected, -grad_atm, atol=1e-6, rtol=0)
+        assert method.energy_disp() - energy_pair == pytest.approx(atm - pair, abs=1e-12, rel=0)
+        np.testing.assert_allclose(three - two, grad_pair - grad_atm, atol=1e-10, rtol=0)
+        method.set_dispersion(None)
+        assert method.energy_disp() == pytest.approx(atm, abs=1e-12, rel=0)
+        solve(0, 0)
+        assert method.energy_disp() == 0
+
+    @pytest.mark.parametrize("charge", [0, 1])
+    def test_set_dispersion_snapshot_and_charge(self, charge):
+        method = atv.scf.UKS("STO-3G", 5, 4, "PBE", charge=1) if charge else atv.scf.RKS("STO-3G", "PBE")
+        assert method.dispersion is None
+        d4 = atv.scf.D4()
+        d4.set_charge(charge)
+        method.set_dispersion(d4)
+        d4.set_charge(charge + 1)
+        method.dispersion.set_three_body(1)
+        with pytest.raises(AttributeError):
+            method.dispersion = None
+        method.calc_energy(_h2o_pyscf_frame())
+        before = method.energy_disp()
+        with pytest.raises(ValueError, match="set_charge"):
+            method.set_dispersion(d4)
+        assert method.dispersion.charge == charge
+        assert method.dispersion.s9 == 0
+        assert method.energy_disp() == before
+        diagnostic = method.spin_square if charge else method.grid_electrons
+        assert np.isfinite(diagnostic())
+        method.set_dispersion(None)
+        assert method.dispersion is None
+        with pytest.raises(RuntimeError, match="converged"):
+            diagnostic()
 
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
@@ -1834,3 +2468,45 @@ def test_uks_delta_scf_recovers_after_invalid_target():
     assert repeat.delta_e_ev == pytest.approx(first.delta_e_ev, abs=1e-9)
     np.testing.assert_array_equal(snapshot, method.occupations_alpha)
     assert method.occupations_beta.sum() == 5
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestComplexGHF:
+    def test_constructor_read_only_settings(self):
+        method = atv.scf.ComplexGHF("6-31G*", charge=1, tol=1e-12, max_iter=15, x2c=False)
+        assert method.basis == "6-31G*"
+        assert method.charge == 1
+        assert method.tol == 1e-12
+        assert method.residual_tol == 1e-6
+        assert method.max_iter == 15
+        assert not method.x2c
+        with pytest.raises(AttributeError):
+            method.x2c = True
+        with pytest.raises(ValueError, match="residual"):
+            atv.scf.ComplexGHF("STO-3G", residual=0.0)
+
+    def test_calc_energy_requires_unmixed_residual(self):
+        # Neutral HCl, Cartesian 6-31G*, contracted X2C-1e. With a loose
+        # energy threshold both changes pass by step three. Only the
+        # occupied–virtual threshold differs between the two solves.
+        frame = _make_frame([17, 1], [35.45, 1.008], [(0.0, 0.0, 0.0), (0.0, 0.0, 1.275)])
+        loose = atv.scf.ComplexGHF("6-31G*", tol=10.0, max_iter=3, residual=10.0)
+        assert loose.calc_energy(frame).iterations == 3
+        strict = atv.scf.ComplexGHF("6-31G*", tol=10.0, max_iter=3, residual=1e-8)
+        with pytest.raises(RuntimeError, match="did not converge in 3 iterations"):
+            strict.calc_energy(frame)
+
+    def test_calc_energy_publishes_result(self):
+        # PySCF 2.15.1 direct GHF, neutral HCl 1.275 Å, Cartesian 6-31G*,
+        # contracted X2C-1e, hcore guess, conv_tol=1e-11, conv_tol_grad=1e-8.
+        frame = _make_frame([17, 1], [35.45, 1.008], [(0.0, 0.0, 0.0), (0.0, 0.0, 1.275)])
+        method = atv.scf.ComplexGHF("6-31G*", tol=1e-11, max_iter=100, residual=1e-8)
+        assert method.residual_tol == 1e-8
+        result = method.calc_energy(frame)
+        assert isinstance(result, atv.scf.EnergyResult)
+        assert result.converged
+        assert method.iterations == result.iterations > 0
+        assert method.energy == result.energy_ha
+        assert abs(result.energy_ha + 461.51187816282436) < 1e-8
+        assert abs(frame.meta["energy"] / _HARTREE_IN_EV - result.energy_ha) < 1e-10
+        assert "fx" not in frame["atoms"]

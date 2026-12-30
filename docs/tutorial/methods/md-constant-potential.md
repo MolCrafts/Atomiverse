@@ -177,12 +177,18 @@ bo.add_electrode(2, 0.6, 1.9)
 bo.set_solver("cg")
 bo.set_convergence(1e-13)
 bo.set_max_iter(50)
+bo.set_predictor(2)
 bo.set_thomas_fermi(l_tf=0.5, site_volume=[12.0, 24.0, 0.0])  # last row is an ion
 sim = atv.md.MD(units="metal").set_integrator(atv.md.integrator.VelocityVerlet(0.0001))
 sim.set_observer(bo)
 sim.run(frame, 0)
 print(frame["atoms"]["charge"], frame.meta["energy"])
 print(bo.last_iters, bo.potential_offset, bo.constrained_residual)
+sim.run(frame, 3)
+assert bo.predictor_history_size == 3 and not bo.last_used_predictor
+sim.run(frame, 1)
+assert bo.last_used_predictor
+print(bo.last_slab_guess, bo.last_iters)
 ```
 
 Here eta and alpha are inverse Å. The real sum includes at least
@@ -190,8 +196,7 @@ Here eta and alpha are inverse Å. The real sum includes at least
 `accuracy` between zero and one controls the Gaussian tails in both sums.
 Use a complete Frame and fixed planar lengths. Moving electrode sites
 automatically refresh the matrix. Both solvers require applied potentials
-(V) and global neutrality. Leave finite-image, partial-force, external-field
-and predictor options disabled.
+(V) and global neutrality. Leave finite-image and partial-force options disabled.
 
 Choose `"cholesky"` (default) to reuse a factorization on fixed plates,
 or `"cg"` to avoid factoring the dense matrix. For \(m\) sites, first
@@ -200,11 +205,27 @@ A Householder reflection supplies an orthonormal basis \(Z\) for changes
 with zero sum. Both methods solve
 
 \[
-(Z^T A Z)y = Z^T(\Psi - b - A Q_0), \qquad Q=Q_0+Zy.
+(Z^T A Z)y = Z^T(\Psi + E_z z - b - A Q_0), \qquad Q=Q_0+Zy.
 \]
 
-The reduced matrix takes \(O(m^2)\) storage and work to form. CG starts
-from zero and costs \(O(m^2)\) per iteration. The relative residual
+The reduced matrix takes \(O(m^2)\) storage and work to form. A cold CG
+solve starts at \(y=0\), giving \(Q_0\) in physical coordinates. With
+[ASPC](#electrode-charge-predictor) enabled, the solver extrapolates the
+last \(K+1\) physical charge vectors in ascending atom tag order. For the
+result \(u\) and current target \(T=-\sum q_{\rm ion}\), it starts at
+
+\[
+g = u + \mathbf 1 (T-\mathbf 1^Tu)/m,\qquad y_0=Z^T(g-Q_0).
+\]
+
+The uniform shift gives the closest charge vector with sum \(T\).
+Prediction and projection cost \(O((K+1)m)\) using the same reflection.
+Read `bo.last_slab_guess` for a copy of \(g\) in e, ordered by tag.
+`bo.total_charge(i)` follows electrode registration order. The guess is
+empty when ASPC did not seed slab CG, including Cholesky, a single site
+and an exactly zero reduced right-hand side.
+
+CG costs \(O(m^2)\) per iteration. The relative residual
 tolerance (`bo.tol`, default `1e-10`) applies to the reduced right-hand
 side. The residual 2-norm must also be at most `1e-12` in run potential
 units. When the recurrence meets both bounds, CG recomputes the residual
@@ -228,14 +249,65 @@ the sum of applied voltages times group charges in metal units, or use
 `ChargingWork` once. The one-argument constructor keeps its original
 charge-update behavior.
 
+### Normal electric field
+
+For a uniform field along z, pass the same field to two components.
+Call `bo.set_field` before attaching the solver so the charge response
+includes the field. Register one `FixEfield` for the applied force
+\(q_i E_z\) and work \(-E_z\sum_i q_i z_i\) on **all** sites and ions.
+The slab requires \(E_x=E_y=0\). In metal units the field is in V/Å,
+the electrode potentials are in V and the energy is in eV.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.from_lengths_tilts([2, 2, 20], [0, 0, 0])
+atoms = molpy.Block()
+atoms.insert("type_id", np.array([1, 2, 3], dtype=np.uint32))
+atoms.insert("mass", np.array([197.0, 197.0, 23.0]))
+atoms.insert("charge", np.array([0.0, 0.0, 0.125]))
+atoms.insert("x", np.ones(3))
+atoms.insert("y", np.ones(3))
+atoms.insert("z", np.array([7.0, 13.0, 10.0]))
+frame["atoms"] = atoms
+atv.units.annotate(frame, "metal")
+
+field = (0.0, 0.0, 0.125)
+bo = atv.md.ConstPotBO(eta=0.2, alpha=0.4, cutoff=9, accuracy=1e-20)
+bo.add_electrode(1, 0.0)
+bo.add_electrode(2, 0.0)
+bo.set_field(*field)
+sim = atv.md.MD(dt=0.001, units="metal").set_observer(bo)
+sim.set_evaluator(atv.md.FixEfield(*field))
+sim.run(frame, 0)
+print(frame["atoms"]["charge"])  # about [-0.068947, -0.056053, 0.125] e
+print(bo.potential_offset, bo.constrained_residual)
+```
+
+The applied field contributes no virial through `FixEfield`.
 The gauge is the finite part of Parry’s zero mode, without a background.
-In ascending site-tag order, reshape `bo.last_matrix` to a square matrix A
-and read b from `bo.ion_potentials`. In metal units A is in eV/e² and
-AQ + b is in volts. Each site reaches its applied voltage plus
-`bo.potential_offset`. The raw `solve_residual` includes this common
-shift, while `constrained_residual` removes it. `ElastanceObserver`
-reports the spectral condition on neutral charge variations (one for
-a single site). `matrix_condition` remains the diagonal diagnostic.
+In ascending site-tag order, reshape `bo.last_matrix` to a square matrix
+\(A\) in eV/e². The ionic potentials \(b\) in `bo.ion_potentials` exclude
+the applied field. Each site satisfies
+
+\[
+(AQ)_i + b_i - \Psi_i - E_z z_i = \lambda .
+\]
+
+Here \(z_i\) is unwrapped and \(\lambda\) is `bo.potential_offset` in V.
+Translating the neutral cell by \(h\) shifts \(\lambda\) by \(-E_z h\)
+and preserves the charges, work and forces. The solver centers the heights
+on the first site before projection and restores this common shift for
+reporting. The raw `solve_residual` includes the shift, while
+`constrained_residual` removes it. At fixed total charge, the implicit
+charge response contributes \(\lambda\sum_i dQ_i=0\) to the energy
+differential. This leaves the explicit field force above.
+`ElastanceObserver` reports the spectral condition on neutral charge
+variations (one for a single site). `matrix_condition` remains the
+diagonal diagnostic.
 
 ## References of the numbers
 
@@ -1121,19 +1193,35 @@ function MetalWalls uses, with \(k_e=\) `units::coulomb`.
 
 ## electrode-charge-predictor — Kolafa ASPC warm-start for const-pot CG {#electrode-charge-predictor}
 
-The electrode charge vector \(Q(t)\) is re-solved every step as the
-electrolyte moves; over MD \(A\) is often quasi-static (frozen walls) while
-\(b\) changes smoothly. With iterative CG, cold-starting from zero (or a stale
-\(Q\)) burns unnecessary Krylov iterations. `cpu::electrodes::ChargeASPC`
-(`charge_aspc.h`, order as constructor argument) applies Kolafa's
-Always-Stable Predictor-Corrector to the electrode charges, and
-`ConstPotBO` with the conjugate-gradient solver and `set_predictor(K)` warm-starts CG from
-the extrapolated guess, then records the converged unconstrained solution
-(`last_iters()`, `last_used_predictor()` report the result).
+With fixed electrodes, the matrix \(A\) stays constant while moving ions
+change \(h=\Psi-b\). Both finite cells and [open-z Ewald slabs](#open-z-ewald-cell)
+support `set_solver("cg")` and default to `"cholesky"`. Use
+`bo.set_predictor(2)` to start extrapolating on the fourth physical step.
+A slab projects each guess onto the current compensating charge before CG.
+
+In a finite cell, CG solves \(Av=h\) and stops at \(\lVert h-Av\rVert_2 \leq \mathrm{tol}\,\lVert h\rVert_2\).
+The default tolerance is \(10^{-10}\). Exceeding the iteration cap (default
+500 per right-hand side) raises `RuntimeError`. Read the settings through
+`solver`, `tol`, `max_iter` and `predictor_order`. The count `last_iters`
+excludes cached constraint solves. It is zero for Cholesky and for an
+already converged CG guess. Check `last_used_predictor` to see whether
+the last CG solve started from the extrapolated vector. Both diagnostics
+remain readable after the driver releases the solver. A new build resets them.
+
+For a total charge target \(t\), the solver caches \(u=A^{-1}\mathbf 1\)
+and writes \(Q=v+u(t-\mathbf 1^Tv)/(\mathbf 1^Tu)\) to the Frame.
+For \(e=AQ+b-\Psi\), `solve_residual` is \(\lVert e\rVert_\infty\).
+The signed `potential_offset` is the mean of \(e\) under neutrality
+projection and zero otherwise. Fixed-charge groups already include their
+multipliers in their solved potentials. The `constrained_residual` is the
+largest absolute error after subtracting the offset. All three diagnostics
+and the tag-ordered `ion_potentials` (\(b\), including any applied field)
+use run energy per charge, volts in metal units.
 
 ### Method
 
-With order \(K\), the last \(K+1\) converged charge vectors
+With order \(K>0\), the last \(K+1\) converged vectors (unconstrained
+\(v_m\) in finite cells, physical \(Q_m\) in slabs)
 \(\{Q_{n-K},\ldots,Q_n\}\) (oldest → newest) predict
 
 \[
@@ -1172,6 +1260,83 @@ applied.
 | CG iter comparison | 3×3 atoms/wall (**18** electrode sites) + 4 ions, \(L_{xy}=6\) Å, \(L_z=20\) Å |
 | Drift protocol | electrolyte \(z\) shifts each launch so \(b\) changes; primary cell only; 16 steps |
 | Neutrality | on; \(\lvert\sum Q_i\rvert \le 10^{-8}\,e\) |
+
+### Python example
+
+Two Gaussian sites with \(\eta=1\) Å⁻¹ sit 4 Å apart in vacuum. The
+electrode-only neutrality constraint gives charges of about
+\(\pm 0.06337479826\,e\) and a common offset of \(-0.5\) V.
+The zero field keeps the sites at rest.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+atoms = molpy.Block()
+for axis in "xy":
+    atoms.insert(axis, np.full(2, 20.0))
+atoms.insert("z", np.array([18.0, 22.0]))
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.array([1, 2], dtype=np.uint32))
+atoms.insert("charge", np.zeros(2))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+atv.units.annotate(frame, "metal")
+
+bo = atv.md.ConstPotBO(1.0)
+bo.add_electrode(1, 0.0)
+bo.add_electrode(2, 1.0)
+bo.set_solver("cg")
+bo.set_convergence(1e-13)
+bo.set_max_iter(100)
+bo.set_predictor(2)
+md = atv.md.MD(units="metal")
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.1))
+md.set_evaluator(atv.md.FixEfield(0, 0, 0))
+md.set_observer(bo)
+md.run(frame, 3)
+assert bo.predictor_history_size == 3 and not bo.last_used_predictor
+md.run(frame, 1)
+assert bo.last_used_predictor and bo.last_iters == 0
+print(frame["atoms"]["charge"], bo.potential_offset, bo.constrained_residual)
+
+history = atv.md.ChargeASPC(order=2)
+assert history.predict() is None
+for n in range(3):
+    history.record([n, n * n])
+assert history.predict() == [3, 8]
+history.reset()
+```
+
+Both `bo.set_predictor(K)` and `atv.md.ChargeASPC(K)`
+accept integer orders from 0 through 30. Higher orders raise `OverflowError`
+because the binomial products for the Kolafa weights exceed 64 bits.
+Order zero disables prediction and recording on `ConstPotBO`. A standalone
+`ChargeASPC(0)` needs one sample and repeats the latest charge vector.
+
+At positive order CG and Cholesky both record the converged vector
+after each successful physical step. Initialization and trial
+evaluations leave the history alone. Consecutive runs on the same unedited
+Frame continue the history. A new Frame clears it. In slabs, external
+edits to positions, charges or the cell also restart prediction.
+Sorting and matrix refresh during integration preserve the history.
+
+In both finite cells and slabs, changing \(K\) immediately clears the
+history, sets `bo.last_used_predictor` to `False` and empties
+`bo.last_slab_guess`. The iteration count `bo.last_iters` stays unchanged.
+This also applies when you disable prediction with `bo.set_predictor(0)`.
+Restore the desired order to restart prediction with an empty history.
+Setting the current order again preserves the history and all three diagnostics.
+
+The standalone `ChargeASPC` defaults to order 2 and has independent history.
+Supply nonempty vectors in consistent site order and units (charges in e).
+`predict()` returns a new list once \(K+1\) samples are available.
+`coefficient(k)` indexes the window from oldest (0) to newest (\(K\)).
+Both `history_size` and the solver's `predictor_history_size` include the
+spare slot, so they can reach \(K+2\). Standalone `reset()` clears the
+stored vectors and allows a new vector length.
 
 ### Code
 
@@ -1226,7 +1391,7 @@ also A. Coretti et al., *J. Chem. Phys.* **157**, 184801 (2022).
 | Quadratic history damped | \(Q_k=k^2\) → 8 (Lagrange would give 9) | ASPC-vs-Lagrange discriminator | abs ≤ **1e-12** | |
 | CG \(Q_{\mathrm{top}}\) vs dense Cholesky | same madelung RHS | dense BO twin | abs ≤ **1e-8** e | `set_solver` |
 | Mean CG iters, post history fill | warm **<** cold | MW ASPC intent | **strict inequality** | observed cold≈6, warm≈5 on 18-site plate |
-| ASPC engaged after fill | `last_used_predictor() == true` for \(s\ge 6\) at \(K=2\) and \(K=5\) | needs \(K+1\) records | exact | 16-step drift protocol |
+| ASPC engaged after fill | `last_used_predictor() == true` from step \(K+2\) at \(K=2\) and \(K=5\) | needs \(K+1\) records | exact | 16-step drift protocol |
 | \(\lvert\sum_i Q_i\rvert\) [e] | \(\le 10^{-8}\) | neutrality on | **1e-8** | every warm launch |
 | Polarity at \(\Delta\Psi=+1\) V | \(Q_{\mathrm{top}}>0\), \(Q_{\mathrm{bot}}<0\) | capacitive | sign only | multi-site end state |
 
@@ -1235,10 +1400,9 @@ also A. Coretti et al., *J. Chem. Phys.* **157**, 184801 (2022).
 - **ASPC gain requires the conjugate-gradient solver.** Dense Cholesky ignores
   the predictor for iteration counts (`last_iters()` is 0 on dense).
 - **History fill latency.** Prediction needs \(K+1\) successful `record`
-  calls; the first \(K\) steps after `build` / `reset` are cold.
-- **Unconstrained record.** History stores the unconstrained CG solution used
-  for warm-start; the electroneutrality projection still applies to the
-  written-back charges.
+  calls. The first \(K+1\) physical steps use a cold start. Order zero disables prediction in `ConstPotBO`.
+- **Finite-cell neutrality.** The solver records the unconstrained solution
+  before projecting the charges written to the Frame.
 
 ## freeze-electrode-atoms — Freeze wall atoms (`FixFreeze`), LJ NVE {#freeze-electrode-atoms}
 

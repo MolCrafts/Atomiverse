@@ -14,6 +14,7 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/column.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/multiscale/nuclear_site_evaluator.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
 #include "atomiverse/cpu/multiscale/qmmm_electrostatic.h"
 #include "atomiverse/cpu/scf/methods.h"
@@ -65,7 +66,7 @@ cpu::Frame make_embed_h2o()
 } // namespace
 
 // Build hands the engine to QmSubsystem with the embed cutoff and rank
-// count of the component; both Gaussian embedding engines are accepted.
+// count of the component; both restricted engines are accepted.
 TEST(QmmmElectrostatic, BuildAcceptsRhfAndRksEngines)
 {
     auto f = make_embed_h2o();
@@ -85,6 +86,21 @@ TEST(QmmmElectrostatic, BuildAcceptsRhfAndRksEngines)
     }
 }
 
+TEST(QmmmElectrostatic, BuildAcceptsBorrowedUnrestrictedEngines)
+{
+    cpu::Context ctx;
+    cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, 5, 4, 1};
+    cpu::scf::UKS uks{cpu::scf::BasisSet::STO3G, 5, 4, cpu::xc::XCType::PBE, 1};
+    auto check = [&](auto& engine) {
+        auto frame = make_embed_h2o();
+        cpu::QmmmElectrostatic term{{}, 5.0, 5.0};
+        term.set_evaluator_ref(engine);
+        EXPECT_NO_THROW(term.build({ctx, frame}));
+    };
+    check(uhf);
+    check(uks);
+}
+
 TEST(QmmmElectrostatic, AsNeighborConsumerCoversBothCutoffs)
 {
     EXPECT_EQ((cpu::QmmmElectrostatic{{}, 10.0, 20.0}.neighbor_cutoff()), 20.0);
@@ -92,6 +108,22 @@ TEST(QmmmElectrostatic, AsNeighborConsumerCoversBothCutoffs)
     ASSERT_NE(qmmm.as_neighbor_consumer(), nullptr);
     EXPECT_EQ(qmmm.neighbor_cutoff(), 10.0);
     EXPECT_EQ(qmmm.neighbor_list_mode(), cpu::NeighborListMode::Full);
+}
+
+TEST(QmmmElectrostatic, TrialInvariantRequiresAnInvariantEngineAndNoHistoryReset)
+{
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    cpu::QmmmElectrostatic coupling{{}, 6.0, 6.0};
+    EXPECT_FALSE(coupling.trial_invariant());
+    coupling.set_evaluator(cpu::NuclearSiteEvaluator{});
+    EXPECT_FALSE(coupling.trial_invariant());
+    coupling.set_evaluator_ref(rhf);
+    EXPECT_TRUE(coupling.trial_invariant());
+    coupling.set_reset_history_each_launch(true);
+    EXPECT_FALSE(coupling.trial_invariant());
+    coupling.set_reset_history_each_launch(false);
+    rhf.set_predictor();
+    EXPECT_FALSE(coupling.trial_invariant());
 }
 
 #endif // ATV_HAS_HF

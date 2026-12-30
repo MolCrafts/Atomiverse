@@ -17,6 +17,10 @@ TEST(GbObc1, LaunchRefreshesChargeAndAddsIsolatedSelfEnergy)
 {
     atv_test::checkLaunchRefreshesChargeAndAddsIsolatedSelfEnergy<GbObc1>();
 }
+TEST(GbObc1, LaunchScreensIsolatedIonAtEqualDielectrics)
+{
+    atv_test::checkLaunchScreensIsolatedIonAtEqualDielectrics<GbObc1>();
+}
 TEST(GbObc1, LaunchRejectsInvalidParticleData) { atv_test::checkLaunchRejectsInvalidParticleData<GbObc1>(); }
 TEST(GbObc1, LaunchRejectsPeriodicCutoffBeyondHalfWidth)
 {
@@ -24,12 +28,16 @@ TEST(GbObc1, LaunchRejectsPeriodicCutoffBeyondHalfWidth)
 }
 TEST(GbObc1, LaunchDifferentiatesNeutralScreeningAcrossContainmentAndOverlap)
 {
-    cpu::Context ctx;
-    ctx.units = units::from_style("real");
     cpu::Frame f(2);
+    f.box = cpu::Box::cubic(20);
+    f.span(kAtom_tag)[1] = 1;
+    f.span(kAtom_x)[1] = 1;
     GbObc1 gb({1.09, 3.09}, {1, 1});
     f.span(kAtom_type)[1] = 1;
     f.span(kAtom_charge)[0] = 1;
+    ATV::test::ListedFrame fixture(f, 5);
+    auto& ctx = fixture.context;
+    ctx.units = units::from_style("real");
     gb.build({ctx, f});
     auto energy = [&](double x) {
         f.span(kAtom_x)[1] = x;

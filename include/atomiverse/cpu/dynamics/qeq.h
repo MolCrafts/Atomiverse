@@ -10,6 +10,8 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -28,7 +30,10 @@ namespace ATV::cpu::md
 ///   + \sum_{i<j,\,r\le r_c} k_C q_i q_j / r_{ij}\)
 /// subject to \(\sum_i q_i = q_{\mathrm{tot}}\).
 ///
-/// Coupling is \(k_C/r\) inside a hard cutoff, where the prepared run
+/// The optional shielded model replaces the pair term by a tapered
+/// interaction with zero lower radius (Aktulga et al., 2012). It solves
+/// all atoms on one process at zero net charge without an external field.
+/// By default coupling is \(k_C/r\) inside a hard cutoff, where the prepared run
 /// Coulomb constant supplies the energy/charge² conversion. The hardness
 /// diagonal \(\eta_i\), RHS \(-\chi_i\), and the two-vector constraint
 /// \(q = s - ((\Sigma s - q_{\mathrm{tot}})/\Sigma t)\,t\) where
@@ -72,7 +77,8 @@ class QEq : public cpu::Component, public cpu::NeighborConsumer
     /// @brief Solve at fixed geometry, without a driver. The hardness matrix
     /// must be positive definite. The pairs come from a list of the Frame's
     /// own. Paired PCG solves a diagonally dominant matrix of more than 16
-    /// atoms, Cholesky any other. Only the charge column changes.
+    /// atoms, Cholesky any other point system. Shielded systems always use PCG.
+    /// Only the charge column changes.
     /// @param frame Complete geometry with force-field types. Annotated
     /// frames receive charges in their original units.
     /// @param style units of the parameters and result accessors.
@@ -85,7 +91,9 @@ class QEq : public cpu::Component, public cpu::NeighborConsumer
     /// @param type Atom type id (matches `kAtom_type`).
     /// @param chi Electronegativity \(\chi\) [energy/charge] (parameter-file column 2).
     /// @param eta Hardness \(\eta\) [energy/charge²] (> 0; param file col 3).
-    void set_type(int type, double chi, double eta);
+    /// @param gamma Positive shielding parameter [1/length] for every type,
+    ///        or omitted for every type. Use the full hardness diagonal.
+    void set_type(int type, double chi, double eta, std::optional<double> gamma = std::nullopt);
 
     [[nodiscard]] std::string name() const override { return "qeq"; }
 
@@ -100,7 +108,11 @@ class QEq : public cpu::Component, public cpu::NeighborConsumer
         return {ATV::make_binding(ATV::md::Phase::pre_force, -50)};
     }
 
+    /// @brief Invalidate the initial forces when borrowed parameters change.
+    /// @return Generation of the charge model.
+    [[nodiscard]] std::uint64_t force_revision() const override { return revision_; }
     void build(const BuildContext& ctx) override;
+    void destroy(const DestroyContext& /*ctx*/) override { mounted_ = false; }
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const LaunchContext& ctx) override;
 
@@ -132,13 +144,16 @@ class QEq : public cpu::Component, public cpu::NeighborConsumer
     [[nodiscard]] double qtot() const noexcept { return qtot_; }
 
   private:
+    std::uint64_t revision_ = 0;
+    bool mounted_ = false;
     double cutoff_;
     double qtot_;
     struct TypeParam
     {
-        int type;
-        double chi; ///< [energy/charge]
-        double eta; ///< [energy/charge²]
+        int type = 0;
+        double chi = 0;                  ///< [energy/charge]
+        double eta = 0;                  ///< [energy/charge²]
+        std::optional<double> shielding; ///< gamma^(-3/2)
     };
     std::vector<TypeParam> params_;
 
@@ -151,20 +166,33 @@ class QEq : public cpu::Component, public cpu::NeighborConsumer
     double coulomb_ = 1.0;
 
     using Pair = std::array<double, 2>;
-    struct Edge
+    std::vector<double> inverse_eta_, shielding_;
+    double hardness_scale_ = 1.;
+    struct History
     {
-        int i, j;
-        double weight;
+        TagInt tag;
+        std::array<double, 4> s;
+        std::array<double, 3> t;
     };
-    std::vector<Edge> edges_;
+    std::vector<History> history_;
+    bool predicted_ = false;
+
+    std::vector<std::size_t> offsets_;
+    std::vector<int> partners_;
+    std::vector<double> weights_;
     std::vector<Pair> residual_, direction_, product_;
 
     void collect_params_(const cpu::Frame& frame);
-    void prepare_(const cpu::Frame& frame);
+    [[nodiscard]] bool shielded_() const { return !params_.empty() && params_.front().shielding.has_value(); }
+    void prepare_(const cpu::Frame& frame, const units::UnitSystem& run);
+    [[nodiscard]] double coupling_(int i, int j, double r_sq) const;
+    void multiply_edges_();
     void collect_edges_(const cpu::Frame& frame, units::Conversion length);
     [[nodiscard]] bool diagonally_dominant_() const;
     void dense_solve_();
-    void pcg_solve_(const auto& for_each_edge);
+    Pair initial_guess_();
+    double pcg_update_(int d, double rho);
+    void pcg_solve_(const auto& multiply_off_diagonal);
     void write_(cpu::Frame& frame, units::Conversion restore = {});
 };
 

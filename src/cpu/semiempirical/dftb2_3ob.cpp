@@ -10,7 +10,6 @@
 #include <vector>
 
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
 
 namespace ATV::cpu::semiempirical
@@ -148,7 +147,6 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
     const auto& ao0 = offsets_3ob;
     const int n_at = gamma_atoms;
     const int n_ao = ao0.back();
-    pairs = n_occ;
     const double e_repulsive = assemble_3ob(images);
     const auto n = static_cast<std::size_t>(n_at);
     auto& dq = mix_in;
@@ -159,7 +157,12 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
     }
     else
     {
-        std::ranges::fill(dq, 0.);
+        // Scale the initial populations to N, keeping the neutral reference v fixed.
+        // The excess sums to -Q since sum(v) = N + Q.
+        const double charge = owner->charge_;
+        const double excess = -charge / (2. * n_occ + charge);
+        for (int a = 0; a < n_at; ++a)
+            dq[a] = excess * el[a]->n_val;
     }
     eigen->factor(S);
     const auto& C = H;
@@ -202,7 +205,15 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
             apply_shift(H0, S, shift_a, H);
         },
         [&] {
-            eigen->diagonalize(H, eps);
+            // At zero temperature only occupied columns contribute to P and W.
+            if (filling)
+            {
+                eigen->diagonalize(H, eps);
+            }
+            else
+            {
+                eigen->diagonalize(H, eps, [n_occ](const auto&) { return n_occ; });
+            }
             restricted_density(n_ao, n_occ, 1.);
         },
         [&] {
@@ -251,26 +262,8 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
 double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
                                     bool with_stress, std::vector<double>& out_dq, std::array<double, 6>& out_stress,
                                     double& out_residual, int& out_iterations, EnergyTerms& out_terms, Runtime* host,
-                                    const LaunchContext* launch_ctx, const double* guess)
+                                    const internal::DftbImages* images, const double* guess)
 {
-    std::optional<FramePairs> standalone;
-    std::optional<internal::DftbImages> rows;
-    if (owner->boundary_ == DftbBoundary::lattice)
-    {
-        const double reach = owner->neighbor_cutoff();
-        if (launch_ctx)
-        {
-            // ScopedFrame converts coordinates, but the borrowed list retains the parent units.
-            const auto& runtime = launch_ctx->runtime;
-            const auto* parent = runtime.exec.inherited_units;
-            rows.emplace(*launch_ctx, owner->cutoff_conversion(parent ? *parent : runtime.units)(reach));
-        }
-        else
-        {
-            rows.emplace(standalone.emplace(f, reach, NeighborListMode::Full).context(), reach);
-        }
-    }
-    const auto* images = rows ? &*rows : nullptr;
     const int n_at = f.nlocal();
     AccReal* fx = force[0].data();
     AccReal* fy = force[1].data();
@@ -289,17 +282,8 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_ite
         for (int a = 0; a < n_at; ++a)
             coordinates_3ob[k][a] = xyz[k][a] * scale;
     }
-    double n_elec = 0.;
-    for (const auto* element : el)
-        n_elec += element->n_val;
-    const int n_ao = ao0[static_cast<std::size_t>(n_at)];
-    if (n_ao < 1)
-        throw std::runtime_error("DFTB2(ThreeOb): no basis functions");
-    if (std::fabs(n_elec - std::round(n_elec)) > 1e-9 || static_cast<int>(std::lround(n_elec)) % 2 != 0)
-        throw std::runtime_error("DFTB2(ThreeOb): odd/non-integer valence electron count");
-    const int n_occ = static_cast<int>(std::lround(n_elec)) / 2;
-
-    auto res = scc_3ob(n_occ, tol, max_iter, mix_beta, host, images, guess);
+    const int n_ao = ao0.back();
+    auto res = scc_3ob(pairs, tol, max_iter, mix_beta, host, images, guess);
     const double energy = res.energy_ha * units::kHartreeInEv;
     out_terms = {res.e_band_ha * units::kHartreeInEv, res.e_scc_ha * units::kHartreeInEv,
                  res.e_rep_ha * units::kHartreeInEv};
@@ -317,10 +301,16 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_ite
                                         "changing the basis or occupation");
         }
         if (filling)
+        {
             filling->density(*res.C, force_3ob->W, true);
-        analytic_forces_3ob(*force_3ob, n_at, n_ao, res.n_occ, el, ao0, Z, xb, yb, zb, out_dq, *res.C, *res.eps, fx, fy,
-                            fz, with_forces, with_stress ? out_stress.data() : nullptr, f.box.volume(), nullptr, dV, P,
-                            nullptr, filling.has_value(), images);
+        }
+        else
+        {
+            internal::weighted_density(*res.C, *res.eps, n_ao, res.n_occ, 2., force_3ob->W, force_3ob->scaled);
+        }
+        analytic_forces_3ob(*force_3ob, n_at, el, ao0, Z, xb, yb, zb, out_dq, fx, fy, fz, with_forces,
+                            with_stress ? out_stress.data() : nullptr, f.box.volume(), nullptr, dV, P, nullptr, nullptr,
+                            images);
         if (gamma_3ob)
         {
             // Bond stress is already intensive. The charge kernel adds a

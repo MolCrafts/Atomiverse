@@ -86,4 +86,61 @@ TEST_F(BondTable, LaunchRejectsMissingTypesAndPartners)
     f.span(kAtom_bond_atom)(0, 0) = 123;
     EXPECT_THROW(bond.launch({ctx, f, 0, 0}), std::runtime_error);
 }
+TEST_F(BondTable, ConstructorRejectsUnknownLookupAndUnrepresentableSplines)
+{
+    EXPECT_THROW(cpu::BondTable({{1, 2}}, {{1, 2}}, {{1, 2}}, 3, {}, "cubic"), std::invalid_argument);
+    const double huge = std::numeric_limits<double>::max();
+    EXPECT_THROW(cpu::BondTable({{1, 2}}, {{-huge, huge}}, {{0, 0}}, 3, {}, "spline"), std::invalid_argument);
+    // The first step rounds up, then the middle two lookup radii coincide.
+    const double ulp = std::numeric_limits<double>::epsilon();
+    EXPECT_THROW(cpu::BondTable({{1, 1 + 2 * ulp}}, {{0, 0}}, {{0, 0}}, 4, {}, "spline"), std::invalid_argument);
+}
+TEST_F(BondTable, LaunchRejectsInvalidBondCounts)
+{
+    const int slots = static_cast<int>(f.meta.get(kBondPerAtom));
+    for (int count : {-1, slots + 1})
+    {
+        f.span(kAtom_num_bond)[0] = count;
+        EXPECT_THROW(bond.launch({ctx, f, 0, 0}), std::runtime_error);
+    }
+}
+TEST_F(BondTable, LaunchReproducesIndependentCubicsAcrossEndCells)
+{
+    // Clamped splines reproduce cubics. E = r³, F = -3r² + (r-1)(r-2)(r-3).
+    // E' = -F at the endpoints and r=2. F' = -6r + 3(r-2)² - 1.
+    cpu::BondTable table{{{1, 1.5, 3}}, {{1, 3.375, 27}}, {{-3, -6.375, -27}}, 5, {std::array{-4., -16.}}, "spline"};
+    table.build({ctx, f});
+    for (double r : {0.75, 1., 1.375, 2.25, 3., 3.25})
+    {
+        f.span(kAtom_x)[0] = r;
+        const double force = -3 * r * r + (r - 1) * (r - 2) * (r - 3);
+        for (bool scatter : {false, true})
+        {
+            for (bool stress : {false, true})
+            {
+                f.meta.get(kEnergy) = f.meta.get(kEnergyBond) = 0;
+                f.span(kAtom_fx)[0] = f.span(kAtom_fx)[1] = 0;
+                f.meta.get(kStress)[0] = 0;
+                table.launch({ctx, f, 0, 0, scatter, stress});
+                EXPECT_NEAR(f.meta.get(kEnergy), r * r * r, 1e-12);
+                EXPECT_NEAR(f.meta.get(kEnergyBond), r * r * r, 1e-12);
+                EXPECT_NEAR(f.span(kAtom_fx)[0], scatter ? force : 0., 1e-12);
+                EXPECT_NEAR(f.span(kAtom_fx)[1], scatter ? -force : 0., 1e-12);
+                EXPECT_NEAR(f.meta.get(kStress)[0], stress ? r * force : 0., 1e-12);
+            }
+        }
+    }
+    table.destroy({ctx, f});
+}
+TEST_F(BondTable, LaunchRejectsSplineDistancesOutsideOpenEnvelope)
+{
+    cpu::BondTable table{{{1, 3}}, {{1, 9}}, {{-2, -6}}, 5, {}, "spline"};
+    table.build({ctx, f});
+    for (double r : {0., 0.5, 3.5, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+    {
+        f.span(kAtom_x)[0] = r;
+        EXPECT_THROW(table.launch({ctx, f, 0, 0}), std::runtime_error);
+    }
+    table.destroy({ctx, f});
+}
 } // namespace

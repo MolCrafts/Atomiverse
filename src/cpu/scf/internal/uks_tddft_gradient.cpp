@@ -13,6 +13,7 @@
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/scf/internal/becke_grid.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
@@ -116,12 +117,24 @@ LsdaDerivatives lsda_derivatives(double alpha, double beta)
 }
 
 LsdaSpectrum::LsdaSpectrum(const RealMatrix& a, const std::vector<double>& gaps)
+    : LsdaSpectrum(a, gaps, static_cast<int>(gaps.size()))
+{
+}
+
+TDHFPack::Roots LsdaSpectrum::lowest_roots(const RealMatrix& a, const std::vector<double>& gaps, int count)
+{
+    return LsdaSpectrum(a, gaps, count).roots(count);
+}
+
+LsdaSpectrum::LsdaSpectrum(const RealMatrix& a, const std::vector<double>& gaps, int count)
     : h_(2 * a), scale_(RealVector::from_shape({gaps.size()}))
 {
     const auto n = gaps.size();
     if (!n || a.shape()[0] != n || a.shape()[1] != n ||
         !std::ranges::all_of(a, [](double v) { return std::isfinite(v); }))
         throw std::invalid_argument("UKS response needs a finite square A matrix");
+    if (count < 1 || static_cast<std::size_t>(count) > n)
+        throw std::invalid_argument("UKS response root count outside singles space");
     for (std::size_t i = 0; i < n; ++i)
     {
         if (!(gaps[i] > 1e-10 && std::isfinite(gaps[i])))
@@ -129,13 +142,40 @@ LsdaSpectrum::LsdaSpectrum(const RealMatrix& a, const std::vector<double>& gaps)
         scale_(i) = std::sqrt(gaps[i]);
         h_(i, i) -= gaps[i];
     }
-    RealMatrix m = h_;
+    // A-B = D is diagonal. Form the lower triangle of sqrt(D) (2A-D) sqrt(D)
+    // in O(n^2), keeping H unscaled to check the two original response equations.
+    auto m = RealMatrix::from_shape({n, n});
     for (std::size_t j = 0; j < n; ++j)
     {
-        for (std::size_t i = 0; i < n; ++i)
-            m(i, j) *= scale_(i) * scale_(j);
+        for (std::size_t i = j; i < n; ++i)
+            m(i, j) = h_(i, j) * (scale_(i) * scale_(j));
     }
-    std::tie(squared_, modes_) = xt::linalg::eigh(m);
+    const int dim = static_cast<int>(n);
+    if (count == dim)
+    {
+        std::tie(squared_, modes_) = xt::linalg::eigh(m);
+    }
+    else
+    {
+        // Reduction remains cubic. Back-transform only k vectors (O(n^2 k)).
+        // Index 1 includes the lowest algebraic eigenvalue even for an instability.
+        constexpr int first = 1;
+        constexpr double zero = 0.;
+        const int lw = 26 * dim;
+        const int liw = 10 * dim;
+        std::vector<double> work(lw);
+        std::vector<int> iwork(liw);
+        std::vector<int> support(std::size_t{2} * count);
+        RealVector values = RealVector::from_shape({n});
+        modes_.resize({n, static_cast<std::size_t>(count)});
+        int found = 0;
+        int info = 0;
+        dsyevr_("V", "I", "L", &dim, m.data(), &dim, &zero, &zero, &first, &count, &zero, &found, values.data(),
+                modes_.data(), &dim, support.data(), work.data(), &lw, iwork.data(), &liw, &info);
+        if (info != 0 || found != count)
+            throw std::runtime_error("UKS response eigensolve failed");
+        squared_ = xt::view(values, xt::range(0, count));
+    }
     if (!std::ranges::all_of(squared_, [](double v) { return v > 1e-10 && std::isfinite(v); }))
         throw std::runtime_error("UKS response has an imaginary or zero excitation");
 }
@@ -153,9 +193,9 @@ void LsdaSpectrum::require_isolated(int state) const
 
 TDHFPack::Roots LsdaSpectrum::roots(int count) const
 {
-    const auto n = squared_.size();
+    const auto n = scale_.size();
     const auto k = static_cast<std::size_t>(count);
-    if (count < 1 || k > n)
+    if (count < 1 || k > squared_.size())
         throw std::invalid_argument("UKS response root count outside singles space");
     TDHFPack::Roots out;
     out.omega.resize({k});

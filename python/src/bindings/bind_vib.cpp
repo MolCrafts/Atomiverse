@@ -18,7 +18,7 @@
 /// 2. **No launcher task.** A Hessian run is local to this process; the displacement loop is
 ///    deterministic, so ranks that each run it agree.
 /// 3. **Lazy build.** `Driver::validate_components()` needs the force source, so the plan is
-///    compiled on the first `run()`, and the setters refuse to run afterwards.
+///    compiled by `run()` or `run_partial()`. Building it locks the setters.
 ///
 /// Whole body gated on `ATV_HAS_VIB` (emitted by `AtvProductModules.cmake` for
 /// `ATV_BUILD_VIB=ON`), matching the `bind.cpp` dispatch line.
@@ -159,6 +159,36 @@ void bind_vib(nb::module_& m)
     bind_phonon(m);
     using cpu::vib::HessianResult;
 
+    using cpu::vib::PartialHessianResult;
+    nb::class_<PartialHessianResult>(
+        m, "PartialHessianResult",
+        "Mobile curvature and mass-weighted modes with the environment held fixed. Arrays are independent copies.")
+        .def_ro("n_atoms", &PartialHessianResult::n_atoms)
+        .def_ro("n_imaginary", &PartialHessianResult::n_imaginary)
+        .def_prop_ro("units", [](const PartialHessianResult&) { return PartialHessianResult::units; })
+        .def_prop_ro(
+            "mobile_coordinates",
+            [](const PartialHessianResult& r) {
+                using Offsets = nb::ndarray<nb::numpy, std::size_t, nb::ndim<1>>;
+                return to_owned_array<Offsets>(std::span(r.mobile_coordinates), {r.mobile_coordinates.size()});
+            },
+            nb::rv_policy::move, "Mobile xyz offsets, 3 * Frame row + axis, in ascending order.")
+        .def_prop_ro(
+            "frequencies", [](const PartialHessianResult& r) { return to_vector_array(tensor_span(r.frequencies)); },
+            nb::rv_policy::move, "All D signed wavenumbers in cm^-1. Negative values indicate imaginary modes.")
+        .def_prop_ro(
+            "hessian",
+            [](const PartialHessianResult& r) {
+                return to_matrix_array(tensor_span(r.hessian), r.hessian.shape(0), r.hessian.shape(1));
+            },
+            nb::rv_policy::move, "Symmetric D by D curvature in eV/Å² in mobile_coordinates order.")
+        .def_prop_ro(
+            "normal_modes",
+            [](const PartialHessianResult& r) {
+                return to_matrix_array(tensor_span(r.normal_modes), r.normal_modes.shape(0), r.normal_modes.shape(1));
+            },
+            nb::rv_policy::move, "Mass-weighted [3N,D] columns with zero rows on fixed coordinates.");
+
     using Matrix = nb::ndarray<nb::numpy, const double, nb::ndim<2>, nb::c_contig, nb::device::cpu>;
     m.def(
         "ir_intensities",
@@ -271,9 +301,8 @@ void bind_vib(nb::module_& m)
             "3N x 3N).")
         .def_prop_ro(
             "n_imaginary", [](const HessianResult& r) { return r.n_imaginary; },
-            "Number of imaginary modes — the entries of `frequencies` that "
-            "are not positive (an imaginary mode is stored as a NEGATIVE "
-            "wavenumber). 0 at a genuine minimum, 1 at a first-order saddle "
+            "Number of negative wavenumbers in `frequencies`. "
+            "0 at a genuine minimum, 1 at a first-order saddle "
             "point such as a transition state.")
         .def_prop_ro(
             "is_linear", [](const HessianResult& r) { return r.is_linear; },
@@ -389,17 +418,15 @@ void bind_vib(nb::module_& m)
                                   "the semiempirical methods. There is "
                                   "no default — a run with nothing registered raises RuntimeError, "
                                   "because a Hessian of no potential is not a physical zero.\n\n"
-                                  "MASSES COME FROM THE ATOMIC NUMBER, not from the frame's `mass` "
-                                  "column: the analysis reads the `atomic_number` column [Z] and looks "
-                                  "the IUPAC-2013 standard atomic weight up per element, so editing "
-                                  "`mass` cannot move a frequency. The table covers Z = 1..18 (H..Ar) "
-                                  "and has no fallback; anything else raises ValueError naming the "
-                                  "atomic number.\n\n"
-                                  "Configure the driver fully before the first run(): the execution "
-                                  "plan is compiled exactly once, so every setter raises RuntimeError "
-                                  "afterwards. A different configuration means a new Hessian object.\n\n"
-                                  "This is molecular vibrational analysis — free-molecule translations "
-                                  "and rotations are projected out. Use Phonon for "
+                                  "Mass weighting ignores `mass` and uses isotope-averaged IUPAC 2013 "
+                                  "weights from `atomic_number` (Z = 1–42, 44–60, 62–83 or 90–92). "
+                                  "Unsupported numbers raise ValueError naming Z. Force models may "
+                                  "cover fewer elements.\n\n"
+                                  "The first run() or run_partial() that builds the force plan locks "
+                                  "all setters, even if mask validation later fails. Calling "
+                                  "run_from_cartesian() alone leaves the driver configurable.\n\n"
+                                  "run_partial(frame) keeps every mobile mode of an anchored system. "
+                                  "The molecular calls project out translations and rotations. Use Phonon for "
                                   "periodic crystals.");
     python::bind_cartesian_modes(hessian);
     hessian.def("set_units", [](VibHandle& self, const std::string& style) {
@@ -432,12 +459,11 @@ void bind_vib(nb::module_& m)
         "accessible rotational states), so leaving it at 1 for a symmetric "
         "molecule OVERESTIMATES the rotational entropy by R ln(sigma) and "
         "under-estimates the free energy; nothing derives it for you.\n"
-        "  frequency_tsv    path of an optional tab-separated frequency "
-        "report. EMPTY BY DEFAULT, which writes no file — pass a path to opt "
-        "in.\n"
-        "  mode_xyz_prefix  prefix of optional per-mode XYZ animations, one "
-        "file '<prefix>_mode<k>.xyz' per REAL mode (imaginary modes are not "
-        "animated). EMPTY BY DEFAULT, which writes no files.");
+        "  frequency_tsv    optional TSV path. The trailer gives mode counts "
+        "for run_partial() and adds thermochemistry for run().\n"
+        "  mode_xyz_prefix  optional prefix for '<prefix>_mode<k>.xyz'. "
+        "Only strictly positive frequencies produce animations. "
+        "Both paths default to empty strings, disabling file output.");
 
 #ifdef ATV_HAS_POTENTIALS
     python::bind_hessian_forces<cpu::BondHarmonic, cpu::AngleHarmonic, cpu::CoulLong>(hessian);
@@ -466,7 +492,7 @@ void bind_vib(nb::module_& m)
                 "five SCF settings: the object you pass keeps its own state, "
                 "so its last_result() is NOT populated by this run.");
     hessian.def("set_evaluator", &VibHandle::set_evaluator_ipea, nb::arg("comp"),
-                "Differentiate analytic IPEA forces for closed-shell H/C/N/O "
+                "Differentiate analytic IPEA forces for open- or closed-shell H/C/N/O "
                 "molecules. Copies charge, multiplicity and SCC controls into "
                 "a fresh evaluator with forces enabled and VIP/VEA disabled. "
                 "Leaves the supplied method and its results unchanged.");
@@ -489,27 +515,30 @@ void bind_vib(nb::module_& m)
 #endif
 
     hessian
-        .def(
-            "run", [](VibHandle& self, const nb::object& frame) { return self.run(frame); }, nb::arg("frame"),
-            "Assemble the Hessian at the frame's current geometry and return "
-            "a HessianResult. GIL released during the 6N force loop.\n\n"
-            "Displacements and force evaluations use a private copy. "
-            "Minimize first for physically meaningful harmonic modes. "
-            "Running on a non-stationary geometry does not fail; it silently "
-            "returns the curvature of a slope, usually with spurious "
-            "imaginary modes.\n\n"
-            "The execution plan is compiled on this first call, which is why "
-            "every setter raises RuntimeError from here on. Running again is "
-            "still allowed and repeats the analysis.\n\n"
-            "Raises RuntimeError when no force source was registered, and "
-            "ValueError naming the atomic number when an atom's Z is outside "
-            "the mass table's 1..18 range.")
-        .def(
-            "last_result", [](const VibHandle& self) { return self.last_result(); },
-            "The HessianResult of the most recent analysis — the same values, "
-            "returned as an independent copy. Raises RuntimeError before the "
-            "first successful analysis: there is no zero-filled placeholder "
-            "result.");
+        .def("run_partial", &VibHandle::run_partial, nb::arg("frame"),
+             "Displace the D coordinates left free by atoms.fixed and fixed_axes on a private Frame. "
+             "The step is 0.001 Å (0.0001 nm in nano units). Requires 0 < D < 3N. "
+             "Return PartialHessianResult without projecting rigid motion, "
+             "computing thermochemistry or replacing last_result(). Building the force plan locks "
+             "all setters, even if the mobile coordinate check then fails.")
+        .def("run", &VibHandle::run, nb::arg("frame"),
+             "Assemble the Hessian at the frame's current geometry and return "
+             "a HessianResult. GIL released during the 6N force loop.\n\n"
+             "Displacements and force evaluations use a private copy. "
+             "Minimize first for physically meaningful harmonic modes. "
+             "Running on a non-stationary geometry does not fail; it silently "
+             "returns the curvature of a slope, usually with spurious "
+             "imaginary modes.\n\n"
+             "Once run() or run_partial() builds the force plan, setters raise "
+             "RuntimeError. You can repeat the analysis on another frame.\n\n"
+             "Raises RuntimeError when no force source was registered, and "
+             "ValueError naming the atomic number when an atom's Z is outside "
+             "the IUPAC 2013 standard weight table.")
+        .def("last_result", &VibHandle::last_result,
+             "The HessianResult of the most recent run or run_from_cartesian — the same values, "
+             "returned as an independent copy. Raises RuntimeError before the "
+             "first successful analysis: there is no zero-filled placeholder "
+             "result.");
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP) && defined(ATV_HAS_POTENTIALS)
     bind_cuda_vib(m);
 #endif

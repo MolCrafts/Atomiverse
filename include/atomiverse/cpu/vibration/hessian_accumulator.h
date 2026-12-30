@@ -10,12 +10,14 @@
 ///   - even `s`: store the `+h` force vector in `HessianWorkspace::f_plus`.
 ///   - odd  `s`: pair with the just-evaluated `-h` forces and write the
 ///     central-difference Hessian row
-///     `H[c,:] = -(f_plus - f_minus) / (2h)` (eV/Angstrom^2).
-///
-/// `f = -g`, so `-(f+ - f-)/(2h) = (g+ - g-)/(2h)` is the second
-/// derivative `d2E/dR dR`.
+///     `H[c,:] = (f_minus - f_plus) / span` in run units.
+///     Full Cartesian runs use `2h`. Partial Hessians use the separation
+///     of the endpoints rounded to the frame's coordinate precision.
 #pragma once
 
+#include <array>
+#include <cmath>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -55,39 +57,40 @@ class HessianAccumulator : public cpu::Component
     /// @param ctx Launch context; `ctx.step` is the displacement index `s`.
     void launch(const cpu::LaunchContext& ctx) override
     {
-        const int n = ws_->n_atoms;
-        const int dim = 3 * n;
-        if (ctx.step >= BigInt{2} * dim)
-            return; // finalize pass carries no force data.
+        if (ctx.step >= ws_->final_step())
+            return;
 
-        // Hoisted once, dominating both mutually-exclusive branches below.
-        const AccReal* __restrict sp_fx = ctx.frame.span(kAtom_fx);
-        const AccReal* __restrict sp_fy = ctx.frame.span(kAtom_fy);
-        const AccReal* __restrict sp_fz = ctx.frame.span(kAtom_fz);
-
-        if (ctx.step % 2 == 0)
+        const std::array<const AccReal*, 3> force{ctx.frame.span(kAtom_fx), ctx.frame.span(kAtom_fy),
+                                                  ctx.frame.span(kAtom_fz)};
+        const int dim = ws_->dimension();
+        const auto row = static_cast<int>(ctx.step / 2);
+        const bool plus = ctx.step % 2 == 0;
+        const double step = ctx.runtime.units.length_from_angstrom(kHessianStepAngstrom);
+        double span = 2 * step;
+        if (!plus && !ws_->mobile.empty())
         {
-            // +h evaluation: snapshot the force vector for later pairing.
-            for (int i = 0; i < n; ++i)
-            {
-                ws_->f_plus[3 * i + 0] = sp_fx[i];
-                ws_->f_plus[3 * i + 1] = sp_fy[i];
-                ws_->f_plus[3 * i + 2] = sp_fz[i];
-            }
+            // Match DisplaceStep before periodic wrapping. Far from the origin,
+            // rounding can change the separation differently for each mobile row.
+            const double origin = ws_->r0[ws_->coordinate(row)];
+            const auto upper = static_cast<StorageReal>(origin + step);
+            const auto lower = static_cast<StorageReal>(origin - step);
+            span = static_cast<double>(upper) - static_cast<double>(lower);
         }
-        else
+
+        // For R=R0+Eq, only E^T F contributes. Pair adjacent signs directly into a contiguous row of E^T H E.
+        for (int i = 0; i < dim; ++i)
         {
-            // -h evaluation: write Hessian row for coordinate c = step/2.
-            const auto coord = static_cast<int>(ctx.step / 2);
-            const double inv_2h = 1.0 / (2.0 * kHessianStepAngstrom);
-            for (int j = 0; j < n; ++j)
+            const int c = ws_->coordinate(i);
+            const double value = force[c % 3][c / 3];
+            if (!std::isfinite(value))
+                throw std::runtime_error("Hessian: nonfinite displaced force");
+            if (plus)
             {
-                const double fmx = sp_fx[j];
-                const double fmy = sp_fy[j];
-                const double fmz = sp_fz[j];
-                ws_->hessian(coord, 3 * j + 0) = -(ws_->f_plus[3 * j + 0] - fmx) * inv_2h;
-                ws_->hessian(coord, 3 * j + 1) = -(ws_->f_plus[3 * j + 1] - fmy) * inv_2h;
-                ws_->hessian(coord, 3 * j + 2) = -(ws_->f_plus[3 * j + 2] - fmz) * inv_2h;
+                ws_->f_plus[i] = value;
+            }
+            else
+            {
+                ws_->hessian(row, i) = (value - ws_->f_plus[i]) / span;
             }
         }
     }

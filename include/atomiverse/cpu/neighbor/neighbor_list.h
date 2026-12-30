@@ -46,6 +46,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/core/neighbor_check.h"
@@ -79,6 +80,15 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
     /// @return `ProfileCategory::neigh`.
     [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::neigh; }
     [[nodiscard]] Role role() const override { return role_bit(RoleFlag::FrameImmutable); }
+
+    /// @brief Positions and Newton ownership tags for every explicit image.
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override
+    {
+        static constexpr std::array fields = {
+            GhostField::read_stable(kAtom_tag, "NeighborList"), GhostField::read_each_step(kAtom_x, "NeighborList"),
+            GhostField::read_each_step(kAtom_y, "NeighborList"), GhostField::read_each_step(kAtom_z, "NeighborList")};
+        return fields;
+    }
 
     /// @param cutoff Interaction cutoff [Angstrom].
     /// @param skin Verlet skin width [length]; unset, the default of the run's
@@ -224,7 +234,15 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
     {
         reinit_strategy(ctx.runtime, ctx.frame);
         saved_positions_.reserve(ctx.frame.capacity());
-        if (!ctx.frame.box.is_orthorhombic())
+        track_trials_ = std::is_same_v<Strategy, CellList> && ctx.runtime.mc.proposal != nullptr;
+        if (track_trials_)
+        {
+            previous_.owned = -1;
+            previous_.half.cutoff = previous_.full.cutoff = cutoff_;
+            previous_.positions.reserve(ctx.frame.capacity());
+            previous_.tags.reserve(ctx.frame.capacity());
+        }
+        if (track_trials_ || !ctx.frame.box.is_orthorhombic())
             saved_tags_.reserve(ctx.frame.capacity());
         ago_ = 0;
         n_rebuilds_ = 0;
@@ -236,22 +254,34 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
     // later rebuild; lifecycle allocation never publishes a pre-halo CSR.
     void launch(const cpu::LaunchContext& ctx) override
     {
-        if (strategy_dd_ != ctx.runtime.md.dd)
+        const bool changed_domain = strategy_dd_ != ctx.runtime.md.dd;
+        if (changed_domain)
             reinit_strategy(ctx.runtime, ctx.frame);
         const int n_active = ctx.frame.n_total();
+        if constexpr (std::is_same_v<Strategy, CellList>)
+        {
+            if (track_trials_ && (changed_domain || lists_stale_ || strategy_.grid_stale(ctx.frame)))
+            {
+                previous_.owned = -1;
+                saved_owned_ = -1;
+            }
+        }
         strategy_.build(ctx.frame, n_active);
         // A fresh pass still bins the current Frame for strategy queries.
         // Only CellList defines its CSR entirely by these explicit rows.
         const bool initial =
             std::is_same_v<Strategy, CellList> && check_ && n_rebuilds_ == 0 && ctx.runtime.mpi_size == 1;
-        if (!initial || !same_rows_(ctx.frame))
+        const bool trial = track_trials_ && n_rebuilds_ != 0;
+        if (trial)
+            rotate_trial_lists_();
+        if (!(initial || trial) || !same_rows_(ctx.frame))
         {
             // Do not reuse a partially written CSR after a failed rebuild.
             lists_stale_ = true;
-            refresh_(ctx.runtime, ctx.frame, n_active);
+            refresh_(ctx.frame, n_active);
             saved_owned_ = ctx.frame.nlocal();
             saved_active_ = n_active;
-            const int count = initial ? n_active : saved_owned_;
+            const int count = (initial || track_trials_) ? n_active : saved_owned_;
             saved_positions_.resize(count);
             const StorageReal* x = ctx.frame.span(kAtom_x);
             const StorageReal* y = ctx.frame.span(kAtom_y);
@@ -264,12 +294,30 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
                     saved_cell_[3 * r + c] = ctx.frame.box.cell()(r, c);
             }
             saved_tags_.clear();
-            if (initial && count > 0 && !ctx.frame.box.is_orthorhombic())
+            if (count > 0 && (track_trials_ || (initial && !ctx.frame.box.is_orthorhombic())))
             {
-                const auto tags = ctx.frame.span(kAtom_tag);
+                const auto tags = std::as_const(ctx.frame).span(kAtom_tag);
                 saved_tags_.assign(tags.data(), tags.data() + count);
             }
             lists_stale_ = false;
+        }
+        if (track_trials_ && n_rebuilds_ == 0)
+        {
+            // The setup list gives the halo size and the scratch
+            // space used for speculative pair writes. Give the first trial
+            // the same room without copying the accepted rows.
+            const auto reserve_like = [](PairList& spare, const PairList& current) {
+                spare.ilist.reserve(current.ilist.capacity());
+                spare.numneigh.reserve(current.numneigh.capacity());
+                spare.firstneigh.reserve(current.firstneigh.capacity());
+                spare.neighbors.reserve(current.neighbors.capacity());
+            };
+            if (want_half_)
+                reserve_like(previous_.half, pairs_);
+            if (want_full_)
+                reserve_like(previous_.full, full_pairs_);
+            previous_.positions.reserve(n_active);
+            previous_.tags.reserve(n_active);
         }
         // Consumers may also cache topology and coefficients by version.
         if (want_full_)
@@ -292,7 +340,7 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
             ctx.runtime.md.atom_sort = nullptr;
     }
 
-    /// @brief Completed list publications since lifecycle build (including setup launch).
+    /// @brief List publications since lifecycle build, including setup and restored trials.
     [[nodiscard]] int n_rebuilds() const { return n_rebuilds_; }
 
     /// @brief Displacement-check flag.
@@ -314,11 +362,30 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
     /// Classified under the "Neighbor" category by the driver memory summary.
     [[nodiscard]] std::size_t memory_bytes() const override
     {
-        return pairs_.bytes() + full_pairs_.bytes() + strategy_.bytes() + saved_positions_.capacity() * sizeof(Vec3) +
-               saved_tags_.capacity() * sizeof(TagInt);
+        return pairs_.bytes() + full_pairs_.bytes() + strategy_.bytes() + previous_.half.bytes() +
+               previous_.full.bytes() + (saved_positions_.capacity() + previous_.positions.capacity()) * sizeof(Vec3) +
+               (previous_.tags.capacity() + saved_tags_.capacity()) * sizeof(TagInt);
     }
 
   private:
+    // A rejected trial normally returns to the geometry from two launches ago.
+    // Rotate the CSR storage, keeping the version counters at their published
+    // addresses. For a fixed grid the owner boundary, Cartesian rows (including
+    // every image) and tags for Newton ownership determine both lists exactly.
+    // Comparing them costs O(rows) instead of visiting every stencil candidate.
+    void rotate_trial_lists_()
+    {
+        auto& old = previous_;
+        std::swap(pairs_, old.half);
+        std::swap(pairs_.version, old.half.version);
+        std::swap(full_pairs_, old.full);
+        std::swap(full_pairs_.version, old.full.version);
+        saved_positions_.swap(old.positions);
+        saved_tags_.swap(old.tags);
+        std::swap(saved_owned_, old.owned);
+        saved_active_ = static_cast<int>(saved_positions_.size());
+    }
+
     // Exact equality, including the ordered halo, is stronger than the MD
     // displacement test. Triclinic half-list ownership also depends on tags.
     [[nodiscard]] bool same_rows_(const Frame& frame) const
@@ -334,7 +401,7 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
                     return false;
             }
         }
-        if (!frame.box.is_orthorhombic() &&
+        if ((track_trials_ || !frame.box.is_orthorhombic()) &&
             (saved_tags_.size() != saved_positions_.size() ||
              !std::ranges::equal(saved_tags_, std::span(frame.span(kAtom_tag).data(), saved_tags_.size()))))
             return false;
@@ -351,7 +418,7 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
     }
 
     /// Reuse one spatial index for the independently requested counting modes.
-    void refresh_(const cpu::Context& /*unused*/, cpu::Frame& f, int n_active)
+    void refresh_(cpu::Frame& f, int n_active)
     {
         const int n_local = f.nlocal();
         if (want_full_)
@@ -409,6 +476,16 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
     int saved_active_ = -1;
     PairList pairs_;
     PairList full_pairs_;
+    struct TrialLists
+    {
+        PairList half;
+        PairList full;
+        std::vector<Vec3> positions;
+        std::vector<TagInt> tags;
+        int owned = -1;
+    };
+    TrialLists previous_;
+    bool track_trials_ = false;
     md::AtomSortState sort_state_{}; ///< spatial sort (at reneighbor)
     bool want_half_ = true;
     bool want_full_ = false;

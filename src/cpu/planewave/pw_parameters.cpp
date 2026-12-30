@@ -88,8 +88,13 @@ void PWParameters::set_smearing(ATV::electronic::Smearing kind, double width_ry,
         smearing_ = kind;
         return;
     }
-    if (potentials_.empty() && kind != ATV::electronic::Smearing::fermi_dirac)
-        throw std::invalid_argument("PAW requires fixed or Fermi-Dirac occupations");
+    if (kind != ATV::electronic::Smearing::fermi_dirac)
+    {
+        if (potentials_.empty())
+            throw std::invalid_argument("PAW requires fixed or Fermi-Dirac occupations");
+        if (std::holds_alternative<ATV::pw::TS>(dispersion_))
+            throw std::invalid_argument("PW TS requires fixed or Fermi-Dirac occupations");
+    }
     if (!(width_ry > 0) || !std::isfinite(width_ry))
     {
         throw std::invalid_argument("PW: the smearing width must be finite and > 0 [Ry] (got " +

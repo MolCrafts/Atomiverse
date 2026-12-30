@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -291,6 +292,34 @@ TEST(Minimize, SetOptimizerAcceptsSameTypeTwice)
     EXPECT_NO_THROW(opt.set_optimizer(cpu::minimizer::LBFGS{}));
 }
 
+TEST(Minimize, SetOptimizerRefInvalidatesDefaultAndKeepsExplicitCriteria)
+{
+    cpu::minimizer::AnisotropicCellRelax scalar;
+    cpu::minimizer::AnisotropicCellRelax selected{cpu::StressTarget::Diagonal{0, std::nullopt, std::nullopt}};
+    cpu::ForceConverged force;
+    cpu::minimizer::Minimize opt;
+    opt.on(ATV::minimizer::Phase::force).add(StubForceEvaluator{});
+    opt.set_optimizer_ref(scalar);
+    opt.build();
+    opt.add_criterion_ref(force);
+    opt.build();
+    const auto& criteria = opt.plan().lifecycle_only;
+    ASSERT_EQ(criteria.size(), 1u);
+    EXPECT_EQ(criteria.front(), &force);
+
+    opt.set_optimizer_ref(selected);
+    EXPECT_FALSE(opt.is_built());
+    opt.build();
+    ASSERT_EQ(criteria.size(), 2u);
+    EXPECT_EQ(criteria.front(), &force);
+    EXPECT_EQ(criteria.back()->name(), "stress_converged");
+
+    opt.set_optimizer_ref(scalar);
+    opt.build();
+    ASSERT_EQ(criteria.size(), 1u);
+    EXPECT_EQ(criteria.front(), &force);
+}
+
 TEST(Minimize, SetOptimizerRejectsDifferentTypeAfterFirst)
 {
     cpu::minimizer::Minimize opt;
@@ -309,6 +338,46 @@ TEST(Minimize, UnfixAllowsOptimizerReplacement)
     EXPECT_THROW(opt.unfix("lbfgs"), std::runtime_error);
     EXPECT_NO_THROW(opt.set_optimizer(cpu::minimizer::CG{}));
     EXPECT_NO_THROW(opt.build());
+}
+
+// The stub leaves zero virial. Mean pressure is on target, but xy misses by 0.005.
+TEST(Minimize, UnfixRestoresRequiredShearCheckAlongsidePressure)
+{
+    cpu::minimizer::Minimize opt;
+    opt.set_units("lj");
+    opt.set_optimizer(
+        cpu::minimizer::TriclinicCellRelax{cpu::StressTarget(cpu::StressTarget::Components{0, 0, 0, 0.005, 0, 0})});
+    opt.on(minimizer::Phase::force).add(StubForceEvaluator{});
+    opt.add_criterion(cpu::PressureConverged{0, 1e-8});
+    opt.build();
+    opt.unfix("stress_converged");
+
+    auto frame = make_trivial_frame();
+    opt.run(frame, 1);
+    EXPECT_FALSE(opt.converged());
+    const auto& criteria = opt.plan().lifecycle_only;
+    ASSERT_EQ(criteria.size(), 2u);
+    EXPECT_EQ(criteria.front()->name(), "pressure_converged");
+    EXPECT_EQ(criteria.back()->name(), "stress_converged");
+}
+
+// Zero virial misses the selected z pressure by 5e-5, above the borrowed tolerance.
+TEST(Minimize, UnfixResolvesBorrowedStressTargetBeforeFirstBuild)
+{
+    cpu::StressConverged criterion{std::nullopt, 1e-8};
+    cpu::minimizer::Minimize opt;
+    opt.set_units("lj");
+    opt.set_optimizer(cpu::minimizer::AnisotropicCellRelax{cpu::StressTarget::Diagonal{0, std::nullopt, -5e-5}});
+    opt.on(minimizer::Phase::force).add(StubForceEvaluator{});
+    opt.add_criterion(cpu::PressureConverged{0, 1e-8});
+    opt.add_criterion_ref(criterion);
+    opt.unfix("pressure_converged");
+
+    auto frame = make_trivial_frame();
+    opt.run(frame, 1);
+    EXPECT_FALSE(opt.converged());
+    ASSERT_EQ(opt.plan().lifecycle_only.size(), 1u);
+    EXPECT_EQ(opt.plan().lifecycle_only.front(), &criterion);
 }
 
 // ── build (install_defaults) ──────────────────────────────────────────────
@@ -382,6 +451,23 @@ TEST(Minimize, InstallDefaultsAddsForceConvergedWhenOnlyGuardsExist)
     EXPECT_EQ(driver.poll_criteria_(1, frame, context), Verdict::Converged);
 }
 
+TEST(Minimize, InstallDefaultsAddsStressOnceAlongsideAtomicRequirements)
+{
+    DefaultsMinimize driver;
+    driver.add_criterion(cpu::ForceConverged{});
+    driver.set_optimizer(cpu::minimizer::TriclinicCellRelax{});
+    driver.install_defaults();
+    driver.install_defaults();
+    ASSERT_EQ(driver.criterion_count(), 2u);
+    cpu::Frame frame(1);
+    cpu::Context ctx;
+    frame.box = cpu::Box::cubic(2);
+    frame.meta.get(kStress)[4] = 8;
+    EXPECT_EQ(driver.poll_criteria_(0, frame, ctx), Verdict::Continue);
+    frame.meta.get(kStress)[4] = 0;
+    EXPECT_EQ(driver.poll_criteria_(1, frame, ctx), Verdict::Converged);
+}
+
 /// An explicit convergence criterion suppresses the `ForceConverged` default.
 TEST(Minimize, InstallDefaultsKeepsExplicitConvergenceCriterion)
 {
@@ -392,6 +478,64 @@ TEST(Minimize, InstallDefaultsKeepsExplicitConvergenceCriterion)
 }
 
 // ── run: budget and stopping rule ─────────────────────────────────────────
+
+// The stub leaves the virial at zero, so the pressure error is exactly
+// minus the applied target on each selected component.
+TEST(Minimize, RunKeepsBorrowedStressCriterionLocalToEachDriver)
+{
+    cpu::StressConverged criterion{std::nullopt, 1e-8};
+    cpu::minimizer::Minimize shear;
+    shear.set_optimizer(
+        cpu::minimizer::TriclinicCellRelax{cpu::StressTarget(cpu::StressTarget::Components{0, 0, 0, 5e-5, 0, 0})});
+    shear.on(minimizer::Phase::force).add(StubForceEvaluator{});
+    shear.add_criterion_ref(criterion);
+    shear.build();
+
+    cpu::minimizer::Minimize normal;
+    normal.set_optimizer(cpu::minimizer::AnisotropicCellRelax{cpu::StressTarget::Diagonal{0, std::nullopt, 0}});
+    normal.on(minimizer::Phase::force).add(StubForceEvaluator{});
+    normal.add_criterion_ref(criterion);
+    normal.build();
+
+    auto frame = make_trivial_frame();
+    shear.run(frame, 1);
+    EXPECT_FALSE(shear.converged());
+    auto other = make_trivial_frame();
+    normal.run(other, 1);
+    EXPECT_TRUE(normal.converged());
+}
+
+TEST(Minimize, RunReplacesAutomaticStressCheckAfterLateRegistration)
+{
+    for (bool borrow : {false, true})
+    {
+        SCOPED_TRACE(borrow);
+        cpu::StressConverged criterion{std::nullopt, 1e-8};
+        cpu::minimizer::Minimize opt;
+        opt.set_units("lj");
+        opt.set_optimizer(cpu::minimizer::AnisotropicCellRelax{cpu::StressTarget::Diagonal{0, std::nullopt, -5e-5}});
+        opt.on(minimizer::Phase::force).add(StubForceEvaluator{});
+        opt.build();
+        if (borrow)
+        {
+            opt.add_criterion_ref(criterion);
+        }
+        else
+        {
+            opt.add_criterion(std::move(criterion));
+        }
+
+        EXPECT_FALSE(opt.is_built());
+        auto frame = make_trivial_frame();
+        opt.run(frame, 1);
+        EXPECT_FALSE(opt.converged());
+        ASSERT_EQ(opt.plan().lifecycle_only.size(), 1u);
+        if (borrow)
+        {
+            EXPECT_EQ(opt.plan().lifecycle_only.front(), &criterion);
+        }
+    }
+}
 
 TEST(Minimize, RunRejectsNegativeBudget)
 {

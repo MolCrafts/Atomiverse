@@ -91,6 +91,42 @@ TEST(MetallicResponse, ApplyUsesFermiFunctionDerivativeAtCoincidentLevels)
     }
 }
 
+TEST(MetallicResponse, ApplyUsesSignedHigherOrderSlopesAcrossWeightedPoints)
+{
+    // Methfessel & Paxton, PRB 40, 3616 (1989). At unit width the
+    // restricted energy slope is -2 D(x). Apply returns half the response.
+    const Cx u[] = {1, 0, 0, 1};
+    const Cx v[] = {1, Cx(2, 1), Cx(2, -1), 1};
+    const Cx uniform[] = {3, 0, 0, 3};
+    const double center[] = {0, 0};
+    const double occ[] = {1, 1};
+    for (int order : {2, 3})
+    {
+        const double d0 = (order == 2 ? 15. / 8 : 35. / 16) / std::sqrt(std::numbers::pi);
+        const double d1 = (order == 2 ? -1. / 8 : -29. / 48) * std::exp(-1.) / std::sqrt(std::numbers::pi);
+        const double shift = (d1 + 9 * d0) / (d1 + 3 * d0);
+        for (double gap : {0., 1e-9})
+        {
+            const double tail[] = {1 - gap / 2, 1 + gap / 2};
+            const MetallicResponse a(tail, occ, 0, 1, Smearing::methfessel_paxton, order);
+            const MetallicResponse b(center, occ, 0, 1, Smearing::methfessel_paxton, order);
+            Cx va[4];
+            Cx vb[4];
+            Cx ya[4];
+            Cx yb[4];
+            ChargeConstraint charge;
+            a.project(2, u, v, va, .25, charge);
+            b.project(2, u, uniform, vb, .75, charge);
+            EXPECT_NEAR(charge.shift(), shift, 1e-14);
+            a.apply(2, u, va, charge.shift(), ya);
+            b.apply(2, u, vb, charge.shift(), yb);
+            EXPECT_NEAR(std::abs(ya[1] + d1 * v[1]), 0, 1e-14);
+            EXPECT_EQ(ya[2], std::conj(ya[1]));
+            EXPECT_NEAR(std::abs(.25 * (ya[0] + ya[3]) + .75 * (yb[0] + yb[3])), 0, 1e-14);
+        }
+    }
+}
+
 TEST(ChargeConstraint, ShiftDistinguishesGapFromSignedCancellation)
 {
     EXPECT_EQ(ChargeConstraint{}.shift(), 0);

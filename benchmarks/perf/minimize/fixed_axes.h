@@ -25,7 +25,7 @@ inline void measure_fixed_axes(Session& s)
     cpu::Frame initial(n);
     initial.box = cpu::Box::cubic(n);
     initial.blocks.emplace("fixed_axes", cpu::Block(n));
-    using cpu::minimizer::internal::axis_columns;
+    using cpu::internal::axis_columns;
     for (const auto& column : axis_columns)
         initial.block("fixed_axes").insert(column.key, {.dtype = column.dtype});
     const auto tag = initial.span(kAtom_tag);

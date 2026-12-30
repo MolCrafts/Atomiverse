@@ -12,7 +12,7 @@
 
 namespace ATV::cpu::scf::internal
 {
-CcPairDomains::CcPairDomains(const Doubles& mp2, double threshold) : nv_(static_cast<int>(mp2.shape(2))), workers_(1)
+CcPairDomains::CcPairDomains(const Doubles& mp2, double threshold) : nv_(static_cast<int>(mp2.shape(2)))
 {
     const auto no = mp2.shape(0);
     const auto nv = mp2.shape(2);

@@ -1,11 +1,12 @@
 /// @file cpu/finite_element/mesh.h
-/// @brief A mesh as two Frame blocks: `nodes` and `elements`.
+/// @brief Mesh and boundary data on the Frame.
 ///
 /// | Block | Column | Content |
 /// |---|---|---|
 /// | `nodes` | `x`, `y`, `z` | position |
 /// | | `X`, `X_load`, `X_held` | one unknown, see `Unknown` |
 /// | `elements` | `nodes` | node rows, one column per element node |
+/// | `heat_flux` (optional) | `element_row`, `face`, `flux` | inward heat flux on an exterior face |
 ///
 /// Any consistent unit system works; the units named in this domain are SI.
 #pragma once
@@ -36,6 +37,13 @@ inline constexpr std::array kNodePosition{node_column<AccReal>("x"), node_column
 
 /// Node rows of each element, in the order of `Element::nodes`.
 inline constexpr ColKey<int> kElementNodes{"elements", "nodes", kDynamicFieldId, ColDType::Int};
+
+/// @brief Zero-based element row of a loaded face.
+inline constexpr ColKey<int> kHeatElement{"heat_flux", "element_row", kDynamicFieldId, ColDType::Int};
+/// @brief Zero-based index in Element::faces().
+inline constexpr ColKey<int> kHeatFace{"heat_flux", "face", kDynamicFieldId, ColDType::Int};
+/// @brief Uniform inward heat flux [W/m²] on the selected face.
+inline constexpr ColKey<AccReal> kHeatFlux{"heat_flux", "flux", kDynamicFieldId, ColDType::Acc};
 
 /// @brief One scalar unknown per node and the `nodes` columns that carry it:
 ///        `X`, `X_load` and `X_held`.

@@ -17,6 +17,25 @@
 namespace ATV::cpu::vib
 {
 
+/// @brief Fixed-environment spectrum of D mobile coordinates. No rigid projection or gas thermochemistry.
+struct PartialHessianResult
+{
+    /// @brief Zero-based xyz offsets (3 * Frame row + axis), in ascending order.
+    std::vector<std::size_t> mobile_coordinates;
+    /// @brief Total atom count N including anchors.
+    int n_atoms;
+    /// @brief Symmetric mobile curvature [D,D] in eV/Angstrom^2.
+    xt::xtensor<double, 2> hessian;
+    /// @brief Signed wavenumbers [D] in cm^-1, negative for unstable modes.
+    xt::xtensor<double, 1> frequencies;
+    /// @brief Orthonormal mass-weighted columns [3N,D] with zero anchored rows.
+    xt::xtensor<double, 2> normal_modes;
+    /// @brief Number of negative eigenvalues.
+    int n_imaginary;
+    /// @brief Unit of the returned curvature.
+    static constexpr auto units = "eV/Angstrom^2";
+};
+
 /// @brief Molecular Hessian from force differences or supplied Cartesian curvature.
 ///
 /// The Hessian is the matrix of second derivatives of the

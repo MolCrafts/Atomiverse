@@ -7,6 +7,7 @@
 #include "bind_modules.h"
 #include "molpy_frame_bridge.h"
 #include "radial_setters.h"
+#include "replica_snapshots.h"
 #include "units_binding.h"
 #include <algorithm>
 #include <cmath>
@@ -25,6 +26,7 @@ struct HRemdHandle
     cpu::FrameInputSnapshot written;
     nb::object owner;
     nb::object replica_template;
+    python::ReplicaSnapshots snapshots;
 
     HRemdHandle(TagInt i, TagInt j, double r0, std::vector<double> ladder, double temperature, double dt, BigInt steps,
                 std::uint64_t seed, double tau, const std::optional<std::string>& style)
@@ -89,6 +91,7 @@ struct HRemdHandle
             throw std::invalid_argument("HRemd: continue on the same unchanged "
                                         "Frame or start a new HRemd");
         }
+        snapshots.clear();
         // Checkpoint exactly the values exported in the caller's units.
         // Mass is immutable at the molpy boundary, so keep its original bits.
         if (source != style)
@@ -174,13 +177,7 @@ void bind_hremd(nb::module_& m)
             "Replay one soft-core edge in run units and publish both slot results without advancing the ladder.")
 #endif
         .def(
-            "replica",
-            [](const HRemdHandle& h, int index) {
-                auto f = h.driver.replica(index);
-                auto copy = h.replica_template.attr("copy")();
-                cpu::to_molpy(f, *borrow_molpy_frame(copy));
-                return copy;
-            },
+            "replica", [](HRemdHandle& h, int index) { return h.snapshots.read(h.driver, index, h.replica_template); },
             nb::arg("index"), "Return a detached snapshot in caller units and tag order, including velocities.")
         .def_prop_ro(
             "trace", [](const HRemdHandle& h) { return h.driver.trace(); }, "Decisions of the latest run.")

@@ -22,6 +22,19 @@
 namespace ATV::cpu::scf::internal
 {
 
+// Both the physical Fock and the real Hessian require J(Pa + Pb) - K(Ps).
+std::array<RealMatrix, 2> spin_potentials(const ExactJK& jk, const std::array<RealMatrix, 2>& p)
+{
+    const RealMatrix total = p[0] + p[1];
+    RealMatrix j;
+    std::array<RealMatrix, 2> w;
+    const JKRequest requests[] = {{&total, &j}, {p.data(), nullptr, w.data(), -1.}, {&p[1], nullptr, &w[1], -1.}};
+    jk.compute(requests);
+    for (auto& potential : w)
+        potential += j;
+    return w;
+}
+
 double StabilityAnalysis::lowest(Channel ch) const { return lowest_pair(ch).value; }
 
 double StabilityAnalysis::lowest_dense(Channel ch) const { return solve_dense_(ch).value; }

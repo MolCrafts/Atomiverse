@@ -112,12 +112,13 @@ NcComposition assign_nc_species(const cpu::Frame& frame,
 }
 
 NcPotentialData::NcPotentialData(const ::ATV::electronic::NormConservingPotential& provider)
-    : atomic_number(provider.atomic_number()), z_val(provider.valence())
+    : atomic_number(provider.atomic_number()), z_val(provider.valence()), bare_coulomb(provider.is_bare_coulomb())
 {
     const auto view = provider.projectors();
     r.assign(view.radius.begin(), view.radius.end());
     rab.assign(view.jacobian.begin(), view.jacobian.end());
-    validate_radial_mesh();
+    if (!bare_coulomb)
+        validate_radial_mesh();
     if (view.projectors.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
         throw std::invalid_argument("NC potential: too many projectors");
     for (const auto& projector : view.projectors)
@@ -135,6 +136,11 @@ NcPotentialData::NcPotentialData(const ::ATV::electronic::NormConservingPotentia
         oc.push_back(orbital.occupation);
     }
     nwfc = static_cast<int>(chi.size());
+    if (bare_coulomb)
+    {
+        validate();
+        return;
+    }
     v_loc.resize(r.size());
     std::vector<AccReal> derivative(r.size());
     // Validate metadata and views before invoking a user callback.
@@ -149,6 +155,14 @@ void NcPotentialData::validate() const
     {
         throw std::invalid_argument("NC potential: provide a valid atomic "
                                     "number and integral valence in [1,Z]");
+    }
+    if (bare_coulomb)
+    {
+        if (z_val != atomic_number || paw || l_max != 0 || !r.empty() || !rab.empty() || !v_loc.empty() ||
+            !rho_atom.empty() || !rho_core.empty() || !kb.empty() || !d_ij.empty() || !chi.empty() || !lchi.empty() ||
+            !oc.empty() || nwfc != 0)
+            throw std::invalid_argument("NC potential: bare ions require valence Z and no radial or projector data");
+        return;
     }
     validate_radial_mesh();
     if (l_max < 0 || l_max > kMaxProjectorAngular)

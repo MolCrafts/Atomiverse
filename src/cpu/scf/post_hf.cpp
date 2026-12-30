@@ -11,32 +11,40 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/core/verdict.h"
+#include "atomiverse/cpu/scf/internal/casci_gradient.h"
 #include "atomiverse/cpu/scf/internal/casci_pack.h"
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"
 #include "atomiverse/cpu/scf/internal/casscf_gradient.h"
+#include "atomiverse/cpu/scf/internal/ccsd_lambda.h"
 #include "atomiverse/cpu/scf/internal/ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/ccsd_spatial.h"
+#include "atomiverse/cpu/scf/internal/ccsd_t_gradient.h"
 #include "atomiverse/cpu/scf/internal/cvs_eom_ip.h"
 #include "atomiverse/cpu/scf/internal/dispersion.h"
 #include "atomiverse/cpu/scf/internal/eom_cc2_pack.h"
 #include "atomiverse/cpu/scf/internal/eom_ea_ccsd_pack.h"
-#include "atomiverse/cpu/scf/internal/eom_ee_ccsd_pack.h"
+#include "atomiverse/cpu/scf/internal/eom_ee_singlet.h"
 #include "atomiverse/cpu/scf/internal/eom_sf_ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/fci_pack.h"
+#include "atomiverse/cpu/scf/internal/mp2_density.h"
 #include "atomiverse/cpu/scf/internal/mp2_gradient.h"
 #include "atomiverse/cpu/scf/internal/mp2_pack.h"
 #include "atomiverse/cpu/scf/internal/mp3_pack.h"
 #include "atomiverse/cpu/scf/internal/mp4_pack.h"
 #include "atomiverse/cpu/scf/internal/nevpt2_pack.h"
 #include "atomiverse/cpu/scf/internal/uccsd_cycle.h"
+#include "atomiverse/cpu/scf/internal/ueom_ea_ccsd.h"
+#include "atomiverse/cpu/scf/internal/ueom_ip.h"
 #include "atomiverse/cpu/scf/methods.h"
 
 namespace ATV::cpu::scf
@@ -57,6 +65,22 @@ void refuse_ks(MeanFieldType method, const char* entry)
     }
 }
 
+template <typename Method>
+void require_eom_reference(const CCSD<Method>& cc, const Method& mf, const char* channel)
+{
+    if (cc.pno_threshold())
+        throw std::invalid_argument("PNO-CCSD supports ground-state energies only");
+    if (cc.frozen() != 0)
+        throw std::invalid_argument(std::string(channel) + " requires all-electron CCSD (frozen=0)");
+    if constexpr (std::is_same_v<Method, RHF>)
+    {
+        if (mf.periodic())
+            throw std::invalid_argument(std::string(channel) + " requires molecular RHF");
+    }
+    if (mf.density_fitting() != RI::None || mf.coulomb() != Coulomb::Direct || !mf.ecp().empty())
+        throw std::invalid_argument(std::string(channel) + " requires molecular all-electron HF with exact integrals");
+}
+
 void write_gradient(Frame& frame, const GradientResult& gr)
 {
     AccReal* __restrict fx = frame.span(kAtom_fx);
@@ -70,6 +94,32 @@ void write_gradient(Frame& frame, const GradientResult& gr)
         fz[A] = gr.forces(A, 2);
     }
     frame.meta.get(kEnergy) = gr.energy;
+}
+
+// Differentiate the full energy in Hartree. Both signs start from the same
+// reference geometry, giving O(h²) truncation error in the gradient [Ha/Bohr].
+template <typename Energy>
+xt::xtensor<double, 2> central_energy_gradient(const Frame& frame, Energy energy)
+{
+    constexpr double step_bohr = 1e-4;
+    constexpr double step = step_bohr * units::kBohrInAngstrom;
+    Frame displaced(frame);
+    const auto n_atoms = static_cast<std::size_t>(frame.nlocal());
+    xt::xtensor<double, 2> gradient = xt::zeros<double>({n_atoms, std::size_t{3}});
+    for (std::size_t atom = 0; atom < n_atoms; ++atom)
+    {
+        std::size_t axis = 0;
+        for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
+        {
+            const double center = frame.span(key)[atom];
+            displaced.span(key)[atom] = center + step;
+            const double plus = energy(displaced);
+            displaced.span(key)[atom] = center - step;
+            gradient(atom, axis++) = (plus - energy(displaced)) / (2.0 * step_bohr);
+            displaced.span(key)[atom] = center;
+        }
+    }
+    return gradient;
 }
 
 template <typename Method, typename Input>
@@ -190,6 +240,7 @@ class AmplitudeConverged : public cpu::Criterion
     {
     }
 
+    void set_energy_check(bool enabled) { check_energy_ = enabled; }
     [[nodiscard]] std::string name() const override { return name_; }
 
     [[nodiscard]] bool contributes_to_convergence() const override { return true; }
@@ -200,16 +251,17 @@ class AmplitudeConverged : public cpu::Criterion
     {
         if (!(state.metrics.residual < controls_.tol()))
             return ATV::Verdict::Continue;
-        if constexpr (std::is_same_v<Cycle, internal::UccsdCycle>)
+        if ((std::is_same_v<Cycle, internal::UccsdCycle> || check_energy_) &&
+            !(state.metrics.energy_change < 1e-12 * units::kHartreeInEv))
+            return ATV::Verdict::Continue;
+        if constexpr (std::is_same_v<Cycle, CcsdSpatialCycle>)
         {
-            if (!(state.metrics.energy_change < 1e-12 * units::kHartreeInEv))
-                return ATV::Verdict::Continue;
-        }
-        else if (cycle_ && cycle_->has_domains())
-        {
-            const auto [r1, r2] = cycle_->projected_residual();
-            if (!(cycle_->residual() < controls_.tol() && r1 < 1e-10 && r2 < 1e-10))
-                return ATV::Verdict::Continue;
+            if (cycle_ && cycle_->has_domains())
+            {
+                const auto [r1, r2] = cycle_->projected_residual();
+                if (!(cycle_->residual() < controls_.tol() && r1 < 1e-10 && r2 < 1e-10))
+                    return ATV::Verdict::Continue;
+            }
         }
         return ATV::Verdict::Converged;
     }
@@ -218,6 +270,95 @@ class AmplitudeConverged : public cpu::Criterion
     const internal::AmplitudeIteration& controls_;
     const char* name_ = "ccsd_amplitude";
     const std::unique_ptr<Cycle>& cycle_;
+    bool check_energy_ = false;
+};
+
+// Re-evaluate the extrapolated amplitudes. The unmixed update writes
+// scratch but leaves the accepted iterate intact.
+double right_increment(CcsdSpatialCycle& cycle)
+{
+    cycle.update();
+    double sum = 0;
+    for (std::size_t k = 0; k < cycle.t1.size(); ++k)
+    {
+        sum += cycle.err[k] * cycle.err[k];
+    }
+    for (int i = 0; i < cycle.no; ++i)
+    {
+        for (int a = 0; a < cycle.nv; ++a)
+        {
+            for (int j = 0; j <= i; ++j)
+            {
+                for (int b = 0; b < (i == j ? a + 1 : cycle.nv); ++b)
+                {
+                    const double d = cycle.t2new(i, j, a, b) - cycle.t2(i, j, a, b);
+                    sum += d * d;
+                }
+            }
+        }
+    }
+    return std::sqrt(sum);
+}
+
+class LambdaUpdate final : public cpu::Component
+{
+    internal::CcsdLambda& cycle_;
+    xt::xtensor<double, 2> singles_;
+    xt::xtensor<double, 4> doubles_;
+    std::optional<internal::CcAmplitudeDiis> diis_;
+
+  public:
+    LambdaUpdate(internal::CcsdLambda& cycle, const CcsdSpatialCycle& right, int history)
+        : cycle_(cycle), singles_(right.t1), doubles_(right.t2)
+    {
+        if (history > 0)
+            diis_.emplace(history);
+    }
+    [[nodiscard]] std::string name() const override { return "ccsd_lambda_update"; }
+    void launch(const cpu::LaunchContext& ctx) override
+    {
+        ctx.runtime.loop.metrics->residual = cycle_.update(singles_, doubles_);
+    }
+    void mix() { cycle_.mix(singles_, doubles_, diis_ ? &*diis_ : nullptr); }
+};
+
+class LambdaIteration final : public cpu::Driver<ATV::cc::Phase>
+{
+    bool uses_electronic_frame() const override { return true; }
+    bool phase_wants_forces(ATV::cc::Phase /*phase*/) const override { return false; }
+    void validate_components() const override {}
+
+  public:
+    double solve(Frame& frame, LambdaUpdate& update, cpu::Criterion& criterion, int cap)
+    {
+        on(ATV::cc::Phase::update).add_ref(update);
+        add_criterion_ref(criterion);
+        set_serial_on_replica();
+        build();
+        setup_pass(frame);
+        try
+        {
+            for (int it = 0; it < cap; ++it)
+            {
+                mutable_outer_status().reset();
+                step_once(it);
+                if (poll_criteria_(it) != ATV::Verdict::Continue)
+                    break;
+                if (it + 1 < cap)
+                    update.mix();
+            }
+            if (!converged())
+                throw std::invalid_argument("CCSD: Lambda did not converge");
+        }
+        catch (...)
+        {
+            teardown_pass();
+            throw;
+        }
+        const double norm = metrics().residual;
+        teardown_pass();
+        return norm;
+    }
 };
 
 /// One plan op per CASSCF macro phase. Math is `CasscfCycle`.
@@ -347,12 +488,9 @@ MP2Result MP2<Method>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
                                     "(RKS). UKS and ROKS are not that product — use RKS or an HF "
                                     "reference.");
     }
-    if (mf.spin_ == SpinType::Generalized)
-    {
-        throw std::invalid_argument("MP2::calc_energy: a GHF (spinor) reference is not supported — the "
-                                    "MP2 "
-                                    "pack has no spinor transformation. Use RHF or UHF.");
-    }
+    if (mf.spin_ == SpinType::Generalized &&
+        (mf.density_fitting() != RI::None || !mf.ecp().empty() || mf.mom() != MomStyle::Off))
+        throw std::invalid_argument("GMP2 requires an unfitted all-electron Aufbau GHF reference");
     drive_converged(mf, frame, guess, "MP2::calc_energy");
     const auto* cached_jk = mf.post_hf_coulomb_cache_();
     if (mf.density_fitting() == RI::None && !cached_jk)
@@ -363,16 +501,21 @@ MP2Result MP2<Method>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
                                     "frozen=0, or use closed-shell RHF.");
     }
     MP2Result result{};
-    if (mf.density_fitting() != RI::None)
+    if (mf.density_fitting() != RI::None && mf.spin_ == SpinType::Unrestricted)
+    {
+        result = ri_ump2_energy(mf.integral_view_(), mf.determinant(), mf.energy(), mf.post_hf_fitted_pairs_(),
+                                os_scale_, ss_scale_);
+    }
+    else if (mf.density_fitting() != RI::None)
     {
         if (mf.spin_ != SpinType::Restricted)
-        {
-            throw std::invalid_argument("MP2::calc_energy: RI-MP2 is closed-shell only — set "
-                                        "ri=RI::None for "
-                                        "UMP2/ROMP2, or use RHF.");
-        }
+            throw std::invalid_argument("MP2::calc_energy: RI-MP2 requires a restricted or UHF reference.");
         result = ri_mp2_energy(mf.integral_view_(), mf.determinant(), mf.energy(), mf.post_hf_fitted_pairs_(), frozen_,
                                os_scale_, ss_scale_);
+    }
+    else if (mf.spin_ == SpinType::Generalized)
+    {
+        result = internal::gmp2_energy(mf.integral_view_(), mf.determinant(), mf.energy(), cached_jk);
     }
     else if (mf.spin_ == SpinType::RestrictedOpen)
     {
@@ -393,6 +536,54 @@ MP2Result MP2<Method>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
 }
 
 template <typename Method>
+MP2DensityResult MP2<Method>::calc_density(Frame& frame, int order, const SCFInitialGuess* guess)
+    requires(std::is_same_v<Method, RHF> || std::is_same_v<Method, UHF>)
+{
+    if (units::needs_conversion(frame, "electronic"))
+    {
+        return units::evaluate_in(frame, "electronic",
+                                  [&](Frame& native) { return calc_density(native, order, guess); });
+    }
+    Method& mf = *mf_;
+    if (order != 1 && order != 2)
+        throw std::invalid_argument("MP2::calc_density: order must be 1 or 2");
+    if (mf.density_fitting() != RI::None || frozen_ != 0 || os_scale_ != 1. || ss_scale_ != 1. ||
+        mf.mom() != MomStyle::Off)
+    {
+        throw std::invalid_argument(
+            "MP2::calc_density requires canonical all-electron HF without RI, MOM or spin scaling");
+    }
+    if constexpr (std::is_same_v<Method, RHF>)
+    {
+        if (mf.periodic())
+            throw std::invalid_argument("MP2::calc_density requires a molecular reference");
+    }
+    drive_converged(mf, frame, guess, "MP2::calc_density");
+    const auto& det = mf.determinant();
+    using Spin = SlaterDeterminant::Spin;
+    for (auto spin : {Spin::alpha, Spin::beta})
+    {
+        const auto& occupations = det.occupations(spin);
+        for (std::size_t i = 0; i < occupations.size(); ++i)
+        {
+            if (occupations(i) != (i < static_cast<std::size_t>(det.n_electrons(spin)) ? 1. : 0.))
+                throw std::invalid_argument("MP2::calc_density requires integer Aufbau occupations");
+        }
+    }
+    // The densest BLAS panel spans three AO axes. Check before n^4 allocation.
+    const auto n = det.coefficients(Spin::alpha).shape(0);
+    if (n == 0 || n > std::numeric_limits<int>::max() / n / n ||
+        n > std::numeric_limits<std::size_t>::max() / sizeof(double) / n / n / n)
+        throw std::overflow_error("MP2::calc_density: AO dimensions exceed dense tensor limits");
+    const auto* cache = mf.post_hf_coulomb_cache_();
+    if (!cache)
+        mf.materialize_eri_();
+    auto result = internal::mp2_density(mf.integral_view_(), det, mf.energy(), order, cache);
+    frame.meta.get(kEnergy) = result.energy.e_tot * units::kHartreeInEv;
+    return result;
+}
+
+template <typename Method>
 GradientResult MP2<Method>::calc_forces(Frame& frame, const SCFInitialGuess* guess)
 {
     if (units::needs_conversion(frame, "electronic"))
@@ -406,16 +597,10 @@ GradientResult MP2<Method>::calc_forces(Frame& frame, const SCFInitialGuess* gue
                                     "(RKS). UKS and ROKS are not that product — use RKS or an HF "
                                     "reference.");
     }
-    if (mf.spin_ != SpinType::Restricted && mf.spin_ != SpinType::Unrestricted)
-    {
-        throw std::invalid_argument("MP2::calc_forces: RMP2 (RHF) or UMP2 "
-                                    "(UHF) analytic gradient only — "
-                                    "ROHF/ROMP2 gradients are a follow-up");
-    }
     if (mf.density_fitting() != RI::None)
     {
-        throw std::invalid_argument("MP2::calc_forces: RI-MP2 gradients are not implemented — set "
-                                    "ri=RI::None");
+        throw std::invalid_argument("MP2::calc_forces: RI-MP2 gradients are not implemented — use "
+                                    "set_density_fitting(RI::None)");
     }
     if (frozen_ != 0)
     {
@@ -428,6 +613,39 @@ GradientResult MP2<Method>::calc_forces(Frame& frame, const SCFInitialGuess* gue
         throw std::invalid_argument("MP2::calc_forces: spin-component-scaled MP2 gradients are not "
                                     "implemented — keep os_scale=ss_scale=1");
     }
+
+    if constexpr (std::is_same_v<Method, ROHF>)
+    {
+        if (semicanonical_)
+            throw std::invalid_argument("MP2::calc_forces: ROMP2 requires set_semicanonical(false)");
+        if (!mf.trial_invariant() || mf.mom() != MomStyle::Off || mf.solvent_eps_ > 0 || !mf.point_charges().empty())
+        {
+            throw std::invalid_argument("MP2::calc_forces: ROMP2 requires a stationary reference without MOM, "
+                                        "orbital propagation, a density predictor, solvent or point charges");
+        }
+
+        // Correlation is not stationary in the shared orbitals. Tighten both
+        // the center and probes, including the response of the spin denominators.
+        const ATV::detail::ScopeExit restore(
+            [&mf, tol = mf.tol(), residual = mf.residual_] { mf.set_convergence(tol, residual); });
+        mf.set_convergence(std::min(mf.tol(), 1e-12), std::min(mf.residual_tol(), 1e-10));
+        const auto center = calc_energy(frame, guess);
+        using Spin = SlaterDeterminant::Spin;
+        const auto& det = mf.determinant();
+        const SCFInitialGuess seed{det.density(Spin::alpha), det.density(Spin::beta), true, true};
+        auto gradient = central_energy_gradient(frame, [&](Frame& displaced) {
+            ROHF probe{mf.basis(), mf.n_alpha(), mf.n_beta(), mf.charge()};
+            probe.copy_settings_(mf);
+            probe.central_jk_ = mf.post_hf_coulomb_cache_();
+            return MP2<ROHF>{probe}.calc_energy(displaced, &seed).e_tot;
+        });
+        // The total already includes dispersion at both displaced geometries.
+        mf.last_grad_ = GradientResult{FromHartreeBohr{}, std::move(gradient), center.e_tot};
+        write_gradient(frame, mf.last_grad_);
+        return mf.last_grad_;
+    }
+    if (mf.spin_ != SpinType::Restricted && mf.spin_ != SpinType::Unrestricted)
+        throw std::invalid_argument("MP2::calc_forces: use RHF, UHF or ROHF");
 
     drive_converged(mf, frame, guess, "MP2::calc_forces");
     mf.materialize_eri_();
@@ -502,7 +720,9 @@ MP4Result MP4<Method>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
         throw std::invalid_argument("MP4::calc_energy: RI-MP4 is not implemented — set ri=RI::None");
     drive_converged(mf, frame, guess, "MP4::calc_energy");
     mf.materialize_eri_();
-    return mp4_energy(mf.integral_view_(), mf.determinant(), mf.energy(), frozen_);
+    const MP4Result result = mp4_energy(mf.integral_view_(), mf.determinant(), mf.energy(), frozen_);
+    frame.meta.get(kEnergy) = result.e_tot * units::kHartreeInEv;
+    return result;
 }
 
 DMETResult DMET::calc_energy(Frame& frame)
@@ -630,11 +850,57 @@ CASCIResult CASCI<Method>::calc_energy(Frame& frame, int ncas, int nelecas, std:
                                     "implemented (no fallback). Use RHF.");
     }
     drive_converged(mf, frame, nullptr, "CASCI::calc_energy");
+    if (mf.density_fitting() != RI::None || mf.coulomb() == Coulomb::RI)
+    {
+        return casci_energy(mf.integral_view_(), mf.determinant(), mf.energy(), ncas, nelecas,
+                            std::cref(mf.post_hf_fitted_pairs_()), n_states.value_or(n_states_));
+    }
     const auto* cached_jk = mf.post_hf_coulomb_cache_();
     if (!cached_jk)
         mf.materialize_eri_();
     return casci_energy(mf.integral_view_(), mf.determinant(), mf.energy(), ncas, nelecas, cached_jk,
                         n_states.value_or(n_states_));
+}
+
+template <typename Method>
+GradientResult CASCI<Method>::calc_forces(Frame& frame, int ncas, int nelecas)
+{
+    if constexpr (!std::is_same_v<Method, RHF>)
+    {
+        throw std::invalid_argument("CASCI forces require RHF");
+    }
+    else
+    {
+        if (units::needs_conversion(frame, "electronic"))
+        {
+            return units::evaluate_in(frame, "electronic",
+                                      [&](Frame& native) { return calc_forces(native, ncas, nelecas); });
+        }
+        auto& mf = *mf_;
+        if (mf.periodic() || mf.solvent_eps_ > 0 || mf.x2c() || !mf.ghost_atoms().empty() || !mf.ecp().empty() ||
+            mf.density_fitting() != RI::None || mf.coulomb() != Coulomb::Direct || mf.mom() != MomStyle::Off ||
+            !mf.point_charges().empty() || mf.dispersion() || mf.external_field() != std::array<double, 3>{} ||
+            mf.is_cpmd() || mf.is_xl_bomd() || mf.exact_exchange().value_or(1.0) != 1.0 ||
+            angular_convention(mf.basis()) != basis_data::AngularConvention::Cartesian)
+            throw std::invalid_argument("CASCI forces require canonical isolated all-electron Cartesian RHF");
+        drive_converged(mf, frame, nullptr, "CASCI::calc_forces");
+        const auto* cache = mf.post_hf_coulomb_cache_();
+        if (!cache)
+            mf.materialize_eri_();
+        const auto view = mf.integral_view_();
+        if (view.has_ecp)
+            throw std::invalid_argument("CASCI forces require an all-electron basis");
+        const auto& det = mf.determinant();
+        CasscfCycle cycle{view, det, mf.energy(), ncas, nelecas, CasscfCycle::FixedOrbitals{cache}};
+        cycle.casci();
+        internal::ExactJK local;
+        if (!cache)
+            local.prepare(view, mf.max_memory_mb());
+        auto result = internal::casci_gradient(cycle, det, cache ? *cache : local);
+        write_gradient(frame, result);
+        frame.meta.get(kEnergyElectronic) = result.energy;
+        return result;
+    }
 }
 
 template <typename Method>
@@ -983,8 +1249,10 @@ template <typename Result, typename Action>
 Result CASSCF<Method>::perturb(Frame& frame, Action contract)
 {
     if (units::needs_conversion(frame, "electronic"))
+    {
         return units::evaluate_in(frame, "electronic",
                                   [&](Frame& native) { return perturb<Result>(native, contract); });
+    }
     Method& mf = *mf_;
     refuse_ks(mf.method_, "NEVPT2::calc_energy");
     if (mf.spin_ != SpinType::Restricted)
@@ -1014,7 +1282,8 @@ struct CCSD<Method>::Loop
     {
         Loop* loop = nullptr;
 
-        Hold(const CCSD& method, const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha)
+        Hold(const CCSD& method, const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
+             const RealMatrix* fit = nullptr)
             : loop(method.loop_.get())
         {
             if constexpr (!std::is_same_v<Method, UHF>)
@@ -1024,14 +1293,18 @@ struct CCSD<Method>::Loop
             }
             else
             {
-                loop->cycle = std::make_unique<Cycle>(ints, det, e_scf_ha, method.diis_history());
+                loop->cycle = std::make_unique<Cycle>(ints, det, e_scf_ha, method.diis_history(), fit);
             }
         }
 
         ~Hold()
         {
             if (loop)
+            {
+                if constexpr (std::is_same_v<Method, RHF>)
+                    loop->criterion.set_energy_check(false);
                 loop->cycle.reset();
+            }
         }
 
         Hold(const Hold&) = delete;
@@ -1044,6 +1317,24 @@ struct CCSD<Method>::Loop
     AmpStage energy;
     AmpStage check;
     AmplitudeConverged<Cycle> criterion;
+
+    CCSDDensityResult density(Frame& frame, const CCSD& method, const xt::xtensor<double, 2>& coefficients,
+                              const internal::TriplesResponse* response)
+        requires std::is_same_v<Method, RHF>
+    {
+        cycle->diis.reset();
+        internal::CcsdLambda left(*cycle, response);
+        double norm = 0;
+        if (!cycle->trivial)
+        {
+            LambdaUpdate stage(left, *cycle, method.diis_history());
+            AmplitudeConverged test(method, "ccsd_lambda", cycle);
+            norm = LambdaIteration{}.solve(frame, stage, test, method.max_iter());
+        }
+        auto result = left.density(coefficients, method.frozen_);
+        result.lambda_residual = norm;
+        return result;
+    }
 
     explicit Loop(const internal::AmplitudeIteration& controls)
         : update(&cycle, controls, AmpStage::Kind::Update, "ccsd", "cpu::scf::CCSD"),
@@ -1155,7 +1446,15 @@ CCSDResult CCSD<Method>::solve_amplitudes(Frame& frame, Write write, const Prior
                                           cpu::Context* nested)
 {
     Method& mf = *mf_;
-    typename Loop::Hold hold(*this, mf.integral_view_(), mf.determinant(), mf.energy());
+    const RealMatrix* fit = nullptr;
+    if constexpr (std::is_same_v<Method, UHF>)
+    {
+        if (mf.density_fitting() == RI::JK)
+            fit = &mf.post_hf_fitted_pairs_();
+    }
+    if (!fit)
+        mf.materialize_eri_();
+    typename Loop::Hold hold(*this, mf.integral_view_(), mf.determinant(), mf.energy(), fit);
     if (nested)
     {
         const auto executed = static_cast<int>(cpu::Driver<ATV::cc::Phase>::run_nested(*nested, frame, cap));
@@ -1165,9 +1464,12 @@ CCSDResult CCSD<Method>::solve_amplitudes(Frame& frame, Write write, const Prior
 }
 
 template <typename Method>
-CCSDResult CCSD<Method>::walk_amplitudes(Frame& frame, Write write, const PriorEnergy& prior, int cap)
+CCSDResult CCSD<Method>::walk_amplitudes(Frame& frame, Write write, const PriorEnergy& prior, int cap, double* packed)
 {
     this->setup_pass(frame);
+    double previous = 0;
+    if constexpr (std::is_same_v<Method, RHF>)
+        loop_->criterion.set_energy_check(packed != nullptr);
     try
     {
         int executed = 0;
@@ -1176,6 +1478,21 @@ CCSDResult CCSD<Method>::walk_amplitudes(Frame& frame, Write write, const PriorE
             this->mutable_outer_status().reset();
             this->step_once(it);
             ++executed;
+            if constexpr (std::is_same_v<Method, RHF>)
+            {
+                if (packed)
+                {
+                    auto& cycle = *loop_->cycle;
+                    auto& metrics = this->metrics();
+                    metrics.energy_change = std::abs(cycle.e_corr - previous) * units::kHartreeInEv;
+                    previous = cycle.e_corr;
+                    if (cycle.residual() < tol() && !cycle.trivial)
+                    {
+                        *packed = right_increment(cycle);
+                        metrics.residual = *packed;
+                    }
+                }
+            }
             if (this->poll_criteria_(it) != ATV::Verdict::Continue)
                 break;
         }
@@ -1191,6 +1508,31 @@ CCSDResult CCSD<Method>::walk_amplitudes(Frame& frame, Write write, const PriorE
 }
 
 template <typename Method>
+CCSDDensityResult CCSD<Method>::calc_density(Frame& frame)
+    requires std::is_same_v<Method, RHF>
+{
+    if (pno_threshold_)
+        throw std::invalid_argument("PNO-CCSD supports ground-state energies only");
+    if (units::needs_conversion(frame, "electronic"))
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return calc_density(native); });
+    auto& mf = *mf_;
+    if (mf.periodic() || mf.density_fitting() != RI::None || mf.coulomb() != Coulomb::Direct || !mf.ecp().empty() ||
+        mf.x2c() || mf.level_shift() != 0 || mf.mom() != MomStyle::Off || mf.is_cpmd() || mf.is_xl_bomd() ||
+        mf.solvent_eps_ > 0)
+        throw std::invalid_argument("CCSD density requires canonical molecular all-electron RHF with exact integrals");
+    const auto prior = capture(frame);
+    drive_converged(mf, static_cast<const Frame&>(frame), nullptr, "CCSD::calc_density");
+    mf.materialize_eri_();
+    typename Loop::Hold hold(*this, mf.integral_view_(), mf.determinant(), mf.energy());
+    double t_norm = 0;
+    walk_amplitudes(frame, Write::None, prior, max_iter(), &t_norm);
+    auto result = loop_->density(frame, *this, mf.determinant().coefficients(SlaterDeterminant::Spin::alpha), nullptr);
+    result.t_residual = t_norm;
+    store_energy(frame, result.e_tot * units::kHartreeInEv, Write::Overwrite, prior);
+    return result;
+}
+
+template <typename Method>
 void CCSD<Method>::prepare_reference()
 {
     clear_pno();
@@ -1198,6 +1540,16 @@ void CCSD<Method>::prepare_reference()
     refuse_ks(mf.method_, "CCSD::calc_energy");
     if (mf.spin_ != SpinType::Restricted && !std::is_same_v<Method, UHF>)
         throw std::invalid_argument("CCSD::calc_energy: requires RHF or UHF");
+    if constexpr (std::is_same_v<Method, UHF>)
+    {
+        if (mf.density_fitting() == RI::J || (mf.density_fitting() == RI::None && mf.coulomb() == Coulomb::RI))
+            throw std::invalid_argument("UCCSD requires exact integrals or JK fitting on the UHF reference");
+        if (mf.density_fitting() == RI::JK &&
+            (mf.coulomb() == Coulomb::CFMM || mf.exact_exchange().value_or(1.) != 1. || mf.dispersion() ||
+             !mf.ecp().empty() || mf.x2c() || !mf.point_charges().empty() || mf.solvent_eps_ > 0 ||
+             mf.mom() != MomStyle::Off || mf.is_cpmd() || mf.is_xl_bomd()))
+            throw std::invalid_argument("DF-UCCSD requires molecular all-electron ground-state UHF");
+    }
     if constexpr (std::is_same_v<Method, RHF>)
     {
         if (pno_threshold_ && (mf.periodic() || mf.density_fitting() != RI::None || mf.coulomb() != Coulomb::Direct ||
@@ -1221,7 +1573,6 @@ CCSDResult CCSD<Method>::calc_energy(Frame& frame)
     // Only the completed UCCSD solve may publish an energy.
     using ReferenceFrame = std::conditional_t<std::is_same_v<Method, UHF>, const Frame, Frame>;
     drive_converged(mf, static_cast<ReferenceFrame&>(frame), nullptr, "CCSD::calc_energy");
-    mf.materialize_eri_();
     return solve_amplitudes(frame, Write::Overwrite, prior, max_iter(), nullptr);
 }
 
@@ -1236,11 +1587,8 @@ template <typename Method>
 xt::xtensor<double, 2> CCSD<Method>::differentiate_(const Frame& frame) const
     requires std::is_same_v<Method, RHF>
 {
-    constexpr double step_bohr = 1e-4;
-    constexpr double step = step_bohr * units::kBohrInAngstrom;
     const RHF& reference = *mf_;
-    Frame displaced(frame);
-    const auto energy = [&] {
+    return central_energy_gradient(frame, [&](Frame& displaced) {
         // A fresh solver per geometry leaves the reference state alone.
         RHF rhf{reference.basis(), reference.charge()};
         rhf.copy_settings_(reference);
@@ -1253,27 +1601,51 @@ xt::xtensor<double, 2> CCSD<Method>::differentiate_(const Frame& frame) const
         ccsd.set_max_iter(std::max(max_iter(), 100));
         ccsd.set_diis(diis_history());
         return ccsd.calc_energy(displaced).e_tot;
-    };
-    const auto n_atoms = static_cast<std::size_t>(frame.nlocal());
-    xt::xtensor<double, 2> gradient = xt::zeros<double>({n_atoms, std::size_t{3}});
-    for (std::size_t atom = 0; atom < n_atoms; ++atom)
-    {
-        std::size_t axis = 0;
-        for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
-        {
-            const double center = frame.span(key)[atom];
-            displaced.span(key)[atom] = center + step;
-            const double plus = energy();
-            displaced.span(key)[atom] = center - step;
-            gradient(atom, axis++) = (plus - energy()) / (2.0 * step_bohr);
-            displaced.span(key)[atom] = center;
-        }
-    }
-    return gradient;
+    });
 }
 
 template <typename Method>
-GradientResult CCSD<Method>::compute_forces(Frame& frame, Write write, cpu::Context* nested)
+GradientResult CCSD<Method>::triples_gradient_(Frame& frame, const PriorEnergy& prior)
+    requires std::is_same_v<Method, RHF>
+{
+    auto& mf = *mf_;
+    if (mf.periodic() || mf.coulomb() != Coulomb::Direct || !mf.ecp().empty() || mf.x2c() || mf.level_shift() != 0 ||
+        mf.dispersion() || mf.external_field() != std::array<double, 3>{} || !mf.ghost_atoms().empty() ||
+        mf.exact_exchange().value_or(1.) != 1.)
+    {
+        throw std::invalid_argument(
+            "CCSD(T) forces require canonical isolated all-electron molecular RHF with exact integrals");
+    }
+    drive_converged(mf, static_cast<const Frame&>(frame), nullptr, "CCSD(T) forces");
+    if (mf.integral_view_().spherical())
+        throw std::invalid_argument("CCSD(T) forces require Cartesian basis functions");
+    const auto& det = mf.determinant();
+    using Spin = SlaterDeterminant::Spin;
+    const auto& occ = det.occupations(Spin::alpha);
+    for (std::size_t i = 0; i < occ.size(); ++i)
+    {
+        if (occ(i) != (i < static_cast<std::size_t>(det.n_electrons(Spin::alpha)) ? 1. : 0.))
+            throw std::invalid_argument("CCSD(T) forces require integer Aufbau occupations");
+    }
+    mf.materialize_eri_();
+    typename Loop::Hold hold(*this, mf.integral_view_(), det, mf.energy());
+    double norm = 0;
+    const auto cc = walk_amplitudes(frame, Write::None, prior, max_iter(), &norm);
+    if (loop_->cycle->trivial)
+    {
+        mf.compute_gradient_(frame, true);
+        return mf.last_grad_;
+    }
+    internal::TriplesResponse response;
+    const double correction = loop_->cycle->triples(&response);
+    const auto n = occ.size();
+    auto density = loop_->density(frame, *this, xt::eye<double>(n), &response);
+    return internal::ccsd_t_gradient(frame, mf.integral_view_(), det, std::move(density), response,
+                                     cc.e_tot + correction);
+}
+
+template <typename Method>
+GradientResult CCSD<Method>::compute_forces(Frame& frame, Write write, cpu::Context* nested, bool triples)
 {
     if (pno_threshold_)
         throw std::invalid_argument("PNO-CCSD supports ground-state energies only");
@@ -1304,13 +1676,20 @@ GradientResult CCSD<Method>::compute_forces(Frame& frame, Write write, cpu::Cont
                                     "orbital propagator");
     }
     const PriorEnergy prior = capture(frame);
-    drive_converged(mf, frame, nullptr, "CCSD::calc_forces");
-    mf.materialize_eri_();
-    const CCSDResult ccsd = solve_amplitudes(frame, Write::None, prior, max_iter(), nested);
     GradientResult gr;
     if constexpr (std::is_same_v<Method, RHF>)
     {
-        gr = GradientResult{FromHartreeBohr{}, differentiate_(frame), ccsd.e_tot};
+        if (triples)
+        {
+            gr = triples_gradient_(frame, prior);
+        }
+        else
+        {
+            drive_converged(mf, frame, nullptr, "CCSD::calc_forces");
+            mf.materialize_eri_();
+            const CCSDResult ccsd = solve_amplitudes(frame, Write::None, prior, max_iter(), nested);
+            gr = GradientResult{FromHartreeBohr{}, differentiate_(frame), ccsd.e_tot};
+        }
     }
     else
     {
@@ -1341,11 +1720,11 @@ GradientResult CCSD<Method>::compute_forces(Frame& frame, Write write, cpu::Cont
 }
 
 template <typename Method>
-GradientResult CCSD<Method>::calc_forces(Frame& frame)
+GradientResult CCSD<Method>::calc_forces(Frame& frame, bool triples)
 {
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return calc_forces(native); });
-    return compute_forces(frame, Write::Overwrite, nullptr);
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return calc_forces(native, triples); });
+    return compute_forces(frame, Write::Overwrite, nullptr, triples);
 }
 
 template <typename Method>
@@ -1371,7 +1750,6 @@ BigInt CCSD<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, Big
     // Only the completed UCCSD solve may publish an energy.
     using ReferenceFrame = std::conditional_t<std::is_same_v<Method, UHF>, const Frame, Frame>;
     drive_converged(mf, static_cast<ReferenceFrame&>(frame), nullptr, "CCSD::calc_energy");
-    mf.materialize_eri_();
     const int cap = budget > 0 ? ATV::detail::iteration_cap(budget) : max_iter();
     solve_amplitudes(frame, Write::Accumulate, prior, cap, &ctx);
     return executed_;
@@ -1380,33 +1758,39 @@ BigInt CCSD<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, Big
 template <typename Method>
 EOMEECCSDResult CCSD<Method>::eom_ee_ccsd(Frame& frame, int n_states)
 {
-    if (pno_threshold_)
-        throw std::invalid_argument("PNO-CCSD supports ground-state energies only");
-    if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return eom_ee_ccsd(native, n_states); });
-    Method& mf = *mf_;
-    refuse_ks(mf.method_, "CCSD::eom_ee_ccsd");
-    if (mf.spin_ != SpinType::Restricted)
+    if constexpr (!std::is_same_v<Method, RHF>)
     {
-        throw std::invalid_argument("CCSD::eom_ee_ccsd: closed-shell RHF reference only — EOM-EE "
-                                    "singlet is not a UHF / ROHF / GHF entry (no fallback). Use RHF.");
-    }
-    if constexpr (std::is_same_v<Method, UHF>)
-    {
-        throw std::invalid_argument("CCSD::eom_ee_ccsd requires RHF");
+        throw std::invalid_argument("CCSD::eom_ee_ccsd requires closed-shell RHF");
     }
     else
     {
-        if (frozen_ != 0)
-            throw std::invalid_argument("CCSD::eom_ee_ccsd: needs frozen=0 (all electrons correlated)");
+        auto& mf = *mf_;
+        refuse_ks(mf.method_, "CCSD::eom_ee_ccsd");
+        require_eom_reference(*this, mf, "EOM-EE");
+        if (n_states < 1)
+            throw std::invalid_argument("EOM-EE requires a positive root count");
+        if (units::needs_conversion(frame, "electronic"))
+        {
+            return units::evaluate_in(frame, "electronic",
+                                      [&](Frame& native) { return eom_ee_ccsd(native, n_states); });
+        }
+        const auto prior = capture(frame);
         drive_converged(mf, frame, nullptr, "CCSD::eom_ee_ccsd");
+        const auto& det = mf.determinant();
+        const auto& eps = det.orbital_energies(SlaterDeterminant::Spin::alpha);
+        const int occupied = det.n_electrons(SlaterDeterminant::Spin::alpha);
+        if (n_states > internal::EomEeSinglet::dimension(occupied, static_cast<int>(eps.size()) - occupied))
+            throw std::invalid_argument("Too many EOM-EE singlet states");
         mf.materialize_eri_();
-        typename Loop::Hold hold(*this, mf.integral_view_(), mf.determinant(), mf.energy());
-        const auto ground = walk_amplitudes(frame, Write::None, {}, max_iter());
-        return eom_ee_ccsd_energies(
-            spin_orbital_solution(*loop_->cycle, mf.determinant().orbital_energies(SlaterDeterminant::Spin::alpha),
-                                  ground),
-            n_states);
+        typename Loop::Hold hold(*this, mf.integral_view_(), det, mf.energy());
+        const auto& cycle = *loop_->cycle;
+        const auto ground = walk_amplitudes(frame, Write::None, prior, max_iter());
+        auto result = internal::EomEeSinglet(cycle.eri, cycle.t1, cycle.t2, eps).solve(n_states);
+        result.e_corr_ha = ground.e_corr;
+        result.e_ccsd_ha = ground.e_tot;
+        result.ccsd_iterations = ground.iterations;
+        store_energy(frame, ground.e_tot * units::kHartreeInEv, Write::Overwrite, prior);
+        return result;
     }
 }
 
@@ -1433,48 +1817,69 @@ template <typename Method>
 template <class Result>
 Result CCSD<Method>::charged(Frame& frame, int n_states, std::optional<int> core)
 {
-    if (pno_threshold_)
-        throw std::invalid_argument("PNO-CCSD supports ground-state energies only");
-    if constexpr (!std::is_same_v<Method, RHF>)
+    constexpr bool unrestricted = std::is_same_v<Method, UHF>;
+    if constexpr (!std::is_same_v<Method, RHF> && !unrestricted)
     {
         throw std::invalid_argument("Charged EOM requires a closed-shell RHF reference");
     }
     else
     {
-        if (core.value_or(1) < 1 || n_states < 1 || frozen_ != 0)
-            throw std::invalid_argument("Charged EOM requires positive counts and all-electron CCSD");
         auto& mf = *mf_;
-        if (mf.periodic() || mf.density_fitting() != RI::None || mf.coulomb() != Coulomb::Direct || !mf.ecp().empty())
-        {
-            throw std::invalid_argument("Charged EOM requires molecular all-electron RHF with exact "
-                                        "integrals");
-        }
+        require_eom_reference(*this, mf, "Charged EOM");
+        if (core.value_or(1) < 1 || n_states < 1)
+            throw std::invalid_argument("Charged EOM requires positive counts");
         if (units::needs_conversion(frame, "electronic"))
         {
             return units::evaluate_in(frame, "electronic",
                                       [&](Frame& native) { return charged<Result>(native, n_states, core); });
         }
         const auto prior = capture(frame);
-        drive_converged(mf, frame, nullptr, "CCSD charged EOM");
+        using ReferenceFrame = std::conditional_t<unrestricted, const Frame, Frame>;
+        drive_converged(mf, static_cast<ReferenceFrame&>(frame), nullptr, "CCSD charged EOM");
+        if (mf.integral_view_().has_ecp)
+            throw std::invalid_argument("Charged EOM requires all-electron orbitals");
         mf.materialize_eri_();
         typename Loop::Hold hold(*this, mf.integral_view_(), mf.determinant(), mf.energy());
         const auto& cycle = *loop_->cycle;
         constexpr bool ip = std::is_same_v<Result, EOMIPCCSDResult>;
-        const int pairs = ip ? cycle.no : cycle.nv;
-        const int active = core.value_or(pairs);
-        const ATV::scf::internal::IpAdcSpace space(pairs, ip ? cycle.nv : cycle.no, active);
-        if (n_states > space.dimension())
-            throw std::invalid_argument("Too many charged EOM states");
-        const auto ground = walk_amplitudes(frame, Write::None, prior, max_iter());
-        const auto& eps = mf.determinant().orbital_energies(SlaterDeterminant::Spin::alpha);
-        Result result;
-        if constexpr (ip)
+        int active = 0;
+        if constexpr (unrestricted)
         {
-            result = internal::CvsEomIp(cycle.eri, cycle.t1, cycle.t2, eps, active).solve(n_states);
+            using Operator = std::conditional_t<ip, internal::UeomIp, internal::UeomEa>;
+            Operator::check_count(cycle.solution, n_states);
         }
         else
         {
-            result = internal::EomEa(cycle.eri, cycle.t1, cycle.t2, eps).solve(n_states);
+            const int pairs = ip ? cycle.no : cycle.nv;
+            active = core.value_or(pairs);
+            const ATV::scf::internal::IpAdcSpace space(pairs, ip ? cycle.nv : cycle.no, active);
+            if (n_states > space.dimension())
+                throw std::invalid_argument("Too many charged EOM states");
+        }
+        const auto ground = walk_amplitudes(frame, Write::None, prior, max_iter());
+        Result result;
+        if constexpr (unrestricted)
+        {
+            if constexpr (ip)
+            {
+                result = internal::UeomIp::solve(cycle.solution, n_states);
+            }
+            else
+            {
+                result = internal::UeomEa(cycle).solve(n_states);
+            }
+        }
+        else
+        {
+            const auto& eps = mf.determinant().orbital_energies(SlaterDeterminant::Spin::alpha);
+            if constexpr (ip)
+            {
+                result = internal::CvsEomIp(cycle.eri, cycle.t1, cycle.t2, eps, active).solve(n_states);
+            }
+            else
+            {
+                result = internal::EomEa(cycle.eri, cycle.t1, cycle.t2, eps).solve(n_states);
+            }
         }
         result.e_corr_ha = cycle.e_corr;
         result.e_ccsd_ha = ground.e_tot;
@@ -1501,6 +1906,8 @@ EOMSFCCSDResult CCSD<Method>::eom_sf_ccsd(Frame& frame, int n_states, const SCFI
     }
     else
     {
+        if (mf.density_fitting() != RI::None || mf.coulomb() == Coulomb::RI)
+            throw std::invalid_argument("EOM-SF-CCSD requires exact integrals");
         drive_converged(mf, frame, guess, "CCSD::eom_sf_ccsd");
         mf.materialize_eri_();
         typename Loop::Hold hold(*this, mf.integral_view_(), mf.determinant(), mf.energy());

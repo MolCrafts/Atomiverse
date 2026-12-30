@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <spdlog/fmt/fmt.h>
 #include <stdexcept>
 #include <vector>
@@ -22,6 +23,7 @@
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/gfn1_tables.h"
+#include "atomiverse/cpu/semiempirical/basis_data/xtb_units.h"
 #include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
 #include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
@@ -409,8 +411,28 @@ GFN1::GFN1(int charge, int multiplicity, double electronic_temperature)
     electronic::internal::Gfn1Fermi::width(electronic_temperature);
 }
 
+double GFN1::last_homo_lumo_gap() const
+{
+    if (n_alpha_ == 0 || n_alpha_ >= orbital_energies_.size())
+        return std::numeric_limits<double>::quiet_NaN();
+    return orbital_energies_[n_alpha_] - orbital_energies_[n_alpha_ - 1];
+}
+
+void GFN1::clear_results_()
+{
+    Semiempirical::clear_results_();
+    mutable_scc_iterations_() = 0;
+    orbital_energies_.clear();
+    occupations_.clear();
+    n_alpha_ = 0;
+    electron_count_ = 0;
+    entropy_ = 0;
+    scc_residual_ = 0;
+}
+
 void GFN1::build(const BuildContext& ctx)
 {
+    clear_results_();
     (void)gpw::d3_molecular_reference();
     auto& f = ctx.frame;
     const int n = f.nlocal();
@@ -451,6 +473,7 @@ void GFN1::build(const BuildContext& ctx)
     w.grad_ha_bohr.resize(n);
     w.forces.resize(n);
     occupations_.reserve(w.thermal.sys.n_ao);
+    orbital_energies_.reserve(w.thermal.sys.n_ao);
     mutable_charges_().reserve(n);
     auto* host = ctx.runtime.exec.runtime;
     if (!host)
@@ -489,7 +512,14 @@ void GFN1::launch(const LaunchContext& ctx)
     internal_energy_ = work_->evaluate(ctx, *this, do_f);
     auto& thermal = work_->thermal;
     const auto& out = thermal.out;
+    // Only a full diagonalization can pass SccResidual. The eigenvalues
+    // include the virtual levels even when only occupied vectors were transformed.
     occupations_ = thermal.filling->occupations();
+    n_alpha_ = thermal.sys.n_occ + thermal.sys.unpaired;
+    orbital_energies_.resize(thermal.energies.size());
+    constexpr double ev_per_hartree = 1. / basis_data::kXtbEvInHartree;
+    for (std::size_t i = 0; i < orbital_energies_.size(); ++i)
+        orbital_energies_[i] = thermal.energies[i] * ev_per_hartree;
     auto& charges = mutable_charges_();
     charges.resize(n_at);
     for (int i = 0; i < n_at; ++i)

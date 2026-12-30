@@ -2,7 +2,10 @@
 
 #include "atomiverse/cpu/scf/internal/ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/correlation_controls.h"
+#include "atomiverse/cpu/scf/internal/df_uccsd.h"
 #include <array>
+#include <optional>
+#include <utility>
 
 namespace ATV::cpu::scf::internal
 {
@@ -17,7 +20,8 @@ struct UccsdCycle
         double denominator;
     };
 
-    UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, double reference, int diis_history);
+    UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, double reference, int diis_history,
+               const RealMatrix* fit = nullptr);
     void update();
     void mix();
     void energy();
@@ -27,12 +31,34 @@ struct UccsdCycle
     bool trivial = false;
 
     std::vector<Excitation> excitations;
-    xt::xtensor<double, 2> Fvv, Foo, Fme;
-    xt::xtensor<double, 4> tau, tau_h, Wmnij, Wabef, ladder, left, right, ring, interaction;
+    xt::xtensor<double, 2> Fvv, Foo, Fme, Fvv_doubles, Foo_doubles;
+    xt::xtensor<double, 4> tau, tau_h, ring;
+
+    // Rows (m,e) of W have fixed spin(m) - spin(e). T2 couples
+    // opposite transfers, whose dimensions can differ for a UHF reference.
+    struct RingSector
+    {
+        std::vector<std::pair<int, int>> pairs;
+        xt::xtensor<double, 2> interaction, bare, dressed, doubles, singles, product;
+    };
+    std::array<RingSector, 3> sectors{};
+    xt::xtensor<double, 2> hole_term, particle_term;
+    std::vector<double> singles_in, singles_out;
+
+    // Independent occupied and virtual pairs in the order of the doubles.
+    struct Ladder
+    {
+        std::vector<std::pair<int, int>> holes, particles;
+        std::size_t offset;
+        xt::xtensor<double, 2> integrals, tau, Wmnij, Wabef;
+    };
+    std::array<Ladder, 3> ladders{}; // alpha-alpha, beta-beta, alpha-beta
+    std::vector<double> ladder;
     static constexpr int depth = AmplitudeIteration::max_diis_history;
     int history; ///< Vectors in the extrapolation, 1 without DIIS.
     int count = 0;
     std::array<std::vector<double>, depth> amplitudes, errors;
     double gram[depth][depth]{};
+    std::optional<DfUccsd> fitted_;
 };
 } // namespace ATV::cpu::scf::internal

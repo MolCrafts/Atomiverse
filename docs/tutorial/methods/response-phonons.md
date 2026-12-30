@@ -55,8 +55,13 @@ result = driver.run(unit)
 
 path = atv.vibration.PhononDispersion()
 path.set_qfrac([[q, 0, 0] for q in (0, 1 / 8, 1 / 4, 1 / 2)])
-bands = path.compute(result, unit)
+bands = path.compute(result, unit, with_modes=True)
 print(bands.frequencies_cm)
+D, V = bands.dynamical_matrices, bands.normal_modes
+print(D.shape, V.shape)  # both (4, 6, 6)
+# At q = (1/4, 0, 0), check that the mode columns diagonalize D.
+diagonal = V[2].conj().T @ D[2] @ V[2]
+np.testing.assert_allclose(diagonal, np.diag(diagonal.diagonal()), atol=1e-14)
 
 # Supplied IFCs for the same basis in a two-cell periodic spring ring.
 row = [4.5, -2.0, 0.0, -2.0]
@@ -69,7 +74,10 @@ print(path.compute(modes, unit).frequencies_cm)
 
 Configure the driver before the first run. Repeats default to one on each
 axis. The chain uses `LJCut` (ε in eV, σ and cutoff in Å).
-Mass weighting uses IUPAC-2013 masses from `atomic_number` (Z = 1–18).
+Both the supercell and the dispersion use isotope-averaged IUPAC 2013
+weights from `atomic_number` (Z = 1–42, 44–60, 62–83 or 90–92).
+They ignore `mass`. An unsupported number raises `ValueError`. Check that
+the evaluator also has parameters for the elements in the unit cell.
 The input frame stays unchanged. Pass the same unit cell and atom order to
 `compute` each time you reuse the force constants.
 
@@ -95,6 +103,36 @@ points, the Fourier phase uses the signed lattice translation giving the
 shortest separation between the two basis sites. Equally short images
 share the force constant equally. A finite supercell cannot distinguish
 more distant copies, so check convergence by increasing the repeats.
+
+### Complex polarizations along a path
+
+By default, `path.compute(result, unit)` returns frequencies and leaves
+`dynamical_matrices` and `normal_modes` as `None`. With `with_modes=True`,
+both are independent `complex128` arrays of shape `(Q, 3*n, 3*n)`.
+At each point `i`, `D[i]` is the Hermitian mass-weighted dynamical matrix
+in Hartree/Bohr²/amu. Rows follow unit atoms in frame order, then x, y, z.
+The dimensionless columns `V[i, :, j]` are orthonormal and correspond to
+`frequencies_cm[i, j]` in ascending order. Negative wavenumbers indicate
+negative eigenvalues. This ordering can change the character of branch
+`j` at a crossing.
+
+The phase is \(\exp(+2\pi i\,\mathbf q\cdot\mathbf R)\) for integer
+cell translation \(\mathbf R\), with no basis offset in the exponent.
+For a Cartesian displacement pattern, divide each atom's three components
+by the square root of its mass in amu, multiply by the cell phase and take
+the real part. An overall phase is arbitrary. Within a degenerate group,
+compare the projector \(V_g V_g^\dagger\) formed from all its columns,
+since any unitary rotation of them describes the same modes.
+
+The solver diagonalizes the Hermitian part of the Fourier sum once for
+each distinct pair \(\{\mathbf q,-\mathbf q\}\). Real force constants
+give \(D(-\mathbf q)=D(\mathbf q)^*\), where the star denotes elementwise
+complex conjugation. The opposite point therefore has the same frequencies
+and conjugate polarizations. Only exact matches share a solve, and the
+results follow the input order, including repeated points.
+Requesting both arrays adds \(2Q(3n)^2\) complex numbers to the result.
+The ordinary path omits the nonanalytic LO–TO term. For polar insulators
+see [Directional limits at Gamma](#directional-limits-at-gamma).
 
 ### Harmonic crystal thermodynamics
 
@@ -188,6 +226,61 @@ result.acoustic_sum_rule)` to select the same behavior.
 The archived Si cases and the analytic chain derivation are in
 [`response/phonons/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/phonons/REFERENCE.md).
 
+### Plane-wave forces in Python
+
+With VIB and PW enabled, run this example from the repository root. It
+doubles the first primitive lattice vector of diamond silicon. Each of
+the 12 Cartesian coordinates of the four-atom cell gets two independent
+force calculations at ±0.001 Å with the lattice fixed.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+a = 5.43
+cell = (np.ones((3, 3)) - np.eye(3)) * (a / 2)
+unit = molpy.Frame()
+unit.meta["units_style"] = "metal"
+unit.box = molpy.Box(molpy.core.Cell.matrix(cell.tolist()))
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([0.0, a / 4]))
+atoms.insert("atomic_number", np.array([14, 14], dtype=np.uint32))
+atoms.insert("mass", np.full(2, 28.085))
+unit["atoms"] = atoms
+
+si = atv.pw.UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
+pw = atv.pw.PW(potentials=[si], ecut_ry=20, ecutrho_ry=80, xc="PZ81")
+pw.set_grid([64, 32, 32])
+pw.set_mixing(0.5)
+pw.set_max_iter(200)
+pw.set_convergence(1e-12)
+driver = atv.vibration.Phonon(2, 1, 1)
+driver.set_evaluator(pw)
+result = driver.run(unit)
+print(result.frequencies)
+```
+
+The driver keeps the evaluator alive. Configure both before the first
+run and leave the evaluator idle while the driver uses it. PW needs a
+periodic box and no neighbor list. If more than one potential describes
+one element, supply zero-based `pw_species` indices as a uint64 atom
+column. The driver repeats those indices with the basis. Mass weighting
+uses the same IUPAC 2013 weights as the supercell calculation above.
+
+Choose the electronic k points and FFT grid for the **expanded cell**.
+The grid above doubles along the replicated direction. Every displaced
+SCF must converge or the run raises an exception and leaves the input
+unchanged. Force noise is amplified by the inverse displacement, so check
+the spectrum against tighter SCF thresholds, larger cutoffs, denser k
+meshes and larger supercells before interpreting soft modes.
+
+The example returns a 12 by 12 Hessian in eV/Å² and 12 signed wavenumbers
+in cm⁻¹ at supercell Γ. They include translations and modes folded from
+the primitive zone boundary. This coarse electronic Γ-only example has
+two negative wavenumbers, which denote imaginary frequencies.
+
 ### Directional limits at Gamma
 
 In a 3D insulating crystal, a longitudinal polarization creates a macroscopic
@@ -228,8 +321,8 @@ limits = path.gamma_frequencies_cm(
 print(limits[:, 3:])  # two optical triplets in cm⁻¹
 ```
 
-Supply one Born tensor per unit atom in the original order (atomic numbers
-1–18). In elementary charges, \(Z_{\kappa,\alpha\beta}=\Omega\,\partial
+Supply one Born tensor per unit atom in the original order.
+In elementary charges, \(Z_{\kappa,\alpha\beta}=\Omega\,\partial
 P_\alpha/\partial u_{\kappa\beta}\) has polarization along rows and
 displacement along columns. Use the symmetric positive definite **relative
 electronic** permittivity \(\epsilon_\infty\). All vectors and tensors are
@@ -301,7 +394,7 @@ bands = path.compute_from_cartesian(unit, supercell, hessian, 2, 1, 1, hessian_u
 print(bands.frequencies_cm)
 ```
 
-Supply periodic frames with nonsingular cells and `atomic_number` (Z = 1–18).
+Supply periodic frames with nonsingular cells and `atomic_number`.
 The method uses IUPAC-2013 masses from these numbers. For a unit cell
 with n atoms, repeat its lattice columns by the positive integers
 `na, nb, nc`. Number the supercell atoms from zero as
@@ -360,8 +453,8 @@ print(result.hessian.shape, bands.frequencies_cm[:, -1])
 
 The interaction cutoff is 3.77118 Å. The 0.3 Å skin is additional, and
 the list is checked at every displacement. Use `threebody=False` only to
-study the pair term alone. Phonon masses come from atomic numbers 1–18,
-giving Si 28.085 u and excluding GaN.
+study the pair term alone. The mass table gives Si 28.085 u and also
+includes Ga (69.723 u) and N (14.007 u).
 
 The 64-atom Hessian has shape `(192, 192)`. Each fractional q point in
 the conventional reciprocal basis has 24 branches. The highest Γ mode
@@ -415,7 +508,7 @@ Forces on Frame remain eV/Å during the FD loop.
 | SW parameters | Stillinger & Weber, *Phys. Rev. B* **31**, 5262 (1985) |
 | FD step \(h\) | \(10^{-3}\) Å (`kHessianStepAngstrom`) |
 | Neighbor | always-rebuild (`check=false`), cutoff \(a\sigma\) |
-| Masses | IUPAC-2013 via `cpu::vib::mass_amu(Z)` (regression mass 28.0855 amu) |
+| Masses | Si lookup 28.085 u via `cpu::vib::mass_amu(Z)`. The historical input used 28.0855 u. |
 | `Phonon` factors | \(n_a=n_b=n_c=1\) on the already-built supercell (Γ of that cell) |
 
 Fractional diamond sites are tiled over \(2^3\) conventional 8-atom cells;
@@ -501,8 +594,8 @@ D_{\alpha\beta}(\kappa\kappa';\mathbf{q})
   = \frac{1}{\sqrt{m_\kappa m_{\kappa'}}}
     \sum_{\ell'}
     \Phi_{\alpha\beta}(0\kappa,\,\ell'\kappa')
-    \,e^{i\mathbf{q}\cdot\mathbf{R}_{\ell'}}
-  \qquad[\mathrm{a.u.}].
+    \,e^{2\pi i\mathbf{q}\cdot\mathbf{R}_{\ell'}}
+  \qquad[\mathrm{Hartree}/(\mathrm{Bohr}^2\,\mathrm{amu})].
 \]
 
 Branches at each \(\mathbf{q}\) are sorted ascending. \(\mathbf{q}\) is given

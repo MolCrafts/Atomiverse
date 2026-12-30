@@ -99,7 +99,7 @@ Repulsion repulsion(double gap, const IonLigand& p)
 template <std::size_t N>
 struct ShapeBlock
 {
-    double energy;
+    double energy = 0;
     Shape<N> gradient{};
     std::array<double, N * N> hessian{};
 

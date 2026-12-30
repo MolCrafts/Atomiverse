@@ -16,6 +16,7 @@
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/gpw/internal/mbd_dispersion.h"
 
+#include "support/mbd_trimer.h"
 using ATV::cpu::gpw::mbd_rsscs_pbe;
 using ATV::cpu::gpw::internal::mbd_rsscs_energy;
 
@@ -119,4 +120,39 @@ TEST(MbdDispersion, MbdRsscsPbeRejectsInvalidPositions)
     const double cell[3]{8, 8, 8};
     invalid_pos[0][0] = std::numeric_limits<double>::quiet_NaN();
     EXPECT_THROW(mbd_rsscs_pbe(z, invalid_pos, cell, false), std::runtime_error);
+}
+
+TEST(MbdDispersion, MbdRsscsEnergyDifferentiatesScreeningAndVolumeScaling)
+{
+    const std::vector<int> z{8, 1, 1, 8, 1, 1, 8, 1, 1};
+    for (const auto& pin : atv_test::Reference::load<std::array<atv_test::MbdTrimer, 2>>("molecular_mbd_forces"))
+    {
+        ATV::cpu::gpw::internal::MbdDerivatives partials;
+        const double energy = mbd_rsscs_energy(z, {pin.xyz.begin(), pin.xyz.end()}, nullptr, false, .83, 6,
+                                               {pin.volume.begin(), pin.volume.end()}, nullptr, nullptr, &partials);
+        EXPECT_NEAR(energy, pin.energy, 1e-8);
+        for (std::size_t i = 0; i < z.size(); ++i)
+        {
+            EXPECT_NEAR(partials.adjoint[i], pin.adjoint[i], 1e-8);
+            for (int d = 0; d < 3; ++d)
+            {
+                EXPECT_NEAR(-partials.gradient[i][d], pin.fixed[i][d], 1e-8);
+                for (const auto& fixed : pin.fixed_fd)
+                    EXPECT_NEAR(-partials.gradient[i][d], fixed[i][d], 2e-6);
+            }
+        }
+    }
+}
+
+TEST(MbdDispersion, MbdRsscsEnergyRejectsUnstableModesBeforeDifferentiation)
+{
+    // libMBD 0.16.0 rsscs, beta=.05, a=6, 15 nodes. Half-scale OHH
+    // from the first molecular TS dimer in Bohr has three negative modes.
+    ATV::cpu::gpw::internal::MbdDerivatives partials;
+    EXPECT_THROW(mbd_rsscs_energy({8, 1, 1}, {{0, 0, 0}, {.86, .14, .215}, {-.34, .83, -.23}}, nullptr, false, .05, 6,
+                                  {.28265308500306546, .38946966823297374, .3441629368290025}, nullptr, nullptr,
+                                  &partials),
+                 std::runtime_error);
+    EXPECT_TRUE(partials.gradient.empty());
+    EXPECT_TRUE(partials.adjoint.empty());
 }

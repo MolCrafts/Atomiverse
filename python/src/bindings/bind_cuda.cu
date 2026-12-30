@@ -338,13 +338,7 @@ void bind_cuda_lj_cut(nb::class_<Handle>& cls)
             self.require_configurable();
             if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
                 self.require_pair_compatible();
-            auto lj = p.typed() ? cuda::PairLJCut{p.coeffs, p.cutoff} : cuda::PairLJCut{p.epsilon, p.sigma, p.cutoff};
-            if (!p.r4.empty())
-                lj.set_r4_attraction(p.r4);
-            lj.set_special_bonds(p.s12, p.s13, p.s14);
-            lj.set_energy_shift(p.energy_shift);
-            lj.set_tail_correction(p.tail);
-            self.driver.set_evaluator(std::move(lj));
+            self.driver.set_evaluator(cpu::task::internal::make_pair_lj_cut<cuda::PairLJCut>(p));
             if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
                 self.has_pair = true;
         },
@@ -391,15 +385,7 @@ void bind_cuda_classical(nb::class_<Handle>& cls)
         "set_evaluator",
         [](Handle& self, const cpu::task::PairLJCutCoulLongParams& p) {
             self.require_configurable();
-            // Fused typed LJ + Ewald real space; pairs with KSpacePME.
-            auto pair = cuda::PairLJCutCoulLong{p.coeffs, p.alpha, p.cutoff};
-            pair.set_special_bonds(p.lj12, p.lj13, p.lj14, p.c12, p.c13, p.c14);
-            pair.set_energy_shift(p.energy_shift);
-            pair.set_force_switch(p.switch_inner);
-            pair.set_tail_correction(p.tail);
-            if (!p.r4.empty())
-                pair.set_r4_attraction(p.r4);
-            self.driver.set_evaluator(std::move(pair));
+            self.driver.set_evaluator(cpu::task::internal::make_pair_lj_cut_coul_long<cuda::PairLJCutCoulLong>(p));
         },
         nb::arg("evaluator"));
     cls.def(
@@ -451,6 +437,8 @@ void bind_cuda_classical(nb::class_<Handle>& cls)
         "set_evaluator",
         [](Handle& self, const cpu::task::KSpaceEwaldParams& p) {
             self.require_configurable();
+            if (p.slab_factor)
+                throw nb::value_error("Slab Ewald requires local CPU Evaluate or MD");
             // FFT-free reciprocal half; same alpha as the paired CoulLong.
             self.driver.set_evaluator(cuda::KSpaceEwald{p.alpha, p.accuracy});
         },
@@ -1216,6 +1204,8 @@ void bind_cuda(nb::module_& m)
             "set_integrator",
             [](CudaMdHandle& self, const ATV::md::NvtSllodSpec& p) {
                 self.require_configurable();
+                if (p.psllod)
+                    throw std::invalid_argument("NvtSllod: use CPU MD for psllod=True");
                 self.driver.set_integrator(
                     cuda::md::NvtSllod{p.temperature_K, p.tau, p.dt, p.rate, p.direction, p.tchain});
             },
@@ -1533,9 +1523,12 @@ void bind_cuda(nb::module_& m)
                 self.require_configurable();
                 CudaMinimizeHandle::require_compatible(self.has_electronic);
                 self.require_no_pair();
-                cuda::minimizer::AnisotropicCellRelax cell{p.P_target};
+                const auto* scalar = std::get_if<cpu::task::UniformStress>(&p.target);
+                if (!scalar)
+                    throw std::invalid_argument("CUDA AnisotropicCellRelax requires scalar P_target");
+                cuda::minimizer::AnisotropicCellRelax cell{scalar->pressure};
                 cell.set_cell_step(p.alpha0, p.max_scale, p.bulk_mod);
-                cell.set_relaxed_axes(p.relax_x, p.relax_y, p.relax_z);
+                cell.set_relaxed_axes(scalar->axes[0], scalar->axes[1], scalar->axes[2]);
                 self.driver.set_optimizer(std::move(cell));
                 self.plan = CudaMinimizeHandle::Plan::Harmonic;
             },
@@ -1613,8 +1606,12 @@ void bind_cuda(nb::module_& m)
             "add_criterion",
             [](CudaMinimizeHandle& self, const cpu::task::StressConvergedParams& p) {
                 self.require_configurable();
+                if (std::holds_alternative<cpu::StressTarget::Components>(p.target))
+                    throw std::invalid_argument("CUDA StressConverged requires scalar sigma_target");
+                const auto* target = std::get_if<cpu::task::UniformStress>(&p.target);
+                const auto scalar = target ? *target : cpu::task::UniformStress{};
                 self.driver.add_criterion(
-                    cuda::StressConverged{p.sigma_target, p.stol, p.check_x, p.check_y, p.check_z});
+                    cuda::StressConverged{scalar.pressure, p.stol, scalar.axes[0], scalar.axes[1], scalar.axes[2]});
             },
             nb::arg("criterion"))
         .def("run", &CudaMinimizeHandle::run, nb::arg("frame"), nb::arg("max_iter"));

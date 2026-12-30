@@ -14,8 +14,12 @@
 #include <optional>
 #include <vector>
 
+#include <xtensor/core/xtensor_forward.hpp>
+
 namespace ATV::cpu::scf
 {
+template <typename Method>
+class BSE;
 
 /// @brief Diagonal G0W0 quasiparticle energies of a closed-shell RHF reference.
 struct G0W0Result
@@ -96,6 +100,11 @@ class G0W0
     [[nodiscard]] std::vector<double> solve_cd(const std::vector<int>& orbitals) const;
 
   private:
+    friend class BSE<Method>;
+    // Retain the MO tensor for singlet screening. Only (ia|pq) with p > q
+    // is scratch for transition densities and cannot be read as an integral.
+    [[nodiscard]] G0W0Result spectral_(xt::xtensor<double, 4>& eri) const;
+
     const Method* mf_;
     bool linearized_;
     int nw_ = 100;

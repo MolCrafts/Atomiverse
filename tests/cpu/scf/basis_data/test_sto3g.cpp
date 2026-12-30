@@ -17,7 +17,8 @@ TEST(Sto3g, Sto3gMatchesRawShellsFromFluorineThroughArgon)
     for (std::size_t z = 9; z < table.size(); ++z)
     {
         SCOPED_TRACE(z);
-        std::size_t number{}, count{};
+        std::size_t number{};
+        std::size_t count{};
         int nao{};
         pin(number, nao, count);
         ASSERT_EQ(number, z);
@@ -34,7 +35,8 @@ TEST(Sto3g, Sto3gMatchesRawShellsFromFluorineThroughArgon)
             ASSERT_EQ(shell.coeff.size(), 3U);
             for (std::size_t i = 0; i < shell.alpha.size(); ++i)
             {
-                double exponent{}, coefficient{};
+                double exponent{};
+                double coefficient{};
                 pin(exponent, coefficient);
                 EXPECT_EQ(shell.alpha[i], exponent);
                 EXPECT_EQ(shell.coeff[i], coefficient);

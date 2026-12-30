@@ -644,18 +644,15 @@ void DFTB3::set_hubbard_derivatives(const std::array<double, 96>& derivatives_ha
     hubbard_du_ha_ = derivatives_ha;
 }
 
-void DFTB3::launch(const LaunchContext& ctx)
-{
-    evaluate_(ctx.frame, ctx.forces_requested, true, ctx.runtime.exec.runtime);
-}
+void DFTB3::launch(const LaunchContext& ctx) { evaluate_(ctx.frame, ctx.forces_requested, &ctx); }
 
 ATV::electronic::EnergyResult DFTB3::calc_energy(Frame& frame)
 {
-    evaluate_(frame, false, false, nullptr);
+    evaluate_(frame, false, nullptr);
     return result_();
 }
 
-void DFTB3::calc_forces(Frame& frame) { evaluate_(frame, true, false, nullptr); }
+void DFTB3::calc_forces(Frame& frame) { evaluate_(frame, true, nullptr); }
 
 const std::array<double, 96>& DFTB3::require_derivatives_(const Frame& f) const
 {
@@ -684,15 +681,17 @@ const std::array<double, 96>& DFTB3::require_derivatives_(const Frame& f) const
     return table;
 }
 
-void DFTB3::evaluate_(Frame& f, bool want_forces, bool accumulate, Runtime* host)
+void DFTB3::evaluate_(Frame& f, bool want_forces, const LaunchContext* launch_ctx)
 {
+    const bool accumulate = launch_ctx != nullptr;
+    auto* host = launch_ctx ? launch_ctx->runtime.exec.runtime : nullptr;
     if (sk_set_ != DftbSkSet::ThreeOb && units::needs_conversion(f, "electronic"))
     {
         units::evaluate_in(f, "electronic", [&](Frame& native) {
             std::optional<Runtime::ScopedFrame> binding;
             if (host)
                 binding.emplace(*host, native);
-            evaluate_(native, want_forces, accumulate, host);
+            evaluate_(native, want_forces, launch_ctx);
         });
         accept_results_(f);
         return;
@@ -711,7 +710,7 @@ void DFTB3::evaluate_(Frame& f, bool want_forces, bool accumulate, Runtime* host
     };
     if (sk_set_ == DftbSkSet::ThreeOb)
     {
-        publish_energy(molecular(f, derivatives, want_forces, accumulate));
+        publish_energy(molecular(f, derivatives, want_forces, launch_ctx));
         accept_results_(f);
         return;
     }

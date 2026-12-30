@@ -40,6 +40,13 @@ G0W0<Method>::G0W0(const Method& mf, bool linearized) : mf_(&mf), linearized_(li
 template <typename Method>
 G0W0Result G0W0<Method>::run() const
 {
+    xt::xtensor<double, 4> eri;
+    return spectral_(eri);
+}
+
+template <typename Method>
+G0W0Result G0W0<Method>::spectral_(xt::xtensor<double, 4>& eri) const
+{
     const Method& mf = *mf_;
     if (!mf.has_result())
         throw std::runtime_error("G0W0::run: no SCF result — call calc_energy(frame) first");
@@ -80,7 +87,7 @@ G0W0Result G0W0<Method>::run() const
     // full MO integrals needed below for sqrt(D) [D + 4(ia|jb)] sqrt(D),
     // without forming exchange or X-Y.
     const auto pack = mf.integral_view_();
-    auto eri = pack.ERI.size() ? ao2mo_full(pack.ERI, C, n_mo) : ao2mo_full(pack.eri_working(), C, n_mo);
+    eri = pack.ERI.size() ? ao2mo_full(pack.ERI, C, n_mo) : ao2mo_full(pack.eri_working(), C, n_mo);
     const int nov = n_occ * n_vir;
     RealVector scale = RealVector::from_shape({static_cast<std::size_t>(nov)});
     for (int u = 0; u < nov; ++u)

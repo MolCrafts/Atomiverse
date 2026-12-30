@@ -320,6 +320,71 @@ With `max_iter=2`, the 6-31G energies for the three shifts are approximately
 $-70.8278$, $-73.5396$ and $-74.9856$ Ha respectively. These are
 unconverged energies.
 
+## Fix occupations by molecular symmetry
+
+Use `set_symmetry` to follow a closed-shell state through orbital crossings.
+For example, this water molecule lies in the yz plane. The twofold axis
+is z, so the out-of-plane p orbital belongs to B1. Leave B1 empty and
+put eight electrons in A1. The last pair goes into B2.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+rhf = atv.scf.RHF("6-31G", tol=1e-11, max_iter=200)
+rhf.set_convergence(1e-11, residual=1e-8)
+rhf.set_symmetry("C2v", {"A1": 8, "B1": 0})
+result = rhf.calc_energy(frame)
+assert result.converged
+assert rhf.irrep_populations == {"A1": 8, "B1": 0, "B2": 2}
+print(result.energy_ha, rhf.orbital_irreps)
+occupied = rhf.irrep_projector("A1", occupied_only=True)
+rhf.calc_forces(frame)
+rhf.clear_symmetry()
+```
+
+The group must be one of C1, Ci, Cs, C2, C2h, C2v, D2 or D2h.
+The calculation tries the supplied axes about the molecular centre first.
+For Cs the mirror is xy. For C2, C2h and C2v the twofold axis is z.
+When reorientation is needed, the calculation tests principal axes and
+candidate directions from equivalent sites. It prefers yz for planar
+C2v and xy for planar D2h. Align the input yourself if a higher-symmetry
+molecule admits several choices. A distorted geometry raises an error.
+
+With `rhf.set_symmetry("C2v")`, every pair can choose its irrep.
+A specified count must be even and nonnegative, including zero.
+Each constrained irrep fills its lowest levels first. Remaining pairs
+fill the lowest energies across *unspecified* irreps only. Energy ties
+at nine decimal places in Hartree retain group table order.
+The solver projects each orbit of basis functions with the group
+characters and removes linearly dependent directions within each block.
+It rejects absent irreps or insufficient capacity after filtering.
+
+`symmetry_group` and `irrep_electrons` describe the request.
+`irrep_populations` and `orbital_irreps` report a converged determinant,
+with occupied columns first. The projector acts on AO coefficient vectors
+as $C C^\mathsf{T} S$ for the selected columns, so it need not be symmetric.
+By default it includes virtual orbitals. Changing or clearing the symmetry
+discards the solution and density history. In C++, either operation keeps
+the ASPC settings from `set_predictor()` and starts a new sample history.
+
+Use isolated all-electron RHF with exact Coulomb and exchange and a MINAO
+or Hcore guess. Periodic cells in periodic mode, ECPs, X2C, dispersion,
+embedding, fields, solvent, MOM, SOSCF and Car–Parrinello propagation are
+incompatible. Forces describe the chosen stationary state. A displacement
+that breaks the group cannot be evaluated with the same constraint.
+
 ## Practice plan
 
 Use H₂ in STO-3G at an explicit separation. Check the two-electron count,

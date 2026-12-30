@@ -15,6 +15,34 @@ TEST(Gfn1Filling, ConstructorRejectsInvalidTemperatureAndCapacity)
     EXPECT_THROW(Gfn1Filling(2, 1, 0, std::numeric_limits<int>::max()), std::invalid_argument);
 }
 
+TEST(Gfn1Filling, ResetCountsReusesThermalStorageAndClearsEntropy)
+{
+    Gfn1Filling f(2, 1, Gfn1Filling::HartreeWidth{0.001});
+    const auto* data = f.occupations().data();
+    f.fill({0., 0.});
+    EXPECT_NEAR(f.entropy(), 4 * std::log(2.), 1e-13);
+    f.reset_counts(0, 1);
+    EXPECT_EQ(f.entropy(), 0.);
+    f.fill({0., 0.});
+    // One alpha electron equally distributed on two degenerate levels.
+    EXPECT_NEAR(f.entropy(), 2 * std::log(2.), 1e-13);
+    EXPECT_EQ(f.occupations(), (std::vector<double>{0.5, 0.5}));
+    f.reset_counts(0, 0);
+    EXPECT_EQ(f.active_columns(), 0);
+    EXPECT_EQ(f.ts_eh(), 0.);
+    EXPECT_EQ(data, f.occupations().data());
+}
+
+TEST(Gfn1Filling, ResetCountsRestoresIntegerFillingAndRejectsOverflow)
+{
+    Gfn1Filling f(3, 3, 0);
+    f.reset_counts(1, 1);
+    EXPECT_THROW(f.reset_counts(2, 2), std::invalid_argument);
+    f.fill({-1., 0., 1.});
+    EXPECT_EQ(f.occupations(), (std::vector<double>{2., 1., 0.}));
+    EXPECT_EQ(f.ts_eh(), 0.);
+}
+
 TEST(Gfn1Filling, FillRejectsInvalidSpectrumEvenForIntegerPairs)
 {
     Gfn1Filling f(2, 1, 0);

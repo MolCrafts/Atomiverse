@@ -725,6 +725,24 @@ TEST(XCBuilder, StepMatchesSinglePointValueForUniformDensity)
     }
 }
 
+TEST(XCBuilder, StepScreensWeakTotalGradientsForRoundedRestrictedPbe)
+{
+    GVectorList modes;
+    PWWorkspace ws;
+    configure(ws, modes, 1);
+    modes.explicit_fft_grid = true;
+    ws.rho_G = xt::xarray<Complex>{1e-5, 1.75e-6, 1.75e-6, 0., 0.};
+    XCBuilder builder(true);
+    builder.prepare(ws);
+    builder.step(ws, cpu::xc::XCType::PBE);
+
+    // rho(x) = 1e-5 + 3.5e-6 cos(pi x), x_j = 6j/8 Bohr. Only j=2,6
+    // have |grad rho|² > 1e-10. Sum (336/8) rho_j eps_xc over j=0..7
+    // with PBE (1996), Eqs. 7, 8, 14 and original PW92, setting s=t=0
+    // at the other six points. Dropping all gradients gives -8.40108e-5 Ha.
+    EXPECT_NEAR(ws.E_xc, -8.68365499580469e-5, 1e-12);
+}
+
 TEST(XCBuilder, StepSpinMatchesSinglePointValueForUniformDensity)
 {
     for (auto type : kFunctionals)
@@ -852,6 +870,8 @@ TEST(XCBuilder, StepRejectsMolecularFunctionals)
     XCBuilder builder;
     builder.prepare(ws);
     EXPECT_THROW(builder.step(ws, cpu::xc::XCType::PW92), std::invalid_argument);
+    EXPECT_THROW(builder.step(ws, cpu::xc::XCType::M062X), std::invalid_argument);
+    EXPECT_THROW(builder.step(ws, cpu::xc::XCType::WB97M), std::invalid_argument);
     EXPECT_THROW(builder.step(ws, cpu::xc::XCType::WB97X), std::invalid_argument);
 }
 
@@ -1005,6 +1025,12 @@ TEST(XCBuilder, StepSpinContractsSignedMp1GgaWithOriginalValence)
         qe.prepare(ws);
         qe.configure_spin(method);
         qe.step_spin(ws, type);
+        EXPECT_NEAR(ws.V_xc_spin_G[1][0].real(), -.19279332738966373, 1e-13);
+        method.set_smearing(electronic::Smearing::none);
+        qe.configure_spin(method);
+        qe.step_spin(ws, type);
+        EXPECT_NEAR(ws.E_xc / ws.omega, energy, 1e-13);
+        EXPECT_NEAR(ws.e_xc_int_spin / ws.omega, integral, 1e-13);
         EXPECT_NEAR(ws.V_xc_spin_G[1][0].real(), -.19279332738966373, 1e-13);
     }
 }

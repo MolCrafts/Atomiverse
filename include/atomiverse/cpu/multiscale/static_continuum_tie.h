@@ -25,7 +25,7 @@ inline constexpr MetaKey<double> kStoredEnergy{"stored_energy", true};
 class StaticContinuumTie
 {
   public:
-    /// @param problem Configured axial bar or elastic solid, copied at construction.
+    /// @param problem Axial bar or elastic solid without rigid-plane contact, copied at construction.
     /// @param stiffness Positive spring constant [energy/length²].
     StaticContinuumTie(fem::StaticProblem problem, double stiffness);
 

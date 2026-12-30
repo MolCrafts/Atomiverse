@@ -228,8 +228,24 @@ struct Reader
     }
 };
 
+void write_mix(Writer& w, LJCutMix mix)
+{
+    if (mix > LJCutMix::sixthpower)
+        throw std::invalid_argument("task_codec: invalid LJ mixing rule");
+    w.u8(static_cast<std::uint8_t>(mix));
+}
+
+LJCutMix read_mix(Reader& r)
+{
+    const auto mix = static_cast<LJCutMix>(r.u8());
+    if (mix > LJCutMix::sixthpower)
+        throw std::runtime_error("task_codec: invalid LJ mixing rule");
+    return mix;
+}
+
 void write(Writer& w, const PairLJCutParams& p)
 {
+    (void)p.typed();
     w.f64(p.epsilon);
     w.f64(p.sigma);
     w.f64(p.cutoff);
@@ -240,6 +256,7 @@ void write(Writer& w, const PairLJCutParams& p)
     w.r4_rows(p.r4);
     w.u8(p.tail ? 1 : 0);
     w.u8(p.energy_shift ? 1 : 0);
+    write_mix(w, p.mix);
 }
 
 PairLJCutParams read_pair_lj(Reader& r)
@@ -255,6 +272,8 @@ PairLJCutParams read_pair_lj(Reader& r)
     p.r4 = r.r4_rows();
     p.tail = r.u8() != 0;
     p.energy_shift = r.u8() != 0;
+    p.mix = read_mix(r);
+    (void)p.typed();
     return p;
 }
 void write(Writer& w, const NeighborListParams& p)
@@ -435,7 +454,7 @@ void write(Writer& w, const CoulLongParams& p)
     w.f64(p.s14);
 }
 // Declaration order: rows, alpha, cutoff, six special weights, the shift
-// byte, r^-4 rows, the tail byte — `read_pair_lj_coul_long` reads the same
+// byte, r^-4 rows, tail, switch radius and mixing rule — `read_pair_lj_coul_long` reads the same
 // sequence.
 void write(Writer& w, const PairLJCutCoulLongParams& p)
 {
@@ -452,6 +471,7 @@ void write(Writer& w, const PairLJCutCoulLongParams& p)
     w.r4_rows(p.r4);
     w.u8(p.tail ? 1 : 0);
     w.f64(p.switch_inner);
+    write_mix(w, p.mix);
 }
 void write(Writer& w, const KSpacePmeParams& p)
 {
@@ -625,24 +645,47 @@ void write(Writer& w, const IsotropicCellRelaxParams& p)
     w.f64(p.max_scale);
     w.opt(p.bulk_mod);
 }
+void write(Writer& w, const UniformStress& target)
+{
+    w.f64(target.pressure);
+    for (bool active : target.axes)
+        w.u8(active ? 1 : 0);
+}
+
+UniformStress read_uniform(Reader& r) { return {r.f64(), {r.u8() != 0, r.u8() != 0, r.u8() != 0}}; }
+
+template <class Components>
+Components read_pressures(Reader& r)
+{
+    Components result;
+    for (auto& value : result)
+        value = r.opt();
+    return result;
+}
+
 void write(Writer& w, const AnisotropicCellRelaxParams& p)
 {
-    w.f64(p.P_target);
+    w.u8(static_cast<std::uint8_t>(p.target.index()));
+    if (const auto* scalar = std::get_if<UniformStress>(&p.target))
+    {
+        write(w, *scalar);
+    }
+    else
+    {
+        for (auto value : std::get<StressTarget::Diagonal>(p.target))
+            w.opt(value);
+    }
     w.f64(p.alpha0);
     w.f64(p.max_scale);
     w.opt(p.bulk_mod);
-    // One byte per axis, in x/y/z order — the `NoseHooverNhParams` couple
-    // mask precedent. A single byte for all three would survive a symmetric
-    // payload and silently mangle an asymmetric one.
-    w.u8(p.relax_x ? 1 : 0);
-    w.u8(p.relax_y ? 1 : 0);
-    w.u8(p.relax_z ? 1 : 0);
 }
 void write(Writer& w, const TriclinicCellRelaxParams& p)
 {
     w.f64(p.alpha0);
     w.f64(p.max_strain);
     w.opt(p.bulk_mod);
+    for (auto value : p.target)
+        w.opt(value);
 }
 void write(Writer& w, const JointIsotropicRelaxParams& p)
 {
@@ -667,11 +710,15 @@ void write(Writer& w, const PressureConvergedParams& p)
 }
 void write(Writer& w, const StressConvergedParams& p)
 {
-    w.f64(p.sigma_target);
+    w.u8(static_cast<std::uint8_t>(p.target.index()));
+    if (const auto* scalar = std::get_if<UniformStress>(&p.target))
+        write(w, *scalar);
+    if (const auto* values = std::get_if<StressTarget::Components>(&p.target))
+    {
+        for (auto value : *values)
+            w.opt(value);
+    }
     w.f64(p.stol);
-    w.u8(p.check_x ? 1 : 0);
-    w.u8(p.check_y ? 1 : 0);
-    w.u8(p.check_z ? 1 : 0);
 }
 
 template <typename Variant>
@@ -940,6 +987,7 @@ PairLJCutCoulLongParams read_pair_lj_coul_long(Reader& r)
     p.r4 = r.r4_rows();
     p.tail = r.u8() != 0;
     p.switch_inner = r.f64();
+    p.mix = read_mix(r);
     return p;
 }
 
@@ -1059,6 +1107,26 @@ MDComponentParams read_md_params(Reader& r, ComponentId id)
     throw std::runtime_error("task_codec: invalid MD component id");
 }
 
+AnisotropicCellRelaxParams read_anisotropic_relax(Reader& r)
+{
+    AnisotropicCellRelaxParams p;
+    switch (r.u8())
+    {
+    case 0:
+        p.target = read_uniform(r);
+        break;
+    case 1:
+        p.target = read_pressures<StressTarget::Diagonal>(r);
+        break;
+    default:
+        throw std::runtime_error("task_codec: unknown normal stress target");
+    }
+    p.alpha0 = r.f64();
+    p.max_scale = r.f64();
+    p.bulk_mod = r.opt();
+    return p;
+}
+
 MinimizeComponentParams read_minimize_params(Reader& r, ComponentId id)
 {
     switch (id)
@@ -1076,9 +1144,9 @@ MinimizeComponentParams read_minimize_params(Reader& r, ComponentId id)
     case ComponentId::IsotropicCellRelax:
         return IsotropicCellRelaxParams{r.f64(), r.f64(), r.f64(), r.opt()};
     case ComponentId::AnisotropicCellRelax:
-        return AnisotropicCellRelaxParams{r.f64(), r.f64(), r.f64(), r.opt(), r.u8() != 0, r.u8() != 0, r.u8() != 0};
+        return read_anisotropic_relax(r);
     case ComponentId::TriclinicCellRelax:
-        return TriclinicCellRelaxParams{r.f64(), r.f64(), r.opt()};
+        return TriclinicCellRelaxParams{r.f64(), r.f64(), r.opt(), read_pressures<StressTarget::Components>(r)};
     case ComponentId::JointIsotropicRelax:
         return JointIsotropicRelaxParams{r.f64(), r.f64(), r.f64(), r.f64(), r.opt()};
     default:
@@ -1106,7 +1174,17 @@ MinimizeCriterionParams read_criterion(Reader& r)
     case 1:
         return PressureConvergedParams{r.f64(), r.f64()};
     case 2:
-        return StressConvergedParams{r.f64(), r.f64(), r.u8() != 0, r.u8() != 0, r.u8() != 0};
+        switch (r.u8())
+        {
+        case 0:
+            return StressConvergedParams{std::monostate{}, r.f64()};
+        case 1:
+            return StressConvergedParams{read_uniform(r), r.f64()};
+        case 2:
+            return StressConvergedParams{read_pressures<StressTarget::Components>(r), r.f64()};
+        default:
+            throw std::runtime_error("task_codec: unknown stress target");
+        }
     default:
         throw std::runtime_error("task_codec: unknown minimize criterion_id " + std::to_string(raw));
     }

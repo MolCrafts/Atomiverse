@@ -8,7 +8,7 @@
 #include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/driver/criteria.h"
-#include "atomiverse/cpu/minimize/internal/search_axes.h"
+#include "atomiverse/cpu/frame/internal/search_axes.h"
 #include "atomiverse/cpu/path/dimer.h"
 #include "atomiverse/cpu/path/internal/dimer.h"
 
@@ -17,7 +17,7 @@
 namespace
 {
 using namespace ATV;
-using cpu::minimizer::internal::axis_columns;
+using cpu::internal::axis_columns;
 using cpu::path::Dimer;
 using namespace cpu::path::internal;
 using atv_test::FrameFunction;

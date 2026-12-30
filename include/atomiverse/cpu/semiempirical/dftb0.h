@@ -22,9 +22,7 @@ namespace ATV::cpu::semiempirical
 /// H0/S from static in-tree tables, generalized eigen, band energy + pair
 /// repulsive. Forces are the closed-form non-SCC gradient (Hellmann–Feynman + Pulay + repulsive),
 /// with no Hubbard / γ / Δq term (contrast @ref DFTB2). Tables:
-/// all ordered H/C/N/O pairs from transcribed DFTB.org mio-1-1
-/// (`basis_data/dftb_mio_sk_tables.h` via `internal/mio_sk_table.h` /
-/// `MioSketchPair`). Supported Z: 1, 6, 7, 8; any other element throws.
+/// all ordered H/C/N/O pairs from mio-1-1 or molecular 3ob-3-1. Supported Z: 1, 6, 7, 8; any other element throws.
 ///
 /// For a homonuclear diatomic the Mulliken fluctuations vanish by symmetry, so
 /// DFTB2 reduces to DFTB0 and both give the same energy. Frame values and
@@ -38,9 +36,13 @@ namespace ATV::cpu::semiempirical
 class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::NeighborConsumer
 {
   public:
-    /// @brief Construct the neutral closed-shell mio-1-1 method.
+    /// @brief Construct the neutral closed-shell method.
     /// @param boundary Minimum-image molecule (default) or a three-dimensional insulating lattice.
-    explicit DFTB0(DftbBoundary boundary = DftbBoundary::cluster);
+    /// @param sk_set Slater–Koster parameters. Only mio-1-1 supports a lattice.
+    explicit DFTB0(DftbBoundary boundary = DftbBoundary::cluster, DftbSkSet sk_set = DftbSkSet::MioSketch);
+    /// @brief Parameter tables used for all evaluations.
+    /// @return The selected Slater–Koster set.
+    [[nodiscard]] DftbSkSet sk_set() const { return sk_set_; }
     /// @brief Boundary treatment of the two-centre integrals.
     /// @return Cluster or lattice.
     [[nodiscard]] DftbBoundary boundary() const { return boundary_; }
@@ -62,8 +64,8 @@ class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Ne
     [[nodiscard]] std::array<double, 6> last_stress() const { return stress_; }
     [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override;
     [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
-    /// @brief Interaction reach in run length units once the Frame is bound.
-    /// @return Required mio cutoff or zero before build and for clusters.
+    /// @brief Interaction reach for the registered neighbor list.
+    /// @return 3ob cutoff in Å, bound mio lattice cutoff in run units, or zero.
     [[nodiscard]] AccReal neighbor_cutoff() const override;
     [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
     /// @brief Release the retained numerical workspace.
@@ -100,10 +102,19 @@ class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Ne
     void launch(const LaunchContext& ctx) override;
 
     [[nodiscard]] std::string qm_evaluator_name() const override { return name(); }
-    void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
-    void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
+    /// @brief Prepare the model and its own image list, including link atoms.
+    /// @param qm_ctx Private QM frame in electronic units.
+    void prepare(const BuildContext& qm_ctx) override;
+    /// @brief Refresh model neighbors and write the QM energy, charges and requested forces.
+    /// @param qm_ctx Private QM frame in electronic units.
+    void evaluate(const LaunchContext& qm_ctx) override;
 
   private:
+    [[nodiscard]] units::Conversion cutoff_conversion(const units::UnitSystem& run) const override
+    {
+        return sk_set_ == DftbSkSet::ThreeOb ? run.length_from_angstrom : units::Conversion{};
+    }
+    DftbSkSet sk_set_;
     DftbBoundary boundary_;
     ATV::electronic::MonkhorstPack mesh_;
     std::array<double, 6> stress_{};

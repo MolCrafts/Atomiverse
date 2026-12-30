@@ -55,3 +55,28 @@ TEST(EcpPotential, ConstructorRejectsUnknownFamilyNamingSupportedOne)
         EXPECT_NE(std::string(e.what()).find("def2-ECP"), std::string::npos) << e.what();
     }
 }
+
+// Basis Set Exchange Stuttgart RSC 1997 ECP. The last channel is local,
+// distinct from the g projector even though its coefficient vanishes.
+TEST(EcpPotential, ConstructorLooksUpSmallCoresOnlyInExtendedFamily)
+{
+    constexpr auto family = "def2-ECP+Stuttgart-RSC";
+    const EcpPotential ce{molrs::Element::Ce, family};
+    EXPECT_EQ(ce.n_core, 28);
+    ASSERT_EQ(ce.channels.size(), 6U);
+    ASSERT_EQ(ce.channels.front().terms.size(), 1U);
+    EXPECT_DOUBLE_EQ(ce.channels.front().terms[0].coeff, 580.083457);
+    const EcpPotential th{molrs::Element::Th, family};
+    EXPECT_EQ(th.n_core, 60);
+    ASSERT_EQ(th.channels.size(), 6U);
+    for (int l = 0; l <= 5; ++l)
+    {
+        EXPECT_EQ(th.channels[l].l, l);
+        ASSERT_EQ(th.channels[l].terms.size(), 1U);
+    }
+    EXPECT_DOUBLE_EQ(th.channels[4].terms[0].alpha, 11.60902462);
+    EXPECT_DOUBLE_EQ(th.channels[4].terms[0].coeff, -55.12641906);
+    EXPECT_DOUBLE_EQ(th.channels.back().terms[0].coeff, 0);
+    EXPECT_THROW(EcpPotential(molrs::Element::Th, "def2-ECP"), std::runtime_error);
+    EXPECT_THROW(EcpPotential(molrs::Element::Lu, family), std::runtime_error);
+}

@@ -132,6 +132,18 @@ TEST(BrickMesh, AddBrickMeshSharesCornersAndEdgeMidpoints)
     } while (std::ranges::next_permutation(counts).found);
 }
 
+TEST(BrickMesh, AddBrickMeshBisectsStoredEdgesOnRefinedBricks)
+{
+    // On a 3 m span with 300 cells, independently interpolating y at
+    // 201.5 / 300 misses the midpoint of the stored endpoints by one ulp.
+    ATV::cpu::Frame mesh;
+    add_brick_mesh(mesh, QuadraticHexahedron(), {1, 300, 1}, {0, 0, 0}, {0.01, 3, 0.01});
+    const auto ids = mesh.span(kElementNodes);
+    const auto y = mesh.span(kNodePosition[1]);
+    for (int e = 0; e < 300; ++e)
+        EXPECT_EQ(y[ids(e, 9)], (y[ids(e, 1)] + y[ids(e, 2)]) / 2);
+}
+
 TEST(BrickMesh, AddBrickMeshSupportsOneCellAndEnhancedStrain)
 {
     check_bricks(LinearHexahedron(HexahedronStrain::Enhanced), {1, 1, 1}, {3, 5, 7}, 8);

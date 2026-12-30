@@ -6,7 +6,7 @@
 ///
 /// - **RKS:** Γ (real) or multi-k (complex Bloch + momentum conservation).
 /// - **UKS:** Γ unrestricted MP2 (UMP2) on α/β orbitals **and multi-k UMP2**
-///   with optional Grimme SCS scales (regression `gpw/periodic-mp2`).
+///   with optional Grimme SCS scales.
 ///
 /// The default is the RI-GPW plane-wave
 /// resolution-of-identity assembly of \((ia|jb)\) (Del Ben, Hutter,
@@ -29,7 +29,7 @@ namespace ATV::cpu::gpw
 /// Grimme scales given to `GpwDft::mp2` (1.0, the default, is plain MP2).
 struct Mp2Result
 {
-    double e_corr = 0.0; ///< Scaled MP2 correlation energy [Hartree] (< 0).
+    double e_corr = 0.0; ///< Scaled MP2 correlation energy [Hartree].
     /// @brief Unscaled opposite-spin correlation [Hartree].
     double e_corr_os = 0.0;
     /// @brief Unscaled same-spin correlation [Hartree].

@@ -391,6 +391,18 @@ TEST(GpwDft, BuildDerivesClosedShellOccupationFromEveryFrame)
     EXPECT_THROW(method.build(frame), std::invalid_argument);
 }
 
+TEST(GpwDft, Mp2RejectsNonfiniteScalesBeforeOrbitalAssembly)
+{
+    auto frame = stress_guard_frame();
+    const auto h = molrs::Element::H;
+    GpwDft method{
+        {{h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PADE-q1")}}, 40.0, ATV::cpu::xc::XCType::PADE};
+    method.build(frame);
+    EXPECT_THROW((void)method.mp2(1, true, std::numeric_limits<double>::quiet_NaN(), 0.0), std::invalid_argument);
+    EXPECT_THROW((void)method.mp2(1, true, 0.0, std::numeric_limits<double>::infinity()), std::invalid_argument);
+    EXPECT_THROW((void)method.mp2(1, true, 0.0, 0.0), std::logic_error);
+}
+
 TEST(GpwDft, Mp2RejectsReferenceOfOtherParameters)
 {
     auto frame = stress_guard_frame();

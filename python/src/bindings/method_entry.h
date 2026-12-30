@@ -1,6 +1,5 @@
 /// @file python/src/bindings/method_entry.h
-/// @brief Shared Python entries `calc_energy`, `calc_forces` and `last_*` of the
-///        semiempirical methods over a borrowed molpy.Frame.
+/// @brief Shared Python energy, force and result bindings over a borrowed molpy.Frame.
 #pragma once
 
 #include "atomiverse/core/frame_schema.h"
@@ -41,14 +40,13 @@ inline void publish_energy(ATV::cpu::Frame& work, molrs::FrameRef& frame)
     ATV::cpu::to_molpy(work, frame);
 }
 
-/// @brief Evaluate the energy and charges over a borrowed molpy.Frame.
-/// @param method Borrowed method; its `last_*()` accessors are populated.
+/// @brief Evaluate locally and publish the energy and any charges, preserving forces.
+/// @param method Borrowed method.
 /// @param frame_obj A `molpy.Frame`, unchanged when the evaluation fails.
 /// @return Copy of the result of the method.
 template <class Method>
-auto method_energy(Method& method, const nb::object& frame_obj)
+auto frame_energy(Method& method, const nb::object& frame_obj)
 {
-    require_no_launcher();
     auto frame = borrow_molpy_frame(frame_obj);
     auto work = ATV::cpu::from_molpy(*frame);
     auto result = [&] {
@@ -57,6 +55,14 @@ auto method_energy(Method& method, const nb::object& frame_obj)
     }();
     publish_energy(work, *frame);
     return result;
+}
+
+/// @brief Evaluate energy only outside the multi-rank MPI launcher.
+template <class Method>
+auto method_energy(Method& method, const nb::object& frame_obj)
+{
+    require_no_launcher();
+    return frame_energy(method, frame_obj);
 }
 
 /// @brief Evaluate and return the forces as an (n_atoms, 3) array in Frame
@@ -151,5 +157,5 @@ void bind_last_thermal(nb::class_<Method, Extra...>& cls)
             "Electrons in the last density.")
         .def(
             "last_occupations", [](const Method& m) { return to_vector_array(m.last_occupations()); },
-            "Orbital occupations [e], copied in energy order.");
+            "Orbital occupations [e] in energy order within each sampled k point, without k weights.");
 }

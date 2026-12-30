@@ -237,5 +237,14 @@ TEST(Smearing, GaussianBandDerivativeIncludesSpinAndSignedMpTail)
     EXPECT_NEAR(gaussian_band_derivative(0, .25, 0), factor, 1e-14);
     EXPECT_NEAR(gaussian_band_derivative(0, .25, 1), 1.5 * factor, 1e-14);
     EXPECT_NEAR(gaussian_band_derivative(-2, .25, 1), -2.5 * factor * std::exp(-4.), 1e-15);
+    // Methfessel & Paxton, PRB 40, 3616 (1989). Hermite expansion at t = x².
+    for (double x : {0., -1., 1., 2.})
+    {
+        const double t = x * x;
+        const double mp2 = 15. / 8 - 2.5 * t + .5 * t * t;
+        const double mp3 = 35. / 16 - 35. / 8 * t + 1.75 * t * t - t * t * t / 6;
+        EXPECT_NEAR(gaussian_band_derivative(x, .25, 2), factor * std::exp(-t) * mp2, 1e-14);
+        EXPECT_NEAR(gaussian_band_derivative(x, .25, 3), factor * std::exp(-t) * mp3, 1e-14);
+    }
     EXPECT_EQ(gaussian_band_derivative(1e200, .25, 1), 0);
 }

@@ -52,6 +52,16 @@ def _bar(point=2.0, position=2.25):
     return frame, _coupling(element, fem.AxialBar(8), 12)
 
 
+def test_constructor_rejects_rigid_plane_contact():
+    _, tie = _bar()
+    problem = tie.problem
+    problem.set_contact(fem.RigidPlane((-1, 0, 0), -2))
+    with pytest.raises(ValueError, match="without rigid-plane contact"):
+        atv.multiscale.StaticContinuumTie(problem, tie.stiffness)
+    problem.set_contact(None)
+    assert atv.multiscale.StaticContinuumTie(problem, tie.stiffness).problem.contact is None
+
+
 def test_calc_energy_replaces_results_and_keeps_prescribed_data():
     # K = EA/L = 4 in series with k = 12 gives 3. Initial extension 1/4.
     frame, tie = _bar()

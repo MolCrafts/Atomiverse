@@ -145,14 +145,16 @@ def test_diagonal_image_ties(shear, expected):
     np.testing.assert_allclose(result.frequencies_cm[0], expected, rtol=1e-8, atol=0)
 
 
-def test_periodic_images_and_nonzero_gamma():
-    unit = frame([[0, 0, 0]], np.eye(3), [6])
-    repeated = frame([[2, 0, 0], [-1, 0, 0]], np.diag([2.0, 1.0, 1.0]), [6, 6])
+# IUPAC 2013 standard atomic weights (u), doi:10.1515/pac-2015-0305.
+@pytest.mark.parametrize("z,mass", [(6, 12.011), (19, 39.0983)])
+def test_periodic_images_and_nonzero_gamma(z, mass):
+    unit = frame([[0, 0, 0]], np.eye(3), [z])
+    repeated = frame([[2, 0, 0], [-1, 0, 0]], np.diag([2.0, 1.0, 1.0]), [z, z])
     path = atv.vibration.PhononDispersion()
     path.set_qfrac([[0, 0, 0]])
     # Independent on-site curvature, no acoustic correction or projection.
     result = path.compute_from_cartesian(unit, repeated, -np.eye(6), 2, 1, 1, hessian_units=UNITS)
-    np.testing.assert_allclose(result.frequencies_cm, [[-F / np.sqrt(12.011)] * 3], rtol=1e-8, atol=0)
+    np.testing.assert_allclose(result.frequencies_cm, [[-F / np.sqrt(mass)] * 3], rtol=1e-8, atol=0)
 
 
 def test_array_and_repeat_contract():
@@ -211,7 +213,7 @@ def test_frame_contract():
     ):
         with pytest.raises(ValueError, match="PhononDispersion"):
             compute(unit, bad, np.eye(12), 2, 1, 1, hessian_units=UNITS)
-    with pytest.raises(ValueError, match="unsupported atomic number"):
+    with pytest.raises(ValueError, match=r"unsupported atomic number Z=43\b"):
         compute(
-            frame(xyz[:2], cell, [6, 19]), frame(xyz, lattice, [6, 19] * 2), np.eye(12), 2, 1, 1, hessian_units=UNITS
+            frame(xyz[:2], cell, [6, 43]), frame(xyz, lattice, [6, 43] * 2), np.eye(12), 2, 1, 1, hessian_units=UNITS
         )

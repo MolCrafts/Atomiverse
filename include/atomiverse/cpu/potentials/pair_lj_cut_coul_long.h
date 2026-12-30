@@ -1,7 +1,7 @@
 /// @file cpu/potentials/pair_lj_cut_coul_long.h
 /// @brief Fused LJ 12-6 + real-space coul/long — one neighbor walk (CPU).
 ///
-/// Multi-type LJ (`core/lj_type_table.h`: Lorentz–Berthelot fill, per-pair LJ
+/// Multi-type LJ (`core/lj_type_table.h`: selectable mixing, per-pair LJ
 /// cutoffs), LJ and Coulomb special scales, optional r⁻⁴ attraction. erfc(αr)
 /// is evaluated analytically (`cpu/potentials/ewald_erfc.h`, ~1 ulp), the same
 /// function as `cuda::PairLJCutCoulLong`; there is no tabulated mode.
@@ -40,8 +40,7 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
 
     /// @brief Construct from LJ type rows.
     ///
-    /// Unlisted pairs mix from the diagonals (geometric ε, arithmetic σ and
-    /// cutoff); a row's own `cutoff` sets that pair's LJ cutoff, unset rows
+    /// Unlisted pairs mix from the diagonals using the selected rule; a row's own `cutoff` sets that pair's LJ cutoff, unset rows
     /// use `cutoff`. Coulomb always uses `cutoff`. Defaults: Amber specials
     /// (`set_special_bonds_amber`), shifted LJ, no tail correction. The
     /// neighbor cutoff is max(`cutoff`, every LJ / r⁻⁴ cutoff).
@@ -49,9 +48,15 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
     /// @param coeffs  Diagonal (and optional off-diagonal) LJ type pairs.
     /// @param alpha   Ewald α [1/Å] — must match the KSpace component.
     /// @param cutoff  Coulomb cutoff and global LJ cutoff [Å].
+    /// @param mix Rule for missing LJ pairs, independent of Coulomb.
     /// @throws std::invalid_argument on an empty table, a bad row, or a
     ///         non-positive α / cutoff.
-    PairLJCutCoulLong(std::vector<LJTypeCoeff> coeffs, double alpha, double cutoff);
+    PairLJCutCoulLong(std::vector<LJTypeCoeff> coeffs, double alpha, double cutoff,
+                      LJCutMix mix = LJCutMix::arithmetic);
+
+    /// @brief Mixing rule for unlisted LJ pairs.
+    /// @return Rule selected at construction.
+    [[nodiscard]] LJCutMix mix() const { return mix_; }
 
     [[nodiscard]] std::string name() const override { return "lj/cut/coul/long"; }
     /// A pure function of the geometry (no trial-dependent state).
@@ -137,6 +142,7 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
     double cut_coulsq_ = 0.0; ///< [Å²]
     double cut_sq_ = 0.0;     ///< Largest pair cutoff squared [Å²].
 
+    LJCutMix mix_ = LJCutMix::arithmetic;
     /// Per-pair table (lj1..lj4, cut_ljsq, offset, r⁻⁴), resolved at build()
     /// over every type the Frame carries.
     LJTypeTable table_;

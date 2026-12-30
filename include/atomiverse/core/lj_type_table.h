@@ -112,8 +112,7 @@ LJTail lj_tail_pair(double epsilon, double sigma, double cut_lj, double n_i, dou
 /// Built from the rows a pair style was constructed with:
 /// - an explicit (i, j) row uses its own ε, σ and cutoff (unset = the
 ///   global cutoff);
-/// - a pair with no row mixes from the diagonals: ε geometric, σ and the cutoff
-///   arithmetic;
+/// - a pair with no row mixes from the diagonals: use the selected rule for ε, σ and cutoff;
 /// - a type with no diagonal row has no LJ site: every unlisted pair it is
 ///   in has ε = 0 and cutoff 0;
 /// - lj1..lj4, cut_ljsq and, when shifted, offset. r⁻⁴ rows land on their own
@@ -144,8 +143,8 @@ class LJTypeTable
 
     /// @brief Largest LJ or r⁻⁴ cutoff any pair can reach.
     ///
-    /// Mixed cutoffs are arithmetic means of diagonal ones, so the maximum
-    /// is attained on a row. Known before `build`, so a style can report its
+    /// All distance means lie between the two diagonal values, so the
+    /// largest input radius bounds every pair. Known before `build`, so a style can report its
     /// neighbor cutoff at construction.
     /// @return Cutoff [Å].
     [[nodiscard]] double max_cutoff() const;
@@ -162,7 +161,8 @@ class LJTypeTable
     ///        types.
     /// @param n_types Minimum type count to cover (e.g. 1 + max Frame type).
     /// @param shift Subtract the LJ energy at each pair's own cutoff.
-    void build(int n_types, bool shift);
+    /// @param rule Mixing rule for pairs without explicit rows.
+    void build(int n_types, bool shift, LJCutMix rule = LJCutMix::arithmetic);
 
     /// @brief Number of types the last `build` covered.
     /// @return Type count; 0 before `build`.
@@ -197,6 +197,7 @@ class LJTypeTable
     using Mix = void (*)(const LJPairCoeff&, const LJPairCoeff&, LJPairCoeff&);
     using Finish = void (*)(LJPairCoeff&, bool);
     using Tail = LJTail (*)(double, double, double, double, double);
+    static void sixthpower(const LJPairCoeff& a, const LJPairCoeff& b, LJPairCoeff& p);
     void resolve(int n_types, bool shift, Mix mix, Finish finish);
     LJTail sum_tail(const std::vector<double>& counts, Tail term) const;
 

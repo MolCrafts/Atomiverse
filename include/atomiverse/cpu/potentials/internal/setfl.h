@@ -154,6 +154,8 @@ class Setfl
     [[nodiscard]] int element(int z) const { return z > 0 && z <= 118 ? index_[z] : -1; }
     [[nodiscard]] double cutoff() const { return cutoff_; }
     [[nodiscard]] SetflGrid::Point radius(double r) const { return radius_.locate(r); }
+    [[nodiscard]] double max_radius() const { return (radius_.size - 1) / radius_.inverse_step; }
+    [[nodiscard]] double max_density() const { return (rho_.size - 1) / rho_.inverse_step; }
     [[nodiscard]] SetflTable::Sample embedding(int a, double rho) const
     {
         return embedding_[a].sample(rho_.locate(rho));

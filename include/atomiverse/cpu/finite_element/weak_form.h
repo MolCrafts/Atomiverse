@@ -97,7 +97,10 @@ class AxialBar final : public WeakForm
 };
 
 /// @brief Steady heat conduction. The unknown is the `temperature` [K]; its
-///        load is a heat flow [W].
+///        load is a heat flow [W]. StaticProblem adds the optional heat_flux
+///        block to temperature_load. Each row specifies an element and local
+///        face (zero-based) and a uniform inward flux [W/m²]. Use distinct
+///        exterior triangles or parallelograms with affine geometry.
 class Conduction final : public WeakForm
 {
   public:

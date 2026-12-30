@@ -57,6 +57,8 @@ infinite particle reservoir at that mu — the ensemble for adsorption and
 vapour problems, where the average population is the answer.
 
 For two periodic boxes at fixed volumes use ``Gibbs(T, seed, units=...)``.
+To exchange volume, also pass ``dv_max`` (positive half-width in length cubed)
+and ``volume_probability`` in (0, 1]. Use 1 to fix both particle counts.
 Register a neighbor list and LJCut for each box (0 and 1). Continue with
 ``a, b = chain.run(a, b, n_trials)``. The returned copies carry the accepted
 energies and forces. The inputs remain unchanged.
@@ -137,7 +139,10 @@ count, ``V`` the cell volume and ``V'`` the trial volume.
 * muVT deletion, N -> N-1 —
   ``min(1, Lambda^3 N / V * exp(-beta (mu + dE)))``.
 
-These reference moves declare zero extra proposal correction. Custom C++
+In the muVT formulas N counts guests alone. For M total atoms before
+the move, the mover corrects the uniform all-atom reference by adding
+``log((M+1)/(N+1))`` for insertion or ``log(N/M)`` for deletion to the
+log acceptance ratio. Both vanish for a pure gas. Custom C++
 movers must set ``Transaction::log_proposal_ratio`` for every nonempty
 trial. It adds the log reverse/forward proposal ratio and any change of
 measure omitted from the reference acceptance factor.
@@ -150,15 +155,15 @@ Chemical potential and the thermal wavelength
 ---------------------------------------------
 ``mu`` [run energy units] passed to ``GCMC`` is the **total** chemical potential — the
 ideal-gas part included, not the excess part alone. It enters the two muVT
-rules only through the *activity* z (a letter clash: the ``z`` argument of
-``InsertDeleteMove`` is an atomic number, nothing to do with this one)::
+rules only through the *activity* z, defined by the following equations::
 
     z = exp(beta mu) / Lambda**3        [inverse volume]
-    Lambda = h / sqrt(2 pi m k_B T)     [length]
+    Lambda = h / sqrt(2 pi m k_B T mvv2e)  [length]
 
 ``Lambda`` is the thermal de Broglie wavelength, the quantum length scale
-of a free particle of mass m at temperature T in the run unit system; it is what
-carries the "per unit volume" in z. For an ideal gas z *is* the number
+of a free particle of mass m at temperature T. The run style sets the
+kinetic energy conversion mvv2e. The factor 1/Lambda³ gives z its units
+of inverse volume. For an ideal gas z *is* the number
 density, so ``mu = k_B T ln(z Lambda**3)`` converts a target density into
 the argument to pass. This is the convention of Frenkel & Smit eq. (5.6.9).
 
@@ -166,7 +171,11 @@ Because ``GCMC(T, mu, m, seed)`` builds ``Lambda`` from its ``m``, the
 ``InsertDeleteMove(type, atomic_number, m)`` that actually stamps atoms into
 the cell must carry the same mass. The policy checks this match.
 ``InsertDeleteMove`` checks that the Frame is unbonded and contains
-only the configured neutral species.
+only the configured neutral species by default. With ``allow_hosts=True``,
+only atoms matching every present identity column (``type_id``, ``atomic_number``)
+are guests. They must have the configured mass and zero charge. Other rows
+remain in the energy calculation. Use this mover alone for fixed hosts,
+since other movers can still move them.
 
 Chain continuation
 ------------------
@@ -174,7 +183,7 @@ Consecutive ``run()`` calls on one sampler extend ONE Markov chain — the
 standard ``run(equilibrate); run(sample)`` pattern — so the tallies
 accumulate and the configuration carries over. The frame is materialized
 once, on the first call: edits made to the ``molpy.Frame`` between calls
-are ignored, and a fresh chain means a fresh sampler object.
+do not change the chain. A fresh chain needs a fresh sampler object.
 
 The execution plan is likewise compiled once, on that first call, so a
 ``set_*`` call afterwards would have no effect on the running chain and
@@ -192,29 +201,40 @@ take an optional *verb* — the kind of move a trial turned out to be:
 ``"displace"``, ``"box"``, ``"insert"``, ``"delete"``, ``"a_to_b"``, ``"b_to_a"`` — and aggregate over
 every verb when called with none. An unknown name raises ``ValueError``.
 The aggregate also counts the trials that ended with no verb at all (a
-deletion drawn on an empty cell, a volume draw that would take V <= 0;
+deletion drawn with no guests, a volume draw that would take V <= 0;
 both always rejected), so ``attempts()`` is exactly the number of trials
 run while the named verbs can sum to less.
 
 What comes back on the frame
 ---------------------------
-After a single-box ``MC.run()``, the same ``molpy.Frame`` holds the current
-configuration: positions [A], the box, and the last accepted energy in
-``frame.meta["energy"]`` in run energy units (bit-identical to ``current_energy()`` — a
-rejected trial's energy never survives). Semigrand sampling writes back ``type_id`` and physical
+After a single-box equilibrium ``MC.run()``, the same ``molpy.Frame`` holds the
+accepted positions, box and ``frame.meta["energy"]`` in the frame's original
+units. This also applies to masses in a rebuilt atoms block. The sampler's
+``current_energy()`` uses run units. Semigrand sampling writes back ``type_id`` and physical
 forces, including after a rejection. NVT, NPT and muVT return
 zeroed ``fx``/``fy``/``fz``. Velocities are left untouched
 (an inserted atom gets zero velocity), since nothing here moves in time.
 
 Variable particle number
 ------------------------
-muVT changes N, and ``to_molpy`` cannot write a changed row count into an
-existing block. After a ``GCMC.run()`` that inserted or deleted atoms, the
-frame's ``atoms`` block is therefore *rebuilt* at the new N — every column
-comes back, including ``mass`` and whichever identity columns the frame
-carried (``atomic_number`` for the species, ``type_id`` for the force-field
-type), which are otherwise inputs except for semigrand label flips. An identity column the input frame lacked is not invented. Accumulate ``n_atoms()``
-along the chain for <N>.
+A sampler with ``InsertDeleteMove``, including one inside a ``MoveSelector``,
+checks the destination frame on every call. It accepts only positions
+(``x``, ``y``, ``z``), velocities (``vx``, ``vy``, ``vz``), forces (``fx``, ``fy``, ``fz``),
+image counters (``ix``, ``iy``, ``iz``), ``tag``, ``charge``, ``mass``, ``type_id`` and
+``atomic_number``. Additional atom columns such as ``group_mask``, ``pw_species``
+or string labels raise ``ValueError`` before any trials or frame updates.
+New guests have no defined values for those annotations.
+
+An accepted insertion or deletion rebuilds the atoms block even if the
+final size is unchanged. Supplied identity columns follow the atoms and
+absent ones stay absent. The rebuilt block includes tags and image counters
+even when omitted on input. Tags default to the original zero-based row
+numbers and missing image counters start at zero. Inserted guests get a
+fresh tag, the configured mass and identity, and zero velocity, charge and
+image counters. Track survivors by tag because deletion can move the last
+atom to another row.
+``n_atoms()`` includes hosts. Count guests by identity and include rejected
+trials when sampling.
 
 Single rank
 -----------

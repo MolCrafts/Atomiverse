@@ -7,6 +7,7 @@
 
 #include "atomiverse/cpu/device/chunked_range.h"
 #include "atomiverse/cpu/gpw/internal/product_collint.h"
+#include "atomiverse/cpu/gpw/internal/worker_failure.h"
 
 #include <algorithm>
 #include <array>
@@ -196,7 +197,7 @@ namespace
 // Forward complex DFT (F(m) = Σ_r f(r) e^{-iG·r}) of a real field laid out as
 // nx*ny*nz row-major (z fastest). Plans + scratch are cached by grid shape (see
 // fft_cache.h).
-std::vector<std::complex<double>> fwd_dft(const std::vector<double>& f, const int n[3])
+const fftw_complex* fwd_dft(const std::vector<double>& f, const int n[3])
 {
     C2cFft& fft = C2cFft::for_shape(n[0], n[1], n[2]);
     const long ntot = fft.ntot();
@@ -208,31 +209,16 @@ std::vector<std::complex<double>> fwd_dft(const std::vector<double>& f, const in
         in[i][1] = 0.0;
     }
     fft.execute_fwd();
-    std::vector<std::complex<double>> F(static_cast<std::size_t>(ntot));
-    for (long i = 0; i < ntot; ++i)
-        F[static_cast<std::size_t>(i)] = {out[i][0], out[i][1]};
-    return F;
+    return out;
 }
 
-// Inverse complex DFT (g(r) = Σ_m F(m) e^{+iG·r}). The transform does NOT
-// normalize, so this returns the UNnormalized sum (caller divides by N).
-// Returns the real part (the spectra here are Hermitian by construction).
-std::vector<double> inv_dft_real(const std::vector<std::complex<double>>& F, const int n[3])
+// Forward output and inverse input are separate even for identical shapes.
+void inv_dft_real(C2cFft& fft, std::vector<double>& g, double normalization)
 {
-    C2cFft& fft = C2cFft::for_shape(n[0], n[1], n[2]);
-    const long ntot = fft.ntot();
-    fftw_complex* in = fft.in();
-    fftw_complex* out = fft.out();
-    for (long i = 0; i < ntot; ++i)
-    {
-        in[i][0] = F[static_cast<std::size_t>(i)].real();
-        in[i][1] = F[static_cast<std::size_t>(i)].imag();
-    }
     fft.execute_bwd();
-    std::vector<double> g(static_cast<std::size_t>(ntot));
-    for (long i = 0; i < ntot; ++i)
-        g[static_cast<std::size_t>(i)] = out[i][0];
-    return g;
+    g.resize(static_cast<std::size_t>(fft.ntot()));
+    for (long i = 0; i < fft.ntot(); ++i)
+        g[static_cast<std::size_t>(i)] = fft.out()[i][0] * normalization;
 }
 
 // Per-axis mapping of a COARSE c2c frequency index `ic` (in [0,nc)) to the set of
@@ -261,7 +247,7 @@ inline int axis_coarse_to_fine(int ic, int nc, int nf, int dst[2], double wt[2])
 } // namespace
 
 std::vector<double> prolong_fft(const UniformGrid& coarse, const UniformGrid& fine, const std::vector<double>& f_coarse,
-                                bool periodic)
+                                bool periodic, std::vector<double> g)
 {
     if (!periodic)
         return prolong_trilinear(coarse, fine, f_coarse, periodic);
@@ -272,11 +258,14 @@ std::vector<double> prolong_fft(const UniformGrid& coarse, const UniformGrid& fi
     const auto Nf = static_cast<double>(ntot_f);
 
     // Forward DFT on the coarse grid.
-    const std::vector<std::complex<double>> Fc = fwd_dft(f_coarse, nc);
+    const auto* Fc = fwd_dft(f_coarse, nc);
 
     // Embed each coarse mode into the fine spectrum at the same physical
     // frequency, scaled by Nf/Nc so values (and ∫) are preserved on inversion.
-    std::vector<std::complex<double>> Ff(static_cast<std::size_t>(ntot_f), std::complex<double>(0.0, 0.0));
+    auto& inverse = C2cFft::for_shape(nf[0], nf[1], nf[2]);
+    auto* Ff = inverse.in();
+    for (long i = 0; i < ntot_f; ++i)
+        Ff[i][0] = Ff[i][1] = 0.;
     const double scale = Nf / Nc;
     for (int i0 = 0; i0 < nc[0]; ++i0)
     {
@@ -293,7 +282,7 @@ std::vector<double> prolong_fft(const UniformGrid& coarse, const UniformGrid& fi
                 int d2[2];
                 double w2[2];
                 const int c2 = axis_coarse_to_fine(i2, nc[2], nf[2], d2, w2);
-                const std::complex<double> v = scale * Fc[(static_cast<std::size_t>(i0) * nc[1] + i1) * nc[2] + i2];
+                const auto& v = Fc[(static_cast<std::size_t>(i0) * nc[1] + i1) * nc[2] + i2];
                 for (int a = 0; a < c0; ++a)
                 {
                     for (int b = 0; b < c1; ++b)
@@ -301,7 +290,9 @@ std::vector<double> prolong_fft(const UniformGrid& coarse, const UniformGrid& fi
                         for (int c = 0; c < c2; ++c)
                         {
                             const long idx = (static_cast<long>(d0[a]) * nf[1] + d1[b]) * nf[2] + d2[c];
-                            Ff[static_cast<std::size_t>(idx)] += (w0[a] * w1[b] * w2[c]) * v;
+                            const double weight = w0[a] * w1[b] * w2[c];
+                            Ff[idx][0] += weight * (scale * v[0]);
+                            Ff[idx][1] += weight * (scale * v[1]);
                         }
                     }
                 }
@@ -310,25 +301,21 @@ std::vector<double> prolong_fft(const UniformGrid& coarse, const UniformGrid& fi
     }
 
     // Inverse DFT on the fine grid (unnormalized -> divide by Nf).
-    std::vector<double> g = inv_dft_real(Ff, nf);
-    const double inv_nf = 1.0 / Nf;
-    for (auto& x : g)
-        x *= inv_nf;
+    inv_dft_real(inverse, g, 1.0 / Nf);
     return g;
 }
 
 std::vector<double> restrict_fft(const UniformGrid& fine, const UniformGrid& coarse, const std::vector<double>& f_fine,
-                                 bool periodic)
+                                 bool periodic, std::vector<double> g)
 {
     if (!periodic)
         return restrict_transpose(fine, coarse, f_fine, periodic);
     const int nc[3] = {coarse.n[0], coarse.n[1], coarse.n[2]};
     const int nf[3] = {fine.n[0], fine.n[1], fine.n[2]};
-    const long ntot_c = coarse.npts();
     const auto Nf = static_cast<double>(fine.npts());
 
     // Forward DFT on the fine grid.
-    const std::vector<std::complex<double>> Ff = fwd_dft(f_fine, nf);
+    const auto* Ff = fwd_dft(f_fine, nf);
 
     // Transpose of the prolong embedding: each coarse mode GATHERS the fine modes
     // it scattered to (same (index,weight) map). Adjointness w.r.t. the grid inner
@@ -337,7 +324,8 @@ std::vector<double> restrict_fft(const UniformGrid& fine, const UniformGrid& coa
     // is (1/Nf)·IDFT_coarse(gather(FV)) — i.e. a plain 1/Nf normalization on the
     // unnormalized inverse DFT (NO extra Nf/Nc spectral factor here; that factor
     // lives only on prolong's forward path).
-    std::vector<std::complex<double>> Fc(static_cast<std::size_t>(ntot_c), std::complex<double>(0.0, 0.0));
+    auto& inverse = C2cFft::for_shape(nc[0], nc[1], nc[2]);
+    auto* Fc = inverse.in();
     for (int i0 = 0; i0 < nc[0]; ++i0)
     {
         int d0[2];
@@ -361,21 +349,20 @@ std::vector<double> restrict_fft(const UniformGrid& fine, const UniformGrid& coa
                         for (int c = 0; c < c2; ++c)
                         {
                             const long idx = (static_cast<long>(d0[a]) * nf[1] + d1[b]) * nf[2] + d2[c];
-                            acc += (w0[a] * w1[b] * w2[c]) * Ff[static_cast<std::size_t>(idx)];
+                            acc += (w0[a] * w1[b] * w2[c]) * std::complex<double>(Ff[idx][0], Ff[idx][1]);
                         }
                     }
                 }
-                Fc[(static_cast<std::size_t>(i0) * nc[1] + i1) * nc[2] + i2] = acc;
+                auto& value = Fc[(static_cast<std::size_t>(i0) * nc[1] + i1) * nc[2] + i2];
+                value[0] = acc.real();
+                value[1] = acc.imag();
             }
         }
     }
 
     // Inverse DFT on the coarse grid; the adjoint normalization is 1/Nf (see
     // above), NOT the usual 1/Nc, because w_f/w_c = Nc/Nf cancels the 1/Nc.
-    std::vector<double> g = inv_dft_real(Fc, nc);
-    const double inv_nf = 1.0 / Nf;
-    for (auto& x : g)
-        x *= inv_nf;
+    inv_dft_real(inverse, g, 1.0 / Nf);
     return g;
 }
 
@@ -596,6 +583,11 @@ CollintTask append_batch(const std::vector<PrimRef>& prims, const ProductBatch& 
     return task;
 }
 
+// Collocation and integration visit one shell at a time. Reuse its
+// expanded geometry and density weights or integrals across levels.
+thread_local std::vector<GridProduct> group_products;
+thread_local std::vector<double> group_values;
+
 /// Window that all angular products of a batch share.
 double shared_radius(const std::vector<PrimRef>& prims, const ProductBatch& batch, const GridProduct& product,
                      double eps)
@@ -639,16 +631,21 @@ ProductSet build_products(const MultiGrid& mg, const std::vector<GridBasisFuncti
 
     // One list per bra group gives one order at any thread count.
     std::vector<std::vector<ProductBatch>> batches_of(groups.size());
+    internal::WorkerFailure failure;
 #pragma omp parallel for schedule(dynamic, 1)
     for (std::size_t a = 0; a < groups.size(); ++a)
     {
-        const double alpha = ps.prims[groups[a].prims.front()].alpha;
-        for (const PrimitiveGroup& b : groups)
-        {
-            const int level = level_for_exponent(mg, rel_cutoff, alpha + ps.prims[b.prims.front()].alpha);
-            pair_groups(ps.prims, groups[a], b, L, periodic, level, screen_orbitals ? 0.0 : product_eps, batches_of[a]);
-        }
+        failure.run(a, [&] {
+            const double alpha = ps.prims[groups[a].prims.front()].alpha;
+            for (const PrimitiveGroup& b : groups)
+            {
+                const int level = level_for_exponent(mg, rel_cutoff, alpha + ps.prims[b.prims.front()].alpha);
+                pair_groups(ps.prims, groups[a], b, L, periodic, level, screen_orbitals ? 0.0 : product_eps,
+                            batches_of[a]);
+            }
+        });
     }
+    failure.rethrow();
 
     std::vector<std::vector<ProductBatch>> batches_by_level(mg.levels.size());
     std::map<std::array<int, 3>, int> cell_of;
@@ -678,12 +675,18 @@ ProductSet build_products(const MultiGrid& mg, const std::vector<GridBasisFuncti
         auto& tasks = ps.tasks_by_level[level];
         products.reserve(count);
         tasks.reserve(batches.size());
+        double max_radius = 0;
+        int max_group = 0;
         for (const ProductBatch& batch : batches)
         {
             const int cell = cell_of.at(batch.t);
             CollintTask task = append_batch(ps.prims, batch, cell, periodic || mt_wrap_products, products);
             if (screen_orbitals)
+            {
                 task.radius = shared_radius(ps.prims, batch, task.geometry, eps);
+                max_radius = std::max(max_radius, task.radius);
+                max_group = std::max(max_group, task.end - task.beg);
+            }
             if (screen_orbitals && periodic)
             {
                 // The reverse pair in image -t is a translated copy: one
@@ -698,6 +701,19 @@ ProductSet build_products(const MultiGrid& mg, const std::vector<GridBasisFuncti
                 }
             }
             tasks.push_back(task);
+        }
+        if (max_group > 0)
+        {
+            internal::WorkerFailure preparation;
+#pragma omp parallel
+            {
+                preparation.run(omp_get_thread_num(), [&] {
+                    internal::prepare_collint(mg.levels[level], max_radius);
+                    group_products.reserve(static_cast<std::size_t>(max_group));
+                    group_values.reserve(static_cast<std::size_t>(max_group));
+                });
+            }
+            preparation.rethrow();
         }
     }
     return ps;
@@ -816,7 +832,7 @@ void collocate_task_live(const UniformGrid& grid, const std::vector<ProductPair>
 std::vector<double> collocate_products(const UniformGrid& grid, const std::vector<ProductPair>& prods,
                                        const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
                                        const std::vector<PrimContrib>& contribs, int nb, const std::vector<double>& P,
-                                       double eps)
+                                       double eps, std::vector<double> rho)
 {
     // Drop monoms below eps*margin; size windows at eps*kProductWindowEps.
     // Applying the mass margin to the radius too inflated spheres by
@@ -824,7 +840,7 @@ std::vector<double> collocate_products(const UniformGrid& grid, const std::vecto
     const double eps_drop = eps * kProductMassMargin;
     const double eps_win = eps * kProductWindowEps;
     const auto npts = static_cast<std::size_t>(grid.npts());
-    std::vector<double> rho(npts, 0.0);
+    rho.resize(npts);
     const long nt = static_cast<long>(tasks.size());
     // One accumulator per *chunk* of the task list, folded in ascending chunk
     // order: both the grouping and the order of summands at a grid point are
@@ -838,23 +854,27 @@ std::vector<double> collocate_products(const UniformGrid& grid, const std::vecto
     static thread_local FlatChunkPool pool;
     auto& g_rho_scatter = pool;
     g_rho_scatter.prepare_zeroed(nc, npts);
+    internal::WorkerFailure failure;
 #pragma omp parallel for schedule(dynamic, 1)
     for (long c = 0; c < nc; ++c)
     {
-        double* loc = g_rho_scatter.chunk(c);
-        std::vector<GridProduct> group;
-        std::vector<double> weights;
-        std::vector<int> live;
-        const long glo = range.begin(c);
-        const long ghi = range.end(c);
-        for (long g = glo; g < ghi; ++g)
-        {
-            collocate_task_live(grid, prods, prims, tasks[g], eps_drop, eps_win, group, weights, live, loc,
-                                [&](const GridProduct& prod) {
-                                    return product_density_weight(prod.ua, prod.ub, prod.k, prims, contribs, nb, P);
-                                });
-        }
+        failure.run(c, [&] {
+            double* loc = g_rho_scatter.chunk(c);
+            auto& group = group_products;
+            auto& weights = group_values;
+            static thread_local std::vector<int> live;
+            const long glo = range.begin(c);
+            const long ghi = range.end(c);
+            for (long g = glo; g < ghi; ++g)
+            {
+                collocate_task_live(grid, prods, prims, tasks[g], eps_drop, eps_win, group, weights, live, loc,
+                                    [&](const GridProduct& prod) {
+                                        return product_density_weight(prod.ua, prod.ub, prod.k, prims, contribs, nb, P);
+                                    });
+            }
+        });
     }
+    failure.rethrow();
 #pragma omp parallel for schedule(static)
     for (long g = 0; g < static_cast<long>(npts); ++g)
     {
@@ -904,12 +924,12 @@ inline double integrate_window_mag(const UniformGrid& grid, const std::vector<do
 std::vector<double> integrate_products(const UniformGrid& grid, const std::vector<ProductPair>& prods,
                                        const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
                                        const std::vector<PrimContrib>& contribs, int nb,
-                                       const std::vector<double>& V_level, double eps)
+                                       const std::vector<double>& V_level, double eps, std::vector<double> V)
 {
     const double eps_drop = eps * kProductMassMargin;
     const double eps_win = eps * kProductWindowEps;
     const std::size_t nn = static_cast<std::size_t>(nb) * nb;
-    std::vector<double> V(nn, 0.0);
+    V.resize(nn);
     const double w = grid.weight();
     const long nt = static_cast<long>(tasks.size());
     // Shell tasks: |V(pc)| once per task (constant on geometry) × precomputed
@@ -924,51 +944,54 @@ std::vector<double> integrate_products(const UniformGrid& grid, const std::vecto
     static thread_local FlatChunkPool pool;
     auto& g_ks_scatter = pool;
     g_ks_scatter.prepare_zeroed(nc, nn);
+    internal::WorkerFailure failure;
 #pragma omp parallel for schedule(dynamic, 1)
     for (long c = 0; c < nc; ++c)
     {
-        double* Vloc = g_ks_scatter.chunk(c);
-        std::vector<GridProduct> group;
-        std::vector<double> gacc;
-        gacc.reserve(64);
-        const long glo = range.begin(c);
-        const long ghi = range.end(c);
-        for (long g = glo; g < ghi; ++g)
-        {
-            const CollintTask& task = tasks[static_cast<std::size_t>(g)];
-            const int n = task.end - task.beg;
-            if (n <= 0)
-                continue;
-            const double mag = integrate_window_mag(grid, V_level, task.geometry, task.geom_mag);
-            if (task.radius < 0 && mag < eps_drop)
-                continue;
-            gacc.resize(static_cast<std::size_t>(n));
-            task.expand(prods, prims, group);
-            internal::collint_integrate_group(grid, group.data(), n, mag, eps_win, V_level.data(), gacc.data(),
-                                              task.radius);
-            for (int gi = 0; gi < n; ++gi)
+        failure.run(c, [&] {
+            double* Vloc = g_ks_scatter.chunk(c);
+            auto& group = group_products;
+            auto& gacc = group_values;
+            const long glo = range.begin(c);
+            const long ghi = range.end(c);
+            for (long g = glo; g < ghi; ++g)
             {
-                const double ig = gacc[static_cast<std::size_t>(gi)];
-                if (std::abs(ig) < eps_drop)
+                const CollintTask& task = tasks[static_cast<std::size_t>(g)];
+                const int n = task.end - task.beg;
+                if (n <= 0)
                     continue;
-                const auto& prod = prods[task.beg + gi];
-                const PrimRef& A = prims[static_cast<std::size_t>(prod.ua)];
-                const PrimRef& B = prims[static_cast<std::size_t>(prod.ub)];
-                const double sw = task.geometry.k * w * ig;
-                for (int i = 0; i < A.cn; ++i)
+                const double mag = integrate_window_mag(grid, V_level, task.geometry, task.geom_mag);
+                if (task.radius < 0 && mag < eps_drop)
+                    continue;
+                gacc.resize(static_cast<std::size_t>(n));
+                task.expand(prods, prims, group);
+                internal::collint_integrate_group(grid, group.data(), n, mag, eps_win, V_level.data(), gacc.data(),
+                                                  task.radius);
+                for (int gi = 0; gi < n; ++gi)
                 {
-                    const PrimContrib& ca = contribs[A.cbeg + i];
-                    const std::size_t row = static_cast<std::size_t>(ca.mu) * nb;
-                    const double cas = ca.coeff * sw;
-                    for (int j = 0; j < B.cn; ++j)
+                    const double ig = gacc[static_cast<std::size_t>(gi)];
+                    if (std::abs(ig) < eps_drop)
+                        continue;
+                    const GridProduct& prod = group[gi];
+                    const PrimRef& A = prims[static_cast<std::size_t>(prod.ua)];
+                    const PrimRef& B = prims[static_cast<std::size_t>(prod.ub)];
+                    const double sw = prod.k * w * ig;
+                    for (int i = 0; i < A.cn; ++i)
                     {
-                        const PrimContrib& cb = contribs[B.cbeg + j];
-                        Vloc[row + static_cast<std::size_t>(cb.mu)] += cas * cb.coeff;
+                        const PrimContrib& ca = contribs[A.cbeg + i];
+                        const std::size_t row = static_cast<std::size_t>(ca.mu) * nb;
+                        const double cas = ca.coeff * sw;
+                        for (int j = 0; j < B.cn; ++j)
+                        {
+                            const PrimContrib& cb = contribs[B.cbeg + j];
+                            Vloc[row + static_cast<std::size_t>(cb.mu)] += cas * cb.coeff;
+                        }
                     }
                 }
             }
-        }
+        });
     }
+    failure.rethrow();
 #pragma omp parallel for schedule(static)
     for (long kk = 0; kk < static_cast<long>(nn); ++kk)
     {
@@ -1127,23 +1150,21 @@ std::vector<std::vector<double>> integrate_products_cells(
 // ── Multi-level MAIN product path ─────────────────────────────────────────
 
 std::vector<double> multigrid_collocate_rho(const MultiGrid& mg, const ProductSet& products, int nb,
-                                            const std::vector<double>& P, double eps)
+                                            const std::vector<double>& P, double eps, std::vector<double> rho)
 {
     if (mg.levels.empty())
         return {};
-    std::vector<double> rho(static_cast<std::size_t>(mg.levels[0].npts()), 0.0);
+    // The bare-nucleus evaluation primes these grow-only buffers before SCF.
+    static thread_local std::vector<double> coarse;
+    static thread_local std::vector<double> up;
     for (std::size_t l = 0; l < mg.levels.size(); ++l)
     {
-        std::vector<double> rho_l = collocate_products(mg.levels[l], products.by_level[l], products.tasks_by_level[l],
-                                                       products.prims, products.contribs, nb, P, eps);
-        if (l == 0)
+        auto& level = l == 0 ? rho : coarse;
+        level = collocate_products(mg.levels[l], products.by_level[l], products.tasks_by_level[l], products.prims,
+                                   products.contribs, nb, P, eps, std::move(level));
+        if (l != 0)
         {
-            rho = std::move(rho_l);
-        }
-        else
-        {
-            const std::vector<double> up = prolong_fft(mg.levels[l], mg.levels[0], rho_l,
-                                                       /*spectral*/ true);
+            up = prolong_fft(mg.levels[l], mg.levels[0], coarse, true, std::move(up));
             for (std::size_t g = 0; g < rho.size(); ++g)
                 rho[g] += up[g];
         }
@@ -1178,27 +1199,17 @@ std::vector<double> multigrid_collocate_rho_cells(const MultiGrid& mg, const Pro
 }
 
 std::vector<double> multigrid_integrate_veff(const MultiGrid& mg, const ProductSet& products, int nb,
-                                             const std::vector<double>& veff, double eps)
+                                             const std::vector<double>& veff, double eps, std::vector<double> V_ks)
 {
-    std::vector<double> V_ks(static_cast<std::size_t>(nb) * static_cast<std::size_t>(nb), 0.0);
-    if (mg.levels.empty())
-        return V_ks;
+    V_ks.assign(static_cast<std::size_t>(nb) * nb, 0.);
+    static thread_local std::vector<double> coarse;
+    static thread_local std::vector<double> Vl_ks;
     for (std::size_t l = 0; l < mg.levels.size(); ++l)
     {
-        std::vector<double> V_l;
-        if (l == 0)
-        {
-            V_l = veff;
-        }
-        else
-        {
-            // Exact adjoint of the spectral prolongation used for density.
-            V_l = restrict_fft(mg.levels[0], mg.levels[l], veff,
-                               /*spectral*/ true);
-        }
-        const std::vector<double> Vl_ks =
-            integrate_products(mg.levels[l], products.by_level[l], products.tasks_by_level[l], products.prims,
-                               products.contribs, nb, V_l, eps);
+        if (l != 0)
+            coarse = restrict_fft(mg.levels[0], mg.levels[l], veff, true, std::move(coarse));
+        Vl_ks = integrate_products(mg.levels[l], products.by_level[l], products.tasks_by_level[l], products.prims,
+                                   products.contribs, nb, l == 0 ? veff : coarse, eps, std::move(Vl_ks));
         for (std::size_t kk = 0; kk < V_ks.size(); ++kk)
             V_ks[kk] += Vl_ks[kk];
     }

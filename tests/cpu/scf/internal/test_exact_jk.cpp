@@ -177,6 +177,23 @@ TEST(ExactJK, ExpandUnscreenedCoulombRestoresWorkingBasis)
     }
 }
 
+TEST(ExactJK, ExpandUnscreenedCoulombKeepsNonzeroPairsWithUnderflowedSelfIntegral)
+{
+    auto frame = separated_water(36.);
+    frame.span(kAtom_atomic_number)[0] = 1;
+    internal::IntegralWorkspace ints(frame, BasisSet::STO3G, 1, false);
+    internal::ExactJK engine;
+    engine.prepare(ints.view());
+    xt::xtensor<double, 3> packed;
+    ASSERT_TRUE(engine.expand_unscreened_coulomb(packed, false));
+    // For two H 1s functions the slowest Gaussian decays as
+    // exp(-0.1688554 R²/2) with R in Bohr. At 36 Å the product is
+    // positive but its square underflows. At 72 Å the product vanishes.
+    EXPECT_GT(packed(1, 0, 0), 0.);
+    EXPECT_DOUBLE_EQ(packed(1, 0, 1), 0.);
+    EXPECT_DOUBLE_EQ(packed(2, 1, 0), 0.);
+}
+
 TEST(ExactJK, ExpandUnscreenedCoulombRejectsScreenedSphericalCache)
 {
     internal::IntegralWorkspace ints(separated_water(), BasisSet::Def2SVP, 0, false);
@@ -226,6 +243,13 @@ TEST(ExactJK, ConstructorRefinesOmittedQuartetsWithoutChangingSource)
     refined.unpack_coulomb_cache_row(pair, row.data());
     EXPECT_NEAR(row[a * n + b], dense(a, b, a, b), 1e-24);
     EXPECT_NEAR(row[0], dense(a, b, 0, 0), 1e-18);
+    const internal::ExactJK complete(ints.view(), original, 0.);
+    EXPECT_EQ(complete.coulomb_cache_frobenius_bound(), 0.);
+    complete.unpack_coulomb_cache_row(pair, row.data());
+    EXPECT_NEAR(row[a * n + b], dense(a, b, a, b), 1e-24);
+    original.unpack_coulomb_cache_row(pair, row.data());
+    EXPECT_EQ(row[a * n + b], 0.);
+    EXPECT_THROW((internal::ExactJK{ints.view(), original, -1.}), std::invalid_argument);
     EXPECT_THROW((internal::ExactJK{ints.view(), original, 1e-10}), std::invalid_argument);
 }
 
@@ -273,6 +297,43 @@ TEST(ExactJK, CoulombCacheFrobeniusBoundCountsScreenedPairs)
     ASSERT_TRUE(screening);
     EXPECT_GT(*bound, 0.0);
     EXPECT_LT(*bound, ints.n_basis * ints.n_basis * *screening);
+}
+
+TEST(ExactJK, PreparePreservesEvenAndOddInversionPartners)
+{
+    // Inversion of all coordinates multiplies an AO quartet by (-1)^sum(l).
+    // Include a fixed oxygen center and two exchanged carbon centers, then
+    // break inversion with a displacement smaller than a geometry tolerance.
+    auto frame = water();
+    frame.span(kAtom_atomic_number)[1] = 6;
+    frame.span(kAtom_atomic_number)[2] = 6;
+    frame.span(kAtom_z)[1] = 0.5;
+    frame.span(kAtom_z)[2] = -0.5;
+    for (auto basis : {BasisSet::STO3G, BasisSet::Def2SVP})
+    {
+        for (double shift : {0., 1e-9})
+        {
+            frame.span(kAtom_z)[0] = shift;
+            internal::IntegralWorkspace ints(frame, basis);
+            const auto dense = ints.view().eri_working();
+            internal::ExactJK engine;
+            engine.prepare(ints.view(), 4000, false, 0., 0.);
+            const int n = ints.n_basis;
+            std::vector<double> row(static_cast<std::size_t>(n) * n);
+            for (int a = 0; a < n; ++a)
+            {
+                for (int b = 0; b <= a; ++b)
+                {
+                    engine.unpack_coulomb_cache_row(a * (a + 1) / 2 + b, row.data());
+                    for (int c = 0; c < n; ++c)
+                    {
+                        for (int d = 0; d <= c; ++d)
+                            ASSERT_NEAR(row[c * n + d], dense(a, b, c, d), 1e-12);
+                    }
+                }
+            }
+        }
+    }
 }
 
 TEST(ExactJK, PrepareReusesOnlyStationaryQuartets)
@@ -377,9 +438,17 @@ TEST(ExactJK, ComputeRepeatsSymmetricContractionExactly)
         const int previous = omp_get_max_threads();
         omp_set_num_threads(4);
         engine.compute(p, j, k);
-        // Reusing a traversal must still refresh both density buffers.
+        // The frozen dimer requests an extra fragment J. The first polarization
+        // sweep must refresh the folded density and reuse the output buffers.
         RealMatrix zero = xt::zeros<double>({n, n});
+        RealMatrix fragment_j;
+        const internal::JKRequest frozen[] = {{&p, &repeated_j, &repeated_k}, {&zero, &fragment_j}};
+        engine.compute(frozen);
+        const auto* j_data = repeated_j.data();
+        const auto* k_data = repeated_k.data();
         engine.compute(zero, repeated_j, repeated_k);
+        EXPECT_EQ(repeated_j.data(), j_data);
+        EXPECT_EQ(repeated_k.data(), k_data);
         expect_close(repeated_j, zero, 0.);
         expect_close(repeated_k, zero, 0.);
         engine.compute(p, repeated_j, repeated_k);
@@ -435,6 +504,29 @@ TEST(ExactJK, ComputeExchangeOnlyMatchesLiteralSkewAndGeneralDensities)
     }
 }
 
+TEST(CoulombStep, StepReusesOutputForCachedAndStreamedSphericalDensities)
+{
+    internal::IntegralWorkspace ints(water(), BasisSet::Def2SVP, 0, true);
+    const auto p = test_density(ints.n_basis, 0.);
+    const auto q = test_density(ints.n_basis, 0.7);
+    RealMatrix jp;
+    RealMatrix jq;
+    RealMatrix exchange;
+    literal_jk(ints.ERI, p, jp, exchange);
+    literal_jk(ints.ERI, q, jq, exchange);
+    ints.ERI = {};
+    for (double mb : {4000., 0.})
+    {
+        internal::ExactJK::CoulombStep coulomb(ints.view(), mb, 1e-16);
+        const auto& first = coulomb.step(p);
+        expect_close(first, jp, 2e-10);
+        const auto* storage = first.data();
+        const auto& second = coulomb.step(q);
+        EXPECT_EQ(storage, second.data());
+        expect_close(second, jq, 2e-10);
+    }
+}
+
 // One pass over several densities: J-only, scaled K-only and J+K requests
 // reproduce the literal contractions (cached and streamed, spherical d).
 TEST(ExactJK, ComputeServesJOnlyScaledKOnlyAndJKRequests)
@@ -463,13 +555,22 @@ TEST(ExactJK, ComputeServesJOnlyScaledKOnlyAndJKRequests)
     for (double mb : {4000.0, 0.0})
     {
         engine.prepare(ints.view(), mb);
-        RealMatrix Ja;
-        RealMatrix Kb;
-        RealMatrix Jc;
-        RealMatrix Kc;
+        engine.reserve_contraction(2, 2);
+        RealMatrix Ja = xt::zeros<double>({n, n});
+        RealMatrix Kb = xt::zeros<double>({n, n});
+        RealMatrix Jc = xt::zeros<double>({n, n});
+        RealMatrix Kc = xt::zeros<double>({n, n});
+        const auto* ja = Ja.data();
+        const auto* kb = Kb.data();
+        const auto* jc = Jc.data();
+        const auto* kc = Kc.data();
         const internal::JKRequest requests[] = {
             {&P0, &Ja, nullptr, 1.0, 0}, {&P1, nullptr, &Kb, -0.3, 1}, {&P2, &Jc, &Kc, 0.5, 2}};
         engine.compute(requests);
+        EXPECT_EQ(ja, Ja.data());
+        EXPECT_EQ(kb, Kb.data());
+        EXPECT_EQ(jc, Jc.data());
+        EXPECT_EQ(kc, Kc.data());
         expect_close(Ja, J0, 2e-10);
         expect_close(Kb, RealMatrix(-0.3 * K1), 2e-10);
         expect_close(Jc, J2, 2e-10);
@@ -477,6 +578,9 @@ TEST(ExactJK, ComputeServesJOnlyScaledKOnlyAndJKRequests)
 
         const internal::JKRequest mixed[] = {{&P0, &Ja, nullptr, 1.0, 0}, {&symmetric, &Jc, &Kc, 0.5, 1}};
         engine.compute(mixed);
+        EXPECT_EQ(ja, Ja.data());
+        EXPECT_EQ(jc, Jc.data());
+        EXPECT_EQ(kc, Kc.data());
         expect_close(Ja, J0, 2e-10);
         expect_close(Jc, Js, 2e-10);
         expect_close(Kc, RealMatrix(0.5 * Ks), 2e-10);
@@ -618,6 +722,32 @@ TEST(ExactJK, PrepareRejectsNegativeOmega)
 }
 
 // ── step ─────────────────────────────────────────────────────────────
+
+TEST(ExactJK, PrepareStepReusesDirectOutputStorage)
+{
+    // At zero density all J and K entries vanish. Neither the initial
+    // build nor the incremental update may replace prepared output buffers.
+    internal::IntegralWorkspace ints(water(), BasisSet::Def2SVP);
+    internal::ExactJK engine;
+    engine.prepare(ints.view(), 0.);
+    RealMatrix p = xt::zeros<double>({ints.n_basis, ints.n_basis});
+    RealMatrix j;
+    RealMatrix k;
+    const internal::JKRequest requests[] = {{&p, &j, &k}};
+    engine.prepare_step(requests);
+    ASSERT_EQ(j.shape(), p.shape());
+    ASSERT_EQ(k.shape(), p.shape());
+    const auto* j_data = j.data();
+    const auto* k_data = k.data();
+    for (int i = 0; i < 2; ++i)
+    {
+        engine.step(requests);
+        EXPECT_EQ(j.data(), j_data);
+        EXPECT_EQ(k.data(), k_data);
+        EXPECT_EQ(xt::amax(xt::abs(j))(), 0.);
+        EXPECT_EQ(xt::amax(xt::abs(k))(), 0.);
+    }
+}
 
 TEST(ExactJK, StepMatchesComputePerChannelAcrossGeometryReset)
 {
@@ -1107,4 +1237,58 @@ TEST(ExactJK, BlockedDirectOutputTransitionsAndEmptyRequests)
     engine.compute(p, j, k);
     EXPECT_EQ(xt::amax(xt::abs(j))(), 0.);
     EXPECT_EQ(xt::amax(xt::abs(k))(), 0.);
+}
+
+TEST(ExactJK, ComputeStreamsMultiplePanelsWithIndependentExchangeOrientations)
+{
+    DirectThreads threads;
+    // One coincident unit-exponent s Gaussian per 32-AO block. Other centers
+    // are far enough apart that distinct-center products vanish. All 28
+    // block pairs survive, so 406 bucket tasks cross the 256-task boundary.
+    constexpr int stride = 32;
+    constexpr int n = 6 * stride + 1;
+    internal::IntegralWorkspace ints;
+    ints.n_basis = ints.n_basis_cart = n;
+    ints.shell_data.assign(n, {1., native::phys_norm(1.)});
+    for (int i = 0; i < n; ++i)
+    {
+        const auto* data = ints.shell_data[i].data();
+        ints.shells.push_back({1, data, data + 1, {i % stride ? 40. * i : 0., 0., 0.}, 0, 0});
+    }
+    internal::ExactJK jk;
+    jk.prepare(ints.view(), 0.);
+    RealMatrix p = xt::zeros<double>({n, n});
+    RealMatrix j;
+    RealMatrix k;
+    RealMatrix kt;
+    RealMatrix scaled;
+    for (int i = 0; i < n; i += stride)
+    {
+        for (int q = 0; q < n; q += stride)
+            p(i, q) = 1.;
+    }
+    p(1, n - 2) = 1.;
+    const RealMatrix pt = xt::transpose(p);
+    const internal::JKRequest requests[] = {{&p, &j, &k}, {&pt, nullptr, &kt}, {&p, nullptr, &scaled, -.5}};
+    internal::ExactJK::Profile profile;
+    jk.compute(requests, &profile);
+    EXPECT_EQ(profile.block_candidates, 406u);
+    EXPECT_EQ(profile.block_accepted, 406u);
+    // Normalized s densities at distance R interact as erf(R)/R,
+    // with the R=0 limit 2/sqrt(pi). There are 7 x 7 coincident products.
+    const double expected = 49. * 2. / std::sqrt(std::numbers::pi);
+    for (int i = 0; i < n; i += stride)
+    {
+        for (int q = 0; q < n; q += stride)
+        {
+            EXPECT_NEAR(j(i, q), expected, 1e-11);
+            EXPECT_NEAR(k(i, q), expected, 1e-11);
+            EXPECT_NEAR(scaled(i, q), -.5 * expected, 1e-11);
+        }
+    }
+    const double distant = 1. / (40. * (n - 3));
+    EXPECT_NEAR(k(1, n - 2), distant, 1e-13);
+    EXPECT_NEAR(kt(n - 2, 1), distant, 1e-13);
+    EXPECT_DOUBLE_EQ(k(n - 2, 1), 0.);
+    EXPECT_DOUBLE_EQ(kt(1, n - 2), 0.);
 }

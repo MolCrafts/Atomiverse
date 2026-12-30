@@ -140,8 +140,9 @@ void MeanFieldMethod<D>::compute_gradient_(const Frame& frame, bool did_converge
     }
     // The D4 flag carries into the gradient: `e_total_` above
     // already includes E_disp, so the force must include −∂E_disp/∂R.
-    internal::ScfGradient gradient{method_,   spin_,      xc_type_,    grid_level_,
-                                   n_radial_, n_angular_, dispersion_, xc_functional_.get()};
+    internal::ScfGradient gradient{method_,        spin_,      xc_type_,    grid_level_,
+                                   n_radial_,      n_angular_, dispersion_, xc_functional_.get(),
+                                   exact_exchange_};
     // Fresh view after env (embed/field/solvent) was written onto storage —
     // IntegralView scalars (V_nuc, embed_self_energy, …) are by value and
     // the prologue view is stale for those; refs alone are not enough.

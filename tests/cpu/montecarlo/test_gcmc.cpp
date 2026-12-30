@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <random>
 #include <stdexcept>
 
@@ -115,4 +116,33 @@ TEST(GcmcMetropolis, AfterStagesRejectsVolumeVerb)
     p.on_start(h.state());
     h.stamp(Verb::Box);
     EXPECT_THROW(p.after_stages(h.state()), std::runtime_error);
+}
+
+TEST(GcmcMetropolis, AfterStagesUsesGuestPopulationOnceInEachDirection)
+{
+    // Frenkel & Smit §5.6.1, T=m=1, V=512, zV=4. Insert into one guest and
+    // one host or delete from two guests and one host. Bracket the same draw.
+    for (const auto verb : {Verb::Insert, Verb::Delete})
+    {
+        for (const double factor : {0.99, 1.01})
+        {
+            PolicyHarness h;
+            h.ctx.units = units::from_style("lj");
+            h.frame.box.set_cell(Mat3::diagonal(8, 8, 8));
+            const bool insert = verb == Verb::Insert;
+            h.frame.set_nlocal(insert ? 2 : 3);
+            cpu::mc::GcmcMetropolis policy{1, -7.608845863533635, 1, h.rng};
+            h.frame.meta.get(kEnergy) = 0;
+            policy.on_start(h.state());
+            h.stamp(verb);
+            h.txn.set_exchange_mass(1);
+            h.txn.set_log_proposal_ratio(std::log(insert ? 1.5 : 2.0 / 3));
+            h.frame.set_nlocal(insert ? 3 : 2);
+            auto reference = h.rng;
+            const double draw = std::uniform_real_distribution<double>{}(reference);
+            const double prefactor = insert ? 4.0 / 2 : 2.0 / 4;
+            h.frame.meta.get(kEnergy) = std::log(prefactor / (draw * factor));
+            EXPECT_EQ(policy.after_stages(h.state()), factor > 1 ? Outcome::Commit : Outcome::Rollback);
+        }
+    }
 }

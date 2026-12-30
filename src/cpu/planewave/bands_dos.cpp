@@ -79,51 +79,9 @@ void nscf_evals_ry(const internal::PWKMesh& mesh, const internal::GroundState& g
             // Empty states of a split spin manifold can require more expansions
             // than occupied SCF bands. Converged pairs still exit immediately.
             DavidsonSolver davidson(n_bands, final_band_solve_target(dav_tol), 100);
-            device::FftBuffer<fftw_complex> work(static_cast<std::size_t>(ws.nr));
-            std::vector<std::complex<AccReal>> hpsi;
             davidson.prepare(ws);
-
-            const auto certified = [&] {
-                for (int b = 0; b < n_bands; ++b)
-                {
-                    // A stalled Davidson expansion can return before reaching its
-                    // target. Certify each Ritz pair before discarding the orbitals.
-                    const auto* c = ws.wfc.data() + static_cast<std::size_t>(b) * ws.n_g;
-                    pw_apply_h(ws, c, hpsi.data(), work.data());
-                    AccReal residual2 = 0;
-                    AccReal norm2 = 0;
-                    for (int g = 0; g < ws.n_g; ++g)
-                    {
-                        residual2 += std::norm(hpsi[g] - ws.eigenvalues[b] * c[g]);
-                        norm2 += std::norm(c[g]);
-                    }
-                    if (!(std::abs(norm2 - 1) <= 1e-8))
-                        throw std::runtime_error("PW NSCF: unnormalized orbital");
-                    if (!std::isfinite(residual2))
-                        throw std::runtime_error("PW NSCF: nonfinite band residual");
-                    if (!(residual2 <= dav_tol * dav_tol))
-                        return false;
-                }
-                return true;
-            };
-
             const auto solve = [&](std::vector<double>& row) {
-                davidson.step(ws);
-                if (!certified())
-                {
-                    // Restarts at a near-degenerate edge can repeatedly discard
-                    // needed partners. Retain extra states on this k point only,
-                    // without changing the frozen potential or returned spectrum.
-                    if (ws.n_g == n_bands)
-                        throw std::runtime_error("PW NSCF: unconverged band residual");
-                    const int count = static_cast<int>(std::min<std::size_t>(wide, ws.n_g));
-                    DavidsonSolver wider(count, final_band_solve_target(dav_tol), 100);
-                    wider.prepare(ws);
-                    wider.step(ws);
-                    if (!certified())
-                        throw std::runtime_error("PW NSCF: unconverged band residual");
-                }
-
+                davidson.solve_frozen(ws);
                 row.resize(nb);
                 for (int b = 0; b < n_bands; ++b)
                 {
@@ -138,7 +96,6 @@ void nscf_evals_ry(const internal::PWKMesh& mesh, const internal::GroundState& g
                 ws.bind(mesh.point(static_cast<std::size_t>(ik)));
                 if (ws.n_g < n_bands)
                     throw std::invalid_argument("PW NSCF: fewer plane waves than requested bands");
-                hpsi.resize(ws.n_g);
 
                 // Equal sphere sizes do not imply equal bases at different k.
                 ws.wfc.resize({static_cast<std::size_t>(0)});

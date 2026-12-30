@@ -1,8 +1,8 @@
 #include "atomiverse/cpu/potentials/bond_nanotube_stretch.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/potentials/internal/nanotube.h"
 
 #include <cmath>
-#include <numbers>
 #include <stdexcept>
 
 namespace ATV::cpu
@@ -25,12 +25,7 @@ BondNanotubeStretch::BondNanotubeStretch(const std::vector<Row>& rows)
         else
         {
             const auto [n, m, length] = std::get<std::tuple<int, int, double>>(rows[t]);
-            if (n < 0 || m < 0 || (n == 0 && m == 0))
-                throw std::invalid_argument("BondNanotubeStretch: n and m must be nonnegative and not both zero");
-            // Zhigilei, Wei and Srivastava, Phys. Rev. B 71, 165417 (2005).
-            const double a = n;
-            const double b = m;
-            const double radius = 1.421 * std::sqrt(3 * (a * a + a * b + b * b)) / (2 * std::numbers::pi);
+            const double radius = internal::nanotube_radius(n, m, "BondNanotubeStretch");
             carbon_.emplace_back(t, 86.64 + 100.56 * radius);
             r0_[t] = length;
         }

@@ -50,27 +50,35 @@ void to_molpy(const Frame& src, molrs::FrameRef& dst, bool restore_original_unit
     internal::write_back(src, dst, restore_original_units, {});
 }
 
+std::optional<Frame> internal::converted_for_export(const Frame& src, const molrs::FrameRef& dst)
+{
+    if (!units::has_frame_units(src))
+        return std::nullopt;
+    Frame destination;
+    decode_molpy_meta(dst, destination.meta);
+    if (!units::has_frame_units(destination))
+        return std::nullopt;
+
+    const auto target = units::frame_profile(destination);
+    const auto reference = target == "lj" ? units::reduced_reference(destination) : std::nullopt;
+    if (units::frame_profile(src) == target)
+    {
+        if (target != "lj" || units::reduced_reference(src) == reference)
+            return std::nullopt;
+        if (!reference)
+            throw std::invalid_argument("to_molpy: destination LJ Frame has no reference identity");
+    }
+    return units::convert(src, target, reference);
+}
+
 void internal::write_back(const Frame& src, molrs::FrameRef& dst, bool restore_original_units, const AtomViews& views)
 {
-    if (restore_original_units && ATV::units::has_frame_units(src))
+    if (restore_original_units)
     {
-        Frame destination;
-        internal::decode_molpy_meta(dst, destination.meta);
-        if (ATV::units::has_frame_units(destination))
+        if (const auto converted = converted_for_export(src, dst))
         {
-            const auto target = ATV::units::frame_profile(destination);
-            const auto reference =
-                target == "lj" ? ATV::units::reduced_reference(destination) : std::optional<units::ReducedReference>{};
-            if (target == "lj" && ATV::units::frame_profile(src) == "lj" &&
-                ATV::units::reduced_reference(src) != reference && !reference)
-                throw std::invalid_argument("to_molpy: destination LJ Frame has no reference identity");
-            if (ATV::units::frame_profile(src) != target ||
-                (target == "lj" && ATV::units::reduced_reference(src) != reference))
-            {
-                const auto converted = ATV::units::convert(src, target, reference);
-                to_molpy(converted, dst);
-                return;
-            }
+            to_molpy(*converted, dst, false);
+            return;
         }
     }
     const int n = src.nlocal();

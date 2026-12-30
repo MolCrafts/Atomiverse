@@ -156,3 +156,28 @@ TEST(GFN0, LaunchGivesOneElectronEnergyAndForce)
     EXPECT_NEAR(ion.last_energy(), 1.01505561114 * 27.211386245988, 1e-4);
     EXPECT_NEAR(f.span(kAtom_fx)[0], -0.15112284222461 * 27.211386245988 * 1.8897261245650618, 1e-3);
 }
+
+TEST(GFN0, LaunchReusesBasisForPhosphineSulfideDoublet)
+{
+    // xtb 6.8.0, coordinates below in Å, --gfn 0 --grad --chrg 1 --uhf 1 --etemp 0 --acc 1.
+    // gradient SCF energy and negative P z derivative, in eV and eV/Å.
+    auto f = qm::make_ch4();
+    cpu::Context ctx;
+    GFN0 ion(1, 2);
+    ion.build({ctx, f});
+    ion.launch({ctx, f, 0, 0, false});
+    // Same atom count as methane, now 24 orbitals (> 4 per atom).
+    f.span(kAtom_atomic_number)[0] = 15;
+    f.span(kAtom_atomic_number)[1] = 16;
+    constexpr double xyz[][3] = {
+        {0, 0, 0}, {0.12, -0.08, 1.94}, {1.31, 0.03, -0.53}, {-0.62, 1.18, -0.44}, {-0.71, -1.11, -0.48}};
+    for (int i = 0; i < 5; ++i)
+    {
+        f.span(kAtom_x)[i] = static_cast<StorageReal>(xyz[i][0]);
+        f.span(kAtom_y)[i] = static_cast<StorageReal>(xyz[i][1]);
+        f.span(kAtom_z)[i] = static_cast<StorageReal>(xyz[i][2]);
+    }
+    ion.launch({ctx, f, 0, 1});
+    EXPECT_NEAR(ion.last_energy(), -151.5273209708051, 1e-4);
+    EXPECT_NEAR(f.span(kAtom_fz)[0], -0.38278442051096573, 1e-3);
+}

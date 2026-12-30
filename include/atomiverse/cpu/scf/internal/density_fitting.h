@@ -98,7 +98,7 @@ class DensityFitting
 
     /// @brief Fitted Coulomb matrix J[P] via the γ_P route:
     ///        γ = V⁻¹·((μν|Q)·P), J_μν = Σ_P (μν|P) γ_P — evaluated as
-    ///        J = Bᵀ·(B·vec(P)) since V⁻¹ = Wᵀ·W.
+    ///        J = B·(Bᵀ·vec(P)) since V⁻¹ = Wᵀ·W.
     /// @param P_total Total density matrix in the Cartesian engine AO
     ///        space [n_ao × n_ao, dimensionless] (RHF: includes the
     ///        factor 2).

@@ -23,7 +23,7 @@ int supercell_atoms(int n_unit, int na, int nb, int nc);
 /// @brief Build a supercell Frame from a unit cell.
 ///
 /// Copies mass and Cartesian positions, along with type, atomic number and
-/// `atoms.pw_species` when present. Assigns unique tags `1..N_sc`.
+/// `atoms.pw_species` when present, in image then basis order. Assigns unique tags `1..N_sc`.
 /// Does not copy topology (bonds/angles) — force engines that
 /// need topology must rebuild it. Ghost rows are empty (`nghost=0`).
 ///

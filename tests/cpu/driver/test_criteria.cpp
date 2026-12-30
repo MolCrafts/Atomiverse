@@ -227,3 +227,25 @@ TEST(StopOnNaN, VerdictStopsOnNonfiniteEnergy)
     h.metrics.energy = std::numeric_limits<double>::infinity();
     EXPECT_EQ(crit.verdict(h.state(3)), Verdict::Stop);
 }
+
+TEST(StressConverged, VerdictTestsEachSelectedComponentStrictlyAtCurrentVolume)
+{
+    Harness h;
+    for (std::size_t k = 0; k < 6; ++k)
+    {
+        cpu::StressTarget::Components values{};
+        values[k] = 1;
+        cpu::StressConverged stress(cpu::StressTarget(values), 0.25);
+        auto& w = h.frame.meta.get(kStress);
+        w.fill(800);
+        h.frame.box = cpu::Box::cubic(2);
+        w[k] = 10;
+        EXPECT_EQ(stress.verdict(h.state(0)), Verdict::Continue);
+        w[k] = 9;
+        EXPECT_EQ(stress.verdict(h.state(0)), Verdict::Converged);
+        h.frame.box = cpu::Box::cubic(4);
+        EXPECT_EQ(stress.verdict(h.state(0)), Verdict::Continue);
+        w[k] = std::numeric_limits<double>::quiet_NaN();
+        EXPECT_EQ(stress.verdict(h.state(0)), Verdict::Stop);
+    }
+}

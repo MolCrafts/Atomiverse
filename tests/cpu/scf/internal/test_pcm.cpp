@@ -12,6 +12,41 @@
 namespace ATV::cpu::scf::internal
 {
 
+TEST(Pcm, FreezeGivesTheUniformModeWorkAndVerticalResponse)
+{
+    // Six points on a sphere have four neighbours at sqrt(2)a and one
+    // opposite. Summing the Lange-Herbert kernel row gives this eigenvalue.
+    const double a = 1.2 * 1.10 * units::kAngstromInBohr;
+    const double xi = 4.84566077868 / (a * std::sqrt(4 * units::pi / 6));
+    const double eigenvalue = xi * std::sqrt(2 / units::pi) + 4 * std::erf(xi * a) / (std::numbers::sqrt2 * a) +
+                              std::erf(std::numbers::sqrt2 * xi * a) / (2 * a);
+    // Convolve the normalized s density with the Gaussian surface charge.
+    const double alpha = 0.5;
+    const double coeff = native::phys_norm(alpha);
+    const native::Shell shell{1, &alpha, &coeff, {0, 0, 0}, 0, 0};
+    const double b = -std::erf(std::sqrt(2 * alpha * xi * xi / (2 * alpha + xi * xi)) * a) / a;
+    const double nuclear = std::erf(xi * a) / a;
+    const double v0 = nuclear + 0.25 * b;
+    const double v1 = nuclear + 1.5 * b;
+    const double slow = -0.25 * v0 / eigenvalue; // eps_static=4, eps_optical=2
+    const double fast = -0.5 * v1 / eigenvalue;
+    const double work = -3 * slow * v0;
+
+    Pcm reference({{1, {0, 0, 0}}}, 4, 1.2, 0, 6);
+    reference.prepare({shell});
+    const auto frozen = reference.freeze({{0.25}}, 2);
+    EXPECT_NEAR(frozen->work, work, 1e-13);
+    Pcm target({{1, {0, 0, 0}}}, 4, 1.2, 0, 6, SolventModel::CPCM, frozen);
+    target.prepare({shell});
+    EXPECT_THROW((void)target.freeze({{1.5}}, 2), std::invalid_argument);
+    const auto result = target.update({{1.5}});
+    EXPECT_NEAR(result.delta_g_el, work + 6 * v1 * (slow + 0.5 * fast), 1e-13);
+    EXPECT_NEAR(result.V_pcm(0, 0), 6 * b * (slow + fast), 1e-13);
+    ASSERT_EQ(target.last_charges().size(), 6u);
+    for (double q : target.last_charges())
+        EXPECT_NEAR(q, slow + fast, 1e-13);
+}
+
 // Six equal Lebedev weights give one row sum: self, four perpendicular points and the antipode.
 // Coulomb convolution of normalized Gaussians gives erf(ξ_eff r)/r (Lange & Herbert, Table II).
 TEST(Pcm, UpdateNuclearOnlyUsesGaussianSurfacePotential)

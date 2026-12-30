@@ -30,15 +30,19 @@ cpu::minimizer::IsotropicCellRelax tuned_isotropic_cell_relax(const IsotropicCel
 
 cpu::minimizer::AnisotropicCellRelax tuned_anisotropic_cell_relax(const AnisotropicCellRelaxParams& p)
 {
-    cpu::minimizer::AnisotropicCellRelax cell(p.P_target);
+    const auto* scalar = std::get_if<UniformStress>(&p.target);
+    cpu::minimizer::AnisotropicCellRelax cell =
+        scalar ? cpu::minimizer::AnisotropicCellRelax(scalar->pressure)
+               : cpu::minimizer::AnisotropicCellRelax(std::get<StressTarget::Diagonal>(p.target));
     cell.set_cell_step(p.alpha0, p.max_scale, p.bulk_mod);
-    cell.set_relaxed_axes(p.relax_x, p.relax_y, p.relax_z);
+    if (scalar)
+        cell.set_relaxed_axes(scalar->axes[0], scalar->axes[1], scalar->axes[2]);
     return cell;
 }
 
 cpu::minimizer::TriclinicCellRelax tuned_triclinic_cell_relax(const TriclinicCellRelaxParams& p)
 {
-    return cpu::minimizer::TriclinicCellRelax(p.alpha0, p.max_strain, p.bulk_mod);
+    return cpu::minimizer::TriclinicCellRelax(StressTarget(p.target), p.alpha0, p.max_strain, p.bulk_mod);
 }
 
 cpu::minimizer::JointIsotropicRelax tuned_joint_isotropic_relax(const JointIsotropicRelaxParams& p)
@@ -63,7 +67,18 @@ void add_minimize_criterion(minimizer::Minimize& driver, const MinimizeCriterion
             }
             else
             {
-                driver.add_criterion(cpu::StressConverged{c.sigma_target, c.stol, c.check_x, c.check_y, c.check_z});
+                if (const auto* scalar = std::get_if<UniformStress>(&c.target))
+                {
+                    driver.add_criterion(cpu::StressConverged{StressTarget(scalar->pressure, scalar->axes), c.stol});
+                }
+                else if (const auto* values = std::get_if<StressTarget::Components>(&c.target))
+                {
+                    driver.add_criterion(cpu::StressConverged{StressTarget(*values), c.stol});
+                }
+                else
+                {
+                    driver.add_criterion(cpu::StressConverged{std::nullopt, c.stol});
+                }
             }
         },
         criterion);

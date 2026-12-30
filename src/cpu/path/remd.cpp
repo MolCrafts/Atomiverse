@@ -3,8 +3,10 @@
 
 #include "atomiverse/cpu/path/internal/hremd_exchange.h"
 #include "atomiverse/cpu/path/internal/remd_exchange.h"
+#include "atomiverse/cpu/path/internal/replica_snapshot.h"
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <stdexcept>
 
 #include <unordered_map>
@@ -48,6 +50,8 @@ Remd::Remd(std::vector<double> temperatures, double dt, BigInt steps_per_exchang
 {
     internal::validate_ladder(temperatures_, dt, steps_per_exchange);
     expansion_ = std::make_unique<IdentityReplication>(temperatures_);
+    assignment_.resize(temperatures_.size());
+    std::iota(assignment_.begin(), assignment_.end(), 0);
     exchange_rng_.seed(seed);
 }
 
@@ -242,7 +246,8 @@ void Remd::exchange_round_()
 {
     std::uniform_real_distribution<double> u01(0.0, 1.0);
     internal::exchange_round(
-        *band_, units_.boltzmann_constant(), even_edges_, [&](int) { return u01(exchange_rng_); }, attempts_, accepts_);
+        *band_, units_.boltzmann_constant(), even_edges_, [&](int) { return u01(exchange_rng_); }, attempts_, accepts_,
+        assignment_);
     even_edges_ = !even_edges_;
 }
 
@@ -267,18 +272,9 @@ void Remd::run(cpu::Frame& frame, BigInt n_exchanges)
     completed_ = true;
 }
 
-Frame Remd::slot_frame(int index) const
+Frame Remd::replica(int index) const
 {
-    if (!completed_)
-        throw std::logic_error("Remd: run successfully before reading a slot");
-    if (index < 0 || index >= band_->size())
-        throw std::out_of_range("Remd: slot index outside ladder");
-    auto copy = band_->frame(index);
-    if (copy.nlocal() != static_cast<int>(initial_tags_.size()) ||
-        (!std::equal(initial_tags_.begin(), initial_tags_.end(), std::as_const(copy).span(kAtom_tag).data()) &&
-         !copy.restore_import_order(initial_tags_.data(), copy.nlocal())))
-        throw std::runtime_error("Remd: slot tags differ from input");
-    return copy;
+    return internal::replica_snapshot(completed_ ? band_.get() : nullptr, index, initial_tags_);
 }
 
 } // namespace ATV::cpu::path

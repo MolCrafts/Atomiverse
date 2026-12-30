@@ -1,38 +1,13 @@
 /// @file benchmarks/perf/components/catalog.h
-/// @brief Every component timed on its own, one row each.
+/// @brief Component rows shared by the CPU and CUDA adapters.
 ///
-/// Included once per backend (catalog_cpu.cpp, catalog_cuda.cu); a row becomes
-/// the case `component.<name>-cpu` or `component.<name>-cuda`. To add a
-/// component: include its header in both files and write one row,
-///
-///     ATV_COMPONENT(name, workload, expression that builds it)
-///
-/// where `backend` in the expression is ATV::cpu or ATV::cuda. host.h chooses
-/// the driver around it and the checks. A component only one backend has goes
-/// into the file of that backend.
+/// catalog_cpu.cpp and catalog_cuda.cu include the concrete component headers
+/// and instantiate these rows once each. The backend namespace in a constructor
+/// resolves to ATV::cpu or ATV::cuda. Keep CPU-only rows in catalog_cpu/*.cpp
+/// with case_cpu.h so they do not instantiate this list again.
 #pragma once
 
-#include "host.h"
-
-#define ATV_COMPONENT(NAME, WORKLOAD, ...)                                                                             \
-    ATV_PERF_CASE(s, {"component." NAME ATV_COMPONENT_SUFFIX,                                                          \
-                      ::atv_perf::component::ATV_COMPONENT_BACKEND::kBackend,                                          \
-                      ::atv_perf::Scope::kernel,                                                                       \
-                      #__VA_ARGS__,                                                                                    \
-                      {"default"}})                                                                                    \
-    {                                                                                                                  \
-        ::atv_perf::component::measure<::atv_perf::component::ATV_COMPONENT_BACKEND>(                                  \
-            s, ::atv_perf::component::WORKLOAD,                                                                        \
-            [] {                                                                                                       \
-                namespace backend = ::ATV::ATV_COMPONENT_NAMESPACE;                                                    \
-                return __VA_ARGS__;                                                                                    \
-            },                                                                                                         \
-            [] {                                                                                                       \
-                namespace backend = ::ATV::cpu;                                                                        \
-                return __VA_ARGS__;                                                                                    \
-            });                                                                                                        \
-    }                                                                                                                  \
-    static_assert(true)
+#include "component_case.h"
 
 // Pair terms
 ATV_COMPONENT("pair.lj-cut", kLattice, backend::PairLJCut{1, 1, 2.5});

@@ -238,7 +238,8 @@ class MD:
         ``NoseHooverNH`` and ``ParrinelloRahmanNPT``
         (the same scheme with a full, shearable cell matrix) *replace* the
         plain integrator — they integrate, thermostat and barostat in one
-        step, so do not add a separate thermostat or barostat with them.
+        step. With ``NoseHooverNH(tau_T=0)`` the particle thermostat is off.
+        An optional Berendsen bath then acts after the isotropic pressure step.
         ``RigidNVT`` integrates all sites as rigid bodies in a fixed cell.
         It has its own thermostat and uses the Frame's ``atoms.body_id``.
         ``NvtSllod`` likewise replaces the plain integrator and already
@@ -448,6 +449,16 @@ class MD:
         return self._cpp.adaptive_timestep
 
     @property
+    def barostat_reference_temperature(self) -> float:
+        """Temperature used by the local NoseHooverNH barostat in run units.
+
+        Read after run(frame, 0) or a positive run. NPH keeps its initial
+        reference across chunks, while NPT reports the live target.
+        """
+        self._require_same_device("barostat_reference_temperature", "cpu")
+        return self._cpp.barostat_reference_temperature
+
+    @property
     def timestep(self) -> float:
         """Interval for the next step in run time units."""
         self._require_same_device("timestep", "cpu")
@@ -587,10 +598,12 @@ class MD:
         ``ElasticSolid``, ``ContinuumTie`` and ``ContinuumContact`` (borrowed, CPU only)
         couple a solid to atoms by ties or frictionless contact. See ``help(atomiverse.multiscale)``.
 
-        A single ``VirtualSites`` table is copied on registration. Fixed
-        LJ walls are borrowed so their last diagnostics remain readable.
-        Construct the table and LJ93 or LJ126 walls with the driver's device.
-        LJ1043 requires a local CPU driver.
+        A single ``VirtualSites`` table is copied on registration. Construct
+        the table and LJ walls with the driver's device. Register fixed
+        ``FixWallLJ93`` and ``FixWallLJ126`` faces here on CPU or CUDA.
+        On CPU this also accepts a moving ``FixWallLJ93`` with a ``ramp``.
+        MD borrows each face so you can read ``last_reaction`` after a run.
+        ``FixWallLJ1043`` requires a local CPU driver.
 
         ``ClassicalPolarization(device=self.device)`` uses signed ``ix``, ``iy``, ``iz`` images in
         a periodic cell. Read ``dipole`` and ``polarization`` after a step.
@@ -620,6 +633,10 @@ class MD:
         ``joint.set_rebuild_matrix_every_step(True)`` before registration.
         The periodic constructor with beta, cutoff and accuracy always
         rebuilds. Read ``joint.last_mu`` in ascending atom tag order.
+
+        Register QEq for all-atom charge updates before the initial and
+        subsequent forces. Provide type_id, charge and a covering half list.
+        Only one charge solver can be attached to a driver.
 
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
         and ``ElastanceObserver``. Each solver belongs to one live driver.
@@ -652,6 +669,7 @@ class MD:
         cpu_only = isinstance(
             component,
             (
+                _cpp.QEq,
                 _cpp.FixMove,
                 _cpp.FixWallLJ1043,
                 _cpp.FixWallReflect,
@@ -698,8 +716,9 @@ class MD:
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
                 "VirtualSites, ClassicalPolarization, PotentialProfile, "
-                "SpeciesDensityProfile, a fixed LJ wall, FixMove, FixWallReflect, FixRecenter, "
-                "FixLincs, FixSettle, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, DipoleElectrodeJoint, "
+                "SpeciesDensityProfile, FixWallLJ93 (fixed or moving on CPU), FixWallLJ126, FixWallLJ1043, "
+                "FixMove, FixWallReflect, FixRecenter, "
+                "FixLincs, FixSettle, ZeroMomentum, ConfigurationalTemperature, QEq, ConstPotBO, DipoleElectrodeJoint, "
                 "CapacitanceChargeFluctuation, ChargeChargeAutocorr, "
                 "ElastanceObserver, ElectrodeChargeObserver, "
                 "ElasticSolid, ContinuumTie or ContinuumContact, got "
@@ -750,11 +769,14 @@ class MD:
         Edits to ``atoms.group_mask`` between Verlet runs take effect before
         the next half-kick if all components accept identity changes.
 
-        Register one ``FixWallHarmonic``, ``FixWallLJ93``, ``FixWallLJ126``
-        or ``FixWallMorse`` per plane. MD keeps
-        each face alive, applies it before the first kick and after each
-        force evaluation, and updates its signed ``last_reaction`` in run
-        force units. Run without the MPI launcher.
+        On CPU, register one ``FixWallHarmonic``, ``FixWallLJ93``, ``FixWallLJ126``
+        or ``FixWallMorse`` per plane. For fixed LJ walls on CUDA, use
+        ``set_observer``. MD keeps each face alive, applies it before the
+        first kick and after each force evaluation, and updates its signed
+        ``last_reaction`` in run force units. Run without the MPI launcher.
+        With ``FixWallLJ93``, ``ramp=(stop, first, last)`` uses cumulative Verlet
+        steps across runs on the same frame. Potential energy includes the
+        instantaneous wall interaction and excludes accumulated work.
 
         ``ChargingWork`` reads ``type_id`` and ``charge`` [e] on each evaluation.
         Use metal units without the MPI launcher. The work [eV] contributes
@@ -784,6 +806,9 @@ class MD:
         step costs one SCF solve (forces reuse its density), so size the
         cell, ``ecut_ry`` and ``max_iter`` for the number of steps you
         actually want.
+
+        With ``potentials.pair.LJDipoleCut`` or ``potentials.pair.LJSFDipoleSF``, local MD keeps ``mux, muy, muz``
+        fixed in the laboratory frame and writes ``tqx, tqy, tqz`` at each force evaluation.
 
         For implicit TIP4P water, register both ``potentials.pair.LJCutTip4pLong`` and
         ``longrange.KSpacePPPMTip4p`` with local CPU MD. Use the pair's
@@ -964,7 +989,7 @@ class MD:
         positions / velocities / forces / energy back into *frame* in place.
 
         Raises ``RuntimeError`` before any compute if an electrostatic
-        evaluator, ``ClassicalPolarization``, ``PotentialProfile``,
+        evaluator, ``QEq``, ``ClassicalPolarization``, ``PotentialProfile``,
         ``ElectrodeChargeObserver`` or ``CapacitanceChargeFluctuation`` is registered
         and *frame* has no per-atom ``charge`` column. Supply charges in the
         Frame's source units. After import, a missing column is
@@ -1060,6 +1085,7 @@ _MD_EVALUATORS = (
     _cpp.FixSetForce,
     _cpp.FixSMD,
     _cpp.FixSpringSelf,
+    _cpp.FixSpringCouple,
     _cpp.FixSpringTether,
     _cpp.FixViscous,
     _cpp.FixWallHarmonic,
@@ -1068,20 +1094,26 @@ _MD_EVALUATORS = (
     _cpp.FixWallMorse,
     _cpp.FixWallRegion,
     _cpp.PairCoulSoft,
+    _cpp.PairLJDipoleCut,
+    _cpp.PairLJSFDipoleSF,
     _cpp.PairLJCutTip4pLong,
     _cpp.PairLJSoft,
     _cpp.PairLJPirani,
     _cpp.PairMieCut,
     _cpp.PairZBL,
     _cpp.PairSDK,
+    _cpp.PairBuffered147,
     _cpp.REBO,
     _cpp.PimInducedDipole,
     _cpp.PairE3B,
     _cpp.StillingerWeber,
+    _cpp.DispersionD3,
     _cpp.ADP,
+    _cpp.EAM,
     _cpp.AGNI,
     _cpp.ReaxFFBonds,
     _cpp.Tersoff,
+    _cpp.ThreeBodyTable,
     _cpp.UF3,
 )
 if has_domain("kspace"):
@@ -1118,7 +1150,10 @@ def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
     ``cuda::ConfigurationalTemperature(every)``: install it on an ``MD`` of
     the same device with :meth:`MD.set_observer`, then read the last
     evaluation (``temperature`` / ``force_sq`` / ``laplacian``) and the run
-    average ``mean_temperature`` = <N>/(k_B <D>) on it. The CUDA observer
+    average ``mean_temperature`` = <N>/(k_B <D>) on it. With velocity
+    Verlet the observer samples completed steps 1, 1 + every, and so on.
+    Continuing on the unedited frame preserves this cadence. Each call
+    restarts the averages and the sample count. The CUDA observer
     keeps its sums on the device and publishes them when ``run`` returns.
     """
     return backend_type(device, "ConfigurationalTemperature", "_CudaConfigurationalTemperature")(every)

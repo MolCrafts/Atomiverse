@@ -89,6 +89,64 @@ pseudopotential ships with the repository at
 `tests/data/pw/Si_lda_nc.upf` (for Si,
 $Z_{\mathrm{val}} = 4$).
 
+### Bare nuclei in a periodic cell
+
+Use `atv.pw.CoulombIon(atomic_number=1)` to treat hydrogen as a proton.
+For $1 \le Z \le 118$ the nucleus contributes $Z$ electrons and the potential
+$-Z/r$ in atomic units. The potential is singular at the origin. There is no
+radial table, frozen core or nonlocal projector. Choose the provider directly
+for a neutral 3D periodic cell. The radial UPF reader still requires smooth
+local data. A mixture can include smooth norm-conserving species.
+
+For cell volume $\Omega$ and $g=|\mathbf G|>0$, Poisson's equation gives
+$v(g)=-4\pi Z/(\Omega g^2)$ and $dv/dg=-2v/g$. Both are set to zero at
+$\mathbf G=0$ because the finite remainder $r(rV+Z)$ vanishes. The usual
+ionic Ewald self and background terms remain. The public results give totals.
+They do not separate the zero mode, projector and Ewald contributions or
+decompose stress by operator.
+
+This displaced hydrogen pair uses positions and box lengths in Å, cutoffs in
+Ry and a fixed FFT grid. The three calls share a converged solution.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+bohr = 1 / 1.8897261245650618  # Å
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(8 * bohr)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.full(2, 1.008))
+xyz = np.array([[3.12, 3.41, 3.72], [4.46, 3.88, 4.07]])
+for axis, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(axis, column * bohr)
+frame["atoms"] = atoms
+pw = atv.pw.PW(potentials=[atv.pw.CoulombIon(1)], ecut_ry=30, ecutrho_ry=120, xc="PBE", rounded_pw92=True)
+pw.set_grid((48, 48, 48))
+pw.set_mixing(0.35)
+pw.set_max_iter(250)
+pw.set_convergence(1e-10)
+result = pw.calc_energy(frame)
+if not result.converged:
+    raise RuntimeError("PW did not converge")
+print(result.energy_ha)  # Ha
+print(pw.calc_forces(frame))  # eV/Å
+print(pw.calc_stress(frame))  # eV/Å³, compression positive, xx yy zz xy xz yz
+```
+
+For closed-shell PBE, `rounded_pw92=True` also uses the local limit for
+exchange and correlation wherever the squared total density gradient
+$|\nabla\rho|^2 \le 10^{-10}\,\mathrm{bohr}^{-8}$. This choice can affect
+the total energy when a cell contains many low-density regions. The default
+keeps the gradient correction at those points.
+
+The nuclear cusp slows plane-wave convergence, especially at larger $Z$.
+For this pair increasing the cutoffs from 30/120 to 60/240 Ry lowers the
+energy by about 0.0141 Ha. Check both cutoffs and the grid for each observable.
+
 ### Nonlinear core correction in Python
 
 For a scalar norm-conserving XML UPF, `core_correction="T"` must accompany
@@ -442,9 +500,11 @@ first provider for every atom.
 ## Self-consistent TS dispersion
 
 Use `ATV::pw::TS{1e-8}` as the fourth PW constructor argument. The number
-is the absolute image-shell energy threshold in Hartree. Use restricted
-Γ-point PBE, Fermi–Dirac occupations and a norm-conserving UPF with an
-atomic density for each element (H through Ar).
+is the absolute image-shell energy threshold in Hartree. Use PBE and a
+norm-conserving UPF with an atomic density for each element (H through Ar).
+For `PW`, choose fixed or Fermi–Dirac occupations on any supported k mesh,
+with restricted or collinear spin. Gaussian and Methfessel–Paxton
+smearing are unavailable with TS.
 
 TS supports only ground-state PW solves. `Bands`, `Dos` and `DfptPhonon`
 reject a PW method configured with TS. On CUDA, use CUDA 12.4 or later
@@ -454,13 +514,21 @@ that plan and causes the TS solve to fail. CUDA TS runs only as a
 standalone method. A parent driver rejects it during setup because
 rebuilding the periodic grid for moving ions requires a host wait.
 
-Python `CudaPW` accepts fixed occupations (`"none"`) and `"fermi_dirac"` on any
-k mesh, closed-shell or spin-polarized. TS itself needs Γ alone and
-`"fermi_dirac"`.
+Each sweep sums the occupied densities with their k-point weights.
+TS uses the total valence density, excluding the nonlinear core correction.
+Its local potential $U$ enters both spin Hamiltonians equally. To avoid
+counting the potential twice, the energy replaces the band contribution
+$\int n U\,d^3r$ with the explicit TS energy. For Fermi–Dirac occupations,
+the entropy contribution remains separate in `e_entropy` (Ry).
 
-The dispersion potential changes the density during SCF. The explicit
-correction in
-`last_result().ts_energy_ha` is already included in the total energy.
+The Hirshfeld weights include all periodic images within the free-atom
+cutoff, including multiple images of a site in a small cell. The stress
+includes the strain response of pairs of a site with its own images.
+A minimum-image reference can therefore give different volumes and stress.
+The [silicon comparison](../roadmap/dft.md#3-dispersion-and-nonlocal-correlation)
+uses a compact free-atom density so the image conventions agree.
+
+The explicit correction in `last_result().ts_energy_ha` is already included in the total energy.
 `ts_volumes` gives effective volumes in Bohr³ in atom order and
 `ts_ratios` divides them by the corresponding free-atom volumes.
 
@@ -468,12 +536,14 @@ In Python, pass `dispersion=TS(shell_tolerance_ha=1e-8)` to
 `atomiverse.pw.PW` or `atomiverse.pw.CudaPW`. The same three fields are
 read-only on the result of `calc_energy(frame)` and on `solver.last_result`.
 Without TS the correction is zero and both site lists are empty.
-From the source root, run three silicon atoms without symmetry with
+From the source root, run a collinear calculation with two k points and a
+common chemical potential. The triplet multiplicity seeds the initial spin
+density. The final magnetization can change during SCF.
 
 ```python
 import molpy
 import numpy as np
-from atomiverse.pw import PW, TS, UpfPseudopotential
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -486,13 +556,15 @@ for axis, column in zip("xyz", xyz.T):
     atoms.insert(axis, column.copy())
 frame["atoms"] = atoms
 
-pw = PW(
-    potentials=[UpfPseudopotential("tests/data/pw/Si_nlcc.upf")],
+pw = atv.pw.PW(
+    potentials=[atv.pw.UpfPseudopotential("tests/data/pw/Si_nlcc.upf")],
     ecut_ry=12,
     xc="PBE",
-    dispersion=TS(shell_tolerance_ha=1e-8),
+    dispersion=atv.pw.TS(shell_tolerance_ha=1e-8),
 )
 pw.set_grid([48] * 3)
+pw.set_k_points(atv.pw.MonkhorstPack((2, 1, 1), gamma_centered=True, time_reversal=False))
+pw.set_spin(True, multiplicity=3)
 pw.set_smearing("fermi_dirac", width_ry=0.02)
 pw.set_extra_bands(4)
 pw.set_mixing(0.25)
@@ -502,9 +574,13 @@ forces = pw.calc_forces(frame)
 print(pw.last_result.energy_ha, pw.last_result.ts_energy_ha, forces)
 ```
 
-Replace `PW` with `CudaPW` for the device solve. The
-[QE comparison](../roadmap/dft.md#3-dispersion-and-nonlocal-correlation) uses the
-same three atoms.
+For fixed occupations, omit `set_smearing` and `set_extra_bands`. The
+multiplicity then fixes the spin populations. With fixed spin occupations
+and `rounded_pw92=True`, PBE retains signed samples and clips the local
+polarization. An empty minority channel can still contain signed samples
+of the Fourier-truncated nonlinear core density.
+For `atv.pw.CudaPW` with TS,
+omit `set_k_points` and `set_spin` and keep Fermi–Dirac occupations.
 
 ## Implementation outline
 

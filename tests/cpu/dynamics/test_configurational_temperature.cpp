@@ -362,3 +362,32 @@ TEST(ConfigurationalTemperature, LaunchAveragesRatioOfMeansOverEachRun)
         }
     }
 }
+
+TEST(ConfigurationalTemperature, LaunchSquaresNetForcesOnAnEquilateralTriangle)
+{
+    cpu::Frame frame(3);
+    frame.box = cpu::Box::cubic(12.0);
+    for (int i = 0; i < 3; ++i)
+    {
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_mass)[i] = 1;
+        frame.span(kAtom_x)[i] = i == 0 ? 2.0 : (i == 1 ? 3.0 : 2.5);
+        frame.span(kAtom_y)[i] = i == 2 ? 2.0 + std::sqrt(0.75) : 2.0;
+        frame.span(kAtom_z)[i] = 2;
+    }
+
+    cpu::ConfigurationalTemperature observer;
+    cpu::Evaluate eval;
+    eval.set_units("lj");
+    eval.set_neighbor(cpu::NeighborList<>{2.5, 0.3});
+    eval.set_evaluator(cpu::PairBorn{1, 0.25, 1, 0, 0, 2.5});
+    eval.on(ATV::evaluate::Phase::finalize).add_ref(observer);
+    eval.build();
+    eval.run(frame);
+
+    // At r = 1, phi' = -4 and phi'' = 16. Two forces at 60 degrees
+    // give 48 per atom. Each pair contributes 2(16 - 8) to the trace.
+    EXPECT_NEAR(observer.last().force_sq, 144.0, 144e-12);
+    EXPECT_NEAR(observer.last().laplacian, 48.0, 48e-12);
+    EXPECT_NEAR(observer.last().temperature, 3.0, 3e-12);
+}

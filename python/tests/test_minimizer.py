@@ -947,3 +947,298 @@ def test_pppm_minimization_reproduces_across_processes() -> None:
         for _ in range(2)
     ]
     assert runs[0] == runs[1], runs
+
+
+def _spring_frame(h, xyz, bonds):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "lj"
+    frame.box = molpy.Box(molpy.core.Cell.matrix(np.asarray(h).tolist()))
+    atoms = molpy.Block()
+    for key, column in zip("xyz", np.asarray(xyz, dtype=float).T, strict=True):
+        atoms.insert(key, column.copy())
+    atoms.insert("mass", np.ones(len(xyz)))
+    frame["atoms"] = atoms
+    block = molpy.Block()
+    for key, column in zip(("atomi", "atomj", "type_id"), np.asarray(bonds).T, strict=True):
+        block.insert(key, column.astype(np.uint32))
+    frame["bonds"] = block
+    return frame
+
+
+def _check_spring_state(frame, h, xyz, energy, forces, virial, errors, target):
+    # Relative tolerance at every nonzero reference, absolute only at zero.
+    def check(actual, expected):
+        ref = np.asarray(expected)
+        diff = np.abs(np.asarray(actual) - ref)
+        assert np.all(diff <= np.where(ref == 0, 1e-12, 1e-8 * np.abs(ref))), (actual, expected)
+
+    atoms = frame["atoms"]
+    check(frame.box.matrix, h)
+    check(np.column_stack([atoms[k] for k in "xyz"]), xyz)
+    check(frame.meta["energy"], energy)
+    check(np.column_stack([atoms["f" + k] for k in "xyz"]), forces)
+    check(frame.meta["stress"], virial)
+    measured = np.array(frame.meta["stress"]) / abs(np.linalg.det(frame.box.matrix))
+    check(measured - np.array([t or 0 for t in target]), errors)
+
+
+# Closed form evaluated with Decimal (55 digits). The +x image gives d=(2,-3,6),
+# K=3.5 and r0=8, so F_j=d at step zero. For step one use d'=A d,
+# F_j=7(8-|d'|)d'/|d'| and W=d' outer F_j. In units of 1/640 the
+# strain entries are (3,11,20,-1,2,-4) before applying the selection.
+@pytest.mark.parametrize(
+    "kind,h,xyz,energy,force,virial,errors",
+    [
+        (
+            "full",
+            [[16.075, 1.978125, 1.075], [-0.025, 20.340625, 2.9], [0.05, -0.11875, 24.734375]],
+            [[15.06875, 9.10625, 4.115625], [1.0265625, 6.0390625, 10.278125]],
+            2.069113872257935,
+            [1.5130313491544976, -2.3015288547092627, 4.6239912715128995],
+            [
+                3.0757090394531272,
+                7.116758755421298,
+                28.72654577427389,
+                -4.678576624963673,
+                9.399707256622316,
+                -14.298248009881295,
+            ],
+            [
+                0.00024981418606343745,
+                0.0011397354050396253,
+                0.0028982974153705797,
+                -0.00005723320462685834,
+                0.00011972421505628537,
+                -0.00046455198944124167,
+            ],
+        ),
+        (
+            "masked",
+            [[16.075, 2.009375, 1.0796875], [0, 20, 2.85], [0.05, -0.11875, 24.734375]],
+            [[15.0828125, 8.975, 4.115625], [1.0359375, 5.9375, 10.278125]],
+            2.2032811033765936,
+            [1.56301892207076, -2.340915858632941, 4.787799101813052],
+            [
+                3.16999775132476,
+                7.110531920597558,
+                29.744201920013587,
+                -4.747669975789933,
+                9.710255053364596,
+                -14.542939771757146,
+            ],
+            [
+                0.0002681953253941503,
+                0.0008936479312897807,
+                0.0030871940673839935,
+                -0.0005966846784023329,
+                0.00017871310767884557,
+                -0.0005256657277819792,
+            ],
+        ),
+        (
+            "ortho",
+            [[16.075, 0, 0], [0, 20.34375, 0], [0, 0, 24.75]],
+            [[15.0703125, 9.1546875, 4.125], [1.0046875, 6.103125, 10.3125]],
+            2.320600046316265,
+            [1.593874066386458, -2.4205568053287343, 4.908041448592825],
+            [
+                3.2026907021452886,
+                7.386480376260965,
+                30.368506463168107,
+                -4.863806330707425,
+                9.862095785766208,
+                -14.977195232971543,
+            ],
+            [
+                0.00026548415316270737,
+                0.0011730164330378374,
+                0.0031009877832995393,
+                -0.0006009233484656045,
+                0.001218462089054682,
+                -0.0018504327060060606,
+            ],
+        ),
+    ],
+)
+@pytest.mark.parametrize("steps", [0, 1])
+def test_cell_target_periodic_image(kind, h, xyz, energy, force, virial, errors, steps):
+    ortho = kind == "ortho"
+    start = np.diag([16, 20, 24]) if ortho else [[16, 2, 1], [0, 20, 3], [0, 0, 24]]
+    coords = [[15, 9, 4], [1, 6, 10]]
+    frame = _spring_frame(start, coords, [(0, 1, 0)])
+    target = [t / 7680 for t in (1, -2, 5, -4, 8, -10)]
+    if kind == "masked":
+        target[1] = target[3] = None
+    if ortho:
+        target[3:] = [None] * 3
+    opt = atv.minimizer.Minimize(device="cpu", units="lj")
+    opt.add_criterion(atv.minimizer.StressConverged(stol=1e-12))
+    if ortho:
+        cell = atv.minimizer.AnisotropicCellRelax(target=target[:3], alpha0=12, max_scale=1 / 32, bulk_mod=1)
+    else:
+        cell = atv.minimizer.TriclinicCellRelax(target=target, alpha0=12, max_strain=1 / 32, bulk_mod=1)
+    opt.set_optimizer(cell)
+    opt.set_evaluator(atv.potentials.bond.Harmonic([3.5], [8]))
+    result = opt.run(frame, steps)
+    assert (result.iterations, result.converged, result.stop_reason) == (steps, False, "")
+    if not steps:
+        h, xyz, energy, force, virial = start, coords, 3.5, [2, -3, 6], [4, 9, 36, -6, 12, -18]
+        errors = np.array(virial) / 7680 - np.array([t or 0 for t in target])
+    _check_spring_state(frame, h, xyz, energy, [-np.array(force), force], virial, errors, target)
+
+
+@pytest.mark.parametrize("s", [-0.25, 0.25])
+@pytest.mark.parametrize("steps", [0, 1])
+def test_triclinic_shear_vetoes_diagonal_convergence(s, steps):
+    # Two orthogonal springs d=(1,+/-1,0), K=2 and r0=sqrt(2)(1+/-s).
+    # After symmetric shear g, E=8(s-g)^2 and Wxy=8(s-g).
+    xyz = np.array([[3, 3, 3], [4, 4, 3], [9, 9, 9], [10, 8, 9]])
+    opt = atv.minimizer.Minimize(device="cpu", units="lj")
+    opt.set_optimizer(atv.minimizer.TriclinicCellRelax(alpha0=512, bulk_mod=1, max_strain=0.25))
+    opt.add_criterion(atv.minimizer.StressConverged(stol=1 / 8192))
+    opt.set_evaluator(atv.potentials.bond.Harmonic([2, 2], [np.sqrt(2) * (1 + s), np.sqrt(2) * (1 - s)]))
+    g = steps * s / 2
+    a = np.array([[1, g, 0], [g, 1, 0], [0, 0, 1]])
+    w = 8 * (s - g)
+    forces = (w / 2) * np.array([[-1, -1, 0], [1, 1, 0], [1, -1, 0], [-1, 1, 0]])
+    virial = np.array([g * w, g * w, 0, w, 0, 0])
+    errors = virial / (4096 * (1 - g * g))
+    assert max(abs(errors[:3])) < 1 / 8192 < abs(errors[3])
+    for _ in range(2):
+        frame = _spring_frame(16 * np.eye(3), xyz, [(0, 1, 0), (2, 3, 1)])
+        result = opt.run(frame, steps)
+        assert (result.iterations, result.converged, result.stop_reason) == (steps, False, "")
+        _check_spring_state(frame, 16 * a, xyz @ a, 8 * (s - g) ** 2, forces, virial, errors, [0] * 6)
+
+
+@pytest.mark.parametrize("ortho", [True, False])
+@pytest.mark.parametrize("target", [(None, 0, None), (2 / 4096, None, None)])
+def test_cell_automatic_convergence_at_selected_target(ortho, target):
+    # Initial Wxx=2. Either a large reaction or an exactly attained pressure.
+    cell = (
+        atv.minimizer.AnisotropicCellRelax(target=target)
+        if ortho
+        else atv.minimizer.TriclinicCellRelax(target=target + (None,) * 3)
+    )
+    opt = atv.minimizer.Minimize(device="cpu", units="lj")
+    opt.set_optimizer(cell)
+    opt.set_evaluator(BondHarmonic([2], [2.25]))
+    frame = _periodic_bond()
+    r = opt.run(frame, 3)
+    assert (r.iterations, r.converged, r.stop_reason) == (1, True, "stress_converged")
+    np.testing.assert_array_equal(frame.box.matrix, 16 * np.eye(3))
+    np.testing.assert_array_equal(frame.meta["stress"], [2, 0, 0, 0, 0, 0])
+
+
+@pytest.mark.parametrize("component", [True, False])
+def test_cell_replacement_recomputes_default_after_build(component):
+    # The x spring has |F| = 4/32 > ftol but Wxx/V = 0.25/4096 < stol.
+    # A stress test accepts it, while the default force test must continue.
+    scalar = atv.minimizer.AnisotropicCellRelax(P_target=0)
+    selected = atv.minimizer.AnisotropicCellRelax(target=(None, 0, None))
+    first, last = (scalar, selected) if component else (selected, scalar)
+    for replace in (False, True):
+        opt = Minimize(device="cpu", units="lj")
+        opt.set_evaluator(BondHarmonic([2], [2.03125]))
+        if replace:
+            opt.set_optimizer(first)
+            opt.build()
+        opt.set_optimizer(last)
+        opt.build()
+        result = opt.run(_periodic_bond(), 1)
+        assert result.converged == component
+        assert result.stop_reason == ("stress_converged" if component else "")
+
+
+@pytest.mark.parametrize("criterion_first", [True, False])
+@pytest.mark.parametrize("criterion", [{"sigma_target": 0}, {"target": (0, 0, 0, 0, 0, 1)}, {"check_x": True}])
+def test_cell_rejects_conflicting_objective(criterion_first, criterion):
+    opt = atv.minimizer.Minimize(device="cpu", units="lj")
+    check = atv.minimizer.StressConverged(**criterion)
+    if criterion_first:
+        opt.add_criterion(check)
+    opt.set_optimizer(atv.minimizer.TriclinicCellRelax())
+    if not criterion_first:
+        opt.add_criterion(check)
+    opt.set_evaluator(BondHarmonic([2], [2.25]))
+    with pytest.raises(ValueError, match="conflicts"):
+        opt.run(_periodic_bond(), 1)
+
+
+def test_cell_rejects_malformed_or_ambiguous_targets():
+    tri = atv.minimizer.TriclinicCellRelax
+    ortho = atv.minimizer.AnisotropicCellRelax
+    stress = atv.minimizer.StressConverged
+    for cls, n in [(tri, 6), (ortho, 3), (stress, 6)]:
+        with pytest.raises(TypeError):
+            cls(target=(1,) * (n + 1))
+        for bad in [None, np.inf, np.nan]:
+            opt = atv.minimizer.Minimize(device="cpu", units="lj")
+            register = opt.add_criterion if cls is stress else opt.set_optimizer
+            with pytest.raises(ValueError, match="Stress target"):
+                register(cls(target=(bad,) * n))
+    with pytest.raises(TypeError):
+        ortho(target=(0,) * 6)
+    with pytest.raises(TypeError):
+        ortho(P_target=0, target=(0,) * 3)
+    with pytest.raises(TypeError):
+        stress(target=(0,) * 6, check_y=False)
+    with pytest.raises(ValueError, match="max_strain"):
+        atv.minimizer.Minimize(device="cpu").set_optimizer(tri(max_strain=np.inf))
+
+
+def test_triclinic_adds_stress_alongside_force_policy():
+    # The loose force policy alone would pass. A tiny strain cannot
+    # resolve the initial pressure 2/4096 in one step.
+    opt = atv.minimizer.Minimize(device="cpu", units="lj")
+    opt.add_criterion(ForceConverged(2, 2, 1, 1, 1e31))
+    opt.set_optimizer(atv.minimizer.TriclinicCellRelax(alpha0=1e-5))
+    opt.set_evaluator(BondHarmonic([2], [2.25]))
+    assert not opt.run(_periodic_bond(), 1).converged
+
+
+def test_triclinic_first_converged_geometry_satisfies_six_spring_law():
+    # At d*, each force is -0.08 d* so the tensor below is attainable.
+    # Check the instantaneous force law without fixing the final rotation.
+    d = np.array([[2, 0, 0], [0, 3, 0], [0, 0, 4], [1, 2, 0], [2, 0, -3], [0, 3, 1]], dtype=float)
+    rest = 0.96 * np.linalg.norm(d, axis=1)
+    voigt = ([0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2])
+    target = (-0.08 * (d.T @ d) / 4096)[voigt]
+    perturb = np.array([[1.01, 0.003, -0.004], [0.003, 0.992, 0.002], [-0.004, 0.002, 1.006]])
+    start = (np.vstack((np.zeros(3), d)) + 6) @ perturb.T
+    stol = 1e-10
+
+    def run(budget):
+        frame = _spring_frame(16 * perturb, start, [(0, i + 1, i) for i in range(6)])
+        opt = atv.minimizer.Minimize(device="cpu", units="lj")
+        opt.set_optimizer(atv.minimizer.TriclinicCellRelax(target=target.tolist(), alpha0=64, bulk_mod=1))
+        opt.add_criterion(atv.minimizer.StressConverged(target=target.tolist(), stol=stol))
+        opt.set_evaluator(BondHarmonic([1] * 6, rest.tolist()))
+        result = opt.run(frame, budget)
+        h = np.asarray(frame.box.matrix)
+        xyz = (np.vstack((np.zeros(3), d)) + 6) @ h.T / 16
+        # Evaluate the spring law at the reported sites. The separate
+        # affine coordinate check below also catches fractional drift.
+        actual = np.column_stack([frame["atoms"][k] for k in "xyz"])
+        vectors = actual[1:] - actual[0]
+        lengths = np.linalg.norm(vectors, axis=1)
+        dr = lengths - rest
+        forces = -2 * (dr / lengths)[:, None] * vectors
+        w = (vectors.T @ forces)[voigt]
+        volume = abs(np.linalg.det(h))
+        # A rounded bond length changes the last bits of its force, which
+        # subtraction of the nearly attained target amplifies. Check the
+        # six signed errors by virtual work using the published site forces.
+        # Independently check every force and W against Hooke's law above.
+        site_forces = np.column_stack([frame["atoms"]["f" + k] for k in "xyz"])[1:]
+        errors = (vectors.T @ site_forces)[voigt] / volume - target
+        _check_spring_state(frame, h, xyz, dr @ dr, np.vstack((-forces.sum(axis=0), forces)), w, errors, target)
+        peak = max(abs(w / volume - target))
+        assert max(abs(errors)) == pytest.approx(peak, rel=1e-8, abs=0)
+        return result, peak
+
+    result, peak = run(5000)
+    assert result.converged and result.stop_reason == "stress_converged" and peak < stol
+    earlier, peak = run(result.iterations - 1)
+    assert earlier.iterations == result.iterations - 1 and peak >= stol
+    assert not earlier.converged and earlier.stop_reason == ""

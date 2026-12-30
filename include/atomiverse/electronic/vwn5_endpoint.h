@@ -30,6 +30,7 @@
 
 #include <cmath>
 #include <numbers>
+#include <type_traits>
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_VWN_HD __host__ __device__
@@ -71,24 +72,28 @@ struct VwnChannel
     /// @brief Channel energy per electron F(x).
     /// @param x sqrt(r_s) [Bohr^{1/2}].
     /// @return F(x) [Ha].
-    ATV_VWN_HD [[nodiscard]] double energy(double x) const
+    template <class T>
+    ATV_VWN_HD [[nodiscard]] T energy(T x) const
     {
-        const double X = x * x + b * x + c;
+        const T X = x * x + b * x + c;
         const double X0 = x0 * x0 + b * x0 + c;
         const double Q = std::sqrt(4.0 * c - b * b);
-        const double angle = std::atan2(Q, 2.0 * x + b);
-        return A * (std::log(x * x / X) + 2.0 * b / Q * angle -
-                    b * x0 / X0 * (std::log((x - x0) * (x - x0) / X) + 2.0 * (b + 2.0 * x0) / Q * angle));
+        using std::atan2;
+        using std::log;
+        const T angle = atan2(T(Q), 2.0 * x + b);
+        return A * (log(x * x / X) + 2.0 * b / Q * angle -
+                    b * x0 / X0 * (log((x - x0) * (x - x0) / X) + 2.0 * (b + 2.0 * x0) / Q * angle));
     }
 
     /// @brief First derivative dF/dx; (2x+b)² + Q² = 4X cancels Q.
     /// @param x sqrt(r_s) [Bohr^{1/2}].
     /// @return dF/dx [Ha Bohr^{-1/2}].
-    ATV_VWN_HD [[nodiscard]] double radial(double x) const
+    template <class T>
+    ATV_VWN_HD [[nodiscard]] T radial(T x) const
     {
-        const double X = x * x + b * x + c;
+        const T X = x * x + b * x + c;
         const double X0 = x0 * x0 + b * x0 + c;
-        const double dlog = 2.0 / (x - x0) - (2.0 * x + b) / X;
+        const T dlog = 2.0 / (x - x0) - (2.0 * x + b) / X;
         return A * (2.0 / x - (2.0 * x + b) / X - b / X - b * x0 / X0 * (dlog - (b + 2.0 * x0) / X));
     }
 
@@ -121,24 +126,26 @@ inline constexpr VwnChannel kVwnStiffness{-1.0 / (6.0 * std::numbers::pi * std::
 /// @param b13 cbrt(zb).
 /// @param f f(ζ) = [(1+ζ)^{4/3} + (1−ζ)^{4/3} − 2] / [2(2^{1/3} − 1)].
 /// @param df f'(ζ).
-ATV_VWN_HD inline void spin_interpolation(double za, double zb, double a13, double b13, double& f, double& df)
+template <class T>
+ATV_VWN_HD inline void spin_interpolation(T za, T zb, T a13, T b13, T& f, T& df)
 {
     f = (za * a13 + zb * b13 - 2) / kSpinInterpolationDenominator;
     df = (4.0 / 3.0) * (a13 - b13) / kSpinInterpolationDenominator;
 }
 
 /// @brief VWN5 spin blend of the three channels at one polarization ζ.
-struct VwnSpin
+template <class T>
+struct VwnSpinBlend
 {
-    double zeta;     ///< Polarization ζ.
-    double fz;       ///< f(ζ).
-    double dfz;      ///< f'(ζ).
+    T zeta;          ///< Polarization ζ.
+    T fz;            ///< f(ζ).
+    T dfz;           ///< f'(ζ).
     double fpp_zero; ///< f''(0).
 
     /// @brief One value per channel (para, ferro, stiffness).
     struct Channels
     {
-        double para, ferro, spin;
+        T para, ferro, spin;
     };
 
     /// @brief VWN5 correlation energy per electron and both potentials.
@@ -146,6 +153,8 @@ struct VwnSpin
     /// Densities are floored at `kSpinDensityFloor`. With `lsda`, an
     /// exactly empty channel takes 1 ± ζ as 2ρ_σ/ρ, avoiding cancellation;
     /// CAM uses these direct fractions throughout the polarization range.
+    /// SIMD batches are LSDA interior points only, with both densities at
+    /// least kSpinDensityFloor and no empty-channel derivative.
     /// @param ra Alpha density [Bohr^-3], ≥ 0.
     /// @param rb Beta density [Bohr^-3], ≥ 0.
     /// @param alpha Alpha potential v_c^α [Ha] (output).
@@ -153,38 +162,65 @@ struct VwnSpin
     /// @param slope If non-null, ∂v_c^β/∂ρ_α [Ha Bohr^3] at rb = 0 (output).
     /// @return ε_c [Ha].
     template <bool lsda>
-    ATV_VWN_HD static double correlation(double ra, double rb, double& alpha, double& beta, double* slope = nullptr)
+    ATV_VWN_HD static T correlation(T ra, T rb, T& alpha, T& beta, double* slope = nullptr)
     {
-        constexpr double pi = std::numbers::pi;
-        const double up = ra < kSpinDensityFloor ? kSpinDensityFloor : ra;
-        const double down = rb < kSpinDensityFloor ? kSpinDensityFloor : rb;
-        const double rho = up + down;
-        const double x = std::sqrt(std::pow(3.0 / (4.0 * pi * rho), 1.0 / 3.0));
-        const double z = (up - down) / rho;
-        const double za = !lsda || ra == 0 ? 2 * up / rho : 1 + z;
-        const double zb = !lsda || rb == 0 ? 2 * down / rho : 1 - z;
-        const double a13 = z == 0 ? 1 : std::cbrt(za);
-        const double b13 = z == 0 ? 1 : std::cbrt(zb);
+        using std::cbrt;
+        using std::sqrt;
+        T up = ra;
+        T down = rb;
+        if constexpr (std::is_same_v<T, double>)
+        {
+            up = ra < kSpinDensityFloor ? kSpinDensityFloor : ra;
+            down = rb < kSpinDensityFloor ? kSpinDensityFloor : rb;
+        }
+        const T rho = up + down;
+        const T z = (up - down) / rho;
+        T za = 1.0 + z;
+        T zb = 1.0 - z;
+        T x;
+        T a13;
+        T b13;
+        if constexpr (std::is_same_v<T, double>)
+        {
+            x = sqrt(std::pow(3.0 / (4.0 * std::numbers::pi * rho), 1.0 / 3.0));
+            if (!lsda || ra == 0)
+                za = 2 * up / rho;
+            if (!lsda || rb == 0)
+                zb = 2 * down / rho;
+            a13 = z == 0 ? 1 : cbrt(za);
+            b13 = z == 0 ? 1 : cbrt(zb);
+        }
+        else
+        {
+            // The batch caller excludes empty and sub-floor channels.
+            static_assert(lsda);
+            x = sqrt(cbrt(3.0 / (4.0 * std::numbers::pi * rho)));
+            a13 = cbrt(za);
+            b13 = cbrt(zb);
+        }
         // Constant-expression copies: device code cannot odr-use the
         // namespace-scope channel objects.
         constexpr VwnChannel para = kVwnPara;
         constexpr VwnChannel ferro = kVwnFerro;
         constexpr VwnChannel stiffness = kVwnStiffness;
-        VwnSpin spin{z, 0, 0, kSpinInterpolationCurvature};
+        VwnSpinBlend spin{z, T(0.0), T(0.0), kSpinInterpolationCurvature};
         spin_interpolation(za, zb, a13, b13, spin.fz, spin.dfz);
         const Channels energy{para.energy(x), ferro.energy(x), stiffness.energy(x)};
         const Channels radial{para.radial(x), ferro.radial(x), stiffness.radial(x)};
-        const double epsilon = spin.interpolate(energy);
-        const double dec_dx = spin.interpolate(radial);
+        const T epsilon = spin.interpolate(energy);
+        const T dec_dx = spin.interpolate(radial);
         // (r_s/3) ∂ε/∂r_s = (x/6) ∂ε/∂x.
-        const double common = epsilon - x / 6.0 * dec_dx;
-        const double angular = spin.angular_derivative(energy);
+        const T common = epsilon - x / 6.0 * dec_dx;
+        const T angular = spin.angular_derivative(energy);
         alpha = common - (z - 1.0) * angular;
         beta = common - (z + 1.0) * angular;
-        if (slope)
+        if constexpr (std::is_same_v<T, double>)
         {
-            *slope = spin.minority_slope(rho, x, zb, a13, b13, dec_dx, energy, radial,
-                                         {para.curvature(x), ferro.curvature(x), stiffness.curvature(x)});
+            if (slope)
+            {
+                *slope = spin.minority_slope(rho, x, zb, a13, b13, dec_dx, energy, radial,
+                                             {para.curvature(x), ferro.curvature(x), stiffness.curvature(x)});
+            }
         }
         return epsilon;
     }
@@ -192,21 +228,21 @@ struct VwnSpin
     /// @brief ε = para + spin f/f''(0) (1 − ζ⁴) + (ferro − para) f ζ⁴.
     /// @param values Channel values (energies or their x-derivatives).
     /// @return The blended value.
-    ATV_VWN_HD [[nodiscard]] double interpolate(Channels values) const
+    ATV_VWN_HD [[nodiscard]] T interpolate(Channels values) const
     {
         const auto [para, ferro, spin] = values;
-        const double z4 = zeta * zeta * zeta * zeta;
+        const T z4 = zeta * zeta * zeta * zeta;
         return para + spin * fz / fpp_zero * (1.0 - z4) + (ferro - para) * fz * z4;
     }
 
     /// @brief ∂/∂ζ of `interpolate`.
     /// @param values Channel values.
     /// @return The ζ derivative of the blend.
-    ATV_VWN_HD [[nodiscard]] double angular_derivative(Channels values) const
+    ATV_VWN_HD [[nodiscard]] T angular_derivative(Channels values) const
     {
         const auto [para, ferro, spin] = values;
-        const double z4 = zeta * zeta * zeta * zeta;
-        const double dz4 = 4 * zeta * zeta * zeta;
+        const T z4 = zeta * zeta * zeta * zeta;
+        const T dz4 = 4 * zeta * zeta * zeta;
         return spin / fpp_zero * (dfz * (1 - z4) - fz * dz4) + (ferro - para) * (dfz * z4 + fz * dz4);
     }
 
@@ -239,6 +275,8 @@ struct VwnSpin
                rho;
     }
 };
+
+using VwnSpin = VwnSpinBlend<double>;
 
 /// @brief Projected spin densities max(ρ_σ, 0) of one signed sample.
 ///

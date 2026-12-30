@@ -6,13 +6,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
-#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
-#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -102,6 +100,9 @@ class MD : public Driver<ATV::md::Phase>
         if (n_steps < 0)
             throw std::invalid_argument("MD step budget must be nonnegative");
         setup_only_ = n_steps == 0;
+        // A borrowed integrator can change after an explicit build but before setup.
+        if (!this->plan_.slots.empty() && refresh_pressure_order_())
+            this->build();
         this->begin_run_(frame);
         // The state a later run continues from is always part of the result,
         // also where the caller's Frame had no such column (`Column::unset`).
@@ -111,22 +112,7 @@ class MD : public Driver<ATV::md::Phase>
             (void)frame.span(key);
         (void)frame.span(kAtom_image);
         (void)frame.span(kAtom_tag);
-        // History advances per operation, even for repeated bindings of one bias.
-        std::unordered_map<cpu::Bias*, BigInt> bindings;
-        for (const auto& slot : this->plan().slots)
-        {
-            for (const auto& op : slot.ops)
-            {
-                if (auto* bias = dynamic_cast<cpu::Bias*>(op.component))
-                    ++bindings[bias];
-            }
-        }
-        for (auto [bias, count] : bindings)
-        {
-            if (n_steps > std::numeric_limits<BigInt>::max() / count)
-                throw std::overflow_error("MD bias launch budget overflow");
-            bias->reserve_history(n_steps * count);
-        }
+        this->backend_->reserve_bias_history(n_steps);
         this->backend_->prepare_run(this->step_counter_);
         if (adaptive_timestep())
         {
@@ -385,6 +371,7 @@ class MD : public Driver<ATV::md::Phase>
 
     void install_defaults() override
     {
+        refresh_pressure_order_();
         const auto s = this->scan_pending_infra_();
 
         // Global scalar reduction (single-rank no-op). Same on().add path
@@ -407,6 +394,7 @@ class MD : public Driver<ATV::md::Phase>
     }
 
   private:
+    bool refresh_pressure_order_();
     void compile_schedule_(const Plan<cpu::Component>& schedule) override;
     std::vector<int> driven_types_;
     void prepare_adaptive_step_(cpu::Frame& frame);

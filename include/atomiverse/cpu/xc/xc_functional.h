@@ -79,11 +79,15 @@ enum class XCType
     PZ81,     ///< Slater exchange + original Perdew–Zunger (1981) correlation.
     PW92,     ///< Molecular LDA_C_PW correlation alone, no exchange.
     WB97X,    ///< Original Chai–Head-Gordon range-separated GGA hybrid (2008).
+    M062X,    ///< M06-2X global hybrid, 54% exact exchange. Requires tau via BuiltinXc::evaluate.
     Custom    ///< Constructor-injected semi-local provider; not a built-in kernel.
 };
 
 namespace internal
 {
+/// @brief Does this built-in require orbital kinetic energy density?
+constexpr bool requires_tau(XCType type) noexcept { return type == XCType::WB97M || type == XCType::M062X; }
+
 /// @brief Identify the Slater exchange models with local spin correlation.
 /// @param type Functional identity.
 /// @return True for VWN5 or Perdew–Zunger correlation.
@@ -173,7 +177,7 @@ double hybrid_pt2_fraction(XCType type);
 /// @brief Whether a functional has a gradient (GGA) dependence.
 ///
 /// True for `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`, `BLYP`, `OptB88VdW`, `B3LYP`,
-/// `PBE0`, `CAMB3LYP`, `B2PLYP`, `WB97X` and `WB97M` (all carry a semi-local GGA term); false for the pure-LDA
+/// `PBE0`, `CAMB3LYP`, `B2PLYP`, `M062X`, `WB97X` and `WB97M`. False for the pure-LDA
 /// `LSDA`, `PZ81`, `PW92` and the GTH Padé `PADE`. Used to decide whether the XC grid engine must build
 /// basis-function gradients.
 ///

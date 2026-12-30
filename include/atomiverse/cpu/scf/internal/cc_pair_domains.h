@@ -30,7 +30,7 @@ class CcPairDomains
         int rank;
     };
     int nv_;
-    int workers_;
+    int workers_ = 1;
     std::vector<int> ranks_;
     std::vector<Pair> pairs_;
     std::vector<double> orbitals_;

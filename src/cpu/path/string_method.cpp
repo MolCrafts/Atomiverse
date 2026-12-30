@@ -16,6 +16,30 @@ namespace ATV::cpu::path
 {
 using ATV::path::internal::CompensatedSum;
 
+namespace
+{
+// Independent partial sums overlap the latency of compensated addition.
+// Keep the low parts when combining lanes, including for cancelling forces.
+double sum_rows(int count, const auto& term)
+{
+    CompensatedSum a{};
+    CompensatedSum b{};
+    CompensatedSum c{};
+    CompensatedSum d{};
+    int j = 0;
+    for (; j <= count - 4; j += 4)
+    {
+        a += term(j);
+        b += term(j + 1);
+        c += term(j + 2);
+        d += term(j + 3);
+    }
+    for (; j < count; ++j)
+        a += term(j);
+    return ((a + b) + (c + d)).high;
+}
+} // namespace
+
 namespace internal
 {
 void validate_string(int n_images, double step, BigInt max_iter, double f_tol)
@@ -79,6 +103,11 @@ std::vector<double> StringMethod::projected_force(int i) const
 {
     if (!ready_)
         throw std::runtime_error("StringMethod: run first");
+    return band_.projected_force(i);
+}
+
+std::vector<double> internal::StringBand::projected_force(int i) const
+{
     if (i < 1 || static_cast<size_t>(i) > projections_.size())
         throw std::out_of_range("StringMethod: expected interior image");
     return projections_[i - 1];
@@ -108,25 +137,23 @@ void StringMethod::image(int i, cpu::Frame& out) const
     out = images_.at(static_cast<size_t>(i));
 }
 
-void StringMethod::reparameterize_()
+void internal::StringBand::redistribute(std::vector<Frame>& images, const cpu::internal::BandRows& rows)
 {
-    const int N = n_images_;
+    const int N = static_cast<int>(images.size());
     auto& s = arc_;
-    const int n = rows_.size();
+    const int n = rows.size();
     CompensatedSum length{};
     for (int i = 1; i < N; ++i)
     {
         const auto& cur = evolved_[i];
         const auto& prev = evolved_[i - 1];
-        CompensatedSum d2{};
-        for (int a = 0; a < n; ++a)
-        {
+        const double d2 = sum_rows(n, [&](int a) {
             const double dx = cur[a] - prev[a];
             const double dy = cur[n + a] - prev[n + a];
             const double dz = cur[2 * n + a] - prev[2 * n + a];
-            d2 += std::fma(dz, dz, std::fma(dy, dy, std::fma(dx, dx, 0.0)));
-        }
-        length += std::sqrt(d2.high);
+            return std::fma(dz, dz, std::fma(dy, dy, std::fma(dx, dx, 0.0)));
+        });
+        length += std::sqrt(d2);
         s[i] = length.high;
     }
     const double L = s.back();
@@ -147,9 +174,9 @@ void StringMethod::reparameterize_()
         int offset = 0;
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         {
-            auto out = images_[i].span(key);
+            auto out = images[i].span(key);
             for (int a = 0; a < n; ++a)
-                out[rows_[a]] = std::fma(1 - t, left[offset + a], t * right[offset + a]);
+                out[rows[a]] = std::fma(1 - t, left[offset + a], t * right[offset + a]);
             offset += n;
         }
     }
@@ -161,79 +188,86 @@ void StringMethod::evaluate_band_()
         evaluate(image);
 }
 
-void StringMethod::evolve_once_()
+double internal::string_chord(const cpu::internal::BandRows& rows, Positions prev, Positions next,
+                              std::vector<double>& tau)
 {
-    const int N = n_images_;
+    const int n = rows.size();
+    const auto [next_x, next_y, next_z] = next;
+    const auto [prev_x, prev_y, prev_z] = prev;
+    return sum_rows(n, [&](int j) {
+        const size_t a = rows[j];
+        const double tx = next_x[a] - prev_x[a];
+        const double ty = next_y[a] - prev_y[a];
+        const double tz = next_z[a] - prev_z[a];
+        tau[3 * a] = tx;
+        tau[3 * a + 1] = ty;
+        tau[3 * a + 2] = tz;
+        return std::fma(tz, tz, std::fma(ty, ty, std::fma(tx, tx, 0.0)));
+    });
+}
+
+double internal::project_normal(const cpu::internal::BandRows& rows, Forces force, double chord2,
+                                std::vector<double>& tau)
+{
+    const int n = rows.size();
+    const auto [force_fx, force_fy, force_fz] = force;
+    const double dot = sum_rows(n, [&](int j) {
+        const size_t a = rows[j];
+        return std::fma(force_fz[a], tau[3 * a + 2],
+                        std::fma(force_fy[a], tau[3 * a + 1], std::fma(force_fx[a], tau[3 * a], 0.0)));
+    });
+    const double fdot = chord2 > 0 ? dot / chord2 : 0;
+    double fperp2 = 0;
+    for (int j = 0; j < n; ++j)
+    {
+        const size_t a = rows[j];
+        const double fpx = std::fma(-fdot, tau[3 * a + 0], force_fx[a]);
+        const double fpy = std::fma(-fdot, tau[3 * a + 1], force_fy[a]);
+        const double fpz = std::fma(-fdot, tau[3 * a + 2], force_fz[a]);
+        fperp2 += std::fma(fpz, fpz, std::fma(fpy, fpy, std::fma(fpx, fpx, 0.0)));
+        tau[3 * a] = fpx;
+        tau[3 * a + 1] = fpy;
+        tau[3 * a + 2] = fpz;
+    }
+    return std::sqrt(fperp2);
+}
+
+void internal::StringBand::project(const std::vector<Frame>& images, const cpu::internal::BandRows& rows, double step,
+                                   double f_tol, ConvergenceMetrics& metrics)
+{
+    const int N = static_cast<int>(images.size());
     double max_fperp = 0;
     int below = 0;
-    evaluate_band_();
-
     // Frame::block binds resolution state even on a const lookup. Resolve
     // the columns once before workers read the same image.
-    const int n = rows_.size();
+    const int n = rows.size();
     for (int i = 0; i < N; ++i)
     {
-        const auto& image = images_[i];
+        const auto& image = images[i];
         positions_[i] = {image.span(kAtom_x).data(), image.span(kAtom_y).data(), image.span(kAtom_z).data()};
         forces_[i] = {image.span(kAtom_fx).data(), image.span(kAtom_fy).data(), image.span(kAtom_fz).data()};
     }
     bool invalid = false;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) reduction(max : max_fperp) reduction(+ : below)                              \
-    reduction(|| : invalid) if (images_.size() * n >= 16384)
+    reduction(|| : invalid) if (images.size() * n >= 16384)
 #endif
     for (int i = 1; i < N - 1; ++i)
     {
-        // Tangent from finite difference of neighbors.
         auto& tau = projections_[i - 1];
-        const auto [next_x, next_y, next_z] = positions_[i + 1];
-        const auto [prev_x, prev_y, prev_z] = positions_[i - 1];
-        CompensatedSum chord2{};
-        for (int j = 0; j < n; ++j)
-        {
-            const size_t a = rows_[j];
-            const double tx = next_x[a] - prev_x[a];
-            const double ty = next_y[a] - prev_y[a];
-            const double tz = next_z[a] - prev_z[a];
-            tau[3 * a] = tx;
-            tau[3 * a + 1] = ty;
-            tau[3 * a + 2] = tz;
-            chord2 += std::fma(tz, tz, std::fma(ty, ty, std::fma(tx, tx, 0.0)));
-        }
-        // Project against the same evaluated band for every image.
-        const auto [force_fx, force_fy, force_fz] = forces_[i];
+        const double chord2 = string_chord(rows, positions_[i - 1], positions_[i + 1], tau);
+        const double tnorm = std::sqrt(chord2);
+        const double norm = project_normal(rows, forces_[i], chord2, tau);
         const auto [pos_x, pos_y, pos_z] = positions_[i];
-        CompensatedSum dot{};
-        for (int j = 0; j < n; ++j)
-        {
-            const size_t a = rows_[j];
-            dot += std::fma(force_fz[a], tau[3 * a + 2],
-                            std::fma(force_fy[a], tau[3 * a + 1], std::fma(force_fx[a], tau[3 * a], 0.0)));
-        }
-        const double fdot = chord2.high > 0 ? dot.high / chord2.high : 0;
-        const double tnorm = std::sqrt(chord2.high);
-        double fperp2 = 0;
-        for (int j = 0; j < n; ++j)
-        {
-            const size_t a = rows_[j];
-            const double fpx = std::fma(-fdot, tau[3 * a + 0], force_fx[a]);
-            const double fpy = std::fma(-fdot, tau[3 * a + 1], force_fy[a]);
-            const double fpz = std::fma(-fdot, tau[3 * a + 2], force_fz[a]);
-            fperp2 += std::fma(fpz, fpz, std::fma(fpy, fpy, std::fma(fpx, fpx, 0.0)));
-            tau[3 * a] = fpx;
-            tau[3 * a + 1] = fpy;
-            tau[3 * a + 2] = fpz;
-        }
-        const double norm = std::sqrt(fperp2);
         if (!std::isfinite(norm) || !std::isfinite(tnorm))
             invalid = true;
         max_fperp = std::max(max_fperp, norm);
-        below += static_cast<int>(norm < f_tol_);
+        below += static_cast<int>(norm < f_tol);
         // Bound a steep step to half the local spacing (a quarter chord).
-        const double scale = norm > 0 && tnorm > 0 ? std::min(step_, 0.25 * tnorm / norm) : step_;
+        const double scale = norm > 0 && tnorm > 0 ? std::min(step, 0.25 * tnorm / norm) : step;
         for (int j = 0; j < n; ++j)
         {
-            const size_t a = rows_[j];
+            const size_t a = rows[j];
             evolved_[i][j] = std::fma(scale, tau[3 * a], pos_x[a]);
             evolved_[i][n + j] = std::fma(scale, tau[3 * a + 1], pos_y[a]);
             evolved_[i][2 * n + j] = std::fma(scale, tau[3 * a + 2], pos_z[a]);
@@ -241,9 +275,38 @@ void StringMethod::evolve_once_()
     }
     if (invalid)
         throw std::runtime_error("StringMethod: nonfinite projected update");
-    reparameterize_();
-    metrics().max_force = max_fperp;
-    metrics().replicas_converged = static_cast<double>(below) / (N - 2);
+    metrics.max_force = max_fperp;
+    metrics.replicas_converged = static_cast<double>(below) / (N - 2);
+}
+
+void internal::StringBand::prepare(const std::vector<Frame>& images, const cpu::internal::BandRows& rows,
+                                   bool copy_interior)
+{
+    const int n = rows.size();
+    const int count = static_cast<int>(images.size());
+    // Redistribution needs only the evolved coordinates, never a second
+    // copy of the topology and all other Frame columns.
+    positions_.resize(count);
+    forces_.resize(count);
+    evolved_.resize(count);
+    for (auto& xyz : evolved_)
+        xyz.resize(size_t{3} * n);
+    for (int i = 0; i < count; ++i)
+    {
+        if (!copy_interior && i > 0 && i < count - 1)
+            continue;
+        auto out = evolved_[i].begin();
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        {
+            const auto values = images[i].span(key);
+            for (int j = 0; j < n; ++j)
+                *out++ = values[rows[j]];
+        }
+    }
+    arc_.assign(count, 0.);
+    projections_.resize(count - 2);
+    for (auto& values : projections_)
+        values.assign(size_t{3} * images.front().nlocal(), 0.);
 }
 
 BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end)
@@ -253,35 +316,16 @@ BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end)
     rows_.build(start, end, has_neighbor_list());
     images_.assign(n_images_, start);
     images_.back() = end;
-    const int n = rows_.size();
     for (int i = 1; i < n_images_ - 1; ++i)
         rows_.interpolate(images_[i], start, end, static_cast<double>(i) / (n_images_ - 1));
-    // Redistribution needs only the evolved coordinates, never a second
-    // copy of the topology and all other Frame columns.
-    positions_.resize(n_images_);
-    forces_.resize(n_images_);
-    evolved_.resize(n_images_);
-    for (auto& xyz : evolved_)
-        xyz.resize(size_t{3} * n);
-    for (int i : {0, n_images_ - 1})
-    {
-        auto out = evolved_[i].begin();
-        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
-        {
-            const auto values = images_[i].span(key);
-            for (int j = 0; j < n; ++j)
-                *out++ = values[rows_[j]];
-        }
-    }
-    arc_.assign(n_images_, 0.);
-    projections_.resize(n_images_ - 2);
-    for (auto& values : projections_)
-        values.assign(size_t{3} * start.nlocal(), 0.);
+    band_.prepare(images_, rows_, false);
     Session session(*this, start);
     BigInt updates = 0;
     while (updates < max_iter_)
     {
-        evolve_once_();
+        evaluate_band_();
+        band_.project(images_, rows_, step_, f_tol_, metrics());
+        band_.redistribute(images_, rows_);
         // Criteria that read a Frame see the highest image.
         const auto top = std::ranges::max_element(images_, {}, [](const Frame& f) { return f.meta.get(kEnergy); });
         metrics().energy = top->meta.get(kEnergy);

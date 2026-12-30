@@ -2,6 +2,7 @@
 /// @brief C-PCM / COSMO / IEF-PCM cavity + continuum solve + AO reaction field.
 
 #include "atomiverse/cpu/scf/internal/pcm.h"
+#include "rys_pair.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,6 +14,7 @@
 #include <xtensor/core/xmath.hpp>
 #include <xtensor/generators/xbuilder.hpp>
 
+#include "atomiverse/core/gto.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
@@ -177,8 +179,10 @@ double bondi_radius_ang(int Z)
     }
 }
 
-Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale, double x, int lebedev_n, SolventModel model)
-    : atoms_(std::move(atoms)), eps_(eps), x_(x), model_(model)
+Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale, double x, int lebedev_n, SolventModel model,
+         std::shared_ptr<const FrozenPolarization> frozen)
+    : atoms_(std::move(atoms)), radii_scale_(radii_scale), lebedev_n_(lebedev_n), frozen_(std::move(frozen)), eps_(eps),
+      x_(x), model_(model)
 {
     if (atoms_.empty())
         throw std::invalid_argument("Pcm: empty atom list");
@@ -189,6 +193,20 @@ Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale, double
     if (!std::isfinite(x_) || x_ < 0.0)
         throw std::invalid_argument("Pcm: solvent_x must be finite and >= 0 (0=C-PCM, 0.5=COSMO)");
 
+    if (frozen_)
+    {
+        if (model_ != SolventModel::CPCM || x_ != 0 || eps_ != frozen_->eps_static ||
+            radii_scale != frozen_->radii_scale || lebedev_n != frozen_->lebedev_n)
+            throw std::invalid_argument("Pcm: frozen polarization requires the same static C-PCM cavity settings");
+        // Allow roundoff from conversion to Bohr, but never translate, rotate
+        // or permute a frozen surface relative to the nuclei.
+        const auto same_atom = [](const native::Atom& a, const native::Atom& b) {
+            return a.Z == b.Z && std::hypot(a.pos[0] - b.pos[0], a.pos[1] - b.pos[1], a.pos[2] - b.pos[2]) <= 1e-11;
+        };
+        if (!std::ranges::equal(atoms_, frozen_->atoms, same_atom))
+            throw std::invalid_argument("Pcm: frozen polarization requires identical ordered nuclei and geometry");
+    }
+
     // IEF-PCM uses f = (ε−1)/(ε+1) (Cancès–Mennucci–Tomasi); conductor models
     // keep f = (ε−1)/(ε+x).
     if (model_ == SolventModel::IEFPCM)
@@ -197,11 +215,22 @@ Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale, double
     }
     else
     {
-        f_eps_ = (eps_ - 1.0) / (eps_ + x_);
+        const double eps_fast = frozen_ ? frozen_->eps_optical : eps_;
+        f_eps_ = (eps_fast - 1.0) / (eps_fast + x_);
     }
 
     place_tesserae_(radii_scale, lebedev_n);
+    if (frozen_ && (pos_.size() != frozen_->charges.size() ||
+                    !std::ranges::equal(pos_, frozen_->positions, [](const auto& a, const auto& b) {
+                        return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= 1e-11;
+                    })))
+        throw std::invalid_argument("Pcm: frozen surface points do not match the target cavity");
     set_nuclear_potential_();
+    if (frozen_)
+    {
+        factor_ = frozen_->factor;
+        return;
+    }
     const xt::xtensor<double, 2> D = surface_matrices_();
     if (model_ == SolventModel::IEFPCM)
     {
@@ -216,6 +245,7 @@ Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale, double
         dpotrf_("U", &nt, S_.data(), &nt, &info);
         if (info != 0)
             throw std::runtime_error("Pcm: cavity Cholesky factorization failed, info=" + std::to_string(info));
+        factor_ = std::make_shared<const xt::xtensor<double, 2>>(std::move(S_));
     }
 }
 
@@ -265,7 +295,7 @@ void Pcm::set_nuclear_potential_()
 {
     const int nat = static_cast<int>(atoms_.size());
     const int nt = static_cast<int>(pos_.size());
-    v_nuc_.assign(static_cast<std::size_t>(nt), 0.0);
+    v_nuc_.resize({static_cast<std::size_t>(nt)});
     for (int k = 0; k < nt; ++k)
     {
         double vn = 0.0;
@@ -358,23 +388,38 @@ void Pcm::prepare(const std::vector<native::Shell>& shells, const xt::xtensor<do
 {
     const auto n = c2s.size() == 0 ? shells.size() : c2s.shape(1);
     n_ao_ = static_cast<int>(n);
-    V_unit_.resize(pos_.size() * n * n);
+    V_unit_.assign(pos_.size() * n * n, 0.0);
     if (n == 0)
         return;
 
     const auto blocks = blocks_from_shells(shells);
-    const int n_blocks = static_cast<int>(blocks.size());
+    // Prepare molecular Gaussian products once for all surface points. The Coulomb
+    // norm of a normalized probe is sqrt(ξ sqrt(2/π)). By Cauchy-Schwarz, limiting
+    // the discarded product norm to ε / max_probe_norm costs at most ε per AO
+    // potential. RysPair divides this budget among the primitive products.
+    const double max_probe_norm = std::sqrt(std::ranges::max(xi_) * std::sqrt(2.0 / units::pi));
+    std::vector<RysPair> pairs;
+    pairs.reserve(blocks.size() * (blocks.size() + 1) / 2);
+    for (std::size_t i = 0; i < blocks.size(); ++i)
+    {
+        for (std::size_t j = 0; j <= i; ++j)
+        {
+            pairs.emplace_back(blocks[i], blocks[j], 1.0 / max_probe_norm);
+            if (pairs.back().products.empty())
+                pairs.pop_back();
+        }
+    }
     const int nt = n_tesserae();
     // One contiguous column per surface charge for both BLAS contractions.
 #pragma omp parallel
-    {
+    { // NOLINT(openmp-exception-escape): only running out of memory throws here
         xt::xtensor<double, 2> cart;
         if (c2s.size() != 0)
-            cart.resize({shells.size(), shells.size()});
+            cart = xt::zeros<double>({shells.size(), shells.size()});
         double buf[kMaxNCart * kMaxNCart];
 #pragma omp for schedule(static)
         for (int k = 0; k < nt; ++k)
-        {
+        { // NOLINT(openmp-exception-escape): only running out of memory throws here
             const auto ku = static_cast<std::size_t>(k);
             double* column = V_unit_.data() + ku * n * n;
             double* V = c2s.size() == 0 ? column : cart.data();
@@ -384,26 +429,45 @@ void Pcm::prepare(const std::vector<native::Shell>& shells, const xt::xtensor<do
             const double norm = native::phys_norm(alpha);
             const auto& point = pos_[ku];
             const native::ShellBlock probe{1, &alpha, &norm, {point[0], point[1], point[2]}, 0, 1, 0};
-            for (int i = 0; i < n_blocks; ++i)
+            const RysPair charge(probe, probe, 0.0);
+            for (const auto& pair : pairs)
             {
-                for (int j = 0; j <= i; ++j)
+                const auto& A = pair.a;
+                const auto& B = pair.b;
+                if (A.l == 0 && B.l == 0)
                 {
-                    const auto& A = blocks[static_cast<std::size_t>(i)];
-                    const auto& B = blocks[static_cast<std::size_t>(j)];
-                    const int nab = A.n_cart * B.n_cart;
-                    std::fill_n(buf, nab, 0.0);
-                    native::eri_block(A, B, probe, probe, buf);
-                    for (int ia = 0; ia < A.n_cart; ++ia)
+                    // The general ssss kernel recomputes the bra. For a unit
+                    // Gaussian of exponent q, an s product of exponent p gives
+                    // (2π/p) sqrt(t) F₀(pt |P-s|²), t = q/(p+q).
+                    const double q = 2.0 * alpha;
+                    double v = 0.0;
+                    for (const auto& product : pair.products)
                     {
-                        for (int ib = 0; ib < B.n_cart; ++ib)
-                        {
-                            const double v = buf[static_cast<std::size_t>(ia * B.n_cart + ib)];
-                            const int row = A.ao_start + ia;
-                            const int col = B.ao_start + ib;
-                            V[row * shells.size() + col] = -v;
-                            if (i != j)
-                                V[col * shells.size() + row] = -v;
-                        }
+                        const double p = product.exponent;
+                        const double t = q / (p + q);
+                        const double dx = product.center[0] - point[0];
+                        const double dy = product.center[1] - point[1];
+                        const double dz = product.center[2] - point[2];
+                        const double r2 = dx * dx + dy * dy + dz * dz;
+                        v += product.coefficient / p * std::sqrt(t) * ATV::boys_f0(p * t * r2);
+                    }
+                    buf[0] = 2.0 * units::pi * v;
+                }
+                else
+                {
+                    std::fill_n(buf, A.n_cart * B.n_cart, 0.0);
+                    pair.accumulate(charge, buf, 0.0);
+                }
+                for (int ia = 0; ia < A.n_cart; ++ia)
+                {
+                    for (int ib = 0; ib < B.n_cart; ++ib)
+                    {
+                        const double v = buf[static_cast<std::size_t>(ia * B.n_cart + ib)];
+                        const int row = A.ao_start + ia;
+                        const int col = B.ao_start + ib;
+                        V[row * shells.size() + col] = -v;
+                        if (A.ao_start != B.ao_start)
+                            V[col * shells.size() + row] = -v;
                     }
                 }
             }
@@ -416,12 +480,37 @@ void Pcm::prepare(const std::vector<native::Shell>& shells, const xt::xtensor<do
     }
 }
 
-Pcm::Result Pcm::solve_and_contract_(const std::vector<double>& V) const
+std::shared_ptr<const FrozenPolarization> Pcm::freeze(const xt::xtensor<double, 2>& density, double eps_optical) const
+{
+    if (model_ != SolventModel::CPCM || x_ != 0 || frozen_)
+        throw std::invalid_argument("Pcm: freeze requires equilibrium C-PCM");
+    if (!(eps_optical >= 1 && eps_optical <= eps_))
+        throw std::invalid_argument("Pcm: require 1 <= eps_optical <= static eps");
+
+    // Re-evaluate V0 after the last density step. The difference of the two
+    // response operators needs just one S inverse application, even at ε = 1.
+    const auto v = potential_(density);
+    auto slow = conductor_charges_(v, 1.0 / eps_ - 1.0 / eps_optical);
+    const double work = -0.5 * xt::sum(v * slow)();
+    return std::make_shared<const FrozenPolarization>(atoms_, pos_, eps_, eps_optical, radii_scale_, lebedev_n_,
+                                                      std::move(slow), factor_, work);
+}
+
+xt::xtensor<double, 1> Pcm::conductor_charges_(const xt::xtensor<double, 1>& v, double scale) const
+{
+    xt::xtensor<double, 1> q = scale * v;
+    const int n = n_tesserae();
+    constexpr int one = 1;
+    int info = 0;
+    dpotrs_("U", &n, &one, factor_->data(), &n, q.data(), &n, &info);
+    if (info != 0)
+        throw std::runtime_error("Pcm: cavity solve failed, info=" + std::to_string(info));
+    return q;
+}
+
+Pcm::Result Pcm::solve_and_contract_(const xt::xtensor<double, 1>& v) const
 {
     const int nt = static_cast<int>(pos_.size());
-    xt::xtensor<double, 1> v = xt::zeros<double>({static_cast<std::size_t>(nt)});
-    for (int k = 0; k < nt; ++k)
-        v(k) = V[static_cast<std::size_t>(k)];
 
     xt::xtensor<double, 1> q_sym;
     if (model_ == SolventModel::IEFPCM)
@@ -437,23 +526,20 @@ Pcm::Result Pcm::solve_and_contract_(const std::vector<double>& V) const
     }
     else
     {
-        // S is symmetric and R = −f I, so the adjoint gives the same charge.
-        q_sym = -f_eps_ * v;
-        constexpr int one = 1;
-        int info = 0;
-        dpotrs_("U", &nt, &one, S_.data(), &nt, q_sym.data(), &nt, &info);
-        if (info != 0)
-            throw std::runtime_error("Pcm: cavity solve failed, info=" + std::to_string(info));
+        q_sym = conductor_charges_(v, -f_eps_);
     }
 
     last_q_.resize(static_cast<std::size_t>(nt));
-    double dg = 0.0;
+    // The slow field couples with full weight. Only the induced fast
+    // response has the half factor. The derivative uses both charges once.
+    double dg = frozen_ ? frozen_->work : 0.0;
     for (int k = 0; k < nt; ++k)
     {
+        const double slow = frozen_ ? frozen_->charges(k) : 0.0;
+        dg += (0.5 * q_sym(k) + slow) * v(k);
+        q_sym(k) += slow;
         last_q_[static_cast<std::size_t>(k)] = q_sym(k);
-        dg += q_sym(k) * v(k);
     }
-    dg *= 0.5;
 
     Result out;
     out.delta_g_el = dg;
@@ -477,8 +563,13 @@ Pcm::Result Pcm::update_nuclear_only() const { return solve_and_contract_(v_nuc_
 
 Pcm::Result Pcm::update(const xt::xtensor<double, 2>& P_total) const
 {
+    return solve_and_contract_(potential_(P_total));
+}
+
+xt::xtensor<double, 1> Pcm::potential_(const xt::xtensor<double, 2>& P_total) const
+{
     const int nt = static_cast<int>(pos_.size());
-    std::vector<double> V = v_nuc_;
+    auto V = v_nuc_;
     if (n_ao_ > 0 && !V_unit_.empty())
     {
         if (static_cast<int>(P_total.shape(0)) != n_ao_ || static_cast<int>(P_total.shape(1)) != n_ao_)
@@ -493,7 +584,7 @@ Pcm::Result Pcm::update(const xt::xtensor<double, 2>& P_total) const
         constexpr double one = 1;
         dgemv_("T", &rows, &nt, &one, V_unit_.data(), &rows, P_total.data(), &inc, &one, V.data(), &inc);
     }
-    return solve_and_contract_(V);
+    return V;
 }
 
 } // namespace ATV::cpu::scf::internal

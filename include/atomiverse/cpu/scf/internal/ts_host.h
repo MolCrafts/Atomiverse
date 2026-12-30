@@ -12,7 +12,7 @@ inline void validate_ts_damping(double sr, double damping)
         throw std::invalid_argument("TS requires finite positive damping parameters");
 }
 
-// Add the correction once to the bare RHF result, in electronic units.
+// Add the correction once to the bare reference result, in electronic units.
 inline void apply_ts_correction(Frame& frame, GradientResult& result, const GradientResult& correction)
 {
     result.energy += correction.energy;

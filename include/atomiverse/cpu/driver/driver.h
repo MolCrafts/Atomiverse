@@ -792,7 +792,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     Verdict poll_criteria_(BigInt iteration, const cpu::Frame& frame, const cpu::Context& ctx)
     {
         Runtime::DispatchScope dispatch(ctx.exec.runtime);
-        const cpu::LoopState st{iteration, frame, ctx, metrics_};
+        const cpu::LoopState st{iteration, frame, ctx, metrics_, stress_target_};
         // A run with guards alone has no success condition. Encode the negation
         // of conjunction so one MPI_MAX also handles any-rank stops and errors.
         int flags[3] = {status_.stop_requested ? 1 : 0, has_convergence_criterion() ? 0 : 1, 0};
@@ -1140,12 +1140,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         this->require_mutable_();
         using D = std::decay_t<C>;
         static_assert(std::is_base_of_v<cpu::Criterion, D>, "add_criterion requires a cpu::Criterion subclass");
-        auto owned = std::make_unique<D>(std::forward<C>(c));
-        cpu::Criterion* raw = owned.get();
-        criteria_owned_.push_back(std::move(owned));
-        criteria_.push_back(raw);
-        if (!raw->default_bindings().empty())
-            this->bind_defaults_ref(*raw); // Plan borrows; this driver owns.
+        criteria_owned_.push_back(std::make_unique<D>(std::forward<C>(c)));
+        add_criterion_ref(*criteria_owned_.back());
     }
 
     /// @brief Borrow a caller-owned termination Criterion (lvalue). @see add_criterion
@@ -1161,6 +1157,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         this->require_mutable_();
         static_assert(std::is_base_of_v<cpu::Criterion, C>, "add_criterion_ref requires a cpu::Criterion subclass");
         criteria_.push_back(&c);
+        // Even a verdict-only criterion changes the plan's lifecycle and defaults.
+        // Live loops refresh their mounts between chunks in rebind_from_live_table_().
+        if (!live_)
+            this->plan_ = {};
         if (!c.default_bindings().empty())
             this->bind_defaults_ref(c);
     }
@@ -1819,6 +1819,9 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     IterationStatus status_{};
     // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it
     ConvergenceMetrics metrics_{};
+    /// Borrowed from this loop's mounted cell optimizer. A shared criterion owns no loop state.
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): Minimize selects the objective at build time
+    const StressTarget* stress_target_ = nullptr;
     /// Termination criteria — conjunctive requirements and stop guards. `criteria_owned_`
     /// holds the ones added by value (this driver owns them); `criteria_` is the
     /// non-owning polling list (owned + borrowed). A criterion that also declares

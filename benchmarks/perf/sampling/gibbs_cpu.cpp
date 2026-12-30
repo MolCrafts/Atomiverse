@@ -10,15 +10,21 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-// atv_perf run --case sampling.gibbs-cpu --threads 1 --warmup 1 --repeats 5
-// Two simple cubic lattices at density 0.8, shifted LJ (1,1,2.5), skin 0.3,
-// T*=1. Panagiotopoulos (1987) gives the transfer probability in closed form.
-// AMD EPYC 9655, one thread, seed 19, best of five after warm-up.
-// Native, 48,952 atoms, 100 attempts, 2.202 s.
-// atv.montecarlo.Gibbs.run(a, b, 200) on two 25 x 25 x 40 lattices
-// (50,000 atoms) took 3.747 s at system load 146–164.
-ATV_PERF_CASE(s, {"sampling.gibbs-cpu", Backend::cpu, Scope::warm_e2e, "Fixed-volume particle transfer", {"mc"}})
+// atv_perf run --case sampling.gibbs-cpu --variant volume --threads 1 --warmup 1 --repeats 5
+// 28^3 + 30^3 = 48,952 atoms, density 0.8, shifted LJ (1,1,2.5), skin 0.3,
+// T*=1, seed 19. Panagiotopoulos (1987) gives closed-form ratios with no runtime.
+// AMD EPYC 9655, one busy thread, 100 attempts per warm batch. Volume (dv_max=64,
+// probability 1) 0.723 s native (best of five), 1.024 s atv.montecarlo.Gibbs.run(a,b,100)
+// (best of three, load 166–181). With 23x25x40 and 30^3 sites (50,000 atoms),
+// the same Python call took 1.856 s (best of three, load 148–180).
+// --variant mc (transfer only) 2.939 s native, 1.913 s Python (best of five, load 171–203).
+ATV_PERF_CASE(
+    s, {"sampling.gibbs-cpu", Backend::cpu, Scope::warm_e2e, "Two-box particle or volume exchange", {"mc", "volume"}})
 {
+    using cpu::mc::Gibbs;
+    std::optional<Gibbs::VolumeExchange> volume;
+    if (s.variant() == "volume")
+        volume = Gibbs::VolumeExchange{64, 1};
     constexpr int sides[]{28, 30};
     std::array<cpu::Frame, 2> initial;
     int count = 0;
@@ -43,7 +49,7 @@ ATV_PERF_CASE(s, {"sampling.gibbs-cpu", Backend::cpu, Scope::warm_e2e, "Fixed-vo
     constexpr BigInt batch = 100;
     auto run = [&] {
         auto boxes = initial;
-        cpu::mc::Gibbs chain(1, 19);
+        Gibbs chain(1, 19, volume);
         chain.set_units("lj");
         for (int box = 0; box < 2; ++box)
         {
@@ -51,6 +57,16 @@ ATV_PERF_CASE(s, {"sampling.gibbs-cpu", Backend::cpu, Scope::warm_e2e, "Fixed-vo
             chain.set_evaluator(box, cpu::PairLJCut{1, 1, 2.5});
         }
         chain.run(boxes[0], boxes[1], batch);
+        if (volume)
+        {
+            const double a = boxes[0].box.volume();
+            const double b = boxes[1].box.volume();
+            if (!chain.accepts() || a == initial[0].box.volume() || boxes[0].nlocal() != initial[0].nlocal() ||
+                boxes[1].nlocal() != initial[1].nlocal() || !(std::abs(a + b - count / .8) < 1e-6))
+            {
+                throw std::runtime_error("Invalid Gibbs volume exchange");
+            }
+        }
         if (boxes[0].nlocal() + boxes[1].nlocal() != count || chain.attempts() != batch || chain.accepts() > batch ||
             !std::isfinite(boxes[0].meta.get(kEnergy)) || !std::isfinite(boxes[1].meta.get(kEnergy)))
             throw std::runtime_error("Invalid Gibbs sample");

@@ -28,11 +28,14 @@ class LsdaSpectrum
 {
   public:
     LsdaSpectrum(const RealMatrix& a, const std::vector<double>& gaps);
+    /// Return only amplitudes so an incomplete spectrum cannot reach the force adjoint.
+    [[nodiscard]] static TDHFPack::Roots lowest_roots(const RealMatrix& a, const std::vector<double>& gaps, int count);
     [[nodiscard]] TDHFPack::Roots roots(int count) const;
     [[nodiscard]] RealVector adjoint(const RealVector& b) const;
     void require_isolated(int state) const;
 
   private:
+    LsdaSpectrum(const RealMatrix& a, const std::vector<double>& gaps, int count);
     RealMatrix h_;
     RealMatrix modes_;
     RealVector scale_;

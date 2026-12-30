@@ -9,7 +9,7 @@ namespace
 {
 struct Shell
 {
-    int l;
+    int l = 0;
     std::vector<double> alpha;
     std::vector<double> coeff;
 

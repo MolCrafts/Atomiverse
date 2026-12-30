@@ -9,26 +9,39 @@
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/optimizer.h"
+#include "atomiverse/cpu/driver/stress_target.h"
 
 namespace ATV::cpu::minimizer
 {
 
-/// @brief Strain cell by ε ∝ σ toward zero stress (0 K geometry).
+/// @brief Strain cell by ε ∝ σ toward selected pressures (0 K geometry).
 ///
 /// Uses full Voigt stress; updates `box` via \(h \leftarrow (I+ε)h\) and
-/// affinely maps atom positions. Textbook skeleton — not a PR barostat.
+/// affinely maps atom positions. Engineering shear is split equally across symmetric entries before clipping.
 class TriclinicCellRelax : public Optimizer
 {
   public:
     /// @brief Construct with the default step gains.
     TriclinicCellRelax() = default;
-    /// @brief Choose the strain step ε = alpha0 σ / bulk_mod, capped at max_strain.
+    /// @brief Choose the strain step ε = alpha0 (σ − target) / bulk_mod, capped at max_strain.
     /// @param alpha0 Strain gain (dimensionless, > 0).
     /// @param max_strain Cap on |ε_αβ| per step (dimensionless, > 0).
     /// @param bulk_mod Soft modulus [style pressure] (> 0); empty is 1 eV/Å³ in the run's style
     ///        (1.6e6 bar, 1.58e6 atm, 1 in lj).
     /// @throws std::invalid_argument when a value is out of range.
     explicit TriclinicCellRelax(double alpha0, double max_strain = 0.05, std::optional<double> bulk_mod = {});
+
+    /// @brief Choose component pressures and the strain step.
+    /// @param target Active pressures in Voigt order.
+    /// @param alpha0 Dimensionless gain.
+    /// @param max_strain Per-entry cap on absolute strain.
+    /// @param bulk_mod Modulus [style pressure].
+    explicit TriclinicCellRelax(StressTarget target, double alpha0 = 0.02, double max_strain = 0.05,
+                                std::optional<double> bulk_mod = {});
+
+    /// @brief Objective shared with StressConverged.
+    /// @return Selected component pressures.
+    [[nodiscard]] const StressTarget& target() const { return target_; }
 
     /// @brief Dimensionless strain gain.
     /// @return Strain per unit of stress over modulus.
@@ -55,6 +68,11 @@ class TriclinicCellRelax : public Optimizer
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
+    /// @brief Largest absolute strain entry of the step.
+    /// @return Dimensionless strain after clipping.
+    [[nodiscard]] double applied_strain() const { return strain_; }
+    /// @brief Largest selected stress error at the last measurement.
+    /// @return Absolute pressure error [style pressure].
     [[nodiscard]] double stress_residual() const { return residual_; }
 
   private:
@@ -62,7 +80,10 @@ class TriclinicCellRelax : public Optimizer
     double max_strain_ = 0.05;
     std::optional<double> bulk_mod_;
 
-    Mat3 eps_{}; // strain to apply
+    StressTarget target_;
+    Mat3 increment_ = Mat3::zeros();
+    double strain_ = 0;
+    double max_disp_ = 0, rms_disp_ = 0;
     double residual_ = 0;
     double energy_prev_ = 0;
     BigInt step_ = 0;

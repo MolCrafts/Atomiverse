@@ -128,7 +128,7 @@ inline int half_complex_index(int h, int k, int l, int nx, int ny, int nz, bool&
 /// backward input outside those sticks is unspecified, so callers read and
 /// write only modes inside them (and zero the input before a backward pass).
 /// A mirrored window that would overlap itself falls back to all y rows.
-/// Plans use FFTW_ESTIMATE and are created and destroyed under
+/// Plans are created and destroyed under
 /// `device::fft_planner_mutex()` with threads sized by the grid.
 class PrunedFFT3D
 {
@@ -140,6 +140,13 @@ class PrunedFFT3D
         half_complex ///< r2c/c2r with (nx/2+1)·ny·nz complex modes.
     };
 
+    /// @brief Planner effort on the private scratch arrays.
+    enum class Planning : unsigned
+    {
+        estimate = FFTW_ESTIMATE,
+        measure = FFTW_MEASURE
+    };
+
     /// @brief Plan the pruned transforms.
     /// @param layout complex (in-place c2c) or half_complex (r2c/c2r).
     /// @param nx Fastest grid extent (points).
@@ -149,7 +156,9 @@ class PrunedFFT3D
     ///        nx/2+1) that hold modes.
     /// @param active_y Leading y rows that hold modes.
     /// @param mirrored_y Whether rows [ny − active_y, ny) also hold modes.
-    PrunedFFT3D(Layout layout, int nx, int ny, int nz, int active_x, int active_y, bool mirrored_y);
+    /// @param planning Estimate costs or time the candidate transforms during setup.
+    PrunedFFT3D(Layout layout, int nx, int ny, int nz, int active_x, int active_y, bool mirrored_y,
+                Planning planning = Planning::estimate);
 
     /// @brief Unnormalized in-place forward c2c (complex layout).
     /// @param grid nr() complex points, `fftw_malloc`-aligned.
@@ -158,6 +167,10 @@ class PrunedFFT3D
     /// @param grid nr() complex points, zero outside the active sticks,
     ///        `fftw_malloc`-aligned.
     void backward(fftw_complex* grid) const;
+    /// @brief Apply F diag(field) F† without normalization, on the active complex sticks.
+    /// @param grid Aligned complex grid, initially zero outside the active sticks.
+    /// @param field Real multiplier in x-fastest order, nr() entries.
+    void apply_real(fftw_complex* grid, const AccReal* field) const;
     /// @brief Unnormalized forward r2c (half_complex layout).
     /// @param field nr() real samples, `fftw_malloc`-aligned; preserved.
     /// @param modes nc() modes, `fftw_malloc`-aligned.
@@ -181,6 +194,9 @@ class PrunedFFT3D
   private:
     Layout layout_;
     int nx_, ny_, nz_;
+    void forward_xy_(fftw_complex* slab) const;
+    void backward_xy_(fftw_complex* slab) const;
+    int slab_size_;                             // Points transformed together by the x and y passes.
     std::array<FftPlan, 3> forward_, backward_; // x, y, z passes
 };
 

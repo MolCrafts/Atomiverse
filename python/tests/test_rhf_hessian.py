@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from _domains import built
 from test_hf_bindings import h2_frame, scf, water_frame
+from test_scf import _make_frame
 
 
 def test_rhf_hessian_retains_reference_and_returns_independent_matrix():
@@ -95,3 +96,20 @@ def test_rhf_dipole_derivatives_require_success_and_keyword():
     assert frame.meta["energy"] == -314.15
     with pytest.raises(RuntimeError):
         rhf.mulliken()
+
+
+def test_rhf_x2c_hessian_run():
+    # PySCF 2.15.1 HCl pins from CphfPack.HessianMatchesRelaxedX2cResponse.
+    frame = _make_frame([17, 1], [35.45, 1.008], [(0, 0, 0), (0.36, -0.48, 1.20)])
+    rhf = atv.scf.RHF("6-31G", max_iter=200, x2c=True)
+    rhf.set_convergence(1e-11, 1e-8)
+    driver = atv.scf.RHFHessian(rhf)
+    h = driver.run(frame)
+    assert rhf.x2c and rhf.converged()
+    assert h.dtype == np.float64 and h.shape == (6, 6)
+    assert frame.meta["units_style"] == "electronic"
+    assert h[5, 5] / (27.211386245988 * 1.8897261245650618**2) == pytest.approx(0.19614237236219956, abs=2e-6, rel=0)
+    assert frame.meta["energy"] / 27.211386245988 == pytest.approx(-461.4930752506518, abs=1e-8, rel=0)
+    rhf.set_density_fitting("J")
+    with pytest.raises(RuntimeError, match="density fitting"):
+        driver.run(frame)

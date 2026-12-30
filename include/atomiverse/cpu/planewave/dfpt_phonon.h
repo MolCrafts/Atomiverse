@@ -9,8 +9,8 @@
 ///
 /// Restricted and collinear spin support fixed occupations. With Gaussian
 /// or Fermi–Dirac smearing, partially filled bands need the restricted
-/// response at Γ or a commensurate supercell. Signed first-order
-/// Methfessel–Paxton (MP1) response requires restricted Γ. The
+/// response at Γ or a commensurate supercell. Signed Methfessel–Paxton
+/// response requires restricted Γ and order 1, 2 or 3. The
 /// default q = 0 is the Γ path. Finite \(\mathbf{q}\) that is
 /// **commensurate** with a small supercell (e.g. \(X=(1/2,0,0)\) →
 /// \(2\times1\times1\)) is evaluated as Γ-DFPT on that supercell plus IFC
@@ -152,13 +152,15 @@ class DfptPhonon
     /// its atom's NC provider slot. Grimme D2 is rejected at every wavevector
     /// because the response omits its energy curvature. Partially filled
     /// bands are rejected for collinear spin and for direct finite-\(q\).
-    /// Methfessel–Paxton requires restricted Γ and order 1.
+    /// Methfessel–Paxton requires restricted Γ and order 1, 2 or 3.
     /// Converge the empty tail with `PW::set_extra_bands`.
     /// The response conserves charge across the electronic k mesh.
     ///
     /// @param method Plane-wave method, not changed.
     /// @param frame  Atom positions [Å], types (Z), simulation cell.
     /// @return Owned result with ω [cm⁻¹] and force constants [eV/Å²].
+    /// @throws std::runtime_error if the frozen eigenpairs fail the normalization
+    /// or residual checks before the response iterations begin.
     [[nodiscard]] DfptPhononResult compute(const PW& method, const cpu::Frame& frame) const;
 
   private:
