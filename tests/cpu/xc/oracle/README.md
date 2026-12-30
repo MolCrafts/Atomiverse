@@ -68,3 +68,26 @@ changes from -17.234188057511005 to -34.6323211840201, while exchange
 changes by less than 1e-13. The unit test checks both spin derivatives
 against the binary128 pins and the central differences at the same scaled
 1e-12 tolerance.
+
+## M06-2X near full spin polarization
+
+Use the same binary128 build with `XC_POLARIZED`. Keep the density
+threshold at 1e-15 and the spin threshold at binary64 epsilon. With
+spin densities (12, n), gradients (6, 0, 0) and (n/2, 0, 0), and kinetic
+densities (288, n/2), the minority `vsigma` from 450 plus 236 is
+
+| n | PySCF 2.15.1 / Libxc 7.2.2 binary64 | Libxc 7.2.2 binary128 |
+| ---: | ---: | ---: |
+| 0 | -7.645780426617604e23 | -6.0055971137640326e23 |
+| 1e-15 | 11640022552.609344 | 9142988935.7971191 |
+
+At or below the fractional cutoff, `f_pw_stoll_perp_dev_k` in
+`maple2c/mgga_exc/mgga_c_m06l.c` subtracts the majority polarized PW92
+reference directly. The difference is of the order of machine epsilon,
+so binary64 loses significant digits before the enhancement derivative
+multiplies it. The test uses the binary128 column. Retaining the original
+binary64 literals matters here. The general spin interpolation evaluates
+the majority power with the rounded exponent 4/3, whereas the polarized
+limit uses a separately rounded normalization. The kernel evaluates the
+difference analytically, including the rounding of the spin stiffness
+coefficient and the factor converting the majority radius.

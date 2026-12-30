@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstddef>
 #include <iterator>
+#include <limits>
 #include <numbers>
 #include <stdexcept>
 #include <utility>
@@ -564,21 +565,48 @@ TEST(BuiltinXc, EvaluateBatchM062XMatchesSpinAndRestrictedPartials)
     // Same minority input at the spin floor and its binary64 neighbours.
     // PySCF 2.15.1 / Libxc 7.2.2 eval_xc("450,236", spin=1, deriv=1).
     // Both spin orders retain the opposite-spin derivatives at the floor.
+    const auto check_orders = [&](std::array<double, 7> input, std::array<double, 8> expected) {
+        SCOPED_TRACE(input[1]);
+        check(XcSpin::Collinear, input, expected);
+        std::swap(input[0], input[1]);
+        std::swap(input[2], input[4]);
+        std::swap(input[5], input[6]);
+        std::swap(expected[1], expected[2]);
+        std::swap(expected[3], expected[5]);
+        std::swap(expected[6], expected[7]);
+        check(XcSpin::Collinear, input, expected);
+    };
     const auto check_floor = [&](double n, double vrho, double vsigma, double vtau) {
-        SCOPED_TRACE(n);
         const double grad = n / 2;
         constexpr double energy = -0.08165620675996678;
         constexpr double majority_rho = -0.19897862151937212;
         constexpr double majority_sigma = 0.009058798935702547;
         constexpr double majority_tau = -0.07968576673683031;
-        check(XcSpin::Collinear, {0.37, n, 0.0281, 0.14 * grad, grad * grad, 0.28, grad},
-              {energy, majority_rho, vrho, majority_sigma, 0, vsigma, majority_tau, vtau});
-        check(XcSpin::Collinear, {n, 0.37, grad * grad, 0.14 * grad, 0.0281, grad, 0.28},
-              {energy, vrho, majority_rho, vsigma, 0, majority_sigma, vtau, majority_tau});
+        check_orders({0.37, n, 0.0281, 0.14 * grad, grad * grad, 0.28, grad},
+                     {energy, majority_rho, vrho, majority_sigma, 0, vsigma, majority_tau, vtau});
     };
     check_floor(std::nextafter(1e-15, 0.0), 1.278014107541826, 4206924387.3906612, 1.3880939351696815e-08);
     check_floor(1e-15, 1.278014107541826, 4206924387.3906546, 1.3880939351696815e-08);
     check_floor(std::nextafter(1e-15, 1.0), 1.2779129287388815, 10152991292.432945, -2.9591995290007863e-06);
+    // Libxc 7.2.2 binary128 xc_mgga_exc_vxc(450) + (236), XC_POLARIZED.
+    // Keep binary64 constants and thresholds (oracle/README.md). The absolute
+    // density screen and 2 n / (12 + n) <= epsilon are distinct here.
+    const auto check_dense = [&](double n, double vrho, double vsigma, double vtau) {
+        const double grad = n / 2;
+        constexpr double energy = -12.35343666440019;
+        constexpr double majority_rho = -0.81100860788001483;
+        constexpr double majority_sigma = 0.00014218850309689912;
+        constexpr double majority_tau = -0.013780754181803035;
+        check_orders({12, n, 36, 6 * grad, grad * grad, 288, grad},
+                     {energy, majority_rho, vrho, majority_sigma, 0, vsigma, majority_tau, vtau});
+    };
+    check_dense(0, -0.20259961514534056, -6.0055971137640326e23, -2103.5106882629625);
+    check_dense(std::nextafter(1e-15, 0.0), 1.9645482727585128, 9142988935.7971268, 3.0167709764241597e-08);
+    check_dense(1e-15, 1.9645482727585128, 9142988935.7971191, 3.0167709764241637e-08);
+    check_dense(std::nextafter(1e-15, 1.0), 1.9644796328768042, 15089136388.129337, -2.9429124928187897e-06);
+    constexpr double boundary = 6 * std::numeric_limits<double>::epsilon();
+    check_dense(boundary, 1.9644716928373849, 12608533772.620712, -3.2341553188214299e-06);
+    check_dense(std::nextafter(boundary, 1.0), 1.9644310545746411, 10782915340.222105, -3.2421805145748189e-06);
     // Low kinetic density, with tau_W = tau/2 in the affected spin.
     check(XcSpin::Collinear, {0.37, 0.1, 0.0281, 8.854377448471462e-8, 4e-13, 0.28, 1e-12},
           {-0.15017842646472157, -0.24438816236795433, -0.7220995258642414, 0.012231407023799427, 0, -4660784396.581889,

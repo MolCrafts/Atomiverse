@@ -24,7 +24,11 @@ forces include the response of the molecular quadrature grid.
 At grid points where one spin density is at or below $10^{-15}$ electrons/Bohr³,
 M06-2X omits that spin’s semilocal exchange and same-spin correlation.
 Opposite-spin correlation still uses the floored density, so its derivatives
-can be nonzero even for an empty spin channel.
+can be nonzero even for an empty spin channel. For floored densities
+with $2 n_{\min}/(n_\alpha+n_\beta) \le 2^{-52}$, the spin interpolation
+holds the minority power fixed and omits the minority contribution to
+the polarized reference in the opposite-spin term. This fractional cutoff
+leaves same-spin correlation active above the absolute density floor.
 
 The two π orbitals are degenerate about the bond axis. On a finite
 angular grid, different orientations of the occupied beta orbital

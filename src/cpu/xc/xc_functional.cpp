@@ -328,14 +328,13 @@ M06Spin m06_spin(double n, double sigma, double kinetic_density)
 // Near full polarization the opposite-spin energy is O(q), where q is
 // the minority fraction. Direct subtraction loses O(epsilon/q) relative
 // accuracy, which carries into the minority sigma and tau derivatives.
-double m06_opposite(double rs, const SpinPowers& spin, const PW92Channels& pw, double ec, const M06Spin& a,
-                    const M06Spin& b)
+double m06_opposite(double rs, const SpinPowers& spin, const PW92Channels& pw, double ec, const M06Spin& majority,
+                    const M06Spin& minority, bool clipped)
 {
-    const double n = a.n + b.n;
-    const auto& minority = a.n < b.n ? a : b;
+    const double n = majority.n + minority.n;
     const double q = minority.n / n;
     if (q >= 0.01)
-        return n * ec - (a.local + b.local);
+        return n * ec - (majority.local + minority.local);
 
     // Split off F = G_polarized(rs) before mixing. Compute f(zeta)-f(1)
     // with the same lower bound on the empty spin fraction at the endpoint.
@@ -347,12 +346,24 @@ double m06_opposite(double rs, const SpinPowers& spin, const PW92Channels& pw, d
                       electronic::internal::kSpinInterpolationDenominator;
     const double dz4 = -4 * q * (1 - q) * (1 + spin.zeta * spin.zeta);
     const double gap = pw.polarized - pw.unpolarized;
-    const double mixing = df * gap + (1 + df) * dz4 * (gap - pw.stiffness / kFppZero);
+    double mixing = df * gap + (1 + df) * dz4 * (gap - pw.stiffness / kFppZero);
+    double d = std::expm1(-log_majority / 6);
+    if (clipped)
+    {
+        // The endpoint subtracts separately normalized PW92 expressions.
+        // Keep their O(epsilon) constant differences before multiplying by
+        // n: they are as large as q here. With fl = binary64 rounding,
+        // D = fl(2^(4/3)-2), N = fl(1/(2^(4/3)-2)), K = fl(1/f''(0)):
+        constexpr double delta_f = -3.4832620127913427e-16; // N (2^fl(4/3) - 2 - D)
+        constexpr double delta_a = 2.3220969484996066e-17;  // D (N K - 9/8)
+        constexpr double delta_r = 2.0556314822397871e-17;  // fl(cbrt(2))/cbrt(2) - 1
+        mixing += delta_f * gap + delta_a * pw.stiffness;
+        d += delta_r / 2; // d is the relative change in sqrt(rs).
+    }
 
     // For the majority radius R = rs/(1-q)^(1/3), form F(rs)-F(R)
     // from the change in the PW92 denominator Q and the log of a ratio.
     // Each power of sqrt(rs) changes by a factor (1+d)^k - 1.
-    const double d = std::expm1(-log_majority / 6);
     const double d2 = d * (2 + d);
     const double root = std::sqrt(rs);
     constexpr auto p = kPW92_F;
@@ -367,7 +378,7 @@ double m06_opposite(double rs, const SpinPowers& spin, const PW92Channels& pw, d
     const double prefactor = 1 + p.alpha1 * rs;
     const double shift = p.alpha1 * rs * d2;
     const double radial = scale * (prefactor + shift) * log_ratio - shift * pw.polarized / prefactor;
-    return n * mixing + std::max(a.n, b.n) * radial + (minority.n * pw.polarized - minority.local);
+    return n * mixing + majority.n * radial + (minority.n * pw.polarized - minority.local);
 }
 
 // The total density screen applies before the individual spin floors.
@@ -403,12 +414,25 @@ void m06_batch(const electronic::XcBatch& in, electronic::XcOutput& out)
         auto b = Restricted ? a : m06_spin<First>(nb, bb, tb);
         const double n = na + nb;
         const double rs = std::cbrt(3 / (4 * units::pi * n));
-        const SpinPowers spin((na - nb) / n, 2 * na / n, 2 * nb / n);
+        SpinPowers spin((na - nb) / n, 2 * na / n, 2 * nb / n);
+        // Test 2 n_min <= epsilon (n_max + n_min) without rounding the
+        // total across the boundary. The clipped spin power is constant.
+        // Drop its polarized subtraction only, retaining the same-spin fit.
+        constexpr double half_eps = std::numeric_limits<double>::epsilon() / 2;
+        const auto& majority = na < nb ? b : a;
+        auto& minority = na < nb ? a : b;
+        const bool clipped = minority.n - half_eps * majority.n <= half_eps * minority.n;
+        if (clipped)
+        {
+            (na < nb ? spin.a13 : spin.b13) = 0;
+            minority.local = 0;
+            minority.potential = 0;
+        }
         double ec = 0;
         double radial = 0;
         double polar = 0;
         const auto channels = pw92_epsilon(rs, spin, ec, radial, polar);
-        const double opposite = m06_opposite(rs, spin, channels, ec, a, b);
+        const double opposite = m06_opposite(rs, spin, channels, ec, majority, minority, clipped);
         const auto h = internal::m062x::correlation<First>(internal::m062x::unlike, a.x + b.x, a.z + b.z);
         out.energy_density[i] = (a.energy + b.energy + opposite * h.value) * (total / n);
         if constexpr (First)
