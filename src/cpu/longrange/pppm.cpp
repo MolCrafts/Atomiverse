@@ -29,6 +29,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -43,6 +44,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/longrange/pme_influence.h"
 #include "atomiverse/cpu/longrange/pme_spline.h"
+#include "atomiverse/cpu/longrange/slab_corr.h"
 
 #ifdef ATV_HAS_MPI
 #include <mpi.h>
@@ -184,9 +186,13 @@ KSpacePPPM::KSpacePPPM(double alpha, std::array<int, 3> mesh, int order, std::op
     }
 }
 
-KSpacePPPM::KSpacePPPM(const PairLJCutTip4pLong& pair, std::array<int, 3> mesh, int order)
+KSpacePPPM::KSpacePPPM(const PairLJCutTip4pLong& pair, std::array<int, 3> mesh, int order,
+                       std::optional<double> slab_factor)
     : KSpacePPPM(pair.g_, mesh, order)
 {
+    if (slab_factor && (!std::isfinite(*slab_factor) || *slab_factor <= 1))
+        throw std::invalid_argument("TIP4P PPPM: slab factor must be finite and > 1");
+    slab_factor_ = slab_factor;
     sites_ = std::make_unique<internal::Tip4pSites>();
     oxygen_ = pair.oxygen_;
     hydrogen_ = pair.hydrogen_;
@@ -197,7 +203,8 @@ KSpacePPPM::KSpacePPPM(const PairLJCutTip4pLong& pair, std::array<int, 3> mesh, 
 KSpacePPPM::~KSpacePPPM() { release_storage(); }
 
 KSpacePPPM::KSpacePPPM(KSpacePPPM&& other) noexcept
-    : KSpace(other), sites_(std::move(other.sites_)), oxygen_(other.oxygen_), hydrogen_(other.hydrogen_),
+    : KSpace(other), sites_(std::move(other.sites_)), slab_factor_(other.slab_factor_),
+      mesh_inverse_(other.mesh_inverse_), oxygen_(other.oxygen_), hydrogen_(other.hydrogen_),
       isolated_(other.isolated_), b_(other.b_), alpha_(other.alpha_), spacing_(other.spacing_), order_(other.order_),
       staggered_(other.staggered_), fft_ranks_requested_(other.fft_ranks_requested_),
       charge_threshold_(other.charge_threshold_), part_skin_(other.part_skin_), box_identity_(other.box_identity_),
@@ -416,12 +423,11 @@ void KSpacePPPM::stagger_modes_()
 void KSpacePPPM::ensure_grid(const cpu::Frame& frame, bool initial_build)
 {
     const auto& box = frame.box;
-    if (staggered_)
-    {
-        longrange::internal::require_periodicity(box);
-        if (!box.is_orthorhombic())
-            throw std::invalid_argument("Staggered PPPM requires an orthorhombic box");
-    }
+    longrange::internal::require_periodicity(box, slab_factor_.has_value());
+    if (staggered_ && !box.is_orthorhombic())
+        throw std::invalid_argument("Staggered PPPM requires an orthorhombic box");
+    if (slab_factor_ && !box.is_orthorhombic())
+        throw std::invalid_argument("TIP4P PPPM slab requires an orthorhombic box with open z");
     if (have_grid_ && box_identity_ == &box && box.revision() == cell_revision_)
         return;
 
@@ -498,7 +504,11 @@ void KSpacePPPM::ensure_grid(const cpu::Frame& frame, bool initial_build)
     // Hockney–Eastwood G(k) on the r2c half-spectrum (not the Essmann
     // Euler factor), folded with each mode's conjugate partner.
     {
-        const auto& ic = box.inv_cell();
+        // Only the mesh sees the extended z period. The orthorhombic
+        // restriction leaves just one nonzero entry in the last row/column.
+        mesh_inverse_ = box.inv_cell();
+        if (slab_factor_)
+            mesh_inverse_(2, 2) /= *slab_factor_;
         const auto& h = box.cell();
         double inv[9];
         double cell[9];
@@ -506,10 +516,12 @@ void KSpacePPPM::ensure_grid(const cpu::Frame& frame, bool initial_build)
         {
             for (int r = 0; r < 3; ++r)
             {
-                inv[3 * d + r] = ic(d, r);
+                inv[3 * d + r] = mesh_inverse_(d, r);
                 cell[3 * d + r] = h(d, r);
             }
         }
+        if (slab_factor_)
+            cell[8] *= *slab_factor_;
         longrange::pppm_fill_half_modes(K_, cell, inv, alpha_, order_, green_.data(), ik_coef_.data(),
                                         virial_coef_.data());
         if (staggered_)
@@ -809,7 +821,6 @@ void KSpacePPPM::run_grid_plan_(const GridPlan& plan, MPI_Comm comm, int tag_bas
 
 void KSpacePPPM::build(const BuildContext& ctx)
 {
-    longrange::internal::require_periodicity(ctx.frame.box);
     require_supported_mesh_partition(ctx.runtime, staggered_);
     if (sites_)
     {
@@ -1057,8 +1068,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
     AccReal* __restrict fy = f.span(kAtom_fy);
     AccReal* __restrict fz = f.span(kAtom_fz);
 
-    const auto& ic = f.box.inv_cell();
-    const double vol = f.box.volume();
+    const double vol = f.box.volume() * slab_factor_.value_or(1.0);
 
     if (sites_)
     {
@@ -1079,7 +1089,27 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
     // taking the full correction moments, even at fixed positions and count.
     double q_total = 0;
     double qsq_local = 0;
+    double dipole = 0;
     int n_sites = 0;
+    if (slab_factor_)
+    {
+        // M and H coordinates are already in site order. Accumulate the
+        // neutral moment here so no second moment or extra pass is needed.
+        long double net = 0;
+        double magnitude = 0;
+        for (int i = 0; i < n_local; ++i)
+        {
+            const double charge = q[i];
+            net += charge;
+            magnitude += std::abs(charge);
+            qsq_local += charge * charge;
+            dipole += charge * z[i];
+        }
+        if (!std::isfinite(magnitude) || std::abs(net) > 16 * std::numeric_limits<StorageReal>::epsilon() * magnitude)
+            throw std::invalid_argument("TIP4P PPPM slab requires finite neutral charges");
+        n_sites = n_local;
+    }
+    else
     {
         ATV_PROFILE_SCOPE(ctx, "pppm/selection");
         for (int i = 0; i < n_local; ++i)
@@ -1093,7 +1123,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
         if (!charge_threshold_)
             n_sites = n_local;
     }
-    fill_stencils_(x, y, z, n_sites, ic, 0.0);
+    fill_stencils_(x, y, z, n_sites, mesh_inverse_, 0.0);
 
     double e_recip = 0;
     bool recip_is_partial = false; // e_recip / stress are this rank's share
@@ -1176,7 +1206,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
         for (int pass = 0; pass < passes; ++pass)
         {
             if (pass != 0)
-                fill_stencils_(x, y, z, n_sites, ic, 0.5);
+                fill_stencils_(x, y, z, n_sites, mesh_inverse_, 0.5);
             {
                 ATV_PROFILE_SCOPE(ctx, "pppm/spread");
                 spread_full_mesh_(q, n_sites);
@@ -1464,6 +1494,15 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
     }
 #endif // ATV_HAS_MPI
 
+    if (slab_factor_)
+    {
+        // Yeh–Berkowitz at the charge sites, before the single chain-rule
+        // scatter. Only the mesh contributes to the reciprocal virial.
+        const double ke = ctx.runtime.units.coulomb_constant();
+        e_recip += longrange::slab_corr_energy(dipole, 0, 0, vol, f.box.length(2) * *slab_factor_, ke);
+        if (ctx.forces_requested)
+            longrange::slab_corr_add_forces(q, z, n_local, dipole, 0, vol, ke, fz);
+    }
     if (sites_ && ctx.forces_requested)
         sites_->scatter(f, n_local, b_);
     const double e_self = longrange::self_energy_prefactor(alpha_, ctx.runtime.units.coulomb_constant()) * qsq_local;

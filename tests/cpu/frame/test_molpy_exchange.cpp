@@ -205,7 +205,7 @@ TEST(MolpyExchange, MaterializeOmitsOnlySpecialShellsForBondedForces)
     EXPECT_EQ(f.span(kAtom_bond_type)(0, 0), 5);
 }
 
-TEST(MolpyExchange, FromMolpyPreservesDihedralOrderWithinEachOwner)
+TEST(MolpyExchange, FromMolpyPreservesQuartetOrderWithinEachOwner)
 {
     using namespace ATV;
     auto fr = tagged_chain();
@@ -214,6 +214,11 @@ TEST(MolpyExchange, FromMolpyPreservesDihedralOrderWithinEachOwner)
     column(*fr, "dihedrals", "atomk", {0, 2, 3});
     column(*fr, "dihedrals", "atoml", {2, 3, 2});
     column(*fr, "dihedrals", "type_id", {9, 7, 5});
+    column(*fr, "impropers", "atomi", {2, 0, 1});
+    column(*fr, "impropers", "atomj", {0, 3, 0});
+    column(*fr, "impropers", "atomk", {1, 1, 3});
+    column(*fr, "impropers", "atoml", {3, 2, 2});
+    column(*fr, "impropers", "type_id", {8, 6, 4});
     const auto f = cpu::from_molpy(*fr);
     ASSERT_TRUE(f.has_bonded());
     ASSERT_EQ(f.span(kAtom_num_dihedral)[0], 1);
@@ -224,6 +229,14 @@ TEST(MolpyExchange, FromMolpyPreservesDihedralOrderWithinEachOwner)
     const std::array<TagInt, 6> partners{17, 80, 91, 80, 17, 91};
     for (int i = 0; i < 6; ++i)
         EXPECT_EQ(f.span(kAtom_dihedral_atom)(1, i), partners[i]);
+    ASSERT_EQ(f.span(kAtom_num_improper)[0], 2);
+    ASSERT_EQ(f.span(kAtom_num_improper)[3], 1);
+    EXPECT_EQ(f.span(kAtom_improper_type)(0, 0), 8);
+    EXPECT_EQ(f.span(kAtom_improper_type)(0, 1), 4);
+    EXPECT_EQ(f.span(kAtom_improper_type)(3, 0), 6);
+    const std::array<TagInt, 6> improper_partners{91, 4, 17, 4, 17, 91};
+    for (int i = 0; i < 6; ++i)
+        EXPECT_EQ(f.span(kAtom_improper_atom)(0, i), improper_partners[i]);
 }
 
 TEST(MolpyExchange, FromMolpyResolvesSparseTags)

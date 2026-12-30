@@ -33,8 +33,6 @@ GbN::GbN(std::vector<double> radii, std::vector<double> scales, Mode mode, doubl
          double gamma)
     : model_(std::move(radii), std::move(scales), mode, cutoff, solute, solvent, gamma, "GbN")
 {
-    if (mode != Mode::NoCutoff && mode != Mode::CutoffPeriodic && mode != Mode::CutoffNonPeriodic)
-        throw std::invalid_argument("GbN: select a valid cutoff mode");
 }
 
 void GbN::build(const BuildContext& ctx)
@@ -65,5 +63,5 @@ void GbN::build(const BuildContext& ctx)
     }
 }
 
-void GbN::launch(const LaunchContext& ctx) { internal::ObcWalk::launch<true, true>(*this, ctx); }
+void GbN::launch(const LaunchContext& ctx) { internal::ObcWalk::launch<internal::GbModel::Neck>(*this, ctx); }
 } // namespace ATV::cpu
