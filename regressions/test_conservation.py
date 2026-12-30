@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 import atomiverse as atv
 import molpy
 import numpy as np
-from catalog import ROTATIONS, SLLOD_CONTINUATIONS, AdiabaticPath, Case, cases, dftb2
+from catalog import ROTATIONS, SLLOD_CONTINUATIONS, AdiabaticPath, Case, UnrestrictedImpulse, cases, dftb2
 from systems import System, argon, rigid_waters, three_atoms, water
 
 KB = 8.617333262e-5  # [eV/K]
@@ -44,6 +44,16 @@ def _md(dt, *terms, cutoff=None):
 
 def _classical(dt):
     return _md(dt, atv.potentials.pair.LJCut(0.0104, 3.4, 8.5), cutoff=8.5)
+
+
+def _nph(dt):
+    driver = atv.md.MD(units="metal")
+    driver.set_integrator(atv.md.integrator.NoseHooverNH(0, 0, 1.0, 1.0, dt))
+    driver.set_neighbor(atv.neighbor.NeighborList(8.5, 0.5))
+    # Keep the force continuous across cutoff crossings for the timestep-order check.
+    driver.set_evaluator(atv.potentials.pair.LJSmooth(0.0104, 3.4, 6.8, 8.5, energy_shift=True))
+    driver.enable_profiling("off")
+    return driver
 
 
 def _adaptive(dt):
@@ -101,12 +111,19 @@ class Contact(Case):
     needs: tuple[str, ...] = ("ATV_BUILD_MD", "ATV_BUILD_FEM", "ATV_BUILD_POTENTIALS")
 
 
+class DrivenNph(Case):
+    name = "nph-bath"
+    needs = ("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS", "ATV_BUILD_NEIGHBOR")
+
+
 ROWS = [
     AdiabaticPath(),
     Contact("continuum-contact", 0.001),
     Dynamics("adaptive-timestep", lambda: _with_velocities(argon(), 94.4), _adaptive, 0.010, 400, 1e-4),
     Bath("berendsen", lambda: atv.md.thermostat.Berendsen(2.0, 0.02, 0.002, T_stop=0.25)),
     Bath("temp-rescale", lambda: atv.md.thermostat.TempRescale(2, 2.0, 0.25, 0.01, 0.5)),
+    DrivenNph(),
+    Dynamics("nph", lambda: _with_velocities(argon(), 94.4), _nph, 0.002, 200, 1e-5),
     Dynamics("force-field", lambda: _with_velocities(argon(), 94.4), _classical, 0.010, 400, 1e-4),
     Dynamics(
         "electronic-structure",
@@ -132,7 +149,10 @@ def _run(row, dt, steps, samples=20):
         atoms = frame["atoms"]
         mass = np.asarray(atoms["mass"])
         v = np.column_stack([atoms["v" + k] for k in "xyz"])
-        energies.append(frame.meta["energy"] + 0.5 * 1.0364269e-4 * np.sum(mass[:, None] * v**2))
+        if row.driver is _nph:
+            energies.append(frame.meta["conserved"])
+        else:
+            energies.append(frame.meta["energy"] + 0.5 * 1.0364269e-4 * np.sum(mass[:, None] * v**2))
         momenta.append(abs(mass @ v).max() / np.sum(mass[:, None] * abs(v)))
     if row.driver is _adaptive:
         assert 0 < min(intervals) < max(intervals) <= dt
@@ -150,6 +170,34 @@ def test_energy_and_momentum_are_conserved(row, check):
     check("error_at_half_the_step", abs(fine).max() / abs(coarse).max(), 0.4, "1")
     # and symplectic: the error swings, it does not grow.
     check("error_growth", abs(coarse[11:]).max() / abs(coarse[1:11]).max(), 3, "1")
+
+
+@cases("row", (row for row in ROWS if isinstance(row, DrivenNph)))
+def test_nph_bath_energy_balance(row, check):
+    """In a force-free gas, only the isotropic box and the bath change K."""
+    frame = replace(three_atoms(), columns={"mass": np.ones(3), "vx": [0.5, -0.25, -0.25]}).frame()
+    dt, tau, target = 0.002, 0.04, 0.8
+    driver = atv.md.MD(units="lj")
+    driver.set_integrator(atv.md.integrator.NoseHooverNH(0, 0, 0.0001, 0.5, dt))
+    driver.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    driver.set_evaluator(atv.potentials.pair.LJCut(0, 1, 2.5))
+    driver.set_thermostat(atv.md.thermostat.Berendsen(target, tau, dt))
+    driver.run(frame, 0)
+    n = len(frame["atoms"]["mass"])
+    kinetic, volume = frame.meta["kinetic"], frame.box.volume()
+    errors, momentum = [], []
+    for _ in range(24):
+        driver.run(frame, 1)
+        # Two half-scales of velocity give (V_old / V_new)^((1+1/N)/3).
+        pre = kinetic * (volume / frame.box.volume()) ** (2 * (1 + 1 / n) / 3)
+        expected = pre + dt / tau * (1.5 * (n - 1) * target - pre)
+        atoms = frame["atoms"]
+        v = np.column_stack([atoms["v" + k] for k in "xyz"])
+        kinetic, volume = 0.5 * np.sum(v**2), frame.box.volume()
+        errors.append(abs(kinetic - expected))
+        momentum.append(v.sum(axis=0))
+    check("kinetic_balance", errors, 1e-12, "lj")
+    check("momentum", np.abs(momentum), 1e-12, "lj")
 
 
 @cases("row", (row for row in ROWS if isinstance(row, Bath)))
@@ -289,6 +337,15 @@ def test_rotation_preserves_rigid_geometry(row, check):
         endpoints.append((r, v))
     check("split_position", abs(endpoints[0][0] - endpoints[1][0]), 1e-12, "sigma")
     check("split_velocity", abs(endpoints[0][1] - endpoints[1][1]), 1e-12, "lj")
+
+
+@cases("row", [UnrestrictedImpulse()])
+def test_spin_populations_are_conserved(row, check):
+    samples = row.samples()
+    populations = np.array([s.spin_electrons for s in samples])
+    check("spin_populations", abs(populations - populations[0]), 1e-9, "electrons")
+    check("spin_projectors", [s.idempotency for s in samples], 1e-9, "1")
+    check("hermiticity", [s.hermiticity for s in samples], 1e-11, "1")
 
 
 @cases("row", SLLOD_CONTINUATIONS)

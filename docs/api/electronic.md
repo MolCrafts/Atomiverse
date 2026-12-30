@@ -188,8 +188,12 @@ unconverged solve raises `RuntimeError`. See the
 
 ## Vertical UKS excitations
 
-`UKS.delta_scf(frame, from_mo, to_mo)` promotes one alpha electron
-between zero-based ground-state MO indices using frozen IMOM.
+`UKS.delta_scf(frame, from_mo, to_mo, *, spin="alpha")` promotes one
+electron within the chosen spin channel using frozen IMOM. Both indices
+are zero-based in that channel's ground-state spectrum. For example,
+`method.delta_scf(frame, 3, 4, spin="beta")` promotes the fourth beta
+electron of the water cation. IMOM requires at least one occupied alpha
+orbital even for a beta promotion. VV10 and spin flips are unsupported.
 `DeltaScfResult` reports `e_ground` and `e_excited` in Hartree,
 `delta_e_ev` in eV, `ground_iterations`, excited `iterations` and
 dimensionless particle and hole projections. Successful calls publish

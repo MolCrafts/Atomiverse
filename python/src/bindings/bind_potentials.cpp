@@ -122,6 +122,20 @@ void bind_angle_cosine_shift(nb::module_& m)
                      [](const Shift& p) { return p.convention() == Shift::Convention::shift ? "shift" : "delta"; });
 }
 
+void bind_eam(nb::module_& m)
+{
+    nb::class_<cpu::EAM>(m, "EAM",
+                         "One-site concentration-dependent EAM for Evaluate and MD in metal units. "
+                         "Pass complete cdeam text, an atomic_number to label mapping including the first "
+                         "two labels A and B, and format='cdeam'. The B density fraction weights A-B pairs "
+                         "only when both densities are nonzero. Embedding continues linearly above the density grid. "
+                         "Donor densities and r*phi stay constant beyond the last radial knot up to the cutoff.")
+        .def(nb::init<const std::string&, const std::map<int, std::string>&, std::string_view>(), nb::arg("text"),
+             nb::arg("mapping"), nb::arg("format"))
+        .def_prop_ro("neighbor_cutoff", &cpu::EAM::neighbor_cutoff, "Interaction cutoff in angstrom, excluding skin.")
+        .def_prop_ro("device", [](const cpu::EAM&) { return "cpu"; });
+}
+
 void bind_rebo(nb::module_& m)
 {
     nb::class_<cpu::REBO>(m, "REBO",
@@ -424,6 +438,7 @@ void bind_manybody_and_solvent(nb::module_& m)
         .def_prop_ro("neighbor_cutoff", &cpu::ADP::neighbor_cutoff,
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const cpu::ADP&) { return "cpu"; });
+    bind_eam(m);
     nb::class_<cpu::ReaxFFBonds>(m, "ReaxFFBonds",
                                  "Corrected reactive bond orders and bond energy only. Supply real parameter text "
                                  "and an atomic number to label mapping. Use real or metal units on one rank.")
@@ -455,7 +470,9 @@ void bind_manybody_and_solvent(nb::module_& m)
     nb::class_<cpu::TersoffModified, cpu::Component>(
         m, "TersoffModified",
         "Kumagai modified Tersoff in metal units. Supply table text with 17 coefficients per ordered "
-        "triple, an atomic_number to label mapping and an optional radial shift in angstrom.")
+        "triple, an atomic_number to label mapping and an optional radial shift in angstrom. "
+        "For MODC append a signed offset c0 (eV) to every triple. It adds c0 times the cutoff per pair. "
+        "The reader rejects tables that fit both widths. Use nonnumeric labels to avoid ambiguity.")
         .def(nb::init<const std::string&, const std::map<int, std::string>&, double>(), nb::arg("text"),
              nb::arg("mapping"), nb::arg("shift") = 0.0)
         .def_prop_ro("neighbor_cutoff", &cpu::TersoffModified::neighbor_cutoff,
@@ -637,6 +654,31 @@ void bind_type_coefficients(nb::module_& m)
         .def_ro("sigma", &R4TypeCoeff::sigma)
         .def_ro("cutoff", &R4TypeCoeff::cutoff);
 
+    using Distance = cpu::ImproperDistanceHarmonic;
+    nb::class_<Distance, cpu::Component>(
+        m, "ImproperDistanceHarmonic",
+        "Ordered I,J,K,L improper with energy K (q - target)^2. The distance coordinate is the signed "
+        "height of I above JKL along JK cross KL. For squared_distance supply the target in length^2. "
+        "Index both tables by zero-based improper type. K has units of energy per q squared.")
+        .def(
+            "__init__",
+            [](Distance* p, std::vector<double> K, std::vector<double> target, const std::string& coordinate) {
+                if (coordinate != "distance" && coordinate != "squared_distance")
+                {
+                    throw std::invalid_argument(
+                        "DistanceHarmonic: coordinate must be 'distance' or 'squared_distance'");
+                }
+                new (p) Distance(std::move(K), std::move(target),
+                                 coordinate == "distance" ? Distance::Coordinate::distance
+                                                          : Distance::Coordinate::squared_distance);
+            },
+            nb::arg("K"), nb::arg("target"), nb::arg("coordinate") = "distance")
+        .def_prop_ro("K", &Distance::K)
+        .def_prop_ro("target", &Distance::target)
+        .def_prop_ro("coordinate", [](const Distance& p) {
+            return p.coordinate() == Distance::Coordinate::distance ? "distance" : "squared_distance";
+        });
+
     nb::class_<cpu::ImproperUmbrella, cpu::Component>(
         m, "ImproperUmbrella",
         "Ordered I,J,K,L umbrella for local Evaluate and MD. IL is measured against plane IJK. "
@@ -658,10 +700,14 @@ void bind_type_coefficients(nb::module_& m)
     nb::class_<cpu::BondClass2, cpu::Component>(m, "BondClass2")
         .def(nb::init<std::vector<BondClass2Coeff>>(), nb::arg("rows"))
         .def_prop_ro("rows", &cpu::BondClass2::rows);
-    nb::class_<AngleClass2Coeff>(m, "AngleClass2Coeff")
-        .def(nb::init<int, double, double, double, double, double, double, double, double, double, double, double>(),
+    nb::class_<AngleClass2Coeff>(m, "AngleClass2Coeff",
+                                 "Ordered class-II bend. Supply theta0 in radians, lengths in run units and k2 through "
+                                 "k6 in run energy per radian to each power.")
+        .def(nb::init<int, double, double, double, double, double, double, double, double, double, double, double,
+                      double, double>(),
              nb::arg("type_id"), nb::arg("theta0"), nb::arg("k2"), nb::arg("k3"), nb::arg("k4"), nb::arg("bb_m"),
-             nb::arg("bb_r1"), nb::arg("bb_r2"), nb::arg("ba_n1"), nb::arg("ba_n2"), nb::arg("ba_r1"), nb::arg("ba_r2"))
+             nb::arg("bb_r1"), nb::arg("bb_r2"), nb::arg("ba_n1"), nb::arg("ba_n2"), nb::arg("ba_r1"), nb::arg("ba_r2"),
+             nb::kw_only(), nb::arg("k5") = 0.0, nb::arg("k6") = 0.0)
         .def_ro("type_id", &AngleClass2Coeff::type_id)
         .def_ro("theta0", &AngleClass2Coeff::theta0)
         .def_ro("k2", &AngleClass2Coeff::k2)
@@ -673,8 +719,11 @@ void bind_type_coefficients(nb::module_& m)
         .def_ro("ba_n1", &AngleClass2Coeff::ba_n1)
         .def_ro("ba_n2", &AngleClass2Coeff::ba_n2)
         .def_ro("ba_r1", &AngleClass2Coeff::ba_r1)
-        .def_ro("ba_r2", &AngleClass2Coeff::ba_r2);
-    nb::class_<cpu::AngleClass2, cpu::Component>(m, "AngleClass2")
+        .def_ro("ba_r2", &AngleClass2Coeff::ba_r2)
+        .def_ro("k5", &AngleClass2Coeff::k5)
+        .def_ro("k6", &AngleClass2Coeff::k6);
+    nb::class_<cpu::AngleClass2, cpu::Component>(
+        m, "AngleClass2", "Bend through sixth order with bond-bond and bond-angle couplings, keyed by angle type ID.")
         .def(nb::init<std::vector<AngleClass2Coeff>>(), nb::arg("rows"))
         .def_prop_ro("rows", &cpu::AngleClass2::rows);
     using Harmonics = std::array<double, 3>;
@@ -839,6 +888,9 @@ void bind_pairs(nb::module_& m)
         .def_prop_ro("coeffs", &Cubic::coeffs, "Input rows before mixing, with one (0, 0) row for a uniform well.")
         .def_prop_ro("special", &Cubic::special, "Weights for 1-2, 1-3 and 1-4 neighbors.")
         .def_prop_ro("cutoff", &Cubic::pair_cutoff, "Largest interaction radius in run length units.");
+
+    nb::class_<cpu::PairMartini3, cpu::Component>(m, "_PairMartini3")
+        .def(nb::init<std::vector<LJTypeCoeff>, double, double, double>());
 
     using CutSoft = cpu::PairLJCutSoft;
     nb::class_<CutSoft, cpu::Component>(
@@ -1367,6 +1419,22 @@ void bind_bonds_and_torsions(nb::module_& m)
         .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, std::vector<double>,
                       std::vector<double>>(),
              nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("delta"));
+
+    nb::class_<cpu::BondFeneNM, cpu::Component>(
+        m, "BondFeneNM",
+        "FENE with an unshifted n-m core for r < r0. Supply K [energy/length²], R0 [length], "
+        "E0 [energy], r0 [length] and distinct positive exponents n, m per zero-based bond type. "
+        "Clamps q = 1 - (r/R0)**2 below 0.02 and rejects q <= -0.21 or coincidence. "
+        "Exclude directly bonded LJ pairs on the pair evaluator.")
+        .def(nb::init<const std::vector<double>&, const std::vector<double>&, const std::vector<double>&,
+                      const std::vector<double>&, const std::vector<double>&, const std::vector<double>&>(),
+             nb::arg("K"), nb::arg("R0"), nb::arg("E0"), nb::arg("r0"), nb::arg("n"), nb::arg("m"))
+        .def_prop_ro("K", &cpu::BondFeneNM::K)
+        .def_prop_ro("R0", &cpu::BondFeneNM::R0)
+        .def_prop_ro("E0", &cpu::BondFeneNM::E0)
+        .def_prop_ro("r0", &cpu::BondFeneNM::r0)
+        .def_prop_ro("n", &cpu::BondFeneNM::n)
+        .def_prop_ro("m", &cpu::BondFeneNM::m);
 
     nb::class_<cpu::DihedralHelix, cpu::Component>(
         m, "DihedralHelix",
@@ -1961,6 +2029,17 @@ void bind_list_and_angles(nb::module_& m)
         .def_prop_ro("n", &cpu::AngleCosinePeriodic::n);
 
     bind_angle_cosine_shift(m);
+
+    nb::class_<cpu::AngleCosineShiftExp, cpu::Component>(
+        m, "AngleCosineShiftExp",
+        "Exponentially shaped cosine bend for Evaluate or MD. Supply per-type Umin (energy), "
+        "theta0 (radians) and signed dimensionless a. Uses the linear expansion for abs(a) < 0.001 "
+        "and a sine floor of 0.001 in both energy and force.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>>(), nb::arg("Umin"),
+             nb::arg("theta0"), nb::arg("a"))
+        .def_prop_ro("Umin", &cpu::AngleCosineShiftExp::Umin)
+        .def_prop_ro("theta0", &cpu::AngleCosineShiftExp::theta0)
+        .def_prop_ro("a", &cpu::AngleCosineShiftExp::a);
 
     nb::class_<cpu::AngleCross, cpu::Component>(
         m, "AngleCross",

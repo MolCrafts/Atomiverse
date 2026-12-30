@@ -77,6 +77,24 @@ def _phonon(system, *, acoustic_sum_rule=False):
     return _lj_vibrations(driver, system).hessian
 
 
+def _phonon_polarizations(system):
+    # The first conventional cell of argon_crystal, in expand_supercell order.
+    unit = replace(system, numbers=system.numbers[:4], xyz=system.xyz[:4], cell=system.cell / 4)
+    result = _lj_vibrations(atv.vibration.Phonon(4, 4, 4), unit)
+    cells = np.indices((4, 4, 4)).reshape(3, -1).T
+    path = atv.vibration.PhononDispersion()
+    path.set_qfrac((cells / 4).tolist())
+    bands = path.compute(result, unit.frame(), with_modes=True)
+    v, w = bands.normal_modes, bands.frequencies_cm
+    # CODATA 2014 converts signed cm^-1 directly to eV/Å²/amu.
+    roots = w * abs(w) / 521.4709003339824**2
+    cartesian = MASS[18] * ((v * roots[:, None, :]) @ v.conj().transpose(0, 2, 1))
+    # Undo the positive Fourier phase and expand H(R,S) = H(0,S-R).
+    home = np.fft.fftn(cartesian.reshape(4, 4, 4, 12, 12), axes=(0, 1, 2), norm="forward")
+    offsets = (cells[None, :, :] - cells[:, None, :]) % 4
+    return np.real_if_close(home[tuple(offsets.transpose(2, 0, 1))]).transpose(0, 2, 1, 3)
+
+
 def _lj_dimer():
     return System(np.array([1, 8]), np.array([[0.0, 0, 0], [3.2, 2.1, 1.3]]), units="metal")
 
@@ -215,6 +233,7 @@ ROWS = [
         ("ATV_BUILD_VIB",),
         1e-5,
     ),
+    Curvature("lj-phonon-polarizations", argon_crystal, _phonon_polarizations, method("lj"), ("ATV_BUILD_VIB",), 1e-5),
     Curvature(
         "lj-phonon-supplied-ifc",
         argon_crystal,
