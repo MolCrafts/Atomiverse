@@ -35,6 +35,7 @@ class AngleChunk
     static constexpr bool coupled = requires(const Law& potential, int type, double cosine, double r, double s) {
         potential.template operator()<true>(type, cosine, r, s);
     };
+    static_assert(!(uses_sine && coupled), "The sine projection handles only angular forces");
     // Reconstructing sin θ from cos θ amplifies rounding by 1/sin²θ.
     // For laws requesting the sine, limit that amplification to 5.1e5.
     static constexpr double interior = uses_sine ? 1. - 1e-6 : 1.;
