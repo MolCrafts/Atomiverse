@@ -4,9 +4,9 @@
 /// EPS_DEFAULT 1e-12, EPSFIT 1e-6, EPSISO 1e-12, EPSRHO0 1e-10,
 /// EPS_SCF 1e-8, EPS_EIGVAL 1e-8, all states.
 /// AMD EPYC 9655 96-Core Processor, eight threads, best of five after warm-up.
-/// Alternate Python GapwRks(600, 1e-8).build and calc_energy (11.5439 s),
-/// CP2K 2026.2 cp2k.psmp -i matched.inp (89.1599 s), and
-/// atv_perf run --case gpw.gapw-rks-cpu --threads 8 --warmup 0 --repeats 1 (14.8736 s).
+/// Alternate atv_perf run --case gpw.gapw-rks-cpu --threads 8 --warmup 0
+/// --repeats 1 (14.2173 s) with CP2K 2026.2 cp2k.psmp -i matched.inp
+/// (79.4356 s), atomic guess, standard diagonalization, Broyden alpha 0.3.
 #include "../core/perf.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/gpw/gapw_rks.h"
