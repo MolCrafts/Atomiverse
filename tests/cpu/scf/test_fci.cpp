@@ -79,6 +79,23 @@ TEST(Fci, CasciEnergyIncludesFrozenCoreAndMatchesFullSpace)
     EXPECT_EQ(casci_energy(ints, pair, -3., 1, 2, &cache).e_casci, -3.);
 }
 
+TEST(Fci, CasciEnergyUsesSelectedFitEvenWithDenseIntegrals)
+{
+    internal::IntegralWorkspace ints;
+    ints.n_basis = 2;
+    ints.Hcore = {{-3., 0.}, {0., -1.}};
+    ints.V_nuc = 2.;
+    ints.ERI = xt::zeros<double>({2, 2, 2, 2});
+    const RealMatrix c = xt::eye<double>(2);
+    const RealMatrix pairs{{1.}, {.25}, {.25}, {.5}};
+    const SlaterDeterminant filled{c, {-3., -1.}, {1., 1.}, 2};
+    // Fitted core -3 plus 2(-1/16) + 1/4 for a filled window, versus -6 with zero ERIs.
+    EXPECT_EQ(casci_energy(ints, filled, -6., 1, 2, std::cref(pairs)).e_casci, -2.875);
+    const SlaterDeterminant empty{c, {-3., -1.}, {1., 0.}, 1};
+    ints.ERI = {};
+    EXPECT_EQ(casci_energy(ints, empty, -3., 1, 0, std::cref(pairs)).e_casci, -3.);
+}
+
 TEST(Fci, CasciEnergyShiftsEveryRootWithTheFrozenCore)
 {
     internal::IntegralWorkspace ints;

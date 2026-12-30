@@ -674,13 +674,13 @@ Frobenius norm of the unmixed virtual–occupied Fock block in Hartree,
 including negative-energy virtuals. It defaults to the square root of
 `tol`. A nonempty nuclear exponent map selects
 the energy model with (LL|LL) and (SS|LL) only. It omits the (SS|SS)
-correction and has no analytic forces. Both models omit Gaunt and Breit.
+correction and has no analytic forces.
 The returned energy is in Hartree and the Frame receives the energy in its
 own units.
 
 ### Point-nucleus forces
 
-Leave the exponent map empty for the full Dirac–Coulomb interaction,
+Leave the exponent map empty and Gaunt disabled for the full Dirac–Coulomb interaction,
 including (SS|SS). The [hydrogen fluoride example](../user-guide/python.md#four-component-forces-on-point-nuclei)
 uses `calc_forces(frame)` to solve once and publish both energy and forces.
 Use a tight orbital residual because energy changes alone can conceal
@@ -705,6 +705,31 @@ derivative. The same rule includes the moving nuclear center in the
 small-component attraction. Contracting with the density as each quartet
 is visited takes quartic work before screening and avoids a derivative
 tensor for every nucleus. Forces are the negative gradient.
+
+### Magnetic interaction
+
+The Gaunt operator \(-\boldsymbol{\alpha}_1\cdot\boldsymbol{\alpha}_2/r_{12}\)
+adds instantaneous magnetic coupling between the two electron currents.
+It changes both direct and exchange terms at each SCF iteration. The
+retardation part of the Breit interaction is omitted. To measure the
+energy change for the HCl geometry above, use the same basis and nuclear
+model for both solves.
+
+```python
+coulomb = dhf.energy()
+dhf.set_gaunt(True)
+magnetic = dhf.calc_energy(frame).energy_ha
+print(magnetic - coulomb)  # Hartree
+dhf.set_gaunt(False)
+```
+
+The read-only property `dhf.gaunt` defaults to `False`. Change it between
+solves with `set_gaunt`. Each solve starts from the core guess. Changing
+the setting leaves the last energy and the Frame untouched. Gaunt calculations
+omit (SS|SS) and reject force requests. For point nuclei with an empty
+exponent map, switching Gaunt off restores (SS|SS) and analytic forces.
+The HCl example keeps the same Coulomb blocks in both solves because its
+exponent map is nonempty.
 
 ### When the extra freedom matters
 

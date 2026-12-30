@@ -12,6 +12,9 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/induced_dipole.h"
 #include "atomiverse/cpu/frame/point_dipole.h"
+#ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cpu/longrange/ewald_columns.h"
+#endif
 
 namespace ATV::cpu
 {
@@ -25,6 +28,10 @@ class FrameInputSnapshot
   public:
     static bool state_input(std::string_view block, const ColumnRef& column)
     {
+#ifdef ATV_HAS_POTENTIALS
+        if (block == "atoms" && internal::is_ewald_column(column.key))
+            return false;
+#endif
         return ((column.flags & kColMigrate) != 0u) &&
                !(block == "atoms" &&
                  (column.key == "fx" || column.key == "fy" || column.key == "fz" || column.key == "tqx" ||

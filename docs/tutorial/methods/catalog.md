@@ -46,7 +46,7 @@ Periodic and isolated Kohn–Sham DFT on the GPW path, dispersion corrections, O
 | [GPW DFT-D4 dispersion](gpw-d4.md) | [`gpw-d4-water`](gpw-d4.md#gpw-d4-water), [`gpw-d4-forces`](gpw-d4.md#gpw-d4-forces), [`gpw-d4-stress`](gpw-d4.md#gpw-d4-stress), [`gpw-d4-atm`](gpw-d4.md#gpw-d4-atm), [`gpw-d4-atm-forces`](gpw-d4.md#gpw-d4-atm-forces), [`gpw-d4-atm-stress`](gpw-d4.md#gpw-d4-atm-stress), [`gpw-d4-kpoint-forces`](gpw-d4.md#gpw-d4-kpoint-forces) |
 | [GPW Tkatchenko–Scheffler dispersion](gpw-tkatchenko-scheffler.md) | [`gpw-ts-ice`](gpw-tkatchenko-scheffler.md#gpw-ts-ice), [`gpw-ts-forces`](gpw-tkatchenko-scheffler.md#gpw-ts-forces), [`gpw-ts-kpoint-forces`](gpw-tkatchenko-scheffler.md#gpw-ts-kpoint-forces) |
 | [GPW many-body dispersion (MBD@rsSCS)](gpw-mbd.md) | [`gpw-mbd-ice`](gpw-mbd.md#gpw-mbd-ice), [`gpw-mbd-periodic`](gpw-mbd.md#gpw-mbd-periodic), [`gpw-mbd-hirshfeld`](gpw-mbd.md#gpw-mbd-hirshfeld), [`gpw-mbd-forces`](gpw-mbd.md#gpw-mbd-forces), [`gpw-mbd-stress`](gpw-mbd.md#gpw-mbd-stress), [`gpw-mbd-kpoint-forces`](gpw-mbd.md#gpw-mbd-kpoint-forces), [`gpw-mbd-kpoint-stress`](gpw-mbd.md#gpw-mbd-kpoint-stress) |
-| [GPW free-atom XDM dispersion](gpw-xdm.md) | [`gpw-xdm-ice`](gpw-xdm.md#gpw-xdm-ice), [`gpw-xdm-forces`](gpw-xdm.md#gpw-xdm-forces) |
+| [GPW XDM dispersion](gpw-xdm.md) | [Isolated density-derived energy](gpw-xdm.md#isolated-density-derived-energy), [`gpw-xdm-ice`](gpw-xdm.md#gpw-xdm-ice), [`gpw-xdm-forces`](gpw-xdm.md#gpw-xdm-forces) |
 | [GPW Hirshfeld-scaled MBD@rsSCS](gpw-hirshfeld.md) | [`gpw-hirshfeld-uks`](gpw-hirshfeld.md#gpw-hirshfeld-uks), [`gpw-hirshfeld-kpoints`](gpw-hirshfeld.md#gpw-hirshfeld-kpoints), [`gpw-hirshfeld-uks-kpoints`](gpw-hirshfeld.md#gpw-hirshfeld-uks-kpoints) |
 | [GPW nonlocal vdW correlation (vdW-DF, vdW-DF2, rVV10, optB88-vdW)](gpw-vdw-df.md) | [`gpw-vdw-df-ice`](gpw-vdw-df.md#gpw-vdw-df-ice), [`gpw-rvv10-ice`](gpw-vdw-df.md#gpw-rvv10-ice), [`gpw-vdw-scf-potential`](gpw-vdw-df.md#gpw-vdw-scf-potential), [`gpw-vdw-multigrid`](gpw-vdw-df.md#gpw-vdw-multigrid), [`gpw-optb88-uks-kpoints`](gpw-vdw-df.md#gpw-optb88-uks-kpoints), [`gpw-optb88-vdw`](gpw-vdw-df.md#gpw-optb88-vdw), [`gpw-vdw-df2-ice`](gpw-vdw-df.md#gpw-vdw-df2-ice) |
 | [GPW Berry-phase polarization](gpw-berry-phase.md) | [`periodic-berry-gpw-uks`](gpw-berry-phase.md#periodic-berry-gpw-uks) |
@@ -156,7 +156,8 @@ when Coulomb is enabled raise an error that identifies both rows.
 
 Python `Evaluate.set_evaluator` raises `ValueError` for a second
 `QmmmOniom` or for combining it with `atv.potentials.pair.LJCut`,
-`atv.potentials.pair.LJCutCoulLong` or `atv.potentials.pair.LJDipoleCut`.
+`atv.potentials.pair.LJCutCoulLong`, `atv.potentials.pair.LJDipoleCut` or
+`atv.potentials.pair.LJSFDipoleSF`.
 Disabling ONIOM Coulomb allows a separate `atv.potentials.pair.CoulCut`.
 The LJ conflict remains because ONIOM still evaluates the LJ interaction.
 These checks apply in either registration order. In C++, avoid registering

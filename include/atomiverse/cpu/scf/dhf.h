@@ -29,9 +29,10 @@ namespace ATV::cpu::scf
 
 /// @brief Dirac–Hartree–Fock in the kinetically balanced spinor basis.
 ///
-/// Point nuclei use the full Coulomb interaction. With a nonempty Gaussian
-/// exponent map only (LL|LL) and (SS|LL) enter the energy. No Gaunt or Breit
-/// terms. Shells with l > 1 throw `dhf_ao_lgt1`.
+/// Point nuclei use the full Coulomb interaction by default. Gaussian nuclei
+/// or Gaunt terms select (LL|LL) and (SS|LL) only for the Coulomb part.
+/// Gaunt adds instantaneous magnetic coupling without retardation.
+/// Shells with l > 1 throw `dhf_ao_lgt1`.
 class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
 {
   public:
@@ -65,6 +66,15 @@ class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
     /// @brief Optional occupied–virtual Fock norm threshold [Hartree].
     [[nodiscard]] std::optional<double> residual() const { return residual_; }
 
+    /// @brief Select magnetic direct and exchange terms with (SS|SS) omitted in the next solve.
+    /// @param enabled Use the Gaunt operator −α₁·α₂/r₁₂ (default false).
+    /// @throws std::logic_error During an active SCF cycle.
+    /// The last energy and iteration count stay available until the next solve.
+    void set_gaunt(bool enabled);
+    /// @brief Magnetic interaction for the next solve.
+    /// @return True when Gaunt terms are enabled.
+    [[nodiscard]] bool gaunt() const { return gaunt_; }
+
     /// @brief Evaluate the electronic attraction without an SCF or two-electron integrals.
     /// @param frame Positions in Frame units and atomic numbers.
     /// @return Normalized j-spinor V [Hartree] and raw σ·p V σ·p [Hartree/Bohr²], in shell order.
@@ -83,8 +93,8 @@ class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
     /// @brief This product contributes a total energy.
     bool provides_energy() const override { return true; }
 
-    /// @brief Analytic forces require point nuclei.
-    bool provides_force() const override { return nuclear_exponents_.empty(); }
+    /// @brief Analytic forces require point nuclei and the Gaunt interaction disabled.
+    bool provides_force() const override { return nuclear_exponents_.empty() && !gaunt_; }
 
     /// @brief Whole-molecule evaluator: every atom on the rank.
     bool requires_full_frame() const override { return true; }
@@ -116,14 +126,14 @@ class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
     /// @brief Evaluate point-nucleus forces, overwriting energy and forces in Frame units.
     /// @param frame Positions in Frame units and atomic numbers.
     /// @return Total energy [eV] and forces [eV/Å].
-    /// @throws std::runtime_error for Gaussian nuclei or unconverged orbitals.
+    /// @throws std::runtime_error for Gaussian nuclei, Gaunt terms or unconverged orbitals.
     GradientResult calc_forces(Frame& frame);
 
     /// @brief Last total energy [Hartree].
     /// @return Total energy [Hartree], nuclear repulsion included.
     double energy() const { return energy_ha_; }
 
-    /// @brief SCF iterations of the last `calc_energy`.
+    /// @brief SCF iterations of the last successful solve.
     /// @return Iteration count [dimensionless].
     int iterations() const { return iterations_; }
 
@@ -161,6 +171,7 @@ class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
     int max_iter_;
     std::map<int, double> nuclear_exponents_;
     std::optional<double> residual_;
+    bool gaunt_ = false;
     std::unique_ptr<Loop> loop_;
     double energy_ha_ = 0.0;
     int iterations_ = 0;

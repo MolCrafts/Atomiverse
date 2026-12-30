@@ -53,6 +53,18 @@ if has_domain("hf"):
         with pytest.raises(RuntimeError, match="DHF: forces require point nuclei"):
             method.calc_forces(tilted)
 
+    def test_gaunt_rejects_forces_until_disabled(tilted):
+        method = atv.scf.DHF("STO-3G")
+        method.set_gaunt(True)
+        energy = method.calc_energy(tilted).energy_ha
+        with pytest.raises(RuntimeError, match="Gaunt"):
+            method.calc_forces(tilted)
+        assert method.energy() == energy
+        for key in ("fx", "fy", "fz"):
+            np.testing.assert_array_equal(tilted["atoms"][key], [4.0, -3.0])
+        method.set_gaunt(False)
+        assert method.calc_forces(tilted).shape == (2, 3)
+
     def test_failed_scf_preserves_forces(tilted):
         with pytest.raises(RuntimeError, match="did not converge"):
             atv.scf.DHF("STO-3G", max_iter=1).calc_forces(tilted)

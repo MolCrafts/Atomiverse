@@ -76,7 +76,7 @@ class Stage : public cpu::Component
         auto& cycle = **require_cycle(cycle_);
         if (kind_ == Kind::Fock)
         {
-            // get_jk_coulomb, then dhf.energy_elec + hf.energy_tot.
+            // Build J and K for the selected interaction before measuring energy.
             cycle.fock();
             return;
         }
@@ -158,11 +158,13 @@ struct DHF::Loop
 
         Hold(Loop& loop_in, const Frame& frame, const DHF& method, bool forces) : loop(&loop_in)
         {
+            if (forces && method.gaunt())
+                throw std::runtime_error("DHF: forces require the Gaunt interaction to be disabled");
             if (forces && !method.provides_force())
                 throw std::runtime_error("DHF: forces require point nuclei");
             loop->criterion.reset_history(method);
-            loop->cycle =
-                std::make_unique<Cycle>(frame, method.basis(), method.charge(), method.nuclear_exponents(), forces);
+            loop->cycle = std::make_unique<Cycle>(frame, method.basis(), method.charge(), method.nuclear_exponents(),
+                                                  forces, method.gaunt());
         }
 
         ~Hold()
@@ -237,6 +239,13 @@ DHF::~DHF()
 
 // NOLINTNEXTLINE(bugprone-exception-escape): moving a driver bound to a Runtime has to end the program
 DHF::DHF(DHF&&) noexcept = default;
+
+void DHF::set_gaunt(bool enabled)
+{
+    if (loop_->cycle)
+        throw std::logic_error("DHF: cannot change Gaunt interaction during SCF");
+    gaunt_ = enabled;
+}
 
 void DHF::destroy_on(cpu::Runtime& rt)
 {

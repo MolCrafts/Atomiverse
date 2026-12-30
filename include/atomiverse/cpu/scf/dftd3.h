@@ -1,6 +1,7 @@
 /// @file cpu/scf/dftd3.h
-/// @brief Composable molecular two-body D3(BJ), independent of density.
+/// @brief Composable molecular D3(BJ), independent of density.
 #pragma once
+#include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/potential.h"
 #include <array>
 #include <memory>
@@ -16,10 +17,10 @@ struct D3BJResult
     std::vector<std::array<double, 3>> forces; ///< Negative gradient [Hartree/Bohr].
 };
 
-/// @brief Isolated D3(BJ) Potential; two-body only (ATM=false, s9=0).
+/// @brief Isolated D3(BJ) Potential; optional three-body ATM term.
 /// Compose beside RKS/UKS with outer.on(phase).add_ref(d3).
 /// Standalone mutable entries overwrite; mounted execution accumulates once.
-class D3BJ final : public cpu::Potential
+class D3BJ final : public cpu::Potential, public NeighborConsumer
 {
   public:
     /// @brief Construct with damping parameters; defaults are PBE-D3(BJ).
@@ -30,8 +31,9 @@ class D3BJ final : public cpu::Potential
     /// @param a2 BJ offset [Bohr].
     /// @param cn_cutoff Coordination-number cutoff [Bohr], default 40.
     /// @param pair_cutoff Two-body cutoff [Bohr], default 60.
+    /// @param s9 Nonnegative ATM scale, zero disables triples. Each edge is limited to 40 Bohr.
     explicit D3BJ(double s6 = 1.0, double s8 = 0.7875, double a1 = 0.4289, double a2 = 4.4407, double cn_cutoff = 40.0,
-                  double pair_cutoff = 60.0);
+                  double pair_cutoff = 60.0, double s9 = 0);
     ~D3BJ() override;
     D3BJ(D3BJ&&) noexcept;
     D3BJ& operator=(D3BJ&&) = delete;
@@ -51,6 +53,13 @@ class D3BJ final : public cpu::Potential
     /// @return Owned physical result [Hartree, Hartree/Bohr].
     const D3BJResult& calc_forces(Frame& frame);
 
+    /// @brief Three-body scale. @return Dimensionless ATM prefactor.
+    [[nodiscard]] double s9() const { return s9_; }
+    /// @brief Mounted ATM requires a half list covering all cutoffs, with positive skin at equality.
+    /// @return Consumer or null for two-body evaluation.
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return s9_ > 0 ? this : nullptr; }
+    /// @brief Coverage is checked after run units are known. @return No unit-independent cutoff hint.
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return 0; }
     /// @brief Component name. @return "d3bj".
     [[nodiscard]] std::string name() const override { return "d3bj"; }
     /// @brief Molecular evaluation requires every atom. @return true.
@@ -72,9 +81,9 @@ class D3BJ final : public cpu::Potential
   private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
-    const double s6_, s8_, a1_, a2_, cn_cutoff_, pair_cutoff_;
+    const double s6_, s8_, a1_, a2_, cn_cutoff_, pair_cutoff_, s9_;
     void prepare_(const Frame& frame);
-    void evaluate_(const Frame& frame, double to_bohr);
+    void evaluate_(const Frame& frame, double to_bohr, const LaunchContext* mounted = nullptr);
     void publish_(Frame& frame, bool force, bool accumulate) const;
 };
 } // namespace ATV::cpu::scf

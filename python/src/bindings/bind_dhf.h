@@ -15,8 +15,8 @@ inline void bind_dhf(nb::module_& m)
     using Exponents = std::map<int, double>;
     nb::class_<DHF, ATV::cpu::DriverNode>(
         m, "DHF",
-        "Four-component Dirac–Coulomb HF with s and p shells. An empty nuclear_exponents map includes SS|SS. "
-        "A nonempty map retains only LL|LL and SS|LL and disables forces. "
+        "Four-component Dirac–Coulomb HF with s and p shells. Point nuclei include SS|SS by default. "
+        "Gaunt or a nonempty nuclear_exponents map omits SS|SS and disables forces. "
         "nuclear_exponents maps atomic numbers to positive Gaussian exponents in Bohr^-2. "
         "Unlisted elements are point nuclei. residual bounds the occupied–virtual Fock norm in Hartree.")
         .def(
@@ -35,13 +35,16 @@ inline void bind_dhf(nb::module_& m)
         .def_prop_ro("residual", &DHF::residual)
         .def("set_convergence", &DHF::set_convergence, nb::arg("tol"), nb::arg("residual") = nb::none(),
              "Set energy change and orbital residual thresholds in Hartree. The residual defaults to sqrt(tol).")
+        .def_prop_ro("gaunt", &DHF::gaunt, "Whether the next solve includes the Gaunt interaction (default False).")
+        .def("set_gaunt", &DHF::set_gaunt, nb::arg("enabled"),
+             "Toggle instantaneous magnetic direct and exchange terms between solves. The last energy is retained.")
         .def("energy", &DHF::energy, "Last total energy in Hartree.")
         .def("calc_energy", &frame_energy<DHF>, nb::arg("frame"),
              "Solve locally and return the converged EnergyResult. Write energy in Frame units and preserve existing "
              "forces. Raises RuntimeError on nonconvergence.")
         .def("calc_forces", &method_forces<DHF>, nb::arg("frame"),
              "Solve locally for point nuclei and return forces (N,3) in Frame units. Publish energy and forces after "
-             "convergence. A nonempty nuclear_exponents map raises RuntimeError.")
+             "convergence. Gaunt or a nonempty nuclear_exponents map raises RuntimeError.")
         .def(
             "nuclear_attraction",
             [](const DHF& self, nb::handle frame) {

@@ -25,6 +25,7 @@ enum class BasisSet
     Def2TZVPPDCartesian, ///< Same def2-TZVPPD contractions in Cartesian AOs.
     MINIX,               ///< Spherical minimal basis for HF-3c (H–Xe).
     Def2MSVP,            ///< Spherical def2-mSVP with automatic def2-ECP for Rb–La and Hf–Rn.
+    Def2mTZVP,           ///< Spherical def2-mTZVP orbitals for B97-3c (H–Yb, Hf–Rn and Th–Lr).
 };
 
 /// @brief Human-readable name for a BasisSet (logs / reports).
@@ -50,7 +51,7 @@ enum class AuxBasis
 /// @brief Angular convention the basis set is defined with.
 ///
 /// STO-3G / 6-31G / 6-31G* / 6-31+G* are Cartesian (6d by definition);
-/// MINIX / def2-SVP / def2-mSVP / def2-TZVP / def2-TZVPPD / aug-cc-pVDZ / cc-pVDZ are spherical (5d/7f).
+/// MINIX / def2-SVP / def2-mSVP / def2-mTZVP / def2-TZVP / def2-TZVPPD / aug-cc-pVDZ / cc-pVDZ are spherical (5d/7f).
 /// Def2TZVPPDCartesian retains all Cartesian components (6d/10f/15g).
 /// cc-pVDZ is tabulated for H and O. Throws on an
 /// unknown enum value.

@@ -197,9 +197,6 @@ double rep_3ob(const Dftb3obPair& p, double r_bohr)
     return 0.0;
 }
 
-namespace
-{
-
 /// dE_rep/dR [Ha/Bohr] of the 3ob repulsive (exp + spline).
 double rep_3ob_dr(const Dftb3obPair& p, double r_bohr)
 {
@@ -230,8 +227,6 @@ double rep_3ob_dr(const Dftb3obPair& p, double r_bohr)
     }
     return 0.0;
 }
-
-} // namespace
 
 void fill_sk_block_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb, int za, int zb, double dx, double dy,
                        double dz, double r, linalg::RealMatrix& H0, linalg::RealMatrix& S, int ia0, int ib0)

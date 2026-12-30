@@ -1,8 +1,8 @@
 /// @file cpu/scf/internal/dhf.cpp
 /// @brief Dirac–Hartree–Fock for l ≤ 1.
 ///
-/// Point nuclei include all Coulomb blocks. Gaussian nuclei retain the
-/// mixed-block approximation. No Gaunt or Breit term.
+/// Point nuclei use all Coulomb blocks unless Gaunt is enabled.
+/// Gaussian nuclei and Gaunt energies omit (SS|SS).
 
 #include "atomiverse/cpu/scf/internal/dhf.h"
 
@@ -24,7 +24,8 @@ namespace ATV::cpu::scf::internal
 using linalg::c_dagger_mul;
 using linalg::c_mul;
 
-DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::map<int, double>& exponents, bool forces)
+DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::map<int, double>& exponents, bool forces,
+                   bool gaunt)
     : pack(frame, basis, charge, false, {}, {}, false, true)
 {
     auto u = dhf_spinors(pack.view());
@@ -76,7 +77,9 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::ma
     left.resize(occupied.shape());
     right.resize(occupied.shape());
     density();
-    jk = std::make_unique<DhfJK>(pack.view(), std::move(u), exponents.empty());
+    using Interaction = DhfJK::Interaction;
+    const auto coulomb = exponents.empty() ? Interaction::FullCoulomb : Interaction::SSLL;
+    jk = std::make_unique<DhfJK>(pack.view(), std::move(u), gaunt ? Interaction::SSLLGaunt : coulomb);
 }
 
 void DhfCycle::build_fock(const ComplexMatrix& density)

@@ -1,4 +1,4 @@
-/// @brief Dirac–Coulomb contractions with kinetic balance.
+/// @brief Dirac–Coulomb and optional Gaunt contractions.
 #pragma once
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/complex_ghf.h"
@@ -31,7 +31,14 @@ class DhfSmall;
 class DhfJK
 {
   public:
-    DhfJK(const IntegralView& ints, ComplexMatrix u, bool include_small);
+    enum class Interaction
+    {
+        FullCoulomb,
+        SSLL,
+        SSLLGaunt
+    };
+    DhfJK(const IntegralView& ints, ComplexMatrix u, Interaction interaction,
+          std::size_t cache_bytes = 512ULL * 1024 * 1024);
     ~DhfJK();
     /// Separate Hermitian Coulomb and exchange matrices for a four-component density.
     /// The next call overwrites both matrices.
@@ -49,6 +56,8 @@ class DhfJK
         std::vector<double> coefficients;
     };
     struct Bra;
+    struct Gaunt;
+    std::unique_ptr<Gaunt> gaunt_;
     void mixed_row(const Bra& bra, std::vector<Mixed>& row) const;
     void large_pair();
     ComplexMatrix u_, cart_;

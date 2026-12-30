@@ -12,6 +12,9 @@
 #include "atomiverse/cpu/frame/induced_dipole.h"
 #include "atomiverse/cpu/frame/input_snapshot.h"
 #include "atomiverse/cpu/frame/point_dipole.h"
+#ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cpu/longrange/ewald_columns.h"
+#endif
 
 using namespace ATV;
 
@@ -63,6 +66,13 @@ TEST(FrameInputSnapshot, ChangesIgnoresOutputsAndReportsNumericalInputs)
         frame.block(key.block).insert(key.key, cpu::kInducedDipoleColumn);
         frame.span(key)[0] = 1;
     }
+#ifdef ATV_HAS_POTENTIALS
+    for (const auto& key : cpu::kAtomEwald)
+    {
+        frame.block(key.block).insert(key.key, cpu::kEwaldColumn);
+        frame.span(key)[0] = 1;
+    }
+#endif
     frame.meta.get(kEnergy) = -99;
     EXPECT_EQ(snapshot.changes(frame, cpu::FrameInputSnapshot::state_input), InputChange::None);
     frame.span(kAtom_x)[0] += .2;

@@ -18,16 +18,43 @@ if has_domain("hf"):
         with pytest.raises(ValueError, match="residual"):
             atv.scf.DHF("6-31G", residual=threshold)
 
-    @pytest.fixture
-    def hcl():
+    def _diatomic(z, displacement):
         frame = molpy.Frame()
         frame.meta["units_style"] = "electronic"
         atoms = molpy.Block()
-        atoms.insert("atomic_number", np.array([17, 1], dtype=np.uint32))
-        for axis, x in zip("xyz", [0.65, 0.8, 2.17], strict=True):
+        atoms.insert("atomic_number", np.array([z, 1], dtype=np.uint32))
+        for axis, x in zip("xyz", displacement, strict=True):
             atoms.insert(axis, np.array([0.0, x]) / 1.8897261245650618)
         frame["atoms"] = atoms
         return frame
+
+    @pytest.fixture
+    def hcl():
+        return _diatomic(17, [0.65, 0.8, 2.17])
+
+    def test_gaunt_energy_and_toggle():
+        # PySCF 2.15.1 DHF.scf(dm0=init_guess_by_1e()), F at origin, H in Bohr below.
+        # Point nuclei, STO-3G, SSLL, no SSSS correction or Breit, metric cutoff 1e-9,
+        # two changes < 1e-11 Ha and orbital norm < 1e-8 Ha, conv_check=False.
+        frame = _diatomic(9, [0.35, 0.48, 1.62])
+        # Select SSLL for both solves. Neither F nor H is listed, so both nuclei stay point charges.
+        method = atv.scf.DHF("STO-3G", tol=1e-11, residual=1e-8, max_iter=200, nuclear_exponents={17: 4e8})
+        assert method.gaunt is False
+        with pytest.raises(AttributeError):
+            method.gaunt = True
+        coulomb = -98.64026873325513
+        magnetic = -98.62916209765329
+        for enabled, expected in [(False, coulomb), (True, magnetic), (False, coulomb)]:
+            previous = method.energy()
+            if method.gaunt != enabled:
+                method.set_gaunt(enabled)
+            assert method.gaunt is enabled
+            assert method.energy() == previous
+            result = method.calc_energy(frame)
+            assert result.converged
+            assert abs(result.energy_ha - expected) < 1e-8
+            assert method.energy() == result.energy_ha
+            assert abs(frame.meta["energy"] - result.energy_ha * 27.211386245988) < 1e-8
 
     def test_finite_energy(hcl):
         # PySCF 2.15.1 DHF/6-31G, hcl() in Bohr, core guess, SSLL only,

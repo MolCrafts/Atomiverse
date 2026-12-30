@@ -61,6 +61,11 @@ TEST(DHF, ProvidesForceOnlyForPointNuclei)
     EXPECT_FALSE(finite.provides_force());
     cpu::Frame frame;
     EXPECT_THROW(finite.calc_forces(frame), std::runtime_error);
+    point.set_gaunt(true);
+    EXPECT_FALSE(point.provides_force());
+    EXPECT_THROW(point.calc_forces(frame), std::runtime_error);
+    point.set_gaunt(false);
+    EXPECT_TRUE(point.provides_force());
 }
 
 TEST(DHF, CalcEnergyOfAWrappedMoleculeEqualsTheWholeOne)
