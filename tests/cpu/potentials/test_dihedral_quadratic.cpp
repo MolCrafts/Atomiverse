@@ -276,4 +276,50 @@ TEST_F(DihedralQuadratic, LaunchProjectsSmallForcesOnBothSidesOfCis)
         guarded.destroy({ctx, atoms});
     }
 }
+
+TEST_F(DihedralQuadratic, LaunchPreservesForceSignAndMomentsAcrossSineFloor)
+{
+    // LAMMPS 22 Jul 2025 Update 4, lj, quadratic 1.5 37, fixture with l=(x,5,z).
+    // run 0, norm no: edihed, fz[1], fx[4], fz[4], volume * dihedral pressure.
+    // The first negative angle rounds just outside the positive sine floor.
+    // The other two probe cis inside the floor and trans outside it.
+    struct Pin
+    {
+        double x, z, energy, first_z, last_x, last_z, xx, zz, xz;
+    };
+    constexpr Pin pins[] = {
+        {3.2, 3.999992, 0.6255512448375048, -1.9373453894421258, -0.000024216744350269437, 2.4216817365604904,
+         0.000019373366376385087, -0.000019373453891965577, 1.9373391779708982e-10},
+        {2.8, 4.000005, 0.6255237994357334, -0.8072095706929157, 0.0000028028152883052826, 0.6726746422324179,
+         -0.0000033633783459663396, 0.00000336337321103476, 1.4014012172935963e-11},
+        {5, 3.99998, 9.34383217568362, 7.487522180278315, 0.0001497504417784512, 7.487522177283306,
+         0.0001497504417784512, -0.00014975044354664715, -2.995009573680818e-9},
+    };
+    for (const auto& pin : pins)
+    {
+        SCOPED_TRACE(pin.x);
+        cpu::Frame atoms = frame;
+        atoms.box = cpu::Box::orthorhombic(10, 11, 12);
+        atoms.span(kAtom_x)[3] = pin.x;
+        atoms.span(kAtom_z)[3] = pin.z;
+        // Force the batch decision and leave a scalar tail on each CPU width.
+        constexpr int copies = 9;
+        for (int i = 1; i < copies; ++i)
+            atoms.add_dihedral(0, 1, 2, 3, 0);
+        cpu::DihedralQuadratic torsion({1.5}, {37 * pi / 180});
+        torsion.build({ctx, atoms});
+        torsion.launch({ctx, atoms, 0, 0, true, true});
+        torsion.destroy({ctx, atoms});
+        const auto check = [](double value, double expected) {
+            EXPECT_NEAR(value, copies * expected, 1e-8 * std::abs(copies * expected));
+        };
+        check(atoms.meta.get(kEnergyDihedral), pin.energy);
+        check(atoms.span(kAtom_fz)[0], pin.first_z);
+        check(atoms.span(kAtom_fx)[3], pin.last_x);
+        check(atoms.span(kAtom_fz)[3], pin.last_z);
+        check(atoms.meta.get(kStress)[0], pin.xx);
+        check(atoms.meta.get(kStress)[2], pin.zz);
+        check(atoms.meta.get(kStress)[4], pin.xz);
+    }
+}
 } // namespace

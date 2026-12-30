@@ -18,6 +18,9 @@ namespace
 {
 constexpr double angle_floor = 1e-3;
 constexpr double sine_floor = 1e-5;
+// Resolving the small Cartesian components costs O(epsilon / sin²(phi))
+// relative error. Switch to the cosine projection before it reaches 1e-8.
+constexpr double planar_sine = 1e-3;
 
 using Batch = xsimd::batch<double>;
 constexpr int lanes = Batch::size;
@@ -77,7 +80,7 @@ bool batch_torsions(const LaunchContext& ctx, const int* tuples, const StorageRe
     // the discontinuities of the signed angle and the one-turn correction.
     if (!xsimd::all((bb >= 1e-20) & (uu >= 1e-20) & (vv >= 1e-20) & (uu > floor * dot(a, a)) &
                     (vv > floor * dot(c, c)) & xsimd::isfinite(norm2) &
-                    (sine * sine > sine_floor * sine_floor * norm2)))
+                    (sine * sine > planar_sine * planar_sine * norm2)))
         return false;
     constexpr double pi = std::numbers::pi;
     const Batch raw = xsimd::atan2(sine, cosine) - Batch::load_aligned(phase);
@@ -132,14 +135,14 @@ bool batch_torsions(const LaunchContext& ctx, const int* tuples, const StorageRe
     return true;
 }
 
-// Inside the sine floor the force convention is a scaled cosine gradient.
+// Near either planar limit use the cosine gradient on both sides of the floor.
 // Form the two force coefficients before subtracting the nearly parallel
 // normals: dE/dn1 = D (n2 / (|n1||n2|) - cos(phi) n1 / |n1|^2), and
 // likewise for n2. Cancelling sin(phi) first changes small components by
 // roundoff amplified by 1/sin(phi)^2 near cis and trans.
-void project_floored_sine(const dihedral_geom::Geometry& g, double derivative, double& f1x, double& f1y, double& f1z,
-                          double& f2x, double& f2y, double& f2z, double& f3x, double& f3y, double& f3z, double& f4x,
-                          double& f4y, double& f4z)
+void project_planar(const dihedral_geom::Geometry& g, double derivative, double& f1x, double& f1y, double& f1z,
+                    double& f2x, double& f2y, double& f2z, double& f3x, double& f3y, double& f3z, double& f4x,
+                    double& f4y, double& f4z)
 {
     const double pair = derivative * g.n1_inv * g.n2_inv;
     // Squaring a rounded inverse length loses bits that survive the subtraction near cis.
@@ -261,8 +264,16 @@ void DihedralQuadratic::compute(const LaunchContext& ctx)
                 const double middle = g.b2x * g.b2x + g.b2y * g.b2y + g.b2z * g.b2z;
                 const double scale = std::max(first * g.n1_inv * g.n1_inv, last * g.n2_inv * g.n2_inv);
                 const bool guarded = !regular || angle_floor * angle_floor * middle * scale > 1;
-                const double phi = guarded ? guarded_angle(g, first, middle, last)
-                                           : std::atan2(g.sin_phi == 0 ? 0.0 : g.sin_phi, g.cos_phi);
+                const bool planar = std::abs(g.sin_phi) <= planar_sine;
+                // The same rounded angle sets the displacement and selects the
+                // sign of the sine denominator at the positive floor.
+                double phi;
+                if (guarded)
+                    phi = guarded_angle(g, first, middle, last);
+                else if (planar)
+                    phi = g.sin_phi < 0 ? -std::acos(g.cos_phi) : std::acos(g.cos_phi);
+                else
+                    phi = std::atan2(g.sin_phi, g.cos_phi);
                 if (!std::isfinite(phi))
                 {
                     invalid.store(true, std::memory_order_relaxed);
@@ -280,26 +291,24 @@ void DihedralQuadratic::compute(const LaunchContext& ctx)
                 energy += stiffness * delta * delta;
                 if (!ctx.forces_requested && !ctx.stress_requested)
                     continue;
-                // dcos/dφ cancels the signed sine denominator except at the
-                // positive sine floor. No trigonometric derivative on the regular path.
-                double derivative = 2 * stiffness * delta;
+                const double derivative = 2 * stiffness * delta;
+                if (!guarded && !planar)
+                {
+                    internal::tally_dihedral(ctx, g, derivative, rows, virial, tuple);
+                    continue;
+                }
+                if (!guarded && g.sin_phi == 0)
+                    continue;
+                const double sine = std::sin(phi);
+                const double inverse = 1.0 / (std::abs(sine) < sine_floor ? sine_floor : sine);
+                // Cancel the moments of each tuple before adding its small virial.
+                md::Voigt6 moment;
                 if (guarded)
-                {
-                    const double sine = std::sin(phi);
-                    derivative /= -(std::abs(sine) < sine_floor ? sine_floor : sine);
-                    internal::tally_dihedral<dihedral_geom::forces_from_dV_dcos>(ctx, g, derivative, rows, virial,
-                                                                                 tuple);
-                    continue;
-                }
-                if (g.sin_phi == 0)
-                    continue;
-                if (std::abs(g.sin_phi) < sine_floor)
-                {
-                    internal::tally_dihedral<project_floored_sine>(ctx, g, -derivative / sine_floor, rows, virial,
-                                                                   tuple);
-                    continue;
-                }
-                internal::tally_dihedral(ctx, g, derivative, rows, virial, tuple);
+                    internal::tally_dihedral<dihedral_geom::forces_from_dV_dcos>(ctx, g, -derivative * inverse, rows,
+                                                                                 moment, tuple);
+                else
+                    internal::tally_dihedral<project_planar>(ctx, g, -derivative * inverse, rows, moment, tuple);
+                virial += moment;
             }
             forces.store(chunk, energy, virial);
         });

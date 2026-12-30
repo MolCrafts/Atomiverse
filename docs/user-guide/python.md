@@ -3932,9 +3932,11 @@ print(frame.meta["energy_dihedral"])  # 1.5 * (pi / 6)**2
 Use nonzero minimum-image bonds. Near a straight adjacent angle, its sine
 in the cosine normalization is bounded below by 0.001. The force uses a
 positive denominator of $10^{-5}$ when $|\sin\phi|<10^{-5}$, including
-on the negative side. Inside this guard the force uses the gradient of
-$\cos\phi$. The projection uses the squared lengths of the plane normals
-directly to limit roundoff on both sides of cis. Near cis or trans,
+on the negative side. Near cis and trans, the signed arccosine of the
+normalized plane-normal dot product sets both the displacement and the
+sine used for this check. Rounding at the threshold can therefore change
+the force sign for a negative angle. The force uses the gradient of
+$\cos\phi$ on both sides of the threshold. Near cis or trans,
 subtraction of nearly equal terms can still reduce the relative precision
 of small force and virial components. Avoid both guards when checking
 energy gradients.
