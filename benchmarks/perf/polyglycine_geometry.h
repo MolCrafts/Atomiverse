@@ -13,7 +13,7 @@ inline ATV::cpu::Frame geometry(int residues, bool radical)
     using namespace ATV;
     if (residues < 1 || residues > (std::numeric_limits<int>::max() - 3) / 7)
         throw UsageError("Polyglycine needs a positive residue count fitting the atom count");
-    cpu::Frame source(7 * residues + 3 - radical);
+    cpu::Frame source(7 * residues + 3 - static_cast<int>(radical));
     source.box = cpu::Box::cubic(3.61 * residues + 32.);
     int i = 0;
     const auto atom = [&](int number, double mass, double x, double y, double z) {
