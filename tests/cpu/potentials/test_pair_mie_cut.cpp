@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <limits>
+#include <numbers>
 
 #include "atomiverse/cpu/potentials/pair_mie_cut.h"
 #include "cpu/neighbor/all_pairs_list.h"

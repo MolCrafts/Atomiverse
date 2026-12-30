@@ -1,6 +1,8 @@
 #include "atomiverse/cpu/minimize/sd.h"
 #include "optimizer_test_helpers.h"
 
+#include <numbers>
+
 using namespace ATV;
 using cpu::minimizer::SteepestDescent;
 using minimizer::Phase;

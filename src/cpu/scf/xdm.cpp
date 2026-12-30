@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/lebedev_data.h"
 #include <algorithm>
+#include <numbers>
 #include <numeric>
 #include <xsimd/xsimd.hpp>
 

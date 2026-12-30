@@ -11,6 +11,8 @@
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "host.h"
 
+#include <numbers>
+
 namespace
 {
 using namespace ATV;

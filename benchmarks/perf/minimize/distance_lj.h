@@ -5,6 +5,7 @@
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "cell_lj.h"
 #include <cmath>
+#include <numbers>
 namespace atv_perf::minimize
 {
 using namespace ATV;

@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <gtest/gtest.h>
+#include <numbers>
 #include <set>
 #include <stdexcept>
 #include <type_traits>

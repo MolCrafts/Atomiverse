@@ -8,6 +8,8 @@
 #include "../md/snapshot.h"
 #include "atomiverse/cpu/potentials/angle_cross.h"
 
+#include <numbers>
+
 namespace
 {
 using namespace ATV;

@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <gtest/gtest.h>
+#include <numbers>
 #include <utility>
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/containers/xadapt.hpp>

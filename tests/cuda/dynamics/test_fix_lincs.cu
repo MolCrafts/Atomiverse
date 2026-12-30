@@ -3,6 +3,8 @@
 
 #include "cuda/dynamics/md_parity_helpers.h"
 
+#include <numbers>
+
 TEST(FixLincs, ConstructorRejectsNonpositiveOrder)
 {
     EXPECT_THROW(ATV::cuda::md::FixLincs(1., 1.e-4, 500, 0), std::invalid_argument);

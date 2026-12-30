@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/potentials/pair_damped_coulomb.h"
 #include "cpu/potentials/special_bonds_helpers.h"
 #include <limits>
+#include <numbers>
 
 namespace atv_test::potentials
 {

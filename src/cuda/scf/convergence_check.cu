@@ -14,6 +14,7 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 

@@ -8,6 +8,8 @@
 #include "atomiverse/cpu/potentials/dihedral_table_cut.h"
 #include "bead_melt.h"
 
+#include <numbers>
+
 namespace
 {
 using namespace ATV;

@@ -2,6 +2,8 @@
 #include "support/reference.h"
 #include <gtest/gtest.h>
 
+#include <numbers>
+
 namespace
 {
 using ATV::cpu::scf::internal::xdm_density;

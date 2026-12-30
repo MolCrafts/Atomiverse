@@ -21,6 +21,7 @@
 #include <exception>
 #include <iostream>
 #include <memory>
+#include <numbers>
 #include <vector>
 
 #include "atomiverse/cpu/dynamics/md.h"

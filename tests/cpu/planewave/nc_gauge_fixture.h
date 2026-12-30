@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <complex>
+#include <numbers>
 #include <span>
 
 namespace nc_gauge_test

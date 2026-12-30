@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/scf/internal/kpoint_hf_stress.h"
 #include <cmath>
 #include <gtest/gtest.h>
+#include <numbers>
 
 namespace
 {

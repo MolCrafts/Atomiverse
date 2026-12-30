@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/planewave/internal/paw_one_center.h"
+#include "atomiverse/core/internal/special_functions.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/cpu/xc/xc_internal.h"
@@ -138,20 +139,10 @@ void PawOneCenter::angular_grid(int limit)
     const int nt = limit ? (degree + 2) / 2 : 1;
     const int np = limit ? degree + 1 + degree % 2 : 1;
     na_ = nt * np;
+    const detail::GaussLegendre rule(nt);
     for (int t = 0; t < nt; ++t)
     {
-        double z = std::cos(pi * (t + .75) / (nt + .5));
-        double slope = 0;
-        for (int it = 0; it < 20; ++it)
-        {
-            slope = nt * (std::legendre(nt - 1, z) - z * std::legendre(nt, z)) / (1 - z * z);
-            const double dz = std::legendre(nt, z) / slope;
-            z -= dz;
-            if (std::abs(dz) < 1e-15)
-            {
-                break;
-            }
-        }
+        const double z = rule.x[t];
         const double sine = std::sqrt(1 - z * z);
         for (int p = 0; p < np; ++p)
         {
@@ -159,7 +150,7 @@ void PawOneCenter::angular_grid(int limit)
             const double s = std::sin(2 * pi * p / np);
             const double x = sine * c;
             const double y = sine * s;
-            weights_.push_back(4 * pi / (np * sine * sine * slope * slope));
+            weights_.push_back(2 * pi / np * rule.w[t]);
             for (int k = 0; k < nm_; ++k)
             {
                 y_.push_back(harmonics_(k, x, y, z));

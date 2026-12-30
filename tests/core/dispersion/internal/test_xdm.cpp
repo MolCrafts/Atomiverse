@@ -1,5 +1,7 @@
 #include "atomiverse/core/dispersion/internal/xdm.h"
 #include <gtest/gtest.h>
+
+#include <numbers>
 namespace
 {
 using namespace ATV::dispersion::internal;

@@ -8,6 +8,7 @@
 /// The rotor checks shared with `FixShake` and `FixLincs` live in
 /// `constraint_virial_helpers.h`.
 #include <gtest/gtest.h>
+#include <numbers>
 #include <vector>
 
 #include <cmath>

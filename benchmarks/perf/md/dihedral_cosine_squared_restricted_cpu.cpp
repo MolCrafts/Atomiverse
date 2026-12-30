@@ -10,6 +10,8 @@
 #include "chain_melt.h"
 #include "snapshot.h"
 
+#include <numbers>
+
 namespace
 {
 using namespace ATV;

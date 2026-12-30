@@ -12,6 +12,8 @@
 #include "../md/snapshot.h"
 #include "atomiverse/cpu/potentials/angle_cosine_shift_exp.h"
 
+#include <numbers>
+
 namespace
 {
 using namespace ATV;

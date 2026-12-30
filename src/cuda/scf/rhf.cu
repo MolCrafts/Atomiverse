@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <exception>
+#include <numbers>
 #include <optional>
 #include <stdexcept>
 #include <string>

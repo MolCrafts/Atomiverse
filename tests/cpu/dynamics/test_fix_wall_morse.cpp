@@ -1,6 +1,8 @@
 #include "atomiverse/cpu/dynamics/fix_wall_morse.h"
 #include "wall_lj_helpers.h"
 
+#include <numbers>
+
 using ATV::cpu::md::FixWallMorse;
 
 TEST(FixWallMorse, ConstructorChecksParameters)

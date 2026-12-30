@@ -4,6 +4,7 @@
 
 #include "host.h"
 #include <limits>
+#include <numbers>
 
 namespace atv_perf::component
 {

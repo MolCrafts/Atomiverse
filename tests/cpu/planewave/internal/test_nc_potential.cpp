@@ -16,6 +16,7 @@
 #include <gtest/gtest.h>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <span>
 #include <stdexcept>
 #include <vector>
