@@ -120,8 +120,10 @@ TEST_F(DihedralCosineShiftExp, LaunchMatchesPeriodicEnergiesForcesAndVirials)
     }
 
     for (double a : {2.5, -1.75})
+    {
         for (int offset : {11, 23})
         {
+            SCOPED_TRACE(testing::Message() << "a=" << a << " offset=" << offset);
             const auto [left, torque] = wells.at({a, -offset});
             const auto [right, opposite] = wells.at({a, offset});
             EXPECT_GT(torque, 0);
@@ -134,6 +136,7 @@ TEST_F(DihedralCosineShiftExp, LaunchMatchesPeriodicEnergiesForcesAndVirials)
             const double expected = curvature * std::sin(d) * std::exp(-a * std::pow(std::sin(d / 2), 2));
             EXPECT_NEAR(torque, expected, 1e-12 * std::abs(expected));
         }
+    }
 }
 
 TEST_F(DihedralCosineShiftExp, LaunchAddsCosineLimitAndHonorsRequests)
