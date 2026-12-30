@@ -137,7 +137,9 @@ class ADC
     ///         system has no virtual orbitals.
     [[nodiscard]] EAADC2Result ea_adc2(int n_states = 1) const;
 
-    /// @brief All-electron EA-ADC(3) on the latest canonical RHF result, with full transition moments.
+    /// @brief EA-ADC(3) on the latest canonical RHF result, with full transition moments.
+    /// Correlates all explicit electrons. An effective core potential (ECP) in the
+    /// RHF reference continues to represent the core electrons it replaces.
     /// @param n_states Lowest roots to return, from 1 through v + o v² for o occupied and v virtual orbitals.
     /// @return Signed attachment energies [eV], pole strengths and residual norms [Ha].
     /// @throws std::invalid_argument For unsupported references or invalid root counts.

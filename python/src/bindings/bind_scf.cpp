@@ -1815,7 +1815,9 @@ void bind_scf(nb::module_& m)
         .def("adc2x", &Adc::adc2x, nb::arg("n_states") = 1, nb::call_guard<nb::gil_scoped_release>(),
              "Return the lowest n_states ADC(2)-x singlet excitations.")
         .def("ea_adc3", &Adc::ea_adc3, nb::arg("n_states") = 1, nb::call_guard<nb::gil_scoped_release>(),
-             "Return 1 to v + o*v*v lowest signed attachments with full pole strengths on canonical all-electron RHF.")
+             "Return 1 to v + o*v*v lowest signed attachments with full pole strengths on canonical RHF. "
+             "EA-ADC(3) correlates all explicit electrons. An effective core potential (ECP) in the RHF "
+             "reference continues to represent the core electrons it replaces.")
         .def("ea_adc2", &Adc::ea_adc2, nb::arg("n_states") = 1, nb::call_guard<nb::gil_scoped_release>(),
              "Return the lowest n_states signed attachments and pole strengths. "
              "For o occupied and v virtual orbitals request 1 to v + o*v*v "

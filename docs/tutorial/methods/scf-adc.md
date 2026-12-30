@@ -276,7 +276,9 @@ small systems do not show how ADC scales in a large basis.
 
 - The neutral ADC(2) and ADC(2)-x solvers target closed-shell singlets.
 - Core–valence separation (CVS) applies to IP-ADC(2) and IP-ADC(2)-x.
-  The RHF methods do not cover neutral core excitations or ADC(3).
+  The RHF methods do not cover neutral core excitations.
+- On RHF, third order is available only for [electron attachment (EA-ADC(3))](#ea-adc3).
+  Neutral excitations and ionization are limited to second order.
 - Energies, and pole strengths for EA: no oscillator strengths, Dyson orbitals,
   densities, or analytic gradients.
 - No frozen-core option.
@@ -598,8 +600,12 @@ The third lies at 27.43664 eV with strength 0.000606. The calculation
 leaves the RHF energy on the Frame. In C++, use
 `ADC<RHF>{mf}.ea_adc3(4)` and keep the reference alive.
 
-Use direct Coulomb integrals without density fitting. All occupied
-orbitals participate. The \(o\) occupied and \(v\) virtual spatial orbitals
+Use direct Coulomb integrals without density fitting. EA-ADC(3) correlates
+all electrons represented explicitly in the RHF reference. If RHF uses an
+effective core potential (ECP), the ECP continues to represent the replaced
+core electrons. They do not enter the correlation calculation.
+
+The \(o\) occupied and \(v\) virtual spatial orbitals
 must be nonempty, have integer occupations in occupied-first order and
 have a positive gap. Even with a positive gap, `ea_adc3` raises
 `RuntimeError` if any MP2 doubles denominator has magnitude below
