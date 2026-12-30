@@ -2,7 +2,7 @@
 /// @brief Four-component Dirac–Hartree–Fock cycle (private).
 ///
 /// One Dirac–Hartree–Fock cycle on l ≤ 1 shells: core Hamiltonian, metric,
-/// occupation, energy and the (LL|LL) and (SS|LL) Coulomb blocks. The j-adapted
+/// occupation, energy and the Dirac–Coulomb blocks. The j-adapted
 /// coefficients are tabulated for l = 0 and l = 1. The driver walks the cycle;
 /// this type does not decide convergence.
 #pragma once
@@ -26,7 +26,7 @@ namespace ATV::cpu::scf::internal
 class DhfCycle
 {
   public:
-    /// @brief Assemble `get_hcore`, `get_ovlp`, the (LL|LL)+(SS|LL)
+    /// @brief Assemble `get_hcore`, `get_ovlp`, the Coulomb
     ///        integrals, and the core-Hamiltonian density.
     /// @param frame Geometry [Å], species in `kAtom_atomic_number`.
     /// @param basis Gaussian basis (l ≤ 1).
@@ -34,8 +34,9 @@ class DhfCycle
     /// @throws std::runtime_error naming `dhf_ao_lgt1` when a shell has l > 1.
     /// @param exponents Nuclear exponents by element [Bohr⁻²].
     /// @param check_gradient Compute the occupied–virtual Fock norm on each iterate.
+    /// @param with_ssss Include the small-component pair interaction.
     DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::map<int, double>& exponents,
-             bool check_gradient);
+             bool check_gradient, bool with_ssss);
 
     /// @brief `get_jk_coulomb` and `energy_elec` + `energy_tot` for the
     ///        current density. Stores the total energy [Hartree].

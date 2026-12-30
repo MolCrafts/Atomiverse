@@ -6,7 +6,7 @@
 /// `cpu::md::MD`. It is not a `MeanFieldMethod` (that class stores real
 /// matrices).
 ///
-/// `calc_energy(Frame&)` overwrites `kEnergy` [eV]. `energy()` returns Hartree.
+/// `calc_energy(Frame&)` overwrites `kEnergy` in Frame units. `energy()` returns Hartree.
 /// Analytic nuclear gradients are not this product — `forces` throws
 /// `dhf_nuclear_forces`.
 #pragma once
@@ -30,11 +30,9 @@ namespace ATV::cpu::scf
 
 /// @brief Dirac–Hartree–Fock in the kinetically balanced spinor basis.
 ///
-/// The Coulomb interaction contains the (LL|LL) and (SS|LL) blocks. `calc_energy`
-/// writes `kEnergy` and `kEnergyElectronic` [eV]. `energy()` is Hartree. Shells
-/// with l > 1 throw `dhf_ao_lgt1`. The (SS|SS) block shifts H2 by about 1e-11
-/// Ha and is not assembled. No Gaunt or Breit term. No device path. The method
-/// does not assign convergence.
+/// The full Coulomb interaction includes (LL|LL), (SS|LL) and (SS|SS).
+/// `calc_energy` writes the total to `kEnergy` and `kEnergyElectronic` in Frame units.
+/// Shells with l > 1 throw `dhf_ao_lgt1`. Gaunt and Breit terms are excluded.
 class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
 {
   public:
@@ -55,9 +53,13 @@ class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
     /// @param max_iter_in Iteration cap.
     /// @param nuclear_exponents_in Gaussian exponent [Bohr⁻²] by atomic number. Unlisted elements are point charges.
     /// @param residual_in Optional occupied–virtual Fock norm threshold [Hartree].
+    /// @param with_ssss_in Include (SS|SS). False omits it without an energy correction.
     explicit DHF(BasisSet basis_in, int charge_in = 0, double tol_in = 1e-10, int max_iter_in = 80,
-                 std::map<int, double> nuclear_exponents_in = {}, std::optional<double> residual_in = std::nullopt);
+                 std::map<int, double> nuclear_exponents_in = {}, std::optional<double> residual_in = std::nullopt,
+                 bool with_ssss_in = true);
 
+    /// @brief Whether the small-component pair interaction (SS|SS) is included.
+    [[nodiscard]] bool with_ssss() const { return with_ssss_; }
     /// @brief Gaussian nuclear charge exponents [Bohr⁻²] by atomic number.
     [[nodiscard]] const std::map<int, double>& nuclear_exponents() const { return nuclear_exponents_; }
     /// @brief Optional occupied–virtual Fock norm threshold [Hartree].
@@ -157,6 +159,7 @@ class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
     int max_iter_;
     std::map<int, double> nuclear_exponents_;
     std::optional<double> residual_;
+    bool with_ssss_;
     std::unique_ptr<Loop> loop_;
     double energy_ha_ = 0.0;
     int iterations_ = 0;

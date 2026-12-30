@@ -163,7 +163,7 @@ struct DHF::Loop
         {
             loop->criterion.reset_history();
             loop->cycle = std::make_unique<Cycle>(frame, method.basis(), method.charge(), method.nuclear_exponents(),
-                                                  method.residual().has_value());
+                                                  method.residual().has_value(), method.with_ssss());
         }
 
         ~Hold()
@@ -192,9 +192,9 @@ struct DHF::Loop
 };
 
 DHF::DHF(BasisSet basis_in, int charge_in, double tol_in, int max_iter_in, std::map<int, double> nuclear_exponents_in,
-         std::optional<double> residual_in)
+         std::optional<double> residual_in, bool with_ssss_in)
     : basis_(basis_in), charge_(charge_in), tol_(tol_in), max_iter_(max_iter_in),
-      nuclear_exponents_(std::move(nuclear_exponents_in)), residual_(residual_in),
+      nuclear_exponents_(std::move(nuclear_exponents_in)), residual_(residual_in), with_ssss_(with_ssss_in),
       loop_(std::make_unique<Loop>(tol_, residual_))
 {
     if (!(tol_ > 0) || !std::isfinite(tol_) || max_iter_ < 1)

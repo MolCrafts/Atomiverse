@@ -32,7 +32,8 @@ if has_domain("hf"):
     def test_finite_energy(hcl):
         # PySCF 2.15.1 DHF/6-31G, hcl() in Bohr, core guess, SSLL only,
         # ssss_approx=None, full metric (1e-9), conv_check=False, same thresholds.
-        method = atv.scf.DHF("6-31G", tol=1e-11, residual=1e-8, nuclear_exponents={17: 4e8, 1: 2e9})
+        method = atv.scf.DHF("6-31G", tol=1e-11, residual=1e-8, nuclear_exponents={17: 4e8, 1: 2e9}, with_ssss=False)
+        assert not method.with_ssss
         assert method.residual == 1e-8
         result = method.calc_energy(hcl)
         assert result.converged

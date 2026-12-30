@@ -32,7 +32,8 @@ ATV_PERF_CASE(s, {"scf.dhf-cpu",
             frame.span(ATV::kAtom_y)[i] = 0.;
             frame.span(ATV::kAtom_z)[i] = i % 2 ? 1.2746 : 0.;
         }
-        ATV::cpu::scf::DHF method{ATV::cpu::scf::BasisSet::Pople631G, 0, 1e-11, 200, {{17, 4e8}, {1, 2e9}}, 1e-8};
+        ATV::cpu::scf::DHF method{
+            ATV::cpu::scf::BasisSet::Pople631G, 0, 1e-11, 200, {{17, 4e8}, {1, 2e9}}, 1e-8, false};
         energy = method.calc_energy(frame).energy_ha;
     };
     s.warmup(solve);

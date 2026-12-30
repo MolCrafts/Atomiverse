@@ -15,22 +15,24 @@ inline void bind_dhf(nb::module_& m)
     using Exponents = std::map<int, double>;
     nb::class_<DHF, ATV::cpu::DriverNode>(
         m, "DHF",
-        "Four-component Dirac–Coulomb HF with s and p shells. Includes LL|LL and SS|LL. "
+        "Four-component Dirac–Coulomb HF with s and p shells. Set with_ssss=False to omit SS|SS without correction. "
         "nuclear_exponents maps atomic numbers to positive Gaussian exponents in Bohr^-2. "
         "Unlisted elements are point nuclei. residual optionally bounds the occupied–virtual Fock norm in Hartree.")
         .def(
             "__init__",
             [](DHF* self, const std::string& basis, int charge, double tol, int max_iter, Exponents exponents,
-               std::optional<double> residual) {
-                new (self) DHF(basis_from_name(basis), charge, tol, max_iter, std::move(exponents), residual);
+               std::optional<double> residual, bool with_ssss) {
+                new (self)
+                    DHF(basis_from_name(basis), charge, tol, max_iter, std::move(exponents), residual, with_ssss);
             },
             nb::arg("basis"), nb::arg("charge") = 0, nb::arg("tol") = 1e-10, nb::arg("max_iter") = 80,
-            nb::arg("nuclear_exponents") = Exponents{}, nb::arg("residual") = nb::none())
+            nb::arg("nuclear_exponents") = Exponents{}, nb::arg("residual") = nb::none(), nb::arg("with_ssss") = true)
         .def_prop_ro("basis", [](const DHF& self) { return ATV::cpu::scf::basis_set_name(self.basis()); })
         .def_prop_ro("charge", &DHF::charge)
         .def_prop_ro("tol", &DHF::tol)
         .def_prop_ro("max_iter", &DHF::max_iter)
         .def_prop_ro("nuclear_exponents", &DHF::nuclear_exponents)
+        .def_prop_ro("with_ssss", &DHF::with_ssss)
         .def_prop_ro("residual", &DHF::residual)
         .def("energy", &DHF::energy, "Last total energy in Hartree.")
         .def(

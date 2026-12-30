@@ -26,7 +26,7 @@ using linalg::c_dagger_mul;
 using linalg::c_mul;
 
 DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::map<int, double>& exponents,
-                   bool check_gradient)
+                   bool check_gradient, bool with_ssss)
     : measure_gradient(check_gradient)
 {
     IntegralWorkspace pack{frame, basis, charge, false};
@@ -74,7 +74,7 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::ma
     left.resize(occupied.shape());
     right.resize(occupied.shape());
     density();
-    jk = std::make_unique<DhfJK>(pack.view(), std::move(u));
+    jk = std::make_unique<DhfJK>(pack.view(), std::move(u), with_ssss);
 }
 
 void DhfCycle::fock()

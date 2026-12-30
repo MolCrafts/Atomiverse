@@ -543,7 +543,7 @@ def dftb2_3ob_charge():
 
 
 def _dhf(frame):
-    method = atv.scf.DHF("6-31G", tol=1e-11, residual=1e-8, nuclear_exponents={1: 2e9})
+    method = atv.scf.DHF("6-31G", tol=1e-11, residual=1e-8, nuclear_exponents={1: 2e9}, with_ssss=False)
     return method.calc_energy(frame).energy_ha * HARTREE
 
 
