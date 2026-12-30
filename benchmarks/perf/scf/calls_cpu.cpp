@@ -889,7 +889,7 @@ void measure_spin_flip(Session& s, const std::array<double, 5>& ev)
         mf.set_convergence(1e-11, 1e-10);
         const auto hf = solved(std::move(mf), frame);
         energy_ha = hf.energy();
-        result = Solver{hf}.solve(ev.size());
+        result = Solver{hf}.solve(static_cast<int>(ev.size()));
     };
     s.warmup(sample);
     s.measure(1, "call", sample);

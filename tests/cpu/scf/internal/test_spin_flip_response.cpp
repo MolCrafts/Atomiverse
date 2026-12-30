@@ -131,8 +131,12 @@ void check_low_roots(bool tda, const std::array<double, 5>& expected)
         frame.span(kAtom_z)[i] = xyz[i][2];
     }
     const internal::IntegralWorkspace ints(frame, BasisSet::Pople631G);
-    RealMatrix ca, cb;
-    std::vector<double> ea, eb, fa, fb;
+    RealMatrix ca;
+    RealMatrix cb;
+    std::vector<double> ea;
+    std::vector<double> eb;
+    std::vector<double> fa;
+    std::vector<double> fb;
     atv_test::Reference pin("sf_uhf");
     pin(ca, ea, fa, cb, eb, fb);
     const SlaterDeterminant det(ca, xt::adapt(ea), xt::adapt(fa), 19, cb, xt::adapt(eb), xt::adapt(fb), 17);
@@ -146,7 +150,7 @@ void check_low_roots(bool tda, const std::array<double, 5>& expected)
 
     internal::ExactJK jk;
     jk.prepare(ints.view(), 4000., false, 0., 1e-15);
-    const auto result = internal::SpinFlipResponse::solve(det, jk, 4000., expected.size(), tda);
+    const auto result = internal::SpinFlipResponse::solve(det, jk, 4000., static_cast<int>(expected.size()), tda);
     ASSERT_EQ(result.energy_ev.size(), expected.size());
     ASSERT_EQ(result.residual_norm_ha.size(), expected.size());
     for (std::size_t i = 0; i < expected.size(); ++i)
