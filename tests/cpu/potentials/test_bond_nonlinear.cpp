@@ -1,5 +1,12 @@
 #include "atomiverse/cpu/potentials/bond_nonlinear.h"
 
+#if defined(ATV_HAS_EVALUATE) && defined(ATV_HAS_NEIGHBOR)
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut.h"
+#endif
+
+#include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
 #include <stdexcept>
@@ -126,4 +133,122 @@ TEST_F(BondNonlinear, LaunchKeepsExactEquilibriumForTinyExtensionLimits)
     EXPECT_EQ(f.span(kAtom_fx)[0], 0);
     tiny.destroy({ctx, f});
 }
+
+TEST_F(BondNonlinear, LaunchRechecksCandidatesAfterTeardown)
+{
+    bond.launch({ctx, f, 0, 0});
+    bond.destroy({ctx, f});
+    f.meta.get(kEnergyBond) = 0;
+    bond.build({ctx, f});
+    f.span(kAtom_bond_atom)(0, 0) = 99;
+    EXPECT_THROW(bond.launch({ctx, f, 0, 0}), std::runtime_error);
+    f.span(kAtom_bond_atom)(0, 0) = 1;
+    bond.launch({ctx, f, 0, 0});
+    EXPECT_EQ(f.meta.get(kEnergyBond), 0.4375);
+    bond.destroy({ctx, f});
+    f.span(kAtom_bond_type)(0, 0) = 1;
+    bond.build({ctx, f});
+    EXPECT_THROW(bond.launch({ctx, f, 0, 0}), std::runtime_error);
+}
+
+TEST_F(BondNonlinear, LaunchResolvesBothSidesOfEachPole)
+{
+    // LAMMPS 22 Jul 2025 Update 4, same dimer deck as above. Columns are
+    // r, pe = ebond, atom 1 fx, pressure NULL bond xx times volume.
+    constexpr double samples[][4] = {
+        {1.25, 0.0, 0.0, 0.0},
+        {1, 0.4375, -3.9375, 3.9375},
+        {1.5, 0.4375, 3.9375, -5.90625},
+        {0.5000152587890625, 86013.37500890106, -5637144575.416655, 2818658303.7083187},
+        {1.9999847412109375, 86013.37500890106, 5637144575.416656, -11274203134.83332},
+        {0.4999847412109375, -86018.62500890087, -5637144575.416678, 2818486271.708348},
+        {2.0000152587890625, -86018.62500890087, 5637144575.416679, -11274375166.83335},
+    };
+    for (const auto& [r, energy, fx, xx] : samples)
+    {
+        f.span(kAtom_x)[1] = static_cast<StorageReal>(3 + r);
+        f.meta.get(kEnergy) = f.meta.get(kEnergyBond) = 0;
+        f.meta.get(kStress).fill(0);
+        f.span(kAtom_fx)[0] = f.span(kAtom_fx)[1] = 0;
+        bond.launch({ctx, f, 0, 0});
+        EXPECT_NEAR(f.meta.get(kEnergy), energy, 1e-8 * std::abs(energy));
+        EXPECT_NEAR(f.meta.get(kEnergyBond), energy, 1e-8 * std::abs(energy));
+        EXPECT_NEAR(f.span(kAtom_fx)[0], fx, 1e-8 * std::abs(fx));
+        EXPECT_NEAR(f.span(kAtom_fx)[1], -fx, 1e-8 * std::abs(fx));
+        EXPECT_NEAR(f.meta.get(kStress)[0], xx, 1e-8 * std::abs(xx));
+        for (int k = 1; k < 6; ++k)
+            EXPECT_EQ(f.meta.get(kStress)[k], 0);
+        for (int i = 0; i < 2; ++i)
+        {
+            EXPECT_EQ(f.span(kAtom_fy)[i], 0);
+            EXPECT_EQ(f.span(kAtom_fz)[i], 0);
+        }
+    }
+}
+
+#if defined(ATV_HAS_EVALUATE) && defined(ATV_HAS_NEIGHBOR)
+TEST_F(BondNonlinear, RunAddsPeriodicMixedTypesToPairForces)
+{
+    // LAMMPS 22 Jul 2025 Update 4, units lj, bond_style nonlinear, coefficients below.
+    // pair_style zero 3 or lj/cut 2.5, special_bonds lj/coul 1 1 1, thermo_modify norm no.
+    // run 0 pe, ebond, gather_atoms f by tag, pressure NULL virial times volume.
+    constexpr double xyz[][3] = {{0.25, 1.125, 2.25}, {11.5, 1.625, 1.875}, {10.875, 1.375, 2.375}};
+    constexpr double forces[][9] = {
+        {-4.3986153291103856, 2.9324102194069237, -2.1993076645551928, 12.20994791846286, 0.19212281633406558,
+         -4.049758406926786, -7.811332589352473, -3.1245330357409893, 6.249066071481979},
+        {22.549081810039183, -15.81860496316402, 12.2323367332189, 275.36721387556685, 135.92818374517194,
+         -251.71472827554294, -297.91629568560603, -120.10957878200792, 239.48239154232405}};
+    constexpr double virial[][6] = {{1.5831213715125063, -0.6850718507682145, 2.299792661532792, 4.152140811893311,
+                                     -5.5551470430926315, -0.46261268559289825},
+                                    {203.10949616103295, 37.936697177083964, 124.32832204611911, 63.20453301638185,
+                                     -140.50224216403825, -65.9867662521905}};
+    constexpr double energy[] = {2.022268274233205, 23.878227451698862};
+    cpu::BondNonlinear stretch{{2, 3.5}, {0.75, 1.25}, {0.5, 0.75}};
+    for (int lj : {0, 1})
+    {
+        cpu::Evaluate driver;
+        driver.set_units("lj");
+        driver.set_evaluator_ref(stretch);
+        if (lj)
+        {
+            driver.set_neighbor(cpu::NeighborList<>{2.5, 0.3});
+            cpu::PairLJCut pair(1, 1, 2.5);
+            pair.set_energy_shift(false);
+            driver.set_evaluator(std::move(pair));
+        }
+        for (int offset : {0, 0, 2})
+        {
+            cpu::Frame chain(3);
+            chain.box = f.box;
+            for (int i = 0; i < 3; ++i)
+            {
+                const int tag = (offset + i) % 3;
+                chain.span(kAtom_tag)[i] = tag;
+                chain.span(kAtom_type)[i] = 0;
+                chain.span(kAtom_mass)[i] = 1;
+                chain.span(kAtom_x)[i] = xyz[tag][0];
+                chain.span(kAtom_y)[i] = xyz[tag][1];
+                chain.span(kAtom_z)[i] = xyz[tag][2];
+            }
+            chain.rebuild_tag_index(0, 3);
+            chain.add_bond(0, 1, 0);
+            chain.add_bond(1, 2, 1);
+            driver.run(chain);
+            EXPECT_NEAR(chain.meta.get(kEnergy), energy[lj], 1e-8 * energy[lj]);
+            EXPECT_NEAR(chain.meta.get(kEnergyBond), energy[0], 1e-8 * energy[0]);
+            for (int i = 0; i < 3; ++i)
+            {
+                int k = 3 * static_cast<int>(chain.span(kAtom_tag)[i]);
+                for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+                {
+                    const double ref = forces[lj][k++];
+                    EXPECT_NEAR(chain.span(key)[i], ref, 1e-8 * std::abs(ref));
+                }
+            }
+            for (int k = 0; k < 6; ++k)
+                EXPECT_NEAR(chain.meta.get(kStress)[k], virial[lj][k], 1e-8 * std::abs(virial[lj][k]));
+        }
+    }
+}
+#endif
 } // namespace

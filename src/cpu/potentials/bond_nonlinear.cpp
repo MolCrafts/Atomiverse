@@ -8,6 +8,46 @@
 
 namespace ATV::cpu
 {
+namespace
+{
+// A new evaluation may keep the same rows even when the halo has been rebuilt.
+// Verify every tuple in owner order in O(atoms + bonds). A matching owned tag
+// certifies the partner row under the same unique-tag contract as local_partner.
+// Any difference, incomplete index or distributed layout needs full resolution.
+bool matches_owned_bonds(const LaunchContext& ctx, const md::BondedTupleCache& cache)
+{
+    const auto& frame = ctx.frame;
+    const int n = frame.nlocal();
+    if (cache.flat.empty() || cache.rows > n || cache.dropped_at_build || multi_rank_dd(ctx.runtime) ||
+        frame.meta.get(kTagIndex).size() != static_cast<std::size_t>(n))
+        return false;
+
+    const auto slots = frame.meta.get(kBondPerAtom);
+    if (slots <= 0)
+        return false;
+    const auto counts = frame.span(kAtom_num_bond);
+    const auto partners = frame.span(kAtom_bond_atom);
+    const auto types = frame.span(kAtom_bond_type);
+    const auto tags = frame.span(kAtom_tag);
+    if (slots > partners.cols() || slots > types.cols())
+        return false;
+
+    std::size_t t = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        if (counts[i] < 0 || counts[i] > slots)
+            return false;
+        for (int m = 0; m < counts[i]; ++m, t += 3)
+        {
+            if (t == cache.flat.size() || cache.flat[t] != i || cache.flat[t + 2] != types(i, m) ||
+                tags[cache.flat[t + 1]] != partners(i, m))
+                return false;
+        }
+    }
+    return t == cache.flat.size();
+}
+} // namespace
+
 BondNonlinear::BondNonlinear(std::vector<double> epsilon, std::vector<double> r0, std::vector<double> lambda)
     : epsilon_(std::move(epsilon)), r0_(std::move(r0)), lambda_(std::move(lambda))
 {
@@ -31,6 +71,8 @@ void BondNonlinear::build(const BuildContext& ctx) { internal::reserve_bonds(ctx
 
 void BondNonlinear::compute(const LaunchContext& ctx)
 {
+    if (cache_.stale(ctx) && matches_owned_bonds(ctx, cache_))
+        cache_.mark_built(ctx);
     const bool gradient = ctx.forces_requested || ctx.stress_requested;
     std::atomic<bool> invalid{false};
     internal::radial_bonds(ctx, cache_, epsilon_.size(), "BondNonlinear", [&](int type, double rsq) {
@@ -65,5 +107,13 @@ void BondNonlinear::compute(const LaunchContext& ctx)
     }
 }
 
-void BondNonlinear::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
+void BondNonlinear::destroy(const DestroyContext& /*ctx*/)
+{
+    // Keep only candidate tuples and their row bound. No Frame binding
+    // survives teardown, even if the next run uses the same Frame object.
+    md::BondedTupleCache unbound;
+    unbound.flat.swap(cache_.flat);
+    unbound.rows = cache_.rows;
+    cache_ = std::move(unbound);
+}
 } // namespace ATV::cpu

@@ -47,7 +47,7 @@ class BondNonlinear final : public Bond
     /// @param ctx Frame and runtime at setup.
     void build(const BuildContext& ctx) override;
 
-    /// @brief Discard resolved bonds.
+    /// @brief Release the Frame binding. Revalidate retained tuples on the next launch.
     /// @param ctx Frame and runtime at teardown.
     void destroy(const DestroyContext& ctx) override;
 
