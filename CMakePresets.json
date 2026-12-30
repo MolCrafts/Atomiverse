@@ -24,6 +24,7 @@
         "ATV_BUILD_GPW": "OFF",
         "ATV_BUILD_KSPACE": "OFF",
         "ATV_REAL_STORAGE": "double",
+        "ATV_REAL_WORK": "double",
         "ATV_TEST_TIMEOUT_SECONDS": "10",
         "ATV_TEST_OMP_THREADS": "1"
       }
@@ -178,6 +179,7 @@
         "outputOnFailure": true
       },
       "execution": {
+        "noTestsAction": "error",
         "timeout": 10,
         "jobs": 8
       },
@@ -187,7 +189,7 @@
         }
       },
       "environment": {
-        "OMP_NUM_THREADS": "2"
+        "OMP_NUM_THREADS": "1"
       }
     },
     {
@@ -219,6 +221,7 @@
         "outputJUnitFile": "cuda-unit.junit.xml"
       },
       "execution": {
+        "noTestsAction": "error",
         "timeout": 10,
         "jobs": 8
       },

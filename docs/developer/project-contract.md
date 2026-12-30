@@ -7,16 +7,41 @@ not repeat them. What runs on which backend is in the [roadmap](../roadmap/index
 
 ## Build & test
 
-The tools a build needs: a C++20 compiler, CMake, Ninja, OpenBLAS (or another
+Use a C++20 compiler, CMake 3.25 or newer, Ninja, OpenBLAS (or another
 BLAS/LAPACK), the Rust toolchain of `rust-toolchain.toml` for the molpy bridge, and a
-checkout of molpy. FFTW3, MPI, CUDA and ROCm are needed by the options that name them.
+checkout of molpy. The example below enables HF and PW and needs OpenMP and FFTW3.
+
+### Compiler selection
+
+Choose one of the [development toolchains](https://github.com/MolCrafts/Atomiverse/blob/dev/AGENTS.md#development-toolchains)
+before configuring on Linux. Adjust executable names to the installation.
+Verify the full versions, since a major-version suffix alone does not identify a release.
+
+```bash
+# GCC 15.2
+export CC=gcc-15 CXX=g++-15
+build=build-gcc-15.2
+```
+
+```bash
+# Clang 23.1.8 with the matching OpenMP runtime
+export CC=clang-23 CXX=clang++-23
+build=build-clang-23.1.8
+```
+
+[CMake uses `CXX` on the first configure](https://cmake.org/cmake/help/latest/envvar/CXX.html).
+When using the examples above, check `"$CC" --version` and `"$CXX" --version`.
+A CMake toolchain file can also select the compiler without adding it to the
+cache. Check the compiler identification in the configure output and use the
+same build directory for every step. Build all targets so CTest can also run
+tests with their own executables.
 
 ```bash
 export ATV_MOLPY_PATH="$PWD/../molpy"          # checkout of MolCrafts/molpy, the default
-cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBLA_VENDOR=OpenBLAS \
-      -DATV_BUILD_TESTS=ON -DATV_BUILD_HF=ON -DATV_BUILD_PW=ON
-cmake --build build --target atv_tests
-ctest --test-dir build --no-tests=error --output-on-failure
+cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBLA_VENDOR=OpenBLAS \
+      -DATV_BUILD_TESTS=ON -DATV_BUILD_HF=ON -DATV_BUILD_PW=ON &&
+  cmake --build "$build" &&
+  ctest --test-dir "$build" --no-tests=error --output-on-failure
 ```
 
 - The molpy bridge (`molcxx/`) and the molpy wheel (`molpy/`) must come from the same
@@ -27,6 +52,9 @@ ctest --test-dir build --no-tests=error --output-on-failure
   building machine, and without one for all tested generations (`80;90;120`). To build for
   another machine, name its GPU in `ATV_CUDA_ARCHITECTURES` (environment) or
   `-DCMAKE_CUDA_ARCHITECTURES`: 80 for an A100, 90 for a GH200, 120 for an RTX 5090.
+  The `cuda-unit` and `cuda-perf` presets read the environment on each configure.
+  An explicit `-D` overrides it for that invocation. Without a preset, use `-D`
+  to change a cached target.
 - Copying sources into a build tree that is used again must not keep older timestamps:
   the changed files would not be compiled.
 
@@ -49,6 +77,7 @@ explains how to select CPU, CUDA and MPI tests.
 | `ATV_BUILD_KSPACE` | OFF | PME and PPPM require FFTW3. Direct Ewald is FFT-free. |
 | `ATV_BUILD_{MD,MC,MINIMIZER,VIB,FEM,PATH,SEMIEMPIRICAL,POTENTIALS,NEIGHBOR,EVALUATE,ANALYSIS}` | ON | one domain each |
 | `ATV_BUILD_CLASS2` | OFF | class2 force-field terms |
+| `ATV_BUILD_IO` | ON | File I/O and trajectory recorders. Enables the molpy C++ bridge. |
 | `ATV_USE_MPI` | OFF | MD domain decomposition and distributed CPU J/K |
 | `ATV_BUILD_{TESTS,EXAMPLES,BENCHMARKS,PYTHON}` | OFF | target groups |
 | `ATV_REAL_STORAGE`, `ATV_REAL_WORK` | `double` | CPU per-atom storage and kernel precision; `check.py float` compiles the `float` build, the tolerances of the tests are for `double` |

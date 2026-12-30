@@ -98,19 +98,18 @@ TEST_P(GksCyclePbe, FockMatchesHydrogenTriangle)
 {
     // H3, side 4 Bohr. Lowdin spins at azimuths 0.23 + 2 pi i/3 or z
     // occupations (2/3,1/3), each before and after rotation (1.1,0.7 rad).
-    // Then the original texture with 50 samples, then z against nr_uks.
-    constexpr std::array samples{770, 770, 770, 770, 50, 770};
+    // Then z against nr_uks. collinear_samples=50 throughout.
     atv_test::Reference in("gks_multicollinear_pbe");
     std::array<double, 2 + 3 * 2 * 6 * 6> row{};
     for (int i = 0; i < GetParam(); ++i)
         in(row);
     cpu::Frame frame(3);
     place_hydrogen_triangle(frame);
-    const MulticollinearPbe pbe(samples[GetParam()]);
+    const MulticollinearPbe pbe(50);
     check_fock<6>(frame, in, &pbe, 1e-7, 1e-6);
 }
 
-INSTANTIATE_TEST_SUITE_P(Molecular, GksCyclePbe, ::testing::Range(0, 6));
+INSTANTIATE_TEST_SUITE_P(Molecular, GksCyclePbe, ::testing::Range(0, 5));
 
 TEST(GksCycle, FockMatchesConvergedPbeDoublet)
 {

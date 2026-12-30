@@ -5,10 +5,13 @@ set -euo pipefail
 shopt -s nullglob
 
 scripts=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$scripts/../../../.." && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 cd "$scratch"
 mkdir -p cmake .agents/skills/atomiverse-cluster/scripts bin
+cp "$root/CMakePresets.json" .
+cp "$root/cmake/AtvCudaArchitectures.cmake" cmake/
 cp "$scripts"/{cpu_job,gpu_job,run_job}.sh .agents/skills/atomiverse-cluster/scripts/
 printf '#!/usr/bin/env bash\nexit 0\n' > bin/nvidia-smi
 chmod +x bin/nvidia-smi
@@ -17,6 +20,10 @@ touch cmake/AtvProductModules.cmake
 cat > CMakeLists.txt <<'CMAKE'
 cmake_minimum_required(VERSION 3.25)
 project(Selection NONE)
+if(ATV_BUILD_CUDA)
+    include(cmake/AtvCudaArchitectures.cmake)
+    file(WRITE "${CMAKE_BINARY_DIR}/architectures" "${CMAKE_CUDA_ARCHITECTURES}")
+endif()
 option(ATV_USE_MPI "Register MPI tests" OFF)
 add_custom_target(atomiverse)
 if(ATV_BUILD_TESTS)
@@ -35,6 +42,27 @@ if(ATV_BUILD_TESTS)
     endif()
 endif()
 CMAKE
+
+# Reconfigure the same tree. A preset reads the current environment even
+# after a command-line override, including the explicit OFF value.
+check_architectures() {
+    local preset=$1 env_arch=$2 expected=$3
+    shift 3
+    PATH="$PWD/bin:$PATH" ATV_CUDA_ARCHITECTURES="$env_arch" \
+        cmake --preset "$preset" "$@" >configure.log 2>&1 || { cat configure.log >&2; exit 1; }
+    local actual
+    actual=$(<"build-$preset/architectures")
+    if [[ $actual != "$expected" ]]; then
+        echo "$preset expected architectures $expected, got $actual" >&2
+        exit 1
+    fi
+}
+for preset in cuda-unit cuda-perf; do
+    check_architectures "$preset" 80 80
+    check_architectures "$preset" 90 90
+    check_architectures "$preset" 90 OFF -DCMAKE_CUDA_ARCHITECTURES=OFF
+    check_architectures "$preset" "" '80;90;120'
+done
 
 # Reuse one build directory deliberately. Clear only this fixture's markers.
 check_selection() {

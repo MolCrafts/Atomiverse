@@ -63,8 +63,10 @@ of that format (`cpu/io/lammps_data.h`, `load_lammps_data`), and texts elsewhere
 "a LAMMPS data file". `.github/check_program_names.py` (a commit hook) lists the allowed
 names; a new format reader or writer is added to its `FORMAT_FILES` and `FORMAT_NAMES`.
 
-**No site in the repository.** No Dockerfile, no host name, address, mirror or proxy, no
-module or partition name of one cluster. What a machine needs is set in its environment.
+**Keep builds portable.** Keep site-specific host names, addresses, mirrors,
+proxies, modules and partitions out of the repository, including the
+[container images](docs/developer/project-contract.md#container-images).
+Set them in the machine's environment.
 
 ## Design preferences
 
@@ -245,6 +247,25 @@ registration, presets and reproduction commands.
 
 ## Build and gates
 
+### Development toolchains
+
+Use **GCC 15.2** (`gcc`, `g++`) for GNU builds and **Clang 23.1.8**
+(`clang`, `clang++`) for LLVM builds on Linux. Use **clang-format 23.1.8**
+and **clang-tidy 23.1.8** with either compiler. The hooks and Python CI
+dependencies pin the tools independently of the compiler on `PATH`.
+
+- Select the compilers before the first configure with a matching `CC`
+  and `CXX` or a CMake toolchain file. Verify the compiler CMake selected.
+  Use a fresh build directory when switching toolchains. For `check.py`, use separate
+  worktrees to keep the fixed `build/check` paths independent. See the
+  [build examples](docs/developer/project-contract.md#compiler-selection).
+- Record the compiler family and full version with results. For compiler
+  compatibility changes, check both toolchains and report any gaps.
+  Identify platform-specific compilers such as Apple Clang separately.
+  For CUDA, check that the installed toolkit supports the host compiler.
+
+### Local checks and CI
+
 Install `molci` with `uv tool install git+https://github.com/MolCrafts/molcrafts-ci@v1`
 and run `uvx pre-commit install` once per clone. Commits and merges check their
 own files. On push, `python3 .github/check.py push` checks changed C++ lines
@@ -267,7 +288,7 @@ A change to CUDA numerics also runs with `-DATV_CUDA_PREC_MODE=mixed` and
 | Agent Skills and local links | guides and their supporting files | commit and merge, with batch selection checks on push and `master` |
 | clang-tidy | C++; the changed lines, on `master` every file | push (`check.py tidy-diff`), `master` (`check.py tidy`) |
 | clang-tidy on CUDA | every `.cu` file, read as clang reads the host side | by hand (`check.py tidy-cuda`; needs the CUDA toolkit, no GPU) |
-| compiler warnings as errors | C++ | every build of `check.py` (`-DATV_WARNINGS_AS_ERRORS=ON`) |
+| compiler warnings as errors | C++ | native `check.py` builds, except [GCC with sanitizers](cmake/AtvWarnings.cmake) |
 | AddressSanitizer, UndefinedBehaviorSanitizer | the unit tests | `master` (`check.py sanitize`, `-DATV_SANITIZE=address,undefined`) |
 
 `master` also builds with MPI and runs the multi-rank tests (`check.py mpi`). A build without MPI
@@ -280,7 +301,8 @@ installed.
 Use the smallest domain and its dependency closure in
 [the module DAG](cmake/AtvProductModules.cmake). Check the
 [presets](CMakePresets.json) and [build options](docs/developer/project-contract.md#build-options).
-C++ is compiled with `-march=native`, so build on the kind of CPU that runs the program.
+C++ defaults to `-march=native`. Build on the kind of CPU that runs the program
+or set `ATV_CPU_ARCH` for the target machines.
 
 ### Lists that many branches extend
 

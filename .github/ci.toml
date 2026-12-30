@@ -13,7 +13,10 @@ run = "python3 .github/check.py versions"
 
 [check.harness]
 rust = false
-paths = ["AGENTS.md", ".agents/skills/*", ".github/check_harness.py", ".pre-commit-config.yaml"]
+paths = [
+    "AGENTS.md", ".agents/skills/*", ".github/check_harness.py", ".pre-commit-config.yaml",
+    "CMakePresets.json", "cmake/AtvCudaArchitectures.cmake",
+]
 run = "uv run --script .github/check_harness.py"
 
 [check.test]
