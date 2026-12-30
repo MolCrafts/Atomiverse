@@ -30,7 +30,12 @@ void check_charges(Session& s, const cpu::md::QEq& model, int atoms)
                       "Finite energy below that of neutral atoms");
 }
 
-// atv_perf run --case md.qeq-shielded-single-cpu --size 37 --threads 1 --warmup 1 --repeats 5
+// atv_perf run --case md.qeq-shielded-single-cpu --size 37 --threads 1 --warmup 0 --repeats 1
+// 50,653 C/H/O atoms, fresh zero charges and list construction in each solve. One warm-up,
+// then five alternating trials on AMD EPYC 9655, one active thread each, 1 min load 191–215.
+// Best native 2.083327 s, Python atv.Evaluate(units="metal").set_evaluator(model).run(frame)
+// (run only) 2.010854 s, LAMMPS 22 Jul 2025 Update 4 run 0 6.603604 s. Charge only,
+// pair_style zero 10, zero skin, fix eq all qeq/reaxff 1 0 10 1e-12 params maxiter 500.
 ATV_PERF_CASE(s, {"md.qeq-shielded-single-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
