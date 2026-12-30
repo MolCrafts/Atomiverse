@@ -338,12 +338,12 @@ residual norm is at most 1e-12.
 - `atv_perf run --case scf.uhf-hessian-svp-cpu --size 2 --warmup 0 --repeats 1 --json -`
   uses the def2-SVP settings above (8 atoms). Refine each right-hand side
   separately because the shared Krylov subspace became singular.
-  Atomiverse took 2.06065 s and PySCF 12.5506 s at one-minute loads of 109 to 228.
+  Atomiverse took 1.10160 s and PySCF 12.6880 s at one-minute loads of 69 to 118.
 - `atv_perf run --case scf.uhf-hessian-sto3g-cpu --size 10 --warmup 0 --repeats 1 --json -`
   adds ten waters around OH (32 atoms). Use Cartesian STO-3G, MINAO,
   DIIS history 8 from step 1, zero damping, SCF thresholds of 1e-12 Ha
   and 1e-10, at most 200 cycles and batched response refinement.
-  Atomiverse took 11.6182 s and PySCF 74.2147 s at one-minute loads of 142 to 373.
+  Atomiverse took 9.79288 s and PySCF 70.8029 s at one-minute loads of 104 to 206.
 
 For `scf.gcp`, time Python `Evaluate.run(frame)` with `GCP.Method.HF3c`
 and `NeighborList(60, 0.3)` in electron units on an isolated 180 × 180

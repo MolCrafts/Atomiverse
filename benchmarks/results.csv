@@ -288,8 +288,8 @@ scf.cpcm-rks,cpu,"10 waters, 30 atoms, PBE/STO-3G",1,AMD EPYC 9655 96-Core Proce
 scf.cpcm-uks,cpu,"OH + 4 waters, 14 atoms, PBE/STO-3G",1,AMD EPYC 9655 96-Core Processor,3.86706,PySCF 2.15.1,37.942,9.81,05e7c9bc6,2026-12-29
 sampling.flat-bottom-bias,cpu,"46656 atoms, 23328 periodic distance windows, 100 Verlet steps",1,AMD EPYC 9655 96-Core Processor,0.0646633,OpenMM 8.6.1.dev-b399af4,0.144701,2.24,0b6e6236e,2026-12-29
 scf.rhf-hessian-svp,cpu,"2 waters, def2-SVP",4,AMD EPYC 9655 96-Core Processor,0.63814,PySCF 2.15.1 (refined CPHF),2.87867,4.51,f73e03b82,2026-12-30
-scf.uhf-hessian-sto3g,cpu,"OH + 10 waters, STO-3G",4,AMD EPYC 9655 96-Core Processor,11.6182,PySCF 2.15.1 (refined UCPHF),74.2147,6.39,5aadd6d20,2026-12-30
-scf.uhf-hessian-svp,cpu,"2 waters + OH, def2-SVP",4,AMD EPYC 9655 96-Core Processor,2.06065,PySCF 2.15.1 (refined UCPHF),12.5506,6.09,5aadd6d20,2026-12-30
+scf.uhf-hessian-sto3g,cpu,"OH + 10 waters, STO-3G",4,AMD EPYC 9655 96-Core Processor,9.79288,PySCF 2.15.1 (refined UCPHF),70.8029,7.23,7a77cc093,2026-12-30
+scf.uhf-hessian-svp,cpu,"2 waters + OH, def2-SVP",4,AMD EPYC 9655 96-Core Processor,1.1016,PySCF 2.15.1 (refined UCPHF),12.688,11.52,7a77cc093,2026-12-30
 gpw.bands,cpu,"128 H atoms, PBE-D3(BJ), 12 points, 256 bands",8,AMD EPYC 9655 96-Core Processor,7.87813,CP2K 2026.2,29.74,3.78,801a5f8be,2026-12-29
 component.pair.dispersion-d3,cpu,"8000 methanol molecules (48000 atoms), 0.79 g/cm³, PBE BJ 12/6 Å",1,AMD EPYC 9655 96-Core Processor,0.344699,LAMMPS 22 Jul 2025 Update 4,2.6088,7.57,51cc8b4c0,2026-12-29
 md.pppm-tip4p-slab,cpu,"49152 atoms, 32x32x16 TIP4P water film, 100x100x192 mesh, slab 3",1,AMD EPYC 9655 96-Core Processor,0.419358,LAMMPS 22 Jul 2025 Update 4,1.11363,2.66,bb54ddc19,2026-12-29
