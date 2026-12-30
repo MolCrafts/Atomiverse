@@ -16,7 +16,7 @@ TEST(CcsdTGradient, CcsdTGradientContractsFixedDensitiesAndResponse)
     // PySCF 2.15.1, Cartesian STO-3G H2 at R = 1.4 Bohr. RHF orbital
     // energies and gerade/ungerade orbitals normalized in the AO metric.
     const auto frame = atv_test::scf::make_h2_frame(1.4 * ATV::units::kBohrInAngstrom);
-    const internal::IntegralWorkspace ints(frame, BasisSet::STO3G);
+    const internal::IntegralWorkspace ints(frame, BasisSet::STO3G, 0, true);
     const double g = 1. / std::sqrt(2 * (ints.S(0, 0) + ints.S(0, 1)));
     const double u = 1. / std::sqrt(2 * (ints.S(0, 0) - ints.S(0, 1)));
     const SlaterDeterminant det({{g, u}, {g, -u}}, {-.5782029775124481, .6702677682737361}, {1, 0}, 1);
