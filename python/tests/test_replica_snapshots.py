@@ -145,7 +145,11 @@ def test_replica_survives_mutation_continuation_and_deletion(kind):
     held = driver.replica(2)
     energy = held.meta["energy"]
     original = _vectors(held, "")
+    velocity = np.array(held["atoms"]["vx"], copy=True)
     edit = driver.replica(2)
+    # A writable column view must be private to this read.
+    np.asarray(edit["atoms"]["vx"])[:] = 42.0
+    np.testing.assert_array_equal(driver.replica(2)["atoms"]["vx"], velocity)
     edit["atoms"]["x"] = np.zeros(2)
     edit["atoms"]["mass"] = np.zeros(2)
     edit["bonds"]["type_id"] = np.array([3], dtype=np.uint32)

@@ -1,6 +1,7 @@
 /// @file python/src/bindings/bind_remd.cpp
 #include "bind_modules.h"
 #include "molpy_frame_bridge.h"
+#include "replica_snapshots.h"
 #include "units_binding.h"
 
 #include <algorithm>
@@ -43,6 +44,7 @@ struct RemdHandle
     {
         cpu::path::Remd driver;
         nb::object owner, prototype;
+        python::ReplicaSnapshots snapshots;
         cpu::FrameInputSnapshot written;
         std::string source;
         std::optional<units::ReducedReference> reference;
@@ -187,6 +189,7 @@ struct RemdHandle
         // A failed fresh run preserves the last result. Once propagation starts a
         // failed continuation must discard its partially advanced programs.
         auto next = resume ? std::move(trajectory) : std::make_unique<Trajectory>(*this, obj, input);
+        next->snapshots.clear();
         {
             nb::gil_scoped_release release;
             next->driver.run(work, rounds);
@@ -209,10 +212,7 @@ struct RemdHandle
         require_idle();
         if (!trajectory)
             throw std::out_of_range("Remd: run successfully before reading a slot");
-        auto slot = trajectory->driver.replica(index);
-        auto copy = trajectory->prototype.attr("copy")();
-        cpu::to_molpy(slot, *borrow_molpy_frame(copy));
-        return copy;
+        return trajectory->snapshots.read(trajectory->driver, index, trajectory->prototype);
     }
 };
 } // namespace
