@@ -215,6 +215,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     friend struct ATV::cpu::internal::Mulliken;
     template <typename Method>
     friend class MP2;
+    friend class F12Pairs;
     friend class RKS;
     template <typename Method>
     friend class NPA;
@@ -293,8 +294,9 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// Atoms with a row in the table run valence-only (nuclear terms with Z_val,
     /// semi-local U in the core Hamiltonian); the others keep all electrons
     /// (def2 convention: Z ≤ 36).
-    /// @param family "def2-ECP" (Weigend–Ahlrichs, Rb–Rn), or empty for the
-    ///        default of the basis set (MINIX, Def2MSVP and both Def2TZVPPD variants use "def2-ECP").
+    /// @param family "def2-ECP" (default for MINIX, Def2MSVP and both Def2TZVPPD variants),
+    ///        "def2-ECP+Stuttgart-RSC" (default for Def2mTZVP) or empty for the basis default.
+    ///        Required cores cannot be omitted.
     /// @throws std::runtime_error for an unknown family.
     void set_ecp(std::string family);
     /// @brief ECP family set by the caller; empty means the default of the basis set.
@@ -342,12 +344,14 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
 
     /// @brief Add DFT-D4 dispersion to the energy and the forces. D3(BJ) is the
     ///        separate `scf::D3BJ` potential, mounted beside the method.
-    /// @param dispersion D4 parameters; no value turns the correction off.
-    void set_dispersion(std::optional<D4> dispersion) { dispersion_ = dispersion; }
+    /// @param dispersion Copy of the D4 parameters, or no value to disable D4.
+    /// @throws std::invalid_argument if the D4 charge [e] differs from charge().
+    void set_dispersion(std::optional<D4> dispersion);
     /// @brief D4 parameters, or no value.
     [[nodiscard]] const std::optional<D4>& dispersion() const { return dispersion_; }
 
     /// @brief Fraction of exact exchange in place of the one of the functional.
+    /// Changing or clearing the override requires a fresh SCF solve before response.
     /// @param fraction Finite and nonnegative; no value restores the functional.
     ///        `calc_energy` throws for a positive fraction with an external functional.
     void set_exact_exchange(std::optional<double> fraction);
@@ -722,7 +726,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @return E_total [Hartree] (includes E_disp when `dispersion()` is set).
     double energy() const { return e_total_; }
     /// @brief DFT-D4 dispersion contribution of the most recent run.
-    ///        Zero without `dispersion()`.
+    ///        Zero if that run had no D4 correction.
     /// @return E_disp [Hartree].
     double energy_disp() const { return e_disp_; }
     /// @brief VV10 part of `energy()` of the converged run; zero without `set_vv10`.
@@ -749,8 +753,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @return SOSCF macro iteration count (dimensionless).
     int soscf_iterations() const { return soscf_stepper_ ? soscf_stepper_->macro_steps() : 0; }
     /// @brief The latest call converged and completed every requested epilogue.
-    /// A failed call or a change to the UHF Hamiltonian or occupation rule
-    /// invalidates readiness. The determinant retains its last iterate.
+    /// A failed call or a change to the grid, exact exchange override, UHF Hamiltonian
+    /// or UHF occupation rule invalidates readiness. The determinant retains its last iterate.
     bool has_result() const { return *has_result_sp_; }
 
     /// @brief Observer handle (shared_ptrs survive driver ownership moves).
@@ -959,10 +963,11 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     bool is_hf_ = false;         ///< method_ == HF (per-run cache).
 
     // Keep the promoted orbitals for UKS root validation after the solve.
-    SlaterDeterminant prepare_promotion_(int from, int to, SCFInitialGuess& seed)
+    SlaterDeterminant prepare_promotion_(int from, int to, SCFInitialGuess& seed,
+                                         SlaterDeterminant::Spin spin = SlaterDeterminant::Spin::alpha)
     {
         using Spin = SlaterDeterminant::Spin;
-        auto promoted = determinant().with_occupation(Spin::alpha, from, to);
+        auto promoted = determinant().with_occupation(spin, from, to);
         seed.P_alpha = promoted.density(Spin::alpha);
         seed.P_beta = promoted.density(Spin::beta);
         seed.has_alpha = true;

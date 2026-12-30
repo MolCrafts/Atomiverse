@@ -52,7 +52,8 @@ void Berendsen::initialize_forces(const cpu::LaunchContext& ctx)
 {
     auto& meta = ctx.frame.meta;
     thermostat_energy_ = meta.get(kThermostatEnergy);
-    meta.get(kConserved) = meta.get(kEnergy) + meta.get(kKinetic) + thermostat_energy_;
+    if (!follows_mtk_)
+        meta.get(kConserved) = meta.get(kEnergy) + meta.get(kKinetic) + thermostat_energy_;
 }
 
 void Berendsen::launch(const cpu::LaunchContext& ctx)
@@ -83,7 +84,10 @@ void Berendsen::launch(const cpu::LaunchContext& ctx)
         if (ratio < 0 || !std::isfinite(ratio))
             throw std::runtime_error("Berendsen: invalid squared velocity scale");
         internal::rescale_velocities(ctx, ratio);
-        meta.get(kThermostatEnergy) += kinetic - meta.get(kKinetic);
+        const double removed = kinetic - meta.get(kKinetic);
+        meta.get(kThermostatEnergy) += removed;
+        if (follows_mtk_)
+            meta.get(kConserved) -= removed;
     }
     initialize_forces(ctx);
 }

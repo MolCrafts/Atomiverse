@@ -35,14 +35,15 @@ class DhfCycle
     /// @param exponents Nuclear exponents by element [Bohr⁻²].
     /// @param check_gradient Compute the occupied–virtual Fock norm on each iterate.
     /// @param with_ssss Include the small-component pair interaction.
+    /// @param gaunt Include the magnetic direct and exchange terms.
     DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::map<int, double>& exponents,
-             bool check_gradient, bool with_ssss);
+             bool check_gradient, bool with_ssss, bool gaunt = false);
 
     /// @brief Assemble the unmixed Fock matrix for a Hermitian spinor density.
     /// @return Total energy including nuclear repulsion [Hartree].
     [[nodiscard]] double build_fock(const ComplexMatrix& density_matrix);
 
-    /// @brief `get_jk_coulomb` and `energy_elec` + `energy_tot` for the
+    /// @brief Build J and K and evaluate the total energy for the
     ///        current density. Stores the total energy [Hartree].
     void fock();
 

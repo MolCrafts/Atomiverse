@@ -115,7 +115,6 @@ struct CcsdSpatialCycle
     xt::xtensor<double, 4> pajb, iajb;
     xt::xtensor<double, 3> virtual_panel, occupied_panel;
 
-  private:
     std::optional<internal::CcPairDomains> domains_;
     std::optional<std::array<double, 2>> first_residual_;
     std::array<double, 2> projected_residual_{};
@@ -125,6 +124,7 @@ struct CcsdSpatialCycle
     xt::xtensor<double, 4> woooo_, wvvvv_, singles_, a_, b_;
     xt::xtensor<double, 4> w_, v_, ring_, exchange_, t_, x_, dressed_;
 
+  private:
     void allocate_residuals();
     void update_cc2_doubles();
     void update_ccsd_doubles();

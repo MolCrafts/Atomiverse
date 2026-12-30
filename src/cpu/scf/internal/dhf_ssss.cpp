@@ -1,5 +1,4 @@
 /// @brief Pure small-component Coulomb and exchange in a real Cartesian basis.
-#include "atomiverse/cpu/scf/internal/x2c.h"
 #include "dhf_pair.h"
 #include <cmath>
 
@@ -29,12 +28,12 @@ struct ShiftMap
                 continue;
             for (int u = 0; u < 3; ++u)
             {
-                const int x = shifted(a.l, i, u, shift.a.l < a.l);
+                const int x = dhf_pair::shifted(a.l, i, u, shift.a.l < a.l);
                 if (x < 0)
                     continue;
                 for (int v = 0; v < 3; ++v)
                 {
-                    const int y = shifted(b.l, j, v, shift.b.l < b.l);
+                    const int y = dhf_pair::shifted(b.l, j, v, shift.b.l < b.l);
                     if (y < 0)
                         continue;
                     const int axis = u == v ? 0 : 4 - u - v;
@@ -52,7 +51,7 @@ struct ShiftMap
 // The largest shifted quartet is dddd even though the original shells stop at p.
 void DhfJK::small_row(std::size_t index, std::vector<Small>& row) const
 {
-    constexpr double scale = .25 / (kLightSpeedAU * kLightSpeedAU);
+    using dhf_pair::scale;
     const auto& left = bra_[index];
     const auto& a = pairs_.blocks[left.pair.si];
     const auto& b = pairs_.blocks[left.pair.sj];

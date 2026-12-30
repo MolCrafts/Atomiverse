@@ -68,6 +68,7 @@
 #include "atomiverse/cpu/planewave/berry_polarization.h"
 #include "atomiverse/cpu/planewave/dfpt_phonon.h"
 #include "atomiverse/cpu/planewave/periodic_wannier.h"
+#include "atomiverse/cpu/planewave/projected_bands.h"
 #include "atomiverse/cpu/planewave/pw.h"
 #include "atomiverse/cpu/planewave/rounded_units.h"
 #ifdef ATV_HAS_CUDA
@@ -779,6 +780,59 @@ void bind_pw(nb::module_& m)
     bind_method<ATV::cuda::pw::PW>(m, "CudaPW");
 #endif
 
+    using ATV::cpu::pw::ProjectedBands;
+    using ATV::cpu::pw::ProjectedBandsResult;
+    nb::class_<ProjectedBandsResult>(m, "ProjectedBandsResult",
+                                     "Global-axis orbital weights and site electron populations on the SCF mesh.")
+        .def_ro("energy_ha", &ProjectedBandsResult::energy_ha)
+        .def_ro("e_entropy_ha", &ProjectedBandsResult::e_entropy_ha)
+        .def_ro("scf_converged", &ProjectedBandsResult::scf_converged)
+        .def_ro("kfrac", &ProjectedBandsResult::kfrac)
+        .def_ro("k_weights", &ProjectedBandsResult::k_weights)
+        .def_ro("spins", &ProjectedBandsResult::spins)
+        .def_ro("atom_indices", &ProjectedBandsResult::atom_indices)
+        .def_ro("atomic_numbers", &ProjectedBandsResult::atomic_numbers)
+        .def_ro("radial_ordinals", &ProjectedBandsResult::radial_ordinals)
+        .def_ro("angular_momenta", &ProjectedBandsResult::angular_momenta)
+        .def_ro("harmonics", &ProjectedBandsResult::harmonics)
+        .def_ro("band_counts", &ProjectedBandsResult::band_counts)
+        .def_prop_ro(
+            "eigenvalues_ha",
+            [](const ProjectedBandsResult& result) {
+                const auto& x = result.eigenvalues_ha;
+                return to_owned_array<nb::ndarray<nb::numpy, const double, nb::ndim<3>>>(
+                    std::span(x.data(), x.size()), {x.shape()[0], x.shape()[1], x.shape()[2]});
+            },
+            nb::rv_policy::move, "Band energies [Ha] by spin, k and band. Absent bands are NaN.")
+        .def_prop_ro(
+            "occupations",
+            [](const ProjectedBandsResult& result) {
+                const auto& x = result.occupations;
+                return to_owned_array<nb::ndarray<nb::numpy, const double, nb::ndim<3>>>(
+                    std::span(x.data(), x.size()), {x.shape()[0], x.shape()[1], x.shape()[2]});
+            },
+            nb::rv_policy::move, "Signed occupations including spin degeneracy, before k weighting.")
+        .def_prop_ro(
+            "weights",
+            [](const ProjectedBandsResult& result) {
+                const auto& x = result.weights;
+                return to_owned_array<nb::ndarray<nb::numpy, const double, nb::ndim<4>>>(
+                    std::span(x.data(), x.size()), {x.shape()[0], x.shape()[1], x.shape()[2], x.shape()[3]});
+            },
+            nb::rv_policy::move, "Squared projections by spin, k, band and orbital.")
+        .def_prop_ro(
+            "populations",
+            [](const ProjectedBandsResult& result) {
+                const auto& x = result.populations;
+                return to_owned_array<nb::ndarray<nb::numpy, const double, nb::ndim<2>>>(std::span(x.data(), x.size()),
+                                                                                         {x.shape()[0], x.shape()[1]});
+            },
+            nb::rv_policy::move, "Projected electrons by spin and Frame row.");
+    nb::class_<ProjectedBands>(m, "ProjectedBands", "Symmetric Löwdin projection onto norm-conserving atomic orbitals.")
+        .def(nb::init<>())
+        .def("compute", compute_spectrum<ProjectedBands>, nb::arg("method"), nb::arg("frame"),
+             "Converge PW and project its final bands. Energy includes the entropy term, both in Ha.");
+
     using ATV::cpu::pw::BandsResult;
     nb::class_<BandsResult>(m, "BandsResult",
                             "Path eigenvalues [Ry] indexed by k point and "
@@ -885,7 +939,7 @@ void bind_pw(nb::module_& m)
                            "Sternheimer phonons at fractional q for fixed occupations. "
                            "Direct finite q requires LDA. GGA is available at Gamma and folded q. "
                            "For folded q, set the mesh, grid and spin multiplicity for the supercell. "
-                           "Gamma also accepts restricted Gaussian and MP1 smearing.")
+                           "Gamma also accepts restricted Gaussian and MP orders 1–3.")
         .def(nb::init<>())
         .def("set_q", &DfptPhonon::set_q, nb::arg("q_frac"),
              "Set three finite fractional reciprocal coordinates of the input cell. "
@@ -915,7 +969,7 @@ void bind_pw(nb::module_& m)
                     (method.spin_polarized() && method.smearing() != Smearing::none))
                 {
                     throw std::invalid_argument("Python Gamma DFPT requires fixed occupations or "
-                                                "restricted Gaussian or Methfessel-Paxton order 1");
+                                                "restricted Gaussian or Methfessel-Paxton orders 1–3");
                 }
                 auto fref = borrow_molpy_frame(frame_obj);
                 const auto work = periodic_frame(*fref);
@@ -926,8 +980,10 @@ void bind_pw(nb::module_& m)
             "Run ground-state SCF and all displacement responses without modifying "
             "the periodic Frame. Folded cells repeat atoms.pw_species for each image. "
             "Grimme D2 raises ValueError at every q because its force constants are unavailable. "
-            "For restricted Gaussian or MP1 "
-            "converge method.set_extra_bands. "
+            "For restricted Gaussian or MP orders 1–3, "
+            "converge method.set_extra_bands. If the frozen eigenpair checks fail, "
+            "compute raises RuntimeError before response iteration and returns no flags. "
+            "set_cg controls only the response solves. "
             "No acoustic sum rule is imposed. Check both convergence flags "
             "before using the result.");
 #else

@@ -412,14 +412,14 @@ void Pcm::prepare(const std::vector<native::Shell>& shells, const xt::xtensor<do
     const int nt = n_tesserae();
     // One contiguous column per surface charge for both BLAS contractions.
 #pragma omp parallel
-    {
+    { // NOLINT(openmp-exception-escape): only running out of memory throws here
         xt::xtensor<double, 2> cart;
         if (c2s.size() != 0)
             cart = xt::zeros<double>({shells.size(), shells.size()});
         double buf[kMaxNCart * kMaxNCart];
 #pragma omp for schedule(static)
         for (int k = 0; k < nt; ++k)
-        {
+        { // NOLINT(openmp-exception-escape): only running out of memory throws here
             const auto ku = static_cast<std::size_t>(k);
             double* column = V_unit_.data() + ku * n * n;
             double* V = c2s.size() == 0 ? column : cart.data();

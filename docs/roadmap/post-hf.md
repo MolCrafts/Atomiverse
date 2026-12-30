@@ -20,11 +20,12 @@ non-converged reference. Legend: [Roadmap index](index.md).
 | RI-MP2 | ✓ | ○ | Closed-shell RHF with RI-J or RI-JK, def2-universal-jkfit and optional frozen core. Five energies pinned to PySCF DFRMP2. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/ri-mp2) All-electron RI-UMP2 reuses the UHF fit. OH and O₂ match PySCF 2.15.1 DFUMP2 in spherical def2-SVP within 1e-8 Ha for the reference, both spin contributions, correlation and total (JK and an OH J-only control). [evidence](../../python/tests/test_ri_ump2.py) |
 | SCS-MP2 / SOS-MP2 | ✓ | ✓ | `MP2::set_spin_scaling(opposite, same)`; CUDA canonical RHF energy, SCS water external pins and spin-channel kernel checks. SCS is (1.2, 1/3), SOS (1.3, 0), also in Python. PySCF water pins within 1e-8 Ha. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/mp2) |
 | RMP2 / UMP2 analytic gradient | ✓ | ○ | Lagrangian + Z-vector |
-| ROMP2 gradient | ○ | ○ | |
+| Occupied Slater geminal and Yukawa matrix elements | ✓ | ○ | F12Pairs on molecular RHF. Spherical def2-SVP water direct and exchange matrices match independent pins at 1e-10, isolated pair terms at 1e-9 Ha. Excludes full MP2-F12. [evidence](../../python/tests/test_f12.py) |
+| ROMP2 gradient | ✓ | ○ | [evidence](../../python/tests/test_hf_bindings.py) |
 | Canonical MP2 reduced densities | ✓ | ○ | Unrelaxed molecular RHF and UHF one- and two-particle AO energy densities. See the [pair trace convention](../tutorial/methods/scf-mp2.md#unrelaxed-mp2-densities). [evidence](../../python/tests/test_mp2_density.py) |
 | MP2 Hessian | ✓ | ○ | Cartesian all-electron RHF-MP2. Hessian<MP2<RHF>> and Python scf.MP2Hessian differentiate analytic forces at ±0.0001 Bohr. Water and distorted water in STO-3G and 6-31G match PySCF 2.15.1 within 1e-5 Ha/Bohr² per element. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/mp2) Hessian<MP2<UHF>> and the same Python entry point use both central spin densities for the displaced solves. All Cartesian STO-3G entries for the OH and H₂O⁺ doublets agree with PySCF 2.15.1 within 1e-5 Ha/Bohr². [evidence](../../python/tests/test_hf_bindings.py) |
 | RMP3 | ✓ | ○ | Closed-shell. The [scientific benchmark](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/benchmarks/scf/bench_rmp3.py) compares the public CPU entry `scf.MP3(rhf).calc_energy(frame)` against PySCF RHF and NumPy spatial MP3 diagrams on single and eight-water STO-3G systems. |
-| RMP4(SDTQ) | ✓ | ○ | Closed-shell |
+| RMP4(SDTQ) | ✓ | ○ | Closed-shell Canonical atv.scf.MP4(rhf) with optional frozen orbitals. All four channels on water in STO-3G agree with the PySCF 2.15.1 determinant Hamiltonian recurrence within 1e-8 Ha. [evidence](../../python/tests/test_hf_bindings.py) |
 | Local / DLPNO / F12 MP2 | ○ | ○ | |
 
 ## 2. Configuration interaction
@@ -50,7 +51,7 @@ CIS excitation energies live under
 | CCSD nuclear gradient | ✓ | ○ | FD of CCSD energy (no Lagrangian/Z-vector) |
 | CCSD one- and two-body densities | ✓ | ○ | [evidence](../../python/tests/test_ccsd_density.py) |
 | CCSD(T) gradient / CCSD Hessian | ○ | ○ | |
-| Open-shell / DF / F12 / local CC | ◐ | ○ | [evidence](../../python/tests/test_local_cc.py) |
+| Open-shell / DF / F12 / local CC | ◐ | ○ | [evidence](../../python/tests/test_local_cc.py) Local CC covers restricted pair domains. Molecular all-electron DF-UCCSD uses the UHF JK fit. F12 remains open. [evidence](../../python/tests/test_df_uccsd.py) |
 
 ## 4. Multireference
 
@@ -63,3 +64,4 @@ CIS excitation energies live under
 | State-averaged CAS / RAS / GAS / DMRG | ◐ | ○ | State-averaged CASSCF on closed-shell RHF with weighted lowest Ms=0 roots, root totals and ensemble density. RAS, GAS and DMRG remain open. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/multireference) |
 | CASPT2 / PC-NEVPT2 / QD-NEVPT2 | ◐ | ○ | [evidence](../../python/tests/test_qd_nevpt2.py) |
 | CASSCF analytic gradient | ✓ | ○ | Standalone single-root Cartesian RHF forces. PySCF 2.15.1 checks every component for H₂, water and H₁₂ within 1e-6 Ha/Bohr. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/multireference) |
+| CASCI analytic gradient | ✓ | ○ | Ground-state forces including canonical RHF response for isolated all-electron Cartesian bases. [evidence](../../python/tests/test_casci_gradient.py) |

@@ -544,7 +544,8 @@ void MeanFieldMethod<D>::cpmd_step_(Frame& frame, bool advance_electrons)
                                    n_radial_,
                                    n_angular_,
                                    /*dispersion=*/std::nullopt,
-                                   xc_functional_.get()};
+                                   xc_functional_.get(),
+                                   exact_exchange_};
     const RealMatrix empty;
     last_grad_ = gradient.compute_at_density(frame, ints, C_a, F_alpha_, restricted || !beta ? empty : beta->C(),
                                              restricted ? empty : F_beta_, e_total_);

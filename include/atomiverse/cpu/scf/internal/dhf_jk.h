@@ -1,4 +1,4 @@
-/// @brief Dirac–Coulomb contractions in the kinetically balanced basis.
+/// @brief Dirac–Coulomb and optional Gaunt contractions.
 #pragma once
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/complex_ghf.h"
@@ -30,7 +30,8 @@ inline void spinor_product(auto& out, const auto& a, const auto& b, char left = 
 class DhfJK
 {
   public:
-    DhfJK(const IntegralView& ints, ComplexMatrix u, bool with_ssss);
+    DhfJK(const IntegralView& ints, ComplexMatrix u, bool with_ssss, bool gaunt = false,
+          std::size_t cache_bytes = 512ULL * 1024 * 1024);
     ~DhfJK();
     /// Separate Hermitian Coulomb and exchange matrices for a four-component density.
     /// The next call overwrites both matrices.
@@ -53,6 +54,8 @@ class DhfJK
         std::vector<double> coefficients;
     };
     struct Bra;
+    struct Gaunt;
+    std::unique_ptr<Gaunt> gaunt_;
     void mixed_row(const Bra& bra, std::vector<Mixed>& row) const;
     void small_row(std::size_t index, std::vector<Small>& row) const;
     void small_pair();

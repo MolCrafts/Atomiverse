@@ -2,8 +2,8 @@
 /// @brief Dirac–Hartree–Fock for l ≤ 1.
 ///
 /// Point and Gaussian nuclei use (LL|LL), (SS|LL) and (SS|SS) by default.
-/// Disabling (SS|SS) omits it without a correction. Gaunt and Breit terms
-/// are excluded. The driver judges convergence.
+/// Disabling (SS|SS) omits it without a correction. Gaunt is optional.
+/// The driver judges convergence.
 
 #include "atomiverse/cpu/scf/internal/dhf.h"
 
@@ -26,7 +26,7 @@ using linalg::c_dagger_mul;
 using linalg::c_mul;
 
 DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::map<int, double>& exponents,
-                   bool check_gradient, bool with_ssss)
+                   bool check_gradient, bool with_ssss, bool gaunt)
     : measure_gradient(check_gradient)
 {
     IntegralWorkspace pack{frame, basis, charge, false};
@@ -74,7 +74,7 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::ma
     left.resize(occupied.shape());
     right.resize(occupied.shape());
     density();
-    jk = std::make_unique<DhfJK>(pack.view(), std::move(u), with_ssss);
+    jk = std::make_unique<DhfJK>(pack.view(), std::move(u), with_ssss, gaunt);
 }
 
 double DhfCycle::build_fock(const ComplexMatrix& density_matrix)

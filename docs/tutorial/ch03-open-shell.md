@@ -686,13 +686,34 @@ Frobenius norm of the unmixed virtual–occupied Fock block in Hartree,
 including negative-energy virtuals. The default `with_ssss=True` includes
 (LL|LL), (SS|LL) and (SS|SS) for either nuclear model. Setting it to
 `False` omits (SS|SS) from Coulomb and exchange without an energy correction.
-Both choices exclude Gaunt and Breit terms. There are no analytic forces.
+Either choice allows the optional Gaunt term. There are no analytic forces.
 
 `result.energy_ha` is the total energy in Hartree. On convergence, the
 Frame receives the same total in `energy` and `energy_electronic`.
 Use `electronic` for Å and eV or `electron` for Bohr and Hartree.
 If the iteration cap is reached without convergence, `calc_energy`
 raises `RuntimeError` and leaves the Frame energies unchanged.
+
+#### Magnetic interaction
+
+The Gaunt operator \(-\boldsymbol{\alpha}_1\cdot\boldsymbol{\alpha}_2/r_{12}\)
+adds instantaneous magnetic coupling between the two electron currents.
+It changes both direct and exchange terms at each SCF iteration. The
+retardation part of the Breit interaction is omitted. To measure the
+energy change for the HCl geometry above, use the same basis and nuclear
+model for both solves.
+
+```python
+coulomb = dhf.energy()
+dhf.set_gaunt(True)
+magnetic = dhf.calc_energy(frame).energy_ha
+print(magnetic - coulomb)  # Hartree
+dhf.set_gaunt(False)
+```
+
+The read-only property `dhf.gaunt` defaults to `False`. Change it between
+solves with `set_gaunt`. Each solve starts from the core guess. Changing
+the setting leaves the last energy and the Frame untouched.
 
 ### When the extra freedom matters
 

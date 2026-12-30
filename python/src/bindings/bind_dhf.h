@@ -34,6 +34,9 @@ inline void bind_dhf(nb::module_& m)
         .def_prop_ro("nuclear_exponents", &DHF::nuclear_exponents)
         .def_prop_ro("with_ssss", &DHF::with_ssss)
         .def_prop_ro("residual", &DHF::residual)
+        .def_prop_ro("gaunt", &DHF::gaunt, "Whether the next solve includes the Gaunt interaction (default False).")
+        .def("set_gaunt", &DHF::set_gaunt, nb::arg("enabled"),
+             "Toggle instantaneous magnetic direct and exchange terms between solves. The last energy is retained.")
         .def("energy", &DHF::energy, "Last total energy in Hartree.")
         .def(
             "calc_energy",
