@@ -38,7 +38,7 @@ class DhfCycle
     DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::map<int, double>& exponents,
              bool check_gradient, bool gaunt = false);
 
-    /// @brief `J and K` and `energy_elec` + `energy_tot` for the
+    /// @brief Build J and K and evaluate the total energy for the
     ///        current density. Stores the total energy [Hartree].
     void fock();
 

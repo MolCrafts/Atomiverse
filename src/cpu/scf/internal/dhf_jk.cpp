@@ -16,8 +16,10 @@ namespace
 {
 using C = std::complex<double>;
 using Matrix = ComplexMatrix;
+using dhf_pair::product_bound;
+using dhf_pair::scale;
+using dhf_pair::shifted;
 using linalg::c_mul;
-using namespace dhf_pair;
 
 struct GradientPair
 {
