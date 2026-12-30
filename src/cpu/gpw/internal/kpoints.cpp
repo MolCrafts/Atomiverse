@@ -1181,30 +1181,41 @@ void collocate_density_k(const KpointBasisGrid& kbg, int ik, const CplxMatrix& P
             const int n = static_cast<int>(panel.active.size());
             if (n == 0)
                 continue;
-            work.matrix.resize(panel.active.size() * panel.active.size());
-            // Re(chi^T P conj(chi)) = X^T [[Re P, Im P], [-Im P, Re P]] X.
-            // BLAS reads the row-major block as its transpose.
-            for (int j = 0; j < n; ++j)
+            // For X = [Re chi; Im chi], Re(chi^T P conj(chi)) = X^T M X
+            // with M = [[Re P, Im P], [-Im P, Re P]]. Hermitian P makes M
+            // symmetric. Pack each diagonal block and double its cross terms
+            // with earlier blocks. This halves the leading GEMM cost and
+            // bounds the packed matrix by block * n doubles per worker.
+            constexpr int block = 48;
+            work.matrix.resize(panel.active.size() * std::min(n, block));
+            for (int first = 0; first < n; first += block)
             {
-                const Cplx* row = &P_k(panel.active[j], 0);
-                double* dst = work.matrix.data() + static_cast<std::size_t>(j) * n;
-                if (j < panel.nr)
+                const int end = std::min(n, first + block);
+                const int rows = end - first;
+                const int split = std::clamp(panel.nr, first, end);
+                for (int j = 0; j < end; ++j)
                 {
-                    for (int i = 0; i < panel.nr; ++i)
-                        dst[i] = row[panel.active[i]].real();
-                    for (int i = panel.nr; i < n; ++i)
-                        dst[i] = row[panel.active[i]].imag();
+                    const double scale = j < first ? 2.0 : 1.0;
+                    const Cplx* row = &P_k(panel.active[j], 0);
+                    double* dst = work.matrix.data() + static_cast<std::size_t>(j) * rows;
+                    if (j < panel.nr)
+                    {
+                        for (int i = first; i < split; ++i)
+                            dst[i - first] = scale * row[panel.active[i]].real();
+                        for (int i = split; i < end; ++i)
+                            dst[i - first] = scale * row[panel.active[i]].imag();
+                    }
+                    else
+                    {
+                        for (int i = first; i < split; ++i)
+                            dst[i - first] = -scale * row[panel.active[i]].imag();
+                        for (int i = split; i < end; ++i)
+                            dst[i - first] = scale * row[panel.active[i]].real();
+                    }
                 }
-                else
-                {
-                    for (int i = 0; i < panel.nr; ++i)
-                        dst[i] = -row[panel.active[i]].imag();
-                    for (int i = panel.nr; i < n; ++i)
-                        dst[i] = row[panel.active[i]].real();
-                }
+                linalg::internal::gemm('N', 'N', rows, count, end, 1, work.matrix.data(), rows, panel.x.data(), n, 0,
+                                       work.y.data() + first, n);
             }
-            linalg::internal::gemm('N', 'N', n, count, n, 1, work.matrix.data(), n, panel.x.data(), n, 0, work.y.data(),
-                                   n);
             for (int g = 0; g < count; ++g)
             {
                 double acc = 0;

@@ -416,6 +416,27 @@ TEST(Kpoints, CollocateDensityKMatchesDenseAlgebraAtOneAndEightThreads)
     }
 }
 
+TEST(Kpoints, CollocateDensityKCountsCrossTermsAcrossRealAndImaginaryBlocks)
+{
+    // P = c c^H with c = (1, ..., 1, i). The last basis value is 1+2i,
+    // so chi^T c = 66(1+i) + i(1+2i) = 64+67i.
+    constexpr int nb = 67;
+    KpointBasisGrid grid;
+    grid.nb = nb;
+    grid.npts = 1;
+    grid.chi = {std::vector<Cplx>(nb, Cplx(1, 1))};
+    grid.chi[0].back() = Cplx(1, 2);
+    CplxMatrix P = xt::ones<Cplx>({nb, nb});
+    for (int u = 0; u < nb - 1; ++u)
+    {
+        P(u, nb - 1) = Cplx(0, -1);
+        P(nb - 1, u) = Cplx(0, 1);
+    }
+    std::vector<double> rho(1);
+    collocate_density_k(grid, 0, P, 1.0, rho);
+    EXPECT_DOUBLE_EQ(rho[0], 64 * 64 + 67 * 67);
+}
+
 TEST(Kpoints, IntegratePotentialKMatchesDenseAlgebraAtOneAndEightThreads)
 {
     const thr::WidthRestorer restorer;
