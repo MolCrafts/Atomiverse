@@ -52,7 +52,7 @@ class GksCycle
     XCGridBasis ao_;
     std::vector<Workspace> workers_;
     Fields pauli_, cart_, potential_;
-    std::vector<double> transform_work_;
+    RealMatrix transform_work_;
     GksResult result_;
 
     ComplexMatrix x_, h_, f_, tmp_, projector_, next_;

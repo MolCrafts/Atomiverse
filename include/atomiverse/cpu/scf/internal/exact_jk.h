@@ -54,6 +54,10 @@ class ExactJK
     void prepare(const IntegralView& ints, double memory_mb = 4000.0, bool mpi = false, double omega = 0.0,
                  double threshold = 1e-13, bool reserve_lr_cache = false);
 
+    /// Reserve packing and reduction storage after prepare() for repeated
+    /// multi-J contractions with the current OpenMP thread limit.
+    void reserve_contraction(std::size_t nj, std::size_t nk);
+
     /// Contract every request in one integral pass. Inputs and outputs are in
     /// the working AO basis, including spherical AOs.
     // Opt-in diagnostic counters for the complete-call benchmark, never SCF
@@ -179,16 +183,19 @@ class ExactJK
     mutable std::vector<QuartetRow> quartet_rows_;
     mutable std::vector<unsigned char> quartet_ready_;
     void prepare_direct(double available_bytes);
-    void configure_direct(int mj, int mk) const;
-    void compute_direct(std::span<const JKRequest> requests, std::span<const double* const> pj,
-                        std::span<const double* const> pk, Profile* profile) const;
-    mutable RealMatrix direct_matrix_;
-    mutable std::vector<double> transform_work_;
+    void configure_workers(int mj, int mk) const;
+    void compute_direct(std::span<const JKRequest> requests, Profile* profile) const;
     std::vector<int> block_ao_, shell_block_;
     std::vector<std::size_t> density_offsets_;
     std::vector<PairBucket> pair_buckets_;
     mutable std::vector<Worker> workers_;
-    mutable std::vector<double> tiled_pj_, tiled_pk_, direct_j_, direct_k_;
+    // Both routes pack the same channels, in AO or shell order respectively.
+    mutable std::vector<double> packed_j_, packed_k_, scales_;
+    mutable std::vector<std::vector<double>> partial_j_, partial_k_;
+    mutable std::vector<const double*> pj_, pk_;
+    mutable std::vector<RealMatrix> cartesian_;
+    mutable RealMatrix transform_work_, cartesian_output_;
+    mutable std::vector<double> direct_j_, direct_k_;
     mutable std::vector<double> shell_dj_, shell_dk_, block_dj_, block_dk_;
     mutable std::vector<std::array<int, 2>> direct_tasks_;
 
@@ -213,8 +220,7 @@ class ExactJK::CoulombStep
 
   private:
     ExactJK engine_;
-    RealMatrix j_, previous_, delta_, increment_, cart_;
-    std::vector<std::vector<double>> parts_, unused_exchange_;
+    RealMatrix j_, previous_, delta_, increment_;
 };
 
 } // namespace ATV::cpu::scf::internal

@@ -262,11 +262,23 @@ xdm = atv.scf.XDM(ks, a1=0.754, a2=1.102)
 print(xdm.basis, xdm.a1, xdm.a2)
 correction = xdm.calc_energy(frame)
 print(correction, xdm.atoms[0].volume, xdm.pair(0, 1).c6)
+forces = xdm.fixed_forces  # (N, 3), Ha/Bohr, in Frame order
+print(forces[0])  # explicit dispersion force on oxygen
 ```
 
 The return value is the dispersion correction alone in Hartree. The Frame
-retains its SCF energy. XDM keeps the RKS object alive and reads its latest
-result. Keep the geometry and atom order fixed between the SCF and XDM calls.
+retains its SCF energy and any force columns. XDM keeps the RKS object alive
+and reads its latest result. It checks that the unwrapped geometry and atom
+order match the RKS solve and rejects ghost atoms.
+
+The read-only property `fixed_forces` returns an independent copy of the
+forces from the last successful `calc_energy` call. Reading it before the
+first success raises `RuntimeError`. Each row is the negative derivative of
+the pair energy with respect to that atom's position, holding $C_6$, $C_8$,
+$C_{10}$ and the BJ radius fixed. These forces exclude the SCF forces and
+the response of the orbitals, density and Hirshfeld partition. Repeating
+the SCF solve at displaced positions changes those parameters, so the
+resulting energy differences measure a different derivative.
 
 To supply the reference at evaluation time, construct
 `xdm = atv.scf.XDM("STO-3G", 0.754, 1.102)` and call `xdm.calc_energy(frame, ks)`.
@@ -274,14 +286,14 @@ For a saved determinant, use `xdm.calc_energy(frame, occupied, energies)` with
 one column per doubly occupied spatial orbital and its energy in Hartree.
 Use the raw STO-3G contractions in Frame order, with O rows 1s, 2s, 2px,
 2py, 2pz and one H 1s row. Each column must be normalized and orthogonal
-to the others in the AO overlap metric.
+to the others in the AO overlap metric. The arrays carry no geometry.
+Supply the same coordinates and atom order used to generate them.
 
 The atomic snapshots give squared moments (`m1`, `m2`, `m3` in Bohr², Bohr⁴,
 Bohr⁶), volume and polarizability (`alpha`) in Bohr³ and population in
 electrons. Pair indices start at zero. Each pair reports `c6`, `c8`, `c10`
 in Ha Bohrⁿ and the damping `radius` in Bohr. Only distinct pairs contribute
-to the energy. The correction excludes density response and supplies no
-relaxed forces.
+to the energy and explicit forces.
 
 Hirshfeld partitioning uses natural cubic interpolation of $r^2 \rho^0$
 on a compact radial mesh. The H and O shell populations come from the

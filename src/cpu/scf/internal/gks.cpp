@@ -67,7 +67,7 @@ GksCycle::GksCycle(const Frame& frame, BasisSet basis, int charge, const Complex
     }
     if (ints_.spherical())
     {
-        transform_work_.resize(ints_.c2s.size());
+        transform_work_.resize({ints_.c2s.shape()[1], ints_.c2s.shape()[0]});
         for (auto& p : cart_)
             p.resize({static_cast<std::size_t>(nc), static_cast<std::size_t>(nc)});
         for (auto& p : potential_)
@@ -275,7 +275,7 @@ void GksCycle::integrate()
         }
         if (ints_.spherical())
         {
-            transform_ao_matrix(v, xt::transpose(ints_.c2s), potential_[k], transform_work_);
+            transform_ao_matrix(v, xt::transpose(ints_.c2s), transform_work_, potential_[k]);
         }
     }
 }
@@ -302,7 +302,7 @@ void GksCycle::fock()
     {
         for (int k = 0; k < 4; ++k)
         {
-            transform_ao_matrix(pauli_[k], ints_.c2s, cart_[k], transform_work_);
+            transform_ao_matrix(pauli_[k], ints_.c2s, transform_work_, cart_[k]);
         }
     }
     integrate();

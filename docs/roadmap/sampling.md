@@ -14,7 +14,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | NVT Metropolis with shifted PairLJCut | ✓ | ✓ | Single-atom translations on one rank or device. Metropolis replay with LAMMPS 20250722 energies. |
 | Translation rollback with shifted PairLJCut | ✓ | ✓ | Periodic images, energy, forces and virial after rejected neighbor rebuilds. See [`mc/metropolis/nvt_transaction`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/metropolis/nvt_transaction). |
 | NPT-MC | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/metropolis) |
-| GCMC (μVT) | ✓ | ○ | Single insertable species [record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/metropolis/gcmc_population.py) |
+| GCMC (μVT) | ✓ | ○ | Single insertable species [record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/metropolis/gcmc_population.py) One neutral guest species in an unbonded mixture [evidence](../../python/tests/test_mixture_gcmc.py) |
 | Continuous-time kMC | ✓ | ✓ | Direct scheduler, user-supplied rates, discrete-state model [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/kmc-clock-proof) Fixed StateTransitions and LinearEventSelector on CUDA, including absorbing states and independent chains |
 | Weighted mover composition | ✓ | ○ | One fixed-weight draw per trial, including nested selectors |
 | Local polymer rotations, pivot, reptation | ✓ | ○ | Tag-selected paths, ordinary reptation uses linear homopolymers (pivot geometry and acceptance) [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/polymer-pivot-proof) |
@@ -37,6 +37,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Python harmonic window for aligned RMSD | ✓ | ○ | Tagged reference Frame in Evaluate and MD. OpenMM pins. |
 | Umbrella (Dihedral) | ✓ | ✓ | `HarmonicBias` with signed OpenMM torsion pins including planar and branch-cut cases and analytic force and virial pins for optional periodic differences on CPU. [evidence](../../python/tests/test_bias.py) |
 | Umbrella (aligned RMSD) | ✓ | ✓ | Single rank, fixed reference tags and whole Cartesian coordinates. C++ `Evaluate` and sorted MD continuation report energy, forces and all six virial components. OpenMM pins in [`sampling/rmsd`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/rmsd). |
+| Flat-bottom and one-sided CV restraints | ✓ | ○ | [evidence](../../python/tests/test_flat_bottom_bias.py) |
 | Well-tempered metaD (1D) | ✓ | ○ | Single-rank Metadynamics1D with analytic distance pins for constant and well-tempered hills, energies and forces through Python and C++ MD. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/metadynamics) Tagged aligned RMSD has analytic pins for both height laws, energy, forces and all six virial components. [evidence](../../python/tests/test_bias.py) CPU periodic torsions include analytic force and virial pins. [evidence](../../python/tests/test_metadynamics_1d.py) |
 | REST2 solute tempering | ✓ | ○ | [evidence](../../tests/cpu/path/test_rest2.cpp) [evidence](../../python/tests/test_rest2.py) |
 | Multi-CV well-tempered metaD | ✓ | ○ | `Metadynamics` [evidence](../../python/tests/test_metadynamics.py) |
@@ -55,4 +56,4 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Widom insertion in LJ mixtures | ✓ | ○ | Explicit probe–host rows and per-site insertion energies, forces and weights on snapshots. [evidence](../../python/tests/test_widom.py) |
 | Bidirectional endpoint work records | ✓ | ✓ | Two fixed-topology Evaluate instances, signed work pinned to OpenMM Reference and the harmonic oscillator partition function |
 | Nonequilibrium switching work | ✓ | ○ | [evidence](../../python/tests/test_perturbation.py) |
-| MBAR / absolute solvation / BAR campaigns | ○ | ○ | |
+| MBAR / absolute solvation / BAR campaigns | ◐ | ○ | [evidence](../../python/tests/test_reduced_potentials.py) |

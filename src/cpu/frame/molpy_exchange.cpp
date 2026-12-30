@@ -230,10 +230,10 @@ Box import_box(const molrs::FrameRef& src, std::array<bool, 3> reflecting, const
     for (int d = 0; d < 3; ++d)
     {
         periodic[d] = source.pbc[d];
-        if (!periodic[d] && !reflecting[d] && !views.wall_axes[d] && !views.open_solute)
+        if (!periodic[d] && !reflecting[d] && !views.open_axes[d] && !views.open_solute)
         {
             throw std::runtime_error("cpu::from_molpy: a defined cell requires periodicity "
-                                     "or a confining wall on each axis");
+                                     "or a confining wall on each axis unless an evaluator supports open boundaries");
         }
         if (periodic[d] && reflecting[d])
             throw std::invalid_argument("FixWallReflect: make the wall axis nonperiodic");
@@ -703,10 +703,10 @@ Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile)
 
 Frame from_molpy_for_run(const molrs::FrameRef& src, std::string_view target_profile,
                          std::span<const std::string_view> elsewhere, std::array<bool, 3> reflecting,
-                         std::array<bool, 3> wall_axes)
+                         std::array<bool, 3> open_axes)
 {
     internal::AtomViews views;
-    views.wall_axes = wall_axes;
+    views.open_axes = open_axes;
     return internal::materialize(src, internal::EmptyHost::reject, {}, target_profile, elsewhere,
                                  internal::FixedAtoms::reject, internal::SpecialList::build, false, views, {},
                                  reflecting);

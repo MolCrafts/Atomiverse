@@ -435,8 +435,6 @@ TEST(ExactJK, ComputeExchangeOnlyMatchesLiteralSkewAndGeneralDensities)
     }
 }
 
-// One pass over several densities: J-only, scaled K-only and J+K requests
-// reproduce the literal contractions (cached and streamed, spherical d).
 TEST(CoulombStep, StepReusesOutputForCachedAndStreamedSphericalDensities)
 {
     internal::IntegralWorkspace ints(water(), BasisSet::Def2SVP, 0, true);
@@ -460,6 +458,8 @@ TEST(CoulombStep, StepReusesOutputForCachedAndStreamedSphericalDensities)
     }
 }
 
+// One pass over several densities: J-only, scaled K-only and J+K requests
+// reproduce the literal contractions (cached and streamed, spherical d).
 TEST(ExactJK, ComputeServesJOnlyScaledKOnlyAndJKRequests)
 {
     auto f = water();
@@ -486,13 +486,22 @@ TEST(ExactJK, ComputeServesJOnlyScaledKOnlyAndJKRequests)
     for (double mb : {4000.0, 0.0})
     {
         engine.prepare(ints.view(), mb);
-        RealMatrix Ja;
-        RealMatrix Kb;
-        RealMatrix Jc;
-        RealMatrix Kc;
+        engine.reserve_contraction(2, 2);
+        RealMatrix Ja = xt::zeros<double>({n, n});
+        RealMatrix Kb = xt::zeros<double>({n, n});
+        RealMatrix Jc = xt::zeros<double>({n, n});
+        RealMatrix Kc = xt::zeros<double>({n, n});
+        const auto* ja = Ja.data();
+        const auto* kb = Kb.data();
+        const auto* jc = Jc.data();
+        const auto* kc = Kc.data();
         const internal::JKRequest requests[] = {
             {&P0, &Ja, nullptr, 1.0, 0}, {&P1, nullptr, &Kb, -0.3, 1}, {&P2, &Jc, &Kc, 0.5, 2}};
         engine.compute(requests);
+        EXPECT_EQ(ja, Ja.data());
+        EXPECT_EQ(kb, Kb.data());
+        EXPECT_EQ(jc, Jc.data());
+        EXPECT_EQ(kc, Kc.data());
         expect_close(Ja, J0, 2e-10);
         expect_close(Kb, RealMatrix(-0.3 * K1), 2e-10);
         expect_close(Jc, J2, 2e-10);
@@ -500,6 +509,9 @@ TEST(ExactJK, ComputeServesJOnlyScaledKOnlyAndJKRequests)
 
         const internal::JKRequest mixed[] = {{&P0, &Ja, nullptr, 1.0, 0}, {&symmetric, &Jc, &Kc, 0.5, 1}};
         engine.compute(mixed);
+        EXPECT_EQ(ja, Ja.data());
+        EXPECT_EQ(jc, Jc.data());
+        EXPECT_EQ(kc, Kc.data());
         expect_close(Ja, J0, 2e-10);
         expect_close(Jc, Js, 2e-10);
         expect_close(Kc, RealMatrix(0.5 * Ks), 2e-10);

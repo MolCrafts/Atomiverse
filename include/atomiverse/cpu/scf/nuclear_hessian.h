@@ -29,7 +29,7 @@ vib::HessianResult central_difference_nuclear_hessian(Frame& reference,
                                                       const std::function<GradientResult(Frame&)>& forces_at);
 
 /// @brief Throw if a converged reference cannot support an analytic second
-///        derivative (SCF not converged, spherical AOs, or an ECP).
+///        derivative (unconverged SCF or an ECP).
 /// @param method_name Label interpolated into the message, e.g. "Hessian::run".
 /// @param converged Whether the reference SCF converged.
 /// @param stop_reason Driver stop reason when it did not.

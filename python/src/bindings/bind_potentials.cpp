@@ -48,6 +48,7 @@
 #ifdef ATV_HAS_KSPACE
 #include "atomiverse/core/pppm_accuracy.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/longrange/multilevel_summation.h"
 #include "atomiverse/cpu/longrange/pppm.h"
 #include "frame_guards.h"
 #include "lj_pme_params.h"
@@ -128,6 +129,21 @@ void bind_three_body_table(nb::module_& m)
         .def_prop_ro("neighbor_cutoff", &cpu::ThreeBodyTable::neighbor_cutoff)
         .def_prop_ro("device", [](const cpu::ThreeBodyTable&) { return "cpu"; });
 }
+
+#ifdef ATV_HAS_KSPACE
+void bind_multilevel_summation(nb::module_& m)
+{
+    using MSM = cpu::MultilevelSummation;
+    nb::class_<MSM>(m, "MultilevelSummation",
+                    "Open Coulomb sum for neutral point ions. Includes the short-range correction. "
+                    "Use Evaluate with an open orthorhombic cell and a NeighborList covering cutoff.")
+        .def(nb::init<double, std::array<int, 3>, int>(), nb::arg("cutoff"), nb::arg("mesh"), nb::arg("order") = 10)
+        .def_prop_ro(
+            "cutoff", [](const MSM& term) { return term.pair_cutoff(); }, "Split radius in run length units.")
+        .def_prop_ro("mesh", &MSM::mesh, "Finest power-of-two interval counts.")
+        .def_prop_ro("order", &MSM::order, "Interpolation order (4, 6, 8 or 10).");
+}
+#endif
 
 void bind_ewald_group_group(nb::module_& m)
 {
@@ -349,7 +365,7 @@ void bind_manybody_and_solvent(nb::module_& m)
     nb::class_<SW>(m, "StillingerWeber",
                    "Stillinger-Weber for Evaluate, MD and Phonon in metal units. Si treats all atoms as "
                    "silicon. GaN requires atomic_number 31 (Ga) or 7 (N) on every atom. "
-                   "Set threebody=False for the pair term alone. Phonon masses require Z=1..18.")
+                   "Set threebody=False for the pair term alone.")
         .def(
             "__init__",
             [](SW* self, const std::string& name, bool threebody) {
@@ -366,6 +382,18 @@ void bind_manybody_and_solvent(nb::module_& m)
         .def_prop_ro("neighbor_cutoff", &SW::neighbor_cutoff,
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const SW&) { return "cpu"; });
+    using D3 = cpu::DispersionD3;
+    nb::class_<D3>(m, "DispersionD3",
+                   "Two-body D3 for PBE with bj, zero, bjm or zerom damping. Use metal units, atomic_number "
+                   "and a half neighbor list on one rank. Both cutoffs are in angstrom. The list reach including "
+                   "skin must exceed cn_cutoff, where a pair counts toward coordination with zero response.")
+        .def(nb::init<std::string, const std::string&, double, double>(), nb::arg("damping") = "bj",
+             nb::arg("functional") = "pbe", nb::arg("cutoff") = 12., nb::arg("cn_cutoff") = 6.)
+        .def_prop_ro("damping", &D3::damping)
+        .def_prop_ro("functional", [](const D3&) { return D3::functional(); })
+        .def_prop_ro("cutoff", &D3::neighbor_cutoff)
+        .def_prop_ro("cn_cutoff", &D3::cn_cutoff)
+        .def_prop_ro("device", [](const D3&) { return "cpu"; });
     bind_rebo(m);
     nb::class_<cpu::AGNI>(m, "AGNI",
                           "Elemental AGNI force predictor for Evaluate and local MD in metal units. "
@@ -814,6 +842,22 @@ void bind_pairs(nb::module_& m)
         .def_prop_ro("cutoff", [](const cpu::PairLJSmooth& pair) { return pair.pair_cutoff(); })
         .def_prop_ro("energy_shift", &cpu::PairLJSmooth::energy_shift);
 
+    using SmoothMorse = cpu::PairMorseSmoothLinear;
+    nb::class_<SmoothMorse, cpu::Component>(
+        m, "PairMorseSmoothLinear",
+        "Morse well with its cutoff tangent subtracted, so both energy and force vanish at cutoff. "
+        "Supply D >= 0 in energy, alpha > 0 in inverse length and positive r0 and cutoff in length. "
+        "Alternatively supply every unordered zero-based type pair as (D, alpha, r0[, cutoff]). "
+        "Register a NeighborList covering the largest cutoff. Special weights in [0,1] scale "
+        "1-2, 1-3 and 1-4 pairs. Coincident sites with nonzero weight and depth raise RuntimeError.")
+        .def(nb::init<double, double, double, double, Weights>(), nb::arg("D"), nb::arg("alpha"), nb::arg("r0"),
+             nb::arg("cutoff"), nb::arg("special") = Weights{1, 1, 1})
+        .def(nb::init<const std::map<std::pair<int, int>, std::vector<double>>&, double, Weights>(), nb::arg("coeffs"),
+             nb::arg("cutoff"), nb::arg("special") = Weights{1, 1, 1})
+        .def_prop_ro("coeffs", &SmoothMorse::coeffs, "Copy of the rows with resolved cutoffs, uniform at (0,0).")
+        .def_prop_ro("special", &SmoothMorse::special, "Weights for 1-2, 1-3 and 1-4 pairs.")
+        .def_prop_ro("cutoff", &SmoothMorse::pair_cutoff, "Largest interaction radius in run length units.");
+
     nb::class_<cpu::PairBornGauss, cpu::Component>(
         m, "PairBornGauss",
         "Bomont–Bretonnet A0 exp(-alpha r) - A1 exp(-beta (r-r0)^2). "
@@ -860,6 +904,18 @@ void bind_pairs(nb::module_& m)
             "cutoff", [](const Table& p) { return p.pair_cutoff(); },
             "Largest interaction radius in run length units.");
 
+    using Density = cpu::PairLocalDensity;
+    nb::class_<Density, cpu::Component>(
+        m, "PairLocalDensity",
+        "Local execution with a covering NeighborList. Each window is (inner, outer, center_types, "
+        "neighbor_types, rho_min, rho_max, energies). Use run lengths and energies, dimensionless "
+        "density bounds and uniformly spaced samples with flat endpoint tangents.")
+        .def(nb::init<std::vector<Density::Window>>(), nb::arg("windows"))
+        .def_prop_ro("windows", &Density::windows, "Input windows in channel order.")
+        .def_prop_ro(
+            "cutoff", [](const Density& p) { return p.pair_cutoff(); }, "Largest outer length before skin.")
+        .def_prop_ro("channel_energies", &Density::channel_energies, "Last site sums in run energy units.");
+
     using E3B = cpu::PairE3B;
     nb::class_<E3B>(
         m, "PairE3B",
@@ -905,9 +961,12 @@ void bind_pairs(nb::module_& m)
         .def_prop_ro("coul_energy", &LongWater::coul_energy, "Last screened energy in run units.");
 #ifdef ATV_HAS_KSPACE
     nb::class_<cpu::KSpacePPPM>(m, "KSpacePPPMTip4p",
-                                "Local periodic ik mesh. Copies site geometry and splitting from pair.")
-        .def(nb::init<const LongWater&, std::array<int, 3>, int>(), nb::arg("pair"), nb::arg("mesh"),
-             nb::arg("order") = 5);
+                                "Local ik mesh using geometry and splitting from pair. For a neutral "
+                                "orthorhombic film periodic in xy and open in z, set slab_factor > 1 "
+                                "and include the padding in mesh[2]. Slab stress is unsupported.")
+        .def(nb::init<const LongWater&, std::array<int, 3>, int, std::optional<double>>(), nb::arg("pair"),
+             nb::arg("mesh"), nb::arg("order") = 5, nb::arg("slab_factor") = nb::none())
+        .def_prop_ro("slab_factor", &cpu::KSpacePPPM::slab_factor, "Reciprocal z multiplier or None for 3D.");
 #endif
     using Dipole = cpu::PairLJDipoleCut;
     nb::class_<Dipole>(
@@ -1436,6 +1495,8 @@ void bind_coulomb(nb::module_& m)
 void bind_long_range(nb::module_& m)
 {
 #ifdef ATV_HAS_KSPACE
+    bind_multilevel_summation(m);
+
     using longrange::LJMix;
     using longrange::LJPart;
     nb::enum_<LJMix>(m, "LJMix", "Sigma mixing rule for missing cross rows.")
@@ -1643,28 +1704,39 @@ void bind_long_range(nb::module_& m)
              "and dimensionless reciprocal Gaussian tail threshold.")
         .def_prop_ro("device", [](const cpu::Ewald2D&) { return "cpu"; });
 
+    const auto set_slab_factor = [](cpu::task::KSpaceEwaldParams& p, std::optional<double> factor) {
+        cpu::KSpaceEwald{p.alpha, p.accuracy}.set_slab_factor(factor);
+        p.slab_factor = factor;
+    };
     nb::class_<cpu::task::KSpaceEwaldParams>(m, "KSpaceEwald",
                                              "Reciprocal-space half of an Ewald split evaluated as the direct "
                                              "k-space sum, conducting (tinfoil) boundary: E = coulomb (2 pi / V) "
                                              "sum_{k != 0} exp(-k^2 / 4 alpha^2) / k^2 |S(k)|^2 plus the self and "
                                              "net-charge terms. O(N k) and FFT-free, so it exists in every build; "
-                                             "it also supplies the curvature the configurational temperature needs "
+                                             "in 3D it supplies the curvature the configurational temperature needs "
                                              "(KSpacePME and KSpacePPPM do not). Install it with CoulLong at the "
                                              "SAME alpha. It is not carried by the MPI task wire.")
         .def(
             "__init__",
-            [](cpu::task::KSpaceEwaldParams* p, double alpha, double accuracy) {
+            [set_slab_factor](cpu::task::KSpaceEwaldParams* p, double alpha, double accuracy,
+                              std::optional<double> slab_factor) {
                 if (!(alpha > 0.0))
                     throw nb::value_error("KSpaceEwald: alpha must be > 0");
                 if (!(accuracy > 0.0 && accuracy < 1.0))
                     throw nb::value_error("KSpaceEwald: accuracy must be in (0, 1)");
-                new (p) cpu::task::KSpaceEwaldParams{alpha, accuracy};
+                cpu::task::KSpaceEwaldParams params{alpha, accuracy};
+                set_slab_factor(params, slab_factor);
+                new (p) cpu::task::KSpaceEwaldParams(params);
             },
-            nb::arg("alpha"), nb::arg("accuracy") = 1e-5,
+            nb::arg("alpha"), nb::arg("accuracy") = 1e-5, nb::kw_only(), nb::arg("slab_factor") = nb::none(),
             "Construct with alpha [1/length], which must equal the CoulLong "
             "alpha, and the relative accuracy that sets the spherical "
             "reciprocal cutoff |k| <= 2 alpha sqrt(-ln accuracy) (default "
-            "1e-5).")
+            "1e-5). Set slab_factor > 1 for an orthorhombic cell with periodic x,y and open z. "
+            "None selects fully periodic 3D.")
+        .def("set_slab_factor", set_slab_factor, nb::arg("factor").none(),
+             "Set a finite z padding factor above one or None for 3D. Applies to future registrations.")
+        .def_ro("slab_factor", &cpu::task::KSpaceEwaldParams::slab_factor, "Reciprocal height multiplier or None.")
         .def_static("recommend_alpha", &cpu::KSpaceEwald::recommend_alpha, nb::arg("cutoff"),
                     nb::arg("accuracy") = 1e-5,
                     "Heuristic alpha = (1.35 - 0.15 ln accuracy) / cutoff "
@@ -1762,6 +1834,15 @@ void bind_list_and_angles(nb::module_& m)
                                                   "K has energy units and C0, C1, C2 are dimensionless.")
         .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, std::vector<double>>(),
              nb::arg("K"), nb::arg("C0"), nb::arg("C1"), nb::arg("C2"));
+
+    nb::class_<cpu::AngleMM3, cpu::Component>(
+        m, "AngleMM3",
+        "MM3 bend with independent energy and force polynomials. Supply K (energy/rad², half factor included) "
+        "and theta0 (rad) per raw angle type. Forces are nonconservative with a sine floor of 0.001.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("theta0"))
+        .def_prop_ro("K", &cpu::AngleMM3::K,
+                     "Copy of the coefficients by raw type (energy/rad², half factor included).")
+        .def_prop_ro("theta0", &cpu::AngleMM3::theta0, "Copy of the equilibrium angles by raw type (rad).");
 
     nb::class_<cpu::AngleTable, cpu::Component>(m, "AngleTable",
                                                 "Tabulated bending for local Evaluate and MD. Supply one row per "

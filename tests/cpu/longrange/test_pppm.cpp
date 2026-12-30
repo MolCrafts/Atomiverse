@@ -388,8 +388,10 @@ TEST(Pppm, PppmSelectMeshArmRejectsMoreFftRanksThanProcesses)
 
 TEST(KSpacePPPM, ConstructorCopiesImplicitChargeMapAcrossMove)
 {
-    ATV::cpu::KSpacePPPM mesh(ATV::cpu::PairLJCutTip4pLong{1, 2, .15, .9572, 1.8, 1, 3, 5, 6, .4}, {16, 16, 16});
+    ATV::cpu::KSpacePPPM mesh(ATV::cpu::PairLJCutTip4pLong{1, 2, .15, .9572, 1.8, 1, 3, 5, 6, .4}, {16, 16, 16}, 5,
+                              2.5);
     ATV::cpu::KSpacePPPM moved(std::move(mesh));
+    EXPECT_EQ(moved.slab_factor(), 2.5);
     auto split = moved.long_range_contract();
     EXPECT_DOUBLE_EQ(split.alpha, .4);
     EXPECT_EQ(split.sites.oxygen, 1);
@@ -524,4 +526,81 @@ TEST(KSpacePPPM, LaunchRefreshesSelectionAndCorrectionsAfterMove)
     }
     solver.destroy({runtime, frame});
     EXPECT_EQ(solver.memory_bytes(), 0U);
+}
+
+TEST(KSpacePPPM, ConstructorRejectsInvalidSlabFactors)
+{
+    const cpu::PairLJCutTip4pLong pair{1, 2, .15, .9572, 1.8, 1, 3, 5, 6, .4};
+    for (double factor : {-1., 1., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_THROW(cpu::KSpacePPPM(pair, {16, 16, 48}, 5, factor), std::invalid_argument);
+}
+
+TEST(KSpacePPPM, BuildRequiresPeriodicPlaneAndOpenNormalForSlab)
+{
+    const cpu::PairLJCutTip4pLong pair{1, 2, .15, .9572, 1.8, 1, 3, 5, 6, .4};
+    cpu::KSpacePPPM mesh(pair, {16, 16, 48}, 5, 3.);
+    cpu::Context runtime;
+    cpu::Frame frame(3);
+    for (auto pbc : {std::array{true, true, true}, std::array{false, true, false}, std::array{true, false, false}})
+    {
+        frame.box = cpu::Box(Mat3::diagonal(16, 16, 16), pbc);
+        EXPECT_THROW(mesh.build({runtime, frame}), std::invalid_argument);
+    }
+    frame.box = cpu::Box(Mat3::diagonal(16, 16, 16), {true, true, false});
+    cpu::KSpacePPPM periodic(pair, {16, 16, 16});
+    EXPECT_FALSE(periodic.slab_factor());
+    EXPECT_THROW(periodic.build({runtime, frame}), std::invalid_argument);
+    mesh.build({runtime, frame});
+    frame.box = cpu::Box::cubic(16);
+    EXPECT_THROW(mesh.launch({runtime, frame}), std::invalid_argument);
+}
+
+TEST(KSpacePPPM, LaunchCorrectsNeutralSiteDipoleAfterCellRefresh)
+{
+    // One idealized water with q=(-1,1/2,1/2), z=(2,3,3).
+    // Compare with a periodic mesh on the already extended cell. The
+    // difference is the Yeh–Berkowitz term (JCP 111, 3155), D = 1-b.
+    const cpu::PairLJCutTip4pLong pair{1, 2, .15, .9572, 1.8, 1, 3, 5, 6, .4};
+    cpu::KSpacePPPM slab(pair, {16, 16, 48}, 5, 3.);
+    cpu::KSpacePPPM control(pair, {16, 16, 48});
+    cpu::Context runtime;
+    cpu::Frame frame(3);
+    frame.box = cpu::Box(Mat3::diagonal(16, 16, 16), {true, true, false});
+    for (int i = 0; i < 3; ++i)
+    {
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_type)[i] = i == 0 ? 1 : 2;
+        frame.span(kAtom_charge)[i] = i == 0 ? -1 : .5;
+        frame.span(kAtom_x)[i] = i;
+        frame.span(kAtom_y)[i] = 1;
+        frame.span(kAtom_z)[i] = i == 0 ? 2 : 3;
+    }
+    frame.rebuild_tag_index(0, 3);
+    slab.build({runtime, frame});
+    frame.box.scale_axis(2, 1.25);
+    const double volume = 3 * frame.box.volume();
+    const double dipole = 1 - .15 / (.9572 * std::cos(.9));
+    const double correction = 2 * units::pi * runtime.units.coulomb_constant() * dipole * dipole / volume;
+    zero_force_energy_stress(frame);
+    frame.meta.get(kEnergyPair) = 0;
+    slab.launch({runtime, frame, 0, 0, false, false});
+    const double energy = frame.meta.get(kEnergy);
+    EXPECT_DOUBLE_EQ(frame.meta.get(kEnergyPair), energy);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fz)[0], 0);
+    EXPECT_EQ(slab.lifecycle_stats().cell_refreshes, 1);
+    zero_force_energy_stress(frame);
+    slab.launch({runtime, frame});
+    EXPECT_NEAR(frame.meta.get(kEnergy), energy, 1e-13);
+    std::array<double, 3> normal{};
+    std::copy_n(frame.span(kAtom_fz).data(), 3, normal.begin());
+    frame.span(kAtom_charge)[1] = .51;
+    EXPECT_THROW(slab.launch({runtime, frame}), std::invalid_argument);
+    frame.span(kAtom_charge)[1] = .5;
+    frame.box = cpu::Box::orthorhombic(16, 16, 60);
+    control.build({runtime, frame});
+    zero_force_energy_stress(frame);
+    control.launch({runtime, frame});
+    EXPECT_NEAR(energy - frame.meta.get(kEnergy), correction, 1e-13);
+    for (int i = 0; i < 3; ++i)
+        EXPECT_NEAR(normal[i] - frame.span(kAtom_fz)[i], (i == 0 ? 2 : -1) * correction, 1e-13);
 }

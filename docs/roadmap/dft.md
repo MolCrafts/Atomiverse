@@ -298,6 +298,7 @@ Campaign `9d6af9a65069414b83d739d432387d79`; profile `linux-x86_64-cpu1-acceptan
 | ROKS analytic gradient | ✓ | ○ | [scf/roks][scf-roks], `roks-grad-o2-sto3g`: PySCF full gradient. Python ROKS.calc_forces: triplet O₂ LSDA against PySCF with full grid response [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/roks) |
 | RKS / UKS Hessian | ✓ | ○ | [scf/rks][scf-rks], [scf/uks][scf-uks]: `Hessian<Method>::run`, FD of analytic forces, PySCF FD-gradient pins (not full CPKS). Python `scf.Hessian(ks).run(frame)` supports both references. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rks) |
 | Molecular DFT+U / ΔSCF-DFT / GKS | ◐ | ○ | UKS ΔKS with frozen IMOM. Molecular DFT+U and GKS are open; periodic DFT+U is GPW (§4). [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/uks/delta-ks) GKS update superseding the open status above. CPU noncollinear molecular LSDA covers SCF and fixed-density energies, XC and effective potentials against PySCF 2.15.1. Other GKS functionals and gradients remain open. [evidence](../../python/tests/test_gks.py) |
+| Molecular PBE RKS Tkatchenko–Scheffler energy | ✓ | ○ | Isolated neutral H/C/O, STO-3G and Fine grid, post-SCF energy only. [evidence](../../python/tests/test_molecular_ts_rks.py) |
 | Molecular XDM H/O free atoms | ✓ | ○ | [evidence](../../python/tests/test_xdm.py) |
 | Python access to molecular TS volumes and forces with retained RHF | ✓ | ○ | [evidence](../../python/tests/test_tkatchenko_scheffler.py) |
 | Molecular D3(BJ) through Python Evaluate | ✓ | ○ | [evidence](../../python/tests/test_d3bj.py) |
@@ -327,7 +328,7 @@ Hand-coded; libxc is an optional test oracle only (`ATV_BUILD_XC_ORACLE`).
 | Other RSH / screened hybrids | ○ | ○ | |
 | B2PLYP | ✓ | ○ | [scf/rks][scf-rks], `b2plyp-h2o`: hybrid KS + scaled RMP2 energy via `RKS.b2plyp(frame)`. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rks) |
 | Other double hybrids | ○ | ○ | |
-| HF-3c / PBEh-3c / … | ◐ | ○ | [HF-3c molecular energies](../../python/tests/test_hf3c.py) with MINIX, D3(BJ), gCP and SRB on S22-4 and S22-8. Spherical def2-mSVP with automatic def2-ECP is available. PBEh-3c and the other composites remain open. [evidence](../../python/tests/test_scf.py) |
+| HF-3c / PBEh-3c / … | ◐ | ○ | [HF-3c molecular energies](../../python/tests/test_hf3c.py) with MINIX, D3(BJ), gCP and SRB on S22-4 and S22-8. [Standalone molecular gCP](../../python/tests/test_gcp.py) supplies energies and analytic forces for both fits. [Spherical def2-mSVP](../../python/tests/test_scf.py) includes automatic def2-ECP. Full PBEh-3c and the other composites remain open. |
 
 ## 3. Dispersion and nonlocal correlation
 
@@ -376,6 +377,7 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | PW PBE fixed empty-spin mesh energy and forces | ✓ | ○ | The 4.20 Å triplet H₂ mesh passes against a fully polarized QE 7.6 start on CPU. The original cold start misses both limits. No stress qualification. |
 | PW same-element species | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/same-element-species) |
 | Frozen GAPW one-center Hartree correction | ✓ | ○ | Projected Γ densities, [local energy and populations](../tutorial/ch09-gpw.md#frozen-gapw-one-center-electrostatics). [evidence](../../python/tests/test_gapw_augmentation.py) |
+| Frozen GAPW one-center PBE XC correction | ✓ | ○ | Restricted Γ projections, [local energies and primitive potentials](../tutorial/ch09-gpw.md#frozen-one-center-pbe-exchange-and-correlation). [evidence](../../python/tests/test_gapw_xc.py) |
 | PW BLYP RKS and UKS Fermi–Dirac stress | ✓ | ○ | Γ Si₂, magnetic skew H₃ and Si₃₂ against QE 7.6, including free energy, forces and all six analytic stress components. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/blyp) |
 | Periodic UMP2 / multi-k MP2 | ✓ | ○ | GPW PBE doubles at Γ and on a full three-point mesh agree with PySCF 2.15.1 within 1e-5 Ha per cell for H₃ (2α, 1β) and H₄. The unrestricted mesh reference uses the equivalent folded determinant. [evidence](../../python/tests/test_gpw.py) |
 | Periodic dRPA / URPA | ◐ | ○ | Restricted Γ PBE H₂, H₄ and water pinned to CP2K 2026.2 RI-RPA. URPA, multi-k and finite-q validation remains open. [evidence](../../python/tests/test_gpw.py) |
@@ -495,7 +497,7 @@ converged state. `GPWEvaluator` wraps it for the electronic propagators.
 | Multigrid collocation | ✓ | ◐ | [gpw/rks][gpw-rks], [gpw/uks][gpw-uks]; CUDA MG energy CPU-twin slice exists |
 | Metallic smearing | ✓ | ◐ | [pw/smearing][pw-smear], [gpw/rks][gpw-rks]; CUDA PW Γ fixed/FD restricted/collinear E/F/strain-FD stress passes; broader CUDA settings and CUDA GPW smearing are open. CPU PW LSDA MP1 with an empty minority seed passes QE 7.6 energy, forces, stress and both strain checks at .025 and .04 Ry on Γ and 2×2×2. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/empty-spin) CPU collinear PW MP1 with an empty spin seed matches QE 7.6 for PBE, PBEsol, RevPBE and RPBE on H at Γ (.04 Ry) and 2×2×2 (.025 and .04 Ry), plus PBE H₂ on 2×2×2 (.04 Ry). Stress remains numerical. At .002 Ry on 2×2×2 meshes, both direct SCF and final-band calculations reproduce the negative MP1 minority populations reported by QE 7.6 for PBE H, PBEsol H and PBE H₂. The signed MP1 force checks also pass on those three meshes. |
 | Bands / DOS post-process | ✓ | ○ | [PW Si₂ paths and meshes][pw-bands] (QE 7.6, fixed and FD, restricted and collinear), [gpw/bands-dos][gpw-bands] |
-| GPW bands / DOS | ✓ | ○ | Si and smeared Na₂ spectra match CP2K 2026.2. Na₂ paths and meshes use analytic local GTH at 150 and 600 Ry with EPS_DEFAULT 1e-7. Grid sampling misses the Na₂ spectral gates and is checked separately for 150 Ry energy stability. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/bands-dos) |
+| GPW bands / DOS | ✓ | ○ | Si and smeared Na₂ spectra match CP2K 2026.2. Na₂ paths and meshes use analytic local GTH at 150 and 600 Ry with EPS_DEFAULT 1e-7. Grid sampling misses the Na₂ spectral gates and is checked separately for 150 Ry energy stability. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/bands-dos) [evidence](../../python/tests/test_gpw.py) |
 
 ## 7. Validation gaps
 
