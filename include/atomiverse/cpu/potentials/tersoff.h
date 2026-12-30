@@ -47,9 +47,9 @@ class Tersoff : public Potential, public NeighborConsumer
         [[nodiscard]] std::pair<double, double> cutoff(double r) const;
         template <bool Derivatives>
         [[nodiscard]] std::pair<double, double> order(double zeta) const;
+        template <bool Derivatives>
+        [[nodiscard]] std::pair<double, double> angle(double cosine) const;
     };
-    template <bool Forces, bool Stress>
-    void evaluate(const LaunchContext& ctx) const;
     std::array<int, 119> index_{};
     int count_ = 0;
     std::vector<Triple> table_;

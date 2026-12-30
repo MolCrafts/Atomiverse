@@ -205,6 +205,26 @@ TEST(MolpyExchange, MaterializeOmitsOnlySpecialShellsForBondedForces)
     EXPECT_EQ(f.span(kAtom_bond_type)(0, 0), 5);
 }
 
+TEST(MolpyExchange, FromMolpyPreservesAngleOrderWithinEachCenter)
+{
+    using namespace ATV;
+    auto fr = tagged_chain();
+    column(*fr, "angles", "atomi", {3, 1, 0});
+    column(*fr, "angles", "atomj", {1, 0, 1});
+    column(*fr, "angles", "atomk", {0, 2, 3});
+    column(*fr, "angles", "type_id", {9, 7, 5});
+    const auto f = cpu::from_molpy(*fr);
+    ASSERT_TRUE(f.has_bonded());
+    ASSERT_EQ(f.span(kAtom_num_angle)[0], 1);
+    ASSERT_EQ(f.span(kAtom_num_angle)[1], 2);
+    EXPECT_EQ(f.span(kAtom_angle_type)(0, 0), 7);
+    EXPECT_EQ(f.span(kAtom_angle_type)(1, 0), 9);
+    EXPECT_EQ(f.span(kAtom_angle_type)(1, 1), 5);
+    const std::array<TagInt, 4> partners{17, 80, 80, 17};
+    for (int i = 0; i < 4; ++i)
+        EXPECT_EQ(f.span(kAtom_angle_atom)(1, i), partners[i]);
+}
+
 TEST(MolpyExchange, FromMolpyPreservesQuartetOrderWithinEachOwner)
 {
     using namespace ATV;

@@ -100,6 +100,9 @@ class MD : public Driver<ATV::md::Phase>
         if (n_steps < 0)
             throw std::invalid_argument("MD step budget must be nonnegative");
         setup_only_ = n_steps == 0;
+        // A borrowed integrator can change after an explicit build but before setup.
+        if (!this->plan_.slots.empty() && refresh_pressure_order_())
+            this->build();
         this->begin_run_(frame);
         // The state a later run continues from is always part of the result,
         // also where the caller's Frame had no such column (`Column::unset`).
@@ -368,6 +371,7 @@ class MD : public Driver<ATV::md::Phase>
 
     void install_defaults() override
     {
+        refresh_pressure_order_();
         const auto s = this->scan_pending_infra_();
 
         // Global scalar reduction (single-rank no-op). Same on().add path
@@ -390,6 +394,7 @@ class MD : public Driver<ATV::md::Phase>
     }
 
   private:
+    bool refresh_pressure_order_();
     void compile_schedule_(const Plan<cpu::Component>& schedule) override;
     std::vector<int> driven_types_;
     void prepare_adaptive_step_(cpu::Frame& frame);

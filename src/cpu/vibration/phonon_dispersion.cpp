@@ -12,12 +12,12 @@
 #include <string>
 #include <utility>
 
-#include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/internal/cartesian_hessian.h"
 #include "atomiverse/cpu/electronic/spectrum.h"
+#include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/vibration/atomic_masses.h"
 #include "atomiverse/cpu/vibration/internal/phonon_dimensions.h"
@@ -251,46 +251,24 @@ Matrix dynamical_matrix_q(Matrix D, const std::vector<double>& mass)
     return D;
 }
 
-/// @brief Eigenvalues of a Hermitian matrix via the real 2n embedding.
-///
-/// For \(H = A + iB\) (A symmetric, B skew), the real symmetric block matrix
-/// \(\begin{bmatrix}A & -B\\ B & A\end{bmatrix}\) has each eigenvalue of H
-/// with multiplicity two. Returns the unique eigenvalues (ascending), taking
-/// the even-index of the paired spectrum after sort.
-std::vector<double> hermitian_eigenvalues(const xt::xtensor<std::complex<double>, 2>& H)
+// JOBZ=N consumes D in place. Column-major interpretation transposes
+// the Hermitian matrix, preserving eigenvalues but conjugating modes.
+// ZHEEVD needs only N+1 complex, N real and one integer work entry here.
+std::vector<double> hermitian_eigenvalues(Matrix D)
 {
-    const int n = static_cast<int>(H.shape(0));
-    if (n == 0)
-        return {};
-    if (static_cast<int>(H.shape(1)) != n)
-        throw std::invalid_argument("hermitian_eigenvalues: matrix must be square");
-
-    xt::xtensor<double, 2> R = xt::zeros<double>({2 * n, 2 * n});
-    for (int i = 0; i < n; ++i)
-    {
-        for (int j = 0; j < n; ++j)
-        {
-            const double a = H(i, j).real();
-            const double b = H(i, j).imag();
-            // [ A, -B ; B, A ]
-            R(i, j) = a;
-            R(i, j + n) = -b;
-            R(i + n, j) = b;
-            R(i + n, j + n) = a;
-        }
-    }
-
-    auto [evals, evecs] = xt::linalg::eigh(R);
-    // Paired spectrum: after ascending sort, take every other value by
-    // averaging each consecutive pair (they should match to roundoff).
-    std::vector<double> lam(static_cast<std::size_t>(n));
-    for (int k = 0; k < n; ++k)
-    {
-        const double e0 = evals(2 * k);
-        const double e1 = evals(2 * k + 1);
-        lam[static_cast<std::size_t>(k)] = 0.5 * (e0 + e1);
-    }
-    return lam;
+    const int n = static_cast<int>(D.shape(0));
+    const int lwork = n + 1;
+    const int liwork = 1;
+    std::vector<std::complex<double>> work(lwork);
+    std::vector<double> rwork(n);
+    std::vector<double> values(n);
+    int iwork = 0;
+    int info = 0;
+    zheevd_("N", "L", &n, reinterpret_cast<double*>(D.data()), &n, values.data(),
+            reinterpret_cast<double*>(work.data()), &lwork, rwork.data(), &n, &iwork, &liwork, &info);
+    if (info != 0)
+        throw std::runtime_error("PhononDispersion: zheevd failed with info=" + std::to_string(info));
+    return values;
 }
 
 std::vector<double> lambdas_to_cm(const std::vector<double>& lambdas)
@@ -309,15 +287,8 @@ std::vector<double> lambdas_to_cm(const std::vector<double>& lambdas)
             w[k] = std::sqrt(lambda) * au2cm;
         }
     }
-    std::ranges::sort(w);
+    // Signed square root preserves ascending eigenvalue and column order.
     return w;
-}
-
-std::vector<double> omega_at_q(Matrix C, const std::vector<double>& mass)
-{
-    auto D = dynamical_matrix_q(std::move(C), mass);
-    auto lam = hermitian_eigenvalues(D);
-    return lambdas_to_cm(lam);
 }
 
 void validate_inputs(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit, int na, int nb, int nc)
@@ -483,7 +454,7 @@ void PhononDispersion::set_qfrac(std::vector<std::array<double, 3>> qfrac)
 void PhononDispersion::set_diamond_path(int n_seg) { qfrac_ = electronic::fcc_band_path(n_seg); }
 
 PhononDispersionResult PhononDispersion::compute(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit,
-                                                 int na, int nb, int nc, bool average_origins) const
+                                                 int na, int nb, int nc, bool average_origins, bool with_modes) const
 {
     validate_inputs(hessian_sc, unit, na, nb, nc);
     const int n_unit = unit.nlocal();
@@ -505,15 +476,67 @@ PhononDispersionResult PhononDispersion::compute(const xt::xtensor<double, 2>& h
     out.na = na;
     out.nb = nb;
     out.nc = nc;
-    out.frequencies_cm.reserve(out.qfrac.size());
+    const auto count = out.qfrac.size();
+    out.frequencies_cm.reserve(count);
+    if (with_modes)
+    {
+        const auto n = static_cast<std::size_t>(out.n_branches);
+        // The largest ZHEEVD workspace in eigh_hermitian is LRWORK = 2n² + 5n + 17.
+        if (n > (std::numeric_limits<int>::max() - 17) / (2 * n + 5) ||
+            count > std::numeric_limits<std::ptrdiff_t>::max() / sizeof(std::complex<double>) / n / n)
+            throw std::invalid_argument("PhononDispersion: mode arrays or eigensolver workspace exceed index range");
+        const std::array shape{count, n, n};
+        out.dynamical_matrices.emplace(shape);
+        out.normal_modes.emplace(shape);
+    }
 
     xt::xtensor<double, 2> averaged;
     const bool fold = average_origins && na * nb * nc > 1;
     if (fold)
         averaged = average_cell_origins(hessian_sc, n_unit, na, nb, nc);
     FourierSum sum{fold ? averaged : hessian_sc, unit, na, nb, nc, {}};
-    for (const auto& q : out.qfrac)
-        out.frequencies_cm.push_back(omega_at_q(sum.at(q), mass));
+    // Real force constants give D(-q) = conj(D(q)), so conjugating a whole
+    // eigenbasis preserves even degenerate subspaces. Solve once per exact
+    // pair and keep only its output index. Nearby q points remain distinct.
+    std::map<QPoint, std::size_t> solved;
+    for (std::size_t iq = 0; iq < count; ++iq)
+    {
+        const auto& q = out.qfrac[iq];
+        const QPoint opposite{-q[0], -q[1], -q[2]};
+        const auto [it, first] = solved.try_emplace(std::min(q, opposite), iq);
+        if (!first)
+        {
+            const auto source = it->second;
+            out.frequencies_cm.push_back(out.frequencies_cm[source]);
+            if (with_modes)
+            {
+                const bool reverse = q != out.qfrac[source];
+                const auto size = static_cast<std::size_t>(out.n_branches) * out.n_branches;
+                for (auto* data : {out.dynamical_matrices->data(), out.normal_modes->data()})
+                {
+                    const auto* begin = data + source * size;
+                    std::transform(begin, begin + size, data + iq * size,
+                                   [reverse](auto z) { return reverse ? std::conj(z) : z; });
+                }
+            }
+            continue;
+        }
+        auto D = dynamical_matrix_q(sum.at(q), mass);
+        std::vector<double> values;
+        if (with_modes)
+        {
+            Matrix vectors;
+            linalg::eigh_hermitian(D, values, vectors);
+            const auto offset = iq * D.size();
+            std::copy_n(D.data(), D.size(), out.dynamical_matrices->data() + offset);
+            std::copy_n(vectors.data(), vectors.size(), out.normal_modes->data() + offset);
+        }
+        else
+        {
+            values = hermitian_eigenvalues(std::move(D));
+        }
+        out.frequencies_cm.push_back(lambdas_to_cm(values));
+    }
     return out;
 }
 
@@ -534,7 +557,7 @@ std::vector<double> PhononDispersion::frequencies_at_q(const xt::xtensor<double,
     validate_inputs(hessian_sc, unit, na, nb, nc);
     const auto mass = masses_from_frame(unit);
     FourierSum sum{hessian_sc, unit, na, nb, nc, {}};
-    return omega_at_q(sum.at(q_frac), mass);
+    return lambdas_to_cm(hermitian_eigenvalues(dynamical_matrix_q(sum.at(q_frac), mass)));
 }
 
 std::vector<std::vector<double>> PhononDispersion::gamma_frequencies_cm(

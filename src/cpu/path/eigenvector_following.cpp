@@ -1,8 +1,8 @@
 #include "atomiverse/cpu/path/eigenvector_following.h"
 #include "atomiverse/cpu/component/optimizer.h"
 #include "atomiverse/cpu/driver/driver.h"
+#include "atomiverse/cpu/frame/internal/search_axes.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
-#include "atomiverse/cpu/minimize/internal/search_axes.h"
 #include "atomiverse/cpu/path/internal/eigenvector_following.h"
 #include <algorithm>
 #include <cblas.h>
@@ -337,7 +337,7 @@ BigInt EigenvectorFollowing::run(Frame& frame, BigInt max_iter, SaddleConverged&
 {
     if (&criterion.search != this)
         throw std::invalid_argument("SaddleConverged must observe this optimizer");
-    auto axes = cpu::minimizer::internal::free_axes(frame);
+    auto axes = cpu::internal::free_axes(frame);
     const size_t n = axes.size();
     if (n > std::numeric_limits<int>::max() / 34)
         throw std::length_error("Too many free axes for LAPACK");

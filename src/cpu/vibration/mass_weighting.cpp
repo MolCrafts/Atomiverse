@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -18,8 +19,8 @@ namespace ATV::cpu::vib
 void MassWeighting::launch(const cpu::LaunchContext& ctx)
 {
     const int n = ws_->n_atoms;
-    const int dim = 3 * n;
-    if (ctx.step < BigInt{2} * dim)
+    const int dim = ws_->dimension();
+    if (ctx.step < ws_->final_step())
         return; // not the finalize pass yet.
 
     const auto& source = ctx.runtime.units.physical();
@@ -46,13 +47,23 @@ void MassWeighting::launch(const cpu::LaunchContext& ctx)
         weights[offset + 2] = weight;
     }
 
+    // Sorted mobile offsets satisfy mobile[i] >= i, so gathering in place
+    // never overwrites a factor that a later coordinate still needs.
+    for (std::size_t i = 0; i < ws_->mobile.size(); ++i)
+        weights[i] = weights[ws_->mobile[i]];
+
     // Keep the Cartesian Hessian in eV/Angstrom^2 for HessianResult.
     constexpr double unit_conv = nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2;
     for (int ic = 0; ic < dim; ++ic)
     {
         const double wi = weights[ic];
         for (int jc = 0; jc < dim; ++jc)
-            ws_->hessian_mw(ic, jc) = ws_->hessian(ic, jc) * unit_conv * wi * weights[jc];
+        {
+            const double weighted = ws_->hessian(ic, jc) * unit_conv * wi * weights[jc];
+            if (!std::isfinite(weighted))
+                throw std::runtime_error("Hessian: nonfinite mass-weighted curvature");
+            ws_->hessian_mw(ic, jc) = weighted;
+        }
     }
 
     ws_->mass_weighted = true;

@@ -92,6 +92,11 @@ class DavidsonSolver
     /// @param tol Residual tolerance in the workspace's energy units.
     void set_tolerance(AccReal tol) noexcept { tol_ = tol; }
 
+    /// @brief Diagonalize a frozen norm-conserving Hamiltonian and certify
+    /// each requested Ritz pair, retrying a split cluster with extra states.
+    /// @param ws Bound k-point and potential. The first n_bands rows are the result.
+    void solve_frozen(PWWorkspace& ws);
+
     /// @brief Diagonalize at the workspace's current k-point G-sphere.
     /// @param ws Plane-wave workspace (bound to the current k-point).
     /// @param seeds Optional orthonormal seed pool owned by one fixed
