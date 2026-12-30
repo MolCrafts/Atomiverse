@@ -253,7 +253,7 @@ orbital restores the full IP space.
 
 The solver caches Jacobian–vector products and diagonalizes the Jacobian
 projected onto the Davidson basis. If the core-hole space fits within
-`max(48, 8 * n_states)` vectors, the initial basis spans it in full.
+`max(80, 8 * n_states)` vectors, the initial basis spans it in full.
 For larger spaces, the solver expands the basis with residual corrections
 and restarts when the next expansion would exceed that limit.
 
