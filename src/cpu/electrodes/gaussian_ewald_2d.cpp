@@ -75,7 +75,9 @@ SlabPair GaussianEwald2D::pair(Position i, Position j, double ei, double ej, boo
     // Batch the screened point-ion factors across images, summing in lattice order.
     // Keep the scalar Gaussian overlap limit, self subtraction and incomplete tail.
     constexpr int width = xsimd::batch<double>::size;
-    double xs[width], ys[width], r2[width];
+    double xs[width];
+    double ys[width];
+    double r2[width];
     int pending = 0;
     for (int h = -nx_; h <= nx_; ++h)
     {
@@ -101,17 +103,17 @@ SlabPair GaussianEwald2D::pair(Position i, Position j, double ei, double ej, boo
             xs[pending] = x;
             ys[pending] = y;
             r2[pending++] = s;
-            if (pending == width)
+            if (pending != width)
+                continue;
+            double energy[width];
+            double coeff[width];
+            md::ewald_pair_factors(r2, width, a, energy, coeff);
+            for (int lane = 0; lane < width; ++lane)
             {
-                double energy[width], coeff[width];
-                md::ewald_pair_factors(r2, width, a, energy, coeff);
-                for (int lane = 0; lane < width; ++lane)
-                {
-                    out.value += energy[lane];
-                    add_force(xs[lane], ys[lane], coeff[lane]);
-                }
-                pending = 0;
+                out.value += energy[lane];
+                add_force(xs[lane], ys[lane], coeff[lane]);
             }
+            pending = 0;
         }
     }
     for (int lane = 0; lane < pending; ++lane)
