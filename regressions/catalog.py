@@ -630,6 +630,14 @@ def _mp2(frame):
     return atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
 
+def _ri_ump2(frame):
+    uhf = atv.scf.UHF("def2-SVP", 5, 4, charge=1, max_iter=200)
+    uhf.set_init_guess("minao")
+    uhf.set_convergence(1e-12, 1e-10)
+    uhf.set_density_fitting("JK")
+    return atv.scf.UMP2(uhf).calc_energy(frame).e_tot * HARTREE
+
+
 def _td_amplitudes(frame):
     # The finite differences amplify orbital errors in the excitation energy.
     reference = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
@@ -2204,6 +2212,7 @@ METHODS = [
     Method("casci-roots", water, energy_only(_casci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("fci-roots", hydrogen, energy_only(_fci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
+    Method("ri-ump2", water, energy_only(_ri_ump2), frozenset({SYMMETRY}), (_HF,)),
     Method("td-amplitudes", water, energy_only(_td_amplitudes, step=0.001), frozenset({SYMMETRY}), (_HF,)),
     Method("qd-nevpt2", water, energy_only(_qd_nevpt2), frozenset({SYMMETRY}), (_HF,)),
     Method("gf2", water, energy_only(_gf2_gap), frozenset({SYMMETRY}), (_HF,)),
