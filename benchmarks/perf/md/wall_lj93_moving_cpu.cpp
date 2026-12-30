@@ -7,6 +7,11 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
+// 46,656 atoms at density 0.8, shifted LJ (2.5, skin 0.3), dt 0.002. After 100 fixed-wall
+// steps, move both faces inward by 0.1 in 100 steps from the same warm state each time.
+// atv_perf run --case md.wall-lj93-moving-cpu --threads 1 --warmup 1 --repeats 1
+// Best of five alternating trials on one AMD EPYC 9655 thread, one-minute load 132–137.
+// Native 0.659751 s, Python MD.run(frame, 100) 0.636193 s, LAMMPS 22 Jul 2025 Update 4 run 100 2.51078 s.
 ATV_PERF_CASE(
     s, {"md.wall-lj93-moving-cpu", Backend::cpu, Scope::steady_loop, "LJ slab with two moving LJ 9-3 faces", {"slab"}})
 {

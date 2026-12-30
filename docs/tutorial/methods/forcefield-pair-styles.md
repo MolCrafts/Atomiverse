@@ -17,14 +17,15 @@ arguments and `set_*` calls (no `*Config` bag, no factory). Energies land on
 - Coulomb is always a separate component (`cpu::PairCoulCut`, or `CoulLong` +
   a reciprocal partner).
 
-For backend coverage see the [force-field roadmap](../../roadmap/force-fields.md).
+For backend coverage see the [force-field roadmap](../../roadmap/force-fields.md)
+and [moving walls](../../roadmap/molecular-dynamics.md#4-nonequilibrium).
 
 Record of the comparison with the reference program: [`regressions/forcefield/pair-styles/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/pair-styles).
 
 ## Common setup
 
 - **Build:** every section requires `-DATV_BUILD_POTENTIALS=ON`.
-- **Reference: LAMMPS** for every section, version **30 Mar 2026 -
+- **Reference: LAMMPS** unless specified otherwise, version **30 Mar 2026 -
   Development**, `units metal` (eV, Å), `run 0`, thermo PE + forces dumped with
   `%.16e`. Each pin is also checked against an independent analytic evaluation
   of the same algebra. See also the
@@ -397,6 +398,8 @@ without the MPI launcher.
 Give each face a `ramp=(stop, first, last)` to move it linearly from
 `wall_pos` to `stop` in run length units. The example moves both faces
 inward by 0.2 over four Verlet steps and leaves the box unchanged.
+The reference for moving walls is LAMMPS 22 Jul 2025 Update 4 with
+`units lj`, `fix wall/lj93` and variable coordinates in box units.
 
 ```python
 import atomiverse as atv

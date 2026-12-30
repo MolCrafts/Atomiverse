@@ -79,3 +79,18 @@ TEST(FixWallLJ93, LaunchRejectsMovingContactBeforeWriting)
     EXPECT_EQ(frame.span(kAtom_fx)[0], force);
     EXPECT_EQ(frame.meta.get(kStress)[0], virial);
 }
+
+TEST(FixWallLJ93, LaunchHoldsExactStopAfterRamp)
+{
+    using namespace ATV;
+    cpu::Context ctx;
+    cpu::Frame frame(1);
+    frame.span(kAtom_x)[0] = 2;
+    frame.span(kAtom_fx)[0] = 0;
+    frame.meta.get(kEnergy) = 0;
+    // Adding the rounded displacement to this distant start would give zero instead of one.
+    FixWallLJ93 wall(0, -1, -1e20, 1, 1, 3, 1, 0, 1);
+    wall.launch({ctx, frame, slot_of(md::Phase::post_force), 5, true, false});
+    // At unit gap the integrated half-space gives 9(2/15) - 3.
+    EXPECT_NEAR(frame.span(kAtom_fx)[0], -1.8, 1e-12);
+}
