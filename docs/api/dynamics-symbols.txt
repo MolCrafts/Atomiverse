@@ -17,6 +17,7 @@
 ::: ATV::cpu::bias::HarmonicWindows
 ::: ATV::cpu::bias::Metadynamics
 ::: ATV::cpu::bias::Metadynamics1D
+::: ATV::cpu::bias::MetadynamicsHistory1D
 ::: ATV::cpu::bias::OPES1D
 ::: ATV::cpu::BondFeneExpand
 ::: ATV::cpu::BondHarmonic

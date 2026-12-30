@@ -325,3 +325,4 @@ sampling.solvation-windows,sampling/mbar-absolute-solvation-bar-campaigns,OpenMM
 scf.uadc3-ip,excited-states/unrestricted-ip-adc-3-on-uhf,PySCF,--size 80 --threads 1
 semiempirical.gfn1-orbitals,semiempirical/gfn1-orbital-spectrum,xtb,--variant polyene --size 280 --threads 1
 md.smd-couple,molecular-dynamics/steered-dynamics-lammps-fix-smd-cvel-couple,LAMMPS,--size 36 --steps 100 --threads 1 --warmup 1 --repeats 5
+path.metad-history,sampling/well-tempered-metad-1d,Closed form,--size 37 --steps 100 --threads 1 --warmup 1 --repeats 5
