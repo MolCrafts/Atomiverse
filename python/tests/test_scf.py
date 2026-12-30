@@ -142,16 +142,12 @@ def _h2o_libretexts_frame() -> molpy.Frame:
     )
 
 
-def _h2o_pyscf_frame() -> molpy.Frame:
-    """Water at the geometry of the PySCF values."""
+def _h2o_pyscf_frame(waters: int = 1) -> molpy.Frame:
+    """Repeat the reference water geometry every 4 Å along x."""
     return _make_frame(
-        [8, 1, 1],
-        [15.999, 1.008, 1.008],
-        [
-            (0.0, 0.0, 0.1173),
-            (0.0, 0.7572, -0.4692),
-            (0.0, -0.7572, -0.4692),
-        ],
+        [8, 1, 1] * waters,
+        [15.999, 1.008, 1.008] * waters,
+        [(4.0 * w, y, z) for w in range(waters) for y, z in [(0.0, 0.1173), (0.7572, -0.4692), (-0.7572, -0.4692)]],
     )
 
 
@@ -1069,6 +1065,55 @@ class TestROKS:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestScfForces:
+    # PySCF 2.15.1 double precision, neutral singlet Cartesian RHF/STO-3G on
+    # _h2o_pyscf_frame(waters) in Å, MINAO, symmetry off, direct_scf_tol=1e-16,
+    # conv_tol=1e-13, conv_tol_grad=1e-11, conv_check=False. RHF.kernel() [Ha]
+    # and -RHF.nuc_grad_method().kernel() [Ha/Bohr] in O,H,H order.
+    # Allow 1e-10 relative energy error and the larger of 1e-9 relative or
+    # 1e-10 Ha/Bohr per force component to cover rounding at symmetry zeros.
+    @pytest.mark.parametrize(
+        "waters,energy,forces",
+        [
+            (
+                2,
+                -149.9248775390157,
+                [
+                    [-0.000566253009597339, 6.41944241456756e-16, 0.0615549211781996],
+                    [0.0000425060587685155, 0.0238329687378802, -0.0307774605890951],
+                    [0.0000425060587685433, -0.0238329687378798, -0.0307774605890958],
+                    [0.000566253009596895, 4.49757554333088e-17, 0.0615549211782072],
+                    [-0.0000425060587679882, 0.0238329687378771, -0.0307774605890998],
+                    [-0.0000425060587681547, -0.0238329687378775, -0.0307774605891000],
+                ],
+            ),
+            (
+                3,
+                -224.88660174959801,
+                [
+                    [-0.000598224397021951, 5.27331405518468e-16, 0.0615654774604759],
+                    [0.0000460478856189883, 0.0238607692495485, -0.0307826989783930],
+                    [0.0000460478856190438, -0.0238607692495489, -0.0307826989783935],
+                    [-2.50517432410338e-18, 1.00983623659321e-15, 0.0616925432417665],
+                    [2.43676405301614e-16, 0.0240253856694705, -0.0308463511245618],
+                    [-4.76041410202863e-16, -0.0240253856694710, -0.0308463511245629],
+                    [0.000598224397023728, 1.22126271773287e-15, 0.0615654774604697],
+                    [-0.0000460478856194324, 0.0238607692495498, -0.0307826989783948],
+                    [-0.0000460478856192104, -0.0238607692495516, -0.0307826989783937],
+                ],
+            ),
+        ],
+    )
+    def test_rhf_water_chain_forces(self, waters, energy, forces):
+        method = RHF("STO-3G", tol=1e-13, max_iter=200)
+        method.set_init_guess("minao")
+        method.set_damping(0.0)
+        method.set_level_shift(0.0)
+        method.set_convergence(method.tol, residual=1e-11)
+        actual = method.calc_forces(_h2o_pyscf_frame(waters))
+        assert method.converged()
+        assert method.energy() == pytest.approx(energy, rel=1e-10, abs=0)
+        assert actual / _HARTREE_PER_BOHR_IN_EV_PER_ANGSTROM == pytest.approx(np.array(forces), rel=1e-9, abs=1e-10)
+
     def test_oxygen_z_force_matches_pinned_gradient(self) -> None:
         """F_z(O) = −∂E/∂z(O) at the PySCF pin: −(−6.142775911808e-02 Ha/Bohr)
         = +3.158742374 eV/Å. ``calc_forces()`` publishes the array it returns on
