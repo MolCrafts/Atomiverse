@@ -9,9 +9,8 @@
 namespace ATV::cpu::scf
 {
 
-// Canonical RHF form of the (T) triples. F_vo vanishes. Pack once so each
-// virtual triple needs only O(o^3) private storage, irrespective of the number
-// of virtuals.
+// Canonical RHF form of the (T) triples. F_vo vanishes. The energy path uses O(o^3)
+// private storage per worker after packing the integrals and doubles.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the tensor indices of the working equations
 double CcsdSpatialCycle::triples(internal::TriplesResponse* response) const
 {
@@ -50,6 +49,17 @@ double CcsdSpatialCycle::triples(internal::TriplesResponse* response) const
         }
     }
     constexpr int perm[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
+    // For a repeated virtual, group permutations with identical (x,y,u).
+    // Each pair shares both contractions but contributes twice, with
+    // different occupied strides. The all-equal case is excluded below.
+    constexpr int equal_ab[] = {0, 2, 1, 3, 4, 5};
+    // The response sweeps all c, including a == c with b distinct.
+    constexpr int equal_ac[] = {0, 5, 1, 4, 2, 3};
+    constexpr int equal_bc[] = {0, 1, 2, 4, 3, 5};
+    // Three strides per permutation replace six lookups per occupied
+    // triple. For zero singles (in particular MP4) both projected
+    // moments are identical, so accumulate just W with contiguous stores.
+    const bool singles = std::ranges::any_of(t1, [](double value) { return value != 0.; });
     const std::size_t stride[] = {No * No, No, 1};
     // The fixed-amplitude derivatives are independent of Lambda. With
     // U=W+V the ordered sum is D W·P(U)/3. Each of the six simultaneous
@@ -61,7 +71,9 @@ double CcsdSpatialCycle::triples(internal::TriplesResponse* response) const
 #pragma omp parallel reduction(+ : energy_t)
     {
         std::vector<double> w(cube);
-        std::vector<double> z(cube);
+        // The response reuses z for the cyclic adjoint even when U = W.
+        std::vector<double> z(singles || response ? cube : 0);
+        const auto& moment = singles ? z : w;
         std::vector<double> tmp(cube);
         std::vector<double> ustack(response ? Nv * cube : 0);
         std::vector<double> pw(ustack.size());
@@ -102,15 +114,39 @@ double CcsdSpatialCycle::triples(internal::TriplesResponse* response) const
                     const int abc[] = {a, b, c};
                     std::ranges::fill(w, 0.);
                     std::ranges::fill(z, 0.);
-                    for (const auto& axes : perm)
+                    const int* pairs = a == b ? equal_ab : (b == c ? equal_bc : (a == c ? equal_ac : nullptr));
+                    for (int p = 0; p < 6; ++p)
                     {
+                        const auto& axes = perm[pairs ? pairs[p] : p];
                         const int x = abc[axes[0]];
                         const int y = abc[axes[1]];
                         const int u = abc[axes[2]];
-                        gemm('N', 'N', oo, no, nv, 1., &doubles[u * Nv * oo], oo, &ovvv[(x * Nv + y) * No * Nv], nv, 0.,
-                             tmp.data(), oo);
-                        gemm('T', 'N', no, oo, no, -1., &doubles[(y * Nv + u) * oo], no, &ovoo[x * cube], no, 1.,
-                             tmp.data(), no);
+                        if (!pairs || p % 2 == 0)
+                        {
+                            gemm('N', 'N', oo, no, nv, 1., &doubles[u * Nv * oo], oo, &ovvv[(x * Nv + y) * No * Nv], nv,
+                                 0., tmp.data(), oo);
+                            gemm('T', 'N', no, oo, no, -1., &doubles[(y * Nv + u) * oo], no, &ovoo[x * cube], no, 1.,
+                                 tmp.data(), no);
+                        }
+                        if (!singles)
+                        {
+                            // Gather the permuted source into consecutive W elements.
+                            std::size_t step[3]{};
+                            step[axes[0]] = oo;
+                            step[axes[1]] = no;
+                            step[axes[2]] = 1;
+                            for (int i = 0; i < no; ++i)
+                            {
+                                for (int j = 0; j < no; ++j)
+                                {
+                                    const auto src = i * step[0] + j * step[1];
+                                    const auto dst = (i * No + j) * No;
+                                    for (int k = 0; k < no; ++k)
+                                        w[dst + k] += tmp[src + k * step[2]];
+                                }
+                            }
+                            continue;
+                        }
                         // Scatter by the inverse permutation. Each source axis advances
                         // the stride of its destination axis, constant across the cube.
                         const auto di = stride[axes[0]];
@@ -123,7 +159,7 @@ double CcsdSpatialCycle::triples(internal::TriplesResponse* response) const
                                 const double v = .5 * eri(i, no + x, j, no + y);
                                 for (int k = 0; k < no; ++k)
                                 {
-                                    const int r = (i * no + j) * no + k;
+                                    const auto r = (i * No + j) * No + k;
                                     const auto dst = i * di + j * dj + k * dk;
                                     w[dst] += tmp[r];
                                     z[dst] += tmp[r] + v * t1(k, u);
@@ -144,7 +180,8 @@ double CcsdSpatialCycle::triples(internal::TriplesResponse* response) const
                                 const auto jki = (j * No + k) * No + i;
                                 const auto kij = (k * No + i) * No + j;
                                 const auto kji = (k * No + j) * No + i;
-                                const double r = 4 * z[ijk] + z[jki] + z[kij] - 2 * (z[ikj] + z[jik] + z[kji]);
+                                const double r = 4 * moment[ijk] + moment[jki] + moment[kij] -
+                                                 2 * (moment[ikj] + moment[jik] + moment[kji]);
                                 const double inv = 1. / (eia(i, a) + eia(j, b) + eia(k, c));
                                 sum += w[ijk] * r * inv;
                                 if (response)
@@ -160,7 +197,7 @@ double CcsdSpatialCycle::triples(internal::TriplesResponse* response) const
                                         response->integral(j, no + b, i, no + a) += spin * t1(k, c);
                                     }
                                     pw[c * cube + ijk] = spin;
-                                    ustack[c * cube + ijk] = z[ijk] * inv;
+                                    ustack[c * cube + ijk] = moment[ijk] * inv;
                                     response->singles(i, a) += spin * eri(j, no + b, k, no + c);
                                     response->fock(no + a, i) += spin * t2(j, k, b, c);
                                     response->integral(i, no + a, j, no + b) += spin * t1(k, c);

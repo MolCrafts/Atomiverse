@@ -235,6 +235,11 @@ The division of labour:
   format column, and only then enters the strict `from_molpy`. The general
   boundary reads `atoms.atomic_number` into the species column and
   `atoms.type_id` into the type column, with no other name as a fallback;
+- `atoms.hirshfeld_ratio` is an optional input-only column of dimensionless
+  float64 values, one per atom in Frame order. Import uses
+  `ATV::cpu::kAtomHirshfeldRatio` and `ATV::cpu::kHirshfeldRatioColumn`.
+  Unit conversion preserves the ratios and write-back leaves the column
+  untouched. Fixed-volume molecular MBD requires positive finite ratios.
 - write-back writes the result columns and serializable meta named in the
   current boundary contract, with an explicit range check on tag narrowing;
 - a v, f, mass, charge, image or tag column the source lacks is allocated as

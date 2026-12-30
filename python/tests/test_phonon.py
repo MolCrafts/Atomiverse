@@ -176,3 +176,41 @@ def test_configuration_and_path_errors():
     assert path.qfrac.shape == (11, 3)
     with pytest.raises(ValueError, match="atom count"):
         path.compute(result, chain(2))
+
+
+def test_compute_complex_chain_modes():
+    unit = chain(2)
+    unit.box = molpy.Box.ortho([132.0, 256.0, 256.0])
+    columns = {key: np.array(unit["atoms"][key]) for key in ("x", "y", "z", "atomic_number", "mass")}
+    box = np.array(unit.box.matrix)
+    phonon = atv.vibration.Phonon(4, 1, 1)
+    phonon.set_evaluator(atv.potentials.pair.LJCut(1.0, 50.0, 96.0))
+    phonon.set_neighbor(atv.neighbor.NeighborList(96.0, 0.3))
+    result = phonon.run(unit)
+    hessian = result.hessian
+    path = atv.vibration.PhononDispersion()
+    path.set_qfrac([[0.25, 0, 0]])
+    with pytest.raises(TypeError):
+        path.compute(result, unit, True)  # with_modes is keyword-only
+    plain = path.compute(result, unit)
+    assert plain.dynamical_matrices is plain.normal_modes is None
+    bands = path.compute(result, unit, with_modes=True)
+    d, v = bands.dynamical_matrices, bands.normal_modes
+    for array in (d, v):
+        assert array.dtype == np.complex128
+        assert array.shape == (1, 6, 6)
+        assert array.flags.c_contiguous
+    with pytest.raises(AttributeError):
+        bands.normal_modes = v
+    bands.dynamical_matrices[:] = 0
+    bands.normal_modes[:] = 0
+    np.testing.assert_array_equal(d, bands.dynamical_matrices)
+    np.testing.assert_array_equal(v, bands.normal_modes)
+    np.testing.assert_array_equal(hessian, result.hessian)
+    del bands, plain, path, result, phonon
+    for key, before in columns.items():
+        np.testing.assert_array_equal(unit["atoms"][key], before)
+    np.testing.assert_array_equal(unit.box.matrix, box)
+    # Longitudinal C–Si element in Hartree/Bohr²/amu from ComputeResolvesFiniteDisplacementLJModes.
+    assert d[0, 0, 3] == pytest.approx(8.123790005817205e-7 - 1.32870179660493e-6j, rel=1e-8, abs=0)
+    assert v.any()

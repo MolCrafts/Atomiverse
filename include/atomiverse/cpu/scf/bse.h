@@ -37,6 +37,13 @@ struct BSEResult
     /// @brief Excitation energies ω_0n [eV], ascending (lowest `n_states`).
     std::vector<double> energy_ev;
 
+    /// @brief Dimensionless length-gauge oscillator strengths in energy order.
+    std::vector<double> oscillator_strength;
+
+    /// @brief Cartesian transition moments [e Bohr], shape [n_states, 3].
+    /// Each row has an arbitrary overall eigenvector sign.
+    xt::xtensor<double, 2> transition_dipole_au;
+
     /// @brief true = Tamm–Dancoff BSE (B = 0); false = full BSE/RPA.
     bool tda = false;
 
@@ -63,11 +70,11 @@ class BSE
     /// @brief Lowest singlet BSE roots.
     /// @param n_states Number of roots in `[1, n_occ·n_virt]`.
     /// @param tda If true, Tamm–Dancoff (B = 0); else full BSE.
-    /// @return Excitation energies [eV] plus the underlying G0W0 result.
+    /// @return Energies [eV], dipoles [e Bohr], strengths and the G0W0 result.
     /// @throws std::runtime_error when called before `mf.calc_energy`, on a
     ///         non-restricted reference, or when G0W0 / BSE is ill-conditioned.
     /// @throws std::invalid_argument when `n_states` is out of range or the
-    ///         system has no virtual orbitals.
+    ///         reference lacks occupied or virtual orbitals or integer Aufbau occupations.
     [[nodiscard]] BSEResult solve(int n_states = 1, bool tda = false) const;
 
   private:

@@ -457,11 +457,6 @@ vib::HessianResult Hessian<UHF>::run(Frame& frame, const SCFInitialGuess* guess)
     const internal::IntegralView pack = mf.integral_view_();
     check_hessian_preconditions("Hessian::run", mf.converged(), mf.stop_reason(), pack);
 
-    xt::xtensor<double, 4> working;
-    if (!pack.ERI.size())
-        working = pack.eri_working();
-    const auto& eri = pack.ERI.size() ? pack.ERI : working;
-
     using Spin = SlaterDeterminant::Spin;
     const RealMatrix Pa = det.density(Spin::alpha);
     const RealMatrix Pb = det.density(Spin::beta);
@@ -471,7 +466,14 @@ vib::HessianResult Hessian<UHF>::run(Frame& frame, const SCFInitialGuess* guess)
     xt::xtensor<double, 4> dFb = dpack.dT + dpack.dV;
     accumulate_two_electron_fock_derivative_uhf(dFa, dFb, pack, Pa, Pb);
 
-    internal::UCphfPack cphf{det, pack, eri, dpack.dS, dFa, dFb};
+    internal::ExactJK local;
+    const auto* jk = mf.post_hf_coulomb_cache_();
+    if (!jk)
+    {
+        local.prepare(pack, mf.max_memory_mb());
+        jk = &local;
+    }
+    internal::UCphfPack cphf{det, pack, *jk, dpack.dS, dFa, dFb};
     cphf.solve();
     const xt::xtensor<double, 2> H_ha = cphf.hessian();
 
