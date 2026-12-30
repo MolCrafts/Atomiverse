@@ -93,6 +93,7 @@
 ::: ATV::cpu::scf::D3BJ
 ::: ATV::cpu::scf::D3Zero
 ::: ATV::cpu::scf::D4
+::: ATV::cpu::scf::DHF
 ::: ATV::cpu::scf::DMET
 ::: ATV::cpu::scf::DMETResult
 ::: ATV::cpu::scf::DirectRPA
