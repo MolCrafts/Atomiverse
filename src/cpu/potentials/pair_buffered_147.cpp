@@ -300,7 +300,7 @@ void PairBuffered147::compute(const LaunchContext& ctx)
                 c.gamma[count] = entry.gamma;
                 c.numerator[count] = numerator;
                 // Compact in list order. The next candidate overwrites a rejected slot.
-                count += r2 < rc2;
+                count += static_cast<int>(r2 < rc2);
             }
             c.evaluate(count, onset_, 1. / (cutoff_ - onset_));
             for (int k = 0; k < count; ++k)
