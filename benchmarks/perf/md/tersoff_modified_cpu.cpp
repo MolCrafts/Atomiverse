@@ -61,7 +61,8 @@ ATV_PERF_CASE(s, {"component.pair.tersoff-mod-cpu",
     const double wave = 2 * std::numbers::pi * side / box;
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
     {
-        double re = 0, im = 0;
+        double re = 0;
+        double im = 0;
         for (int i = 0; i < n; ++i)
         {
             const double phase = frame.span(key)[i] * wave;

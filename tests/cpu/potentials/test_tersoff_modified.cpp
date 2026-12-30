@@ -28,17 +28,27 @@ TEST(TersoffModified, LaunchSelectsOrderedEnvironmentWithUnusedBondFields)
 {
     std::string text;
     for (char i : {'A', 'B'})
+    {
         for (char j : {'A', 'B'})
+        {
             for (char k : {'A', 'B'})
             {
                 text += std::string(1, i) + " " + j + " " + k + " ";
                 if (j == k)
+                {
                     text += "1 0 0 1 1 0 2 3 .25 0 0 1 1 0 1 0 0\n";
+                }
                 else if (j == 'B')
+                {
                     text += "1 0 0 0 0 0 0 3.25 .25 0 0 0 3 0 1 0 0\n";
+                }
                 else
+                {
                     text += "1 0 0 0 0 0 0 3 .25 0 0 0 8 0 1 0 0\n";
+                }
             }
+        }
+    }
     TersoffModified term(text, {{14, "A"}, {6, "B"}});
     EXPECT_DOUBLE_EQ(term.neighbor_cutoff(), 3.5);
     cpu::Frame frame(3);
@@ -60,7 +70,9 @@ TEST(TersoffModified, LaunchDifferentiatesShiftedSwitchForIndependentRequests)
     TersoffModified term(record, {{14, "Si"}}, -.25);
     // With zero coordination E=-2f. At R the slope is 3 pi/(4D).
     for (double r : {3., 3.25, 3.5})
+    {
         for (bool forces : {false, true})
+        {
             for (bool stress : {false, true})
             {
                 cpu::Frame frame(2);
@@ -79,6 +91,8 @@ TEST(TersoffModified, LaunchDifferentiatesShiftedSwitchForIndependentRequests)
                 EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[1], forces ? -slope : 0);
                 EXPECT_DOUBLE_EQ(frame.meta.get(kStress)[0], stress ? -r * slope : 0);
             }
+        }
+    }
 }
 
 TEST(TersoffModified, LaunchIncludesEveryLegBeyondCache)
