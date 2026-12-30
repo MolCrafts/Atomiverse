@@ -2,8 +2,8 @@
 // Binary liquid at 0.0177 Å⁻³, seed 20261029, 100 untimed 5 fs steps, types by tag parity.
 // LAMMPS 22 Jul 2025 update 4, metal units, local/density with the same windows and
 // snapshot, neighbor 0.3 bin, run 0 pre yes post no. Best of five alternating trials
-// on AMD EPYC 9655, 50,653 atoms, one thread each. Native Evaluate 43.500 ms vs
-// LAMMPS 73.883 ms. Python Evaluate.run(frame) 44.550 ms vs LAMMPS 68.992 ms.
+// on AMD EPYC 9655, 50,653 atoms, one thread each. Native Evaluate 47.243 ms vs
+// LAMMPS 87.985 ms. Python Evaluate.run(frame) 46.314 ms vs LAMMPS 87.305 ms.
 
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
