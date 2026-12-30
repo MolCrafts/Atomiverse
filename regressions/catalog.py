@@ -28,6 +28,7 @@ from systems import (
     electrode_plates,
     hydrogen,
     hydrogen_cell,
+    methanoate,
     oxygen_cage,
     phosphine_sulfide,
     point_dipoles,
@@ -520,6 +521,14 @@ def _uhf_x2c():
     method.set_damping(0.0)
     method.set_diis(8, 1)
     method.set_convergence(1e-11, residual=1e-8)
+    return method
+
+
+def dftb2_3ob_charge():
+    se = atv.semiempirical
+    method = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.cluster, charge=-1)
+    method.set_convergence(1e-11)
+    method.set_max_iter(300)
     return method
 
 
@@ -2257,6 +2266,7 @@ METHODS = [
     Method("dftb0", water, evaluator(lambda: atv.semiempirical.DFTB0()), _ISOLATED, (_SQM,)),
     Method("dftb0-periodic", water_box, evaluator(lambda: atv.semiempirical.DFTB0(atv.semiempirical.DftbBoundary.lattice)), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2", water, evaluator(lambda: dftb2("cluster")), _ISOLATED, (_SQM,)),
+    Method("dftb2-3ob-charge", methanoate, evaluator(dftb2_3ob_charge), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-3ob-periodic", water_box, evaluator(dftb2_3ob_periodic), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("td-dftb-kpoints", hydrogen_cell, energy_only(_td_dftb_mesh), frozenset({SYMMETRY}), (_SQM,)),
     # The third singlet is coupled.
