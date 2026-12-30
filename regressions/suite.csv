@@ -307,3 +307,4 @@ md.spring-self-ramp,molecular-dynamics/linear-stiffness-ramp-for-per-atom-spring
 scf.df-casci,post-hf/df-casci
 scf.qmmm-mechanical-rks,multiscale/mechanical-embedding
 md.addforce-virial,molecular-dynamics/constant-force-pull
+scf.vertical-cpcm,multiscale/vertical-nonequilibrium-c-pcm-free-energy

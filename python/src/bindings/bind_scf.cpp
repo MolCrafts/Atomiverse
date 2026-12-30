@@ -1261,6 +1261,18 @@ void bind_scf(nb::module_& m)
                    },
                    nb::arg("basis"), nb::arg("eps") = 78.4, nb::arg("charge") = 0, nb::arg("tol") = 1e-9,
                    nb::arg("max_iter") = 100)
+                .def_prop_ro(
+                    "eps_optical", [](const CPCM& self) { return self.solvent.eps_optical(); },
+                    "Optical dielectric constant (dimensionless), or None at equilibrium.")
+                .def(
+                    "set_nonequilibrium",
+                    [](CPCM& self, const CPCM& reference, double eps_optical) {
+                        self.solvent.set_nonequilibrium(reference.result(), eps_optical);
+                        self.completed = false;
+                    },
+                    nb::arg("reference"), nb::arg("eps_optical"),
+                    "Freeze slow polarization from a converged equilibrium CPCM. Match static eps, radii scale "
+                    "and ordered geometry. Require 1 <= eps_optical <= eps. Solve again for energies only.")
                 .def(
                     "calc_forces",
                     [](CPCM& self, const nb::object& frame) {
@@ -1424,7 +1436,7 @@ void bind_scf(nb::module_& m)
                 "exception.");
     };
     bind_cpcm.operator()<RHF>(
-        "CPCM", "Molecular RHF energies and forces in an equilibrium C-PCM dielectric (x=0). "
+        "CPCM", "Molecular RHF with C-PCM (x=0). Equilibrium energies and forces or vertical energies. "
                 "Each scaled modified Bondi sphere has 302 smoothly switched Gaussian charges. "
                 "The cavity supports H, He, C, N, O, F, Ne, P, S, Cl and Br. Other elements raise ValueError.");
     bind_cpcm.operator()<UHF>(

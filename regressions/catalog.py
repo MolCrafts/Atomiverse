@@ -700,6 +700,17 @@ def _mp2(frame):
     return atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
 
+def _vertical_cpcm(frame):
+    reference = atv.scf.CPCM("STO-3G")
+    target = atv.scf.CPCM("6-31G")
+    for method in (reference, target):
+        method.set_convergence(1e-10, residual=1e-8)
+    assert reference.calc_energy(frame).converged
+    target.set_nonequilibrium(reference, 1.78)
+    assert target.calc_energy(frame).converged
+    return target.energy() * HARTREE
+
+
 def _ueom_ea_ccsd(frame):
     """Lowest signed vertical attachment to the water cation."""
     mf = atv.scf.UHF("STO-3G", 5, 4, charge=1, tol=1e-12, max_iter=200)
@@ -2523,6 +2534,8 @@ METHODS = [
     Method("df-casci", water, energy_only(_df_casci), frozenset({SYMMETRY}), (_HF,)),
     Method("fci-roots", hydrogen, energy_only(_fci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
+    # Rotating the 302-point switched cavity shifts numerical forces by up to 0.00089 eV/Å.
+    Method("vertical-cpcm", water, energy_only(_vertical_cpcm), frozenset({SYMMETRY}), (_HF,), grid=1e-3),
     Method("ump2", water, energy_only(lambda f: ump2().calc_energy(f).e_tot * HARTREE), frozenset({SYMMETRY}), (_HF,)),
     Method("ri-ump2", water, energy_only(_ri_ump2), frozenset({SYMMETRY}), (_HF,)),
     Method("td-amplitudes", water, energy_only(_td_amplitudes), frozenset({SYMMETRY}), (_HF,)),

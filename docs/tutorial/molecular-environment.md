@@ -220,9 +220,50 @@ for method in (neutral, cation):
     print("Total (Ha)", method.energy(), "Charging energy (Ha)", method.e_solvent())
 ```
 
-Changing a setting clears the last result. When reusing a C-PCM solver, check `converged()` after each run. Before the
+Changing a setting or installing a frozen state clears the previous result. Then `converged()`
+returns `False` and `iterations()` returns zero. Solve again before reading
+`energy()` or `e_solvent()` or using an equilibrium calculation as a reference.
+
+When reusing a C-PCM solver, check `converged()` after each run. Before the
 first successful solve and after a failed or unconverged run, it returns
 `False` and both energy accessors raise `RuntimeError`.
+
+### Vertical C-PCM energies
+
+Use the same water frame for vertical double ionization.
+
+```python
+# Vertical double ionization of the same water molecule.
+reference = atv.scf.CPCM("STO-3G", eps=78.4, max_iter=150)
+target = atv.scf.CPCM("STO-3G", eps=78.4, charge=2, max_iter=150)
+for method in (reference, target):
+    method.set_convergence(1e-11, residual=1e-11)
+if not reference.calc_energy(frame).converged:
+    raise RuntimeError("Equilibrium reference did not converge")
+target.set_nonequilibrium(reference, eps_optical=1.78)
+vertical = target.calc_energy(frame)
+if not vertical.converged:
+    raise RuntimeError("Vertical state did not converge")
+print("Vertical gap (Ha)", vertical.energy_ha - reference.energy())
+print("Vertical solvent contribution (Ha)", target.e_solvent())
+```
+
+The example freezes the slow solvent polarization of neutral water while
+the fast part relaxes with the dication density. The vertical gap is about
+1.09628 Hartree. The target owns the frozen charges and the work needed to
+prepare them. Reusing or deleting the reference leaves the target unchanged.
+
+Use distinct molecular RHF C-PCM objects with the same static dielectric
+and radii scale. The optical dielectric must lie between one and the static
+value, inclusive. The read-only `eps_optical` property gives that value
+on the target and `None` at equilibrium. The charge or basis may change. Keep the ordered nuclei
+and coordinates fixed, even if you pass a fresh Frame. To change the geometry,
+solve the reference there and call `set_nonequilibrium` again. A change of
+radii scale requires a fresh target. Vertical calculations return energies
+only and reject force requests.
+
+See the [free-energy derivation](methods/scf-solvation.md#vertical-cpcm)
+for the preparation work and the limiting cases.
 
 ### Results
 

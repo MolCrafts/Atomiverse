@@ -1209,6 +1209,25 @@ ATV_CALL("cpcm", waters, 4, {
     WithSolvent hf{rhf(), SolventModel::CPCM, 78.3553};
     return hf.calc_energy(frame).energy_ha;
 });
+// atv_perf run --case scf.vertical-cpcm-cpu --threads 1 --repeats 5, five waters (15 atoms), STO-3G to 6-31G.
+// AMD EPYC 9655, one thread, native best of five 0.736458 s. Alternating best of three after warm-up:
+// Python 0.760710 s, PySCF 2.15.1 PCM with frozen slow charges in the core Hamiltonian 45.1608 s.
+ATV_CALL("vertical-cpcm", waters, 5, {
+    WithSolvent reference{RHF{BasisSet::STO3G, 0, 1e-10, 150}, SolventModel::CPCM, 78.4};
+    WithSolvent target{RHF{BasisSet::Pople631G, 0, 1e-10, 150}, SolventModel::CPCM, 78.4};
+    for (auto* method : {&reference, &target})
+    {
+        method->mf().set_convergence(1e-10, 1e-8);
+        method->mf().set_diis(8, 1);
+    }
+    if (!reference.calc_energy(frame).converged)
+        throw std::runtime_error("Equilibrium C-PCM did not converge");
+    target.set_nonequilibrium(reference, 1.78);
+    const auto result = target.calc_energy(frame);
+    if (!result.converged)
+        throw std::runtime_error("Vertical C-PCM did not converge");
+    return result.energy_ha;
+});
 // atv_perf run --case scf.cpcm-rks-cpu --threads 1, 10 waters (30 atoms), PBE/STO-3G, Fine.
 // AMD EPYC 9655, one thread each, alternating after warm-up with PySCF 2.15.1 solvent.PCM(mf).kernel().
 // Best of five runs took 2.80206 s native and 73.8059 s in PySCF.

@@ -116,6 +116,15 @@ Constructors
     gives the total, both in Hartree. The Frame stores the total in run units.
     Check ``converged()`` before reading either energy. Both raise
     ``RuntimeError`` unless the latest run completed and converged.
+    ``set_convergence(tol, residual=None)`` sets the energy threshold in
+    Hartree and the orbital-gradient threshold (default square root of tol).
+    For a vertical energy, call ``target.set_nonequilibrium(reference, eps_optical)``
+    with a distinct converged equilibrium CPCM and ``1 <= eps_optical <= eps``.
+    Read-only ``eps_optical`` is ``None`` at equilibrium.
+    The target retains the slow charges and their preparation work while
+    the optical response relaxes in ``target.calc_energy(frame)``. Match the
+    ordered geometry, static dielectric and radii scale. Charge and basis
+    may differ. Vertical calculations reject forces and scale changes.
 
 ``UHFCPCM(basis, n_alpha, n_beta, eps=78.4, charge=0, tol=1e-11, max_iter=200)``
     Molecular unrestricted Hartree-Fock energies in the same cavity as
