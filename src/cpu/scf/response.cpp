@@ -445,9 +445,11 @@ vib::HessianResult Hessian<UHF>::run(Frame& frame, const SCFInitialGuess* guess)
         return units::evaluate_in(frame, "electronic", [&](Frame& native) { return run(native, guess); });
     UHF& mf = *mf_;
     if (mf.x2c())
+    {
         throw std::runtime_error("Hessian::run: the analytic CPHF Hessian is not implemented for "
                                  "x2c=true (second derivatives of the one-electron X2C Hamiltonian). "
                                  "This path still differentiates T+V.");
+    }
     if (mf.density_fitting() != RI::None)
     {
         throw std::runtime_error("Hessian::run: the analytic Hessian is not wired for density "
