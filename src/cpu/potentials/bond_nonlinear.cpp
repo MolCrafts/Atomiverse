@@ -82,15 +82,13 @@ void BondNonlinear::compute(const LaunchContext& ctx)
             return std::pair{0., 0.};
         // Factoring q keeps an exact pole at s = ±λ even with fused arithmetic.
         const double q = (lambda_[type] - s) * (lambda_[type] + s);
-        if (r > 0 && q != 0 && std::isfinite(q)) [[likely]]
+        if (r > 0 && q != 0 && std::isfinite(q))
         {
             const double inv = 1 / q;
             const double p = epsilon_[type] * s * inv;
             const double energy = p * s;
-            // Compute 1/r independently of 1/q so the two divides can overlap.
-            // A positive square root of a double always has a finite reciprocal.
-            const double g = gradient ? -2 * p * (lambda_sq_[type] * inv) * (1 / r) : 0;
-            if (std::isfinite(energy) && std::isfinite(g)) [[likely]]
+            const double g = gradient ? -2 * p * (lambda_sq_[type] * inv) / r : 0;
+            if (std::isfinite(energy) && std::isfinite(g))
                 return std::pair{energy, g};
         }
         invalid.store(true, std::memory_order_relaxed);
