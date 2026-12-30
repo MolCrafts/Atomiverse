@@ -453,6 +453,7 @@ if(ATV_BUILD_MC)
         src/cpu/montecarlo/internal/bridge_closure.cpp
         src/cpu/montecarlo/internal/closure_roots.cpp
         src/cpu/montecarlo/polymer_moves.cpp
+        src/cpu/montecarlo/rigid_moves.cpp
         src/cpu/montecarlo/transaction.cpp
         src/cpu/montecarlo/volume_move.cpp
         src/cpu/montecarlo/wang_landau.cpp
@@ -560,6 +561,7 @@ endif()
 if(ATV_BUILD_FEM)
     list(
         APPEND ATOMIVERSE_SRCS
+        src/cpu/finite_element/brick_mesh.cpp
         src/cpu/finite_element/element.cpp
         src/cpu/finite_element/euler_bernoulli_beam.cpp
         src/cpu/finite_element/internal/enhanced_strain.cpp
@@ -941,6 +943,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/exact_jk_screened_cache.cpp
             src/cpu/scf/internal/periodic_hf.cpp
             src/cpu/scf/internal/kpoint_hf.cpp
+            src/cpu/scf/internal/kpoint_hf_gradient.cpp
             src/cpu/scf/internal/krhf_fermi.cpp
             src/cpu/scf/internal/cfmm_j.cpp
             src/cpu/scf/internal/density_fitting.cpp
@@ -951,6 +954,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/uks_tddft_gradient.cpp
             src/cpu/scf/internal/transition_space.cpp
             src/cpu/scf/internal/tda_nac.cpp
+            src/cpu/scf/internal/mp2_density.cpp
             src/cpu/scf/internal/mp2_gradient.cpp
             src/cpu/scf/internal/cvs_eom_ip.cpp
             src/cpu/scf/internal/eom_ccsd_common.cpp
@@ -988,6 +992,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/stability.cpp
             src/cpu/scf/internal/uhf_stability.cpp
             src/cpu/scf/tdhf.cpp
+            src/cpu/scf/adiabatic_propagation.cpp
             src/cpu/scf/rt_td.cpp
             src/cpu/scf/internal/rt_propagator.cpp
             src/cpu/scf/cisd.cpp
@@ -1190,6 +1195,7 @@ if(ATV_BUILD_GPW)
             src/cpu/gpw/internal/collocate.cpp
             src/cpu/gpw/internal/multigrid.cpp
             src/cpu/gpw/internal/xc_grid.cpp
+            src/cpu/gpw/internal/gapw_xc.cpp
             src/cpu/gpw/internal/one_electron.cpp
         # The propagators of GPWEvaluator (cpu/electronic/) and the D3 engine
         # are in the always-on and HF source lists.

@@ -8,6 +8,8 @@
 ::: ATV::cpu::gpw::GapwAugmentation
 ::: ATV::cpu::gpw::GapwCenter
 ::: ATV::cpu::gpw::GapwKind
+::: ATV::cpu::gpw::GapwTerm
+::: ATV::cpu::gpw::GapwXcCenter
 ::: ATV::cpu::gpw::GpwDft
 ::: ATV::cpu::gpw::GpwDft::DensityTreatment
 ::: ATV::cpu::gpw::GpwDft::density_treatment
@@ -29,6 +31,7 @@
 ::: ATV::cpu::gpw::GthNonlocalChannel
 ::: ATV::cpu::gpw::GthPotential
 ::: ATV::cpu::gpw::Kind
+::: ATV::cpu::gpw::Mp2Result
 ::: ATV::cpu::gpw::RpaResult
 ::: ATV::cpu::gpw::PlusU
 ::: ATV::cpu::gpw::PlusUOccupation
@@ -65,6 +68,9 @@
 ::: ATV::cpu::RESPCharges
 ::: ATV::cpu::scf::ADC
 ::: ATV::cpu::scf::ADC2Result
+::: ATV::cpu::scf::AdiabaticPropagation
+::: ATV::cpu::scf::AdiabaticPropagation::initial_amplitudes
+::: ATV::cpu::scf::AdiabaticPropagation::run
 ::: ATV::cpu::scf::ADC3Result
 ::: ATV::cpu::scf::BasisSet
 ::: ATV::cpu::scf::BSE
@@ -126,6 +132,7 @@
 ::: ATV::cpu::scf::MP2
 ::: ATV::cpu::scf::MP2::semicanonical
 ::: ATV::cpu::scf::MP2::set_semicanonical
+::: ATV::cpu::scf::MP2DensityResult
 ::: ATV::cpu::scf::MP2Result
 ::: ATV::cpu::scf::MP2Result::e_corr_singles
 ::: ATV::cpu::scf::Polarizability

@@ -51,6 +51,10 @@
 #include "atomiverse/cpu/potentials/pair_morse.h"
 #include "atomiverse/cpu/potentials/pair_wca.h"
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
+#ifdef ATV_HAS_HF
+#include "atomiverse/cpu/scf/krhf.h"
+#include "atomiverse/cpu/scf/kuhf.h"
+#endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #include "atomiverse/cpu/semiempirical/am1.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
@@ -88,6 +92,15 @@ constexpr const char* evaluator_setter_name(const char* name)
 template <typename Handle>
 void bind_live_evaluators(nb::class_<Handle>& cls)
 {
+#ifdef ATV_HAS_HF
+    cls.def(
+           "set_evaluator", [](Handle& self, ATV::cpu::scf::KRHF& method) { self.set_local_evaluator(method, "KRHF"); },
+           nb::arg("comp"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
+            [](Handle& self, ATV::cpu::scf::KUHF& method) { self.set_local_evaluator(method, "KUHF"); },
+            nb::arg("comp"), nb::keep_alive<1, 2>());
+#endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
     // Concrete casts preserve the nonzero DriverNode base offset. The driver
     // still borrows the original method and owns the normal nested adapter.

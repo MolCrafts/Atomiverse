@@ -20,6 +20,10 @@ chlorine nucleus and point charges for other species. Exponents are in Bohr⁻²
 The optional residual bounds the occupied–virtual Fock norm in Hartree.
 ``nuclear_attraction(frame)`` returns independent complex V and raw W arrays.
 
+Periodic ``KRHF`` and ``KUHF`` take a full ``MonkhorstPack`` mesh through
+``set_k_points``. Use ``time_reversal=False`` and an orthorhombic Frame.
+``calc_forces(frame)`` gives fixed-cell forces in eV/Å for integer filling.
+
 For isolated HF-3c energies, ``HF3c().calc_energy(frame)`` returns the
 HF/MINIX, D3(BJ), geometric counterpoise and short-range basis contributions
 in Hartree. Supply ``occupations=(n_alpha, n_beta)`` for unrestricted HF.
@@ -203,10 +207,27 @@ Constructors
     force units. No Frame fields change. With analytic=False the central
     difference step h uses Frame length units.
 
+``AdiabaticPropagation(evaluator, initial_amplitudes).run(frames, times_fs)``
+    Return an owned complex array with one row per sample, starting in the first
+    Frame's gauge. Supply ordered atoms with velocities and a normalized vector.
+    Use ``TDA(rhf)`` for isolated singlet excitations or a callable returning
+    energies in eV, a skew velocity coupling in inverse fs and real orthonormal
+    state columns in a fixed basis. Each root must have a unique absolute overlap
+    above 0.8. The path is prescribed and no surface hops occur. The read-only
+    properties ``evaluator`` and ``initial_amplitudes`` return the supplied evaluator
+    and an independent copy of the starting vector, respectively.
+
 ``TDHF(rhf).solve(n_states, channel=ExcitationChannel.singlet)``
     Full response including de-excitations on the retained RHF reference.
     Request 1 through the number of occupied–virtual pairs. The result uses
     the same units as CIS. An unstable channel raises ``RuntimeError``.
+
+``ExcitedStatesResult.x`` and ``ExcitedStatesResult.y``
+    For spin-conserving TDA, TDHF and TDDFT, unpack ``xa, xb = roots.x``
+    and ``ya, yb = roots.y``. Each read copies the dimensionless forward
+    or backward blocks in (root, occupied, virtual) order. The squared
+    X norm minus the squared Y norm sums to one across spins per root.
+    TDA has zero Y. Both properties are None if amplitudes are absent.
 
 ``SfTDA(uhf).solve(n_states)`` / ``SfTDHF(uhf).solve(n_states)``
     After ``uhf.calc_energy(frame)``, flip from majority to minority spin
@@ -246,6 +267,14 @@ Constructors
     ``frame.meta["energy"]`` holds the correlated total in the Frame's declared
     units (eV for ``electronic``, kcal/mol for ``real``). ``set_frozen(n)`` excludes the
     ``n`` lowest occupied orbitals from the correlation sum.
+
+``MP2(mf).calc_density(frame, order=1)``
+    Return an ``MP2DensityResult`` for molecular, all-electron canonical RHF
+    or UHF without fitting or scaling. Its ``energy`` is an ``MP2Result`` in Hartree.
+    The dimensionless AO ``rdm1`` is a spin sum or an (alpha, beta) tuple.
+    Order 2 also returns ``rdm2`` in (pq|rs) order, spin-summed or (aa, ab, bb),
+    using 8 n_AO^4 bytes per block. Order 1 leaves it as None. This unrelaxed
+    energy density lacks the full fixed-particle-number pair contraction.
 
 ``MP2Hessian(mp2).run(frame)``
     Differentiate canonical all-electron RHF-MP2 forces at ±0.0001 Bohr

@@ -16,11 +16,15 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/planewave/internal/d3.h"
 #include "atomiverse/core/unit_constants.h"
+#include "atomiverse/cpu/component/component.h"
+#include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/gpw/basis_data/dftd3_reference.h"
 #include "atomiverse/cpu/gpw/internal/dispersion_pairs.h"
@@ -470,6 +474,14 @@ std::size_t pair_slot(int i, int j)
     return static_cast<std::size_t>(j) * (j + 1) / 2 + i; // i <= j
 }
 
+void append_atm_image(AtmWorkspace& work, int i, int j, double r2, const Vec3& r)
+{
+    auto& list = work.images[i];
+    if (list.size() == list.capacity())
+        throw std::runtime_error("ATM cell contracted beyond image capacity, rebuild DFTB2");
+    list.push_back({j, r2, {-r[0], -r[1], -r[2]}});
+}
+
 // Three-body term and its derivatives. The BJ traversal already visits each
 // forward image within the common cutoff.
 template <bool Derivatives>
@@ -569,19 +581,35 @@ void accumulate_grimme_atm(AtmWorkspace& work, double cutoff2, D3Result& result,
 }
 } // namespace
 
-void AtmWorkspace::resize(int n, const double* cell)
+void AtmWorkspace::accumulate(double cutoff2, D3Result& result, std::vector<double>& adjoint, bool gradients)
+{
+    if (gradients)
+    {
+        accumulate_grimme_atm<true>(*this, cutoff2, result, adjoint);
+    }
+    else
+    {
+        accumulate_grimme_atm<false>(*this, cutoff2, result, adjoint);
+    }
+}
+
+void AtmWorkspace::resize(int n, const double* cell, double cutoff)
 {
     pairs.resize(pair_slot(0, n));
     images.resize(n);
-    // Each axis spans an interval of at most 80 Bohr, independent of origin.
+    // The fractional interval on axis d has width 2 cutoff / face_height[d].
     std::size_t copies = 1;
     if (cell)
     {
         for (int a = 0; a < 3; ++a)
         {
-            if (!(cell[a] > 0))
-                throw std::invalid_argument("ATM requires positive cell lengths");
-            copies *= 1 + static_cast<std::size_t>(80 / cell[a]);
+            if (!(cell[a] > 0) || !std::isfinite(cell[a]))
+                throw std::invalid_argument("ATM requires finite positive face heights");
+            const double width = 2 * cutoff / cell[a];
+            const auto room = std::vector<AtmImage>{}.max_size() / std::max(1, n) / copies;
+            if (!(width >= 0 && width < static_cast<double>(room)))
+                throw std::length_error("ATM image capacity exceeds addressable storage");
+            copies *= 1 + static_cast<std::size_t>(width);
         }
     }
     for (int i = 0; i < n; ++i)
@@ -649,53 +677,28 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z, const std::vector<std::array<do
                 workspace->pairs[pair_slot(i, j)] = {std::sqrt(c6.value), params.r0ab[Z[i]][Z[j]],
                                                      c6.da / (2 * c6.value), c6.db / (2 * c6.value)};
             }
-            const double r2r4ab = params.r2r4[Z[i]] * params.r2r4[Z[j]];
-            const double c8 = 3.0 * c6.value * r2r4ab;
-            const double dc8a = 3.0 * c6.da * r2r4ab;
-            const double dc8b = 3.0 * c6.db * r2r4ab;
-            // C8/C6 does not depend on the coordination, nor does this radius.
-            const double r0 = a1 * std::sqrt(c8 / c6.value) + a2;
-            const double r0_2 = r0 * r0;
-            const double r0_6 = r0_2 * r0_2 * r0_2;
-            const double r0_8 = r0_6 * r0_2;
+            const D3BJPair damping(3 * params.r2r4[Z[i]] * params.r2r4[Z[j]], a1, a2);
             const double fac = i == j ? 0.5 : 1.0;
-            internal::for_each_image(
-                pos_bohr[i], pos_bohr[j], i == j, cell_bohr, m, rcut2, [&](const Vec3& r, double r2) {
-                    if (r2 <= 1.0e-6)
-                        return;
-                    if (grimme_atm && r2 <= cn2)
-                    {
-                        auto& list = workspace->images[i];
-                        if (list.size() == list.capacity())
-                            throw std::runtime_error("ATM cell contracted beyond image capacity, rebuild DFTB2");
-                        list.push_back({j, r2, {-r[0], -r[1], -r[2]}});
-                    }
-                    const double dr = std::sqrt(r2);
-                    const double r6 = r2 * r2 * r2;
-                    const double r8 = r6 * r2;
-                    const double den6 = r6 + r0_6;
-                    const double den8 = r8 + r0_8;
-                    res.energy -= s6 * fac * c6.value / den6 + s8 * fac * c8 / den8;
-
-                    const double slope = s6 * fac * c6.value * (6.0 * r6 / dr) / (den6 * den6) +
-                                         s8 * fac * c8 * (8.0 * r8 / dr) / (den8 * den8);
-                    add_pair(res, i, j, slope / dr, r);
-                    dEdCN[i] += -s6 * fac * c6.da / den6 - s8 * fac * dc8a / den8;
-                    dEdCN[j] += -s6 * fac * c6.db / den6 - s8 * fac * dc8b / den8;
-                });
+            internal::for_each_image(pos_bohr[i], pos_bohr[j], i == j, cell_bohr, m, rcut2,
+                                     [&](const Vec3& r, double r2) {
+                                         if (r2 <= 1.0e-6)
+                                             return;
+                                         if (grimme_atm && r2 <= cn2)
+                                         {
+                                             append_atm_image(*workspace, i, j, r2, r);
+                                         }
+                                         const auto term = damping.radial(r2, s6, s8);
+                                         res.energy -= fac * c6.value * term.value;
+                                         add_pair(res, i, j, -fac * c6.value * term.slope, r);
+                                         dEdCN[i] -= fac * c6.da * term.value;
+                                         dEdCN[j] -= fac * c6.db * term.value;
+                                     });
         }
     }
 
     if (grimme_atm)
     {
-        if (energy_only)
-        {
-            accumulate_grimme_atm<false>(*workspace, cn2, res, dEdCN);
-        }
-        else
-        {
-            accumulate_grimme_atm<true>(*workspace, cn2, res, dEdCN);
-        }
+        workspace->accumulate(cn2, res, dEdCN, !energy_only);
     }
     else if (calculate_c9)
     {
@@ -871,21 +874,23 @@ void reference_weights(const D3MolecularReference& ref, int element, double cn, 
 class AtomC6
 {
   public:
-    [[nodiscard]] PairC6 pair(const D3MolecularReference& ref, const D3MolecularWorkspace& work, std::size_t i, int j)
+    [[nodiscard]] PairC6 pair(const D3MolecularReference& ref, std::span<const int> species,
+                              std::span<const std::array<double, 7>> weights,
+                              std::span<const std::array<double, 7>> derivatives, std::size_t i, int j)
     {
         // Each row belongs to one partner element. Only the central atom changes.
-        const int zj = work.z[j];
+        const int zj = species[j];
         if (atom != i)
         {
             atom = i;
-            contract(ref, work.z[i], zj, work.weight[i], work.derivative[i]);
+            contract(ref, species[i], zj, weights[i], derivatives[i]);
         }
         PairC6 c6;
         for (int b = 0; b < ref.reference_count[zj]; ++b)
         {
-            c6.value += value[b] * work.weight[j][b];
-            c6.da += derivative[b] * work.weight[j][b];
-            c6.db += value[b] * work.derivative[j][b];
+            c6.value += value[b] * weights[j][b];
+            c6.da += derivative[b] * weights[j][b];
+            c6.db += value[b] * derivatives[j][b];
         }
         return c6;
     }
@@ -912,6 +917,119 @@ class AtomC6
 };
 
 } // namespace
+
+void D3PeriodicWorkspace::resize(int n)
+{
+    weight.resize(n);
+    derivative.resize(n);
+    dedcn.resize(n);
+    result.forces.resize(n);
+}
+
+const D3Result& D3PeriodicWorkspace::evaluate(const LaunchContext& ctx, std::span<const int> species,
+                                              const dispersion::D3Params& params, double cutoff, double s6, double s8,
+                                              double a1, double a2, AtmWorkspace* atm, bool gradients)
+{
+    const auto& frame = ctx.frame;
+    const int n = frame.nlocal();
+    const auto* list = ctx.runtime.md.full_pair_list;
+    const auto* owner = ctx.runtime.md.image_owner;
+    if (!list || list->inum != n || list->n_rows < n)
+        throw std::runtime_error("Periodic D3 requires a full NeighborList for all owned atoms");
+    if (frame.nghost() && (!owner || ctx.runtime.md.image_owner_rows != frame.n_total()))
+        throw std::runtime_error("Periodic D3 needs image owners on one process");
+    if (weight.size() != species.size() || std::cmp_not_equal(n, species.size()) ||
+        (atm && atm->images.size() != species.size()))
+        throw std::runtime_error("Periodic D3 atom count changed, rebuild DFTB2");
+
+    if (std::ranges::any_of(species, [](int z) { return z < 1 || z > dispersion::kMaxElem; }))
+        throw std::invalid_argument("Periodic D3: missing element data");
+    result.energy = 0;
+    std::fill_n(result.virial, 6, 0.);
+    std::ranges::fill(result.forces, Vec3{});
+    std::ranges::fill(dedcn, 0.);
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    const auto& ref = d3_molecular_reference();
+    const double pair2 = cutoff * cutoff;
+    const double cn2 = std::min(pair2, 1600.);
+    // Each ghost is an actual translated Cartesian point. Only its species,
+    // C6 weights and force row belong to the central-cell owner.
+    const auto visit = [&](int i, double limit, auto&& apply) {
+        const int start = list->firstneigh[i];
+        for (int k = 0; k < list->numneigh[i]; ++k)
+        {
+            const int row = list->neighbors[start + k];
+            const Vec3 d{(x[i] - x[row]) * units::kAngstromInBohr, (y[i] - y[row]) * units::kAngstromInBohr,
+                         (z[i] - z[row]) * units::kAngstromInBohr};
+            const double r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+            if (r2 > limit || r2 <= 1e-6)
+                continue;
+            const int j = row < n ? row : owner[row];
+            if (j < 0 || j >= n)
+                throw std::runtime_error("Periodic D3 needs a local owner for every image");
+            apply(j, d, r2);
+        }
+    };
+    for (int i = 0; i < n; ++i)
+    {
+        double cn = 0;
+        visit(i, cn2, [&](int j, const Vec3&, double r2) {
+            cn += cnparam_grimme(std::sqrt(r2), ref.rcov[species[i]] + ref.rcov[species[j]]).value;
+        });
+        reference_weights(ref, species[i], cn, weight[i], derivative[i]);
+    }
+    std::array<AtomC6, dispersion::kMaxElem + 1> contracted{};
+    for (int i = 0; i < n; ++i)
+    {
+        std::array<std::optional<D3BJPair>, dispersion::kMaxElem + 1> damping;
+        if (atm)
+            atm->images[i].clear();
+        visit(i, pair2, [&](int j, const Vec3& d, double r2) {
+            if (j < i)
+                return;
+            const int zi = species[i];
+            const int zj = species[j];
+            if (!damping[zj])
+                damping[zj].emplace(3 * ref.r2r4[zi] * ref.r2r4[zj], a1, a2);
+            const auto c6 = contracted[zj].pair(ref, species, weight, derivative, i, j);
+            if (atm && r2 <= cn2)
+            {
+                append_atm_image(*atm, i, j, r2, d);
+                atm->pairs[pair_slot(i, j)] = {std::sqrt(c6.value), params.r0ab[zi][zj], c6.da / (2 * c6.value),
+                                               c6.db / (2 * c6.value)};
+            }
+            const auto term = damping[zj]->radial(r2, s6, s8);
+            const double scale = i == j ? 0.5 : 1.;
+            result.energy -= scale * c6.value * term.value;
+            if (gradients)
+            {
+                add_pair(result, i, j, -scale * c6.value * term.slope, d);
+                dedcn[i] -= scale * c6.da * term.value;
+                dedcn[j] -= scale * c6.db * term.value;
+            }
+        });
+        if (atm)
+            std::ranges::sort(atm->images[i], {}, &AtmWorkspace::AtmImage::atom);
+    }
+    if (atm)
+        atm->accumulate(cn2, result, dedcn, gradients);
+    // Each directed edge contributes to just its centre's CN. This also
+    // counts a self-image once for strain, while its endpoint forces cancel.
+    if (gradients)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            visit(i, cn2, [&](int j, const Vec3& d, double r2) {
+                const double r = std::sqrt(r2);
+                const auto g = cnparam_grimme(r, ref.rcov[species[i]] + ref.rcov[species[j]]);
+                add_pair(result, i, j, dedcn[i] * g.slope / r, d);
+            });
+        }
+    }
+    return result;
+}
 
 D3BJPair::D3BJPair(double q, double a1, double a2) : q_(q)
 {
@@ -947,7 +1065,7 @@ double D3MolecularWorkspace::bj_energy(const NearestPairs& pairs, std::span<cons
     {
         pairs.for_each(i, [&](int j, double, double, double, double distance_sq) {
             const double r2 = distance_sq * to_bohr * to_bohr;
-            const double c6 = rows[z[j]].pair(ref, *this, i, j).value;
+            const double c6 = rows[z[j]].pair(ref, z, weight, derivative, i, j).value;
             const auto [lo, hi] = std::minmax(z[i], z[j]);
             energy -= c6 * damping[hi * (hi - 1) / 2 + lo - 1].radial(r2, s6, s8).value;
         });
@@ -991,7 +1109,7 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6, 
         reference_weights(ref, z[i], cn[i], weight[i], derivative[i]);
     std::array<AtomC6, kD3MolecularMaxElem + 1> rows;
     neighbors_->for_each(pos, pair_cutoff, [&](std::size_t i, int j, const std::array<double, 3>& v, double r2) {
-        const PairC6 c6 = rows[z[j]].pair(ref, *this, i, j);
+        const PairC6 c6 = rows[z[j]].pair(ref, z, weight, derivative, i, j);
         double edisp = 0.0;
         double gdisp = 0.0;
         if (zero)

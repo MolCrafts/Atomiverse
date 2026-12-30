@@ -330,11 +330,11 @@ The engine places the second H at −0.5 Å and the charge at −2 Å in its
 private frame. The charge enters once and its force returns to the original
 MM row. This is a finite embedded molecule with no periodic electrostatic sum.
 
-Use a dedicated `RHF` or `RKS` method for the relaxed calculation.
+Use a dedicated `RHF`, `RKS`, `UHF` or `UKS` method for the relaxed calculation.
 The coupling retains it and replaces its point charges each evaluation.
 For just the bare interaction of nuclear charges with the selected sites,
 use `term.set_evaluator(atv.scf.NuclearSiteEvaluator())` instead. This diagnostic
-omits electrons and internal QM energy. All three choices return reciprocal
+omits electrons and internal QM energy. All choices return reciprocal
 forces on the selected sites and omit MM self-energy.
 
 Run on one rank. Choose a compact region where the intended image of
@@ -349,6 +349,62 @@ Supply a list of
 With metal units distances are in Å, energies in eV and forces in eV/Å.
 The residual sums all Frame forces immediately after embedding scatter,
 before the cross LJ term. Use the coupling alone to check force balance.
+
+### Open-shell water ion
+
+The water radical cation has nine electrons. For its doublet, assign five
+alpha and four beta electrons. Count only the QM region, including any link
+hydrogens, and set its charge on the engine. The two MM sites below enter
+both spin Hamiltonians through the same electrostatic potential. Their
+forces include the attraction to the total electron density and the
+interaction with the QM nuclei. Analytic embedding forces require an
+all-electron basis.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+xyz_bohr = np.array(
+    [
+        [0.0, 0.0, 0.0],
+        [1.43, 1.10, 0.08],
+        [-1.36, 1.16, -0.12],
+        [3.7, -1.4, 2.6],
+        [-3.2, -2.1, -2.4],
+    ]
+)
+for axis, values in zip("xyz", xyz_bohr.T / 1.8897261245650618):
+    atoms.insert(axis, values.copy())
+atoms.insert("atomic_number", np.array([8, 1, 1, 1, 1], np.uint64))
+atoms.insert("type_id", np.ones(5, np.uint64))
+atoms.insert("qm", np.array([1, 1, 1, 0, 0], np.uint64))
+atoms.insert("charge", np.array([0.0, 0.0, 0.0, 0.37, -0.29]))
+frame["atoms"] = atoms
+
+engine = atv.scf.UKS("6-31G", 5, 4, xc="PBE", charge=1, tol=1e-11)
+engine.set_grid("Fine")
+engine.set_init_guess("minao")
+engine.set_convergence(1e-11, 1e-8)
+term = atv.scf.QmmmElectrostatic([], lj_cutoff=5.0, embed_cutoff=5.0)
+term.set_evaluator(engine)
+driver = atv.Evaluate(units="metal").set_evaluator(term)
+driver.set_neighbor(atv.neighbor.NeighborList(5.0, 0.3))
+driver.run(frame)
+forces = np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])
+print(frame.meta["energy"], forces[:3], forces[3:])
+```
+
+The first three force rows belong to the QM atoms and the last two to the
+point charges. For unrestricted Hartree–Fock, replace the UKS constructor
+and grid selection with
+`engine = atv.scf.UHF("6-31G", 5, 4, charge=1, tol=1e-11)`.
+The coupling can be reused as sites move. Keep each site away from the
+cutoff when checking energy derivatives because the site selection changes
+discontinuously there.
 
 ### C++ composition
 
@@ -388,10 +444,12 @@ charges with PySCF and checks a link atom and an MD run.
 
 ### Geometry checks for other QM/MM couplings
 
-`QmmmMechanical` and `QmmmElectrostatic` reconstruct the molecule and
-reject cut bonds of zero minimum-image length. For `QmmmPolarizable` and
-`QmmmOniom`, supply each cut bond with its endpoints in the intended images.
-These couplings use the supplied coordinates and reject coincident endpoints.
+`QmmmMechanical`, `QmmmElectrostatic` and `QmmmOniom` reconstruct each compact
+molecule and reject cut bonds of zero minimum-image length. In a fixed cell,
+[mechanical ONIOM](methods/catalog.md#two-layer-mechanical-oniom) treats
+the capped molecule in vacuum and uses periodic images for both classical
+terms. For `QmmmPolarizable`, supply the cut endpoints in the intended
+images. This coupling rejects coincident endpoints.
 
 `QmmmElectrostatic` and `QmmmPolarizable` also reject a QM–MM pair with
 positive Lennard–Jones well depth if the sites coincide after minimum

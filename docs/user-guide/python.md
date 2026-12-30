@@ -477,6 +477,50 @@ Use positive `dt`, `D` and temperature in the run's time, length²/time and
 temperature units. For example, `metal` uses ps, Å²/ps and K. The read-only
 `dt` and `D` properties retain those units.
 
+## Reactive hydrocarbon bonds
+
+Use `atv.potentials.REBO()` for the fixed second-generation C/H parameter
+set (3 July 2018) in metal units. The evaluator reads `atomic_number`
+(6 for C, 1 for H) and stable tags. It determines bonds from the current
+positions, so no bond topology is needed. Supply a neighbour list with
+at least 2 Å of interaction coverage, excluding the skin.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+xyz = np.array([[9.31, 10.0, 10.0], [10.69, 10.0, 10.0], [8.75, 10.9, 10.0], [11.25, 9.1, 10.2]])
+for axis, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(axis, column.copy())
+atoms.insert("tag", np.arange(1, 5, dtype=np.int32))
+atoms.insert("atomic_number", np.array([6, 6, 1, 1], dtype=np.uint64))
+atoms.insert("type_id", np.array([0, 0, 1, 1], dtype=np.uint64))
+frame["atoms"] = atoms
+
+term = atv.potentials.REBO()
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
+driver.set_evaluator(term).run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
+```
+
+The term adds its full energy to both `energy` and `energy_pair` (eV).
+Forces are in eV/Å and `stress` holds the extensive virial in eV in
+xx, yy, zz, xy, xz, yz order. The
+[bond order](../tutorial/ch16-many-body-potentials.md#reactive-hydrocarbon-bonds)
+includes conjugation and an internal C–C dihedral. There is no independent
+torsion or dispersion energy. See the
+[force-field roadmap](../roadmap/force-fields.md) for backend coverage.
+
+For dynamics, use the same neighbour and evaluator setters on `atv.md.MD`
+with metal units, masses, velocities and an integrator. Run REBO dynamics
+locally because the MPI task launcher cannot send this evaluator to workers.
+
 ## Nanotube axial stretch
 
 Use `atv.potentials.bond.NanotubeStretch` for the axial elasticity of a
@@ -945,6 +989,69 @@ the parameters at registration, so you can reuse the same
 On CUDA, each positive inverse width in `eta_by_type` must remain finite
 and nonzero when converted to the force precision (`float` in mixed and
 single builds). Otherwise, `set_evaluator` raises `ValueError` at registration.
+
+### Cutoff permanent dipoles with Lennard-Jones sites
+
+Use `LJDipoleCut` for sites with both charge and a fixed electric moment.
+Supply `type_id`, `charge` and all three floating-point columns `mux`, `muy`,
+`muz` in charge times length. An uncharged or nonpolar site takes explicit
+zeros. Local `MD` translates the sites and keeps the moments fixed in the
+laboratory frame during each run. You can edit existing `mux`, `muy` or `muz`
+values on the same frame between calls. The next `MD.run` refreshes forces
+and torques before the first kick. Use `driver.run(frame, 0)` on an MD
+driver to inspect them without advancing time. The evaluator reports torque
+without integrating rotations. Distributed task replay is unavailable.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12)
+atoms = molpy.Block()
+atoms.insert("type_id", np.ones(2, dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+atoms.insert("x", np.array([1.0, 3.0]))
+atoms.insert("charge", np.array([1.0, -1.0]))
+atoms.insert("muy", np.array([0.0, 1.0]))
+for key in ("y", "z", "mux", "muz"):
+    atoms.insert(key, np.zeros(2))
+frame["atoms"] = atoms
+
+pair = atv.potentials.pair
+term = pair.LJDipoleCut([pair.LJTypeCoeff(1, 1, 0.36, 1.05)], cut_lj=2.5, cut_coul=3.4)
+driver = atv.Evaluate(units="lj")
+driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
+driver.set_evaluator(term)
+driver.run(frame)
+print(frame.meta["energy_pair"], frame["atoms"]["tqz"])  # second torque is -0.25
+```
+
+The electrostatic cutoff defaults to `cut_lj`. Each interaction vanishes
+at and beyond its cutoff. Explicit LJ rows override geometric mixing of
+well depths and arithmetic mixing of diameters and LJ cutoffs. Before
+registration, use `term.set_energy_shift(True)` to subtract only the LJ
+energy at its cutoff. Use `term.set_special_bonds(lj12, lj13, lj14, c12, c13, c14)`
+to scale the first three bonded shells independently for LJ and electrostatics.
+Read the six weights in that order from `term.special_bonds`. All default
+to zero. Other pairs have unit weight. Both setters raise `RuntimeError`
+while a driver holds the built evaluator. Release the driver before
+reconfiguring the term.
+
+With rRESPA, the torque and energy breakdown come from the last evaluation
+on the pair level. Do not combine `LJDipoleCut` with `QmmmOniom` in
+`Evaluate`. Even with ONIOM Coulomb disabled, both would compute LJ.
+
+Read the torque components `tqx`, `tqy`, `tqz` in run energy units.
+The metadata `energy_point_lj`, `energy_point_qq`, `energy_point_qmu` and
+`energy_point_mumu` give this term's LJ, charge–charge, charge–dipole
+(both directions) and dipole–dipole contributions to `energy_pair`.
+For noncentral forces, `stress` reports the extensive upper triangle of
+the displacement–force outer product in xx, yy, zz, xy, xz, yz order.
+For example, xy uses the x displacement times the y force without averaging
+with yx.
 
 ### Implicit TIP4P water with cutoff electrostatics
 
@@ -2033,6 +2140,20 @@ means more beta than alpha
 electrons on that atom. Mulliken populations depend on the basis set, so
 compare results at the same basis and geometry.
 
+### Reading excitation amplitudes
+
+After a spin-conserving `TDA`, `RKSTDA`, `UHFTDA`, `UKSTDA`, `TDHF` or
+`TDDFT` solve, unpack `xa, xb = roots.x` and `ya, yb = roots.y` as in the
+[oxygen example](../api/electronic.md#spin-conserving-uhf-excitations).
+Each read gives fresh C-contiguous float64 arrays in α, β order. Index
+`xa[state, i, a]` with zero-based indices into the roots, occupied orbitals
+and virtual orbitals of that spin. The two spins can have different shapes.
+CVS and REW retain the full shape with excluded transitions set to zero.
+
+The amplitudes are dimensionless and [jointly normalized](../tutorial/electronic-excitations.md).
+TDA returns zero arrays for Y. Both properties are `None` when a producer
+does not supply spin-conserving amplitudes.
+
 ### Hirshfeld charges
 
 With a sampled electron density, use
@@ -2390,7 +2511,10 @@ a nonzero `vt_a`.
 
 **Molecular ωB97M.** Use `xc="WB97M"` for the range-separated hybrid
 meta-GGA without VV10 or a dispersion correction. The names `WB97M-V`
-and `WB97M_D3BJ` raise `ValueError`; `set_vv10` below adds VV10. This example
+and `WB97M_D3BJ` raise `ValueError`. To add two-body dispersion, mount
+`atv.scf.D3BJ(1.0, 0.3908, 0.5660, 3.1280)` after the ωB97M method on
+`atv.Evaluate`. See [standalone and combined D3(BJ) calculations](../tutorial/methods/scf-dispersion.md#composing-molecular-d3bj).
+Use `set_vv10` below for VV10. This example
 computes neutral water and its doublet cation on the same grid. Each
 `calc_forces()` call solves for the energy as well.
 
@@ -2692,13 +2816,15 @@ during scaling. Joint relaxation also moves atoms before scaling.
 | Relaxer | Degrees of freedom |
 | --- | --- |
 | `IsotropicCellRelax(P_target, alpha0, max_scale, bulk_mod)` | one scale factor — volume only |
-| `AnisotropicCellRelax(…, relax_x, relax_y, relax_z)` | three independent box edges, maskable per axis |
-| `TriclinicCellRelax(alpha0, max_strain, bulk_mod)` | full symmetric strain, so the cell may shear |
+| `AnisotropicCellRelax(target=(xx, yy, zz))` | three independent box edges, maskable per axis |
+| `TriclinicCellRelax(target=(xx, yy, zz, xy, xz, yz))` | full symmetric strain, so the cell may shear |
 | `JointIsotropicRelax(P_target, atom_step, …)` | volume **and** a steepest-descent atom step |
 
-Use `PressureConverged` for the mean pressure or `StressConverged` for
-individual diagonal pressures. Match its axis mask to the active edges of
-`AnisotropicCellRelax` so stress on a fixed edge cannot block convergence.
+Use `PressureConverged` for the mean pressure and `StressConverged` for
+selected components. For a common normal pressure, set `P_target` and
+`relax_x`, `relax_y`, `relax_z` on `AnisotropicCellRelax`. In that form the
+criterion's `sigma_target` and `check_x`, `check_y`, `check_z` are independent.
+Check the same axes to exclude reactions from frozen edges.
 For `JointIsotropicRelax`, add both `ForceConverged` and `PressureConverged`.
 Both must pass on the same step. The force test uses atomic forces,
 displacements and energy change. The pressure test uses the virial and
@@ -2756,23 +2882,47 @@ result = opt.run(frame, 8)
 print(result.iterations, result.converged)
 ```
 
-For a shear step, choose an evaluator that supports triclinic cells.
-`TriclinicCellRelax` drives all six stress components toward zero.
-It halves the off-diagonal strain entries before applying the component
-cap, then left-multiplies the cell and positions by the same matrix.
-It has no axis mask or applied stress target and rejects Cartesian-fixed
-atoms. The mask and target on `StressConverged` affect only the stopping
-test. It checks selected diagonal pressures with a strict tolerance, so
-check the shear virials separately if they matter for equilibrium.
+For independent pressures on CPU, pass `target` as a keyword. For example,
+`atv.minimizer.AnisotropicCellRelax(target=(100, -50, None))` drives x to
+100 and y to −50 while holding z fixed in an orthorhombic box. Use three
+entries for this optimizer and six for `TriclinicCellRelax`, in the order
+xx, yy, zz, xy, xz, yz. Positive pressure means compression. A zero requests
+zero pressure, while `None` disables that strain increment and excludes its
+reaction from convergence. Supply at least one finite pressure. Omit scalar
+pressure and mask arguments when using `target`.
 
-This compressed bond drives xy shear. The printed stress contains the
-**final** extensive virial in eV, ordered xx, yy, zz, xy, xz, yz.
+Every triclinic run (default six active zeros) and every independent
+orthorhombic run checks the selected pressures automatically.
+Use `StressConverged(stol=...)` to change the tolerance and inherit the
+optimizer's target. An explicit stress criterion must select exactly the
+same components and pressures. Supplying `sigma_target` or any of
+`check_x`, `check_y`, `check_z` selects a diagonal test. Even
+`sigma_target=0` or `check_x=True` conflicts with the default
+`TriclinicCellRelax()` because the optimizer also targets all three shears.
+With scalar `AnisotropicCellRelax(P_target=...)`, the check mask remains
+independent of the relaxed axes.
+
+The largest selected absolute error must be strictly below `stol` on the
+updated geometry. Additional criteria must pass on that same iteration.
+Reaching the iteration limit alone leaves `result.converged` false.
+
+Use an evaluator that supports the resulting cell. The strain step is
+`alpha0 * (pressure - target) / bulk_mod`. Triclinic shear increments
+are split equally between the two symmetric entries before clipping each
+entry to `max_strain`. The orthorhombic cap is `max_scale`. The deformation
+must be positive definite. It multiplies the cell and positions on the left,
+preserving fractional coordinates. A frozen strain component constrains the
+increment, so other active strains can still change a tilted lattice vector.
+
+This bond drives xy shear. The Frame retains the internal potential energy
+and extensive virial in eV. Compute all six signed errors in bar from the
+final volume, using zero for inactive targets to display their reactions.
+For reduced `lj` units use a conversion factor of 1.
 
 ```python
+import atomiverse as atv
 import molpy
 import numpy as np
-from atomiverse.minimizer import Minimize, StressConverged, TriclinicCellRelax
-from atomiverse.potentials.bond import Harmonic
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
@@ -2788,16 +2938,19 @@ for key, value in [("atomi", 0), ("atomj", 1), ("type_id", 0)]:
     bonds.insert(key, np.array([value], dtype=np.uint32))
 frame["bonds"] = bonds
 
-opt = Minimize(units="metal")
-opt.set_evaluator(Harmonic([2.0], [2.5]))  # K in eV/Å², rest length in Å
-opt.set_optimizer(TriclinicCellRelax(alpha0=1.0, bulk_mod=160217.6634))
-opt.add_criterion(StressConverged(stol=1e-8))  # bar
-opt.run(frame, 1)
-print(frame.box.matrix, frame.meta["stress"])
+target = (None, None, None, 100.0, 0.0, 0.0)
+opt = atv.minimizer.Minimize(device="cpu", units="metal")
+opt.set_evaluator(atv.potentials.bond.Harmonic([2.0], [2.5]))
+opt.set_optimizer(atv.minimizer.TriclinicCellRelax(target=target, alpha0=1.0, bulk_mod=160217.6634))
+opt.add_criterion(atv.minimizer.StressConverged(stol=1e-8))
+result = opt.run(frame, 1)
+volume = abs(np.linalg.det(frame.box.matrix))
+pressure = 1602176.634 * np.asarray(frame.meta["stress"]) / volume
+errors = pressure - np.array([0 if t is None else t for t in target])
+print(result.converged, errors)
 ```
 
-On CPU, `IsotropicCellRelax`, `AnisotropicCellRelax` and
-`JointIsotropicRelax` require finite coordinates, energy and virial
+On CPU all four relaxers require finite coordinates, forces, energy and virial
 components and a finite, positive volume. If a cell step encounters invalid
 state, `run()` raises an exception. Check all atom
 coordinates, including those of atoms that contribute no force.
@@ -2808,7 +2961,7 @@ only, which is the term a pressure is built from. `AM1` writes
 none — it is a molecular method with no cell — so it cannot drive a cell step.
 A mounted `PW` computes its analytic virial whenever the plan consumes stress
 (a cell relaxer or a `StressConverged` / `PressureConverged` criterion). With a
-zero virial the cell never moves and `PressureConverged(P_target=0.0, …)`
+zero virial and zero targets the cell never moves and `PressureConverged(P_target=0.0, …)`
 reports success on the untouched cell. (`PW.calc_stress(frame)` standalone returns
 the plane-wave cell stress as a Voigt 6-vector in eV/Å³.)
 
@@ -3016,6 +3169,16 @@ rotations are projected out. For a crystal use `atv.vibration.Phonon` and
 `PhononDispersion`. Hartree-Fock has an analytic Hessian in
 `atv.scf.RHFHessian`.
 
+### Crystal phonons with plane-wave forces
+
+Pass a configured `atv.pw.PW` to `atv.vibration.Phonon(na, nb, nc).set_evaluator`
+before the first run. The driver keeps the evaluator alive. Use a periodic
+frame with atomic numbers 1–18 and choose the FFT grid and electronic k
+mesh for the repeated cell. The lattice stays fixed. All 6N displaced
+SCFs must converge. The [silicon example](../tutorial/methods/response-phonons.md#plane-wave-forces-in-python)
+returns force constants in eV/Å² and all supercell Γ frequencies in cm⁻¹,
+including translations.
+
 ### Crystal phonons
 
 `atv.vibration.Phonon(na=1, nb=1, nc=1, *, acoustic_sum_rule=False)`
@@ -3180,6 +3343,31 @@ in the MC-correct form (`every=1, delay=0, check=yes`): an accepted trial
 move can cross the skin at any trial, so unlike MD the rebuild check is
 never deferred.
 
+### Whole-molecule moves
+
+Use `atv.montecarlo.RigidTranslateMove(delta)` for a common shift with each
+component uniform in `[-delta, delta]` in run length units. Use
+`atv.montecarlo.RigidRotateMove(max_angle)` for a turn around the mass center.
+Supply finite positive `atoms.mass` on all bonded sites. The angular limit
+is in radians and must lie in $(0,\pi]$. The displacement limit must be
+finite and positive.
+
+Each trial selects one connected component of the Frame's bonds uniformly,
+regardless of its size. Supply at least one bond and distinct atom tags.
+Isolated atoms remain stationary. Branches and rings are allowed when
+minimum-image bonds unfold consistently. The initial image flags need
+only describe each atom's own trajectory. Crossing a face advances that
+atom's image. A trial whose wrapped bonds would unfold differently is
+rejected before moving any site and counts only in the aggregate tally.
+A valid trial counts as `"displace"`, even if rejected by Metropolis.
+
+Use a [fixed-weight selector](../tutorial/sampling.md#translating-and-rotating-a-molecule)
+to sample both translation and orientation. These moves preserve the
+current internal geometry. Other moves in a mixture may change it.
+Give each live chain its own rigid mover, including movers inside a selector.
+The mover caches the chain's bonded components between calls to `run`.
+You can reuse it once the chain has been destroyed.
+
 ### Mixed ensembles: one move per trial
 
 A trial is one proposal, so a mixed ensemble goes through a `MoveSelector`
@@ -3253,7 +3441,15 @@ column.
 ### Gibbs transfers
 
 Use `atv.montecarlo.Gibbs(temperature, seed, units="lj")` for two periodic
-boxes at fixed volumes and a common temperature. Register a separate
+boxes at a common temperature. By default the chain transfers particles
+at fixed volumes. Supply both keyword arguments `dv_max` and
+`volume_probability` to exchange volume at fixed total volume.
+For example, `atv.montecarlo.Gibbs(1.0, 19, units="lj", dv_max=400.0, volume_probability=0.5)`
+chooses either move with equal probability. Use a finite positive half-width
+in run length cubed and a probability in (0, 1]. A probability of 1
+keeps each particle count fixed.
+
+Register a separate
 `set_neighbor(i, list)` and `set_evaluator(i, pair)` for each box index 0
 and 1, even when one is empty. Each list must cover its `LJCut` cutoff.
 Use one rank and the same unit style and reduced reference for both Frames.
@@ -3269,16 +3465,20 @@ With 64-bit native tags (`bigbig`, the CMake default), all int32 tags fit.
 Use matching identity columns (`type_id` and/or
 `atomic_number`) and the same optional charge, velocity and image fields.
 Absent optional fields stay absent. When supplied, image counters reset
-to zero for the transferred particle. Bonds, additional annotations and
-volume moves are unsupported.
+to zero for the transferred particle. Volume exchange scales both cell matrices and
+positions isotropically and leaves particle attributes and image counters
+unchanged. Bonds and additional annotations are unsupported.
 
 `a, b = chain.run(a, b, n_trials)` returns two new Frames with energies and
 forces and leaves both inputs unchanged. Pass the returned pair to the same chain to
 continue its seeded stream. Zero trials score both boxes without a draw.
-Read cumulative `attempts` and `accepts`, and `last` for the donor index,
-tag, proposed position, joint energy change, log ratio and decision.
-An empty donor leaves the tag, position and both energy-related fields
-unset. See the [six-particle example](../tutorial/sampling.md#transfer-particles-between-two-boxes).
+Read cumulative `attempts` and `accepts` across both move types. Before the
+first attempt `last` is `None`. Afterwards this dictionary reports
+`delta_energy`, the unclipped `log_ratio` and `accepted`. A transfer sets
+`donor`, `tag` and `position`. A volume attempt sets `delta_volume`, the
+signed proposal for box 0, even on rejection. Unused entries are `None`.
+An empty donor or invalid volume counts as a rejection without scoring
+a trial, so both energy-related entries remain `None`. See the [six-particle example](../tutorial/sampling.md#transfer-particles-between-two-boxes).
 
 ### Semigrand transmutation
 
@@ -3673,6 +3873,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_observer` | `md.InitVelocity(T, seed)` | Maxwell-Boltzmann init |
 | `set_observer` | `md.ConstPotBO(eta)` | Call `bo.set_field(Ex, Ey, Ez)` [V/Å] before attachment for the [finite-field charge response](../tutorial/methods/md-electric-fields.md#neutral-electrode-python). Add `md.FixEfield(*E)` once via `set_evaluator` for the applied forces. Use `bo.set_thomas_fermi` with a common site density or per-row volumes for [finite screening](../tutorial/methods/md-thomas-fermi.md#python-screening). |
 | `set_observer` | `md.ConstPotBO(eta, alpha, cutoff, accuracy)` | For an [open-z slab](../tutorial/methods/md-constant-potential.md#open-z-ewald-cell), choose `bo.set_solver("cg")` before attachment to solve in the neutral subspace, or keep the default `"cholesky"`. Set CG limits with `bo.set_convergence(tol)` and `bo.set_max_iter(max_iter)`. Read `bo.last_iters` after the run. Call `bo.set_thomas_fermi(l_tf=0.5, site_density=1/16)` for a length in Å and density in Å⁻³. Alternatively supply `site_volume` in Å³ in the row order of the next run. Zero length disables screening. |
+| `set_observer` | `md.ConstPotBO(eta, alpha, cutoff, accuracy)` | For a [normal field in an open-z cell](../tutorial/methods/md-constant-potential.md#normal-electric-field), call `bo.set_field(0, 0, Ez)` before attachment. Register one matching `md.FixEfield` for applied work and forces. |
 | `set_observer` | `md.PotentialProfile(n_bins, z_min, z_max)` | [Planar charge density, field and potential](../tutorial/methods/md-electrode-observables.md#potential-profile-observer) from explicit charges on either local device. The last registered window writes its edge drop to `frame.meta["potential_drop"]` |
 | `set_observer` | `md.SpeciesDensityProfile(species_types, n_bins, z_min, z_max)` | [Planar number density](../tutorial/methods/md-electrode-observables.md#species-density-profile) by force-field type, with in-window counts and a mean over steps |
 | `set_thermostat` | `NoseHoover(T, tau_T, dt)` | NVT thermostat |
@@ -3696,7 +3897,9 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `pair.Colloid(coeffs, cutoff, shift=False, special=(1, 1, 1))` | [Integrated colloid interactions](#integrated-colloid-interactions) between spheres and points |
 | `set_evaluator` | `pair.UhlenbeckFord(epsilon, sigma, cutoff)` | [Repulsive reference fluid](#uhlenbeckford-reference-fluid) with geometric mixing and optional energy shift |
 | `set_evaluator` | `pair.Table(radii, energy, force, length)` | [Linear or cubic pair tables](#pair-tables) with independent energy and radial force columns |
+| `set_evaluator` | `pair.ThreeBodyTable(mapping, tables)` | [Tabulated triplets](#tabulated-three-body-interactions) with independent forces and energies |
 | `set_evaluator` | `pair.Morse(D, alpha, r0, cutoff)` | Morse well `D(1−e^{−α(r−r₀)})²`, shifted at the cutoff. `D` [eV], `alpha` [1/Å], `r0` [Å], `cutoff` [Å] |
+| `set_evaluator` | `pair.MorseSmoothLinear(D, alpha, r0, cutoff)` | [Force-shifted Morse pairs](#force-shifted-morse-pairs) with optional type-specific cutoffs |
 | `set_evaluator` | `pair.Buck(A, rho, C, cutoff)` | Buckingham `A e^{−r/ρ} − C/r⁶`, shifted at the cutoff. `A` [eV], `rho` [Å], `C` [eV·Å⁶], `cutoff` [Å] |
 | `set_evaluator` | `pair.BornGauss(A0, alpha, A1, beta, r0, cutoff)` | [Born repulsion and a Gaussian well](#born-repulsion-and-a-gaussian-well) with optional energy shift |
 | `set_evaluator` | `pair.Born(type_i, type_j, A, rho, sigma, C, D, cutoff)` | Born-Mayer-Huggins / Fumi-Tosi table, one entry per row across the parallel sequences; type keys are **force-field types** (the frame's `type_id`), unlisted pairs do not interact. `A` [eV], `rho` [Å], `sigma` [Å], `C` [eV·Å⁶], `D` [eV·Å⁸], `cutoff` [Å] |
@@ -3712,6 +3915,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `angle.Harmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
 | `set_evaluator` | `angle.Charmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
 | `set_evaluator` | `angle.Fourier(K, C0, C1, C2)` | Three-term Fourier bending energy |
+| `set_evaluator` | `angle.WormLikeChain(K1, K2, mu, temperature)` | Meltable wormlike chain bending at a fixed reference temperature |
 | `set_evaluator` | `angle.Table(angles_deg, energies, forces_per_degree, points, interpolation="linear", fp=[])` | Tabulated bending with independent signed forces. |
 | `set_evaluator` | `angle.Cosine(K)` | LAMMPS `angle_style cosine` `K(1 + cos θ)`, minimum at θ = π (Kremer–Grest bending). `K` [eV], per angle type. Also on `MD(device="cuda")`, where the angle slot holds one style |
 | `set_evaluator` | `angle.CosineSquared(K, theta0)` | LAMMPS `angle_style cosine/squared` uses `K(cos θ − cos θ₀)²`. Supply K in run energy units and θ₀ in radians per angle type. |
@@ -4111,6 +4315,57 @@ driver.run(frame)
 print(frame.meta["energy_angle"])
 ```
 
+#### Meltable wormlike chain angles
+
+Use `atv.potentials.angle.WormLikeChain(K1, K2, mu, temperature)` with a local
+`Evaluate` or `MD` driver to model a chain whose bends can melt.
+Each zero-based `angles.type_id` selects one entry from each of four
+equally long, nonempty tables of finite numbers. The intact and melted
+stiffnesses $K_1$ and $K_2$ and the melting cost $\mu$ have energy units.
+The positive reference temperature $T$ stays fixed in run temperature
+units, independent of the kinetic temperature.
+
+For the angle $\theta$ at `atomj`, let $s=1+\cos\theta$ and $\tau=k_B T$.
+The [two-state model](https://doi.org/10.1103/PhysRevLett.133.148101) gives
+
+$$
+U=-\tau\log\frac{\exp(-K_1s/\tau)+\exp[-(K_2s+\mu)/\tau]}
+                       {1+\exp(-\mu/\tau)}.
+$$
+
+A straight chain has zero energy. Equal stiffnesses give the cosine law
+$U=K_1s$. Both minimum-image arms must have nonzero length. The example
+uses reduced units and a right angle, where the two states have equal
+weight because $K_1=K_2+\mu$.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(12.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("x", np.array([2.0, 1.0, 1.0]))
+atoms.insert("y", np.array([1.0, 1.0, 2.0]))
+atoms.insert("z", np.ones(3))
+atoms.insert("mass", np.ones(3))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+frame["atoms"] = atoms
+
+angles = molpy.Block()
+for i, key in enumerate(("atomi", "atomj", "atomk")):
+    angles.insert(key, np.array([i], dtype=np.uint64))
+angles.insert("type_id", np.array([0], dtype=np.uint64))
+frame["angles"] = angles
+
+bend = atv.potentials.angle.WormLikeChain(K1=[5.0], K2=[0.8], mu=[4.2], temperature=[1.0])
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_evaluator(bend).run(frame)
+print(frame.meta["energy_angle"], frame["atoms"]["fy"])
+```
+
 #### Fourier angles
 
 Use `atomiverse.potentials.angle.Fourier`
@@ -4217,6 +4472,69 @@ driver.set_evaluator(pair)
 driver.run(frame)
 print(frame.meta["energy_pair"])  # about -0.129278 eV
 ```
+
+#### Force-shifted Morse pairs
+
+Use `atv.potentials.pair.MorseSmoothLinear(D, alpha, r0, cutoff)` when a
+pair crossing the cutoff should contribute zero energy and zero force.
+The ordinary `pair.Morse` subtracts a constant from the energy. This
+variant subtracts the tangent to the Morse curve at the cutoff $c$.
+
+With $x=\exp[-\alpha(r-r_0)]$, $U(r)=D x(x-2)$ and $q=x(c)$,
+the cutoff slope is $g=2D\alpha q(1-q)$. For $0<r<c$ the energy and
+outward radial force at unit weight are
+
+$$
+E(r)=U(r)-U(c)-(r-c)g,\qquad F_r=2D\alpha x(x-1)+g.
+$$
+
+Both are zero for $r\ge c$. At the bare equilibrium separation $r_0$
+the shifted force is $g$. For $D>0$ and $q<1/2$ the minimum moves to
+$r_*=r_0-\log(1-q)/\alpha$. A shorter cutoff with $q\ge1/2$ leaves no
+interior minimum.
+
+Supply a nonnegative depth in energy units, a positive inverse width
+in inverse length, and positive distances in the run's length units.
+For several types, give one row per unordered pair of zero-based
+`atoms.type_id` values, including every cross interaction. The fourth
+entry overrides the default cutoff. The example uses eV and Å.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.ortho([24.0, 24.0, 24.0])
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("mass", np.array([39.948, 39.948]))
+atoms.insert("x", np.array([2.0, 6.0]))
+atoms.insert("y", np.array([3.0, 3.0]))
+atoms.insert("z", np.array([4.0, 4.0]))
+frame["atoms"] = atoms
+
+coeffs = {
+    (0, 0): (0.0104, 1.4, 3.8, 8.0),
+    (1, 0): (0.0124, 1.3, 3.9),
+    (1, 1): (0.009, 1.5, 3.7, 7.75),
+}
+pair = atv.potentials.pair.MorseSmoothLinear(coeffs, cutoff=8.5)
+ev = atv.Evaluate(device="cpu", units="metal")
+ev.set_neighbor(atv.neighbor.NeighborList(pair.cutoff, 0.3))
+ev.set_evaluator(pair)
+ev.run(frame)
+print(frame.meta["energy_pair"], frame["atoms"]["fx"])
+```
+
+Register a neighbor list covering `pair.cutoff`, the largest resolved
+radius. Inspect the rows with `pair.coeffs`. The uniform constructor
+reports its row under `(0, 0)` and needs no type column. Both constructors
+accept `special=(1, 1, 1)` for 1–2, 1–3 and 1–4 weights in $[0,1]$.
+A zero depth or weight disables the interaction. Other coincident sites
+raise `RuntimeError` because the radial direction is undefined.
 
 #### Born repulsion and a Gaussian well
 
@@ -4382,6 +4700,74 @@ driver.set_evaluator(pair)
 driver.run(frame)
 np.testing.assert_allclose(frame.meta["energy"], 2.25)
 ```
+
+#### Tabulated three-body interactions
+
+Use `atv.potentials.pair.ThreeBodyTable(mapping, tables)` to supply independent
+forces and energies for a centre and two neighbours. The following example
+has one contributing triplet. Its two legs have length 2 Å and their endpoints
+lie 4 Å apart, beyond the 3 Å leg cutoff.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+atoms.insert("x", np.array([6.0, 4.0, 8.0]))
+atoms.insert("y", np.full(3, 6.0))
+atoms.insert("z", np.full(3, 6.0))
+frame["atoms"] = atoms
+
+# N = 2 gives three radial pairs and four angular bins per pair.
+rows = [(0.1, 0.1, -0.1, 0.0, -0.1, 0.0, 0.25)] * 12
+term = atv.potentials.pair.ThreeBodyTable({0: "A"}, {("A", "A", "A"): (3.0, 2, 1.0, 3.0, rows)})
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
+driver.set_evaluator(term)
+driver.run(frame)
+assert frame.meta["energy_pair"] == 0.25
+```
+
+Map each nonnegative `type_id` to a label. Labels may repeat. Supply a
+`(cut, N, rmin, rmax, rows)` tuple for every ordered label triple
+`(I, J, K)`, including both orders of unlike neighbours. All lengths are
+in run units. An image of J at centre I enters strictly inside the cutoff
+of `(I, J, J)`. The mixed cutoff contributes to the required list coverage.
+There is no additional cutoff between neighbours or two-body energy.
+
+The lower neighbour tag selects J. Images sharing a tag use lexicographic
+displacement order. For order-sensitive data this can differ from programs
+that follow neighbour-list order. Supply exchange-consistent tables when
+the answer should be invariant to renumbering.
+
+Each radial axis has $N \ge 2$ equally spaced knots from positive `rmin` to
+`rmax`. For each first radial index, enumerate the second index in ascending
+order, starting at the first index for like neighbours and at zero otherwise.
+For each pair supply $2N$ angle midpoints in ascending order from 0° to 180°.
+This takes $N^2(N+1)$ rows for like neighbours and $2N^3$ otherwise.
+The linear table convention selects the nearest sample. Both outer half
+intervals include their endpoints. A positive leg length outside these
+intervals gives zero contribution. Every leg inside a positive cutoff must
+have positive length. Coincident atoms raise `ValueError` even outside the
+sampled interval or when the centre has no second neighbour.
+Subtracting $10^{-8}$ in length units or degrees before binning assigns
+interior ties to the lower bin.
+
+Each row is `(f11, f12, f21, f22, f31, f32, U)`. With the table already
+selected, order the displacement vectors $a,b$ by increasing length, keeping
+tag order on a tie. Their lengths index the two radial axes. The centre,
+first radial neighbour and second radial neighbour receive respectively
+$a f_{11}+b f_{12}$, $a f_{21}+(b-a) f_{22}$ and $b f_{31}+(b-a) f_{32}$.
+Coefficients have units of energy per length squared. The extensive virial
+uses the outer products of each leg with its neighbour force. Each triplet
+adds $U$ once. Choose balanced coefficients for momentum conservation.
+The tabulated forces need not differentiate the piecewise constant energy.
 
 #### ZBL nuclear repulsion
 

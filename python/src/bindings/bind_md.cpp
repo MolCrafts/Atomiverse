@@ -1506,7 +1506,7 @@ void bind_md(nb::module_& m)
              nb::arg("accuracy"),
              "Neutral xy-periodic slab with open z. Width and split in inverse "
              "Å, minimum real radius in Å, dimensionless Gaussian tail. "
-             "Includes all electrostatics.")
+             "Includes all Coulomb interactions.")
         .def("set_solver", &set_electrode_solver, nb::arg("solver"),
              "Select 'cholesky' (default) or 'cg'. Both solve in the neutral subspace for slabs.")
         .def_prop_ro("solver", &electrode_solver_name, "Selected linear solver.")
@@ -1535,8 +1535,8 @@ void bind_md(nb::module_& m)
         .def_prop_ro("site_volume", &BO::site_volume, "Volume snapshot [Å³] in input order, empty with common density.")
         .def("set_field", &MdHandle::set_electrode_field, nb::arg("Ex"), nb::arg("Ey"), nb::arg("Ez"),
              "Set the uniform field for the charge solve before MD.set_observer (V/Å in metal units). "
-             "For the applied force qE also register MD.set_evaluator(atv.md.FixEfield(Ex, Ey, Ez)) once. "
-             "The slab solver accepts only zero field.")
+             "For applied energy and forces also register MD.set_evaluator(atv.md.FixEfield(Ex, Ey, Ez)) once. "
+             "The open-z slab requires Ex=Ey=0 and uses unwrapped z.")
         .def_prop_ro("Ex", &BO::Ex, "Charge-solve field along x [run electric field].")
         .def_prop_ro("Ey", &BO::Ey, "Charge-solve field along y [run electric field].")
         .def_prop_ro("Ez", &BO::Ez, "Charge-solve field along z [run electric field].")
@@ -1548,8 +1548,10 @@ void bind_md(nb::module_& m)
         .def_prop_ro("last_matrix", &BO::last_matrix,
                      "Row-major slab elastance in ascending tag order, run "
                      "energy/charge².")
-        .def_prop_ro("ion_potentials", &BO::ion_potentials, "Ionic site potentials in tag order, run energy/charge.")
-        .def_prop_ro("potential_offset", &BO::potential_offset, "Common slab potential shift in run energy/charge.")
+        .def_prop_ro("ion_potentials", &BO::ion_potentials,
+                     "Slab ionic potentials excluding the field in tag order, run energy/charge.")
+        .def_prop_ro("potential_offset", &BO::potential_offset,
+                     "Mean slab AQ + b - Psi - Ez*z at unwrapped heights, run energy/charge.")
         .def_prop_ro("constrained_residual", &BO::constrained_residual,
                      "Maximum slab error after removing the shift, run energy/charge.")
         .def("add_electrode", nb::overload_cast<int, double>(&BO::add_electrode), nb::arg("type"), nb::arg("psi"),
@@ -1565,8 +1567,8 @@ void bind_md(nb::module_& m)
              "potential.")
         .def_prop_ro("delta_psi", &BO::delta_psi, "Last registered potential minus the first [V].")
         .def_prop_ro("solve_residual", &BO::solve_residual,
-                     "Infinity norm of the last AQ + b - Psi in run energy per "
-                     "charge units.")
+                     "Maximum absolute site potential error including the applied field and common shift, "
+                     "run energy/charge.")
         .def(
             "set_neutrality",
             [](BO& bo, const std::string& mode) {
@@ -2469,6 +2471,9 @@ void bind_md(nb::module_& m)
         "set_evaluator", [](MdHandle& self, cpu::StillingerWeber& term) { self.set_local_evaluator(term, "sw"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
+        "set_evaluator", [](MdHandle& self, cpu::REBO& term) { self.set_local_evaluator(term, "rebo"); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
         "set_evaluator", [](MdHandle& self, cpu::AGNI& term) { self.set_local_evaluator(term, "agni"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
@@ -2479,6 +2484,10 @@ void bind_md(nb::module_& m)
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator", [](MdHandle& self, cpu::Tersoff& term) { self.set_local_evaluator(term, "tersoff"); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::ThreeBodyTable& term) { self.set_local_evaluator(term, "three_body_table"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator", [](MdHandle& self, cpu::PairLJPirani& pair) { self.set_local_evaluator(pair, "lj/pirani"); },
@@ -2498,6 +2507,10 @@ void bind_md(nb::module_& m)
     md.def(
         "set_evaluator", [](MdHandle& self, cpu::PairE3B& pair) { self.set_local_evaluator(pair, "e3b"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::PairLJDipoleCut& pair) { self.set_local_evaluator(pair, "lj/cut/dipole/cut", true); },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator",
         [](MdHandle& self, cpu::PairLJCutTip4pLong& pair) {

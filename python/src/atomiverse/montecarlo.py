@@ -42,6 +42,11 @@ An *ensemble* is the set of macroscopic quantities held fixed. Configure
 ``MoveSelector()``           weighted mix — fires exactly ONE child per trial
 ===========================  =================================================
 
+Use ``RigidTranslateMove(delta)`` to translate a uniformly selected bonded
+molecule in run length units, or ``RigidRotateMove(max_angle)`` to rotate
+one about its mass center (radians). Both use minimum-image bonds and
+leave isolated sites fixed. Rotation requires positive masses.
+
 **NVT** holds the particle number N, the cell volume V and the temperature
 T fixed — the plain canonical ensemble. **NPT** holds N, the external
 pressure P and T fixed and samples V instead, so the cell settles at the
@@ -52,11 +57,14 @@ infinite particle reservoir at that mu — the ensemble for adsorption and
 vapour problems, where the average population is the answer.
 
 For two periodic boxes at fixed volumes use ``Gibbs(T, seed, units=...)``.
+To exchange volume, also pass ``dv_max`` (positive half-width in length cubed)
+and ``volume_probability`` in (0, 1]. Use 1 to fix both particle counts.
 Register a neighbor list and LJCut for each box (0 and 1). Continue with
 ``a, b = chain.run(a, b, n_trials)``. The returned copies carry the accepted
 energies and forces. The inputs remain unchanged.
 
-Use ``atv.montecarlo.<Name>`` on an extension built
+Access movers as ``atv.montecarlo.<Name>`` after ``import atomiverse as atv``.
+They exist on an extension built
 with the ``mc`` module (``ATV_BUILD_MC=ON``). On one built without it,
 importing this module raises ``MissingDomainError`` (an ``ImportError``)
 naming the flag, and ``atomiverse.montecarlo.MC`` raises ``AttributeError`` with the
@@ -321,6 +329,8 @@ Gibbs = _cpp.Gibbs
 #: Single-particle displacement Mover —
 #: ``cpu::mc::TranslateMove(delta [A])``.
 TranslateMove = _cpp.TranslateMove
+RigidTranslateMove = _cpp.RigidTranslateMove
+RigidRotateMove = _cpp.RigidRotateMove
 TransmutationMove = _cpp.TransmutationMove
 
 #: Isotropic volume-change Mover — ``cpu::mc::VolumeMove(dv_max [A^3])``.
@@ -371,6 +381,8 @@ __all__ = [
     "ParallelRotationMove",
     "PivotMove",
     "ReptationMove",
+    "RigidRotateMove",
+    "RigidTranslateMove",
     "StateTransitions",
     "TorsionMove",
     "TranslateMove",

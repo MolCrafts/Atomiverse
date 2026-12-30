@@ -10,7 +10,7 @@
 #include <stdexcept>
 
 #include "atomiverse/core/gto.h"
-#include "atomiverse/core/real_harmonics.h"
+#include "atomiverse/cpu/gpw/internal/gapw_xc.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/lebedev_data.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -86,7 +86,6 @@ struct Channel
         const auto size = static_cast<std::size_t>(n) * points;
         std::vector<double> density(size);
         std::vector<double> potential(size);
-        const double step = std::numbers::pi / (points + 1);
         const double solid_angle =
             four_pi * std::accumulate(std::begin(scf::lebedev::grid_302), std::end(scf::lebedev::grid_302), 0.,
                                       [](double sum, const auto& p) { return sum + p.w; });
@@ -98,10 +97,7 @@ struct Channel
             moments[i] = four_pi / (2 * l + 1) * term.moment(l);
             for (int j = 0; j < points; ++j)
             {
-                const double t = (j + 1) * step;
-                const double u = std::cos(t);
-                const double r = (1 + u) / (1 - u);
-                const double w = 2 * step * std::sin(t) * r * r / ((1 - u) * (1 - u));
+                const auto [r, w] = internal::radial_node(j, points);
                 const double decay = std::exp(-term.exponent * r * r);
                 const auto index = static_cast<std::size_t>(i) * points + j;
                 density[index] = w * std::pow(r, term.power) * decay;
@@ -174,69 +170,101 @@ struct Channel
 };
 } // namespace
 
-struct GapwAugmentation::Basis
+internal::GapwProducts::GapwProducts(std::span<const std::pair<int, double>> shells)
 {
-    int count = 0;
-    std::vector<Channel> channels;
-
-    Basis(const GapwKind& kind, int points)
+    struct Primitive
     {
-        struct Primitive
+        int l, m;
+        double exponent;
+    };
+    std::vector<Primitive> primitives;
+    int max_l = 0;
+    const auto positive = [](double x) { return x > 0 && std::isfinite(x); };
+    if (shells.empty())
+        throw std::invalid_argument("GapwKind: supply primitive shells");
+    for (const auto& [l, a] : shells)
+    {
+        if (l < 0 || l > 3 || !positive(a) || primitives.size() + 2 * static_cast<std::size_t>(l) + 1 > 128)
         {
-            int l, m;
-            double exponent;
-        };
-        std::vector<Primitive> primitives;
-        int max_l = 0;
-        const auto positive = [](double x) { return x > 0 && std::isfinite(x); };
-        if (kind.shells.empty() || !positive(kind.core_exponent) || !positive(kind.compensation_exponent) ||
-            kind.core_charge < 0 || !std::isfinite(kind.core_charge))
-            throw std::invalid_argument("GapwKind: supply shells, nonnegative core charge and positive exponents");
-        for (const auto& [l, a] : kind.shells)
-        {
-            if (l < 0 || l > 3 || !positive(a) || primitives.size() + 2 * static_cast<std::size_t>(l) + 1 > 128)
-            {
-                throw std::invalid_argument(
-                    "GapwKind: supply s through f shells with positive exponents and at most 128 functions");
-            }
-            for (int m = 0; m <= 2 * l; ++m)
-                primitives.push_back({l, m, a});
-            max_l = std::max(max_l, l);
+            throw std::invalid_argument(
+                "GapwKind: supply s through f shells with positive exponents and at most 128 functions");
         }
-        if (kind.compensation_lmax < 0 || kind.compensation_lmax > 2 * max_l)
-            throw std::invalid_argument("GapwKind: set compensation_lmax from zero through twice the largest shell l");
-        count = static_cast<int>(primitives.size());
-        std::vector<std::vector<RealHarmonic>> harmonics;
-        for (int l = 0; l <= 2 * max_l; ++l)
-            harmonics.push_back(real_spherical_harmonics_normalized(l));
-        channels.resize(2 * max_l + 1);
-        for (int l = 0; l <= 2 * max_l; ++l)
+        for (int m = 0; m <= 2 * l; ++m)
+            primitives.push_back({l, m, a});
+        max_l = std::max(max_l, l);
+    }
+    count = static_cast<int>(primitives.size());
+    degrees.resize(2 * max_l + 1);
+    for (int l = 0; l <= 2 * max_l; ++l)
+        degrees[l].harmonics = real_spherical_harmonics_normalized(l);
+    for (int l = 0; l <= 2 * max_l; ++l)
+    {
+        auto& channel = degrees[l];
+        channel.angular.resize(2 * l + 1);
+        std::map<std::pair<int, double>, int> index;
+        auto& terms = channel.terms;
+        for (int i = 0; i < count; ++i)
         {
-            auto& channel = channels[l];
-            channel.angular.resize(2 * l + 1);
-            std::map<std::pair<int, double>, int> index;
-            std::vector<Gaussian> terms;
-            for (int i = 0; i < count; ++i)
+            for (int j = 0; j <= i; ++j)
             {
-                for (int j = 0; j <= i; ++j)
+                const auto& a = primitives[i];
+                const auto& b = primitives[j];
+                const int power = a.l + b.l;
+                if (l > power || l < std::abs(a.l - b.l) || (power - l) % 2 != 0)
+                    continue;
+                const auto key = std::pair{power, a.exponent + b.exponent};
+                const auto [it, inserted] = index.emplace(key, static_cast<int>(terms.size()));
+                if (inserted)
+                    terms.emplace_back(power, key.second);
+                for (int m = 0; m <= 2 * l; ++m)
                 {
-                    const auto& a = primitives[i];
-                    const auto& b = primitives[j];
-                    const int power = a.l + b.l;
-                    if (l > power || l < std::abs(a.l - b.l) || (power - l) % 2 != 0)
-                        continue;
-                    const auto key = std::pair{power, a.exponent + b.exponent};
-                    const auto [it, inserted] = index.emplace(key, static_cast<int>(terms.size()));
-                    if (inserted)
-                        terms.push_back({power, key.second});
-                    for (int m = 0; m <= 2 * l; ++m)
-                    {
-                        const double g = gaunt(harmonics[a.l][a.m], harmonics[b.l][b.m], harmonics[l][m]);
-                        if (std::abs(g) > 1e-14)
-                            channel.angular[m].push_back({i * (i + 1) / 2 + j, it->second, (i == j ? 1 : 2) * g});
-                    }
+                    const double g =
+                        gaunt(degrees[a.l].harmonics[a.m], degrees[b.l].harmonics[b.m], channel.harmonics[m]);
+                    if (std::abs(g) > 1e-14)
+                        channel.angular[m].push_back({i * (i + 1) / 2 + j, it->second, g, (i == j ? 1 : 2) * g});
                 }
             }
+        }
+    }
+}
+
+struct GapwAugmentation::Basis
+{
+    int count;
+    std::vector<Channel> channels;
+    std::unique_ptr<const internal::GapwXc> xc;
+
+    Basis(const GapwKind& kind, int points, GapwTerm term)
+    {
+        const auto positive = [](double x) { return x > 0 && std::isfinite(x); };
+        if (!positive(kind.core_exponent) || !positive(kind.compensation_exponent) || kind.core_charge < 0 ||
+            !std::isfinite(kind.core_charge))
+            throw std::invalid_argument("GapwKind: supply shells, nonnegative core charge and positive exponents");
+        const internal::GapwProducts products(kind.shells);
+        count = products.count;
+        if (kind.compensation_lmax < 0 || kind.compensation_lmax >= static_cast<int>(products.degrees.size()))
+            throw std::invalid_argument("GapwKind: set compensation_lmax from zero through twice the largest shell l");
+        if (term == GapwTerm::pbe_xc)
+        {
+            xc = std::make_unique<internal::GapwXc>(products, points);
+            return;
+        }
+        channels.resize(products.degrees.size());
+        for (int l = 0; l < static_cast<int>(channels.size()); ++l)
+        {
+            const auto& degree = products.degrees[l];
+            auto& channel = channels[l];
+            channel.angular.resize(degree.angular.size());
+            for (std::size_t m = 0; m < degree.angular.size(); ++m)
+            {
+                channel.angular[m].reserve(degree.angular[m].size());
+                for (const auto& entry : degree.angular[m])
+                    channel.angular[m].push_back({entry.pair, entry.radial, entry.weight});
+            }
+            std::vector<Gaussian> terms;
+            terms.reserve(degree.terms.size() + 2);
+            for (const auto& [power, exponent] : degree.terms)
+                terms.push_back({power, exponent});
             terms.push_back({l, kind.core_exponent});
             terms.push_back({l, kind.compensation_exponent});
             channel.prepare(l, terms, kind, points);
@@ -244,9 +272,11 @@ struct GapwAugmentation::Basis
     }
 };
 
-GapwAugmentation::GapwAugmentation(std::vector<GapwKind> kinds, int radial_points)
-    : kinds_(std::move(kinds)), radial_points_(radial_points)
+GapwAugmentation::GapwAugmentation(std::vector<GapwKind> kinds, int radial_points, GapwTerm term)
+    : kinds_(std::move(kinds)), radial_points_(radial_points), term_(term)
 {
+    if (term != GapwTerm::hartree && term != GapwTerm::pbe_xc)
+        throw std::invalid_argument("GapwAugmentation: select Hartree or PBE XC");
     if (kinds_.empty() || radial_points < 2 || radial_points > 4096)
         throw std::invalid_argument("GapwAugmentation: supply kinds and 2..4096 radial points");
     std::array<bool, 119> seen{};
@@ -256,7 +286,7 @@ GapwAugmentation::GapwAugmentation(std::vector<GapwKind> kinds, int radial_point
         if (z < 1 || z > 118 || seen[z])
             throw std::invalid_argument("GapwAugmentation: give each atomic number in 1..118 once");
         seen[z] = true;
-        bases_.push_back(std::make_shared<Basis>(kind, radial_points));
+        bases_.push_back(std::make_shared<Basis>(kind, radial_points, term));
     }
 }
 
@@ -325,6 +355,36 @@ double GapwAugmentation::calc_energy(const Frame& input)
     }
     const auto* h = packed_h ? packed_h.get() : dh.data();
     const auto* s = packed_s ? packed_s.get() : ds.data();
+    if (term_ == GapwTerm::pbe_xc)
+    {
+        std::vector<GapwXcCenter> snapshots(atoms);
+#pragma omp parallel if (atoms > 1)
+        {
+            std::vector<double> scratch;
+#pragma omp for schedule(static)
+            for (int i = 0; i < atoms; ++i)
+            {
+                const auto& xc = *basis[i]->xc;
+                auto& center = snapshots[i];
+                const auto n = offsets[i + 1] - offsets[i];
+                center.v_h.resize(n);
+                center.v_s.resize(n);
+                center.e_h = xc.evaluate({h + offsets[i], n}, center.v_h, scratch);
+                center.e_s = xc.evaluate({s + offsets[i], n}, center.v_s, scratch);
+            }
+        }
+        double correction = 0;
+        const auto finite = [](double x) { return std::isfinite(x); };
+        for (const auto& center : snapshots)
+        {
+            correction += center.e_h - center.e_s;
+            if (!finite(correction) || !std::ranges::all_of(center.v_h, finite) ||
+                !std::ranges::all_of(center.v_s, finite))
+                throw std::overflow_error("GapwAugmentation: nonfinite PBE result, check projected densities");
+        }
+        xc_centers_ = std::move(snapshots);
+        return correction;
+    }
     std::vector<GapwCenter> results(atoms);
 #pragma omp parallel if (atoms > 1)
     {
