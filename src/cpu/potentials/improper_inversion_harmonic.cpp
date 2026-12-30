@@ -40,7 +40,7 @@ std::string_view resolve_impropers(const LaunchContext& ctx, md::BondedTupleCach
     const auto* tags = frame.span(kAtom_tag).data();
     const int n = view.n_local();
     const auto& runtime = ctx.runtime.md;
-    const bool self_images = runtime.image_owner && runtime.image_owner_rows == view.n_force();
+    const bool self_images = runtime.image_owner != nullptr && runtime.image_owner_rows == view.n_force();
     const bool local = !tag_rows.empty() && !multi_rank_dd(ctx.runtime) && (n == view.n_force() || self_images) &&
                        frame.meta.get(kTagIndex).size() == static_cast<std::size_t>(n);
     const auto bucket = [mask = tag_rows.size() - 1](TagInt tag) { return static_cast<std::size_t>(tag) & mask; };
