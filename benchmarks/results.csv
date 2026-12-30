@@ -395,3 +395,4 @@ scf.sf-tda,cpu,"Triplet C6H8, 14 atoms, Cartesian 6-31G*, UHF + 5 roots",1,AMD E
 scf.sf-tdhf,cpu,"Triplet C6H8, 14 atoms, Cartesian 6-31G*, UHF + 5 roots",1,AMD EPYC 9655 96-Core Processor,5.50566,PySCF 2.15.1 integrals + direct diagonalization,17.2019,3.12,76541c836,2026-12-30
 scf.ao-cross-overlap,cpu,"H-(Gly)128-OH, 899 atoms, 5389 to 9112 AOs, 1925 converged RHF occupied orbitals",1,AMD EPYC 9655 96-Core Processor,11.9991,PySCF 2.15.1,71.0011,5.92,a29d9a179,2026-12-30
 gpw.mlwf,cpu,"32 Si atoms, 64 occupied bands, full 2x2x2 mesh",1,AMD EPYC 9655 96-Core Processor,34.0868,CP2K 2026.2 + PySCF 2.15.1 + Wannier90 3.1.0,53.2082,1.56,484be1421,2026-12-30
+scf.ip-adc2-density,cpu,"22 parallel waters 4 Angstrom apart, Cartesian STO-3G, MINAO RHF and three IP-ADC(2) densities",1,AMD EPYC 9655 96-Core Processor,13.4875,PySCF 2.15.1,76.4028,5.66,48542b4b0,2026-12-30

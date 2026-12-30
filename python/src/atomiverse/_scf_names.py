@@ -62,6 +62,7 @@ HF3cResult = _cpp.HF3cResult
 Hessian = _cpp.ScfHessian
 hirshfeld_charge = _cpp.hirshfeld_charge
 HubbardDMET = _cpp.HubbardDMET
+IPADC2DensityResult = _cpp.IPADC2DensityResult
 IPADC2Result = _cpp.IPADC2Result
 MBD = _cpp.MBD
 KRHF = _cpp.KRHF

@@ -226,6 +226,13 @@ TEST(ExactJK, ConstructorRefinesOmittedQuartetsWithoutChangingSource)
     refined.unpack_coulomb_cache_row(pair, row.data());
     EXPECT_NEAR(row[a * n + b], dense(a, b, a, b), 1e-24);
     EXPECT_NEAR(row[0], dense(a, b, 0, 0), 1e-18);
+    const internal::ExactJK complete(ints.view(), original, 0.);
+    EXPECT_EQ(complete.coulomb_cache_frobenius_bound(), 0.);
+    complete.unpack_coulomb_cache_row(pair, row.data());
+    EXPECT_NEAR(row[a * n + b], dense(a, b, a, b), 1e-24);
+    original.unpack_coulomb_cache_row(pair, row.data());
+    EXPECT_EQ(row[a * n + b], 0.);
+    EXPECT_THROW((internal::ExactJK{ints.view(), original, -1.}), std::invalid_argument);
     EXPECT_THROW((internal::ExactJK{ints.view(), original, 1e-10}), std::invalid_argument);
 }
 

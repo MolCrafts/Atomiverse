@@ -148,6 +148,7 @@
 ::: ATV::cpu::scf::Hessian
 ::: ATV::cpu::scf::HubbardDMET
 ::: ATV::cpu::scf::InitGuess
+::: ATV::cpu::scf::IPADC2DensityResult
 ::: ATV::cpu::scf::IPADC2Result
 ::: ATV::cpu::scf::KRHF
 ::: ATV::cpu::scf::KRHF::calc_stress

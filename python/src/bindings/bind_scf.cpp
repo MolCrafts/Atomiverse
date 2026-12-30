@@ -1858,6 +1858,32 @@ void bind_scf(nb::module_& m)
     nb::class_<IPADC2Result>(m, "IPADC2Result", "Ionization energies and all-electron MP2 correlation.")
         .def_ro("energy_ev", &IPADC2Result::energy_ev, "Ascending ionization energies in eV.")
         .def_ro("e_corr_mp2_ha", &IPADC2Result::e_corr_mp2_ha, "MP2 correlation energy in Hartree.");
+    using ATV::cpu::scf::IPADC2DensityResult;
+    nb::class_<IPADC2DensityResult>(m, "IPADC2DensityResult", "Unrelaxed ionized-state densities in IP order.")
+        .def_ro("spectrum", &IPADC2DensityResult::spectrum, "Ionizations in eV and MP2 correlation in Hartree.")
+        .def_ro("residual_norm_ha", &IPADC2DensityResult::residual_norm_ha, "Full right residual norms in Hartree.")
+        .def_prop_ro(
+            "mo_coeff",
+            [](const IPADC2DensityResult& result) {
+                const auto& c = result.mo_coeff;
+                auto array =
+                    nb::cast(to_matrix_array({c.data(), c.size()}, c.shape(0), c.shape(1)), nb::rv_policy::reference);
+                array.attr("setflags")(false);
+                return array;
+            },
+            "Canonical reference orbitals [AO, MO].")
+        .def_prop_ro(
+            "density_mo",
+            [](const IPADC2DensityResult& result) {
+                const auto& d = result.density_mo;
+                using Densities = nb::ndarray<nb::numpy, double, nb::ndim<3>>;
+                auto array = nb::cast(
+                    to_owned_array<Densities>(std::span(d.data(), d.size()), {d.shape(0), d.shape(1), d.shape(2)}),
+                    nb::rv_policy::reference);
+                array.attr("setflags")(false);
+                return array;
+            },
+            "Spin-summed one-particle densities [root, MO, MO] with trace N-1.");
     nb::class_<Adc>(m, "ADC",
                     "ADC using the latest run of a retained closed-shell "
                     "RHF reference.")
@@ -1875,6 +1901,9 @@ void bind_scf(nb::module_& m)
         .def("ip_adc2", &Adc::ip_adc2, nb::arg("n_states") = 1, nb::call_guard<nb::gil_scoped_release>(),
              "Return the lowest n_states ionizations, up to the occupied "
              "orbital count.")
+        .def("ip_adc2_density", &Adc::ip_adc2_density, nb::arg("n_states") = 1,
+             nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest n_states IPs and unrelaxed N-1 MO densities on converged integer RHF.")
         .def("cvs_ip_adc2", &Adc::cvs_ip_adc2, nb::arg("n_core"), nb::arg("n_states") = 1,
              nb::call_guard<nb::gil_scoped_release>(),
              "Return the lowest n_states roots with a hole in the lowest "

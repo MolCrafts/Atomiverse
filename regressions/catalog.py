@@ -906,6 +906,17 @@ def _mp2(frame):
     return atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
 
+def _ip_adc2_density(frame):
+    mf = atv.scf.RHF("STO-3G", max_iter=200)
+    mf.set_convergence(1e-11, 1e-10)
+    mf.calc_energy(frame)
+    state = atv.scf.ADC(mf).ip_adc2_density()
+    dm = state.density_mo[0]
+    np.testing.assert_allclose(dm, dm.T, atol=1e-10, rtol=0)
+    np.testing.assert_allclose(dm.trace(), 9, atol=1e-10, rtol=0)
+    return state.spectrum.energy_ev[0]
+
+
 def _mp4(frame):
     return atv.scf.MP4(atv.scf.RHF("STO-3G", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
@@ -3168,6 +3179,7 @@ METHODS = [
     Method("df-casci", water, energy_only(_df_casci), frozenset({SYMMETRY}), (_HF,)),
     Method("fci-roots", hydrogen, energy_only(_fci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
+    Method("ip-adc2-density", water, energy_only(_ip_adc2_density), frozenset({SYMMETRY}), (_HF,)),
     Method("mp4", water, energy_only(_mp4), frozenset({SYMMETRY, SIZE}), (_HF,)),
     # Halving the displacement twice reduces the excited-state force truncation error by two orders.
     Method("eom-ee-ccsd", water, differenced(_eom_ee_ccsd, step=0.00125), frozenset({SYMMETRY}), (_HF,)),

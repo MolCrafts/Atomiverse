@@ -1683,6 +1683,33 @@ ATV_CALL("ee-adc2", waters, 4, {
     const auto hf = solved(rhf(), frame);
     return ADC{hf}.adc2().energy_ev.front();
 });
+// atv_perf run --case scf.ip-adc2-density-cpu --size 22 --threads 1 --warmup 0 --repeats 1
+// 22 parallel waters 4 Å apart, Cartesian STO-3G, fresh MINAO RHF (1e-11 Ha, gradient 1e-10)
+// and three unrelaxed IP densities. Both runs reached full residuals <= 1e-11 Ha.
+// Best of five alternating calls on AMD EPYC 9655 with one thread each, 13.4875 s in atv_perf,
+// 13.6923 s via RHF.calc_energy and ADC.ip_adc2_density(3),
+// and 76.4028 s for PySCF 2.15.1 RADCIP.make_rdm1 (exact amplitudes, Davidson max_space=96, lindep=1e-26).
+ATV_CALL("ip-adc2-density", waters, 22, {
+    auto hf = rhf();
+    hf.set_init_guess(InitGuess::MINAO);
+    hf.set_convergence(1e-11, 1e-10);
+    hf.calc_energy(frame);
+    constexpr int roots = 3;
+    const auto result = ADC{hf}.ip_adc2_density(roots);
+    const auto& dm = result.density_mo;
+    if (dm.shape(0) != roots || dm.shape(1) != dm.shape(2) || result.spectrum.energy_ev.size() != roots)
+        throw std::runtime_error("Incomplete IP-ADC(2) density result");
+    const int electrons = hf.determinant().n_electrons_total() - 1;
+    for (int k = 0; k < roots; ++k)
+    {
+        double trace = 0;
+        for (std::size_t i = 0; i < dm.shape(1); ++i)
+            trace += dm(k, i, i);
+        if (!(std::abs(trace - electrons) <= 1e-10) || !std::isfinite(result.spectrum.energy_ev[k]))
+            throw std::runtime_error("Invalid IP-ADC(2) density or ionization energy");
+    }
+    return magnitude(dm);
+});
 // atv_perf run --case scf.eom-ee-ccsd-cpu --size 9 --threads 1 --warmup 0 --repeats 1
 // Nine waters, Cartesian STO-3G, fresh RHF + CCSD + three singlets, AMD EPYC 9655.
 // After a two-water warmup, best of five alternating calls on one thread,
