@@ -822,7 +822,9 @@ void GFN2::Evaluation::integrals()
                         std::copy_n(raw.begin() + 4, 6, quad[ij].begin());
                     }
                     else
+                    {
                         shell_ints(si, Ai, sj, Aj, u, v, s, dip[ij].data(), quad[ij].data());
+                    }
                     // Global-origin integrals are symmetric before the
                     // distinct bra and ket origin shifts below.
                     S(mu, nu) = S(nu, mu) = s;
@@ -1410,13 +1412,15 @@ void GFN2::Evaluation::add_band_gradient()
                                 std::copy_n(raw.begin() + 1, 3, Dip);
                                 std::copy_n(raw.begin() + 4, 6, Qint);
                                 std::copy_n(raw.begin() + 10, 3, ds);
-                                for (int k = 0; k < 3; ++k)
+                                for (std::ptrdiff_t k = 0; k < 3; ++k)
                                     std::copy_n(raw.begin() + 13 + 3 * k, 3, dDip[k]);
-                                for (int k = 0; k < 6; ++k)
+                                for (std::ptrdiff_t k = 0; k < 6; ++k)
                                     std::copy_n(raw.begin() + 22 + 3 * k, 3, dQint[k]);
                             }
                             else
+                            {
                                 shell_sdq_grad(si, Ai, u, sj, Aj, v, sij, ds, Dip, dDip, Qint, dQint);
+                            }
                             const double pij = P(mu, nu);
                             const double sval = 2.0 * (pij * (hij + vscale) - W(mu, nu));
                             const double dRa[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};

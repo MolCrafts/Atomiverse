@@ -45,7 +45,8 @@ struct AxisMoments
     {
         const double t = 0.5 / (a + b);
         const double p = (a * A + b * B) / (a + b);
-        for (int i = 0; i <= la + (Gradient ? 1 : 0); ++i)
+        const int top = la + (Gradient ? 1 : 0);
+        for (int i = 0; i <= top; ++i)
         {
             for (int j = 0; j <= lb; ++j)
             {
@@ -68,13 +69,16 @@ struct AxisMoments
                     m[k + 1] = p * m[k] + t * ((i ? i * integral[i - 1][j][k] : 0.) +
                                                (j ? j * integral[i][j - 1][k] : 0.) + (k ? m[0] : 0.));
                 }
-                if constexpr (Gradient)
+            }
+        }
+        if constexpr (Gradient)
+        {
+            for (int i = 0; i <= la; ++i)
+            {
+                for (int j = 0; j <= lb; ++j)
                 {
-                    if (i)
-                    {
-                        for (int k = 0; k < 3; ++k)
-                            slope[i - 1][j][k] = 2 * a * m[k] - (i > 1 ? (i - 1) * integral[i - 2][j][k] : 0.);
-                    }
+                    for (int k = 0; k < 3; ++k)
+                        slope[i][j][k] = 2 * a * integral[i + 1][j][k] - (i ? i * integral[i - 1][j][k] : 0.);
                 }
             }
         }
@@ -141,8 +145,10 @@ struct MultipoleBlock
         // gives half the diagonal coefficient and the full mixed one.
         Entry tmp[5][6];
         for (int j = 0; j < nb; ++j)
+        {
             transform(
                 la, [&](int i) -> const Entry& { return cart[i][j]; }, [&](int i) -> Entry& { return tmp[i][j]; });
+        }
         for (int i = 0; i < 2 * la + 1; ++i)
             transform(lb, [&](int j) -> const Entry& { return tmp[i][j]; }, [&](int j) -> Entry& { return ao[i][j]; });
     }

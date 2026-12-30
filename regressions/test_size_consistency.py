@@ -11,8 +11,9 @@ def test_two_copies_have_twice_the_energy(method, baseline, check):
     system = method.system()
     one = baseline(method)
     if system.cell is None:
-        # The dipole interaction of two waters falls below 1e-8 eV.
-        pair = system.doubled([400.0, 0.0, 0.0])
+        # The dipole interaction falls as R^-3. At 400 Å two H3PS molecules
+        # still interact above the energy bound, even in the absence of overlap.
+        pair = system.doubled([800.0, 0.0, 0.0])
     else:
         pair = replace(system.doubled(system.cell[:, 0]), cell=system.cell * [2, 1, 1])
     two = method(pair, FORCE)

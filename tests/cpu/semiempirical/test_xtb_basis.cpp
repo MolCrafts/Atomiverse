@@ -13,7 +13,8 @@ TEST(XtbBasis, StoNgExpandsThirdPeriodShells)
     constexpr double weight[] = {-0.03295496352, -0.01434249391, 0.1686596060};
     for (int l = 0; l <= 2; ++l)
     {
-        double alpha[4], coeff[4];
+        double alpha[4];
+        double coeff[4];
         sto_ng(l == 2 ? 3 : 4, 3, l, 2., alpha, coeff);
         const double a = 4 * first[l];
         EXPECT_DOUBLE_EQ(alpha[0], a);
@@ -25,7 +26,8 @@ TEST(XtbBasis, StoNgExpandsThirdPeriodShells)
 
 TEST(XtbBasis, StoNgRejectsMissingExpansion)
 {
-    double alpha[6], coeff[6];
+    double alpha[6];
+    double coeff[6];
     EXPECT_THROW(sto_ng(2, 3, 2, 1., alpha, coeff), std::runtime_error);
 }
 } // namespace
