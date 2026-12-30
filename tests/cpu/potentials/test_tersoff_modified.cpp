@@ -66,7 +66,7 @@ TEST(TersoffModified, LaunchMatchesSignedRepulsiveOffsets)
         ASSERT_TRUE(pin.z == 6 || pin.z == 14);
         ASSERT_TRUE(pin.coefficients.size() == 17 || pin.coefficients.size() == 18);
         ASSERT_EQ(pin.atoms.shape(1), 6u);
-        const auto label = pin.z == 6 ? "C" : "Si";
+        const char* const label = pin.z == 6 ? "C" : "Si";
         auto text = std::format("{0} {0} {0}", label);
         for (double value : pin.coefficients)
             text += std::format(" {}", value);
