@@ -503,13 +503,14 @@ class SubspaceHamiltonian
 
     /// Once most roots have converged, even a narrow correction would
     /// cost a cubic diagonalization and two full Ritz rotations. Compress
-    /// once, retaining one adjacent Ritz vector per active root to resolve
-    /// clusters. The retained block and the next corrections then fit in
+    /// each time the space grows beyond two band blocks, retaining
+    /// one adjacent Ritz vector per active root to resolve clusters.
+    /// The retained block and the next corrections then fit in
     /// two band blocks. Rotate both V and HV before replacing the prefix.
     int retain_neighbors(int bands, int active, std::vector<Complex>& basis, std::vector<Complex>& applied,
                          std::vector<Complex>& residuals)
     {
-        if (compressed_ || size_ <= 2 * bands || active > bands / 2)
+        if (size_ <= 2 * bands || active > bands / 2)
             return 0;
         const auto block = residuals.size();
         const auto count = static_cast<std::size_t>(active) * ng_;
@@ -521,7 +522,6 @@ class SubspaceHamiltonian
             std::copy_n(scratch, count, rows->data() + block);
         }
         residuals.resize(block);
-        compressed_ = true;
         return active;
     }
 
@@ -561,7 +561,6 @@ class SubspaceHamiltonian
 
     int ng_;
     bool real_;
-    bool compressed_ = false;
     int size_ = 0;
     linalg::CplxMatrix projected_, vectors_;
     linalg::RealMatrix real_projected_, real_vectors_;
