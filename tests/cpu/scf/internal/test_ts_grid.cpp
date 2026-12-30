@@ -2,7 +2,7 @@
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/ts_grid.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
-#include "support/mbd_trimer.h"
+#include "cpu/scf/mbd_helpers.h"
 #include "support/reference.h"
 #include <array>
 #include <gtest/gtest.h>
@@ -114,7 +114,7 @@ TEST(TsGrid, AddRhfResponseRelaxesMbdForces)
     {
         cpu::Frame frame(9);
         RealMatrix gradient = xt::zeros<double>({9, 3});
-        pin.populate(frame);
+        const auto det = atv_test::scf::load_mbd_trimer(pin, frame);
         for (int i = 0; i < 9; ++i)
         {
             for (int d = 0; d < 3; ++d)
@@ -122,7 +122,6 @@ TEST(TsGrid, AddRhfResponseRelaxesMbdForces)
         }
 
         internal::IntegralWorkspace ints(frame, BasisSet::STO3G);
-        const auto det = pin.determinant();
         const auto density = det.density_total();
         const internal::TsGrid grid(ints, density);
         grid.add_rhf_response(det, pin.adjoint, gradient);

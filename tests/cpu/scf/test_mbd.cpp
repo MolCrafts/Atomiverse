@@ -13,7 +13,7 @@
 #include "atomiverse/cpu/scf/internal/ts_host.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/units/frame.h"
-#include "support/mbd_trimer.h"
+#include "cpu/scf/mbd_helpers.h"
 
 namespace
 {
@@ -158,9 +158,8 @@ TEST(MBD, ApplyTsCorrectionPublishesRelaxedTrimerForces)
     for (const auto& pin : atv_test::Reference::load<std::array<atv_test::MbdTrimer, 2>>("molecular_mbd_forces"))
     {
         Frame frame(9);
-        pin.populate(frame);
+        const auto det = atv_test::scf::load_mbd_trimer(pin, frame);
         const cpu::scf::internal::IntegralWorkspace ints(frame, cpu::scf::BasisSet::STO3G);
-        const auto det = pin.determinant();
         const auto density = det.density_total();
         const cpu::scf::internal::TsGrid grid(ints, density);
         const auto z = frame.span(kAtom_atomic_number);
