@@ -67,7 +67,7 @@ struct AxisMoments
                 for (int k = 0; k < 2; ++k)
                 {
                     m[k + 1] = p * m[k] + t * ((i ? i * integral[i - 1][j][k] : 0.) +
-                                               (j ? j * integral[i][j - 1][k] : 0.) + (k ? m[0] : 0.));
+                                               (j ? j * integral[i][j - 1][k] : 0.) + k * m[0]);
                 }
             }
         }
