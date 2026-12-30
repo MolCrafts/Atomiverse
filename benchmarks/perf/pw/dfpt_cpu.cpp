@@ -1,9 +1,14 @@
 /// Complete restricted Gamma response of conventional diamond Si.
 /// Si8, 64 bands, 24³ FFT, LSDA, MP3 at 0.15 Ry, 10 Ry cutoff, no ASR.
-/// atv_perf run --case pw.dfpt-cpu --variant mp3 --threads 8 --warmup 0 --repeats 1
-/// Five alternating pairs after warm-up on AMD EPYC 9655, eight threads.
-/// Best 19.1194 s vs Quantum ESPRESSO 7.6 PW + PH 34.6335 s (ngauss=3
-/// at both input boundaries, conv_thr=1e-13, tr2_ph=1e-16, no symmetry).
+/// OMP_NUM_THREADS=6 OPENBLAS_NUM_THREADS=1 atv_perf run --case pw.dfpt-cpu --variant mp3 --warmup 0 --repeats 1
+/// Five alternating pairs after warm-up on AMD EPYC 9655, six threads.
+/// Best 7.78533 s vs Quantum ESPRESSO 7.6 PW + PH 42.6614 s (ngauss=3
+/// at both input boundaries, conv_thr=1e-13, tr2_ph=1e-16, nosym).
+/// Python DfptPhonon.compute(pw, frame), Al16 fcc 2×2×1, Γ, LSDA, MP2
+/// 0.08 Ry, 64 bands, 10 Ry, 36×36×18, same setup on one thread.
+/// Best 32.1943 s vs Quantum ESPRESSO 7.6 PW + PH 50.5493 s (ngauss=2).
+/// Al8 fcc 2×1×1, 32 bands, 36×18×18, otherwise identical.
+/// Best 3.56998 s vs Quantum ESPRESSO 7.6 PW + PH 7.19196 s.
 #include "atomiverse/cpu/planewave/dfpt_phonon.h"
 #include "si_supercell.h"
 

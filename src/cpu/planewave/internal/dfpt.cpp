@@ -1655,15 +1655,14 @@ PWWorkspace clone_frozen(const GroundState& ground)
     return out;
 }
 
-/// Solve every coordinate and add its column of the matrix.
+/// Solve independent coordinates and fill all columns of the matrix.
 /// @return True when all of them converged.
 template <class Scalar>
 bool add_all_responses(CoordinateMatrix<Scalar>& C, const FrozenGroundState<Scalar>& state, const PW& method,
                        ResponseLimits limits, AccReal mix_beta)
 {
-    // A restricted calculation at Γ solves its coordinates in parallel: each
-    // writes only its own column, on scratch of the worker. The others leave
-    // the threads to the transforms.
+    // At restricted Γ each worker owns disjoint columns and private scratch.
+    // Other calculations leave the threads to the transforms.
     const bool parallel = std::is_same_v<Scalar, AccReal> && state.channels == 1;
     // At q = 0 a lattice translation T leaves each k unchanged. The
     // common Bloch phase cancels in the response, so C(Ti,Tj) = C(i,j)
