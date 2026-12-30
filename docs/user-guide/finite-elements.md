@@ -224,6 +224,69 @@ The nodes of an element follow the order of `element.nodes()`, which is that of
 VTK. A pressure becomes node loads through `element.faces()`: every node of a
 loaded face takes its share of pressure × area.
 
+## Prescribe heat flux on a solid
+
+With `Conduction(k)`, supply conductivity $k$ in W/(m K) and hold at least
+one temperature in each connected solid. Keep `nodes.temperature_load` in
+watts, using zeros where no nodal source acts. To prescribe a uniform heat
+flux on each selected face, add a `heat_flux` block with one row per face.
+
+| Column | dtype | Meaning |
+|---|---|---|
+| `element` | int32 | Zero-based row in `elements` |
+| `face` | int32 | Zero-based index in `element.faces()` |
+| `flux` | float64 | Power per physical area [W/m²], positive into the solid |
+
+Omit the block when there are no loaded faces. Unlisted faces are insulated
+unless you supply another load or hold the temperature. Use a conforming mesh
+of linear or quadratic tetrahedra or hexahedra. Each selected face must be
+exterior and appear once, even for zero flux. Triangles must be flat and
+quadrilaterals must be parallelograms, with quadratic nodes at edge midpoints.
+Tetrahedral face $i$ is opposite corner $i$. Brick faces follow the low and
+high sides of each reference axis in order, so face 1 is at reference $x=1$.
+
+On each face of area $A$, the solver adds $q\int_A N_i\,dA$ to each nodal
+load before eliminating held temperatures. Linear nodes share $qA$ equally.
+Quadratic triangle corners receive zero and quadratic brick corners receive
+$-qA/12$ each. Each midside node receives $qA/3$. These are the integrals
+of the shape functions on an affine face. The powers sum to $qA$ and the
+input loads stay unchanged on repeated solves.
+
+Tilt a 2 m slab and put 12 W/m² into its 6 m² end. Fourier's law gives
+$T(s)=300+qs/k$ along the slab, so the heated face reaches 306 K.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+fe = atv.finite_element
+element = fe.QuadraticHexahedron()
+frame = molpy.Frame()
+fe.add_brick_mesh(frame, element, (1, 1, 1), (0, 0, 0), (2, 3, 2))
+nodes = frame["nodes"]
+xyz = np.column_stack([nodes[d] for d in "xyz"])
+s = xyz[:, 0]
+tilted = xyz @ np.array([[2, 2, 1], [-2, 1, 2], [1, -2, 2]]) / 3
+for d, values in zip("xyz", tilted.T, strict=True):
+    nodes[d] = values.copy()
+nodes["temperature"] = np.where(s == 0, 300.0, 0.0)
+nodes["temperature_held"] = (s == 0).astype(np.int32)
+nodes["temperature_load"] = np.zeros(len(s))
+boundary = molpy.Block()
+boundary["element"] = np.array([0], dtype=np.int32)
+boundary["face"] = np.array([1], dtype=np.int32)
+boundary["flux"] = np.array([12.0])
+frame["heat_flux"] = boundary
+
+problem = fe.StaticProblem(tol=1e-10)
+problem.set_element(element)
+problem.set_weak_form(fe.Conduction(4.0))
+problem.set_linear_solver(fe.BandCholesky())
+assert problem.run(frame) < 1e-10
+np.testing.assert_allclose(frame["nodes"]["temperature"] - 300, 3 * s, rtol=1e-8, atol=0)
+```
+
 ## Load, unload and reload a plastic solid
 
 Use `J2Plasticity` for a small-strain solid with associative von Mises flow
