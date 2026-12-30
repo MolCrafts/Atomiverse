@@ -179,7 +179,7 @@ semiempirical.dftb-d3-atm,cpu,,,,,DFTB+,,4.08,,2026-12-28
 semiempirical.dftb2,cpu,,,,,DFTB+,,1.29,,2026-12-28
 semiempirical.dftb2-kpoints,cpu,,,,,DFTB+,,1.43,,2026-12-27
 semiempirical.gfn0-forces,cpu,768 atoms,,,,xtb,,2.83,,2026-12-27
-semiempirical.gfn0-ps,cpu,"Phosphorothioate, 192 repeats (1545 atoms), GFN0 forces at 0 K",1,AMD EPYC 9655 96-Core Processor,45.4623,xtb 6.8.0,69.0445,1.52,8803a8005,2026-12-29
+semiempirical.gfn0-ps,cpu,"Phosphorothioate, 192 repeats (1545 atoms), GFN0 forces at 0 K",1,AMD EPYC 9655 96-Core Processor,45.4847,xtb 6.8.0,68.1438,1.50,0fd944f2b,2026-12-30
 semiempirical.gfn1,cuda,528 atoms,,,,xtb,,2.13,,2026-12-28
 semiempirical.gfn2,cpu,,,,,xtb,,1.46,,2026-12-28
 semiempirical.ipea-forces,cpu,768 atoms,,,,xtb 6.8.0,,7.12,,2026-12-27

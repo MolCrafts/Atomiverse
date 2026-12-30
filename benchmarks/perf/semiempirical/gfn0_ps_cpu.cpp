@@ -12,7 +12,8 @@ using namespace atv_perf;
 
 // atv_perf run --case semiempirical.gfn0-ps-cpu --size 192 --threads 1 --warmup 1 --repeats 1 --json -
 // MeO–[P(=S)(OMe)–O]192–Me (1545 atoms), singlet, 0 K, one AMD EPYC 9655 thread.
-// Alternate five invocations with warm xtb 6.8.0 singlepoint gradients (accuracy 1).
+// Alternate five warm calls per program. Best times were 45.484689 s for atv_perf
+// and 68.143821 s for xtb 6.8.0 singlepoint (accuracy 1).
 ATV_PERF_CASE(s, {"semiempirical.gfn0-ps-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
