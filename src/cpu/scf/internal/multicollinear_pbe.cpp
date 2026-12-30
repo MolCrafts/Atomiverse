@@ -227,7 +227,9 @@ MulticollinearPbe::Point MulticollinearPbe::evaluate(const Fields& fields) const
             }
         }
         else if (xsimd::any(xsimd::min(alpha, beta) <= T(xc::kSpinDensityFloor)))
+        {
             return false;
+        }
         const T up = 2 * a / data.density;
         const T down = 2 * b / data.density;
         const T u = xsimd::cbrt(up);
@@ -264,14 +266,18 @@ MulticollinearPbe::Point MulticollinearPbe::evaluate(const Fields& fields) const
                 continue;
         }
         for (std::size_t j = first; j < first + count; ++j)
+        {
             accumulate(std::array{axes_[0][j], axes_[1][j], axes_[2][j]}, weights_[j], result.energy_density,
                        result.potential);
+        }
     }
     // The reordered angular sums are checked to 1e-12 * max(1, |reference|).
     result.energy_density += xsimd::reduce_add(energy);
     for (int k = 0; k < 4; ++k)
+    {
         for (int d = 0; d < 4; ++d)
             result.potential[k][d] += xsimd::reduce_add(potential[k][d]);
+    }
     return result;
 }
 } // namespace ATV::cpu::scf::internal
