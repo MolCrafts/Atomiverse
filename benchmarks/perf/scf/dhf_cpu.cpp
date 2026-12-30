@@ -6,8 +6,8 @@
 // atv_perf run --case scf.dhf-cpu --variant hf-gaunt --size 23 --threads 1 --warmup 1 --repeats 1
 // 23 HF (46 atoms), STO-3G, point nuclei, SSLL + Gaunt, core guess, tol 1e-11 and residual 1e-8 Ha.
 // AMD EPYC 9655, one active thread each. Alternate each command with PySCF 2.15.1 DHF.scf(dm0=init_guess_by_1e()).
-// Best of five warm pairs at load 93–209 was 9.54878 s native and 97.7964 s PySCF.
-// A separate five-pair run at load 114–182 gave 11.4241 s for public Python calc_energy and 97.5602 s for PySCF.
+// Best of five warm runs at load 10–133 gave 8.41307 s native, 8.35375 s for public Python calc_energy
+// and 79.0073 s for PySCF. Two PySCF calls exceeded 120 s (122.5 and 128.2 s).
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/unit_constants.h"
