@@ -621,17 +621,12 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
             std::any_of(ints.shells.begin(), ints.shells.end(), [](const auto& shell) { return shell.l == 4; }))
             eff_grad = std::min(eff_grad, 1e-11);
     }
-    if constexpr (std::is_same_v<D, ROHF>)
-    {
-        // A nearby spin-density seed can leave small open-shell rotations
-        // unresolved when the CDIIS Gram modes fall below its absolute 1e-14
-        // cutoff. A common scale preserves the Pulay minimizer. Aim for 1e-5
-        // at convergence (Gram scale 1e-10), bounded for very tight requests.
-        if (guess && guess->has_alpha && guess->has_beta)
-        {
-            mix_stage_->restricted_error_scale_ = std::clamp(1e-5 / eff_grad, 1., 1e5);
-        }
-    }
+    // A nearby spin-density seed can leave small open-shell rotations
+    // unresolved when the CDIIS Gram modes fall below its absolute 1e-14
+    // cutoff. A common scale preserves the Pulay minimizer. Aim for 1e-5
+    // at convergence (Gram scale 1e-10), bounded for very tight requests.
+    if (std::is_same_v<D, ROHF> && guess && guess->has_alpha && guess->has_beta)
+        mix_stage_->restricted_error_scale_ = std::clamp(1e-5 / eff_grad, 1., 1e5);
     converged_stage_->set_tolerances(eff_tol, eff_grad);
 
     // ── Loop: fock → mix → diagonalize → density → check ──────────────────────

@@ -599,8 +599,10 @@ GradientResult MP2<Method>::calc_forces(Frame& frame, const SCFInitialGuess* gue
         if (semicanonical_)
             throw std::invalid_argument("MP2::calc_forces: ROMP2 requires set_semicanonical(false)");
         if (!mf.trial_invariant() || mf.mom() != MomStyle::Off || mf.solvent_eps_ > 0 || !mf.point_charges().empty())
+        {
             throw std::invalid_argument("MP2::calc_forces: ROMP2 requires a stationary reference without MOM, "
                                         "orbital propagation, a density predictor, solvent or point charges");
+        }
 
         // Correlation is not stationary in the shared orbitals. Tighten both
         // the center and probes, including the response of the spin denominators.
