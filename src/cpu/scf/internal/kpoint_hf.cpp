@@ -789,6 +789,16 @@ void prepare_exchange(const std::vector<Panel>& ao, const std::vector<double>& c
     const int dim = static_cast<int>(pairs);
     Panel panel(pairs * ng);
     work.integrals.resize(pairs * pairs * nk * nk);
+
+    // Real Gaussian functions give A(-k) = conj(A(k)). Match exact
+    // negatives only, since folding across a zone face shifts FFT bins.
+    std::vector<size_t> opposite;
+    opposite.reserve(kpts.size());
+    for (const auto& k : kpts)
+    {
+        const auto partner = std::ranges::find(kpts, Axis{-k[0], -k[1], -k[2]});
+        opposite.push_back(static_cast<size_t>(partner - kpts.begin()));
+    }
     const double alpha[2] = {vol / ng / ng / nk, 0.};
     const double beta[2] = {};
     for (int k2 = 0; k2 < nk; ++k2)
@@ -796,6 +806,18 @@ void prepare_exchange(const std::vector<Panel>& ao, const std::vector<double>& c
         for (int k1 = 0; k1 < nk; ++k1)
         {
             const size_t idx = k2 * nk + k1;
+            // B(-k1,-k2,G) = conj(B(k1,k2,-G)). The odd grid pairs
+            // G with -G and the Coulomb weights match, including G=0.
+            // Conjugate the earlier Gram block in O(n⁴), retaining every
+            // k point and its independently occupied density in build_k.
+            const size_t partner = opposite[k2] * nk + opposite[k1];
+            if (opposite[k1] < kpts.size() && opposite[k2] < kpts.size() && partner < idx)
+            {
+                const auto source = std::span(work.integrals).subspan(partner * pairs * pairs, pairs * pairs);
+                std::ranges::transform(source, work.integrals.data() + idx * pairs * pairs,
+                                       [](Complex z) { return std::conj(z); });
+                continue;
+            }
             const double* coul = coul_k.data() + idx * ng;
             const int first = coul[0] < 0 ? 1 : 0;
             for (int g = 0; g < ng; ++g)
