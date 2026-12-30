@@ -143,9 +143,9 @@ class MixStage : public cpu::Component
     friend class MeanFieldMethod;
 
     // The driver keeps registered stages across runs, but controls are mutable.
-    void reset(bool enabled, int start, int depth)
+    void reset(bool enabled, int start, int depth, double gram_scale = 1.)
     {
-        diis_ = linalg::internal::DIISMixer(depth, 0, 0);
+        diis_ = linalg::internal::DIISMixer(depth, 0, 0, gram_scale);
         restricted_error_scale_ = 1.;
         use_diis_ = enabled;
         diis_start_iter_ = start;

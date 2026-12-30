@@ -7,10 +7,24 @@
 
 #include <array>
 #include <complex>
+#include <optional>
 #include <vector>
+
+namespace ATV::cpu::gpw
+{
+class PeriodicWannier;
+struct PeriodicWannierResult;
+} // namespace ATV::cpu::gpw
 
 namespace ATV::cpu::gpw::internal
 {
+
+/// Localize a frozen, isolated manifold. A second occupation selects collinear spin.
+PeriodicWannierResult localize_occupied(const PeriodicWannier& wannier, const GpwGeometry& geometry,
+                                        const GpwResult& result, int n_up, std::optional<int> n_down, double screen);
+
+/// Require an empty level at every k and a common indirect gap above resolution [Ha].
+void require_isolated_manifold(const GpwResult& result, int n_up, std::optional<int> n_down, double resolution);
 
 /// @brief A step from one sampled k-point to another.
 struct KpointLink

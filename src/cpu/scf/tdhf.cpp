@@ -30,8 +30,10 @@
 #include "atomiverse/cpu/scf/grid.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
+#include "atomiverse/cpu/scf/internal/excited_states_result.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/one_electron.h"
+#include "atomiverse/cpu/scf/internal/spin_flip_response.h"
 #include "atomiverse/cpu/scf/internal/stability.h"
 #include "atomiverse/cpu/scf/internal/tda_gradient.h"
 #include "atomiverse/cpu/scf/internal/tda_nac.h"
@@ -498,18 +500,17 @@ TDHFPack::Roots TDHFPack::rpa_dense_(int n_states, std::span<const Transition> p
     return out;
 }
 
-TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const
+namespace
 {
-    const int n = hessian_.n_ov();
-    const int k = n_states;
-    const RealVector diag = hessian_.tda_diagonal(ch_, alpha_hf_);
-    const xt::xtensor<bool, 1> seeds =
-        seed_rotations(hessian_.diagonal_plus(Channel::triplet, 0.0), diag, k, "TDHFPack::tda");
+TDHFPack::Roots tda_iteration(const RealVector& gaps, const RealVector& diag, int k, bool xc, auto&& apply)
+{
+    const int n = static_cast<int>(gaps.size());
+    const auto seeds = seed_rotations(gaps, diag, k, "TDHFPack::tda");
     const int max_iter = 300;
 
     using linalg::internal::gemm;
     const int seed_count = static_cast<int>(std::count(seeds.begin(), seeds.end(), true));
-    const int cap = std::min(n, std::max(60, seed_count + 11 * k));
+    const int cap = static_cast<int>(std::min<long long>(n, std::max(60LL, seed_count + 11LL * k)));
     const int guards = cap < n ? std::min(cap - k, std::max(2 * k, cap / 4)) : k;
     RealMatrix V = xt::zeros<double>({n, cap});
     RealMatrix W = xt::empty<double>({n, cap});
@@ -522,27 +523,21 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const
 
     for (int iter = 0; iter < max_iter; ++iter)
     {
-        hessian_.sigma_A(V, W, first, m, ch_, alpha_hf_);
-        if (fxc_)
-        {
-            for (int j = first; j < m; ++j)
-                xt::view(W, xt::all(), j) += fxc_->apply(xt::view(V, xt::all(), j));
-        }
-
+        apply(V, W, first, m);
         // Only the new columns of VᵀW change. Symmetrize explicitly for
         // finite-difference XC, where the two projections can differ.
         gemm('T', 'N', m, m - first, n, 1., V.data(), n, &W(0, first), n, 0., &projected(0, first), cap);
-        if (fxc_)
+        if (xc)
             gemm('T', 'N', m - first, first, n, 1., &V(0, first), n, W.data(), n, 0., &projected(first, 0), cap);
-        symmetrize_columns(projected, first, m, fxc_ != nullptr);
+        symmetrize_columns(projected, first, m, xc);
         RealMatrix H = xt::view(projected, xt::range(0, m), xt::range(0, m));
         // In a complete basis the symmetric finite-difference XC operator
         // is V H Vᵀ. Test its residual using V H in place of the raw,
         // slightly nonsymmetric products. RHF always checks the direct A·X.
-        if (fxc_ && m == n)
+        if (xc && m == n)
             gemm('N', 'N', n, n, n, 1., V.data(), n, H.data(), n, 0., W.data(), n);
         auto [w, S] = xt::linalg::eigh(H);
-        const bool restart = cap < n && m + k > cap;
+        const bool restart = cap < n && m > cap - k;
         const int keep = restart ? guards : k;
         gemm('N', 'N', n, keep, m, 1., V.data(), n, S.data(), m, 0., X.data(), n);
         gemm('N', 'N', n, keep, m, 1., W.data(), n, S.data(), m, 0., AX.data(), n);
@@ -563,7 +558,7 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const
         }
         if (worst < kDavidsonResTol)
         {
-            Roots out;
+            TDHFPack::Roots out;
             out.omega = xt::view(w, xt::range(0, k));
             out.X = xt::transpose(xt::view(X, xt::all(), xt::range(0, k)));
             out.Y = xt::zeros<double>({k, n});
@@ -591,7 +586,7 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const
                 pending.push_back({w(s), xt::view(AX, xt::all(), s) - w(s) * xt::view(X, xt::all(), s)});
         }
         expand_basis(V, m, pending, diag);
-        if (fxc_ && m == first && m < cap)
+        if (xc && m == first && m < cap)
             complete_xc_span(V, m);
         if (m == first)
         {
@@ -602,7 +597,21 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const
     }
     throw std::runtime_error("TDHFPack::tda: Davidson did not converge in 300 iterations "
                              "(n_ov = " +
-                             std::to_string(hessian_.n_ov()) + ") — no fallback");
+                             std::to_string(n) + ") — no fallback");
+}
+} // namespace
+
+TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const
+{
+    return tda_iteration(hessian_.diagonal_plus(Channel::triplet, 0.0), hessian_.tda_diagonal(ch_, alpha_hf_), n_states,
+                         fxc_ != nullptr, [&](const RealMatrix& V, RealMatrix& W, int first, int m) {
+                             hessian_.sigma_A(V, W, first, m, ch_, alpha_hf_);
+                             if (fxc_)
+                             {
+                                 for (int j = first; j < m; ++j)
+                                     xt::view(W, xt::all(), j) += fxc_->apply(xt::view(V, xt::all(), j));
+                             }
+                         });
 }
 
 namespace
@@ -873,6 +882,250 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const
                              std::to_string(hessian_.n_ov()) + ") — no fallback");
 }
 
+namespace
+{
+
+// Keep each basis column in a single sector so that QᵀJQ remains a diagonal
+// signature even for unequal forward and reverse dimensions.
+struct SfRoots
+{
+    RealVector omega;
+    RealMatrix vectors;
+    std::vector<int> widths;
+};
+
+SfRoots sf_selected(const SpinFlipModes& modes, int k, const RealMatrix* basis)
+{
+    if (static_cast<int>(modes.physical.size()) < k)
+    {
+        throw std::runtime_error("SfTDHF::solve: only " + std::to_string(modes.physical.size()) +
+                                 " positive real roots of positive norm (need " + std::to_string(k) + ")");
+    }
+    const int m = static_cast<int>(modes.real.size());
+    const int n = basis ? static_cast<int>(basis->shape(0)) : m;
+    SfRoots roots;
+    roots.omega.resize({static_cast<std::size_t>(k)});
+    int columns = 0;
+    for (int j = 0; j < k; ++j)
+    {
+        const int col = modes.physical[j];
+        roots.omega(j) = modes.real(col);
+        roots.widths.push_back(modes.width(col));
+        columns += roots.widths.back();
+    }
+    RealMatrix coeff = xt::empty<double>({m, columns});
+    int dest = 0;
+    for (int j = 0; j < k; ++j)
+    {
+        for (int t = 0; t < roots.widths[j]; ++t)
+            std::copy_n(&modes.vectors(0, modes.physical[j] + t), m, &coeff(0, dest++));
+    }
+    if (basis)
+    {
+        roots.vectors = xt::empty<double>({n, columns});
+        linalg::internal::gemm('N', 'N', n, columns, m, 1., basis->data(), n, coeff.data(), m, 0., roots.vectors.data(),
+                               n);
+    }
+    else
+    {
+        roots.vectors = std::move(coeff);
+    }
+    return roots;
+}
+
+// Resolve both parts of every conjugate pair before excluding unstable poles.
+bool sf_corrections(const SpinFlipModes& modes, const RealMatrix& V, const RealMatrix& W, int p,
+                    std::span<const int> nearby, double edge, int frontier, std::vector<Residual>& pending)
+{
+    using linalg::internal::gemm;
+    const int n = static_cast<int>(V.shape(0));
+    const int m = static_cast<int>(modes.real.size());
+    const bool enough = std::isfinite(edge);
+    bool resolved = enough;
+    int guards = 0;
+    for (int j : nearby)
+    {
+        const double omega = modes.real(j);
+        const bool required = std::abs(omega) <= edge + 1e-8;
+        if ((!required && ++guards > 2) || (!enough && static_cast<int>(pending.size()) >= frontier))
+            break;
+        const int width = modes.width(j);
+        RealMatrix z = xt::empty<double>({n, width});
+        RealMatrix hz = xt::empty<double>({n, width});
+        for (auto pair : {std::pair{&V, &z}, std::pair{&W, &hz}})
+            gemm('N', 'N', n, width, m, 1., pair.first->data(), n, &modes.vectors(0, j), m, 0., pair.second->data(), n);
+        double squared = 0.;
+        for (int t = 0; t < width; ++t)
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                double target = omega * z(i, t);
+                if (width == 2)
+                    target += (t == 0 ? -1. : 1.) * modes.imag(j) * z(i, 1 - t);
+                hz(i, t) -= (i < p ? target : -target);
+                squared += hz(i, t) * hz(i, t);
+            }
+        }
+        if (!std::isfinite(squared))
+            throw std::runtime_error("SfTDHF: nonfinite Ritz residual");
+        if (std::sqrt(squared) >= kDavidsonResTol)
+        {
+            if (required)
+                resolved = false;
+            for (int t = 0; t < width; ++t)
+                pending.push_back({omega, xt::view(hz, xt::all(), t)});
+        }
+    }
+    return resolved;
+}
+
+void sf_restart(const SpinFlipModes& modes, std::span<const int> nearby, RealMatrix& V, RealMatrix& W,
+                RealMatrix& projection, std::vector<int>& signs, int& m)
+{
+    using linalg::internal::gemm;
+    const int n = static_cast<int>(V.shape(0));
+    const int cap = static_cast<int>(V.shape(1));
+    // Thick restart. Rotate both Q and HQ with identical coefficients.
+    const int limit = cap / 2;
+    RealMatrix rotation = xt::zeros<double>({m, limit});
+    std::vector<int> retained;
+    int keep = 0;
+    for (int j : nearby)
+    {
+        if (keep == limit)
+            break;
+        const int width = modes.width(j);
+        for (int t = 0; t < width; ++t)
+        {
+            for (int sign : {1, -1})
+            {
+                if (keep == limit)
+                    break;
+                RealVector c = xt::view(modes.vectors, xt::all(), j + t);
+                for (int i = 0; i < m; ++i)
+                {
+                    if (signs[i] != sign)
+                        c(i) = 0.;
+                }
+                append_direction(rotation, keep, c);
+                if (keep > static_cast<int>(retained.size()))
+                    retained.push_back(sign);
+            }
+        }
+    }
+    RealMatrix tmp = xt::empty<double>({n, keep});
+    for (auto* block : {&V, &W})
+    {
+        gemm('N', 'N', n, keep, m, 1., block->data(), n, rotation.data(), m, 0., tmp.data(), n);
+        std::copy_n(tmp.data(), tmp.size(), block->data());
+    }
+    signs = std::move(retained);
+    m = keep;
+    gemm('T', 'N', m, m, n, 1., V.data(), n, W.data(), n, 0., projection.data(), cap);
+    symmetrize_columns(projection, 0, m, true);
+}
+
+// Split each preconditioned residual along the two eigenspaces of J.
+void sf_expand(RealMatrix& V, int& m, std::vector<int>& signs, int p, const RealVector& diag,
+               std::span<const Residual> pending)
+{
+    const int n = static_cast<int>(V.shape(0));
+    const int cap = static_cast<int>(V.shape(1));
+    for (const auto& residual : pending)
+    {
+        for (int sign : {1, -1})
+        {
+            if (m == cap)
+                break;
+            RealVector t = residual.vector;
+            for (int i = 0; i < n; ++i)
+            {
+                if ((i < p ? 1 : -1) != sign)
+                    t(i) = 0.;
+            }
+            precondition_residual(t, sign * residual.omega, diag);
+            append_direction(V, m, t);
+            if (m > static_cast<int>(signs.size()))
+                signs.push_back(sign);
+        }
+    }
+}
+
+SfRoots sf_rpa_davidson(const SpinFlipResponse& action, const RealVector& gaps, int p, int k)
+{
+    const int n = static_cast<int>(gaps.size());
+    const RealVector diag = action.diagonal();
+    const RealVector magnitude = xt::abs(diag);
+    const int frontier = static_cast<int>(std::min<long long>(n, 2LL * k + 6));
+    auto seeds = seed_rotations(gaps, magnitude, frontier, "SfTDHF");
+    // Include the forward frontier even if the smallest absolute entries
+    // happen to all lie in the reverse sector.
+    for (int i : seed_indices(xt::view(diag, xt::range(0, p)), k + std::min(3, p - k)))
+        seeds(i) = true;
+    const int initial = static_cast<int>(std::count(seeds.begin(), seeds.end(), true));
+    const int cap = static_cast<int>(std::min<long long>(n, std::max(96LL, initial + 24LL * k)));
+    RealMatrix V = xt::zeros<double>({n, cap});
+    RealMatrix W = xt::empty<double>({n, cap});
+    RealMatrix projection = xt::zeros<double>({cap, cap});
+    std::vector<int> signs;
+    signs.reserve(cap);
+    for (int i = 0; i < n; ++i)
+    {
+        if (seeds(i))
+            signs.push_back(i < p ? 1 : -1);
+    }
+    int m = place_seeds(seeds, V);
+    int first = 0;
+    for (int iter = 0; iter < 300; ++iter)
+    {
+        action.apply(V, W, first, m);
+        SpinFlipModes modes(extend_projection(V, W, projection, first, m), signs);
+        if (m == n)
+            return sf_selected(modes, k, &V);
+
+        // Include the spin rotation and unresolved low complex modes. Otherwise a
+        // spurious small positive Ritz value can displace a physical pole.
+        const bool enough = static_cast<int>(modes.physical.size()) >= k;
+        const double edge = enough ? modes.real(modes.physical[k - 1]) : std::numeric_limits<double>::infinity();
+        std::vector<int> nearby;
+        for (int i = 0; i < m; ++i)
+        {
+            if (modes.imag(i) >= 0.)
+                nearby.push_back(i);
+        }
+        std::ranges::stable_sort(nearby,
+                                 [&](int i, int j) { return std::abs(modes.real(i)) < std::abs(modes.real(j)); });
+        std::vector<Residual> pending;
+        if (sf_corrections(modes, V, W, p, nearby, edge, frontier, pending))
+            return sf_selected(modes, k, &V);
+
+        if (2 * pending.size() >= static_cast<std::size_t>(cap - m) && cap < n)
+        {
+            sf_restart(modes, nearby, V, W, projection, signs, m);
+        }
+        first = m;
+        sf_expand(V, m, signs, p, diag, pending);
+        if ((m == first || !enough) && m < cap)
+        {
+            for (int i : seed_indices(magnitude, n))
+            {
+                RealVector t = xt::zeros<double>({n});
+                t(i) = 1.;
+                append_direction(V, m, t);
+                if (m > static_cast<int>(signs.size()))
+                {
+                    signs.push_back(i < p ? 1 : -1);
+                    break;
+                }
+            }
+        }
+        if (m == first)
+            throw std::runtime_error("SfTDHF: no independent Davidson direction");
+    }
+    throw std::runtime_error("SfTDHF: Davidson did not converge in 300 iterations");
+}
+} // namespace
+
 } // namespace internal
 
 // ── TDA / TDHF / TDDFT / SfTDA (not members of the mean field) ───────────
@@ -909,6 +1162,10 @@ xc::RshExchangeParams rks_response_exchange(const RKS& mf, bool tda)
     return rsh;
 }
 
+} // namespace
+
+namespace internal
+{
 /// Package pack roots into the public result: eV energies for both
 /// channels; singlet channel adds length-gauge transition dipoles through
 /// the MultipoleIntegrals kernel (μ_0n = √2 Σ_ia (X+Y)_ia ⟨i|r|a⟩)
@@ -997,7 +1254,7 @@ ExcitedStatesResult excited_states_result(const SlaterDeterminant& det, const in
     return out;
 }
 
-} // namespace
+} // namespace internal
 
 template <typename Method>
 TDA<Method>::TDA(const Method& mf) : mf_(&mf)
@@ -2163,16 +2420,15 @@ struct SfSpin
 
     const RealVector& energy;
     std::vector<int> occ, virt;
-    xt::xtensor<double, 2> Co, Cv;
+    RealMatrix Co, Cv;
 };
 
 // Spin orthogonality removes the direct term. Each A block couples flips
 // within a single direction, with virtual index varying fastest.
-RealMatrix sf_cis_A(const SfSpin& from, const SfSpin& to, const xt::xtensor<double, 4>& eri,
-                    const internal::ExactJK* cache)
+RealMatrix sf_cis_A(const SfSpin& from, const SfSpin& to, const internal::ExactJK& cache, const RealVector& gaps,
+                    int offset)
 {
-    const auto ijab = cache ? ao2mo_cached_ov(*cache, from.Co, from.Co, to.Cv, to.Cv)
-                            : internal::ao2mo_block(eri, from.Co, from.Co, to.Cv, to.Cv);
+    const auto ijab = ao2mo_cached_ov(cache, from.Co, from.Co, to.Cv, to.Cv);
     const auto nv = to.virt.size();
     const auto n = from.occ.size() * nv;
     RealMatrix A = xt::empty<double>({n, n});
@@ -2186,65 +2442,30 @@ RealMatrix sf_cis_A(const SfSpin& from, const SfSpin& to, const xt::xtensor<doub
             const auto a = row % nv;
             A(row, col) = A(col, row) = -0.5 * (ijab(i, j, a, b) + ijab(j, i, b, a));
         }
-        A(col, col) += to.energy(to.virt[b]) - from.energy(from.occ[j]);
+        A(col, col) += gaps(offset + col);
     }
     return A;
 }
 
-// LAPACK stores a conjugate pair in adjacent real and imaginary columns.
-// Both members have the same metric and residual at the reported real pole.
-std::vector<double> sf_roots(const RealMatrix& matrix, std::size_t forward, bool tda)
+// Check the real pole using both columns of a conjugate pair. SpinFlipModes
+// already normalizes positive-metric poles, as does the iterative TDA solver.
+double sf_residual(int p, const RealMatrix& vectors, const RealMatrix& applied, double omega, int first, int width,
+                   double metric = 1.)
 {
-    RealVector wr;
-    RealVector wi;
-    RealMatrix vectors;
-    if (tda)
+    const int n = static_cast<int>(vectors.shape(0));
+    double squared = 0.;
+    for (int col = first; col < first + width; ++col)
     {
-        std::tie(wr, vectors) = xt::linalg::eigh(matrix);
-        wi = xt::zeros<double>({forward});
-    }
-    else
-    {
-        linalg::eig_nonsymmetric(matrix, wr, wi, &vectors, "SfTDHF::solve");
-    }
-
-    const RealMatrix applied = xt::linalg::dot(matrix, vectors);
-    std::vector<double> roots;
-    roots.reserve(forward);
-    for (std::size_t k = 0; k < wr.size();)
-    {
-        const std::size_t width = wi(k) == 0.0 ? 1 : 2;
-        const double omega = wr(k);
-        if (!std::isfinite(omega) || !std::isfinite(wi(k)))
-            throw std::runtime_error("Spin-flip response: nonfinite eigenvalue");
-        if (tda || (omega > 1e-8 && std::abs(wi(k)) <= 1e-9))
+        for (int i = 0; i < n; ++i)
         {
-            double metric = 0.0;
-            double residual2 = 0.0;
-            for (std::size_t col = k; col < k + width; ++col)
-            {
-                for (std::size_t row = 0; row < wr.size(); ++row)
-                {
-                    const double v = vectors(row, col);
-                    metric += row < forward ? v * v : -v * v;
-                    const double r = applied(row, col) - omega * v;
-                    residual2 += r * r;
-                }
-            }
-            if (!std::isfinite(metric) || !std::isfinite(residual2))
-                throw std::runtime_error("Spin-flip response: nonfinite eigenvector or residual");
-            if (tda || metric > 1e-10)
-            {
-                // ||(JH - omega) z|| / sqrt(z†Jz) in Hartree (J = I for TDA).
-                if (metric <= 0.0 || std::sqrt(residual2 / metric) > 1e-9)
-                    throw std::runtime_error("Spin-flip response: eigenpair residual exceeds 1e-9 Ha");
-                roots.insert(roots.end(), width, omega);
-            }
+            const double residual = applied(i, col) - (i < p ? omega : -omega) * vectors(i, col);
+            squared += residual * residual;
         }
-        k += width;
     }
-    std::ranges::sort(roots);
-    return roots;
+    const double norm = std::sqrt(squared / metric);
+    if (!std::isfinite(metric) || !(norm < internal::kDavidsonResTol))
+        throw std::runtime_error("Spin-flip response: eigenpair residual must be below 1e-9 Ha");
+    return norm;
 }
 
 ExcitedStatesResult sf_response(const UHF& mf, const internal::IntegralView& pack, const internal::ExactJK* cache,
@@ -2252,7 +2473,20 @@ ExcitedStatesResult sf_response(const UHF& mf, const internal::IntegralView& pac
 {
     if (!mf.has_result() || !mf.converged())
         throw std::runtime_error("Spin-flip response: converge UHF with calc_energy(frame) first");
-    const auto& det = mf.determinant();
+    internal::ExactJK local;
+    if (!cache)
+    {
+        local.prepare(pack, mf.max_memory_mb(), mf.mpi(), 0., 1e-15);
+        cache = &local;
+    }
+    return internal::SpinFlipResponse::solve(mf.determinant(), *cache, mf.max_memory_mb(), n_states, tda);
+}
+
+} // namespace
+
+ExcitedStatesResult internal::SpinFlipResponse::solve(const SlaterDeterminant& det, const ExactJK& jk,
+                                                      double max_memory_mb, int n_states, bool tda)
+{
     if (det.restricted() || det.generalized())
         throw std::runtime_error("Spin-flip response requires an unrestricted determinant");
 
@@ -2261,70 +2495,124 @@ ExcitedStatesResult sf_response(const UHF& mf, const internal::IntegralView& pac
     const bool lower = alpha.occ.size() >= beta.occ.size();
     const auto& major = lower ? alpha : beta;
     const auto& minor = lower ? beta : alpha;
-    const auto p = major.occ.size() * minor.virt.size();
-    const auto q = tda ? 0 : minor.occ.size() * major.virt.size();
+    const auto dimensions = [](const SfSpin& from, const SfSpin& to) {
+        if (!from.occ.empty() &&
+            to.virt.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()) / from.occ.size())
+            throw std::length_error("Spin-flip sector exceeds the linear algebra index range");
+        return static_cast<int>(from.occ.size() * to.virt.size());
+    };
+    const int p = dimensions(major, minor);
+    const int q = tda ? 0 : dimensions(minor, major);
     if (p == 0)
         throw std::runtime_error("Spin-flip response needs majority occupied and minority virtual orbitals");
-    if (n_states < 1 || static_cast<std::size_t>(n_states) > p)
+    if (n_states < 1 || n_states > p)
         throw std::invalid_argument("Spin-flip response: n_states outside [1, " + std::to_string(p) + "]");
-    const std::size_t cap = tda ? 512 : 256;
-    if (p > cap)
-        throw std::runtime_error("Spin-flip response exceeds dense threshold " + std::to_string(cap));
-
-    xt::xtensor<double, 4> scratch;
-    if (!cache && !pack.ERI.size())
-        scratch = pack.eri_working();
-    const auto& eri = pack.ERI.size() ? pack.ERI : scratch;
-    RealMatrix matrix = sf_cis_A(major, minor, eri, cache);
-    if (q != 0)
-    {
-        // JH = [[A_F, C], [-Cᵀ, -A_R]]. Exchange couples X_F only to
-        // the opposite direction Y_R, so C is generally rectangular.
-        RealMatrix full = xt::empty<double>({p + q, p + q});
-        xt::view(full, xt::range(0, p), xt::range(0, p)) = matrix;
-        xt::view(full, xt::range(p, p + q), xt::range(p, p + q)) = -sf_cis_A(minor, major, eri, cache);
-        const auto ibaj = cache ? ao2mo_cached_ov(*cache, major.Co, major.Cv, minor.Cv, minor.Co)
-                                : internal::ao2mo_block(eri, major.Co, major.Cv, minor.Cv, minor.Co);
-        const auto na = minor.virt.size();
-        const auto nb = major.virt.size();
-        for (std::size_t col = 0; col < q; ++col)
+    if (p > std::numeric_limits<int>::max() - q)
+        throw std::length_error("Spin-flip response exceeds the linear algebra index range");
+    const int n = p + q;
+    RealVector gaps = xt::empty<double>({n});
+    const auto fill_gaps = [&](const SfSpin& from, const SfSpin& to, int offset) {
+        for (int i : from.occ)
         {
-            for (std::size_t row = 0; row < p; ++row)
-            {
-                const double exchange = ibaj(row / na, col % nb, row % na, col / nb);
-                full(row, p + col) = -exchange;
-                full(p + col, row) = exchange;
-            }
+            for (int a : to.virt)
+                gaps(offset++) = to.energy(a) - from.energy(i);
         }
-        matrix = std::move(full);
-    }
+    };
+    fill_gaps(major, minor, 0);
+    if (q)
+        fill_gaps(minor, major, p);
 
-    const auto roots = sf_roots(matrix, p, tda);
-    const auto count = static_cast<std::size_t>(n_states);
-    if (roots.size() < count)
+    const SpinFlipResponse action(jk, {major.Co, minor.Cv}, {minor.Co, major.Cv}, gaps);
+    const double budget = max_memory_mb * 1e6;
+    const bool dense = small(p, tda) && jk.cached() && 8. * sizeof(double) * n * n + jk.cache_bytes() <= budget;
+    internal::SfRoots roots;
+    if (dense)
     {
-        throw std::runtime_error("SfTDHF::solve: only " + std::to_string(roots.size()) +
-                                 " positive real roots of positive norm (need " + std::to_string(count) + ")");
+        RealMatrix matrix = sf_cis_A(major, minor, jk, gaps, 0);
+        if (q)
+        {
+            RealMatrix full = xt::empty<double>({n, n});
+            xt::view(full, xt::range(0, p), xt::range(0, p)) = matrix;
+            xt::view(full, xt::range(p, n), xt::range(p, n)) = sf_cis_A(minor, major, jk, gaps, p);
+            const auto ibaj = ao2mo_cached_ov(jk, major.Co, major.Cv, minor.Cv, minor.Co);
+            const auto na = minor.virt.size();
+            const auto nb = major.virt.size();
+            for (int col = 0; col < q; ++col)
+            {
+                for (int row = 0; row < p; ++row)
+                    full(row, p + col) = full(p + col, row) = -ibaj(row / na, col % nb, row % na, col / nb);
+            }
+            matrix = std::move(full);
+        }
+        // Validate the entire dense spectrum before selecting the requested roots.
+        if (tda)
+        {
+            auto [w, u] = xt::linalg::eigh(matrix);
+            const RealMatrix applied = xt::linalg::dot(matrix, u);
+            for (int j = 0; j < n; ++j)
+            {
+                const auto v = xt::view(u, xt::all(), j);
+                sf_residual(p, u, applied, w(j), j, 1, internal::vdot(v, v));
+            }
+            roots.omega = xt::view(w, xt::range(0, n_states));
+            roots.vectors = xt::view(u, xt::all(), xt::range(0, n_states));
+            roots.widths.assign(n_states, 1);
+        }
+        else
+        {
+            std::vector<int> metric(n, -1);
+            std::fill_n(metric.begin(), p, 1);
+            const internal::SpinFlipModes modes(matrix, metric);
+            const RealMatrix applied = xt::linalg::dot(matrix, modes.vectors);
+            for (std::size_t k = 0; k < modes.physical.size();)
+            {
+                const int j = modes.physical[k];
+                sf_residual(p, modes.vectors, applied, modes.real(j), j, modes.width(j));
+                k += modes.width(j);
+            }
+            roots = internal::sf_selected(modes, n_states, nullptr);
+        }
+    }
+    else if (tda)
+    {
+        auto pairs = internal::tda_iteration(
+            gaps, action.diagonal(), n_states, false,
+            [&](const RealMatrix& v, RealMatrix& w, int first, int last) { action.apply(v, w, first, last); });
+        roots.omega = std::move(pairs.omega);
+        roots.vectors = xt::transpose(pairs.X);
+        roots.widths.assign(n_states, 1);
+    }
+    else
+    {
+        roots = internal::sf_rpa_davidson(action, gaps, p, n_states);
     }
 
+    // A fresh product checks the original equation, independently of restart
+    // rotations and the projected eigensolver. Columns have unit metric norm.
+    RealMatrix applied = xt::empty<double>(roots.vectors.shape());
+    action.apply(roots.vectors, applied, 0, static_cast<int>(applied.shape(1)));
+    const auto count = static_cast<std::size_t>(n_states);
     ExcitedStatesResult out;
     out.channel = ExcitationChannel::triplet;
     out.tda = tda;
-    out.oscillator_strength.assign(count, 0.0);
+    out.oscillator_strength.assign(count, 0.);
     out.transition_dipole_au = xt::zeros<double>({count, std::size_t{3}});
-    out.energy_ev.resize(count);
-    for (std::size_t i = 0; i < count; ++i)
-        out.energy_ev[i] = roots[i] * units::kHartreeInEv;
+    int col = 0;
+    for (int j = 0; j < n_states; ++j)
+    {
+        const int width = roots.widths[j];
+        out.residual_norm_ha.push_back(sf_residual(p, roots.vectors, applied, roots.omega(j), col, width));
+        col += width;
+        out.energy_ev.push_back(roots.omega(j) * units::kHartreeInEv);
+    }
     return out;
 }
-
-} // namespace
 
 template <typename Method>
 ExcitedStatesResult SfTDA<Method>::solve(int n_states) const
 {
     const auto pack = mf_->integral_view_();
-    const auto* cache = pack.spherical() ? nullptr : mf_->post_hf_coulomb_cache_();
+    const auto* cache = mf_->post_hf_coulomb_cache_();
     return sf_response(*mf_, pack, cache, n_states, true);
 }
 
@@ -2332,7 +2620,7 @@ template <typename Method>
 ExcitedStatesResult SfTDHF<Method>::solve(int n_states) const
 {
     const auto pack = mf_->integral_view_();
-    const auto* cache = pack.spherical() ? nullptr : mf_->post_hf_coulomb_cache_();
+    const auto* cache = mf_->post_hf_coulomb_cache_();
     return sf_response(*mf_, pack, cache, n_states, false);
 }
 

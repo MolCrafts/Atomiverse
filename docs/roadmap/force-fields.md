@@ -49,6 +49,7 @@ improper topology. The CPU class2 bond, angle, dihedral and improper retain the 
 | ---------- | :-: | :--: | ----- |
 | Harmonic bond / angle | ✓ | ✓ | CPU harmonic bonds retain K r₀² with zero force and virial at coincidence, including zero-rest tethers. [LAMMPS reference](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/bond-harmonic-coincident-zero-rest/REFERENCE.md) CPU harmonic bonds check equal table lengths at construction and raw type bounds collectively before evaluation. Both backends support sparse angle types and periodic legs with the LAMMPS sine floor. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/harmonic-angle-proof) CPU harmonic bonds preserve exact zero normal forces for unshifted planar displacements in tilted cells. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/mic-structural-zero) CUDA matches the harmonic bond coincidence rule for both isolated and adjacent mixed-type bonds. |
 | Hybrid bonded styles | ✓ | ○ | One style per used type in each bond, angle, dihedral and improper block. The compiler preserves ordered tuples and source IDs. [evidence](../../python/tests/test_class2_bonded.py) |
+| Permanent dipole angle | ✓ | ○ | [evidence](../../python/tests/test_angle_dipole.py) |
 | MM3 anharmonic angle | ✓ | ○ | Independent energy and force polynomials in local Evaluate and MD. [evidence](../../python/tests/test_angle_mm3.py) |
 | Anharmonic MM3 bond stretching | ✓ | ○ | MM3 stretch in Evaluate and MD with physical length scaling and periodic virials. [evidence](../../python/tests/test_bond_mm3.py) |
 | Meltable wormlike chain angle (MWLC) | ✓ | ○ | [evidence](../../python/tests/test_angle_mwlc.py) |
@@ -56,7 +57,8 @@ improper topology. The CPU class2 bond, angle, dihedral and improper retain the 
 | Helical torsion harmonics | ✓ | ○ | Signed Guo–Thirumalai harmonics in local Evaluate and MD, including the planar force regularization. [evidence](../../python/tests/test_dihedral_helix.py) |
 | Harmonic bond in squared distance | ✓ | ○ | SquaredDistance in Evaluate and MD uses K(r² − r₀²)², including coincident endpoints. [evidence](../../tests/cpu/potentials/test_bond_squared_distance.cpp) |
 | Fourier angle | ✓ | ✓ | Local Evaluate and MD with per-type K, C0, C1 and C2, including straight angles. Single GPU, one angle style per CUDA MD run. [LAMMPS reference](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/angle-fourier/REFERENCE.md) |
-| FENE bond | ✓ | ✓ | Pure `BondFene` uses the shared law in `core/fene.h`. The LAMMPS pin sets ε=0 inside the WCA range. CUDA tests cover overstretch and untyped bonds. See also the FENE+WCA composition below. [C++ and Python Evaluate pins](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/charmm-public-proof/REFERENCE.md) |
+| Single Fourier angle with real order | ✓ | ○ | FourierSimple in local Evaluate and MD with per-type K, C and n. [evidence](../../tests/cpu/potentials/test_angle_fourier_simple.cpp) |
+| FENE bond | ✓ | ✓ | Pure `BondFene` uses the shared law in `core/fene.h`. The LAMMPS pin sets ε=0 inside the WCA range. CUDA tests cover overstretch and untyped bonds. See also the FENE+WCA composition below. [C++ and Python Evaluate pins](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/charmm-public-proof/REFERENCE.md) For a per-type bonded WCA core in local CPU Evaluate or MD, use FeneExpand(K, R0, epsilon, sigma) with zero offset. Fene(K, R0) remains a pure spring. [evidence](../../python/tests/test_bond_fene_expand.py) Fene(K, R0, epsilon, sigma) constructs the zero-offset FeneExpand component in local CPU Evaluate and MD. [evidence](../../tests/cpu/evaluate/test_evaluate.cpp) |
 | Tabulated bond | ✓ | ○ | Linear lookup with independent energy and force tables in single-rank Evaluate and MD. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/bond-table) Independent linear and clamped cubic energy and radial force lookup in Evaluate and MD. [evidence](../../python/tests/test_bond_table.py) |
 | Tabulated angle | ✓ | ○ | Linear and spline lookup of independent energy and signed angular force in single-rank Evaluate and MD. [evidence](../../tests/cpu/potentials/test_angle_table.cpp) |
 | Gaussian mixture angle | ✓ | ○ | [evidence](../../python/tests/test_angle_gaussian.py) |
@@ -67,9 +69,12 @@ improper topology. The CPU class2 bond, angle, dihedral and improper retain the 
 | Gaussian-mixture bond free energies | ✓ | ○ | Evaluate and MD use fixed per-type temperatures and absolute peak areas. [evidence](../../python/tests/test_bond_gaussian.py) |
 | Morse bond | ✓ | ○ | Single-rank BondMorse in Evaluate and MD, including Python. [LAMMPS pins](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/bond-morse/REFERENCE.md) |
 | Cosine angle (Kremer–Grest bending) | ✓ | ✓ | `AngleCosine` evaluates K(1+cos θ). C++ and Python match the acute and obtuse LAMMPS pins in FP64, including the small center force in `cosine-obtuse`. Python Evaluate also matches the two-type chain. CUDA MD accepts one angle style per run. [C++ and Python Evaluate pins](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/charmm-public-proof/REFERENCE.md) |
+| Distance-dependent improper restraint | ✓ | ○ | Distance of the first atom from the plane of the last three, with quadratic and quartic coefficients. [evidence](../../python/tests/test_improper_distance.py) |
+| Cosine angle with damped Buck6D endpoints | ✓ | ○ | [evidence](../../python/tests/test_angle_cosine_buck6d.py) |
 | Squared cosine angle (cosine/squared) | ✓ | ✓ | `AngleCosineSquared` uses per-type K and equilibrium angles in radians for local Evaluate and MD. [Nine LAMMPS cases](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/angle-cosine-squared/REFERENCE.md) |
 | Periodic cosine angle (cosine/periodic) | ✓ | ○ | [evidence](../../python/tests/test_angle_cosine_periodic.py) |
 | Restricted squared-cosine torsion | ✓ | ○ | [evidence](../../python/tests/test_dihedral_cosine_squared_restricted.py) |
+| Exponential shifted-cosine torsion | ✓ | ○ | [evidence](../../python/tests/test_dihedral_cosine_shift_exp.py) |
 | Displaced cosine angle (cosine/shift and cosine/delta) | ✓ | ○ | CosineShift in local Evaluate and MD uses a common regularized force and convention-specific energy. [evidence](../../python/tests/test_angle_cosine_shift.py) |
 | Exponentially shifted cosine angle (cosine/shift/exp) | ✓ | ○ | CosineShiftExp in local Evaluate and MD with signed shaping, periodic legs and a regularized sine. [evidence](../../python/tests/test_angle_cosine_shift_exp.py) |
 | CHARMM angle with Urey–Bradley coupling | ✓ | ✓ | Local Evaluate and MD with zero-based type tables, including Urey–Bradley endpoint forces and virials. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/angle-charmm) |
@@ -77,6 +82,7 @@ improper topology. The CPU class2 bond, angle, dihedral and improper retain the 
 | Carbon nanotube bending and buckling | ✓ | ○ | Local Evaluate and MD, carbon and custom rows. [evidence](../../python/tests/test_angle_nanotube_bend.py) |
 | Multi/harmonic torsion (RB) | ✓ | ✓ | `DihedralMultiHarmonic` [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/rb-proof) |
 | CHARMM torsion | ✓ | ✓ | `DihedralCharmm` matches LAMMPS on reflected geometries with a 37° phase. [C++ and Python Evaluate pins](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/charmm-public-proof/REFERENCE.md) C++ and Python `DihedralCharmm` support per-type weights and cutoff-free LJ14 and Coulomb in local Evaluate and MD with a complete frame (single GPU). Exclude ordinary 1–4 interactions. Register weighted torsions directly. The compiler rejects explicit weights. [Weighted LAMMPS pins](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/charmm-weighted-14/REFERENCE.md) |
+| Quadratic signed torsion | ✓ | ○ | Quadratic in local Evaluate and MD, with signed displacement and a one-turn correction. [evidence](../../python/tests/test_dihedral_quadratic.py) |
 | Fourier torsion (Amber/GAFF multi-term) | ✓ | ✓ | `DihedralFourier` with multiple terms per type, local Python MD and Evaluate (single GPU on CUDA) |
 | Harmonic improper | ✓ | ✓ | `ImproperHarmonic` uses signed χ and unwrapped displacement, local Python MD and Evaluate (single GPU on CUDA) |
 | Signed distance harmonic improper | ✓ | ○ | DistanceHarmonic in local Evaluate and MD with ordered I,J,K,L tuples. [evidence](../../python/tests/test_improper_distance_harmonic.py) |
@@ -89,6 +95,7 @@ improper topology. The CPU class2 bond, angle, dihedral and improper retain the 
 | OPLS / CMAP improper | ○ | ○ | |
 | Umbrella improper | ✓ | ○ | Ordered I,J,K,L tuples in local Evaluate and MD. [evidence](../../python/tests/test_improper_umbrella.py) |
 | OPLS torsion | ✓ | ✓ | Python `forcefield.compile` uses molpy to translate the four amplitudes to `DihedralMultiHarmonic` on both backends, including the constant energy offset. The pins exercise each harmonic and a signed mixture. [C++ and Python Evaluate pins](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/charmm-public-proof/REFERENCE.md) |
+| Spherical coupled torsions | ✓ | ○ | [evidence](../../python/tests/test_dihedral_spherical.py) [evidence](../../tests/cpu/potentials/test_dihedral_spherical.cpp) |
 
 Per-term energies: every force-field style adds its energy to the total and
 to its LAMMPS thermo term on both backends — `energy_pair` (pair styles,
@@ -163,7 +170,9 @@ stack, which reduces the total only.
 | ---------- | :-: | :--: | ----- |
 | PIM induced dipoles (SCF) | ✓ | ✓ | [Thole and Tang–Toennies damping](electrodes.md#3-polarizable-coupling) |
 | Extended-Lagrangian dipoles | ✓ | ○ | |
+| AMOEBA buffered 14-7 van der Waals | ✓ | ○ | [evidence](../../python/tests/test_pair_buffered_147.py) |
 | QEq fluctuating charge | ✓ | ✓ | LAMMPS 22 Jul 2025 `fix qeq/point` + `coul/cut`, static and moving H₂CO. CPU PCG uses a covering half list (dense Cholesky otherwise), single-GPU PCG the full geometric list. Both replays use unshifted `PairCoulCut`. The CPU driver requires that list. Dense Cholesky is left for small or strongly coupled fixed geometries (`QEq::run`). [evidence](../../tests/cpu/dynamics/test_qeq.cpp) |
+| Shielded QEq for neutral ReaxFF charges | ✓ | ○ | [evidence](../../python/tests/test_qeq_shielded.py) [evidence](../../tests/cpu/dynamics/test_qeq.cpp) |
 | Drude / AMOEBA | ○ | ○ | |
 
 ## 4. Many-body / reactive

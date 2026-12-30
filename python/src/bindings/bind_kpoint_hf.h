@@ -6,9 +6,23 @@
 #include "force_array.h"
 #include "k_points.h"
 #include "molpy_frame_bridge.h"
+#include "result_array.h"
 #include "scf_headers.h"
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/vector.h>
+
+template <class Method, class Result>
+Result evaluate_kpoint(Method& self, const nb::object& frame, Result (Method::*calculate)(ATV::cpu::Frame&))
+{
+    auto ref = borrow_molpy_frame(frame);
+    auto work = ATV::cpu::from_molpy(*ref);
+    const auto result = [&] {
+        nb::gil_scoped_release release;
+        return (self.*calculate)(work);
+    }();
+    ATV::cpu::to_molpy(work, *ref);
+    return result;
+}
 
 template <class Method>
 void bind_kpoint_operations(nb::class_<Method>& cls)
@@ -32,26 +46,22 @@ void bind_kpoint_operations(nb::class_<Method>& cls)
         .def(
             "calc_energy",
             [](Method& self, const nb::object& frame) {
-                auto ref = borrow_molpy_frame(frame);
-                auto work = ATV::cpu::from_molpy(*ref);
-                const auto result = [&] {
-                    nb::gil_scoped_release release;
-                    return self.calc_energy(work);
-                }();
-                ATV::cpu::to_molpy(work, *ref);
-                return result;
+                return evaluate_kpoint(self, frame, nb::overload_cast<ATV::cpu::Frame&>(&Method::calc_energy));
             },
             nb::arg("frame"), "Return the cell energy [Ha] and convergence record. Leave forces unchanged.")
         .def(
+            "calc_stress",
+            [](Method& self, const nb::object& frame) {
+                return to_vector_array(evaluate_kpoint(self, frame, &Method::calc_stress));
+            },
+            nb::arg("frame"),
+            "Return mechanical stress (xx, yy, zz, xy, xz, yz) in Frame pressure units. "
+            "Hold fractional positions, reduced k points and FFT dimensions fixed. "
+            "Requires converged integer filling. Overwrite energy and extensive stress, preserving forces.")
+        .def(
             "calc_forces",
             [](Method& self, const nb::object& frame) {
-                auto ref = borrow_molpy_frame(frame);
-                auto work = ATV::cpu::from_molpy(*ref);
-                const auto result = [&] {
-                    nb::gil_scoped_release release;
-                    return self.calc_forces(work);
-                }();
-                ATV::cpu::to_molpy(work, *ref);
+                const auto result = evaluate_kpoint(self, frame, &Method::calc_forces);
                 return to_force_array({result.forces.data(), result.forces.size()});
             },
             nb::arg("frame"),
@@ -62,7 +72,7 @@ inline void bind_kpoint_hf(nb::module_& m)
 {
     using namespace ATV::cpu::scf;
     bind_monkhorst_pack(m);
-    nb::class_<KRHF> r(m, "KRHF", "Restricted periodic HF on a full mesh. Forces require sigma_ha=0.");
+    nb::class_<KRHF> r(m, "KRHF", "Restricted periodic HF on a full mesh. Forces and stress require sigma_ha=0.");
     r.def(
          "__init__",
          [](KRHF* self, const std::string& basis, int charge, double tol, int max_iter, double sigma) {

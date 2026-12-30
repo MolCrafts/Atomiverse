@@ -1,11 +1,26 @@
 """Moving or turning a system, or renaming equal atoms, changes no physics."""
 
 from dataclasses import dataclass
+from pathlib import Path
 
 import atomiverse as atv
 import numpy as np
-from catalog import CHARGE_FITS, FORCE, FORCE_SYMMETRY, POLARIZABILITIES, SYMMETRY, Case, ChargeFit, cases, claiming
-from systems import water
+from catalog import (
+    CENTER_SYMMETRY,
+    CHARGE_FITS,
+    FORCE,
+    FORCE_SYMMETRY,
+    POLARIZABILITIES,
+    SYMMETRY,
+    Case,
+    ChargeFit,
+    OrbitalTransfer,
+    cases,
+    claiming,
+    silicon_pw,
+)
+from catalog import method as lookup_method
+from systems import System, silicon_cell, water
 
 
 def _rotation():
@@ -46,6 +61,56 @@ def test_energy_and_forces_follow_the_symmetry_of_space(method, baseline, check)
         same(method(system.rotated(turn), FORCE), "rotation", lambda: start.forces @ turn.T)
 
 
+@cases("row", [OrbitalTransfer()])
+def test_orbital_projection_is_translation_invariant(row, check):
+    a = water()
+    b = a.moved(np.array([[0.012, -0.018, 0.033], [0.016, 0.031, -0.022], [0.028, 0.019, 0.059]]))
+    source, target = a.frame(), b.frame()
+    mf = atv.scf.RHF(row.source, tol=1e-11, max_iter=200)
+    mf.set_convergence(1e-11, residual=1e-8)
+    mf.calc_energy(source)
+    c = mf.occupied_coefficients()
+    transfer = atv.scf.OrbitalProjection(row.source, row.target)
+    t = transfer.cross_overlap(source, target)
+    reverse = atv.scf.OrbitalProjection(row.target, row.source).cross_overlap(target, source)
+    s = atv.scf.OrbitalProjection(row.target, row.target).cross_overlap(target, target)
+    y, rank, columns = transfer.project(source, target, c)
+    check("reciprocity", abs(t - reverse.T), 1e-12, "1")
+    check("rank", abs(rank - len(s)) + abs(columns - c.shape[1]), 0, "count")
+    check("normal_equations", abs(s @ y - t @ c), 1e-10, "1")
+    shift = [0.37, -0.21, 0.53]
+    moved_a, moved_b = a.moved(shift).frame(), b.moved(shift).frame()
+    shifted, _, _ = transfer.project(moved_a, moved_b, c)
+    check("translated_overlap", abs(transfer.cross_overlap(moved_a, moved_b) - t), 1e-12, "1")
+    check("translated_coefficients", abs(shifted - y), 1e-10, "1")
+
+
+@cases("row", [lookup_method("projected-bands")])
+def test_projected_bands_follow_translated_site_permutation(row, check):
+    half = 2.18
+    system = System(np.array([14, 6]), np.array([[0.0] * 3, [half / 2] * 3]), (1 - np.eye(3)) * half)
+    # Translate by exact FFT-grid steps to avoid aliasing the sampled XC potential.
+    shift = np.array([1, 2, 3]) * half / 16
+    data = Path(__file__).resolve().parents[1] / "tests/data/pw"
+    providers = [atv.pw.UpfPseudopotential(str(data / name)) for name in ("Si_no_f.upf", "C.pbe-hgh.UPF")]
+    pw = atv.pw.PW(potentials=providers, ecut_ry=20, xc="PBE", rounded_pw92=True)
+    pw.set_grid([32] * 3)
+    pw.set_mixing(0.4)
+    pw.set_convergence(1e-9)
+    pw.set_max_iter(100)
+    projection = atv.pw.ProjectedBands()
+    original = projection.compute(pw, system.frame())
+    moved = projection.compute(pw, system.swapped(0, 1).moved(shift).frame())
+    assert moved.atomic_numbers == [6] * 4 + [14] * 4
+    check("site_populations", abs(moved.populations - original.populations[:, ::-1]), 1e-4, "e")
+    # The Gamma valence triplet can rotate. Sum its weights at fixed site and harmonic.
+    for result in (original, moved):
+        assert np.ptp(result.eigenvalues_ha[0, 0, 1:]) < 5e-7
+    expected = np.add.reduceat(original.weights[0, 0], [0, 1], axis=0).reshape(2, 2, 4)
+    actual = np.add.reduceat(moved.weights[0, 0], [0, 1], axis=0).reshape(2, 2, 4)
+    check("orbital_weights", abs(actual - expected[:, ::-1]), 1e-4, "1")
+
+
 @cases("row", [*POLARIZABILITIES, *CHARGE_FITS])
 def test_molecular_properties_follow_the_symmetry_of_space(row, check):
     system = row.system()
@@ -76,6 +141,32 @@ def test_molecular_properties_follow_the_symmetry_of_space(row, check):
     check("rotation", abs(rotation), bound, unit)
 
 
+class Berry(Case):
+    name = "berry"
+    needs = ("ATV_BUILD_PW",)
+
+
+@cases("row", [Berry()])
+def test_neutral_crystal_polarization_survives_translation_and_exchange(row, check):
+    system = silicon_cell()
+    # Keep the distorted Si pair inside the insulating regime.
+    system.xyz[1] = system.cell @ [0.25, 0.25, 0.255]
+    method = silicon_pw(system.volume)
+    berry = atv.pw.BerryPolarization()
+    berry.set_strings(2, 4)
+
+    def polarization(geometry):
+        result = berry.compute(method, geometry.frame())
+        assert result.scf_converged
+        return np.asarray(result.p_frac)
+
+    initial = polarization(system)
+    for label, geometry in (("translation", system.moved([0.37, -0.21, 0.53])), ("exchange", system.swapped(0, 1))):
+        delta = polarization(geometry) - initial
+        # Restricted Si has even ionic valence and a quantum of 2 e.
+        check(label, abs(delta - 2 * np.rint(delta / 2)), 1e-4, "e")
+
+
 @dataclass(frozen=True)
 class Infrared(Case):
     name: str
@@ -98,18 +189,34 @@ def test_neutral_dipole_response_is_translation_free_and_ir_bands_survive_rotati
     check("rotated_bands", abs(spectra[0] - spectra[1]), 1e-6, "km/mol")
 
 
-@claiming(FORCE_SYMMETRY)
-def test_predicted_forces_follow_translation_and_exchange(method, check):
-    """Independent Cartesian force fits need neither an energy nor a vanishing resultant."""
+@claiming(FORCE_SYMMETRY, CENTER_SYMMETRY)
+def test_observables_follow_translation_and_exchange(method, check):
+    """A center follows the displacement. Atom-indexed forces follow the permutation."""
+    system = method.system()
+    shift = np.array([0.37, -0.21, 0.53])
+    last = len(system.numbers) - 1
 
-    def forces(system):
-        frame = system.frame()
+    def evaluate(geometry):
+        frame = geometry.frame()
+        if CENTER_SYMMETRY in method.claims:
+            return method.solve(frame, set())
         method.solve(frame, {FORCE})
         return np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
 
-    system = method.system()
-    start = forces(system)
-    check("translation", abs(forces(system.moved([0.37, -0.21, 0.53])) - start), 1e-12, "eV/A")
-    last = len(start) - 1
-    start[[0, last]] = start[[last, 0]]
-    check("exchange", abs(forces(system.swapped(0, last)) - start), 1e-12, "eV/A")
+    start = evaluate(system)
+    for name, geometry, offset in (
+        ("translation", system.moved(shift), shift),
+        ("exchange", system.swapped(0, last), 0),
+    ):
+        moved = evaluate(geometry)
+        if CENTER_SYMMETRY in method.claims:
+            center, spread = start
+            position, width = moved
+            delta = position - center - offset
+            delta -= system.cell @ np.rint(np.linalg.solve(system.cell, delta))
+            check(f"{name}_center", np.linalg.norm(delta), method.grid, "A")
+            check(f"{name}_spread", abs(width - spread), method.grid, "A^2")
+        else:
+            if name == "exchange":
+                moved[[0, last]] = moved[[last, 0]]
+            check(name, abs(moved - start), 1e-12, "eV/A")

@@ -763,7 +763,7 @@ void DavidsonSolver::solve_frozen(PWWorkspace& ws)
 }
 
 void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* seeds, bool predict,
-                          ProjectorPanel* panel, bool converge_trial)
+                          ProjectorPanel* panel, TrialRefinement refinement)
 {
     const int ng = ws.n_g;
     const int nb = n_bands_;
@@ -832,13 +832,17 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         if (warm && idavid == 0 && worst > kPoorWarmStart2)
             break;
 
-        // A trial density will change H again. Carry the improved Ritz
-        // block forward after two corrections instead of converging empty
-        // states of this temporary H. Stagnation and accepting sweeps still
-        // use the full solver with independent seeds.
+        // An unaccepted density changes H again. A fixed-occupation trial
+        // may also start from independent seeds (including a poor-start
+        // retry). Carry it forward only once its largest residual is small
+        // enough for a warm start. Each avoided block saves H on the new
+        // directions and both growing Ritz rotations.
         if (idavid == 0)
             initial_worst = worst;
-        if (!converge_trial && warm && idavid == 2 && worst < initial_worst)
+        const bool can_predict =
+            warm ? refinement != TrialRefinement::full && idavid == 2
+                 : refinement == TrialRefinement::include_seeds && idavid >= 2 && worst <= kPoorWarmStart2;
+        if (can_predict && worst < initial_worst)
             return;
         if (idavid == max_iter_ - 1)
             break;
@@ -873,7 +877,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         }
     }
     if (warm)
-        step(ws, seeds, false, panel);
+        step(ws, seeds, false, panel, refinement);
 }
 
 } // namespace ATV::cpu::pw::internal

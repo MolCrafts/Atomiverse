@@ -10,6 +10,9 @@ Harmonic = _cpp.AngleHarmonic
 #: ``cpu::AngleCosine(K [energy] per type)`` / ``cuda::AngleCosine``.
 Cosine = _cpp.AngleCosine
 
+#: Periodic bend plus one damped Buckingham interaction per angle.
+CosineBuck6D = _cpp.AngleCosineBuck6D
+
 #: Periodic bend with per-type scale C [energy], sign B and positive multiplicity n.
 CosinePeriodic = _cpp.AngleCosinePeriodic
 
@@ -22,8 +25,12 @@ CosineShiftExp = _cpp.AngleCosineShiftExp
 #: Squared cosine difference with per-type K [energy] and theta0 [rad].
 CosineSquared = _cpp.AngleCosineSquared
 
+#: Permanent dipole restraint on ordered (dipole, reference, dummy) triples.
+Dipole = _cpp.AngleDipole
+
 Charmm = _cpp.AngleCharmm
 Fourier = _cpp.AngleFourier
+FourierSimple = _cpp.AngleFourierSimple
 Gaussian = _cpp.AngleGaussian
 MM3 = _cpp.AngleMM3
 NanotubeBend = _cpp.AngleNanotubeBend
@@ -36,11 +43,14 @@ __all__ = [
     "SDK",
     "Charmm",
     "Cosine",
+    "CosineBuck6D",
     "CosinePeriodic",
     "CosineShift",
     "CosineShiftExp",
     "CosineSquared",
+    "Dipole",
     "Fourier",
+    "FourierSimple",
     "Gaussian",
     "Harmonic",
     "NanotubeBend",
