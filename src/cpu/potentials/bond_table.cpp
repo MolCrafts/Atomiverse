@@ -1,9 +1,8 @@
-// Linear lookup in a uniform table of the tabulated bond.
 #include "atomiverse/cpu/potentials/bond_table.h"
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "atomiverse/cpu/potentials/internal/clamped_spline.h"
-#include "atomiverse/cpu/potentials/resolve_view.h"
+#include "internal/resolve_bonds.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -15,65 +14,106 @@ namespace ATV::cpu
 {
 BondTable::BondTable(const std::vector<std::vector<double>>& radii, const std::vector<std::vector<double>>& energies,
                      const std::vector<std::vector<double>>& forces, int points,
-                     const std::vector<std::optional<std::array<double, 2>>>& fp)
+                     const std::vector<std::optional<std::array<double, 2>>>& fp, const std::string& interpolation)
+    : spline_(interpolation == "spline")
 {
+    if (!spline_ && interpolation != "linear")
+        throw std::invalid_argument("BondTable interpolation must be linear or spline");
     if (points < 3 || radii.empty() || energies.size() != radii.size() || forces.size() != radii.size() ||
         (!fp.empty() && fp.size() != radii.size()))
     {
         throw std::invalid_argument("BondTable: supply matching tables per "
                                     "type and at least three lookup points");
     }
+    grids_.reserve(radii.size());
     for (std::size_t t = 0; t < radii.size(); ++t)
     {
-        const auto& x = radii[t];
-        const auto& e = energies[t];
-        const auto& f = forces[t];
-        const auto n = x.size();
-        if (n < 2 || e.size() != n || f.size() != n)
-            throw std::invalid_argument("BondTable: supply at least two matching samples");
-        for (std::size_t i = 0; i < n; ++i)
-        {
-            if (!std::isfinite(x[i]) || x[i] < 0 || (i && x[i] <= x[i - 1]) || !std::isfinite(e[i]) ||
-                !std::isfinite(f[i]))
-            {
-                throw std::invalid_argument("BondTable: use finite samples and strictly increasing "
-                                            "nonnegative radii");
-            }
-        }
-        double step = (x.back() - x.front()) / (points - 1);
-        if (!(step > 0) || !std::isfinite(1 / step) || x.front() + step == x.front())
-            throw std::invalid_argument("BondTable: invalid grid spacing");
-        const auto ends = fp.empty() ? std::nullopt : fp[t];
-        const auto slopes =
-            ends ? *ends : std::array{(f[1] - f[0]) / (x[1] - x[0]), (f.back() - f[n - 2]) / (x.back() - x[n - 2])};
-        if (!std::isfinite(slopes[0]) || !std::isfinite(slopes[1]))
-            throw std::invalid_argument("BondTable: use finite endpoint derivatives");
-        auto de = internal::curvature(x, e, -f.front(), -f.back());
-        auto df = internal::curvature(x, f, slopes[0], slopes[1]);
-        Grid grid{x.front(), step, 1 / step, std::max(0., x.front() - step), x.back() + step, {}};
-        auto& v = grid.entries;
-        v.resize(points);
-        std::size_t i = 0;
-        for (int k = 0; k < points; ++k)
-        {
-            const auto [energy, force] = internal::sample_spline(x, e, f, de, df, grid.lo + k * step, i);
-            v[k] = {energy, force, 0, 0};
-            if (k)
-            {
-                v[k - 1].de = v[k].energy - v[k - 1].energy;
-                v[k - 1].df = v[k].force - v[k - 1].force;
-            }
-        }
-        v.back().de = 2 * v[points - 2].de - v[points - 3].de;
-        v.back().df = 2 * v[points - 2].df - v[points - 3].df;
-        for (const auto& p : v)
-        {
-            if (!std::isfinite(p.de) || !std::isfinite(p.df))
-                throw std::invalid_argument("BondTable: resampling overflow");
-        }
-        grids_.push_back(std::move(grid));
+        append(radii[t], energies[t], forces[t], points, fp.empty() ? std::nullopt : fp[t]);
     }
 }
+
+void BondTable::append(const std::vector<double>& x, const std::vector<double>& e, const std::vector<double>& f,
+                       int points, std::optional<std::array<double, 2>> ends)
+{
+    const auto n = x.size();
+    if (n < 2 || e.size() != n || f.size() != n)
+        throw std::invalid_argument("BondTable: supply at least two matching samples");
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        if (!std::isfinite(x[i]) || x[i] < 0 || (i && x[i] <= x[i - 1]) || !std::isfinite(e[i]) || !std::isfinite(f[i]))
+        {
+            throw std::invalid_argument("BondTable: use finite samples and strictly increasing "
+                                        "nonnegative radii");
+        }
+    }
+    double step = (x.back() - x.front()) / (points - 1);
+    if (!(step > 0) || !std::isfinite(1 / step) || x.front() + step == x.front())
+        throw std::invalid_argument("BondTable: invalid grid spacing");
+    const auto slopes =
+        ends ? *ends : std::array{(f[1] - f[0]) / (x[1] - x[0]), (f.back() - f[n - 2]) / (x.back() - x[n - 2])};
+    if (!std::isfinite(slopes[0]) || !std::isfinite(slopes[1]))
+        throw std::invalid_argument("BondTable: use finite endpoint derivatives");
+    const auto checked_curvature = [](const auto& knots, const auto& values, double left, double right) {
+        auto d = internal::curvature(knots, values, left, right);
+        if (!std::ranges::all_of(d, [](double value) { return std::isfinite(value); }))
+            throw std::invalid_argument("BondTable: nonfinite spline curvature");
+        return d;
+    };
+    auto de = checked_curvature(x, e, -f.front(), -f.back());
+    auto df = checked_curvature(x, f, slopes[0], slopes[1]);
+    Grid grid{x.front(), step, 1 / step, std::max(0., x.front() - step), x.back() + step, {}, {}};
+    std::vector<double> knots(points);
+    std::vector<double> energy(points);
+    std::vector<double> force(points);
+    std::size_t i = 0;
+    for (int k = 0; k < points; ++k)
+    {
+        knots[k] = k == points - 1 ? x.back() : grid.lo + k * step;
+        if (k && !(knots[k] > knots[k - 1]))
+            throw std::invalid_argument("BondTable: lookup radii must increase");
+        const auto sample = internal::sample_spline(x, e, f, de, df, knots[k], i);
+        if (!std::isfinite(sample.first) || !std::isfinite(sample.second))
+            throw std::invalid_argument("BondTable: resampling overflow");
+        energy[k] = sample.first;
+        force[k] = sample.second;
+    }
+    if (spline_)
+    {
+        de = checked_curvature(knots, energy, -force.front(), -force.back());
+        df = checked_curvature(knots, force, slopes[0], slopes[1]);
+        grid.cubic.reserve(points - 1);
+        for (int k = 0; k < points - 1; ++k)
+        {
+            // Expand the second-derivative formula in b = (r - r_k)/step.
+            // One cache line holds both cubics for a constant-time lookup.
+            const auto coefficients = [&](const auto& y, const auto& d) {
+                const double l = d[k] * step * step / 6;
+                const double r = d[k + 1] * step * step / 6;
+                std::array c{y[k], y[k + 1] - y[k] - 2 * l - r, 3 * l, r - l};
+                if (!std::ranges::all_of(c, [](double v) { return std::isfinite(v); }))
+                    throw std::invalid_argument("BondTable: nonfinite spline coefficients");
+                return c;
+            };
+            grid.cubic.push_back({coefficients(energy, de), coefficients(force, df)});
+        }
+    }
+    else
+    {
+        grid.linear.reserve(points);
+        for (int k = 0; k < points; ++k)
+        {
+            const auto line = [k, points](const auto& y) {
+                const double delta = k < points - 1 ? y[k + 1] - y[k] : 2 * (y[k] - y[k - 1]) - (y[k - 1] - y[k - 2]);
+                if (!std::isfinite(delta))
+                    throw std::invalid_argument("BondTable: resampling overflow");
+                return std::array{y[k], delta};
+            };
+            grid.linear.push_back({line(energy), line(force)});
+        }
+    }
+    grids_.push_back(std::move(grid));
+}
+
 void BondTable::build(const BuildContext& ctx)
 {
     cache_.flat.reserve(std::size_t{3} * ctx.frame.capacity() * ctx.frame.meta.get(kBondPerAtom));
@@ -85,65 +125,14 @@ void BondTable::build(const BuildContext& ctx)
 void BondTable::launch(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;
-    const auto num_bond = f.span(kAtom_num_bond);
-    const auto bond_atom = f.span(kAtom_bond_atom);
-    const auto bond_type = f.span(kAtom_bond_type);
-
-    const md::ResolveView rv(ctx);
-    const int nlocal = rv.n_local();
-
-    // Tuple cache: tag→local hash resolution happens only when row
-    // indices may have moved (migration / halo full rebuild), not every
-    // step. Layout: {i, j, type} per bond.
-    std::string_view issue;
     const bool rebuild = cache_.stale(ctx);
-    if (rebuild)
-    {
-        cache_.flat.clear();
-        cache_.dropped_at_build = 0;
-        // For a complete local index, try the row implied by consecutive
-        // tags. Verify each hit against the live column so permutations and
-        // gaps still resolve correctly. Ghosts always use the runtime map.
-        const auto tags = std::as_const(f).span(kAtom_tag);
-        const bool local = !multi_rank_dd(ctx.runtime) && nlocal == rv.n_force() &&
-                           f.meta.get(kTagIndex).size() == static_cast<std::size_t>(nlocal);
-        const std::uint64_t extent = local ? nlocal : 0;
-        const std::uint64_t first = nlocal ? tags[0] : 0;
-        for (int i = 0; i < nlocal; ++i)
-        {
-            const int nb = num_bond[i];
-            for (int m = 0; m < nb; ++m)
-            {
-                const int type = bond_type(i, m);
-                if (type < 0 || static_cast<std::size_t>(type) >= grids_.size())
-                {
-                    issue = "supply a table for every zero-based bond type";
-                    continue;
-                }
-                const TagInt partner = bond_atom(i, m);
-                const std::uint64_t row = static_cast<std::uint64_t>(partner) - first;
-                const int j = row < extent && tags[row] == partner ? static_cast<int>(row) : rv.resolve(partner);
-                if (j < 0)
-                {
-                    ++cache_.dropped_at_build;
-                    continue;
-                }
-                if (cache_.flat.size() + 3 > cache_.flat.capacity())
-                {
-                    issue = "topology exceeds setup capacity, restart with an "
-                            "expanded Frame";
-                    continue;
-                }
-                cache_.flat.push_back(i);
-                cache_.flat.push_back(j);
-                cache_.flat.push_back(type);
-            }
-        }
-    }
+    const auto issue =
+        rebuild ? internal::resolve_bonds(ctx, cache_, grids_.size(), "supply a table for every zero-based bond type")
+                : std::string_view{};
     cache_.require_complete(ctx, "BondTable", issue);
     if (rebuild)
         cache_.mark_built(ctx);
-    const int n_tuples = static_cast<int>(cache_.flat.size()) / 3;
+    const int n_tuples = static_cast<int>(cache_.flat.size() / 3);
     std::atomic<bool> invalid{false};
     const int* __restrict tup = cache_.flat.data();
 
@@ -158,79 +147,98 @@ void BondTable::launch(const LaunchContext& ctx)
     // Stay below half the shortest height to leave room for roundoff.
     const double interior = 0.49 * std::min({f.box.face_height(0), f.box.face_height(1), f.box.face_height(2)});
 
-    forces.for_each_chunk(
-        n_tuples, rv.n_force(), md::ForcePass::kMinTermsPerThread,
-        [&](int begin, int end) {
-            // Owners are ordered by row. Partners can be anywhere, including
-            // across a chunk boundary or in the ghost shell.
-            if (begin == end || !ctx.forces_requested)
-                return std::pair{0, 0};
-            int lo = tup[3 * std::ptrdiff_t{begin}];
-            int hi = tup[3 * (std::ptrdiff_t{end} - 1)];
-            for (int t = begin; t < end; ++t)
-            {
-                lo = std::min(lo, tup[3 * t + 1]);
-                hi = std::max(hi, tup[3 * t + 1]);
-            }
-            return std::pair{lo, hi + 1};
-        },
-        [&](int c, int t_begin, int t_end, md::ForceRows tf) {
-            double energy_total = 0;
-            md::Voigt6 vir_local;
-
-            // Hot loop over pre-resolved tuples (Newton-bond-ON: each bond is
-            // owned by its first endpoint, stored once). Partner `j` may be
-            // an owner or a ghost; ghost force halves ship home via CommBrick.
-            for (int t = t_begin; t < t_end; ++t)
-            {
-                const int i = tup[3 * t + 0];
-                const int j = tup[3 * t + 1];
-                const int type = tup[3 * t + 2];
-
-                double dx = x_ptr[i] - x_ptr[j];
-                double dy = y_ptr[i] - y_ptr[j];
-                double dz = z_ptr[i] - z_ptr[j];
-                double rsq = dx * dx + dy * dy + dz * dz;
-                if (!(rsq < interior * interior))
+    const auto traverse = [&]<std::size_t N>(std::vector<Interval<N>> Grid::* column) {
+        forces.for_each_chunk(
+            n_tuples, cache_.rows, md::ForcePass::kMinTermsPerThread,
+            [&](int begin, int end) {
+                // Owners are ordered by row. Partners can be anywhere, including
+                // across a chunk boundary or in the ghost shell.
+                if (begin == end || !ctx.forces_requested)
+                    return std::pair{0, 0};
+                int lo = tup[3 * std::ptrdiff_t{begin}];
+                int hi = tup[3 * (std::ptrdiff_t{end} - 1)];
+                for (std::ptrdiff_t t = begin; t < end; ++t)
                 {
-                    f.box.min_image(dx, dy, dz);
-                    rsq = dx * dx + dy * dy + dz * dz;
+                    lo = std::min(lo, tup[3 * t + 1]);
+                    hi = std::max(hi, tup[3 * t + 1]);
                 }
+                return std::pair{lo, hi + 1};
+            },
+            [&](int c, int t_begin, int t_end, md::ForceRows tf) {
+                double energy_total = 0;
+                md::Voigt6 vir_local;
 
-                const auto& grid = grids_[type];
-                const double r = std::sqrt(rsq);
-                // Reciprocal rounding can move either open endpoint into a cell.
-                if (!(r > grid.lower_limit && r < grid.upper_limit))
+                // Hot loop over pre-resolved tuples (Newton-bond-ON: each bond is
+                // owned by its first endpoint, stored once). Partner `j` may be
+                // an owner or a ghost; ghost force halves ship home via CommBrick.
+                for (std::ptrdiff_t t = t_begin; t < t_end; ++t)
                 {
-                    invalid.store(true, std::memory_order_relaxed);
-                    continue;
-                }
-                // A distance just inside a limit can round to an exterior index.
-                const double u = (r - grid.lo) * grid.inverse;
-                const int k = std::clamp(static_cast<int>(u), 0, static_cast<int>(grid.entries.size()) - 1);
-                double fraction = (r - (grid.lo + k * grid.step)) * grid.inverse;
-                const auto& p = grid.entries[k];
-                energy_total += p.energy + fraction * p.de;
-                double fpair = (p.force + fraction * p.df) / r;
-                const double fx_val = fpair * dx;
-                const double fy_val = fpair * dy;
-                const double fz_val = fpair * dz;
+                    const int i = tup[3 * t + 0];
+                    const int j = tup[3 * t + 1];
+                    const int type = tup[3 * t + 2];
 
-                if (ctx.forces_requested)
-                {
-                    tf.fx[i] += fx_val;
-                    tf.fx[j] -= fx_val;
-                    tf.fy[i] += fy_val;
-                    tf.fy[j] -= fy_val;
-                    tf.fz[i] += fz_val;
-                    tf.fz[j] -= fz_val;
-                }
+                    double dx = x_ptr[i] - x_ptr[j];
+                    double dy = y_ptr[i] - y_ptr[j];
+                    double dz = z_ptr[i] - z_ptr[j];
+                    double rsq = dx * dx + dy * dy + dz * dz;
+                    if (rsq >= interior * interior && std::isfinite(rsq))
+                    {
+                        f.box.min_image(dx, dy, dz);
+                        rsq = dx * dx + dy * dy + dz * dz;
+                    }
 
-                if (do_virial)
-                    vir_local.add_pair(dx, dy, dz, fx_val, fy_val, fz_val);
-            }
-            forces.store(c, energy_total, vir_local);
-        });
+                    const auto& grid = grids_[type];
+                    const double r = std::sqrt(rsq);
+                    // Reciprocal rounding can move either open endpoint into a cell.
+                    if (!(r > grid.lower_limit && r < grid.upper_limit))
+                    {
+                        invalid.store(true, std::memory_order_relaxed);
+                        continue;
+                    }
+                    // A distance just inside a limit can round to an exterior index.
+                    const double u = (r - grid.lo) * grid.inverse;
+                    const auto& entries = grid.*column;
+                    const int k = static_cast<int>(std::clamp(u, 0., static_cast<double>(entries.size() - 1)));
+                    // Continue the last real cubic above the final knot (b > 1).
+                    const double b = (r - (grid.lo + k * grid.step)) * grid.inverse;
+                    const auto value = [b](const std::array<double, N>& a) {
+                        if constexpr (N == 4)
+                            return ((a[3] * b + a[2]) * b + a[1]) * b + a[0];
+                        return a[0] + b * a[1];
+                    };
+                    const auto& p = entries[k];
+                    energy_total += value(p.energy);
+                    if (!ctx.forces_requested && !do_virial)
+                        continue;
+                    const double fpair = value(p.force) / r;
+                    const double fx_val = fpair * dx;
+                    const double fy_val = fpair * dy;
+                    const double fz_val = fpair * dz;
+
+                    if (ctx.forces_requested)
+                    {
+                        tf.fx[i] += fx_val;
+                        tf.fx[j] -= fx_val;
+                        tf.fy[i] += fy_val;
+                        tf.fy[j] -= fy_val;
+                        tf.fz[i] += fz_val;
+                        tf.fz[j] -= fz_val;
+                    }
+
+                    if (do_virial)
+                        vir_local.add_pair(dx, dy, dz, fx_val, fy_val, fz_val);
+                }
+                forces.store(c, energy_total, vir_local);
+            });
+    };
+    if (spline_)
+    {
+        traverse(&Grid::cubic);
+    }
+    else
+    {
+        traverse(&Grid::linear);
+    }
     int bad = static_cast<int>(invalid.load(std::memory_order_relaxed));
 #ifdef ATV_HAS_MPI
     if (multi_rank_dd(ctx.runtime))

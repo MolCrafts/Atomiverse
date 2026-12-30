@@ -397,7 +397,7 @@ void MeanFieldMethod<D>::prepare_solvent_(const internal::IntegralView& ints)
                                         "RHF/UHF/RKS/UKS.");
         }
         pcm_ = std::make_unique<internal::Pcm>(ints.atoms, solvent_eps_, solvent_radii_scale_, solvent_x_,
-                                               /*lebedev_n=*/302, solvent_model_);
+                                               /*lebedev_n=*/302, solvent_model_, frozen_polarization_);
         if (ints.spherical())
         {
             pcm_->prepare(ints.shells, ints.c2s);

@@ -918,8 +918,10 @@ class TestDfptPhonon:
     @pytest.mark.parametrize(
         "kind, spin, order, message",
         [
-            ("methfessel_paxton", False, 2, "mp_order=1"),
+            ("methfessel_paxton", False, 4, "mp_order"),
             ("methfessel_paxton", True, 1, "restricted"),
+            ("methfessel_paxton", True, 2, "restricted"),
+            ("methfessel_paxton", True, 3, "restricted"),
             ("fermi_dirac", False, 1, "fixed occupations"),
             ("gaussian", True, 1, "restricted"),
         ],
@@ -947,6 +949,35 @@ class TestDfptPhonon:
         assert result.scf_converged and result.response_converged
         assert np.isfinite(result.frequencies).all()
         np.testing.assert_array_equal(result.force_constants, result.force_constants.T)
+
+    @pytest.mark.parametrize("order", [2, 3])
+    @pytest.mark.parametrize("bands", [16, 20])
+    def test_compute_higher_order_signed_response(self, order, bands):
+        # QE 7.6 PW + PH, Si2 (5.43 Å), Slater + VWN, 40 Ry density,
+        # no symmetry, no ASR, 28.085 u, conv_thr=1e-14, tr2_ph=1e-18.
+        # Select ngauss after set_occupations in both input and restart
+        # (the stock MP spelling selects 1). First Cartesian matrix in
+        # fildyn, Ry/bohr² to eV/Å², then all signed cm⁻¹ frequencies.
+        data = Path(__file__).resolve().parents[2] / "tests/data"
+        # The smaller block exercises a stalled frozen-band expansion.
+        expected = np.load(data / "reference/pw_dfpt_mp.npy").reshape(2, 2, 7, 6)[(16, 20).index(bands), order - 2]
+        si = atv.pw.UpfPseudopotential(str(data / "pw/Si_lda_nc.upf"))
+        pw = atv.pw.PW(potentials=[si], ecut_ry=10, xc="LSDA")
+        pw.set_grid([20] * 3)
+        pw.set_k_points(atv.pw.MonkhorstPack((2, 2, 2), gamma_centered=True, time_reversal=False))
+        pw.set_smearing("methfessel_paxton", width_ry=0.15, order=order)
+        pw.set_extra_bands(bands - 4)
+        pw.set_convergence(1e-11)
+        pw.set_max_iter(200)
+        phonon = atv.pw.DfptPhonon()
+        phonon.set_mixing(0.7)
+        phonon.set_convergence(1e-9)
+        phonon.set_cg(max_iter=200, tol=1e-11)
+        result = phonon.compute(pw, _si2_frame(0.0))
+        assert result.scf_converged and result.response_converged
+        matrix = result.force_constants + 1j * result.force_constants_imag
+        np.testing.assert_allclose(matrix, expected[:6], atol=1e-3, rtol=0)
+        np.testing.assert_allclose(result.frequencies, expected[6], atol=1, rtol=0)
 
     def test_compute_requires_box(self):
         from atomiverse.pw import DfptPhonon
