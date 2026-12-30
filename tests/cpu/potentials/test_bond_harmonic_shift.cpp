@@ -2,6 +2,7 @@
 #include "force_determinism_helpers.h"
 
 #include <gtest/gtest.h>
+#include <initializer_list>
 #include <limits>
 #include <stdexcept>
 
@@ -72,6 +73,117 @@ TEST_F(BondHarmonicShift, LaunchAddsOnlyRequestedOutputs)
                 EXPECT_EQ(f.meta.get(kStress)[k], stress && k == 0 ? -2 : 3);
         }
     }
+}
+
+// LAMMPS 22 Jul 2025 Update 4, units lj, pair_style zero 3, harmonic/shift
+// and harmonic/shift/cut, run 0, thermo_modify norm no. Each row below
+// gives pe = ebond, gather_atoms f in ID order and pressure NULL bond * vol.
+TEST_F(BondHarmonicShift, LaunchImagesMixedTypesAcrossPeriodicFace)
+{
+    constexpr double xyz[][3] = {
+        {0.25, 1.125, 2.25}, {11.5, 1.625, 1.875}, {10.875, 1.375, 2.375}, {9.25, 1.75, 2.125}};
+    struct Reference
+    {
+        bool cut;
+        double energy;
+        double forces[4][3];
+        double stress[6];
+    };
+    constexpr Reference cases[] = {{false,
+                                    -3.3184599837765085,
+                                    {{0.29154047355801416, -0.19436031570534276, 0.14577023677900708},
+                                     {-3.1435533575587997, -0.9464448378949716, 2.1358400704216214},
+                                     {-7.73000132944831, 3.5828084336270285, -3.909612493885105},
+                                     {10.582014213449096, -2.4420032800267144, 1.6280021866844763}},
+                                    {-18.75962579418676, -1.103772360557425, -1.4931418614793057, 3.1094818722642072,
+                                     -1.1101694337776258, 1.1080182784173322}},
+                                   {true,
+                                    -5.086984857312426,
+                                    {{0.29154047355801416, -0.19436031570534276, 0.14577023677900708},
+                                     {-3.1435533575587997, -0.9464448378949716, 2.1358400704216214},
+                                     {2.8520128840007857, 1.1408051536003143, -2.2816103072006286},
+                                     {0, 0, 0}},
+                                    {-1.5638526973319804, -0.1880211305474072, -1.0861413148081867, -0.8587734577792034,
+                                     1.5353341195846482, 0.49751745841065365}}};
+    for (const auto& sample : cases)
+    {
+        cpu::Frame chain{4};
+        chain.box = f.box;
+        chain.rebuild_tag_index(0, 4);
+        for (int i = 0; i < 4; ++i)
+        {
+            chain.span(kAtom_x)[i] = xyz[i][0];
+            chain.span(kAtom_y)[i] = xyz[i][1];
+            chain.span(kAtom_z)[i] = xyz[i][2];
+            if (i < 3)
+                chain.add_bond(i, i + 1, i % 2);
+        }
+        cpu::BondHarmonicShift term{{2., 3.5}, {1., 0.625}, {1.5, 1.25}, sample.cut};
+        term.build({ctx, chain});
+        term.launch({ctx, chain, 0, 0});
+        EXPECT_NEAR(chain.meta.get(kEnergy), sample.energy, 1e-12);
+        EXPECT_NEAR(chain.meta.get(kEnergyBond), sample.energy, 1e-12);
+        for (int i = 0; i < 4; ++i)
+        {
+            EXPECT_NEAR(chain.span(kAtom_fx)[i], sample.forces[i][0], 1e-12);
+            EXPECT_NEAR(chain.span(kAtom_fy)[i], sample.forces[i][1], 1e-12);
+            EXPECT_NEAR(chain.span(kAtom_fz)[i], sample.forces[i][2], 1e-12);
+        }
+        for (int k = 0; k < 6; ++k)
+            EXPECT_NEAR(chain.meta.get(kStress)[k], sample.stress[k], 1e-12);
+        term.destroy({ctx, chain});
+    }
+}
+
+TEST_F(BondHarmonicShift, LaunchMatchesDimerAcrossZeroCrossing)
+{
+    // Same deck, bond 1-2 along x from (3,4,5). Signed depths and
+    // r0 = 0 included. The last sample returns from outside the cutoff.
+    struct Sample
+    {
+        double r, energy, force_on_second, xx;
+    };
+    const auto check = [&](double depth, double rest, double crossing, std::initializer_list<Sample> samples) {
+        for (bool cut : {false, true})
+        {
+            cpu::BondHarmonicShift term{{depth}, {rest}, {crossing}, cut};
+            term.build({ctx, f});
+            for (const auto& row : samples)
+            {
+                f.span(kAtom_x)[1] = 3 + row.r;
+                f.meta.get(kEnergy) = f.meta.get(kEnergyBond) = 0;
+                f.meta.get(kStress).fill(0);
+                for (int i = 0; i < 2; ++i)
+                    f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
+                term.launch({ctx, f, 0, 0});
+                const bool off = cut && row.r > crossing;
+                const double force = off ? 0 : row.force_on_second;
+                EXPECT_NEAR(f.meta.get(kEnergy), off ? 0 : row.energy, 1e-14);
+                EXPECT_NEAR(f.meta.get(kEnergyBond), off ? 0 : row.energy, 1e-14);
+                for (int i = 0; i < 2; ++i)
+                {
+                    EXPECT_NEAR(f.span(kAtom_fx)[i], i == 0 ? -force : force, 1e-14);
+                    EXPECT_EQ(f.span(kAtom_fy)[i], 0);
+                    EXPECT_EQ(f.span(kAtom_fz)[i], 0);
+                }
+                EXPECT_NEAR(f.meta.get(kStress)[0], off ? 0 : row.xx, 1e-14);
+                for (int k = 1; k < 6; ++k)
+                    EXPECT_EQ(f.meta.get(kStress)[k], 0);
+            }
+            term.destroy({ctx, f});
+        }
+    };
+    check(2, 1, 1.5,
+          {{0, 6, 0, 0},
+           {0.5, 0, 8, 4},
+           {1, -2, 0, 0},
+           {1.5 - 0x1p-20, -7.629387255292386e-6, -7.9999847412109375, -11.999969482436427},
+           {1.5, 0, -8, -12},
+           {1.5 + 0x1p-20, 7.629401807207614e-6, -8.000015258789062, -12.000030517592677},
+           {1.875, 4.125, -14, -26.25},
+           {1.125, -1.875, -2, -2.25}});
+    check(1.5, 0, 1.25, {{0, -1.5, 0, 0}, {1.25, 0, -2.4, -3}, {1.875, 1.875, -3.6, -6.75}});
+    check(-1, 1.5, 1, {{0.5, -3, -8, -4}, {1, 0, -4, -4}, {1.5, 1, 0, 0}});
 }
 
 TEST_F(BondHarmonicShift, LaunchReactivatesCachedBondAtCutoff)

@@ -404,15 +404,40 @@ ATV_COMPONENT("kspace.fmm", kNoGradientIonic, backend::PeriodicFMM{});
 using namespace atv_perf;
 using namespace atv_perf::component;
 
+cpu::Frame periodic_chains(int side, const ColKey<int>& counts, const ColKey<int>& kinds)
+{
+    auto frame = chains(side);
+    // Translate by half a lattice spacing so chains straddle all three periodic faces.
+    const double shift = 0.5 * frame.box.lengths()[0] / side;
+    int axis = 0;
+    for (const auto& key : {kAtom_x, kAtom_y, kAtom_z})
+    {
+        for (auto& q : values(frame, key))
+            q = frame.box.wrap_axis(q - shift, axis);
+        ++axis;
+    }
+    const auto count = frame.span(counts);
+    auto types = frame.span(kinds);
+    int index = 0;
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        for (int j = 0; j < count[i]; ++j)
+            types(i, j) = index++ % 2;
+    }
+    return frame;
+}
+
 // atv_perf run --case component.bond.harmonic-shift-cpu --variant uncut --size 36 --steps 2000 --threads 1
-// 46,656 atoms, 23,328 dimers, density 0.8, Verlet dt=1e-5. Use --variant cut to truncate at rc=1.125.
-// AMD EPYC 9655, one thread each. Best of five alternating groups of five vs LAMMPS 22 Jul 2025 Update 4
-// (Bond, thermo 1, energy and virial). Uncut 0.243883 vs 0.31683 s.
+// 46,656 atoms, 34,992 alternating bonds in periodic chains, density 0.8, Verlet dt=1e-5.
+// Bond lengths start in [1.037, 1.119], leaving both cutoffs outside the gradient perturbation.
 ATV_PERF_CASE(
     s, {"component.bond.harmonic-shift-cpu", Backend::cpu, Scope::kernel, "Shifted harmonic bonds", {"uncut", "cut"}})
 {
-    const auto bond = [cut = s.variant() == "cut"] { return cpu::BondHarmonicShift{{0.125}, {0.875}, {1.125}, cut}; };
-    measure<Cpu>(s, kLattice, bond, bond);
+    const auto mixed = [](int side) { return periodic_chains(side, kAtom_num_bond, kAtom_bond_type); };
+    const auto bond = [cut = s.variant() == "cut"] {
+        return cpu::BondHarmonicShift{{0.125, 0.0625}, {0.875, 0.75}, {1.125, 1.0}, cut};
+    };
+    measure<Cpu>(s, {mixed, 36, kChains.steps, kChains.dt}, bond, bond);
 }
 
 // atv_perf run --case component.angle.mwlc-cpu --size 36 --steps 200 --threads 1 --warmup 1 --repeats 1 --json -
@@ -423,27 +448,7 @@ ATV_PERF_CASE(
 // Python Evaluate.run(frame) with shifted LJ and MWLC took 25.24 ms vs 28.34 ms for the same LAMMPS run 0.
 ATV_PERF_CASE(s, {"component.angle.mwlc-cpu", Backend::cpu, Scope::kernel, "Meltable chain bending", {"default"}})
 {
-    const auto mixed = [](int side) {
-        auto frame = chains(side);
-        // Translate by half a lattice spacing so chains straddle all three periodic faces.
-        const double shift = 0.5 * frame.box.lengths()[0] / side;
-        int axis = 0;
-        for (const auto& key : {kAtom_x, kAtom_y, kAtom_z})
-        {
-            for (auto& q : values(frame, key))
-                q = frame.box.wrap_axis(q - shift, axis);
-            ++axis;
-        }
-        const auto count = frame.span(kAtom_num_angle);
-        auto types = frame.span(kAtom_angle_type);
-        int index = 0;
-        for (int i = 0; i < frame.nlocal(); ++i)
-        {
-            for (int j = 0; j < count[i]; ++j)
-                types(i, j) = index++ % 2;
-        }
-        return frame;
-    };
+    const auto mixed = [](int side) { return periodic_chains(side, kAtom_num_angle, kAtom_angle_type); };
     const auto bend = [] { return cpu::AngleWormLikeChain{{5., 2.7}, {0.8, 1.3}, {4.2, 0.6}, {1., 1.7}}; };
     check_gradient<Cpu>(s, {mixed, 36, 200, kChains.dt}, bend);
 

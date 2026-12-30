@@ -68,6 +68,7 @@
 #include <nanobind/stl/optional.h>
 
 #include <algorithm>
+#include <optional>
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #include "atomiverse/cpu/semiempirical/am1.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
@@ -191,6 +192,9 @@ NB_MODULE(_atomiverse, m)
         std::vector<ATV::cpu::task::BondHarmonicParams> springs;
         double energy_a = 0;
         ATV::python::SoftTerms soft_terms;
+        // The driver owns its LJ copies. Any scaled term needs the shells
+        // even if another registration uses unit weights.
+        std::optional<ATV::cpu::internal::SpecialList> lj_special;
 #endif
 #ifdef ATV_HAS_MD
         bool charging_work = false;
@@ -506,11 +510,13 @@ NB_MODULE(_atomiverse, m)
                         return dynamic_cast<const Bond*>(c) || dynamic_cast<const BondMorse*>(c) ||
                                dynamic_cast<const BondTable*>(c) || dynamic_cast<const Angle*>(c) ||
                                dynamic_cast<const AngleSDK*>(c) || dynamic_cast<const AngleTable*>(c) ||
+                               (self.lj_special == SpecialList::omit && dynamic_cast<const PairLJCut*>(c)) ||
                                c->as_neighbor_provider() || standard_stage(c);
                     }))
                     special = SpecialList::omit;
 #ifndef ATV_HAS_MPI
-                views.direct_bonded = special == SpecialList::omit && std::is_same_v<ATV::StorageReal, double>;
+                views.direct_bonded =
+                    !self.lj_special && special == SpecialList::omit && std::is_same_v<ATV::StorageReal, double>;
 #endif
 #endif
 #if defined(ATV_HAS_PATH) && !defined(ATV_HAS_MPI)
@@ -640,6 +646,11 @@ NB_MODULE(_atomiverse, m)
         "set_evaluator",
         [](EvaluateHandle& self, const ATV::cpu::task::PairLJCutParams& p) {
             self.driver.set_evaluator(ATV::cpu::task::internal::make_pair_lj_cut(p));
+            using ATV::cpu::internal::SpecialList;
+            if (p.s12 != 1 || p.s13 != 1 || p.s14 != 1)
+                self.lj_special = SpecialList::build;
+            else if (!self.lj_special)
+                self.lj_special = SpecialList::omit;
         },
         nb::arg("evaluator"));
     evaluate.def(
