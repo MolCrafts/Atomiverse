@@ -490,9 +490,11 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 
 ::: ATV::cuda::md::NoseHooverNH
 
-## Displaced cosine angles
+## Periodic cosine angles
 
 ::: ATV::cpu::AngleCosinePeriodic
+
+## Displaced cosine angles
 
 ::: ATV::cpu::AngleCosineShift
 
