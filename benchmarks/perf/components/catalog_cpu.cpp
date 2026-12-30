@@ -195,6 +195,35 @@ constexpr Workload kSoftDimers{[](int side) {
                                36, 20, 1e-5};
 } // namespace atv_perf::component
 
+namespace atv_perf::component
+{
+constexpr Workload kBuck6DChains{[](int side) {
+                                     auto frame = chains(side);
+                                     const double spacing = frame.box.lengths()[0] / side;
+                                     const auto count = frame.span(kAtom_num_angle);
+                                     auto types = frame.span(kAtom_angle_type);
+                                     for (int i = 0; i < frame.nlocal(); ++i)
+                                     {
+                                         frame.span(kAtom_type)[i] = i % 2;
+                                         for (int j = 0; j < count[i]; ++j)
+                                             types(i, j) = i / side % 2;
+                                         // A reproducible distortion, translated across each periodic face.
+                                         int stride = 1;
+                                         int axis = 0;
+                                         for (const auto& key : {kAtom_x, kAtom_y, kAtom_z})
+                                         {
+                                             const double q =
+                                                 (i / stride % side - 0.25) * spacing + 0.02 * std::sin(3. * i + axis);
+                                             frame.span(key)[i] = frame.box.wrap_axis(q, axis);
+                                             stride *= side;
+                                             ++axis;
+                                         }
+                                     }
+                                     return frame;
+                                 },
+                                 36, 100, kChains.dt};
+} // namespace atv_perf::component
+
 // The rows below run on the CPU only. Move a row to catalog.h, and its header to
 // both files, once it runs on CUDA too.
 namespace
@@ -403,31 +432,6 @@ ATV_COMPONENT("kspace.fmm", kNoGradientIonic, backend::PeriodicFMM{});
 
 using namespace atv_perf;
 using namespace atv_perf::component;
-
-namespace atv_perf::component
-{
-inline constexpr Workload kBuck6DChains{[](int side) {
-                                            auto frame = chains(side);
-                                            const double shift = 0.5 * frame.box.lengths()[0] / side;
-                                            int axis = 0;
-                                            for (const auto& key : {kAtom_x, kAtom_y, kAtom_z})
-                                            {
-                                                for (auto& q : values(frame, key))
-                                                    q = frame.box.wrap_axis(q - shift, axis);
-                                                ++axis;
-                                            }
-                                            const auto count = frame.span(kAtom_num_angle);
-                                            auto types = frame.span(kAtom_angle_type);
-                                            for (int i = 0; i < frame.nlocal(); ++i)
-                                            {
-                                                frame.span(kAtom_type)[i] = i % 2;
-                                                for (int j = 0; j < count[i]; ++j)
-                                                    types(i, j) = i / side % 2;
-                                            }
-                                            return frame;
-                                        },
-                                        36, 100, kChains.dt};
-} // namespace atv_perf::component
 
 ATV_COMPONENT("angle.cosine-buck6d", kBuck6DChains,
               backend::AngleCosineBuck6D{{2.75, 1.5},
