@@ -31,6 +31,9 @@ class AngleChunk
         requires(const Law& potential, int type, double cosine, std::optional<double> sine) {
             potential.template operator()<true>(type, cosine, sine);
         };
+    // Reconstructing sin θ from cos θ amplifies rounding by 1/sin²θ.
+    // For laws requesting the sine, limit that amplification to 5.1e5.
+    static constexpr double interior = uses_sine ? 1. - 1e-6 : 1.;
     const Box& box;
     const int* tup;
     const StorageReal* x_ptr;
@@ -59,6 +62,39 @@ class AngleChunk
         tf.fx[j] -= ix + kx;
         tf.fy[j] -= iy + ky;
         tf.fz[j] -= iz + kz;
+    }
+
+    // Resolve the normal for force projection and, near collinearity,
+    // the sine needed by the scalar angle law and the virial.
+    template <class T>
+    static std::optional<double> bending_plane(const T* d1, const T* d2, T* normal, T ab, T& cosine)
+    {
+        if constexpr (std::is_same_v<T, double>)
+        {
+            if (std::abs(cosine) >= interior)
+            {
+                // Kahan's determinant recovers the rounded product's error.
+                // A single fused subtraction can give nonzero u × (-u).
+                for (int l = 0; l < 3; ++l)
+                {
+                    const int m = (l + 1) % 3;
+                    const int n = (l + 2) % 3;
+                    const double product = d1[n] * d2[m];
+                    normal[l] = std::fma(d1[m], d2[n], -product) + std::fma(-d1[n], d2[m], product);
+                }
+                const double sine = std::hypot(normal[0], normal[1], normal[2]) / ab;
+                if (sine == 0.)
+                    cosine = std::copysign(1., cosine);
+                return sine;
+            }
+        }
+        for (int l = 0; l < 3; ++l)
+        {
+            const int m = (l + 1) % 3;
+            const int n = (l + 2) % 3;
+            normal[l] = d1[m] * d2[n] - d1[n] * d2[m];
+        }
+        return std::nullopt;
     }
 
     template <class T>
@@ -195,9 +231,6 @@ class AngleChunk
         using std::sqrt;
         const T ab = sqrt(aa) * sqrt(bb);
         T cosine = (d1[0] * d2[0] + d1[1] * d2[1] + d1[2] * d2[2]) / ab;
-        // Reconstructing sin θ from cos θ amplifies rounding by 1/sin²θ.
-        // For laws requesting the sine, limit that amplification to 5.1e5.
-        constexpr double interior = uses_sine ? 1. - 1e-6 : 1.;
         T normal[3]{};
         std::optional<double> endpoint_sine;
         if constexpr (vectorized)
@@ -216,34 +249,7 @@ class AngleChunk
             }
         }
         if constexpr (uses_sine)
-        {
-            for (int l = 0; l < 3; ++l)
-            {
-                const int m = (l + 1) % 3;
-                const int n = (l + 2) % 3;
-                const T product = d1[n] * d2[m];
-                if constexpr (!vectorized)
-                {
-                    if (std::abs(cosine) >= interior)
-                    {
-                        // Kahan's determinant recovers the rounded product's error.
-                        // A single fused subtraction can give nonzero u × (-u).
-                        normal[l] = std::fma(d1[m], d2[n], -product) + std::fma(-d1[n], d2[m], product);
-                        continue;
-                    }
-                }
-                normal[l] = d1[m] * d2[n] - product;
-            }
-            if constexpr (!vectorized)
-            {
-                if (std::abs(cosine) >= interior)
-                {
-                    endpoint_sine = std::hypot(normal[0], normal[1], normal[2]) / ab;
-                    if (endpoint_sine == 0.)
-                        cosine = std::copysign(1., cosine);
-                }
-            }
-        }
+            endpoint_sine = bending_plane(d1, d2, normal, ab, cosine);
         auto evaluate = [&]<bool Gradient> {
             if constexpr (vectorized)
             {
