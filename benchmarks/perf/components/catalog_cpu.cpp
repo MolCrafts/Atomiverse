@@ -405,7 +405,7 @@ using namespace atv_perf;
 using namespace atv_perf::component;
 
 template <const auto& Count, const auto& Type, class Make, class Key>
-void time_mixed_chains(Session& s, Make make, const char* metric, const Key& key)
+void time_mixed_chains(Session& s, Make make, const char* metric, const Key& energy_key)
 {
     const auto mixed = [](int side) {
         auto frame = chains(side);
@@ -444,7 +444,7 @@ void time_mixed_chains(Session& s, Make make, const char* metric, const Key& key
     timer.warmup();
     timer.measure();
     s.metric("atoms", frame.nlocal(), "count");
-    s.metric(metric, frame.meta.get(key), "eps");
+    s.metric(metric, frame.meta.get(energy_key), "eps");
     s.check_invariant("nonfinite", count_nonfinite(frame), 0, "count", "finite positions and velocities");
 }
 
