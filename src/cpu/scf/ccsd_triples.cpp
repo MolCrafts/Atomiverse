@@ -84,11 +84,17 @@ double CcsdSpatialCycle::triples(internal::TriplesResponse* response) const
         std::vector<double> particle(response ? No * Nv : 0), hole(response ? cube : 0);
         std::vector<double> source(response ? Nv * oo : 0);
 #pragma omp for schedule(dynamic)
-        for (int a = 0; a < nv; ++a)
+        for (int group = 0; group < (response ? nv : nv * nv); ++group)
         {
+            // Energy-only tasks own one sorted pair. A response task owns
+            // the entire a panel to avoid reducing quartic arrays.
+            const int a = response ? group : group / nv;
+            const int first = response ? 0 : group % nv;
+            if (!response && first > a)
+                continue;
             std::ranges::fill(hole, 0.);
             std::ranges::fill(source, 0.);
-            for (int b = 0; b < (response ? nv : a + 1); ++b)
+            for (int b = first; b < (response ? nv : first + 1); ++b)
             {
                 std::ranges::fill(particle, 0.);
                 for (int c = 0; c < (response ? nv : b + 1); ++c)
@@ -165,9 +171,10 @@ double CcsdSpatialCycle::triples(internal::TriplesResponse* response) const
                          no);
                     for (std::size_t l = 0; l < cube; ++l)
                         w[l] = tmp[offsets[l][4]];
-                    // w[j,k,i] = tmp[i,j,k], w[k,i,j] = tmp[j,k,i].
+                    // w[j,k,i] = tmp[i,j,k] for the particle term.
                     gemm('N', 'T', oo, nv, no, 1., w.data(), oo, &ovvv[(b * Nv + c) * No * Nv], nv, 1., source.data(),
                          oo);
+                    // w[k,i,j] = tmp[i,j,k] for the hole term.
                     for (std::size_t l = 0; l < cube; ++l)
                         w[l] = tmp[offsets[l][3]];
                     gemm('N', 'T', no, no, oo, -1., &ovoo[c * cube], no, w.data(), no, 1., &source[b * oo], no);

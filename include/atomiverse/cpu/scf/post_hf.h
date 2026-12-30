@@ -697,6 +697,9 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     CCSDResult walk_amplitudes(Frame& frame, Write write, const PriorEnergy& prior, int cap, double* packed = nullptr);
     /// @brief Read the cycle the criterion accepted and write energy if asked.
     CCSDResult finish(Frame& frame, int executed, int cap, Write write, const PriorEnergy& prior);
+    GradientResult triples_gradient_(Frame& frame, const PriorEnergy& prior)
+        requires std::is_same_v<Method, RHF>;
+
     /// @brief Reference SCF and correlated forces.
     GradientResult compute_forces(Frame& frame, Write write, cpu::Context* nested, bool triples = false);
     /// @brief Energy derivatives over the nuclear coordinates by central differences.

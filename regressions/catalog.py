@@ -645,6 +645,17 @@ def _ccsd_density(frame):
     return method.calc_density(frame).e_tot * HARTREE
 
 
+def _ccsd_t_gradient(frame, want):
+    reference = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+    reference.set_convergence(1e-12, residual=1e-10)
+    method = atv.scf.CCSD(reference)
+    method.set_convergence(1e-11)
+    if FORCE in want:
+        method.calc_forces(frame, triples=True)
+    else:
+        method.ccsd_t(frame)
+
+
 def _counterpoise(frame):
     method = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=200)
     method.set_convergence(method.tol, residual=1e-8)
@@ -2438,6 +2449,7 @@ METHODS = [
     Method("uhf-stability", water, energy_only(_uhf_stability), frozenset({SYMMETRY}), (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("ccsd-density", water, energy_only(_ccsd_density), frozenset({SYMMETRY, SIZE}), (_HF,)),
+    Method("ccsd-t-gradient", water, _ccsd_t_gradient, frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("krhf", _periodic_dimer, evaluator(_krhf), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("kuhf", _periodic_dimer, evaluator(lambda: atv.scf.KUHF("STO-3G", 2, 0, tol=1e-11)), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("rks-ts", water, energy_only(_rks_ts), frozenset({SYMMETRY}), (_HF,), grid=3e-4),

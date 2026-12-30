@@ -293,6 +293,7 @@ component.pair.dispersion-d3,force-fields/classical-two-body-d3-dispersion-pbe,L
 md.pppm-tip4p-slab,force-fields/implicit-tip4p-with-screened-coulomb-and-ik-pppm,LAMMPS,--threads 1
 scf.ri-ump2,post-hf/ri-mp2,PySCF,--size 9
 scf.ccsd-density,post-hf/ccsd-one-and-two-body-densities,PySCF,--size 9 --threads 1
+scf.ccsd-t-gradient,post-hf/ccsd-t-gradient-ccsd-hessian,PySCF,--size 9 --threads 1
 md.pair-local-density,force-fields/type-selective-local-density-embedding,LAMMPS,--size 37 --threads 1
 path.growing-string,optimization/growing-string,Closed form,--size 131072 --threads 1 --warmup 1 --repeats 5
 scf.gcp,dft/hf-3c-pbeh-3c,simple-dftd3,--threads 1

@@ -1483,6 +1483,42 @@ xt::xtensor<double, 2> CCSD<Method>::differentiate_(const Frame& frame) const
 }
 
 template <typename Method>
+GradientResult CCSD<Method>::triples_gradient_(Frame& frame, const PriorEnergy& prior)
+    requires std::is_same_v<Method, RHF>
+{
+    auto& mf = *mf_;
+    if (mf.periodic() || mf.coulomb() != Coulomb::Direct || !mf.ecp().empty() || mf.x2c() || mf.level_shift() != 0 ||
+        mf.dispersion() || mf.external_field() != std::array<double, 3>{} || !mf.ghost_atoms().empty() ||
+        mf.exact_exchange().value_or(1.) != 1.)
+        throw std::invalid_argument(
+            "CCSD(T) forces require canonical isolated all-electron molecular RHF with exact integrals");
+    drive_converged(mf, static_cast<const Frame&>(frame), nullptr, "CCSD(T) forces");
+    if (mf.integral_view_().spherical())
+        throw std::invalid_argument("CCSD(T) forces require Cartesian basis functions");
+    const auto& det = mf.determinant();
+    using Spin = SlaterDeterminant::Spin;
+    const auto& occ = det.occupations(Spin::alpha);
+    for (std::size_t i = 0; i < occ.size(); ++i)
+        if (occ(i) != (i < static_cast<std::size_t>(det.n_electrons(Spin::alpha)) ? 1. : 0.))
+            throw std::invalid_argument("CCSD(T) forces require integer Aufbau occupations");
+    mf.materialize_eri_();
+    typename Loop::Hold hold(*this, mf.integral_view_(), det, mf.energy());
+    double norm = 0;
+    const auto cc = walk_amplitudes(frame, Write::None, prior, max_iter(), &norm);
+    if (loop_->cycle->trivial)
+    {
+        mf.compute_gradient_(frame, true);
+        return mf.last_grad_;
+    }
+    internal::TriplesResponse response;
+    const double correction = loop_->cycle->triples(&response);
+    const auto n = occ.size();
+    auto density = loop_->density(frame, *this, xt::eye<double>(n), &response);
+    return internal::ccsd_t_gradient(frame, mf.integral_view_(), det, std::move(density), response,
+                                     cc.e_tot + correction);
+}
+
+template <typename Method>
 GradientResult CCSD<Method>::compute_forces(Frame& frame, Write write, cpu::Context* nested, bool triples)
 {
     if (pno_threshold_)
@@ -1519,38 +1555,7 @@ GradientResult CCSD<Method>::compute_forces(Frame& frame, Write write, cpu::Cont
     {
         if (triples)
         {
-            if (mf.periodic() || mf.coulomb() != Coulomb::Direct || !mf.ecp().empty() || mf.x2c() ||
-                mf.level_shift() != 0 || mf.dispersion() || mf.external_field() != std::array<double, 3>{} ||
-                !mf.ghost_atoms().empty() || mf.exact_exchange().value_or(1.) != 1.)
-                throw std::invalid_argument(
-                    "CCSD(T) forces require canonical isolated all-electron molecular RHF with exact integrals");
-            drive_converged(mf, static_cast<const Frame&>(frame), nullptr, "CCSD(T) forces");
-            if (mf.integral_view_().spherical())
-                throw std::invalid_argument("CCSD(T) forces require Cartesian basis functions");
-            const auto& det = mf.determinant();
-            using Spin = SlaterDeterminant::Spin;
-            const auto& occ = det.occupations(Spin::alpha);
-            for (std::size_t i = 0; i < occ.size(); ++i)
-                if (occ(i) != (i < static_cast<std::size_t>(det.n_electrons(Spin::alpha)) ? 1. : 0.))
-                    throw std::invalid_argument("CCSD(T) forces require integer Aufbau occupations");
-            mf.materialize_eri_();
-            typename Loop::Hold hold(*this, mf.integral_view_(), det, mf.energy());
-            double norm = 0;
-            const auto cc = walk_amplitudes(frame, Write::None, prior, max_iter(), &norm);
-            if (loop_->cycle->trivial)
-            {
-                mf.compute_gradient_(frame, true);
-                gr = mf.last_grad_;
-            }
-            else
-            {
-                internal::TriplesResponse response;
-                const double correction = loop_->cycle->triples(&response);
-                const auto n = occ.size();
-                auto density = loop_->density(frame, *this, xt::eye<double>(n), &response);
-                gr = internal::ccsd_t_gradient(frame, mf.integral_view_(), det, std::move(density), response,
-                                               cc.e_tot + correction);
-            }
+            gr = triples_gradient_(frame, prior);
         }
         else
         {

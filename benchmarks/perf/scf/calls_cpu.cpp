@@ -719,6 +719,7 @@ ATV_CALL("ccsd-t", waters, 4, {
 });
 ATV_CALL("ccsd-t-gradient", waters, 4, {
     auto hf = rhf();
+    hf.set_init_guess(InitGuess::Hcore);
     hf.set_convergence(1e-12, 1e-10);
     hf.set_diis(8, 1);
     hf.set_damping(0.);

@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/scf/internal/ccsd_spatial.h"
 
+#include "atomiverse/cpu/scf/internal/ccsd_t_gradient.h"
 #include <gtest/gtest.h>
 #include <xtensor/generators/xbuilder.hpp>
 
@@ -20,10 +21,17 @@ TEST(CcsdSpatialCycle, TriplesWeightsDistinctAndRepeatedVirtualIndices)
     // and halves the virtual multiplicity.
     cycle.eri(0, 3, 5, 4) = 1.;
     cycle.t2(2, 1, 2, 2) = 1.;
+    internal::TriplesResponse response;
     EXPECT_NEAR(cycle.triples(), -4. / 3., 1e-14);
+    EXPECT_NEAR(cycle.triples(&response), -4. / 3., 1e-14);
+    // The isolated term is quadratic in both factors of W.
+    EXPECT_NEAR(response.doubles(2, 1, 2, 2), -8. / 3., 1e-14);
+    EXPECT_NEAR(response.integral(0, 3, 5, 4), -8. / 3., 1e-14);
     cycle.t2.fill(0.);
     cycle.t2(2, 1, 1, 2) = 1.;
     EXPECT_NEAR(cycle.triples(), -2. / 3., 1e-14);
+    EXPECT_NEAR(cycle.triples(&response), -2. / 3., 1e-14);
+    EXPECT_NEAR(response.doubles(2, 1, 1, 2), -4. / 3., 1e-14);
 }
 
 TEST(CcsdSpatialCycle, TriplesVanishesForOneActivePair)
