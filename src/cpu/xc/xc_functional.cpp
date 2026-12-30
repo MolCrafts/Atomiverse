@@ -279,6 +279,12 @@ M06Spin m06_spin(double n, double sigma, double kinetic_density)
     const double x = sigma * inv53 / n;
     const double uniform = 0.3 * std::pow(6 * units::pi * units::pi, 2.0 / 3);
     const double z = 2 * (tau * inv53 - uniform);
+    // At the spin floor neither exchange nor the polarized PW92 channel
+    // contributes. Keep the reduced variables for opposite-spin correlation,
+    // but subtract no local energy or potential for the screened spin.
+    if (n <= kSpinDensMin)
+        return {n, x, z, tau, 2 * inv53, 0, 0, 0, 0, 0, 0, below_bound};
+
     const double tau0 = uniform * n53;
     const double w = (tau0 - tau) / (tau0 + tau);
     const auto fit = polynomial<First>(exchange, w);
@@ -362,8 +368,7 @@ double m06_opposite(double rs, const SpinPowers& spin, const PW92Channels& pw, d
     return n * mixing + std::max(a.n, b.n) * radial + (minority.n * pw.polarized - minority.local);
 }
 
-// One pass over the batch. The two fits share a total density screen,
-// but only exchange vanishes at the individual spin floor.
+// The total density screen applies before the individual spin floors.
 template <bool Restricted, bool First>
 void m06_batch(const electronic::XcBatch& in, electronic::XcOutput& out)
 {

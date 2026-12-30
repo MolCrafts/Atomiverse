@@ -20,6 +20,12 @@ Use five alpha electrons and four beta electrons for neutral OH.
 M06-2X uses both spin densities and both orbital kinetic energy
 densities, with 54% exact exchange in each spin channel. The analytic
 forces include the response of the molecular quadrature grid.
+
+At grid points where one spin density is at or below $10^{-15}$ electrons/Bohr³,
+M06-2X omits that spin’s semilocal exchange and same-spin correlation.
+Opposite-spin correlation still uses the floored density, so its derivatives
+can be nonzero even for an empty spin channel.
+
 The two π orbitals are degenerate about the bond axis. On a finite
 angular grid, different orientations of the occupied beta orbital
 can give slightly different stationary energies and forces. When comparing

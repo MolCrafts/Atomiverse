@@ -561,6 +561,24 @@ TEST(BuiltinXc, EvaluateBatchM062XMatchesSpinAndRestrictedPartials)
     check(XcSpin::Collinear, {0.37, 1e-8, 0.0281, 7e-10, 2.5e-17, 0.28, 5e-9},
           {-0.08165619462053582, -0.19897861685368098, 1.082045645632221, 0.0090587989358272, 0, 19045449.538842455,
            -0.07968576673683014, 8.390408104133746e-05});
+    // Same minority input at the spin floor and its binary64 neighbours.
+    // PySCF 2.15.1 / Libxc 7.2.2 eval_xc("450,236", spin=1, deriv=1).
+    // Both spin orders retain the opposite-spin derivatives at the floor.
+    const auto check_floor = [&](double n, double vrho, double vsigma, double vtau) {
+        SCOPED_TRACE(n);
+        const double grad = n / 2;
+        constexpr double energy = -0.08165620675996678;
+        constexpr double majority_rho = -0.19897862151937212;
+        constexpr double majority_sigma = 0.009058798935702547;
+        constexpr double majority_tau = -0.07968576673683031;
+        check(XcSpin::Collinear, {0.37, n, 0.0281, 0.14 * grad, grad * grad, 0.28, grad},
+              {energy, majority_rho, vrho, majority_sigma, 0, vsigma, majority_tau, vtau});
+        check(XcSpin::Collinear, {n, 0.37, grad * grad, 0.14 * grad, 0.0281, grad, 0.28},
+              {energy, vrho, majority_rho, vsigma, 0, majority_sigma, vtau, majority_tau});
+    };
+    check_floor(std::nextafter(1e-15, 0.0), 1.278014107541826, 4206924387.3906612, 1.3880939351696815e-08);
+    check_floor(1e-15, 1.278014107541826, 4206924387.3906546, 1.3880939351696815e-08);
+    check_floor(std::nextafter(1e-15, 1.0), 1.2779129287388815, 10152991292.432945, -2.9591995290007863e-06);
     // Low kinetic density, with tau_W = tau/2 in the affected spin.
     check(XcSpin::Collinear, {0.37, 0.1, 0.0281, 8.854377448471462e-8, 4e-13, 0.28, 1e-12},
           {-0.15017842646472157, -0.24438816236795433, -0.7220995258642414, 0.012231407023799427, 0, -4660784396.581889,
@@ -613,7 +631,7 @@ TEST(BuiltinXc, EvaluateBatchM062XAtFullPolarization)
     using namespace ATV::electronic;
     // PySCF 2.15.1 / Libxc 7.2.2 eval_xc("450,236", spin=1, deriv=1).
     // Alpha (rho, grad, tau) = (0.37, (0.14,-0.07,0.06), 0.28), beta empty.
-    // Only the occupied spin varies in this limit.
+    // The empty spin still has opposite-spin correlation partials.
     const std::array<double, 1> rho{0.37};
     const std::array<double, 1> sigma{0.0281};
     const std::array<double, 1> tau{0.28};
@@ -633,6 +651,9 @@ TEST(BuiltinXc, EvaluateBatchM062XAtFullPolarization)
     EXPECT_NEAR(va[0], -0.19897862151937262, 1e-12);
     EXPECT_NEAR(aa[0], 0.009058798935702158, 1e-12);
     EXPECT_NEAR(ta[0], -0.07968576673683031, 1e-12);
+    EXPECT_NEAR(vb[0], -0.17911628927866136, 1e-12);
+    EXPECT_NEAR(bb[0], -2.7448065845816804e+23, 1e-12 * 2.7448065845816804e+23);
+    EXPECT_NEAR(tb[0], -967.9231886552434, 1e-12 * 967.9231886552434);
     EXPECT_EQ(ab[0], 0);
 }
 
