@@ -224,6 +224,90 @@ The nodes of an element follow the order of `element.nodes()`, which is that of
 VTK. A pressure becomes node loads through `element.faces()`: every node of a
 loaded face takes its share of pressure × area.
 
+## Load, unload and reload a plastic solid
+
+Use `J2Plasticity` for a small-strain solid with associative von Mises flow
+and linear isotropic hardening. Set a standard tetrahedron or hexahedron and
+a linear solver. The material takes Young's modulus $E$, Poisson's ratio
+$-1 < \nu < 1/2$, initial yield stress $Y$ and hardening modulus $H$.
+The three stress parameters must be positive. The yield strength is
+$Y+H\alpha$ at accumulated equivalent plastic strain $\alpha$. With free
+lateral contraction the axial slope during plastic loading is $EH/(E+H)$.
+Elastic unloading has slope $E$.
+
+Here a unit tetrahedron is stretched along x. The y and z tips can
+contract freely. Lengths are in mm, forces in N and stresses in MPa.
+The second increment unloads the solid to zero stress at a permanent
+axial strain of 0.002. Reloading then raises the stress to 250 MPa.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+fe = atv.finite_element
+element = fe.LinearTetrahedron()
+problem = fe.J2Plasticity(200000, 0.3, 200, 20000)
+problem.set_element(element)
+problem.set_linear_solver(fe.BandCholesky())
+
+frame = molpy.Frame()
+nodes = molpy.Block()
+for axis, coord in zip("xyz", element.nodes().T, strict=True):
+    nodes[axis] = coord.copy()
+    nodes["u" + axis] = np.zeros(4)
+    nodes[f"u{axis}_held"] = ((coord == 0) | (axis == "x")).astype(np.int32)
+    nodes[f"u{axis}_load"] = np.zeros(4)
+frame["nodes"] = nodes
+frame["elements"] = {"nodes": np.array([[0, 1, 2, 3]], dtype=np.uint64)}
+points = molpy.Block()
+for suffix in ("xx", "yy", "zz", "xy", "yz", "xz"):
+    points["plastic_" + suffix] = np.zeros(element.points_per_element)
+points["equivalent_plastic_strain"] = np.zeros(element.points_per_element)
+frame["j2"] = points
+
+for strain in (0.0032, 0.002, 0.00375):
+    frame["nodes"]["ux"] = strain * frame["nodes"]["x"]
+    residual = problem.run(frame)
+    print(strain, frame["j2"]["stress_xx"][0], residual)
+```
+
+Supply **total** loads and prescribed displacements at each target.
+Keep the reference coordinates, connectivity, material and quadrature
+order fixed. The `j2` block has one float64 scalar per field and point.
+For element row $e$ and local point $i$ in `Element::points()` order, use
+row $e$ times `element.points_per_element` plus $i$. Both plastic strain
+and equivalent strain are dimensionless. Shear entries are tensor components
+(half the engineering shear strain). Start with zero history or restart
+from a saved Frame. Each successful call writes free displacements, updates
+the seven history fields and supplies six `stress_*` columns with the same
+suffixes as plastic strain. Read the updated block from the Frame.
+
+At fixed committed plastic strain $\varepsilon^p_n$, the trial deviator is
+$s_t=2G\,\mathrm{dev}(\mathrm{sym}\nabla u-\varepsilon^p_n)$ with shear
+modulus $G=E/[2(1+\nu)]$. If $q=\sqrt{3s_t:s_t/2}$ exceeds $Y+H\alpha_n$,
+the radial return gives $\Delta\alpha=(q-Y-H\alpha_n)/(3G+H)$ and
+$\Delta\varepsilon^p=3\Delta\alpha\,s_t/(2q)$. Otherwise history stays
+fixed. The [consistent tangent](https://doi.org/10.1016/0045-7825(85)90070-2)
+retains the elastic bulk modulus. During plastic flow its deviatoric
+eigenvalues are $2GH/(3G+H)$ along $s_t$ and $2G(1-3G\Delta\alpha/q)$
+in perpendicular directions.
+
+The first correction uses the elastic stiffness to avoid choosing a
+loading direction from roundoff at yield. Later Newton corrections use
+the consistent tangent. Every trial uses the same committed history
+and the actual returned stress. The solver halves a correction if it
+fails to reduce the free force imbalance sufficiently. The returned residual is the norm of the free
+force imbalance divided by the norm of the applied free loads. When those
+loads vanish, the denominator is $Y V^{2/3}$ for reference volume $V$.
+Support reactions are excluded. Even a fully prescribed mesh updates its
+history. After at most `max_iter` corrections (default 30), the reassembled
+residual must be strictly below `tol` (default `1e-12`). If a solve fails,
+the submitted Frame is unchanged. Retry with smaller increments if needed.
+Use adequate supports and resolve changes in loading direction with separate
+increments. This formulation excludes enhanced strain, large deformation,
+perfect plasticity and contact.
+
 ## Press a bar against a rigid plane
 
 Use `set_contact` to add one frictionless plane to a small-strain

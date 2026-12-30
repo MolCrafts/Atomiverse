@@ -19,7 +19,19 @@ parts, each replaceable on its own::
                       ``SparseCholesky``
 ====================  ========================================================
 
-For frictionless contact use ``problem.set_contact(RigidPlane((1, 0, 0), -0.01))``
+For one load increment of a small-strain solid, set the element and linear
+solver on ``J2Plasticity(E, nu, Y, H)``. Supply E, Y and H in Pa, displacements
+in m and total nodal forces in N, or use consistent units. Its ``run(frame)``
+returns the scaled free force imbalance. The ``j2`` block stores dimensionless
+``plastic_xx``, ``plastic_yy``, ``plastic_zz``, ``plastic_xy``, ``plastic_yz``,
+``plastic_xz`` (tensor shear) and ``equivalent_plastic_strain``. Initialize these
+float64 fields to zero, with ``element.points_per_element`` consecutive rows
+per element. Success writes ``stress_*`` in Pa and commits the new history.
+Restart on a copy of the Frame with unchanged mesh and point order. A failed
+solve leaves the previous state intact.
+
+For frictionless contact on a ``StaticProblem``, use
+``problem.set_contact(RigidPlane((1, 0, 0), -0.01))``
 and mark candidates with ``nodes.contact_candidate`` (int32, 1 or 0). The plane
 constrains their displaced positions to the positive side of the unit normal.
 Read ``contact_gap`` [m], ``contact_fx``, ``contact_fy``, ``contact_fz`` and the
@@ -86,6 +98,7 @@ add_brick_mesh = _cpp.add_brick_mesh
 StaticProblem = _cpp.StaticProblem
 RigidPlane = _cpp.RigidPlane
 ElasticModes = _cpp.ElasticModes
+J2Plasticity = _cpp.J2Plasticity
 
 #: Elements — ``cpu::fem::Element``.
 LinearSegment = _cpp.LinearSegment
@@ -118,6 +131,7 @@ __all__ = [
     "Elasticity",
     "EulerBernoulliBeam",
     "HexahedronStrain",
+    "J2Plasticity",
     "LinearHexahedron",
     "LinearSegment",
     "LinearTetrahedron",

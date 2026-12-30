@@ -300,3 +300,4 @@ scf.ump2-hessian,post-hf/mp2-hessian
 potentials.dihedral-cosine-squared-restricted,force-fields/restricted-squared-cosine-torsion
 potentials.bond-mm3,force-fields/anharmonic-mm3-bond-stretching
 scf.ghf-direct-spinor,hartree-fock/direct-scf-spinor-ghf
+fem.j2-plasticity,finite-elements/plasticity-large-strain-contact
