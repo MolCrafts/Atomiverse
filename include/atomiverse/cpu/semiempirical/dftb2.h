@@ -23,6 +23,11 @@
 namespace ATV::cpu::semiempirical
 {
 
+namespace internal
+{
+struct Dftb2PredictorProbe;
+}
+
 /// @brief Static SK parameter set for DFTB0, DFTB2 and DFTB3.
 ///
 /// Hubbard derivatives \(U^{\mathrm d}\) and collinear spin constants \(W\)
@@ -567,6 +572,7 @@ class DFTB2 : public cpu::Semiempirical,
     void accept_units(const Frame& frame);
     void invalidate_results();
     [[nodiscard]] bool has_hubbard_u() const;
+    friend struct internal::Dftb2PredictorProbe;
     struct Workspace;
     DftbSkSet sk_set_;
     DftbBoundary boundary_;

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <numbers>
 #include <numeric>
 #include <span>
@@ -83,6 +84,27 @@ TEST(TrialCharges, ScreenReusesOrbitalsAndRebuildsTheResponseForEachGeometry)
     }
 }
 
+namespace ATV::cpu::semiempirical::internal
+{
+struct Dftb2PredictorProbe
+{
+    // Constant history predicts the pinned charges exactly. The SCC variable
+    // is the electron excess, opposite in sign to the net atomic charge.
+    static void seed(DFTB2& method, const Frame& frame, std::span<const double> charges)
+    {
+        ASSERT_EQ(charges.size(), static_cast<std::size_t>(frame.nlocal()));
+        auto& w = *method.workspace_;
+        w.prepare_spin(frame);
+        w.predictor_species = w.spin_species;
+        std::vector<double> dq(charges.size());
+        std::ranges::transform(charges, dq.begin(), std::negate{});
+        w.accept(dq, {});
+        for (std::size_t i = 0; i < w.weights.size(); ++i)
+            w.record(false);
+    }
+};
+} // namespace ATV::cpu::semiempirical::internal
+
 namespace
 {
 // DFTB+ 26.1, mio-1-1 C(s,p), neutral restricted SCC, no dispersion,
@@ -147,7 +169,8 @@ struct ThermalGraphite
             }
         }
         method.set_convergence(1e-9);
-        method.set_max_iter(300);
+        method.set_max_iter(1);
+        method.set_predictor(0);
         method.set_ewald(12., 1e-11);
     }
 };
@@ -162,8 +185,10 @@ TEST(DFTB2, CalcEnergySharesOneChemicalPotentialAcrossTheMeshOnThermalGraphite)
         SCOPED_TRACE(i);
         const auto& row = rows[i];
         method.set_k_points(row.mesh);
+        internal::Dftb2PredictorProbe::seed(method, frame, row.charges);
         EXPECT_TRUE(method.last_occupations().empty());
         const auto result = method.calc_energy(frame);
+        ASSERT_EQ(method.last_scc_iterations(), 1);
         ASSERT_TRUE(result.converged);
         energies[i] = method.last_energy();
         EXPECT_NEAR(method.last_internal_energy(), row.internal, 1e-5);
@@ -199,8 +224,10 @@ TEST(DFTB2, CalcEnergySharesOneChemicalPotentialAcrossTheMeshOnThermalGraphite)
     EXPECT_NEAR(energies[1], energies[2], 1e-9);
     EXPECT_NEAR(energies[3], energies[4], 1e-9);
     method.set_k_points({});
+    internal::Dftb2PredictorProbe::seed(method, frame, rows.front().charges);
     EXPECT_TRUE(method.last_occupations().empty());
     method.calc_energy(frame);
+    ASSERT_EQ(method.last_scc_iterations(), 1);
     EXPECT_EQ(method.last_occupations().size(), 144u);
     EXPECT_NEAR(method.last_energy(), energies[0], 1e-9);
 }
@@ -212,7 +239,9 @@ TEST(DFTB2, CalcForcesMatchesMerminGradientOnThermalGraphite)
     {
         SCOPED_TRACE(row.weights.size());
         method.set_k_points(row.mesh);
+        internal::Dftb2PredictorProbe::seed(method, frame, row.charges);
         method.calc_forces(frame);
+        ASSERT_EQ(method.last_scc_iterations(), 1);
         EXPECT_NEAR(frame.meta.get(kEnergy), row.free, 1e-5);
         for (int a = 0; a < frame.nlocal(); ++a)
         {
@@ -231,7 +260,9 @@ TEST(DFTB2, CalcStressMatchesAllTensorComponentsOnThermalGraphite)
     {
         SCOPED_TRACE(row.weights.size());
         method.set_k_points(row.mesh);
+        internal::Dftb2PredictorProbe::seed(method, frame, row.charges);
         const auto stress = method.calc_stress(frame);
+        ASSERT_EQ(method.last_scc_iterations(), 1);
         EXPECT_NEAR(frame.meta.get(kEnergy), row.free, 1e-5);
         for (std::size_t i = 0; i < voigt.size(); ++i)
             EXPECT_NEAR(stress[voigt[i]], row.stress[i], 1e-5);
