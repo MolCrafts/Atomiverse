@@ -412,3 +412,5 @@ md.bond-nonlinear,cpu,"500 nonlinear bond calls on 50653 fixed beads in 1369 cha
 scf.mbd-forces,cpu,"9 methanols (54 atoms), 9 Bohr spacing, relaxed RHF/STO-3G + MBD forces, level 3, 15 nodes",1,AMD EPYC 9655 96-Core Processor,42.1047,PySCF 2.15.1 + libMBD 0.16.0,96.0592,2.28,172ffbce9,2026-12-30
 scf.ea-adc3,cpu,"14 waters, Cartesian STO-3G, MINAO RHF + three EA roots and full pole strengths",1,AMD EPYC 9655 96-Core Processor,8.62282,PySCF 2.15.1,52.6832,6.11,7d0898502,2026-12-30
 scf.hf-x2c-hessian,cpu,"5 HCl, 10 atoms, 75 Cartesian 6-31G AOs, contracted X2C-1e",1,AMD EPYC 9655 96-Core Processor,18.2088,PySCF 2.15.1,57.9975,3.19,06e30da30,2026-12-30
+scf.rks-m06-2x,cpu,"18 waters, M06-2X/def2-SVP forces, level 3",8,AMD EPYC 9655 96-Core Processor,7.80363,PySCF 2.15.1,82.9246,10.63,84ad050a8,2026-12-30
+scf.uks-m06-2x,cpu,"OH + 14 waters, M06-2X/def2-SVP forces, level 3",8,AMD EPYC 9655 96-Core Processor,8.72833,PySCF 2.15.1,72.5907,8.32,84ad050a8,2026-12-30

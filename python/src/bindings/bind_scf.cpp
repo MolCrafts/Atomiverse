@@ -3013,6 +3013,7 @@ void bind_kohn_sham(nb::module_& m)
         "set of spatial orbitals. With B2PLYP, energy() is the hybrid KS "
         "reference energy. Use b2plyp(frame) for the correlated total. "
         "PW92 selects LDA_C_PW correlation alone without exchange. "
+        "M06-2X includes 54% exact exchange and supports analytic forces. "
         "WB97X selects the original range-separated hybrid for energies and analytic forces. "
         "WB97M omits VV10 unless set_vv10(True) selects the complete wB97M-V.");
     bind_exact_exchange(rks);
@@ -3180,6 +3181,7 @@ void bind_kohn_sham(nb::module_& m)
         "method computes the hybrid KS reference, without the separate "
         "scaled MP2 correlation correction. "
         "PW92 selects LDA_C_PW correlation alone without exchange. "
+        "M06-2X includes 54% exact exchange and supports analytic forces. "
         "WB97X selects the original range-separated hybrid for energies and analytic forces. "
         "WB97M omits VV10 unless set_vv10(True) selects the complete wB97M-V.");
     bind_exact_exchange(uks);

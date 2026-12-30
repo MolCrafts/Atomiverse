@@ -940,6 +940,15 @@ def _mp2(frame):
     return atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
 
+def _m06_2x():
+    method = atv.scf.RKS("6-31G*", "M06-2X", tol=1e-11)
+    # The high-order kinetic density fit needs dense angular quadrature
+    # to resolve the torque under a general rotation.
+    method.set_grid(100, 770)
+    method.set_convergence(1e-11, residual=1e-8)
+    return method
+
+
 def _ip_adc2_density(frame):
     mf = atv.scf.RHF("STO-3G", max_iter=200)
     mf.set_convergence(1e-11, 1e-10)
@@ -3264,6 +3273,7 @@ METHODS = [
     Method("rohf-stability", _oxygen, energy_only(_rohf_stability), frozenset({SYMMETRY}), (_HF,)),
     Method("uhf-stability", water, energy_only(_uhf_stability), frozenset({SYMMETRY}), (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
+    Method("m06-2x", water, evaluator(_m06_2x), _ISOLATED, (_HF,), grid=3e-4),
     Method("cvs-ip-adc2x", water, energy_only(_cvs_ip_adc2x), frozenset({SYMMETRY}), (_HF,)),
     Method("gks", water, energy_only(lambda frame: atv.scf.GKS("STO-3G").calc_energy(frame).energy_ha * HARTREE), frozenset({SYMMETRY, SIZE}), (_HF,), grid=3e-4),
     Method("gks-multicollinear-pbe", water, energy_only(lambda frame: atv.scf.GKS("STO-3G", xc="PBE", spin_samples=6).calc_energy(frame).energy_ha * HARTREE), frozenset({SYMMETRY, SIZE}), (_HF,), grid=3e-4),

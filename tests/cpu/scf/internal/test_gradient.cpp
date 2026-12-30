@@ -135,6 +135,7 @@ TEST(ScfGradient, ComputeRejectsNonSpinorDeterminantForGeneralizedSpin)
 }
 
 // ── ωB97M XC nuclear gradient vs frozen PySCF pins (one fixed-density call) ──
+#include "../pins/m06_2x.h"
 #include "../pins/wb97m_gradient.h"
 #include "atomiverse/core/units.h"
 #include <algorithm>
@@ -220,4 +221,25 @@ TEST(ScfGradient, XcContributionPreservesInversionAcrossScreenedBlocks)
         for (int d = 0; d < 3; ++d)
             EXPECT_NEAR(grad(a, d), -grad(3 - a, d), 1e-10);
     }
+}
+
+TEST(ScfGradient, ComputeAtM062XReferenceOrbitals)
+{
+    using namespace ATV::cpu::scf;
+    atv_test::scf::for_each_m062x_state([](const cpu::Frame& frame, const auto& pin, const SlaterDeterminant& det) {
+        const IntegralWorkspace ints(frame, BasisSet::Def2SVP, pin.charge);
+        const auto spin = det.restricted() ? SpinType::Restricted : SpinType::Unrestricted;
+        const internal::ScfGradient engine(MeanFieldType::KS, spin, cpu::xc::XCType::M062X, GridLevel::Fine, 0, 0,
+                                           std::nullopt);
+        const auto result = engine.compute(frame, ints.view(), det, pin.energy);
+        ASSERT_EQ(result.forces.shape(), pin.forces.shape());
+        for (LocalInt i = 0; i < frame.nlocal(); ++i)
+        {
+            for (int d = 0; d < 3; ++d)
+            {
+                EXPECT_NEAR(result.forces(i, d) * units::kEvPerAngstromInHartreePerBohr, pin.forces(i, d), 1e-6)
+                    << i << ',' << d;
+            }
+        }
+    });
 }

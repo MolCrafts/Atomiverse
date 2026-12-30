@@ -598,9 +598,17 @@ its core treatment. The functional and dispersion are separate choices.
 ``xc`` is one of
 ``LSDA``, ``PBE``, ``PBEsol``, ``RevPBE``, ``RPBE``, ``BLYP``,
 ``OptB88VdW``, ``B3LYP``, ``PBE0``, ``B2PLYP``, ``CAMB3LYP``, ``PADE``. Molecular RKS and UKS
-also accept ``PW86PBE``, ``WB97X`` and ``WB97M`` (without dispersion corrections; ``set_vv10(True)`` adds the VV10 term of the complete functional). An unsupported name raises
+also accept ``M06-2X`` (54% exact exchange, analytic forces), ``PW86PBE``, ``WB97X`` and
+``WB97M`` (without dispersion corrections). For ``WB97M``, ``set_vv10(True)`` adds
+the VV10 term of the complete functional. An unsupported name raises
 ``ValueError`` listing the supported ones — there is no fallback basis or
 functional.
+
+For the angular convergence of M06-2X, compare ``method.set_grid("Fine")``
+with an unpruned grid such as ``method.set_grid(100, 770)``. The integers
+specify radial shells per atom and the exact number of Lebedev points
+per shell. Unsupported counts raise ``ValueError`` and leave the grid
+unchanged. After a grid change, repeat the SCF before a response solve.
 
 On molecular ``RKS`` and ``UKS``, ``set_exact_exchange(fraction)`` changes
 the full-range HF exchange coefficient in energies and analytic forces.

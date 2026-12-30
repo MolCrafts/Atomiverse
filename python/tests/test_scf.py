@@ -1149,6 +1149,19 @@ class TestRKS:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestUKS:
+    def test_grid_reference_validity(self) -> None:
+        method = atv.scf.UKS("STO-3G", 5, 4, "LSDA", charge=1)
+        method.set_grid(50, 110)
+        method.calc_energy(_h2o_pyscf_frame())
+        response = atv.scf.UKSTDA(method)
+        with pytest.raises(ValueError, match="Lebedev"):
+            method.set_grid(99, 700)
+        method.set_grid(50, 110)
+        assert response.solve(1).energy_ev.size == 1
+        method.set_grid(99, 770)
+        with pytest.raises(RuntimeError, match="no SCF result"):
+            response.solve(1)
+
     def test_optb88_molecular_selector(self) -> None:
         method = UKS(basis="STO-3G", xc="OptB88VdW", n_alpha=9, n_beta=7)
         assert method.xc == "OptB88VdW"
@@ -1385,7 +1398,7 @@ class TestScfFailsLoud:
             RHF(basis="6-311++G(3df,3pd)")
 
     @pytest.mark.parametrize("method,args", [(RKS, ()), (UKS, (5, 4))])
-    @pytest.mark.parametrize("name", ["WB97M", "CAMB3LYP", "PBE", "PW92"])
+    @pytest.mark.parametrize("name", ["WB97M", "CAMB3LYP", "PBE", "PW92", "M06-2X"])
     def test_xc_roundtrip(self, method, args, name):
         solver = method("def2-TZVPPD", *args, xc=name, charge=int(method is UKS))
         assert solver.xc == name
@@ -1393,7 +1406,7 @@ class TestScfFailsLoud:
             solver.xc = "LSDA"
 
     @pytest.mark.parametrize("method,args", [(RKS, ()), (UKS, (5, 4))])
-    @pytest.mark.parametrize("name", ["WB97M-V", "WB97M_D3BJ", "WB79M", "M06-2X"])
+    @pytest.mark.parametrize("name", ["WB97M-V", "WB97M_D3BJ", "WB79M", "M062-X"])
     def test_unknown_functional_raises(self, method, args, name):
         with pytest.raises(ValueError, match=r"supported: .*B3LYP.*WB97M"):
             method("STO-3G", *args, xc=name, charge=int(method is UKS))

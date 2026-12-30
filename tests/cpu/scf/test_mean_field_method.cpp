@@ -25,10 +25,12 @@
 #include "atomiverse/cpu/electronic/aimd_method.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/methods.h"
+#include "atomiverse/cpu/scf/scf_guess.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/electronic/xc_functional.h"
 
 #include "cpu/scf/mean_field_helpers.h"
+#include "cpu/scf/pins/m06_2x.h"
 
 using namespace ATV;
 using namespace ATV::cpu::scf;
@@ -279,6 +281,39 @@ TEST(MeanFieldMethod, ForcesRejectsUnconvergedScf)
         method.set_max_iter(2);
         EXPECT_THROW(method.calc_forces(frame), std::runtime_error);
         EXPECT_EQ(frame.span(kAtom_fx)[0], 7.0);
+    });
+}
+
+TEST(MeanFieldMethod, CalcEnergyAtM062XReferenceDensity)
+{
+    atv_test::scf::for_each_m062x_state([](cpu::Frame& frame, const auto& pin, const SlaterDeterminant& det) {
+        SCFInitialGuess guess;
+        guess.has_alpha = true;
+        guess.has_beta = !det.restricted();
+        if (det.restricted())
+        {
+            guess.P_alpha = det.density_total();
+        }
+        else
+        {
+            guess.P_alpha = det.density(SlaterDeterminant::Spin::alpha);
+            guess.P_beta = det.density(SlaterDeterminant::Spin::beta);
+        }
+        const auto check = [&](auto method) {
+            method.set_max_iter(1);
+            method.set_grid(GridLevel::Fine);
+            const auto result = method.calc_energy(frame, &guess);
+            EXPECT_NEAR(result.energy_ha, pin.energy, 1e-8);
+        };
+        constexpr auto xc = cpu::xc::XCType::M062X;
+        if (det.restricted())
+        {
+            check(RKS{BasisSet::Def2SVP, xc});
+        }
+        else
+        {
+            check(UKS{BasisSet::Def2SVP, pin.alpha, pin.beta, xc, pin.charge});
+        }
     });
 }
 
