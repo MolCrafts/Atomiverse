@@ -994,6 +994,26 @@ ATV_CALL("ks-hessian", waters, 2, {
     return magnitude(Hessian{ks}.run(frame).hessian);
 });
 
+// atv_perf run --case scf.uks-lsda-hessian-cpu --size 3 --threads 1 (doublet OH + 3 waters, 11 atoms, 27 AOs).
+// AMD EPYC 9655, one busy thread each, best of five alternating warm runs, one-minute load 31 to 53.
+// LSDA/STO-3G, Fine/level 3, MINAO, fixed points and weights. SCF + analytic Hessian took 5.92613 s.
+// PySCF 2.15.1 UKS LDA_X,LDA_C_VWN Newton SCF + Hessian.kernel (0.1 Ha response shift) took 64.31860 s.
+// SCF tolerances 1e-11 Ha and 1e-9 residual, Newton ah_lindep=1e-24 and ah_conv_tol=1e-18, CPSCF 1e-11.
+// The reference lacks analytic grid response. Its four-water response solve was singular.
+ATV_CALL("uks-lsda-hessian", hydrated_oh, 3, {
+    const int up = 5 + 5 * ((frame.nlocal() - 2) / 3);
+    UKS ks(BasisSet::STO3G, up, up - 1, XCType::LSDA);
+    ks.set_grid(GridLevel::Fine);
+    ks.set_convergence(1e-11, 1e-9);
+    ks.set_init_guess(InitGuess::MINAO);
+    // Follow the occupied beta subspace through a negative orbital gap.
+    ks.set_level_shift(0.008);
+    ks.set_damping(0.5);
+    ks.set_diis(0);
+    ks.set_max_iter(500);
+    return magnitude(Hessian{ks, false}.run(frame).hessian);
+});
+
 // Correlated ground states
 // atv_perf run --case scf.f12-pairs-cpu --size 7 --threads 1
 // Cartesian 6-31G RHF, STO-3G complement, projected linear and bare kinetic terms at zeta=1/Bohr.

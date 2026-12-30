@@ -390,3 +390,4 @@ scf.kuhf-stress,cpu,"H8 STO-3G, 7 Bohr cube, shifted 2x1x1, 21x21x21, spin 4, si
 pw.berry,cpu,Polar Si8C8 2x2 strings of 8,1,AMD EPYC 9655 96-Core Processor,17.6273,Quantum ESPRESSO 7.6,66.6895,3.78,9742b7199,2026-12-30
 scf.rhf,cpu,"All-trans C18H38, 56 atoms, 238 AOs, SAP 6-31G",1,AMD EPYC 9655 96-Core Processor,13.8655,PySCF 2.15.1,42.0431,3.03,a349fb10e,2026-12-30
 scf.almo-eda,cpu,"24 waters in two layers, 72 atoms, STO-3G",1,AMD EPYC 9655 96-Core Processor,11.3468,PySCF 2.15.1 and SciPy 1.18.1,36.7218,3.24,d672f2885,2026-12-30
+scf.uks-lsda-hessian,cpu,"Doublet OH + 3 waters, 11 atoms, 27 STO-3G AOs, LSDA Fine fixed grid",1,AMD EPYC 9655 96-Core Processor,5.92613,PySCF 2.15.1 analytic UKS Hessian,64.3186,10.85,168f204d3,2026-12-30

@@ -2762,9 +2762,14 @@ explains the mass convention and interpretation.
 [RKS](../tutorial/methods/scf-rks.md#rks-hessian-h2o-sto3g) or
 [UKS](../tutorial/methods/scf-uks.md#uks-hessian-o2-sto3g) to get an
 independent symmetric float64 array in eV/Å². Index `3*a + i` selects
-atom `a` and Cartesian axis `i`, both zero-based. Each call evaluates
-analytic forces at 6N displaced geometries and restores the reference
-energy. The reference and every displaced solve use `ks.max_memory_mb`.
+atom `a` and Cartesian axis `i`, both zero-based. Pure UKS LSDA in vacuum
+with Cartesian all-electron functions and direct Coulomb uses one SCF
+and analytic orbital and grid response. For this case,
+`scf.Hessian(ks, grid_response=False).run(frame)` holds the integration
+points and weights fixed while relaxing the orbitals. Use stationary integer occupations
+and no additional Hamiltonian terms. A failed response raises an error.
+Other supported cases use analytic forces at 6N displaced geometries
+and restore the reference energy. All solves use `ks.max_memory_mb`.
 Call `ks.set_max_memory_mb(0)` to disable the ERI cache throughout the calculation.
 The frame's positions and forces stay unchanged. Use an
 exact-integral method with analytic forces. A failed SCF raises

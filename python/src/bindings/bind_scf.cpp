@@ -625,8 +625,10 @@ struct ScfHessian
 {
     std::variant<MethodHandle<Methods>*...> reference;
 
+    const bool grid_response;
+
     template <typename Method>
-    explicit ScfHessian(MethodHandle<Method>& ref) : reference(&ref)
+    explicit ScfHessian(MethodHandle<Method>& ref, bool moving = true) : reference(&ref), grid_response(moving)
     {
     }
 
@@ -640,7 +642,7 @@ struct ScfHessian
                 ATV::cpu::vib::HessianResult result;
                 {
                     nb::gil_scoped_release release;
-                    result = ATV::cpu::scf::Hessian<Method>{ref->method}.run(work);
+                    result = ATV::cpu::scf::Hessian<Method>{ref->method, grid_response}.run(work);
                     if (!ref->method.converged())
                         throw std::runtime_error("Hessian::run: restored SCF did not converge");
                 }
@@ -3203,13 +3205,19 @@ void bind_kohn_sham(nb::module_& m)
                           "Cartesian energy Hessian of an RKS or UKS "
                           "reference. Keeps the method alive.")
         .def(nb::init<MethodHandle<RKS>&>(), nb::arg("ks"), nb::keep_alive<1, 2>())
-        .def(nb::init<MethodHandle<UKS>&>(), nb::arg("ks"), nb::keep_alive<1, 2>())
+        .def(nb::init<MethodHandle<UKS>&, bool>(), nb::arg("ks"), nb::kw_only(), nb::arg("grid_response") = true,
+             nb::keep_alive<1, 2>())
+        .def_ro("grid_response", &KsHessian::grid_response,
+                "Grid response requested at construction (True by default, False for fixed UKS LSDA quadrature).")
         .def(
             "run", [](const KsHessian& self, const nb::object& frame) { return self.run(frame, false); },
             nb::arg("frame"),
             "Return the symmetric Cartesian energy Hessian as an independent "
-            "float64 (3N, 3N) array [eV/Å²], in atom-major xyz order. Central "
-            "differences of analytic forces use a step of 1e-4 Bohr. Only the "
+            "float64 (3N, 3N) array [eV/Å²], in atom-major xyz order. Pure UKS LSDA "
+            "with direct Coulomb, Cartesian all-electron functions and no external "
+            "terms uses one SCF and analytic moving-grid response. For this case "
+            "only, grid_response=False holds quadrature points and weights fixed. Other supported "
+            "references use central force differences at ±1e-4 Bohr. Only the "
             "reference energy is written to frame.meta['energy']. Raises "
             "RuntimeError if an SCF fails to converge.");
 

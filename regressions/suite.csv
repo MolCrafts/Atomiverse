@@ -401,3 +401,4 @@ pw.berry,dft/berry-polarization
 scf.rhf-huckel,hartree-fock/extended-hückel-initial-guess
 scf.rhf-sap,hartree-fock/superposition-of-atomic-potentials-sap-initial-guess
 scf.almo-eda,multiscale/sapt-eda-families
+scf.uks-lsda-hessian,dft/rks-uks-hessian
