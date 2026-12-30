@@ -304,3 +304,4 @@ scf.ghf-direct-spinor,hartree-fock/direct-scf-spinor-ghf
 fem.j2-plasticity,finite-elements/plasticity-large-strain-contact
 pw.ts,dft/periodic-dispersion
 md.spring-self-ramp,molecular-dynamics/linear-stiffness-ramp-for-per-atom-springs
+scf.df-casci,post-hf/df-casci

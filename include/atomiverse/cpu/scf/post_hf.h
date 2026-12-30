@@ -233,6 +233,8 @@ class CASCI
     /// @brief Configured number of roots, including the ground state.
     [[nodiscard]] int n_states() const { return n_states_; }
     /// @brief Converge RHF and diagonalize at fixed orbitals.
+    /// With RI-J or RI-JK, reuse the RHF fit for both Coulomb and exchange in
+    /// the core and active Hamiltonian. Otherwise use exact two-electron integrals.
     /// @param frame Geometry [Å]. Energy remains the RHF total in Frame units.
     /// @param ncas Active spatial orbitals.
     /// @param nelecas Active electrons (even, closed-shell).

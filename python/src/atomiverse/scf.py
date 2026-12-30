@@ -472,7 +472,10 @@ Constructors
     doubly occupied core and places an even number of electrons in the
     next ncas orbitals. Each call leaves the RHF energy on the Frame.
     Choose one through the determinant count, subject to the same dense
-    limits as full CI.
+    limits as full CI. With ``rhf.set_density_fitting("J")`` or
+    ``rhf.set_density_fitting("JK")``, CASCI uses the same auxiliary
+    factors for both Coulomb and exchange, including in the frozen core.
+    Mode ``"J"`` retains exact exchange during RHF. Use ``"none"`` for exact CASCI.
 
 ``CudaRHF(basis, charge=0, tol=1e-9, max_iter=100)`` and
 ``CudaUHF(basis, n_alpha, n_beta, charge=0, tol=1e-8, max_iter=100)``

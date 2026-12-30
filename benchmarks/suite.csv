@@ -314,3 +314,4 @@ md.dihedral-cosine-squared-restricted,force-fields/restricted-squared-cosine-tor
 md.bond-mm3,force-fields/anharmonic-mm3-bond-stretching,LAMMPS,--size 37 --steps 500 --threads 1
 scf.ghf-direct-spinor,hartree-fock/direct-scf-spinor-ghf,PySCF,--size 8 --threads 1
 md.spring-self-ramp,molecular-dynamics/linear-stiffness-ramp-for-per-atom-springs,LAMMPS,--size 36 --steps 100 --threads 1
+scf.df-casci,post-hf/df-casci,PySCF,--size 36 --threads 1
