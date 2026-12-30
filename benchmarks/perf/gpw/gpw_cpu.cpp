@@ -119,6 +119,11 @@ ATV_PERF_CASE(s, {"gpw.water-cpu",
 // GGA_X_PBE + GGA_C_PBE, analytic CORE_PPL, atomic guess, EPS_SCF 1e-7.
 // One H3O+ and seven waters, one explicit Gamma point.
 // atv_perf run --case gpw.charged-cpu --threads 16
+// Larger cells: a fresh build and calc_forces in turn with cp2k.psmp at EPS_SCF 1e-9, process start
+// included for both. AMD EPYC 9655, one rank, 16 threads each, best after one warm-up run.
+// H3O+ and 31 waters (2x4x4 sites, 3.1 Å spacing, 97 atoms, 741 states): 61.452 s and 85.049 s, 3 runs.
+// A +2 Si vacancy (5.43 Å diamond cells), Broyden mixing in Quickstep (0.2, history 6), 5 runs:
+// 2x2x2 (63 atoms, 819 states) 21.326 s and 25.723 s, 1x2x2 (31 atoms, 403 states) 9.959 s and 12.102 s.
 ATV_PERF_CASE(s, {"gpw.charged-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,

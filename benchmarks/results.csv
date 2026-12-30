@@ -420,6 +420,7 @@ scf.rks-m06-2x,cpu,"18 waters, M06-2X/def2-SVP forces, level 3",8,AMD EPYC 9655 
 scf.uks-m06-2x,cpu,"OH + 14 waters, M06-2X/def2-SVP forces, level 3",8,AMD EPYC 9655 96-Core Processor,8.72833,PySCF 2.15.1,72.5907,8.32,84ad050a8,2026-12-30
 scf.dhf-point,cpu,"10 HF (20 atoms), 6-31G, point nuclei",1,AMD EPYC 9655 96-Core Processor,8.95478,PySCF 2.15.1,67.4508,7.53,324b27954,2026-12-30
 gpw.berry,cpu,"128 H, PBE 160 Ry, 1x1x2",8,AMD EPYC 9655 96-Core Processor,4.79962,CP2K 2026.2,14.903,3.11,a490d64d3,2026-12-30
+gpw.charged,cpu,"H3O+ in 31 waters, 97 atoms, 741 states, PBE 280/60 Ry, DZVP-MOLOPT, Gamma, energy and forces, EPS_SCF 1e-9",16,AMD EPYC 9655 96-Core Processor,61.452,CP2K 2026.2,85.049,1.38,ed378a170,2026-12-30
 gpw.mlwf,cpu,"32 Si atoms, 64 occupied bands, full 2x2x2 mesh",1,AMD EPYC 9655 96-Core Processor,30.4507,CP2K 2026.2 + PySCF 2.15.1 + Wannier90 3.1.0,42.8792,1.41,7dd13a764,2026-12-30
 pw.bare-coulomb-ions,cpu,"128 H, PBE Gamma, 30/120 Ry, 128^3, energy + forces + stress",1,AMD EPYC 9655 96-Core Processor,21.3242,Quantum ESPRESSO 7.6,65.0454,3.05,4089d4c2a,2026-12-30
 gpw.gapw-rks,cpu,"27 waters (81 atoms), Gamma GAPW PBE DZVP-ALL, 600/60 Ry, SCF 1e-8",8,AMD EPYC 9655 96-Core Processor,14.1144,CP2K 2026.2,73.6186,5.22,a1d18be72,2026-12-30
