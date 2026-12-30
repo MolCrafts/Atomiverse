@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from _domains import skip_module_unless
 
-skip_module_unless("ATV_BUILD_POTENTIALS", "ATV_BUILD_NEIGHBOR")
+skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
 from gb_obc_helpers import _frame
