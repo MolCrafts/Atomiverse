@@ -105,11 +105,14 @@ bool needs_volumes(const ATV::gpw::Dispersion& dispersion)
 {
     const auto* ts = std::get_if<ATV::gpw::TS>(&dispersion);
     const auto* mbd = std::get_if<ATV::gpw::MBD>(&dispersion);
-    return (ts != nullptr && ts->hirshfeld) || (mbd != nullptr && mbd->hirshfeld);
+    return ATV::gpw::xdm_references(dispersion) != nullptr || (ts != nullptr && ts->hirshfeld) ||
+           (mbd != nullptr && mbd->hirshfeld);
 }
 
 void require_fixed_volumes(const ATV::gpw::Dispersion& dispersion)
 {
+    if (ATV::gpw::xdm_references(dispersion))
+        throw std::invalid_argument("Density-derived XDM provides energy only, without forces or stress");
     if (needs_volumes(dispersion))
     {
         throw std::invalid_argument("GPW: Hirshfeld-scaled TS and MBD give an energy only. Turn hirshfeld off for "
@@ -120,6 +123,8 @@ void require_fixed_volumes(const ATV::gpw::Dispersion& dispersion)
 double geometry_dispersion_energy(const std::vector<GpwAtom>& atoms, const std::array<double, 3>& cell, bool periodic,
                                   const ATV::gpw::Dispersion& dispersion, const std::vector<double>& volume_ratios)
 {
+    if (ATV::gpw::xdm_references(dispersion))
+        throw std::invalid_argument("Density-derived XDM requires occupied orbitals");
     const Sites sites(atoms);
     return std::visit(
         Overloaded{

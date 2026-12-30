@@ -122,11 +122,11 @@ std::vector<RadialPoint> radial_grid_euler_maclaurin(int n, double R);
 
 /// @brief Bragg-Slater atomic radius for element Z, in Bohr.
 ///
-/// Throws std::invalid_argument for Z outside the supported range [1, 86].
+/// Throws std::invalid_argument for Z outside the supported range [1, 103].
 /// Values are Slater 1964 (JCP 41, 3199) with noble-gas radii from
-/// Clementi-Raimondi-Reinhardt 1967 (JCP 47, 1300) and At from Cordero 2008.
+/// Clementi-Raimondi-Reinhardt 1967 (JCP 47, 1300) and At from Cordero 2008. Period seven uses extended Bragg radii.
 ///
-/// @param Z Atomic number (1 <= Z <= 86).
+/// @param Z Atomic number (1 <= Z <= 103).
 /// @return Bragg-Slater radius in Bohr.
 double bragg_slater_radius(int Z);
 

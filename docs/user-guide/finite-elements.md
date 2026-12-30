@@ -9,7 +9,7 @@ mesh together with atoms. What is available on which backend is on the
 
 ## Assemble a problem
 
-A static problem has three parts. Each has its own setter and can be replaced without
+A static problem has three required parts. Each has its own setter and can be replaced without
 touching the other two.
 
 | Setter | Part | Choices |
@@ -223,6 +223,171 @@ SI units are named here, but any consistent unit system works.
 The nodes of an element follow the order of `element.nodes()`, which is that of
 VTK. A pressure becomes node loads through `element.faces()`: every node of a
 loaded face takes its share of pressure × area.
+
+## Load, unload and reload a plastic solid
+
+Use `J2Plasticity` for a small-strain solid with associative von Mises flow
+and linear isotropic hardening. Set a standard tetrahedron or hexahedron and
+a linear solver. The material takes Young's modulus $E$, Poisson's ratio
+$-1 < \nu < 1/2$, initial yield stress $Y$ and hardening modulus $H$.
+The three stress parameters must be positive. The yield strength is
+$Y+H\alpha$ at accumulated equivalent plastic strain $\alpha$. With free
+lateral contraction the axial slope during plastic loading is $EH/(E+H)$.
+Elastic unloading has slope $E$.
+
+Here a unit tetrahedron is stretched along x. The y and z tips can
+contract freely. Lengths are in mm, forces in N and stresses in MPa.
+The second increment unloads the solid to zero stress at a permanent
+axial strain of 0.002. Reloading then raises the stress to 250 MPa.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+fe = atv.finite_element
+element = fe.LinearTetrahedron()
+problem = fe.J2Plasticity(200000, 0.3, 200, 20000)
+problem.set_element(element)
+problem.set_linear_solver(fe.BandCholesky())
+
+frame = molpy.Frame()
+nodes = molpy.Block()
+for axis, coord in zip("xyz", element.nodes().T, strict=True):
+    nodes[axis] = coord.copy()
+    nodes["u" + axis] = np.zeros(4)
+    nodes[f"u{axis}_held"] = ((coord == 0) | (axis == "x")).astype(np.int32)
+    nodes[f"u{axis}_load"] = np.zeros(4)
+frame["nodes"] = nodes
+frame["elements"] = {"nodes": np.array([[0, 1, 2, 3]], dtype=np.uint64)}
+points = molpy.Block()
+for suffix in ("xx", "yy", "zz", "xy", "yz", "xz"):
+    points["plastic_" + suffix] = np.zeros(element.points_per_element)
+points["equivalent_plastic_strain"] = np.zeros(element.points_per_element)
+frame["j2"] = points
+
+for strain in (0.0032, 0.002, 0.00375):
+    frame["nodes"]["ux"] = strain * frame["nodes"]["x"]
+    residual = problem.run(frame)
+    print(strain, frame["j2"]["stress_xx"][0], residual)
+```
+
+Supply **total** loads and prescribed displacements at each target.
+Keep the reference coordinates, connectivity, material and quadrature
+order fixed. The `j2` block has one float64 scalar per field and point.
+For element row $e$ and local point $i$ in `Element::points()` order, use
+row $e$ times `element.points_per_element` plus $i$. Both plastic strain
+and equivalent strain are dimensionless. Shear entries are tensor components
+(half the engineering shear strain). Start with zero history or restart
+from a saved Frame. Each successful call writes free displacements, updates
+the seven history fields and supplies six `stress_*` columns with the same
+suffixes as plastic strain. Read the updated block from the Frame.
+
+At fixed committed plastic strain $\varepsilon^p_n$, the trial deviator is
+$s_t=2G\,\mathrm{dev}(\mathrm{sym}\nabla u-\varepsilon^p_n)$ with shear
+modulus $G=E/[2(1+\nu)]$. If $q=\sqrt{3s_t:s_t/2}$ exceeds $Y+H\alpha_n$,
+the radial return gives $\Delta\alpha=(q-Y-H\alpha_n)/(3G+H)$ and
+$\Delta\varepsilon^p=3\Delta\alpha\,s_t/(2q)$. Otherwise history stays
+fixed. The [consistent tangent](https://doi.org/10.1016/0045-7825(85)90070-2)
+retains the elastic bulk modulus. During plastic flow its deviatoric
+eigenvalues are $2GH/(3G+H)$ along $s_t$ and $2G(1-3G\Delta\alpha/q)$
+in perpendicular directions.
+
+The first correction uses the elastic stiffness to avoid choosing a
+loading direction from roundoff at yield. Later Newton corrections use
+the consistent tangent. Every trial uses the same committed history
+and the actual returned stress. The solver halves a correction if it
+fails to reduce the free force imbalance sufficiently. The returned residual is the norm of the free
+force imbalance divided by the norm of the applied free loads. When those
+loads vanish, the denominator is $Y V^{2/3}$ for reference volume $V$.
+Support reactions are excluded. Even a fully prescribed mesh updates its
+history. After at most `max_iter` corrections (default 30), the reassembled
+residual must be strictly below `tol` (default `1e-12`). If a solve fails,
+the submitted Frame is unchanged. Retry with smaller increments if needed.
+Use adequate supports and resolve changes in loading direction with separate
+increments. This formulation excludes enhanced strain, large deformation,
+perfect plasticity and contact.
+
+## Press a bar against a rigid plane
+
+Use `set_contact` to add one frictionless plane to a small-strain
+`Elasticity` problem in three dimensions or to an `AxialBar` of
+`LinearSegment` elements parallel to x. For the bar the normal must
+point along positive or negative x. The plane normal is normalized once.
+The offset $h$ is a signed distance along that unit normal $n$.
+
+Here the tip starts 0.01 m from the plane. Moving the other end by
+−0.03 m compresses the 2 m bar by 0.02 m and produces a 2 N contact force.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+fe = atv.finite_element
+frame = molpy.Frame()
+nodes, elements = molpy.Block(), molpy.Block()
+nodes["x"] = np.array([0.0, 1.0, 2.0])
+nodes["y"] = np.zeros(3)
+nodes["z"] = np.zeros(3)
+nodes["ux"] = np.array([0.0, 0.0, -0.03])
+nodes["ux_load"] = np.zeros(3)
+nodes["ux_held"] = np.array([0, 0, 1], dtype=np.int32)
+nodes["contact_candidate"] = np.array([1, 0, 0], dtype=np.int32)
+elements["nodes"] = np.array([[0, 1], [1, 2]], dtype=np.uint64)
+frame["nodes"], frame["elements"] = nodes, elements
+
+problem = fe.StaticProblem(tol=1e-11)
+problem.set_element(fe.LinearSegment())
+problem.set_weak_form(fe.AxialBar(200.0))
+problem.set_linear_solver(fe.BandCholesky())
+problem.set_contact(fe.RigidPlane((1, 0, 0), -0.01))
+residual = problem.run(frame)
+print(frame["nodes"]["ux"])  # [-0.01, -0.02, -0.03]
+print(frame["nodes"]["contact_fx"])  # [2, 0, 0]
+print(frame["nodes"]["support_fx"])  # [0, 0, -2]
+```
+
+Only nodes marked 1 in the scalar int32 `contact_candidate` column
+obey the Signorini conditions
+
+$$
+g_i = n\cdot(X_i+u_i)-h \ge 0,\qquad
+\lambda_i \ge 0,\qquad g_i\lambda_i=0 .
+$$
+
+Mark every other node 0. Leave a component along the normal free at each
+candidate. Prescribed displacements must remove all rigid motion even
+when the contact opens. Each run starts with a fresh contact set.
+Read `problem.contact` to inspect the plane. With `set_contact(None)`
+(the default), the solve ignores all contact columns and leaves any
+previous reactions untouched.
+
+All seven output columns are float64. `contact_gap` gives $g_i$ in metres
+at every node, including unmarked nodes, which may cross the plane.
+`contact_fx`, `contact_fy`, `contact_fz` give $\lambda_i n$ in newtons on
+the body, zero off contact. `support_fx`, `support_fy`, `support_fz` give
+$Ku-f-\lambda n$ on held components and zero elsewhere. Loads are unchanged.
+
+The active set minimizes $u^T K u/2-f^T u$ under these constraints.
+A sparse Cholesky pivot check verifies the open stiffness, including
+when using an iterative solver. For each closed node, eliminate the
+largest free normal component to obtain $u=b+Ty$ on free coordinates.
+The chosen solver solves $T^TKT y = T^T(f-Kb)$. Each row of $T$ has at
+most two entries, so each stored stiffness entry contributes to at most
+four transformed entries. Move to the first blocking plane constraint
+and activate simultaneous hits together. At a feasible minimum release
+the most tensile contact, repeating until all reactions are admissible.
+
+With contact, `run` checks the largest component of free equilibrium error,
+net force imbalance, penetration, tension and complementarity before
+writing results. It returns their maximum after scaling lengths by the
+largest mesh extent and forces by the largest of applied force components,
+reaction magnitudes and maximum absolute stiffness entry times largest
+prescribed displacement. For zero force scale use stiffness times mesh
+extent. Divide complementarity by the product of the scales. An error
+above `tol`, a singular system or failure of the active set to converge
+raises an exception.
 
 ## Generate a brick mesh and solve for temperature
 
@@ -593,7 +758,9 @@ print(frame["nodes"]["ux"])  # [0.  0.1875] Å
 
 Each call solves afresh and writes all results. Use either call when you
 need both energy and forces. The method copies the configured problem,
-including its solver and residual tolerance. Use `AxialBar` along x or
+including its solver and residual tolerance. The linear tie solve requires
+a problem without rigid-plane contact. Call `problem.set_contact(None)`
+before constructing the tie to remove a plane. Use `AxialBar` along x or
 `Elasticity` in three dimensions, with the usual supports and all atoms
 on one rank. Supply one consistent unit system for mesh, loads and atoms.
 No velocity, mass or time step is needed.

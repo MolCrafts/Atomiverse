@@ -11,24 +11,14 @@ namespace ATV
 
 void LJClass2TypeTable::build(int n_types)
 {
-    resolve(
-        n_types, false,
-        [](const LJPairCoeff& a, const LJPairCoeff& b, LJPairCoeff& p) {
-            const double a3 = std::pow(a.sigma, 3);
-            const double b3 = std::pow(b.sigma, 3);
-            const double sum = a3 * a3 + b3 * b3;
-            p.sigma = std::pow(0.5 * sum, 1. / 6);
-            p.epsilon = 2 * std::sqrt(a.epsilon * b.epsilon) * a3 * b3 / sum;
-            p.cut_lj = std::pow(0.5 * (std::pow(a.cut_lj, 6) + std::pow(b.cut_lj, 6)), 1. / 6);
-        },
-        [](LJPairCoeff& p, bool) {
-            const double e6 = p.epsilon * std::pow(p.sigma, 6);
-            const double e9 = e6 * std::pow(p.sigma, 3);
-            p.lj1 = 18 * e9;
-            p.lj2 = 18 * e6;
-            p.lj3 = 2 * e9;
-            p.lj4 = 3 * e6;
-        });
+    resolve(n_types, false, sixthpower, [](LJPairCoeff& p, bool) {
+        const double e6 = p.epsilon * std::pow(p.sigma, 6);
+        const double e9 = e6 * std::pow(p.sigma, 3);
+        p.lj1 = 18 * e9;
+        p.lj2 = 18 * e6;
+        p.lj3 = 2 * e9;
+        p.lj4 = 3 * e6;
+    });
 }
 
 LJTail LJClass2TypeTable::tail(const std::vector<double>& counts) const
