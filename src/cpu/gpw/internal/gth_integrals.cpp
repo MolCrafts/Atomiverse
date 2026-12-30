@@ -144,7 +144,7 @@ double gth_local_sr(const Prim& a, const Prim& b, const double pp_center[3], dou
     // Build each of the 3n axis moments once for all O(n^3) multinomial
     // terms. M[j] integrates t^j times the factors already applied, t=x-Q.
     // Multiplication by (x-C) replaces M[j] by M[j+1] + (Q-C) M[j].
-    xt::svector<std::array<double, 3>, 4> axes(c.size());
+    xt::svector<std::array<double, 3>, 4> axes(c.size(), std::array<double, 3>{});
     for (int d = 0; d < 3; ++d)
     {
         const double A = a.center[d];
