@@ -71,7 +71,7 @@ std::vector<double> probe_gram(const Sites& sites, const std::vector<std::array<
     std::vector<double> gram(need_gram ? size : 0);
     // Each column of the panel holds [1/r_1, ..., 1/r_n, V] for one probe.
     // One symmetric rank-k update gives both A^T A and A^T V.
-    const auto block = std::min<std::size_t>(grid.size(), 2048);
+    const auto block = std::min<std::size_t>(grid.size(), 1024);
     std::vector<double> panel(block * dim);
     for (std::size_t start = 0; start < grid.size(); start += block)
     {
