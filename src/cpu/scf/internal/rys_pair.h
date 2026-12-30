@@ -22,6 +22,7 @@ struct RysPair
 struct RysProducts
 {
     std::vector<RysPair> pairs;
+    static void reserve_scratch(const ShellBlockPairList& shells);
 
     RysProducts(const ShellBlockPairList& shells, double omega)
     {

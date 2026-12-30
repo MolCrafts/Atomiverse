@@ -32,9 +32,19 @@ template <class Cutoff = double, class Term>
 void bind_obc(nb::class_<Term>& cls, double gamma)
 {
     using Mode = Term::Mode;
-    cls.def(nb::init<std::vector<double>, std::vector<double>, Mode, Cutoff, double, double, double>(),
-            nb::arg("radii"), nb::arg("scales"), nb::arg("mode") = Mode::NoCutoff, nb::arg("cutoff") = Cutoff{},
-            nb::arg("solute") = 1., nb::arg("solvent") = 78.3, nb::arg("gamma") = gamma);
+    if constexpr (requires { &Term::kappa; })
+    {
+        cls.def(nb::init<std::vector<double>, std::vector<double>, Mode, Cutoff, double, double, double, double>(),
+                nb::arg("radii"), nb::arg("scales"), nb::arg("mode") = Mode::NoCutoff, nb::arg("cutoff") = Cutoff{},
+                nb::arg("solute") = 1., nb::arg("solvent") = 78.3, nb::arg("gamma") = gamma, nb::arg("kappa") = 0.)
+            .def_prop_ro("kappa", &Term::kappa, "Inverse screening length in inverse run lengths.");
+    }
+    else
+    {
+        cls.def(nb::init<std::vector<double>, std::vector<double>, Mode, Cutoff, double, double, double>(),
+                nb::arg("radii"), nb::arg("scales"), nb::arg("mode") = Mode::NoCutoff, nb::arg("cutoff") = Cutoff{},
+                nb::arg("solute") = 1., nb::arg("solvent") = 78.3, nb::arg("gamma") = gamma);
+    }
     bind_born_results(cls);
 }
 } // namespace ATV::python

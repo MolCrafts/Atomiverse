@@ -33,6 +33,19 @@ TEST(Def2Jkfit, Def2JkfitMatchesWeigendSpotValues)
     EXPECT_DOUBLE_EQ(h.shells[5].alpha[0], 0.3292649);
     EXPECT_DOUBLE_EQ(h.shells[5].coeff[0], 1.0);
 
+    // PySCF 2.15.1 gto.basis.load("def2-universal-jkfit", "Li"), 51 spherical functions.
+    const auto& li = tab[3].shells;
+    ASSERT_EQ(li.size(), 17u);
+    std::vector<int> counts(4);
+    for (const auto& shell : li)
+        ++counts.at(shell.l);
+    EXPECT_EQ(counts, (std::vector<int>{7, 5, 3, 2}));
+    EXPECT_DOUBLE_EQ(li[0].alpha.at(0), 188.5699865);
+    EXPECT_DOUBLE_EQ(li[0].coeff.at(3), .7351393391);
+    EXPECT_DOUBLE_EQ(li[9].coeff.at(0), -.0694324143);
+    EXPECT_DOUBLE_EQ(li[13].coeff.at(0), -.2156266973);
+    EXPECT_DOUBLE_EQ(li[16].alpha.at(0), .1731146);
+
     // C (Z=6): 25 shells; first s contraction head and the g tail.
     const auto& c = tab[6];
     ASSERT_EQ(c.shells.size(), 25u);
@@ -150,5 +163,5 @@ TEST(Def2Jkfit, TableSpiceCoverageAndUnsupportedRows)
             present.push_back(z);
         }
     }
-    EXPECT_EQ(present, (std::vector<int>{1, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 35, 53}));
+    EXPECT_EQ(present, (std::vector<int>{1, 3, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 35, 53}));
 }

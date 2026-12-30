@@ -3,6 +3,9 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/induced_dipole.h"
 #include "atomiverse/cpu/frame/point_dipole.h"
+#ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cpu/longrange/ewald_columns.h"
+#endif
 #ifdef ATV_HAS_HF
 #include "atomiverse/cpu/scf/npa_columns.h"
 #endif
@@ -125,7 +128,12 @@ void scale_columns(cpu::Frame& out, const PhysicalUnits& from, const PhysicalUni
             const bool moment = std::ranges::any_of(cpu::kPointMoments, matches) ||
                                 std::ranges::any_of(cpu::kAtomInducedDipole, matches);
             const bool torque = std::ranges::any_of(cpu::kPointTorques, matches);
-            if (block_name != "atoms" || (wire_id == kDynamicFieldId && !moment && !torque))
+#ifdef ATV_HAS_POTENTIALS
+            const bool ewald = std::ranges::any_of(cpu::kAtomEwald, matches);
+#else
+            constexpr bool ewald = false;
+#endif
+            if (block_name != "atoms" || (wire_id == kDynamicFieldId && !moment && !torque && !ewald))
             {
                 throw std::invalid_argument("Frame unit conversion: no units for floating column '" + block_name + "." +
                                             std::string(col.key) + "'");
@@ -133,7 +141,7 @@ void scale_columns(cpu::Frame& out, const PhysicalUnits& from, const PhysicalUni
             const auto unit = [&](const PhysicalUnits& profile) {
                 if (moment)
                     return profile.charge() * profile.length();
-                if (torque)
+                if (torque || ewald)
                     return profile.energy();
                 return units::field_unit(static_cast<AtomFieldId>(wire_id), profile);
             };

@@ -14,12 +14,12 @@ inline constexpr int dense_limit = 24;
 inline bool positive(double v) { return v > 0 && std::isfinite(v); }
 
 inline void validate_distance_parameters(const std::map<int, double>& targets, double scale, double max_step,
-                                         double tolerance, int projections, int trials)
+                                         double tolerance, int projections, int trials, bool has_angles = false)
 {
-    if (targets.empty() || !positive(scale) || !positive(max_step) || !positive(tolerance) || tolerance >= 1 ||
-        projections < 1 || trials < 1)
+    if ((targets.empty() && !has_angles) || !positive(scale) || !positive(max_step) || !positive(tolerance) ||
+        tolerance >= 1 || projections < 1 || trials < 1)
     {
-        throw std::invalid_argument("Supply distance targets, positive step bounds, fractional "
+        throw std::invalid_argument("Supply constraint targets, positive step bounds, fractional "
                                     "tolerance and iteration budgets");
     }
     for (auto [type, d] : targets)
@@ -36,7 +36,7 @@ inline DistanceGraph distance_graph(Frame& f, const std::map<int, double>& targe
                                     std::vector<Vec3>& coords)
 {
     if (!f.has_bonded())
-        throw std::invalid_argument("Add Frame bonds for the selected constraint types");
+        throw std::invalid_argument("Add Frame bonded topology for the selected constraint types");
     const int n = f.nlocal();
     auto* const fixed = mobile_count(f, false) ? f.span(kAtomFixed).data() : nullptr;
     mobile.resize(n);

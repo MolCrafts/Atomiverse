@@ -31,12 +31,28 @@ TorsionTerm = _cpp.TorsionTerm
 #: per dihedral type_id. Use an empty sequence for an unused type.
 Fourier = _cpp.DihedralFourier
 
+#: Guo–Thirumalai signed torsion with per-type energies A, B and C.
+Helix = _cpp.DihedralHelix
+
 #: Periodic linear or cubic energy and torque samples per type (rad, energy, energy/rad).
 #: For an empty torque row, linear mode uses centered differences on the uniform grid.
 #: Spline mode uses the negative derivative of the periodic energy spline.
 Table = _cpp.DihedralTable
 
-__all__ = ["Charmm", "CosineShiftExp", "CosineSquaredRestricted", "Fourier", "MultiHarmonic", "Table", "TorsionTerm"]
+#: Table weighted by both bends. K is dimensionless and both thresholds are in radians.
+TableCut = _cpp.DihedralTableCut
+
+__all__ = [
+    "Charmm",
+    "CosineShiftExp",
+    "CosineSquaredRestricted",
+    "Fourier",
+    "Helix",
+    "MultiHarmonic",
+    "Table",
+    "TableCut",
+    "TorsionTerm",
+]
 
 if hasattr(_cpp, "DihedralClass2"):
     Class2 = _cpp.DihedralClass2

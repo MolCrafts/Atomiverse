@@ -22,6 +22,7 @@
 #include "atomiverse/cpu/component/long_range_protocol.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/longrange/ewald.h"
+#include "atomiverse/cpu/longrange/ewald_columns.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/coul_long.h"
 
@@ -115,6 +116,63 @@ TEST(KSpaceEwald, LaunchTotalEnergyIsIndependentOfAlpha)
 TEST(KSpaceEwald, LaunchHonoursForceAndStressRequestsIndependently)
 {
     lr_test::expect_force_and_stress_requests_independent(cpu::KSpaceEwald{0.5, 1e-9});
+}
+
+TEST(KSpaceEwald, BuildLeavesSiteColumnsAbsentByDefault)
+{
+    cpu::Context runtime;
+    auto frame = make_plate_slab();
+    frame.box = cpu::Box(frame.box.cell(), {true, true, true});
+    cpu::KSpaceEwald solver(.3);
+    EXPECT_FALSE(solver.per_atom());
+    solver.build({runtime, frame});
+    for (const auto& key : cpu::kAtomEwald)
+        EXPECT_FALSE(frame.has(key.block, key.key));
+}
+
+TEST(KSpaceEwald, BuildRejectsIncompatibleSiteColumn)
+{
+    cpu::Context runtime;
+    auto frame = make_plate_slab();
+    frame.box = cpu::Box(frame.box.cell(), {true, true, true});
+    auto spec = cpu::kEwaldColumn;
+    spec.cols = 2;
+    frame.block("atoms").insert(cpu::kAtomEwald.front().key, spec);
+    cpu::KSpaceEwald solver(.3, 1e-6, true);
+    EXPECT_THROW(solver.build({runtime, frame}), std::invalid_argument);
+}
+
+TEST(KSpaceEwald, SetSlabFactorRejectsSiteOutput)
+{
+    cpu::KSpaceEwald solver(.3, 1e-6, true);
+    EXPECT_THROW(solver.set_slab_factor(3.), std::invalid_argument);
+}
+
+TEST(KSpaceEwald, LaunchOverwritesSitesWithOnlySelfAndBackgroundWhenNoModesFit)
+{
+    cpu::Context runtime;
+    cpu::Frame frame(1);
+    frame.box = cpu::Box::orthorhombic(1., 1., 1.);
+    frame.span(kAtom_charge)[0] = 2.;
+    frame.span(kAtom_fx)[0] = 7.;
+    frame.meta.get(kStress).fill(11.);
+    cpu::KSpaceEwald solver(.5, .25, true);
+    ASSERT_TRUE(solver.per_atom());
+    solver.build({runtime, frame});
+    for (const auto& key : cpu::kAtomEwald)
+        frame.span(key)[0] = 19.;
+    solver.launch({runtime, frame, 0, 0, false, false});
+    // q=Q=2, V=1, alpha=1/2 and Coulomb constant 1 in reduced units.
+    EXPECT_NEAR(frame.span(cpu::kAtomEwald[0])[0], -2 / std::sqrt(units::pi) - 8 * units::pi, 1e-12);
+    for (int d = 1; d <= 6; ++d)
+        EXPECT_DOUBLE_EQ(frame.span(cpu::kAtomEwald[d])[0], 0.);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], 7.);
+    EXPECT_DOUBLE_EQ(frame.meta.get(kStress)[0], 11.);
+}
+
+TEST(KSpaceEwald, LaunchKeepsRequestsIndependentWithSiteOutput)
+{
+    lr_test::expect_force_and_stress_requests_independent(cpu::KSpaceEwald{.5, 1e-9, true});
 }
 
 // ── launch: slab ─────────────────────────────────────────────────────────
