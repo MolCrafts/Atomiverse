@@ -365,7 +365,9 @@ ATV_CALL("casci", waters, 8, {
 // calls with PySCF 2.15.1 DFCASCI. Each uses a fresh MINAO RHF, DIIS 8 from cycle 1,
 // no damping and one CAS(4e,4o) root. On 36 waters (108 atoms), AMD EPYC 9655,
 // one thread, best of five alternating calls per comparison (seconds):
-// Native 43.728 vs PySCF 85.990. Separate Python run 38.494 vs PySCF 93.598.
+// Native 35.712 vs PySCF 80.257. Same protocol, Python CASCI(rhf).calc_energy(frame, 6, 6)
+// on 176 H in 6-31G, 32.128 vs PySCF 87.508. For zero-based i, positions in Å are
+// (2.63 floor(i/2) + (i mod 2)(0.755 + 0.024 sin(1.49i)), 0.047 sin(0.49i), 0.032 cos(1.14i)).
 ATV_CALL(
     "df-casci", waters, 16,
     {
