@@ -514,16 +514,18 @@ class MdHandle
         require_configurable_("set_observer");
         constexpr bool solver_observer =
             std::is_same_v<Observer, cpu::ChargeChargeAutocorr> || std::is_same_v<Observer, cpu::ElastanceObserver>;
-        if constexpr (std::is_same_v<Observer, cpu::md::ConstPotBO> ||
+        if constexpr (std::is_same_v<Observer, cpu::md::QEq> || std::is_same_v<Observer, cpu::md::ConstPotBO> ||
                       std::is_same_v<Observer, cpu::md::DipoleElectrodeJoint>)
         {
             if (electrode_solver_)
-                throw std::invalid_argument("MD already has a ConstPotBO or joint charge solver");
+                throw std::invalid_argument("MD already has a charge solver (QEq, ConstPotBO or joint charge solver)");
             if (!attached_solvers_.insert(&observer).second)
-                throw std::invalid_argument("electrode solver already attached to another MD driver");
+                throw std::invalid_argument("charge solver already attached to another MD driver");
             electrode_solver_ = &observer;
             if constexpr (std::is_same_v<Observer, cpu::md::DipoleElectrodeJoint>)
                 charge_reader_ = "DipoleElectrodeJoint";
+            if constexpr (std::is_same_v<Observer, cpu::md::QEq>)
+                charge_reader_ = "QEq";
             unmirrored_coulomb_ = true;
         }
         else if constexpr (std::is_same_v<Observer, cpu::ElectrodeChargeObserver>)
@@ -2473,6 +2475,7 @@ void bind_md(nb::module_& m)
         .def("set_observer", &MdHandle::set_local_observer_<PotentialProfile>, nb::arg("comp"), nb::keep_alive<1, 2>(),
              "Borrow a planar potential profile for local MD.")
         .def("set_observer", &MdHandle::set_local_observer_<Joint>, nb::arg("comp"), nb::keep_alive<1, 2>())
+        .def("set_observer", &MdHandle::set_local_observer_<cpu::md::QEq>, nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_observer", &MdHandle::set_local_observer_<BO>, nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_observer", &MdHandle::set_local_observer_<Corr>, nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_observer", &MdHandle::set_local_observer_<Cap>, nb::arg("comp"), nb::keep_alive<1, 2>())
