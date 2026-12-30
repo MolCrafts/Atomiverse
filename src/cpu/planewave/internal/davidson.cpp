@@ -16,6 +16,7 @@
 #include <complex>
 #include <cstring>
 #include <fftw3.h>
+#include <functional>
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -581,6 +582,24 @@ void precondition(std::span<const AccReal> kinetic, const Complex* residual, Acc
     }
 }
 
+// The density matrix is Ψ F Ψ†. With the last filling F held fixed,
+// ||(HΨ − ΨΛ) F||²_F = Σ f_b² ||r_b||² measures the residual of the
+// columns contributing to the next density, even for signed occupations.
+// A fixed filling (or an entirely empty channel) keeps the block norm.
+AccReal trial_residual2(std::span<const AccReal> norms2, std::span<const AccReal> occupations)
+{
+    if (!occupations.empty() && occupations.size() != norms2.size())
+    {
+        throw std::invalid_argument("PW Davidson: expected one trial occupation per band");
+    }
+    if (std::ranges::all_of(occupations, [](AccReal f) { return f == 0; }))
+    {
+        return std::accumulate(norms2.begin(), norms2.end(), AccReal{});
+    }
+    return std::inner_product(norms2.begin(), norms2.end(), occupations.begin(), AccReal{}, std::plus<>{},
+                              [](AccReal r2, AccReal f) { return r2 * f * f; });
+}
+
 void normalize(Complex* v, int ng)
 {
     AccReal norm2 = 0;
@@ -756,7 +775,7 @@ void DavidsonSolver::expand_orbitals_(PWWorkspace& ws)
 }
 
 void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* seeds, bool predict,
-                          ProjectorPanel* panel, bool converge_trial)
+                          ProjectorPanel* panel, bool converge_trial, std::span<const AccReal> occupations)
 {
     const int ng = ws.n_g;
     const int nb = n_bands_;
@@ -825,27 +844,22 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             if (warm && converge_trial && worst > kPoorWarmStart2)
                 break;
         }
-        // For a near-stationary predictor take a single block Davidson
-        // correction. The augmented space contains the old Ritz space,
-        // so each ordered Ritz value can only decrease (min-max). The
-        // residual need not decrease, especially near a crossing of
-        // virtual bands. Chasing it to convergence here would solve the
-        // wrong potential. Acceptance still requires independent seeds.
-        // For a poor start require progress in the whole residual block
-        // within two corrections before trusting the predictor.
-        if (warm && !converge_trial)
+        // Only a density predictor may stop on progress in the occupied
+        // block. Acceptance still requires independent seeds and the
+        // worst-band test above, including every virtual band.
+        if (warm && !converge_trial && idavid <= 2)
         {
-            const auto block2 = std::accumulate(residual_norm2_.begin(), residual_norm2_.end(), AccReal{});
+            const auto block2 = trial_residual2(residual_norm2_, occupations);
             if (idavid == 0)
             {
                 initial_block2 = block2;
             }
-            else if (initial_worst <= kPoorWarmStart2 || block2 < initial_block2)
+            else if (block2 < initial_block2)
             {
                 reseed = false;
                 break;
             }
-            else if (idavid == 2)
+            else if (idavid == 2 && initial_worst > kPoorWarmStart2)
             {
                 break;
             }

@@ -88,8 +88,10 @@ class DavidsonSolver
     /// @param panel Prepacked operator for the current SCF k-point.
     /// @param converge_trial Require the scheduled residual even on a warm
     /// fixed-occupation trial, where all bands contribute to the density.
+    /// @param occupations Previous smeared filling of this spin and k-point,
+    /// used only to judge trial progress. Empty for uniform weights.
     void step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* seeds = nullptr, bool predict = false,
-              ProjectorPanel* panel = nullptr, bool converge_trial = false);
+              ProjectorPanel* panel = nullptr, bool converge_trial = false, std::span<const AccReal> occupations = {});
 
   private:
     struct Start

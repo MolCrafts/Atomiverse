@@ -438,7 +438,10 @@ void PW::ScfRun::smeared_spin()
 
                     const auto sk = s * n_k + ik;
                     std::swap(band_ws.wfc, wfc_sk[sk]);
-                    pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik]);
+                    const auto previous =
+                        trial_only ? std::span<const AccReal>(pw.result_.scf_occupations).subspan(sk * n_bs, n_bs)
+                                   : std::span<const AccReal>{};
+                    pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik], false, previous);
                     evals_sk[sk].assign(band_ws.eigenvalues.begin(), band_ws.eigenvalues.end());
                     if (static_cast<int>(evals_sk[sk].size()) > n_bs)
                         evals_sk[sk].resize(static_cast<std::size_t>(n_bs));
@@ -616,7 +619,7 @@ void PW::ScfRun::smeared()
                 // Swap the stored orbitals in and out instead of copying.
                 auto& orbitals = wfc_k[ik];
                 std::swap(band_ws.wfc, orbitals);
-                pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik]);
+                pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik], false, bands.occupation_row(ik));
                 std::swap(band_ws.wfc, orbitals);
 
                 bands.store(ik, {band_ws.eigenvalues.data(), band_ws.eigenvalues.size()}, n_bands);
