@@ -42,9 +42,10 @@ TEST(PwSetup, TranslationPeriodsRespectSpeciesAndWrappedSkewCoordinates)
     frame.box.set_cell(cell);
     for (int i = 0; i < 6; ++i)
     {
-        frame.span(kAtom_x)[i] = static_cast<StorageReal>(2 * (i % 3) + .5 * (i / 3) - (i == 1 ? 6 : 0));
+        const int layer = i / 3;
+        frame.span(kAtom_x)[i] = static_cast<StorageReal>(2 * (i % 3) + .5 * layer - (i == 1 ? 6 : 0));
         frame.span(kAtom_y)[i] = 1;
-        frame.span(kAtom_z)[i] = static_cast<StorageReal>(2 * (i / 3));
+        frame.span(kAtom_z)[i] = static_cast<StorageReal>(2 * layer);
     }
     std::array<std::size_t, 6> species{};
     std::vector<int> rows;
