@@ -27,7 +27,7 @@ ATV_PERF_CASE(s, {"semiempirical.gfn2-field-cpu",
     auto frame = nddo_water::water_cluster(s.size(448));
     const BigInt calls = s.steps(1);
     cpu::semiempirical::GFN2 method;
-    method.set_external_field({0.001, 0, 0});
+    method.set_electric_field({0.001, 0, 0});
     method.set_max_iter(250);
     method.set_convergence(1e-8);
     auto run = [&] { method.calc_forces(frame); };

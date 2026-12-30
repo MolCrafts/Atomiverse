@@ -175,8 +175,8 @@
 ::: ATV::cpu::semiempirical::GFN1::last_occupations
 ::: ATV::cpu::semiempirical::GFN1::last_scc_residual
 ::: ATV::cpu::semiempirical::GFN2
-::: ATV::cpu::semiempirical::GFN2::external_field
-::: ATV::cpu::semiempirical::GFN2::set_external_field
+::: ATV::cpu::semiempirical::GFN2::electric_field
+::: ATV::cpu::semiempirical::GFN2::set_electric_field
 ::: ATV::cpu::semiempirical::IPEA
 ::: ATV::cpu::semiempirical::RM1
 ::: ATV::cpu::xc::evaluate_xc

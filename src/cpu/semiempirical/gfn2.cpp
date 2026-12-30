@@ -539,13 +539,13 @@ bool is_finite(double x) { return std::isfinite(x); }
 
 } // namespace
 
-void GFN2::set_external_field(const std::array<double, 3>& field)
+void GFN2::set_electric_field(const std::array<double, 3>& field)
 {
     if (!std::ranges::all_of(field, is_finite))
-        throw std::invalid_argument("GFN2: external field components must be finite");
-    if (field == external_field_)
+        throw std::invalid_argument("GFN2: electric field components must be finite");
+    if (field == electric_field_)
         return;
-    external_field_ = field;
+    electric_field_ = field;
     clear_results_();
     mutable_scc_iterations_() = 0;
     scc_residual_ = 0;
@@ -1055,7 +1055,7 @@ scf::D4Result GFN2::Evaluation::d4_of(const Moments& q, double s9)
 /// then give +F·⟨i|r|j⟩ without another integral matrix.
 double GFN2::Evaluation::add_field(const Moments& q)
 {
-    const auto& field = m.external_field_;
+    const auto& field = m.electric_field_;
     if (field == std::array<double, 3>{})
         return 0.0;
 
@@ -1599,7 +1599,7 @@ std::vector<Grad3> GFN2::Evaluation::gradient()
     for (int a = 0; a < n_at; ++a)
     {
         for (int k = 0; k < 3; ++k)
-            g[U(a)][U(k)] -= d4.forces[U(a)][U(k)] + mom.q[U(a)] * m.external_field_[U(k)];
+            g[U(a)][U(k)] -= d4.forces[U(a)][U(k)] + mom.q[U(a)] * m.electric_field_[U(k)];
     }
 
     return std::move(g);

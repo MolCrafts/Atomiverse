@@ -51,11 +51,11 @@ class GFN2 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     /// @brief Replace the static electric field relative to the input coordinate origin.
     /// @param field Finite Cartesian components [Eh/(e·Bohr)]. Zero removes the field.
     /// @throws std::invalid_argument if any component is nonfinite.
-    void set_external_field(const std::array<double, 3>& field);
+    void set_electric_field(const std::array<double, 3>& field);
 
     /// @brief Uniform electric field in the laboratory frame.
     /// @return Cartesian components [Eh/(e·Bohr)], initially zero.
-    [[nodiscard]] const std::array<double, 3>& external_field() const { return external_field_; }
+    [[nodiscard]] const std::array<double, 3>& electric_field() const { return electric_field_; }
 
     [[nodiscard]] std::string name() const override { return "gfn2"; }
 
@@ -91,7 +91,7 @@ class GFN2 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     std::vector<double> dn_in_, dn_, vsh_, vq_, dEdq_d4_, packed_;
     double scc_residual_ = 0;
     int charge_;
-    std::array<double, 3> external_field_{};
+    std::array<double, 3> electric_field_{};
 };
 
 } // namespace ATV::cpu::semiempirical

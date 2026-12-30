@@ -963,15 +963,15 @@ _GFN2_WATER = np.array([[0.0, 0.0, 0.0], [0.96, 0.0, 0.0], [-0.24, 0.93, 0.10]])
         ),
     ],
 )
-def test_gfn2_external_field(field, shift, charges, forces):
+def test_gfn2_electric_field(field, shift, charges, forces):
     method = atv.semiempirical.GFN2()
     method.set_convergence(1e-8)
     method.set_max_iter(250)
     method.calc_energy(_make_water_frame(_GFN2_WATER, _BOX_FORCE))
     e0 = method.last_energy()
     assert e0 == pytest.approx(-137.97132301792504, abs=1e-4, rel=0)
-    method.set_external_field(field)
-    np.testing.assert_array_equal(method.external_field, field)
+    method.set_electric_field(field)
+    np.testing.assert_array_equal(method.electric_field, field)
     frame = _make_water_frame(_GFN2_WATER, _BOX_FORCE)
     result = method.calc_energy(frame)
     energy = method.last_energy()
@@ -988,15 +988,15 @@ def test_gfn2_external_field(field, shift, charges, forces):
         np.testing.assert_array_equal(frame["atoms"][key], actual[:, k])
 
 
-def test_gfn2_external_field_reset():
+def test_gfn2_electric_field_reset():
     method = atv.semiempirical.GFN2()
     forces = method.calc_forces(_make_water_frame(_GFN2_WATER, _BOX_FORCE))
     energy = method.last_energy()
     charges = method.last_charges()
-    method.set_external_field((0.001, 0, 0))
+    method.set_electric_field((0.001, 0, 0))
     method.calc_energy(_make_water_frame(_GFN2_WATER, _BOX_FORCE))
     assert method.last_energy() != energy
-    method.set_external_field((0, 0, 0))
+    method.set_electric_field((0, 0, 0))
     assert math.isnan(method.last_energy())
     assert method.last_charges().size == 0
     assert method.last_scc_iterations() == 0
@@ -1006,11 +1006,11 @@ def test_gfn2_external_field_reset():
     assert method.last_energy() == energy
 
 
-def test_gfn2_external_field_uses_input_origin():
+def test_gfn2_electric_field_uses_input_origin():
     # Translating a charge Q by t in a uniform field changes E by -Q F·t.
     method = atv.semiempirical.GFN2(charge=2)
     method.set_max_iter(250)
-    method.set_external_field((0, 0, 0.001))
+    method.set_electric_field((0, 0, 0.001))
     method.calc_energy(_make_water_frame(_GFN2_WATER, _BOX_FORCE))
     energy = method.last_energy()
     moved = _make_water_frame(_GFN2_WATER + np.array([0, 0, 1]), _BOX_FORCE)

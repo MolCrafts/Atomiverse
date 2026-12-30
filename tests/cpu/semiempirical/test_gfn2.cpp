@@ -16,31 +16,31 @@ using namespace ATV::cpu::semiempirical;
 
 namespace qm = atv_test::semiempirical;
 
-TEST(GFN2, ExternalFieldDefaultsToZero)
+TEST(GFN2, ElectricFieldDefaultsToZero)
 {
     const GFN2 method;
-    EXPECT_EQ(method.external_field(), (std::array<double, 3>{}));
+    EXPECT_EQ(method.electric_field(), (std::array<double, 3>{}));
 }
 
-TEST(GFN2, SetExternalFieldReplacesAllComponents)
+TEST(GFN2, SetElectricFieldReplacesAllComponents)
 {
     GFN2 method;
     const std::array<double, 3> field{0.001, -0.002, 0.003};
-    method.set_external_field(field);
-    EXPECT_EQ(method.external_field(), field);
-    method.set_external_field({});
-    EXPECT_EQ(method.external_field(), (std::array<double, 3>{}));
+    method.set_electric_field(field);
+    EXPECT_EQ(method.electric_field(), field);
+    method.set_electric_field({});
+    EXPECT_EQ(method.electric_field(), (std::array<double, 3>{}));
 }
 
-TEST(GFN2, SetExternalFieldRejectsNonfiniteComponentsWithoutMutation)
+TEST(GFN2, SetElectricFieldRejectsNonfiniteComponentsWithoutMutation)
 {
     GFN2 method;
     const std::array<double, 3> field{0.001, 0, 0};
-    method.set_external_field(field);
+    method.set_electric_field(field);
     for (double value : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
     {
-        EXPECT_THROW(method.set_external_field({0, 0, value}), std::invalid_argument);
-        EXPECT_EQ(method.external_field(), field);
+        EXPECT_THROW(method.set_electric_field({0, 0, value}), std::invalid_argument);
+        EXPECT_EQ(method.electric_field(), field);
     }
 }
 

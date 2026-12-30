@@ -82,11 +82,11 @@ the method's last results and SCC diagnostics.
 
 ```python
 method.set_max_iter(250)
-method.set_external_field((0.001, 0.0, 0.0))
+method.set_electric_field((0.001, 0.0, 0.0))
 forces_in_field = method.calc_forces(frame)
 energy_in_field = method.last_energy()
-print(method.external_field, forces_in_field)
-method.set_external_field((0.0, 0.0, 0.0))
+print(method.electric_field, forces_in_field)
+method.set_electric_field((0.0, 0.0, 0.0))
 method.calc_energy(frame)
 print("Relaxed energy shift (eV)", energy_in_field - method.last_energy())
 ```

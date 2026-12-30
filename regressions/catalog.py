@@ -284,7 +284,7 @@ def rhf_sto3g():
 
 def gfn2_field():
     method = atv.semiempirical.GFN2()
-    method.set_external_field((0.001, -0.001, 0.0005))
+    method.set_electric_field((0.001, -0.001, 0.0005))
     return method
 
 

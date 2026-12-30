@@ -334,10 +334,10 @@ void bind_semiempirical(nb::module_& m)
     nb::class_<GFN2, cpu::Component> gfn2(m, "GFN2", "Closed-shell molecular GFN2-xTB for H/C/N/O/F.");
     gfn2.def(nb::init<int>(), nb::arg("charge") = 0)
         .def_prop_ro("charge", &GFN2::charge, "Net molecular charge [e].")
-        .def("set_external_field", &GFN2::set_external_field, nb::arg("field"),
+        .def("set_electric_field", &GFN2::set_electric_field, nb::arg("field"),
              "Replace the static Cartesian electric field [Eh/(e·Bohr)] at the input coordinate origin. "
              "Pass (0, 0, 0) to remove it.")
-        .def_prop_ro("external_field", &GFN2::external_field, "Uniform electric field [Eh/(e·Bohr)], initially zero.");
+        .def_prop_ro("electric_field", &GFN2::electric_field, "Uniform electric field [Eh/(e·Bohr)], initially zero.");
     bind_scc_controls(gfn2);
     bind_entries(gfn2);
     bind_last_results(gfn2);
