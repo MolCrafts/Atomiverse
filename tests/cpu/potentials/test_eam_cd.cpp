@@ -34,6 +34,76 @@ void launch(EAM& term, cpu::Frame& frame, bool forces, bool stress)
     list.destroy({ctx, frame});
 }
 
+TEST(EAM, LaunchConcentrationWeightsMixedPeriodicSitesBySpecies)
+{
+    std::ifstream file(atv_test::data_path("synthetic.cdeam"));
+    ASSERT_TRUE(file);
+    const std::string text{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    EAM term(text, {{26, "Fe"}, {24, "Cr"}}, "cdeam");
+    constexpr double xyz[5][3] = {
+        {1.1, 7.1, 8.2}, {4.25, 7.84, 8.82}, {14.64, 6.31, 8.58}, {1.42, 9.42, 9.61}, {1.92, 7.62, 5.68}};
+    // LAMMPS 22 Jul 2025 update 4, metal, periodic 16 A cube, pair_style eam/cd,
+    // pair_coeff * * synthetic.cdeam Fe Cr, neighbor 0.3 bin, run 0 for each decoration.
+    // pe = evdwl, gather_atoms('f') by ID, pressure NULL pair * volume / 1.6021765e6.
+    struct Reference
+    {
+        int species[5];
+        double energy;
+        double forces[5][3];
+        double stress[6];
+    };
+    constexpr Reference cases[] = {
+        {{26, 24, 24, 26, 24},
+         -1.159003934821261,
+         {{0.15757648165941499, -0.11514207879617674, -0.028005940090884557},
+          {-0.3098025709265595, 0.05387521350839229, -0.1288432535012412},
+          {0.10983215878732872, 0.14624747509121577, -0.050175250997668494},
+          {0.056958032785436236, -0.13658792229482902, -0.15867215382672134},
+          {-0.014564102305620486, 0.0516073124913977, 0.3656965984165156}},
+         {-1.23978120243476, -0.36571602455432667, -1.24423257745518, -0.19145200506435456, -0.03332900959765325,
+          -0.2336627250041653}},
+        {{24, 26, 24, 26, 26},
+         -1.2972894592927977,
+         {{0.2757410581810656, 0.06730122755296838, 0.010176747611705918},
+          {-0.39354757865778883, 0.034846793574216925, -0.1705191121423792},
+          {0.08690705691651282, 0.1391805037823844, -0.03541511883028868},
+          {0.028674709165441598, -0.27661288870004974, -0.2266860325577928},
+          {0.0022247543947688103, 0.03528436379048007, 0.42244351591875473}},
+         {-1.4424660272500045, -0.7075600033562293, -1.5033645607055346, -0.29219958562170484, -0.17614985829109941,
+          -0.40444716636575945}},
+    };
+    for (const auto& ref : cases)
+    {
+        for (bool reverse : {false, true})
+        {
+            cpu::Frame f(5);
+            f.box = cpu::Box::cubic(16);
+            for (int i = 0; i < 5; ++i)
+            {
+                const int site = reverse ? 4 - i : i;
+                f.span(kAtom_tag)[i] = site + 1;
+                f.span(kAtom_atomic_number)[i] = ref.species[site];
+                f.span(kAtom_type)[i] = (ref.species[site] == 26) == reverse;
+                f.span(kAtom_x)[i] = xyz[site][0];
+                f.span(kAtom_y)[i] = xyz[site][1];
+                f.span(kAtom_z)[i] = xyz[site][2];
+            }
+            launch(term, f, true, true);
+            EXPECT_NEAR(f.meta.get(kEnergy), ref.energy, 1e-8 * std::abs(ref.energy));
+            EXPECT_DOUBLE_EQ(f.meta.get(kEnergyPair), f.meta.get(kEnergy));
+            for (int i = 0; i < 5; ++i)
+            {
+                const auto& force = ref.forces[f.span(kAtom_tag)[i] - 1];
+                EXPECT_NEAR(f.span(kAtom_fx)[i], force[0], 1e-8 * std::abs(force[0]));
+                EXPECT_NEAR(f.span(kAtom_fy)[i], force[1], 1e-8 * std::abs(force[1]));
+                EXPECT_NEAR(f.span(kAtom_fz)[i], force[2], 1e-8 * std::abs(force[2]));
+            }
+            for (int k = 0; k < 6; ++k)
+                EXPECT_NEAR(f.meta.get(kStress)[k], ref.stress[k], 1e-8 * std::abs(ref.stress[k]));
+        }
+    }
+}
+
 TEST(EAM, LaunchConcentrationDimerAcrossBoxForIndependentRequests)
 {
     std::ifstream file(atv_test::data_path("synthetic.cdeam"));
