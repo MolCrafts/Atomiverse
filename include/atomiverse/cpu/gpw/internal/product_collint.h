@@ -18,6 +18,9 @@
 namespace ATV::cpu::gpw::internal
 {
 
+/// Prepare all fixed windows through radius [Bohr] and this worker's polynomial scratch.
+void prepare_collint(const UniformGrid& grid, double radius);
+
 /// Upper root of |c| r^l exp(-alpha r²) = eps, or zero below threshold.
 double gaussian_tail_radius(double c, double alpha, int l, double eps);
 /// Fixed support of all angular products in a primitive pair.

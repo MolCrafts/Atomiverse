@@ -593,6 +593,9 @@ CollintTask expand_batch(const std::vector<PrimRef>& prims, const ProductBatch& 
     return task;
 }
 
+// Integrals of one group, shared across the levels visited by this worker.
+thread_local std::vector<double> group_integrals;
+
 /// Window that all angular products of a batch share.
 double shared_radius(const std::vector<PrimRef>& prims, const ProductBatch& batch, const GridProduct& product,
                      double eps)
@@ -661,12 +664,18 @@ ProductSet build_products(const MultiGrid& mg, const std::vector<GridBasisFuncti
         auto& tasks = ps.tasks_by_level[level];
         products.reserve(count);
         tasks.reserve(batches.size());
+        double max_radius = 0;
+        int max_group = 0;
         for (const ProductBatch& batch : batches)
         {
             const int cell = cell_of.at(batch.t);
             CollintTask task = expand_batch(ps.prims, batch, cell, periodic || mt_wrap_products, products);
             if (screen_orbitals)
+            {
                 task.radius = shared_radius(ps.prims, batch, products[task.beg], eps);
+                max_radius = std::max(max_radius, task.radius);
+                max_group = std::max(max_group, task.end - task.beg);
+            }
             if (screen_orbitals && periodic)
             {
                 // The reverse pair in image -t is a translated copy: one
@@ -681,6 +690,14 @@ ProductSet build_products(const MultiGrid& mg, const std::vector<GridBasisFuncti
                 }
             }
             tasks.push_back(task);
+        }
+        if (max_group > 0)
+        {
+#pragma omp parallel
+            {
+                internal::prepare_collint(mg.levels[level], max_radius);
+                group_integrals.reserve(static_cast<std::size_t>(max_group));
+            }
         }
     }
     return ps;
@@ -930,7 +947,7 @@ std::vector<double> integrate_products(const UniformGrid& grid, const std::vecto
     for (long c = 0; c < nc; ++c)
     {
         double* Vloc = g_ks_scatter.chunk(c);
-        static thread_local std::vector<double> gacc;
+        auto& gacc = group_integrals;
         const long glo = range.begin(c);
         const long ghi = range.end(c);
         for (long g = glo; g < ghi; ++g)
