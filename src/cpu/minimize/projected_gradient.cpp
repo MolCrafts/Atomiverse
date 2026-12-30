@@ -77,8 +77,10 @@ void ProjectedGradient::build(const BuildContext& ctx)
     }
     internal::declare_distance_outputs(f);
     if (!angle_targets_.empty() && !f.has(kAngleReaction.block, kAngleReaction.key))
+    {
         f.block(kAngleReaction.block)
             .insert(kAngleReaction.key, {ColDType::Acc, 3, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    }
 }
 
 namespace
@@ -121,10 +123,12 @@ bool ProjectedGradient::solve(std::span<Edge> edges)
                 double v = 0;
                 gradients(a, [&](int u, const Vec3& ga) {
                     if (mobile_[u])
+                    {
                         gradients(b, [&](int w, const Vec3& gb) {
                             if (u == w)
                                 v += dot(ga, gb);
                         });
+                    }
                 });
                 for (int k = 0; k < j; ++k)
                     v = std::fma(-L[i][k], L[j][k], v);
@@ -286,8 +290,10 @@ bool ProjectedGradient::project_group(std::span<Edge> group, const Box& box, boo
 bool ProjectedGradient::project(const Box& box, bool tangent)
 {
     if (!tangent)
+    {
         for (auto& v : x_)
             store(v);
+    }
     const int count = static_cast<int>(ends_.size());
     int failed = count;
     bool ok = true;
@@ -419,8 +425,10 @@ void ProjectedGradient::setup_output(const LaunchContext& ctx)
     {
         const auto angle = f.span(kAngleReaction);
         for (int i = 0; i < f.nlocal(); ++i)
+        {
             for (int d = 0; d < 3; ++d)
                 angle(i, d) = work_[i][d];
+        }
     }
     slope_ = max_force_ = 0;
     for (int i = 0; i < f.nlocal(); ++i)

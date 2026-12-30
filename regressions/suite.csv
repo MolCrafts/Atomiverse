@@ -101,6 +101,7 @@ semiempirical.td-dftb-kpoints,semiempirical/td-dftb
 potentials.bond-squared-distance,force-fields/harmonic-bond-in-squared-distance
 potentials.daim,electrodes/aim-daim
 scf.rhf-cdiis,hartree-fock/diis
+minimizer.constrained-angle,optimization/constrained-opt
 minimizer.fletcher-reeves,optimization/fletcher-reeves-cg
 minimizer.lbfgs,optimization/l-bfgs
 minimizer.polak-ribiere,optimization/polak-ribière-cg
