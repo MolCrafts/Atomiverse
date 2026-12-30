@@ -321,16 +321,28 @@ from step 1, SCF thresholds 1e-11 and 1e-8, and response tolerance 1e-12.
 For both methods, time PySCF's Krylov solver on the stacked response vectors,
 including residual refinement to the same tolerance. The unrefined UHF result
 violated translation invariance by 1.3e-5 Ha/Bohr².
-On four AMD EPYC 9655 threads, the best native and PySCF times were
-0.63814 s and 2.87867 s for RHF (6 atoms), and 6.33792 s and 15.4533 s
-for UHF (8 atoms). The one-minute load average ranged from 147 to 332.
+On four AMD EPYC 9655 threads, the best native and PySCF times for RHF
+(6 atoms) were 0.63814 s and 2.87867 s at one-minute loads of 147 to 332.
 
 With the same settings and four active threads, five alternating fresh
 Python calls to `atv.scf.RHFHessian(ref).run(frame)` and the corresponding
 PySCF SCF and Hessian kernels gave best times of 67.9283 s and 72.0926 s
-for six waters (18 atoms). For `atv.scf.UHFHessian(ref).run(frame)` with
-OH and three waters (11 atoms), the best times were 27.1657 s and 41.8628 s.
-The one-minute load average ranged from 121 to 204 across these trials.
+for six waters (18 atoms) at one-minute loads of 121 to 204.
+
+For UHF, alternate fresh `atv.scf.UHFHessian(ref).run(frame)`, PySCF 2.15.1
+UHF and Hessian kernels, and one native sample per round. Use one warm-up
+round and the best of five measured rounds on four AMD EPYC 9655 threads
+with single-threaded BLAS. Include SCF and batched Krylov refinement to
+a residual norm of 1e-12 in each comparison.
+
+- `atv_perf run --case scf.uhf-hessian-svp-cpu --size 2 --threads 4 --warmup 0 --repeats 1 --json -`
+  uses the def2-SVP settings above (8 atoms). Native, Python and PySCF took
+  1.41335 s, 2.24248 s and 11.7935 s at one-minute loads of 93 to 214.
+- `atv_perf run --case scf.uhf-hessian-sto3g-cpu --size 10 --threads 4 --warmup 0 --repeats 1 --json -`
+  adds ten waters around OH (32 atoms). Use Cartesian STO-3G, MINAO,
+  DIIS history 8 from step 1, zero damping, SCF thresholds of 1e-12 Ha
+  and 1e-10, and at most 200 cycles. Native, Python and PySCF took
+  9.55478 s, 11.4006 s and 64.1876 s at one-minute loads of 39 to 187.
 
 For `scf.gcp`, time Python `Evaluate.run(frame)` with `GCP.Method.HF3c`
 and `NeighborList(60, 0.3)` in electron units on an isolated 180 × 180
