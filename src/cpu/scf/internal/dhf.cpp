@@ -1,9 +1,9 @@
 /// @file cpu/scf/internal/dhf.cpp
 /// @brief Dirac–Hartree–Fock for l ≤ 1.
 ///
-/// The j-coefficients are tabulated for l = 0 and l = 1. (SS|SS) is omitted: on
-/// H2 it changes the total by ~1e-11 Ha. No Gaunt or Breit term. This
-/// translation unit does not decide convergence.
+/// Point and Gaussian nuclei use (LL|LL), (SS|LL) and (SS|SS) by default.
+/// Disabling (SS|SS) omits it without a correction. Gaunt and Breit terms
+/// are excluded. The driver judges convergence.
 
 #include "atomiverse/cpu/scf/internal/dhf.h"
 
@@ -77,21 +77,26 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::ma
     jk = std::make_unique<DhfJK>(pack.view(), std::move(u), with_ssss);
 }
 
-void DhfCycle::fock()
+double DhfCycle::build_fock(const ComplexMatrix& density_matrix)
 {
-    const auto& [j, k] = jk->compute(P);
+    const auto& [j, k] = jk->compute(density_matrix);
     // A long naive trace can lose more than the energy gate between
     // successive iterates. Hermiticity makes P_ji = conj(P_ij).
     EnergySum total;
     total.add(v_nuc);
-    for (std::size_t i = 0; i < P.size(); ++i)
+    for (std::size_t i = 0; i < density_matrix.size(); ++i)
     {
         const auto v = j.data()[i] - k.data()[i];
-        total.add(std::real((H.data()[i] + .5 * v) * std::conj(P.data()[i])));
+        total.add(std::real((H.data()[i] + .5 * v) * std::conj(density_matrix.data()[i])));
         F.data()[i] = H.data()[i] + v;
     }
-    energy_ = total.value();
     hermitize(F);
+    return total.value();
+}
+
+void DhfCycle::fock()
+{
+    energy_ = build_fock(P);
     // Both the residual and the following CDIIS step need F Cocc.
     spinor_product(f_occ, F, occupied);
     if (measure_gradient)

@@ -27,6 +27,7 @@
 #include "atomiverse/cpu/observe/lowdin.h"
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/counterpoise.h"
+#include "atomiverse/cpu/scf/dhf.h"
 #include "atomiverse/cpu/scf/dmet.h"
 #include "atomiverse/cpu/scf/g0w0.h"
 #include "atomiverse/cpu/scf/gf2.h"
@@ -384,6 +385,39 @@ double measure(Session& s, auto molecule, int size, const auto& call, void (*che
     static_assert(true)
 
 // Hartree-Fock and its options
+ATV_PERF_CASE(s, {"scf.dhf-point-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Dirac–Coulomb energy of a 6-31G HF chain with point nuclei",
+                  {"hf-chain"},
+                  0.03,
+                  1e-4})
+{
+    measure(
+        s,
+        [](int count) {
+            Frame frame(2 * count);
+            for (int i = 0; i < 2 * count; ++i)
+            {
+                frame.span(kAtom_atomic_number)[i] = i % 2 ? 1 : 9;
+                frame.span(kAtom_x)[i] = 7.5 * (i / 2) * units::kBohrInAngstrom;
+                frame.span(kAtom_y)[i] = 0.;
+                frame.span(kAtom_z)[i] = 1.73 * (i % 2) * units::kBohrInAngstrom;
+            }
+            return frame;
+        },
+        10,
+        [](Frame& frame, bool) {
+            DHF method{BasisSet::Pople631G, 0, 1e-11, 200, {}, 1e-8};
+            return method.calc_energy(frame).energy_ha;
+        },
+        [](Session& session, int count, double value) {
+            if (count == 10)
+                session.check_oracle("energy", value, -1000.721272551297, 1e-8, 0., "Ha",
+                                     "PySCF 2.15.1 full Dirac–Coulomb, full metric at 1e-9, core guess");
+        });
+}
+
 ATV_CALL("hf-damping", waters, 16, {
     auto hf = rhf();
     hf.set_damping(0.2);

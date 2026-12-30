@@ -70,34 +70,23 @@ if has_domain("hf"):
         with pytest.raises(RuntimeError, match="did not converge"):
             method.calc_energy(hcl)
 
-    # PySCF 2.15.1 DHF/6-31G, neutral point nuclei, Bohr. kernel(dm0=init_guess_by_1e()),
-    # full metric (1e-9), with_ssss=True, conv_check=False, tol=1e-11, grad=1e-8.
-    @pytest.mark.parametrize(
-        "numbers,positions,reference",
-        [
-            ([2], [[0, 0, 0]], -2.8552848241461866),
-            ([9, 1], [[0, 0, 0], [0.4, 0.65, 1.55]], -100.07404902071546),
-            ([9, 1] * 2, [[x, 0, z] for x in (0, 7.5) for z in (0, 1.73)], -200.14625717313217),
-        ],
-    )
-    @pytest.mark.parametrize("style", ["electron", "electronic"])
-    def test_point_energy(numbers, positions, reference, style):
+    def test_point_energy():
+        # The off-axis HF pin in DhfCycle.BuildFockMatchesPointNucleusTotals.
+        reference = -100.07404902071546
         frame = molpy.Frame()
-        frame.meta["units_style"] = style
+        frame.meta["units_style"] = "electronic"
         atoms = molpy.Block()
-        atoms.insert("atomic_number", np.array(numbers, dtype=np.uint32))
-        length = 1.0 if style == "electron" else 1 / 1.8897261245650618
-        for axis, column in zip("xyz", np.array(positions).T, strict=True):
-            atoms.insert(axis, column * length)
+        atoms.insert("atomic_number", np.array([9, 1], dtype=np.uint32))
+        for axis, x in zip("xyz", [0.4, 0.65, 1.55], strict=True):
+            atoms.insert(axis, np.array([0.0, x]) / 1.8897261245650618)
         frame["atoms"] = atoms
         method = atv.scf.DHF("6-31G", tol=1e-11, residual=1e-8, max_iter=200)
         assert method.with_ssss
         result = method.calc_energy(frame)
         assert result.converged
         assert result.energy_ha == pytest.approx(reference, abs=1e-8, rel=0)
-        factor = 1.0 if style == "electron" else 27.211386245988
         for key in ("energy", "energy_electronic"):
-            assert frame.meta[key] / factor == pytest.approx(reference, abs=1e-8, rel=0)
+            assert frame.meta[key] / 27.211386245988 == pytest.approx(reference, abs=1e-8, rel=0)
 
     def test_nonconvergence_preserves_energies(hcl):
         hcl.meta["energy"] = 7.0

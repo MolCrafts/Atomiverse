@@ -35,24 +35,11 @@ TEST(DhfJK, ComputeIncludesPureSmallComponentCoulombAndExchange)
     // PySCF 2.15.1, point He and off-axis HF (Bohr below), 6-31G.
     // DHF.init_guess_by_1e(), get_jk_coulomb(hermi=1): D, J, K and
     // SSSS minus SSLL for J and K. Each plane is row-major.
-    using ATV::kAtom_atomic_number;
-    using ATV::kAtom_x;
-    using ATV::kAtom_y;
-    using ATV::kAtom_z;
     using namespace ATV::cpu::scf;
     atv_test::Reference in("dhf_ssss");
     for (int count : {1, 2})
     {
-        ATV::cpu::Frame frame(count);
-        frame.span(kAtom_atomic_number)[0] = count == 1 ? 2 : 9;
-        frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0.;
-        if (count == 2)
-        {
-            frame.span(kAtom_atomic_number)[1] = 1;
-            frame.span(kAtom_x)[1] = .4 * ATV::units::kBohrInAngstrom;
-            frame.span(kAtom_y)[1] = .65 * ATV::units::kBohrInAngstrom;
-            frame.span(kAtom_z)[1] = 1.55 * ATV::units::kBohrInAngstrom;
-        }
+        const auto frame = atv_test::scf::point_molecule(count);
         const internal::IntegralWorkspace ints{frame, BasisSet::Pople631G};
         const auto u = internal::dhf_spinors(ints.view());
         internal::DhfJK full(ints.view(), u, true);

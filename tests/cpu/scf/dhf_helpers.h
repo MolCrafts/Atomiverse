@@ -21,6 +21,21 @@ inline ATV::cpu::Frame hcl()
     return frame;
 }
 
+// Point He, off-axis HF, or two parallel HF molecules. Coordinates in Bohr.
+inline ATV::cpu::Frame point_molecule(int atoms)
+{
+    using namespace ATV;
+    cpu::Frame frame(atoms);
+    for (int i = 0; i < atoms; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = atoms == 1 ? 2 : i % 2 ? 1 : 9;
+        frame.span(kAtom_x)[i] = (atoms == 2 ? .4 * i : 7.5 * (i / 2)) * units::kBohrInAngstrom;
+        frame.span(kAtom_y)[i] = (atoms == 2 ? .65 * i : 0.) * units::kBohrInAngstrom;
+        frame.span(kAtom_z)[i] = (atoms == 2 ? 1.55 : 1.73) * (i % 2) * units::kBohrInAngstrom;
+    }
+    return frame;
+}
+
 inline ATV::cpu::linalg::CplxMatrix spinor_matrix(Reference& in, int n)
 {
     ATV::cpu::linalg::CplxMatrix result = xt::zeros<std::complex<double>>({n, n});
