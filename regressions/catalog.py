@@ -102,7 +102,7 @@ class AdiabaticPath(Case):
 
 
 class HeatFlux(Case):
-    """Power entering a slab and leaving its fixed-temperature end."""
+    """Power entering a tilted slab and leaving its fixed-temperature end."""
 
     name = "heat-flux"
     needs = ("ATV_BUILD_FEM",)
@@ -113,10 +113,15 @@ class HeatFlux(Case):
         element = fem.LinearHexahedron()
         fem.add_brick_mesh(frame, element, (4, 1, 1), (0, 0, 0), (2, 3, 2))
         nodes = frame["nodes"]
-        x = np.asarray(nodes["x"])
-        nodes["temperature"] = np.where(x == 0, 300.0, 0.0)
-        nodes["temperature_load"] = np.zeros(len(x))
-        nodes["temperature_held"] = (x == 0).astype(np.int32)
+        xyz = np.column_stack([nodes[d] for d in "xyz"])
+        axial = xyz[:, 0]
+        sink = axial == 0
+        tilted = xyz @ np.array([[2, 2, 1], [-2, 1, 2], [1, -2, 2]]) / 3
+        for d, values in zip("xyz", tilted.T, strict=True):
+            nodes[d] = values.copy()
+        nodes["temperature"] = np.where(sink, 300.0, 0.0)
+        nodes["temperature_load"] = np.zeros(len(axial))
+        nodes["temperature_held"] = sink.astype(np.int32)
         boundary = molpy.Block()
         q, k, area = 12.0, 4.0, 6.0
         boundary["element_row"] = np.array([3], dtype=np.int32)
@@ -131,7 +136,7 @@ class HeatFlux(Case):
         temperature = np.asarray(frame["nodes"]["temperature"])
         # The bilinear normal derivative on the sink integrates to the
         # mean of its four corner values times the cross section.
-        gradient = (temperature[x == 0.5].mean() - temperature[x == 0].mean()) / 0.5
+        gradient = (temperature[axial == 0.5].mean() - temperature[sink].mean()) / 0.5
         return q * area, k * area * gradient
 
 
