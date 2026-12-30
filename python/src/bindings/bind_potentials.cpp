@@ -619,8 +619,10 @@ void bind_type_coefficients(nb::module_& m)
             "__init__",
             [](Distance* p, std::vector<double> K, std::vector<double> target, const std::string& coordinate) {
                 if (coordinate != "distance" && coordinate != "squared_distance")
+                {
                     throw std::invalid_argument(
                         "DistanceHarmonic: coordinate must be 'distance' or 'squared_distance'");
+                }
                 new (p) Distance(std::move(K), std::move(target),
                                  coordinate == "distance" ? Distance::Coordinate::distance
                                                           : Distance::Coordinate::squared_distance);

@@ -46,6 +46,7 @@ TEST_F(ImproperDistanceHarmonic, LaunchAddsIndependentForceAndStressRequests)
     // I projects onto the unit right triangle at barycentric weights
     // (1/2,1/4,1/4). dE/dd = 4 at d = 1.5, giving Wzz = -6.
     for (bool force : {false, true})
+    {
         for (bool stress : {false, true})
         {
             frame.meta.get(kEnergy) = 1;
@@ -63,6 +64,7 @@ TEST_F(ImproperDistanceHarmonic, LaunchAddsIndependentForceAndStressRequests)
             for (int i = 0; i < 6; ++i)
                 EXPECT_EQ(frame.meta.get(kStress)[i], stress && i == 2 ? 1 : 7);
         }
+    }
 }
 
 TEST_F(ImproperDistanceHarmonic, LaunchKeepsPlanarRestoringForce)

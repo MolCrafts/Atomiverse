@@ -32,8 +32,10 @@ void distance_melt(Session& s, Coordinate coordinate)
     }
     frame.rebuild_tag_index(0, n);
     for (int i = 0; i < n; ++i)
+    {
         if (i % side < side - 3)
             frame.add_improper(i, i + 1, i + 2, i + 3, i % 2);
+    }
 
     cpu::Evaluate eval;
     attach_lj(eval);

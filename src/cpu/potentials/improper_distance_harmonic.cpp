@@ -21,8 +21,10 @@ ImproperDistanceHarmonic::ImproperDistanceHarmonic(std::vector<double> K, std::v
     if (K_.empty() || K_.size() != target_.size())
         throw std::invalid_argument("ImproperDistanceHarmonic requires matching nonempty K and target");
     for (std::size_t i = 0; i < K_.size(); ++i)
+    {
         if (!std::isfinite(K_[i]) || !std::isfinite(target_[i]))
             throw std::invalid_argument("ImproperDistanceHarmonic requires finite K and target");
+    }
 }
 
 void ImproperDistanceHarmonic::build(const BuildContext& ctx)
@@ -49,15 +51,21 @@ void ImproperDistanceHarmonic::compute(const LaunchContext& ctx)
     std::atomic<bool> invalid{false};
     md::ForcePass forces(ctx);
     const int count = static_cast<int>(cache_.flat.size() / 5);
-    const auto evaluate = [&]<bool squared>() {
+    const auto evaluate = [&]<bool squared> {
         forces.for_each_chunk(count, [&](int c, int begin, int end, md::ForceRows tf) {
             double energy = 0;
             md::Voigt6 virial;
             for (std::ptrdiff_t t = begin; t < end; ++t)
             {
                 const int* row = cache_.flat.data() + 5 * t;
-                const int i = row[0], j = row[1], k = row[2], l = row[3], type = row[4];
-                const Vec3 u = arm(j, k), v = arm(k, l), w = arm(i, l);
+                const int i = row[0];
+                const int j = row[1];
+                const int k = row[2];
+                const int l = row[3];
+                const int type = row[4];
+                const Vec3 u = arm(j, k);
+                const Vec3 v = arm(k, l);
+                const Vec3 w = arm(i, l);
                 const Vec3 normal = u.cross(v);
                 double area = normal.norm();
                 if (!(area > 0 && std::isfinite(area)))
@@ -115,9 +123,13 @@ void ImproperDistanceHarmonic::compute(const LaunchContext& ctx)
         });
     };
     if (coordinate_ == Coordinate::squared_distance)
+    {
         evaluate.operator()<true>();
+    }
     else
+    {
         evaluate.operator()<false>();
+    }
     if (invalid)
         throw std::runtime_error("ImproperDistanceHarmonic: plane JKL needs a finite nonzero normal");
     const double total = forces.energy();
