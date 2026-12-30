@@ -1,4 +1,6 @@
 #include "atomiverse/cpu/potentials/angle_dipole.h"
+#include "atomiverse/cpu/potentials/pair_lj_dipole_cut.h"
+#include "cpu/neighbor/all_pairs_list.h"
 #include "support/reference.h"
 #include <gtest/gtest.h>
 #include <limits>
@@ -43,7 +45,7 @@ struct AngleDipole : testing::Test
 TEST_F(AngleDipole, LaunchUsesOnlyTheFirstArmForEnergy)
 {
     // LAMMPS 22 Jul 2025 Update 4, run 0, lj cube 12, dipole 2.1 63,
-    // first row of test_angle_dipole.py. The dummy may even coincide with R.
+    // first row of angle_dipole.npy. The dummy may even coincide with R.
     double pe = 0;
     atv_test::Reference pin("angle_dipole");
     pin(pe);
@@ -51,6 +53,104 @@ TEST_F(AngleDipole, LaunchUsesOnlyTheFirstArmForEnergy)
     EXPECT_NEAR(frame.meta.get(kEnergyAngle), pe, 1e-8 * pe);
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], 0);
     EXPECT_DOUBLE_EQ(frame.span(cpu::kPointTorques[2])[0], 0);
+}
+
+TEST_F(AngleDipole, LaunchMatchesOrderedDipoleForcesAndTorques)
+{
+    // LAMMPS 22 Jul 2025 Update 4, lj, hybrid angle sphere dipole, periodic cube 12, newton on.
+    // run 0, norm no: pe, eangle, epair, volume * pressure NULL pair angle, then f and torque by id.
+    // pair zero 3.4 except mixed: lj/cut/dipole/cut 2.5 3.4, epsilon .36 sigma 1.05, shift no.
+    // The final row is run 1 from rest with fix nve, dt .001 and unit masses.
+    enum Case
+    {
+        one,
+        two,
+        shared,
+        mixed,
+        parallel,
+        equilibrium,
+        rotated,
+        step
+    };
+    const auto pins = atv_test::Reference::load<std::array<std::array<double, 33>, 8>>("angle_dipole");
+    constexpr double xyz[4][3] = {{.31, 1.18, 3.2}, {10.97, 2.04, 2.43}, {1.07, 3.24, 4.33}, {.72, 2.37, 2.86}};
+    constexpr double mu[4][3] = {{.37, -.23, .51}, {-.41, .62, .17}, {.13, .29, -.54}, {-.19, .12, .27}};
+    constexpr double charge[] = {.7, -.4, -.3, 0};
+    constexpr std::array position{kAtom_x, kAtom_y, kAtom_z};
+    constexpr std::array force{kAtom_fx, kAtom_fy, kAtom_fz};
+    for (auto row : {one, two, shared, mixed, parallel, equilibrium, rotated, step})
+    {
+        SCOPED_TRACE(row);
+        cpu::Frame sites(4);
+        sites.box = cpu::Box::cubic(12);
+        for (auto key : cpu::kPointMoments)
+            sites.block("atoms").insert(key.key, cpu::kMomentColumn);
+        for (int i = 0; i < 4; ++i)
+        {
+            sites.span(kAtom_tag)[i] = i + 1;
+            sites.span(kAtom_type)[i] = 0;
+            sites.span(kAtom_charge)[i] = charge[i];
+            for (int k = 0; k < 3; ++k)
+            {
+                // First Verlet drift from the independently pinned shared-site forces.
+                const double drift = row == step ? 0.5e-6 * pins[shared][9 + 3 * i + k] : 0;
+                sites.span(position[k])[i] = xyz[i][k] + drift;
+                sites.span(cpu::kPointMoments[k])[i] = mu[i][k];
+            }
+        }
+        if (row == parallel || row == equilibrium)
+        {
+            for (int k = 0; k < 3; ++k)
+            {
+                sites.span(position[k])[0] = 1;
+                sites.span(position[k])[1] = k == 0 ? 2 : 1;
+                sites.span(cpu::kPointMoments[k])[0] = k == 0 ? 1 : 0;
+            }
+        }
+        if (row == rotated)
+        {
+            sites.span(cpu::kPointMoments[0])[0] = .23;
+            sites.span(cpu::kPointMoments[1])[0] = .37;
+        }
+        sites.rebuild_tag_index(0, 4);
+        if (row != two)
+            sites.add_angle(1, 2, 3, 0);
+        if (row == two || row == shared || row == mixed || row == step)
+            sites.add_angle(1, 4, 2, 1);
+        cpu::Context ctx;
+        cpu::AngleDipole restraint(
+            {2.1, 1.3}, {row == equilibrium ? 0 : 63 * std::numbers::pi / 180, 117 * std::numbers::pi / 180});
+        restraint.build({ctx, sites});
+        if (row == mixed)
+        {
+            // A half-list without halo rows needs the nearest image of atom 2.
+            sites.span(kAtom_x)[1] -= 12;
+            auto list = atv_test::all_pairs_half(4);
+            ctx.md.pair_list = &list;
+            cpu::PairLJDipoleCut pair({{0, 0, .36, 1.05}}, 2.5, 3.4);
+            pair.build({ctx, sites});
+            pair.launch({ctx, sites, 0, 0, true, true});
+            ctx.md.pair_list = nullptr;
+        }
+        restraint.launch({ctx, sites, 0, 0, true, true});
+        const auto check = [&](double actual, int column) {
+            const double expected = pins[row][column];
+            EXPECT_NEAR(actual, expected, expected == 0 ? 1e-14 : 1e-8 * std::abs(expected)) << column;
+        };
+        check(sites.meta.get(kEnergy), 0);
+        check(sites.meta.get(kEnergyAngle), 1);
+        check(sites.meta.get(kEnergyPair), 2);
+        for (int k = 0; k < 6; ++k)
+            check(sites.meta.get(kStress)[k], 3 + k);
+        for (int i = 0; i < 4; ++i)
+        {
+            for (int k = 0; k < 3; ++k)
+            {
+                check(sites.span(force[k])[i], 9 + 3 * i + k);
+                check(sites.span(cpu::kPointTorques[k])[i], 21 + 3 * i + k);
+            }
+        }
+    }
 }
 
 TEST_F(AngleDipole, ConstructorRejectsInvalidTables)

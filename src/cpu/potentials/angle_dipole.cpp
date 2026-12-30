@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/potentials/angle_dipole.h"
 #include "atomiverse/core/vec3.h"
 #include "internal/local_partner.h"
+#include <algorithm>
 #include <cmath>
 
 namespace ATV::cpu
@@ -135,51 +136,77 @@ void AngleDipole::launch(const LaunchContext& ctx)
         torques_.bind(f, true, kPointTorques);
         torques_.open(team, f.n_total());
     }
-    forces.for_each_chunk(n, [&](int c, int begin, int end, md::ForceRows df) {
-        auto tq = buffered ? torques_.slot(c) : direct;
-        double energy = 0;
-        for (int a = begin; a < end; ++a)
+    // Owners j are ordered by resolve_(). Dipoles i can be on either side
+    // of that range, including in the ghost shell. Only i receives torque.
+    const int* tuples = cache_.flat.data();
+    const auto dipoles = [tuples](int begin, int end) {
+        int lo = tuples[3 * std::ptrdiff_t{begin}];
+        int hi = lo;
+        for (std::ptrdiff_t a = begin + 1; a < end; ++a)
         {
-            const int* tuple = cache_.flat.data() + 3 * std::ptrdiff_t{a};
-            const int i = tuple[0];
-            const int j = tuple[1];
-            const int type = tuple[2];
-            const Vec3 mu = moment(i);
-            Vec3 d{static_cast<double>(x[j]) - x[i], static_cast<double>(y[j]) - y[i],
-                   static_cast<double>(z[j]) - z[i]};
-            f.box.min_image(d.x(), d.y(), d.z());
-            const double r2 = d.norm_squared();
-            if (r2 < 1e-200)
-                continue;
-            const double inv = 1 / std::sqrt(mu.norm_squared() * r2);
-            const double delta = mu.dot(d) * inv - cos0_[type];
-            const double kd = K_[type] * delta;
-            const Vec3 tau = d.cross(mu) * (2 * kd * inv);
-            if (force)
-            {
-                tq.fx[i] += tau.x();
-                tq.fy[i] += tau.y();
-                tq.fz[i] += tau.z();
-            }
-            // The zero-couple convention suppresses the tally even on energy-only passes.
-            const Vec3 h = d.cross(tau);
-            if (h.norm_squared() < 1e-200)
-                continue;
-            energy += kd * delta;
-            if (force)
-            {
-                // d is perpendicular to tau, so |h| = |d| |tau| and d x F_R = -tau.
-                const Vec3 fr = h * (1 / r2);
-                df.fx[j] += fr.x();
-                df.fy[j] += fr.y();
-                df.fz[j] += fr.z();
-                df.fx[i] -= fr.x();
-                df.fy[i] -= fr.y();
-                df.fz[i] -= fr.z();
-            }
+            lo = std::min(lo, tuples[3 * a]);
+            hi = std::max(hi, tuples[3 * a]);
         }
-        forces.store(c, energy, {});
-    });
+        return std::pair{lo, hi + 1};
+    };
+    const auto window = [&](int begin, int end) {
+        if (!buffered || begin == end)
+            return std::pair{0, 0};
+        const auto [lo, hi] = dipoles(begin, end);
+        return std::pair{std::min(lo, tuples[3 * std::ptrdiff_t{begin} + 1]),
+                         std::max(hi, tuples[3 * std::ptrdiff_t{end} - 2] + 1)};
+    };
+    forces.for_each_chunk(n, f.n_total(), md::ForcePass::kMinTermsPerThread, window,
+                          [&](int c, int begin, int end, md::ForceRows df) {
+                              auto tq = direct;
+                              if (buffered && begin != end)
+                              {
+                                  const auto [lo, hi] = dipoles(begin, end);
+                                  tq = torques_.slot(c, lo, hi);
+                              }
+                              double energy = 0;
+                              for (int a = begin; a < end; ++a)
+                              {
+                                  const int* tuple = tuples + 3 * std::ptrdiff_t{a};
+                                  const int i = tuple[0];
+                                  const int j = tuple[1];
+                                  const int type = tuple[2];
+                                  const Vec3 mu = moment(i);
+                                  Vec3 d{static_cast<double>(x[j]) - x[i], static_cast<double>(y[j]) - y[i],
+                                         static_cast<double>(z[j]) - z[i]};
+                                  f.box.min_image(d.x(), d.y(), d.z());
+                                  const double r2 = d.norm_squared();
+                                  if (r2 < 1e-200)
+                                      continue;
+                                  const double inv = 1 / std::sqrt(mu.norm_squared() * r2);
+                                  const double delta = mu.dot(d) * inv - cos0_[type];
+                                  const double kd = K_[type] * delta;
+                                  const Vec3 tau = d.cross(mu) * (2 * kd * inv);
+                                  if (force)
+                                  {
+                                      tq.fx[i] += tau.x();
+                                      tq.fy[i] += tau.y();
+                                      tq.fz[i] += tau.z();
+                                  }
+                                  // The zero-couple convention suppresses the tally even on energy-only passes.
+                                  const Vec3 h = d.cross(tau);
+                                  if (h.norm_squared() < 1e-200)
+                                      continue;
+                                  energy += kd * delta;
+                                  if (force)
+                                  {
+                                      // d is perpendicular to tau, so |h| = |d| |tau| and d x F_R = -tau.
+                                      const Vec3 fr = h * (1 / r2);
+                                      df.fx[j] += fr.x();
+                                      df.fy[j] += fr.y();
+                                      df.fz[j] += fr.z();
+                                      df.fx[i] -= fr.x();
+                                      df.fy[i] -= fr.y();
+                                      df.fz[i] -= fr.z();
+                                  }
+                              }
+                              forces.store(c, energy, {});
+                          });
     if (buffered)
         torques_.flush();
     f.meta.get(kEnergy) += forces.energy();
