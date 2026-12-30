@@ -263,7 +263,14 @@ Constructors
 ``Hessian(ks).run(frame)``
     Keep an RKS or UKS reference and return its symmetric Cartesian energy
     Hessian as a (3N, 3N) float64 array in eV/Å². Only the reference energy
-    is written to the frame. Both signs of every displacement inherit
+    is written to the frame. Pure Cartesian all-electron UKS LSDA in vacuum
+    with direct Coulomb uses analytic moving-grid response. Only this case
+    accepts ``Hessian(ks, grid_response=False)`` to hold the points and weights
+    fixed. The read-only property ``grid_response`` reports the constructor
+    setting (default ``True``). For gaps below 0.001 Hartree the analytic response requires dense
+    workspace. If it exceeds 5% of ``ks.max_memory_mb``, a ``RuntimeError``
+    reports the required bytes. Raise the budget with ``ks.set_max_memory_mb(mb)``.
+    On the finite-difference path, both signs of each displacement inherit
     the core potential ``ks.ecp`` and the orbital shift ``ks.level_shift``
     (default zero Hartree). An unconverged SCF raises ``RuntimeError``. For UKS, both spin diagnostics describe the restored
     reference after success and raise ``RuntimeError`` after a failed call.
@@ -312,6 +319,9 @@ Constructors
     positive norm above 1e-8 Hartree. The retained reference must converge.
     Both return ``ExcitedStatesResult`` with energies in eV. The triplet
     tag indicates zero transition moments and strengths for either direction.
+    Large spaces use block Davidson. Each entry of ``residual_norm_ha``
+    is the norm of the full eigenpair residual in Hartree, below 1e-9.
+    This array is empty for solvers that omit residual diagnostics.
 
 ``Stability(rhf).run()``
     Read the latest converged RHF determinant. The returned ``StabilityResult``
@@ -398,6 +408,9 @@ Constructors
     (``IPADC2Result``). Both result types expose ascending ``energy_ev`` and
     all-electron ``e_corr_mp2_ha``. ADC retains the reference and leaves the
     Frame energy unchanged.
+    Use ``ip_adc2_density(n_states=1)`` for the paired ``spectrum``, full
+    ``residual_norm_ha``, reference ``mo_coeff`` and unrelaxed spin-summed
+    N-1 state densities ``density_mo[root, p, q]`` on converged integer RHF.
     Use ``ea_adc2(n_states=1)`` for signed attachment energies and paired
     spin-summed pole strengths in ``EAADC2Result.spec_factor``.
 

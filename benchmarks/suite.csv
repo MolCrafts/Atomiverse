@@ -399,3 +399,10 @@ scf.krhf-stress,hartree-fock/k-point-rhf,PySCF,
 scf.kuhf-stress,hartree-fock/k-point-uhf,PySCF,
 pw.berry,dft/berry-polarization,Quantum ESPRESSO,--size 2 --threads 1
 scf.rhf,hartree-fock/superposition-of-atomic-potentials-sap-initial-guess,PySCF,--variant sap-631g --size 18 --threads 1
+scf.almo-eda,multiscale/sapt-eda-families,PySCF,--threads 1
+scf.uks-lsda-hessian,dft/rks-uks-hessian,PySCF,--size 3 --threads 1
+scf.sf-tda,excited-states/spin-flip-tda-tddft,PySCF,--threads 1
+scf.sf-tdhf,excited-states/spin-flip-tda-tddft,PySCF,--threads 1
+scf.ao-cross-overlap,hartree-fock/ao-cross-overlap-and-orbital-projection,PySCF,--size 128 --threads 1
+gpw.mlwf,dft/mlwf,CP2K,--threads 1
+scf.ip-adc2-density,excited-states/ip-adc-2-ionized-state-one-particle-densities,PySCF,--size 22 --threads 1

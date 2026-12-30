@@ -9,6 +9,7 @@
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/scf/internal/adc_amplitudes.h"
 
 namespace ATV::cpu::scf::internal
 {
@@ -22,8 +23,8 @@ EaAdc::EaAdc(const Tensor& g, const Tensor& t, const xt::xtensor<double, 1>& eps
     const int o = o_;
     const int v = v_;
     // The intermediates and the transition moments share the spin-adapted
-    // doubles A_ijac = 2 t_ijac - t_jiac. Contract one i at a time to keep the
-    // scratch proportional to o v^2.
+    // doubles A_ijac = 2 t_ijac - t_jiac. Pack one i at a time.
+    const AdcAmplitudes amplitudes(g, t, eps);
     Matrix aij = xt::empty<double>({v, o * v});
     Matrix tij = xt::empty<double>({v, o * v});
     Matrix eri = xt::empty<double>({v, o * v});
@@ -38,7 +39,7 @@ EaAdc::EaAdc(const Tensor& g, const Tensor& t, const xt::xtensor<double, 1>& eps
                 {
                     int k = j * v + c;
                     tij(a, k) = t(i, j, a, c);
-                    aij(a, k) = 2 * t(i, j, a, c) - t(j, i, a, c);
+                    aij(a, k) = amplitudes.spin(i, j, a, c);
                     eri(a, k) = g(o + c, j, a, i);
                 }
             }
@@ -57,8 +58,7 @@ EaAdc::EaAdc(const Tensor& g, const Tensor& t, const xt::xtensor<double, 1>& eps
 
     // S = (I+P)/2 + sqrt(3)(I-P)/2, where P exchanges the particles.
     // Pack S B for the operator and -t S for the occupied transition.
-    // radc_ea.get_trans_moments_orbital adds the antisymmetric part
-    // to -t before normalization, giving -t G S^-1 = -t S.
+    // The occupied transition is -t G S^-1 = -t S after normalization.
     const double minus = (1 - std::numbers::sqrt3) / 2;
     for (int i = 0; i < o; ++i)
     {
@@ -75,26 +75,8 @@ EaAdc::EaAdc(const Tensor& g, const Tensor& t, const xt::xtensor<double, 1>& eps
             }
         }
     }
-    // radc_amplitudes.compute_amplitudes: -t1^(2), using simultaneous
-    // exchange of the two occupied and two virtual indices of t2.
-    for (int i = 0; i < o; ++i)
-    {
-        for (int a = 0; a < v; ++a)
-        {
-            double numerator = 0;
-            for (int k = 0; k < o; ++k)
-            {
-                for (int c = 0; c < v; ++c)
-                {
-                    for (int d = 0; d < v; ++d)
-                        numerator += g(o + a, o + c, d, k) * (2 * t(i, k, c, d) - t(k, i, c, d));
-                    for (int l = 0; l < o; ++l)
-                        numerator -= g(k, i, c, l) * (2 * t(k, l, a, c) - t(l, k, a, c));
-                }
-            }
-            occupied_(i, a) = numerator / (eps(o + a) - eps(i));
-        }
-    }
+    // Electron attachment uses the negative second-order singles.
+    xt::view(occupied_, xt::all(), xt::range(0, v)) = -amplitudes.singles;
 }
 
 void EaAdc::apply(const double* x, double* y, int count) const

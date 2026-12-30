@@ -67,7 +67,9 @@ def test_solve_spectrum(solver, name, counts, energy, s2, expected):
     assert np.all(np.diff(full.energy_ev) >= 0)
     np.testing.assert_array_equal(full.oscillator_strength, np.zeros(n))
     np.testing.assert_array_equal(full.transition_dipole_au, np.zeros((n, 3)))
-    for field in ("energy_ev", "oscillator_strength", "transition_dipole_au"):
+    assert full.residual_norm_ha.shape == (n,)
+    assert np.all((full.residual_norm_ha >= 0) & (full.residual_norm_ha < 1e-9))
+    for field in ("energy_ev", "oscillator_strength", "transition_dipole_au", "residual_norm_ha"):
         copy = getattr(full, field)
         copy.fill(np.nan)
         assert np.isfinite(getattr(full, field)).all()

@@ -939,6 +939,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/ecp_integrals.cpp
             src/cpu/scf/internal/f12_integrals.cpp
             src/cpu/scf/native_integrals.cpp
+            src/cpu/scf/orbital_projection.cpp
             src/cpu/scf/rys_roots.cpp
             src/cpu/scf/rys_roots_iterative.cpp
             src/cpu/scf/rys_eri.cpp
@@ -971,6 +972,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/xc_response_kernel.cpp
             src/cpu/scf/xc_grid_engine.cpp
             src/cpu/scf/internal/tda_gradient.cpp
+            src/cpu/scf/internal/uks_lsda_hessian.cpp
             src/cpu/scf/internal/uks_tddft_gradient.cpp
             src/cpu/scf/internal/transition_space.cpp
             src/cpu/scf/internal/tda_nac.cpp
@@ -1014,6 +1016,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/ts_rks_response.cpp
             src/cpu/scf/internal/orbital_hessian.cpp
             src/cpu/scf/internal/rohf_stability.cpp
+            src/cpu/scf/internal/spin_flip_response.cpp
             src/cpu/scf/internal/stability.cpp
             src/cpu/scf/internal/uhf_stability.cpp
             src/cpu/scf/tdhf.cpp
@@ -1022,13 +1025,16 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/rt_propagator.cpp
             src/cpu/scf/cisd.cpp
             src/cpu/scf/adc.cpp
+            src/cpu/scf/almo_eda.cpp
             src/cpu/scf/uadc.cpp
             src/cpu/scf/internal/uadc_ip.cpp
             src/cpu/scf/uadc3.cpp
             src/cpu/scf/internal/uadc3.cpp
             src/cpu/scf/uadc_ip.cpp
             src/cpu/scf/internal/uadc3_ip.cpp
+            src/cpu/scf/internal/adc_amplitudes.cpp
             src/cpu/scf/internal/ea_adc.cpp
+            src/cpu/scf/internal/ip_adc_density.cpp
             src/cpu/scf/internal/ip_adc2x.cpp
             src/cpu/scf/g0w0.cpp
             src/cpu/scf/g0w0_cd.cpp
