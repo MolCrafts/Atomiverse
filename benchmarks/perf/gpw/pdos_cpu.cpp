@@ -1,5 +1,5 @@
 /// @file benchmarks/perf/gpw/pdos_cpu.cpp
-/// @brief Shell-resolved DOS of the 24-atom ideal cristobalite cell.
+/// @brief Shell-resolved DOS of ideal cristobalite, --size cells along x.
 ///
 /// AMD EPYC 9655, 312 bands, OMP_NUM_THREADS=16, OPENBLAS_NUM_THREADS=1, MKL_NUM_THREADS=1.
 /// Alternate Python GpwDft.build and Dos.compute from a fresh core guess, cp2k.psmp -i matched.inp
@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <optional>
 #include <stdexcept>
@@ -33,22 +34,26 @@ ATV_PERF_CASE(s, {"gpw.pdos-cpu",
                   1e-3})
 {
     constexpr double a = 7.16;
-    constexpr int atoms = 24;
+    const int copies = s.size(1);
+    if (copies < 1 || copies > std::numeric_limits<int>::max() / 312)
+        throw UsageError("Set --size to a positive number of cells with a representable band count");
+    const int atoms = 24 * copies;
     cpu::Frame frame(atoms);
-    frame.box = cpu::Box::cubic(a);
+    frame.box = cpu::Box::orthorhombic(a * copies, a, a);
     // Diamond Si sublattices and the four Si-O-Si bond midpoints per fcc site.
     constexpr int fcc[4][3] = {{0, 0, 0}, {0, 1, 1}, {1, 0, 1}, {1, 1, 0}};
     constexpr int bond[4][3] = {{1, 1, 1}, {1, -1, -1}, {-1, 1, -1}, {-1, -1, 1}};
     std::array positions{frame.span(kAtom_x), frame.span(kAtom_y), frame.span(kAtom_z)};
-    for (int i = 0; i < atoms; ++i)
+    for (int row = 0; row < atoms; ++row)
     {
-        frame.span(kAtom_atomic_number)[i] = i < 8 ? 14 : 8;
+        const int i = row % 24;
+        frame.span(kAtom_atomic_number)[row] = i < 8 ? 14 : 8;
         for (int d = 0; d < 3; ++d)
         {
             const int site = i < 8 ? i % 4 : (i - 8) / 4;
             const double offset = i < 8 ? (i < 4 ? 0.0 : 0.25) : 0.125 * bond[i % 4][d];
             const double x = 0.5 * fcc[site][d] + offset;
-            positions[d][i] = a * (x - std::floor(x));
+            positions[d][row] = a * (x - std::floor(x)) + (d == 0 ? a * (row / 24) : 0.0);
         }
     }
     constexpr auto si = molrs::Element::Si;
@@ -75,7 +80,7 @@ ATV_PERF_CASE(s, {"gpw.pdos-cpu",
     s.measure(1, "call", solve);
     s.metric("atoms", atoms, "count");
     s.metric("bands", result.n_bands, "count");
-    if (result.n_bands != 312 || result.shell_channels.size() != 6)
+    if (result.n_bands != 312 * copies || result.shell_channels.size() != 6)
         throw std::runtime_error("Expected the full Si and O s, p and d spectrum");
     double error = 0;
     for (const auto& row : result.shell_weights.at(0).at(0))
