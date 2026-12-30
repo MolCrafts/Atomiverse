@@ -19,28 +19,35 @@ namespace ATV::cpu::scf
 {
 
 struct SCFInitialGuess;
+class ROHF;
+class UHF;
 
-/// @brief Nuclear Hessian beside a mean-field method. Not a member of it.
+/// @brief Nuclear Hessian of a mean-field or correlated method.
 ///
-/// `run` drives a fresh SCF. RHF and UHF solve nuclear CPHF. RKS, UKS, and ROHF
+/// `run` drives a fresh SCF. RHF and UHF solve nuclear CPHF with Cartesian
+/// or real spherical all-electron AOs, without RI or X2C. The nuclear axes
+/// always follow atom-major Cartesian xyz order. RKS, UKS, and ROHF
 /// differentiate analytic `forces` with `central_difference_nuclear_hessian`;
-/// the closed form for Kohn–Sham is not this path. For `MP2<RHF>`, central
+/// the closed form for Kohn–Sham is not this path. For `MP2<RHF>` and `MP2<UHF>`, central
 /// differences of all-electron Cartesian MP2 forces use a fresh vacuum
-/// reference at each displacement (±1e-4 Bohr). Active continuum solvation is
+/// reference at each displacement (±1e-4 Bohr). UHF reuses both central spin
+/// densities as guesses at fixed spin populations. Unlike the UMP2 energy,
+/// the Hessian requires a virtual orbital in each spin channel.
+/// Active continuum solvation is
 /// rejected before the reference SCF. The bound method retains the undisplaced
 /// solution and publishes its correlated energy in Frame units. No mass
 /// weighting is applied.
-/// @tparam Method `RHF`, `UHF`, `RKS`, `UKS`, `ROHF`, or `MP2<RHF>`.
+/// @tparam Method `RHF`, `UHF`, `RKS`, `UKS`, `ROHF`, `MP2<RHF>`, or `MP2<UHF>`.
 template <typename Method>
 class Hessian
 {
   public:
-    /// @brief Bind a mean-field reference. The reference must outlive `*this`.
-    /// @param mf Mean-field method (not copied).
+    /// @brief Bind a method. The method must outlive `*this`.
+    /// @param mf Method (not copied).
     explicit Hessian(Method& mf);
 
     /// @brief Nuclear Hessian [eV/Å²]. RHF also fills the atomic polar tensor.
-    /// @param frame Geometry [Å]. Energy [eV] written to `kEnergy`.
+    /// @param frame Geometry and output energy (`kEnergy`) in Frame units.
     /// @param guess Optional density guess for the reference SCF (UHF/UKS
     ///        multi-minima). Ignored by callers that pass nullptr.
     /// @return Symmetric `[3N, 3N]` Hessian. Frequency fields stay empty.
@@ -50,12 +57,13 @@ class Hessian
     Method* mf_ = nullptr;
 };
 
-/// @brief Static dipole polarizability of a converged closed-shell RHF.
+/// @brief Static dipole polarizability of a converged RHF or UHF reference.
 ///
-/// Mirrors a property object on the mean field, not `RHF` itself. Call
+/// For UHF use a stable, integer-occupation, all-electron vacuum reference
+/// with exact Coulomb and exchange and no applied field. Call
 /// `mf.calc_energy` first. `run` solves the three electric-field CPHF responses
 /// and returns α_ab = ∂μ_a/∂F_b [a.u.].
-/// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
+/// @tparam Method Concrete mean-field type. Instantiated for `RHF` and `UHF`.
 template <typename Method>
 class Polarizability
 {
@@ -72,6 +80,9 @@ class Polarizability
   private:
     Method* mf_ = nullptr;
 };
+
+template <>
+xt::xtensor<double, 2> Polarizability<UHF>::run() const;
 
 /// @brief Result of the Seeger-Pople stability analysis of a converged RHF
 ///        solution (Seeger & Pople, J. Chem. Phys. 66, 3045 (1977),
@@ -124,7 +135,34 @@ class Stability
     const Method* mf_ = nullptr;
 };
 
-class UHF;
+/// @brief Internal stability of a real restricted open-shell determinant.
+struct ROHFStabilityResult
+{
+    double internal_eigenvalue; ///< Lowest shared spatial rotation curvature [Ha].
+
+    /// @brief Test the lowest curvature against the numerical zero threshold.
+    /// @return True for a curvature of at least −1e-5 Ha.
+    [[nodiscard]] bool internal_stable() const { return internal_eigenvalue >= -1e-5; }
+};
+
+/// @brief Analyze the latest converged ROHF determinant without rotating its orbitals.
+template <>
+class Stability<ROHF>
+{
+  public:
+    /// @brief Bind a restricted open-shell reference.
+    /// @param mf Method that must outlive this analysis.
+    explicit Stability(const ROHF& mf) : mf_(mf) {}
+
+    /// @brief Search all real shared rotations between different occupation classes.
+    /// @return Internal minimum [Ha] in the unweighted spatial rotation metric.
+    /// @throws std::runtime_error Without a converged SCF or if Davidson fails.
+    /// @throws std::invalid_argument For unsupported Hamiltonians or empty rotation spaces.
+    [[nodiscard]] ROHFStabilityResult run() const;
+
+  private:
+    const ROHF& mf_;
+};
 
 /// @brief Lowest Seeger–Pople curvatures of a real unrestricted determinant [Hartree].
 struct UHFStabilityResult

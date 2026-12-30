@@ -122,7 +122,7 @@ __global__ void kick_bias(mixed_t* __restrict__ vx, mixed_t* __restrict__ vy, mi
     double uy = vy[i];
     double uz = vz[i];
     ATV::md::sllod_apply_bias(ux, uy, uz, load_position(x, xc, i), load_position(y, yc, i), load_position(z, zc, i),
-                              flow.h, flow.grad_u, 0.0);
+                              flow);
     vx[i] = static_cast<mixed_t>(ux);
     vy[i] = static_cast<mixed_t>(uy);
     vz[i] = static_cast<mixed_t>(uz);

@@ -15,40 +15,102 @@ correction. Both read the same geometry and leave the Frame unchanged.
 When a mean-field calculation already includes D4, adding the standalone
 energy again would count the correction twice.
 
-## Evaluating isolated PBE-D3(0) in Python
+## Evaluating molecular D3 with three-body dispersion
 
-With HF and Evaluate enabled, use `D3Zero()` to compute the two-body
-dispersion correction alone. No basis or SCF calculation is needed.
-This example uses a C–O pair with coordinates in Å.
+Use `D3BJ` for Becke–Johnson damping or `D3Zero` for zero damping.
+Both default to PBE pair parameters and `s9=0` (two-body dispersion).
+Set the dimensionless scale `s9=1` to include the Axilrod–Teller–Muto
+(ATM) term once per distinct triple. You can inspect the read-only
+`s9` property. Every finite positive value scales both the energy and
+forces of the three-body term. Only zero disables it.
+
+This example evaluates an isolated C–N–O triangle. It needs the HF,
+Evaluate, potentials and neighbor modules. No basis set or SCF is required.
 
 ```python
 import atomiverse as atv
 import molpy
 from molpy.io import read_xyz
 
-frame = read_xyz(b"2\nC-O pair\nC 0 0 0\nO 3.35 0.1 0.2\n")
+frame = read_xyz(b"3\nCNO in angstroms\nC 0 0 0\nN 1.86 0.13 -0.08\nO 0.65 2.67 0.43\n")
 molpy.Element.fill_atomic_numbers(frame)
 frame.meta["units_style"] = "metal"
 frame.box = molpy.Box.cube(100)
-driver = atv.Evaluate(device="cpu", units="metal").set_evaluator(atv.scf.D3Zero())
-driver.run(frame)
-print(frame.meta["energy"])  # eV
-for key in ("fx", "fy", "fz"):
-    print(frame["atoms"][key])  # eV/Å
+for correction in (atv.scf.D3BJ(s9=1), atv.scf.D3Zero(s9=1)):
+    driver = atv.Evaluate(device="cpu", units="metal")
+    driver.set_neighbor(atv.neighbor.NeighborList(32.0, 0.3))
+    driver.set_evaluator(correction)
+    driver.run(frame)
+    print(frame.meta["energy"])  # eV
+    for key in ("fx", "fy", "fz"):
+        print(frame["atoms"][key])  # eV/Å
 ```
 
-Forces are the negative Cartesian energy gradient. Supply elemental
-`atomic_number` values from 1 through 103 and use physical run units.
-The
-Python constructor uses fixed PBE parameters with hard cutoffs of 40 Bohr
-for coordination and 60 Bohr for dispersion. It ignores periodic images
-and excludes three-body ATM terms and stress.
+Supply elemental `atomic_number` values from 1 through 103. The constructor
+cutoffs `cn_cutoff` (40 Bohr) and `pair_cutoff` (60 Bohr) are independent.
+Every ATM edge must be at most 40 Bohr, even if the pair cutoff is shorter.
+For any positive `s9`, set the neighbor cutoff to at least the largest of
+these three cutoffs in the run's length units. The list excludes its outer
+radius, so an equal cutoff requires a positive skin. With zero skin, use
+a strictly larger cutoff. Here 32 Å exceeds 60 Bohr.
+Only owned atoms contribute, once each, even if the list contains images.
+The calculation supplies no stress.
+
+The two damping laws share the same ATM correction at fixed geometry and
+coordination cutoff. The correction uses the geometric mean of the three
+raw pair radii for damping. Forces include the dependence of the pair
+coefficients on coordination. The calculation visits pairs of forward
+neighbors of each atom and checks the closing edge. Work scales with the
+sum of squared forward neighbor counts, with quadratic storage for pair
+coefficients. See [Grimme et al. (2010)](https://doi.org/10.1063/1.3382344).
 
 ## Composing molecular D3(BJ)
 
-For omegaB97M-D3BJ, use the two-body parameters below (ATM is disabled).
-The Frame supplies elemental atomic numbers and positions in Å, including
-the original elemental Z for atoms treated with an ECP.
+With HF and Evaluate enabled, mount `atv.scf.D3BJ()` alone for the
+isolated two-body correction. To get the corrected total, mount it once
+after the electronic method. This example uses the PBE defaults and
+prints the energy in eV and forces in eV/Å for each calculation.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+from molpy.io import read_xyz
+
+frame = read_xyz(b"3\nwater\nO 0 0 0.1173\nH 0 0.7572 -0.4692\nH 0 -0.7572 -0.4692\n")
+molpy.Element.fill_atomic_numbers(frame)
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(100)
+
+correction = atv.Evaluate(device="cpu", units="metal").set_evaluator(atv.scf.D3BJ())
+rks = atv.scf.RKS("STO-3G", "PBE", tol=1e-12)
+rks.set_grid("SG1")
+total = atv.Evaluate(device="cpu", units="metal").set_evaluator(rks)
+total.set_evaluator(atv.scf.D3BJ())
+for driver in (correction, total):
+    driver.run(frame)
+    print(frame.meta["energy"])
+    print(np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")]))
+```
+
+Each run replaces the previous results on the Frame. Supply elemental
+`atomic_number` values from 1 through 103. With `units="electron"`,
+use Bohr for positions and read energy in Hartree and forces in Hartree/Bohr.
+This example uses the default `s9=0`, so it omits ATM. The molecular model
+excludes periodic images and stress.
+
+The PBE defaults are `s6=1.0, s8=0.7875, a1=0.4289, a2=4.4407`.
+For ωB97M, use `atv.scf.D3BJ(1.0, 0.3908, 0.5660, 3.1280)`.
+The cutoffs `cn_cutoff=40.0` and `pair_cutoff=60.0` independently limit
+coordination and dispersion pairs. Both cutoffs and `a2` use Bohr in
+every unit style.
+
+All arguments must be finite. The coefficients `s6`, `s8`, `a1`, `a2` and
+`s9` must be nonnegative, and at least one of `a1` and `a2` must be
+positive. Both cutoffs must be positive.
+
+The same composition in C++ uses the original elemental Z even for
+atoms treated with an ECP. Here the Frame positions are in Å.
 
 ```cpp
 #include "atomiverse/cpu/evaluate/evaluate.h"
@@ -221,10 +283,109 @@ and ammonium, including the change when ATM is switched on.
 
 ## Molecular Tkatchenko–Scheffler dispersion
 
-For an isolated closed-shell H, C or O molecule use a vacuum STO-3G RHF
-reference with occupied and virtual orbitals. The reference must outlive
-the correction. This example evaluates H₂ at 0.74 Å with radius scale
-0.94 and Fermi steepness 20.
+### PBE energy in Python
+
+For a neutral closed-shell molecule containing only H, C and O, supply a
+Frame without a box. The following calculation uses conventional Coulomb
+integrals and the Fine grid. The reference must have no ghost centres,
+effective core potentials, external fields, embedding or other dispersion.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+
+ks = atv.scf.RKS("STO-3G", "PBE", tol=1e-11, max_iter=150)
+ks.set_convergence(1e-11, residual=1e-10)
+ks.set_grid("Fine")
+ts = atv.scf.TkatchenkoScheffler(ks, 0.94, 20.0)
+print(ts.sr, ts.damping)
+result = ts.calc_energy(frame)
+print(ks.energy(), ts.correction_ha, result.energy_ha)
+print(ts.volume_ratios, ts.c6, ts.volume_derivatives_ha)
+```
+
+The three energies are the bare PBE energy including nuclear repulsion,
+the TS correction and their sum, all in Hartree. Both `energy` and
+`energy_electronic` on the Frame receive the sum in Frame units (here eV).
+A failed solve publishes no energy. Even a Frame conversion error invalidates
+the results on that TS object until its next successful call. Other TS objects
+that share the reference keep their own results.
+The RKS calculation leaves forces untouched and provides no relaxed TS forces.
+
+TS samples the final density on the signed Fine grid. Each dimensionless
+volume ratio is the third radial moment of the Hirshfeld density divided by
+that of the neutral free atom. The atomic C6 coefficients (Ha Bohr⁶) scale
+with the square of that ratio. `volume_derivatives_ha` gives the partial
+derivative of the TS energy in Hartree with respect to each ratio at fixed
+geometry and fixed other ratios. All three arrays follow Frame order.
+The read-only Fermi radius scale `sr` and steepness `damping` are available
+before the solve. Both are dimensionless, here 0.94 and 20 respectively.
+Every distinct pair contributes once, including pairs within a molecule.
+The correction never enters the Kohn–Sham potential.
+
+### Relaxed RHF forces
+
+Use a closed-shell molecule containing only H, C and O. The reference
+must be vacuum RHF with STO-3G, occupied and virtual orbitals, and no
+density fitting, X2C, other dispersion, ghosts, point charges or external
+field. Leave the Frame unboxed, even for a molecule in a large cell.
+
+The Python object keeps the RHF reference alive. One call solves RHF and
+adds the TS correction. For H₂ at 0.74 Å, use a dimensionless radius scale
+of 0.94 and Fermi steepness of 20. The read-only properties `ts.sr` and
+`ts.damping` report these two settings.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = None
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+
+rhf = atv.scf.RHF("STO-3G", charge=0, max_iter=200)
+rhf.set_convergence(1e-13, residual=1e-12)
+ts = atv.scf.TkatchenkoScheffler(rhf, sr=0.94, damping=20)
+forces = ts.calc_forces(frame)
+correction = ts.correction
+print(frame.meta["energy"], forces)  # RHF + TS, eV and eV/Å
+print(correction.energy, correction.forces)  # TS alone, eV and eV/Å
+print([atom.volume for atom in correction.atoms])
+```
+
+`calc_forces` returns an independent (N, 3) array in eV/Å. It writes the
+totals to `energy`, `energy_electronic` and the `fx`, `fy`, `fz` columns in
+Frame units. `rhf.energy()` remains the bare RHF energy in Hartree.
+
+`ts.correction` returns a snapshot of the last successful calculation and
+raises `RuntimeError` before the first success. Its `grid_points` counts
+quadrature points before screening. Each entry of `atoms` gives the
+dimensionless Hirshfeld volume ratio, scaled `alpha` (Bohr³), `c6`
+(Ha Bohr⁶), `radius` (Bohr) and `adjoint`, the energy derivative with
+respect to that ratio (Ha), in Frame order. Compare `forces` with
+`fixed_forces` (Ha/Bohr) after converting units to see the effect of
+volume relaxation.
+
+In C++, keep the reference alive for the lifetime of the correction.
 
 ```cpp
 #include "atomiverse/cuda/scf/tkatchenko_scheffler.cuh"

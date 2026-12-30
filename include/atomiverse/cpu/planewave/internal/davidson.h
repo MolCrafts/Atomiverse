@@ -49,6 +49,14 @@ struct ProjectorPanel
                       bool real_bloch = false, std::vector<int>* dropped = nullptr);
 };
 
+/// @brief Apply the bound Hamiltonian to contiguous bands, with one FFT grid per worker.
+/// The panel and Fourier indices belong to this k-sphere. A nonempty partner map
+/// permits packing pairs of Bloch-real bands in a single complex transform.
+/// For PAW, first selects the matching columns of the cached projector coefficients.
+void apply_hamiltonian(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::complex<AccReal>* Hpsi_g,
+                       fftw_complex* work_buf, int columns, const WaveFFT& fft, ProjectorPanel& panel,
+                       std::span<const int> partner = {}, int workers = 1, int first = 0);
+
 /// @brief Block Davidson with FFT-based H·ψ and KB non-local potential.
 ///
 /// Diagonalizes the current-k-point Hamiltonian (T_G diagonal +
@@ -91,6 +99,11 @@ class DavidsonSolver
         include_seeds,
         full
     };
+
+    /// @brief Diagonalize a frozen norm-conserving Hamiltonian and certify
+    /// each requested Ritz pair, retrying a split cluster with extra states.
+    /// @param ws Bound k-point and potential. The first n_bands rows are the result.
+    void solve_frozen(PWWorkspace& ws);
 
     /// @brief Diagonalize at the workspace's current k-point G-sphere.
     /// @param ws Plane-wave workspace (bound to the current k-point).

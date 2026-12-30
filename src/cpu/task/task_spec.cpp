@@ -2,6 +2,7 @@
 /// @brief Task-specific invariant validation for TaskSpec v5.
 
 #include "atomiverse/cpu/task/task_spec.h"
+#include "atomiverse/core/minimize/internal/step_parameters.h"
 
 #include <cmath>
 #include <limits>
@@ -82,6 +83,26 @@ TaskSpec::TaskSpec(MinimizeTask task) : payload_(std::move(task))
             if (lbfgs->max_ls < 1)
                 throw std::invalid_argument("task_spec: Minimize LBFGS max_ls must be >= 1");
         }
+        if (const auto* a = std::get_if<AnisotropicCellRelaxParams>(&entry.params))
+        {
+            ATV::minimizer::internal::require_cell_step("AnisotropicCellRelax", a->alpha0, a->max_scale, a->bulk_mod);
+            if (const auto* scalar = std::get_if<UniformStress>(&a->target))
+            {
+                (void)StressTarget(scalar->pressure, scalar->axes);
+            }
+            else
+            {
+                (void)StressTarget(std::get<StressTarget::Diagonal>(a->target));
+            }
+        }
+        if (const auto* t = std::get_if<TriclinicCellRelaxParams>(&entry.params))
+        {
+            require_positive_finite("Minimize", "TriclinicCellRelax alpha0", t->alpha0);
+            require_positive_finite("Minimize", "TriclinicCellRelax max_strain", t->max_strain);
+            if (t->bulk_mod)
+                require_positive_finite("Minimize", "TriclinicCellRelax bulk_mod", *t->bulk_mod);
+            (void)StressTarget(t->target);
+        }
     }
 
     // The criterion is a variant since v5, so the tolerance checks have to
@@ -112,11 +133,10 @@ TaskSpec::TaskSpec(MinimizeTask task) : payload_(std::move(task))
             {
                 if (c.stol != units::kStyleDefault)
                     require_positive_finite("Minimize", "StressConverged stol", c.stol);
-                if (!c.check_x && !c.check_y && !c.check_z)
-                {
-                    throw std::invalid_argument("task_spec: Minimize StressConverged has every axis "
-                                                "masked — it would judge nothing and declare victory");
-                }
+                if (const auto* scalar = std::get_if<UniformStress>(&c.target))
+                    (void)StressTarget(scalar->pressure, scalar->axes);
+                if (const auto* values = std::get_if<StressTarget::Components>(&c.target))
+                    (void)StressTarget(*values);
             }
         },
         min_task.convergence);

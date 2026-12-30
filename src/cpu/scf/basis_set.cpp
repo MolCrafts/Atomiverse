@@ -15,9 +15,12 @@
 #include "atomiverse/cpu/scf/basis_data/aug_ccpvdz.h"
 #include "atomiverse/cpu/scf/basis_data/ccpvdz.h"
 #include "atomiverse/cpu/scf/basis_data/def2_jkfit.h"
+#include "atomiverse/cpu/scf/basis_data/def2_msvp.h"
+#include "atomiverse/cpu/scf/basis_data/def2_mtzvp.h"
 #include "atomiverse/cpu/scf/basis_data/def2_svp.h"
 #include "atomiverse/cpu/scf/basis_data/def2_tzvp.h"
 #include "atomiverse/cpu/scf/basis_data/def2_tzvppd.h"
+#include "atomiverse/cpu/scf/basis_data/minix.h"
 #include "atomiverse/cpu/scf/basis_data/pople_631g.h"
 #include "atomiverse/cpu/scf/basis_data/pople_631gs.h"
 #include "atomiverse/cpu/scf/basis_data/pople_631pgs.h"
@@ -33,6 +36,8 @@ const char* basis_set_name(BasisSet basis)
 {
     switch (basis)
     {
+    case BasisSet::MINIX:
+        return "MINIX";
     case BasisSet::STO3G:
         return "STO-3G";
     case BasisSet::Pople631G:
@@ -41,8 +46,12 @@ const char* basis_set_name(BasisSet basis)
         return "6-31G*";
     case BasisSet::Pople631pGs:
         return "6-31+G*";
+    case BasisSet::Def2mTZVP:
+        return "def2-mTZVP";
     case BasisSet::Def2SVP:
         return "def2-SVP";
+    case BasisSet::Def2MSVP:
+        return "def2-mSVP";
     case BasisSet::Def2TZVPPD:
         return "def2-TZVPPD";
     case BasisSet::Def2TZVPPDCartesian:
@@ -69,7 +78,10 @@ basis_data::AngularConvention angular_convention(BasisSet basis)
     case BasisSet::Pople631pGs:
     case BasisSet::Def2TZVPPDCartesian:
         return basis_data::AngularConvention::Cartesian;
+    case BasisSet::MINIX:
+    case BasisSet::Def2mTZVP:
     case BasisSet::Def2SVP:
+    case BasisSet::Def2MSVP:
     case BasisSet::Def2TZVP:
     case BasisSet::Def2TZVPPD:
     case BasisSet::AugCcPVDZ:
@@ -305,14 +317,20 @@ const std::vector<basis_data::AtomBasis>& basis_table(BasisSet basis)
     {
     case BasisSet::STO3G:
         return basis_data::sto3g();
+    case BasisSet::MINIX:
+        return basis_data::minix();
     case BasisSet::Pople631G:
         return basis_data::pople_631g();
     case BasisSet::Pople631Gs:
         return basis_data::pople_631gs();
     case BasisSet::Pople631pGs:
         return basis_data::pople_631pgs();
+    case BasisSet::Def2mTZVP:
+        return basis_data::def2_mtzvp();
     case BasisSet::Def2SVP:
         return basis_data::def2_svp();
+    case BasisSet::Def2MSVP:
+        return basis_data::def2_msvp();
     case BasisSet::Def2TZVPPD:
     case BasisSet::Def2TZVPPDCartesian:
         return basis_data::def2_tzvppd();
@@ -366,10 +384,10 @@ ShellList::ShellList(const AtomList& atoms, BasisSet basis_id, bool normalize_st
             const int charge = atoms.atoms[a].Z;
             const int z = basis_lookup_z(atoms, a);
             const auto* row = internal::ecp_row(table, z);
-            if (row && charge != 0 && charge != z - row->n_core)
+            if (charge != 0 && z > 36 && (!row || charge != z - row->n_core))
             {
-                throw std::invalid_argument("def2-TZVPPD on Z=" + std::to_string(z) +
-                                            " requires def2-ECP; use molecular ECP integral setup.");
+                throw std::invalid_argument(std::string(basis_set_name(basis_id)) + " on Z=" + std::to_string(z) +
+                                            " requires " + std::string(family) + "; use molecular ECP integral setup.");
             }
         }
     }

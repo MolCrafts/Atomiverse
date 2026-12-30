@@ -46,7 +46,7 @@ namespace ATV::cpu::scf::internal
 /// Holds the discrete method parameters the gradient assembly reads;
 /// `compute(...)` dispatches on them:
 ///   - HF (Restricted or Unrestricted): Coulomb + exchange two-electron terms
-///   - KS (Restricted or Unrestricted): Coulomb only + XC grid contribution
+///   - KS (Restricted or Unrestricted): Coulomb + scaled exchange + XC grid contribution
 ///
 /// The UHF two-electron formula naturally reduces to the RHF fused form for
 /// restricted cases (P_alpha = P_beta = P/2).
@@ -62,8 +62,11 @@ class ScfGradient
     /// @param n_angular Angular grid points per atom (SG0 grid only).
     /// @param dispersion D4 parameters when the total energy contains D4; adds the
     ///        matching forces.
+    /// @param functional Borrowed semilocal XC provider, if supplied.
+    /// @param exact_exchange Full-range KS exchange coefficient, or the functional default.
     ScfGradient(MeanFieldType method, SpinType spin, xc::XCType xc_type, GridLevel grid_level, int n_radial,
-                int n_angular, std::optional<D4> dispersion, const ATV::electronic::XcFunctional* functional = nullptr);
+                int n_angular, std::optional<D4> dispersion, const ATV::electronic::XcFunctional* functional = nullptr,
+                std::optional<double> exact_exchange = std::nullopt);
 
     /// @brief Unified analytic nuclear gradient at the current geometry.
     /// @param frame     System geometry (positions in Angstrom, type_id = Z).
@@ -111,10 +114,11 @@ class ScfGradient
     /// @throws std::invalid_argument for ROHF/ROKS/GHF spin treatments (their
     ///         weights are not this one), on a shape mismatch, or when a
     ///         restricted call supplies β matrices.
+    /// @param fitted Optional RI-JK two-electron gradient [Hartree/Bohr].
     [[nodiscard]] GradientResult compute_at_density(const Frame& frame, const internal::IntegralView& integrals,
                                                     const RealMatrix& C_occ_alpha, const RealMatrix& F_alpha,
-                                                    const RealMatrix& C_occ_beta, const RealMatrix& F_beta,
-                                                    double e_ha) const;
+                                                    const RealMatrix& C_occ_beta, const RealMatrix& F_beta, double e_ha,
+                                                    const xt::xtensor<double, 2>* fitted = nullptr) const;
 
     /// XC-only fixed-density nuclear derivative [Hartree/Bohr], including
     /// basis centers, parent-grid coordinates and Becke weight response.
@@ -143,7 +147,8 @@ class ScfGradient
     GradientResult assemble_(const Frame& frame, const internal::IntegralView& integrals,
                              const xt::xtensor<double, 2>& P, const xt::xtensor<double, 2>& Pa,
                              const xt::xtensor<double, 2>& Pb, const xt::xtensor<double, 2>& W, double e_scf_ha,
-                             const SlaterDeterminant* generalized_det) const;
+                             const SlaterDeterminant* generalized_det,
+                             const xt::xtensor<double, 2>* fitted = nullptr) const;
 
     MeanFieldType method_; ///< HF or KS mean field.
     SpinType spin_;        ///< Restricted / unrestricted.
@@ -154,6 +159,7 @@ class ScfGradient
     int n_radial_;         ///< Radial grid points (SG0 only).
     int n_angular_;        ///< Angular grid points (SG0 only).
     std::optional<D4> dispersion_; ///< D4 forces to add.
+    std::optional<double> exact_exchange_;
 };
 
 } // namespace ATV::cpu::scf::internal
