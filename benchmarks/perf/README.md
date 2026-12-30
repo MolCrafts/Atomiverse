@@ -238,6 +238,18 @@ atv_perf run --case path.neb-initial-band-cpu --variant relax --size 25000 --ste
 | --- | --- | --- | --- | --- |
 | `path.dimer-fixed-axes-cpu` | `path/dimer_cpu.cpp` | PATH, FP64 | `quadratic` | One converged saddle search with one free stretch per four sites. `--size` counts sites (65,536 by default, multiple of four). Use `--size 1024` for a quick check. Checks fixed coordinates, free force norm and reaction forces. |
 
+### sampling
+
+`atv_perf run --case sampling.mixture-gcmc-cpu --size 37 --steps 100 --threads 1 --warmup 1 --repeats 5`
+times guest exchange on a periodic cubic lattice of 50,653 atoms at density 0.8.
+Every fifth site starting at zero is a guest. Shifted LJ uses host and guest
+(ε, σ) of (1, 1.1) and (0.25, 0.9), cutoff 2.5, skin 0.3, T = m = 1,
+z = 0.16 and seed 29. On an AMD EPYC 9655, one thread, the best 100 trials
+took 2.158 s natively and 2.024 s for Python `chain.run(frame, 100)` timed
+with `perf_counter` on the same schedule. Both runs continued the chain
+through five samples after 100 warm-up trials.
+The reference is the closed form in Frenkel & Smit (2002), §5.6.1.
+
 ### scf
 
 [`scf/calls_cpu.cpp`](scf/calls_cpu.cpp) holds one complete CPU call per row: SCF options,

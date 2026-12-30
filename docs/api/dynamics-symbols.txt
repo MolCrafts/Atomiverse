@@ -44,11 +44,13 @@
 ::: ATV::cpu::mc::CBMCMove
 ::: ATV::cpu::mc::ExtendedCBMCMove
 ::: ATV::cpu::mc::Gibbs
+::: ATV::cpu::mc::InsertDeleteMove
 ::: ATV::cpu::mc::InterphaseRotationMove
 ::: ATV::cpu::mc::Gibbs::Trial
 ::: ATV::cpu::mc::Gibbs::VolumeExchange
 ::: ATV::cpu::mc::InterchainBridgeMove
 ::: ATV::cpu::mc::MC
+::: ATV::cpu::mc::MoveSelector
 ::: ATV::cpu::mc::ParallelRotationMove
 ::: ATV::cpu::mc::PolymerClosureMove
 ::: ATV::cpu::mc::RigidRotateMove
@@ -101,6 +103,7 @@
 ::: ATV::cpu::md::FixWallReflect
 ::: ATV::cpu::md::FixWallRegion
 ::: ATV::cpu::md::MD
+::: ATV::cpu::Mover
 ::: ATV::cpu::NeighborList
 ::: ATV::cpu::md::NVELimit
 ::: ATV::cpu::md::PressureSeries

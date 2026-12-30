@@ -258,3 +258,4 @@ scf.uadc-cvs-ip,excited-states/unrestricted-cvs-ip-adc-2
 potentials.mbar-reduced,sampling/mbar-absolute-solvation-bar-campaigns
 scf.dhf,hartree-fock/dhf-gaussian-nuclei
 semiempirical.gfn2-stress,semiempirical/gfn2-periodic-stress
+montecarlo.mixture-gcmc,sampling/gcmc-μvt
