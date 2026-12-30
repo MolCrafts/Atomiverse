@@ -2,9 +2,9 @@
 // Add --warmup 1 --repeats 1 --artifacts snapshots. Best of five alternating samples
 // on one AMD EPYC 9655 thread. Frozen melt of 50,653 beads with 46,546 impropers,
 // density 0.8, unshifted LJ cutoff 2.5, skin 0.3 and unit special weights.
-// 100 launches took 0.188726 s vs 0.391660 s for LAMMPS 22 Jul 2025 Update 4
-// ImproperDistance::compute(1, 1). Ten Python Evaluate.run calls took 0.334877 s
-// vs 0.888005 s for ten run 0 pre yes post no calls with the same observables.
+// 100 launches took 0.114552 s vs 0.359470 s for LAMMPS 22 Jul 2025 Update 4
+// ImproperDistance::compute(1, 1). Ten Python Evaluate.run calls took 0.251773 s
+// vs 0.696736 s for ten run 0 pre yes post no calls with the same observables.
 #include "../core/timer.h"
 #include "../md/lj_liquid.h"
 #include "../md/snapshot.h"
