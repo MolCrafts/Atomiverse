@@ -3,6 +3,7 @@
 #pragma once
 
 #include "dftb2_hamiltonian.h"
+#include "dftb2_onsite.h"
 #include "dftb2_scc.h"
 
 #include <algorithm>
@@ -148,7 +149,7 @@ struct DFTB2::Workspace
         else
         {
             // TD-DFTB consumes the virtual orbitals too.
-            eigen->backtransform(H, owner->sk_set_ == DftbSkSet::ThreeOb ? occupied : n);
+            eigen->backtransform(H, owner->sk_set_ == DftbSkSet::ThreeOb || onsite ? occupied : n);
             internal::build_density(H, n, occupied, 2., P);
         }
     }
@@ -178,6 +179,7 @@ struct DFTB2::Workspace
         owner->add_criterion_ref(criterion);
     }
 
+    std::optional<internal::dftb2::OnsiteBlocks> onsite;
     internal::ChargeMixer mixer{0.3, internal::dftb2::kSccMixDepth};
 
     // Gamma-point scientific buffers survive geometries and SCC iterations.
@@ -264,6 +266,12 @@ struct DFTB2::Workspace
                 {
                     prepare_filling(frame, internal::dftb2::element_row);
                 }
+            }
+            if (owner->onsite_)
+            {
+                if (!onsite)
+                    onsite.emplace();
+                onsite->prepare({species, static_cast<std::size_t>(n)}, *owner->onsite_);
             }
             atomic_w.assign(n, 0.0);
             spin_species.assign(species, species + n);

@@ -110,7 +110,10 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
     const auto& C = H;
     double scc_residual = 0;
     int iterations = 0;
-    mixer.reset(n, mix_beta);
+    if (onsite)
+        onsite->seed(dq, mixer, mix_beta);
+    else
+        mixer.reset(n, mix_beta);
 
     auto& scc = *this;
     const SccOutcome outcome = scc.solve(
@@ -122,12 +125,22 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
                 std::fill(shift_a.begin() + ao0[a], shift_a.begin() + ao0[a + 1], shift);
             }
             apply_shift(H0, S, shift_a, H);
+            if (onsite)
+                onsite->add_shift(S, ao0, 0.5, H);
         },
         [&] {
-            eigen->diagonalize(H, eps);
+            if (onsite)
+                eigen->diagonalize(H, eps, [n_occ](const auto&) { return n_occ; });
+            else
+                eigen->diagonalize(H, eps);
             restricted_density(n_ao, n_occ, 1. / units::kHartreeInEv);
         },
         [&] {
+            if (onsite)
+            {
+                scc.set_residual(onsite->populations(P, S, ao0));
+                return;
+            }
             ps_diagonal(P, S, n_ao, ps_diag);
             scc_residual = 0;
             for (int a = 0; a < n_at; ++a)
@@ -143,7 +156,18 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
             }
             scc.set_residual(scc_residual);
         },
-        [&] { dq = dq_out; }, [&] { dq = mixer.next(dq, dq_out); });
+        [&] {
+            if (onsite)
+                onsite->update(dq, nullptr);
+            else
+                dq = dq_out;
+        },
+        [&] {
+            if (onsite)
+                onsite->update(dq, &mixer);
+            else
+                dq = mixer.next(dq, dq_out);
+        });
     iterations = outcome.iterations;
     scc_residual = outcome.residual;
     require_scc_converged(outcome.converged, scc_residual, tol, max_iter);
@@ -159,6 +183,8 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
     // Tr(ρH⁰) + Σ_A V_A q_A with the GROSS Mulliken population, so that route
     // leaves a spurious Σ_A V_A q⁰_A which is linear in Δq.
     out.energy = trace_product(P, H0) + e_scc + e_rep;
+    if (onsite)
+        out.energy += onsite->energy();
     out.e_band = e_band;
     out.e_scc = e_scc;
     out.e_rep = e_rep;
@@ -463,6 +489,9 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
         {
             weighted_density(*res.C, *res.eps, n_ao, res.n_occ, 1., Wa, scaled);
         }
+        // dE_on/dS = (TP + PT)/2. The gradient subtracts Wa once per spin.
+        if (onsite)
+            onsite->add_shift(P, ao0, -0.25, Wa);
         const auto half_density = 0.5 * P;
         analytic_forces_stress(n_at, el, ao0, type, x, y, z, f.box, gam, res.dq, res.spin, spin_w_ev, Wa, Wa, fx, fy,
                                fz, with_forces, stress, half_density, half_density);

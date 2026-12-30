@@ -67,6 +67,8 @@ void DFTB2::set_dispersion(std::optional<DftbD3> d3)
             if (!std::isfinite(value))
                 throw std::invalid_argument("DFTB2: the D3 damping parameters must be finite");
         }
+        if (d3->periodic && onsite_)
+            throw std::invalid_argument("DFTB2: on-site correction needs cluster D3");
         if (d3->periodic && electronic_temperature_ > 0)
             throw std::invalid_argument("DFTB2: a positive electronic_temperature needs cluster D3");
     }
@@ -95,6 +97,8 @@ void DFTB2::set_spin(std::vector<basis_data::DftbSpinConstant> w_ha, bool shell_
     if (!std::ranges::all_of(u_eff, [](double u) { return u >= 0.0 && std::isfinite(u); }))
         throw std::invalid_argument("DFTB2: u_eff must be finite and >= 0 eV");
     const bool hubbard = std::ranges::any_of(u_eff, [](double u) { return u > 0.0; });
+    if (hubbard && onsite_)
+        throw std::invalid_argument("DFTB2: on-site correction is incompatible with u_eff");
     if ((shell_resolved || hubbard) && (sk_set_ != DftbSkSet::MioSketch || electronic_temperature_ > 0))
         throw std::invalid_argument("DFTB2: shell-resolved spin and u_eff need MioSketch at 0 K");
     if (shell_resolved && boundary_ != DftbBoundary::cluster)
@@ -155,10 +159,11 @@ DFTB2::DFTB2(DFTB2&& other) noexcept(false)
       electronic_temperature_(other.electronic_temperature_), ewald_cutoff_(other.ewald_cutoff_),
       ewald_accuracy_(other.ewald_accuracy_), dispersion_(other.dispersion_), k_points_(other.k_points_),
       spin_w_ha_(std::move(other.spin_w_ha_)), shell_resolved_spin_(other.shell_resolved_spin_), u_eff_(other.u_eff_),
-      workspace_(std::move(other.workspace_)), occupations_(std::move(other.occupations_)), entropy_(other.entropy_),
-      internal_energy_(other.internal_energy_), e_band_(other.e_band_), e_scc_(other.e_scc_), e_rep_(other.e_rep_),
-      e_disp_(other.e_disp_), e_u_(other.e_u_), scc_residual_(other.scc_residual_), last_stress_(other.last_stress_),
-      stress_scale_(other.stress_scale_), last_dq_(std::move(other.last_dq_)), last_spin_(std::move(other.last_spin_))
+      onsite_(std::move(other.onsite_)), workspace_(std::move(other.workspace_)),
+      occupations_(std::move(other.occupations_)), entropy_(other.entropy_), internal_energy_(other.internal_energy_),
+      e_band_(other.e_band_), e_scc_(other.e_scc_), e_rep_(other.e_rep_), e_disp_(other.e_disp_), e_u_(other.e_u_),
+      scc_residual_(other.scc_residual_), last_stress_(other.last_stress_), stress_scale_(other.stress_scale_),
+      last_dq_(std::move(other.last_dq_)), last_spin_(std::move(other.last_spin_))
 {
     workspace_->owner = this;
 }
@@ -291,7 +296,7 @@ std::array<double, 6> DFTB2::calc_stress(Frame& frame)
     return last_stress();
 }
 
-bool DFTB2::provides_system_stress() const { return !has_hubbard_u(); }
+bool DFTB2::provides_system_stress() const { return !onsite_ && !has_hubbard_u(); }
 
 void DFTB2::launch(const LaunchContext& ctx)
 {
@@ -459,6 +464,8 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
 
     const bool any_u = has_hubbard_u();
     const bool multi_k = beyond_gamma(k_points_);
+    if (onsite_ && want_stress)
+        throw std::invalid_argument("DFTB2: on-site correction does not support stress");
     if (any_u && want_stress)
         throw std::runtime_error("DFTB2+U: stress not supported — cell virial of E_U is not implemented");
     if (any_u && multi_k)
