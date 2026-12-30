@@ -50,7 +50,9 @@ def _nph(dt):
     driver = atv.md.MD(units="metal")
     driver.set_integrator(atv.md.integrator.NoseHooverNH(0, 0, 1.0, 1.0, dt))
     driver.set_neighbor(atv.neighbor.NeighborList(8.5, 0.5))
-    driver.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 8.5))
+    # Keep the force continuous across cutoff crossings for the timestep-order check.
+    driver.set_evaluator(atv.potentials.pair.LJSmooth(0.0104, 3.4, 6.8, 8.5, energy_shift=True))
+    driver.enable_profiling("off")
     return driver
 
 
