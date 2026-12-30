@@ -4957,12 +4957,69 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `improper.Distance(K2, K4)` | [Quadratic and quartic restraint](#distance-impropers) on the distance from A to plane BCD |
 | `set_evaluator` | [`improper.DistanceHarmonic(K, target, coordinate="distance")`](#plane-distance-impropers) | Harmonic energy in the signed height of I above JKL or its square. |
 | `set_evaluator` | `improper.Harmonic(K, chi0)` | Harmonic out-of-plane torsion `K(χ − χ₀)²`; reads the frame's `impropers` block. `K` [eV/rad²], `chi0` [rad], per improper type |
+| `set_evaluator` | `improper.InversionHarmonic(K, omega0)` | [Harmonic inversion](#harmonic-inversion) about the first atom, averaged over three unsigned elevations |
 | `set_evaluator` | `improper.Umbrella(K, w0)` | [Ordered inversion about the first atom](#ordered-umbrella-impropers). Per-type `K` [eV] and `w0` [rad] |
 | `set_pressure_series` | `path, every, epsilon_ev, direction` | [Lab-frame pressure during deformation](#lab-frame-pressure-during-deformation) |
 | `set_thermo` | `N` (int) | Thermo print every N steps: the initial state (step 0), every N-th completed step and the last step of each run; `step` counts completed steps (LAMMPS `thermo`). `N=0` prints the first and last step only (LAMMPS `thermo 0`). Also on `MD(device="cuda")` (`cuda::Thermo`, printed asynchronously) |
 | `on("end_of_step").add` | `Thermo(freq)` | Thermodynamic output |
 | `set_record` | `XYZ(filename, freq=1)` | XYZ trajectory (CPU only) — one frame whenever the completed-step count is a multiple of `freq`, the frame being the state after that many steps (LAMMPS `dump`). A run writes the initial state (step 0) and then the end of every `freq`-th step, so 10 steps at `freq=5` write 3 frames (steps 0, 5 and 10). A recorder truncates the file on its first write and appends afterwards, so give a second run its own `XYZ(...)` |
 | `set_record` | `MrecRecorder(path, every=1, flush_every=0, durable=True)` | molrec trajectory at end_of_step, same cadence rule as `XYZ`; CPU and `MD(device="cuda")`. Path must end in `.mrec`; replaced on the first frame |
+
+#### Harmonic inversion
+
+Use `atv.potentials.improper.InversionHarmonic(K, omega0)` with `Evaluate`
+or local `MD` for a centre bonded to three neighbours. Put the **centre
+first** in each `impropers` row. The remaining three atoms may appear in
+any order. Supply equal, nonempty arrays of finite coefficients indexed
+by the zero-based `type_id`. Use run energy per radian squared for `K`
+(including any harmonic prefactor) and radians for `omega0`.
+
+For each minimum-image leg from the centre, measure its unsigned elevation
+above the plane of the other two legs. Each angle lies between zero and
+π/2. The energy is $K\sum_{i=1}^3 (\omega_i-\omega_0)^2/3$.
+Reflecting the group leaves this energy unchanged.
+
+For an exactly planar group all three elevations vanish, so the energy is
+$K\omega_0^2$. For example, $K=4.125$ and $\omega_0=23\pi/180$ give
+$0.6647132871520715$ in run energy units. Use this value when checking
+planar geometries. Recovering a small angle from a rounded cosine can
+produce a spurious elevation even when all four atoms have the same height.
+At a nonzero target the unsigned angle gives a cusp at the plane. Atomiverse
+assigns zero force and virial there. The zero-force convention applies to
+each elevation at or below $10^{-12}$ radians and leaves the energy unchanged.
+
+Avoid coincident atoms and collinear legs, which leave a plane undefined.
+An exactly perpendicular leg has no unique force direction and raises an
+error when forces or stress are requested.
+
+This example wraps the three neighbours across a periodic box.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(12.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("x", np.array([11.75, 1.0, 11.25, 0.0]))
+atoms.insert("y", np.array([0.25, 0.625, 1.375, 11.375]))
+atoms.insert("z", np.array([11.625, 11.375, 0.125, 0.375]))
+atoms.insert("mass", np.ones(4))
+atoms.insert("type_id", np.zeros(4, dtype=np.uint64))
+frame["atoms"] = atoms
+
+impropers = molpy.Block()
+for row, key in enumerate(("atomi", "atomj", "atomk", "atoml")):
+    impropers.insert(key, np.array([row], dtype=np.uint64))
+impropers.insert("type_id", np.array([0], dtype=np.uint64))
+frame["impropers"] = impropers
+
+term = atv.potentials.improper.InversionHarmonic(K=[3.75], omega0=[np.deg2rad(17)])
+atv.Evaluate(units="lj").set_evaluator(term).run(frame)
+print(frame.meta["energy_improper"])  # 2.459084800959136
+```
 
 #### Choosing p-SLLOD for extension
 

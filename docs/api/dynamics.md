@@ -597,6 +597,8 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 
 ::: ATV::cpu::ImproperHarmonic
 
+::: ATV::cpu::ImproperInversionHarmonic
+
 ::: ATV::cuda::ImproperHarmonic
 
 ## Class2 coefficients

@@ -2975,6 +2975,7 @@ METHODS = [
             "dihedral-quadratic": lambda: atv.potentials.dihedral.Quadratic([0.0, 0.8], [0.0, 0.4]),
             "dihedral-spherical": lambda: atv.potentials.dihedral.Spherical([[], [atv.potentials.dihedral.SphericalTerm(0.06, 2, 0.4, 1.2, 1, 0.3, 0.6, 3, -0.2, 1.1)]]),
             "improper-harmonic": lambda: atv.potentials.improper.Harmonic([0.0, 0.8], [0.0, 0.2]),
+            "improper-inversion-harmonic": lambda: atv.potentials.improper.InversionHarmonic([0.0, 0.8], [0.0, 0.2]),
             "improper-cvff": lambda: atv.potentials.improper.Cvff([0.0, 0.3], [1, -1], [1, 2]),
             "improper-distance": lambda: atv.potentials.improper.Distance([0.0, 2.75], [0.0, 1.125]),
             "improper-distance-harmonic": lambda: atv.potentials.improper.DistanceHarmonic([1.75, 2.25], [0.375, -0.25]),

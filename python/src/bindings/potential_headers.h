@@ -58,6 +58,7 @@
 #include "atomiverse/cpu/potentials/improper_distance.h"
 #include "atomiverse/cpu/potentials/improper_distance_harmonic.h"
 #include "atomiverse/cpu/potentials/improper_harmonic.h"
+#include "atomiverse/cpu/potentials/improper_inversion_harmonic.h"
 #include "atomiverse/cpu/potentials/improper_umbrella.h"
 #include "atomiverse/cpu/potentials/internal/harmonic_endpoint_work.h"
 #include "atomiverse/cpu/potentials/pair_born_gauss.h"
