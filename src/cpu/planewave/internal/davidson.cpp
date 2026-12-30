@@ -972,7 +972,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
                 reseed = refine && !predict_density_(ws, kinetic);
                 break;
             }
-            else if (reseed && idavid == 2 && initial_worst > kPoorWarmStart2)
+            if (reseed && idavid == 2 && initial_worst > kPoorWarmStart2)
             {
                 break;
             }
