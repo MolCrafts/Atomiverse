@@ -14,6 +14,11 @@ using namespace atv_perf;
 
 // Neutral equilateral H3 triangles around a ring. Fresh real GHF
 // with a 120 degree spin seed, then all-electron spinor MP2, STO-3G.
+// atv_perf run --case scf.gmp2-cpu --size 48 --threads 1 --warmup 0 --repeats 1
+// Best of five alternating calls after warm-up on AMD EPYC 9655, one thread each,
+// 144 H, energy 1e-10 Ha, residual 1e-8, one-minute load 35–151.
+// Native 27.9397 s, Python MP2(ghf).calc_energy 27.4016 s,
+// PySCF 2.15.1 GHF + GMP2.kernel(with_t2=False) 71.7594 s.
 ATV_PERF_CASE(
     s,
     {"scf.gmp2-cpu", Backend::cpu, Scope::warm_e2e, "Real GHF and canonical GMP2 on a ring of hydrogen triangles", {}})
@@ -59,8 +64,10 @@ ATV_PERF_CASE(
     s.warmup(call);
     s.measure(1, "call", call);
     if (count == 48)
+    {
         s.check_oracle("total_energy", result.e_tot, -67.21177985495306, 1e-8, 0., "Ha",
                        "PySCF 2.15.1 real GHF and GMP2 on 48 H3 triangles");
+    }
     s.metric("nao", prototype.nlocal(), "count");
     s.metric("energy", result.e_tot, "Ha");
     s.metric("correlation", result.e_corr, "Ha");
