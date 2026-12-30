@@ -18,7 +18,11 @@ class X2cHessian
     [[nodiscard]] RealMatrix block(const IntegralSecondDerivPack& second, int x, int y) const;
 
   private:
-    friend decltype(x2c_hcore_gradient) x2c_hcore_gradient;
+    friend xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>&, const xt::xtensor<double, 2>&,
+                                                     const xt::xtensor<double, 2>&, const xt::xtensor<double, 2>&,
+                                                     const xt::xtensor<double, 4>&, const xt::xtensor<double, 4>&,
+                                                     const xt::xtensor<double, 4>&, const xt::xtensor<double, 4>&,
+                                                     double, X2cHessian*);
     struct Direction
     {
         RealMatrix amplitude, energy, large, projected_h, projected_m, metric;

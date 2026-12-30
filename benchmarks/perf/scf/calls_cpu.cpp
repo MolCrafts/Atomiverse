@@ -46,6 +46,20 @@ using namespace atv_perf;
 using cpu::Frame;
 using cpu::xc::XCType;
 
+Frame hcl_chain(int count)
+{
+    Frame frame(2 * count);
+    frame.box = cpu::Box::cubic(20.0 + 4.0 * count);
+    for (int i = 0; i < 2 * count; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = i % 2 ? 1 : 17;
+        frame.span(kAtom_x)[i] = 4.0 * (i / 2);
+        frame.span(kAtom_y)[i] = 0;
+        frame.span(kAtom_z)[i] = i % 2 ? 1.35 : 0.;
+    }
+    return frame;
+}
+
 Frame waters(int count) { return water_chain::make(count); }
 
 /// Alternating 1.4 and 2.8 bohr bonds. Each consecutive triple forms a fragment.
@@ -419,6 +433,12 @@ ATV_CALL("hf-ecp", iodine, 1, {
     auto hf = rhf(BasisSet::Def2SVP);
     hf.set_ecp("def2-ECP");
     return energy(std::move(hf), frame);
+});
+ATV_CALL("hf-x2c-hessian", hcl_chain, 4, {
+    RHF hf{BasisSet::Pople631G, 0, 1e-11, 200};
+    hf.set_convergence(1e-11, 1e-8);
+    hf.set_x2c(true);
+    return magnitude(Hessian{hf}.run(frame).hessian);
 });
 ATV_CALL("hf-x2c", waters, 16, {
     auto hf = rhf();
