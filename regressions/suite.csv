@@ -260,3 +260,4 @@ scf.dhf,hartree-fock/dhf-gaussian-nuclei
 semiempirical.gfn2-stress,semiempirical/gfn2-periodic-stress
 montecarlo.mixture-gcmc,sampling/gcmc-μvt
 minimizer.qmmm-opt-electrostatic,multiscale/qm-mm-geometry-opt
+scf.rks-ts,dft/molecular-pbe-rks-tkatchenko-scheffler-energy

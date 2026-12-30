@@ -7,6 +7,13 @@ Rendered from the header comments by the C++ handler of
 
 --8<-- "electronic-symbols.txt"
 
+For [molecular TS dispersion](../tutorial/methods/scf-dispersion.md#pbe-energy-in-python),
+`atv.scf.TkatchenkoScheffler(ks, sr, damping)` retains a PBE/STO-3G RKS reference.
+`calc_energy(frame)` returns the corrected `EnergyResult` in Hartree.
+Read `sr` and `damping` from construction onward. After a successful call,
+`correction_ha`, `volume_ratios`, `c6` (Ha Bohr⁶) and `volume_derivatives_ha`
+are available until the next call on the same TS object.
+
 For molecular RKS and UKS, [Python exchange-correlation callbacks](../user-guide/python.md#python-exchange-correlation-callbacks)
 implement the density and gradient-product channels of `ATV::electronic::XcFunctional`.
 Pass `atv.scf.XcFunctional(callback, ingredients="rho_sigma")` as `xc` for a

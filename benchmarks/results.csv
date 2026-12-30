@@ -281,3 +281,4 @@ scf.uadc-cvs-ip,cpu,"23 aligned waters, 69 atoms, charge +1, STO-3G, 23 cores pe
 sampling.mbar-reduced,cpu,"50653 atoms, 64 snapshots x 8 LJSoft targets, density 0.8, cutoff 2.5 sigma",1,AMD EPYC 9655 96-Core Processor,12.7599,OpenMM 8.6.1.dev-b399af4 Reference,33.1456,2.60,8010f0c6f,2026-12-29
 scf.dhf,cpu,"8 HCl (16 atoms), 6-31G, Gaussian nuclei",1,AMD EPYC 9655 96-Core Processor,14.7526,PySCF 2.15.1,111.509,7.56,93dd478fe,2026-12-29
 semiempirical.gfn2-stress,cpu,"750 atoms, distorted 5 x 5 x 5 water supercell at Gamma",1,AMD EPYC 9655 96-Core Processor,20.6892,tblite 0.8.0,65.7223,3.18,ba6208127,2026-12-29
+scf.rks-ts,cpu,"28 waters 4 Å apart, PBE/STO-3G Fine, 1e-11 Ha, residual 1e-10",1,AMD EPYC 9655 96-Core Processor,19.7133,PySCF 2.15.1 + HORTON 2.3.5 + libMBD 0.16.0,50.9422,2.58,aba314c0c,2026-12-29

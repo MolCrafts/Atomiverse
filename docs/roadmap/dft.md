@@ -298,6 +298,7 @@ Campaign `9d6af9a65069414b83d739d432387d79`; profile `linux-x86_64-cpu1-acceptan
 | ROKS analytic gradient | ✓ | ○ | [scf/roks][scf-roks], `roks-grad-o2-sto3g`: PySCF full gradient. Python ROKS.calc_forces: triplet O₂ LSDA against PySCF with full grid response [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/roks) |
 | RKS / UKS Hessian | ✓ | ○ | [scf/rks][scf-rks], [scf/uks][scf-uks]: `Hessian<Method>::run`, FD of analytic forces, PySCF FD-gradient pins (not full CPKS). Python `scf.Hessian(ks).run(frame)` supports both references. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rks) |
 | Molecular DFT+U / ΔSCF-DFT / GKS | ◐ | ○ | UKS ΔKS with frozen IMOM. Molecular DFT+U and GKS are open; periodic DFT+U is GPW (§4). [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/uks/delta-ks) |
+| Molecular PBE RKS Tkatchenko–Scheffler energy | ✓ | ○ | Isolated neutral H/C/O, STO-3G and Fine grid, post-SCF energy only. [evidence](../../python/tests/test_molecular_ts_rks.py) |
 | Molecular XDM H/O free atoms | ✓ | ○ | [evidence](../../python/tests/test_xdm.py) |
 | Python access to molecular TS volumes and forces with retained RHF | ✓ | ○ | [evidence](../../python/tests/test_tkatchenko_scheffler.py) |
 | Molecular D3(BJ) through Python Evaluate | ✓ | ○ | [evidence](../../python/tests/test_d3bj.py) |

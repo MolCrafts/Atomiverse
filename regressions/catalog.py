@@ -740,6 +740,17 @@ def _fci_root(frame):
     return atv.scf.FCI(atv.scf.RHF("STO-3G", tol=1e-12)).calc_energy(frame, n_states=2).root_energies[1] * HARTREE
 
 
+def _rks_ts(frame):
+    # The isolated regression geometry has an artificial cell. TS takes no box.
+    molecule = molpy.Frame()
+    molecule.meta["units_style"] = frame.meta["units_style"]
+    molecule["atoms"] = frame["atoms"]
+    ks = atv.scf.RKS("STO-3G", "PBE", tol=1e-11, max_iter=150)
+    ks.set_convergence(1e-11, residual=1e-10)
+    atv.scf.TkatchenkoScheffler(ks, 0.94, 20.0).calc_energy(molecule)
+    return molecule.meta["energy"]
+
+
 def _vv10(frame):
     method = atv.scf.RKS("STO-3G", "WB97M", tol=1e-12)
     method.set_grid("SG1")
@@ -2089,6 +2100,7 @@ METHODS = [
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("krhf", _periodic_dimer, evaluator(_krhf), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("kuhf", _periodic_dimer, evaluator(lambda: atv.scf.KUHF("STO-3G", 2, 0, tol=1e-11)), frozenset({FORCE, SYMMETRY}), (_HF,)),
+    Method("rks-ts", water, energy_only(_rks_ts), frozenset({SYMMETRY}), (_HF,), grid=3e-4),
     Method("dmet", _dmet_dimer, energy_only(_dmet), frozenset({SYMMETRY}), (_HF,)),
     Method("hubbard-dmet", _dmet_dimer, energy_only(_hubbard_dmet), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("rks-def2-msvp", water, evaluator(lambda: atv.scf.RKS("def2-mSVP", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
