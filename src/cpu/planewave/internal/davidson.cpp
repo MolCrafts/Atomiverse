@@ -20,6 +20,7 @@
 #ifdef _OPENMP
 #include <omp.h>
 #endif
+#include <limits>
 #include <numbers>
 #include <numeric>
 #include <optional>
@@ -621,6 +622,31 @@ AccReal trial_residual2(std::span<const AccReal> norms2, std::span<const AccReal
                               [](AccReal r2, AccReal f) { return r2 * f * f; });
 }
 
+// A retained Ritz block Q is usually orthonormal to rounding error.
+// Check ||QᵀQ - I||_F on the packed real columns in one symmetric
+// rank-k product, instead of projecting each panel against its prefix.
+// Allow 32 ulps per unit column in RMS. Larger defects still go through QR.
+bool orthonormal_trial(const Complex* basis, int width, int bands, std::vector<double>& gram)
+{
+    const int rows = 2 * width;
+    const auto size = static_cast<std::size_t>(bands) * bands;
+    if (gram.size() < size)
+        gram.resize(size);
+    linalg::internal::syrk_lower('T', bands, rows, 1., reinterpret_cast<const double*>(basis), rows, 0., gram.data(),
+                                 bands);
+    double defect2 = 0;
+    for (int j = 0; j < bands; ++j)
+    {
+        const auto* column = gram.data() + static_cast<std::size_t>(j) * bands;
+        const double diagonal = column[j] - 1;
+        defect2 += diagonal * diagonal;
+        for (int i = j + 1; i < bands; ++i)
+            defect2 += 2 * column[i] * column[i];
+    }
+    constexpr double rounding = 32 * std::numeric_limits<double>::epsilon();
+    return defect2 <= bands * rounding * rounding;
+}
+
 void normalize(Complex* v, int ng)
 {
     AccReal norm2 = 0;
@@ -643,13 +669,13 @@ DavidsonSolver::Start DavidsonSolver::start_basis_(const PWWorkspace& ws, std::v
     const int nb = n_bands_;
     basis_.clear();
     // Only a fixed-geometry SCF predictor may omit the independent pool.
-    // Reorthogonalize the retained Ritz block and always recompute H(V).
+    // Check the retained block after packing and always recompute H(V).
     int count = 0;
     if (predict && seeds && !seeds->empty() && ws.wfc.dimension() == 2 &&
         ws.wfc.shape()[0] == static_cast<std::size_t>(nb) && ws.wfc.shape()[1] == static_cast<std::size_t>(ng))
     {
         basis_.assign(ws.wfc.begin(), ws.wfc.end());
-        count = orthonormalize(basis_, ng, 0, nb, panel_.overlaps);
+        count = nb;
     }
     const bool warm = count > 0 && count == nb;
     if (!warm)
@@ -830,6 +856,15 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
 
     // Bound the rank by the full sphere, even for packed columns.
     const int width = static_cast<int>(kinetic.size());
+    if (warm && (pairs_.empty() || !orthonormal_trial(basis_.data(), width, nb, panel_.overlaps)))
+    {
+        if (orthonormalize(basis_, width, 0, nb, panel_.overlaps, !pairs_.empty()) != nb)
+        {
+            // The original trial is still in ws, so enrich it with independent seeds.
+            step(ws, seeds, false, panel);
+            return;
+        }
+    }
     int capacity = std::min(ng, std::max(n_sub, 8 * nb));
     basis_.reserve(static_cast<std::size_t>(capacity) * width);
     applied_.resize(basis_.size());

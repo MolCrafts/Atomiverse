@@ -339,6 +339,15 @@ TEST(DavidsonSolver, StepPairsRealBlochBandsAndKeepsComplexProjectors)
                     expect_bloch_real(std::span<const Complex>(seeds).subspan(static_cast<std::size_t>(b) * ng, ng));
                 expect_eigenvector_of_sine(ws, b, shift, amplitude);
             }
+            // An orthonormal restart and a trial with duplicate columns
+            // must both recover the same Fourier eigenproblem.
+            solver.step(ws, &seeds, true, &panel);
+            for (int b = 0; b < 3; ++b)
+                expect_eigenvector_of_sine(ws, b, shift, amplitude);
+            std::copy_n(ws.wfc.data(), ng, ws.wfc.data() + ng);
+            solver.step(ws, &seeds, true, &panel);
+            for (int b = 0; b < 3; ++b)
+                expect_eigenvector_of_sine(ws, b, shift, amplitude);
             if (k == .5 && variant == 0)
             {
                 EXPECT_NEAR(ws.eigenvalues[0], .125, 1e-12);
