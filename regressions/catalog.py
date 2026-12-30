@@ -2304,6 +2304,7 @@ METHODS = [
         Method(name, branched_chain, classical(4.0, term), _ISOLATED, _PAIRS)
         for name, term in {
             "angle-cosine": lambda: atv.potentials.angle.Cosine([0.0, 1.5]),
+            "angle-cross": lambda: atv.potentials.angle.Cross([0., 3.25], [0., -1.75], [0., 2.625], [0., 1.05], [0., 1.37], [0., 1.87]),
             "angle-mwlc": lambda: atv.potentials.angle.WormLikeChain([0., 0.12], [0., 0.02], [0., 0.1], [300., 300.]),
             "angle-cosine-delta": lambda: atv.potentials.angle.CosineShift([0.0, 0.75], [0.0, 1.8], "delta"),
             "angle-cosine-shift": lambda: atv.potentials.angle.CosineShift([0.0, 1.5], [0.0, 1.8]),

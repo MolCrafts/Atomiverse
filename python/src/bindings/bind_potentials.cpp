@@ -1841,6 +1841,22 @@ void bind_list_and_angles(nb::module_& m)
 
     bind_angle_cosine_shift(m);
 
+    nb::class_<cpu::AngleCross, cpu::Component>(
+        m, "AngleCross",
+        "Stretch–stretch and stretch–bend coupling on ordered nonzero i-j and k-j legs. "
+        "Supply six finite tables by raw angle type in run units. Kss has energy/length², "
+        "Kbs0 and Kbs1 energy/(length rad), r00 and r01 length, theta0 radians. "
+        "Only the angular force uses a sine floor of 0.001.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, std::vector<double>,
+                      std::vector<double>, std::vector<double>>(),
+             nb::arg("Kss"), nb::arg("Kbs0"), nb::arg("Kbs1"), nb::arg("r00"), nb::arg("r01"), nb::arg("theta0"))
+        .def_prop_ro("Kss", &cpu::AngleCross::Kss)
+        .def_prop_ro("Kbs0", &cpu::AngleCross::Kbs0)
+        .def_prop_ro("Kbs1", &cpu::AngleCross::Kbs1)
+        .def_prop_ro("r00", &cpu::AngleCross::r00)
+        .def_prop_ro("r01", &cpu::AngleCross::r01)
+        .def_prop_ro("theta0", &cpu::AngleCross::theta0);
+
     nb::class_<cpu::AngleCosineSquared, cpu::Component>(
         m, "AngleCosineSquared",
         "K (cos(theta) - cos(theta0))^2. Supply K in run energy units and "

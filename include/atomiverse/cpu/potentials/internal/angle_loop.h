@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <type_traits>
 
 namespace ATV::cpu::internal
@@ -55,13 +56,19 @@ class AngleChunk
     }
 
     template <class T>
-    void gradient(std::ptrdiff_t t, const T* d1, const T* d2, T cosine, T aa, T bb, T ab, T a)
+    void gradient(std::ptrdiff_t t, const T* d1, const T* d2, T cosine, T aa, T bb, T ab, const auto& result)
     {
         constexpr bool vectorized = std::is_same_v<T, Batch>;
         T fi[3];
         T fk[3];
-        const T a11 = a * cosine / aa;
-        const T a22 = a * cosine / bb;
+        const T a = std::get<1>(result);
+        T a11 = a * cosine / aa;
+        T a22 = a * cosine / bb;
+        if constexpr (std::tuple_size_v<std::remove_cvref_t<decltype(result)>> == 4)
+        {
+            a11 += std::get<2>(result);
+            a22 += std::get<3>(result);
+        }
         const T a12 = -a / ab;
         for (int l = 0; l < 3; ++l)
         {
@@ -156,7 +163,9 @@ class AngleChunk
             return true;
         }
         using std::sqrt;
-        const T ab = sqrt(aa) * sqrt(bb);
+        const T r = sqrt(aa);
+        const T s = sqrt(bb);
+        const T ab = r * s;
         T cosine = (d1[0] * d2[0] + d1[1] * d2[1] + d1[2] * d2[2]) / ab;
         if constexpr (vectorized)
         {
@@ -183,7 +192,14 @@ class AngleChunk
                 return tup[4 * t + 3];
             }
         };
-        const auto [energy, a] = law.template operator() < Force || Virial > (type(), cosine);
+        constexpr bool gradient_requested = Force || Virial;
+        auto result = [&] {
+            if constexpr (requires { law.template operator()<gradient_requested>(type(), cosine, r, s); })
+                return law.template operator()<gradient_requested>(type(), cosine, r, s);
+            else
+                return law.template operator()<gradient_requested>(type(), cosine);
+        }();
+        const auto& energy = std::get<0>(result);
         if constexpr (vectorized)
         {
             alignas(Batch) double values[width];
@@ -196,19 +212,19 @@ class AngleChunk
             energy_total += energy;
             if constexpr (Force || Virial)
             {
-                // A nonzero bend can round to ±1. Skip only exactly parallel legs.
+                // A nonzero bend can round to ±1. Parallel legs still transmit radial forces.
                 if (std::abs(cosine) == 1.0)
                 {
                     const Vec3 u{d1[0], d1[1], d1[2]};
                     const Vec3 v{d2[0], d2[1], d2[2]};
                     const auto normal = u.cross(v);
                     if (normal.x() == 0 && normal.y() == 0 && normal.z() == 0)
-                        return true;
+                        std::get<1>(result) = 0.;
                 }
             }
         }
         if constexpr (Force || Virial)
-            gradient(t, d1, d2, cosine, aa, bb, ab, a);
+            gradient(t, d1, d2, cosine, aa, bb, ab, result);
         return true;
     }
 
@@ -223,6 +239,8 @@ class AngleChunk
     {
         constexpr bool batched = requires(const int* types_in_batch, Batch cosine) {
             law.template operator()<true>(types_in_batch, cosine);
+        } || requires(const int* types_in_batch, Batch cosine, Batch r, Batch s) {
+            law.template operator()<true>(types_in_batch, cosine, r, s);
         };
         int t = t_begin;
         if constexpr (batched)
@@ -255,6 +273,7 @@ class AngleChunk
 
 // Law<need_gradient>(type, cosine) returns energy and the force
 // multiplier q/sin(theta), where q is the signed angular force.
+// A law taking both leg lengths also returns -dE/dr / r and -dE/ds / s.
 template <class Law>
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one parallel loop over the angles, with one law per call
 void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size_t types, const char* style, Law law)

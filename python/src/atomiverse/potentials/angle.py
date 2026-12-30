@@ -16,6 +16,9 @@ CosineShift = _cpp.AngleCosineShift
 #: Squared cosine difference with per-type K [energy] and theta0 [rad].
 CosineSquared = _cpp.AngleCosineSquared
 
+#: Ordered stretch–stretch and stretch–bend couplings, with theta0 in radians.
+Cross = _cpp.AngleCross
+
 Charmm = _cpp.AngleCharmm
 Fourier = _cpp.AngleFourier
 MM3 = _cpp.AngleMM3
@@ -30,6 +33,7 @@ __all__ = [
     "Cosine",
     "CosineShift",
     "CosineSquared",
+    "Cross",
     "Fourier",
     "Harmonic",
     "Table",
