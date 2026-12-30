@@ -537,8 +537,8 @@ class IsolatedCoupling
                 const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
                 if (r < 1e-15)
                     throw std::invalid_argument("MBD requires distinct positions");
-                pairs_.push_back(
-                    {i, j, dx, dy, dz, r, 1.0 - damping_fermi(r, beta * (radius[i] + radius[j]), steepness)});
+                pairs_.push_back({static_cast<std::size_t>(i), static_cast<std::size_t>(j), dx, dy, dz, r,
+                                  1.0 - damping_fermi(r, beta * (radius[i] + radius[j]), steepness)});
             });
         }
         if (pairs_.size() != count)
@@ -549,7 +549,7 @@ class IsolatedCoupling
     // including the response of every other atom. Only three RHS are needed.
     void screen(std::vector<double>& alpha, const std::vector<double>& sigma)
     {
-        const auto assemble = [&]() {
+        const auto assemble = [&] {
             for (std::size_t i = 0; i < alpha.size(); ++i)
                 diagonal(i, 1.0 / alpha[i]);
             for (const auto& p : pairs_)
@@ -565,14 +565,16 @@ class IsolatedCoupling
             }
         };
         assemble();
-        std::fill(rhs_.begin(), rhs_.end(), 0.0);
+        std::ranges::fill(rhs_, 0.0);
         for (int k = 0; k < dim_; ++k)
             rhs_[k + (k % 3) * dim_] = 1.0;
         constexpr int nrhs = 3;
         int info = 0;
         dpotrf_("L", &dim_, matrix_.data(), &dim_, &info);
         if (info == 0)
+        {
             dpotrs_("L", &dim_, &nrhs, matrix_.data(), &dim_, rhs_.data(), &dim_, &info);
+        }
         else if (info > 0)
         {
             // Indefinite response is not itself a negative coupled mode.
@@ -585,7 +587,7 @@ class IsolatedCoupling
         if (info != 0)
             throw std::runtime_error("MBD: screening solve failed with info=" + std::to_string(info));
         for (std::size_t i = 0; i < alpha.size(); ++i)
-            alpha[i] = (rhs_[3 * i] + rhs_[3 * i + 1 + dim_] + rhs_[3 * i + 2 + 2 * dim_]) / 3.0;
+            alpha[i] = (rhs_[3 * i] + rhs_[3 * i + 1 + dim_] + rhs_[3 * i + 2 + std::size_t{2} * dim_]) / 3.0;
     }
 
     long double coupled_frequencies(const Oscillators& atoms, const std::vector<double>& pre, double beta,
@@ -619,7 +621,7 @@ class IsolatedCoupling
   private:
     struct Pair
     {
-        int i, j;
+        std::size_t i, j;
         double x, y, z, r, short_range;
     };
 
@@ -654,7 +656,8 @@ Oscillators screened_oscillators(const Oscillators& atoms, const std::vector<std
     std::vector<double> freq;
     std::vector<double> freq_w;
     freq_grid(freq, freq_w);
-    std::vector<double> alpha(n), sigma(n);
+    std::vector<double> alpha(n);
+    std::vector<double> sigma(n);
     std::vector<double> static_alpha;
     std::vector<double> c6_sum(n, 0.0);
     for (std::size_t iu = 0; iu < freq.size(); ++iu)
@@ -665,7 +668,9 @@ Oscillators screened_oscillators(const Oscillators& atoms, const std::vector<std
             sigma[i] = std::cbrt(std::sqrt(2.0 / M_PI) * alpha[i] / 3.0);
         }
         if (isolated)
+        {
             isolated->screen(alpha, sigma);
+        }
         else
         {
             const RealMatrix dip = short_range_dipoles(pos, atoms.radius, sigma, beta, a_fermi, cell);

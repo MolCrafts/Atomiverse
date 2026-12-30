@@ -307,7 +307,9 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& colu
         copy_real(kAtomHirshfeldRatio);
     }
     else if (frame.has("atoms", kAtomHirshfeldRatio.key))
+    {
         frame.block("atoms").erase(kAtomHirshfeldRatio.key);
+    }
 
     for (const auto& key : kAtomInducedDipole)
     {
