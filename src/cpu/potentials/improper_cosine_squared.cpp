@@ -114,6 +114,32 @@ T coefficient(const int* tuple, const auto& value)
     }
 }
 
+// A rejected batch is retried one tuple at a time. Keep the scalar
+// rounding convention near the discontinuity at |c| = 1, where even
+// a one-ulp change can trigger the 0.001 correction.
+template <class T>
+bool outer_cosine(T norm, T ab, T& c)
+{
+    if constexpr (std::is_same_v<T, Batch>)
+    {
+        if (!xsimd::all((norm > 0.) & xsimd::isfinite(norm)))
+            return false;
+        c = ab / norm;
+        return xsimd::all(xsimd::abs(c) < 1. - 1e-6);
+    }
+    else
+    {
+        if (!(norm > 0 && std::isfinite(norm)))
+            return false;
+        c = ab / norm;
+        if (!(std::abs(c) <= 1.05))
+            return false;
+        if (std::abs(c) > 1)
+            c -= std::copysign(0.001, c);
+        return true;
+    }
+}
+
 template <class T>
 auto unpack(T v)
 {
@@ -157,30 +183,11 @@ void ImproperCosineSquared::compute(const LaunchContext& ctx)
         const T ab = dot(a, b);
         const T norm = sqrt(aa) * sqrt(bb);
         T c;
-        if constexpr (batched)
+        if (!outer_cosine(norm, ab, c))
         {
-            if (!xsimd::all((norm > 0.) & xsimd::isfinite(norm)))
-                return false;
-            c = ab / norm;
-            // Keep the scalar rounding convention near the discontinuity at |c| = 1.
-            if (!xsimd::all(xsimd::abs(c) < 1. - 1e-6))
-                return false;
-        }
-        else
-        {
-            if (!(norm > 0 && std::isfinite(norm)))
-            {
+            if constexpr (!batched)
                 invalid.store(true, std::memory_order_relaxed);
-                return true;
-            }
-            c = ab / norm;
-            if (!(std::abs(c) <= 1.05))
-            {
-                invalid.store(true, std::memory_order_relaxed);
-                return true;
-            }
-            if (std::abs(c) > 1)
-                c -= std::copysign(0.001, c);
+            return false;
         }
         const T q = c * cosine + sqrt((1. - c) * (1. + c)) * sine;
         const T weight = amplitude * q;
