@@ -480,14 +480,15 @@ How to measure, compare and capture is in
 ### vibration
 
 `vibration.phonon-polarizations-cpu` measures a 201-point path from
-−½ to ½ along an alternating C/Si chain (16 basis sites, 64 and 68 Å
-bonds). Eight repeats give a 128-site supercell. The LJ Hessian is
+−½ to ½ along an alternating C/Si chain (26 basis sites, 64 and 68 Å
+bonds). Eight repeats give a 208-site supercell. The LJ Hessian is
 prepared before warm-up. The default `modes` variant retains both
 complex arrays and checks Hermiticity and column orthonormality after
-timing. Use `--variant frequencies` for eigenvalues only.
+timing. Use `--variant frequencies` for eigenvalues only. For a shorter
+profile, `--size 16` keeps the same path with 128 supercell sites.
 
 ```bash
-atv_perf run --case vibration.phonon-polarizations-cpu --threads 1 --warmup 1 --repeats 5 --json -
+atv_perf run --case vibration.phonon-polarizations-cpu --variant modes --size 26 --threads 1 --warmup 1 --repeats 5 --json -
 ```
 
 ## Separate executables

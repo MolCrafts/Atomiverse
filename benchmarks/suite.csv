@@ -242,7 +242,7 @@ scf.uadc3-ee,excited-states/unrestricted-adc-3-neutral-excitations,PySCF,--size 
 component.kspace.pppm-stagger,force-fields/staggered-pppm-ik,LAMMPS,--size 36 --threads 1 --warmup 1 --repeats 5
 component.pair.lj-cubic,force-fields/cubic-lennard-jones-lj-cubic,LAMMPS,--size 36 --steps 100 --threads 1
 vibration.phonon-polar,dft/directional-γ-lo-to-splitting-from-supplied-born-tensors,Closed-form spring spectrum,--size 66 --threads 1
-vibration.phonon-polarizations,dft/phonon-dynamical-matrices-and-complex-polarizations,Closed-form diatomic chain,--size 16 --threads 1
+vibration.phonon-polarizations,dft/phonon-dynamical-matrices-and-complex-polarizations,Closed-form diatomic chain,--variant modes --size 26 --threads 1
 sampling.remd,sampling/t-remd,closed form,--variant composite --size 50 --steps 50 --threads 1
 md.brownian-lj,molecular-dynamics/brownian-dynamics,LAMMPS,--size 37 --steps 100 --threads 1
 scf.dmet,multiscale/fde-dmet-pbe-embedding,PySCF,--size 92 --threads 1

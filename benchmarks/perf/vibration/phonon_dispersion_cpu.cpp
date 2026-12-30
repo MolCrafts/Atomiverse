@@ -1,9 +1,9 @@
 // Alternating C/Si chain with 64 and 68 Å bonds, eight repeats and 201 q points.
-// atv_perf run --case vibration.phonon-polarizations-cpu --threads 1 --warmup 1 --repeats 5 --json -
-// Use --variant frequencies for the same path without matrices or modes.
-// AMD EPYC 9655, one thread, load 65, best of five for 16 sites (128 after expansion).
-// Modes / frequencies only: native 37.171 / 19.407 ms, Python including array copies 43.702 / 19.277 ms.
-// The analytic two-site spring reference has no comparison time.
+// atv_perf run --case vibration.phonon-polarizations-cpu --size 26 --threads 1 --warmup 1 --repeats 5 --json -
+// AMD EPYC 9655, one thread, best of five. With 24 sites at 99.074 ms, the first even basis
+// above 100 ms for modes was 26 sites (208 after expansion).
+// At 26 sites, modes / frequencies only took 117.809 / 60.448 ms natively and
+// 120.033 / 60.368 ms from Python including array copies. The analytic reference has no run time.
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -30,7 +30,7 @@ ATV_PERF_CASE(s, {"vibration.phonon-polarizations-cpu",
                   "Diatomic chain dispersion along the periodic axis",
                   {"modes", "frequencies"}})
 {
-    const int n = s.size(16);
+    const int n = s.size(26);
     if (n < 2 || n % 2 != 0)
         throw std::invalid_argument("Use an even --size of at least two sites");
     cpu::Frame unit(n);
@@ -56,7 +56,9 @@ ATV_PERF_CASE(s, {"vibration.phonon-polarizations-cpu",
     path.set_qfrac(std::move(points));
     cpu::vib::PhononDispersionResult bands;
     const bool modes = s.variant() == "modes";
-    auto compute = [&] { bands = path.compute(result.hessian, unit, 8, 1, 1, false, modes); };
+    auto compute = [&] {
+        bands = path.compute(result.hessian, unit, result.na, result.nb, result.nc, result.acoustic_sum_rule, modes);
+    };
     s.warmup(compute);
     s.measure(1, "path", compute);
 
