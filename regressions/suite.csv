@@ -291,3 +291,4 @@ potentials.ewald-direct-slab,force-fields/direct-ewald-pme-spme
 potentials.born-solvent-hct,multiscale/hct-generalized-born-with-ace
 md.electrode-aspc,electrodes/charge-aspc-predictor
 md.electrode-cg,electrodes/const-pot-cg
+potentials.improper-umbrella,force-fields/umbrella-improper

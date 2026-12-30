@@ -4284,11 +4284,71 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `dihedral.MultiHarmonic(Cn)` | Dihedral `Σₙ Cₙ cosⁿφ`. `Cn` [eV], one coefficient list per dihedral type |
 | `set_evaluator` | `dihedral.Charmm(K, n, delta)` | CHARMM periodic torsion `K(1 + cos(nφ − δ))`. `K` [eV], `n` an integer multiplicity ≥ 1 (minima per full turn), `delta` [rad], per dihedral type |
 | `set_evaluator` | `improper.Harmonic(K, chi0)` | Harmonic out-of-plane torsion `K(χ − χ₀)²`; reads the frame's `impropers` block. `K` [eV/rad²], `chi0` [rad], per improper type |
+| `set_evaluator` | `improper.Umbrella(K, w0)` | [Ordered inversion about the first atom](#ordered-umbrella-impropers). Per-type `K` [eV] and `w0` [rad] |
 | `set_pressure_series` | `path, every, epsilon_ev, direction` | [Lab-frame pressure during deformation](#lab-frame-pressure-during-deformation) |
 | `set_thermo` | `N` (int) | Thermo print every N steps: the initial state (step 0), every N-th completed step and the last step of each run; `step` counts completed steps (LAMMPS `thermo`). `N=0` prints the first and last step only (LAMMPS `thermo 0`). Also on `MD(device="cuda")` (`cuda::Thermo`, printed asynchronously) |
 | `on("end_of_step").add` | `Thermo(freq)` | Thermodynamic output |
 | `set_record` | `XYZ(filename, freq=1)` | XYZ trajectory (CPU only) — one frame whenever the completed-step count is a multiple of `freq`, the frame being the state after that many steps (LAMMPS `dump`). A run writes the initial state (step 0) and then the end of every `freq`-th step, so 10 steps at `freq=5` write 3 frames (steps 0, 5 and 10). A recorder truncates the file on its first write and appends afterwards, so give a second run its own `XYZ(...)` |
 | `set_record` | `MrecRecorder(path, every=1, flush_every=0, durable=True)` | molrec trajectory at end_of_step, same cadence rule as `XYZ`; CPU and `MD(device="cuda")`. Path must end in `.mrec`; replaced on the first frame |
+
+#### Ordered umbrella impropers
+
+Use `atv.potentials.improper.Umbrella(K, w0)` with local `Evaluate` or `MD`.
+Supply equal-length, nonempty lists of finite energies in the run units
+and angles in radians. Each improper's zero-based `type_id` indexes both
+lists. Enter parameters directly. The MPI task wire and force-field
+importer do not carry this style.
+
+Each row of `impropers` contains four atom row indices I, J, K, L.
+J determines the nearest periodic images of I, K and L. I is the
+inversion center. The potential measures how far IL tilts out of plane
+IJK, counting each row once without permutation averaging. Use distinct
+atoms with a well-defined plane. Zero-length IJ or IK raises an error.
+
+Let `s` be the cosine of the tilt. Its sign is negative when IL projects
+positively onto the sum of the unit IJ and IK directions, positive
+otherwise. Zero `w0` gives `K (1 − s)`. Otherwise the energy is
+`K (s − cos(w0))² / (2 sin²(w0))`. Nonzero multiples of π are singular.
+
+For MD, avoid nearly collinear I, J, K, very short IL and IL nearly
+perpendicular to plane IJK. The evaluator floors `|IJ × IK|`, `|IL|` and
+`|s|` at 0.001 in squared length units, length units and dimensionless
+units, respectively. Forces and the virial use these regularized
+denominators. In particular, with `c` the cosine between IL and the plane
+normal, the force law still uses `ds/dc = −c/s` at the floor. Forces and
+the virial can therefore disagree with derivatives of the reported
+energy while any floor is active. For example, setting L to
+`(4.0005, 4, 5)` in the example below gives a locally constant energy of
+2.002 eV but an x-force on L of about −1 eV/Å.
+
+With the original coordinates, the example gives `s = −3/5` and stores
+3.2 eV in `energy_improper`.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+xyz = np.array([[4.0, 4.0, 4.0], [5.0, 4.0, 4.0], [4.0, 5.0, 4.0], [7.0, 4.0, 8.0]])
+for name, values in zip("xyz", xyz.T):
+    atoms.insert(name, values.copy())
+atoms.insert("mass", np.full(4, 12.0))
+atoms.insert("type_id", np.ones(4, dtype=np.uint32))
+frame["atoms"] = atoms
+terms = molpy.Block()
+for row, key in enumerate(("atomi", "atomj", "atomk", "atoml")):
+    terms.insert(key, np.array([row], dtype=np.uint32))
+terms.insert("type_id", np.array([0], dtype=np.uint32))
+frame["impropers"] = terms
+driver = atv.Evaluate(units="metal")
+driver.set_evaluator(atv.potentials.improper.Umbrella(K=[2.0], w0=[0.0]))
+driver.run(frame)
+print(frame.meta["energy_improper"])  # 3.2 eV
+```
 
 #### Lab-frame pressure during deformation
 

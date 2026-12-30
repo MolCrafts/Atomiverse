@@ -55,6 +55,7 @@
 ::: ATV::cpu::FramePairs
 ::: ATV::cpu::GbObc1
 ::: ATV::cpu::GbObc2
+::: ATV::cpu::ImproperUmbrella
 ::: ATV::cpu::IonLigand
 ::: ATV::cpu::IonRadial
 ::: ATV::cpu::KSpacePPPM

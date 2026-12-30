@@ -609,6 +609,15 @@ void bind_type_coefficients(nb::module_& m)
         .def_ro("sigma", &R4TypeCoeff::sigma)
         .def_ro("cutoff", &R4TypeCoeff::cutoff);
 
+    nb::class_<cpu::ImproperUmbrella, cpu::Component>(
+        m, "ImproperUmbrella",
+        "Ordered I,J,K,L umbrella for local Evaluate and MD. IL is measured against plane IJK. "
+        "Index equal nonempty K (run energy) and w0 (radians) tables by improper type_id. "
+        "Zero w0 selects the planar law. Nonzero multiples of pi are singular.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("w0"))
+        .def_prop_ro("K", &cpu::ImproperUmbrella::K)
+        .def_prop_ro("w0", &cpu::ImproperUmbrella::w0);
+
 #ifdef ATV_HAS_CLASS2
     nb::class_<BondClass2Coeff>(m, "BondClass2Coeff")
         .def(nb::init<int, double, double, double, double>(), nb::arg("type_id"), nb::arg("r0"), nb::arg("k2"),
