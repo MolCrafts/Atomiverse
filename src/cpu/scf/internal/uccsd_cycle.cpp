@@ -352,9 +352,10 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
         amplitudes[0][k] = (j < 0 ? solution.fov(i, a) : solution.oovv(i, j, a, b)) / d;
     }
 
+    // Unpack the perturbative guess without storing its zero placeholder error.
+    // The first Jacobi update already supplies a valid (T_new, R/D) pair for DIIS.
     mix();
     count = 0;
-    first_update = true;
     energy();
 }
 
@@ -768,12 +769,8 @@ void UccsdCycle::mix()
             t2(j, i, a, b) = t2(i, j, b, a) = -value;
         }
     }
-    // Use the first CC iterate as the origin for Pulay differences.
-    // The initial perturbative guess is not a CC iterate and including
-    // its increment can stall extrapolation in nearly degenerate spaces.
-    if (history == 1 || first_update)
+    if (history == 1)
     {
-        first_update = false;
         count = 0;
     }
     else if (count == history)

@@ -220,11 +220,13 @@ TEST_F(UccsdCycle, EnergyCountsCoulombOnceWithExchangeSigns)
 TEST_F(UccsdCycle, MixRecyclesOnlyTheRequestedHistory)
 {
     internal::UccsdCycle cycle(ints.view(), det, 0., 2);
-    cycle.update();
-    cycle.mix();
     EXPECT_EQ(cycle.count, 0);
     cycle.update();
     cycle.mix();
+    EXPECT_EQ(cycle.count, 1);
+    cycle.update();
+    cycle.mix();
+    EXPECT_EQ(cycle.count, 1);
     cycle.update();
     cycle.mix();
     // Even a singular two-vector history must leave room for the next update.
@@ -283,11 +285,18 @@ TEST_F(UccsdCycle, UpdateFitsMoreOccupiedThanVirtualOrbitals)
 TEST_F(UccsdCycle, MixRetainsStorageForShortHistory)
 {
     internal::UccsdCycle cycle(ints.view(), det, 0., 2);
-    cycle.mix(); // Discard the initial guess before filling both history slots.
+    // Orthogonal unit increments give equal Pulay weights. The first
+    // update must enter the extrapolation along with the second.
     cycle.errors[0][0] = 1.;
+    cycle.amplitudes[0][0] = 1.;
     cycle.mix();
+    ASSERT_EQ(cycle.count, 1);
     cycle.errors[1][1] = 1.;
+    cycle.amplitudes[1][0] = 1.;
+    cycle.amplitudes[1][1] = 1.;
     cycle.mix();
+    EXPECT_DOUBLE_EQ(cycle.solution.t1(0, 0), 1.);
+    EXPECT_DOUBLE_EQ(cycle.solution.t1(1, 1), 0.5);
     EXPECT_EQ(cycle.amplitudes[1].size(), cycle.excitations.size());
     EXPECT_EQ(cycle.errors[1].size(), cycle.excitations.size());
 }
@@ -295,11 +304,13 @@ TEST_F(UccsdCycle, MixRetainsStorageForShortHistory)
 TEST_F(UccsdCycle, MixDropsSingularHistory)
 {
     internal::UccsdCycle cycle(ints.view(), det, 0., 8);
-    cycle.update();
-    cycle.mix();
     EXPECT_EQ(cycle.count, 0);
     cycle.update();
     cycle.mix();
+    EXPECT_EQ(cycle.count, 1);
+    cycle.update();
+    cycle.mix();
+    EXPECT_EQ(cycle.count, 1);
     cycle.update();
     cycle.mix();
     EXPECT_DOUBLE_EQ(cycle.solution.t1(0, 0), 0.);

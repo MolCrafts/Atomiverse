@@ -209,7 +209,9 @@ print(ip.energy_ev, ip.residual_norm_ha, ip.e_ccsd_ha)
 ```
 
 Each call runs fresh canonical UHF and all-electron UCCSD with exact molecular
-integrals. The amplitude test uses the packed increment norm and an energy
+integrals. With DIIS enabled, the first Jacobi update from the perturbative
+guess enters the history. Extrapolation can begin on the second update.
+The amplitude test uses the packed increment norm and an energy
 change below \(10^{-12}\) Ha. Only a successful call writes the parent total
 to the Frame in its unit style. The result always gives vertical differences
 \(E_k(N-1)-E_{\mathrm{CCSD}}(N)\) in eV and normalized right residuals in Ha.
