@@ -18,6 +18,14 @@ namespace ATV::cpu
 {
 namespace
 {
+// Only integer hints survive a rebind. No Frame pointer or revision survives with them.
+void forget_frame(md::BondedTupleCache& cache)
+{
+    md::BondedTupleCache fresh;
+    fresh.flat.swap(cache.flat);
+    cache = std::move(fresh);
+}
+
 // Topology belongs to J even though I is the physical centre.
 std::string_view resolve_impropers(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size_t types,
                                    std::span<int> tag_rows)
@@ -36,7 +44,7 @@ std::string_view resolve_impropers(const LaunchContext& ctx, md::BondedTupleCach
     const bool local = !tag_rows.empty() && !multi_rank_dd(ctx.runtime) && (n == view.n_force() || self_images) &&
                        frame.meta.get(kTagIndex).size() == static_cast<std::size_t>(n);
 
-    // A halo refresh can change the row revision without moving any owned partner.
+    // Repeated evaluations and halo rebuilds can leave all owned partners in place.
     // Verify the complete ordered topology in one pass before rebuilding the tag buckets.
     const auto same_tuples = [&] {
         std::span<const int> remaining(cache.flat);
@@ -61,9 +69,7 @@ std::string_view resolve_impropers(const LaunchContext& ctx, md::BondedTupleCach
         return {};
 
     // Keep the reserved storage, but a failed rebuild must leave no valid Frame identity.
-    md::BondedTupleCache fresh;
-    fresh.flat.swap(cache.flat);
-    cache = std::move(fresh);
+    forget_frame(cache);
     cache.flat.clear();
     // A spatial sort permutes even consecutive tags. Bucket the owned rows in one pass
     // and verify each hit against the live tags. Collisions, incomplete indices and remote ghosts
@@ -267,7 +273,10 @@ void ImproperInversionHarmonic::build(const BuildContext& ctx)
 
 void ImproperInversionHarmonic::destroy(const DestroyContext& /*ctx*/)
 {
-    cache_.clear();
+    if (tag_rows_.empty() || cache_.flat.empty() || cache_.dropped_at_build != 0)
+        cache_.clear();
+    else
+        forget_frame(cache_);
     tag_rows_.clear();
     tag_rows_.shrink_to_fit();
 }

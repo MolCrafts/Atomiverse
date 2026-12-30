@@ -39,6 +39,12 @@ class ImproperInversionHarmonic : public ::testing::Test
         term.launch({runtime, sample, 0, 0, forces, stress});
     }
 
+    void restart()
+    {
+        term.destroy({runtime, frame});
+        term.build({runtime, frame});
+    }
+
     void SetUp() override
     {
         // Unreflected 17-degree case in the reference sweep below.
@@ -242,12 +248,12 @@ TEST_F(ImproperInversionHarmonic, LaunchRetriesMissingPartner)
 TEST_F(ImproperInversionHarmonic, LaunchRechecksPartnersAfterTopologyEdit)
 {
     launch(state());
-    state().notify_topology_changed();
+    restart();
     launch(state());
     EXPECT_NEAR(state().meta.get(kEnergy), 2 * 2.459084800959136, 1e-12);
 
+    restart();
     state().span(kAtom_improper_atom)(1, 2) = 5;
-    state().notify_topology_changed();
     EXPECT_THROW(launch(state()), std::runtime_error);
 }
 

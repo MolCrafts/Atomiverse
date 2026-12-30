@@ -35,7 +35,7 @@ class ImproperInversionHarmonic final : public ImproperPotential
     /// @brief Reserve tuples and chunk storage.
     /// @param ctx Build context with the Frame capacity.
     void build(const BuildContext& ctx) override;
-    /// @brief Release resolved topology.
+    /// @brief Release the Frame binding, retaining local tuple hints for revalidation.
     /// @param ctx Teardown context.
     void destroy(const DestroyContext& ctx) override;
 
