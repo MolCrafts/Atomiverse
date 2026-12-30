@@ -610,7 +610,8 @@ def _ch4_with_stray_carbon() -> molpy.Frame:
     grown = molpy.Block()
     for key, extra in (("x", 0.0), ("y", 0.0), ("z", _STRAY_C_Z), ("mass", 12.011)):
         grown.insert(key, np.append(np.asarray(atoms[key], dtype=np.float64), extra))
-    grown.insert("atomic_number", np.append(np.asarray(atoms["atomic_number"]), 6).astype(np.uint32))
+    atomic_numbers = np.asarray(atoms["atomic_number"], dtype=np.uint32)
+    grown.insert("atomic_number", np.concatenate((atomic_numbers, np.asarray([6], dtype=np.uint32))))
     frame["atoms"] = grown
     return frame
 
