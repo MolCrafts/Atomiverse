@@ -75,8 +75,9 @@ explains how to select CPU, CUDA and MPI tests.
 | `ATV_BUILD_PW` | OFF | plane-wave DFT; needs FFTW3 |
 | `ATV_BUILD_GPW` | OFF | GPW; needs HF and PW |
 | `ATV_BUILD_KSPACE` | OFF | PME and PPPM require FFTW3. Direct Ewald is FFT-free. |
-| `ATV_BUILD_{MD,MC,MINIMIZER,VIB,FEM,PATH,SEMIEMPIRICAL,POTENTIALS,NEIGHBOR,EVALUATE,ANALYSIS,IO}` | ON | one domain each |
+| `ATV_BUILD_{MD,MC,MINIMIZER,VIB,FEM,PATH,SEMIEMPIRICAL,POTENTIALS,NEIGHBOR,EVALUATE,ANALYSIS}` | ON | one domain each |
 | `ATV_BUILD_CLASS2` | OFF | class2 force-field terms |
+| `ATV_BUILD_IO` | ON | File I/O and trajectory recorders. Enables the molpy C++ bridge. |
 | `ATV_USE_MPI` | OFF | MD domain decomposition and distributed CPU J/K |
 | `ATV_BUILD_{TESTS,EXAMPLES,BENCHMARKS,PYTHON}` | OFF | target groups |
 | `ATV_REAL_STORAGE`, `ATV_REAL_WORK` | `double` | CPU per-atom storage and kernel precision; `check.py float` compiles the `float` build, the tolerances of the tests are for `double` |
