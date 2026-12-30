@@ -365,3 +365,4 @@ scf.uks-beta-imom,dft/uks-δks-frozen-imom
 potentials.eam-cd,force-fields/one-site-concentration-dependent-eam-cd-eam
 md.remd-slot,sampling/t-remd
 path.hremd-slot,sampling/h-remd-λ-ladder
+potentials.lj-phonon-polarizations,dft/phonon-dynamical-matrices-and-complex-polarizations

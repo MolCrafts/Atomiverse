@@ -521,6 +521,20 @@ Python package.
 How to measure, compare and capture is in
 [docs/developer/profiling.md](../../docs/developer/profiling.md).
 
+### vibration
+
+`vibration.phonon-polarizations-cpu` measures a 201-point path from
+−½ to ½ along an alternating C/Si chain (32 basis sites, 64 and 68 Å
+bonds). Eight repeats give a 256-site supercell. The LJ Hessian is
+prepared before warm-up. The default `modes` variant retains both
+complex arrays and checks Hermiticity and column orthonormality after
+timing. Use `--variant frequencies` for eigenvalues only. For a shorter
+profile, `--size 16` keeps the same path with 128 supercell sites.
+
+```bash
+atv_perf run --case vibration.phonon-polarizations-cpu --variant modes --size 32 --threads 1 --warmup 1 --repeats 5 --json -
+```
+
 ## Separate executables
 
 These two are not `atv_perf` cases, so they stay outside `atv_perf`:
