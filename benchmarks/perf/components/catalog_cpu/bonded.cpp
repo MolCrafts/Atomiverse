@@ -1,4 +1,4 @@
-/// @brief Bond, angle and dihedral terms.
+/// @brief Bond, angle, dihedral and improper terms.
 #include "../case_cpu.h"
 #include "atomiverse/cpu/potentials/angle_charmm.h"
 #include "atomiverse/cpu/potentials/angle_cosine_buck6d.h"
@@ -16,6 +16,7 @@
 #include "atomiverse/cpu/potentials/dihedral_multi_harmonic.h"
 #include "atomiverse/cpu/potentials/dihedral_quadratic.h"
 #include "atomiverse/cpu/potentials/dihedral_table.h"
+#include "atomiverse/cpu/potentials/improper_cosine_squared.h"
 #ifdef ATV_HAS_CLASS2
 #include "atomiverse/cpu/potentials/class2/angle_class2.h"
 #endif
@@ -64,6 +65,18 @@ constexpr Workload kDipoleAngles{[](int side) {
                                      return frame;
                                  },
                                  36, 100, 1e-5};
+
+// The outer bonds point along x and back across the next row, near 135 degrees.
+constexpr Workload kImpropers{[](int side) {
+                                  auto frame = lattice(side);
+                                  for (int i = 0; i < frame.nlocal(); ++i)
+                                  {
+                                      if (i % side < side - 2 && i / side % side < side - 1)
+                                          frame.add_improper(i, i + 1, i + 2, i + side + 1, 0);
+                                  }
+                                  return frame;
+                              },
+                              36, 200, 1e-5};
 
 constexpr Workload kMixedChains{[](int side) {
                                     auto frame = chains(side);
@@ -172,5 +185,6 @@ ATV_COMPONENT("dihedral.multi-harmonic", kChains, backend::DihedralMultiHarmonic
 // LAMMPS 22 Jul 2025 Update 4 Bond 0.43311 s (dihedral_style quadratic, run 600).
 ATV_COMPONENT("dihedral.quadratic", kMixedChains, backend::DihedralQuadratic{{1.75, 0.62}, {0.65, -1.2}});
 ATV_COMPONENT("dihedral.table", kNoGradientChains, tabulated_dihedral());
+ATV_COMPONENT("improper.cosine-squared", kImpropers, backend::ImproperCosineSquared{{2.}, {0.}});
 } // namespace
 } // namespace atv_perf::component

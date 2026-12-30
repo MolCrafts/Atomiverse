@@ -411,3 +411,5 @@ scf.ccsd-t-gradient,post-hf/ccsd-t-gradient-ccsd-hessian,PySCF,--size 9 --thread
 component.angle.cosine-squared-restricted,force-fields/restricted-squared-cosine-bend,LAMMPS,--size 36 --steps 600 --threads 1 --warmup 1 --repeats 5
 scf.gmp2,post-hf/gmp2,PySCF,--size 48 --threads 1
 scf.dhf-forces,hartree-fock/dhf-point-nucleus-analytic-forces,PySCF,--threads 1 --size 11
+component.improper.cosine-squared,force-fields/cosine-squared-improper,LAMMPS,--size 36 --threads 1 --steps 200
+md.improper-cosine-squared,force-fields/cosine-squared-improper,LAMMPS,--size 36 --threads 1 --steps 20

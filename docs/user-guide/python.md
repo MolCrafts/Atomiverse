@@ -4988,6 +4988,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `md.FixEfield(Ex, Ey, Ez)` | Uniform electric field (LAMMPS `fix efield`): `F = q E qe2f`, `E` in the run's field unit (V/Å for `real` and `metal`), so 1 e in 1 V/Å is 23.06055 kcal/mol/Å in `real` and 1 eV/Å in `metal`. Energy `−Σ q qe2f E·r^u` on unwrapped coordinates (image flags); no virial. Needs a `charge` column; also on `MD(device="cuda")` |
 | `set_evaluator` | `dihedral.MultiHarmonic(Cn)` | Dihedral `Σₙ Cₙ cosⁿφ`. `Cn` [eV], one coefficient list per dihedral type |
 | `set_evaluator` | `dihedral.Charmm(K, n, delta)` | CHARMM periodic torsion `K(1 + cos(nφ − δ))`. `K` [eV], `n` an integer multiplicity ≥ 1 (minima per full turn), `delta` [rad], per dihedral type |
+| `set_evaluator` | `improper.CosineSquared(K, chi0)` | [Cosine-squared improper](#cosine-squared-impropers) on the two directed outer bonds. Supply one amplitude in run energy units and one phase in radians per type. |
 | `set_evaluator` | `improper.Distance(K2, K4)` | [Quadratic and quartic restraint](#distance-impropers) on the distance from A to plane BCD |
 | `set_evaluator` | [`improper.DistanceHarmonic(K, target, coordinate="distance")`](#plane-distance-impropers) | Harmonic energy in the signed height of I above JKL or its square. |
 | `set_evaluator` | `improper.Harmonic(K, chi0)` | Harmonic out-of-plane torsion `K(χ − χ₀)²`; reads the frame's `impropers` block. `K` [eV/rad²], `chi0` [rad], per improper type |
@@ -5054,6 +5055,61 @@ term = atv.potentials.improper.InversionHarmonic(K=[3.75], omega0=[np.deg2rad(17
 atv.Evaluate(units="lj").set_evaluator(term).run(frame)
 print(frame.meta["energy_improper"])  # 2.459084800959136
 ```
+
+#### Cosine-squared impropers
+
+Use `atv.potentials.improper.CosineSquared` with local `Evaluate` or `md.MD`.
+Each row of `impropers` gives four atom row indices I, J, K, L and a
+zero-based `type_id`. The evaluator takes the images of I, K and L nearest
+J. Both directed bonds \(a=r_J-r_I\) and \(b=r_L-r_K\) must have nonzero
+length. Their unsigned angle \(\theta\) lies between zero and π. Reversing
+one bond changes it to \(\pi-\theta\).
+
+For amplitude \(K\) and phase \(\delta=\mathtt{chi0}\), the energy is
+\(U=K q^2/2\) with \(q=\cos(\theta-\delta)\). For positive \(K\), the
+minimum lies at \(\theta-\delta=\pi/2\) modulo π. For example, these
+outer bonds make an angle of π/4.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+xyz = np.array([[1.0, 1.0, 1.0], [2.0, 1.0, 1.0], [2.0, 1.0, 2.0], [3.0, 2.0, 2.0]])
+for axis, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(axis, column.copy())
+atoms.insert("mass", np.ones(4))
+frame["atoms"] = atoms
+tuples = molpy.Block()
+for index, key in enumerate(("atomi", "atomj", "atomk", "atoml")):
+    tuples.insert(key, np.array([index], dtype=np.uint32))
+tuples.insert("type_id", np.array([0], dtype=np.uint32))
+frame["impropers"] = tuples
+
+term = atv.potentials.improper.CosineSquared(K=[4.0], chi0=[0.0])
+atv.Evaluate(units="lj").set_evaluator(term).run(frame)
+assert np.isclose(frame.meta["energy_improper"], 1.0)
+```
+
+**Nearly collinear bonds.** This style follows LAMMPS 22 Jul 2025 Update 4
+`improper_style cossq`. If roundoff puts the computed cosine \(c\) just
+outside \([-1,1]\), the evaluator reduces its magnitude by 0.001 before
+computing \(q\). Exact endpoints stay unchanged. For example, with
+\(a=(1,1,1)\) and \(b=\pm a\), the magnitude can round to
+1.0000000000000002. At zero phase with \(K=2\), the energy then drops
+from 1 to about 0.998001. This jump can affect energy conservation even
+at zero phase.
+
+Away from that correction, zero phase gives conservative forces. The
+evaluator reports \(F=-Kq\,\nabla\cos\theta\) using the outer bonds.
+At nonzero phase this generally differs
+from the negative energy gradient by the missing factor
+\(\sin(\theta-\delta)/\sin\theta\). The virial in `frame.meta["stress"]`
+uses the reported forces, in the order xx, yy, zz, xy, xz, yz.
 
 #### Choosing p-SLLOD for extension
 

@@ -1,12 +1,5 @@
-"""Improper (4-body out-of-plane) potentials — ``cpu/potentials/``.
-
-The fourth bonded category beside :mod:`~atomiverse.potentials.bond`,
-:mod:`~atomiverse.potentials.angle` and
-:mod:`~atomiverse.potentials.dihedral`. An *improper* is a 4-tuple that is
-not a chain: it measures how far a centre has buckled out of the plane of
-its three neighbours, which is what keeps an sp2 centre or an aromatic ring
-flat. It travels in its own ``impropers`` block of the frame, separate from
-``dihedrals``.
+"""Improper potentials on the ordered four-atom tuples of the Frame's
+``impropers`` block. The order defines the bonds or plane used by each style.
 """
 
 from atomiverse._binding import _cpp
@@ -43,3 +36,9 @@ if hasattr(_cpp, "ImproperClass2"):
     Class2 = _cpp.ImproperClass2
     Class2Coeff = _cpp.ImproperClass2Coeff
     __all__ += ["Class2", "Class2Coeff"]
+
+#: Outer-bond angle θ between I→J and K→L. For q = cos(θ − chi0),
+#: U = K q²/2 and F = −K q ∇cos θ. At zero phase these forces are
+#: conservative away from the roundoff correction for |cos θ| > 1.
+CosineSquared = _cpp.ImproperCosineSquared
+__all__.append("CosineSquared")

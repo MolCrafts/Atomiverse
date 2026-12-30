@@ -414,3 +414,4 @@ scf.ccsd-t-gradient,post-hf/ccsd-t-gradient-ccsd-hessian
 potentials.angle-cosine-squared-restricted,force-fields/restricted-squared-cosine-bend
 scf.gmp2,post-hf/gmp2
 scf.dhf-forces,hartree-fock/dhf-point-nucleus-analytic-forces
+potentials.improper-cosine-squared,force-fields/cosine-squared-improper
