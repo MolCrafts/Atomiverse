@@ -290,7 +290,7 @@ print(np.sum(xa[0] ** 2 - ya[0] ** 2) + np.sum(xb[0] ** 2 - yb[0] ** 2))  # 1
 
 for solver in (atv.scf.SfTDA, atv.scf.SfTDHF):
     flips = solver(mf).solve(n_states=5)
-    print(solver.__name__, flips.energy_ev)
+    print(solver.__name__, flips.energy_ev, flips.residual_norm_ha)
 ```
 
 ## Spin-flip UHF excitations
@@ -298,7 +298,11 @@ for solver in (atv.scf.SfTDA, atv.scf.SfTDHF):
 Both solvers retain `mf`. On this oxygen reference, flipping an alpha
 electron to beta lowers the spin projection by one. Reversing the populations
 reverses the flip. See the [spin-flip equations](../tutorial/methods/scf-tddft.md#sf-tddft-o2)
-for the root selection rules and reference energies.
+for the root selection rules and reference energies. For a few roots in a
+large space, the solvers project the exchange action onto a Davidson basis.
+Each call returns the full residual norm in Hartree for every reported root.
+Reading `residual_norm_ha` gives an independent array, empty when a solver
+does not provide diagnostics.
 
 ::: ATV::cpu::scf::SfTDA
 

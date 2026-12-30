@@ -501,7 +501,7 @@ TDHFPack::Roots tda_iteration(const RealVector& gaps, const RealVector& diag, in
 
     using linalg::internal::gemm;
     const int seed_count = static_cast<int>(std::count(seeds.begin(), seeds.end(), true));
-    const int cap = std::min(n, std::max(60, seed_count + 11 * k));
+    const int cap = static_cast<int>(std::min<long long>(n, std::max(60LL, seed_count + 11LL * k)));
     const int guards = cap < n ? std::min(cap - k, std::max(2 * k, cap / 4)) : k;
     RealMatrix V = xt::zeros<double>({n, cap});
     RealMatrix W = xt::empty<double>({n, cap});
@@ -528,7 +528,7 @@ TDHFPack::Roots tda_iteration(const RealVector& gaps, const RealVector& diag, in
         if (xc && m == n)
             gemm('N', 'N', n, n, n, 1., V.data(), n, H.data(), n, 0., W.data(), n);
         auto [w, S] = xt::linalg::eigh(H);
-        const bool restart = cap < n && m + k > cap;
+        const bool restart = cap < n && m > cap - k;
         const int keep = restart ? guards : k;
         gemm('N', 'N', n, keep, m, 1., V.data(), n, S.data(), m, 0., X.data(), n);
         gemm('N', 'N', n, keep, m, 1., W.data(), n, S.data(), m, 0., AX.data(), n);
@@ -918,27 +918,115 @@ SfRoots sf_selected(const SpinFlipModes& modes, int k, const RealMatrix* basis)
     return roots;
 }
 
-SfRoots sf_rpa_davidson(const SpinFlipResponse& action, const RealVector& gaps, int p, int k)
+// Resolve both parts of every conjugate pair before excluding unstable poles.
+bool sf_corrections(const SpinFlipModes& modes, const RealMatrix& V, const RealMatrix& W, int p,
+                    std::span<const int> nearby, double edge, int frontier, std::vector<Residual>& pending)
 {
     using linalg::internal::gemm;
+    const int n = static_cast<int>(V.shape(0));
+    const int m = static_cast<int>(modes.real.size());
+    const bool enough = std::isfinite(edge);
+    bool resolved = enough;
+    int guards = 0;
+    for (int j : nearby)
+    {
+        const double omega = modes.real(j);
+        const bool required = std::abs(omega) <= edge + 1e-8;
+        if ((!required && ++guards > 2) || (!enough && static_cast<int>(pending.size()) >= frontier))
+            break;
+        const int width = modes.imag(j) == 0. ? 1 : 2;
+        RealMatrix z = xt::empty<double>({n, width}), hz = xt::empty<double>({n, width});
+        for (auto pair : {std::pair{&V, &z}, std::pair{&W, &hz}})
+            gemm('N', 'N', n, width, m, 1., pair.first->data(), n, &modes.vectors(0, j), m, 0., pair.second->data(), n);
+        double squared = 0.;
+        for (int t = 0; t < width; ++t)
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                double target = omega * z(i, t);
+                if (width == 2)
+                    target += (t == 0 ? -1. : 1.) * modes.imag(j) * z(i, 1 - t);
+                hz(i, t) -= (i < p ? target : -target);
+                squared += hz(i, t) * hz(i, t);
+            }
+        }
+        if (!std::isfinite(squared))
+            throw std::runtime_error("SfTDHF: nonfinite Ritz residual");
+        if (std::sqrt(squared) >= kDavidsonResTol)
+        {
+            if (required)
+                resolved = false;
+            for (int t = 0; t < width; ++t)
+                pending.push_back({omega, xt::view(hz, xt::all(), t)});
+        }
+    }
+    return resolved;
+}
+
+void sf_restart(const SpinFlipModes& modes, std::span<const int> nearby, RealMatrix& V, RealMatrix& W,
+                RealMatrix& projection, std::vector<int>& signs, int& m)
+{
+    using linalg::internal::gemm;
+    const int n = static_cast<int>(V.shape(0));
+    const int cap = static_cast<int>(V.shape(1));
+    // Thick restart. Rotate both Q and HQ with identical coefficients.
+    const int limit = cap / 2;
+    RealMatrix rotation = xt::zeros<double>({m, limit});
+    std::vector<int> retained;
+    int keep = 0;
+    for (int j : nearby)
+    {
+        if (keep == limit)
+            break;
+        const int width = modes.imag(j) == 0. ? 1 : 2;
+        for (int t = 0; t < width; ++t)
+            for (int sign : {1, -1})
+            {
+                if (keep == limit)
+                    break;
+                RealVector c = xt::view(modes.vectors, xt::all(), j + t);
+                for (int i = 0; i < m; ++i)
+                    if (signs[i] != sign)
+                        c(i) = 0.;
+                append_direction(rotation, keep, c);
+                if (keep > static_cast<int>(retained.size()))
+                    retained.push_back(sign);
+            }
+    }
+    RealMatrix tmp = xt::empty<double>({n, keep});
+    for (auto* block : {&V, &W})
+    {
+        gemm('N', 'N', n, keep, m, 1., block->data(), n, rotation.data(), m, 0., tmp.data(), n);
+        std::copy_n(tmp.data(), tmp.size(), block->data());
+    }
+    signs = std::move(retained);
+    m = keep;
+    gemm('T', 'N', m, m, n, 1., V.data(), n, W.data(), n, 0., projection.data(), cap);
+    symmetrize_columns(projection, 0, m, true);
+}
+
+SfRoots sf_rpa_davidson(const SpinFlipResponse& action, const RealVector& gaps, int p, int k)
+{
     const int n = static_cast<int>(gaps.size());
     const RealVector diag = action.diagonal();
     const RealVector magnitude = xt::abs(diag);
-    const int frontier = std::min(n, 2 * k + 6);
+    const int frontier = static_cast<int>(std::min<long long>(n, 2LL * k + 6));
     auto seeds = seed_rotations(gaps, magnitude, frontier, "SfTDHF");
     // Include the forward frontier even if the smallest absolute entries
     // happen to all lie in the reverse sector.
-    for (int i : seed_indices(xt::view(diag, xt::range(0, p)), std::min(k + 3, p)))
+    for (int i : seed_indices(xt::view(diag, xt::range(0, p)), k + std::min(3, p - k)))
         seeds(i) = true;
     const int initial = static_cast<int>(std::count(seeds.begin(), seeds.end(), true));
-    const int cap = std::min(n, std::max(96, initial + 24 * k));
+    const int cap = static_cast<int>(std::min<long long>(n, std::max(96LL, initial + 24LL * k)));
     RealMatrix V = xt::zeros<double>({n, cap}), W = xt::empty<double>({n, cap});
     RealMatrix projection = xt::zeros<double>({cap, cap});
     std::vector<int> signs;
     signs.reserve(cap);
     for (int i = 0; i < n; ++i)
+    {
         if (seeds(i))
             signs.push_back(i < p ? 1 : -1);
+    }
     int m = place_seeds(seeds, V);
     int first = 0;
     for (int iter = 0; iter < 300; ++iter)
@@ -959,80 +1047,12 @@ SfRoots sf_rpa_davidson(const SpinFlipResponse& action, const RealVector& gaps, 
         std::ranges::stable_sort(nearby,
                                  [&](int i, int j) { return std::abs(modes.real(i)) < std::abs(modes.real(j)); });
         std::vector<Residual> pending;
-        bool resolved = enough;
-        int guards = 0;
-        for (int j : nearby)
-        {
-            const double omega = modes.real(j);
-            const bool required = std::abs(omega) <= edge + 1e-8;
-            if ((!required && ++guards > 2) || (!enough && static_cast<int>(pending.size()) >= frontier))
-                break;
-            const int width = modes.imag(j) == 0. ? 1 : 2;
-            RealMatrix z = xt::empty<double>({n, width}), hz = xt::empty<double>({n, width});
-            for (auto pair : {std::pair{&V, &z}, std::pair{&W, &hz}})
-                gemm('N', 'N', n, width, m, 1., pair.first->data(), n, &modes.vectors(0, j), m, 0., pair.second->data(),
-                     n);
-            double squared = 0.;
-            for (int t = 0; t < width; ++t)
-            {
-                for (int i = 0; i < n; ++i)
-                {
-                    double target = omega * z(i, t);
-                    if (width == 2)
-                        target += (t == 0 ? -1. : 1.) * modes.imag(j) * z(i, 1 - t);
-                    hz(i, t) -= (i < p ? target : -target);
-                    squared += hz(i, t) * hz(i, t);
-                }
-            }
-            if (!std::isfinite(squared))
-                throw std::runtime_error("SfTDHF: nonfinite Ritz residual");
-            if (std::sqrt(squared) >= kDavidsonResTol)
-            {
-                if (required)
-                    resolved = false;
-                for (int t = 0; t < width; ++t)
-                    pending.push_back({omega, xt::view(hz, xt::all(), t)});
-            }
-        }
-        if (resolved)
+        if (sf_corrections(modes, V, W, p, nearby, edge, frontier, pending))
             return sf_selected(modes, k, &V);
 
-        if (m + 2 * static_cast<int>(pending.size()) >= cap && cap < n)
+        if (2 * pending.size() >= static_cast<std::size_t>(cap - m) && cap < n)
         {
-            // Thick restart. Rotate both Q and HQ with identical coefficients.
-            const int limit = cap / 2;
-            RealMatrix rotation = xt::zeros<double>({m, limit});
-            std::vector<int> retained;
-            int keep = 0;
-            for (int j : nearby)
-            {
-                if (keep == limit)
-                    break;
-                const int width = modes.imag(j) == 0. ? 1 : 2;
-                for (int t = 0; t < width; ++t)
-                    for (int sign : {1, -1})
-                    {
-                        if (keep == limit)
-                            break;
-                        RealVector c = xt::view(modes.vectors, xt::all(), j + t);
-                        for (int i = 0; i < m; ++i)
-                            if (signs[i] != sign)
-                                c(i) = 0.;
-                        append_direction(rotation, keep, c);
-                        if (keep > static_cast<int>(retained.size()))
-                            retained.push_back(sign);
-                    }
-            }
-            RealMatrix tmp = xt::empty<double>({n, keep});
-            for (auto* block : {&V, &W})
-            {
-                gemm('N', 'N', n, keep, m, 1., block->data(), n, rotation.data(), m, 0., tmp.data(), n);
-                std::copy_n(tmp.data(), tmp.size(), block->data());
-            }
-            signs = std::move(retained);
-            m = keep;
-            gemm('T', 'N', m, m, n, 1., V.data(), n, W.data(), n, 0., projection.data(), cap);
-            symmetrize_columns(projection, 0, m, true);
+            sf_restart(modes, nearby, V, W, projection, signs, m);
         }
         first = m;
         for (const auto& residual : pending)
@@ -2328,7 +2348,7 @@ template <typename Method>
 ExcitedStatesResult SfTDA<Method>::solve(int n_states) const
 {
     const auto pack = mf_->integral_view_();
-    const auto* cache = pack.spherical() ? nullptr : mf_->post_hf_coulomb_cache_();
+    const auto* cache = mf_->post_hf_coulomb_cache_();
     return sf_response(*mf_, pack, cache, n_states, true);
 }
 
@@ -2336,7 +2356,7 @@ template <typename Method>
 ExcitedStatesResult SfTDHF<Method>::solve(int n_states) const
 {
     const auto pack = mf_->integral_view_();
-    const auto* cache = pack.spherical() ? nullptr : mf_->post_hf_coulomb_cache_();
+    const auto* cache = mf_->post_hf_coulomb_cache_();
     return sf_response(*mf_, pack, cache, n_states, false);
 }
 
