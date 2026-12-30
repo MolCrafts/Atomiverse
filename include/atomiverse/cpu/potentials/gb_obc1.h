@@ -16,8 +16,9 @@ namespace internal
 struct ObcWalk;
 }
 
-/// @brief Single-rank zero-salt OBC-I generalized Born solvent with ACE surface energy.
+/// @brief Single-rank OBC-I generalized Born solvent with ACE surface energy.
 /// Every pair participates regardless of special bonds. Use distinct positions.
+/// NoCutoff needs a half list covering all unwrapped pairs.
 /// Finite cutoffs exclude the boundary. Use a half list with an interaction
 /// cutoff at least as large as the OBC-I cutoff. Equal cutoffs permit zero
 /// skin. Keep nonperiodic coordinates
@@ -35,8 +36,13 @@ class GbObc1 final : public Potential, public NeighborConsumer
     /// @param solute Relative solute permittivity.
     /// @param solvent Relative solvent permittivity.
     /// @param gamma ACE coefficient in kJ/mol/nm².
+    /// @param kappa Nonnegative inverse screening length in inverse run lengths, zero for no salt.
     GbObc1(std::vector<double> radii, std::vector<double> scales, Mode mode = Mode::NoCutoff, double cutoff = 0,
-           double solute = 1, double solvent = 78.3, double gamma = 28.3919551 / (4 * std::numbers::pi));
+           double solute = 1, double solvent = 78.3, double gamma = 28.3919551 / (4 * std::numbers::pi),
+           double kappa = 0);
+    /// @brief Inverse screening length.
+    /// @return Nonnegative value in inverse run lengths.
+    [[nodiscard]] double kappa() const { return model_.kappa; }
     /// @brief Last Born radii.
     /// @return Run lengths in owned Frame row order, paired with radius_tags().
     [[nodiscard]] std::span<const double> born_radii() const { return born_; }
@@ -56,11 +62,8 @@ class GbObc1 final : public Potential, public NeighborConsumer
     /// @return Cutoff in run lengths, zero for all pairs.
     [[nodiscard]] AccReal neighbor_cutoff() const override { return model_.cutoff; }
     /// @brief Expose the neighbor requirement.
-    /// @return This consumer for finite cutoffs, otherwise null.
-    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override
-    {
-        return model_.cutoff > 0 ? this : nullptr;
-    }
+    /// @return This consumer in every mode.
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
     /// @brief Require all owned particles on one rank.
     /// @return Always true.
     [[nodiscard]] bool requires_full_frame() const override { return true; }

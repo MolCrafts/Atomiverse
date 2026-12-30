@@ -74,6 +74,15 @@ class GFN2 : public cpu::Semiempirical,
     /// @return Charge [e].
     [[nodiscard]] int charge() const { return charge_; }
 
+    /// @brief Replace the static electric field relative to the input coordinate origin.
+    /// @param field Finite Cartesian components [Eh/(e·Bohr)]. Zero removes the field.
+    /// @throws std::invalid_argument for nonfinite components or a nonzero field on a lattice.
+    void set_electric_field(const std::array<double, 3>& field);
+
+    /// @brief Uniform electric field in the laboratory frame.
+    /// @return Cartesian components [Eh/(e·Bohr)], initially zero.
+    [[nodiscard]] const std::array<double, 3>& electric_field() const { return electric_field_; }
+
     [[nodiscard]] std::string name() const override { return "gfn2"; }
 
     void build(const BuildContext& ctx) override;
@@ -112,6 +121,7 @@ class GFN2 : public cpu::Semiempirical,
     double scc_residual_ = 0;
     int charge_;
     DftbBoundary boundary_;
+    std::array<double, 3> electric_field_{};
 };
 
 } // namespace ATV::cpu::semiempirical

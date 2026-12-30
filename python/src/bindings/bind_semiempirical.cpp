@@ -16,6 +16,7 @@
 #include "result_array.h"
 
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -172,6 +173,16 @@ void bind_gfn1(nb::module_& m, const char* name, const char* device)
     bind_last_results(cls);
     bind_last_scc(cls);
     bind_last_thermal(cls);
+    if constexpr (std::is_same_v<Method, cpu::semiempirical::GFN1>)
+    {
+        cls.def(
+               "last_orbital_energies",
+               [](const Method& method) { return to_vector_array(method.last_orbital_energies()); },
+               "Owned copy of all accepted spatial levels in ascending order [eV]. Empty before success, "
+               "after failure or after an SCC control change.")
+            .def("last_homo_lumo_gap", &Method::last_homo_lumo_gap,
+                 "Gap [eV] at the integer alpha count before smearing. NaN without a spectrum or frontier pair.");
+    }
 }
 
 template <class AM1BCCCharges>
@@ -374,7 +385,11 @@ void bind_semiempirical(nb::module_& m)
         m, "GFN2", "Closed-shell H/C/N/O/F GFN2-xTB. Lattice mode requires a neutral 3D periodic cell at Gamma.");
     gfn2.def(nb::init<int, DftbBoundary>(), nb::arg("charge") = 0, nb::arg("boundary") = DftbBoundary::cluster)
         .def_prop_ro("boundary", &GFN2::boundary)
-        .def_prop_ro("charge", &GFN2::charge, "Net molecular charge [e].");
+        .def_prop_ro("charge", &GFN2::charge, "Net molecular charge [e].")
+        .def("set_electric_field", &GFN2::set_electric_field, nb::arg("field"),
+             "Replace the static Cartesian electric field [Eh/(e·Bohr)] at the input coordinate origin. "
+             "Pass (0, 0, 0) to remove it. Nonzero fields require cluster boundary.")
+        .def_prop_ro("electric_field", &GFN2::electric_field, "Uniform electric field [Eh/(e·Bohr)], initially zero.");
     bind_scc_controls(gfn2);
     bind_entries(gfn2);
     bind_cell_stress(gfn2);

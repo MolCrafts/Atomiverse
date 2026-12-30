@@ -15,34 +15,54 @@ correction. Both read the same geometry and leave the Frame unchanged.
 When a mean-field calculation already includes D4, adding the standalone
 energy again would count the correction twice.
 
-## Evaluating isolated PBE-D3(0) in Python
+## Evaluating molecular D3 with three-body dispersion
 
-With HF and Evaluate enabled, use `D3Zero()` to compute the two-body
-dispersion correction alone. No basis or SCF calculation is needed.
-This example uses a C–O pair with coordinates in Å.
+Use `D3BJ` for Becke–Johnson damping or `D3Zero` for zero damping.
+Both default to PBE pair parameters and `s9=0` (two-body dispersion).
+Set the dimensionless scale `s9=1` to include the Axilrod–Teller–Muto
+(ATM) term once per distinct triple. You can inspect the read-only
+`s9` property. Every finite positive value scales both the energy and
+forces of the three-body term. Only zero disables it.
+
+This example evaluates an isolated C–N–O triangle. It needs the HF,
+Evaluate, potentials and neighbor modules. No basis set or SCF is required.
 
 ```python
 import atomiverse as atv
 import molpy
 from molpy.io import read_xyz
 
-frame = read_xyz(b"2\nC-O pair\nC 0 0 0\nO 3.35 0.1 0.2\n")
+frame = read_xyz(b"3\nCNO in angstroms\nC 0 0 0\nN 1.86 0.13 -0.08\nO 0.65 2.67 0.43\n")
 molpy.Element.fill_atomic_numbers(frame)
 frame.meta["units_style"] = "metal"
 frame.box = molpy.Box.cube(100)
-driver = atv.Evaluate(device="cpu", units="metal").set_evaluator(atv.scf.D3Zero())
-driver.run(frame)
-print(frame.meta["energy"])  # eV
-for key in ("fx", "fy", "fz"):
-    print(frame["atoms"][key])  # eV/Å
+for correction in (atv.scf.D3BJ(s9=1), atv.scf.D3Zero(s9=1)):
+    driver = atv.Evaluate(device="cpu", units="metal")
+    driver.set_neighbor(atv.neighbor.NeighborList(32.0, 0.3))
+    driver.set_evaluator(correction)
+    driver.run(frame)
+    print(frame.meta["energy"])  # eV
+    for key in ("fx", "fy", "fz"):
+        print(frame["atoms"][key])  # eV/Å
 ```
 
-Forces are the negative Cartesian energy gradient. Supply elemental
-`atomic_number` values from 1 through 103 and use physical run units.
-The
-Python constructor uses fixed PBE parameters with hard cutoffs of 40 Bohr
-for coordination and 60 Bohr for dispersion. It ignores periodic images
-and excludes three-body ATM terms and stress.
+Supply elemental `atomic_number` values from 1 through 103. The constructor
+cutoffs `cn_cutoff` (40 Bohr) and `pair_cutoff` (60 Bohr) are independent.
+Every ATM edge must be at most 40 Bohr, even if the pair cutoff is shorter.
+For any positive `s9`, set the neighbor cutoff to at least the largest of
+these three cutoffs in the run's length units. The list excludes its outer
+radius, so an equal cutoff requires a positive skin. With zero skin, use
+a strictly larger cutoff. Here 32 Å exceeds 60 Bohr.
+Only owned atoms contribute, once each, even if the list contains images.
+The calculation supplies no stress.
+
+The two damping laws share the same ATM correction at fixed geometry and
+coordination cutoff. The correction uses the geometric mean of the three
+raw pair radii for damping. Forces include the dependence of the pair
+coefficients on coordination. The calculation visits pairs of forward
+neighbors of each atom and checks the closing edge. Work scales with the
+sum of squared forward neighbor counts, with quadratic storage for pair
+coefficients. See [Grimme et al. (2010)](https://doi.org/10.1063/1.3382344).
 
 ## Composing molecular D3(BJ)
 
@@ -76,7 +96,8 @@ for driver in (correction, total):
 Each run replaces the previous results on the Frame. Supply elemental
 `atomic_number` values from 1 through 103. With `units="electron"`,
 use Bohr for positions and read energy in Hartree and forces in Hartree/Bohr.
-The model excludes periodic images, three-body ATM terms and stress.
+This example uses the default `s9=0`, so it omits ATM. The molecular model
+excludes periodic images and stress.
 
 The PBE defaults are `s6=1.0, s8=0.7875, a1=0.4289, a2=4.4407`.
 For ωB97M, use `atv.scf.D3BJ(1.0, 0.3908, 0.5660, 3.1280)`.
@@ -84,8 +105,8 @@ The cutoffs `cn_cutoff=40.0` and `pair_cutoff=60.0` independently limit
 coordination and dispersion pairs. Both cutoffs and `a2` use Bohr in
 every unit style.
 
-All six arguments must be finite. The coefficients `s6`, `s8`, `a1` and
-`a2` must be nonnegative, and at least one of `a1` and `a2` must be
+All arguments must be finite. The coefficients `s6`, `s8`, `a1`, `a2` and
+`s9` must be nonnegative, and at least one of `a1` and `a2` must be
 positive. Both cutoffs must be positive.
 
 The same composition in C++ uses the original elemental Z even for
@@ -262,7 +283,7 @@ and ammonium, including the change when ATM is switched on.
 
 ## Molecular Tkatchenko–Scheffler dispersion
 
-### PBE energy in Python
+### PBE energy and relaxed forces in Python
 
 For a neutral closed-shell molecule containing only H, C and O, supply a
 Frame without a box. The following calculation uses conventional Coulomb
@@ -292,15 +313,23 @@ print(ts.sr, ts.damping)
 result = ts.calc_energy(frame)
 print(ks.energy(), ts.correction_ha, result.energy_ha)
 print(ts.volume_ratios, ts.c6, ts.volume_derivatives_ha)
+forces = ts.calc_forces(frame)
+print(forces, ts.correction.forces, ts.correction.fixed_forces)
 ```
 
 The three energies are the bare PBE energy including nuclear repulsion,
 the TS correction and their sum, all in Hartree. Both `energy` and
 `energy_electronic` on the Frame receive the sum in Frame units (here eV).
-A failed solve publishes no energy. Even a Frame conversion error invalidates
+A failed PBE or TS response solve leaves the Frame energy and forces unchanged.
+Even a Frame conversion error invalidates
 the results on that TS object until its next successful call. Other TS objects
 that share the reference keep their own results.
-The RKS calculation leaves forces untouched and provides no relaxed TS forces.
+The energy call leaves Frame forces untouched. The force call solves PBE
+once and writes the corrected forces in Frame units. It returns an
+$(N,3)$ array in eV/Å. The snapshot `ts.correction.forces` gives the TS
+contribution alone in eV/Å. `ts.correction.fixed_forces`
+gives the pair forces in Ha/Bohr with volume ratios held constant.
+A subsequent energy call returns both force arrays to empty.
 
 TS samples the final density on the signed Fine grid. Each dimensionless
 volume ratio is the third radial moment of the Hirshfeld density divided by
@@ -312,6 +341,23 @@ The read-only Fermi radius scale `sr` and steepness `damping` are available
 before the solve. Both are dimensionless, here 0.94 and 20 respectively.
 Every distinct pair contributes once, including pairs within a molecule.
 The correction never enters the Kohn–Sham potential.
+
+For a nuclear coordinate $x$, the relaxed correction is
+
+$$
+F_x^{\rm TS}=-\left.\partial_x E_{\rm TS}\right|_P
+              - V:\partial_x P,\qquad V=\partial E_{\rm TS}/\partial P .
+$$
+
+The first term includes motion of the grid, basis and Hirshfeld weights
+at fixed AO density matrix $P$. The second uses one singlet response solve
+for all coordinates. With $V$ held fixed in the moving AO basis, the
+derivative of the stationary nuclear gradient of
+$E_{\rm PBE}+t\,\mathrm{Tr}(VP)$ with respect to $t$ gives $V:\partial_x P$.
+Two gradient evaluations at opposite perturbations approximate this mixed
+derivative. The occupied orbitals are reorthonormalized and the overlap
+derivative includes the perturbed Fock matrix. This requires a gapped
+closed shell with integer occupations and unmodified PBE exchange.
 
 ### Relaxed RHF forces
 

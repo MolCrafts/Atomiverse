@@ -432,7 +432,7 @@ class CoeffReader
             }
             else if (val != "arithmetic")
             {
-                unsupported_(std::format("pair_modify mix {} — the LJ pair styles mix arithmetic (Lorentz-Berthelot) "
+                unsupported_(std::format("pair_modify mix {} — this reader accepts mix arithmetic (Lorentz-Berthelot) "
                                          "only; give every i j pair_coeff explicitly instead",
                                          val));
             }

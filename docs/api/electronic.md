@@ -7,9 +7,12 @@ Rendered from the header comments by the C++ handler of
 
 --8<-- "electronic-symbols.txt"
 
-For [molecular TS dispersion](../tutorial/methods/scf-dispersion.md#pbe-energy-in-python),
+For [molecular TS dispersion](../tutorial/methods/scf-dispersion.md#pbe-energy-and-relaxed-forces-in-python),
 `atv.scf.TkatchenkoScheffler(ks, sr, damping)` retains a PBE/STO-3G RKS reference.
 `calc_energy(frame)` returns the corrected `EnergyResult` in Hartree.
+`calc_forces(frame)` returns the relaxed total forces in eV/Å and writes
+the energy and forces in Frame units. Read `correction.forces` in eV/Å
+and `correction.fixed_forces` in Ha/Bohr after a force calculation.
 Read `sr` and `damping` from construction onward. After a successful call,
 `correction_ha`, `volume_ratios`, `c6` (Ha Bohr⁶) and `volume_derivatives_ha`
 are available until the next call on the same TS object.
@@ -35,6 +38,12 @@ Calling `set_convergence(tol)` restores `residual_tol` to `sqrt(tol)` even
 after an explicit residual threshold.
 After `calc_energy(frame)` converges, `energy()` gives the total and `e_solvent()`
 gives its electrostatic solvent contribution in Hartree.
+
+For [vertical RHF energies](../tutorial/molecular-environment.md#vertical-c-pcm-energies),
+call `target.set_nonequilibrium(reference, eps_optical)` with a converged
+equilibrium `CPCM`. The read-only `target.eps_optical` gives the optical
+dielectric or `None` at equilibrium. Solve again after reconfiguration.
+A frozen target accepts only energy requests at the reference geometry.
 
 The [GPW Python example](../tutorial/methods/gpw-uks.md#python-spin-populations)
 calls `set_spin(n_alpha=2, n_beta=1)` and reads the signed per-atom
@@ -82,12 +91,13 @@ its flag. See [ROHF orbital stability](../tutorial/methods/scf-rohf.md#internal-
 
 For the all-electron UCCSD ground state, pass a UHF reference with explicit
 alpha and beta populations. Keep it alive through the solve. This example
-uses a MINAO guess for triplet oxygen at 1.2075 Å.
+uses a MINAO guess for triplet oxygen at 1.2075 Å and fits both Coulomb
+and exchange in the spherical def2-SVP orbital basis.
 
 ```python
 import molpy
 import numpy as np
-from atomiverse import scf
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -99,10 +109,15 @@ atoms.insert("y", np.zeros(2))
 atoms.insert("z", np.array([0.0, 1.2075]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
-mf = scf.UHF("STO-3G", 9, 7, tol=1e-12)
+mf = atv.scf.UHF("def2-SVP", 9, 7, tol=1e-12, max_iter=200)
 mf.set_init_guess("minao")
-mf.set_convergence(mf.tol, residual=1e-8)
-cc = scf.UCCSD(mf)
+mf.set_convergence(mf.tol, residual=1e-9)
+mf.set_diis(8, 1)
+mf.set_damping(0.0)
+mf.set_density_fitting("JK", aux_basis="def2-universal-jkfit")
+cc = atv.scf.UCCSD(mf)
+cc.set_max_iter(200)
+cc.set_convergence(1e-10)
 result = cc.calc_energy(frame)
 print(result.e_tot, result.e_corr, cc.residual_l2, cc.residual_max)
 ```
@@ -110,7 +125,10 @@ print(result.e_tot, result.e_corr, cc.residual_l2, cc.residual_max)
 Both energies are in Hartree. The last two numbers are the L2 norm and
 largest absolute component of an unmixed amplitude update. A successful
 solve writes the total energy in eV to this Frame. Failure leaves its
-previous energy intact. UCCSD correlates all electrons. See the
+previous energy intact. UCCSD correlates all electrons. The energy change
+must fall below 1e-12 Ha and the packed increment below the selected tolerance.
+The solver checks the increment again after mixing. Omit the fitting call
+to use exact integrals. Coulomb-only fitting (`"J"`) is unsupported. See the
 [UCCSD roadmap](../roadmap/post-hf.md) for basis and backend limits.
 
 For vertical electron attachment, call `cc.eom_ea_ccsd(frame, n_states=1)`.
