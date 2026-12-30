@@ -216,10 +216,15 @@ overwrites `fx`, `fy`, and `fz` in eV/Å. An energy call preserves those
 columns.
 
 The method copies the parameters. To change them, edit the snapshot from
-`method.dispersion` and pass it back to `set_dispersion`. A charge mismatch
-raises `ValueError` and keeps the previous correction. Clearing the correction
-leaves the last run's energies available until the next calculation, when
-`energy_disp()` becomes zero. D4 cannot be combined with VV10.
+`method.dispersion` and pass it back to `set_dispersion`. D4 cannot be
+combined with VV10.
+
+Attaching, replacing or clearing D4 preserves the last run's `energy()`
+and `energy_disp()`. After clearing D4, `energy_disp()` returns zero on
+the next run. After any successful `set_dispersion` call, run the method
+to convergence again before reading grid or spin diagnostics such as
+`RKS.grid_electrons()` or `UKS.spin_square()`. A charge mismatch raises
+`ValueError` and leaves the previous correction and diagnostics intact.
 
 ### Method
 

@@ -645,7 +645,10 @@ void bind_dispersion(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls
            },
            nb::arg("dispersion").none(),
            "Copy a D4 correction into subsequent energies and forces, or pass None to clear it. "
-           "Use D4.set_charge to match the molecular charge [e]. Incompatible with VV10.")
+           "Attaching, replacing or clearing D4 preserves the last energy() and energy_disp() "
+           "but requires a new converged solve before reading grid or spin diagnostics. "
+           "Use D4.set_charge to match the molecular charge [e]. A mismatch raises ValueError "
+           "and leaves the correction and diagnostics unchanged. Incompatible with VV10.")
         .def_prop_ro(
             "dispersion", [](const Handle& self) { return self.method.dispersion(); },
             "Independent snapshot of the attached D4 parameters, or None.")
