@@ -29,6 +29,7 @@
 ::: ATV::cpu::ChargeChargeAutocorr
 ::: ATV::cpu::ChargeSites
 ::: ATV::cpu::DihedralTable
+::: ATV::cpu::DihedralTableCut
 ::: ATV::cpu::DipolarShape
 ::: ATV::cpu::ElastanceObserver
 ::: ATV::cpu::electrodes::ChargingWork

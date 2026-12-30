@@ -29,7 +29,10 @@ Fourier = _cpp.DihedralFourier
 #: Spline mode uses the negative derivative of the periodic energy spline.
 Table = _cpp.DihedralTable
 
-__all__ = ["Charmm", "Fourier", "MultiHarmonic", "Table", "TorsionTerm"]
+#: Table weighted by both bends. K is dimensionless and both thresholds are in radians.
+TableCut = _cpp.DihedralTableCut
+
+__all__ = ["Charmm", "Fourier", "MultiHarmonic", "Table", "TableCut", "TorsionTerm"]
 
 if hasattr(_cpp, "DihedralClass2"):
     Class2 = _cpp.DihedralClass2

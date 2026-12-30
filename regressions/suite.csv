@@ -38,6 +38,7 @@ potentials.class2,force-fields/class2-dihedral-with-all-five-cross-groups
 potentials.colloid,force-fields/integrated-colloid-interactions
 potentials.dihedral-charmm,force-fields/charmm-torsion
 potentials.dihedral-multi-harmonic,force-fields/multi-harmonic-torsion-rb
+potentials.dihedral-table-cut,force-fields/angle-tapered-tabulated-dihedral
 potentials.displacement-field,electrodes/constant-d-polarization-feedback
 potentials.dpd,force-fields/dpd
 potentials.e3b,force-fields/e3b-explicit-three-body-water-correction
