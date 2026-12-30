@@ -383,3 +383,4 @@ potentials.angle-fourier-simple,force-fields/single-fourier-angle-with-real-orde
 potentials.angle-dipole,force-fields/permanent-dipole-angle
 pw.projected-bands,dft/pw-projected-bands-and-löwdin-populations
 semiempirical.gfn2-ps,semiempirical/gfn2
+potentials.pb-molecular,multiscale/molecular-linearized-poisson-boltzmann-polar-energy

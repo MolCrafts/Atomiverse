@@ -118,6 +118,7 @@ atv_perf_cases(SOURCES minimize/distance_cuda.cu REQUIRES CUDA MINIMIZER POTENTI
 atv_perf_cases(SOURCES minimize/internal_coordinates_cpu.cpp REQUIRES MINIMIZER POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES minimize/internal_coordinates_cuda.cu REQUIRES CUDA MINIMIZER POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES minimize/minimize_cpu.cpp REQUIRES MINIMIZER POTENTIALS NEIGHBOR EVALUATE)
+atv_perf_cases(SOURCES multiscale/pb_molecular.cpp REQUIRES POTENTIALS FP64)
 atv_perf_cases(SOURCES multiscale/qmmm_electrostatic.cpp REQUIRES HF POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES multiscale/qmmm_mechanical.cpp REQUIRES SEMIEMPIRICAL FP64)
 atv_perf_cases(SOURCES multiscale/qmmm_mechanical_rks.cpp REQUIRES HF SEMIEMPIRICAL POTENTIALS NEIGHBOR EVALUATE FP64)

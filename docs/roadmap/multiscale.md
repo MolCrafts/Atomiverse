@@ -33,6 +33,7 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | GBn2 generalized Born with ACE | ✓ | ○ | [evidence](../../python/tests/test_gb_n2.py) |
 | GBn generalized Born with ACE | ✓ | ○ | Single-rank zero-salt GbN through Python Evaluate with a covering half list. OpenMM Reference energies and forces for open, nonperiodic cutoff and periodic cutoff modes. [evidence](../../python/tests/test_gb_n.py) |
 | Linearized Poisson–Boltzmann reaction in a fixed sphere | ✓ | ○ | PbSphere through Evaluate and single_point, checked against the spherical Green function. [evidence](../../tests/cpu/potentials/test_pb_sphere.cpp) |
+| Molecular linearized Poisson–Boltzmann polar energy | ✓ | ○ | [evidence](../../python/tests/test_pb_molecular.py) |
 | SMD / other GB models / PB / nonequilibrium PCM | ○ | ○ | |
 | Vertical nonequilibrium C-PCM free energy | ✓ | ○ | Molecular RHF with frozen slow polarization and a self-consistent optical response. [evidence](../../python/tests/test_scf.py) |
 
