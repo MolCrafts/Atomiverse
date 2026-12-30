@@ -16,6 +16,10 @@ MultiHarmonic = _cpp.DihedralMultiHarmonic
 #: add LJ and Coulomb terms to pair energy. Exclude ordinary 1-4 pairs.
 Charmm = _cpp.DihedralCharmm
 
+#: Exponential shifted cosine with depth umin [energy], phase phi0 [rad]
+#: and dimensionless shape a per type. Zero shape gives a shifted cosine.
+CosineShiftExp = _cpp.DihedralCosineShiftExp
+
 #: Restricted torsion K(cos φ − cos φ₀)² / sin² φ, K [energy] and phi0 [rad] per type.
 CosineSquaredRestricted = _cpp.DihedralCosineSquaredRestricted
 
@@ -47,6 +51,7 @@ TableCut = _cpp.DihedralTableCut
 
 __all__ = [
     "Charmm",
+    "CosineShiftExp",
     "CosineSquaredRestricted",
     "Fourier",
     "Helix",

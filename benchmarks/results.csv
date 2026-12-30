@@ -380,3 +380,4 @@ multiscale.pb-molecular,cpu,"2IAH chain A, 11641 atoms, 1 Å, 150 mM, grounded",
 component.improper.distance,cpu,"50653 beads, 46546 impropers, 100 launches",1,AMD EPYC 9655 96-Core Processor,0.12769,LAMMPS 22 Jul 2025 Update 4,0.369124,2.89,70132971e,2026-12-30
 component.pair.buffered-147,cpu,"52,728 atoms, bonded water, one Evaluate call",1,AMD EPYC 9655 96-Core Processor,0.191629,LAMMPS 2025-07-22 update 4,0.344696,1.80,e0b5c7ceb,2026-12-30
 md.wall-lj93-moving,cpu,"46656 atoms, LJ slab, two moving LJ 9-3 faces, 100 NVE steps",1,AMD EPYC 9655 96-Core Processor,0.659751,LAMMPS 22 Jul 2025 Update 4,2.51078,3.81,cac64b242,2026-12-30
+md.dihedral-cosine-shift-exp,cpu,"46,656 beads, 42,768 torsions, 15 evaluations",1,AMD EPYC 9655 96-Core Processor,0.146665,LAMMPS 22 Jul 2025 Update 4,0.936749,6.39,23c147912,2026-12-30
