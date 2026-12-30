@@ -19,7 +19,7 @@ class TranslationPredictor
     TranslationPredictor(PWGridView grid, const PWWorkspace& full, const PWWorkspace& bands, int occupied);
 
     /// Whether the grids and Hamiltonian admit a local sector solve.
-    bool available() const noexcept { return solver_.has_value(); }
+    [[nodiscard]] bool available() const noexcept { return solver_.has_value(); }
 
     /// Predict the occupied block, adding its weighted density on the full grid.
     /// Return false without touching the outputs if the potential lost a period.

@@ -442,7 +442,7 @@ struct PW::ScfRun
     void smeared();
     void fixed_spin();
     void fixed();
-    void seed_translations();
+    void seed_translations(std::span<std::optional<internal::TranslationPredictor>> translations);
 };
 
 void PW::ScfRun::smeared_spin()
@@ -837,9 +837,20 @@ void PW::ScfRun::fixed_spin()
 // O(G B²) Davidson products by M² over the M sectors. The resulting trial
 // space need not have the right filling across sectors. Always restore
 // independent seeds and solve on the original cell before acceptance.
-void PW::ScfRun::seed_translations()
+void PW::ScfRun::seed_translations(std::span<std::optional<internal::TranslationPredictor>> translations)
 {
-    if (paw || layout.active)
+    bool local_sectors = false;
+    const auto saved = band_ws.point();
+    for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
+    {
+        band_ws.bind(prob.mesh.point(ik));
+        const auto& predictor = translations[ik].emplace(prob.grid(), ws, band_ws, n_bands);
+        local_sectors = local_sectors || predictor.available();
+    }
+    band_ws.bind(saved);
+    // A local sector solve supplies its own orbitals and density.
+    // Otherwise try a repeated ionic motif, including nonlocal projectors.
+    if (local_sectors || layout.active)
         return;
     std::vector<int> rows;
     const auto repeats = internal::translation_periods(frame, prob.ions.atom_species, rows);
@@ -974,21 +985,7 @@ void PW::ScfRun::fixed()
     bool allow_translation = trial_only && !paw;
     bool used_translation = false;
     if (allow_translation)
-    {
-        bool local_sectors = false;
-        const auto saved = band_ws.point();
-        for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
-        {
-            band_ws.bind(prob.mesh.point(ik));
-            translations[ik].emplace(prob.grid(), ws, band_ws, n_bands);
-            local_sectors = local_sectors || translations[ik]->available();
-        }
-        band_ws.bind(saved);
-        // A local sector solve supplies its own orbitals and density.
-        // Otherwise try a repeated ionic motif, including nonlocal projectors.
-        if (!local_sectors)
-            seed_translations();
-    }
+        seed_translations(translations);
     pw.ensure_driver_built_(
         /*veff=*/
         [&] {
