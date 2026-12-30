@@ -103,8 +103,8 @@ class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
     /// @brief Drop a cycle left open when a nested solve is interrupted.
     void destroy_on(cpu::Runtime& rt) override;
 
-    /// @brief Run SCF. Overwrites `kEnergy` and `kEnergyElectronic` [eV].
-    /// @param frame Positions [Å], species in `kAtom_atomic_number`.
+    /// @brief Run SCF. Overwrites `kEnergy` and `kEnergyElectronic` in Frame units.
+    /// @param frame Positions in Frame units, species in `kAtom_atomic_number`.
     /// @return Total energy [Hartree] and iterations of the converged SCF.
     ATV::electronic::EnergyResult calc_energy(Frame& frame);
 

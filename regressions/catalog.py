@@ -2487,6 +2487,7 @@ METHODS = [
     # molecular orbitals and densities
     Method("ghf-direct-spinor", water, energy_only(lambda frame: atv.scf.ComplexGHF("STO-3G", tol=1e-11, residual=1e-8).calc_energy(frame).energy_ha * HARTREE), frozenset({SYMMETRY}), (_HF,)),
     Method("dhf", hydrogen, energy_only(_dhf), frozenset({SYMMETRY, SIZE}), (_HF,)),
+    Method("dhf-point", water, energy_only(lambda frame: atv.scf.DHF("6-31G", tol=1e-11, residual=1e-8, max_iter=200).calc_energy(frame).energy_ha * HARTREE), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("periodic-oniom", _wrapped_oniom, classical(5.5, _periodic_oniom), frozenset({FORCE, SYMMETRY}), (_HF, _SQM, *_PAIRS)),
     Method("ghf-cfmm", hydrogen, _ghf_cfmm, frozenset({SIZE}), (_HF,)),
     Method("qmmm-electrostatic", _embedded_hydrogen, classical(4.0, _electrostatic), frozenset({FORCE, SYMMETRY}), (_HF, *_PAIRS)),

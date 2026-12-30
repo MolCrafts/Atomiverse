@@ -635,11 +635,13 @@ The convergence criterion checks two successive energy changes and
 the current occupied–virtual Fock norm before mixing. Only energies
 are available for complex spinors.
 
-### Dirac–Hartree–Fock with Gaussian nuclei
+### Dirac–Hartree–Fock with point or Gaussian nuclei
 
 Use `atv.scf.DHF` or `ATV::cpu::scf::DHF` for four-component Dirac–Coulomb
 energies in an all-electron s and p basis. This example places hydrogen
-1.2746 Å from chlorine.
+1.2746 Å from chlorine. The first solve uses point nuclei and all Coulomb
+blocks. The second uses Gaussian nuclei and explicitly truncates the
+two-electron interaction after the mixed block.
 
 ```python
 import atomiverse as atv
@@ -654,12 +656,22 @@ for axis, distance in zip("xyz", (0.0, 0.0, 1.2746)):
     atoms.insert(axis, np.array([0.0, distance]))
 frame["atoms"] = atoms
 
-dhf = atv.scf.DHF("6-31G", tol=1e-11, residual=1e-8, nuclear_exponents={17: 4e8, 1: 2e9})
+point = atv.scf.DHF("6-31G", tol=1e-11, residual=1e-8, max_iter=200)
+print(point.calc_energy(frame).energy_ha)
+
+dhf = atv.scf.DHF(
+    "6-31G",
+    tol=1e-11,
+    residual=1e-8,
+    max_iter=200,
+    nuclear_exponents={17: 4e8, 1: 2e9},
+    with_ssss=False,
+)
 v, w = dhf.nuclear_attraction(frame)
 print(dhf.calc_energy(frame).energy_ha)
 ```
 
-Each key is an atomic number. Its positive exponent \(\zeta\) in Bohr⁻²
+Each key in `nuclear_exponents` is an atomic number. Its positive exponent \(\zeta\) in Bohr⁻²
 gives the electronic potential \(-Z\,\mathrm{erf}(\sqrt{\zeta}r)/r\).
 Omitted elements retain point charges. Nuclear repulsion always uses
 \(Z_A Z_B/R_{AB}\). The independent complex matrices are the attraction
@@ -671,10 +683,16 @@ Hamiltonian block \(W/(4c^2)-T\).
 The core guess and CDIIS iterations retain all four components. Two successive
 energy changes must fall below `tol`. If supplied, `residual` also bounds the
 Frobenius norm of the unmixed virtual–occupied Fock block in Hartree,
-including negative-energy virtuals. The calculation uses (LL|LL) and
-(SS|LL), omitting (SS|SS), its energy correction, Gaunt and Breit terms.
-There are no analytic forces. The returned energy is in Hartree and the
-Frame receives the energy in its own units.
+including negative-energy virtuals. The default `with_ssss=True` includes
+(LL|LL), (SS|LL) and (SS|SS) for either nuclear model. Setting it to
+`False` omits (SS|SS) from Coulomb and exchange without an energy correction.
+Both choices exclude Gaunt and Breit terms. There are no analytic forces.
+
+`result.energy_ha` is the total energy in Hartree. On convergence, the
+Frame receives the same total in `energy` and `energy_electronic`.
+Use `electronic` for Å and eV or `electron` for Bohr and Hartree.
+If the iteration cap is reached without convergence, `calc_energy`
+raises `RuntimeError` and leaves the Frame energies unchanged.
 
 ### When the extra freedom matters
 

@@ -1,6 +1,6 @@
 /// @brief Contract spin-AO densities before transforming the two-index result.
 /// For U mapping j-spinors to spin AOs, multilinearity gives U† G[U P U†] U.
-/// Only the differentiated pair carries Pauli matrices. This avoids any
+/// Each differentiated pair carries Pauli matrices. This avoids any
 /// four-index spin transformation or complex ERI tensor.
 #include "atomiverse/cpu/scf/internal/dhf_jk.h"
 #include "atomiverse/cpu/linalg/orbital_tangent.h"
@@ -335,8 +335,8 @@ const std::pair<Matrix, Matrix>& DhfJK::compute(const Matrix& density)
         for (int b = 0; b < m; ++b)
             k(a, m + b) = std::conj(k(m + b, a));
     }
-    hermitize(j);
-    hermitize(k);
+    // Keep both triangles independent here. The cycle removes roundoff
+    // asymmetry once, after adding the core and combining J and K.
     return result_;
 }
 } // namespace ATV::cpu::scf::internal
