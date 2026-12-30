@@ -954,7 +954,12 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         if (check_trial)
         {
             const auto block2 = trial_residual2(residual_norm2_, occupations);
-            if (idavid == 0)
+            if (idavid == 0 && !occupations.empty() && worst <= kPoorWarmStart2 && max_iter_ > 1)
+            {
+                reseed = !predict_density_(ws, kinetic);
+                break;
+            }
+            else if (idavid == 0)
             {
                 initial_block2 = block2;
             }
@@ -967,11 +972,6 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             {
                 break;
             }
-        }
-        if (check_trial && idavid == 0 && !occupations.empty() && worst <= kPoorWarmStart2 && max_iter_ > 1)
-        {
-            reseed = !predict_density_(ws, kinetic);
-            break;
         }
         if (idavid == max_iter_ - 1)
             break;
