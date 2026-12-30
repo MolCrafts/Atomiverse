@@ -281,12 +281,12 @@ using namespace atv_perf;
 using namespace atv_perf::component;
 
 #ifdef ATV_HAS_EVALUATE
-// atv_perf run --case component.pair.buffered-147-cpu --size 26 --threads 1 --repeats 1
+// atv_perf run --case component.pair.buffered-147-cpu --size 26 --threads 1 --warmup 1 --repeats 1 --json -
 // Compare one real-unit Evaluate pass with run 0 pre yes post no, pair_style amoeba include hal,
 // zero bonded energies, pair pressure, identical 3.104 A water lattice and 2 A skin.
 // AMD EPYC 9655, 52,728 atoms, one busy thread each, best of five alternating calls against
-// LAMMPS 22 Jul 2025 update 4. Native 0.214339 s vs 0.351406 s (1.64x faster than LAMMPS).
-// Python Evaluate.run(frame) 0.185758 s vs 0.365074 s (1.97x faster than LAMMPS).
+// LAMMPS 22 Jul 2025 update 4. Native 0.203548 s vs 0.353755 s (1.74x faster than LAMMPS).
+// Python Evaluate.run(frame) 0.171017 s vs 0.381811 s (2.23x faster than LAMMPS).
 ATV_PERF_CASE(s, {"component.pair.buffered-147-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,

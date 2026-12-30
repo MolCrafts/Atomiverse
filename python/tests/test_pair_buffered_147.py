@@ -1,7 +1,5 @@
 """Buffered 14-7 on bonded sites through the two local drivers."""
 
-from pathlib import Path
-
 import molpy
 import numpy as np
 import pytest
@@ -14,27 +12,6 @@ from atomiverse._binding import _cpp
 
 Buffered147 = atv.potentials.pair.Buffered147
 needs_neighbor = pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
-
-# LAMMPS 22 Jul 2025 (2025.7.22.4.0), atom_style amoeba, real, newton on,
-# pair_style amoeba include hal, zero bonds, no-axis zero multipoles,
-# special_bonds lj/coul 0.5 0.5 0.5 one/five yes, run 0. R-MIN DIAMETER,
-# CUBIC-MEAN/HHG, taper 8.1 to 9.0, neighbor 2 bin. Rows follow CASES.
-# Columns: pe (= evdwl), compute pair amoeba [1], six pressure NULL pair
-# components times volume / nktv2p, gather_atoms f by ID (zero-padded).
-PINS = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/buffered_147.npy")
-CASES = [
-    ("water", 0.0, (0, 0, 1, 1)),
-    ("water", 0.73, (0, 0, 1, 1)),
-    ("water", 0.91, (0, 0, 1, 1)),
-    ("water", 1.0, (0, 0, 1, 1)),
-    ("override", 0.91, (0, 0, 1, 1)),
-    ("switch", 0.91, (0, 0, 1, 1)),
-    ("chain", 0.82, (0, 0, 0, 0)),
-    ("chain", 0.82, (0, 0, 0.45, 0)),
-    ("chain", 0.82, (0, 0, 0, 0.65)),
-    ("chain", 0.82, (0, 0.2, 0.45, 0.65)),
-    ("chain", 0.82, (0.03, 0, 0, 0)),
-]
 
 
 def test_read_only_parameters():
@@ -64,34 +41,23 @@ def test_read_only_parameters():
     assert pair.neighbor_cutoff == 10
 
 
-def system(case, reverse=False):
-    if case == "chain":
-        xyz = np.array(
-            [[29.51, 4.46, 5.47], [0.30, 4.1, 5.2], [1.56, 4.74, 5.64], [2.88, 4.46, 6.26], [3.62, 4.89, 6.61]]
-        )
-        types = [2, 1, 1, 1, 2]
-        bonds = [[0, 1], [1, 2], [2, 3], [3, 4]]
-    else:
-        xyz = np.array(
-            [
-                [0.30, 4.1, 5.2],
-                [29.49, 4.46, 5.47],
-                [0.51, 3.25, 5.58],
-                [27.22, 5.28, 6.16],
-                [27.35, 6.18, 5.86],
-                [26.49, 5.07, 6.73],
-            ]
-        )
-        if case == "switch":
-            xyz[3:, 0] -= 5.3
-        types = [1, 2, 2, 1, 2, 2]
-        bonds = [[0, 1], [0, 2], [3, 4], [3, 5]]
+def system():
+    xyz = np.array(
+        [
+            [0.30, 4.1, 5.2],
+            [29.49, 4.46, 5.47],
+            [0.51, 3.25, 5.58],
+            [27.22, 5.28, 6.16],
+            [27.35, 6.18, 5.86],
+            [26.49, 5.07, 6.73],
+        ]
+    )
+    types = [1, 2, 2, 1, 2, 2]
+    bonds = [[0, 1], [0, 2], [3, 4], [3, 5]]
     f = molpy.Frame()
     f.box = molpy.Box.from_lengths_tilts([30.0, 32.0, 34.0], [0.0, 0.0, 0.0])
     f.meta["units_style"] = "real"
-    rows = np.arange(len(types))
-    if reverse:
-        rows = rows[::-1].copy()
+    rows = np.arange(len(types))[::-1].copy()
     a = molpy.Block()
     a.insert("tag", (rows * 7 + 3).astype(np.int32))
     ids = np.array(types, dtype=np.uint64)[rows]
@@ -109,43 +75,37 @@ def system(case, reverse=False):
     return f
 
 
-def check_pin(frame, index):
+def check_result(frame):
+    # Water with 0.91 reduction, pinned by the PairBuffered147 launch test.
+    assert frame.meta["energy"] == pytest.approx(-0.08425530568401128, rel=1e-8)
+    assert frame.meta["energy_pair"] == frame.meta["energy"]
+    assert np.shape(frame.meta["stress"]) == (6,)
     atoms = frame["atoms"]
-    forces = np.column_stack([atoms[key] for key in ("fx", "fy", "fz")])[np.argsort(atoms["tag"])]
-    actual = np.r_[frame.meta["energy"], frame.meta["energy_pair"], frame.meta["stress"], forces.ravel()]
-    np.testing.assert_allclose(actual, PINS[index, : len(actual)], rtol=1e-8, atol=0)
+    assert all(np.shape(atoms[key]) == (6,) for key in ("fx", "fy", "fz"))
+    assert atoms["fx"][np.argmin(atoms["tag"])] == pytest.approx(-0.00047686668663160514, rel=1e-8)
 
 
 @needs_neighbor
-@pytest.mark.parametrize("index", range(len(CASES)))
-def test_evaluate(index):
-    case, k, scales = CASES[index]
-    pair = Buffered147(
-        {1: (3.405, 0.110), 2: (2.655, 0.0135, k)},
-        9.0,
-        bond_bound=1.2,
-        special=scales,
-        overrides={(2, 1): (3.03, 0.052)} if case == "override" else {},
-    )
+def test_evaluate():
+    pair = Buffered147({1: (3.405, 0.110), 2: (2.655, 0.0135, 0.91)}, 9.0, bond_bound=1.2)
     driver = atv.Evaluate(units="real")
     driver.set_neighbor(atv.neighbor.NeighborList(pair.neighbor_cutoff, 2.0))
     driver.set_evaluator(pair)
-    for reverse in (False, True):
-        frame = system(case, reverse)
-        driver.run(frame)
-        check_pin(frame, index)
+    frame = system()
+    driver.run(frame)
+    check_result(frame)
 
 
 @needs("ATV_BUILD_MD")
 def test_md_initial_forces():
-    frame = system("water", True)
+    frame = system()
     driver = atv.md.MD(dt=1.0, units="real")
     pair = Buffered147({1: (3.405, 0.110), 2: (2.655, 0.0135, 0.91)}, 9.0, bond_bound=1.2)
     driver.set_neighbor(atv.neighbor.NeighborList(pair.neighbor_cutoff, 2.0))
     driver.set_evaluator(pair)
     del pair
     driver.run(frame, 0)
-    check_pin(frame, 2)
+    check_result(frame)
 
 
 @pytest.mark.parametrize("overrides", [{(1, 3): (2, 1)}, {(1, 2): (3, 1), (2, 1): (2, 1)}, {(1, 2): (3, -1)}])
@@ -162,4 +122,4 @@ def test_invalid_frame(coeffs, error):
     driver.set_neighbor(atv.neighbor.NeighborList(pair.neighbor_cutoff, 2.0))
     driver.set_evaluator(pair)
     with pytest.raises(ValueError, match=error):
-        driver.run(system("water"))
+        driver.run(system())

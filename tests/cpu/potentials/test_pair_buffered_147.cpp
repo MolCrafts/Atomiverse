@@ -1,5 +1,7 @@
 #include "atomiverse/cpu/potentials/pair_buffered_147.h"
 #include "cpu/neighbor/all_pairs_list.h"
+#include "support/reference.h"
+#include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
 
@@ -134,5 +136,87 @@ TEST(PairBuffered147, LaunchBatchesAndTailAgreeAtMinimumDiameter)
     for (int i = 1; i <= probes; ++i)
     {
         EXPECT_NEAR(f.span(kAtom_fx)[i], -force, 1e-13);
+    }
+}
+
+TEST(PairBuffered147, LaunchMatchesReducedSiteEnergiesVirialsAndForces)
+{
+    // LAMMPS 22 Jul 2025 update 4, real, atom_style amoeba, pair_style amoeba include hal,
+    // zero bonds and multipoles, special_bonds lj/coul 0.5 0.5 0.5 one/five yes, run 0.
+    // R-MIN DIAMETER, CUBIC-MEAN/HHG, taper 8.1 to 9.0. Unwrap the periodic x face
+    // for the half list. Rows store pe, compute pair amoeba [1], pressure NULL pair
+    // times volume / nktv2p and gather_atoms f by ID, padded to six atoms.
+    const auto pins = atv_test::Reference::load<std::array<std::array<double, 26>, 11>>("buffered_147");
+    constexpr double water[][3] = {{.30, 4.1, 5.2},     {29.49, 4.46, 5.47}, {.51, 3.25, 5.58},
+                                   {27.22, 5.28, 6.16}, {27.35, 6.18, 5.86}, {26.49, 5.07, 6.73}};
+    constexpr double chain[][3] = {
+        {29.51, 4.46, 5.47}, {.30, 4.1, 5.2}, {1.56, 4.74, 5.64}, {2.88, 4.46, 6.26}, {3.62, 4.89, 6.61}};
+    constexpr double water_reductions[] = {0, .73, .91, 1, .91, .91};
+    constexpr std::array<double, 4> chain_weights[] = {
+        {0, 0, 0, 0}, {0, 0, .45, 0}, {0, 0, 0, .65}, {0, .2, .45, .65}, {.03, 0, 0, 0}};
+    constexpr int water_types[] = {1, 2, 2, 1, 2, 2};
+    constexpr int chain_types[] = {2, 1, 1, 1, 2};
+    for (std::size_t row = 0; row < pins.size(); ++row)
+    {
+        SCOPED_TRACE(row);
+        const bool linear = row >= std::size(water_reductions);
+        const double reduction = linear ? .82 : water_reductions[row];
+        const int n = linear ? 5 : 6;
+        const auto* xyz = linear ? chain : water;
+        const int* types = linear ? chain_types : water_types;
+        const auto weights =
+            linear ? chain_weights[row - std::size(water_reductions)] : std::array<double, 4>{0, 0, 1, 1};
+        std::map<std::pair<int, int>, std::array<double, 2>> overrides;
+        if (row == 4)
+            overrides[{2, 1}] = {3.03, .052};
+        cpu::PairBuffered147 pair{
+            {{1, {3.405, .110}}, {2, {2.655, .0135, reduction}}}, 9, 1.2, std::nullopt, weights, overrides};
+        auto list = atv_test::all_pairs_half(n);
+        cpu::Context ctx;
+        ctx.units = units::from_style("real");
+        ctx.md.pair_list = &list;
+        for (bool reverse : {false, true})
+        {
+            cpu::Frame f(n);
+            f.box = cpu::Box(Mat3::diagonal(30, 32, 34));
+            const auto index = [reverse, n](int i) { return reverse ? n - 1 - i : i; };
+            for (int i = 0; i < n; ++i)
+            {
+                const int j = index(i);
+                f.span(kAtom_tag)[j] = 7 * i + 3;
+                f.span(kAtom_type)[j] = types[i];
+                double x = xyz[i][0];
+                if (row == 5 && i >= 3)
+                    x -= 5.3;
+                f.span(kAtom_x)[j] = x > 15 ? x - 30 : x;
+                f.span(kAtom_y)[j] = xyz[i][1];
+                f.span(kAtom_z)[j] = xyz[i][2];
+                f.span(kAtom_fx)[j] = f.span(kAtom_fy)[j] = f.span(kAtom_fz)[j] = 0;
+            }
+            f.rebuild_tag_index(0, n);
+            for (int i = 0; i < 4; ++i)
+            {
+                const int a = linear ? i : 3 * (i / 2);
+                const int b = linear ? i + 1 : a + 1 + i % 2;
+                f.add_bond(7 * a + 3, 7 * b + 3, 1);
+            }
+            f.build_special_list();
+            pair.build({ctx, f});
+            pair.launch({ctx, f});
+            const auto check = [&](int col, double actual) {
+                const double expected = pins[row][col];
+                EXPECT_NEAR(actual, expected, 1e-8 * std::abs(expected)) << col;
+            };
+            check(0, f.meta.get(kEnergy));
+            check(1, f.meta.get(kEnergyPair));
+            for (int k = 0; k < 6; ++k)
+                check(2 + k, f.meta.get(kStress)[k]);
+            for (int i = 0; i < n; ++i)
+            {
+                check(8 + 3 * i, f.span(kAtom_fx)[index(i)]);
+                check(9 + 3 * i, f.span(kAtom_fy)[index(i)]);
+                check(10 + 3 * i, f.span(kAtom_fz)[index(i)]);
+            }
+        }
     }
 }
