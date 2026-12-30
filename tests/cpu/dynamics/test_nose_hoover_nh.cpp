@@ -182,6 +182,17 @@ TEST(NoseHooverNH, BuildUsesNphTargetTemperatureIsPtemp)
     nph.destroy({context, frame});
 }
 
+TEST(NoseHooverNH, BuildDoesNotKeepARejectedReferenceTemperature)
+{
+    ATV::cpu::Context context;
+    auto cold = moving_pair(context, 1e-8);
+    ATV::cpu::md::NoseHooverNH nph(0, 0, 0, 1, 0.2);
+    EXPECT_THROW(nph.build({context, cold}), std::runtime_error);
+    auto warm = moving_pair(context, 1.5);
+    nph.build({context, warm});
+    EXPECT_NEAR(nph.reference_temperature(), 1.0, 1e-14);
+}
+
 TEST(NoseHooverNH, LaunchSeparatesLivePressureFromSetupKineticEnergy)
 {
     // Isotropic MTK, zero virial and target pressure. The measured setup

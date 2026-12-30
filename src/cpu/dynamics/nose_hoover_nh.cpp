@@ -100,21 +100,24 @@ void NoseHooverNH::build(const cpu::BuildContext& ctx)
     nktv2p_ = ctx.runtime.units.pressure.scale();
     // Without a thermostat the masses use t0, set once from ptemp or the
     // current temperature and kept across runs.
-    if (!thermostat_ && t0_ == 0.0)
+    if (!thermostat_ && !t0_)
     {
-        t0_ = T_target_;
-        if (t0_ <= 0.0)
+        double reference = T_target_;
+        if (reference <= 0.0)
         {
-            t0_ = 2.0 * compute_global_KE(ctx.runtime, ctx.frame, owned_count(ctx)) /
-                  (static_cast<double>(n_dof_) * boltz_);
-            if (!(t0_ >= 1e-6))
+            reference = 2.0 * compute_global_KE(ctx.runtime, ctx.frame, owned_count(ctx)) /
+                        (static_cast<double>(n_dof_) * boltz_);
+            if (!(reference >= 1e-6))
             {
                 throw std::runtime_error("NoseHooverNH: current temperature too close to zero; "
                                          "give T_target as the barostat reference temperature");
             }
         }
+        if (!std::isfinite(reference))
+            throw std::invalid_argument("NoseHooverNH: barostat reference temperature must be finite");
+        t0_ = reference;
     }
-    kT_ = boltz_ * (thermostat_ ? T_target_ : t0_);
+    kT_ = boltz_ * (thermostat_ ? T_target_ : *t0_);
 
     // Standard MTK masses (Tuckerman 2006 §III).
     //   Q_t[0] = N_f kT tau_T^2 drives the full KE reservoir;

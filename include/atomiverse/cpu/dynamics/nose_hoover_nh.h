@@ -29,9 +29,8 @@ namespace ATV::cpu::md
 /// first build and kept across runs; without a thermostat `T_stop` must stay
 /// unset. With `tau_P == 0` there is no barostat (NVT): the atom chain, kicks
 /// and drift run unchanged; the box, the barostat chain and the virial are not
-/// touched. Each of the two NHC objects (one for the atom KE, one for the
-/// chain damps the oscillation of the innermost thermostat momentum, which a single-chain
-/// integrator cannot absorb; an over-compressed start (large `P_target − P_int`) rings with M = 1.
+/// touched. Additional links damp oscillations in the innermost thermostat
+/// momentum of each active chain.
 ///
 /// Algorithm (Tuckerman 2006, *J. Phys. A* 39, 5629; Shinoda 2004,
 /// *Phys. Rev. B* 69, 134103):
@@ -61,6 +60,10 @@ namespace ATV::cpu::md
 /// with `P_internal = (σ_xx + σ_yy + σ_zz) / (3V)`, positive when compressive.
 /// `P_target` has the same sign, as has every other pressure component of the
 /// project, for example `cpu::md::Barostat` (Berendsen).
+/// For isotropic NPH, P3 uses the live pressure and the KE measured at
+/// setup or P9 of the previous step. An external Berendsen bath acts after
+/// P11. Its rescaling affects the next pressure, while the MTK correction
+/// retains the pre-bath KE. P9 uses the current KE for both terms.
 ///
 /// Phase distribution:
 ///
@@ -106,8 +109,8 @@ namespace ATV::cpu::md
 ///
 /// With `T_stop == T_target` (the default) the setpoint is constant.
 ///
-/// **Replaces (do not add alongside)** `VelocityVerlet`, `NoseHoover`,
-/// and `Barostat`. Compatible with `KineticEnergy` -- this component
+/// Replaces `VelocityVerlet`. A separate thermostat requires NPH and
+/// a separate barostat requires NVT. Alongside `KineticEnergy` this component
 /// rewrites `frame.kinetic` after the second NHC update so any thermo
 /// output bound at `end_of_step @ > -40` reads the post-NPT value.
 class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider
@@ -194,7 +197,7 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider
     /// @brief Reference temperature [K]: the live setpoint with a
     ///        thermostat, else the barostat t0 (0 before the first build).
     /// @return Thermostat target or barostat reference temperature [run temperature units].
-    [[nodiscard]] double reference_temperature() const { return thermostat_ ? T_live_ : t0_; }
+    [[nodiscard]] double reference_temperature() const { return thermostat_ ? T_live_ : t0_.value_or(0.0); }
     [[nodiscard]] const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
     /// @brief Published nuclear timestep [run time units] (the constructor `dt`).
     [[nodiscard]] double timestep() const override { return dt_; }
@@ -234,9 +237,7 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider
     bool thermostat_;
     /// @brief Whether the cell is barostatted: false for `tau_P == 0` (NVT).
     bool barostat_;
-    /// @brief Reference temperature t0 [K] without a thermostat; 0 until the
-    /// first build.
-    double t0_ = 0.0;
+    std::optional<double> t0_; ///< NPH reference [run temperature units] after setup.
     double P_target_;
     double tau_P_;
     double dt_;

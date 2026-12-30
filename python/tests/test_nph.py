@@ -111,3 +111,18 @@ def test_nph_reference_requires_setup_and_warm_start_or_explicit_temperature():
     assert frame.meta["kinetic"] == pytest.approx(0, abs=1e-10)
     with pytest.raises(AttributeError):
         explicit.barostat_reference_temperature = 1.0
+
+
+def test_nph_velocity_edit_refreshes_the_first_kick():
+    # Re-enter setup before any pressure kick. With the same mass reference
+    # the edited trajectory and a fresh driver must have identical impulses.
+    md, frame = _pair(0, 3, False)
+    md.run(frame, 0)
+    reference = md.barostat_reference_temperature
+    fresh, other = _pair(reference, 3, False)
+    for state in (frame, other):
+        state["atoms"].insert("vx", np.array([-0.9, 0.9]))
+    md.run(frame, 1)
+    fresh.run(other, 1)
+    assert md.barostat_reference_temperature == pytest.approx(2 * 0.61 / 3, rel=1e-12)
+    assert frame.box.volume() == pytest.approx(other.box.volume(), rel=1e-12)
