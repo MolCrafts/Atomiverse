@@ -1,4 +1,10 @@
 /// @brief Mixed elastic and buckled nanotube bends on a frozen periodic melt.
+// atv_perf run --case component.angle.nanotube-bend-cpu --size 36 --threads 1 --steps 200 --warmup 1 --repeats 1
+// Best of five alternating samples on one AMD EPYC 9655 thread, 46,656 sites, 23,328 bends.
+// Global energy and virial, 200 launches took 0.151923 s vs 0.225426 s for
+// LAMMPS 22 Jul 2025 Update 4 AngleMesoCNT::compute(1, 1). With unshifted LJ
+// and intrachain exclusions, five Python Evaluate.run calls took 0.118046 s
+// vs 0.206401 s for five run 0 pre yes post no calls on the same snapshot.
 #include "../core/timer.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
