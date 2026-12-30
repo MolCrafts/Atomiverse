@@ -917,7 +917,9 @@ void bind_pw(nb::module_& m)
             nb::arg("method"), nb::arg("frame"),
             "Run ground-state SCF and all Gamma responses without modifying "
             "the periodic Frame. For restricted Gaussian or MP orders 1–3, "
-            "converge method.set_extra_bands. "
+            "converge method.set_extra_bands. If the frozen eigenpair checks fail, "
+            "compute raises RuntimeError before response iteration and returns no flags. "
+            "set_cg controls only the response solves. "
             "No acoustic sum rule is imposed. Check both convergence flags "
             "and the log for inner CG warnings.");
 #else

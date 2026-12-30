@@ -15,7 +15,7 @@ The sections pin diamond Si on the CPU backend across every axis the
 calculator supports: wavevector (Γ, commensurate X via a supercell,
 incommensurate \(\mathbf{q}=(0.3,0,0)\) via direct Sternheimer), XC kernel
 (LSDA, pure-GGA PBE), spin (restricted, collinear \(M=0\)) and occupations
-(fixed, Fermi–Dirac smearing). Finite-displacement crystal phonons and IFC
+(fixed, Fermi–Dirac, Gaussian and Methfessel–Paxton orders 1–3). Finite-displacement crystal phonons and IFC
 dispersions are on [response-phonons.md](response-phonons.md#fd-phonon-supercell).
 
 Record of the comparison with the reference program: [`regressions/response/dfpt/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/dfpt).
@@ -86,8 +86,7 @@ retain signed occupation tails and signed derivatives. The chemical potential
 shift is shared across the entire k mesh at each response iteration to conserve charge.
 If positive and negative weights cancel, change the width or refine the mesh.
 Spin-polarized MP, orders above 3 and finite-q MP (including supercells)
-are excluded. Gaussian and MP require every
-inner CG solve to succeed for `response_converged` to be true.
+are excluded.
 
 The example compares implementations at the same finite cutoff and k mesh.
 It does not give a converged material spectrum. When comparing results,
@@ -96,9 +95,18 @@ bands can discard a small signed derivative even when the corresponding
 occupation is nearly zero. This matters especially for acoustic modes
 without a sum rule.
 
-For fixed occupations, check the log for `CG not converged` warnings even
-when both flags are true. The flag covers the outer density iteration. If you see one, increase
-`max_iter` in `phonon.set_cg` and rerun at the same CG tolerance. Use the frequencies
+After the ground-state SCF, `compute` checks the normalization and residual
+of each eigenpair of the frozen Hamiltonian, even for fixed occupations.
+A nonfinite residual or a failed check after retries raises `RuntimeError`
+before the response iterations start. No result or convergence flags are
+returned. Changing `phonon.set_cg` cannot fix this failure.
+
+When `compute` returns, `scf_converged` reports ground-state convergence and
+`response_converged` covers the density response to every displacement.
+For Gaussian and MP smearing, the latter also requires every inner CG solve
+to converge. For fixed occupations, check the log for `CG not converged`
+even when both flags are true. If you see this warning, increase `max_iter`
+in `phonon.set_cg` and rerun at the same CG tolerance. Use the frequencies
 and force constants only once both flags are true and the warnings are gone.
 
 Each result array is an independent NumPy copy. The sorted frequencies

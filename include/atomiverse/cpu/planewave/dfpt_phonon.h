@@ -159,6 +159,8 @@ class DfptPhonon
     /// @param method Plane-wave method, not changed.
     /// @param frame  Atom positions [Å], types (Z), simulation cell.
     /// @return Owned result with ω [cm⁻¹] and force constants [eV/Å²].
+    /// @throws std::runtime_error if the frozen eigenpairs fail the normalization
+    /// or residual checks before the response iterations begin.
     [[nodiscard]] DfptPhononResult compute(const PW& method, const cpu::Frame& frame) const;
 
   private:
