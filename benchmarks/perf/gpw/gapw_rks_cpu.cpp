@@ -29,9 +29,10 @@ ATV_PERF_CASE(s, {"gpw.gapw-rks-cpu",
     for (int i = 0; i < atoms; ++i)
     {
         const int site = i / 3;
+        const int plane = site / (side * side);
         const auto& d = offsets[i % 3];
         frame.span(kAtom_atomic_number)[i] = i % 3 == 0 ? 8 : 1;
-        frame.span(kAtom_x)[i] = spacing * (site / (side * side) + 0.5) + d[0];
+        frame.span(kAtom_x)[i] = spacing * (plane + 0.5) + d[0];
         frame.span(kAtom_y)[i] = spacing * ((site / side) % side + 0.5) + d[1];
         frame.span(kAtom_z)[i] = spacing * (site % side + 0.5) + d[2];
     }
