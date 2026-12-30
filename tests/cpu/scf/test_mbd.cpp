@@ -21,23 +21,25 @@ TEST(MBD, ConstructorRejectsInvalidDamping)
     EXPECT_THROW(MBD(0.83, NAN), std::invalid_argument);
 }
 
+// First OHH of the molecular TS dimer, oxygen translated to the origin [Bohr].
+constexpr double kWater[][3] = {{0, 0, 0}, {1.72, .28, .43}, {-.68, 1.66, -.46}};
+constexpr double kRatios[] = {.28265308500306546, .38946966823297374, .3441629368290025};
+
 TEST(MBD, CalcEnergyScreensDistortedWater)
 {
     // libMBD 0.16.0, rsscs, beta=0.83, a=6, nfreq=15. First OHH of
     // b8e7e3a61c molecular-ts dimer, PySCF 2.15.1 RHF/STO-3G level 3
     // and HORTON 2.3.5 proatoms. Translate the oxygen to the origin [Bohr].
-    constexpr double xyz[][3] = {{0, 0, 0}, {1.72, .28, .43}, {-.68, 1.66, -.46}};
-    constexpr double ratios[] = {.28265308500306546, .38946966823297374, .3441629368290025};
     constexpr double alpha[] = {1.594630167998858, 1.7642694051678784, 1.560991047314949};
     Frame frame(3);
     frame.block("atoms").insert(kAtomHirshfeldRatio.key, kHirshfeldRatioColumn);
     for (int i = 0; i < 3; ++i)
     {
         frame.span(kAtom_atomic_number)[i] = i == 0 ? 8 : 1;
-        frame.span(kAtom_x)[i] = xyz[i][0] * units::kBohrInAngstrom;
-        frame.span(kAtom_y)[i] = xyz[i][1] * units::kBohrInAngstrom;
-        frame.span(kAtom_z)[i] = xyz[i][2] * units::kBohrInAngstrom;
-        frame.span(kAtomHirshfeldRatio)[i] = ratios[i];
+        frame.span(kAtom_x)[i] = kWater[i][0] * units::kBohrInAngstrom;
+        frame.span(kAtom_y)[i] = kWater[i][1] * units::kBohrInAngstrom;
+        frame.span(kAtom_z)[i] = kWater[i][2] * units::kBohrInAngstrom;
+        frame.span(kAtomHirshfeldRatio)[i] = kRatios[i];
     }
     MBD model;
     EXPECT_NEAR(model.calc_energy(frame), -0.00020826906952864377, 1e-8);
@@ -77,9 +79,7 @@ TEST(MBD, CalcEnergyScreensFrozenTrimers)
 {
     // libMBD 0.16.0 rsscs, beta=.83, a=6, nfreq=15. Repeat the distorted
     // OHH above at offsets (L,0,0) and (.23,.92,.19)*L in Bohr.
-    constexpr double xyz[][3] = {{0, 0, 0}, {1.72, .28, .43}, {-.68, 1.66, -.46}};
-    constexpr double ratios[] = {.28265308500306546, .38946966823297374, .3441629368290025};
-    const auto check = [&](double length, double interaction, const std::array<double, 9>& alpha) {
+    const auto check = [](double length, double interaction, const std::array<double, 9>& alpha) {
         Frame frame(9);
         frame.block("atoms").insert(kAtomHirshfeldRatio.key, kHirshfeldRatioColumn);
         constexpr double offsets[][3] = {{0, 0, 0}, {1, 0, 0}, {.23, .92, .19}};
@@ -87,10 +87,10 @@ TEST(MBD, CalcEnergyScreensFrozenTrimers)
         {
             const int a = i % 3;
             frame.span(kAtom_atomic_number)[i] = a == 0 ? 8 : 1;
-            frame.span(kAtomHirshfeldRatio)[i] = ratios[a];
-            frame.span(kAtom_x)[i] = (xyz[a][0] + length * offsets[i / 3][0]) * units::kBohrInAngstrom;
-            frame.span(kAtom_y)[i] = (xyz[a][1] + length * offsets[i / 3][1]) * units::kBohrInAngstrom;
-            frame.span(kAtom_z)[i] = (xyz[a][2] + length * offsets[i / 3][2]) * units::kBohrInAngstrom;
+            frame.span(kAtomHirshfeldRatio)[i] = kRatios[a];
+            frame.span(kAtom_x)[i] = (kWater[a][0] + length * offsets[i / 3][0]) * units::kBohrInAngstrom;
+            frame.span(kAtom_y)[i] = (kWater[a][1] + length * offsets[i / 3][1]) * units::kBohrInAngstrom;
+            frame.span(kAtom_z)[i] = (kWater[a][2] + length * offsets[i / 3][2]) * units::kBohrInAngstrom;
         }
         MBD model;
         EXPECT_NEAR(model.calc_energy(frame) - 3 * (-0.00020826906952864377), interaction, 1e-8);
@@ -104,7 +104,9 @@ TEST(MBD, CalcEnergyScreensFrozenTrimers)
     check(10., -2.8797463877072715e-05,
           {1.594632918673584, 1.7642687093930778, 1.5609911495017812, 1.594629705393098, 1.7642702820803582,
            1.5609933052054774, 1.5946299215860094, 1.7642691522240996, 1.5609910886612834});
-    constexpr double o = 1.594630167998858, h1 = 1.7642694051678784, h2 = 1.560991047314949;
+    constexpr double o = 1.594630167998858;
+    constexpr double h1 = 1.7642694051678784;
+    constexpr double h2 = 1.560991047314949;
     check(400., -4.884981308350689e-15, {o, h1, h2, o, h1, h2, o, h1, h2});
 }
 

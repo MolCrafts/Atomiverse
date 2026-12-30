@@ -55,11 +55,12 @@ Frame methanols(int count)
     for (int i = 0; i < frame.nlocal(); ++i)
     {
         const int atom = i % 6;
+        const int molecule = i / 6;
         frame.span(kAtom_atomic_number)[i] = numbers[atom];
         frame.span(kAtom_mass)[i] = mass[atom];
         frame.span(kAtom_x)[i] = xyz[atom][0] * units::kBohrInAngstrom;
         frame.span(kAtom_y)[i] = xyz[atom][1] * units::kBohrInAngstrom;
-        frame.span(kAtom_z)[i] = (xyz[atom][2] + 9.0 * (i / 6)) * units::kBohrInAngstrom;
+        frame.span(kAtom_z)[i] = (xyz[atom][2] + 9.0 * molecule) * units::kBohrInAngstrom;
     }
     return frame;
 }
@@ -322,9 +323,11 @@ ATV_PERF_CASE(
         },
         [](Session& session, int count, double value) {
             if (count == 4)
+            {
                 session.check_oracle(
                     "dispersion", value, -0.0065021312271618115, 1e-8, 0, "Ha",
                     "PySCF 2.15.1 RHF/STO-3G level 3, HORTON 2.3.5 neutral tables, libMBD 0.16.0 rsSCS");
+            }
         });
 }
 
