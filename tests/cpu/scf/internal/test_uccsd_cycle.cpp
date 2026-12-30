@@ -217,6 +217,28 @@ TEST_F(UccsdCycle, EnergyCountsCoulombOnceWithExchangeSigns)
     EXPECT_DOUBLE_EQ(cycle.e_corr, -1. / 12.);
 }
 
+TEST_F(UccsdCycle, MixPreconditionsSinglesAcrossTheAlphaDouble)
+{
+    RealMatrix orbitals = xt::eye<double>(4);
+    SlaterDeterminant three{orbitals, {-1., -1., 1., 1.}, {1., 1., 0., 0.}, 2,
+                            orbitals, {-1., -1., 1., 1.}, {1., 0., 0., 0.}, 1};
+    ints.Hcore = xt::eye<double>(4);
+    ints.Hcore(0, 0) = -2.;
+    ints.Hcore(1, 1) = -1.;
+    ints.ERI = xt::zeros<double>({4, 4, 4, 4});
+    internal::UccsdCycle cycle(ints.view(), three, 0., 2);
+    // Couple the last alpha single (gap 2) and first beta single (gap 1).
+    // V swaps them, so B e_alpha = e_beta and B^2 e_alpha = e_alpha / 2.
+    auto& interaction = cycle.sectors[1].bare;
+    interaction(3, 4) = interaction(4, 3) = 1.;
+    cycle.errors[0][3] = cycle.amplitudes[0][3] = 1.;
+    cycle.mix();
+    EXPECT_DOUBLE_EQ(cycle.solution.t1(1, 1), 1.5);
+    EXPECT_DOUBLE_EQ(cycle.solution.t1(2, 2), 1.);
+    EXPECT_DOUBLE_EQ(cycle.solution.t2(1, 0, 1, 0), 0.);
+    EXPECT_DOUBLE_EQ(cycle.gram[0][0], 1.);
+}
+
 TEST_F(UccsdCycle, MixRecyclesOnlyTheRequestedHistory)
 {
     internal::UccsdCycle cycle(ints.view(), det, 0., 2);

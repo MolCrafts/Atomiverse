@@ -713,6 +713,33 @@ void UccsdCycle::mix()
 {
     if (trivial)
         return;
+    // The singles Jacobian at zero amplitudes is D - V, with positive
+    // orbital gaps D and V[ia,me] = <ie||ma>. Two extra Jacobi sweeps
+    // give (I + B + B^2) delta, B = D^-1 V, for the proposal only.
+    // This accelerates soft singles modes at O((no nv)^2) cost without
+    // changing the error vectors used for Pulay weights or convergence.
+    if (history > 1)
+    {
+        const auto& neutral = sectors[1];
+        const int nph = static_cast<int>(neutral.pairs.size());
+        // Alpha doubles separate the two singles ranges in the history.
+        const auto alpha_doubles = ladders[1].offset - neutral.pairs.size();
+        const auto index = [&](size_t p) { return p < ladders[0].offset ? p : p + alpha_doubles; };
+        for (int p = 0; p < nph; ++p)
+            singles_in[p] = errors[count][index(p)];
+        for (int sweep = 0; sweep < 2; ++sweep)
+        {
+            cblas_dgemv(CblasRowMajor, CblasNoTrans, nph, nph, 1., neutral.bare.data(), nph, singles_in.data(), 1, 0.,
+                        singles_out.data(), 1);
+            for (int p = 0; p < nph; ++p)
+            {
+                const auto k = index(p);
+                singles_in[p] = -singles_out[p] / excitations[k].denominator;
+                amplitudes[count][k] += singles_in[p];
+            }
+        }
+    }
+
     auto drop = [&] {
         std::rotate(amplitudes.begin(), amplitudes.begin() + 1, amplitudes.begin() + count);
         std::rotate(errors.begin(), errors.begin() + 1, errors.begin() + count);

@@ -211,6 +211,11 @@ print(ip.energy_ev, ip.residual_norm_ha, ip.e_ccsd_ha)
 Each call runs fresh canonical UHF and all-electron UCCSD with exact molecular
 integrals. With DIIS enabled, the first Jacobi update from the perturbative
 guess enters the history. Extrapolation can begin on the second update.
+For slowly relaxing singles, UCCSD preconditions each DIIS proposal with
+two extra sweeps of the linearized singles equation. For positive orbital
+gaps \(D_{ia}=\epsilon_a-\epsilon_i\) and \(V_{ia,me}=\langle ie\Vert ma\rangle\),
+it adds \((B+B^2)\delta t_1\) to the proposal, where \(B=D^{-1}V\).
+Both the DIIS weights and the convergence test use the original increments.
 The amplitude test uses the packed increment norm and an energy
 change below \(10^{-12}\) Ha. Only a successful call writes the parent total
 to the Frame in its unit style. The result always gives vertical differences
