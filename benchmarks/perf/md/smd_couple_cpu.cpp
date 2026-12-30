@@ -1,9 +1,9 @@
 /// @brief Steer the outer two quarter slabs of a thermal LJ liquid along their separation.
-/// atv_perf run --case md.smd-couple-cpu --size 36 --steps 100 --threads 1 --warmup 1 --repeats 5
+/// atv_perf run --case md.smd-couple-cpu --size 36 --steps 100 --threads 1 --warmup 1 --repeats 1
 /// 46,656 atoms at density 0.8, dt 0.002, cutoff 2.5, skin 0.3. AMD EPYC 9655, one thread each.
-/// After 100 warm-up steps, best of five alternating Python MD.run(frame, 100) and run 100 pre no post no
-/// calls on identical starts. Atomiverse 0.635600 s, LAMMPS 22 Jul 2025 Update 4 1.501956 s.
-/// The native driver took 0.549165 s for 100 steps.
+/// Best of five alternating runs from identical starts after 100 warm-up steps each.
+/// Native 0.549665 s versus LAMMPS 22 Jul 2025 Update 4 (run 100 pre no post no) 1.553939 s.
+/// Separate alternating comparison, Python MD.run(frame, 100) 0.635600 s versus LAMMPS 1.501956 s.
 #include "../components/host.h"
 #include "atomiverse/cpu/dynamics/fix_smd_cvel.h"
 #include "atomiverse/cpu/frame/group_mask.h"
