@@ -33,7 +33,7 @@ void BondHarmonicShift::build(const BuildContext& ctx) { internal::reserve_bonds
 void BondHarmonicShift::compute(const LaunchContext& ctx)
 {
     const bool gradient = ctx.forces_requested || ctx.stress_requested;
-    const auto evaluate = [&]<bool Cut>() {
+    const auto evaluate = [&]<bool Cut> {
         internal::radial_bonds(ctx, cache_, coeffs_.size(), "BondHarmonicShift",
                                [&](int type, double rsq) -> std::optional<std::pair<double, double>> {
                                    const double r = std::sqrt(rsq);
@@ -50,9 +50,13 @@ void BondHarmonicShift::compute(const LaunchContext& ctx)
                                });
     };
     if (truncate_)
-        evaluate.template operator()<true>();
+    {
+        evaluate.operator()<true>();
+    }
     else
-        evaluate.template operator()<false>();
+    {
+        evaluate.operator()<false>();
+    }
 }
 
 void BondHarmonicShift::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
