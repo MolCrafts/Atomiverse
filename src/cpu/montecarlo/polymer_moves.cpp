@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/montecarlo/polymer_moves.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -19,13 +20,78 @@
 #include "atomiverse/cpu/frame/group_mask.h"
 #include "atomiverse/cpu/montecarlo/interchain_bridge_move.h"
 #include "atomiverse/cpu/montecarlo/internal/closure_roots.h"
+#include "atomiverse/cpu/montecarlo/internal/move_geometry.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 #include "atomiverse/cpu/neighbor/nearest_pairs.h"
 
 namespace ATV::cpu::mc
 {
+namespace internal
+{
+Vec3 mic(const Box& box, Vec3 delta)
+{
+    box.min_image(delta.x(), delta.y(), delta.z());
+    return delta;
+}
+
+Vec3 rotate(const Vec3& v, const Vec3& axis, double cos_angle, double sin_angle)
+{
+    return v * cos_angle + axis.cross(v) * sin_angle + axis * (axis.dot(v) * (1 - cos_angle));
+}
+
+Vec3 gaussian_vector(std::mt19937_64& rng, double sigma)
+{
+    std::normal_distribution<double> normal(0.0, sigma);
+    return {normal(rng), normal(rng), normal(rng)};
+}
+
+void write_displacement(Frame& frame, std::span<const int> rows, std::span<const Vec3> displacements,
+                        std::span<const Vec3> original, std::span<const std::array<ImageInt, 3>> original_images)
+{
+    const auto xs = frame.span(kAtom_x);
+    const auto ys = frame.span(kAtom_y);
+    const auto zs = frame.span(kAtom_z);
+    auto* images = frame.span(kAtom_image).data();
+    for (std::size_t i = 0; i < rows.size(); ++i)
+    {
+        const int row = rows[i];
+        const Vec3& delta = displacements[i];
+        double x = original[i].x() + delta.x();
+        double y = original[i].y() + delta.y();
+        double z = original[i].z() + delta.z();
+        auto* image = images + 3 * static_cast<std::size_t>(row);
+        std::copy(original_images[i].begin(), original_images[i].end(), image);
+        frame.box.wrap_into(x, y, z, image);
+        xs[row] = static_cast<StorageReal>(x);
+        ys[row] = static_cast<StorageReal>(y);
+        zs[row] = static_cast<StorageReal>(z);
+    }
+}
+
+void record_displacement(Frame& frame, Transaction& txn, std::span<const int> rows, std::span<const Vec3> original,
+                         std::vector<Vec3>& points, std::vector<std::array<ImageInt, 3>>& images)
+{
+    txn.begin(Transaction::Verb::Displace, frame, static_cast<int>(rows.size()));
+    const auto image = std::as_const(frame).span(kAtom_image);
+    points.resize(rows.size());
+    images.resize(rows.size());
+    for (std::size_t i = 0; i < rows.size(); ++i)
+    {
+        const int row = rows[i];
+        txn.record_touch(frame, row);
+        points[i] = original[row];
+        images[i] = {image(row, 0), image(row, 1), image(row, 2)};
+    }
+}
+} // namespace internal
+
 namespace
 {
+using internal::gaussian_vector;
+using internal::mic;
+using internal::record_displacement;
+using internal::rotate;
+using internal::write_displacement;
 
 using Path = std::vector<TagInt>;
 using Random = std::mt19937_64;
@@ -60,27 +126,10 @@ void validate_paths(const std::vector<Path>& paths, std::size_t length, bool exa
 
 std::size_t pick(Random& rng, std::size_t n) { return std::uniform_int_distribution<std::size_t>(0, n - 1)(rng); }
 
-Vec3 mic(const Box& box, Vec3 delta)
-{
-    box.min_image(delta.x(), delta.y(), delta.z());
-    return delta;
-}
-
 bool same_image(const Box& box, const Vec3& delta)
 {
     const double tolerance = 64 * std::numeric_limits<double>::epsilon();
     return (mic(box, delta) - delta).norm() <= tolerance * (1 + delta.norm());
-}
-
-Vec3 rotate(const Vec3& v, const Vec3& axis, double cos_angle, double sin_angle)
-{
-    return v * cos_angle + axis.cross(v) * sin_angle + axis * (axis.dot(v) * (1 - cos_angle));
-}
-
-Vec3 gaussian_vector(Random& rng, double sigma)
-{
-    std::normal_distribution<double> normal(0.0, sigma);
-    return {normal(rng), normal(rng), normal(rng)};
 }
 
 struct Topology
@@ -223,45 +272,6 @@ bool unwrap_fragment(const Topology& topology, const Box& box, int first, const 
         }
     }
     return std::ranges::none_of(cuts, [&](const Cut& cut) { return visited[cut.first] == visited[cut.second]; });
-}
-
-void write_displacement(Frame& frame, std::span<const int> rows, std::span<const Vec3> displacements,
-                        std::span<const Vec3> original, std::span<const std::array<ImageInt, 3>> original_images)
-{
-    const auto xs = frame.span(kAtom_x);
-    const auto ys = frame.span(kAtom_y);
-    const auto zs = frame.span(kAtom_z);
-    auto* images = frame.span(kAtom_image).data();
-    for (std::size_t i = 0; i < rows.size(); ++i)
-    {
-        const int row = rows[i];
-        const Vec3& delta = displacements[i];
-        double x = original[i].x() + delta.x();
-        double y = original[i].y() + delta.y();
-        double z = original[i].z() + delta.z();
-        auto* image = images + 3 * static_cast<std::size_t>(row);
-        std::copy(original_images[i].begin(), original_images[i].end(), image);
-        frame.box.wrap_into(x, y, z, image);
-        xs[row] = static_cast<StorageReal>(x);
-        ys[row] = static_cast<StorageReal>(y);
-        zs[row] = static_cast<StorageReal>(z);
-    }
-}
-
-void record_displacement(Frame& frame, Transaction& txn, std::span<const int> rows, std::span<const Vec3> original,
-                         std::vector<Vec3>& points, std::vector<std::array<ImageInt, 3>>& images)
-{
-    txn.begin(Transaction::Verb::Displace, frame, static_cast<int>(rows.size()));
-    const auto image = std::as_const(frame).span(kAtom_image);
-    points.resize(rows.size());
-    images.resize(rows.size());
-    for (std::size_t i = 0; i < rows.size(); ++i)
-    {
-        const int row = rows[i];
-        txn.record_touch(frame, row);
-        points[i] = original[row];
-        images[i] = {image(row, 0), image(row, 1), image(row, 2)};
-    }
 }
 
 void displace(Frame& frame, Transaction& txn, std::span<const int> rows, std::span<const Vec3> original,
@@ -1663,12 +1673,73 @@ void AtomIdentityExchangeMove::build(const BuildContext& ctx)
 
 namespace
 {
-// The exchange keeps the topology only if both sites have the same bonds.
+// Each record lives on j. A reversed proper path lives on k, while an
+// improper is ordered even when both exchanged tags occur in the same term.
+// Compare multiplicities in these rows only, without changing scoring order.
+template <std::size_t N, bool Ordered = false>
+void require_exchange_symmetry(const auto& owned, const auto& counts, const auto& atoms, const auto& types,
+                               const std::array<TagInt, 2>& tags, bool bonded, const auto& row_for, const char* family)
+{
+    using Term = std::array<TagInt, N>;
+    const auto selected = [&](TagInt tag) { return tag == tags[0] || tag == tags[1]; };
+    const auto term_at = [&](int row, int slot) {
+        const int offset = slot * static_cast<int>(N - 1);
+        Term term{atoms(row, offset), owned[row], atoms(row, offset + 1)};
+        if constexpr (N == 4)
+            term[3] = atoms(row, offset + 2);
+        return term;
+    };
+    const auto multiplicity = [&](Term term, int type) {
+        const auto count_order = [&] {
+            const int row = row_for(term[1]);
+            int matches = 0;
+            for (int slot = 0; slot < counts[row]; ++slot)
+                matches += types(row, slot) == type && term_at(row, slot) == term;
+            return matches;
+        };
+        int matches = count_order();
+        if constexpr (!Ordered)
+        {
+            std::ranges::reverse(term);
+            matches += count_order();
+        }
+        return matches;
+    };
+    const auto invalid = [&] {
+        throw std::invalid_argument(std::string("AtomIdentityExchangeMove requires matching typed ") + family +
+                                    " terms on distinct owned atoms at bonded terminal sites");
+    };
+    for (int row = 0; row < static_cast<int>(owned.size()); ++row)
+    {
+        for (int slot = 0; slot < counts[row]; ++slot)
+        {
+            const auto term = term_at(row, slot);
+            if (!std::ranges::any_of(term, selected))
+                continue;
+            if (!bonded || (!Ordered && (selected(term[1]) || (N == 4 && selected(term[2])))))
+                invalid();
+            auto image = term;
+            for (auto& tag : image)
+            {
+                if (row_for(tag) < 0 || std::ranges::count(term, tag) != 1)
+                    invalid();
+                if (selected(tag))
+                    tag = tag == tags[0] ? tags[1] : tags[0];
+            }
+            const int type = types(row, slot);
+            if (multiplicity(term, type) != multiplicity(image, type))
+                invalid();
+        }
+    }
+}
+
 template <class RowFor>
-void require_matching_terminals(Frame& frame, const std::array<TagInt, 2>& tags, int a, int b, const RowFor& row_for)
+void require_matching_terminals(const Frame& frame, const std::array<TagInt, 2>& tags, int a, int b,
+                                const RowFor& row_for)
 {
     const int n = frame.nlocal();
     const auto selected = [&](TagInt tag) { return tag == tags[0] || tag == tags[1]; };
+    const std::span owned(frame.span(kAtom_tag).data(), n);
     const auto count = frame.span(kAtom_num_bond);
     const auto partners = frame.span(kAtom_bond_atom);
     const auto types = frame.span(kAtom_bond_type);
@@ -1680,14 +1751,14 @@ void require_matching_terminals(Frame& frame, const std::array<TagInt, 2>& tags,
     {
         for (int j = 0; j < count[i]; ++j)
         {
+            if (i != a && i != b && !selected(partners(i, j)))
+                continue;
             int terminal = i;
             int center = row_for(partners(i, j));
             if (center < 0)
                 throw std::runtime_error("Polymer moves require all bonded atoms on one rank");
             if (center == a || center == b)
                 std::swap(terminal, center);
-            if (terminal != a && terminal != b)
-                continue;
             auto& edge = terminal == a ? left : right;
             if (edge || center == a || center == b)
             {
@@ -1703,26 +1774,12 @@ void require_matching_terminals(Frame& frame, const std::array<TagInt, 2>& tags,
                                     "matching terminal bonds to one center");
     }
 
-    const auto involves_pair = [&](auto counts, auto atoms, int width) {
-        if (counts[a] || counts[b])
-            return true;
-        for (int i = 0; i < n; ++i)
-        {
-            for (int j = 0; j < width * counts[i]; ++j)
-            {
-                if (selected(atoms(i, j)))
-                    return true;
-            }
-        }
-        return false;
-    };
-    if (involves_pair(frame.span(kAtom_num_angle), frame.span(kAtom_angle_atom), 2) ||
-        involves_pair(frame.span(kAtom_num_dihedral), frame.span(kAtom_dihedral_atom), 3) ||
-        involves_pair(frame.span(kAtom_num_improper), frame.span(kAtom_improper_atom), 3))
-    {
-        throw std::invalid_argument("AtomIdentityExchangeMove sites cannot participate in angles, "
-                                    "dihedrals or impropers");
-    }
+    require_exchange_symmetry<3>(owned, frame.span(kAtom_num_angle), frame.span(kAtom_angle_atom),
+                                 frame.span(kAtom_angle_type), tags, left.has_value(), row_for, "angle");
+    require_exchange_symmetry<4>(owned, frame.span(kAtom_num_dihedral), frame.span(kAtom_dihedral_atom),
+                                 frame.span(kAtom_dihedral_type), tags, left.has_value(), row_for, "dihedral");
+    require_exchange_symmetry<4, true>(owned, frame.span(kAtom_num_improper), frame.span(kAtom_improper_atom),
+                                       frame.span(kAtom_improper_type), tags, left.has_value(), row_for, "improper");
 }
 } // namespace
 
