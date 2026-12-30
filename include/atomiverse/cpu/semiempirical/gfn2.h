@@ -117,7 +117,7 @@ class GFN2 : public cpu::Semiempirical,
     struct Evaluation;
     std::shared_ptr<Evaluation> evaluation_;
 
-    linalg::RealMatrix inverse_cholesky_;
+    linalg::RealMatrix cholesky_;
     std::vector<double> off_diagonal_, reflectors_, work_;
     std::vector<int> iwork_;
     linalg::RealMatrix overlap_, core_, density_;

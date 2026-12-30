@@ -683,7 +683,7 @@ struct GFN2::Evaluation
     void build_fock();
     void factor_overlap();
     void diagonalize(Channel& channel, int columns);
-    template <class Contract>
+    template <bool Reverse = false, class Contract>
     void tiles(Contract contract) const;
     void predict(Channel& channel, int occupied);
     void shift(bool trial);
@@ -1230,13 +1230,11 @@ void GFN2::Evaluation::factor_overlap()
 {
     if (!std::all_of(S.data(), S.data() + S.size(), is_finite))
         throw std::invalid_argument("GFN2: non-finite overlap");
-    double* const inverse = m.inverse_cholesky_.data();
-    std::copy_n(S.data(), S.size(), inverse);
+    double* const factor = m.cholesky_.data();
+    std::copy_n(S.data(), S.size(), factor);
     int info = 0;
-    dpotrf_("L", &n_ao, inverse, &n_ao, &info);
+    dpotrf_("L", &n_ao, factor, &n_ao, &info);
     check_lapack(info, "dpotrf");
-    dtrtri_("L", "N", &n_ao, inverse, &n_ao, &info);
-    check_lapack(info, "dtrtri");
 }
 
 void GFN2::Evaluation::diagonalize(Channel& channel, int columns)
@@ -1248,12 +1246,25 @@ void GFN2::Evaluation::diagonalize(Channel& channel, int columns)
     const int lwork = static_cast<int>(m.work_.size());
     const int liwork = static_cast<int>(m.iwork_.size());
     const double one = 1.0;
-    const double* const inverse = m.inverse_cholesky_.data();
+    const auto& L = m.cholesky_;
+    using linalg::internal::gemm;
     if (!std::all_of(H.data(), H.data() + H.size(), is_finite))
         throw std::invalid_argument("GFN2: non-finite Fock matrix");
-    // Reduce L^-1 H L^-T = Q T Q^T in place. build_fock overwrites H.
-    dtrmm_("L", "L", "N", "N", &n_ao, &n_ao, &one, inverse, &n_ao, H.data(), &n_ao);
-    dtrmm_("R", "L", "T", "N", &n_ao, &n_ao, &one, inverse, &n_ao, H.data(), &n_ao);
+    // Reduce to L^-1 H L^-T by forward substitution on rows, then columns.
+    // Cholesky fill cannot precede the first nonzero in a row: for j < lo,
+    // S_ij and all earlier L_ik in the recurrence vanish. Keep every entry
+    // from lo to the diagonal, including fill. With mean tile envelope w,
+    // each solve costs O(n_ao² w), even when a few rows span the full basis.
+    tiles([&](int i, int rows, int lo, int) {
+        if (lo < i)
+            gemm('N', 'N', rows, n_ao, i - lo, -1., &L(i, lo), n_ao, &H(lo, 0), n_ao, 1., &H(i, 0), n_ao);
+        dtrsm_("L", "L", "N", "N", &rows, &n_ao, &one, &L(i, i), &n_ao, &H(i, 0), &n_ao);
+    });
+    tiles([&](int i, int rows, int lo, int) {
+        if (lo < i)
+            gemm('N', 'T', n_ao, rows, i - lo, -1., &H(0, lo), n_ao, &L(i, lo), n_ao, 1., &H(0, i), n_ao);
+        dtrsm_("R", "L", "T", "N", &n_ao, &rows, &one, &L(i, i), &n_ao, &H(0, i), &n_ao);
+    });
     dsytrd_("L", &n_ao, H.data(), &n_ao, eps_mo.data(), m.off_diagonal_.data(), m.reflectors_.data(), m.work_.data(),
             &lwork, &info);
     check_lapack(info, "dsytrd");
@@ -1267,18 +1278,25 @@ void GFN2::Evaluation::diagonalize(Channel& channel, int columns)
     dormtr_("L", "L", "N", &n_ao, &columns, H.data(), &n_ao, m.reflectors_.data(), Cmat.data(), &n_ao, m.work_.data(),
             &lwork, &info);
     check_lapack(info, "dormtr");
-    dtrmm_("L", "L", "T", "N", &n_ao, &columns, &one, inverse, &n_ao, Cmat.data(), &n_ao);
+    // Solve Lᵀ C = Q in reverse, scattering each solved block to earlier rows.
+    tiles<true>([&](int i, int rows, int lo, int) {
+        dtrsm_("L", "L", "T", "N", &rows, &columns, &one, &L(i, i), &n_ao, &Cmat(i, 0), &n_ao);
+        if (lo < i)
+            gemm('T', 'N', i - lo, columns, rows, -1., &L(i, lo), n_ao, &Cmat(i, 0), n_ao, 1., &Cmat(lo, 0), n_ao);
+    });
 }
 
 /// Each tile spans the union of its shells' partner intervals. Outside
 /// the tile the integrals and their gradients vanish, so neither P nor
 /// W is needed there. A tile of r rows and width w costs O(r w n_occ).
-template <class Contract>
+template <bool Reverse, class Contract>
 void GFN2::Evaluation::tiles(Contract contract) const
 {
     constexpr int rows = 96;
-    for (int i = 0; i < n_ao; i += rows)
+    const int last = (n_ao - 1) / rows * rows;
+    for (int offset = 0; offset < n_ao; offset += rows)
     {
+        const int i = Reverse ? last - offset : offset;
         const int count = std::min(rows, n_ao - i);
         int lo = n_ao;
         int hi = 0;
@@ -2578,7 +2596,7 @@ void GFN2::build(const BuildContext& ctx)
     if (nbf == 0 || 1.0 + 6.0 * n_ao + 2.0 * n_ao * n_ao > std::numeric_limits<int>::max())
         throw std::invalid_argument("GFN2: invalid basis dimension");
     const std::array<std::size_t, 2> shape{nbf, nbf};
-    inverse_cholesky_.resize(shape);
+    cholesky_.resize(shape);
     off_diagonal_.resize(nbf);
     reflectors_.resize(nbf);
     work_.resize(std::max(1 + 4 * nbf + nbf * nbf, 64 * nbf));
