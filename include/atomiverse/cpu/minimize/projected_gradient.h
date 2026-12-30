@@ -91,7 +91,7 @@ class ProjectedGradient final : public Optimizer
     bool project_group(std::span<Edge> group, const Box& box, bool tangent);
     bool measure(std::span<Edge> group, const Box& box, bool tangent);
     void correct(std::span<const Edge> group);
-    double gram(const Edge& a, const Edge& b) const;
+    [[nodiscard]] double gram(const Edge& a, const Edge& b) const;
     double write_reactions(Frame& f);
     bool solve(std::span<Edge> edges);
     void search(const LaunchContext& ctx);

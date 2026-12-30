@@ -104,6 +104,8 @@ void store(Vec3& x)
 // Only shared mobile atoms contribute to an off-diagonal Gram entry.
 double ProjectedGradient::gram(const Edge& a, const Edge& b) const
 {
+    if (&a == &b)
+        return a.diag;
     double v = 0;
     gradients(a, [&](int u, const Vec3& ga) {
         if (mobile_[u])
@@ -138,7 +140,7 @@ bool ProjectedGradient::solve(std::span<Edge> edges)
             for (int j = 0; j <= i; ++j)
             {
                 auto& b = edges[j];
-                double v = i == j ? a.diag : gram(a, b);
+                double v = gram(a, b);
                 for (int k = 0; k < j; ++k)
                     v = std::fma(-L[i][k], L[j][k], v);
                 if (i == j)
