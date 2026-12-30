@@ -1,8 +1,8 @@
 /// @brief Restore a tagged distance bias on a metal-unit LJ liquid.
 // atv_perf run --case path.metad-history-cpu --size 37 --steps 100 --threads 1 --warmup 1 --repeats 5
 // 50,653 atoms, 0.0177/A^3, 0.3 A skin, 1 fs Verlet. Restore after 98 calls, finish with 65 hills.
-// AMD EPYC 9655, one thread, best of five: 0.720138 s native. With 240 K velocities from NumPy
-// default_rng(20261029) and the mean removed, Python MD took 0.626419 s, export 7.46 us, import 1.76 us.
+// AMD EPYC 9655, one thread, best of five: 0.595160 s native. With 240 K velocities from NumPy
+// default_rng(20261029) and the mean removed, Python MD took 0.560985 s, export 6.94 us, import 1.89 us.
 // The analytic Gaussian sum (Barducci et al., PRL 100, 020603, 2008) has no reference runtime.
 #include "../md/lj_liquid.h"
 #include "atomiverse/cpu/bias/distance_cv.h"
