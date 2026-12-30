@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -106,14 +107,20 @@ void ImproperCosineSquared::compute(const LaunchContext& ctx)
         [&](int chunk, int begin, int end, md::ForceRows rows) {
             double energy = 0;
             md::Voigt6 virial;
-            for (int m = begin; m < end; ++m)
+            for (std::ptrdiff_t m = begin; m < end; ++m)
             {
                 const int* tuple = cache_.flat.data() + 5 * m;
-                const int i = tuple[0], j = tuple[1], k = tuple[2], l = tuple[3], t = tuple[4];
+                const int i = tuple[0];
+                const int j = tuple[1];
+                const int k = tuple[2];
+                const int l = tuple[3];
+                const int t = tuple[4];
                 // Select both K and L around the tuple owner J before subtracting.
                 const Vec3 a = offset(j, i);
                 const Vec3 b = offset(l, j) - offset(k, j);
-                const double aa = a.norm_squared(), bb = b.norm_squared(), ab = a.dot(b);
+                const double aa = a.norm_squared();
+                const double bb = b.norm_squared();
+                const double ab = a.dot(b);
                 const double norm = std::sqrt(aa) * std::sqrt(bb);
                 double c = norm > 0 ? ab / norm : 0;
                 if (!(norm > 0 && std::isfinite(norm) && std::abs(c) <= 1.05))
@@ -168,5 +175,5 @@ void ImproperCosineSquared::compute(const LaunchContext& ctx)
         pass.virial().flush_to(frame.meta.get(kStress));
 }
 
-void ImproperCosineSquared::destroy(const DestroyContext&) { cache_.clear(); }
+void ImproperCosineSquared::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
 } // namespace ATV::cpu
