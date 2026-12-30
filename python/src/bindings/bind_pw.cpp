@@ -273,8 +273,8 @@ void bind_method(nb::module_& m, const char* name)
                           "the values in use. Construct, then build(frame) / calc_energy(frame) / "
                           "calc_forces(frame) / calc_stress(frame).\n\n"
                           "CudaPW requires CUDA 12.4+ and smearing 'none' or "
-                          "'fermi_dirac'. PZ81 and TS need the Gamma point alone. TS also needs "
-                          "'fermi_dirac' smearing, PZ81 needs that or set_spin(True). "
+                          "'fermi_dirac'. On CUDA, PZ81 and TS need Gamma alone. TS also needs "
+                          "restricted 'fermi_dirac' occupations. PZ81 needs smearing or set_spin(True). "
                           "calc_forces and calc_stress raise RuntimeError for an unconverged SCF.\n\n"
                           "Every entry point reads the frame's per-atom 'atomic_number' column "
                           "[Z], the positions [A] and the box, and refuses a frame with no box.");
@@ -296,7 +296,7 @@ void bind_method(nb::module_& m, const char* name)
                                      "atoms.pw_species (uint64) indexes potentials from zero and must match "
                                      "atomic_number. Otherwise supply one per element. Pass cutoff "
                                      "[Ry]. Pass dispersion=D2(...) for periodic Grimme D2, "
-                                     "TS() for self-consistent restricted Gamma PBE dispersion, "
+                                     "TS() for self-consistent PBE dispersion, "
                                      "or leave it None to omit dispersion. For Slater exchange, select "
                                      "xc='PZ81' "
                                      "for Perdew-Zunger correlation or xc='LSDA' for VWN5.";
@@ -330,8 +330,9 @@ void bind_method(nb::module_& m, const char* name)
             .def_prop_ro("rounded_pw92", &PW::rounded_pw92,
                          "Use the published PW92 rounding in PBE-family correlation "
                          "(default False). Spin-polarized MP1 with PBE, PBEsol, "
-                         "RevPBE or RPBE always uses it. With Gaussian spin smearing, "
-                         "True also selects the signed spin endpoint.");
+                         "RevPBE or RPBE always uses it. For these four functionals, True also "
+                         "retains signed spin densities with fixed or Gaussian occupations. "
+                         "PW86PBE accepts rounding but still projects negative spin densities to zero.");
     }
     else
     {
@@ -436,7 +437,7 @@ void bind_method(nb::module_& m, const char* name)
             "occupations; 'fermi_dirac', 'methfessel_paxton' and 'gaussian' "
             "spread them over a window of width_ry > 0 [Ry] around the Fermi "
             "level, which is what lets a metal converge on a finite k-mesh. "
-            "PAW accepts only 'none' and 'fermi_dirac'. An unknown name raises ValueError listing the four.\n\n"
+            "PAW and TS accept only 'none' and 'fermi_dirac'. An unknown name raises ValueError listing the four.\n\n"
             "order is the Methfessel-Paxton expansion order, read only by "
             "that kind. At order 1, collinear LSDA, PBE, PBEsol, RevPBE and "
             "RPBE retain signed densities. Local polarization is clipped. "
@@ -767,8 +768,9 @@ void bind_pw(nb::module_& m)
 
     using ATV::pw::TS;
     nb::class_<TS>(m, "TS",
-                   "Self-consistent Tkatchenko–Scheffler dispersion for restricted Gamma "
-                   "PBE with Fermi–Dirac occupations and UPF atomic densities.")
+                   "Self-consistent Tkatchenko–Scheffler dispersion for PBE with NC UPF atomic densities. "
+                   "PW accepts fixed or Fermi–Dirac occupations on any supported k mesh, restricted or "
+                   "collinear. CudaPW requires standalone restricted Gamma with Fermi–Dirac occupations.")
         .def(nb::init<double>(), nb::arg("shell_tolerance_ha") = TS{}.shell_tolerance_ha)
         .def_ro("shell_tolerance_ha", &TS::shell_tolerance_ha, "Absolute image-shell energy threshold [Ha].");
 
