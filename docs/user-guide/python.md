@@ -5079,6 +5079,73 @@ driver.run(frame)
 print(frame.meta["energy_angle"])
 ```
 
+#### Class-II angles through sixth order
+
+Use `atv.potentials.angle.Class2([row])` with the `class2` build module.
+For an ordered angle $i,j,k$, let $r$ and $t$ be the minimum-image lengths
+of $i-j$ and $k-j$, and $d=\theta-\theta_0$. The energy is
+
+$$
+E=\sum_{n=2}^{6} K_n d^n
+  + M(r-b_1)(t-b_2)
+  + d [N_1(r-a_1)+N_2(t-a_2)].
+$$
+
+Supply `theta0` in radians and `k2` through `k6` in run energy divided by
+radians raised to the corresponding power. The keyword-only `k5` and `k6` default to zero for a quartic bend.
+The bond–bond coefficient `bb_m` has units of energy per length squared.
+The bond–angle coefficients `ba_n1` and `ba_n2` have units of energy per
+length per radian. The two pairs of reference lengths are independent.
+In each pair, suffix 1 refers to $i-j$ and suffix 2 to $k-j$. Reversing an
+angle therefore requires swapping both pairs and the two bond–angle
+coefficients. All coefficients must be finite.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(12.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("x", np.array([11.15, 0.35, 1.40]))
+atoms.insert("y", np.array([0.35, 11.55, 11.13]))
+atoms.insert("z", np.array([11.80, 0.45, 1.81]))
+atoms.insert("mass", np.ones(3))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for i, key in enumerate(("atomi", "atomj", "atomk")):
+    angles.insert(key, np.array([i], dtype=np.uint64))
+angles.insert("type_id", np.array([1], dtype=np.uint64))
+frame["angles"] = angles
+
+row = atv.potentials.angle.Class2Coeff(
+    type_id=1,
+    theta0=np.deg2rad(125),
+    k2=2.1,
+    k3=-0.8,
+    k4=1.4,
+    bb_m=-3.9,
+    bb_r1=1.2,
+    bb_r2=1.8,
+    ba_n1=2.7,
+    ba_n2=-1.3,
+    ba_r1=0.95,
+    ba_r2=1.55,
+    k5=-2.3,
+    k6=3.7,
+)
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_evaluator(atv.potentials.angle.Class2([row])).run(frame)
+print(frame.meta["energy_angle"])  # about 1.18016, including both couplings
+```
+
+Supply one row per angle type ID. The evaluator rejects a zero-length leg.
+Near a straight or folded angle the angular force projection divides by
+$\max(0.001,\sin\theta)$. The energy still uses the actual angle.
+
 #### Gaussian mixture angles
 
 Use `atv.potentials.angle.Gaussian(temperature, peaks)` with `Evaluate` or

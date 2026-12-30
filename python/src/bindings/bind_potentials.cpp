@@ -658,10 +658,14 @@ void bind_type_coefficients(nb::module_& m)
     nb::class_<cpu::BondClass2, cpu::Component>(m, "BondClass2")
         .def(nb::init<std::vector<BondClass2Coeff>>(), nb::arg("rows"))
         .def_prop_ro("rows", &cpu::BondClass2::rows);
-    nb::class_<AngleClass2Coeff>(m, "AngleClass2Coeff")
-        .def(nb::init<int, double, double, double, double, double, double, double, double, double, double, double>(),
+    nb::class_<AngleClass2Coeff>(m, "AngleClass2Coeff",
+                                 "Ordered class-II bend. Supply theta0 in radians, lengths in run units and k2 through "
+                                 "k6 in run energy per radian to each power.")
+        .def(nb::init<int, double, double, double, double, double, double, double, double, double, double, double,
+                      double, double>(),
              nb::arg("type_id"), nb::arg("theta0"), nb::arg("k2"), nb::arg("k3"), nb::arg("k4"), nb::arg("bb_m"),
-             nb::arg("bb_r1"), nb::arg("bb_r2"), nb::arg("ba_n1"), nb::arg("ba_n2"), nb::arg("ba_r1"), nb::arg("ba_r2"))
+             nb::arg("bb_r1"), nb::arg("bb_r2"), nb::arg("ba_n1"), nb::arg("ba_n2"), nb::arg("ba_r1"), nb::arg("ba_r2"),
+             nb::kw_only(), nb::arg("k5") = 0.0, nb::arg("k6") = 0.0)
         .def_ro("type_id", &AngleClass2Coeff::type_id)
         .def_ro("theta0", &AngleClass2Coeff::theta0)
         .def_ro("k2", &AngleClass2Coeff::k2)
@@ -673,8 +677,11 @@ void bind_type_coefficients(nb::module_& m)
         .def_ro("ba_n1", &AngleClass2Coeff::ba_n1)
         .def_ro("ba_n2", &AngleClass2Coeff::ba_n2)
         .def_ro("ba_r1", &AngleClass2Coeff::ba_r1)
-        .def_ro("ba_r2", &AngleClass2Coeff::ba_r2);
-    nb::class_<cpu::AngleClass2, cpu::Component>(m, "AngleClass2")
+        .def_ro("ba_r2", &AngleClass2Coeff::ba_r2)
+        .def_ro("k5", &AngleClass2Coeff::k5)
+        .def_ro("k6", &AngleClass2Coeff::k6);
+    nb::class_<cpu::AngleClass2, cpu::Component>(
+        m, "AngleClass2", "Bend through sixth order with bond-bond and bond-angle couplings, keyed by angle type ID.")
         .def(nb::init<std::vector<AngleClass2Coeff>>(), nb::arg("rows"))
         .def_prop_ro("rows", &cpu::AngleClass2::rows);
     using Harmonics = std::array<double, 3>;

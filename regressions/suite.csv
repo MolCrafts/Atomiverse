@@ -360,3 +360,4 @@ semiempirical.dftb2-onsite,semiempirical/on-site-correction
 potentials.angle-cosine-shift-exp,force-fields/exponentially-shifted-cosine-angle-cosine-shift-exp
 md.nph,molecular-dynamics/nph-lammps-fix-nph
 md.nph-bath,molecular-dynamics/nph-lammps-fix-nph
+potentials.angle-class2-p6,force-fields/sixth-order-class-ii-bend-with-bondbond-and-bondangle
