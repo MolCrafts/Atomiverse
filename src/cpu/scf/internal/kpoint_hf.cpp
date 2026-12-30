@@ -477,8 +477,8 @@ double ewald_nuclear(const double* Z, const double (*R)[3], int natm, const Box&
     }
     const auto images = image_vectors(box, ew_cut, span);
 
-    // Hold the Ewald split fixed when differentiating. Its derivative cancels
-    // between the two converged sums, self term and neutralizing background.
+    // d log eta = -tr(strain)/6. Include the split derivative in each
+    // truncated sum as well as the self and neutralizing terms.
     double ewovrl = 0.0;
     for (const auto& T : images)
     {
@@ -496,13 +496,18 @@ double ewald_nuclear(const double* Z, const double (*R)[3], int natm, const Box&
                 ewovrl += term;
                 if (strain || !gradient.empty())
                 {
-                    const double scale =
-                        -(term + 2 * eta / std::sqrt(kPi) * Z[i] * Z[j] * std::exp(-eta * eta * r * r)) / (r * r);
+                    const double split = 2 * eta / std::sqrt(kPi) * Z[i] * Z[j] * std::exp(-eta * eta * r * r);
+                    const double scale = -(term + split) / (r * r);
                     if (strain)
+                    {
                         add_dyad(*strain, {dx, dy, dz}, 0.5 * scale);
+                        add_trace(*strain, split / 12.);
+                    }
                     if (!gradient.empty())
+                    {
                         for (int d = 0; d < 3; ++d)
                             gradient[3 * i + d] += scale * (R[i][d] - R[j][d] + T[d]);
+                    }
                 }
             }
         }
@@ -511,9 +516,9 @@ double ewald_nuclear(const double* Z, const double (*R)[3], int natm, const Box&
 
     double ewself = -0.5 * z2 * 2.0 * eta / std::sqrt(kPi);
     const double background = -0.5 * zsum * zsum * kPi / (eta * eta * vol);
-    ewself += background;
     if (strain)
-        add_trace(*strain, -background);
+        add_trace(*strain, -ewself / 6. - 2. * background / 3.);
+    ewself += background;
 
     const double log_precision = std::log(precision / (zsum * 16.0 * kPi * kPi));
     const double ke = -2.0 * eta * eta * log_precision;
@@ -546,7 +551,7 @@ double ewald_nuclear(const double* Z, const double (*R)[3], int natm, const Box&
         ewg += term;
         if (strain)
         {
-            add_trace(*strain, -0.5 * term);
+            add_trace(*strain, -0.5 * term * (1. + g2 / (12. * eta * eta)));
             add_dyad(*strain, {gx, gy, gz}, term * (1 / g2 + 0.25 / (eta * eta)));
         }
         if (!gradient.empty())

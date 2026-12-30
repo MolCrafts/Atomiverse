@@ -18,7 +18,7 @@ using Complex = std::complex<double>;
 // sphere on the three face normals. The grid is centered on zero.
 struct GridRange
 {
-    int first[3], last[3];
+    int first[3]{}, last[3]{};
     GridRange(const Box& box, const std::array<int, 3>& mesh, const Vec3& center, double radius)
     {
         const auto s = box.to_fractional(center);
@@ -47,12 +47,46 @@ Strain collocate(std::span<const native::Shell> shells, std::span<const Axis> im
     {
         const auto& sh = shells[mu];
         auto& result = moments[mu];
+        // exp(-42) is below double precision even with the quadratic moment.
         const double radius = std::sqrt(42. / *std::min_element(sh.alpha, sh.alpha + sh.n_prim));
         for (const auto& t : images)
         {
             const Vec3 center{sh.center[0] + t[0], sh.center[1] + t[1], sh.center[2] + t[2]};
             const GridRange range(box, mesh, center, radius);
             const auto phase = std::polar(1., std::inner_product(t.begin(), t.end(), kpt.begin(), 0.));
+            auto accumulate = [&](size_t idx, const Vec3& u, double r2) {
+                double v = 0., dv = 0.;
+                for (int p = 0; p < sh.n_prim; ++p)
+                {
+                    const double a = sh.alpha[p];
+                    if (a * r2 > 42.)
+                        continue;
+                    const double e = sh.coeff[p] * std::exp(-a * r2);
+                    v += e;
+                    dv -= 2 * a * e;
+                }
+                const double poly = sh.l == 0 ? 1. : u[sh.cart];
+                if (adjoint.empty())
+                {
+                    ao[idx] += phase * (poly * v);
+                    if (gradient)
+                        for (int d = 0; d < 3; ++d)
+                            (*gradient)[3 * idx + d] -=
+                                phase * (poly * dv * u[d] + (sh.l == 1 && sh.cart == d ? v : 0.));
+                    return;
+                }
+                // du = strain u. The Bloch phase is fixed. Include
+                // the Cartesian polynomial derivative of a p shell.
+                const double weight = std::real(std::conj(adjoint[idx]) * phase);
+                add_dyad(result, u, weight * poly * dv);
+                if (sh.l == 1)
+                {
+                    result[sh.cart] += weight * v * poly;
+                    for (int d = 0; d < 3; ++d)
+                        if (d != sh.cart)
+                            result[2 + d + sh.cart] += 0.5 * weight * v * u[d];
+                }
+            };
             for (int x = range.first[0]; x <= range.last[0]; ++x)
             {
                 for (int y = range.first[1]; y <= range.last[1]; ++y)
@@ -67,37 +101,7 @@ Strain collocate(std::span<const native::Shell> shells, std::span<const Axis> im
                         const double r2 = u.norm_squared();
                         if (r2 > radius * radius)
                             continue;
-                        double v = 0., dv = 0.;
-                        for (int p = 0; p < sh.n_prim; ++p)
-                        {
-                            const double a = sh.alpha[p];
-                            if (a * r2 > 42.)
-                                continue;
-                            const double e = sh.coeff[p] * std::exp(-a * r2);
-                            v += e;
-                            dv -= 2 * a * e;
-                        }
-                        const double poly = sh.l == 0 ? 1. : u[sh.cart];
-                        if (adjoint.empty())
-                        {
-                            ao[idx] += phase * (poly * v);
-                            if (gradient)
-                                for (int d = 0; d < 3; ++d)
-                                    (*gradient)[3 * idx + d] -=
-                                        phase * (poly * dv * u[d] + (sh.l == 1 && sh.cart == d ? v : 0.));
-                            continue;
-                        }
-                        // du = strain u. The Bloch phase is fixed. Include
-                        // the Cartesian polynomial derivative of a p shell.
-                        const double weight = std::real(std::conj(adjoint[idx]) * phase);
-                        add_dyad(result, u, weight * poly * dv);
-                        if (sh.l == 1)
-                        {
-                            result[sh.cart] += weight * v * poly;
-                            for (int d = 0; d < 3; ++d)
-                                if (d != sh.cart)
-                                    result[2 + d + sh.cart] += 0.5 * weight * v * u[d];
-                        }
+                        accumulate(idx, u, r2);
                     }
                 }
             }
