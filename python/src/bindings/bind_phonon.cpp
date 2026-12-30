@@ -140,11 +140,11 @@ void bind_phonon(nb::module_& m)
         .def("run_from_cartesian", &PhononHandle::run_from_cartesian, nb::arg("frame"),
              nb::arg("hessian_ev_ang2").noconvert(),
              "Return all 3N modes from a finite symmetric float64 [3N,3N] supercell matrix in eV/Å². "
-             "Order by ia, ib, ic, unit atom, xyz. Masses follow atomic_number (Z=1..18). "
+             "Order by ia, ib, ic, unit atom, xyz. Masses follow atomic_number (Z = 1–42, 44–60, 62–83 or 90–92). "
              "No evaluator or neighbor list is needed.")
         .def("run", &PhononHandle::run, nb::arg("frame"),
              "Return a PhononResult without modifying the molpy unit cell. "
-             "Masses follow atomic_number (Z=1..18).");
+             "Masses follow atomic_number (Z = 1–42, 44–60, 62–83 or 90–92).");
 #ifdef ATV_HAS_POTENTIALS
     phonon.def(
         "set_evaluator",
@@ -256,6 +256,6 @@ void bind_phonon(nb::module_& m)
             nb::arg("unit"), nb::arg("supercell"), nb::arg("hessian").noconvert(), nb::arg("na"), nb::arg("nb"),
             nb::arg("nc"), nb::kw_only(), nb::arg("hessian_units"),
             "Interpolate a full symmetric float64 Cartesian Hessian in eV/Angstrom^2. "
-            "Supply periodic frames with atomic_number (1..18), ordered by ia, ib, ic, basis, then xyz. "
+            "Supply periodic frames with atomic_number as for Phonon, ordered by ia, ib, ic, basis, then xyz. "
             "Return all signed branches in cm^-1 without forces or acoustic correction.");
 }

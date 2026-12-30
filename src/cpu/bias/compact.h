@@ -313,15 +313,12 @@ void resolve(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N], std::u
     revision = frame.row_revision();
 }
 
+// The caller has resolved the N rows and checked the column generation.
 template <int N>
-[[gnu::always_inline]] inline Tuple compact(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N],
-                                            std::uint64_t& revision, bool derivatives, const Block* block = nullptr)
+[[gnu::always_inline]] inline Tuple compact(const Frame& frame, CVColumns::Positions positions, const int* rows,
+                                            bool derivatives)
 {
-    if (!revision)
-        throw std::runtime_error("CV: build() not called");
-    if (revision != frame.row_revision())
-        resolve(frame, tags, rows, revision);
-    const auto [x, y, z] = columns.positions(frame, block);
+    const auto [x, y, z] = positions;
     Tuple result{};
     result.count = N;
     double r[N][3];
@@ -342,6 +339,17 @@ template <int N>
                                           : "DihedralCV: collinear dihedral (undefined φ)");
     }
     return result;
+}
+
+template <int N>
+[[gnu::always_inline]] inline Tuple compact(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N],
+                                            std::uint64_t& revision, bool derivatives, const Block* block = nullptr)
+{
+    if (!revision)
+        throw std::runtime_error("CV: build() not called");
+    if (revision != frame.row_revision())
+        resolve(frame, tags, rows, revision);
+    return compact<N>(frame, columns.positions(frame, block), rows, derivatives);
 }
 
 // Select once at setup. Subclasses may override evaluate() and must not

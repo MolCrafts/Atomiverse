@@ -108,8 +108,8 @@ struct DftbD3
 ///   intensive cell stress is `last_stress()` [eV/Å³], with the extensive
 ///   virial on `kStress` [eV]: the pair virial of the same image bond terms.
 /// - `DftbSkSet::ThreeOb`: `basis_data/dftb_3ob_tables.h` 3ob-3-1 radial H/S +
-///   repulsive (Gaus et al., JCTC 2013; organic CHNO). Neutral closed-shell
-///   clusters and fully periodic Γ cells. The latter require 0 K, sum the
+///   repulsive (Gaus et al., JCTC 2013; organic CHNO). Closed-shell neutral or ionic
+///   clusters and neutral periodic Γ cells. The latter require 0 K, sum the
 ///   undamped second-order charge interaction by Ewald and include self-images
 ///   in the analytic cell stress. An attached run needs a full NeighborList
 ///   covering neighbor_cutoff().
@@ -181,13 +181,14 @@ class DFTB2 : public cpu::Semiempirical,
     [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
 
     /// @brief SCC-DFTB2.
-    /// @param sk_set Slater–Koster parameter set. ThreeOb covers neutral
-    ///        closed-shell clusters and Γ lattices.
+    /// @param sk_set Slater–Koster parameter set. ThreeOb covers closed-shell
+    ///        molecules and neutral closed-shell Γ lattices at 0 K.
     /// @param boundary Cluster or lattice Hamiltonian. A Frame always carries
     ///        a Box, so the box alone cannot say whether the caller means a
     ///        crystal or a molecule in a large empty cell. A declared cell
     ///        counts as a lattice; an isolated molecule must say `cluster`.
-    /// @param charge Net molecular charge [e].
+    /// @param charge Net molecular charge [e]. Positive values remove electrons.
+    ///        For ThreeOb the resulting count must be even and fit the basis.
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless), >= 1.
     /// @param electronic_temperature Fermi temperature [K], finite and >= 0.
     ///        A positive value needs a closed-shell cluster.

@@ -135,7 +135,7 @@ void bind_continuum(nb::module_& m)
         "Both calls update displacements, atom and node forces, support reactions, energy "
         "and stored_energy in Frame units.")
         .def(nb::init<fem::StaticProblem, double>(), nb::arg("problem"), nb::arg("stiffness"),
-             "Copy a configured StaticProblem and use stiffness [energy/length²] per tie.")
+             "Copy a StaticProblem without rigid-plane contact and use stiffness [energy/length²] per tie.")
         .def_prop_ro("stiffness", &cpu::StaticContinuumTie::stiffness)
         .def_prop_ro("problem", &cpu::StaticContinuumTie::problem, nb::rv_policy::copy)
         .def("calc_energy", &equilibrium<false>, nb::arg("frame"),
