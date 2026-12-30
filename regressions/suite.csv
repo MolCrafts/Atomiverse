@@ -28,6 +28,7 @@ path.rmsd-metadynamics,sampling/well-tempered-metad-1d
 path.neb-initial-band,optimization/neb-prescribed-initial-band
 potentials.agni,force-fields/elemental-agni-force-prediction
 potentials.angle-cosine,force-fields/cosine-angle-kremer-grest-bending
+potentials.angle-mm3,force-fields/mm3-anharmonic-angle
 potentials.atoms-on-a-solid,multiscale/atoms-tied-to-an-elastic-solid
 potentials.bonded,force-fields/harmonic-bond-angle
 potentials.born,force-fields/born-fumi-tosi
