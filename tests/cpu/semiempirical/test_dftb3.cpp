@@ -61,6 +61,8 @@ TEST(DFTB3, BuildRejectsMissingDerivativesBeforeLatticeSetup)
     cpu::Context ctx;
     DFTB3 d3{DftbSkSet::ThreeOb, DftbBoundary::lattice};
     qm::expect_throw_has<std::invalid_argument>([&] { d3.build({ctx, f}); }, {"Z=1", "set_hubbard_derivatives"});
+    d3.set_k_points(electronic::MonkhorstPack{{3, 1, 1}});
+    qm::expect_throw_has<std::invalid_argument>([&] { d3.build({ctx, f}); }, {"Z=1", "set_hubbard_derivatives"});
 }
 
 // ── launch(): Hubbard derivatives ──────────────────────────────────────
