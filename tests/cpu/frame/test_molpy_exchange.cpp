@@ -28,6 +28,7 @@
 #include "atomiverse/core/pw_species.h"
 #include "atomiverse/cpu/frame/body_id.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/hirshfeld_ratio.h"
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/frame/point_dipole.h"
@@ -61,6 +62,39 @@ auto tagged_chain()
 void column(molrs::FrameRef& fr, const char* block, const char* key, std::initializer_list<std::uint64_t> rows)
 {
     molrs::frame_set_column_u64(fr, block, key, {rows.begin(), rows.size()});
+}
+
+TEST(MolpyExchange, MaterializePreservesHirshfeldRatiosOnlyWhenSupplied)
+{
+    using namespace ATV::cpu;
+    auto fr = tagged_chain();
+    const double ratios[]{0.75, 1, 0.35, 0.81};
+    molrs::frame_set_column_f64(*fr, "atoms", "hirshfeld_ratio", {ratios, 4});
+    internal::GeometryStorage storage;
+    internal::AtomViews views;
+    views.storage = &storage;
+    views.direct_bonded = true;
+    const std::int32_t tags[]{80, 4, 91, 17};
+    views.integer.emplace("tag", tags);
+    auto read = [&] {
+        return internal::materialize(*fr, internal::EmptyHost::reject, {}, "real", {}, internal::FixedAtoms::reject,
+                                     internal::SpecialList::build, false, views);
+    };
+    auto frame = read();
+    EXPECT_FALSE(storage.reusable);
+    const auto converted = ATV::units::convert(frame, "electronic");
+    for (int i = 0; i < 4; ++i)
+        EXPECT_EQ(converted.span(kAtomHirshfeldRatio)[i], ratios[i]);
+    fr = tagged_chain();
+    internal::refresh_geometry(*fr, frame);
+    EXPECT_FALSE(frame.has("atoms", "hirshfeld_ratio"));
+}
+
+TEST(MolpyExchange, FromMolpyRejectsIntegerHirshfeldRatios)
+{
+    auto fr = tagged_chain();
+    column(*fr, "atoms", "hirshfeld_ratio", {1, 1, 1, 1});
+    EXPECT_THROW(from_molpy(*fr), std::runtime_error);
 }
 
 TEST(MolpyExchange, FromMolpyRejectsIncompleteMomentComponents)
@@ -215,9 +249,12 @@ TEST(MolpyExchange, FromMolpyPreservesAngleOrderWithinEachCenter)
     column(*fr, "angles", "type_id", {9, 7, 5});
     const auto f = cpu::from_molpy(*fr);
     ASSERT_TRUE(f.has_bonded());
+    ASSERT_EQ(f.meta.get(kAnglePerAtom), 2);
     ASSERT_EQ(f.span(kAtom_num_angle)[0], 1);
     ASSERT_EQ(f.span(kAtom_num_angle)[1], 2);
     EXPECT_EQ(f.span(kAtom_angle_type)(0, 0), 7);
+    EXPECT_EQ(f.span(kAtom_angle_atom)(0, 0), 4);
+    EXPECT_EQ(f.span(kAtom_angle_atom)(0, 1), 91);
     EXPECT_EQ(f.span(kAtom_angle_type)(1, 0), 9);
     EXPECT_EQ(f.span(kAtom_angle_type)(1, 1), 5);
     const std::array<TagInt, 4> partners{17, 80, 80, 17};

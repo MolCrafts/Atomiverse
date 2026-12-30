@@ -27,11 +27,13 @@
 #include "atomiverse/cpu/observe/esp_charges.h"
 #include "atomiverse/cpu/observe/lowdin.h"
 #include "atomiverse/cpu/scf/adc.h"
+#include "atomiverse/cpu/scf/bse.h"
 #include "atomiverse/cpu/scf/counterpoise.h"
 #include "atomiverse/cpu/scf/dmet.h"
 #include "atomiverse/cpu/scf/f12.h"
 #include "atomiverse/cpu/scf/g0w0.h"
 #include "atomiverse/cpu/scf/gf2.h"
+#include "atomiverse/cpu/scf/mbd.h"
 #include "atomiverse/cpu/scf/methods.h"
 #include "atomiverse/cpu/scf/response.h"
 #include "atomiverse/cpu/scf/tdhf.h"
@@ -50,6 +52,26 @@ using cpu::Frame;
 using cpu::xc::XCType;
 
 Frame waters(int count) { return water_chain::make(count); }
+
+Frame methanols(int count)
+{
+    constexpr int numbers[]{6, 8, 1, 1, 1, 1};
+    constexpr double mass[]{12.011, 15.999, 1.008, 1.008, 1.008, 1.008};
+    constexpr double xyz[][3] = {{.02, .18, .1},       {2.61, .53, .48},   {-.84, 1.89, -.25},
+                                 {-.38, -1.16, -1.51}, {-.93, -.36, 1.84}, {3.38, -1.1, .72}};
+    Frame frame(6 * count);
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        const int atom = i % 6;
+        const int molecule = i / 6;
+        frame.span(kAtom_atomic_number)[i] = numbers[atom];
+        frame.span(kAtom_mass)[i] = mass[atom];
+        frame.span(kAtom_x)[i] = xyz[atom][0] * units::kBohrInAngstrom;
+        frame.span(kAtom_y)[i] = xyz[atom][1] * units::kBohrInAngstrom;
+        frame.span(kAtom_z)[i] = (xyz[atom][2] + 9.0 * molecule) * units::kBohrInAngstrom;
+    }
+    return frame;
+}
 
 /// Center the 1.40 Å rings and 1.08 Å C-H bonds at the origin for exact inversion partners.
 Frame centered_acene(int rings)
@@ -321,6 +343,33 @@ Frame hydroxyl(int count)
     return frame;
 }
 
+/// Add waters in shell order around a doublet OH (coordinates in Å).
+Frame hydroxyl_shells(int count)
+{
+    constexpr double xyz[][3] = {{0, 0, 0},          {0, 0, .97},         {2.78, 0, .24},     {1.83, 0, .16},
+                                 {3.11, 0, -.66},    {-2.9, 0, .41},      {-1.96, 0, .21},    {-3.22, 0, -.49},
+                                 {.34, 0, 3.81},     {1.23, 0, 4.17},     {-.24, 0, 4.57},    {.21, 0, -2.85},
+                                 {.12, 0, -1.9},     {1.13, 0, -3.1},     {5.56, 0, .41},     {4.61, 0, .32},
+                                 {5.89, 0, 1.3},     {-5.68, 0, .29},     {-4.73, 0, .36},    {-6.04, 0, 1.17},
+                                 {.05, 3.70, .11},   {.03, 4.48, -.47},   {-.06, 2.96, -.51}, {.05, -3.70, .11},
+                                 {.03, -4.48, -.47}, {-.06, -2.96, -.51}, {8.34, 0, .24},     {7.39, 0, .16},
+                                 {8.67, 0, -.66},    {-8.46, 0, .41},     {-7.52, 0, .21},    {-8.78, 0, -.49}};
+    if (count > (static_cast<int>(std::size(xyz)) - 2) / 3)
+        throw UsageError("too many waters for the hydroxyl hydration shells");
+    Frame frame(3 * count + 2);
+    frame.box = cpu::Box::cubic(40.);
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        const bool oxygen = i == 0 || i % 3 == 2;
+        frame.span(kAtom_atomic_number)[i] = oxygen ? 8 : 1;
+        frame.span(kAtom_mass)[i] = oxygen ? 15.999 : 1.008;
+        frame.span(kAtom_x)[i] = xyz[i][0];
+        frame.span(kAtom_y)[i] = xyz[i][1];
+        frame.span(kAtom_z)[i] = xyz[i][2];
+    }
+    return frame;
+}
+
 /// Replace the first water by OH with a 0.96966 Å bond along the dipole axis.
 Frame hydroxyl_chain(int count)
 {
@@ -490,6 +539,61 @@ double measure(Session& s, auto molecule, int size, const auto& call, void (*che
     }                                                                                                                  \
     static_assert(true)
 
+double mbd_energy(MBD model, const Frame& frame)
+{
+    const double value = model.calc_energy(frame);
+    if (!std::isfinite(value) || value >= 0 ||
+        model.screened_alpha().size() != static_cast<std::size_t>(frame.nlocal()))
+        throw std::runtime_error("Invalid MBD result");
+    for (double alpha : model.screened_alpha())
+    {
+        if (!std::isfinite(alpha) || alpha <= 0)
+            throw std::runtime_error("Invalid MBD polarizability");
+    }
+    return value;
+}
+
+// atv_perf run --case scf.mbd-cpu --size 420 --threads 1 --warmup 1 --repeats 1
+// 420 waters (1260 atoms), 4 Å spacing, fixed ratios, beta=.83, a=6, 15 nodes.
+// AMD EPYC 9655, one thread each, best of five alternating measurements.
+// Atomiverse 5.15599 s, libMBD 0.16.0 cmbd_mbd_scs_energy 40.7176 s.
+ATV_CALL("mbd", waters, 420, {
+    frame.box = {};
+    frame.block("atoms").insert(cpu::kAtomHirshfeldRatio.key, cpu::kHirshfeldRatioColumn);
+    const auto ratios = frame.span(cpu::kAtomHirshfeldRatio);
+    // The first OHH of the molecular TS dimer, fixed for each monomer.
+    constexpr double volume[]{.28265308500306546, .38946966823297374, .3441629368290025};
+    for (int i = 0; i < frame.nlocal(); ++i)
+        ratios[i] = volume[i % 3];
+    return mbd_energy(MBD{}, frame);
+});
+
+// atv_perf run --case scf.mbd-density-cpu --size 15 --threads 1 --warmup 1 --repeats 1
+// 15 methanols (90 atoms), 9 Bohr spacing, RHF/STO-3G thresholds 1e-11 and 1e-12, beta=.83, a=6, 15 nodes.
+// AMD EPYC 9655, one thread each, best of five alternating measurements. Atomiverse 9.03382 s,
+// PySCF 2.15.1 with signed level 3, HORTON 2.3.5 neutral tables and libMBD 0.16.0 rsSCS 66.7663 s.
+ATV_PERF_CASE(
+    s, {"scf.mbd-density-cpu", Backend::cpu, Scope::warm_e2e, "RHF/STO-3G density and MBD@rsSCS on methanol", {"pbe"}})
+{
+    measure(
+        s, methanols, 15,
+        [&](Frame& frame) {
+            RHF hf{BasisSet::STO3G, 0, 1e-11, 150};
+            hf.set_convergence(1e-11, 1e-12);
+            if (s.threads() > 0)
+                hf.set_threads(s.threads());
+            return mbd_energy(MBD{hf}, frame);
+        },
+        [](Session& session, int count, double value) {
+            if (count == 4)
+            {
+                session.check_oracle(
+                    "dispersion", value, -0.0065021312271618115, 1e-8, 0, "Ha",
+                    "PySCF 2.15.1 RHF/STO-3G level 3, HORTON 2.3.5 neutral tables, libMBD 0.16.0 rsSCS");
+            }
+        });
+}
+
 // Hartree-Fock and its options
 ATV_CALL("hf-damping", waters, 16, {
     auto hf = rhf();
@@ -646,6 +750,15 @@ ATV_CALL("rhf-hessian", waters, 4, {
     return magnitude(Hessian{hf}.run(frame).hessian);
 });
 ATV_CALL("rhf-hessian-svp", waters, 2, { return spherical_hessian(RHF{BasisSet::Def2SVP, 0, 1e-11, 200}, frame); });
+ATV_CALL("uhf-hessian-sto3g", hydroxyl_shells, 6, {
+    const int up = 5 * ((frame.nlocal() + 1) / 3);
+    UHF hf{BasisSet::STO3G, up, up - 1, 0, 1e-12, 200};
+    hf.set_convergence(1e-12, 1e-10);
+    hf.set_init_guess(InitGuess::MINAO);
+    hf.set_diis(8, 1);
+    hf.set_damping(0.);
+    return magnitude(Hessian{hf}.run(frame).hessian);
+});
 ATV_CALL("uhf-hessian-svp", hydroxyl, 2, {
     const int pairs = 5 * ((frame.nlocal() - 2) / 3) + 4;
     return spherical_hessian(UHF{BasisSet::Def2SVP, pairs + 1, pairs, 0, 1e-11, 200}, frame);
@@ -1508,6 +1621,19 @@ ATV_CALL("eom-ip-ea-ccsd", waters, 2, {
 ATV_CALL("cvs-eom-ip-ccsd", waters, 2, {
     auto hf = rhf();
     return CCSD{hf}.cvs_eom_ip_ccsd(frame, frame.nlocal() / 3).energy_ev.front();
+});
+// atv_perf run --case scf.bse-cpu --size 15 --threads 1 --warmup 1 --repeats 1
+// 15 STO-3G waters at 4 Å, RHF (1e-11, 1e-9) through five full singlet strengths.
+// AMD EPYC 9655, one thread, five alternating pairs. Native best 9.01843 s,
+// PySCF 2.15.1 best 80.3481 s (RKS HF, all dRPA poles, GWExact, exact ERI
+// factors, BSE.kernel, 225 trial vectors, residual 1e-9 Ha).
+ATV_CALL("bse", waters, 15, {
+    auto reference = rhf();
+    reference.set_convergence(1e-11, 1e-9);
+    const auto hf = solved(std::move(reference), frame);
+    const auto states = BSE<RHF>{hf}.solve(5);
+    const auto& f = states.oscillator_strength;
+    return std::sqrt(std::inner_product(f.begin(), f.end(), f.begin(), 0.));
 });
 ATV_CALL("g0w0", waters, 4, {
     const auto hf = solved(rhf(), frame);

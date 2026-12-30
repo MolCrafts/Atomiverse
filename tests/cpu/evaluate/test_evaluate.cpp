@@ -5,6 +5,7 @@
 ///        `run()` (accumulating sources sum into `kEnergy`, a nested method
 ///        driver publishes its energy, recorders and thermo see step 0).
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
@@ -26,8 +27,10 @@
 
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/potentials/bond_fene_expand.h"
 #include "atomiverse/cpu/potentials/bond_fene_nm.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
+#include "support/reference.h"
 #ifdef ATV_HAS_MOLPY
 #include "atomiverse/cpu/potentials/gb_obc2.h"
 #include "atomiverse/molpy.hpp"
@@ -117,6 +120,27 @@ std::vector<std::string> slot_names(const Plan<cpu::Component>& plan, std::size_
 }
 
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
+// LAMMPS 22 Jul 2025 Update 4, units lj, bond_style fene, special_bonds fene.
+// The file stores xyz and K, R0, epsilon, sigma by bond type for each deck.
+// Pair style zero 2.5 or shifted lj/cut as below. Run 0, thermo_modify norm no,
+// pe, ebond, epair, gather_atoms f in ID order and compute pressure NULL pair
+// bond times volume (xx, yy, zz, xy, xz, yz).
+struct FenePin
+{
+    std::string name;
+    std::vector<std::array<double, 3>> xyz;
+    std::vector<double> stiffness, extension, epsilon, sigma;
+    bool with_pair{};
+    double energy{}, bond{}, pair{};
+    std::vector<std::array<double, 3>> forces;
+    std::array<double, 6> virial{};
+
+    void read(atv_test::Reference& in)
+    {
+        in(name, xyz, stiffness, extension, epsilon, sigma, with_pair, energy, bond, pair, forces, virial);
+    }
+};
+
 constexpr double kCutoff = 6.0;
 constexpr double kEps = 0.0104;
 constexpr double kSigma = 3.4;
@@ -316,6 +340,65 @@ TEST(Evaluate, RunSumsAccumulatingSourcesIntoEnergy)
         << "two classical `+=` sources in one Evaluate pass did not sum — the "
            "harness (ZeroEnergy @ -999 + one pass) is broken";
 }
+
+#if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
+TEST(Evaluate, RunSeparatesBondedFeneCoreFromNonbondedRepulsion)
+{
+    for (const auto& pin : atv_test::Reference::load<std::array<FenePin, 6>>("bond_fene_wca"))
+    {
+        SCOPED_TRACE(pin.name);
+        ASSERT_EQ(pin.xyz.size(), pin.forces.size());
+        cpu::Frame frame(static_cast<int>(pin.xyz.size()));
+        frame.box = cpu::Box::orthorhombic(12, 13, 14);
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
+            frame.span(kAtom_tag)[i] = i;
+            frame.span(kAtom_type)[i] = 0;
+            frame.span(kAtom_mass)[i] = 1;
+            frame.span(kAtom_x)[i] = pin.xyz[i][0];
+            frame.span(kAtom_y)[i] = pin.xyz[i][1];
+            frame.span(kAtom_z)[i] = pin.xyz[i][2];
+        }
+        frame.rebuild_tag_index(0, frame.nlocal());
+        for (int i = 0; i < static_cast<int>(pin.stiffness.size()); ++i)
+            frame.add_bond(i, i + 1, i);
+        frame.build_special_list();
+
+        cpu::Evaluate eval;
+        eval.set_units("lj");
+        eval.set_neighbor(cpu::NeighborList<>{2.5, 0.3});
+        eval.set_evaluator(cpu::BondFeneExpand{pin.stiffness, pin.extension, pin.epsilon, pin.sigma});
+        if (pin.with_pair)
+        {
+            // Only 1–3 and 4–5 contribute, even with all bonded epsilons zero.
+            cpu::PairLJCut pair{0.35, 1.1, std::pow(2., 1. / 6) * 1.1};
+            pair.set_special_bonds(0, 1, 1);
+            pair.set_energy_shift(true);
+            eval.set_evaluator(std::move(pair));
+        }
+        eval.build();
+        eval.run(frame);
+
+        // Pure relative tolerance requires exact zeros on the axis and free atom.
+        EXPECT_NEAR(frame.meta.get(kEnergy), pin.energy, 1e-8 * std::abs(pin.energy));
+        EXPECT_NEAR(frame.meta.get(kEnergyBond), pin.bond, 1e-8 * std::abs(pin.bond));
+        EXPECT_NEAR(frame.meta.get(kEnergyPair), pin.pair, 1e-8 * std::abs(pin.pair));
+        ASSERT_EQ(static_cast<std::size_t>(frame.nlocal()), pin.forces.size());
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
+            const auto& force = pin.forces.at(frame.span(kAtom_tag)[i]);
+            int axis = 0;
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            {
+                const double expected = force[axis++];
+                EXPECT_NEAR(frame.span(key)[i], expected, 1e-8 * std::abs(expected)) << "atom " << i << " " << key.key;
+            }
+        }
+        for (int d = 0; d < 6; ++d)
+            EXPECT_NEAR(frame.meta.get(kStress)[d], pin.virial[d], 1e-8 * std::abs(pin.virial[d])) << d;
+    }
+}
+#endif
 
 TEST(Evaluate, RunEnergyIsIndependentOfBindingOrder)
 {
