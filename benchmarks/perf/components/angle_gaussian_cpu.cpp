@@ -77,5 +77,20 @@ ATV_PERF_CASE(s, {"component.angle.gaussian-cpu",
             sum += frame.span(key)[i];
         s.check_invariant(key.key, sum / n, 1e-10, "lj", "Zero net force per atom");
     }
+
+    // Each even-length chain has (side - 2) / 2 bends of each alternating type.
+    const int per_type = (n / side) * ((side - 2) / 2);
+    const auto& temperature = angle.temperature();
+    const double drop = per_type * (temperature[1] + temperature[2]) * std::numbers::ln2;
+    auto peaks = angle.peaks();
+    for (auto& row : peaks)
+        for (auto& peak : row)
+            peak[0] *= 2;
+    cpu::Evaluate doubled;
+    doubled.set_units("lj");
+    doubled.set_evaluator(cpu::AngleGaussian{temperature, std::move(peaks)});
+    doubled.run(frame);
+    s.check_invariant("area_scaling", energy - frame.meta.get(kEnergyAngle) - drop, 1e-10 * drop, "lj",
+                      "Doubling all peak areas lowers each bend energy by T ln(2) at fixed geometry");
 }
 } // namespace

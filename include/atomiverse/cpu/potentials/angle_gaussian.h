@@ -21,12 +21,16 @@ class AngleGaussian final : public AnglePotential
     ///              with standard deviation equal to half the width.
     AngleGaussian(std::vector<double> temperature, std::vector<std::vector<std::array<double, 3>>> peaks);
 
+    /// @brief Read the fixed temperature for each angle type.
     /// @return Reference temperatures [run temperature].
     [[nodiscard]] const auto& temperature() const noexcept { return temperature_; }
+    /// @brief Read each mixture as supplied to the constructor.
     /// @return Original peak triples by angle type [rad].
     [[nodiscard]] const auto& peaks() const noexcept { return peaks_; }
+    /// @brief Identify the bending term in driver profiles.
     /// @return Style name.
     [[nodiscard]] std::string name() const override { return "gaussian_angle"; }
+    /// @brief Declare the ghost fields needed to evaluate bends across domains.
     /// @return Positions and tags read on ghosts and forces returned to owners.
     [[nodiscard]] std::span<const GhostField> declare_ghosts() const override { return base_fields::kEngine; }
     /// @brief Bind thermal energies and reserve topology and force storage.
