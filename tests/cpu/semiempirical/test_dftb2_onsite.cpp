@@ -15,7 +15,6 @@ struct NitrogenBlock
 {
     const std::array<int, 2> offsets{0, 4};
     OnsiteBlocks blocks;
-    internal::ChargeMixer mixer{0.3, 6};
     std::array<double, 1> dq{};
     RealMatrix density = RealMatrix::from_shape({4, 4});
     RealMatrix overlap = RealMatrix::from_shape({4, 4});
@@ -24,7 +23,7 @@ struct NitrogenBlock
     {
         const DftbOnsiteIntegral nitrogen{7, {0, 1, 1, 1}, {0, 1, 1, 2}};
         blocks.prepare(std::array{7}, std::span{&nitrogen, 1});
-        blocks.seed(dq, mixer, 0.3);
+        blocks.seed(dq);
         density.fill(0.);
         overlap.fill(0.);
         for (int i = 0; i < 4; ++i)
@@ -34,6 +33,26 @@ struct NitrogenBlock
         }
     }
 };
+
+TEST(OnsiteBlocks, PrepareCountsPackedWaterPopulations)
+{
+    OnsiteBlocks blocks;
+    const DftbOnsiteIntegral oxygen{8, {0, 1, 1, 1}, {0, 1, 1, 2}};
+    const DftbOnsiteIntegral hydrogen{1, {0}, {0}};
+    blocks.prepare(std::array{8, 1, 1}, std::array{oxygen, hydrogen});
+    // One symmetric 4-by-4 block and two scalars.
+    EXPECT_EQ(blocks.packed_size(), 12U);
+}
+
+TEST(OnsiteBlocks, PopulationsBoundsAtomicChargeLoss)
+{
+    NitrogenBlock atom;
+    // The s and p changes partly cancel. The net change is -1/2 - 1/4 + 1/8.
+    atom.density(0, 0) = 1.5;
+    atom.density(1, 1) = 0.75;
+    atom.density(2, 2) = 1.125;
+    EXPECT_DOUBLE_EQ(atom.blocks.populations(atom.density, atom.overlap, atom.offsets), 0.625);
+}
 
 TEST(OnsiteBlocks, PopulationsDetectsCoherenceWithUnchangedTrace)
 {
@@ -49,7 +68,7 @@ TEST(OnsiteBlocks, EnergyRemovesSphericalShell)
 {
     NitrogenBlock atom;
     atom.density(1, 1) = atom.density(2, 2) = atom.density(3, 3) = 1.25;
-    atom.blocks.populations(atom.density, atom.overlap, atom.offsets);
+    EXPECT_DOUBLE_EQ(atom.blocks.populations(atom.density, atom.overlap, atom.offsets), 0.75);
     atom.blocks.update(atom.dq, nullptr);
     EXPECT_DOUBLE_EQ(atom.dq[0], 0.75);
     EXPECT_DOUBLE_EQ(atom.blocks.energy(), 0.);

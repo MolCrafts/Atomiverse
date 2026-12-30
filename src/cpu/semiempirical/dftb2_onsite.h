@@ -16,7 +16,8 @@ class OnsiteBlocks
 {
   public:
     void prepare(std::span<const int> species, std::span<const DftbOnsiteIntegral> rows);
-    void seed(std::span<const double> dq, ChargeMixer& mixer, double beta);
+    [[nodiscard]] std::size_t packed_size() const { return input_.size(); }
+    void seed(std::span<const double> dq);
     double populations(const linalg::RealMatrix& density, const linalg::RealMatrix& overlap, std::span<const int> ao0);
     void update(std::span<double> dq, ChargeMixer* mixer);
     [[nodiscard]] double energy() const;

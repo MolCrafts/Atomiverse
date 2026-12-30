@@ -158,10 +158,10 @@ struct DftbD3
 /// `cpu::Semiempirical` (the Component identity) must be the FIRST base: the Python binding upcasts
 /// without a pointer adjustment, so the `Component` subobject must sit at offset zero.
 ///
-/// SccControls: the tolerance bounds the change of every atomic charge and
-/// active spin [e]; the cap defaults to 50 iterations and β to 0.3, which
-/// converges every in-tree case in ≤ 14 iterations. β ≳ 0.7 stops converging
-/// for hydrogen-bonded systems.
+/// The SCC tolerance bounds the change in every atomic charge, active spin
+/// and independent on-site population matrix element [e]. The default cap
+/// is 50 iterations and the default mixing fraction β is 0.3. Hydrogen-bonded
+/// systems can fail to converge for β ≳ 0.7.
 class DFTB2 : public cpu::Semiempirical,
               public cpu::Driver<ATV::scc::Phase>,
               public cpu::QmEvaluator,
@@ -468,7 +468,7 @@ class DFTB2 : public cpu::Semiempirical,
     double last_e_u() const { return in_frame_units_(e_u_); }
 
     /// @brief Largest absolute SCC input-output change at exit [e] over atomic
-    /// charges and active spins, or independent on-site block elements when enabled.
+    /// charges, active spins and independent on-site block elements when enabled.
     double last_scc_residual() const { return scc_residual_; }
 
     /// @brief Last intensive Voigt stress, as returned by stress().

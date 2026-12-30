@@ -105,19 +105,14 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
     std::vector<double> dq(n, 0.0);
     if (dq_guess)
         std::copy(dq_guess, dq_guess + n, dq.begin());
-    std::vector<double> dq_out(n, 0.0);
+    std::vector<double> dq_out(onsite ? 0 : n, 0.0);
     eigen->factor(S);
     const auto& C = H;
     double scc_residual = 0;
     int iterations = 0;
+    mixer.reset(onsite ? onsite->packed_size() : n, mix_beta);
     if (onsite)
-    {
-        onsite->seed(dq, mixer, mix_beta);
-    }
-    else
-    {
-        mixer.reset(n, mix_beta);
-    }
+        onsite->seed(dq);
 
     auto& scc = *this;
     const SccOutcome outcome = scc.solve(

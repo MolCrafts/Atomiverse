@@ -127,8 +127,11 @@ print(energy - method.last_energy())  # relaxed energy change in eV
 The read-only `onsite_correction` property gives a copy of the table.
 Changing it through the setter clears charge prediction history.
 For spin-summed density \(P\) and overlap \(S\), each iteration mixes
-the independent entries of \(B_A=[(PS+SP)/2]_{AA}\). The largest change
-among them sets the SCC residual. The atomic kernel still uses
+the independent entries of \(B_A=[(PS+SP)/2]_{AA}\). The SCC residual
+is the largest absolute input–output change across all block entries
+and all atomic charges. Each charge change includes the full trace change,
+so several small diagonal changes can add up to exceed the tolerance.
+The atomic kernel uses
 \(\Delta q_A=\mathrm{tr}(B_A)-N_A^0\), the negative of the reported charge.
 A charge prediction starts with spherical shells and zero coherences.
 

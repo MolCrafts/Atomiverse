@@ -272,6 +272,7 @@ struct DFTB2::Workspace
                 if (!onsite)
                     onsite.emplace();
                 onsite->prepare({species, static_cast<std::size_t>(n)}, *owner->onsite_);
+                mixer.reset(onsite->packed_size(), owner->mix_beta());
             }
             atomic_w.assign(n, 0.0);
             spin_species.assign(species, species + n);

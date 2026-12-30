@@ -561,7 +561,8 @@ void bind_semiempirical(nb::module_& m)
         .def_prop_ro("electronic_temperature", &DFTB2::electronic_temperature, "Electronic temperature [K].")
         .def("set_onsite_correction", &DFTB2::set_onsite_correction, nb::arg("rows").none(),
              "Supply DftbOnsiteIntegral rows for every element or None to disable. Restricted mio clusters at 0 K "
-             "without U, periodic D3, stress or TD response. Both ss entries must be zero.")
+             "without U, periodic D3, stress or TD response. Both ss entries must be zero. "
+             "The SCC tolerance applies to each block entry and each atomic charge (block trace change).")
         .def_prop_ro("onsite_correction", &DFTB2::onsite_correction, nb::rv_policy::copy,
                      "Copy of the on-site integral rows [Hartree], or None.")
         .def("set_spin", &DFTB2::set_spin, nb::arg("w_ha") = std::vector<DftbSpinConstant>{},

@@ -70,9 +70,8 @@ void OnsiteBlocks::prepare(std::span<const int> species, std::span<const DftbOns
     output_.resize(size);
 }
 
-void OnsiteBlocks::seed(std::span<const double> dq, ChargeMixer& mixer, double beta)
+void OnsiteBlocks::seed(std::span<const double> dq)
 {
-    mixer.reset(input_.size(), beta);
     std::ranges::fill(input_, 0.);
     for (std::size_t a = 0; a < blocks_.size(); ++a)
     {
@@ -104,14 +103,19 @@ double OnsiteBlocks::populations(const linalg::RealMatrix& density, const linalg
     std::size_t k = 0;
     for (std::size_t a = 0; a < blocks_.size(); ++a)
     {
+        double trace_change = 0;
         for (int j = ao0[a]; j < ao0[a + 1]; ++j)
         {
             for (int i = ao0[a]; i <= j; ++i, ++k)
             {
                 output_[k] = i == j ? ps(i, j) : 0.5 * (ps(i, j) + ps(j, i));
-                residual = std::max(residual, std::abs(output_[k] - input_[k]));
+                const double change = output_[k] - input_[k];
+                residual = std::max(residual, std::abs(change));
+                if (i == j)
+                    trace_change += change;
             }
         }
+        residual = std::max(residual, std::abs(trace_change));
     }
     return residual;
 }
