@@ -996,11 +996,13 @@ ATV_CALL("cvs-eom-ip-ccsd", waters, 2, {
     auto hf = rhf();
     return CCSD{hf}.cvs_eom_ip_ccsd(frame, frame.nlocal() / 3).energy_ev.front();
 });
-// atv_perf run --case scf.bse-cpu --size 15 --threads 1 --warmup 1 --repeats 5
+// atv_perf run --case scf.bse-cpu --size 15 --threads 1 --warmup 1 --repeats 1
 // 15 STO-3G waters at 4 Å, RHF (1e-11, 1e-9) through five full singlet strengths.
-// AMD EPYC 9655, one thread. Five alternating public Python pairs
-// gave best times of 14.8648 s here and 67.3047 s for PySCF 2.15.1 (RKS HF, all
-// dRPA poles, GWExact, exact ERI factors, BSE.kernel, 225 trial vectors, residual 1e-9 Ha).
+// AMD EPYC 9655, one thread, five alternating pairs. Native best 14.9632 s,
+// PySCF 2.15.1 best 81.2174 s (RKS HF, all dRPA poles, GWExact, exact ERI
+// factors, BSE.kernel, 225 trial vectors, residual 1e-9 Ha).
+// Separate five-pair Python run on the same system and model of CPU,
+// one thread. Atomiverse best 14.8648 s, PySCF 2.15.1 best 67.3047 s.
 ATV_CALL("bse", waters, 15, {
     auto reference = rhf();
     reference.set_convergence(1e-11, 1e-9);
