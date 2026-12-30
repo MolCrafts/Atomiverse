@@ -1,10 +1,11 @@
 /// @file src/cpu/semiempirical/gfn2.cpp
-/// GFN2-xTB energy (H/C/N/O/F): native static tables.
+/// GFN2-xTB energy (H/C/N/O/F/P/S): native static tables.
 #include "atomiverse/cpu/semiempirical/gfn2.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "xtb_basis.h"
+#include "xtb_multipoles.h"
 
 #include <algorithm>
 #include <array>
@@ -51,8 +52,6 @@ using basis_data::kGfn2Enscale;
 using basis_data::kGfn2Gexp;
 using basis_data::kGfn2Kexp;
 using basis_data::kGfn2KexpLight;
-using basis_data::kGfn2Kp;
-using basis_data::kGfn2Ks;
 using basis_data::kGfn2Rexp;
 using basis_data::kGfn2Wexp;
 using basis_data::kXtbEvInHartree;
@@ -67,7 +66,8 @@ const Gfn2ElementRow& element_row(int z)
         if (row.z == z)
             return row;
     }
-    throw std::runtime_error("GFN2: unsupported element Z=" + std::to_string(z) + " (static tables cover H/C/N/O/F)");
+    throw std::runtime_error("GFN2: unsupported element Z=" + std::to_string(z) +
+                             " (static tables cover H/C/N/O/F/P/S)");
 }
 
 // Radius of the H⁰ distance polynomial Π(R) [Bohr].
@@ -81,28 +81,7 @@ int n_ao_of(const Gfn2ElementRow& e)
     return n;
 }
 
-struct Shell
-{
-    int atom = 0;
-    int l = 0;
-    int n_prim = 0;
-    int ao0 = 0;
-    // Half-open AO interval containing all nonvanishing partner shells.
-    int partner_begin = 0;
-    int partner_end = 0;
-    double zeta = 0;
-    double alpha[4]{};
-    double coeff[4]{};
-    double min_alpha = 0;
-
-    // Every integral and its gradient contain exp(-ab R²/(a+b)).
-    // The most diffuse pair minimizes ab/(a+b). Beyond 746 even
-    // its exponential rounds to zero in binary64 (1075 ln 2 < 746).
-    [[nodiscard]] bool vanishes_with(const Shell& other, double r2) const
-    {
-        return min_alpha * other.min_alpha * r2 > 746.0 * (min_alpha + other.min_alpha);
-    }
-};
+using Shell = internal::Gfn2Shell;
 
 void primitive_ss(double a, double b, const double A[3], const double B[3], double& S00, double P[3])
 {
@@ -232,17 +211,6 @@ void shell_ints(const Shell& si, const double Ai[3], const Shell& sj, const doub
             }
         }
     }
-}
-
-double k_shell(int li, int lj)
-{
-    if (li > lj)
-        std::swap(li, lj);
-    if (li == 0 && lj == 0)
-        return kGfn2Ks;
-    if (li == 1 && lj == 1)
-        return kGfn2Kp;
-    return 0.5 * (kGfn2Ks + kGfn2Kp);
 }
 
 // GFN2 coordination number CN' (Bannwarth et al. 2019): double-exponential
@@ -684,7 +652,7 @@ void GFN2::Evaluation::assign_basis()
     n_ao = ao0[nat];
     n_sh = sh0[nat];
     if (m.work_.empty() || vq.size() != static_cast<std::size_t>(n_at) ||
-        S.shape()[0] != static_cast<std::size_t>(n_ao))
+        S.shape()[0] != static_cast<std::size_t>(n_ao) || m.packed_.size() != U(n_sh) + 9 * nat)
         throw std::logic_error("GFN2: rebuild after a basis size change");
     if (n_elec > 2.0 * n_ao)
         throw std::invalid_argument("GFN2: charge exceeds orbital capacity");
@@ -768,7 +736,7 @@ void GFN2::Evaluation::shell_parameters()
             selfe[static_cast<std::size_t>(ish)] =
                 e.level[s] * kXtbEvInHartree - e.kcn[s] * kXtbEvInHartree * cn[static_cast<std::size_t>(a)];
             hardness[static_cast<std::size_t>(ish)] = e.hubbard * e.lgam[s];
-            const double k3 = (e.l[s] == 0) ? 1.0 : 0.5;
+            const double k3 = basis_data::kGfn2ThirdOrder[e.l[s]];
             gam3[static_cast<std::size_t>(ish)] = e.gam3 * k3;
             n0sh[static_cast<std::size_t>(ish)] = e.refocc[s];
         }
@@ -821,18 +789,22 @@ void GFN2::Evaluation::integrals()
             const double rr = (r > 1e-12) ? std::sqrt(r / (rpoly_of(*el[static_cast<std::size_t>(a)]) +
                                                            rpoly_of(*el[static_cast<std::size_t>(b)])))
                                           : 0.0;
-            const double shpi = 1.0 + el[static_cast<std::size_t>(a)]->shpoly[si.l == 0 ? 0 : 1] * rr;
-            const double shpj = 1.0 + el[static_cast<std::size_t>(b)]->shpoly[sj.l == 0 ? 0 : 1] * rr;
+            const double shpi = 1.0 + el[U(a)]->shpoly[ish - sh0[U(a)]] * rr;
+            const double shpj = 1.0 + el[U(b)]->shpoly[jsh - sh0[U(b)]] * rr;
             const double shpoly = shpi * shpj;
             const double zi = si.zeta;
             const double zj = sj.zeta;
             const double zij = std::pow(2.0 * std::sqrt(zi * zj) / (zi + zj), kGfn2Wexp);
             const double den = el[static_cast<std::size_t>(a)]->en - el[static_cast<std::size_t>(b)]->en;
             const double enp = 1.0 + kGfn2Enscale * den * den;
-            const double hsc = zij * k_shell(si.l, sj.l) * enp;
+            const double hsc = zij * basis_data::kGfn2Coupling[si.l][sj.l] * enp;
             // On-site: ½(εi+εj) S, no k-scale.
             const double hij = 0.5 * (selfe[static_cast<std::size_t>(ish)] + selfe[static_cast<std::size_t>(jsh)]) *
                                ((a == b) ? 1.0 : hsc * shpoly);
+            const bool has_d = si.l == 2 || sj.l == 2;
+            internal::MultipoleBlock<false> block;
+            if (has_d)
+                block.contract(si, Ai, sj, Aj, r2);
             for (int u = 0; u < nai; ++u)
             {
                 for (int v = 0; v < (ish == jsh ? u + 1 : naj); ++v)
@@ -842,7 +814,15 @@ void GFN2::Evaluation::integrals()
                     const auto ij = pair_index(mu, nu);
                     const auto ji = pair_index(nu, mu);
                     double s = 0.0;
-                    shell_ints(si, Ai, sj, Aj, u, v, s, dip[ij].data(), quad[ij].data());
+                    if (has_d)
+                    {
+                        const auto& raw = block.ao[u][v];
+                        s = raw[0];
+                        std::copy_n(raw.begin() + 1, 3, dip[ij].begin());
+                        std::copy_n(raw.begin() + 4, 6, quad[ij].begin());
+                    }
+                    else
+                        shell_ints(si, Ai, sj, Aj, u, v, s, dip[ij].data(), quad[ij].data());
                     // Global-origin integrals are symmetric before the
                     // distinct bra and ket origin shifts below.
                     S(mu, nu) = S(nu, mu) = s;
@@ -1386,7 +1366,7 @@ void GFN2::Evaluation::add_band_gradient()
             {
                 const int ish = is0 + sa;
                 const Shell& si = shells[U(ish)];
-                const double kpi = ea.shpoly[si.l == 0 ? 0 : 1];
+                const double kpi = ea.shpoly[sa];
                 const double shpi = 1.0 + kpi * rr;
                 for (int sb = 0; sb < eb.n_shell; ++sb)
                 {
@@ -1394,14 +1374,20 @@ void GFN2::Evaluation::add_band_gradient()
                     const Shell& sj = shells[U(jsh)];
                     if (si.vanishes_with(sj, r2))
                         continue;
-                    const double kpj = eb.shpoly[sj.l == 0 ? 0 : 1];
+                    const double kpj = eb.shpoly[sb];
                     const double shpj = 1.0 + kpj * rr;
                     const double shpoly = shpi * shpj;
                     const double zij = std::pow(2.0 * std::sqrt(si.zeta * sj.zeta) / (si.zeta + sj.zeta), kGfn2Wexp);
-                    const double hs = zij * k_shell(si.l, sj.l) * enp * shpoly;
-                    const double hij = 0.5 * (selfe[U(ish)] + selfe[U(jsh)]) * hs;
-                    // ∇_a ln Π = (k_i shpj + k_j shpi) (½ rr / r) / Π · R/r.
-                    const double dlnpi = (kpi * shpj + kpj * shpi) * 0.5 * rr / (r * r * shpoly);
+                    const double scale = zij * basis_data::kGfn2Coupling[si.l][sj.l] * enp;
+                    const double hs = scale * shpoly;
+                    const double level = 0.5 * (selfe[U(ish)] + selfe[U(jsh)]) * scale;
+                    const double hij = level * shpoly;
+                    // Differentiate the product directly, including at its zeros.
+                    const double dh = level * (kpi * shpj + kpj * shpi) * 0.5 * rr / r2;
+                    const bool has_d = si.l == 2 || sj.l == 2;
+                    internal::MultipoleBlock<true> block;
+                    if (has_d)
+                        block.contract(si, Ai, sj, Aj, r2);
                     const double dsed_i = -ea.kcn[sa] * kXtbEvInHartree * hs;
                     const double dsed_j = -eb.kcn[sb] * kXtbEvInHartree * hs;
                     const double vscale = 0.5 * (vsh[U(ish)] + vsh[U(jsh)]);
@@ -1417,7 +1403,20 @@ void GFN2::Evaluation::add_band_gradient()
                             double dDip[3][3];
                             double Qint[6];
                             double dQint[6][3];
-                            shell_sdq_grad(si, Ai, u, sj, Aj, v, sij, ds, Dip, dDip, Qint, dQint);
+                            if (has_d)
+                            {
+                                const auto& raw = block.ao[u][v];
+                                sij = raw[0];
+                                std::copy_n(raw.begin() + 1, 3, Dip);
+                                std::copy_n(raw.begin() + 4, 6, Qint);
+                                std::copy_n(raw.begin() + 10, 3, ds);
+                                for (int k = 0; k < 3; ++k)
+                                    std::copy_n(raw.begin() + 13 + 3 * k, 3, dDip[k]);
+                                for (int k = 0; k < 6; ++k)
+                                    std::copy_n(raw.begin() + 22 + 3 * k, 3, dQint[k]);
+                            }
+                            else
+                                shell_sdq_grad(si, Ai, u, sj, Aj, v, sij, ds, Dip, dDip, Qint, dQint);
                             const double pij = P(mu, nu);
                             const double sval = 2.0 * (pij * (hij + vscale) - W(mu, nu));
                             const double dRa[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
@@ -1429,7 +1428,7 @@ void GFN2::Evaluation::add_band_gradient()
                             origin_shift_quad_grad(Qint, dQint, Dip, dDip, Aj, dRb, sij, ds, tq, dtqB);
                             for (int k = 0; k < 3; ++k)
                             {
-                                double gk = sval * ds[k] + 2.0 * pij * hij * sij * dlnpi * vec[k];
+                                double gk = sval * ds[k] + 2.0 * pij * sij * dh * vec[k];
                                 // μ_a ∋ −P d(a), μ_b ∋ −P d(b); d(X)=D−R_X S.
                                 double dm = 0;
                                 for (int al = 0; al < 3; ++al)

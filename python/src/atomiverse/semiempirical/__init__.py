@@ -212,7 +212,7 @@ DFTB3 = _cpp.DFTB3
 #: Published 3ob-3-1 Hubbard derivatives [Ha], indexed by atomic number.
 k3obHubbardDerivsHa = _cpp.k3obHubbardDerivsHa
 
-#: Closed-shell GFN2-xTB for isolated H/C/N/O/F molecules.
+#: Closed-shell GFN2-xTB for isolated H/C/N/O/F/P/S molecules.
 GFN2 = _cpp.GFN2
 
 #: Cluster vs lattice Hamiltonian of the frame. These are
