@@ -615,6 +615,62 @@ HF/6-31G* (Cartesian), \(\Delta E_{\mathrm{CP}}\approx -7.5\,\mathrm{mHa}\)
 and \(\mathrm{bsse}\approx -1.5\,\mathrm{mHa}\), in agreement with an
 external PySCF reference to \(10^{-6}\,\mathrm{Ha}\).
 
+## Separating the interaction with ALMO
+
+At fixed geometry, how much energy do two molecules gain by polarizing
+within their own basis functions? First-generation [ALMO energy
+decomposition](https://doi.org/10.1021/jp073685z) answers this question by
+constraining the support of each occupied orbital. Use two neutral,
+closed-shell fragments with a full-rank all-electron RHF basis. Set
+`group_mask` to 1 or 2 on every atom. The groups may be interleaved.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(30)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.ones(4, dtype=np.uint32))
+atoms.insert("mass", np.full(4, 1.008))
+atoms.insert("group_mask", np.array([1, 1, 2, 2], dtype=np.uint64))
+atoms.insert("x", np.array([0.0, 0.74, 0.25, 0.25]))
+atoms.insert("y", np.array([0.0, 0.0, 0.31, 1.05]))
+atoms.insert("z", np.array([0.0, 0.0, 2.11, 2.11]))
+frame["atoms"] = atoms
+
+eda = atv.scf.EDA("STO-3G", tol=1e-11, max_iter=200)
+r = eda.calc_energy(frame)
+print(r.electrostatic, r.pauli, r.polarization, r.charge_transfer)
+print(r.frozen_interaction, r.interaction, r.iterations, r.residual)
+```
+
+The read-only `atv.scf.EDAResult` reports energies in Hartree, including nuclear repulsion. Starting
+at `e0`, the sum of the two isolated energies in their own bases, each
+row gives the change from the preceding level.
+
+| Level | Energy change | What changes |
+| --- | --- | --- |
+| `e_product` | `electrostatic` | Add the classical interactions between the two charge distributions, excluding exchange across fragments. |
+| `e_frozen` | `pauli` | Antisymmetrize and normalize the occupied union without relaxing it. |
+| `e_block` | `polarization` | Relax each fragment in its own basis with its occupied rank fixed. |
+| `e_relaxed` | `charge_transfer` | Release the support constraint and solve the full dimer. |
+
+For occupied columns \(C\) and AO overlap \(S\), the frozen and polarized
+densities are \(2C(C^T S C)^{-1}C^T\). Each polarization sweep projects the
+local basis off the partner's occupied space for diagonalization, then stores
+the coefficients on the original fragment. Both the energy change and the
+norm of the allowed orbital gradient (`residual`) must fall below `tol`.
+A failed solve raises an exception.
+
+`frozen_interaction` is `e_frozen - e0`. The four changes sum to
+`interaction`, computed as `e_relaxed - e0`. Basis sharing contributes to
+charge transfer. There is no counterpoise subtraction, geometry deformation,
+dispersion fit or correlation term. The calculation leaves the Frame
+unchanged and returns no forces.
+
 ## Scalar Relativity
 
 ### Theory

@@ -502,6 +502,7 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, doub
         if (from_dense)
         {
             compress_eri(ints.ERI, n_, values.get());
+            screened_.prepare(pairs_, n_);
         }
         else
         {
@@ -895,9 +896,21 @@ void ExactJK::compute(std::span<const JKRequest> requests, Profile* profile) con
     const auto* dk = packed_k_.data();
     const auto* scale = scales_.data();
     const std::span<const double> eri{eri_.get(), eri_count_};
+    // Both cached workers and all exchange panels share one folded Coulomb density.
+    if (mj == 1 && mk > 0)
+    {
+        auto& p = screened_.p;
+        std::size_t index = 0;
+        for (int a = 0; a < n_; ++a)
+        {
+            for (int b = 0; b < a; ++b, ++index)
+                p[index] = dj[a + b * n_] + dj[b + a * n_];
+            p[index++] = dj[a + a * n_];
+        }
+    }
     if (!screened_.contract(n_, rank_, ranks_, eri, mj, mk, dj, dk, scale, partial_j_, partial_k_) &&
-        !exact_jk_detail::try_contract_dense_cache(n_, rank_, ranks_, eri, screened_.bounds, mj, mk, dj, dk, scale,
-                                                   partial_j_, partial_k_))
+        !exact_jk_detail::try_contract_dense_cache(n_, rank_, ranks_, eri, screened_.bounds, mj, mk, screened_.p, dk,
+                                                   scale, partial_j_, partial_k_))
     {
         contract_packed_rows(n_, rank_, ranks_, eri.data(), mj, mk, dj, dk, scale, partial_j_, partial_k_);
     }

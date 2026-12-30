@@ -398,3 +398,4 @@ scf.krhf-stress,hartree-fock/k-point-rhf,PySCF,
 scf.kuhf-stress,hartree-fock/k-point-uhf,PySCF,
 pw.berry,dft/berry-polarization,Quantum ESPRESSO,--size 2 --threads 1
 scf.rhf,hartree-fock/superposition-of-atomic-potentials-sap-initial-guess,PySCF,--variant sap-631g --size 18 --threads 1
+scf.almo-eda,multiscale/sapt-eda-families,PySCF,--threads 1

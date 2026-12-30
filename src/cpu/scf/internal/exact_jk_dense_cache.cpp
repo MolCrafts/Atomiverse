@@ -16,21 +16,13 @@ namespace
 {
 template <int M>
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel over the packed integrals
-void contract_dense(int n, int rank, int ranks, std::span<const double> eri, int mk, const double* pj, const double* pk,
-                    const double* sk, std::vector<std::vector<double>>& js, std::vector<std::vector<double>>& ks)
+void contract_dense(int n, int rank, int ranks, std::span<const double> eri, int mk, std::span<const double> p,
+                    const double* pk, const double* sk, std::vector<std::vector<double>>& js,
+                    std::vector<std::vector<double>>& ks)
 {
     const std::size_t stride = M ? M : mk;
     const auto nn = static_cast<std::size_t>(n) * n;
-    const auto np = static_cast<std::size_t>(n) * (n + 1) / 2;
-    // Fold both orientations even when the Coulomb density is nonsymmetric.
-    std::vector<double> p(np);
-    std::size_t index = 0;
-    for (int a = 0; a < n; ++a)
-    {
-        for (int b = 0; b < a; ++b, ++index)
-            p[index] = pj[a + b * n] + pj[b + a * n];
-        p[index++] = pj[a + a * n];
-    }
+    const auto np = p.size();
 
 #pragma omp parallel
     {
@@ -261,7 +253,7 @@ void exchange_only(int n, int rank, int ranks, std::span<const double> eri, std:
 } // namespace
 
 bool try_contract_dense_cache(int n, int rank, int ranks, std::span<const double> eri, std::span<const double> bounds,
-                              int mj, int mk, const double* pj, const double* pk, const double* sk,
+                              int mj, int mk, std::span<const double> p, const double* pk, const double* sk,
                               std::vector<std::vector<double>>& js, std::vector<std::vector<double>>& ks)
 {
     if (mj == 0 && mk > 0)
@@ -285,14 +277,14 @@ bool try_contract_dense_cache(int n, int rank, int ranks, std::span<const double
                 if (mk == 1)
                     return false;
                 const auto worker = mk == 2 ? contract_dense<2> : mk == 4 ? contract_dense<4> : contract_dense<0>;
-                worker(n, rank, ranks, eri, mk, pj, pk, sk, js, ks);
+                worker(n, rank, ranks, eri, mk, p, pk, sk, js, ks);
                 return true;
             }
         }
     }
     if (mk == 1)
     {
-        contract_dense<1>(n, rank, ranks, eri, mk, pj, pk, sk, js, ks);
+        contract_dense<1>(n, rank, ranks, eri, mk, p, pk, sk, js, ks);
         return true;
     }
 
@@ -313,7 +305,7 @@ bool try_contract_dense_cache(int n, int rank, int ranks, std::span<const double
             matrix.assign(nn, 0.0);
         for (auto& matrix : partial)
             matrix.clear();
-        contract_dense<1>(n, rank, ranks, eri, 1, pj, panel.data(), sk + t, js, partial);
+        contract_dense<1>(n, rank, ranks, eri, 1, p, panel.data(), sk + t, js, partial);
         for (std::size_t tid = 0; tid < ks.size(); ++tid)
         {
             for (std::size_t i = 0; i < partial[tid].size(); ++i)

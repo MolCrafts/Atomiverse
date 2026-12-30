@@ -3093,6 +3093,11 @@ METHODS = [
     Method("rhf-sto3g-hcl", lambda: System(
         np.array([17, 1]), np.array([[0.0, 0.0, 0.0], [0.27, -0.19, 1.26]])
     ).doubled([4.0, 1.0, 0.0]), evaluator(rhf_sto3g), _ISOLATED, (_HF,)),
+    Method("almo-eda", lambda: System(
+        np.ones(4, dtype=int),
+        np.array([[0., 0., 0.], [.74, 0., 0.], [.25, .31, 2.11], [.25, 1.05, 2.11]]),
+        columns={"group_mask": np.array([1, 1, 2, 2], dtype=np.uint64)},
+    ), energy_only(lambda f: atv.scf.EDA("STO-3G").calc_energy(f).polarization * HARTREE), frozenset({SYMMETRY}), (_HF,)),
     # Exchange of the two oxygens must carry the hydronium and hydroxide labels with them.
     Method("counterpoise", lambda: System(
         np.array([8, 1, 1] * 2),

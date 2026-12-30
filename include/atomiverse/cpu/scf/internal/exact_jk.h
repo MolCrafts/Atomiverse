@@ -149,8 +149,8 @@ class ExactJK
         bool contract(int n, int rank, int ranks, std::span<const double> eri, int mj, int mk, const double* pj,
                       const double* pk, const double* sk, std::vector<std::vector<double>>& js,
                       std::vector<std::vector<double>>& ks);
-        bool contract_symmetric(int n, int rank, int ranks, std::span<const double> eri, const double* pj,
-                                const double* pk, const double* sk, std::vector<std::vector<double>>& js,
+        bool contract_symmetric(int n, int rank, int ranks, std::span<const double> eri, const double* pk,
+                                const double* sk, std::vector<std::vector<double>>& js,
                                 std::vector<std::vector<double>>& ks);
     };
     mutable ScreenedCache screened_;

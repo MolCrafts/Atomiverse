@@ -165,6 +165,7 @@ atv_perf_cases(SOURCES sampling/rigid_molecule_cpu.cpp REQUIRES MC NEIGHBOR POTE
 atv_perf_cases(SOURCES sampling/semigrand_transmutation_cpu.cpp REQUIRES MC POTENTIALS NEIGHBOR)
 atv_perf_cases(SOURCES sampling/solvation_windows_cpu.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES sampling/ti_window_records_cpu.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE)
+atv_perf_cases(SOURCES scf/almo_eda_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/calls_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/cam_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/cam_cuda.cu REQUIRES CUDA HF)
