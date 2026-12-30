@@ -63,7 +63,7 @@ Dftb3KMesh::Dftb3KMesh(int n, int occupied, const std::vector<cpu::electronic::K
     {
         // Share divide-and-conquer scratch across points, with space for
         // a blocked reflector application after the tridiagonal solve.
-        work_.resize(64 * n);
+        work_.resize(64 * static_cast<std::size_t>(n));
         rwork_.resize(1 + 5 * n + 2 * n * n);
         iwork_.resize(3 + 5 * n);
     }
