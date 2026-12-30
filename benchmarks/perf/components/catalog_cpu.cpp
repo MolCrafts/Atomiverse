@@ -29,6 +29,7 @@
 #include "atomiverse/cpu/potentials/angle_charmm.h"
 #include "atomiverse/cpu/potentials/angle_cosine_shift.h"
 #include "atomiverse/cpu/potentials/angle_cosine_squared.h"
+#include "atomiverse/cpu/potentials/angle_dipole.h"
 #include "atomiverse/cpu/potentials/angle_fourier.h"
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
 #include "atomiverse/cpu/potentials/angle_mwlc.h"
@@ -109,6 +110,16 @@ constexpr Workload kDipolarLiquid{[](int side) {
                                       return frame;
                                   },
                                   36, 10, 0.002};
+constexpr Workload kDipoleAngles{[](int side) {
+                                     auto frame = kDipolarLiquid.make(side);
+                                     frame.rebuild_tag_index(0, frame.nlocal());
+                                     for_each_chain(side, [&](const auto& atom) {
+                                         frame.add_angle(atom[0], atom[1], atom[2], 0);
+                                         frame.add_angle(atom[1], atom[2], atom[3], 0);
+                                     });
+                                     return frame;
+                                 },
+                                 36, 100, 1e-5};
 constexpr Workload kChargedLiquid{[](int side) {
                                       auto frame = liquid(side);
                                       for (int i = 0; i < frame.nlocal(); ++i)
@@ -351,6 +362,7 @@ ATV_COMPONENT("angle.charmm", kChains, backend::AngleCharmm{{5.}, {1.8}, {2.}, {
 // Best times were 0.185119 s here and 0.2389 s for LAMMPS 22 Jul 2025 Update 4 (Bond timer, only angles active).
 ATV_COMPONENT("angle.cosine-shift", kChains, backend::AngleCosineShift{{5.}, {107 * std::numbers::pi / 180}});
 ATV_COMPONENT("angle.cosine-squared", kChains, backend::AngleCosineSquared{{5.}, {1.8}});
+ATV_COMPONENT("angle.dipole", kDipoleAngles, backend::AngleDipole{{2.1}, {63 * std::numbers::pi / 180}});
 ATV_COMPONENT("angle.fourier", kChains, backend::AngleFourier{{5.}, {1.}, {0.5}, {0.2}});
 ATV_COMPONENT("dihedral.multi-harmonic", kChains, backend::DihedralMultiHarmonic{{{1., -1., 0.5, 0.2, 0.1}}});
 ATV_COMPONENT("dihedral.table", kNoGradientChains, tabulated_dihedral());

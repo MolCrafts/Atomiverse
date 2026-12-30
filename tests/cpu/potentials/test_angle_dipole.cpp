@@ -1,0 +1,54 @@
+#include "atomiverse/cpu/potentials/angle_dipole.h"
+#include "support/reference.h"
+#include <gtest/gtest.h>
+#include <numbers>
+
+namespace
+{
+using namespace ATV;
+
+struct AngleDipole : testing::Test
+{
+    cpu::Frame frame{3};
+    cpu::Context context;
+    cpu::AngleDipole angle{{2.1}, {63 * std::numbers::pi / 180}};
+
+    void SetUp() override
+    {
+        frame.box = cpu::Box::cubic(12);
+        for (auto key : cpu::kPointMoments)
+            frame.block("atoms").insert(key.key, cpu::kMomentColumn);
+        for (int i = 0; i < 3; ++i)
+        {
+            frame.span(kAtom_tag)[i] = 7 * i + 1;
+            frame.span(kAtom_x)[i] = i == 0 ? 0.31 : 10.97;
+            frame.span(kAtom_y)[i] = i == 0 ? 1.18 : 2.04;
+            frame.span(kAtom_z)[i] = i == 0 ? 3.2 : 2.43;
+            frame.span(kAtom_fx)[i] = frame.span(kAtom_fy)[i] = frame.span(kAtom_fz)[i] = 0;
+            for (auto key : cpu::kPointMoments)
+                frame.span(key)[i] = 0;
+        }
+        frame.span(cpu::kPointMoments[0])[0] = 0.37;
+        frame.span(cpu::kPointMoments[1])[0] = -0.23;
+        frame.span(cpu::kPointMoments[2])[0] = 0.51;
+        frame.rebuild_tag_index(0, 3);
+        frame.add_angle(1, 8, 15, 0);
+        angle.build({context, frame});
+        for (auto key : cpu::kPointTorques)
+            frame.span(key)[0] = 0;
+    }
+};
+
+TEST_F(AngleDipole, LaunchUsesOnlyTheFirstArmForEnergy)
+{
+    // LAMMPS 22 Jul 2025 Update 4, run 0, lj cube 12, dipole 2.1 63,
+    // first row of test_angle_dipole.py. The dummy may even coincide with R.
+    double pe = 0;
+    atv_test::Reference pin("angle_dipole");
+    pin(pe);
+    angle.launch({context, frame, 0, 0, false, true});
+    EXPECT_NEAR(frame.meta.get(kEnergyAngle), pe, 1e-8 * pe);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], 0);
+    EXPECT_DOUBLE_EQ(frame.span(cpu::kPointTorques[2])[0], 0);
+}
+} // namespace
