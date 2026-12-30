@@ -510,13 +510,15 @@ void bind_manybody_and_solvent(nb::module_& m)
         .def_prop_ro("include_self", &Gaussian::include_self);
 
     using Gb = cpu::GbObc2;
-    auto gb = nb::class_<Gb>(m, "GbObc2",
-                             "OBC-II solvent with ACE for Evaluate. Index radii (run lengths) and "
-                             "screening scales by type_id. Cutoff uses run lengths, solute and "
-                             "solvent are relative permittivities, gamma is always kJ/mol/nm². "
-                             "Cutoff modes include the boundary. Use a half list with cutoff plus "
-                             "skin strictly greater than the OBC-II cutoff. "
-                             "Read results after a successful run and before the next evaluation.");
+    auto gb =
+        nb::class_<Gb>(m, "GbObc2",
+                       "OBC-II with ACE for Evaluate. NoCutoff needs a half list spanning all pairs. "
+                       "Kappa is nonnegative in inverse run lengths (default zero). Index radii (run lengths) and "
+                       "screening scales by type_id. Cutoff uses run lengths, solute and "
+                       "solvent are relative permittivities, gamma is always kJ/mol/nm². "
+                       "Cutoff modes include the boundary. Use a half list with cutoff plus "
+                       "skin strictly greater than the OBC-II cutoff. "
+                       "Read results after a successful run and before the next evaluation.");
     nb::enum_<Gb::Mode>(gb, "Mode")
         .value("NoCutoff", Gb::Mode::NoCutoff)
         .value("CutoffNonPeriodic", Gb::Mode::CutoffNonPeriodic)
@@ -553,7 +555,8 @@ void bind_manybody_and_solvent(nb::module_& m)
     neck2.def_prop_ro("mode", &cpu::GbN2::mode, "Pair displacement convention.");
     python::bind_born_results(neck2);
     auto first = nb::class_<cpu::GbObc1>(m, "GbObc1",
-                                         "Zero-salt OBC-I (Amber igb=2) with ACE for Evaluate. Index intrinsic "
+                                         "OBC-I with ACE for Evaluate. NoCutoff needs a half list spanning all pairs. "
+                                         "Kappa is nonnegative in inverse run lengths (default zero). Index intrinsic "
                                          "radii (run lengths) and screening scales by type_id. Cutoff uses run "
                                          "lengths and excludes the boundary. The half-list interaction cutoff "
                                          "must cover the OBC-I cutoff even with a skin. Zero skin is allowed. "
@@ -1421,6 +1424,15 @@ void bind_bonds_and_torsions(nb::module_& m)
         .def(nb::init<std::vector<double>>(), nb::arg("K"))
         .def_prop_ro("K", &cpu::BondHarmonicRestrain::K, "Per-type energy/length**2 including the half factor.");
 
+    nb::class_<cpu::BondGaussian, cpu::Component>(
+        m, "BondGaussian",
+        "Gaussian-mixture bond free energy -kBT log(sum A exp(-2((r-r0)/w)**2)/(w sqrt(pi/2))). "
+        "Supply rows=[(T, [(A, w, r0), ...]), ...] by zero-based bond type. All parameters must be "
+        "finite and positive. T is fixed in run temperature units. A, w and r0 are lengths. "
+        "Weights are absolute. Coincident atoms have zero force.")
+        .def(nb::init<std::vector<cpu::BondGaussian::Row>>(), nb::arg("rows"))
+        .def_prop_ro("rows", &cpu::BondGaussian::rows, "Original temperatures and peak triples by bond type.");
+
     nb::class_<cpu::BondSquaredDistance, cpu::Component>(
         m, "BondSquaredDistance",
         "Bond energy K*(r**2-r0**2)**2. Supply finite K [energy/length**4] including any quarter "
@@ -1949,6 +1961,16 @@ void bind_list_and_angles(nb::module_& m)
             "finite tables. K includes the half factor. Forces use the "
             "minimum image of each leg and a sine floor of 0.001.");
 
+    nb::class_<cpu::AngleCosinePeriodic, cpu::Component>(
+        m, "AngleCosinePeriodic",
+        "2 C [1 - B (-1)^n cos(n theta)] / n^2 on nonzero minimum-image legs. "
+        "Supply finite C in run energy units, signs B (+1 or -1) and positive integer n per raw angle type_id.")
+        .def(nb::init<std::vector<double>, std::vector<int>, std::vector<int>>(), nb::arg("C"), nb::arg("B"),
+             nb::arg("n"))
+        .def_prop_ro("C", &cpu::AngleCosinePeriodic::C)
+        .def_prop_ro("B", &cpu::AngleCosinePeriodic::B)
+        .def_prop_ro("n", &cpu::AngleCosinePeriodic::n);
+
     bind_angle_cosine_shift(m);
 
     nb::class_<cpu::AngleCosineSquared, cpu::Component>(
@@ -1993,6 +2015,17 @@ void bind_list_and_angles(nb::module_& m)
         .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, std::vector<double>>(),
              nb::arg("K"), nb::arg("C0"), nb::arg("C1"), nb::arg("C2"));
 
+    nb::class_<cpu::AngleGaussian, cpu::Component>(
+        m, "AngleGaussian",
+        "Gaussian mixture bending energy -kBT log(sum of densities). For each zero-based angle type "
+        "supply a fixed positive temperature in run units and one or more (area, width, center) triples "
+        "in radians. Area and width must be positive. The standard deviation is width/2. "
+        "Forces use a sine floor of 0.001.")
+        .def(nb::init<std::vector<double>, std::vector<std::vector<std::array<double, 3>>>>(), nb::arg("temperature"),
+             nb::arg("peaks"))
+        .def_prop_ro("temperature", &cpu::AngleGaussian::temperature)
+        .def_prop_ro("peaks", &cpu::AngleGaussian::peaks);
+
     nb::class_<cpu::AngleMM3, cpu::Component>(
         m, "AngleMM3",
         "MM3 bend with independent energy and force polynomials. Supply K (energy/rad², half factor included) "
@@ -2001,6 +2034,16 @@ void bind_list_and_angles(nb::module_& m)
         .def_prop_ro("K", &cpu::AngleMM3::K,
                      "Copy of the coefficients by raw type (energy/rad², half factor included).")
         .def_prop_ro("theta0", &cpu::AngleMM3::theta0, "Copy of the equilibrium angles by raw type (rad).");
+
+    using Bend = cpu::AngleNanotubeBend;
+    auto bend = nb::class_<Bend, cpu::Component>(
+        m, "AngleNanotubeBend",
+        "Nanotube bending about a straight chain. Per zero-based type supply (n,m,L,Mode) "
+        "in physical run lengths, harmonic H, or (H,B,beta) in run energy and radians. "
+        "At and beyond beta the moment is B. Forces use a sine floor of 0.001.");
+    nb::enum_<Bend::Mode>(bend, "Mode").value("harmonic", Bend::Mode::harmonic).value("buckling", Bend::Mode::buckling);
+    bend.def(nb::init<std::vector<Bend::Row>>(), nb::arg("rows"))
+        .def_prop_ro("rows", &Bend::rows, "Copy of the input coefficient rows.");
 
     nb::class_<cpu::AngleTable, cpu::Component>(m, "AngleTable",
                                                 "Tabulated bending for local Evaluate and MD. Supply one row per "

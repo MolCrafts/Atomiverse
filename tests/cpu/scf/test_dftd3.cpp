@@ -6,6 +6,7 @@
 #include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
+#include <utility>
 
 namespace
 {
@@ -240,4 +241,32 @@ TEST(D3BJ, ForcesIncludeCoordinationNeighborsBeyondPairCutoff)
     f.span(kAtom_x)[2] += 2 * h * units::kBohrInAngstrom;
     const double right = extended.calc_energy(f).energy;
     EXPECT_NEAR(force, (left - right) / (2 * h), 1e-12);
+}
+
+TEST(D3BJ, CalcEnergyIncludesAtmForcesWithoutMutatingFrame)
+{
+    // simple-dftd3 1.7.0, dftd3_get_dispersion, isolated PBE-D3(BJ),
+    // s9=1, alpha=14, cutoffs 60/40/40 Bohr. E and -gradient in atomic units.
+    constexpr double xyz[3][3] = {{0, 0, 0}, {3.52, .24, -.15}, {1.23, 5.04, .81}};
+    constexpr double force[3][3] = {{-1.2212350327000325e-4, 7.379032842111268e-5, 1.9493252023191112e-5},
+                                    {1.0708081440067877e-4, 8.396360319455325e-5, 8.776923935622751e-6},
+                                    {1.5042688869324501e-5, -1.5775393161566594e-4, -2.8270175958813863e-5}};
+    cpu::Frame frame(3);
+    for (int i = 0; i < 3; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = 6 + i;
+        frame.span(kAtom_x)[i] = xyz[i][0] * units::kBohrInAngstrom;
+        frame.span(kAtom_y)[i] = xyz[i][1] * units::kBohrInAngstrom;
+        frame.span(kAtom_z)[i] = xyz[i][2] * units::kBohrInAngstrom;
+    }
+    frame.meta.set(kEnergy, 17.);
+    D3BJ d3{1, .7875, .4289, 4.4407, 40, 60, 1};
+    const auto& result = d3.calc_energy(std::as_const(frame));
+    EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), 17.);
+    EXPECT_NEAR(result.energy, -.0012039461638060297, 1e-10);
+    for (int i = 0; i < 3; ++i)
+    {
+        for (int d = 0; d < 3; ++d)
+            EXPECT_NEAR(result.forces[i][d], force[i][d], 1e-9);
+    }
 }

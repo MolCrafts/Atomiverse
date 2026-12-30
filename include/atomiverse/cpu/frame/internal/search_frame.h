@@ -1,7 +1,7 @@
 #pragma once
 #ifdef ATV_HAS_MOLPY
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
-#include "atomiverse/cpu/minimize/internal/search_axes.h"
+#include "atomiverse/cpu/frame/internal/search_axes.h"
 #include "atomiverse/cpu/units/frame.h"
 #include <algorithm>
 #include <array>
@@ -10,7 +10,7 @@
 #include <string_view>
 #include <utility>
 
-namespace ATV::cpu::minimizer::internal
+namespace ATV::cpu::internal
 {
 
 /// Import the Frame of a search over free coordinates, with its optional
@@ -47,5 +47,5 @@ inline cpu::Frame import_search_frame(const molrs::FrameRef& input, TagIndex ind
     return frame;
 }
 
-} // namespace ATV::cpu::minimizer::internal
+} // namespace ATV::cpu::internal
 #endif

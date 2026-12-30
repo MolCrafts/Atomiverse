@@ -4,8 +4,8 @@
 namespace ATV::cpu
 {
 GbObc2::GbObc2(std::vector<double> radii, std::vector<double> scales, Mode mode, double cutoff, double solute,
-               double solvent, double gamma)
-    : model_(std::move(radii), std::move(scales), mode, cutoff, solute, solvent, gamma)
+               double solvent, double gamma, double kappa)
+    : model_(std::move(radii), std::move(scales), mode, cutoff, solute, solvent, gamma, "GbObc2", kappa)
 {
 }
 

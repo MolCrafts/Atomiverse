@@ -379,18 +379,20 @@ in a `cpu::scf::SCFInitialGuess` to `mp2.calc_energy(frame, &guess)`. See
 
 ## Common setup and oracle
 
-- The examples below use PySCF **2.14.0**. The separate
+- The references use PySCF **2.14.0** unless specified otherwise. The separate
   [UMP2 spin-channel record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/mp2/REFERENCE.md#open-shell-ump2-spin-channels)
   uses PySCF **2.15.1** and includes a second set of pins with
   a gradient threshold of 1e-11. Both use Cartesian AOs and `conv_tol=1e-12`.
-  PySCF has no `mp.MP3` / `mp.MP4`. The corresponding pins
-  rebuild the diagrams on PySCF RHF orbitals and `ao2mo` MO ERIs.
-- **Water** (RMP2 sections): O (0, 0, 0.1173), H (0, ±0.7572, −0.4692) Å.
+  PySCF has no `mp.MP3` or `mp.MP4` driver.
+- **Water** (RMP2 and RMP4) has O (0, 0, 0.1173) and H (0, ±0.7572, −0.4692) Å.
+  The RMP4 references use the PySCF **2.15.1** determinant Hamiltonian
+  in STO-3G with zero or one frozen orbital.
 - **Triplet O₂** (UMP2 / ROMP2 sections): O(0, 0, 0); O(0, 0, 1.2075) Å,
   charge 0, \(2S=2\), \(n_\alpha=9\), \(n_\beta=7\), STO-3G, cubic box 20 Å.
-- **H₂** (MP3 / MP4 sections): H(0, 0, 0); H(0, 0, 0.74) Å, charge 0,
-  singlet (\(2S=0\)), STO-3G; AO / MO 2 / 2 (1 occupied spatial MO); RHF,
-  canonical, no frozen core; `tol = 1e-12`, `max_iter = 100`.
+- **H₂** (RMP3 and RMP4) has H (0, 0, 0) and H (0, 0, 0.74) Å. The neutral
+  singlet in STO-3G has one occupied and one virtual spatial orbital.
+  The all-electron references evaluate the diagrams with PySCF **2.14.0**
+  canonical RHF orbitals and `ao2mo` integrals (`tol = 1e-12`, `max_iter = 100`).
 - Configure with `-DATV_BUILD_HF=ON`. For the CUDA examples also set
   `-DATV_BUILD_CUDA=ON`.
 - The timing tables report \(T_{\mathrm{ATV}}/T_{\mathrm{PySCF}}\).
@@ -830,104 +832,105 @@ orbital.
 - Szabo–Ostlund Table 6.2 / pp. 364–368 (third-order diagrams)
 - Psi4NumPy `Moller-Plesset/MP3.py` (spatial diagram reduction used by the pin)
 
-## mp4-h2-sto3g — RMP4(SDTQ), H₂ / STO-3G {#mp4-h2-sto3g}
+## RMP4(SDTQ) on water in STO-3G {#mp4-h2-sto3g}
 
-### Summary
+Use `atv.scf.MP4(rhf)` for the fourth-order correlation energy of a
+closed-shell molecule with canonical RHF orbitals and full integrals.
+Each call solves RHF afresh. The subsequent perturbation calculation
+has no iterative convergence threshold and provides energies only.
 
-Canonical closed-shell fourth-order Møller–Plesset MP4(SDTQ) correlation
-energy on a converged RHF reference:
-\(E_{\mathrm{corr}}=E^{(2)}+E^{(3)}+E^{(4)}\) with
-\(E^{(4)}=E_S^{(4)}+E_D^{(4)}+E_T^{(4)}+E_Q^{(4)}\). The next rung above RMP3
-when full CCSD is not required. The
-pin rebuilds intermediate-normalization RSPT through order 4 on PySCF
-RHF orbitals.
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
 
-### Method
-
-- **Second and third order:** as in [`mp3-h2-sto3g`](#mp3-h2-sto3g)
-  (canonical RMP2 doubles; doubles residual \(u_{ijab}\) with ladder + ring
-  and partners).
-- **Fourth order (SDTQ):** spin-orbital residual channels for singles (\(S\)),
-  doubles (\(D\)), triples (\(T\)), and the disconnected-quadruples /
-  renormalization piece
-
-$$
-E_Q^{(4)}=-E^{(2)}\,\|\Psi^{(1)}\|^2.
-$$
-
-  Total:
-
-$$
-E^{(4)}=E_S^{(4)}+E_D^{(4)}+E_T^{(4)}+E_Q^{(4)},\qquad
-E_{\mathrm{corr}}^{\mathrm{MP4}}=E^{(2)}+E^{(3)}+E^{(4)},\qquad
-E_{\mathrm{tot}}=E_{\mathrm{RHF}}+E_{\mathrm{corr}}.
-$$
-
-- **H₂ (2e) specialization:** \(n_{\mathrm{occ}}^{\mathrm{SO}}=2\), so true
-  triples and connected quadruples vanish; \(E^{(4)}\) is carried by the
-  doubles residual channel plus \(E_Q^{(4)}\).
-
-The closed-shell H₂ example correlates both electrons. Pass the number
-of occupied orbitals to freeze to `MP4::set_frozen` and check `MP4Result::frozen`
-after the run. The pin uses `frozen=0`.
-
-The oracle's \(E^{(2)}\) matches `mp.MP2` to machine precision and
-\(E^{(2)}+E^{(3)}\) matches the MP3 pin.
-
-### Implementation
-
-```cpp
-ATV::cpu::scf::RHF rhf{ATV::cpu::scf::BasisSet::STO3G};
-rhf.set_convergence(1e-12);
-rhf.set_max_iter(100);
-const ATV::cpu::scf::MP4Result mp4 =
-    ATV::cpu::scf::MP4<ATV::cpu::scf::RHF>{rhf}.calc_energy(frame);
-// mp4.e_corr_mp2, mp4.e_corr_mp3, mp4.e_corr_mp4 [Ha]
-// mp4.e_corr_s / e_corr_d / e_corr_t / e_corr_q  (E4 channels)
-// mp4.e_corr, mp4.e_tot [Ha]
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+rhf = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+rhf.set_threads(1)
+rhf.set_init_guess("hcore")
+rhf.set_diis(8, start=1)
+rhf.set_damping(0.0)
+rhf.set_convergence(1e-12, residual=1e-8)
+mp4 = atv.scf.MP4(rhf)
+mp4.set_frozen(1)
+result = mp4.calc_energy(frame)
+print(rhf.energy(), result.e_corr, result.e_tot)
+print(result.e_corr_s, result.e_corr_d, result.e_corr_t, result.e_corr_q)
 ```
 
-| Path | Role |
-| ---- | ---- |
-| `post_hf.h` | `MP4<Method>` |
-| `mp4.h` | `MP4Result` public POD |
-| `mp4_pack.h` | private `mp4_energy` |
-| `src/cpu/scf/mp4.cpp` | spin-orbital SDTQ residual kernel |
+In C++ use `ATV::cpu::scf::MP4<ATV::cpu::scf::RHF> mp4{rhf}` and
+`mp4.calc_energy(frame)`. The default correlates all electrons.
+`set_frozen(n)` excludes the lowest `n` doubly occupied spatial orbitals
+after SCF. The result records `frozen`. Freezing all occupied orbitals
+or having no virtual orbitals gives zero correlation. Active excitation
+denominators must be finite and strictly negative.
 
-### Validation (vs PySCF)
+The read-only Python `MP4Result` gives energies in Hartree. Add
+`e_corr_mp2`, `e_corr_mp3` and `e_corr_mp4` to obtain `e_corr`.
+Adding that to `rhf.energy()` gives `e_tot`. The Frame receives this
+total in its own energy units (eV here).
 
-| Quantity | Pin (Ha) | Tol | Notes |
-| -------- | -------: | --- | ----- |
-| \(E_{\mathrm{RHF}}\) | −1.116759307396 | 1e-7 Ha | reference consistency |
-| \(E^{(2)}\) (RMP2) | −0.013138073590 | 1e-6 Ha | matches `mp.MP2` |
-| \(E^{(3)}\) | −0.004836072637 | 1e-6 Ha | matches MP3 pin |
-| \(E^{(4)}\) | −0.001711078792 | 1e-6 Ha | \(E_S+E_D+E_T+E_Q\) |
-| \(E_{\mathrm{corr}}=E^{(2)}+E^{(3)}+E^{(4)}\) | **−0.019685225019** | **1e-6 Ha** | |
-| \(E_{\mathrm{tot}}^{\mathrm{MP4}}\) | −1.136444532416 | 1e-6 Ha | |
+### Fourth-order channels
 
-Cross-check (same geom/basis): FCI/CISD correlation −0.020524527092 Ha; MP4
-recovers ~95.9% of the correlation and lies between MP3
-(\(E_{\mathrm{corr}}=-0.017974146227\) Ha) and FCI.
+Let \(\Delta_I\) be the sum of hole energies minus the sum of particle
+energies, \(R_I=1/\Delta_I\) off the reference and \(R_0=0\).
+With \(W=H-H_{00}+\mathrm{diag}(\Delta)\), first-order doubles
+\(t=RH|0\rangle\) and \(u=Wt\), intermediate normalization gives
 
-### Performance
+$$
+E^{(2)}=u_0,\qquad E^{(3)}=\langle t|u\rangle,\qquad
+E^{(4)}=\sum_{I\ne0}u_I^2/\Delta_I - E^{(2)}\|t\|^2.
+$$
 
-| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | Caveat |
-| ---- | -------------------------: | -----------------------: | ----: | ------ |
-| `mp4` (H₂ / STO-3G) | 0.747 | 0.023 | **0.031** | Median of 3; one thread |
+Group the sum by excitation rank into singles, doubles, triples and
+quadruples. Assign the normalization subtraction to Q. The rank-four
+term cancels disconnected contributions between separated molecules.
+H₂ has no triple or quadruple excitations, so a two-electron check
+alone misses this cancellation.
 
-The PySCF side is a full determinant-space RSPT-4 rebuild on PySCF RHF orbitals
-(PySCF has no `mp.MP4`), so it is slower than the algebraic ATV path.
+For the spatial calculation set singles to zero and doubles to \(xt\)
+in the restricted CCSD Jacobi equations (Hirata et al., Eqs. 35–36).
+The doubles output is exactly \(B(x)=t+xb+x^2q\). Its odd part at
+\(x=\pm1\) gives second-order doubles \(b\). The even part minus
+\(t\) gives \(q\). Complementary double denominators add to the
+quadruple denominator, so the rank-four wavefunction at second order
+is \(T_2^2|0\rangle/2\). Projecting the similarity transform onto
+doubles gives the quadratic numerator
+\(P_2(WT_2^2/2-E^{(2)}T_2)|0\rangle\).
+Contracting \(b\) and \(q\) with \(2(ia|jb)-(ib|ja)\) gives
+\(E^{(3)}\) and Q respectively. The singles output at \(x=1\)
+and \(b\) give S and D through the denominator-weighted spin sums.
+The squared leading triples moment gives T. This costs up to
+\(O(N^7)\) work and \(O(N^4)\) storage for \(N\) orbitals.
 
-### Limitations
+### Validation
 
-The H₂ example has two occupied spin orbitals, so the triples residual
-vanishes. See the [CCSD example](scf-coupled-cluster.md#ccsd-h2-sto3g)
-for another correlation calculation on this geometry.
+For the geometry above the PySCF 2.15.1 determinant Hamiltonian action
+gives −75.0110879396733 Ha for all electrons and −75.01100879499842 Ha
+with one frozen orbital. The test checks each channel and order separately
+within an absolute \(10^{-8}\) Ha. Both RHF calculations use an energy
+threshold of \(10^{-12}\) Ha and a residual threshold of \(10^{-8}\)
+for the Frobenius norm of the orthonormal commutator in Atomiverse
+and the orbital gradient norm in PySCF.
 
-### References
+For H₂ at 0.74 Å, the all-electron test checks the PySCF 2.14.0 RHF
+energy within \(10^{-7}\) Ha and each perturbation order, the correlation
+energy and the total within \(10^{-6}\) Ha. The fourth-order increment
+is −0.001711078792 Ha, giving −0.019685225019 Ha of correlation and
+a total energy of −1.136444532416 Ha.
 
-- R. J. Bartlett, *Ann. Rev. Phys. Chem.* **32**, 359 (1981) (many-body PT /
-  SDTQ channels)
+- R. Krishnan, M. J. Frisch and J. A. Pople, *J. Chem. Phys.* **72**, 4244 (1980).
+- R. J. Bartlett, *Annu. Rev. Phys. Chem.* **32**, 359 (1981).
+- S. Hirata et al., *J. Chem. Phys.* **120**, 2581 (2004).
 
 ## Occupied Slater and Yukawa matrix elements
 

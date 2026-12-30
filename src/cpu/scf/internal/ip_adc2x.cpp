@@ -9,6 +9,7 @@
 #include <random>
 #include <stdexcept>
 #include <xtensor-blas/xlinalg.hpp>
+#include <xtensor/views/xview.hpp>
 
 namespace ATV::cpu::scf::internal
 {
@@ -231,7 +232,7 @@ IpAdc2x::Vector IpAdc2x::roots(int count) const
         std::vector<Vector> corrections;
         for (int k = 0; k < tracked; ++k)
         {
-            auto [x, residual] = basis.combine(vectors, k);
+            auto [x, residual] = basis.combine(xt::view(vectors, xt::all(), k));
             subtract_scaled(residual, values(k), x);
             // ||S^-1|| = 1, ||S|| = sqrt(3). This bounds the normalized
             // right residual in the original coordinates by 1e-9 Ha.

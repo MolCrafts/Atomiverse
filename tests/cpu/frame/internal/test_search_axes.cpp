@@ -1,18 +1,18 @@
 /// @file tests/cpu/minimize/internal/test_search_axes.cpp
-/// @brief Unit tests of `free_axes` (cpu/minimize/internal/search_axes.h).
+/// @brief Unit tests of `free_axes` (cpu/frame/internal/search_axes.h).
 #include <gtest/gtest.h>
 
 #include <stdexcept>
 #include <vector>
 
 #include "atomiverse/core/fixed_atoms.h"
-#include "atomiverse/cpu/minimize/internal/search_axes.h"
+#include "atomiverse/cpu/frame/internal/search_axes.h"
 
 namespace
 {
 using namespace ATV;
-using cpu::minimizer::internal::axis_columns;
-using cpu::minimizer::internal::free_axes;
+using cpu::internal::axis_columns;
+using cpu::internal::free_axes;
 
 /// Atoms 7 and 2, with one `fixed_axes` row for @p tag that freezes y.
 cpu::Frame masked(int tag, int y = 1)
@@ -48,7 +48,7 @@ TEST(SearchAxes, FreeAxesRejectsUnknownTagsAndOtherFlags)
 TEST(SearchAxes, BuildResolvesTagsAgainAndDropsTheMaskOnUnconstrainedFrames)
 {
     auto f = masked(2);
-    cpu::minimizer::internal::SearchAxes axes;
+    cpu::internal::SearchAxes axes;
     axes.build(f, false);
     ASSERT_NE(axes.data(), nullptr);
     EXPECT_EQ(axes.free_count(2), 5);
@@ -65,7 +65,7 @@ TEST(SearchAxes, BuildResolvesTagsAgainAndDropsTheMaskOnUnconstrainedFrames)
 TEST(SearchAxes, BuildRejectsMigrationAndDuplicateTags)
 {
     auto f = masked(2);
-    cpu::minimizer::internal::SearchAxes axes;
+    cpu::internal::SearchAxes axes;
     EXPECT_THROW(axes.build(f, true), std::invalid_argument);
     f.span(kAtom_tag)[0] = 2;
     EXPECT_THROW(axes.build(f, false), std::invalid_argument);

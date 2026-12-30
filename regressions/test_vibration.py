@@ -17,6 +17,7 @@ from catalog import (
     energy_only,
     evaluator,
     method,
+    pw_mp3,
     silicon_pw,
     spherical_hf,
     ump2,
@@ -50,10 +51,16 @@ def _am1(system):
     return driver.run(system.frame()).hessian
 
 
-def _rrho_springs(system):
+def _rrho_springs(system, mobile=None):
     driver = atv.vibration.Hessian()
     driver.set_evaluator(atv.potentials.bond.Harmonic([0.0, 2.0], [0.0, 0.0]))
-    return driver.run(system.frame()).hessian
+    frame = system.frame()
+    if mobile is not None:
+        fixed = np.ones(len(system.numbers), dtype=np.int32)
+        fixed[list(mobile)] = 0
+        frame["atoms"].insert("fixed", fixed)
+        return driver.run_partial(frame).hessian
+    return driver.run(frame).hessian
 
 
 _LJ_EPSILON, _LJ_SIGMA = 0.0104, 3.4  # eV, Å
@@ -94,6 +101,14 @@ def _mode_properties(system):
     s = (_LJ_SIGMA / r) ** 6
     transverse = 24 * _LJ_EPSILON * s * (1 - 2 * s) / r**2 * (np.eye(3) - np.outer(bond, bond) / r**2)
     return stretch + np.block([[transverse, -transverse], [-transverse, transverse]])
+
+
+def _dfpt_mp3(system):
+    phonon = atv.pw.DfptPhonon()
+    phonon.set_mixing(0.7)
+    result = phonon.compute(pw_mp3(), system.frame())
+    assert result.scf_converged and result.response_converged
+    return result.force_constants
 
 
 def _sw_phonon(system):
@@ -153,6 +168,7 @@ class Curvature(Case):
     forces: Method  # the force calculation with the same energy
     extra: tuple[str, ...]  # Hessian requirements in addition to those of the force calculation
     error: float  # [eV/Å²]
+    mobile: tuple[int, ...] | None = None  # Frame rows, all axes
 
     @property
     def needs(self) -> tuple[str, ...]:
@@ -179,6 +195,7 @@ ROWS = [
     Curvature("mp2-analytic", water, _mp2, method("mp2"), (), 1e-4),
     Curvature("ump2-hessian", water, _ump2, method("ump2"), (), 1e-4),
     Curvature("am1-displacements", water, _am1, method("am1"), ("ATV_BUILD_VIB",), 1e-3),
+    Curvature("partial-hessian", chain, _rrho_springs, method("rrho-springs"), ("ATV_BUILD_VIB",), 1e-8, (1, 2, 3)),
     Curvature("rrho-springs", chain, _rrho_springs, method("rrho-springs"), ("ATV_BUILD_VIB",), 1e-8),
     # r = √16.34 stays above 4 Å within √2 h. Each inverse power has its
     # largest fourth derivative radially, so the sum of the bounds is
@@ -209,6 +226,7 @@ ROWS = [
     # Complex-step derivatives of the Si energy give directional errors of
     # 1.72e-6 and 4.29e-7 eV/Å² at h = 0.001 and 0.0005 Å on this crystal.
     Curvature("sw-phonon", method("sw").system, _sw_phonon, method("sw"), ("ATV_BUILD_VIB",), 2e-6),
+    Curvature("dfpt-mp3", method("mp3").system, _dfpt_mp3, method("mp3"), (), 1e-3),
     ElasticVibration(),
 ]
 
@@ -216,7 +234,10 @@ ROWS = [
 @cases("row", ROWS)
 def test_rigid_translations_cost_no_energy(row, baseline, check):
     if isinstance(row, Curvature):
-        shift = row.translation_residual(_check_hessian(row, baseline, check))
+        hessian = _check_hessian(row, baseline, check)
+        if row.mobile is not None:
+            return  # Anchors supply a restoring force under a uniform shift of the mobile rows.
+        shift = row.translation_residual(hessian)
     else:
         shift = row.translation_residual()
     check("shift", *shift)
@@ -227,16 +248,19 @@ def _check_hessian(row, baseline, check):
     if isinstance(solve.solve, energy_only):
         solve = replace(solve, solve=differenced(solve.solve.energy))
     n = len(system.numbers)
-    hessian = np.reshape(row.hessian(system), (3 * n, 3 * n))
+    selected = np.arange(n) if row.mobile is None else np.array(row.mobile)
+    matrix = row.hessian(system) if row.mobile is None else row.hessian(system, row.mobile)
+    hessian = np.reshape(matrix, (3 * len(selected), 3 * len(selected)))
     check("asymmetry", abs(hessian - hessian.T), row.error, "eV/A^2")
 
     direction = np.random.default_rng(19).normal(size=(n, 3))
+    direction[np.setdiff1d(np.arange(n), selected)] = 0
     direction /= np.linalg.norm(direction)
     step = 1e-3 * direction
     slope = (solve(system.moved(step), FORCE).forces - solve(system.moved(-step), FORCE).forces) / 2e-3
-    check("slope", abs(hessian @ direction.ravel() + slope.ravel()), row.error, "eV/A^2")
+    check("slope", abs(hessian @ direction[selected].ravel() + slope[selected].ravel()), row.error, "eV/A^2")
 
-    if system.cell is None:
+    if row.mobile is None and system.cell is None:
         # A turn takes the forces with it, at rest or not.
         start = baseline(solve) if row.system is solve.system else solve(system, FORCE)
         for name, axis in zip("xyz", np.eye(3), strict=True):

@@ -320,6 +320,11 @@ void bind_method(nb::module_& m, const char* name)
 
     if constexpr (std::is_same_v<Method, GpwDft>)
     {
+        method.def("g0w0", &correlate<&GpwDft::g0w0, Handle, std::optional<int>, bool, G0W0Exchange>,
+                   nb::arg("max_virt") = nb::none(), nb::arg("ri") = true, nb::arg("exchange") = G0W0Exchange::crystal,
+                   "Spectral G0W0 after converged fixed-occupation calc_energy(frame). "
+                   "Use a full equal-weight mesh with ri=True. max_virt caps only screening. "
+                   "Periodic exchange omits the zero mode. Check converged before using the snapshot.");
         method.def("mp2", &correlate<&GpwDft::mp2, Handle, std::optional<int>, bool, double, double>,
                    nb::arg("max_virt") = nb::none(), nb::arg("ri") = true, nb::arg("os_scale") = 1.0,
                    nb::arg("ss_scale") = 1.0,
@@ -724,6 +729,40 @@ void bind_gpw(nb::module_& m)
         .def_ro("fixed_rks_columns", &Summary::fixed_rks_columns,
                 "Doubly occupied columns per fixed RKS mesh point. Empty for "
                 "Gamma-only, UKS or smeared calculations.");
+    nb::enum_<G0W0Exchange>(m, "G0W0Exchange")
+        .value("crystal", G0W0Exchange::crystal)
+        .value("periodic", G0W0Exchange::periodic);
+
+    nb::class_<G0W0Result>(
+        m, "GpwG0W0Result",
+        "G0W0 snapshot in reference [k][band] order (alpha for UKS). Zero-based indices, "
+        "levels in Hartree and gaps in eV. gap_ev uses the direct row, indirect_gap_ev spans the mesh.")
+        .def_ro("k_frac", &G0W0Result::k_frac)
+        .def_ro("k_indices", &G0W0Result::k_indices)
+        .def_ro("direct_k", &G0W0Result::direct_k)
+        .def_ro("qp_energy_k_ha", &G0W0Result::qp_energy_k_ha)
+        .def_ro("mf_energy_k_ha", &G0W0Result::mf_energy_k_ha)
+        .def_ro("sigma_x_k_ha", &G0W0Result::sigma_x_k_ha)
+        .def_ro("vxc_k_ha", &G0W0Result::vxc_k_ha)
+        .def_ro("vbm_k", &G0W0Result::vbm_k)
+        .def_ro("cbm_k", &G0W0Result::cbm_k)
+        .def_ro("vbm_band", &G0W0Result::vbm_band)
+        .def_ro("cbm_band", &G0W0Result::cbm_band)
+        .def_ro("indirect_gap_ev", &G0W0Result::indirect_gap_ev)
+        .def_ro("qp_energy_ha", &G0W0Result::qp_energy_ha)
+        .def_ro("mf_energy_ha", &G0W0Result::mf_energy_ha)
+        .def_ro("sigma_x_ha", &G0W0Result::sigma_x_ha)
+        .def_ro("vxc_ha", &G0W0Result::vxc_ha)
+        .def_ro("gap_ev", &G0W0Result::gap_ev)
+        .def_ro("mf_gap_ev", &G0W0Result::mf_gap_ev)
+        .def_ro("ip_ev", &G0W0Result::ip_ev)
+        .def_ro("ea_ev", &G0W0Result::ea_ev)
+        .def_ro("n_occ", &G0W0Result::n_occ)
+        .def_ro("n_virt", &G0W0Result::n_virt)
+        .def_ro("ri", &G0W0Result::ri)
+        .def_ro("n_kpts", &G0W0Result::n_kpts)
+        .def_ro("converged", &G0W0Result::converged);
+
     nb::class_<Mp2Result>(m, "GpwMp2Result", "MP2 doubles on KS orbitals. Energies in Hartree per cell.")
         .def_ro("e_corr_os", &Mp2Result::e_corr_os)
         .def_ro("e_corr_ss", &Mp2Result::e_corr_ss)

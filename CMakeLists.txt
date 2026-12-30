@@ -295,6 +295,7 @@ set(ATOMIVERSE_SRCS
     src/cpu/record/profile_report.cpp
     # CPU runtime infrastructure (Runtime + composed sub-runtimes)
     src/cpu/frame/frame.cpp
+    src/cpu/frame/internal/search_axes.cpp
     src/cpu/units/frame.cpp
     src/cpu/driver/runtime.cpp
     src/cpu/communication/domain_runtime.cpp
@@ -606,7 +607,6 @@ if(ATV_BUILD_MINIMIZER)
         src/cpu/minimize/lbfgs_history.cpp
         src/cpu/minimize/cg.cpp
         src/cpu/minimize/projected_gradient.cpp
-        src/cpu/minimize/internal/search_axes.cpp
         src/cpu/minimize/internal_coordinates.cpp
         src/cpu/minimize/fire.cpp
         src/cpu/minimize/sd.cpp
@@ -969,6 +969,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/mp2_gradient.cpp
             src/cpu/scf/internal/cvs_eom_ip.cpp
             src/cpu/scf/internal/eom_ccsd_common.cpp
+            src/cpu/scf/internal/eom_ee_singlet.cpp
             src/cpu/scf/internal/cc_diis.cpp
             src/cpu/scf/internal/cc_pair_domains.cpp
             src/cpu/scf/internal/ci_engine.cpp

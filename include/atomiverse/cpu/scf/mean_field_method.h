@@ -294,8 +294,9 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// Atoms with a row in the table run valence-only (nuclear terms with Z_val,
     /// semi-local U in the core Hamiltonian); the others keep all electrons
     /// (def2 convention: Z ≤ 36).
-    /// @param family "def2-ECP" (Weigend–Ahlrichs, Rb–Rn), or empty for the
-    ///        default of the basis set (MINIX, Def2MSVP and both Def2TZVPPD variants use "def2-ECP").
+    /// @param family "def2-ECP" (default for MINIX, Def2MSVP and both Def2TZVPPD variants),
+    ///        "def2-ECP+Stuttgart-RSC" (default for Def2mTZVP) or empty for the basis default.
+    ///        Required cores cannot be omitted.
     /// @throws std::runtime_error for an unknown family.
     void set_ecp(std::string family);
     /// @brief ECP family set by the caller; empty means the default of the basis set.
@@ -349,6 +350,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     [[nodiscard]] const std::optional<D4>& dispersion() const { return dispersion_; }
 
     /// @brief Fraction of exact exchange in place of the one of the functional.
+    /// Changing or clearing the override requires a fresh SCF solve before response.
     /// @param fraction Finite and nonnegative; no value restores the functional.
     ///        `calc_energy` throws for a positive fraction with an external functional.
     void set_exact_exchange(std::optional<double> fraction);
@@ -750,8 +752,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @return SOSCF macro iteration count (dimensionless).
     int soscf_iterations() const { return soscf_stepper_ ? soscf_stepper_->macro_steps() : 0; }
     /// @brief The latest call converged and completed every requested epilogue.
-    /// A failed call or a change to the UHF Hamiltonian or occupation rule
-    /// invalidates readiness. The determinant retains its last iterate.
+    /// A failed call or a change to the grid, exact exchange override, UHF Hamiltonian
+    /// or UHF occupation rule invalidates readiness. The determinant retains its last iterate.
     bool has_result() const { return *has_result_sp_; }
 
     /// @brief Observer handle (shared_ptrs survive driver ownership moves).

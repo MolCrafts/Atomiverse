@@ -156,6 +156,14 @@ def _n2_frame() -> molpy.Frame:
     return _make_frame([7, 7], [14.007, 14.007], [(0.0, 0.0, 0.0), (0.0, 0.0, 1.0977)])
 
 
+def _hi_frame() -> molpy.Frame:
+    return _make_frame([53, 1], [126.90, 1.008], [(0, 0, 0), (0, 0, 1.61)])
+
+
+def _th4_frame() -> molpy.Frame:
+    return _make_frame([90], [232.04], [(0, 0, 0)])
+
+
 def _o2_frame() -> molpy.Frame:
     """O₂ at 1.2075 Å — the triplet ground state, an open-shell UKS smoke."""
     return _make_frame([8, 8], [15.999, 15.999], [(0.0, 0.0, 0.0), (0.0, 0.0, 1.2075)])
@@ -727,6 +735,27 @@ class TestSpinSquare:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestUHF:
+    # PySCF 2.15.1 spherical def2-mTZVP int1e_ovlp, sorted eigenvalues.
+    # Coordinates in Å times _ANGSTROM_IN_BOHR. I uses def2-tzvp ECP28,
+    # Th uses Stuttgart RSC 1997 ECP60. ThF3+ probes off-center g coupling.
+    @pytest.mark.parametrize(
+        "frame_factory,charge,occupied,start,nao",
+        [
+            (_h2o_pyscf_frame, 0, 5, 0, 30),
+            (_n2_frame, 0, 7, 30, 38),
+            (_hi_frame, 0, 13, 68, 39),
+            (_th4_frame, 4, 13, 107, 99),
+            (lambda: _make_frame([90, 9], [232.04, 18.998], [(0, 0, 0), (0.2, 0.3, 2.1)]), 3, 18, 206, 118),
+        ],
+        ids=["water", "N2", "HI", "Th4+", "ThF3+"],
+    )
+    def test_def2_mtzvp_overlap(self, frame_factory, charge, occupied, start, nao):
+        method = atv.scf.UHF("def2-mTZVP", occupied, occupied, charge=charge)
+        overlap = method.initial_density(frame_factory(), with_overlap=True)[2]
+        expected = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/def2_mtzvp.npy")
+        assert overlap.shape == (nao, nao)
+        np.testing.assert_allclose(np.linalg.eigvalsh(overlap), expected[start : start + nao], atol=1e-10, rtol=0)
+
     def test_x2c_constructor(self):
         assert atv.scf.UHF("6-31G*", 5, 4, 1, 1e-11, 200).x2c is False
         method = atv.scf.UHF("6-31G*", 5, 4, charge=1, x2c=True)
@@ -918,11 +947,139 @@ def test_pbe0_forces_match_pyscf(cls, frame_factory, spin, energy, forces):
     np.testing.assert_allclose(actual, forces, atol=1e-6, rtol=0)
 
 
+# PySCF 2.15.1, spherical STO-3G, level 3, no density pruning, tol 1e-11,
+# residual 1e-8. Water uses the core guess. Tilt the 0.97 Å OH bond into
+# the xz plane to select a pi orbital (Cs A'(4,3), A"(1,1), MINAO, shift 0.5 Ha).
+@pytest.fixture(params=["water", "oh"])
+def exchange_case(request):
+    if request.param == "oh":
+        frame = _make_frame([8, 1], [15.999, 1.008], [(0, 0, 0), (0.582, 0, 0.776)])
+        method = atv.scf.UKS("STO-3G", 5, 4, "PBE0", max_iter=200)
+        method.set_init_guess("minao")
+        method.set_level_shift(0.5)
+    else:
+        frame = _h2o_pyscf_frame()
+        method = atv.scf.RKS("STO-3G", "PBE0", max_iter=200)
+        method.set_init_guess("hcore")
+    method.set_grid("Fine")
+    method.set_convergence(1e-11, residual=1e-8)
+    return method, frame
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+def test_exact_exchange_energy_and_reset(exchange_case):
+    # kernel() for a*HF+0.75*GGA_X_PBE,GGA_C_PBE at a=0 and 0.40, then stock PBE0.
+    method, frame = exchange_case
+    energies = (
+        (-72.41708384928694, -75.90429965293195, -74.59463158471414)
+        if isinstance(method, atv.scf.UKS)
+        else (-72.97488323812537, -76.61355653329247, -75.24570061440457)
+    )
+    assert method.exact_exchange is None
+    for fraction, expected in zip((0.0, 0.40, None), energies, strict=True):
+        method.set_exact_exchange(fraction=fraction)
+        assert method.exact_exchange == fraction
+        result = method.calc_energy(frame)
+        assert result.converged
+        assert result.energy_ha == pytest.approx(expected, abs=1e-8, rel=0)
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+@pytest.mark.parametrize("unrestricted", [False, True], ids=["rks", "uks"])
+def test_exact_exchange_change_requires_fresh_reference(unrestricted):
+    if unrestricted:
+        method = atv.scf.UKS("STO-3G", 9, 7, "LSDA")
+        method.set_exact_exchange(0.40)
+        frame, response, fraction = _o2_frame(), atv.scf.UKSTDA(method), None
+    else:
+        method = atv.scf.RKS("STO-3G", "PBE0")
+        frame, response, fraction = _h2o_pyscf_frame(), atv.scf.RKSTDA(method), 0.40
+
+    assert method.calc_energy(frame).converged
+    method.set_exact_exchange(fraction)
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        response.solve(1)
+
+    assert method.calc_energy(frame).converged
+    method.set_exact_exchange(fraction)
+    with pytest.raises(ValueError, match="fraction"):
+        method.set_exact_exchange(math.nan)
+    assert response.solve(1).energy_ev.size == 1
+
+
+# Same PySCF inputs, -nuc_grad_method().kernel() with grid_response=True, Ha/Bohr.
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+@pytest.mark.parametrize(
+    "fraction, oxygen_z, hydrogen_y, oh_x, oh_z",
+    [
+        (0.0, 0.1813321250945612, 0.08889082230024048, 0.08518032451201885, 0.11357385612165016),
+        (0.40, 0.04995878156507372, 0.014596128252776897, 0.02821921653225523, 0.03762578327547983),
+    ],
+)
+def test_exact_exchange_forces(exchange_case, fraction, oxygen_z, hydrogen_y, oh_x, oh_z):
+    method, frame = exchange_case
+    if isinstance(method, atv.scf.UKS):
+        expected = [[-oh_x, 0, -oh_z], [oh_x, 0, oh_z]]
+    else:
+        expected = [[0, 0, oxygen_z], [0, hydrogen_y, -oxygen_z / 2], [0, -hydrogen_y, -oxygen_z / 2]]
+    method.set_exact_exchange(fraction)
+    actual = np.asarray(method.calc_forces(frame)) / _HARTREE_PER_BOHR_IN_EV_PER_ANGSTROM
+    assert method.converged()
+    np.testing.assert_allclose(actual, expected, atol=1e-6, rtol=0)
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+@pytest.mark.parametrize("spin", [(), (5, 5)])
+def test_exact_exchange_validation(spin):
+    cls = atv.scf.UKS if spin else atv.scf.RKS
+    method = cls("STO-3G", *spin, "WB97M")
+    method.set_exact_exchange(0.4)
+    with pytest.raises(AttributeError):
+        method.exact_exchange = 0.1
+    for invalid in (-0.1, math.nan, math.inf, -math.inf):
+        with pytest.raises(ValueError, match="fraction"):
+            method.set_exact_exchange(invalid)
+        assert method.exact_exchange == 0.4
+    method.set_vv10(True)
+    for fraction in (0.0, 0.4):
+        method.set_exact_exchange(fraction)
+        with pytest.raises(ValueError, match="set_exact_exchange"):
+            method.calc_energy(_h2o_pyscf_frame())
+
+    custom = cls("STO-3G", *spin, atv.scf.XcFunctional(lambda a, b: (a + b, a, b)))
+    custom.set_exact_exchange(0.4)
+    with pytest.raises(ValueError, match="Custom XC"):
+        custom.calc_energy(_h2o_pyscf_frame())
+
+
 # ── RKS: hybrid functional on a polarized basis ─────────────────────
 
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestRKS:
+    # PySCF 2.15.1 RKS/PBE def2-mTZVP, spherical, geometry in Å times
+    # _ANGSTROM_IN_BOHR, Hcore, level 3 Treutler grid, small_rho_cutoff=0,
+    # conv_tol=1e-11 and conv_tol_grad=1e-8. I uses def2-tzvp ECP28,
+    # Th uses Stuttgart RSC 1997 ECP60.
+    @pytest.mark.parametrize(
+        "frame_factory,charge,nelec,energy",
+        [
+            (_h2o_pyscf_frame, 0, 10, -76.36965851773238),
+            (_n2_frame, 0, 14, -109.44458172083459),
+            (_hi_frame, 0, 26, -298.1921598553011),
+            (_th4_frame, 4, 26, -405.04971555851756),
+        ],
+    )
+    def test_def2_mtzvp_pbe(self, frame_factory, charge, nelec, energy):
+        method = atv.scf.RKS("def2-mTZVP", "PBE", charge=charge, tol=1e-11, max_iter=200)
+        method.set_init_guess("hcore")
+        method.set_grid("Fine")
+        method.set_convergence(1e-11, residual=1e-8)
+        result = method.calc_energy(frame_factory())
+        assert method.converged()
+        assert method.electron_count == nelec
+        assert result.energy_ha == pytest.approx(energy, abs=1e-8, rel=0)
+
     def test_b2plyp_water(self) -> None:
         frame = _h2o_pyscf_frame()
         method = RKS("STO-3G", "B2PLYP", tol=1e-12)
@@ -1487,20 +1644,21 @@ class TestCudaUCCSD:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestTDDFT:
-    def test_selected_requires_current_restricted_solution(self):
-        unrestricted = TDDFT(UKS("STO-3G", 9, 7))
-        mf = RKS("STO-3G", "PBE")
+    @pytest.mark.parametrize("open_shell", [False, True])
+    def test_selected_requires_current_solution(self, open_shell):
+        mf = UKS("STO-3G", 5, 4, "LSDA", charge=1) if open_shell else RKS("STO-3G", "PBE")
         td = TDDFT(mf)
-        for response, error in ((unrestricted, ValueError), (td, RuntimeError)):
-            with pytest.raises(error, match="RKS"):
-                response.cvs(1, 1)
-            with pytest.raises(error, match="RKS"):
-                response.rew(1, 0, 20)
-        mf.calc_energy(_h2o_pyscf_frame())
-        with pytest.raises(RuntimeError, match=r"molpy\.Frame"):
-            mf.calc_energy(object())
-        with pytest.raises(RuntimeError, match="RKS"):
-            td.cvs(1, 1)
+        error = "converged UKS solve" if open_shell else "completed RKS solve"
+        for rerun in (False, True):
+            if rerun:
+                mf.calc_energy(_h2o_pyscf_frame())
+                assert mf.converged()
+                with pytest.raises(RuntimeError, match=r"molpy\.Frame"):
+                    mf.calc_energy(object())
+            with pytest.raises(RuntimeError, match=error):
+                td.cvs(1, 1)
+            with pytest.raises(RuntimeError, match=error):
+                td.rew(1, 0, 20)
 
     def test_selected_core_matches_window_and_checks_dimension(self):
         mf = RKS("STO-3G", "B3LYP", tol=1e-12)

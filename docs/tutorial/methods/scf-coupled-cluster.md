@@ -175,11 +175,10 @@ const cpu::scf::GradientResult grad = ccsd.calc_forces(frame);
 With RHF, `CCSD::calc_energy` and `CC2::calc_energy` solve the closed-shell **spatial-orbital**
 amplitude equations (\(n_o^2 n_v^2\) storage) with amplitude DIIS. CC2's
 doubles residual is the `cc.cc2` branch of `rccsd.update_amps` (full
-singles; \(T_2\) at most linear in \(T_2\)). The EOM amplitude
-solves use the **spin-orbital** Gauss–Stanton kernel (Stanton et al. 1991;
-Gauss & Stanton 1995 Table III; occupied spin-orbitals α then β over spatial
-occupied MOs, virtuals likewise). For H₂O / STO-3G the two kernels, and DIIS and
-plain Jacobi, agree within 1e-9 Ha.
+singles; \(T_2\) at most linear in \(T_2\)). Restricted [EOM-EE-CCSD](scf-eom-cc.md#eom-ee-ccsd)
+uses the same spatial amplitudes and integrals to compute singlet excitations.
+EOM-CC2 and spin-flip CCSD use spin-orbital intermediates (Gauss & Stanton
+1995, Table III).
 
 For a standalone energy with an unshifted, all-electron reference, compile
 this H₂ example as CUDA C++20 with the repository root on the include
@@ -274,7 +273,7 @@ const cpu::scf::CCSDResult ccsd =
 | `post_hf.h` | `CCSD<Method>` |
 | `ccsd.h` | Public `CCSDResult` |
 | `internal/ccsd_spatial.h` | Spatial residual / energy, one step |
-| `internal/ccsd_pack.h` | Private spin-orbital form for EOM-EE |
+| `internal/ccsd_pack.h` | Private spin-orbital form for EOM-CC2 and spin-flip CCSD |
 
 ### Validation (vs PySCF)
 
