@@ -192,10 +192,10 @@ double local_product(const Prim& a, const Prim& b, const double pp_center[3], do
 /// Each additional angular pair needs only three lookups per radial term.
 class LocalAxis
 {
-    int first_a;
-    int first_b;
-    int width;
-    std::size_t terms;
+    int first_a = 0;
+    int first_b = 0;
+    int width = 0;
+    std::size_t terms = 0;
     xt::svector<double, 64> table;
 
     [[nodiscard]] std::size_t index(int a, int b) const { return ((a - first_a) * width + b - first_b) * terms; }
@@ -213,10 +213,12 @@ class LocalAxis
         first_b = power(*b.min);
         width = power(*b.max) - first_b + 1;
         terms = count;
-        table.resize((power(*a.max) - first_a + 1) * width * terms);
+        table.resize(terms * width * (power(*a.max) - first_a + 1));
         for (int i = first_a; i <= power(*a.max); ++i)
+        {
             for (int j = first_b; j <= power(*b.max); ++j)
                 local_moments(i, j, qa, qb, qd, variance, norm, {table.data() + index(i, j), terms});
+        }
     }
 };
 } // namespace
@@ -253,6 +255,7 @@ void gth_local_sr_block(std::span<const Prim> bra, std::span<const Prim> ket, co
     }
     std::size_t pos = 0;
     for (const auto& u : bra)
+    {
         for (const auto& v : ket)
         {
             const double* x = axes[0].row(u.l[0], v.l[0]);
@@ -263,6 +266,7 @@ void gth_local_sr_block(std::span<const Prim> bra, std::span<const Prim> ket, co
                 total += term.weight * (x[term.x] * y[term.y] * z[term.z]);
             values[pos++] = factor * total;
         }
+    }
 }
 
 double gth_local_sr(const Prim& a, const Prim& b, const double pp_center[3], double rloc, const std::vector<double>& c)

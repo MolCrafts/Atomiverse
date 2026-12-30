@@ -175,7 +175,9 @@ TEST(Kpoints, AddLocalKContractsAngularShellsAndPhasesAtEveryWidth)
 {
     using namespace ATV::cpu::gpw::internal;
     const double L[3] = {20, 20, 20};
-    const GridPrimitive s{1}, xx{1, {}, {2, 0, 0}}, yy{1, {}, {0, 2, 0}, -2};
+    const GridPrimitive s{1};
+    const GridPrimitive xx{1, {}, {2, 0, 0}};
+    const GridPrimitive yy{1, {}, {0, 2, 0}, -2};
     const GridPrimitive shifted{1, {20, 0, 0}, {0, 2, 0}};
     GpwAtom atom;
     atom.rloc = 0.5;

@@ -749,11 +749,15 @@ void add_local_k(std::vector<CplxMatrix>& matrices, const std::vector<GridBasisF
             blocks.emplace_back(local, i, end);
             i = end;
         }
-#pragma omp parallel for schedule(dynamic)
+        // An image-rich block pair can dominate a whole row.
+#pragma omp parallel for collapse(2) schedule(dynamic, 4)
         for (std::size_t i = 0; i < blocks.size(); ++i)
         {
-            for (std::size_t j = i; j < blocks.size(); ++j)
-                blocks[i].add(blocks[j], atom, kpts, matrices);
+            for (std::size_t j = 0; j < blocks.size(); ++j)
+            {
+                if (i <= j)
+                    blocks[i].add(blocks[j], atom, kpts, matrices);
+            }
         }
     }
 }
