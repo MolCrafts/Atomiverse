@@ -2,12 +2,12 @@
 // 64 atoms of 3C-SiC, Gamma, 128 bands, PBE (rounded PW92), 20/80 Ry, 64³ FFT, mixing 0.4.
 // Density tolerance 1e-9, Quantum ESPRESSO 7.6 conv_thr=1e-9 Ry, diago_full_acc, nosym, noinv,
 // lsym=false, diag_basis=false. One active thread each on AMD EPYC 9655. After one warm-up,
-// five rounds (seconds) on a shared CPU with one-minute load 127–251 on 384 logical CPUs.
+// five rounds (seconds) on a shared CPU with one-minute load 160–236 on 384 logical CPUs.
 // Each round ran both executables, the two Python calls in alternating order, then the native call.
-// pw.x + projwfc.x                                18.0337  18.6527  17.1474  19.0360  16.5953
-// atv.pw.ProjectedBands().compute(method, frame)    44.8741  29.5950  36.1229  44.0241  29.9975
-// Same Python call before the change (e873a27cf)  49.7800  58.8301  47.7140  57.0637  47.1333
-// atv_perf (native call)                          34.0371  35.3205  26.9912  27.0354  26.7412
+// pw.x + projwfc.x                                21.5792  15.6545  15.4623  13.7789  20.6961
+// atv.pw.ProjectedBands().compute(method, frame)  26.9456  32.9816  51.7755  25.9722  25.3404
+// Same Python call before the change (a214e26ae)  40.4672  36.1342  30.6070  32.9988  32.3744
+// atv_perf (native call)                          30.5618  33.9795  37.8674  46.5399  27.2536
 //
 // Elemental baseline (--variant si): 64 diamond Si, Gamma, PZ81, 15/60 Ry, 64³ FFT, 128 bands, mixing 0.4.
 // atv_perf run --case pw.projected-bands-cpu --size 2 --threads 1 --warmup 0 --repeats 1
