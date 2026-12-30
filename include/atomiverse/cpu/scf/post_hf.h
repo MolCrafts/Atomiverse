@@ -612,8 +612,8 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     ///         excludes triples. At least one occupied orbital must remain.
     CCSDTResult ccsd_t(Frame& frame);
 
-    /// @brief Nuclear forces on E_HF + E_CCSD [eV/Å], by central differences
-    ///        of the total energy over 1e-4 Bohr.
+    /// @brief Nuclear forces by central differences of CCSD over 1e-4 Bohr
+    ///        or analytic CCSD(T) response on canonical Cartesian molecular RHF.
     ///
     /// Every displaced energy has the basis, the charge and the settings of
     /// the reference and of this object. The SCF tolerance is at most 1e-12 Ha
@@ -621,11 +621,12 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     /// at least 200 and 100, because the difference divides the energy error by
     /// the step.
     /// @param frame Geometry; forces written to fx/fy/fz, energy to meta [eV].
-    /// @return Forces [eV/Å] and total CCSD energy [eV].
+    /// @param triples Include the perturbative triples correction in both energy and forces.
+    /// @return Forces [eV/Å] and total energy [eV].
     /// @throws std::invalid_argument for anything but RHF, for density
     ///         fitting, frozen orbitals, point charges, a continuum solvent, a
     ///         MOM reference, and Car–Parrinello or XL-BOMD propagation.
-    GradientResult calc_forces(Frame& frame);
+    GradientResult calc_forces(Frame& frame, bool triples = false);
 
     /// @brief Vertical singlets from fresh molecular all-electron RHF and CCSD with exact integrals.
     /// @param frame Geometry in run units. Receives the neutral CCSD total on success.
@@ -711,8 +712,11 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     CCSDResult walk_amplitudes(Frame& frame, Write write, const PriorEnergy& prior, int cap, double* packed = nullptr);
     /// @brief Read the cycle the criterion accepted and write energy if asked.
     CCSDResult finish(Frame& frame, int executed, int cap, Write write, const PriorEnergy& prior);
-    /// @brief Reference SCF plus finite-difference forces.
-    GradientResult compute_forces(Frame& frame, Write write, cpu::Context* nested);
+    GradientResult triples_gradient_(Frame& frame, const PriorEnergy& prior)
+        requires std::is_same_v<Method, RHF>;
+
+    /// @brief Reference SCF and correlated forces.
+    GradientResult compute_forces(Frame& frame, Write write, cpu::Context* nested, bool triples = false);
     /// @brief Energy derivatives over the nuclear coordinates by central differences.
     /// @param frame Geometry [Å].
     /// @return dE/dR [Hartree/Bohr], one row per atom.

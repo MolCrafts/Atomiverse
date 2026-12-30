@@ -411,3 +411,4 @@ potentials.bond-harmonic-shift,force-fields/shifted-harmonic-bonds-with-optional
 potentials.bond-harmonic-shift-cut,force-fields/shifted-harmonic-bonds-with-optional-truncation
 semiempirical.dftb3-kmesh,semiempirical/multi-k-periodic-dftb3
 potentials.improper-inversion-harmonic,force-fields/harmonic-inversion-improper
+scf.ccsd-t-gradient,post-hf/ccsd-t-gradient-ccsd-hessian

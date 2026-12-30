@@ -399,3 +399,4 @@ scf.ip-adc2-density,cpu,"22 parallel waters 4 Angstrom apart, Cartesian STO-3G, 
 component.bond.harmonic-shift,cpu,"46,656 atoms, 34,992 mixed periodic chain bonds, uncut, 2000 steps",1,AMD EPYC 9655 96-Core Processor,0.381888,LAMMPS 22 Jul 2025 Update 4,0.49236,1.29,980d6733f,2026-12-30
 semiempirical.dftb3-kmesh,cpu,"384 C diamond, folded 3×1×1, SCC 1e-10, forces",1,AMD EPYC 9655 96-Core Processor,29.5709,DFTB+ 26.1,57.8204,1.96,55ae0a421,2026-12-30
 component.improper.inversion-harmonic,cpu,"46,656 beads, 22,032 inversions, 300 kernel calls",1,AMD EPYC 9655 96-Core Processor,0.201062,LAMMPS 22 Jul 2025 Update 4,1.58184,7.87,e9e0052a4,2026-12-30
+scf.ccsd-t-gradient,cpu,"9 waters, 27 atoms, 63 AOs, STO-3G",1,AMD EPYC 9655 96-Core Processor,23.5461,PySCF 2.15.1,56.2724,2.39,62ca312a2,2026-12-30

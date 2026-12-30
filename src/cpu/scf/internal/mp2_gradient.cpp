@@ -26,6 +26,7 @@
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
 #include "atomiverse/cpu/scf/internal/mp2_density.h"
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
+#include "atomiverse/cpu/scf/internal/restricted_gradient.h"
 #include "atomiverse/cpu/scf/internal/rys_eri_derivatives.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/internal/spin_orbital_eri.h"
@@ -354,7 +355,6 @@ GradientResult mp2_analytic_forces(const Frame& frame, const internal::IntegralV
     const int n = static_cast<int>(o.C.shape(0));
     const int nocc = o.nocc;
     const int nvir = o.nvir;
-    const int natm = frame.nlocal();
     if (nvir <= 0)
         throw std::invalid_argument("mp2_analytic_forces: no virtual orbitals (n_virt=0)");
     if (n != pack.n_basis)
@@ -383,13 +383,25 @@ GradientResult mp2_analytic_forces(const Frame& frame, const internal::IntegralV
     const CorrelationBlocks blocks = restricted_correlation(t2);
     const auto Gamma = mp2_pair_density(t2, o.Co, o.Cv);
 
+    return restricted_gradient(frame, pack, det, o, unrelaxed_density(blocks.oo, blocks.vv, 1.0), Gamma,
+                               e_scf_ha + e_corr_ha);
+}
+
+GradientResult restricted_gradient(const Frame& frame, const IntegralView& pack, const SlaterDeterminant& det,
+                                   const SpinOrbitals& o, RealMatrix dm1mo, const xt::xtensor<double, 4>& Gamma,
+                                   double total_ha)
+{
+    const int natm = frame.nlocal();
+    const int n = pack.n_basis;
+    const int nocc = o.nocc;
+    const int nvir = o.nvir;
+    const auto& eri = pack.ERI;
     const RealMatrix Imat = pair_lagrangian(eri, Gamma);
     xt::xtensor<double, 2> de = xt::zeros<double>({natm, 3});
     const RealMatrix P_hf = det.density_total();
 
     const IntegralDerivPack dpack{pack};
 
-    RealMatrix dm1mo = unrelaxed_density(blocks.oo, blocks.vv, 1.0);
     RealMatrix Imat_mo = lagrangian_mo(Imat, pack.S, o.C);
     const RealMatrix vhf = g_contraction(eri, o.to_ao(dm1mo)) * 2.0;
     const RealMatrix Xvo = rotation_gradient(o, vhf, Imat_mo);
@@ -432,7 +444,7 @@ GradientResult mp2_analytic_forces(const Frame& frame, const internal::IntegralV
         }
     }
 
-    return GradientResult{FromHartreeBohr{}, de, e_scf_ha + e_corr_ha};
+    return GradientResult{FromHartreeBohr{}, de, total_ha};
 }
 
 namespace

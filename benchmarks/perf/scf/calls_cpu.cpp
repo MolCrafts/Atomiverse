@@ -1259,6 +1259,20 @@ ATV_CALL("ccsd-t", waters, 4, {
     auto hf = rhf();
     return CCSD{hf}.ccsd_t(frame).e_tot;
 });
+// Nine waters 4 Å apart (27 atoms, 63 STO-3G AOs), fresh RHF, CCSD(T) energy and analytic forces.
+// atv_perf run --case scf.ccsd-t-gradient-cpu --size 9 --threads 1 --warmup 0 --repeats 1
+// AMD EPYC 9655, one busy thread each, best of five alternating trials after warm-up.
+// Native 23.5461 s, Python calc_forces(triples=True) 23.3247 s, PySCF 2.15.1 (async_io=False) 56.2724 s.
+ATV_CALL("ccsd-t-gradient", waters, 4, {
+    auto hf = rhf();
+    hf.set_init_guess(InitGuess::Hcore);
+    hf.set_convergence(1e-12, 1e-10);
+    hf.set_diis(8, 1);
+    hf.set_damping(0.);
+    CCSD method{hf};
+    method.set_convergence(1e-10);
+    return magnitude(method.calc_forces(frame, true).forces);
+});
 ATV_CALL("fci", waters, 1, {
     auto hf = rhf();
     return FCI{hf}.calc_energy(frame).e_fci;

@@ -27,6 +27,7 @@
 #include "atomiverse/cpu/scf/internal/ccsd_lambda.h"
 #include "atomiverse/cpu/scf/internal/ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/ccsd_spatial.h"
+#include "atomiverse/cpu/scf/internal/ccsd_t_gradient.h"
 #include "atomiverse/cpu/scf/internal/cvs_eom_ip.h"
 #include "atomiverse/cpu/scf/internal/dispersion.h"
 #include "atomiverse/cpu/scf/internal/eom_cc2_pack.h"
@@ -1315,6 +1316,24 @@ struct CCSD<Method>::Loop
     AmpStage check;
     AmplitudeConverged<Cycle> criterion;
 
+    CCSDDensityResult density(Frame& frame, const CCSD& method, const xt::xtensor<double, 2>& coefficients,
+                              const internal::TriplesResponse* response)
+        requires std::is_same_v<Method, RHF>
+    {
+        cycle->diis.reset();
+        internal::CcsdLambda left(*cycle, response);
+        double norm = 0;
+        if (!cycle->trivial)
+        {
+            LambdaUpdate stage(left, *cycle, method.diis_history());
+            AmplitudeConverged test(method, "ccsd_lambda", cycle);
+            norm = LambdaIteration{}.solve(frame, stage, test, method.max_iter());
+        }
+        auto result = left.density(coefficients, method.frozen_);
+        result.lambda_residual = norm;
+        return result;
+    }
+
     explicit Loop(const internal::AmplitudeIteration& controls)
         : update(&cycle, controls, AmpStage::Kind::Update, "ccsd", "cpu::scf::CCSD"),
           mix(&cycle, controls, AmpStage::Kind::Mix, "ccsd", "cpu::scf::CCSD"),
@@ -1505,19 +1524,8 @@ CCSDDensityResult CCSD<Method>::calc_density(Frame& frame)
     typename Loop::Hold hold(*this, mf.integral_view_(), mf.determinant(), mf.energy());
     double t_norm = 0;
     walk_amplitudes(frame, Write::None, prior, max_iter(), &t_norm);
-    auto& right = *loop_->cycle;
-    right.diis.reset();
-    internal::CcsdLambda left(right);
-    double lambda_norm = 0;
-    if (!right.trivial)
-    {
-        LambdaUpdate update(left, right, diis_history());
-        AmplitudeConverged criterion(*this, "ccsd_lambda", loop_->cycle);
-        lambda_norm = LambdaIteration{}.solve(frame, update, criterion, max_iter());
-    }
-    auto result = left.density(mf.determinant().coefficients(SlaterDeterminant::Spin::alpha), frozen_);
+    auto result = loop_->density(frame, *this, mf.determinant().coefficients(SlaterDeterminant::Spin::alpha), nullptr);
     result.t_residual = t_norm;
-    result.lambda_residual = lambda_norm;
     store_energy(frame, result.e_tot * units::kHartreeInEv, Write::Overwrite, prior);
     return result;
 }
@@ -1595,7 +1603,47 @@ xt::xtensor<double, 2> CCSD<Method>::differentiate_(const Frame& frame) const
 }
 
 template <typename Method>
-GradientResult CCSD<Method>::compute_forces(Frame& frame, Write write, cpu::Context* nested)
+GradientResult CCSD<Method>::triples_gradient_(Frame& frame, const PriorEnergy& prior)
+    requires std::is_same_v<Method, RHF>
+{
+    auto& mf = *mf_;
+    if (mf.periodic() || mf.coulomb() != Coulomb::Direct || !mf.ecp().empty() || mf.x2c() || mf.level_shift() != 0 ||
+        mf.dispersion() || mf.external_field() != std::array<double, 3>{} || !mf.ghost_atoms().empty() ||
+        mf.exact_exchange().value_or(1.) != 1.)
+    {
+        throw std::invalid_argument(
+            "CCSD(T) forces require canonical isolated all-electron molecular RHF with exact integrals");
+    }
+    drive_converged(mf, static_cast<const Frame&>(frame), nullptr, "CCSD(T) forces");
+    if (mf.integral_view_().spherical())
+        throw std::invalid_argument("CCSD(T) forces require Cartesian basis functions");
+    const auto& det = mf.determinant();
+    using Spin = SlaterDeterminant::Spin;
+    const auto& occ = det.occupations(Spin::alpha);
+    for (std::size_t i = 0; i < occ.size(); ++i)
+    {
+        if (occ(i) != (i < static_cast<std::size_t>(det.n_electrons(Spin::alpha)) ? 1. : 0.))
+            throw std::invalid_argument("CCSD(T) forces require integer Aufbau occupations");
+    }
+    mf.materialize_eri_();
+    typename Loop::Hold hold(*this, mf.integral_view_(), det, mf.energy());
+    double norm = 0;
+    const auto cc = walk_amplitudes(frame, Write::None, prior, max_iter(), &norm);
+    if (loop_->cycle->trivial)
+    {
+        mf.compute_gradient_(frame, true);
+        return mf.last_grad_;
+    }
+    internal::TriplesResponse response;
+    const double correction = loop_->cycle->triples(&response);
+    const auto n = occ.size();
+    auto density = loop_->density(frame, *this, xt::eye<double>(n), &response);
+    return internal::ccsd_t_gradient(frame, mf.integral_view_(), det, std::move(density), response,
+                                     cc.e_tot + correction);
+}
+
+template <typename Method>
+GradientResult CCSD<Method>::compute_forces(Frame& frame, Write write, cpu::Context* nested, bool triples)
 {
     if (pno_threshold_)
         throw std::invalid_argument("PNO-CCSD supports ground-state energies only");
@@ -1626,13 +1674,20 @@ GradientResult CCSD<Method>::compute_forces(Frame& frame, Write write, cpu::Cont
                                     "orbital propagator");
     }
     const PriorEnergy prior = capture(frame);
-    drive_converged(mf, frame, nullptr, "CCSD::calc_forces");
-    mf.materialize_eri_();
-    const CCSDResult ccsd = solve_amplitudes(frame, Write::None, prior, max_iter(), nested);
     GradientResult gr;
     if constexpr (std::is_same_v<Method, RHF>)
     {
-        gr = GradientResult{FromHartreeBohr{}, differentiate_(frame), ccsd.e_tot};
+        if (triples)
+        {
+            gr = triples_gradient_(frame, prior);
+        }
+        else
+        {
+            drive_converged(mf, frame, nullptr, "CCSD::calc_forces");
+            mf.materialize_eri_();
+            const CCSDResult ccsd = solve_amplitudes(frame, Write::None, prior, max_iter(), nested);
+            gr = GradientResult{FromHartreeBohr{}, differentiate_(frame), ccsd.e_tot};
+        }
     }
     else
     {
@@ -1663,11 +1718,11 @@ GradientResult CCSD<Method>::compute_forces(Frame& frame, Write write, cpu::Cont
 }
 
 template <typename Method>
-GradientResult CCSD<Method>::calc_forces(Frame& frame)
+GradientResult CCSD<Method>::calc_forces(Frame& frame, bool triples)
 {
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return calc_forces(native); });
-    return compute_forces(frame, Write::Overwrite, nullptr);
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return calc_forces(native, triples); });
+    return compute_forces(frame, Write::Overwrite, nullptr, triples);
 }
 
 template <typename Method>
