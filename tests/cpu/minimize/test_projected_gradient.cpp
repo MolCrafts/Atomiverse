@@ -1,6 +1,7 @@
 #include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/core/iteration_status.h"
 #include "atomiverse/cpu/minimize/projected_gradient.h"
+#include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
 #include <numbers>
@@ -335,7 +336,29 @@ TEST_F(ProjectedGradient, LaunchSeparatesCoupledReactionsFromTangentTranslation)
     EXPECT_NEAR(f.meta.get(kStress)[3], -1, 1e-12);
 }
 
-TEST_F(ProjectedGradient, BuildProjectsMixedRowsAndLaunchRollsBackFailedBendTrial)
+TEST_F(ProjectedGradient, BuildProjectsBondAndBendSharingMobileVertex)
+{
+    // A=(4.0625,1) and C=(6,0) are fixed. B starts at (4.125,0), with BC too short and ABC obtuse.
+    f.span(kAtom_x)[0] = 4.0625;
+    f.span(kAtom_y)[0] = 1;
+    f.span(kAtom_x)[1] = 4.125;
+    f.span(kAtom_x)[2] = 6;
+    f.add_angle(1, 4, 7, 1);
+    f.add_bond(4, 7, 2);
+    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    f.span(minimizer::kAtomFixed)[0] = f.span(minimizer::kAtomFixed)[2] = 1;
+    Method mixed({{2, 2}}, 0.1, 0.2, 1e-12, 32, 1, {{1, kRightAngle}});
+    mixed.build({ctx, f});
+
+    const auto x = f.span(kAtom_x);
+    const auto y = f.span(kAtom_y);
+    const Vec3 ba{x[0] - x[1], y[0] - y[1], 0};
+    const Vec3 bc{x[2] - x[1], y[2] - y[1], 0};
+    EXPECT_NEAR(bc.norm(), 2, 1e-12);
+    EXPECT_NEAR(std::atan2(ba.cross(bc).norm(), ba.dot(bc)), kRightAngle, 1e-12);
+}
+
+TEST_F(ProjectedGradient, LaunchRollsBackRejectedAnchoredBendTrial)
 {
     // Anchor B and C at distance 2. Projection puts A directly above B.
     f.span(kAtom_x)[0] = 4.125;
@@ -347,16 +370,21 @@ TEST_F(ProjectedGradient, BuildProjectsMixedRowsAndLaunchRollsBackFailedBendTria
     f.span(minimizer::kAtomFixed)[1] = f.span(minimizer::kAtomFixed)[2] = 1;
     Method mixed({{2, 2}}, 0.1, 0.2, 1e-12, 32, 1, {{1, kRightAngle}});
     mixed.build({ctx, f});
-    EXPECT_NEAR(f.span(kAtom_x)[0], 4, 1e-12);
     const double y = f.span(kAtom_y)[0];
     f.span(kAtom_fy)[0] = 1;
     f.meta.get(kEnergyAngle) = 0.125;
     mixed.launch({ctx, f, slot_of(minimizer::Phase::convergence_check), 0});
+    int evaluations = 0;
     ctx.opt.reeval_forces = [&](bool) {
+        ++evaluations;
+        EXPECT_TRUE(ctx.exec.trial_evaluation);
+        EXPECT_GT(f.span(kAtom_y)[0], y);
         f.meta.get(kEnergyAngle) = f.meta.get(kEnergy) = 1;
         f.span(kAtom_fy)[0] = 0;
     };
     mixed.launch({ctx, f, slot_of(minimizer::Phase::line_search), 0});
+    EXPECT_EQ(evaluations, 1);
+    EXPECT_NEAR(f.span(kAtom_x)[0], 4, 1e-12);
     EXPECT_DOUBLE_EQ(f.span(kAtom_y)[0], y);
     EXPECT_DOUBLE_EQ(f.span(kAtom_fy)[0], 1);
     EXPECT_DOUBLE_EQ(f.meta.get(kEnergyAngle), 0.125);

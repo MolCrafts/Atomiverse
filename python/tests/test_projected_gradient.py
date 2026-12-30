@@ -15,6 +15,40 @@ import atomiverse as atv
 RIGHT = math.pi / 2
 
 
+@pytest.mark.parametrize(
+    "component, settings",
+    [
+        (
+            atv.minimizer.ProjectedGradient,
+            {
+                "targets": {2: 2.0},
+                "angle_targets": {1: RIGHT},
+                "scale": 0.3,
+                "max_step": 0.4,
+                "tolerance": 1e-9,
+                "projections": 8,
+                "trials": 5,
+            },
+        ),
+        (atv.minimizer.DistanceConverged, {"force": 1e-7, "tolerance": 1e-8}),
+    ],
+)
+def test_constructor_exposes_read_only_settings(component, settings):
+    instance = component(**settings)
+    for name, value in settings.items():
+        assert getattr(instance, name) == value
+        with pytest.raises(AttributeError):
+            setattr(instance, name, value)
+
+
+def test_target_maps_are_independent_copies():
+    step = atv.minimizer.ProjectedGradient({2: 2.0}, angle_targets={1: RIGHT})
+    step.targets.clear()
+    step.angle_targets[1] = 0.5
+    assert step.targets == {2: 2.0}
+    assert step.angle_targets == {1: RIGHT}
+
+
 @pytest.mark.parametrize("target", [0, -1, math.pi, math.inf, math.nan])
 def test_constructor_rejects_invalid_bends(target):
     with pytest.raises(ValueError, match="radians"):

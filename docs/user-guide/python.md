@@ -2564,14 +2564,22 @@ frame["angles"] = angles
 
 right = math.pi / 2
 opt = atv.minimizer.Minimize(units="metal", device="cpu")
-opt.set_optimizer(atv.minimizer.ProjectedGradient(angle_targets={1: right}))
-opt.add_criterion(atv.minimizer.DistanceConverged(force=1e-10, tolerance=1e-12))
+step = atv.minimizer.ProjectedGradient(angle_targets={1: right})
+stop = atv.minimizer.DistanceConverged(force=1e-10, tolerance=step.tolerance)
+assert step.angle_targets[1] == right
+opt.set_optimizer(step)
+opt.add_criterion(stop)
 opt.set_evaluator(atv.potentials.bond.Harmonic([0, 2, 2], [0, 1, 2]))
 opt.set_evaluator(atv.potentials.angle.Harmonic([0, 1], [0, right - 0.25]))
 result = opt.run(frame, 500)
 assert result.converged
 assert math.isclose(frame.meta["energy"], 1 / 16, rel_tol=1e-8)
 ```
+
+Both objects expose their constructor arguments as read-only properties.
+For example, inspect `step.max_step` for the displacement limit before
+projection and `stop.force` for the projected force threshold. The
+`targets` and `angle_targets` dictionaries are copies.
 
 To hold the second bond too, pass `targets={2: 2.0}` alongside
 `angle_targets`. Each key selects all rows of that topology type. Supply

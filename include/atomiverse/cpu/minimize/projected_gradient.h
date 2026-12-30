@@ -31,6 +31,29 @@ class ProjectedGradient final : public Optimizer
     explicit ProjectedGradient(std::map<int, double> targets, double scale = 0.1, double max_step = 0.2,
                                double tolerance = 1e-12, int projections = 32, int trials = 32,
                                std::map<int, double> angle_targets = {});
+
+    /// @brief Bond length constraints.
+    /// @return Target length by bond type [run length].
+    [[nodiscard]] const std::map<int, double>& targets() const { return targets_; }
+    /// @brief Bend constraints.
+    /// @return Interior angle by angle type [rad].
+    [[nodiscard]] const std::map<int, double>& angle_targets() const { return angle_targets_; }
+    /// @brief Initial descent scale.
+    /// @return Displacement per unit force [length/force].
+    [[nodiscard]] double scale() const { return scale_; }
+    /// @brief Trial step bound.
+    /// @return Maximum displacement per atom before projection [length].
+    [[nodiscard]] double max_step() const { return cap_; }
+    /// @brief Projection accuracy.
+    /// @return Maximum fractional length error and absolute angle error [rad].
+    [[nodiscard]] double tolerance() const { return tol_; }
+    /// @brief Projection budget.
+    /// @return Maximum Newton corrections per component.
+    [[nodiscard]] int projections() const { return projections_; }
+    /// @brief Line search budget.
+    /// @return Maximum backtracking trials per step.
+    [[nodiscard]] int trials() const { return trials_; }
+
     /// @brief Component identifier.
     /// @return Stable driver name.
     [[nodiscard]] std::string name() const override { return "projected_gradient"; }
@@ -105,6 +128,14 @@ class DistanceConverged final : public Criterion
     /// @param force Maximum atomic projected force norm [force].
     /// @param tolerance Maximum fractional distance error and absolute angle error [rad].
     explicit DistanceConverged(double force, double tolerance = 1e-12);
+
+    /// @brief Stationarity threshold.
+    /// @return Maximum projected force norm per mobile atom [force].
+    [[nodiscard]] double force() const { return thresholds_.force; }
+    /// @brief Feasibility threshold.
+    /// @return Maximum fractional length error and absolute angle error [rad].
+    [[nodiscard]] double tolerance() const { return thresholds_.tolerance; }
+
     /// @brief Convergence requirement.
     /// @return True.
     [[nodiscard]] bool contributes_to_convergence() const override { return true; }

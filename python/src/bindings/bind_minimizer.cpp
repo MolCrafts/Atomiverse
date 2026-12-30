@@ -616,17 +616,29 @@ void bind_minimizer(nb::module_& m)
         .value("end_of_step", minimizer::Phase::end_of_step);
 
     using Targets = std::map<int, double>;
-    nb::class_<cpu::minimizer::ProjectedGradient>(
-        m, "ProjectedGradient",
-        "Constrain Frame bonds by type in run length units and angles by type in radians. "
-        "Use DistanceConverged with a fixed cell on one CPU rank.")
+    using cpu::minimizer::DistanceConverged;
+    using cpu::minimizer::ProjectedGradient;
+    nb::class_<ProjectedGradient>(m, "ProjectedGradient",
+                                  "Constrain Frame bonds by type in run length units and angles by type in radians. "
+                                  "Use DistanceConverged with a fixed cell on one CPU rank.")
         .def(nb::init<Targets, double, double, double, int, int, Targets>(), nb::arg("targets") = Targets{},
              nb::arg("scale") = 0.1, nb::arg("max_step") = 0.2, nb::arg("tolerance") = 1e-12,
-             nb::arg("projections") = 32, nb::arg("trials") = 32, nb::kw_only(), nb::arg("angle_targets") = Targets{});
-    nb::class_<cpu::minimizer::DistanceConverged>(m, "DistanceConverged",
-                                                  "Require maximum projected atomic force and maximum constraint error "
-                                                  "(fractional length or absolute radians) within their bounds.")
-        .def(nb::init<double, double>(), nb::arg("force") = 1e-10, nb::arg("tolerance") = 1e-12);
+             nb::arg("projections") = 32, nb::arg("trials") = 32, nb::kw_only(), nb::arg("angle_targets") = Targets{})
+        .def_prop_ro("targets", &ProjectedGradient::targets, "Copy of the bond lengths by type in run units.")
+        .def_prop_ro("angle_targets", &ProjectedGradient::angle_targets, "Copy of the angles by type in radians.")
+        .def_prop_ro("scale", &ProjectedGradient::scale, "Initial displacement per unit force.")
+        .def_prop_ro("max_step", &ProjectedGradient::max_step, "Maximum displacement per atom before projection.")
+        .def_prop_ro("tolerance", &ProjectedGradient::tolerance,
+                     "Projection limit on fractional length and radian errors.")
+        .def_prop_ro("projections", &ProjectedGradient::projections, "Maximum Newton corrections per component.")
+        .def_prop_ro("trials", &ProjectedGradient::trials, "Maximum backtracking trials per step.");
+    nb::class_<DistanceConverged>(m, "DistanceConverged",
+                                  "Require maximum projected atomic force and maximum constraint error "
+                                  "(fractional length or absolute radians) within their bounds.")
+        .def(nb::init<double, double>(), nb::arg("force") = 1e-10, nb::arg("tolerance") = 1e-12)
+        .def_prop_ro("force", &DistanceConverged::force, "Maximum projected force norm per mobile atom.")
+        .def_prop_ro("tolerance", &DistanceConverged::tolerance,
+                     "Stopping limit on fractional length and radian errors.");
 
     // ── Optimizers (the singular set_optimizer slot) ──
 
