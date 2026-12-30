@@ -8,6 +8,7 @@
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 
+#include "atomiverse/cpu/scf/internal/ccsd_t_gradient.h"
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -17,7 +18,8 @@ namespace ATV::cpu::scf::internal
 {
 using linalg::internal::gemm;
 
-CcsdLambda::CcsdLambda(const CcsdSpatialCycle& right) : t_(right), o_(right.no), v_(right.nv), n_(o_ + v_)
+CcsdLambda::CcsdLambda(const CcsdSpatialCycle& right, const TriplesResponse* response)
+    : t_(right), response_(response), o_(right.no), v_(right.nv), n_(o_ + v_)
 {
     if (t_.cc2 || o_ <= 0 || v_ < 0)
     {
@@ -470,6 +472,13 @@ double CcsdLambda::update(const Matrix& singles, const Tensor& doubles)
     rings();
     fock(singles);
     orbital_derivative();
+    if (response_)
+    {
+        // The fixed derivative of (T) uses the same inverse spin metric
+        // and preconditioner as the derivative of the CCSD Lagrangian.
+        grad_ += response_->singles;
+        dt_ += response_->doubles;
+    }
 
     // Inverse spin metric: 1/2 on singles, (2 + Pab)/3 on doubles.
     // Project onto simultaneous exchange and keep one triangle for DIIS.

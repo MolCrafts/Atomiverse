@@ -717,6 +717,15 @@ ATV_CALL("ccsd-t", waters, 4, {
     auto hf = rhf();
     return CCSD{hf}.ccsd_t(frame).e_tot;
 });
+ATV_CALL("ccsd-t-gradient", waters, 4, {
+    auto hf = rhf();
+    hf.set_convergence(1e-12, 1e-10);
+    hf.set_diis(8, 1);
+    hf.set_damping(0.);
+    CCSD method{hf};
+    method.set_convergence(1e-10);
+    return magnitude(method.calc_forces(frame, true).forces);
+});
 ATV_CALL("fci", waters, 1, {
     auto hf = rhf();
     return FCI{hf}.calc_energy(frame).e_fci;
