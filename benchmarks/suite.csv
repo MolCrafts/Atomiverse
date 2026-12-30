@@ -310,5 +310,5 @@ md.sllod-continuation,molecular-dynamics/nvt-sllod-fix-nvt-sllod-fix-deform-erat
 scf.ump2-hessian,post-hf/mp2-hessian,PySCF,--size 4 --threads 1
 md.dihedral-cosine-squared-restricted,force-fields/restricted-squared-cosine-torsion,LAMMPS,--size 36 --threads 1
 md.bond-mm3,force-fields/anharmonic-mm3-bond-stretching,LAMMPS,--size 37 --steps 500 --threads 1
-md.bond-nonlinear,force-fields/nonlinear-bond,LAMMPS,--size 37 --steps 10 --threads 1
+md.bond-nonlinear,force-fields/nonlinear-bond,LAMMPS,--size 37 --steps 500 --threads 1
 scf.ghf-direct-spinor,hartree-fock/direct-scf-spinor-ghf,PySCF,--size 8 --threads 1

@@ -39,6 +39,10 @@ class BondNonlinear final : public Bond
     /// @return The nonlinear bond style name.
     [[nodiscard]] std::string name() const override { return "nonlinear_bond"; }
 
+    /// @brief Read partner positions and tags and return forces to owners.
+    /// @return The engine halo fields.
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override { return base_fields::kEngine; }
+
     /// @brief Reserve topology and force storage.
     /// @param ctx Frame and runtime at setup.
     void build(const BuildContext& ctx) override;

@@ -1,9 +1,3 @@
-// atv_perf run --case md.bond-nonlinear-cpu --size 37 --steps 10 --threads 1 --warmup 1 --repeats 1
-// Add --json native.json --artifacts snap. Use the same 50,653 beads and 49,284 alternating bonds
-// at density 0.8, unshifted LJ cutoff 2.5, skin 0.3 and all special weights one.
-// Best of five alternating warmed batches of ten calls on one AMD EPYC 9655 thread.
-// Native Evaluate 0.136327 s, Python Evaluate.run 0.196051 s, LAMMPS 22 Jul 2025 Update 4
-// run 0 pre yes post no 0.862341 s with energy and virial requested on preloaded systems.
 #include "atomiverse/cpu/potentials/bond_nonlinear.h"
 #include "chain_melt.h"
 #include "snapshot.h"
@@ -15,7 +9,7 @@ using namespace atv_perf;
 
 ATV_PERF_CASE(s, {"md.bond-nonlinear-cpu",
                   Backend::cpu,
-                  Scope::warm_e2e,
+                  Scope::kernel,
                   "Nonlinear springs in a periodic LJ chain melt",
                   {"periodic"}})
 {
@@ -27,11 +21,12 @@ ATV_PERF_CASE(s, {"md.bond-nonlinear-cpu",
     cpu::md::MD melt;
     prepare_chain_melt(melt, frame, side);
 
+    cpu::BondNonlinear stretch{{2, 3.5}, {1., 1.125}, {1.5, 1.75}};
     cpu::Evaluate eval;
     attach_lj(eval);
-    eval.set_evaluator(cpu::BondNonlinear{{2, 3.5}, {1., 1.125}, {1.5, 1.75}});
+    eval.set_evaluator_ref(stretch);
     eval.build();
-    Timer timer(s, eval, frame, s.steps(10));
+    Timer timer(s, eval, stretch, frame, s.steps(500));
     timer.warmup();
     timer.measure();
     s.artifact("nonlinear.csv", [&](std::ostream& out) { write_snapshot(out, frame); });
