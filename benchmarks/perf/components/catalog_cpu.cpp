@@ -407,7 +407,7 @@ using namespace atv_perf::component;
 // atv_perf run --case component.bond.harmonic-shift-cpu --variant uncut --size 36 --steps 2000 --threads 1
 // 46,656 atoms, 23,328 dimers, density 0.8, Verlet dt=1e-5. Use --variant cut to truncate at rc=1.125.
 // AMD EPYC 9655, one thread each. Best of five alternating groups of five vs LAMMPS 22 Jul 2025 Update 4
-// (Bond, thermo 1, energy and virial). Uncut 0.244173 vs 0.30126 s.
+// (Bond, thermo 1, energy and virial). Uncut 0.243883 vs 0.31683 s.
 ATV_PERF_CASE(
     s, {"component.bond.harmonic-shift-cpu", Backend::cpu, Scope::kernel, "Shifted harmonic bonds", {"uncut", "cut"}})
 {
