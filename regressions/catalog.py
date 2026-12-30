@@ -1622,6 +1622,37 @@ def _pw(frame, want):
     evaluator(lambda: silicon_pw(frame.box.volume()))(frame, want)
 
 
+_TS_GRID = 32
+
+
+def _ts_cell():
+    """Displace the second sublattice by one reduced-grid interval.
+
+    Center both sites on quadrature points so a small strain does not
+    move a shell through the hard cutoff of the free-atom density.
+    """
+    cell = silicon_cell()
+    cell.xyz[1] = cell.cell @ [0.25 + 2 / _TS_GRID, 0.25, 0.25]
+    return cell
+
+
+def _pw_ts(frame, want):
+    """Keep the reciprocal basis and the Hirshfeld quadrature fixed under uniform strain."""
+
+    def make():
+        cutoff = 12 * (silicon_cell().volume / frame.box.volume()) ** (2 / 3)
+        si = atv.pw.UpfPseudopotential(str(Path(__file__).resolve().parents[1] / "tests/data/pw/Si_nlcc.upf"))
+        method = atv.pw.PW(potentials=[si], ecut_ry=cutoff, xc="PBE", dispersion=atv.pw.TS())
+        method.set_k_points(atv.pw.MonkhorstPack((2, 1, 1), gamma_centered=True, time_reversal=False))
+        method.set_grid([_TS_GRID] * 3)
+        method.set_mixing(0.25)
+        method.set_convergence(1e-10)
+        method.set_max_iter(150)
+        return method
+
+    evaluator(make)(frame, want)
+
+
 def _gapw(frame, *, pbe_xc=False):
     atoms = frame["atoms"]
     tags = np.asarray(atoms["tag"], dtype=np.int32)
@@ -2454,6 +2485,7 @@ METHODS = [
     Method("xdm-fixed-forces", water, _xdm_fixed_forces, frozenset({FORCE_SYMMETRY}), (_HF,)),
     # plane waves
     Method("pw", silicon_cell, _pw, frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
+    Method("ts", _ts_cell, _pw_ts, frozenset({FORCE, STRESS}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
     Method("gapw-augmentation", water, energy_only(_gapw), frozenset({SIZE}), ("ATV_BUILD_GPW",)),
     Method("gapw-xc", water, energy_only(lambda f: _gapw(f, pbe_xc=True)), frozenset({SIZE}), ("ATV_BUILD_GPW",)),
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),

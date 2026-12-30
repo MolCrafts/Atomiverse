@@ -83,6 +83,7 @@ pw.mlwf,dft/mlwf,Quantum ESPRESSO,
 pw.nlcc,dft/nlcc-nc-core-correction,Quantum ESPRESSO,
 pw.si-supercell,dft/plane-wave-dft,Quantum ESPRESSO,
 pw.si-ts,dft/periodic-dispersion,Quantum ESPRESSO,
+pw.si-ts-kpoints,dft/periodic-dispersion,Quantum ESPRESSO,--variant tetragonal --size 2 --threads 24
 pw.si2-bands-dos,dft/bands-dos-post-process,Quantum ESPRESSO,
 sampling.cbmc,sampling/cbmc-fixed-endpoint-cbmc,OpenMM,
 sampling.fep,sampling/fep-same-soft-core-path,OpenMM,

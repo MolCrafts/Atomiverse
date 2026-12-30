@@ -99,6 +99,7 @@ pw.nlcc,cpu,16 atoms,,,,Quantum ESPRESSO 7.6,,1.11,,2026-12-27
 pw.si-supercell,cpu,,,,,Quantum ESPRESSO,,1.29,,2026-12-27
 pw.si-ts,cpu,,,,,Quantum ESPRESSO,,12.11,,2026-12-27
 pw.si-ts,cuda,,,,,Quantum ESPRESSO,,34.27,,2026-12-27
+pw.si-ts-kpoints,cpu,"32 displaced diamond Si, tetragonal PBE TS, compact atomic profile, 2x1x1, 64 bands, 12/48 Ry, 72x72x96 FFT",24,AMD EPYC 9655 96-Core Processor,48.7972,Quantum ESPRESSO 7.6,53.4094,1.09,82aad80a1,2026-12-30
 pw.si2-bands-dos,cpu,,8,,,Quantum ESPRESSO 7.6,,3.83,,2026-12-27
 sampling.cbmc,cpu,,,,,OpenMM,,3.24,,2026-12-27
 sampling.fep,cpu,"46,656 sites",,,,OpenMM,,4.67,,2026-12-27
