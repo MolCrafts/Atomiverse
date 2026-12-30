@@ -1,4 +1,4 @@
-"""Restricted integer occupations in molecular GFN2 at zero temperature."""
+"""Integer occupations in molecular GFN2 at zero temperature."""
 
 import molpy
 import numpy as np
@@ -99,3 +99,20 @@ def test_gfn2_no_paired_orbitals():
     forces = method.calc_forces(frame)
     np.testing.assert_allclose(method.last_charges(), [0.5, 0.5], atol=1e-10, rtol=0)
     np.testing.assert_allclose(forces[0], -forces[1], atol=1e-10, rtol=0)
+
+
+def test_gfn2_spin_scale():
+    assert atv.semiempirical.GFN2().spin_scale == 0.0
+    method = atv.semiempirical.GFN2(multiplicity=3, spin_scale=1.0)
+    assert method.spin_scale == 1.0
+    with pytest.raises(AttributeError):
+        method.spin_scale = 0.5
+    with pytest.raises(ValueError, match="spin_scale"):
+        atv.semiempirical.GFN2(boundary=atv.semiempirical.DftbBoundary.lattice, spin_scale=1.0)
+    frame = _frame([8, 8], [[0, 0, 0], [1.31, 0.19, 0.14]])
+    forces = method.calc_forces(frame)
+    assert forces.shape == (2, 3)
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")]))
+    np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
+    # GFN2.CalcForcesMatchesSpinPolarizedMolecules pins this energy in eV.
+    assert frame.meta["energy"] == pytest.approx(-215.3911930026614, abs=1e-4, rel=0)

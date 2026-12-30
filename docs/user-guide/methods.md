@@ -808,8 +808,9 @@ PM3, DFTB0, GFN0 and GFN1.
   in the same units. For the [GFN1 orbital spectrum](../tutorial/methods/semiempirical-gfn1-xtb.md#open-shells),
   call `last_orbital_energies()` and `last_homo_lumo_gap()` after evaluation.
   Both use eV even when the Frame uses another energy unit.
-  GFN2 also accepts fluorine, phosphorus and sulfur. It uses common spatial
-  orbitals with integer occupations at 0 K. The default is an isolated singlet.
+  GFN2 also accepts fluorine, phosphorus and sulfur. At 0 K the default is an isolated
+  singlet with common spatial orbitals. For separate alpha and beta orbitals
+  on a molecule, pass `spin_scale=1.0`. A lattice requires the default zero scale.
   Choose `atv.semiempirical.GFN2(multiplicity=2)` for a doublet or
   `multiplicity=3` for a triplet, as in the
   [methyl radical example](../tutorial/methods/semiempirical-gfn2-xtb.md#open-shell-molecules). See the [phosphine sulfide example](../tutorial/methods/semiempirical-gfn2-xtb.md#single-point-with-forces)

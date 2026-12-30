@@ -140,6 +140,13 @@ The total energy is about −96.92237 eV. For triplet O₂ use
 `multiplicity=3` with the oxygen geometry. The 12 valence electrons
 fill five pairs and two singly occupied orbitals.
 
+For a spin-polarized doublet, replace the constructor in the methyl example
+with `atv.semiempirical.GFN2(multiplicity=2, spin_scale=1.0)`. Four alpha
+and three beta orbitals relax separately. The energy becomes −97.30786 eV.
+The read-only `spin_scale` is a finite dimensionless multiplier. Zero
+(the default) shares spatial orbitals and is required for periodic cells.
+In C++ use `GFN2{0, 2, DftbBoundary::cluster, 1.0}` in `ATV::cpu::semiempirical`.
+
 ## Periodic stress
 
 Choose `DftbBoundary.lattice` explicitly for a neutral singlet cell
@@ -207,7 +214,7 @@ in the SCC potential and the three edge derivatives of each neutral triple.
 ## Method
 
 **GFN2-xTB energy** (Bannwarth et al., *J. Chem. Theory Comput.* **15**, 1652
-(2019), DOI 10.1021/acs.jctc.8b01176) — restricted molecular SCC:
+(2019), DOI 10.1021/acs.jctc.8b01176) — molecular SCC at zero spin scale:
 
 \[
 E = \operatorname{Tr}(P H^{0})
@@ -241,11 +248,39 @@ D4 + AES. The tables are in `basis_data/gfn2_xtb_tables.h`. Unsupported
 `get_hamiltonian` scales \(k_{s}=1.85\), \(k_{p}=2.23\),
 \(w_{\mathrm{exp}}=0.5\)). At 0 K the molecular charge is subtracted
 from the reference valence population to obtain \(N\). For multiplicity
-\(M=2S+1\), set \(u=M-1\) and \(b=(N-u)/2\). In order of increasing
+\(M=2S+1\), set \(u=M-1\) and \(b=(N-u)/2\). At zero spin scale, in order of increasing
 energy, the first \(b\) spatial orbitals have weight 2, the next \(u\)
 have weight 1 and the rest have weight 0. Both spins share one Hamiltonian.
 These weights \(f_i\) enter both \(P=\sum_i f_i c_i c_i^\top\) and the Pulay
 term through \(W=\sum_i f_i \varepsilon_i c_i c_i^\top\).
+
+### Collinear spin polarization
+
+For nonzero \(\lambda=\)`spin_scale`, occupy the lowest \(b+u\) alpha and
+\(b\) beta orbitals with unit weights. Only the sum of the two densities
+enters the ordinary GFN2 terms. Following [Moradi et al., Eqs. 2–3](https://arxiv.org/abs/2405.05761),
+form the shell populations from \(D=P_\alpha-P_\beta\),
+
+\[
+m_i=\sum_{\mu\in i,\nu}D_{\mu\nu} S_{\mu\nu},\quad
+v_A=\lambda W_A m_A,\qquad E_{\rm spin}=\tfrac12\sum_A m_A^\top v_A .
+\]
+
+The on-site matrices \(W_A\) in Hartree couple s, p and, where present, d
+shells. The contraction costs linear work in the atom count. Symmetrizing
+the density derivative adds \(\pm S_{\mu\nu}(v_i+v_j)/2\) to the common
+Fock matrix. Both channels reuse one overlap factorization. A pair counted
+once adds \(D_{\mu\nu}(v_i+v_j)\partial S_{\mu\nu}\) to the gradient and
+both occupied spectra contribute to the Pulay term. The relaxed energy
+change also includes the response of the ordinary terms.
+
+The SCC mixer includes shell magnetizations. A final diagonalization of
+both channels checks the maximum residual. For molecular comparisons,
+`set_convergence(2e-9)` bounds every component, while tblite 0.8.0 at
+accuracy 0.0001 uses an RMS threshold of \(2\times10^{-9}\) and energy
+change below \(10^{-10}\) Hartree.
+
+### Third-period shells
 
 Phosphorus and sulfur each add nine orbitals. The 3s and 3p shells use
 four Gaussian primitives each and the 3d shell uses three. The reference
@@ -478,10 +513,11 @@ Atomiverse matches FD of xtb’s own energies, rotated-frame xtb and tblite
 ## Limitations
 
 - **H/C/N/O/F/P/S tables only.** Unsupported \(Z\) throws.
-- **Restricted integer occupations only.** Both \(b\) and \(u\) must be
+- **Integer occupations only.** Both \(b\) and \(u\) must be
   nonnegative integers and \(b+u\) must fit the basis. An odd electron
   count with the default singlet raises an error. There is no automatic
-  spin assignment, thermal smearing or spin-dependent potential.
+  spin assignment or thermal smearing. The symmetric singlet initial guess
+  does not seed broken spin symmetry.
 - **No dipole–quadrupole / quadrupole–quadrupole pair ranks** (not GFN2
   terms).
 - No ALPB/GBSA, CPCM-X, sTDA. GFN-FF is a classical force field and
