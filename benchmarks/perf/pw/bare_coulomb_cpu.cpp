@@ -32,12 +32,15 @@ ATV_PERF_CASE(s, {"pw.bare-coulomb-ions-cpu",
     for (int i = 0; i < frame.nlocal(); ++i)
     {
         const int cell = i / 2;
+        const int ix = cell / (n * n);
+        const int iy = cell / n % n;
+        const int iz = cell % n;
         const auto& r = sites[i % 2];
         frame.span(kAtom_atomic_number)[i] = 1;
         frame.span(kAtom_mass)[i] = 1.008;
-        frame.span(kAtom_x)[i] = (r[0] + 8 * (cell / (n * n))) * units::kBohrInAngstrom;
-        frame.span(kAtom_y)[i] = (r[1] + 8 * (cell / n % n)) * units::kBohrInAngstrom;
-        frame.span(kAtom_z)[i] = (r[2] + 8 * (cell % n)) * units::kBohrInAngstrom;
+        frame.span(kAtom_x)[i] = (r[0] + 8 * ix) * units::kBohrInAngstrom;
+        frame.span(kAtom_y)[i] = (r[1] + 8 * iy) * units::kBohrInAngstrom;
+        frame.span(kAtom_z)[i] = (r[2] + 8 * iz) * units::kBohrInAngstrom;
     }
 
     double energy = 0;
