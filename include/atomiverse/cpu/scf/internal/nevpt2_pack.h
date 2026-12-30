@@ -3,6 +3,7 @@
 #pragma once
 
 #include "atomiverse/cpu/scf/nevpt2.h"
+#include "atomiverse/cpu/scf/qd_nevpt2.h"
 
 namespace ATV::cpu::scf
 {
@@ -19,5 +20,11 @@ struct CasscfCycle;
 /// @param cycle Accepted CASSCF state. Expands the ERIs for external orbitals.
 /// @return NEVPT2 total / PT2 correlation [Hartree] and bookkeeping.
 NEVPT2Result nevpt2_energy(CasscfCycle& cycle);
+
+namespace internal
+{
+/// @brief Mix selected roots of the converged ensemble [Hartree].
+QDNEVPT2Result qd_nevpt2_energy(const CasscfCycle& cycle);
+} // namespace internal
 
 } // namespace ATV::cpu::scf

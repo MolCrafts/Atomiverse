@@ -58,6 +58,46 @@ The amplitude tolerance bounds the largest absolute change before mixing.
 Exhausting the iteration cap raises `ValueError`. With no virtual orbitals,
 the correlation energy and amplitude iteration count are both zero.
 
+### Fixed pair natural orbitals
+
+Use a dimensionless occupation threshold to restrict the virtual space of
+each occupied pair. For example, continue with the Frame above.
+
+```python
+import atomiverse as atv
+
+cc = atv.scf.CCSD(atv.scf.RHF("STO-3G", tol=1e-12))
+cc.set_pno_threshold(1e-5)
+print(cc.calc_energy(frame).e_corr)  # Hartree
+print(cc.pno_threshold, cc.pno_ranks)
+print(cc.pno_first_residual, cc.pno_residual)  # singles and doubles, Ha
+```
+
+For canonical occupied orbitals and MP2 doubles \(M_{ij}\), form
+\(B=2M-M^T\) and diagonalize \(G=(M^TB+MB^T)/(1+\delta_{ij})\)
+(Neese, Wennmohs and Hansen, *J. Chem. Phys.* **130**, 114108, 2009).
+Columns of \(U\) have occupations strictly above the cutoff.
+The fixed projector \(P=UU^T\) is shared by both pair orientations.
+Ranks follow lower triangular order (00, 10, 11, …) after frozen orbitals
+are removed. Zero retains all virtuals including null modes. Passing
+`None` restores canonical CCSD and clears the pair diagnostics.
+
+Start with \(PMP\). Keep all singles and their disconnected product in
+the energy and residual equations. For Jacobi proposal \(J\), current
+doubles \(T\) and orbital denominator \(D\), form
+\(S=P[D\odot(J-T)]P\). The doubles increment is \(P(S/D)P\),
+with elementwise division because projection and division need not commute.
+In addition to the amplitude tolerance, both maximum absolute residuals
+(singles and \(S\)) must fall below \(10^{-10}\) Ha at the accepted amplitudes.
+The energy includes no correction for discarded pairs.
+
+This energy calculation requires molecular all-electron ground-state RHF
+with exact integrals. Forces, triples and EOM require disabling pair domains.
+The dense CCSD contractions still scale as the sixth power of system size.
+Changing the occupied orbitals can change a truncated result. When an
+occupation crosses the cutoff along a geometry scan, the rank changes
+discretely and numerical derivatives can be unreliable.
+
 ### Call
 
 `cpu::scf::CCSD<RHF>` is `cpu::Driver<cc::Phase>`, the same preset shape as
@@ -151,7 +191,7 @@ limit, use a smaller basis or system.
 - **Build:** a CPU build with `-DATV_BUILD_HF=ON`.
 - **Timing:** \(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}}\) on one thread, median
   of three or more runs. Startup dominates these minimal systems.
-- **Scope of these examples:** single-reference, closed-shell RHF, canonical MO integrals; no DF/CD/F12/local CC;
+- **Scope of these examples:** single-reference, closed-shell RHF, canonical MO integrals without DF/CD/F12. For pair domains,
   see the [post-HF](../../roadmap/post-hf.md) and
   [excited states](../../roadmap/excited-states.md) roadmaps.
 
@@ -443,7 +483,7 @@ CCSD oracle `pyscf.cc.CCSD(mf)`, `conv_tol=1e-12`; (T) `mycc.ccsd_t()`.
 ### Limitations
 
 - Energy only; no UCCSD(T) / ROCCSD(T); no Hessian.
-- No higher or local CC methods and no CCSD(T) gradients.
+- Triples require canonical CCSD. CCSD(T) gradients are unavailable.
 
 ### References
 

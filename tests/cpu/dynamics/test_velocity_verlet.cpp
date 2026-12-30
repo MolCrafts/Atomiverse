@@ -124,3 +124,52 @@ TEST(VelocityVerlet, LaunchFinalKickUsesCurrentForceWithoutDrift)
     EXPECT_DOUBLE_EQ(f.span(kAtom_y)[0], 3);
     EXPECT_DOUBLE_EQ(f.span(kAtom_y)[1], 3);
 }
+
+// In reduced units a half-kick adds dt F/(2m) = 1 for the mobile row.
+// The prescribed rows keep both x and v even before FixMove runs.
+TEST(VelocityVerlet, LaunchSkipsPrescribedTypesInBothPhasesAfterReordering)
+{
+    using namespace ATV;
+    cpu::Context context;
+    context.units = units::from_style("lj");
+    constexpr int driven[] = {0, 7};
+    context.md.driven_types = driven;
+    cpu::Frame frame(4);
+    for (int i = 0; i < 4; ++i)
+    {
+        frame.span(kAtom_type)[i] = i == 2 ? 7 : i;
+        frame.span(kAtom_mass)[i] = i == 3 ? 0 : 2;
+        frame.span(kAtom_x)[i] = 3;
+        frame.span(kAtom_vx)[i] = 1;
+        frame.span(kAtom_fx)[i] = 8;
+    }
+    cpu::md::VelocityVerlet vv(kDt);
+    vv.launch({context, frame, slot_of(md::Phase::initial_integrate), 0});
+    for (int i = 0; i < 4; ++i)
+    {
+        EXPECT_EQ(frame.span(kAtom_vx)[i], i == 1 ? 2 : 1);
+        EXPECT_EQ(frame.span(kAtom_x)[i], i == 1 ? 4 : 3);
+    }
+    const auto before = frame;
+    frame.copy_row_from(before, 0, 1);
+    frame.copy_row_from(before, 1, 0);
+    vv.launch({context, frame, slot_of(md::Phase::final_integrate), 0});
+    for (int i = 0; i < 4; ++i)
+    {
+        EXPECT_EQ(frame.span(kAtom_vx)[i], i == 0 ? 3 : 1);
+        EXPECT_EQ(frame.span(kAtom_x)[i], i == 0 ? 4 : 3);
+    }
+}
+
+TEST(VelocityVerlet, LaunchWithoutPrescribedMotionNeedsNoTypeColumn)
+{
+    using namespace ATV;
+    cpu::Context context;
+    cpu::Frame frame(1);
+    frame.block("atoms").erase(kAtom_type.key);
+    frame.span(kAtom_mass)[0] = 1;
+    frame.span(kAtom_vx)[0] = 1;
+    cpu::md::VelocityVerlet vv(kDt);
+    vv.launch({context, frame, slot_of(md::Phase::initial_integrate), 0});
+    EXPECT_EQ(frame.span(kAtom_x)[0], kDt);
+}

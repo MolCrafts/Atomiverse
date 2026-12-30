@@ -108,13 +108,25 @@ class DFTB3 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::se
     /// @brief Set the Hubbard derivatives \(U^{\mathrm d}=dU/dq\). Every
     ///        element of an evaluated Frame needs one; there is no default.
     /// @param derivatives_ha Value per atomic number [Ha], finite. Zero marks
-    ///        an element without a value. The published 3ob-3-1 table is
+    ///        an element without a value, except that an explicit all-zero table
+    ///        selects the second-order limit for a ThreeOb cluster. The published 3ob-3-1 table is
     ///        `basis_data::k3obHubbardDerivsHa`.
     /// @throws std::invalid_argument for a non-finite value.
     void set_hubbard_derivatives(const std::array<double, 96>& derivatives_ha);
     /// @brief Hubbard derivatives by atomic number.
-    /// @return Values [Ha]; zero for an element without one.
-    [[nodiscard]] const std::array<double, 96>& hubbard_du_ha() const { return hubbard_du_ha_; }
+    /// @return The supplied table [Ha], including explicit zeros, or std::nullopt before it is set.
+    [[nodiscard]] const std::optional<std::array<double, 96>>& hubbard_du_ha() const { return hubbard_du_ha_; }
+
+    /// @brief Vertical singlets of a neutral closed-shell ThreeOb cluster, with the full SCC charge Hessian.
+    /// @param frame Atomic numbers and positions in Frame units. Frame and last results are preserved.
+    /// @param n_states Number of lowest roots, at least one.
+    /// @param n_occ_window Highest occupied orbitals to retain (zero selects all).
+    /// @param n_virt_window Lowest virtual orbitals to retain (zero selects all).
+    /// @return Energies [eV], transition dipoles [e·Å], oscillator strengths and dense response (up to 512 pairs).
+    /// @throws std::invalid_argument if the Hubbard derivative table is missing or incomplete.
+    /// @throws std::runtime_error if an orbital gap or a requested Casida eigenvalue ω² is zero or negative.
+    [[nodiscard]] TdDftbResult td_casida(const Frame& frame, int n_states, int n_occ_window = 0,
+                                         int n_virt_window = 0) const;
 
     /// @brief Component name token `"dftb3"` (dimensionless).
     [[nodiscard]] std::string name() const override { return "dftb3"; }
@@ -167,9 +179,10 @@ class DFTB3 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::se
   private:
     struct Molecular;
     std::shared_ptr<Molecular> workspace_;
+    [[nodiscard]] const std::array<double, 96>& require_derivatives_(const Frame& frame) const;
     void prepare_(Frame& frame, Runtime* host);
     void evaluate_(Frame& /*f*/, bool /*want_forces*/, bool /*accumulate*/, Runtime* /*host*/);
-    double molecular(Frame& /*f*/, bool /*want_forces*/, bool /*accumulate*/);
+    double molecular(Frame& f, const std::array<double, 96>& derivatives, bool want_forces, bool accumulate);
     double e2_ = 0;
     double e3_ = 0;
     double scc_residual_ = 0;
@@ -177,7 +190,7 @@ class DFTB3 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::se
     DftbSkSet sk_set_;
     DftbBoundary boundary_;
     std::optional<double> hydrogen_damping_;
-    std::array<double, 96> hubbard_du_ha_{};
+    std::optional<std::array<double, 96>> hubbard_du_ha_;
 };
 
 } // namespace ATV::cpu::semiempirical
