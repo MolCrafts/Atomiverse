@@ -90,7 +90,7 @@ class ABF final : public cpu::Bias
   private:
     [[nodiscard]] bool requires_md_history() const override { return true; }
     DistanceCV cv_;
-    double lower_, upper_, width_;
+    double lower_, upper_, width_ = 0;
     int bins_;
     double temperature_;
     BigInt full_samples_;

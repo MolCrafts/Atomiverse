@@ -147,6 +147,7 @@ _PHASE_MAP: dict[str, object] = {
 _OPTIMIZER_TYPES: tuple[type, ...] = (
     _cpp._CpuSteepestDescent,
     _cpp.InternalCoordinates,
+    _cpp.ProjectedGradient,
     _cpp.LBFGS,
     _cpp.CG,
     _cpp.FIRE,
@@ -162,6 +163,7 @@ if hasattr(_cpp, "EigenvectorFollowing"):
 # Criterion types accepted by add_criterion, likewise unconditional
 # (`cpu/driver/criteria.h` is part of the driver, not of a method domain).
 _CRITERION_TYPES: tuple[type, ...] = (
+    _cpp.DistanceConverged,
     _cpp.ForceConverged,
     _cpp.PressureConverged,
     _cpp.StressConverged,
@@ -196,7 +198,7 @@ class Minimize:
 
     Parameters
     ----------
-    convergence : ForceConverged | PressureConverged | StressConverged, optional
+    convergence : DistanceConverged | ForceConverged | PressureConverged | StressConverged, optional
         Triclinic relaxation and independent orthorhombic targets always
         require stress convergence. Other optimizers default to force
         convergence. All registered requirements must pass together.
@@ -254,7 +256,8 @@ class Minimize:
         set_evaluator forces and add SaddleConverged(search). Match the
         Frame units and use no additional components.
 
-        Choose one optimizer. The alternatives are ``InternalCoordinates``,
+        Use ``ProjectedGradient`` with ``DistanceConverged`` for fixed-cell
+        bond and angle constraints on one CPU rank. The alternatives are ``InternalCoordinates``,
         ``SteepestDescent``, ``LBFGS``, ``CG``, ``FIRE`` and the four
         variable-cell relaxers. Pair a cell relaxer with
         ``PressureConverged`` or ``StressConverged``. For joint relaxation,
@@ -349,6 +352,8 @@ class Minimize:
         All convergence requirements must pass on the same step. A stop
         request takes precedence even when all requirements pass.
         """
+        if self.device == "cuda" and isinstance(criterion, _cpp.DistanceConverged):
+            raise TypeError("DistanceConverged requires device='cpu'")
         if type(criterion) not in _CRITERION_TYPES:
             supported = ", ".join(t.__name__ for t in _CRITERION_TYPES)
             raise TypeError(f"add_criterion does not support {type(criterion).__name__}. Supported: {supported}")
@@ -426,6 +431,8 @@ def SteepestDescent(alpha: float = 0.01, *, device: str = "cuda", max_step: floa
     return native(alpha, max_step)
 
 
+ProjectedGradient = _cpp.ProjectedGradient
+DistanceConverged = _cpp.DistanceConverged
 InternalCoordinates = _cpp.InternalCoordinates
 LBFGS = _cpp.LBFGS
 CG = _cpp.CG
@@ -476,6 +483,7 @@ __all__ = [
     "AnisotropicCellRelax",
     "BasinHopping",
     "CGFormula",
+    "DistanceConverged",
     "ForceConverged",
     "InternalCoordinates",
     "IsotropicCellRelax",
@@ -485,6 +493,7 @@ __all__ = [
     "MinimizeResult",
     "PhaseBuilder",
     "PressureConverged",
+    "ProjectedGradient",
     "SteepestDescent",
     "StressConverged",
     "TriclinicCellRelax",

@@ -119,7 +119,7 @@ class MixStage : public cpu::Component
         (void)ctx;
         diis_.prepare(S_.shape(0), X_.shape(1));
         err_alpha_.resize({X_.shape(1), X_.shape(1)});
-        if (!restricted_)
+        if (!restricted_ || restricted_error_scale_ != 1.)
             err_beta_.resize(err_alpha_.shape());
         if (internal::level_shift_active(level_shift_, !restricted_))
         {
@@ -143,9 +143,10 @@ class MixStage : public cpu::Component
     friend class MeanFieldMethod;
 
     // The driver keeps registered stages across runs, but controls are mutable.
-    void reset(bool enabled, int start, int depth)
+    void reset(bool enabled, int start, int depth, double gram_scale = 1.)
     {
-        diis_ = linalg::internal::DIISMixer(depth, 0, 0);
+        diis_ = linalg::internal::DIISMixer(depth, 0, 0, gram_scale);
+        restricted_error_scale_ = 1.;
         use_diis_ = enabled;
         diis_start_iter_ = start;
         if (S_.size() && X_.size())
@@ -164,6 +165,7 @@ class MixStage : public cpu::Component
         switched_ = false;
     }
 
+    double restricted_error_scale_ = 1.; ///< Common scale for the single-channel CDIIS history only.
     bool restricted_;
     bool use_diis_;
     int diis_start_iter_;

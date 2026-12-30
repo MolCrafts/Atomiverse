@@ -1,5 +1,5 @@
 /// @file
-/// @brief Fixed-cell kinetic and overlap contributions to the stationary HF gradient.
+/// @brief Periodic kinetic and overlap contributions to the stationary HF gradient.
 #include "atomiverse/cpu/scf/internal/kpoint_hf_gradient.h"
 #include "atomiverse/cpu/scf/internal/core_derivatives.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
@@ -10,7 +10,7 @@ namespace ATV::cpu::scf::internal
 {
 std::vector<BlochDerivative> bloch_derivatives(const std::vector<native::Shell>& shells,
                                                std::span<const std::array<double, 3>> images,
-                                               const std::array<double, 3>& kpt)
+                                               const std::array<double, 3>& kpt, bool strain)
 {
     const auto blocks = blocks_from_shells(shells);
     const auto n = shells.size();
@@ -33,11 +33,28 @@ std::vector<BlochDerivative> bloch_derivatives(const std::vector<native::Shell>&
                 for (int p = 0; p < pairs; ++p)
                 {
                     auto& entry = result[(bra.ao_start + p / ket.n_cart) * n + ket.ao_start + p % ket.n_cart];
-                    for (int d = 0; d < 3; ++d)
-                    {
-                        entry.kinetic[d] += phase * core[(2 + d) * pairs + p];
-                        entry.overlap[d] += phase * overlap[d * pairs + p];
-                    }
+                    // Center translation invariance makes the ket derivative
+                    // minus the bra derivative, before summing over images.
+                    auto accumulate = [&](auto& dst, const double* src) {
+                        if (!strain)
+                        {
+                            for (int d = 0; d < 3; ++d)
+                                dst[d] += phase * src[d * pairs + p];
+                            return;
+                        }
+                        constexpr int row[] = {0, 1, 2, 0, 0, 1};
+                        constexpr int col[] = {0, 1, 2, 1, 2, 2};
+                        for (int d = 0; d < 6; ++d)
+                        {
+                            const int i = row[d];
+                            const int j = col[d];
+                            dst[d] += 0.5 * phase *
+                                      (src[i * pairs + p] * (bra.center[j] - ket.center[j]) +
+                                       src[j * pairs + p] * (bra.center[i] - ket.center[i]));
+                        }
+                    };
+                    accumulate(entry.kinetic, core + size_t{2} * pairs);
+                    accumulate(entry.overlap, overlap);
                 }
             }
         }
@@ -47,7 +64,7 @@ std::vector<BlochDerivative> bloch_derivatives(const std::vector<native::Shell>&
 
 void contract_bloch(std::span<const BlochDerivative> derivatives, std::span<const int> owner,
                     std::span<const std::complex<double>> density, std::span<const std::complex<double>> fock,
-                    double filling, int nk, std::span<double> gradient)
+                    double filling, int nk, std::span<double> gradient, bool strain)
 {
     // In a stationary occupied subspace D F D / f = C_occ f ε C_occ†.
     // Use the physical Fock of this density, including negative eigenvalues.
@@ -69,10 +86,13 @@ void contract_bloch(std::span<const BlochDerivative> derivatives, std::span<cons
             for (size_t a = 0; a < n; ++a)
                 w += density[j * n + a] * fd[a * n + i];
             const auto& entry = derivatives[i * n + j];
-            for (int d = 0; d < 3; ++d)
+            const auto start = strain ? 0 : 3 * owner[i];
+            // The ordered strain trace already includes both centers.
+            for (int d = 0; d < (strain ? 6 : 3); ++d)
             {
-                gradient[3 * owner[i] + d] +=
-                    2. / nk * std::real(density[j * n + i] * entry.kinetic[d] - w / filling * entry.overlap[d]);
+                gradient[start + d] +=
+                    (strain ? 1. : 2.) / nk *
+                    std::real(density[j * n + i] * entry.kinetic[d] - w / filling * entry.overlap[d]);
             }
         }
     }

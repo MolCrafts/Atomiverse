@@ -53,6 +53,26 @@ def test_constructor_parameters_are_read_only():
         ts.damping = 20
 
 
+def test_calc_volumes_from_bare_density():
+    pin = _PINS[0]
+    frame = _frame(pin)
+    reference = _rhf()
+    ts = atv.scf.TkatchenkoScheffler(reference, sr=0.94, damping=20)
+    ratios = ts.calc_volumes(frame)
+    np.testing.assert_allclose(ratios, pin["volume"], atol=1e-7, rtol=0)
+    assert reference.energy() == pytest.approx(frame.meta["energy"] / _HARTREE_IN_EV, abs=1e-12, rel=0)
+    assert reference.mulliken()[0].shape == ratios.shape
+    with pytest.raises(RuntimeError, match="calc_forces"):
+        _ = ts.correction
+
+
+def test_calc_volumes_rejects_unconverged_density():
+    reference = atv.scf.RHF("STO-3G", charge=0, max_iter=1)
+    ts = atv.scf.TkatchenkoScheffler(reference, sr=0.94, damping=20)
+    with pytest.raises(RuntimeError, match="converged"):
+        ts.calc_volumes(_frame(_PINS[0]))
+
+
 @pytest.mark.parametrize("pin", _PINS, ids=["dimer", "methanol", "shift"])
 def test_calc_forces_and_correction(pin):
     frame = _frame(pin)

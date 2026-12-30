@@ -14,6 +14,7 @@
 #include <functional>
 #include <limits>
 #include <omp.h>
+#include <stdexcept>
 #include <type_traits>
 
 #ifdef ATV_HAS_MPI
@@ -24,6 +25,8 @@ namespace ATV::cpu::scf::internal
 {
 namespace
 {
+// Keep a bounded queue of screened bucket pairs even for dense geometries.
+constexpr std::size_t panel_size = 256;
 constexpr int ao_block_size = 32, tile_limit = 16;
 template <class T>
 struct MatrixView
@@ -372,7 +375,8 @@ void ExactJK::Tiles::locate(std::span<const int> needed, std::vector<double>& ou
 void ExactJK::prepare_direct(double available_bytes)
 {
     const int ns = static_cast<int>(pairs_.blocks.size());
-    // CVHFshls_block_partition: do not cut a shell, smaller tiles spread heavy buckets across workers.
+    direct_tasks_.reserve(panel_size);
+    // do not cut a shell, smaller tiles spread heavy buckets across workers.
     std::vector<int> block_shells{0};
     block_ao_.push_back(0);
     for (int s = 1; s < ns; ++s)
@@ -472,6 +476,40 @@ void ExactJK::prepare_direct(double available_bytes)
     }
     // Products refer to the final shell order, including the cached prefix.
     direct_products_ = std::make_shared<const RysProducts>(pairs_, omega_);
+}
+
+void ExactJK::prepare_step(std::span<const JKRequest> requests)
+{
+    if (!direct_products_)
+        throw std::logic_error("ExactJK::prepare_step needs a prepared direct engine");
+    const std::size_t nao = c2s_.size() ? c2s_.shape(1) : n_;
+    history_.clear();
+    step_requests_.reserve(requests.size());
+    std::size_t nj = 0;
+    std::size_t nk = 0;
+    for (const auto& q : requests)
+    {
+        if (q.channel < 0)
+            throw std::invalid_argument("ExactJK channel must be nonnegative");
+        if (static_cast<std::size_t>(q.channel) >= history_.size())
+            history_.resize(static_cast<std::size_t>(q.channel) + 1);
+        auto& h = history_[q.channel];
+        h.P.resize({nao, nao});
+        h.delta.resize({nao, nao});
+        if (q.J)
+        {
+            ++nj;
+            h.J.resize({nao, nao});
+            q.J->resize({nao, nao});
+        }
+        if (q.K)
+        {
+            ++nk;
+            h.K.resize({nao, nao});
+            q.K->resize({nao, nao});
+        }
+    }
+    reserve_contraction(nj, nk);
 }
 
 void ExactJK::configure_workers(int mj, int mk) const
@@ -592,36 +630,17 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, Profile* profi
     pack(pk_, packed_k_, true);
     if (profile)
         profile->reorder_s = elapsed_ms(start) * .001;
-    const auto bound = [&](const auto& bra, const auto& ket, const auto& dj, const auto& dk, int n) {
+    const auto exchange_bound = [&](const auto& bra, const auto& ket, const auto& dk, int n) {
         const int a = bra.a;
         const int b = bra.b;
         const int c = ket.a;
         const int d = ket.b;
-        double value = mj ? std::max(dj[a * n + b], dj[c * n + d]) : 0.;
-        if (mk)
-            value = std::max({value, dk[a * n + c], dk[a * n + d], dk[b * n + c], dk[b * n + d]});
-        return value;
+        return mk ? std::max({dk[a * n + c], dk[a * n + d], dk[b * n + c], dk[b * n + d]}) : 0.;
     };
-    start = LogClock::now();
-    direct_tasks_.clear();
-    const int buckets = static_cast<int>(pair_buckets_.size());
-    for (int a = 0; a < buckets; ++a)
-    {
-        for (int b = 0; b <= a; ++b)
-        {
-            if (profile)
-                ++profile->block_candidates;
-            const auto& bra = pair_buckets_[a];
-            const auto& ket = pair_buckets_[b];
-            if (!(bra.schwarz * ket.schwarz * bound(bra, ket, block_dj_, block_dk_, nb) < cutoff))
-                direct_tasks_.push_back({a, b});
-        }
-    }
-    if (profile)
-    {
-        profile->block_accepted = direct_tasks_.size();
-        profile->scheduling_s = elapsed_ms(start) * .001;
-    }
+    const auto block_bound = [&](const auto& bra, const auto& ket) {
+        const double j = mj ? std::max(block_dj_[bra.a * nb + bra.b], block_dj_[ket.a * nb + ket.b]) : 0.;
+        return std::max(j, exchange_bound(bra, ket, block_dk_, nb));
+    };
     start = LogClock::now();
     const int nt = omp_get_max_threads();
     configure_workers(mj, mk);
@@ -631,6 +650,38 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, Profile* profi
     std::vector<Profile> statistics(profile ? nt : 0);
     if (profile)
         profile->workspace_s = elapsed_ms(start) * .001;
+    const int buckets = static_cast<int>(pair_buckets_.size());
+    int bucket_row = 0;
+    int column = 0;
+    std::size_t ordinal = 0;
+    const auto schedule_panel = [&] {
+        const auto begin = profile ? LogClock::now() : LogClock::time_point{};
+        direct_tasks_.clear();
+        while (bucket_row < buckets && direct_tasks_.size() < panel_size)
+        {
+            if (profile)
+                ++profile->block_candidates;
+            const auto& bra = pair_buckets_[bucket_row];
+            const auto& ket = pair_buckets_[column];
+            if (!(bra.schwarz * ket.schwarz * block_bound(bra, ket) < cutoff))
+            {
+                // Partition the global accepted sequence, independent of panel boundaries.
+                if (ordinal % ranks_ == static_cast<std::size_t>(rank_))
+                    direct_tasks_.push_back({bucket_row, column});
+                ++ordinal;
+            }
+            if (++column > bucket_row)
+            {
+                ++bucket_row;
+                column = 0;
+            }
+        }
+        if (profile)
+        {
+            profile->block_accepted = ordinal;
+            profile->scheduling_s += elapsed_ms(begin) * .001;
+        }
+    };
 #pragma omp parallel
     {
         const int tid = omp_get_thread_num();
@@ -639,9 +690,8 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, Profile* profi
         const auto worker_start = LogClock::now();
         if (stats)
             stats->threads = omp_get_num_threads();
-#pragma omp for schedule(dynamic, 1)
-        for (std::size_t task = rank_; task < direct_tasks_.size(); task += ranks_)
-        {
+        // NOLINTNEXTLINE(readability-function-cognitive-complexity): keep the screened quartet kernel and its tile views together
+        const auto contract = [&](std::size_t task) {
             const auto ids = direct_tasks_[task];
             const auto& bra_bucket = pair_buckets_[ids[0]];
             const auto& ket_bucket = pair_buckets_[ids[1]];
@@ -682,7 +732,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, Profile* profi
             }
             if (stats)
                 stats->tile_worker_s += elapsed_ms(tile_start) * .001;
-            const double block_density = bound(bra_bucket, ket_bucket, block_dj_, block_dk_, nb);
+            const double block_density = block_bound(bra_bucket, ket_bucket);
             for (std::size_t left = 0; left < bra_bucket.pairs.size(); ++left)
             {
                 const auto& bra = pairs_.pairs[bra_bucket.pairs[left]];
@@ -698,7 +748,13 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, Profile* profi
                     {
                         int a, b;
                     } b{bra.si, bra.sj}, k{ket.si, ket.sj};
-                    if (bra.schwarz * ket.schwarz * bound(b, k, shell_dj_, shell_dk_, ns) < cutoff)
+                    // Distant shell pairs can contribute to J through a local density even
+                    // when every cross-pair density screens K. Apply the same Schwarz
+                    // cutoff to both operators before gathering the exchange tiles.
+                    const double schwarz = bra.schwarz * ket.schwarz;
+                    const bool skip_k = schwarz * exchange_bound(b, k, shell_dk_, ns) < cutoff;
+                    const double j_bound = mj ? std::max(shell_dj_[b.a * ns + b.b], shell_dj_[k.a * ns + k.b]) : 0.;
+                    if (skip_k && schwarz * j_bound < cutoff)
                         continue;
                     if (stats)
                         ++stats->accepted;
@@ -754,25 +810,26 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, Profile* profi
                         }
                     };
                     locate(j, j_base, p_j, packed_j_, mj, j_orientations);
+                    const int nk = skip_k ? 0 : mk;
                     if (symmetric)
                     {
-                        locate(k_out, k_base, p_k, packed_k_, mk, forward);
+                        locate(k_out, k_base, p_k, packed_k_, nk, forward);
                     }
                     else
                     {
-                        locate(k_out, k_base, p_k, packed_k_, mk, k_orientations);
+                        locate(k_out, k_base, p_k, packed_k_, nk, k_orientations);
                     }
 #define DIGEST(MJ, MK, ...)                                                                                            \
-    digest_shell<MJ, MK __VA_OPT__(, ) __VA_ARGS__>(integral, dim, sh, j, k_out, p_j, p_k, mj, mk, w.coulomb.data())
-                    if (mj == 1 && mk == 2)
+    digest_shell<MJ, MK __VA_OPT__(, ) __VA_ARGS__>(integral, dim, sh, j, k_out, p_j, p_k, mj, nk, w.coulomb.data())
+                    if (mj == 1 && nk == 2)
                     {
                         DIGEST(1, 2);
                     }
-                    else if (mj == 0 && mk == 2)
+                    else if (mj == 0 && nk == 2)
                     {
                         DIGEST(0, 2);
                     }
-                    else if (mj == 1 && mk == 1)
+                    else if (mj == 1 && nk == 1)
                     {
                         if (symmetric)
                         {
@@ -783,11 +840,11 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, Profile* profi
                             DIGEST(1, 1);
                         }
                     }
-                    else if (mj == 1 && mk == 0)
+                    else if (mj == 1 && nk == 0)
                     {
                         DIGEST(1, 0);
                     }
-                    else if (mj == 0 && mk == 1)
+                    else if (mj == 0 && nk == 1)
                     {
                         if (symmetric)
                         {
@@ -798,6 +855,10 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, Profile* profi
                             DIGEST(0, 1);
                         }
                     }
+                    else if (mj == 1)
+                    {
+                        DIGEST(1, -1);
+                    }
                     else
                     {
                         DIGEST(-1, -1);
@@ -807,7 +868,19 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, Profile* profi
                         stats->digest_worker_s += elapsed_ms(digest_start) * .001;
                 }
             }
-        }
+        };
+        // Both implicit barriers protect the shared queue. Workers keep their
+        // partial tiles until the last panel, even if the team is undersubscribed.
+        bool more = false;
+        do
+        {
+#pragma omp single
+            schedule_panel();
+            more = bucket_row < buckets;
+#pragma omp for schedule(dynamic, 1)
+            for (std::size_t task = 0; task < direct_tasks_.size(); ++task)
+                contract(task);
+        } while (more);
         w.j.flush(direct_j_, block_ao_, n_, stats);
         w.k.flush(direct_k_, block_ao_, n_, stats);
         if (stats)

@@ -32,7 +32,7 @@ std::vector<int> conjugate_indices(const PWWorkspace& ws);
 /// Packed nonlocal operator and scratch for one fixed k-sphere.
 struct PawBlock
 {
-    int size;
+    int size = 0;
     std::vector<double> d, q;
 };
 
@@ -95,14 +95,19 @@ class DavidsonSolver
     /// @param tol Residual tolerance in the workspace's energy units.
     void set_tolerance(AccReal tol) noexcept { tol_ = tol; }
 
-    /// @brief Intermediate SCF band treatment. Smeared occupations depend
-    /// on individual eigenvalues, fixed occupations on the occupied space.
-    enum class Trial
+    /// @brief Which trial starts may return an improved, unconverged Ritz block.
+    enum class TrialRefinement
     {
-        smeared,
-        fixed,
-        converge
+        warm_only,
+        fixed_warm,    ///< Fixed filling, refine independent starts fully.
+        include_seeds, ///< Fixed filling, allow improved seeded starts too.
+        full
     };
+
+    /// @brief Diagonalize a frozen norm-conserving Hamiltonian and certify
+    /// each requested Ritz pair, retrying a split cluster with extra states.
+    /// @param ws Bound k-point and potential. The first n_bands rows are the result.
+    void solve_frozen(PWWorkspace& ws);
 
     /// @brief Diagonalize at the workspace's current k-point G-sphere.
     /// @param ws Plane-wave workspace (bound to the current k-point).
@@ -111,10 +116,10 @@ class DavidsonSolver
     /// @param predict Permit a trial-only start for an intermediate SCF
     /// density. An accepting sweep must always include independent seeds.
     /// @param panel Prepacked operator for the current SCF k-point.
-    /// @param trial Require the scheduled residual for converge, otherwise
-    /// allow two improving corrections on a warm predictor.
+    /// @param refinement Use include_seeds only for unaccepted fixed-occupation
+    /// predictions. Full refinement always requires the scheduled residual.
     void step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* seeds = nullptr, bool predict = false,
-              ProjectorPanel* panel = nullptr, Trial trial = Trial::smeared);
+              ProjectorPanel* panel = nullptr, TrialRefinement refinement = TrialRefinement::warm_only);
 
   private:
     struct Start

@@ -4,10 +4,12 @@
 /// The basis is contracted and the X2C transformation is the one-electron one.
 ///   The modified-Dirac blocks are in spin-orbital form (large–small kinetic
 ///   coupling, small-component `W/(4c²) − T`). There is no Hessian, no nuclear
-///   gradient and no density fitting: this path stores the dense ERI.
+///   gradient and no density fitting: the direct build streams shell quartets.
 #pragma once
 
+#include <array>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include <xtensor/containers/xtensor.hpp>
@@ -35,8 +37,7 @@ struct Spnucsp
 };
 
 /// @brief ⟨σ·p | V_nuc | σ·p⟩ on real GTOs, four real matrices.
-/// @param shells Cartesian shells (Bohr). l > 3 is rejected by the
-///        nuclear primitive (`complex_ghf_ao_lgt3`).
+/// @param shells Cartesian shells (Bohr) up to `kMaxLOrbital` inclusive.
 /// @param atoms Nuclei (Bohr, charge Z).
 Spnucsp int1e_spnucsp(const ShellList& shells, const AtomList& atoms);
 
@@ -82,12 +83,8 @@ double real_trace_ji(const ComplexMatrix& h, const ComplexMatrix& p);
 /// @brief Solve H v = ε M v. Refuses a metric eigenvalue at or below `tol`.
 GenEigen eigh_generalized(const ComplexMatrix& h, const ComplexMatrix& m, double tol);
 
-/// @brief Commutator F P S − S P F.
-ComplexMatrix commutator(const ComplexMatrix& f, const ComplexMatrix& p, const ComplexMatrix& s);
-
-/// @brief CDIIS mix of Hermitian Fock matrices.
-///        A singular Pulay matrix returns the last Fock.
-ComplexMatrix pulay(const std::vector<ComplexMatrix>& fock, const std::vector<ComplexMatrix>& error);
+/// @brief Mix one window of Hermitian Focks into out, retaining the newest on singular histories.
+void pulay(std::span<const ComplexMatrix> fock, std::span<const ComplexMatrix> error, ComplexMatrix& out);
 
 /// @brief Spherical transform cᵀ M c.
 RealMatrix sandwich(const RealMatrix& m, const RealMatrix& c2s);
@@ -96,15 +93,26 @@ RealMatrix sandwich(const RealMatrix& m, const RealMatrix& c2s);
 class HermitianDiis
 {
   public:
-    /// @brief Push one Fock and residual. Returns the mixed Fock.
-    /// @param fock Fock matrix [Hartree].
-    /// @param error Commutator residual, same shape as `fock`.
-    /// @return `fock` until two vectors are stored.
-    ComplexMatrix next(const ComplexMatrix& fock, const ComplexMatrix& error);
+    static constexpr int window = 8;
+
+    /// @brief Clear the history and size its square matrices for n spinors.
+    void reset(int n);
+
+    /// @brief Save the unmixed Fock and F P S − S P F, then mix in place.
+    /// @param fock Hermitian Fock matrix [Hartree].
+    /// @param density Spinor density P.
+    /// @param overlap Spinor overlap S.
+    void next(ComplexMatrix& fock, const ComplexMatrix& density, const ComplexMatrix& overlap);
+
+    /// @brief Mix in place using a commutator already projected into an orthonormal basis.
+    void next(ComplexMatrix& fock, const ComplexMatrix& error);
 
   private:
-    std::vector<ComplexMatrix> fock_;
-    std::vector<ComplexMatrix> error_;
+    void advance(const ComplexMatrix& fock, const ComplexMatrix& input);
+    void mix(ComplexMatrix& fock);
+    std::array<ComplexMatrix, window> fock_;
+    std::array<ComplexMatrix, window> error_;
+    int count_ = 0;
 };
 
 /// @brief One complex-GHF SCF state. The driver walks it; this type
@@ -139,6 +147,9 @@ void complex_ghf_cycle_diagonalize(ComplexGhfCycle& cycle);
 
 /// @brief `GHF.get_occ` + `hf.make_rdm1` from the orbitals just diagonalized.
 void complex_ghf_cycle_density(ComplexGhfCycle& cycle);
+
+/// @brief Occupied–virtual Frobenius norm of the unmixed Fock [Ha].
+double complex_ghf_cycle_residual(const ComplexGhfCycle& cycle);
 
 /// @brief Last total energy [Hartree], nuclear repulsion included.
 double complex_ghf_cycle_energy(const ComplexGhfCycle& cycle);

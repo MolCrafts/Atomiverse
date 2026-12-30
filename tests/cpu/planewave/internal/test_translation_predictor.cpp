@@ -42,7 +42,8 @@ TEST(TranslationPredictor, StepReconstructsStandingWavesAndRejectsBrokenPeriod)
         ws.V_eff_r[i] = 2 * v * std::cos(6 * std::numbers::pi * i / n);
     TranslationPredictor guess({density, potential, 1}, ws, ws, 3);
     std::array<double, n> rho{};
-    const auto step = [&] { return guess.step(ws, ws, .5, 1e-11, DavidsonSolver::Trial::converge, rho.data()); };
+    const auto step = [&] { return guess.step(ws, ws, .5, 1e-11, DavidsonSolver::TrialRefinement::full, rho.data()); };
+    ASSERT_TRUE(guess.available());
     ASSERT_TRUE(step());
     const double split = std::hypot(.75, v);
     EXPECT_NEAR(ws.eigenvalues[0], 0, 1e-13);
@@ -59,6 +60,7 @@ TEST(TranslationPredictor, StepReconstructsStandingWavesAndRejectsBrokenPeriod)
     for (int i = 0; i < n; ++i)
         ws.V_eff_r[i] += .01 * std::cos(2 * std::numbers::pi * i / n);
     EXPECT_FALSE(step());
+    EXPECT_FALSE(guess.available());
     EXPECT_EQ(initial, rho);
 }
 
@@ -91,7 +93,7 @@ TEST(TranslationPredictor, StepPreservesDisplacedKineticEnergies)
         ws.V_eff_G[2] = shift;
         ws.V_eff_r.fill(shift);
         rho.fill(0);
-        ASSERT_TRUE(guess.step(ws, ws, 1, 1e-11, DavidsonSolver::Trial::fixed, rho.data()));
+        ASSERT_TRUE(guess.step(ws, ws, 1, 1e-11, DavidsonSolver::TrialRefinement::fixed_warm, rho.data()));
         EXPECT_NEAR(ws.eigenvalues[0], .03125 + shift, 1e-13);
         EXPECT_NEAR(ws.eigenvalues[1], .28125 + shift, 1e-13);
         for (double r : rho)

@@ -35,7 +35,12 @@ rounding of PW92 correlation in the PBE family and ``xc="PW86PBE"``.
 The default uses higher-precision coefficients except for
 spin-polarized first-order Methfessel–Paxton (MP1) calculations with
 PBE, PBEsol, RevPBE or RPBE. Those use the published rounding regardless of
-``rounded_pw92``. Other functionals reject this option.
+``rounded_pw92``. For these four functionals, rounding also retains signed
+density samples and clips local polarization with fixed or Gaussian spin
+occupations. This matters when the minority channel contains only a
+Fourier-truncated core density. PW86PBE accepts coefficient rounding but
+still projects negative spin densities to zero. Other functionals reject
+this option.
 
 With unchanged geometry and settings these calls share one SCF. Use
 ``pw.calc_energy(frame)`` for energy alone. The energy includes the entropy term
@@ -58,10 +63,13 @@ To include periodic Grimme D2 with PBE on the same frame::
 
 CudaPW requires CUDA 12.4+. It takes fixed
 occupations or ``set_smearing("fermi_dirac")``, closed-shell or spin-polarized, on
-any k mesh. CUDA TS needs the Gamma point alone with Fermi-Dirac and is standalone only.
+any k mesh. CUDA TS requires standalone restricted Gamma calculations
+with Fermi–Dirac occupations.
 
-Use ``dispersion=TS()`` with PW or CudaPW for restricted Gamma PBE,
-Fermi–Dirac smearing and UPF atomic densities (H through Ar). PWResult
+Use ``dispersion=TS()`` with PBE and norm-conserving UPF atomic densities
+(H through Ar). PW accepts fixed or Fermi–Dirac occupations on any supported
+k mesh, restricted or collinear. TS uses the total valence density, and
+both spin channels see the same dispersion potential. PWResult
 includes the explicit correction in ``ts_energy_ha``, site volumes in Bohr³
 in ``ts_volumes`` and dimensionless effective/free ratios in ``ts_ratios``.
 
@@ -99,7 +107,7 @@ For a supercell of N copies, set the grid and mesh for that cell and use
 fixed multiplicity ``1 + N * (primitive_multiplicity - 1)``. Restore primitive
 settings for direct q. Finite q requires fixed occupations. Gamma (all
 components below 1e-14 in magnitude) also accepts restricted ``gaussian``
-or ``methfessel_paxton`` (order 1). Converge ``set_extra_bands`` at the chosen width in Ry.
+or ``methfessel_paxton`` (orders 1–3). Converge ``set_extra_bands`` at the chosen width in Ry.
 
 Frame positions and forces use Angstrom and eV/Angstrom; PWResult energies use
 Ry (``energy``) and Ha (``energy_ha``). ``calc_energy`` preserves force columns;
@@ -131,6 +139,8 @@ NormConservingPotential = _cpp.NormConservingPotential
 CoulombIon = _cpp.CoulombIon
 GthPseudopotential = _cpp.GthPseudopotential
 UpfPseudopotential = _cpp.UpfPseudopotential
+ProjectedBands = _cpp.ProjectedBands
+ProjectedBandsResult = _cpp.ProjectedBandsResult
 Bands = _cpp.Bands
 BandsResult = _cpp.BandsResult
 Dos = _cpp.Dos
@@ -156,6 +166,8 @@ __all__ = [
     "PawPseudopotential",
     "PeriodicWannier",
     "PeriodicWannierResult",
+    "ProjectedBands",
+    "ProjectedBandsResult",
     "UpfPseudopotential",
 ]
 if hasattr(_cpp, "CudaPW"):

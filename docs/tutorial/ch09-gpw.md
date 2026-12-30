@@ -440,7 +440,9 @@ with respect to either spin density matrix is zero. The SCF total
 band edges and gap stay unchanged. This also holds with the D3 or D4
 three-body term and with a periodic MBD mesh.
 
-For band paths use one grid, a periodic orthorhombic cell and no DFT+U.
+For band paths use one grid and a periodic orthorhombic cell.
+With [DFT+U](methods/gpw-dft-plus-u.md#frozen-bands-with-dftu), the
+Hubbard occupations stay fixed along the path.
 Leave `hirshfeld=False` for TS and MBD. Hirshfeld volumes require the
 converged density, and nonlocal correlation contributes a potential.
 The frozen path rejects both. To remove a correction call
@@ -567,6 +569,71 @@ this case says nothing about metallicity.
 `gpw.integrate_dos_to` accepts finite samples on any strictly increasing
 energy grid. It integrates each linear segment through the cutoff.
 For example, `gpw.integrate_dos_to([0, 1, 3], [0, 2, 6], 3)` returns 9.
+
+## Localize the occupied bands
+
+A maximally localized Wannier function describes one occupied orbital in
+real space. For a periodic insulator, `PeriodicWannier.compute` sets the
+mesh on the built method, runs one SCF calculation and minimizes the
+Marzari–Vanderbilt spread on that same mesh. The method keeps the mesh.
+Here a single occupied band describes the H₂ bond.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(6.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
+atoms.insert("x", np.array([2.8, 3.5]))
+atoms.insert("y", np.array([2.7, 3.0]))
+atoms.insert("z", np.array([2.3, 2.6]))
+frame["atoms"] = atoms
+
+h = atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")
+method = atv.gpw.GpwDft([h], 400, "PBE")
+method.set_grid(1, 40)
+method.set_eps_default(1e-12)
+method.set_local_pp_on_grid(False)
+method.set_convergence(1e-10, 1e-10)
+method.set_max_iter(200)
+method.build(frame)
+
+w = atv.gpw.PeriodicWannier()
+w.set_k_points(atv.gpw.MonkhorstPack((2, 2, 2), gamma_centered=False, time_reversal=False))
+w.set_projection(1.0, centers=[[3.15, 2.85, 2.45]])
+w.set_convergence(1e-9)
+w.set_max_iter(1000)
+result = w.compute(method, frame)
+assert result.scf_converged and result.converged
+print(np.mod(result.centers, 6.0), result.spreads, result.total_spread)
+```
+
+Centers are Cartesian coordinates in Å modulo cell translations. The
+spread in Å² includes the variation of the overlap phases across the mesh.
+The restricted sum counts each spatial orbital once. With `method.set_spin`
+before `build`, the two spin channels are localized independently. The result
+lists alpha then beta centers, labeled 0 and 1 in `spin`. For a restricted
+calculation `spin` is empty. The result owns its data, including the SCF
+energy in `energy_ha` and the spread of the unrotated bands in
+`total_spread_initial`.
+
+Use an orthorhombic cell, one grid, no smearing and at least two points on
+every axis of the full mesh. SCF must converge. Each channel needs an empty
+band at every point, and the indirect gap across all channels must exceed
+both SCF thresholds in Hartree. Entangled bands cannot be disentangled here.
+
+Give one trial center per occupied band with the Gaussian exponent in Å⁻².
+The same list serves both spins. For unequal counts use `w.set_projection(None)`
+to start from the bands. The default trials are the eight bond midpoints of
+the four-site diamond cell described by `diamond_bct_bond_midpoints`.
+Try different starts to check for local minima. The localization threshold
+bounds the largest gradient element in Å². Check `result.converged` after
+a finite iteration budget. With `w.set_max_iter(0)`, a true flag indicates
+successful evaluation of the starting gauge only.
 
 ## Frozen GAPW one-center electrostatics
 

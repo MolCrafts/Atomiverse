@@ -627,24 +627,13 @@ fields by broken symmetries. The real-algebra GHF implemented here corresponds
 to a torsional spin-density-wave sector: magnetisation lies in one spin plane
 (\(\sigma_x,\sigma_z\) real; \(\sigma_y\) imaginary).
 
-Complex coefficients and one-electron spin–orbit coupling are a separate
-method, `cpu::scf::ComplexGHF` : `cpu::Driver<scf::Phase>` + `cpu::HF`,
-not a `MeanFieldMethod` and not a member of real `GHF`. The SCF stages
-are fock, mix (CDIIS), diagonalize, density, and check. A Criterion
-judges two successive energy changes; the method does not assign
-convergence. Constructor argument `x2c` defaults to true: the core is
-the spin-orbital X2C-1e Hamiltonian (PySCF `GHF.x2c1e`, contracted
-basis). `x2c = false` is non-relativistic complex GHF (block-diagonal
-T+V). Two-electron integrals stay non-relativistic. `provides_force()`
-is false; `calc_forces` throws. On the X2C path,
-shells with l > 3 throw. There is no device path.
-The CPU call is Frame in / Frame out:
-
-```cpp
-cpu::Frame frame(2); // positions [Å], species in kAtom_atomic_number
-cpu::scf::ComplexGHF ghf{cpu::scf::BasisSet::STO3G}; // charge 0, tol 1e-10, max_iter 80, x2c true
-ghf.calc_energy(frame);   // kEnergy and kEnergyElectronic [eV]; ghf.energy() [Ha]
-```
+For complex coefficients use [direct spinor GHF](methods/scf-ghf.md#direct-complex-spinor-energy).
+The default contracted X2C-1e core includes one-electron spin–orbit
+coupling. With `x2c=False` the core is block diagonal in spin. Both
+choices stream the real spatial integrals for Coulomb and exchange.
+The convergence criterion checks two successive energy changes and
+the current occupied–virtual Fock norm before mixing. Only energies
+are available for complex spinors.
 
 ### Dirac–Hartree–Fock with Gaussian nuclei
 
@@ -683,9 +672,30 @@ The core guess and CDIIS iterations retain all four components. Two successive
 energy changes must fall below `tol`. If supplied, `residual` also bounds the
 Frobenius norm of the unmixed virtual–occupied Fock block in Hartree,
 including negative-energy virtuals. The calculation uses (LL|LL) and
-(SS|LL), omitting (SS|SS), its energy correction, Gaunt and Breit terms.
+(SS|LL), omitting (SS|SS) and its energy correction.
 There are no analytic forces. The returned energy is in Hartree and the
 Frame receives the energy in its own units.
+
+#### Magnetic interaction
+
+The Gaunt operator \(-\boldsymbol{\alpha}_1\cdot\boldsymbol{\alpha}_2/r_{12}\)
+adds instantaneous magnetic coupling between the two electron currents.
+It changes both direct and exchange terms at each SCF iteration. The
+retardation part of the Breit interaction is omitted. To measure the
+energy change for the HCl geometry above, use the same basis and nuclear
+model for both solves.
+
+```python
+coulomb = dhf.energy()
+dhf.set_gaunt(True)
+magnetic = dhf.calc_energy(frame).energy_ha
+print(magnetic - coulomb)  # Hartree
+dhf.set_gaunt(False)
+```
+
+The read-only property `dhf.gaunt` defaults to `False`. Change it between
+solves with `set_gaunt`. Each solve starts from the core guess. Changing
+the setting leaves the last energy and the Frame untouched.
 
 ### When the extra freedom matters
 

@@ -11,12 +11,12 @@ CPU-only, and `StaticProblem` is serial. Legend: [Roadmap index](index.md).
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Linear elasticity (small strain, isotropic) | ✓ | ○ | Cantilever within 0.1 % of beam theory, `examples/python/cantilever.py` |
-| Steady heat conduction | ◐ | ○ | Exact for uniform heat flow in unit tests; no end-to-end pin |
+| Steady heat conduction | ✓ | ○ | Exact for uniform heat flow in unit tests; no end-to-end pin until the tilted slab test. Prescribed inward flux on affine solid faces now agrees with Fourier’s law on coarse and refined meshes. [evidence](../../python/tests/test_fem.py) [evidence](../../tests/cpu/finite_element/internal/test_heat_flux.cpp) |
 | Several materials in one mesh | ○ | ○ | |
 | Body forces, thermal strain | ○ | ○ | Node loads only |
-| Plasticity, large strain, contact | ○ | ○ | |
+| Plasticity, large strain, contact | ◐ | ○ | Small-strain associative J2 with linear isotropic hardening. Separately, `StaticProblem` supports [frictionless nodal contact](../../python/tests/test_fem_contact.py) with one rigid plane. Large strain and general contact remain open. [evidence](../../python/tests/test_fem.py) |
 | Dynamics, vibration modes | ✓ | ○ | Verlet with lumped masses inside `ElasticSolid` only; no modes are discarded by `ElasticModes`, which retains all free rigid motions under the prescribed constraints. [evidence](../../python/tests/test_fem_modes.py) |
-| Stress and flux output | ○ | ○ | Only the unknowns are written back |
+| Stress and flux output | ◐ | ○ | Only the unknowns are written back by `StaticProblem` unless contact is enabled, in which case it also writes nodal gaps, contact forces and support forces. `J2Plasticity` writes all six stress components at each integration point. General linear stress recovery and heat flux remain open. [evidence](../../python/tests/test_fem.py) |
 
 ## 2. Elements
 

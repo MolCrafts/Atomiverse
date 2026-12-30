@@ -119,7 +119,7 @@ TranslationPredictor::TranslationPredictor(PWGridView grid, const PWWorkspace& f
 }
 
 bool TranslationPredictor::step(PWWorkspace& bands, const PWWorkspace& full, AccReal weight, AccReal tolerance,
-                                DavidsonSolver::Trial trial, AccReal* density)
+                                DavidsonSolver::TrialRefinement refinement, AccReal* density)
 {
     if (!solver_)
         return false;
@@ -171,7 +171,7 @@ bool TranslationPredictor::step(PWWorkspace& bands, const PWWorkspace& full, Acc
         small_.bind({sector.modes});
         std::swap(small_.wfc, sector.orbitals);
         const bool warm = small_.wfc.dimension() == 2;
-        solver_->step(small_, &sector.seeds, warm, nullptr, trial);
+        solver_->step(small_, &sector.seeds, warm, nullptr, refinement);
         tile_.bind(small_.point());
         std::swap(tile_.wfc, small_.wfc);
         std::swap(tile_.eigenvalues, small_.eigenvalues);

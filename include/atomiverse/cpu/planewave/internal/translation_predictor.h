@@ -18,10 +18,13 @@ class TranslationPredictor
     /// The band workspace is bound to the k point, grid to the density sphere.
     TranslationPredictor(PWGridView grid, const PWWorkspace& full, const PWWorkspace& bands, int occupied);
 
+    /// Whether the grids and Hamiltonian admit a local sector solve.
+    bool available() const noexcept { return solver_.has_value(); }
+
     /// Predict the occupied block, adding its weighted density on the full grid.
     /// Return false without touching the outputs if the potential lost a period.
     bool step(PWWorkspace& bands, const PWWorkspace& full, AccReal weight, AccReal tolerance,
-              DavidsonSolver::Trial trial, AccReal* density);
+              DavidsonSolver::TrialRefinement refinement, AccReal* density);
 
   private:
     struct Sector

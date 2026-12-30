@@ -70,6 +70,25 @@ cpu::linalg::CplxMatrix cosine_problem(PWWorkspace& ws, GVectorList& modes)
 }
 } // namespace
 
+TEST(DavidsonSolver, SolveFrozenRejectsAnIncompleteRitzBlock)
+{
+    GVectorList modes;
+    PWWorkspace ws;
+    const auto exact = cosine_problem(ws, modes);
+    std::vector<double> reference;
+    cpu::linalg::CplxMatrix eigenvectors;
+    cpu::linalg::eigh_hermitian(exact, reference, eigenvectors);
+    // A single expansion cannot converge the two requested states.
+    DavidsonSolver solver(2, 1e-11, 1);
+    solver.prepare(ws);
+    EXPECT_THROW(solver.solve_frozen(ws), std::runtime_error);
+    DavidsonSolver full(2, 1e-11, 1, true);
+    full.prepare(ws);
+    full.solve_frozen(ws);
+    EXPECT_NEAR(ws.eigenvalues[0], reference[0], 1e-11);
+    EXPECT_NEAR(ws.eigenvalues[1], reference[1], 1e-11);
+}
+
 TEST(DavidsonSolver, PrepareSeedsCachesBothMembersOfSplitKineticPair)
 {
     PWWorkspace ws;
@@ -424,6 +443,34 @@ TEST(DavidsonSolver, StepEnrichesDeficientAndHighResidualPredictors)
     }
 }
 
+TEST(DavidsonSolver, StepBoundsSeededTrialBeforeIndependentAcceptance)
+{
+    GVectorList modes;
+    PWWorkspace ws;
+    const auto exact = cosine_problem(ws, modes);
+    DavidsonSolver solver(1, 1e-11, 40);
+    solver.prepare(ws);
+    std::vector<Complex> seeds;
+    solver.prepare_seeds(ws, seeds);
+    // Evaluate the residual with the analytic tridiagonal Fourier operator.
+    const auto residual = [&] {
+        double norm2 = 0;
+        for (int i = 0; i < ws.n_g; ++i)
+        {
+            Complex image{};
+            for (int j = 0; j < ws.n_g; ++j)
+                image += exact(i, j) * ws.wfc(0, j);
+            norm2 += std::norm(image - ws.eigenvalues[0] * ws.wfc(0, i));
+        }
+        return std::sqrt(norm2);
+    };
+    solver.step(ws, &seeds, true, nullptr, DavidsonSolver::TrialRefinement::include_seeds);
+    EXPECT_LE(residual(), 0.01);
+    EXPECT_GT(residual(), 1e-11);
+    solver.step(ws, &seeds);
+    EXPECT_LE(residual(), 1e-11);
+}
+
 TEST(DavidsonSolver, StepRefinesTrialBeforeIndependentAcceptance)
 {
     GVectorList modes;
@@ -451,14 +498,14 @@ TEST(DavidsonSolver, StepRefinesTrialBeforeIndependentAcceptance)
     solver.step(ws, &seeds);
     EXPECT_LE(residual(), 1e-11);
     ws.wfc(0, 10) += 1e-3;
-    solver.step(ws, &seeds, true, nullptr, DavidsonSolver::Trial::converge);
+    solver.step(ws, &seeds, true, nullptr, DavidsonSolver::TrialRefinement::full);
     EXPECT_LE(residual(), 1e-11);
 
     // Fixed occupations can keep a useful subspace even when the
     // initial residual exceeds the restart guard of 0.01 Ha.
     ws.wfc(0, 10) += 1e-2;
     EXPECT_GT(residual(), 1e-2);
-    solver.step(ws, &seeds, true, nullptr, DavidsonSolver::Trial::fixed);
+    solver.step(ws, &seeds, true, nullptr, DavidsonSolver::TrialRefinement::fixed_warm);
     EXPECT_LT(residual(), 1e-2);
     EXPECT_GT(residual(), 1e-11);
 }
