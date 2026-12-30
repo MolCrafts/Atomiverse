@@ -1,11 +1,11 @@
 # Free-energy methods
 
-External loads for steered sampling, composed from ordinary Components on
-the classical drivers. The constant-force pull is a fixed
-external force on a selected atom type: `cpu::md::FixAddForce`, a
-`Bias` Component (default `md::Phase::post_force`) bound on `cpu::md::MD` via
-`set_evaluator`, or added at `evaluate::Phase::evaluate` on `cpu::Evaluate` for
-a single point. It mirrors the constant-force path of LAMMPS `fix addforce`.
+Use `FixAddForce` to apply a constant load to one atom type in a single
+point or throughout an MD run. In Python MD, `sim.set_evaluator(pull)`
+applies the load at `post_force` order +100. In C++, `MD::set_evaluator`
+runs at `force` order 0. Register the load explicitly at `post_force` as
+shown below to match Python. This lets adaptive biasing force (ABF)
+sample the force difference at order +50 before the load acts on either atom.
 See the [MD roadmap](../../roadmap/molecular-dynamics.md) for backend coverage.
 
 Build with `-DATV_BUILD_MD=ON`.
@@ -95,14 +95,11 @@ atv.Evaluate(units="metal").set_evaluator(pull).run(frame)
 print(pull.last_energy, frame.meta["stress"])
 ```
 
-Register the same load with `sim.set_evaluator(pull)` for MD. Use
-`pull.set_force(Fx, Fy, Fz)` to change the load between runs. The read-only
+Use `pull.set_force(Fx, Fy, Fz)` to change the load between runs. The read-only
 `pull.last_energy` reports only this load's contribution at the latest evaluation.
 
-Parameters are constructor arguments (`Fx`, `Fy`, `Fz`,
-`type_id`, optional `virial`). Bias energy accumulates on `kEnergy`, force on `kAtom_f*`. The
-external force is a Component, never a Driver category and never folded into
-`KSpace*`. Single point (Gate A):
+In the C++ single point (Gate A), the bias adds to `kEnergy` and the force
+components add to `kAtom_fx`, `kAtom_fy` and `kAtom_fz`.
 
 ```cpp
 cpu::Frame f(2);
@@ -129,13 +126,14 @@ const double U = f.meta.get(kEnergy);   // [eV]  bias only → −0.25
 const double fz = f.span(kAtom_fz)[0];  // [eV/Å] → 0.05 on type 1
 ```
 
-Short NVE MD (Gate B; the component defaults to `post_force`, order +100):
+For the short NVE run (Gate B), keep `pull` alive while `sim` borrows it.
 
 ```cpp
+cpu::md::FixAddForce pull{0.0, 0.0, Fz, /*type=*/1};
 cpu::md::MD sim;
 sim.set_units("metal");
 sim.set_integrator(cpu::md::VelocityVerlet{/*dt [ps]=*/0.001});
-sim.set_evaluator(cpu::md::FixAddForce{0.0, 0.0, Fz, /*type=*/1});
+sim.on(md::Phase::post_force).add_ref(pull, pull.default_bindings().front().order);
 sim.build();
 sim.run(f, /*n_steps=*/100);
 ```
