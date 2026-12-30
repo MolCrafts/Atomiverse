@@ -272,7 +272,8 @@ void measure(Session& s, auto molecule, int size, auto call, void (*check)(Sessi
 // Hartree-Fock and its options
 // atv_perf run --case scf.ao-cross-overlap-cpu --size 128 --threads 1 --warmup 0 --repeats 1 --param occupied=C.npy
 // H-(Gly)128-OH, 899 atoms, 5389 to 9112 AOs. Both programs use the same 1925 occupied
-// 6-31G RHF columns (energy tolerance 1e-11 Ha, residual 1e-8 Ha). Omit occupied to solve once.
+// 6-31G RHF columns (energy tolerance 1e-11 Ha, residual 1e-8 Ha). Omit occupied and pass
+// --artifacts DIR to solve once and save occupied.npy for replay and projected.npy for comparison.
 ATV_PERF_CASE(s, {"scf.ao-cross-overlap-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
@@ -316,6 +317,9 @@ ATV_PERF_CASE(s, {"scf.ao-cross-overlap-cpu",
     s.warmup(run);
     s.measure(1, "call", run);
     polyglycine::check(s, transfer, source, target, occupied, result);
+    if (path.empty())
+        s.artifact("occupied.npy", [&](std::ostream& out) { out << xt::dump_npy(occupied); });
+    s.artifact("projected.npy", [&](std::ostream& out) { out << xt::dump_npy(result.coefficients); });
 }
 
 ATV_CALL("hf-damping", waters, 16, {
