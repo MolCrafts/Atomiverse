@@ -2,6 +2,7 @@
 #include "../core/timer.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include <numbers>
 
 namespace atv_perf
 {
@@ -30,7 +31,23 @@ void gb_lattice(Session& s, int side)
     cpu::Evaluate eval;
     eval.set_units("real");
     eval.set_neighbor(cpu::NeighborList<>{10, 0.5});
-    eval.set_evaluator(Solvent{{1.5, 1.7}, {0.8, 0.9}, Solvent::Mode::CutoffPeriodic, 10});
+    Solvent solvent{{1.5, 1.7}, {0.8, 0.9}, Solvent::Mode::CutoffPeriodic, 10};
+    if constexpr (requires { solvent.kappa(); })
+    {
+        if (s.variant() == "salt")
+            eval.set_evaluator(Solvent{{1.5, 1.7},
+                                       {0.8, 0.9},
+                                       Solvent::Mode::CutoffPeriodic,
+                                       10,
+                                       1.7,
+                                       13.5,
+                                       28.3919551 / (4 * std::numbers::pi),
+                                       0.125});
+        else
+            eval.set_evaluator(std::move(solvent));
+    }
+    else
+        eval.set_evaluator(std::move(solvent));
     eval.build();
     Timer timer(s, eval, f, 1);
     timer.warmup();

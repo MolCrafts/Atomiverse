@@ -35,11 +35,13 @@ void checkBuildRejectsNonpositiveOffsetRadius()
 template <class Gb>
 void checkLaunchRefreshesChargeAndAddsIsolatedSelfEnergy()
 {
-    cpu::Context ctx;
-    ctx.units = units::from_style("real");
     cpu::Frame f(1);
+    f.box = cpu::Box::cubic(20);
     f.span(kAtom_type)[0] = 0;
     f.span(kAtom_tag)[0] = 42;
+    ATV::test::ListedFrame fixture(f, 5);
+    auto& ctx = fixture.context;
+    ctx.units = units::from_style("real");
     Gb gb({1.29}, {1}, Gb::Mode::NoCutoff, 0, 1, 2, 0);
     gb.build({ctx, f});
     f.meta.get(kEnergy) = 3;
@@ -57,14 +59,17 @@ void checkLaunchRefreshesChargeAndAddsIsolatedSelfEnergy()
 template <class Gb>
 void checkLaunchRejectsInvalidParticleData()
 {
-    cpu::Context ctx;
-    ctx.units = units::from_style("real");
     cpu::Frame f(2);
+    f.box = cpu::Box::cubic(20);
+    f.span(kAtom_tag)[1] = 1;
+    f.span(kAtom_x)[1] = 2;
+    ATV::test::ListedFrame fixture(f, 5);
+    auto& ctx = fixture.context;
+    ctx.units = units::from_style("real");
     Gb gb({1.5}, {0.9});
     gb.build({ctx, f});
     f.span(kAtom_type)[0] = 0;
     f.span(kAtom_type)[1] = 1;
-    f.span(kAtom_x)[1] = 2;
     EXPECT_THROW(gb.launch({ctx, f, 0, 0}), std::invalid_argument);
     f.span(kAtom_type)[1] = 0;
     f.span(kAtom_x)[1] = f.span(kAtom_x)[0];

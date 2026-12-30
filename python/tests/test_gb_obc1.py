@@ -24,16 +24,20 @@ def test_constructor_validates_screens():
 @pytest.mark.parametrize("missing", ["charge", "type_id"])
 def test_run_requires_atom_fields(missing):
     with pytest.raises((ValueError, RuntimeError), match=missing.split("_")[0]):
-        atv.single_point(_frame(missing=missing), GbObc1([1.5], [0.8]))
+        atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(6, 0.5)).set_evaluator(
+            GbObc1([1.5], [0.8])
+        ).run(_frame(missing=missing))
 
 
 def test_set_evaluator_retains_temporary_and_uses_ace_default():
-    driver = atv.Evaluate(units="real").set_evaluator(GbObc1([1.5], [0.8]))
+    driver = (
+        atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(6, 0.5)).set_evaluator(GbObc1([1.5], [0.8]))
+    )
     gc.collect()
     frame = _frame()
     driver.run(frame)
     explicit = GbObc1([1.5], [0.8], gamma=28.3919551 / (4 * math.pi))
-    atv.single_point(_frame(), explicit)
+    atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(6, 0.5)).set_evaluator(explicit).run(_frame())
     assert frame.meta["energy"] == pytest.approx(explicit.polar_energy + explicit.ace_energy, rel=1e-13)
 
 

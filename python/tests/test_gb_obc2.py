@@ -20,18 +20,22 @@ def test_constructor_checks_type_tables():
 
 
 def test_set_evaluator_retains_temporary_with_defaults():
-    driver = atv.Evaluate(units="real").set_evaluator(GbObc2([1.5], [0.8]))
+    driver = (
+        atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(6, 0.5)).set_evaluator(GbObc2([1.5], [0.8]))
+    )
     gc.collect()
     frame = _frame()
     driver.run(frame)
     explicit = GbObc2([1.5], [0.8], GbObc2.Mode.NoCutoff, 0, 1, 78.3, 2.25936)
-    atv.Evaluate(units="real").set_evaluator(explicit).run(_frame())
+    atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(6, 0.5)).set_evaluator(explicit).run(_frame())
     assert frame.meta["energy"] == pytest.approx(explicit.polar_energy + explicit.ace_energy)
 
 
 @pytest.mark.parametrize("missing", ["charge", "type_id"])
 def test_run_requires_atom_fields(missing):
-    driver = atv.Evaluate(units="real").set_evaluator(GbObc2([1.5], [0.8]))
+    driver = (
+        atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(6, 0.5)).set_evaluator(GbObc2([1.5], [0.8]))
+    )
     with pytest.raises((ValueError, RuntimeError), match=missing.split("_")[0]):
         driver.run(_frame(missing=missing))
 
@@ -56,7 +60,9 @@ def test_run_inclusive_cutoff_with_zero_skin(mode):
 
     # Neutral atoms still screen one another at the cutoff.
     full = GbObc2([1.5], [0.8])
-    atv.Evaluate(units="real").set_evaluator(full).run(_frame(distance=5, charge=0.0))
+    atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(6, 0.5)).set_evaluator(full).run(
+        _frame(distance=5, charge=0.0)
+    )
     wider = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(5.5, 0))
     wider.set_evaluator(gb).run(_frame(distance=5, charge=0.0))
     assert gb.ace_energy == pytest.approx(full.ace_energy, abs=1e-12)
@@ -64,7 +70,7 @@ def test_run_inclusive_cutoff_with_zero_skin(mode):
 
 def test_run_refreshes_charges_and_preserves_snapshots():
     gb = GbObc2([1.5], [0.8])
-    driver = atv.Evaluate(units="real").set_evaluator(gb)
+    driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(6, 0.5)).set_evaluator(gb)
     driver.run(_frame())
     radii, tags = gb.born_radii, gb.radius_tags
     np.testing.assert_array_equal(tags, [12, 7])

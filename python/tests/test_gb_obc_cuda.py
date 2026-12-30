@@ -81,7 +81,7 @@ def test_run_contained_neutral_screener(model):
     host_model = atv.potentials.GbObc1 if model is cuda.GbObc1 else atv.potentials.GbObc2
     host = host_model([1.2, 2.4], [0.85, 0.92])
     gpu = model([1.2, 2.4], [0.85, 0.92])
-    atv.single_point(frame, host)
+    atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(2, 0.5)).set_evaluator(host).run(frame)
     expected = np.array(frame["atoms"]["fx"])
     atv.single_point(frame, gpu, device="cuda")
     # 1/B = 1/(rho - 0.09) - tanh(psi)/rho: each of the two terms rounds, and
