@@ -117,6 +117,7 @@ path.rest2-typed,sampling/rest2-solute-tempering
 md.spring-tether,molecular-dynamics/fixed-point-center-of-mass-spring-tether
 scf.romp2,post-hf/romp2
 potentials.lj-phonon-asr,dft/translational-acoustic-sum-rule-for-supercell-ifcs
+potentials.lj-phonon-polarizations,dft/phonon-dynamical-matrices-and-complex-polarizations
 potentials.rpmd-triclinic,molecular-dynamics/periodic-lennard-jones-rpmd
 scf.rhf-sto3g-hcl,hartree-fock/molecular-sto-3g-h-through-ar
 md.electrode-xy-images,electrodes/const-pot-bo-cholesky

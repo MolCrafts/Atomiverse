@@ -55,8 +55,13 @@ result = driver.run(unit)
 
 path = atv.vibration.PhononDispersion()
 path.set_qfrac([[q, 0, 0] for q in (0, 1 / 8, 1 / 4, 1 / 2)])
-bands = path.compute(result, unit)
+bands = path.compute(result, unit, with_modes=True)
 print(bands.frequencies_cm)
+D, V = bands.dynamical_matrices, bands.polarizations
+print(D.shape, V.shape)  # both (4, 6, 6)
+# At q = (1/4, 0, 0), check that the mode columns diagonalize D.
+diagonal = V[2].conj().T @ D[2] @ V[2]
+np.testing.assert_allclose(diagonal, np.diag(diagonal.diagonal()), atol=1e-14)
 
 # Supplied IFCs for the same basis in a two-cell periodic spring ring.
 row = [4.5, -2.0, 0.0, -2.0]
@@ -98,6 +103,31 @@ points, the Fourier phase uses the signed lattice translation giving the
 shortest separation between the two basis sites. Equally short images
 share the force constant equally. A finite supercell cannot distinguish
 more distant copies, so check convergence by increasing the repeats.
+
+### Complex polarizations along a path
+
+By default, `path.compute(result, unit)` returns frequencies and leaves
+`dynamical_matrices` and `polarizations` as `None`. With `with_modes=True`,
+both are independent `complex128` arrays of shape `(Q, 3*n, 3*n)`.
+At each point `i`, `D[i]` is the Hermitian mass-weighted dynamical matrix
+in Hartree/Bohr²/amu. Rows follow unit atoms in frame order, then x, y, z.
+The dimensionless columns `V[i, :, j]` are orthonormal and correspond to
+`frequencies_cm[i, j]` in ascending order. Negative wavenumbers indicate
+negative eigenvalues. This ordering can change the character of branch
+`j` at a crossing.
+
+The phase is \(\exp(+2\pi i\,\mathbf q\cdot\mathbf R)\) for integer
+cell translation \(\mathbf R\), with no basis offset in the exponent.
+For a Cartesian displacement pattern, divide each atom's three components
+by the square root of its mass in amu, multiply by the cell phase and take
+the real part. An overall phase is arbitrary. Within a degenerate group,
+compare the projector \(V_g V_g^\dagger\) formed from all its columns,
+since any unitary rotation of them describes the same modes.
+
+The solver diagonalizes the Hermitian part of the Fourier sum once per q.
+Requesting both arrays adds \(2Q(3n)^2\) complex numbers to the result.
+The ordinary path omits the nonanalytic LO–TO term. For polar insulators
+see [Directional limits at Gamma](#directional-limits-at-gamma).
 
 ### Harmonic crystal thermodynamics
 
@@ -559,8 +589,8 @@ D_{\alpha\beta}(\kappa\kappa';\mathbf{q})
   = \frac{1}{\sqrt{m_\kappa m_{\kappa'}}}
     \sum_{\ell'}
     \Phi_{\alpha\beta}(0\kappa,\,\ell'\kappa')
-    \,e^{i\mathbf{q}\cdot\mathbf{R}_{\ell'}}
-  \qquad[\mathrm{a.u.}].
+    \,e^{2\pi i\mathbf{q}\cdot\mathbf{R}_{\ell'}}
+  \qquad[\mathrm{Hartree}/(\mathrm{Bohr}^2\,\mathrm{amu})].
 \]
 
 Branches at each \(\mathbf{q}\) are sorted ascending. \(\mathbf{q}\) is given

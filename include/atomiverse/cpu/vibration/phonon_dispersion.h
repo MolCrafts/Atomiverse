@@ -11,7 +11,7 @@
 ///     = \frac{1}{\sqrt{m_\kappa m_{\kappa'}}}
 ///       \sum_{\ell'}
 ///       \Phi_{\alpha\beta}(0\kappa,\,\ell'\kappa')
-///       \,e^{i\mathbf{q}\cdot\mathbf{R}_{\ell'}} .
+///       \,e^{2\pi i\mathbf{q}\cdot\mathbf{R}_{\ell'}} .
 /// \]
 ///
 /// \(\Phi\) is converted eV/Å² → Hartree/Bohr² with the same NIST factors as
@@ -163,7 +163,7 @@ class PhononDispersion
 
     /// @brief Directional Γ limits with the macroscopic field of a 3D insulator.
     /// @param hessian_sc Analytic zero-field supercell IFCs [eV/Å²], finite symmetric [3N_sc,3N_sc].
-    /// @param unit Original fully periodic unit cell [Å] with atomic numbers 1 through 18.
+    /// @param unit Original fully periodic unit cell [Å] with atomic numbers accepted by mass_amu().
     /// @param na,nb,nc Supercell factors in expand_supercell order.
     /// @param directions Nonempty list of finite nonzero Cartesian vectors, arbitrary scale.
     /// @param born_charges Neutral Born tensors [e] in unit atom order, indexed by polarization then displacement.

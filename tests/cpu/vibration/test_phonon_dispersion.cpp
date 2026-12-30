@@ -3,6 +3,7 @@
 ///        (cpu/vibration/phonon_dispersion.h): q-path set-up, Fourier
 ///        force constants C(q) and frequencies ω(q).
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <complex>
@@ -97,6 +98,7 @@ TEST(PhononDispersion, ComputeRejectsBadHessianShapeOrSupercell)
     EXPECT_THROW((void)path.compute(bad, unit, 2, 1, 1), std::invalid_argument);
     EXPECT_THROW((void)path.compute(bad, unit, 0, 1, 1), std::invalid_argument);
     EXPECT_THROW((void)path.compute(bad, unit, 65536, 65536, 1), std::invalid_argument);
+    EXPECT_THROW((void)path.compute(bad, unit, 65536, 65536, 1, false, true), std::invalid_argument);
 }
 
 TEST(PhononDispersion, FrequenciesAtQVanishAtGammaAndAreFiniteAtZoneBoundary)
@@ -339,4 +341,117 @@ TEST(PhononDispersion, ComputeFromCartesianRejectsUnrepresentableImage)
     path.set_qfrac({{0.125, 0, 0}});
     const auto h = nn_spring_hessian_2x1x1(1);
     EXPECT_THROW((void)path.compute_from_cartesian(unit, unit, h, 1, 1, 1), std::invalid_argument);
+}
+
+// Diatomic spring ring. Each direction reduces to a two-site block under
+// u(l,s) = v(s) exp(2πi q l) / sqrt(m_s). Use its quadratic roots and
+// P_± = (D - λ_∓ I)/(λ_± - λ_∓), independent of any numerical eigensolve.
+TEST(PhononDispersion, ComputeResolvesComplexModesAndDegenerateSubspaces)
+{
+    using Complex = std::complex<double>;
+    cpu::Frame unit(2);
+    unit.span(kAtom_atomic_number)[0] = 6;
+    unit.span(kAtom_atomic_number)[1] = 14;
+    unit.box = cpu::Box::cubic(4);
+    unit.span(kAtom_x)[1] = 2;
+    xt::xtensor<double, 2> h = xt::zeros<double>({24, 24});
+    for (int i = 0; i < 24; ++i)
+    {
+        const bool intra = (i / 3) % 2 == 0;
+        const double spring = i % 3 == 0 ? (intra ? 3 : -1) : (intra ? 1 : 2);
+        const int j = (i + 3) % 24;
+        h(i, i) += spring;
+        h(j, j) += spring;
+        h(i, j) = h(j, i) = -spring;
+    }
+    PhononDispersion path;
+    path.set_qfrac({{0.25, 0, 0}, {-0.25, 0, 0}, {0.375, 0, 0}, {-0.375, 0, 0}});
+    const auto plain = path.compute(h, unit, 4, 1, 1);
+    EXPECT_FALSE(plain.dynamical_matrices);
+    EXPECT_FALSE(plain.polarizations);
+    const auto modes = path.compute(h, unit, 4, 1, 1, false, true);
+    ASSERT_TRUE(modes.dynamical_matrices);
+    ASSERT_TRUE(modes.polarizations);
+    const auto& D = *modes.dynamical_matrices;
+    const auto& V = *modes.polarizations;
+    const std::array<std::size_t, 3> shape{4, 6, 6};
+    ASSERT_EQ(D.shape(), shape);
+    ASSERT_EQ(V.shape(), shape);
+
+    // IUPAC 2013 masses, CODATA 2014 (Bohr = 1/1.8897261245650618 Å).
+    // eV/Å² to Hartree/Bohr² and sqrt(eV/Å²/amu) to cm^-1.
+    constexpr double scale = 0.010290858417989178;
+    constexpr double cm = 521.4709003339824;
+    constexpr double m = 12.011;
+    constexpr double M = 28.085;
+    for (std::size_t q = 0; q < 4; ++q)
+    {
+        const auto& w = modes.frequencies_cm.at(q);
+        ASSERT_EQ(w.size(), 6u);
+        EXPECT_TRUE(std::ranges::is_sorted(w));
+        const auto phase = std::polar(1.0, -2 * std::numbers::pi * path.qfrac()[q][0]);
+        for (int i = 0; i < 6; ++i)
+        {
+            EXPECT_NEAR(w[i], plain.frequencies_cm.at(q).at(i), 1e-10);
+            const double lambda = scale * w[i] * std::abs(w[i]) / (cm * cm);
+            for (int j = 0; j < 6; ++j)
+            {
+                EXPECT_LE(std::abs(D(q, i, j) - std::conj(D(q, j, i))), 1e-14);
+                EXPECT_LE(std::abs(D(q, i, j) - std::conj(D(q ^ 1, i, j))), 1e-14);
+                if (i % 3 != j % 3)
+                    EXPECT_LE(std::abs(D(q, i, j)), 1e-14);
+                Complex dot{}, product{};
+                for (int k = 0; k < 6; ++k)
+                {
+                    dot += std::conj(V(q, k, i)) * V(q, k, j);
+                    product += D(q, j, k) * V(q, k, i);
+                }
+                EXPECT_LE(std::abs(dot - (i == j ? 1. : 0.)), 1e-10);
+                EXPECT_LE(std::abs(product - lambda * V(q, j, i)), 1e-10 * std::abs(lambda));
+            }
+        }
+        for (bool transverse : {false, true})
+        {
+            const double k1 = transverse ? 1 : 3;
+            const double k2 = transverse ? 2 : -1;
+            const double a = (k1 + k2) / m;
+            const double d = (k1 + k2) / M;
+            const Complex b = -(k1 + k2 * phase) / std::sqrt(m * M);
+            const double gap = std::hypot(a - d, 2 * std::abs(b));
+            for (double sign : {-1., 1.})
+            {
+                const double root = (a + d + sign * gap) / 2;
+                const double other = (a + d - sign * gap) / 2;
+                const double expected = std::copysign(cm * std::sqrt(std::abs(root)), root);
+                std::vector<int> columns;
+                for (int k = 0; k < 6; ++k)
+                {
+                    if (std::abs(w[k] - expected) <= 1e-8 * std::abs(expected))
+                        columns.push_back(k);
+                }
+                ASSERT_EQ(columns.size(), transverse ? 2u : 1u);
+                for (int i = 0; i < 6; ++i)
+                {
+                    for (int j = 0; j < 6; ++j)
+                    {
+                        Complex projector{};
+                        if (i % 3 == j % 3 && (i % 3 != 0) == transverse)
+                        {
+                            const Complex entry = i == j ? Complex(i < 3 ? a : d) : (i < 3 ? b : std::conj(b));
+                            EXPECT_LE(std::abs(D(q, i, j) - scale * entry), 1e-8 * scale * std::abs(entry));
+                            projector = (entry - (i == j ? other : 0.)) / (root - other);
+                        }
+                        Complex actual{}, reversed{};
+                        for (int k : columns)
+                        {
+                            actual += V(q, i, k) * std::conj(V(q, j, k));
+                            reversed += V(q ^ 1, i, k) * std::conj(V(q ^ 1, j, k));
+                        }
+                        EXPECT_LE(std::abs(actual - projector), 1e-13 + 1e-10 * std::abs(projector));
+                        EXPECT_LE(std::abs(actual - std::conj(reversed)), 1e-10);
+                    }
+                }
+            }
+        }
+    }
 }
