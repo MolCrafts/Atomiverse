@@ -39,6 +39,7 @@
 #include "atomiverse/cpu/scf/internal/mp4_pack.h"
 #include "atomiverse/cpu/scf/internal/nevpt2_pack.h"
 #include "atomiverse/cpu/scf/internal/uccsd_cycle.h"
+#include "atomiverse/cpu/scf/internal/ueom_ip.h"
 #include "atomiverse/cpu/scf/methods.h"
 
 namespace ATV::cpu::scf
@@ -1485,7 +1486,9 @@ Result CCSD<Method>::charged(Frame& frame, int n_states, std::optional<int> core
 {
     if (pno_threshold_)
         throw std::invalid_argument("PNO-CCSD supports ground-state energies only");
-    if constexpr (!std::is_same_v<Method, RHF>)
+    constexpr bool ip = std::is_same_v<Result, EOMIPCCSDResult>;
+    constexpr bool unrestricted = std::is_same_v<Method, UHF> && ip;
+    if constexpr (!std::is_same_v<Method, RHF> && !unrestricted)
     {
         throw std::invalid_argument("Charged EOM requires a closed-shell RHF reference");
     }
@@ -1496,7 +1499,7 @@ Result CCSD<Method>::charged(Frame& frame, int n_states, std::optional<int> core
         auto& mf = *mf_;
         if (mf.periodic() || mf.density_fitting() != RI::None || mf.coulomb() != Coulomb::Direct || !mf.ecp().empty())
         {
-            throw std::invalid_argument("Charged EOM requires molecular all-electron RHF with exact "
+            throw std::invalid_argument("Charged EOM requires molecular all-electron HF with exact "
                                         "integrals");
         }
         if (units::needs_conversion(frame, "electronic"))
@@ -1505,26 +1508,35 @@ Result CCSD<Method>::charged(Frame& frame, int n_states, std::optional<int> core
                                       [&](Frame& native) { return charged<Result>(native, n_states, core); });
         }
         const auto prior = capture(frame);
-        drive_converged(mf, frame, nullptr, "CCSD charged EOM");
+        using ReferenceFrame = std::conditional_t<unrestricted, const Frame, Frame>;
+        drive_converged(mf, static_cast<ReferenceFrame&>(frame), nullptr, "CCSD charged EOM");
         mf.materialize_eri_();
         typename Loop::Hold hold(*this, mf.integral_view_(), mf.determinant(), mf.energy());
         const auto& cycle = *loop_->cycle;
-        constexpr bool ip = std::is_same_v<Result, EOMIPCCSDResult>;
-        const int pairs = ip ? cycle.no : cycle.nv;
-        const int active = core.value_or(pairs);
-        const ATV::scf::internal::IpAdcSpace space(pairs, ip ? cycle.nv : cycle.no, active);
-        if (n_states > space.dimension())
-            throw std::invalid_argument("Too many charged EOM states");
-        const auto ground = walk_amplitudes(frame, Write::None, prior, max_iter());
-        const auto& eps = mf.determinant().orbital_energies(SlaterDeterminant::Spin::alpha);
+        CCSDResult ground;
         Result result;
-        if constexpr (ip)
+        if constexpr (unrestricted)
         {
-            result = internal::CvsEomIp(cycle.eri, cycle.t1, cycle.t2, eps, active).solve(n_states);
+            ground = walk_amplitudes(frame, Write::None, prior, max_iter());
+            result = internal::UeomIp::solve(cycle.solution, n_states);
         }
         else
         {
-            result = internal::EomEa(cycle.eri, cycle.t1, cycle.t2, eps).solve(n_states);
+            const int pairs = ip ? cycle.no : cycle.nv;
+            const int active = core.value_or(pairs);
+            const ATV::scf::internal::IpAdcSpace space(pairs, ip ? cycle.nv : cycle.no, active);
+            if (n_states > space.dimension())
+                throw std::invalid_argument("Too many charged EOM states");
+            ground = walk_amplitudes(frame, Write::None, prior, max_iter());
+            const auto& eps = mf.determinant().orbital_energies(SlaterDeterminant::Spin::alpha);
+            if constexpr (ip)
+            {
+                result = internal::CvsEomIp(cycle.eri, cycle.t1, cycle.t2, eps, active).solve(n_states);
+            }
+            else
+            {
+                result = internal::EomEa(cycle.eri, cycle.t1, cycle.t2, eps).solve(n_states);
+            }
         }
         result.e_corr_ha = cycle.e_corr;
         result.e_ccsd_ha = ground.e_tot;
