@@ -102,7 +102,9 @@ void KSpaceEwald::build(const BuildContext& ctx)
         {
             const auto it = atoms.columns().find(key.key);
             if (it == atoms.columns().end())
+            {
                 atoms.insert(key.key, kEwaldColumn);
+            }
             else
             {
                 const auto spec = it->second.spec();
@@ -163,8 +165,10 @@ void KSpaceEwald::compute(const LaunchContext& ctx)
             sites[d] = std::span(f.span(kAtomEwald[d]).data(), n_local);
     }
     if (ctx.forces_requested || per_atom_)
+    {
         sum_.add_forces(phases_, q, n_local, vol, sr_.data(), si_.data(), ctx.forces_requested ? sp_fx : nullptr,
                         ctx.forces_requested ? sp_fy : nullptr, ctx.forces_requested ? sp_fz : nullptr, sites);
+    }
 
     // ── Self energy (partitions across ranks: owned atoms only) ────────
     double qsq_local = 0.0;

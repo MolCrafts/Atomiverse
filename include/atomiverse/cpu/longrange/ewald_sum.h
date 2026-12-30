@@ -244,6 +244,10 @@ class EwaldSum
         int begin, end;
     };
 
+    template <bool Sites, bool Forces>
+    void gather(const EwaldPhases& ph, const StorageReal* q, int n, double volume, const double* sr, const double* si,
+                AccReal* fx, AccReal* fy, AccReal* fz, std::array<std::span<AccReal>, 7> sites) const;
+
     /// Team of the atom-split kernels (phases, forces, curvature) over `n`
     /// atoms; one block split, so each thread reuses its own atoms' tables.
     [[nodiscard]] int atom_team_(int n) const;
