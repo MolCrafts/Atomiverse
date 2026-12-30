@@ -299,18 +299,26 @@ void DihedralTable::build(const BuildContext& ctx)
 void DihedralTable::launch(const LaunchContext& ctx)
 {
     if (uses_spline())
+    {
         accumulate<true>(ctx);
+    }
     else
+    {
         accumulate<false>(ctx);
+    }
 }
 
 void DihedralTableCut::launch(const LaunchContext& ctx)
 {
     const std::span<const Taper> tapers{taper_};
     if (uses_spline())
+    {
         accumulate<true>(ctx, tapers);
+    }
     else
+    {
         accumulate<false>(ctx, tapers);
+    }
 }
 
 template <bool Spline, typename Tapers>
