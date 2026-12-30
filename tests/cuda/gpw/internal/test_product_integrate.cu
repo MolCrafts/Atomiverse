@@ -438,15 +438,16 @@ TEST(ProductIntegrate, AccumulateProductCenterForcesMatchesCpuCenterGradient)
     contribs.reserve(set.contribs.size());
     for (const auto& c : set.contribs)
         contribs.push_back({c.mu, c.coeff});
-    for (const auto& p : set.by_level[0])
-    {
-        geometry.push_back(
-            ATV::cuda::gpw::internal::to_device_geom(p.p, p.pc, p.ra, p.rb, p.la, p.lb, p.ua, p.ub, p.k));
-    }
+    std::vector<GridProduct> group;
     for (const auto& task : set.tasks_by_level[0])
     {
-        for (int i = task.beg; i < task.end; ++i)
-            geometry[i].geom_mag = task.geom_mag;
+        task.expand(set.by_level[0], set.prims, group);
+        for (const auto& p : group)
+        {
+            geometry.push_back(
+                ATV::cuda::gpw::internal::to_device_geom(p.p, p.pc, p.ra, p.rb, p.la, p.lb, p.ua, p.ub, p.k));
+            geometry.back().geom_mag = task.geom_mag;
+        }
         begin.push_back(task.beg);
         end.push_back(task.end);
     }

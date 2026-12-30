@@ -493,14 +493,7 @@ struct DeviceProductTables
             auto& level = levels[l];
             std::vector<DeviceProductGeom> geom;
             geom.reserve(products.by_level[l].size());
-            for (const auto& p : products.by_level[l])
-            {
-                auto g = internal::to_device_geom(p.p, p.pc, p.ra, p.rb, p.la, p.lb, p.ua, p.ub, p.k);
-                g.cell = bloch ? p.tcell : 0;
-                geom.push_back(g);
-            }
-            counts[l] = static_cast<int>(geom.size());
-
+            std::vector<cpu::gpw::GridProduct> group;
             const auto& tasks = products.tasks_by_level[l];
             std::vector<int> beg;
             std::vector<int> end;
@@ -508,11 +501,18 @@ struct DeviceProductTables
             end.reserve(tasks.size());
             for (const auto& task : tasks)
             {
-                for (int i = task.beg; i < task.end; ++i)
-                    geom[i].geom_mag = task.geom_mag;
+                task.expand(products.by_level[l], products.prims, group);
+                for (const auto& p : group)
+                {
+                    auto g = internal::to_device_geom(p.p, p.pc, p.ra, p.rb, p.la, p.lb, p.ua, p.ub, p.k);
+                    g.cell = bloch ? p.tcell : 0;
+                    g.geom_mag = task.geom_mag;
+                    geom.push_back(g);
+                }
                 beg.push_back(task.beg);
                 end.push_back(task.end);
             }
+            counts[l] = static_cast<int>(geom.size());
             level.geom.upload(geom, stream, "upload product geometry");
             level.ntask = static_cast<int>(tasks.size());
             level.task_beg.upload(beg, stream, "upload product task begins");
