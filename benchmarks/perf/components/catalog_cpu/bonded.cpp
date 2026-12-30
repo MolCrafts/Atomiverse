@@ -97,9 +97,10 @@ ATV_COMPONENT("angle.class2-p6", kChains,
 #endif
 // atv_perf run --case component.angle.cosine-buck6d-cpu --size 36 --steps 100 --threads 1 --warmup 1 --repeats 5
 // 46,656 atoms, 23,328 mixed periodic angles, density 0.8, cutoff 2.5, skin 0.3. AMD EPYC 9655, one thread.
-// Five alternating batches, best 100-step component time 0.119267 s vs LAMMPS 22 Jul 2025 Update 4 Bond
-// 0.118490 s (cosine/buck6d, pair_modify compute no, NVE, dt 1e-5, thermo 1). Five warmed alternating
-// whole calls including list builds gave 16.98 ms for Python Evaluate.run(frame) vs 18.22 ms for run 0.
+// Five alternating batches, best 100-step component time 0.130440 s vs LAMMPS 22 Jul 2025 Update 4 Bond
+// 0.119940 s (cosine/buck6d, pair_modify compute no, NVE, dt 1e-5, thermo 1).
+// Earlier whole-call measurement (5c321b45e), five warmed alternating trials including list builds:
+// Python Evaluate.run(frame) took 16.98 ms vs 18.22 ms for run 0.
 ATV_COMPONENT("angle.cosine-buck6d", kBuck6DChains,
               backend::AngleCosineBuck6D{{2.75, 1.5},
                                          {3, 2},
