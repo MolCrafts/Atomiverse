@@ -779,27 +779,37 @@ inline double product_density_weight(int ua, int ub, double prefactor, const std
 template <class Weight>
 void collocate_task_live(const UniformGrid& grid, const std::vector<ProductPair>& pairs,
                          const std::vector<PrimRef>& prims, const CollintTask& task, double eps_drop, double eps_win,
-                         std::vector<GridProduct>& group, std::vector<double>& weights, double* loc, Weight weight)
+                         std::vector<GridProduct>& group, std::vector<double>& weights, std::vector<int>& live,
+                         double* loc, Weight weight)
 {
     if (task.end <= task.beg || task.radius == 0)
         return;
     task.expand(pairs, prims, group);
     weights.clear();
+    live.clear();
     double mag = task.radius >= 0 ? task.geom_mag : 0.0;
-    for (const auto& prod : group)
+    for (int i = 0; i < task.end - task.beg; ++i)
     {
-        const double value = weight(prod);
+        const double value = weight(group[i]);
         if (task.radius < 0)
         {
             if (std::abs(value) < eps_drop)
                 continue;
             mag = std::max(mag, std::abs(value));
-            group[weights.size()] = prod;
+            live.push_back(i);
         }
         weights.push_back(value);
     }
-    internal::collint_collocate_group(grid, group.data(), weights.data(), static_cast<int>(weights.size()), mag,
-                                      eps_win, loc, task.radius);
+    const int count = static_cast<int>(weights.size());
+    if (weights.size() == group.size())
+    {
+        internal::collint_collocate_group(grid, group.data(), weights.data(), count, mag, eps_win, loc, task.radius);
+    }
+    else if (count > 0)
+    {
+        internal::collint_collocate_group_idx(grid, group.data(), live.data(), weights.data(), count, mag, eps_win,
+                                              loc);
+    }
 }
 } // namespace
 
@@ -834,11 +844,12 @@ std::vector<double> collocate_products(const UniformGrid& grid, const std::vecto
         double* loc = g_rho_scatter.chunk(c);
         std::vector<GridProduct> group;
         std::vector<double> weights;
+        std::vector<int> live;
         const long glo = range.begin(c);
         const long ghi = range.end(c);
         for (long g = glo; g < ghi; ++g)
         {
-            collocate_task_live(grid, prods, prims, tasks[g], eps_drop, eps_win, group, weights, loc,
+            collocate_task_live(grid, prods, prims, tasks[g], eps_drop, eps_win, group, weights, live, loc,
                                 [&](const GridProduct& prod) {
                                     return product_density_weight(prod.ua, prod.ub, prod.k, prims, contribs, nb, P);
                                 });
@@ -997,17 +1008,20 @@ std::vector<double> collocate_products_cells(const UniformGrid& grid, const std:
         double* loc = g_rho_scatter.chunk(c);
         std::vector<GridProduct> group;
         std::vector<double> weights;
+        std::vector<int> live;
         for (long g = c; g < nt; g += nc)
         {
             const auto& task = tasks[g];
             if (task.transposed)
                 continue;
             collocate_task_live(
-                grid, prods, prims, task, eps_drop, eps_win, group, weights, loc, [&](const GridProduct& prod) {
+                grid, prods, prims, task, eps_drop, eps_win, group, weights, live, loc, [&](const GridProduct& prod) {
                     double value = product_density_weight(prod.ua, prod.ub, prod.k, prims, contribs, nb, D[prod.tcell]);
                     if (task.transpose_cell >= 0)
+                    {
                         value += product_density_weight(prod.ub, prod.ua, prod.k, prims, contribs, nb,
                                                         D[task.transpose_cell]);
+                    }
                     return value;
                 });
         }
