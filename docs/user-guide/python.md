@@ -1166,6 +1166,62 @@ On CUDA, each positive inverse width in `eta_by_type` must remain finite
 and nonzero when converted to the force precision (`float` in mixed and
 single builds). Otherwise, `set_evaluator` raises `ValueError` at registration.
 
+### Permanent dipole angle
+
+Use `atv.potentials.angle.Dipole(K, gamma0)` to restrain a moment relative
+to another site. Each angle lists three distinct **atom rows** in order.
+The first carries the moment, the second is the reference and the third
+is a dummy whose position has no effect. The angle type indexes both
+tables directly. Supply `K` in energy units and `gamma0` in radians.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12)
+atoms = molpy.Block()
+atoms.insert("type_id", np.ones(3, dtype=np.uint64))
+atoms.insert("mass", np.ones(3))
+atoms.insert("x", np.array([1.0, 2.0, 3.0]))
+atoms.insert("muy", np.array([1.0, 0.0, 0.0]))
+for key in ("y", "z", "mux", "muz", "vx", "vy", "vz"):
+    atoms.insert(key, np.zeros(3))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("atomk", 2), ("type_id", 1)):
+    angles.insert(key, np.array([value], dtype=np.uint64))
+frame["angles"] = angles
+
+driver = atv.Evaluate(units="lj")
+driver.set_evaluator(atv.potentials.angle.Dipole([0.0, 2.1], [0.0, np.deg2rad(63)]))
+driver.run(frame)
+print(frame.meta["energy_angle"], frame["atoms"]["tqz"])
+
+md = atv.md.MD(dt=0.001, units="lj")
+md.set_evaluator(atv.potentials.angle.Dipole([0.0, 2.1], [0.0, np.deg2rad(63)]))
+md.run(frame, 1)
+```
+
+The Orsi–Ding energy is \(K(\cos\gamma-\cos\gamma_0)^2\), where
+\(\gamma\) is the angle between the first site's finite nonzero moment
+and the minimum-image vector \(d\) from it to the reference. Supply all
+three moment columns in charge times length. Other sites may have zero moments.
+No charges or neighbor list are needed for this term alone.
+
+The first site receives torque \(\tau\) in energy units. The reference
+receives force \(d\times\tau/|d|^2\) and the first site receives its opposite.
+By convention the angle adds zero to all six virial components. A separation
+below \(10^{-100}\) skips the term. When \(|d\times\tau|<10^{-100}\)
+the torque is retained but the force and energy are omitted, even for
+a collinear moment away from its preferred angle.
+
+Use local Evaluate or velocity Verlet MD. Moments stay fixed in the laboratory
+frame and the driver reports torques without integrating rotations. This
+restraint does not support rRESPA.
+
 ### Cutoff permanent dipoles with Lennard-Jones sites
 
 Use `LJDipoleCut` for sites with both charge and a fixed electric moment.

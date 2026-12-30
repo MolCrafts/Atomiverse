@@ -5,6 +5,7 @@
 ::: ATV::cpu::ADP
 ::: ATV::cpu::AGNI
 ::: ATV::cpu::AngleCharmm
+::: ATV::cpu::AngleDipole
 ::: ATV::cpu::AngleFourier
 ::: ATV::cpu::AngleFourierSimple
 ::: ATV::cpu::AngleGaussian
