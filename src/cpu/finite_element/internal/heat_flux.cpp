@@ -43,8 +43,7 @@ double affine_area(const Face& face, std::span<const Vec3> reference, std::span<
     const Vec3 normal = u.cross(v);
     const Vec3 dual_u = v.cross(normal) / normal.norm_squared();
     const Vec3 dual_v = normal.cross(u) / normal.norm_squared();
-    // Both the residual and its roundoff scale are local to the stored
-    // face. A translation must not enlarge the allowed distortion.
+    // Measure distortion on the local edges, independent of the origin.
     Vec3 tolerance;
     for (int d = 0; d < 3; ++d)
         tolerance[d] = 64 * std::numeric_limits<double>::epsilon() * std::max(std::abs(edge[d]), std::abs(other[d]));
@@ -56,11 +55,20 @@ double affine_area(const Face& face, std::span<const Vec3> reference, std::span<
         const Vec3 error = position[node] - position[a] - expected;
         for (int d = 0; d < 3; ++d)
         {
-            if (!std::isfinite(error[d]) || std::abs(error[d]) > tolerance[d])
+            if (std::isfinite(error[d]) && std::abs(error[d]) <= tolerance[d])
+                continue;
+            // A midpoint can fall halfway between two doubles. Accept either
+            // nearest value, using the spacing on the side toward the prediction.
+            if ((triangle || i > 3) && std::isfinite(error[d]))
             {
-                throw std::invalid_argument(
-                    "heat_flux needs affine triangles or parallelograms with midside nodes at edge midpoints");
+                const double x = position[node][d];
+                const double toward = std::copysign(std::numeric_limits<double>::max(), -error[d]);
+                const double spacing = std::abs(std::nextafter(x, toward) - x);
+                if (std::abs(error[d]) <= 0.5 * spacing)
+                    continue;
             }
+            throw std::invalid_argument(
+                "heat_flux needs affine triangles or parallelograms with midside nodes at edge midpoints");
         }
     }
     return area;

@@ -244,6 +244,30 @@ TEST(HeatFlux, AddHeatFluxRejectsInvalidRecordsAndConnectivity)
     EXPECT_THROW(add_heat_flux(mesh, tet, load), std::invalid_argument);
 }
 
+TEST(HeatFlux, AddHeatFluxAcceptsRoundedMidpointOnRefinedBrick)
+{
+    Frame mesh;
+    const QuadraticHexahedron hex;
+    constexpr double h = 1. / 300;
+    add_brick_mesh(mesh, hex, {1, 300, 1}, {0, 0, 0}, {h, 1, h});
+    prescribe(mesh);
+    mesh.span(kHeatElement)[0] = 150;
+    mesh.span(kHeatFace)[0] = 1;
+    mesh.span(kHeatFlux)[0] = 4;
+    std::vector<double> load(mesh.block("nodes").rows());
+    // Uniform inward flux on one square supplies q h² watts.
+    add_heat_flux(mesh, hex, load);
+    EXPECT_NEAR(std::accumulate(load.begin(), load.end(), 0.), 4 * h * h, 1e-12 * 4 * h * h);
+
+    // The exact midpoint of the stored endpoints lies between two doubles.
+    // The other nearest value is valid, but one more step moves off the edge midpoint.
+    auto& y = mesh.span(kNodePosition[1])[mesh.span(kElementNodes)(150, 9)];
+    y = std::nextafter(y, 0.);
+    add_heat_flux(mesh, hex, load);
+    y = std::nextafter(y, 0.);
+    EXPECT_THROW(add_heat_flux(mesh, hex, load), std::invalid_argument);
+}
+
 TEST(HeatFlux, AddHeatFluxDetectsDistortionAfterTranslation)
 {
     const LinearHexahedron hex;
