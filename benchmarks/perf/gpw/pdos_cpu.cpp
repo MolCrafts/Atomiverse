@@ -2,10 +2,11 @@
 /// @brief Shell-resolved DOS of the 24-atom ideal cristobalite cell.
 ///
 /// AMD EPYC 9655, 312 bands, OMP_NUM_THREADS=16, OPENBLAS_NUM_THREADS=1, MKL_NUM_THREADS=1.
-/// Alternate atv_perf run --case gpw.pdos-cpu --warmup 0 --repeats 1 with cp2k.psmp -i bench.inp
-/// (Quickstep ENERGY, CORE, ADDED_MOS -1, DOS NLUMO -1, PDOS COMPONENTS FALSE, same settings below).
-/// After warm-up, best of five on the shared CPU (load 126–196) was 25.6281 s for Atomiverse
-/// and 12.887 s for CP2K 2026.2 (total timer). Best of the first three was 34.8190 s and 12.887 s.
+/// Alternate Python GpwDft.build and Dos.compute from a fresh core guess, cp2k.psmp -i matched.inp
+/// and atv_perf run --case gpw.pdos-cpu --threads 16 --warmup 0 --repeats 1.
+/// Quickstep ENERGY, CORE, ADDED_MOS -1, DOS NLUMO -1, PDOS COMPONENTS FALSE, same settings below.
+/// Best of five after warm-up (load 29–121) was 18.9329 s in Python, 17.8365 s in atv_perf and
+/// 11.582 s for CP2K 2026.2 (total timer). Best of the first three was 19.2101, 17.9967 and 11.710 s.
 
 #include <algorithm>
 #include <array>
