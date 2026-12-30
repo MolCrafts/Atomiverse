@@ -152,6 +152,9 @@ void DhfJK::small_pair()
         const C ab = ss_(b, c + n);
         const C ba = ss_(b + n, c);
         const C bb = ss_(b + n, c + n);
+        // Nonzero entries in columns 0 and 1 of each oriented B_mu.
+        const C first[] = {1., C(0., left), -left, C(0., left)};
+        const C second[] = {1., C(0., left), left, C(0., -left)};
         C k[2][2]{};
         for (int mu = 0; mu < 4; ++mu)
         {
@@ -159,14 +162,10 @@ void DhfJK::small_pair()
             const C u(t[0], right * t[3]);
             const C v(right * t[2], right * t[1]);
             const bool flip = mu == 1 || mu == 2;
-            const C up = mu == 0 ? C(1.) : mu == 2 ? C(left) : C(0., left);
-            const C down = mu < 2 ? up : -up;
-            const C first = flip ? down : up;
-            const C second = flip ? up : down;
-            k[flip][0] += first * (aa * u - ab * std::conj(v));
-            k[flip][1] += first * (aa * v + ab * std::conj(u));
-            k[!flip][0] += second * (ba * u - bb * std::conj(v));
-            k[!flip][1] += second * (ba * v + bb * std::conj(u));
+            k[flip][0] += first[mu] * (aa * u - ab * std::conj(v));
+            k[flip][1] += first[mu] * (aa * v + ab * std::conj(u));
+            k[!flip][0] += second[mu] * (ba * u - bb * std::conj(v));
+            k[!flip][1] += second[mu] * (ba * v + bb * std::conj(u));
         }
         for (int i = 0; i < 2; ++i)
         {
@@ -184,7 +183,8 @@ void DhfJK::small_pair()
             const bool distinct = t.a != t.c || t.b != t.d;
             const auto ab = charge(t.a, t.b);
             const auto cd = charge(t.c, t.d);
-            std::array<double, 4> jab{}, jcd{};
+            std::array<double, 4> jab{};
+            std::array<double, 4> jcd{};
             for (int i = 0; i < 4; ++i)
             {
                 for (int j = 0; j < 4; ++j)
