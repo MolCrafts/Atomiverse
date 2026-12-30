@@ -10,15 +10,20 @@
 #pragma once
 
 #include <cmath>
+#include <optional>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
+#include "atomiverse/cpu/scf/internal/pcm.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
 namespace ATV::cpu::scf
 {
+
+class RHF;
 
 /// @brief Mean-field method plus a continuum solvent.
 ///
@@ -51,16 +56,50 @@ class WithSolvent
     /// @brief Dielectric constant ε (dimensionless).
     [[nodiscard]] double eps() const { return eps_; }
 
+    /// @brief Optical dielectric of the frozen solvent state.
+    /// @return Dimensionless dielectric constant, or no value at equilibrium.
+    [[nodiscard]] std::optional<double> eps_optical() const
+    {
+        if (mf_.frozen_polarization_)
+            return mf_.frozen_polarization_->eps_optical;
+        return std::nullopt;
+    }
+
     /// @brief Scale the van der Waals radii of the cavity.
     /// @param scale Factor on the modified Bondi radii (dimensionless), > 0.
     void set_radii_scale(double scale)
     {
         if (!(scale > 0) || !std::isfinite(scale))
             throw std::invalid_argument("WithSolvent::set_radii_scale: radii_scale must be finite and positive");
+        if (scale == radii_scale_)
+            return;
+        if (mf_.frozen_polarization_)
+            throw std::invalid_argument("WithSolvent: cannot change radii_scale with frozen polarization");
         radii_scale_ = scale;
+        bind_();
+        *mf_.has_result_sp_ = false;
     }
     /// @brief Factor on the modified Bondi radii (dimensionless).
     [[nodiscard]] double radii_scale() const { return radii_scale_; }
+
+    /// @brief Freeze the slow polarization of a converged equilibrium molecular RHF C-PCM calculation.
+    ///        The target owns the snapshot and may use another basis or charge. Only energies at
+    ///        the same ordered geometry and cavity settings are defined.
+    /// @param reference Distinct equilibrium calculation at this static dielectric and radii scale.
+    /// @param eps_optical Optical dielectric constant (dimensionless), from 1 to the static value.
+    void set_nonequilibrium(const WithSolvent& reference, double eps_optical)
+        requires std::is_same_v<Method, RHF>
+    {
+        if (this == &reference || model_ != SolventModel::CPCM || reference.model_ != SolventModel::CPCM ||
+            mf_.periodic() || reference.mf_.periodic())
+            throw std::invalid_argument("WithSolvent: use distinct molecular RHF C-PCM calculations");
+        if (eps_ != reference.eps_ || radii_scale_ != reference.radii_scale_)
+            throw std::invalid_argument("WithSolvent: reference must have matching static eps and radii_scale");
+        if (!reference.mf_.has_result() || !reference.mf_.pcm_)
+            throw std::runtime_error("WithSolvent: a converged equilibrium reference is required");
+        mf_.frozen_polarization_ = reference.mf_.pcm_->freeze(reference.mf_.P_alpha_, eps_optical);
+        *mf_.has_result_sp_ = false;
+    }
 
     /// @brief SCF with the reaction field in the Fock build.
     /// @param frame Geometry [Å]. Energy [eV] written to `kEnergy`.
@@ -97,7 +136,12 @@ class WithSolvent
 
     /// @brief Electrostatic solvation free energy of the most recent run.
     /// @return ΔG_el [Hartree].
-    [[nodiscard]] double e_solvent() const { return mf_.e_solvent_; }
+    [[nodiscard]] double e_solvent() const
+    {
+        if (!mf_.has_result())
+            throw std::runtime_error("WithSolvent: a converged run is required");
+        return mf_.e_solvent_;
+    }
 
   private:
     void bind_()

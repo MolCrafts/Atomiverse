@@ -223,7 +223,7 @@ class CASCI
     /// @brief Borrow a closed-shell RHF reference.
     /// @param mf Reference that must outlive this calculation.
     explicit CASCI(Method& mf);
-    /// @brief Choose the lowest roots to retain on subsequent calls.
+    /// @brief Choose the lowest roots to retain on subsequent calc_energy calls.
     /// @param n_states Root count including the ground state (1 to 2000, default 1).
     void set_n_states(int n_states)
     {
@@ -233,12 +233,20 @@ class CASCI
     /// @brief Configured number of roots, including the ground state.
     [[nodiscard]] int n_states() const { return n_states_; }
     /// @brief Converge RHF and diagonalize at fixed orbitals.
+    /// With RI-J or RI-JK, reuse the RHF fit for both Coulomb and exchange in
+    /// the core and active Hamiltonian. Otherwise use exact two-electron integrals.
     /// @param frame Geometry [Å]. Energy remains the RHF total in Frame units.
     /// @param ncas Active spatial orbitals.
     /// @param nelecas Active electrons (even, closed-shell).
     /// @param n_states Optional one-call override. The count cannot exceed the number of determinants.
     /// @return Total energies [Hartree], multiplicities and ground-state active and correlation energies [Hartree].
     CASCIResult calc_energy(Frame& frame, int ncas, int nelecas, std::optional<int> n_states = std::nullopt);
+    /// @brief Ground-state forces including canonical RHF orbital response.
+    /// @param frame Isolated geometry. Receives CASCI energy and forces in Frame units.
+    /// @param ncas Active spatial orbitals.
+    /// @param nelecas Active electrons (even, closed-shell).
+    /// @return Total energy [eV] and nuclear forces [eV/Å].
+    GradientResult calc_forces(Frame& frame, int ncas, int nelecas);
 
   private:
     Method* mf_ = nullptr;
@@ -462,6 +470,11 @@ class QDNEVPT2
 /// mounted with `on(phase).add` in the constructor, the residual is
 /// published on `ConvergenceMetrics`, and `AmplitudeConverged` decides.
 /// This type does not assign convergence.
+///
+/// Molecular all-electron UHF with `RI::JK` uses the same auxiliary basis and
+/// fitted Coulomb and exchange integrals for the reference and ground-state
+/// correlation. UHF with `RI::None` uses exact integrals. Coulomb-only fitting
+/// is unsupported for UCCSD. Spin-flip EOM requires exact integrals.
 ///
 /// `ccsd_t` adds the (T) correction. EOM entries stay methods of this object.
 ///

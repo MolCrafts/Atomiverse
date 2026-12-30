@@ -14,8 +14,10 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <numeric>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -27,6 +29,7 @@
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/counterpoise.h"
 #include "atomiverse/cpu/scf/dmet.h"
+#include "atomiverse/cpu/scf/f12.h"
 #include "atomiverse/cpu/scf/g0w0.h"
 #include "atomiverse/cpu/scf/gf2.h"
 #include "atomiverse/cpu/scf/methods.h"
@@ -47,6 +50,39 @@ using cpu::Frame;
 using cpu::xc::XCType;
 
 Frame waters(int count) { return water_chain::make(count); }
+
+/// Center the 1.40 Å rings and 1.08 Å C-H bonds at the origin for exact inversion partners.
+Frame centered_acene(int rings)
+{
+    cpu::Frame frame(6 * rings + 6);
+    frame.box = cpu::Box::cubic(1000.);
+    int atom = 0;
+    auto add = [&](int z, double x, double y) {
+        frame.span(kAtom_atomic_number)[atom] = z;
+        frame.span(kAtom_x)[atom] = x;
+        frame.span(kAtom_y)[atom] = y;
+        frame.span(kAtom_z)[atom] = 0;
+        ++atom;
+    };
+    for (int i = 0; i <= 2 * rings; ++i)
+    {
+        const double x = .7 * std::numbers::sqrt3 * (i - rings);
+        for (int sign : {1, -1})
+        {
+            const double y = .7 * (1 + i % 2) * sign;
+            add(6, x, y);
+            if (i % 2)
+            {
+                add(1, x, y + sign * 1.08);
+            }
+            else if (i == 0 || i == 2 * rings)
+            {
+                add(1, x + std::copysign(.54 * std::numbers::sqrt3, x), y + sign * .54);
+            }
+        }
+    }
+    return frame;
+}
 
 /// Alternating 1.4 and 2.8 bohr bonds. Each consecutive triple forms a fragment.
 Frame hydrogen_chain(int count)
@@ -311,16 +347,23 @@ double force_norm(Method& method, Frame& frame, InitGuess guess)
 /// The electrons and orbitals of one water: four of each around the gap.
 constexpr int kActive = 4;
 
-void measure(Session& s, auto molecule, int size, auto call, void (*check)(Session&, int, double) = nullptr)
+/// `call` gets the frame, and as an optional second argument whether its axes were exchanged.
+double measure(Session& s, auto molecule, int size, const auto& call, void (*check)(Session&, int, double) = nullptr)
 {
     const int count = s.size(size);
     if (count < 1)
         throw UsageError("--size must be >= 1");
     const Frame start = molecule(count);
+    const auto number = [&call](Frame& frame, bool exchanged) -> double {
+        if constexpr (std::is_invocable_v<decltype(call), Frame&, bool>)
+            return call(frame, exchanged);
+        else
+            return call(frame);
+    };
     double value = 0;
     const auto run = [&] {
         Frame frame = start;
-        value = call(frame);
+        value = number(frame, false);
     };
     s.warmup(run);
     s.measure(1, "call", run);
@@ -337,8 +380,9 @@ void measure(Session& s, auto molecule, int size, auto call, void (*check)(Sessi
     s.metric("value", value, "");
     if (check)
         check(s, count, value);
-    s.check_invariant("turned", call(turned) - value, 1e-6 * std::max(1.0, std::abs(value)), "",
+    s.check_invariant("turned", number(turned, true) - value, 1e-6 * std::max(1.0, std::abs(value)), "",
                       "the same molecules with x, y and z exchanged give the same number");
+    return value;
 }
 
 #define ATV_CALL(NAME, MOLECULE, SIZE, ...)                                                                            \
@@ -365,7 +409,7 @@ ATV_PERF_CASE(s, {"scf.hf-diis-cpu",
 {
     if (s.variant() == "default")
     {
-        measure(s, waters, 16, [](Frame& frame) {
+        measure(s, waters, 16, [](Frame& frame, bool) {
             auto hf = rhf();
             hf.set_diis(8, 1);
             return energy(std::move(hf), frame);
@@ -512,6 +556,53 @@ ATV_CALL("rhf-polarizability", waters, 22, {
     auto hf = solved(rhf(), frame);
     return magnitude(Polarizability{hf}.run());
 });
+// Neutral singlet, exact Cartesian 6-31G, MINAO and CDIIS from cycle 1.
+// atv_perf run --case scf.rhf-symmetry-cpu --size 5 --param b1u=6 --threads 1 --warmup 0 --repeats 1
+// Pentacene (36 atoms), AMD EPYC 9655, one thread, best of five alternating samples after warm-up.
+// Native 14.5023 s, Python calc_energy 15.3542 s, PySCF 2.15.1 RHF.kernel 43.7109 s.
+// Both use 4000 MB, 1e-11 Ha energy and 1e-8 Ha residual thresholds, no shift or damping.
+ATV_PERF_CASE(
+    s, {"scf.rhf-symmetry-cpu", Backend::cpu, Scope::warm_e2e, "Constrained closed-shell acene energy", {"acene"}})
+{
+    const int rings = s.size(5);
+    const double requested = s.param_number("b1u", 6);
+    if (rings < 2 || requested < 0 || requested > 26. * rings + 16 || std::fmod(requested, 2) != 0)
+    {
+        throw UsageError("Use at least two fused rings and an even B1u population");
+    }
+    const int count = static_cast<int>(requested);
+    double residual = 0;
+    int cycles = 0;
+    const double energy = measure(s, centered_acene, rings, [&](Frame& frame, bool turned) {
+        // The cyclic exchange moves z (B1u) to x (B3u).
+        const char* irrep = turned ? "B3u" : "B1u";
+        RHF h{BasisSet::Pople631G, 0, 1e-11, 200};
+        h.set_symmetry("D2h", {{irrep, count}});
+        h.set_diis(8, 1);
+        h.set_convergence(h.tol(), 1e-8);
+        h.set_max_memory_mb(4000);
+        if (s.threads() > 0)
+            h.set_threads(s.threads());
+        const auto result = h.calc_energy(frame);
+        if (!result.converged || h.irrep_populations().at(irrep) != count || !(h.diis_error() <= 1e-8))
+            throw std::runtime_error("Constrained RHF failed");
+        if (!turned)
+        {
+            cycles = result.iterations;
+            residual = h.diis_error();
+        }
+        return result.energy_ha;
+    });
+    if (rings == 5 && count == 6)
+    {
+        s.check_oracle("energy", energy, -840.9538186449136, 1e-8, 0., "Ha",
+                       "PySCF 2.15.1 D2h pentacene 6-31G RHF, ground-state B1u=6, kernel()");
+    }
+    s.metric("energy", energy, "Ha");
+    s.metric("cycles", cycles, "count");
+    s.check_invariant("residual", residual, 1e-8, "Ha", "Orthonormal density commutator");
+}
+
 // atv_perf run --case scf.uhf-polarizability-cpu --size 1 --threads 1
 // OH·H2O (5 atoms, 73 spherical AOs), aug-cc-pVDZ, MINAO, 12 DIIS vectors.
 // AMD EPYC 9655, best of five on one thread: native 1.44427 s, public Python 1.40565 s,
@@ -540,12 +631,12 @@ ATV_PERF_CASE(s, {"scf.rks-cpu", Backend::cpu, Scope::warm_e2e, "waters", {"defa
 {
     if (s.variant() == "default")
     {
-        measure(s, waters, 16, [](Frame& frame) { return energy(rks(XCType::PBE), frame); });
+        measure(s, waters, 16, [](Frame& frame, bool) { return energy(rks(XCType::PBE), frame); });
         return;
     }
     measure(
         s, waters, 32,
-        [](Frame& frame) {
+        [](Frame& frame, bool) {
             RKS method{BasisSet::Def2MSVP, XCType::PBE};
             method.set_init_guess(InitGuess::Hcore);
             method.set_max_iter(water_chain::kMaxIterations);
@@ -609,6 +700,34 @@ ATV_CALL("ks-hessian", waters, 2, {
 });
 
 // Correlated ground states
+// atv_perf run --case scf.f12-pairs-cpu --size 7 --threads 1
+// Cartesian 6-31G RHF, STO-3G complement, projected linear and bare kinetic terms at zeta=1/Bohr.
+// PySCF 2.15.1 find_cabs and int2e_yp/stg with explicit amplitude contractions. For ssss primitives
+// beyond T=19682.99 replace the saturated contribution with the Gaussian limit in the MP2 tutorial.
+// Seven waters on AMD EPYC 9655, one thread each, best of five alternating samples after warm-up.
+// Native 8.52319 s, Python 9.31198 s, PySCF 2.15.1 with the distant Gaussian correction 97.1753 s.
+ATV_CALL(
+    "f12-pairs", waters, 7,
+    {
+        // 13 orbital and 7 auxiliary functions per water.
+        const int count = frame.nlocal() / 3;
+        if (count > 64 || water_chain::planned_bytes(20 * count) > 128.0 * (1ULL << 30))
+            throw UsageError("water chain outside 128 GiB dense workspace budget");
+        RHF hf{BasisSet::Pople631G, 0, 1e-12, water_chain::kMaxIterations};
+        hf.set_diis(8, 1);
+        hf.set_init_guess(InitGuess::Hcore);
+        hf.set_convergence(1e-12, 1e-10);
+        hf.calc_energy(frame);
+        return F12Pairs(hf, 1.).pair_terms(BasisSet::STO3G).total();
+    },
+    [](Session& session, int count, double value) {
+        if (count == 2 || count == 7)
+        {
+            const double expected = count == 2 ? -0.5489732961283069 : -1.921578799536425;
+            session.check_oracle("total", value, expected, 1e-9, 0., "Ha",
+                                 "PySCF 2.15.1 plus distant Gaussian limit, water chain, 6-31G/STO-3G, zeta=1/Bohr");
+        }
+    });
 // atv_perf run --case scf.ump2-hessian-cpu --size 4 --threads 1 --warmup 0 --repeats 1
 // OH + four waters (14 atoms), Cartesian STO-3G (25α,24β), ±1e-4 Bohr, best of five alternating calls.
 // PySCF 2.15.1 used Newton UHF for displacements and a Krylov residual below 1e-12 for the response.
@@ -673,6 +792,25 @@ ATV_CALL("ri-mp2", waters, 8, {
     hf.set_density_fitting(RI::JK);
     return MP2{hf}.calc_energy(frame).e_tot;
 });
+// atv_perf run --case scf.df-uccsd-cpu --size 1 --threads 1 --warmup 0 --repeats 1
+// Triplet O2 + H2O (5 atoms), spherical def2-SVP and def2-universal-jkfit. Fresh UHF + UCCSD.
+// AMD EPYC 9655, one thread each, best of five alternating trials after warm-up.
+// Atomiverse 0.1.0 took 8.846303 s native and 8.953714 s via Python, PySCF 2.15.1 took 21.602254 s.
+// Same settings on hydroxyl_chain(8), doublet OH + 7 waters (23 atoms), 55 STO-3G orbitals.
+// atv.scf.UCCSD(mf).calc_energy(frame) took 26.795653 s. UHF + dfuccsd.UCCSD.kernel took 31.586081 s.
+ATV_CALL("df-uccsd", oxygen, 1, {
+    const auto [up, down] = triplet(frame);
+    UHF hf{BasisSet::Def2SVP, up, down};
+    hf.set_init_guess(InitGuess::MINAO);
+    hf.set_damping(0);
+    hf.set_diis(8, 1);
+    hf.set_convergence(1e-12, 1e-9);
+    hf.set_max_iter(200);
+    hf.set_density_fitting(RI::JK);
+    CCSD cc{hf};
+    cc.set_max_iter(200);
+    return cc.calc_energy(frame).e_tot;
+});
 // atv_perf run --case scf.ri-ump2-cpu --size 9 --threads 1 --warmup 1 --repeats 1 --json -
 // O2 + 9 waters (29 atoms), spherical def2-SVP and def2-universal-jkfit, AMD EPYC 9655.
 // Alternate five warmed calls per program, one busy thread each. PySCF 2.15.1 uses UHF + DFUMP2(with_t2=False).
@@ -725,6 +863,75 @@ ATV_CALL("casci", waters, 8, {
     auto hf = rhf();
     return CASCI{hf}.calc_energy(frame, kActive, kActive).e_casci;
 });
+// Alternate five atv_perf run --case scf.df-casci-cpu --size 36 --threads 1 --repeats 1
+// calls with PySCF 2.15.1 DFCASCI. Each uses a fresh MINAO RHF, DIIS 8 from cycle 1,
+// no damping and one CAS(4e,4o) root. On 36 waters (108 atoms), AMD EPYC 9655,
+// one thread, best of five alternating calls per comparison (seconds):
+// Native 35.712 vs PySCF 80.257. Same protocol, Python CASCI(rhf).calc_energy(frame, 6, 6)
+// on 176 H in 6-31G, 32.128 vs PySCF 87.508. For zero-based i, positions in Å are
+// (2.63 floor(i/2) + (i mod 2)(0.755 + 0.024 sin(1.49i)), 0.047 sin(0.49i), 0.032 cos(1.14i)).
+ATV_CALL(
+    "df-casci", waters, 16,
+    {
+        auto hf = rhf();
+        hf.set_init_guess(InitGuess::MINAO);
+        hf.set_diis(8, 1);
+        hf.set_damping(0);
+        hf.set_convergence(1e-12, 1e-10);
+        hf.set_density_fitting(RI::JK);
+        return CASCI{hf}.calc_energy(frame, kActive, kActive).e_casci;
+    },
+    [](Session& session, int count, double value) {
+        if (count == 36)
+            session.check_oracle("total", value, -2698.624203989855, 1e-8, 0., "Ha",
+                                 "PySCF 2.15.1 STO-3G/def2-universal-jkfit RHF + DFCASCI(4e,4o), 1e-12/1e-10");
+    });
+
+/// A linear chain of H2 units with a bond length increasing along the chain.
+Frame asymmetric_hydrogen(int atoms)
+{
+    if (atoms < 8 || atoms % 2 != 0)
+        throw UsageError("--size must be even and at least 8 for inactive and external orbitals");
+    Frame frame(atoms);
+    frame.box = cpu::Box::cubic(2.0 * atoms + 20.0);
+    for (int i = 0; i < atoms; ++i)
+    {
+        const int pair = i / 2;
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_mass)[i] = 1.008;
+        frame.span(kAtom_x)[i] = 2.1 * pair + (i % 2) * (0.78 + 0.001 * pair);
+        frame.span(kAtom_y)[i] = 0;
+        frame.span(kAtom_z)[i] = 0;
+    }
+    return frame;
+}
+
+template <int Active>
+double casci_force_norm(Frame& frame)
+{
+    auto hf = rhf(BasisSet::Pople631G);
+    hf.set_convergence(1e-12, 1e-10);
+    return magnitude(CASCI{hf}.calc_forces(frame, Active, Active).forces);
+}
+
+// atv_perf run --case scf.casci-gradient-cpu --size 86 --variant cas6 --threads 1 --warmup 0 --repeats 1
+// AMD EPYC 9655, one busy thread each. Discard one warm-up round, then alternate five rounds.
+// Fresh MINAO RHF (1e-12 Ha, residual 1e-10), fixed orbitals, one root, analytic forces including RHF.
+// H86, 172 Cartesian 6-31G AOs. Best seconds for native, Python calc_forces and PySCF 2.15.1 (range).
+// cas4: 4.26994, 4.17144, 76.7962 (76.796–95.667), one-minute load 123–228.
+// cas6: 5.88348, 5.06143, 73.298 (73.298–109.932), one-minute load 109–290.
+// CAS(4,4) and (6,6) have 36 and 400 determinants. CAS(8,8) needs 4900, above the dense CI limit of 2000.
+ATV_PERF_CASE(s, {"scf.casci-gradient-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "RHF + CASCI forces on an asymmetric H chain / 6-31G",
+                  {"cas6", "cas4"},
+                  0.03,
+                  1e-4})
+{
+    measure(s, asymmetric_hydrogen, 86, s.variant() == "cas4" ? casci_force_norm<4> : casci_force_norm<6>);
+}
+
 ATV_CALL("casscf", waters, 1, {
     auto hf = rhf();
     return CASSCF{hf, kActive, kActive}.calc_energy(frame).e_casscf;
@@ -794,7 +1001,7 @@ ATV_PERF_CASE(s, {"scf.qd-nevpt2-cpu",
             }
             return frame;
         };
-        measure(s, chain, 4, [](Frame& frame) {
+        measure(s, chain, 4, [](Frame& frame, bool) {
             const int active = frame.nlocal() - 2;
             RHF hf{BasisSet::Pople631G, 0, 1e-12, 200};
             // Roots 1 and 2 are triplets with nonzero coupling for both sizes.
@@ -802,7 +1009,7 @@ ATV_PERF_CASE(s, {"scf.qd-nevpt2-cpu",
         });
         return;
     }
-    measure(s, lithium_hydride, 8, [](Frame& frame) {
+    measure(s, lithium_hydride, 8, [](Frame& frame, bool) {
         RHF hf{BasisSet::STO3G, 0, 1e-12, 200};
         return QDNEVPT2{hf, 2, 2, {0.5, 0.0, 0.5}}.calc_energy(frame).energies.front();
     });
@@ -888,7 +1095,7 @@ ATV_PERF_CASE(s, {"scf.uks-tddft-cpu",
 {
     if (s.variant() == "default")
     {
-        measure(s, oxygen, 2, [](Frame& frame) {
+        measure(s, oxygen, 2, [](Frame& frame, bool) {
             const auto ks = solved(uks(frame, XCType::LSDA), frame);
             return TDDFT{ks}.solve(1).energy_ev.front();
         });
@@ -1085,7 +1292,7 @@ ATV_PERF_CASE(s, {"scf.counterpoise-cpu",
         }
         return frame;
     };
-    measure(s, fragments, 8, [ions](Frame& frame) {
+    measure(s, fragments, 8, [ions](Frame& frame, bool) {
         if (!ions)
         {
             auto hf = rhf();
@@ -1103,6 +1310,25 @@ ATV_PERF_CASE(s, {"scf.counterpoise-cpu",
 ATV_CALL("cpcm", waters, 4, {
     WithSolvent hf{rhf(), SolventModel::CPCM, 78.3553};
     return hf.calc_energy(frame).energy_ha;
+});
+// atv_perf run --case scf.vertical-cpcm-cpu --threads 1 --repeats 5, five waters (15 atoms), STO-3G to 6-31G.
+// AMD EPYC 9655, one thread, native best of five 0.736458 s. Alternating best of three after warm-up:
+// Python 0.760710 s, PySCF 2.15.1 PCM with frozen slow charges in the core Hamiltonian 45.1608 s.
+ATV_CALL("vertical-cpcm", waters, 5, {
+    WithSolvent reference{RHF{BasisSet::STO3G, 0, 1e-10, 150}, SolventModel::CPCM, 78.4};
+    WithSolvent target{RHF{BasisSet::Pople631G, 0, 1e-10, 150}, SolventModel::CPCM, 78.4};
+    for (auto* method : {&reference, &target})
+    {
+        method->mf().set_convergence(1e-10, 1e-8);
+        method->mf().set_diis(8, 1);
+    }
+    if (!reference.calc_energy(frame).converged)
+        throw std::runtime_error("Equilibrium C-PCM did not converge");
+    target.set_nonequilibrium(reference, 1.78);
+    const auto result = target.calc_energy(frame);
+    if (!result.converged)
+        throw std::runtime_error("Vertical C-PCM did not converge");
+    return result.energy_ha;
 });
 // atv_perf run --case scf.cpcm-rks-cpu --threads 1, 10 waters (30 atoms), PBE/STO-3G, Fine.
 // AMD EPYC 9655, one thread each, alternating after warm-up with PySCF 2.15.1 solvent.PCM(mf).kernel().

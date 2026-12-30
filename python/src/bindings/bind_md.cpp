@@ -71,6 +71,7 @@
 #include "atomiverse/cpu/dynamics/deform.h"
 #include "atomiverse/cpu/dynamics/deform_wiggle.h"
 #include "atomiverse/cpu/dynamics/dipole_electrode_joint.h"
+#include "atomiverse/cpu/dynamics/fix_addforce.h"
 #include "atomiverse/cpu/dynamics/fix_aveforce.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/fix_dfield.h"
@@ -1063,6 +1064,30 @@ cpu::md::GaussKind gauss_kind(const std::string& name)
         ("GaussThermostat: kind must be 'kinetic', 'flow' or 'transverse', got '" + name + "'").c_str());
 }
 
+cpu::md::FixSmdCvel::Direction smd_direction(const std::array<nb::object, 3>& direction)
+{
+    using Pull = cpu::md::FixSmdCvel;
+    Pull::Direction axes{};
+    for (int j = 0; j < 3; ++j)
+    {
+        const auto& value = direction[j];
+        if (value.is_none())
+            continue;
+        if (nb::isinstance<nb::str>(value))
+        {
+            if (nb::cast<std::string>(value) != "auto")
+                throw std::invalid_argument("FixSMD: the only direction keyword is 'auto'");
+            axes[j] = Pull::Axis::automatic;
+            continue;
+        }
+        double coordinate = 0;
+        if (nb::isinstance<nb::bool_>(value) || !nb::try_cast(value, coordinate))
+            throw std::invalid_argument("FixSMD: use a number, 'auto' or None per axis");
+        axes[j] = coordinate;
+    }
+    return axes;
+}
+
 cpu::md::FixRecenter::Target recenter_target(const std::array<nb::object, 3>& target)
 {
     using Recenter = cpu::md::FixRecenter;
@@ -1105,6 +1130,16 @@ nb::tuple recenter_axes(const cpu::md::FixRecenter& fix)
         }
     }
     return nb::tuple(axes);
+}
+
+nb::object spring_ramp(const cpu::md::FixSpringSelf& spring)
+{
+    const auto& ramp = spring.ramp();
+    if (!ramp)
+    {
+        return nb::none();
+    }
+    return nb::make_tuple(ramp->stop, ramp->first, ramp->last);
 }
 
 struct MdPhaseBuilder
@@ -2161,6 +2196,24 @@ void bind_md(nb::module_& m)
                         "Fully periodic reciprocal solvers cannot use reflecting walls.")
         .def(nb::init<int, int, double>(), nb::arg("axis"), nb::arg("side"), nb::arg("wall_pos"));
     md.def("set_observer", &MdHandle::set_local_observer_<Reflect>, nb::arg("comp"), nb::keep_alive<1, 2>());
+    using AddForce = cpu::md::FixAddForce;
+    nb::class_<AddForce, cpu::Component>(
+        m, "FixAddForce",
+        "Add a constant force in run units to atoms of type_id in Evaluate or MD. "
+        "With R = r + H image, the bias is -sum(F dot R) and delivered work is U(0) - U(t). "
+        "virial=True adds the summed outer product F ⊗ R in xx, yy, zz, xy, xz, yz order "
+        "to stress in run energy units.")
+        .def(nb::init<double, double, double, int, bool>(), nb::arg("Fx"), nb::arg("Fy"), nb::arg("Fz"),
+             nb::arg("type_id"), nb::arg("virial") = false)
+        .def("set_force", &AddForce::set_force, nb::arg("Fx"), nb::arg("Fy"), nb::arg("Fz"),
+             "Replace the three components in run force units.")
+        .def_prop_ro("Fx", &AddForce::Fx)
+        .def_prop_ro("Fy", &AddForce::Fy)
+        .def_prop_ro("Fz", &AddForce::Fz)
+        .def_prop_ro("type_id", &AddForce::type_id)
+        .def_prop_ro("virial", &AddForce::virial)
+        .def_prop_ro("last_energy", &AddForce::last_energy, "Latest bias contribution in run energy units.");
+    md.def("set_evaluator", &MdHandle::set_wall<AddForce>, nb::arg("pull"), nb::keep_alive<1, 2>());
     using Ave = cpu::md::FixAveForce;
     nb::class_<Ave>(m, "FixAveForce",
                     "Single-rank Verlet group mean plus constant offsets in "
@@ -2216,19 +2269,31 @@ void bind_md(nb::module_& m)
                      "type_id for one type, or neither for all atoms. K is "
                      "energy/length², velocity is signed length/time and anchor "
                      "and r0 are lengths. None excludes an axis. Setup advances "
-                     "the target once. Continued runs preserve accumulated work.")
+                     "the target once. Continued runs preserve accumulated work. "
+                     "For two disjoint groups replace anchor with couple_mask and direction. "
+                     "Each component is an initial length, 'auto' to follow the separation, "
+                     "or None to disable. Coupling adds spring energy without a virial.")
         .def(nb::init<double, double, std::array<std::optional<double>, 3>, double, std::optional<int>,
                       std::optional<int>, const std::string&>(),
              nb::arg("K"), nb::arg("velocity"), nb::arg("anchor"), nb::arg("r0") = 0., nb::arg("type_id") = nb::none(),
              nb::arg("group_mask") = nb::none(), nb::arg("mode") = "cvel")
+        .def(
+            "__init__",
+            [](Pull* self, double K, double velocity, int group_mask, int couple_mask,
+               const std::array<nb::object, 3>& direction, double r0, const std::string& mode) {
+                new (self) Pull(K, velocity, group_mask, couple_mask, smd_direction(direction), r0, mode);
+            },
+            nb::arg("K"), nb::arg("velocity"), nb::kw_only(), nb::arg("group_mask"), nb::arg("couple_mask"),
+            nb::arg("direction"), nb::arg("r0") = 0., nb::arg("mode") = "cvel")
+        .def_prop_ro("com2", &Pull::com2, "Unwrapped second center of mass [length], or None for a tether.")
         .def_prop_ro("device", [](const Pull&) { return "cpu"; })
         .def_prop_ro("com", &Pull::com, "Unwrapped center of mass [length].")
         .def_prop_ro("force", &Pull::force, "Total applied force [energy/length].")
         .def_prop_ro("projected_force", &Pull::projected_force,
-                     "Applied force along the initial direction [energy/length].")
+                     "Force along the current coupling or initial tether direction [energy/length].")
         .def_prop_ro("current_target", &Pull::current_target, "Target R used for this force [length].")
         .def_prop_ro("next_target", &Pull::next_target, "Advanced target R [length].")
-        .def_prop_ro("distance", &Pull::distance, "Full anchor distance with omitted coordinates zero [length].")
+        .def_prop_ro("distance", &Pull::distance, "Full group separation or distance to the anchor [length].")
         .def_prop_ro("last_energy", &Pull::last_energy, "Spring energy [energy].")
         .def_prop_ro("accumulated_work", &Pull::accumulated_work, "Signed pulling work since setup [energy].");
     md.def("set_evaluator", &MdHandle::set_wall<Pull>, nb::arg("pull"), nb::keep_alive<1, 2>());
@@ -2239,7 +2304,11 @@ void bind_md(nb::module_& m)
                        "an initial type_id. Continued runs retain the same origins.")
         .def(nb::init<double, std::string, std::optional<int>>(), nb::arg("K"), nb::arg("direction") = "xyz",
              nb::arg("type_id") = nb::none())
+        .def(nb::init<double, double, BigInt, BigInt, std::string, std::optional<int>>(), nb::arg("K"),
+             nb::arg("K_stop"), nb::arg("first"), nb::arg("last"), nb::arg("direction") = "xyz",
+             nb::arg("type_id") = nb::none())
         .def_prop_ro("device", [](const Spring&) { return "cpu"; })
+        .def_prop_ro("ramp", &spring_ramp, "Configured (K_stop, first, last) or None for constant stiffness.")
         .def_prop_ro("last_energy", &Spring::last_energy, "Spring energy in run units.");
     md.def("set_evaluator", &MdHandle::set_wall<Spring>, nb::arg("spring"), nb::keep_alive<1, 2>());
     using Tether = cpu::md::FixSpringTether;
@@ -2588,6 +2657,10 @@ void bind_md(nb::module_& m)
     md.def(
         "set_evaluator",
         [](MdHandle& self, cpu::PairLJDipoleCut& pair) { self.set_local_evaluator(pair, "lj/cut/dipole/cut", true); },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::PairLJSFDipoleSF& pair) { self.set_local_evaluator(pair, "lj/sf/dipole/sf", true); },
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator",

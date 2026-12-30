@@ -86,7 +86,30 @@ frame.box = molpy.Box.cube(30.0)
 method = atv.semiempirical.GFN1(charge=1, multiplicity=2, device="cpu")
 forces = method.calc_forces(frame)
 print(method.last_occupations())  # 2 2 2 1 0 0 0 0
+levels = method.last_orbital_energies()
+print(levels)  # eight spatial levels, in eV
+print(method.last_homo_lumo_gap())  # levels[4] - levels[3], in eV
 ```
+
+The spectrum contains every eigenvalue of the last converged SCC Hamiltonian
+in ascending order. Each entry corresponds to the occupation at the same
+index. Repeated levels and empty orbitals are included. The gap uses the
+integer alpha count `h = (N + u) // 2` and equals `levels[h] - levels[h - 1]`.
+Heating can give the LUMO a small occupation without changing this index.
+Both results use eV in every Frame unit style.
+
+Read the results after `calc_energy`, `calc_forces` or a run of `Evaluate` that
+borrows the method. Python returns an independent array. The C++ span lasts
+until the next evaluation or a change of SCC controls. With zero or all
+alpha levels filled, the spectrum is available but the gap is NaN.
+
+On CPU, a failed SCC solve or a change to the convergence tolerance, mixing
+fraction or iteration limit resets the method to its initial result state.
+The orbital energies, occupations and charges are empty. The gap, free energy
+and internal energy are NaN. The electron count, entropy, SCC iteration count
+and residual are zero. Setting a control to its current value or passing a
+value the setter rejects preserves the previous result. A failed
+`calc_energy` or `calc_forces` call leaves the Frame unchanged.
 
 Subtract the molecular charge from the neutral valence count to get N.
 At or below 0.1 K with u unpaired electrons, (N − u)/2 orbitals hold pairs, followed by u

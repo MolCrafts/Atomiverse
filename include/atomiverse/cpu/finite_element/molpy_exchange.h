@@ -43,4 +43,10 @@ Frame from_molpy(const molrs::FrameRef& src, std::span<const Unknown> unknowns, 
 /// @throws std::invalid_argument if dst has another number of nodes.
 void to_molpy(const Frame& src, molrs::FrameRef& dst, std::span<const Unknown> unknowns, bool contact = false);
 
+namespace internal
+{
+/// Add committed integration point data to a mesh read by from_molpy.
+void read_j2_history(const molrs::FrameRef& src, Frame& mesh);
+} // namespace internal
+
 } // namespace ATV::cpu::fem

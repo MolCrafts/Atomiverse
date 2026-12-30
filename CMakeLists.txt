@@ -566,6 +566,8 @@ if(ATV_BUILD_FEM)
         src/cpu/finite_element/element.cpp
         src/cpu/finite_element/euler_bernoulli_beam.cpp
         src/cpu/finite_element/internal/enhanced_strain.cpp
+        src/cpu/finite_element/internal/j2_return.cpp
+        src/cpu/finite_element/j2_plasticity.cpp
         src/cpu/finite_element/weak_form.cpp
         src/cpu/finite_element/thin_shell.cpp
         src/cpu/finite_element/sparse_matrix.cpp
@@ -920,11 +922,13 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/hf3c_corrections.cpp
             src/cpu/scf/internal/one_electron.cpp
             src/cpu/scf/internal/core_derivatives.cpp
+            src/cpu/scf/internal/rhf_symmetry.cpp
             src/cpu/scf/internal/scf_moments.cpp
             src/cpu/scf/two_electron.cpp
             src/cpu/scf/internal/integrals.cpp
             src/cpu/scf/ecp_potential.cpp
             src/cpu/scf/internal/ecp_integrals.cpp
+            src/cpu/scf/internal/f12_integrals.cpp
             src/cpu/scf/native_integrals.cpp
             src/cpu/scf/rys_roots.cpp
             src/cpu/scf/rys_roots_iterative.cpp
@@ -951,7 +955,9 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/krhf_fermi.cpp
             src/cpu/scf/internal/cfmm_j.cpp
             src/cpu/scf/internal/density_fitting.cpp
+            src/cpu/scf/internal/df_uccsd.cpp
             src/cpu/scf/internal/fitted_gradient.cpp
+            src/cpu/scf/internal/fitted_mo.cpp
             src/cpu/scf/internal/xc_response_kernel.cpp
             src/cpu/scf/xc_grid_engine.cpp
             src/cpu/scf/internal/tda_gradient.cpp
@@ -966,6 +972,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/cc_pair_domains.cpp
             src/cpu/scf/internal/ci_engine.cpp
             src/cpu/scf/internal/ci_roots.cpp
+            src/cpu/scf/internal/fitted_casci.cpp
             src/cpu/scf/internal/selected_ci.cpp
             src/cpu/scf/internal/external_field.cpp
             src/cpu/scf/internal/level_shift.cpp
@@ -1006,6 +1013,8 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/uadc_ip.cpp
             src/cpu/scf/uadc3.cpp
             src/cpu/scf/internal/uadc3.cpp
+            src/cpu/scf/uadc_ip.cpp
+            src/cpu/scf/internal/uadc3_ip.cpp
             src/cpu/scf/internal/ea_adc.cpp
             src/cpu/scf/g0w0.cpp
             src/cpu/scf/g0w0_cd.cpp
@@ -1042,6 +1051,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/ucphf_pack.cpp
             src/cpu/scf/internal/uhf_polarizability.cpp
             src/cpu/scf/internal/gradient.cpp
+            src/cpu/scf/f12.cpp
             src/cpu/scf/mp2.cpp
             src/cpu/scf/npa.cpp
             src/cpu/scf/mp3.cpp
@@ -1060,6 +1070,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/fci.cpp
             src/cpu/scf/dmet.cpp
             src/cpu/scf/casscf.cpp
+            src/cpu/scf/internal/casci_gradient.cpp
             src/cpu/scf/internal/casscf_gradient.cpp
             src/cpu/scf/nevpt2.cpp
             src/cpu/scf/qd_nevpt2.cpp
