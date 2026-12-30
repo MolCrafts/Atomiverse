@@ -2241,7 +2241,7 @@ METHODS = [
     Method("reaxff-bonds", lambda: replace(water_box(), units="metal"), classical(5.0, lambda: atv.potentials.ReaxFFBonds((Path(__file__).resolve().parents[1] / "tests/data/reaxff_cho.txt").read_text(), {1: "H", 8: "O"})), _CRYSTAL, _PAIRS),
     Method("sw", silicon, classical(3.8, lambda: atv.potentials.StillingerWeber("Si")), _CRYSTAL, _PAIRS),
     Method("bond-fene-wca", lambda: replace(chain(), cell=np.diag([12., 13., 14.])),
-           classical(2.5, lambda: atv.potentials.bond.FeneExpand([2., 3.], [2., 2.5], [0., 0.1], [1., 1.5])),
+           classical(2.5, lambda: atv.potentials.bond.Fene([2., 3.], [2., 2.5], [0., 0.1], [1., 1.5])),
            frozenset({FORCE, STRESS, SYMMETRY}), _PAIRS),
     Method("bond-harmonic-restrain", lambda: replace(
         chain(), cell=np.diag([12., 13., 14.]), xyz=chain().xyz * [1.1, 0.9, 1.2] + 2,

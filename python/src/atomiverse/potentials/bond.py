@@ -9,12 +9,9 @@ Harmonic = _cpp.BondHarmonic
 #: Harmonic stretch from each bond's own initial distance, K in energy/length².
 HarmonicRestrain = _cpp.BondHarmonicRestrain
 
-#: Kremer-Grest FENE bond U = −½KR₀²ln(1 − (r/R₀)²) —
-#: ``cpu::BondFene(K [energy/length²] per type, R0 [length] per type)``. Finitely
-#: extensible and loud about it: a bond at or beyond R₀ raises
-#: ``RuntimeError`` from ``run()`` rather than reporting an infinite energy.
-#: Normally paired with :data:`atomiverse.potentials.pair.WCA`, which is what
-#: keeps polymer chains from crossing through each other.
+#: Pure FENE spring with per-type K and R0. Raises at r >= R0.
+#: Supply epsilon and sigma together to construct a zero-offset FeneExpand
+#: with a bonded WCA core and the expanded spring's stretch limits.
 Fene = _cpp.BondFene
 
 #: FENE spring and bonded WCA core with K, R0, epsilon and sigma per bond type.

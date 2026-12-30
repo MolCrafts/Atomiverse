@@ -590,11 +590,16 @@ and set an integrator. The example reports eV and eV/Å. See the
 
 ## Expanded FENE bonds
 
-Use `atv.potentials.bond.FeneExpand(K, R0, epsilon, sigma)` for a FENE spring
+Use `atv.potentials.bond.Fene(K, R0, epsilon, sigma)` for a FENE spring
 with a Weeks–Chandler–Andersen (WCA) core on each bond. Both contributions
-go into `energy_bond`. The four-argument form uses the minimum-image distance
-`s = r`. Supply a fifth vector, `delta`, to evaluate both terms at the
-**signed** distance `s = r - delta` instead.
+go into `energy_bond`. This constructs `FeneExpand` at zero offset using the
+minimum-image distance `s = r`. For a signed offset, use
+`atv.potentials.bond.FeneExpand(K, R0, epsilon, sigma, delta)` to evaluate
+both terms at `s = r - delta`.
+
+With only two arguments, `Fene(K, R0)` is a pure spring that raises
+`RuntimeError` at `r >= R0`. The stretch limits below apply to the forms
+with a bonded core, including when `epsilon` is zero.
 
 Supply one value per zero-based bond type in each vector. In the run's
 units, `K` is a positive energy per length squared, `R0` and `sigma` are
@@ -623,7 +628,7 @@ frame["bonds"] = bonds
 
 sim = atv.Evaluate(device="cpu", units="lj")
 sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
-sim.set_evaluator(atv.potentials.bond.FeneExpand(K=[30], R0=[1.5], epsilon=[1], sigma=[1]))
+sim.set_evaluator(atv.potentials.bond.Fene(K=[30], R0=[1.5], epsilon=[1], sigma=[1]))
 sim.set_evaluator(atv.potentials.pair.LJCut(0.35, 1.1, 2 ** (1 / 6) * 1.1, s12=0, s13=1, s14=1, energy_shift=True))
 sim.run(frame)
 print(frame.meta["energy_bond"], frame.meta["energy_pair"], frame["atoms"]["fx"])
@@ -633,12 +638,12 @@ The shifted pair term is optional. Here `s12=0` excludes the dimer from that
 term, so `energy_pair` is zero. In a chain, `s13=1` and `s14=1` keep the next
 two shells at full strength. These weights belong to the pair term and stay
 in effect even if you set a bond type’s `epsilon` to zero. The bonded core
-vanishes for `abs(s) >= 2**(1/6) * sigma`. For example, adding `delta=[0.25]`
-to the bond constructor moves the core cutoff to `r = 0.25 + 2**(1/6) * sigma`
+vanishes for `abs(s) >= 2**(1/6) * sigma`. For example, passing `delta=[0.25]`
+to `FeneExpand` moves the core cutoff to `r = 0.25 + 2**(1/6) * sigma`
 on the positive branch.
 
-Use the same bond in local `atv.md.MD.set_evaluator`. The MPI launcher does
-not carry it. See the [force-field roadmap](../roadmap/force-fields.md#1-bonded)
+Use the same bonded core in local `atv.md.MD.set_evaluator`. The MPI launcher
+carries only the two-argument spring. See the [force-field roadmap](../roadmap/force-fields.md#1-bonded)
 for backend coverage.
 
 For `q = 1 - (s/R0)**2` below 0.1 the component warns and uses 0.1 for
@@ -4281,7 +4286,8 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `bond.Morse(D0, alpha, r0)` | Unshifted Morse bond `D0 (1 − exp(−alpha (r − r0)))²`. Supply one positive, finite value per type for each parameter in run units of energy, inverse length and length, respectively. |
 | `set_evaluator` | `bond.Table(radii, energies, forces, points, fp=[])` | Tabulated bonds with independent linear energy and force lookup. |
 | `set_evaluator` | `dihedral.Table(angles, energies, torques, points)` | Periodic linear energy and torque lookup. |
-| `set_evaluator` | `bond.Fene(K, R0)` | Kremer-Grest FENE bond `−½KR₀²ln(1 − (r/R₀)²)`; `r ≥ R0` raises `RuntimeError` rather than reporting an infinite energy. `K` [eV/Å²], `R0` [Å], per bond type |
+| `set_evaluator` | `bond.Fene(K, R0)` | Pure spring `−½KR₀²ln(1 − (r/R₀)²)`. At `r ≥ R0` it raises `RuntimeError`. Supply `K` [energy/length²] and `R0` [length] per bond type |
+| `set_evaluator` | `bond.Fene(K, R0, epsilon, sigma)` | [Bonded WCA core](#expanded-fene-bonds) with zero offset and the stretch limits of `FeneExpand` |
 | `set_evaluator` | `angle.Harmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
 | `set_evaluator` | `angle.Charmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
 | `set_evaluator` | `angle.Fourier(K, C0, C1, C2)` | Three-term Fourier bending energy |
