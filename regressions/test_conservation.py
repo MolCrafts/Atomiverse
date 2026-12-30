@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 import atomiverse as atv
 import molpy
 import numpy as np
-from catalog import ROTATIONS, Case, cases, dftb2
+from catalog import ROTATIONS, Case, Psllod, cases, dftb2
 from systems import System, argon, rigid_waters, three_atoms, water
 
 KB = 8.617333262e-5  # [eV/K]
@@ -275,3 +275,36 @@ def test_rotation_preserves_rigid_geometry(row, check):
         endpoints.append((r, v))
     check("split_position", abs(endpoints[0][0] - endpoints[1][0]), 1e-12, "sigma")
     check("split_velocity", abs(endpoints[0][1] - endpoints[1][1]), 1e-12, "lj")
+
+
+@cases("row", [Psllod()])
+def test_psllod_free_particle(row, check):
+    """One atom has no thermostat degrees of freedom and no pair forces."""
+    dt, rate = 0.002, 0.5
+    system = System(
+        np.array([1]),
+        np.array([[6.0, 2.0, 4.0]]),
+        8 * np.eye(3),
+        "lj",
+        types=np.ones(1, dtype=np.uint32),
+    )
+    for direction in (0, 5):
+        states = []
+        for chunks in ((1, 6), (7,)):
+            sim = atv.md.MD(device="cpu", units="lj")
+            sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+            sim.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5, energy_shift=True))
+            sim.set_integrator(atv.md.integrator.NvtSllod(1, 0.1, dt, rate, direction, tchain=3, psllod=True))
+            frame = system.frame()
+            for count in chunks:
+                sim.run(frame, count)
+                atoms = frame["atoms"]
+                # Both flows start with lab vx=1 and zero peculiar velocity.
+                if direction == 0 and count == 1:
+                    # Two half-kicks at the old edge length before deformation.
+                    check("edge_velocity", abs(atoms["vx"][0] - (1 - rate * dt / 2) ** 2), 1e-12, "lj")
+                elif direction == 5:
+                    check("shear_peculiar", abs(atoms["vx"][0] - rate * atoms["y"][0]), 1e-12, "lj")
+            states.append(np.array([atoms["x"][0], atoms["vx"][0]]))
+        check("split_position", abs(states[0][0] - states[1][0]), 1e-12, "sigma")
+        check("split_velocity", abs(states[0][1] - states[1][1]), 1e-12, "lj")

@@ -3794,6 +3794,53 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_record` | `XYZ(filename, freq=1)` | XYZ trajectory (CPU only) — one frame whenever the completed-step count is a multiple of `freq`, the frame being the state after that many steps (LAMMPS `dump`). A run writes the initial state (step 0) and then the end of every `freq`-th step, so 10 steps at `freq=5` write 3 frames (steps 0, 5 and 10). A recorder truncates the file on its first write and appends afterwards, so give a second run its own `XYZ(...)` |
 | `set_record` | `MrecRecorder(path, every=1, flush_every=0, durable=True)` | molrec trajectory at end_of_step, same cadence rule as `XYZ`; CPU and `MD(device="cuda")`. Path must end in `.mrec`; replaced on the first frame |
 
+#### Choosing p-SLLOD for extension
+
+Use `psllod=True` when the streaming correction should depend on the
+laboratory velocity \(v\). The default is plain SLLOD. Both thermostat the
+peculiar velocity \(c = v - u\), where \(u\) is the streaming velocity.
+With \(G = \dot H H^{-1}\) and thermostat scale \(a\), a p-SLLOD half-step
+gives \(v' = u + a c - (\Delta t / 2)Gv\). In simple shear \(Gu = 0\), so
+both choices agree. In extension an atom moving with the stream away
+from the cell center feels a correction even when \(c = 0\).
+
+For example, stretch the x edge of a periodic box at a constant
+engineering rate of 0.5 in reduced units. Supply peculiar velocities
+only at the start. The first positive step adds the stream. Keep the
+laboratory velocities on the same Frame when continuing the run.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(8.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
+atoms.insert("mass", np.ones(3))
+atoms.insert("type_id", np.ones(3, dtype=np.uint32))
+xyz = np.array([[2, 2.1, 2], [3.2, 2.3, 2.15], [5, 5.1, 5.25]])
+for axis, column in zip("xyz", xyz.T):
+    atoms.insert(axis, column.copy())
+    atoms.insert("v" + axis, np.zeros(3))
+frame["atoms"] = atoms
+sim = atv.md.MD(device="cpu", units="lj")
+sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+sim.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5, energy_shift=True))
+bath = atv.md.integrator.NvtSllod(1, 0.1, 0.002, 0.5, 0, tchain=3, psllod=True)
+sim.set_integrator(bath)
+sim.run(frame, 7)
+print(bath.psllod, frame.box.matrix[0][0], frame["atoms"]["vx"])
+```
+
+Choose one direction per run, numbered 0 through 5 for x, y, z, yz, xz
+and xy. Use an upper-triangular cell. The integrator deforms the cell,
+remaps velocities at periodic boundaries and includes its own Nosé–Hoover
+chain (default length 1). Use it without another thermostat or deformation
+component. The MPI launcher cannot carry this integrator.
+
 #### Lab-frame pressure during deformation
 
 Use `set_pressure_series(path, every, epsilon_ev, direction)` before the first

@@ -97,6 +97,11 @@ class ElasticVibration(Case):
         return np.linalg.norm(leakage, axis=0), 1e-10, "1"
 
 
+class Psllod(Case):
+    name = "sllod-psllod"
+    needs = ("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS", "ATV_BUILD_NEIGHBOR")
+
+
 @dataclass(frozen=True)
 class Rotation(Case):
     name: str

@@ -99,6 +99,8 @@
 ::: ATV::cpu::md::MD
 ::: ATV::cpu::NeighborList
 ::: ATV::cpu::md::NVELimit
+::: ATV::cpu::md::NvtSllod
+::: ATV::cpu::md::NvtSllod::psllod
 ::: ATV::cpu::md::PressureSeries
 ::: ATV::cpu::md::RigidNVT
 ::: ATV::cpu::md::TempRescale
