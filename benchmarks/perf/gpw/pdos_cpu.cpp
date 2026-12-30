@@ -6,6 +6,7 @@
 #include <cmath>
 #include <numeric>
 #include <optional>
+#include <stdexcept>
 
 #include "../core/perf.h"
 #include "atomiverse/cpu/gpw/bands_dos.h"
@@ -50,7 +51,7 @@ ATV_PERF_CASE(s, {"gpw.pdos-cpu",
         GpwDft method({Kind(si, GaussianBasis(si, "DZVP-MOLOPT-GTH"), GthPotential(si, "GTH-PBE-q4")),
                        Kind(o, GaussianBasis(o, "DZVP-MOLOPT-GTH"), GthPotential(o, "GTH-PBE-q6"))},
                       400, cpu::xc::XCType::PBE);
-        method.set_grid(1, 40);
+        method.set_grid(4, 40);
         method.set_local_pp_on_grid(false);
         method.set_eps_default(1e-12);
         method.set_lindep_threshold(1e-8);
@@ -67,6 +68,8 @@ ATV_PERF_CASE(s, {"gpw.pdos-cpu",
     s.measure(1, "call", solve);
     s.metric("atoms", atoms, "count");
     s.metric("bands", result.n_bands, "count");
+    if (result.n_bands != 312 || result.shell_channels.size() != 6)
+        throw std::runtime_error("Expected the full Si and O s, p and d spectrum");
     double error = 0;
     for (const auto& row : result.shell_weights.at(0).at(0))
         error = std::max(error, std::abs(std::accumulate(row.begin(), row.end(), 0.) - 1));

@@ -31,7 +31,7 @@ def test_compute_complex_mesh_cap_and_ownership():
     from test_gpw import hydrogen
 
     frame = hydrogen()
-    method = atv.gpw.GpwDft([atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")], 80, "PBE")
+    method = atv.gpw.GpwDft([atv.gpw.Kind(1, "DZVP-MOLOPT-GTH", "GTH-PBE-q1")], 80, "PBE")
     method.set_k_points(atv.gpw.KPointList([(0, 0, 0), (0.25, 0, 0)], weights=[1, 3]))
     method.build(frame)
     dos = atv.gpw.Dos()
@@ -44,7 +44,7 @@ def test_compute_complex_mesh_cap_and_ownership():
     dos.set_energy_axis(101, (-1, 1))
     result = dos.compute(method, frame)
     assert result.k_weights == [0.25, 0.75]
-    assert result.shell_channels == [[1, 0]]
+    assert result.shell_channels == [[1, 0], [1, 1]]
     np.testing.assert_allclose(
         result.eigenvalues_ha, [[row[:2] for row in plain.eigenvalues_ha[0]]], atol=1e-10, rtol=0
     )

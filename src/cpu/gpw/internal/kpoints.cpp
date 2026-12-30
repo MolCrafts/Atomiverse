@@ -1178,10 +1178,18 @@ namespace
 /// Weights that minimize the residual with unit sum, by elimination with
 /// partial pivoting.
 /// @param gram Inner products of the residuals.
-/// @return Nothing when a pivot is below 1e-14, as for a converged history.
+/// @return Nothing for zero history or a scaled pivot below 1e-14.
 std::vector<double> pulay_weights(const linalg::RealMatrix& gram)
 {
     const std::size_t m = gram.shape(0);
+    // Multiplying the Pulay objective by a positive scalar leaves its
+    // minimizer unchanged. Compare pivots to the largest squared residual,
+    // so a tight spectral solve keeps mixing as its entire history shrinks.
+    double scale = 0;
+    for (std::size_t i = 0; i < m; ++i)
+        scale = std::max(scale, gram(i, i));
+    if (!(scale > 0))
+        return {};
     const std::size_t dim = m + 1;
     // Row major, with the right-hand side as the last column.
     std::vector<double> M(dim * (dim + 1), 0.0);
@@ -1189,7 +1197,7 @@ std::vector<double> pulay_weights(const linalg::RealMatrix& gram)
     for (std::size_t i = 0; i < m; ++i)
     {
         for (std::size_t j = 0; j < m; ++j)
-            at(i, j) = gram(i, j);
+            at(i, j) = gram(i, j) / scale;
         at(m, i) = at(i, m) = -1.0;
     }
     at(m, dim) = -1.0;

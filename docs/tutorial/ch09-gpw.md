@@ -226,6 +226,12 @@ request takes precedence, and all convergence requirements must agree.
 If another requirement needs another iteration, it starts from the same
 density. The final energy uses the physical KS matrix at that density.
 
+For Bloch orbitals the Pulay solve divides the residual Gram matrix by
+its largest diagonal entry before testing pivots. This keeps the mixing
+coefficients independent of the overall residual scale as a tight
+spectral calculation approaches convergence. A zero or singular history
+keeps the latest Hamiltonian.
+
 Only multigrid Γ-point RKS regularizes the DIIS residual Gram matrix
 $B$. Both backends solve $(B + 2^{-26} \operatorname{diag}(B))c =
 \lambda \mathbf{1}$ with $\sum_i c_i = 1$. The diagonal shift limits

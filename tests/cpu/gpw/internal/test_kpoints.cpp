@@ -609,6 +609,22 @@ TEST(KDiis, StepReducesResidualBlockThroughExplicitReducer)
     EXPECT_NEAR(b[0](0, 0).real(), 2.0, 1e-14);
 }
 
+TEST(KDiis, StepRetainsIndependentSmallResiduals)
+{
+    // Orthogonal residuals of lengths t and 2t minimize t²(c1² + 4c2²)
+    // at c2 = 1/5 under c1 + c2 = 1, regardless of the magnitude of t.
+    const CplxMatrix first = {{1., 0.}, {0., 0.}};
+    const CplxMatrix second = {{0., 0.}, {0., 1.}};
+    for (const double t : {1., 1e-10})
+    {
+        KDiis diis(2, {1.});
+        diis.step({first}, {t * first});
+        const auto mixed = diis.step({second}, {2 * t * second});
+        EXPECT_NEAR(mixed[0](0, 0).real(), 0.8, 1e-14);
+        EXPECT_NEAR(mixed[0](1, 1).real(), 0.2, 1e-14);
+    }
+}
+
 TEST(KDiis, StepKeepsResidualMetricNonnegativeForSignedWeights)
 {
     const CplxMatrix zero = xt::zeros<std::complex<double>>({1, 1});
