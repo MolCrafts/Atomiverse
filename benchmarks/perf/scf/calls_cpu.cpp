@@ -344,7 +344,9 @@ ATV_CALL("ri-mp2", waters, 8, {
 // atv_perf run --case scf.df-uccsd-cpu --size 1 --threads 1 --warmup 0 --repeats 1
 // Triplet O2 + H2O (5 atoms), spherical def2-SVP and def2-universal-jkfit. Fresh UHF + UCCSD.
 // AMD EPYC 9655, one thread each, best of five alternating trials after warm-up.
-// Atomiverse 0.1.0 took 13.470625 s native and 13.308239 s via Python, PySCF 2.15.1 took 21.936351 s.
+// Atomiverse 0.1.0 took 8.846303 s native and 8.953714 s via Python, PySCF 2.15.1 took 21.602254 s.
+// Same settings on hydroxyl_chain(8), doublet OH + 7 waters (23 atoms), 55 STO-3G orbitals.
+// atv.scf.UCCSD(mf).calc_energy(frame) took 26.795653 s. UHF + dfuccsd.UCCSD.kernel took 31.586081 s.
 ATV_CALL("df-uccsd", oxygen, 1, {
     const auto [up, down] = triplet(frame);
     UHF hf{BasisSet::Def2SVP, up, down};
