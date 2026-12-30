@@ -63,6 +63,7 @@ potentials.sw,force-fields/stillinger-weber
 potentials.switching-work,sampling/nonequilibrium-switching-work
 potentials.sw-phonon,dft/fd-phonons-ω-q
 potentials.tersoff,force-fields/tersoff
+potentials.tersoff-mod,force-fields/modified-tersoff-bond-order
 potentials.tip4p,force-fields/implicit-tip4p-cutoff-lj-and-coulomb
 potentials.wca,force-fields/wca-yukawa
 potentials.yukawa,force-fields/wca-yukawa

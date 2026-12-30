@@ -490,6 +490,7 @@ atv_unit_test(cpu/potentials/test_rebo.cpp REQUIRES EVALUATE MOLPY NEIGHBOR POTE
 atv_unit_test(cpu/potentials/test_reaxff_bonds.cpp REQUIRES EVALUATE MOLPY NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/potentials/test_sw.cpp REQUIRES EVALUATE MOLPY NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/potentials/test_tersoff.cpp REQUIRES EVALUATE MOLPY NEIGHBOR POTENTIALS)
+atv_unit_test(cpu/potentials/test_tersoff_modified.cpp REQUIRES EVALUATE MOLPY NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/potentials/test_three_body_table.cpp REQUIRES EVALUATE MOLPY NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/potentials/test_uf3.cpp REQUIRES EVALUATE MOLPY NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/record/test_cube.cpp REQUIRES HF)

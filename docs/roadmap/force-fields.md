@@ -165,6 +165,7 @@ stack, which reduces the total only.
 | Tabulated three-body potentials | ✓ | ○ | [evidence](../../python/tests/test_three_body_table.py) |
 | Type-selective local-density embedding | ✓ | ○ | [evidence](../../python/tests/test_pair_local_density.py) |
 | Tersoff | ✓ | ○ | Original style with ordered triples and radial shift through Evaluate in metal units. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/tersoff) |
+| Modified Tersoff bond order | ✓ | ○ | [evidence](../../python/tests/test_tersoff_modified.py) |
 
 ## 5. Coarse-grained / ML
 

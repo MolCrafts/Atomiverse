@@ -41,6 +41,7 @@ component.pair.mie-cut,force-fields/mie-mie-cut,LAMMPS,
 component.pair.sdk,force-fields/sdk-mixed-12-4-12-5-and-12-6-pairs,LAMMPS,--size 36 --steps 100 --threads 1
 component.pair.table,force-fields/linear-tabulated-pair-table-linear,LAMMPS,
 component.pair.tersoff,force-fields/tersoff,LAMMPS,
+component.pair.tersoff-mod,force-fields/modified-tersoff-bond-order,LAMMPS,--threads 1
 component.pair.tip4p-cut,force-fields/implicit-tip4p-cutoff-lj-and-coulomb,LAMMPS,
 component.pair.tip4p-long,force-fields/implicit-tip4p-with-screened-coulomb-and-ik-pppm,LAMMPS,
 component.thermostat.csvr,molecular-dynamics/bussi-csvr,LAMMPS,

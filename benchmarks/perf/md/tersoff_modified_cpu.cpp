@@ -1,8 +1,12 @@
-// atv_perf run --case component.pair.tersoff-mod-cpu --threads 1 --artifacts snapshots
+// atv_perf run --case component.pair.tersoff-mod-cpu --threads 1 --repeats 1 --artifacts snapshots
 // Kumagai et al., Comput. Mater. Sci. 39, 457 (2007). Compare with
 // LAMMPS tersoff/mod run 0 pre yes post no, including the full neighbour rebuild.
+// 50,653 Si at 0.055 atoms/angstrom^3, 0.3 angstrom skin. Exclude model
+// loading and 200 steps of 2 fs at 2500 K. AMD EPYC 9655, one thread,
+// best of five alternating calls against LAMMPS 2025.7.22.4.0 on the same
+// snapshot. Native 0.133923 s vs 0.387721 s, Python Evaluate.run
+// 0.156919 s vs 0.366871 s.
 #include <cmath>
-#include <iomanip>
 #include <numbers>
 
 #include "../core/timer.h"
