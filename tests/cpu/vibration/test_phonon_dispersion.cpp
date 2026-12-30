@@ -399,7 +399,9 @@ TEST(PhononDispersion, ComputeResolvesComplexModesAndDegenerateSubspaces)
                 EXPECT_LE(std::abs(D(q, i, j) - std::conj(D(q, j, i))), 1e-14);
                 EXPECT_LE(std::abs(D(q, i, j) - std::conj(D(q ^ 1, i, j))), 1e-14);
                 if (i % 3 != j % 3)
+                {
                     EXPECT_LE(std::abs(D(q, i, j)), 1e-14);
+                }
                 Complex dot{}, product{};
                 for (int k = 0; k < 6; ++k)
                 {
