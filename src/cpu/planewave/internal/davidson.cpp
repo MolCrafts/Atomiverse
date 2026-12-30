@@ -339,15 +339,22 @@ void apply_hamiltonian(const PWWorkspace& ws, const Complex* psi_g, Complex* Hps
 } // namespace
 
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::complex<AccReal>* hpsi_g,
-                fftw_complex* work_buf)
+                fftw_complex* work_buf, int columns)
 {
     ProjectorPanel panel;
-    for (const auto& atom : ws.kb_proj)
+    if (columns == 1)
     {
-        for (const auto& projector : atom)
-            validate(projector, ws.n_g);
+        for (const auto& atom : ws.kb_proj)
+        {
+            for (const auto& projector : atom)
+                validate(projector, ws.n_g);
+        }
     }
-    apply_hamiltonian(ws, psi_g, hpsi_g, work_buf, 1, WaveFFT{}, panel);
+    else
+    {
+        panel.prepare(ws.point(), columns);
+    }
+    apply_hamiltonian(ws, psi_g, hpsi_g, work_buf, columns, WaveFFT{}, panel);
 }
 
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::complex<AccReal>* hpsi_g)

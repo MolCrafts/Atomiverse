@@ -949,10 +949,14 @@ TEST(Davidson, PwApplyHIsInvariantUnderProjectorNormalizationScale)
                 const auto first = static_cast<std::ptrdiff_t>(b) * g.count();
                 pw_apply_h(p_ws, c.data() + first, actual.data() + first);
             }
+            FftBuffer<fftw_complex> work(p_ws.nr);
+            std::vector<C> batch(c.size());
+            pw_apply_h(p_ws, c.data(), batch.data(), work.data(), 3);
             for (std::size_t i = 0; i < c.size(); ++i)
             {
                 const AccReal gate = 1e-8 + 1e-7 * std::abs(expected[i]);
                 EXPECT_LE(std::abs(actual[i] - expected[i]), gate) << "component " << i;
+                EXPECT_LE(std::abs(batch[i] - expected[i]), gate) << "batch component " << i;
             }
         }
     }

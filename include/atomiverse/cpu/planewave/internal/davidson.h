@@ -14,12 +14,14 @@
 namespace ATV::cpu::pw::internal
 {
 
-/// @brief One H·ψ application on the bound k-sphere of `ws` — the exact
-/// code path DavidsonSolver uses (T_G diagonal + real-space V_eff + KB).
-/// Shared by the DFPT Sternheimer solver and validation tests.
+/// @brief Apply H to full complex orbitals on the bound k-sphere.
+/// @param ws Workspace with the current local potential and KB projectors.
+/// @param psi_g Input columns of ws.n_g coefficients each.
+/// @param hpsi_g Separate output columns in the same order.
 /// @param work_buf Caller-owned FFT scratch of size `ws.nr`.
+/// @param columns Number of orbitals sharing the projector contraction.
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::complex<AccReal>* hpsi_g,
-                fftw_complex* work_buf);
+                fftw_complex* work_buf, int columns = 1);
 
 /// @brief Convenience overload allocating its own FFT scratch per call.
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::complex<AccReal>* hpsi_g);
