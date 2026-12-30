@@ -464,7 +464,9 @@ to divide an axis-aligned box into uniform cells. Give three positive cell
 counts and two finite corners in x, y, z order. Each upper coordinate must
 exceed the lower one, with enough precision to distinguish adjacent nodes.
 `LinearHexahedron` shares corners and `QuadraticHexahedron` also shares edge
-midpoints. Both strain options of the linear brick give the same mesh.
+midpoints. The generator computes each midpoint from the stored endpoints
+so that rounding on refined meshes preserves the geometry required for
+face heat flux. Both strain options of the linear brick give the same mesh.
 
 The call returns `None` and adds positions and connectivity in place. It
 requires both mesh blocks to be absent and preserves atoms, box, metadata

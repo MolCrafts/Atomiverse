@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <vector>
 
@@ -47,9 +48,16 @@ void add_brick_mesh(Frame& frame, const Element& element, std::array<int, 3> cou
         auto& axis = coordinate[d];
         axis.resize(intervals + 1);
         axis[0] = lower[d];
-        for (int i = 1; i <= intervals; ++i)
+        for (int i = order; i <= intervals; i += order)
         {
             axis[i] = std::lerp(lower[d], upper[d], static_cast<double>(i) / intervals);
+            // Interpolating half steps independently can move a midside node
+            // off the midpoint of the stored corners by a full rounding step.
+            if (order == 2)
+                axis[i - 1] = std::midpoint(axis[i - 2], axis[i]);
+        }
+        for (int i = 1; i <= intervals; ++i)
+        {
             if (!(axis[i] > axis[i - 1]))
                 throw std::invalid_argument("add_brick_mesh needs distinct coordinates along each axis");
         }
