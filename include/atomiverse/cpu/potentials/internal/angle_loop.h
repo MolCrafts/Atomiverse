@@ -15,6 +15,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <type_traits>
 
 namespace ATV::cpu::internal
@@ -32,6 +33,10 @@ class AngleChunk
         requires(const Law& potential, int type, double cosine, std::optional<double> sine) {
             potential.template operator()<true>(type, cosine, sine);
         };
+    static constexpr bool coupled = requires(const Law& potential, int type, double cosine, double r, double s) {
+        potential.template operator()<true>(type, cosine, r, s);
+    };
+    static_assert(!(uses_sine && coupled), "The sine projection handles only angular forces");
     // Reconstructing sin θ from cos θ amplifies rounding by 1/sin²θ.
     // For laws requesting the sine, limit that amplification to 5.1e5.
     // Parallel legs can round a few ulps inside the interval. Check the
@@ -120,12 +125,13 @@ class AngleChunk
     }
 
     template <class T>
-    void gradient(std::ptrdiff_t t, const T* d1, const T* d2, const T* normal, T cosine, T aa, T bb, T ab, T a,
-                  std::optional<double> endpoint_sine)
+    void gradient(std::ptrdiff_t t, const T* d1, const T* d2, const T* normal, T cosine, T aa, T bb, T ab,
+                  const auto& result, std::optional<double> endpoint_sine)
     {
         constexpr bool vectorized = std::is_same_v<T, Batch>;
         T fi[3];
         T fk[3];
+        const T a = std::get<1>(result);
         if constexpr (uses_sine)
         {
             // With w = u × v, u × w = (u·v)u - |u|²v.
@@ -142,8 +148,13 @@ class AngleChunk
         }
         else
         {
-            const T a11 = a * cosine / aa;
-            const T a22 = a * cosine / bb;
+            T a11 = a * cosine / aa;
+            T a22 = a * cosine / bb;
+            if constexpr (coupled)
+            {
+                a11 += std::get<2>(result);
+                a22 += std::get<3>(result);
+            }
             const T a12 = -a / ab;
             for (int l = 0; l < 3; ++l)
             {
@@ -193,6 +204,24 @@ class AngleChunk
             }
             vir_local.add_pair(d1[0], d1[1], d1[2], fi[0], fi[1], fi[2]);
             vir_local.add_pair(d2[0], d2[1], d2[2], fk[0], fk[1], fk[2]);
+        }
+    }
+
+    template <class T>
+    [[nodiscard]] auto evaluate(auto type, T cosine, T r, T s, std::optional<double> endpoint_sine) const
+    {
+        constexpr bool gradient_requested = Force || Virial;
+        if constexpr (coupled)
+        {
+            return law.template operator()<gradient_requested>(type, cosine, r, s);
+        }
+        else if constexpr (uses_sine && std::is_same_v<T, double>)
+        {
+            return law.template operator()<gradient_requested>(type, cosine, endpoint_sine);
+        }
+        else
+        {
+            return law.template operator()<gradient_requested>(type, cosine);
         }
     }
 
@@ -251,7 +280,9 @@ class AngleChunk
             return true;
         }
         using std::sqrt;
-        const T ab = sqrt(aa) * sqrt(bb);
+        const T r = sqrt(aa);
+        const T s = sqrt(bb);
+        const T ab = r * s;
         T cosine = (d1[0] * d2[0] + d1[1] * d2[1] + d1[2] * d2[2]) / ab;
         T normal[3]{};
         std::optional<double> endpoint_sine;
@@ -271,25 +302,18 @@ class AngleChunk
         }
         if constexpr (uses_sine)
             endpoint_sine = bending_plane(d1, d2, normal, ab, cosine);
-        auto evaluate = [&]<bool Gradient> {
+        auto type = [&] {
             if constexpr (vectorized)
             {
-                return law.template operator()<Gradient>(indices[3], cosine);
+                return indices[3];
             }
             else
             {
-                const int type = tup[4 * t + 3];
-                if constexpr (uses_sine)
-                {
-                    return law.template operator()<Gradient>(type, cosine, endpoint_sine);
-                }
-                else
-                {
-                    return law.template operator()<Gradient>(type, cosine);
-                }
+                return tup[4 * t + 3];
             }
         };
-        const auto [energy, a] = evaluate.template operator()<Force || Virial>();
+        auto result = evaluate(type(), cosine, r, s, endpoint_sine);
+        const auto& energy = std::get<0>(result);
         if constexpr (vectorized)
         {
             alignas(Batch) double values[width];
@@ -314,19 +338,23 @@ class AngleChunk
             }
             else if constexpr (Force || Virial)
             {
-                // A nonzero bend can round to ±1. Skip only exactly parallel legs.
+                // A nonzero bend can round to ±1. Parallel legs still transmit radial forces.
                 if (std::abs(cosine) == 1.0)
                 {
                     const Vec3 u{d1[0], d1[1], d1[2]};
                     const Vec3 v{d2[0], d2[1], d2[2]};
                     const auto cross = u.cross(v);
                     if (cross.x() == 0 && cross.y() == 0 && cross.z() == 0)
-                        return true;
+                    {
+                        if constexpr (!coupled)
+                            return true;
+                        std::get<1>(result) = 0.;
+                    }
                 }
             }
         }
         if constexpr (Force || Virial)
-            gradient(t, d1, d2, normal, cosine, aa, bb, ab, a, endpoint_sine);
+            gradient(t, d1, d2, normal, cosine, aa, bb, ab, result, endpoint_sine);
         return true;
     }
 
@@ -339,12 +367,13 @@ class AngleChunk
 
     bool accumulate(int t_begin, int t_end, md::ForcePass& forces, int c)
     {
-        constexpr bool batched =
-            std::is_same_v<Endpoint, std::nullptr_t> && requires(const int* types_in_batch, Batch cosine) {
-                law.template operator()<true>(types_in_batch, cosine);
-            };
+        constexpr bool batched = requires(const int* types_in_batch, Batch cosine) {
+            law.template operator()<true>(types_in_batch, cosine);
+        } || requires(const int* types_in_batch, Batch cosine, Batch r, Batch s) {
+            law.template operator()<true>(types_in_batch, cosine, r, s);
+        };
         int t = t_begin;
-        if constexpr (batched)
+        if constexpr (batched && std::is_same_v<Endpoint, std::nullptr_t>)
         {
             if (box.is_orthorhombic())
             {
@@ -374,6 +403,7 @@ class AngleChunk
 
 // Law<need_gradient>(type, cosine) returns energy and the force
 // multiplier q/sin(theta), where q is the signed angular force.
+// A law taking both leg lengths also returns -dE/dr / r and -dE/ds / s.
 // Scalar laws may also take the cross-product sine near either endpoint.
 // An optional scalar endpoint law returns pair energy and accumulates
 // its own forces and virial in the same chunk as the bend.

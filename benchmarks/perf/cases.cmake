@@ -3,6 +3,7 @@
 # .gitattributes merges this file line by line (merge=union).
 atv_perf_cases(SOURCES components/adp_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR)
 atv_perf_cases(SOURCES components/angle_cosine_shift_exp_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)
+atv_perf_cases(SOURCES components/angle_cross_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES components/angle_gaussian_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES components/angle_mm3_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES components/angle_nanotube_bend_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)

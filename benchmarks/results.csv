@@ -407,3 +407,4 @@ md.hybrid-bonded,cpu,"50000 beads in 2000 chains, 100 Verlet steps",1,AMD EPYC 9
 md.hybrid-bonded-evaluate,cpu,"250000 beads in 10000 chains, one Evaluate force call",1,AMD EPYC 9655 96-Core Processor,0.171907,LAMMPS 22 Jul 2025 Update 4,0.292248,1.70,e45d743fc,2026-12-30
 scf.gks-multicollinear-pbe,cpu,"H3 + H2O (6 atoms), STO-3G PBE SCF, 770 spin directions",24,AMD EPYC 9655 96-Core Processor,0.465258,PySCF 2.15.1,47.8447,102.83,814ee9447,2026-12-30
 semiempirical.dftb2-fermi-periodic,cpu,288 C graphite 3000 K folded 2x2x2,1,AMD EPYC 9655 96-Core Processor,38.0654,DFTB+ 26.1,55.397,1.46,6b1357e39,2026-12-30
+component.angle.cross,cpu,"50653 beads, 47915 mixed cross angles, LJ melt, 200 angle kernel calls",1,AMD EPYC 9655 96-Core Processor,0.231597,LAMMPS 22 Jul 2025 Update 4,0.454914,1.96,d15d5c338,2026-12-30

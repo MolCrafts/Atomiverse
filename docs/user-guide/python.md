@@ -5054,6 +5054,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `bond.FeneNM(K, R0, E0, r0, n, m)` | [Generalized FENE spring with an unshifted n–m core](#generalized-fene-bonds) |
 | `set_evaluator` | `angle.Harmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
 | `set_evaluator` | `angle.Charmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
+| `set_evaluator` | `angle.Cross(Kss, Kbs0, Kbs1, r00, r01, theta0)` | [Stretch–stretch and stretch–bend couplings](methods.md#coupled-stretches-and-bends) on ordered legs, with reference lengths in run units and angles in radians. |
 | `set_evaluator` | `angle.Fourier(K, C0, C1, C2)` | Three-term Fourier bending energy |
 | `set_evaluator` | `angle.FourierSimple(K, C, n)` | Single Fourier mode with real order |
 | `set_evaluator` | `angle.Gaussian(temperature, peaks)` | Gaussian mixture bending at a fixed reference temperature |

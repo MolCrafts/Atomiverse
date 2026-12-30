@@ -28,6 +28,9 @@ CosineSquared = _cpp.AngleCosineSquared
 #: Restricted squared cosine with per-type K [energy] and theta0 [rad].
 CosineSquaredRestricted = _cpp.AngleCosineSquaredRestricted
 
+#: Ordered stretch–stretch and stretch–bend couplings, with theta0 in radians.
+Cross = _cpp.AngleCross
+
 #: Permanent dipole restraint on ordered (dipole, reference, dummy) triples.
 Dipole = _cpp.AngleDipole
 
@@ -52,6 +55,7 @@ __all__ = [
     "CosineShiftExp",
     "CosineSquared",
     "CosineSquaredRestricted",
+    "Cross",
     "Dipole",
     "Fourier",
     "FourierSimple",

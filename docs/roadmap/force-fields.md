@@ -73,6 +73,7 @@ improper topology. The CPU class2 bond, angle, dihedral and improper retain the 
 | Distance-dependent improper restraint | ✓ | ○ | Distance of the first atom from the plane of the last three, with quadratic and quartic coefficients. [evidence](../../python/tests/test_improper_distance.py) |
 | Cosine angle with damped Buck6D endpoints | ✓ | ○ | [evidence](../../python/tests/test_angle_cosine_buck6d.py) |
 | Squared cosine angle (cosine/squared) | ✓ | ✓ | `AngleCosineSquared` uses per-type K and equilibrium angles in radians for local Evaluate and MD. [Nine LAMMPS cases](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/angle-cosine-squared/REFERENCE.md) |
+| Stretch–stretch and stretch–bend angle (cross) | ✓ | ○ | [evidence](../../python/tests/test_angle_cross.py) [evidence](../../tests/cpu/potentials/test_angle_cross.cpp) |
 | Periodic cosine angle (cosine/periodic) | ✓ | ○ | [evidence](../../python/tests/test_angle_cosine_periodic.py) |
 | Restricted squared-cosine torsion | ✓ | ○ | [evidence](../../python/tests/test_dihedral_cosine_squared_restricted.py) |
 | Restricted squared-cosine bend | ✓ | ○ | [evidence](../../python/tests/test_angle_cosine_squared_restricted.py) [evidence](../../tests/cpu/potentials/test_angle_cosine_squared_restricted.cpp) |
