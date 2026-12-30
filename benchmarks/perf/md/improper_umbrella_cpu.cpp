@@ -3,7 +3,7 @@
 // 50,653 beads, 46,546 impropers, density 0.8, unshifted LJ cutoff 2.5, skin 0.3, unit special weights.
 // Best of five alternating batches, one AMD EPYC 9655 thread, ten calls per batch.
 // LAMMPS 22 Jul 2025 Update 4, run 0 pre yes post no, thermo pe epair eimp and virial.
-// Native 0.301112 s vs 0.789493 s. Python Evaluate.run 0.461155 s vs 0.955167 s.
+// Native 0.241684 s and Python Evaluate.run 0.382824 s vs 0.823100 s for LAMMPS.
 
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
