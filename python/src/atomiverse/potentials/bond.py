@@ -17,7 +17,8 @@ HarmonicRestrain = _cpp.BondHarmonicRestrain
 #: keeps polymer chains from crossing through each other.
 Fene = _cpp.BondFene
 
-#: Expanded FENE with a built-in repulsive LJ core at signed r - delta.
+#: FENE spring and bonded WCA core with K, R0, epsilon and sigma per bond type.
+#: Supply delta to shift both terms to signed r - delta. The default offset is zero.
 FeneExpand = _cpp.BondFeneExpand
 
 #: MM3 stretch with K [energy/length²] and r0 [length] per raw bond type.

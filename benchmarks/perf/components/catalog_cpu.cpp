@@ -342,6 +342,7 @@ ATV_COMPONENT("pair.table", kNoGradientLattice, tabulated_pair());
 // Bonded terms
 ATV_COMPONENT("bond.morse", kLattice, backend::BondMorse{{10.}, {2.}, {1.}});
 ATV_COMPONENT("bond.fene-expand", kLattice, backend::BondFeneExpand{{30.}, {1.5}, {1.}, {1.}, {0.1}});
+ATV_COMPONENT("bond.fene-wca", kLattice, backend::BondFeneExpand{{30.}, {1.5}, {1.}, {1.}});
 ATV_COMPONENT("bond.squared-distance", kLattice, backend::BondSquaredDistance{{2.0}, {1.0}});
 ATV_COMPONENT("bond.table", kNoGradientLattice, tabulated_bond());
 ATV_COMPONENT("angle.harmonic", kChains, backend::AngleHarmonic{{5.}, {1.8}});
