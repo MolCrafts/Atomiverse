@@ -135,6 +135,7 @@ atv_perf_cases(SOURCES path/periodic_torsion_cpu.cpp REQUIRES PATH MD MINIMIZER 
 atv_perf_cases(SOURCES path/remd_cpu.cpp REQUIRES PATH MD NEIGHBOR POTENTIALS)
 atv_perf_cases(SOURCES path/replica_cpu.cpp REQUIRES PATH POTENTIALS)
 atv_perf_cases(SOURCES path/replica_cuda.cu REQUIRES CUDA PATH POTENTIALS)
+atv_perf_cases(SOURCES path/replica_snapshots_cpu.cpp REQUIRES PATH MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES path/rest2_cpu.cpp REQUIRES PATH MD NEIGHBOR POTENTIALS)
 atv_perf_cases(SOURCES pw/bands_dos.cpp REQUIRES PW)
 atv_perf_cases(SOURCES pw/dfpt.cpp REQUIRES PW)

@@ -365,3 +365,5 @@ md.nph,molecular-dynamics/nph-lammps-fix-nph,LAMMPS,--variant bath --size 36 --s
 component.angle.class2-p6,force-fields/sixth-order-class-ii-bend-with-bondbond-and-bondangle,LAMMPS,--size 36 --steps 600 --threads 1
 scf.uks-beta-imom,dft/uks-δks-frozen-imom,PySCF,--size 7 --threads 1
 component.eam-cd,force-fields/one-site-concentration-dependent-eam-cd-eam,LAMMPS,--param input=liquid.data --param table=FeCr.cdeam --threads 1
+sampling.hremd-slots,sampling/h-remd-λ-ladder,closed form,--size 37 --steps 48 --threads 1 --warmup 1 --repeats 5
+sampling.remd-slots,sampling/t-remd,closed form,--size 37 --steps 48 --threads 1 --warmup 1 --repeats 5
