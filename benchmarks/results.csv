@@ -146,7 +146,6 @@ scf.rhf-symmetry,cpu,"Pentacene C22H14, D2h B1u=6, 6-31G",1,AMD EPYC 9655 96-Cor
 scf.ri-mp2,cpu,,,,,PySCF,,1.01,,2026-12-27
 scf.rks-b2plyp,cpu,16 waters,,,,PySCF,,3.03,,2026-12-27
 scf.rks-optb88,cpu,48 atoms,,,,PySCF,,7.34,,2026-12-27
-scf.rks-pbe0,cpu,48 atoms,,,,PySCF,,1.83,,2026-12-27
 scf.rks-pbesol,cpu,,,,,PySCF,,2.24,,2026-12-28
 scf.rks-pw86pbe,cpu,30 atoms,,,,PySCF,,1.13,,2026-12-27
 scf.rks-pw92,cpu,48 atoms,8,,,PySCF 2.15.1,,3.01,,2026-12-28
@@ -343,3 +342,5 @@ scf.uks-cvs,cpu,"Pentanal cation, 16 atoms, STO-3G LSDA 99x770, one core per spi
 scf.uks-rew,cpu,"Butanal cation, 13 atoms, STO-3G LSDA 99x770, 275-292 eV, four roots",1,AMD EPYC 9655 96-Core Processor,24.0392,PySCF 2.15.1,41.289,1.72,7242607a4,2026-12-30
 component.angle.nanotube-bend,cpu,"46656 sites, 23328 bends, 200 calls",1,AMD EPYC 9655 96-Core Processor,0.151923,LAMMPS 22 Jul 2025 Update 4,0.225426,1.48,4e8f3fcb6,2026-12-30
 component.angle.gaussian,cpu,"46656 beads, 44064 Gaussian mixture angles, LJ melt, 200 angle kernel calls",1,AMD EPYC 9655 96-Core Processor,0.391101,LAMMPS 22 Jul 2025 Update 4,0.933906,2.39,cc72acc85,2026-12-30
+scf.rks-pbe0,cpu,"15 hydrogen-bonded waters, def2-SVP, PBE0 with 40% exact exchange",1,AMD EPYC 9655 96-Core Processor,34.3478,PySCF 2.15.1,66.9038,1.95,e5df7da80,2026-12-30
+scf.uks-pbe0,cpu,"Triplet O2 and 8 hydrogen-bonded waters, def2-SVP, PBE0 with 40% exact exchange",1,AMD EPYC 9655 96-Core Processor,23.1703,PySCF 2.15.1,95.0347,4.10,e5df7da80,2026-12-30

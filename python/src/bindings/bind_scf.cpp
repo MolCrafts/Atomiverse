@@ -640,6 +640,23 @@ struct ScfHessian
 };
 
 template <typename Method>
+void bind_exact_exchange(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
+{
+    using Handle = MethodHandle<Method>;
+    cls.def_prop_ro(
+           "exact_exchange", [](const Handle& self) { return self.method.exact_exchange(); },
+           "Dimensionless full-range exchange override, or None for the functional default.")
+        .def(
+            "set_exact_exchange",
+            [](Handle& self, std::optional<double> fraction) { self.method.set_exact_exchange(fraction); },
+            nb::arg("fraction").none(),
+            "Set a finite nonnegative full-range exact-exchange coefficient. Zero removes that term. "
+            "Semilocal weights and the range-separated correction stay fixed. None restores the default. "
+            "After changing the override, call calc_energy(frame) again before solving for excited states. "
+            "VV10 rejects any override and custom functionals reject positive values at solve time.");
+}
+
+template <typename Method>
 void bind_vv10(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
 {
     using Handle = MethodHandle<Method>;
@@ -2789,6 +2806,7 @@ void bind_scf(nb::module_& m)
         "PW92 selects LDA_C_PW correlation alone without exchange. "
         "WB97X selects the original range-separated hybrid for energies and analytic forces. "
         "WB97M omits VV10 unless set_vv10(True) selects the complete wB97M-V.");
+    bind_exact_exchange(rks);
     bind_vv10(rks);
     bind_tkatchenko_scheffler<MethodHandle<RHF>, MethodHandle<RKS>>(m);
     bind_xdm<MethodHandle<RKS>>(m);
@@ -2951,6 +2969,7 @@ void bind_scf(nb::module_& m)
         "PW92 selects LDA_C_PW correlation alone without exchange. "
         "WB97X selects the original range-separated hybrid for energies and analytic forces. "
         "WB97M omits VV10 unless set_vv10(True) selects the complete wB97M-V.");
+    bind_exact_exchange(uks);
     bind_vv10(uks);
     uks.def(
         "__init__",

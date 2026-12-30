@@ -128,7 +128,6 @@ scf.rhf-symmetry,hartree-fock/rhf-symmetry-occupations,PySCF,--size 5 --param b1
 scf.ri-mp2,post-hf/ri-mp2,PySCF,
 scf.rks-b2plyp,dft/b2plyp,PySCF,
 scf.rks-optb88,dft/optb88,PySCF,
-scf.rks-pbe0,dft/pbe0,PySCF,
 scf.rks-pbesol,dft/pbesol-revpbe-rpbe,PySCF,
 scf.rks-pw86pbe,dft/molecular-pw86pbe,PySCF,
 scf.rks-pw92,dft/pw92-correlation-base,PySCF,
@@ -348,3 +347,5 @@ scf.uks-cvs,excited-states/cvs-tddft,PySCF,--threads 1
 scf.uks-rew,excited-states/rew-tddft,PySCF,--threads 1
 component.angle.nanotube-bend,force-fields/carbon-nanotube-bending-and-buckling,LAMMPS,--size 36 --threads 1 --steps 200
 component.angle.gaussian,force-fields/gaussian-mixture-angle,LAMMPS,--size 36 --threads 1 --steps 200
+scf.rks-pbe0,dft/rks-uks-exact-exchange-override,PySCF,--variant exchange --size 15 --threads 1
+scf.uks-pbe0,dft/rks-uks-exact-exchange-override,PySCF,--size 8 --threads 1

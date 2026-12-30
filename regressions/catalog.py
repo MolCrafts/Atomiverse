@@ -891,6 +891,14 @@ def _xc_provider(a, b, aa, ab, bb):
     return f, va, vb, derivative, 2 * derivative, derivative
 
 
+def _pbe0_exchange():
+    method = atv.scf.RKS("STO-3G", "PBE0", max_iter=200)
+    method.set_grid("Fine")
+    method.set_convergence(1e-11, residual=1e-8)
+    method.set_exact_exchange(0.40)
+    return method
+
+
 def _provider_ks(open_shell):
     xc = atv.scf.XcFunctional(_xc_provider, ingredients="rho_sigma")
     if open_shell:
@@ -2765,6 +2773,7 @@ METHODS = [
     Method("cvs-ip-adc2x", water, energy_only(_cvs_ip_adc2x), frozenset({SYMMETRY}), (_HF,)),
     Method("gks", water, energy_only(lambda frame: atv.scf.GKS("STO-3G").calc_energy(frame).energy_ha * HARTREE), frozenset({SYMMETRY, SIZE}), (_HF,), grid=3e-4),
     Method("rks-def2-mtzvp", water, evaluator(lambda: atv.scf.RKS("def2-mTZVP", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
+    Method("rks-exchange", water, evaluator(_pbe0_exchange), _ISOLATED, (_HF,), grid=3e-4),
     Method("ccsd-density", water, energy_only(_ccsd_density), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("krhf", _periodic_dimer, evaluator(_krhf), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("kuhf", _periodic_dimer, evaluator(lambda: atv.scf.KUHF("STO-3G", 2, 0, tol=1e-11)), frozenset({FORCE, SYMMETRY}), (_HF,)),
