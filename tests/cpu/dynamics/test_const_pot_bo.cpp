@@ -9,8 +9,10 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
+#include <iterator>
 #include <limits>
 #include <new>
 #include <numbers>
@@ -26,6 +28,7 @@
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "cpu/dynamics/electrode_registration_helpers.h"
+#include "support/reference.h"
 
 // This file has its own executable: in atv_tests this operator new would replace that of every
 // suite, and AddressSanitizer would no longer see a new that is released by the wrong delete.
@@ -1579,6 +1582,110 @@ TEST(ConstPotBO, LaunchProjectsSlabPredictionOntoChangedIonTotalWithoutAllocatin
     EXPECT_EQ(bo.predictor_history_size(), 0);
     EXPECT_FALSE(bo.last_used_predictor());
     EXPECT_TRUE(bo.last_slab_guess().empty());
+}
+
+TEST(ConstPotBO, LaunchPredictsSlabChargesForMovingIon)
+{
+    // Parry, Surf. Sci. 49, 433 (1975), correction 54, 195 (1976). Aligned zero-volt
+    // sites at z=2,6 Å and a +0.3 e ion at z=2.5+step/8 Å in a 6x6 Å plane.
+    // For the planar Gaussian Green function G including the zero mode and diagonal,
+    // a=eta/sqrt(2), Qlower-Qupper=0.3*(G(eta,z-6)-G(eta,z-2))/(G(a,0)-G(a,4)).
+    // Qlower+Qupper=-0.3 e. Python 3.12.3 math.fsum/erf/erfc, |nx|,|ny|<=32 (checked at 24).
+    // Kolafa, J. Comput. Chem. 25, 335 (2004), Eq. 10 on the preceding K+1 exact pairs.
+    // Charges are in electrode order (lower, upper), guesses in tag order (17, 42).
+    using Pair = std::array<double, 2>;
+    struct Pins
+    {
+        std::array<Pair, 11> charges;
+        std::array<Pair, 8> order2;
+        std::array<Pair, 5> order5;
+        void read(atv_test::Reference& in) { in(charges, order2, order5); }
+    };
+    const auto pins = atv_test::Reference::load<Pins>("electrode_slab_aspc");
+    for (const auto& [order, reset] : {std::pair{2, 0}, std::pair{5, 0}, std::pair{2, 8}})
+    {
+        SCOPED_TRACE(testing::Message() << "order=" << order << " reset=" << reset);
+        cpu::Frame f(3);
+        f.box = cpu::Box::orthorhombic(6, 6, 18);
+        constexpr TagInt tags[] = {42, 17, 91};
+        constexpr double z[] = {2, 6, 2.5};
+        for (int i = 0; i < 3; ++i)
+        {
+            f.span(kAtom_tag)[i] = tags[i];
+            f.span(kAtom_type)[i] = i + 1;
+            f.span(kAtom_mass)[i] = 1;
+            f.span(kAtom_x)[i] = 1;
+            f.span(kAtom_y)[i] = 2;
+            f.span(kAtom_z)[i] = z[i];
+            f.span(kAtom_charge)[i] = i == 2 ? 0.3 : 0;
+        }
+        cpu::Context ctx;
+        ctx.units = units::from_style("metal");
+        cpu::md::ConstPotBO bo(1.4, 0.5, 10, 1e-20);
+        bo.add_electrode(1, 0);
+        bo.add_electrode(2, 0);
+        bo.set_solver(cpu::md::ConstPotBO::Solver::ConjugateGradient);
+        bo.set_convergence(1e-13);
+        bo.set_predictor(order);
+        bo.build({ctx, f});
+        int count = 0;
+        for (BigInt step = 1; step <= std::ssize(pins.charges); ++step)
+        {
+            SCOPED_TRACE(step);
+            if (step == reset)
+            {
+                ASSERT_TRUE(bo.last_used_predictor());
+                const auto guess = bo.last_slab_guess();
+                const auto iters = bo.last_iters();
+                EXPECT_GT(iters, 0);
+                bo.set_predictor(order);
+                EXPECT_TRUE(bo.last_used_predictor());
+                EXPECT_EQ(bo.last_slab_guess(), guess);
+                EXPECT_EQ(bo.last_iters(), iters);
+                bo.set_predictor(0);
+                EXPECT_FALSE(bo.last_used_predictor());
+                EXPECT_TRUE(bo.last_slab_guess().empty());
+                EXPECT_EQ(bo.predictor_history_size(), 0);
+                EXPECT_EQ(bo.last_iters(), iters);
+                count = 0;
+            }
+            bo.set_predictor(order);
+            const double ion_z = 2.5 + step / 8.0;
+            f.span(kAtom_z)[2] = ion_z;
+            bo.launch({ctx, f, 0, step});
+            ++count;
+            EXPECT_EQ(bo.predictor_history_size(), std::min(count, order + 2));
+            ASSERT_EQ(bo.last_used_predictor(), count >= order + 2);
+            const auto guess = bo.last_slab_guess();
+            if (bo.last_used_predictor())
+            {
+                const auto index = step - order - 2;
+                const auto& expected = order == 2 ? pins.order2[index] : pins.order5[index];
+                ASSERT_EQ(guess.size(), expected.size());
+                for (int i = 0; i < 2; ++i)
+                    EXPECT_NEAR(guess[i], expected[i], 1e-8 * std::abs(expected[i]));
+                EXPECT_NEAR(guess[0] + guess[1] + 0.3, 0, 1e-12);
+            }
+            else
+            {
+                EXPECT_TRUE(guess.empty());
+            }
+            const auto q = f.span(kAtom_charge);
+            const auto& charges = pins.charges[step - 1];
+            for (int i = 0; i < 2; ++i)
+            {
+                EXPECT_EQ(f.span(kAtom_tag)[i], tags[i]);
+                EXPECT_NEAR(q[i], charges[i], 1e-8 * std::abs(charges[i]));
+                EXPECT_NEAR(bo.total_charge(i), charges[i], 1e-8 * std::abs(charges[i]));
+            }
+            EXPECT_EQ(f.span(kAtom_tag)[2], 91);
+            EXPECT_NEAR(f.span(kAtom_z)[2], ion_z, 1e-8 * ion_z);
+            EXPECT_EQ(q[2], 0.3);
+            EXPECT_NEAR(q[0] + q[1] + q[2], 0, 1e-12);
+            EXPECT_NEAR(bo.neutrality_residual(), 0, 1e-12);
+            EXPECT_NEAR(bo.constrained_residual(), 0, 1e-12);
+        }
+    }
 }
 
 TEST(ConstPotBO, LaunchStationarySlabNeedsNoWarmUpdates)
