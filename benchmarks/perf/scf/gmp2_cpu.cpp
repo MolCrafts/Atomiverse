@@ -18,7 +18,7 @@ ATV_PERF_CASE(
     s,
     {"scf.gmp2-cpu", Backend::cpu, Scope::warm_e2e, "Real GHF and canonical GMP2 on a ring of hydrogen triangles", {}})
 {
-    const int count = s.size(52);
+    const int count = s.size(48);
     if (count < 3)
         throw UsageError("--size needs at least three triangles");
     // Adjacent base midpoints are 8 Å apart. The radial bases have length 1.4 Å.
@@ -58,9 +58,9 @@ ATV_PERF_CASE(
     };
     s.warmup(call);
     s.measure(1, "call", call);
-    if (count == 52)
-        s.check_oracle("total_energy", result.e_tot, -72.81276150285105, 1e-8, 0., "Ha",
-                       "PySCF 2.15.1 real GHF and GMP2 on 52 H3 triangles");
+    if (count == 48)
+        s.check_oracle("total_energy", result.e_tot, -67.21177985495306, 1e-8, 0., "Ha",
+                       "PySCF 2.15.1 real GHF and GMP2 on 48 H3 triangles");
     s.metric("nao", prototype.nlocal(), "count");
     s.metric("energy", result.e_tot, "Ha");
     s.metric("correlation", result.e_corr, "Ha");
