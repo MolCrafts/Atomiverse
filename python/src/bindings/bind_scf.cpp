@@ -84,6 +84,15 @@
 namespace
 {
 
+ATV::cpu::scf::SlaterDeterminant::Spin parse_spin(const std::string& name)
+{
+    if (name == "alpha")
+        return ATV::cpu::scf::SlaterDeterminant::Spin::alpha;
+    if (name == "beta")
+        return ATV::cpu::scf::SlaterDeterminant::Spin::beta;
+    throw std::invalid_argument("spin must be alpha or beta");
+}
+
 template <typename Method>
 struct MethodOptions
 {
@@ -2317,19 +2326,12 @@ void bind_scf(nb::module_& m)
             [](const MethodHandle<GHF>& self, const std::string& bra, const std::string& ket) {
                 if (!self.method.converged())
                     throw std::logic_error("GHF.spin_density_block requires a converged solve");
-                auto spin = [](const std::string& name) {
-                    if (name == "alpha")
-                        return ATV::cpu::scf::SlaterDeterminant::Spin::alpha;
-                    if (name == "beta")
-                        return ATV::cpu::scf::SlaterDeterminant::Spin::beta;
-                    throw std::invalid_argument("spin must be alpha or beta");
-                };
                 // C++ SCF matrices are column-major; the shared numpy helper
                 // expects row-major storage. Let the tensor library perform that layout copy.
                 xt::xtensor<double, 2, xt::layout_type::row_major> block;
                 {
                     nb::gil_scoped_release release;
-                    block = self.method.determinant().spin_block(spin(bra), spin(ket));
+                    block = self.method.determinant().spin_block(parse_spin(bra), parse_spin(ket));
                 }
                 return to_matrix_array(std::span<const double>(block.data(), block.size()), block.shape()[0],
                                        block.shape()[1]);
@@ -2531,21 +2533,22 @@ void bind_scf(nb::module_& m)
     bind_open_shell_ks<XCScope::CpuMolecular>(uks);
     uks.def(
         "delta_scf",
-        [](MethodHandle<UKS>& self, const nb::object& frame, int from, int to) {
+        [](MethodHandle<UKS>& self, const nb::object& frame, int from, int to, const std::string& spin) {
             self.completed = false;
+            const auto channel = parse_spin(spin);
             auto fref = borrow_molpy_frame(frame);
             auto work = ATV::cpu::from_molpy(*fref);
             DeltaScfResult result;
             {
                 nb::gil_scoped_release release;
-                result = self.method.delta_scf(work, from, to);
+                result = self.method.delta_scf(work, from, to, channel);
             }
-            self.mark_completed();
             ATV::cpu::to_molpy(work, *fref);
+            self.mark_completed();
             return result;
         },
-        nb::arg("frame"), nb::arg("from_mo"), nb::arg("to_mo"),
-        "Promote an occupied alpha MO to a virtual MO (zero-based) with "
+        nb::arg("frame"), nb::arg("from_mo"), nb::arg("to_mo"), nb::kw_only(), nb::arg("spin") = "alpha",
+        "Promote an occupied MO to a virtual MO in the alpha (default) or beta spin channel (zero-based) with "
         "frozen IMOM. Return energies in Ha and a vertical gap in eV.");
     using SpinChannel = ATV::cpu::scf::SlaterDeterminant::Spin;
     for (auto [name, spin] :

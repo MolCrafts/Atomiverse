@@ -956,10 +956,11 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     bool is_hf_ = false;         ///< method_ == HF (per-run cache).
 
     // Keep the promoted orbitals for UKS root validation after the solve.
-    SlaterDeterminant prepare_promotion_(int from, int to, SCFInitialGuess& seed)
+    SlaterDeterminant prepare_promotion_(int from, int to, SCFInitialGuess& seed,
+                                         SlaterDeterminant::Spin spin = SlaterDeterminant::Spin::alpha)
     {
         using Spin = SlaterDeterminant::Spin;
-        auto promoted = determinant().with_occupation(Spin::alpha, from, to);
+        auto promoted = determinant().with_occupation(spin, from, to);
         seed.P_alpha = promoted.density(Spin::alpha);
         seed.P_beta = promoted.density(Spin::beta);
         seed.has_alpha = true;
