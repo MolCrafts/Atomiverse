@@ -1,4 +1,9 @@
 // atv_perf run --case md.bond-mm3-cpu --size 37 --steps 10 --threads 1 --warmup 1 --repeats 5
+// Use --artifacts for the snapshot and five alternating --repeats 1 batches for comparison.
+// 50,653 beads, 49,284 bonds, metal units, 8 Å cutoff, 0.5 Å skin, no nonbonded energy.
+// Best of five batches of ten calls on one AMD EPYC 9655 thread, including setup.
+// LAMMPS 22 Jul 2025 Update 4, pair_style zero 8, bond_style mm3, run 0 pre yes post no.
+// Native Evaluate 0.0304692 s vs 2.82241 s. Python Evaluate.run 0.0756680 s vs 2.95856 s.
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
