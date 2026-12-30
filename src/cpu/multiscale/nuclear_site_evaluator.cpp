@@ -127,6 +127,9 @@ void NuclearSiteEvaluator::evaluate(const LaunchContext& ctx)
                                     "nuclear-site distances");
     }
     f.meta.get(kEnergy) = energy;
+    auto charge = f.span(kAtom_charge);
+    for (int i = 0; i < n; ++i)
+        charge[i] = static_cast<StorageReal>(species[i]);
     if (!forces)
         return;
     auto fx = f.span(kAtom_fx);

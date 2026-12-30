@@ -11,6 +11,7 @@
 
 #include "atomiverse/core/physical_units.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/point_dipole.h"
 #include "atomiverse/cpu/units/frame.h"
 
 using namespace ATV;
@@ -94,6 +95,31 @@ TEST(Frame, ConvertScalesRealToMetal)
     EXPECT_NEAR(metal.span(kAtom_fx)[0], 2. / 23.060547830619, 1e-14);
     EXPECT_EQ(metal.span(kAtom_image)(0, 0), 2);
     EXPECT_DOUBLE_EQ(original.span(kAtom_vx)[0], .5);
+}
+
+TEST(Frame, ConvertScalesPointMomentsAsChargeTimesLengthAndTorquesAsEnergy)
+{
+    auto f = physical_frame();
+    for (auto key : cpu::kPointMoments)
+    {
+        f.block("atoms").insert(key.key, cpu::kMomentColumn);
+        f.span(key)[0] = 1;
+    }
+    for (auto key : cpu::kPointTorques)
+    {
+        f.block("atoms").insert(key.key, cpu::kTorqueColumn);
+        f.span(key)[0] = 23.060547830619;
+    }
+    for (auto key : kPointEnergies)
+        f.meta.insert(key, 23.060547830619);
+    auto si = units::convert(f, "si");
+    // The elementary charge in coulombs times one angstrom in metres.
+    EXPECT_NEAR(si.span(cpu::kPointMoments[0])[0], 1.602176634e-29, 1e-39);
+    auto metal = units::convert(f, "metal");
+    for (auto key : cpu::kPointTorques)
+        EXPECT_NEAR(metal.span(key)[0], 1., 1e-12);
+    for (auto key : kPointEnergies)
+        EXPECT_NEAR(metal.meta.get(key), 1., 1e-12);
 }
 
 TEST(Frame, ConvertRoundTripsEveryPhysicalStyleThroughSi)

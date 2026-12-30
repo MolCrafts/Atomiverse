@@ -125,11 +125,37 @@ units. See the [example and wrapping limits](../tutorial/ch12-geometry-optimizat
 Use the cell optimizers with a periodic Frame, a positive volume and
 an evaluator that supplies the extensive virial. Omit `atoms.fixed` and `fixed_axes`.
 `IsotropicCellRelax` scales all edges together. `AnisotropicCellRelax`
-requires an orthorhombic box and at least one active axis. Use the same
-axes in `StressConverged`. `JointIsotropicRelax` takes a force step
+requires an orthorhombic box and at least one active axis. With scalar
+pressure the `StressConverged` mask is independent of the relaxed axes.
+`JointIsotropicRelax` takes a force step
 normalized by the largest atomic force before scaling the displaced atoms.
 
-All three optimizers require finite coordinates, energy and virial components
+For a component objective, construct `ATV::cpu::StressTarget` with
+`StressTarget::Components` in xx, yy, zz, xy, xz, yz order. Use
+`std::nullopt` to freeze a strain. Pass it to `TriclinicCellRelax`, or
+pass `StressTarget::Diagonal` directly to `AnisotropicCellRelax`.
+The default stress criterion follows the selected pressures. An explicit
+stress criterion must match every selected component and pressure. A uniform
+diagonal criterion therefore conflicts with any active shear. To choose
+a tolerance in the run's pressure units, add
+`ATV::cpu::StressConverged{std::nullopt, stol}`. The triclinic
+`stress_residual()` is the maximum selected absolute pressure error.
+`applied_strain()` reports the largest absolute strain entry after clipping.
+
+For a component target, `Minimize::unfix("stress_converged")` restores the
+default stress check even if a mean pressure check remains. Removing another
+criterion preserves the selected components and the tolerance of a retained
+stress check. The next `run()` needs no explicit `build()`.
+
+::: ATV::cpu::StressTarget
+
+::: ATV::cpu::StressConverged
+
+::: ATV::cpu::minimizer::AnisotropicCellRelax
+
+::: ATV::cpu::minimizer::TriclinicCellRelax
+
+All four optimizers require finite coordinates, energy and virial components
 and a finite, positive volume. On CPU, a cell step throws if any of these
 checks fail, even with `StopOnNaN`. On CUDA, invalid geometry, forces or
 virial make the step fail and `run()` throws on retrieval. If only the energy
@@ -304,6 +330,31 @@ with `md.set_evaluator(bias)`. In C++ borrow it with
 See the [tagged pair example](../tutorial/sampling.md#estimate-the-radial-mean-force)
 for the sign convention, units and sampling window.
 
+## Harmonic restraints
+
+Use `atv.bias.HarmonicBias(cv, k, center)` for a point or
+`atv.bias.HarmonicBias(cv, k, *, lower=None, upper=None)` for a flat
+bottom. Supply at least one finite bound. Two bounds must satisfy
+`lower < upper`. The center must also be finite. Use a finite positive
+`k` in run energy per squared CV unit. Distance uses run length, angle
+and signed dihedral use radians, and fitted RMSD uses Å. The read-only
+properties `k`, `lower` and `upper` describe the restraint. Both bounds
+equal the center for a point, reduced modulo 2π in periodic mode. Only
+a dihedral point accepts `periodic=True`. Interval and single-wall bounds
+always compare directly with the signed torsion. In C++, pass `std::nullopt`
+for an absent bound and a `bool` for the periodic flag. A numeric fourth
+argument specifies an upper bound.
+
+Attach a window with `set_evaluator`. For a nonempty sequence of distance,
+angle or dihedral windows, `atv.bias.HarmonicWindows(windows)` retains
+and evaluates all entries in order. Each entry contributes once, including
+repeated entries. The read-only `group.windows` tuple and the C++ const
+accessor `group.windows()` expose the original objects in that order.
+The group calls built-in kernels directly, so it rejects C++ subclasses
+of `HarmonicBias` and of the supported CVs. Register custom windows separately.
+Use the [sampling example](../tutorial/sampling.md#restrain-a-coordinate-with-a-harmonic-window)
+to read individual energies and the combined Frame result.
+
 ## Fixed-width OPES
 
 Attach `atv.bias.OPES1D(cv, sigma, temperature, barrier, bias_factor=10, pace=10)`
@@ -318,6 +369,27 @@ a run for the updated energy and slope in energy per CV unit.
 See the [distance example](../tutorial/sampling.md#estimate-a-density-with-fixed-width-opes)
 for normalization, the deposition clock and continuation.
 Use `md.set_evaluator(bias)` in Python or `md.set_evaluator_ref(bias)` in C++.
+
+## Joint metadynamics
+
+Register `atv.bias.Metadynamics(cvs, height, sigma, temperature, bias_factor=10, pace=10)`
+with `md.set_evaluator(bias)` in top-level, single-rank Verlet MD without rRESPA.
+In C++ use `md.set_evaluator_ref(bias)`. The bias copies a nonempty Python
+sequence of `DistanceCV`, `AngleCV`, `DihedralCV` or `RmsdCV` objects.
+Give one positive finite width per coordinate in order, in run lengths for distances,
+radians for angles and torsions, and Å for aligned RMSD. Use whole coordinates
+and an Å run style for RMSD. Torsion differences are unwrapped.
+Use finite positive height and temperature in run units, a finite bias factor
+of at least one (one for constant heights), and positive integer pace.
+
+Python exposes read-only constructor parameters, `ndim` and `device`.
+Read `n_hills()`, `last_cv()` and `last_bias_energy()` after a run.
+The energy includes any new hill. Python returns independent snapshots from
+`centers()` (one CV vector per hill) and `heights()` (run energies), both in
+deposition order. C++ stores centers consecutively with stride `ndim()`.
+Deposits start at production call `pace + 1` and repeat every `pace` calls.
+Use `md.run(frame, 0)` on the same Frame to probe without depositing.
+A new Frame resets history. See the [joint hill example](../tutorial/sampling.md#deposit-joint-hills-on-a-distance-and-an-angle).
 
 ## Aligned RMSD biases
 
@@ -725,7 +797,8 @@ must match row by row or be absent from both Frames. A Python function gets a
 fresh copy of the start Frame with the current coordinates and with energy
 and forces reset to NaN. The start Frame also supplies the template for
 exported images.
-Read `converged` for the force criterion and `n_images` for the fixed count.
+Read `converged` for the force criterion. The fixed count `n_images` is
+available even inside an evaluator callback.
 After a successful run, `image(i)` copies a final Frame with physical forces,
 `energy(i)` reads its energy and `max_energy()` returns the largest energy
 including both endpoints. Indices start at zero.
@@ -745,3 +818,26 @@ See the [fixed substrate example](../user-guide/methods.md#locking-a-substrate) 
 [string example](../user-guide/methods.md#following-a-fixed-image-string).
 
 ::: ATV::cpu::path::StringMethod
+
+## Growing string
+
+`atv.path.GrowingString(spacing, step=0.01, max_iter=200, f_tol=0.05)`
+uses the same endpoint, evaluator, neighbor and fixed-row conventions as
+`StringMethod`. Supply a finite positive `spacing` in run length units.
+Read the four constructor arguments through the read-only properties
+`spacing`, `step`, `max_iter` and `f_tol`.
+The [growing string example](../user-guide/methods.md#growing-a-string-from-both-ends)
+shows how to choose the growth distance and read a barrier.
+
+`run(start_frame, end_frame)` returns the number of paired growth and
+joined sweeps. Read `joined` before treating the images as a continuous
+path and `converged` for the final force test. `n_images` counts both
+endpoints and all inserted images, even on a partial path. It is zero
+before a run or after a failed run. Reading it during a run raises
+`RuntimeError`. Use zero-based `image(i)`, `energy(i)`
+and `max_energy()` for physical results. After joining, `projected_force(i)`
+returns the **final** normal force in atom-major xyz order for each
+interior index. Fixed rows have zero projection and retain their physical
+reactions in `image(i)`.
+
+::: ATV::cpu::path::GrowingString
