@@ -44,6 +44,8 @@
 namespace ATV::cpu::scf::internal
 {
 
+class ExactJK;
+
 /// @brief Unrestricted CPHF for all 3N nuclear perturbations + analytic
 ///        UHF Hessian assembly. Constructor-wired private workspace: all
 ///        inputs are borrowed const references the caller keeps alive.
@@ -81,7 +83,8 @@ class UCphfPack
     [[nodiscard]] RealVector apply_lhs(const RealVector& v) const;
 
     /// @brief Solve (A+B) U^x = −B^x for every nuclear coordinate x.
-    /// @throws std::runtime_error when CG fails to reach `cg_tol`.
+    /// @throws std::runtime_error on breakdown or if any recomputed coupled
+    /// residual is nonfinite or exceeds cg_tol * max(1, norm(B^x)).
     void solve();
 
     /// @brief RHS B^x [3·n_atoms, n_rot] [Hartree/Bohr], α block then β.
@@ -91,10 +94,7 @@ class UCphfPack
     /// @pre `solve()` has run.
     [[nodiscard]] const xt::xtensor<double, 2>& response() const { return U_; }
 
-    /// @brief Number of right-hand sides solved by the iterative (PCG) path
-    ///        (0 for the dense path). The shared `linalg::solve_pcg` returns
-    ///        only the solution, so this counts iteratively-solved
-    ///        perturbations rather than summed CG iterations.
+    /// @brief Nonzero perturbations solved iteratively (zero for a dense solve).
     [[nodiscard]] int iterations() const { return iterations_; }
 
     /// @brief Spin-α AO density response ∂P^α/∂x (dimensionless).
@@ -109,27 +109,22 @@ class UCphfPack
 
     /// @brief Assemble the analytic Hessian E^{xy} [Hartree/Bohr²], shape
     ///        [3N, 3N], symmetrized.
-    /// @pre `solve()` has run.
-    [[nodiscard]] xt::xtensor<double, 2> hessian() const;
+    /// @param jk Exact Coulomb/exchange engine for the reference geometry.
+    /// @throws std::runtime_error if unsolved, nonfinite or asymmetric
+    /// by more than 1e-6 Hartree/Bohr² before averaging.
+    [[nodiscard]] xt::xtensor<double, 2> hessian(const ExactJK& jk) const;
 
   private:
-    /// @brief AO Fock response F^{σ(x)} + G^σ[P^{α,x}, P^{β,x}].
-    void fock_response_(int x, const RealMatrix& dPa, const RealMatrix& dPb, RealMatrix& dFa, RealMatrix& dFb) const;
+    /// Pack consecutive rows of (A+B) as columns.
+    void pack_lhs_(RealMatrix& panel, int first, int count) const;
 
     /// @brief Right-hand side of coordinate x for one spin, written from `offset` on.
     void set_rhs_block_(int x, int offset, const RealMatrix& F_vo, const RealMatrix& S_vo, const RealMatrix& S_same,
                         const RealMatrix& S_other, const RealVector& eps_o, const xt::xtensor<double, 4>& vooo_same,
                         const xt::xtensor<double, 4>& vooo_other);
 
-    /// @brief Diagonal of (A+B) for CG preconditioning [Hartree].
-    [[nodiscard]] RealVector diagonal_lhs_() const;
-
-    /// @brief Dense (A+B) matrix [n_rot, n_rot] [Hartree].
-    [[nodiscard]] RealMatrix dense_lhs_() const;
-
     const SlaterDeterminant& det_;
     internal::IntegralView pack_;
-    const xt::xtensor<double, 4>& eri_;
     const xt::xtensor<double, 4>& dS_ao_;
     const xt::xtensor<double, 4>& dFa_ao_;
     const xt::xtensor<double, 4>& dFb_ao_;

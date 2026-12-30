@@ -13,9 +13,10 @@
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/views/xview.hpp>
 
-#include "atomiverse/cpu/linalg/linear_solve.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
+#include <cblas.h>
 
 namespace ATV::cpu::scf::internal
 {
@@ -23,46 +24,15 @@ namespace ATV::cpu::scf::internal
 namespace
 {
 
-/// @brief UHF Coulomb J[X]_{μν} = Σ_{λσ} X_{λσ} (μν|λσ).
-RealMatrix j_contraction(const xt::xtensor<double, 4>& eri, const RealMatrix& X)
+// Ground-state and induced spin Focks share a single exact J/K pass.
+void add_spin_potential(const ExactJK& jk, const RealMatrix& pa, const RealMatrix& pb, RealMatrix& fa, RealMatrix& fb)
 {
-    const int n = static_cast<int>(X.shape()[0]);
-    RealMatrix J = xt::zeros<double>({n, n});
-    for (int i = 0; i < n; ++i)
-    {
-        for (int j = 0; j < n; ++j)
-        {
-            double acc = 0.0;
-            for (int k = 0; k < n; ++k)
-            {
-                for (int l = 0; l < n; ++l)
-                    acc += X(k, l) * eri(i, j, k, l);
-            }
-            J(i, j) = acc;
-        }
-    }
-    return J;
-}
-
-/// @brief UHF exchange K[X]_{μν} = Σ_{λσ} X_{λσ} (μλ|νσ).
-RealMatrix k_contraction(const xt::xtensor<double, 4>& eri, const RealMatrix& X)
-{
-    const int n = static_cast<int>(X.shape()[0]);
-    RealMatrix K = xt::zeros<double>({n, n});
-    for (int i = 0; i < n; ++i)
-    {
-        for (int j = 0; j < n; ++j)
-        {
-            double acc = 0.0;
-            for (int k = 0; k < n; ++k)
-            {
-                for (int l = 0; l < n; ++l)
-                    acc += X(k, l) * eri(i, k, j, l);
-            }
-            K(i, j) = acc;
-        }
-    }
-    return K;
+    const RealMatrix total = pa + pb;
+    RealMatrix j, ka, kb;
+    const JKRequest requests[] = {{&total, &j}, {&pa, nullptr, &ka}, {&pb, nullptr, &kb}};
+    jk.compute(requests);
+    fa += j - ka;
+    fb += j - kb;
 }
 
 /// Coefficient columns and energies of the listed orbitals.
@@ -85,7 +55,7 @@ void select_orbitals(const RealMatrix& C, const RealVector& eps, const std::vect
 UCphfPack::UCphfPack(const SlaterDeterminant& det, const internal::IntegralView& pack,
                      const xt::xtensor<double, 4>& eri_ao, const xt::xtensor<double, 4>& dS_ao,
                      const xt::xtensor<double, 4>& dFa_ao, const xt::xtensor<double, 4>& dFb_ao)
-    : det_(det), pack_(pack), eri_(eri_ao), dS_ao_(dS_ao), dFa_ao_(dFa_ao), dFb_ao_(dFb_ao)
+    : det_(det), pack_(pack), dS_ao_(dS_ao), dFa_ao_(dFa_ao), dFb_ao_(dFb_ao)
 {
     if (det.restricted())
     {
@@ -151,15 +121,15 @@ UCphfPack::UCphfPack(const SlaterDeterminant& det, const internal::IntegralView&
     const xt::xtensor<double, 2> virt_a_coeff = Cv_a_;
     const xt::xtensor<double, 2> occ_b_coeff = Co_b_;
     const xt::xtensor<double, 2> virt_b_coeff = Cv_b_;
-    ovov_aa_ = ao2mo_block(eri_, virt_a_coeff, occ_a_coeff, virt_a_coeff, occ_a_coeff); // (ai|bj)
-    oovv_aa_ = ao2mo_block(eri_, occ_a_coeff, occ_a_coeff, virt_a_coeff, virt_a_coeff); // (ij|ab)
-    ovov_bb_ = ao2mo_block(eri_, virt_b_coeff, occ_b_coeff, virt_b_coeff, occ_b_coeff);
-    oovv_bb_ = ao2mo_block(eri_, occ_b_coeff, occ_b_coeff, virt_b_coeff, virt_b_coeff);
-    ovov_ab_ = ao2mo_block(eri_, virt_a_coeff, occ_a_coeff, virt_b_coeff, occ_b_coeff); // (aαiα|bβjβ)
-    vooo_aa_ = ao2mo_block(eri_, virt_a_coeff, occ_a_coeff, occ_a_coeff, occ_a_coeff);  // (ai|kl) αα
-    vooo_ab_ = ao2mo_block(eri_, virt_a_coeff, occ_a_coeff, occ_b_coeff, occ_b_coeff);  // (aαiα|kβlβ)
-    vooo_bb_ = ao2mo_block(eri_, virt_b_coeff, occ_b_coeff, occ_b_coeff, occ_b_coeff);
-    vooo_ba_ = ao2mo_block(eri_, virt_b_coeff, occ_b_coeff, occ_a_coeff, occ_a_coeff); // (aβiβ|kαlα)
+    ovov_aa_ = ao2mo_block(eri_ao, virt_a_coeff, occ_a_coeff, virt_a_coeff, occ_a_coeff); // (ai|bj)
+    oovv_aa_ = ao2mo_block(eri_ao, occ_a_coeff, occ_a_coeff, virt_a_coeff, virt_a_coeff); // (ij|ab)
+    ovov_bb_ = ao2mo_block(eri_ao, virt_b_coeff, occ_b_coeff, virt_b_coeff, occ_b_coeff);
+    oovv_bb_ = ao2mo_block(eri_ao, occ_b_coeff, occ_b_coeff, virt_b_coeff, virt_b_coeff);
+    ovov_ab_ = ao2mo_block(eri_ao, virt_a_coeff, occ_a_coeff, virt_b_coeff, occ_b_coeff); // (aαiα|bβjβ)
+    vooo_aa_ = ao2mo_block(eri_ao, virt_a_coeff, occ_a_coeff, occ_a_coeff, occ_a_coeff);  // (ai|kl) αα
+    vooo_ab_ = ao2mo_block(eri_ao, virt_a_coeff, occ_a_coeff, occ_b_coeff, occ_b_coeff);  // (aαiα|kβlβ)
+    vooo_bb_ = ao2mo_block(eri_ao, virt_b_coeff, occ_b_coeff, occ_b_coeff, occ_b_coeff);
+    vooo_ba_ = ao2mo_block(eri_ao, virt_b_coeff, occ_b_coeff, occ_a_coeff, occ_a_coeff); // (aβiβ|kαlα)
 
     // Skeleton derivative MO blocks + RHS B^x.
     const int n3 = 3 * natm_;
@@ -223,98 +193,53 @@ void UCphfPack::set_rhs_block_(int x, int offset, const RealMatrix& F_vo, const 
     }
 }
 
+// For each row ai, keep bj contiguous and store the transpose in a
+// column-major panel. The opposite spin reads the same Coulomb block
+// from either end. Assembly costs O(nrot²), independent of the RHS count.
+void UCphfPack::pack_lhs_(RealMatrix& panel, int first, int count) const
+{
+    for (int k = 0; k < count; ++k)
+    {
+        const int p = first + k;
+        const bool alpha = p < rot_a_;
+        const int offset = alpha ? 0 : rot_a_;
+        const int no = alpha ? no_a_ : no_b_;
+        const int nv = alpha ? nv_a_ : nv_b_;
+        const auto& ovov = alpha ? ovov_aa_ : ovov_bb_;
+        const auto& oovv = alpha ? oovv_aa_ : oovv_bb_;
+        const int a = (p - offset) / no;
+        const int i = (p - offset) % no;
+        for (int b = 0; b < nv; ++b)
+        {
+            for (int j = 0; j < no; ++j)
+                panel(offset + b * no + j, k) = 2 * ovov(a, i, b, j) - oovv(i, j, a, b) - ovov(a, j, b, i);
+        }
+        panel(p, k) += alpha ? eps_va_(a) - eps_oa_(i) : eps_vb_(a) - eps_ob_(i);
+        if (alpha)
+        {
+            for (int q = 0; q < rot_b_; ++q)
+                panel(rot_a_ + q, k) = 2 * ovov_ab_.data()[static_cast<std::size_t>(p) * rot_b_ + q];
+        }
+        else
+        {
+            for (int q = 0; q < rot_a_; ++q)
+                panel(q, k) = 2 * ovov_ab_.data()[static_cast<std::size_t>(q) * rot_b_ + p - rot_a_];
+        }
+    }
+}
+
 RealVector UCphfPack::apply_lhs(const RealVector& v) const
 {
     if (static_cast<int>(v.size()) != n_rot_)
+        throw std::invalid_argument("UCphfPack::apply_lhs: wrong rotation count");
+    RealVector y = xt::empty<double>({n_rot_});
+    RealMatrix row = xt::empty<double>({n_rot_, 1});
+    for (int p = 0; p < n_rot_; ++p)
     {
-        throw std::invalid_argument("UCphfPack::apply_lhs: v.size() = " + std::to_string(v.size()) +
-                                    " != n_rot = " + std::to_string(n_rot_));
-    }
-
-    RealVector y = xt::zeros<double>({static_cast<std::size_t>(n_rot_)});
-    // α rows
-    for (int a = 0; a < nv_a_; ++a)
-    {
-        for (int i = 0; i < no_a_; ++i)
-        {
-            const int p = a * no_a_ + i;
-            double acc = (eps_va_(a) - eps_oa_(i)) * v(p);
-            for (int b = 0; b < nv_a_; ++b)
-            {
-                for (int j = 0; j < no_a_; ++j)
-                {
-                    acc +=
-                        (2.0 * ovov_aa_(a, i, b, j) - oovv_aa_(i, j, a, b) - ovov_aa_(a, j, b, i)) * v(b * no_a_ + j);
-                }
-            }
-            for (int b = 0; b < nv_b_; ++b)
-            {
-                for (int j = 0; j < no_b_; ++j)
-                    acc += 2.0 * ovov_ab_(a, i, b, j) * v(rot_a_ + b * no_b_ + j);
-            }
-            y(p) = acc;
-        }
-    }
-    // β rows
-    for (int a = 0; a < nv_b_; ++a)
-    {
-        for (int i = 0; i < no_b_; ++i)
-        {
-            const int p = rot_a_ + a * no_b_ + i;
-            double acc = (eps_vb_(a) - eps_ob_(i)) * v(p);
-            for (int b = 0; b < nv_b_; ++b)
-            {
-                for (int j = 0; j < no_b_; ++j)
-                {
-                    acc += (2.0 * ovov_bb_(a, i, b, j) - oovv_bb_(i, j, a, b) - ovov_bb_(a, j, b, i)) *
-                           v(rot_a_ + b * no_b_ + j);
-                }
-            }
-            for (int b = 0; b < nv_a_; ++b)
-            {
-                for (int j = 0; j < no_a_; ++j)
-                    acc += 2.0 * ovov_ab_(b, j, a, i) * v(b * no_a_ + j);
-            }
-            y(p) = acc;
-        }
+        pack_lhs_(row, p, 1);
+        y(p) = cblas_ddot(n_rot_, row.data(), 1, v.data(), 1);
     }
     return y;
-}
-
-RealVector UCphfPack::diagonal_lhs_() const
-{
-    RealVector d = xt::zeros<double>({static_cast<std::size_t>(n_rot_)});
-    for (int a = 0; a < nv_a_; ++a)
-    {
-        for (int i = 0; i < no_a_; ++i)
-            d(a * no_a_ + i) = (eps_va_(a) - eps_oa_(i)) + (ovov_aa_(a, i, a, i) - oovv_aa_(i, i, a, a));
-    }
-    for (int a = 0; a < nv_b_; ++a)
-    {
-        for (int i = 0; i < no_b_; ++i)
-            d(rot_a_ + a * no_b_ + i) = (eps_vb_(a) - eps_ob_(i)) + (ovov_bb_(a, i, a, i) - oovv_bb_(i, i, a, a));
-    }
-    // Guard against zero diagonals (near-degenerate).
-    for (int p = 0; p < n_rot_; ++p)
-    {
-        if (std::abs(d(p)) < 1e-10)
-            d(p) = (d(p) >= 0.0 ? 1e-10 : -1e-10);
-    }
-    return d;
-}
-
-RealMatrix UCphfPack::dense_lhs_() const
-{
-    RealMatrix A = xt::zeros<double>({n_rot_, n_rot_});
-    for (int p = 0; p < n_rot_; ++p)
-    {
-        RealVector e = xt::zeros<double>({static_cast<std::size_t>(n_rot_)});
-        e(p) = 1.0;
-        const RealVector col = apply_lhs(e);
-        for (int q = 0; q < n_rot_; ++q)
-            A(q, p) = col(q);
-    }
-    return A;
 }
 
 void UCphfPack::set_dense_threshold(int n_rotations)
@@ -326,54 +251,138 @@ void UCphfPack::set_dense_threshold(int n_rotations)
 
 void UCphfPack::solve()
 {
-    const int n3 = 3 * natm_;
-    U_ = xt::zeros<double>({n3, n_rot_});
+    solved_ = false;
     iterations_ = 0;
+    const int n3 = 3 * natm_;
+    // Divide before multiplying to bound the extra operator by 256 MiB.
+    constexpr std::size_t capacity = (256u << 20) / sizeof(double);
+    const int width = std::min(n_rot_, static_cast<int>(capacity / n_rot_));
+    if (!width)
+        throw std::length_error("UCphfPack: a single operator row exceeds the packing budget");
+    RealMatrix panel = xt::empty<double>({n_rot_, width});
+    if (width == n_rot_)
+        pack_lhs_(panel, 0, width);
 
-    if (n_rot_ <= dense_threshold_)
-    {
-        const RealMatrix Aplus = dense_lhs_();
-        RealMatrix rhs = xt::zeros<double>({n_rot_, n3});
-        for (int x = 0; x < n3; ++x)
-        {
-            for (int p = 0; p < n_rot_; ++p)
-                rhs(p, x) = -B_(x, p);
-        }
-        const RealMatrix sol = xt::linalg::solve(Aplus, rhs);
-        for (int x = 0; x < n3; ++x)
-        {
-            for (int p = 0; p < n_rot_; ++p)
-                U_(x, p) = sol(p, x);
-        }
-        solved_ = true;
-        return;
-    }
-
-    // Preconditioned conjugate gradient per right-hand side (shared
-    // linalg::solve_pcg). solve_pcg stops at tol·‖b‖; scaling tol per right-hand side gives the
-    // absolute threshold cg_tol·max(1,‖b‖). Zero right-hand sides are skipped: solve_pcg would
-    // divide 0/0.
-    const RealVector diag = diagonal_lhs_();
+    RealMatrix solution = xt::zeros<double>({n_rot_, n3});
+    RealMatrix residual = -xt::transpose(B_);
+    RealVector limit = xt::empty<double>({n3});
+    const bool dense = n_rot_ <= dense_threshold_ && width == n_rot_;
     for (int x = 0; x < n3; ++x)
     {
-        RealVector b = xt::zeros<double>({static_cast<std::size_t>(n_rot_)});
-        for (int p = 0; p < n_rot_; ++p)
-            b(p) = -B_(x, p);
-        double b_norm = 0.0;
-        for (int p = 0; p < n_rot_; ++p)
-            b_norm += b(p) * b(p);
-        b_norm = std::sqrt(b_norm);
-        if (b_norm == 0.0)
-            continue;
-
-        const double tol_eff = cg_tol * std::max(1.0, b_norm) / b_norm;
-        const RealVector u =
-            linalg::solve_pcg([&](const RealVector& v) { return apply_lhs(v); }, diag, b, tol_eff, cg_max_iter);
-        ++iterations_;
-        for (int p = 0; p < n_rot_; ++p)
-            U_(x, p) = u(p);
+        const double norm = cblas_dnrm2(n_rot_, &residual(0, x), 1);
+        if (!std::isfinite(norm))
+            throw std::runtime_error("UCphfPack: nonfinite nuclear perturbation");
+        limit(x) = cg_tol * std::max(1., norm);
+        if (!dense && norm != 0.)
+            ++iterations_;
     }
-    solved_ = true;
+    // Independent CG recurrences share one matrix product per sweep.
+    // Also use the full operator to re-evaluate -B - A U, even for zero
+    // perturbations. Restart on this residual if the recurrence drifted.
+    const auto multiply = [&](const RealMatrix& trial, RealMatrix& result, int count) {
+        for (int first = 0; first < n_rot_; first += width)
+        {
+            const int rows = std::min(width, n_rot_ - first);
+            if (width != n_rot_)
+                pack_lhs_(panel, first, rows);
+            cblas_dgemm(CblasColMajor, CblasTrans, CblasNoTrans, rows, count, n_rot_, 1., panel.data(), n_rot_,
+                        trial.data(), n_rot_, 0., &result(first, 0), n_rot_);
+        }
+    };
+    RealMatrix product = xt::empty<double>({n_rot_, n3});
+    RealMatrix direction = xt::zeros<double>({n_rot_, n3});
+    RealVector diag = xt::empty<double>({n_rot_});
+    if (!dense)
+    {
+        for (int first = 0; first < n_rot_; first += width)
+        {
+            const int rows = std::min(width, n_rot_ - first);
+            if (width != n_rot_)
+                pack_lhs_(panel, first, rows);
+            for (int k = 0; k < rows; ++k)
+            {
+                const double d = panel(first + k, k);
+                if (!std::isfinite(d))
+                    throw std::runtime_error("UCphfPack: nonfinite preconditioner");
+                diag(first + k) = std::max(std::abs(d), 1e-10);
+            }
+        }
+    }
+    int steps = 0;
+    while (steps < cg_max_iter)
+    {
+        if (dense)
+        {
+            solution += xt::linalg::solve(xt::transpose(panel), residual);
+            ++steps;
+        }
+        else
+        {
+            RealVector rz = xt::zeros<double>({n3});
+            std::vector<int> active;
+            for (int x = 0; x < n3; ++x)
+            {
+                if (cblas_dnrm2(n_rot_, &residual(0, x), 1) > limit(x))
+                    active.push_back(x);
+            }
+            while (!active.empty() && steps < cg_max_iter)
+            {
+                const int count = static_cast<int>(active.size());
+                for (int k = 0; k < count; ++k)
+                {
+                    const int x = active[k];
+                    double next = 0;
+                    for (int p = 0; p < n_rot_; ++p)
+                        next += residual(p, x) * residual(p, x) / diag(p);
+                    const double beta = rz(x) == 0 ? 0 : next / rz(x);
+                    rz(x) = next;
+                    for (int p = 0; p < n_rot_; ++p)
+                        direction(p, k) = residual(p, x) / diag(p) + beta * direction(p, k);
+                }
+                multiply(direction, product, count);
+                int keep = 0;
+                for (int k = 0; k < count; ++k)
+                {
+                    const int x = active[k];
+                    // A stationary open shell may be a saddle. Signed pivots
+                    // still give conjugate directions. Reject breakdown and
+                    // require the true equation residual in all cases.
+                    const double pivot = cblas_ddot(n_rot_, &direction(0, k), 1, &product(0, k), 1);
+                    if (pivot == 0 || !std::isfinite(pivot))
+                        throw std::runtime_error("UCphfPack: singular response direction");
+                    const double step = rz(x) / pivot;
+                    cblas_daxpy(n_rot_, step, &direction(0, k), 1, &solution(0, x), 1);
+                    cblas_daxpy(n_rot_, -step, &product(0, k), 1, &residual(0, x), 1);
+                    if (cblas_dnrm2(n_rot_, &residual(0, x), 1) > limit(x))
+                    {
+                        if (keep != k)
+                            std::copy_n(&direction(0, k), n_rot_, &direction(0, keep));
+                        active[keep++] = x;
+                    }
+                }
+                active.resize(keep);
+                ++steps;
+            }
+        }
+        multiply(solution, product, n3);
+        residual = -xt::transpose(B_) - product;
+        bool converged = true;
+        for (int x = 0; x < n3; ++x)
+        {
+            const double norm = cblas_dnrm2(n_rot_, &residual(0, x), 1);
+            if (!std::isfinite(norm))
+                throw std::runtime_error("UCphfPack: nonfinite response residual");
+            if (norm > limit(x))
+                converged = false;
+        }
+        if (converged)
+        {
+            U_ = xt::transpose(solution);
+            solved_ = true;
+            return;
+        }
+    }
+    throw std::runtime_error("UCphfPack: nuclear response residual exceeds tolerance after 400 steps");
 }
 
 RealMatrix UCphfPack::density_response_alpha(int x) const
@@ -409,18 +418,7 @@ RealMatrix UCphfPack::density_response_beta(int x) const
     return (Pvo + xt::transpose(Pvo)) - Poo;
 }
 
-void UCphfPack::fock_response_(int x, const RealMatrix& dPa, const RealMatrix& dPb, RealMatrix& dFa,
-                               RealMatrix& dFb) const
-{
-    RealMatrix Fa0 = xt::view(dFa_ao_, x / 3, x % 3, xt::all(), xt::all());
-    RealMatrix Fb0 = xt::view(dFb_ao_, x / 3, x % 3, xt::all(), xt::all());
-    const RealMatrix dP = dPa + dPb;
-    const RealMatrix dJ = j_contraction(eri_, dP);
-    dFa = Fa0 + dJ - k_contraction(eri_, dPa);
-    dFb = Fb0 + dJ - k_contraction(eri_, dPb);
-}
-
-xt::xtensor<double, 2> UCphfPack::hessian() const
+xt::xtensor<double, 2> UCphfPack::hessian(const ExactJK& jk) const
 {
     if (!solved_)
         throw std::runtime_error("UCphfPack::hessian: call solve() first");
@@ -432,9 +430,8 @@ xt::xtensor<double, 2> UCphfPack::hessian() const
     const RealMatrix P = Pa + Pb;
 
     // Converged Fock matrices F^σ = h + J[P] − K[P^σ].
-    const RealMatrix J0 = j_contraction(eri_, P);
-    const RealMatrix Fa = pack_.Hcore + J0 - k_contraction(eri_, Pa);
-    const RealMatrix Fb = pack_.Hcore + J0 - k_contraction(eri_, Pb);
+    RealMatrix Fa = pack_.Hcore, Fb = pack_.Hcore;
+    add_spin_potential(jk, Pa, Pb, Fa, Fb);
 
     // Energy-weighted density W = Σ_σ C_o^σ diag(ε) C_o^{σ⊤}.
     RealMatrix W = xt::zeros<double>({n_, n_});
@@ -487,9 +484,9 @@ xt::xtensor<double, 2> UCphfPack::hessian() const
     {
         const RealMatrix dPa = density_response_alpha(y);
         const RealMatrix dPb = density_response_beta(y);
-        RealMatrix dFa;
-        RealMatrix dFb;
-        fock_response_(y, dPa, dPb, dFa, dFb);
+        RealMatrix dFa = xt::view(dFa_ao_, y / 3, y % 3, xt::all(), xt::all());
+        RealMatrix dFb = xt::view(dFb_ao_, y / 3, y % 3, xt::all(), xt::all());
+        add_spin_potential(jk, dPa, dPb, dFa, dFb);
         // W^y = Σ_σ (δP^σ F^σ P^σ + P^σ δF^σ P^σ + P^σ F^σ δP^σ)
         // — derivative of W^σ = P^σ F^σ P^σ at an idempotent UHF density.
         const RealMatrix Wya = xt::linalg::dot(dPa, xt::linalg::dot(Fa, Pa)) +
@@ -515,11 +512,15 @@ xt::xtensor<double, 2> UCphfPack::hessian() const
         }
     }
 
+    if (!std::all_of(H.begin(), H.end(), [](double value) { return std::isfinite(value); }))
+        throw std::runtime_error("UCphfPack: nonfinite nuclear Hessian");
     for (int x = 0; x < n3; ++x)
     {
         for (int y = 0; y < x; ++y)
         {
-            const double s = 0.5 * (H(x, y) + H(y, x));
+            if (std::abs(H(x, y) - H(y, x)) > 1e-6)
+                throw std::runtime_error("UCphfPack: nuclear Hessian asymmetry exceeds 1e-6 Hartree/Bohr^2");
+            const double s = 0.5 * H(x, y) + 0.5 * H(y, x);
             H(x, y) = s;
             H(y, x) = s;
         }
