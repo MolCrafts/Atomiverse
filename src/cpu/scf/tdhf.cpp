@@ -888,8 +888,10 @@ struct SfRoots
 SfRoots sf_selected(const SpinFlipModes& modes, int k, const RealMatrix* basis)
 {
     if (static_cast<int>(modes.physical.size()) < k)
+    {
         throw std::runtime_error("SfTDHF::solve: only " + std::to_string(modes.physical.size()) +
                                  " positive real roots of positive norm (need " + std::to_string(k) + ")");
+    }
     const int m = static_cast<int>(modes.real.size());
     const int n = basis ? static_cast<int>(basis->shape(0)) : m;
     SfRoots roots;
@@ -905,8 +907,10 @@ SfRoots sf_selected(const SpinFlipModes& modes, int k, const RealMatrix* basis)
     RealMatrix coeff = xt::empty<double>({m, columns});
     int dest = 0;
     for (int j = 0; j < k; ++j)
+    {
         for (int t = 0; t < roots.widths[j]; ++t)
             std::copy_n(&modes.vectors(0, modes.physical[j] + t), m, &coeff(0, dest++));
+    }
     if (basis)
     {
         roots.vectors = xt::empty<double>({n, columns});
@@ -914,7 +918,9 @@ SfRoots sf_selected(const SpinFlipModes& modes, int k, const RealMatrix* basis)
                                n);
     }
     else
+    {
         roots.vectors = std::move(coeff);
+    }
     return roots;
 }
 
@@ -935,7 +941,8 @@ bool sf_corrections(const SpinFlipModes& modes, const RealMatrix& V, const RealM
         if ((!required && ++guards > 2) || (!enough && static_cast<int>(pending.size()) >= frontier))
             break;
         const int width = modes.imag(j) == 0. ? 1 : 2;
-        RealMatrix z = xt::empty<double>({n, width}), hz = xt::empty<double>({n, width});
+        RealMatrix z = xt::empty<double>({n, width});
+        RealMatrix hz = xt::empty<double>({n, width});
         for (auto pair : {std::pair{&V, &z}, std::pair{&W, &hz}})
             gemm('N', 'N', n, width, m, 1., pair.first->data(), n, &modes.vectors(0, j), m, 0., pair.second->data(), n);
         double squared = 0.;
@@ -980,18 +987,22 @@ void sf_restart(const SpinFlipModes& modes, std::span<const int> nearby, RealMat
             break;
         const int width = modes.imag(j) == 0. ? 1 : 2;
         for (int t = 0; t < width; ++t)
+        {
             for (int sign : {1, -1})
             {
                 if (keep == limit)
                     break;
                 RealVector c = xt::view(modes.vectors, xt::all(), j + t);
                 for (int i = 0; i < m; ++i)
+                {
                     if (signs[i] != sign)
                         c(i) = 0.;
+                }
                 append_direction(rotation, keep, c);
                 if (keep > static_cast<int>(retained.size()))
                     retained.push_back(sign);
             }
+        }
     }
     RealMatrix tmp = xt::empty<double>({n, keep});
     for (auto* block : {&V, &W})
@@ -1003,6 +1014,32 @@ void sf_restart(const SpinFlipModes& modes, std::span<const int> nearby, RealMat
     m = keep;
     gemm('T', 'N', m, m, n, 1., V.data(), n, W.data(), n, 0., projection.data(), cap);
     symmetrize_columns(projection, 0, m, true);
+}
+
+// Split each preconditioned residual along the two eigenspaces of J.
+void sf_expand(RealMatrix& V, int& m, std::vector<int>& signs, int p, const RealVector& diag,
+               std::span<const Residual> pending)
+{
+    const int n = static_cast<int>(V.shape(0));
+    const int cap = static_cast<int>(V.shape(1));
+    for (const auto& residual : pending)
+    {
+        for (int sign : {1, -1})
+        {
+            if (m == cap)
+                break;
+            RealVector t = residual.vector;
+            for (int i = 0; i < n; ++i)
+            {
+                if ((i < p ? 1 : -1) != sign)
+                    t(i) = 0.;
+            }
+            precondition_residual(t, sign * residual.omega, diag);
+            append_direction(V, m, t);
+            if (m > static_cast<int>(signs.size()))
+                signs.push_back(sign);
+        }
+    }
 }
 
 SfRoots sf_rpa_davidson(const SpinFlipResponse& action, const RealVector& gaps, int p, int k)
@@ -1018,7 +1055,8 @@ SfRoots sf_rpa_davidson(const SpinFlipResponse& action, const RealVector& gaps, 
         seeds(i) = true;
     const int initial = static_cast<int>(std::count(seeds.begin(), seeds.end(), true));
     const int cap = static_cast<int>(std::min<long long>(n, std::max(96LL, initial + 24LL * k)));
-    RealMatrix V = xt::zeros<double>({n, cap}), W = xt::empty<double>({n, cap});
+    RealMatrix V = xt::zeros<double>({n, cap});
+    RealMatrix W = xt::empty<double>({n, cap});
     RealMatrix projection = xt::zeros<double>({cap, cap});
     std::vector<int> signs;
     signs.reserve(cap);
@@ -1042,8 +1080,10 @@ SfRoots sf_rpa_davidson(const SpinFlipResponse& action, const RealVector& gaps, 
         const double edge = enough ? modes.real(modes.physical[k - 1]) : std::numeric_limits<double>::infinity();
         std::vector<int> nearby;
         for (int i = 0; i < m; ++i)
+        {
             if (modes.imag(i) >= 0.)
                 nearby.push_back(i);
+        }
         std::ranges::stable_sort(nearby,
                                  [&](int i, int j) { return std::abs(modes.real(i)) < std::abs(modes.real(j)); });
         std::vector<Residual> pending;
@@ -1055,22 +1095,7 @@ SfRoots sf_rpa_davidson(const SpinFlipResponse& action, const RealVector& gaps, 
             sf_restart(modes, nearby, V, W, projection, signs, m);
         }
         first = m;
-        for (const auto& residual : pending)
-        {
-            for (int sign : {1, -1})
-            {
-                if (m == cap)
-                    break;
-                RealVector t = residual.vector;
-                for (int i = 0; i < n; ++i)
-                    if ((i < p ? 1 : -1) != sign)
-                        t(i) = 0.;
-                precondition_residual(t, sign * residual.omega, diag);
-                append_direction(V, m, t);
-                if (m > static_cast<int>(signs.size()))
-                    signs.push_back(sign);
-            }
-        }
+        sf_expand(V, m, signs, p, diag, pending);
         if ((m == first || !enough) && m < cap)
         {
             for (int i : seed_indices(magnitude, n))
@@ -2253,8 +2278,10 @@ ExcitedStatesResult sf_response(const UHF& mf, const internal::IntegralView& pac
     RealVector gaps = xt::empty<double>({n});
     const auto fill_gaps = [&](const SfSpin& from, const SfSpin& to, int offset) {
         for (int i : from.occ)
+        {
             for (int a : to.virt)
                 gaps(offset++) = to.energy(a) - from.energy(i);
+        }
     };
     fill_gaps(major, minor, 0);
     if (q)
@@ -2283,8 +2310,10 @@ ExcitedStatesResult sf_response(const UHF& mf, const internal::IntegralView& pac
             const auto na = minor.virt.size();
             const auto nb = major.virt.size();
             for (int col = 0; col < q; ++col)
+            {
                 for (int row = 0; row < p; ++row)
                     full(row, p + col) = full(p + col, row) = -ibaj(row / na, col % nb, row % na, col / nb);
+            }
             matrix = std::move(full);
         }
         if (tda)
@@ -2311,7 +2340,9 @@ ExcitedStatesResult sf_response(const UHF& mf, const internal::IntegralView& pac
         roots.widths.assign(n_states, 1);
     }
     else
+    {
         roots = internal::sf_rpa_davidson(action, gaps, p, n_states);
+    }
 
     // A fresh product checks the original equation, independently of restart
     // rotations and the projected eigensolver. Columns have unit metric norm.
@@ -2328,11 +2359,13 @@ ExcitedStatesResult sf_response(const UHF& mf, const internal::IntegralView& pac
     {
         double squared = 0.;
         for (int t = 0; t < roots.widths[j]; ++t, ++col)
+        {
             for (int i = 0; i < n; ++i)
             {
                 const double residual = applied(i, col) - (i < p ? 1. : -1.) * roots.omega(j) * roots.vectors(i, col);
                 squared += residual * residual;
             }
+        }
         const double norm = std::sqrt(squared);
         if (!(norm < internal::kDavidsonResTol))
             throw std::runtime_error("Spin-flip response: eigenpair residual must be below 1e-9 Ha");

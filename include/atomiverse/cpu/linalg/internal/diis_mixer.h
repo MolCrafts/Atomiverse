@@ -31,7 +31,8 @@ class DIISMixer
     /// @param max_vectors History depth, positive.
     /// @param rollback Retained bookkeeping entries at capacity; 0 disables.
     /// @param damp CDIIS Fock-history damping; errors always remain physical.
-    DIISMixer(int max_vectors, int rollback, double damp);
+    /// @param max_gram_scale Maximum uniform rescaling of small Gram matrices, at least one.
+    DIISMixer(int max_vectors, int rollback, double damp, double max_gram_scale = 1.);
 
     /// @brief Build A^T-A with A=X^T S P F X (or S P F without X).
     /// @param F Unshifted physical AO Fock, Hartree, n by n.
@@ -111,6 +112,7 @@ class DIISMixer
     std::deque<RealMatrix> legacy_fa_, legacy_fb_, legacy_ea_, legacy_eb_;
     int max_vectors_, rollback_;
     double damp_;
+    double max_gram_scale_;
     double relative_shift_ = 0.;
     int head_ = 0, count_ = 0, channels_ = 0;
     std::vector<int> slots_;

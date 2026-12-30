@@ -595,7 +595,6 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     fock_stage_->mpi_ = mpi_;
     fock_stage_->vv10_ = vv10_;
 
-    mix_stage_->reset(diis_history_ > 0, diis_start_, std::max(diis_history_, 1));
     if constexpr (std::is_same_v<D, RHF>)
     {
         (*converged_stage_).reset(&P_alpha_, static_cast<const D*>(this)->density_tol().value_or(0.0));
@@ -621,18 +620,10 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
             std::any_of(ints.shells.begin(), ints.shells.end(), [](const auto& shell) { return shell.l == 4; }))
             eff_grad = std::min(eff_grad, 1e-11);
     }
-    if constexpr (std::is_same_v<D, UHF>)
-    {
-        // The bordered CDIIS solve projects eigenvalues below 1e-14.
-        // For tight UHF references keep the squared target error two
-        // orders above that floor, using one scale throughout the history.
-        mix_stage_->error_scale_ = std::clamp(1e-6 / eff_grad, 1., 1e6);
-        if (mix_stage_->error_scale_ > 1.)
-        {
-            mix_stage_->scaled_alpha_.resize({X_.shape(1), X_.shape(1)});
-            mix_stage_->scaled_beta_.resize(mix_stage_->scaled_alpha_.shape());
-        }
-    }
+    // Tight UHF references need to resolve differences below the absolute
+    // 1e-14 cutoff of the bordered solve. Aim for 1e-12 at the squared target.
+    const double gram_scale = std::is_same_v<D, UHF> ? std::clamp(1e-12 / (eff_grad * eff_grad), 1., 1e12) : 1.;
+    mix_stage_->reset(diis_history_ > 0, diis_start_, std::max(diis_history_, 1), gram_scale);
     converged_stage_->set_tolerances(eff_tol, eff_grad);
 
     // ── Loop: fock → mix → diagonalize → density → check ──────────────────────

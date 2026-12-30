@@ -32,7 +32,8 @@ RealVector SpinFlipResponse::diagonal() const
         for (int first = 0; first < std::min(no, nv); first += panel)
         {
             const int count = std::min(panel, std::min(no, nv) - first);
-            std::vector<RealMatrix> density(count), coulomb(count);
+            std::vector<RealMatrix> density(count);
+            std::vector<RealMatrix> coulomb(count);
             std::vector<JKRequest> requests(count);
             for (int k = 0; k < count; ++k)
             {
@@ -67,15 +68,18 @@ void SpinFlipResponse::apply(const RealMatrix& trials, RealMatrix& images, int f
     const auto& [o, v] = forward_;
     const auto& [r, s] = reverse_;
     const int n = static_cast<int>(o.shape(0));
-    const int no = static_cast<int>(o.shape(1)), nv = static_cast<int>(v.shape(1));
-    const int nr = static_cast<int>(r.shape(1)), ns = static_cast<int>(s.shape(1));
+    const int no = static_cast<int>(o.shape(1));
+    const int nv = static_cast<int>(v.shape(1));
+    const int nr = static_cast<int>(r.shape(1));
+    const int ns = static_cast<int>(s.shape(1));
     const int p = no * nv;
     const bool coupled = static_cast<int>(gaps_.size()) > p;
     RealMatrix tmp = xt::empty<double>({n, std::max(no, nr)});
     for (int begin = first; begin < last; begin += panel)
     {
         const int count = std::min(panel, last - begin);
-        std::vector<RealMatrix> density(count), exchange(count);
+        std::vector<RealMatrix> density(count);
+        std::vector<RealMatrix> exchange(count);
         std::vector<JKRequest> requests(count);
         for (int k = 0; k < count; ++k)
         {
@@ -113,8 +117,10 @@ SpinFlipModes::SpinFlipModes(RealMatrix h, std::span<const int> metric)
 {
     const int n = static_cast<int>(metric.size());
     for (int j = 0; j < n; ++j)
+    {
         for (int i = 0; i < n; ++i)
             h(i, j) *= metric[i];
+    }
     linalg::eig_nonsymmetric(h, real, imag, &vectors, "SfTDHF::solve");
     for (int j = 0; j < n;)
     {
@@ -123,16 +129,20 @@ SpinFlipModes::SpinFlipModes(RealMatrix h, std::span<const int> metric)
         const int width = imag(j) == 0. ? 1 : 2;
         double norm = 0.;
         for (int col = j; col < j + width; ++col)
+        {
             for (int i = 0; i < n; ++i)
                 norm += metric[i] * vectors(i, col) * vectors(i, col);
+        }
         if (!std::isfinite(norm))
             throw std::runtime_error("SfTDHF: nonfinite eigenvector");
         if (real(j) > 1e-8 && std::abs(imag(j)) <= 1e-9 && norm > 1e-10)
         {
             physical.insert(physical.end(), width, j);
             for (int col = j; col < j + width; ++col)
+            {
                 for (int i = 0; i < n; ++i)
                     vectors(i, col) /= std::sqrt(norm);
+            }
         }
         j += width;
     }

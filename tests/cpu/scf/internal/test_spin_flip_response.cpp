@@ -18,28 +18,29 @@ constexpr double self = 0.7746059298062673;
 constexpr double direct = 0.56999487185769826;
 constexpr double exchange = 0.29759054552702718;
 constexpr double mixed = 0.4445911156324999;
-class SpinFlipResponseTest : public testing::Test
+
+const RealMatrix o = {{1.}, {0.}};
+const RealMatrix v = {{0., 1.}, {1., 0.}};
+const RealMatrix s = {{0.}, {1.}};
+const RealVector gaps = {1., 2., 3.};
+cpu::Frame hydrogen()
 {
-  protected:
     cpu::Frame frame{2};
-    const RealMatrix o = {{1.}, {0.}}, v = {{0., 1.}, {1., 0.}}, s = {{0.}, {1.}};
-    const RealVector gaps = {1., 2., 3.};
-    void SetUp() override
+    for (int i = 0; i < 2; ++i)
     {
-        for (int i = 0; i < 2; ++i)
-        {
-            frame.span(kAtom_atomic_number)[i] = 1;
-            frame.span(kAtom_x)[i] = 0.;
-            frame.span(kAtom_y)[i] = 0.;
-            frame.span(kAtom_z)[i] = .74 * i;
-        }
-        frame.box = cpu::Box::cubic(20.);
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_x)[i] = 0.;
+        frame.span(kAtom_y)[i] = 0.;
+        frame.span(kAtom_z)[i] = .74 * i;
     }
-};
+    frame.box = cpu::Box::cubic(20.);
+    return frame;
+}
 } // namespace
 
-TEST_F(SpinFlipResponseTest, ApplyKeepsNonsymmetricExchangeAndRectangularCoupling)
+TEST(SpinFlipResponse, ApplyKeepsNonsymmetricExchangeAndRectangularCoupling)
 {
+    const auto frame = hydrogen();
     const internal::IntegralWorkspace ints(frame, BasisSet::STO3G);
     const RealMatrix trials = {{0., 1., -1.}, {0., 2., 0.}, {0., -3., 2.}};
     for (double mb : {0., 4000.})
@@ -60,8 +61,9 @@ TEST_F(SpinFlipResponseTest, ApplyKeepsNonsymmetricExchangeAndRectangularCouplin
     }
 }
 
-TEST_F(SpinFlipResponseTest, DiagonalUsesCoulombIntegralsOfBothSectors)
+TEST(SpinFlipResponse, DiagonalUsesCoulombIntegralsOfBothSectors)
 {
+    const auto frame = hydrogen();
     const internal::IntegralWorkspace ints(frame, BasisSet::STO3G);
     internal::ExactJK jk;
     jk.prepare(ints.view());

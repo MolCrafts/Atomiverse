@@ -135,9 +135,11 @@ DIISMixer::DIISMixer(int max_vectors, double relative_shift) : DIISMixer(max_vec
     relative_shift_ = relative_shift;
 }
 
-DIISMixer::DIISMixer(int max_vectors, int rollback, double damp)
-    : max_vectors_(max_vectors), rollback_(rollback), damp_(damp)
+DIISMixer::DIISMixer(int max_vectors, int rollback, double damp, double max_gram_scale)
+    : max_vectors_(max_vectors), rollback_(rollback), damp_(damp), max_gram_scale_(max_gram_scale)
 {
+    if (!std::isfinite(max_gram_scale) || max_gram_scale < 1.)
+        throw std::invalid_argument("CDIIS: Gram scale must be finite and at least one");
     if (max_vectors < 1 || rollback < 0 || rollback > max_vectors || !std::isfinite(damp))
         throw std::invalid_argument("CDIIS: invalid depth, rollback or damping");
 }
@@ -335,7 +337,17 @@ std::pair<RealMatrix, RealMatrix> DIISMixer::update(const RealMatrix& f, const R
     }
     RealVector eig;
     bool projected = false;
-    auto c = cdiis_coefficients(gram, &eig, &projected);
+    // Uniform scaling preserves the constrained minimizer. Keep the
+    // border well conditioned and store unscaled entries for the next step.
+    double scale = 1.;
+    if (max_gram_scale_ > 1.)
+    {
+        const double largest = *std::ranges::max_element(gram);
+        if (largest > 0. && largest < 1.)
+            scale = std::min(max_gram_scale_, 1. / largest);
+    }
+    auto c =
+        scale == 1. ? cdiis_coefficients(gram, &eig, &projected) : cdiis_coefficients(gram * scale, &eig, &projected);
     RealMatrix out = xt::zeros<double>(f.shape());
     RealMatrix outb;
     if (b)
@@ -384,6 +396,7 @@ std::pair<RealMatrix, RealMatrix> DIISMixer::update(const RealMatrix& f, const R
 void DIISMixer::reset()
 {
     // Swap with a new owner to release capacities, including all physical slots.
-    *this = source_ ? DIISMixer(max_vectors_, rollback_, damp_) : DIISMixer(max_vectors_, relative_shift_);
+    *this =
+        source_ ? DIISMixer(max_vectors_, rollback_, damp_, max_gram_scale_) : DIISMixer(max_vectors_, relative_shift_);
 }
 } // namespace ATV::cpu::linalg::internal

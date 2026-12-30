@@ -143,9 +143,9 @@ class MixStage : public cpu::Component
     friend class MeanFieldMethod;
 
     // The driver keeps registered stages across runs, but controls are mutable.
-    void reset(bool enabled, int start, int depth)
+    void reset(bool enabled, int start, int depth, double gram_scale = 1.)
     {
-        diis_ = linalg::internal::DIISMixer(depth, 0, 0);
+        diis_ = linalg::internal::DIISMixer(depth, 0, 0, gram_scale);
         use_diis_ = enabled;
         diis_start_iter_ = start;
         if (S_.size() && X_.size())
@@ -190,12 +190,10 @@ class MixStage : public cpu::Component
     linalg::internal::DIISMixer diis_; ///< Private CDIIS subspace history.
     internal::EDIISMixer ediis_;       ///< Far-field EDIIS history (F, D, E).
     internal::ADIISMixer adiis_;       ///< Far-field ADIIS history (F, D).
-    double error_scale_ = 1.;
-    RealMatrix scaled_alpha_, scaled_beta_;
-    RealMatrix shift_output_;  ///< Exchanged with each shifted Fock.
-    RealMatrix shift_product_; ///< Reusable S D_occ level-shift product.
-    RealMatrix shift_density_; ///< Restricted occupancy-one density scratch.
-    bool switched_ = false;    ///< Permanent EDIIS/ADIIS→CDIIS latch.
+    RealMatrix shift_output_;          ///< Exchanged with each shifted Fock.
+    RealMatrix shift_product_;         ///< Reusable S D_occ level-shift product.
+    RealMatrix shift_density_;         ///< Restricted occupancy-one density scratch.
+    bool switched_ = false;            ///< Permanent EDIIS/ADIIS→CDIIS latch.
 };
 
 } // namespace ATV::cpu::scf

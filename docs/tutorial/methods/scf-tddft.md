@@ -420,9 +420,9 @@ uses collinear UHF with integer occupations. After ordinary UHF
 convergence the physical Fock matrix is diagonalized separately within
 each occupied and virtual spin subspace. This preserves the density and
 removes the effect of mixing on the orbital gaps, even for an empty spin
-channel. For tight UHF tolerances the mixer scales both spin errors by
-the same constant throughout the DIIS history. This keeps small error
-differences above the absolute cutoff of the bordered solve. Convergence
+channel. For tight UHF tolerances the mixer rescales a small joint DIIS
+Gram matrix before solving the bordered system. This preserves small
+error differences that its absolute cutoff would otherwise discard. Convergence
 still uses the original commutators in Hartree.
 
 With alpha in the majority,
