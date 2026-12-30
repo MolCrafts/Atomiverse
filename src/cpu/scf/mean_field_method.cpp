@@ -627,7 +627,6 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     fock_stage_->mpi_ = mpi_;
     fock_stage_->vv10_ = vv10_;
 
-    mix_stage_->reset(diis_history_ > 0, diis_start_, std::max(diis_history_, 1));
     bool at_accepted_density = false;
     if constexpr (std::is_same_v<D, RHF>)
     {
@@ -656,6 +655,10 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
             std::any_of(ints.shells.begin(), ints.shells.end(), [](const auto& shell) { return shell.l == 4; }))
             eff_grad = std::min(eff_grad, 1e-11);
     }
+    // Tight UHF references need to resolve differences below the absolute
+    // 1e-14 cutoff of the bordered solve. Aim for 1e-12 at the squared target.
+    const double gram_scale = std::is_same_v<D, UHF> ? std::clamp(1e-12 / (eff_grad * eff_grad), 1., 1e12) : 1.;
+    mix_stage_->reset(diis_history_ > 0, diis_start_, std::max(diis_history_, 1), gram_scale);
     // A nearby spin-density seed can leave small open-shell rotations
     // unresolved when the CDIIS Gram modes fall below its absolute 1e-14
     // cutoff. A common scale preserves the Pulay minimizer. Aim for 1e-5

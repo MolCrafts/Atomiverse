@@ -6,6 +6,7 @@ from pathlib import Path
 import atomiverse as atv
 import numpy as np
 from catalog import (
+    CENTER_SYMMETRY,
     CHARGE_FITS,
     FORCE,
     FORCE_SYMMETRY,
@@ -13,6 +14,7 @@ from catalog import (
     SYMMETRY,
     Case,
     ChargeFit,
+    OrbitalTransfer,
     cases,
     claiming,
     silicon_pw,
@@ -57,6 +59,30 @@ def test_energy_and_forces_follow_the_symmetry_of_space(method, baseline, check)
             check("torque", abs(torque), allowed * max(1, abs(system.xyz).max()), "eV")
         turn = _rotation()
         same(method(system.rotated(turn), FORCE), "rotation", lambda: start.forces @ turn.T)
+
+
+@cases("row", [OrbitalTransfer()])
+def test_orbital_projection_is_translation_invariant(row, check):
+    a = water()
+    b = a.moved(np.array([[0.012, -0.018, 0.033], [0.016, 0.031, -0.022], [0.028, 0.019, 0.059]]))
+    source, target = a.frame(), b.frame()
+    mf = atv.scf.RHF(row.source, tol=1e-11, max_iter=200)
+    mf.set_convergence(1e-11, residual=1e-8)
+    mf.calc_energy(source)
+    c = mf.occupied_coefficients()
+    transfer = atv.scf.OrbitalProjection(row.source, row.target)
+    t = transfer.cross_overlap(source, target)
+    reverse = atv.scf.OrbitalProjection(row.target, row.source).cross_overlap(target, source)
+    s = atv.scf.OrbitalProjection(row.target, row.target).cross_overlap(target, target)
+    y, rank, columns = transfer.project(source, target, c)
+    check("reciprocity", abs(t - reverse.T), 1e-12, "1")
+    check("rank", abs(rank - len(s)) + abs(columns - c.shape[1]), 0, "count")
+    check("normal_equations", abs(s @ y - t @ c), 1e-10, "1")
+    shift = [0.37, -0.21, 0.53]
+    moved_a, moved_b = a.moved(shift).frame(), b.moved(shift).frame()
+    shifted, _, _ = transfer.project(moved_a, moved_b, c)
+    check("translated_overlap", abs(transfer.cross_overlap(moved_a, moved_b) - t), 1e-12, "1")
+    check("translated_coefficients", abs(shifted - y), 1e-10, "1")
 
 
 @cases("row", [lookup_method("projected-bands")])
@@ -163,18 +189,34 @@ def test_neutral_dipole_response_is_translation_free_and_ir_bands_survive_rotati
     check("rotated_bands", abs(spectra[0] - spectra[1]), 1e-6, "km/mol")
 
 
-@claiming(FORCE_SYMMETRY)
-def test_predicted_forces_follow_translation_and_exchange(method, check):
-    """Independent Cartesian force fits need neither an energy nor a vanishing resultant."""
+@claiming(FORCE_SYMMETRY, CENTER_SYMMETRY)
+def test_observables_follow_translation_and_exchange(method, check):
+    """A center follows the displacement. Atom-indexed forces follow the permutation."""
+    system = method.system()
+    shift = np.array([0.37, -0.21, 0.53])
+    last = len(system.numbers) - 1
 
-    def forces(system):
-        frame = system.frame()
+    def evaluate(geometry):
+        frame = geometry.frame()
+        if CENTER_SYMMETRY in method.claims:
+            return method.solve(frame, set())
         method.solve(frame, {FORCE})
         return np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
 
-    system = method.system()
-    start = forces(system)
-    check("translation", abs(forces(system.moved([0.37, -0.21, 0.53])) - start), 1e-12, "eV/A")
-    last = len(start) - 1
-    start[[0, last]] = start[[last, 0]]
-    check("exchange", abs(forces(system.swapped(0, last)) - start), 1e-12, "eV/A")
+    start = evaluate(system)
+    for name, geometry, offset in (
+        ("translation", system.moved(shift), shift),
+        ("exchange", system.swapped(0, last), 0),
+    ):
+        moved = evaluate(geometry)
+        if CENTER_SYMMETRY in method.claims:
+            center, spread = start
+            position, width = moved
+            delta = position - center - offset
+            delta -= system.cell @ np.rint(np.linalg.solve(system.cell, delta))
+            check(f"{name}_center", np.linalg.norm(delta), method.grid, "A")
+            check(f"{name}_spread", abs(width - spread), method.grid, "A^2")
+        else:
+            if name == "exchange":
+                moved[[0, last]] = moved[[last, 0]]
+            check(name, abs(moved - start), 1e-12, "eV/A")

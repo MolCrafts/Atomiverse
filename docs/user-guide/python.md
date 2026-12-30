@@ -2762,9 +2762,14 @@ explains the mass convention and interpretation.
 [RKS](../tutorial/methods/scf-rks.md#rks-hessian-h2o-sto3g) or
 [UKS](../tutorial/methods/scf-uks.md#uks-hessian-o2-sto3g) to get an
 independent symmetric float64 array in eV/Å². Index `3*a + i` selects
-atom `a` and Cartesian axis `i`, both zero-based. Each call evaluates
-analytic forces at 6N displaced geometries and restores the reference
-energy. The reference and every displaced solve use `ks.max_memory_mb`.
+atom `a` and Cartesian axis `i`, both zero-based. Pure UKS LSDA in vacuum
+with Cartesian all-electron functions and direct Coulomb uses one SCF
+and analytic orbital and grid response. For this case,
+`scf.Hessian(ks, grid_response=False).run(frame)` holds the integration
+points and weights fixed while relaxing the orbitals. Use stationary integer occupations
+and no additional Hamiltonian terms. A failed response raises an error.
+Other supported cases use analytic forces at 6N displaced geometries
+and restore the reference energy. All solves use `ks.max_memory_mb`.
 Call `ks.set_max_memory_mb(0)` to disable the ERI cache throughout the calculation.
 The frame's positions and forces stay unchanged. Use an
 exact-integral method with analytic forces. A failed SCF raises
@@ -3017,6 +3022,7 @@ starting spin on ties.
 signed = atv.scf.SfTDA(mf).solve(n_states=5)
 poles = atv.scf.SfTDHF(mf).solve(n_states=5)
 print(signed.energy_ev, poles.energy_ev)
+print(poles.residual_norm_ha)
 ```
 
 `SfTDA` keeps negative and near-zero roots. `SfTDHF` couples the reverse
@@ -3026,10 +3032,13 @@ refer to a different state. Both spectra are sorted in eV. The
 `ExcitationChannel.triplet` tag indicates zero dipoles and oscillator
 strengths. It says nothing about spin purity or the flip direction.
 
-The dense limits are 512 forward pairs for TDA and 256 for TDHF, even
-when requesting one root. Counts outside the forward space raise
-`ValueError`. An unconverged reference or too few physical poles raises
-`RuntimeError`.
+Above 512 forward pairs for TDA or 256 for TDHF, both methods use block
+Davidson. They can also iterate below those sizes when dense storage is
+unavailable. Request just the roots you need. A complete spectrum can
+require a full basis. Each `residual_norm_ha` entry must be below 1e-9
+Hartree. Counts outside the forward space raise `ValueError`. An
+unconverged reference, too few physical poles or a failed residual check
+raises `RuntimeError`.
 
 ### Spin-conserving UKS excitations
 

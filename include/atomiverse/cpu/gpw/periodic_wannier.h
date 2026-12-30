@@ -17,8 +17,8 @@
 /// and are converted to [Bohr⁻¹] for this integral.
 ///
 /// **Collinear spin:** after `GpwDft::set_spin`, α and β
-/// occupied manifolds are localized independently from `C_occ_k` /
-/// `C_occ_k_beta` (fixed occupations; insulator only). Centers are
+/// occupied manifolds are localized independently from the occupied columns
+/// of `C_k` and `C_k_beta` (fixed occupations; insulator only). Centers are
 /// concatenated α then β; see `PeriodicWannierResult::spin`. The geometry's
 /// spin-independent AO Fourier operators are built once per compute call
 /// and borrowed by both channel contractions.
@@ -150,7 +150,9 @@ class PeriodicWannier
     ///               SCF energy [eV] is written to `frame.meta[kEnergy]`.
     /// @return Owned `PeriodicWannierResult` (centers [Å], spreads [Å²]).
     /// @throws std::invalid_argument on metallic smearing, a non-periodic
-    ///         cell, missing or linearly dependent trial centers.
+    ///         cell, an indirect gap no larger than the larger SCF threshold
+    ///         [Ha], missing empty bands or invalid trial centers.
+    /// @throws std::runtime_error for an unconverged or incomplete SCF.
     /// @throws std::logic_error when `method` was not `build()`'d.
     [[nodiscard]] PeriodicWannierResult compute(GpwDft& method, Frame& frame) const;
 
