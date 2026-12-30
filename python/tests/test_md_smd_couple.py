@@ -175,4 +175,34 @@ def test_run_coupled_loads(chunks, axes, direction, v):
         assert frame.meta["energy"] == pytest.approx(energy, rel=1e-8)
         forces = np.column_stack([frame["atoms"]["f" + j] for j in "xyz"])
         expected = np.outer([0.25, 0.75, -0.75, -0.25, 0], fix[:3])
-        np.testing.assert_allclose(forces, expected, rtol=1e-8, atol=1e-10)
+        nonzero = expected != 0
+        np.testing.assert_allclose(forces[nonzero], expected[nonzero], rtol=1e-8, atol=0)
+        np.testing.assert_allclose(forces[~nonzero], 0, rtol=0, atol=1e-10)
+
+
+@pytest.mark.parametrize("axis", [True, "AUTO", float("nan"), None])
+def test_constructor_rejects_invalid_direction(axis):
+    with pytest.raises(ValueError, match="FixSMD"):
+        atv.md.FixSMD(2, 1, group_mask=2, couple_mask=4, direction=(axis, None, None))
+
+
+def test_run_keeps_unwrapped_separation_across_face():
+    frame = coupled_frame()
+    atoms = frame["atoms"]
+    atoms["x"][:] = [1, 1, 15.99, 15.99, 11]
+    atoms["vx"][:] = [0, 0, 2, 2, 0]
+    for axis in "xyz":
+        atoms.insert("i" + axis, np.zeros(5, dtype=np.int32))
+    frame["atoms"] = atoms
+    sim = atv.md.MD(units="lj", device="cpu")
+    sim.set_integrator(atv.md.integrator.VelocityVerlet(0.01))
+    sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.01))
+    pull = atv.md.FixSMD(2, 0, group_mask=2, couple_mask=4, direction=("auto", None, None))
+    sim.set_evaluator(pull)
+    sim.run(frame, 1)
+    # Zero setup force. Both B atoms drift 0.02 across the face, hence K*0.02.
+    assert pull.com2[0] == pytest.approx(16.01, rel=1e-12)
+    assert pull.current_target == pytest.approx(14.99, rel=1e-12)
+    assert pull.force[0] == pytest.approx(0.04, rel=1e-8)
+    assert pull.last_energy == pytest.approx(0.0004, rel=1e-8)
+    np.testing.assert_array_equal(frame["atoms"]["ix"], [0, 0, 1, 1, 0])

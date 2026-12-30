@@ -113,6 +113,7 @@ fem.thin-shell,finite-elements/shells-beams
 potentials.moving-electrodes,electrodes/dipole-electrode-joint-scf
 potentials.lj-smooth,force-fields/force-smoothed-lennard-jones-lj-smooth
 path.rest2-typed,sampling/rest2-solute-tempering
+md.smd-couple,molecular-dynamics/steered-dynamics-lammps-fix-smd-cvel-couple
 md.spring-tether,molecular-dynamics/fixed-point-center-of-mass-spring-tether
 scf.romp2,post-hf/romp2
 potentials.lj-phonon-asr,dft/translational-acoustic-sum-rule-for-supercell-ifcs

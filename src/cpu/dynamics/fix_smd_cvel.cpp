@@ -92,6 +92,11 @@ void FixSmdCvel::build(const BuildContext& ctx)
     }
     const auto* couple = std::get_if<Couple>(&endpoint_);
     const auto mass = f.span(kAtom_mass);
+    const auto checked_mass = [&](int i) {
+        if (!std::isfinite(mass[i]) || mass[i] <= 0)
+            throw std::invalid_argument("FixSmdCvel: supply finite positive masses");
+        return mass[i];
+    };
     first_ = {};
     second_ = {};
     double total_a = 0, total_b = 0;
@@ -117,19 +122,13 @@ void FixSmdCvel::build(const BuildContext& ctx)
             auto& group = a ? first_ : second_;
             group.tags.push_back(tags[i]);
             group.rows.push_back(i);
-            if (!std::isfinite(mass[i]) || mass[i] <= 0)
-                throw std::invalid_argument("FixSmdCvel: supply finite positive masses");
-            (a ? total_a : total_b) += mass[i];
+            (a ? total_a : total_b) += checked_mass(i);
         }
     }
     else
     {
         for (int i = 0; i < n; ++i)
-        {
-            if (!std::isfinite(mass[i]) || mass[i] <= 0)
-                throw std::invalid_argument("FixSmdCvel: supply finite positive masses");
-            total_a += mass[i];
-        }
+            total_a += checked_mass(i);
     }
     if (!std::isfinite(total_a) || total_a <= 0 || (couple && (!std::isfinite(total_b) || total_b <= 0)))
         throw std::invalid_argument("FixSmdCvel: select nonempty groups with finite mass");
@@ -282,9 +281,7 @@ void FixSmdCvel::tether_force(const Anchor& anchor, bool advance)
         projected_force_ += force_[j] * direction_[j];
     }
     if (advance)
-    {
         accumulated_work_ -= projected_force_ * velocity_ * dt_;
-    }
 }
 
 void FixSmdCvel::couple_force(const Direction& axes, bool advance)

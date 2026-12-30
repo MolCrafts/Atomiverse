@@ -801,8 +801,74 @@ work increment vanish. If setup starts there, the initial direction defaults
 to (1, 1, 1) as in LAMMPS.
 
 Continue on the same MD and Frame with unchanged masses. A new Frame starts
-a new tether. Use a separate instance per driver. This interface covers a
+a new tether. Use a separate instance per driver. The anchor form covers a
 single tethered group on one rank with Verlet, excluding rRESPA and restart files.
+
+### Couple two moving groups
+
+Replace the anchor with `couple_mask` and `direction` to pull two nonempty,
+disjoint groups. Both masks match any shared bit. Use one rank, velocity
+Verlet and fixed positive masses. Here the first group follows the second
+along x while the initial y displacement is one length unit.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(16.0)
+atoms = molpy.Block()
+atoms.insert("group_mask", np.array([2, 2, 4, 4], dtype=np.uint64))
+atoms.insert("type_id", np.ones(4, dtype=np.uint64))
+atoms.insert("mass", np.array([1.0, 3.0, 3.0, 1.0]))
+atoms.insert("x", np.array([2.0, 2.0, 6.0, 8.0]))
+atoms.insert("y", np.array([2.0, 4.0, 5.0, 5.0]))
+atoms.insert("z", np.array([2.0, 2.0, 3.0, 5.0]))
+frame["atoms"] = atoms
+
+sim = atv.md.MD(device="cpu", units="lj")
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.01))
+pull = atv.md.FixSMD(
+    K=2.5,
+    velocity=-0.4,
+    group_mask=2,
+    couple_mask=4,
+    direction=("auto", 1.0, None),
+    r0=0.125,
+)
+sim.set_evaluator(pull)
+sim.run(frame, 0)
+print(pull.com, pull.com2, pull.current_target, pull.next_target)
+sim.run(frame, 2)
+sim.run(frame, 3)
+print(pull.force, pull.projected_force, pull.distance)
+print(pull.last_energy, pull.accumulated_work)
+```
+
+The displacement $D$ is `com2 - com` using unwrapped centers, even when a
+shorter periodic image exists. Its full norm is `distance`. For the initial
+vector, a number specifies a displacement in run lengths, `"auto"` takes
+that component of $D$, and `None` disables the axis. Numeric zero keeps
+an axis active. The vector's norm sets the first target $R$ and its
+normalized direction sets $n$. At setup and after each drift, refresh
+automatic components from $D$, use $R n_j$ on numeric axes and zero on
+disabled axes, then normalize again. A norm at or below 0.001 keeps the
+previous direction, initially $(1,1,1)$.
+
+Let $q$ be $D-Rn$ with disabled components set to zero and $r=|q|$.
+The first group receives `force` $F=K(r-r_0)q/r$, the second $-F$,
+distributed by mass. Both forces vanish for $r\leq 0.001$.
+The Frame includes `last_energy` $K(r-r_0)^2/2$ once, even inside that
+guard. The spring adds no virial. Its force follows from differentiating
+this energy with the instantaneous target and direction held fixed.
+
+Every new step, including setup, adds `projected_force` $F\cdot n$ times
+$|v|\,dt$ to `accumulated_work` and advances `current_target` by signed
+$v\,dt$ to give `next_target`, which can be negative. Keep the same MD and
+Frame for a split trajectory so the direction history, target and work
+carry over. Refreshing the same step leaves the clock and work unchanged.
 
 ## Rotate atoms about a fixed line
 
