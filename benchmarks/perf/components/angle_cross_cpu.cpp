@@ -1,5 +1,8 @@
 // atv_perf run --case component.angle.cross-cpu --size 37 --threads 1 --steps 200 --warmup 1 --repeats 1 --artifacts snapshots
 // Frozen melt of 50,653 beads, 47,915 angles at density 0.8, unshifted LJ cutoff 2.5, skin 0.3, unit special weights.
+// Best of five alternating samples after warm-up on one AMD EPYC 9655 thread against LAMMPS 22 Jul 2025 Update 4.
+// 200 AngleCross launches took 0.231597 s vs 0.454914 s for AngleCross::compute(1, 1) with global energy and virial.
+// On the same snapshot, ten Python Evaluate.run calls took 0.243485 s vs 0.691497 s for ten run 0 pre yes post no calls.
 
 #include "../md/chain_melt.h"
 #include "../md/snapshot.h"
