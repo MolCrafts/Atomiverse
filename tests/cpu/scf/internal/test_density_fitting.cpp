@@ -202,6 +202,36 @@ TEST(DensityFitting, JFittedMatchesDenseJWithinFitError)
     EXPECT_GT(dj, 1e-9) << "suspiciously exact J fit (dense path leak?)";
 }
 
+// Coulomb-metric factorization (Vahtras et al., Chem. Phys. Lett. 213,
+// 514, 1993). Contract the full AO tensor with a nonsymmetric probe to
+// distinguish the two orientations, including on a p-shell diagonal block.
+TEST(DensityFitting, JFittedMatchesFullPairContractionWithScreenedRows)
+{
+    auto frame = h2_frame(20.0);
+    frame.span(kAtom_atomic_number)[0] = frame.span(kAtom_atomic_number)[1] = 8;
+    internal::IntegralWorkspace pack{frame, BasisSet::STO3G};
+    internal::DensityFitting df(pack.shells, pack.atoms, AuxBasis::Def2JKFIT);
+    const int n = df.n_ao();
+    const auto& factors = df.b_tensor();
+    RealMatrix probe = RealMatrix::from_shape({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
+    for (int i = 0; i < n; ++i)
+    {
+        for (int j = 0; j < n; ++j)
+            probe(i, j) = std::cos(0.7 * i + 0.3 * j);
+    }
+    const auto actual = df.j_fitted(probe);
+    RealMatrix expected = xt::zeros<double>({n, n});
+    for (int q = 0; q < df.n_aux(); ++q)
+    {
+        double gamma = 0.0;
+        for (int ij = 0; ij < n * n; ++ij)
+            gamma += factors(ij, q) * probe(ij / n, ij % n);
+        for (int ij = 0; ij < n * n; ++ij)
+            expected(ij / n, ij % n) += factors(ij, q) * gamma;
+    }
+    EXPECT_LT(max_abs_diff(actual, expected, n), 1e-12);
+}
+
 // PySCF 2.15.1, four H on x in Bohr at x_ang * 1.8897261245650618,
 // STO-3G, df.DF(mol, auxbasis="def2-universal-jkfit").get_jk(
 // np.arange(1.,17.).reshape(4,4)/16, hermi=0, with_k=False)[0] in Ha.

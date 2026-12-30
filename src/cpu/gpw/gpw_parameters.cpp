@@ -10,6 +10,7 @@
 
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 #include "atomiverse/cpu/planewave/internal/dispersion_term.h"
+#include "atomiverse/cpu/scf/internal/xdm.h"
 
 namespace ATV::cpu::gpw
 {
@@ -254,6 +255,8 @@ bool GpwParameters::uses_kpath() const
 
 void GpwParameters::set_dispersion(ATV::gpw::Dispersion dispersion)
 {
+    if (const auto* refs = ATV::gpw::xdm_references(dispersion))
+        scf::internal::validate_references(*refs);
     if (const auto* d2 = std::get_if<ATV::pw::D2>(&dispersion))
         pw::internal::validate_dispersion(*d2, xc_);
     if (const auto* d3 = std::get_if<ATV::gpw::D3>(&dispersion))
@@ -350,6 +353,12 @@ void GpwParameters::set_stress_axes(std::array<bool, 3> axes)
 
 void GpwParameters::validate_combination() const
 {
+    if (ATV::gpw::xdm_references(dispersion_) &&
+        (!nonperiodic_ || mt_wrap_products_ || uses_kpath() || is_uks() || xc_ != xc::XCType::PBE || max_iter_ == 0))
+    {
+        throw std::invalid_argument("Density-derived XDM requires an isolated restricted PBE Gamma solve "
+                                    "without wrapping, smearing or fixed density");
+    }
     if (nonperiodic_)
     {
         const auto* mbd = std::get_if<ATV::gpw::MBD>(&dispersion_);
@@ -400,8 +409,13 @@ void GpwParameters::derive_occupation(const std::vector<internal::GpwAtom>& atom
     if (is_uks())
         return;
     double valence = 0.0;
+    const auto* refs = ATV::gpw::xdm_references(dispersion_);
     for (const auto& atom : atoms)
+    {
+        if (refs && std::ranges::find(*refs, atom.z, &dispersion::XDMReference::z) == refs->end())
+            throw std::invalid_argument("XDM missing neutral reference for Z=" + std::to_string(atom.z));
         valence += atom.z_val;
+    }
     const long electrons = std::lround(valence);
     if (electrons % 2 != 0)
     {

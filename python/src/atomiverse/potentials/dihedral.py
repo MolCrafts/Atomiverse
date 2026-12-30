@@ -27,6 +27,9 @@ TorsionTerm = _cpp.TorsionTerm
 #: per dihedral type_id. Use an empty sequence for an unused type.
 Fourier = _cpp.DihedralFourier
 
+#: Guo–Thirumalai signed torsion with per-type energies A, B and C.
+Helix = _cpp.DihedralHelix
+
 #: C [energy] times three factors offset - cos(multiplier * (angle - shift)).
 #: Supply (C, K, a, u, L, b, v, M, c, w) with a, b and c in radians.
 SphericalTerm = _cpp.SphericalTerm
@@ -39,14 +42,19 @@ Spherical = _cpp.DihedralSpherical
 #: Spline mode uses the negative derivative of the periodic energy spline.
 Table = _cpp.DihedralTable
 
+#: Table weighted by both bends. K is dimensionless and both thresholds are in radians.
+TableCut = _cpp.DihedralTableCut
+
 __all__ = [
     "Charmm",
     "CosineSquaredRestricted",
     "Fourier",
+    "Helix",
     "MultiHarmonic",
     "Spherical",
     "SphericalTerm",
     "Table",
+    "TableCut",
     "TorsionTerm",
 ]
 

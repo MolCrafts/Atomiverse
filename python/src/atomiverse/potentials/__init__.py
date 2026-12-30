@@ -30,6 +30,7 @@ REBO = _cpp.REBO
 ReaxFFBonds = _cpp.ReaxFFBonds
 StillingerWeber = _cpp.StillingerWeber
 Tersoff = _cpp.Tersoff
+TersoffModified = _cpp.TersoffModified
 UF3 = _cpp.UF3
 
 __all__ = [
@@ -47,6 +48,7 @@ __all__ = [
     "ReaxFFBonds",
     "StillingerWeber",
     "Tersoff",
+    "TersoffModified",
     "angle",
     "bond",
     "dihedral",

@@ -98,7 +98,7 @@ void bend(const Vec3& r, const Vec3& s, double scale, Vec3& left, Vec3& center, 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): combine all three angular derivatives in one tuple pass
 void DihedralSpherical::compute(const LaunchContext& ctx)
 {
-    internal::resolve_dihedrals(ctx, cache_, terms_.size(), "DihedralSpherical", offsets_);
+    internal::resolve_dihedrals(ctx, cache_, terms_.size(), "DihedralSpherical", {}, offsets_);
     auto& frame = ctx.frame;
     const StorageReal* x = frame.span(kAtom_x);
     const StorageReal* y = frame.span(kAtom_y);

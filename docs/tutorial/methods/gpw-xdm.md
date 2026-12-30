@@ -1,8 +1,82 @@
-# GPW free-atom XDM dispersion
+# GPW XDM dispersion
+
+Use `atv.gpw.XDM()` for fixed free-atom moments. To compute exchange-hole
+dipole moments from converged **valence orbitals**, supply one neutral
+reference for each element in the Frame.
+
+## Isolated density-derived energy
+
+This example selects PBE neutral hydrogen data by atomic number. Lengths in
+the Frame are in Å. The returned energy includes the correction once.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(6.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008, 1.008]))
+atoms.insert("x", np.array([2.8, 3.5]))
+atoms.insert("y", np.array([2.7, 3.0]))
+atoms.insert("z", np.array([2.3, 2.6]))
+frame["atoms"] = atoms
+
+kind = atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")
+method = atv.gpw.GpwDft([kind], 90, "PBE")
+method.set_nonperiodic(True)
+method.set_convergence(1e-10, residual=1e-9)
+neutral = atv.gpw.XDMReference(1)
+method.set_dispersion(atv.gpw.XDM(references=[neutral]))
+method.build(frame)
+result = method.calc_energy(frame)
+print(result.energy_ha, result.e_disp, frame.meta["energy"])  # Ha, Ha, eV
+print(result.xdm_atoms[0].m1, result.volume_ratios[0])
+print(result.xdm_pair(0, 1).c6)
+```
+
+For water include `atv.gpw.XDMReference(8)` as well. To supply your own
+data use `XDMReference(z, volume, alpha, spline)`. Both free volume and
+polarizability are positive and in Bohr³. Each of the N rows holds four
+coefficients for \(r^2\rho^0\) in increasing powers of \(q-i/N\) on
+interval \(i\), starting at zero, with \(q=r/(r+Z^{-1/3})\) and r in Bohr.
+
+The correction requires a neutral, isolated H/O system with restricted
+integer occupations, PBE, Γ only and unwrapped Martyna–Tuckerman products.
+XDM uses the occupied orbitals that define the converged density and leaves
+them unchanged. With `method.set_orbital_transformation(True)`, these are
+the optimized orbitals. With density mixing, they are the canonical orbitals
+of the final Hamiltonian. Forces, stress, dynamics, smearing and frozen
+densities are excluded because the moments depend on the occupied orbitals.
+
+Each spin uses one electron per occupied orbital. We integrate on 40 H
+or 60 O radial shells with 194 Lebedev directions and four Becke switches.
+The Becke partition weights the integration grid. Independently, the
+Hirshfeld share of each atom is its neutral density divided by the summed
+neutral density. For the Becke–Roussel hole displacement \(b_\sigma\)
+[Phys. Rev. A **39**, 3761 (1989)], the moment integrand for atom A is
+
+\[
+ h_A\sum_\sigma \rho_\sigma
+ \left[r_A^l-\max(0,r_A-b_\sigma)^l\right]^2 .
+\]
+
+`xdm_atoms` follows Frame order. Its `m1`, `m2`, `m3` have units Bohr²,
+Bohr⁴ and Bohr⁶. The population counts valence electrons, the volume
+integrates the third radial moment and the polarizability is the free
+value scaled by the volume ratio. `xdm_pair(i, j)` returns `c6`, `c8`,
+`c10` in Ha Bohrⁿ and `radius` in Bohr. Diagonal queries are diagnostic.
+Only distinct atoms contribute to the isolated two-body BJ sum below.
+Calling `set_dispersion(None)` removes the correction.
+
+## Fixed free-atom energy and derivatives
 
 Exchange-hole dipole moment (XDM) pairwise dispersion is an additive London
-correction on top of Γ-point GPW PBE. Atomiverse implements the **free-atom**
-form: the multipole moments \(M_1,M_2,M_3\) and static polarizabilities
+correction on top of Γ-point GPW PBE. In the **free-atom**
+form, the multipole moments \(M_1,M_2,M_3\) and static polarizabilities
 \(\alpha\) are tabulated free-atom values — no Hirshfeld volume scaling and no
 density-dependent Becke–Roussel hole moments. Because the energy is
 geometry-only, it does not change the SCF density; its forces add to the
