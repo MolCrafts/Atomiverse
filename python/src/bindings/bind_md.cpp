@@ -71,6 +71,7 @@
 #include "atomiverse/cpu/dynamics/deform.h"
 #include "atomiverse/cpu/dynamics/deform_wiggle.h"
 #include "atomiverse/cpu/dynamics/dipole_electrode_joint.h"
+#include "atomiverse/cpu/dynamics/fix_addforce.h"
 #include "atomiverse/cpu/dynamics/fix_aveforce.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/fix_dfield.h"
@@ -258,7 +259,7 @@ class MdHandle
     // span, exactly as the launcher path gets it from the task materializer.
     // Declared BEFORE `driver_`: members are destroyed in reverse declaration
     // order, so a borrowed component outlives the driver that references it.
-    std::optional<cpu::md::NoseHooverNH> npt_owned_;
+    std::unique_ptr<cpu::md::NoseHooverNH> npt_owned_;
     std::unique_ptr<cpu::md::Berendsen> berendsen_;
     std::vector<std::unique_ptr<cpu::md::TempRescale>> rescale_owned_;
     std::vector<std::unique_ptr<cpu::md::FixLangevin>> langevin_owned_;
@@ -344,6 +345,13 @@ class MdHandle
             unmirrored_coulomb_ = true;
         unmirrored_.emplace_back(name);
         driver_.set_evaluator(std::move(comp));
+    }
+
+    double barostat_reference_temperature() const
+    {
+        if (!work_ || !npt_owned_ || !npt_owned_->barostat())
+            throw std::runtime_error("Run MD with a local NoseHooverNH barostat first (zero steps suffice)");
+        return npt_owned_->reference_temperature();
     }
 
     /// @brief Install a local selector outside the MPI task payload.
@@ -698,13 +706,11 @@ class MdHandle
         }
         else if constexpr (std::is_same_v<P, cpu::task::NoseHooverNhParams>)
         {
-            // Borrowed, not transferred: `run()` re-installs the `[0,
-            // n_steps]` span before every launch. A second NPT replaces the
-            // first in place (setters are refused once the driver has run,
-            // so nothing is built from the old one yet); the slot then
-            // already holds this address.
-            npt_owned_.emplace(std::forward<Component>(comp));
-            driver_.set_integrator_ref(*npt_owned_);
+            // Keep the old instance alive until the driver has registered the
+            // replacement's mode-dependent phase order at a distinct address.
+            auto owned = std::make_unique<cpu::md::NoseHooverNH>(std::forward<Component>(comp));
+            driver_.set_integrator_ref(*owned);
+            npt_owned_ = std::move(owned);
         }
         else if constexpr (std::is_same_v<P, cpu::task::NoseHooverParams> ||
                            std::is_same_v<P, cpu::task::FixCsvrParams>)
@@ -1063,6 +1069,30 @@ cpu::md::GaussKind gauss_kind(const std::string& name)
         ("GaussThermostat: kind must be 'kinetic', 'flow' or 'transverse', got '" + name + "'").c_str());
 }
 
+cpu::md::FixSmdCvel::Direction smd_direction(const std::array<nb::object, 3>& direction)
+{
+    using Pull = cpu::md::FixSmdCvel;
+    Pull::Direction axes{};
+    for (int j = 0; j < 3; ++j)
+    {
+        const auto& value = direction[j];
+        if (value.is_none())
+            continue;
+        if (nb::isinstance<nb::str>(value))
+        {
+            if (nb::cast<std::string>(value) != "auto")
+                throw std::invalid_argument("FixSMD: the only direction keyword is 'auto'");
+            axes[j] = Pull::Axis::automatic;
+            continue;
+        }
+        double coordinate = 0;
+        if (nb::isinstance<nb::bool_>(value) || !nb::try_cast(value, coordinate))
+            throw std::invalid_argument("FixSMD: use a number, 'auto' or None per axis");
+        axes[j] = coordinate;
+    }
+    return axes;
+}
+
 cpu::md::FixRecenter::Target recenter_target(const std::array<nb::object, 3>& target)
 {
     using Recenter = cpu::md::FixRecenter;
@@ -1253,11 +1283,14 @@ void bind_md(nb::module_& m)
         .def(
             "__init__",
             [](ATV::md::NvtSllodSpec* p, double temperature, double tau, double dt, double rate, int direction,
-               int tchain) { new (p) ATV::md::NvtSllodSpec{temperature, tau, dt, rate, direction, tchain}; },
+               int tchain,
+               bool psllod) { new (p) ATV::md::NvtSllodSpec{temperature, tau, dt, rate, direction, tchain, psllod}; },
             nb::arg("temperature"), nb::arg("tau"), nb::arg("dt"), nb::arg("rate"), nb::arg("direction"),
-            nb::arg("tchain") = 1,
+            nb::arg("tchain") = 1, nb::arg("psllod") = false,
             "temperature [temperature], tau [time], dt [time], engineering "
-            "rate [1/time], direction 0..5, chain length tchain.");
+            "rate [1/time], direction 0..5, chain length tchain. Supply peculiar velocities. "
+            "psllod=True couples the velocity gradient to laboratory velocities.")
+        .def_ro("psllod", &ATV::md::NvtSllodSpec::psllod, "True for p-SLLOD, false for plain SLLOD.");
 
     ATV::python::bind_charging_work<cpu::electrodes::ChargingWork>(m, "ChargingWork", "cpu");
     ATV::python::bind_dfield<cpu::md::FixDfield>(m, "FixDfield", "cpu");
@@ -2171,6 +2204,24 @@ void bind_md(nb::module_& m)
                         "Fully periodic reciprocal solvers cannot use reflecting walls.")
         .def(nb::init<int, int, double>(), nb::arg("axis"), nb::arg("side"), nb::arg("wall_pos"));
     md.def("set_observer", &MdHandle::set_local_observer_<Reflect>, nb::arg("comp"), nb::keep_alive<1, 2>());
+    using AddForce = cpu::md::FixAddForce;
+    nb::class_<AddForce, cpu::Component>(
+        m, "FixAddForce",
+        "Add a constant force in run units to atoms of type_id in Evaluate or MD. "
+        "With R = r + H image, the bias is -sum(F dot R) and delivered work is U(0) - U(t). "
+        "virial=True adds the summed outer product F ⊗ R in xx, yy, zz, xy, xz, yz order "
+        "to stress in run energy units.")
+        .def(nb::init<double, double, double, int, bool>(), nb::arg("Fx"), nb::arg("Fy"), nb::arg("Fz"),
+             nb::arg("type_id"), nb::arg("virial") = false)
+        .def("set_force", &AddForce::set_force, nb::arg("Fx"), nb::arg("Fy"), nb::arg("Fz"),
+             "Replace the three components in run force units.")
+        .def_prop_ro("Fx", &AddForce::Fx)
+        .def_prop_ro("Fy", &AddForce::Fy)
+        .def_prop_ro("Fz", &AddForce::Fz)
+        .def_prop_ro("type_id", &AddForce::type_id)
+        .def_prop_ro("virial", &AddForce::virial)
+        .def_prop_ro("last_energy", &AddForce::last_energy, "Latest bias contribution in run energy units.");
+    md.def("set_evaluator", &MdHandle::set_wall<AddForce>, nb::arg("pull"), nb::keep_alive<1, 2>());
     using Ave = cpu::md::FixAveForce;
     nb::class_<Ave>(m, "FixAveForce",
                     "Single-rank Verlet group mean plus constant offsets in "
@@ -2226,19 +2277,31 @@ void bind_md(nb::module_& m)
                      "type_id for one type, or neither for all atoms. K is "
                      "energy/length², velocity is signed length/time and anchor "
                      "and r0 are lengths. None excludes an axis. Setup advances "
-                     "the target once. Continued runs preserve accumulated work.")
+                     "the target once. Continued runs preserve accumulated work. "
+                     "For two disjoint groups replace anchor with couple_mask and direction. "
+                     "Each component is an initial length, 'auto' to follow the separation, "
+                     "or None to disable. Coupling adds spring energy without a virial.")
         .def(nb::init<double, double, std::array<std::optional<double>, 3>, double, std::optional<int>,
                       std::optional<int>, const std::string&>(),
              nb::arg("K"), nb::arg("velocity"), nb::arg("anchor"), nb::arg("r0") = 0., nb::arg("type_id") = nb::none(),
              nb::arg("group_mask") = nb::none(), nb::arg("mode") = "cvel")
+        .def(
+            "__init__",
+            [](Pull* self, double K, double velocity, int group_mask, int couple_mask,
+               const std::array<nb::object, 3>& direction, double r0, const std::string& mode) {
+                new (self) Pull(K, velocity, group_mask, couple_mask, smd_direction(direction), r0, mode);
+            },
+            nb::arg("K"), nb::arg("velocity"), nb::kw_only(), nb::arg("group_mask"), nb::arg("couple_mask"),
+            nb::arg("direction"), nb::arg("r0") = 0., nb::arg("mode") = "cvel")
+        .def_prop_ro("com2", &Pull::com2, "Unwrapped second center of mass [length], or None for a tether.")
         .def_prop_ro("device", [](const Pull&) { return "cpu"; })
         .def_prop_ro("com", &Pull::com, "Unwrapped center of mass [length].")
         .def_prop_ro("force", &Pull::force, "Total applied force [energy/length].")
         .def_prop_ro("projected_force", &Pull::projected_force,
-                     "Applied force along the initial direction [energy/length].")
+                     "Force along the current coupling or initial tether direction [energy/length].")
         .def_prop_ro("current_target", &Pull::current_target, "Target R used for this force [length].")
         .def_prop_ro("next_target", &Pull::next_target, "Advanced target R [length].")
-        .def_prop_ro("distance", &Pull::distance, "Full anchor distance with omitted coordinates zero [length].")
+        .def_prop_ro("distance", &Pull::distance, "Full group separation or distance to the anchor [length].")
         .def_prop_ro("last_energy", &Pull::last_energy, "Spring energy [energy].")
         .def_prop_ro("accumulated_work", &Pull::accumulated_work, "Signed pulling work since setup [energy].");
     md.def("set_evaluator", &MdHandle::set_wall<Pull>, nb::arg("pull"), nb::keep_alive<1, 2>());
@@ -2376,6 +2439,7 @@ void bind_md(nb::module_& m)
         .def_prop_ro(
             "adaptive_timestep", [](const MdHandle& self) { return self.driver().adaptive_timestep(); },
             nb::rv_policy::reference_internal)
+        .def_prop_ro("barostat_reference_temperature", &MdHandle::barostat_reference_temperature)
         .def_prop_ro("timestep", [](const MdHandle& self) { return self.driver().timestep(); })
         .def_prop_ro("time", [](const MdHandle& self) { return self.driver().time(); })
         .def(
@@ -2406,9 +2470,7 @@ void bind_md(nb::module_& m)
                                                            p.mtchain, p.mpchain, p.couple_axis, ramp_end(p.T_stop)});
             },
             nb::arg("comp"),
-            "Set the integrator. NoseHooverNH is integrator + thermostat + "
-            "barostat in one Trotter step, so it takes the integrator slot "
-            "and no separate thermostat or barostat is added with it.")
+            "Install NoseHooverNH in place of VelocityVerlet. With tau_T=0 an external bath is optional.")
         .def(
             "set_integrator",
             [](MdHandle& self, const cpu::task::ParrinelloRahmanNptParams& p) {
@@ -2422,7 +2484,8 @@ void bind_md(nb::module_& m)
         .def(
             "set_integrator",
             [](MdHandle& self, const ATV::md::NvtSllodSpec& p) {
-                self.set_nvt_sllod_(cpu::md::NvtSllod{p.temperature_K, p.tau, p.dt, p.rate, p.direction, p.tchain});
+                self.set_nvt_sllod_(
+                    cpu::md::NvtSllod{p.temperature_K, p.tau, p.dt, p.rate, p.direction, p.tchain, p.psllod});
             },
             nb::arg("comp"), "NVT SLLOD. Not mirrored into the MPI task payload.")
         .def("set_deform", &MdHandle::set_deform, nb::arg("mode"), nb::arg("rate"), nb::arg("dt"), nb::arg("axis") = 0)
@@ -2572,6 +2635,9 @@ void bind_md(nb::module_& m)
         "set_evaluator", [](MdHandle& self, cpu::ADP& term) { self.set_local_evaluator(term, "adp"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
+        "set_evaluator", [](MdHandle& self, cpu::EAM& term) { self.set_local_evaluator(term, "eam"); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
         "set_evaluator", [](MdHandle& self, cpu::ReaxFFBonds& term) { self.set_local_evaluator(term, "reaxff/bonds"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
@@ -2602,6 +2668,10 @@ void bind_md(nb::module_& m)
     md.def(
         "set_evaluator",
         [](MdHandle& self, cpu::PairLJDipoleCut& pair) { self.set_local_evaluator(pair, "lj/cut/dipole/cut", true); },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::PairLJSFDipoleSF& pair) { self.set_local_evaluator(pair, "lj/sf/dipole/sf", true); },
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator",

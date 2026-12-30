@@ -554,6 +554,19 @@ TEST(SllodFlow, SllodImageFlipKeepsUnwrappedPositions)
     EXPECT_GT(moved, 0);
 }
 
+TEST(SllodFlow, SllodVelocityHalfUsesUnscaledLabVelocityForPsllod)
+{
+    const double h[6] = {8, 8, 8, 0, 0, 0};
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        const auto flow = make_flow(h, .25, .5, axis);
+        double v[3] = {2., 2., 2.};
+        ATV::md::sllod_velocity_half<true>(flow, .75, 6., 6., 6., v[0], v[1], v[2]);
+        // u + a*c - dt/2 Gv = .5 + .75*1.5 - .25*.25*2.
+        EXPECT_DOUBLE_EQ(v[axis], 1.5);
+    }
+}
+
 TEST(SllodFlow, SllodVelocityHalfUsesUnscaledPeculiarVelocity)
 {
     // A nonzero yz tilt makes Gxz nonzero even for pure xy deformation.
@@ -563,6 +576,13 @@ TEST(SllodFlow, SllodVelocityHalfUsesUnscaledPeculiarVelocity)
     double vy = 2.;
     double vz = -4.;
     ATV::md::sllod_velocity_half(flow, .75, 2., 3., 4., vx, vy, vz);
+    double px = 1.;
+    double py = 2.;
+    double pz = -4.;
+    ATV::md::sllod_velocity_half<true>(flow, .75, 2., 3., 4., px, py, pz);
+    EXPECT_DOUBLE_EQ(px, vx);
+    EXPECT_DOUBLE_EQ(py, vy);
+    EXPECT_DOUBLE_EQ(pz, vz);
     // b_x = (3 - 4/4)/4, (Gc)_x = (2 + 4/4)/4.
     EXPECT_DOUBLE_EQ(vx, .5 + .75 * .5 - .25 * .75);
     EXPECT_DOUBLE_EQ(vy, 1.5);

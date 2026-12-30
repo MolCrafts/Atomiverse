@@ -2,7 +2,7 @@
 #include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/potential.h"
-#include "atomiverse/cpu/minimize/internal/search_axes.h"
+#include "atomiverse/cpu/frame/internal/search_axes.h"
 #include "atomiverse/cpu/path/dimer.h"
 
 #include <algorithm>
@@ -13,7 +13,7 @@ namespace
 {
 using namespace ATV;
 using namespace atv_perf;
-using cpu::minimizer::internal::axis_columns;
+using cpu::internal::axis_columns;
 
 // H = I - 3aaᵀ has one unstable mode, a_i = (1,2,2)/(3√N).
 // Two linear passes give E = rᵀHr/2 and F = -Hr without forming H.
