@@ -15,7 +15,6 @@
 
 #include <xtensor-blas/xlinalg.hpp>
 
-#include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/cphf_pack.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
@@ -479,14 +478,9 @@ vib::HessianResult Hessian<UHF>::run(Frame& frame, const SCFInitialGuess* guess)
         local.prepare(pack, mf.max_memory_mb());
         jk = &local;
     }
-    const auto start = LogClock::now();
     internal::UCphfPack cphf{det, pack, eri, dpack.dS, dFa, dFb};
-    const auto prepared = LogClock::now();
     cphf.solve();
-    const auto solved = LogClock::now();
     const xt::xtensor<double, 2> H_ha = cphf.hessian(*jk);
-    ATV_DEBUG("[hessian] UHF transform_rhs_ms={:.1f} solve_ms={:.1f} assembly_ms={:.1f}", elapsed_ms(start, prepared),
-              elapsed_ms(prepared, solved), elapsed_ms(solved));
 
     const int natm = frame.nlocal();
     const double to_ev_ang2 = units::kHartreeInEv / (units::kBohrInAngstrom * units::kBohrInAngstrom);
