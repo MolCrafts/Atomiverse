@@ -658,7 +658,8 @@ PM3, DFTB0, GFN0 and GFN1.
   the converged density. Convergence requires both the density and the energy
   tolerance.
 - **DFTB** — `DFTB0` (non-SCC), `DFTB2` (SCC) and `DFTB3` (third order) on the
-  shipped Slater-Koster tables for H/C/N/O. For insulating cells, see
+  shipped Slater-Koster tables for H/C/N/O. [Molecular DFTB0](../tutorial/methods/semiempirical-dftb0.md)
+  accepts mio-1-1 (default) and 3ob-3-1 for neutral closed shells. For insulating cells, see
   [periodic DFTB0 and bands](../tutorial/methods/semiempirical-dftb0.md#periodic-cells-and-bands).
   DFTB2 supports mio-1-1 and
   [3ob-3-1 for molecules and crystals](../tutorial/methods/semiempirical-dftb2.md#periodic-3ob).
@@ -693,6 +694,11 @@ PM3, DFTB0, GFN0 and GFN1.
   For a radical with one
   unpaired electron, use `GFN0{0, 2}` for a neutral doublet. See the
   [charged doublet example](../tutorial/methods/semiempirical-gfn0-xtb.md#integer-open-shells).
+  For vertical gaps of a neutral doublet, use `atv.semiempirical.IPEA(multiplicity=2)`.
+  Enable removal and addition independently with `set_compute_vip(True)` and
+  `set_compute_vea(True)`. Both default to singlet ions. Pass
+  `daughter_multiplicity=3` to either setter to select a triplet.
+  See [IPEA spin and charge selection](../tutorial/methods/semiempirical-ipea-xtb.md#python-single-point).
   For an isolated closed-shell H/C/N/O
   molecule, `GFN1{0, 1, 10000}` sets a 10000 K electronic temperature.
   The default is 0 K. The device constructor uses the same arguments.
@@ -704,8 +710,8 @@ PM3, DFTB0, GFN0 and GFN1.
   in the same units. For the [GFN1 orbital spectrum](../tutorial/methods/semiempirical-gfn1-xtb.md#open-shells),
   call `last_orbital_energies()` and `last_homo_lumo_gap()` after evaluation.
   Both use eV even when the Frame uses another energy unit.
-  GFN2 also accepts fluorine in isolated, closed-shell molecules with
-  integer occupations. See the [hydrogen fluoride example](../tutorial/methods/semiempirical-gfn2-xtb.md#single-point-with-forces)
+  GFN2 also accepts fluorine, phosphorus and sulfur in isolated, closed-shell molecules with
+  integer occupations. See the [phosphine sulfide example](../tutorial/methods/semiempirical-gfn2-xtb.md#single-point-with-forces)
   for energy, charges and signed forces in input order. For isolated molecules, apply a
   [static electric field](../tutorial/methods/semiempirical-gfn2-xtb.md#static-electric-field)
   with `method.set_electric_field((0.001, 0.0, 0.0))` in atomic units.
@@ -733,6 +739,49 @@ Python, pass `device="cuda"` to the same constructors.
 See [Chapter 17](../tutorial/ch17-semiempirical-am1.md) for usage and the
 [method-by-method roadmap](../roadmap/semiempirical.md) for coverage and
 variant limits.
+
+### Vertical singlet absorption with sTDA-xTB
+
+For an isolated neutral closed-shell molecule of H, C, N and O, prepare the
+zero-temperature reference once. This water example uses Å.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame(
+    {
+        "atoms": {
+            "atomic_number": np.array([8, 1, 1], dtype=np.uint32),
+            "x": np.zeros(3),
+            "y": np.array([0.0, 0.757, -0.757]),
+            "z": np.array([0.0, 0.587, 0.587]),
+        }
+    }
+)
+frame.meta["units_style"] = "electronic"
+spectrum = atv.semiempirical.StdaXtb(frame, energy_cutoff_ev=18.0)
+print(spectrum.energy_cutoff_ev, spectrum.pt_threshold_ha)
+sticks = spectrum.solve(3)
+for energy, strength in zip(sticks.energy_ev, sticks.oscillator_strength):
+    print(energy, strength)
+```
+
+Each stick has a positive excitation energy in eV and a dimensionless
+oscillator strength, which can be zero. The cutoff controls both the
+[configuration selection](../tutorial/electronic-excitations.md#stda-xtb-singlets)
+and the highest root returned. Changing it can move the lower roots.
+The optional `pt_threshold_ha` defaults to 0.0001 Ha. Both settings are
+read-only. Construct a new solver to change either value.
+An empty selection or a request for more roots than the window contains raises `ValueError`.
+Use `pair_occ` and `pair_virt` as zero-based MO indices into the full
+extended basis. The first `n_primary` pairs are primary. Each `gap_ev`
+includes the virtual shift. Check `residual_ha` per root.
+
+The solver leaves the Frame unchanged. Construct a new solver after moving
+atoms. The calculation uses open molecular positions and provides sticks
+without broadening, nuclear gradients or a total energy.
 
 ### AM1-BCC charges (GAFF / GAFF2)
 

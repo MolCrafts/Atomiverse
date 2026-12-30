@@ -193,8 +193,10 @@ bool GammaLattice::same_cell(const Box& box) const
     for (int i = 0; i < 3; ++i)
     {
         for (int j = 0; j < 3; ++j)
+        {
             if (cell_(i, j) != box.cell()(i, j))
                 return false;
+        }
     }
     return volume_ == box.volume();
 }

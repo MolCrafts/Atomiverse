@@ -831,6 +831,7 @@ void bind_open_shell_ks(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& 
     bind_ks_grid(cls);
 }
 
+void bind_kohn_sham(nb::module_& m);
 } // namespace
 
 void mount_rhf_multipoles(ATV::cpu::Evaluate& driver, ATV::cpu::DriverNode& node)
@@ -1770,14 +1771,15 @@ void bind_scf(nb::module_& m)
         .def_ro("time", &RTSample::time)
         .def_ro("dipole", &RTSample::dipole)
         .def_ro("electrons", &RTSample::electrons)
+        .def_ro("spin_electrons", &RTSample::spin_electrons,
+                "Measured alpha and beta electron counts for UHF, None for RHF.")
         .def_ro("hermiticity", &RTSample::hermiticity)
         .def_ro("idempotency", &RTSample::idempotency)
-        .def_ro("density", &RTSample::density, "Column-major complex AO density, empty between snapshots.");
+        .def_ro("density", &RTSample::density, "Column-major total complex AO density, empty between snapshots.");
     nb::class_<RTTrajectory>(m, "RTTrajectory", "Pre-kick, post-kick and completed-step samples.")
         .def_ro("nao", &RTTrajectory::nao)
         .def_ro("samples", &RTTrajectory::samples);
     ATV::python::bind_adiabatic_propagation(m);
-    bind_rt_td<ATV::cpu::scf::RTTDHF, MethodHandle<RHF>>(m, "RTTDHF");
     bind_restricted_mp<ATV::cpu::scf::MP2<RHF>, MethodHandle<RHF>>(
         m, "MP2",
         "Closed-shell MP2. e_corr = os_scale * e_corr_os + ss_scale * "
@@ -2240,6 +2242,7 @@ void bind_scf(nb::module_& m)
         "Whether delta_scf also returns the excited-state Löwdin charge and spin "
         "(default False).");
     bind_single_point(uhf);
+    bind_rt_td<ATV::cpu::scf::RTTDHF, MethodHandle<RHF>, nullptr, MethodHandle<UHF>>(m, "RTTDHF");
     bind_rhf_polarizability(uhf, [](UHF& method, ATV::cpu::Frame& work) {
         method.calc_energy(work);
         return ATV::cpu::scf::Polarizability<UHF>{method}.run();
@@ -2811,6 +2814,25 @@ void bind_scf(nb::module_& m)
             return info;
         },
         "Actual CPU HF compiler and OpenMP runtime configuration.");
+    bind_kohn_sham(m);
+#else
+    (void)m;
+#endif
+}
+
+#ifdef ATV_HAS_HF
+namespace
+{
+/// The Kohn-Sham methods, their response and their embedding.
+void bind_kohn_sham(nb::module_& m)
+{
+    using ATV::cpu::scf::DeltaScfResult;
+    using ATV::cpu::scf::ExcitationChannel;
+    using ATV::cpu::scf::ExcitedStatesResult;
+    using ATV::cpu::scf::RHF;
+    using ATV::cpu::scf::RKS;
+    using ATV::cpu::scf::UHF;
+    using ATV::cpu::scf::UKS;
 
     nb::class_<PythonXc>(
         m, "XcFunctional", nb::type_slots(ATV::python::path_gc_slots<PythonXc>()),
@@ -2897,6 +2919,8 @@ void bind_scf(nb::module_& m)
     bind_ks_grid(rks);
 
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+    using ATV::cpu::QmmmMechanical;
+    auto mechanical = nb::borrow<nb::class_<QmmmMechanical, ATV::cpu::Component>>(m.attr("QmmmMechanical"));
     mechanical.def(
         "set_evaluator", [](QmmmMechanical& self, MethodHandle<RKS>& engine) { self.set_evaluator_ref(engine.method); },
         nb::arg("engine"), nb::keep_alive<1, 2>(), "Borrow an RKS method and retain it for the coupling lifetime.");
@@ -3207,7 +3231,6 @@ void bind_scf(nb::module_& m)
                                       "Full spin-conserving TDDFT on a UKS reference. Retains mf and "
                                       "uses its latest converged LSDA solve. See TDDFT.solve for limits.")
         .def(nb::init<MethodHandle<UKS>&>(), nb::arg("mf"), nb::keep_alive<1, 2>());
-#else
-    (void)m;
-#endif
 }
+} // namespace
+#endif

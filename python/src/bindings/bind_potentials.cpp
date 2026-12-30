@@ -29,11 +29,14 @@
 #include <vector>
 
 #include "atomiverse/core/internal/lj_force_switch.h"
+#include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/potentials/tersoff_modified.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "bind_modules.h"
 #include "damped_coulomb_setters.h"
+#include "frame_guards.h"
+#include "molpy_frame_bridge.h"
 #include "obc_bindings.h"
 #include "potential_headers.h"
 #include "radial_setters.h"
@@ -50,12 +53,9 @@
 #endif
 #ifdef ATV_HAS_KSPACE
 #include "atomiverse/core/pppm_accuracy.h"
-#include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/longrange/multilevel_summation.h"
 #include "atomiverse/cpu/longrange/pppm.h"
-#include "frame_guards.h"
 #include "lj_pme_params.h"
-#include "molpy_frame_bridge.h"
 #endif
 
 namespace nb = nanobind;
@@ -540,6 +540,54 @@ void bind_manybody_and_solvent(nb::module_& m)
         .value("NoCutoff", Gb::Mode::NoCutoff)
         .value("CutoffNonPeriodic", Gb::Mode::CutoffNonPeriodic)
         .value("CutoffPeriodic", Gb::Mode::CutoffPeriodic);
+    using Pb = cpu::PbMolecular;
+    auto pb =
+        nb::class_<Pb>(m, "PbMolecular",
+                       "Linear molecular Poisson-Boltzmann polar energy on a fixed, isolated grid. "
+                       "Index radii by type_id. Supply radii, both probes, origin and spacing in the "
+                       "frame's length unit for calc_energy and single_point. Evaluate uses the driver's length unit. "
+                       "Supply kappa in the corresponding inverse length unit. Match the driver and frame "
+                       "unit styles to reuse the same instance. Permittivities are relative. "
+                       "Origin is the lower halo corner. Shape counts interior nodes. "
+                       "All settings are read-only. Evaluate adds energy only. Use separate instances "
+                       "for concurrent solves and read diagnostics after the call returns.");
+    nb::enum_<Pb::Boundary>(pb, "Boundary")
+        .value("Grounded", Pb::Boundary::Grounded)
+        .value("Screened", Pb::Boundary::Screened);
+    pb.def(nb::init<std::vector<double>, std::array<int, 3>, std::array<double, 3>, double, double, double, double,
+                    double, double, Pb::Boundary, double, int>(),
+           nb::arg("radii"), nb::arg("shape"), nb::arg("origin"), nb::arg("spacing"), nb::kw_only(),
+           nb::arg("solute_dielectric"), nb::arg("solvent_dielectric"), nb::arg("solvent_probe"), nb::arg("ion_probe"),
+           nb::arg("kappa"), nb::arg("boundary") = Pb::Boundary::Grounded, nb::arg("tolerance") = 1e-12,
+           nb::arg("max_iterations") = 500)
+        .def_prop_ro("radii", &Pb::radii, "Intrinsic radii by type in run lengths.")
+        .def_prop_ro("shape", &Pb::shape, "Interior node counts.")
+        .def_prop_ro("origin", &Pb::origin, "Lower halo corner in run lengths.")
+        .def_prop_ro("spacing", &Pb::spacing, "Mesh spacing in run lengths.")
+        .def_prop_ro("solute_dielectric", &Pb::solute_dielectric, "Relative permittivity of the solute.")
+        .def_prop_ro("solvent_dielectric", &Pb::solvent_dielectric, "Relative permittivity of the solvent.")
+        .def_prop_ro("solvent_probe", &Pb::solvent_probe, "Solvent probe radius in run lengths.")
+        .def_prop_ro("ion_probe", &Pb::ion_probe, "Ion probe radius in run lengths.")
+        .def_prop_ro("kappa", &Pb::kappa, "Inverse screening length in inverse run lengths.")
+        .def_prop_ro("boundary", &Pb::boundary, "Exterior potential rule.")
+        .def_prop_ro("tolerance", &Pb::tolerance, "Maximum relative L1 residual per solve.")
+        .def_prop_ro("max_iterations", &Pb::max_iterations, "Iteration limit per solve.")
+        .def_prop_ro("iterations", &Pb::iterations, "Maximum iterations of either solve.")
+        .def_prop_ro("residual", &Pb::residual, "Maximum relative L1 residual of either solve.")
+        .def(
+            "calc_energy",
+            [](Pb& self, nb::handle frame) {
+                auto ref = borrow_molpy_frame(frame);
+                if (!has_molpy_column(*ref, "atoms", "charge") || !has_molpy_column(*ref, "atoms", "type_id"))
+                    throw nb::value_error("PbMolecular requires atoms.charge and atoms.type_id");
+                auto work = cpu::from_molpy(*ref);
+                {
+                    nb::gil_scoped_release release;
+                    self.calc_energy(work);
+                }
+                cpu::to_molpy(work, *ref);
+            },
+            nb::arg("frame"), "Write the polar reaction to frame.meta['energy'] without computing forces.");
     nb::class_<cpu::PbSphere>(m, "PbSphere",
                               "Linearized Poisson-Boltzmann reaction energy and forces for an "
                               "isolated fixed sphere. Center and radius use run lengths, kappa "
@@ -653,6 +701,31 @@ void bind_type_coefficients(nb::module_& m)
         .def_ro("strength", &R4TypeCoeff::strength)
         .def_ro("sigma", &R4TypeCoeff::sigma)
         .def_ro("cutoff", &R4TypeCoeff::cutoff);
+
+    using Distance = cpu::ImproperDistanceHarmonic;
+    nb::class_<Distance, cpu::Component>(
+        m, "ImproperDistanceHarmonic",
+        "Ordered I,J,K,L improper with energy K (q - target)^2. The distance coordinate is the signed "
+        "height of I above JKL along JK cross KL. For squared_distance supply the target in length^2. "
+        "Index both tables by zero-based improper type. K has units of energy per q squared.")
+        .def(
+            "__init__",
+            [](Distance* p, std::vector<double> K, std::vector<double> target, const std::string& coordinate) {
+                if (coordinate != "distance" && coordinate != "squared_distance")
+                {
+                    throw std::invalid_argument(
+                        "DistanceHarmonic: coordinate must be 'distance' or 'squared_distance'");
+                }
+                new (p) Distance(std::move(K), std::move(target),
+                                 coordinate == "distance" ? Distance::Coordinate::distance
+                                                          : Distance::Coordinate::squared_distance);
+            },
+            nb::arg("K"), nb::arg("target"), nb::arg("coordinate") = "distance")
+        .def_prop_ro("K", &Distance::K)
+        .def_prop_ro("target", &Distance::target)
+        .def_prop_ro("coordinate", [](const Distance& p) {
+            return p.coordinate() == Distance::Coordinate::distance ? "distance" : "squared_distance";
+        });
 
     nb::class_<cpu::ImproperUmbrella, cpu::Component>(
         m, "ImproperUmbrella",
@@ -863,6 +936,9 @@ void bind_pairs(nb::module_& m)
         .def_prop_ro("coeffs", &Cubic::coeffs, "Input rows before mixing, with one (0, 0) row for a uniform well.")
         .def_prop_ro("special", &Cubic::special, "Weights for 1-2, 1-3 and 1-4 neighbors.")
         .def_prop_ro("cutoff", &Cubic::pair_cutoff, "Largest interaction radius in run length units.");
+
+    nb::class_<cpu::PairMartini3, cpu::Component>(m, "_PairMartini3")
+        .def(nb::init<std::vector<LJTypeCoeff>, double, double, double>());
 
     using CutSoft = cpu::PairLJCutSoft;
     nb::class_<CutSoft, cpu::Component>(
@@ -1392,6 +1468,22 @@ void bind_bonds_and_torsions(nb::module_& m)
                       std::vector<double>>(),
              nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("delta"));
 
+    nb::class_<cpu::BondFeneNM, cpu::Component>(
+        m, "BondFeneNM",
+        "FENE with an unshifted n-m core for r < r0. Supply K [energy/length²], R0 [length], "
+        "E0 [energy], r0 [length] and distinct positive exponents n, m per zero-based bond type. "
+        "Clamps q = 1 - (r/R0)**2 below 0.02 and rejects q <= -0.21 or coincidence. "
+        "Exclude directly bonded LJ pairs on the pair evaluator.")
+        .def(nb::init<const std::vector<double>&, const std::vector<double>&, const std::vector<double>&,
+                      const std::vector<double>&, const std::vector<double>&, const std::vector<double>&>(),
+             nb::arg("K"), nb::arg("R0"), nb::arg("E0"), nb::arg("r0"), nb::arg("n"), nb::arg("m"))
+        .def_prop_ro("K", &cpu::BondFeneNM::K)
+        .def_prop_ro("R0", &cpu::BondFeneNM::R0)
+        .def_prop_ro("E0", &cpu::BondFeneNM::E0)
+        .def_prop_ro("r0", &cpu::BondFeneNM::r0)
+        .def_prop_ro("n", &cpu::BondFeneNM::n)
+        .def_prop_ro("m", &cpu::BondFeneNM::m);
+
     nb::class_<cpu::DihedralHelix, cpu::Component>(
         m, "DihedralHelix",
         "Guo–Thirumalai torsion A(1-cos φ) + B(1+cos 3φ) + C(1+cos(φ+π/4)). "
@@ -1412,6 +1504,28 @@ void bind_bonds_and_torsions(nb::module_& m)
         .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("phi0"))
         .def_prop_ro("K", &cpu::DihedralCosineSquaredRestricted::K)
         .def_prop_ro("phi0", &cpu::DihedralCosineSquaredRestricted::phi0);
+    nb::class_<cpu::SphericalTerm>(
+        m, "SphericalTerm",
+        "C times three offset-minus-cosine factors for torsion and bends. Shifts a, b, c in radians.")
+        .def(nb::init<double, double, double, double, double, double, double, double, double, double>(), nb::arg("C"),
+             nb::arg("K"), nb::arg("a"), nb::arg("u"), nb::arg("L"), nb::arg("b"), nb::arg("v"), nb::arg("M"),
+             nb::arg("c"), nb::arg("w"))
+        .def_ro("C", &cpu::SphericalTerm::C)
+        .def_ro("K", &cpu::SphericalTerm::K)
+        .def_ro("a", &cpu::SphericalTerm::a)
+        .def_ro("u", &cpu::SphericalTerm::u)
+        .def_ro("L", &cpu::SphericalTerm::L)
+        .def_ro("b", &cpu::SphericalTerm::b)
+        .def_ro("v", &cpu::SphericalTerm::v)
+        .def_ro("M", &cpu::SphericalTerm::M)
+        .def_ro("c", &cpu::SphericalTerm::c)
+        .def_ro("w", &cpu::SphericalTerm::w);
+    nb::class_<cpu::DihedralSpherical, cpu::Component>(
+        m, "DihedralSpherical",
+        "Couple the ordered torsion in [0, 2*pi) and both interior bends. Supply one sequence of "
+        "SphericalTerm per type_id. Only unused types may have empty rows.")
+        .def(nb::init<std::vector<std::vector<cpu::SphericalTerm>>>(), nb::arg("terms"))
+        .def_prop_ro("terms", &cpu::DihedralSpherical::terms);
     nb::class_<cpu::DihedralTable, cpu::Component>(m, "DihedralTable",
                                                    "Periodic linear or cubic spline tables per type (rad, energy, "
                                                    "energy/rad). "
@@ -1558,6 +1672,14 @@ void bind_bonds_and_torsions(nb::module_& m)
             "rows (epsilon in run energy units, sigma in run length units). "
             "Positive weights require charges and a three-bond path. The "
             "total weight for each endpoint pair must be at most one.");
+
+    nb::class_<cpu::ImproperDistance, cpu::Component>(
+        m, "ImproperDistance",
+        "K2*d^2 + K4*d^4 for the distance from A to the plane BCD. Supply finite coefficients by raw type in run "
+        "energy/length^2 and energy/length^4.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K2"), nb::arg("K4"))
+        .def_prop_ro("K2", &cpu::ImproperDistance::K2)
+        .def_prop_ro("K4", &cpu::ImproperDistance::K4);
 
     nb::class_<cpu::task::ImproperHarmonicParams>(m, "ImproperHarmonic",
                                                   "Harmonic improper torsion V = K(chi - chi0)^2 with signed chi in "
@@ -2002,6 +2124,13 @@ void bind_list_and_angles(nb::module_& m)
         "K (cos(theta) - cos(theta0))^2. Supply K in run energy units and "
         "theta0 in radians per angle type.")
         .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("theta0"));
+    nb::class_<cpu::AngleDipole, cpu::Component>(
+        m, "AngleDipole",
+        "Ordered (dipole, reference, dummy) angles. K in energy units and gamma0 in radians per raw type. "
+        "Fixed laboratory moments, zero angle virial and no energy for a vanishing force couple.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("gamma0"))
+        .def_prop_ro("K", &cpu::AngleDipole::K)
+        .def_prop_ro("gamma0", &cpu::AngleDipole::gamma0);
     nb::class_<cpu::AngleCharmm, cpu::Component>(
         m, "AngleCharmm",
         "Local CHARMM angle for Evaluate or MD. Supply K (energy/rad²), theta0 "
@@ -2038,6 +2167,14 @@ void bind_list_and_angles(nb::module_& m)
                                                   "K has energy units and C0, C1, C2 are dimensionless.")
         .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, std::vector<double>>(),
              nb::arg("K"), nb::arg("C0"), nb::arg("C1"), nb::arg("C2"));
+
+    nb::class_<cpu::AngleFourierSimple, cpu::Component>(
+        m, "AngleFourierSimple",
+        "Local Evaluate or MD bend K(1 + C cos(n theta)). Give one finite triple per zero-based angle type. "
+        "K uses run energy units, C and n are dimensionless. Active noninteger modes have no gradient at pi.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("C"),
+             nb::arg("n"))
+        .def_prop_ro("rows", &cpu::AngleFourierSimple::rows, "Signed (K, C, n) triples in angle type order.");
 
     nb::class_<cpu::AngleGaussian, cpu::Component>(
         m, "AngleGaussian",

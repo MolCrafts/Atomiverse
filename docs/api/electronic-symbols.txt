@@ -60,6 +60,8 @@
 ::: ATV::cpu::pw::PawPseudopotential
 ::: ATV::cpu::pw::PeriodicWannier
 ::: ATV::cpu::pw::PeriodicWannierResult
+::: ATV::cpu::pw::ProjectedBands
+::: ATV::cpu::pw::ProjectedBandsResult
 ::: ATV::cpu::Semiempirical
 ::: ATV::cpu::Semiempirical::calc_forces
 ::: ATV::cpu::Semiempirical::last_charges
@@ -226,6 +228,11 @@
 ::: ATV::cpu::semiempirical::IPEA
 ::: ATV::cpu::semiempirical::RM1
 ::: ATV::cpu::xc::evaluate_xc
+::: ATV::cpu::semiempirical::StdaXtb
+::: ATV::cpu::semiempirical::StdaXtb::energy_cutoff_ev
+::: ATV::cpu::semiempirical::StdaXtb::pt_threshold_ha
+::: ATV::cpu::semiempirical::StdaXtb::solve
+::: ATV::cpu::semiempirical::StdaXtbResult
 ::: ATV::cpu::semiempirical::TdDftbChannel
 ::: ATV::cpu::semiempirical::TdDftbResult
 ::: ATV::cpu::xc::has_pbe_correlation

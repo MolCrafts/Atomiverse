@@ -22,6 +22,7 @@ inline double sk_cutoff_3ob(int a, int b)
     const auto& pair = pair_3ob(a, b);
     return pair.grid * pair.n_grid + 1.;
 }
+double rep_3ob_dr(const Dftb3obPair& p, double r_bohr);
 double rep_3ob(const Dftb3obPair& p, double r_bohr);
 void fill_sk_block_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb, int za, int zb, double dx, double dy,
                        double dz, double r, linalg::RealMatrix& H0, linalg::RealMatrix& S, int ia0, int ib0);
