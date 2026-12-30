@@ -91,6 +91,7 @@ pw.empty-minority-mesh,cpu,,,,,Quantum ESPRESSO 7.6,,6.53,,2026-12-27
 pw.fft-grid,cpu,,,,,Quantum ESPRESSO,,1.40,,2026-12-28
 pw.mlwf,cpu,,16,,,Quantum ESPRESSO 7.6,,8.34,,2026-12-28
 pw.nlcc,cpu,16 atoms,,,,Quantum ESPRESSO 7.6,,1.11,,2026-12-27
+pw.si-offsets,cpu,"32 skew Si, PBE 26/104 Ry, 68 bands, FD 0.02 Ry, 2x3x1 offsets 101 folded, energy forces stress, tol 1e-10",1,AMD EPYC 9655 96-Core Processor,49.0683,Quantum ESPRESSO 7.6,57.2935,1.17,443370cf6,2026-12-30
 pw.si-supercell,cpu,,,,,Quantum ESPRESSO,,1.29,,2026-12-27
 pw.si-ts,cpu,,,,,Quantum ESPRESSO,,12.11,,2026-12-27
 pw.si-ts,cuda,,,,,Quantum ESPRESSO,,34.27,,2026-12-27

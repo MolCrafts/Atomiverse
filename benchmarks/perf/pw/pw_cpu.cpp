@@ -37,7 +37,7 @@ ATV_PERF_CASE(s, {"pw.pz81-derivatives-cpu",
 
 // atv_perf run --case pw.si-offsets-cpu --variant 101 --size 4 --threads 1 --warmup 0 --repeats 1
 // Alternate with pw.x 7.6 -in skew.in on 32 Si (68 bands, 36x36x144 FFT), tol 1e-10, one thread each.
-// AMD EPYC 9655, best of five after warm-up: 64.2123 s here and 58.1674 s for pw.x.
+// AMD EPYC 9655, best of five after warm-up: 49.0683 s here and 57.2935 s for pw.x.
 ATV_PERF_CASE(s, {"pw.si-offsets-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
