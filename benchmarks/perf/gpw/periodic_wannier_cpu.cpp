@@ -1,5 +1,15 @@
 /// @file benchmarks/perf/gpw/periodic_wannier_cpu.cpp
 /// @brief Full 2×2×2 GPW mesh and occupied-band localization in diamond silicon.
+///
+/// AMD EPYC 9655, one rank and one thread including BLAS, best of five alternating runs after warm-up.
+/// 32 Si atoms, 64 occupied bands, PBE, four grids (400/60 Ry), SCF 1e-10, max |G| < 1e-9 Å².
+/// atv_perf run --case gpw.mlwf-cpu --variant silicon --threads 1 --warmup 0 --repeats 1 took 72.3334 s.
+/// Python GpwDft.build + PeriodicWannier.compute on a fresh frame took 88.1461 s.
+/// CP2K 2026.2 cp2k.psmp -i pin.inp (atomic guess, Broyden mixing, k-space KS/S export),
+/// PySCF 2.15.1 ft_aopair_kpts and Wannier90 3.1.0 wannier90.x ref took 57.1829 s including I/O.
+/// The direct hydrogen overlap export lacked adjoint reverse links. Verify the final Si gradient from the checkpoint
+/// (fixed_step 2, num_cg_steps 1, conv_window 370) since Wannier90 stops on the change of spread.
+///
 /// The hydrogen variant retains the spread check for 18 inequivalent H₂ molecules.
 
 #include "../core/perf.h"
