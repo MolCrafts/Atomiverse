@@ -43,15 +43,24 @@ class ExactJK
     /// @param threshold Tighter Schwarz cutoff in atomic units.
     ExactJK(const IntegralView& ints, const ExactJK& source, double threshold);
 
-    /// Rebuild for a geometry. Budget is process memory in MB (95% admission);
-    /// zero selects the automatic engine's bounded-memory execution.
+    enum class Budget
+    {
+        process,
+        direct_rows
+    };
+
+    /// Rebuild for a geometry. The process budget admits full storage at 95%.
+    /// A direct row budget limits only the retained shell quartets and keeps
+    /// the incremental contraction even when all rows fit.
+    /// @param memory_mb Memory limit [MB], zero retains no shell quartets.
+    /// @param budget Choose process memory or direct row storage.
     /// @param omega Range-separation parameter [1/Bohr]; 0 is bare Coulomb.
     /// @param threshold Schwarz cutoff for shell pairs and quartets.
     /// @param reserve_lr_cache Leave half the direct cache for erf exchange.
     /// @throws std::invalid_argument for a negative/nonfinite budget, cutoff or
     ///         omega, or omega > 0 with only dense ERIs available.
     void prepare(const IntegralView& ints, double memory_mb = 4000.0, bool mpi = false, double omega = 0.0,
-                 double threshold = 1e-13, bool reserve_lr_cache = false);
+                 double threshold = 1e-13, bool reserve_lr_cache = false, Budget budget = Budget::process);
 
     /// Reserve packing and reduction storage after prepare() for repeated
     /// multi-J contractions with the current OpenMP thread limit.
@@ -75,6 +84,10 @@ class ExactJK
     void compute(std::span<const JKRequest> requests, Profile* profile = nullptr) const;
     /// Single-density J and K (both built, unit exchange scale).
     void compute(const RealMatrix& P, RealMatrix& J, RealMatrix& K) const;
+
+    /// Size direct contraction scratch, histories and outputs for a fixed
+    /// request layout at the current thread count. Starts fresh histories.
+    void prepare_step(std::span<const JKRequest> requests);
 
     /// SCF update: cached ERIs contract full densities; the bounded-memory
     /// route contracts per-channel delta densities and accumulates. A channel
@@ -142,7 +155,7 @@ class ExactJK
     mutable ScreenedCache screened_;
     struct History
     {
-        RealMatrix P, J, K;
+        RealMatrix P, J, K, delta;
         double k_scale = 1.0;
         bool valid = false;
     };
@@ -207,6 +220,7 @@ class ExactJK
     std::size_t eri_count_ = 0;
     int rank_ = 0, ranks_ = 1;
     mutable std::vector<History> history_;
+    mutable std::vector<JKRequest> step_requests_;
 };
 
 } // namespace ATV::cpu::scf::internal

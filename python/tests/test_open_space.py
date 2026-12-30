@@ -49,6 +49,8 @@ if _HAS_NEIGHBOR:
     @pytest.mark.parametrize(
         "term",
         [
+            pytest.param(lambda: atv.potentials.GbHct(RADII, SCALES), id="GbHct"),
+            pytest.param(lambda: _gb_cutoff(atv.potentials.GbHct), id="GbHct-cutoff"),
             pytest.param(lambda: atv.potentials.GbObc1(RADII, SCALES), id="GbObc1"),
             pytest.param(lambda: atv.potentials.GbObc2(RADII, SCALES), id="GbObc2"),
             pytest.param(lambda: _gb_cutoff(atv.potentials.GbObc1), id="GbObc1-cutoff"),

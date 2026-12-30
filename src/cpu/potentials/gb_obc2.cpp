@@ -10,5 +10,5 @@ GbObc2::GbObc2(std::vector<double> radii, std::vector<double> scales, Mode mode,
 }
 
 void GbObc2::build(const BuildContext& ctx) { internal::ObcWalk::build(*this, "GbObc2", ctx); }
-void GbObc2::launch(const LaunchContext& ctx) { internal::ObcWalk::launch<false>(*this, ctx); }
+void GbObc2::launch(const LaunchContext& ctx) { internal::ObcWalk::launch<internal::GbModel::Obc2>(*this, ctx); }
 } // namespace ATV::cpu

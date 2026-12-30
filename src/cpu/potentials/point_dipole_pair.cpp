@@ -1,6 +1,7 @@
-/// @file cpu/potentials/pair_lj_dipole_cut.cpp
-/// @brief Truncated monopole and dipole expansion of the Coulomb Green function.
-#include "atomiverse/cpu/potentials/pair_lj_dipole_cut.h"
+/// @file cpu/potentials/point_dipole_pair.cpp
+/// @brief Monopole and dipole expansion of the Coulomb Green function.
+#include "atomiverse/cpu/potentials/internal/point_dipole_pair.h"
+#include "atomiverse/cpu/potentials/internal/lj_sf_dipole_sf.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 #include <bit>
 #include <cmath>
@@ -9,49 +10,49 @@
 #include <numeric>
 #include <xsimd/xsimd.hpp>
 
-namespace ATV::cpu
+namespace ATV::cpu::internal
 {
-PairLJDipoleCut::PairLJDipoleCut(std::vector<LJTypeCoeff> coeffs, double cut_lj, std::optional<double> cut_coul)
+PointDipolePair::PointDipolePair(std::vector<LJTypeCoeff> coeffs, double cut_lj, std::optional<double> cut_coul)
     : PairPotential(cut_lj), table_(std::move(coeffs), cut_lj), cut_coul_(cut_coul.value_or(cut_lj))
 {
     if (!(cut_coul_ > 0) || !std::isfinite(cut_coul_))
-        throw std::invalid_argument("PairLJDipoleCut requires a positive finite electrostatic cutoff");
-    set_pair_cutoff_(std::max(table_.max_cutoff(), cut_coul_));
+        throw std::invalid_argument("PointDipolePair requires a positive finite electrostatic cutoff");
+    set_pair_cutoff_(default_reach());
     set_special_bonds(0, 0, 0, 0, 0, 0);
 }
 
-std::span<const GhostField> PairLJDipoleCut::declare_ghosts() const
+std::span<const GhostField> PointDipolePair::declare_ghosts() const
 {
-    static constexpr std::array fields = {GhostField::read_stable(kAtom_type, "PairLJDipoleCut"),
-                                          GhostField::read_stable(kAtom_charge, "PairLJDipoleCut"),
-                                          GhostField::read_each_step(kPointMoments[0], "PairLJDipoleCut"),
-                                          GhostField::read_each_step(kPointMoments[1], "PairLJDipoleCut"),
-                                          GhostField::read_each_step(kPointMoments[2], "PairLJDipoleCut"),
-                                          GhostField::reduce_to_owner(kPointTorques[0], "PairLJDipoleCut"),
-                                          GhostField::reduce_to_owner(kPointTorques[1], "PairLJDipoleCut"),
-                                          GhostField::reduce_to_owner(kPointTorques[2], "PairLJDipoleCut")};
+    static constexpr std::array fields = {GhostField::read_stable(kAtom_type, "PointDipolePair"),
+                                          GhostField::read_stable(kAtom_charge, "PointDipolePair"),
+                                          GhostField::read_each_step(kPointMoments[0], "PointDipolePair"),
+                                          GhostField::read_each_step(kPointMoments[1], "PointDipolePair"),
+                                          GhostField::read_each_step(kPointMoments[2], "PointDipolePair"),
+                                          GhostField::reduce_to_owner(kPointTorques[0], "PointDipolePair"),
+                                          GhostField::reduce_to_owner(kPointTorques[1], "PointDipolePair"),
+                                          GhostField::reduce_to_owner(kPointTorques[2], "PointDipolePair")};
     return fields;
 }
 
-void PairLJDipoleCut::require_configurable_() const
+void PointDipolePair::require_configurable_() const
 {
     if (!parts_.empty())
-        throw std::logic_error("PairLJDipoleCut: configure before build or release the current driver first");
+        throw std::logic_error("PointDipolePair: configure before build or release the current driver first");
 }
 
-void PairLJDipoleCut::set_special_bonds(double lj12, double lj13, double lj14, double c12, double c13, double c14)
+void PointDipolePair::set_special_bonds(double lj12, double lj13, double lj14, double c12, double c13, double c14)
 {
     require_configurable_();
     for (double scale : {lj12, lj13, lj14, c12, c13, c14})
     {
         if (!std::isfinite(scale))
-            throw std::invalid_argument("PairLJDipoleCut requires finite special weights");
+            throw std::invalid_argument("PointDipolePair requires finite special weights");
     }
     lj_.set_weights({lj12, lj13, lj14});
     electro_.set_weights({c12, c13, c14});
 }
 
-void PairLJDipoleCut::build(const BuildContext& ctx)
+void PointDipolePair::build(const BuildContext& ctx)
 {
     require_configurable_();
     auto& f = ctx.frame;
@@ -60,13 +61,13 @@ void PairLJDipoleCut::build(const BuildContext& ctx)
     const auto require_finite = [&](auto key) {
         if (!f.has("atoms", key.key) || atoms.unset(key.key))
         {
-            throw std::runtime_error("PairLJDipoleCut requires atoms." + std::string(key.key) +
+            throw std::runtime_error("PointDipolePair requires atoms." + std::string(key.key) +
                                      "; supply charge and mux, muy, muz for every site");
         }
         const auto values = std::as_const(f).span(key);
         if (values.cols() != 1 ||
             !std::all_of(values.data(), values.data() + n, [](auto v) { return std::isfinite(v); }))
-            throw std::runtime_error("PairLJDipoleCut requires finite scalar atoms." + std::string(key.key));
+            throw std::runtime_error("PointDipolePair requires finite scalar atoms." + std::string(key.key));
     };
     require_finite(kAtom_charge);
     for (auto key : kPointMoments)
@@ -78,17 +79,17 @@ void PairLJDipoleCut::build(const BuildContext& ctx)
         if (types[i] < 0 || types[i] == std::numeric_limits<int>::max())
         {
             throw std::invalid_argument(
-                "PairLJDipoleCut requires nonnegative type indices with a representable type count");
+                "PointDipolePair requires nonnegative type indices with a representable type count");
         }
         count = std::max(count, types[i] + 1);
     }
-    table_.build(count, shift_);
+    resolve_coefficients(count, table_, tangents_);
     for (auto key : kPointTorques)
     {
         if (!f.has("atoms", key.key))
             atoms.insert(key.key, kTorqueColumn);
         if (f.span(key).cols() != 1)
-            throw std::runtime_error("PairLJDipoleCut requires scalar torque components");
+            throw std::runtime_error("PointDipolePair requires scalar torque components");
     }
     for (auto key : kPointEnergies)
     {
@@ -107,7 +108,7 @@ void PairLJDipoleCut::build(const BuildContext& ctx)
     parts_.resize(slots);
 }
 
-void PairLJDipoleCut::destroy(const DestroyContext& /*ctx*/)
+void PointDipolePair::destroy(const DestroyContext& /*ctx*/)
 {
     parts_.clear();
     torques_.clear();
@@ -119,10 +120,10 @@ void PairLJDipoleCut::destroy(const DestroyContext& /*ctx*/)
 // -grad U also multiply p cross d and m cross d in -mu cross dU/dmu.
 // This shares a single inverse distance across all terms per neighbour.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one fused half-list walk shares the projections across both derivatives
-void PairLJDipoleCut::compute(const LaunchContext& ctx)
+void PointDipolePair::compute(const LaunchContext& ctx)
 {
     const double rc2 = pair_cutoff() * pair_cutoff();
-    const auto& list = md::PairLoop::covering_list(ctx, rc2, "PairLJDipoleCut");
+    const auto& list = md::PairLoop::covering_list(ctx, rc2, "PointDipolePair");
     const auto rows = md::PairRows::of(list);
     if (source_ != &list || version_ != list.version)
     {
@@ -159,7 +160,7 @@ void PairLJDipoleCut::compute(const LaunchContext& ctx)
     }
     bool singular = false;
     // NOLINTNEXTLINE(readability-function-cognitive-complexity): the fused pair loop shares radial powers and angular derivatives
-    const auto walk = [&]<bool Scaled> {
+    const auto walk = [&]<bool Scaled, bool Shifted> {
 #pragma omp parallel for num_threads(team) if (team > 1) schedule(static) reduction(|| : singular)
         // NOLINTNEXTLINE(openmp-exception-escape): chunk slots are reserved at build, singularities reported after the join
         for (int chunk = 0; chunk < team; ++chunk)
@@ -200,13 +201,13 @@ void PairLJDipoleCut::compute(const LaunchContext& ctx)
                     const int count = std::min(width, stop - entry);
                     const int* partners = rows.neighbors + entry;
                     entry += count;
-                    // Pad with a valid index for gathers. Zero weights exclude
+                    // Pad with a valid index for gathers. The validity mask excludes
                     // padded lanes even from the coincident-site check.
                     int tail[width];
                     if (count < width)
                     {
                         std::copy_n(partners, count, tail);
-                        std::fill(tail + count, tail + width, i);
+                        std::fill(tail + count, tail + width, partners[0]);
                         partners = tail;
                     }
                     const auto ids = Indices::load_unaligned(partners);
@@ -217,36 +218,55 @@ void PairLJDipoleCut::compute(const LaunchContext& ctx)
                     if (xsimd::all(r2 >= B(rc2)))
                         continue;
 
-                    alignas(B) double cut2[width];
-                    alignas(B) double lj1[width];
-                    alignas(B) double lj2[width];
-                    alignas(B) double lj3[width];
-                    alignas(B) double lj4[width];
-                    alignas(B) double offset[width];
-                    alignas(B) double weights[width];
-                    alignas(B) double electric_weights[width];
+                    // Partner types often repeat within a vector, even in mixtures.
+                    // Broadcast a common row entry or gather each field in lane order.
+                    int partner_types[width];
+                    const int first = types[partners[0]];
+                    bool uniform = true;
                     for (int lane = 0; lane < width; ++lane)
                     {
-                        const int j = partners[lane];
-                        const auto& lj = coeff[types[j]];
-                        cut2[lane] = lj.epsilon == 0 ? 0 : lj.cut_ljsq;
-                        lj1[lane] = lj.lj1;
-                        lj2[lane] = lj.lj2;
-                        lj3[lane] = lj.lj3;
-                        lj4[lane] = lj.lj4;
-                        offset[lane] = lj.offset;
-                        weights[lane] = lane < count ? 1. : 0.;
-                        electric_weights[lane] = lane < count ? k : 0.;
-                        if constexpr (Scaled)
-                        {
-                            weights[lane] *= lj_.scale(tags[i], tags[j]);
-                            electric_weights[lane] *= electro_.scale(tags[i], tags[j]);
-                        }
+                        partner_types[lane] = types[partners[lane]];
+                        uniform &= partner_types[lane] == first;
                     }
-                    const B w = B::load_aligned(weights);
-                    const B h = B::load_aligned(electric_weights);
-                    const auto radial = (r2 < B::load_aligned(cut2)) & (w != zero);
-                    const auto electric = (r2 < B(el2)) & (h != zero);
+                    const auto field = [&](const auto* row, auto member) {
+                        if (uniform)
+                            return B(row[first].*member);
+                        alignas(B) double values[width];
+                        for (int lane = 0; lane < width; ++lane)
+                            values[lane] = row[partner_types[lane]].*member;
+                        return B::load_aligned(values);
+                    };
+                    const auto valid = B::batch_bool_type::from_mask((std::uint64_t{1} << count) - 1);
+                    B w = one;
+                    B h(k);
+                    B edge = zero;
+                    B coul2(el2);
+                    B inverse_cut = zero;
+                    if constexpr (Shifted)
+                    {
+                        const auto* shift = tangents_.data() + (coeff - table_.pairs().data());
+                        edge = field(shift, &Tangent::edge_force);
+                        coul2 = field(shift, &Tangent::coul_sq);
+                        inverse_cut = field(shift, &Tangent::inv_coul);
+                        h *= field(shift, &Tangent::scale);
+                    }
+                    if constexpr (Scaled)
+                    {
+                        alignas(B) double weights[width];
+                        alignas(B) double electric_weights[width];
+                        for (int lane = 0; lane < width; ++lane)
+                        {
+                            const int j = partners[lane];
+                            weights[lane] = lj_.scale(tags[i], tags[j]);
+                            electric_weights[lane] = electro_.scale(tags[i], tags[j]);
+                        }
+                        w = B::load_aligned(weights);
+                        h *= B::load_aligned(electric_weights);
+                    }
+                    const B cut2 = field(coeff, &LJPairCoeff::cut_ljsq);
+                    const auto radial =
+                        valid & (r2 < cut2) & (field(coeff, &LJPairCoeff::epsilon) != zero) & (w != zero);
+                    const auto electric = valid & (r2 < coul2) & (h != zero);
                     const auto active = (radial | electric) & (r2 > zero);
                     const B qj = B::gather(q, ids);
                     const B jx = B::gather(mx, ids);
@@ -260,27 +280,31 @@ void PairLJDipoleCut::compute(const LaunchContext& ctx)
                     }
                     const B u = one / xsimd::select(active, r2, one);
                     const B u3 = u * u * u;
-                    const B lj_energy =
-                        u3 * (B::load_aligned(lj3) * u3 - B::load_aligned(lj4)) - B::load_aligned(offset);
+                    B lj_energy = u3 * (field(coeff, &LJPairCoeff::lj3) * u3 - field(coeff, &LJPairCoeff::lj4)) -
+                                  field(coeff, &LJPairCoeff::offset);
+                    if constexpr (Shifted)
+                        lj_energy += 0.5 * edge * (r2 - cut2);
                     energy[0] += xsimd::select(radial, w * lj_energy, zero);
                     const B a = px * dx + py * dy + pz * dz;
                     const B b = jx * dx + jy * dy + jz * dz;
                     const B c = px * jx + py * jy + pz * jz;
-                    const B s = xsimd::select(electric, h * xsimd::sqrt(u), zero);
-                    const B s3 = s * u;
-                    const B s5 = s3 * u;
-                    const B qq = qi * qj * s;
-                    const B qmu = (qi * b - qj * a) * s3;
-                    const B ab = 3 * a * b * s5;
-                    energy[1] += qq;
-                    energy[2] += qmu;
-                    energy[3] += c * s3 - ab;
+                    const B inv = xsimd::sqrt(u);
+                    const B s = xsimd::select(electric, h * inv, zero);
+                    // t = 0 gives the unshifted law, with the shift factors
+                    // folded to one at compile time for every cutoff pair.
+                    const B t = Shifted ? xsimd::select(electric, r2 * inv * inverse_cut, zero) : zero;
+                    const auto m = LJSFDipoleSFKernel::multipoles(t, u, s, qi, qj, a, b, c);
+                    energy[1] += m.qq;
+                    energy[2] += m.qmu;
+                    energy[3] += m.mumu;
                     if (!force && !stress)
                         continue;
-                    const B lj_force = w * u * u3 * (B::load_aligned(lj1) * u3 - B::load_aligned(lj2));
-                    const B fd = xsimd::select(radial, lj_force, zero) + u * (qq + 3 * (qmu + c * s3) - 5 * ab);
-                    const B fp = qj * s3 + 3 * b * s5;
-                    const B fm = -qi * s3 + 3 * a * s5;
+                    B lj_force = u * u3 * (field(coeff, &LJPairCoeff::lj1) * u3 - field(coeff, &LJPairCoeff::lj2));
+                    if constexpr (Shifted)
+                        lj_force -= edge;
+                    const B fd = xsimd::select(radial, w * lj_force, zero) + m.radial;
+                    const B fp = m.along_u;
+                    const B fm = m.along_v;
                     const B fx = fp * px + fm * jx + fd * dx;
                     const B fy = fp * py + fm * jy + fd * dy;
                     const B fz = fp * pz + fm * jz + fd * dz;
@@ -298,9 +322,9 @@ void PairLJDipoleCut::compute(const LaunchContext& ctx)
                         fix += fx;
                         fiy += fy;
                         fiz += fz;
-                        const B cx = s3 * (py * jz - pz * jy);
-                        const B cy = s3 * (pz * jx - px * jz);
-                        const B cz = s3 * (px * jy - py * jx);
+                        const B cx = m.couple * (py * jz - pz * jy);
+                        const B cy = m.couple * (pz * jx - px * jz);
+                        const B cz = m.couple * (px * jy - py * jx);
                         tix += fp * (py * dz - pz * dy) - cx;
                         tiy += fp * (pz * dx - px * dz) - cy;
                         tiz += fp * (px * dy - py * dx) - cz;
@@ -355,16 +379,30 @@ void PairLJDipoleCut::compute(const LaunchContext& ctx)
     };
     if (lj_.tag_count() || electro_.tag_count())
     {
-        walk.template operator()<true>();
+        if (tangents_.empty())
+        {
+            walk.template operator()<true, false>();
+        }
+        else
+        {
+            walk.template operator()<true, true>();
+        }
     }
     else
     {
-        walk.template operator()<false>();
+        if (tangents_.empty())
+        {
+            walk.template operator()<false, false>();
+        }
+        else
+        {
+            walk.template operator()<false, true>();
+        }
     }
     if (team > 1 && force)
         torques_.flush();
     if (singular)
-        throw std::runtime_error("PairLJDipoleCut: singular interaction at coincident sites");
+        throw std::runtime_error("PointDipolePair: singular interaction at coincident sites");
     md::PairTotals{forces.energy(), forces.virial()}.flush_to(ctx);
     for (std::size_t term = 0; term < kPointEnergies.size(); ++term)
     {
@@ -373,4 +411,4 @@ void PairLJDipoleCut::compute(const LaunchContext& ctx)
             value += parts_[c][term];
     }
 }
-} // namespace ATV::cpu
+} // namespace ATV::cpu::internal

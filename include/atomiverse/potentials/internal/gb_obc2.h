@@ -31,11 +31,12 @@ struct ObcModel
     };
     std::vector<double> radii, scales;
     Mode mode;
-    double cutoff, gamma, dielectric_difference, inv_solvent, kappa;
+    double cutoff, gamma, solute, solvent, kappa;
 
-    ObcModel(std::vector<double> r, std::vector<double> s, Mode m, double rc, double solute, double solvent,
+    ObcModel(std::vector<double> r, std::vector<double> s, Mode m, double rc, double solute_eps, double solvent_eps,
              double tension, const char* name = "GbObc2", double inverse_length = 0)
-        : radii(std::move(r)), scales(std::move(s)), mode(m), cutoff(rc), gamma(tension), kappa(inverse_length)
+        : radii(std::move(r)), scales(std::move(s)), mode(m), cutoff(rc), gamma(tension), solute(solute_eps),
+          solvent(solvent_eps), kappa(inverse_length)
     {
         if (radii.empty() || radii.size() != scales.size())
             throw std::invalid_argument(std::string(name) + ": supply a radius and screen for each type");
@@ -56,13 +57,16 @@ struct ObcModel
             throw std::invalid_argument(std::string(name) + ": supply positive dielectrics and "
                                                             "nonnegative surface tension");
         }
+        if (mode != Mode::NoCutoff && mode != Mode::CutoffPeriodic && mode != Mode::CutoffNonPeriodic)
+            throw std::invalid_argument(std::string(name) + ": select a valid cutoff mode");
         if (!std::isfinite(cutoff) || (mode == Mode::NoCutoff ? cutoff != 0 : cutoff <= 0))
-            throw std::invalid_argument(std::string(name) + ": use zero for NoCutoff or a positive cutoff");
+            throw std::invalid_argument(std::string(name) +
+                                        ": cutoff modes require a finite positive cutoff, NoCutoff takes none");
         if (!std::isfinite(kappa) || kappa < 0)
             throw std::invalid_argument(std::string(name) + ": kappa must be finite and nonnegative");
-        inv_solvent = 1 / solvent;
-        dielectric_difference = inv_solvent - 1 / solute;
     }
+
+    [[nodiscard]] double dielectric_difference() const { return 1 / solvent - 1 / solute; }
 
     std::vector<ObcType> types(const auto& units, const char* name = "GbObc2") const
     {

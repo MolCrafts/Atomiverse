@@ -303,3 +303,114 @@ def ti_windows(
             if not isfinite(energy) or not isfinite(derivative):
                 raise ValueError("nonfinite window energy or coupling derivative")
             yield TIRecord(key, pair.lambda_, state, temperature, style, energy, derivative)
+
+
+def solvation_windows(
+    neighbor,
+    windows: Iterable[Iterable[tuple[str | int, Frame]]],
+    *,
+    charge_grid: Iterable[float],
+    lj_grid: Iterable[float],
+    epsilon: float,
+    sigma: float,
+    sigma_c: float,
+    cutoff: float,
+    temperature: float,
+    alpha: tuple[float, float] = (0.5, 0.5),
+    power: tuple[float, float] = (2, 2),
+    units: str | None = None,
+) -> Iterator[Frame]:
+    """Measure two-leg absolute solvation windows on equilibrium snapshots.
+
+    Both grids run strictly from 1 to 0 (decouple charges then LJ), or from
+    0 to 1 (hydrate in reverse). Supply one stream of (ID, Frame) per state,
+    sharing the (0, 1) join. Keep the box, atom order, charges, tags and uint64
+    group_mask (1 neutral solute, 2 solvent) fixed. Use a covering NeighborList.
+    Each measurement requires all atoms on one rank. Domain-decomposed
+    frames are unsupported.
+
+    Uniform epsilon, sigma, sigma_c and cutoff use run units. The dimensionless
+    alpha and power pairs are in charge, LJ order. No bonds, switching or tails.
+
+    Each copy carries source forces, sample metadata and a solvation block of
+    target couplings, SS/WW/SW and total energy, both partial derivatives in
+    energy units and reduced potential u. Estimate free energies externally.
+    """
+    from itertools import pairwise
+
+    import numpy as np
+    from molpy import Block
+
+    grids = tuple(map(float, charge_grid)), tuple(map(float, lj_grid))
+    descending = grids[0][:1] == (1.0,)
+    start, stop = (1, 0) if descending else (0, 1)
+    for grid in grids:
+        if (
+            not grid
+            or grid[0] != start
+            or grid[-1] != stop
+            or not all((b - a) * (stop - start) > 0 for a, b in pairwise(grid))
+        ):
+            raise ValueError("use strictly monotone complete [0, 1] grids in the same direction")
+    charge, lj = grids
+    states = (
+        [(c, 1.0) for c in charge] + [(0.0, lam) for lam in lj[1:]]
+        if descending
+        else [(0.0, lam) for lam in lj] + [(c, 1.0) for c in charge[1:]]
+    )
+    if not isinstance(neighbor, _cpp.NeighborList):
+        raise TypeError("supply a covering NeighborList")
+    term = _cpp._PairSolvationWindows(epsilon, sigma, sigma_c, cutoff, states, alpha, power)
+    driver = Evaluate(device="cpu", units=units).set_neighbor(neighbor).set_evaluator(term)
+    style = driver.units_style
+    kt = _thermal_energy(style, temperature)
+    topology = reference = fixed = None
+    indices = np.arange(len(states))
+    couplings = np.asarray(states)
+    for source, samples in zip(range(len(states)), windows, strict=True):
+        seen = set()
+        term.set_source(source)
+        for key, frame in samples:
+            atoms = frame["atoms"]
+            for field in ("tag", "charge", "group_mask"):
+                if field not in atoms:
+                    raise ValueError(f"supply atoms.{field} for solvation windows")
+            if any(name in frame and frame[name].n_rows for name in ("bonds", "angles", "dihedrals", "impropers")):
+                raise ValueError("solvation windows do not support bonded topology")
+            mask = atoms["group_mask"]
+            if mask.dtype != np.uint64:
+                raise ValueError("supply uint64 atoms.group_mask")
+            if any(not np.isfinite(atoms[axis]).all() for axis in "xyz"):
+                raise ValueError("supply finite coordinates")
+            box = frame.box
+            identity = mask.tobytes(), None if box is None else (box.matrix.tobytes(), box.pbc.tobytes())
+            if fixed is not None and fixed != identity:
+                raise ValueError("snapshot group membership or box changed")
+            fixed = identity
+            topology, reference = _validate_snapshot(key, frame, source, style, seen, topology, reference)
+            snapshot = frame.copy()
+            if "energy" in snapshot.meta:
+                del snapshot.meta["energy"]
+            driver.run(snapshot)
+            values = np.asarray(term.results)
+            reduced = values[:, 3] / kt
+            if (
+                not np.isfinite(reduced).all()
+                or not isfinite(snapshot.meta["energy"])
+                or any(not np.isfinite(snapshot["atoms"]["f" + axis]).all() for axis in "xyz")
+            ):
+                raise ValueError("nonfinite solvation output")
+            block = Block()
+            block.insert("state", indices)
+            block.insert("c", couplings[:, 0].copy())
+            block.insert("l", couplings[:, 1].copy())
+            for name, column in zip(("ss", "ww", "sw", "energy", "dU_dc", "dU_dl"), values.T, strict=True):
+                block.insert(name, column.copy())
+            block.insert("u", reduced)
+            snapshot["solvation"] = block
+            snapshot.meta["source_index"] = source
+            snapshot.meta["sample_id"] = key
+            snapshot.meta["direction"] = "decouple" if descending else "hydrate"
+            snapshot.meta["temperature"] = float(temperature)
+            snapshot.meta["thermal_energy"] = kt
+            yield snapshot

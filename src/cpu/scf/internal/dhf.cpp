@@ -66,6 +66,7 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::ma
     orth = orbitals.V;
     P.resize(H.shape());
     F.resize(H.shape());
+    diis.reset(n4);
     fps.resize(H.shape());
     transformed.resize(H.shape());
     occupied.resize({static_cast<std::size_t>(n4), static_cast<std::size_t>(n_elec)});
@@ -120,7 +121,7 @@ void DhfCycle::mix()
         for (int j = 0; j < 2 * n2; ++j)
             transformed(i, j) = fps(i, j) - std::conj(fps(j, i));
     }
-    F = diis.next(F, transformed);
+    diis.next(F, transformed);
 }
 
 void DhfCycle::diagonalize()
