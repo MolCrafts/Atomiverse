@@ -67,22 +67,26 @@ double CcsdSpatialCycle::triples(internal::TriplesResponse* response) const
         std::vector<double> pw(ustack.size());
         std::vector<double> goo(response ? oo : 0);
         std::vector<double> gvv(response ? Nv * Nv : 0);
-        std::vector<double> particle(response ? No * Nv : 0);
-        std::vector<double> hole(response ? cube : 0);
-        std::vector<double> source(response ? Nv * oo : 0);
-#pragma omp for schedule(dynamic)
-        for (int group = 0; group < (response ? nv : nv * nv); ++group)
+        std::vector<double> exchanged(response ? cube : 0);
+        std::vector<double> particle(response ? 2 * No * Nv : 0);
+        std::vector<double> hole(response ? 2 * cube : 0);
+        std::vector<double> source(response ? 2 * Nv * oo : 0);
+        // W_abc(i,j,k) = W_bac(j,i,k), likewise U and their spin projections.
+        // Form v(v+1)/2 panels for the response and differentiate both orders.
+        // Pairs of fixed (a+b) mod v are disjoint, so each worker owns both
+        // output slices until the barrier. Energy alone still sorts a >= b >= c.
+        for (int round = 0; round < (response ? nv : 1); ++round)
         {
-            // Energy-only tasks own one sorted pair. A response task owns
-            // the entire a panel to avoid reducing quartic arrays.
-            const int a = response ? group : group / nv;
-            const int first = response ? 0 : group % nv;
-            if (!response && first > a)
-                continue;
-            std::ranges::fill(hole, 0.);
-            std::ranges::fill(source, 0.);
-            for (int b = first; b < (response ? nv : first + 1); ++b)
+#pragma omp for schedule(dynamic)
+            for (int group = 0; group < (response ? nv : nv * nv); ++group)
             {
+                const int a = response ? group : group / nv;
+                const int b = response ? (round + nv - a) % nv : group % nv;
+                if (b > a)
+                    continue;
+                const int orders = a == b ? 1 : 2;
+                std::ranges::fill(hole, 0.);
+                std::ranges::fill(source, 0.);
                 std::ranges::fill(particle, 0.);
                 for (int c = 0; c < (response ? nv : b + 1); ++c)
                 {
@@ -148,6 +152,13 @@ double CcsdSpatialCycle::triples(internal::TriplesResponse* response) const
                                     const double spin =
                                         (4 * w[ijk] + w[jki] + w[kij] - 2 * (w[ikj] + w[jik] + w[kji])) * inv;
                                     tmp[ijk] = 2 * (spin + r * inv);
+                                    if (a != b)
+                                    {
+                                        exchanged[jik] = tmp[ijk];
+                                        response->singles(j, b) += spin * eri(i, no + a, k, no + c);
+                                        response->fock(no + b, j) += spin * t2(i, k, a, c);
+                                        response->integral(j, no + b, i, no + a) += spin * t1(k, c);
+                                    }
                                     pw[c * cube + ijk] = spin;
                                     ustack[c * cube + ijk] = z[ijk] * inv;
                                     response->singles(i, a) += spin * eri(j, no + b, k, no + c);
@@ -157,54 +168,60 @@ double CcsdSpatialCycle::triples(internal::TriplesResponse* response) const
                             }
                         }
                     }
-                    energy_t += (response ? 1. / 3. : a == b || b == c ? 1. : 2.) * sum;
+                    energy_t += (response ? orders / 3. : a == b || b == c ? 1. : 2.) * sum;
                     if (!response)
                         continue;
-                    // Reverse the two products. Cycle the three pairs on the
-                    // amplitude side so each worker writes only its a slice.
-                    gemm('T', 'N', nv, no, oo, 1., &doubles[c * Nv * oo], oo, tmp.data(), oo, 1., particle.data(), nv);
-                    gemm('N', 'N', no, oo, no, -1., &doubles[(b * Nv + c) * oo], no, tmp.data(), no, 1., hole.data(),
-                         no);
-                    // Read the two cyclic permutations into the now free W and U buffers.
-                    for (std::size_t i = 0; i < No; ++i)
+                    // Contract the occupied Fock derivative on k instead of i.
+                    // Both Fock products now leave the third pair free, so the
+                    // exchanged panel contributes the identical matrix.
+                    gemm('N', 'T', no, no, oo, -orders, pw.data() + c * cube, no, ustack.data() + c * cube, no, 1.,
+                         goo.data(), no);
+                    for (int order = 0; order < orders; ++order)
                     {
-                        for (std::size_t j = 0; j < No; ++j)
+                        const int y = order == 0 ? b : a;
+                        const auto* adj = order == 0 ? tmp.data() : exchanged.data();
+                        auto* amplitudes = source.data() + order * Nv * oo;
+                        gemm('T', 'N', nv, no, oo, 1., &doubles[c * Nv * oo], oo, adj, oo, 1.,
+                             particle.data() + order * No * Nv, nv);
+                        gemm('N', 'N', no, oo, no, -1., &doubles[(y * Nv + c) * oo], no, adj, no, 1.,
+                             hole.data() + order * cube, no);
+                        // Cycle the three pairs on the amplitude side.
+                        for (std::size_t i = 0; i < No; ++i)
                         {
-                            for (std::size_t k = 0; k < No; ++k)
+                            for (std::size_t j = 0; j < No; ++j)
                             {
-                                w[(i * No + j) * No + k] = tmp[(k * No + i) * No + j];
-                                z[(i * No + j) * No + k] = tmp[(j * No + k) * No + i];
+                                for (std::size_t k = 0; k < No; ++k)
+                                {
+                                    w[(i * No + j) * No + k] = adj[(k * No + i) * No + j];
+                                    z[(i * No + j) * No + k] = adj[(j * No + k) * No + i];
+                                }
                             }
                         }
+                        gemm('N', 'T', oo, nv, no, 1., w.data(), oo, &ovvv[(y * Nv + c) * No * Nv], nv, 1., amplitudes,
+                             oo);
+                        gemm('N', 'T', no, no, oo, -1., &ovoo[c * cube], no, z.data(), no, 1., amplitudes + y * No * No,
+                             no);
                     }
-                    gemm('N', 'T', oo, nv, no, 1., w.data(), oo, &ovvv[(b * Nv + c) * No * Nv], nv, 1., source.data(),
-                         oo);
-                    gemm('N', 'T', no, no, oo, -1., &ovoo[c * cube], no, z.data(), no, 1.,
-                         &source[static_cast<std::size_t>(b) * oo], no);
-                    gemm('T', 'N', no, no, oo, -1., pw.data() + c * cube, oo, ustack.data() + c * cube, oo, 1.,
-                         goo.data(), no);
                 }
-                if (response)
+                if (!response)
+                    continue;
+                gemm('T', 'N', nv, nv, static_cast<int>(cube), orders, pw.data(), static_cast<int>(cube), ustack.data(),
+                     static_cast<int>(cube), 1., gvv.data(), nv);
+                for (int order = 0; order < orders; ++order)
                 {
-                    gemm('T', 'N', nv, nv, static_cast<int>(cube), 1., pw.data(), static_cast<int>(cube), ustack.data(),
-                         static_cast<int>(cube), 1., gvv.data(), nv);
+                    const int x = order == 0 ? a : b;
+                    const int y = order == 0 ? b : a;
                     for (int i = 0; i < no; ++i)
                     {
                         for (int f = 0; f < nv; ++f)
-                            response->integral(i, no + a, no + f, no + b) = particle[i * Nv + f];
-                    }
-                }
-            }
-            if (response)
-            {
-                for (int i = 0; i < no; ++i)
-                {
-                    for (int j = 0; j < no; ++j)
-                    {
-                        for (int m = 0; m < no; ++m)
-                            response->integral(i, no + a, j, m) = hole[(i * no + j) * no + m];
-                        for (int f = 0; f < nv; ++f)
-                            response->doubles(i, j, a, f) = source[(f * no + j) * no + i];
+                            response->integral(i, no + x, no + f, no + y) = particle[(order * No + i) * Nv + f];
+                        for (int j = 0; j < no; ++j)
+                        {
+                            for (int m = 0; m < no; ++m)
+                                response->integral(i, no + x, j, m) += hole[((order * No + i) * No + j) * No + m];
+                            for (int f = 0; f < nv; ++f)
+                                response->doubles(i, j, x, f) += source[((order * Nv + f) * No + j) * No + i];
+                        }
                     }
                 }
             }
