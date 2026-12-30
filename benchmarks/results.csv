@@ -286,3 +286,5 @@ scf.rks-ts,cpu,"28 waters 4 Å apart, PBE/STO-3G Fine, 1e-11 Ha, residual 1e-10"
 scf.cpcm-rks,cpu,"10 waters, 30 atoms, PBE/STO-3G",1,AMD EPYC 9655 96-Core Processor,2.80206,PySCF 2.15.1,73.8059,26.34,05e7c9bc6,2026-12-29
 scf.cpcm-uks,cpu,"OH + 4 waters, 14 atoms, PBE/STO-3G",1,AMD EPYC 9655 96-Core Processor,3.86706,PySCF 2.15.1,37.942,9.81,05e7c9bc6,2026-12-29
 sampling.flat-bottom-bias,cpu,"46656 atoms, 23328 periodic distance windows, 100 Verlet steps",1,AMD EPYC 9655 96-Core Processor,0.0646633,OpenMM 8.6.1.dev-b399af4,0.144701,2.24,0b6e6236e,2026-12-29
+scf.rhf-hessian-svp,cpu,"2 waters, def2-SVP",4,AMD EPYC 9655 96-Core Processor,0.63814,PySCF 2.15.1 (refined CPHF),2.87867,4.51,f73e03b82,2026-12-30
+scf.uhf-hessian-svp,cpu,"2 waters + OH, def2-SVP",4,AMD EPYC 9655 96-Core Processor,6.33792,PySCF 2.15.1 (refined UCPHF),15.4533,2.44,f73e03b82,2026-12-30

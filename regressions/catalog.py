@@ -1464,6 +1464,13 @@ def _krhf():
     return method
 
 
+def spherical_hf(ion):
+    reference = atv.scf.UHF("def2-SVP", 5, 4, charge=1, max_iter=200) if ion else atv.scf.RHF("def2-SVP", max_iter=200)
+    reference.set_convergence(1e-11, 1e-8)
+    reference.set_init_guess("minao")
+    return reference
+
+
 def _gpw(dispersion=None):
     method = atv.gpw.GpwDft([atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")], 400, "PBE")
     method.set_convergence(1e-9, residual=1e-8)
@@ -2122,6 +2129,8 @@ METHODS = [
     Method("qmmm-polarizable", _polarizable_cluster, classical(6.0, _polarizable), frozenset({FORCE, SYMMETRY}), (_HF, _SQM, *_PAIRS)),
     Method("hf-3c", water, energy_only(lambda frame: atv.scf.HF3c(tol=1e-12).calc_energy(frame).e_tot * HARTREE), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
+    Method("rhf-svp", water, evaluator(lambda: spherical_hf(False)), _ISOLATED, (_HF,)),
+    Method("uhf-svp", water, evaluator(lambda: spherical_hf(True)), _ISOLATED - {SIZE}, (_HF,)),
     Method("rhf-ri-jk", water, evaluator(lambda: _ri_jk(False)), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("uhf-ri-jk", water, evaluator(lambda: _ri_jk(True)), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("rhf-minao", water, evaluator(lambda: atv.scf.RHF("def2-SVP", tol=1e-11)), _ISOLATED, (_HF,)),

@@ -1455,7 +1455,9 @@ void bind_scf(nb::module_& m)
              "transition dipoles in atomic units and dimensionless strengths. "
              "An unstable channel raises RuntimeError.");
     using RHFHessian = ScfHessian<RHF>;
-    nb::class_<RHFHessian>(m, "RHFHessian", "Analytic Cartesian Hessian. Keeps the RHF reference alive.")
+    nb::class_<RHFHessian>(
+        m, "RHFHessian",
+        "Analytic nuclear Hessian for Cartesian or spherical all-electron AOs. Keeps the RHF reference alive.")
         .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
         .def("run", &RHFHessian::run, nb::arg("frame"), nb::kw_only(), nb::arg("return_dipole_derivatives") = false,
              "Run fresh RHF and nuclear CPHF. Return an independent float64 "
@@ -2004,6 +2006,19 @@ void bind_scf(nb::module_& m)
         return ATV::cpu::scf::Polarizability<UHF>{method}.run();
     });
     bind_npa<ATV::cpu::scf::NPA>(uhf);
+
+    using UHFHessian = ScfHessian<UHF>;
+    nb::class_<UHFHessian>(
+        m, "UHFHessian",
+        "Analytic nuclear Hessian for Cartesian or spherical all-electron AOs. Keeps the UHF reference alive. "
+        "Each spin channel (alpha and beta) needs at least one occupied and one virtual orbital.")
+        .def(nb::init<MethodHandle<UHF>&>(), nb::arg("uhf"), nb::keep_alive<1, 2>())
+        .def(
+            "run", [](const UHFHessian& self, const nb::object& frame) { return self.run(frame, false); },
+            nb::arg("frame"),
+            "Run fresh UHF and nuclear UCPHF. Return an independent float64 "
+            "(3N, 3N) array in eV/Å², atom-major xyz order. Write the UHF "
+            "energy to frame.meta['energy'] in the Frame units.");
 
     using ATV::cpu::scf::ADC3Result;
     using Uadc = ATV::cpu::scf::ADC<UHF>;

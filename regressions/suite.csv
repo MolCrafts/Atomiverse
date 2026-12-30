@@ -267,3 +267,7 @@ scf.cpcm-uks,multiscale/c-pcm-cosmo-ief-pcm
 path.flat-bottom-bias,sampling/flat-bottom-and-one-sided-cv-restraints
 scf.qmmm-polarizable,multiscale/polarizable-embedding
 scf.xdm-fixed-forces,dft/molecular-xdm-h-o-free-atoms
+scf.rhf-svp,hartree-fock/rhf-analytic-gradient
+scf.rhf-svp-analytic,hartree-fock/rhf-analytic-hessian
+scf.uhf-svp,hartree-fock/uhf-analytic-gradient
+scf.uhf-svp-analytic,hartree-fock/uhf-analytic-hessian

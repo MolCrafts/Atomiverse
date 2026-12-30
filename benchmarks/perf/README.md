@@ -290,6 +290,25 @@ singlet TDHF roots, including the spin-block metric check). The metric
 `value` is the number to compare with another program. Check: the same number after
 x, y and z are exchanged.
 
+For the def2-SVP Hessian norm in eV/Å², run
+`atv_perf run --case scf.rhf-hessian-svp-cpu --size 2 --threads 4 --warmup 1 --repeats 1 --json -`
+or use `scf.uhf-hessian-svp-cpu` for the OH doublet beside two asymmetric waters.
+Alternate five calls with PySCF 2.15.1 using MINAO, damping 0.15, DIIS history 12
+from step 1, SCF thresholds 1e-11 and 1e-8, and response tolerance 1e-12.
+For both methods, time PySCF's Krylov solver on the stacked response vectors,
+including residual refinement to the same tolerance. The unrefined UHF result
+violated translation invariance by 1.3e-5 Ha/Bohr².
+On four AMD EPYC 9655 threads, the best native and PySCF times were
+0.63814 s and 2.87867 s for RHF (6 atoms), and 6.33792 s and 15.4533 s
+for UHF (8 atoms). The one-minute load average ranged from 147 to 332.
+
+With the same settings and four active threads, five alternating fresh
+Python calls to `atv.scf.RHFHessian(ref).run(frame)` and the corresponding
+PySCF SCF and Hessian kernels gave best times of 67.9283 s and 72.0926 s
+for six waters (18 atoms). For `atv.scf.UHFHessian(ref).run(frame)` with
+OH and three waters (11 atoms), the best times were 27.1657 s and 41.8628 s.
+The one-minute load average ranged from 121 to 204 across these trials.
+
 `atv_perf run --case scf.dmet-cpu --size 92 --threads 1 --json scf.dmet-cpu.json`
 times one-shot molecular DMET including RHF/STO-3G (energy tolerance 1e-12 Ha,
 residual tolerance 1e-9) and the impurity FCI solves. Here `--size` counts hydrogen

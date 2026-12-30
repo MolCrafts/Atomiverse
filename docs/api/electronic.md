@@ -46,8 +46,10 @@ For the correlation energy and full singlet spectrum, see the
 The [HCl example](../tutorial/ch04-basis-sets.md#hcl-in-sto-3g) uses
 Cartesian STO-3G and reads the energy and forces from one RHF calculation.
 
-The [Python RHFHessian example](../user-guide/python.md#gaussian-scf-single-point-and-forces)
-uses `Hessian<RHF>::run(frame)` to return the Cartesian energy derivatives.
+The [Python RHFHessian and UHFHessian example](../user-guide/python.md#gaussian-scf-single-point-and-forces)
+uses `Hessian<RHF>::run(frame)` and `Hessian<UHF>::run(frame)` for the
+unweighted nuclear Hessian in eV/Å². Cartesian and real spherical atomic
+orbitals give the same nuclear indexing, with three rows per atom.
 
 After `rhf.calc_energy(frame)`, use `Stability<RHF>{rhf}.run()` for real orbital
 stability. The [RHF tutorial](../tutorial/ch02-rhf.md#check-whether-a-converged-rhf-state-is-stable)

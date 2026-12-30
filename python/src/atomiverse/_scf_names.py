@@ -96,6 +96,7 @@ UBSE = _cpp.UBSE
 UBSEResult = _cpp.UBSEResult
 UCCSD = _cpp.UCCSD
 UHF = _cpp.UHF
+UHFHessian = _cpp.UHFHessian
 UHFCPCM = _cpp.UHFCPCM
 UHFStability = _cpp.UHFStability
 UHFStabilityResult = _cpp.UHFStabilityResult
