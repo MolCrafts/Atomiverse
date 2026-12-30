@@ -770,8 +770,8 @@ ATV_CALL("cpcm", waters, 4, {
     return hf.calc_energy(frame).energy_ha;
 });
 // atv_perf run --case scf.vertical-cpcm-cpu --threads 1 --repeats 5, five waters (15 atoms), STO-3G to 6-31G.
-// AMD EPYC 9655, one thread, native best of five 1.10169 s. Alternating best of three after warm-up:
-// Python 1.46502 s, PySCF 2.15.1 PCM with frozen slow charges in the core Hamiltonian 31.8178 s.
+// AMD EPYC 9655, one thread, native best of five 0.736458 s. Alternating best of three after warm-up:
+// Python 0.760710 s, PySCF 2.15.1 PCM with frozen slow charges in the core Hamiltonian 45.1608 s.
 ATV_CALL("vertical-cpcm", waters, 5, {
     WithSolvent reference{RHF{BasisSet::STO3G, 0, 1e-10, 150}, SolventModel::CPCM, 78.4};
     WithSolvent target{RHF{BasisSet::Pople631G, 0, 1e-10, 150}, SolventModel::CPCM, 78.4};
