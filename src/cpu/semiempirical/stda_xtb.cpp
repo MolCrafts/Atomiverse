@@ -93,21 +93,19 @@ StdaXtb::StdaXtb(const Frame& frame, double energy_cutoff_ev, double pt_threshol
 {
     if (!(limit_ > 0) || !std::isfinite(limit_) || !(pt_threshold_ha_ >= 0) || !std::isfinite(pt_threshold_ha_))
         throw std::invalid_argument("StdaXtb: require a positive finite cutoff and nonnegative finite PT threshold");
-    const internal::stda::Orbitals ref(frame);
+    const double window_ha = 2.8 * limit_;
+    const internal::stda::Orbitals ref(frame, window_ha);
     const int m = ref.offset.back();
     const int n = static_cast<int>(ref.offset.size()) - 1;
     const int occ = ref.occupied;
     const auto& e = ref.eps;
     int first = 0;
-    int end = occ;
-    while (first < occ && e(first) <= e(occ) - 2.8 * limit_)
+    while (first < occ && e(first) <= e(occ) - window_ha)
         ++first;
-    while (end < m && e(end) < e(occ - 1) + 2.8 * limit_ && e(end) <= 3.)
-        ++end;
-    if (first == occ || end == occ)
+    if (first == occ)
         throw std::invalid_argument("StdaXtb: empty orbital window");
     const int no = occ - first;
-    const int nv = end - occ;
+    const int nv = ref.virtual_end - occ;
     const int np = no * nv;
     const auto* c = &ref.coefficients(0, first);
 

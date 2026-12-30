@@ -424,7 +424,9 @@ atom. Raising virtual energies by 3.1 eV gives the gaps used below.
 
 For an energy cutoff $E$, keep occupied orbitals above
 $\epsilon_{\rm LUMO}-2.8E$ and virtuals below $\epsilon_{\rm HOMO}+2.8E$
-up to 3 Ha. The Löwdin coefficients $L=S^{1/2}C$ give
+up to 3 Ha. Apply this window to the eigenvalues before transforming the
+orbital coefficients back to the atomic basis. This avoids forming diffuse
+high-energy virtuals that cannot enter the response. The Löwdin coefficients $L=S^{1/2}C$ give
 $q_{A,pq}=\sum_{\mu\in A}L_{\mu p}L_{\mu q}$. With the mean $\bar\eta$
 of the two doubled [Ghosh–Islam hardnesses](https://doi.org/10.1002/qua.22202),
 use $K=(R^2+\bar\eta^{-2})^{-1/2}$ and

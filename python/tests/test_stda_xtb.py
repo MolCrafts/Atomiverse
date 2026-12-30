@@ -7,6 +7,7 @@ import molpy
 import numpy as np
 import pytest
 from _domains import needs
+from test_gil_release import _alkane_frame
 
 pytestmark = needs("ATV_BUILD_SEMIEMPIRICAL")
 
@@ -68,6 +69,15 @@ def test_solve_projected_singlets(atoms, cut):
     np.testing.assert_allclose(f, strengths, atol=1e-6, rtol=0)
     with pytest.raises(ValueError, match=r"insufficient positive roots|invalid number of states"):
         method.solve(len(roots) + 1)
+
+
+def test_constructor_excludes_high_energy_diffuse_orbitals():
+    # The response window excludes shifted virtuals above 3 Ha, even for
+    # extended chains whose diffuse basis contains very high energy modes.
+    sticks = atv.semiempirical.StdaXtb(_alkane_frame(12), 12.0).solve(1)
+    # C12H26 has (12 * 4 + 26) / 2 doubly occupied orbitals.
+    assert max(sticks.pair_occ) < 37 <= min(sticks.pair_virt)
+    assert sticks.residual_ha[0] <= 1e-9
 
 
 def test_selection_parameters_are_read_only():

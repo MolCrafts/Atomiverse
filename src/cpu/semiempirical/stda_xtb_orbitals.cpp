@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <optional>
 #include <stdexcept>
 
 namespace ATV::cpu::semiempirical::internal::stda
@@ -158,8 +159,10 @@ void shell_block(const Shell& left, const Shell& right, const std::vector<Point>
 
 void solve_basis(Orbitals& ref, const NearestPairs& pairs, const std::vector<Point>& xyz, const std::vector<int>& index,
                  const std::vector<double>& cn, const RealMatrix& g, const std::vector<double>& baseline,
-                 std::vector<double>& charge, bool extended)
+                 std::vector<double>& charge, std::optional<double> window_ha)
 {
+    const bool extended = window_ha.has_value();
+    constexpr double shift = 3.1 / basis_data::kStdaFitEvPerHa;
     const int n = static_cast<int>(xyz.size());
     std::vector<double> potential(n);
     auto& overlap = ref.overlap;
@@ -207,9 +210,7 @@ void solve_basis(Orbitals& ref, const NearestPairs& pairs, const std::vector<Poi
         pairs.for_each(a, [&](int b, double, double, double, double) { block(b); });
     }
     solver.factor(overlap);
-    const int columns = extended ? m : ref.occupied;
-    RealMatrix sc = RealMatrix::from_shape({size, static_cast<std::size_t>(columns)});
-    RealMatrix hc = RealMatrix::from_shape(sc.shape());
+    RealMatrix sc, hc;
     for (int pass = 0; pass < (extended ? 1 : 2); ++pass)
     {
         for (int a = 0; a < n; ++a)
@@ -224,8 +225,24 @@ void solve_basis(Orbitals& ref, const NearestPairs& pairs, const std::vector<Poi
             }
         }
         coefficients = h;
-        solver.diagonalize(coefficients, eps);
+        // Select before backtransformation. High-energy diffuse orbitals outside
+        // the response window can amplify roundoff in H C - S C eps.
+        int columns = ref.occupied;
+        solver.diagonalize(coefficients, eps, [&](const auto& spectrum) {
+            if (extended)
+            {
+                const double upper = spectrum(ref.occupied - 1) + *window_ha;
+                while (columns < m && spectrum(columns) + shift < upper && spectrum(columns) + shift <= 3.)
+                    ++columns;
+                if (columns == ref.occupied)
+                    throw std::invalid_argument("StdaXtb: empty orbital window");
+                ref.virtual_end = columns;
+            }
+            return columns;
+        });
         solver.backtransform(coefficients, columns);
+        sc.resize({size, static_cast<std::size_t>(columns)});
+        hc.resize(sc.shape());
         gemm('N', 'N', m, columns, m, 1, overlap.data(), m, coefficients.data(), m, 0, sc.data(), m);
         gemm('N', 'N', m, columns, m, 1, h.data(), m, coefficients.data(), m, 0, hc.data(), m);
         for (int j = 0; j < columns; ++j)
@@ -239,7 +256,12 @@ void solve_basis(Orbitals& ref, const NearestPairs& pairs, const std::vector<Poi
             if (!(norm2 <= 1e-22))
                 throw std::runtime_error("StdaXtb: orbital residual exceeds 1e-11 Ha");
         }
-        if (!extended)
+        if (extended)
+        {
+            for (int i = ref.occupied; i < columns; ++i)
+                eps(i) += shift;
+        }
+        else
         {
             charge = baseline;
             subtract_population(charge, owner, coefficients, sc, ref.occupied);
@@ -248,7 +270,7 @@ void solve_basis(Orbitals& ref, const NearestPairs& pairs, const std::vector<Poi
 }
 } // namespace
 
-Orbitals::Orbitals(const Frame& frame)
+Orbitals::Orbitals(const Frame& frame, double window_ha)
 {
     const int n = frame.nlocal();
     if (n <= 0 || frame.nghost() != 0)
@@ -340,9 +362,7 @@ Orbitals::Orbitals(const Frame& frame)
 
     offset.resize(n + 1);
 
-    solve_basis(*this, pairs, xyz, index, cn, g, baseline, charge, false);
-    solve_basis(*this, pairs, xyz, index, cn, g, baseline, charge, true);
-    for (int i = occupied; i < offset.back(); ++i)
-        eps(i) += 3.1 / basis_data::kStdaFitEvPerHa;
+    solve_basis(*this, pairs, xyz, index, cn, g, baseline, charge, std::nullopt);
+    solve_basis(*this, pairs, xyz, index, cn, g, baseline, charge, window_ha);
 }
 } // namespace ATV::cpu::semiempirical::internal::stda

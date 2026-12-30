@@ -23,8 +23,9 @@ void subtract_population(std::span<double> charge, std::span<const int> owner, c
 
 struct Orbitals
 {
-    explicit Orbitals(const Frame& frame);
+    Orbitals(const Frame& frame, double window_ha);
     int occupied = 0;
+    int virtual_end = 0;
     std::vector<int> offset;
     linalg::RealVector eps;
     linalg::RealMatrix coefficients, overlap, coulomb, exchange;
