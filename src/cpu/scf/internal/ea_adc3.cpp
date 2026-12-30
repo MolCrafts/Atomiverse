@@ -4,7 +4,11 @@
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/ea_adc.h"
 #include "atomiverse/cpu/scf/internal/spin_orbital_eri.h"
-#include <xtensor-blas/xlinalg.hpp>
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <xtensor/generators/xbuilder.hpp>
+#include <xtensor/misc/xmanipulation.hpp>
 
 namespace ATV::cpu::scf::internal
 {
@@ -83,7 +87,8 @@ class Expansion
         Matrix first = xt::empty<double>({p_, vv});
         gemm('N', 'N', vv, p_, p_, 1, g_.ovvv.data(), vv, spin_.data(), p_, 0, first.data(), vv);
         gemm('N', 'N', vv, p_, p_, -1, exchange.data(), vv, direct_.data(), p_, 1, first.data(), vv);
-        const Matrix second = xt::linalg::dot(swapped_, exchange);
+        Matrix second = xt::empty<double>({p_, vv});
+        gemm('N', 'N', vv, p_, p_, 1, exchange.data(), vv, swapped_.data(), p_, 0, second.data(), vv);
         for (int i = 0; i < o_; ++i)
         {
             for (int x = 0; x < v_; ++x)
@@ -107,9 +112,11 @@ class Expansion
     // The direct channel is H² with H=2T-X. Both also enter the occupied moments.
     void moments(Matrix& a, Matrix& occupied, Matrix& virt) const
     {
-        const Matrix h2 = xt::linalg::dot(spin_, spin_);
-        // 4F = H² + 3X², so only one further Gram product is needed.
-        const Matrix f = 0.25 * (h2 + 3. * xt::linalg::dot(swapped_, swapped_));
+        Matrix h2 = xt::empty<double>({p_, p_});
+        gemm('N', 'N', p_, p_, p_, 1, spin_.data(), p_, spin_.data(), p_, 0, h2.data(), p_);
+        // 4F = H² + 3X². Accumulate the second product into a copy of H².
+        Matrix f = h2;
+        gemm('N', 'N', p_, p_, p_, .75, swapped_.data(), p_, swapped_.data(), p_, .25, f.data(), p_);
         const int width = v_ * p_;
         Matrix holes = xt::empty<double>({o_, o_});
         gemm('T', 'N', o_, o_, width, 1, direct_.data(), width, spin_.data(), width, 0, holes.data(), o_);
@@ -167,8 +174,12 @@ class Expansion
         gemm('T', 'N', vv, oo, vv, 1, g_.vvvv.data(), vv, t_.data(), vv, 0, ladder_.data(), vv);
         u_ = ladder_;
         gemm('N', 'N', vv, oo, oo, 1, t_.data(), vv, g_.oooo.data(), oo, 1, u_.data(), vv);
-        const Matrix ring = xt::linalg::dot(spin_, g_.direct) - xt::linalg::dot(direct_, g_.exchange);
-        const Matrix crossed = xt::linalg::dot(swapped_, g_.exchange);
+        // Column-major BLAS sees the transpose of each particle-hole matrix.
+        Matrix ring = xt::empty<double>({p_, p_});
+        Matrix crossed = xt::empty<double>({p_, p_});
+        gemm('N', 'N', p_, p_, p_, 1, g_.direct.data(), p_, spin_.data(), p_, 0, ring.data(), p_);
+        gemm('N', 'N', p_, p_, p_, -1, g_.exchange.data(), p_, direct_.data(), p_, 1, ring.data(), p_);
+        gemm('N', 'N', p_, p_, p_, 1, g_.exchange.data(), p_, swapped_.data(), p_, 0, crossed.data(), p_);
         for (int i = 0; i < o_; ++i)
         {
             for (int j = 0; j < o_; ++j)
