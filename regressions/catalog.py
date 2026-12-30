@@ -1706,6 +1706,16 @@ def _gpw_ump2(frame):
     return method.mp2().e_corr * HARTREE
 
 
+def _gpw_dispersion_bands(frame):
+    method = _gpw(dispersion=atv.gpw.D3(becke_johnson=True))
+    method.build(frame)
+    bands = atv.gpw.Bands()
+    bands.set_path([(0, 0, 0), (0.5, 0, 0)])
+    path = bands.compute(method, frame)
+    assert path.scf_converged
+    return path.energy_ha * HARTREE
+
+
 def _gpw_rpa(frame):
     method = _gpw()
     method.build(frame)
@@ -2199,6 +2209,7 @@ METHODS = [
     Method("gpw-ump2", lambda: _hydrogen_cluster(3), energy_only(_gpw_ump2), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-rpa", hydrogen_cell, energy_only(_gpw_rpa), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-d2", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.pw.D2())), frozenset({FORCE, STRESS}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
+    Method("gpw-dispersion-bands", hydrogen_cell, energy_only(_gpw_dispersion_bands), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-vv10", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.gpw.NonlocalCorrelation.vv10)), frozenset({FORCE}), ("ATV_BUILD_GPW",)),
 ]
 # fmt: on
