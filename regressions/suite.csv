@@ -224,6 +224,7 @@ potentials.alchemical-cross-pairs,force-fields/solute-solvent-soft-core-decoupli
 scf.qd-nevpt2,post-hf/caspt2-pc-nevpt2-qd-nevpt2
 potentials.angle-cosine-delta,force-fields/displaced-cosine-angle-cosine-shift-and-cosine-delta
 potentials.angle-cosine-shift,force-fields/displaced-cosine-angle-cosine-shift-and-cosine-delta
+potentials.angle-cosine-shift-exp,force-fields/exponentially-shifted-cosine-angle-cosine-shift-exp
 scf.gf2,excited-states/one-shot-gf2
 md.electrode-slab-cg,electrodes/full-2d-pbc-ewald-electrochemical-cell
 potentials.rebo,force-fields/rebo
