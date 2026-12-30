@@ -357,3 +357,5 @@ gpw.xdm,dft/isolated-gpw-xdm-energy-from-restricted-pbe-h-o-orbitals,postg,--thr
 scf.dhf,hartree-fock/dhf-gaunt,PySCF,--variant hf-gaunt --threads 1 --size 23
 scf.romp2-gradient,post-hf/romp2-gradient,PySCF,--size 10 --threads 1
 scf.rks-ts-forces,dft/molecular-pbe-rks-tkatchenko-scheffler-energy,PySCF,--size 2 --threads 1
+scf.rks-d4-forces,dft/molecular-pbe-rks-and-uks-with-d4-energy-and-analytic-forces,PySCF,--size 18 --threads 1
+scf.uks-d4-forces,dft/molecular-pbe-rks-and-uks-with-d4-energy-and-analytic-forces,PySCF,--size 11 --threads 1

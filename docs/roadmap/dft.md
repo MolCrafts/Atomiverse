@@ -303,6 +303,7 @@ Campaign `9d6af9a65069414b83d739d432387d79`; profile `linux-x86_64-cpu1-acceptan
 | Molecular PBE RKS Tkatchenko–Scheffler energy | ✓ | ○ | Isolated neutral H/C/O, STO-3G and Fine grid, post-SCF energy only. [evidence](../../python/tests/test_molecular_ts_rks.py) The energy-only restriction is lifted for gapped singlets. Relaxed forces include the moving grid and PBE density response. [evidence](../../python/tests/test_ts_rks_forces.py) |
 | Molecular XDM H/O free atoms | ✓ | ○ | [evidence](../../python/tests/test_xdm.py) |
 | Python access to molecular TS volumes and forces with retained RHF | ✓ | ○ | [evidence](../../python/tests/test_tkatchenko_scheffler.py) |
+| Molecular PBE RKS and UKS with D4 energy and analytic forces | ✓ | ○ | [evidence](../../python/tests/test_scf.py) |
 | Molecular D3(BJ) through Python Evaluate | ✓ | ○ | [evidence](../../python/tests/test_d3bj.py) |
 
 ## 2. Functionals (molecular + shared)
