@@ -15,6 +15,7 @@
 #include <complex>
 #include <limits>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -1322,8 +1323,8 @@ void GFN2::Evaluation::predict(Channel& channel, int occupied)
         }
         gemm('N', 'N', n_ao, columns, count, 1., target, n_ao, rotation, count, 1., H.data(), n_ao);
     };
-    if ((n_ao - occupied) > 0)
-        rotate(occupied, (n_ao - occupied), occupied);
+    if (occupied < n_ao)
+        rotate(occupied, n_ao - occupied, occupied);
     // Each separate channel has unit occupations.
     if (polarized())
         return;
@@ -1371,6 +1372,7 @@ void GFN2::Evaluation::update_density()
             gemm('N', 'T', rows, width, n_occ, 1., c + i, n_ao, c + lo, n_ao, 0., &P(i, lo), n_ao);
             gemm('N', 'T', rows, width, n_paired, 1., d + i, n_ao, d + lo, n_ao, 0., &difference(i, lo), n_ao);
             for (int col = lo; col < lo + width; ++col)
+            {
                 for (int row = i; row < i + rows; ++row)
                 {
                     const double a = P(row, col);
@@ -1378,6 +1380,7 @@ void GFN2::Evaluation::update_density()
                     P(row, col) = a + b;
                     difference(row, col) = a - b;
                 }
+            }
             return;
         }
         if (n_paired || !singles)
@@ -1437,7 +1440,9 @@ void GFN2::Evaluation::solve_density()
                     std::copy_n(alpha_channel.energies.data(), n_ao, beta_channel.energies.data());
                 }
                 else
+                {
                     diagonalize(beta_channel, columns);
+                }
             }
         }
         update_density();
@@ -2455,6 +2460,16 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx)
                                  "); increase max_iter or lower the mixing fraction");
     }
 
+    if (polarized())
+    {
+        // Only exact S-orthonormal orbitals have integer traces. Check the
+        // final density, never a linearized trial or a mixed input.
+        const auto spin = std::span(m.packed_).last(U(n_sh));
+        const double magnetization = std::accumulate(spin.begin(), spin.end(), 0.);
+        const double charge = std::accumulate(mom.q.begin(), mom.q.end(), 0.);
+        if (std::abs(magnetization - (n_occ - n_paired)) > 1e-8 || std::abs(charge - m.charge_) > 1e-8)
+            throw std::runtime_error("GFN2: inconsistent spin or charge after final diagonalization");
+    }
     out.energy_eh = energy();
     if (ctx.forces_requested || (lattice && ctx.stress_requested))
     {

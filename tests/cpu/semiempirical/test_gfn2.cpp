@@ -233,6 +233,11 @@ TEST(GFN2, CalcForcesMatchesSpinPolarizedMolecules)
             EXPECT_NEAR(frame.span(kAtom_fy)[i], atom[6], 1e-3);
             EXPECT_NEAR(frame.span(kAtom_fz)[i], atom[7], 1e-3);
         }
+        // Check stability against a tighter final exact SCC solve (1e-10 Eh).
+        const double energy = method.last_energy();
+        method.set_convergence(2e-10);
+        method.calc_forces(frame);
+        EXPECT_NEAR(energy, method.last_energy(), 1e-10 * 27.211386245988);
     };
     check(2, -96.92236607057697, -0.385492362061413,
           {"CH3",
