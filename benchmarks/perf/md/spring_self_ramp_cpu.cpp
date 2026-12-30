@@ -2,9 +2,10 @@
 // atv_perf run --case md.spring-self-ramp-cpu --size 36 --steps 100 --threads 1
 // AMD EPYC 9655, one thread, 46,656 unit masses at density 0.8, T near 1.
 // Shifted LJ cutoff 2.5, skin 0.3, dt 0.002, NVE, all axes, K from 4 to 0.
-// Best of five alternating calls after warm-up on identical fresh inputs:
-// Python MD.run(frame, 100) 0.846993 s, LAMMPS 22 Jul 2025 run 100 start 0
-// stop 100 post no 1.440608 s. Native atv_perf separately 0.945173 s.
+// Best of five alternating samples per comparison on identical fresh inputs.
+// LAMMPS 22 Jul 2025 used run 100 start 0 stop 100 post no after warm-up.
+// Native (--warmup 1 --repeats 1 per turn) 0.726185 s, LAMMPS 1.542405 s.
+// Separate Python MD.run(frame, 100) comparison 1.125720 s, LAMMPS 2.058367 s.
 #include "../components/host.h"
 #include "atomiverse/cpu/dynamics/fix_spring_self.h"
 
