@@ -99,7 +99,9 @@ auto TkatchenkoScheffler::calculate_(Method& method, Frame& frame)
             throw std::invalid_argument("TS requires neutral PBE RKS with conventional Coulomb and the Fine grid");
     }
     else if (method.periodic())
+    {
         throw std::invalid_argument("TS requires isolated RHF");
+    }
     const int n = frame.nlocal();
     if (n < 1 || frame.nghost() || frame.box.volume() != 0 || method.basis() != BasisSet::STO3G ||
         method.density_fitting() != RI::None || method.x2c() || method.dispersion() || !method.ghost_atoms().empty() ||
