@@ -91,6 +91,7 @@ sampling.rigid-molecule,sampling/rigid-molecule-translations-and-rotations,Close
 sampling.umbrella,sampling/umbrella-distance-angle,OpenMM,
 sampling.umbrella-rmsd,sampling/umbrella-aligned-rmsd,OpenMM,
 sampling.widom,sampling/widom-insertion,OpenMM,
+scf.ao-cross-overlap,hartree-fock/ao-cross-overlap-and-orbital-projection,PySCF,--size 128 --threads 1
 scf.casci,post-hf/casci,PySCF,
 scf.casscf,post-hf/casscf,PySCF,
 scf.casscf-gradient,post-hf/casscf-analytic-gradient,PySCF,

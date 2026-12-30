@@ -101,6 +101,7 @@ atv_perf_cases(SOURCES sampling/mbar_reduced_cpu.cpp REQUIRES POTENTIALS NEIGHBO
 atv_perf_cases(SOURCES sampling/mixture_gcmc_cpu.cpp REQUIRES MC POTENTIALS NEIGHBOR)
 atv_perf_cases(SOURCES sampling/semigrand_transmutation_cpu.cpp REQUIRES MC POTENTIALS NEIGHBOR)
 atv_perf_cases(SOURCES sampling/ti_window_records_cpu.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE)
+atv_perf_cases(SOURCES scf/ao_cross_overlap_cpu.cpp REQUIRES HF PYTHON)
 atv_perf_cases(SOURCES scf/calls_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/cam_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/cam_cuda.cu REQUIRES CUDA HF)

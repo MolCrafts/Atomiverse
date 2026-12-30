@@ -66,6 +66,15 @@ class Case:
         return f"{_AREA.get(flag, flag.removeprefix('ATV_BUILD_').lower())}.{self.name}"
 
 
+class OrbitalTransfer(Case):
+    """Occupied neutral water orbitals in two different AO spaces."""
+
+    name = "ao-cross-overlap"
+    needs = ("ATV_BUILD_HF",)
+    source = "6-31G"
+    target = "def2-SVP"
+
+
 class AdiabaticPath(Case):
     """Tully simple avoided crossing at a prescribed speed of 0.02 Bohr per atomic time."""
 
