@@ -363,6 +363,10 @@ void measure(Session& s, auto molecule, int size, auto call, void (*check)(Sessi
     static_assert(true)
 
 // Hartree-Fock and its options
+// atv_perf run --case scf.dhf-forces-cpu --size 11 --threads 1 --repeats 5
+// 22 atoms, STO-3G, point nuclei, core guess, full Coulomb, 1e-11 Ha and 1e-8 orbital residual.
+// AMD EPYC 9655, one busy thread each, best of five alternating fresh calls after warmup.
+// Python calc_forces 6.81860 s, PySCF 2.15.1 DHF kernel plus analytic gradient 83.3703 s, native 7.38018 s.
 ATV_CALL("dhf-forces", hydrogen_fluoride_chain, 11, {
     DHF method{BasisSet::STO3G, 0, 1e-11, 200, {}, 1e-8};
     const double norm = magnitude(method.calc_forces(frame).forces);
