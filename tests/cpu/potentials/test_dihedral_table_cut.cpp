@@ -43,6 +43,21 @@ TEST_F(DihedralTableCut, ConstructorRejectsInvalidTapers)
     EXPECT_THROW(cpu::DihedralTableCut(x, x, {{}}, 4, {1}, {0}, {1}, true), std::invalid_argument);
 }
 
+TEST_F(DihedralTableCut, LaunchRejectsMismatchedTableCount)
+{
+    // The frame uses only type zero. A missing taper must fail before any tuple is evaluated.
+    const std::vector<std::vector<double>> rows = {{0, 1, 2}, {0, 1, 2}};
+    for (bool spline : {false, true})
+    {
+        cpu::DihedralTableCut term{{{0, pi}}, {{3, 3}}, {{}}, 4, {1}, {0}, {pi}};
+        cpu::DihedralTable& base = term;
+        base = cpu::DihedralTable(rows, rows, {{}, {}}, 4, spline);
+        term.build({ctx, frame});
+        EXPECT_THROW(term.launch({ctx, frame, 0, 0}), std::runtime_error);
+        term.destroy({ctx, frame});
+    }
+}
+
 TEST_F(DihedralTableCut, LaunchRetainsBendSlopeAtSingleZero)
 {
     // g(pi/2)=0, g'(pi/2)=-16/pi. The other bend is at onset,
