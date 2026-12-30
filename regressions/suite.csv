@@ -337,3 +337,5 @@ scf.eom-ee-ccsd,excited-states/eom-ee-ccsd
 scf.rks-def2-mtzvp,hartree-fock/def2-mtzvp-orbital-basis
 pw.dfpt-mp3,dft/dfpt
 pw.mp3,dft/plane-wave-dft
+potentials.born-solvent-obc1-salt,multiscale/obc-i-generalized-born-with-ace
+potentials.born-solvent-obc2-salt,multiscale/obc-ii-generalized-born-with-ace

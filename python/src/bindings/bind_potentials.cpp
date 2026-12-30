@@ -510,13 +510,15 @@ void bind_manybody_and_solvent(nb::module_& m)
         .def_prop_ro("include_self", &Gaussian::include_self);
 
     using Gb = cpu::GbObc2;
-    auto gb = nb::class_<Gb>(m, "GbObc2",
-                             "OBC-II solvent with ACE for Evaluate. Index radii (run lengths) and "
-                             "screening scales by type_id. Cutoff uses run lengths, solute and "
-                             "solvent are relative permittivities, gamma is always kJ/mol/nm². "
-                             "Cutoff modes include the boundary. Use a half list with cutoff plus "
-                             "skin strictly greater than the OBC-II cutoff. "
-                             "Read results after a successful run and before the next evaluation.");
+    auto gb =
+        nb::class_<Gb>(m, "GbObc2",
+                       "OBC-II with ACE for Evaluate. NoCutoff needs a half list spanning all pairs. "
+                       "Kappa is nonnegative in inverse run lengths (default zero). Index radii (run lengths) and "
+                       "screening scales by type_id. Cutoff uses run lengths, solute and "
+                       "solvent are relative permittivities, gamma is always kJ/mol/nm². "
+                       "Cutoff modes include the boundary. Use a half list with cutoff plus "
+                       "skin strictly greater than the OBC-II cutoff. "
+                       "Read results after a successful run and before the next evaluation.");
     nb::enum_<Gb::Mode>(gb, "Mode")
         .value("NoCutoff", Gb::Mode::NoCutoff)
         .value("CutoffNonPeriodic", Gb::Mode::CutoffNonPeriodic)
@@ -553,7 +555,8 @@ void bind_manybody_and_solvent(nb::module_& m)
     neck2.def_prop_ro("mode", &cpu::GbN2::mode, "Pair displacement convention.");
     python::bind_born_results(neck2);
     auto first = nb::class_<cpu::GbObc1>(m, "GbObc1",
-                                         "Zero-salt OBC-I (Amber igb=2) with ACE for Evaluate. Index intrinsic "
+                                         "OBC-I with ACE for Evaluate. NoCutoff needs a half list spanning all pairs. "
+                                         "Kappa is nonnegative in inverse run lengths (default zero). Index intrinsic "
                                          "radii (run lengths) and screening scales by type_id. Cutoff uses run "
                                          "lengths and excludes the boundary. The half-list interaction cutoff "
                                          "must cover the OBC-I cutoff even with a skin. Zero skin is allowed. "
