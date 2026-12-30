@@ -44,6 +44,7 @@
 ::: ATV::cpu::lowdin_spin
 ::: ATV::cpu::pw::BerryPolarization
 ::: ATV::cpu::pw::BerryPolarizationResult
+::: ATV::cpu::pw::CoulombIon
 ::: ATV::cpu::pw::DfptPhonon
 ::: ATV::cpu::pw::DfptPhononResult
 ::: ATV::cpu::pw::Dos

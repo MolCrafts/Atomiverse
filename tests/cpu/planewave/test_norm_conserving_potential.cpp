@@ -14,6 +14,35 @@
 
 using namespace ATV;
 
+TEST(CoulombIon, ConstructorRejectsNonElements)
+{
+    EXPECT_THROW(cpu::pw::CoulombIon{0}, std::invalid_argument);
+    EXPECT_THROW(cpu::pw::CoulombIon{119}, std::invalid_argument);
+}
+
+TEST(CoulombIon, LocalRReturnsPointChargePotentialAndDerivative)
+{
+    const cpu::pw::CoulombIon ion(2);
+    const std::array<AccReal, 2> r{0.5, 4};
+    std::array<AccReal, 2> v;
+    std::array<AccReal, 2> dv;
+    ion.local_r(r, v, dv);
+    // Coulomb's law in atomic units, V = -2/r and V' = 2/r².
+    EXPECT_EQ(v, (std::array<AccReal, 2>{-4, -.5}));
+    EXPECT_EQ(dv, (std::array<AccReal, 2>{8, .125}));
+}
+
+TEST(CoulombIon, LocalRRejectsOriginBeforeWritingEitherOutput)
+{
+    const cpu::pw::CoulombIon ion(1);
+    const std::array<AccReal, 2> r{.25, 0};
+    std::array<AccReal, 2> v{1, 2};
+    std::array<AccReal, 2> dv{3, 4};
+    EXPECT_THROW(ion.local_r(r, v, dv), std::invalid_argument);
+    EXPECT_EQ(v, (std::array<AccReal, 2>{1, 2}));
+    EXPECT_EQ(dv, (std::array<AccReal, 2>{3, 4}));
+}
+
 TEST(GthPseudopotential, ConstructorRejectsEmptyName)
 {
     EXPECT_THROW((void)cpu::pw::GthPseudopotential(molrs::Element::H, ""), std::invalid_argument);

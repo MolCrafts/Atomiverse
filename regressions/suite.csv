@@ -67,6 +67,7 @@ potentials.tip4p,force-fields/implicit-tip4p-cutoff-lj-and-coulomb
 potentials.wca,force-fields/wca-yukawa
 potentials.yukawa,force-fields/wca-yukawa
 potentials.zbl,force-fields/zbl-screened-nuclear-repulsion
+pw.bare-coulomb-ions,dft/pw-bare-coulomb-ions
 pw.cutoff,dft/plane-wave-dft
 pw.pw,dft/plane-wave-dft
 scf.basis,hartree-fock/rhf-molecular-energy

@@ -383,6 +383,10 @@ void setup_species_k_tables(PWKMesh& out, const PWIons& ions)
     for (std::size_t kind = 0; kind < ions.species.size(); ++kind)
     {
         const auto& nc = *ions.species[kind];
+        // Validated point ions have neither projectors nor orbitals. The
+        // empty per-atom slots above already represent them at every k.
+        if (nc.bare_coulomb)
+            continue;
         std::vector<std::size_t> atoms;
         std::vector<Vec3> positions;
         for (std::size_t ia = 0; ia < n_atoms; ++ia)
@@ -611,13 +615,10 @@ void setup_pw_problem_impl(const cpu::Frame& frame, std::vector<std::shared_ptr<
         if (positions.empty())
             continue;
         const auto& nc = *out.ions.species[kind];
-        const auto vg = nc_vloc_to_gspace(nc, gv0, vol_bohr);
-        // A bare nucleus has no tabulated pseudocharge. Seed its Z electrons
-        // with a normalized exponential exp(-2 Z r), exact for isolated H.
-        // Its transform Z / (1 + |G|²/(4 Z²))² costs O(1) per mode. This
-        // changes only the first density, never the Hamiltonian or the cutoff.
-        const AccReal charge = nc.z_val;
-        if (nc.rho_atom.empty() && !nc.bare_coulomb)
+        // Consume each form factor with its phase, without a second G-sized array.
+        LocalFourierTable local(nc, vol_bohr, false);
+        // Providers without an atomic pseudocharge seed a uniform share.
+        if (nc.rho_atom.empty())
             ws.rho_G[0] += static_cast<AccReal>(positions.size()) * nc.z_val / vol_bohr;
         std::vector<AccReal> integrand(nc.rho_atom.size());
         RadialTable density([&](AccReal radius) {
@@ -635,15 +636,12 @@ void setup_pw_problem_impl(const cpu::Frame& frame, std::vector<std::shared_ptr<
         for (int ig = 0; ig < ws.n_g; ++ig)
         {
             const auto phase = structure_factor(gv0.g[ig], positions);
-            out.V_loc_G[ig] += vg[ig] * phase;
+            const AccReal g = gv0.g[ig].norm();
+            out.V_loc_G[ig] += local(g).value * phase;
             out.ions.core.add(kind, ig, phase);
-            if (nc.bare_coulomb)
-            {
-                const AccReal denominator = 1 + gv0.g[ig].norm_squared() / (4 * charge * charge);
-                ws.rho_G[ig] += charge / (vol_bohr * denominator * denominator) * phase;
-            }
-            else if (!integrand.empty())
-                ws.rho_G[ig] += density(gv0.g[ig].norm()) * phase;
+            if (integrand.empty())
+                continue;
+            ws.rho_G[ig] += density(g) * phase;
         }
     }
     const AccReal total_charge = ws.rho_G[0].real() * vol_bohr;

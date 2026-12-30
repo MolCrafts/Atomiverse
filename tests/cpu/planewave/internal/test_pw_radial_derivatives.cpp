@@ -5,6 +5,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
+#include "atomiverse/cpu/planewave/norm_conserving_potential.h"
 
 #include "cpu/planewave/internal/pw_test_helpers.h"
 
@@ -387,6 +388,37 @@ TEST(PwRadialDerivatives, NcVlocFourierJetGivesLocalStrainDerivativeWithZeroMode
     }
 }
 } // namespace
+
+TEST(LocalFourierTable, OperatorSatisfiesPoissonEquationForBareIons)
+{
+    for (int z : {1, 3})
+    {
+        const NcPotentialData ion(cpu::pw::CoulombIon{z});
+        for (double volume : {64., 170.})
+        {
+            LocalFourierTable table(ion, volume, true);
+            LocalFourierTable values(ion, volume, false);
+            // The finite part integrates r(rV+Z) = 0 at every radius.
+            EXPECT_EQ(table(0).value, 0);
+            EXPECT_EQ(table(0).slope, 0);
+            EXPECT_EQ(nc_vloc_fourier_jet(ion, 0, volume).value, 0);
+            for (double g : {1e-9, .3571, 4.213})
+            {
+                // Fourier Poisson equation and its derivative away from G=0.
+                for (auto jet : {table(g), nc_vloc_fourier_jet(ion, g, volume)})
+                {
+                    EXPECT_NEAR(-volume * g * g * jet.value, 4 * pi * z, 1e-13);
+                    EXPECT_NEAR(volume * g * g * g * jet.slope, 8 * pi * z, 1e-13);
+                }
+                EXPECT_EQ(values(g).value, table(g).value);
+                EXPECT_EQ(values(g).slope, 0);
+            }
+            EXPECT_THROW(table(-1), std::invalid_argument);
+        }
+        EXPECT_THROW(LocalFourierTable(ion, 0, false), std::invalid_argument);
+        EXPECT_THROW(nc_vloc_fourier_jet(ion, 1, -1), std::invalid_argument);
+    }
+}
 
 TEST(LocalFourierTable, OperatorMatchesExactJetAndAnalyticGaussianPotential)
 {
