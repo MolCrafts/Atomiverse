@@ -210,7 +210,9 @@ TEST(Remd, RunRefreshesIndependentListsAcrossAcceptedCutoffCrossing)
         },
         &lists);
     EXPECT_THROW((void)driver.replica(0), std::out_of_range);
+    EXPECT_EQ(driver.assignment(), (std::vector<int>{0, 1}));
     driver.run(f, 1);
+    EXPECT_EQ(driver.assignment(), (std::vector<int>{1, 0}));
     ASSERT_EQ(driver.exchange_accepts(), 1);
     ASSERT_GE(cold.n_rebuilds(), 2);
     ASSERT_GE(hot.n_rebuilds(), 2);
@@ -239,6 +241,8 @@ TEST(Remd, RunRefreshesIndependentListsAcrossAcceptedCutoffCrossing)
     driver.run(f, 1);
     EXPECT_EQ(driver.exchange_attempts(), 1);
     EXPECT_NEAR(f.span(kAtom_x)[0], x, 1e-12);
+    EXPECT_EQ(driver.assignment(), (std::vector<int>{1, 0}));
+    EXPECT_NEAR(slot.span(kAtom_fx)[0], fx, 1e-12);
     EXPECT_GT(cold.n_rebuilds(), old_cold);
     EXPECT_GT(hot.n_rebuilds(), old_hot);
 }

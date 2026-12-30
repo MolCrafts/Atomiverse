@@ -88,3 +88,124 @@ def test_replica_frozen_spring(kind, delta):
             if step > 1:
                 _check(v, previous[walker] * np.sqrt(temperature))
             previous[walker] = v / np.sqrt(temperature)
+
+
+def _spring(x, c):
+    # U = c (r - 2)^2, F_A = 2 c (r - 2) (x_B - x_A)/r.
+    d = x[1] - x[0]
+    r = np.linalg.norm(d)
+    a = 2 * c * (r - 2) * d / r
+    return c * (r - 2) ** 2, np.array([a, -a])
+
+
+@pytest.mark.parametrize("kind", ["T", "H"])
+def test_replica_verlet_and_slot_virial(kind):
+    # One unit-mass Verlet drift per round. exp(-dt/tau) rounds to one.
+    dt = 0.001
+    driver = _ladder(kind, dt, 1e20)
+    frame = _dimer()
+    x0 = _vectors(frame, "")
+    voigt = ([0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2])
+    previous = []
+    for step in range(1, 5):
+        driver.run(frame, 1)
+        assert driver.assignment == MAPS[step]
+        current = []
+        for slot, walker in enumerate(MAPS[step]):
+            donor = MAPS[step - 1].index(walker)
+            c = donor + 1 if kind == "H" else 1
+            scale = 1 if kind == "H" else np.sqrt(TEMPERATURES[slot] / TEMPERATURES[donor])
+            state = driver.replica(slot)
+            x = _vectors(state, "")
+            v = _vectors(state, "v")
+            if previous:
+                start, velocity = previous[donor]
+                _check(x, start + dt * (velocity + dt * _spring(start, c)[1] / 2))
+            else:
+                start = x0
+            _check(v, ((x - start) / dt + dt * _spring(x, c)[1] / 2) * scale)
+            energy, force = _spring(x, slot + 1 if kind == "H" else 1)
+            _check(_vectors(state, "f"), force)
+            _check(state.meta["energy"], energy)
+            _check(state.meta["stress"], np.outer(x[0] - x[1], force[0])[voigt])
+            kinetic = np.sum(v * v) / 2
+            _check(state.meta["kinetic"], kinetic)
+            _check(state.meta["stress_kinetic"], (v.T @ v)[voigt])
+            _check(state.meta["thermostat_energy"], 0)
+            _check(state.meta["conserved"], energy + kinetic)
+            current.append((x, v))
+        previous = current
+
+
+@pytest.mark.parametrize("kind", ["T", "H"])
+def test_replica_survives_mutation_continuation_and_deletion(kind):
+    frame = _dimer()
+    driver = _ladder(kind, 0.001, 0.1)
+    driver.run(frame, 1)
+    held = driver.replica(2)
+    energy = held.meta["energy"]
+    original = _vectors(held, "")
+    edit = driver.replica(2)
+    edit["atoms"]["x"] = np.zeros(2)
+    edit["atoms"]["mass"] = np.zeros(2)
+    edit["bonds"]["type_id"] = np.array([3], dtype=np.uint32)
+    edit.meta["energy"] = 42.0
+    fresh = driver.replica(2)
+    np.testing.assert_array_equal(_vectors(fresh, ""), original)
+    np.testing.assert_array_equal(fresh["atoms"]["mass"], [1, 1])
+    np.testing.assert_array_equal(fresh["bonds"]["type_id"], [0])
+    assert fresh.meta["energy"] == energy
+    driver.run(frame, 2)
+    driver.run(frame, 1)
+    other = _ladder(kind, 0.001, 0.1)
+    other.run(_dimer(), 4)
+    assert driver.assignment == other.assignment
+    for name in ("exchange_attempts", "exchange_accepts"):
+        left, right = getattr(driver, name), getattr(other, name)
+        assert (left() == right()) if kind == "H" else (left == right)
+    for slot in range(4):
+        a, b = driver.replica(slot), other.replica(slot)
+        for prefix in ("", "v", "f"):
+            np.testing.assert_array_equal(_vectors(a, prefix), _vectors(b, prefix))
+        for key in ("energy", "kinetic", "thermostat_energy", "conserved", "stress", "stress_kinetic"):
+            np.testing.assert_array_equal(a.meta[key], b.meta[key])
+    frame["atoms"]["x"] = np.zeros(2)
+    with pytest.raises(ValueError, match="unchanged"):
+        driver.run(frame, 1)
+    assert driver.assignment == other.assignment
+    del driver, frame
+    np.testing.assert_array_equal(_vectors(held, ""), original)
+    assert held.meta["energy"] == energy
+
+
+@pytest.mark.parametrize("kind", ["T", "H"])
+def test_replica_in_caller_units(kind):
+    frame = _dimer()
+    frame.meta["units_style"] = "metal"
+    driver = _ladder(kind, 1e-20, 1.0, "metal")
+    source = atv.units.convert(frame, "si")
+    driver.run(source, 1)
+    driver.run(source, 1)
+    state = driver.replica(3)
+    assert state.meta["units_style"] == "si"
+    c = 4 if kind == "H" else 1
+    # 1 eV = 1.602176634e-19 J, 1 angstrom = 1e-10 m.
+    _check(state.meta["energy"], c * 1.602176634e-19)
+    force = np.array([2.0, 4.0, 4.0]) * c / 3 * 1.602176634e-9
+    _check(_vectors(state, "f"), np.array([force, -force]))
+    _check(_vectors(state, ""), _vectors(frame, "") * 1e-10)
+
+
+def test_temperature_new_frame_and_replacement_reset_walker_labels():
+    driver = _ladder("T", 1e-20, 1.0)
+    frame = _dimer()
+    driver.run(frame, 2)
+    assert driver.assignment == MAPS[2]
+    driver.run(_dimer(), 1)
+    assert driver.assignment == MAPS[1]
+    assert driver.exchange_attempts == 2
+    driver.set_evaluator(atv.potentials.bond.Harmonic([2.0], [2.0]))
+    assert driver.assignment == MAPS[0]
+    assert driver.exchange_attempts == 0
+    with pytest.raises(IndexError):
+        driver.replica(1)

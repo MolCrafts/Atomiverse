@@ -1863,6 +1863,19 @@ def _hremd_system():
     )
 
 
+def _exchange_slot(frame, _want, *, hamiltonian):
+    """Freeze the drift so that the receiving slot's forces differentiate the displaced input."""
+    if hamiltonian:
+        ladder = atv.path.HRemd(1, 2, 3.0, [0.2, 0.4], 120.0, 1e-20, 1, 11, 1.0, units="metal")
+    else:
+        ladder = atv.md.Remd([120.0, 180.0], 1e-20, 1, 11, 1.0, units="metal")
+        ladder.set_evaluator(atv.potentials.bond.Harmonic([0, 0.2], [0, 3.0]))
+    ladder.run(frame, 1)
+    slot = ladder.replica(1)
+    frame["atoms"] = slot["atoms"]
+    frame.meta["energy"] = slot.meta["energy"]
+
+
 def _hremd_soft(frame, _want):
     """Follow the displaced walker from the right slot into the left on a guaranteed swap."""
     h = atv.path.HRemd([0.6, 1.0], 120.0, 0.001, 5, 11, 0.1, units="metal")
@@ -2152,6 +2165,8 @@ METHODS = [
     Method("lbfgs", chain, minimize(lambda: atv.minimizer.LBFGS(line_search=atv.minimizer.LineSearchMode.armijo)), frozenset({SIZE}), ("ATV_BUILD_MINIMIZER",)),
     Method("polak-ribiere", chain, minimize(lambda: atv.minimizer.CG(c2=0.25)), frozenset({SIZE}), ("ATV_BUILD_MINIMIZER",)),
     Method("qmmm-opt-electrostatic", _embedded_link, _qmmm_opt_electrostatic, frozenset({FORCE}), ("ATV_BUILD_MINIMIZER", _HF)),
+    Method("remd-slot", _hremd_system, lambda f, w: _exchange_slot(f, w, hamiltonian=False), frozenset({FORCE}), ("ATV_BUILD_MD", "ATV_BUILD_PATH")),
+    Method("hremd-slot", _hremd_system, lambda f, w: _exchange_slot(f, w, hamiltonian=True), frozenset({FORCE}), ("ATV_BUILD_PATH", "ATV_BUILD_MD")),
     Method("hremd-soft", _hremd_system, _hremd_soft, frozenset({FORCE}), ("ATV_BUILD_PATH", "ATV_BUILD_MD", *_PAIRS, "ATV_BUILD_EVALUATE")),
     # force fields
     Method("aim", oxygen_cage, classical(

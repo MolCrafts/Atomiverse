@@ -13,6 +13,7 @@ md.force-field,molecular-dynamics/velocity-verlet
 md.langevin,molecular-dynamics/langevin-schneider-stoll
 md.multiple-steps,molecular-dynamics/rrespa-lammps-run_style-respa
 md.nose-hoover,molecular-dynamics/nosé-hoover-chain-m-chain
+md.remd-slot,sampling/t-remd
 md.replica-exchange,sampling/t-remd
 md.ring-polymer,molecular-dynamics/pimd-skeleton
 md.wall-region,molecular-dynamics/harmonic-sphere-and-infinite-cylinder-walls
@@ -147,6 +148,7 @@ potentials.electrode-slab-hardness,electrodes/thomas-fermi-metallicity
 potentials.electrode-joint-slab,electrodes/dipole-electrode-joint-scf
 gpw.gpw-rpa,dft/periodic-drpa-urpa
 scf.rhf-minao,hartree-fock/hcore-minao-initial-guesses
+path.hremd-slot,sampling/h-remd-λ-ladder
 path.hremd-soft,sampling/h-remd-λ-ladder
 fem.elastic-modes,finite-elements/dynamics-vibration-modes
 scf.uhf-stability,hartree-fock/hf-stability-analysis
