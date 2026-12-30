@@ -90,7 +90,14 @@ struct AxisMoments
 template <bool Gradient>
 struct MultipoleBlock
 {
-    using Entry = std::array<double, Gradient ? 40 : 10>;
+    static constexpr int kOverlap = 0;
+    static constexpr int kDipole = kOverlap + 1;
+    static constexpr int kQuadrupole = kDipole + 3;
+    static constexpr int kMomentCount = kQuadrupole + 6;
+
+    static constexpr int derivative_offset(int moment) { return kMomentCount + 3 * moment; }
+
+    using Entry = std::array<double, Gradient ? derivative_offset(kMomentCount) : kMomentCount>;
     Entry ao[5][5];
 
     void contract(const Gfn2Shell& left, const double A[3], const Gfn2Shell& right, const double B[3], double r2)
@@ -123,7 +130,7 @@ struct MultipoleBlock
                     {
                         const auto& r = powers[lb * lb + j];
                         Entry& dst = cart[i][j];
-                        for (int m = 0; m < 10; ++m)
+                        for (int m = kOverlap; m < kMomentCount; ++m)
                         {
                             const auto& k = powers[m];
                             const double x = axis[0].integral[l[0]][r[0]][k[0]];
@@ -132,9 +139,10 @@ struct MultipoleBlock
                             dst[m] += weight * x * y * z;
                             if constexpr (Gradient)
                             {
-                                dst[10 + 3 * m] += weight * axis[0].slope[l[0]][r[0]][k[0]] * y * z;
-                                dst[11 + 3 * m] += weight * x * axis[1].slope[l[1]][r[1]][k[1]] * z;
-                                dst[12 + 3 * m] += weight * x * y * axis[2].slope[l[2]][r[2]][k[2]];
+                                const int offset = derivative_offset(m);
+                                dst[offset] += weight * axis[0].slope[l[0]][r[0]][k[0]] * y * z;
+                                dst[offset + 1] += weight * x * axis[1].slope[l[1]][r[1]][k[1]] * z;
+                                dst[offset + 2] += weight * x * y * axis[2].slope[l[2]][r[2]][k[2]];
                             }
                         }
                     }

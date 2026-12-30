@@ -802,7 +802,8 @@ void GFN2::Evaluation::integrals()
             const double hij = 0.5 * (selfe[static_cast<std::size_t>(ish)] + selfe[static_cast<std::size_t>(jsh)]) *
                                ((a == b) ? 1.0 : hsc * shpoly);
             const bool has_d = si.l == 2 || sj.l == 2;
-            internal::MultipoleBlock<false> block;
+            using Block = internal::MultipoleBlock<false>;
+            Block block;
             if (has_d)
                 block.contract(si, Ai, sj, Aj, r2);
             for (int u = 0; u < nai; ++u)
@@ -817,9 +818,9 @@ void GFN2::Evaluation::integrals()
                     if (has_d)
                     {
                         const auto& raw = block.ao[u][v];
-                        s = raw[0];
-                        std::copy_n(raw.begin() + 1, 3, dip[ij].begin());
-                        std::copy_n(raw.begin() + 4, 6, quad[ij].begin());
+                        s = raw[Block::kOverlap];
+                        std::copy_n(raw.begin() + Block::kDipole, 3, dip[ij].begin());
+                        std::copy_n(raw.begin() + Block::kQuadrupole, 6, quad[ij].begin());
                     }
                     else
                     {
@@ -1387,7 +1388,8 @@ void GFN2::Evaluation::add_band_gradient()
                     // Differentiate the product directly, including at its zeros.
                     const double dh = level * (kpi * shpj + kpj * shpi) * 0.5 * rr / r2;
                     const bool has_d = si.l == 2 || sj.l == 2;
-                    internal::MultipoleBlock<true> block;
+                    using Block = internal::MultipoleBlock<true>;
+                    Block block;
                     if (has_d)
                         block.contract(si, Ai, sj, Aj, r2);
                     const double dsed_i = -ea.kcn[sa] * kXtbEvInHartree * hs;
@@ -1408,14 +1410,15 @@ void GFN2::Evaluation::add_band_gradient()
                             if (has_d)
                             {
                                 const auto& raw = block.ao[u][v];
-                                sij = raw[0];
-                                std::copy_n(raw.begin() + 1, 3, Dip);
-                                std::copy_n(raw.begin() + 4, 6, Qint);
-                                std::copy_n(raw.begin() + 10, 3, ds);
-                                for (std::ptrdiff_t k = 0; k < 3; ++k)
-                                    std::copy_n(raw.begin() + 13 + 3 * k, 3, dDip[k]);
-                                for (std::ptrdiff_t k = 0; k < 6; ++k)
-                                    std::copy_n(raw.begin() + 22 + 3 * k, 3, dQint[k]);
+                                sij = raw[Block::kOverlap];
+                                std::copy_n(raw.begin() + Block::kDipole, 3, Dip);
+                                std::copy_n(raw.begin() + Block::kQuadrupole, 6, Qint);
+                                std::copy_n(raw.begin() + Block::derivative_offset(Block::kOverlap), 3, ds);
+                                for (int k = 0; k < 3; ++k)
+                                    std::copy_n(raw.begin() + Block::derivative_offset(Block::kDipole + k), 3, dDip[k]);
+                                for (int k = 0; k < 6; ++k)
+                                    std::copy_n(raw.begin() + Block::derivative_offset(Block::kQuadrupole + k), 3,
+                                                dQint[k]);
                             }
                             else
                             {
