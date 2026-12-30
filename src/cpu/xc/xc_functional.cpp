@@ -260,7 +260,7 @@ void pw92_correlation(double rho_a, double rho_b, double& fc, double& vc_a, doub
 // subtraction from the total before applying the opposite-spin factor.
 struct M06Spin
 {
-    double n, x, y, tau, dtau, local, potential;
+    double n, x, z, tau, dtau, local, potential;
     double energy, vrho, vsigma, vtau;
     bool below_bound;
 };
@@ -276,7 +276,8 @@ M06Spin m06_spin(double n, double sigma, double kinetic_density)
     const double n53 = n * root * root;
     const double inv53 = 1 / n53;
     const double x = sigma * inv53 / n;
-    const double y = 2 * tau * inv53;
+    const double uniform = 0.3 * std::pow(6 * units::pi * units::pi, 2.0 / 3);
+    const double z = 2 * (tau * inv53 - uniform);
     const double tau0 = uniform * n53;
     const double w = (tau0 - tau) / (tau0 + tau);
     const auto fit = polynomial<First>(exchange, w);
@@ -295,13 +296,13 @@ M06Spin m06_spin(double n, double sigma, double kinetic_density)
     double ec = 0;
     double radial = 0;
     pw92_G(rs, kPW92_F, ec, radial);
-    const auto h = correlation<First, like>(x, y);
+    const auto h = correlation<First>(like, x, z, 2 * tau * inv53);
     // The Fermi-hole curvature factor D = 1 - tau_W/tau removes
     // the same-spin correlation of a single occupied orbital.
     const double ratio = sigma / (8 * n * tau);
     const double d = 1 - ratio;
     const double local = n * ec;
-    M06Spin s{n, x, y, tau,        2 * inv53, local, ec - rs * radial / 3, ex.energy * fit.value + local * h.value * d,
+    M06Spin s{n, x, z, tau,        2 * inv53, local, ec - rs * radial / 3, ex.energy * fit.value + local * h.value * d,
               0, 0, 0, below_bound};
     if constexpr (First)
     {
@@ -400,7 +401,7 @@ void m06_batch(const electronic::XcBatch& in, electronic::XcOutput& out)
         double polar = 0;
         const auto channels = pw92_epsilon(rs, spin, ec, radial, polar);
         const double opposite = m06_opposite(rs, spin, channels, ec, a, b);
-        const auto h = internal::m062x::correlation<First, internal::m062x::unlike>(a.x + b.x, a.y + b.y);
+        const auto h = internal::m062x::correlation<First>(internal::m062x::unlike, a.x + b.x, a.z + b.z);
         out.energy_density[i] = (a.energy + b.energy + opposite * h.value) * (total / n);
         if constexpr (First)
         {
