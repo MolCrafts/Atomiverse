@@ -1,7 +1,7 @@
 /// @file cpu/scf/ccsd.cpp
 /// @brief Closed-shell coupled-cluster amplitudes in spin-orbital form.
 ///
-/// The amplitudes come from the spatial cycle of `CCSD` or `CC2`. EOM-EE needs
+/// The amplitudes come from the spatial cycle of `CCSD` or `CC2`. EOM-CC2 needs
 /// them, and the antisymmetrized integrals ⟨pq||rs⟩, over spin orbitals.
 
 #include "atomiverse/cpu/scf/internal/ccsd_pack.h"

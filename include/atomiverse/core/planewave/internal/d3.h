@@ -203,18 +203,14 @@ ATV_D3_HD inline Term pair(D3Damping damping, double squared, double radius, dou
 /// @param first Squared edge ij [Bohr²].
 /// @param second Squared edge ik [Bohr²].
 /// @param third Squared edge jk [Bohr²].
-/// @param radius_product R0_ij R0_ik R0_jk [Bohr³].
+/// @param power Dimensionless damping power (s_r,3 R̄0/r̄)^α.
 /// @return f·A and ∂(f·A)/∂edge² for each edge.
-ATV_D3_HD inline Term triangle(double first, double second, double third, double radius_product)
+ATV_D3_HD inline Term triangle_with_power(double first, double second, double third, double power)
 {
     using P = AtmDamping;
     constexpr double angular = 3.0 / 8.0;
     const double product = first * second * third;
     const double scale = 1 / (product * std::sqrt(product));
-    // ratio = (s_r,3 R̄0/r̄)⁶; power = ratio^(α/6).
-    const double ratio = cube(P::radius_scale * P::radius_scale) * radius_product * radius_product / product;
-    static_assert(P::alpha == 16, "power below is ratio^(8/3)");
-    const double power = ratio * ratio * std::cbrt(ratio * ratio);
     const double damping = 1 / (1 + 6 * power);
     const double edges[] = {first, second, third};
     const double opposite[] = {second + third - first, first + third - second, first + second - third};
@@ -231,6 +227,23 @@ ATV_D3_HD inline Term triangle(double first, double second, double third, double
                                    angle * ((P::alpha / 6) * (1 - damping) - 1.5) / edges[axis]);
     }
     return result;
+}
+
+/// @brief ATM term for images whose radii are known before their separations.
+/// @param first Squared edge ij [Bohr²].
+/// @param second Squared edge ik [Bohr²].
+/// @param third Squared edge jk [Bohr²].
+/// @param radius_product R0_ij R0_ik R0_jk [Bohr³].
+/// @return Energy per unit C9 and its derivatives in the three squared edges.
+ATV_D3_HD inline Term triangle(double first, double second, double third, double radius_product)
+{
+    using P = AtmDamping;
+    const double product = first * second * third;
+    // ratio = (s_r,3 R̄0/r̄)⁶; power = ratio^(α/6).
+    const double ratio = cube(P::radius_scale * P::radius_scale) * radius_product * radius_product / product;
+    static_assert(P::alpha == 16, "power below is ratio^(8/3)");
+    const double power = ratio * ratio * std::cbrt(ratio * ratio);
+    return triangle_with_power(first, second, third, power);
 }
 
 } // namespace ATV::pw::internal::d3

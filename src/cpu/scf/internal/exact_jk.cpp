@@ -756,6 +756,44 @@ void ExactJK::unpack_coulomb_cache_row(std::size_t pair, double* ao) const
     }
 }
 
+ExactJK::CoulombStep::CoulombStep(const IntegralView& ints, double memory_mb, double threshold)
+{
+    engine_.prepare(ints, memory_mb, false, 0., threshold);
+    engine_.reserve_contraction(1, 0);
+    const auto nao = static_cast<std::size_t>(ints.n_basis);
+    j_.resize({nao, nao});
+    if (engine_.cached())
+        return;
+
+    j_.fill(0.);
+    previous_.resize(j_.shape());
+    previous_.fill(0.);
+    delta_.resize(j_.shape());
+    increment_.resize(j_.shape());
+    RysProducts::reserve_scratch(engine_.pairs_);
+}
+
+const RealMatrix& ExactJK::CoulombStep::step(const RealMatrix& density)
+{
+    if (density.shape() != j_.shape())
+        throw std::invalid_argument("Coulomb density dimension mismatch");
+    if (engine_.cached())
+    {
+        const JKRequest request{&density, &j_, nullptr};
+        engine_.compute({&request, 1});
+        return j_;
+    }
+
+    for (std::size_t i = 0; i < density.size(); ++i)
+        delta_.data()[i] = density.data()[i] - previous_.data()[i];
+    const JKRequest request{&delta_, &increment_, nullptr};
+    engine_.compute({&request, 1});
+    std::copy_n(density.data(), density.size(), previous_.data());
+    for (std::size_t i = 0; i < j_.size(); ++i)
+        j_.data()[i] += increment_.data()[i];
+    return j_;
+}
+
 void ExactJK::reserve_contraction(std::size_t nj, std::size_t nk)
 {
     if (!prepared())
