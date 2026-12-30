@@ -3,6 +3,7 @@
 
 #include "atomiverse/cpu/potentials/angle.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
+#include <span>
 #include <string>
 #include <vector>
 
@@ -31,6 +32,9 @@ class AngleCosinePeriodic final : public Angle
     /// @brief Identify the component.
     /// @return Style name.
     [[nodiscard]] std::string name() const override { return "cosine_periodic_angle"; }
+    /// @brief Declare ghost inputs and reverse force contributions.
+    /// @return Positions, tags and forces for the resolved angle endpoints.
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override { return base_fields::kEngine; }
     /// @brief Reserve tuples and force buffers.
     /// @param ctx Build context.
     void build(const BuildContext& ctx) override;

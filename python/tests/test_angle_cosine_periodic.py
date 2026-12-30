@@ -5,7 +5,7 @@ from pathlib import Path
 import molpy
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
@@ -32,8 +32,8 @@ _CASES.append(pytest.param(-1, [*_SKEW, (1.25, 1.75, 9.25)], [(5.0, 1, 3), (2.7,
 
 
 @pytest.mark.parametrize("index,xyz,coeff", _CASES)
-@pytest.mark.parametrize("driver", [atv.Evaluate, atv.md.MD])
-def test_run_periodic_angle(index, xyz, coeff, driver):
+@pytest.mark.parametrize("md", [False, pytest.param(True, marks=needs("ATV_BUILD_MD"))])
+def test_run_periodic_angle(index, xyz, coeff, md):
     frame = molpy.Frame()
     frame.box = molpy.Box.cube(10.0)
     frame.meta["units_style"] = "lj"
@@ -50,12 +50,12 @@ def test_run_periodic_angle(index, xyz, coeff, driver):
     angles.insert("type_id", types)
     frame["angles"] = angles
 
-    run = driver(device="cpu", units="lj")
+    run = (atv.md.MD if md else atv.Evaluate)(device="cpu", units="lj")
     if len(coeff) == 2:
         run.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
         run.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5, energy_shift=True))
     run.set_evaluator(atv.potentials.angle.CosinePeriodic(*zip(*coeff, strict=True)))
-    if driver is atv.md.MD:
+    if md:
         run.set_integrator(atv.md.integrator.VelocityVerlet(1e-5))
         run.run(frame, 0)
     else:

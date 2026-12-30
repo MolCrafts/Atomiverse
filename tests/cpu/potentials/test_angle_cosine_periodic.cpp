@@ -30,6 +30,16 @@ struct AngleCosinePeriodic : testing::Test
     }
 };
 
+TEST_F(AngleCosinePeriodic, DeclareGhostsCoversResolvedEndpoints)
+{
+    const Bend angle({5}, {-1}, {3});
+    GhostContract expected;
+    expected.declare(base_fields::kEngine);
+    GhostContract actual;
+    actual.declare(angle.declare_ghosts());
+    EXPECT_EQ(actual, expected);
+}
+
 TEST_F(AngleCosinePeriodic, LaunchMatchesWrappedSeventhHarmonic)
 {
     // LAMMPS 22 Jul 2025 Update 4, lj, periodic cube 10, zero 3.5, cosine/periodic 5 -1 7,
