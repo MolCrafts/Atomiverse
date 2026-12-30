@@ -953,7 +953,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         // worst-band test above, including every virtual band.
         if (check_trial)
         {
-            const bool improved = (warm || idavid > 0) && trial_improved(residual_norm2_, occupations, initial_block2);
+            const bool improved = trial_improved(residual_norm2_, occupations, initial_block2);
             // A first density has no filling yet. Carry its corrected
             // Ritz vectors into the next sweep. For smeared trials add
             // one ordered QR step after the weighted orbital residual
