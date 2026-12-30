@@ -69,7 +69,7 @@ ATV_PERF_CASE(s, {"component.angle.mwlc-cpu", Backend::cpu, Scope::kernel, "Melt
 // 46,656 atoms at density 0.8, 23,328 periodic bends alternating (5,+1,3) and (2.7,-1,4), shifted LJ 2.5, skin 0.3.
 // Component 0.154390 s vs Bond 0.32485 s (thermo 1, dt 1e-5, run 600 twice).
 // Equilibrated snapshot, same size and coefficients, including neighbor setup, best of five warmed calls.
-// Python Evaluate.run(frame) 15.34 ms vs run 0 pre yes post no 59.92 ms.
+// Python Evaluate.run(frame) 22.28 ms vs run 0 pre yes post no 73.42 ms.
 ATV_PERF_CASE(
     s, {"component.angle.cosine-periodic-cpu", Backend::cpu, Scope::kernel, "Periodic cosine bending", {"default"}})
 {
