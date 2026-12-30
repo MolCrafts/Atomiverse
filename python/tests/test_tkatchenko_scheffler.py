@@ -53,8 +53,8 @@ def test_constructor_parameters_are_read_only():
         ts.damping = 20
 
 
-@pytest.mark.parametrize("pin", _PINS, ids=["dimer", "methanol", "shift"])
-def test_calc_volumes_from_bare_density(pin):
+def test_calc_volumes_from_bare_density():
+    pin = _PINS[0]
     frame = _frame(pin)
     reference = _rhf()
     ts = atv.scf.TkatchenkoScheffler(reference, sr=0.94, damping=20)

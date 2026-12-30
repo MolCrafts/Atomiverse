@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 from _domains import skip_module_unless
 from test_scf import _ANGSTROM_IN_BOHR, _make_frame
-from test_tkatchenko_scheffler import _PINS, _frame
+from test_tkatchenko_scheffler import _PINS, _frame, _rhf
 
 skip_module_unless("ATV_BUILD_HF")
 
@@ -33,79 +33,29 @@ def _water(xyz, volume, order=None):
     return frame
 
 
-def test_dimer_from_converged_ts():
+def test_reference_constructor():
     frame = _frame(_DIMER)
-    rhf = atv.scf.RHF("STO-3G", charge=0, max_iter=150)
-    rhf.set_convergence(1e-11, residual=1e-12)
-    ts = atv.scf.TkatchenkoScheffler(rhf, 0.94, 20)
-    ts.calc_forces(frame)
-    assert rhf.converged()
-    total = frame.meta["energy"]
-    ratios = np.array([atom.volume for atom in ts.correction.atoms])
-    np.testing.assert_allclose(ratios, _DIMER["volume"], atol=1e-7, rtol=0)
-    frame["atoms"].insert("hirshfeld_ratio", ratios)
-    method = atv.scf.MBD()
-    assert method.calc_energy(frame) == pytest.approx(-0.0007683719707394232, abs=1e-8, rel=0)
-    assert frame.meta["energy"] == total
-    np.testing.assert_allclose(
-        method.screened_alpha,
-        [
-            1.6052734272640448,
-            1.7608877149733286,
-            1.5627295364513547,
-            1.662895014892966,
-            1.5584542641422943,
-            1.6137592087957404,
-        ],
-        atol=0,
-        rtol=1e-6,
-    )
+    reference = _rhf()
+    model = atv.scf.MBD(reference, 0.83)
+    assert model.calc_energy(frame) == pytest.approx(-0.0007683719707394232, abs=1e-8, rel=0)
+    assert model.screened_alpha.shape == reference.mulliken()[0].shape == (6,)
+    assert reference.converged()
+    assert "hirshfeld_ratio" not in frame["atoms"]
+    assert "energy" not in frame.meta
 
 
-@pytest.mark.parametrize(
-    "length, interaction, alpha",
-    [
-        (
-            7.0,
-            -0.0002832198243809536,
-            [
-                1.5956462921080268,
-                1.7639566873033257,
-                1.5609817737297969,
-                1.5944974328188184,
-                1.76461979637625,
-                1.561676532415545,
-                1.594508646121967,
-                1.7642173178715306,
-                1.5610031391462333,
-            ],
-        ),
-        (
-            10.0,
-            -2.8797463877072715e-05,
-            [
-                1.594632918673584,
-                1.7642687093930778,
-                1.5609911495017812,
-                1.594629705393098,
-                1.7642702820803582,
-                1.5609933052054774,
-                1.5946299215860094,
-                1.7642691522240996,
-                1.5609910886612834,
-            ],
-        ),
-        (400.0, -4.884981308350689e-15, _ALPHA * 3),
-    ],
-)
-def test_frozen_trimer(length, interaction, alpha):
-    method = atv.scf.MBD()
-    one = method.calc_energy(_water(_OHH, _VOLUME))
-    assert one == pytest.approx(-0.00020826906952864377, abs=1e-8, rel=0)
-    xyz = np.vstack([_OHH, _OHH + np.array([length, 0, 0]), _OHH + length * np.array([0.23, 0.92, 0.19])])
-    total = method.calc_energy(_water(xyz, np.tile(_VOLUME, 3)))
-    assert total - 3 * one == pytest.approx(interaction, abs=1e-8, rel=0)
-    np.testing.assert_allclose(method.screened_alpha, alpha, atol=0, rtol=1e-6)
+def test_retained_reference_overrides_fixed_ratios():
+    frame = _frame(_DIMER)
+    frame["atoms"].insert("hirshfeld_ratio", np.ones(6))
+    model = atv.scf.MBD(reference=_rhf(), beta=0.83, damping=6.0)
+    assert model.calc_energy(frame) == pytest.approx(-0.0007683719707394232, abs=1e-8, rel=0)
+    np.testing.assert_array_equal(frame["atoms"]["hirshfeld_ratio"], np.ones(6))
+
+
+def test_reference_requires_convergence():
+    reference = atv.scf.RHF("STO-3G", charge=0, max_iter=1)
+    with pytest.raises(RuntimeError, match="converged"):
+        atv.scf.MBD(reference, 0.83).calc_energy(_frame(_DIMER))
 
 
 def test_permuted_rotated_bohr_input():

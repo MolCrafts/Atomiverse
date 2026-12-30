@@ -306,22 +306,18 @@ for scaled atomic parameters and `correction().fixed_forces` for the pair forces
 (Ha/Bohr). The CUDA response requires a stable RHF solution. It stops at a relative residual of 1e-12 and throws if it fails to converge within 400 iterations. The AO integral storage grows as the
 fourth power of the AO count. Point charges and periodic boxes are unsupported.
 
-## Molecular MBD@rsSCS at fixed volumes
+## Molecular MBD@rsSCS
 
-Use `atv.scf.MBD` for the many-body dispersion energy of an isolated
-molecule or cluster. Supply one positive finite Hirshfeld ratio
-$V_i/V_i^{\rm free}$ per atom as a float64 column in Frame order.
-Use distinct positions, no box and atomic numbers 1 through 102.
-The result is a correction in Hartree. The call leaves the Frame unchanged
-and reports no forces, stress or density response.
+Use `atv.scf.MBD` for the dispersion energy of an isolated molecule or
+cluster with distinct positions and no box. The result is a correction
+in Hartree. The call leaves the Frame unchanged and reports no forces,
+stress or density response.
 
-This example uses a converged RHF density to obtain H₂ volumes. Only the
-ratios pass to MBD. For isolated H, C and O molecules, `ts.calc_volumes(frame)`
-solves vacuum RHF/STO-3G and integrates the signed grid once. It returns
-dimensionless ratios in Frame order and writes the bare RHF energy in Frame
-units. TS damping parameters do not enter this integral. The call leaves
-`ts.correction` unchanged and avoids the moving-grid derivatives and coupled
-RHF response needed for forces. Add MBD to the bare RHF energy in Hartree.
+For H, C and O, `MBD(rhf, beta)` retains a vacuum RHF/STO-3G reference.
+Each call solves RHF on the supplied geometry and integrates the converged
+density on the same signed grid as `TkatchenkoScheffler.calc_volumes`.
+It ignores any volume column. Add the correction to the bare RHF energy
+as in this H₂ example.
 
 ```python
 import atomiverse as atv
@@ -341,16 +337,28 @@ frame["atoms"] = atoms
 
 rhf = atv.scf.RHF("STO-3G", charge=0, max_iter=150)
 rhf.set_convergence(1e-11, residual=1e-12)
-ts = atv.scf.TkatchenkoScheffler(rhf, sr=0.94, damping=20)
-ratios = ts.calc_volumes(frame)
-assert rhf.converged()
-frame["atoms"].insert("hirshfeld_ratio", ratios)
-
-mbd = atv.scf.MBD(beta=0.83, damping=6.0)
+mbd = atv.scf.MBD(rhf, 0.83)
 dispersion = mbd.calc_energy(frame)
+assert rhf.converged()
 print(dispersion, rhf.energy() + dispersion)  # Ha
 print(mbd.screened_alpha)  # Bohr³ in Frame order
 ```
+
+For fixed volumes, use `atv.scf.MBD(beta=0.83, damping=6.0)` with atomic
+numbers 1 through 102. Supply one positive finite dimensionless ratio
+$V_i/V_i^{\rm free}$ per atom in the float64 column `atoms.hirshfeld_ratio`.
+For example, to freeze the H₂ volumes from the preceding calculation,
+
+```python
+ts = atv.scf.TkatchenkoScheffler(rhf, sr=0.94, damping=20)
+frame["atoms"].insert("hirshfeld_ratio", ts.calc_volumes(frame))
+print(atv.scf.MBD().calc_energy(frame))  # Ha
+```
+
+The separate `ts.calc_volumes(frame)` call writes the bare RHF energy
+in Frame units and leaves `ts.correction` unchanged. TS damping parameters
+do not enter the integral. Both routes avoid the moving-grid derivatives
+and coupled RHF response needed for forces.
 
 The default damping follows the PBE convention even for ratios obtained
 from RHF. The read-only `screened_alpha` property returns a copy from the

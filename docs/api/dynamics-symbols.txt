@@ -83,6 +83,8 @@
 ::: ATV::cpu::md::FixOscillatingEfield
 ::: ATV::cpu::kAtomBodyId
 ::: ATV::cpu::kAtomGroupMask
+::: ATV::cpu::kAtomHirshfeldRatio
+::: ATV::cpu::kHirshfeldRatioColumn
 ::: ATV::cpu::kAtomInducedDipole
 ::: ATV::cpu::kInducedDipoleColumn
 ::: ATV::cpu::md::FixSmdCvel

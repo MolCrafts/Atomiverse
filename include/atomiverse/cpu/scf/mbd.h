@@ -7,7 +7,9 @@
 
 namespace ATV::cpu::scf
 {
-/// @brief Isolated many-body dispersion with range-separated self-consistent screening at fixed volumes.
+class RHF;
+
+/// @brief Isolated many-body dispersion with range-separated self-consistent screening.
 class MBD
 {
   public:
@@ -16,13 +18,20 @@ class MBD
     /// @param damping Positive dimensionless steepness.
     explicit MBD(double beta = 0.83, double damping = 6.0);
 
+    /// @brief Integrate Hirshfeld ratios from a fresh reference density on each call.
+    /// @param reference Vacuum STO-3G RHF for H, C and O. Must outlive this object.
+    /// @param beta Positive dimensionless range scale.
+    /// @param damping Positive dimensionless steepness.
+    explicit MBD(RHF& reference, double beta = 0.83, double damping = 6.0);
+
     /// @return Dimensionless range scale.
     [[nodiscard]] double beta() const { return beta_; }
     /// @return Dimensionless Fermi steepness.
     [[nodiscard]] double damping() const { return damping_; }
 
-    /// @brief Evaluate the dispersion correction without a density calculation.
-    /// @param frame Unboxed local atoms with atomic numbers, positions [Å] and positive kAtomHirshfeldRatio.
+    /// @brief Evaluate the dispersion correction alone, leaving the Frame unchanged.
+    /// @param frame Unboxed local atoms with atomic numbers, positions [Å] in electronic units.
+    /// Without a reference, supply positive kAtomHirshfeldRatio values. A reference overrides this column.
     /// @return Dispersion energy [Ha].
     double calc_energy(const Frame& frame);
 
@@ -31,6 +40,7 @@ class MBD
     [[nodiscard]] const std::vector<double>& screened_alpha() const { return screened_alpha_; }
 
   private:
+    RHF* reference_ = nullptr;
     double beta_;
     double damping_;
     std::vector<double> screened_alpha_;

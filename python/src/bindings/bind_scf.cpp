@@ -826,7 +826,6 @@ void bind_scf(nb::module_& m)
             "frame.meta['energy_electronic'] in Frame units (eV for electronic). "
             "An unconverged reference raises RuntimeError and leaves both values unchanged.");
 
-    bind_mbd(m);
     using ATV::cpu::scf::D4;
     nb::class_<D4>(m, "D4",
                    "Isolated D4 with BJ damping. Requires distinct atomic positions. "
@@ -2363,6 +2362,7 @@ void bind_scf(nb::module_& m)
         "WB97X selects the original range-separated hybrid for energies and analytic forces. "
         "WB97M omits VV10 unless set_vv10(True) selects the complete wB97M-V.");
     bind_vv10(rks);
+    bind_mbd<MethodHandle<RHF>>(m);
     bind_tkatchenko_scheffler<MethodHandle<RHF>>(m);
     bind_xdm<MethodHandle<RKS>>(m);
     rks.def(

@@ -27,6 +27,7 @@
 #include "atomiverse/cpu/scf/dmet.h"
 #include "atomiverse/cpu/scf/g0w0.h"
 #include "atomiverse/cpu/scf/gf2.h"
+#include "atomiverse/cpu/scf/mbd.h"
 #include "atomiverse/cpu/scf/methods.h"
 #include "atomiverse/cpu/scf/response.h"
 #include "atomiverse/cpu/scf/tdhf.h"
@@ -43,6 +44,25 @@ using cpu::Frame;
 using cpu::xc::XCType;
 
 Frame waters(int count) { return water_chain::make(count); }
+
+Frame methanols(int count)
+{
+    constexpr int numbers[]{6, 8, 1, 1, 1, 1};
+    constexpr double mass[]{12.011, 15.999, 1.008, 1.008, 1.008, 1.008};
+    constexpr double xyz[][3] = {{.02, .18, .1},       {2.61, .53, .48},   {-.84, 1.89, -.25},
+                                 {-.38, -1.16, -1.51}, {-.93, -.36, 1.84}, {3.38, -1.1, .72}};
+    Frame frame(6 * count);
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        const int atom = i % 6;
+        frame.span(kAtom_atomic_number)[i] = numbers[atom];
+        frame.span(kAtom_mass)[i] = mass[atom];
+        frame.span(kAtom_x)[i] = xyz[atom][0] * units::kBohrInAngstrom;
+        frame.span(kAtom_y)[i] = xyz[atom][1] * units::kBohrInAngstrom;
+        frame.span(kAtom_z)[i] = (xyz[atom][2] + 9.0 * (i / 6)) * units::kBohrInAngstrom;
+    }
+    return frame;
+}
 
 /// Alternating 1.4 and 2.8 bohr bonds. Each consecutive triple forms a fragment.
 Frame hydrogen_chain(int count)
@@ -262,6 +282,51 @@ void measure(Session& s, auto molecule, int size, auto call, void (*check)(Sessi
         measure(s, MOLECULE, SIZE, [](Frame& frame)->double __VA_ARGS__);                                              \
     }                                                                                                                  \
     static_assert(true)
+
+double mbd_energy(MBD model, const Frame& frame)
+{
+    const double value = model.calc_energy(frame);
+    if (!std::isfinite(value) || value >= 0 ||
+        model.screened_alpha().size() != static_cast<std::size_t>(frame.nlocal()))
+        throw std::runtime_error("Invalid MBD result");
+    for (double alpha : model.screened_alpha())
+    {
+        if (!std::isfinite(alpha) || alpha <= 0)
+            throw std::runtime_error("Invalid MBD polarizability");
+    }
+    return value;
+}
+
+ATV_CALL("mbd", waters, 420, {
+    frame.box = {};
+    frame.block("atoms").insert(cpu::kAtomHirshfeldRatio.key, cpu::kHirshfeldRatioColumn);
+    const auto ratios = frame.span(cpu::kAtomHirshfeldRatio);
+    // The first OHH of the molecular TS dimer, fixed for each monomer.
+    constexpr double volume[]{.28265308500306546, .38946966823297374, .3441629368290025};
+    for (int i = 0; i < frame.nlocal(); ++i)
+        ratios[i] = volume[i % 3];
+    return mbd_energy(MBD{}, frame);
+});
+
+ATV_PERF_CASE(
+    s, {"scf.mbd-density-cpu", Backend::cpu, Scope::warm_e2e, "RHF/STO-3G density and MBD@rsSCS on methanol", {"pbe"}})
+{
+    measure(
+        s, methanols, 15,
+        [&](Frame& frame) {
+            RHF hf{BasisSet::STO3G, 0, 1e-11, 150};
+            hf.set_convergence(1e-11, 1e-12);
+            if (s.threads() > 0)
+                hf.set_threads(s.threads());
+            return mbd_energy(MBD{hf}, frame);
+        },
+        [](Session& session, int count, double value) {
+            if (count == 4)
+                session.check_oracle(
+                    "dispersion", value, -0.0065021312271618115, 1e-8, 0, "Ha",
+                    "PySCF 2.15.1 RHF/STO-3G level 3, HORTON 2.3.5 neutral tables, libMBD 0.16.0 rsSCS");
+        });
+}
 
 // Hartree-Fock and its options
 ATV_CALL("hf-damping", waters, 16, {
