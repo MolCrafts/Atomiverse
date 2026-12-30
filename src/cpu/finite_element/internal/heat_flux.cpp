@@ -4,7 +4,6 @@
 #include <array>
 #include <cmath>
 #include <limits>
-#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -21,7 +20,7 @@ struct BoundaryLoad
 {
     Corners corners;
     int row;
-    std::optional<double> power = std::nullopt;
+    double power = 0;
 };
 
 double affine_area(const Face& face, std::span<const Vec3> reference, std::span<const Vec3> position, bool triangle)
@@ -61,8 +60,10 @@ double affine_area(const Face& face, std::span<const Vec3> reference, std::span<
         for (int d = 0; d < 3; ++d)
         {
             if (!std::isfinite(error[d]) || std::abs(error[d]) > tolerance[d])
+            {
                 throw std::invalid_argument(
                     "heat_flux needs affine triangles or parallelograms with midside nodes at edge midpoints");
+            }
         }
     }
     return area;
@@ -121,26 +122,27 @@ void add_heat_flux(const Frame& frame, const Element& element, std::span<double>
         throw std::invalid_argument("remove duplicate faces from heat_flux");
 
     for_each_element(frame, element, [&](int e, std::span<const int>, std::span<const Vec3> position) {
-        for (const auto& face : table)
+        for (int f = 0; f < static_cast<int>(table.size()); ++f)
         {
-            const auto corners = key(e, face);
+            const auto corners = key(e, table[f]);
             const auto it = std::ranges::lower_bound(requested, corners, {}, &BoundaryLoad::corners);
             if (it == requested.end() || it->corners != corners)
                 continue;
-            if (it->power)
+            // The requested element and face are guaranteed to be visited.
+            // Any other match for these corners makes the face interior.
+            if (e != elements[it->row] || f != faces[it->row])
                 throw std::invalid_argument("heat_flux requires exterior faces with exactly one incident element");
-            it->power = flux[it->row] * affine_area(face, element.nodes(), position, triangle);
-            if (!std::isfinite(*it->power))
+            it->power = flux[it->row] * affine_area(table[f], element.nodes(), position, triangle);
+            if (!std::isfinite(it->power))
                 throw std::invalid_argument("heat_flux needs finite power on each face");
         }
     });
 
-    // Every request names a visited face. Use the original local order for
-    // the integral of N_i, including zero and negative quadratic shares.
+    // Integrate in local order, including zero and negative quadratic shares.
     for (const auto& item : requested)
     {
         for (const auto& [node, share] : table[faces[item.row]])
-            load[cells(elements[item.row], node)] += *item.power * share;
+            load[cells(elements[item.row], node)] += item.power * share;
     }
 }
 
