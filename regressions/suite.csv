@@ -419,3 +419,4 @@ potentials.hybrid-bonded,force-fields/hybrid-bonded-styles
 scf.gks-multicollinear-pbe,dft/molecular-dft-u-δscf-dft-gks
 semiempirical.dftb2-fermi-periodic,semiempirical/multi-k-periodic-dftb2
 potentials.angle-cross,force-fields/stretch-stretch-and-stretch-bend-angle-cross
+potentials.bond-nonlinear,force-fields/nonlinear-bond

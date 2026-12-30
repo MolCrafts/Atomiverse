@@ -2935,6 +2935,7 @@ METHODS = [
         [[], []], 128, [.8, .73], [1.2, 1.4], [2.7, 2.9], spline=True),
     ), frozenset({FORCE, STRESS}), (_FF,)),
     Method("bond-mm3", chain, classical(None, lambda: atv.potentials.bond.MM3([2.0, 3.5], [1.5, 1.6])), _ISOLATED, (_FF,)),
+    Method("bond-nonlinear", chain, classical(None, lambda: atv.potentials.bond.Nonlinear([2.0, 3.5], [1.5, 1.6], [1.5, 1.75])), _ISOLATED, (_FF,)),
     Method("bond-squared-distance", chain, classical(None, lambda: atv.potentials.bond.SquaredDistance([0.0, 2.0], [0.0, 1.53])), _ISOLATED, (_FF,)),
     Method("bond-table-spline", lambda: replace(
         chain(), cell=np.diag([12., 13., 14.]), xyz=chain().xyz + 2,

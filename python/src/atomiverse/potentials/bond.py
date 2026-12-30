@@ -36,6 +36,9 @@ Morse = _cpp.BondMorse
 #: Axial stretch per raw type, with carbon (n, m, r0) or custom (K, r0) rows.
 NanotubeStretch = _cpp.BondNanotubeStretch
 
+#: Nonlinear spring with energy scale epsilon and lengths r0 and lambda_ per type.
+Nonlinear = _cpp.BondNonlinear
+
 #: Harmonic in squared distance, K(r² − r₀²)², with any quarter factor included in K.
 SquaredDistance = _cpp.BondSquaredDistance
 
@@ -53,6 +56,7 @@ __all__ = [
     "HarmonicShift",
     "Morse",
     "NanotubeStretch",
+    "Nonlinear",
     "SquaredDistance",
     "Table",
 ]

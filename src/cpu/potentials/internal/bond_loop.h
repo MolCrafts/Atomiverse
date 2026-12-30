@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <optional>
+#include <type_traits>
 #include <utility>
 
 namespace ATV::cpu::internal
@@ -13,8 +14,10 @@ namespace ATV::cpu::internal
 // Each owned tuple contributes once. The radial law takes (type, r²) and
 // returns (energy, force multiplier on the minimum-image displacement).
 // An inactive bond returns nullopt and stays in the cache for the next step.
-template <class RadialLaw>
-void bond_loop(const LaunchContext& ctx, const md::BondedTuples& cache, RadialLaw evaluate)
+// A batch kernel can consume a prefix of each chunk and return the first
+// remaining tuple. The scalar law handles the rest, including partial batches.
+template <class RadialLaw, class Batches>
+void bond_loop(const LaunchContext& ctx, const md::BondedTuples& cache, RadialLaw evaluate, const Batches& batches)
 {
     if (cache.flat.empty())
         return;
@@ -46,6 +49,8 @@ void bond_loop(const LaunchContext& ctx, const md::BondedTuples& cache, RadialLa
         [&](int chunk, int begin, int end, md::ForceRows rows) {
             double energy = 0;
             md::Voigt6 virial;
+            if constexpr (!std::is_same_v<Batches, std::nullptr_t>)
+                begin = batches(tuples, x, y, z, begin, end, rows, energy, virial);
             for (std::ptrdiff_t t = begin; t < end; ++t)
             {
                 const int i = tuples[3 * t];
@@ -64,6 +69,8 @@ void bond_loop(const LaunchContext& ctx, const md::BondedTuples& cache, RadialLa
                     continue;
                 const auto [value, scale] = *result;
                 energy += value;
+                if (scale == 0) // A rejected geometry must not multiply zero by nonfinite displacements.
+                    continue;
                 const double fx = scale * dx;
                 const double fy = scale * dy;
                 const double fz = scale * dz;

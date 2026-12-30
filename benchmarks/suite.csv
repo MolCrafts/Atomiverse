@@ -418,3 +418,4 @@ md.hybrid-bonded-evaluate,force-fields/hybrid-bonded-styles,LAMMPS,--size 250000
 scf.gks-multicollinear-pbe,dft/molecular-dft-u-δscf-dft-gks,PySCF,--threads 24 --size 1
 semiempirical.dftb2-fermi-periodic,semiempirical/multi-k-periodic-dftb2,DFTB+,--threads 1 --size 6
 component.angle.cross,force-fields/stretch-stretch-and-stretch-bend-angle-cross,LAMMPS,--size 37 --threads 1 --steps 200
+md.bond-nonlinear,force-fields/nonlinear-bond,LAMMPS,--size 37 --steps 500 --threads 1

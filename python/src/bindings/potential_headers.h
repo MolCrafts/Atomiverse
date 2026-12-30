@@ -38,6 +38,7 @@
 #include "atomiverse/cpu/potentials/bond_morse.h"
 #include "atomiverse/cpu/potentials/bond_squared_distance.h"
 #include "atomiverse/cpu/potentials/bond_nanotube_stretch.h"
+#include "atomiverse/cpu/potentials/bond_nonlinear.h"
 #include "atomiverse/cpu/potentials/bond_table.h"
 #include "atomiverse/cpu/potentials/dihedral_charmm.h"
 #include "atomiverse/cpu/potentials/dihedral_cosine_shift_exp.h"

@@ -5044,6 +5044,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `bond.SquaredDistance(K, r0)` | Harmonic in squared distance, `K(r² − r₀²)²`. Supply one coefficient [energy/length⁴] and one equilibrium length per bond type. |
 | `set_evaluator` | [`bond.MM3(K, r0)`](#mm3-bond-stretching) | Anharmonic stretch with per-type stiffness [energy/length²] and equilibrium distance [length]. Requires a physical length scale. |
 | `set_evaluator` | `bond.Morse(D0, alpha, r0)` | Unshifted Morse bond `D0 (1 − exp(−alpha (r − r0)))²`. Supply one positive, finite value per type for each parameter in run units of energy, inverse length and length, respectively. |
+| `set_evaluator` | [`bond.Nonlinear(epsilon, r0, lambda_)`](#nonlinear-bonds) | Nonlinear spring with an energy scale, equilibrium length and extension limit per type. |
 | `set_evaluator` | `bond.Table(radii, energies, forces, points, fp=[], interpolation="linear")` | Independent linear or cubic spline lookup of bond energy and radial force. |
 | `set_evaluator` | `dihedral.Quadratic(K, phi0)` | Signed quadratic torsion with per-type targets in radians. |
 | `set_evaluator` | `dihedral.Spherical(terms)` | Products coupling a torsion to both bends. One sequence of `dihedral.SphericalTerm` per type. |
@@ -7751,6 +7752,59 @@ driver.set_evaluator(bond)
 driver.run(frame)
 print(frame.meta["energy_bond"])  # 3.125
 print(np.asarray(frame["atoms"]["fx"]))  # [-15.  15.]
+```
+
+#### Nonlinear bonds
+
+Use `atv.potentials.bond.Nonlinear(epsilon, r0, lambda_)` with `Evaluate`
+or `MD` for the spring of Rector, Van Swol and Henderson
+(*Molecular Physics* **82**, 1009, 1994). With minimum-image length $r$
+and displacement $s=r-r_0$, the energy and signed radial force are
+
+$$
+U=\frac{\epsilon s^2}{\lambda^2-s^2},\qquad
+F_r=-\frac{2\epsilon s\lambda^2}{(\lambda^2-s^2)^2}.
+$$
+
+Keep $r>0$ and $|s|<\lambda$ for a physical spring. At coincidence or
+either pole, `run` raises `RuntimeError`. Beyond a pole the formula
+continues without a cap or rupture and gives negative energy for positive
+`epsilon`. Choose a time step small enough to stay inside the interval.
+
+Supply matching nonempty lists of finite values in run units. The energy
+scale `epsilon` has units of energy. Both `r0` (nonnegative) and
+`lambda_` (positive, with a finite nonzero square) have units of length.
+Each bond's zero-based `type_id` selects the same row in all three lists.
+The evaluator exposes the lists as read-only properties.
+
+This chain has one bond across a periodic face and one compressed bond.
+Store each bond once, using atom row indices for its endpoints.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.5, 11.5, 10.5]))
+atoms.insert("y", np.full(3, 4.0))
+atoms.insert("z", np.full(3, 5.0))
+atoms.insert("mass", np.ones(3))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+bonds.insert("atomi", np.array([0, 1], dtype=np.uint32))
+bonds.insert("atomj", np.array([1, 2], dtype=np.uint32))
+bonds.insert("type_id", np.array([0, 1], dtype=np.uint32))
+frame["bonds"] = bonds
+
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_evaluator(atv.potentials.bond.Nonlinear(epsilon=[2, 3.5], r0=[1, 1.25], lambda_=[0.5, 0.75]))
+driver.run(frame)
+print(frame.meta["energy_bond"])  # 0.4375
+print(np.asarray(frame["atoms"]["fx"]))  # [0.0, 3.9375, -3.9375]
 ```
 
 #### MM3 bond stretching
