@@ -2795,7 +2795,7 @@ METHODS = [
         chain(), cell=np.diag([12., 13., 14.]), xyz=chain().xyz * [1.1, 0.9, 1.2] + 2,
     ), _bond_harmonic_restrain, frozenset({FORCE, STRESS}), (_FF,)),
     *(Method("bond-harmonic-shift" + ("-cut" if cut else ""), lambda: replace(
-        chain(), cell=np.diag([12., 13., 14.]), xyz=chain().xyz + 2,
+        chain().moved([2, 2, 2]), cell=np.diag([12., 13., 14.]),
     ), classical(None, lambda cut=cut: atv.potentials.bond.HarmonicShift(
         [0., 2.], [0., 1.3], [1., 1.55], truncate=cut,
     )), frozenset({FORCE, STRESS}), (_FF,)) for cut in (False, True)),
