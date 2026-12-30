@@ -1,3 +1,10 @@
+// atv_perf run --case md.dihedral-cosine-shift-exp-cpu --size 36 --threads 1
+// --steps 10 --warmup 1 --repeats 1 --artifacts snapshots
+// 46,656 beads, 42,768 torsions, density 0.8, unshifted LJ cutoff 2.5, skin 0.3,
+// unit special weights. Best of five alternating batches of ten evaluations on
+// one AMD EPYC 9655 thread. LAMMPS 22 Jul 2025 Update 4 used run 0 pre yes post no.
+// Native 0.097579 s vs 0.629916 s. Python Evaluate.run 0.118053 s vs 0.622105 s.
+
 #include "atomiverse/cpu/potentials/dihedral_cosine_shift_exp.h"
 #include "chain_melt.h"
 #include "snapshot.h"

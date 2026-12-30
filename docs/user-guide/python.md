@@ -5807,6 +5807,61 @@ LAMMPS compatibility, lookup also extrapolates less than one uniform
 grid spacing past either endpoint. Greater excursions, exactly one
 spacing outside, and coincident atoms raise a run error.
 
+#### Exponential shifted-cosine torsions
+
+Use `atv.potentials.dihedral.CosineShiftExp(umin, phi0, a)` with
+`atv.Evaluate` or `atv.md.MD` to set the depth, phase and width of a
+torsion well independently. Supply three nonempty, equally sized tables
+of finite values indexed by zero-based dihedral `type_id`. Use run energy
+units for `umin`, radians for `phi0` and dimensionless values for `a`.
+
+For consecutive minimum-image bonds $b_1,b_2,b_3$ from $i$ to $l$,
+$\phi$ is the signed right-handed rotation from $b_1\times b_2$ to
+$b_2\times b_3$ about $b_2$. Both planes must be defined. Cis and trans
+are valid and can carry torque when the phase is shifted.
+
+$$
+h=\frac{1+\cos(\phi-\phi_0)}{2},\qquad
+U=-U_{\min}\frac{\exp(a h)-1}{\exp(a)-1}.
+$$
+
+With positive `umin`, the energy is $-U_{\min}$ at the reference phase
+and zero half a turn away. Positive `a` narrows the well and negative
+`a` broadens it. At zero, $U=-U_{\min} h$. Forces follow the derivative
+of this energy even for $0<|a|<0.001$, where the small-parameter
+approximation in LAMMPS 22 Jul 2025 Update 4 gives a different torque.
+
+This example puts a 90° torsion at its minimum. The central bond crosses
+the periodic x boundary.
+
+```python
+from math import radians
+
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([11.5, 11.5, 0.5, 0.5]))
+atoms.insert("y", np.array([6.0, 5.0, 5.0, 5.0]))
+atoms.insert("z", np.array([4.0, 4.0, 4.0, 5.0]))
+atoms.insert("mass", np.ones(4))
+frame["atoms"] = atoms
+torsions = molpy.Block()
+for row, axis in enumerate("ijkl"):
+    torsions.insert("atom" + axis, np.array([row], dtype=np.uint32))
+torsions.insert("type_id", np.array([0], dtype=np.uint32))
+frame["dihedrals"] = torsions
+
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_evaluator(atv.potentials.dihedral.CosineShiftExp([2.0], [radians(90)], [2.5]))
+driver.run(frame)
+print(frame.meta["energy_dihedral"])  # -2.0
+```
+
 #### Restricted squared-cosine torsions
 
 Use `atv.potentials.dihedral.CosineSquaredRestricted(K, phi0)` with
