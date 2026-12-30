@@ -30,7 +30,8 @@ RealMatrix X2cHessian::block(const IntegralSecondDerivPack& second, int x, int y
     const auto& a = first_.at(x);
     const auto& b = first_.at(y);
     const auto slice = [&](const auto& tensor) -> RealMatrix {
-        const std::size_t m = first_.size() / 3, k = energies_.size();
+        const std::size_t m = first_.size() / 3;
+        const std::size_t k = energies_.size();
         if (tensor.shape() != std::array<std::size_t, 6>{m, 3, m, 3, k, k})
             throw std::invalid_argument("X2cHessian: expected S, T, V and pVp curvatures");
         return xt::view(tensor, x / 3, x % 3, y / 3, y % 3, xt::all(), xt::all());
@@ -53,8 +54,10 @@ RealMatrix X2cHessian::block(const IntegralSecondDerivPack& second, int x, int y
     add_order(a, b);
     add_order(b, a);
     for (int j = 0; j < n; ++j)
+    {
         for (int i = 0; i < n; ++i)
             rhs(i, j) = (rhs(i, j) - mass(i, j) * energies_(j)) * gap_(i, j);
+    }
     const RealMatrix dx = solve_large(product(coupling_, rhs) - product(a.dx, b.large) - product(b.dx, a.large));
 
     // S Z = S + Xᵀ T X/(2c²). dtx differentiates both factors,
@@ -71,8 +74,10 @@ RealMatrix X2cHessian::block(const IntegralSecondDerivPack& second, int x, int y
     const RealMatrix residual = product(r_, product(dz, r_)) + cross(a, b) + cross(b, a);
     RealMatrix mid = product(left_, product(residual, right_));
     for (int j = 0; j < n; ++j)
+    {
         for (int i = 0; i < n; ++i)
             mid(i, j) /= -(roots_(i) + roots_(j));
+    }
     const RealMatrix dr = product(right_, product(mid, left_));
     RealMatrix df = xt::zeros<double>({2 * n, n});
     write_fw(df, dr, product(dx, r_) + product(x_, dr) + product(a.dx, b.dr) + product(b.dx, a.dr));

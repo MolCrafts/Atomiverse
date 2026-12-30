@@ -330,7 +330,8 @@ TEST(IntegralSecondDerivPack, ConstructorAccumulatesBothGFunctionsOnOneOwner)
     cpu::scf::internal::IntegralWorkspace ints;
     ints.atoms = {{1, {0, 0, 0}}, {1, {1, 0, 0}}};
     ints.n_basis = ints.n_basis_cart = 1;
-    const double alpha = 0.5, coeff = 1.;
+    const double alpha = 0.5;
+    const double coeff = 1.;
     ints.shells = {{1, &alpha, &coeff, {0, 0, 0}, 4, 0}};
     ints.shell_atom = {0};
     EXPECT_EQ(cpu::scf::IntegralSecondDerivPack{ints}.d2W.size(), 0U);

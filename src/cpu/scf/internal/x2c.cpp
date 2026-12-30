@@ -86,6 +86,29 @@ RealMatrix x_from_components(const RealMatrix& Cl, const RealMatrix& Cs)
     return xt::transpose(xt::linalg::solve(xt::transpose(Cl), xt::transpose(Cs)));
 }
 
+// Transform the inverse metric root back through the overlap eigenbasis.
+RealMatrix renormalization(const RealVector& w_sqrt, const RealMatrix& v_s, const RealVector& wr0_sqrt,
+                           const RealMatrix& vr0)
+{
+    const int n = static_cast<int>(w_sqrt.size());
+    RealMatrix vr0_scaled = vr0;
+    for (int i = 0; i < n; ++i)
+    {
+        for (int j = 0; j < n; ++j)
+            vr0_scaled(i, j) /= wr0_sqrt(j);
+    }
+    RealMatrix R0b = xt::linalg::dot(vr0_scaled, xt::transpose(vr0));
+    for (int i = 0; i < n; ++i)
+    {
+        for (int j = 0; j < n; ++j)
+        {
+            R0b(i, j) *= w_sqrt(j);
+            R0b(i, j) /= w_sqrt(i);
+        }
+    }
+    return xt::linalg::dot(v_s, xt::linalg::dot(R0b, xt::transpose(v_s)));
+}
+
 /// @brief R¹ of JCP 135, 084114 (2011) Eq. (34).
 ///
 /// `s_nesc0_vbas` is already v_sᵀ S̃ v_s (the caller’s `s_nesc0_vbas`).
@@ -407,22 +430,7 @@ xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S_in, co
         wr0_sqrt(i) = std::sqrt(wr0(i));
     }
 
-    RealMatrix vr0_scaled = vr0;
-    for (int i = 0; i < n; ++i)
-    {
-        for (int j = 0; j < n; ++j)
-            vr0_scaled(i, j) /= wr0_sqrt(j);
-    }
-    RealMatrix R0b = xt::linalg::dot(vr0_scaled, xt::transpose(vr0));
-    for (int i = 0; i < n; ++i)
-    {
-        for (int j = 0; j < n; ++j)
-        {
-            R0b(i, j) *= w_sqrt(j);
-            R0b(i, j) /= w_sqrt(i);
-        }
-    }
-    const RealMatrix R0 = xt::linalg::dot(v_s, xt::linalg::dot(R0b, xt::transpose(v_s)));
+    const RealMatrix R0 = renormalization(w_sqrt, v_s, wr0_sqrt, vr0);
 
     RealMatrix c_fw0 = xt::zeros<double>({n2, n});
     write_fw(c_fw0, R0, xt::linalg::dot(X, R0));
@@ -449,7 +457,7 @@ xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S_in, co
     if (hessian)
     {
         auto& cache = *hessian;
-        cache.first_.resize(3 * natm);
+        cache.first_.resize(3 * dS.shape(0));
         cache.scale_ = inv_2c2;
         cache.positive_ = positive;
         cache.negative_ = negative;
@@ -467,10 +475,7 @@ xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S_in, co
         cache.hf_ = h0_fw_half;
         // Z = S⁻¹ S̃. Right and left eigenvectors differ by the overlap metric.
         cache.roots_ = wr0_sqrt;
-        RealMatrix basis = vr0;
-        for (int j = 0; j < n; ++j)
-            for (int i = 0; i < n; ++i)
-                basis(i, j) /= w_sqrt(i);
+        const RealMatrix basis = vr0 / xt::view(w_sqrt, xt::all(), xt::newaxis());
         cache.right_ = product(v_s, basis);
         cache.left_ = product(cache.right_, S, 'T');
         cache.inverse_s_ = product(cache.right_, cache.right_, 'N', 'T');

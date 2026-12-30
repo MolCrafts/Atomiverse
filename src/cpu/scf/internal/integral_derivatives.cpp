@@ -635,7 +635,8 @@ IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& i
                     double BB[3][3]{};
                     double AB[3][3]{};
                 };
-                Curvature attraction, momentum;
+                Curvature attraction;
+                Curvature momentum;
                 for (int p = 0; p < shells[mu].n_prim; ++p)
                 {
                     for (int q = 0; q < shells[nu].n_prim; ++q)
@@ -672,7 +673,9 @@ IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& i
                         };
                         if (!x2c)
                         {
-                            double pa[3], pb[3], pc[3];
+                            double pa[3];
+                            double pb[3];
+                            double pc[3];
                             for (int d = 0; d < 3; ++d)
                             {
                                 pa[d] = center[d] - A[d];
@@ -698,8 +701,10 @@ IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& i
                                           const auto v = root.moments(a, b);
                                           double value = 0;
                                           for (int t = 0; t < 3; ++t)
+                                          {
                                               value +=
                                                   didj(root.g[t], a[t], b[t], aa, ab) * v[(t + 1) % 3] * v[(t + 2) % 3];
+                                          }
                                           return value;
                                       });
                                   });

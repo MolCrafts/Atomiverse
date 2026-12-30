@@ -301,14 +301,17 @@ xt::xtensor<double, 2> CphfPack::hessian(const X2cHessian* x2c) const
     const IntegralSecondDerivPack d2{pack_};
     xt::xtensor<double, 2> H = xt::zeros<double>({n3, n3});
     std::exception_ptr failure;
-#pragma omp parallel for schedule(dynamic) if (x2c)
+#pragma omp parallel for schedule(dynamic) if (x2c != nullptr)
     for (int x = 0; x < n3; ++x)
     {
         try
         {
             for (int y = 0; y <= x; ++y)
             {
-                const int A = x / 3, di = x % 3, Bt = y / 3, dj = y % 3;
+                const int A = x / 3;
+                const int di = x % 3;
+                const int Bt = y / 3;
+                const int dj = y % 3;
                 RealMatrix core;
                 if (x2c)
                     core = x2c->block(d2, x, y);

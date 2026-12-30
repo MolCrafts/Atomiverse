@@ -38,7 +38,8 @@ double compare_core(int element, const std::vector<std::array<double, 3>>& xyz, 
     cpu::scf::internal::x2c_hcore_gradient(p.S, p.T, p.V, p.W, first.dS, first.dT, first.dV, pvp_nuclear_deriv(p), c,
                                            &core);
     const auto ref = atv_test::Reference::load<std::vector<double>>("x2c_hessian_" + name);
-    const int n = p.n_basis, dim = 3 * frame.nlocal();
+    const int n = p.n_basis;
+    const int dim = 3 * frame.nlocal();
     std::vector<double> values;
     double error = 0;
     for (int x = 0; x < dim; ++x)

@@ -122,10 +122,14 @@ vib::HessianResult Hessian<Method>::run(Frame& frame, const SCFInitialGuess* gue
     std::optional<internal::X2cHessian> x2c;
     xt::xtensor<double, 4> dF;
     if (mf.x2c())
+    {
         dF = internal::x2c_hcore_gradient(pack.S, pack.T, pack.V, pack.W, dpack.dS, dpack.dT, dpack.dV,
                                           pvp_nuclear_deriv(pack), internal::kLightSpeedAU, &x2c.emplace());
+    }
     else
+    {
         dF = dpack.dT + dpack.dV;
+    }
     accumulate_two_electron_fock_derivative(dF, pack, P);
 
     // CPHF solve (3N right-hand sides) + Hessian assembly [Hartree/Bohr²].

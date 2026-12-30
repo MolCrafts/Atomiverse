@@ -53,7 +53,8 @@ Frame hcl_chain(int count)
     for (int i = 0; i < 2 * count; ++i)
     {
         frame.span(kAtom_atomic_number)[i] = i % 2 ? 1 : 17;
-        frame.span(kAtom_x)[i] = 4.0 * (i / 2);
+        const int molecule = i / 2;
+        frame.span(kAtom_x)[i] = 4.0 * molecule;
         frame.span(kAtom_y)[i] = 0;
         frame.span(kAtom_z)[i] = i % 2 ? 1.35 : 0.;
     }
@@ -434,6 +435,11 @@ ATV_CALL("hf-ecp", iodine, 1, {
     hf.set_ecp("def2-ECP");
     return energy(std::move(hf), frame);
 });
+// atv_perf run --case scf.hf-x2c-hessian-cpu --size 5 --threads 1 --repeats 1
+// Five HCl (10 atoms, 75 Cartesian 6-31G AOs), AMD EPYC 9655, one busy thread.
+// Best of five alternating fresh solves: native 20.8643 s, Python 20.6358 s,
+// PySCF 2.15.1 RHF.sfx2c1e + Hessian 62.7016 s, xuncontract=False,
+// opposite-leg pVp axes in bra,ket order, SCF 1e-11/1e-8 and CPHF 1e-12.
 ATV_CALL("hf-x2c-hessian", hcl_chain, 5, {
     RHF hf{BasisSet::Pople631G, 0, 1e-11, 200};
     hf.set_convergence(1e-11, 1e-8);
