@@ -300,3 +300,4 @@ semiempirical.gfn0-ps,semiempirical/gfn0,xtb,--size 192 --threads 1
 scf.uhf-x2c,hartree-fock/x2c-one-electron,PySCF,--size 5 --threads 1
 observe.resp-two-stage,multiscale/two-stage-resp-with-equivalent-and-frozen-sites,AmberTools,--size 220 --threads 1
 semiempirical.dftb2-3ob-charge,semiempirical/dftb2-scc,DFTB+,--size 460 --threads 1
+md.ewald-slab,force-fields/direct-ewald-pme-spme,LAMMPS,--threads 1

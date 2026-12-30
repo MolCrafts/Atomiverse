@@ -426,7 +426,7 @@ void KSpacePPPM::ensure_grid(const cpu::Frame& frame, bool initial_build)
     longrange::internal::require_periodicity(box, slab_factor_.has_value());
     if (staggered_ && !box.is_orthorhombic())
         throw std::invalid_argument("Staggered PPPM requires an orthorhombic box");
-    if (slab_factor_ && (!box.is_orthorhombic() || box.periodic()[2]))
+    if (slab_factor_ && !box.is_orthorhombic())
         throw std::invalid_argument("TIP4P PPPM slab requires an orthorhombic box with open z");
     if (have_grid_ && box_identity_ == &box && box.revision() == cell_revision_)
         return;

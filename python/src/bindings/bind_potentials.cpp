@@ -1704,28 +1704,39 @@ void bind_long_range(nb::module_& m)
              "and dimensionless reciprocal Gaussian tail threshold.")
         .def_prop_ro("device", [](const cpu::Ewald2D&) { return "cpu"; });
 
+    const auto set_slab_factor = [](cpu::task::KSpaceEwaldParams& p, std::optional<double> factor) {
+        cpu::KSpaceEwald{p.alpha, p.accuracy}.set_slab_factor(factor);
+        p.slab_factor = factor;
+    };
     nb::class_<cpu::task::KSpaceEwaldParams>(m, "KSpaceEwald",
                                              "Reciprocal-space half of an Ewald split evaluated as the direct "
                                              "k-space sum, conducting (tinfoil) boundary: E = coulomb (2 pi / V) "
                                              "sum_{k != 0} exp(-k^2 / 4 alpha^2) / k^2 |S(k)|^2 plus the self and "
                                              "net-charge terms. O(N k) and FFT-free, so it exists in every build; "
-                                             "it also supplies the curvature the configurational temperature needs "
+                                             "in 3D it supplies the curvature the configurational temperature needs "
                                              "(KSpacePME and KSpacePPPM do not). Install it with CoulLong at the "
                                              "SAME alpha. It is not carried by the MPI task wire.")
         .def(
             "__init__",
-            [](cpu::task::KSpaceEwaldParams* p, double alpha, double accuracy) {
+            [set_slab_factor](cpu::task::KSpaceEwaldParams* p, double alpha, double accuracy,
+                              std::optional<double> slab_factor) {
                 if (!(alpha > 0.0))
                     throw nb::value_error("KSpaceEwald: alpha must be > 0");
                 if (!(accuracy > 0.0 && accuracy < 1.0))
                     throw nb::value_error("KSpaceEwald: accuracy must be in (0, 1)");
-                new (p) cpu::task::KSpaceEwaldParams{alpha, accuracy};
+                cpu::task::KSpaceEwaldParams params{alpha, accuracy};
+                set_slab_factor(params, slab_factor);
+                new (p) cpu::task::KSpaceEwaldParams(params);
             },
-            nb::arg("alpha"), nb::arg("accuracy") = 1e-5,
+            nb::arg("alpha"), nb::arg("accuracy") = 1e-5, nb::kw_only(), nb::arg("slab_factor") = nb::none(),
             "Construct with alpha [1/length], which must equal the CoulLong "
             "alpha, and the relative accuracy that sets the spherical "
             "reciprocal cutoff |k| <= 2 alpha sqrt(-ln accuracy) (default "
-            "1e-5).")
+            "1e-5). Set slab_factor > 1 for an orthorhombic cell with periodic x,y and open z. "
+            "None selects fully periodic 3D.")
+        .def("set_slab_factor", set_slab_factor, nb::arg("factor").none(),
+             "Set a finite z padding factor above one or None for 3D. Applies to future registrations.")
+        .def_ro("slab_factor", &cpu::task::KSpaceEwaldParams::slab_factor, "Reciprocal height multiplier or None.")
         .def_static("recommend_alpha", &cpu::KSpaceEwald::recommend_alpha, nb::arg("cutoff"),
                     nb::arg("accuracy") = 1e-5,
                     "Heuristic alpha = (1.35 - 0.15 ln accuracy) / cutoff "

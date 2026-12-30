@@ -422,6 +422,11 @@ def _pppm_absolute(frame, want):
     classical(5.0, lambda: atv.longrange.CoulLong(p.alpha, 5.0), lambda: p)(frame, want)
 
 
+def _ewald_direct_slab(frame, want):
+    frame.box = molpy.Box(frame.box.matrix, pbc=[True, True, False])
+    ionic(lambda: atv.longrange.KSpaceEwald(0.7, 1e-10, slab_factor=3.0))(frame, want)
+
+
 def _ewald_group_group(frame, want):
     """Cation–anion interaction. Each singleton sees the opposite species."""
     sim = atv.Evaluate(units="metal")
@@ -2203,6 +2208,7 @@ METHODS = [
     Method("born-solvent-gbn2", polar_water, classical(12.0, lambda: atv.potentials.GbN2([1.5, 1.2], [1.061039, 1.425952], [0.867814, 0.788440], [0.876635, 0.798699], [0.387882, 0.437334], atv.potentials.GbN2.Mode.CutoffNonPeriodic, 12.0)), _ISOLATED, _PAIRS),
     Method("born-solvent-gbn", polar_water, classical(12.0, lambda: atv.potentials.GbN([1.5, 1.2], [0.85, 0.85])), frozenset({FORCE, SYMMETRY}), _PAIRS),
     Method("born-solvent-obc1", polar_water, classical(None, lambda: atv.potentials.GbObc1([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
+    Method("ewald-direct-slab", salt_film, _ewald_direct_slab, frozenset({FORCE, SYMMETRY}), _PAIRS),
     Method("ewald-slab", salt_film, classical(5.0, lambda: atv.potentials.pair.Buck(1000.0, 0.3, 0.0, 5.0), lambda: atv.longrange.Ewald2D(0.7, 5.0)), frozenset({FORCE, SYMMETRY, SIZE}), _PAIRS),
     Method("electrode-joint-slab", _electrode_slab, _joint_slab, frozenset({FORCE, SYMMETRY}), (*_PAIRS, "ATV_BUILD_MD")),
     Method("wall-harmonic", argon, classical(None, lambda: atv.md.FixWallHarmonic(0, -1, 0.0, 0.5, 3.0)), frozenset({FORCE, STRESS}), ("ATV_BUILD_MD",), strain="axes"),

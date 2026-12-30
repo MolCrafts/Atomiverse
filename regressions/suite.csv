@@ -287,3 +287,4 @@ semiempirical.gfn0-ps,semiempirical/gfn0
 scf.uhf-x2c,hartree-fock/x2c-one-electron
 scf.resp-two-stage,multiscale/two-stage-resp-with-equivalent-and-frozen-sites
 semiempirical.dftb2-3ob-charge,semiempirical/dftb2-scc
+potentials.ewald-direct-slab,force-fields/direct-ewald-pme-spme

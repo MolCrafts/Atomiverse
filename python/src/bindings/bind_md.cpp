@@ -597,6 +597,7 @@ class MdHandle
         std::array<Column, keys.size()> columns;
         cpu::internal::AtomViews views;
         views.open_axes = open_axes_;
+        views.open_axes[2] |= std::ranges::any_of(driver_.plan().components(), is_slab_ewald);
         if (molrs::frame_has_block(frame, "atoms") && obj.type().is(nb::module_::import_("molpy").attr("Frame")))
         {
             nb::object atoms = obj["atoms"];
@@ -2583,21 +2584,21 @@ void bind_md(nb::module_& m)
         "set_evaluator",
         [](MdHandle& self, cpu::PeriodicFMM& fmm) { self.set_local_evaluator(fmm, "periodic/fmm", true); },
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
-    bind_evaluator_setters(md,
-                           // set_evaluator_pw — the MD reading of the same component.
-                           "Append the plane-wave DFT evaluator as an MD force source — "
-                           "Born-Oppenheimer dynamics on a plane-wave Hamiltonian, meaning "
-                           "the electrons are re-converged at every geometry the nuclei "
-                           "reach, with analytic ionic forces (local Hellmann-Feynman + "
-                           "Ewald + Kleinman-Bylander) taken at the converged density. "
-                           "Takes no NeighborList (a plane-wave Hamiltonian is not a pair "
-                           "style) and reads the frame's 'atomic_number' column [Z]. Like "
-                           "any MD run it needs a per-atom 'mass' column [mass], and like "
-                           "any plane-wave run it needs a box.\n\n"
-                           "A force-producing step uses one electronic solve and contracts its "
-                           "accepted state for forces. The driver borrows this same method and "
-                           "keeps its Python owner alive; last_result() is populated on it. "
-                           "This local provider is not serialized to a launcher task.");
+    bind_evaluator_setters<false, true>(md,
+                                        // set_evaluator_pw — the MD reading of the same component.
+                                        "Append the plane-wave DFT evaluator as an MD force source — "
+                                        "Born-Oppenheimer dynamics on a plane-wave Hamiltonian, meaning "
+                                        "the electrons are re-converged at every geometry the nuclei "
+                                        "reach, with analytic ionic forces (local Hellmann-Feynman + "
+                                        "Ewald + Kleinman-Bylander) taken at the converged density. "
+                                        "Takes no NeighborList (a plane-wave Hamiltonian is not a pair "
+                                        "style) and reads the frame's 'atomic_number' column [Z]. Like "
+                                        "any MD run it needs a per-atom 'mass' column [mass], and like "
+                                        "any plane-wave run it needs a box.\n\n"
+                                        "A force-producing step uses one electronic solve and contracts its "
+                                        "accepted state for forces. The driver borrows this same method and "
+                                        "keeps its Python owner alive; last_result() is populated on it. "
+                                        "This local provider is not serialized to a launcher task.");
 
     md.def(
           "set_neighbor",

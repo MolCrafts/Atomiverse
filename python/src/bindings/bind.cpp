@@ -443,6 +443,7 @@ NB_MODULE(_atomiverse, m)
                 using ATV::cpu::internal::SpecialList;
                 auto special = SpecialList::build;
                 const auto components = self.driver.plan().components();
+                views.open_axes[2] = std::ranges::any_of(components, is_slab_ewald);
 #ifdef ATV_HAS_MD
                 for (const auto* c : components)
                 {
@@ -669,7 +670,10 @@ NB_MODULE(_atomiverse, m)
     evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, const ATV::cpu::task::KSpaceEwaldParams& p) {
-            self.driver.set_evaluator(ATV::cpu::KSpaceEwald{p.alpha, p.accuracy});
+            ATV::cpu::KSpaceEwald ewald{p.alpha, p.accuracy};
+            ewald.set_slab_factor(p.slab_factor);
+            self.driver.set_evaluator(std::move(ewald));
+            self.requires_charge = true;
         },
         nb::arg("evaluator"));
     evaluate.def(
