@@ -116,66 +116,95 @@ void DhfJK::small_row(std::size_t index, std::vector<Small>& row) const
 void DhfJK::small_pair()
 {
     using C = std::complex<double>;
-    constexpr C imaginary{0., 1.};
     const int n = static_cast<int>(ss_.shape(0)) / 2;
     kss_.fill(0.);
-    // B = (I, iσx, iσy, iσz). For each μ form Q = sum_nu T(mu,nu) B_nu.
-    // J_ab += B_mu Re tr(Q D_dc), K_ad += B_mu D_bc Q. The reverse ket
-    // cancels the imaginary trace. Swapping either pair flips its vector part.
-    auto contract = [&](const Small& tile, int a, int b, int c, int d, double left, double right) {
+    // B = (I, iσx, iσy, iσz). For Hermitian D, reversing a pair
+    // conjugates tr(B_mu D_ba), so both orientations share its real part.
+    auto charge = [&](int a, int b) {
+        const C p = ss_(b, a);
+        const C q = ss_(b + n, a);
+        const C r = ss_(b, a + n);
+        const C s = ss_(b + n, a + n);
+        const double weight = a == b ? 1. : 2.;
+        return std::array{weight * (p + s).real(), -weight * (q + r).imag(), weight * (q - r).real(),
+                          weight * (s - p).imag()};
+    };
+    auto add_coulomb = [&](int a, int b, const std::array<double, 4>& j) {
+        const C u(j[0], j[3]);
+        const C v(j[2], j[1]);
+        js_(a, b) += u;
+        js_(a, b + n) += v;
+        js_(a + n, b) -= std::conj(v);
+        js_(a + n, b + n) += std::conj(u);
+        if (a != b)
+        {
+            js_(b, a) += std::conj(u);
+            js_(b, a + n) -= v;
+            js_(b + n, a) += std::conj(v);
+            js_(b + n, a + n) += u;
+        }
+    };
+    // For distinct pairs the transposed tile supplies exactly K_ad†:
+    // (B_mu D_bc B_nu)† = B_nu† D_cb B_mu†. Accumulate both blocks
+    // from one contraction. Equal pairs already enumerate both orientations.
+    auto exchange = [&](const Small& tile, int a, int b, int c, int d, double left, double right, bool distinct) {
         const C aa = ss_(b, c);
         const C ab = ss_(b, c + n);
         const C ba = ss_(b + n, c);
         const C bb = ss_(b + n, c + n);
-        const C p = ss_(d, c);
-        const C q = ss_(d + n, c);
-        const C r = ss_(d, c + n);
-        const C s = ss_(d + n, c + n);
+        C k[2][2]{};
         for (int mu = 0; mu < 4; ++mu)
         {
             const auto& t = tile.t[mu];
             const C u(t[0], right * t[3]);
             const C v(right * t[2], right * t[1]);
-            const double charge = (u * p + v * q - std::conj(v) * r + std::conj(u) * s).real();
             const bool flip = mu == 1 || mu == 2;
-            const C up = mu == 0 ? C(1.) : mu == 2 ? C(left) : imaginary * left;
+            const C up = mu == 0 ? C(1.) : mu == 2 ? C(left) : C(0., left);
             const C down = mu < 2 ? up : -up;
             const C first = flip ? down : up;
             const C second = flip ? up : down;
-            const int i = flip ? a + n : a;
-            const int j = flip ? a : a + n;
-            js_(i, b) += first * charge;
-            js_(j, b + n) += second * charge;
-            kss_(i, d) += first * (aa * u - ab * std::conj(v));
-            kss_(i, d + n) += first * (aa * v + ab * std::conj(u));
-            kss_(j, d) += second * (ba * u - bb * std::conj(v));
-            kss_(j, d + n) += second * (ba * v + bb * std::conj(u));
+            k[flip][0] += first * (aa * u - ab * std::conj(v));
+            k[flip][1] += first * (aa * v + ab * std::conj(u));
+            k[!flip][0] += second * (ba * u - bb * std::conj(v));
+            k[!flip][1] += second * (ba * v + bb * std::conj(u));
         }
-    };
-    auto orientations = [&](const Small& t) {
-        contract(t, t.a, t.b, t.c, t.d, 1., 1.);
-        if (t.a != t.b)
-            contract(t, t.b, t.a, t.c, t.d, -1., 1.);
-        if (t.c != t.d)
+        for (int i = 0; i < 2; ++i)
         {
-            contract(t, t.a, t.b, t.d, t.c, 1., -1.);
-            if (t.a != t.b)
-                contract(t, t.b, t.a, t.d, t.c, -1., -1.);
+            for (int j = 0; j < 2; ++j)
+            {
+                kss_(a + i * n, d + j * n) += k[i][j];
+                if (distinct)
+                    kss_(d + j * n, a + i * n) += std::conj(k[i][j]);
+            }
         }
     };
     auto apply = [&](const std::vector<Small>& row) {
         for (const auto& t : row)
         {
-            orientations(t);
-            if (t.a == t.c && t.b == t.d)
-                continue;
-            Small reverse{t.c, t.d, t.a, t.b, {}};
+            const bool distinct = t.a != t.c || t.b != t.d;
+            const auto ab = charge(t.a, t.b);
+            const auto cd = charge(t.c, t.d);
+            std::array<double, 4> jab{}, jcd{};
             for (int i = 0; i < 4; ++i)
             {
                 for (int j = 0; j < 4; ++j)
-                    reverse.t[i][j] = t.t[j][i];
+                {
+                    jab[i] += t.t[i][j] * cd[j];
+                    jcd[j] += t.t[i][j] * ab[i];
+                }
             }
-            orientations(reverse);
+            add_coulomb(t.a, t.b, jab);
+            if (distinct)
+                add_coulomb(t.c, t.d, jcd);
+            exchange(t, t.a, t.b, t.c, t.d, 1., 1., distinct);
+            if (t.a != t.b)
+                exchange(t, t.b, t.a, t.c, t.d, -1., 1., distinct);
+            if (t.c != t.d)
+            {
+                exchange(t, t.a, t.b, t.d, t.c, 1., -1., distinct);
+                if (t.a != t.b)
+                    exchange(t, t.b, t.a, t.d, t.c, -1., -1., distinct);
+            }
         }
     };
     for (const auto& row : small_cache_)
