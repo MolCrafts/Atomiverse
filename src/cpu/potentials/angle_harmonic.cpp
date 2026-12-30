@@ -51,6 +51,7 @@ void AngleHarmonic::compute(const LaunchContext& ctx)
     if (cache_.stale(ctx))
     {
         const auto resolve = internal::local_partner(ctx, rv);
+        cache_.invalidate();
         cache_.flat.clear();
         cache_.dropped_at_build = 0;
         const auto slots = f.meta.get(kAnglePerAtom);
@@ -64,7 +65,10 @@ void AngleHarmonic::compute(const LaunchContext& ctx)
             }
             for (int m = 0; m < na; ++m)
             {
-                const int type = angle_type(j, m);
+                const auto key = cache_.coefficient(angle_type(j, m));
+                if (!key)
+                    continue;
+                const int type = *key;
                 if (type < 0 || static_cast<std::size_t>(type) >= K_.size())
                 {
                     invalid = "angle type " + std::to_string(type) + " outside coefficient tables";

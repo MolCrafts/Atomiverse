@@ -73,6 +73,7 @@ class PeriodicTorsionSet
     void destroy();
 
   private:
+    friend class ATV::cpu::internal::BondedTypes;
     std::string_view rebuild_tuples_(const LaunchContext& ctx);
 
     enum class Projection

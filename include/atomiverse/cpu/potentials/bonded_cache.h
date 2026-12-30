@@ -18,15 +18,20 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/component/owned_range.h"
+
+#include "atomiverse/cpu/potentials/internal/bonded_types.h"
 
 namespace ATV::cpu::md
 {
@@ -53,6 +58,15 @@ struct BondedTuples
 /// @brief `BondedTuples` with the Frame state they were resolved from.
 struct BondedTupleCache : BondedTuples
 {
+    /// @brief Return the local key, or no key for another style's tuple.
+    [[nodiscard]] std::optional<int> coefficient(int id) const
+    {
+        return types_ ? types_->coefficient(id, style_) : std::optional<int>{id};
+    }
+
+    /// @brief Invalidate resolved rows while retaining coefficients and storage.
+    void invalidate() { built_ = false; }
+
     /// @brief True when the cache must be rebuilt before use.
     /// @param ctx Launch context (reads `dd` generation counters).
     [[nodiscard]] bool stale(const cpu::LaunchContext& ctx) const
@@ -110,6 +124,16 @@ struct BondedTupleCache : BondedTuples
     }
 
   private:
+    friend class ATV::cpu::internal::BondedTypes;
+    void assign(std::shared_ptr<const ATV::cpu::internal::BondedTypes> types, int style)
+    {
+        if (types_ || built_)
+            throw std::logic_error("bonded types may only be assigned once before building");
+        types_ = std::move(types);
+        style_ = style;
+    }
+    std::shared_ptr<const ATV::cpu::internal::BondedTypes> types_;
+    int style_ = 0;
     const cpu::Frame* frame_ = nullptr;
     std::uint64_t row_revision_ = 0;
     std::uint64_t block_generation_ = 0;

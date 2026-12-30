@@ -403,3 +403,5 @@ component.angle.cosine-squared-restricted,cpu,"46,656 atoms, 23,328 angles, 600 
 scf.gmp2,cpu,"48 H3 triangles in a ring, STO-3G",1,AMD EPYC 9655 96-Core Processor,14.0774,PySCF 2.15.1,77.7064,5.52,292fd852e,2026-12-30
 scf.dhf-forces,cpu,"11 HF molecules (22 atoms), STO-3G, full Dirac-Coulomb forces",1,AMD EPYC 9655 96-Core Processor,7.00015,PySCF 2.15.1,85.5166,12.22,2c893e23f,2026-12-30
 md.improper-cosine-squared,cpu,20 evaluations of 46656 beads with 42768 impropers in 1296 LJ chains at density 0.8,1,AMD EPYC 9655 96-Core Processor,0.161895,LAMMPS 22 Jul 2025 Update 4,1.24545,7.69,a6f474589,2026-12-30
+md.hybrid-bonded,cpu,"50000 beads in 2000 chains, 100 Verlet steps",1,AMD EPYC 9655 96-Core Processor,1.06227,LAMMPS 22 Jul 2025 Update 4,1.20875,1.14,563b47055,2026-12-30
+md.hybrid-bonded-evaluate,cpu,"250000 beads in 10000 chains, one Evaluate force call",1,AMD EPYC 9655 96-Core Processor,0.171907,LAMMPS 22 Jul 2025 Update 4,0.292248,1.70,e45d743fc,2026-12-30

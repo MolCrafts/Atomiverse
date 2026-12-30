@@ -1455,6 +1455,52 @@ def _neb_initial_band(frame, want):
         frame["atoms"].insert(key, peak["atoms"][key].copy())
 
 
+def _hybrid_bonded(frame, want):
+    """Recompile the perturbed geometry, retaining the two source types per block."""
+    ff = molpy.ff.forcefield.ForceField(units="metal")
+    a = ff.def_style("atom", "full").def_type("0", mass=12.0)
+    ff.def_style("bond", "harmonic").def_type("one", a, a, k=42.0, r0=1.19, lammps_type_id=1)
+    ff.def_style("bond", "class2").def_type("two", a, a, r0=1.34, k2=32.0, k3=-2.0, k4=1.5, lammps_type_id=2)
+    ff.def_style("angle", "harmonic").def_type("one", a, a, a, k=8.0, theta0=106.0, lammps_type_id=1)
+    ff.def_style("angle", "class2").def_type(
+        "two",
+        a,
+        a,
+        a,
+        theta0=111.0,
+        k2=11.0,
+        k3=-1.0,
+        k4=0.7,
+        bb_m=1.2,
+        bb_r1=1.21,
+        bb_r2=1.38,
+        ba_n1=0.8,
+        ba_n2=-0.35,
+        ba_r1=1.24,
+        ba_r2=1.32,
+        lammps_type_id=2,
+    )
+    ff.def_style("dihedral", "multi/harmonic").def_type(
+        "one", a, a, a, a, a1=0.3, a2=-0.8, a3=0.25, a4=0.5, a5=-0.11, lammps_type_id=1
+    )
+    ff.def_style("dihedral", "charmm").def_type(
+        "two", a, a, a, a, k=0.72, periodicity=3, phase=37.0, w=0.0, lammps_type_id=2
+    )
+    ff.def_style("improper", "harmonic").def_type("one", a, a, a, a, k=0.83, chi0=0.0, lammps_type_id=1)
+    ff.def_style("improper", "cvff").def_type("two", a, a, a, a, k=0.41, sign=-1, periodicity=2, lammps_type_id=2)
+    for block in ("bonds", "angles", "dihedrals", "impropers"):
+        frame[block].insert("type_id", 1 + np.arange(frame[block].n_rows, dtype=np.uint64) % 2)
+    system = atv.forcefield.compile(ff, frame, units="metal")
+    driver = atv.Evaluate(units="metal")
+    for term in system.evaluators:
+        driver.set_evaluator(term)
+    driver.run(system.frame)
+    for key in ("energy", "stress"):
+        frame.meta[key] = system.frame.meta[key]
+    for key in ("fx", "fy", "fz"):
+        frame["atoms"].insert(key, system.frame["atoms"][key].copy())
+
+
 def _class2():
     """Every term of the class II force field, cross terms included."""
     bond = atv.potentials.bond.Class2Coeff(1, 1.53, 13.0, -20.0, 30.0)
@@ -2996,6 +3042,7 @@ METHODS = [
             "improper-umbrella": lambda: atv.potentials.improper.Umbrella([1.5, 2.25], [0.0, 0.6]),
         }.items()
     ),
+    Method("hybrid-bonded", lambda: replace(branched_chain(), cell=np.eye(3)*20), _hybrid_bonded, frozenset({FORCE, STRESS}), (_FF, "ATV_BUILD_CLASS2")),
     Method("angle-class2-p6", branched_chain, classical(
         None,
         lambda: atv.potentials.angle.Class2([atv.potentials.angle.Class2Coeff(

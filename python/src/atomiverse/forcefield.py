@@ -27,12 +27,17 @@ molpy style                 Atomiverse evaluator
 ``angle harmonic``          ``potentials.angle.Harmonic``
 ``dihedral opls``           ``potentials.dihedral.MultiHarmonic`` (exact molpy polynomial conversion)
 ``dihedral multi/harmonic`` ``potentials.dihedral.MultiHarmonic``
-``dihedral periodic``       ``potentials.dihedral.Charmm`` (one row per nonzero term)
-``dihedral charmm``         ``potentials.dihedral.Charmm``
+``dihedral periodic``       Single style: ``potentials.dihedral.Charmm`` (one row per nonzero term)
+                            Mixed block: live Fourier sum per geometry
+``dihedral charmm``         Single style: ``potentials.dihedral.Charmm``
+                            Mixed block: live Fourier sum per geometry
 ``improper cvff``           ``potentials.improper.Cvff``
 ``improper periodic``       ``potentials.improper.Cvff`` (molpy converts it exactly)
 ``improper harmonic``       ``potentials.improper.Harmonic``
 ==========================  ===========================================
+
+Mixed bonded blocks return live evaluator components. Run these locally
+without the MPI launcher, which cannot transport live components.
 
 The class2 pair uses sixthpower mixing and preserves explicit IJ rows.
 Its molpy force field supplies both special-weight triples and the LJ tail
@@ -124,6 +129,18 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
     field or kspace settings. See :func:`compile_martini3` for the table
     formats, Frame requirements and dielectric and cutoff options.
 
+    Multiple styles may share a bond, angle, dihedral or improper block.
+    Each used type must have exactly one owner. Numeric-only rows match
+    explicit source IDs. Labels and IDs must agree when supplied together.
+    A mixed block retains its row order and source IDs, with one geometry
+    per periodic dihedral even when several terms contribute. Each used
+    periodic dihedral type requires an explicit ``k1``, which may be zero.
+    Each additional term needs its own amplitude. Nonzero amplitudes
+    require a positive integer periodicity. Omitted phases default to zero.
+    Mount all returned evaluators on the same driver and run the returned frame
+    locally without the MPI launcher when a block mixes styles.
+    Recompile when the assignment changes.
+
     Parameters
     ----------
     forcefield : molpy.ff.forcefield.ForceField
@@ -151,11 +168,12 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
     Raises
     ------
     ForceFieldError
-        On a style without an Atomiverse arm, two styles of one bonded
-        category, a parameter the force field leaves unset, a style parameter
+        On a style without an Atomiverse arm, missing or conflicting bonded
+        type assignments, a parameter the force field leaves unset, a style parameter
         the kernel cannot honour (unsupported LJ exponents, an unknown
         mixing rule, a Coulomb ``delta``, a CHARMM dihedral weight), a
-        torsion multiplicity that is not a positive integer, a force field
+        dihedral multiplicity that is not a positive integer, an invalid CVFF
+        sign (±1) or periodicity (integer from 0 through 6), a force field
         that declares no ``units``, or a conversion lacking required LJ reference scales.
     KeyError
         If the frame has no box, or no ``atoms.charge`` while a Coulomb style
@@ -185,9 +203,6 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         raise ForceFieldError("the force field declares no units; its numbers mean nothing without a units style")
     specs = {(s.category, s.name): s for s in style_registry.GlobalRegistry().styles()}
     styles = list(forcefield.get_styles(molpy.ff.forcefield.Style))
-    if any(style.category == "dihedral" and style.name == "opls" for style in styles):
-        forcefield = forcefield.to_form("dihedral", "multi/harmonic")
-        styles = list(forcefield.get_styles(molpy.ff.forcefield.Style))
     pair_styles = {s.name: s for s in styles if s.category == "pair"}
     class2_pair = "lj/class2" in pair_styles
     class2_bonded = {s.category for s in styles if s.name == "class2" and s.category in _BLOCKS}
@@ -198,6 +213,11 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         # no coefficients for that category. Keep its topology for specials.
         styles = [s for s in styles if s.category not in _BLOCKS or s.name == "class2" or s.get_types()]
     _check_styles(styles)
+    groups = {category: [s for s in styles if s.category == category] for category in _BLOCKS}
+    mixed = {category: group for category, group in groups.items() if len(group) > 1}
+    if "dihedral" not in mixed and any(s.name == "opls" for s in groups["dihedral"]):
+        forcefield = forcefield.to_form("dihedral", "multi/harmonic")
+        styles = [forcefield.get_style("dihedral", "multi/harmonic") if s.category == "dihedral" else s for s in styles]
     if class2_pair or "coul/long/pme" in pair_styles:
         if set(pair_styles) != {"lj/class2", "coul/long/pme"}:
             raise ForceFieldError("provide lj/class2 and coul/long/pme together as the pair styles")
@@ -235,14 +255,16 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
     else:
         atom_types = {name: i for i, name in enumerate(sorted(set(labels)))}
     ff = forcefield
-    if any(s.category == "improper" and s.name == "periodic" for s in styles):
+    if "improper" not in mixed and any(s.name == "periodic" for s in groups["improper"]):
         ff = forcefield.to_form("improper", "cvff")
     try:
-        if class2_pair or class2_bonded:
+        if class2_pair or class2_bonded or mixed:
             # Numeric class2 rows go straight into coefficient tables. Materialize
             # only the masses and label-based bonded styles that need columns.
             label_blocks = [
-                _BLOCKS[s.category][0] for s in styles if s.category in _BLOCKS and s.category not in class2_bonded
+                _BLOCKS[s.category][0]
+                for s in styles
+                if s.category in _BLOCKS and s.category not in class2_bonded and s.category not in mixed
             ]
             if "mass" not in atoms or label_blocks:
                 target = molpy.Frame()
@@ -277,11 +299,18 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         mass_scale = _cpp._unit_scales(forcefield.units, source_units, *reference_args)[3]
         work["atoms"].insert("mass", _dense(work["atoms"], _PREFIX + "mass", "atoms") * mass_scale)
     out = _driver_frame(work, atom_types)
-    if class2_pair:
-        # Even with zero bonded evaluators, PPPM exceptions need the bond graph.
+    if pair_styles:
+        # Pair exclusions need the bond graph even without a bonded term.
         for category, (block, ends) in _BLOCKS.items():
-            if block in work and not any(s.category == category for s in styles):
-                out[block] = _topology(work[block], ends, _column(work[block], "type_id"))
+            if block in work and not groups[category]:
+                source = work[block]
+                if "type_id" in source:
+                    kinds = _column(source, "type_id")
+                elif "type" in source:
+                    kinds = np.unique(_column(source, "type"), return_inverse=True)[1].astype(np.uint64)
+                else:
+                    raise ForceFieldError(f"{block}: supply type or type_id")
+                out[block] = _topology(source, ends, kinds)
     out.meta["units_style"] = source_units
     if source_units != run_units:
         _cpp._convert_frame_units(out, run_units, *reference_args)
@@ -316,6 +345,7 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         pair = _cpp.PairLJClass2CoulLong(rows, reciprocal.alpha, cutoff, special_lj, special_coul, bool(tail))
         evaluators.extend((pair, reciprocal))
         cutoffs.append(neighbor_cut)
+    partitions = {cat: _mixed_bonded(group, conv, work, out, forcefield.units) for cat, group in mixed.items()}
     for style in styles:
         key = (style.category, style.name)
         if key == ("atom", "full") or (class2_pair and style.category == "pair"):
@@ -326,6 +356,8 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         elif key == ("pair", "coul/cut"):
             term, rc = _coul_cut(style, conv, special_coul)
             cutoffs.append(rc)
+        elif style.category in partitions:
+            term = partitions[style.category].get(style.name)
         else:
             term = _bonded(style, conv, work, out)
         if term is not None:
@@ -517,20 +549,10 @@ _ARMS = {
 
 
 def _check_styles(styles: list[Any]) -> None:
-    seen: dict[str, str] = {}
     for style in styles:
         key = (style.category, style.name)
         if key not in _ARMS:
             raise ForceFieldError(f"style '{style.category} {style.name}' has no Atomiverse counterpart in this module")
-        if style.category in ("pair", "atom"):
-            continue
-        if style.category in seen:
-            raise ForceFieldError(
-                f"two {style.category} styles ('{seen[style.category]}', "
-                f"'{style.name}') share one topology block; one style per "
-                "bonded category is translated"
-            )
-        seen[style.category] = style.name
 
 
 class _Converter:
@@ -833,6 +855,126 @@ def _topology(block: Any, ends: tuple[str, ...], kinds: np.ndarray, rows: np.nda
     return out
 
 
+def _partition(styles, block, block_name):
+    """Resolve unique source keys once, then scatter Frame IDs in input order."""
+    by_name, by_id = {}, {}
+    limit = np.iinfo(np.int32).max
+    for style in styles:
+        for row in style.get_types():
+            source = row.params.get("lammps_type_id")
+            if source is not None:
+                if not isinstance(source, (int, float)) or not 0 <= source <= limit or int(source) != source:
+                    raise ForceFieldError(f"{block_name}: {style.name} {row.name} has invalid source ID {source!r}")
+                source = int(source)
+                by_id.setdefault(source, []).append((style.name, row, source))
+            by_name.setdefault(row.name, []).append((style.name, row, source))
+
+    for key in ("type", "type_id"):
+        if key in block:
+            valid = block.validity(key)
+            if valid is not None and not all(valid):
+                raise ForceFieldError(f"{block_name} row {list(valid).index(False)}: null {key}")
+    labels = _column(block, "type") if "type" in block else None
+    ids = _column(block, "type_id") if "type_id" in block else None
+    if labels is None and ids is None:
+        raise ForceFieldError(f"{block_name} row 0: supply type or type_id")
+    if ids is not None:
+        if ids.dtype.kind not in "iu":
+            raise ForceFieldError(f"{block_name} row 0: supply integer type_id")
+        bad = np.flatnonzero((ids < 0) | (ids > limit))
+        if bad.size:
+            raise ForceFieldError(f"{block_name} row {bad[0]}: type_id {ids[bad[0]]} outside engine range")
+
+    keys, first, inverse = np.unique(labels if labels is not None else ids, return_index=True, return_inverse=True)
+    inverse = inverse.reshape(-1)
+    if ids is not None and labels is not None:
+        bad = np.flatnonzero(ids != ids[first][inverse])
+        if bad.size:
+            i = bad[0]
+            raise ForceFieldError(f"{block_name} row {i}: type {labels[i]!s} has conflicting type_id {ids[i]}")
+
+    used = {}
+    owners = {}
+    free = (i for i in range(limit + 1) if i not in by_id)
+    kinds = []
+    for key, i in zip(keys.tolist(), first, strict=True):
+        matches = (by_name if labels is not None else by_id).get(key, [])
+        where = f"{block_name} row {i}: type {key!r}"
+        if len(matches) != 1:
+            names = ", ".join(name for name, _, _ in matches)
+            raise ForceFieldError(f"{where} has competing styles {names}" if names else f"{where} has no definition")
+        name, row, source = matches[0]
+        kind = int(ids[i]) if ids is not None else source
+        if kind is None:
+            kind = next(free)
+        declared = by_id.get(kind, [])
+        if (
+            (source is not None and source != kind)
+            or len(declared) > 1
+            or (declared and source is None)
+            or kind in owners
+        ):
+            others = [owner for owner, _, _ in declared]
+            if kind in owners:
+                others.append(owners[kind])
+            raise ForceFieldError(f"{where} ({name}) conflicts with type_id {kind} {others}")
+        owners[kind] = name
+        kinds.append(kind)
+        used.setdefault(name, []).append((kind, row))
+    return used, np.asarray(kinds, dtype=np.uint64)[inverse]
+
+
+def _mixed_bonded(styles, conv, work, out, units):
+    """Compile a partition and attach it to each live evaluator of the block."""
+    import molpy
+
+    category = styles[0].category
+    block_name, ends = _BLOCKS[category]
+    if block_name not in work or not work[block_name].n_rows:
+        return {}
+    block = work[block_name]
+    used, kinds = _partition(styles, block, block_name)
+    entries = []
+    terms = {}
+    for style in styles:
+        if style.name not in used:
+            continue
+        selected = used[style.name]
+        ordinal = len(terms)
+        try:
+            if style.name == "class2":
+                term = _class2_table(style, conv, block_name, selected)
+                local = [kind for kind, _ in selected]
+            else:
+                # Form conversion applies to an entire family. Isolate the
+                # selected definitions so unrelated signed phases stay intact.
+                ff = molpy.ff.forcefield.ForceField(units=units)
+                arm = ff.def_style(category, style.name, style.params)
+                for _, row in selected:
+                    arm.def_type(row.name, *row.endpoints, **row.params)
+                target = {("dihedral", "opls"): "multi/harmonic", ("improper", "periodic"): "cvff"}.get(
+                    (category, style.name)
+                )
+                if target:
+                    ff = ff.to_form(category, target)
+                    arm = ff.get_style(category, target)
+                typed = molpy.Frame()
+                labels = molpy.Block()
+                labels.insert("type", np.asarray([row.name for _, row in selected]))
+                typed[block_name] = labels
+                ff.materialize_params(typed, prefix=_PREFIX)
+                term, local = _bonded_table(arm, conv, typed[block_name], block_name, mixed=True)
+        except ValueError as error:
+            raise ForceFieldError(f"{block_name} {style.name}: {error}") from error
+        entries.extend((kind, ordinal, int(index)) for (kind, _), index in zip(selected, local, strict=True))
+        terms[style.name] = term
+    mapping = _cpp._BondedTypes(entries)
+    for ordinal, term in enumerate(terms.values()):
+        mapping.assign(term, ordinal)
+    out[block_name] = _topology(block, ends, kinds)
+    return terms
+
+
 def _class2_bonded(style, conv, block, block_name, ends, out):
     if "type_id" not in block:
         raise ForceFieldError(f"{block_name}: supply numeric topology type_id for class2")
@@ -842,6 +984,25 @@ def _class2_bonded(style, conv, block, block_name, ends, out):
     kinds = _column(block, "type_id")
     if kinds.dtype.kind not in "iu" or np.any(kinds < 0) or np.any(kinds > np.iinfo(np.int32).max):
         raise ForceFieldError(f"{block_name}: supply nonnegative integer type IDs in the engine range")
+    selected = []
+    ids = set()
+    for row in style.get_types():
+        params = row.params
+        key = params.get("lammps_type_id")
+        if key is None or not 0 <= key <= np.iinfo(np.int32).max or int(key) != key:
+            raise ForceFieldError(f"{block_name}: {row.name} needs a valid lammps_type_id")
+        if key in ids:
+            raise ForceFieldError(f"{block_name}: duplicate coefficient ID {key:g}")
+        ids.add(int(key))
+        selected.append((int(key), row))
+    missing = set(map(int, np.unique(kinds))) - ids
+    if missing:
+        raise ForceFieldError(f"{block_name}: missing class2 coefficients for type IDs {sorted(missing)}")
+    out[block_name] = _topology(block, ends, kinds.astype(np.uint64))
+    return _class2_table(style, conv, block_name, selected)
+
+
+def _class2_table(style, conv, block_name, selected):
     if style.category == "bond":
         row_class, component = _cpp.BondClass2Coeff, _cpp.BondClass2
         fields = ("r0", "k2", "k3", "k4")
@@ -881,15 +1042,8 @@ def _class2_bonded(style, conv, block, block_name, ends, out):
         key: conv.factor(dims[key]) for field in fields for key in ((field,) if isinstance(field, str) else field)
     }
     rows = []
-    ids = set()
-    for row in style.get_types():
+    for key, row in selected:
         params = row.params
-        key = params.get("lammps_type_id")
-        if key is None or not 0 <= key <= np.iinfo(np.int32).max or int(key) != key:
-            raise ForceFieldError(f"{block_name}: {row.name} needs a valid lammps_type_id")
-        if key in ids:
-            raise ForceFieldError(f"{block_name}: duplicate coefficient ID {key:g}")
-        ids.add(int(key))
         try:
             values = [
                 params[field] * scales[field]
@@ -900,10 +1054,6 @@ def _class2_bonded(style, conv, block, block_name, ends, out):
         except KeyError as error:
             raise ForceFieldError(f"{block_name}: class2 type {key:g} lacks {error.args[0]}") from error
         rows.append(row_class(int(key), *values))
-    missing = set(map(int, np.unique(kinds))) - ids
-    if missing:
-        raise ForceFieldError(f"{block_name}: missing class2 coefficients for type IDs {sorted(missing)}")
-    out[block_name] = _topology(block, ends, kinds.astype(np.uint64))
     return component(rows)
 
 
@@ -916,6 +1066,20 @@ def _bonded(style: Any, conv: _Converter, work: Any, out: Any) -> Any | None:
     block = work[block_name]
     if style.name == "class2":
         return _class2_bonded(style, conv, block, block_name, ends, out)
+    if (style.category, style.name) == ("dihedral", "periodic"):
+        dims = conv.dims(style.category, style.name)
+        rows, source = _periodic_dihedrals(block, conv.factor(dims["k"]), conv.factor(dims["phase"]))
+        if not rows:
+            return None
+        table, kinds = _kinds(np.asarray(rows, dtype=np.float64))
+        out[block_name] = _topology(block, ends, kinds, np.asarray(source))
+        return _make_bonded("dihedral", "periodic", table)
+    term, kinds = _bonded_table(style, conv, block, block_name, mixed=False)
+    out[block_name] = _topology(block, ends, kinds)
+    return term
+
+
+def _bonded_table(style, conv, block, block_name, *, mixed):
     name = "cvff" if (style.category, style.name) == ("improper", "periodic") else style.name
     specs = conv.params(style.category, name)
     dims = {k: s.dim for k, s in specs.items()}
@@ -927,7 +1091,11 @@ def _bonded(style: Any, conv: _Converter, work: Any, out: Any) -> Any | None:
         return _dense(block, _PREFIX + key, block_name) * conv.factor(dims[key])
 
     if style.category == "dihedral" and style.name == "periodic":
-        return _periodic_dihedrals(block, conv.factor(dims["k"]), conv.factor(dims["phase"]), out)
+        rows, source = _periodic_dihedrals(block, conv.factor(dims["k"]), conv.factor(dims["phase"]))
+        terms = [[] for _ in range(block.n_rows)]
+        for row, (k, n, phase) in zip(source, rows, strict=True):
+            terms[row].append(_cpp.TorsionTerm(k, _multiplicity(n), phase))
+        return _cpp._DihedralFourier(terms), range(block.n_rows)
     if style.category == "dihedral" and style.name == "multi/harmonic":
         columns = [col(f"a{i}") for i in range(1, 6)]
     elif style.category == "dihedral":  # charmm
@@ -943,22 +1111,29 @@ def _bonded(style: Any, conv: _Converter, work: Any, out: Any) -> Any | None:
     else:  # bond harmonic
         columns = [col("k"), col("r0")]
     table, kinds = _kinds(np.stack(columns, axis=1))
-    out[block_name] = _topology(block, ends, kinds)
-    return _make_bonded(style.category, name, table)
+    return _make_bonded(style.category, name, table, mixed=mixed), kinds
 
 
-def _make_bonded(category: str, name: str, t: np.ndarray) -> Any:
+def _make_bonded(category: str, name: str, t: np.ndarray, *, mixed=False) -> Any:
     if category == "bond":
-        return _cpp.BondHarmonic(list(t[:, 0]), list(t[:, 1]))
+        return (_cpp._BondHarmonic if mixed else _cpp.BondHarmonic)(list(t[:, 0]), list(t[:, 1]))
     if category == "angle":
-        return _cpp.AngleHarmonic(list(t[:, 0]), list(t[:, 1]))
+        return (_cpp._AngleHarmonic if mixed else _cpp.AngleHarmonic)(list(t[:, 0]), list(t[:, 1]))
     if category == "dihedral" and name == "multi/harmonic":
-        return _cpp.DihedralMultiHarmonic(t.tolist())
+        return (_cpp._DihedralMultiHarmonic if mixed else _cpp.DihedralMultiHarmonic)(t.tolist())
     if category == "dihedral":
+        if mixed:
+            return _cpp._DihedralFourier([[_cpp.TorsionTerm(k, _multiplicity(n), phase)] for k, n, phase in t])
         return _cpp.DihedralCharmm(list(t[:, 0]), [_multiplicity(n) for n in t[:, 1]], list(t[:, 2]))
     if name == "cvff":
-        return _cpp.ImproperCvff(list(t[:, 0]), [int(d) for d in t[:, 1]], [int(n) for n in t[:, 2]])
-    return _cpp.ImproperHarmonic(list(t[:, 0]), list(t[:, 1]))
+        if not np.isin(t[:, 1], (-1, 1)).all():
+            raise ForceFieldError("CVFF improper sign must be -1 or +1")
+        if not np.isin(t[:, 2], range(7)).all():
+            raise ForceFieldError("CVFF improper periodicity must be an integer from 0 through 6")
+        return (_cpp._ImproperCvff if mixed else _cpp.ImproperCvff)(
+            list(t[:, 0]), [int(d) for d in t[:, 1]], [int(n) for n in t[:, 2]]
+        )
+    return (_cpp._ImproperHarmonic if mixed else _cpp.ImproperHarmonic)(list(t[:, 0]), list(t[:, 1]))
 
 
 def _multiplicity(n: float) -> int:
@@ -967,35 +1142,41 @@ def _multiplicity(n: float) -> int:
     return int(n)
 
 
-def _periodic_dihedrals(block: Any, f_k: float, f_phase: float, out: Any) -> Any | None:
+def _periodic_dihedrals(block: Any, f_k: float, f_phase: float):
     """``dihedral periodic``: one CHARMM-form row per nonzero term."""
-    terms = sorted(
-        int(key[len(_PREFIX) + 1 :])
-        for key in block
-        if key.startswith(_PREFIX + "k") and key[len(_PREFIX) + 1 :].isdigit()
-    )
-    if not terms:
-        raise ForceFieldError("dihedrals carry no periodic parameters")
+    first_k = _dense(block, _PREFIX + "k1", "dihedrals")
+    # Discover terms from all three fields so an absent amplitude cannot
+    # hide a stated periodicity or phase. A null cell is also absent.
+    terms = {
+        int(match[1]) for key in block if (match := re.fullmatch(rf"{_PREFIX}(?:k|periodicity|phase)([0-9]+)", key))
+    }
+
+    def optional(key):
+        if key not in block:
+            return [None] * block.n_rows
+        values = _column(block, key)
+        valid = block.validity(key)
+        return values if valid is None else np.where(valid, values, None)
+
     rows: list[tuple[float, float, float]] = []
     source: list[int] = []
-    for i in terms:
-        k = _column(block, f"{_PREFIX}k{i}")
-        valid = block.validity(f"{_PREFIX}k{i}")  # fewer terms leave cells null
-        period = _column(block, f"{_PREFIX}periodicity{i}")
-        p_key = f"{_PREFIX}phase{i}"
-        phase = _column(block, p_key) if p_key in block else np.zeros(len(k))
-        for row in range(len(k)):
-            if (valid is not None and not valid[row]) or k[row] == 0.0:
+    for i in sorted(terms):
+        amplitudes = first_k if i == 1 else optional(f"{_PREFIX}k{i}")
+        periods = optional(f"{_PREFIX}periodicity{i}")
+        phases = optional(f"{_PREFIX}phase{i}")
+        for row, (k, n, phase) in enumerate(zip(amplitudes, periods, phases, strict=True)):
+            if k is None:
+                if n is not None or phase is not None:
+                    raise ForceFieldError(f"dihedrals: no 'k{i}' parameter for type '{block['type'][row]}'")
                 continue
-            n = float(period[row])
+            if k == 0.0:
+                continue
+            if n is None:
+                raise ForceFieldError(f"dihedrals: no 'periodicity{i}' parameter for type '{block['type'][row]}'")
             _multiplicity(n)
-            rows.append((float(k[row]) * f_k, n, float(phase[row]) * f_phase))
+            rows.append((float(k) * f_k, float(n), 0.0 if phase is None else float(phase) * f_phase))
             source.append(row)
-    if not rows:
-        return None
-    table, kinds = _kinds(np.asarray(rows, dtype=np.float64))
-    out["dihedrals"] = _topology(block, _BLOCKS["dihedral"][1], kinds, np.asarray(source))
-    return _make_bonded("dihedral", "periodic", table)
+    return rows, source
 
 
 __all__ = ["Compiled", "ForceFieldError", "compile", "compile_martini3"]

@@ -13,6 +13,7 @@
 #include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
+#include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/string_view.h>
 #include <nanobind/stl/tuple.h>
@@ -1682,6 +1683,33 @@ void bind_bonds_and_torsions(nb::module_& m)
         .def_ro("K", &TorsionTerm::K)
         .def_ro("n", &TorsionTerm::n)
         .def_ro("delta", &TorsionTerm::delta);
+    // Mixed compiler output borrows live components. Ordinary constructors
+    // below still return the transportable parameter mirrors.
+    using Values = std::vector<double>;
+    nb::class_<cpu::BondHarmonic, cpu::Component>(m, "_BondHarmonic").def(nb::init<Values, Values>());
+    nb::class_<cpu::AngleHarmonic, cpu::Component>(m, "_AngleHarmonic").def(nb::init<Values, Values>());
+    nb::class_<cpu::DihedralMultiHarmonic, cpu::Component>(m, "_DihedralMultiHarmonic")
+        .def(nb::init<std::vector<Values>>());
+    nb::class_<cpu::DihedralFourier, cpu::Component>(m, "_DihedralFourier")
+        .def(nb::init<std::vector<std::vector<TorsionTerm>>>());
+    nb::class_<cpu::ImproperHarmonic, cpu::Component>(m, "_ImproperHarmonic").def(nb::init<Values, Values>());
+    nb::class_<cpu::ImproperCvff, cpu::Component>(m, "_ImproperCvff")
+        .def(nb::init<Values, std::vector<int>, std::vector<int>>());
+    using Types = cpu::internal::BondedTypes;
+    nb::class_<Types>(m, "_BondedTypes")
+        .def(nb::init<std::vector<std::array<int, 3>>>())
+        .def("assign", &Types::assign<cpu::BondHarmonic>)
+        .def("assign", &Types::assign<cpu::AngleHarmonic>)
+        .def("assign", &Types::assign<cpu::DihedralMultiHarmonic>)
+        .def("assign", &Types::assign<cpu::DihedralFourier>)
+        .def("assign", &Types::assign<cpu::ImproperHarmonic>)
+#ifdef ATV_HAS_CLASS2
+        .def("assign", &Types::assign<cpu::BondClass2>)
+        .def("assign", &Types::assign<cpu::AngleClass2>)
+        .def("assign", &Types::assign<cpu::DihedralClass2>)
+        .def("assign", &Types::assign<cpu::ImproperClass2>)
+#endif
+        .def("assign", &Types::assign<cpu::ImproperCvff>);
     nb::class_<python::DihedralFourierParams>(m, "DihedralFourier",
                                               "Sum K(1 + cos(n phi - delta)) over TorsionTerm rows indexed by "
                                               "dihedral type_id. An empty row disables that type.")

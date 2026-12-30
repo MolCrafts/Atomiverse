@@ -25,12 +25,28 @@
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/frame.h"
 
+#ifdef ATV_HAS_POTENTIALS
+#include <memory>
+#include <numbers>
+
+#include "atomiverse/cpu/potentials/dihedral_fourier.h"
+#include "atomiverse/cpu/potentials/dihedral_multi_harmonic.h"
+#include "atomiverse/cpu/potentials/improper_cvff.h"
+#include "atomiverse/cpu/potentials/improper_harmonic.h"
+#include "atomiverse/cpu/potentials/internal/bonded_types.h"
+#include "support/reference.h"
+#endif
+#ifdef ATV_HAS_CLASS2
+#include "atomiverse/cpu/potentials/angle_harmonic.h"
+#include "atomiverse/cpu/potentials/bond_harmonic.h"
+#include "atomiverse/cpu/potentials/class2/angle_class2.h"
+#include "atomiverse/cpu/potentials/class2/bond_class2.h"
+#endif
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/bond_fene_expand.h"
 #include "atomiverse/cpu/potentials/bond_fene_nm.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
-#include "support/reference.h"
 #ifdef ATV_HAS_MOLPY
 #include "atomiverse/cpu/potentials/gb_obc2.h"
 #include "atomiverse/molpy.hpp"
@@ -176,6 +192,24 @@ std::string dead_hit(const std::vector<std::string>& names)
             return n;
     }
     return {};
+}
+#endif
+
+#ifdef ATV_HAS_POTENTIALS
+cpu::Frame right_angle_frame()
+{
+    auto frame = atv_test::make_trivial_frame(4);
+    frame.box = cpu::Box::cubic(20);
+    for (int i = 0; i < 4; ++i)
+        frame.span(kAtom_mass)[i] = 12;
+    frame.span(kAtom_x)[1] = 1;
+    frame.span(kAtom_x)[2] = 1;
+    frame.span(kAtom_x)[3] = 1;
+    frame.span(kAtom_y)[2] = 1;
+    frame.span(kAtom_y)[3] = 1;
+    frame.span(kAtom_z)[3] = 1;
+    frame.rebuild_tag_index(0, 4);
+    return frame;
 }
 #endif
 
@@ -340,6 +374,176 @@ TEST(Evaluate, RunSumsAccumulatingSourcesIntoEnergy)
         << "two classical `+=` sources in one Evaluate pass did not sum — the "
            "harness (ZeroEnergy @ -999 + one pass) is broken";
 }
+
+#ifdef ATV_HAS_POTENTIALS
+TEST(Evaluate, RunMixedTorsionsWithRepeatedRows)
+{
+    // LAMMPS 22 Jul 2025 Update 4, units real, pair_style zero 4, run 0, pe.
+    // Hybrid fourier (1 1 0, 2 2 180), opls (2 3 4 5), zero and fourier (2 2 37).
+    // The repeated first type contributes both terms on each occurrence.
+    auto frame = right_angle_frame();
+    for (int type : {1, 0, 2, 19, 1})
+        frame.add_dihedral(1, 2, 3, 4, type);
+    using Types = cpu::internal::BondedTypes;
+    auto types = std::make_shared<Types>(std::vector<std::array<int, 3>>{{0, 0, 0}, {19, 1, 0}, {1, 2, 0}, {2, 2, 1}});
+    cpu::DihedralMultiHarmonic polynomial{{{6, -5, 17, 8, -20}}};
+    cpu::DihedralFourier phased{{{{2, 2, 37 * std::numbers::pi / 180}}}};
+    cpu::DihedralFourier periodic{{{{1, 1, 0}, {2, 2, std::numbers::pi}}, {}}};
+    Types::assign(types, polynomial, 0);
+    Types::assign(types, phased, 1);
+    Types::assign(types, periodic, 2);
+    cpu::Evaluate eval;
+    eval.set_units("real");
+    eval.set_evaluator(std::move(polynomial));
+    eval.set_evaluator(std::move(phased));
+    eval.set_evaluator(std::move(periodic));
+    eval.run(frame);
+    EXPECT_NEAR(frame.meta.get(kEnergy), 16.402728979905415, kEnergyTol);
+}
+#endif
+
+#if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
+TEST(Evaluate, RunMixedImpropersWithUnstyledBonds)
+{
+    // LAMMPS 22 Jul 2025 Update 4, units real, bond_style zero, hybrid cvff/harmonic,
+    // lj/cut 4, special_bonds lj/coul 0 0 0.5, run 0, evdwl and pe. Only 1-4 survives.
+    auto frame = right_angle_frame();
+    for (int i = 1; i <= 3; ++i)
+        frame.add_bond(i, i + 1, 7);
+    frame.add_improper(1, 2, 3, 4, 1);
+    frame.add_improper(1, 2, 3, 4, 0);
+    frame.build_special_list();
+    using Types = cpu::internal::BondedTypes;
+    auto types = std::make_shared<Types>(std::vector<std::array<int, 3>>{{1, 0, 0}, {0, 1, 0}});
+    cpu::ImproperCvff periodic{{1.1}, {-1}, {2}};
+    cpu::ImproperHarmonic harmonic{{1}, {0}};
+    Types::assign(types, periodic, 0);
+    Types::assign(types, harmonic, 1);
+    cpu::PairLJCut pair{{{0, 0, 0.1, 1}}, 4};
+    pair.set_energy_shift(false);
+    pair.set_special_bonds(0, 0, 0.5);
+    cpu::Evaluate eval;
+    eval.set_units("real");
+    eval.set_neighbor(cpu::NeighborList<>{4, 0.3});
+    eval.set_evaluator(std::move(pair));
+    eval.set_evaluator(std::move(periodic));
+    eval.set_evaluator(std::move(harmonic));
+    eval.run(frame);
+    EXPECT_NEAR(frame.meta.get(kEnergyPair), -0.007133058984910836, kEnergyTol);
+    EXPECT_NEAR(frame.meta.get(kEnergy), 4.660268041287429, kEnergyTol);
+}
+#endif
+
+#ifdef ATV_HAS_CLASS2
+TEST(Evaluate, RunMixedBondedStyles)
+{
+    // LAMMPS 22 Jul 2025 Update 4, units real, periodic, pair_style zero 6,
+    // hybrid styles in the order below, IDs 17 and 900000001 mapped to 1 and 2.
+    // run 0, thermo_modify norm no, then repeat with z reflected about 9.
+    struct Pin
+    {
+        std::array<double, 5> energy;                // pe ebond eangle edihed eimp
+        std::array<double, 8> terms;                 // compute bond/angle/dihedral/improper [1],[2]
+        std::array<std::array<double, 3>, 8> forces; // gather_atoms f, in tag order
+        std::array<double, 6> virial;                // P * volume / nktv2p, xx yy zz xy xz yz
+        void read(atv_test::Reference& in) { in(energy, terms, forces, virial); }
+    };
+    const auto pins = atv_test::Reference::load<std::array<Pin, 2>>("hybrid_bonded");
+    const auto check = [](double value, double expected) { EXPECT_NEAR(value, expected, 1e-8 * std::abs(expected)); };
+    constexpr std::array<std::array<double, 3>, 8> xyz{{{15.43, 3.21, 4.37},
+                                                        {0.65, 3.51, 4.17},
+                                                        {1.32, 4.62, 4.58},
+                                                        {2.43, 4.25, 5.36},
+                                                        {3.37, 5.29, 5.09},
+                                                        {4.24, 5.07, 3.94},
+                                                        {5.28, 6.04, 4.27},
+                                                        {10, 12, 13}}};
+    constexpr int sparse = 900000001;
+    constexpr double rad = std::numbers::pi / 180;
+    for (std::size_t reflection = 0; reflection < pins.size(); ++reflection)
+    {
+        SCOPED_TRACE(reflection);
+        const auto& pin = pins[reflection];
+        cpu::Frame frame(8);
+        frame.box = cpu::Box::orthorhombic(16, 17, 18);
+        for (std::size_t i = 0; i < xyz.size(); ++i)
+        {
+            const auto [x, y, z] = xyz[i];
+            frame.span(kAtom_tag)[i] = static_cast<TagInt>(i + 1);
+            frame.span(kAtom_type)[i] = 0;
+            frame.span(kAtom_mass)[i] = 12;
+            frame.span(kAtom_x)[i] = x;
+            frame.span(kAtom_y)[i] = y;
+            frame.span(kAtom_z)[i] = reflection == 0 ? z : 18 - z;
+        }
+        frame.rebuild_tag_index(0, 8);
+        // The last atom has no interactions and must retain exactly zero force.
+        for (int i = 1; i <= 6; ++i)
+        {
+            const int type = i % 2 == 1 ? 17 : sparse;
+            frame.add_bond(i, i + 1, type);
+            if (i <= 5)
+                frame.add_angle(i, i + 1, i + 2, type);
+            if (i <= 4)
+            {
+                frame.add_dihedral(i, i + 1, i + 2, i + 3, type);
+                frame.add_improper(i + 2, i + 1, i, i + 3, type);
+            }
+        }
+        frame.build_special_list();
+
+        cpu::Evaluate combined;
+        combined.set_units("real");
+        using Types = cpu::internal::BondedTypes;
+        const auto attach = [&](auto first, auto second, int key, std::size_t offset) {
+            auto types = std::make_shared<Types>(std::vector<std::array<int, 3>>{{17, 0, 0}, {sparse, 1, key}});
+            Types::assign(types, first, 0);
+            Types::assign(types, second, 1);
+            for (cpu::Potential* term : std::array<cpu::Potential*, 2>{&first, &second})
+            {
+                SCOPED_TRACE(term->name());
+                cpu::Frame isolated(frame);
+                cpu::Evaluate single;
+                single.set_units("real");
+                single.set_evaluator_ref(*term);
+                single.run(isolated);
+                check(isolated.meta.get(kEnergy), pin.terms[offset++]);
+            }
+            combined.set_evaluator(std::move(first));
+            combined.set_evaluator(std::move(second));
+        };
+        attach(cpu::BondHarmonic{{42}, {1.19}}, cpu::BondClass2{{{sparse, 1.34, 32, -2, 1.5}}}, sparse, 0);
+        attach(cpu::AngleHarmonic{{8}, {106 * rad}},
+               cpu::AngleClass2{{{sparse, 111 * rad, 11, -1, 0.7, 1.2, 1.21, 1.38, 0.8, -0.35, 1.24, 1.32}}}, sparse,
+               2);
+        attach(cpu::DihedralMultiHarmonic{{{0.3, -0.8, 0.25, 0.5, -0.11}}},
+               cpu::DihedralFourier{{{{0.72, 3, 37 * rad}}}}, 0, 4);
+        attach(cpu::ImproperHarmonic{{0.83}, {0}}, cpu::ImproperCvff{{0.41}, {-1}, {2}}, 0, 6);
+
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            SCOPED_TRACE(pass);
+            combined.run(frame);
+            check(frame.meta.get(kEnergy), pin.energy[0]);
+            check(frame.meta.get(kEnergyBond), pin.energy[1]);
+            check(frame.meta.get(kEnergyAngle), pin.energy[2]);
+            check(frame.meta.get(kEnergyDihedral), pin.energy[3]);
+            check(frame.meta.get(kEnergyImproper), pin.energy[4]);
+            for (int i = 0; i < frame.nlocal(); ++i)
+            {
+                const auto tag = frame.span(kAtom_tag)[i];
+                SCOPED_TRACE(tag);
+                const auto& force = pin.forces.at(tag - 1);
+                check(frame.span(kAtom_fx)[i], force[0]);
+                check(frame.span(kAtom_fy)[i], force[1]);
+                check(frame.span(kAtom_fz)[i], force[2]);
+            }
+            for (std::size_t i = 0; i < pin.virial.size(); ++i)
+                check(frame.meta.get(kStress)[i], pin.virial[i]);
+        }
+    }
+}
+#endif
 
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
 TEST(Evaluate, RunSeparatesBondedFeneCoreFromNonbondedRepulsion)
