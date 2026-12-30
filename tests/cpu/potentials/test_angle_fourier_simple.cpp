@@ -43,7 +43,9 @@ struct AngleFourierSimple : testing::Test
         const int types = static_cast<int>(bends.size());
         f = cpu::Frame(3 * types * copies);
         f.box = cpu::Box::cubic(20);
-        std::vector<double> k, c, order;
+        std::vector<double> k;
+        std::vector<double> c;
+        std::vector<double> order;
         for (const auto& bend : bends)
         {
             k.push_back(bend.k);
@@ -52,7 +54,9 @@ struct AngleFourierSimple : testing::Test
         }
         int i = 0;
         for (int copy = 0; copy < copies; ++copy)
+        {
             for (const auto& bend : bends)
+            {
                 for (const auto& pos : {bend.center + bend.u, bend.center, bend.center + bend.v})
                 {
                     f.span(kAtom_tag)[i] = i;
@@ -62,6 +66,8 @@ struct AngleFourierSimple : testing::Test
                     f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
                     ++i;
                 }
+            }
+        }
         f.rebuild_tag_index(0, f.nlocal());
         for (int j = 0; j < f.nlocal(); j += 3)
             f.add_angle(j, j + 1, j + 2, (j / 3) % types);
@@ -74,9 +80,13 @@ struct AngleFourierSimple : testing::Test
     static void expect_relative(double actual, double expected, double tolerance = 1e-8)
     {
         if (expected == 0)
+        {
             EXPECT_EQ(actual, 0);
+        }
         else
+        {
             EXPECT_NEAR(actual, expected, tolerance * std::abs(expected));
+        }
     }
 
     void expect_derivatives(int copies, std::span<const double, 6> stress, std::span<const double> forces)
@@ -86,7 +96,7 @@ struct AngleFourierSimple : testing::Test
         for (int i = 0; i < f.nlocal(); ++i)
         {
             SCOPED_TRACE(i);
-            const auto offset = (3 * i) % forces.size();
+            const auto offset = (3 * static_cast<std::size_t>(i)) % forces.size();
             expect_relative(f.span(kAtom_fx)[i], forces[offset]);
             expect_relative(f.span(kAtom_fy)[i], forces[offset + 1]);
             expect_relative(f.span(kAtom_fz)[i], forces[offset + 2]);
@@ -114,8 +124,11 @@ TEST_F(AngleFourierSimple, LaunchMatchesPeriodicBends)
     // EXTRA-MOLECULE/angle_fourier_simple.cpp AngleFourierSimple::compute uses
     // the endpoint expansion in the interior. For derivatives use lepton no_offset
     // with coeff 0 "K*(1+C*cos(n*theta))", except for the controls noted below.
-    const Vec3 p{0.5, 19.25, 0.5}, q{10.25, 10.5, 10.75};
-    const Vec3 u{-1, 2, 2}, v{1.75, -1.25, 0.375}, w{0.875, 1.75, 1.5};
+    const Vec3 p{0.5, 19.25, 0.5};
+    const Vec3 q{10.25, 10.5, 10.75};
+    const Vec3 u{-1, 2, 2};
+    const Vec3 v{1.75, -1.25, 0.375};
+    const Vec3 w{0.875, 1.75, 1.5};
     const std::vector<Bend> cases[] = {
         {{p, u, v, 2.25, -0.375, 3}, {q, {1.5, -0.75, 1.25}, w, 0.875, 1.25, 4}},
         {{p, u, v, 1.75, -0.625, 9}},
