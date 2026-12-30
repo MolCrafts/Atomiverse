@@ -24,20 +24,22 @@
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-#ifdef ATV_HAS_CLASS2
+#ifdef ATV_HAS_POTENTIALS
 #include <array>
 #include <memory>
 #include <numbers>
 
-#include "atomiverse/cpu/potentials/angle_harmonic.h"
-#include "atomiverse/cpu/potentials/bond_harmonic.h"
-#include "atomiverse/cpu/potentials/class2/angle_class2.h"
-#include "atomiverse/cpu/potentials/class2/bond_class2.h"
 #include "atomiverse/cpu/potentials/dihedral_fourier.h"
 #include "atomiverse/cpu/potentials/dihedral_multi_harmonic.h"
 #include "atomiverse/cpu/potentials/improper_cvff.h"
 #include "atomiverse/cpu/potentials/improper_harmonic.h"
 #include "atomiverse/cpu/potentials/internal/bonded_types.h"
+#endif
+#ifdef ATV_HAS_CLASS2
+#include "atomiverse/cpu/potentials/angle_harmonic.h"
+#include "atomiverse/cpu/potentials/bond_harmonic.h"
+#include "atomiverse/cpu/potentials/class2/angle_class2.h"
+#include "atomiverse/cpu/potentials/class2/bond_class2.h"
 #include "support/reference.h"
 #endif
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
@@ -168,6 +170,24 @@ std::string dead_hit(const std::vector<std::string>& names)
             return n;
     }
     return {};
+}
+#endif
+
+#ifdef ATV_HAS_POTENTIALS
+cpu::Frame right_angle_frame()
+{
+    auto frame = atv_test::make_trivial_frame(4);
+    frame.box = cpu::Box::cubic(20);
+    for (int i = 0; i < 4; ++i)
+        frame.span(kAtom_mass)[i] = 12;
+    frame.span(kAtom_x)[1] = 1;
+    frame.span(kAtom_x)[2] = 1;
+    frame.span(kAtom_x)[3] = 1;
+    frame.span(kAtom_y)[2] = 1;
+    frame.span(kAtom_y)[3] = 1;
+    frame.span(kAtom_z)[3] = 1;
+    frame.rebuild_tag_index(0, 4);
+    return frame;
 }
 #endif
 
@@ -332,6 +352,65 @@ TEST(Evaluate, RunSumsAccumulatingSourcesIntoEnergy)
         << "two classical `+=` sources in one Evaluate pass did not sum — the "
            "harness (ZeroEnergy @ -999 + one pass) is broken";
 }
+
+#ifdef ATV_HAS_POTENTIALS
+TEST(Evaluate, RunMixedTorsionsWithRepeatedRows)
+{
+    // LAMMPS 22 Jul 2025 Update 4, units real, pair_style zero 4, run 0, pe.
+    // Hybrid fourier (1 1 0, 2 2 180), opls (2 3 4 5), zero and fourier (2 2 37).
+    // The repeated first type contributes both terms on each occurrence.
+    auto frame = right_angle_frame();
+    for (int type : {1, 0, 2, 19, 1})
+        frame.add_dihedral(1, 2, 3, 4, type);
+    using Types = cpu::internal::BondedTypes;
+    auto types = std::make_shared<Types>(std::vector<std::array<int, 3>>{{0, 0, 0}, {19, 1, 0}, {1, 2, 0}, {2, 2, 1}});
+    cpu::DihedralMultiHarmonic polynomial{{{6, -5, 17, 8, -20}}};
+    cpu::DihedralFourier phased{{{{2, 2, 37 * std::numbers::pi / 180}}}};
+    cpu::DihedralFourier periodic{{{{1, 1, 0}, {2, 2, std::numbers::pi}}, {}}};
+    Types::assign(types, polynomial, 0);
+    Types::assign(types, phased, 1);
+    Types::assign(types, periodic, 2);
+    cpu::Evaluate eval;
+    eval.set_units("real");
+    eval.set_evaluator(std::move(polynomial));
+    eval.set_evaluator(std::move(phased));
+    eval.set_evaluator(std::move(periodic));
+    eval.run(frame);
+    EXPECT_NEAR(frame.meta.get(kEnergy), 16.402728979905415, kEnergyTol);
+}
+#endif
+
+#if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
+TEST(Evaluate, RunMixedImpropersWithUnstyledBonds)
+{
+    // LAMMPS 22 Jul 2025 Update 4, units real, bond_style zero, hybrid cvff/harmonic,
+    // lj/cut 4, special_bonds lj/coul 0 0 0.5, run 0, evdwl and pe. Only 1-4 survives.
+    auto frame = right_angle_frame();
+    for (int i = 1; i <= 3; ++i)
+        frame.add_bond(i, i + 1, 7);
+    frame.add_improper(1, 2, 3, 4, 1);
+    frame.add_improper(1, 2, 3, 4, 0);
+    frame.build_special_list();
+    using Types = cpu::internal::BondedTypes;
+    auto types = std::make_shared<Types>(std::vector<std::array<int, 3>>{{1, 0, 0}, {0, 1, 0}});
+    cpu::ImproperCvff periodic{{1.1}, {-1}, {2}};
+    cpu::ImproperHarmonic harmonic{{1}, {0}};
+    Types::assign(types, periodic, 0);
+    Types::assign(types, harmonic, 1);
+    cpu::PairLJCut pair{{{0, 0, 0.1, 1}}, 4};
+    pair.set_energy_shift(false);
+    pair.set_special_bonds(0, 0, 0.5);
+    cpu::Evaluate eval;
+    eval.set_units("real");
+    eval.set_neighbor(cpu::NeighborList<>{4, 0.3});
+    eval.set_evaluator(std::move(pair));
+    eval.set_evaluator(std::move(periodic));
+    eval.set_evaluator(std::move(harmonic));
+    eval.run(frame);
+    EXPECT_NEAR(frame.meta.get(kEnergyPair), -0.007133058984910836, kEnergyTol);
+    EXPECT_NEAR(frame.meta.get(kEnergy), 4.660268041287429, kEnergyTol);
+}
+#endif
 
 #ifdef ATV_HAS_CLASS2
 TEST(Evaluate, RunMixedBondedStyles)

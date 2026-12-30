@@ -1,4 +1,4 @@
-"""Independent right-angle checks of mixed torsion ownership and conversion."""
+"""Mixed torsion ownership and conversion through the force-field compiler."""
 
 import molpy
 import numpy as np
@@ -8,6 +8,7 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
+from atomiverse._binding import _cpp
 
 
 def _torsions(labels):
@@ -55,9 +56,8 @@ def test_compile_keeps_independent_rows_and_sums_terms_once():
     assert len(ids) == 5 and len(set(ids)) == 4 and ids[3] == 19 and ids[0] == ids[4]
     assert "type_id" not in f["dihedrals"]
     assert ff.get_style("dihedral", "opls").get_type_by_name("poly").params["k2"] == 3
-    # At |phi| = pi/2 the periodic sum is 1 + 4, OPLS is (2+6+4)/2.
-    expected = 2 * 5 + 6 + 2 * (1 - np.cos(np.deg2rad(37)))
-    assert _evaluate(system).meta["energy"] == pytest.approx(expected, rel=1e-12)
+    # Evaluate.RunMixedTorsionsWithRepeatedRows in C++.
+    assert _evaluate(system).meta["energy"] == pytest.approx(16.402728979905415, rel=1e-12)
 
 
 def test_compile_rejects_missing_periodic_amplitude_in_mixed_block():
@@ -113,6 +113,7 @@ def test_compile_absent_group():
     assert not atv.forcefield.compile(ff, f, units="real").evaluators
 
 
+@pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
 def test_compile_mixed_improper_and_unstyled_specials():
     ff, f = _torsions([])
     a = ff.get_style("atom", "full").get_type_by_name("a")
@@ -132,9 +133,11 @@ def test_compile_mixed_improper_and_unstyled_specials():
         block.insert("atom" + key, np.full(2, i, dtype=np.uint64))
     block.insert("type", np.array(["p", "h"]))
     f["impropers"] = block
-    result = _evaluate(atv.forcefield.compile(ff, f, units="real"))
-    # Only the 1-4 pair remains, at r=sqrt(3), weighted by one half.
-    assert result.meta["energy"] == pytest.approx(2.2 + (np.pi / 2) ** 2 + 0.2 * (1 / 729 - 1 / 27), rel=1e-10)
+    system = atv.forcefield.compile(ff, f, units="real")
+    for key in bonds:
+        np.testing.assert_array_equal(system.frame["bonds"][key], bonds[key])
+    # Evaluate.RunMixedImpropersWithUnstyledBonds in C++.
+    assert _evaluate(system).meta["energy"] == pytest.approx(4.660268041287429, rel=1e-10)
 
 
 @pytest.mark.parametrize("bad", [-1, 2**31, 1.5])
