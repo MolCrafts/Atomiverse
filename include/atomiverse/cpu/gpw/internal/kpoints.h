@@ -84,8 +84,8 @@ struct FourierOverlapLink
 ///
 /// S_link(i,j) = Σ_T exp(2πi ket_frac·t)
 ///              ∫ a_i(r) b_j(r−T) exp(−i q_bohr·r) d³r.
-/// Links with exactly equal or opposite q share the image-local integral
-/// by conjugation. Each output retains its original image/primitive sum
+/// Links with exactly equal Cartesian q share each image-local primitive
+/// Fourier integral. Each output retains its original image/primitive sum
 /// order. Independent AO rows are parallel; both spin manifolds can borrow
 /// the same operators. There is no persistent cache.
 /// @param basis Contracted Cartesian Gaussian basis, centers [Bohr].
