@@ -363,8 +363,6 @@ void apply_packed_hamiltonian(const PWWorkspace& ws, const Complex* psi_g, Compl
 
 } // namespace
 
-} // namespace
-
 void apply_hamiltonian(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::complex<AccReal>* Hpsi_g,
                        fftw_complex* work_buf, int columns, const WaveFFT& fft, ProjectorPanel& panel,
                        std::span<const int> partner, int workers, int first)
@@ -852,8 +850,9 @@ void DavidsonSolver::restart_basis_(const PWWorkspace& ws, std::span<const doubl
 }
 
 int DavidsonSolver::append_corrections_(std::span<const AccReal> kinetic, std::span<const double> eigenvalues,
-                                        int count, int capacity, bool real)
+                                        int count, int capacity, std::span<const int> partner)
 {
+    const bool real = !partner.empty();
     const int ng = static_cast<int>(kinetic.size());
     bands_.clear();
     for (int b = 0; b < n_bands_ && count + static_cast<int>(bands_.size()) < capacity; ++b)
@@ -882,6 +881,8 @@ int DavidsonSolver::append_corrections_(std::span<const AccReal> kinetic, std::s
             {
                 std::copy_n(residual, ng, delta);
             }
+            if (paw_)
+                project_real(delta, partner);
             normalize(delta, ng);
         }
         count = paw_ ? paw_->orthogonalize(basis_, metric_, ng, first, end, real, preconditioned ? &dropped_ : nullptr)
@@ -1208,7 +1209,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         if (n_sub >= capacity)
             continue;
         const int start = n_sub;
-        n_sub = append_corrections_(kinetic, subspace.eigenvalues(), n_sub, capacity, !partner.empty());
+        n_sub = append_corrections_(kinetic, subspace.eigenvalues(), n_sub, capacity, partner);
         if (n_sub == start)
         {
             // Rank loss also returns the complete current Ritz block.

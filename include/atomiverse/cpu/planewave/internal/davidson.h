@@ -160,7 +160,7 @@ class DavidsonSolver
     /// Append orthonormal corrections for the unconverged bands.
     /// @return New number of basis vectors.
     int append_corrections_(std::span<const AccReal> kinetic, std::span<const double> eigenvalues, int count,
-                            int capacity, bool real);
+                            int capacity, std::span<const int> partner);
 
     int n_bands_;
     AccReal tol_;
