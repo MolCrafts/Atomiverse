@@ -30,6 +30,7 @@ atv_perf_cases(SOURCES components/reaxff_bonds_cpu.cpp REQUIRES POTENTIALS NEIGH
 atv_perf_cases(SOURCES gpw/bands_cpu.cpp REQUIRES GPW)
 atv_perf_cases(SOURCES gpw/gapw_augmentation_cpu.cpp REQUIRES GPW)
 atv_perf_cases(SOURCES gpw/correlation_cpu.cpp REQUIRES GPW)
+atv_perf_cases(SOURCES gpw/g0w0_cpu.cpp REQUIRES GPW)
 atv_perf_cases(SOURCES gpw/gpw_cpu.cpp REQUIRES GPW)
 atv_perf_cases(SOURCES gpw/vv10_cpu.cpp REQUIRES GPW)
 atv_perf_cases(SOURCES gpw/rks_cpu.cpp REQUIRES GPW)
