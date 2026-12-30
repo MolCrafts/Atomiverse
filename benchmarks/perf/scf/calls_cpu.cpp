@@ -860,7 +860,11 @@ ATV_CALL("tdhf", waters, 7, {
     return TDHF{hf}.solve(1).energy_ev.front();
 });
 
-// Triplet hexatriene, Cartesian 6-31G* (106 AOs), 1955 forward and 1743 reverse flips.
+// Triplet C6H8, 14 atoms, Cartesian 6-31G* (106 AOs), 1955 forward and 1743 reverse flips.
+// atv_perf run --case scf.sf-tda-cpu --threads 1 --warmup 0 --repeats 1 --json -
+// atv_perf run --case scf.sf-tdhf-cpu --threads 1 --warmup 0 --repeats 1 --json -
+// Best of five alternating calls after warm-up on one AMD EPYC 9655 thread, including UHF and five roots.
+// SfTDA took 2.82759 s vs 3.93084 s and SfTDHF took 5.50566 s vs 17.2019 s. The reference uses
 // PySCF 2.15.1 UHF and ao2mo.incore.general, then direct diagonalization of A or JH.
 template <class Solver>
 void measure_spin_flip(Session& s, const std::array<double, 5>& ev)

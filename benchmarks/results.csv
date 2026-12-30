@@ -166,6 +166,8 @@ scf.rt-tdhf,cuda,30 waters,,,,PySCF,,4.72,,2026-12-27
 scf.sa-casscf,cpu,,,,,PySCF,,1.40,,2026-12-28
 scf.scs-mp2,cpu,16 waters,,,,PySCF,,2.03,,2026-12-27
 scf.selected-ci,cpu,,,,,PySCF,,1.46,,2026-12-27
+scf.sf-tda,cpu,"Triplet C6H8, 14 atoms, Cartesian 6-31G*, UHF + 5 roots",1,AMD EPYC 9655 96-Core Processor,2.82759,PySCF 2.15.1 integrals + direct diagonalization,3.93084,1.39,76541c836,2026-12-30
+scf.sf-tdhf,cpu,"Triplet C6H8, 14 atoms, Cartesian 6-31G*, UHF + 5 roots",1,AMD EPYC 9655 96-Core Processor,5.50566,PySCF 2.15.1 integrals + direct diagonalization,17.2019,3.12,76541c836,2026-12-30
 scf.tda-nac,cpu,21 atoms,,,,PySCF,,21.34,,2026-12-27
 scf.tdhf,cpu,30 waters,,,,PySCF,,4.59,,2026-12-28
 scf.uhf,cpu,,,,,PySCF,,13.19,,2026-12-28
