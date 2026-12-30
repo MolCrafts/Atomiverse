@@ -23,11 +23,14 @@
 ::: ATV::gpw::MBD
 ::: ATV::gpw::NonlocalCorrelation
 ::: ATV::gpw::TS
+::: ATV::dispersion::XDMReference
 ::: ATV::gpw::XDM
+::: ATV::gpw::xdm_references
 ::: ATV::electronic::KPointList
 ::: ATV::electronic::MonkhorstPack
 ::: ATV::cpu::gpw::GpwResult
 ::: ATV::cpu::gpw::GpwResult::fixed_rks_columns
+::: ATV::cpu::gpw::GpwResult::xdm_pair
 ::: ATV::cpu::gpw::GpwResult::vv10_density
 ::: ATV::cpu::gpw::GpwResult::vv10_potential
 ::: ATV::cpu::gpw::GpwResult::vv10_shape
@@ -147,6 +150,7 @@
 ::: ATV::cpu::scf::MeanFieldMethod::set_vv10
 ::: ATV::cpu::scf::MeanFieldType
 ::: ATV::cpu::scf::MP2
+::: ATV::cpu::scf::MP2::calc_forces
 ::: ATV::cpu::scf::MP2::semicanonical
 ::: ATV::cpu::scf::MP2::set_semicanonical
 ::: ATV::cpu::scf::MP2DensityResult
@@ -198,9 +202,12 @@
 ::: ATV::cpu::semiempirical::basis_data::k3obHubbardDerivsHa
 ::: ATV::cpu::semiempirical::DFTB0
 ::: ATV::cpu::semiempirical::DFTB2
+::: ATV::cpu::semiempirical::DFTB2::onsite_correction
+::: ATV::cpu::semiempirical::DFTB2::set_onsite_correction
 ::: ATV::cpu::semiempirical::DFTB3
 ::: ATV::cpu::semiempirical::DFTB3::td_casida
 ::: ATV::cpu::semiempirical::DftbD3
+::: ATV::cpu::semiempirical::DftbOnsiteIntegral
 ::: ATV::cpu::semiempirical::GasteigerCharges
 ::: ATV::cpu::semiempirical::GFN0
 ::: ATV::cpu::semiempirical::GFN1
@@ -219,6 +226,11 @@
 ::: ATV::cpu::semiempirical::IPEA
 ::: ATV::cpu::semiempirical::RM1
 ::: ATV::cpu::xc::evaluate_xc
+::: ATV::cpu::semiempirical::StdaXtb
+::: ATV::cpu::semiempirical::StdaXtb::energy_cutoff_ev
+::: ATV::cpu::semiempirical::StdaXtb::pt_threshold_ha
+::: ATV::cpu::semiempirical::StdaXtb::solve
+::: ATV::cpu::semiempirical::StdaXtbResult
 ::: ATV::cpu::semiempirical::TdDftbChannel
 ::: ATV::cpu::semiempirical::TdDftbResult
 ::: ATV::cpu::xc::has_pbe_correlation

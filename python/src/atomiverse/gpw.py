@@ -16,6 +16,7 @@ D3 = _cpp.GpwD3
 D4 = _cpp.GpwD4
 TS = _cpp.GpwTS
 XDM = _cpp.GpwXDM
+XDMReference = _cpp.GpwXDMReference
 MBD = _cpp.GpwMBD
 NonlocalCorrelation = _cpp.GpwNonlocalCorrelation
 GapwAugmentation = _cpp.GapwAugmentation
@@ -65,6 +66,7 @@ __all__ = [
     "NonlocalCorrelation",
     "PlusU",
     "PlusUProjector",
+    "XDMReference",
     "integrate_dos_to",
 ]
 if hasattr(_cpp, "CudaGpwDft"):

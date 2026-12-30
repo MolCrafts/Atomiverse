@@ -402,8 +402,11 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb2_forces.cpp
         src/cpu/semiempirical/dftb2_hamiltonian.cpp
         src/cpu/semiempirical/dftb2_hubbard.cpp
+        src/cpu/semiempirical/dftb2_onsite.cpp
         src/cpu/semiempirical/dftb2_scc.cpp
         src/cpu/semiempirical/dftb2_scc_kmesh.cpp
+        src/cpu/semiempirical/stda_xtb.cpp
+        src/cpu/semiempirical/stda_xtb_orbitals.cpp
         src/cpu/semiempirical/td_dftb2.cpp
         src/cpu/semiempirical/td_dftb2_kmesh.cpp
         src/cpu/semiempirical/dftb0.cpp
@@ -487,6 +490,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_addforce.cpp
         src/cpu/dynamics/fix_aveforce.cpp
         src/cpu/dynamics/fix_smd_cvel.cpp
+        src/cpu/dynamics/fix_spring_couple.cpp
         src/cpu/dynamics/fix_spring_self.cpp
         src/cpu/dynamics/fix_spring_tether.cpp
         src/cpu/dynamics/fix_viscous.cpp
@@ -1001,6 +1005,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/response.cpp
             src/cpu/scf/tkatchenko_scheffler.cpp
             src/cpu/scf/internal/ts_grid.cpp
+            src/cpu/scf/internal/ts_rks_response.cpp
             src/cpu/scf/internal/orbital_hessian.cpp
             src/cpu/scf/internal/rohf_stability.cpp
             src/cpu/scf/internal/stability.cpp
@@ -1041,6 +1046,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/dhf.cpp
             src/cpu/scf/internal/dhf.cpp
             src/cpu/scf/internal/dhf_attraction.cpp
+            src/cpu/scf/internal/dhf_gaunt.cpp
             src/cpu/scf/internal/dhf_jk.cpp
             src/cpu/scf/rks.cpp
             src/cpu/scf/uks.cpp
@@ -1256,6 +1262,7 @@ if(ATV_BUILD_GPW)
             src/cpu/gpw/internal/product_collint.cpp
             src/cpu/gpw/gpw_parameters.cpp
             src/cpu/gpw/internal/geometry_dispersion.cpp
+            src/cpu/gpw/internal/xdm_moments.cpp
             src/cpu/gpw/gpw.cpp
             src/cpu/gpw/internal/occupied_links.cpp
             src/cpu/gpw/internal/periodic_d2.cpp

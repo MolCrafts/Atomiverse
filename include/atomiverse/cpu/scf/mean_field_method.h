@@ -344,8 +344,9 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
 
     /// @brief Add DFT-D4 dispersion to the energy and the forces. D3(BJ) is the
     ///        separate `scf::D3BJ` potential, mounted beside the method.
-    /// @param dispersion D4 parameters; no value turns the correction off.
-    void set_dispersion(std::optional<D4> dispersion) { dispersion_ = dispersion; }
+    /// @param dispersion Copy of the D4 parameters, or no value to disable D4.
+    /// @throws std::invalid_argument if the D4 charge [e] differs from charge().
+    void set_dispersion(std::optional<D4> dispersion);
     /// @brief D4 parameters, or no value.
     [[nodiscard]] const std::optional<D4>& dispersion() const { return dispersion_; }
 
@@ -725,7 +726,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @return E_total [Hartree] (includes E_disp when `dispersion()` is set).
     double energy() const { return e_total_; }
     /// @brief DFT-D4 dispersion contribution of the most recent run.
-    ///        Zero without `dispersion()`.
+    ///        Zero if that run had no D4 correction.
     /// @return E_disp [Hartree].
     double energy_disp() const { return e_disp_; }
     /// @brief VV10 part of `energy()` of the converged run; zero without `set_vv10`.
@@ -962,10 +963,11 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     bool is_hf_ = false;         ///< method_ == HF (per-run cache).
 
     // Keep the promoted orbitals for UKS root validation after the solve.
-    SlaterDeterminant prepare_promotion_(int from, int to, SCFInitialGuess& seed)
+    SlaterDeterminant prepare_promotion_(int from, int to, SCFInitialGuess& seed,
+                                         SlaterDeterminant::Spin spin = SlaterDeterminant::Spin::alpha)
     {
         using Spin = SlaterDeterminant::Spin;
-        auto promoted = determinant().with_occupation(Spin::alpha, from, to);
+        auto promoted = determinant().with_occupation(spin, from, to);
         seed.P_alpha = promoted.density(Spin::alpha);
         seed.P_beta = promoted.density(Spin::beta);
         seed.has_alpha = true;

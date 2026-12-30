@@ -192,6 +192,61 @@ ignored. Forces are analytic negative energy gradients, returned as an
 independent float64 array of shape `(N, 3)`. This isolated calculation
 does not compute cell stress.
 
+### Adding D4 to molecular PBE
+
+Attach the correction once. The charge used for electronegativity
+equalization (EEQ) must equal the molecular charge, including for ions.
+This example compares neutral water with its doublet cation.
+
+```python
+import atomiverse as atv
+import molpy
+import molpy.io
+
+frame = molpy.io.read_xyz(
+    molpy.io.Text("""3
+water
+O 0 0 0.1173
+H 0 0.7572 -0.4692
+H 0 -0.7572 -0.4692
+""")
+)
+frame.meta["units_style"] = "electronic"
+molpy.Element.fill_atomic_numbers(frame)
+frame.box = molpy.Box.cube(20.0)
+
+neutral = atv.scf.RKS("STO-3G", "PBE")
+cation = atv.scf.UKS("STO-3G", 5, 4, "PBE", charge=1)
+for method in (neutral, cation):
+    method.set_grid("Fine")
+    d4 = atv.scf.D4()
+    d4.set_charge(method.charge)
+    d4.set_three_body(1)
+    method.set_dispersion(d4)
+    forces = method.calc_forces(frame)  # eV/Å
+    print(method.energy(), method.energy_disp())  # total and D4 in Ha
+    method.set_dispersion(None)
+    print(method.calc_energy(frame).energy_ha)  # bare PBE in Ha
+```
+
+D4 depends on geometry and charge, so it leaves the self-consistent
+orbitals unchanged. The total already includes D4. Adding the standalone
+result again would double count it. With electronic units the Frame holds
+the total in both `energy` and `energy_electronic` in eV. A force call
+overwrites `fx`, `fy`, and `fz` in eV/Å. An energy call preserves those
+columns.
+
+The method copies the parameters. To change them, edit the snapshot from
+`method.dispersion` and pass it back to `set_dispersion`. D4 cannot be
+combined with VV10.
+
+Attaching, replacing or clearing D4 preserves the last run's `energy()`
+and `energy_disp()`. After clearing D4, `energy_disp()` returns zero on
+the next run. After any successful `set_dispersion` call, run the method
+to convergence again before reading grid or spin diagnostics such as
+`RKS.grid_electrons()` or `UKS.spin_square()`. A charge mismatch raises
+`ValueError` and leaves the previous correction and diagnostics intact.
+
 ### Method
 
 **Two-body DFT-D4 with BJ damping** (Caldeweyher et al., *J. Chem. Phys.*
@@ -283,7 +338,7 @@ and ammonium, including the change when ATM is switched on.
 
 ## Molecular Tkatchenko–Scheffler dispersion
 
-### PBE energy in Python
+### PBE energy and relaxed forces in Python
 
 For a neutral closed-shell molecule containing only H, C and O, supply a
 Frame without a box. The following calculation uses conventional Coulomb
@@ -313,15 +368,23 @@ print(ts.sr, ts.damping)
 result = ts.calc_energy(frame)
 print(ks.energy(), ts.correction_ha, result.energy_ha)
 print(ts.volume_ratios, ts.c6, ts.volume_derivatives_ha)
+forces = ts.calc_forces(frame)
+print(forces, ts.correction.forces, ts.correction.fixed_forces)
 ```
 
 The three energies are the bare PBE energy including nuclear repulsion,
 the TS correction and their sum, all in Hartree. Both `energy` and
 `energy_electronic` on the Frame receive the sum in Frame units (here eV).
-A failed solve publishes no energy. Even a Frame conversion error invalidates
+A failed PBE or TS response solve leaves the Frame energy and forces unchanged.
+Even a Frame conversion error invalidates
 the results on that TS object until its next successful call. Other TS objects
 that share the reference keep their own results.
-The RKS calculation leaves forces untouched and provides no relaxed TS forces.
+The energy call leaves Frame forces untouched. The force call solves PBE
+once and writes the corrected forces in Frame units. It returns an
+$(N,3)$ array in eV/Å. The snapshot `ts.correction.forces` gives the TS
+contribution alone in eV/Å. `ts.correction.fixed_forces`
+gives the pair forces in Ha/Bohr with volume ratios held constant.
+A subsequent energy call returns both force arrays to empty.
 
 TS samples the final density on the signed Fine grid. Each dimensionless
 volume ratio is the third radial moment of the Hirshfeld density divided by
@@ -333,6 +396,23 @@ The read-only Fermi radius scale `sr` and steepness `damping` are available
 before the solve. Both are dimensionless, here 0.94 and 20 respectively.
 Every distinct pair contributes once, including pairs within a molecule.
 The correction never enters the Kohn–Sham potential.
+
+For a nuclear coordinate $x$, the relaxed correction is
+
+$$
+F_x^{\rm TS}=-\left.\partial_x E_{\rm TS}\right|_P
+              - V:\partial_x P,\qquad V=\partial E_{\rm TS}/\partial P .
+$$
+
+The first term includes motion of the grid, basis and Hirshfeld weights
+at fixed AO density matrix $P$. The second uses one singlet response solve
+for all coordinates. With $V$ held fixed in the moving AO basis, the
+derivative of the stationary nuclear gradient of
+$E_{\rm PBE}+t\,\mathrm{Tr}(VP)$ with respect to $t$ gives $V:\partial_x P$.
+Two gradient evaluations at opposite perturbations approximate this mixed
+derivative. The occupied orbitals are reorthonormalized and the overlap
+derivative includes the perturbed Fock matrix. This requires a gapped
+closed shell with integer occupations and unmodified PBE exchange.
 
 ### Relaxed RHF forces
 

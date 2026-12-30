@@ -36,7 +36,8 @@ minus beta electrons. An unavailable result raises ``RuntimeError``.
 For neutral isolated H/C/O molecules, use a Fine-grid PBE/STO-3G RKS
 reference with ``ts = atv.scf.TkatchenkoScheffler(ks, 0.94, 20.)``.
 ``ts.calc_energy(frame).energy_ha`` includes the post-SCF correction.
-``ks.energy()`` retains the bare total. Read ``ts.correction_ha``,
+``ts.calc_forces(frame)`` returns relaxed total forces in eV/Å and
+publishes them in Frame units. ``ks.energy()`` retains the bare total. Read ``ts.correction_ha``,
 ``ts.volume_ratios`` and ``ts.c6`` (Hartree Bohr⁶) after convergence.
 
 By default CPU HF uses automatic exact J/K with eightfold integral caching
@@ -689,6 +690,9 @@ class MP2(_cpp.MP2):
 
     On ROHF, call set_semicanonical(True) for rotated doubles and unscaled
     singles. The default uses diagonal spin-Fock energies and zero singles.
+    With that default and unit spin scales, calc_forces(frame) returns
+    central-difference forces in eV/Å and writes the correlated total
+    and forces in Frame units.
     """
 
     def __new__(cls, rhf):

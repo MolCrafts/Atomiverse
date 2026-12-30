@@ -24,6 +24,7 @@
 /// stress covers Γ RKS/UKS, multi-k RKS/UKS, and Dudarev DFT+U on Γ and
 /// multi-k (`GpwDft::calc_stress` via fixed-\(P_k^\sigma\) + BZ-averaged \(E_U\)).
 #pragma once
+#include "atomiverse/cpu/scf/xdm.h"
 
 #include <array>
 #include <complex>
@@ -114,6 +115,13 @@ struct GpwResult : ATV::electronic::EnergyResult
     /// @brief Hirshfeld volume ratios \(V/V_{\mathrm{free}}\) when
     ///        the dispersion uses them (empty for free-atom TS/MBD).
     std::vector<double> volume_ratios;
+    /// @brief Density-derived XDM atoms in Frame order (atomic units), otherwise empty.
+    std::vector<scf::XDM::Atom> xdm_atoms;
+    /// @brief Query density-derived XDM coefficients, including the diagonal.
+    /// @param i First Frame row.
+    /// @param j Second Frame row.
+    /// @return Coefficients and damped radius in atomic units.
+    [[nodiscard]] scf::XDM::Pair xdm_pair(std::size_t i, std::size_t j) const;
     double e_dftu = 0.0; ///< Dudarev DFT+U energy [Hartree] (0 without DFT+U).
     /// @brief Net blocks for active shells in atom then input order.
     std::vector<PlusUOccupation> plus_u_occupations;

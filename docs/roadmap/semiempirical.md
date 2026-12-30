@@ -44,7 +44,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| DFTB0 | ✓ | ✓ | Non-SCC energy, Mulliken charges and analytic forces (HF + Pulay + repulsive). CPU and CUDA C++ match DFTB+ 26.1 on H₂, water, CO and a 128-atom urea cluster with mio-1-1. FP64 parity includes the weak forces in six aligned waters. CPU Python verifies all three outputs from one forces(frame) call on the same five decks. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb0) |
+| DFTB0 | ✓ | ✓ | Non-SCC energy, Mulliken charges and analytic forces (HF + Pulay + repulsive). CPU and CUDA C++ match DFTB+ 26.1 on H₂, water, CO and a 128-atom urea cluster with mio-1-1. FP64 parity includes the weak forces in six aligned waters. CPU Python verifies all three outputs from one forces(frame) call on the same five decks. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb0) CPU clusters also support 3ob-3-1, checked against DFTB+ 26.1 for formamide and a distorted dimer. [evidence](../../python/tests/test_dftb0_3ob.py) C++ checks cover both atom orders and the frontier levels. [evidence](../../tests/cpu/semiempirical/test_dftb0.cpp) |
 | DFTB2 (SCC) | ✓ | ○ | mio-1-1 + 3ob-3-1 (H/C/N/O); `lattice` γ is Ewald Closed-shell 3ob clusters accept signed charge. DFTB+ 26.1 pins cover NH₄⁺ and HCOO⁻ at 0 and 20000 K, including free and internal energies, occupations, gross charges and forces. [evidence](../../python/tests/test_dftb2_3ob_charge.py) |
 | DFTB3 | ✓ | ○ | Neutral closed-shell CHNO molecules with 3ob-3-1. DFTB+ 26.1 pins cover energy, gross charges and signed nuclear forces. Periodic MioSketch remains an undamped mixed set. No spin, stress, k mesh or dispersion. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb3) |
 | DFTB3 γ^h (DampXH) | ✓ | ○ | Molecular 3ob exponent 4 on X–H and H–H, including both directed Hubbard derivatives and their force contributions. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb3) 3ob clusters and Γ lattices accept a positive X–H and H–H exponent (default 4) or no damping. Full third order retains both directed derivatives. DFTB+ 26.1 energy, charge and force pins cover 4, 3.5 and off. [evidence](../../python/tests/test_dftb3.py) |
@@ -56,7 +56,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | DFTB-D3 three-body (ATM) | ✓ | ○ | DFTB2 option, molecular and orthorhombic energy, forces and strain against DFTB+ and simple-dftd3 [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb2) Also verified for triclinic cells with repeated atom images. [evidence](../../python/tests/test_dftb2.py) |
 | DFTB-D3 triclinic cell | ✓ | ○ | The periodic D3 sum of DFTB2 throws unless the box is orthorhombic (former restriction, now removed). BJ and ATM energies, charges, forces and stress agree with DFTB+ 26.1 in skew cells. [evidence](../../python/tests/test_dftb2.py) |
 | SK beyond H/C/N/O | ○ | ○ | mio-1-1 ships P and S; in-tree tables are H/C/N/O and throw |
-| On-site correction | ○ | ○ | DFTB+ `OnSiteCorrection` |
+| On-site correction | ✓ | ○ | DFTB+ `OnSiteCorrection` Restricted mio-1-1 clusters at 0 K, energy, charges and analytic forces against DFTB+ 26.1 [evidence](../../python/tests/test_dftb2_onsite.py) |
 | Γ-point periodic DFTB2 | ✓ | ○ | Ewald γ energy pinned vs DFTB+; analytic F/σ on MioSketch (periodic σ unit-gated); ThreeOb is molecular only (DFTB+ 26.1 polar water pins for forces and all nine stress entries use mio-1-1). [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb2) Update superseding the molecular restriction above. ThreeOb now covers neutral closed-shell Γ cells at 0 K. DFTB+ 26.1 pins cover energy, gross charges, signed forces and nine stress entries for 6- and 12-atom skew formamide cells. [evidence](../../python/tests/test_dftb2_3ob_lattice.py) |
 | DFTB0 periodic | ✓ | ○ | Neutral insulating mio-1-1 cells at Γ and on Monkhorst–Pack meshes. DFTB+ 26.1 pins cover energies, bands, Mulliken charges, forces and tensor stress. [evidence](../../python/tests/test_dftb0_periodic.py) |
 | Multi-k periodic DFTB2 | ✓ | ○ | DFTB+ 26.1 polar mio-1-1 cell, folded and full 3×1×1 meshes, energy, forces and tensor stress; displaced 512-carbon diamond on a folded 2×2×2 mesh. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb2) |
@@ -79,7 +79,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | GFN2 | ✓ | ○ | Closed-shell H/C/N/O/F, integer occupations. Python single_point passes four xtb 6.8.0 energy and full-vector checks. Water FD Hessian checked against xtb 6.7.1. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/gfn2-xtb) Two additional xtb 6.8.0 checks cover energies, charges and signed forces for Gly24 and Gly53 aldehydes. tblite 0.8.0 energy, charge and signed force checks for F run from hydrogen fluoride through fluorinated Gly53. |
 | GFN2 AES (quadrupole) + self-consistent D4 | ✓ | ○ | Joint AES and D4 SCC gradient. All 45 force components within 0.001 eV/Å of xtb 6.8.0 on water, rotated stretched water and nonplanar formamide. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/gfn2-xtb) |
 | IPEA-xTB | ✓ | ○ | Energy, forces, FD Hessian and ΔSCC VIP/VEA, CHNO only. Polar energies, signed forces, isolated NVE trajectories and the methane Hessian and frequencies through Python vs xtb 6.8.0. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/ipea-xtb) |
-| Periodic / spin / ALPB / GBSA / CPCM-X / Fermi / sTDA-xTB | ○ | ○ | `--gbsa` is not ALPB. Extra-Z tables too |
+| Periodic / spin / ALPB / GBSA / CPCM-X / Fermi / sTDA-xTB | ◐ | ○ | `--gbsa` is not ALPB. Extra-Z tables too — only isolated neutral closed-shell H/C/N/O singlets are covered for sTDA-xTB. Other variants remain open. [evidence](../../python/tests/test_stda_xtb.py) |
 | GFN-FF | ○ | ○ | Classical FF scope-out |
 
 ### Evidence and remaining work
@@ -213,7 +213,8 @@ separately from the OpenMOPAC comparison.
   xtb's all-element tables; GFN2 also has F, AM1 NDDO rows are broader).
 - DFTB3 with ThreeOb has DampXH (γ^h) and Ewald γ. DFTB3 with MioSketch
   truncates γ at the Slater–Koster cutoff.
-- The on-site correction (DFTB+ `OnSiteCorrection`) is open.
+- The molecular on-site correction
+  excludes periodic, spin-polarized and finite-temperature calculations.
 - TD-DFTB Casida supports closed-shell MioSketch at Γ and on insulating
   k-point meshes. DFTB3 supports neutral closed-shell molecular 3ob
   singlets. Mesh optical properties and open-shell references remain open,

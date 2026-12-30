@@ -1,4 +1,4 @@
-/// @brief Class2 angle: quartic angle, bond-bond and bond-angle terms.
+/// @brief Class2 angle: bend through sixth order, bond-bond and bond-angle terms.
 #include "atomiverse/cpu/potentials/class2/angle_class2.h"
 #include "bonded_walk.h"
 
