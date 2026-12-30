@@ -13,12 +13,10 @@
 #include <string>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/component/hf.h"
@@ -31,7 +29,7 @@
 #include "atomiverse/electronic/xc_functional.h"
 
 #include "cpu/scf/mean_field_helpers.h"
-#include "support/reference.h"
+#include "cpu/scf/pins/m06_2x.h"
 
 using namespace ATV;
 using namespace ATV::cpu::scf;
@@ -235,91 +233,30 @@ TEST(MeanFieldMethod, ForcesRejectsUnconvergedScf)
     });
 }
 
-namespace
-{
-// PySCF 2.15.1, Libxc 7.2.2 (450,236), spherical def2-SVP, level 3
-// (alignment 1, unsorted, small_rho_cutoff=0), MINAO, DIIS 8, no damping,
-// conv_tol=1e-11, conv_tol_grad=1e-8. Each record pairs make_rdm1() with
-// kernel() [Ha] and -nuc_grad_method().kernel() [Ha/Bohr], grid_response=True.
-// Water and its cation: O at the origin, H (1.41,1.09,-.22), H (-1.28,1.13,.62)
-// in Bohr. H at the origin. OH: O at the origin, H (0,0,1.83) Bohr.
-// The grid resolves several stationary OH pi orientations. Besides MINAO,
-// seed beta O 2p with 1e-5 |p><p| at 0, 22, 32 and 45 degrees from x in xy.
-// Each density must reproduce its own energy and forces.
-struct M062XPin
-{
-    std::string name;
-    int charge{}, alpha{}, beta{};
-    xt::xtensor<double, 2> atoms, forces;
-    SCFInitialGuess density;
-    double energy{};
-
-    void read(atv_test::Reference& in)
-    {
-        in(name, charge, alpha, beta, atoms, density.P_alpha);
-        density.has_alpha = true;
-        density.has_beta = alpha != beta;
-        if (density.has_beta)
-            in(density.P_beta);
-        in(energy, forces);
-    }
-};
-
-template <class Check>
-void for_each_m062x_state(Check check)
-{
-    const auto pins = atv_test::Reference::load<std::vector<M062XPin>>("m06_2x");
-    ASSERT_EQ(pins.size(), 8u);
-    for (const auto& pin : pins)
-    {
-        SCOPED_TRACE(pin.name);
-        cpu::Frame frame(static_cast<LocalInt>(pin.atoms.shape()[0]));
-        frame.box = cpu::Box::cubic(40);
-        for (LocalInt i = 0; i < frame.nlocal(); ++i)
-        {
-            frame.span(kAtom_atomic_number)[i] = static_cast<int>(pin.atoms(i, 0));
-            frame.span(kAtom_x)[i] = pin.atoms(i, 1) * units::kBohrInAngstrom;
-            frame.span(kAtom_y)[i] = pin.atoms(i, 2) * units::kBohrInAngstrom;
-            frame.span(kAtom_z)[i] = pin.atoms(i, 3) * units::kBohrInAngstrom;
-        }
-        const auto evaluate = [&](auto method) {
-            method.set_grid(GridLevel::Fine);
-            method.set_damping(0);
-            method.set_diis(8);
-            method.set_convergence(1e-11, 1e-8);
-            check(method, frame, pin);
-        };
-        constexpr auto xc = cpu::xc::XCType::M062X;
-        if (pin.density.has_beta)
-            evaluate(UKS{BasisSet::Def2SVP, pin.alpha, pin.beta, xc, pin.charge});
-        else
-            evaluate(RKS{BasisSet::Def2SVP, xc});
-    }
-}
-} // namespace
-
 TEST(MeanFieldMethod, CalcEnergyAtM062XReferenceDensity)
 {
-    for_each_m062x_state([](auto& method, cpu::Frame& frame, const M062XPin& pin) {
-        method.set_max_iter(1);
-        const auto result = method.calc_energy(frame, &pin.density);
-        EXPECT_NEAR(result.energy_ha, pin.energy, 1e-8);
-    });
-}
-
-TEST(MeanFieldMethod, CalcForcesAtM062XReferenceDensity)
-{
-    for_each_m062x_state([](auto& method, cpu::Frame& frame, const M062XPin& pin) {
-        // Two evaluations are needed to check the energy change at a fixed point.
-        method.set_max_iter(2);
-        const auto result = method.calc_forces(frame, &pin.density);
-        ASSERT_TRUE(method.converged());
-        EXPECT_NEAR(method.energy(), pin.energy, 1e-8);
-        ASSERT_EQ(result.forces.shape(), pin.forces.shape());
-        for (LocalInt i = 0; i < frame.nlocal(); ++i)
-            for (int d = 0; d < 3; ++d)
-                EXPECT_NEAR(result.forces(i, d) * units::kEvPerAngstromInHartreePerBohr, pin.forces(i, d), 1e-6)
-                    << i << ',' << d;
+    atv_test::scf::for_each_m062x_state([](cpu::Frame& frame, const auto& pin, const SlaterDeterminant& det) {
+        SCFInitialGuess guess;
+        guess.has_alpha = true;
+        guess.has_beta = !det.restricted();
+        if (det.restricted())
+            guess.P_alpha = det.density_total();
+        else
+        {
+            guess.P_alpha = det.density(SlaterDeterminant::Spin::alpha);
+            guess.P_beta = det.density(SlaterDeterminant::Spin::beta);
+        }
+        const auto check = [&](auto method) {
+            method.set_max_iter(1);
+            method.set_grid(GridLevel::Fine);
+            const auto result = method.calc_energy(frame, &guess);
+            EXPECT_NEAR(result.energy_ha, pin.energy, 1e-8);
+        };
+        constexpr auto xc = cpu::xc::XCType::M062X;
+        if (det.restricted())
+            check(RKS{BasisSet::Def2SVP, xc});
+        else
+            check(UKS{BasisSet::Def2SVP, pin.alpha, pin.beta, xc, pin.charge});
     });
 }
 
