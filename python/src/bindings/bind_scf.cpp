@@ -284,7 +284,7 @@ void bind_density_fitting(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>
            "Fitted matrices: 'none', 'J' or 'JK'.")
         .def_prop_ro(
             "aux_basis", [](const Handle& self) { return aux_basis_name(self.method.aux_basis()); },
-            "Auxiliary basis of fitted HF.")
+            "Auxiliary basis of fitted HF and RI-MP2.")
         .def(
             "set_density_fitting",
             [](Handle& self, const std::string& mode, const std::string& aux_basis) {
@@ -313,7 +313,7 @@ void bind_density_fitting(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>
             nb::arg("mode"), nb::arg("aux_basis") = aux_basis_name(AuxBasis::Def2JKFIT),
             "Use exact integrals ('none', default), fit Coulomb ('J') or fit "
             "Coulomb and exchange ('JK'). Analytic fitted forces require 'JK'. Both fits enable RI-MP2 energies "
-            "for RHF.");
+            "for RHF and UHF.");
 }
 
 /// @brief Bind the concrete methods' shared single-point surface.
@@ -2089,6 +2089,30 @@ void bind_scf(nb::module_& m)
              "ExcitedStatesResult. Dense limit of 512 singles across both "
              "spins.");
 
+    using ATV::cpu::scf::CCSDDensityResult;
+    nb::class_<CCSDDensityResult>(m, "CCSDDensityResult", "Fixed-orbital CCSD densities and energies in Hartree.")
+        .def_ro("e_tot", &CCSDDensityResult::e_tot)
+        .def_ro("e_corr", &CCSDDensityResult::e_corr)
+        .def_ro("t_residual", &CCSDDensityResult::t_residual, "Packed norm of the final unmixed T increment.")
+        .def_ro("lambda_residual", &CCSDDensityResult::lambda_residual,
+                "Packed norm of the final unmixed Lambda increment.")
+        .def_prop_ro(
+            "rdm1",
+            [](const CCSDDensityResult& r) {
+                const auto n = r.rdm1.shape(0);
+                return to_matrix_array({r.rdm1.data(), r.rdm1.size()}, n, n);
+            },
+            nb::rv_policy::move, "Owned spin-summed AO density D[p,q], including frozen electrons.")
+        .def_prop_ro(
+            "rdm2",
+            [](const CCSDDensityResult& r) {
+                const auto n = r.rdm1.shape(0);
+                if (r.rdm2.shape() != std::array<std::size_t, 4>{n, n, n, n})
+                    throw std::invalid_argument("Inconsistent two-body density dimensions");
+                using Array = nb::ndarray<nb::numpy, double, nb::ndim<4>>;
+                return to_owned_array<Array, double>({r.rdm2.data(), r.rdm2.size()}, {n, n, n, n});
+            },
+            nb::rv_policy::move, "Owned spin-summed AO pair density in chemist order (pq|rs).");
     using SfTDA = ATV::cpu::scf::SfTDA<UHF>;
     nb::class_<SfTDA>(m, "SfTDA", "Majority-to-minority spin-flip CIS on a retained, converged UHF reference.")
         .def(
@@ -2161,6 +2185,15 @@ void bind_scf(nb::module_& m)
             "set_frozen", [](RestrictedCCSD& self, int frozen) { self.solver.set_frozen(frozen); }, nb::arg("frozen"),
             "Exclude the lowest occupied orbitals from the correlation (>= 0, 0). EOM needs 0.")
         .def_prop_ro("frozen", [](const RestrictedCCSD& self) { return self.solver.frozen(); })
+        .def(
+            "calc_density",
+            [](RestrictedCCSD& self, const nb::object& frame) {
+                return self.invoke(frame, [&](auto& work) { return self.solver.calc_density(work); });
+            },
+            nb::arg("frame"),
+            "Solve restricted CCSD and Lambda at fixed molecular RHF orbitals. Return both full AO densities "
+            "and energies in Ha. Publish the total in Frame units only on success. Requires quartic storage "
+            "and disabled pair domains (set_pno_threshold(None)).")
         .def(
             "ccsd_t",
             [](RestrictedCCSD& self, const nb::object& frame) {
@@ -2342,8 +2375,8 @@ void bind_scf(nb::module_& m)
     bind_casscf.operator()<RHF>("CASSCF");
     bind_casscf.operator()<ROHF>("_OpenCASSCF");
 
-    bind_restricted_mp<ATV::cpu::scf::MP2<UHF>, MethodHandle<UHF>>(m, "UMP2", "All-electron MP2 on a UHF reference.",
-                                                                   "uhf");
+    bind_restricted_mp<ATV::cpu::scf::MP2<UHF>, MethodHandle<UHF>>(
+        m, "UMP2", "All-electron UMP2 on UHF. J and JK reuse the fit for energies only [Hartree].", "uhf");
     bind_restricted_mp<ATV::cpu::scf::MP2<ROHF>, MethodHandle<ROHF>>(
         m, "ROMP2",
         "ROHF MP2 with diagonal doubles by default. Use set_semicanonical(True) for rotated doubles and singles.",

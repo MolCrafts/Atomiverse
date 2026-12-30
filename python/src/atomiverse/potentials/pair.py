@@ -157,6 +157,9 @@ SDK = _cpp.PairSDK
 Colloid = _cpp.PairColloid
 #: Additive explicit three-body water correction for consecutive O,H,H tags.
 E3B = _cpp.PairE3B
+
+#: LocalDensity(windows) sums tabulated site energies over type-selective neighbor densities.
+LocalDensity = _cpp.PairLocalDensity
 #: Linear or cubic spline lookup of energy and F/r on a squared-distance grid.
 Table = _cpp.PairTable
 #: Ordered triplet grids with nearest-sample energy and six independent force coefficients.
@@ -264,6 +267,7 @@ __all__ = [
     "LJSmooth",
     "LJSoft",
     "LJTypeCoeff",
+    "LocalDensity",
     "MieCut",
     "Morse",
     "MorseSmoothLinear",

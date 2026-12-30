@@ -109,19 +109,54 @@ for reference in (atv.scf.UHF, atv.scf.ROHF):
     mf.set_diis(12, start=1)
     mf.set_damping(0.0)
     method = atv.scf.MP2(mf)
-    print(reference.__name__, method.calc_energy(frame).e_tot)  # Hartree
+    result = method.calc_energy(frame)
+    print(reference.__name__, mf.energy(), result.e_corr_ss, result.e_corr_os, result.e_corr, result.e_tot)  # Hartree
+    print(frame.meta["energy"])  # correlated total in eV
     if reference is atv.scf.ROHF:
         method.set_semicanonical(True)
         result = method.calc_energy(frame)
         print(mf.energy(), result.e_corr_singles, result.e_tot)  # Hartree
         print(frame.meta["energy"])  # correlated total in eV
+
+uhf = atv.scf.UHF("def2-SVP", 9, 7, tol=1e-12, max_iter=200)
+uhf.set_init_guess("minao")
+uhf.set_convergence(uhf.tol, residual=1e-10)
+uhf.set_diis(12, start=5)
+uhf.set_density_fitting("JK", aux_basis="def2-universal-jkfit")
+result = atv.scf.UMP2(uhf).calc_energy(frame)
+print(result.ri, uhf.energy(), result.e_corr_os, result.e_corr_ss, result.e_tot)
 ```
 
-For triplet oxygen the ROMP2 total changes from −147.728886 Ha to
+For triplet oxygen in STO-3G, expect a UMP2 total near −147.730340 Ha.
+Switching on semicanonical rotations changes the ROMP2 total from −147.728886 Ha to
 −147.730051 Ha. Singles contribute −0.001072 Ha and the rotated doubles
 account for the rest of the change. Read `method.semicanonical` to
 check the setting or call `method.set_semicanonical(False)` to restore the
 diagonal convention.
+
+### Density fitting for UMP2
+
+The def2-SVP calculation gives a fitted UHF energy near −149.490204 Ha
+and a correlated total near −149.838175 Ha. The Frame receives the latter
+in eV. `atv.scf.MP2(uhf)` selects the same calculation.
+Use `"JK"` to fit the combined Coulomb matrix and both spin exchange
+matrices, `"J"` to keep exact exchange, or `"none"` to disable fitting.
+Both fits reuse the reference auxiliary basis for correlation. RI-UMP2
+requires canonical UHF orbitals, includes all electrons and provides
+energies only. Spin scaling changes the correlation and total energies
+while leaving the reported spin contributions unscaled.
+
+Each spin transforms the whitened AO pairs into occupied–virtual pairs
+\(X^s_{ia,P}\). For each occupied pair the product
+\(G_{ab}=\sum_P X^s_{ia,P}X^t_{jb,P}\) is computed in blocks of occupied pairs.
+Each worker reuses one block of virtual-pair matrices. Opposite spins contribute \(G_{ab}^2/D_{ij}^{ab}\)
+once for every αβ pair. For equal spins, exchanging either occupied or
+virtual indices leaves \((G_{ab}-G_{ba})^2/D_{ij}^{ab}\) unchanged.
+Summing over \(i>j\) and \(a>b\) therefore cancels the factor of one
+quarter in the ordered sum. The denominator is
+\(D_{ij}^{ab}=\varepsilon_i^s+\varepsilon_j^t-\varepsilon_a^s-\varepsilon_b^t\).
+For occupied, virtual and auxiliary dimensions \(o,v,q\), the pair
+contractions cost \(O(o^2v^2q)\) with \(O(ovq)\) transformed storage.
 
 ## Cartesian MP2 Hessian
 

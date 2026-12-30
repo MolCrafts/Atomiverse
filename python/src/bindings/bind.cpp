@@ -253,6 +253,10 @@ NB_MODULE(_atomiverse, m)
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::DispersionD3& method) { self.driver.set_evaluator_ref(method); },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::ReaxFFBonds& method) { self.driver.set_evaluator_ref(method); },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
@@ -442,7 +446,15 @@ NB_MODULE(_atomiverse, m)
                 for (const auto* c : components)
                 {
                     if (const auto* wall = dynamic_cast<const ATV::cpu::md::FixWallHarmonic*>(c))
-                        views.wall_axes[wall->axis()] = true;
+                        views.open_axes[wall->axis()] = true;
+                }
+#endif
+#ifdef ATV_HAS_KSPACE
+                for (const auto* c : components)
+                {
+                    const auto* mesh = dynamic_cast<const ATV::cpu::KSpacePPPM*>(c);
+                    if (mesh && mesh->slab_factor())
+                        views.open_axes[2] = true;
                 }
 #endif
                 views.defer_tag_index = std::ranges::none_of(

@@ -30,6 +30,7 @@
 ::: ATV::cpu::ChargeSites
 ::: ATV::cpu::DihedralTable
 ::: ATV::cpu::DipolarShape
+::: ATV::cpu::DispersionD3
 ::: ATV::cpu::ElastanceObserver
 ::: ATV::cpu::electrodes::ChargingWork
 ::: ATV::cpu::ElectrodeChargeObserver
@@ -143,6 +144,7 @@
 ::: ATV::cpu::PairLJPirani
 ::: ATV::cpu::PairLJSmooth
 ::: ATV::cpu::PairLJSoft
+::: ATV::cpu::PairLocalDensity
 ::: ATV::cpu::PairMieCut
 ::: ATV::cpu::PairMorseSmoothLinear
 ::: ATV::cpu::PairSDK

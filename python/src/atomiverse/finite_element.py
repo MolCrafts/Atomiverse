@@ -30,6 +30,13 @@ per element. Success writes ``stress_*`` in Pa and commits the new history.
 Restart on a copy of the Frame with unchanged mesh and point order. A failed
 solve leaves the previous state intact.
 
+For frictionless contact on a ``StaticProblem``, use
+``problem.set_contact(RigidPlane((1, 0, 0), -0.01))``
+and mark candidates with ``nodes.contact_candidate`` (int32, 1 or 0). The plane
+constrains their displaced positions to the positive side of the unit normal.
+Read ``contact_gap`` [m], ``contact_fx``, ``contact_fy``, ``contact_fz`` and the
+corresponding ``support_fx``, ``support_fy``, ``support_fz`` [N] from the nodes.
+
 For free vibrations, set the element and elastic weak form on
 ``ElasticModes(density)``. Its ``run(frame)`` returns angular frequencies and
 mass-normalized modes without changing the mesh. Held components are zero.
@@ -89,6 +96,7 @@ require_domain(__name__, "fem")
 #: Mesh problems.
 add_brick_mesh = _cpp.add_brick_mesh
 StaticProblem = _cpp.StaticProblem
+RigidPlane = _cpp.RigidPlane
 ElasticModes = _cpp.ElasticModes
 J2Plasticity = _cpp.J2Plasticity
 
@@ -130,6 +138,7 @@ __all__ = [
     "LinearTriangle",
     "QuadraticHexahedron",
     "QuadraticTetrahedron",
+    "RigidPlane",
     "SparseCholesky",
     "StaticProblem",
     "ThinShell",

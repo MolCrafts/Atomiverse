@@ -564,6 +564,24 @@ ATV_CALL("ri-mp2", waters, 8, {
     hf.set_density_fitting(RI::JK);
     return MP2{hf}.calc_energy(frame).e_tot;
 });
+// atv_perf run --case scf.ri-ump2-cpu --size 9 --threads 1 --warmup 1 --repeats 1 --json -
+// O2 + 9 waters (29 atoms), spherical def2-SVP and def2-universal-jkfit, AMD EPYC 9655.
+// Alternate five warmed calls per program, one busy thread each. PySCF 2.15.1 uses UHF + DFUMP2(with_t2=False).
+// Native best 82.1284 s vs PySCF 89.7498 s.
+// Python MP2(fitted_uhf).calc_energy on OH + 22 waters (68 atoms), doublet STO-3G with the same fit and SCF settings.
+// Set OH along z (0.97 Å) at x = -6 Å beside the same water chain. Best 36.9922 s vs PySCF 71.5588 s.
+ATV_CALL("ri-ump2", oxygen, 9, {
+    const auto [up, down] = triplet(frame);
+    UHF hf{BasisSet::Def2SVP, up, down};
+    hf.set_density_fitting(RI::JK);
+    hf.set_init_guess(InitGuess::MINAO);
+    hf.set_damping(0.);
+    hf.set_level_shift(0.);
+    hf.set_diis(12, 5);
+    hf.set_max_iter(200);
+    hf.set_convergence(1e-12, 1e-10);
+    return MP2{hf}.calc_energy(frame).e_tot;
+});
 ATV_CALL("cc2", waters, 4, {
     auto hf = rhf();
     return CC2{hf}.calc_energy(frame).e_tot;
@@ -571,6 +589,20 @@ ATV_CALL("cc2", waters, 4, {
 ATV_CALL("ccsd", waters, 4, {
     auto hf = rhf();
     return CCSD{hf}.calc_energy(frame).e_tot;
+});
+// Nine STO-3G waters 4 Å apart (27 atoms, 63 AOs), fresh RHF through both AO densities.
+// atv_perf run --case scf.ccsd-density-cpu --size 9 --threads 1 --warmup 0 --repeats 1
+// AMD EPYC 9655, best of five alternating trials after warm-up, one busy thread each.
+// Native 17.0381 s, Python including NumPy copies 17.7957 s, PySCF 2.15.1 39.9279 s.
+ATV_CALL("ccsd-density", waters, 4, {
+    RHF hf{BasisSet::STO3G, 0, 1e-12, water_chain::kMaxIterations};
+    hf.set_init_guess(InitGuess::Hcore);
+    hf.set_convergence(1e-12, 1e-9);
+    CCSD method{hf};
+    method.set_convergence(1e-11);
+    method.set_max_iter(100);
+    method.set_diis(8);
+    return method.calc_density(frame).e_tot;
 });
 ATV_CALL("ccsd-t", waters, 4, {
     auto hf = rhf();

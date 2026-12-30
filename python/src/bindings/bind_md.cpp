@@ -312,6 +312,10 @@ class MdHandle
         require_configurable_("set_evaluator");
         driver_.set_evaluator_ref(evaluator);
         unmirrored_coulomb_ |= coulomb;
+#ifdef ATV_HAS_KSPACE
+        if constexpr (std::is_same_v<Evaluator, cpu::KSpacePPPM>)
+            open_axes_[2] |= evaluator.slab_factor().has_value();
+#endif
         water_tags_ |= std::is_same_v<Evaluator, cpu::PairE3B>;
         requires_mass_ |= std::is_same_v<Evaluator, cpu::md::FixGravity>;
         unmirrored_.emplace_back(name);
@@ -427,7 +431,7 @@ class MdHandle
         }
         driver_.on(ATV::md::Phase::post_force).add_ref(wall, wall.default_bindings().front().order);
         if constexpr (std::is_same_v<Wall, cpu::md::FixWallHarmonic>)
-            wall_axes_[wall.axis()] = true;
+            open_axes_[wall.axis()] = true;
         unmirrored_.push_back(wall.name());
     }
 
@@ -592,7 +596,7 @@ class MdHandle
         using Column = nb::ndarray<nb::numpy, const double, nb::ndim<1>, nb::c_contig, nb::device::cpu>;
         std::array<Column, keys.size()> columns;
         cpu::internal::AtomViews views;
-        views.wall_axes = wall_axes_;
+        views.open_axes = open_axes_;
         if (molrs::frame_has_block(frame, "atoms") && obj.type().is(nb::module_::import_("molpy").attr("Frame")))
         {
             nb::object atoms = obj["atoms"];
@@ -1016,7 +1020,7 @@ class MdHandle
     /// Local charge readers supplement the mirror scan in require_charge_column.
     bool unmirrored_coulomb_ = false;
     std::array<bool, 3> reflecting_{};
-    std::array<bool, 3> wall_axes_{};
+    std::array<bool, 3> open_axes_{};
     bool requires_mass_ = false;
     bool water_tags_ = false;
     bool requires_velocity_ = false;
@@ -2489,6 +2493,10 @@ void bind_md(nb::module_& m)
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator", [](MdHandle& self, cpu::StillingerWeber& term) { self.set_local_evaluator(term, "sw"); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::DispersionD3& term) { self.set_local_evaluator(term, "dispersion/d3"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator", [](MdHandle& self, cpu::REBO& term) { self.set_local_evaluator(term, "rebo"); },

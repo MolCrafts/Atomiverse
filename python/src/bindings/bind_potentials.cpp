@@ -349,7 +349,7 @@ void bind_manybody_and_solvent(nb::module_& m)
     nb::class_<SW>(m, "StillingerWeber",
                    "Stillinger-Weber for Evaluate, MD and Phonon in metal units. Si treats all atoms as "
                    "silicon. GaN requires atomic_number 31 (Ga) or 7 (N) on every atom. "
-                   "Set threebody=False for the pair term alone. Phonon masses require Z=1..18.")
+                   "Set threebody=False for the pair term alone.")
         .def(
             "__init__",
             [](SW* self, const std::string& name, bool threebody) {
@@ -366,6 +366,18 @@ void bind_manybody_and_solvent(nb::module_& m)
         .def_prop_ro("neighbor_cutoff", &SW::neighbor_cutoff,
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const SW&) { return "cpu"; });
+    using D3 = cpu::DispersionD3;
+    nb::class_<D3>(m, "DispersionD3",
+                   "Two-body D3 for PBE with bj, zero, bjm or zerom damping. Use metal units, atomic_number "
+                   "and a half neighbor list on one rank. Both cutoffs are in angstrom. The list reach including "
+                   "skin must exceed cn_cutoff, where a pair counts toward coordination with zero response.")
+        .def(nb::init<std::string, const std::string&, double, double>(), nb::arg("damping") = "bj",
+             nb::arg("functional") = "pbe", nb::arg("cutoff") = 12., nb::arg("cn_cutoff") = 6.)
+        .def_prop_ro("damping", &D3::damping)
+        .def_prop_ro("functional", [](const D3&) { return D3::functional(); })
+        .def_prop_ro("cutoff", &D3::neighbor_cutoff)
+        .def_prop_ro("cn_cutoff", &D3::cn_cutoff)
+        .def_prop_ro("device", [](const D3&) { return "cpu"; });
     bind_rebo(m);
     nb::class_<cpu::AGNI>(m, "AGNI",
                           "Elemental AGNI force predictor for Evaluate and local MD in metal units. "
@@ -876,6 +888,18 @@ void bind_pairs(nb::module_& m)
             "cutoff", [](const Table& p) { return p.pair_cutoff(); },
             "Largest interaction radius in run length units.");
 
+    using Density = cpu::PairLocalDensity;
+    nb::class_<Density, cpu::Component>(
+        m, "PairLocalDensity",
+        "Local execution with a covering NeighborList. Each window is (inner, outer, center_types, "
+        "neighbor_types, rho_min, rho_max, energies). Use run lengths and energies, dimensionless "
+        "density bounds and uniformly spaced samples with flat endpoint tangents.")
+        .def(nb::init<std::vector<Density::Window>>(), nb::arg("windows"))
+        .def_prop_ro("windows", &Density::windows, "Input windows in channel order.")
+        .def_prop_ro(
+            "cutoff", [](const Density& p) { return p.pair_cutoff(); }, "Largest outer length before skin.")
+        .def_prop_ro("channel_energies", &Density::channel_energies, "Last site sums in run energy units.");
+
     using E3B = cpu::PairE3B;
     nb::class_<E3B>(
         m, "PairE3B",
@@ -921,9 +945,12 @@ void bind_pairs(nb::module_& m)
         .def_prop_ro("coul_energy", &LongWater::coul_energy, "Last screened energy in run units.");
 #ifdef ATV_HAS_KSPACE
     nb::class_<cpu::KSpacePPPM>(m, "KSpacePPPMTip4p",
-                                "Local periodic ik mesh. Copies site geometry and splitting from pair.")
-        .def(nb::init<const LongWater&, std::array<int, 3>, int>(), nb::arg("pair"), nb::arg("mesh"),
-             nb::arg("order") = 5);
+                                "Local ik mesh using geometry and splitting from pair. For a neutral "
+                                "orthorhombic film periodic in xy and open in z, set slab_factor > 1 "
+                                "and include the padding in mesh[2]. Slab stress is unsupported.")
+        .def(nb::init<const LongWater&, std::array<int, 3>, int, std::optional<double>>(), nb::arg("pair"),
+             nb::arg("mesh"), nb::arg("order") = 5, nb::arg("slab_factor") = nb::none())
+        .def_prop_ro("slab_factor", &cpu::KSpacePPPM::slab_factor, "Reciprocal z multiplier or None for 3D.");
 #endif
     using Dipole = cpu::PairLJDipoleCut;
     nb::class_<Dipole>(
