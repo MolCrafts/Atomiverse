@@ -12,6 +12,7 @@
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/adiabatic_propagation.h"
 #include "atomiverse/cpu/scf/basis_set.h"
+#include "atomiverse/cpu/scf/complex_ghf.h"
 #include "atomiverse/cpu/scf/bse.h"
 #include "atomiverse/cpu/scf/counterpoise.h"
 #include "atomiverse/cpu/scf/dftd3.h"

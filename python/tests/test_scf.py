@@ -731,6 +731,75 @@ class TestSpinSquare:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestUHF:
+    def test_x2c_constructor(self):
+        assert atv.scf.UHF("6-31G*", 5, 4, 1, 1e-11, 200).x2c is False
+        method = atv.scf.UHF("6-31G*", 5, 4, charge=1, x2c=True)
+        assert method.x2c is True
+        with pytest.raises(AttributeError):
+            method.x2c = False
+
+    def test_x2c_rejects_inconsistent_occupations(self):
+        method = atv.scf.UHF("6-31G*", 5, 4, x2c=True)
+        with pytest.raises(ValueError, match="n_alpha"):
+            method.calc_energy(_h2o_pyscf_frame())
+
+    # PySCF 2.15.1 UHF.sfx2c1e(), spin 1, Cartesian 6-31G*, point nuclei,
+    # xuncontract=False, approx="1e", no alternate basis, c=137.03599967994.
+    # Coordinates below in Å × 1.8897261245650618 for input in bohr.
+    # MINAO without symmetry breaking, damping 0, DIIS(8,1), conv_check=False,
+    # conv_tol=1e-11, conv_tol_grad=1e-8. E_Ha = kernel(), F_Ha_bohr = -nuc_grad_method().kernel().
+    @pytest.fixture(params=["Cl.HCl", "H2O+"])
+    def x2c_doublet(self, request):
+        if request.param == "Cl.HCl":
+            frame = _make_frame(
+                [17, 1, 17], [35.45, 1.008, 35.45], [(0, 0, 0), (2.27, 0.41, -0.19), (3.42, 0.91, 0.16)]
+            )
+            charge, counts = 0, (18, 17)
+            energy = -922.4044162239913
+            forces = [
+                [-0.008973661723621795, -0.001972306925877909, 0.00021442563966506123],
+                [0.02716470328960674, 0.010575314522368151, 0.006381329110281109],
+                [-0.018191041565982502, -0.008603007596490464, -0.006595754749940896],
+            ]
+        else:
+            frame = _make_frame(
+                [8, 1, 1], [16, 1.008, 1.008], [(0.05, 0.02, 0.11), (0.03, 0.80, -0.47), (-0.06, -0.72, -0.51)]
+            )
+            charge, counts = 1, (5, 4)
+            energy = -75.66731297512148
+            forces = [
+                [-3.740502260596301e-05, 0.0004610919361384691, -0.0005749844132676429],
+                [0.0013482572273429486, 0.021899457199462624, 0.0010443051423030258],
+                [-0.00131085220473659, -0.02236054913560448, -0.0004693207290329404],
+            ]
+        method = atv.scf.UHF("6-31G*", *counts, charge=charge, max_iter=200, x2c=True)
+        method.set_init_guess("minao")
+        method.set_damping(0.0)
+        method.set_diis(8, 1)
+        method.set_convergence(1e-11, residual=1e-8)
+        return method, frame, counts, energy, forces
+
+    def test_calc_energy_x2c(self, x2c_doublet):
+        method, frame, counts, energy, _ = x2c_doublet
+        result = method.calc_energy(frame)
+        assert result.converged and method.converged()
+        assert (method.n_alpha, method.n_beta) == counts
+        assert result.energy_ha == pytest.approx(energy, abs=1e-8, rel=0)
+        assert frame.meta["energy"] / _HARTREE_IN_EV == pytest.approx(energy, abs=1e-8, rel=0)
+        assert frame.meta["energy_electronic"] == frame.meta["energy"]
+
+    def test_calc_forces_x2c(self, x2c_doublet):
+        method, frame, counts, energy, forces = x2c_doublet
+        actual = np.asarray(method.calc_forces(frame))
+        assert method.converged()
+        assert (method.n_alpha, method.n_beta) == counts
+        assert method.energy() == pytest.approx(energy, abs=1e-8, rel=0)
+        assert frame.meta["energy"] / _HARTREE_IN_EV == pytest.approx(energy, abs=1e-8, rel=0)
+        assert frame.meta["energy_electronic"] == frame.meta["energy"]
+        np.testing.assert_allclose(actual / _HARTREE_PER_BOHR_IN_EV_PER_ANGSTROM, forces, atol=1e-6, rtol=0)
+        for axis, key in enumerate(("fx", "fy", "fz")):
+            np.testing.assert_array_equal(frame["atoms"][key], actual[:, axis])
+
     @pytest.mark.parametrize(
         "guess,first",
         [("minao", -147.59685043907135), ("hcore", -145.28734159813226)],
@@ -1960,3 +2029,45 @@ def test_uks_delta_scf_recovers_after_invalid_target():
     assert repeat.delta_e_ev == pytest.approx(first.delta_e_ev, abs=1e-9)
     np.testing.assert_array_equal(snapshot, method.occupations_alpha)
     assert method.occupations_beta.sum() == 5
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestComplexGHF:
+    def test_constructor_read_only_settings(self):
+        method = atv.scf.ComplexGHF("6-31G*", charge=1, tol=1e-12, max_iter=15, x2c=False)
+        assert method.basis == "6-31G*"
+        assert method.charge == 1
+        assert method.tol == 1e-12
+        assert method.residual_tol == 1e-6
+        assert method.max_iter == 15
+        assert not method.x2c
+        with pytest.raises(AttributeError):
+            method.x2c = True
+        with pytest.raises(ValueError, match="residual"):
+            atv.scf.ComplexGHF("STO-3G", residual=0.0)
+
+    def test_calc_energy_requires_unmixed_residual(self):
+        # Neutral HCl, Cartesian 6-31G*, contracted X2C-1e. With a loose
+        # energy threshold both changes pass by step three. Only the
+        # occupied–virtual threshold differs between the two solves.
+        frame = _make_frame([17, 1], [35.45, 1.008], [(0.0, 0.0, 0.0), (0.0, 0.0, 1.275)])
+        loose = atv.scf.ComplexGHF("6-31G*", tol=10.0, max_iter=3, residual=10.0)
+        assert loose.calc_energy(frame).iterations == 3
+        strict = atv.scf.ComplexGHF("6-31G*", tol=10.0, max_iter=3, residual=1e-8)
+        with pytest.raises(RuntimeError, match="did not converge in 3 iterations"):
+            strict.calc_energy(frame)
+
+    def test_calc_energy_publishes_result(self):
+        # PySCF 2.15.1 direct GHF, neutral HCl 1.275 Å, Cartesian 6-31G*,
+        # contracted X2C-1e, hcore guess, conv_tol=1e-11, conv_tol_grad=1e-8.
+        frame = _make_frame([17, 1], [35.45, 1.008], [(0.0, 0.0, 0.0), (0.0, 0.0, 1.275)])
+        method = atv.scf.ComplexGHF("6-31G*", tol=1e-11, max_iter=100, residual=1e-8)
+        assert method.residual_tol == 1e-8
+        result = method.calc_energy(frame)
+        assert isinstance(result, atv.scf.EnergyResult)
+        assert result.converged
+        assert method.iterations == result.iterations > 0
+        assert method.energy == result.energy_ha
+        assert abs(result.energy_ha + 461.51187816282436) < 1e-8
+        assert abs(frame.meta["energy"] / _HARTREE_IN_EV - result.energy_ha) < 1e-10
+        assert "fx" not in frame["atoms"]

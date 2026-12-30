@@ -54,6 +54,40 @@ TEST_F(UccsdCycle, UpdateCountsOneMixedDoubleAndTwoSingles)
     EXPECT_DOUBLE_EQ(cycle.residual(), 13.);
 }
 
+TEST_F(UccsdCycle, UpdateProjectsTwoElectronPairResidual)
+{
+    // Parity isolates |oo> and |vv>. Their diagonal energies differ by
+    // 4 Ha and their coupling is g. Projecting H(1,t) perpendicular to
+    // (1,t) gives g + 4t - g t². The orbital gap is 1.875 Ha per electron.
+    constexpr double g = 0.125;
+    constexpr double t = 0.25;
+    for (int i = 0; i < 2; ++i)
+    {
+        ints.ERI(i, i, i, i) = 0.5;
+        ints.ERI(i, i, 1 - i, 1 - i) = 0.25;
+        for (int j = 0; j < 2; ++j)
+            ints.ERI(i, 1 - i, j, 1 - j) = g;
+    }
+    internal::UccsdCycle cycle(ints.view(), det, 0., 0);
+    auto& t2 = cycle.solution.t2;
+    t2(0, 1, 0, 1) = t2(1, 0, 1, 0) = t;
+    t2(0, 1, 1, 0) = t2(1, 0, 0, 1) = -t;
+    cycle.update();
+    EXPECT_NEAR(cycle.residual(), (g + 4 * t - g * t * t) / 3.75, 1e-14);
+}
+
+TEST_F(UccsdCycle, UpdateContractsMoreOccupiedThanVirtualOrbitals)
+{
+    // Three electrons in two noninteracting spatial orbitals leave just
+    // one beta single. Its exact Jacobi update goes to zero.
+    SlaterDeterminant ion{identity, {-1., 1.}, {1., 1.}, 2, identity, {-1., 1.}, {1., 0.}, 1};
+    internal::UccsdCycle cycle(ints.view(), ion, 0., 0);
+    cycle.solution.t1(2, 0) = 0.25;
+    cycle.update();
+    EXPECT_DOUBLE_EQ(cycle.residual(), 0.25);
+    EXPECT_DOUBLE_EQ(cycle.maximum, 0.25);
+}
+
 TEST_F(UccsdCycle, EnergyCountsCoulombOnceWithExchangeSigns)
 {
     for (int p = 0; p < 2; ++p)
@@ -102,6 +136,18 @@ TEST_F(UccsdCycle, UpdateSkipsFittedEmptyBetaSector)
     cycle.update();
     EXPECT_DOUBLE_EQ(cycle.residual(), 0.5);
     EXPECT_EQ(cycle.excitations.size(), 1u);
+}
+
+TEST_F(UccsdCycle, UpdateFitsMoreOccupiedThanVirtualOrbitals)
+{
+    // Three noninteracting electrons leave one beta single with zero target amplitude.
+    const RealMatrix b = {{0.}, {0.}, {0.}, {0.}};
+    SlaterDeterminant ion{identity, {-1., 1.}, {1., 1.}, 2, identity, {-1., 1.}, {1., 0.}, 1};
+    internal::UccsdCycle cycle(ints.view(), ion, 0., 0, &b);
+    cycle.solution.t1(2, 0) = 0.25;
+    cycle.update();
+    EXPECT_DOUBLE_EQ(cycle.residual(), 0.25);
+    EXPECT_DOUBLE_EQ(cycle.maximum, 0.25);
 }
 
 TEST_F(UccsdCycle, MixRetainsStorageForShortHistory)

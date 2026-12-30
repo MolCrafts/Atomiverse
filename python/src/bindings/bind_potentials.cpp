@@ -48,6 +48,7 @@
 #ifdef ATV_HAS_KSPACE
 #include "atomiverse/core/pppm_accuracy.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/longrange/multilevel_summation.h"
 #include "atomiverse/cpu/longrange/pppm.h"
 #include "frame_guards.h"
 #include "lj_pme_params.h"
@@ -128,6 +129,21 @@ void bind_three_body_table(nb::module_& m)
         .def_prop_ro("neighbor_cutoff", &cpu::ThreeBodyTable::neighbor_cutoff)
         .def_prop_ro("device", [](const cpu::ThreeBodyTable&) { return "cpu"; });
 }
+
+#ifdef ATV_HAS_KSPACE
+void bind_multilevel_summation(nb::module_& m)
+{
+    using MSM = cpu::MultilevelSummation;
+    nb::class_<MSM>(m, "MultilevelSummation",
+                    "Open Coulomb sum for neutral point ions. Includes the short-range correction. "
+                    "Use Evaluate with an open orthorhombic cell and a NeighborList covering cutoff.")
+        .def(nb::init<double, std::array<int, 3>, int>(), nb::arg("cutoff"), nb::arg("mesh"), nb::arg("order") = 10)
+        .def_prop_ro(
+            "cutoff", [](const MSM& term) { return term.pair_cutoff(); }, "Split radius in run length units.")
+        .def_prop_ro("mesh", &MSM::mesh, "Finest power-of-two interval counts.")
+        .def_prop_ro("order", &MSM::order, "Interpolation order (4, 6, 8 or 10).");
+}
+#endif
 
 void bind_ewald_group_group(nb::module_& m)
 {
@@ -519,6 +535,27 @@ void bind_manybody_and_solvent(nb::module_& m)
                                          "Solute and solvent are relative "
                                          "permittivities. Gamma is in kJ/mol/nm², zero disables ACE.");
     first.attr("Mode") = gb.attr("Mode");
+    auto hct =
+        nb::class_<cpu::GbHct>(m, "GbHct",
+                               "Zero-salt HCT solvent with ACE for Evaluate. Index intrinsic radii (above 0.009 nm, "
+                               "in run lengths) and dimensionless screens by type_id. Supply a half list covering "
+                               "the whole solute for NoCutoff (cutoff=None). Both cutoff modes require a finite "
+                               "positive cutoff in run lengths and exclude its boundary. The half list must cover "
+                               "that cutoff. Solute and solvent are "
+                               "relative permittivities. Gamma is in kJ/mol/nm², zero disables ACE.");
+    hct.attr("Mode") = gb.attr("Mode");
+    python::bind_obc<std::optional<double>>(hct, python::obc1_gamma);
+    hct.def_prop_ro(
+           "radii", [](const cpu::GbHct& term) { return to_vector_array(term.radii()); }, nb::rv_policy::move,
+           "Copy of intrinsic radii by type in run lengths.")
+        .def_prop_ro(
+            "scales", [](const cpu::GbHct& term) { return to_vector_array(term.scales()); }, nb::rv_policy::move,
+            "Copy of dimensionless screening factors by type.")
+        .def_prop_ro("mode", &cpu::GbHct::mode, "Cutoff and periodicity convention.")
+        .def_prop_ro("cutoff", &cpu::GbHct::cutoff, "Cutoff in run lengths, or None for NoCutoff.")
+        .def_prop_ro("solute", &cpu::GbHct::solute, "Relative solute permittivity.")
+        .def_prop_ro("solvent", &cpu::GbHct::solvent, "Relative solvent permittivity.")
+        .def_prop_ro("gamma", &cpu::GbHct::gamma, "ACE coefficient in kJ/mol/nm².");
     auto neck = nb::class_<cpu::GbN>(m, "GbN",
                                      "Original zero-salt GB-neck solvent with ACE for Evaluate. Supply intrinsic radii "
                                      "(1 to 2 Å in run lengths) and dimensionless scales indexed by type_id. "
@@ -571,6 +608,15 @@ void bind_type_coefficients(nb::module_& m)
         .def_ro("strength", &R4TypeCoeff::strength)
         .def_ro("sigma", &R4TypeCoeff::sigma)
         .def_ro("cutoff", &R4TypeCoeff::cutoff);
+
+    nb::class_<cpu::ImproperUmbrella, cpu::Component>(
+        m, "ImproperUmbrella",
+        "Ordered I,J,K,L umbrella for local Evaluate and MD. IL is measured against plane IJK. "
+        "Index equal nonempty K (run energy) and w0 (radians) tables by improper type_id. "
+        "Zero w0 selects the planar law. Nonzero multiples of pi are singular.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("w0"))
+        .def_prop_ro("K", &cpu::ImproperUmbrella::K)
+        .def_prop_ro("w0", &cpu::ImproperUmbrella::w0);
 
 #ifdef ATV_HAS_CLASS2
     nb::class_<BondClass2Coeff>(m, "BondClass2Coeff")
@@ -1249,6 +1295,15 @@ void bind_bonds_and_torsions(nb::module_& m)
                       std::vector<double>>(),
              nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("delta"));
 
+    nb::class_<cpu::DihedralCosineSquaredRestricted, cpu::Component>(
+        m, "DihedralCosineSquaredRestricted",
+        "Restricted torsion K(cos(phi)-cos(phi0))²/sin²(phi). Supply K in run energy units and phi0 in radians "
+        "per zero-based type. Undefined planes and zero denominators raise a run error. "
+        "If either adjacent bond angle has a sine below 0.001, the denominator is 1-c² using the "
+        "torsion cosine c computed with that sine raised to 0.001. An exactly planar torsion can then pass.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("phi0"))
+        .def_prop_ro("K", &cpu::DihedralCosineSquaredRestricted::K)
+        .def_prop_ro("phi0", &cpu::DihedralCosineSquaredRestricted::phi0);
     nb::class_<cpu::DihedralTable, cpu::Component>(m, "DihedralTable",
                                                    "Periodic linear or cubic spline tables per type (rad, energy, "
                                                    "energy/rad). "
@@ -1277,6 +1332,15 @@ void bind_bonds_and_torsions(nb::module_& m)
         .def(nb::init<const std::vector<double>&, const std::vector<double>&>(), nb::arg("K"), nb::arg("r0"))
         .def_prop_ro("K", &cpu::BondSquaredDistance::K, "Per-type coefficients in run units of energy/length**4.")
         .def_prop_ro("r0", &cpu::BondSquaredDistance::r0, "Per-type equilibrium distances in run length units.");
+
+    nb::class_<cpu::BondMM3, cpu::Component>(
+        m, "BondMM3",
+        "MM3 stretch K*d**2*(1-u+7*u**2/12) with d=r-r0 and u=2.55*d/angstrom. Supply finite K "
+        "[energy/length**2] including any half factor and nonnegative r0 [length] per zero-based "
+        "bond type. Requires a physical length scale. Force vanishes at overlap.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("r0"))
+        .def_prop_ro("K", &cpu::BondMM3::K, "Per-type stiffnesses in run units of energy/length**2.")
+        .def_prop_ro("r0", &cpu::BondMM3::r0, "Per-type equilibrium distances in run length units.");
 
     nb::class_<cpu::BondMorse, cpu::Component>(m, "BondMorse",
                                                "Unshifted Morse bonds D0*(1-exp(-alpha*(r-r0)))**2. Supply finite "
@@ -1479,6 +1543,8 @@ void bind_coulomb(nb::module_& m)
 void bind_long_range(nb::module_& m)
 {
 #ifdef ATV_HAS_KSPACE
+    bind_multilevel_summation(m);
+
     using longrange::LJMix;
     using longrange::LJPart;
     nb::enum_<LJMix>(m, "LJMix", "Sigma mixing rule for missing cross rows.")
@@ -1686,28 +1752,39 @@ void bind_long_range(nb::module_& m)
              "and dimensionless reciprocal Gaussian tail threshold.")
         .def_prop_ro("device", [](const cpu::Ewald2D&) { return "cpu"; });
 
+    const auto set_slab_factor = [](cpu::task::KSpaceEwaldParams& p, std::optional<double> factor) {
+        cpu::KSpaceEwald{p.alpha, p.accuracy}.set_slab_factor(factor);
+        p.slab_factor = factor;
+    };
     nb::class_<cpu::task::KSpaceEwaldParams>(m, "KSpaceEwald",
                                              "Reciprocal-space half of an Ewald split evaluated as the direct "
                                              "k-space sum, conducting (tinfoil) boundary: E = coulomb (2 pi / V) "
                                              "sum_{k != 0} exp(-k^2 / 4 alpha^2) / k^2 |S(k)|^2 plus the self and "
                                              "net-charge terms. O(N k) and FFT-free, so it exists in every build; "
-                                             "it also supplies the curvature the configurational temperature needs "
+                                             "in 3D it supplies the curvature the configurational temperature needs "
                                              "(KSpacePME and KSpacePPPM do not). Install it with CoulLong at the "
                                              "SAME alpha. It is not carried by the MPI task wire.")
         .def(
             "__init__",
-            [](cpu::task::KSpaceEwaldParams* p, double alpha, double accuracy) {
+            [set_slab_factor](cpu::task::KSpaceEwaldParams* p, double alpha, double accuracy,
+                              std::optional<double> slab_factor) {
                 if (!(alpha > 0.0))
                     throw nb::value_error("KSpaceEwald: alpha must be > 0");
                 if (!(accuracy > 0.0 && accuracy < 1.0))
                     throw nb::value_error("KSpaceEwald: accuracy must be in (0, 1)");
-                new (p) cpu::task::KSpaceEwaldParams{alpha, accuracy};
+                cpu::task::KSpaceEwaldParams params{alpha, accuracy};
+                set_slab_factor(params, slab_factor);
+                new (p) cpu::task::KSpaceEwaldParams(params);
             },
-            nb::arg("alpha"), nb::arg("accuracy") = 1e-5,
+            nb::arg("alpha"), nb::arg("accuracy") = 1e-5, nb::kw_only(), nb::arg("slab_factor") = nb::none(),
             "Construct with alpha [1/length], which must equal the CoulLong "
             "alpha, and the relative accuracy that sets the spherical "
             "reciprocal cutoff |k| <= 2 alpha sqrt(-ln accuracy) (default "
-            "1e-5).")
+            "1e-5). Set slab_factor > 1 for an orthorhombic cell with periodic x,y and open z. "
+            "None selects fully periodic 3D.")
+        .def("set_slab_factor", set_slab_factor, nb::arg("factor").none(),
+             "Set a finite z padding factor above one or None for 3D. Applies to future registrations.")
+        .def_ro("slab_factor", &cpu::task::KSpaceEwaldParams::slab_factor, "Reciprocal height multiplier or None.")
         .def_static("recommend_alpha", &cpu::KSpaceEwald::recommend_alpha, nb::arg("cutoff"),
                     nb::arg("accuracy") = 1e-5,
                     "Heuristic alpha = (1.35 - 0.15 ln accuracy) / cutoff "

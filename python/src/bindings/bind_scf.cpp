@@ -33,7 +33,9 @@
 
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
@@ -332,7 +334,7 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
             "27.211386 eV), also on energy(). A run that stops at max_iter returns "
             "converged = False. "
             "Forces are NOT computed here: fx/fy/fz stay as they were, absent "
-            "if the frame had none — call forces() for those. "
+            "if the frame had none — call calc_forces(frame) for those. "
             "The GIL is released during the solve. Local to this process — "
             "a mean-field method has no MPI launcher task, so nothing is "
             "dispatched to worker ranks. Raises RuntimeError when the frame "
@@ -346,7 +348,7 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
              "integrals rather than a finite difference — as an "
              "(n_atoms, 3) array [eV/Å]; the same values are written back to "
              "the frame's fx/fy/fz columns and the energy [eV] to "
-             "frame.meta['energy']. Same error surface as run().")
+             "frame.meta['energy']. Same input requirements as calc_energy(frame).")
         .def(
             "energy", [](const Handle& self) { return self.method.energy(); },
             std::is_same_v<Method, ATV::cpu::scf::RKS> ? "Total KS energy (electronic + nuclear repulsion) [Hartree]. "
@@ -934,7 +936,7 @@ void bind_scf(nb::module_& m)
         .def_prop_ro("device", [](const ATV::cpu::scf::D3Zero&) { return "cpu"; });
 
     nb::class_<ATV::cpu::RESPCharges>(m, "RESPCharges",
-                                      "Single-stage RESP on one molecule. qwt is the Amber restraint "
+                                      "One- or two-stage RESP on one molecule. qwt is the first restraint "
                                       "weight in atomic units. ihfree exempts hydrogen.")
         .def(nb::init<double, bool>(), nb::arg("qwt") = 0.0005, nb::arg("ihfree") = true)
         .def(
@@ -948,9 +950,42 @@ void bind_scf(nb::module_& m)
             },
             nb::arg("values"), nb::arg("grid"), nb::arg("frame"), nb::arg("q_tot"),
             "Fit one charge per atom with total q_tot in Frame units. "
-            "Supply one potential per probe in Frame units (Hartree/e and "
-            "angstrom for unannotated frames). Returns charges in Frame "
-            "order.");
+            "Supply one potential per probe in the declared Frame units. "
+            "Use a Frame without the resp block. Returns charges in Frame order.")
+        .def(
+            "fit_two_stage",
+            [](const ATV::cpu::RESPCharges& fit, const std::vector<double>& values,
+               const std::vector<std::array<double, 3>>& grid, const nb::object& frame, double q_tot,
+               double second_qwt) {
+                using Fit = ATV::cpu::RESPCharges;
+                auto ref = borrow_molpy_frame(frame);
+                constexpr std::array<std::string_view, 1> blocks{"resp"};
+                auto work = ATV::cpu::from_molpy(*ref, blocks);
+                if (!molrs::frame_has_block(*ref, "resp") || molrs::frame_block_columns(*ref, "resp").size() != 4 ||
+                    molrs::frame_block_n_rows(*ref, "resp") != work.nlocal())
+                    throw std::invalid_argument("Supply four resp columns in atom order");
+                auto& block = work.blocks.try_emplace("resp", work.nlocal()).first->second;
+                for (const auto key : {Fit::group_1, Fit::frozen_1, Fit::group_2, Fit::frozen_2})
+                {
+                    auto data = molrs::frame_column_i32(*ref, "resp", key.key);
+                    if (data.size() != static_cast<std::size_t>(work.nlocal()))
+                        throw std::invalid_argument("Supply scalar int32 resp columns");
+                    block.insert(key.key, {.dtype = key.dtype});
+                    std::ranges::copy(data, work.span(key).data());
+                }
+                nb::gil_scoped_release release;
+                return fit.fit_two_stage(values, grid, work, q_tot, second_qwt);
+            },
+            nb::arg("values"), nb::arg("grid"), nb::arg("frame"), nb::arg("q_tot"), nb::arg("second_qwt") = .001,
+            "Return both unrounded fits in Frame order and units. Supply int32 resp.group_1, frozen_1, "
+            "group_2 and frozen_2 in atom order. Positive labels tie sites, zero is independent. "
+            "Stage one starts from atoms.charge (zero if absent, required for frozen sites). "
+            "Stage two starts from the first fit rounded to six decimals in e. A freeze flag of 1 "
+            "holds the starting charge. Declare units_style for the samples and positions. "
+            "For each of qwt and second_qwt in atomic units, zero removes the restraint. "
+            "For 0 < weight <= 1e-11 only the harmonic solve centered on the starting charges runs, "
+            "even with all labels zero. Larger weights use hyperbolic updates. Independent "
+            "fit_potential uses those updates for every positive weight on a restrained site.");
 
     m.def(
         "hirshfeld_charge",
@@ -1024,6 +1059,56 @@ void bind_scf(nb::module_& m)
                 self.method.set_ghost_atoms(std::move(indices));
             },
             nb::arg("indices"), "Keep only the basis functions of these atoms (zero-based indices).");
+
+    auto solved_symmetry = [](const MethodHandle<RHF>& self) -> const RHF& {
+        if (!self.completed)
+            throw std::runtime_error("A completed RHF calculation is required");
+        return self.method;
+    };
+    rhf.def(
+           "set_symmetry",
+           [](MethodHandle<RHF>& self, const std::string& group, const nb::dict& counts) {
+               std::map<std::string, int> fixed;
+               for (auto [key, value] : counts)
+               {
+                   if (!nb::isinstance<nb::int_>(value) || nb::isinstance<nb::bool_>(value))
+                       throw nb::type_error("Irrep electron counts must be integers");
+                   fixed.emplace(nb::cast<std::string>(key), nb::cast<int>(value));
+               }
+               self.method.set_symmetry(group, std::move(fixed));
+               self.completed = false;
+           },
+           nb::arg("group"), nb::arg("irrep_electrons") = nb::dict(),
+           "Set an Abelian group and optional nonnegative even electron counts. Zero excludes an irrep.")
+        .def(
+            "clear_symmetry",
+            [](MethodHandle<RHF>& self) {
+                self.method.clear_symmetry();
+                self.completed = false;
+            },
+            "Disable symmetry and clear the result.")
+        .def_prop_ro(
+            "symmetry_group", [](const MethodHandle<RHF>& self) { return self.method.symmetry_group(); },
+            "Requested group or None.")
+        .def_prop_ro(
+            "irrep_electrons", [](const MethodHandle<RHF>& self) { return self.method.irrep_electrons(); },
+            "Fixed electron counts.")
+        .def_prop_ro(
+            "irrep_populations",
+            [solved_symmetry](const MethodHandle<RHF>& self) { return solved_symmetry(self).irrep_populations(); },
+            "Converged electron counts.")
+        .def_prop_ro(
+            "orbital_irreps",
+            [solved_symmetry](const MethodHandle<RHF>& self) { return solved_symmetry(self).orbital_irreps(); },
+            "Irrep labels in determinant order.")
+        .def(
+            "irrep_projector",
+            [solved_symmetry](const MethodHandle<RHF>& self, const std::string& name, bool occupied_only) {
+                const xt::xtensor<double, 2> matrix = solved_symmetry(self).irrep_projector(name, occupied_only);
+                return to_matrix_array({matrix.data(), matrix.size()}, matrix.shape(0), matrix.shape(1));
+            },
+            nb::arg("name"), nb::arg("occupied_only") = false,
+            "Return the AO coefficient projector C C.T S as an owned array.");
 
     using ATV::cpu::scf::Counterpoise;
     using ATV::cpu::scf::CounterpoiseResult;
@@ -1611,32 +1696,6 @@ void bind_scf(nb::module_& m)
         .def_ro("e_corr_mp2", &MP3Result::e_corr_mp2)
         .def_ro("e_corr_mp3", &MP3Result::e_corr_mp3)
         .def_ro("frozen", &MP3Result::frozen);
-    using RMP2 = ATV::cpu::scf::MP2<RHF>;
-    using MP2Handle = ReferenceRun<RMP2, MethodHandle<RHF>>;
-    struct MP2Hessian
-    {
-        MP2Handle& mp2;
-    };
-    nb::class_<MP2Hessian>(m, "MP2Hessian", "Cartesian all-electron RHF-MP2 energy Hessian.")
-        .def(nb::init<MP2Handle&>(), nb::arg("mp2"), nb::keep_alive<1, 2>())
-        .def(
-            "run",
-            [](MP2Hessian& self, const nb::object& frame_obj) {
-                self.mp2.reference.completed = false;
-                auto fref = borrow_molpy_frame(frame_obj);
-                auto work = ATV::cpu::from_molpy(*fref);
-                const auto result = [&] {
-                    nb::gil_scoped_release release;
-                    return ATV::cpu::scf::Hessian<RMP2>{self.mp2.solver}.run(work);
-                }();
-                ATV::cpu::to_molpy(work, *fref);
-                self.mp2.reference.mark_completed();
-                const auto& h = result.hessian;
-                return to_matrix_array(std::span<const double>(h.data(), h.size()), h.shape()[0], h.shape()[1]);
-            },
-            nb::arg("frame"),
-            "Return the symmetric atom-major energy Hessian in eV/Å² and write "
-            "the undisplaced total energy in Frame units.");
     bind_restricted_mp<ATV::cpu::scf::MP3<RHF>, MethodHandle<RHF>>(m, "MP3", "Canonical MP3 on a CPU RHF reference.");
 
     using CC2 = ReferenceRun<ATV::cpu::scf::CC2<RHF>, MethodHandle<RHF>>;
@@ -1990,18 +2049,24 @@ void bind_scf(nb::module_& m)
     uhf.def(
            "__init__",
            [](MethodHandle<UHF>* self, const std::string& basis, int n_alpha, int n_beta, int charge, double tol,
-              int max_iter) {
+              int max_iter, bool x2c) {
                new (self) MethodHandle<UHF>(basis_from_name(basis), n_alpha, n_beta, charge, tol, max_iter);
+               self->method.set_x2c(x2c);
            },
            nb::arg("basis"), nb::arg("n_alpha"), nb::arg("n_beta"), nb::arg("charge") = 0, nb::arg("tol") = 1.0e-8,
-           nb::arg("max_iter") = 100,
+           nb::arg("max_iter") = 100, nb::arg("x2c") = false,
            "Construct with basis-set name, the spin-up (alpha) and spin-down "
            "(beta) electron counts, molecular charge [e], SCF tolerance on "
            "the energy change per iteration [Hartree] and the iteration cap. "
+           "Set x2c=True for contracted spin-free X2C-1e energies and analytic "
+           "forces on all-electron systems. "
            "n_alpha - n_beta = 2 M_s, with either sign allowed. "
            "n_alpha + n_beta must equal N_e = sum(Z - N_core) - charge. "
            "An occupation mismatch raises ValueError at calc_energy(frame) "
            "or calc_forces(frame). An unknown basis name raises ValueError here.")
+        .def_prop_ro(
+            "x2c", [](const MethodHandle<UHF>& self) { return self.method.x2c(); },
+            "Whether both spin channels use the spin-free X2C-1e core Hamiltonian.")
         .def_prop_ro(
             "n_alpha", [](const MethodHandle<UHF>& self) { return self.method.n_alpha(); },
             "Spin-up electron count fixed at construction (read-only).")
@@ -2344,6 +2409,18 @@ void bind_scf(nb::module_& m)
         .def_prop_ro("n_beta", [](const MethodHandle<ROHF>& self) { return self.method.n_beta(); });
     bind_single_point(rohf);
 
+    using ROHFStability = ATV::cpu::scf::Stability<ROHF>;
+    using ATV::cpu::scf::ROHFStabilityResult;
+    nb::class_<ROHFStabilityResult>(m, "ROHFStabilityResult", "Lowest real internal ROHF curvature in Hartree.")
+        .def_ro("internal_eigenvalue", &ROHFStabilityResult::internal_eigenvalue)
+        .def_prop_ro("internal_stable", &ROHFStabilityResult::internal_stable);
+    nb::class_<ROHFStability>(m, "ROHFStability", "Internal stability under real shared spatial rotations.")
+        .def(
+            "__init__", [](ROHFStability* self, const MethodHandle<ROHF>& mf) { new (self) ROHFStability(mf.method); },
+            nb::arg("rohf"), nb::keep_alive<1, 2>())
+        .def("run", &ROHFStability::run, nb::call_guard<nb::gil_scoped_release>(),
+             "Analyze the latest converged vacuum ROHF solution with exact J/K. A minimum below -1e-5 Ha is unstable.");
+
     auto bind_casscf = [&m]<class Ref>(const char* name) {
         using CasscfHandle = ReferenceRun<ATV::cpu::scf::CASSCF<Ref>, MethodHandle<Ref>>;
         nb::class_<CasscfHandle>(m, name,
@@ -2390,10 +2467,63 @@ void bind_scf(nb::module_& m)
 
     bind_restricted_mp<ATV::cpu::scf::MP2<UHF>, MethodHandle<UHF>>(
         m, "UMP2", "All-electron UMP2 on UHF. J and JK reuse the fit for energies only [Hartree].", "uhf");
+    using RestrictedMP = ReferenceRun<ATV::cpu::scf::MP2<RHF>, MethodHandle<RHF>>;
+    using UnrestrictedMP = ReferenceRun<ATV::cpu::scf::MP2<UHF>, MethodHandle<UHF>>;
+    struct MP2Hessian
+    {
+        explicit MP2Hessian(RestrictedMP& mp) : reference(&mp) {}
+        explicit MP2Hessian(UnrestrictedMP& mp) : reference(&mp) {}
+        std::variant<RestrictedMP*, UnrestrictedMP*> reference;
+    };
+    nb::class_<MP2Hessian>(m, "MP2Hessian",
+                           "Cartesian all-electron MP2 energy Hessian on RHF or UHF. "
+                           "UHF requires at least one virtual orbital per spin even when the UMP2 energy is available.")
+        .def(nb::init<RestrictedMP&>(), nb::arg("mp2"), nb::keep_alive<1, 2>())
+        .def(nb::init<UnrestrictedMP&>(), nb::arg("mp2"), nb::keep_alive<1, 2>())
+        .def(
+            "run",
+            [](MP2Hessian& self, const nb::object& frame_obj) {
+                const auto result = std::visit(
+                    [&](auto* mp) {
+                        return mp->invoke(frame_obj,
+                                          [&](auto& work) { return ATV::cpu::scf::Hessian{mp->solver}.run(work); });
+                    },
+                    self.reference);
+                const auto& h = result.hessian;
+                return to_matrix_array(std::span<const double>(h.data(), h.size()), h.shape()[0], h.shape()[1]);
+            },
+            nb::arg("frame"),
+            "Return the symmetric atom-major energy Hessian in eV/Å² and write "
+            "the undisplaced total energy in Frame units.");
     bind_restricted_mp<ATV::cpu::scf::MP2<ROHF>, MethodHandle<ROHF>>(
         m, "ROMP2",
         "ROHF MP2 with diagonal doubles by default. Use set_semicanonical(True) for rotated doubles and singles.",
         "rohf");
+
+    using ATV::cpu::scf::ComplexGHF;
+    nb::class_<ComplexGHF>(m, "ComplexGHF",
+                           "Direct complex spinor Hartree-Fock. Use contracted X2C-1e with spin-orbit coupling "
+                           "or x2c=False for a nonrelativistic core. The full molecule is required. "
+                           "Two changes below tol and a current occupied-virtual Fock norm below residual "
+                           "(default sqrt(tol)) are required, both in Hartree. Energy only.")
+        .def(
+            "__init__",
+            [](ComplexGHF* self, const std::string& basis, int charge, double tol, int max_iter, bool x2c,
+               std::optional<double> residual) {
+                new (self) ComplexGHF(basis_from_name(basis), charge, tol, max_iter, x2c, residual);
+            },
+            nb::arg("basis"), nb::arg("charge") = 0, nb::arg("tol") = 1e-10, nb::arg("max_iter") = 80,
+            nb::arg("x2c") = true, nb::arg("residual") = nb::none())
+        .def_prop_ro("basis", [](const ComplexGHF& method) { return ATV::cpu::scf::basis_set_name(method.basis()); })
+        .def_prop_ro("charge", &ComplexGHF::charge)
+        .def_prop_ro("tol", &ComplexGHF::tol)
+        .def_prop_ro("residual_tol", &ComplexGHF::residual_tol)
+        .def_prop_ro("max_iter", &ComplexGHF::max_iter)
+        .def_prop_ro("x2c", &ComplexGHF::x2c)
+        .def_prop_ro("energy", &ComplexGHF::energy, "Last total energy in Hartree.")
+        .def_prop_ro("iterations", &ComplexGHF::iterations)
+        .def("calc_energy", &method_energy<ComplexGHF>, nb::arg("frame"),
+             "Return an EnergyResult in Hartree and write total energy in Frame units.");
 
     using ATV::cpu::scf::Coulomb;
     using ATV::cpu::scf::GHF;

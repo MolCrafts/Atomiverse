@@ -93,22 +93,10 @@ DfUccsd::DfUccsd(const std::array<RealMatrix, 2>& factors, const CCSDSolution& s
             }
         }
     }
-    for (int i = 0; i < s.no; ++i)
-    {
-        for (int a = 0; a < s.nv; ++a)
-        {
-            transitions_[1 + static_cast<int>(i >= s.n_alpha) - static_cast<int>(a >= s.n_vir_a)].push_back({i, a});
-        }
-    }
-    size_t largest = 0;
-    for (const auto& group : transitions_)
-        largest = std::max(largest, group.size());
-    // The spin-conserving transition block also bounds pairs * vv in each ladder channel.
-    for (auto* array : {&x_, &y_, &w_, &z_})
-        array->resize(largest * largest);
     const auto omax = static_cast<size_t>(std::max(s.n_alpha, s.n_beta));
     const size_t ov = omax * vmax;
-    z_.resize(std::max(z_.size(), omax * omax * ov));
+    // Reuse the occupied ladder's integral panel for the singles dressing.
+    z_.resize(std::max(ov * ov, omax * omax * ov));
     const size_t pairs = std::max(omax * (omax - 1) / 2, static_cast<size_t>(s.n_alpha) * s.n_beta);
     occupied_.resize(pairs * pairs);
     input_.resize(ov * ov);
@@ -149,7 +137,7 @@ void DfUccsd::ladders(const CCSDSolution& s, const Tensor& tau, Tensor& ladder)
                     {
                         const size_t offset = static_cast<size_t>(row) * vv + static_cast<size_t>(a) * v.v;
                         std::copy_n(&tau(m, n, a + u.first_v, v.first_v), v.v, input_.data() + offset);
-                        std::copy_n(&s.oovv(m, n, a + u.first_v, v.first_v), v.v, x_.data() + offset);
+                        std::copy_n(&s.oovv(m, n, a + u.first_v, v.first_v), v.v, z_.data() + offset);
                     }
                     int col = 0;
                     for (int k = 0; k < u.o; ++k)
@@ -172,7 +160,7 @@ void DfUccsd::ladders(const CCSDSolution& s, const Tensor& tau, Tensor& ladder)
             // has two equivalent orders, while equal spins retain the full ef sum.
             // One mn order absorbs the 1/2 in W^T tau. For P independent occupied
             // pairs and V virtual products this costs O(P² V) work and O(P²) scratch.
-            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, pairs, pairs, vv, same ? 0.5 : 1., x_.data(), vv,
+            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, pairs, pairs, vv, same ? 0.5 : 1., z_.data(), vv,
                         input_.data(), vv, 1., occupied_.data(), pairs);
             cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, pairs, vv, pairs, 1., occupied_.data(), pairs,
                         input_.data(), vv, 0., output_.data(), vv);
@@ -253,74 +241,10 @@ void DfUccsd::ladders(const CCSDSolution& s, const Tensor& tau, Tensor& ladder)
                         for (int b = 0; b < (same ? a : v.v); ++b)
                         {
                             ladder(i + u.first_o, j + v.first_o, a + u.first_v, b + v.first_v) =
-                                output_[row * vv + a * v.v + b];
+                                output_[static_cast<size_t>(row) * vv + a * v.v + b];
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-// A particle-hole pair has spin change d=0,+1,-1. W couples d to d,
-// whereas T and the antisymmetrized interaction couple d to -d.
-void DfUccsd::rings(const CCSDSolution& s, const Tensor& interaction, const Tensor& right, Tensor& ring)
-{
-    for (int d = 0; d < 3; ++d)
-    {
-        const auto& direct = transitions_[d];
-        const auto& opposite = transitions_[2 - d];
-        const int n = static_cast<int>(direct.size());
-        const int k = static_cast<int>(opposite.size());
-        if (!n || !k)
-            continue;
-        for (int p = 0; p < n; ++p)
-        {
-            const auto [m, e] = direct[p];
-            for (int q = 0; q < n; ++q)
-            {
-                const auto [j, b] = direct[q];
-                w_[p * n + q] = right(m, e, j, b);
-            }
-            for (int q = 0; q < k; ++q)
-            {
-                const auto [l, f] = opposite[q];
-                x_[p * k + q] = interaction(m, e, l, f);
-                y_[p * k + q] = 0.5 * s.t2(m, l, f, e) + s.t1(m, f) * s.t1(l, e);
-            }
-        }
-        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, n, n, k, -1., x_.data(), k, y_.data(), k, 1., w_.data(),
-                    n);
-        for (int p = 0; p < k; ++p)
-        {
-            const auto [i, a] = opposite[p];
-            for (int q = 0; q < n; ++q)
-            {
-                const auto [m, e] = direct[q];
-                x_[p * n + q] = s.t2(i, m, a, e);
-                y_[p * n + q] = s.t1(i, e) * s.t1(m, a);
-            }
-        }
-        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, k, n, n, 1., x_.data(), n, w_.data(), n, 0., z_.data(),
-                    n);
-        for (int p = 0; p < n; ++p)
-        {
-            const auto [m, e] = direct[p];
-            for (int q = 0; q < n; ++q)
-            {
-                const auto [j, b] = direct[q];
-                w_[p * n + q] = s.ovov(m, b, j, e);
-            }
-        }
-        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, k, n, n, 1., y_.data(), n, w_.data(), n, 1., z_.data(),
-                    n);
-        for (int p = 0; p < k; ++p)
-        {
-            const auto [i, a] = opposite[p];
-            for (int q = 0; q < n; ++q)
-            {
-                const auto [j, b] = direct[q];
-                ring(i, a, j, b) = z_[p * n + q];
             }
         }
     }

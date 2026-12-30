@@ -28,6 +28,8 @@
 #include "atomiverse/cpu/finite_element/brick_mesh.h"
 #include "atomiverse/cpu/finite_element/elastic_modes.h"
 #include "atomiverse/cpu/finite_element/euler_bernoulli_beam.h"
+#include "atomiverse/cpu/finite_element/internal/j2_return.h"
+#include "atomiverse/cpu/finite_element/j2_plasticity.h"
 #include "atomiverse/cpu/finite_element/molpy_exchange.h"
 #include "atomiverse/cpu/finite_element/static_problem.h"
 #include "atomiverse/cpu/finite_element/thin_shell.h"
@@ -37,6 +39,9 @@ namespace fem = ATV::cpu::fem;
 void bind_fem(nb::module_& m)
 {
     nb::class_<fem::Element>(m, "_Element")
+        .def_prop_ro(
+            "points_per_element", [](const fem::Element& self) { return self.points().size(); },
+            "Quadrature points per element, in integration order.")
         .def("order", &fem::Element::order, "Degree up to which every polynomial is reproduced.")
         .def(
             "nodes",
@@ -203,6 +208,53 @@ void bind_fem(nb::module_& m)
             "Return (omega, modes) without changing the frame. For f free components and D total, "
             "omega has shape (f,) in rad/s and modes has shape (f, D) in kg^(-1/2) with SI inputs. "
             "Rows follow ascending frequency, including zeros. Columns follow node then component.");
+
+    nb::class_<fem::J2Plasticity>(
+        m, "J2Plasticity",
+        "Small-strain associative von Mises flow on standard solids. E, initial yield stress and linear "
+        "isotropic hardening slope H are positive stresses [Pa]. Use -1 < poisson_ratio < 0.5.")
+        .def(nb::init<double, double, double, double, double, int>(), nb::arg("youngs_modulus"),
+             nb::arg("poisson_ratio"), nb::arg("yield_stress"), nb::arg("hardening_modulus"), nb::arg("tol") = 1e-12,
+             nb::arg("max_iter") = 30)
+        .def_prop_ro("youngs_modulus", &fem::J2Plasticity::youngs_modulus)
+        .def_prop_ro("poisson_ratio", &fem::J2Plasticity::poisson_ratio)
+        .def_prop_ro("yield_stress", &fem::J2Plasticity::yield_stress)
+        .def_prop_ro("hardening_modulus", &fem::J2Plasticity::hardening_modulus)
+        .def_prop_ro("tol", &fem::J2Plasticity::tol)
+        .def_prop_ro("max_iter", &fem::J2Plasticity::max_iter)
+        .def("set_element", &fem::J2Plasticity::set_element, nb::arg("element"))
+        .def("set_linear_solver", &fem::J2Plasticity::set_linear_solver, nb::arg("linear_solver"))
+        .def(
+            "run",
+            [](const fem::J2Plasticity& self, const nb::object& frame_obj) {
+                // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): setters may run without our GIL.
+                const auto problem = self;
+                auto frame = borrow_molpy_frame(frame_obj);
+                auto work = fem::from_molpy(*frame, fem::Elasticity::kUnknowns);
+                fem::internal::read_j2_history(*frame, work);
+                double residual = 0;
+                {
+                    nb::gil_scoped_release release;
+                    residual = problem.run(work);
+                }
+                nb::object points = frame_obj["j2"].attr("copy")();
+                const auto count = static_cast<std::size_t>(work.block("j2").rows());
+                const auto publish = [&](const auto& key) {
+                    points[key.key] = to_vector_array({work.span(key).data(), count});
+                };
+                for (const auto& key : fem::internal::kPlastic)
+                    publish(key);
+                publish(fem::internal::kAlpha);
+                for (const auto& key : fem::internal::kStress)
+                    publish(key);
+                fem::to_molpy(work, *frame, fem::Elasticity::kUnknowns);
+                frame_obj["j2"] = points;
+                return residual;
+            },
+            nb::arg("frame"),
+            "Solve one target increment and return the scaled free force residual. Supply total loads [N], "
+            "held displacements [m] and committed j2 history. On equilibrium update displacement, history "
+            "and point stresses [Pa]. Failed solves leave the frame unchanged.");
 
     nb::class_<fem::RigidPlane>(m, "RigidPlane", "Frictionless half-space n·x >= offset [m]. The normal is normalized.")
         .def(

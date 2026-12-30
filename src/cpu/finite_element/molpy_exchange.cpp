@@ -8,7 +8,10 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
+
+#include "atomiverse/cpu/finite_element/internal/j2_return.h"
 
 namespace ATV::cpu::fem
 {
@@ -31,21 +34,39 @@ int row_count(const molrs::FrameRef& src, const char* block)
     return static_cast<int>(rows);
 }
 
-/// Insert a `nodes` column and fill it with the values of the molpy column.
+/// Insert a scalar column and fill it with the values of the molpy column.
 template <typename T, typename Values>
 void insert_column(Frame& dst, const ColKey<T>& key, const Values& values)
 {
     auto& block = dst.block(key.block);
     if (values.size() != static_cast<std::size_t>(block.rows()))
     {
-        throw std::invalid_argument("fem::from_molpy: the column '" + std::string(key.key) +
-                                    "' needs one value per node");
+        const char* unit = std::string_view(key.block) == "nodes" ? "node" : "row";
+        throw std::invalid_argument("fem::from_molpy: the column '" + std::string(key.key) + "' needs one value per " +
+                                    unit);
     }
     block.insert(key.key, {.dtype = key.dtype});
     std::copy(values.begin(), values.end(), dst.span(key).data());
 }
 
 } // namespace
+
+void internal::read_j2_history(const molrs::FrameRef& src, Frame& mesh)
+{
+    mesh.blocks.emplace("j2", Block(row_count(src, "j2")));
+    const auto read = [&](const ColKey<AccReal>& key) {
+        insert_column(mesh, key, molrs::frame_column_f64(src, key.block, key.key));
+    };
+    for (const auto& key : kPlastic)
+        read(key);
+    read(kAlpha);
+    const auto columns = molrs::frame_block_columns(src, "j2");
+    for (const auto& key : kStress)
+    {
+        if (std::ranges::any_of(columns, [&](const rust::String& name) { return std::string(name) == key.key; }))
+            read(key);
+    }
+}
 
 Frame from_molpy(const molrs::FrameRef& src, std::span<const Unknown> unknowns, bool contact)
 {

@@ -17,6 +17,7 @@
 /// launcher's TaskSpec. ``MdHandle`` materializes the C++ component on each setter and records the
 /// mirror entry.
 
+#include "atomiverse/cpu/electrodes/charge_aspc.h"
 #include "atomiverse/cpu/electrodes/charging_work.h"
 #include "bind_modules.h"
 #include "capture_stats.h"
@@ -204,6 +205,16 @@ const char* electrode_solver_name(const cpu::md::ConstPotBO& bo)
             return name;
     }
     throw std::logic_error("ConstPotBO: unnamed solver");
+}
+
+std::optional<std::vector<double>> predict_charges(const cpu::electrodes::ChargeASPC& history)
+{
+    std::vector<double> charges;
+    if (!history.predict(charges))
+    {
+        return std::nullopt;
+    }
+    return charges;
 }
 
 /// The profile lives on this process's driver; under the MPI launcher each
@@ -597,6 +608,7 @@ class MdHandle
         std::array<Column, keys.size()> columns;
         cpu::internal::AtomViews views;
         views.open_axes = open_axes_;
+        views.open_axes[2] |= std::ranges::any_of(driver_.plan().components(), is_slab_ewald);
         if (molrs::frame_has_block(frame, "atoms") && obj.type().is(nb::module_::import_("molpy").attr("Frame")))
         {
             nb::object atoms = obj["atoms"];
@@ -952,20 +964,9 @@ class MdHandle
                     langevin->set_run_span(0, n_steps);
             }
         }
-        else if (written_back_.changes(incoming, cpu::FrameInputSnapshot::state_input) != InputChange::None)
+        else
         {
-            // The engine's row order, so the edit reads as the edit (a
-            // velocity edit is a velocity change, not a new population).
-            const std::vector<TagInt> engine(work_->span(kAtom_tag).data(),
-                                             work_->span(kAtom_tag).data() + work_->nlocal());
-            const bool same_atoms = incoming.restore_import_order(engine.data(), static_cast<int>(engine.size()));
-            *work_ = std::move(incoming);
-            if (!same_atoms)
-            {
-                remember_import_order_(*work_);
-                if (bo)
-                    python::ConstPotBinding::bind_volumes(*bo, *work_, false);
-            }
+            apply_edits_(incoming, bo);
         }
         cpu::Frame& target = fresh ? *fresh : *work_;
         if (fresh)
@@ -1007,6 +1008,29 @@ class MdHandle
         for (auto& rec : mrec_owned_)
             rec->flush();
 #endif
+    }
+
+    void apply_edits_(cpu::Frame& incoming, cpu::md::ConstPotBO* bo)
+    {
+        // Compare in import order so a permutation alone keeps the live frame.
+        auto changes = written_back_.changes(incoming, cpu::FrameInputSnapshot::state_input);
+        if (has_input_change(changes, InputChange::Identity) &&
+            incoming.restore_import_order(import_tags_.data(), static_cast<int>(import_tags_.size())))
+            changes = written_back_.changes(incoming, cpu::FrameInputSnapshot::state_input);
+        if (changes == InputChange::None)
+            return;
+        if (!driver_.supports_input_changes(changes))
+            throw std::runtime_error("MD: cannot refresh changed inputs. Restore them or use a fresh Frame.");
+
+        // Match engine rows before the runtime compares its own checkpoint.
+        const bool same_atoms = incoming.restore_import_order(work_->span(kAtom_tag).data(), work_->nlocal());
+        *work_ = std::move(incoming);
+        if (!same_atoms)
+        {
+            remember_import_order_(*work_);
+            if (bo)
+                python::ConstPotBinding::bind_volumes(*bo, *work_, false);
+        }
     }
 
     void remember_import_order_(const cpu::Frame& f)
@@ -1081,6 +1105,16 @@ nb::tuple recenter_axes(const cpu::md::FixRecenter& fix)
         }
     }
     return nb::tuple(axes);
+}
+
+nb::object spring_ramp(const cpu::md::FixSpringSelf& spring)
+{
+    const auto& ramp = spring.ramp();
+    if (!ramp)
+    {
+        return nb::none();
+    }
+    return nb::make_tuple(ramp->stop, ramp->first, ramp->last);
 }
 
 struct MdPhaseBuilder
@@ -1208,9 +1242,12 @@ void bind_md(nb::module_& m)
                                       "Replaces VelocityVerlet and thermostats peculiar velocities itself. "
                                       "Do not add NoseHoover or Langevin beside it. `direction` is the Voigt "
                                       "index 0..5: x, y, z, yz, xz, xy. `rate` is the engineering strain "
-                                      "rate [1/time]. The strain clock is internal and restarts when the "
-                                      "driver is built again. `tchain` is the Nose-Hoover chain length "
-                                      "(default 1). A tilt beyond half its box length flips the cell.\n\n"
+                                      "rate [1/time]. Supply peculiar velocities on a fresh Frame. "
+                                      "The first step adds streaming once and subsequent blocks take "
+                                      "laboratory velocities. Keep the same Frame to continue the strain "
+                                      "clock and Nose-Hoover chain (`tchain` links, default 1). A tilt "
+                                      "beyond half an edge flips after the next drift, even across "
+                                      "zero-step calls. Use a fresh Frame to change cell or identity.\n\n"
                                       "This record is not part of the MPI task payload. `MD.run` under the "
                                       "launcher rejects it.")
         .def(
@@ -1518,6 +1555,19 @@ void bind_md(nb::module_& m)
         .def_prop_ro("last_joint_iters", &Joint::last_joint_iters)
         .def_prop_ro("last_joint_converged", &Joint::last_joint_converged)
         .def_prop_ro("n_electrode", &Joint::n_electrode);
+
+    using ASPC = cpu::electrodes::ChargeASPC;
+    nb::class_<ASPC>(m, "ChargeASPC",
+                     "Standalone electrode charge predictor of order K from 0 to 30 (default 2). "
+                     "Order zero repeats the latest sample. Orders above 30 raise OverflowError.")
+        .def(nb::init<int>(), nb::arg("order") = 2)
+        .def_prop_ro("order", &ASPC::order, "K, requiring K+1 samples.")
+        .def_prop_ro("history_size", &ASPC::history_size, "Stored samples, including the spare slot (up to K+2).")
+        .def("coefficient", &ASPC::coefficient, nb::arg("k"), "Weight at index k, from oldest (0) to newest (K).")
+        .def("record", &ASPC::record, nb::arg("charges"), "Append one charge vector [e] in consistent site order.")
+        .def("reset", &ASPC::reset, "Clear history and forget the site count.")
+        .def("predict", &predict_charges, "Return predicted charges [e] or None until K+1 samples are available.");
+
     using BO = cpu::md::ConstPotBO;
     nb::class_<BO, cpu::Component>(m, "ConstPotBO",
                                    "CPU Gaussian electrode solve before forces at fixed potential or "
@@ -1542,6 +1592,14 @@ void bind_md(nb::module_& m)
         .def_prop_ro("tol", &BO::tol, "Relative CG residual tolerance.")
         .def_prop_ro("max_iter", &BO::max_iter, "Maximum iterations per CG solve.")
         .def_prop_ro("last_iters", &BO::last_iters, "Last primary CG iteration count, zero for Cholesky.")
+        .def("set_predictor", &BO::set_predictor, nb::arg("order"),
+             "Use K+1 converged steps to seed finite-cell CG for orders K from 1 to 30. "
+             "Changing K clears history. Zero disables prediction and is the only slab setting. "
+             "Finite-cell orders above 30 raise OverflowError.")
+        .def_prop_ro("predictor_order", &BO::predictor_order, "ASPC order K, zero by default.")
+        .def_prop_ro("predictor_history_size", &BO::predictor_history_size,
+                     "Stored unconstrained solutions, up to K+2 including the spare slot.")
+        .def_prop_ro("last_used_predictor", &BO::last_used_predictor, "Whether ASPC seeded the last primary CG solve.")
         .def("set_thomas_fermi", nb::overload_cast<double, double>(&BO::set_thomas_fermi), nb::arg("l_tf"),
              nb::arg("site_density"),
              "Set Thomas–Fermi screening length [Å] and common site density [1/Å³]. "
@@ -1573,11 +1631,13 @@ void bind_md(nb::module_& m)
                      "Row-major slab elastance in ascending tag order, run "
                      "energy/charge².")
         .def_prop_ro("ion_potentials", &BO::ion_potentials,
-                     "Slab ionic potentials excluding the field in tag order, run energy/charge.")
+                     "Site potentials b in tag order, in run energy/charge. Finite cells include the applied "
+                     "potential -E·r. Open-z slabs exclude it.")
         .def_prop_ro("potential_offset", &BO::potential_offset,
-                     "Mean slab AQ + b - Psi - Ez*z at unwrapped heights, run energy/charge.")
+                     "Mean site error under neutrality projection, zero otherwise, in run energy/charge. "
+                     "The error is AQ + b - Psi in finite cells and AQ + b - Psi - Ez*z at unwrapped slab heights.")
         .def_prop_ro("constrained_residual", &BO::constrained_residual,
-                     "Maximum slab error after removing the shift, run energy/charge.")
+                     "Maximum absolute potential error after removing the shift, run energy/charge.")
         .def("add_electrode", nb::overload_cast<int, double>(&BO::add_electrode), nb::arg("type"), nb::arg("psi"),
              "Add a Frame atom type at potential psi [V].")
         .def("add_electrode", nb::overload_cast<int, double, double>(&BO::add_electrode), nb::arg("type"),
@@ -2189,7 +2249,11 @@ void bind_md(nb::module_& m)
                        "an initial type_id. Continued runs retain the same origins.")
         .def(nb::init<double, std::string, std::optional<int>>(), nb::arg("K"), nb::arg("direction") = "xyz",
              nb::arg("type_id") = nb::none())
+        .def(nb::init<double, double, BigInt, BigInt, std::string, std::optional<int>>(), nb::arg("K"),
+             nb::arg("K_stop"), nb::arg("first"), nb::arg("last"), nb::arg("direction") = "xyz",
+             nb::arg("type_id") = nb::none())
         .def_prop_ro("device", [](const Spring&) { return "cpu"; })
+        .def_prop_ro("ramp", &spring_ramp, "Configured (K_stop, first, last) or None for constant stiffness.")
         .def_prop_ro("last_energy", &Spring::last_energy, "Spring energy in run units.");
     md.def("set_evaluator", &MdHandle::set_wall<Spring>, nb::arg("spring"), nb::keep_alive<1, 2>());
     using Tether = cpu::md::FixSpringTether;
@@ -2583,21 +2647,21 @@ void bind_md(nb::module_& m)
         "set_evaluator",
         [](MdHandle& self, cpu::PeriodicFMM& fmm) { self.set_local_evaluator(fmm, "periodic/fmm", true); },
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
-    bind_evaluator_setters(md,
-                           // set_evaluator_pw — the MD reading of the same component.
-                           "Append the plane-wave DFT evaluator as an MD force source — "
-                           "Born-Oppenheimer dynamics on a plane-wave Hamiltonian, meaning "
-                           "the electrons are re-converged at every geometry the nuclei "
-                           "reach, with analytic ionic forces (local Hellmann-Feynman + "
-                           "Ewald + Kleinman-Bylander) taken at the converged density. "
-                           "Takes no NeighborList (a plane-wave Hamiltonian is not a pair "
-                           "style) and reads the frame's 'atomic_number' column [Z]. Like "
-                           "any MD run it needs a per-atom 'mass' column [mass], and like "
-                           "any plane-wave run it needs a box.\n\n"
-                           "A force-producing step uses one electronic solve and contracts its "
-                           "accepted state for forces. The driver borrows this same method and "
-                           "keeps its Python owner alive; last_result() is populated on it. "
-                           "This local provider is not serialized to a launcher task.");
+    bind_evaluator_setters<false, true>(md,
+                                        // set_evaluator_pw — the MD reading of the same component.
+                                        "Append the plane-wave DFT evaluator as an MD force source — "
+                                        "Born-Oppenheimer dynamics on a plane-wave Hamiltonian, meaning "
+                                        "the electrons are re-converged at every geometry the nuclei "
+                                        "reach, with analytic ionic forces (local Hellmann-Feynman + "
+                                        "Ewald + Kleinman-Bylander) taken at the converged density. "
+                                        "Takes no NeighborList (a plane-wave Hamiltonian is not a pair "
+                                        "style) and reads the frame's 'atomic_number' column [Z]. Like "
+                                        "any MD run it needs a per-atom 'mass' column [mass], and like "
+                                        "any plane-wave run it needs a box.\n\n"
+                                        "A force-producing step uses one electronic solve and contracts its "
+                                        "accepted state for forces. The driver borrows this same method and "
+                                        "keeps its Python owner alive; last_result() is populated on it. "
+                                        "This local provider is not serialized to a launcher task.");
 
     md.def(
           "set_neighbor",

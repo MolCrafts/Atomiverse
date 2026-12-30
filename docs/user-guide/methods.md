@@ -586,8 +586,11 @@ PM3, DFTB0, GFN0 and GFN1.
   [periodic DFTB0 and bands](../tutorial/methods/semiempirical-dftb0.md#periodic-cells-and-bands).
   DFTB2 supports mio-1-1 and
   [3ob-3-1 for molecules and crystals](../tutorial/methods/semiempirical-dftb2.md#periodic-3ob).
-  Choose a neutral closed shell for 3ob and use Γ at 0 K for its periodic
-  energy, charges, analytic forces and cell stress. Use mio for open
+  For [3ob molecular ions](../tutorial/methods/semiempirical-dftb2.md#ionic-3ob),
+  use the cluster boundary and an integer `charge` that leaves an even electron
+  count. Positive values remove electrons. At positive electronic temperature
+  the forces follow the free energy. Periodic 3ob requires a neutral closed
+  shell and Γ at 0 K for energy, charges, analytic forces and cell stress. Use mio for open
   shells or a k mesh. Additional capabilities include two-body D3 dispersion,
   DFTB+U (forces by finite differences, no stress), and
   [TD-DFTB excitation energies and oscillator strengths](../tutorial/methods/semiempirical-td-dftb.md)
@@ -606,7 +609,9 @@ PM3, DFTB0, GFN0 and GFN1.
   damping. Read `method.hydrogen_damping` to check the setting. The
   mixed-set MioSketch calculation accepts only `None`.
 - **Extended tight binding** — `GFN0`, `GFN1`, `GFN2` and `IPEA`, each with
-  analytic forces and an FD Hessian. For an isolated H/C/N/O radical with one
+  analytic forces and an FD Hessian. GFN0 accepts isolated molecules containing H, C, N, O, P and S.
+  See the [phosphine sulfide example](../tutorial/methods/semiempirical-gfn0-xtb.md#phosphine-sulfide).
+  For a radical with one
   unpaired electron, use `GFN0{0, 2}` for a neutral doublet. See the
   [charged doublet example](../tutorial/methods/semiempirical-gfn0-xtb.md#integer-open-shells).
   For an isolated closed-shell H/C/N/O

@@ -296,3 +296,22 @@ scf.ccsd-density,post-hf/ccsd-one-and-two-body-densities,PySCF,--size 9 --thread
 md.pair-local-density,force-fields/type-selective-local-density-embedding,LAMMPS,--size 37 --threads 1
 path.growing-string,optimization/growing-string,Closed form,--size 131072 --threads 1 --warmup 1 --repeats 5
 scf.gcp,dft/hf-3c-pbeh-3c,simple-dftd3,--threads 1
+scf.rhf-symmetry,hartree-fock/rhf-symmetry-occupations,PySCF,--size 5 --param b1u=6 --threads 1
+pw.si-ts-kpoints,dft/periodic-dispersion,Quantum ESPRESSO,--variant tetragonal --size 2 --threads 24
+component.kspace.multilevel-summation,force-fields/open-boundary-multilevel-summation-for-neutral-point-ions,LAMMPS,--size 36 --threads 1 --warmup 1 --repeats 5
+semiempirical.gfn0-ps,semiempirical/gfn0,xtb,--size 192 --threads 1
+scf.uhf-x2c,hartree-fock/x2c-one-electron,PySCF,--size 5 --threads 1
+observe.resp-two-stage,multiscale/two-stage-resp-with-equivalent-and-frozen-sites,AmberTools,--size 220 --threads 1
+semiempirical.dftb2-3ob-charge,semiempirical/dftb2-scc,DFTB+,--size 460 --threads 1
+md.ewald-slab,force-fields/direct-ewald-pme-spme,LAMMPS,--threads 1
+md.gb-hct,multiscale/hct-generalized-born-with-ace,OpenMM,--size 37 --threads 1
+component.improper.umbrella,force-fields/umbrella-improper,LAMMPS,--size 36 --steps 100 --threads 1
+md.improper-umbrella,force-fields/umbrella-improper,LAMMPS,--size 37 --steps 10 --threads 1
+scf.ueom-ea-ccsd,excited-states/unrestricted-eom-ea-ccsd,PySCF,--size 23 --threads 1
+scf.rohf-stability,hartree-fock/hf-stability-analysis,PySCF,--size 8 --threads 1
+md.sllod-continuation,molecular-dynamics/nvt-sllod-fix-nvt-sllod-fix-deform-erate-remap-v,LAMMPS,--size 36 --steps 100 --threads 1
+scf.ump2-hessian,post-hf/mp2-hessian,PySCF,--size 4 --threads 1
+md.dihedral-cosine-squared-restricted,force-fields/restricted-squared-cosine-torsion,LAMMPS,--size 36 --threads 1
+md.bond-mm3,force-fields/anharmonic-mm3-bond-stretching,LAMMPS,--size 37 --steps 500 --threads 1
+scf.ghf-direct-spinor,hartree-fock/direct-scf-spinor-ghf,PySCF,--size 8 --threads 1
+md.spring-self-ramp,molecular-dynamics/linear-stiffness-ramp-for-per-atom-springs,LAMMPS,--size 36 --steps 100 --threads 1

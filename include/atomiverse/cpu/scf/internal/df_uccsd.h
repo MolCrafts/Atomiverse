@@ -29,7 +29,6 @@ class DfUccsd
     using Tensor = xt::xtensor<double, 4>;
     DfUccsd(const std::array<RealMatrix, 2>& factors, const CCSDSolution& s);
     void ladders(const CCSDSolution& s, const Tensor& tau, Tensor& ladder);
-    void rings(const CCSDSolution& s, const Tensor& interaction, const Tensor& right, Tensor& ring);
 
   private:
     static constexpr int tile = 12;
@@ -41,11 +40,6 @@ class DfUccsd
     std::array<Channel, 2> spin_;
     std::array<std::array<xt::xtensor<double, 2>, 2>, 2> ovvv_;
     std::vector<double> input_, output_, occupied_, coulomb_, panel_, rows_;
-    struct Pair
-    {
-        int i, a;
-    };
-    std::array<std::vector<Pair>, 3> transitions_;
-    std::vector<double> x_, y_, w_, z_;
+    std::vector<double> z_;
 };
 } // namespace ATV::cpu::scf::internal

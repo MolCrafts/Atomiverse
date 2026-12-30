@@ -1156,7 +1156,7 @@ class TestIPEA:
             atv.single_point(frame, atv.semiempirical.IPEA())
 
 
-def _gfn1_frame(numbers, xyz):
+def _gfn_frame(numbers, xyz):
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     frame.box = molpy.Box.cube(60.0)
@@ -1175,9 +1175,7 @@ def _gfn1_frame(numbers, xyz):
 _GFN1_PS = [json.loads(line) for line in (Path(__file__).parent / "data/gfn1_ps.jsonl").read_text().splitlines()]
 
 
-@pytest.mark.parametrize("pin", _GFN1_PS, ids=lambda p: p["case"])
-@pytest.mark.parametrize("operation", ["energy", "forces", "reordered", "rotated"])
-def test_gfn1_phosphorus_sulfur(pin, operation):
+def _gfn_ps_geometry(pin, operation):
     numbers = pin["Z"]
     xyz = np.array(pin["xyz_A"])
     charges = pin["charges"]
@@ -1188,7 +1186,46 @@ def test_gfn1_phosphorus_sulfur(pin, operation):
         rotation = np.array([[0.36, -0.8, 0.48], [0.48, 0.6, 0.64], [-0.8, 0, 0.6]])
         xyz = xyz @ rotation.T + [2.2, -0.42, 1.81]
         forces = forces @ rotation.T
-    frame = _gfn1_frame(numbers, xyz)
+    frame = _gfn_frame(numbers, xyz)
+    return frame, charges, forces
+
+
+# xtb 6.8.0, XYZ in Å, --gfn 0 --grad --chrg Q --uhf (M-1) --etemp 0 --acc 1 --json --norestart.
+# gradient SCF energy and negative derivatives converted with 27.211386245988 eV/Eh
+# and 1.8897261245650618 Bohr/Å. Charges are xtbout.json partial charges.
+_GFN0_PS = [json.loads(line) for line in (Path(__file__).parent / "data/gfn0_ps.jsonl").read_text().splitlines()]
+
+
+@pytest.mark.parametrize("pin", _GFN0_PS, ids=lambda p: p["case"])
+@pytest.mark.parametrize("operation", ["energy", "forces", "reordered", "rotated"])
+def test_gfn0_phosphorus_sulfur(pin, operation):
+    frame, charges, forces = _gfn_ps_geometry(pin, operation)
+    frame["atoms"]["charge"] = np.full(len(charges), 42.0)
+    method = atv.semiempirical.GFN0(charge=pin["charge"], multiplicity=pin["multiplicity"])
+    if operation == "energy":
+        result = method.calc_energy(frame)
+        assert result.energy_ha * 27.211386245988 == pytest.approx(pin["energy_eV"], abs=1e-4, rel=0)
+    else:
+        actual = method.calc_forces(frame)
+        np.testing.assert_allclose(actual, forces, atol=1e-3, rtol=0)
+        np.testing.assert_array_equal(actual, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+    assert frame.meta["energy"] == pytest.approx(pin["energy_eV"], abs=1e-4, rel=0)
+    np.testing.assert_allclose(frame["atoms"]["charge"], charges, atol=1e-6, rtol=0)
+    assert np.sum(frame["atoms"]["charge"]) == pytest.approx(pin["charge"], abs=1e-6, rel=0)
+
+
+@pytest.mark.parametrize("z", [9, 14, 17])
+@pytest.mark.parametrize("entry", ["calc_energy", "calc_forces"])
+def test_gfn0_unsupported_species(z, entry):
+    frame = _gfn_frame([15, 16, z], np.arange(9, dtype=float).reshape(-1, 3))
+    with pytest.raises(RuntimeError, match=f"unsupported element Z={z}"):
+        getattr(atv.semiempirical.GFN0(), entry)(frame)
+
+
+@pytest.mark.parametrize("pin", _GFN1_PS, ids=lambda p: p["case"])
+@pytest.mark.parametrize("operation", ["energy", "forces", "reordered", "rotated"])
+def test_gfn1_phosphorus_sulfur(pin, operation):
+    frame, charges, forces = _gfn_ps_geometry(pin, operation)
     method = atv.semiempirical.GFN1(0, 1, 300, device="cpu")
     method.set_convergence(2e-9)  # maximum shell error vs 2e-9 e RMS in the reference
     method.set_max_iter(500)
@@ -1211,7 +1248,7 @@ def test_gfn1_phosphorus_sulfur(pin, operation):
 
 @pytest.mark.parametrize("numbers", [[9], [17], [15, 16, 9], [16, 15, 17]])
 def test_gfn1_unsupported_species(numbers):
-    frame = _gfn1_frame(numbers, np.arange(3 * len(numbers), dtype=float).reshape(-1, 3))
+    frame = _gfn_frame(numbers, np.arange(3 * len(numbers), dtype=float).reshape(-1, 3))
     with pytest.raises(RuntimeError, match=f"unsupported element Z={numbers[-1]}"):
         atv.semiempirical.GFN1().calc_energy(frame)
 
@@ -1226,7 +1263,7 @@ def test_gfn1_open_shell(pin):
     """Energy, forces, occupations and charges of xtb 6.8.0."""
     hartree, bohr = 27.211386245988, 1 / 1.8897261245650618  # eV, Å
     xyz = np.array(pin["xyz_A"]).reshape(-1, 3)
-    frame = _gfn1_frame(pin["Z"], xyz)
+    frame = _gfn_frame(pin["Z"], xyz)
     kelvin, unpaired = pin["temperature_K"], pin["uhf"]
     method = atv.semiempirical.GFN1(pin["charge"], unpaired + 1, kelvin)
     method.set_convergence(1e-11)

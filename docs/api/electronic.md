@@ -45,6 +45,9 @@ For the correlation energy and full singlet spectrum, see the
 
 The [HCl example](../tutorial/ch04-basis-sets.md#hcl-in-sto-3g) uses
 Cartesian STO-3G and reads the energy and forces from one RHF calculation.
+For [open-shell X2C](../tutorial/ch04-basis-sets.md#open-shell-x2c), call
+`uhf.set_x2c(true)` in C++ or construct `atv.scf.UHF(..., x2c=True)` in Python.
+Both spin channels share the same scalar core.
 
 The [Python RHFHessian and UHFHessian example](../user-guide/python.md#gaussian-scf-single-point-and-forces)
 uses `Hessian<RHF>::run(frame)` and `Hessian<UHF>::run(frame)` for the
@@ -66,6 +69,14 @@ and spin-mixing minima and flags. See the [UHF example](../tutorial/ch03-open-sh
 ::: ATV::cpu::scf::Stability< UHF >
 
 ::: ATV::cpu::scf::UHFStabilityResult
+
+For a real ROHF reference, `Stability<ROHF>{rohf}.run()` in C++ and
+`atv.scf.Stability(rohf).run()` in Python return the internal minimum and
+its flag. See [ROHF orbital stability](../tutorial/methods/scf-rohf.md#internal-orbital-stability).
+
+::: ATV::cpu::scf::Stability< ROHF >
+
+::: ATV::cpu::scf::ROHFStabilityResult
 
 ## UCCSD ground-state energy
 
@@ -110,6 +121,11 @@ must fall below 1e-12 Ha and the packed increment below the selected tolerance.
 The solver checks the increment again after mixing. Omit the fitting call
 to use exact integrals. Coulomb-only fitting (`"J"`) is unsupported. See the
 [UCCSD roadmap](../roadmap/post-hf.md) for basis and backend limits.
+
+For vertical electron attachment, call `cc.eom_ea_ccsd(frame, n_states=1)`.
+The result pairs ascending signed gaps in eV with normalized right residuals
+in Hartree. The [water cation example](../tutorial/methods/scf-eom-cc.md#vertical-attachment-to-an-open-shell)
+explains how the two spin channels contribute and which energy the Frame receives.
 
 ## Coupled cluster
 

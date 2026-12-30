@@ -318,7 +318,7 @@ void bind_semiempirical(nb::module_& m)
 
     nb::class_<GFN0, cpu::Component> gfn0(
         m, "GFN0",
-        "Non-SCC GFN0-xTB for isolated H/C/N/O molecules with restricted "
+        "Non-SCC GFN0-xTB for isolated H/C/N/O/P/S molecules with restricted "
         "integer occupations at 0 K. Set multiplicity to one plus the number of unpaired electrons. Every evaluation "
         "replaces the atom charges with Hamiltonian EEQ charges (e).");
     gfn0.def(nb::init<int, int>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1)
@@ -392,8 +392,8 @@ void bind_semiempirical(nb::module_& m)
                "DFTB.org mio-1-1 H/C/N/O — onsite energies, Hubbard U, the "
                "two-centre grids and the spline repulsive.")
         .value("threeob", DftbSkSet::ThreeOb,
-               "DFTB.org 3ob-3-1 organic CHNO. DFTB2 accepts neutral closed-shell "
-               "clusters and fully periodic Gamma cells at zero temperature.");
+               "DFTB.org 3ob-3-1 organic CHNO. DFTB2 accepts closed-shell molecules and ions, "
+               "and neutral closed-shell Gamma cells at zero temperature.");
 
     nb::class_<DftbSpinConstant>(m, "DftbSpinConstant",
                                  "One element's shell-resolved collinear spin constants W^A_ll' "
@@ -547,8 +547,11 @@ void bind_semiempirical(nb::module_& m)
              "spin multiplicity 2S+1 and electronic_temperature [K]. A "
              "declared cell counts as a lattice, so an isolated molecule must "
              "say boundary=cluster. A positive temperature needs a "
-             "closed-shell cluster. Threeob requires a neutral closed shell. Its lattice "
-             "uses undamped second-order SCC at Gamma and needs a NeighborList in a driver.")
+             "closed-shell cluster. For threeob, positive charge removes electrons and negative charge "
+             "adds them. The singlet count must be even and fit the basis. At positive temperature "
+             "the energy and forces use the Mermin free energy. A threeob lattice must be neutral "
+             "and closed-shell at 0 K. It uses undamped second-order SCC at Gamma and needs a "
+             "NeighborList in a driver.")
         .def_prop_ro("neighbor_cutoff", &DFTB2::neighbor_cutoff, "Maximum periodic 3ob and D3 cutoff [Å].")
         .def_prop_ro("sk_set", &DFTB2::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("boundary", &DFTB2::boundary, "Cluster or lattice Hamiltonian (see DftbBoundary).")
