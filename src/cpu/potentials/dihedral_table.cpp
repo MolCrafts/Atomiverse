@@ -329,7 +329,7 @@ void DihedralTable::accumulate(const LaunchContext& ctx)
                 if (!ctx.forces_requested && !ctx.stress_requested)
                     continue;
                 const double torque = entry.torque + fraction * dt;
-                internal::tally_dihedral(ctx, g, -torque, tf, vir_local, tup + 5 * t);
+                internal::tally_dihedral(ctx, g, -torque, tf, vir_local, tup + 5 * static_cast<std::ptrdiff_t>(t));
             }
             forces.store(c, energy_total, vir_local);
         });

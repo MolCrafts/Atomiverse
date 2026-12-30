@@ -71,7 +71,7 @@ void DihedralQuadratic::compute(const LaunchContext& ctx)
             md::Voigt6 virial;
             for (int t = begin; t < end; ++t)
             {
-                const auto* tuple = cache_.flat.data() + 5 * t;
+                const auto* tuple = cache_.flat.data() + 5 * static_cast<std::ptrdiff_t>(t);
                 const auto [stiffness, phi0] = coefficients_[tuple[4]];
                 if (stiffness == 0)
                     continue;
@@ -96,9 +96,13 @@ void DihedralQuadratic::compute(const LaunchContext& ctx)
                 }
                 double delta = phi - phi0;
                 if (delta > std::numbers::pi)
+                {
                     delta -= 2 * std::numbers::pi;
+                }
                 else if (delta < -std::numbers::pi)
+                {
                     delta += 2 * std::numbers::pi;
+                }
                 energy += stiffness * delta * delta;
                 if (!ctx.forces_requested && !ctx.stress_requested)
                     continue;
@@ -119,7 +123,7 @@ void DihedralQuadratic::compute(const LaunchContext& ctx)
             }
             forces.store(chunk, energy, virial);
         });
-    int bad = invalid.load(std::memory_order_relaxed);
+    int bad = invalid.load(std::memory_order_relaxed) ? 1 : 0;
 #ifdef ATV_HAS_MPI
     if (multi_rank_dd(ctx.runtime))
         MPI_Allreduce(MPI_IN_PLACE, &bad, 1, MPI_INT, MPI_MAX, ctx.runtime.md.dd->cart_comm);
@@ -133,5 +137,5 @@ void DihedralQuadratic::compute(const LaunchContext& ctx)
         forces.virial().flush_to(frame.meta.get(kStress));
 }
 
-void DihedralQuadratic::destroy(const DestroyContext&) { cache_.clear(); }
+void DihedralQuadratic::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
 } // namespace ATV::cpu

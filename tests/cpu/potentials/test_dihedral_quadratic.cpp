@@ -22,9 +22,9 @@ struct DihedralQuadratic : testing::Test
         frame.add_dihedral(0, 1, 2, 3, 0);
         for (int i = 0; i < 4; ++i)
         {
-            frame.span(kAtom_x)[i] = 3 + (i > 0);
-            frame.span(kAtom_y)[i] = 4 + (i > 1);
-            frame.span(kAtom_z)[i] = 4 + (i > 2);
+            frame.span(kAtom_x)[i] = i > 0 ? 4 : 3;
+            frame.span(kAtom_y)[i] = i > 1 ? 5 : 4;
+            frame.span(kAtom_z)[i] = i > 2 ? 5 : 4;
             frame.span(kAtom_fx)[i] = frame.span(kAtom_fy)[i] = frame.span(kAtom_fz)[i] = 0;
         }
         term.build({ctx, frame});

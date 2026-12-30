@@ -89,8 +89,10 @@ constexpr Workload kMixedChains{[](int side) {
                                     const auto count = frame.span(kAtom_num_dihedral);
                                     auto types = frame.span(kAtom_dihedral_type);
                                     for (int i = 0; i < frame.nlocal(); ++i)
+                                    {
                                         if (count[i])
                                             types(i, 0) = i % 2;
+                                    }
                                     return frame;
                                 },
                                 36, 200, 1e-5};
