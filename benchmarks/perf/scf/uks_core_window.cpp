@@ -20,7 +20,7 @@ enum class Selection
 void alkanal(Session& s, Selection selection)
 {
     const bool core = selection == Selection::Core;
-    const int carbons = core ? 6 : 4;
+    const int carbons = core ? 5 : 4;
     const int alpha = 4 * carbons + 4;
     ATV::cpu::Frame frame(3 * carbons + 1);
     frame.box = ATV::cpu::Box::cubic(20.);
@@ -47,7 +47,7 @@ void alkanal(Session& s, Selection selection)
         for (double height : {.89, -.89})
             atom(1, x + (odd ? .36 : -.36), y + (odd ? -.52 : .52), height);
     }
-    atom(1, x + .38, y + 1.02, .02);
+    atom(1, x + (core ? 1.09 : .38), y + (core ? 0. : 1.02), .02);
 
     ExcitedStatesResult result;
     auto sample = [&] {
@@ -62,12 +62,12 @@ void alkanal(Session& s, Selection selection)
     };
     s.warmup(sample);
     s.measure(1, "call", sample);
-    s.check_oracle("first", result.energy_ev.at(0), core ? 500.28451365434495 : 274.8416073647133, 1e-5, 0., "eV",
+    s.check_oracle("first", result.energy_ev.at(0), core ? 500.5767887351887 : 274.8416073647133, 1e-5, 0., "eV",
                    "PySCF 2.15.1 UKS LSDA 99 x 770, projected get_ab on the alkanal cation above");
 }
 
 ATV_PERF_CASE(
-    s, {"scf.uks-cvs-cpu", Backend::cpu, Scope::warm_e2e, "Hexanal cation, 19 atoms, one core per spin", {"hexanal"}})
+    s, {"scf.uks-cvs-cpu", Backend::cpu, Scope::warm_e2e, "Pentanal cation, 16 atoms, one core per spin", {"pentanal"}})
 {
     alkanal(s, Selection::Core);
 }
