@@ -89,59 +89,20 @@ importing this module raises ``MissingDomainError`` (an ``ImportError``).
 
 from __future__ import annotations
 
-from atomiverse._binding import _cpp, require_domain
+from atomiverse._binding import require_domain
 
 require_domain(__name__, "fem")
 
-#: Mesh problems.
-add_brick_mesh = _cpp.add_brick_mesh
-StaticProblem = _cpp.StaticProblem
-RigidPlane = _cpp.RigidPlane
-ElasticModes = _cpp.ElasticModes
-J2Plasticity = _cpp.J2Plasticity
-
-#: Elements — ``cpu::fem::Element``.
-LinearSegment = _cpp.LinearSegment
-LinearTriangle = _cpp.LinearTriangle
-LinearTetrahedron = _cpp.LinearTetrahedron
-QuadraticTetrahedron = _cpp.QuadraticTetrahedron
-HexahedronStrain = _cpp.HexahedronStrain
-LinearHexahedron = _cpp.LinearHexahedron
-QuadraticHexahedron = _cpp.QuadraticHexahedron
-
-#: Weak forms — ``cpu::fem::WeakForm``.
-AxialBar = _cpp.AxialBar
-EulerBernoulliBeam = _cpp.EulerBernoulliBeam
-Elasticity = _cpp.Elasticity
-VolumetricStrain = _cpp.VolumetricStrain
-ThinShell = _cpp.ThinShell
-Conduction = _cpp.Conduction
-
-#: Linear solvers — ``cpu::fem::LinearSolver``.
-ConjugateGradient = _cpp.ConjugateGradient
-BandCholesky = _cpp.BandCholesky
-SparseCholesky = _cpp.SparseCholesky
+from . import _elements, _linear_solvers, _problems, _weak_forms  # noqa: E402
+from ._elements import *  # noqa: E402, F403
+from ._linear_solvers import *  # noqa: E402, F403
+from ._problems import *  # noqa: E402, F403
+from ._weak_forms import *  # noqa: E402, F403
 
 __all__ = [
-    "AxialBar",
-    "BandCholesky",
-    "Conduction",
-    "ConjugateGradient",
-    "ElasticModes",
-    "Elasticity",
-    "EulerBernoulliBeam",
-    "HexahedronStrain",
-    "J2Plasticity",
-    "LinearHexahedron",
-    "LinearSegment",
-    "LinearTetrahedron",
-    "LinearTriangle",
-    "QuadraticHexahedron",
-    "QuadraticTetrahedron",
-    "RigidPlane",
-    "SparseCholesky",
-    "StaticProblem",
-    "ThinShell",
-    "VolumetricStrain",
-    "add_brick_mesh",
+    name
+    for group in (_elements, _linear_solvers, _problems, _weak_forms)
+    for name in vars(group)
+    if not name.startswith("_")
 ]
+__all__.sort()
