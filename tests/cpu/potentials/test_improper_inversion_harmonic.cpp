@@ -34,7 +34,10 @@ class ImproperInversionHarmonic : public ::testing::Test
 
   protected:
     cpu::Frame& state() { return frame; }
-    void launch(bool forces = true, bool stress = true) { term.launch({runtime, frame, 0, 0, forces, stress}); }
+    void launch(cpu::Frame& sample, bool forces = true, bool stress = true)
+    {
+        term.launch({runtime, sample, 0, 0, forces, stress});
+    }
 
     void SetUp() override
     {
@@ -139,17 +142,17 @@ TEST_F(ImproperInversionHarmonic, LaunchMatchesAsymmetricInversion)
 TEST_F(ImproperInversionHarmonic, LaunchStressOnlyPreservesForces)
 {
     state().span(kAtom_fx)[0] = 7;
-    launch(false, true);
+    launch(state(), false, true);
     EXPECT_EQ(state().span(kAtom_fx)[0], 7);
     EXPECT_NEAR(state().meta.get(kStress)[3], -1.5865201290255326, 1e-12);
 }
 
 TEST_F(ImproperInversionHarmonic, LaunchEnergyOnlyResolvesReorderedRows)
 {
-    launch(false, false);
+    launch(state(), false, false);
     const TagInt order[]{2, 0, 3, 1};
     ASSERT_TRUE(state().restore_import_order(order, 4));
-    launch(false, false);
+    launch(state(), false, false);
     EXPECT_NEAR(state().meta.get(kEnergy), 2 * 2.459084800959136, 1e-12);
     EXPECT_EQ(state().meta.get(kStress)[0], 0);
     EXPECT_EQ(state().span(kAtom_fx)[1], 0);
@@ -173,7 +176,7 @@ TEST_F(ImproperInversionHarmonic, LaunchAtPlaneUsesZeroSlope)
 {
     for (int i = 0; i < 4; ++i)
         state().span(kAtom_z)[i] = 0;
-    launch();
+    launch(state());
     constexpr double angle = 17 * std::numbers::pi / 180;
     expect_planar(state(), 3.75 * angle * angle);
 
@@ -213,30 +216,55 @@ TEST_F(ImproperInversionHarmonic, LaunchAtPlaneUsesZeroSlope)
 TEST_F(ImproperInversionHarmonic, LaunchRejectsMissingType)
 {
     state().span(kAtom_improper_type)(1, 0) = 1;
-    EXPECT_THROW(launch(), std::runtime_error);
+    EXPECT_THROW(launch(state()), std::runtime_error);
+}
+
+TEST_F(ImproperInversionHarmonic, LaunchRebuildsAfterFailedRebind)
+{
+    cpu::Frame other = state();
+    other.span(kAtom_improper_type)(1, 0) = 1;
+    launch(state());
+    EXPECT_THROW(launch(other), std::runtime_error);
+    launch(state());
+    EXPECT_NEAR(state().meta.get(kEnergyImproper), 2 * 2.459084800959136, 1e-12);
 }
 
 TEST_F(ImproperInversionHarmonic, LaunchRetriesMissingPartner)
 {
     auto partner = state().span(kAtom_improper_atom);
     partner(1, 0) = 5;
-    EXPECT_THROW(launch(), std::runtime_error);
+    EXPECT_THROW(launch(state()), std::runtime_error);
     partner(1, 0) = 0;
-    launch();
+    launch(state());
     EXPECT_NEAR(state().meta.get(kEnergy), 2.459084800959136, 1e-12);
 }
 
 TEST_F(ImproperInversionHarmonic, LaunchRejectsInvalidCount)
 {
     state().span(kAtom_num_improper)[1] = static_cast<int>(state().meta.get(kImproperPerAtom)) + 1;
-    EXPECT_THROW(launch(), std::runtime_error);
+    EXPECT_THROW(launch(state()), std::runtime_error);
+}
+
+TEST_F(ImproperInversionHarmonic, LaunchRejectsTruncatedTopologyRows)
+{
+    state().add_improper(0, 1, 2, 3, 0);
+    cpu::Frame short_types = state();
+    short_types.block("atoms").restride("improper_type", 1);
+    EXPECT_THROW(launch(short_types), std::runtime_error);
+
+    // An unchecked second tuple would read a valid partner triple from the next row.
+    state().block("atoms").restride("improper_atom", 3);
+    auto partner = state().span(kAtom_improper_atom);
+    for (int col = 0; col < 3; ++col)
+        partner(2, col) = partner(1, col);
+    EXPECT_THROW(launch(state()), std::runtime_error);
 }
 
 TEST_F(ImproperInversionHarmonic, LaunchRejectsUndefinedPlane)
 {
     for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
         state().span(key)[2] = state().span(key)[1];
-    EXPECT_THROW(launch(), std::runtime_error);
+    EXPECT_THROW(launch(state()), std::runtime_error);
 }
 
 TEST_F(ImproperInversionHarmonic, LaunchResolvesSmallElevations)
@@ -253,7 +281,7 @@ TEST_F(ImproperInversionHarmonic, LaunchResolvesSmallElevations)
         state().span(kAtom_y)[i] = xyz[i][1];
         state().span(kAtom_z)[i] = xyz[i][2];
     }
-    launch(true, false);
+    launch(state(), true, false);
     const double delta = std::atan(h) + std::atan(2 * h) - 17 * std::numbers::pi / 180;
     const double slope = 1 / (1 + h * h) + 2 / (1 + 4 * h * h);
     EXPECT_NEAR(state().meta.get(kEnergy), 3.75 * delta * delta, 1e-12);
