@@ -30,9 +30,13 @@ void AngleCosineSquaredRestricted::compute(const LaunchContext& ctx)
         ctx, cache_, K_.size(), "AngleCosineSquaredRestricted", [this]<bool Gradient, class T>(auto type, T c) {
             auto coefficient = [&](const std::vector<double>& table) {
                 if constexpr (std::is_same_v<T, double>)
+                {
                     return table[type];
+                }
                 else
+                {
                     return T::gather(table.data(), xsimd::batch<std::int64_t>::load_unaligned(type));
+                }
             };
             const T p = coefficient(cos0_);
             const T d = c - p;
