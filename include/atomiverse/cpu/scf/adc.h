@@ -1,5 +1,5 @@
 /// @file cpu/scf/adc.h
-/// @brief Neutral ADC(3) and IP-ADC(2) on UHF and the ADC(2) family on RHF.
+/// @brief Neutral ADC(3), IP-ADC(2) and IP-ADC(3) on UHF and the ADC(2) family on RHF.
 ///
 /// User path: `ADC<RHF>{mf}.adc2` / `adc2x` / `ip_adc2` /
 /// `cvs_ip_adc2` / `ea_adc2` after `mf.calc_energy` (not a member of `RHF`). EE is
@@ -17,6 +17,7 @@
 #pragma once
 
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace ATV::cpu::scf
@@ -134,7 +135,18 @@ struct ADC3Result
     std::vector<double> residual_norm_ha; ///< Norms of the full secular residuals [Ha].
 };
 
-/// @brief All-electron neutral ADC(3) and IP-ADC(2) on canonical UHF.
+/// @brief Unrestricted IP-ADC(3) spectrum, with one entry per root.
+struct UIPADC3Result
+{
+    /// @brief Ascending signed E(N−1) − E(N) [eV].
+    std::vector<double> energy_ev;
+    /// @brief Removed electron spin ("alpha" or "beta").
+    std::vector<std::string> removed_spin;
+    /// @brief Norm of each normalized eigenvector's residual [Ha].
+    std::vector<double> residual_norm_ha;
+};
+
+/// @brief All-electron neutral ADC(3), IP-ADC(2) and IP-ADC(3) on canonical UHF.
 template <>
 class ADC<UHF>
 {
@@ -156,6 +168,13 @@ class ADC<UHF>
     /// @throws std::invalid_argument For incompatible references or out-of-range counts.
     /// @throws std::runtime_error For absent or stale results or numerical failure.
     [[nodiscard]] IPADC2Result cvs_ip_adc2(std::optional<int> n_core, int n_states = 1) const;
+
+    /// @brief Solve the non-Dyson IP-ADC(3) eigenproblem with all orbitals.
+    /// @param n_states Number of lowest roots across the two removal sectors.
+    /// @return Signed ionization energies [eV], spin labels and residuals [Ha].
+    /// @throws std::invalid_argument For invalid counts or incompatible references.
+    /// @throws std::runtime_error For stale or unconverged references or eigenvectors.
+    [[nodiscard]] UIPADC3Result ip_adc3(int n_states = 1) const;
 
   private:
     const UHF& mf_;

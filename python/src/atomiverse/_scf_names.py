@@ -109,6 +109,7 @@ UHFCPCM = _cpp.UHFCPCM
 UHFStability = _cpp.UHFStability
 UHFStabilityResult = _cpp.UHFStabilityResult
 UHFTDA = _cpp.UHFTDA
+UIPADC3Result = _cpp.UIPADC3Result
 UKS = _cpp.UKS
 UKSCPCM = _cpp.UKSCPCM
 UKSTDA = _cpp.UKSTDA

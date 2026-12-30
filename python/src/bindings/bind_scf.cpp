@@ -2172,14 +2172,26 @@ void bind_scf(nb::module_& m)
     nb::class_<ADC3Result>(m, "ADC3Result", "Neutral spin-conserving ADC(3) spectrum.")
         .def_ro("energy_ev", &ADC3Result::energy_ev, "Signed excitation energies in ascending order, in eV.")
         .def_ro("residual_norm_ha", &ADC3Result::residual_norm_ha, "Full residual norms in Hartree.");
+    using ATV::cpu::scf::UIPADC3Result;
+    nb::class_<UIPADC3Result>(m, "UIPADC3Result",
+                              "Signed IP-ADC(3) energies and spin labels in ascending energy order.")
+        .def_prop_ro(
+            "energy_ev", [](const UIPADC3Result& r) { return to_vector_array(r.energy_ev); }, nb::rv_policy::move,
+            "E(N-1) - E(N) in eV.")
+        .def_ro("removed_spin", &UIPADC3Result::removed_spin, "Removed electron spin, alpha or beta.")
+        .def_prop_ro(
+            "residual_norm_ha", [](const UIPADC3Result& r) { return to_vector_array(r.residual_norm_ha); },
+            nb::rv_policy::move, "Normalized eigenpair residuals in Hartree.");
     const auto init_uadc = [](Uadc* self, const MethodHandle<UHF>& mf) { new (self) Uadc(mf.method); };
-    nb::class_<Uadc>(m, "UADC3", "Neutral ADC(3) and IP-ADC(2) on the latest converged canonical UHF determinant.")
+    nb::class_<Uadc>(m, "UADC3", "Neutral ADC(3), IP-ADC(2) and IP-ADC(3) on canonical UHF.")
         .def("__init__", init_uadc, nb::arg("mf"), nb::keep_alive<1, 2>())
         .def("__init__", init_uadc, nb::arg("uhf"), nb::keep_alive<1, 2>())
         .def("cvs_ip_adc2", &Uadc::cvs_ip_adc2, nb::arg("n_core").none(), nb::arg("n_states") = 1,
              nb::call_guard<nb::gil_scoped_release>(),
              "Select n_core lowest occupied orbitals per spin or None for all. Return ascending roots "
              "of both spin sectors in eV and all-electron MP2 correlation in Hartree.")
+        .def("ip_adc3", &Uadc::ip_adc3, nb::arg("n_states") = 1, nb::call_guard<nb::gil_scoped_release>(),
+             "Lowest signed IP-ADC(3) roots across both spins. Repeat calc_energy(frame) after changing UHF settings.")
         .def("solve", &Uadc::solve, nb::arg("n_states") = 1, nb::call_guard<nb::gil_scoped_release>(),
              "Return the lowest signed roots at fixed spin projection with residual norms at most 1e-9 Ha.");
 
