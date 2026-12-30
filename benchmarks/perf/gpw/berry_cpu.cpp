@@ -2,16 +2,15 @@
 /// @brief Longitudinal polarization of 64 periodic hydrogen dimers.
 /// Each site of a simple cubic lattice carries an inversion-symmetric
 /// molecule. Inversion forces the total onto the half-quantum lattice.
-/// Best of five warm alternations on AMD EPYC 9655, 128 H, 160 Ry,
-/// OMP_NUM_THREADS=8 and OPENBLAS_NUM_THREADS=1 for both programs.
-/// atv_perf run --case gpw.berry-cpu --repeats 1 --warmup 0 took 4.746 s.
-/// CP2K 2026.2 cp2k.psmp -i pin.inp took 15.596 s (CP2K total, complex
-/// 1x1x2 grid, occupied Wannier90 links, EPS_SCF 1e-8).
-/// Polar water from test_berry_polarization.cpp on the same CPU and threads, PBE
-/// 240 Ry, 1x1x2, EPS_SCF 1e-8. BerryPolarization.compute(method, frame)
-/// and CP2K 2026.2 cp2k.psmp -i pin.inp (MOMENTS PERIODIC, doubled z)
-/// took respectively 5.171 and 13.582 s for 3x3x2 (54 atoms), 13.219 and
-/// 25.534 s for 4x3x3 (108 atoms), 23.327 and 33.639 s for 4x4x3 (144 atoms).
+/// Best of five warm alternations on AMD EPYC 9655 with OMP_NUM_THREADS=8,
+/// OPENBLAS_NUM_THREADS=1 and OMP_WAIT_POLICY=PASSIVE for both programs.
+/// Omit the suite's --threads 8 because it would also give BLAS eight threads.
+/// 128 H, PBE 160 Ry, 1x1x2, EPS_SCF 1e-8, 64 occupied bands.
+/// atv_perf run --case gpw.berry-cpu --repeats 1 --warmup 0 took 5.893 s.
+/// CP2K 2026.2 cp2k.psmp -i pin.inp took 16.159 s (complex Wannier90 links).
+/// Polar water from test_gpw_berry.py, 5x4x4 (240 atoms), PBE 240 Ry, 1x1x2,
+/// EPS_SCF 1e-9. BerryPolarization.compute(method, frame) took 28.638 s.
+/// CP2K 2026.2 cp2k.psmp -i pin.inp took 59.478 s (MOMENTS PERIODIC, doubled z).
 
 #include <cmath>
 

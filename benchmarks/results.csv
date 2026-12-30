@@ -59,7 +59,7 @@ component.thermostat.langevin,cuda,"46,656 atoms",,,,LAMMPS,,21.42,,2026-12-28
 component.wall.lj,cpu,"49,152 sites",,,,LAMMPS 20250722,,3.58,,2026-12-27
 component.wall.morse,cpu,,,,,LAMMPS,,1.04,,2026-12-28
 component.wall.reflect,cpu,"46,656 atoms",,,,LAMMPS,,1.62,,2026-12-27
-gpw.berry,cpu,"128 H, PBE 160 Ry, 1x1x2",8,AMD EPYC 9655 96-Core Processor,4.7462,CP2K 2026.2,15.596,3.29,6269e7129,2026-12-30
+gpw.berry,cpu,"128 H, PBE 160 Ry, 1x1x2",8,AMD EPYC 9655 96-Core Processor,5.89289,CP2K 2026.2,16.159,2.74,8ba5ca800,2026-12-30
 gpw.geometry,cpu,192 atoms,,,,CP2K 2026.2,,1.16,,2026-12-29
 gpw.rks,cuda,,,,,CP2K,,3.10,,2026-12-28
 gpw.si-kpoints,cpu,8 atoms,,,,CP2K,,1.19,,2026-12-28
