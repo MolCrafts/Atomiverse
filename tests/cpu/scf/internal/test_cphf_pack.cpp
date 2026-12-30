@@ -1,6 +1,9 @@
 #include "atomiverse/cpu/scf/internal/cphf_pack.h"
+#include "atomiverse/cpu/scf/internal/x2c_hessian.h"
+#include "cpu/scf/mean_field_helpers.h"
 #include <gtest/gtest.h>
 #include <numeric>
+#include <stdexcept>
 using namespace ATV::cpu::scf;
 TEST(CphfPack, ContractDensityResponseMatchesForwardOverlapAndRotation)
 {
@@ -63,5 +66,21 @@ TEST(CphfPack, SolveIterativeSatisfiesSingletEquationsForEachPerturbation)
         const auto lhs = cp.apply_lhs({cp.response()(x, 0), cp.response()(x, 1)});
         for (int p = 0; p < 2; ++p)
             EXPECT_NEAR(lhs(p), -cp.rhs()(x, p), internal::CphfPack::cg_tol);
+    }
+}
+
+TEST(CphfPack, HessianRejectsMismatchedX2cWorkspace)
+{
+    const auto frame = atv_test::scf::make_h2_frame();
+    const internal::X2cHessian core;
+    const xt::xtensor<double, 4> zero = xt::zeros<double>({2, 3, 2, 2});
+    for (bool pvp : {false, true})
+    {
+        const internal::IntegralWorkspace pack{frame, BasisSet::STO3G, 0, true, {}, {}, pvp};
+        const SlaterDeterminant det{pack.S, RealVector{-1., .5}, RealVector{1., 0.}, 1};
+        const internal::OrbitalHessian oh{det, pack.ERI};
+        internal::CphfPack cp{det, oh, pack, pack.ERI, zero, zero};
+        cp.solve();
+        EXPECT_THROW((void)cp.hessian(pvp ? nullptr : &core), std::invalid_argument);
     }
 }
