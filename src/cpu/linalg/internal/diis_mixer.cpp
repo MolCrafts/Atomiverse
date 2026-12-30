@@ -35,7 +35,7 @@ double inner(const RealMatrix& a, const RealMatrix& b)
 }
 } // namespace
 
-RealVector cdiis_coefficients(const RealMatrix& gram, RealVector* eigenvalues, bool* projected)
+RealVector cdiis_coefficients(const RealMatrix& gram, RealVector* eigenvalues, bool* projected, double scale)
 {
     const auto m = gram.shape(0);
     square(gram, m);
@@ -45,7 +45,7 @@ RealVector cdiis_coefficients(const RealMatrix& gram, RealVector* eigenvalues, b
     {
         h(0, i + 1) = h(i + 1, 0) = 1.;
         for (std::size_t j = 0; j < m; ++j)
-            h(i + 1, j + 1) = gram(i, j);
+            h(i + 1, j + 1) = gram(i, j) * scale;
     }
     RealMatrix a = h;
     RealMatrix v = xt::zeros<double>({m + 1, m + 1});
@@ -346,8 +346,7 @@ std::pair<RealMatrix, RealMatrix> DIISMixer::update(const RealMatrix& f, const R
         if (largest > 0. && largest < 1.)
             scale = std::min(max_gram_scale_, 1. / largest);
     }
-    auto c =
-        scale == 1. ? cdiis_coefficients(gram, &eig, &projected) : cdiis_coefficients(gram * scale, &eig, &projected);
+    auto c = cdiis_coefficients(gram, &eig, &projected, scale);
     RealMatrix out = xt::zeros<double>(f.shape());
     RealMatrix outb;
     if (b)

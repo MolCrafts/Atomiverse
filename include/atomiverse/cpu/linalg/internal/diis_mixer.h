@@ -15,8 +15,10 @@ namespace ATV::cpu::linalg::internal
 /// @param gram Physical-slot residual Gram matrix.
 /// @param eigenvalues Optional bordered-system spectrum output.
 /// @param projected Optional output: true when any abs(eigenvalue)<1e-14.
+/// @param scale Uniform factor for the Gram block only.
 /// @return Physical-slot coefficients, without renormalization.
-RealVector cdiis_coefficients(const RealMatrix& gram, RealVector* eigenvalues = nullptr, bool* projected = nullptr);
+RealVector cdiis_coefficients(const RealMatrix& gram, RealVector* eigenvalues = nullptr, bool* projected = nullptr,
+                              double scale = 1.);
 
 /// @brief Joint-spin Fock extrapolation with a rule for singular subspaces.
 class DIISMixer

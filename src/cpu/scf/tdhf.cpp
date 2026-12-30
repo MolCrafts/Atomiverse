@@ -2297,6 +2297,25 @@ ExcitedStatesResult sf_response(const UHF& mf, const internal::IntegralView& pac
     const double budget = mf.max_memory_mb() * 1e6;
     const bool dense = internal::SpinFlipResponse::small(p, tda) && cache->cached() &&
                        8. * sizeof(double) * n * n + cache->cache_bytes() <= budget;
+    // Check the real pole using both columns of a conjugate pair. SpinFlipModes
+    // already normalizes positive-metric poles, as does the iterative TDA solver.
+    const auto residual_norm = [p, n](const RealMatrix& vectors, const RealMatrix& applied, double omega, int first,
+                                      int width, double metric = 1.) {
+        double squared = 0.;
+        for (int col = first; col < first + width; ++col)
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                const double residual = applied(i, col) - (i < p ? omega : -omega) * vectors(i, col);
+                squared += residual * residual;
+            }
+        }
+        const double norm = std::sqrt(squared / metric);
+        if (!std::isfinite(metric) || !(norm < internal::kDavidsonResTol))
+            throw std::runtime_error("Spin-flip response: eigenpair residual must be below 1e-9 Ha");
+        return norm;
+    };
+
     internal::SfRoots roots;
     if (dense)
     {
@@ -2316,9 +2335,16 @@ ExcitedStatesResult sf_response(const UHF& mf, const internal::IntegralView& pac
             }
             matrix = std::move(full);
         }
+        // Validate the entire dense spectrum before selecting the requested roots.
         if (tda)
         {
             auto [w, u] = xt::linalg::eigh(matrix);
+            const RealMatrix applied = xt::linalg::dot(matrix, u);
+            for (int j = 0; j < n; ++j)
+            {
+                const auto v = xt::view(u, xt::all(), j);
+                residual_norm(u, applied, w(j), j, 1, internal::vdot(v, v));
+            }
             roots.omega = xt::view(w, xt::range(0, n_states));
             roots.vectors = xt::view(u, xt::all(), xt::range(0, n_states));
             roots.widths.assign(n_states, 1);
@@ -2327,7 +2353,11 @@ ExcitedStatesResult sf_response(const UHF& mf, const internal::IntegralView& pac
         {
             std::vector<int> metric(n, -1);
             std::fill_n(metric.begin(), p, 1);
-            roots = internal::sf_selected(internal::SpinFlipModes(std::move(matrix), metric), n_states, nullptr);
+            const internal::SpinFlipModes modes(matrix, metric);
+            const RealMatrix applied = xt::linalg::dot(matrix, modes.vectors);
+            for (int j : modes.physical)
+                residual_norm(modes.vectors, applied, modes.real(j), j, modes.imag(j) == 0. ? 1 : 2);
+            roots = internal::sf_selected(modes, n_states, nullptr);
         }
     }
     else if (tda)
@@ -2357,19 +2387,9 @@ ExcitedStatesResult sf_response(const UHF& mf, const internal::IntegralView& pac
     int col = 0;
     for (int j = 0; j < n_states; ++j)
     {
-        double squared = 0.;
-        for (int t = 0; t < roots.widths[j]; ++t, ++col)
-        {
-            for (int i = 0; i < n; ++i)
-            {
-                const double residual = applied(i, col) - (i < p ? 1. : -1.) * roots.omega(j) * roots.vectors(i, col);
-                squared += residual * residual;
-            }
-        }
-        const double norm = std::sqrt(squared);
-        if (!(norm < internal::kDavidsonResTol))
-            throw std::runtime_error("Spin-flip response: eigenpair residual must be below 1e-9 Ha");
-        out.residual_norm_ha.push_back(norm);
+        const int width = roots.widths[j];
+        out.residual_norm_ha.push_back(residual_norm(roots.vectors, applied, roots.omega(j), col, width));
+        col += width;
         out.energy_ev.push_back(roots.omega(j) * units::kHartreeInEv);
     }
     return out;
