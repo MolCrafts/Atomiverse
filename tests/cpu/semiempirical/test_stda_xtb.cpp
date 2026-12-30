@@ -94,7 +94,9 @@ TEST(StdaXtb, SolveProjectedSinglets)
                 EXPECT_NEAR(sticks.energy_ev()[i], rows[i][6], 1e-6);
                 EXPECT_LE(sticks.residual_ha()[i], 1e-9);
                 if (mol != 0 || i != 2)
+                {
                     EXPECT_NEAR(strength[i], rows[i][7], 1e-6);
+                }
             }
             const char* error = roots == std::ssize(rows) ? "invalid number of states" : "insufficient positive roots";
             atv_test::semiempirical::expect_throw_has<std::invalid_argument>(
