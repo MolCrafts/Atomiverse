@@ -26,7 +26,7 @@ class DihedralHelix final : public Dihedral
     [[nodiscard]] std::string name() const override { return "helix_dihedral"; }
 
     void build(const BuildContext& ctx) override { set_.build(ctx); }
-    void destroy(const DestroyContext&) override { set_.destroy(); }
+    void destroy(const DestroyContext& /*ctx*/) override { set_.destroy(); }
 
   private:
     void compute(const LaunchContext& ctx) override { set_.compute(ctx); }

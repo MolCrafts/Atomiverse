@@ -32,7 +32,7 @@ ATV_PERF_CASE(s, {"component.dihedral.helix-cpu",
     {
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         {
-            auto begin = frame.span(key).data() + i;
+            auto* begin = frame.span(key).data() + i;
             std::rotate(begin, begin + (i / side) % side, begin + side);
         }
         for (int j = i; j + 1 < i + side; ++j)

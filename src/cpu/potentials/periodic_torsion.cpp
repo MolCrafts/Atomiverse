@@ -63,7 +63,7 @@ void PeriodicTorsionSet::build(const BuildContext& ctx)
         throw std::length_error(std::string(style_) + ": too many tuples");
     cache_.flat.reserve(5 * capacity * width);
     if (ChunkForces* arena = ctx.runtime.md.chunk_forces)
-        arena->reserve(device::max_team(), capacity);
+        arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
 std::string_view PeriodicTorsionSet::rebuild_tuples_(const LaunchContext& ctx)
