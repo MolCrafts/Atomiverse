@@ -21,6 +21,7 @@
 #include "atomiverse/cpu/potentials/bond_fene_expand.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/potentials/bond_harmonic_restrain.h"
+#include "atomiverse/cpu/potentials/bond_mm3.h"
 #include "atomiverse/cpu/potentials/bond_morse.h"
 #include "atomiverse/cpu/potentials/bond_squared_distance.h"
 #include "atomiverse/cpu/potentials/bond_nanotube_stretch.h"
