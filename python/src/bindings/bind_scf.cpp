@@ -324,6 +324,11 @@ template <typename Method>
 void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
 {
     using Handle = MethodHandle<Method>;
+    using ATV::cpu::scf::InitGuess;
+    static constexpr std::pair<const char*, InitGuess> guesses[] = {{"hcore", InitGuess::Hcore},
+                                                                    {"minao", InitGuess::MINAO},
+                                                                    {"huckel", InitGuess::Hueckel},
+                                                                    {"sap", InitGuess::SAP}};
     cls.def("calc_energy", &Handle::run, nb::arg("frame"),
             "Iterate the SCF (self-consistent field) loop to convergence at "
             "the frame's geometry. Writes the total energy [eV] to "
@@ -426,22 +431,32 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
         .def_prop_ro(
             "init_guess",
             [](const Handle& self) {
-                return self.method.init_guess() == ATV::cpu::scf::InitGuess::Hcore ? "hcore" : "minao";
+                for (const auto& [name, policy] : guesses)
+                    if (self.method.init_guess() == policy)
+                        return name;
+                throw std::logic_error("unknown initial density policy");
             },
-            "Initial density policy, 'hcore' or 'minao'.")
+            "Cold-start density policy: hcore, minao, huckel or sap.")
         .def(
             "set_init_guess",
             [](Handle& self, const std::string& guess) {
-                if (guess != "hcore" && guess != "minao")
-                    throw std::invalid_argument("init_guess must be hcore or minao");
-                self.method.set_init_guess(guess == "hcore" ? ATV::cpu::scf::InitGuess::Hcore
-                                                            : ATV::cpu::scf::InitGuess::MINAO);
+                for (const auto& [name, policy] : guesses)
+                {
+                    if (guess == name)
+                    {
+                        self.method.set_init_guess(policy);
+                        return;
+                    }
+                }
+                throw std::invalid_argument("init_guess must be hcore, minao, huckel or sap");
             },
             nb::arg("guess"),
-            "Initial density policy ('hcore' or 'minao'). MINAO projects "
-            "neutral atomic occupations without rescaling the trace. "
-            "Unsupported target packs use Hcore. Applies when no compatible "
-            "converged density is available.")
+            "Choose a cold start when no compatible density is available. "
+            "'hcore' uses the core Hamiltonian. 'minao' projects neutral atomic "
+            "occupations without trace rescaling and uses Hcore on unsupported packs. "
+            "'huckel' uses full-AO extended Hückel (H through Ar, s/p/d). "
+            "'sap' superposes atomic potentials (Z=1..118) on the molecular grid. "
+            "Both require all-electron centers. GHF requires 'hcore'.")
         .def_prop_ro(
             "damping", [](const Handle& self) { return self.method.damping(); },
             "Fraction of the previous density that is kept until DIIS starts.")
@@ -653,10 +668,10 @@ void bind_vv10(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
             "VV10 part of energy() of the converged run [Hartree]; zero without set_vv10.");
 }
 
-/// Named quadrature policy shared by the Python Kohn–Sham methods.
+/// Molecular quadrature for exchange-correlation and the SAP guess.
 /// Keep the native defaults; callers can explicitly match an oracle grid.
 template <typename Handle, typename... Bases>
-void bind_ks_grid(nb::class_<Handle, Bases...>& cls)
+void bind_molecular_grid(nb::class_<Handle, Bases...>& cls)
 {
     constexpr auto method = [](auto& self) -> auto& {
         if constexpr (requires { self.solvent.mf(); })
@@ -688,9 +703,9 @@ void bind_ks_grid(nb::class_<Handle, Bases...>& cls)
                case GridLevel::Fine:
                    return "Fine";
                }
-               throw std::logic_error("unknown Kohn-Sham grid policy");
+               throw std::logic_error("unknown molecular grid policy");
            },
-           "Name of the XC quadrature: SG0, SG1 or Fine (the default).")
+           "Name of the molecular quadrature: SG0, SG1 or Fine (the default).")
         .def(
             "set_grid",
             [set_grid](Handle& self, const std::string& level) {
@@ -712,7 +727,7 @@ void bind_ks_grid(nb::class_<Handle, Bases...>& cls)
                 }
             },
             nb::arg("level"),
-            "Atom-centered XC quadrature for the next solve: SG0, SG1 or Fine "
+            "Atom-centered XC and SAP quadrature for the next solve: SG0, SG1 or Fine "
             "(level-3 grid with angular pruning and the Treutler "
             "radial/partition policy).")
         .def(
@@ -772,7 +787,7 @@ void bind_open_shell_ks(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& 
             "Exchange-correlation functional fixed at construction "
             "(read-only).");
     bind_single_point(cls);
-    bind_ks_grid(cls);
+    bind_molecular_grid(cls);
 }
 
 } // namespace
@@ -1091,6 +1106,7 @@ void bind_scf(nb::module_& m)
             "diagnostics describe the last attempted leg.");
 
     bind_single_point(rhf);
+    bind_molecular_grid(rhf);
     bind_npa<ATV::cpu::scf::NPA>(rhf);
 #if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
     using ATV::cpu::QmmmOniom;
@@ -1277,7 +1293,7 @@ void bind_scf(nb::module_& m)
             cls.def_prop_ro(
                 "xc", [](const CPCM& self) { return xc_name(self.solvent.mf().xc(), XCScope::CpuMolecular); },
                 "Exchange-correlation functional name.");
-            bind_ks_grid(cls);
+            bind_molecular_grid(cls);
         }
         if constexpr (std::is_same_v<Method, UHF> || std::is_same_v<Method, UKS>)
         {
@@ -2027,6 +2043,7 @@ void bind_scf(nb::module_& m)
         "Whether delta_scf also returns the excited-state Löwdin charge and spin "
         "(default False).");
     bind_single_point(uhf);
+    bind_molecular_grid(uhf);
     bind_rhf_polarizability(uhf, [](UHF& method, ATV::cpu::Frame& work) {
         method.calc_energy(work);
         return ATV::cpu::scf::Polarizability<UHF>{method}.run();
@@ -2356,6 +2373,7 @@ void bind_scf(nb::module_& m)
         .def_prop_ro("n_alpha", [](const MethodHandle<ROHF>& self) { return self.method.n_alpha(); })
         .def_prop_ro("n_beta", [](const MethodHandle<ROHF>& self) { return self.method.n_beta(); });
     bind_single_point(rohf);
+    bind_molecular_grid(rohf);
 
     using ROHFStability = ATV::cpu::scf::Stability<ROHF>;
     using ATV::cpu::scf::ROHFStabilityResult;
@@ -2656,7 +2674,7 @@ void bind_scf(nb::module_& m)
         "the sum of unscaled e_corr_os and e_corr_ss. The Frame receives "
         "e_tot in its own units. Requires xc='B2PLYP' and SCF convergence.");
     bind_single_point(rks);
-    bind_ks_grid(rks);
+    bind_molecular_grid(rks);
 
     using ATV::cpu::NuclearSiteEvaluator;
     using ATV::cpu::QmmmElectrostatic;
