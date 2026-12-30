@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <map>
 #include <numbers>
 #include <numeric>
@@ -404,24 +405,42 @@ double GapwAugmentation::calc_energy(const Frame& input)
     }
     const auto* h = packed_h ? packed_h.get() : dh.data();
     const auto* s = packed_s ? packed_s.get() : ds.data();
-    if (term_ == GapwTerm::pbe_xc)
-    {
-        std::vector<GapwXcCenter> snapshots(atoms);
+    const auto for_centers = [&](const auto& evaluate) {
+        std::vector<std::exception_ptr> errors(atoms);
 #pragma omp parallel if (atoms > 1)
         {
             std::vector<double> scratch;
 #pragma omp for schedule(static)
             for (int i = 0; i < atoms; ++i)
             {
-                const auto& xc = basis[i]->xc();
-                auto& center = snapshots[i];
-                const auto n = offsets[i + 1] - offsets[i];
-                center.v_h.resize(n);
-                center.v_s.resize(n);
-                center.e_h = xc.evaluate({h + offsets[i], n}, center.v_h, scratch);
-                center.e_s = xc.evaluate({s + offsets[i], n}, center.v_s, scratch);
+                try
+                {
+                    const auto n = offsets[i + 1] - offsets[i];
+                    evaluate(i, std::span(h + offsets[i], n), std::span(s + offsets[i], n), scratch);
+                }
+                catch (...)
+                {
+                    errors[i] = std::current_exception();
+                }
             }
         }
+        for (const auto& error : errors)
+        {
+            if (error)
+                std::rethrow_exception(error);
+        }
+    };
+    if (term_ == GapwTerm::pbe_xc)
+    {
+        std::vector<GapwXcCenter> snapshots(atoms);
+        for_centers([&](int i, auto hard_density, auto soft_density, auto& scratch) {
+            const auto& xc = basis[i]->xc();
+            auto& center = snapshots[i];
+            center.v_h.resize(hard_density.size());
+            center.v_s.resize(soft_density.size());
+            center.e_h = xc.evaluate(hard_density, center.v_h, scratch);
+            center.e_s = xc.evaluate(soft_density, center.v_s, scratch);
+        });
         double correction = 0;
         const auto finite = [](double x) { return std::isfinite(x); };
         for (const auto& center : snapshots)
@@ -435,16 +454,9 @@ double GapwAugmentation::calc_energy(const Frame& input)
         return correction;
     }
     std::vector<GapwCenter> results(atoms);
-#pragma omp parallel if (atoms > 1)
-    {
-        std::vector<double> scratch;
-#pragma omp for schedule(static)
-        for (int i = 0; i < atoms; ++i)
-        {
-            const auto n = offsets[i + 1] - offsets[i];
-            results[i] = basis[i]->hartree({h + offsets[i], n}, {s + offsets[i], n}, scratch);
-        }
-    }
+    for_centers([&](int i, auto hard_density, auto soft_density, auto& scratch) {
+        results[i] = basis[i]->hartree(hard_density, soft_density, scratch);
+    });
     double energy = 0;
     for (const auto& c : results)
     {
