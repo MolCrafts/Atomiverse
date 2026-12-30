@@ -2135,6 +2135,26 @@ void bind_list_and_angles(nb::module_& m)
             "finite tables. K includes the half factor. Forces use the "
             "minimum image of each leg and a sine floor of 0.001.");
 
+    using Buck6D = cpu::AngleCosineBuck6D;
+    nb::class_<Buck6D, cpu::Component>(
+        m, "AngleCosineBuck6D",
+        "K (1 + cos(n theta - phase)) per angle type (phase in radians). Supply coeffs as a full "
+        "unordered type-pair map to (A, kappa, C, D, cutoff) in run units. Register a NeighborList "
+        "covering every cutoff and exclude ordinary 1-3 dispersion. Each replica needs a complete Frame. "
+        "Use a single rank or run serially per replica with spatial decomposition disabled. "
+        "smooth < 1 selects a nonconservative "
+        "switch starting at smooth times cutoff. energy_shift applies only at smooth=1.")
+        .def(nb::init<std::vector<double>, std::vector<int>, std::vector<double>, Buck6D::TypePairs, double, bool>(),
+             nb::arg("K"), nb::arg("n"), nb::arg("phase"), nb::arg("coeffs"), nb::arg("smooth") = 1.,
+             nb::arg("energy_shift") = false)
+        .def_prop_ro("K", &Buck6D::K)
+        .def_prop_ro("n", &Buck6D::n)
+        .def_prop_ro("phase", &Buck6D::phase)
+        .def_prop_ro("coeffs", &Buck6D::coeffs)
+        .def_prop_ro("smooth", &Buck6D::smooth)
+        .def_prop_ro("energy_shift", &Buck6D::energy_shift)
+        .def_prop_ro("cutoff", &Buck6D::neighbor_cutoff);
+
     nb::class_<cpu::AngleCosinePeriodic, cpu::Component>(
         m, "AngleCosinePeriodic",
         "2 C [1 - B (-1)^n cos(n theta)] / n^2 on nonzero minimum-image legs. "

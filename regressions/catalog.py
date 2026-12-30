@@ -2877,6 +2877,7 @@ METHODS = [
             "angle-fourier-simple": lambda: atv.potentials.angle.FourierSimple([0, 2], [0, -0.375], [0, 3]),
             "angle-gaussian": lambda: atv.potentials.angle.Gaussian([300., 310.], [[(1., .6, 1.5)], [(.43, .51, 1.54), (.78, .74, 2.08)]]),
             "angle-mwlc": lambda: atv.potentials.angle.WormLikeChain([0., 0.12], [0., 0.02], [0., 0.1], [300., 300.]),
+            "angle-cosine-buck6d": lambda: atv.potentials.angle.CosineBuck6D([0.0, 1.5], [1, 3], [0.0, 0.4], {(0, 0): (10.0, 3.0, 1.0, 4.5, 4.0)}),
             "angle-nanotube-bend": lambda: atv.potentials.angle.NanotubeBend([1.0, (1.5, 0.5, 0.6)]),
             "angle-cosine-delta": lambda: atv.potentials.angle.CosineShift([0.0, 0.75], [0.0, 1.8], "delta"),
             "angle-cosine-periodic": lambda: atv.potentials.angle.CosinePeriodic([0.0, 1.5], [1, -1], [1, 3]),

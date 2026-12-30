@@ -215,9 +215,12 @@ TEST(MolpyExchange, FromMolpyPreservesAngleOrderWithinEachCenter)
     column(*fr, "angles", "type_id", {9, 7, 5});
     const auto f = cpu::from_molpy(*fr);
     ASSERT_TRUE(f.has_bonded());
+    ASSERT_EQ(f.meta.get(kAnglePerAtom), 2);
     ASSERT_EQ(f.span(kAtom_num_angle)[0], 1);
     ASSERT_EQ(f.span(kAtom_num_angle)[1], 2);
     EXPECT_EQ(f.span(kAtom_angle_type)(0, 0), 7);
+    EXPECT_EQ(f.span(kAtom_angle_atom)(0, 0), 4);
+    EXPECT_EQ(f.span(kAtom_angle_atom)(0, 1), 91);
     EXPECT_EQ(f.span(kAtom_angle_type)(1, 0), 9);
     EXPECT_EQ(f.span(kAtom_angle_type)(1, 1), 5);
     const std::array<TagInt, 4> partners{17, 80, 80, 17};
