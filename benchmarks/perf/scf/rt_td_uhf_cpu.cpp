@@ -7,8 +7,11 @@ namespace
 using namespace atv_perf;
 using namespace ATV::cpu::scf;
 
-// STO-3G doublet, fresh UHF, then 100 midpoint steps of 0.02 au.
-// The 0.001 au impulse points along the H-H bonds (+z).
+// H122+ STO-3G doublet, fresh UHF, impulse along the H-H bonds (+z).
+// atv_perf run --case scf.rt-tdhf-uhf-cpu --size 122 --steps 100 --threads 1 --warmup 0 --repeats 1
+// Python: atv.scf.RTTDHF(hf, 0.02, 100, [0., 0., 0.001], stride=6).run(frame)
+// AMD EPYC 9655, one thread, best of five alternating calls after warm-up:
+// native 6.10097 s, Python 5.14605 s, PySCF 2.15.1 UHF with full-density midpoint 104.199 s.
 ATV_PERF_CASE(s, {"scf.rt-tdhf-uhf-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
