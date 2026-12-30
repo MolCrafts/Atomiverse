@@ -7,6 +7,7 @@
 #include <array>
 #include <gtest/gtest.h>
 #include <numeric>
+#include <span>
 
 namespace ATV::cpu::pw
 {
@@ -34,9 +35,39 @@ void read_block(atv_test::Reference& input, const internal::GVectorList& modes, 
         input(block.epsilon_ha[b], block.occupations[b]);
         for (const auto g : order)
         {
-            double re{}, im{};
+            double re{};
+            double im{};
             input(re, im);
             block.coefficients(b, g) = {re, im};
+        }
+    }
+}
+
+void check_block(const ProjectedBandsResult& result, std::size_t s, std::size_t k, bool diamond,
+                 std::span<const std::array<double, 10>> pins, std::array<double, 2>& totals)
+{
+    const auto nb = pins.size();
+    for (std::size_t b = 0; b < nb; ++b)
+    {
+        EXPECT_NEAR(result.eigenvalues_ha(s, k, b), pins[b][0], 1e-5);
+        EXPECT_NEAR(result.occupations(s, k, b), pins[b][1], 1e-4);
+    }
+    // Only Si Gamma bands 2–4 are degenerate (spread <= 1e-6 Ry).
+    // Trace that subspace at fixed spin, k, site and harmonic.
+    for (std::size_t a = 0; a < 8; ++a)
+    {
+        for (std::size_t b = 0; b < nb;)
+        {
+            const auto end = diamond && b == 1 ? nb : b + 1;
+            double actual = 0;
+            double expected = 0;
+            for (; b < end; ++b)
+            {
+                actual += result.weights(s, k, b, a);
+                expected += pins[b][2 + a];
+                totals[a / 4] += result.k_weights[k] * result.occupations(s, k, b) * result.weights(s, k, b, a);
+            }
+            EXPECT_NEAR(actual, expected, 1e-4) << "orbital " << a << ", last band " << end;
         }
     }
 }
@@ -103,6 +134,7 @@ TEST(ProjectedBands, ProjectBandsMatchesOrbitalWeightsAndSitePopulations)
         state.reference_result.converged = true;
         ASSERT_EQ(setup.mesh.gv_k.size(), nk);
         for (std::size_t s = 0; s < ns; ++s)
+        {
             for (std::size_t k = 0; k < nk; ++k)
             {
                 auto& block = state.local_blocks.emplace_back();
@@ -111,6 +143,7 @@ TEST(ProjectedBands, ProjectBandsMatchesOrbitalWeightsAndSitePopulations)
                 block.k_weight = setup.mesh.kg.weights[k];
                 ASSERT_NO_FATAL_FAILURE(read_block(input, setup.mesh.gv_k[k], nb, block));
             }
+        }
 
         const auto result = internal::project_bands(setup, state, spin);
         EXPECT_TRUE(result.scf_converged);
@@ -139,29 +172,7 @@ TEST(ProjectedBands, ProjectBandsMatchesOrbitalWeightsAndSitePopulations)
             {
                 SCOPED_TRACE(s * nk + k);
                 const auto first = offset + (s * nk + k) * nb;
-                for (std::size_t b = 0; b < nb; ++b)
-                {
-                    EXPECT_NEAR(result.eigenvalues_ha(s, k, b), pins[first + b][0], 1e-5);
-                    EXPECT_NEAR(result.occupations(s, k, b), pins[first + b][1], 1e-4);
-                }
-                // Only Si Gamma bands 2–4 are degenerate (spread <= 1e-6 Ry).
-                // Trace that subspace at fixed spin, k, site and harmonic.
-                for (std::size_t a = 0; a < 8; ++a)
-                {
-                    for (std::size_t b = 0; b < nb;)
-                    {
-                        const auto end = diamond && b == 1 ? nb : b + 1;
-                        double actual = 0, expected = 0;
-                        for (; b < end; ++b)
-                        {
-                            actual += result.weights(s, k, b, a);
-                            expected += pins[first + b][2 + a];
-                            totals[a / 4] +=
-                                result.k_weights[k] * result.occupations(s, k, b) * result.weights(s, k, b, a);
-                        }
-                        EXPECT_NEAR(actual, expected, 1e-4) << "orbital " << a << ", last band " << end;
-                    }
-                }
+                check_block(result, s, k, diamond, std::span(pins).subspan(first, nb), totals);
             }
             for (std::size_t i = 0; i < 2; ++i)
             {
