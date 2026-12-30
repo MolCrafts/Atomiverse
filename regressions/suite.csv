@@ -310,3 +310,11 @@ scf.df-casci,post-hf/df-casci
 scf.qmmm-mechanical-rks,multiscale/mechanical-embedding
 md.addforce-virial,molecular-dynamics/constant-force-pull
 scf.vertical-cpcm,multiscale/vertical-nonequilibrium-c-pcm-free-energy
+potentials.ewald-per-atom,force-fields/direct-ewald-per-atom-energy-and-virial
+scf.f12-pairs,post-hf/occupied-slater-geminal-and-yukawa-matrix-elements
+potentials.solvation-windows,sampling/mbar-absolute-solvation-bar-campaigns
+scf.uadc3-ip,excited-states/unrestricted-ip-adc-3-on-uhf
+semiempirical.gfn1-orbitals,semiempirical/gfn1-orbital-spectrum
+md.smd-couple,molecular-dynamics/steered-dynamics-lammps-fix-smd-cvel-couple
+path.metad-history,sampling/well-tempered-metad-1d
+scf.casci-gradient,post-hf/casci-analytic-gradient

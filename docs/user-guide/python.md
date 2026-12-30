@@ -831,6 +831,26 @@ check convergence. Smaller positive `leaf_capacity` reduces mean
 occupancy and increases storage for translations. The power-of-two
 grid controls mean occupancy, so individual boxes can hold more atoms.
 
+### Per-atom direct Ewald results
+
+In a fully periodic local 3D cell, pass `per_atom=True` to
+`sim.set_evaluator(atv.longrange.KSpaceEwald(alpha, accuracy), per_atom=True)`.
+Also install `CoulLong` with the same `alpha` and a covering neighbor list.
+See the [worked example](../tutorial/methods/longrange-ewald-pme.md#per-atom-energy-and-virial).
+
+After `sim.run(frame)`, read `frame["atoms"]["ewald_energy"]` and
+`ewald_virial_xx`, `ewald_virial_yy`, `ewald_virial_zz`, `ewald_virial_xy`,
+`ewald_virial_xz`, `ewald_virial_yz` from the same block in input tag order.
+All seven columns use the Frame's energy unit and exclude real-space pairs.
+For example, `Evaluate(units="metal")` writes kcal/mol to a `real` Frame.
+To convert a `metal` result to kcal/mol while keeping the original in eV,
+use `converted = atv.units.convert(frame, "real")`.
+Energy includes self and background contributions. The raw reciprocal
+virial has the sign of pressure times volume and excludes the diagonal
+background term included in `frame.meta["stress"]`.
+Save the columns before reusing the frame. Each Evaluate call clears
+them before validation, even when site output is disabled.
+
 ### Energy and net force between two groups
 
 Use `Evaluate.set_observer` with `atv.longrange.EwaldGroupGroup` to measure

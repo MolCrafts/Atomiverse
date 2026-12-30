@@ -1604,6 +1604,59 @@ void bind_scf(nb::module_& m)
              "Analyze the most recent converged determinant without rerunning "
              "RHF.");
 
+    using ATV::cpu::scf::F12PairResult;
+    using PairHandle = ReferenceRun<ATV::cpu::scf::F12Pairs, MethodHandle<RHF>>;
+    const auto pair_array = [](const xt::xtensor<double, 4>& values) {
+        const auto o = values.shape(0);
+        auto buffer = to_owned_array<nb::ndarray<nb::numpy, const double, nb::ndim<4>>>(
+            std::span<const double>(values.data(), values.size()), {o, o, o, o});
+        auto array = nb::cast(buffer, nb::rv_policy::reference);
+        array.attr("setflags")(false);
+        return array;
+    };
+    nb::class_<F12PairResult>(m, "F12PairResult", "Occupied spatial tensors (ij|kl) in chemists' order.")
+        .def_prop_ro(
+            "slater", [pair_array](const F12PairResult& r) { return pair_array(r.slater); }, nb::rv_policy::move,
+            "Read-only exp(-zeta r12) matrix elements, dimensionless.")
+        .def_prop_ro(
+            "yukawa", [pair_array](const F12PairResult& r) { return pair_array(r.yukawa); }, nb::rv_policy::move,
+            "Read-only exp(-zeta r12)/r12 matrix elements in Hartree.");
+    using ATV::cpu::scf::F12PairTerms;
+    nb::class_<F12PairTerms>(m, "F12PairTerms", "Fixed-amplitude contributions in Hartree.")
+        .def_ro("yukawa", &F12PairTerms::yukawa)
+        .def_ro("kinetic", &F12PairTerms::kinetic)
+        .def_ro("orbital", &F12PairTerms::orbital)
+        .def_ro("complement", &F12PairTerms::complement)
+        .def_prop_ro("total", &F12PairTerms::total);
+    const auto checked_pairs = [](const PairHandle& self) -> const ATV::cpu::scf::F12Pairs& {
+        if (!self.reference.completed)
+            throw std::runtime_error("F12Pairs requires a completed, converged RHF calculation");
+        return self.solver;
+    };
+    nb::class_<PairHandle>(m, "F12Pairs", "Retain a molecular RHF reference and a positive zeta in inverse Bohr.")
+        .def(nb::init<MethodHandle<RHF>&, double>(), nb::arg("rhf"), nb::arg("zeta"), nb::keep_alive<1, 2>())
+        .def_prop_ro("zeta", [](const PairHandle& self) { return self.solver.zeta(); })
+        .def(
+            "run",
+            [checked_pairs](const PairHandle& self) {
+                const auto& pairs = checked_pairs(self);
+                nb::gil_scoped_release release;
+                return pairs.run();
+            },
+            "Use the latest converged integer occupations. Return two owned (o,o,o,o) tensors without changing "
+            "energy.")
+        .def(
+            "pair_terms",
+            [checked_pairs](const PairHandle& self, const std::string& auxiliary) {
+                const auto& pairs = checked_pairs(self);
+                const auto basis = basis_from_name(auxiliary);
+                nb::gil_scoped_release release;
+                return pairs.pair_terms(basis);
+            },
+            nb::arg("auxiliary"),
+            "Projected linear and bare kinetic contributions in Hartree. Requires full-rank Cartesian molecular "
+            "RHF without ghosts and a Cartesian auxiliary basis with an independent complement.");
+
     nb::class_<MP2Result>(m, "MP2Result", "Canonical or fitted MP2 energies in Hartree.")
         .def_ro("e_tot", &MP2Result::e_tot)
         .def_ro("e_corr", &MP2Result::e_corr)
@@ -1792,7 +1845,7 @@ void bind_scf(nb::module_& m)
         .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
         .def(
             "set_n_states", [](RestrictedCASCI& self, int n_states) { self.solver.set_n_states(n_states); },
-            nb::arg("n_states"), "Retain this many lowest roots on subsequent calls, including the ground state.")
+            nb::arg("n_states"), "Set the root count for calc_energy, including the ground state.")
         .def_prop_ro(
             "n_states", [](const RestrictedCASCI& self) { return self.solver.n_states(); },
             "Configured number of roots (default one).")
@@ -1801,7 +1854,17 @@ void bind_scf(nb::module_& m)
              "An explicit n_states overrides the configured count for this call only. "
              "Converge RHF and return the lowest n_states roots for an even active electron count in up to "
              "14 spatial orbitals and 2000 determinants. Return energies in "
-             "Hartree and leave the RHF energy in Frame units.");
+             "Hartree and leave the RHF energy in Frame units.")
+        .def(
+            "calc_forces",
+            [](RestrictedCASCI& self, const nb::object& frame, int ncas, int nelecas) {
+                auto result =
+                    self.invoke(frame, [&](auto& work) { return self.solver.calc_forces(work, ncas, nelecas); });
+                return to_force_array(std::span<const double>(result.forces.data(), result.forces.size()));
+            },
+            nb::arg("frame"), nb::arg("ncas"), nb::arg("nelecas"),
+            "Return ground-state nuclear forces (N by 3, eV/Å), including canonical RHF response. "
+            "Requires isolated all-electron Cartesian RHF. Writes CASCI energy and forces in Frame units.");
 
     using MolecularDMET = ReferenceRun<ATV::cpu::scf::DMET, MethodHandle<RHF>>;
     using ATV::cpu::scf::DMETResult;
@@ -2124,14 +2187,26 @@ void bind_scf(nb::module_& m)
     nb::class_<ADC3Result>(m, "ADC3Result", "Neutral spin-conserving ADC(3) spectrum.")
         .def_ro("energy_ev", &ADC3Result::energy_ev, "Signed excitation energies in ascending order, in eV.")
         .def_ro("residual_norm_ha", &ADC3Result::residual_norm_ha, "Full residual norms in Hartree.");
+    using ATV::cpu::scf::UIPADC3Result;
+    nb::class_<UIPADC3Result>(m, "UIPADC3Result",
+                              "Signed IP-ADC(3) energies and spin labels in ascending energy order.")
+        .def_prop_ro(
+            "energy_ev", [](const UIPADC3Result& r) { return to_vector_array(r.energy_ev); }, nb::rv_policy::move,
+            "E(N-1) - E(N) in eV.")
+        .def_ro("removed_spin", &UIPADC3Result::removed_spin, "Removed electron spin, alpha or beta.")
+        .def_prop_ro(
+            "residual_norm_ha", [](const UIPADC3Result& r) { return to_vector_array(r.residual_norm_ha); },
+            nb::rv_policy::move, "Normalized eigenpair residuals in Hartree.");
     const auto init_uadc = [](Uadc* self, const MethodHandle<UHF>& mf) { new (self) Uadc(mf.method); };
-    nb::class_<Uadc>(m, "UADC3", "Neutral ADC(3) and IP-ADC(2) on the latest converged canonical UHF determinant.")
+    nb::class_<Uadc>(m, "UADC3", "Neutral ADC(3), IP-ADC(2) and IP-ADC(3) on canonical UHF.")
         .def("__init__", init_uadc, nb::arg("mf"), nb::keep_alive<1, 2>())
         .def("__init__", init_uadc, nb::arg("uhf"), nb::keep_alive<1, 2>())
         .def("cvs_ip_adc2", &Uadc::cvs_ip_adc2, nb::arg("n_core").none(), nb::arg("n_states") = 1,
              nb::call_guard<nb::gil_scoped_release>(),
              "Select n_core lowest occupied orbitals per spin or None for all. Return ascending roots "
              "of both spin sectors in eV and all-electron MP2 correlation in Hartree.")
+        .def("ip_adc3", &Uadc::ip_adc3, nb::arg("n_states") = 1, nb::call_guard<nb::gil_scoped_release>(),
+             "Lowest signed IP-ADC(3) roots across both spins. Repeat calc_energy(frame) after changing UHF settings.")
         .def("solve", &Uadc::solve, nb::arg("n_states") = 1, nb::call_guard<nb::gil_scoped_release>(),
              "Return the lowest signed roots at fixed spin projection with residual norms at most 1e-9 Ha.");
 

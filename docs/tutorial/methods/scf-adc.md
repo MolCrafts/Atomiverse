@@ -13,15 +13,87 @@ method is chosen by the member name; the basis and the SCF settings stay on the 
 
 For [ionizations on canonical UHF](#unrestricted-core-ionization), use
 `atv.scf.UADC(uhf).cvs_ip_adc2(n_core)` for CVS-IP-ADC(2) or pass
-`n_core=None` for ordinary IP-ADC(2). The Python names `UADC` and `UADC3`
+`n_core=None` for ordinary IP-ADC(2). For [IP-ADC(3)](#open-shell-ionization-with-ip-adc3),
+use `atv.scf.UADC(uhf).ip_adc3(n_states)` for the entire removal space without CVS.
+The Python names `UADC` and `UADC3`
 refer to the same solver. Both accept `uhf=` or `mf=` for the reference.
 
 The sections cover the CPU energies: the lowest singlet
-excitations of formaldehyde (ADC(2) and ADC(2)-x), the lowest IP of water and
-the lowest attachment root of H₂, all in STO-3G.
+excitations of formaldehyde (ADC(2) and ADC(2)-x), the lowest IP of water,
+the lowest attachment root of H₂ and IP-ADC(3) for the water cation, all in STO-3G.
 
 The [linked record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/adc) holds the PySCF
 inputs, reference values and a standalone C++ IP example, `cvs-ip-adc2.cpp`.
+
+## Open-shell ionization with IP-ADC(3)
+
+For a doublet water cation the first ionization energy refers to removal of
+another electron, giving the dication at the same geometry. Set the spin
+populations of the initial ion, converge UHF, then request the five lowest
+roots across both spins.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([16.0, 1.0, 1.0]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, -0.757, 0.757]))
+atoms.insert("z", np.array([0.0, 0.587, 0.587]))
+frame["atoms"] = atoms
+
+mf = atv.scf.UHF("STO-3G", 5, 4, charge=1, tol=1e-11, max_iter=300)
+mf.set_init_guess("minao")
+mf.set_convergence(1e-11, 1e-11)
+mf.calc_energy(frame)
+result = atv.scf.UADC(mf).ip_adc3(n_states=5)
+print(result.energy_ev[0], result.removed_spin[0])  # about 26.191 eV, beta
+print(result.residual_norm_ha)
+```
+
+`UADC` retains the reference and reads its latest converged orbitals.
+Repeat `calc_energy(frame)` after changing UHF settings. The ionization
+calculation leaves the Frame and UHF energy unchanged. The read-only
+`UIPADC3Result` properties give signed \(E(N-1)-E(N)\) in ascending order,
+the removed electron's spin (`alpha` or `beta`) and the residual norm in
+Hartree for each normalized eigenvector (at most \(10^{-9}\) Ha). Negative
+roots and degeneracies are retained. These spin labels do not assign
+the total spin of the ion.
+
+Use an all-electron real canonical UHF reference with integer occupations,
+positive occupied-to-virtual gaps, virtual orbitals in each spin basis and
+direct Coulomb integrals. The method uses all orbitals without density
+fitting or core selection and returns energies without transition strengths.
+The default is one root. The maximum is the sum of both spin dimensions.
+For removal of spin \(s\), opposite spin \(t\), occupied counts \(o\)
+and virtual counts \(v\), the dimension is
+\(o_s + v_s o_s(o_s-1)/2 + v_t o_t o_s\).
+
+The non-Dyson effective Hamiltonian includes one-hole terms through
+third order, coupling to two-hole one-particle states through second
+order and interactions between those states through first order.
+Unique hole pairs fix the normalization. Contractions over particle
+pairs and particle-hole pairs build the coupling once. A Hermitian
+Davidson solve in each spin sector applies satellite interactions
+as pair matrices acting on columns of spectator orbitals. If all requested
+roots converge in the initial coordinate subspace and it omits configurations,
+the solver probes its orthogonal complement with reproducible random vectors
+and their successive Hamiltonian images. It then selects the lowest roots
+in the enlarged subspace. This bounded search can reveal a lower, disconnected
+satellite state even when the initial residuals vanish.
+
+For comparable occupied and virtual counts of order \(n\), construction costs
+\(O(n^6)\), each matrix-vector product costs \(O(n^5)\), and integral
+and amplitude storage scales as \(O(n^4)\). Requesting many roots also
+requires space for the Davidson vectors and their images.
+
+See S. Banerjee and A. Y. Sokolov, *J. Chem. Phys.* **151**, 224112 (2019).
 
 ## Neutral ADC(3) on UHF
 

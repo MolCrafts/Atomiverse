@@ -786,6 +786,13 @@ void bind_pairs(nb::module_& m)
             "Add the analytic LJ tail energy etail/V and pressure beyond "
             "each pair's cutoff (default off).");
 
+    using Solvation = cpu::PairSolvationWindows;
+    nb::class_<Solvation, cpu::Component>(m, "_PairSolvationWindows")
+        .def(nb::init<double, double, double, double, const std::vector<std::array<double, 2>>&, std::array<double, 2>,
+                      std::array<double, 2>>())
+        .def("set_source", &Solvation::set_source)
+        .def_prop_ro("results", &Solvation::results);
+
     using Cubic = cpu::PairLJCubic;
     nb::class_<Cubic, cpu::Component>(
         m, "PairLJCubic",
@@ -1763,7 +1770,9 @@ void bind_long_range(nb::module_& m)
                                              "net-charge terms. O(N k) and FFT-free, so it exists in every build; "
                                              "in 3D it supplies the curvature the configurational temperature needs "
                                              "(KSpacePME and KSpacePPPM do not). Install it with CoulLong at the "
-                                             "SAME alpha. It is not carried by the MPI task wire.")
+                                             "SAME alpha. It is not carried by the MPI task wire. "
+                                             "Evaluate.set_evaluator(method, per_atom=True) writes ewald_energy "
+                                             "and six ewald_virial_* columns in energy units for a local 3D cell.")
         .def(
             "__init__",
             [set_slab_factor](cpu::task::KSpaceEwaldParams* p, double alpha, double accuracy,
