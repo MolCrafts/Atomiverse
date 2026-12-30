@@ -34,6 +34,8 @@ TEST(GFN1, ConstructorStartsColdWithEmptyDiagnostics)
     const GFN1 g;
     EXPECT_EQ(g.electronic_temperature(), 0.);
     EXPECT_TRUE(g.last_occupations().empty());
+    EXPECT_TRUE(g.last_orbital_energies().empty());
+    EXPECT_TRUE(std::isnan(g.last_homo_lumo_gap()));
     EXPECT_TRUE(g.last_charges().empty());
     EXPECT_EQ(g.last_electron_count(), 0.);
     EXPECT_EQ(g.last_entropy(), 0.);
@@ -142,4 +144,48 @@ TEST(Gfn1, UpdateGeometryLimitsCoordinationButRetainsCoulombTail)
     EXPECT_EQ(sys.cn[0], 0);
     EXPECT_EQ(sys.cn[1], 0);
     EXPECT_GT(sys.gamma[sys.atom_sh0[1]], 0);
+}
+
+TEST(Gfn1, PrepareBasisCountsThirdPeriodOrbitalsAndValenceElectrons)
+{
+    namespace detail = cpu::semiempirical::internal;
+    detail::Gfn1System sys;
+    const int z[] = {15, 16, 1};
+    detail::prepare_basis(sys, z, 3, 0, 1);
+    ASSERT_EQ(sys.n_sh, 8);
+    EXPECT_EQ(sys.n_ao, 20);
+    EXPECT_EQ(sys.n_occ, 6);
+    for (int first : {0, 3})
+    {
+        EXPECT_EQ(sys.sh[first].prim.size(), 6u);
+        EXPECT_EQ(sys.sh[first + 1].prim.size(), 6u);
+        const auto& d = sys.sh[first + 2];
+        EXPECT_EQ(d.prim.size(), 4u);
+        EXPECT_EQ(d.nao, 5);
+        EXPECT_EQ(d.n0, 0.);
+        EXPECT_TRUE(d.valence);
+    }
+}
+
+TEST(Gfn1Basis, HscalePairIncludesValenceAndPolarizationCouplingsToD)
+{
+    // GFN1 Hamiltonian, Grimme et al. JCTC 2017. Equal electronegativities
+    // isolate the shell constants. Polarization uses a separate mean.
+    namespace basis = cpu::semiempirical::internal::basis;
+    const auto& p = basis::element_row(15);
+    const auto& s = basis::element_row(16);
+    const auto& h = basis::element_row(1);
+    EXPECT_DOUBLE_EQ(basis::hscale_pair(p, 0, p, 2), 1.925);
+    EXPECT_DOUBLE_EQ(basis::hscale_pair(s, 2, s, 1), 2.125);
+    EXPECT_DOUBLE_EQ(basis::hscale_pair(p, 2, p, 2), 2.);
+    EXPECT_DOUBLE_EQ(basis::hscale_pair(s, 2, h, 1), 2.425);
+    EXPECT_DOUBLE_EQ(basis::hscale_pair(h, 1, p, 2), 2.425);
+    EXPECT_DOUBLE_EQ(basis::hscale_pair(p, 2, s, 2), 2. * (1. - 0.007 * 0.39 * 0.39));
+}
+
+TEST(Gfn1Basis, KshellRejectsUnknownAngularMomentum)
+{
+    namespace basis = cpu::semiempirical::internal::basis;
+    EXPECT_THROW(basis::kshell(0, 3), std::invalid_argument);
+    EXPECT_THROW(basis::kshell(-1, 2), std::invalid_argument);
 }

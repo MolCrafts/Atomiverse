@@ -278,6 +278,14 @@ void write(Writer& w, const DihedralMultiHarmonicParams& p)
     for (const auto& values : p.Cn)
         w.vec(values);
 }
+void write(Writer& w, const BrownianParams& p)
+{
+    w.f64(p.dt);
+    w.f64(p.D);
+    w.f64(p.temperature);
+    w.u64(p.seed);
+}
+
 void write(Writer& w, const VelocityVerletParams& p) { w.f64(p.dt); }
 template <DistanceConstraintAlgorithm V>
 void write(Writer& w, const DistanceConstraintParams<V>& p)
@@ -334,6 +342,8 @@ Params read_constraint(Reader& r, Extra... extra)
 void write(Writer& w, const ZeroMomentumParams& p) { w.i32(p.every); }
 void write(Writer& w, const KSpacePppmParams& p)
 {
+    if (p.staggered)
+        throw std::invalid_argument("Staggered PPPM requires local execution and cannot be serialized");
     w.f64(p.alpha);
     w.f64(p.grid_spacing);
     w.i32(p.order);
@@ -615,24 +625,47 @@ void write(Writer& w, const IsotropicCellRelaxParams& p)
     w.f64(p.max_scale);
     w.opt(p.bulk_mod);
 }
+void write(Writer& w, const UniformStress& target)
+{
+    w.f64(target.pressure);
+    for (bool active : target.axes)
+        w.u8(active ? 1 : 0);
+}
+
+UniformStress read_uniform(Reader& r) { return {r.f64(), {r.u8() != 0, r.u8() != 0, r.u8() != 0}}; }
+
+template <class Components>
+Components read_pressures(Reader& r)
+{
+    Components result;
+    for (auto& value : result)
+        value = r.opt();
+    return result;
+}
+
 void write(Writer& w, const AnisotropicCellRelaxParams& p)
 {
-    w.f64(p.P_target);
+    w.u8(static_cast<std::uint8_t>(p.target.index()));
+    if (const auto* scalar = std::get_if<UniformStress>(&p.target))
+    {
+        write(w, *scalar);
+    }
+    else
+    {
+        for (auto value : std::get<StressTarget::Diagonal>(p.target))
+            w.opt(value);
+    }
     w.f64(p.alpha0);
     w.f64(p.max_scale);
     w.opt(p.bulk_mod);
-    // One byte per axis, in x/y/z order — the `NoseHooverNhParams` couple
-    // mask precedent. A single byte for all three would survive a symmetric
-    // payload and silently mangle an asymmetric one.
-    w.u8(p.relax_x ? 1 : 0);
-    w.u8(p.relax_y ? 1 : 0);
-    w.u8(p.relax_z ? 1 : 0);
 }
 void write(Writer& w, const TriclinicCellRelaxParams& p)
 {
     w.f64(p.alpha0);
     w.f64(p.max_strain);
     w.opt(p.bulk_mod);
+    for (auto value : p.target)
+        w.opt(value);
 }
 void write(Writer& w, const JointIsotropicRelaxParams& p)
 {
@@ -657,11 +690,15 @@ void write(Writer& w, const PressureConvergedParams& p)
 }
 void write(Writer& w, const StressConvergedParams& p)
 {
-    w.f64(p.sigma_target);
+    w.u8(static_cast<std::uint8_t>(p.target.index()));
+    if (const auto* scalar = std::get_if<UniformStress>(&p.target))
+        write(w, *scalar);
+    if (const auto* values = std::get_if<StressTarget::Components>(&p.target))
+    {
+        for (auto value : *values)
+            w.opt(value);
+    }
     w.f64(p.stol);
-    w.u8(p.check_x ? 1 : 0);
-    w.u8(p.check_y ? 1 : 0);
-    w.u8(p.check_z ? 1 : 0);
 }
 
 template <typename Variant>
@@ -779,6 +816,8 @@ ComponentId decode_component_id(std::uint16_t raw)
         return ComponentId::ZeroMomentum;
     case 45:
         return ComponentId::KSpacePPPM;
+    case 46:
+        return ComponentId::Brownian;
     default:
         throw std::runtime_error("task_codec: unknown component_id " + std::to_string(raw));
     }
@@ -953,6 +992,8 @@ MDComponentParams read_md_params(Reader& r, ComponentId id)
             p.Cn.push_back(r.vec());
         return p;
     }
+    case ComponentId::Brownian:
+        return BrownianParams{r.f64(), r.f64(), r.f64(), r.u64()};
     case ComponentId::VelocityVerlet:
         return VelocityVerletParams{r.f64()};
     case ComponentId::InitVelocity:
@@ -1062,9 +1103,17 @@ MinimizeComponentParams read_minimize_params(Reader& r, ComponentId id)
     case ComponentId::IsotropicCellRelax:
         return IsotropicCellRelaxParams{r.f64(), r.f64(), r.f64(), r.opt()};
     case ComponentId::AnisotropicCellRelax:
-        return AnisotropicCellRelaxParams{r.f64(), r.f64(), r.f64(), r.opt(), r.u8() != 0, r.u8() != 0, r.u8() != 0};
+        switch (r.u8())
+        {
+        case 0:
+            return AnisotropicCellRelaxParams{read_uniform(r), r.f64(), r.f64(), r.opt()};
+        case 1:
+            return AnisotropicCellRelaxParams{read_pressures<StressTarget::Diagonal>(r), r.f64(), r.f64(), r.opt()};
+        default:
+            throw std::runtime_error("task_codec: unknown normal stress target");
+        }
     case ComponentId::TriclinicCellRelax:
-        return TriclinicCellRelaxParams{r.f64(), r.f64(), r.opt()};
+        return TriclinicCellRelaxParams{r.f64(), r.f64(), r.opt(), read_pressures<StressTarget::Components>(r)};
     case ComponentId::JointIsotropicRelax:
         return JointIsotropicRelaxParams{r.f64(), r.f64(), r.f64(), r.f64(), r.opt()};
     default:
@@ -1092,7 +1141,17 @@ MinimizeCriterionParams read_criterion(Reader& r)
     case 1:
         return PressureConvergedParams{r.f64(), r.f64()};
     case 2:
-        return StressConvergedParams{r.f64(), r.f64(), r.u8() != 0, r.u8() != 0, r.u8() != 0};
+        switch (r.u8())
+        {
+        case 0:
+            return StressConvergedParams{std::monostate{}, r.f64()};
+        case 1:
+            return StressConvergedParams{read_uniform(r), r.f64()};
+        case 2:
+            return StressConvergedParams{read_pressures<StressTarget::Components>(r), r.f64()};
+        default:
+            throw std::runtime_error("task_codec: unknown stress target");
+        }
     default:
         throw std::runtime_error("task_codec: unknown minimize criterion_id " + std::to_string(raw));
     }

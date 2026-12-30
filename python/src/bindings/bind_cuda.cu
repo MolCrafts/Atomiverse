@@ -451,6 +451,8 @@ void bind_cuda_classical(nb::class_<Handle>& cls)
         "set_evaluator",
         [](Handle& self, const cpu::task::KSpaceEwaldParams& p) {
             self.require_configurable();
+            if (p.slab_factor)
+                throw nb::value_error("Slab Ewald requires local CPU Evaluate or MD");
             // FFT-free reciprocal half; same alpha as the paired CoulLong.
             self.driver.set_evaluator(cuda::KSpaceEwald{p.alpha, p.accuracy});
         },
@@ -469,6 +471,8 @@ void bind_cuda_classical(nb::class_<Handle>& cls)
             self.require_configurable();
             if (p.charge_threshold)
                 throw nb::value_error("KSpacePPPM: charge_threshold requires CPU execution");
+            if (p.staggered)
+                throw nb::value_error("Staggered PPPM requires local CPU execution");
             // ik differentiation, factors 2/3/5. Same alpha as CoulLong.
             if (p.mesh[0] > 0)
             {
@@ -1531,9 +1535,12 @@ void bind_cuda(nb::module_& m)
                 self.require_configurable();
                 CudaMinimizeHandle::require_compatible(self.has_electronic);
                 self.require_no_pair();
-                cuda::minimizer::AnisotropicCellRelax cell{p.P_target};
+                const auto* scalar = std::get_if<cpu::task::UniformStress>(&p.target);
+                if (!scalar)
+                    throw std::invalid_argument("CUDA AnisotropicCellRelax requires scalar P_target");
+                cuda::minimizer::AnisotropicCellRelax cell{scalar->pressure};
                 cell.set_cell_step(p.alpha0, p.max_scale, p.bulk_mod);
-                cell.set_relaxed_axes(p.relax_x, p.relax_y, p.relax_z);
+                cell.set_relaxed_axes(scalar->axes[0], scalar->axes[1], scalar->axes[2]);
                 self.driver.set_optimizer(std::move(cell));
                 self.plan = CudaMinimizeHandle::Plan::Harmonic;
             },
@@ -1611,8 +1618,12 @@ void bind_cuda(nb::module_& m)
             "add_criterion",
             [](CudaMinimizeHandle& self, const cpu::task::StressConvergedParams& p) {
                 self.require_configurable();
+                if (std::holds_alternative<cpu::StressTarget::Components>(p.target))
+                    throw std::invalid_argument("CUDA StressConverged requires scalar sigma_target");
+                const auto* target = std::get_if<cpu::task::UniformStress>(&p.target);
+                const auto scalar = target ? *target : cpu::task::UniformStress{};
                 self.driver.add_criterion(
-                    cuda::StressConverged{p.sigma_target, p.stol, p.check_x, p.check_y, p.check_z});
+                    cuda::StressConverged{scalar.pressure, p.stol, scalar.axes[0], scalar.axes[1], scalar.axes[2]});
             },
             nb::arg("criterion"))
         .def("run", &CudaMinimizeHandle::run, nb::arg("frame"), nb::arg("max_iter"));

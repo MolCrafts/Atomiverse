@@ -204,7 +204,7 @@ void NvtSllod::nve_v_(const cpu::LaunchContext& ctx) const
     }
 }
 
-// Drift under shear. Keep coordinates continuous for the Verlet displacement
+// Laboratory drift. Keep coordinates continuous for the Verlet displacement
 // check until a flip guarantees a rebuild.
 void NvtSllod::nve_x_(const cpu::LaunchContext& ctx)
 {
@@ -232,20 +232,13 @@ void NvtSllod::nve_x_(const cpu::LaunchContext& ctx)
             // Only crossings outstanding before this drift need a velocity
             // jump. Translate in the old cell, preserving r + dt*v - H*n.
             // pre_exchange remaps new crossings without a second jump.
-            double dx = ux;
-            double dy = uy;
-            double dz = uz;
             int shift[3];
             ATV::md::sllod_pbc(px, py, pz, ux, uy, uz, flow_.h, flow_.h_inv, flow_.h_rate, shift);
             ImageInt* flags = image + 3 * static_cast<std::ptrdiff_t>(i);
             for (int d = 0; d < 3; ++d)
                 flags[d] += shift[d];
-            ATV::md::sllod_drift(flow_, px, py, pz, dx, dy, dz);
         }
-        else
-        {
-            ATV::md::sllod_drift(flow_, px, py, pz, ux, uy, uz);
-        }
+        ATV::md::sllod_drift(flow_, px, py, pz, vx[i], vy[i], vz[i]);
         x[i] = px;
         y[i] = py;
         z[i] = pz;
@@ -255,20 +248,27 @@ void NvtSllod::nve_x_(const cpu::LaunchContext& ctx)
     }
 }
 
-// A flip (new tilts, image flip, remap) wraps without a velocity jump. The
-// later periodic wrap sees an already wrapped atom on that step.
-void NvtSllod::pre_exchange_(const cpu::LaunchContext& ctx)
+void NvtSllod::invalidate_inputs(InputChange changes, const cpu::BuildContext& ctx)
 {
-    const bool flip = ATV::md::sllod_flip_pending(flow_);
+    if (has_input_change(changes, InputChange::Geometry | InputChange::Velocity))
+        ke_valid_ = false;
+    // Setup rebuilds the list without pre_exchange. Remap outstanding crossings
+    // in the current basis once velocities are laboratory values. Only a drift
+    // can advance a pending flip.
+    if (kicked_)
+        wrap_(ctx.frame, false);
+}
+
+void NvtSllod::wrap_(cpu::Frame& f, bool flip)
+{
     if (flip)
     {
         ATV::md::sllod_apply_flip(flow_);
         if (!ATV::md::sllod_refresh(flow_))
             throw std::invalid_argument("NvtSllod: box edge must be positive");
-        write_upper(ctx.frame.box, flow_.h);
+        write_upper(f.box, flow_.h);
     }
-    auto& f = ctx.frame;
-    const int n = owned_count(ctx);
+    const int n = f.nlocal();
     StorageReal* x = f.span(kAtom_x);
     StorageReal* y = f.span(kAtom_y);
     StorageReal* z = f.span(kAtom_z);
@@ -276,14 +276,13 @@ void NvtSllod::pre_exchange_(const cpu::LaunchContext& ctx)
     StorageReal* vy = f.span(kAtom_vy);
     StorageReal* vz = f.span(kAtom_vz);
     ImageInt* image = f.span(kAtom_image);
-    const int flips[3] = {flow_.flip[0], flow_.flip[1], flow_.flip[2]};
 #pragma omp parallel for schedule(static)
     for (int i = 0; i < n; ++i)
     {
         ImageInt* flags = image + 3 * static_cast<std::ptrdiff_t>(i);
         int box[3] = {static_cast<int>(flags[0]), static_cast<int>(flags[1]), static_cast<int>(flags[2])};
         if (flip)
-            ATV::md::sllod_image_flip(box[0], box[1], box[2], flips);
+            ATV::md::sllod_image_flip(box[0], box[1], box[2], flow_.flip);
         double px = x[i];
         double py = y[i];
         double pz = z[i];
@@ -301,12 +300,13 @@ void NvtSllod::pre_exchange_(const cpu::LaunchContext& ctx)
         vy[i] = uy;
         vz[i] = uz;
     }
-    flow_.flip[0] = flow_.flip[1] = flow_.flip[2] = 0;
+    if (flip)
+        flow_.flip[0] = flow_.flip[1] = flow_.flip[2] = 0;
 }
 
 void NvtSllod::end_of_step_(const cpu::LaunchContext& ctx)
 {
-    const long long next = step_ + 1;
+    const BigInt next = step_ + 1;
     if (dir_ < 3)
     {
         double h_new[6];
@@ -369,7 +369,7 @@ void NvtSllod::launch(const cpu::LaunchContext& ctx)
                 double ux = vx[i];
                 double uy = vy[i];
                 double uz = vz[i];
-                ATV::md::sllod_apply_bias(ux, uy, uz, x[i], y[i], z[i], flow_.h, flow_.grad_u, 0.0);
+                ATV::md::sllod_apply_bias(ux, uy, uz, x[i], y[i], z[i], flow_);
                 vx[i] = ux;
                 vy[i] = uy;
                 vz[i] = uz;
@@ -382,7 +382,7 @@ void NvtSllod::launch(const cpu::LaunchContext& ctx)
     }
     else if (ctx.at(ATV::md::Phase::pre_exchange))
     {
-        pre_exchange_(ctx);
+        wrap_(ctx.frame, ATV::md::sllod_flip_pending(flow_));
     }
     else if (ctx.at(ATV::md::Phase::final_integrate))
     {

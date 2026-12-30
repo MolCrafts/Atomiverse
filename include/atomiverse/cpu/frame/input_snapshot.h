@@ -2,6 +2,7 @@
 /// @brief Exact host-input checkpoint shared by CPU and CUDA run boundaries.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <string>
@@ -10,6 +11,10 @@
 #include "atomiverse/core/input_change.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/induced_dipole.h"
+#include "atomiverse/cpu/frame/point_dipole.h"
+#ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cpu/longrange/ewald_columns.h"
+#endif
 
 namespace ATV::cpu
 {
@@ -23,9 +28,14 @@ class FrameInputSnapshot
   public:
     static bool state_input(std::string_view block, const ColumnRef& column)
     {
+#ifdef ATV_HAS_POTENTIALS
+        if (block == "atoms" && internal::is_ewald_column(column.key))
+            return false;
+#endif
         return ((column.flags & kColMigrate) != 0u) &&
-               !(block == "atoms" && (column.key == "fx" || column.key == "fy" || column.key == "fz" ||
-                                      internal::is_induced_dipole(column.key)));
+               !(block == "atoms" &&
+                 (column.key == "fx" || column.key == "fy" || column.key == "fz" || column.key == "tqx" ||
+                  column.key == "tqy" || column.key == "tqz" || internal::is_induced_dipole(column.key)));
     }
 
     template <class Select>
@@ -139,7 +149,8 @@ class FrameInputSnapshot
                 return InputChange::Geometry;
             if (key == "vx" || key == "vy" || key == "vz")
                 return InputChange::Velocity;
-            if (key == "charge")
+            // Permanent moments and charges invalidate the same electrostatic inputs.
+            if (key == "charge" || std::ranges::any_of(kPointMoments, [key](auto moment) { return key == moment.key; }))
                 return InputChange::Charge;
         }
         return InputChange::Identity;

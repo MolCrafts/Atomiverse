@@ -184,6 +184,8 @@ enum class BasisSet {
     CcPVDZ,      // cc-pVDZ Dunning DZ (H and O only)
     Def2TZVPPD,  // def2-TZVPPD diffuse triple-zeta with polarization
     Def2TZVPPDCartesian, // the same contractions with Cartesian functions
+    MINIX,       // spherical minimal basis for HF-3c
+    Def2MSVP,    // def2-mSVP modified split-valence basis
 };
 ```
 
@@ -220,6 +222,8 @@ Each header in `cpu/scf/basis_data/` lists its elements:
 | 6-31G | H, He, C–F, Na–Ar, K, Ca |
 | 6-31G\*, 6-31+G\* | H, C–F, Na–Ar, K, Ca |
 | def2-SVP | H, C–F, Na–Ar, Rb–Rn (without Ce–Lu) |
+| MINIX | H–Kr all-electron, Rb–Xe with def2-ECP |
+| def2-mSVP | H–Kr all-electron, Rb–La and Hf–Rn with def2-ECP |
 | def2-TZVP, aug-cc-pVDZ | H, C–F, Na–Ar |
 | cc-pVDZ | H, O |
 | def2-TZVPPD | H–Rn (without Ce–Lu) |
@@ -392,8 +396,8 @@ assert rhf.converged() and rhf.electron_count == 50
 print(rhf.energy(), frame.meta["energy"])  # Hartree, eV
 ```
 
-`rhf.set_ecp("")` restores the basis default. Both def2-TZVPPD
-variants select def2-ECP automatically. Atoms without a family entry,
+`rhf.set_ecp("")` restores the basis default. MINIX, def2-mSVP and both
+def2-TZVPPD variants select def2-ECP automatically. Atoms without a family entry,
 such as hydrogen in AuH, retain all electrons. The orbital basis still
 needs data for every element. For open shells, specify spin counts
 after core removal and molecular charge. The read-only `electron_count`
@@ -406,6 +410,45 @@ comparisons below test total energies only.
 |---|---:|---:|
 | \(E\)(I₂, def2-SVP+ECP) / Ha | −593.31618188 | −593.31618188 |
 | \(E\)(AuH, def2-SVP+ECP) / Ha | −135.34256701 | −135.34256701 |
+
+### The modified split-valence basis
+
+[Grimme et al. (2015)](https://doi.org/10.1063/1.4927476) introduced
+def2-mSVP for PBEh-3c. Hydrogen has two s shells with modified exponents
+and no p shell. B through Ne use refitted [4s, 2p, 1d] contractions.
+The other rows follow the def2-SVP family. The Ba row includes an additional
+contracted f shell compared with the built-in def2-SVP table. Ce through Lu
+have no rows and raise `RuntimeError`.
+
+For example, a PBE calculation on HI keeps 26 electrons after removing
+the 28 iodine core electrons. Selecting the basis alone leaves the
+functional unchanged and adds neither dispersion nor the geometrical
+counterpoise correction of the full PBEh-3c method.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([53, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([126.90, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 1.609]))  # Å
+frame["atoms"] = atoms
+
+mf = atv.scf.RKS("def2-mSVP", "PBE", tol=1e-11, max_iter=200)
+mf.set_init_guess("hcore")
+mf.set_grid("Fine")
+mf.set_convergence(1e-11, residual=1e-8)
+result = mf.calc_energy(frame)
+assert mf.converged() and mf.electron_count == 26
+print(result.energy_ha)
+```
 
 ## Basis-set superposition error
 
@@ -430,33 +473,42 @@ The BSSE estimate used here is
 
 \[
 \mathrm{bsse}
-  = (E_A^{AB}-E_A^A)+(E_B^{AB}-E_B^B)\le 0;
+  = (E_A^{AB}-E_A^A)+(E_B^{AB}-E_B^B).
 \]
 
-its magnitude is the superposition error. Three limitations are standard:
+The magnitude is the superposition error. Three limitations are standard:
 small bases often **overcorrect**; site–site recipes for clusters are not
 size-consistent with a full-cluster CP; and monomer **deformation** from
 isolated to dimer geometry is a separate correction not included in a
 fixed-geometry CP.
 
-For two neutral closed-shell fragments, set each atom’s `atoms.group_mask`
-to exactly 1 for A or 2 for B. Each fragment must contain atoms and have
-an even electron count. Supply atomic numbers from 1 through 118 and keep
-the coordinates fixed in Å throughout the calculation.
+Set each atom’s `atoms.group_mask` to exactly 1 for A or 2 for B. Supply
+atomic numbers from 1 through 118 and coordinates in Å. Both groups must
+contain atoms. For two neutral fragments, call `run(frame, rhf)`. The
+defaults are `charges=(0, 0)` and `multiplicities=(1, 1)`.
+
+For ions, give the integer fragment charges in (A, B) order. They must sum
+to `rhf.charge`. RHF requires two singlets with positive even electron counts
+(sum of atomic numbers minus fragment charge for all-electron calculations).
+Each monomer keeps its own charge in both bases. The ghost partner supplies
+only basis functions.
+
+In this fixed geometry, the fifth atom belongs to hydronium (A). Hydroxide
+(B) contains the fourth and sixth atoms.
 
 ```python
+import atomiverse as atv
 import molpy
 import numpy as np
-from atomiverse import scf
 
 xyz = np.array(
     [
-        [-1.551007, -0.114520, 0],
-        [-1.934259, 0.762503, 0],
-        [-0.599677, 0.040712, 0],
-        [1.350625, 0.111469, 0],
-        [1.680398, -0.373741, -0.758561],
-        [1.680398, -0.373741, 0.758561],
+        [0.0, 0.0, 0.1173],
+        [0.0, 0.7572, -0.4692],
+        [0.0, -0.7572, -0.4692],
+        [4.0, 0.0, 0.1173],
+        [0.95, 0.0, 0.3673],
+        [4.0, -0.7572, -0.4692],
     ]
 )
 frame = molpy.Frame()
@@ -467,25 +519,28 @@ for key, column in zip("xyz", xyz.T):
     atoms.insert(key, column.copy())
 atoms.insert("atomic_number", np.array([8, 1, 1] * 2, dtype=np.uint32))
 atoms.insert("mass", np.array([15.999, 1.008, 1.008] * 2))
-atoms.insert("group_mask", np.array([1, 1, 1, 2, 2, 2], dtype=np.uint64))
+atoms.insert("group_mask", np.array([1, 1, 1, 2, 1, 2], dtype=np.uint64))
 frame["atoms"] = atoms
-rhf = scf.RHF("6-31G*", tol=1e-12, max_iter=200)
-rhf.set_init_guess("hcore")
+rhf = atv.scf.RHF("STO-3G", charge=0, tol=1e-11, max_iter=200)
 rhf.set_convergence(rhf.tol, residual=1e-8)
-r = scf.Counterpoise().run(frame, rhf)
+rhf.set_diis(8, 1)
+r = atv.scf.Counterpoise().run(frame, rhf, charges=(1, -1))
 print(r.e_int_raw, r.e_int_cp, r.bsse)  # Hartree
 ```
 
 The read-only result contains `e_dimer`, `e_a`, `e_b`, `e_a_ghost` and
 `e_b_ghost` in Hartree, including nuclear repulsion. The five entries of
-`iterations` follow this order. Use `e_int_cp = e_int_raw - bsse`.
+`iterations` follow this order. The signed `bsse` is normally negative and
+retains its sign even at roundoff. Here `e_int_cp = e_int_raw - bsse`
+gives approximately −0.15370156 Hartree.
 The input Frame stays unchanged. Each leg starts without density history.
-The method restores its original `ghost_atoms` even when a leg fails.
-Reading this property gives a copy of the zero-based indices. Call
+The method restores its original charge and `ghost_atoms` even when a leg fails.
+Reading `ghost_atoms` gives a copy of the zero-based indices. Call
 `set_ghost_atoms` to change them. RHF diagnostics describe the last attempted leg.
 Run RHF again on the desired system before requesting populations.
-For a monomer in the dimer basis, call `rhf.set_ghost_atoms([3, 4, 5])` and
-`rhf.calc_energy(frame)`, then read `rhf.mulliken()[0]` for charges in atom order.
+To inspect hydronium in the dimer basis, construct
+`a = atv.scf.RHF("STO-3G", charge=1)`, call `a.set_ghost_atoms([3, 5])`
+and `a.calc_energy(frame)`, then read `a.mulliken()[0]` for charges in atom order.
 Löwdin charges and the MK and CHELPG fits use the nuclear charges from
 the Frame, so these Python calls raise `ValueError` for ghost centers.
 Löwdin spin populations remain available.
@@ -498,9 +553,11 @@ using namespace ATV;
 dimer_frame.block("atoms").insert(cpu::kAtomGroupMask.key,
     cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
 for (int i = 0; i < 6; ++i)
-    dimer_frame.span(cpu::kAtomGroupMask)[i] = i < 3 ? 1 : 2;
-cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs, 0, 1e-12};
-auto r = cpu::scf::Counterpoise{}.run(dimer_frame, rhf);
+    dimer_frame.span(cpu::kAtomGroupMask)[i] = (i < 3 || i == 4) ? 1 : 2;
+cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, 0, 1e-11, 200};
+rhf.set_convergence(1e-11, 1e-8);
+rhf.set_diis(8, 1);
+auto r = cpu::scf::Counterpoise{}.run(dimer_frame, rhf, {1, -1});
 ```
 
 Ghosts with Kohn–Sham methods are not supported. For the water dimer at
@@ -529,7 +586,7 @@ when constructing RHF. The read-only `rhf.x2c` flag defaults to `False`.
 ```python
 import molpy
 import numpy as np
-from atomiverse import scf
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -542,7 +599,7 @@ atoms.insert("y", np.zeros(2))
 atoms.insert("z", np.array([0.0, 1.35]))
 frame["atoms"] = atoms
 
-rhf = scf.RHF("6-31G", tol=1e-12, max_iter=200, x2c=True)
+rhf = atv.scf.RHF("6-31G", tol=1e-12, max_iter=200, x2c=True)
 forces = rhf.calc_forces(frame)
 print(rhf.x2c, rhf.converged(), rhf.energy(), forces)
 ```
@@ -561,12 +618,51 @@ rhf.set_x2c(true);
 rhf.calc_energy(ar_frame); // kEnergy [eV]; rhf.energy() [Hartree]
 ```
 
+### Open-shell X2C
+
+Removing one electron from water leaves nine electrons. For a doublet
+with positive spin projection, put five in the alpha channel and four in
+the beta channel. The orbitals can relax independently while both spins
+see the same scalar core. The read-only `uhf.x2c` flag defaults to `False`.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([16.0, 1.008, 1.008]))
+atoms.insert("x", np.array([0.05, 0.03, -0.06]))
+atoms.insert("y", np.array([0.02, 0.80, -0.72]))
+atoms.insert("z", np.array([0.11, -0.47, -0.51]))
+frame["atoms"] = atoms
+
+uhf = atv.scf.UHF("6-31G*", 5, 4, charge=1, max_iter=200, x2c=True)
+uhf.set_init_guess("minao")
+uhf.set_damping(0.0)
+uhf.set_diis(8, 1)
+uhf.set_convergence(1e-11, residual=1e-8)
+forces = uhf.calc_forces(frame)
+print(uhf.x2c, uhf.converged(), uhf.energy(), forces)
+```
+
+The total energy is about −75.667313 Ha. For energy alone, read
+`uhf.calc_energy(frame).energy_ha`. With electronic units the Frame stores
+the total in eV and the force components in eV/Å. This calculation uses
+point nuclei and the contracted Cartesian 6-31G* basis throughout.
+It omits spin–orbit coupling and leaves property operators unchanged.
+
 ### Nuclear forces
 
-`RHF::calc_forces(Frame&)` after `set_x2c(true)` runs that same SCF and
-replaces the core derivative: the trace is \(\mathrm{Tr}[P\,dh^{\mathrm{X2C}}]\),
-not \(\mathrm{Tr}[P\,(dT+dV)]\). Two-electron integrals and the overlap
-Pulay term stay non-relativistic. The call returns `GradientResult`
+For RHF and UHF, `calc_forces(Frame&)` after `set_x2c(true)` runs the SCF and
+uses \(\mathrm{Tr}[P\,dh^{\mathrm{X2C}}]\) for the core derivative.
+In UHF, \(P=P_\alpha+P_\beta\). Exchange and the overlap Pulay term
+include contributions from each spin separately. Two-electron integrals
+stay non-relativistic. The call returns `GradientResult`
 (`forces` [eV/Å], `energy` [eV]) and writes the same numbers onto the
 Frame (`kAtom_fx/fy/fz`, `kEnergy`). `energy()` remains Hartree.
 `Hessian<RHF>::run` and `Hessian<UHF>::run` throw with X2C.

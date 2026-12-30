@@ -6,7 +6,7 @@ from itertools import pairwise
 
 import atomiverse as atv
 import numpy as np
-from catalog import HARTREE, Case, cases, paw_cutoff, pb_dielectric
+from catalog import HARTREE, Case, cases, cpcm_ks_basis, paw_cutoff, pb_dielectric
 from systems import System, silicon_cell, water
 
 
@@ -70,7 +70,9 @@ class Ladder(Case):
 ROWS = [
     Ladder("basis", _basis, ("ATV_BUILD_HF",)),
     Ladder("configurations", _configurations, ("ATV_BUILD_HF",)),
+    Ladder("cpcm-rks", lambda: cpcm_ks_basis(0), ("ATV_BUILD_HF",)),
     Ladder("cpcm-uhf", _cpcm_uhf, ("ATV_BUILD_HF",)),
+    Ladder("cpcm-uks", lambda: cpcm_ks_basis(1), ("ATV_BUILD_HF",)),
     Ladder("spin", _spin, ("ATV_BUILD_HF",)),
     Ladder("cutoff", _cutoff, ("ATV_BUILD_PW",)),
     Ladder("paw", paw_cutoff, ("ATV_BUILD_PW",)),

@@ -1,5 +1,5 @@
 /// @file cpu/scf/adc.h
-/// @brief ADC(2) / ADC(2)-x excitation energies (public API, result-only).
+/// @brief Neutral ADC(3), IP-ADC(2) and IP-ADC(3) on UHF and the ADC(2) family on RHF.
 ///
 /// User path: `ADC<RHF>{mf}.adc2` / `adc2x` / `ip_adc2` /
 /// `cvs_ip_adc2` / `ea_adc2` after `mf.calc_energy` (not a member of `RHF`). EE is
@@ -16,6 +16,8 @@
 ///   (vvvv / oovv / ovvo / oooo).
 #pragma once
 
+#include <optional>
+#include <string>
 #include <vector>
 
 namespace ATV::cpu::scf
@@ -34,7 +36,7 @@ struct ADC2Result
     double e_corr_mp2_ha = 0.0;
 };
 
-/// @brief Strict ADC(2) ionization potentials on a closed-shell RHF reference.
+/// @brief Strict ADC(2) ionization potentials on an RHF or UHF reference.
 struct IPADC2Result
 {
     /// @brief ADC(2) ionization potentials IP [eV], ascending.
@@ -122,6 +124,60 @@ class ADC
   private:
     [[nodiscard]] IPADC2Result solve_ip(int n_states, int n_core) const;
     const Method* mf_ = nullptr;
+};
+
+class UHF;
+
+/// @brief Spin-conserving neutral ADC(3) roots on a UHF determinant.
+struct ADC3Result
+{
+    std::vector<double> energy_ev;        ///< Signed excitation energies [eV], ascending.
+    std::vector<double> residual_norm_ha; ///< Norms of the full secular residuals [Ha].
+};
+
+/// @brief Unrestricted IP-ADC(3) spectrum, with one entry per root.
+struct UIPADC3Result
+{
+    /// @brief Ascending signed E(N−1) − E(N) [eV].
+    std::vector<double> energy_ev;
+    /// @brief Removed electron spin ("alpha" or "beta").
+    std::vector<std::string> removed_spin;
+    /// @brief Norm of each normalized eigenvector's residual [Ha].
+    std::vector<double> residual_norm_ha;
+};
+
+/// @brief All-electron neutral ADC(3), IP-ADC(2) and IP-ADC(3) on canonical UHF.
+template <>
+class ADC<UHF>
+{
+  public:
+    /// @brief Borrow a reference that must outlive this solver.
+    /// @param mf Real unrestricted Hartree–Fock method.
+    explicit ADC(const UHF& mf) : mf_(mf) {}
+    /// @brief Solve on the latest converged canonical determinant.
+    /// @param n_states Number of lowest roots, including negative and near-zero roots.
+    /// @return Energies [eV] and residual norms [Ha] in ascending energy order.
+    [[nodiscard]] ADC3Result solve(int n_states = 1) const;
+
+    /// @brief Solve both spin-removal sectors without freezing ground-state orbitals.
+    /// Requires direct Coulomb integrals without density fitting.
+    /// @param n_core Positive number of lowest occupied orbitals per spin, or
+    ///        std::nullopt to include all occupied orbitals of each spin.
+    /// @param n_states Number of lowest roots including satellites and multiplicities.
+    /// @return Ascending ionization energies [eV] and all-electron MP2 correlation [Ha].
+    /// @throws std::invalid_argument For incompatible references or out-of-range counts.
+    /// @throws std::runtime_error For absent or stale results or numerical failure.
+    [[nodiscard]] IPADC2Result cvs_ip_adc2(std::optional<int> n_core, int n_states = 1) const;
+
+    /// @brief Solve the non-Dyson IP-ADC(3) eigenproblem with all orbitals.
+    /// @param n_states Number of lowest roots across the two removal sectors.
+    /// @return Signed ionization energies [eV], spin labels and residuals [Ha].
+    /// @throws std::invalid_argument For invalid counts or incompatible references.
+    /// @throws std::runtime_error For stale or unconverged references or eigenvectors.
+    [[nodiscard]] UIPADC3Result ip_adc3(int n_states = 1) const;
+
+  private:
+    const UHF& mf_;
 };
 
 } // namespace ATV::cpu::scf
