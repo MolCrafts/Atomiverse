@@ -399,8 +399,10 @@ void Pcm::prepare(const std::vector<native::Shell>& shells, const xt::xtensor<do
     std::vector<RysPair> pairs;
     pairs.reserve(blocks.size() * (blocks.size() + 1) / 2);
     for (std::size_t i = 0; i < blocks.size(); ++i)
+    {
         for (std::size_t j = 0; j <= i; ++j)
             pairs.emplace_back(blocks[i], blocks[j], 0.0);
+    }
 
     const int nt = n_tesserae();
     // One contiguous column per surface charge for both BLAS contractions.
