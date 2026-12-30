@@ -568,6 +568,63 @@ forget specials when topology is present, bonded atoms clash through the
 nonbonded wall and the trajectory will explode. `cpu::DihedralFourier` holds the
 multi-term torsions of Amber and GAFF.
 
+### Helical torsions
+
+The Guo–Thirumalai potential (J. Mol. Biol. **263**, 323–343, 1996)
+distinguishes a chain from its mirror image. For each ordered quadruplet
+it adds
+
+$$
+E = A(1-\cos\phi) + B(1+\cos 3\phi) + C(1+\cos(\phi+\pi/4)).
+$$
+
+Use minimum-image bonds $b_1=r_2-r_1$, $b_2=r_3-r_2$ and $b_3=r_4-r_3$.
+The angle between $b_1\times b_2$ and $b_2\times b_3$ is negative when
+$(b_1\times b_2)\cdot b_3<0$. Reflection changes the energy by
+$E(\phi)-E(-\phi)=-\sqrt{2}\,C\sin\phi$. Reversing the four indices
+preserves the angle.
+
+Pass three equal-length sequences of finite energies in the run's units,
+indexed by the zero-based `dihedrals.type_id`. Use zeroes for unused types.
+The term adds no 1–4 pair interaction. The example crosses a periodic face
+and has $\phi=\pi/2$.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+xyz = np.array([[11.5, 6, 5], [11.5, 5, 5], [0.5, 5, 5], [0.5, 5, 6]])
+for axis, key in enumerate("xyz"):
+    atoms.insert(key, xyz[:, axis].copy())
+atoms.insert("mass", np.ones(4))
+atoms.insert("type_id", np.zeros(4, dtype=np.uint64))
+frame["atoms"] = atoms
+torsions = molpy.Block()
+for row, key in enumerate("ijkl"):
+    torsions.insert("atom" + key, np.array([row], dtype=np.uint32))
+torsions.insert("type_id", np.array([0], dtype=np.uint32))
+frame["dihedrals"] = torsions
+
+driver = atv.Evaluate(units="lj")
+driver.set_evaluator(atv.potentials.dihedral.Helix([0.73], [-0.28], [0.41]))
+driver.run(frame)
+print(frame.meta["energy_dihedral"])  # about 0.570086
+```
+
+Use the same `set_evaluator` call with `atv.md.MD`. Both local drivers
+skip undefined planes. They floor each bend sine at $10^{-3}$ when
+forming the torsion cosine. In the force projection the divisor
+$\sin\phi$ becomes positive $10^{-5}$ on **both** sides when
+$|\sin\phi|<10^{-5}$. The energy still uses the original angle. This
+regularization can change the energy gradient near planarity and gives
+zero force for the exactly planar right-angle bends in this example
+if the fourth atom is moved to $[0.5,6,5]$.
+
 ## Drive one atom type at constant velocity
 
 Use `atv.md.FixMove(vx, vy, vz, type_id)` to translate a group without

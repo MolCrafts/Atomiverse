@@ -1,3 +1,10 @@
+// atv_perf run --case component.dihedral.helix-cpu --size 36 --threads 1 --warmup 1
+// --steps 1 --repeats 1 --artifacts snapshots. Best of five alternating runs.
+// 46,656 beads, 42,768 torsions, density 0.8, unshifted LJ cutoff 2.5, skin 0.3,
+// unit special weights. AMD EPYC 9655, one active thread each, load 223–228.
+// Native 0.014462 s, Python Evaluate.run 0.026620 s, LAMMPS 22 Jul 2025 Update 4
+// run 0 pre yes post no 0.120058 s on the same snapshot after one warm-up.
+
 #include "../md/snapshot.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"

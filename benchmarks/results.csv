@@ -15,6 +15,7 @@ component.constraint.rattle,cpu,,,,,LAMMPS,,1.04,,2026-12-28
 component.constraint.rattle,cuda,,,,,LAMMPS,,11.49,,2026-12-28
 component.constraint.settle,cpu,,,,,LAMMPS,,1.41,,2026-12-28
 component.constraint.shake-nvt,cpu,,,,,LAMMPS,,0.74,,2026-12-26
+component.dihedral.helix,cpu,"46,656 beads, 42,768 torsions, one evaluation",1,AMD EPYC 9655 96-Core Processor,0.0144617,LAMMPS 22 Jul 2025 Update 4,0.120058,8.30,d3629a0b2,2026-12-30
 component.dihedral.multi-harmonic,cpu,"46,656 atoms",,,,LAMMPS 20250722,,1.55,,2026-12-27
 component.dihedral.table,cpu,"50,616 atoms",,,,LAMMPS,,1.36,,2026-12-28
 component.fix.aveforce,cpu,,,,,LAMMPS,,1.56,,2026-12-28

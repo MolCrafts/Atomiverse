@@ -18,7 +18,7 @@ _XYZ = np.array(
 _A = (0.73, -0.28, 0.41)
 _B = (-0.32, 0.57, -0.19)
 _ROWS = [[(1, 0, 0)], [(0, 1, 0)], [(0, 0, 1)], [_A], [(0, 0, 0)], [_A, _B], [_B, _A]]
-_CASES = [((xyz * [1, 1, sign]) % 12, rows) for sign in (1, -1) for rows in _ROWS for xyz in [_XYZ[: len(rows) + 3]]]
+_CASES = [((_XYZ[: len(rows) + 3] * [1, 1, sign]) % 12, rows) for sign in (1, -1) for rows in _ROWS]
 _CASES += [
     (np.array([(5.0, 6, 5), (5, 5, 5), (6, 5, 5), (6, 6, 5 + dz)]), [_A]) for dz in (0, 5e-6, -5e-6, 2e-5, -2e-5)
 ]
@@ -67,3 +67,25 @@ def test_run_matches_helix_pin(case, md):
         zero = expected == 0
         np.testing.assert_allclose(actual[zero], 0, atol=1e-12)
         np.testing.assert_allclose(actual[~zero], expected[~zero], rtol=1e-8, atol=0)
+
+
+def test_constructor_preserves_signed_coefficients():
+    term = atv.potentials.dihedral.Helix(A=[-1], B=[2], C=[-3])
+    assert (term.A, term.B, term.C) == ([-1], [2], [-3])
+    with pytest.raises(AttributeError):
+        term.A = [0]
+    with pytest.raises(ValueError, match="non-finite"):
+        atv.potentials.dihedral.Helix([1], [np.nan], [3])
+
+
+def test_run_superposes_harmonics_and_distinguishes_reflection():
+    def result(row, sign):
+        driver = atv.Evaluate(device="cpu", units="lj")
+        driver.set_evaluator(atv.potentials.dihedral.Helix(*([value] for value in row)))
+        xyz = np.array([[5.0, 6, 5], [5, 5, 5], [6, 5, 5], [6, 5, 5 + sign]])
+        return _evaluate(driver, xyz, np.arange(4), False)
+
+    positive = result(_A, 1)
+    components = [result(row, 1) for row in np.eye(3)]
+    np.testing.assert_allclose(positive, np.dot(_A, components), rtol=1e-12, atol=1e-12)
+    assert positive[0] - result(_A, -1)[0] == pytest.approx(-np.sqrt(2) * _A[2], abs=1e-12)
