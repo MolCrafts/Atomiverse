@@ -1010,6 +1010,7 @@ atv_unit_test(mpi/potentials/test_bond_harmonic.cpp REQUIRES MD NEIGHBOR POTENTI
 atv_unit_test(mpi/potentials/test_coul_long.cpp REQUIRES MD NEIGHBOR POTENTIALS RANKS 1 8)
 atv_unit_test(mpi/potentials/test_dihedral_multi_harmonic.cpp REQUIRES MD NEIGHBOR POTENTIALS RANKS 1 8)
 atv_unit_test(mpi/potentials/test_eam.cpp REQUIRES MOLPY NEIGHBOR POTENTIALS RANKS 2 4)
+atv_unit_test(mpi/potentials/test_improper_distance.cpp REQUIRES POTENTIALS RANKS 2)
 atv_unit_test(mpi/potentials/test_pair_lj_cut.cpp REQUIRES MD NEIGHBOR POTENTIALS RANKS 1 8)
 atv_unit_test(mpi/potentials/test_sw.cpp REQUIRES MOLPY NEIGHBOR POTENTIALS RANKS 2 4)
 atv_unit_test(mpi/record/test_profile_report.cpp RANKS 1 2)
