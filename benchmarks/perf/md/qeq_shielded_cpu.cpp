@@ -1,5 +1,9 @@
 /// @brief Neutral shielded charge updates in freely moving periodic water.
-// atv_perf run --case md.qeq-shielded-cpu --size 26 --steps 5 --threads 1 --repeats 5
+// atv_perf run --case md.qeq-shielded-cpu --size 26 --steps 5 --threads 1 --warmup 0 --repeats 1
+// 52,728 atoms, fresh inputs, setup included. Best of five alternating one-thread
+// runs after warm-up on AMD EPYC 9655. Native 8.627751 s, Python MD.run(frame, 5)
+// 7.527081 s, LAMMPS 22 Jul 2025 Update 4 run 5 with zero, nve and qeq/reaxff
+// (every step, 0 to 10 Å, tolerance 1e-12, maxiter 500) 23.115301 s.
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/fix_gravity.h"
 #include "atomiverse/cpu/dynamics/md.h"
