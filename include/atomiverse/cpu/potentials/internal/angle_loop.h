@@ -188,7 +188,7 @@ class AngleChunk
     }
 
     template <class T>
-    auto evaluate(auto type, T cosine, T r, T s, std::optional<double> endpoint_sine) const
+    [[nodiscard]] auto evaluate(auto type, T cosine, T r, T s, std::optional<double> endpoint_sine) const
     {
         constexpr bool gradient_requested = Force || Virial;
         if constexpr (coupled)
