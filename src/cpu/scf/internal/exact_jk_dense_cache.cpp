@@ -1,6 +1,7 @@
 // Compile the dense cache worker separately to preserve inlining in the
 // streamed and sparse cache workers.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 
@@ -168,10 +169,11 @@ void contract_dense(int n, int rank, int ranks, std::span<const double> eri, int
 
 // Accumulate just the (ab|cd) orientation for cd < ab. Interchanging
 // pairs gives the transpose of the same operation on P^T. For skew P
-// the second pass therefore costs only a subtraction. SIMD regrouping
+// the transposed contribution needs only a subtraction. SIMD regrouping
 // is covered by the literal exchange comparison at 2e-10 absolute.
+template <bool Skew>
 void oriented_exchange(int n, int rank, int ranks, std::span<const double> eri, std::span<const double> bounds,
-                       const double* p, double* k)
+                       const double* p, const double* pt, double* k, double* kt)
 {
     using V = xsimd::batch<double>;
     const auto np = static_cast<std::int64_t>(n) * (n + 1) / 2;
@@ -185,35 +187,60 @@ void oriented_exchange(int n, int rank, int ranks, std::span<const double> eri, 
         const int a = static_cast<int>((std::sqrt(8.0 * ab + 1) - 1) / 2);
         const int b = static_cast<int>(ab - static_cast<std::int64_t>(a) * (a + 1) / 2);
         const double* const row = eri.data() + ab * (ab + 1) / 2;
-        const auto update = [&](int i, int j) {
-            const double* const in = p + static_cast<std::ptrdiff_t>(j) * n;
-            double* const out = k + static_cast<std::ptrdiff_t>(i) * n;
+        // One pass through (ab|cd) feeds both bra orders and, unless
+        // P is skew, both P and P^T. Each output keeps its own d reduction.
+        const auto update = [&]<std::size_t N>(std::array<const double*, N> in, std::array<double*, N> out) {
             std::size_t cd = 0;
             for (int c = 0; c <= a; ++c)
             {
                 const int stop = c == a ? b : c;
                 int d = 0;
-                V sum(0.);
+                std::array<V, N> sum;
+                sum.fill(V(0.));
                 for (; d + V::size <= static_cast<std::size_t>(stop); d += V::size, cd += V::size)
                 {
                     const V v = V::load_unaligned(row + cd);
-                    sum += v * V::load_unaligned(in + d);
-                    (V::load_unaligned(out + d) + v * V(in[c])).store_unaligned(out + d);
+                    for (std::size_t t = 0; t < N; ++t)
+                    {
+                        sum[t] += v * V::load_unaligned(in[t] + d);
+                        (V::load_unaligned(out[t] + d) + v * V(in[t][c])).store_unaligned(out[t] + d);
+                    }
                 }
-                double value = xsimd::reduce_add(sum);
+                std::array<double, N> value;
+                for (std::size_t t = 0; t < N; ++t)
+                    value[t] = xsimd::reduce_add(sum[t]);
                 for (; d < stop; ++d, ++cd)
                 {
-                    value += row[cd] * in[d];
-                    out[d] += row[cd] * in[c];
+                    const double v = row[cd];
+                    for (std::size_t t = 0; t < N; ++t)
+                    {
+                        value[t] += v * in[t][d];
+                        out[t][d] += v * in[t][c];
+                    }
+                }
+                for (std::size_t t = 0; t < N; ++t)
+                {
+                    if (c != a)
+                        value[t] += row[cd] * in[t][c];
+                    out[t][c] += value[t];
                 }
                 if (c != a)
-                    value += row[cd++] * in[c];
-                out[c] += value;
+                    ++cd;
             }
         };
-        update(a, b);
-        if (a != b)
-            update(b, a);
+        const auto ia = static_cast<std::ptrdiff_t>(a) * n;
+        const auto ib = static_cast<std::ptrdiff_t>(b) * n;
+        if constexpr (Skew)
+        {
+            if (a == b)
+                update(std::array{p + ia}, std::array{k + ia});
+            else
+                update(std::array{p + ib, p + ia}, std::array{k + ia, k + ib});
+        }
+        else if (a == b)
+            update(std::array{p + ia, pt + ia}, std::array{k + ia, kt + ia});
+        else
+            update(std::array{p + ib, p + ia, pt + ib, pt + ia}, std::array{k + ia, k + ib, kt + ia, kt + ib});
     }
 }
 
@@ -235,11 +262,12 @@ void exchange_only(int n, int rank, int ranks, std::span<const double> eri, std:
             auto& out = ks[omp_get_thread_num()];
             std::vector<double> k(nn);
             std::vector<double> kt;
-            oriented_exchange(n, rank, ranks, eri, bounds, p.data(), k.data());
-            if (!skew)
+            if (skew)
+                oriented_exchange<true>(n, rank, ranks, eri, bounds, p.data(), nullptr, k.data(), nullptr);
+            else
             {
                 kt.resize(nn);
-                oriented_exchange(n, rank, ranks, eri, bounds, pt.data(), kt.data());
+                oriented_exchange<false>(n, rank, ranks, eri, bounds, p.data(), pt.data(), k.data(), kt.data());
             }
             for (std::size_t i = 0; i < nn; ++i)
             {
