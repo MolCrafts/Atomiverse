@@ -785,7 +785,7 @@ class MD:
         cell, ``ecut_ry`` and ``max_iter`` for the number of steps you
         actually want.
 
-        With ``potentials.pair.LJDipoleCut``, local MD keeps ``mux, muy, muz``
+        With ``potentials.pair.LJDipoleCut`` or ``potentials.pair.LJSFDipoleSF``, local MD keeps ``mux, muy, muz``
         fixed in the laboratory frame and writes ``tqx, tqy, tqz`` at each force evaluation.
 
         For implicit TIP4P water, register both ``potentials.pair.LJCutTip4pLong`` and
@@ -1072,6 +1072,7 @@ _MD_EVALUATORS = (
     _cpp.FixWallRegion,
     _cpp.PairCoulSoft,
     _cpp.PairLJDipoleCut,
+    _cpp.PairLJSFDipoleSF,
     _cpp.PairLJCutTip4pLong,
     _cpp.PairLJSoft,
     _cpp.PairLJPirani,
@@ -1082,6 +1083,7 @@ _MD_EVALUATORS = (
     _cpp.PimInducedDipole,
     _cpp.PairE3B,
     _cpp.StillingerWeber,
+    _cpp.DispersionD3,
     _cpp.ADP,
     _cpp.AGNI,
     _cpp.ReaxFFBonds,

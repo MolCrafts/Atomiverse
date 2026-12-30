@@ -67,5 +67,5 @@ void GbN2::build(const BuildContext& ctx)
     internal::ObcWalk::build(*this, "GbN2", ctx);
 }
 
-void GbN2::launch(const LaunchContext& ctx) { internal::ObcWalk::launch<true>(*this, ctx); }
+void GbN2::launch(const LaunchContext& ctx) { internal::ObcWalk::launch<internal::GbModel::Neck2>(*this, ctx); }
 } // namespace ATV::cpu
