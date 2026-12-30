@@ -318,7 +318,7 @@ For the def2-SVP Hessian norm in eV/Å², run
 or use `scf.uhf-hessian-svp-cpu` for the OH doublet beside two asymmetric waters.
 Alternate five calls with PySCF 2.15.1 using MINAO, damping 0.15, DIIS history 12
 from step 1, SCF thresholds 1e-11 and 1e-8, and response tolerance 1e-12.
-For both methods, time PySCF's Krylov solver on the stacked response vectors,
+Time PySCF's Krylov solver on the RHF response vectors,
 including residual refinement to the same tolerance. The unrefined UHF result
 violated translation invariance by 1.3e-5 Ha/Bohr².
 On four AMD EPYC 9655 threads, the best native and PySCF times for RHF
@@ -329,20 +329,21 @@ Python calls to `atv.scf.RHFHessian(ref).run(frame)` and the corresponding
 PySCF SCF and Hessian kernels gave best times of 67.9283 s and 72.0926 s
 for six waters (18 atoms) at one-minute loads of 121 to 204.
 
-For UHF, alternate fresh `atv.scf.UHFHessian(ref).run(frame)`, PySCF 2.15.1
-UHF and Hessian kernels, and one native sample per round. Use one warm-up
-round and the best of five measured rounds on four AMD EPYC 9655 threads
-with single-threaded BLAS. Include SCF and batched Krylov refinement to
-a residual norm of 1e-12 in each comparison.
+For UHF, set `OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1`
+for both programs. Alternate each native case with PySCF 2.15.1 UHF and
+Hessian kernels on an AMD EPYC 9655. After one warm-up pair, take the best
+of five. Include SCF and refine the PySCF Krylov solution until each coupled
+residual norm is at most 1e-12.
 
-- `atv_perf run --case scf.uhf-hessian-svp-cpu --size 2 --threads 4 --warmup 0 --repeats 1 --json -`
-  uses the def2-SVP settings above (8 atoms). Native, Python and PySCF took
-  1.41335 s, 2.24248 s and 11.7935 s at one-minute loads of 93 to 214.
-- `atv_perf run --case scf.uhf-hessian-sto3g-cpu --size 10 --threads 4 --warmup 0 --repeats 1 --json -`
+- `atv_perf run --case scf.uhf-hessian-svp-cpu --size 2 --warmup 0 --repeats 1 --json -`
+  uses the def2-SVP settings above (8 atoms). Refine each right-hand side
+  separately because the shared Krylov subspace became singular.
+  Atomiverse took 2.06065 s and PySCF 12.5506 s at one-minute loads of 109 to 228.
+- `atv_perf run --case scf.uhf-hessian-sto3g-cpu --size 10 --warmup 0 --repeats 1 --json -`
   adds ten waters around OH (32 atoms). Use Cartesian STO-3G, MINAO,
   DIIS history 8 from step 1, zero damping, SCF thresholds of 1e-12 Ha
-  and 1e-10, and at most 200 cycles. Native, Python and PySCF took
-  9.55478 s, 11.4006 s and 64.1876 s at one-minute loads of 39 to 187.
+  and 1e-10, at most 200 cycles and batched response refinement.
+  Atomiverse took 11.6182 s and PySCF 74.2147 s at one-minute loads of 142 to 373.
 
 For `scf.gcp`, time Python `Evaluate.run(frame)` with `GCP.Method.HF3c`
 and `NeighborList(60, 0.3)` in electron units on an isolated 180 × 180
