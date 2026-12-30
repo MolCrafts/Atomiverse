@@ -134,8 +134,10 @@ TEST(IPEA, CalcEnergyMatchesMethaneRedox)
     // Both vertical gaps subtract the 4.84550412446845 eV calibration once.
     auto frame = qm::make_ch4();
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+    {
         for (int i = 1; i < frame.nlocal(); ++i)
             frame.span(key)[i] = std::copysign(0.629118, frame.span(key)[i]);
+    }
     IPEA neutral;
     neutral.set_compute_vip(true);
     neutral.set_compute_vea(true);
