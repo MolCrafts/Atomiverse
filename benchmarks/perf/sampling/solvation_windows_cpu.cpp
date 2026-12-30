@@ -76,9 +76,13 @@ ATV_PERF_CASE(s, {"sampling.solvation-windows-cpu",
     s.warmup(sample);
     s.measure(frames.size(), "snapshot", sample);
     for (std::size_t i = 0; i < snapshots; ++i)
+    {
         for (std::size_t k = 0; k < targets.size(); ++k)
+        {
             s.metric("energy_" + std::to_string(i) + "_" + std::to_string(k), energy[i * targets.size() + k],
                      "kcal/mol");
+        }
+    }
     s.check_invariant("snapshot_count", static_cast<double>(frames.size()) - 24, 0, "snapshot",
                       "Two distinct snapshots for each of twelve source states");
     s.check_invariant("decoupled", decoupled, 0, "kcal/mol", "Zero cross energy when both couplings vanish");
