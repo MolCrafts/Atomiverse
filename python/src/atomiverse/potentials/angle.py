@@ -19,6 +19,7 @@ CosineSquared = _cpp.AngleCosineSquared
 Charmm = _cpp.AngleCharmm
 Fourier = _cpp.AngleFourier
 MM3 = _cpp.AngleMM3
+NanotubeBend = _cpp.AngleNanotubeBend
 SDK = _cpp.AngleSDK
 Table = _cpp.AngleTable
 WormLikeChain = _cpp.AngleWormLikeChain
@@ -32,6 +33,7 @@ __all__ = [
     "CosineSquared",
     "Fourier",
     "Harmonic",
+    "NanotubeBend",
     "Table",
     "WormLikeChain",
 ]

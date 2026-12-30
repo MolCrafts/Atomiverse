@@ -14,6 +14,7 @@
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
 #include "atomiverse/cpu/potentials/angle_mm3.h"
 #include "atomiverse/cpu/potentials/angle_mwlc.h"
+#include "atomiverse/cpu/potentials/angle_nanotube_bend.h"
 #include "atomiverse/cpu/potentials/angle_sdk.h"
 #include "atomiverse/cpu/potentials/angle_table.h"
 #include "atomiverse/cpu/potentials/aspherical_ion.h"

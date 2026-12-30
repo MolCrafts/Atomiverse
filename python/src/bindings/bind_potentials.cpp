@@ -1788,6 +1788,16 @@ void bind_list_and_angles(nb::module_& m)
                      "Copy of the coefficients by raw type (energy/rad², half factor included).")
         .def_prop_ro("theta0", &cpu::AngleMM3::theta0, "Copy of the equilibrium angles by raw type (rad).");
 
+    using Bend = cpu::AngleNanotubeBend;
+    auto bend = nb::class_<Bend, cpu::Component>(
+        m, "AngleNanotubeBend",
+        "Nanotube bending about a straight chain. Per zero-based type supply (n,m,L,Mode) "
+        "in physical run lengths, harmonic H, or (H,B,beta) in run energy and radians. "
+        "At and beyond beta the moment is B. Forces use a sine floor of 0.001.");
+    nb::enum_<Bend::Mode>(bend, "Mode").value("harmonic", Bend::Mode::harmonic).value("buckling", Bend::Mode::buckling);
+    bend.def(nb::init<std::vector<Bend::Row>>(), nb::arg("rows"))
+        .def_prop_ro("rows", &Bend::rows, "Copy of the input coefficient rows.");
+
     nb::class_<cpu::AngleTable, cpu::Component>(m, "AngleTable",
                                                 "Tabulated bending for local Evaluate and MD. Supply one row per "
                                                 "zero-based angle type, from 0 to 180 degrees, energy in run units "
