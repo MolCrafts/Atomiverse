@@ -377,8 +377,10 @@ bottom. Supply at least one finite bound. Two bounds must satisfy
 `k` in run energy per squared CV unit. Distance uses run length, angle
 and signed dihedral use radians, and fitted RMSD uses Å. The read-only
 properties `k`, `lower` and `upper` describe the restraint. Both bounds
-equal the center for a point, reduced modulo 2π in periodic mode. Only
-a dihedral point accepts `periodic=True`. Interval and single-wall bounds
+equal the center for a point, reduced modulo 2π in periodic mode.
+Read `center` only for a point. For an interval or wall, it raises
+`ValueError` in Python and `std::domain_error` in C++.
+Coordination requires a point. Only a dihedral point accepts `periodic=True`. Interval and single-wall bounds
 always compare directly with the signed torsion. In C++, pass `std::nullopt`
 for an absent bound and a `bool` for the periodic flag. A numeric fourth
 argument specifies an upper bound.
@@ -407,6 +409,40 @@ a run for the updated energy and slope in energy per CV unit.
 See the [distance example](../tutorial/sampling.md#estimate-a-density-with-fixed-width-opes)
 for normalization, the deposition clock and continuation.
 Use `md.set_evaluator(bias)` in Python or `md.set_evaluator_ref(bias)` in C++.
+
+## Coordination windows
+
+`atv.bias.CoordinationCV(switch_distance, cutoff)` defines a dimensionless
+contact count for `atv.bias.HarmonicBias(cv, k, center)`. The read-only
+distances use run length units with \(0\le a<b\). A distinct pair contributes
+one through \(a\), zero from \(b\) and \(1-10t^3+15t^4-6t^5\) between them,
+where \(t=(r-a)/(b-a)\) uses the nearest image distance.
+
+Supply nonnegative integer (`numpy.uint64` through $2^{31}-1$) `atoms.group_mask` values. Bits of value 1 and
+2 select two nonempty groups, 3 selects both and 0 neither. Higher bits are
+ignored. Overlap counts an unordered pair once. Use one rank with a registered
+neighbor list whose cutoff reaches \(b\) independently of its skin.
+Give a finite dimensionless center and finite positive `k` in run energy units.
+Inspect the read-only properties `window.cv.switch_distance`, `window.cv.cutoff`,
+`window.k` and `window.center` even if you constructed the window with a temporary switch.
+Read the count with `last_cv()` and the window energy with `last_bias_energy()`.
+
+In C++, supply one integer per atom in `kAtomGroupMask` with the `kColMigrate`
+flag so the mask follows atoms during sorting. Pass the switch by value to
+the window. The const getters are `cv()`, `k()` and `center()`.
+
+```cpp
+ATV::cpu::bias::CoordinationCV contacts{2.5, 7.5};
+ATV::cpu::bias::HarmonicBias window{contacts, 2.5, 1.25};
+const auto* cv = std::get<const ATV::cpu::bias::CoordinationCV*>(window.cv());
+ATV::cpu::Evaluate driver;
+driver.set_units("real");
+driver.set_neighbor(ATV::cpu::NeighborList<>{cv->cutoff(), 0.6});
+driver.set_evaluator_ref(window);
+```
+
+See the [complete Python example](../tutorial/sampling.md#restrain-a-smooth-contact-count)
+for Frame construction, evaluation and integration with Velocity Verlet.
 
 ## Joint metadynamics
 

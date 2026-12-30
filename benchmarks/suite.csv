@@ -330,3 +330,4 @@ scf.casci-gradient,post-hf/casci-analytic-gradient,PySCF,--size 86 --variant cas
 component.pair.lj-sf-dipole-sf,force-fields/force-shifted-point-dipoles-with-lennard-jones-sites,LAMMPS,--size 36 --steps 10 --threads 1
 md.bond-table-spline,force-fields/tabulated-bond,LAMMPS,--size 37 --steps 20 --threads 1
 minimize.constrained-angle,optimization/constrained-opt,Closed form,--size 16666 --threads 1 --warmup 1 --repeats 5
+sampling.coordination-cv,sampling/umbrella-smooth-coordination-number,OpenMM,--threads 1 --warmup 1 --repeats 5

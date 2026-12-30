@@ -657,6 +657,7 @@ if(ATV_BUILD_PATH)
         $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/bias/abf.cpp>
         src/cpu/bias/distance_cv.cpp
         src/cpu/bias/angle_cv.cpp
+        src/cpu/bias/coordination_cv.cpp
         src/cpu/bias/dihedral_cv.cpp
         src/cpu/bias/rmsd_cv.cpp
         src/cpu/bias/harmonic_bias.cpp

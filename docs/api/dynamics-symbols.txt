@@ -11,6 +11,7 @@
 ::: ATV::cpu::bias::ABF
 ::: ATV::cpu::AsphericalIon
 ::: ATV::cpu::bias::AngleCV
+::: ATV::cpu::bias::CoordinationCV
 ::: ATV::cpu::bias::DihedralCV
 ::: ATV::cpu::bias::DistanceCV
 ::: ATV::cpu::bias::HarmonicBias

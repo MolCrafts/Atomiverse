@@ -2320,6 +2320,11 @@ METHODS = [
     Method("triclinic-stress-target", lambda: rigid_waters(side=2), _cell_pressure((100, -50, 20, None, 35, -70)), frozenset({SYMMETRY}), ("ATV_BUILD_MINIMIZER",)),
     Method("phonon-harmonic-thermodynamics", lambda: argon(1), energy_only(_phonon_free_energy), frozenset({SIZE}), ("ATV_BUILD_VIB",)),
     Method("fixed-axes", chain, _relax_free_axes, frozenset({FORCE}), ("ATV_BUILD_MINIMIZER",)),
+    Method("coordination-cv", lambda: System(
+        np.full(4, 18), np.array([[1.25, 5., 5.], [27.5, 6.25, 6.875], [3.75, 8.125, 6.25], [26.25, 7.5, 3.75]]),
+        cell=30 * np.eye(3), units="metal", columns={"group_mask": np.array([1, 3, 3, 2], dtype=np.uint64)},
+    ), classical(7.5, lambda: atv.bias.HarmonicBias(atv.bias.CoordinationCV(2.5, 7.5), 2.5, 1.25)),
+        frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PATH", "ATV_BUILD_EVALUATE", *_PAIRS)),
     Method("dimer", lambda: System(
         np.array([1, 1]), np.array([[0., 0., 0.], [1., 0., 0.]]),
         units="metal", topology={"bonds": np.array([[0, 1]])},

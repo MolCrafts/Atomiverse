@@ -33,6 +33,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Umbrella (Distance / Angle) | ✓ | ✓ | `HarmonicBias` with periodic OpenMM energy, force and virial pins |
+| Umbrella (smooth coordination number) | ✓ | ○ | [evidence](../../python/tests/test_coordination_cv.py) |
 | Python harmonic windows (distance, angle and signed torsion) | ✓ | ○ | Tag-based Evaluate and MD with OpenMM pins. |
 | Python harmonic window for aligned RMSD | ✓ | ○ | Tagged reference Frame in Evaluate and MD. OpenMM pins. |
 | Umbrella (Dihedral) | ✓ | ✓ | `HarmonicBias` with signed OpenMM torsion pins including planar and branch-cut cases and analytic force and virial pins for optional periodic differences on CPU. [evidence](../../python/tests/test_bias.py) |

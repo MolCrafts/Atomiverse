@@ -320,3 +320,4 @@ scf.casci-gradient,post-hf/casci-analytic-gradient
 potentials.lj-sf-dipole-sf,force-fields/force-shifted-point-dipoles-with-lennard-jones-sites
 potentials.bond-table-spline,force-fields/tabulated-bond
 minimizer.constrained-angle,optimization/constrained-opt
+path.coordination-cv,sampling/umbrella-smooth-coordination-number
