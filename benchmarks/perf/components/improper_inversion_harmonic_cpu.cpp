@@ -19,8 +19,8 @@ using namespace atv_perf;
 // Time only the mounted inversion term on the frozen melt. For the same energy, forces
 // and virial, call inversion/harmonic compute(1,1) after run 0 with comm_modify cutoff 4.
 // Best of five alternating samples on one AMD EPYC 9655 thread, LAMMPS 22 Jul 2025 Update 4.
-// 100 inversion calls took 0.293041 s here and 0.558602 s in LAMMPS. Separately, five Python
-// Evaluate.run calls took 0.141591 s and five LAMMPS run 0 pre yes post no calls took 0.460800 s.
+// 100 inversion calls took 0.107166 s here and 0.694572 s in LAMMPS. Separately, five Python
+// Evaluate.run calls took 0.112918 s and five LAMMPS run 0 pre yes post no calls took 0.412045 s.
 ATV_PERF_CASE(s, {"component.improper.inversion-harmonic-cpu",
                   Backend::cpu,
                   Scope::kernel,
