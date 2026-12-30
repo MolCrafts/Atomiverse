@@ -495,9 +495,33 @@ PhononDispersionResult PhononDispersion::compute(const xt::xtensor<double, 2>& h
     if (fold)
         averaged = average_cell_origins(hessian_sc, n_unit, na, nb, nc);
     FourierSum sum{fold ? averaged : hessian_sc, unit, na, nb, nc, {}};
+    // Real force constants give D(-q) = conj(D(q)), so conjugating a whole
+    // eigenbasis preserves even degenerate subspaces. Solve once per exact
+    // pair and keep only its output index. Nearby q points remain distinct.
+    std::map<QPoint, std::size_t> solved;
     for (std::size_t iq = 0; iq < count; ++iq)
     {
-        auto D = dynamical_matrix_q(sum.at(out.qfrac[iq]), mass);
+        const auto& q = out.qfrac[iq];
+        const QPoint opposite{-q[0], -q[1], -q[2]};
+        const auto [it, first] = solved.try_emplace(std::min(q, opposite), iq);
+        if (!first)
+        {
+            const auto source = it->second;
+            out.frequencies_cm.push_back(out.frequencies_cm[source]);
+            if (with_modes)
+            {
+                const bool reverse = q != out.qfrac[source];
+                const auto size = static_cast<std::size_t>(out.n_branches) * out.n_branches;
+                for (auto* data : {out.dynamical_matrices->data(), out.polarizations->data()})
+                {
+                    const auto* begin = data + source * size;
+                    std::transform(begin, begin + size, data + iq * size,
+                                   [reverse](auto z) { return reverse ? std::conj(z) : z; });
+                }
+            }
+            continue;
+        }
+        auto D = dynamical_matrix_q(sum.at(q), mass);
         std::vector<double> values;
         if (with_modes)
         {

@@ -423,7 +423,8 @@ TEST(PhononDispersion, ComputeResolvesComplexModesAndDegenerateSubspaces)
         h(i, j) = h(j, i) = -spring;
     }
     PhononDispersion path;
-    path.set_qfrac({{0.25, 0, 0}, {-0.25, 0, 0}, {0.375, 0, 0}, {-0.375, 0, 0}});
+    // Revisit the first pair in reverse order after an interpolated pair.
+    path.set_qfrac({{0.25, 0, 0}, {-0.25, 0, 0}, {-0.375, 0, 0}, {0.375, 0, 0}, {-0.25, 0, 0}, {0.25, 0, 0}});
     const auto plain = path.compute(h, unit, 4, 1, 1);
     EXPECT_FALSE(plain.dynamical_matrices);
     EXPECT_FALSE(plain.polarizations);
@@ -432,11 +433,11 @@ TEST(PhononDispersion, ComputeResolvesComplexModesAndDegenerateSubspaces)
     ASSERT_TRUE(modes.polarizations);
     const auto& D = *modes.dynamical_matrices;
     const auto& V = *modes.polarizations;
-    const std::array<std::size_t, 3> shape{4, 6, 6};
+    const std::array<std::size_t, 3> shape{path.qfrac().size(), 6, 6};
     ASSERT_EQ(D.shape(), shape);
     ASSERT_EQ(V.shape(), shape);
 
-    for (std::size_t q = 0; q < 4; ++q)
+    for (std::size_t q = 0; q < path.qfrac().size(); ++q)
     {
         const auto& w = modes.frequencies_cm.at(q);
         ASSERT_EQ(w.size(), 6u);
