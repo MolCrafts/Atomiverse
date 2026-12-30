@@ -48,8 +48,10 @@ TEST(Mp2Pack, Gmp2EnergyMatchesNoncollinearAndLinearHydrogenTrimers)
 
     // The linear case also has independent UHF(2,1) alpha and beta orbitals.
     // PySCF 2.15.1 mp.UMP2.kernel(with_t2=False) gives the same collinear limit.
-    xt::xtensor<double, 2> alpha, beta;
-    RealVector ea, eb;
+    xt::xtensor<double, 2> alpha;
+    xt::xtensor<double, 2> beta;
+    RealVector ea;
+    RealVector eb;
     read_orbitals(alpha, ea);
     read_orbitals(beta, eb);
     const SlaterDeterminant uhf(alpha, ea, {1, 1, 0}, 2, beta, eb, {1, 0, 0}, 1);
