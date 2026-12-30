@@ -95,9 +95,8 @@ ATV_PERF_CASE(
     {
         double sum = 0;
         for (int i = 0; i < n; ++i)
-        {
             sum += frame.span(key)[i];
-            s.check_invariant(key.key, sum / n, 1e-10, "eV/Å", "Zero net force per atom");
-        }
+        s.check_invariant(key.key, sum / n, 1e-10, "eV/Å", "Zero net force per atom");
     }
+}
 } // namespace
