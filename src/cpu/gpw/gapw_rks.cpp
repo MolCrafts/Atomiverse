@@ -93,8 +93,8 @@ class RestrictedLoop final : public cpu::Driver<Phase>
                     // Under-relax large displacements. In a nearly dependent
                     // basis suppress cancellation noise in the AO backtransform
                     // once the change is below the roundoff amplified by S^-1.
-                    const double floor = std::numeric_limits<double>::epsilon() * nb / orth.s_min;
-                    const double fraction = change > 0.05 ? 0.5 : (change < floor ? 0.125 : 1.);
+                    const double floor = std::numeric_limits<double>::epsilon() / orth.s_min;
+                    const double fraction = change > 0.05 ? 0.5 : (change < floor ? 0.0625 : 1.);
                     if (fraction < 1.)
                     {
                         next = p + fraction * (next - p);

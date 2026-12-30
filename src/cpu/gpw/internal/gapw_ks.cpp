@@ -383,8 +383,9 @@ double GapwKs::evaluate(const linalg::RealMatrix& density, linalg::RealMatrix& h
 {
     const int nb = static_cast<int>(density.shape(0));
     const auto& fine = grids.levels.front();
-    const auto rho = multigrid_collocate_rho(grids, products, nb, to_rows(density), eps);
-    population = std::accumulate(rho.begin(), rho.end(), 0.) * fine.weight();
+    auto rho = multigrid_collocate_rho(grids, products, nb, to_rows(density), eps);
+    double smooth_charge = std::inner_product(overlap_matrix.begin(), overlap_matrix.end(), density.begin(), 0.);
+    population = 0;
     double energy = nuclear + std::inner_product(core.begin(), core.end(), density.begin(), 0.);
     std::vector<double> q(modes * centers.size());
     std::vector<double> dual(q.size());
@@ -397,8 +398,24 @@ double GapwKs::evaluate(const linalg::RealMatrix& density, linalg::RealMatrix& h
     {
         const auto& c = site.center;
         population += c.hard - c.soft;
+        smooth_charge -= c.monopole;
         energy += c.e_h + c.e_z - c.e_s - c.e_0 + site.exc;
     }
+    // The finite dual expansion loses a small amount of charge in the
+    // overlap of neighboring orbital tails. Impose the exact G=0 sum
+    // rule before Poisson and PBE, keeping the shape of the smooth density.
+    // The empty starting density only generates the bare nuclear field.
+    const double integral = std::accumulate(rho.begin(), rho.end(), 0.) * fine.weight();
+    const double scale = integral == 0. && smooth_charge == 0. ? 1. : smooth_charge / integral;
+    if (!std::isfinite(scale) || scale <= 0.)
+    {
+        throw std::runtime_error("Unresolved GAPW smooth charge");
+    }
+    for (double& v : rho)
+    {
+        v *= scale;
+    }
+    population += std::accumulate(rho.begin(), rho.end(), 0.) * fine.weight();
     // The signed compensation already includes the nuclei.
     auto total = rho;
     for (std::size_t i = 0; i < compensation.gidx.size(); ++i)
@@ -419,17 +436,28 @@ double GapwKs::evaluate(const linalg::RealMatrix& density, linalg::RealMatrix& h
     }
     const double exc = add_smooth_xc(fine, rho, grid.v_r);
     energy += grid.e_hartree + exc;
+    // For n=a*r, a=(Tr(PS)-sum M_0)/integral(r), the first variation is
+    // a <v-mean, dr> + mean (Tr(S dP)-sum dM_0), mean=<v,n>/integral(n).
+    const double mean =
+        smooth_charge == 0.
+            ? 0.
+            : fine.weight() * std::inner_product(rho.begin(), rho.end(), grid.v_r.begin(), 0.) / smooth_charge;
+    for (auto& v : grid.v_r)
+    {
+        v = scale * (v - mean);
+    }
     const auto smooth = multigrid_integrate_veff(grids, products, nb, grid.v_r, eps);
     hamiltonian = core;
     for (int i = 0; i < nb; ++i)
     {
         for (int j = 0; j < nb; ++j)
         {
-            hamiltonian(i, j) += smooth[i * nb + j];
+            hamiltonian(i, j) += smooth[i * nb + j] + mean * overlap_matrix(i, j);
         }
     }
     for (std::size_t i = 0; i < centers.size(); ++i)
     {
+        dual[modes * i] -= mean / std::sqrt(4 * std::numbers::pi);
         centers[i].integrate(std::span(dual).subspan(modes * i, modes), hamiltonian);
     }
     // The density varies in the symmetric subspace. The derivative

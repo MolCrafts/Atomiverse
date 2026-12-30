@@ -767,3 +767,13 @@ each compensation profile. The transpose projections then return the
 local operators to the orbital basis. DIIS uses the commutator in the
 orthogonal basis. Energy change, commutator and density change must
 all fall below `tol` in atomic units.
+
+Finite projector support introduces a small monopole error when neighboring
+orbital tails overlap. The smooth density $r$ is normalized before both
+Poisson and PBE to conserve the analytic charge. With $Q$ the sum of the
+local electronic monopoles, the scale is
+$a=(\mathrm{Tr}(PS)-Q)/\int r$. The derivative uses
+$a(v-\bar v)$ on the smooth grid and adds
+$\bar v[\mathrm{Tr}(S\,dP)-dQ]$, where $\bar v=\int rv/\int r$.
+Thus `electrons_grid` integrates the normalized grid plus the numerical
+radial populations. It checks quadrature accuracy after normalization.
