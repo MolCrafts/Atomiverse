@@ -880,11 +880,6 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             if (warm && converge_trial && worst > kPoorWarmStart2)
                 break;
         }
-        if (warm && !converge_trial && idavid == 0 && worst <= kPoorWarmStart2 && max_iter_ > 1)
-        {
-            reseed = !predict_orbitals_(ws, kinetic);
-            break;
-        }
         // Only a density predictor may stop on progress in the occupied
         // block. Acceptance still requires independent seeds and the
         // worst-band test above, including every virtual band.
@@ -894,6 +889,14 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             if (idavid == 0)
             {
                 initial_block2 = block2;
+                // Smeared fillings are recomputed after each prediction.
+                // Fixed shells need a variational step throughout the
+                // tighter density schedule, even on intermediate sweeps.
+                if (!occupations.empty() && worst <= kPoorWarmStart2 && max_iter_ > 1)
+                {
+                    reseed = !predict_orbitals_(ws, kinetic);
+                    break;
+                }
             }
             else if (block2 < initial_block2)
             {
