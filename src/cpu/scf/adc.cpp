@@ -1110,6 +1110,35 @@ xt::xtensor<double, 4> charged_integrals(const internal::IntegralView& pack, con
                            : internal::ao2mo_block(pack.eri_working(), C, C, cv, co);
 }
 
+// Below the first pole the doubles contribution is a Gram matrix
+// of (D-x)^(-1/2) S B. Accumulate one triangle in panels so the
+// weighted rows need only O(c) scratch instead of another n by c copy.
+void subtract_ip_gram(xt::xtensor<double, 2>& h, const xt::xtensor<double, 2>& coupling,
+                      const std::vector<double>& diagonal, double x, xt::xtensor<double, 2>& scaled)
+{
+    const int n = static_cast<int>(coupling.shape(0));
+    const int c = static_cast<int>(coupling.shape(1));
+    const int panel = static_cast<int>(scaled.shape(0));
+    for (int first = 0; first < n;)
+    {
+        const int rows = std::min(panel, n - first);
+        for (int r = 0; r < rows; ++r)
+        {
+            const double weight = 1 / std::sqrt(diagonal[first + r] - x);
+            for (int i = 0; i < c; ++i)
+                scaled(r, i) = weight * coupling(first + r, i);
+        }
+        linalg::internal::syrk_lower('N', c, rows, -1, scaled.data(), c, 1, h.data(), c);
+        first += rows;
+    }
+    // BLAS wrote the upper triangle of the row-major matrix.
+    for (int i = 0; i < c; ++i)
+    {
+        for (int j = 0; j < i; ++j)
+            h(i, j) = h(j, i);
+    }
+}
+
 std::vector<double> ip_eigenpairs(ATV::scf::internal::IpAdcSpace space, const xt::xtensor<double, 2>& mij,
                                   const xt::xtensor<double, 4>& ovoo, const RealVector& eps, int count,
                                   internal::IpAdcVectors* vectors)
@@ -1158,31 +1187,10 @@ std::vector<double> ip_eigenpairs(ATV::scf::internal::IpAdcSpace space, const xt
     const double upper = pole - 1e-5 * std::max(1.0, std::abs(pole));
     if (upper <= 0)
         return dense();
-    // Below the first pole the doubles contribution is a Gram matrix
-    // of (D-x)^(-1/2) S B. Accumulate one triangle in panels so the
-    // weighted rows need only O(c) scratch instead of another n by c copy.
-    const int panel = std::min(n, 256);
-    xt::xtensor<double, 2> scaled = xt::empty<double>({panel, c});
+    xt::xtensor<double, 2> scaled = xt::empty<double>({std::min(n, 256), c});
     const auto schur = [&](double x) {
         xt::xtensor<double, 2> h = -mij;
-        for (int first = 0; first < n;)
-        {
-            const int rows = std::min(panel, n - first);
-            for (int r = 0; r < rows; ++r)
-            {
-                const double weight = 1 / std::sqrt(diagonal[first + r] - x);
-                for (int i = 0; i < c; ++i)
-                    scaled(r, i) = weight * coupling(first + r, i);
-            }
-            linalg::internal::syrk_lower('N', c, rows, -1, scaled.data(), c, 1, h.data(), c);
-            first += rows;
-        }
-        // BLAS wrote the upper triangle of the row-major matrix.
-        for (int i = 0; i < c; ++i)
-        {
-            for (int j = 0; j < i; ++j)
-                h(i, j) = h(j, i);
-        }
+        subtract_ip_gram(h, coupling, diagonal, x, scaled);
         return h;
     };
     if (xt::linalg::eigvalsh(schur(0))(0) < 0 || xt::linalg::eigvalsh(schur(upper))(count - 1) >= upper)
