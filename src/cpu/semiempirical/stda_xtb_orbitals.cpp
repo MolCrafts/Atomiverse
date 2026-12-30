@@ -24,11 +24,13 @@ using linalg::internal::gemm;
 // Differentiate S_ss and T_ss = rho (3 - 2 rho R²) S_ss with respect to
 // either centre for each p factor. In the position moment, each p factor
 // along the measured axis contributes one Gaussian variance 1/(2 sum).
-Moment integrals(const Shell& a, int i, const Point& ra, const Shell& b, int j, const Point& rb)
+// Contract each primitive pair into the entire s/p block with one
+// Gaussian prefactor. Each component keeps the primitive summation order.
+MomentBlock integrals(const Shell& a, const Point& ra, const Shell& b, const Point& rb, bool position)
 {
     const Point r{ra[0] - rb[0], ra[1] - rb[1], ra[2] - rb[2]};
     const double r2 = std::inner_product(r.begin(), r.end(), r.begin(), 0.);
-    Moment out;
+    MomentBlock out{};
     for (const auto& p : a.prim)
     {
         for (const auto& q : b.prim)
@@ -37,17 +39,33 @@ Moment integrals(const Shell& a, int i, const Point& ra, const Shell& b, int j, 
             const double rho = p.a * q.a * inv;
             const double axis = std::sqrt(basis::kPi * inv);
             const double ss = p.c * q.c * axis * axis * axis * std::exp(-rho * r2);
-            const double u = i < 0 ? 1. : -q.a * inv * r[i];
-            const double v = j < 0 ? 1. : p.a * inv * r[j];
-            const double variance = i >= 0 && i == j ? .5 * inv : 0.;
-            const double s = ss * (u * v + variance);
-            out.overlap += s;
-            out.kinetic += rho * ((3 - 2 * rho * r2) * s +
-                                  2 * ss * ((static_cast<int>(i >= 0) + static_cast<int>(j >= 0)) * u * v + variance));
-            for (int d = 0; d < 3; ++d)
+            if (ss == 0.)
+                continue;
+            const double pa = p.a * inv;
+            const double pb = -q.a * inv;
+            const double kinetic = 3 - 2 * rho * r2;
+            const Point u = a.l ? Point{pb * r[0], pb * r[1], pb * r[2]} : Point{1.};
+            const Point v = b.l ? Point{pa * r[0], pa * r[1], pa * r[2]} : Point{1.};
+            for (int i = 0; i < a.nao; ++i)
             {
-                out.position[d] +=
-                    (rb[d] + p.a * inv * r[d]) * s + .5 * inv * ss * ((d == i ? v : 0) + (d == j ? u : 0));
+                for (int j = 0; j < b.nao; ++j)
+                {
+                    const double variance = a.l == 1 && b.l == 1 && i == j ? .5 * inv : 0.;
+                    // Round the offset product before adding the variance as in the scalar
+                    // overlap. Fusing this sum perturbs the ill-conditioned diffuse basis.
+                    const double product = std::fma(u[i], v[j], 0.);
+                    const double s = ss * (product + variance);
+                    auto& m = out[i][j];
+                    m.overlap += s;
+                    m.kinetic += rho * (kinetic * s + 2 * ss * ((a.l + b.l) * u[i] * v[j] + variance));
+                    if (!position)
+                        continue;
+                    for (int d = 0; d < 3; ++d)
+                    {
+                        const double shift = (a.l == 1 && d == i ? v[j] : 0.) + (b.l == 1 && d == j ? u[i] : 0.);
+                        m.position[d] += (rb[d] + pa * r[d]) * s + .5 * inv * ss * shift;
+                    }
+                }
             }
         }
     }
@@ -106,15 +124,14 @@ void append_shells(int atom, int index, double cn, bool extended, std::vector<Sh
         sh.h = onsite(e[sh.valence ? k : diffuse] + split, cn, extended);
         basis::fill_shell_prims(sh, fit, k, k == 2 ? &shells[first] : nullptr);
         // Concentric p projection includes the variance that is absent for s.
-        const int axis = sh.l - 1;
         if (k == 3 && !hydrogen)
         {
             const auto& valence = shells[first + 1];
-            const double projection = integrals(sh, axis, {}, valence, axis, {}).overlap;
+            const double projection = integrals(sh, {}, valence, {}, false)[0][0].overlap;
             for (const auto& p : valence.prim)
                 sh.prim.push_back({p.a, -projection * p.c});
         }
-        const double norm = std::sqrt(integrals(sh, axis, {}, sh, axis, {}).overlap);
+        const double norm = std::sqrt(integrals(sh, {}, sh, {}, false)[0][0].overlap);
         if (!(norm > 0))
             throw std::runtime_error("StdaXtb: singular shell");
         for (auto& p : sh.prim)
@@ -137,8 +154,9 @@ double coupling(const Shell& a, const Shell& b, const Moment& m, bool extended)
 void shell_block(const Shell& left, const Shell& right, const std::vector<Point>& xyz, bool extended, RealMatrix& h0,
                  Orbitals& ref)
 {
-    const int a = left.atom;
-    const int b = right.atom;
+    if (left.ao0 < right.ao0)
+        return;
+    const auto moments = integrals(left, xyz[left.atom], right, xyz[right.atom], extended);
     for (int i = 0; i < left.nao; ++i)
     {
         for (int j = 0; j < right.nao; ++j)
@@ -147,7 +165,7 @@ void shell_block(const Shell& left, const Shell& right, const std::vector<Point>
             const int nu = right.ao0 + j;
             if (mu < nu)
                 continue;
-            const auto moment = integrals(left, left.l ? i : -1, xyz[a], right, right.l ? j : -1, xyz[b]);
+            const auto& moment = moments[i][j];
             ref.overlap(mu, nu) = ref.overlap(nu, mu) = moment.overlap;
             h0(mu, nu) = h0(nu, mu) = mu == nu ? left.h : coupling(left, right, moment, extended);
             if (extended)

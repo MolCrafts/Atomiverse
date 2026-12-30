@@ -15,8 +15,9 @@ struct Moment
     double overlap = 0, kinetic = 0;
     Point position{};
 };
-// Cartesian component -1 denotes s, 0..2 denote p_x through p_z.
-Moment integrals(const basis::Shell& a, int i, const Point& ra, const basis::Shell& b, int j, const Point& rb);
+// Each s shell uses index 0, each p shell uses x, y, z in order.
+using MomentBlock = std::array<std::array<Moment, 3>, 3>;
+MomentBlock integrals(const basis::Shell& a, const Point& ra, const basis::Shell& b, const Point& rb, bool position);
 double onsite(double level_ev, double cn, bool extended);
 void subtract_population(std::span<double> charge, std::span<const int> owner, const linalg::RealMatrix& c,
                          const linalg::RealMatrix& sc, int occupied);

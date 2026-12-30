@@ -9,12 +9,33 @@ TEST(StdaXtbOrbitals, IntegralsConcentricGaussianMoments)
     basis::Shell shell;
     shell.prim.push_back({1., 1.});
     const double volume = std::pow(std::numbers::pi / 2, 1.5);
-    const auto sp = integrals(shell, -1, {}, shell, 0, {});
+    auto p = shell;
+    p.l = 1;
+    p.nao = 3;
+    const auto sp = integrals(shell, {}, p, {}, true)[0][0];
     EXPECT_EQ(sp.overlap, 0.);
     EXPECT_NEAR(sp.position[0], volume / 4, 1e-14);
-    const auto pp = integrals(shell, 0, {}, shell, 0, {});
+    const auto pp = integrals(p, {}, p, {}, false)[0][0];
     EXPECT_NEAR(pp.overlap, volume / 4, 1e-14);
     EXPECT_NEAR(pp.kinetic, 2.5 * volume / 4, 1e-14);
+}
+
+TEST(StdaXtbOrbitals, IntegralsDisplacedGaussianMoments)
+{
+    // Equal exponents at (1,2,0) and (-1,-2,0) give a centred product
+    // exp(-2r² - 10). Its independent Cartesian variances are 1/4.
+    basis::Shell p;
+    p.l = 1;
+    p.nao = 3;
+    p.prim.push_back({1., 1.});
+    const double volume = std::pow(std::numbers::pi / 2, 1.5) * std::exp(-10.);
+    const auto pp = integrals(p, {1., 2., 0.}, p, {-1., -2., 0.}, true);
+    EXPECT_NEAR(pp[2][2].overlap, volume / 4, 1e-16);
+    EXPECT_NEAR(pp[0][1].overlap, -2 * volume, 1e-16);
+    EXPECT_NEAR(pp[0][1].kinetic, 13 * volume, 1e-16);
+    EXPECT_NEAR(pp[0][1].position[0], volume / 2, 1e-16);
+    EXPECT_NEAR(pp[0][1].position[1], -volume / 4, 1e-16);
+    EXPECT_NEAR(pp[1][0].position[0], -volume / 2, 1e-16);
 }
 
 TEST(StdaXtbOrbitals, OnsiteUsesFittedEnergyScale)
