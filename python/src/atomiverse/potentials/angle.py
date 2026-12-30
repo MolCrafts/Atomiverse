@@ -16,6 +16,9 @@ CosineShift = _cpp.AngleCosineShift
 #: Squared cosine difference with per-type K [energy] and theta0 [rad].
 CosineSquared = _cpp.AngleCosineSquared
 
+#: Restricted squared cosine with per-type K [energy] and theta0 [rad].
+CosineSquaredRestricted = _cpp.AngleCosineSquaredRestricted
+
 Charmm = _cpp.AngleCharmm
 Fourier = _cpp.AngleFourier
 MM3 = _cpp.AngleMM3
@@ -30,6 +33,7 @@ __all__ = [
     "Cosine",
     "CosineShift",
     "CosineSquared",
+    "CosineSquaredRestricted",
     "Fourier",
     "Harmonic",
     "Table",

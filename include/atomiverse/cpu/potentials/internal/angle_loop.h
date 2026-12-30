@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -19,7 +20,7 @@ namespace ATV::cpu::internal
 {
 // A chunk owns its scalar and SIMD partial sums. Laws accepting a batch of
 // cosines and a lane-wise type array can use the orthorhombic image kernel.
-template <bool Force, bool Virial, class Law>
+template <bool Force, bool Virial, bool Restricted, class Law>
 class AngleChunk
 {
     using Batch = xsimd::batch<double>;
@@ -101,6 +102,14 @@ class AngleChunk
         }
     }
 
+    static bool parallel(const double* d1, const double* d2)
+    {
+        const Vec3 u{d1[0], d1[1], d1[2]};
+        const Vec3 v{d2[0], d2[1], d2[2]};
+        const auto normal = u.cross(v);
+        return normal.x() == 0 && normal.y() == 0 && normal.z() == 0;
+    }
+
     template <class T>
     bool bend(std::ptrdiff_t t)
     {
@@ -158,16 +167,20 @@ class AngleChunk
         using std::sqrt;
         const T ab = sqrt(aa) * sqrt(bb);
         T cosine = (d1[0] * d2[0] + d1[1] * d2[1] + d1[2] * d2[2]) / ab;
+        // Dot product and norm rounding can move parallel legs a few ulps inside
+        // the interval. This bound selects a cross check, never a sine floor.
+        constexpr double limit = Restricted ? 1. - 8 * std::numeric_limits<double>::epsilon() : 1.;
         if constexpr (vectorized)
         {
             // Leave invalid and collinear rows to the scalar checks before any tally.
-            if (!xsimd::all(xsimd::abs(cosine) < T(1.)))
+            if (!xsimd::all(xsimd::abs(cosine) < T(limit)))
                 return false;
         }
         else
         {
             cosine = std::clamp(cosine, -1., 1.);
-            if (!std::isfinite(cosine))
+            if (!std::isfinite(cosine) ||
+                (Restricted && std::abs(cosine) >= limit && (std::abs(cosine) == 1. || parallel(d1, d2))))
             {
                 invalid = true;
                 return true;
@@ -194,17 +207,11 @@ class AngleChunk
         else
         {
             energy_total += energy;
-            if constexpr (Force || Virial)
+            if constexpr (!Restricted && (Force || Virial))
             {
                 // A nonzero bend can round to ±1. Skip only exactly parallel legs.
-                if (std::abs(cosine) == 1.0)
-                {
-                    const Vec3 u{d1[0], d1[1], d1[2]};
-                    const Vec3 v{d2[0], d2[1], d2[2]};
-                    const auto normal = u.cross(v);
-                    if (normal.x() == 0 && normal.y() == 0 && normal.z() == 0)
-                        return true;
-                }
+                if (std::abs(cosine) == 1.0 && parallel(d1, d2))
+                    return true;
             }
         }
         if constexpr (Force || Virial)
@@ -255,7 +262,7 @@ class AngleChunk
 
 // Law<need_gradient>(type, cosine) returns energy and the force
 // multiplier q/sin(theta), where q is the signed angular force.
-template <class Law>
+template <bool Restricted = false, class Law>
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one parallel loop over the angles, with one law per call
 void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size_t types, const char* style, Law law)
 {
@@ -320,7 +327,7 @@ void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size
     std::atomic<bool> invalid{false};
     auto evaluate = [&]<bool Force, bool Virial> {
         forces.for_each_chunk(n_tuples, [&](int c, int t_begin, int t_end, md::ForceRows tf) {
-            AngleChunk<Force, Virial, Law> chunk(f.box, tup, x_ptr, y_ptr, z_ptr, tf, law);
+            AngleChunk<Force, Virial, Restricted, Law> chunk(f.box, tup, x_ptr, y_ptr, z_ptr, tf, law);
             if (!chunk.accumulate(t_begin, t_end, forces, c))
                 invalid.store(true, std::memory_order_relaxed);
         });
@@ -342,7 +349,11 @@ void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size
         evaluate.template operator()<false, false>();
     }
     if (invalid.load(std::memory_order_relaxed))
+    {
+        if constexpr (Restricted)
+            throw std::runtime_error(std::string(style) + ": singular bend, require nonzero legs and |cos(theta)| < 1");
         throw std::runtime_error(std::string(style) + ": zero-length or invalid minimum-image angle leg");
+    }
     const double energy_total = forces.energy();
 
     f.meta.get(kEnergy) += energy_total;

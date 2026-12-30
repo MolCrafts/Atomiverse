@@ -1,6 +1,7 @@
 case,roadmap,program,options
 component.angle.charmm,force-fields/charmm-angle-with-urey-bradley-coupling,LAMMPS,
 component.angle.cosine-squared,force-fields/squared-cosine-angle-cosine-squared,LAMMPS,
+component.angle.cosine-squared-restricted,force-fields/restricted-squared-cosine-bend,LAMMPS,
 component.angle.fourier,force-fields/fourier-angle,LAMMPS,
 component.angle.harmonic,force-fields/harmonic-bond-angle,LAMMPS,
 component.barostat.berendsen,molecular-dynamics/berendsen-barostat,LAMMPS,

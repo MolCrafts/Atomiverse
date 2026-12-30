@@ -498,6 +498,8 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 
 ::: ATV::cpu::AngleCosineSquared
 
+::: ATV::cpu::AngleCosineSquaredRestricted
+
 ## Harmonic impropers
 
 ::: ATV::cpu::ImproperHarmonic
