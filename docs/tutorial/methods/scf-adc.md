@@ -387,7 +387,9 @@ The solver also adds reproducible mixtures of all two-hole, one-particle
 configurations and refines extra roots beyond the requested cutoff. This
 lets satellites of different symmetries compete for the last place in
 the returned spectrum, even when the lowest diagonal entries miss one
-of those symmetries.
+of those symmetries. When restarting a search that includes satellites,
+the solver retains the lower half of the Ritz space. This preserves
+nearby states when the requested spectrum ends inside a cluster.
 The normalized right residual in the original coordinates is bounded by
 \(10^{-9}\) Ha. A failed solve raises an exception.
 

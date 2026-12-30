@@ -220,7 +220,10 @@ IpAdc2x::Vector IpAdc2x::roots(int count) const
     // Also refine neighbouring Ritz pairs so a cluster straddling the
     // requested boundary can change order before we accept its prefix.
     const int tracked = satellites ? 2 * count : count;
-    const int capacity = std::max(limit, basis.size());
+    // Budget eight directions per tracked pair, including the extra
+    // satellites. Otherwise a restart can follow just a few block steps.
+    const int capacity =
+        static_cast<int>(std::min<long long>(d, std::max<long long>({8LL * tracked, limit, basis.size()})));
     linalg::RealMatrix store = xt::zeros<double>({capacity, capacity});
     for (int step = 0; step < 150; ++step)
     {
@@ -242,9 +245,9 @@ IpAdc2x::Vector IpAdc2x::roots(int count) const
             return {values.data(), values.data() + count};
         if (basis.size() + static_cast<int>(corrections.size()) > capacity)
         {
-            // Retain neighbours too. In a cluster of equivalent core
-            // orbitals the identity of the lowest poles can change.
-            basis.restart_orthonormal(vectors, seeds);
+            // Thick restart: keep the low half of the Ritz space so that
+            // nearby satellites do not have to be rediscovered each cycle.
+            basis.restart_orthonormal(vectors, satellites ? capacity / 2 : seeds);
         }
         const int before = basis.size();
         for (auto& x : corrections)
