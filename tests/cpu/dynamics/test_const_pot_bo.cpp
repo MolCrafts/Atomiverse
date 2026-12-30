@@ -22,6 +22,8 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
+#include "atomiverse/cpu/dynamics/md.h"
+#include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "cpu/dynamics/electrode_registration_helpers.h"
 
@@ -470,6 +472,67 @@ TEST(ConstPotBO, SetThomasFermiRebuildsTheMatrix)
     EXPECT_NEAR(conp.total_charge(1), fresh.total_charge(1), 1e-12);
 }
 
+TEST(ConstPotBO, ForceRevisionTracksImageRange)
+{
+    cpu::md::ConstPotBO bo(0.35);
+    const auto minimum = bo.force_revision();
+    bo.set_xy_image_range(1);
+    const auto nine_cells = bo.force_revision();
+    EXPECT_NE(nine_cells, minimum);
+    bo.set_xy_image_range(1);
+    EXPECT_EQ(bo.force_revision(), nine_cells);
+    bo.set_xy_image_range(2);
+    const auto twenty_five_cells = bo.force_revision();
+    EXPECT_NE(twenty_five_cells, nine_cells);
+    bo.set_xy_image_range(0);
+    EXPECT_NE(bo.force_revision(), twenty_five_cells);
+}
+
+TEST(ConstPotBO, ForceRevisionTracksSlabField)
+{
+    cpu::md::ConstPotBO bo(1, .4, 9, 1e-16);
+    const auto grounded = bo.force_revision();
+    bo.set_field(0, 0, 0.125);
+    const auto positive = bo.force_revision();
+    EXPECT_NE(positive, grounded);
+    bo.set_field(0, 0, 0.125);
+    EXPECT_EQ(bo.force_revision(), positive);
+    EXPECT_THROW(bo.set_field(1, 0, 0), std::invalid_argument);
+    EXPECT_EQ(bo.force_revision(), positive);
+    bo.set_field(0, 0, -0.125);
+    EXPECT_NE(bo.force_revision(), positive);
+}
+
+TEST(ConstPotBO, ForceRevisionTracksSwitchToSiteVolumesAfterImageEdit)
+{
+    cpu::md::ConstPotBO bo(0.35);
+    bo.set_xy_image_range(1);
+    const auto unscreened = bo.force_revision();
+    // Lowering the range must not cancel a screening edit between runs.
+    bo.set_xy_image_range(0);
+    bo.set_thomas_fermi(0.75, 0.0625);
+    const auto uniform = bo.force_revision();
+    EXPECT_NE(uniform, unscreened);
+    bo.set_thomas_fermi(0.75, {10.0, 25.0});
+    EXPECT_NE(bo.force_revision(), uniform);
+}
+
+TEST(ConstPotBO, ForceRevisionTracksCombinedScreeningAndImageEdits)
+{
+    cpu::md::ConstPotBO bo(0.35);
+    bo.set_xy_image_range(1);
+    const auto images = bo.force_revision();
+
+    // Opposite edits between runs must not cancel in the force cache key.
+    bo.set_xy_image_range(0);
+    bo.set_thomas_fermi(1.0, kSiteDensity);
+    const auto screened = bo.force_revision();
+    EXPECT_NE(screened, images);
+    bo.set_xy_image_range(1);
+    EXPECT_NE(bo.force_revision(), screened);
+    EXPECT_NE(bo.force_revision(), images);
+}
+
 TEST(ConstPotBO, SettersRejectOutOfRangeValues)
 {
     const double nan = std::nan("");
@@ -492,9 +555,15 @@ TEST(ConstPotBO, SettersRejectFiniteCellOptionsInSlab)
     EXPECT_THROW(bo.set_neutrality(ElectrodeNeutrality::Electrodes), std::invalid_argument);
     EXPECT_THROW(bo.set_write_electrode_forces(true), std::invalid_argument);
     EXPECT_THROW(bo.set_xy_image_range(1), std::invalid_argument);
-    EXPECT_THROW(bo.set_solver(cpu::md::ConstPotBO::Solver::ConjugateGradient), std::invalid_argument);
-    EXPECT_THROW(bo.set_field(0.0, 0.0, 0.1), std::invalid_argument);
-    EXPECT_THROW(bo.set_thomas_fermi(1.0, kSiteDensity), std::invalid_argument);
+    EXPECT_THROW(bo.set_predictor(2), std::invalid_argument);
+    EXPECT_EQ(bo.solver(), cpu::md::ConstPotBO::Solver::Cholesky);
+    bo.set_solver(cpu::md::ConstPotBO::Solver::ConjugateGradient);
+    EXPECT_EQ(bo.solver(), cpu::md::ConstPotBO::Solver::ConjugateGradient);
+    bo.set_field(0.0, 0.0, 0.1);
+    EXPECT_THROW(bo.set_field(0.1, 0.0, 0.0), std::invalid_argument);
+    EXPECT_THROW(bo.set_field(0.0, 0.1, 0.0), std::invalid_argument);
+    EXPECT_EQ(bo.Ez(), 0.1);
+    EXPECT_THROW(bo.set_thomas_fermi(1.0, 0.0), std::invalid_argument);
     EXPECT_THROW(bo.add_electrode_charge(1, 0.1), std::invalid_argument);
 }
 
@@ -511,6 +580,16 @@ TEST(ConstPotBO, BuildRejectsNonPositiveElectrodeSiteVolume)
     auto f = plate_toy();
     auto volumes = uniform_volumes();
     volumes[2] = 0.0; // an electrode row (type 2)
+    auto conp = tf_conp(std::move(volumes));
+    cpu::Context ctx;
+    EXPECT_THROW(conp.build({ctx, f}), std::invalid_argument);
+}
+
+TEST(ConstPotBO, BuildRejectsInfiniteElectrodeSiteVolume)
+{
+    auto f = plate_toy();
+    auto volumes = uniform_volumes();
+    volumes[2] = std::numeric_limits<double>::infinity();
     auto conp = tf_conp(std::move(volumes));
     cpu::Context ctx;
     EXPECT_THROW(conp.build({ctx, f}), std::invalid_argument);
@@ -1049,6 +1128,41 @@ TEST(ConstPotBO, LaunchWarmStartReducesCgIterations)
 
 // ── launch(): finite field ────────────────────────────────────────────────
 
+TEST(ConstPotBO, LaunchPolarizesNeutralSlabInNormalField)
+{
+    // Planar Poisson kernel convolved with two Gaussian plates (k = 1).
+    // G(z) = -pi/2 [z erf(bz) + exp(-b²z²)/(b sqrt(pi))], b = 0.2/sqrt(2).
+    // s = 6 Ez / (2 [G(0) - G(6)]). Nonzero planar modes are below 1e-23.
+    auto f = two_site_vacuum(6);
+    f.box = cpu::Box::orthorhombic(2, 2, 20);
+    for (int i = 0; i < 2; ++i)
+    {
+        f.span(kAtom_x)[i] = 1;
+        f.span(kAtom_y)[i] = 1;
+        f.span(kAtom_z)[i] += 7;
+    }
+    cpu::md::ConstPotBO bo(0.2, 0.4, 9, 1e-20);
+    bo.add_electrode(1, 0);
+    bo.add_electrode(2, 0);
+    bo.set_field(0, 0, 0.125);
+    cpu::Context ctx;
+    bo.build({ctx, f});
+    bo.launch({ctx, f, 0, 0});
+    constexpr double s = 0.09283413304040727;
+    EXPECT_NEAR(bo.total_charge(0), -s, 1e-12);
+    EXPECT_NEAR(bo.total_charge(1), s, 1e-12);
+    EXPECT_NEAR(bo.potential_offset(), -1.25, 1e-12);
+    EXPECT_NEAR(bo.solve_residual(), 1.25, 1e-12);
+    EXPECT_LT(bo.constrained_residual(), 1e-12);
+
+    // Reuse the same factorization at fixed geometry with a new right-hand side.
+    bo.set_field(0, 0, -0.125);
+    bo.launch({ctx, f, 0, 1});
+    EXPECT_NEAR(bo.total_charge(0), s, 1e-12);
+    EXPECT_NEAR(bo.total_charge(1), -s, 1e-12);
+    EXPECT_NEAR(bo.potential_offset(), 1.25, 1e-12);
+}
+
 TEST(ConstPotBO, LaunchAddsFiniteFieldToVacuumSiteRhs)
 {
     constexpr double eta = 2.0;
@@ -1233,6 +1347,35 @@ TEST(ConstPotBO, LaunchUsesFiniteOverlapLimitForDistinctWidths)
     EXPECT_NEAR(bo.total_charge(0), -0.25 * std::sqrt(8.0 / 5.0), 1e-12);
 }
 
+TEST(ConstPotBO, LaunchKeepsThomasFermiVolumesWithSitesAfterSort)
+{
+    auto f = vacuum_pair();
+    cpu::Context ctx;
+    cpu::md::ConstPotBO bo(1.0);
+    bo.add_electrode(1, 1.0);
+    bo.add_electrode(2, -1.0);
+    bo.set_neutrality(ElectrodeNeutrality::None);
+    bo.set_thomas_fermi(0.75, {10.0, 25.0});
+    bo.set_rebuild_matrix_every_step(true);
+    bo.build({ctx, f});
+    const TagInt order[] = {2, 1};
+    ASSERT_TRUE(f.restore_import_order(order, 2));
+    const auto before = allocations;
+    bo.launch({ctx, f, 0, 0});
+    const auto count = allocations - before;
+    EXPECT_EQ(count, 0u);
+
+    // Gaussian pair (Reed 2007) with Scalfi (2020) hardness, k = 1 in reduced units.
+    // Invert the two-site elastance for potentials (+1, -1) without projection.
+    const double h = 4 * std::numbers::pi * 0.75 * 0.75;
+    const double a = kSqrt2OverPi + h / 10;
+    const double b = kSqrt2OverPi + h / 25;
+    const double g = std::erf(4 / std::numbers::sqrt2) / 4;
+    const double det = a * b - g * g;
+    EXPECT_NEAR(f.span(kAtom_charge)[1], (b + g) / det, 1e-12);
+    EXPECT_NEAR(f.span(kAtom_charge)[0], -(a + g) / det, 1e-12);
+}
+
 TEST(ConstPotBO, LaunchRefactorsAfterElectrodeMotionWhenRequested)
 {
     for (bool prescribed : {false, true})
@@ -1296,6 +1439,69 @@ TEST(ConstPotBO, LaunchInvalidatesCachedProjectionWhenControlsChange)
     EXPECT_NEAR(bo.total_charge(0), 0.0, 1e-12);
 }
 
+TEST(ConstPotBO, LaunchSwitchesSlabSolverWithoutAllocating)
+{
+    using Solver = cpu::md::ConstPotBO::Solver;
+    auto f = multi_site_plates();
+    f.box = cpu::Box::orthorhombic(6, 6, 20);
+    f.span(kAtom_charge)[9] = -0.1;
+    cpu::Context ctx;
+    cpu::md::ConstPotBO bo(1.4, 0.5, 10, 1e-20);
+    bo.add_electrode(1, -0.35);
+    bo.add_electrode(2, 0.6, 1.9);
+    bo.set_convergence(0.1); // Slab potential accuracy must still hold.
+    bo.build({ctx, f});
+    bo.launch({ctx, f, 0, 0});
+    const auto matrix = bo.last_matrix();
+    const auto lower = bo.total_charge(0);
+    for (auto solver : {Solver::ConjugateGradient, Solver::ConjugateGradient, Solver::Cholesky})
+    {
+        bo.set_solver(solver);
+        const auto before = allocations;
+        bo.launch({ctx, f, 0, 0});
+        const auto count = allocations - before;
+        EXPECT_EQ(count, 0u);
+        EXPECT_EQ(bo.last_matrix(), matrix);
+        EXPECT_EQ(bo.last_iters() > 0, solver == Solver::ConjugateGradient);
+        EXPECT_NEAR(bo.total_charge(0), lower, 1e-12);
+        EXPECT_LE(bo.neutrality_residual(), 1e-12);
+        EXPECT_LE(bo.constrained_residual(), 1e-12);
+    }
+}
+
+TEST(ConstPotBO, LaunchSlabCgBalancesSingleSiteWithoutIterations)
+{
+    auto f = two_site_vacuum(4);
+    f.box = cpu::Box::orthorhombic(6, 6, 18);
+    f.span(kAtom_charge)[1] = 0.25;
+    cpu::Context ctx;
+    cpu::md::ConstPotBO bo(1.4, 0.5, 10, 1e-20);
+    bo.set_solver(cpu::md::ConstPotBO::Solver::ConjugateGradient);
+    bo.add_electrode(1, 0.6);
+    bo.build({ctx, f});
+    bo.launch({ctx, f, 0, 0});
+    EXPECT_EQ(bo.last_iters(), 0);
+    EXPECT_DOUBLE_EQ(bo.total_charge(0), -0.25);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_charge)[1], 0.25);
+}
+
+TEST(ConstPotBO, LaunchSlabCgSharesIonChargeByReflection)
+{
+    auto f = madelung_primary();
+    f.box = cpu::Box::orthorhombic(6, 6, 20);
+    f.span(kAtom_charge)[3] = 0.5;
+    cpu::Context ctx;
+    cpu::md::ConstPotBO bo(1.4, 0.5, 10, 1e-20);
+    bo.set_solver(cpu::md::ConstPotBO::Solver::ConjugateGradient);
+    bo.add_electrode(1, 0);
+    bo.add_electrode(2, 0);
+    bo.build({ctx, f});
+    bo.launch({ctx, f, 0, 0});
+    // Equal potentials and reflection about z=10 give Q1=Q2. Neutrality fixes their sum to -1.
+    EXPECT_NEAR(bo.total_charge(0), -0.5, 1e-12);
+    EXPECT_NEAR(bo.total_charge(1), -0.5, 1e-12);
+}
+
 TEST(ConstPotBO, LaunchRefreshesNeutralSlabAfterSiteMotion)
 {
     auto f = two_site_vacuum(4);
@@ -1315,4 +1521,106 @@ TEST(ConstPotBO, LaunchRefreshesNeutralSlabAfterSiteMotion)
     EXPECT_LT(bo.last_matrix()[1], old);
     EXPECT_NEAR(bo.total_charge(0) + bo.total_charge(1), 0, 1e-12);
     EXPECT_NEAR(bo.constrained_residual(), 0, 1e-12);
+}
+
+TEST(ConstPotBO, BuildRejectsInvalidScreenedSlabVolumes)
+{
+    auto f = two_site_vacuum(4);
+    f.box = cpu::Box::orthorhombic(6, 7, 20);
+    cpu::Context ctx;
+    cpu::md::ConstPotBO bo(1, .4, 9, 1e-16);
+    bo.add_electrode(1, 0);
+    bo.set_thomas_fermi(1, std::vector<double>{12});
+    EXPECT_THROW(bo.build({ctx, f}), std::invalid_argument);
+    for (double v : {0.0, -1.0, std::numeric_limits<double>::infinity(), std::nan("")})
+    {
+        bo.set_thomas_fermi(1, std::vector<double>{v, 12});
+        EXPECT_THROW(bo.build({ctx, f}), std::invalid_argument);
+    }
+}
+
+TEST(ConstPotBO, LaunchScreensSingleSlabSiteAndIgnoresIonVolume)
+{
+    auto f = two_site_vacuum(4);
+    f.box = cpu::Box::orthorhombic(6, 7, 20);
+    f.span(kAtom_charge)[1] = 0.25;
+    cpu::Context ctx;
+    cpu::md::ConstPotBO bo(1, .4, 9, 1e-16);
+    bo.add_electrode(1, 0);
+    bo.build({ctx, f});
+    const double bare = bo.last_matrix().front();
+    bo.set_thomas_fermi(1, std::vector<double>{12, std::nan("")});
+    bo.launch({ctx, f, 0, 0});
+    // Scalfi et al. (2020), h = 4π k_e l² / volume. Neutrality fixes the only site.
+    const double diagonal = bare + 4 * std::numbers::pi * ctx.units.coulomb_constant() / 12;
+    EXPECT_NEAR(bo.last_matrix().front(), diagonal, 1e-12);
+    EXPECT_DOUBLE_EQ(bo.total_charge(0), -0.25);
+    EXPECT_NEAR(bo.potential_offset(), bo.ion_potentials().front() - 0.25 * diagonal, 1e-12);
+}
+
+TEST(ConstPotBO, LaunchKeepsStaticSlabVolumesWithTagsAcrossRebuilds)
+{
+    auto f = two_site_vacuum(4);
+    f.box = cpu::Box::orthorhombic(6, 7, 20);
+    cpu::Context ctx;
+    cpu::md::ConstPotBO bo(1, .4, 9, 1e-16);
+    bo.add_electrode(1, 0);
+    bo.add_electrode(2, 1);
+    bo.build({ctx, f});
+    const auto bare = bo.last_matrix();
+    // Scalfi et al. (2020), l = 1 Å. Self terms are independent of position.
+    const double pref = 4 * std::numbers::pi * ctx.units.coulomb_constant();
+    bo.set_thomas_fermi(1, 1.0 / 16);
+    bo.launch({ctx, f, 0, 0});
+    EXPECT_NEAR(bo.last_matrix()[0], bare[0] + pref / 16, 1e-12);
+    bo.set_thomas_fermi(1, std::vector<double>{12, 24});
+    bo.launch({ctx, f, 0, 1});
+    EXPECT_NEAR(bo.last_matrix()[0], bare[0] + pref / 12, 1e-12);
+
+    const TagInt reversed[] = {2, 1};
+    ASSERT_TRUE(f.restore_import_order(reversed, 2));
+    f.span(kAtom_z)[0] += 1;
+    bo.launch({ctx, f, 0, 2});
+    EXPECT_LT(bo.last_matrix()[1], bare[1]);
+    EXPECT_NEAR(bo.last_matrix()[0], bare[0] + pref / 12, 1e-12);
+    EXPECT_NEAR(bo.last_matrix()[3], bare[3] + pref / 24, 1e-12);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_charge)[0], static_cast<StorageReal>(bo.total_charge(1)));
+    bo.set_thomas_fermi(0, 0);
+    bo.launch({ctx, f, 0, 3});
+    EXPECT_DOUBLE_EQ(bo.last_matrix()[0], bare[0]);
+    EXPECT_DOUBLE_EQ(bo.last_matrix()[3], bare[3]);
+}
+
+TEST(ConstPotBO, ForceRevisionRefreshesScreenedSlabBeforeFirstKick)
+{
+    for (bool per_site : {false, true})
+    {
+        auto f = two_site_vacuum(4);
+        auto fresh = two_site_vacuum(4);
+        f.box = fresh.box = cpu::Box::orthorhombic(6, 7, 20);
+        cpu::md::ConstPotBO bo(1, .4, 9, 1e-16);
+        bo.add_electrode(1, 0);
+        bo.add_electrode(2, 1);
+        cpu::md::MD sim;
+        sim.set_units("metal");
+        sim.set_integrator(cpu::md::VelocityVerlet{0.001});
+        sim.set_observer_ref(bo);
+        sim.run(f, 0);
+        const auto bare = bo.total_charge(1);
+
+        if (per_site)
+        {
+            bo.set_thomas_fermi(1, std::vector<double>{12, 24});
+        }
+        else
+        {
+            bo.set_thomas_fermi(1, 1.0 / 16);
+        }
+        sim.run(f, 0);
+        // Q = ΔΨ / (A11 + A22 - 2 A12) decreases when the diagonals increase.
+        EXPECT_LT(bo.total_charge(1), bare);
+        sim.run(fresh, 0);
+        EXPECT_EQ(f.span(kAtom_charge)[1], fresh.span(kAtom_charge)[1]);
+        EXPECT_EQ(f.span(kAtom_fz)[1], fresh.span(kAtom_fz)[1]);
+    }
 }

@@ -31,6 +31,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/dynamics/barostat.h"
+#include "atomiverse/cpu/dynamics/brownian.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
@@ -339,6 +340,19 @@ std::vector<MdCase> md_cases()
     };
 
     // Integrators, thermostats and barostats.
+    const BrownianParams brownian{0.01, 0.125, 1.25, 0x123456789abcdef0ULL};
+    cases.push_back({"Brownian", make_lj_frame(), lj_entries({{brownian, std::nullopt}}), [brownian](cpu::md::MD& sim) {
+                         compose_lj(sim);
+                         sim.set_integrator(
+                             cpu::md::Brownian{brownian.dt, brownian.D, brownian.temperature, brownian.seed});
+                     }});
+    cases.push_back({"Brownian at an explicit order", make_lj_frame(),
+                     lj_entries({{brownian, MDBinding{md::Phase::initial_integrate, -7}}}),
+                     [brownian](cpu::md::MD& sim) {
+                         compose_lj(sim);
+                         sim.on(md::Phase::initial_integrate)
+                             .add(cpu::md::Brownian{brownian.dt, brownian.D, brownian.temperature, brownian.seed}, -7);
+                     }});
     verlet_row("VelocityVerlet", make_lj_frame(), {}, [](cpu::md::MD&) {});
     verlet_row("VelocityVerlet in real units", make_lj_frame(), {}, [](cpu::md::MD& sim) { sim.set_units("real"); });
     cases.back().units = units::Style::real;
@@ -741,10 +755,7 @@ TEST(TaskMaterializer, ConstructorRejectsAm1WithoutSemiempirical)
     };
     expect_refused(TaskSpec(SinglePointTask{AM1Params{}}), "a SinglePoint task");
 
-    std::vector<MDComponentEntry> entries;
-    entries.push_back(MDComponentEntry{VelocityVerletParams{kDt}, std::nullopt});
-    entries.push_back(MDComponentEntry{AM1Params{}, std::nullopt});
-    expect_refused(TaskSpec(MDTask{std::move(entries), 1}), "an AM1 MD entry");
+    expect_refused(md_task_with(AM1Params{}), "an AM1 MD entry");
 }
 #endif // ATV_HAS_SEMIEMPIRICAL
 

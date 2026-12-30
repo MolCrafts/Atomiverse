@@ -12,6 +12,12 @@ class TkatchenkoScheffler
     /// @param sr Dimensionless radius scale.
     /// @param damping Dimensionless Fermi steepness.
     TkatchenkoScheffler(RHF& hf, double sr, double damping);
+    /// @brief Radius scale used in the damping function.
+    /// @return Dimensionless scale factor.
+    [[nodiscard]] double sr() const { return sr_; }
+    /// @brief Steepness of the Fermi damping function.
+    /// @return Dimensionless steepness.
+    [[nodiscard]] double damping() const { return damping_; }
     /// @brief Solve RHF and publish the corrected energy and forces.
     /// @param frame Isolated molecule in run units (default Å).
     /// @return RHF + TS energy [eV] and forces [eV/Å].

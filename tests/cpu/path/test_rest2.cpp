@@ -132,3 +132,129 @@ TEST_F(Rest2, AttemptChecksCutoffOnBothSidesOfVerletRebuild)
         EXPECT_DOUBLE_EQ(g.meta.get(kStress)[0], 0.5 * inv);
     }
 }
+
+TEST_F(Rest2, EvaluateThreeTypesAgainstReference)
+{
+    // OpenMM 8.6.1.dev-b399af4 Reference, CustomNonbondedForce (group 0,
+    // unshifted 9 Å LJ + Coulomb) and periodic CustomBondForce (group 1,
+    // replacing the direct pairs), lambda=1. Virial from X^T F in eV.
+    cpu::Frame x(6);
+    x.box = cpu::Box::cubic(24);
+    x.block("atoms").insert("solute", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    constexpr TagInt tags[] = {7, 2, 11, 4, 13, 6};
+    constexpr double q[] = {0.12, -0.18, 0.06, -0.10, 0.16, -0.06};
+    constexpr double xyz[][3] = {{1.2, 1.5, 1.7}, {3.7, 1.8, 2.1}, {2.1, 4.8, 2.5},
+                                 {4.8, 5.2, 3.2}, {6.8, 2.3, 4.6}, {7.6, 5.1, 5.3}};
+    for (int i = 0; i < 6; ++i)
+    {
+        x.span(kAtom_tag)[i] = tags[i];
+        x.span(kAtom_type)[i] = i % 3;
+        x.span(kAtomSolute)[i] = i < 3 ? 1 : 0;
+        x.span(kAtom_charge)[i] = q[i];
+        x.span(kAtom_mass)[i] = 12;
+        x.span(kAtom_x)[i] = xyz[i][0];
+        x.span(kAtom_y)[i] = xyz[i][1];
+        x.span(kAtom_z)[i] = xyz[i][2];
+    }
+    x.rebuild_tag_index(0, 6);
+    x.add_bond(7, 2, 1);
+    x.add_bond(2, 11, 2);
+    x.add_bond(11, 4, 2);
+    x.add_bond(13, 6, 3);
+    cpu::path::Rest2 typed{300,
+                           {{0, 0, .005, 2.1},
+                            {1, 0, .007, 2.3},
+                            {0, 2, .009, 2.5},
+                            {1, 1, .012, 2.4},
+                            {1, 2, .006, 2.2},
+                            {2, 2, .008, 2.6}},
+                           9,
+                           14.3996454784255,
+                           {{1, {.45, 2.4}}, {2, {.27, 2.9}}, {3, {.36, 2.7}}}};
+    const auto check = [](double actual, double reference) {
+        EXPECT_NEAR(actual, reference, 1e-8 * std::abs(reference));
+    };
+    check(typed.evaluate(x, 1), 0.044705138320340274);
+    check(x.meta.get(kEnergyPair), -0.013890324492580453);
+    check(x.meta.get(kEnergyBond), 0.058595462812920725);
+    constexpr double forces[][3] = {{0.0646468509310287, 0.009586484539177707, 0.009276807588719209},
+                                    {-0.11739068559693025, 0.10231354193244051, 0.01678985175927004},
+                                    {0.04338484479468816, -0.12277948109999155, -0.022286693313556833},
+                                    {0.030702790974454705, 0.0001082783632624744, 0.014671748559952267},
+                                    {0.006049700247037972, 0.10853923495008021, 0.004888266142093725},
+                                    {-0.027393501350279285, -0.09776805868496935, -0.02333998073647841}};
+    for (int i = 0; i < 6; ++i)
+    {
+        check(x.span(kAtom_fx)[i], forces[i][0]);
+        check(x.span(kAtom_fy)[i], forces[i][1]);
+        check(x.span(kAtom_fz)[i], forces[i][2]);
+    }
+    constexpr double virial[] = {-0.28534039342744416, -0.6392112184119944,  -0.05895374994645952,
+                                 0.12777626408549914,  -0.04726668608593484, -0.09433698047278044};
+    for (int d = 0; d < 6; ++d)
+        check(x.meta.get(kStress)[d], virial[d]);
+}
+
+TEST_F(Rest2, CoeffsPreserveExternalIdsAndOptionalCutoff)
+{
+    constexpr int sparse = 1000000000;
+    const cpu::path::Rest2 typed{300, {{sparse, 7, 1, 2, 5}, {7, 7, 0, 1}, {sparse, sparse, 0, 1}}, 5, 0, {}};
+    const auto& rows = typed.coeffs();
+    ASSERT_EQ(rows.size(), 3U);
+    EXPECT_EQ(rows[0].type_i, sparse);
+    EXPECT_EQ(rows[0].type_j, 7);
+    EXPECT_EQ(rows[0].cutoff, 5);
+    EXPECT_FALSE(rows[1].cutoff.has_value());
+    EXPECT_EQ(h.coeffs().front().sigma, 1);
+}
+TEST_F(Rest2, BondCoeffsPreserveExternalIds)
+{
+    constexpr int sparse = 1000000000;
+    const cpu::path::Rest2 typed{300, {{7, 7, 1, 2}}, 5, 0, {{sparse, {2, 5}}}};
+    EXPECT_EQ(typed.bond_coeffs().at(sparse), std::pair(2., 5.));
+    EXPECT_EQ(h.bond_coeffs().at(1), std::pair(2., 1.));
+}
+TEST_F(Rest2, EvaluateResolvesSparseTypesOnCachedAndPeriodicPairs)
+{
+    constexpr int sparse = 1000000000;
+    cpu::path::Rest2 typed{300, {{0, 0, 0, 1}, {sparse, 0, 1, 1}, {sparse, sparse, 0, 1}}, 5, 0, {}};
+    f.span(kAtom_type)[0] = 0;
+    f.span(kAtom_type)[1] = 0;
+    EXPECT_EQ(typed.evaluate(f, 1), 0);
+    // At r=2, 4(r^-12-r^-6)=-63/1024. Changing only the type
+    // keeps the neighbor list valid. Across the face the force reverses.
+    f.span(kAtom_type)[1] = sparse;
+    EXPECT_DOUBLE_EQ(typed.evaluate(f, 1), -63. / 1024);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], 93. / 512);
+    f.span(kAtom_x)[1] = 18;
+    EXPECT_DOUBLE_EQ(typed.evaluate(f, 1), -63. / 1024);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], -93. / 512);
+    f.span(kAtom_type)[0] = sparse;
+    EXPECT_EQ(typed.evaluate(f, 1), 0);
+    EXPECT_EQ(f.span(kAtom_fx)[0], 0);
+}
+
+TEST_F(Rest2, EvaluateChecksTypedSingularityOnCacheHit)
+{
+    cpu::path::Rest2 typed{300, {{0, 0, 0, 1}, {0, 1, 1, 1}, {1, 1, 0, 1}}, 5, 0, {}};
+    f.span(kAtom_type)[0] = 0;
+    f.span(kAtom_type)[1] = 0;
+    f.span(kAtom_x)[1] = 0;
+    EXPECT_EQ(typed.evaluate(f, 1), 0);
+    f.span(kAtom_type)[1] = 1;
+    EXPECT_THROW(typed.evaluate(f, 1), std::runtime_error);
+}
+
+TEST_F(Rest2, EvaluateTypedBondIgnoresNonbondedCutoff)
+{
+    cpu::path::Rest2 typed{300, {{0, 0, 1, 1}}, 5, 1, {{9, {2, 5}}}};
+    f.span(kAtom_type)[0] = 0;
+    f.span(kAtom_type)[1] = 0;
+    f.span(kAtom_x)[1] = 14;
+    f.add_bond(4, 3, 9);
+    // Minimum image length 6, mixed weight 1/2.
+    EXPECT_DOUBLE_EQ(typed.evaluate(f, .25), .5);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], -1);
+    EXPECT_DOUBLE_EQ(f.meta.get(kStress)[0], -6);
+    EXPECT_EQ(f.meta.get(kEnergyPair), 0);
+}

@@ -3,6 +3,10 @@
 from atomiverse._binding import _cpp, require_domain
 
 require_domain(__name__, "gpw")
+GaussianBasis = _cpp.GaussianBasis
+GaussianBasisSet = _cpp.GaussianBasisSet
+GthNonlocalChannel = _cpp.GthNonlocalChannel
+GthPotential = _cpp.GthPotential
 Kind = _cpp.Kind
 MonkhorstPack = _cpp.MonkhorstPack
 KPointList = _cpp.KPointList
@@ -14,7 +18,13 @@ TS = _cpp.GpwTS
 XDM = _cpp.GpwXDM
 MBD = _cpp.GpwMBD
 NonlocalCorrelation = _cpp.GpwNonlocalCorrelation
+GapwAugmentation = _cpp.GapwAugmentation
+GapwCenter = _cpp.GapwCenter
+GapwKind = _cpp.GapwKind
+GapwTerm = _cpp.GapwTerm
+GapwXcCenter = _cpp.GapwXcCenter
 GpwDft = _cpp.GpwDft
+GpwMp2Result = _cpp.GpwMp2Result
 GpwResult = _cpp.GpwResult
 GpwRpaResult = _cpp.GpwRpaResult
 Bands = _cpp.GpwBands
@@ -32,9 +42,19 @@ __all__ = [
     "BandsResult",
     "Dos",
     "DosResult",
+    "GapwAugmentation",
+    "GapwCenter",
+    "GapwKind",
+    "GapwTerm",
+    "GapwXcCenter",
+    "GaussianBasis",
+    "GaussianBasisSet",
     "GpwDft",
+    "GpwMp2Result",
     "GpwResult",
     "GpwRpaResult",
+    "GthNonlocalChannel",
+    "GthPotential",
     "KPointList",
     "Kind",
     "MonkhorstPack",

@@ -1,9 +1,12 @@
+#include "td_dftb.h"
+
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/semiempirical/dftb3.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
+#include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_stages.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
@@ -12,6 +15,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
 
 namespace ATV::cpu::semiempirical
 {
@@ -27,7 +31,9 @@ struct DFTB3::Molecular
     std::unique_ptr<internal::Dftb3Lattice> lattice;
     internal::ChargeMixer mixer;
     int occ;
-    std::unique_ptr<linalg::GeneralizedEigenSolver> eigen;
+    int orbital_count;
+    linalg::RealVector eps;
+    std::unique_ptr<internal::FactoredOrbitals> eigen;
     std::unique_ptr<internal::ForceScratch3ob> force;
     std::array<std::vector<AccReal>, 3> forces;
     double to_angstrom = 1, from_ev = 1, from_force = 1, from_charge = 1;
@@ -47,8 +53,11 @@ struct DFTB3::Molecular
           }},
          {scc::Phase::diagonalize, "scc_diagonalize",
           [this] {
-              eigen->solve(h, s);
-              internal::build_density(eigen->eigenvectors(), m, occ, 2, p);
+              // H is rebuilt at each shift. Reuse it for the occupied orbitals
+              // and any virtual columns needed by the response.
+              eigen->diagonalize(h, eps, [this](const auto&) { return orbital_count; });
+              eigen->backtransform(h, orbital_count);
+              internal::build_density(h, m, occ, 2, p);
           }},
          {scc::Phase::charges, "scc_charges",
           [this] {
@@ -90,18 +99,22 @@ struct DFTB3::Molecular
         return electrons / 2;
     }
 
-    Molecular(Frame& f, Runtime* parent, double beta, DftbBoundary boundary)
+    Molecular(Frame& f, Runtime* parent, double beta, DftbBoundary boundary, bool need_forces)
         : n(f.nlocal()), species(n), offset(n + 1), el(n), u(n), du(n), x(n), y(n), bz(n),
           dist(boundary == DftbBoundary::cluster ? static_cast<size_t>(n) * n : 0), q(n), next(n), v(n), kernel(n),
-          mixer(beta, 6), occ(bind_atoms(f)), host(parent)
+          mixer(beta, 6), occ(bind_atoms(f)), orbital_count(occ), host(parent)
     {
         if (boundary == DftbBoundary::lattice)
             lattice = std::make_unique<internal::Dftb3Lattice>(n);
         m = offset.back();
-        eigen = std::make_unique<linalg::GeneralizedEigenSolver>(m);
-        force = std::make_unique<internal::ForceScratch3ob>(m, occ);
-        for (auto& axis : forces)
-            axis.resize(n);
+        eigen = std::make_unique<internal::FactoredOrbitals>(m);
+        eps.resize({static_cast<std::size_t>(m)});
+        if (need_forces)
+        {
+            force = std::make_unique<internal::ForceScratch3ob>(m, occ);
+            for (auto& axis : forces)
+                axis.resize(n);
+        }
         // Convert just the 3ob inputs and outputs. A converted Frame
         // would allocate and copy unrelated columns on every driver step.
         if (units::needs_conversion(f, "electronic"))
@@ -142,7 +155,7 @@ struct DFTB3::Molecular
     Molecular(const Molecular&) = delete;
     Molecular& operator=(const Molecular&) = delete;
 
-    double prepare_geometry(Frame& f, const DFTB3& method)
+    double prepare_geometry(Frame& f, const DFTB3& method, const std::array<double, 96>& derivatives)
     {
         const auto z = f.span(kAtom_atomic_number);
         if (bind_atoms(f) != occ || offset.back() != m)
@@ -157,7 +170,7 @@ struct DFTB3::Molecular
         const auto source_z = f.span(kAtom_z);
         for (int a = 0; a < n; ++a)
         {
-            du[a] = method.hubbard_du_ha()[z[a]];
+            du[a] = derivatives[z[a]];
             x[a] = source_x[a] * to_angstrom * units::kAngstromInBohr;
             y[a] = source_y[a] * to_angstrom * units::kAngstromInBohr;
             bz[a] = source_z[a] * to_angstrom * units::kAngstromInBohr;
@@ -174,7 +187,7 @@ struct DFTB3::Molecular
         if (lattice)
         {
             const Box box(f.box.cell() * (to_angstrom * units::kAngstromInBohr), f.box.periodic());
-            return lattice->refresh(box, species, offset, u, du, x, y, bz, h0, s, kernel);
+            return lattice->refresh(box, species, offset, u, du, x, y, bz, h0, s, kernel, method.hydrogen_damping());
         }
         for (int a = 0; a < n; ++a)
         {
@@ -193,8 +206,22 @@ struct DFTB3::Molecular
                 rep += internal::rep_3ob(internal::pair_3ob(z[a], z[b]), r);
             }
         }
-        kernel.refresh(u, du, dist, species);
+        kernel.refresh(u, du, dist, species, method.hydrogen_damping());
         return rep;
+    }
+
+    std::pair<double, int> solve(Frame& f, const DFTB3& method, const std::array<double, 96>& derivatives)
+    {
+        const double rep = prepare_geometry(f, method, derivatives);
+        eigen->factor(s);
+        const auto iterations = driver.run_nested(host->context(), host->frame(), method.max_iter());
+        return {rep, static_cast<int>(iterations)};
+    }
+
+    void require_convergence() const
+    {
+        if (!driver.converged())
+            throw std::runtime_error("DFTB3: SCC did not converge; raise max_iter or lower the mixing fraction");
     }
 
     void publish(Frame& f, bool want_forces, bool accumulate)
@@ -203,9 +230,9 @@ struct DFTB3::Molecular
         {
             for (auto& axis : forces)
                 std::ranges::fill(axis, 0.);
-            internal::analytic_forces_3ob(*force, n, m, occ, el, offset, species, x, y, bz, q, eigen->eigenvectors(),
-                                          eigen->eigenvalues(), forces[0].data(), forces[1].data(), forces[2].data(),
-                                          true, nullptr, 0, &kernel, v, p, lattice.get());
+            internal::analytic_forces_3ob(*force, n, m, occ, el, offset, species, x, y, bz, q, h, eps, forces[0].data(),
+                                          forces[1].data(), forces[2].data(), true, nullptr, 0, &kernel, v, p,
+                                          lattice.get());
             int axis = 0;
             for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
             {
@@ -225,10 +252,11 @@ void DFTB3::build(const BuildContext& ctx) { prepare_(ctx.frame, ctx.runtime.exe
 
 void DFTB3::prepare_(Frame& frame, Runtime* host)
 {
-    if (sk_set_ == DftbSkSet::ThreeOb)
-        workspace_ = std::make_shared<Molecular>(frame, host, mix_beta(), boundary_);
-    if (workspace_ && workspace_->lattice)
-        workspace_->prepare_geometry(frame, *this);
+    if (sk_set_ != DftbSkSet::ThreeOb)
+        return;
+    workspace_ = std::make_shared<Molecular>(frame, host, mix_beta(), boundary_, true);
+    if (workspace_->lattice)
+        workspace_->prepare_geometry(frame, *this, require_derivatives_(frame));
 }
 
 void DFTB3::destroy(const DestroyContext& ctx)
@@ -238,23 +266,22 @@ void DFTB3::destroy(const DestroyContext& ctx)
     workspace_.reset();
 }
 
-double DFTB3::molecular(Frame& f, bool want_forces, bool accumulate)
+double DFTB3::molecular(Frame& f, const std::array<double, 96>& derivatives, bool want_forces, bool accumulate)
 {
     std::optional<Molecular> local;
     if (!accumulate)
     {
-        local.emplace(f, nullptr, mix_beta(), boundary_);
+        local.emplace(f, nullptr, mix_beta(), boundary_, want_forces);
     }
     else if (!workspace_)
     {
         throw std::logic_error("DFTB3: build before molecular launch");
     }
     auto& w = local ? *local : *workspace_;
-    const double rep = w.prepare_geometry(f, *this);
-    mutable_scc_iterations_() = static_cast<int>(w.driver.run_nested(w.host->context(), w.host->frame(), max_iter()));
+    const auto [rep, iterations] = w.solve(f, *this, derivatives);
+    mutable_scc_iterations_() = iterations;
     scc_residual_ = w.residual;
-    if (!w.driver.converged())
-        throw std::runtime_error("DFTB3: SCC did not converge; raise max_iter or lower the mixing fraction");
+    w.require_convergence();
     e2_ = w.kernel.second_order_energy(w.q) * units::kHartreeInEv;
     e3_ = w.kernel.third_order_energy(w.q) * units::kHartreeInEv;
     set_energy_ev_((internal::trace_product(w.p, w.h0) + rep) * units::kHartreeInEv + e2_ + e3_);
@@ -262,5 +289,27 @@ double DFTB3::molecular(Frame& f, bool want_forces, bool accumulate)
     std::ranges::transform(w.q, mutable_charges_().begin(), std::negate{});
     w.publish(f, want_forces, accumulate);
     return energy_ev_() * w.from_ev;
+}
+
+TdDftbResult DFTB3::td_casida(const Frame& frame, int n_states, int n_occ_window, int n_virt_window) const
+{
+    if (sk_set_ != DftbSkSet::ThreeOb || boundary_ != DftbBoundary::cluster)
+        throw std::invalid_argument("DFTB3::td_casida requires a ThreeOb cluster");
+    const auto& derivatives = require_derivatives_(frame);
+    Frame whole = units::needs_conversion(frame, "electronic") ? units::convert(frame, "electronic") : Frame(frame);
+    const cpu::internal::OpenPositions open(whole);
+    Molecular w(whole, nullptr, mix_beta(), boundary_, false);
+    TdDftbResult out;
+    out.n_atoms = w.n;
+    internal::select_casida_pairs(out, n_states, w.occ, w.m, n_occ_window, n_virt_window);
+    w.orbital_count = out.pair_virt.back() + 1;
+    w.solve(whole, *this, derivatives);
+    w.require_convergence();
+    auto kernel = w.kernel.molecular_hessian(w.q);
+    for (double& value : kernel)
+        value *= units::kHartreeInEv;
+    const linalg::RealVector eps_ev = w.eps * units::kHartreeInEv;
+    internal::solve_real_casida(out, n_states, whole, w.offset, w.s, w.h, eps_ev, kernel);
+    return out;
 }
 } // namespace ATV::cpu::semiempirical
