@@ -228,6 +228,7 @@ TaskSpec make_md_spec()
     typed.coeffs = {{1, 1, 0.011, 3.1, 7.25}, {2, 2, 0.042, 4.2}};
     typed.r4 = {{1, 2, 0.061, 2.4, 6.5}};
     typed.tail = true;
+    typed.mix = LJCutMix::geometric;
     entries.push_back(MDComponentEntry{typed, std::nullopt});
     PairLJCutCoulLongParams fused{{{0, 0, 0.013, 3.3, 8.5}, {0, 1, 0.02, 3.6}},
                                   0.31,
@@ -241,7 +242,8 @@ TaskSpec make_md_spec()
                                   false,
                                   {{0, 1, 0.07, 2.6, 5.5}},
                                   /*tail=*/true,
-                                  /*switch_inner=*/7.5};
+                                  /*switch_inner=*/7.5,
+                                  LJCutMix::sixthpower};
     entries.push_back(MDComponentEntry{fused, std::nullopt});
     // `AngleCosineParams` — one K [eV] run, two distinct types; and
     // `FixEfieldParams` — three distinct field components [V/Å], bound
@@ -540,6 +542,29 @@ TEST(TaskCodec, UnpackRejectsPhaseSlotOutsideItsOwnDomain)
     write_scalar<std::uint32_t>(bytes, kFirstPhaseOffset,
                                 static_cast<std::uint32_t>(ATV::slot_count<ATV::minimizer::Phase>()));
     expect_runtime_error(bytes, "minimizer::Phase");
+}
+
+TEST(TaskCodec, PackRejectsMixingWithoutTypedRows)
+{
+    PairLJCutParams scalar{1, 1, 2.5};
+    scalar.mix = LJCutMix::geometric;
+    const TaskSpec spec(MDTask{{MDComponentEntry{scalar, std::nullopt}}, 1});
+    EXPECT_THROW(pack(spec), std::invalid_argument);
+}
+
+TEST(TaskCodec, UnpackRejectsInvalidMixingByte)
+{
+    PairLJCutParams typed;
+    typed.cutoff = 2.5;
+    typed.coeffs = {{0, 0, 1, 1}};
+    const PairLJCutCoulLongParams fused{typed.coeffs, 0.5, 2.5};
+    for (const auto& entry : {MDComponentEntry{typed, std::nullopt}, MDComponentEntry{fused, std::nullopt}})
+    {
+        auto bytes = pack(TaskSpec(MDTask{{entry}, 1}));
+        // Rule is the last entry byte, followed by steps and capture capacity.
+        bytes.at(bytes.size() - 2 * sizeof(std::uint64_t) - 1) = std::byte{255};
+        expect_runtime_error(bytes, "LJ mixing rule");
+    }
 }
 
 TEST(TaskCodec, UnpackRejectsTruncationAndTrailingBytes)

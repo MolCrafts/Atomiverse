@@ -109,7 +109,7 @@ class PhononDispersion
                                                  int na, int nb, int nc, bool average_origins = false) const;
 
     /// @brief Interpolate supplied periodic Cartesian force constants without running forces.
-    /// @param unit Fully periodic basis cell [Å], atomic numbers 1–18.
+    /// @param unit Fully periodic basis cell [Å] with atomic numbers accepted by mass_amu().
     /// @param supercell Repeated geometry [Å] in expand_supercell order.
     /// @param hessian Full finite symmetric [3N,3N] matrix [eV/Å²], xyz per supercell atom.
     ///        Translated entries must agree within 1e-10 times max(1, |home entry|).

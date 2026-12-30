@@ -785,7 +785,7 @@ class MD:
         cell, ``ecut_ry`` and ``max_iter`` for the number of steps you
         actually want.
 
-        With ``potentials.pair.LJDipoleCut``, local MD keeps ``mux, muy, muz``
+        With ``potentials.pair.LJDipoleCut`` or ``potentials.pair.LJSFDipoleSF``, local MD keeps ``mux, muy, muz``
         fixed in the laboratory frame and writes ``tqx, tqy, tqz`` at each force evaluation.
 
         For implicit TIP4P water, register both ``potentials.pair.LJCutTip4pLong`` and
@@ -1072,6 +1072,7 @@ _MD_EVALUATORS = (
     _cpp.FixWallRegion,
     _cpp.PairCoulSoft,
     _cpp.PairLJDipoleCut,
+    _cpp.PairLJSFDipoleSF,
     _cpp.PairLJCutTip4pLong,
     _cpp.PairLJSoft,
     _cpp.PairLJPirani,
@@ -1082,10 +1083,12 @@ _MD_EVALUATORS = (
     _cpp.PimInducedDipole,
     _cpp.PairE3B,
     _cpp.StillingerWeber,
+    _cpp.DispersionD3,
     _cpp.ADP,
     _cpp.AGNI,
     _cpp.ReaxFFBonds,
     _cpp.Tersoff,
+    _cpp.ThreeBodyTable,
     _cpp.UF3,
 )
 if has_domain("kspace"):
@@ -1122,7 +1125,10 @@ def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
     ``cuda::ConfigurationalTemperature(every)``: install it on an ``MD`` of
     the same device with :meth:`MD.set_observer`, then read the last
     evaluation (``temperature`` / ``force_sq`` / ``laplacian``) and the run
-    average ``mean_temperature`` = <N>/(k_B <D>) on it. The CUDA observer
+    average ``mean_temperature`` = <N>/(k_B <D>) on it. With velocity
+    Verlet the observer samples completed steps 1, 1 + every, and so on.
+    Continuing on the unedited frame preserves this cadence. Each call
+    restarts the averages and the sample count. The CUDA observer
     keeps its sums on the device and publishes them when ``run`` returns.
     """
     return backend_type(device, "ConfigurationalTemperature", "_CudaConfigurationalTemperature")(every)

@@ -6,10 +6,12 @@
 #include <complex>
 #include <numbers>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/gpw/internal/correlation.h"
 #include "atomiverse/cpu/gpw/internal/poisson_fft.h"
 
@@ -362,6 +364,60 @@ TEST(Correlation, EnergyOfAMeshIsTheEnergyOfTheSupercellPerCell)
     ASSERT_EQ(rpa.excitations.size(), rpa_doubled.excitations.size());
     for (std::size_t s = 0; s < rpa.excitations.size(); ++s)
         EXPECT_NEAR(rpa.excitations[s], rpa_doubled.excitations[s], 1e-8);
+}
+
+/// A normalized plane wave has constant density. Its exchange with a wave
+/// one reciprocal vector away is -4π/(V G²), with itself exactly zero.
+TEST(Correlation, QuasiparticlesOmitOnlyThePeriodicZeroMode)
+{
+    constexpr double length = 7.0;
+    constexpr double volume = length * length * length;
+    constexpr double wave = 2.0 * std::numbers::pi / length;
+    CorrelationOrbitals<Cplx> model;
+    const double cell[3] = {length, length, length};
+    model.grid = make_uniform_grid(cell, 12.0);
+    model.k_frac = {{0.0, 0.0, 0.0}};
+    OrbitalChannel<Cplx> channel;
+    channel.n_occ = 1;
+    channel.n_virt = 1;
+    channel.energies = {{-0.5, 0.3, 0.6}};
+    channel.values.resize(1);
+    for (int p = 0; p < 3; ++p)
+    {
+        for (long g = 0; g < model.grid.npts(); ++g)
+        {
+            double r[3];
+            model.grid.point(g, r);
+            channel.values[0].push_back(std::polar(1.0 / std::sqrt(volume), p * wave * r[0]));
+        }
+    }
+    model.channels.push_back(std::move(channel));
+    const std::vector<double> potential(model.grid.npts(), 0.0);
+    const auto result = quasiparticles(model, potential, ATV::cpu::gpw::G0W0Exchange::periodic);
+    ASSERT_TRUE(result.converged);
+    ASSERT_EQ(result.energies[0].size(), 3U);
+    EXPECT_NEAR(result.exchange[0][0], 0.0, 1e-12);
+    const double first = -4.0 * std::numbers::pi / (volume * wave * wave);
+    EXPECT_NEAR(result.exchange[0][1], first, 1e-12);
+    EXPECT_NEAR(result.exchange[0][2], first / 4.0, 1e-12);
+    model.isolated = true;
+    EXPECT_THROW((void)quasiparticles(model, potential, ATV::cpu::gpw::G0W0Exchange::periodic), std::invalid_argument);
+}
+
+TEST(Correlation, ReportLevelsPreservesBandIndicesAcrossCrossings)
+{
+    Quasiparticles levels;
+    levels.energies = {{0.2, -0.1, 0.5, 0.3}, {0.2, 0.0, 0.4, 0.1}};
+    levels.exchange = levels.xc = std::vector<std::vector<double>>(2, std::vector<double>(4));
+    const auto result = report_levels(levels, {{-0.4, -0.3, 0.1, 0.2}, {-0.4, -0.2, 0.3, 0.4}}, 2);
+    EXPECT_EQ(result.qp_energy_k_ha, levels.energies);
+    EXPECT_EQ(result.direct_k, 1);
+    EXPECT_EQ(result.vbm_k, 0);
+    EXPECT_EQ(result.vbm_band, 0);
+    EXPECT_EQ(result.cbm_k, 1);
+    EXPECT_EQ(result.cbm_band, 3);
+    EXPECT_NEAR(result.indirect_gap_ev, -0.1 * ATV::units::kHartreeInEv, 1e-12);
+    EXPECT_NEAR(result.gap_ev, 0.4 * ATV::units::kHartreeInEv, 1e-12);
 }
 
 TEST(Correlation, QuasiparticlesOfAMeshAreThoseOfTheSupercell)
