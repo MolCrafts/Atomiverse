@@ -309,3 +309,4 @@ scf.ump2-hessian,cpu,"OH + 4 waters, 14 atoms, doublet STO-3G",1,AMD EPYC 9655 9
 md.dihedral-cosine-squared-restricted,cpu,"46,656 beads, 42,768 torsions, 10 evaluations",1,AMD EPYC 9655 96-Core Processor,0.24045,LAMMPS 22 Jul 2025 Update 4,0.963387,4.01,6ada7afad,2026-12-29
 md.bond-mm3,cpu,"500 MM3 component calls on 50653 fixed beads in 1369 chains, 49284 bonds, cutoff 8 Å, skin 0.5 Å",1,AMD EPYC 9655 96-Core Processor,0.39888,LAMMPS 22 Jul 2025 Update 4,0.22385,0.56,ac2fc67df,2026-12-30
 scf.ghf-direct-spinor,cpu,"8 HCl, Cartesian 6-31G*, contracted X2C-1e",1,AMD EPYC 9655 96-Core Processor,49.9629,PySCF 2.15.1,68.2396,1.37,92178c3d0,2026-12-29
+md.bond-nonlinear,cpu,"50,653 beads in 1,369 chains, 49,284 nonlinear bonds, LJ cutoff 2.5, skin 0.3, 10 evaluations",1,AMD EPYC 9655 96-Core Processor,0.136327,LAMMPS 22 Jul 2025 Update 4,0.862341,6.33,f4e86dd9c,2026-12-30
