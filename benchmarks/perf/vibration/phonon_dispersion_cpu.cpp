@@ -1,9 +1,8 @@
 // Alternating C/Si chain with 64 and 68 Å bonds, eight repeats and 201 q points.
-// atv_perf run --case vibration.phonon-polarizations-cpu --size 26 --threads 1 --warmup 1 --repeats 5 --json -
-// AMD EPYC 9655, one thread, best of five. With 24 sites at 99.074 ms, the first even basis
-// above 100 ms for modes was 26 sites (208 after expansion).
-// At 26 sites, modes / frequencies only took 117.809 / 60.448 ms natively and
-// 120.033 / 60.368 ms from Python including array copies. The analytic reference has no run time.
+// atv_perf run --case vibration.phonon-polarizations-cpu --variant modes --size 30 --threads 1 --warmup 1 --repeats 5 --json -
+// AMD EPYC 9655, one thread, best of five, 30 sites (240 after expansion).
+// Modes / frequencies took 102.359 / 59.628 ms natively and 118.320 / 54.210 ms from Python
+// including array copies. The closed-form diatomic chain has no reference runtime.
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -30,7 +29,7 @@ ATV_PERF_CASE(s, {"vibration.phonon-polarizations-cpu",
                   "Diatomic chain dispersion along the periodic axis",
                   {"modes", "frequencies"}})
 {
-    const int n = s.size(26);
+    const int n = s.size(30);
     if (n < 2 || n % 2 != 0)
         throw std::invalid_argument("Use an even --size of at least two sites");
     cpu::Frame unit(n);

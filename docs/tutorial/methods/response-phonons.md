@@ -124,7 +124,12 @@ the real part. An overall phase is arbitrary. Within a degenerate group,
 compare the projector \(V_g V_g^\dagger\) formed from all its columns,
 since any unitary rotation of them describes the same modes.
 
-The solver diagonalizes the Hermitian part of the Fourier sum once per q.
+The solver diagonalizes the Hermitian part of the Fourier sum once for
+each distinct pair \(\{\mathbf q,-\mathbf q\}\). Real force constants
+give \(D(-\mathbf q)=D(\mathbf q)^*\), where the star denotes elementwise
+complex conjugation. The opposite point therefore has the same frequencies
+and conjugate polarizations. Only exact matches share a solve, and the
+results follow the input order, including repeated points.
 Requesting both arrays adds \(2Q(3n)^2\) complex numbers to the result.
 The ordinary path omits the nonanalytic LO–TO term. For polar insulators
 see [Directional limits at Gamma](#directional-limits-at-gamma).
