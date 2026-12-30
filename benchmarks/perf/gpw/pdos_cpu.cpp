@@ -1,12 +1,13 @@
 /// @file benchmarks/perf/gpw/pdos_cpu.cpp
 /// @brief Shell-resolved DOS of the 24-atom ideal cristobalite cell.
 ///
-/// AMD EPYC 9655, 312 bands, OMP_NUM_THREADS=16, OPENBLAS_NUM_THREADS=1, MKL_NUM_THREADS=1.
-/// Alternate Python GpwDft.build and Dos.compute from a fresh core guess, cp2k.psmp -i matched.inp
-/// and atv_perf run --case gpw.pdos-cpu --threads 16 --warmup 0 --repeats 1.
+/// AMD EPYC 9655, OMP_NUM_THREADS=16, OPENBLAS_NUM_THREADS=1, MKL_NUM_THREADS=1.
+/// Alternate with CP2K 2026.2 (cp2k.psmp -i matched.inp, total timer), best of five after warm-up.
 /// Quickstep ENERGY, CORE, ADDED_MOS -1, DOS NLUMO -1, PDOS COMPONENTS FALSE, same settings below.
-/// Best of five after warm-up (load 29–121) was 18.9329 s in Python, 17.8365 s in atv_perf and
-/// 11.582 s for CP2K 2026.2 (total timer). Best of the first three was 19.2101, 17.9967 and 11.710 s.
+/// 24 atoms, 312 bands: atv_perf run --case gpw.pdos-cpu --warmup 0 --repeats 1 took 17.1757 s
+/// against 11.747 s. Omit --threads to keep BLAS serial.
+/// 3 × 1 × 1 supercell, 72 atoms, 936 bands: Python GpwDft.build and Dos.compute from a fresh
+/// core guess took 69.9747 s against 41.581 s (load 32–170).
 
 #include <algorithm>
 #include <array>
