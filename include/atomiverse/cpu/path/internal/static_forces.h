@@ -2,6 +2,7 @@
 
 #include <array>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "atomiverse/cpu/evaluate/evaluate.h"
@@ -41,12 +42,20 @@ class StaticForces : public Evaluate
 
     /// Publish the geometry-optimization metrics of an accepted point: its
     /// energy and forces on the free atoms, and the change since the last
-    /// point unless this is the first one.
-    void measure(const Frame& at, bool first);
+    /// point unless this is the first one. Pass the same sorted free_axes offsets
+    /// throughout a search to measure only the free Cartesian components.
+    void measure(const Frame& at, bool first, std::optional<std::span<const std::size_t>> free = std::nullopt);
     /// Let the criteria decide on the published metrics.
     Verdict judge(BigInt iteration, const Frame& at);
 
     using Evaluate::metrics;
+    bool provides_force() const override { return this->scan_pending_infra_().has_force; }
+    bool provides_energy() const override { return this->scan_pending_infra_().has_energy; }
+
+    /// One pass per replica on the path runtime, with wrapping confined to the work Frame.
+    BigInt default_budget() const override { return 1; }
+    void build_on(Runtime& runtime) override;
+    BigInt run_nested_erased(Context& ctx, Frame& at, BigInt budget) override;
     bool has_neighbor_list() const { return this->scan_pending_infra_().has_neighbor_list; }
 
   protected:
@@ -54,9 +63,15 @@ class StaticForces : public Evaluate
     void validate_components() const override;
 
   private:
+    friend class ImageForces;
+    Frame& prepare_frame(const Frame& like);
+    Frame& load_positions(const Frame& at, bool reuse_neighbors);
+    void publish_results(Frame& at, Frame& work);
+    void write_result(Frame& at) const;
+
     std::optional<Frame> frame_;
     std::vector<TagInt> tags_;
-    std::array<std::vector<StorageReal>, 3> last_; ///< Last measured point.
+    std::vector<StorageReal> last_; ///< Previous positions in free-axis order or by column.
 };
 
 } // namespace ATV::cpu::path::internal

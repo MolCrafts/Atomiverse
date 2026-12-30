@@ -12,6 +12,11 @@ namespace ATV::cuda::bias
 class HarmonicBias;
 }
 
+namespace ATV::cpu::md
+{
+struct ForceRows;
+}
+
 namespace ATV::cpu::bias
 {
 
@@ -41,9 +46,14 @@ class RmsdCV final : public CollectiveVariable
   private:
     /// @cond
     friend class HarmonicBias;
+    friend class Metadynamics;
+    friend class Metadynamics1D;
+    friend class OPES1D;
     friend class ATV::cuda::bias::HarmonicBias;
     /// @endcond
     double residuals(const Frame& frame, double* grad, bool packed = false) const;
+    void add_bias(const Frame& frame, const double* residual, double rmsd, double scale, md::ForceRows out,
+                  MetaF64x6* stress) const;
     void resolve_tags(std::span<const TagInt> tags) const;
     void resolve(const Frame& frame) const;
 

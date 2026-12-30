@@ -37,7 +37,7 @@ One principle, one file:
 
 | File | Principle |
 |---|---|
-| `test_conservation.py` | a trajectory without a thermostat keeps energy and momentum; half the step gives a quarter of the energy error |
+| `test_conservation.py` | a trajectory without a thermostat keeps energy and momentum; half the step gives a quarter of the energy error. With rescaling, include heat removed by the bath in the energy balance |
 | `test_force.py` | the force is the negative gradient of the energy |
 | `test_stress.py` | the virial is the negative derivative of the energy by the strain |
 | `test_symmetry.py` | translation, rotation and the exchange of equal atoms change nothing; net force and torque are zero |
@@ -48,7 +48,7 @@ One principle, one file:
 
 ## Adding a method
 
-Add one row, and its name to `suite.csv`; write no new file and no new check.
+Add one row and its name to `suite.csv`. Reuse the existing test file and checks.
 
 - **Energy, force, stress, symmetry, size:** a `Method` row in `catalog.py` names the
   system, the call and the principles that the method claims. All files that state
@@ -58,11 +58,14 @@ Add one row, and its name to `suite.csv`; write no new file and no new check.
   Keep each system factory deterministic. Force, symmetry, size and Hessian tests
   share the read-only starting result for each method's default system in one pytest
   session. Each displaced, rotated, permuted or doubled system gets a fresh calculation.
-- **Dynamics, samplers, energy ladders, Hessians:** a row in the list `ROWS` of the file.
+- **Samplers:** add a `Sampler` to `ROWS` in the matching module under `ensemble/`.
+  For a new family, add a module and include its rows in `ensemble/rows.py` in collection order.
+  The shared moment checks stay in `test_ensemble.py`.
+- **Dynamics, energy ladders, Hessians:** a row in the list `ROWS` of the file.
   Conservation has one row for each *kind* of dynamics, not one for each method:
   `test_force.py` already shows that the forces of a method fit its energy.
 
-A new file needs a principle that is not in the table.
+A new test file needs a principle that is not in the table.
 
 ## Results
 

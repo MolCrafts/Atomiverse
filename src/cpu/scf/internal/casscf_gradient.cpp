@@ -6,6 +6,7 @@
 #include <stdexcept>
 
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/scf/internal/casci_gradient.h"
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
 #include "atomiverse/cpu/scf/internal/rys_eri_derivatives.h"
@@ -23,13 +24,10 @@ double casscf_weight(const Matrix& P, const Matrix& D, int p, int q, int r, int 
     return 2 * (active + product(p, q, r, s)) - product(p, r, q, s);
 }
 
-namespace
+void complete_cas_fock(CasscfCycle& c)
 {
-/// @brief Throw unless the orbitals and the CI root are stationary.
-void require_stationary(CasscfCycle& c)
-{
-    if (c.rejected || !(c.residual() <= 1e-8) || !std::isfinite(c.e_cas))
-        throw std::invalid_argument("CASSCF forces require orbital stationarity within 1e-8 Ha");
+    if (!c.mo || !std::isfinite(c.e_cas))
+        throw std::invalid_argument("CAS forces require exact integrals and a finite energy");
     // DSYEVD overwrites H. Rebuild it only for a derivative request.
     const auto& ci = c.ci.ground;
     c.ci.assemble(c.h_eff, c.g_act, 0.0);
@@ -48,9 +46,17 @@ void require_stationary(CasscfCycle& c)
         err += r * r;
     }
     if (!(std::abs(norm - 1) < 1e-12 && err <= 1e-20))
-        throw std::invalid_argument("CASSCF forces require a normalized stationary CI root");
+        throw std::invalid_argument("CAS forces require a normalized stationary CI root");
+
+    const int width = casscf_row_width(c.ncas);
+    c.integrals.resize(static_cast<std::size_t>(c.n_mo) * width);
+    c.packed_density.resize(static_cast<std::size_t>(c.ncas) * width);
+    c.fock.resize(c.mo->inactive().shape());
+    casscf_fock(*c.mo, c.active_density, c.active_pair_density, c.ncore, c.integrals, c.packed_density, c.fock, true);
 }
 
+namespace
+{
 /// @brief Symmetrized products of two active orbitals over the AO pairs i >= j.
 Matrix active_pair_products(const Matrix& C, int b, int a)
 {
@@ -77,15 +83,14 @@ Matrix active_pair_products(const Matrix& C, int b, int a)
 
 GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D)
 {
-    using exact_jk_detail::pair_index;
     using linalg::internal::gemm;
     const auto& pack = c.ints;
     if (pack.spherical() || pack.has_ecp || !pack.embed_charges.empty() || pack.solvent_eps > 0 ||
         std::ranges::any_of(pack.external_field, [](double x) { return x != 0; }))
         throw std::invalid_argument("CASSCF forces require isolated Cartesian all-electron integrals");
-    if (!c.mo)
-        throw std::invalid_argument("CASSCF forces require the exact integrals of the orbital optimization");
-    require_stationary(c);
+    if (c.rejected || !(c.residual() <= 1e-8))
+        throw std::invalid_argument("CASSCF forces require orbital stationarity within 1e-8 Ha");
+    complete_cas_fock(c);
 
     const int n = pack.n_basis;
     const int m = c.n_mo;
@@ -93,17 +98,26 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D)
     const int a = c.ncas;
     const int o = b + a;
     const auto& C = c.C;
-    const int width = casscf_row_width(a);
-    c.integrals.resize(static_cast<std::size_t>(m) * width);
-    c.packed_density.resize(static_cast<std::size_t>(a) * width);
-    c.fock.resize(c.mo->inactive().shape());
-    casscf_fock(*c.mo, c.active_density, c.active_pair_density, b, c.integrals, c.packed_density, c.fock, true);
     // W = O sym(F) O^T. The overlap derivative is symmetric.
     Matrix tmp = xt::zeros<double>({n, o});
     Matrix W = xt::zeros<double>({n, n});
-    Matrix P = xt::zeros<double>({n, n});
     gemm('N', 'N', o, n, o, 1, c.fock.data(), m, C.data(), m, 0, tmp.data(), o);
     gemm('T', 'N', n, n, o, 1, C.data(), m, tmp.data(), o, 0, W.data(), n);
+    return contract_cas_gradient(c, D, W, nullptr);
+}
+
+GradientResult contract_cas_gradient(const CasscfCycle& c, const Matrix& D, const Matrix& W,
+                                     const CasResponse* response)
+{
+    using exact_jk_detail::pair_index;
+    using linalg::internal::gemm;
+    const auto& pack = c.ints;
+    const int n = pack.n_basis;
+    const int m = c.n_mo;
+    const int b = c.ncore;
+    const int a = c.ncas;
+    const auto& C = c.C;
+    Matrix P = xt::zeros<double>({n, n});
     if (b)
         gemm('T', 'N', n, n, b, 2, C.data(), m, C.data(), m, 0, P.data(), n);
 
@@ -115,6 +129,9 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D)
     Matrix half = xt::zeros<double>({pairs, aa});
     gemm('T', 'N', aa, pairs, aa, 1, c.active_pair_density.data(), aa, products.data(), aa, 0, half.data(), aa);
 
+    Matrix one = D;
+    if (response)
+        one += response->relaxed_change;
     IntegralDerivPack d{pack};
     Matrix de = d.dV_nuc;
     const int atoms = static_cast<int>(pack.atoms.size());
@@ -124,18 +141,17 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D)
     {
         for (int ax = 0; ax < 3; ++ax)
         {
-            for (int i = 0; i < n; ++i)
-            {
-                for (int j = 0; j < n; ++j)
-                {
-                    de(atom, ax) +=
-                        D(i, j) * (d.dT(atom, ax, i, j) + d.dV(atom, ax, i, j)) - W(i, j) * d.dS(atom, ax, i, j);
-                }
-            }
+            // Each coordinate owns one contiguous row-major AO panel.
+            const auto* kinetic = &d.dT(atom, ax, 0, 0);
+            const auto* potential = &d.dV(atom, ax, 0, 0);
+            const auto* overlap = &d.dS(atom, ax, 0, 0);
+            for (std::size_t ij = 0; ij < one.size(); ++ij)
+                de(atom, ax) += one.data()[ij] * (kinetic[ij] + potential[ij]) - W.data()[ij] * overlap[ij];
         }
     }
     // Visit each shell quartet once. Translation fixes the fourth centre.
     double* grad = de.data();
+    const native::internal::RysDerivativePairs derivatives{list};
     const int blocks = static_cast<int>(list.pairs.size());
 #pragma omp parallel reduction(+ : grad[ : 3 * atoms])
     {
@@ -171,9 +187,8 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D)
                 if (ia == ib && ia == ir && ia == is)
                     continue;
                 deriv.assign(std::size_t{9} * stride, 0.);
-                native::internal::rys_eri_block_deriv_abc(A, B, R, S, deriv.data(),
-                                                          deriv.data() + std::ptrdiff_t{3} * stride,
-                                                          deriv.data() + std::ptrdiff_t{6} * stride);
+                derivatives.accumulate_abc(left, right, deriv.data(), deriv.data() + std::ptrdiff_t{3} * stride,
+                                           deriv.data() + std::ptrdiff_t{6} * stride);
                 // Undo the four-centre factor and average both exchange
                 // orientations. Equal blocks already enumerate both AO orders.
                 const double scale = (bi == bj ? 1 : 2) * (ket.si == ket.sj ? 1 : 2) * (left == right ? 1 : 2) / 8.;
@@ -188,8 +203,11 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D)
                             int r = R.ao_start + k;
                             int s = S.ao_start + l;
                             double active = rows[static_cast<std::size_t>(ij) * pairs + pair_index(r, s)];
-                            const double w = scale * (casscf_weight(P, D, p, q, r, s, active) +
-                                                      casscf_weight(P, D, p, q, s, r, active));
+                            double weight =
+                                casscf_weight(P, D, p, q, r, s, active) + casscf_weight(P, D, p, q, s, r, active);
+                            if (response)
+                                weight += casci_weight(*response, p, q, r, s) + casci_weight(*response, p, q, s, r);
+                            const double w = scale * weight;
                             const int index = (ij * R.n_cart + k) * S.n_cart + l;
                             for (int ax = 0; ax < 3; ++ax)
                             {

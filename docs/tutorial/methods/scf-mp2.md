@@ -8,7 +8,7 @@ on it (`cpu/scf/post_hf.h`, mirroring `pyscf.mp.MP2(mf)`):
 
 - `cpu::scf::MP2<Method>{mf}` — `set_frozen(n)`,
   `set_spin_scaling(opposite, same)`;
-  `calc_energy(frame, guess)` → `MP2Result` (`e_corr_os`, `e_corr_ss`, `e_corr`,
+  `calc_energy(frame, guess)` → `MP2Result` (`e_corr_os`, `e_corr_ss`, `e_corr_singles`, `e_corr`,
   `e_tot` [Ha], `frozen`, `ri`); `calc_forces(frame, guess)` → `GradientResult`
   [eV/Å] on \(E_{\mathrm{HF}}+E_{\mathrm{corr}}\). `RHF`/`RKS` → RMP2,
   `UHF` → UMP2, `ROHF` → ROMP2.
@@ -21,19 +21,75 @@ The double-hybrid use of `MP2<RKS>` is [`b2plyp-h2o`](scf-rks.md#b2plyp-h2o).
 Background: [Ch. 7 Correlation](../ch07-correlation.md),
 [Ch. 3 Open shell](../ch03-open-shell.md).
 
+## Unrelaxed MP2 densities
+
+Use `calc_density(frame)` for the one-particle density. Pass `order=2` to
+obtain both densities from one fresh SCF and one doubles calculation.
+Use a molecular RHF or UHF reference with integer Aufbau occupations,
+all electrons, exact integrals and unit spin scales. A failed SCF raises
+an exception. The reference retains its HF energy, and the Frame receives
+the correlated total in its own units.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.full(2, 1.008))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+mf = atv.scf.RHF("STO-3G", tol=1e-12)
+result = atv.scf.MP2(mf).calc_density(frame, order=2)
+print(result.energy.e_tot, result.energy.e_corr)  # Hartree
+print(result.rdm1.shape, result.rdm2.shape)  # (2, 2) and (2, 2, 2, 2)
+```
+
+`MP2DensityResult` stores dimensionless coefficients in the reference AO
+basis. Each Python array is an independent copy. RHF gives spin sums.
+UHF gives `da, db = result.rdm1` and `aa, ab, bb = result.rdm2` in that order.
+Add `aa + ab + ab.transpose(2, 3, 0, 1) + bb` for the spin sum. Each dense
+pair block takes \(8 n_{\rm AO}^4\) bytes, plus transformation workspace and
+the Python copy. At order 1, `rdm2` is `None`. Both orders may need dense integrals if the SCF cache cannot bound the doubles error.
+
+With chemists’ pair order, the spin sums reproduce the electronic energy
+plus nuclear repulsion as
+\(E = E_{\rm nuc}+\mathrm{tr}(hD)+\tfrac12\sum_{pqrs}(pq|rs)\Gamma_{pqrs}\).
+The one-body correction \(d=D-P\) to the HF density \(P\) contracts the
+first-order doubles with themselves. The pair density keeps the reference
+direct and exchange products and their linear changes in \(d\). Only the
+reference–double transitions need a four-index transformation, costing
+\(O(n^5)\). They contribute both \(ia,jb\) and \(ai,bj\), with no separate
+symmetrization within either pair.
+
+These energy densities omit orbital response, the product \(d\otimes d\)
+and the complete quadratic doubles cumulant. For AO overlap \(S\),
+\(\mathrm{tr}(SD)=N\), but contracting the last pair with \(S\) gives
+\((N-1)P+Nd-c(PSd+dSP)\), generally different from \((N-1)D\).
+Use \(c=1/2\) for RHF and \(c=1\) with the corresponding spin population
+for a like-spin UHF block. The mixed block contracts to
+\(N_\beta D_\alpha\) over the last pair and \(N_\alpha D_\beta\) over the first.
+
 ## Compare UMP2 and ROMP2 on triplet oxygen
 
-Use `scf.UMP2(uhf)` for UHF and `scf.ROMP2(rohf)` for ROHF. The generic
-`scf.MP2(mf)` selects the same method from the reference type.
-Each call to `calc_energy` solves the reference
-again at the Frame geometry. Use MINAO to reach the low-energy triplet
-with nine α and seven β electrons. The UHF solution has independent spin
-orbitals. ROHF shares its spatial orbitals between spins.
+Use `atv.scf.UMP2(uhf)` for independent spin orbitals and
+`atv.scf.ROMP2(rohf)` for a shared spatial reference. The generic
+`atv.scf.MP2(mf)` selects the same method from the reference type.
+Each call solves fresh HF on the Frame. For ROMP2 the default uses the
+spin-Fock diagonals in the shared basis and includes only doubles.
+Turn on `set_semicanonical(True)` to rotate the spin orbitals for
+correlation and include singles. Both choices preserve the ROHF reference.
 
 ```python
 import molpy
 import numpy as np
-from atomiverse import scf
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -46,34 +102,72 @@ atoms.insert("z", np.array([0.0, 1.2075]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
-for reference, method in ((scf.UHF, scf.UMP2), (scf.ROHF, scf.ROMP2)):
+for reference in (atv.scf.UHF, atv.scf.ROHF):
     mf = reference("STO-3G", 9, 7, tol=1e-12, max_iter=200)
     mf.set_init_guess("minao")
-    mf.set_convergence(mf.tol, residual=1e-11)
-    mf.set_diis(12, start=5)
-    result = method(mf).calc_energy(frame)
+    mf.set_convergence(mf.tol, residual=1e-10)
+    mf.set_diis(12, start=1)
+    mf.set_damping(0.0)
+    method = atv.scf.MP2(mf)
+    result = method.calc_energy(frame)
     print(reference.__name__, mf.energy(), result.e_corr_ss, result.e_corr_os, result.e_corr, result.e_tot)  # Hartree
     print(frame.meta["energy"])  # correlated total in eV
+    if reference is atv.scf.ROHF:
+        method.set_semicanonical(True)
+        result = method.calc_energy(frame)
+        print(mf.energy(), result.e_corr_singles, result.e_tot)  # Hartree
+        print(frame.meta["energy"])  # correlated total in eV
+
+uhf = atv.scf.UHF("def2-SVP", 9, 7, tol=1e-12, max_iter=200)
+uhf.set_init_guess("minao")
+uhf.set_convergence(uhf.tol, residual=1e-10)
+uhf.set_diis(12, start=5)
+uhf.set_density_fitting("JK", aux_basis="def2-universal-jkfit")
+result = atv.scf.UMP2(uhf).calc_energy(frame)
+print(result.ri, uhf.energy(), result.e_corr_os, result.e_corr_ss, result.e_tot)
 ```
 
-Expect totals near −147.730340 Ha for UMP2 and −147.728886 Ha for ROMP2.
-The open-shell paths use all electrons and canonical integrals. With the
-default unit scales the two channels add to `e_corr`.
-ROHF uses the diagonal of each spin Fock matrix in the shared orbital
-basis for the unprojected doubles sum. To reproduce that choice in
-PySCF 2.15.1, use `mp.UMP2(rohf).set(exclude_t1=True)`. The default
-can iterate noncanonical amplitudes including singles.
+For triplet oxygen in STO-3G, expect a UMP2 total near −147.730340 Ha.
+Switching on semicanonical rotations changes the ROMP2 total from −147.728886 Ha to
+−147.730051 Ha. Singles contribute −0.001072 Ha and the rotated doubles
+account for the rest of the change. Read `method.semicanonical` to
+check the setting or call `method.set_semicanonical(False)` to restore the
+diagonal convention.
+
+### Density fitting for UMP2
+
+The def2-SVP calculation gives a fitted UHF energy near −149.490204 Ha
+and a correlated total near −149.838175 Ha. The Frame receives the latter
+in eV. `atv.scf.MP2(uhf)` selects the same calculation.
+Use `"JK"` to fit the combined Coulomb matrix and both spin exchange
+matrices, `"J"` to keep exact exchange, or `"none"` to disable fitting.
+Both fits reuse the reference auxiliary basis for correlation. RI-UMP2
+requires canonical UHF orbitals, includes all electrons and provides
+energies only. Spin scaling changes the correlation and total energies
+while leaving the reported spin contributions unscaled.
+
+Each spin transforms the whitened AO pairs into occupied–virtual pairs
+\(X^s_{ia,P}\). For each occupied pair the product
+\(G_{ab}=\sum_P X^s_{ia,P}X^t_{jb,P}\) is computed in blocks of occupied pairs.
+Each worker reuses one block of virtual-pair matrices. Opposite spins contribute \(G_{ab}^2/D_{ij}^{ab}\)
+once for every αβ pair. For equal spins, exchanging either occupied or
+virtual indices leaves \((G_{ab}-G_{ba})^2/D_{ij}^{ab}\) unchanged.
+Summing over \(i>j\) and \(a>b\) therefore cancels the factor of one
+quarter in the ordered sum. The denominator is
+\(D_{ij}^{ab}=\varepsilon_i^s+\varepsilon_j^t-\varepsilon_a^s-\varepsilon_b^t\).
+For occupied, virtual and auxiliary dimensions \(o,v,q\), the pair
+contractions cost \(O(o^2v^2q)\) with \(O(ovq)\) transformed storage.
 
 ## Cartesian MP2 Hessian
 
-Use `scf.MP2Hessian` for the curvature of the total closed-shell MP2
+Use `atv.scf.MP2Hessian` for the curvature of the total RHF-MP2 or UHF-MP2
 energy, including nuclear repulsion. This example computes the stretch
 curvature of H₂ with the first atom held fixed.
 
 ```python
 import molpy
 import numpy as np
-from atomiverse import scf
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -86,12 +180,46 @@ atoms.insert("z", np.array([0.0, 0.74]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
-rhf = scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+rhf = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
 rhf.set_convergence(rhf.tol, residual=1e-10)
-mp2 = scf.MP2(rhf)
-h = scf.MP2Hessian(mp2).run(frame)
+mp2 = atv.scf.MP2(rhf)
+h = atv.scf.MP2Hessian(mp2).run(frame)
 print(h[5, 5])  # d²E/dz₂² in eV/Å²
 ```
+
+For an open shell, specify the two spin populations and the molecular
+charge. This example uses the neutral OH doublet in a Cartesian basis.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.97]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+uhf = atv.scf.UHF("STO-3G", 5, 4, charge=0, tol=1e-12, max_iter=200)
+uhf.set_init_guess("minao")
+uhf.set_convergence(1e-12, residual=1e-11)
+uhf.set_diis(6, start=1)
+uhf.set_damping(0)
+h = atv.scf.MP2Hessian(atv.scf.MP2(uhf)).run(frame)
+print(h[5, 5], uhf.spin_square(), frame.meta["energy"])
+```
+
+Each displaced UHF calculation starts from the same two densities at
+the original geometry and keeps the electron counts fixed. After the
+call, `uhf.energy()` and `uhf.spin_square()` describe the original determinant.
+For a free orbital rotation, the response uses the minimum-norm solution.
+A gradient component along an unresolved rotation raises an exception.
 
 The symmetric matrix has shape `(3*N, 3*N)` in atom order (x, y, z per
 atom), without mass weighting. Its units are always eV/Å². The Frame
@@ -99,9 +227,14 @@ keeps the original coordinates and force columns. Its energy is the
 undisplaced correlated total in Frame units. The C++ equivalent is
 `ATV::cpu::scf::Hessian{mp2}.run(frame).hessian`.
 
-Use a Cartesian basis and ordinary molecular RHF with all electrons
-correlated. Frozen cores, spin scaling, density fitting, external fields,
-embedding, ghost centres, ECPs, X2C, D4 and periodic references are excluded.
+Use a Cartesian basis and molecular RHF or UHF with direct Coulomb integrals
+and all electrons correlated. For UHF, both the alpha and beta spin channels
+need at least one virtual orbital for the analytic forces. A fully occupied
+spin channel can still yield a UMP2 energy, but it rules out this Hessian.
+ROMP2 has no analytic forces for this stencil.
+Frozen cores, spin scaling, density fitting, external fields,
+embedding, ghost centres, ECPs, X2C, dispersion, maximum-overlap occupations,
+extended dynamics and periodic references are excluded.
 The displaced calculations run in vacuum, so the Hessian rejects active
 continuum solvation (`WithSolvent<RHF>`) before SCF.
 Allow for one reference solve and 6N fresh analytic force calculations
@@ -548,83 +681,66 @@ lead to a different stationary point and change both results.
 
 ## romp2-o2-sto3g — ROMP2, triplet O₂ / STO-3G {#romp2-o2-sto3g}
 
-### Summary
+### Orbital conventions
 
-ROMP2 is second-order Møller–Plesset correlation on a **spin-pure ROHF**
-reference: shared spatial orbitals, occupations \(n_\alpha / n_\beta\), and
-diagonal spin-Fock orbital energies in the UMP2 doubles sum (PySCF
-2.14.0 `mp.UMP2(ROHF)` convention). Use it when open-shell spin purity of the
-reference matters and a full UHF/UMP2 path is not required.
+ROHF has a spin-pure reference with one set of spatial orbitals \(C\).
+For triplet oxygen \(n_\alpha=9\) and \(n_\beta=7\). The coupled Roothaan
+operator determines the reference orbitals. Correlation uses the physical
+spin Focks \(F_\sigma=h+J[P_\alpha+P_\beta]-K[P_\sigma]\).
 
-### Method
+The default uses \(\varepsilon_p^\sigma=(C^T F_\sigma C)_{pp}\)
+in the unprojected doubles sum, with \(E_1=0\). For semicanonical ROMP2,
+partition \(C\) separately for each spin. Singly occupied orbitals belong
+to the occupied block for α and the virtual block for β. Diagonalize the
+occupied and virtual blocks of \(C^T F_\sigma C\) separately to obtain
+eigenvalues \(\varepsilon^\sigma\) and rotations \(U_o^\sigma,U_v^\sigma\).
+Rotating within each space preserves both spin densities and the reference
+energy. Use the rotated orbitals for all three spin combinations of the
+doubles integrals \((ia|jb)\), with denominator
+\(d_{ia}^\sigma+d_{jb}^\tau\), where \(d_{ia}^\sigma=\varepsilon_i^\sigma-\varepsilon_a^\sigma\).
 
-- **Reference:** ROHF (Guest–Saunders / PySCF canonical Roothaan
-  \(F_{\mathrm{eff}}\)). Shared spatial \(C\); \(n_\alpha=9\), \(n_\beta=7\).
-- **Spin purity:** \(\langle S^2\rangle = S(S+1)\) on the ROHF determinant
-  (here \(S=1 \Rightarrow \langle S^2\rangle=2\)).
-- **Denominators:** not Roothaan eigenvalues. Semi-canonical
-  \(\varepsilon_i^\sigma = (C^\dagger F_\sigma C)_{ii}\) from the **true** spin
-  Focks \(F_\alpha\), \(F_\beta\).
-- **Correlation:** unprojected UMP2 doubles on that UHF-shaped view of the ROHF
-  MOs:
+The occupied–virtual coupling can survive ROHF convergence for each spin.
+It gives a single, noniterative energy correction
 
 $$
-E_{\mathrm{corr}}^{\mathrm{ROMP2}} = E_{\mathrm{SS}} + E_{\mathrm{OS}}, \qquad
-E_{\mathrm{tot}} = E_{\mathrm{ROHF}} + E_{\mathrm{corr}}.
+B^\sigma=(C_v^\sigma U_v^\sigma)^T F_\sigma (C_o^\sigma U_o^\sigma),
+\qquad E_1=\sum_{\sigma ia}\frac{|B_{ai}^\sigma|^2}{d_{ia}^\sigma}.
 $$
 
-PySCF 2.14.0 has no separate `mp.ROMP2` class: `mp.UMP2(mf_rohf)` converts
-ROHF→UHF (`addons.convert_to_uhf`) then runs raw UMP2. `MP2<ROHF>` mirrors
-that path via the private `romp2_energy` kernel.
+The spin scales weight doubles only. `e_corr_os`, `e_corr_ss` and
+`e_corr_singles` report the raw terms in Hartree.
 
-### Implementation
+$$
+E_{\rm corr}=c_{\rm OS} E_{\rm OS}+c_{\rm SS} E_{\rm SS}+E_1,\qquad
+E_{\rm tot}=E_{\rm ROHF}+E_{\rm corr}.
+$$
 
-```cpp
-ATV::cpu::scf::ROHF rohf{ATV::cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7};
-rohf.set_convergence(1e-12);
-rohf.set_max_iter(200);
-const ATV::cpu::scf::MP2Result mp2 =
-    ATV::cpu::scf::MP2<ATV::cpu::scf::ROHF>{rohf}.calc_energy(frame);
-// mp2.e_corr, mp2.e_tot [Ha]; rohf.energy() = E_ROHF [Ha]
-```
+Empty spaces contribute zero. Single-excitation denominators must be
+finite and strictly negative. In the closed-shell limit singles vanish
+and the result reduces to RMP2. ROMP2 requires all electrons and
+four-center integrals and provides energy only. The spin rotations cost
+\(O(N^3)\) alongside the \(O(N^5)\) doubles transform.
 
-| Path | Role |
-| ---- | ---- |
-| `rohf.h` | concrete ROHF method |
-| `post_hf.h` | `MP2<Method>` |
-| `mp2.h` | `MP2Result` |
-| `mp2_pack.h` | private `romp2_energy` |
+### Validation
 
-### Validation (vs PySCF)
+PySCF 2.15.1 gives these results for the STO-3G example above with an
+absolute comparison tolerance of \(10^{-8}\) Ha. The diagonal control uses
+`mp.UMP2(rohf).set(exclude_t1=True)`. Semicanonical results use
+`mp.ROMP2(rohf)` with singles. Disabling singles there retains the rotated
+doubles and therefore cannot recover the diagonal control.
 
-Post-HF oracle: `pyscf.mp.UMP2(mf_rohf).run()`.
+| Energy (Ha) | Diagonal | Semicanonical |
+| --- | ---: | ---: |
+| ROHF | −147.632166990682 | −147.632166990682 |
+| Opposite spin | −0.049706974210 | −0.049970249075 |
+| Same spin | −0.047011742173 | −0.046841489907 |
+| Singles | 0 | −0.001072085691 |
+| Correlation | −0.096718716383 | −0.097883824673 |
+| Total | −147.728885707065 | −147.730050815355 |
 
-| Quantity | Pin (Ha) | Tol | Notes |
-| -------- | -------: | --- | ----- |
-| \(E_{\mathrm{ROHF}}\) | −147.632166990682 | 1e-8 Ha | reference consistency |
-| \(E_{\mathrm{corr}}\) (ROMP2) | −0.096718716392 | **1e-6 Ha** | |
-| \(E_{\mathrm{tot}}\) | −147.728885707074 | **1e-6 Ha** | \(= E_{\mathrm{ROHF}}+E_{\mathrm{corr}}\) |
-
-The ROHF energy is that of [`rohf-hessian-o2`](scf-rohf.md#rohf-hessian-o2). UMP2 on UHF ([`ump2-o2-sto3g`](#ump2-o2-sto3g))
-differs (\(E_{\mathrm{UHF}}\) lower, different \(E_{\mathrm{corr}}\)) because
-the reference orbitals/energies differ.
-
-### Performance
-
-| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | Caveat |
-| ---- | -------------------------: | -----------------------: | ----: | ------ |
-| `romp2` (O₂ / STO-3G) | 0.118 | 0.162 | **1.37** | Median of three or more runs; one thread |
-
-### Memory planning
-
-This example correlates all occupied orbitals (`frozen=0`). The full AO integral tensor needs
-space proportional to the fourth power of the basis size.
-
-### References
-
-- PySCF ROHF→UMP2 path: `pyscf.mp.UMP2` on `scf.ROHF` (v2.14.0)
-- Guest–Saunders ROHF projectors / constrained-UHF view: see ROHF stage docs
-  (`rohf_couple_stage.h`)
+The Cartesian 6-31G checks cover OH, triplet O₂ and closed-shell water.
+For the semicanonical method see Knowles, Andrews, Amos, Handy and Pople,
+*Chem. Phys. Lett.* **186**, 130 (1991).
 
 ## mp3-h2-sto3g — RMP3, H₂ / STO-3G {#mp3-h2-sto3g}
 
@@ -812,3 +928,119 @@ for another correlation calculation on this geometry.
 
 - R. J. Bartlett, *Ann. Rev. Phys. Chem.* **32**, 359 (1981) (many-body PT /
   SDTQ channels)
+
+## Occupied Slater and Yukawa matrix elements
+
+After a molecular RHF calculation, use `atv.scf.F12Pairs(rhf, zeta).run()`
+to evaluate two unscaled operators on the occupied spatial orbitals.
+The finite positive exponent \(\zeta\) is in inverse Bohr. The result
+owns two read-only arrays of shape `(o, o, o, o)` for \(o\) occupied
+orbitals, in chemists' order \((ij|kl)\). The orbitals \(i,j\) are at
+electron 1 and \(k,l\) at electron 2.
+
+- `slater` contains \(R_\zeta=\exp(-\zeta r_{12})\), dimensionless.
+- `yukawa` contains \(Y_\zeta=\exp(-\zeta r_{12})/r_{12}\), in Hartree.
+
+Python retains the reference. In C++, keep the `RHF` alive while using
+`F12Pairs`. Each call reads the latest converged result, so repeat
+`rhf.calc_energy(frame)` after changing the geometry. The analysis requires
+integer occupations and leaves both the reference and Frame energy alone.
+
+This example contracts the bare Yukawa and kinetic contributions of the
+fixed-amplitude ansatz at two exponents. For each ordered pair, the direct
+and exchange entries are \(J=W_{iijj}\) and \(K=W_{ijji}\).
+The kinetic term uses \(R_{2\zeta}\). The sum omits projector, orbital-energy,
+complementary auxiliary basis and MP2 contributions and is insufficient
+to give an MP2-F12 energy.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.array([0.0, 0.11, -0.07]))
+atoms.insert("y", np.array([0.0, 0.76, -0.73]))
+atoms.insert("z", np.array([0.0, 0.59, 0.63]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+rhf = atv.scf.RHF("def2-SVP", tol=1e-12, max_iter=200)
+rhf.set_init_guess("hcore")
+rhf.set_convergence(1e-12, residual=1e-11)
+rhf.calc_energy(frame)
+for zeta in (0.5, 1.0):
+    y = atv.scf.F12Pairs(rhf, zeta).run().yukawa
+    r = atv.scf.F12Pairs(rhf, 2 * zeta).run().slater
+    v = -(5 * np.einsum("iijj", y) - np.einsum("ijji", y)) / (4 * zeta)
+    b = (7 * np.einsum("iijj", r) + np.einsum("ijji", r)) / 32
+    print(zeta, v, b)  # inverse Bohr, Hartree, Hartree
+```
+
+The two operators share Gaussian product centers and Hermite derivatives.
+For product exponents \(p,q\) and centers \(P,Q\), let
+\(\rho=pq/(p+q)\), \(T=\rho|P-Q|^2\) and \(U=\zeta^2/(4\rho)\).
+The Yukawa radial moments are
+\(F_m=\int_0^1 x^{2m}\exp[-Tx^2-U(x^{-2}-1)]\,dx\).
+Differentiation with respect to \(-\zeta\) gives the Slater moments
+\(\zeta(F_{m-1}-F_m)/(2\rho)\). The implementation uses a series near
+coincidence and integrates positive weights directly for strong damping.
+The in-memory transform stores two square matrices of
+\(n(n+1)/2\) Cartesian pairs for \(n\) Cartesian basis functions.
+Allow quartic memory and up to fifth-order work for the transformation.
+
+When comparing different RHF solves, individual entries depend on the
+choice of orbitals within nearly degenerate spaces. Compare the two
+contracted sums above for a rotation-invariant check. For tight, distant
+Gaussian densities, the dimensionless separation \(T\) can be very large.
+An independent check uses two normalized spherical Gaussian densities
+of exponents \(p,q\) separated by \(d\). With \(a=\sqrt U\),
+\(b=\sqrt{\rho}\,d\) and
+\(E_\pm=\exp(U\pm 2ab)\operatorname{erfc}(a\pm b)\), their direct
+elements for \(d>0\) are
+\(Y=(E_- - E_+)/(2d)\) and
+\(R=(E_- + E_+)/2-\zeta Y/(2\rho)\).
+Both decay with separation even for very tight core functions.
+
+### Projected linear and bare kinetic terms
+
+For a full-rank Cartesian molecular reference without ghosts, use
+`pair_terms(auxiliary)` to include both projector corrections to the
+linear term. The following uses the water Frame above. All five
+properties are in Hartree.
+
+```python
+hf = atv.scf.RHF("6-31G", tol=1e-12, max_iter=200)
+hf.set_init_guess("hcore")
+hf.set_diis(8, 1)
+hf.set_convergence(1e-12, residual=1e-10)
+hf.calc_energy(frame)
+terms = atv.scf.F12Pairs(hf, 1.0).pair_terms("STO-3G")
+print(terms.yukawa, terms.kinetic, terms.orbital, terms.complement)
+print(terms.total)
+```
+
+The Cartesian auxiliary functions \(A\) are projected against **all**
+orbitals \(O\) using \(L=C C^T S_{OA}\), where \(C\) is the square RHF
+coefficient matrix. Diagonalizing \(S_{AA}-S_{AO}L\) and retaining
+eigenvalues above \(10^{-8}\) gives the complementary auxiliary basis
+(CABS) \((A-OL)U\lambda^{-1/2}\). An empty complement raises an error.
+
+Write \(v=1/r_{12}\) and
+\(D_{ijpq}=R_{\zeta,ipjq}(5v_{ipjq}-v_{jpiq})/(4\zeta)\).
+The orbital correction sums \(D\) over occupied \(i,j\) and all
+orbital \(p,q\). The complementary correction sums \(2D\) over
+occupied \(i,j,p\) and complementary \(q\), since either electron
+can occupy the complement. Only one auxiliary index is needed.
+The sum of both corrections, the bare Yukawa term and the bare kinetic
+term above gives `total`. It omits the remaining quadratic terms and
+conventional MP2. The packed transforms take quartic storage and up to
+fifth-order work in the combined basis size.
+
+For the fixed-amplitude convention see
+[the F12 formulation](https://doi.org/10.1002/jcc.21825) and
+[its implementation](https://doi.org/10.1063/1.4818753).

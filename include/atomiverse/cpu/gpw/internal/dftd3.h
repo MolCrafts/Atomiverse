@@ -28,6 +28,7 @@
 
 #include <array>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,7 @@ namespace ATV::cpu
 {
 class Frame;
 struct LaunchContext;
+class NearestPairs;
 } // namespace ATV::cpu
 
 namespace ATV::cpu::gpw
@@ -84,8 +86,29 @@ struct AtmWorkspace
     std::vector<std::vector<AtmImage>> images;
     std::vector<Partial> partials;
     /// @brief Reserve forward images and reduction buffers.
-    /// @param n Atom count. @param cell Periodic lengths [Bohr], null for molecules.
-    void resize(int n, const double* cell);
+    /// @param n Atom count. @param cell Face heights [Bohr], null for molecules.
+    /// @param cutoff Maximum triangle edge [Bohr].
+    void resize(int n, const double* cell, double cutoff = 40.);
+    /// @brief Add triangles through the squared edge cutoff [Bohr²] and optionally their derivatives.
+    void accumulate(double cutoff2, D3Result& result, std::vector<double>& adjoint, bool gradients);
+};
+
+/// @brief Grimme D3(BJ) over a full periodic neighbor list.
+class D3PeriodicWorkspace
+{
+  public:
+    /// @brief Allocate per-atom storage before evaluating a geometry.
+    void resize(int n);
+    /// @brief Use explicit images in Å and owned atomic numbers. Cutoff and a2 are in Bohr.
+    /// @return Energy, forces and strain virial in atomic units, valid until the next call.
+    const D3Result& evaluate(const LaunchContext& ctx, std::span<const int> species, const dispersion::D3Params& params,
+                             double cutoff, double s6, double s8, double a1, double a2, AtmWorkspace* atm,
+                             bool gradients);
+
+  private:
+    D3Result result;
+    std::vector<std::array<double, 7>> weight, derivative;
+    std::vector<double> dedcn;
 };
 
 /// @brief Largest atomic number of the complete reference set.
@@ -127,6 +150,19 @@ struct D3ZeroDamping
     D3ZeroDamping(double rs6, double rs8);
 };
 
+/// @brief Element-pair factors for rational damping, in atomic units.
+class D3BJPair
+{
+  public:
+    D3BJPair(double q, double a1, double a2);
+    [[nodiscard]] dispersion::internal::D3ZeroPair::Radial radial(double r2, double s6, double s8) const;
+
+  private:
+    double q_;
+    double sixth_;
+    double eighth_;
+};
+
 /// @brief Reusable molecular D3 workspace; setup resizes once.
 ///
 /// Rational damping with the complete reference set. The periodic model in
@@ -159,6 +195,9 @@ struct D3MolecularWorkspace
     /// @param to_bohr Bohr per run length unit.
     /// @param unwrap Restore the image offsets of mounted atoms.
     void read_frame(const Frame& frame, double to_bohr, bool unwrap);
+    /// @brief BJ pair sum [Hartree] for precomputed z and cn and a half list [Å].
+    [[nodiscard]] double bj_energy(const NearestPairs& pairs, std::span<const D3BJPair> damping, double s6, double s8,
+                                   double to_bohr);
     /// @brief Molecular D3 energy and forces for the stored geometry.
     /// @param ref Molecular reference set.
     /// @param s6 C6 scale. @param s8 C8 scale. @param a1 BJ scale.

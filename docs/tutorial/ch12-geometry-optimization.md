@@ -369,9 +369,13 @@ succeed, prefer to loosen them all uniformly rather than disable any.
 | `Fixed` | The step `alpha0` times the direction, with no trial evaluation. `LBFGS` caps the largest component of that move at 0.1 Å, `CG` has no cap. |
 
 In `StrongWolfe` and `Armijo`, trial geometries $x_k + \alpha p$ are evaluated
-by replaying the force phase, and $\alpha$ is a dimensionless multiplier on the
-search direction $p$ (first trial 1, or less when `max_step` limits it). `alpha0`
-is used in `Fixed` mode only.
+by replaying the force phase. For a nonzero direction, the trial limit is
+$A=\max(\mathrm{max\_step}/\lVert p\rVert_\infty,\mathrm{min\_alpha})$.
+Armijo starts at $\min(1,A)$ and halves rejected steps down to
+`min_alpha`. Strong Wolfe starts at 1 if $A>1$, otherwise at $A/2$,
+doubles toward the cap and bisects a bracket. It may accept an evaluated
+endpoint with sufficient decrease when curvature cannot be achieved.
+Only `Fixed` uses `alpha0` (default 0.01).
 
 **Starting at a minimum.** When opposing forces cancel to roundoff and
 the predicted energy drop is below floating-point resolution, L-BFGS can
@@ -382,17 +386,23 @@ against your tolerances. Allow at least two iterations for this check.
 If the criterion asks to continue, a nonzero descent direction goes through
 the usual line search.
 
-**A failed search.** When no trial along the L-BFGS direction lowers the energy,
-the optimizer drops its curvature history and searches once more along steepest
-descent. If that fails too, the atoms stay where they were and the run stops with
+**A failed search.** When no trial provides sufficient decrease, L-BFGS drops
+its history and retries along steepest descent unless it already tried that
+direction. If that fails too, the atoms stay where they were and the run stops with
 `converged()` false and `stop_reason()` `lbfgs_line_search_failed`. A mixed or
 single build computes forces in FP32, so its force tolerance must stay above
 about \(10^{-7}\) of the force terms that cancel.
 
 CUDA `LBFGS` and `CG` have the same modes, defaults and failure result. The
 device decides how many trials it evaluates and keeps the forces of the accepted
-one. In Python, `Minimize(device="cuda")` takes `CG` only with
-`fixed_fletcher_reeves=True`, and electronic evaluators require `SteepestDescent`.
+one. In Python, use the default search with L-BFGS or Polak–Ribière⁺ CG
+on CUDA. Fixed Fletcher–Reeves requires harmonic bonds there.
+Electronic evaluators require `SteepestDescent` there.
+
+For [local Python runs](../user-guide/python.md#cpu-geometry-minimization)
+select `line_search=atv.minimizer.LineSearchMode.armijo` on either optimizer
+to try backtracking. CG has 20 trials per search and L-BFGS uses `max_ls`
+(default 10).
 
 The first argument is the mode:
 
@@ -419,6 +429,75 @@ rolls back: positions return to $x_k$, $\alpha_k$ is contracted, and the trial
 is re-taken from $x_k$ along the same direction. The $(s, y)$ history is
 updated only on accepted steps. `min_alpha` is the smallest Armijo multiplier
 tried, and `max_ls` caps the trials of one search.
+
+## Hold selected Cartesian components fixed
+
+Use `fixed_axes` when an atom should slide along a line or across a plane.
+For example, let the second bead relax along x while holding its y and z
+coordinates fixed. The first bead is a whole-atom anchor.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(32)
+atoms = molpy.Block()
+for key, values in {"x": [1.0, 3.0], "y": [2.0, 6.0], "z": [3.0, 3.0], "mass": [1.0, 1.0]}.items():
+    atoms.insert(key, np.array(values))
+atoms.insert("tag", np.array([41, 7], dtype=np.int32))
+atoms.insert("fixed", np.array([1, 0], dtype=np.int32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in {"atomi": 0, "atomj": 1, "type_id": 0}.items():
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+axes = molpy.Block()
+for key, value in {"tag": 7, "fixed_x": 0, "fixed_y": 1, "fixed_z": 1}.items():
+    axes.insert(key, np.array([value], dtype=np.int32))
+frame["fixed_axes"] = axes
+
+opt = atv.minimizer.Minimize(device="cpu", units="lj")
+opt.set_optimizer(atv.minimizer.SteepestDescent(0.25, device="cpu"))
+opt.set_evaluator(atv.potentials.bond.Harmonic([0.5], [0.0]))
+opt.add_criterion(atv.minimizer.ForceConverged(1e-10, 1e-10, 1e-10, 1e-10, 1e-12))
+assert opt.run(frame, 1000).converged
+assert abs(frame["atoms"]["x"][1] - 1) < 1e-8
+assert abs(frame["atoms"]["fy"][1] + 4) < 1e-8
+```
+
+The spring pulls the second bead down with force −4. An external support
+must exert +4 to keep it there. The Frame reports the spring force.
+Only the free components enter the search and convergence test.
+
+With locked coordinates, the spring energy can stay large even when the
+remaining motion changes it by less than one floating-point increment.
+The default CG search uses the slopes at the start and at a trial point
+to estimate where the slope vanishes. For a quadratic energy this gives
+the line minimum. CG checks the proposed step against the displacement
+cap and the usual Wolfe conditions. A measured energy rise still fails
+the decrease test.
+
+Supply all four scalar int32 columns. A 1 locks a component. A 0 leaves it
+free unless `atoms.fixed` locks the whole atom. Use unique `atoms.tag`
+values and list each selected tag once, in any order. Unlisted atoms
+keep just their whole-atom settings. Bond endpoints still use row indices.
+
+Use a single rank, matching Frame and run units, and fixed-cell CG,
+L-BFGS, FIRE or steepest descent. Steepest descent needs positive finite
+masses on partially mobile atoms. For partial locks use an orthorhombic
+box whenever steepest descent or a neighbor list wraps positions.
+
+With a neighbor list, wrapping must leave every locked coordinate
+unchanged bit for bit, including all three coordinates of an atom held
+by `atoms.fixed`. The driver checks this even for zero iterations.
+Use `+0.0` on a periodic lower face at zero because wrapping can turn
+`-0.0` into `+0.0`.
+
+Omit `fixed_axes` for cell relaxation, internal coordinates, distance
+projection, hopping and MPI launcher runs.
 
 ## Relax a bond with a fixed anchor
 
@@ -471,17 +550,17 @@ the geometry to `Evaluate`.
 
 ## Conjugate gradients
 
-`cpu::minimizer::CG` is a Polak-Ribière+ conjugate-gradient optimizer.
+`cpu::minimizer::CG` defaults to Polak–Ribière⁺ conjugate gradients.
 It publishes the same metrics as `LBFGS`, and is judged by the same
 criterion. The only thing that changes is the direction:
 
 $$\beta_k = \max\!\left(0,\; \frac{g_k \cdot (g_k - g_{k-1})}{g_{k-1} \cdot g_{k-1}}\right), \qquad d_k = -g_k + \beta_k d_{k-1}.$$
 
-The non-negativity projection on $\beta$ already restarts the algorithm
-when curvature information becomes ill-conditioned, so there is no
-periodic-restart parameter. `CG` uses the line search of `LBFGS` with
-`c2 = 0.1`, which keeps the conjugate direction a descent direction. A search
-that fails along steepest descent too stops the run with `cg_line_search_failed`.
+For Fletcher–Reeves, use $\beta_k=\lVert g_k\rVert^2/\lVert g_{k-1}\rVert^2$.
+Select it with `formula=atv.minimizer.CGFormula.fletcher_reeves` in Python.
+Both formulas restart along the force if the direction fails to descend.
+The default strong Wolfe curvature constant is 0.1 for CG and 0.9 for
+L-BFGS. If steepest descent also fails, CG stops with `cg_line_search_failed`.
 
 To swap CG in for L-BFGS, change one line:
 
@@ -731,8 +810,47 @@ minima enter history.
 
 Start near a candidate transition state. The dimer samples forces on either
 side of the current geometry, rotates toward a direction of low curvature
-and reverses the force along that direction. This example searches the
-surface \(V=(x^2-y^2)/2\) from (0.35, 0.25) Å. Build with
+and reverses the force along that direction. The search is local. Different starting
+geometries and initial modes can lead to different saddles. Check the
+vibrational modes independently if you need to establish the saddle order.
+
+Here the surface \(V=(x^2-y^2)/2\) has an unstable direction along \(y\).
+Start at (0.35, 0.25, 0) Å. In Python the evaluator receives a private copy
+of the Frame at each midpoint and endpoint. Fill its energy and all three
+physical force columns, including the zero force along \(z\).
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+
+def ridge(point):
+    atoms = point["atoms"]
+    x, y = atoms["x"], atoms["y"]
+    point.meta["energy"] = float(0.5 * (x[0] ** 2 - y[0] ** 2))
+    atoms["fx"] = -x
+    atoms["fy"] = y.copy()
+    atoms["fz"] = np.zeros_like(x)
+
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+for axis, value in zip("xyz", [0.35, 0.25, 0.0]):
+    atoms.insert(axis, np.array([value]))
+frame["atoms"] = atoms
+search = atv.path.Dimer(delta=0.01, dR=0.03, max_rotations=12, f_tol=0.02, seed=42)
+search.set_evaluator(ridge)
+iterations = search.run(frame, max_iter=300)
+assert search.converged and search.stop_reason == "dimer_saddle"
+print(iterations, frame.meta["energy"], search.max_force)
+```
+
+Read the final midpoint from `frame` even if the iteration limit was reached.
+The [Dimer API](../api/dynamics.md#dimer-saddle-search) describes the two
+force tests and how to restart. For the same calculation in C++, build with
 `ATV_BUILD_PATH=ON` and link against `atomiverse`.
 
 ```cpp
@@ -796,6 +914,55 @@ The iteration count includes the accepting midpoint. Check `converged()`
 even if the count equals the budget. The returned Frame holds the physical
 midpoint energy and forces, including after a final translation. Calling
 `run` again starts from that geometry with a fresh initial mode.
+
+### Fixing Cartesian coordinates in a dimer search
+
+On the surface \(V=-x^2+y^2-3z^2+3z\), the most negative curvature
+is along \(z\). Fixing \(z=0\) leaves just one unstable direction,
+\(x\). The search rotates and translates in the free plane. The evaluator
+still sees every coordinate and returns all three forces.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([7], dtype=np.int32))
+for key, value in zip("xyz", (0.15, 0.20, 0.0), strict=True):
+    atoms.insert(key, np.array([value]))
+frame["atoms"] = atoms
+
+mask = molpy.Block()
+for key, value in zip(("tag", "fixed_x", "fixed_y", "fixed_z"), (7, 0, 0, 1), strict=True):
+    mask.insert(key, np.array([value], dtype=np.int32))
+frame["fixed_axes"] = mask
+
+
+def ridge(image):
+    sites = image["atoms"]
+    x, y, z = (sites[k] for k in "xyz")
+    assert z[0] == 0
+    image.meta["energy"] = float((-x * x + y * y - 3 * z * z + 3 * z)[0])
+    sites["fx"] = 2 * x
+    sites["fy"] = -2 * y
+    sites["fz"] = 6 * z - 3
+
+
+search = atv.path.Dimer(seed=42, rot_tol=1e-10, f_tol=1e-10)
+search.set_evaluator(ridge)
+iterations = search.run(frame, max_iter=20)
+assert search.converged and search.max_force < 1e-10
+assert frame["atoms"]["fz"][0] == -3.0
+```
+
+The midpoint reaches the origin. The force of −3 eV/Å along the locked
+axis remains on the Frame. A support would have to supply +3 eV/Å.
+To hold an entire atom, set its entry in the int32 `atoms.fixed` column
+to 1. The [Dimer API](../api/dynamics.md#dimer-saddle-search) describes
+how the masks combine and which norms control convergence.
 
 ## Finding a minimum-energy crossing
 

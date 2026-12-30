@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/driver/driver.h"
@@ -59,7 +60,7 @@ enum class DftbBoundary
 ///        DFTB3-D3(BJ) damping as the default.
 struct DftbD3
 {
-    /// @brief Sum over the images of an orthorhombic box. False treats the
+    /// @brief Sum over the images of a fully periodic cell, including triclinic cells. False treats the
     ///        atoms as an isolated cluster.
     bool periodic = false;
     /// @brief Include the Axilrod–Teller–Muto triples (s9 = 1).
@@ -107,10 +108,11 @@ struct DftbD3
 ///   intensive cell stress is `last_stress()` [eV/Å³], with the extensive
 ///   virial on `kStress` [eV]: the pair virial of the same image bond terms.
 /// - `DftbSkSet::ThreeOb`: `basis_data/dftb_3ob_tables.h` 3ob-3-1 radial H/S +
-///   repulsive (Gaus et al., JCTC 2013; organic CHNO). A **molecular cluster**
-///   sum with a neutral closed shell only; a lattice, a k mesh, spin or charge
-///   throws. Analytic nuclear forces, and `last_stress()` with the virial of
-///   the isolated molecule, where the cell enters only through Ω.
+///   repulsive (Gaus et al., JCTC 2013; organic CHNO). Closed-shell neutral or ionic
+///   clusters and neutral periodic Γ cells. The latter require 0 K, sum the
+///   undamped second-order charge interaction by Ewald and include self-images
+///   in the analytic cell stress. An attached run needs a full NeighborList
+///   covering neighbor_cutoff().
 ///
 /// Optional **Grimme DFT-D3(BJ)** (`set_dispersion`) is a geometry-only additive
 /// correction using in-tree Grimme tables and the published DFTB3-D3(BJ)
@@ -119,8 +121,8 @@ struct DftbD3
 /// stress, so \(F = -\nabla E\) and
 /// \(\sigma = -(1/\Omega)\partial E/\partial\varepsilon\) hold for the total.
 /// Three-body ATM is opt-in through `DftbD3::three_body`. By default
-/// the sum covers the isolated cluster; `DftbD3::periodic` sums the images of an
-/// orthorhombic box.
+/// the sum covers the isolated cluster; `DftbD3::periodic` sums the images of a
+/// fully periodic cell. Mounted periodic D3 requires a full neighbor list.
 ///
 /// Open shell uses `charge` and `multiplicity` to set nα, nβ. Units: energy
 /// [eV], positions [Å], forces [eV/Å], stress [eV/Å³] Voigt
@@ -155,6 +157,7 @@ struct DftbD3
 class DFTB2 : public cpu::Semiempirical,
               public cpu::Driver<ATV::scc::Phase>,
               public cpu::QmEvaluator,
+              public cpu::NeighborConsumer,
               public ATV::semiempirical::SccControls
 {
   public:
@@ -165,14 +168,27 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return False for +U, whose cell derivative is not implemented.
     bool provides_system_stress() const override;
 
+    /// @brief Periodic 3ob and periodic D3 share one full image list.
+    [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
+    {
+        return neighbor_cutoff() > 0 ? this : nullptr;
+    }
+    /// @return Maximum range of periodic 3ob and D3 interactions [Å].
+    [[nodiscard]] AccReal neighbor_cutoff() const override;
+    /// @return Both orientations of each image bond.
+    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
+    /// @return Image coordinates, plus stable identity for periodic 3ob.
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
+
     /// @brief SCC-DFTB2.
-    /// @param sk_set Slater–Koster parameter set. ThreeOb covers neutral
-    ///        closed-shell clusters only.
+    /// @param sk_set Slater–Koster parameter set. ThreeOb covers closed-shell
+    ///        molecules and neutral closed-shell Γ lattices at 0 K.
     /// @param boundary Cluster or lattice Hamiltonian. A Frame always carries
     ///        a Box, so the box alone cannot say whether the caller means a
     ///        crystal or a molecule in a large empty cell. A declared cell
     ///        counts as a lattice; an isolated molecule must say `cluster`.
-    /// @param charge Net molecular charge [e].
+    /// @param charge Net molecular charge [e]. Positive values remove electrons.
+    ///        For ThreeOb the resulting count must be even and fit the basis.
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless), >= 1.
     /// @param electronic_temperature Fermi temperature [K], finite and >= 0.
     ///        A positive value needs a closed-shell cluster.
@@ -230,7 +246,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// full mesh also arms the imaginary-residue check of the gradient.
     /// @param k_points Mesh with at least one point per axis. Default Γ alone,
     ///        which uses the real solver.
-    /// @throws std::invalid_argument for an empty axis, or for a cluster with
+    /// @throws std::invalid_argument for an empty axis, or for a cluster or ThreeOb with
     ///         more than Γ.
     void set_k_points(const ATV::electronic::MonkhorstPack& k_points);
     /// @brief Brillouin-zone sampling.
@@ -471,7 +487,13 @@ class DFTB2 : public cpu::Semiempirical,
     /// **not** read a cached ground state, so it is independent of whether (or
     /// where) `launch()` last ran. Cost is one extra SCC solve.
     ///
-    /// **Energies + oscillator strengths** (length form, singlet). No
+    /// On an insulating mesh each vertical pair carries a point weight w.
+    /// Conjugate the occupied factors in the charges above and use
+    /// X = sqrt(w Δε) q. The coupling becomes 4λ X† G X for G = γ or
+    /// diag(W). Both members of folded pairs contribute separate columns.
+    /// Windows apply per point and the cap applies to the unfolded space.
+    ///
+    /// **Energies + Γ oscillator strengths** (length form, singlet). No
     /// excited-state gradients. The triplet kernel needs `spin_w_ha` (HOAO
     /// collapse of the published PBE table); empty `spin_w_ha` throws.
     ///
@@ -492,14 +514,14 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return `TdDftbResult` — excitation energies [eV], the matching
     ///         single-particle gaps [eV], Mulliken transition charges [e], and
     ///         the assembled Casida matrix Ω [eV²].
-    /// @throws std::runtime_error when `sk_set != MioSketch`, when a k-mesh
-    ///         beyond Γ is set, when the reference is not closed shell
+    /// @throws std::runtime_error when `sk_set != MioSketch`, when a mesh has
+    ///         no positive indirect gap or uses a Hubbard correction, when the reference is not closed shell
     ///         (`multiplicity != 1` or an odd electron count), when
     ///         `shell_resolved_spin` is true on the triplet channel, when
     ///         there is no occupied or no virtual orbital, when the pair
     ///         space exceeds the dense cap of 512, when an occupied→virtual
-    ///         gap is non-positive, or when a Casida root ω² is negative (an
-    ///         imaginary excitation — instability). No fallback values.
+    ///         gap is non-positive, or when a requested Casida eigenvalue ω²
+    ///         is zero or negative, including at Γ.
     /// @throws std::invalid_argument when `n_states`, either window, or
     ///         `coupling_scale` is out of range, or when `channel` is
     ///         `triplet` and `spin_w_ha` is empty.
@@ -512,8 +534,13 @@ class DFTB2 : public cpu::Semiempirical,
     bool phase_wants_stress(ATV::scc::Phase /*phase*/) const override { return false; }
 
   private:
+    [[nodiscard]] units::Conversion cutoff_conversion(const units::UnitSystem& run) const override
+    {
+        return run.length_from_angstrom;
+    }
+    void prepare_neighbor_cell(const Frame& frame) const override;
     /// Solves @p frame, which is in the electronic unit profile. A cluster is made whole meanwhile.
-    void compute(Frame& frame, bool forces, bool stress, bool history_step, Runtime* host);
+    void compute(Frame& frame, bool forces, bool stress, bool history_step, const LaunchContext* mounted);
     void publish(Frame& frame, bool forces, bool stress, bool accumulate) const;
     void accept_units(const Frame& frame);
     [[nodiscard]] bool has_hubbard_u() const;

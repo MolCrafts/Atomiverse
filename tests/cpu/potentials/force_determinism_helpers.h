@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <tuple>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -111,9 +112,10 @@ ForceSnapshot evaluate_with_arena(Pot& pot, ATV::cpu::Context& ctx, ATV::cpu::md
 }
 
 /// @brief Build `make()` at each thread count and require every repeat to
-///        match the first launch bit for bit.
-template <class Make>
-void expect_launch_bit_reproducible(Make make, ATV::cpu::Frame& f, ATV::cpu::Context& ctx)
+///        match the first launch bit for bit, including any additional
+///        observables read from the potential after the launch.
+template <class Make, class... Observe>
+void expect_launch_bit_reproducible(Make make, ATV::cpu::Frame& f, ATV::cpu::Context& ctx, Observe... observe)
 {
 #ifdef _OPENMP
     const int saved = omp_get_max_threads();
@@ -132,11 +134,12 @@ void expect_launch_bit_reproducible(Make make, ATV::cpu::Frame& f, ATV::cpu::Con
         ctx.md.chunk_forces = &arena;
         auto pot = make();
         pot.build({ctx, f});
-        const ForceSnapshot first = evaluate_with_arena(pot, ctx, arena, f);
-        EXPECT_EQ(first.threaded, threads > 1) << threads << " threads";
-        EXPECT_NE(first.energy, 0.0);
+        const auto snapshot = [&] { return std::tuple{evaluate_with_arena(pot, ctx, arena, f), observe(pot)...}; };
+        const auto first = snapshot();
+        EXPECT_EQ(std::get<0>(first).threaded, threads > 1) << threads << " threads";
+        EXPECT_NE(std::get<0>(first).energy, 0.0);
         for (int rep = 1; rep < kDeterminismRepeats; ++rep)
-            EXPECT_TRUE(evaluate_with_arena(pot, ctx, arena, f) == first) << threads << " threads, repeat " << rep;
+            EXPECT_EQ(snapshot(), first) << threads << " threads, repeat " << rep;
         pot.destroy({ctx, f});
         ctx.md.chunk_forces = nullptr;
     }

@@ -24,7 +24,10 @@ Harmonic = _cpp.ImproperHarmonic
 #: not carried by the MPI task wire.
 Cvff = _cpp.ImproperCvff
 
-__all__ = ["Cvff", "Harmonic"]
+#: Ordered I,J,K,L umbrella. IL leaves the IJK plane about I.
+Umbrella = _cpp.ImproperUmbrella
+
+__all__ = ["Cvff", "Harmonic", "Umbrella"]
 
 if hasattr(_cpp, "ImproperClass2"):
     Class2 = _cpp.ImproperClass2

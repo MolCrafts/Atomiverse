@@ -1,7 +1,11 @@
 """Moving or turning a system, or renaming equal atoms, changes no physics."""
 
+from dataclasses import dataclass
+
+import atomiverse as atv
 import numpy as np
-from catalog import FORCE, SYMMETRY, claiming
+from catalog import CHARGE_FITS, FORCE, FORCE_SYMMETRY, POLARIZABILITIES, SYMMETRY, Case, ChargeFit, cases, claiming
+from systems import water
 
 
 def _rotation():
@@ -16,24 +20,96 @@ def test_energy_and_forces_follow_the_symmetry_of_space(method, baseline, check)
     system = method.system()
     start = baseline(method)
     numbers = system.numbers
-    size = np.linalg.norm(start.forces)
-    allowed = 1e-6 * size + 1e-7 + method.grid
+    has_forces = start.forces is not None
+    allowed = 1e-6 * np.linalg.norm(start.forces) + 1e-7 + method.grid if has_forces else None
 
-    def same(state, forces, what):
+    def same(state, what, forces):
         bound = 10 * method.noise + 1e-12 * abs(start.energy) + method.grid
         check(f"{what}_energy", abs(state.energy - start.energy), bound, "eV")
-        check(f"{what}_forces", abs(state.forces - forces), allowed, "eV/A")
+        if has_forces:
+            check(f"{what}_forces", abs(state.forces - forces()), allowed, "eV/A")
 
-    check("net_force", abs(start.forces.sum(axis=0)), allowed, "eV/A")
-    same(method(system.moved([0.37, -0.21, 0.53]), FORCE), start.forces, "translation")
+    if has_forces:
+        check("net_force", abs(start.forces.sum(axis=0)), allowed, "eV/A")
+    same(method(system.moved([0.37, -0.21, 0.53]), FORCE), "translation", lambda: start.forces)
 
     i, j = next((i, j) for i in range(len(numbers)) for j in range(len(numbers) - 1, i, -1) if numbers[i] == numbers[j])
     order = np.arange(len(numbers))
     order[[i, j]] = j, i
-    same(method(system.swapped(i, j), FORCE), start.forces[order], "exchange")
+    same(method(system.swapped(i, j), FORCE), "exchange", lambda: start.forces[order])
 
     if system.cell is None:
-        torque = np.cross(system.xyz, start.forces).sum(axis=0)
-        check("torque", abs(torque), allowed * max(1, abs(system.xyz).max()), "eV")
+        if has_forces:
+            torque = np.cross(system.xyz, start.forces).sum(axis=0)
+            check("torque", abs(torque), allowed * max(1, abs(system.xyz).max()), "eV")
         turn = _rotation()
-        same(method(system.rotated(turn), FORCE), start.forces @ turn.T, "rotation")
+        same(method(system.rotated(turn), FORCE), "rotation", lambda: start.forces @ turn.T)
+
+
+@cases("row", [*POLARIZABILITIES, *CHARGE_FITS])
+def test_molecular_properties_follow_the_symmetry_of_space(row, check):
+    system = row.system()
+    shift = np.array([0.37, -0.21, 0.53])
+    turn = _rotation()
+    moved = system.moved(shift)
+    rotated = system.rotated(turn)
+    if isinstance(row, ChargeFit):
+        bound, unit = 1e-10, "e"
+        probes = row.probes
+        start = row.charges(system, probes)
+        translation = row.charges(moved, probes + shift) - start
+        turned = probes @ turn.T
+        rotation = np.stack([row.charges(rotated, turned), row.charges(rotated.moved(shift), turned + shift)]) - start
+        permuted = system
+        for i in range(len(system.numbers) - 1, 0, -1):
+            permuted = permuted.swapped(i - 1, i)
+        exchange = row.charges(permuted, probes) - np.roll(start, 1, axis=-1)
+    else:
+        bound, unit = 1e-5, "a.u."
+        alpha = row.tensor(system)
+        check("reciprocity", abs(alpha - alpha.T), 1e-8, unit)
+        translation = row.tensor(moved) - alpha
+        rotation = row.tensor(rotated) - turn @ alpha @ turn.T
+        exchange = row.tensor(system.swapped(1, 2)) - alpha
+    check("translation", abs(translation), bound, unit)
+    check("exchange", abs(exchange), bound, unit)
+    check("rotation", abs(rotation), bound, unit)
+
+
+@dataclass(frozen=True)
+class Infrared(Case):
+    name: str
+    basis: str
+    needs: tuple[str, ...] = ("ATV_BUILD_HF", "ATV_BUILD_VIB")
+
+
+@cases("row", [Infrared("rhf-ir", "STO-3G")])
+def test_neutral_dipole_response_is_translation_free_and_ir_bands_survive_rotation(row, check):
+    system = water()
+    spectra = []
+    for label, geometry in (("initial", system), ("rotated", system.rotated(_rotation()))):
+        frame = geometry.frame()
+        rhf = atv.scf.RHF(row.basis, tol=1e-12)
+        rhf.set_convergence(1e-12, residual=1e-10)
+        h, d = atv.scf.RHFHessian(rhf).run(frame, return_dipole_derivatives=True)
+        check(f"{label}_neutral", abs(d.reshape(-1, 3, 3).sum(axis=0)), 1e-8, "e")
+        modes = atv.vibration.Hessian().run_from_cartesian(frame, h)
+        spectra.append(atv.vibration.ir_intensities(frame, modes.normal_modes, d))
+    check("rotated_bands", abs(spectra[0] - spectra[1]), 1e-6, "km/mol")
+
+
+@claiming(FORCE_SYMMETRY)
+def test_predicted_forces_follow_translation_and_exchange(method, check):
+    """Independent Cartesian force fits need neither an energy nor a vanishing resultant."""
+
+    def forces(system):
+        frame = system.frame()
+        method.solve(frame, {FORCE})
+        return np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
+
+    system = method.system()
+    start = forces(system)
+    check("translation", abs(forces(system.moved([0.37, -0.21, 0.53])) - start), 1e-12, "eV/A")
+    last = len(start) - 1
+    start[[0, last]] = start[[last, 0]]
+    check("exchange", abs(forces(system.swapped(0, last)) - start), 1e-12, "eV/A")

@@ -73,6 +73,17 @@ TEST(KpointHf, RequireFullMeshNamesTheOwnerAndTheField)
     }
 }
 
+TEST(KpointHf, RequireFullMeshChecksExchangeIndexRangeBeforeSampling)
+{
+    using cpu::scf::internal::require_full_mesh;
+    // With no fixed grid, even a single grid point needs nk² entries.
+    EXPECT_NO_THROW(require_full_mesh({.mesh = {46340, 1, 1}, .time_reversal = false}, "KRHF"));
+    ASSERT_THROW(require_full_mesh({.mesh = {46341, 1, 1}, .time_reversal = false}, "KRHF"), std::invalid_argument);
+    constexpr int limit = std::numeric_limits<int>::max();
+    EXPECT_THROW(require_full_mesh({.mesh = {limit, limit, limit}, .time_reversal = false}, "KUHF"),
+                 std::invalid_argument);
+}
+
 // Forward transform of a constant: all weight in the zero-frequency bin.
 TEST(KpointFft, TransformMapsConstantToZeroFrequency)
 {
@@ -315,4 +326,65 @@ TEST(KpointHf, KrhfCycleFockKeepsEvaluatedFillingAfterDensityUpdate)
     EXPECT_EQ(snapshot.occupations, evaluated.occupations);
     EXPECT_EQ(snapshot.mu, evaluated.mu);
     EXPECT_EQ(snapshot.entropy, evaluated.entropy);
+}
+
+TEST(KpointHf, EwaldNuclearAddsTheCellGradientOnce)
+{
+    // PySCF 2.15.1 grad.krhf.grad_nuc, H2 in a 4 Bohr cube, precision 1e-8.
+    const double z[] = {1, 1};
+    const double r[][3] = {{.13, .28, .31}, {.42, .51, 1.66}};
+    const double lengths[] = {4, 4, 4};
+    const double expected[] = {.09722363430366084, .07726320286924986, .3764830820263404};
+    double gradient[6] = {1, 1, 1, 1, 1, 1};
+    ewald_nuclear(z, r, 2, lengths, 1e-8, gradient);
+    for (int d = 0; d < 3; ++d)
+    {
+        EXPECT_NEAR(gradient[d], 1 + expected[d], 1e-9);
+        EXPECT_NEAR(gradient[3 + d], 1 - expected[d], 1e-9);
+    }
+}
+
+namespace
+{
+// PySCF 2.15.1 FFTDF, Gamma H4/STO-3G, 6 Bohr cube, 47^3, Ewald exchange.
+// norm(mf.get_grad(C,occ)) for the core guess before the first Fock update.
+struct OrbitalGradient : ::testing::Test
+{
+    cpu::Frame frame{4};
+    const electronic::MonkhorstPack mesh{{1, 1, 1}, false, false};
+    static constexpr auto basis = cpu::scf::BasisSet::STO3G;
+
+    void SetUp() override
+    {
+        const double xyz[][3] = {{.11, .23, .39}, {.55, .31, 1.87}, {2.68, 2.03, .38}, {3.03, 2.4, 2.31}};
+        frame.box = cpu::Box::cubic(6 * units::kBohrInAngstrom);
+        for (int i = 0; i < 4; ++i)
+        {
+            frame.span(kAtom_atomic_number)[i] = 1;
+            frame.span(kAtom_x)[i] = xyz[i][0] * units::kBohrInAngstrom;
+            frame.span(kAtom_y)[i] = xyz[i][1] * units::kBohrInAngstrom;
+            frame.span(kAtom_z)[i] = xyz[i][2] * units::kBohrInAngstrom;
+        }
+    }
+};
+} // namespace
+
+TEST_F(OrbitalGradient, KrhfCycleResidualUsesEvaluatedOrbitals)
+{
+    using namespace cpu::scf::internal;
+    auto cycle = krhf_cycle_open(frame, basis, mesh, 0, 0, std::array{47, 47, 47});
+    krhf_cycle_fock(*cycle);
+    krhf_cycle_diagonalize(*cycle);
+    krhf_cycle_density(*cycle);
+    EXPECT_NEAR(krhf_cycle_residual(*cycle), .07748109660990536, 1e-8);
+}
+
+TEST_F(OrbitalGradient, KuhfCycleResidualJoinsBothEvaluatedSpins)
+{
+    using namespace cpu::scf::internal;
+    auto cycle = kuhf_cycle_open(frame, basis, mesh, 3, 1, 0, std::array{47, 47, 47});
+    kuhf_cycle_fock(*cycle);
+    kuhf_cycle_diagonalize(*cycle);
+    kuhf_cycle_density(*cycle);
+    EXPECT_NEAR(kuhf_cycle_residual(*cycle), .0800850262891927, 1e-8);
 }
