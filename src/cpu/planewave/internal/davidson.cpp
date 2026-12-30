@@ -42,9 +42,8 @@ constexpr AccReal kRealBlochDefect2 = static_cast<AccReal>(1e-26);
 /// (1/Bohr) when pairing G with −G−2k: double rounding of the reciprocal
 /// lattice, far below any distinct mode spacing.
 constexpr AccReal kReflectionTolerance = static_cast<AccReal>(1e-13);
-/// A warm first Davidson sweep with a squared residual above this (0.01 Ha
-/// residual norm) means the predicted subspace is poor; restart from the
-/// full seed pool.
+/// Maximum squared residual of an intermediate warm predictor (0.01 Ha
+/// residual norm). Larger defects require the full independent seed pool.
 constexpr AccReal kPoorWarmStart2 = static_cast<AccReal>(1e-4);
 /// Squared norm below which a projected correction is numerically zero
 /// (1e-12 in norm, a few ulps of a unit band); same value as the CUDA
@@ -771,19 +770,19 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         const auto worst = form_residuals_(ws, subspace.eigenvalues());
         if (worst <= tolerance2)
             return;
-        // Retry a poor warm start with the full seed pool, as for a stalled
-        // expansion below.
-        if (warm && idavid == 0 && worst > kPoorWarmStart2)
-            break;
-
-        // A trial density will change H again. Carry the improved Ritz
-        // block forward after two corrections instead of converging empty
-        // states of this temporary H. Stagnation and accepting sweeps still
-        // use the full solver with independent seeds.
+        // A change of potential can give good orbitals a large initial
+        // residual. Judge a trial predictor after its two corrections,
+        // before paying for independent seeds and their Hamiltonian images.
+        // Fully converged warm solves keep the immediate restart guard.
         if (idavid == 0)
             initial_worst = worst;
-        if (!converge_trial && warm && idavid == 2 && worst < initial_worst)
-            return;
+        if (warm && idavid == (converge_trial ? 0 : 2))
+        {
+            if (worst > kPoorWarmStart2)
+                break;
+            if (!converge_trial && worst < initial_worst)
+                return;
+        }
         if (idavid == max_iter_ - 1)
             break;
 
