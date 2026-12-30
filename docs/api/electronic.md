@@ -102,6 +102,12 @@ solve writes the total energy in eV to this Frame. Failure leaves its
 previous energy intact. UCCSD correlates all electrons. See the
 [UCCSD roadmap](../roadmap/post-hf.md) for basis and backend limits.
 
+For [vertical ionizations](../tutorial/methods/scf-eom-cc.md#ueom-ip-ccsd),
+call `cc.eom_ip_ccsd(frame, n_states=4)` on an all-electron `atv.scf.UCCSD`
+object. It returns an `EOMIPCCSDResult` with both removal spins in
+`energy_ev` and normalized right residuals in `residual_norm_ha`.
+The Frame receives the parent UCCSD total in run units on success.
+
 ## Coupled cluster
 
 ::: ATV::cpu::scf::CCSD

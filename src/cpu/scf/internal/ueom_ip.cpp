@@ -13,14 +13,18 @@ namespace ATV::cpu::scf::internal
 // the first hole has the removed spin and the particle matches the second.
 UeomIp::UeomIp(const EomImds& im, int occupied_alpha, int virtual_alpha, Spin removed)
 {
-    const int no = im.no, nv = im.nv;
+    const int no = im.no;
+    const int nv = im.nv;
     const int spin = removed == Spin::Alpha ? 0 : 1;
-    const int o[] = {0, occupied_alpha, no}, v[] = {0, virtual_alpha, nv};
+    const int o[] = {0, occupied_alpha, no};
+    const int v[] = {0, virtual_alpha, nv};
     const int start = o[spin];
     holes_ = o[spin + 1] - start;
     virtuals_ = v[spin + 1] - v[spin];
     if (occupied_alpha < 0 || occupied_alpha > no || virtual_alpha < 0 || virtual_alpha > nv || holes_ <= 0 || nv <= 0)
+    {
         throw std::invalid_argument("Invalid unrestricted IP spin dimensions");
+    }
 
     struct Triple
     {
@@ -35,10 +39,13 @@ UeomIp::UeomIp(const EomImds& im, int occupied_alpha, int virtual_alpha, Spin re
         block.particles = v[p + 1] - v[p];
         std::vector<std::pair<int, int>> pairs;
         for (int i = start; i < start + holes_; ++i)
+        {
             for (int j = o[p]; j < o[p + 1]; ++j)
             {
                 if (p == spin && i <= j)
+                {
                     continue;
+                }
                 pairs.emplace_back(i, j);
                 for (int a = v[p]; a < v[p + 1]; ++a)
                 {
@@ -47,6 +54,7 @@ UeomIp::UeomIp(const EomImds& im, int occupied_alpha, int virtual_alpha, Spin re
                     index(j, i, a) = -index(i, j, a);
                 }
             }
+        }
         block.count = static_cast<int>(pairs.size());
         block.ladder.resize({pairs.size(), pairs.size()});
         for (size_t x = 0; x < pairs.size(); ++x)
@@ -60,8 +68,12 @@ UeomIp::UeomIp(const EomImds& im, int occupied_alpha, int virtual_alpha, Spin re
         }
         block.fvv = xt::zeros<double>({block.particles, block.particles});
         for (int a = v[p]; a < v[p + 1]; ++a)
+        {
             for (int e = v[p]; e < v[p + 1]; ++e)
+            {
                 block.fvv(a - v[p], e - v[p]) = im.Fvv(a, e);
+            }
+        }
     }
 
     // With spectator j fixed, W_maei - delta_ae F_mi conserves spin(i)-spin(a).
@@ -72,16 +84,26 @@ UeomIp::UeomIp(const EomImds& im, int occupied_alpha, int virtual_alpha, Spin re
         block.spectators = o[p + 1] - o[p];
         std::vector<std::pair<int, int>> rows;
         for (int i = 0; i < no; ++i)
+        {
             for (int a = 0; a < nv; ++a)
-                if ((i >= occupied_alpha) + p - (a >= virtual_alpha) == spin)
+            {
+                if (static_cast<int>(i >= occupied_alpha) + p - static_cast<int>(a >= virtual_alpha) == spin)
+                {
                     rows.emplace_back(i, a);
+                }
+            }
+        }
         block.width = static_cast<int>(rows.size());
         block.interaction.resize({rows.size(), rows.size()});
         block.input = xt::zeros<double>({block.spectators, block.width});
         block.output.resize(block.input.shape());
         for (int j = o[p]; j < o[p + 1]; ++j)
+        {
             for (auto [i, a] : rows)
+            {
                 block.address.push_back(index(i, j, a));
+            }
+        }
         for (size_t x = 0; x < rows.size(); ++x)
         {
             const auto [i, a] = rows[x];
@@ -103,7 +125,9 @@ UeomIp::UeomIp(const EomImds& im, int occupied_alpha, int virtual_alpha, Spin re
     for (int i = 0; i < holes_; ++i)
     {
         for (int m = 0; m < holes_; ++m)
+        {
             single_(i, m) = -im.Foo(start + m, start + i);
+        }
         diagonal_.push_back(single_(i, i));
     }
     // Antisymmetry cancels both factors of 1/2 in sums over hole pairs.
@@ -130,7 +154,9 @@ UeomIp::UeomIp(const EomImds& im, int occupied_alpha, int virtual_alpha, Spin re
 UeomIp::Vector UeomIp::apply(const Vector& trial)
 {
     if (trial.size() != diagonal_.size())
+    {
         throw std::invalid_argument("Wrong unrestricted IP vector dimension");
+    }
     Vector sigma(trial.size());
     const int n = static_cast<int>(trial.size()) - holes_;
     const auto* x = trial.data() + holes_;
@@ -138,7 +164,9 @@ UeomIp::Vector UeomIp::apply(const Vector& trial)
     cblas_dgemv(CblasRowMajor, CblasNoTrans, holes_, holes_, 1., single_.data(), holes_, trial.data(), 1, 0.,
                 sigma.data(), 1);
     if (n == 0)
+    {
         return sigma;
+    }
     cblas_dgemv(CblasRowMajor, CblasNoTrans, holes_, n, 1., upper_.data(), n, x, 1, 1., sigma.data(), 1);
     cblas_dgemv(CblasRowMajor, CblasNoTrans, n, holes_, 1., lower_.data(), holes_, trial.data(), 1, 0., y, 1);
     // Contract <mn||ef> r_mn^f before applying t_ij^ae.
@@ -151,9 +179,12 @@ UeomIp::Vector UeomIp::apply(const Vector& trial)
     }
     for (const auto& block : pairs_)
     {
-        const int h = block.count, a = block.particles;
+        const int h = block.count;
+        const int a = block.particles;
         if (!h || !a)
+        {
             continue;
+        }
         const auto* r = trial.data() + block.offset;
         auto* s = sigma.data() + block.offset;
         cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, h, a, h, 1., block.ladder.data(), h, r, a, 1., s, a);
@@ -162,12 +193,16 @@ UeomIp::Vector UeomIp::apply(const Vector& trial)
     for (auto& block : exchange_)
     {
         if (block.address.empty())
+        {
             continue;
+        }
         for (size_t k = 0; k < block.address.size(); ++k)
         {
             const int t = block.address[k];
             if (t != 0)
+            {
                 block.input.data()[k] = t > 0 ? trial[t - 1] : -trial[-t - 1];
+            }
         }
         const int w = block.width;
         cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, block.spectators, w, w, 1., block.input.data(), w,
@@ -176,32 +211,45 @@ UeomIp::Vector UeomIp::apply(const Vector& trial)
         {
             const int t = block.address[k];
             if (t != 0)
+            {
                 sigma[std::abs(t) - 1] += t > 0 ? block.output.data()[k] : -block.output.data()[k];
+            }
         }
     }
     return sigma;
 }
 
-EOMIPCCSDResult UeomIp::solve(const CCSDSolution& solution, int roots)
+void UeomIp::check_count(const CCSDSolution& s, int roots)
 {
-    const auto& s = solution;
-    const long long a = s.n_alpha, b = s.n_beta;
+    const long long a = s.n_alpha;
+    const long long b = s.n_beta;
     const auto dimension = a + b + a * (a - 1) / 2 * s.n_vir_a + b * (b - 1) / 2 * s.n_vir_b + a * b * s.nv;
     if (s.no <= 0 || s.nv <= 0 || roots < 1 || roots > dimension)
+    {
         throw std::invalid_argument("Invalid unrestricted IP space or root count");
+    }
+}
+
+EOMIPCCSDResult UeomIp::solve(const CCSDSolution& s, int roots)
+{
+    check_count(s, roots);
     const EomImds im(s, EomImds::Sector::Ionization);
     std::vector<std::pair<double, double>> spectrum;
     // Every global top-k root has rank at most k in its own spin sector.
     for (auto spin : {Spin::Alpha, Spin::Beta})
     {
-        if ((spin == Spin::Alpha ? a : b) == 0)
+        if ((spin == Spin::Alpha ? s.n_alpha : s.n_beta) == 0)
+        {
             continue;
+        }
         UeomIp action(im, s.n_alpha, s.n_vir_a, spin);
         const int count = std::min(roots, static_cast<int>(action.diagonal().size()));
         const auto part = charged_davidson<EOMIPCCSDResult>(action.diagonal(), count,
                                                             [&](const Vector& x) { return action.apply(x); });
         for (int k = 0; k < count; ++k)
+        {
             spectrum.emplace_back(part.energy_ev[k], part.residual_norm_ha[k]);
+        }
     }
     std::ranges::sort(spectrum);
     EOMIPCCSDResult result;
@@ -209,7 +257,9 @@ EOMIPCCSDResult UeomIp::solve(const CCSDSolution& solution, int roots)
     {
         const auto [energy, residual] = spectrum[k];
         if (!std::isfinite(energy) || !(residual < 1e-9))
+        {
             throw std::runtime_error("Unrestricted IP right residual did not converge");
+        }
         result.energy_ev.push_back(energy);
         result.residual_norm_ha.push_back(residual);
     }

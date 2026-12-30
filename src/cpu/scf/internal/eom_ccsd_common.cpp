@@ -184,71 +184,118 @@ EomImds::EomImds(const CCSDSolution& sol, Sector sector)
     const int vv = nv * nv;
     const int ov = no * nv;
     // W_mnij = <mn||ij> + P(ij) <mn||ie> t_j^e + 1/2 <mn||ef> tau_ij^ef.
-    Woooo = oooo;
+    // Batch the three spectator indices. Exchange the last pair in
+    // place before adding the ladder, with no second o^4 buffer.
+    Woooo.resize(oooo.shape());
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, oo * no, no, nv, 1., ooov.data(), nv, t1.data(), nv, 0.,
+                Woooo.data(), no);
     for (int m = 0; m < no; ++m)
+    {
         for (int n = 0; n < no; ++n)
+        {
             for (int i = 0; i < no; ++i)
-                for (int j = 0; j < no; ++j)
-                    for (int e = 0; e < nv; ++e)
-                        Woooo(m, n, i, j) += t1(j, e) * ooov(m, n, i, e) - t1(i, e) * ooov(m, n, j, e);
+            {
+                Woooo(m, n, i, i) = 0.;
+                for (int j = 0; j < i; ++j)
+                {
+                    const double value = oooo(m, n, i, j) + Woooo(m, n, i, j) - Woooo(m, n, j, i);
+                    Woooo(m, n, i, j) = value;
+                    Woooo(m, n, j, i) = -value;
+                }
+            }
+        }
+    }
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, oo, oo, vv, 0.5, oovv.data(), vv, tau.data(), vv, 1.,
                 Woooo.data(), oo);
 
     // Contract paired indices (ne) in both W_maei and W_maij. Dressing
     // <mn||ie> first absorbs the disconnected t1*t2 term of W_maij
     // into a single O(o^4 v^2) product instead of a seven-index sum.
-    T2 doubles = xt::empty<double>({No, Nv, No, Nv});
-    T2 interaction = xt::empty<double>({No, Nv, No, Nv});
-    T2 holes = xt::empty<double>({No, No, No, Nv});
-    for (int i = 0; i < no; ++i)
-        for (int n = 0; n < no; ++n)
+    {
+        T2 doubles = xt::empty<double>({No, Nv, No, Nv});
+        T2 interaction = xt::empty<double>({No, Nv, No, Nv});
+        T2 holes = xt::empty<double>({No, No, No, Nv});
+        for (int i = 0; i < no; ++i)
         {
-            for (int a = 0; a < nv; ++a)
-                for (int e = 0; e < nv; ++e)
+            for (int n = 0; n < no; ++n)
+            {
+                for (int a = 0; a < nv; ++a)
                 {
-                    doubles(i, a, n, e) = t2(i, n, a, e);
-                    interaction(i, a, n, e) = oovv(i, n, a, e);
+                    for (int e = 0; e < nv; ++e)
+                    {
+                        doubles(i, a, n, e) = t2(i, n, a, e);
+                        interaction(i, a, n, e) = oovv(i, n, a, e);
+                    }
                 }
-            for (int j = 0; j < no; ++j)
-                for (int e = 0; e < nv; ++e)
-                    holes(i, j, n, e) = Wooov(i, n, j, e);
-        }
-    T2 pair = xt::empty<double>({No, Nv, No, Nv});
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ov, ov, ov, 1., interaction.data(), ov, doubles.data(), ov, 0.,
-                pair.data(), ov);
-    Wovvo.resize({No, Nv, Nv, No});
-    for (int m = 0; m < no; ++m)
-        for (int a = 0; a < nv; ++a)
-            for (int e = 0; e < nv; ++e)
-                for (int i = 0; i < no; ++i)
-                {
-                    double value = pair(m, e, i, a) - ovov(m, a, i, e);
-                    for (int f = 0; f < nv; ++f)
-                        value += t1(i, f) * ovvv(m, a, e, f);
-                    for (int n = 0; n < no; ++n)
-                        value += t1(n, a) * Wooov(m, n, i, e);
-                    Wovvo(m, a, e, i) = value;
-                }
-    T2 exchange = xt::empty<double>({No, No, No, Nv});
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, oo, ov, ov, 1., holes.data(), ov, doubles.data(), ov, 0.,
-                exchange.data(), ov);
-    Wovoo.resize({No, Nv, No, No});
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ov, oo, vv, 0.5, ovvv.data(), vv, tau.data(), vv, 0.,
-                Wovoo.data(), oo);
-    for (int m = 0; m < no; ++m)
-        for (int a = 0; a < nv; ++a)
-            for (int i = 0; i < no; ++i)
                 for (int j = 0; j < no; ++j)
                 {
-                    double value = ooov(i, j, m, a) + exchange(m, i, j, a) - exchange(m, j, i, a);
                     for (int e = 0; e < nv; ++e)
-                        value += t1(j, e) * ovov(m, a, i, e) - t1(i, e) * ovov(m, a, j, e) - Fov(m, e) * t2(i, j, a, e);
-                    for (int n = 0; n < no; ++n)
-                        value -= t1(n, a) * Woooo(m, n, i, j);
-                    Wovoo(m, a, i, j) += value;
+                    {
+                        holes(i, j, n, e) = Wooov(i, n, j, e);
+                    }
                 }
+            }
+        }
+        T2 pair = xt::empty<double>({No, Nv, No, Nv});
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ov, ov, ov, 1., interaction.data(), ov, doubles.data(), ov,
+                    0., pair.data(), ov);
+        Wovvo.resize({No, Nv, Nv, No});
+        for (int m = 0; m < no; ++m)
+        {
+            for (int a = 0; a < nv; ++a)
+            {
+                for (int e = 0; e < nv; ++e)
+                {
+                    for (int i = 0; i < no; ++i)
+                    {
+                        double value = pair(m, e, i, a) - ovov(m, a, i, e);
+                        for (int f = 0; f < nv; ++f)
+                        {
+                            value += t1(i, f) * ovvv(m, a, e, f);
+                        }
+                        for (int n = 0; n < no; ++n)
+                        {
+                            value += t1(n, a) * Wooov(m, n, i, e);
+                        }
+                        Wovvo(m, a, e, i) = value;
+                    }
+                }
+            }
+        }
+        T2 exchange = xt::empty<double>({No, No, No, Nv});
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, oo, ov, ov, 1., holes.data(), ov, doubles.data(), ov, 0.,
+                    exchange.data(), ov);
+        Wovoo.resize({No, Nv, No, No});
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ov, oo, vv, 0.5, ovvv.data(), vv, tau.data(), vv, 0.,
+                    Wovoo.data(), oo);
+        for (int m = 0; m < no; ++m)
+        {
+            for (int a = 0; a < nv; ++a)
+            {
+                for (int i = 0; i < no; ++i)
+                {
+                    for (int j = 0; j < no; ++j)
+                    {
+                        double value = ooov(i, j, m, a) + exchange(m, i, j, a) - exchange(m, j, i, a);
+                        for (int e = 0; e < nv; ++e)
+                        {
+                            value +=
+                                t1(j, e) * ovov(m, a, i, e) - t1(i, e) * ovov(m, a, j, e) - Fov(m, e) * t2(i, j, a, e);
+                        }
+                        for (int n = 0; n < no; ++n)
+                        {
+                            value -= t1(n, a) * Woooo(m, n, i, j);
+                        }
+                        Wovoo(m, a, i, j) += value;
+                    }
+                }
+            }
+        }
+    }
     if (sector == Sector::Ionization)
+    {
         return;
+    }
 
     // cc_Wvvvv
     T2 ccWvvvv = vvvv;

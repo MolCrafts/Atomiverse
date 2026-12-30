@@ -20,6 +20,7 @@ class UeomIp
     UeomIp(const EomImds& im, int occupied_alpha, int virtual_alpha, Spin removed);
     [[nodiscard]] const Vector& diagonal() const { return diagonal_; }
     [[nodiscard]] Vector apply(const Vector& trial);
+    static void check_count(const CCSDSolution& solution, int roots);
     static EOMIPCCSDResult solve(const CCSDSolution& solution, int roots);
 
   private:

@@ -48,6 +48,7 @@ Response and many-body methods on HF/KS references. Legend:
 | EOM-EE-CCSD | ✓ | ○ | `CCSD<RHF>::eom_ee_ccsd` (singlet). Not an `RHF` member |
 | EOM-IP / EA-CCSD | ✓ | ○ | `CCSD<RHF>::eom_ip_ccsd` / `eom_ea_ccsd`, also in Python, return spatial roots and right residuals. [evidence](../../python/tests/test_charged_eom.py) |
 | CVS-EOM-IP-CCSD | ✓ | ○ | Restricted core-hole ionization with all-electron CCSD amplitudes. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/eom-cc/cvs-ip) |
+| Unrestricted EOM-IP-CCSD | ✓ | ○ | [evidence](../../python/tests/test_ueom_ip.py) |
 | EOM-SF-CCSD | ✓ | ○ | `CCSD<UHF>::eom_sf_ccsd` |
 | EOM-CC2 | ✓ | ○ | `CC2<RHF>::eom_cc2` |
 | EOM-DIP / DEA / other CVS channels / STEOM / gradients | ○ | ○ |  |

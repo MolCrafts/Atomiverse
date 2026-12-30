@@ -1515,24 +1515,32 @@ Result CCSD<Method>::charged(Frame& frame, int n_states, std::optional<int> core
         const auto prior = capture(frame);
         using ReferenceFrame = std::conditional_t<unrestricted, const Frame, Frame>;
         drive_converged(mf, static_cast<ReferenceFrame&>(frame), nullptr, "CCSD charged EOM");
+        if (mf.integral_view_().has_ecp)
+            throw std::invalid_argument("Charged EOM requires all-electron orbitals");
         mf.materialize_eri_();
         typename Loop::Hold hold(*this, mf.integral_view_(), mf.determinant(), mf.energy());
         const auto& cycle = *loop_->cycle;
-        CCSDResult ground;
-        Result result;
+        int active = 0;
         if constexpr (unrestricted)
         {
-            ground = walk_amplitudes(frame, Write::None, prior, max_iter());
-            result = internal::UeomIp::solve(cycle.solution, n_states);
+            internal::UeomIp::check_count(cycle.solution, n_states);
         }
         else
         {
             const int pairs = ip ? cycle.no : cycle.nv;
-            const int active = core.value_or(pairs);
+            active = core.value_or(pairs);
             const ATV::scf::internal::IpAdcSpace space(pairs, ip ? cycle.nv : cycle.no, active);
             if (n_states > space.dimension())
                 throw std::invalid_argument("Too many charged EOM states");
-            ground = walk_amplitudes(frame, Write::None, prior, max_iter());
+        }
+        const auto ground = walk_amplitudes(frame, Write::None, prior, max_iter());
+        Result result;
+        if constexpr (unrestricted)
+        {
+            result = internal::UeomIp::solve(cycle.solution, n_states);
+        }
+        else
+        {
             const auto& eps = mf.determinant().orbital_energies(SlaterDeterminant::Spin::alpha);
             if constexpr (ip)
             {
