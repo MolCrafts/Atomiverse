@@ -2327,6 +2327,12 @@ METHODS = [
             "improper-umbrella": lambda: atv.potentials.improper.Umbrella([1.5, 2.25], [0.0, 0.6]),
         }.items()
     ),
+    Method("angle-class2-p6", branched_chain, classical(
+        None,
+        lambda: atv.potentials.angle.Class2([atv.potentials.angle.Class2Coeff(
+            1, np.deg2rad(125), 2.1, -0.8, 1.4, -3.9, 1.2, 1.8, 2.7, -1.3, 0.95, 1.55, k5=-2.3, k6=3.7,
+        )]),
+    ), _ISOLATED, (_FF, "ATV_BUILD_CLASS2")),
     Method("class2", branched_chain, classical(
         4.0,
         lambda: atv.potentials.bond.Class2([_class2()[0]]),

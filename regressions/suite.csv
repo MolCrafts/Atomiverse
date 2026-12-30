@@ -26,6 +26,7 @@ path.fixed-string,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 path.rmsd-metadynamics,sampling/well-tempered-metad-1d
 path.neb-initial-band,optimization/neb-prescribed-initial-band
 potentials.agni,force-fields/elemental-agni-force-prediction
+potentials.angle-class2-p6,force-fields/sixth-order-class-ii-bend-with-bondbond-and-bondangle
 potentials.angle-cosine,force-fields/cosine-angle-kremer-grest-bending
 potentials.atoms-on-a-solid,multiscale/atoms-tied-to-an-elastic-solid
 potentials.bonded,force-fields/harmonic-bond-angle
